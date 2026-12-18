@@ -88,19 +88,6 @@ function packedOf(bytes, view, entry) {
   return bytes.subarray(start, start + entry.packed);
 }
 
-async function contents(bytes, view, entry) {
-  const packed = packedOf(bytes, view, entry);
-  if (entry.method === 0) {
-    return packed;
-  }
-  try {
-    const stream = new Blob([packed]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
-    return new Uint8Array(await new Response(stream).arrayBuffer());
-  } catch {
-    throw new PackageError("a damaged entry");
-  }
-}
-
 export async function checkPackage(bytes, crashId) {
   const { view, found } = entries(bytes);
   let unpacked = 0;
@@ -120,9 +107,14 @@ export async function checkPackage(bytes, crashId) {
   if (reportEntry.size > MAX_REPORT) {
     throw new PackageError("report.json too large");
   }
+  // the size the central directory declares is the sender's word: the entry is unpacked no further than the limit
+  const reportBytes = await head(bytes, view, reportEntry, MAX_REPORT + 1);
+  if (reportBytes.length > MAX_REPORT) {
+    throw new PackageError("report.json too large");
+  }
   let report;
   try {
-    report = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(await contents(bytes, view, reportEntry)));
+    report = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(reportBytes));
   } catch (error) {
     if (error instanceof PackageError) {
       throw error;

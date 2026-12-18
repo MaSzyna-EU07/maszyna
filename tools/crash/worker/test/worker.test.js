@@ -65,8 +65,9 @@ class Limiter {
   }
 }
 
-// a zip writer for the tests: deflated or stored entries, enough for the checks
-function zip(files, deflate = true) {
+// a zip writer for the tests: deflated or stored entries, enough for the checks. declared: unpacked sizes to write in place
+// of the real ones, as a sender may
+function zip(files, deflate = true, declared = {}) {
   const encoder = new TextEncoder();
   const locals = [];
   const centrals = [];
@@ -80,7 +81,7 @@ function zip(files, deflate = true) {
     lv.setUint32(0, 0x04034b50, true);
     lv.setUint16(8, deflate ? 8 : 0, true);
     lv.setUint32(18, packed.length, true);
-    lv.setUint32(22, raw.length, true);
+    lv.setUint32(22, declared[name] ?? raw.length, true);
     lv.setUint16(26, nameBytes.length, true);
     local.set(nameBytes, 30);
     local.set(packed, 30 + nameBytes.length);
@@ -89,7 +90,7 @@ function zip(files, deflate = true) {
     cv.setUint32(0, 0x02014b50, true);
     cv.setUint16(10, deflate ? 8 : 0, true);
     cv.setUint32(20, packed.length, true);
-    cv.setUint32(24, raw.length, true);
+    cv.setUint32(24, declared[name] ?? raw.length, true);
     cv.setUint16(28, nameBytes.length, true);
     cv.setUint32(42, offset, true);
     central.set(nameBytes, 46);
@@ -229,6 +230,17 @@ test("a report.json too large is refused before it is unpacked", async () => {
   const body = zip({ "report.json": report, "crash.upload.dmp": minidump() });
   assert.ok(body.length < 64 * 1024);
   assert.equal((await call(env, "PUT", `/v1/reports/${crashId}`, { body })).status, 400);
+});
+
+test("a report.json larger than its declared size is refused once it passes the limit", async () => {
+  const env = environment();
+  const crashId = randomUUID();
+  const report = JSON.stringify({ schema: "eu07.crash/1", crash_id: crashId, padding: " ".repeat(64 * 1024 * 1024) });
+  const body = zip({ "report.json": report, "crash.upload.dmp": minidump() }, true, { "report.json": 100 });
+  assert.ok(body.length < 1024 * 1024);
+  const response = await call(env, "PUT", `/v1/reports/${crashId}`, { body });
+  assert.equal(response.status, 400);
+  assert.match(await response.text(), /too large/);
 });
 
 test("a short id stays with the first report naming it", async () => {

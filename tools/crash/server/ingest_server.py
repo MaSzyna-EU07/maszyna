@@ -58,6 +58,11 @@ from urllib.parse import parse_qs, unquote, urlsplit
 PROTOCOL = "eu07.ingest/1"
 UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
 SHORT_ID = re.compile(r"^MSZ-[0-9A-HJKMNP-TV-Z]{5}-[0-9A-HJKMNP-TV-Z]{5}$")
+
+
+def valid_short_id(value: object) -> str | None:
+    """The short id a report names, or None for anything else: it is a file name in the index."""
+    return value if isinstance(value, str) and SHORT_ID.match(value) else None
 REPORT_JSON = "report.json"
 UPLOAD_DUMP = "crash.upload.dmp"
 PACKAGE_NAMES = {REPORT_JSON, UPLOAD_DUMP, "log.txt"}
@@ -214,7 +219,7 @@ class Store:
             month.mkdir(parents=True, exist_ok=True)
             note = {
                 "crash_id": crash_id,
-                "short_id": report.get("short_id"),
+                "short_id": valid_short_id(report.get("short_id")),
                 "install_id": report.get("install_id"),
                 "received_unix": int(time.time()),
                 "bytes": len(body),
@@ -222,8 +227,7 @@ class Store:
             # the note first: a package is found for the retention by its note, so none is left without one
             write_whole(month / f"{crash_id}.json", json.dumps(note).encode("utf-8"))
             write_whole(month / f"{crash_id}.zip", body)
-            short_id = report.get("short_id")
-            if isinstance(short_id, str) and SHORT_ID.match(short_id):
+            if short_id := valid_short_id(report.get("short_id")):
                 # the sender names the short id: the first report to name one keeps it, so a short id quoted in public
                 # can't be taken over by another upload
                 try:
@@ -257,8 +261,10 @@ class Store:
                     continue
                 (month / f"{data['crash_id']}.zip").unlink(missing_ok=True)
                 note.unlink()
-                index = self.root / "index" / str(data.get("short_id"))
-                if data.get("short_id") and index.is_file() and index.read_text(encoding="ascii").strip() == data["crash_id"]:
+                # a note written before the short id was checked may name any path
+                short_id = valid_short_id(data.get("short_id"))
+                index = self.root / "index" / short_id if short_id else None
+                if index and index.is_file() and index.read_text(encoding="ascii").strip() == data["crash_id"]:
                     # only the entry of this report: a short id another report kept stays with it
                     index.unlink()
                 removed += 1
@@ -433,7 +439,7 @@ class Handler(BaseHTTPRequestHandler):
             self.refuse(HTTPStatus.TOO_MANY_REQUESTS, "too many reports from this installation today")
             return
         stored = service.store.put_report(crash_id, body, report)
-        short_id = report.get("short_id") if isinstance(report.get("short_id"), str) and SHORT_ID.match(report["short_id"]) else None
+        short_id = valid_short_id(report.get("short_id"))
         self.send_json(HTTPStatus.CREATED if stored else HTTPStatus.OK,
                        {"crash_id": crash_id, "short_id": short_id, "received_unix": int(time.time()), "stored": stored})
 

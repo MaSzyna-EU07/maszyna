@@ -222,6 +222,21 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(self.store.remove_older_than(90), 1)
         self.assertEqual(self.request("GET", "/v1/reports/MSZ-ABCDE-FGHJK", token=MAINTAINER)[0], 200)
 
+    def test_the_retention_reads_no_path_a_short_id_names(self) -> None:
+        # an older note may hold what the sender put in short_id: the retention doesn't open it as an index entry
+        outside = self.root / "outside.txt"
+        outside.write_bytes("zażółć".encode("utf-8"))
+        crash_id = str(uuid.uuid4())
+        self.assertEqual(self.request("PUT", f"/v1/reports/{crash_id}", package(crash_id, short_id="../outside.txt"))[0], 201)
+        note = next((self.root / "reports").rglob("*.json"))
+        data = json.loads(note.read_text())
+        self.assertIsNone(data["short_id"])
+        data["short_id"] = "../outside.txt"
+        data["received_unix"] -= 100 * 86400
+        note.write_text(json.dumps(data))
+        self.assertEqual(self.store.remove_older_than(90), 1)
+        self.assertTrue(outside.is_file())
+
     def test_a_note_that_cant_be_read_is_passed_over(self) -> None:
         crash_id = str(uuid.uuid4())
         self.request("PUT", f"/v1/reports/{crash_id}", package(crash_id))
