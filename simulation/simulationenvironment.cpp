@@ -74,7 +74,7 @@ world_environment::on_daylight_change() {
 
 // calculates current season of the year based on set simulation date
 void
-world_environment::compute_season( int const Yearday ) {
+world_environment::compute_season( int const Yearday ) const {
 
     using dayseasonpair = std::pair<int, std::string>;
 
@@ -103,15 +103,26 @@ world_environment::compute_season( int const Yearday ) {
 void
 world_environment::compute_weather() const {
 
-    Global.Weather = Global.Overcast <= 0.10 ? "clear:" :
-	                 Global.Overcast <= 0.50 ? "scattered:" :
-	                 Global.Overcast <= 0.90 ? "broken:" :
-	                 Global.Overcast <= 1.00 ? "overcast:" :
-
-	                 // what falls: by the air temperature, by its wet-bulb temperature where the weather describes the moisture of
-	                 // the air, or as a described weather says whatever the temperature
-	                 psychrometry::is_snow( m_weather.falling() ) ? "snow:" :
-	                                                                "rain:";
+    if( Global.Overcast <= 0.10 ) {
+        Global.Weather = "clear:";
+    }
+    else if( Global.Overcast <= 0.50 ) {
+        Global.Weather = "scattered:";
+    }
+    else if( Global.Overcast <= 0.90 ) {
+        Global.Weather = "broken:";
+    }
+    else if( Global.Overcast <= 1.00 ) {
+        Global.Weather = "overcast:";
+    }
+    // what falls: by the air temperature, by its wet-bulb temperature where the weather describes the moisture of
+    // the air, or as a described weather says whatever the temperature
+    else if( psychrometry::is_snow( m_weather.falling() ) ) {
+        Global.Weather = "snow:";
+    }
+    else {
+        Global.Weather = "rain:";
+    }
 
     Global.fTurbidity = turbidity_of( Global.Overcast );
 }
