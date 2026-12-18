@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include "utilities/parser.h"
+#include "utilities/transparentstringhash.h"
 #include "world/worldlogiccache.h"
 #include "world/worldsource.h"
 #include "simulation/regionrelease.h"
@@ -45,7 +46,7 @@ struct deserializer_state {
 	// what each of those statements made of the surroundings, for the source of the world format (world/worldsource.h)
 	std::vector<world_source::statement_surroundings> surroundings;
 	// the statement of each event recorded, by its name; npos for a name more than one statement gives
-	std::unordered_map<std::string, std::size_t> eventstatements;
+	std::unordered_map<std::string, std::size_t, transparent_string_hash, std::equal_to<>> eventstatements;
 	// the trainsets recorded
 	world_logic_cache::TrainsetRecording trainsets;
 	// what bound each pair of regions, for the log of the recording: the reason, the name of what bound it, the two regions
@@ -145,7 +146,7 @@ public:
 	// the model goes to the layer given, or to the active one with none given
 	TAnimModel * create_model(std::string const &src, std::string const &name, const glm::dvec3 &position, scene::layer_handle Layer = null_handle);
 	// places the vehicles, given as their node statements, as a trainset on the path, while the simulation runs. returns: the vehicles made
-	std::vector<TDynamicObject *> insert_trainset(std::string const &Name, TTrack *Path, double const Offset, std::string const &Vehicles, bool const Reversed = false);
+	std::vector<TDynamicObject *> insert_trainset(std::string const &Name, TTrack *Path, double const Offset, std::string const &Consist, bool const Reversed = false);
 	// places the trainsets of the definition, written as in a scenery file (trainset ... endtrainset), while the simulation runs.
 	// nothing is placed if the definition holds anything else, or names a track which doesn't exist or a vehicle name in use.
 	// returns: the vehicles made
@@ -269,12 +270,12 @@ private:
 	// makes model instance defined by a scenery file a part of the simulation
 	bool insert_model( TAnimModel *Instance, cParser const &Input, std::size_t Line, scene::source_span const &Span );
 	// what the statement just read made of the surroundings, while the tape is recorded
-	world_source::statement_surroundings made_surroundings( std::string const &Token, std::optional<glm::dvec3> const &Location, world_logic_cache::context const &Context ) const;
+	world_source::statement_surroundings made_surroundings( std::string_view Token, std::optional<glm::dvec3> const &Location, world_logic_cache::context const &Context ) const;
     TDynamicObject * deserialize_dynamic( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data const &Nodedata );
     sound_source * deserialize_sound( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data const &Nodedata );
     void init_time();
     // skips content of stream until specified token
-    void skip_until( cParser &Input, std::string const &Token );
+    void skip_until( cParser &Input, std::string_view Token );
     // transforms provided location by specifed rotation and offset
     glm::dvec3 transform( glm::dvec3 Location, scene::scratch_data const &Scratchpad );
     void export_nodes_to_stream( std::ostream &, bool Dirty ) const;

@@ -648,13 +648,11 @@ void updatePantograph(physics::basic_pantograph &pantograph, bool const pantogra
 
 void physics::Vehicle::PantographsCheck(double const /*Timestep*/)
 {
-	using enum start_t;
-
 	{
 		auto const &valve{pantographAir.valve};
 		auto const lowvoltagepower{valve.solenoid ? lowVoltage.Is24vAvailable() || lowVoltage.Is110vAvailable() : true};
-		auto const autostart{valve.start_type == automatic || valve.start_type == manualwithautofallback};
-		auto const manualcontrol{valve.start_type == manual || valve.start_type == manualwithautofallback};
+		auto const autostart{valve.start_type == start_t::automatic || valve.start_type == start_t::manualwithautofallback};
+		auto const manualcontrol{valve.start_type == start_t::manual || valve.start_type == start_t::manualwithautofallback};
 
 		pantographAir.valve.is_active = (valve.spring ? lowvoltagepower : true) // spring actuator needs power to maintain non-default state
 		                       && (manualcontrol && lowvoltagepower ? false == valve.is_disabled : true) // needs power to change state
@@ -1216,7 +1214,8 @@ bool physics::Vehicle::OperatePantographsValve(operation_t const State, range_t 
 
 	if (Notify != range_t::local)
 	{
-		SendCtrlToNext(VehicleCommand::pantographsValve, static_cast<double>(State), CabActive, Notify == range_t::unit ? Coupling::control | Coupling::permanent : Coupling::control);
+		using enum Coupling;
+		SendCtrlToNext(VehicleCommand::pantographsValve, static_cast<double>(State), CabActive, Notify == range_t::unit ? control | permanent : control);
 	}
 
 	return true;
@@ -1276,11 +1275,12 @@ bool physics::Vehicle::OperatePantographValve(VehicleEnd const End, operation_t 
 
 	if (Notify != range_t::local)
 	{
+		using enum Coupling;
 		SendCtrlToNext(VehicleCommand::pantographValve,
 		               // HACK: pack the state, pantograph index and sender cab into 8-bit value
 		               // with high bit storing front/rear pantograph, and 7th bit storing sender cab
 		               static_cast<double>(0x80 * (End == VehicleEnd::front ? 0 : 1) + 0x40 * (CabActive != -1 ? 1 : 0) + static_cast<int>(State)), CabActive,
-		               Notify == range_t::unit ? Coupling::control | Coupling::permanent : Coupling::control);
+		               Notify == range_t::unit ? control | permanent : control);
 	}
 
 	return true;

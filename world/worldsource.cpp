@@ -139,7 +139,7 @@ struct map_run {
 	std::int64_t end{0};
 	std::string file;
 	std::vector<item> items;
-	std::set<std::string> files;
+	std::set<std::string, std::less<>> files;
 	// a file of the map is read through it, not only templates the directives of the scenario bring anyway
 	bool content{false};
 	// the transformations of its first statement, and of the first statement read after it
@@ -215,7 +215,7 @@ private:
 	bool stands_for(parser_tape::include_entry const &First, std::string_view Text);
 	void fail_run(std::string Reason);
 	void add_item(item Item);
-	void make_package(map_run &Run, std::set<std::string> &Folders, split_result &Result);
+	void make_package(map_run &Run, std::set<std::string, std::less<>> &Folders, split_result &Result);
 	source_file *source(std::uint32_t Index);
 	std::string gap(source_file const &File, std::int64_t Begin) const;
 	bool kept_open() const {
@@ -501,14 +501,15 @@ std::string splitter::statement(parser_tape::reader &Tape, std::size_t const Ind
 
 std::optional<run_end> splitter::find_run_end(parser_tape::reader &Tape, std::string_view const Bytes, std::size_t const From) const {
 	for (auto index{From}; index < m_table.statements.size(); ++index) {
+		using enum parser_tape::entry_kind;
 		seek_statement(Tape, Bytes, m_table, m_files, index);
-		while (Tape.next_kind() != parser_tape::entry_kind::token && Tape.next_kind() != parser_tape::entry_kind::end) {
+		while (Tape.next_kind() != token && Tape.next_kind() != end) {
 			// a terrain file left out ends a run at an include, without a statement of the scenario
-			if (Tape.next_kind() == parser_tape::entry_kind::terrain_skipped)
+			if (Tape.next_kind() == terrain_skipped)
 				return std::nullopt;
 			Tape.pop();
 		}
-		if (Tape.next_kind() != parser_tape::entry_kind::token)
+		if (Tape.next_kind() != token)
 			return std::nullopt;
 		auto const offset{Tape.next_offset()};
 		Tape.pop();
@@ -658,7 +659,7 @@ bool moved(world_logic_cache::context const &Context) {
 	return Context.has_offset || Context.has_scale;
 }
 
-void splitter::make_package(map_run &Run, std::set<std::string> &Folders, split_result &Result) {
+void splitter::make_package(map_run &Run, std::set<std::string, std::less<>> &Folders, split_result &Result) {
 	auto const skip{[&Result, &Run](std::string_view const Reason) { Result.skipped.emplace_back(Run.file, Reason); }};
 	if (Run.earlier.has_value()) {
 		// made of the same run, the package passed what follows when it was written
@@ -703,7 +704,7 @@ void splitter::finish(split_result &Result) {
 	while (false == m_open.empty())
 		close();
 	end_run(m_table.statements.size());
-	std::set<std::string> folders;
+	std::set<std::string, std::less<>> folders;
 	for (auto &run : m_runs)
 		make_package(run, folders, Result);
 }

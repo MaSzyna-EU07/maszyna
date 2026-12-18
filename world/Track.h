@@ -20,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #include <glm/mat4x4.hpp>
 
 #include "utilities/Classes.h"
+#include "utilities/transparentstringhash.h"
 #include "world/Segment.h"
 #include "world/RailLayout.h"
 #include "world/TrackSleepers.h"
@@ -79,11 +80,11 @@ class TSwitchExtension
   public:
     TSwitchExtension(TTrack *owner, int const what);
     ~TSwitchExtension();
-    std::shared_ptr<TSegment> Segments[6]; // dwa tory od punktu 1, pozosta³e dwa od 2? Ra 140101: 6 po³¹czeñ dla skrzy¿owañ
-    TTrack *pNexts[2]; // tory do³¹czone do punktów 2 i 4
-    TTrack *pPrevs[2]; // tory do³¹czone do punktów 1 i 3
-    int iNextDirection[2]; // to te¿ z [2]+[2] przerobiæ na [4]
-    int iPrevDirection[2];
+    std::array<std::shared_ptr<TSegment>, 6> Segments; // dwa tory od punktu 1, pozosta³e dwa od 2? Ra 140101: 6 po³¹czeñ dla skrzy¿owañ
+    std::array<TTrack *, 2> pNexts; // tory do³¹czone do punktów 2 i 4
+    std::array<TTrack *, 2> pPrevs; // tory do³¹czone do punktów 1 i 3
+    std::array<int, 2> iNextDirection; // to te¿ z [2]+[2] przerobiæ na [4]
+    std::array<int, 2> iPrevDirection;
     int CurrentIndex = 0; // dla zwrotnicy
     float fOffset{ 0.f };
     float fDesiredOffset{ 0.f }; // aktualne i docelowe położenie napędu iglic
@@ -132,7 +133,7 @@ class TSwitchExtension
     double m_nosethrow { -1.0 }; // how far over to the second path the movable nose was laid, -1: no geometry yet
     chunk_pool m_nosechunks; // the geometry of the switch, laid again in the same chunks as the nose moves over
 
-	gfx::geometrybank_handle map_geometry[6]; // geometry for map visualisation
+	std::array<gfx::geometrybank_handle, 6> map_geometry; // geometry for map visualisation
 };
 
 class TIsolated
@@ -202,7 +203,7 @@ public:
 
     // McZapkie-070402: dodalem zmienne opisujace rozmiary tekstur
     int iTrapezoid = 0; // 0-standard, 1-przechyłka, 2-trapez, 3-oba
-    double fRadiusTable[ 2 ] = { 0.0, 0.0 }; // dwa promienie, drugi dla zwrotnicy
+    std::array<double, 2> fRadiusTable = { 0.0, 0.0 }; // dwa promienie, drugi dla zwrotnicy
     float fVerticalRadius { 0.f }; // y-axis track radius (currently not supported)
     float fTexLength = 4.0f; // długość powtarzania tekstury w metrach
     float fTexRatio1 = 1.0f; // proporcja boków tekstury nawierzchni (żeby zaoszczędzić na rozmiarach tekstur...)
@@ -241,8 +242,8 @@ public:
     bool m_editorremoved { false };
     bool m_tributary { false }; // loaded as a tributary: a river of its first path, the second one kept to be written back
     std::vector<TTrack *> m_crossings; // tracks whose rails cross the rails of this one, found when its geometry was made
-    track_rails::rail_plan m_railplans[ 2 ][ 2 ]; // the cuts of its rails, by path and right side, as its geometry was made
-    std::vector<glm::dvec2> m_railguards[ 2 ][ 2 ]; // the guard rails inside its rails at the crossings at wide angles, from and to along the path, as its geometry was made
+    std::array<std::array<track_rails::rail_plan, 2>, 2> m_railplans; // the cuts of its rails, by path and right side, as its geometry was made
+    std::array<std::array<std::vector<glm::dvec2>, 2>, 2> m_railguards; // the guard rails inside its rails at the crossings at wide angles, from and to along the path, as its geometry was made
     scene::basic_node *m_road { nullptr }; // road or road junction which generated this path. such path is one-way, and isn't saved nor edited on its own
     std::array<float, 3> m_routeweights { 0.f, 0.f, 0.f }; // odds of each route through a crossroads being picked by a driver, by the number of the route. all zero: even odds
 	int iterate_stamp = 0;
@@ -321,7 +322,7 @@ public:
     // McZapkie-100502:
     double fRadius = 0.0; // promień, dla zwrotnicy kopiowany z tabeli
     bool ScannedFlag = false; // McZapkie: do zaznaczania kolorem torów skanowanych przez AI
-    TGroundNode *nFouling[ 2 ] = { nullptr, nullptr }; // współrzędne ukresu albo oporu kozła
+    std::array<TGroundNode *, 2> nFouling = { nullptr, nullptr }; // współrzędne ukresu albo oporu kozła
 
     explicit TTrack( scene::node_data const &Nodedata );
     virtual ~TTrack();
@@ -365,7 +366,7 @@ public:
     // a throw of the switch to the State by an event: physics.derailment new with physics.derailment.runthrough yes
     // refuses it at a switch run through, monitor with it tells it would. true when it's refused, the log told once
     // for the switch
-    bool throw_refused( int State );
+    bool throw_refused( int State ) const;
     int CrossSegment(int from, int into);
     inline int GetSwitchState() const {
         return SwitchExtension ? SwitchExtension->CurrentIndex : -1; };
@@ -384,7 +385,7 @@ public:
     track_rails::switch_frog frog() const;
     track_rails::switch_blade const &blade( int const Path ) const;
     double blades_throw() const; // how far the tips of the blades move over between the two paths
-    std::vector<track_rails::rail_crossing> rail_crossings( bool const Joined = true );
+    std::vector<track_rails::rail_crossing> rail_crossings( bool const Joined = true ) const;
     track_rails::rail_size rail_dimensions() const;
     // the check rails beside the rails of each path, kept clear of the blades and the rails of other paths running inside them
     track_rails::check_rail_set check_rails( std::vector<track_rails::rail_crossing> const &Crossings ) const;
@@ -392,13 +393,13 @@ public:
     track_rails::rail_layout plan_rails( bool const Crossings, bool const Carve = true );
     void update_location();
     bool AssignEvents();
-    bool AssignForcedEvents(basic_event *NewEventPlus, basic_event *NewEventMinus);
+    bool AssignForcedEvents(basic_event *NewEventPlus, basic_event *NewEventMinus) const;
     void QueueEvents( event_sequence const &Events, TDynamicObject const *Owner ) const;
     void QueueEvents( event_sequence const &Events, TDynamicObject const *Owner, double const Delaylimit ) const;
     // an axle over the track can set off an event of it: the track is marked with events (m_events), or one of its sequences
     // has an event bound
     bool has_events() const;
-    bool CheckDynamicObject(TDynamicObject *Dynamic);
+    bool CheckDynamicObject(TDynamicObject *Dynamic) const;
     bool AddDynamicObject(TDynamicObject *Dynamic);
     bool RemoveDynamicObject(TDynamicObject *Dynamic);
 
@@ -419,19 +420,19 @@ public:
 	void rebuild_geometry( gfx::geometrybank_handle const &Bank );
 	void create_map_geometry(std::vector<gfx::basic_vertex> &Bank, const gfx::geometrybank_handle Extra);
 	void get_map_active_paths(map_colored_paths &handles);
-    void get_map_paths_for_state(map_colored_paths &handles, int state);
+    void get_map_paths_for_state(map_colored_paths &handles, int state) const;
 	void get_map_future_paths(map_colored_paths &handles);
 	glm::vec3 get_nearest_point(const glm::dvec3 &point) const;
-    void RenderDynSounds(); // odtwarzanie dźwięków pojazdów jest niezależne od ich wyświetlania
+    void RenderDynSounds() const; // odtwarzanie dźwięków pojazdów jest niezależne od ich wyświetlania
 
     void RaOwnerSet( scene::basic_cell *o ) {
         if( SwitchExtension ) { SwitchExtension->pOwner = o; } };
     bool InMovement() const; // czy w trakcie animacji?
-    void RaAssign( TAnimModel *am, basic_event *done, basic_event *joined );
-    void RaAnimListAdd(TTrack *t);
+    void RaAssign( TAnimModel *am, basic_event *done, basic_event *joined ) const;
+    void RaAnimListAdd(TTrack *t) const;
     TTrack * RaAnimate();
 
-    void RadioStop();
+    void RadioStop() const;
     void AxleCounter(int i, TDynamicObject *o) {
         for (TIsolated *iso : Isolated)
             iso->Modify(i, o); }; // dodanie lub odjęcie osi
@@ -537,7 +538,7 @@ public:
 private:
 // types
     using profiles_array = std::vector<gfx::vertex_array>;
-    using profiles_map = std::unordered_map<std::string, int>;
+    using profiles_map = std::unordered_map<std::string, int, transparent_string_hash, std::equal_to<>>;
     // the snow on the track (snow_at()): the snow brought (snow_cover::brought()) when the track was last cleared all along, and
     // when the passage going on cleared the stretch from..to of it; that passage goes on while vehicles keep going over it
     struct snow_state {
@@ -575,11 +576,11 @@ private:
     // provides direct access to vertex data of specified profile
     static gfx::vertex_array const & track_rail_profile( int const Profile );
     // returns texture length for specified material
-    float texture_length( material_handle const Material );
+    float texture_length( material_handle const Material ) const;
     // creates profile for a part of current path
     void create_switch_trackbed( gfx::vertex_array &Output );
     void create_track_rail_profile( gfx::vertex_array &Right, gfx::vertex_array &Left, gfx::vertex_array const *Shape = nullptr ) const;
-    void create_track_blade_profile( gfx::vertex_array &Right, gfx::vertex_array &Left );
+    void create_track_blade_profile( gfx::vertex_array &Right, gfx::vertex_array &Left ) const;
     void profile_rolls( float &Roll1, float &Roll2 ) const;
     void create_track_bed_profile( gfx::vertex_array &Output, TTrack const *Previous, TTrack const *Next );
     // rail joints run on across joined tracks, however the line is cut into them, so the clatter keeps its rhythm
@@ -708,7 +709,7 @@ private:
     // Added: the tracks of a region of the logic loaded late, the others were loaded before and are in use; none at the load of the
     // whole scenery
     void
-        init_track( TTrack *track, std::unordered_set<TTrack const *> const *Added = nullptr );
+        init_track( TTrack *track, std::unordered_set<TTrack const *> const *Added = nullptr ) const;
     // binds the isolated section with its events and its memory cell, made when the scenery has none of its name
     static
     void

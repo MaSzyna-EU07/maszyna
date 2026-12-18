@@ -10,10 +10,11 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include "audio/sound.h"
+#include "utilities/transparentstringhash.h"
 
 namespace simulation {
 
-using sound_overridemap = std::unordered_map<std::string, std::string>;
+using sound_overridemap = std::unordered_map<std::string, std::string, transparent_string_hash, std::equal_to<>>;
 
 extern sound_overridemap Sound_overrides;
 extern sound_table Sounds;
