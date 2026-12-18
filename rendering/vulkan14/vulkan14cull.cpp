@@ -38,8 +38,9 @@ struct cull_block
 	glm::ivec4 hiz_params;
 	glm::vec4 hiz_screen;
 	glm::uvec4 phases;
+	std::array<glm::vec4, cFrustum::max_sides> sides;
 };
-static_assert(sizeof(cull_block) == 304, "the block of the culling doesn't match the shader");
+static_assert(sizeof(cull_block) == 432, "the block of the culling doesn't match the shader");
 
 // the parameters of hiz_build.comp
 struct hiz_constants
@@ -283,6 +284,7 @@ void instance_cull::dispatch(command_stream *Commands, glm::mat4 const &View, cu
 	cull_block block{};
 	block.view = View;
 	frustum_planes(block.planes);
+	frustum_sides(block.sides);
 	block.distance_params = glm::vec4{m_setup.distancescale, m_setup.distanceoffset, m_setup.distancerange, m_setup.drawrange};
 	block.size_params = glm::vec4{m_setup.zoom, (m_setup.lightpoints ? 1.f : 0.f), m_setup.castersize, 0.f};
 	// the occlusion test only when the instances are drawn from the result, the cpu doesn't make it

@@ -95,6 +95,9 @@ layout(std140, set = COMPUTE_SET, binding = 7) uniform kernel_block
 	vec4 hiz_screen;
 	// x: two phases, stage 1 takes only the instances seen in the previous frame
 	uvec4 phases;
+	// planes along the light of a cascade of the sun shadows (cFrustum::sides()), relative to the camera; the ones not used
+	// leave nothing out
+	vec4 sides[8];
 };
 // the parameters which change from stage to stage (push constants). x: jobs, y: records in all jobs, z: entries, w: stage
 layout(push_constant) uniform kernel_constants
@@ -204,6 +207,11 @@ bool passes(instance_cull_job job, instance_record record, out vec3 location, ou
 	for (int plane = 0; plane < 6; ++plane)
 	{
 		if (dot(planes[plane].xyz, location) + planes[plane].w <= -record.radius)
+			return false;
+	}
+	for (int side = 0; side < 8; ++side)
+	{
+		if (dot(sides[side].xyz, location) + sides[side].w <= -record.radius)
 			return false;
 	}
 

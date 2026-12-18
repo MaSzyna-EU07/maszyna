@@ -10,6 +10,8 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "rendering/frustum.h"
 
+#include <algorithm>
+
 void
 cFrustum::calculate() {
 
@@ -67,6 +69,15 @@ cFrustum::calculate( glm::mat4 const &Projection, glm::mat4 const &Modelview ) {
     m_frustum[ side_FRONT ][ plane_C ] = clip[ 11 ] + clip[ 10 ];
     m_frustum[ side_FRONT ][ plane_D ] = clip[ 15 ] + clip[ 14 ];
     normalize_plane( side_FRONT );
+
+    m_sidecount = 0;
+}
+
+void
+cFrustum::set_sides( std::span<glm::vec4 const> const Sides ) {
+
+    m_sidecount = std::min( Sides.size(), max_sides );
+    std::ranges::copy( Sides.first( m_sidecount ), m_sides.begin() );
 }
 
 bool
@@ -94,6 +105,9 @@ cFrustum::sphere_inside( float const X, float const Y, float const Z, float cons
         if( distance <= -Radius )
             return 0.0f;
     }
+    // the sides don't change the distance given back, the one from the front plane
+    if( std::ranges::any_of( sides(), [&]( glm::vec4 const &Side ) { return Side.x * X + Side.y * Y + Side.z * Z + Side.w <= -Radius; } ) )
+        return 0.0f;
     return distance + Radius;
 }
 

@@ -1390,6 +1390,9 @@ bool scene_walk::Bucket_Culled( scene::basic_cell::instance_bucket const &Bucket
 	for( auto const *plane : planes ) {
 		if( plane[ 0 ] * center.x + plane[ 1 ] * center.y + plane[ 2 ] * center.z + plane[ 3 ] <= -radius ) { return true; }
 	}
+	for( auto const &side : m_renderpass.pass_camera.frustum().sides() ) {
+		if( side.x * center.x + side.y * center.y + side.z * center.z + side.w <= -radius ) { return true; }
+	}
 
 	// the same choices as in Render_Instanced(): shadows measure the distance from the real camera, reflections ignore zoom and
 	// distance factor, test the plain distance against their own range and add the fidelity offset

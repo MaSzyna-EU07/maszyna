@@ -120,6 +120,8 @@ bool terrain_materials::init()
 		return false;
 
 	m_white = make_texture("internal_src:terrain/white", texture_kind::white);
+	// its one texel is opaque: the shadows of the terrain, which take the first texture of its material, need no alpha test
+	m_textures.texture(m_white).data_alphakept = true;
 	gpu_white(m_textures.texture(m_white));
 	std::array const names{"internal_src:terrain/layers_diffuse", "internal_src:terrain/layers_normal", "internal_src:terrain/layers_specgloss"};
 	for (std::size_t i = 0; i < m_arrays.size(); ++i)

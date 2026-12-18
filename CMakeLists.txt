@@ -537,6 +537,7 @@ set(SOURCES
 "rendering/common/memoryreport.cpp"
 "rendering/common/instancecull.cpp"
 "rendering/common/shadowfit.cpp"
+"rendering/common/castersides.cpp"
 "rendering/common/localshadows.cpp"
 "rendering/common/cabprobe.cpp"
 "rendering/common/skyocclusion.cpp"

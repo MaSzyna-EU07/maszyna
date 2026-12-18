@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/vulkan14/vulkan14commands.h"
 #include "rendering/screenshot.h"
 #include "rendering/editoroverlay.h"
+#include "rendering/common/castersides.h"
 #include "rendering/common/exposure.h"
 #include "application/application.h"
 #include "simulation/simulation.h"
@@ -1452,6 +1453,8 @@ void vulkan14_renderer::setup_pass(viewport_config &Viewport, renderpass_config 
 	auto &camera = Config.pass_camera;
 	glm::dmat4 viewmatrix(1.0);
 	glm::mat4 frustumtest_proj;
+	// the sides of a cascade of the sun shadows (cFrustum::sides())
+	std::vector<glm::vec4> castersides;
 	Config.viewport_camera.position() = Global.pCamera.Pos;
 
 	auto const editor_ortho_projection = [](viewport_config const &Viewport, float const Zfar, glm::mat4 &Projection, glm::mat4 &Frustum) {
@@ -1514,6 +1517,7 @@ void vulkan14_renderer::setup_pass(viewport_config &Viewport, renderpass_config 
 		auto const zfar = (Zfar > 1.f ? Zfar : Zfar * Global.shadowtune.range * std::max(Zfar, Global.ZoomFactor * 0.5f));
 		std::size_t bounding_viewports_count = 0;
 		std::vector<glm::vec4> frustumchunkshapepoints;
+		std::vector<glm::vec4> receivers;
 		glm::dvec3 pass_camera{0.0};
 		for (auto &conf : m_viewports)
 		{
@@ -1525,6 +1529,11 @@ void vulkan14_renderer::setup_pass(viewport_config &Viewport, renderpass_config 
 			setup_pass(conf, worldview, rendermode::color, Znear, zfar, true);
 			auto &points = worldview.pass_camera.frustum_points();
 			frustumchunkshapepoints.insert(frustumchunkshapepoints.end(), points.begin(), points.end());
+			// the view from the camera to the far end of the cascade, with the metres past it its map is read for (cascade_end)
+			renderpass_config receiverview;
+			setup_pass(conf, receiverview, rendermode::color, 0.f, zfar + static_cast<float>(gl::MAX_CASCADES), true);
+			auto &receiverpoints = receiverview.pass_camera.frustum_points();
+			receivers.insert(receivers.end(), receiverpoints.begin(), receiverpoints.end());
 			pass_camera += worldview.pass_camera.position();
 			bounding_viewports_count++;
 		}
@@ -1571,6 +1580,10 @@ void vulkan14_renderer::setup_pass(viewport_config &Viewport, renderpass_config 
 		auto shadowmapadjustment = glm::round(shadowmaptexel) - shadowmaptexel;
 		shadowmapadjustment /= shadowbuffersize * 0.5f;
 		camera.projection() = glm::translate(glm::mat4{1.f}, glm::vec3{shadowmapadjustment, 0.f}) * camera.projection();
+		// the casters whose shadows can't fall on that view are left out, with the map of an earlier frame kept only while they hold it
+		m_shadowreceivers = std::move(receivers);
+		m_shadowsidemargin = gfx::CasterMargin(m_shadowdrawnsize, shadowbuffersize);
+		castersides = gfx::CasterSides(m_shadowreceivers, pass_camera, gfx::shadow_fit::light_rotation(m_sunlight.direction), m_shadowsidemargin, cFrustum::max_sides);
 		break;
 	}
 	case rendermode::pickcontrols:
@@ -1622,6 +1635,7 @@ void vulkan14_renderer::setup_pass(viewport_config &Viewport, renderpass_config 
 	}
 	camera.modelview() = viewmatrix;
 	camera.update_frustum(frustumtest_proj);
+	camera.set_frustum_sides(castersides);
 }
 
 // the colour pass of a viewport (opengl46_renderer::Render_pass(), rendermode::color)
@@ -2678,7 +2692,8 @@ void vulkan14_renderer::render_shadows(viewport_config &Viewport)
 		scene_ubs.cascade_end[idx] = csmstagezfar * csmstagezfar;
 		// a far cascade keeps the map of an earlier frame while it holds the slice of the view (gfx.shadow.cascade.interval): its
 		// pass stays the one it was drawn with, which setup_shadow_matrices() makes the matrix of its map of
-		if ((false == fitted) && gfx::shadow_fit::keep_cascade(idx, m_framestamp, m_shadowcascadeframes[idx], m_shadowpass[idx].pass_camera, m_shadowslice, m_shadowslicecamera))
+		if ((false == fitted) && gfx::shadow_fit::keep_cascade(idx, m_framestamp, m_shadowcascadeframes[idx], m_shadowpass[idx].pass_camera, m_shadowslice, m_shadowslicecamera) &&
+		    gfx::SidesHold(m_shadowpass[idx].pass_camera.frustum().sides(), m_shadowreceivers, m_shadowslicecamera, 0.5f * m_shadowsidemargin))
 		{
 			m_renderpass = m_shadowpass[idx];
 			m_shadowfitstate.kept[idx] = true;

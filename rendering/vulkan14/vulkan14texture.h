@@ -266,7 +266,8 @@ struct vulkan14_texture : public texture_source
 	void apply_pending();
 	// the image of a texture the renderer fills itself (the textures of the heightmap terrain): sampled with Sampler from now on,
 	// the image it had before goes once the gpu is done with it
-	void adopt(std::shared_ptr<image> const &Image, VkSampler Sampler);
+	// PassesAlphaTest: every texel of the image passes the alpha test of the shadow maps (passes_alpha_test())
+	void adopt(std::shared_ptr<image> const &Image, VkSampler Sampler, bool PassesAlphaTest = false);
 	std::shared_ptr<image> const &adopted() const
 	{
 		return m_image;

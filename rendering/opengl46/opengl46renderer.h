@@ -687,6 +687,10 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	// the frames the maps of the cascades were drawn in, none for a map which holds nothing to keep (gfx::shadow_fit::keep_cascade())
 	std::vector<glm::vec4> m_shadowslice;
 	glm::dvec3 m_shadowslicecamera { 0.0 };
+	// the corners of the view up to the far end of the cascade of the last shadow pass (around m_shadowslicecamera), and how far out
+	// of their outline the sides its casters are left out by lie (gfx::shadow_fit::caster_sides())
+	std::vector<glm::vec4> m_shadowreceivers;
+	float m_shadowsidemargin{ 0.f };
 	std::array<std::optional<unsigned int>, 3> m_shadowcascadeframes;
 	// cpu time of the parts of the culling and the draws of the instances of the main view (Render_Instances_Indirect() and
 	// _Pending()), for the panel: the depth of the recorded walk of the scene drawn before the culling, the depth pyramids, the

@@ -147,13 +147,15 @@ vec3 rt_terrain_albedo(rt_record record, vec2 coords, float lod)
 }
 
 // the share of the sun reaching a point hit (Hit in the world around the camera, Normal facing the ray): the shadow map of the sun
-// where it holds the point, which costs no ray, otherwise a ray of its own towards the sun (Sun)
+// where it holds the point, which costs no ray, otherwise a ray of its own towards the sun (Sun). the maps hold the casters of
+// the view alone (cFrustum::sides()): a point out of the view takes the ray
 float rt_sun_visible(vec3 hit, vec3 normal, vec3 sun, float distance)
 {
-	if (SHADOWMAP_ENABLED)
+	mat3 toview = transpose(mat3(inv_view));
+	vec3 position = toview * hit;
+	vec4 clip = projection * vec4(position, 1.0);
+	if (SHADOWMAP_ENABLED && (clip.w > 0.0) && all(lessThanEqual(abs(clip.xy), vec2(clip.w))))
 	{
-		mat3 toview = transpose(mat3(inv_view));
-		vec3 position = toview * hit;
 		vec3 viewnormal = toview * normal;
 		float span = dot(position, position);
 		uint cascade;

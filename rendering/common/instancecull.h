@@ -18,9 +18,9 @@ http://mozilla.org/MPL/2.0/.
 #include <vector>
 
 #include "gl/ubo.h"
+#include "rendering/frustum.h"
 #include "scene/scene.h"
 
-class cFrustum;
 class TAnimModel;
 
 namespace gfx
@@ -215,6 +215,8 @@ class instance_cull
 	bool dispatch_begin();
 	// planes of the frustum of the pass moved to its camera, in double precision: the cpu tests world coordinates
 	void frustum_planes(std::array<glm::vec4, 6> &Planes) const;
+	// the sides of the frustum (cFrustum::sides()) the same way, the ones it hasn't left as planes which leave nothing out
+	void frustum_sides(std::array<glm::vec4, cFrustum::max_sides> &Sides) const;
 	// the end of the dispatch of the first phase
 	void dispatch_end();
 	// the buckets of the pass placed again where the record buffer was started over by another pass since they were placed, and the

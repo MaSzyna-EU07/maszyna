@@ -1335,7 +1335,7 @@ void vulkan14_texture::apply_pending()
 	}
 }
 
-void vulkan14_texture::adopt(std::shared_ptr<image> const &Image, VkSampler const Sampler)
+void vulkan14_texture::adopt(std::shared_ptr<image> const &Image, VkSampler const Sampler, bool const PassesAlphaTest)
 {
 	if (m_id != 0)
 	{
@@ -1350,8 +1350,8 @@ void vulkan14_texture::adopt(std::shared_ptr<image> const &Image, VkSampler cons
 		m_id = m_resources.images->add(Image, Sampler);
 	}
 	m_image = Image;
-	// filled by the renderer, not from a file
-	m_passesalphatest = false;
+	// filled by the renderer, not from a file: what it holds is known only to the one who gave it
+	m_passesalphatest = PassesAlphaTest;
 	m_made = true;
 	if (Image)
 	{

@@ -116,7 +116,7 @@ void terrain_materials::gpu_white(texture_source &Texture)
 	auto map{make_image(VK_FORMAT_R8G8B8A8_UNORM, 1, 1, 1, target.name.c_str())};
 	if ((map != nullptr) && m_resources->uploads->upload(map, texel.data(), sizeof(texel), {{0, {1, 1, 1}}}, false))
 	{
-		target.adopt(map, m_resources->sampling->repeat_nearest);
+		target.adopt(map, m_resources->sampling->repeat_nearest, Texture.data_alphakept.value_or(false));
 	}
 }
 
