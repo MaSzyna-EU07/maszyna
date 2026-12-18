@@ -34,12 +34,12 @@ namespace gl
 
         void bind_uniform() const;
 
-        void update(const uint8_t *data, int offset, GLsizeiptr size);
+        void update(const uint8_t *data, int offset, GLsizeiptr size) const;
         // the bytes given, put from the offset on
-        void update(std::span<std::byte const> Data, int Offset);
-        template <typename T> void update(const T &data, size_t offset = 0)
+        void update(std::span<std::byte const> Data, int Offset) const;
+        template <typename T> void update(const T &data, size_t offset = 0) const
         {
-            update(reinterpret_cast<const uint8_t*>(&data), static_cast<int>(offset), sizeof(data));
+            update(std::as_bytes(std::span{&data, 1}), static_cast<int>(offset));
         }
     };
 

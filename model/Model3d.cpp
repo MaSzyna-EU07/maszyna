@@ -188,7 +188,7 @@ void TSubModel::SetSelfIllum(float const Threshold, bool const Includechildren, 
 	}
 }
 
-int TSubModel::SeekFaceNormal(std::vector<unsigned int> const &Masks, int const Startface, unsigned int const Mask, glm::vec3 const &Position, gfx::vertex_array const &Vertices)
+int TSubModel::SeekFaceNormal(std::vector<unsigned int> const &Masks, int const Startface, unsigned int const Mask, glm::vec3 const &Position, gfx::vertex_array const &Vertices) const
 { // szukanie punktu stycznego do (pt), zwraca numer wierzchołka, a nie trójkąta
 	int facecount = m_geometry.vertex_count / 3;
 	for (int faceidx = Startface; faceidx < facecount; ++faceidx)
@@ -736,9 +736,9 @@ std::pair<int, int> TSubModel::Load(cParser &parser, bool dynamic)
 	else if (eType == TP_STARS)
 	{ // punkty świecące dookólnie - składnia jak
 	  // dla smt_Mesh
-		std::string discard;
+		std::string skipped;
 		parser.getTokens(2, false);
-		parser >> discard >> m_geometry.vertex_count;
+		parser >> skipped >> m_geometry.vertex_count;
 		Vertices.resize(m_geometry.vertex_count);
 		int idx;
 		unsigned int color;
@@ -752,7 +752,7 @@ std::pair<int, int> TSubModel::Load(cParser &parser, bool dynamic)
 			auto vertex{vertices + idx};
 			parser.getTokens(5, false);
 			parser >> vertex->position.x >> vertex->position.y >> vertex->position.z >> color // zakodowany kolor
-			    >> discard;
+			    >> skipped;
 			vertex->normal = {(color & 0xff) / 255.0f, // R
 			                  (color >> 8 & 0xff) / 255.0f, // G
 			                  (color >> 16 & 0xff) / 255.0f}; // B
@@ -1606,7 +1606,7 @@ void TSubModel::ReplaceMaterial(const std::string &name)
 }
 
 // obliczenie maksymalnej wysokości, na początek ślizgu w pantografie
-float TSubModel::MaxY(float4x4 const &m)
+float TSubModel::MaxY(float4x4 const &m) const
 {
 	// tylko dla trójkątów liczymy
 	if (eType != GL_TRIANGLES)
@@ -2417,9 +2417,9 @@ void TModel3d::deserialize(std::istream &s, size_t size, bool dynamic)
 	while (s.tellg() < end)
 	{
 		uint32_t type = sn_utils::ld_uint32(s);
-		uint32_t size = sn_utils::ld_uint32(s) - 8;
+		uint32_t blockSize = sn_utils::ld_uint32(s) - 8;
 		size_t pos = s.tellg();
-		std::streampos end = pos + (std::streampos)size;
+		std::streampos blockEnd = pos + (std::streampos)blockSize;
 
 		if ((type & 0x00FFFFFF) == MAKE_ID4('S', 'U', 'B', 0)) // submodels
 		{
@@ -2427,7 +2427,7 @@ void TModel3d::deserialize(std::istream &s, size_t size, bool dynamic)
 				throw std::runtime_error("e3d: duplicated SUB chunk");
 
 			size_t sm_size = 256 + 64 * (((type & 0xFF000000) >> 24) - '0');
-			size_t sm_cnt = size / sm_size;
+			size_t sm_cnt = blockSize / sm_size;
 			iSubModelsCount = (int)sm_cnt;
 			Root = new TSubModel[sm_cnt];
 			for (size_t i = 0; i < sm_cnt; ++i)
@@ -2714,7 +2714,7 @@ void TModel3d::deserialize(std::istream &s, size_t size, bool dynamic)
 		{
 			if (false == Matrices.empty())
 				throw std::runtime_error("e3d: duplicated TRA chunk");
-			size_t t_cnt = size / 64;
+			size_t t_cnt = blockSize / 64;
 
 			Matrices.resize(t_cnt);
 			for (size_t i = 0; i < t_cnt; ++i)
@@ -2724,7 +2724,7 @@ void TModel3d::deserialize(std::istream &s, size_t size, bool dynamic)
 		{
 			if (false == Matrices.empty())
 				throw std::runtime_error("e3d: duplicated TRA chunk");
-			size_t t_cnt = size / 128;
+			size_t t_cnt = blockSize / 128;
 
 			Matrices.resize(t_cnt);
 			for (size_t i = 0; i < t_cnt; ++i)
@@ -2734,7 +2734,7 @@ void TModel3d::deserialize(std::istream &s, size_t size, bool dynamic)
 		{
 			if (Textures.size())
 				throw std::runtime_error("e3d: duplicated TEX chunk");
-			while (s.tellg() < end)
+			while (s.tellg() < blockEnd)
 			{
 				std::string str = sn_utils::d_str(s);
 				std::ranges::replace(str, '\\', '/');
@@ -2745,11 +2745,11 @@ void TModel3d::deserialize(std::istream &s, size_t size, bool dynamic)
 		{
 			if (Names.size())
 				throw std::runtime_error("e3d: duplicated NAM chunk");
-			while (s.tellg() < end)
+			while (s.tellg() < blockEnd)
 				Names.push_back(sn_utils::d_str(s));
 		}
 
-		s.seekg(end);
+		s.seekg(blockEnd);
 	}
 
 	if (!Root)
@@ -3279,7 +3279,7 @@ void TModel3d::bounds_from_nodes()
 }
 
 // the geometry of a streamed model loaded now and kept for good
-void TModel3d::pin_geometry()
+void TModel3d::pin_geometry() const
 {
 	if (m_streamed && (m_geometrybank != null_handle))
 	{

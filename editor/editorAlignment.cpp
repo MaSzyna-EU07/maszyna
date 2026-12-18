@@ -259,7 +259,8 @@ double signed_cant(result const &Result, element const &Element, double const Di
 
 glm::dvec2 blossom(std::array<glm::dvec2, 4> const &Points, double const A, double const B, double const C)
 {
-	glm::dvec2 r[3], s[2];
+	std::array<glm::dvec2, 3> r;
+	std::array<glm::dvec2, 2> s;
 	for (int i = 0; i < 3; ++i)
 		r[i] = glm::mix(Points[i], Points[i + 1], A);
 	for (int i = 0; i < 2; ++i)
@@ -860,7 +861,7 @@ result fit_between(design const &Design)
 			for (auto const &arc : vertex.arcs)
 				fit.arcs.emplace_back(std::max(1.0, arc.radius), std::max(0.0, arc.transition), arc.share, arc.cant);
 			fit.deflection = deflection;
-			fit.tangents = [&, k, directionin, directionout, side, scaled](double const Radius, double &Tangentin, double &Tangentout) {
+			fit.tangents = [k, directionin, directionout, side, scaled, &fits](double const Radius, double &Tangentin, double &Tangentout) {
 				auto const &own{fits[k]};
 				auto const scale{Radius / own.radius};
 				auto const shape{build_compound(own.deflection, scaled(own.arcs, scale), own.transition_in * scale, own.transition_out * scale)};
@@ -880,7 +881,7 @@ result fit_between(design const &Design)
 			fit.deflection = deflection;
 			fit.transition_out = spirals_length(Design.shape, deflection, fit.radius);
 			fit.transition_in = fit.transition_out;
-			fit.tangents = [&, directionin, directionout, side](double const Radius, double &Tangentin, double &Tangentout) {
+			fit.tangents = [directionin, directionout, side, &Design, &deflection](double const Radius, double &Tangentin, double &Tangentout) {
 				auto const length{spirals_length(Design.shape, deflection, Radius)};
 				curve_tangents(Design.shape, length, length, Radius, directionin, directionout, side, Tangentin, Tangentout);
 			};
@@ -904,7 +905,7 @@ result fit_between(design const &Design)
 			fit.transition_out *= low;
 		}
 		fit.deflection = deflection;
-		fit.tangents = [&, k, directionin, directionout, side](double const Radius, double &Tangentin, double &Tangentout) {
+		fit.tangents = [k, directionin, directionout, side, &Design, &fits](double const Radius, double &Tangentin, double &Tangentout) {
 			curve_tangents(Design.shape, fits[k].transition_in, fits[k].transition_out, Radius, directionin, directionout, side, Tangentin, Tangentout);
 		};
 		fit.tangents(fit.radius, fit.tangent_in, fit.tangent_out);
@@ -1893,14 +1894,14 @@ std::optional<lay_result> lay_on(lay_request const &Request)
 	// the speed the arc allows and its cant; a transition is ramped for the lower speed of its two ends
 	auto const allowed = [&](double const Curvature) { return std::abs(Curvature) < 1e-9 ? Request.speed : std::max(1.0, std::min(Request.speed, speed_limit(1.0 / std::abs(Curvature), norms))); };
 	auto const cant_of = [&](double const Curvature) { return std::abs(Curvature) < 1e-9 ? 0.0 : std::copysign(recommend(allowed(Curvature), 1.0 / std::abs(Curvature), norms).cant, Curvature); };
-	auto const slower = [&](double const From, double const To) { return std::min(allowed(From), allowed(To)); };
-	auto const between = [&](double const From, double const Fromcant, double const To, double const Tocant) {
+	auto const slower = [&allowed](double const From, double const To) { return std::min(allowed(From), allowed(To)); };
+	auto const between = [&slower, &norms](double const From, double const Fromcant, double const To, double const Tocant) {
 		if (std::abs(To - From) <= 0.05 * std::max(std::abs(From), std::abs(To)) && std::abs(Tocant - Fromcant) < 5.0)
 			return 0.0;
 		return transition_between(slower(From, To), From, Fromcant, To, Tocant, norms);
 	};
 	// the change of the cant a transition of the length ramps at the speed
-	auto const ramped = [&](double const Length, double const Speed) { return std::min(Length * 1000.0 / (norms.ramp_factor * Speed), norms.cant_rate * 3.6 * Length / Speed); };
+	auto const ramped = [&norms](double const Length, double const Speed) { return std::min(Length * 1000.0 / (norms.ramp_factor * Speed), norms.cant_rate * 3.6 * Length / Speed); };
 
 	// the transitions of the norms cut to the share, the cant of the arc lowered to what they can ramp; none where the cant of the
 	// end can't be ramped to one leaning into the arc
@@ -1914,7 +1915,7 @@ std::optional<lay_result> lay_on(lay_request const &Request)
 		double fromcant{0.0};
 		bool lowered{false};
 	};
-	auto const planned = [&](double const Curvature, bool const Lead, bool const Exit, double const Share) -> std::optional<layout_plan> {
+	auto const planned = [&cant_of, &between, &k0, &c0, &ramped, &slower, &allowed](double const Curvature, bool const Lead, bool const Exit, double const Share) -> std::optional<layout_plan> {
 		layout_plan result;
 		auto const wanted{cant_of(Curvature)};
 		if (Lead)
@@ -1949,13 +1950,13 @@ std::optional<lay_result> lay_on(lay_request const &Request)
 		result.lowered = std::abs(cant) < std::abs(wanted) - 0.5;
 		return result;
 	};
-	auto const begin = [&]() {
+	auto const begin = [&start, &direction]() {
 		element_chain chain;
 		chain.position = start;
 		chain.direction = direction;
 		return chain;
 	};
-	auto const made = [&](element_chain &Chain, double const Curvature, layout_plan const &Plan, double const Share) {
+	auto const made = [&Request, &k0](element_chain &Chain, double const Curvature, layout_plan const &Plan, double const Share) {
 		auto result{chain_pieces(Chain, Request)};
 		result.radius = std::abs(Curvature) > 1e-9 ? 1.0 / std::abs(Curvature) : 0.0;
 		result.cant = std::abs(Plan.cant);
@@ -1970,7 +1971,7 @@ std::optional<lay_result> lay_on(lay_request const &Request)
 		return result;
 	};
 
-	auto const arc_through = [&](double const Share) -> std::optional<lay_result> {
+	auto const arc_through = [&lateral, &chord, &planned, &start, &direction, &k0, &target, &side, &begin, &c0, &made](double const Share) -> std::optional<lay_result> {
 		auto const reference{2.0 * lateral / (chord * chord)};
 		auto curvature{reference};
 		std::optional<layout_plan> plan;
@@ -2011,7 +2012,7 @@ std::optional<lay_result> lay_on(lay_request const &Request)
 		return made(chain, curvature, *plan, Share);
 	};
 
-	auto const arc_straight = [&](double const Share) -> std::optional<lay_result> {
+	auto const arc_straight = [&side, &Request, &planned, &start, &direction, &k0, &target, &begin, &c0, &made](double const Share) -> std::optional<lay_result> {
 		auto const curvature{side / std::max(1.0, Request.radius)};
 		auto const plan{planned(curvature, false, true, Share)};
 		if (false == plan.has_value())
@@ -2063,7 +2064,7 @@ std::optional<lay_result> lay_on(lay_request const &Request)
 		return made(chain, curvature, *plan, Share);
 	};
 
-	auto const straight_arc = [&](double const Share) -> std::optional<lay_result> {
+	auto const straight_arc = [&side, &Request, &planned, &begin, &k0, &c0, &target, &made](double const Share) -> std::optional<lay_result> {
 		auto const curvature{side / std::max(1.0, Request.radius)};
 		auto const plan{planned(curvature, true, false, Share)};
 		if (false == plan.has_value())
@@ -2101,7 +2102,7 @@ std::optional<lay_result> lay_on(lay_request const &Request)
 		return made(chain, curvature, *plan, Share);
 	};
 
-	auto const straight = [&](double const Share) -> std::optional<lay_result> {
+	auto const straight = [&planned, &begin, &k0, &c0, &target, &made](double const Share) -> std::optional<lay_result> {
 		auto const plan{planned(0.0, true, false, Share)};
 		if (false == plan.has_value())
 			return std::nullopt;
@@ -2924,7 +2925,7 @@ std::vector<segment_data> pieces(result const &Result, design const &Design, std
 		if (inside != spans.end())
 			split(inside, chainage);
 	}
-	auto const interval = [&](span const &Span) {
+	auto const interval = [&Breaks, &chainage_from, &chainage_to](span const &Span) {
 		return static_cast<std::size_t>(std::ranges::upper_bound(Breaks, (chainage_from(Span) + chainage_to(Span)) * 0.5) - Breaks.begin());
 	};
 	// no path of a few millimetres, as an arc of a compound curve squeezed to almost nothing or a joint by the end of an element
@@ -3802,7 +3803,7 @@ void fit_curved(design &Design, std::size_t const Vertex, std::vector<glm::dvec2
 	constexpr double kScale{30.0};
 	auto const length_of = [](double const Parameter) { return kScale * kScale * Parameter * Parameter; };
 	auto const parameter_of = [](double const Length) { return std::sqrt(Length) / kScale; };
-	auto const shaped = [&](std::vector<double> const &Parameters, design &Trial) {
+	auto const shaped = [&Design, &Vertex, &radius, &length_of, &longest, &fromstart](std::vector<double> const &Parameters, design &Trial) {
 		Trial = Design;
 		auto &curve{Trial.vertices[Vertex]};
 		curve = {curve.position, curve.offset, radius};
@@ -3812,12 +3813,12 @@ void fit_curved(design &Design, std::size_t const Vertex, std::vector<glm::dvec2
 		curve.transition_out = fromstart ? out : between;
 		curve.cant = 0.0;
 	};
-	auto const laid_with = [&](result const &Laid) {
+	auto const laid_with = [&Vertex, &radius](result const &Laid) {
 		for (auto const &curve : Laid.curves)
 			if (curve.vertex == static_cast<int>(Vertex))
 				radius = curve.radius;
 	};
-	residuals_of const residuals{[&](std::vector<double> const &Parameters, std::vector<double> &Residuals) {
+	residuals_of const residuals{[&shaped, &laid_with, &Points](std::vector<double> const &Parameters, std::vector<double> &Residuals) {
 		design trial;
 		shaped(Parameters, trial);
 		trial.norms.checked = false;
@@ -3875,7 +3876,7 @@ void fit_curved(design &Design, std::size_t const Vertex, std::vector<glm::dvec2
 			if (length_of(best[0]) >= needed - 0.5)
 				break;
 			auto const between{parameter_of(needed)};
-			residuals_of const rest{[&](std::vector<double> const &Parameters, std::vector<double> &Residuals) { return residuals({between, Parameters[0]}, Residuals); }};
+			residuals_of const rest{[&residuals, &between](std::vector<double> const &Parameters, std::vector<double> &Residuals) { return residuals({between, Parameters[0]}, Residuals); }};
 			std::vector<double> out{best[1]};
 			if (least_squares(out, rest) == std::numeric_limits<double>::max())
 				break;
@@ -3982,7 +3983,7 @@ void fit_compound(design &Design, std::size_t const Vertex, std::vector<glm::dve
 	int const radii{static_cast<int>(base.arcs.size()) + 1};
 	// the transitions into the first arc and out of the last one turn no more than those arcs
 	auto const deflection{vertex_deflection(Design, Vertex)};
-	auto const reach = [&](vertex const &Curve) {
+	auto const reach = [&deflection](vertex const &Curve) {
 		auto total{std::max(0.0, Curve.share)};
 		for (auto const &arc : Curve.arcs)
 			total += std::max(0.0, arc.share);
@@ -3996,7 +3997,7 @@ void fit_compound(design &Design, std::size_t const Vertex, std::vector<glm::dve
 		start.push_back(std::log(std::max(kTraceRadiusMin, arc.radius)));
 	for (auto const &arc : base.arcs)
 		start.push_back(std::log(std::max(1e-3, arc.share) / std::max(1e-3, base.share)));
-	auto const shaped = [&](std::vector<double> const &Parameters, design &Trial) {
+	auto const shaped = [&Design, &Vertex, &Between, &base, &radii, &reach, &speed](std::vector<double> const &Parameters, design &Trial) {
 		Trial = Design;
 		auto &curve{Trial.vertices[Vertex]};
 		auto shape{Design};
@@ -4007,7 +4008,7 @@ void fit_compound(design &Design, std::size_t const Vertex, std::vector<glm::dve
 				arc.transition = 0.0;
 		curve.transition_in = curve.transition_out = std::min({Parameters.back() * Parameters.back(), reach(curve), longest_transition(speed, curve.radius, Trial.norms), longest_transition(speed, curve.arcs.empty() ? curve.radius : curve.arcs.back().radius, Trial.norms)});
 	};
-	residuals_of const residuals{[&](std::vector<double> const &Parameters, std::vector<double> &Residuals) {
+	residuals_of const residuals{[&shaped, &Points](std::vector<double> const &Parameters, std::vector<double> &Residuals) {
 		design trial;
 		shaped(Parameters, trial);
 		return compound_residuals(trial, Points, Residuals);
@@ -4287,7 +4288,7 @@ std::optional<trace_stretch> fit_chain(design const &Base, std::vector<glm::dvec
 	// the parameters: of each line between two curves its direction and its distance from the start across it, then the logarithms of the
 	// radii, then the square roots of the lengths of the transitions
 	auto const lines{count - 1};
-	auto const shaped = [&](std::vector<double> const &Parameters, design &Trial) {
+	auto const shaped = [&lines, &start, &startdirection, &end, &enddirection, &Base, &count, &Speed](std::vector<double> const &Parameters, design &Trial) {
 		std::vector<glm::dvec2> origins;
 		std::vector<glm::dvec2> directions;
 		for (std::size_t j = 0; j < lines; ++j)
@@ -4334,7 +4335,7 @@ std::optional<trace_stretch> fit_chain(design const &Base, std::vector<glm::dvec
 		}
 		return true;
 	};
-	residuals_of const residuals{[&](std::vector<double> const &Parameters, std::vector<double> &Residuals) {
+	residuals_of const residuals{[&shaped, &Points](std::vector<double> const &Parameters, std::vector<double> &Residuals) {
 		design trial;
 		return shaped(Parameters, trial) && stretch_residuals(trial, Points, Residuals);
 	}};
@@ -4847,7 +4848,7 @@ trace_stretch fit_trace_stretch(design const &Base, std::vector<glm::dvec2> cons
 			auto spirals{single};
 			spirals.vertices.front() = {};
 			spirals.vertices.front().spirals = true;
-			residuals_of const peak{[&](std::vector<double> const &Parameters, std::vector<double> &Residuals) {
+			residuals_of const peak{[&spirals, &Points](std::vector<double> const &Parameters, std::vector<double> &Residuals) {
 				auto trial{spirals};
 				trial.vertices.front().radius = std::exp(std::clamp(Parameters[0], std::log(kTraceRadiusMin), std::log(kTraceRadiusMax)));
 				return stretch_residuals(trial, Points, Residuals);
@@ -4890,7 +4891,7 @@ trace_stretch fit_trace_stretch(design const &Base, std::vector<glm::dvec2> cons
 	if (Straights && Points.size() > kParameters && (false == chosen.valid || chosen.rms > kStretchClose || flat()))
 	{
 		auto const transition{one.has_value() && false == one->vertices.empty() ? one->vertices.front().transition_in : 0.0};
-		auto const shaped = [&](std::vector<double> const &Parameters, design &Trial) {
+		auto const shaped = [&start, &startdirection, &end, &enddirection, &Base, &transition, &speed](std::vector<double> const &Parameters, design &Trial) {
 			glm::dvec2 const direction{std::cos(Parameters[0]), std::sin(Parameters[0])};
 			glm::dvec2 const across{-direction.y, direction.x};
 			auto const meet = [&](glm::dvec2 const &From, glm::dvec2 const &Along, double &Distance) {
@@ -4918,7 +4919,7 @@ trace_stretch fit_trace_stretch(design const &Base, std::vector<glm::dvec2> cons
 			}
 			return true;
 		};
-		residuals_of const residuals{[&](std::vector<double> const &Parameters, std::vector<double> &Residuals) {
+		residuals_of const residuals{[&shaped, &Points](std::vector<double> const &Parameters, std::vector<double> &Residuals) {
 			design trial;
 			return shaped(Parameters, trial) && stretch_residuals(trial, Points, Residuals);
 		}};
