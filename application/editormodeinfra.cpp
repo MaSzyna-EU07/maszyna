@@ -558,19 +558,19 @@ class event_links
 		std::unordered_set<basic_event *> seen;
 		while (false == pending.empty())
 		{
-			auto *event{pending.back()};
+			auto *pendingEvent{pending.back()};
 			pending.pop_back();
-			if (event == nullptr || false == seen.insert(event).second)
+			if (pendingEvent == nullptr || false == seen.insert(pendingEvent).second)
 				continue;
-			if (auto const *multi{dynamic_cast<multi_event const *>(event)})
+			if (auto const *multi{dynamic_cast<multi_event const *>(pendingEvent)})
 			{
 				auto const children{multi->children()};
 				pending.insert(pending.end(), children.begin(), children.end());
 				continue;
 			}
-			if (dynamic_cast<getvalues_event const *>(event) == nullptr)
+			if (dynamic_cast<getvalues_event const *>(pendingEvent) == nullptr)
 				continue;
-			auto const targets{event->target_nodes()};
+			auto const targets{pendingEvent->target_nodes()};
 			if (targets.empty())
 				continue;
 			auto &list{m_readers[targets.front()]};

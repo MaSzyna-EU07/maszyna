@@ -1546,10 +1546,10 @@ void editor_mode::render_path_events(TTrack &Track)
 		m_track_events_missing.clear();
 	}
 	auto const count{[&]() {
-		std::size_t count{0};
+		std::size_t eventCount{0};
 		for (int list = 0; list < 6; ++list)
-			count += editor_track::events(*track, list).size();
-		return count;
+			eventCount += editor_track::events(*track, list).size();
+		return eventCount;
 	}()};
 	auto const open{ImGui::CollapsingHeader(format("%s (%zu)###trackevents", STR_C("Events"), count).c_str())};
 	item_tooltip("The events the path sets off as the vehicles run on it, with their number");
@@ -1569,11 +1569,11 @@ void editor_mode::render_path_events(TTrack &Track)
 		auto &events{editor_track::events(*track, list)};
 		for (std::size_t i = 0; i < events.size(); ++i)
 		{
-			auto const &event{events[i]};
+			auto const &listedEvent{events[i]};
 			// bound by the name of the path, not written in the file
-			if (event.first.empty())
+			if (listedEvent.first.empty())
 			{
-				ImGui::TextDisabled(STR_C("%s  %s (by the name of the path)"), editor_track::event_keyword(list), event.second != nullptr ? STR_C("auto") : "?");
+				ImGui::TextDisabled(STR_C("%s  %s (by the name of the path)"), editor_track::event_keyword(list), listedEvent.second != nullptr ? STR_C("auto") : "?");
 				continue;
 			}
 			ImGui::PushID(list * 1000 + static_cast<int>(i));
@@ -1588,10 +1588,10 @@ void editor_mode::render_path_events(TTrack &Track)
 				break;
 			}
 			ImGui::SameLine();
-			if (event.second == nullptr)
-				ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.3f, 1.0f), STR_C("%s  %s (no such event)"), editor_track::event_keyword(list), event.first.c_str());
+			if (listedEvent.second == nullptr)
+				ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.3f, 1.0f), STR_C("%s  %s (no such event)"), editor_track::event_keyword(list), listedEvent.first.c_str());
 			else
-				ImGui::Text("%s  %s", editor_track::event_keyword(list), event.first.c_str());
+				ImGui::Text("%s  %s", editor_track::event_keyword(list), listedEvent.first.c_str());
 			ImGui::PopID();
 		}
 	}

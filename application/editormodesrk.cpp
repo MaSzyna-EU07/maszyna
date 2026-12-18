@@ -4601,7 +4601,7 @@ void srk_tool::check_heads(std::vector<standing_signal> const &Standing)
 	}
 	auto const braking_on = [&](glm::dvec3 const &Position) {
 		auto nearest{4.5};
-		auto found{braking};
+		auto mergedBraking{braking};
 		for (auto const &line : lines)
 		{
 			double gap{0.0};
@@ -4609,10 +4609,10 @@ void srk_tool::check_heads(std::vector<standing_signal> const &Standing)
 			if (gap <= nearest && distance >= 0.0 && distance <= line.length())
 			{
 				nearest = gap;
-				found = line_braking(line);
+				mergedBraking = line_braking(line);
 			}
 		}
-		return found;
+		return mergedBraking;
 	};
 	for (auto const index : order)
 	{
@@ -5110,7 +5110,7 @@ void srk_tool::render_canvas(float const Height)
 	}
 	// the plot draws the generalized schematic: its x shortens the chainage between the switches, its height puts the tracks on rows
 	auto const plot_x = [&](double const X) { return corner.x + static_cast<float>((X - view.from) / across); };
-	auto const plot_y = [&](double const Height) { return corner.y + size.y * 0.5f - static_cast<float>((Height - view.centre) / vertical); };
+	auto const plot_y = [&](double const Altitude) { return corner.y + size.y * 0.5f - static_cast<float>((Altitude - view.centre) / vertical); };
 	auto const x_of = [&](double const Chainage) { return plot_x(m_plot.x(Chainage)); };
 	auto const screen_of = [&](glm::dvec2 const &Point) { return ImVec2(plot_x(Point.x), plot_y(Point.y)); };
 	auto const chainage_at = [&](float const Mouse) { return m_plot.chainage(view.from + (Mouse - corner.x) * across); };
@@ -6062,8 +6062,8 @@ editor_selftest_result srk_tool::selftest(std::string const &Command, std::istri
 			auto const &points{m_plot.paths[index]};
 			for (auto const &point : points)
 			{
-				auto const rows{point.y / station::row_height};
-				if (std::abs(rows - std::round(rows)) < 1e-6)
+				auto const rowIndex{point.y / station::row_height};
+				if (std::abs(rowIndex - std::round(rowIndex)) < 1e-6)
 					++on_rows;
 				else
 					++between;
@@ -6084,10 +6084,10 @@ editor_selftest_result srk_tool::selftest(std::string const &Command, std::istri
 			for (std::size_t index = 0; index < layout.paths.size(); ++index)
 				if (auto const &path{layout.paths[index]}; false == path.track->Isolated.empty() && path.track->Isolated.front()->asName == values.at("track"))
 				{
-					std::string list;
+					std::string schematicText;
 					for (std::size_t k = 0; k < path.schematic.size(); k += 4)
-						list += format(" %.0f/%.2f>%.2f", path.schematic[k].x, path.schematic[k].y, m_plot.paths[index][k].y / station::row_height);
-					WriteLog(format("SELFTEST srkdrawing %s/%d:", path.track->name().c_str(), path.index) + list);
+						schematicText += format(" %.0f/%.2f>%.2f", path.schematic[k].x, path.schematic[k].y, m_plot.paths[index][k].y / station::row_height);
+					WriteLog(format("SELFTEST srkdrawing %s/%d:", path.track->name().c_str(), path.index) + schematicText);
 				}
 		return editor_selftest_result::handled;
 	}

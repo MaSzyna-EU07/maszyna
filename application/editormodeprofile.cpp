@@ -1083,9 +1083,9 @@ void editor_mode::profile_resample()
 	auto const inherits = [&](bool const Joined, double const Elevation, double const Grade) {
 		if (false == Joined || adjoining == nullptr || adjoining->eType != tt_Switch)
 			return std::string{};
-		auto const found{switch_store::named(*adjoining)};
+		auto const switchRecord{switch_store::named(*adjoining)};
 		auto const point{entered ? "P1" : path == 0 ? "P2" : "P4"};
-		return format(STR_C("Grade line from the switch %s (%s): %.2f m, %+.2f per mille"), (found ? switch_store::label(*found) : adjoining->name()).c_str(), point, Elevation, Grade * 1000.0);
+		return format(STR_C("Grade line from the switch %s (%s): %.2f m, %+.2f per mille"), (switchRecord ? switch_store::label(*switchRecord) : adjoining->name()).c_str(), point, Elevation, Grade * 1000.0);
 	};
 	context.start_joined = editor_track::adjoining_grade(state.route, false, context.start_grade, &adjoining, &path, &entered);
 	state.start_inherits = inherits(context.start_joined, context.start_elevation, context.start_grade);
@@ -2753,8 +2753,8 @@ void editor_mode::profile_fit_exaggeration(profile_view const &View)
 		low = 0.0;
 		high = 0.0;
 	}
-	auto const range{std::max(1.0, (high - low) * 1.3)};
-	state.exaggeration = static_cast<float>(std::clamp(View.across / (range / View.height), 1.0, 500.0));
+	auto const heightRange{std::max(1.0, (high - low) * 1.3)};
+	state.exaggeration = static_cast<float>(std::clamp(View.across / (heightRange / View.height), 1.0, 500.0));
 	state.view_centre = (low + high) * 0.5;
 }
 

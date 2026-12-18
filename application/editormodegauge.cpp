@@ -277,8 +277,8 @@ private:
 	}
 	static std::uint64_t key(glm::dvec2 const &Point, double const Size)
 	{
-		auto const cell{index(Point, Size)};
-		return key(cell.x, cell.y);
+		auto const gridCell{index(Point, Size)};
+		return key(gridCell.x, gridCell.y);
 	}
 	editor_track::route_sample const &sample(entry const &Entry) const
 	{

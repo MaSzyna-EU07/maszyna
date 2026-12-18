@@ -2627,14 +2627,14 @@ void editor_mode::draw_terrain_overlay()
     bool const onground = false == ImGui::GetIO().WantCaptureMouse && terrain_cursor(brushcentre);
     if (terrain_brush() && onground)
     {
-        auto const cursor = brushcentre;
+        auto const circleCentre = brushcentre;
         std::vector<glm::dvec3> circle;
         for (int i = 0; i < 64; ++i)
         {
             auto const angle = i * 2.0 * std::numbers::pi / 64.0;
-            auto const x = cursor.x + std::cos(angle) * m_terrain_brush_radius;
-            auto const z = cursor.z + std::sin(angle) * m_terrain_brush_radius;
-            circle.emplace_back(x, ground(x, z, cursor.y) + 0.1, z);
+            auto const x = circleCentre.x + std::cos(angle) * m_terrain_brush_radius;
+            auto const z = circleCentre.z + std::sin(angle) * m_terrain_brush_radius;
+            circle.emplace_back(x, ground(x, z, circleCentre.y) + 0.1, z);
         }
         auto const color = m_terrain_tool == terrain_tool::paint     ? IM_COL32(120, 230, 120, 220)
                            : m_terrain_tool == terrain_tool::grass   ? IM_COL32(170, 255, 90, 220)
@@ -2660,11 +2660,11 @@ void editor_mode::draw_terrain_overlay()
                     drawlist->AddLine(from, to, IM_COL32(255, 230, 90, 120), 1.0f);
             }
             ImVec2 label;
-            if (projection.project(glm::dvec3{cursor.x, target, cursor.z}, label))
+            if (projection.project(glm::dvec3{circleCentre.x, target, circleCentre.z}, label))
             {
-                double ground{cursor.y};
-                m_streamer.height_at(cursor.x, cursor.z, ground);
-                auto const text = format("%.2f m (%+.2f)", target, target - ground);
+                double groundHeight{circleCentre.y};
+                m_streamer.height_at(circleCentre.x, circleCentre.z, groundHeight);
+                auto const text = format("%.2f m (%+.2f)", target, target - groundHeight);
                 drawlist->AddText(ImVec2(label.x + 12.0f, label.y - 8.0f), levelcolor, text.c_str());
             }
         }

@@ -532,10 +532,10 @@ std::vector<track_property> make_properties()
 		property.off = false == Global.Frogs;
 		property.get = [](TTrack const &Track) { return std::string{Track.SwitchExtension->m_frogs ? "1" : "0"}; };
 		property.set = [](TTrack &Track, std::string_view const Text) {
-			auto const frogs{Text == "1"};
-			if (frogs == Track.SwitchExtension->m_frogs)
+			auto const withFrogs{Text == "1"};
+			if (withFrogs == Track.SwitchExtension->m_frogs)
 				return false;
-			Track.SwitchExtension->m_frogs = frogs;
+			Track.SwitchExtension->m_frogs = withFrogs;
 			return true;
 		};
 	}
@@ -599,9 +599,9 @@ std::vector<track_property> make_properties()
 			property.most = 20.f;
 			auto const kind{static_cast<int>(blend.kind)};
 			auto const end{blend.end};
-			auto const rails{blend.kind == track_blend::kind::rails};
-			property.applies = [end, rails](TTrack const &Track) {
-				return Track.m_visible && (Track.iCategoryFlag & 15) == kRailCategory && (Track.eType == tt_Normal ? end < 2 : (Track.eType == tt_Switch && false == rails));
+			auto const onRails{blend.kind == track_blend::kind::rails};
+			property.applies = [end, onRails](TTrack const &Track) {
+				return Track.m_visible && (Track.iCategoryFlag & 15) == kRailCategory && (Track.eType == tt_Normal ? end < 2 : (Track.eType == tt_Switch && false == onRails));
 			};
 			property.get = [kind, end](TTrack const &Track) { return decimal(Track.m_blend[kind][end], 2); };
 			property.set = [kind, end](TTrack &Track, std::string const &Text) {
@@ -789,12 +789,12 @@ std::vector<track_property> make_properties()
 		};
 		// a component set apart from the unevenness, empty or negative: the unevenness
 		auto const component = [&](char const *Key, char const *Label, char const *Tooltip, float track_uneven::attribute::*Member, std::function<bool(TTrack const &)> Applies) {
-			auto &property{add(list, Key, field::number, section::ride, group::ride_sound, Label, Tooltip)};
-			property.applies = std::move(Applies);
-			property.rebuild = true;
-			property.empty = "as the unevenness";
-			property.get = [Member](TTrack const &Track) { return Track.m_uneven.*Member < 0.f ? std::string{} : decimal(Track.m_uneven.*Member, 1); };
-			property.set = [Member](TTrack &Track, std::string const &Text) {
+			auto &fieldEntry{add(list, Key, field::number, section::ride, group::ride_sound, Label, Tooltip)};
+			fieldEntry.applies = std::move(Applies);
+			fieldEntry.rebuild = true;
+			fieldEntry.empty = "as the unevenness";
+			fieldEntry.get = [Member](TTrack const &Track) { return Track.m_uneven.*Member < 0.f ? std::string{} : decimal(Track.m_uneven.*Member, 1); };
+			fieldEntry.set = [Member](TTrack &Track, std::string const &Text) {
 				double value{-1.0};
 				if (false == words_of(Text).empty() && false == parse_number(Text, value))
 					return false;
