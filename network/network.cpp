@@ -148,8 +148,8 @@ void network::server::handle_message(std::shared_ptr<connection> conn, const mes
 	else if (msg.type == message::REQUEST_COMMAND) {
 		const auto& cmd = dynamic_cast<const request_command&>(msg);
 
-		for (auto const &kv : cmd.commands)
-			client_commands_queue.try_emplace(kv.first, kv.second);
+		for (auto const &[commandname, commandvalue] : cmd.commands)
+			client_commands_queue.try_emplace(commandname, commandvalue);
 	}
 }
 
