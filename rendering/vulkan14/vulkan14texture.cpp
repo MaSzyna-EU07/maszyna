@@ -416,6 +416,17 @@ uploader::HostCopyLimits uploader::probeHostCopy(VkFormat Format) const
 		log_info(std::format("the textures of format {} are filled through staging buffers: images filled by the host go to the memory of the host", static_cast<int>(Format)));
 		return limits;
 	}
+	// without resizable bar the device memory the host sees is a window of a few hundred megabytes: the textures filled by the host
+	// fill it, and the ones after them go to the memory of the host, where every frame reads them across the bus
+	VkPhysicalDeviceMemoryProperties const *memory{nullptr};
+	vmaGetMemoryProperties(m_allocator->handle(), &memory);
+	auto const heap{memory->memoryHeaps[memory->memoryTypes[memorytype].heapIndex].size};
+	auto const largest{std::ranges::max(std::span{memory->memoryHeaps, memory->memoryHeapCount}, {}, [](VkMemoryHeap const &Heap) { return ((Heap.flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) != 0) ? Heap.size : VkDeviceSize{0}; })};
+	if ((largest.flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) != 0 && (heap < largest.size / 2))
+	{
+		log_info(std::format("the textures of format {} are filled through staging buffers: images filled by the host go to a window of the device memory of {} MiB", static_cast<int>(Format), heap >> 20));
+		return limits;
+	}
 #ifdef __APPLE__
 	// moltenvk copies the contents of mapped memory into the texture when an image is bound to it, with a row of the image's level
 	// size over its height in texels, which is too short for the rows of blocks of a compressed format (the AGX driver asserts
