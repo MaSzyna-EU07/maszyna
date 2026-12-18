@@ -847,7 +847,8 @@ openal_renderer::init_caps() {
         return false;
     }
 
-    ALCint versionmajor, versionminor;
+    ALCint versionmajor;
+    ALCint versionminor;
     ::alcGetIntegerv( m_device, ALC_MAJOR_VERSION, 1, &versionmajor );
     ::alcGetIntegerv( m_device, ALC_MINOR_VERSION, 1, &versionminor );
     auto const oalversion { std::to_string( versionmajor ) + "." + std::to_string( versionminor ) };

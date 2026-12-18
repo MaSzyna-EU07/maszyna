@@ -425,7 +425,8 @@ std::vector<editor_mode::nmt_place> editor_mode::nmt_track_places(double const S
 	auto const key_of = [&](double const X, double const Z) { return (static_cast<std::int64_t>(std::floor(X / cell)) << 32) ^ (static_cast<std::int64_t>(std::floor(Z / cell)) & 0xffffffff); };
 	std::unordered_map<std::int64_t, std::vector<std::size_t>> grid;
 	double widest{0.0};
-	double lowest{std::numeric_limits<double>::max()}, highest{std::numeric_limits<double>::lowest()};
+	double lowest{std::numeric_limits<double>::max()};
+	double highest{std::numeric_limits<double>::lowest()};
 	for (std::size_t i = 0; i < result.size(); ++i)
 	{
 		grid[key_of(result[i].position.x, result[i].position.z)].push_back(i);
@@ -1638,7 +1639,8 @@ void editor_mode::render_track_terrain(std::vector<TTrack *> const &Tracks)
 	auto const spacing{ImGui::GetStyle().ItemSpacing.x};
 	auto const half{std::floor((ImGui::GetContentRegionAvail().x - spacing) * 0.5f)};
 	{
-		std::size_t rails{0}, done{0};
+		std::size_t rails{0};
+		std::size_t done{0};
 		for (auto const *track : Tracks)
 			if (track != nullptr && rail(*track))
 			{
@@ -1691,7 +1693,9 @@ void editor_mode::render_nmt_all_tracks(bool const Terrain_panel)
 	auto &state{m_nmt_state};
 	auto const busy{nmt_busy()};
 	auto const placed{m_nmt.placed()};
-	std::size_t unfitted{0}, all{0}, hand{0};
+	std::size_t unfitted{0};
+	std::size_t all{0};
+	std::size_t hand{0};
 	std::unordered_map<std::string, int> named;
 	for (auto const *track : simulation::Paths.sequence())
 		if (track != nullptr && false == track->m_editorremoved && rail(*track))
@@ -2320,7 +2324,8 @@ void editor_mode::nmt_check_buried(std::size_t const From)
 			geometry::bezier const curve{path};
 			auto const length{geometry::chord_length(path)};
 			auto const count{std::max(1, static_cast<int>(std::ceil(length / step)))};
-			std::vector<glm::dvec3> along, probes;
+			std::vector<glm::dvec3> along;
+			std::vector<glm::dvec3> probes;
 			for (int i = 0; i < count; ++i)
 			{
 				along.push_back(curve.point((i + 0.5) / count));
@@ -2955,7 +2960,8 @@ std::size_t editor_mode::nmt_level_turntables()
 	{
 		// the height of the tracks running up to it: of the ones fitted already, which stay as they are, else of the model beside
 		// the rim past the wall of the pit, out along each of them
-		std::vector<double> fitted, model;
+		std::vector<double> fitted;
+		std::vector<double> model;
 		for (auto const &[track, path, atend] : table.ends)
 		{
 			auto const end{end_of(*track, path, atend)};
@@ -3327,9 +3333,13 @@ bool editor_mode::nmt_fit_line(TTrack &Track, std::function<bool(TTrack const *)
 		return sides;
 	};
 	auto const count{profile.samples.size()};
-	std::vector<double> sampled(count), model(count, std::numeric_limits<double>::quiet_NaN());
+	std::vector<double> sampled(count);
+	std::vector<double> model(count, std::numeric_limits<double>::quiet_NaN());
 	std::vector<glm::dvec2> plan(count);
-	std::vector<double> chainages, ground, tolerances, reaches;
+	std::vector<double> chainages;
+	std::vector<double> ground;
+	std::vector<double> tolerances;
+	std::vector<double> reaches;
 	// where the line crosses another track at an angle, with no joint with it, the model shows the formation of the one on top and tells
 	// nothing of the other: there it's no ground of the line, the height comes from the terrain on both sides, a line low there going under
 	double constexpr kCrossedNear{2.0}; // m
@@ -4044,14 +4054,17 @@ std::vector<double> grade_moves(std::vector<grade_term> const &Terms, int const 
 				Out[one.at[k]] += one.by[k] * sum;
 		}
 	};
-	std::vector<double> moves(Unknowns, 0.0), residual(Unknowns, 0.0), diagonal(Unknowns, 0.0);
+	std::vector<double> moves(Unknowns, 0.0);
+	std::vector<double> residual(Unknowns, 0.0);
+	std::vector<double> diagonal(Unknowns, 0.0);
 	for (auto const &one : Terms)
 		for (int k = 0; k < 5 && one.at[k] >= 0; ++k)
 		{
 			residual[one.at[k]] += one.weight * one.by[k] * one.value;
 			diagonal[one.at[k]] += one.weight * one.by[k] * one.by[k];
 		}
-	std::vector<double> direction(Unknowns), product(Unknowns);
+	std::vector<double> direction(Unknowns);
+	std::vector<double> product(Unknowns);
 	auto rho{0.0};
 	for (int i = 0; i < Unknowns; ++i)
 	{
@@ -4400,7 +4413,8 @@ void editor_mode::nmt_share_grades()
 	{
 		// a run beside the others nearly all along stays with them: the switches at its ends often lie a few tens of metres off theirs
 		double constexpr kAwayShare{0.25};
-		std::unordered_map<TTrack const *, double> alone, whole;
+		std::unordered_map<TTrack const *, double> alone;
+		std::unordered_map<TTrack const *, double> whole;
 		for (auto const &here : all)
 			if (here.track->eType == tt_Normal)
 			{
@@ -4808,7 +4822,8 @@ void editor_mode::nmt_auto_step()
 		// the scenery stays at its own heights, the terrain model meets it: offset by how far the tracks lie from it, so the lines
 		// fitted one after another meet at heights near their own; the grade lines then follow the model so offset
 		// the places of the tracks fitted already, the last ones, apart
-		std::vector<double> differences, kept;
+		std::vector<double> differences;
+		std::vector<double> kept;
 		auto const first_kept{state.probes.size() - std::min(state.probes_kept, state.probes.size())};
 		for (std::size_t i = 0; i < state.probes.size(); ++i)
 			if (double height; m_nmt.height(state.probes[i].position.x, state.probes[i].position.z, height))

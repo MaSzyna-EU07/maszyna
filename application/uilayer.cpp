@@ -311,7 +311,16 @@ void rounded_colors(bool const Dark, int const Accent)
 {
 	struct tones
 	{
-		int text, muted, panel, popup, field, fieldhover, fieldactive, line, grab, grabhover;
+		int text;
+		int muted;
+		int panel;
+		int popup;
+		int field;
+		int fieldhover;
+		int fieldactive;
+		int line;
+		int grab;
+		int grabhover;
 	};
 	tones const light{0x15181e, 0x8a93a2, 0xffffff, 0xffffff, 0xeff1f5, 0xe5e8ee, 0xdde1e8, 0xe3e6eb, 0xc9ced6, 0xaeb4be};
 	tones const dark{0xeef0f4, 0x747d8b, 0x1a1d23, 0x1d2026, 0x2a2e36, 0x333842, 0x3b414c, 0x2c3038, 0x3b414c, 0x4a515e};

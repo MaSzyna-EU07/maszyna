@@ -512,7 +512,10 @@ bool plan_overlaps(TTrack const &A, TTrack const &B, double const Margin)
 			}
 		}
 	};
-	glm::dvec2 low_a, high_a, low_b, high_b;
+	glm::dvec2 low_a;
+	glm::dvec2 high_a;
+	glm::dvec2 low_b;
+	glm::dvec2 high_b;
 	box(A, low_a, high_a);
 	box(B, low_b, high_b);
 	return low_a.x - Margin <= high_b.x && low_b.x - Margin <= high_a.x && low_a.y - Margin <= high_b.y && low_b.y - Margin <= high_a.y;
@@ -785,7 +788,8 @@ int editor_mode::signal_hit() const
 		auto const &location{m_signal.standing[i].include.location};
 		if (glm::distance(location, camera) > kSignalRange)
 			continue;
-		ImVec2 foot, head;
+		ImVec2 foot;
+		ImVec2 head;
 		if (false == projection.project(location, foot) || false == projection.project(location + glm::dvec3{0.0, kSignalHead, 0.0}, head))
 			continue;
 		ImVec2 const span{head.x - foot.x, head.y - foot.y};
@@ -3560,7 +3564,8 @@ void editor_mode::draw_signal_overlay() const
 	glm::dvec3 const camera{Global.pCamera.Pos};
 	auto const arrow = [&](glm::dvec3 const &From, glm::dvec2 const &Direction, ImU32 const Colour) {
 		glm::dvec3 const tip{From.x + Direction.x * 6.0, From.y, From.z + Direction.y * 6.0};
-		ImVec2 a, b;
+		ImVec2 a;
+		ImVec2 b;
 		if (false == projection.project(From, a) || false == projection.project(tip, b))
 			return;
 		drawlist->AddLine(a, b, Colour, 2.5f);

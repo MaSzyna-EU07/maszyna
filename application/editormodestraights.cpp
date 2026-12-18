@@ -170,7 +170,8 @@ void editor_mode::draw_straights_overlay() const
 	for (auto const &other : m_straights.neighbours)
 	{
 		auto const across = [&](glm::dvec3 const &Point) { return glm::dot(plan_of(Point - line.start), normal); };
-		auto const a0{line.along(other.start)}, a1{line.along(other.end)};
+		auto const a0{line.along(other.start)};
+		auto const a1{line.along(other.end)};
 		auto const from{std::max(0.0, std::min(a0, a1))};
 		auto const to{std::min(line.length, std::max(a0, a1))};
 		if (to <= from)

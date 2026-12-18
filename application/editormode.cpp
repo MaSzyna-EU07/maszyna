@@ -159,9 +159,12 @@ namespace
     inline bool triangle_height_at(glm::dvec3 const &a, glm::dvec3 const &b, glm::dvec3 const &c,
                                    double const Px, double const Pz, double &OutY)
     {
-        double const ux = b.x - a.x, uz = b.z - a.z;
-        double const vx = c.x - a.x, vz = c.z - a.z;
-        double const wx = Px - a.x, wz = Pz - a.z;
+        double const ux = b.x - a.x;
+        double const uz = b.z - a.z;
+        double const vx = c.x - a.x;
+        double const vz = c.z - a.z;
+        double const wx = Px - a.x;
+        double const wz = Pz - a.z;
         double const den = ux * vz - vx * uz;
         if (std::abs(den) < 1e-9)
             return false; // degenerate or vertical triangle, no defined height
@@ -2612,7 +2615,8 @@ void editor_mode::draw_terrain_overlay()
         auto const count = Points.size();
         for (std::size_t i = 0; i + (Closed ? 0 : 1) < count; ++i)
         {
-            ImVec2 from, to;
+            ImVec2 from;
+            ImVec2 to;
             if (projection.project(Points[i], from) && projection.project(Points[(i + 1) % count], to))
                 drawlist->AddLine(from, to, Color, Thickness);
         }
@@ -2650,7 +2654,8 @@ void editor_mode::draw_terrain_overlay()
             polyline(level, levelcolor, true, 1.5f);
             for (std::size_t i = 0; i < circle.size(); i += circle.size() / 8)
             {
-                ImVec2 from, to;
+                ImVec2 from;
+                ImVec2 to;
                 if (projection.project(circle[i], from) && projection.project(level[i], to))
                     drawlist->AddLine(from, to, IM_COL32(255, 230, 90, 120), 1.0f);
             }
@@ -3199,7 +3204,10 @@ void editor_mode::draw_ortho_compass() const
     if (false == Global.EditorOrtho)
         return;
     screen_projection const projection;
-    ImVec2 north_from, north_to, east_from, east_to;
+    ImVec2 north_from;
+    ImVec2 north_to;
+    ImVec2 east_from;
+    ImVec2 east_to;
     if (glm::dvec3 const eye{Camera.Pos}; false == projection.project(eye + glm::dvec3{0.0, 0.0, -80.0}, north_from) || false == projection.project(eye + glm::dvec3{0.0, 0.0, 80.0}, north_to) ||
         false == projection.project(eye + glm::dvec3{80.0, 0.0, 0.0}, east_from) || false == projection.project(eye + glm::dvec3{-80.0, 0.0, 0.0}, east_to))
         return;
@@ -3365,7 +3373,10 @@ void editor_mode::handle_terrain_click(bool const Shift)
         if (m_streamer.exists(key))
         {
             auto const low = heightmap::chunk_corner(key);
-            double const west = world.x - low.x, east = heightmap::chunk_size - west, south = world.z - low.y, north = heightmap::chunk_size - south;
+            double const west = world.x - low.x;
+            double const east = heightmap::chunk_size - west;
+            double const south = world.z - low.y;
+            double const north = heightmap::chunk_size - south;
             double const nearest = std::min({west, east, south, north});
             if (nearest == west)
                 --target.first;
@@ -3571,7 +3582,8 @@ std::string editor_mode::convert_ground()
         return layer;
     };
 
-    std::size_t made = 0, skipped = 0;
+    std::size_t made = 0;
+    std::size_t skipped = 0;
     std::size_t const side = static_cast<std::size_t>(cells) + 1;
     auto const samples{heightmap::default_paint_samples};
     std::size_t const paintside = static_cast<std::size_t>(samples) + 1;
@@ -4181,7 +4193,8 @@ void editor_mode::terrain_brush_sync(bool const Store)
         // the brush of the tool left is kept, the one of the tool chosen is taken; a tool not set up yet takes over the brush as it is
         if (m_terrain_brush_of != terrain_tool::none)
             EditorSettings.terrain_brush(index(m_terrain_brush_of), m_terrain_brush_radius, m_terrain_brush_strength);
-        float radius, strength;
+        float radius;
+        float strength;
         if (m_terrain_tool != terrain_tool::none && EditorSettings.terrain_brush_stored(index(m_terrain_tool), radius, strength))
         {
             m_terrain_brush_radius = std::clamp(radius, 0.5f, 500.0f);
@@ -5423,7 +5436,8 @@ std::size_t editor_mode::place_fill_area(fill_store::area const &Area, std::size
         auto const scale{uniform(0.0, 1.0)};
 
         // reference height: the outline points, weighted by inverse squared distance
-        double weights = 0.0, reference = 0.0;
+        double weights = 0.0;
+        double reference = 0.0;
         for (auto const &v : outline)
         {
             double const w = 1.0 / std::max(1e-6, glm::length2(glm::dvec2(v.x, v.z) - p));
@@ -7936,13 +7950,17 @@ void editor_mode::render_gizmo()
             m_gizmo_using = true;
         }
 
-        float newtranslation[3], newrotation[3], newscale[3];
+        float newtranslation[3];
+        float newrotation[3];
+        float newscale[3];
         ImGuizmo::DecomposeMatrixToComponents(glm::value_ptr(matrix), newtranslation, newrotation, newscale);
 
         if (operation == ImGuizmo::ROTATE && model)
         {
             // the turn of this frame, small, so its angles decompose with no ambiguity
-            float deltatranslation[3], deltarotation[3], deltascale[3];
+            float deltatranslation[3];
+            float deltarotation[3];
+            float deltascale[3];
             ImGuizmo::DecomposeMatrixToComponents(glm::value_ptr(delta), deltatranslation, deltarotation, deltascale);
             auto const wrapped = [](float Angle) { return Angle - 360.0f * std::floor((Angle + 180.0f) / 360.0f); };
             glm::vec3 const turned{wrapped(deltarotation[0]), wrapped(deltarotation[1]), wrapped(deltarotation[2])};
@@ -7989,9 +8007,12 @@ void editor_mode::render_include_gizmo(glm::mat4 const &View, glm::mat4 const &P
         Value = number;
         return index;
     };
-    int position[3], rotation[3];
-    double location[3] = {0.0, 0.0, 0.0}, angles[3] = {0.0, 0.0, 0.0};
-    auto positions = 0, rotations = 0;
+    int position[3];
+    int rotation[3];
+    double location[3] = {0.0, 0.0, 0.0};
+    double angles[3] = {0.0, 0.0, 0.0};
+    auto positions = 0;
+    auto rotations = 0;
     for (auto axis = 0; axis < 3; ++axis)
     {
         position[axis] = numeric_parameter(positionroles[axis], location[axis]);
@@ -8049,7 +8070,9 @@ void editor_mode::render_include_gizmo(glm::mat4 const &View, glm::mat4 const &P
     m_gizmo_using = true;
     signal_gizmo_begin();
 
-    float newtranslation[3], newrotation[3], newscale[3];
+    float newtranslation[3];
+    float newrotation[3];
+    float newscale[3];
     ImGuizmo::DecomposeMatrixToComponents(glm::value_ptr(matrix), newtranslation, newrotation, newscale);
     if (translating)
     {
