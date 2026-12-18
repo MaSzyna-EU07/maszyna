@@ -431,7 +431,7 @@ TEST_CASE("an edit of an include whose template holds statements of a region is 
 	folder.write("map.scm", map);
 	build(folder);
 	auto const cache{readFile(folder.path("a.logic.eu07"))};
-	auto const refused{[&folder, &cache, &map](std::string const &Old, std::string const &New) {
+	auto const refused{[&folder, &cache, map](std::string const &Old, std::string const &New) {
 		auto const asked{request(folder, {edited(folder, "map.scm", map, {change(map, Old, New, world_logic_patch::EditKind::include)})})};
 		world_logic_patch::Outcome outcome;
 		auto failure{world_logic_patch::Patch(asked, outcome)};
