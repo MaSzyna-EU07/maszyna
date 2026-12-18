@@ -1712,9 +1712,11 @@ save_result node_layers::save(std::vector<std::string> const &Rootstatements, st
 		{
 			ErrorLog(std::format("Scenery save: the edits worked out for file \"{}\" don't make its new text, none are given", layer(output).name));
 			result.edits.clear();
+			result.before.clear();
 			break;
 		}
 		result.edits.insert(result.edits.end(), std::make_move_iterator(edits.begin()), std::make_move_iterator(edits.end()));
+		result.before.emplace_back(lookup != state.content.end() ? std::move(lookup->second) : std::string{});
 	}
 
 	// the scenery files now match the scene, update the bookkeeping to reflect it

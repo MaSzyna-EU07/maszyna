@@ -32,6 +32,7 @@ http://mozilla.org/MPL/2.0/.
 #include <unistd.h>
 extern char **environ;
 #endif
+#include "application/editordirectcache.h"
 #include "application/editorprojection.h"
 
 #include "application/application.h"
@@ -3858,7 +3859,13 @@ bool editor_mode::save()
     WriteLog("Editor: " + result.message, logtype::generic);
     WriteLog(std::format("Editor: the save took {:.0f} ms", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count()), logtype::generic);
     if (result.success && Global.world_source && false == Global.SceneryFile.empty())
-        sourceCompile.Start(Global.SceneryFile);
+    {
+        // the caches patched from the edits of the save; the compiler makes them anew when the patch doesn't make them all
+        auto const direct{editor_direct_cache::Run(result, sourceCompile.Running())};
+        WriteLog("Editor: " + direct.text, logtype::generic);
+        if (false == direct.complete)
+            sourceCompile.Start(Global.SceneryFile);
+    }
     return result.success;
 }
 

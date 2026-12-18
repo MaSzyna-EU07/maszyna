@@ -413,6 +413,7 @@ set(SOURCES
 "editor/editorClips.cpp"
 "application/editormode.cpp"
 "application/editorshortcuts.cpp"
+"application/editordirectcache.cpp"
 "application/editorsourcecompile.cpp"
 "application/selfprocess.cpp"
 "application/editormodecommands.cpp"
@@ -1132,6 +1133,8 @@ set(CORE_SOURCES
 "world/worldlogiccache.cpp"
 # and its tape patched after an edit which changed only numbers, in place of a recording anew
 "world/worldtapepatch.cpp"
+# and the whole logic cache patched after a save of the editor
+"world/worldlogicpatch.cpp"
 # and the source of the world format: a scenery split by the regions of its logic, in the syntax of .scn
 "world/worldsource.cpp"
 "utilities/wholefile.cpp"
