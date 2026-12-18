@@ -1068,6 +1068,10 @@ void scene_walk::Render(TAnimModel *Instance)
      && ( false == Keeps_Light_Points( ( Instance->pModel != nullptr ) && Instance->pModel->HasLightPoints() ) ) ) {
         return;
     }
+    // too small for a texel or two of the map of a cascade of the sun shadows
+    if( ( false == Instance->m_catenary ) && ( Instance->radius() < Shadow_Caster_Radius() ) ) {
+        return;
+    }
     if( m_modelcomparekey != nullptr ) {
         // queued in the gpu culling as well, to compare with (Queue_Model())
         m_modelcpudistances.emplace_back( *m_modelcomparekey, static_cast<float>( distancesquared ) );
@@ -1351,6 +1355,16 @@ scene::basic_cell::instance_sequence const &scene_walk::Single_Instances( scene:
 	return single.instances;
 }
 
+float scene_walk::Shadow_Caster_Radius() const
+{
+	if( ( m_renderpass.draw_mode != rendermode::shadows ) || ( Global.gfx_shadow_smallcasters <= 0.f ) ) { return 0.f; }
+	// the cascades of the sun have an orthographic projection; the maps of the lamps and the headlights a perspective one
+	auto const &projection { m_renderpass.pass_camera.projection() };
+	if( ( projection[ 2 ][ 3 ] != 0.f ) || ( projection[ 0 ][ 0 ] <= 0.f ) ) { return 0.f; }
+	// the map spans 2 / projection[ 0 ][ 0 ] metres across in shadowtune texels
+	return Global.gfx_shadow_smallcasters * 2.f / ( projection[ 0 ][ 0 ] * static_cast<float>( Global.shadowtune.map_size ) );
+}
+
 bool scene_walk::Keeps_Light_Points( bool const Lightpoints ) const
 {
 	// only the colour pass shows the light points: in the shadows and the reflections a small model is left out as before
@@ -1390,6 +1404,8 @@ bool scene_walk::Bucket_Culled( scene::basic_cell::instance_bucket const &Bucket
 	if( distancesquared > slack * sq( static_cast<double>( m_renderpass.draw_range ) + 250.0 ) ) { return true; }
 	// the largest instance at the nearest location takes the largest part of the view
 	if( auto const radiusmax { static_cast<double>( cache.recordradiusmax ) }; ( false == cache.recordkeepsmall ) && ( radiusmax * radiusmax * zoom * slack < 0.003 * 0.003 * distancesquared ) && ( false == Keeps_Light_Points( cache.recordlightpoints ) ) ) { return true; }
+	// all of them too small to cast a sun shadow (Shadow_Caster_Radius())
+	if( ( false == cache.recordkeepsmall ) && ( cache.recordradiusmax * static_cast<float>( slack ) < Shadow_Caster_Radius() ) ) { return true; }
 
 	return false;
 }
@@ -1477,6 +1493,8 @@ void scene_walk::Render_Instanced( TModel3d *Model, std::vector<queued_instance>
 	float farthest_distancesquared { 0.f };
 	// a model with numbered lights (gfx.instancedlights): each instance animates its lights, and their state goes with its matrix
 	auto const lit { ( frontinstance != nullptr ) && frontinstance->has_lights() };
+	// the instances too small to cast a sun shadow (Shadow_Caster_Radius())
+	auto const castersize { Shadow_Caster_Radius() };
 
 	for( auto const &queued : Instances ) {
 		auto const &record { queued.bucket->cache->records[ queued.index ] };
@@ -1508,6 +1526,7 @@ void scene_walk::Render_Instanced( TModel3d *Model, std::vector<queued_instance>
 
 		if( auto const radiussquared { record.radius * record.radius }; ( ( record.flags & scene::basic_cell::instance_keep_small ) == 0 ) && ( radiussquared * Global.ZoomFactor / distancesquared < 0.003 * 0.003 )
 		 && ( false == Keeps_Light_Points( ( record.flags & scene::basic_cell::instance_lightpoints ) != 0 ) ) ) { continue; }
+		if( ( ( record.flags & scene::basic_cell::instance_keep_small ) == 0 ) && ( record.radius < castersize ) ) { continue; }
 
 		auto *instance { queued.bucket->instances[ queued.index ] };
 		if( batch_instance == nullptr ) {
@@ -3240,6 +3259,10 @@ void scene_walk::Render_Alpha(TAnimModel *Instance)
    // second stage visibility cull, reject modelstoo far away to be noticeable; a model with light points is kept for its lamps
     if( auto const radiussquared { Instance->radius() * Instance->radius() }; ( false == Instance->m_catenary ) && ( radiussquared * Global.ZoomFactor / distancesquared < 0.003 * 0.003 )
      && ( false == Keeps_Light_Points( ( Instance->pModel != nullptr ) && Instance->pModel->HasLightPoints() ) ) ) {
+        return;
+    }
+    // too small for a texel or two of the map of a cascade of the sun shadows
+    if( ( false == Instance->m_catenary ) && ( Instance->radius() < Shadow_Caster_Radius() ) ) {
         return;
     }
 

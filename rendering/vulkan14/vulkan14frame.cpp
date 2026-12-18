@@ -1532,6 +1532,9 @@ void vulkan14_renderer::setup_pass(viewport_config &Viewport, renderpass_config 
 		// ...a cascade fitted to the depth of the view (gfx.shadow.sdsm) covers the area of the pixels it takes, within the slice of the
 		// view...
 		auto quantizationstep{gfx::shadow_fit::fit_slice(frustumchunkshapepoints, m_shadowfitarea, gfx::shadow_fit::light_rotation(m_sunlight.direction), m_shadowslicesize)};
+		// the slice the cascade is to hold, for the map of an earlier frame (gfx::shadow_fit::keep_cascade())
+		m_shadowslice = frustumchunkshapepoints;
+		m_shadowslicecamera = pass_camera;
 		// ...modelview matrix: determine the centre of frustum chunk in world space...
 		glm::vec3 frustumchunkmin;
 		glm::vec3 frustumchunkmax;
@@ -2068,6 +2071,37 @@ void vulkan14_renderer::render_viewport(std::size_t const Index)
 	render_post(Index, motionblur);
 }
 
+// the depth pyramid by which the clouds and the fog of the next frame leave out what the scenery hid (gfx.weather.occlusion), made of
+// the depth of the scene of the main view, without the gpu culling: with it the occlusion test of the instances makes the pyramid
+void vulkan14_renderer::build_weather_pyramid(std::size_t const Index)
+{
+	auto &ctx{*m_context};
+	auto &scene{ctx.scene};
+	auto const &targets{scene.targets[Index]};
+	if ((false == Global.gfx_weather_occlusion) || (Global.gfx_gpucull != 0) || (false == m_viewports[Index].main) || (false == bool(targets.scene_depth)))
+	{
+		return;
+	}
+	auto &hiz{scene.cull.hiz};
+	if ((false == hiz.ready()) && (false == m_weatherpyramidtried))
+	{
+		m_weatherpyramidtried = true;
+		if (false == hiz.init(ctx.device.handle(), ctx.pipelines, ctx.shaders, scene.pass_layout))
+		{
+			ErrorLog("vulkan: the clouds and the fog are worked out behind the scenery too, its depth pyramid can't be made (gfx.weather.occlusion)");
+		}
+	}
+	auto const &extent{targets.scene_depth->desc().extent};
+	if (hiz.build(m_commands, ctx.device.handle(), ctx.memory, ctx.deletions, ctx.uploads.current_value(), targets.scene_depth->view(), ctx.sampling.clamp_nearest, static_cast<int>(extent.width), static_cast<int>(extent.height)))
+	{
+		hiz.made_in(ctx.framecount, OpenGLMatrices.data(GL_PROJECTION) * glm::mat4{glm::mat3{OpenGLMatrices.data(GL_MODELVIEW)}});
+	}
+	else
+	{
+		hiz.made_in(vk14::hiz_pyramid::no_frame, glm::mat4{1.f});
+	}
+}
+
 // the depth of the whole opaque scene of the colour pass, before its colour (opengl46_renderer::Render_Scene_Depth() without the
 // record of the walk, gfx.depthprepass.replay no): the same walk as the colour pass makes (the cab drawn early, then the region)
 // with the programs of the depth prepass, the depth a little farther than the surface, so the colour pass which tests and writes
@@ -2188,6 +2222,7 @@ void vulkan14_renderer::render_scene_depth(std::size_t const Index, glm::mat4 co
 		{
 			m_aolighting = compute_ao_lighting(Index);
 		}
+		build_weather_pyramid(Index);
 	}
 	// the colour pass goes on where the sky left it
 	vk14::barriers(commands, colour_target_uses(targets));
@@ -2621,6 +2656,7 @@ void vulkan14_renderer::render_shadows(viewport_config &Viewport)
 	auto const fitted{shadow_fit(Viewport, csmstageboundaries, fitareas)};
 	scene_ubs.shadow_fit = glm::vec4{fitted ? 1.f : 0.f, 0.f, 0.f, 0.f};
 	m_shadowfitstate.splits = csmstageboundaries;
+	m_shadowfitstate.kept.fill(false);
 	// the cascades walked by the walkers (gfx.vulkan.parallelpasses), each with a culling of its own made beforehand
 	auto const walkers{walks_wanted()};
 	if (walkers)
@@ -2635,17 +2671,27 @@ void vulkan14_renderer::render_shadows(viewport_config &Viewport)
 	auto const colorworldframe{scene_ubs.world_frame};
 	for (std::size_t idx = 0; idx < m_shadowpass.size(); ++idx)
 	{
-		ctx.passes.begin_pass(parts[idx], {vk14::use_of(*scene.shadow_map, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL, depth_stage, depth_access)});
 		m_shadowfitarea = (fitareas[idx] ? &(*fitareas[idx]) : nullptr);
 		setup_pass(Viewport, m_renderpass, rendermode::shadows, csmstageboundaries[idx], csmstageboundaries[idx + 1]);
 		m_shadowfitarea = nullptr;
+		auto const csmstagezfar{(csmstageboundaries[idx + 1]) + (m_shadowpass.size() - idx)};
+		scene_ubs.cascade_end[idx] = csmstagezfar * csmstagezfar;
+		// a far cascade keeps the map of an earlier frame while it holds the slice of the view (gfx.shadow.cascade.interval): its
+		// pass stays the one it was drawn with, which setup_shadow_matrices() makes the matrix of its map of
+		if ((false == fitted) && gfx::shadow_fit::keep_cascade(idx, m_framestamp, m_shadowcascadeframes[idx], m_shadowpass[idx].pass_camera, m_shadowslice, m_shadowslicecamera))
+		{
+			m_renderpass = m_shadowpass[idx];
+			m_shadowfitstate.kept[idx] = true;
+			continue;
+		}
+		ctx.passes.begin_pass(parts[idx], {vk14::use_of(*scene.shadow_map, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL, depth_stage, depth_access)});
 		m_shadowpass[idx] = m_renderpass;
 		m_shadowfitstate.slice[idx] = m_shadowslicesize;
 		m_shadowfitstate.drawn[idx] = m_shadowdrawnsize;
+		// a map of no shadows (the shadow colour white) isn't kept: the next frame with shadows draws it
+		m_shadowcascadeframes[idx] = (m_shadowcolor != colors::white ? std::optional<unsigned int>{m_framestamp} : std::nullopt);
 		setup_matrices();
 		scene_ubs.projection = OpenGLMatrices.data(GL_PROJECTION);
-		auto const csmstagezfar{(csmstageboundaries[idx + 1]) + (m_shadowpass.size() - idx)};
-		scene_ubs.cascade_end[idx] = csmstagezfar * csmstagezfar;
 		if (walkers)
 		{
 			fork_walk([idx](vulkan14_renderer &Walker) { Walker.walk_cascade(idx); });

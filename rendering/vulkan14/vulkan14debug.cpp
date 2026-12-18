@@ -26,6 +26,7 @@ http://mozilla.org/MPL/2.0/.
 #include "imgui/imgui.h"
 
 #include <cstdio>
+#include <format>
 
 namespace
 {
@@ -138,6 +139,10 @@ std::string vulkan14_renderer::scene_info()
 			cascades += " " + to_string(100.f * fit.drawn[cascade] / size, 1);
 		}
 		cascades += " cm";
+		if (Global.gfx_shadow_cascade_interval > 1)
+		{
+			cascades += std::format(", maps of an earlier frame {}{}{}", fit.kept[0] ? "1" : "-", fit.kept[1] ? "2" : "-", fit.kept[2] ? "3" : "-");
+		}
 		if (Global.gfx_shadow_sdsm)
 		{
 			if (fit.fitted)
@@ -257,7 +262,7 @@ void vulkan14_renderer::draw_debug_ui()
 		if (ImGui::Begin("Sun shadows", &gfx::debug_window("Sun shadows")))
 		{
 			ImGui::Checkbox("cascades fitted to the depth of the view (gfx.shadow.sdsm)", &Global.gfx_shadow_sdsm);
-			ImGui::Checkbox("the textures without translucent texels drawn without the alpha test", &m_shadowskipalphatest);
+			ImGui::Checkbox("the textures without translucent texels drawn without the alpha test (also in the depth prepass)", &m_shadowskipalphatest);
 			ImGui::SliderFloat("splits, 0 equal lengths .. 1 equal ratios (gfx.shadow.sdsm.split)", &Global.gfx_shadow_sdsm_split, 0.f, 1.f, "%.2f");
 			auto const &fit{m_shadowfitstate};
 			if (Global.gfx_shadow_sdsm)

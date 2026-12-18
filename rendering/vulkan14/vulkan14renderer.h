@@ -223,6 +223,9 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	// none for a texture made from a file of which every texel passes the alpha test (vk14::vulkan14_texture::passes_alpha_test()):
 	// the program without the test draws the same depth, without reading the texture and with the early depth test
 	texture_handle Indirect_Shadow_Texture(material_handle const Material) const override;
+	// a made texture of which every texel passes the alpha test: its shadows and its depth prepass go without the test
+	// (m_shadowskipalphatest)
+	bool texture_passes_alpha_test(texture_handle const Texture) const;
 	opengl_material const &walk_material_data(material_handle const Material) const override;
 	opengl_material const &walk_material_data(TSubModel const *Submodel) const override;
 	void walk_program(walk_shader const Program) override;
@@ -354,6 +357,11 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	std::array<glm::vec3, 8> const *m_shadowfitarea{nullptr};
 	float m_shadowslicesize{0.f};
 	float m_shadowdrawnsize{0.f};
+	// the corners of the slice of the view of the last shadow pass (setup_pass(), around m_shadowslicecamera in world axes), and
+	// the frames the maps of the cascades were drawn in, none for a map which holds nothing to keep (gfx::shadow_fit::keep_cascade())
+	std::vector<glm::vec4> m_shadowslice;
+	glm::dvec3 m_shadowslicecamera{0.0};
+	std::array<std::optional<unsigned int>, 3> m_shadowcascadeframes;
 
 	// the passes of the sky and the weather of this frame go to the compute queue (the async compute, M6, gfx.vulkan.asynccompute): the
 	// frame is split before the first pass which reads what they make
@@ -487,17 +495,22 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	void update_clusters(glm::ivec2 const &Targetsize);
 	// which program of the depth prepass stands for the program of the material: 0 none, 1 without the alpha test, 2 with it
 	int prepass_class(material_handle const Material);
+	// the class of the prepass program which draws a recorded draw, with the texture of the alpha test (draw_indirect_depth())
+	int prepass_draw_class(indirect_draw const &Entry, texture_handle &Texture);
 	// the program of the sun shadows of a material with a vertex shader of its own (mat_<name>.vert), nullptr for the others
 	vk14::scene_program *own_shadow_program(material_handle const Material) const;
 	// the depth of the whole opaque scene of the colour pass of the main viewport before its colour, for the contact shadows
 	// (Contactonly: with them alone) or for itself (gfx.depthprepass.scene), and the contact shadows set up to read it
 	void render_scene_depth(std::size_t const Viewport, glm::mat4 const &Future);
+	void build_weather_pyramid(std::size_t const Viewport);
+	// the pyramid of build_weather_pyramid() was tried to be made ready once
+	bool m_weatherpyramidtried{false};
 	// the colour pass doesn't write the depth the prepass of the scene drew with the alpha test (draw_state::keepdepth); off in the debug
 	// window, to compare. what the prepass of the frame left out: a draw it had no pipeline or geometry for yet (the colour pass writes
 	// all of its depth then), the textures of the alpha test it found not loaded yet (their draws write it)
 	bool m_keepprepassdepth{true};
-	// the shadows of the textures which pass the alpha test everywhere drawn without it (Indirect_Shadow_Texture()), read from the
-	// main renderer by the walkers
+	// the shadows and the depth prepass of the textures which pass the alpha test everywhere drawn without it
+	// (texture_passes_alpha_test()), read from the main renderer by the walkers
 	bool m_shadowskipalphatest{true};
 	bool m_prepassincomplete{false};
 	std::vector<texture_handle> m_prepassunready;
