@@ -92,6 +92,7 @@ class hekto_tool final : public editor_tool
 	void hekto_posts_by_km(double Length);
 	void hekto_match_found();
 	void render_hekto_report();
+	void render_hekto_wrong(std::ptrdiff_t Wrong, std::ptrdiff_t Duplicates);
 	void render_hekto_more();
 	void render_hekto_km();
 	void hekto_read_kilometrage();

@@ -794,6 +794,37 @@ void hekto_tool::hekto_fix()
 }
 
 // the report of the check: how many posts are to place, wrong or duplicate, with the buttons mending them and the list of the wrong ones
+// the posts standing wrong or twice: the button moving the wrong ones, each one in a list flying the camera there
+void hekto_tool::render_hekto_wrong(std::ptrdiff_t const Wrong, std::ptrdiff_t const Duplicates)
+{
+	auto &tool{m_hekto};
+	if (Wrong > 0 || Duplicates > 0)
+	{
+		if (Wrong > 0)
+		{
+			if (Duplicates > 0)
+				ImGui::SameLine();
+			if (ImGui::Button(format(STR_P("Move %d wrong post to its place", "Move %d wrong posts to their places", static_cast<long long>(Wrong)), static_cast<int>(Wrong)).c_str()))
+				hekto_fix();
+			item_tooltip("Moves each post standing farther from its place than the tolerance onto its place");
+		}
+		ImGui::BeginChild("##hektowrong", ImVec2(0.0f, static_cast<float>(std::min(6, static_cast<int>(Wrong + Duplicates))) * ImGui::GetTextLineHeightWithSpacing() + 6.0f), true);
+		for (auto const &post : tool.found)
+		{
+			if (false == post.wrong && false == post.duplicate)
+				continue;
+			auto const label{post.duplicate ? format(STR_C("km %s duplicate##%u"), km_text(post.hectometres).c_str(), post.post.instance) : format(STR_C("km %s stands %.1f m from its place##%u"), km_text(post.hectometres).c_str(), post.distance, post.post.instance)};
+			if (ImGui::Selectable(label.c_str()))
+			{
+				m_view.fly_to(post.post.location, glm::normalize(glm::dvec3{-1.0, -0.8, -1.0}), 20.0);
+			}
+			item_tooltip("Flies the camera to this post");
+		}
+		ImGui::EndChild();
+	}
+}
+
+
 void hekto_tool::render_hekto_report()
 {
 	auto &tool{m_hekto};
@@ -817,30 +848,7 @@ void hekto_tool::render_hekto_report()
 		if (ImGui::IsItemHovered())
 			ImGui::SetTooltip("%s", STR_C("Posts with a number another post nearer to its place already has"));
 	}
-	if (wrong > 0 || duplicates > 0)
-	{
-		if (wrong > 0)
-		{
-			if (duplicates > 0)
-				ImGui::SameLine();
-			if (ImGui::Button(format(STR_P("Move %d wrong post to its place", "Move %d wrong posts to their places", static_cast<long long>(wrong)), static_cast<int>(wrong)).c_str()))
-				hekto_fix();
-			item_tooltip("Moves each post standing farther from its place than the tolerance onto its place");
-		}
-		ImGui::BeginChild("##hektowrong", ImVec2(0.0f, static_cast<float>(std::min(6, static_cast<int>(wrong + duplicates))) * ImGui::GetTextLineHeightWithSpacing() + 6.0f), true);
-		for (auto const &post : tool.found)
-		{
-			if (false == post.wrong && false == post.duplicate)
-				continue;
-			auto const label{post.duplicate ? format(STR_C("km %s duplicate##%u"), km_text(post.hectometres).c_str(), post.post.instance) : format(STR_C("km %s stands %.1f m from its place##%u"), km_text(post.hectometres).c_str(), post.distance, post.post.instance)};
-			if (ImGui::Selectable(label.c_str()))
-			{
-				m_view.fly_to(post.post.location, glm::normalize(glm::dvec3{-1.0, -0.8, -1.0}), 20.0);
-			}
-			item_tooltip("Flies the camera to this post");
-		}
-		ImGui::EndChild();
-	}
+	render_hekto_wrong(wrong, duplicates);
 	if (false == tool.status.empty())
 		ImGui::TextWrapped("%s", tool.status.c_str());
 }
