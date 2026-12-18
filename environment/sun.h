@@ -14,7 +14,7 @@ public:
 // methods:
     void init();
     void update();
-	void render();
+	void render() const;
 	// returns vector pointing at the sun
 	glm::vec3 getDirection() const;
 	// returns current elevation above horizon

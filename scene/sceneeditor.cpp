@@ -78,7 +78,7 @@ basic_editor::translate( scene::basic_node *Node, float const Offset ) {
 }
 
 void
-basic_editor::translate_node( scene::basic_node *Node, glm::dvec3 const &Location ) {
+basic_editor::translate_node( scene::basic_node *Node, glm::dvec3 const &Location ) const {
 
     if( typeid( *Node ) == typeid( TAnimModel ) ) {
         translate_instance( static_cast<TAnimModel *>( Node ), Location );
@@ -89,7 +89,7 @@ basic_editor::translate_node( scene::basic_node *Node, glm::dvec3 const &Locatio
 }
 
 void
-basic_editor::translate_node( scene::basic_node *Node, float const Offset ) {
+basic_editor::translate_node( scene::basic_node *Node, float const Offset ) const {
 
     if( typeid( *Node ) == typeid( TAnimModel ) ) {
         translate_instance( static_cast<TAnimModel *>( Node ), Offset );
@@ -197,7 +197,7 @@ basic_editor::rotate( scene::basic_node *Node, glm::vec3 const &Angle, float con
 }
 
 void
-basic_editor::rotate_node( scene::basic_node *Node, glm::vec3 const &Angle ) {
+basic_editor::rotate_node( scene::basic_node *Node, glm::vec3 const &Angle ) const {
 
     if( typeid( *Node ) == typeid( TAnimModel ) ) {
         rotate_instance( static_cast<TAnimModel *>( Node ), Angle );

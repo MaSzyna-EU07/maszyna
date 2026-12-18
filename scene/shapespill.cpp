@@ -133,7 +133,10 @@ MaterialsInBlockOrder( std::vector<Record> const &Records ) {
     // the lists of the block: the section's own (key -1), then each cell, opaque (2 * cell) before translucent (2 * cell + 1)
     std::map<std::int64_t, std::vector<material_handle>> lists;
     for( auto const &record : Records ) {
-        auto const key { record.cell == Record::sectionLevel ? std::int64_t { -1 } : 2 * std::int64_t { record.cell } + ( record.translucent ? 1 : 0 ) };
+        std::int64_t key { -1 };
+        if( record.cell != Record::sectionLevel ) {
+            key = 2 * std::int64_t { record.cell } + ( record.translucent ? 1 : 0 );
+        }
         lists[ key ].push_back( record.material );
     }
     std::vector<material_handle> materials;
@@ -361,8 +364,7 @@ TerrainSpill::Visit( std::function<void( material_handle, std::span<world_vertex
         for( auto const &shape : section.shapes ) {
             Place const place { offset, static_cast<std::uint32_t>( shape.vertices * sizeof( world_vertex ) ) };
             offset += place.size;
-            auto const bytes { file.View( place ) };
-            if( bytes.has_value() && ( reinterpret_cast<std::uintptr_t>( bytes->data() ) % alignof( world_vertex ) == 0 ) ) {
+            if( auto const bytes { file.View( place ) }; bytes.has_value() && ( reinterpret_cast<std::uintptr_t>( bytes->data() ) % alignof( world_vertex ) == 0 ) ) {
                 // the bytes Add() appended, where they lie: the vertices it was given
                 Visitor( shape.material, { reinterpret_cast<world_vertex const *>( bytes->data() ), shape.vertices } );
                 continue;
@@ -381,7 +383,7 @@ namespace {
 
 // mixes the value into the hash
 void hashInto( std::size_t &Hash, std::uint64_t const Value ) {
-    Hash ^= static_cast<std::size_t>( Value + 0x9E37'79B9'7F4A'7C15ull + ( Hash << 6 ) + ( Hash >> 2 ) );
+    Hash ^= static_cast<std::size_t>( Value + 0x9E37'79B9'7F4A'7C15ULL + ( Hash << 6 ) + ( Hash >> 2 ) );
 }
 
 // the bits of a number, the same for the zeros which compare equal
@@ -462,8 +464,8 @@ MergeCandidates::BucketHash::operator()( Bucket const &Bucket ) const {
 std::optional<MergeCandidates::Bucket>
 MergeCandidates::bucketOf( std::size_t const Group, glm::dvec3 const &Center ) {
 
-    auto const within = []( double const Value ) { return std::abs( Value ) < bucketLimit; };
-    if( ( false == within( Center.x ) ) || ( false == within( Center.y ) ) || ( false == within( Center.z ) ) ) { return std::nullopt; }
+    if( auto const within = []( double const Value ) { return std::abs( Value ) < bucketLimit; };
+        ( false == within( Center.x ) ) || ( false == within( Center.y ) ) || ( false == within( Center.z ) ) ) { return std::nullopt; }
     auto const index = []( double const Value ) { return static_cast<std::int64_t>( std::floor( Value / bucketSide ) ); };
     return Bucket { Group, index( Center.x ), index( Center.y ), index( Center.z ) };
 }
@@ -548,8 +550,8 @@ MergeCandidates::First( MergeKey const &Key, glm::dvec3 const &Center ) const {
     firstOf( loose[ group->second ], Center, best );
     // the buckets the centres within the reach of a merge are in, with a margin for the rounding. a centre that far beyond the limit
     // of the buckets, or not a number, is within that reach only of loose ones
-    auto const inBuckets = []( double const Value ) { return std::abs( Value ) < 2.0 * bucketLimit; };
-    if( ( false == inBuckets( Center.x ) ) || ( false == inBuckets( Center.y ) ) || ( false == inBuckets( Center.z ) ) ) {
+    if( auto const inBuckets = []( double const Value ) { return std::abs( Value ) < 2.0 * bucketLimit; };
+        ( false == inBuckets( Center.x ) ) || ( false == inBuckets( Center.y ) ) || ( false == inBuckets( Center.z ) ) ) {
         return ( best == noGroup ? std::nullopt : std::optional<std::size_t> { best } );
     }
     auto const span = []( double const Value ) {

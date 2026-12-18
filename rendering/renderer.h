@@ -124,13 +124,13 @@ public:
     virtual auto Streams_Geometry() const -> bool { return false; }
     // the chunks of the bank take their data from Source when they're drawn or read, and let go of it when unused for a while. made
     // before the chunks of the bank (Insert_Streamed())
-    virtual void Stream_Bank( gfx::geometrybank_handle const & /*Bank*/, std::shared_ptr<gfx::geometry_source const> /*Source*/ ) {}
+    virtual void Stream_Bank( gfx::geometrybank_handle const & /*Bank*/, std::shared_ptr<gfx::geometry_source const> /*Source*/ ) { /* nothing to do by default */ }
     // an empty chunk of a streamed bank, filled with the data of the bank. returns: handle to the chunk or NULL
     virtual auto Insert_Streamed( gfx::geometrybank_handle const & /*Bank*/, int const /*Type*/ ) -> gfx::geometry_handle { return {}; }
     // the data of a streamed bank loaded now and kept for good (a model of a vehicle which was streamed for the scenery)
-    virtual void Pin_Bank( gfx::geometrybank_handle const & /*Bank*/ ) {}
+    virtual void Pin_Bank( gfx::geometrybank_handle const & /*Bank*/ ) { /* nothing to do by default */ }
     // a streamed bank asked for ahead of its drawing (the prefetch), and kept meanwhile; the lower the Priority, the sooner
-    virtual void Touch_Bank( gfx::geometrybank_handle const & /*Bank*/, float const /*Priority*/ ) {}
+    virtual void Touch_Bank( gfx::geometrybank_handle const & /*Bank*/, float const /*Priority*/ ) { /* nothing to do by default */ }
     // whether the renderer can stream banks (the geometry streamer, which it updates each frame), whatever modelstreaming says: the
     // shapes of the sections are streamed with world.streaming (docs/world-streaming.md)
     virtual auto Streams_Banks() const -> bool { return false; }
@@ -144,14 +144,14 @@ public:
     // the cells for them itself
     virtual auto Prefetches_Textures() const -> bool { return false; }
     // the data of the textures of the model and of the replaceable skins read ahead of their drawing, by the workers of the textures
-    virtual void Prefetch_Textures( TModel3d * /*Model*/, material_data const * /*Skins*/, glm::dvec3 const & /*Origin*/ ) {}
+    virtual void Prefetch_Textures( TModel3d * /*Model*/, material_data const * /*Skins*/, glm::dvec3 const & /*Origin*/ ) { /* nothing to do by default */ }
     // the data of the textures of the material read ahead of its drawing (the shapes and the tracks of the scenery)
-    virtual void Prefetch_Material( material_handle const /*Material*/, glm::dvec3 const & /*Origin*/ ) {}
+    virtual void Prefetch_Material( material_handle const /*Material*/, glm::dvec3 const & /*Origin*/ ) { /* nothing to do by default */ }
     // the textures whose data the workers are reading now (gfx.textures.streaming), for the loading screen
     virtual auto Textures_Being_Read() const -> std::size_t { return 0; }
     // the textures read ahead around the start made on the gpu before the simulation starts (the loading screen): Collect, while the
     // prefetch goes through the area, gathers them; Make_Start_Textures() has them made and returns how many aren't made yet
-    virtual void Collect_Start_Textures( bool const /*Collect*/ ) {}
+    virtual void Collect_Start_Textures( bool const /*Collect*/ ) { /* nothing to do by default */ }
     virtual auto Make_Start_Textures() -> std::size_t { return 0; }
     // replaces data of specified chunk with the supplied vertex data, starting from specified offset
     virtual auto Replace(gfx::vertex_array &Vertices, gfx::userdata_array &Userdata, gfx::geometry_handle const &Geometry, int const Type, const std::size_t Offset = 0) -> bool = 0;
@@ -215,15 +215,15 @@ public:
     virtual auto Terrain_Material( material_handle const Reuse, std::vector<gfx::terrain_layer> const &Layers, int const Samples, std::uint8_t const *Weights, glm::vec3 const &Placement,
                                    int const HoleSamples = 0, std::uint8_t const *Holes = nullptr ) -> material_handle;
     // gives back a material made by Terrain_Material, once its chunk is gone
-    virtual void Terrain_Release( material_handle const Material ) {}
+    virtual void Terrain_Release( material_handle const Material ) { /* nothing to do by default */ }
     // the grass painted on the chunk of a material made by Terrain_Material, for the ground beyond the reach of the blades
     // (gfx.grass.far); an empty paint: none. Terrain_Material forgets it, the chunk gives it again after. backends which can't
     // draw it ignore it
-    virtual void Terrain_Material_Grass( material_handle const Material, gfx::far_grass_paint const &Paint ) {}
+    virtual void Terrain_Material_Grass( material_handle const Material, gfx::far_grass_paint const &Paint ) { /* nothing to do by default */ }
     // heightmap terrain: the grass to draw, the kinds of the grass palette and the chunks near the camera which have grass.
     // the data of the chunks is read during the call only; a chunk the renderer has with the same id and version isn't read
     // again. chunks left out are dropped. backends which can't draw grass ignore it
-    virtual void Terrain_Grass( std::vector<gfx::grass_kind> const &Kinds, std::vector<gfx::grass_chunk> const &Chunks ) {}
+    virtual void Terrain_Grass( std::vector<gfx::grass_kind> const &Kinds, std::vector<gfx::grass_chunk> const &Chunks ) { /* nothing to do by default */ }
     // shader methods
     virtual auto Fetch_Shader( std::string const &name ) -> std::shared_ptr<gfx::shader_program> = 0;
     // the name the program was fetched by, empty where it wasn't fetched by Fetch_Shader()
@@ -236,7 +236,7 @@ public:
     virtual auto Texture( texture_handle const Texture ) const -> ITexture const & = 0;
     // a texture the scene has never drawn taken out of the gfx card and the memory, read again when it's used: the image of a
     // texture picker scrolled past. backends which keep their textures otherwise leave it
-    virtual void Unload_Texture( texture_handle const Texture ) {}
+    virtual void Unload_Texture( texture_handle const Texture ) { /* nothing to do by default */ }
     // the same for all the textures of a material, those of its variants with them
     void Unload_Material( material_handle const Material );
     // utility methods
@@ -263,7 +263,7 @@ public:
     // maintenance methods
     virtual void Update( double const Deltatime ) = 0;
     // the main loop begins a frame, before it reads the input: a renderer keeping the latency low waits here (reflex of vulkan)
-    virtual void Frame_Start() {}
+    virtual void Frame_Start() { /* nothing to do by default */ }
     virtual void Update_Pick_Control() = 0;
     virtual void Update_Pick_Node() = 0;
     virtual auto Update_Mouse_Position() -> glm::dvec3 = 0;
@@ -371,7 +371,7 @@ class imgui_renderer
 		Release_Image(Image);
 		return Create_Image(Rgba, Width, Height, Options);
 	}
-	virtual void Release_Image(std::uint64_t const Image) {}
+	virtual void Release_Image(std::uint64_t const Image) { /* nothing to do by default */ }
 };
 
 extern std::unique_ptr<gfx_renderer> GfxRenderer;

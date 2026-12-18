@@ -96,7 +96,7 @@ TEST_CASE("far grass: the table keeps the layers and adds the kinds, their dista
 }
 
 TEST_CASE("far grass: a chunk without grass keeps the table of its layers as it was") {
-	std::vector<float> const layers(8 * 2 * 4, 1.f);
+	std::vector const layers(8 * 2 * 4, 1.f);
 	int width{0};
 	int height{0};
 	auto const table{gfx::FarGrassTable(layers, 8, gfx::far_grass_paint{}, gfx::far_grass_frame{}, width, height)};
@@ -131,7 +131,7 @@ TEST_CASE("far grass: a paint of a sample per metre is kept every 4 m, each dens
 	gfx::far_grass_frame frame;
 	frame.season = gfx::GrassSeason(180);
 	frame.lod = gfx::GrassFrameLod(60.f, 70.f);
-	std::vector<float> const layers(8 * 2 * 4, 0.f);
+	std::vector const layers(8 * 2 * 4, 0.f);
 	auto const table{gfx::FarGrassTable(layers, 8, paint, frame, width, height)};
 	CHECK(width == 64);
 	CHECK(height == 68);
@@ -148,7 +148,7 @@ TEST_CASE("far grass: a sparse kind, or fewer blades drawn, cover less of the gr
 	frame.density = 0.5f;
 	int width{0};
 	int height{0};
-	std::vector<float> const layers(8 * 2 * 4, 0.f);
+	std::vector const layers(8 * 2 * 4, 0.f);
 	auto const table{gfx::FarGrassTable(layers, 8, paint, frame, width, height)};
 	CHECK(texel(table, width, 0, 3).z == doctest::Approx(0.5f));
 	CHECK(texel(table, width, 1, 3).z == doctest::Approx(0.125f));
