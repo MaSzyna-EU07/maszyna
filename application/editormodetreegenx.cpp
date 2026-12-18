@@ -898,10 +898,10 @@ void editor_mode::render_treegenx_sieve()
 	item_tooltip(STR_C("The sheets of the map of the area not read yet are read in the background, as ZIELSKO reads them, and kept beside the terrain. "
 	                   "The whole scenery: every county under the terrain read to the end"));
 	if (running)
-	{
 		ImGui::ProgressBar(static_cast<float>(m_zielsko_harvest.progress()), ImVec2(-FLT_MIN, 0.0f));
-		ImGui::TextWrapped("%s", m_zielsko_harvest.status().c_str());
-	}
+	// also once it's over: how it ended, and what didn't come
+	if (auto const status{m_zielsko_harvest.status()}; false == status.empty())
+		ImGui::TextWrapped("%s", status.c_str());
 }
 
 void editor_mode::render_treegenx_species()

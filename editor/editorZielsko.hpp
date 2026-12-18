@@ -140,6 +140,8 @@ class harvest
 		double sizeMb{0.0};
 		std::size_t sheets{0}; // passed
 		std::size_t trees{0}; // read whole: the trees; else the sheets wanted still to come
+		std::size_t failed{0}; // done: points not asked for their county
+		std::size_t unfinished{0}; // done: counties not read to the end
 	};
 	void set_status(Note const &Now);
 

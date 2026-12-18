@@ -545,7 +545,14 @@ std::string harvest::status() const
 	case stoppedKept:
 		return STR_C("Stopped; what came is kept");
 	case done:
-		return format(STR_C("Done: %zu counties under the area, %zu read now"), note.counties, note.total);
+	{
+		auto text{format(STR_C("Done: %zu counties under the area, %zu read now"), note.counties, note.total)};
+		// what failed is read again by the next run; the log has the reasons
+		if (note.failed > 0 || note.unfinished > 0)
+			text += format(STR_C(". Not all came: %zu points not asked for their county, %zu counties not read to the end; read the trees of the area again for them"),
+			               note.failed, note.unfinished);
+		return text;
+	}
 	default:
 		return {};
 	}
@@ -575,6 +582,7 @@ struct harvest::job
 	std::map<std::string, std::set<std::string, std::less<>>, std::less<>> wanted;
 	std::map<std::string, county_cache, std::less<>> caches;
 	std::size_t failed{0}; // points not asked for their county
+	std::size_t unfinished{0}; // packages not read to the end
 	std::uint64_t total{0}; // bytes of the packages to be read
 	std::size_t todo{0}; // packages to be read
 	std::uint64_t before{0}; // bytes of the packages read so far
@@ -681,7 +689,7 @@ void harvest::run(std::string Folder, std::vector<probe> Probes, bool const Whol
 		return;
 	}
 	m_finished = true;
-	set_status({.stage = Note::Stage::done, .total = work.todo, .counties = work.found.size()});
+	set_status({.stage = Note::Stage::done, .total = work.todo, .counties = work.found.size(), .failed = work.failed, .unfinished = work.unfinished});
 }
 
 // the county under a point asked of the WMS; false if the service gave no answer, so the point is asked again next time
@@ -814,7 +822,10 @@ void harvest::read_package(job &Job, county const &County)
 	if (ok)
 		cache.complete = true;
 	else if (false == reading.all_come)
+	{
+		++Job.unfinished;
 		WriteLog("ZIELSKO: county " + teryt + " not read to the end: " + (zip.error().empty() ? error : zip.error()));
+	}
 	if (cache.complete && cache.band)
 		cache.band = false;
 	// what's come is kept, also when stopped

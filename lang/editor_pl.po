@@ -21033,6 +21033,9 @@ msgstr "Przerwano; to, co doszło, zostało zapisane"
 msgid "Done: %zu counties under the area, %zu read now"
 msgstr "Gotowe: %zu powiatów pod zasięgiem, teraz wczytano %zu"
 
+msgid ". Not all came: %zu points not asked for their county, %zu counties not read to the end; read the trees of the area again for them"
+msgstr ". Nie wszystko doszło: %zu punktów bez odpowiedzi o powiat, %zu powiatów niewczytanych do końca; wczytaj drzewa obszaru jeszcze raz, by je uzupełnić"
+
 msgid "The mixes of the scenery can't be read (%s): the ones of the editor are used"
 msgstr "Nie da się odczytać mieszanek scenerii (%s): użyte są mieszanki edytora"
 
