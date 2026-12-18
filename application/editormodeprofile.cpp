@@ -615,7 +615,7 @@ bool editor_mode::profile_restore_parts()
 		line.push_back(point);
 	}
 	if (line.empty() || line.front().chainage > 0.5)
-		line.insert(line.begin(), profile::pvi{0.0, start.value_or(samples.front().position.y)});
+		line.emplace(line.begin(), 0.0, start.value_or(samples.front().position.y));
 	else
 		line.front().chainage = 0.0;
 	if (line.back().chainage < length - 0.5)
@@ -1048,7 +1048,7 @@ void editor_mode::profile_resample()
 		}
 		else if (span.track->eType != tt_Normal)
 		{
-			context.switches.push_back({span.from, span.to, span.track->name()});
+			context.switches.emplace_back(span.from, span.to, span.track->name());
 			open.reset();
 		}
 	}
@@ -1069,7 +1069,7 @@ void editor_mode::profile_resample()
 				// the stretches of a switch on the route are its own zone already
 				auto const inside{std::any_of(context.switches.begin(), context.switches.begin() + static_cast<std::ptrdiff_t>(before), [&](auto const &Zone) { return a >= Zone.from - 0.5 && b <= Zone.to + 0.5; })};
 				if (false == inside && b - a > 0.1)
-					context.switches.push_back({a, b, STR("shared timbers")});
+					context.switches.emplace_back(a, b, STR("shared timbers"));
 			}
 		}
 		std::ranges::sort(context.switches, [](auto const &Left, auto const &Right) { return Left.from < Right.from; });

@@ -4962,7 +4962,7 @@ void srk_tool::survey()
 		auto found{std::ranges::find_if(m_circuits, [&](circuit_mark const &Mark) { return Mark.text == name; })};
 		if (found == m_circuits.end())
 		{
-			found = m_circuits.insert(m_circuits.end(), {glm::dvec2{0.0}, glm::dvec3{0.0}, name, circuit_colour(name)});
+			found = m_circuits.emplace(m_circuits.end(), glm::dvec2{0.0}, glm::dvec3{0.0}, name, circuit_colour(name));
 			found->labelled = stem.empty() || name.compare(0, stem.size() + 2, stem + "iz") != 0;
 			weights.push_back(0.0);
 		}

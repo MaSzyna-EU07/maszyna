@@ -877,7 +877,7 @@ std::vector<segment_data> editor_mode::join_pieces(TTrack const *From, editor_tr
 		if (m_join_radius > 0.0 || std::ranges::find(result.radius_warnings, warning) == result.radius_warnings.end())
 			notes.push_back(warning);
 	if (result.kind == alignment::join_kind::bezier)
-		notes.insert(notes.begin(), STR_C("No curve fits between the ends, they are joined with a free curve"));
+		notes.emplace(notes.begin(), STR_C("No curve fits between the ends, they are joined with a free curve"));
 	Error = lines_of(notes);
 	m_join_last = result;
 	return result.pieces;
@@ -1947,7 +1947,7 @@ std::optional<alignment::trace_stretch> editor_mode::traced_stretch(alignment::d
 			return cache.front().second;
 		}
 	auto const keep = [&](alignment::trace_stretch const &Fit) {
-		cache.insert(cache.begin(), {key, Fit});
+		cache.emplace(cache.begin(), key, Fit);
 		if (cache.size() > 16)
 			cache.pop_back();
 	};
