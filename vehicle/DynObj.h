@@ -830,14 +830,14 @@ private:
 	void ReplaceAtpAntennas() { atpPlaced = false; }
     // zwraca długość pojazdu albo 0, jeśli błąd
     double Init(
-        std::string Name, std::string BaseDir, std::string asReplacableSkin, std::string Type_Name,
-        TTrack *Track, double fDist, std::string DriverType, double fVel, std::string TrainName,
-        float Load, std::string LoadType, bool Reversed, std::string);
+        std::string Name, std::string const &BaseDir, std::string asReplacableSkin, std::string const &Type_Name,
+        TTrack *Track, double fDist, std::string DriverType, double fVel, std::string const &TrainName,
+        float Load, std::string const &LoadType, bool Reversed, std::string);
     int init_sections( TModel3d const *Model, std::string const &Nameprefix, bool const Overrideselfillum );
     bool init_destination( TModel3d *Model );
     // pairs the animated door wings with their namesakes in the low poly interior
     void init_interior_doors();
-    void create_controller( std::string const Type, bool const Trainset );
+    void create_controller( std::string const &Type, bool const Trainset );
     void AttachNext(TDynamicObject *Object, int iType = 1);
     bool UpdateForce(double dt);
     // initiates load change by specified amounts, with a platform on specified side
@@ -1327,7 +1327,7 @@ public:
     // makes the destination sign a script screen, when the vehicle has one the game can run. returns true when it did
     bool destination_set_script( std::string const &Numer );
     // draws a texture named make:<script>.lua?<parameters> (or .wasm) once with its script; nullptr for other textures
-    std::shared_ptr<script_screen> draw_script_texture( std::string const &Name, material_handle Material );
+    std::shared_ptr<script_screen> draw_script_texture( std::string const &Name, material_handle Material ) const;
     void OverheadTrack(float o);
     glm::dvec3 get_future_movement() const;
     // the vehicle drawn Movement metres from where it was drawn in the frame before (physics.fixedstep, simulation/renderposes.h): the

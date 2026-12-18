@@ -62,7 +62,7 @@ bool TDynamicObject::bDynamicRemove { false };
 
 // helper, locates submodel with specified name in specified 3d model; returns: pointer to the submodel, or null
 TSubModel *
-GetSubmodelFromName( TModel3d * const Model, std::string const Name ) {
+GetSubmodelFromName( TModel3d * const Model, std::string const &Name ) {
 
     return Model ? Model->GetFromName(Name) : nullptr;
 }
@@ -157,16 +157,16 @@ void TDynamicObject::place_on_track(TTrack *Track, double fDist, bool Reversed)
 
 double
 TDynamicObject::Init(std::string Name, // nazwa pojazdu, np. "EU07-424"
-                     std::string BaseDir, // z którego katalogu wczytany, np. "PKP/EU07"
+                     std::string const &BaseDir, // z którego katalogu wczytany, np. "PKP/EU07"
                      std::string asReplacableSkin, // nazwa wymiennej tekstury
-                     std::string Type_Name, // nazwa CHK/MMD, np. "303E"
+                     std::string const &Type_Name, // nazwa CHK/MMD, np. "303E"
                      TTrack *Track, // tor początkowy wstwawienia (początek składu)
                      double fDist, // dystans względem punktu 1
                      std::string DriverType, // typ obsady
                      double fVel, // prędkość początkowa
-                     std::string TrainName, // nazwa składu, np. "PE2307" albo Vmax, jeśli pliku nie ma a są cyfry
+                     std::string const &TrainName, // nazwa składu, np. "PE2307" albo Vmax, jeśli pliku nie ma a są cyfry
                      float Load, // ilość ładunku
-                     std::string LoadType, // nazwa ładunku
+                     std::string const &LoadType, // nazwa ładunku
                      bool Reversed, // true, jeśli ma stać odwrotnie w składzie
                      std::string MoreParams // dodatkowe parametry wczytywane w postaci tekstowej
                      )
@@ -810,7 +810,7 @@ TDynamicObject::init_destination( TModel3d *Model ) {
 }
 
 void
-TDynamicObject::create_controller( std::string const Type, bool const Trainset ) {
+TDynamicObject::create_controller( std::string const &Type, bool const Trainset ) {
 
     if( Type == "" ) { return; }
 
