@@ -470,7 +470,7 @@ namespace
         auto const started = std::chrono::steady_clock::now();
         ++ground_question;
         glm::dvec2 const center = (Min + Max) * 0.5;
-        float const radius = static_cast<float>(glm::length(Max - Min) * 0.5);
+        auto const radius = static_cast<float>(glm::length(Max - Min) * 0.5);
         auto const sections = simulation::Region->sections(glm::dvec3(center.x, 0.0, center.y), radius); // copy, the result is a scratchpad
         for (auto *section : sections)
         {
@@ -2978,7 +2978,7 @@ void editor_mode::render_orthophoto_ui()
     persist |= ImGui::IsItemDeactivatedAfterEdit();
     item_tooltip("Tiles of 256 m shown each way from the tile under the camera, 0 to 10; the square they make is written beside the number");
     ImGui::SameLine();
-    int const span = static_cast<int>((2 * config.radius + 1) * m_orthophoto.tile_side());
+    auto const span = static_cast<int>((2 * config.radius + 1) * m_orthophoto.tile_side());
     ImGui::TextDisabled("%d x %d m", span, span);
 
     // ImGui 1.73 has no public disabled state yet, the internal item flag does the job
@@ -3107,7 +3107,7 @@ void editor_mode::render_orthophoto_ui()
             item_tooltip("0: the photos not seen at all, 1: they cover what's under them fully");
 
         // newest imagery, or the newest imagery taken up to the end of the selected year
-        int const thisyear = static_cast<int>(std::chrono::year_month_day{std::chrono::floor<std::chrono::days>(std::chrono::system_clock::now())}.year());
+        auto const thisyear = static_cast<int>(std::chrono::year_month_day{std::chrono::floor<std::chrono::days>(std::chrono::system_clock::now())}.year());
         std::string const yearlabel = config.year ? std::to_string(config.year) : std::string(STR_C("Newest"));
         ImGui::SetNextItemWidth(160.0f);
         if (ImGui::BeginCombo(STR_C("Photo year"), yearlabel.c_str()))
@@ -3180,7 +3180,7 @@ void editor_mode::draw_orthophoto()
     // from the renderer's previous frame; camera-relative rotation, same projection as the other overlays
     glm::dmat4 viewmatrix{1.0};
     Camera.SetMatrix(viewmatrix);
-    glm::mat4 const view = glm::mat4(glm::mat3(viewmatrix));
+    auto const view = glm::mat4(glm::mat3(viewmatrix));
     ImGuiIO const &io = ImGui::GetIO();
     float const aspect = io.DisplaySize.y > 0.0f ? io.DisplaySize.x / io.DisplaySize.y : 1.0f;
     auto const projection{editor_mode::projection_matrix(aspect) * view};
@@ -4471,7 +4471,7 @@ bool editor_mode::pick_terrain_target()
 
 void editor_mode::capture_terrain()
 {
-    TAnimModel *model = dynamic_cast<TAnimModel *>(m_node);
+    auto *model = dynamic_cast<TAnimModel *>(m_node);
     if (model == nullptr || model->pModel == nullptr)
     {
         WriteLog("Editor: select a model instance to capture as terrain", logtype::generic);
@@ -7945,9 +7945,9 @@ void editor_mode::render_gizmo()
     }
 
     // rotation/scale are only meaningful for instanced models; other node types translate only
-    TAnimModel *model = dynamic_cast<TAnimModel *>(m_node);
+    auto *model = dynamic_cast<TAnimModel *>(m_node);
 
-    glm::vec3 const relativepos = glm::vec3(m_node->location() - camerapos);
+    auto const relativepos = glm::vec3(m_node->location() - camerapos);
     glm::vec3 const angles = model ? model->Angles() : glm::vec3(0.0f);
     glm::vec3 const scalevec = model ? model->Scale() : glm::vec3(1.0f);
 
@@ -8093,7 +8093,7 @@ void editor_mode::render_include_gizmo(glm::mat4 const &View, glm::mat4 const &P
 
     // the parameters are relative to the origin in effect at the directive
     auto const &offset = scene::Layers.instance(m_instance).context.offset;
-    glm::vec3 const relativepos = glm::vec3(offset + glm::dvec3{location[0], location[1], location[2]} - Camerapos);
+    auto const relativepos = glm::vec3(offset + glm::dvec3{location[0], location[1], location[2]} - Camerapos);
     float const translation[3] = {relativepos.x, relativepos.y, relativepos.z};
     float const rotationangles[3] = {static_cast<float>(angles[0]), static_cast<float>(angles[1]), static_cast<float>(angles[2])};
     float const scale[3] = {1.0f, 1.0f, 1.0f};
@@ -8294,7 +8294,7 @@ void editor_mode::update_camera(double const Deltatime)
         if (t >= 1.0)
             t = 1.0;
         // smoothstep easing
-        float const s = static_cast<float>(t * t * (3.0 - 2.0 * t));
+        auto const s = static_cast<float>(t * t * (3.0 - 2.0 * t));
 
         Camera.Pos = glm::mix(m_focus_start_pos, m_focus_target_pos, static_cast<double>(s));
 
@@ -8603,7 +8603,7 @@ void editor_mode::delete_selected()
         select_include(0);
         return;
     }
-    TAnimModel *model = dynamic_cast<TAnimModel *>(m_node);
+    auto *model = dynamic_cast<TAnimModel *>(m_node);
     if (model)
     {
         // the models of the selection go together, one step of the history

@@ -276,7 +276,7 @@ openal_source::sync_with( sound_properties const &State ) {
     }
     if( sound_range >= 0 ) {
         // Convert dvec3 to vec3 for OpenAL
-        glm::vec3 sound_distance_float = glm::vec3(sound_distance);
+        auto sound_distance_float = glm::vec3(sound_distance);
         ::alSourcefv( id, AL_POSITION, glm::value_ptr( sound_distance_float ) );
     }
     else {
