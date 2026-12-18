@@ -172,6 +172,12 @@ existing data.
   lights at 1.45 bar and goes out under 0.75 bar in the brake cylinder of the occupied vehicle; it went out by the
   cylinder of the controlled (motor) car before. Notices: EMU drivers, the lamp can go out a moment earlier or later.
   Needs: nothing.
+- **The Knorr independent brake handle has a detent at lap** (#897). On the ET21, EU04, EP01, SM03, SM04, 2Ls150,
+  SM40, SM41 and EL204 (`LocBrakeHandle=Knorr`), the normal keyboard and gamepad commands and mouse dragging stop at
+  lap from either direction; a held key stays there, and a new press passes it. The fast keyboard commands still go
+  straight to full application or release. Hardware levers that set the position directly are unchanged. None of
+  these vehicles has a joint controller; if one is added, its normal independent-brake steps get the detent too.
+  Needs: nothing.
 
 ## Physics and scenery
 

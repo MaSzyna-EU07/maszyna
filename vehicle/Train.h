@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include "audio/sound.h"
 #include "scripting/PyInt.h"
 #include "input/command.h"
+#include "input/knorrbrakedetent.h"
 #include "scripting/pythonscreenviewer.h"
 #include "scripting/scriptscreens.h"
 #include "utilities/dictionary.h"
@@ -1023,6 +1024,8 @@ public: // reszta może by?publiczna
 private:
     // drops the cab loaded so far: its model, its controls and its screens
     void clearCab();
+    void moveIndependentBrake(float steps, bool increase, bool pressed);
+    knorr_brake::KeyDetent knorrBrakeKeyDetent;
     // loads the cab of the given number, or another cab the .mmd defines where it has no such cab
     bool initializeCabOrFallback(int CabNo, std::string const &FileName);
     int missingCabIndex{-1}; // the occupied cab the .mmd has no definition for, while another cab is loaded in its place
