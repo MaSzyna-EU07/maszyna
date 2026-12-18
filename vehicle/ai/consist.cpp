@@ -529,6 +529,8 @@ int TController::OrderDirectionChange(int newdir, physics::Vehicle *Vehicle)
         case 1:
             DirectionForward(true);
             break;
+        default:
+            break;
         }
         if (testd == 0)
             VelforDriver = -1; // kierunek został zmieniony na żądany, można jechać

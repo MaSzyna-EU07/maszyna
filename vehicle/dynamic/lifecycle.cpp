@@ -169,6 +169,8 @@ void TDynamicObject::place_on_track(TTrack *Track, double fDist, bool Reversed)
 		Axle1.Init(Track, this, iDirection ? 1 : -1);
 		Axle1.Move((iDirection ? fDist : -fDist) - fAxleDistHalf, false); // false, żeby nie generować eventów
 		break;
+	default:
+		break;
 	}
 	// put on the track anew: the axles ran over the switches on the way to their places, not the train
 	Axle0.TakeFacingEntry();
