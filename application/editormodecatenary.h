@@ -303,7 +303,7 @@ struct catenary_editor
 	void catenary_scan();
 	// the catenary file of the new poles follows the active layer of the scenery
 	void catenary_file_follow();
-	void catenary_file_store(bool Save);
+	void catenary_file_store(bool Save) const;
 	void render_catenary_move_ui();
 	void render_catenary_pull_ui();
 	bool catenary_pull_next(TTrack &Track, int Path);
@@ -366,12 +366,21 @@ struct catenary_editor
 	// the settings of the panel which make a cantilever, kept while one pole is composed with its own
 	struct panel_settings
 	{
-		int pole{0}, execution{1}, catalog_card{0}, bend{0};
+		int pole{0};
+		int execution{1};
+		int catalog_card{0};
+		int bend{0};
 		double catalog_card_reach{-1000.0};
-		bool swinging{true}, toward{true};
+		bool swinging{true};
+		bool toward{true};
 		std::string insulators; // the insulator set of the cantilevers ("": the usual, "25": 25 kV ...)
-		std::string catalog_kind, catalog_group, catalog_family;
-		float stagger{0.30f}, height{5.60f}, system_height{0.0f}, clearance{2.50f};
+		std::string catalog_kind;
+		std::string catalog_group;
+		std::string catalog_family;
+		float stagger{0.30f};
+		float height{5.60f};
+		float system_height{0.0f};
+		float clearance{2.50f};
 	};
 	panel_settings panel_save() const;
 	void panel_restore(panel_settings const &Settings);
@@ -453,7 +462,7 @@ struct catenary_editor
 	// the place stands by a switch: on one, or within kSwitchRange of a path of one
 	bool catenary_by_switch(glm::dvec3 const &Foot, TTrack const *Track) const;
 	static bool at_switch(catenary_spot const &Spot);
-	bool earthing_join(std::size_t Index, std::size_t Other);
+	bool earthing_join(std::size_t Index, std::size_t Other) const;
 	void render_earthing_join(std::size_t Index, catenary::earthing const &Earthing);
 	static double span_track_radius(catenary_spot const &A, catenary_spot const &B);
 	struct SwitchCache
@@ -545,7 +554,7 @@ struct catenary_editor
 	bool catenary_connection_to_line();
 	void render_catenary_connections_ui();
 	void render_catenary_dismantled_ui(std::size_t Index, catenary::suspension const &Data);
-	void render_disconnector_lead_sliders(std::size_t Index, catenary::disconnector const &Data);
+	void render_disconnector_lead_sliders(std::size_t Index, catenary::disconnector const &Data) const;
 	void render_disconnector_row(std::size_t Index, catenary::disconnector const &Data);
 	void render_new_disconnector();
 	void render_catenary_insulator_list();

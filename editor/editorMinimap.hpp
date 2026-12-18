@@ -108,5 +108,5 @@ class editor_minimap
 	std::deque<result> m_done;
 	std::atomic<std::uint32_t> m_generation{1};
 	std::atomic<bool> m_stop{false};
-	std::vector<std::thread> m_workers;
+	std::vector<std::jthread> m_workers;
 };

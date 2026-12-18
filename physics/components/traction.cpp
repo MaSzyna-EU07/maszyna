@@ -1643,7 +1643,7 @@ void physics::Vehicle::CompleteDieselElectricDefinition()
 		}
 		if (auto const taken{motorDisconnector.Complete(nPoweredAxles, normal, MainCtrlPosNo)}; taken > 0)
 		{
-			WriteLog("WWListEmergency: " + std::to_string(taken) + " rows missing up to position " + std::to_string(MainCtrlPosNo) + ", taken from WWList");
+			WriteLog(std::format("WWListEmergency: {} rows missing up to position {}, taken from WWList", taken, MainCtrlPosNo));
 		}
 	}
 	if (shuntRelay.config.currentBlock > 0.0 && shuntRelay.config.currentRelease <= 0.0)

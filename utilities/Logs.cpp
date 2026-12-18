@@ -26,8 +26,6 @@ std::ofstream output; // standardowy "log.txt", można go wyłączyć
 std::ofstream errors; // lista błędów "errors.txt", zawsze działa
 std::ofstream comms; // lista komunikatow "comms.txt", można go wyłączyć
 
-char const endstring[10] = "\n";
-
 
 std::string filename_date() {
     ::SYSTEMTIME st;

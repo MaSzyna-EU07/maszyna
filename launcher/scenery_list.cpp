@@ -102,7 +102,7 @@ void ui::scenerylist_panel::draw_scenery_info()
 	}
 }
 
-void ui::scenerylist_panel::open_link(const std::string &link)
+void ui::scenerylist_panel::open_link(const std::string &link) const
 {
 	std::string file = ToLower(link);
 #ifdef _WIN32
@@ -187,7 +187,7 @@ bool ui::scenerylist_panel::launch_simulation()
 	return true;
 }
 
-void ui::scenerylist_panel::add_replace_entry(const trainset_desc &trainset)
+void ui::scenerylist_panel::add_replace_entry(const trainset_desc &trainset) const
 {
 	std::string set = "trainset ";
 	set += trainset.name + " ";
@@ -215,7 +215,7 @@ void ui::scenerylist_panel::add_replace_entry(const trainset_desc &trainset)
 	}
 	set += "endtrainset\n";
 
-	Global.trainset_overrides.emplace(trainset.file_bounds.first, set);
+	Global.trainset_overrides.try_emplace(trainset.file_bounds.first, set);
 }
 
 void ui::scenerylist_panel::draw_trainset_box()
@@ -265,7 +265,7 @@ void ui::scenerylist_panel::render_contents()
 	} ImGui::EndChild();
 }
 
-void ui::scenerylist_panel::draw_summary_tooltip(const dynamic_desc &dyn_desc)
+void ui::scenerylist_panel::draw_summary_tooltip(const dynamic_desc &dyn_desc) const
 {
 	if (dyn_desc.vehicle && dyn_desc.skin)
 	{
@@ -320,8 +320,8 @@ void ui::scenerylist_panel::draw_trainset(trainset_desc &trainset)
 
 		ImGui::PushID(static_cast<const void*>(&dyn_desc));
 
-		glm::ivec2 size = mini->size();
-		float width = 30.0f / static_cast<float>(size.y) * static_cast<float>(size.x);
+		glm::ivec2 innerSize = mini->size();
+		float width = 30.0f / static_cast<float>(innerSize.y) * static_cast<float>(innerSize.x);
 		float beforeX = ImGui::GetCursorPosX();
 		ImGui::Image((ImTextureID)(intptr_t)mini->get(), ImVec2(width, 30), ImVec2(0, 1), ImVec2(1, 0));
 		float afterX = ImGui::GetCursorPosX();

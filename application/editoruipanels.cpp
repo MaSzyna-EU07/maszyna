@@ -862,7 +862,7 @@ void nodebank_panel::index_previews()
 	std::error_code error;
 	m_previewfolder = std::filesystem::is_directory(editor_previews::folder, error);
 	// entries with the same model and skin are numbered in the order of the file, the way the generator numbers them
-	std::set<std::string> taken;
+	std::set<std::string, std::less<>> taken;
 	for (auto const &entry : m_nodebank)
 	{
 		if (entry.second->empty())

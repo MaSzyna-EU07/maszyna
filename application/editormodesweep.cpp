@@ -798,8 +798,8 @@ void editor_mode::render_sweep_ui()
 				auto const folder{std::string{"textures/"} + prefix.substr(0, slash)};
 				auto const start{prefix.substr(slash + 1)};
 				std::set<std::string, std::less<>> variants;
-				std::error_code error;
-				for (std::filesystem::directory_iterator entry{folder, error}, end; entry != end; entry.increment(error))
+				std::error_code innerError;
+				for (std::filesystem::directory_iterator entry{folder, innerError}, end; entry != end; entry.increment(innerError))
 				{
 					std::string stem;
 					try
@@ -2340,11 +2340,11 @@ void editor_mode::render_bend()
 			ImGui::TextDisabled("%s", track != nullptr ? STR_C("Bent models by this track:") : STR_C("Bent models nearby:"));
 			for (auto const &entry : listed)
 			{
-				auto *sweep{entry.first};
-				ImGui::PushID(sweep);
-				if (ImGui::Selectable(format("%s  %s, %.0f m", sweep->name().c_str(), sweep->definition().model.c_str(), sweep->end() - sweep->start()).c_str(), false))
+				auto *innerSweep{entry.first};
+				ImGui::PushID(innerSweep);
+				if (ImGui::Selectable(format("%s  %s, %.0f m", innerSweep->name().c_str(), innerSweep->definition().model.c_str(), innerSweep->end() - innerSweep->start()).c_str(), false))
 				{
-					tool.edited = sweep;
+					tool.edited = innerSweep;
 					tool.picking = false;
 				}
 				item_tooltip("Click: this bent model is taken up for a change");

@@ -493,9 +493,10 @@ bool TTrackFollower::Place( TTrack *Track, int const Path, double const Distance
     iSegment = crossingsegment;
     // the way of a switch the axle keeps whichever way it's thrown, as SetCurrentTrack() sets it: the one it stands on.
     // it ran onto no switch from its points that its vehicle has yet to look at
-    iPath = ( Track->eType == tt_Switch && Track->SwitchExtension != nullptr ?
-                  ( segment == Track->SwitchExtension->Segments[ 1 ] ? 1 : 0 ) :
-                  -1 );
+    iPath = -1;
+    if( Track->eType == tt_Switch && Track->SwitchExtension != nullptr ) {
+        iPath = ( segment == Track->SwitchExtension->Segments[ 1 ] ? 1 : 0 );
+    }
     m_facingentry = nullptr;
     fDirection = ( Direction < 0.0 ? -1.0 : 1.0 );
     fCurrentDistance = std::clamp( Distance, 0.0, pCurrentSegment->GetLength() );

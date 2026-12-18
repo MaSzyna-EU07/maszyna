@@ -160,6 +160,10 @@ class SeriesMotorGroups
   private:
 	// a step with the fields of each group ahead of its armatures
 	Result updateFieldsAhead(Inputs const &in, VoltageSource const &source, SeriesMotor const &tractionMotor);
+	// the sums over the motors of a group of what its balance needs: their resistances and speeds
+	void sumGroupMotors(std::size_t group, Inputs const &in, SeriesMotor const &tractionMotor, double fieldShare, double &resistance, double &omega) const;
+	// what a step does to a group and its motors once the currents are found: the moments and temperatures, the relays
+	void settleGroup(std::size_t group, double current, double fieldShare, Inputs const &in, SeriesMotor const &tractionMotor, Result &result);
 
 	std::array<double, maxMotors> fieldTemperatures{20.0, 20.0, 20.0, 20.0, 20.0, 20.0, 20.0, 20.0};
 	std::array<double, maxGroups> armatureCurrents{};

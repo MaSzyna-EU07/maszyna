@@ -104,8 +104,7 @@ std::string sourceIdOf(std::string_view const Model)
 bool partCombo(char const *Id, std::vector<std::string> const &Parts, int &Chosen)
 {
 	auto changed{false};
-	auto const *const shown{Chosen > 0 ? Parts[Chosen].c_str() : STR_C("(none)")};
-	if (ImGui::BeginCombo(Id, shown))
+	if (auto const *const shown{Chosen > 0 ? Parts[Chosen].c_str() : STR_C("(none)")}; ImGui::BeginCombo(Id, shown))
 	{
 		for (int i = 0; i < static_cast<int>(Parts.size()); ++i)
 		{
@@ -329,7 +328,7 @@ void power_luminaire_wizard::render_source()
 		ImGui::TextWrapped("%s", STR_C("This source is in the catalogue already: its link and title are kept."));
 }
 
-bool power_luminaire_wizard::render_add()
+bool power_luminaire_wizard::render_add() const
 {
 	ImGui::Separator();
 	std::string problem;
@@ -473,8 +472,7 @@ std::string power_luminaire_wizard::add()
 		return {};
 	}
 	powerline::Source const source{textOf(m_source), textOf(m_source_url), textOf(m_source_title)};
-	std::string error;
-	if (false == AddBesideLuminaire(source, *lamp, error))
+	if (std::string error; false == AddBesideLuminaire(source, *lamp, error))
 	{
 		status(std::format("{} {}", STR_C("The luminaire can't be added:"), error), true);
 		return {};

@@ -67,7 +67,7 @@ decoded_sound decode_sound( std::string const &File ) {
 			val = 32767;
 		if (val < -32767)
 			val = -32767;
-		sound.samples[i] = val;
+		sound.samples[i] = static_cast<std::int16_t>(val);
 	}
 
 	return sound;
@@ -480,12 +480,12 @@ buffer_manager::find_file( std::string const &Filename ) {
     if( auto const known { m_filelookups.find( Filename ) }; known != m_filelookups.end() ) {
         return known->second;
     }
-    auto const lookup {
+    auto const [ file, extension ] {
         FileExists(
             { Filename },
             { ".ogg", ".flac", ".wav", ".opus", ".mp3" } ) };
 
-    return m_filelookups.try_emplace( Filename, lookup.first + lookup.second ).first->second;
+    return m_filelookups.try_emplace( Filename, file + extension ).first->second;
 }
 
 } // audio

@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 // docs/script_screens_doc.md
 
 #include "stdafx.h"
+#include "utilities/stringhash.h"
 #include "scripting/scriptscreenprogram.h"
 #include "scripting/scriptscreenkernels.h"
 
@@ -560,7 +561,7 @@ class wasm_runtime_host final : public runtime
 	// the runtime keeps the array and sorts it, so it lives as long as the runtime
 	std::array<NativeSymbol, 13> m_natives;
 	bool m_started{false};
-	std::unordered_map<std::string, module_entry> m_modules; // the worker's
+	std::unordered_map<std::string, module_entry, string_hash, std::equal_to<>> m_modules; // the worker's
 };
 
 bool wasm_runtime_host::start()

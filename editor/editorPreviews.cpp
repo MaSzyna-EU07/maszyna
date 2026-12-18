@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/utilities.h"
 #include "stb/stb_image.h"
 
+#include <array>
 #include <algorithm>
 #include <cctype>
 #include <string_view>
@@ -116,7 +117,7 @@ bool entry_model(std::string_view const Entry, std::string &Model, std::string &
 	return false == Model.empty();
 }
 
-std::string variant(std::string const &Path, std::set<std::string> const &Taken)
+std::string variant(std::string const &Path, std::set<std::string, std::less<>> const &Taken)
 {
 	if (false == Taken.contains(Path))
 	{
@@ -142,7 +143,7 @@ image_cache::image_cache(int const Size, std::size_t const Limit) : m_limit{std:
 {
 	// at a bigger ui the cards are drawn bigger too; 512 of them at 128 pixels take 32 MB
 	m_size = (Size > 0 ? Size : std::clamp(static_cast<int>(128.0f * std::max(1.0f, Global.ui_scale)), 128, 256));
-	m_thread = std::thread(&image_cache::work, this);
+	m_thread = std::jthread(&image_cache::work, this);
 }
 
 image_cache::~image_cache()
@@ -272,7 +273,7 @@ void image_cache::clear()
 	m_entries.clear();
 }
 
-void image_cache::release(entry &Entry)
+void image_cache::release(entry &Entry) const
 {
 	if (Entry.texture != 0 && GfxRenderer && GfxRenderer->GetImguiRenderer() != nullptr)
 	{
@@ -320,7 +321,7 @@ void image_cache::work()
 				{
 					auto const x0{static_cast<int>(x * scale)};
 					auto const x1{std::max(x0 + 1, std::min(width, static_cast<int>((x + 1) * scale)))};
-					std::uint32_t sum[4]{0, 0, 0, 0};
+					std::array<std::uint32_t, 4> sum{0, 0, 0, 0};
 					for (int sy = y0; sy < y1; ++sy)
 					{
 						auto const *row{pixels + (static_cast<std::size_t>(sy) * width + x0) * 4};
