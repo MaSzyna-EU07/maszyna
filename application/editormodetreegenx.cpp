@@ -371,6 +371,31 @@ void renderMixTable(Entries &entries, std::vector<std::string> const &ids, std::
 	}
 }
 
+// whether the tree is dropped, counted in Count when it is
+bool countedIf(bool const Dropped, std::size_t &Count)
+{
+	if (Dropped)
+		++Count;
+	return Dropped;
+}
+
+// a tree of a forest or of young growth is placed as of a forest, the others in the open
+trees::form formOfCover(trees::cover const Kind)
+{
+	return Kind == trees::cover::forest || Kind == trees::cover::young ? trees::form::forest : trees::form::open;
+}
+
+// the candidates cut to the limit; how many were over it
+template <typename Candidates>
+std::size_t trimTo(Candidates &Result, std::size_t const Limit)
+{
+	if (Result.size() <= Limit)
+		return 0;
+	auto const over{Result.size() - Limit};
+	Result.resize(Limit);
+	return over;
+}
+
 } // namespace
 
 std::vector<editor_mode::treegenx_candidate> editor_mode::treegenx_candidates()
@@ -402,15 +427,7 @@ std::vector<editor_mode::treegenx_candidate> editor_mode::treegenx_candidates()
 	// the trees too low, outside the area or too far from the tracks let go as they're read
 	auto const keep = [this, &settings, &rails, east0, north0, farthest, &low, &outside, &too_far](zielsko::tree const &Tree) {
 		glm::dvec2 const at{east0 - Tree.east, Tree.north - north0};
-		if (Tree.height < settings.lowest)
-			++low;
-		else if (false == treegenx_in_scope(at))
-			++outside;
-		else if (rails.distance(at.x, at.y, farthest) > farthest)
-			++too_far;
-		else
-			return true;
-		return false;
+		return false == (countedIf(Tree.height < settings.lowest, low) || countedIf(false == treegenx_in_scope(at), outside) || countedIf(rails.distance(at.x, at.y, farthest) > farthest, too_far));
 	};
 	auto data{zielsko_trees(zielsko_folder(), keep)};
 	m_treegenx_sieve.clear();
@@ -458,17 +475,11 @@ std::vector<editor_mode::treegenx_candidate> editor_mode::treegenx_candidates()
 		auto species{trees::choose(place, m_treegenx_mixes, seed_of(at))};
 		if (species.empty())
 			continue;
-		auto const forested{place.forest.kind == trees::cover::forest || place.forest.kind == trees::cover::young};
-		result.emplace_back(at, tree.height, static_cast<float>(track), std::move(species), forested ? trees::form::forest : trees::form::open);
+		result.emplace_back(at, tree.height, static_cast<float>(track), std::move(species), formOfCover(place.forest.kind));
 	}
 	// the nearest to the tracks first, as far as the limit
 	std::ranges::sort(result, {}, &treegenx_candidate::track);
-	std::size_t over{0};
-	if (auto const limit{static_cast<std::size_t>(std::max(0, settings.limit))}; result.size() > limit)
-	{
-		over = result.size() - limit;
-		result.resize(limit);
-	}
+	auto const over{trimTo(result, static_cast<std::size_t>(std::max(0, settings.limit)))};
 	m_treegenx_sieve = format(STR_C("Of %zu trees of the data: %zu too low, %zu outside the area, %zu too far from the tracks, %zu too near them, %zu by a road, "
 	                                "%zu in water, %zu too close to another, %zu over the limit; %zu left"),
 	                          read, low, outside, too_far, too_near, by_road, wet, crowded, over, result.size());
