@@ -502,14 +502,15 @@ std::string splitter::statement(parser_tape::reader &Tape, std::size_t const Ind
 
 std::optional<run_end> splitter::find_run_end(parser_tape::reader &Tape, std::string_view const Bytes, std::size_t const From) const {
 	for (auto index{From}; index < m_table.statements.size(); ++index) {
+		using enum parser_tape::entry_kind;
 		seek_statement(Tape, Bytes, m_table, m_files, index);
-		while (Tape.next_kind() != parser_tape::entry_kind::token && Tape.next_kind() != parser_tape::entry_kind::end) {
+		while (Tape.next_kind() != token && Tape.next_kind() != end) {
 			// a terrain file left out ends a run at an include, without a statement of the scenario
-			if (Tape.next_kind() == parser_tape::entry_kind::terrain_skipped)
+			if (Tape.next_kind() == terrain_skipped)
 				return std::nullopt;
 			Tape.pop();
 		}
-		if (Tape.next_kind() != parser_tape::entry_kind::token)
+		if (Tape.next_kind() != token)
 			return std::nullopt;
 		auto const offset{Tape.next_offset()};
 		Tape.pop();
