@@ -926,7 +926,7 @@ void sky_occlusion::gather(scene::basic_region *Region, glm::ivec2 const &Tile, 
 		auto const a{to_map(A)};
 		auto const b{to_map(B)};
 		auto const c{to_map(C)};
-		glm::vec3 const normal{to_map_direction(glm::dvec3{Normal})};
+		glm::vec3 const faceNormal{to_map_direction(glm::dvec3{Normal})};
 		// the bounds of the triangle against the tile
 		auto const minx{std::min(a.x, std::min(b.x, c.x))};
 		auto const maxx{std::max(a.x, std::max(b.x, c.x))};
@@ -937,8 +937,8 @@ void sky_occlusion::gather(scene::basic_region *Region, glm::ivec2 const &Tile, 
 		// don't tell
 		auto const geometric{glm::cross(glm::vec3{b - a}, glm::vec3{c - a})};
 		auto down{false};
-		if (std::abs(normal.y) > 0.1f)
-			down = (normal.y < 0.f);
+		if (std::abs(faceNormal.y) > 0.1f)
+			down = (faceNormal.y < 0.f);
 		else
 			down = (geometric.y < 0.f);
 		Triangles.push_back(triangle{glm::vec3{static_cast<float>(a.x - corner.x), static_cast<float>(a.y), static_cast<float>(a.z - corner.y)},
@@ -1030,7 +1030,7 @@ void sky_occlusion::gather_tunnels(scene::basic_region *Region, glm::ivec2 const
 	}
 }
 
-void sky_occlusion::gather_tracks(scene::basic_region *Region, glm::ivec2 const &Tile, std::vector<glm::vec4> &Points, std::vector<track_ref> &Refs)
+void sky_occlusion::gather_tracks(scene::basic_region *Region, glm::ivec2 const &Tile, std::vector<glm::vec4> &Points, std::vector<track_ref> &Refs) const
 {
 	auto const tilesize{static_cast<double>(m_layout.tile)};
 	auto const reach{TRACK_REACH};
@@ -1093,9 +1093,9 @@ void sky_occlusion::gather_submodel(TSubModel *Submodel, std::uint32_t const Alp
 				auto const minz{std::min(pa.z, std::min(pb.z, pc.z))};
 				if (auto const maxz{std::max(pa.z, std::max(pb.z, pc.z))}; (maxx < Corner.x) || (minx > Far.x) || (maxz < Corner.y) || (minz > Far.y))
 					continue;
-				glm::vec3 const normal{normalmatrix * glm::dvec3{a.normal + b.normal + c.normal}};
+				glm::vec3 const faceNormal{normalmatrix * glm::dvec3{a.normal + b.normal + c.normal}};
 				auto const geometric{glm::cross(glm::vec3{pb - pa}, glm::vec3{pc - pa})};
-				auto const down{std::abs(normal.y) > 0.1f ? (normal.y < 0.f) : (geometric.y < 0.f)};
+				auto const down{std::abs(faceNormal.y) > 0.1f ? (faceNormal.y < 0.f) : (geometric.y < 0.f)};
 				Triangles.push_back(triangle{glm::vec3{static_cast<float>(pa.x - Corner.x), static_cast<float>(pa.y), static_cast<float>(pa.z - Corner.y)},
 				                             glm::vec3{static_cast<float>(pb.x - Corner.x), static_cast<float>(pb.y), static_cast<float>(pb.z - Corner.y)},
 				                             glm::vec3{static_cast<float>(pc.x - Corner.x), static_cast<float>(pc.y), static_cast<float>(pc.z - Corner.y)}, down});
@@ -1777,8 +1777,8 @@ float vehicle_light_level(TDynamicObject const *Vehicle)
 	if (occlusion == nullptr)
 		return 1.f;
 	// at the height of the windows
-	auto const position{Vehicle->GetPosition()};
-	auto const light{occlusion->sample(position + 1.5 * world_geometry::current_body().up(position))};
+	auto const vehiclePlace{Vehicle->GetPosition()};
+	auto const light{occlusion->sample(vehiclePlace + 1.5 * world_geometry::current_body().up(vehiclePlace))};
 	return std::clamp(0.35f * light.x + 0.65f * light.y, 0.f, 1.f);
 }
 

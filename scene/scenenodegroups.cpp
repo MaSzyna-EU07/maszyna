@@ -66,7 +66,7 @@ node_groups::close()
     return handle();
 }
 
-bool node_groups::assign_cross_switch(map::track_switch& sw, std::string &sw_name, std::string const &id, size_t idx)
+bool node_groups::assign_cross_switch(map::track_switch& sw, std::string &sw_name, std::string const &id, size_t idx) const
 {
     sw.action[idx] = simulation::Events.FindEvent(sw_name + ":" + id);
     if (!sw.action[idx])
@@ -154,9 +154,9 @@ node_groups::update_map()
 				}
 
 				for (auto const index : places_starting_with(eventsbyname, sem_name)) {
-					auto *event { group.events[index] };
-					if (event->name().substr(sem_name.length()).find("sem") == std::string::npos) {
-						sem_info->events.push_back(event);
+					auto *groupEvent { group.events[index] };
+					if (groupEvent->name().substr(sem_name.length()).find("sem") == std::string::npos) {
+						sem_info->events.push_back(groupEvent);
 					}
 				}
 
@@ -324,7 +324,7 @@ node_groups::export_as_text( std::ostream &Output, bool Dirty ) const {
 
             node->export_as_text( Output );
         }
-        for( auto *event : group.second.events ) {
+        for( auto *groupEvent : group.second.events ) {
 			if (Dirty)
 				continue;
 
@@ -332,7 +332,7 @@ node_groups::export_as_text( std::ostream &Output, bool Dirty ) const {
 				Output << "group\n";
 			any = true;
 
-            event->export_as_text( Output );
+            groupEvent->export_as_text( Output );
         }
 		if (any)
 			Output << "endgroup\n";
@@ -346,8 +346,8 @@ node_groups::erase( group_map::const_iterator Group ) {
     for( auto *node : Group->second.nodes ) {
         node->group( null_handle );
     }
-    for( auto *event : Group->second.events ) {
-        event->group( null_handle );
+    for( auto *groupEvent : Group->second.events ) {
+        groupEvent->group( null_handle );
     }
     m_groupmap.erase( Group );
 }

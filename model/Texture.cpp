@@ -2015,7 +2015,7 @@ texture_source::flip_vertical() {
 }
 
 void
-texture_manager::unit( GLint const Textureunit ) {
+texture_manager::unit( GLint const Textureunit ) const {
 
     if( opengl_texture::m_activeunit == Textureunit ) { return; }
 
@@ -2359,7 +2359,7 @@ texture_bank::prefetch( texture_handle const Texture, glm::dvec3 const &Origin )
 // gives back the data read for textures which nothing drew within the specified time since it was asked for, or read ahead of the
 // camera which went farther than the specified distance from there since. it's read again when a texture is needed
 std::size_t
-texture_bank::drop_read_ahead( std::chrono::steady_clock::duration const Age, glm::dvec3 const &Camera, double const Distance ) {
+texture_bank::drop_read_ahead( std::chrono::steady_clock::duration const Age, glm::dvec3 const &Camera, double const Distance ) const {
 
     auto const now { std::chrono::steady_clock::now() };
     std::size_t count { 0 };
