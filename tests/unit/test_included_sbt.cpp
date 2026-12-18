@@ -80,25 +80,33 @@ TEST_CASE("included SBT file: the decision without world.terrain")
 	}
 }
 
+namespace
+{
+void checkGivingWay(unsigned const Index, bool const Classic, bool const Replaying)
+{
+	auto const state{state_of(Index)};
+	CAPTURE(Index);
+	CAPTURE(Classic);
+	CAPTURE(Replaying);
+	auto const withoutkey{simulation::DecideIncludedSbt(simulation::WithoutTerrainKey(state, Classic))};
+	auto const givesway{simulation::TerrainGivesWay(state, Classic, Replaying)};
+	if (givesway)
+		CHECK(withoutkey == IncludedSbtDecision::taken);
+	// where the two decide apart, it is for one of the three reasons the description of TerrainGivesWay() names
+	if (withoutkey == IncludedSbtDecision::taken && false == givesway)
+		CHECK((Replaying || state.initialized || state.geometryImported));
+}
+} // namespace
+
 TEST_CASE("included SBT file: world.terrain gives way only where the load without it takes the file")
 {
 	for (unsigned index{0}; index < stateCount; ++index)
 	{
-		auto const state{state_of(index)};
 		for (auto const classic : {false, true})
 		{
 			for (auto const replaying : {false, true})
 			{
-				CAPTURE(index);
-				CAPTURE(classic);
-				CAPTURE(replaying);
-				auto const withoutkey{simulation::DecideIncludedSbt(simulation::WithoutTerrainKey(state, classic))};
-				auto const givesway{simulation::TerrainGivesWay(state, classic, replaying)};
-				if (givesway)
-					CHECK(withoutkey == IncludedSbtDecision::taken);
-				// where the two decide apart, it is for one of the three reasons the description of TerrainGivesWay() names
-				if (withoutkey == IncludedSbtDecision::taken && false == givesway)
-					CHECK((replaying || state.initialized || state.geometryImported));
+				checkGivingWay(index, classic, replaying);
 			}
 		}
 	}
