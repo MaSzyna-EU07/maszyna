@@ -636,7 +636,7 @@ std::string run_closing(world_logic_cache::context const &Context) {
 std::vector<run> make_runs(std::vector<item> &Items, world_logic_cache::statement_table const &Table) {
 	std::vector<run> runs;
 	world_logic_cache::context current;
-	for (auto &next : Items) {
+	for (auto const &next : Items) {
 		auto const context{next.anycontext ? current : context_of(Table, next.context)};
 		auto const surroundings{next.tile != 0};
 		if (auto const region{surroundings ? next.tile : next.region}; runs.empty() || runs.back().region != region || runs.back().surroundings != surroundings || false == (context == current)) {

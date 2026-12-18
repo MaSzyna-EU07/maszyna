@@ -56,7 +56,7 @@ TController::increase_train_brake() {
     // dodane dla towarowego
     float pos_corr = 0;
 
-    TDynamicObject *d;
+    TDynamicObject const *d;
     d = pVehicles[0]; // pojazd na czele składu
     while (d)
     { // przeliczanie dodatkowego potrzebnego spadku ciśnienia

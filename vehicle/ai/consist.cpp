@@ -54,7 +54,7 @@ void TController::Activation()
     iDirection = iDirectionOrder; // kierunek (względem sprzęgów pojazdu z AI) właśnie został ustalony (zmieniony)
     if (iDirection)
     { // jeśli jest ustalony kierunek
-        auto *initialvehicle { pVehicle };
+        auto const *initialvehicle { pVehicle };
         auto const initialspringbrakestate { occupied->brakes.spring.activate };
         // switch off tempomat
         SpeedCntrl( 0.0 );
@@ -208,7 +208,7 @@ void TController::AutoRewident()
     if( OrderCurrentGet() & ( DriverOrder::obeyTrain | DriverOrder::bank ) ) {
         // 4. Przeliczanie siły hamowania
         double const velstep = occupied->Vmax() * 0.5 / BrakeAccTableSize;
-        auto *d = pVehicles[0]; // pojazd na czele składu
+        auto const *d = pVehicles[0]; // pojazd na czele składu
 	    while (d) {
             // a vehicle with its brake cut out (by the inspector above or for a reason of its own) adds its mass only;
             // the inspector of the earlier releases counted its brake in
@@ -837,7 +837,7 @@ TController::determine_consist_state() {
         auto absaccs { fAccGravity }; // Ra 2014-03: jesli skład stoi, to działa na niego składowa styczna grawitacji
         if( occupied->Vel > EU07_AI_NOMOVEMENT ) {
             absaccs = 0;
-            auto *d = pVehicles[ VehicleEnd::front ]; // pojazd na czele składu
+            auto const *d = pVehicles[ VehicleEnd::front ]; // pojazd na czele składu
             while( d ) {
                 absaccs += d->physics->TotalMass() * d->physics->AccS() * ( d->DirectionGet() == iDirection ? 1 : -1 );
                 d = d->Next(); // kolejny pojazd, podłączony od tyłu (licząc od czoła)

@@ -4713,7 +4713,7 @@ void road_table::create_geometry(scene::scratch_data &Scratchpad)
 			continue;
 		}
 		// otherwise the geometry joins the rest of the scenery, which lets it be drawn along with it at no extra cost
-		for (auto &shape : road->create_shapes())
+		for (auto const &shape : road->create_shapes())
 		{
 			// it's already where it belongs, so the placement set by the scenery isn't to be applied to it
 			simulation::Region->insert(shape, Scratchpad, false);
@@ -4764,7 +4764,7 @@ void junction_table::create_geometry(scene::scratch_data &Scratchpad)
 			junction->show();
 			continue;
 		}
-		for (auto &shape : junction->create_shapes())
+		for (auto const &shape : junction->create_shapes())
 		{
 			simulation::Region->insert(shape, Scratchpad, false);
 		}
