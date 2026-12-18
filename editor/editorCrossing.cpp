@@ -375,8 +375,7 @@ class maker
 		auto clearance{std::max(1.5, o.clearance)};
 		if (out.room < clearance)
 		{
-			auto const least{o.fit ? kLeastClearance : clearance};
-			if (out.room < least)
+			if (auto const least{o.fit ? kLeastClearance : clearance}; out.room < least)
 			{
 				out.refused = refusal::too_low;
 				out.short_by = least - out.room;
@@ -754,8 +753,7 @@ class maker
 		{
 			auto const a{span_start(i)};
 			std::vector<double> xs{a};
-			auto const haunch{k == kind::frame ? 0.6 : k == kind::box ? 0.25 : 0.0};
-			if (haunch > 0.0)
+			if (auto const haunch{k == kind::frame ? 0.6 : k == kind::box ? 0.25 : 0.0}; haunch > 0.0)
 				xs.insert(xs.end(), {a + haunch, a + clear - haunch});
 			else
 				for (int j = 1; j < parts; ++j)
@@ -1415,8 +1413,7 @@ std::vector<flat_polygon> outside_of(flat_polygon const &Polygon, flat_polygon c
 		auto const &b{Hole[(i + 1) % Hole.size()]};
 		if (glm::distance(a, b) < 1e-9)
 			continue;
-		auto outer{clipped(rest, a, b, -turn)};
-		if (outer.size() >= 3 && std::abs(area_of(outer)) > 1e-8)
+		if (auto outer{clipped(rest, a, b, -turn)}; outer.size() >= 3 && std::abs(area_of(outer)) > 1e-8)
 			pieces.push_back(std::move(outer));
 		rest = clipped(rest, a, b, turn);
 	}

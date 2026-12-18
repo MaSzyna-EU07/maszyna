@@ -177,8 +177,7 @@ void lift(segment_data &Piece, std::pair<double, double> const &Span, std::funct
 		control2.y = -end * glm::length(plan_of(control2));
 		return;
 	}
-	auto const linear{(finish.y - start.y) / std::max(length, 1e-6)};
-	if (length < 1e-3 || (std::abs(begin - linear) < 1e-6 && std::abs(end - linear) < 1e-6))
+	if (auto const linear{(finish.y - start.y) / std::max(length, 1e-6)}; length < 1e-3 || (std::abs(begin - linear) < 1e-6 && std::abs(end - linear) < 1e-6))
 		return;
 	auto const along{glm::normalize(plan_of(finish - start)) * (length / 3.0)};
 	control1 = {along.x, begin * length / 3.0, along.y};
@@ -311,7 +310,7 @@ void fitter::ask(request Request)
 			return;
 		m_asked = std::move(Request);
 		if (false == m_thread.joinable())
-			m_thread = std::thread{[this]() { work(); }};
+			m_thread = std::jthread{[this]() { work(); }};
 	}
 	m_wake.notify_one();
 }

@@ -36,7 +36,7 @@ double constexpr kTipStep{0.01};
 double constexpr kHalfGauge{0.7175};
 double constexpr kSecantAngle{25.0 / 60.0};
 double constexpr kSecantLead{0.6};
-double constexpr kCutTips[][2]{{190.0, 1.2483}, {300.0, 1.5}, {500.0, 2.165}, {760.0, 2.633}, {1200.0, 3.3347}};
+std::array<std::array<double, 2>, 5> constexpr kCutTips{{{190.0, 1.2483}, {300.0, 1.5}, {500.0, 2.165}, {760.0, 2.633}, {1200.0, 3.3347}}};
 
 glm::dvec2 heading_of(double const Angle)
 {
@@ -959,7 +959,8 @@ std::vector<design> catalogue()
 	{
 		auto first{entry.first};
 		auto other{entry.second};
-		first.rail = other.rail = entry.rail;
+		other.rail = entry.rail;
+		first.rail = other.rail;
 		auto made{make(first)};
 		auto const second{make(other)};
 		made.name = entry.name;

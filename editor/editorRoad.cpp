@@ -834,7 +834,7 @@ std::vector<road_node *> editor_road::create(std::vector<road_node::state> const
 		scene::Layers.count(road->layer(), scene::layer_item::track);
 		created.emplace_back(road);
 	}
-	refresh(created, {}, []() {});
+	refresh(created, {}, []() { /* nothing to do */ });
 	return created;
 }
 
@@ -930,7 +930,7 @@ std::vector<junction_node *> editor_road::create(std::vector<junction_node::stat
 		scene::Layers.count(junction->layer(), scene::layer_item::track);
 		created.emplace_back(junction);
 	}
-	refresh({}, created, []() {});
+	refresh({}, created, []() { /* nothing to do */ });
 	return created;
 }
 
@@ -1329,8 +1329,10 @@ road_node *editor_road::split(road_node &Road, double const T)
 	for (std::size_t side = 0; side < first.banks.size(); ++side)
 	{
 		auto const &bank{Road.definition().banks[side]};
-		first.banks[side].width[1] = second.banks[side].width[0] = glm::mix(bank.width[0], bank.width[1], static_cast<float>(T));
-		first.banks[side].drop[1] = second.banks[side].drop[0] = glm::mix(bank.drop[0], bank.drop[1], static_cast<float>(T));
+		second.banks[side].width[0] = glm::mix(bank.width[0], bank.width[1], static_cast<float>(T));
+		first.banks[side].width[1] = second.banks[side].width[0];
+		second.banks[side].drop[0] = glm::mix(bank.drop[0], bank.drop[1], static_cast<float>(T));
+		first.banks[side].drop[1] = second.banks[side].drop[0];
 	}
 	// each part keeps the barriers which stand along it
 	first.barriers = barriers_of_part(Road.definition(), 0.0, T);
@@ -1647,8 +1649,7 @@ double editor_road::planar_length(segment_data const &Path)
 
 double editor_road::end_grade(segment_data const &Path)
 {
-	auto const &control{Path.points[segment_data::point::control2]};
-	if (control != glm::dvec3{0.0})
+	if (auto const &control{Path.points[segment_data::point::control2]}; control != glm::dvec3{0.0})
 	{
 		auto const run{glm::length(glm::dvec2{control.x, control.z})};
 		return run > 1e-6 ? -control.y / run : 0.0;
@@ -2089,8 +2090,7 @@ bool editor_road::branch_from(junction_node &Junction, glm::dvec2 const &Directi
 		Error = "The junction has four roads already";
 		return false;
 	}
-	std::string reason;
-	if (false == can_edit(Junction, &reason))
+	if (std::string reason; false == can_edit(Junction, &reason))
 	{
 		Error = format(STR_C("\"%s\" can't be changed: %s"), Junction.name().c_str(), STR(reason).c_str());
 		return false;
@@ -2111,8 +2111,7 @@ bool editor_road::branch_from(junction_node &Junction, glm::dvec2 const &Directi
 		if (angle > kWidestCorner)
 			continue;
 		auto const otherhalfwidth{0.5 * layout.arm_width(idx)};
-		auto const otherreach{glm::distance(glm::dvec2{other.position.x, other.position.z}, glm::dvec2{layout.centre.x, layout.centre.z})};
-		if (edge_reach(otherhalfwidth, halfwidth, angle) > otherreach - 0.5)
+		if (auto const otherreach{glm::distance(glm::dvec2{other.position.x, other.position.z}, glm::dvec2{layout.centre.x, layout.centre.z})}; edge_reach(otherhalfwidth, halfwidth, angle) > otherreach - 0.5)
 		{
 			Error = "There's no room for the road between the roads the junction has; lead it out at a wider angle to them";
 			return false;

@@ -166,8 +166,7 @@ void node_layers::initialization(source_span const &Span, bool const Infile)
 	{
 		// NOTE: scenario without the directive is initialized at its end, with nothing in the file to point at
 		std::string text(Span.valid() ? static_cast<std::size_t>(Span.end - Span.begin) : 0, '\0');
-		std::ifstream input{path(m_stack.back()), std::ios_base::binary};
-		if (text.empty() || false == input.is_open() || false == input.seekg(Span.begin).good() || false == input.read(text.data(), static_cast<std::streamsize>(text.size())).good() ||
+		if (std::ifstream input{path(m_stack.back()), std::ios_base::binary}; text.empty() || false == input.is_open() || false == input.seekg(Span.begin).good() || false == input.read(text.data(), static_cast<std::streamsize>(text.size())).good() ||
 		    ToLower(text) != "firstinit")
 		{
 			return;
@@ -507,7 +506,7 @@ void node_layers::forget(basic_node const *Node)
 void node_layers::renamed(basic_node const *Node)
 {
 	// NOTE: a node which isn't defined by a scenery file yet is written whole on save, along with its name
-	if (m_sources.find(Node) != m_sources.end())
+	if (m_sources.contains(Node))
 	{
 		m_renamed.emplace(Node);
 	}
@@ -528,7 +527,7 @@ std::pair<std::size_t, std::size_t> node_layers::erase_shapes(std::set<material_
 	std::pair<std::size_t, std::size_t> result{0, 0};
 	for (auto &shape : m_shapes)
 	{
-		if (shape.erased || Materials.count(shape.material) == 0 || (Layers != nullptr && Layers->count(shape.layer) == 0))
+		if (shape.erased || false == Materials.contains(shape.material) || (Layers != nullptr && false == Layers->contains(shape.layer)))
 		{
 			continue;
 		}
@@ -705,8 +704,7 @@ bool node_layers::can_remove(layer_handle Layer, std::string &Reason) const
 // marks specified layer and the layers it includes as dropped from the scenery. their files are left on the disk
 bool node_layers::remove(layer_handle Layer)
 {
-	std::string reason;
-	if (false == can_remove(Layer, reason))
+	if (std::string reason; false == can_remove(Layer, reason))
 	{
 		return false;
 	}
@@ -741,8 +739,7 @@ void node_layers::restore(layer_handle Layer)
 		return;
 	}
 	// a layer can't be brought back without the file which includes it
-	auto const parent{resolve(layer(Layer).parent)};
-	if (valid(parent) && layer(parent).removed)
+	if (auto const parent{resolve(layer(Layer).parent)}; valid(parent) && layer(parent).removed)
 	{
 		restore(parent);
 	}
@@ -836,8 +833,7 @@ bool node_layers::can_merge(layer_handle Source, layer_handle Target, std::strin
 // moves content of the source layer to the target layer
 bool node_layers::merge(layer_handle Source, layer_handle Target)
 {
-	std::string reason;
-	if (false == can_merge(Source, Target, reason))
+	if (std::string reason; false == can_merge(Source, Target, reason))
 	{
 		return false;
 	}
@@ -1160,8 +1156,7 @@ std::string node_layers::directive(instance_handle const Instance) const
 		return kept->second;
 	}
 	std::string text(static_cast<std::size_t>(included.span.end - included.span.begin), '\0');
-	std::ifstream input{path(included.layer), std::ios_base::binary};
-	if (false == input.is_open() || false == input.seekg(included.span.begin).good() || false == input.read(text.data(), static_cast<std::streamsize>(text.size())).good())
+	if (std::ifstream input{path(included.layer), std::ios_base::binary}; false == input.is_open() || false == input.seekg(included.span.begin).good() || false == input.read(text.data(), static_cast<std::streamsize>(text.size())).good())
 	{
 		return {};
 	}

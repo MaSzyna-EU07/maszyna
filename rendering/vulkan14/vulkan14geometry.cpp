@@ -95,8 +95,7 @@ void vulkan14_geometrybank::replace_(gfx::geometry_handle const &Geometry)
 	auto &place{m_places[index]};
 	auto const loop{chunk.type == GL_LINE_LOOP};
 	auto const vertexcount{static_cast<std::uint32_t>(chunk.vertices.size()) + ((loop && chunk.indices.empty() && (false == chunk.vertices.empty())) ? 1u : 0u)};
-	auto const indexcount{static_cast<std::uint32_t>(chunk.indices.size()) + ((loop && (false == chunk.indices.empty())) ? 1u : 0u)};
-	if ((vertexcount != place.vertexcount) || (indexcount != place.indexcount))
+	if (auto const indexcount{static_cast<std::uint32_t>(chunk.indices.size()) + ((loop && (false == chunk.indices.empty())) ? 1u : 0u)}; (vertexcount != place.vertexcount) || (indexcount != place.indexcount))
 	{
 		// it doesn't fit in its place any more
 		m_layoutdirty = true;
@@ -108,11 +107,10 @@ void vulkan14_geometrybank::replace_(gfx::geometry_handle const &Geometry)
 
 void vulkan14_geometrybank::release_()
 {
-	auto *deletions{m_resources.deletions};
-	if ((deletions != nullptr) && (m_resources.uploads != nullptr) && (m_vertices || m_userdata || m_attributes || m_indices))
+	if (auto *deletions{m_resources.deletions}; (deletions != nullptr) && (m_resources.uploads != nullptr) && (m_vertices || m_userdata || m_attributes || m_indices))
 	{
 		deletions->push(m_resources.uploads->current_value(),
-		                [vertices = std::move(m_vertices), userdata = std::move(m_userdata), attributes = std::move(m_attributes), indices = std::move(m_indices)]() {});
+		                [vertices = std::move(m_vertices), userdata = std::move(m_userdata), attributes = std::move(m_attributes), indices = std::move(m_indices)]() { /* the captured objects are released here */ });
 	}
 	m_vertices.reset();
 	m_userdata.reset();
@@ -217,7 +215,7 @@ bool vulkan14_geometrybank::build()
 	{
 		if (false == m_failed)
 		{
-			log_error("no memory for the geometry of a bank of " + std::to_string(userdata.size()) + " vertices, trying again every second");
+			log_error(std::format("no memory for the geometry of a bank of {} vertices, trying again every second", userdata.size()));
 		}
 		release_();
 		// tried again when it's drawn after a while

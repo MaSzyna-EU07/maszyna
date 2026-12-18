@@ -60,7 +60,7 @@ double jerk_limit(double const Curvature, double const Cant, double const Gauge,
 		if (rate(speed) > Jerk)
 		{
 			double high{speed};
-			for (int i = 0; i < 12; ++i)
+			for (int step = 0; step < 12; ++step)
 			{
 				auto const middle{(low + high) * 0.5};
 				(rate(middle) > Jerk ? high : low) = middle;
@@ -100,8 +100,7 @@ std::vector<editor_track::route_span> continuations(TTrack &Track, int const Pat
 		geometry::bezier const curve{candidate};
 		// direction of travel through the other path at the point
 		auto const along{atstart ? curve.first(0.0) : -curve.first(1.0)};
-		auto const travel{Arriving ? -along : along};
-		if (glm::dot(geometry::plan_of(travel), geometry::plan_of(Direction)) <= 0.0)
+		if (auto const travel{Arriving ? -along : along}; glm::dot(geometry::plan_of(travel), geometry::plan_of(Direction)) <= 0.0)
 			continue;
 		result.emplace_back(other, path, Arriving ? false == atstart : atstart);
 	}

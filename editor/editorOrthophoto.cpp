@@ -23,6 +23,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stb/stb_image.h"
 
 
+#include <format>
 #include <algorithm>
 #include <cctype>
 #include <chrono>
@@ -96,15 +97,12 @@ std::string time_parameter(int Year)
 	year_month_day const today{floor<days>(system_clock::now())};
 	int year = Year;
 	unsigned month = 12;
-	int const thisyear = static_cast<int>(today.year());
-	if (year >= thisyear)
+	if (int const thisyear = static_cast<int>(today.year()); year >= thisyear)
 	{
 		year = thisyear;
 		month = static_cast<unsigned>(today.month());
 	}
-	char buffer[32];
-	std::snprintf(buffer, sizeof(buffer), "%04d-%02u-01", year, month);
-	return buffer;
+	return std::format("{:04}-{:02}-01", year, month);
 }
 
 std::string wms_url(tile_request const &Request, bool Hires, int Pixels, bool Png)
@@ -443,9 +441,7 @@ std::string url_encoded(std::string const &Text)
 			out += static_cast<char>(c);
 		else
 		{
-			char hex[4];
-			std::snprintf(hex, sizeof(hex), "%%%02X", c);
-			out += hex;
+			out += std::format("%{:02X}", c);
 		}
 	}
 	return out;
@@ -468,8 +464,7 @@ bool load_service(http_client &Client, editor_orthophoto::config const &Source, 
 	url += "SERVICE=WMS&VERSION=1.1.1&REQUEST=GetMap&SRS=EPSG:2180&FORMAT=image/png&TRANSPARENT=TRUE&LAYERS=" + url_encoded(Source.layers) + "&STYLES=" + std::string(count - 1, ',') +
 	       "&WIDTH=" + std::to_string(Request.level) + "&HEIGHT=" + std::to_string(Request.level) + "&BBOX=" + std::to_string(east) + "," + std::to_string(north) + "," + std::to_string(east + size) + "," +
 	       std::to_string(north + size);
-	std::vector<std::uint8_t> data;
-	if (!fetch(Client, url, {}, data, Error, Stop) || !decode(data, Out, Error))
+	if (std::vector<std::uint8_t> data; !fetch(Client, url, {}, data, Error, Stop) || !decode(data, Out, Error))
 		return false;
 	for (std::size_t i = 3; i < Out.rgba.size(); i += 4)
 		if (Out.rgba[i] != 0)
@@ -497,14 +492,12 @@ editor_foreign::area tile_area(int const Ix, int const Iy, double const Size = e
 bool foreign_area(int const Ix, int const Iy)
 {
 	static std::map<std::pair<int, int>, bool> known;
-	static int generation{-1};
-	if (generation != editor_foreign::generation())
+	if (static int generation{-1}; generation != editor_foreign::generation())
 	{
 		known.clear();
 		generation = editor_foreign::generation();
 	}
-	auto const found{known.find({Ix, Iy})};
-	if (found != known.end())
+	if (auto const found{known.find({Ix, Iy})}; found != known.end())
 		return found->second;
 	auto const reached{editor_foreign::reaches(editor_foreign::kind::ortho, tile_area(Ix, Iy))};
 	known[{Ix, Iy}] = reached;
@@ -536,7 +529,8 @@ bool load_tile(http_client &Client, tile_request const &Request, image &Out, boo
 		// a map layer: its tiles alone, anywhere (its larger tiles at larger textures)
 		Empty = false;
 		auto const pixels{std::min(Request.level, hires_pixels)};
-		Out.width = Out.height = pixels;
+		Out.height = pixels;
+		Out.width = Out.height;
 		if (false == editor_foreign::layer(Client, Request.layer, area, pixels, Out.rgba, cache_root() / "foreign", Error, Stop))
 			return false;
 		if (std::none_of(Out.rgba.begin(), Out.rgba.end(), [](std::uint8_t const Value) { return Value != 0; }))
@@ -681,8 +675,7 @@ bool triangle_height(glm::dvec3 const &A, glm::dvec3 const &B, glm::dvec3 const 
 	double const wz = Z - A.z;
 	double const s = (wx * vz - vx * wz) / den;
 	double const t = (ux * wz - wx * uz) / den;
-	double constexpr epsilon{1e-9};
-	if (s < -epsilon || t < -epsilon || s + t > 1.0 + epsilon)
+	if (double constexpr epsilon{1e-9}; s < -epsilon || t < -epsilon || s + t > 1.0 + epsilon)
 		return false;
 	Out = A.y + s * (B.y - A.y) + t * (C.y - A.y);
 	return true;
@@ -882,15 +875,12 @@ std::string editor_orthophoto::mark(config const &Config, bool const Enabled, bo
 {
 	// how the imagery is shown is the user's, kept with the editor (EditorSettings); the scenery keeps whether it's on and where the
 	// scenery lies
-	char text[256];
-	std::snprintf(text, sizeof(text), "on %d", Enabled ? 1 : 0);
-	std::string result{text};
+	std::string result{std::format("on {}", Enabled ? 1 : 0)};
 	if (false == Config.layer.empty())
 		result += " layer " + Config.layer;
 	if (Origin)
 	{
-		std::snprintf(text, sizeof(text), " origin %.2f %.2f", Config.north, Config.east);
-		result += text;
+		result += std::format(" origin {:.2f} {:.2f}", Config.north, Config.east);
 	}
 	return result;
 }
@@ -985,7 +975,7 @@ void editor_orthophoto::area(std::vector<glm::dvec2> Polygon)
 	{
 		// the jobs for the tiles outside it forgotten, the tiles shown let go by the next update
 		std::scoped_lock lock(m_mutex);
-		std::erase_if(m_queue, [&](job const &Job) { return 0 == m_area_tiles.count(Job.key); });
+		std::erase_if(m_queue, [&](job const &Job) { return false == m_area_tiles.contains(Job.key); });
 	}
 	restart_prefetch();
 }
@@ -1032,9 +1022,7 @@ std::vector<std::string> editor_orthophoto::area_lines(std::vector<glm::dvec2> c
 	lines.emplace_back("# the area the editor downloads the orthophoto and the terrain model in, PUWG 1992 easting northing");
 	for (auto const &point : Polygon)
 	{
-		char text[64];
-		std::snprintf(text, sizeof(text), "point %.2f %.2f", point.x, point.y);
-		lines.emplace_back(text);
+		lines.emplace_back(std::format("point {:.2f} {:.2f}", point.x, point.y));
 	}
 	return lines;
 }
@@ -1196,7 +1184,7 @@ int editor_orthophoto::first_level(tile const &Tile, int const Level)
 
 bool editor_orthophoto::outside_area(tile_key const &Key) const
 {
-	return false == m_area.empty() && 0 == m_area_tiles.count(Key);
+	return false == m_area.empty() && false == m_area_tiles.contains(Key);
 }
 
 int editor_orthophoto::level_for(int Distance, bool Hires)
@@ -1365,7 +1353,7 @@ std::vector<editor_orthophoto::area_square> editor_orthophoto::area_squares() co
 	for (auto const &key : m_area_tiles)
 	{
 		glm::dvec2 const corner = tile_corner(key);
-		result.emplace_back(corner - glm::dvec2{tile_size}, corner, m_prefetch_cached.count(key) > 0 ? 1 : m_prefetch_failed.count(key) > 0 ? 2 : 0);
+		result.emplace_back(corner - glm::dvec2{tile_size}, corner, m_prefetch_cached.contains(key) ? 1 : m_prefetch_failed.contains(key) ? 2 : 0);
 	}
 	return result;
 }
@@ -1629,7 +1617,8 @@ void editor_orthophoto::build_shape(tile_key const &Key, tile &Tile)
 		glm::dvec3 const se(corner.x - m_tile, y, corner.y - m_tile);
 		for (auto const &point : {nw, sw, ne, se, ne, sw})
 			add(point, 0.0);
-		ylo = yhi = y;
+		yhi = y;
+		ylo = yhi;
 	}
 
 	glm::dvec3 const centre(corner.x - m_tile * 0.5, (ylo + yhi) * 0.5, corner.y - m_tile * 0.5);

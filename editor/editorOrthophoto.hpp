@@ -330,5 +330,5 @@ class editor_orthophoto
 
 	std::atomic<bool> m_stop{false};
 	std::atomic<std::uint32_t> m_generation{1};
-	std::vector<std::thread> m_workers;
+	std::vector<std::jthread> m_workers;
 };

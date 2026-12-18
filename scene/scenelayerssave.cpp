@@ -287,7 +287,8 @@ bool node_layers::compose(save_state &State, layer_handle const Layer, compositi
 	{
 		if (edit.begin < 0)
 		{
-			edit.begin = edit.end = addition;
+			edit.end = addition;
+			edit.begin = edit.end;
 		}
 		initedited |= hasinit && edit.begin == init.begin && edit.end == init.end;
 	}
@@ -473,7 +474,7 @@ save_result node_layers::save(std::vector<std::string> const &Rootstatements, st
 			state.error = "file \"" + layer(Layer).name + "\" was changed outside of the editor since the scenery was loaded";
 			return false;
 		}
-		state.content.emplace(Layer, std::move(content));
+		state.content.try_emplace(Layer, std::move(content));
 		return true;
 	};
 	// a layer is saved if it's still a part of the scenery, as a file of its own
@@ -1394,14 +1395,16 @@ save_result node_layers::save(std::vector<std::string> const &Rootstatements, st
 			edit.length = directive.size();
 			if (valid(source.anchor) && layer(source.anchor).sites.size() == 1 && layer(source.anchor).sites.front().parent == parent && layer(source.anchor).sites.front().span.valid())
 			{
-				edit.begin = edit.end = layer(source.anchor).sites.front().span.end;
+				edit.end = layer(source.anchor).sites.front().span.end;
+				edit.begin = edit.end;
 				edit.text = state.eol + directive;
 				edit.lead = state.eol.size();
 			}
 			else
 			{
 				// NOTE: negative location stands for the place the file receives additions at
-				edit.begin = edit.end = -1;
+				edit.end = -1;
+				edit.begin = edit.end;
 				if (false == layer(parent).created)
 				{
 					if (false == load(parent))
@@ -1919,7 +1922,7 @@ save_result node_layers::save(std::vector<std::string> const &Rootstatements, st
 		{
 			names += ", ...";
 		}
-		WriteLog("Scenery save: " + std::to_string(unwritten.size()) + " changed nodes not saved, their files are included with parameters or more than once: " + names, logtype::generic);
+		WriteLog(std::format("Scenery save: {} changed nodes not saved, their files are included with parameters or more than once: {}", unwritten.size(), names), logtype::generic);
 		auto const warning{format(STR_C("Changed nodes left unsaved (their files are included with parameters or more than once): %zu, %s"), unwritten.size(), names.c_str())};
 		result.message = result.files.empty() ? warning : result.message + ". " + warning;
 	}

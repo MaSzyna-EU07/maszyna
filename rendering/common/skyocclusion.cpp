@@ -208,8 +208,7 @@ std::vector<TTrack const *> paths_near(scene::basic_region *Region, glm::dvec2 c
 		{
 			auto const &area{cell.area()};
 			auto const centre{ToMap(area.center)};
-			auto const radius{static_cast<double>(area.radius)};
-			if ((centre.x + radius < low.x) || (centre.x - radius > high.x) || (centre.z + radius < low.y) || (centre.z - radius > high.y))
+			if (auto const radius{static_cast<double>(area.radius)}; (centre.x + radius < low.x) || (centre.x - radius > high.x) || (centre.z + radius < low.y) || (centre.z - radius > high.y))
 				continue;
 			for (auto const *path : cell.m_paths)
 			{
@@ -399,7 +398,7 @@ void sky_occlusion::start(int const Level)
 	m_keylight = glm::vec3{0.f, 1.f, 0.f};
 	m_workerkeylight = m_keylight;
 	m_checkslot = 0;
-	m_thread = std::thread{[this]() { work(); }};
+	m_thread = std::jthread{[this]() { work(); }};
 	g_current = this;
 	WriteLog("sky occlusion: " + std::to_string(side) + "x" + std::to_string(side) + " texels of " + to_string(m_layout.texel(), 2) + " m, tiles of " + to_string(m_layout.tile, 0) + " m");
 }
@@ -510,8 +509,7 @@ void sky_occlusion::neutral(int const Slot)
 	}
 	gpu_upload(x0, z0, px, glm::value_ptr(m_neutralheights.front()), m_neutralocclusion.data());
 	gpu_upload_surface(x0, z0, px, m_neutralsurface.data());
-	auto const tiletexels{static_cast<std::size_t>(px) * px};
-	if (m_surfaces.size() >= (static_cast<std::size_t>(Slot) + 1) * tiletexels * 4)
+	if (auto const tiletexels{static_cast<std::size_t>(px) * px}; m_surfaces.size() >= (static_cast<std::size_t>(Slot) + 1) * tiletexels * 4)
 	{
 		std::ranges::copy(m_neutralsurface, m_surfaces.begin() + static_cast<std::size_t>(Slot) * tiletexels * 4);
 		std::fill_n(m_trackrefs.begin() + static_cast<std::size_t>(Slot) * tiletexels, tiletexels, track_ref{});

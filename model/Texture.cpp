@@ -176,8 +176,7 @@ public:
         if( Request->done ) {
             return;
         }
-        auto const lookup { std::ranges::find( m_queue, Request ) };
-        if( lookup != std::end( m_queue ) ) {
+        if(auto const lookup { std::ranges::find( m_queue, Request ) }; lookup != std::end( m_queue ) ) {
             m_queue.erase( lookup );
             lock.unlock();
             // the thread waiting for the data doesn't check its alpha: the one which makes the texture does it, if it can wait
@@ -248,7 +247,7 @@ private:
         file.read( reinterpret_cast<char *>( Request.data.data() ), Request.size );
 
         if( Request.flip ) {
-            char *mipmap = (char *)&Request.data[ 0 ];
+            auto *mipmap = (char *)&Request.data[ 0 ];
             int mapcount = Request.mapcount,
                 width = Request.width,
                 height = Request.height;
@@ -275,7 +274,7 @@ private:
     std::condition_variable m_queued; // wakes workers when requests are added
     std::condition_variable m_read; // wakes the main thread waiting for a request
     std::deque<std::shared_ptr<texture_request>> m_queue;
-    std::vector<std::thread> m_workers;
+    std::vector<std::jthread> m_workers;
     bool m_stop { false };
 };
 
@@ -408,8 +407,7 @@ GLint ktx2_bc7_components( std::istream &File, ktx2::Description const &Image, s
         ++Level;
     }
     std::vector<std::uint8_t> probe;
-    std::string error;
-    if( false == ktx2::ReadLevels( File, Image, Level, 1, probe, error ) ) {
+    if(std::string error; false == ktx2::ReadLevels( File, Image, Level, 1, probe, error ) ) {
         // a broken file, erring on the side of translucency like DXT5 does
         return GL_RGBA;
     }
@@ -966,7 +964,7 @@ void
 texture_source::load_DDS() {
 
     std::ifstream file( FileOnDisk( name + type ), std::ios::binary | std::ios::ate ); file.unsetf( std::ios::skipws );
-    std::size_t filesize = static_cast<size_t>(file.tellg());   // ios::ate already positioned us at the end of the file
+    auto filesize = static_cast<size_t>(file.tellg());   // ios::ate already positioned us at the end of the file
     file.seekg( 0, std::ios::beg ); // rewind the caret afterwards
 
     char filecode[5];
@@ -1052,7 +1050,7 @@ texture_source::load_DDS() {
         data_height /= 2;
         --data_mapcount;
         WriteLog( "Texture pixelcount exceeds specified limits, skipping mipmap level" );
-    };
+    }
 
     if( data_mapcount <= 0 ) {
         // there's a chance we've discarded the provided mipmap(s) as too large
@@ -1124,7 +1122,7 @@ texture_source::load_DDS() {
 	// while DDS stores it with top-left origin. we need to flip it.
 	if (flip)
 	{
-        char *mipmap = (char*)&data[0];
+        auto *mipmap = (char*)&data[0];
         int mapcount = data_mapcount,
             width = data_width,
             height = data_height;
@@ -1154,7 +1152,7 @@ texture_source::load_DDS() {
 void
 texture_source::load_KTX() {
     std::ifstream file( FileOnDisk( name + type ), std::ios::binary | std::ios::ate ); file.unsetf( std::ios::skipws );
-    std::size_t filesize = static_cast<size_t>(file.tellg());   // ios::ate already positioned us at the end of the file
+    auto filesize = static_cast<size_t>(file.tellg());   // ios::ate already positioned us at the end of the file
     file.seekg( 0, std::ios::beg ); // rewind the caret afterwards
 
     std::vector<char> filecontent;
@@ -1307,7 +1305,7 @@ texture_source::load_TEX() {
         ErrorLog( "Bad texture: unrecognized TEX texture sub-format: " + std::string(head), logtype::texture );
         data_state = resource_state::failed;
         return;
-    };
+    }
 
     file.read( (char *)&data_width, sizeof( int ) );
     file.read( (char *)&data_height, sizeof( int ) );
@@ -1378,8 +1376,8 @@ texture_source::load_TGA() {
             // rgb or greyscale image, expand to bgra
             unsigned char buffer[ 4 ] = { 255, 255, 255, 255 }; // alpha channel will be white
 
-            unsigned int *datapointer = (unsigned int*)&data[0];
-            unsigned int *bufferpointer = (unsigned int*)&buffer[ 0 ];
+            auto *datapointer = (unsigned int*)&data[0];
+            auto *bufferpointer = (unsigned int*)&buffer[ 0 ];
 
             int const pixelcount = data_width * data_height;
 
@@ -1404,8 +1402,8 @@ texture_source::load_TGA() {
         unsigned char buffer[ 4 ] = { 255, 255, 255, 255 };
         const int pixelcount = data_width * data_height;
 
-        unsigned int *datapointer = (unsigned int *)&data[0];
-        unsigned int *bufferpointer = (unsigned int *)&buffer[ 0 ];
+        auto *datapointer = (unsigned int *)&data[0];
+        auto *bufferpointer = (unsigned int *)&buffer[ 0 ];
 
         do {
             unsigned char chunkheader = 0;
@@ -1921,7 +1919,7 @@ texture_source::downsize( GLuint const Format ) {
         data_width /= 2;
         data_height /= 2;
         data.resize( data.size() / 4 ); // not strictly needed, but, eh
-    };
+    }
 }
 
 void
@@ -1979,8 +1977,7 @@ texture_bank::create( std::string Filename, bool const Loadnow, GLint Formathint
         // (filepath/)(#)filename.extension(:traits)
 
         // extract trait specifications
-        auto const traitpos = Filename.rfind( ':' );
-        if( traitpos != std::string::npos ) {
+        if(auto const traitpos = Filename.rfind( ':' ); traitpos != std::string::npos ) {
             // po dwukropku mogą być podane dodatkowe informacje niebędące nazwą tekstury
             if( Filename.size() > traitpos + 1 ) {
                 traits = Filename.substr( traitpos + 1 );
@@ -1999,8 +1996,7 @@ texture_bank::create( std::string Filename, bool const Loadnow, GLint Formathint
     }
     // try to locate requested texture in the databank
     // TBD, TODO: include trait specification in the resource id in the databank?
-    auto const lookup { find_in_databank( Filename ) };
-    if( lookup != npos ) {
+    if(auto const lookup { find_in_databank( Filename ) }; lookup != npos ) {
         return lookup;
     }
     // if the lookup fails...
@@ -2030,7 +2026,7 @@ texture_bank::create( std::string Filename, bool const Loadnow, GLint Formathint
     texture->components_hint = Formathint;
     auto const textureindex = (texture_handle)m_textures.size();
     m_textures.emplace_back( texture, std::chrono::steady_clock::time_point() );
-    m_texturemappings.emplace( locator.first, textureindex );
+    m_texturemappings.try_emplace( locator.first, textureindex );
 
     WriteLog( "Created texture object for \"" + locator.first + "\"", logtype::texture );
 
@@ -2192,8 +2188,7 @@ texture_bank::release_unneeded() {
 
     auto releasecount { 0 };
     for( std::size_t index = 1; index < m_neededtimes.size(); ++index ) {
-        auto const needed { m_neededtimes[ index ] };
-        if( ( needed == resource_timestamp() )
+        if(auto const needed { m_neededtimes[ index ] }; ( needed == resource_timestamp() )
          || ( m_releasescantime - needed < delay ) ) {
             continue;
         }

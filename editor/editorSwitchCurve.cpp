@@ -40,7 +40,7 @@ struct bent_limit
 	double branch;
 	double main;
 };
-constexpr bent_limit kBent[]{{300.0, 4.000e-3, 1505.522}, {500.0, 4.000e-3, 501.730}, {760.0, 3.333e-3, 497.250}, {1200.0, 2.169e-3, 750.001}, {2500.0, 1.063e-3, 1510.0}};
+constexpr std::array<bent_limit, 5> kBent{{{300.0, 4.000e-3, 1505.522}, {500.0, 4.000e-3, 501.730}, {760.0, 3.333e-3, 497.250}, {1200.0, 2.169e-3, 750.001}, {2500.0, 1.063e-3, 1510.0}}};
 
 double heading_at(std::vector<track_point> const &Track, double const Station)
 {

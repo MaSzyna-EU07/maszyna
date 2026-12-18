@@ -238,7 +238,7 @@ bool ray_tracing::ensure(std::shared_ptr<buffer> &Buffer, VkDeviceSize const Siz
 	}
 	if (Buffer)
 	{
-		m_deletions->push(Value, [old = std::move(Buffer)]() {});
+		m_deletions->push(Value, [old = std::move(Buffer)]() { /* the captured objects are released here */ });
 	}
 	Buffer = std::move(made);
 	return true;
@@ -304,8 +304,7 @@ bool ray_tracing::build_top(command_stream *Commands, frame_data &Frame, std::ui
 {
 	auto const handle{m_device->handle()};
 	// the instances: room for the count, kept from frame to frame
-	auto const capacity{std::max<std::uint32_t>(Count, 1)};
-	if (false == ensure(Frame.instances, sizeof(VkAccelerationStructureInstanceKHR) * capacity, VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT | VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR,
+	if (auto const capacity{std::max<std::uint32_t>(Count, 1)}; false == ensure(Frame.instances, sizeof(VkAccelerationStructureInstanceKHR) * capacity, VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT | VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR,
 	                    memory_kind::upload, "ray tracing instances", Value))
 	{
 		return false;
@@ -385,8 +384,7 @@ std::uint32_t ray_tracing::texture_index(std::uint64_t const Id, std::uint64_t c
 	{
 		return 0;
 	}
-	auto const lookup{m_textureindices.find(Id)};
-	if (lookup != m_textureindices.end())
+	if (auto const lookup{m_textureindices.find(Id)}; lookup != m_textureindices.end())
 	{
 		m_textureused[lookup->second] = Frame;
 		return lookup->second;

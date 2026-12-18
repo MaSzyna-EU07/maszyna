@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Logs.h"
 
 #include <algorithm>
+#include <format>
 #include <cmath>
 #include <iterator>
 #include <limits>
@@ -55,7 +56,7 @@ state g_base; // as it was before the changes not yet in the undo history
 bool g_changed{false};
 bool g_loaded{false};
 std::size_t g_edits{0};
-std::map<std::string, std::optional<axis>> g_axes;
+std::map<std::string, std::optional<axis>, std::less<>> g_axes;
 std::size_t g_revision{0};
 
 void drop_axes()
@@ -297,7 +298,7 @@ bool looped(pairing const &Pairs, std::unordered_set<TTrack const *> const &Own)
 			low = std::min(low, static_cast<std::size_t>(match));
 			high = std::max(high, static_cast<std::size_t>(match));
 		}
-	auto const on_line = [&](editor_track::route_sample const &Sample) { return Sample.span < Pairs.route.spans.size() && Own.count(Pairs.route.spans[Sample.span].track) > 0; };
+	auto const on_line = [&](editor_track::route_sample const &Sample) { return Sample.span < Pairs.route.spans.size() && Own.contains(Pairs.route.spans[Sample.span].track); };
 	if (low >= Pairs.partner.size())
 		return false;
 	auto const first{Pairs.partner.begin() + static_cast<std::ptrdiff_t>(low)};
@@ -650,7 +651,7 @@ void load()
 	g_base = current();
 	g_changed = false;
 	if (false == g_marks.empty())
-		WriteLog("Editor: " + std::to_string(g_marks.size()) + " kilometrage mark(s) and " + std::to_string(g_vias.size()) + " via(s) read from the scenery", logtype::generic);
+		WriteLog(std::format("Editor: {} kilometrage mark(s) and {} via(s) read from the scenery", g_marks.size(), g_vias.size()), logtype::generic);
 }
 
 std::vector<mark> const &marks()
@@ -785,7 +786,7 @@ axis const *axis_of(std::string const &Line)
 	load();
 	auto found{g_axes.find(Line)};
 	if (found == g_axes.end())
-		found = g_axes.emplace(Line, build(Line)).first;
+		found = g_axes.try_emplace(Line, build(Line)).first;
 	return found->second.has_value() ? &*found->second : nullptr;
 }
 
@@ -1016,8 +1017,7 @@ TTrack *track_near(glm::dvec3 const &Point, double const Reach)
 		if (track == nullptr || track->m_editorremoved || (track->iCategoryFlag & 1) == 0 || false == editor_track::is_supported(*track) || track->m_paths.empty())
 			continue;
 		auto const &ends{track->m_paths.front().points};
-		auto const chord{plan_distance(ends[segment_data::point::start], ends[segment_data::point::end])};
-		if (std::min(plan_distance(ends[segment_data::point::start], Point), plan_distance(ends[segment_data::point::end], Point)) > chord * 0.8 + nearest + 1.0)
+		if (auto const chord{plan_distance(ends[segment_data::point::start], ends[segment_data::point::end])}; std::min(plan_distance(ends[segment_data::point::start], Point), plan_distance(ends[segment_data::point::end], Point)) > chord * 0.8 + nearest + 1.0)
 			continue;
 		auto const on{editor_track::point_at(*track, editor_track::nearest_parameter(*track, Point))};
 		if (auto const distance{plan_distance(on, Point)}; distance < nearest)
@@ -1068,8 +1068,7 @@ TTrack *track_near(glm::dvec3 const &Point, double const Reach, int &Path)
 		if (track == nullptr || track->m_editorremoved || (track->iCategoryFlag & 1) == 0 || false == editor_track::is_supported(*track) || track->m_paths.empty())
 			continue;
 		auto const &ends{track->m_paths.front().points};
-		auto const chord{plan_distance(ends[segment_data::point::start], ends[segment_data::point::end])};
-		if (std::min(plan_distance(ends[segment_data::point::start], Point), plan_distance(ends[segment_data::point::end], Point)) > chord * 0.8 + nearest + 1.0)
+		if (auto const chord{plan_distance(ends[segment_data::point::start], ends[segment_data::point::end])}; std::min(plan_distance(ends[segment_data::point::start], Point), plan_distance(ends[segment_data::point::end], Point)) > chord * 0.8 + nearest + 1.0)
 			continue;
 		glm::dvec3 on{0.0};
 		auto const path{path_near(*track, Point, on)};

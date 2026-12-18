@@ -1041,8 +1041,7 @@ void vulkan14_texture::make_job()
 
 void vulkan14_texture::publish(bool const Force)
 {
-	int expected{job_done};
-	if (false == m_job.compare_exchange_strong(expected, job_making))
+	if (int expected{job_done}; false == m_job.compare_exchange_strong(expected, job_making))
 	{
 		return;
 	}
