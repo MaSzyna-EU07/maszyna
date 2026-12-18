@@ -971,10 +971,6 @@ private:
     // name of the event and of the vehicle which launched it
     std::unordered_map<std::string, std::uint64_t> m_deferred;
     std::map<std::uint64_t, std::vector<std::pair<std::string, std::string>>> m_deferredlaunches;
-/*
-    // NOTE: disabled until event class refactoring
-    event_sequence m_eventqueue;
-*/
     // legacy version of the above
     basic_event *QueryRootEvent { nullptr };
     basic_event *m_workevent { nullptr };
