@@ -240,9 +240,8 @@ ClassicGrassGround::Chunk ClassicGrassGround::make(Key const &key, double const 
 	chunk.complete = gathering.complete;
 	if (false == chunk.grids.heights.empty())
 	{
-		auto const [lowest, highest]{std::ranges::minmax(chunk.grids.heights)};
-		chunk.low = lowest;
-		chunk.high = highest;
+		chunk.low = std::ranges::min(chunk.grids.heights);
+		chunk.high = std::ranges::max(chunk.grids.heights);
 	}
 	return chunk;
 }
