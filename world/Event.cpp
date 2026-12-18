@@ -3020,7 +3020,7 @@ event_manager::take_out( std::function<bool( basic_event const * )> const &Taken
     // the events of a name left stay in their order
     repeated_names<basic_event>::Relink( m_events, taken );
     // a name leads to the first event of the name, the later ones are appended to it (insert())
-    std::unordered_set<std::string> orphaned;
+    std::unordered_set<std::string, transparent_string_hash, std::equal_to<>> orphaned;
     for( auto entry { m_eventmap.begin() }; entry != m_eventmap.end(); ) {
         if( auto const place { places[ entry->second ] }; place != gone ) {
             entry->second = place;

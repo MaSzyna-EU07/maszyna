@@ -1691,7 +1691,7 @@ void TDynamicObject::loadSoundsAnnouncementKeyword( cParser &parser, std::string
 					// announcement sounds
                     // content provided as "key: value" pairs together enclosed in "{}"
                     // value can be optionally set of values enclosed in "[]" in which case one value will be picked randomly
-                    std::unordered_map<std::string, announcement_t> const announcements = {
+                    std::unordered_map<std::string, announcement_t, transparent_string_hash, std::equal_to<>> const announcements = {
                         { "near_stop:", announcement_t::approaching },
                         { "stop:", announcement_t::current },
                         { "next_stop:", announcement_t::next },

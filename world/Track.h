@@ -20,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #include <glm/mat4x4.hpp>
 
 #include "utilities/Classes.h"
+#include "utilities/transparentstringhash.h"
 #include "world/Segment.h"
 #include "world/RailLayout.h"
 #include "world/TrackSleepers.h"
@@ -537,7 +538,7 @@ public:
 private:
 // types
     using profiles_array = std::vector<gfx::vertex_array>;
-    using profiles_map = std::unordered_map<std::string, int>;
+    using profiles_map = std::unordered_map<std::string, int, transparent_string_hash, std::equal_to<>>;
     // the snow on the track (snow_at()): the snow brought (snow_cover::brought()) when the track was last cleared all along, and
     // when the passage going on cleared the stretch from..to of it; that passage goes on while vehicles keep going over it
     struct snow_state {

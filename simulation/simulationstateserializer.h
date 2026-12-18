@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include "utilities/parser.h"
+#include "utilities/transparentstringhash.h"
 #include "world/worldlogiccache.h"
 #include "world/worldsource.h"
 #include "simulation/regionrelease.h"
@@ -45,7 +46,7 @@ struct deserializer_state {
 	// what each of those statements made of the surroundings, for the source of the world format (world/worldsource.h)
 	std::vector<world_source::statement_surroundings> surroundings;
 	// the statement of each event recorded, by its name; npos for a name more than one statement gives
-	std::unordered_map<std::string, std::size_t> eventstatements;
+	std::unordered_map<std::string, std::size_t, transparent_string_hash, std::equal_to<>> eventstatements;
 	// the trainsets recorded
 	world_logic_cache::TrainsetRecording trainsets;
 	// what bound each pair of regions, for the log of the recording: the reason, the name of what bound it, the two regions
