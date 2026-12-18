@@ -253,7 +253,7 @@ std::vector<glm::dvec3> stretch_of(station::lengths const &Track, double const F
 		auto const span{Track.distances[after] - Track.distances[before]};
 		return glm::mix(Track.points[before], Track.points[after], span > 1e-9 ? std::clamp((Along - Track.distances[before]) / span, 0.0, 1.0) : 0.0);
 	};
-	std::vector<glm::dvec3> result{at(std::min(From, To))};
+	std::vector result{at(std::min(From, To))};
 	for (std::size_t i = 0; i < Track.distances.size(); ++i)
 		if (Track.distances[i] > std::min(From, To) + 0.05 && Track.distances[i] < std::max(From, To) - 0.05)
 			result.push_back(Track.points[i]);

@@ -797,8 +797,8 @@ std::pair<std::size_t, std::size_t> editor_mode::profile_refit_stored(std::unord
 			chainages.push_back(sample.chainage);
 			heights.push_back(sample.position.y);
 		}
-		std::vector<double> const tolerances(samples.size(), kTolerance * 0.5);
-		std::vector<double> const reaches(samples.size(), kReach);
+		std::vector const tolerances(samples.size(), kTolerance * 0.5);
+		std::vector const reaches(samples.size(), kReach);
 		profile::ground_fit options;
 		options.tolerance = kTolerance;
 		options.grade_max = kSteepest;

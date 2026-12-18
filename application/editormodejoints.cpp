@@ -229,7 +229,7 @@ bool joints_tool::joints_model()
 			return false;
 		++state.run_next;
 	}
-	std::vector<double> differences(state.places.size(), std::numeric_limits<double>::quiet_NaN());
+	std::vector differences(state.places.size(), std::numeric_limits<double>::quiet_NaN());
 	std::vector<double> known;
 	for (std::size_t i = 0; i < state.places.size(); ++i)
 		if (double height; m_ground.terrain_model().height(state.places[i].position.x, state.places[i].position.z, height))

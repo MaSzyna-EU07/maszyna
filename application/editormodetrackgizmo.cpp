@@ -372,7 +372,7 @@ void editor_mode::track_gizmo_take_switch_joints(TTrack &Track, bool const Contr
 editor_mode::track_gizmo_drag::switch_joint editor_mode::track_gizmo_link(TTrack &Track, editor_track::point_ref const &Own, std::pair<TTrack *, editor_track::point_ref> const &Connection, std::function<bool(TTrack const *)> const &Movable)
 {
 	track_gizmo_drag::switch_joint link{Connection.first, Own, Connection.second, editor_track::point_position(Track, Own), editor_track::outward(Track, Own), editor_track::joint_roll(Track, Own)};
-	std::vector<TTrack *> members{Connection.first};
+	std::vector members{Connection.first};
 	for (std::size_t k = 0; k < members.size(); ++k)
 		for (auto *next : editor_track::neighbours(*members[k]))
 			if (Movable(next) && std::ranges::find(members, next) == members.end())

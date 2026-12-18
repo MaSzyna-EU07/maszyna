@@ -101,7 +101,7 @@ std::vector<double> editor_mode::bed_heights(std::vector<glm::dvec3> const &Poin
 	for (std::size_t i = 0; i < probes.size(); ++i)
 		if (found[i] == 0 && nmt_ground(probes[i].x, probes[i].z, heights[i]))
 			found[i] = 1;
-	std::vector<double> result(Points.size(), std::numeric_limits<double>::quiet_NaN());
+	std::vector result(Points.size(), std::numeric_limits<double>::quiet_NaN());
 	for (std::size_t i = 0; i < Points.size(); ++i)
 	{
 		auto const axis{found[3 * i] != 0 ? heights[3 * i] : std::numeric_limits<double>::quiet_NaN()};
