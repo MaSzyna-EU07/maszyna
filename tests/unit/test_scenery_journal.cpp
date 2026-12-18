@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "doctest.h"
 #include "editor/sceneryJournal.hpp"
+#include "utilities/utilities.h"
 
 #include <algorithm>
 #include <filesystem>
@@ -73,6 +74,39 @@ scenery_journal::ChangeCount countOf(std::vector<scenery_journal::ChangeCount> c
 	return found == counts.end() ? scenery_journal::ChangeCount{kind} : *found;
 }
 
+
+// a write of Path made to fail: the journal writes through Path.tmp, and a folder there holding a file can't be opened for
+// writing nor removed in its place, on any system and without rights taken away
+void blockWrite(fs::path const &path)
+{
+	auto temporary{path};
+	temporary += ".tmp";
+	fs::create_directories(temporary);
+	write(temporary / "held", "held");
+}
+
+void unblockWrite(fs::path const &path)
+{
+	auto temporary{path};
+	temporary += ".tmp";
+	std::error_code error;
+	fs::remove_all(temporary, error);
+}
+
+// the files of a folder and its subfolders with their content, the journal left out: what the scenery is on the disk
+std::vector<std::pair<std::string, std::string>> sceneryFiles(fs::path const &folder)
+{
+	std::vector<std::pair<std::string, std::string>> files;
+	for (auto const &item : fs::recursive_directory_iterator{folder})
+	{
+		auto const name{fs::relative(item.path(), folder).generic_string()};
+		if (name.starts_with("test.scn.history") || false == item.is_regular_file())
+			continue;
+		files.emplace_back(name, read(item.path()));
+	}
+	std::ranges::sort(files);
+	return files;
+}
 } // namespace
 
 TEST_CASE("scenery journal: the description is kept beside the scenery, and an empty one removes its file")
@@ -267,4 +301,114 @@ TEST_CASE("scenery journal: the deletion takes the scenario, its backups, the de
 		names.emplace_back(file.filename().string());
 	std::ranges::sort(names);
 	CHECK(names == std::vector<std::string>{"test.scn", "test.scn.bak", "test.scn.bak-20261216-010203-przed-terenem-edytora", "test.scn.history", "test.scn.notes.txt"});
+}
+
+TEST_CASE("scenery journal: going back changes no file when the state before it can't be kept")
+{
+	ScratchFolder folder;
+	auto const scenario{folder.path / "test.scn"};
+	write(scenario, "original scn");
+	save(folder.path, {{"test.scn", "scn 1"}});
+	version(folder.path, "1");
+	save(folder.path, {{"test.scn", "scn 2"}, {"inc/a.inc", "a 2"}});
+	auto const before{sceneryFiles(folder.path)};
+	// the entry of the state before going back is #2: its copy of the scenario can't be written
+	blockWrite(folder.path / "test.scn.history" / "0002" / "after" / "test.scn");
+
+	std::string error;
+	CHECK_FALSE(scenery_journal::Restore(scenario, folder.path, 1, error));
+	CHECK_FALSE(error.empty());
+	CHECK(sceneryFiles(folder.path) == before);
+	// no entry is left of it, and what waited for a version still waits
+	CHECK(scenery_journal::Entries(scenario).size() == 1);
+	CHECK(scenery_journal::Waiting(scenario) == std::vector<std::string>{"test.scn", "inc/a.inc"});
+}
+
+TEST_CASE("scenery journal: going back stopped at a file puts those brought back so far as they were, a file made by it removed")
+{
+	ScratchFolder folder;
+	auto const scenario{folder.path / "test.scn"};
+	write(scenario, "original scn");
+	write(folder.path / "inc/b.inc", "b original");
+	save(folder.path, {{"test.scn", "scn 1"}, {"inc/a.inc", "a 1"}, {"inc/b.inc", "b 1"}});
+	version(folder.path, "1");
+	save(folder.path, {{"test.scn", "scn 2"}, {"inc/b.inc", "b 2"}});
+	version(folder.path, "2");
+	// inc/a.inc is taken away by hand: going back would make it anew
+	fs::remove(folder.path / "inc/a.inc");
+	auto const before{sceneryFiles(folder.path)};
+	// the files come back in the order of their names: inc/a.inc, inc/b.inc, then test.scn, which fails
+	blockWrite(scenario);
+
+	std::string error;
+	CHECK_FALSE(scenery_journal::Restore(scenario, folder.path, 1, error));
+	CHECK(error.find("test.scn") != std::string::npos);
+	unblockWrite(scenario);
+	CHECK(sceneryFiles(folder.path) == before);
+	CHECK_FALSE(fs::exists(folder.path / "inc/a.inc"));
+	// the state before is kept as an entry, so the step can be made again once the file can be written
+	REQUIRE(scenery_journal::Restore(scenario, folder.path, 1, error));
+	CHECK(read(scenario) == "scn 1");
+	CHECK(read(folder.path / "inc/a.inc") == "a 1");
+	CHECK(read(folder.path / "inc/b.inc") == "b 1");
+}
+
+TEST_CASE("scenery journal: going back with nothing kept to bring back makes no entry and leaves the files waiting")
+{
+	ScratchFolder folder;
+	auto const scenario{folder.path / "test.scn"};
+	write(scenario, "original scn");
+	save(folder.path, {{"test.scn", "scn 1"}});
+	version(folder.path, "1");
+	// the copies of the version lost (a journal damaged by hand)
+	fs::remove_all(folder.path / "test.scn.history" / "0001" / "after");
+	// a file made after the version: it waits, with no content from before
+	save(folder.path, {{"inc/new.inc", "new"}});
+	auto const before{sceneryFiles(folder.path)};
+
+	std::string error;
+	CHECK_FALSE(scenery_journal::Restore(scenario, folder.path, 1, error));
+	CHECK_FALSE(error.empty());
+	CHECK(sceneryFiles(folder.path) == before);
+	CHECK(scenery_journal::Entries(scenario).size() == 1);
+	CHECK(scenery_journal::Waiting(scenario) == std::vector<std::string>{"inc/new.inc"});
+}
+
+TEST_CASE("scenery journal: a file named on the disk in another case than in the scenery is the one kept and brought back")
+{
+	ScratchFolder folder;
+	auto const scenario{folder.path / "test.scn"};
+	fs::create_directories(folder.path / "Data");
+	write(scenario, "scn");
+	// the parser gives the name in lowercase, the file on the disk keeps its own case
+	write(folder.path / "Data/A.inc", "node -1 0 t1 track normal 1 endtrack\n");
+	scenery_journal::NoteSaved(scenario, std::vector<scenery_journal::SavedFile>{{"data/a.inc", std::string{"a original"}}});
+	auto const reported{FilesInAnotherCase()};
+	version(folder.path, "1");
+	write(folder.path / "Data/A.inc", "node -1 0 t1 track normal 1 endtrack\nnode -1 0 t2 track normal 1 endtrack\n");
+	scenery_journal::NoteSaved(scenario, std::vector<scenery_journal::SavedFile>{{"data/a.inc", std::string{"node -1 0 t1 track normal 1 endtrack\n"}}});
+	// read from the file on the disk: one track more than the version has
+	CHECK(countOf(scenery_journal::ChangesSinceVersion(scenario, folder.path), "tracks").added == 1);
+	version(folder.path, "2");
+
+	std::string error;
+	REQUIRE(scenery_journal::Restore(scenario, folder.path, 1, error));
+	CHECK(read(folder.path / "Data/A.inc") == "node -1 0 t1 track normal 1 endtrack\n");
+	// written over the file there, not as a second one in lowercase beside it
+	std::vector<std::string> names;
+	for (auto const &item : fs::directory_iterator{folder.path})
+		names.emplace_back(item.path().filename().string());
+	CHECK(std::ranges::count_if(names, [](std::string const &name) { return name == "Data" || name == "data"; }) == 1);
+	CHECK(std::ranges::distance(fs::directory_iterator{folder.path / "Data"}, fs::directory_iterator{}) == 1);
+	// the journal isn't the loading of the data: what it finds in another case isn't reported as such
+	CHECK(FilesInAnotherCase() == reported);
+}
+
+TEST_CASE("scenery journal: a description which can't be read is told apart from none")
+{
+	ScratchFolder folder;
+	auto const scenario{folder.path / "test.scn"};
+	CHECK(scenery_journal::ReadNotes(scenario) == std::string{});
+	fs::create_directories(scenery_journal::NotesFile(scenario));
+	CHECK_FALSE(scenery_journal::ReadNotes(scenario).has_value());
 }
