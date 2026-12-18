@@ -83,7 +83,7 @@ TEST_CASE("brake handles: every position of the driver's handle of every real ve
 }
 
 TEST_CASE("brake handles: the handles the game knows but none of its vehicles has, fitted to an EU07") {
-	// test is a handle for trying things out, D2 and Westinghouse fall back to the plain handle of the base class
+	// test is a handle for trying things out, Westinghouse falls back to the plain handle of the base class
 	for (auto const *name : {"test", "D2", "Westinghouse", "MHZ_EN57", "St113", "no such handle"}) {
 		CAPTURE(name);
 		test::reseed_random();
@@ -342,4 +342,61 @@ TEST_CASE("brake handles: the pressures of the Knorr St113 of the EN57 over an a
 		CHECK(samples[i].cylinder == doctest::Approx(expected[i].cylinder).epsilon(1e-9));
 		CHECK(samples[i].ep == doctest::Approx(expected[i].ep).epsilon(1e-9));
 	}
+}
+
+// eu07/maszyna#574: the Knorr D2 of the ST43 documentation, fitted to an EU07. Its positions: filling stroke, running
+// at 5 bar, neutral (the pipe cut off), nine service steps from 4.6 bar down by 0.15 bar to 3.4 bar, emergency.
+// the filling stroke and the overcharging lever (the overload button) overcharge the pipe, which then comes back
+// slowly to its running pressure
+namespace {
+
+double d2_pipe_after(vehicle &Vehicle, double Position, double Seconds) {
+	Vehicle->BrakeLevelSet(Position);
+	Vehicle.run(Seconds);
+	return Vehicle->brakePipe.Pressure();
+}
+
+} // namespace
+
+TEST_CASE("brake handles: the positions of the Knorr D2") {
+	test::reseed_random();
+	vehicle real{definition::fiz("4e_v1/4e").set("Cntrl", "BrakeHandle", "D2")};
+	real.hold_main_reservoir(8.0);
+	REQUIRE(real->brakes.driverValve != nullptr);
+	auto &handle{*real->brakes.driverValve};
+	CHECK(handle.GetPos(bh_FS) == doctest::Approx(-1.0));
+	CHECK(handle.GetPos(bh_RP) == doctest::Approx(0.0));
+	CHECK(handle.GetPos(bh_NP) == doctest::Approx(1.0));
+	CHECK(handle.GetPos(bh_MB) == doctest::Approx(2.0));
+	CHECK(handle.GetPos(bh_FB) == doctest::Approx(10.0));
+	CHECK(handle.GetPos(bh_EB) == doctest::Approx(11.0));
+
+	CHECK(d2_pipe_after(real, handle.GetPos(bh_RP), 90.0) == doctest::Approx(5.0).epsilon(0.005));
+	for (auto step = 0; step < 9; ++step) {
+		CAPTURE(step);
+		CHECK(d2_pipe_after(real, handle.GetPos(bh_MB) + step, 20.0) == doctest::Approx(4.6 - 0.15 * step).epsilon(0.01));
+	}
+	CHECK(real->brakes.cylinderPressure > 1.0);
+	// neutral: the relay valve is cut off, nothing makes up the leaks of the pipe any more (the leak test)
+	auto const applied{real->brakePipe.Pressure()};
+	auto const neutral{d2_pipe_after(real, handle.GetPos(bh_NP), 20.0)};
+	CHECK(neutral < applied);
+	CHECK(neutral > applied - 0.1);
+	CHECK(d2_pipe_after(real, handle.GetPos(bh_RP), 60.0) == doctest::Approx(5.0).epsilon(0.005));
+	CHECK(d2_pipe_after(real, handle.GetPos(bh_EB), 10.0) < 0.1);
+	CHECK(d2_pipe_after(real, handle.GetPos(bh_RP), 90.0) == doctest::Approx(5.0).epsilon(0.005));
+
+	// the filling stroke: the pipe from the main reservoir, then the overcharge let out slowly in running
+	CHECK(d2_pipe_after(real, handle.GetPos(bh_FS), 3.0) > 5.5);
+	auto const overcharged{d2_pipe_after(real, handle.GetPos(bh_RP), 10.0)};
+	CHECK(overcharged > 5.1);
+	CHECK(d2_pipe_after(real, handle.GetPos(bh_RP), 30.0) < overcharged);
+	CHECK(d2_pipe_after(real, handle.GetPos(bh_RP), 120.0) == doctest::Approx(5.0).epsilon(0.005));
+
+	// the overcharging lever held in running does the same
+	handle.SetUniversalFlag(TUniversalBrake::ub_Overload);
+	CHECK(d2_pipe_after(real, handle.GetPos(bh_RP), 3.0) > 5.5);
+	handle.SetUniversalFlag(0);
+	CHECK(d2_pipe_after(real, handle.GetPos(bh_RP), 10.0) > 5.1);
+	CHECK(d2_pipe_after(real, handle.GetPos(bh_RP), 150.0) == doctest::Approx(5.0).epsilon(0.005));
 }
