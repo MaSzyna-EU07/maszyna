@@ -79,8 +79,8 @@ std::vector<oriented_piece> ordered_chain(std::span<road_node *const> const Piec
 	using oriented = oriented_piece;
 	// the pieces in order along the road, each with the way it goes: from an end no other piece of the road meets
 	auto const end_of = [](road_node const *Road, int const End) { return Road->definition().point(static_cast<double>(End)); };
-	auto const meets = [&](glm::dvec3 const &Point, road_node const *Except) {
-		return std::ranges::any_of(pieces, [&](road_node const *Other) { return Other != Except && (glm::distance(end_of(Other, 0), Point) < kJoin || glm::distance(end_of(Other, 1), Point) < kJoin); });
+	auto const meets = [&pieces, &end_of](glm::dvec3 const &Point, road_node const *Except) {
+		return std::ranges::any_of(pieces, [&end_of, &Point, Except](road_node const *Other) { return Other != Except && (glm::distance(end_of(Other, 0), Point) < kJoin || glm::distance(end_of(Other, 1), Point) < kJoin); });
 	};
 	road_node *start{pieces.front()};
 	bool start_reversed{false};
