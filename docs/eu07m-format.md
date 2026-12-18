@@ -445,7 +445,7 @@ A primitive with a skin (`skin` ≥ 0, weights in `VSKN` or `VSKW`) is drawn by 
     bind pose with the weights goes to the GPU once for each skinned part, the palette in the ring of the frame, and the kernel
     writes the vertices straight into the buffer of the bank, over the geometry of the instance. When the bank makes its buffers
     anew (geometry of an instance made or let go), all the instances skinned on the GPU are moved again.
-  - The OpenGL 4.6 renderer, and Vulkan with `gfx.skinning.gpu 0` (default 1) or without the kernel, moves the vertices on the CPU
+  - The OpenGL 4.6 renderer, and Vulkan without the kernel, moves the vertices on the CPU
     and replaces the geometry of the instance. Both give the same picture.
 - The vertices so follow the joints a frame late, and in its first frame an instance is in the bind pose.
 - While the joints are in the bind pose, the geometry of the model is drawn, shared by all its instances. An instance not drawn
