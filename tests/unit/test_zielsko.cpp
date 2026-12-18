@@ -53,7 +53,7 @@ TEST_CASE("zielsko: a county code that isn't digits is refused, as it names a fi
 namespace
 {
 // the local header of a stored entry of a zip with the sizes given, and its bytes
-std::vector<std::uint8_t> zipEntry(std::string const &Name, std::string const &Bytes, std::uint32_t const Packed, std::uint32_t const Unpacked, std::uint16_t const Flags = 0)
+std::vector<std::uint8_t> zipEntry(std::string_view const Name, std::string_view const Bytes, std::uint32_t const Packed, std::uint32_t const Unpacked, std::uint16_t const Flags = 0)
 {
 	std::vector<std::uint8_t> out;
 	auto const put16{[&out](std::uint16_t const Value) {
