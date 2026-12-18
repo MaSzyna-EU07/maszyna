@@ -2555,7 +2555,7 @@ vk14::pipeline_desc scene_pipeline_desc(std::shared_ptr<vk14::shader_code const>
 	{
 		auto const read{vertex_input_locations(Vertex->spirv)};
 		auto &attributes{desc.vertices.attributes};
-		std::erase_if(attributes, [&](VkVertexInputAttributeDescription const &Attribute) { return std::find(read.begin(), read.end(), Attribute.location) == read.end(); });
+		std::erase_if(attributes, [&read](VkVertexInputAttributeDescription const &Attribute) { return std::ranges::find(read, Attribute.location) == read.end(); });
 	}
 	desc.topology = Primitiveclass;
 	desc.blending = Blend;
