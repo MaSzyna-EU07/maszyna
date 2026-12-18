@@ -575,7 +575,7 @@ class event_links
 				continue;
 			auto &list{m_readers[targets.front()]};
 			if (std::ranges::none_of(list, [&](cell_reader const &Reader) { return Reader.track == Track; }))
-				list.push_back({Track, Event->name(), targets.front()->name(), Loose});
+				list.emplace_back(cell_reader{Track, Event->name(), targets.front()->name(), Loose});
 		}
 	}
 	std::unordered_map<scene::basic_node const *, std::vector<cell_reader>> m_readers;

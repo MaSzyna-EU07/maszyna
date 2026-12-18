@@ -60,7 +60,7 @@ double editor_mode::nearby_ground(glm::dvec3 const &Point) const
 		for (int i = 0; i < 12; ++i)
 		{
 			auto const angle{glm::two_pi<double>() * i / 12.0};
-			probes.push_back({Point.x + radius * std::cos(angle), ceiling, Point.z + radius * std::sin(angle)});
+			probes.emplace_back(glm::dvec3{Point.x + radius * std::cos(angle), ceiling, Point.z + radius * std::sin(angle)});
 		}
 		std::vector<char> found;
 		auto const heights{ground_heights(probes, true, &found)};

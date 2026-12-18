@@ -721,7 +721,7 @@ void editor_mode::route_lay()
 			// the press on this line, the release on the other one
 			auto *here{crossover->first == switchtrack ? crossover->first : crossover->second};
 			auto *there{here == crossover->first ? crossover->second : crossover->first};
-			crossovers.push_back({crossover_template(crossover->record), here->m_paths.front().points[segment_data::point::start], there->m_paths.front().points[segment_data::point::start], crossover->first->name(), {here->name(), there->name()}});
+			crossovers.emplace_back(again{crossover_template(crossover->record), here->m_paths.front().points[segment_data::point::start], there->m_paths.front().points[segment_data::point::start], crossover->first->name(), {here->name(), there->name()}});
 		}
 		if (false == crossovers.empty())
 		{

@@ -2646,7 +2646,7 @@ bool editor_mode::standing_signals(std::vector<standing_signal> &Signals, bool c
 		std::vector<std::string> values;
 		auto const *item{signal_template_of(standing.include.file)};
 		auto const linked{item != nullptr && item->linked && editor_includes::parse_directive(scene::Layers.directive(standing.include.instance), file, values) && values.size() > 6};
-		Signals.push_back({standing.include.instance, standing.name, kKinds[standing.kind], standing.include.location, standing.include.yaw, linked ? values[6] : std::string{}});
+		Signals.emplace_back(standing_signal{standing.include.instance, standing.name, kKinds[standing.kind], standing.include.location, standing.include.yaw, linked ? values[6] : std::string{}});
 		auto &signal{Signals.back()};
 		signal.file = standing.include.file;
 		signal.track = standing.track;
@@ -2975,7 +2975,7 @@ void editor_mode::render_signal_palette()
 		if (found == keys.end())
 		{
 			keys.push_back(key);
-			groups.push_back({i});
+			groups.emplace_back(std::vector<int>{i});
 		}
 		else
 			groups[found - keys.begin()].push_back(i);

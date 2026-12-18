@@ -171,7 +171,7 @@ public:
 				// with the room for the widening in the sharpest curves on the largest cant
 				m_margin = std::max(m_margin, gauge::widest(*Lines[line].profile) + Lines[line].sections[i].base + 1.2);
 				auto const point{plan_of(Lines[line].samples[i].position)};
-				m_cells[key(point, cell)].push_back({line, i});
+				m_cells[key(point, cell)].emplace_back(entry{line, i});
 				m_regions.insert(key(point, region));
 			}
 	}
@@ -235,7 +235,7 @@ public:
 						continue;
 					auto const same{std::ranges::find_if(nearest, [&](auto const &Other) { return Other.first.line == candidate.line; })};
 					if (same == nearest.end())
-						nearest.push_back({candidate, distance});
+						nearest.emplace_back(std::pair<entry, double>{candidate, distance});
 					else if (distance < same->second)
 						*same = {candidate, distance};
 				}

@@ -414,7 +414,7 @@ std::vector<editor_mode::nmt_place> editor_mode::nmt_track_places(double const S
 				// the formation goes on past the foot of the ballast as a shoulder of a cell of the terrain at least: the foot falls
 				// between the points of the grid, and with the slope starting right at it the point beyond is down the slope already
 				// and the ground between them sinks under the foot by a few centimetres up to a dozen
-				result.push_back({at, formation, at.y - rails, ballast.second + shoulder, track, static_cast<int>(path), shapes_ground(*track)});
+				result.emplace_back(nmt_place{at, formation, at.y - rails, ballast.second + shoulder, track, static_cast<int>(path), shapes_ground(*track)});
 			}
 		}
 	}
@@ -595,7 +595,7 @@ void editor_mode::nmt_under_anchors()
 				++off;
 				continue;
 			}
-			places.push_back({{place.position.x, place.position.z}, place.crown - height, place.track, place.path});
+			places.emplace_back(found{{place.position.x, place.position.z}, place.crown - height, place.track, place.path});
 		}
 	if (off > 0)
 		WriteLog(format("Editor: NMT - %zu places of the tracks lie more than %.0f m against the model, the terrain doesn't follow them", off, off_model), logtype::generic);
@@ -1061,7 +1061,7 @@ std::size_t editor_mode::nmt_shape_tracks(std::vector<TTrack *> const *Only)
 			modifier.slope = state.slope;
 			modifier.reach = state.reach;
 		}
-		modifier.points.push_back({{place.position.x, place.position.z}, place.formation, place.half_width});
+		modifier.points.emplace_back(heightmap::corridor_point{{place.position.x, place.position.z}, place.formation, place.half_width});
 	}
 	if (off > 0)
 	{
@@ -3216,12 +3216,12 @@ bool editor_mode::nmt_fit_line(TTrack &Track, std::function<bool(TTrack const *)
 	};
 	auto const length_of =[](TTrack const &Track, int const Path) { return Track.eType == tt_Switch ? Track.SwitchExtension->Segments[Path]->GetLength() : Track.Segment->GetLength(); };
 	std::vector<editor_track::route_span> exits;
-	exits.push_back({profile.route.spans.front().track, profile.route.spans.front().path, false == profile.route.spans.front().forward});
-	exits.push_back({profile.route.spans.back().track, profile.route.spans.back().path, profile.route.spans.back().forward});
+	exits.emplace_back(editor_track::route_span{profile.route.spans.front().track, profile.route.spans.front().path, false == profile.route.spans.front().forward});
+	exits.emplace_back(editor_track::route_span{profile.route.spans.back().track, profile.route.spans.back().path, profile.route.spans.back().forward});
 	for (auto const &span : profile.route.spans)
 		if (span.track->eType == tt_Switch && span.track->m_paths.size() >= 2)
 			for (auto const outward : {true, false})
-				exits.push_back({span.track, 1 - span.path, outward});
+				exits.emplace_back(editor_track::route_span{span.track, 1 - span.path, outward});
 	// a switch entered at the far end of a path has the far end of its other path on its plane as high, when as far along it
 	auto const frog_beside = [](TTrack const &Switch, int const Path) {
 		if (Switch.m_paths.size() < 2)
@@ -3280,9 +3280,9 @@ bool editor_mode::nmt_fit_line(TTrack &Track, std::function<bool(TTrack const *)
 					continue;
 				}
 				auto const length{length_of(*next.track, next.path)};
-				open.push_back({next, step.between + length, step.bending + (next.track->eType == tt_Switch ? 0.0 : length)});
+				open.emplace_back(walk{next, step.between + length, step.bending + (next.track->eType == tt_Switch ? 0.0 : length)});
 				if (false == next.forward && next.track->eType == tt_Switch && frog_beside(*next.track, next.path))
-					open.push_back({{next.track, 1 - next.path, true}, step.between, step.bending});
+					open.emplace_back(walk{{next.track, 1 - next.path, true}, step.between, step.bending});
 			}
 		}
 	}
@@ -3418,7 +3418,7 @@ bool editor_mode::nmt_fit_line(TTrack &Track, std::function<bool(TTrack const *)
 						// where the axes meet
 						auto const here{across(offset, other) / sine};
 						auto const there{across(offset, along) / sine};
-						found.push_back({sample.chainage + here, point.position.y + there * point.grade + point.rails - track->rail_height(), std::abs(sine), glm::length(offset), point.track, glm::dvec2{sample.position.x, sample.position.z} + along * here, along});
+						found.emplace_back(crossing{sample.chainage + here, point.position.y + there * point.grade + point.rails - track->rail_height(), std::abs(sine), glm::length(offset), point.track, glm::dvec2{sample.position.x, sample.position.z} + along * here, along});
 					}
 				}
 		}
@@ -4319,7 +4319,7 @@ void editor_mode::nmt_share_grades()
 	// end of a line at the edge of the scenery going up by metres
 	double constexpr kDeadEnd{0.05}; // m
 	for (int i = 0; i < nodes; ++i)
-		terms.push_back({{i, -1, -1, -1}, {1.0, 0.0, 0.0, 0.0}, 0.0, fixed[i] != 0 ? 1e8 : links[i].size() == 1 ? 1.0 / (kDeadEnd * kDeadEnd) : 1.0 / (kKeep * kKeep)});
+		terms.emplace_back(grade_term{{i, -1, -1, -1}, {1.0, 0.0, 0.0, 0.0}, 0.0, fixed[i] != 0 ? 1e8 : links[i].size() == 1 ? 1.0 / (kDeadEnd * kDeadEnd) : 1.0 / (kKeep * kKeep)});
 	for (int i = 0; i < nodes; ++i)
 		for (std::size_t a = 0; a < links[i].size(); ++a)
 			for (std::size_t b = a + 1; b < links[i].size(); ++b)
@@ -4332,7 +4332,7 @@ void editor_mode::nmt_share_grades()
 					auto const change{links[i][b].rise + links[i][a].rise};
 					// by the true lengths, an even move breaks no grade on a short track either; what a track under 0.5 m has of it goes by height, the numbers staying of a size
 					auto const scale{std::min(1.0, std::min(links[i][a].length, links[i][b].length) / 0.5)};
-					terms.push_back({{links[i][b].to, i, links[i][a].to, -1}, {scale * on, -scale * (on + in), scale * in, 0.0}, std::abs(change) > kBroken ? -scale * change : 0.0, 1.0 / (kEven * kEven)});
+					terms.emplace_back(grade_term{{links[i][b].to, i, links[i][a].to, -1}, {scale * on, -scale * (on + in), scale * in, 0.0}, std::abs(change) > kBroken ? -scale * change : 0.0, 1.0 / (kEven * kEven)});
 				}
 	// the runs from switch to switch: plain tracks meeting at a joint nothing else meets at
 	std::vector<std::vector<TTrack const *>> at_node(nodes);
@@ -4377,7 +4377,7 @@ void editor_mode::nmt_share_grades()
 	};
 	// two places side by side at one height: the joints of each move as the places lie between them
 	auto const side_by_side = [&](place const &Here, place const &Other) {
-		terms.push_back({{Here.first, Here.second, Other.first, Other.second}, {1.0 - Here.share, Here.share, -(1.0 - Other.share), -Other.share}, Other.position.y - Here.position.y, 1.0 / (kBeside * kBeside)});
+		terms.emplace_back(grade_term{{Here.first, Here.second, Other.first, Other.second}, {1.0 - Here.share, Here.share, -(1.0 - Other.share), -Other.share}, Other.position.y - Here.position.y, 1.0 / (kBeside * kBeside)});
 	};
 	// the run of a track named by a selftest: how long, the places of it with nothing beside, whether it went on its own and on which line
 	auto const explain = [&](char const *Stage) {
@@ -4562,12 +4562,12 @@ void editor_mode::nmt_share_grades()
 			auto const surface{surfaces.at(timbered.root(stretch_of(here)))};
 			auto const middle{sums[surface].sum / sums[surface].count};
 			auto const level{nodes + 3 * surface};
-			terms.push_back({{here.first, here.second, level, level + 1, level + 2}, {1.0 - here.share, here.share, -1.0, -(here.position.x - middle.x) / kSurfaceScale, -(here.position.z - middle.z) / kSurfaceScale}, middle.y - here.position.y, 1.0 / (kOnTimbers * kOnTimbers)});
+			terms.emplace_back(grade_term{{here.first, here.second, level, level + 1, level + 2}, {1.0 - here.share, here.share, -1.0, -(here.position.x - middle.x) / kSurfaceScale, -(here.position.z - middle.z) / kSurfaceScale}, middle.y - here.position.y, 1.0 / (kOnTimbers * kOnTimbers)});
 			state.surface_places.emplace_back(here.track, here.path, here.share, surface);
 		}
 	for (std::size_t surface = 0; surface < sums.size(); ++surface)
 		for (int k = 0; k < 3; ++k)
-			terms.push_back({{nodes + 3 * static_cast<int>(surface) + k, -1, -1, -1, -1}, {1.0, 0.0, 0.0, 0.0, 0.0}, 0.0, 1.0});
+			terms.emplace_back(grade_term{{nodes + 3 * static_cast<int>(surface) + k, -1, -1, -1, -1}, {1.0, 0.0, 0.0, 0.0, 0.0}, 0.0, 1.0});
 	auto const unknowns{nodes + 3 * static_cast<int>(sums.size())};
 	// the end of the second path of a switch on the plane of the first
 	for (auto const *track : tracks)
@@ -4585,7 +4585,7 @@ void editor_mode::nmt_share_grades()
 			continue;
 		auto const share{glm::dot(geometry::plan_of(branch[segment_data::point::end] - main[segment_data::point::start]), chord) / square};
 		auto const off{heights[tip] - (heights[start] + share * (heights[finish] - heights[start]))};
-		terms.push_back({{tip, start, finish, -1}, {1.0, -(1.0 - share), -share, 0.0}, -off, 1.0 / (kPlane * kPlane)});
+		terms.emplace_back(grade_term{{tip, start, finish, -1}, {1.0, -(1.0 - share), -share, 0.0}, -off, 1.0 / (kPlane * kPlane)});
 	}
 	// who lies on which, for the map of them: a number of each grade line shared, those on their own and the ones held apart
 	state.grade_lines.clear();
