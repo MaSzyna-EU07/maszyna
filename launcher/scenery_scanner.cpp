@@ -82,7 +82,7 @@ void scenery_scanner::scan_scn(std::filesystem::path path)
 			stream >> lang >> file;
 			std::getline(stream, label);
 
-			desc.links.push_back(std::make_pair(file, data_text_to_utf8(label)));
+			desc.links.emplace_back(file, data_text_to_utf8(label));
 		}
 		else if (line[3] == 'o') {
 			for (auto &trainset : desc.trainsets) {
