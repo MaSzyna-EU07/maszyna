@@ -1504,8 +1504,7 @@ void exchange_through_hoses(std::vector<physics::Vehicle *> const &Vehicles, tra
 {
 	physics::hose_trains_cache::pipe fresh;
 	hose_exchange const exchange{Vehicles, hose_layout(Vehicles, trainPipe, Cache, fresh), trainPipe, dt};
-	auto const &layout{exchange.layout};
-	if (Run != nullptr && *Run && layout.clusterfirsts.size() > 2)
+	if (auto const &layout{exchange.layout}; Run != nullptr && *Run && layout.clusterfirsts.size() > 2)
 	{
 		(*Run)(layout.clusterfirsts.size() - 1, layout.members.size(), [&exchange](std::size_t const Cluster) { exchange_cluster(exchange, Cluster); });
 	}

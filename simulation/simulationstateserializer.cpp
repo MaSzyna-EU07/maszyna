@@ -294,8 +294,7 @@ void reportUnturned( std::string_view const Kind, std::string const &Name, cPars
 
     auto const &location { Scratchpad.location };
     // a block scaled by 1 1 1 changes nothing: the top of the stack is the whole scale
-    bool const unscaled { location.scale.empty() || location.scale.top() == glm::vec3( 1.f ) };
-    if( location.rotation == glm::vec3( 0.f ) && unscaled ) { return; }
+    if( bool const unscaled { location.scale.empty() || location.scale.top() == glm::vec3( 1.f ) }; location.rotation == glm::vec3( 0.f ) && unscaled ) { return; }
     ErrorLog( std::format( R"(Bad scenario: {} "{}" in file "{}" (line {}) is in a rotated or scaled block: only the offset of the block is applied to it)", Kind, Name, Input.Name(), Line ) );
 }
 
@@ -362,8 +361,7 @@ replay_order( world_logic_cache::statement_table const &Table ) {
     if( asked == nullptr || Table.statements.empty() ) {
         return order;
     }
-    std::string_view const mode { asked };
-    if( mode == "file" ) {
+    if( std::string_view const mode { asked }; mode == "file" ) {
         for( std::size_t index = 0; index < Table.statements.size(); ++index ) {
             order.push_back( index );
         }
@@ -761,8 +759,7 @@ heightLayerTerrain() {
     auto files { std::make_shared<std::map<heightmap::pack_key, heightmap::pack_file>>() };
     for( auto const &path : heightmapPacks() ) {
         heightmap::pack_file file;
-        std::string error;
-        if( false == file.open( path, &error ) ) {
+        if( std::string error; false == file.open( path, &error ) ) {
             ErrorLog( "Bad file: " + error, logtype::file );
             continue;
         }
@@ -960,8 +957,7 @@ void
 take_over_includes( deserializer_state &State, std::vector<std::string> const &Caches, std::uint64_t const Engine ) {
 
     for( auto const &cache : Caches ) {
-        std::error_code error;
-        if( false == std::filesystem::exists( std::filesystem::path { cache }, error ) ) { continue; }
+        if( std::error_code error; false == std::filesystem::exists( std::filesystem::path { cache }, error ) ) { continue; }
         world_logic_cache::reusable_cache reusable;
         if( auto const reason { world_logic_cache::read_reusable( cache, cache_folder( cache ), Engine, State.cachesettings, reusable ) }; false == reason.empty() ) {
             WriteLog( std::format( "Logic cache: the includes of \"{}\" not taken over ({})", cache, reason ) );
@@ -1198,8 +1194,7 @@ state_serializer::make_deserializer_state( std::string const &Scenariofile, bool
             return world_source::substitute( Global.asCurrentSceneryPath, File, Text, { location->rotation.x, location->rotation.y, location->rotation.z }, settings ); } );
         return state;
     }
-    auto const cached { true == Global.world_binary && false == Global.editor_session && Scenariofile != "$.scn" };
-    if( false == cached ) {
+    if( auto const cached { true == Global.world_binary && false == Global.editor_session && Scenariofile != "$.scn" }; false == cached ) {
         return std::make_shared<deserializer_state>( Scenariofile, cParser::buffer_FILE, Global.asCurrentSceneryPath, Global.bLoadTraction );
     }
     auto settings { logic_cache_settings( Binaryterrain, Terrainblocks ) };
@@ -2140,8 +2135,7 @@ state_serializer::restore_released( std::vector<std::uint64_t> const &Regions ) 
         if( released == m_released.end() ) {
             continue;
         }
-        auto const made { m_made.find( region ) };
-        if( made == m_made.end() || false == region_release::restore( released->second.state, made->second.objects ) ) {
+        if( auto const made { m_made.find( region ) }; made == m_made.end() || false == region_release::restore( released->second.state, made->second.objects ) ) {
             ErrorLog( std::format( "Logic regions: the region {:#x} loaded anew made other objects than it let go of, its state is lost", region ) );
         }
         else {
@@ -3676,8 +3670,7 @@ state_serializer::deserialize_time( cParser &Input, scene::scratch_data &Scratch
 void
 state_serializer::deserialize_trainset( cParser &Input, scene::scratch_data &Scratchpad ) {
 
-	int line = Input.LineMain();
-	if (line != -1) {
+	if (int line = Input.LineMain(); line != -1) {
 		auto it = Global.trainset_overrides.find(line);
 		if (it != Global.trainset_overrides.end()) {
 			skip_until(Input, "endtrainset");
@@ -4021,8 +4014,7 @@ state_serializer::deserialize_heightmapterrain(cParser &Input, scene::scratch_da
 	}
 	if( name.empty() ) {
 		name = Global.SceneryFile;
-		auto const slash { name.find_last_of( "/\\" ) };
-		if( slash != std::string::npos ) {
+		if( auto const slash { name.find_last_of( "/\\" ) }; slash != std::string::npos ) {
 			name.erase( 0, slash + 1 );
 		}
 		erase_extension( name );

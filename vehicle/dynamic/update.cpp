@@ -495,8 +495,7 @@ void TDynamicObject::updateCouplingState()
         physics->SetInsideConsist(false);
     }
     if( TestFlag( physics->AIFlag(), sound::attachcoupler ) ) {
-        auto *driver{ ctOwner ? ctOwner : Mechanik };
-        if( driver != nullptr ) {
+        if( auto *driver{ ctOwner ? ctOwner : Mechanik }; driver != nullptr ) {
             driver->CheckVehicles( DriverOrder::connect );
         }
         physics->ClearAIFlag( sound::attachcoupler );

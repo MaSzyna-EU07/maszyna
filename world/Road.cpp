@@ -782,8 +782,7 @@ bool road_node::state::changing() const
 void road_node::state::lanes_between(int const Startforward, int const Startbackward, int const Endforward, int const Endbackward)
 {
 	auto const along{std::clamp(std::max(Startforward, Endforward), 0, 8)};
-	auto const against{std::clamp(std::max(Startbackward, Endbackward), 0, 8)};
-	if (along != forward || against != backward)
+	if (auto const against{std::clamp(std::max(Startbackward, Endbackward), 0, 8)}; along != forward || against != backward)
 	{
 		// a different set of lanes starts with the common width and speed limit, and the default rules for changing lanes
 		forward = along;
@@ -838,8 +837,7 @@ road_node::state road_node::state::section(int const End) const
 // permission to change the lane a pair of neighbouring lanes gets if the scenery doesn't say otherwise
 int road_node::state::default_change(std::size_t const Boundary) const
 {
-	auto const opposite{backward > 0 && forward > 0 && Boundary + 1 == static_cast<std::size_t>(backward)};
-	if (false == opposite)
+	if (auto const opposite{backward > 0 && forward > 0 && Boundary + 1 == static_cast<std::size_t>(backward)}; false == opposite)
 	{
 		return change_both;
 	}
@@ -2707,8 +2705,7 @@ std::vector<glm::dvec3> junction_node::state::outline(std::vector<std::vector<gl
 		points.emplace_back(left);
 		// the corner is bent towards the point where the edges of both roads would meet, if there's a reasonable one
 		auto control{0.5 * (left + nextright)};
-		auto const cross{arm.direction.x * next.direction.y - arm.direction.y * next.direction.x};
-		if (std::abs(cross) > 0.05)
+		if (auto const cross{arm.direction.x * next.direction.y - arm.direction.y * next.direction.x}; std::abs(cross) > 0.05)
 		{
 			// left - arm.direction * t == nextright - next.direction * s
 			glm::dvec2 const delta{nextright.x - left.x, nextright.z - left.z};

@@ -1588,8 +1588,7 @@ texture_event::init() {
     init_targets( simulation::Instances, "model instance" );
     // optional input data memory cell
     TMemCell *inputcell { nullptr };
-    auto const inputcellname { std::get<std::string>( m_input.data_source ) };
-    if( inputcellname != "none" ) {
+    if( auto const inputcellname { std::get<std::string>( m_input.data_source ) }; inputcellname != "none" ) {
         inputcell = simulation::Memory.find( inputcellname );
         if( inputcell == nullptr ) {
             ErrorLog( "Bad event: \"" + m_name + "\" (type: " + type() + ") can't find memory cell \"" + inputcellname + "\"" );
@@ -2938,8 +2937,7 @@ event_manager::rebind_deferred() {
 void
 event_manager::release_deferred( std::span<std::uint64_t const> const Regions ) {
 
-    auto const released { std::erase_if( m_deferred, [ Regions ]( auto const &Item ) { return std::ranges::find( Regions, Item.second ) != Regions.end(); } ) };
-    if( released > 0 ) {
+    if( auto const released { std::erase_if( m_deferred, [ Regions ]( auto const &Item ) { return std::ranges::find( Regions, Item.second ) != Regions.end(); } ) }; released > 0 ) {
         rebind_deferred();
     }
     for( auto const region : Regions ) {

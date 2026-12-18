@@ -1260,9 +1260,8 @@ bool TTrack::AssignEvents() {
         }
     }
 
-    auto const trackname { name() };
 
-    if (Global.iHiddenEvents & 1
+    if (auto const trackname { name() }; Global.iHiddenEvents & 1
      && false == trackname.empty() ) {
         // jeśli podana jest nazwa torów, można szukać eventów skojarzonych przez nazwę
         for( auto &eventsequence : eventsequences ) {
@@ -3129,15 +3128,13 @@ TTrack::fetch_track_rail_profile( std::string const &Profile ) {
         fetch_default_profiles();
     }
     // try to locate specified rail profile...
-    auto const lookup { m_profilesmap.find( railkeyprefix + Profile ) };
-    if( lookup != m_profilesmap.end() ) {
+    if( auto const lookup { m_profilesmap.find( railkeyprefix + Profile ) }; lookup != m_profilesmap.end() ) {
         // ...if it works, we're done...
         return { Profile, lookup->second };
     }
     // ... and if it fails try to add the profile to the database from a data file
     auto profilehandle { 0 }; // fallback link to default profile if loading it fails
-    auto profiledata { deserialize_profile( railprofilepath + Profile ) };
-    if( false == profiledata.empty() ) {
+    if( auto profiledata { deserialize_profile( railprofilepath + Profile ) }; false == profiledata.empty() ) {
         // if we get the profile data add it to the database and calculate a link to it
         profilehandle = static_cast<int>( m_profiles.size() );
         m_profiles.emplace_back( profiledata );
