@@ -2470,7 +2470,7 @@ bool editor_mode::render_road_material(char const *Label, std::string &Value)
 
 std::vector<editor_mode::texture_use> editor_mode::road_textures_used() const
 {
-	std::map<std::string, int> counted;
+	std::map<std::string, int, std::less<>> counted;
 	auto const count = [&](std::set<std::string> const &Names) {
 		for (auto const &name : Names)
 			if (false == name.empty() && name != "none")

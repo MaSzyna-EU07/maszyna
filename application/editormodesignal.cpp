@@ -32,6 +32,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "imgui/imgui.h"
 #include "utilities/translation.h"
+#include "utilities/transparenthash.h"
 #include <algorithm>
 #include <array>
 #include <cctype>
@@ -619,7 +620,7 @@ bool editor_mode::signal_scan(bool const Wait)
 	for (int i = 0; i < kKindCount; ++i)
 	{
 		tool.chosen[i] = -1;
-		std::unordered_map<std::string, int> sizes;
+		std::unordered_map<std::string, int, transparent_string_hash, std::equal_to<>> sizes;
 		for (auto const &item : tool.templates)
 			if (item.kind == kKinds[i])
 				++sizes[group_of(item.mount, item.lamps, item.arms)];
@@ -955,11 +956,11 @@ std::vector<editor_mode::signal_standing> editor_mode::signal_standing_now() con
 		return standing;
 	auto const found{standing_templates([this](std::string const &File) { return signal_template_of(File) != nullptr || indicator_template_of(File) != nullptr; })};
 	// the indicators by the name of their signal
-	std::unordered_map<std::string, std::vector<standing_template const *>> marks;
+	std::unordered_map<std::string, std::vector<standing_template const *>, transparent_string_hash, std::equal_to<>> marks;
 	for (auto const &include : found)
 		if (false == include.values.empty() && indicator_template_of(include.file) != nullptr)
 			marks[ToLower(include.values.front())].push_back(&include);
-	std::unordered_map<std::string, std::vector<std::pair<TTrack *, int>>> readers;
+	std::unordered_map<std::string, std::vector<std::pair<TTrack *, int>>, transparent_string_hash, std::equal_to<>> readers;
 	for (auto *track : simulation::Paths.sequence())
 	{
 		if (track == nullptr || track->m_editorremoved)
@@ -2097,7 +2098,7 @@ void editor_mode::signal_split(TTrack &Original, TTrack &Created)
 		return;
 	if (m_signal.templates.empty())
 		signal_scan(false);
-	std::unordered_map<std::string, glm::dvec3> standing;
+	std::unordered_map<std::string, glm::dvec3, transparent_string_hash, std::equal_to<>> standing;
 	for (auto const &signal : signal_standing_now())
 		if (false == signal.read.empty())
 			standing.emplace(ToLower(signal.read), signal.include.location);
@@ -2247,13 +2248,13 @@ void editor_mode::orphans_register(std::vector<TTrack *> const &Removed, std::ve
 	if (gone.empty())
 		return;
 	// what the step moved onto the tracks left isn't lost
-	std::unordered_set<std::string> carried;
+	std::unordered_set<std::string, transparent_string_hash, std::equal_to<>> carried;
 	for (auto *track : simulation::Paths.sequence())
 		if (track != nullptr && false == track->m_editorremoved)
 			for (int list = 0; list < 6; ++list)
 				for (auto const &event : editor_track::events(*track, list))
 					carried.insert(ToLower(event.first));
-	std::unordered_set<std::string> circuits;
+	std::unordered_set<std::string, transparent_string_hash, std::equal_to<>> circuits;
 	for (auto *track : Kept)
 		if (track != nullptr && false == track->m_editorremoved)
 			for (auto const *isolated : track->Isolated)
@@ -2295,7 +2296,7 @@ void editor_mode::orphans_take_over(std::vector<TTrack *> const &Created, std::v
 				candidates.push_back(track);
 	if (candidates.empty() && std::none_of(m_orphans.begin(), m_orphans.end(), [](orphan_record const &Record) { return Record.fresh; }))
 		return;
-	std::unordered_set<std::string> carried;
+	std::unordered_set<std::string, transparent_string_hash, std::equal_to<>> carried;
 	for (auto *track : simulation::Paths.sequence())
 		if (track != nullptr && false == track->m_editorremoved)
 			for (int list = 0; list < 6; ++list)
@@ -2304,7 +2305,7 @@ void editor_mode::orphans_take_over(std::vector<TTrack *> const &Created, std::v
 	// not the signals standing as last listed, nor the templates once found: the step taken may hold one of them; looked for once an event
 	// waits
 	std::vector<signal_standing> signals;
-	std::unordered_map<std::string, signal_standing const *> readers;
+	std::unordered_map<std::string, signal_standing const *, transparent_string_hash, std::equal_to<>> readers;
 	auto known{false};
 	auto const reader_of = [&](std::string const &Name) -> signal_standing const * {
 		if (false == known)
