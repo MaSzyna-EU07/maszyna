@@ -2916,13 +2916,15 @@ void editor_mode::render_orthophoto_ui()
             if (ImGui::Selectable(STR_C("Orthophoto (geoportal.gov.pl)"), config.layer.empty()))
             {
                 config.layer.clear();
-                changed = persist = true;
+                persist = true;
+                changed = persist;
             }
             for (auto const &item : layers)
                 if (ImGui::Selectable((STR(item.title) + "###layer_" + item.name).c_str(), config.layer == item.name))
                 {
                     config.layer = item.name;
-                    changed = persist = true;
+                    persist = true;
+                    changed = persist;
                 }
             ImGui::EndCombo();
         }
@@ -9498,7 +9500,8 @@ void editor_mode::render_camera_settings()
     if (ImGui::MenuItem(STR_C("As it was")))
     {
         camera = {};
-        changed = release = true;
+        release = true;
+        changed = release;
     }
     if (changed)
         apply_camera_settings();

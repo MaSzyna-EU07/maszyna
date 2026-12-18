@@ -689,7 +689,8 @@ editor_mode::selftest_result editor_mode::selftest_join(std::string const &comma
 			alignment::vertex vertex;
 			vertex.radius = Radius;
 			auto const recommended{alignment::recommend(std::min(truth.speed, alignment::speed_limit(Radius, truth.norms)), Radius, truth.norms)};
-			vertex.transition_in = vertex.transition_out = recommended.transition;
+			vertex.transition_out = recommended.transition;
+			vertex.transition_in = vertex.transition_out;
 			vertex.cant = recommended.cant;
 			vertex.offset = 400.0;
 			return vertex;
@@ -862,7 +863,10 @@ editor_mode::selftest_result editor_mode::selftest_join(std::string const &comma
 				                drag.shown[3], m_lay.preview_error.c_str()));
 			}
 			drag.leg = leg;
-			drag.leg_changes = drag.leg_partial = drag.leg_frames = drag.leg_last = 0;
+			drag.leg_last = 0;
+			drag.leg_frames = drag.leg_last;
+			drag.leg_partial = drag.leg_frames;
+			drag.leg_changes = drag.leg_partial;
 		};
 		if (leg != drag.leg)
 			close_leg();

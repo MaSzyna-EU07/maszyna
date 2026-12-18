@@ -4273,7 +4273,8 @@ void editor_mode::nmt_share_grades()
 			{
 				heights[a] = start.y;
 				heights[b] = end.y;
-				fixed[a] = fixed[b] = 1;
+				fixed[b] = 1;
+				fixed[a] = fixed[b];
 				stayed_nodes.insert({a, b});
 			}
 			geometry::bezier const curve{path};
@@ -4526,7 +4527,8 @@ void editor_mode::nmt_share_grades()
 			if (glm::length(offset) >= kTimbers || std::abs(glm::dot(offset, here.along)) > 0.6 * kSpacing || std::abs(Other.position.y - here.position.y) > kLevel)
 				return;
 			++on_timbers;
-			on_surface[here.index] = on_surface[Other.index] = 1;
+			on_surface[Other.index] = 1;
+			on_surface[here.index] = on_surface[Other.index];
 			timbered.join(stretch_of(here), stretch_of(Other));
 		});
 	state.surface_places.clear();

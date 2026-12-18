@@ -607,7 +607,8 @@ void editor_mode::grade_lines_committed(std::vector<TTrack *> const &Tracks)
 				hand.insert(key);
 			state.grade_line_keys.try_emplace(track, key);
 			track = nullptr;
-			any = changed = true;
+			changed = true;
+			any = changed;
 		}
 		if (false == any)
 			break;
