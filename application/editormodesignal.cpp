@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorTrackTrace.hpp"
 #include "model/AnimModel.h"
 #include "model/Model3d.h"
+#include <format>
 #include <glm/gtc/type_ptr.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 
@@ -1967,7 +1968,7 @@ std::string editor_mode::signal_next_name(std::string const &Name) const
 	while (digits > 0 && std::isdigit(static_cast<unsigned char>(Name[digits - 1])))
 		--digits;
 	if (digits < Name.size() && Name.size() - digits < 9)
-		return Name.substr(0, digits) + std::to_string(std::stoi(Name.substr(digits)) + 1);
+		return std::format("{}{}", Name.substr(0, digits), std::stoi(Name.substr(digits)) + 1);
 	if (auto const last{static_cast<unsigned char>(Name.back())}; std::isalpha(last) && last != 'z' && last != 'Z')
 		return Name.substr(0, Name.size() - 1) + static_cast<char>(last + 1);
 	return Name + "2";

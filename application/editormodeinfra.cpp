@@ -830,7 +830,7 @@ void editor_mode::infra_store()
 		for (auto const &anchor : binding.anchors)
 		{
 			auto const &path{anchor.at.track->m_paths[anchor.at.path]};
-			text += ' ' + std::to_string(anchor.at.path) + ' ' + local(path.points[segment_data::point::start]) + ' ' + local(path.points[segment_data::point::end]);
+			text += std::format(" {} {} {}", anchor.at.path, local(path.points[segment_data::point::start]), local(path.points[segment_data::point::end]));
 		}
 		lines[layer].push_back(std::move(text));
 	}

@@ -908,7 +908,7 @@ void ui::obstacle_insert_window::render_content()
 	{
 		if (ImGui::Button(entry.first.c_str()))
 		{
-			std::string name("obstacle_" + std::to_string(LocalRandom(0.0, 100000.0)));
+			std::string name(std::format("obstacle_{:f}", LocalRandom(0.0, 100000.0)));
 
 			std::string payload(name + ':' + entry.second);
 			m_relay.post(user_command::insertmodel, 0.0, 0.0, GLFW_PRESS, 0, m_position, &payload);

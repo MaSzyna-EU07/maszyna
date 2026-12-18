@@ -616,7 +616,7 @@ void editor_mode::advance_switch_name()
 	while (digits > 0 && std::isdigit(static_cast<unsigned char>(name[digits - 1])))
 		--digits;
 	if (digits < name.size() && name.size() - digits < 9)
-		name = name.substr(0, digits) + std::to_string(std::stoi(name.substr(digits)) + 1);
+		name = std::format("{}{}", name.substr(0, digits), std::stoi(name.substr(digits)) + 1);
 	else
 		name.clear();
 	std::snprintf(m_switch.name, sizeof(m_switch.name), "%s", name.c_str());
@@ -1250,7 +1250,7 @@ std::vector<TTrack *> editor_mode::build_double_slip(glm::dvec3 const &PointA, g
 	if (false == base.empty() && taken(base))
 		base.clear();
 	for (int i = 1; base.empty() || taken(base); ++i)
-		base = prefix + std::to_string(i);
+		base = std::format("{}{}", prefix, i);
 	std::vector<TTrack *> parts;
 	if (Type == "Skrz")
 	{

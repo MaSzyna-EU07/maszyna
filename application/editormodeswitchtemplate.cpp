@@ -24,6 +24,7 @@ http://mozilla.org/MPL/2.0/.
 #include "imgui/imgui.h"
 #include <algorithm>
 #include <cmath>
+#include <format>
 #include <map>
 #include <sstream>
 #include <string>
@@ -106,7 +107,7 @@ double usual_ratio(double const Speed)
 std::string row_name(editor_track::switch_template const &Template)
 {
 	if (Template.source != nullptr)
-		return Template.title() + "  (" + std::to_string(Template.count) + "x)";
+		return std::format("{}  ({}x)", Template.title(), Template.count);
 	if (Template.own)
 		return Template.title() + (Template.radius > 0.0 ? format("  R %.0f, %.0f km/h", Template.radius, speed_of(Template)) : std::string{});
 	auto const words{words_of(Template)};

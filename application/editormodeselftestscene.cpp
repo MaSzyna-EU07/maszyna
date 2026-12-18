@@ -342,7 +342,7 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 			auto const eased{t * t * (3.0 - 2.0 * t)};
 			auto const point{glm::mix(from, to, eased)};
 			expanded.push_back(format("mouse %.1f %.1f", point.x, point.y));
-			expanded.push_back("wait " + std::to_string(std::max(1, every)));
+			expanded.push_back(std::format("wait {}", std::max(1, every)));
 			if (shots == "shot")
 				expanded.emplace_back("screenshot");
 		}
