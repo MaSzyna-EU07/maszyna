@@ -1762,7 +1762,7 @@ bool editor_mode::render_route_band()
 		int arc{0};
 	};
 	std::vector<role> roles(static_cast<std::size_t>(count));
-	std::vector<int> arcs(design.vertices.size(), 0);
+	std::vector arcs(design.vertices.size(), 0);
 	{
 		int vertex{-1};
 		int arc{-1};
