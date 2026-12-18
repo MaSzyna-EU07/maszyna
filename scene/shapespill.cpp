@@ -53,6 +53,8 @@ constexpr std::uint8_t visibleFlag { 1 };
 constexpr std::uint8_t translucentFlag { 2 };
 constexpr std::uint8_t decalFlag { 4 };
 constexpr std::uint8_t terrainFlag { 8 };
+// the shape has notes of the shapes of template instances it holds (world.terrain.prefabs)
+constexpr std::uint8_t piecesFlag { 16 };
 
 // the bytes of a shape read in order, each read refused once they run out
 class Cursor {
@@ -111,6 +113,18 @@ bool getUserdata( Cursor &Input, gfx::userdata_array &Userdata ) {
     return std::ranges::all_of( Userdata, [ &Input ]( gfx::vertex_userdata &Item ) { return Input.get( Item.data ); } );
 }
 
+// the bytes of a note of a shape of a template instance in the spill: its geometry, its first vertex, the rotation and the offset
+constexpr std::size_t pieceBytes { 2 * sizeof( std::uint32_t ) + 3 * sizeof( float ) + 3 * sizeof( double ) };
+
+bool getPieces( Cursor &Input, std::vector<prefab_blocks::Piece> &Pieces ) {
+    std::uint32_t count { 0 };
+    if( ( false == Input.get( count ) ) || ( false == Input.holds( count, pieceBytes ) ) ) { return false; }
+    Pieces.resize( count );
+    return std::ranges::all_of( Pieces, [ &Input ]( prefab_blocks::Piece &Item ) {
+        return Input.get( Item.geometry ) && Input.get( Item.first )
+            && Input.get( Item.rotation.x ) && Input.get( Item.rotation.y ) && Input.get( Item.rotation.z ) && Input.get( Item.offset ); } );
+}
+
 } // namespace
 
 std::vector<material_handle>
@@ -147,6 +161,7 @@ Encode( std::string_view const Name, shape_node::shapenode_data const &Data, std
     if( Data.translucent ) { flags |= translucentFlag; }
     if( Data.decal ) { flags |= decalFlag; }
     if( Data.terrain ) { flags |= terrainFlag; }
+    if( false == Data.pieces.empty() ) { flags |= piecesFlag; }
     put( Output, flags );
     put( Output, Data.material );
     put( Output, Data.lighting.diffuse );
@@ -167,6 +182,16 @@ Encode( std::string_view const Name, shape_node::shapenode_data const &Data, std
     for( auto const &item : Data.userdata ) {
         put( Output, item.data );
     }
+    if( Data.pieces.empty() ) { return; }
+    put( Output, static_cast<std::uint32_t>( Data.pieces.size() ) );
+    for( auto const &piece : Data.pieces ) {
+        put( Output, piece.geometry );
+        put( Output, piece.first );
+        put( Output, piece.rotation.x );
+        put( Output, piece.rotation.y );
+        put( Output, piece.rotation.z );
+        put( Output, piece.offset );
+    }
 }
 
 bool
@@ -175,6 +200,7 @@ Decode( std::string_view const Bytes, std::string &Name, shape_node::shapenode_d
     Cursor input { Bytes };
     std::uint32_t namesize { 0 };
     std::uint8_t flags { 0 };
+    Data.pieces.clear();
     auto const whole {
         input.get( namesize ) && input.get( Name, namesize )
      && input.get( Data.area.center ) && input.get( Data.area.radius )
@@ -183,6 +209,7 @@ Decode( std::string_view const Bytes, std::string &Name, shape_node::shapenode_d
      && input.get( Data.lighting.diffuse ) && input.get( Data.lighting.ambient ) && input.get( Data.lighting.specular )
      && input.get( Data.origin ) && input.get( Data.terrainfile )
      && getVertices( input, Data.vertices ) && getUserdata( input, Data.userdata )
+     && ( ( ( flags & piecesFlag ) == 0 ) || getPieces( input, Data.pieces ) )
      && input.empty() };
     Data.visible = ( ( flags & visibleFlag ) != 0 );
     Data.translucent = ( ( flags & translucentFlag ) != 0 );

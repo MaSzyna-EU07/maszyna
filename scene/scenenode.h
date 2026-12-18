@@ -21,6 +21,7 @@ http://mozilla.org/MPL/2.0/.
 #include "model/material.h"
 #include "model/vertex.h"
 #include "rendering/geometrybank.h"
+#include "scene/prefabblocks.h"
 #include "../utilities/uuid.hpp"
 
 namespace gfx {
@@ -120,6 +121,9 @@ public:
         // the shape comes from a terrain file (_ter.scm, .txtf), whose shapes the height layer is made of (world.terrain, while the
         // tape is recorded). not kept by serialize()
         bool terrain { false };
+        // the shapes of template instances among its vertices, as the loader placed them, in the order of their vertices
+        // (world.terrain.prefabs, while the tape is recorded). not kept by serialize()
+        std::vector<scene::prefab_blocks::Piece> pieces;
         // the planes of the clumps of grass (ClassicGrassClumps), drawn only beyond the reach of the blades. not kept by serialize()
         bool clumpPlanes { false };
     // methods:
