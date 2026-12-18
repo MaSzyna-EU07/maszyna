@@ -2483,6 +2483,11 @@ global_settings::ConfigParse_gfx( cParser &Parser, std::string_view const Token 
         Parser.getTokens(1);
         Parser >> gfx_grass_far;
     }
+    else if (Token == "gfx.grass.light")
+    {
+        Parser.getTokens(1);
+        Parser >> gfx_grass_light;
+    }
     else if (Token == "gfx.grass.distance")
     {
         Parser.getTokens(1);
@@ -3594,6 +3599,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "gfx.grass", gfx_grass );
     export_as_text( Output, "gfx.grass.classic", gfx_grass_classic );
     export_as_text( Output, "gfx.grass.far", gfx_grass_far );
+    export_as_text( Output, "gfx.grass.light", gfx_grass_light );
     export_as_text( Output, "gfx.grass.distance", gfx_grass_distance );
     export_as_text( Output, "gfx.grass.fadedistance", gfx_grass_fadedistance );
     export_as_text( Output, "gfx.grass.density", gfx_grass_density );

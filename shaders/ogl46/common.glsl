@@ -431,6 +431,8 @@ layout(std140, binding = SCENE_UBO_BINDING) uniform scene_ubo
     vec4 tree_wind_past;
     // the gusts of the field the trees and the grass sway in, see gl::scene_ubs and wind_gust.glsl
     vec4 wind_gust;
+    // the grass and the plants of the scenery in shades by their place, see gl::scene_ubs and plant_shade.glsl
+    vec4 vegetation;
 };
 
 #ifdef STAGE_VERTEX
