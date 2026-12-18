@@ -31,13 +31,13 @@ constexpr double degree{std::numbers::pi / 180.0};
 // the given model of derailment for the test, restored after it
 class model_setting {
 public:
-	explicit model_setting(global_settings::derailment_model Model) : m_previous{Global.derailment} { Global.derailment = Model; }
+	explicit model_setting(global_settings::derailment_model Model) { Global.derailment = Model; }
 	~model_setting() { Global.derailment = m_previous; }
 	model_setting(model_setting const &) = delete;
 	model_setting &operator=(model_setting const &) = delete;
 
 private:
-	global_settings::derailment_model m_previous;
+	global_settings::derailment_model m_previous{Global.derailment};
 };
 
 // EU07 (4E of data/fiz): its dimensions and the centre of gravity of its body

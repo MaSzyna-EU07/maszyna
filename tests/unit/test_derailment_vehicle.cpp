@@ -21,13 +21,13 @@ constexpr double kmh{1.0 / 3.6};
 // the given model of derailment for the test, restored after it
 class model_setting {
 public:
-	explicit model_setting(global_settings::derailment_model Model) : m_previous{Global.derailment} { Global.derailment = Model; }
+	explicit model_setting(global_settings::derailment_model Model) { Global.derailment = Model; }
 	~model_setting() { Global.derailment = m_previous; }
 	model_setting(model_setting const &) = delete;
 	model_setting &operator=(model_setting const &) = delete;
 
 private:
-	global_settings::derailment_model m_previous;
+	global_settings::derailment_model m_previous{Global.derailment};
 };
 
 // the centres of gravity of EU07 (4E) and of the 430W coal wagon of data/fiz, without a CoGH of their own
@@ -333,13 +333,13 @@ namespace {
 // physics.derailment.trustlimits for the test, restored after it
 class trust_setting {
 public:
-	explicit trust_setting(bool Trust) : m_previous{Global.derailment_trust_limits} { Global.derailment_trust_limits = Trust; }
+	explicit trust_setting(bool Trust) { Global.derailment_trust_limits = Trust; }
 	~trust_setting() { Global.derailment_trust_limits = m_previous; }
 	trust_setting(trust_setting const &) = delete;
 	trust_setting &operator=(trust_setting const &) = delete;
 
 private:
-	bool m_previous;
+	bool m_previous{Global.derailment_trust_limits};
 };
 
 } // namespace
