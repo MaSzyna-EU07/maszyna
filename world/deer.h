@@ -100,9 +100,20 @@ class deer_herd
 		veering, // off the track to the side, then slows down (since time, along the way veer)
 		resting // roots where it stopped, for good
 	};
+	// the animations of a boar, each with a model of its own (world/deer.cpp, Boarmodels)
+	enum class boar_clip
+	{
+		rooting,
+		startle,
+		start,
+		gallop,
+		stop
+	};
+	static constexpr std::size_t Boarclips{5};
 	struct boar
 	{
-		TAnimModel *model{nullptr};
+		TAnimModel *model{nullptr}; // the one shown, of models
+		std::array<TAnimModel *, Boarclips> models{}; // made with the herd, out of the scenery but the one shown
 		double along{0.0}; // where it roots: metres along the path from the place of the herd
 		double aside{0.0}; // and metres from its axis, to the left of the way of the path
 		glm::dvec3 heading{0.0, 0.0, 1.0}; // where its head points, level, of length 1
@@ -143,6 +154,12 @@ class deer_herd
 	bool tend(boar_herd &Herd, boar &Animal, glm::dvec3 const &Front, double const Speed, double const Now) const;
 	// the way off the track for the boar, to Side, from the bed of Track; false where it can't run there
 	bool plan_veer(TTrack const &Track, boar &Animal, double const Side, double const Gallop) const;
+	// the models of a rooting boar at Position (in the world); false where one can't be made
+	static bool makeBoar(boar &Animal, glm::dvec3 const &Position);
+	// the boar goes on with clip Clip of its animation Kind, at frame Frame at the time Time, through its model of it
+	static void showBoar(boar &Animal, boar_clip Kind, int Clip, double Frame, double Time);
+	// the boar taken away, all its models
+	static void removeBoar(boar &Animal);
 	// the models and the textures of the animals read, before any is needed
 	void preload();
 

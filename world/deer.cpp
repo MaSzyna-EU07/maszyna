@@ -649,6 +649,8 @@ constexpr std::array<double, 6> Boarlooks{50.0, 80.0, 110.0, -50.0, -80.0, -110.
 constexpr vat_clip Boargallop{"animals/dzik_galop", 30.0, 15.0, 1, true};
 // slowing down from the phase 0 of the gallop (Brake0-Brake1), stops and roots from the moment Rootafter, in Stoptime
 constexpr vat_clip Boarstop{"animals/dzik_stop", 30.0, 63.0, 1, true};
+// a boar has a model of each of its animations, in the order of simulation::deer_herd::boar_clip
+constexpr std::array<vat_clip const *, 5> Boarmodels{&Rooting, &Boarstartle, &Boarstart, &Boargallop, &Boarstop};
 constexpr double Boarwindow{0.5};
 constexpr double Boarstartletime{0.4};
 constexpr double Starttime{1.6};
@@ -779,12 +781,14 @@ bool boar_place(TTrack *Track, double const Offset, double const Direction, doub
 // the nearest coupler of the train of Vehicle to Point
 glm::dvec3 train_front(TDynamicObject const &Vehicle, glm::dvec3 const &Point)
 {
+	// the vehicles coupled with it, either way, as the consist goes (Prev() and Next() follow the way each vehicle is turned); a
+	// train standing near but not coupled isn't one of them. a consist closed in a loop ends where the walk comes back
 	std::vector<TDynamicObject const *> cars{&Vehicle};
-	for (auto const *car{Vehicle.PrevConnected()}; car != nullptr; car = car->PrevConnected())
+	for (auto const *car{Vehicle.Prev()}; (car != nullptr) && (car != &Vehicle); car = car->Prev())
 	{
 		cars.emplace_back(car);
 	}
-	for (auto const *car{Vehicle.NextConnected()}; car != nullptr; car = car->NextConnected())
+	for (auto const *car{Vehicle.Next()}; (car != nullptr) && (car != &Vehicle); car = car->Next())
 	{
 		cars.emplace_back(car);
 	}
@@ -875,11 +879,11 @@ void simulation::deer_herd::update(double const Deltatime)
 		{
 			remove_deer(animal.model);
 		}
-		for (auto const &herd : m_herds)
+		for (auto &herd : m_herds)
 		{
-			for (auto const &animal : herd.boars)
+			for (auto &animal : herd.boars)
 			{
-				remove_deer(animal.model);
+				removeBoar(animal);
 			}
 		}
 		m_deer.clear();
@@ -1216,12 +1220,11 @@ bool simulation::deer_herd::spawn_boars(TDynamicObject const &Vehicle)
 		animal.rooted = animal.heading;
 		animal.frame = LocalRandom(0.0, Rooting.frames);
 		animal.time = now;
-		animal.model = make_deer(Rooting, world_geometry::plan_world_point(at.position), vat_turn(animal.heading, Rooting, 0, animal.frame, animal.time), 0.f, false);
-		if (animal.model == nullptr)
+		if (false == makeBoar(animal, world_geometry::plan_world_point(at.position)))
 		{
-			for (auto const &other : herd.boars)
+			for (auto &other : herd.boars)
 			{
-				remove_deer(other.model);
+				removeBoar(other);
 			}
 			return false;
 		}
@@ -1229,6 +1232,56 @@ bool simulation::deer_herd::spawn_boars(TDynamicObject const &Vehicle)
 	WriteLog(std::format("Wild boars put at {:.1f} {:.1f} {:.1f}", place.position.x, place.position.y, place.position.z));
 	m_herds.emplace_back(std::move(herd));
 	return true;
+}
+
+// the models of a rooting boar at Position (in the world): the one of the rooting shown, those of the other animations made too and
+// kept out of the scenery till the boar plays them. all drawn on their own, as they move and lean; false where one can't be made
+bool simulation::deer_herd::makeBoar(boar &Animal, glm::dvec3 const &Position)
+{
+	static_assert(Boarmodels.size() == Boarclips);
+	auto const turn{vat_turn(Animal.heading, Rooting, 0, Animal.frame, Animal.time)};
+	for (std::size_t kind = 0; kind < Boarmodels.size(); ++kind)
+	{
+		Animal.models[kind] = make_deer(*Boarmodels[kind], Position, turn, 0.f, true);
+		if (Animal.models[kind] == nullptr)
+		{
+			return false;
+		}
+		if (kind > 0)
+		{
+			simulation::Region->erase(Animal.models[kind]);
+		}
+	}
+	Animal.model = Animal.models.front();
+	return true;
+}
+
+// the boar goes on with clip Clip of its animation Kind, at frame Frame at the time Time: its model of that animation, made with the
+// herd, takes the place of the one shown. no model is made or deleted, so the renderer keeps the records of the other instances
+void simulation::deer_herd::showBoar(boar &Animal, boar_clip const Kind, int const Clip, double const Frame, double const Time)
+{
+	auto *next{Animal.models[static_cast<std::size_t>(Kind)]};
+	if ((next == nullptr) || (next == Animal.model) || (Animal.model == nullptr))
+	{
+		return;
+	}
+	auto const *animation{Boarmodels[static_cast<std::size_t>(Kind)]};
+	simulation::Region->erase(Animal.model);
+	next->location(Animal.model->location());
+	next->Angles(glm::vec3{Animal.model->Angles().x, vat_turn(Animal.heading, *animation, Clip, Frame, Time), 0.f});
+	simulation::Region->insert(next);
+	Animal.model = next;
+}
+
+// the boar taken away, all its models
+void simulation::deer_herd::removeBoar(boar &Animal)
+{
+	for (auto *&model : Animal.models)
+	{
+		remove_deer(model);
+		model = nullptr;
+	}
+	Animal.model = nullptr;
 }
 
 bool simulation::deer_herd::tend(boar_herd &Herd, glm::dvec3 const &Front, double const Speed, bool const Horn, double const Now) const
@@ -1276,8 +1329,7 @@ bool simulation::deer_herd::tend(boar_herd &Herd, glm::dvec3 const &Front, doubl
 		}
 		if (tend(Herd, animal, Front, Speed, Now))
 		{
-			remove_deer(animal.model);
-			animal.model = nullptr;
+			removeBoar(animal);
 			continue;
 		}
 		gone = false;
@@ -1322,7 +1374,7 @@ bool simulation::deer_herd::tend(boar_herd &Herd, boar &Animal, glm::dvec3 const
 	case boar_state::alarmed:
 		if (Now >= Animal.time)
 		{
-			change_deer(Animal.model, Animal.heading, Boarstartle, Animal.clip, Startframe, Animal.time, false);
+			showBoar(Animal, boar_clip::startle, Animal.clip, Startframe, Animal.time);
 			Animal.state = boar_state::startled;
 		}
 		break;
@@ -1331,7 +1383,7 @@ bool simulation::deer_herd::tend(boar_herd &Herd, boar &Animal, glm::dvec3 const
 		{
 			Animal.time += Boarstartletime;
 			Animal.look = look_index(Animal.heading, Front - boar_at(*Animal.model), Boarlooks);
-			change_deer(Animal.model, Animal.heading, Boarstart, Animal.look, Startframe, Animal.time, true);
+			showBoar(Animal, boar_clip::start, Animal.look, Startframe, Animal.time);
 			Animal.moved = Now;
 			Animal.state = boar_state::starting;
 		}
@@ -1355,7 +1407,7 @@ bool simulation::deer_herd::tend(boar_herd &Herd, boar &Animal, glm::dvec3 const
 		{
 			Animal.time += Starttime;
 			Animal.start = start_way(Starttime);
-			change_deer(Animal.model, Animal.heading, Boargallop, 0, Startframe, Animal.time, true);
+			showBoar(Animal, boar_clip::gallop, 0, Startframe, Animal.time);
 			Animal.state = boar_state::running;
 		}
 		break;
@@ -1433,7 +1485,7 @@ bool simulation::deer_herd::tend(boar_herd &Herd, boar &Animal, glm::dvec3 const
 		{
 			// slows down from the phase 0 of a stride
 			Animal.stopping = true;
-			change_deer(Animal.model, Animal.heading, Boarstop, 0, Startframe, Animal.time + Animal.brake, true);
+			showBoar(Animal, boar_clip::stop, 0, Startframe, Animal.time + Animal.brake);
 		}
 		if (Animal.stopping)
 		{
@@ -1448,7 +1500,7 @@ bool simulation::deer_herd::tend(boar_herd &Herd, boar &Animal, glm::dvec3 const
 			// rooting again, where it stopped, from the moment of the rooting the stop ends in
 			Animal.frame = Rootafter * Rooting.fps + Startframe;
 			Animal.time += Animal.brake + Stoptime;
-			change_deer(Animal.model, Animal.heading, Rooting, 0, Animal.frame, Animal.time, false);
+			showBoar(Animal, boar_clip::rooting, 0, Animal.frame, Animal.time);
 			Animal.state = boar_state::resting;
 		}
 		break;
