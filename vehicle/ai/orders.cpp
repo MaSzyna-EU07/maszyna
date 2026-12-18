@@ -907,7 +907,7 @@ bool TController::isOtherConsistInTheWay( TDynamicObject const *dynamic, TTrack 
     return false;
 }
 
-bool TController::IsOccupiedByAnotherConsist( TTrack *Track, double const Distance )
+bool TController::IsOccupiedByAnotherConsist( TTrack *Track, double const Distance ) const
 { // najpierw sprawdzamy, czy na danym torze są pojazdy z innego składu
     if( false == Track->Dynamics.empty() ) {
         for( auto dynamic : Track->Dynamics ) {

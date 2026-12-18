@@ -25,16 +25,20 @@ enum class sound_type {
     multipart
 };
 
-enum sound_parameters {
-    range     = 0x1,
-    amplitude = 0x2,
-    frequency = 0x4,
+struct sound_parameters {
+    enum : int {
+        range     = 0x1,
+        amplitude = 0x2,
+        frequency = 0x4,
+    };
 };
 
-enum sound_flags {
-    looping = 0x1, // the main sample will be looping
-    exclusive = 0x2, // the source won't dispatch more than one active instance of the sound
-    event = 0x80 // sound was activated by an event; we should keep note of the activation state for the update() calls it may receive
+struct sound_flags {
+    enum : int {
+        looping = 0x1, // the main sample will be looping
+        exclusive = 0x2, // the source won't dispatch more than one active instance of the sound
+        event = 0x80 // sound was activated by an event; we should keep note of the activation state for the update() calls it may receive
+    };
 };
 
 enum class sound_placement {
