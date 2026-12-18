@@ -488,7 +488,7 @@ getvalues_event::init() {
     init_targets( simulation::Memory, "memory cell" );
     // custom target initialization code
     for( auto &target : m_targets ) {
-        auto const *targetcell { static_cast<TMemCell *>( std::get<scene::basic_node *>( target ) ) };
+        auto *targetcell { static_cast<TMemCell *>( std::get<scene::basic_node *>( target ) ) };
         if( targetcell == nullptr ) { continue; }
         if( targetcell->IsVelocity() ) {
             // jeśli odczyt komórki a komórka zawiera komendę SetVelocity albo ShuntVelocity
@@ -1170,7 +1170,7 @@ logvalues_event::run_() {
     else {
         // jeśli była podana nazwa komórki
         for( auto &target : m_targets ) {
-            auto const *targetcell { static_cast<TMemCell *>( std::get<scene::basic_node *>( target ) ) };
+            auto *targetcell { static_cast<TMemCell *>( std::get<scene::basic_node *>( target ) ) };
             if( targetcell == nullptr ) { continue; }
             targetcell->LogValues();
         }
