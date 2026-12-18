@@ -1209,6 +1209,9 @@ derail_motion::footprint footprint_of( TDynamicObject const &Vehicle ) {
         pose.front = world_geometry::plan_vector( Vehicle.VectorFront() );
         pose.left = world_geometry::plan_vector( Vehicle.VectorLeft() );
         pose.up = world_geometry::plan_vector( Vehicle.VectorUp() );
+        // its ends as crushed as those of one off the track: the room a crushed end left is no contact of the bodies
+        pose.crushed_front = physics.Couplers[ VehicleEnd::front ].crush;
+        pose.crushed_rear = physics.Couplers[ VehicleEnd::rear ].crush;
     }
     auto const &shape { physics.OffTrack.shape() };
     // off the track, the length of its shape: of a road vehicle with no buffers longer than its definition
