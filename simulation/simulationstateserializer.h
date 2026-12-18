@@ -10,7 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include "utilities/parser.h"
-#include "utilities/transparentstringhash.h"
+#include "utilities/transparenthash.h"
 #include "world/worldlogiccache.h"
 #include "world/worldsource.h"
 #include "simulation/regionrelease.h"

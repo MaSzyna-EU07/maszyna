@@ -20,7 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #include <glm/mat4x4.hpp>
 
 #include "utilities/Classes.h"
-#include "utilities/transparentstringhash.h"
+#include "utilities/transparenthash.h"
 #include "world/Segment.h"
 #include "world/RailLayout.h"
 #include "world/TrackSleepers.h"

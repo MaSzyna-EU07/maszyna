@@ -19,7 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Logs.h"
 #include "input/command.h"
 #include "utilities/comparison.h"
-#include "utilities/transparentstringhash.h"
+#include "utilities/transparenthash.h"
 #include "world/whoismode.h"
 #include "world/eventnames.h"
 
