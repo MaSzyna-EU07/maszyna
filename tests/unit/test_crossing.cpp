@@ -56,7 +56,10 @@ bool floor_under_holes(crossing::result const &Made)
 	for (auto const &part : Made.mesh.parts())
 		if (part.name == "dno")
 			for (std::size_t i = 0; i + 2 < part.points.size(); i += 3)
-				floor.push_back({glm::dvec2{part.points[i].x, part.points[i].z}, glm::dvec2{part.points[i + 1].x, part.points[i + 1].z}, glm::dvec2{part.points[i + 2].x, part.points[i + 2].z}});
+			{
+				std::array<glm::dvec2, 3> const triangle{glm::dvec2{part.points[i].x, part.points[i].z}, glm::dvec2{part.points[i + 1].x, part.points[i + 1].z}, glm::dvec2{part.points[i + 2].x, part.points[i + 2].z}};
+				floor.emplace_back(triangle);
+			}
 	for (auto const &hole : Made.holes)
 	{
 		glm::dvec2 low{hole.front()};
