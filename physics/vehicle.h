@@ -1204,7 +1204,7 @@ class Vehicle
 
 	// the lights switched on at each end (light::), from which the current they draw is counted
 	ByEnd<int> const &LitLights() const { return litLights; }
-	void SetLitLights(VehicleEnd const End, int const Lights) { litLights[End] = Lights; }
+	void SetLitLights(VehicleEnd const End, int const Value) { litLights[End] = Value; }
 
 	// Status nowszego hebelka od przyciemniania swiatel/swiatel dlugich
 	// 0 - swiatla wylaczone (opcja dziala tylko gdy w fiz zdefiniowano OffState w sekcji Switches; w przeciwnym wypadku pstryk startuje z wartoscia == 1
