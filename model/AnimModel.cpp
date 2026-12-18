@@ -754,13 +754,13 @@ void TAnimModel::RaAnimate( unsigned int const Framestamp ) {
 // aktualizujemy submodele w zaleznosci od aktualnej porty roku
 void TAnimModel::on_season_update() {
 	if (this->sm_winter_variant != nullptr) // pokazujemy wariant zimowy
-		this->sm_winter_variant->SetVisibilityLevel(Global.Season == "winter:" ? 1 : 0, true, false);
+		this->sm_winter_variant->SetVisibilityLevel(Global.SeasonShown() == "winter:" ? 1 : 0, true, false);
 	if (this->sm_spring_variant != nullptr) // pokazujemy wariant wiosenny
-		this->sm_spring_variant->SetVisibilityLevel(Global.Season == "spring:" ? 1 : 0, true, false);
+		this->sm_spring_variant->SetVisibilityLevel(Global.SeasonShown() == "spring:" ? 1 : 0, true, false);
 	if (this->sm_summer_variant != nullptr) // pokazujemy wariant letni
-		this->sm_summer_variant->SetVisibilityLevel(Global.Season == "summer:" ? 1 : 0, true, false);
+		this->sm_summer_variant->SetVisibilityLevel(Global.SeasonShown() == "summer:" ? 1 : 0, true, false);
 	if (this->sm_autumn_variant != nullptr) // pokazujemy wariant jesienny
-		this->sm_autumn_variant->SetVisibilityLevel(Global.Season == "autumn:" ? 1 : 0, true, false);
+		this->sm_autumn_variant->SetVisibilityLevel(Global.SeasonShown() == "autumn:" ? 1 : 0, true, false);
 }
 
 void TAnimModel::RaPrepare()

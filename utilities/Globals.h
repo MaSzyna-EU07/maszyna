@@ -277,6 +277,19 @@ struct global_settings {
     // seasons.wintertextures: the winter variants of the textures and models (winter:) in winter, as always; off, the winter is the
     // autumn till the end of January and the spring from February, the snow lying on it as the weather has it
     bool WinterTextures{ true };
+    // seasons.editorsummer: a scenery opened for editing (-edit) has the summer textures (summer:) whatever the season, and none of
+    // the snowfall (snow:); the season itself goes on as it is. off, the textures follow the season as in the game
+    bool EditorSummerTextures{ true };
+    // the season the textures and the seasonal variants of the models are shown in: the summer in a scenery opened for editing
+    // (seasons.editorsummer), the season itself otherwise. both go by it, so a tree whose winter variant has no crown doesn't
+    // lose it when the near model (a variant) and the far one (a texture) take different seasons
+    bool EditorSummerShown() const {
+        return editor_session && EditorSummerTextures;
+    }
+    std::string const &SeasonShown() const {
+        static std::string const summer{ "summer:" };
+        return EditorSummerShown() ? summer : Season;
+    }
     // weather.mode: the weather of the scenery and the starter as they set it (scenery), with weather.manual over it (manual: the
     // values of a weather section), the weather the climate of the place has in the month (auto, as preset random), a preset of the
     // climate or one drawn as often as each comes (preset, weather.preset), or the weather now at the vehicle driven, from Open-Meteo,
