@@ -1291,7 +1291,18 @@ void vulkan14_renderer::bind_pass_set()
 	info.layout = scene.scene_layout;
 	info.firstSet = vk14::bindings::PASS_SET;
 	info.descriptorSetCount = 1;
-	info.pDescriptorSets = (draw.cull_sets != nullptr ? &draw.cull_sets[draw.set] : (m_main != nullptr ? &draw.pass_sets[draw.set] : &scene.pass_sets[draw.set]));
+	if (draw.cull_sets != nullptr)
+	{
+		info.pDescriptorSets = &draw.cull_sets[draw.set];
+	}
+	else if (m_main != nullptr)
+	{
+		info.pDescriptorSets = &draw.pass_sets[draw.set];
+	}
+	else
+	{
+		info.pDescriptorSets = &scene.pass_sets[draw.set];
+	}
 	info.dynamicOffsetCount = static_cast<std::uint32_t>(offsets.size());
 	info.pDynamicOffsets = offsets.data();
 	draw.commands->bind_descriptor_sets2(&info);
