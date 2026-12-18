@@ -264,7 +264,7 @@ std::string TSpeedPos::TableText() const
     return "Empty";
 }
 
-bool TSpeedPos::IsProperSemaphor(DriverOrders order)
+bool TSpeedPos::IsProperSemaphor(DriverOrders order) const
 { // sprawdzenie czy semafor jest zgodny z trybem jazdy
 	using SpeedPointFlag::shuntSignal;
 	using SpeedPointFlag::outsideStation;
