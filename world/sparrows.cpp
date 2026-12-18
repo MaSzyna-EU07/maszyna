@@ -377,7 +377,7 @@ bool simulation::SparrowFlocks::Cross(TDynamicObject const &Vehicle)
 void simulation::SparrowFlocks::Populate(Flock &Group, int const Count, bool const Takeoff, double const Now)
 {
 	auto const count{Count};
-	Group.history.push_back({Now, Group.leader, Group.leaderVelocity});
+	Group.history.emplace_back(Now, Group.leader, Group.leaderVelocity);
 	for (int index = 0; index < count; ++index)
 	{
 		Bird member;
@@ -456,7 +456,7 @@ void simulation::SparrowFlocks::Fly(Flock &Group, double const Step, double cons
 	velocity.y = std::clamp((Group.ground + Group.altitude - Group.leader.y) * 1.2, -2.0, climb);
 	Group.leaderVelocity = velocity;
 	Group.leader += velocity * Step;
-	Group.history.push_back({Now, Group.leader, Group.leaderVelocity});
+	Group.history.emplace_back(Now, Group.leader, Group.leaderVelocity);
 	while ((Group.history.size() > 2) && (Group.history[1].time < Now - Delay - 0.05))
 	{
 		Group.history.pop_front();
