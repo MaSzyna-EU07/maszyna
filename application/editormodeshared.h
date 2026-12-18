@@ -95,7 +95,8 @@ template <typename Value_> inline void fill_from_nearest(std::vector<Value_> &He
     {
         auto const index = queue.front();
         queue.pop_front();
-        auto const ix = index % Side, iz = index / Side;
+        auto const ix = index % Side;
+        auto const iz = index / Side;
         auto const visit = [&](std::size_t const Next) {
             if (Found[Next] != 0)
                 return;

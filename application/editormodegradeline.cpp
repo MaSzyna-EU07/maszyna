@@ -86,7 +86,9 @@ void editor_mode::grade_lines_load()
 		for (auto const &text : scene::Layers.marked(layer, kGradeLineMark))
 		{
 			std::istringstream line{text};
-			std::string keyword, name, hand;
+			std::string keyword;
+			std::string name;
+			std::string hand;
 			int number{0};
 			line >> keyword >> name >> number;
 			if (keyword == "gradeline" && false == line.fail())
@@ -695,7 +697,8 @@ void editor_mode::render_profile_grade_line()
 	auto &state{m_profile};
 	grade_lines_load();
 	auto const &lines{m_nmt_state.grade_lines};
-	std::size_t shared{0}, off{0};
+	std::size_t shared{0};
+	std::size_t off{0};
 	for (auto const &span : state.route.spans)
 		if (auto const found{lines.find(grade_line_key(*span.track))}; found != lines.end())
 		{

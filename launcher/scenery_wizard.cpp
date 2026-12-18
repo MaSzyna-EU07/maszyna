@@ -174,7 +174,8 @@ void ui::scenerywizard_panel::show_range()
 		m_map.show(m_map.point(), 8.0);
 		return;
 	}
-	glm::dvec2 low, high;
+	glm::dvec2 low;
+	glm::dvec2 high;
 	bounds(area, low, high);
 	m_map.fit(low, high);
 }

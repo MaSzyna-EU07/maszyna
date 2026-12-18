@@ -349,7 +349,8 @@ void eu07_application::queue_screenshot(bool const withInterface)
 int eu07_application::run_crashgui()
 {
 	bool autoup = false;
-	bool y{false}, n{false};
+	bool y{false};
+	bool n{false};
 
 	// the questions are the ui of the frames the renderer draws (render_ui()), whichever api it is: the window has no opengl
 	// context with vulkan
@@ -1366,7 +1367,8 @@ std::string eu07_application::describe_monitor(GLFWmonitor *monitor) const
 	std::string name(glfwGetMonitorName(monitor));
 	std::ranges::replace(name, ' ', '_');
 
-	int x, y;
+	int x;
+	int y;
 	glfwGetMonitorPos(monitor, &x, &y);
 
 	return name + ":" + std::to_string(x) + "," + std::to_string(y);
@@ -2014,7 +2016,8 @@ int eu07_application::create_main_window()
 #endif
 
 	{
-		int width, height;
+		int width;
+		int height;
 
 		GetFramebufferSize(mainwindow, &width, &height);
 		framebuffer_resize_callback(mainwindow, width, height);

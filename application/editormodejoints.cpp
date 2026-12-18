@@ -209,7 +209,8 @@ bool joints_tool::joints_model()
 			Max = glm::max(Max, at + kBridgeReach);
 		}
 	};
-	glm::dvec2 low, high;
+	glm::dvec2 low;
+	glm::dvec2 high;
 	// all of it asked for once, then the runs looked over in turn as their squares come
 	if (false == state.model_asked)
 	{
@@ -251,7 +252,9 @@ bool joints_tool::joints_model()
 		{
 			auto route{editor_track::run_route(*Place.track, kBridgeReach)};
 			auto samples{editor_track::sample_route(route, 1.0)};
-			std::vector<double> chainages, heights, ground;
+			std::vector<double> chainages;
+			std::vector<double> heights;
+			std::vector<double> ground;
 			for (auto const &sample : samples)
 			{
 				chainages.push_back(sample.chainage);

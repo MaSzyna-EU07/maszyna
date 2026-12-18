@@ -371,7 +371,8 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 	if (command == "layermerge")
 	{
 		// the layer of the first file merged into the layer of the second, as the Merge button of the layers panel does
-		std::string source, target;
+		std::string source;
+		std::string target;
 		words >> source >> target;
 		auto const find = [](std::string const &Name) -> scene::layer_handle {
 			for (std::size_t idx = 1; idx <= scene::Layers.size(); ++idx)

@@ -79,7 +79,9 @@ gauge_line make_line(editor_track::route &Route, gauge::profile const &Profile)
 	line.samples = editor_track::sample_route(Route, 1.0);
 	line.route = Route;
 	bool const road{Profile.kind == gauge::kind::road};
-	std::vector<double> chainage, curvature, cant;
+	std::vector<double> chainage;
+	std::vector<double> curvature;
+	std::vector<double> cant;
 	for (auto &sample : line.samples)
 	{
 		if (false == road)
