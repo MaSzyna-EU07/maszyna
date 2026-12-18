@@ -38,6 +38,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/Event.h"
 #include "world/deer.h"
 #include "world/sparrows.h"
+#include "world/ravens.h"
 #include "world/TrackPoint.h"
 #include "input/messaging.h"
 #include "utilities/Timer.h"
@@ -764,6 +765,7 @@ void driver_mode::update_simulation(double const deltatime)
 	Timer::subsystem.sim_lights.stop();
 	simulation::Deer.update(deltatime);
 	simulation::Sparrows.Update(deltatime);
+	simulation::Ravens.Update(deltatime);
 	{
 		// where the user looks from, for the black box
 		auto const &camera{DebugCameraFlag ? DebugCamera : Camera};
