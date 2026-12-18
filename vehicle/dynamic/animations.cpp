@@ -490,16 +490,16 @@ void TDynamicObject::bind_door_animation( TAnim &Animation ) {
     }
     switch( physics->Doors.type ) { // od razu zapinamy potrzebny typ animacji
         case 1:
-            Animation.yUpdate = std::bind( &TDynamicObject::UpdateDoorTranslate, this, std::placeholders::_1 );
+            Animation.yUpdate = std::bind_front( &TDynamicObject::UpdateDoorTranslate, this );
             break;
         case 2:
-            Animation.yUpdate = std::bind( &TDynamicObject::UpdateDoorRotate, this, std::placeholders::_1 );
+            Animation.yUpdate = std::bind_front( &TDynamicObject::UpdateDoorRotate, this );
             break;
         case 3:
-            Animation.yUpdate = std::bind( &TDynamicObject::UpdateDoorFold, this, std::placeholders::_1 );
+            Animation.yUpdate = std::bind_front( &TDynamicObject::UpdateDoorFold, this );
             break; // obrót 3 kolejnych submodeli
         case 4:
-            Animation.yUpdate = std::bind( &TDynamicObject::UpdateDoorPlug, this, std::placeholders::_1 );
+            Animation.yUpdate = std::bind_front( &TDynamicObject::UpdateDoorPlug, this );
             break;
         default:
             break;
