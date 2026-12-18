@@ -2103,7 +2103,7 @@ void editor_mode::draw_download_area() const
 				continue;
 			std::array<ImVec2, 4> corners;
 			auto seen{true};
-			glm::dvec2 const at[]{square.low, {square.high.x, square.low.y}, square.high, {square.low.x, square.high.y}};
+			std::array<glm::dvec2, 4> const at{square.low, glm::dvec2{square.high.x, square.low.y}, square.high, glm::dvec2{square.low.x, square.high.y}};
 			for (int i = 0; i < 4 && seen; ++i)
 				seen = projection.project(area_point(at[i]), corners[i]);
 			if (seen)

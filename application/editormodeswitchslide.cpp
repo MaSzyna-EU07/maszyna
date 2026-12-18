@@ -757,8 +757,8 @@ bool editor_mode::slip_room(slip_set const &Slip, slip_slide &Slide, std::string
 				}
 	Slide.joints = joints;
 	// the straights of its first track before it and past it give and take the length, a metre of them kept at least
-	double room[2]{1e4, 1e4};
-	bool straight[2]{true, true};
+	std::array<double, 2> room{1e4, 1e4};
+	std::array<bool, 2> straight{true, true};
 	for (std::size_t end = 0; end < 2; ++end)
 		for (auto *track : Slide.movers)
 			for (auto const &[other, point] : editor_track::connected_points(*track, joints[end]))

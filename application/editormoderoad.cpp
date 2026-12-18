@@ -1829,8 +1829,8 @@ void editor_mode::junction_bank_to_ground(junction_node &Junction)
 		// a corner starts at the left edge of a road, seen from the junction, and ends at the right edge of the next one
 		auto &arm{state.arms[order[idx]]};
 		auto const &next{state.arms[order[(idx + 1) % order.size()]]};
-		glm::dvec3 const outwards[2]{glm::dvec3{arm.direction.y, 0.0, -arm.direction.x}, -glm::dvec3{next.direction.y, 0.0, -next.direction.x}};
-		glm::dvec3 const edges[2]{arm.position + outwards[0] * (0.5 * state.arm_width(order[idx]) + lining) + glm::dvec3{0.0, raised, 0.0},
+		std::array<glm::dvec3, 2> const outwards{glm::dvec3{arm.direction.y, 0.0, -arm.direction.x}, -glm::dvec3{next.direction.y, 0.0, -next.direction.x}};
+		std::array<glm::dvec3, 2> const edges{arm.position + outwards[0] * (0.5 * state.arm_width(order[idx]) + lining) + glm::dvec3{0.0, raised, 0.0},
 		                          next.position + outwards[1] * (0.5 * state.arm_width(order[(idx + 1) % order.size()]) + lining) + glm::dvec3{0.0, raised, 0.0}};
 		arm.bank.set = true;
 		for (int end = 0; end < 2; ++end)
@@ -2513,7 +2513,7 @@ bool editor_mode::render_road_layout(road_node::state &State)
 	ImGui::SeparatorText(STR_C("Lanes and traffic"));
 	{
 		auto const selecting{tool.tool == 0 && tool.selected != nullptr};
-		int counts[2][2]{{State.lanes_at(0, true), State.lanes_at(0, false)}, {State.lanes_at(1, true), State.lanes_at(1, false)}};
+		std::array<std::array<int, 2>, 2> counts{{{State.lanes_at(0, true), State.lanes_at(0, false)}, {State.lanes_at(1, true), State.lanes_at(1, false)}}};
 		bool relaned{false};
 		ImGui::SetNextItemWidth(120.0f);
 		if (ImGui::InputInt(selecting && tool.varied ? STR_C("Lanes along the axis, at the start") : STR_C("Lanes along the axis"), &counts[0][0]))
@@ -3220,7 +3220,7 @@ void editor_mode::draw_road_overlay() const
 	auto const drawroad = [&](road_node::state const &State, ImU32 const Color) {
 		auto const samples{is_curved(State.axis) || State.taper[0] != State.taper[1] ? pieces(State.axis, State.axis.points[segment_data::point::start]) : 1};
 		drawpath(State.axis, Color, 3.0f, samples);
-		glm::dvec3 previous[2];
+		std::array<glm::dvec3, 2> previous;
 		for (int i = 0; i <= samples; ++i)
 		{
 			auto const t{static_cast<double>(i) / samples};
@@ -3230,7 +3230,7 @@ void editor_mode::draw_road_overlay() const
 			if (glm::length(across) > 1e-6)
 				across = glm::normalize(across);
 			auto const halfwidth{0.5 * State.span(t)};
-			glm::dvec3 const edges[2]{position + across * halfwidth, position - across * halfwidth};
+			std::array<glm::dvec3, 2> const edges{position + across * halfwidth, position - across * halfwidth};
 			if (i > 0)
 			{
 				projection.line(drawlist, previous[0], edges[0], Color, 1.5f);

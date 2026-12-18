@@ -23,6 +23,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "imgui/imgui.h"
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <format>
 #include <map>
@@ -374,8 +375,8 @@ bool editor_mode::change_slip_template(TTrack &Part, int const Index)
 	};
 	if (throughs.size() != 2)
 		return undo(STR_C("The tracks of the slip can't be laid crossing in its place"));
-	glm::dvec2 directions[2];
-	glm::dvec3 starts[2];
+	std::array<glm::dvec2, 2> directions;
+	std::array<glm::dvec3, 2> starts;
 	for (int i = 0; i < 2; ++i)
 	{
 		auto const &path{throughs[i]->m_paths.front()};
