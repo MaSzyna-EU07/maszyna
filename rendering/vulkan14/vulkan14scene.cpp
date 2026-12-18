@@ -2148,7 +2148,7 @@ void vulkan14_renderer::settle_glares()
 		scene.glare_pruned = scene.glare_frame;
 		auto const framestamp{scene.glare_frame};
 		auto const keep{vk14::scene_state::glare_keep_frames};
-		std::erase_if(scene.glare_visible, [framestamp, keep](auto const &Entry) { return framestamp - Entry.second.frame > keep; });
+		std::erase_if(scene.glare_visible, [framestamp](auto const &Entry) { return framestamp - Entry.second.frame > keep; });
 	}
 }
 
