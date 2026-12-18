@@ -179,7 +179,7 @@ class road_axis
 			return 1.0;
 		}
 		// first of the sampled distances past the requested one; it's never the very first sample
-		auto const idx{std::distance(m_stations.begin(), std::upper_bound(m_stations.begin(), m_stations.end(), Station))};
+		auto const idx{std::distance(m_stations.begin(), std::ranges::upper_bound(m_stations, Station))};
 		auto const span{m_stations[idx] - m_stations[idx - 1]};
 		auto const fraction{span > 0.0 ? (Station - m_stations[idx - 1]) / span : 0.0};
 		return (static_cast<double>(idx - 1) + fraction) / samples;
@@ -325,7 +325,7 @@ void loft(std::vector<world_vertex> &Output, road_axis const &Axis, std::vector<
 	std::vector<glm::dvec3> current(pointcount);
 	std::vector<float> previoustexture(pointcount);
 	std::vector<float> currenttexture(pointcount);
-	auto const anchored{std::any_of(Profile.begin(), Profile.end(), [](profile_point const &Point) { return Point.anchor != anchor_axis; })};
+	auto const anchored{std::ranges::any_of(Profile, [](profile_point const &Point) { return Point.anchor != anchor_axis; })};
 	// the corners of the section at the station
 	auto const section_at = [&Axis, &Taper, &median, &Road, &Profile, divided, anchored, pointcount](double const Station, std::vector<glm::dvec3> &Corners, std::vector<float> &Textures) {
 		auto const frame{Axis.at(Station)};
@@ -1642,7 +1642,7 @@ std::vector<TTrack *> road_node::release_lanes()
 	{
 		tracks.clear();
 	}
-	released.erase(std::remove(released.begin(), released.end(), nullptr), released.end());
+	std::erase(released, nullptr);
 	return released;
 }
 
@@ -2064,7 +2064,7 @@ std::vector<scene::shape_node> road_node::create_shapes() const
 			if (side == 0)
 			{
 				// the loft takes the corners left to right
-				std::reverse(Profile.begin(), Profile.end());
+				std::ranges::reverse(Profile);
 			}
 			loft(vertices(Material, lighting_data{}), axis, Profile, 0.0, length, finer(step), texturelength, road);
 		};
@@ -2568,12 +2568,11 @@ void owned_shapes::hide()
 	}
 	// our shapes are told from the others by their geometry. the renderer reclaims the chunks once they're no longer drawn
 	auto &shapes{m_section->m_shapes};
-	shapes.erase(std::remove_if(shapes.begin(), shapes.end(),
+	std::erase_if(shapes,
 	                            [this](scene::shape_node const &Shape) {
 		                            auto const handle{Shape.data().geometry};
-		                            return std::any_of(m_geometry.begin(), m_geometry.end(), [&handle](gfx::geometry_handle const &Own) { return Own.bank == handle.bank && Own.chunk == handle.chunk; });
-	                            }),
-	             shapes.end());
+		                            return std::ranges::any_of(m_geometry, [&handle](gfx::geometry_handle const &Own) { return Own.bank == handle.bank && Own.chunk == handle.chunk; });
+	                            });
 	m_geometry.clear();
 	m_section = nullptr;
 }
@@ -2650,7 +2649,7 @@ void junction_node::state::normalize()
 		surface = "none";
 	}
 	static std::array<std::string, 7> const environments{"flat", "mountains", "mountain", "canyon", "tunnel", "bridge", "bank"};
-	if (std::find(environments.begin(), environments.end(), environment) == environments.end())
+	if (std::ranges::find(environments, environment) == environments.end())
 	{
 		environment = "flat";
 	}
@@ -2682,7 +2681,7 @@ std::vector<std::size_t> junction_node::state::arm_order() const
 		order[idx] = idx;
 	}
 	// the order goes from the z axis towards the x axis, which makes triangles spanned from the centre face up
-	std::sort(order.begin(), order.end(), [this](std::size_t const Left, std::size_t const Right) { return std::atan2(arms[Left].direction.x, arms[Left].direction.y) < std::atan2(arms[Right].direction.x, arms[Right].direction.y); });
+	std::ranges::sort(order, [this](std::size_t const Left, std::size_t const Right) { return std::atan2(arms[Left].direction.x, arms[Left].direction.y) < std::atan2(arms[Right].direction.x, arms[Right].direction.y); });
 	return order;
 }
 
@@ -3144,7 +3143,7 @@ void junction_node::create_links()
 			}
 			exits.emplace_back( other, turn_angle(heading, arms[other].direction), way::straight, nullptr );
 		}
-		std::sort(exits.begin(), exits.end(), [](exit_data const &Left, exit_data const &Right) { return Left.turn > Right.turn; });
+		std::ranges::sort(exits, [](exit_data const &Left, exit_data const &Right) { return Left.turn > Right.turn; });
 		if (exits.size() == 3)
 		{
 			exits[0].kind = way::left;
@@ -3220,7 +3219,7 @@ void junction_node::create_links()
 					exit.track = candidates.back();
 				}
 			}
-			ways.erase(std::remove_if(ways.begin(), ways.end(), [](exit_data const &Exit) { return Exit.track == nullptr; }), ways.end());
+			std::erase_if(ways, [](exit_data const &Exit) { return Exit.track == nullptr; });
 			if (ways.empty())
 			{
 				continue;
@@ -3495,7 +3494,7 @@ std::vector<TTrack *> junction_node::release_links()
 		}
 		auto &events{gate.entry->m_events2};
 		auto const *order{static_cast<basic_event const *>(gate.order)};
-		events.erase(std::remove_if(events.begin(), events.end(), [order](std::pair<std::string, basic_event *> const &Entry) { return Entry.second == order; }), events.end());
+		std::erase_if(events, [order](std::pair<std::string, basic_event *> const &Entry) { return Entry.second == order; });
 	}
 	for (auto *order : m_orders)
 	{
@@ -3676,7 +3675,7 @@ void junction_node::update(double const Deltatime)
 	{
 		order[index] = index;
 	}
-	std::stable_sort(order.begin(), order.end(), [&](std::size_t const Left, std::size_t const Right) {
+	std::ranges::stable_sort(order, [&](std::size_t const Left, std::size_t const Right) {
 		return rank(m_gates[Left]) != rank(m_gates[Right]) ? rank(m_gates[Left]) > rank(m_gates[Right]) : m_gates[Left].waited > m_gates[Right].waited;
 	});
 	for (auto const index : order)
@@ -3761,7 +3760,7 @@ void junction_node::update(double const Deltatime)
 // true if there's a vehicle on any path of the junction
 bool junction_node::occupied() const
 {
-	return std::any_of(m_links.begin(), m_links.end(), [](TTrack const *Track) { return Track != nullptr && false == Track->Dynamics.empty(); });
+	return std::ranges::any_of(m_links, [](TTrack const *Track) { return Track != nullptr && false == Track->Dynamics.empty(); });
 }
 
 // geometry of a junction of two roads: a stretch of road, on which the lanes of one are led to the lanes of the other
