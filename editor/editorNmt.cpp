@@ -264,7 +264,7 @@ editor_nmt::editor_nmt() = default;
 editor_nmt::~editor_nmt()
 {
 	{
-		std::lock_guard<std::mutex> lock{m_mutex};
+		std::scoped_lock lock{m_mutex};
 		m_stop = true;
 		m_queue.clear();
 	}
@@ -281,7 +281,7 @@ bool editor_nmt::can_download()
 
 void editor_nmt::place(double const North, double const East)
 {
-	std::lock_guard<std::mutex> lock{m_mutex};
+	std::scoped_lock lock{m_mutex};
 	m_north = North;
 	m_east = East;
 	// which system a sheet is in is told by where it lands against the scenery
@@ -297,7 +297,7 @@ void editor_nmt::place(double const North, double const East)
 void editor_nmt::local(std::string const &Folder, double const Correction)
 {
 	{
-		std::lock_guard<std::mutex> lock{m_mutex};
+		std::scoped_lock lock{m_mutex};
 		if (Folder == m_folder && Correction == m_correction)
 			return;
 		m_folder = Folder;
@@ -310,13 +310,13 @@ void editor_nmt::local(std::string const &Folder, double const Correction)
 		m_queued.clear();
 		m_squares.clear();
 	}
-	std::lock_guard<std::mutex> lock{m_sheetmutex};
+	std::scoped_lock lock{m_sheetmutex};
 	m_sheetheights.clear();
 }
 
 std::string editor_nmt::local_status() const
 {
-	std::lock_guard<std::mutex> lock{m_mutex};
+	std::scoped_lock lock{m_mutex};
 	return m_localstatus;
 }
 
@@ -442,7 +442,7 @@ void editor_nmt::index_sheets()
 
 std::shared_ptr<std::vector<float> const> editor_nmt::sheet_heights(sheet const &Sheet)
 {
-	std::lock_guard<std::mutex> lock{m_sheetmutex};
+	std::scoped_lock lock{m_sheetmutex};
 	for (auto it{m_sheetheights.begin()}; it != m_sheetheights.end(); ++it)
 		if (it->first == Sheet.file)
 		{
@@ -487,7 +487,7 @@ std::shared_ptr<editor_nmt::square> editor_nmt::fetch_local(key const &Key, bool
 	std::vector<sheet> sheets;
 	double correction;
 	{
-		std::lock_guard<std::mutex> lock{m_mutex};
+		std::scoped_lock lock{m_mutex};
 		correction = m_correction;
 		auto const low_east{Key.first * square_size - border}, low_north{Key.second * square_size - border};
 		auto const high_east{low_east + square_size + 2 * border}, high_north{low_north + square_size + 2 * border};
@@ -565,7 +565,7 @@ std::shared_ptr<editor_nmt::square> editor_nmt::fetch_local(key const &Key, bool
 
 bool editor_nmt::placed() const
 {
-	std::lock_guard<std::mutex> lock{m_mutex};
+	std::scoped_lock lock{m_mutex};
 	return m_north != 0.0 || m_east != 0.0;
 }
 
@@ -579,7 +579,7 @@ bool editor_nmt::height(double const X, double const Z, double &Height) const
 	std::shared_ptr<square const> found;
 	double east, north;
 	{
-		std::lock_guard<std::mutex> lock{m_mutex};
+		std::scoped_lock lock{m_mutex};
 		east = m_east - X;
 		north = m_north + Z;
 		auto const it{m_squares.find(key_of(east, north))};
@@ -617,7 +617,7 @@ bool editor_nmt::request(glm::dvec2 const &Min, glm::dvec2 const &Max)
 	std::vector<key> wanted;
 	bool all{true};
 	{
-		std::lock_guard<std::mutex> lock{m_mutex};
+		std::scoped_lock lock{m_mutex};
 		auto const low{key_of(m_east - Max.x, m_north + Min.y)};
 		auto const high{key_of(m_east - Min.x, m_north + Max.y)};
 		auto const middle{key_of(m_east - 0.5 * (Min.x + Max.x), m_north + 0.5 * (Min.y + Max.y))};
@@ -672,7 +672,7 @@ void editor_nmt::prefetch(std::vector<glm::dvec2> const &Polygon)
 		for (auto const &square : geometry::squares_in(Polygon, square_size))
 			keys.emplace_back(square);
 	{
-		std::lock_guard<std::mutex> lock{m_mutex};
+		std::scoped_lock lock{m_mutex};
 		m_prefetch = std::move(keys);
 		m_prefetch_next = 0;
 		m_prefetch_again.clear();
@@ -688,7 +688,7 @@ void editor_nmt::prefetch(std::vector<glm::dvec2> const &Polygon)
 void editor_nmt::prefetch_paused(bool const Paused)
 {
 	{
-		std::lock_guard<std::mutex> lock{m_mutex};
+		std::scoped_lock lock{m_mutex};
 		m_prefetch_paused = Paused;
 	}
 	m_wake.notify_all();
@@ -696,19 +696,19 @@ void editor_nmt::prefetch_paused(bool const Paused)
 
 editor_nmt::prefetch_state editor_nmt::prefetched() const
 {
-	std::lock_guard<std::mutex> lock{m_mutex};
+	std::scoped_lock lock{m_mutex};
 	return {static_cast<int>(m_prefetch_cached.size()), static_cast<int>(m_prefetch.size()), static_cast<int>(m_prefetch_failed.size())};
 }
 
 std::size_t editor_nmt::waiting() const
 {
-	std::lock_guard<std::mutex> lock{m_mutex};
+	std::scoped_lock lock{m_mutex};
 	return m_queued.size();
 }
 
 bool editor_nmt::retrying(glm::dvec2 const &Min, glm::dvec2 const &Max) const
 {
-	std::lock_guard<std::mutex> lock{m_mutex};
+	std::scoped_lock lock{m_mutex};
 	auto const low{key_of(m_east - Max.x, m_north + Min.y)};
 	auto const high{key_of(m_east - Min.x, m_north + Max.y)};
 	for (auto e = low.first; e <= high.first; ++e)
@@ -720,13 +720,13 @@ bool editor_nmt::retrying(glm::dvec2 const &Min, glm::dvec2 const &Max) const
 
 void editor_nmt::retry()
 {
-	std::lock_guard<std::mutex> lock{m_mutex};
+	std::scoped_lock lock{m_mutex};
 	std::erase_if(m_squares, [](auto const &Square) { return Square.second->failed && false == Square.second->outside; });
 }
 
 void editor_nmt::cancel()
 {
-	std::lock_guard<std::mutex> lock{m_mutex};
+	std::scoped_lock lock{m_mutex};
 	for (auto const &square : m_queue)
 		m_queued.erase(square);
 	m_queue.clear();
@@ -734,7 +734,7 @@ void editor_nmt::cancel()
 
 std::string editor_nmt::error(bool *Again) const
 {
-	std::lock_guard<std::mutex> lock{m_mutex};
+	std::scoped_lock lock{m_mutex};
 	std::string result;
 	bool outside{false};
 	if (Again != nullptr)
@@ -756,7 +756,7 @@ std::string editor_nmt::error(bool *Again) const
 
 void editor_nmt::clear()
 {
-	std::lock_guard<std::mutex> lock{m_mutex};
+	std::scoped_lock lock{m_mutex};
 	m_queue.clear();
 	m_queued.clear();
 	m_squares.clear();
@@ -801,7 +801,7 @@ void editor_nmt::work()
 			std::string error;
 			bool yielded{false};
 			auto const ok{fs::exists(file_of(square), fault) || false == fetch(square, error, &yielded)->failed};
-			std::lock_guard<std::mutex> lock{m_mutex};
+			std::scoped_lock lock{m_mutex};
 			if (generation != m_prefetch_generation)
 				continue;
 			if (yielded)
@@ -820,7 +820,7 @@ void editor_nmt::work()
 			});
 		}
 		{
-			std::lock_guard<std::mutex> lock{m_mutex};
+			std::scoped_lock lock{m_mutex};
 			if (false == m_queued.contains(square))
 				continue; // cleared meanwhile
 			m_queued.erase(square);
@@ -833,7 +833,7 @@ std::shared_ptr<editor_nmt::square const> editor_nmt::fetch(key const &Key, std:
 {
 	bool folder;
 	{
-		std::lock_guard<std::mutex> lock{m_mutex};
+		std::scoped_lock lock{m_mutex};
 		folder = false == m_sheets.empty();
 	}
 	if (false == folder)
@@ -909,7 +909,7 @@ std::shared_ptr<editor_nmt::square const> editor_nmt::fetch_service(key const &K
 	};
 	std::string coverage;
 	{
-		std::lock_guard<std::mutex> lock{m_mutex};
+		std::scoped_lock lock{m_mutex};
 		coverage = m_coverage;
 	}
 	if (coverage.empty())
@@ -919,7 +919,7 @@ std::shared_ptr<editor_nmt::square const> editor_nmt::fetch_service(key const &K
 		if (client.get(std::string{service} + "?SERVICE=WCS&VERSION=1.0.0&REQUEST=GetCapabilities", capabilities, unused, stop))
 		{
 			coverage = coverage_of(std::string(capabilities.begin(), capabilities.end()));
-			std::lock_guard<std::mutex> lock{m_mutex};
+			std::scoped_lock lock{m_mutex};
 			m_coverage = coverage;
 		}
 		else
