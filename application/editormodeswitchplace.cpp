@@ -1404,25 +1404,25 @@ bool editor_mode::plan_double_slip(editor_track::straight const &Line, glm::dvec
 		auto const first{Line.direction};
 		auto const direction{turned(first, static_cast<double>(Side) * angle)};
 		auto const alongfirst{std::clamp(glm::dot(plan_of(Point) - plan_of(Line.start), first), 0.0, Line.length)};
-		auto const crossing{plan_of(Line.start) + first * alongfirst};
+		auto const crossingPoint{plan_of(Line.start) + first * alongfirst};
 		if (false == shaped(angle, std::min(alongfirst, Line.length - alongfirst) - 0.5))
 			return false;
 		Plan.problem.clear();
 		auto const half{Plan.half};
 		auto const height = [&](double const Along) { return Line.start.y + Line.grade * Along; };
 		auto const at = [&](glm::dvec2 const &Planar, double const Height) { return glm::dvec3{Planar.x, Height, Planar.y}; };
-		Plan.crossing = crossing;
+		Plan.crossing = crossingPoint;
 		Plan.first = first;
 		Plan.direction = direction;
 		Plan.angle = angle;
 		Plan.alongfirst = alongfirst;
-		Plan.points = {at(crossing - first * half, height(alongfirst - half)), at(crossing + first * half, height(alongfirst + half)), at(crossing - direction * half, height(alongfirst - half * std::cos(angle))),
-		               at(crossing + direction * half, height(alongfirst + half * std::cos(angle)))};
+		Plan.points = {at(crossingPoint - first * half, height(alongfirst - half)), at(crossingPoint + first * half, height(alongfirst + half)), at(crossingPoint - direction * half, height(alongfirst - half * std::cos(angle))),
+		               at(crossingPoint + direction * half, height(alongfirst + half * std::cos(angle)))};
 		// the straights of both tracks out to the joints of the template, past the frogs of the diamond, as far as the line has room
 		auto const reach{std::max(half, std::min(Shape.a, std::min(alongfirst, Line.length - alongfirst) - 0.5))};
 		Plan.reach = reach;
-		Plan.ends = {at(crossing - first * reach, height(alongfirst - reach)), at(crossing + first * reach, height(alongfirst + reach)), at(crossing - direction * reach, height(alongfirst - reach * std::cos(angle))),
-		             at(crossing + direction * reach, height(alongfirst + reach * std::cos(angle)))};
+		Plan.ends = {at(crossingPoint - first * reach, height(alongfirst - reach)), at(crossingPoint + first * reach, height(alongfirst + reach)), at(crossingPoint - direction * reach, height(alongfirst - reach * std::cos(angle))),
+		             at(crossingPoint + direction * reach, height(alongfirst + reach * std::cos(angle)))};
 		return true;
 	}
 	if (nearest->eType != tt_Normal)

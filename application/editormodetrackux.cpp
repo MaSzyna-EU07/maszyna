@@ -1307,14 +1307,14 @@ void editor_mode::draw_track_intent() const
 		auto const velocity{editor_track::velocity(*track)};
 		details += velocity > 0.0 ? format("   V %.0f km/h", velocity) : std::string{};
 		double nearest{std::numeric_limits<double>::max()};
-		double at{0.0};
+		double bestAt{0.0};
 		for (int k = 0; k <= 64; ++k)
 			if (auto const distance{geometry::plan_distance(curve.point(k / 64.0), m_hover.point)}; distance < nearest)
 			{
 				nearest = distance;
-				at = k / 64.0;
+				bestAt = k / 64.0;
 			}
-		auto const tangent{curve.first(at)};
+		auto const tangent{curve.first(bestAt)};
 		if (auto const run{glm::length(plan_of(tangent))}; run > 1e-9)
 			details += "\n" + format(STR_C("grade %+.1f per mille"), tangent.y / run * 1000.0);
 		auto const roll{std::max(std::abs(path.rolls[0]), std::abs(path.rolls[1]))};

@@ -685,9 +685,9 @@ void ui::handle_map_object_click(ui_panel &parent, std::shared_ptr<map::map_obje
 	{
 		parent.register_popup(std::make_unique<obstacle_remove_window>(parent, std::move(obstacle)));
 	}
-	else if (auto obstacle = std::dynamic_pointer_cast<map::vehicle>(obj))
+	else if (auto blocking = std::dynamic_pointer_cast<map::vehicle>(obj))
 	{
-		parent.register_popup(std::make_unique<vehicle_click_window>(parent, std::move(obstacle)));
+		parent.register_popup(std::make_unique<vehicle_click_window>(parent, std::move(blocking)));
 	}
 }
 

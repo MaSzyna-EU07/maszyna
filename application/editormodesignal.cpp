@@ -757,9 +757,9 @@ std::string editor_mode::signal_intent_label(signal_template const &Template, si
 		return STR(kOtherPath);
 	if (Template.read.empty())
 		return format(STR_C("Click: %s %s (%s)%s, the train doesn't read it"), STR(kKindLabels[kind_index(Template.kind)]).c_str(), name.c_str(), variant.c_str(), where.c_str()) + "\n" + STR("Drag along: the trains it faces run the way of the drag");
-	auto const event{editor_includes::substitute(Template.read, {name})};
+	auto const substituted{editor_includes::substitute(Template.read, {name})};
 	auto const path{name_of(*Spot.reader)};
-	return format(STR_C("Click: %s %s (%s)%s, read by %s %s of %s"), STR(kKindLabels[kind_index(Template.kind)]).c_str(), name.c_str(), variant.c_str(), where.c_str(), editor_track::event_keyword(Spot.reader_list), event.c_str(), path.c_str()) + "\n" + STR("Drag along: the trains it faces run the way of the drag");
+	return format(STR_C("Click: %s %s (%s)%s, read by %s %s of %s"), STR(kKindLabels[kind_index(Template.kind)]).c_str(), name.c_str(), variant.c_str(), where.c_str(), editor_track::event_keyword(Spot.reader_list), substituted.c_str(), path.c_str()) + "\n" + STR("Drag along: the trains it faces run the way of the drag");
 }
 
 void editor_mode::signal_refresh(bool const Force)
@@ -2066,8 +2066,8 @@ void editor_mode::signal_detach_events(std::string const &Read, std::vector<std:
 			continue;
 		bool carries{false};
 		for (int list = 0; list < 6 && false == carries; ++list)
-			for (auto const &event : editor_track::events(*track, list))
-				carries = carries || ToLower(event.first) == name;
+			for (auto const &carriedEvent : editor_track::events(*track, list))
+				carries = carries || ToLower(carriedEvent.first) == name;
 		if (false == carries)
 			continue;
 		if (std::ranges::none_of(States, [&](auto const &State) { return State.first == track; }))

@@ -1732,8 +1732,8 @@ bool editor_mode::lay_line(std::vector<glm::dvec3> const &Points, std::vector<la
 					{
 						// the circle through the last three points
 						auto const before{fitted_points[count - 2] - fitted_points[count - 3]};
-						auto const turn{std::abs(cross(before, chord))};
-						auto const circle{turn > 1e-12 ? glm::length(before) * glm::length(chord) * glm::length(before + chord) / (2.0 * turn) : std::numeric_limits<double>::max()};
+						auto const turnCross{std::abs(cross(before, chord))};
+						auto const circle{turnCross > 1e-12 ? glm::length(before) * glm::length(chord) * glm::length(before + chord) / (2.0 * turnCross) : std::numeric_limits<double>::max()};
 						if (circle < kFlatter * end_radius(fit->vertices.back()))
 							return std::nullopt;
 					}

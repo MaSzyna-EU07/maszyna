@@ -1875,10 +1875,10 @@ void render_audio_device_settings() {
     changed |= name_combo( "Limiter###audiolimiter", Global.AudioLimiter,
         [] { return std::vector<std::string>{ "on", "off" }; }, "Automatic", "auto" );
 
-    auto frequency { Global.AudioFrequency > 0 ? std::to_string( Global.AudioFrequency ) : std::string{} };
-    if( name_combo( "Mixing rate###audiofrequency", frequency,
+    auto mixingRate { Global.AudioFrequency > 0 ? std::to_string( Global.AudioFrequency ) : std::string{} };
+    if( name_combo( "Mixing rate###audiofrequency", mixingRate,
             [] { return std::vector<std::string>{ "22050", "32000", "44100", "48000", "96000" }; }, "Device's", "" ) ) {
-        Global.AudioFrequency = ( frequency.empty() ? 0 : std::stoi( frequency ) );
+        Global.AudioFrequency = ( mixingRate.empty() ? 0 : std::stoi( mixingRate ) );
         changed = true;
     }
 

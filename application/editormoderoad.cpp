@@ -1286,17 +1286,17 @@ bool editor_mode::road_joint_on_screen(glm::dvec3 &Joint) const
 	auto best_range{std::numeric_limits<double>::max()};
 	bool found{false};
 	editor_road::each_joint([&](glm::dvec3 const &Point) {
-		auto const range{glm::distance(Point, camera)};
+		auto const cameraDistance{glm::distance(Point, camera)};
 		ImVec2 screen;
-		if (range > reach || false == projection.project(Point, screen))
+		if (cameraDistance > reach || false == projection.project(Point, screen))
 			return;
 		auto const dx{screen.x - mouse.x};
 		auto const dy{screen.y - mouse.y};
 		auto const pixels{static_cast<int>(std::sqrt(dx * dx + dy * dy))};
-		if (pixels > 12 || pixels > best_pixels || (pixels == best_pixels && range >= best_range))
+		if (pixels > 12 || pixels > best_pixels || (pixels == best_pixels && cameraDistance >= best_range))
 			return;
 		best_pixels = pixels;
-		best_range = range;
+		best_range = cameraDistance;
 		Joint = Point;
 		found = true;
 	});
@@ -3140,9 +3140,9 @@ void editor_mode::draw_road_overlay() const
 	glm::dvec3 const camera{Global.pCamera.Pos};
 	// pieces of a line needed to draw a path: one for a straight, more the longer a bend is and the nearer it is
 	auto const pieces = [&camera](segment_data const &Path, glm::dvec3 const &Location) {
-		auto const range{glm::distance(Location, camera)};
+		auto const locationDistance{glm::distance(Location, camera)};
 		auto const length{glm::distance(Path.points[segment_data::point::start], Path.points[segment_data::point::end])};
-		return std::clamp(static_cast<int>(length / (range < 100.0 ? 3.0 : range < 300.0 ? 8.0 : 20.0)), 2, 12);
+		return std::clamp(static_cast<int>(length / (locationDistance < 100.0 ? 3.0 : locationDistance < 300.0 ? 8.0 : 20.0)), 2, 12);
 	};
 	auto const drawpath = [&](segment_data const &Path, ImU32 const Color, float const Thickness, int const Samples) {
 		auto previous{path_point(Path, 0.0)};
@@ -3162,8 +3162,8 @@ void editor_mode::draw_road_overlay() const
 		{
 			if (road == nullptr || road->m_editorremoved)
 				continue;
-			auto const range{glm::distance(road->location(), camera)};
-			if (range > kLaneRange + 0.5 * glm::distance(road->definition().axis.points[segment_data::point::start], road->definition().axis.points[segment_data::point::end]))
+			auto const roadDistance{glm::distance(road->location(), camera)};
+			if (roadDistance > kLaneRange + 0.5 * glm::distance(road->definition().axis.points[segment_data::point::start], road->definition().axis.points[segment_data::point::end]))
 				continue;
 			if (false == projection.room(drawlist))
 				break;
@@ -3179,7 +3179,7 @@ void editor_mode::draw_road_overlay() const
 				auto const &path{track->m_paths.front()};
 				auto const color{lane >= against ? kForwardColor : kBackwardColor};
 				drawpath(path, color, 2.0f, is_curved(path) ? pieces(path, road->location()) : 1);
-				if (range > 300.0 || road->definition().changing())
+				if (roadDistance > 300.0 || road->definition().changing())
 					continue;
 				auto const middle{path_point(path, 0.5)};
 				auto direction{path_point(path, 0.52) - middle};
@@ -3193,7 +3193,7 @@ void editor_mode::draw_road_overlay() const
 			}
 			for (auto const *turn : road->turns())
 			{
-				if (turn != nullptr && false == turn->m_paths.empty() && range < 300.0)
+				if (turn != nullptr && false == turn->m_paths.empty() && roadDistance < 300.0)
 					drawpath(turn->m_paths.front(), kTurnColor, 1.5f, 8);
 			}
 			// ways from the lanes at one end to the lanes at the other
@@ -3258,11 +3258,11 @@ void editor_mode::draw_road_overlay() const
 
 	// a circle lying on the ground
 	auto const drawring = [&](glm::dvec3 const &Centre, double const Radius, ImU32 const Color) {
-		int const pieces{24};
+		int const segmentCount{24};
 		glm::dvec3 previous{Centre + glm::dvec3{Radius, 0.0, 0.0}};
-		for (int i = 1; i <= pieces; ++i)
+		for (int i = 1; i <= segmentCount; ++i)
 		{
-			auto const angle{kFullTurn * i / pieces};
+			auto const angle{kFullTurn * i / segmentCount};
 			glm::dvec3 const next{Centre + glm::dvec3{Radius * std::cos(angle), 0.0, Radius * std::sin(angle)}};
 			projection.line(drawlist, previous, next, Color, 2.0f);
 			previous = next;

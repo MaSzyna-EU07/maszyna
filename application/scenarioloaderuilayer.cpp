@@ -273,8 +273,8 @@ void scenarioloader_ui::render_()
 		for (int i = 0; i < m_trivia.size(); i++)
 		{
 			const std::string &line = m_trivia[i];
-			ImVec2 text_size = ImGui::CalcTextSize(line.c_str());
-			ImVec2 text_pos(block_left + (max_width - text_size.x) * 0.5f, block_top + header_size.y + header_gap + static_cast<float>(i) * line_spacing);
+			ImVec2 lineSize = ImGui::CalcTextSize(line.c_str());
+			ImVec2 text_pos(block_left + (max_width - lineSize.x) * 0.5f, block_top + header_size.y + header_gap + static_cast<float>(i) * line_spacing);
 			draw_list->AddText(text_pos, IM_COL32_WHITE, line.c_str());
 		}
 	}
@@ -283,8 +283,8 @@ void scenarioloader_ui::render_()
 	// Draw only if defined
 	if (!sceneryName.empty())
 	{
-		ImVec2 text_size = ImGui::CalcTextSize(sceneryName.c_str());
-		auto text_pos = ImVec2(screen_size.x - 16 * scale - text_size.x, 16 * scale);
+		ImVec2 nameSize = ImGui::CalcTextSize(sceneryName.c_str());
+		auto text_pos = ImVec2(screen_size.x - 16 * scale - nameSize.x, 16 * scale);
 		draw_list->AddText(text_pos, IM_COL32_WHITE, sceneryName.c_str());
 	}
 
