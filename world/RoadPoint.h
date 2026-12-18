@@ -64,10 +64,7 @@ class roadpoint_node : public scene::basic_node
 		int load{0};
 		std::string loadtype;
 
-		bool operator==(vehicle_data const &Other) const
-		{
-			return folder == Other.folder && skin == Other.skin && type == Other.type && load == Other.load && loadtype == Other.loadtype;
-		}
+		bool operator==(vehicle_data const &Other) const = default;
 	};
 	struct state
 	{
