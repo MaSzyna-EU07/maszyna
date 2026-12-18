@@ -450,18 +450,19 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	// acceleration structures of the frame; a draw noted, with the state of the walk
 	bool raytracing_wanted(viewport_config const &Viewport) const;
 	void render_ray_scene(viewport_config &Viewport);
-	// the walk of the scenery noted for the rays, by the main renderer or by a walker (gfx.vulkan.parallelpasses) at the same time as
-	// the colour pass; with a walker the structures are built once the walkers are joined (finish_ray_scene()), recorded to the stream
-	// spliced where they'd have been, which the frame drops undone when it didn't get to its end
+	// the walk of the scenery noted for the rays and the build of its structures, by the main renderer or by a walker
+	// (gfx.vulkan.parallelpasses) at the same time as the colour pass, recorded to the stream spliced where they'd have been; a build
+	// which doesn't reach the gpu (the walker failed, the frame didn't get to its end) is dropped
 	void walk_ray_scene();
 	void build_ray_scene(vk14::command_stream &Commands, std::uint64_t const Value);
-	void finish_ray_scene();
 	void drop_ray_scene();
 	void gather_ray_draw(gfx::geometry_handle const &Geometry);
 	std::vector<std::unique_ptr<vk14::command_stream>> m_rtbuildstreams; // one for each of the frames in flight
 	vk14::command_stream *m_rtbuild{nullptr};
 	std::uint64_t m_rtbuildvalue{0};
-	double m_rtwalklast{0.0}; // of a walker: the time of its walk
+	// the time of the last walk and build, which the main renderer averages
+	double m_rtwalklast{0.0};
+	double m_rtbuildlast{0.0};
 	bool m_rtgather{false};
 	bool m_raytracingon{true}; // switched off in the debug window
 	bool m_rtfoliage{true}; // the alpha tested geometry in the traced reflections, switched off in the debug window
@@ -542,7 +543,7 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	// scene drawn before the colour), the parameters of the pass set for them, the finished image of the frame (before the motion
 	// blur) copied to the history with its mipmaps; the matrices and the state, begun for the frame and set up for its colour pass
 	bool ssr_wanted(viewport_config const &Viewport) const;
-	void setup_screen_reflections(std::size_t const Viewport, bool const Temporal);
+	void setup_screen_reflections(std::size_t const Viewport, bool const Temporal, bool const Raytracing);
 	void store_ssr_history(std::size_t const Viewport, vk14::image &Source);
 	gfx::screen_reflections m_ssr;
 	bool m_ssrframe{false};

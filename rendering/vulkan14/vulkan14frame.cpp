@@ -1291,7 +1291,8 @@ void vulkan14_renderer::render_scene()
 	}
 	// the passes given to the walkers are done before the frame goes on (they were walked at the same time as the viewports)
 	join_walks();
-	finish_ray_scene();
+	// the build of the walker goes to the gpu with the frame
+	m_rtbuild = nullptr;
 	m_helpedgroups = ctx.helped.exchange(0);
 	m_current_viewport = (m_viewports.empty() ? nullptr : &m_viewports.front());
 }
@@ -1841,8 +1842,10 @@ void vulkan14_renderer::render_viewport(std::size_t const Index)
 		// the probe of the cab, which reads the map of the cab lamp
 		render_cab_probe();
 	}
-	// the scenery around the camera the reflections are traced through, before the passes which trace them
-	if (auto const raytracing{raytracing_wanted(vp)}; raytracing)
+	// the scenery around the camera the reflections are traced through, before the passes which trace them. whether they are is
+	// told once: the structures may be built by a walker from here on
+	auto const raytracing{raytracing_wanted(vp)};
+	if (raytracing)
 	{
 		render_ray_scene(vp);
 	}
@@ -1976,7 +1979,7 @@ void vulkan14_renderer::render_viewport(std::size_t const Index)
 		}
 		if (reflections)
 		{
-			setup_screen_reflections(Index, taa);
+			setup_screen_reflections(Index, taa, raytracing);
 		}
 		if (m_aolighting)
 		{
@@ -2296,13 +2299,13 @@ bool vulkan14_renderer::ssr_wanted(viewport_config const &Viewport) const
 	return (projection[2][3] != 0.f) && (projection[2][2] == 0.f) && (projection[3][2] > 0.f);
 }
 
-void vulkan14_renderer::setup_screen_reflections(std::size_t const Index, bool const Temporal)
+void vulkan14_renderer::setup_screen_reflections(std::size_t const Index, bool const Temporal, bool const Raytracing)
 {
 	if (auto const &targets{m_context->scene.targets[Index]}; (false == bool(targets.scene_depth)) || (false == bool(targets.ssr_history)))
 	{
 		return;
 	}
-	m_ssr.setup(scene_ubs, gfx::screen_reflections::steps(Global.gfx_ssr), raytracing_wanted(m_viewports[Index]), Global.gfx_raytracing_range, Temporal);
+	m_ssr.setup(scene_ubs, gfx::screen_reflections::steps(Global.gfx_ssr), Raytracing, Global.gfx_raytracing_range, Temporal);
 	upload_scene_block();
 	m_ssractive = true;
 }
@@ -2345,7 +2348,7 @@ void vulkan14_renderer::render_ray_scene(viewport_config &Viewport)
 	auto const walker{walks_wanted()};
 	if (walker)
 	{
-		// the walk goes to a walker; the build is recorded here once it's done
+		// the walk and the build go to a walker, the build recorded to a stream spliced here
 		if (m_rtbuildstreams.size() < ctx.frames.size())
 		{
 			m_rtbuildstreams.resize(ctx.frames.size());
@@ -2358,10 +2361,12 @@ void vulkan14_renderer::render_ray_scene(viewport_config &Viewport)
 		// the stream of the frame which used it last was recorded into its command buffers before the slot of the frame came back
 		stream->clear();
 		fork_walk(
-		    [terrain = m_rtterrain, cabvehicle](vulkan14_renderer &Walker) {
+		    [terrain = m_rtterrain, cabvehicle, build = stream.get(), value](vulkan14_renderer &Walker) {
 			    Walker.m_rtterrain = terrain;
 			    Walker.m_shadowskipvehicle = cabvehicle;
 			    Walker.walk_ray_scene();
+			    Walker.build_ray_scene(*build, value);
+			    build->finish();
 		    },
 		    walk_kind::raytracing);
 		ctx.passes.begin_pass("ray tracing scene");
@@ -2374,7 +2379,6 @@ void vulkan14_renderer::render_ray_scene(viewport_config &Viewport)
 	{
 		m_shadowskipvehicle = cabvehicle;
 		walk_ray_scene();
-		m_rtwalkms += (m_rtwalklast - m_rtwalkms) * 0.05;
 	}
 	m_shadowskipvehicle = skipvehicle;
 	m_renderpass = colourpass;
@@ -2384,6 +2388,8 @@ void vulkan14_renderer::render_ray_scene(viewport_config &Viewport)
 		ctx.passes.begin_pass("ray tracing scene");
 		build_ray_scene(*m_commands, value);
 		ctx.passes.end_pass();
+		m_rtwalkms += (m_rtwalklast - m_rtwalkms) * 0.05;
+		m_rtbuildms += (m_rtbuildlast - m_rtbuildms) * 0.05;
 	}
 }
 
@@ -2404,35 +2410,28 @@ void vulkan14_renderer::walk_ray_scene()
 	m_rtwalklast = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - walkstart).count();
 }
 
+// the structures of the draws noted. the ray tracing is used by one thread at a time: the main one, or the walker given its walk while
+// the main thread doesn't touch it
 void vulkan14_renderer::build_ray_scene(vk14::command_stream &Commands, std::uint64_t const Value)
 {
 	auto &ctx{*m_context};
 	auto const buildstart{std::chrono::steady_clock::now()};
 	ctx.scene.raytracing->build(&Commands, ctx.slot, Value, m_framestamp, m_rtdraws, ctx.images);
-	m_rtbuildms += (std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - buildstart).count() - m_rtbuildms) * 0.05;
+	m_rtbuildlast = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - buildstart).count();
 }
 
-// the structures of the draws the walker noted (join_walks() took them over), built into the stream spliced for them
-void vulkan14_renderer::finish_ray_scene()
-{
-	if (m_rtbuild == nullptr)
-	{
-		return;
-	}
-	build_ray_scene(*m_rtbuild, m_rtbuildvalue);
-	m_rtbuild->finish();
-	m_rtbuild = nullptr;
-}
-
-// the frame of the walk didn't get to its end: nothing is built for it (its structures would be taken for built ones by the next frames)
+// the build of a walker which failed, or of a frame which didn't get to its end, never reaches the gpu: the stream is emptied, and the
+// bottom level structures go, as one made for it would be taken for a built one by the next frames
 void vulkan14_renderer::drop_ray_scene()
 {
 	if (m_rtbuild == nullptr)
 	{
 		return;
 	}
+	m_rtbuild->clear();
 	m_rtbuild->finish();
 	m_rtbuild = nullptr;
+	m_context->scene.raytracing->clear(m_rtbuildvalue);
 }
 
 // a draw of the walk noted for the ray tracing: the chunk with its data on the gpu, the transform, the texture and the colour of the
