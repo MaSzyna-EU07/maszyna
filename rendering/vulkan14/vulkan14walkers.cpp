@@ -266,6 +266,19 @@ void vulkan14_renderer::join_walks()
 		case walk_kind::headlight:
 			headlightdraws += drawcalls;
 			break;
+		case walk_kind::raytracing:
+			// the draws noted for the rays, built by finish_ray_scene()
+			m_rtdraws.swap(walker.m_rtdraws);
+			if (walker.m_walkfailed)
+			{
+				m_rtdraws.clear();
+			}
+			m_rtwalkms += (walker.m_rtwalklast - m_rtwalkms) * 0.05;
+			// the sleepers its walk put off, worked out with those of the colour pass (Release_Deferred()), ahead of them as when the
+			// main thread walked it before the colour pass
+			m_deferredprefetch.insert(m_deferredprefetch.begin(), walker.m_deferredprefetch.begin(), walker.m_deferredprefetch.end());
+			walker.m_deferredprefetch.clear();
+			break;
 		default:
 			break;
 		}

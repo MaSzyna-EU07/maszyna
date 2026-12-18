@@ -647,6 +647,7 @@ bool vulkan14_renderer::Render()
 	auto &frame{ctx.frames[slot]};
 	// the walkers of a frame which didn't get to its end
 	join_walks();
+	drop_ray_scene();
 
 	Timer::subsystem.gfx_total.start();
 
@@ -1290,6 +1291,7 @@ void vulkan14_renderer::render_scene()
 	}
 	// the passes given to the walkers are done before the frame goes on (they were walked at the same time as the viewports)
 	join_walks();
+	finish_ray_scene();
 	m_helpedgroups = ctx.helped.exchange(0);
 	m_current_viewport = (m_viewports.empty() ? nullptr : &m_viewports.front());
 }
@@ -2326,17 +2328,11 @@ void vulkan14_renderer::render_ray_scene(viewport_config &Viewport)
 {
 	auto &ctx{*m_context};
 	auto &scene{ctx.scene};
-	auto const walkstart{std::chrono::steady_clock::now()};
-	m_rtdraws.clear();
-	m_rtinstances.clear();
 	auto const skipvehicle{m_shadowskipvehicle};
-	if ((false == FreeFlyModeFlag) && Global.render_cab && (simulation::Train != nullptr))
-	{
-		m_shadowskipvehicle = simulation::Train->Dynamic();
-	}
+	auto const cabvehicle{((false == FreeFlyModeFlag) && Global.render_cab && (simulation::Train != nullptr)) ? simulation::Train->Dynamic() : skipvehicle};
 	auto const colourpass{m_renderpass};
 	// the chunks of the heightmap terrain are told by their programs (mat_terrain.frag, mat_terrain_holes.frag)
-	auto const program_of = [&](char const *Name) -> vk14::scene_program const * {
+	auto const program_of = [&scene](char const *Name) -> vk14::scene_program const * {
 		auto const lookup{scene.materials.find(Name)};
 		return (lookup != scene.materials.end() ? lookup->second.get() : nullptr);
 	};
@@ -2344,7 +2340,60 @@ void vulkan14_renderer::render_ray_scene(viewport_config &Viewport)
 	m_rtgather = true;
 	setup_pass(Viewport, m_renderpass, rendermode::reflections);
 	setup_matrices();
-	// the walk binds materials and notes the draws; nothing is recorded
+	m_rtgather = false;
+	auto const value{ctx.uploads.current_value()};
+	auto const walker{walks_wanted()};
+	if (walker)
+	{
+		// the walk goes to a walker; the build is recorded here once it's done
+		if (m_rtbuildstreams.size() < ctx.frames.size())
+		{
+			m_rtbuildstreams.resize(ctx.frames.size());
+		}
+		auto &stream{m_rtbuildstreams[ctx.slot]};
+		if (false == bool(stream))
+		{
+			stream = std::make_unique<vk14::command_stream>();
+		}
+		// the stream of the frame which used it last was recorded into its command buffers before the slot of the frame came back
+		stream->clear();
+		fork_walk(
+		    [terrain = m_rtterrain, cabvehicle](vulkan14_renderer &Walker) {
+			    Walker.m_rtterrain = terrain;
+			    Walker.m_shadowskipvehicle = cabvehicle;
+			    Walker.walk_ray_scene();
+		    },
+		    walk_kind::raytracing);
+		ctx.passes.begin_pass("ray tracing scene");
+		m_commands->splice(*stream);
+		ctx.passes.end_pass();
+		m_rtbuild = stream.get();
+		m_rtbuildvalue = value;
+	}
+	else
+	{
+		m_shadowskipvehicle = cabvehicle;
+		walk_ray_scene();
+		m_rtwalkms += (m_rtwalklast - m_rtwalkms) * 0.05;
+	}
+	m_shadowskipvehicle = skipvehicle;
+	m_renderpass = colourpass;
+	setup_matrices();
+	if (false == walker)
+	{
+		ctx.passes.begin_pass("ray tracing scene");
+		build_ray_scene(*m_commands, value);
+		ctx.passes.end_pass();
+	}
+}
+
+// the walk binds materials and notes the draws; nothing is recorded
+void vulkan14_renderer::walk_ray_scene()
+{
+	auto const walkstart{std::chrono::steady_clock::now()};
+	m_rtdraws.clear();
+	m_rtinstances.clear();
+	m_rtgather = true;
 	auto &draw{*m_draw};
 	auto const rendering{draw.rendering};
 	draw.rendering = false;
@@ -2352,17 +2401,38 @@ void vulkan14_renderer::render_ray_scene(viewport_config &Viewport)
 	Render(simulation::Region);
 	draw.rendering = rendering;
 	m_rtgather = false;
-	m_shadowskipvehicle = skipvehicle;
-	m_renderpass = colourpass;
-	setup_matrices();
+	m_rtwalklast = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - walkstart).count();
+}
 
+void vulkan14_renderer::build_ray_scene(vk14::command_stream &Commands, std::uint64_t const Value)
+{
+	auto &ctx{*m_context};
 	auto const buildstart{std::chrono::steady_clock::now()};
-	ctx.passes.begin_pass("ray tracing scene");
-	scene.raytracing->build(m_commands, ctx.slot, ctx.uploads.current_value(), m_framestamp, m_rtdraws, ctx.images);
-	ctx.passes.end_pass();
-	auto const buildend{std::chrono::steady_clock::now()};
-	m_rtwalkms += (std::chrono::duration<double, std::milli>(buildstart - walkstart).count() - m_rtwalkms) * 0.05;
-	m_rtbuildms += (std::chrono::duration<double, std::milli>(buildend - buildstart).count() - m_rtbuildms) * 0.05;
+	ctx.scene.raytracing->build(&Commands, ctx.slot, Value, m_framestamp, m_rtdraws, ctx.images);
+	m_rtbuildms += (std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - buildstart).count() - m_rtbuildms) * 0.05;
+}
+
+// the structures of the draws the walker noted (join_walks() took them over), built into the stream spliced for them
+void vulkan14_renderer::finish_ray_scene()
+{
+	if (m_rtbuild == nullptr)
+	{
+		return;
+	}
+	build_ray_scene(*m_rtbuild, m_rtbuildvalue);
+	m_rtbuild->finish();
+	m_rtbuild = nullptr;
+}
+
+// the frame of the walk didn't get to its end: nothing is built for it (its structures would be taken for built ones by the next frames)
+void vulkan14_renderer::drop_ray_scene()
+{
+	if (m_rtbuild == nullptr)
+	{
+		return;
+	}
+	m_rtbuild->finish();
+	m_rtbuild = nullptr;
 }
 
 // a draw of the walk noted for the ray tracing: the chunk with its data on the gpu, the transform, the texture and the colour of the
@@ -2415,7 +2485,7 @@ void vulkan14_renderer::gather_ray_draw(gfx::geometry_handle const &Geometry)
 		}
 		// made by the background threads as the ones of the draws are (gfx.vulkan.asyncresources; made now without them): what the rays
 		// hit goes without its texture till it's there, the frame doesn't wait for the files of everything within their range
-		auto &texture{static_cast<vk14::vulkan14_texture &>(m_context->textures->mark_as_used(Texture))};
+		auto &texture{static_cast<vk14::vulkan14_texture &>(used_texture(Texture))};
 		return ((texture.request_background() && (m_context->images.find(texture.get_id()) != nullptr)) ? texture.get_id() : 0);
 	};
 	if ((draw.program != nullptr) && ((draw.program == m_rtterrain[0]) || (draw.program == m_rtterrain[1])))
@@ -2432,7 +2502,7 @@ void vulkan14_renderer::gather_ray_draw(gfx::geometry_handle const &Geometry)
 	{
 		// the diffuse texture of the material, and its alpha test when it has an alpha channel
 		ray.texture = texture;
-		ray.cutoff = (m_context->textures->mark_as_used(draw.textures[0]).get_has_alpha() ? std::max(model_ubs.opacity, 0.f) : 0.f);
+		ray.cutoff = (used_texture(draw.textures[0]).get_has_alpha() ? std::max(model_ubs.opacity, 0.f) : 0.f);
 	}
 	glm::mat4 const modelview{model_ubs.modelview};
 	if (m_current_instance_count > 0)

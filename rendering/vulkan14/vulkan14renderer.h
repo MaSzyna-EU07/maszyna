@@ -384,7 +384,8 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	{
 		other,
 		lamp,
-		headlight
+		headlight,
+		raytracing
 	};
 	// a walker given the pass Job, with the state of the frame of this renderer, recorded to a stream spliced here
 	void fork_walk(std::function<void(vulkan14_renderer &)> Job, walk_kind const Kind = walk_kind::other);
@@ -449,7 +450,18 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	// acceleration structures of the frame; a draw noted, with the state of the walk
 	bool raytracing_wanted(viewport_config const &Viewport) const;
 	void render_ray_scene(viewport_config &Viewport);
+	// the walk of the scenery noted for the rays, by the main renderer or by a walker (gfx.vulkan.parallelpasses) at the same time as
+	// the colour pass; with a walker the structures are built once the walkers are joined (finish_ray_scene()), recorded to the stream
+	// spliced where they'd have been, which the frame drops undone when it didn't get to its end
+	void walk_ray_scene();
+	void build_ray_scene(vk14::command_stream &Commands, std::uint64_t const Value);
+	void finish_ray_scene();
+	void drop_ray_scene();
 	void gather_ray_draw(gfx::geometry_handle const &Geometry);
+	std::vector<std::unique_ptr<vk14::command_stream>> m_rtbuildstreams; // one for each of the frames in flight
+	vk14::command_stream *m_rtbuild{nullptr};
+	std::uint64_t m_rtbuildvalue{0};
+	double m_rtwalklast{0.0}; // of a walker: the time of its walk
 	bool m_rtgather{false};
 	bool m_raytracingon{true}; // switched off in the debug window
 	bool m_rtfoliage{true}; // the alpha tested geometry in the traced reflections, switched off in the debug window
