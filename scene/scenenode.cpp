@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/sn_utils.h"
 
 #include <chrono>
+#include <format>
 #include <map>
 
 // stores content of the struct in provided output stream
@@ -856,7 +857,7 @@ lines_node::import_from( cParser &Input, scene::node_data const &Nodedata ) {
         m_data.vertices.emplace_back( vertex0 );
     }
     if( m_data.vertices.size() % 2 != 0 ) {
-        ErrorLog( "Lines node specified odd number of vertices, defined in file \"" + Input.Name() + "\" (line " + std::to_string( Input.Line() - 1 ) + ")" );
+        ErrorLog( std::format( "Lines node specified odd number of vertices, defined in file \"{}\" (line {})", Input.Name(), Input.Line() - 1 ) );
         m_data.vertices.pop_back();
     }
 
