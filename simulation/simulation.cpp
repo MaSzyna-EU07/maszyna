@@ -281,12 +281,12 @@ state_manager::update_clocks() {
     // Ra 2014-07: przeliczenie kąta czasu (do animacji zależnych od czasu)
     auto const &time = simulation::Time.data();
     Global.fTimeAngleDeg = time.wHour * 15.0 + time.wMinute * 0.25 + (time.wSecond + 0.001 * time.wMilliseconds) / 240.0;
-    Global.fClockAngleDeg[ 0 ] = 36.0 * ( time.wSecond % 10 ); // jednostki sekund
-    Global.fClockAngleDeg[ 1 ] = 36.0 * ( time.wSecond / 10 ); // dziesiątki sekund
-    Global.fClockAngleDeg[ 2 ] = 36.0 * ( time.wMinute % 10 ); // jednostki minut
-    Global.fClockAngleDeg[ 3 ] = 36.0 * ( time.wMinute / 10 ); // dziesiątki minut
-    Global.fClockAngleDeg[ 4 ] = 36.0 * ( time.wHour % 10 ); // jednostki godzin
-    Global.fClockAngleDeg[ 5 ] = 36.0 * ( time.wHour / 10 ); // dziesiątki godzin
+    Global.fClockAngleDeg[ 0 ] = static_cast<float>( 36.0 * ( time.wSecond % 10 ) ); // jednostki sekund
+    Global.fClockAngleDeg[ 1 ] = static_cast<float>( 36.0 * ( time.wSecond / 10 ) ); // dziesiątki sekund
+    Global.fClockAngleDeg[ 2 ] = static_cast<float>( 36.0 * ( time.wMinute % 10 ) ); // jednostki minut
+    Global.fClockAngleDeg[ 3 ] = static_cast<float>( 36.0 * ( time.wMinute / 10 ) ); // dziesiątki minut
+    Global.fClockAngleDeg[ 4 ] = static_cast<float>( 36.0 * ( time.wHour % 10 ) ); // jednostki godzin
+    Global.fClockAngleDeg[ 5 ] = static_cast<float>( 36.0 * ( time.wHour / 10 ) ); // dziesiątki godzin
 }
 
 namespace {
@@ -517,8 +517,8 @@ void state_manager::process_commands() {
 		}
 
 		if (commanddata.command == user_command::setlight) {
-			int light = std::round(commanddata.param1);
-			float state = commanddata.param2;
+			int light = static_cast<int>(std::round(commanddata.param1));
+			float state = static_cast<float>(commanddata.param2);
 			TAnimModel *model = simulation::Instances.find(commanddata.payload);
 			if (model)
 				model->LightSet(light, state);
@@ -529,8 +529,8 @@ void state_manager::process_commands() {
 			WriteLog("Time: not set, the live weather keeps the clock of the system (weather.live.locktime)");
 		}
 		else if (commanddata.command == user_command::setdatetime) {
-			int yearday = std::round(commanddata.param1);
-			int minute = std::round(commanddata.param2);
+			int yearday = static_cast<int>(std::round(commanddata.param1));
+			int minute = static_cast<int>(std::round(commanddata.param2));
 			simulation::Time.set_time(yearday, minute);
 
             auto const weather { Global.Weather };
@@ -544,15 +544,15 @@ void state_manager::process_commands() {
         }
 
 		if (commanddata.command == user_command::setweather) {
-			Global.fFogEnd = commanddata.param1;
-			Global.Overcast = commanddata.param2;
+			Global.fFogEnd = static_cast<float>(commanddata.param1);
+			Global.Overcast = static_cast<float>(commanddata.param2);
 
 			simulation::Environment.compute_weather();
 		}
 
 		if (commanddata.command == user_command::settemperature) {
-			Global.AirTemperature = commanddata.param1;
-			Global.Overcast = commanddata.param2;
+			Global.AirTemperature = static_cast<float>(commanddata.param1);
+			Global.Overcast = static_cast<float>(commanddata.param2);
 			simulation::Environment.compute_weather();
 			catenary_scene_temperature_later(); // ciężary kotwień i wysięgniki idą za temperaturą po kawałku (catenary_scene_frame)
 		}
