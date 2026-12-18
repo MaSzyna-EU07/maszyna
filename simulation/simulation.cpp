@@ -714,8 +714,8 @@ TAnimModel * state_manager::create_model(const std::string &src, const std::stri
 	return m_serializer.create_model(src, name, position, Layer);
 }
 
-std::vector<TDynamicObject *> state_manager::insert_trainset(std::string const &Name, TTrack *Path, double const Offset, std::string const &Vehicles, bool const Reversed) {
-	return m_serializer.insert_trainset(Name, Path, Offset, Vehicles, Reversed);
+std::vector<TDynamicObject *> state_manager::insert_trainset(std::string const &Name, TTrack *Path, double const Offset, std::string const &Consist, bool const Reversed) {
+	return m_serializer.insert_trainset(Name, Path, Offset, Consist, Reversed);
 }
 
 TEventLauncher * state_manager::create_eventlauncher(const std::string &src, const std::string &name, const glm::dvec3 &position) {

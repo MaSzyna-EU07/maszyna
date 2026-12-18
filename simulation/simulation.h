@@ -48,7 +48,7 @@ public:
 	    create_model(const std::string &src, const std::string &name, const glm::dvec3 &position, scene::layer_handle Layer = null_handle);
 	// places the vehicles, given as their node statements, as a trainset on the path. returns: the vehicles made
 	std::vector<TDynamicObject *>
-	    insert_trainset(std::string const &Name, TTrack *Path, double const Offset, std::string const &Vehicles, bool const Reversed = false);
+	    insert_trainset(std::string const &Name, TTrack *Path, double const Offset, std::string const &Consist, bool const Reversed = false);
 	// places the trainsets of the definition, written as in a scenery file (trainset ... endtrainset), at the start of the next
 	// update of the simulation. a script can ask for it while the vehicles are being updated, or while the scenery loads
 	void
