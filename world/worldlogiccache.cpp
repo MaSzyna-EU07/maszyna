@@ -1617,8 +1617,8 @@ std::string split_reused(std::string_view const Tape, std::vector<std::string> c
 	}
 	// the segments in the order of the statements: those recorded as their first statement comes, those taken over as their run does
 	constexpr auto none{static_cast<std::size_t>(-1)};
-	std::vector<std::size_t> placed(parts.size(), none);
-	std::vector<std::size_t> taken(Reused.size(), none);
+	std::vector placed(parts.size(), none);
+	std::vector taken(Reused.size(), none);
 	std::size_t next{0};
 	auto run{Runs.begin()};
 	for (std::size_t index = 0; index < statements.size();) {

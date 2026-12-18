@@ -4371,7 +4371,7 @@ void join_earlier_plain_tracks( TTrack &Switch, std::unordered_set<TTrack const 
 void add_with_neighbours( TTrack *Track, std::vector<TTrack *> &Tracks ) {
 
     Tracks.push_back( Track );
-    std::vector<TTrack *> neighbours { Track->trPrev, Track->trNext };
+    std::vector neighbours { Track->trPrev, Track->trNext };
     if( Track->eType == tt_Switch && Track->SwitchExtension != nullptr ) {
         auto const &extension { *Track->SwitchExtension };
         neighbours.insert( neighbours.end(), { extension.pPrevs[ 0 ], extension.pPrevs[ 1 ], extension.pNexts[ 0 ], extension.pNexts[ 1 ] } );

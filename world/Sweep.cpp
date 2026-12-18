@@ -1006,7 +1006,7 @@ std::vector<sweep_node::item> sweep_node::items() const
 		return result;
 	}
 	cParser parser(definition.model, cParser::buffer_FILE, Global.asCurrentSceneryPath, Global.bLoadTraction, definition.parameters);
-	std::vector<glm::dvec3> offsets{glm::dvec3{0.0}};
+	std::vector offsets{glm::dvec3{0.0}};
 	glm::dvec3 rotation{0.0};
 	auto token{parser.getToken<std::string>()};
 	while (false == token.empty())

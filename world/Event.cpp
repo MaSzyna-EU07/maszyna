@@ -2998,7 +2998,7 @@ event_manager::take_out( std::function<bool( basic_event const * )> const &Taken
 
     std::vector<basic_event *> out;
     auto constexpr gone { static_cast<std::size_t>( -1 ) };
-    std::vector<std::size_t> places( m_events.size(), gone );
+    std::vector places( m_events.size(), gone );
     event_sequence events;
     std::vector<std::uint64_t> births;
     for( std::size_t index = 0; index < m_events.size(); ++index ) {

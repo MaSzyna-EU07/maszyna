@@ -350,7 +350,7 @@ void loft(std::vector<world_vertex> &Output, road_axis const &Axis, std::vector<
 		return frame;
 	};
 	// how many parts each band is split into across: as many as its widest end needs
-	std::vector<int> parts(pointcount, 1);
+	std::vector parts(pointcount, 1);
 	if (Across > 0.0)
 	{
 		section_at(From, previous, previoustexture);
@@ -1467,7 +1467,7 @@ void road_node::create_links()
 			}
 			// a lane leads to itself; one the road loses leads to the outermost lane left, and the outermost lane of a road
 			// which gains lanes leads to these as well. a path has up to three ways out, so that's two lanes gained at most
-			std::vector<std::size_t> targets{index(std::min(number, leaving))};
+			std::vector targets{index(std::min(number, leaving))};
 			for (int extra = arriving + 1; number == arriving && extra <= leaving && targets.size() < 3; ++extra)
 			{
 				targets.emplace_back(index(extra));
