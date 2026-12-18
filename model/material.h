@@ -143,7 +143,7 @@ private:
 class material_manager {
 
 public:
-    material_manager() { m_materials.emplace_back( opengl_material() ); } // empty bindings for null material
+    material_manager() { m_materials.emplace_back(); } // empty bindings for null material
 
     material_handle
         create( std::string const &Filename, bool const Loadnow );
