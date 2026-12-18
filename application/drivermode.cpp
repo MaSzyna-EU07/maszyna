@@ -540,10 +540,8 @@ void driver_mode::on_key(int const Key, int const Scancode, int const Action, in
 	Global.altState = Mods & GLFW_MOD_ALT ? true : false;
 #endif
 
-	bool anyModifier = Mods & (GLFW_MOD_SHIFT | GLFW_MOD_CONTROL | GLFW_MOD_ALT);
-
 	// give the ui first shot at the input processing...
-	if (!anyModifier && true == m_userinterface->on_key(Key, Action))
+	if (bool const anyModifier = Mods & (GLFW_MOD_SHIFT | GLFW_MOD_CONTROL | GLFW_MOD_ALT); !anyModifier && true == m_userinterface->on_key(Key, Action))
 	{
 		return;
 	}
