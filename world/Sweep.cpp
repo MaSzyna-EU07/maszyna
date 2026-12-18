@@ -844,7 +844,7 @@ double sweep_node::distance_at(double const Station) const
 		return m_distances.front() + Station - m_samples.front().station;
 	if (Station >= m_samples.back().station)
 		return m_distances.back() + Station - m_samples.back().station;
-	auto const after{static_cast<std::size_t>(std::upper_bound(m_samples.begin(), m_samples.end(), Station, [](double const Value, sample const &Sample) { return Value < Sample.station; }) - m_samples.begin())};
+	auto const after{static_cast<std::size_t>(std::ranges::upper_bound(m_samples, Station, std::less<>{}, &sample::station) - m_samples.begin())};
 	auto const before{after - 1};
 	auto const span{m_samples[after].station - m_samples[before].station};
 	auto const f{span > 1e-9 ? (Station - m_samples[before].station) / span : 0.0};
@@ -859,7 +859,7 @@ double sweep_node::station_at(double const Distance) const
 		return m_samples.front().station + Distance - m_distances.front();
 	if (Distance >= m_distances.back())
 		return m_samples.back().station + Distance - m_distances.back();
-	auto const after{static_cast<std::size_t>(std::upper_bound(m_distances.begin(), m_distances.end(), Distance) - m_distances.begin())};
+	auto const after{static_cast<std::size_t>(std::ranges::upper_bound(m_distances, Distance) - m_distances.begin())};
 	auto const before{after - 1};
 	auto const span{m_distances[after] - m_distances[before]};
 	auto const f{span > 1e-12 ? (Distance - m_distances[before]) / span : 0.0};
@@ -947,7 +947,7 @@ sweep_node::frame sweep_node::frame_at(double const Station) const
 	{
 		return result;
 	}
-	auto const found{std::upper_bound(m_samples.begin(), m_samples.end(), Station, [](double const Value, sample const &Sample) { return Value < Sample.station; })};
+	auto const found{std::ranges::upper_bound(m_samples, Station, std::less<>{}, &sample::station)};
 	auto const after{found == m_samples.end() ? std::prev(found) : found};
 	auto const before{after == m_samples.begin() ? after : std::prev(after)};
 	auto const span{after->station - before->station};
@@ -993,7 +993,7 @@ std::vector<sweep_node::item> sweep_node::items() const
 	auto const &definition{m_state};
 	auto const ends = [](std::string const &Name, std::string const &Extension) { return Name.size() >= Extension.size() && Name.compare(Name.size() - Extension.size(), Extension.size(), Extension) == 0; };
 	auto name{definition.model};
-	std::transform(name.begin(), name.end(), name.begin(), [](unsigned char const Character) { return static_cast<char>(std::tolower(Character)); });
+	std::ranges::transform(name, name.begin(), [](unsigned char const Character) { return static_cast<char>(std::tolower(Character)); });
 	if (false == ends(name, ".inc"))
 	{
 		item single;

@@ -3043,9 +3043,9 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
                 position = end;
             }
             auto lower { std::string { words[ 2 ] } };
-            std::transform( lower.begin(), lower.end(), lower.begin(), []( unsigned char const C ) { return static_cast<char>( std::tolower( C ) ); } );
+            std::ranges::transform( lower, lower.begin(), []( unsigned char const C ) { return static_cast<char>( std::tolower( C ) ); } );
             auto type { std::string { words[ 3 ] } };
-            std::transform( type.begin(), type.end(), type.begin(), []( unsigned char const C ) { return static_cast<char>( std::tolower( C ) ); } );
+            std::ranges::transform( type, type.begin(), []( unsigned char const C ) { return static_cast<char>( std::tolower( C ) ); } );
             if( false == name.empty() && lower == name && type == nodedata.type ) {
                 name = words[ 2 ];
             }
@@ -3828,7 +3828,7 @@ include_terrain_file( std::string File, std::string &Includes, scene::scratch_da
     erase_extension( File );
     // the parser gives the name in lowercase, the files may be named in another case; the binary file is made next to the text
     File = FileStemOnDisk( Global.asCurrentSceneryPath, File, { ".txtf", ".btf" } );
-    if( std::find( binary.terrain_textfiles.begin(), binary.terrain_textfiles.end(), File ) != binary.terrain_textfiles.end() ) {
+    if( std::ranges::find( binary.terrain_textfiles, File ) != binary.terrain_textfiles.end() ) {
         WriteLog( "Terrain file: " + File + " is already in use, ignored" );
         return;
     }

@@ -1464,7 +1464,7 @@ void TTrack::create_map_geometry(std::vector<gfx::basic_vertex> &Bank, const gfx
 		std::vector<gfx::basic_vertex> vertices;
 		Segment->render_lines(vertices, 0.5f);
 
-        std::copy(vertices.begin(), vertices.end(), std::back_inserter(Bank));
+        std::ranges::copy(vertices, std::back_inserter(Bank));
         extra_map_geometry = GfxRenderer->Insert(vertices, empty_userdata, Extra, GL_LINES);
 
 		break;
@@ -1473,12 +1473,12 @@ void TTrack::create_map_geometry(std::vector<gfx::basic_vertex> &Bank, const gfx
 		std::vector<gfx::basic_vertex> vertices;
 
 		SwitchExtension->Segments[0]->render_lines(vertices, 0.5f);
-        std::copy(vertices.begin(), vertices.end(), std::back_inserter(Bank));
+        std::ranges::copy(vertices, std::back_inserter(Bank));
         SwitchExtension->map_geometry[0] = GfxRenderer->Insert(vertices, empty_userdata, Extra, GL_LINES);
 
 		vertices.clear();
 		SwitchExtension->Segments[1]->render_lines(vertices, 0.5f);
-        std::copy(vertices.begin(), vertices.end(), std::back_inserter(Bank));
+        std::ranges::copy(vertices, std::back_inserter(Bank));
         SwitchExtension->map_geometry[1] = GfxRenderer->Insert(vertices, empty_userdata, Extra, GL_LINES);
 		break;
 	}

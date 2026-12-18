@@ -1083,8 +1083,8 @@ bool TDynamicObject::loadSoundsEngineKeyword( cParser &parser, std::string &toke
                         m_axlesounds.emplace_back( axle );
                     }
                     // arrange the axles in case they're listed out of order
-                    std::sort(
-                        std::begin( m_axlesounds ), std::end( m_axlesounds ),
+                    std::ranges::sort(
+                        m_axlesounds,
                         []( axle_sounds const &Left, axle_sounds const &Right ) {
                             return Left.offset > Right.offset; } );
                 }
