@@ -1236,7 +1236,7 @@ void TDynamicObject::pants_up()
 	TDynamicObject *d = this;
 	bool isAnyPantUp = false;
 	while (d) {
-		for (auto &item : d->physics->pantographs)
+		for (auto const &item : d->physics->pantographs)
 		{
 			isAnyPantUp |= item.is_active;
 		}
@@ -1244,7 +1244,7 @@ void TDynamicObject::pants_up()
 	}
 	d = Prev(control);
 	while (d) {
-		for (auto &item : d->physics->pantographs)
+		for (auto const &item : d->physics->pantographs)
 		{
 			isAnyPantUp |= item.is_active;
 		}

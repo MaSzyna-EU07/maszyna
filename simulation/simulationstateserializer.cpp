@@ -2734,7 +2734,7 @@ state_serializer::deserialize_firstinit( cParser &Input, scene::scratch_data &Sc
 }
 
 void state_serializer::init_time() {
-	auto &time = simulation::Time.data();
+	auto const &time = simulation::Time.data();
 	// the live weather is the weather of now: the clock of the scenario goes by the one of the system too
 	if( ( true == Global.ScenarioTimeCurrent ) || live_weather::active() ) {
 		// calculate time shift required to match scenario time with local clock

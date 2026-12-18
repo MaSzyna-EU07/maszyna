@@ -152,7 +152,7 @@ basic_event::event_conditions::test() const {
     if( flags & ( flags::text | flags::value1 | flags::value2 ) ) {
         // porównanie wartości
         for( auto &cellwrapper : *memcompare_cells ) {
-            auto *cell { static_cast<TMemCell *>( std::get<scene::basic_node *>( cellwrapper ) ) };
+            auto const *cell { static_cast<TMemCell *>( std::get<scene::basic_node *>( cellwrapper ) ) };
             if( cell == nullptr ) {
                 continue; // though this is technically error, we treat it as a success to maintain backward compatibility
             }
@@ -279,7 +279,7 @@ basic_event::export_as_text( std::ostream &Output ) const {
     else {
         auto targetidx { 0 };
         for( auto &target : m_targets ) {
-            auto *targetnode { std::get<scene::basic_node *>( target ) };
+            auto const *targetnode { std::get<scene::basic_node *>( target ) };
             Output
                 << ( targetnode != nullptr ? targetnode->name() : std::get<std::string>( target ) )
                 << ( ++targetidx < m_targets.size() ? '|' : ' ' );
@@ -488,7 +488,7 @@ getvalues_event::init() {
     init_targets( simulation::Memory, "memory cell" );
     // custom target initialization code
     for( auto &target : m_targets ) {
-        auto *targetcell { static_cast<TMemCell *>( std::get<scene::basic_node *>( target ) ) };
+        auto const *targetcell { static_cast<TMemCell *>( std::get<scene::basic_node *>( target ) ) };
         if( targetcell == nullptr ) { continue; }
         if( targetcell->IsVelocity() ) {
             // jeśli odczyt komórki a komórka zawiera komendę SetVelocity albo ShuntVelocity
@@ -1170,7 +1170,7 @@ logvalues_event::run_() {
     else {
         // jeśli była podana nazwa komórki
         for( auto &target : m_targets ) {
-            auto *targetcell { static_cast<TMemCell *>( std::get<scene::basic_node *>( target ) ) };
+            auto const *targetcell { static_cast<TMemCell *>( std::get<scene::basic_node *>( target ) ) };
             if( targetcell == nullptr ) { continue; }
             targetcell->LogValues();
         }
@@ -1438,7 +1438,7 @@ multi_event::export_as_text_( std::ostream &Output ) const {
 
     for( auto const &childevent : m_children ) {
         if( true == std::get<bool>( childevent ) ) {
-            auto *childeventdata { std::get<basic_event *>( childevent ) };
+            auto const *childeventdata { std::get<basic_event *>( childevent ) };
             Output
                 << ( childeventdata != nullptr ?
                     childeventdata->m_name :
@@ -1451,7 +1451,7 @@ multi_event::export_as_text_( std::ostream &Output ) const {
         Output << "else ";
         for( auto const &childevent : m_children ) {
             if( false == std::get<bool>( childevent ) ) {
-                auto *childeventdata{ std::get<basic_event *>( childevent ) };
+                auto const *childeventdata{ std::get<basic_event *>( childevent ) };
                 Output
                     << ( childeventdata != nullptr ?
                         childeventdata->m_name :
@@ -2339,7 +2339,7 @@ visible_event::init() {
     // ukrycie albo przywrócenie obiektu
     for( auto &target : m_targets ) {
         auto &targetnode{ std::get<scene::basic_node *>( target ) };
-        auto &targetname{ std::get<std::string>( target ) };
+        auto const &targetname{ std::get<std::string>( target ) };
         // najpierw model
         targetnode = simulation::Instances.find( targetname );
         if( targetnode == nullptr ) {

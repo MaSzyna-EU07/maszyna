@@ -1376,7 +1376,7 @@ void sweep_table::create_geometry(scene::scratch_data &Scratchpad)
 			sweep->show();
 			continue;
 		}
-		for (auto &shape : sweep->create_shapes())
+		for (auto const &shape : sweep->create_shapes())
 		{
 			simulation::Region->insert(shape, Scratchpad, false);
 		}
