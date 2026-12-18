@@ -386,7 +386,7 @@ bool vulkan14_renderer::init_scene(std::string &Reason)
 		std::vector<VkDescriptorSetLayoutBinding> bindings;
 		for (std::uint32_t binding = 0; binding < PASS_BINDING_COUNT; ++binding)
 		{
-			bindings.push_back({binding, pass_binding_type(binding), 1, stages, nullptr});
+			bindings.emplace_back(binding, pass_binding_type(binding), 1, stages, nullptr);
 		}
 		VkDescriptorSetLayoutCreateInfo info{};
 		info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
@@ -404,7 +404,7 @@ bool vulkan14_renderer::init_scene(std::string &Reason)
 		std::vector<VkDescriptorSetLayoutBinding> bindings;
 		for (std::uint32_t unit = 0; unit < gl::MAX_TEXTURES; ++unit)
 		{
-			bindings.push_back({MATERIAL_TEXTURE_FIRST + unit, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, nullptr});
+			bindings.emplace_back(MATERIAL_TEXTURE_FIRST + unit, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, nullptr);
 		}
 		if (false == scene.material_set.create(device, bindings, MATERIAL_SET, VK_PIPELINE_BIND_POINT_GRAPHICS, sizeof(VkDescriptorImageInfo), "material textures"))
 		{
@@ -437,10 +437,10 @@ bool vulkan14_renderer::init_scene(std::string &Reason)
 		std::vector<VkDescriptorSetLayoutBinding> bindings;
 		for (std::uint32_t image = 0; image < POST_TEXTURES; ++image)
 		{
-			bindings.push_back({POST_TEXTURE_FIRST + image, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr});
+			bindings.emplace_back(POST_TEXTURE_FIRST + image, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr);
 		}
 		static_assert(POST_EXPOSURE_SSBO == POST_TEXTURE_FIRST + POST_TEXTURES, "the exposure follows the images of the template");
-		bindings.push_back({POST_EXPOSURE_SSBO, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr});
+		bindings.emplace_back(POST_EXPOSURE_SSBO, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr);
 		if (false == scene.post_set.create(device, bindings, POST_SET, VK_PIPELINE_BIND_POINT_GRAPHICS, sizeof(VkDescriptorImageInfo), "post-processing images"))
 		{
 			Reason = "no layout of the post-processing";
