@@ -1915,7 +1915,7 @@ std::vector<scene::shape_node> road_node::create_shapes() const
 	// distance of one of these lines from the axis, on a road as wide as its lanes say
 	auto const distance = [&](int const Line) { return Line == anchor_left ? halfwidth : Line == anchor_right ? -halfwidth : Line == anchor_middle ? divide : 0.0; };
 	// where the line the directions meet at is, for specified distance from the start of the axis
-	auto const meeting = [&](double const Station) {
+	auto const meeting = [changing, &road, length, divide](double const Station) {
 		return changing ? road.middle(Station / length) : divide * glm::mix(static_cast<double>(road.taper[0]), static_cast<double>(road.taper[1]), taper_progress(Station / length));
 	};
 
@@ -1999,11 +1999,11 @@ std::vector<scene::shape_node> road_node::create_shapes() const
 			auto const top{static_cast<float>(height / tile)};
 			auto const inner{static_cast<float>((height + road.kerbwidth) / tile)};
 			auto &kerbs{vertices(road.kerbmaterial, lighting_data{})};
-			sweep(kerbs, axis, stations, texturelength, [&](double const Station, std::vector<section_corner> &Corners) {
+			sweep(kerbs, axis, stations, texturelength, [&middle, &half, height, top, inner, &road](double const Station, std::vector<section_corner> &Corners) {
 				auto const edge{middle(Station) + half(Station)};
 				Corners = {{edge, 0.0, 0.f}, {edge, height, top}, {edge - std::min(static_cast<double>(road.kerbwidth), half(Station)), height, inner}};
 			});
-			sweep(kerbs, axis, stations, texturelength, [&](double const Station, std::vector<section_corner> &Corners) {
+			sweep(kerbs, axis, stations, texturelength, [&middle, &half, height, top, inner, &road](double const Station, std::vector<section_corner> &Corners) {
 				auto const edge{middle(Station) - half(Station)};
 				Corners = {{edge + std::min(static_cast<double>(road.kerbwidth), half(Station)), height, inner}, {edge, height, top}, {edge, 0.0, 0.f}};
 			});
@@ -2011,7 +2011,7 @@ std::vector<scene::shape_node> road_node::create_shapes() const
 		if (covered)
 		{
 			auto const tile{static_cast<double>(texture_ratio(road.median.material)) * texturelength};
-			sweep(vertices(road.median.material, lighting_data{}), axis, stations, texturelength, [&](double const Station, std::vector<section_corner> &Corners) {
+			sweep(vertices(road.median.material, lighting_data{}), axis, stations, texturelength, [&middle, &half, kerbed, &road, height, tile](double const Station, std::vector<section_corner> &Corners) {
 				auto const centre{middle(Station)};
 				auto const reach{half(Station)};
 				auto const inset{kerbed ? std::min(static_cast<double>(road.kerbwidth), reach) : 0.0};

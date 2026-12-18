@@ -1142,7 +1142,7 @@ std::vector<scene::shape_node> sweep_node::create_shapes() const
 		return shapes;
 	if (definition.bend)
 	{
-		auto const along = [&](glm::dvec3 const &Position) { return axes(Position).x; };
+		auto const along = [this](glm::dvec3 const &Position) { return axes(Position).x; };
 		for (auto &model : pieces)
 			if (model.bent)
 				for (auto &part : model.parts)
