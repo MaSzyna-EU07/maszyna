@@ -733,17 +733,17 @@ bool vulkan14_renderer::init_scene(std::string &Reason)
 		scene.quad = ctx.shaders.get("quad.vert");
 		for (auto const *name : {"copy.frag", "present.frag", "postfx_tonemapping.frag", "postfx_motionblur.frag", "postfx_chromaticaberration.frag"})
 		{
-			scene.post_fragments.emplace(name, ctx.shaders.get(name));
+			scene.post_fragments.try_emplace(name, ctx.shaders.get(name));
 		}
 		if (Global.gfx_taa())
 		{
-			scene.post_fragments.emplace("postfx_taa.frag", ctx.shaders.get("postfx_taa.frag"));
+			scene.post_fragments.try_emplace("postfx_taa.frag", ctx.shaders.get("postfx_taa.frag"));
 		}
 		if (Global.gfx_dlss() || Global.GfxMetalfx() || Global.GfxFsr())
 		{
 			for (auto const *name : {"postfx_dlss_motion.frag", "postfx_dlss_exposure.frag", "postfx_fg_flip.frag"})
 			{
-				scene.post_fragments.emplace(name, ctx.shaders.get(name));
+				scene.post_fragments.try_emplace(name, ctx.shaders.get(name));
 			}
 		}
 		auto const build{ctx.shaders.get("cluster_build.comp")};
@@ -1642,9 +1642,9 @@ std::shared_ptr<gfx::shader_program> vulkan14_renderer::Fetch_Shader(std::string
 			shadow->name = vertexname + " (shadow) + " + fragment;
 			shadows[alpha] = std::move(shadow);
 		}
-		m_context->scene.own_shadows.emplace(program.get(), std::move(shadows));
+		m_context->scene.own_shadows.try_emplace(program.get(), std::move(shadows));
 	}
-	materials.emplace(name, program);
+	materials.try_emplace(name, program);
 	return program;
 }
 
