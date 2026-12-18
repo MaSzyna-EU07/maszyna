@@ -112,6 +112,26 @@ std::optional<double> knownNeighbours(std::vector<double> const &heights, int co
 }
 
 // the heights of the points with no grass under them taken from the points around, so that the blades by the edge of the grass
+// one pass of filled() over the row z: the unknown heights of it with known neighbours take their mean into next
+bool fillRow(std::vector<double> const &heights, std::vector<double> &next, int const side, int const z)
+{
+	auto changed{false};
+	for (auto x = 0; x < side; ++x)
+	{
+		auto const index{static_cast<std::size_t>(z) * side + x};
+		if (heights[index] != unknown)
+		{
+			continue;
+		}
+		if (auto const mean{knownNeighbours(heights, side, x, z)}; mean.has_value())
+		{
+			next[index] = *mean;
+			changed = true;
+		}
+	}
+	return changed;
+}
+
 // stand on the ground and not on a slope down to nothing
 std::vector<float> filled(std::vector<double> heights, int const side)
 {
@@ -126,19 +146,7 @@ std::vector<float> filled(std::vector<double> heights, int const side)
 		auto next{heights};
 		for (auto z = 0; z < side; ++z)
 		{
-			for (auto x = 0; x < side; ++x)
-			{
-				auto const index{static_cast<std::size_t>(z) * side + x};
-				if (heights[index] != unknown)
-				{
-					continue;
-				}
-				if (auto const mean{knownNeighbours(heights, side, x, z)}; mean.has_value())
-				{
-					next[index] = *mean;
-					changed = true;
-				}
-			}
+			changed = fillRow(heights, next, side, z) || changed;
 		}
 		heights = std::move(next);
 	}
@@ -213,8 +221,7 @@ struct Samples
 		auto const length2{glm::dot(along, along)};
 		auto const t{(length2 > 1e-9) ? std::clamp(glm::dot(point - from, along) / length2, 0.0, 1.0) : 0.0};
 		auto const distance{glm::length(point - (from + along * t))};
-		auto const y{std::lerp(strip.from.y, strip.to.y, t)};
-		if ((distance >= strip.halfWidth + stripFade) || (std::abs(y - height[index]) > stripReach))
+		if (auto const y{std::lerp(strip.from.y, strip.to.y, t)}; (distance >= strip.halfWidth + stripFade) || (std::abs(y - height[index]) > stripReach))
 		{
 			return;
 		}
@@ -254,8 +261,7 @@ bool grassWord(std::string_view const name)
 		{
 			++end;
 		}
-		auto const word{name.substr(start, end - start)};
-		if (word.starts_with("gras") || word.starts_with("traw") || word.starts_with("laka") || (word.find("meadow") != std::string_view::npos))
+		if (auto const word{name.substr(start, end - start)}; word.starts_with("gras") || word.starts_with("traw") || word.starts_with("laka") || (word.find("meadow") != std::string_view::npos))
 		{
 			return true;
 		}
@@ -284,7 +290,7 @@ bool ClassicGrassGround::Wanted()
 ClassicGrassGround::Grids ClassicGrassGround::Build(glm::dvec2 const &corner, std::vector<Triangle> const &triangles, std::vector<Strip> const &strips)
 {
 	auto const heightSide{chunkCells + 1};
-	std::vector<double> heights(static_cast<std::size_t>(heightSide) * heightSide, unknown);
+	std::vector heights(static_cast<std::size_t>(heightSide) * heightSide, unknown);
 	Samples samples{corner};
 	for (auto const &triangle : triangles)
 	{

@@ -119,8 +119,7 @@ struct Gathering
 	void addTriangle(std::array<glm::dvec3, 3> const &points, int const kind)
 	{
 		auto const lowest{glm::min(points[0], glm::min(points[1], points[2]))};
-		auto const highest{glm::max(points[0], glm::max(points[1], points[2]))};
-		if ((highest.x < low.x) || (lowest.x > high.x) || (highest.z < low.y) || (lowest.z > high.y))
+		if (auto const highest{glm::max(points[0], glm::max(points[1], points[2]))}; (highest.x < low.x) || (lowest.x > high.x) || (highest.z < low.y) || (lowest.z > high.y))
 		{
 			return;
 		}
@@ -161,8 +160,7 @@ struct Gathering
 		{
 			auto const to{segment->FastGetPoint(static_cast<double>(piece) / pieces)};
 			auto const lowest{glm::min(glm::dvec2{from.x, from.z}, glm::dvec2{to.x, to.z}) - halfWidth - slack};
-			auto const highest{glm::max(glm::dvec2{from.x, from.z}, glm::dvec2{to.x, to.z}) + halfWidth + slack};
-			if ((highest.x >= low.x) && (lowest.x <= high.x) && (highest.y >= low.y) && (lowest.y <= high.y))
+			if (auto const highest{glm::max(glm::dvec2{from.x, from.z}, glm::dvec2{to.x, to.z}) + halfWidth + slack}; (highest.x >= low.x) && (lowest.x <= high.x) && (highest.y >= low.y) && (lowest.y <= high.y))
 			{
 				strips.emplace_back(from, to, halfWidth);
 			}
@@ -240,9 +238,12 @@ ClassicGrassGround::Chunk ClassicGrassGround::make(Key const &key, double const 
 	Chunk chunk;
 	chunk.grids = Build(corner, gathering.triangles, gathering.strips);
 	chunk.complete = gathering.complete;
-	auto const [lowest, highest]{std::ranges::minmax(chunk.grids.heights)};
-	chunk.low = lowest;
-	chunk.high = highest;
+	if (false == chunk.grids.heights.empty())
+	{
+		auto const [lowest, highest]{std::ranges::minmax(chunk.grids.heights)};
+		chunk.low = lowest;
+		chunk.high = highest;
+	}
 	return chunk;
 }
 
