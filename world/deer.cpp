@@ -540,6 +540,7 @@ TAnimModel *make_deer(vat_clip const &Animation, glm::dvec3 const &Position, flo
 	model->layer(null_handle);
 	model->m_dirty = false;
 	model->m_generated = true;
+	model->m_animal = true;
 	simulation::Region->erase(model);
 	// leaning about its side, which keeps the turn the shader reads the clip from (the side axis stays level)
 	model->Angles(glm::vec3{Pitch, Turn, 0.f});
