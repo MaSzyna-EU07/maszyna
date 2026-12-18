@@ -101,6 +101,7 @@ std::string scratch_pack(std::string const &Name, std::function<void(std::filesy
 	auto const named{folder.string()};
 	for (auto at{text.find(named)}; at != std::string::npos; at = text.find(named, at))
 		text.replace(at, named.size(), "<folder>");
+	for( auto &c : text ) { if( c == '\\' ) { c = '/'; } }
 	return text;
 }
 
@@ -112,7 +113,7 @@ TEST_CASE("eu07m pack: pack_folder over a folder with no store, with a good stor
 		      std::ostringstream log;
 		      REQUIRE(eu07m::pack_folder(Folder, 4096, log).ok);
 	      }) == "ok true models 3 blocks 1 references 2 before 35324 after 35324 log [<folder>: 3 models, 1 blocks in the store, 2 references; 35324 bytes -> 35324 bytes\n]");
-	CHECK(scratch_pack("pack_broken", [](std::filesystem::path const &Folder) { save(Folder / eu07m::store_file_name, std::as_bytes(std::span{"not a store at all"})); }) == "ok false models 0 blocks 0 references 0 before 0 after 0 log [<folder>\\geometry.ng3p: the geometry store isn't one, or is of a later version\n]");
+	CHECK(scratch_pack("pack_broken", [](std::filesystem::path const &Folder) { save(Folder / eu07m::store_file_name, std::as_bytes(std::span{"not a store at all"})); }) == "ok false models 0 blocks 0 references 0 before 0 after 0 log [<folder>/geometry.ng3p: the geometry store isn't one, or is of a later version\n]");
 	CHECK(scratch_pack("pack_other", [](std::filesystem::path const &Folder) {
 		      auto const other{eu07m::write(variant(30, 2.f, 1.f))};
 		      std::filesystem::create_directories(Folder / "sub");
