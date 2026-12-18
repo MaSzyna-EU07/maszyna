@@ -2014,13 +2014,13 @@ std::vector<scene::shape_node> road_node::create_shapes() const
 				if (false == kerbed)
 				{
 					// without kerbs of their own material the sides of the island are covered with what its top is
-					Corners.push_back({centre + reach, 0.0, 0.f});
+					Corners.emplace_back( centre + reach, 0.0, 0.f );
 				}
-				Corners.push_back({centre + reach - inset, height, static_cast<float>(height / tile)});
-				Corners.push_back({centre - reach + inset, height, static_cast<float>((height + 2.0 * reach) / tile)});
+				Corners.emplace_back( centre + reach - inset, height, static_cast<float>(height / tile) );
+				Corners.emplace_back( centre - reach + inset, height, static_cast<float>((height + 2.0 * reach) / tile) );
 				if (false == kerbed)
 				{
-					Corners.push_back({centre - reach, 0.0, static_cast<float>((2.0 * height + 2.0 * reach) / tile)});
+					Corners.emplace_back( centre - reach, 0.0, static_cast<float>((2.0 * height + 2.0 * reach) / tile) );
 				}
 			});
 		}
@@ -2090,7 +2090,7 @@ std::vector<scene::shape_node> road_node::create_shapes() const
 			if (false == sided || data.type != side_type::sidewalk)
 			{
 				// with nothing raised behind it the kerb has a back
-				kerb.push_back({0.0, 0.0, static_cast<float>((2.0 * height + width) / tile), width});
+				kerb.emplace_back( 0.0, 0.0, static_cast<float>((2.0 * height + width) / tile), width );
 			}
 			emit(road.kerbmaterial, kerb);
 			reach = width;
@@ -2105,7 +2105,7 @@ std::vector<scene::shape_node> road_node::create_shapes() const
 			glm::dvec2 const end{bank.set ? bank.width[1] : road.slope.x, bank.set ? bank.drop[1] : road.slope.y};
 			if (start.x > 0.0 || end.x > 0.0)
 			{
-				profile.push_back({0.0, -start.y, 0.f, reach + start.x, 0.0, end.x - start.x, start.y - end.y});
+				profile.emplace_back( 0.0, -start.y, 0.f, reach + start.x, 0.0, end.x - start.x, start.y - end.y );
 			}
 			emit(data.material, profile);
 		}
@@ -2116,10 +2116,10 @@ std::vector<scene::shape_node> road_node::create_shapes() const
 			std::vector<profile_point> profile;
 			if (false == kerbed)
 			{
-				profile.push_back({0.0, 0.0, 0.f, 0.0});
+				profile.emplace_back( 0.0, 0.0, 0.f, 0.0 );
 			}
-			profile.push_back({0.0, height, static_cast<float>(height / tile), reach});
-			profile.push_back({0.0, height, static_cast<float>((height + data.width) / tile), reach + data.width});
+			profile.emplace_back( 0.0, height, static_cast<float>(height / tile), reach );
+			profile.emplace_back( 0.0, height, static_cast<float>((height + data.width) / tile), reach + data.width );
 			emit(data.material, profile);
 			close(data.material, reach, reach + data.width);
 			reach += data.width;
@@ -2426,7 +2426,7 @@ std::vector<edge_lining> edge_linings(junction_node::state const &State, road_no
 		if (false == sided || side.type != road_node::side_type::sidewalk)
 		{
 			// with nothing raised behind it the kerb has a back
-			kerb.profile.push_back({width, 0.0, static_cast<float>((2.0 * height + width) / tile)});
+			kerb.profile.emplace_back( width, 0.0, static_cast<float>((2.0 * height + width) / tile) );
 		}
 		linings.emplace_back(kerb);
 		reach = width;
@@ -2441,7 +2441,7 @@ std::vector<edge_lining> edge_linings(junction_node::state const &State, road_no
 		glm::dvec2 const end{Bank.set ? Bank.width[1] : State.slope.x, Bank.set ? Bank.drop[1] : State.slope.y};
 		if (start.x > 0.0 || end.x > 0.0)
 		{
-			shoulder.profile.push_back({reach + start.x, -start.y, 0.f, end.x - start.x, start.y - end.y});
+			shoulder.profile.emplace_back( reach + start.x, -start.y, 0.f, end.x - start.x, start.y - end.y );
 		}
 		linings.emplace_back(shoulder);
 	}
@@ -2452,10 +2452,10 @@ std::vector<edge_lining> edge_linings(junction_node::state const &State, road_no
 		sidewalk.material = side.material;
 		if (false == kerbed)
 		{
-			sidewalk.profile.push_back({0.0, 0.0, 0.f});
+			sidewalk.profile.emplace_back( 0.0, 0.0, 0.f );
 		}
-		sidewalk.profile.push_back({reach, height, static_cast<float>(height / tile)});
-		sidewalk.profile.push_back({reach + side.width, height, static_cast<float>((height + side.width) / tile)});
+		sidewalk.profile.emplace_back( reach, height, static_cast<float>(height / tile) );
+		sidewalk.profile.emplace_back( reach + side.width, height, static_cast<float>((height + side.width) / tile) );
 		linings.emplace_back(sidewalk);
 		reach += side.width;
 		level = height;
@@ -3142,7 +3142,7 @@ void junction_node::create_links()
 			{
 				continue;
 			}
-			exits.push_back({other, turn_angle(heading, arms[other].direction), way::straight, nullptr});
+			exits.emplace_back( other, turn_angle(heading, arms[other].direction), way::straight, nullptr );
 		}
 		std::sort(exits.begin(), exits.end(), [](exit_data const &Left, exit_data const &Right) { return Left.turn > Right.turn; });
 		if (exits.size() == 3)

@@ -636,15 +636,15 @@ TDynamicObject::Init(std::string Name, // nazwa pojazdu, np. "EU07-424"
         // TODO: definition of relevant compartments in the .mmd file
         TSubModel *submodel { nullptr };
         if( ( submodel = mdLowPolyInt->GetFromName( "cab0" ) ) != nullptr ) {
-            Sections.push_back( { submodel, nullptr, 0, 0.0f } );
+            Sections.emplace_back( submodel, nullptr, 0, 0.0f );
             LowPolyIntCabs[ 0 ] = submodel;
         }
         if( ( submodel = mdLowPolyInt->GetFromName( "cab1" ) ) != nullptr ) {
-            Sections.push_back( { submodel, nullptr, 0, 0.0f } );
+            Sections.emplace_back( submodel, nullptr, 0, 0.0f );
             LowPolyIntCabs[ 1 ] = submodel;
         }
         if( ( submodel = mdLowPolyInt->GetFromName( "cab2" ) ) != nullptr ) {
-            Sections.push_back( { submodel, nullptr, 0, 0.0f } );
+            Sections.emplace_back( submodel, nullptr, 0, 0.0f );
             LowPolyIntCabs[ 2 ] = submodel;
         }
         // passenger car compartments
@@ -785,11 +785,11 @@ TDynamicObject::init_sections( TModel3d const *Model, std::string const &Namepre
             if( Overrideselfillum ) {
                 sectionsubmodel->SetSelfIllum( 2.0f, true, false );
             }
-            Sections.push_back( {
+            Sections.emplace_back(
                 sectionsubmodel,
                 nullptr, // pointers to load sections are generated afterwards
                 0,
-                0.0f } );
+                0.0f );
             ++sectioncount;
         }
         ++sectionindex;
