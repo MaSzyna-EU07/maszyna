@@ -2344,7 +2344,7 @@ void srk_tool::render_lengths()
 				// the track at the middle of its useful length selected, the camera over it
 				auto const &way{track.ways[0]};
 				auto const middle{stretch_of(track, way.rear.along, way.head.along)};
-				auto const at{middle[middle.size() / 2]};
+				auto const &at{middle[middle.size() / 2]};
 				station::path const *nearest{nullptr};
 				auto best{std::numeric_limits<double>::max()};
 				for (auto const &path : m_layout->paths)

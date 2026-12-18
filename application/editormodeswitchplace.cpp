@@ -2191,7 +2191,7 @@ void editor_mode::insert_curved_switch(int const Direction, int const Side)
 	if (frogged)
 	{
 		auto const endsample{sample_at(tool.frame, station + Direction * shape.length)};
-		auto const ending{endsample.position};
+		auto const &ending{endsample.position};
 		auto const &main{paths.front()};
 		auto const &last{main.pieces.empty() ? main : main.pieces.back()};
 		auto const switchend{main.points[segment_data::point::end]};

@@ -1468,7 +1468,7 @@ void editor_ui::scene_row(std::size_t const Entry)
 		m_sceneselect(node, ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left));
 	if (ImGui::IsItemHovered())
 	{
-		auto const location{node->location()};
+		auto const &location{node->location()};
 		ImGui::SetTooltip("%s\n%.1f, %.1f, %.1f\n%s", entry.uuid.c_str(), location.x, location.y, location.z, STR_C("Double click: fly to it"));
 	}
 }
