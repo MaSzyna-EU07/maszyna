@@ -362,7 +362,7 @@ int eu07_application::run_crashgui()
 
 	// the questions are the ui of the frames the renderer draws (render_ui()), whichever api it is: the window has no opengl
 	// context with vulkan
-	m_crashui = [&]() {
+	m_crashui = [&y, &autoup, &n]() {
 		ui_layer::begin_ui_frame_internal();
 
 		if (Global.asLang == "pl")

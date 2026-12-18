@@ -412,7 +412,7 @@ void joints_tool::live_update()
 {
 	auto &live{m_live};
 	auto const gone = [](TTrack const *Track) { return Track != nullptr && Track->m_editorremoved; };
-	std::erase_if(live.issues, [&](joint_issue const &Issue) { return gone(Issue.track) || gone(Issue.other); });
+	std::erase_if(live.issues, [&gone](joint_issue const &Issue) { return gone(Issue.track) || gone(Issue.other); });
 	if (live.pending.empty() || ImGui::IsMouseDown(ImGuiMouseButton_Left) || ImGui::IsMouseDown(ImGuiMouseButton_Right))
 		return;
 	// the joints of a track changed are looked at again, from its side and from the side of the tracks it joins
@@ -429,7 +429,7 @@ void joints_tool::live_update()
 						checked.insert(connection.first);
 	}
 	live.pending.clear();
-	std::erase_if(live.issues, [&](joint_issue const &Issue) { return checked.contains(Issue.track) || checked.contains(Issue.other); });
+	std::erase_if(live.issues, [&checked](joint_issue const &Issue) { return checked.contains(Issue.track) || checked.contains(Issue.other); });
 	std::set<std::pair<end_key, end_key>> seen;
 	for (auto *track : checked)
 		joints_check(*track, live.issues, seen, false);

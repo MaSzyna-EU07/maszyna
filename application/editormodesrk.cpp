@@ -698,7 +698,7 @@ int resonator_at(std::vector<station::approach_point> const &Way, double const W
 // does, a head leaning so only for it; empty for none
 std::string block_template(std::vector<signal_head> const &Heads, std::string const &Like, int const Aspects, bool const Wrong = false)
 {
-	auto const leans = [&](signal_head const &Head) { return (Head.lean == "right") == Wrong; };
+	auto const leans = [&Wrong](signal_head const &Head) { return (Head.lean == "right") == Wrong; };
 	auto const any_leans{std::any_of(Heads.begin(), Heads.end(), [&](signal_head const &Head) { return Head.kind == "block" && Head.aspects == Aspects && leans(Head); })};
 	signal_head const *like{nullptr};
 	for (auto const &head : Heads)

@@ -134,7 +134,7 @@ void editor_mode::follow_ground(std::vector<segment_data> &Pieces, double const 
 		return;
 	}
 	auto const grading{laying_grading(Style)};
-	auto const bed = [&](std::vector<glm::dvec3> const &Points, std::vector<glm::dvec2> const &Directions) { return bed_heights(Points, Directions, Style); };
+	auto const bed = [this, &Style](std::vector<glm::dvec3> const &Points, std::vector<glm::dvec2> const &Directions) { return bed_heights(Points, Directions, Style); };
 	if (m_follow_preview)
 		ground_follow::follow_meanwhile(Pieces, {Height0, Grade0, Height1, Grade1}, bed, grading, m_fitter);
 	else
