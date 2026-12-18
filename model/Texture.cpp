@@ -1002,6 +1002,25 @@ DDSURFACEDESC2 texture_source::deserialize_ddsd(std::istream &s)
 	return ddsd;
 }
 
+namespace {
+
+// the number of mipmap levels of a block compressed texture the given data holds whole, from its largest level on
+unsigned int dds_levels_held( std::size_t const Datasize, unsigned int Width, unsigned int Height, int const Blocksize ) {
+    std::size_t used { 0 };
+    unsigned int levels { 0 };
+    while( levels < 32 ) {
+        auto const level { std::size_t( ( std::max( Width, 4u ) + 3 ) / 4 ) * ( ( std::max( Height, 4u ) + 3 ) / 4 ) * Blocksize };
+        if( used + level > Datasize ) { break; }
+        used += level;
+        ++levels;
+        Width = std::max( Width / 2, 1u );
+        Height = std::max( Height / 2, 1u );
+    }
+    return levels;
+}
+
+} // namespace
+
 void
 texture_source::load_DDS() {
 
@@ -1022,6 +1041,12 @@ texture_source::load_DDS() {
 
 	DDSURFACEDESC2 ddsd = deserialize_ddsd(file);
 	filesize -= 124;
+    if( !file ) {
+        // a file shorter than its header: what's left of the size is no size
+        WriteLog( "Bad texture: file \"" + name + "\" is malformed and holds no texture data.", logtype::texture );
+        data_state = resource_state::failed;
+        return;
+    }
 
     // formats without a legacy fourcc code (BC7) are described by the dx10 extended header
     std::uint32_t dxgiformat { 0 };
@@ -1033,6 +1058,11 @@ texture_source::load_DDS() {
         auto const arraysize { sn_utils::ld_uint32( file ) };
         alphamode = sn_utils::ld_uint32( file ) & 0x7; // misc flags 2, the lowest bits hold the alpha mode
         filesize -= 20;
+        if( !file ) {
+            WriteLog( "Bad texture: file \"" + name + "\" is malformed and holds no texture data.", logtype::texture );
+            data_state = resource_state::failed;
+            return;
+        }
         if( arraysize > 1 ) {
             WriteLog( "Bad texture: texture arrays aren't supported, in file \"" + name + "\"", logtype::texture );
             data_state = resource_state::failed;
@@ -1083,11 +1113,11 @@ texture_source::load_DDS() {
     data_mapcount = ddsd.dwMipMapCount;
 
     int blockSize = data_format == GL_COMPRESSED_RGBA_S3TC_DXT1_EXT ? 8 : 16;
-    int offset = 0;
+    std::size_t offset = 0;
 
     while( data_width > Global.CurrentMaxTextureSize || data_height > Global.CurrentMaxTextureSize ) {
         // pomijanie zbyt dużych mipmap, jeśli wymagane jest ograniczenie rozmiaru
-        offset += (data_width + 3) / 4 * ( ( data_height + 3 ) / 4 ) * blockSize;
+        offset += std::size_t( ( data_width + 3 ) / 4 ) * ( ( data_height + 3 ) / 4 ) * blockSize;
         data_width /= 2;
         data_height /= 2;
         --data_mapcount;
@@ -1101,9 +1131,12 @@ texture_source::load_DDS() {
         return;
     }
 
-    size_t datasize = filesize - offset;
+    size_t datasize = ( offset < filesize ? filesize - offset : 0 );
+    // the levels are read as many as the header says: those past the data of the file (one cut short, a header which lies)
+    // would be read from past it
+    data_mapcount = std::min( data_mapcount, dds_levels_held( datasize, data_width, data_height, blockSize ) );
 
-    if( datasize == 0 ) {
+    if( ( datasize == 0 ) || ( data_mapcount == 0 ) ) {
         // catch malformed .dds files
         WriteLog( "Bad texture: file \"" + name + "\" is malformed and holds no texture data.", logtype::texture );
         data_state = resource_state::failed;
@@ -1378,7 +1411,7 @@ texture_source::load_TGA( std::string const &Path ) {
     std::ifstream file( Path, std::ios::binary ); file.unsetf( std::ios::skipws );
 
     // Read the header of the TGA, compare it with the known headers for compressed and uncompressed TGAs
-    unsigned char tgaheader[ 18 ];
+    unsigned char tgaheader[ 18 ] {}; // a file shorter than the header leaves it empty: no size
     file.read( (char *)tgaheader, sizeof( unsigned char ) * 18 );
 
     while( tgaheader[ 0 ] > 0 ) {
@@ -1401,8 +1434,9 @@ texture_source::load_TGA( std::string const &Path ) {
         return;
     }
 
-    // allocate the data buffer
-    int const datasize = data_width * data_height * 4;
+    // allocate the data buffer. 65535 by 65535 pixels don't fit an int
+    std::size_t const pixelcount = std::size_t( data_width ) * data_height;
+    std::size_t const datasize = pixelcount * 4;
 	data.resize(datasize);
 
     // call the appropriate loader-routine
@@ -1419,9 +1453,7 @@ texture_source::load_TGA( std::string const &Path ) {
             unsigned int *datapointer = (unsigned int*)&data[0];
             unsigned int *bufferpointer = (unsigned int*)&buffer[ 0 ];
 
-            int const pixelcount = data_width * data_height;
-
-            for( int i = 0; i < pixelcount; ++i ) {
+            for( std::size_t i = 0; i < pixelcount; ++i ) {
 
                 file.read( (char *)&buffer[ 0 ], sizeof( unsigned char ) * bytesperpixel );
                 if( bytesperpixel == 1 ) {
@@ -1436,11 +1468,11 @@ texture_source::load_TGA( std::string const &Path ) {
         }
     }
     else if( tgaheader[ 2 ] == 10 ) {
-        // compressed TGA
-        int currentpixel = 0;
+        // compressed TGA. a packet is cut at the end of the image, and the reading stops at the end of the file: a run past
+        // either (a file damaged or cut short) would write past the image
+        std::size_t currentpixel = 0;
 
         unsigned char buffer[ 4 ] = { 255, 255, 255, 255 };
-        const int pixelcount = data_width * data_height;
 
         unsigned int *datapointer = (unsigned int *)&data[0];
         unsigned int *bufferpointer = (unsigned int *)&buffer[ 0 ];
@@ -1452,7 +1484,7 @@ texture_source::load_TGA( std::string const &Path ) {
 
             if( (chunkheader & 0x80 ) == 0 ) {
                 // if the high bit is not set, it means it is the number of RAW color packets, plus 1
-                for( int i = 0; i <= chunkheader; ++i ) {
+                for( int i = 0; ( i <= chunkheader ) && ( currentpixel < pixelcount ); ++i ) {
 
                     file.read( (char *)&buffer[ 0 ], bytesperpixel );
 
@@ -1480,7 +1512,7 @@ texture_source::load_TGA( std::string const &Path ) {
                     buffer[ 2 ] = buffer[ 0 ];
                 }
                 // copy the color into the image data as many times as dictated
-                for( int i = 0; i <= chunkheader; ++i ) {
+                for( int i = 0; ( i <= chunkheader ) && ( currentpixel < pixelcount ); ++i ) {
 
                     *datapointer = *bufferpointer;
                     ++datapointer;
@@ -1488,7 +1520,7 @@ texture_source::load_TGA( std::string const &Path ) {
                 }
             }
 
-        } while( currentpixel < pixelcount );
+        } while( ( currentpixel < pixelcount ) && file );
     }
     else {
         // unrecognized TGA sub-type
