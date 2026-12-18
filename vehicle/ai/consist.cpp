@@ -304,7 +304,8 @@ bool TController::CheckVehicles(DriverOrders user)
     auto *const frontvehicle { p }; // stays the consist head for the rest of this check
     pVehicles[VehicleEnd::front] = frontvehicle;
     // liczenie pojazdów w składzie i ustalenie parametrów
-    auto dir = d = 1 - d; // a dalej będziemy zliczać od czoła do tyłu
+    d = 1 - d;
+    auto dir = d; // a dalej będziemy zliczać od czoła do tyłu
     fLength = 0.0; // długość składu do badania wyjechania za ograniczenie
     fMass = 0.0; // całkowita masa do liczenia stycznej składowej grawitacji
     fVelMax = -1; // ustalenie prędkości dla składu
@@ -498,8 +499,9 @@ void TController::DirectionInitial()
     occupied->CabActivisationAuto(); // załączenie rozrządu (wirtualne kabiny)
     if (occupied->Vel > EU07_AI_NOMOVEMENT)
     { // jeśli na starcie jedzie
-        iDirection = iDirectionOrder =
+        iDirectionOrder =
             occupied->V() > 0 ? 1 : -1; // początkowa prędkość wymusza kierunek jazdy
+        iDirection = iDirectionOrder;
         DirectionForward(occupied->V() * occupied->CabActive >= 0.0); // a dalej ustawienie nawrotnika
     }
     CheckVehicles(); // sprawdzenie świateł oraz skrajnych pojazdów do skanowania
