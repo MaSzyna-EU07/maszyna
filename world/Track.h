@@ -79,11 +79,11 @@ class TSwitchExtension
   public:
     TSwitchExtension(TTrack *owner, int const what);
     ~TSwitchExtension();
-    std::shared_ptr<TSegment> Segments[6]; // dwa tory od punktu 1, pozosta³e dwa od 2? Ra 140101: 6 po³¹czeñ dla skrzy¿owañ
-    TTrack *pNexts[2]; // tory do³¹czone do punktów 2 i 4
-    TTrack *pPrevs[2]; // tory do³¹czone do punktów 1 i 3
-    int iNextDirection[2]; // to te¿ z [2]+[2] przerobiæ na [4]
-    int iPrevDirection[2];
+    std::array<std::shared_ptr<TSegment>, 6> Segments; // dwa tory od punktu 1, pozosta³e dwa od 2? Ra 140101: 6 po³¹czeñ dla skrzy¿owañ
+    std::array<TTrack *, 2> pNexts; // tory do³¹czone do punktów 2 i 4
+    std::array<TTrack *, 2> pPrevs; // tory do³¹czone do punktów 1 i 3
+    std::array<int, 2> iNextDirection; // to te¿ z [2]+[2] przerobiæ na [4]
+    std::array<int, 2> iPrevDirection;
     int CurrentIndex = 0; // dla zwrotnicy
     float fOffset{ 0.f };
     float fDesiredOffset{ 0.f }; // aktualne i docelowe położenie napędu iglic
@@ -132,7 +132,7 @@ class TSwitchExtension
     double m_nosethrow { -1.0 }; // how far over to the second path the movable nose was laid, -1: no geometry yet
     chunk_pool m_nosechunks; // the geometry of the switch, laid again in the same chunks as the nose moves over
 
-	gfx::geometrybank_handle map_geometry[6]; // geometry for map visualisation
+	std::array<gfx::geometrybank_handle, 6> map_geometry; // geometry for map visualisation
 };
 
 class TIsolated
@@ -202,7 +202,7 @@ public:
 
     // McZapkie-070402: dodalem zmienne opisujace rozmiary tekstur
     int iTrapezoid = 0; // 0-standard, 1-przechyłka, 2-trapez, 3-oba
-    double fRadiusTable[ 2 ] = { 0.0, 0.0 }; // dwa promienie, drugi dla zwrotnicy
+    std::array<double, 2> fRadiusTable = { 0.0, 0.0 }; // dwa promienie, drugi dla zwrotnicy
     float fVerticalRadius { 0.f }; // y-axis track radius (currently not supported)
     float fTexLength = 4.0f; // długość powtarzania tekstury w metrach
     float fTexRatio1 = 1.0f; // proporcja boków tekstury nawierzchni (żeby zaoszczędzić na rozmiarach tekstur...)
@@ -241,8 +241,8 @@ public:
     bool m_editorremoved { false };
     bool m_tributary { false }; // loaded as a tributary: a river of its first path, the second one kept to be written back
     std::vector<TTrack *> m_crossings; // tracks whose rails cross the rails of this one, found when its geometry was made
-    track_rails::rail_plan m_railplans[ 2 ][ 2 ]; // the cuts of its rails, by path and right side, as its geometry was made
-    std::vector<glm::dvec2> m_railguards[ 2 ][ 2 ]; // the guard rails inside its rails at the crossings at wide angles, from and to along the path, as its geometry was made
+    std::array<std::array<track_rails::rail_plan, 2>, 2> m_railplans; // the cuts of its rails, by path and right side, as its geometry was made
+    std::array<std::array<std::vector<glm::dvec2>, 2>, 2> m_railguards; // the guard rails inside its rails at the crossings at wide angles, from and to along the path, as its geometry was made
     scene::basic_node *m_road { nullptr }; // road or road junction which generated this path. such path is one-way, and isn't saved nor edited on its own
     std::array<float, 3> m_routeweights { 0.f, 0.f, 0.f }; // odds of each route through a crossroads being picked by a driver, by the number of the route. all zero: even odds
 	int iterate_stamp = 0;
@@ -321,7 +321,7 @@ public:
     // McZapkie-100502:
     double fRadius = 0.0; // promień, dla zwrotnicy kopiowany z tabeli
     bool ScannedFlag = false; // McZapkie: do zaznaczania kolorem torów skanowanych przez AI
-    TGroundNode *nFouling[ 2 ] = { nullptr, nullptr }; // współrzędne ukresu albo oporu kozła
+    std::array<TGroundNode *, 2> nFouling = { nullptr, nullptr }; // współrzędne ukresu albo oporu kozła
 
     explicit TTrack( scene::node_data const &Nodedata );
     virtual ~TTrack();

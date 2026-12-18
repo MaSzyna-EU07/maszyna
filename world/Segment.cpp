@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "utilities/parser.h"
+#include <array>
 #include "utilities/utilities.h"
 #include "world/Track.h"
 #include "rendering/renderer.h"
@@ -249,7 +250,7 @@ double TSegment::RombergIntegral(double const fA, double const fB) const
 
     const int ms_iOrder = 5;
 
-    double ms_apfRom[2][ms_iOrder];
+    std::array<std::array<double, ms_iOrder>, 2> ms_apfRom;
 
     ms_apfRom[0][0] =
         0.5 * fH * (glm::length(GetFirstDerivative(fA)) + glm::length(GetFirstDerivative(fB)));

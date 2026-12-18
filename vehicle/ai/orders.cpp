@@ -77,8 +77,6 @@ std::string TController::Order2Str(DriverOrders Order) const {
     }
 }
 
-std::array<char, 64> orderbuffer;
-
 std::string TController::OrderCurrent() const
 { // pobranie aktualnego rozkazu celem wyświetlenia
     using enum DriverOrder;
@@ -102,6 +100,7 @@ std::string TController::OrderCurrent() const
             }
             // try to provide some task details
             auto const count { iVehicleCount };
+            std::array<char, 64> orderbuffer {};
 
             if( iVehicleCount > 1 ) {
                 std::snprintf(
