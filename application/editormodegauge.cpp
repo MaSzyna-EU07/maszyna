@@ -130,11 +130,11 @@ std::vector<gauge_line> scenery_lines(gauge::choice const &Choice)
 {
 	std::vector<gauge_line> lines;
 	std::unordered_set<TTrack const *> visited;
-	auto const seen{[&](editor_track::route_span const &Span) { return visited.count(Span.track) > 0; }};
+	auto const seen{[&](editor_track::route_span const &Span) { return visited.contains(Span.track); }};
 	auto const checked{[&](TTrack const *Track) { return Track != nullptr && editor_track::is_supported(*Track) && outline_of(Choice, *Track) != nullptr; }};
 	for (auto *track : simulation::Paths.sequence())
 	{
-		if (false == checked(track) || visited.count(track) > 0)
+		if (false == checked(track) || visited.contains(track))
 			continue;
 		auto route{editor_track::run_route(*track, 1e7)};
 		// the line may run on over the paths already covered, one of them is enough for the widening ahead of a curve
@@ -189,7 +189,7 @@ public:
 		auto const to{index(center + reach, cell)};
 		for (auto x = from.x; x <= to.x; ++x)
 			for (auto y = from.y; y <= to.y; ++y)
-				if (m_cells.count(key(x, y)) > 0)
+				if (m_cells.contains(key(x, y)))
 					return true;
 		return false;
 	}
@@ -203,7 +203,7 @@ public:
 		auto const to{index(center + reach, region)};
 		for (auto x = from.x; x <= to.x; ++x)
 			for (auto y = from.y; y <= to.y; ++y)
-				if (m_regions.count(key(x, y)) > 0)
+				if (m_regions.contains(key(x, y)))
 					return true;
 		return false;
 	}

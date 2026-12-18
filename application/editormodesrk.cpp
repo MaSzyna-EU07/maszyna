@@ -2968,7 +2968,7 @@ bool srk_tool::station_tracks(std::vector<station::numbered> &Tracks, std::unord
 	std::map<std::string, std::map<std::string, std::vector<TTrack *>>> numbers;
 	for (auto const &path : m_layout->paths)
 	{
-		if (path.track->m_editorremoved || path.track->Isolated.empty() || Inside.count(path.track) > 0)
+		if (path.track->m_editorremoved || path.track->Isolated.empty() || Inside.contains(path.track))
 			continue;
 		auto const &name{path.track->Isolated.front()->asName};
 		if (name.size() <= stem.size() || name.compare(0, stem.size(), stem) != 0 || entry_circuit(name, stem))
@@ -3042,7 +3042,7 @@ void srk_tool::set_signals()
 		refuse(STR_C("Set the track circuits first: the signals stand at their joints"));
 		return;
 	}
-	auto plan{station::signals(layout, tracks, [&](TTrack const &Track) { return inside.count(&Track) > 0; })};
+	auto plan{station::signals(layout, tracks, [&](TTrack const &Track) { return inside.contains(&Track); })};
 	std::vector<standing_signal> standing;
 	m_signals.standing_signals(standing, true);
 	std::erase_if(standing, [&](standing_signal const &Signal) { return gap_to(layout, Signal.position) > 8.0; });
@@ -3304,7 +3304,7 @@ bool srk_tool::lines_of_open(std::vector<standing_signal> const &Standing, std::
 		Problem = STR_C("Set the track circuits first: the signals stand at their joints");
 		return false;
 	}
-	auto const plan{station::signals(*m_layout, tracks, [&](TTrack const &Track) { return inside.count(&Track) > 0; })};
+	auto const plan{station::signals(*m_layout, tracks, [&](TTrack const &Track) { return inside.contains(&Track); })};
 	// the lines begin at the entry signals standing
 	for (auto const &planned : plan)
 	{
@@ -5603,7 +5603,7 @@ editor_selftest_result srk_tool::selftest(std::string const &Command, std::istri
 		std::unordered_set<TTrack const *> inside;
 		if (false == station_tracks(tracks, inside))
 			return editor_selftest_result::handled;
-		auto const plan{station::signals(*m_layout, tracks, [&](TTrack const &Track) { return inside.count(&Track) > 0; })};
+		auto const plan{station::signals(*m_layout, tracks, [&](TTrack const &Track) { return inside.contains(&Track); })};
 		std::vector<standing_signal> standing;
 		m_signals.standing_signals(standing, true);
 		for (auto const &line : station::lines_out(*m_layout, plan, kLineLimit))

@@ -3465,7 +3465,7 @@ namespace
         std::size_t dropped = 0;
         auto const dropping = [&](scene::shape_node const &Shape) {
             auto const &data = Shape.data();
-            bool const drop = Files.count(data.terrainfile) != 0 && Materials.count(data.material) != 0;
+            bool const drop = Files.contains(data.terrainfile) && Materials.contains(data.material);
             dropped += drop ? 1 : 0;
             return drop;
         };

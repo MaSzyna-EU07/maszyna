@@ -420,7 +420,7 @@ void editor_mode::digitize_all(int *Kept, int *Failed)
 	std::string first;
 	for (auto *track : simulation::Paths.sequence())
 	{
-		if (track == nullptr || track->m_editorremoved || track->eType != tt_Normal || track->m_paths.empty() || false == editor_track::is_supported(*track) || visited.count(track) > 0)
+		if (track == nullptr || track->m_editorremoved || track->eType != tt_Normal || track->m_paths.empty() || false == editor_track::is_supported(*track) || visited.contains(track))
 			continue;
 		if (alignment_store::on_track(*track).has_value())
 			continue;
