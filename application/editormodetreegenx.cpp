@@ -266,11 +266,14 @@ std::vector<glm::dvec2> editor_mode::treegenx_survey_points() const
 
 void editor_mode::treegenx_survey_start(bool const PlantAfter)
 {
-	// the trees of the area first: only their cells are asked
-	m_treegenx_preview = treegenx_candidates();
+	// the trees of the area first: only their cells are asked. For Plant they're kept for the planting, which then needn't read the
+	// files again
+	m_treegenx_kept.reset();
+	m_treegenx_preview = treegenx_candidates(PlantAfter ? &m_treegenx_kept : nullptr);
 	auto points{treegenx_survey_points()};
 	if (points.empty())
 	{
+		m_treegenx_kept.reset();
 		m_treegenx_status = STR_C("No tree of the data in the area: read the trees of the area first");
 		return;
 	}
@@ -372,7 +375,40 @@ void renderMixTable(Entries &entries, std::vector<std::string> const &ids, std::
 
 } // namespace
 
-std::vector<editor_mode::treegenx_candidate> editor_mode::treegenx_candidates()
+editor_mode::treegenx_sieve_key editor_mode::treegenx_key(double const East0, double const North0) const
+{
+	auto const &settings{m_treegenx};
+	treegenx_sieve_key key{.scope = settings.scope, .radius = settings.radius, .lowest = settings.lowest, .farthest = settings.farthest, .east0 = East0, .north0 = North0};
+	if (settings.scope == 0)
+		key.centre = {Camera.Pos.x, Camera.Pos.z};
+	if (settings.scope == 2)
+		key.outline = m_treegenx_outline;
+	return key;
+}
+
+editor_mode::treegenx_read editor_mode::treegenx_read_trees(treegenx_sieve_key const &Key, std::function<double(glm::dvec2 const &)> const &Track) const
+{
+	treegenx_read read;
+	read.key = Key;
+	auto const farthest{static_cast<double>(Key.farthest)};
+	// the trees too low, outside the area or too far from the tracks let go as they're read
+	auto const keep = [this, &Key, &Track, farthest, &read](zielsko::tree const &Tree) {
+		glm::dvec2 const at{Key.east0 - Tree.east, Tree.north - Key.north0};
+		if (Tree.height < Key.lowest)
+			++read.low;
+		else if (false == treegenx_in_scope(at))
+			++read.outside;
+		else if (Track(at) > farthest)
+			++read.tooFar;
+		else
+			return true;
+		return false;
+	};
+	read.trees = zielsko_trees(zielsko_folder(), keep);
+	return read;
+}
+
+std::vector<editor_mode::treegenx_candidate> editor_mode::treegenx_candidates(std::optional<treegenx_read> *const Kept)
 {
 	std::vector<treegenx_candidate> result;
 	auto const origin{georeference::scenery_origin()};
@@ -395,23 +431,21 @@ std::vector<editor_mode::treegenx_candidate> editor_mode::treegenx_candidates()
 	// a tree far from every track or road is told apart at once, however far the reach
 	rails.prepare(farthest);
 	roads.prepare(road_reach);
-	std::size_t low{0};
-	std::size_t outside{0};
-	std::size_t too_far{0};
-	// the trees too low, outside the area or too far from the tracks let go as they're read
-	auto const keep = [this, &settings, &rails, east0, north0, farthest, &low, &outside, &too_far](zielsko::tree const &Tree) {
-		glm::dvec2 const at{east0 - Tree.east, Tree.north - north0};
-		if (Tree.height < settings.lowest)
-			++low;
-		else if (false == treegenx_in_scope(at))
-			++outside;
-		else if (rails.distance(at.x, at.y, farthest) > farthest)
-			++too_far;
-		else
-			return true;
-		return false;
-	};
-	auto data{zielsko_trees(zielsko_folder(), keep)};
+	// the trees kept serve only the area and the sieve they were read by: the camera moved or a setting changed, they're read anew
+	auto const key{treegenx_key(east0, north0)};
+	auto const reuse{Kept != nullptr && Kept->has_value() && (*Kept)->key == key};
+	treegenx_read fresh;
+	if (false == reuse)
+	{
+		fresh = treegenx_read_trees(key, [&rails, farthest](glm::dvec2 const &At) { return rails.distance(At.x, At.y, farthest); });
+		if (Kept != nullptr)
+			*Kept = fresh;
+	}
+	auto const &kept{reuse ? **Kept : fresh};
+	auto const low{kept.low};
+	auto const outside{kept.outside};
+	auto const too_far{kept.tooFar};
+	auto data{reuse ? kept.trees : std::move(fresh.trees)};
 	m_treegenx_sieve.clear();
 	auto const read{data.size() + low + outside + too_far};
 	if (read == 0)
@@ -621,9 +655,9 @@ void editor_mode::treegenx_convert_classic()
 	WriteLog("TreeGenX: " + m_treegenx_status);
 }
 
-void editor_mode::treegenx_plant()
+void editor_mode::treegenx_plant(std::optional<treegenx_read> *const Kept)
 {
-	auto const candidates{treegenx_candidates()};
+	auto const candidates{treegenx_candidates(Kept)};
 	m_treegenx_preview.clear();
 	if (candidates.empty())
 	{
@@ -966,6 +1000,7 @@ void editor_mode::render_treegenx_forest()
 		if (ImGui::Button(STR_C("Stop asking##treegenx"), ImVec2(-FLT_MIN, 0.0f)))
 		{
 			m_treegenx_plant_after = false;
+			m_treegenx_kept.reset();
 			m_treegenx_survey.stop();
 			m_treegenx_forest = m_treegenx_survey.result();
 		}
@@ -1083,7 +1118,8 @@ void editor_mode::render_treegenx_window()
 		m_treegenx_plant_after = false;
 		m_treegenx_forest = m_treegenx_survey.result();
 		if (m_treegenx_survey.finished())
-			treegenx_plant();
+			treegenx_plant(&m_treegenx_kept);
+		m_treegenx_kept.reset();
 	}
 	ImGui::SetNextWindowSize(ImVec2(460.0f * Global.ui_scale, 640.0f * Global.ui_scale), ImGuiCond_FirstUseEver);
 	if (false == ImGui::Begin("TreeGenX###treegenx", &m_treegenx_open, ImGuiWindowFlags_NoCollapse))
