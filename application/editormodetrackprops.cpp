@@ -180,7 +180,7 @@ std::string lowered(std::string Text)
 	return Text;
 }
 
-bool texture_extension(std::string const &Extension)
+bool texture_extension(std::string_view const Extension)
 {
 	return Extension == ".dds" || Extension == ".ktx2" || Extension == ".tga" || Extension == ".png" || Extension == ".bmp" || Extension == ".jpg" || Extension == ".ktx" || Extension == ".tex";
 }
@@ -531,7 +531,7 @@ std::vector<track_property> make_properties()
 		property.applies = [](TTrack const &Track) { return Track.eType == tt_Switch && Track.SwitchExtension != nullptr; };
 		property.off = false == Global.Frogs;
 		property.get = [](TTrack const &Track) { return std::string{Track.SwitchExtension->m_frogs ? "1" : "0"}; };
-		property.set = [](TTrack &Track, std::string const &Text) {
+		property.set = [](TTrack &Track, std::string_view const Text) {
 			auto const frogs{Text == "1"};
 			if (frogs == Track.SwitchExtension->m_frogs)
 				return false;
@@ -545,7 +545,7 @@ std::vector<track_property> make_properties()
 		property.applies = [](TTrack const &Track) { return Track.eType == tt_Switch && Track.SwitchExtension != nullptr; };
 		property.off = false == Global.Frogs;
 		property.get = [](TTrack const &Track) { return std::string{Track.SwitchExtension->m_movablenose ? "1" : "0"}; };
-		property.set = [](TTrack &Track, std::string const &Text) {
+		property.set = [](TTrack &Track, std::string_view const Text) {
 			auto const movable{Text == "1"};
 			if (movable == Track.SwitchExtension->m_movablenose)
 				return false;
@@ -652,7 +652,7 @@ std::vector<track_property> make_properties()
 		property.rebuild = true;
 		property.late = true;
 		property.get = [](TTrack const &Track) { return std::string{Track.m_sleeper_enabled ? "1" : "0"}; };
-		property.set = [](TTrack &Track, std::string const &Text) {
+		property.set = [](TTrack &Track, std::string_view const Text) {
 			auto const enabled{Text == "1"};
 			if (enabled == Track.m_sleeper_enabled || (enabled && Track.m_sleeper_model_name.empty()))
 				return false;

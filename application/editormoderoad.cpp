@@ -131,7 +131,7 @@ bool is_curved(segment_data const &Path)
 	return Path.points[segment_data::point::control1] != glm::dvec3{0.0} || Path.points[segment_data::point::control2] != glm::dvec3{0.0};
 }
 
-void copy_text(char *Buffer, std::size_t const Size, std::string const &Text)
+void copy_text(char *Buffer, std::size_t const Size, std::string_view const Text)
 {
 	// as much of the text as fits, always terminated
 	Buffer[Text.copy(Buffer, Size - 1)] = 0;

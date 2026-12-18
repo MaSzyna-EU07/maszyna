@@ -376,7 +376,7 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 		std::string source;
 		std::string target;
 		words >> source >> target;
-		auto const find = [](std::string const &Name) -> scene::layer_handle {
+		auto const find = [](std::string_view const Name) -> scene::layer_handle {
 			for (std::size_t idx = 1; idx <= scene::Layers.size(); ++idx)
 				if (scene::Layers.layer(static_cast<scene::layer_handle>(idx)).name == Name)
 					return static_cast<scene::layer_handle>(idx);

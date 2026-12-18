@@ -933,7 +933,7 @@ void editor_mode::infra_recognize()
 	};
 
 	auto const corridor{static_cast<double>(state.corridor)};
-	auto const add = [&](infra::binding Binding, std::string const &Reason, double const Reach) {
+	auto const add = [&](infra::binding Binding, std::string_view const Reason, double const Reach) {
 		std::vector<glm::dvec3> points;
 		std::optional<double> yaw;
 		if (false == object_points(Binding, points, yaw))

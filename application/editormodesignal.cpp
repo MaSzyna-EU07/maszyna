@@ -134,7 +134,7 @@ std::array<char const *, kKindCount> const kKindTooltips{
     "Repeaters: the templates of this kind are shown below",
     "Level crossing discs: the templates of this kind are shown below"};
 
-int kind_index(std::string const &Kind)
+int kind_index(std::string_view const Kind)
 {
 	for (int i = 0; i < kKindCount; ++i)
 		if (Kind == kKinds[i])
@@ -324,7 +324,7 @@ int lean_wanted(int const Side)
 	return Side > 0 ? 1 : 2;
 }
 
-int lean_of(std::string const &Lean)
+int lean_of(std::string_view const Lean)
 {
 	if (Lean == "left")
 	{

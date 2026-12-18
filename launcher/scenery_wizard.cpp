@@ -36,7 +36,7 @@ http://mozilla.org/MPL/2.0/.
 namespace
 {
 
-bool valid_name(std::string const &Name)
+bool valid_name(std::string_view const Name)
 {
 	return false == Name.empty() && std::ranges::all_of(Name, [](char const Character) { return (Character >= 'a' && Character <= 'z') || (Character >= '0' && Character <= '9') || Character == '_' || Character == '-'; });
 }
