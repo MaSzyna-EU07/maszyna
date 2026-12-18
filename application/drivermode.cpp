@@ -144,17 +144,18 @@ std::unordered_map<user_command, std::pair<user_command, user_command>> const co
 
 std::pair<user_command, user_command> driver_mode::drivermode_input::command_fallback(user_command const Command) const
 {
+	using enum user_command;
 
-	if (Command == user_command::none)
+	if (Command == none)
 	{
-		return {user_command::none, user_command::none};
+		return {none, none};
 	}
 
 	auto const lookup{commandfallbacks.find(Command)};
 
 	if (lookup == commandfallbacks.end())
 	{
-		return {user_command::none, user_command::none};
+		return {none, none};
 	}
 
 	return lookup->second;
