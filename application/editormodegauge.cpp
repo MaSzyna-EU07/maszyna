@@ -132,7 +132,7 @@ std::vector<gauge_line> scenery_lines(gauge::choice const &Choice)
 	std::vector<gauge_line> lines;
 	std::unordered_set<TTrack const *> visited;
 	auto const seen{[&](editor_track::route_span const &Span) { return visited.contains(Span.track); }};
-	auto const checked{[&](TTrack const *Track) { return Track != nullptr && editor_track::is_supported(*Track) && outline_of(Choice, *Track) != nullptr; }};
+	auto const checked{[&Choice](TTrack const *Track) { return Track != nullptr && editor_track::is_supported(*Track) && outline_of(Choice, *Track) != nullptr; }};
 	for (auto *track : simulation::Paths.sequence())
 	{
 		if (false == checked(track) || visited.contains(track))
@@ -316,7 +316,7 @@ template <typename Visitor> void visit_triangles(TSubModel *Submodel, glm::dmat4
 		{
 			auto const &vertices{GfxRenderer->Vertices(submodel->m_geometry.handle)};
 			auto const &indices{GfxRenderer->Indices(submodel->m_geometry.handle)};
-			auto const corner{[&](std::size_t const Index) { return glm::dvec3(matrix * glm::dvec4(glm::dvec3(vertices[Index].position), 1.0)); }};
+			auto const corner{[&matrix, &vertices](std::size_t const Index) { return glm::dvec3(matrix * glm::dvec4(glm::dvec3(vertices[Index].position), 1.0)); }};
 			auto const count{indices.empty() ? vertices.size() : indices.size()};
 			for (std::size_t i = 0; i + 2 < count; i += 3)
 			{
@@ -364,7 +364,7 @@ void scan_model(corridor const &Space, TAnimModel &Instance, std::vector<gauge_t
 	if (false == Space.nearby(Instance.location(), Instance.radius()))
 		return;
 	gauge_tool::gauge_hit hit{Instance.name(), Instance.location()};
-	visit_triangles(Instance.Model()->GetSMRoot(), placement(Instance), [&](glm::dvec3 const &A, glm::dvec3 const &B, glm::dvec3 const &C) { scan_triangle(Space, A, B, C, hit); });
+	visit_triangles(Instance.Model()->GetSMRoot(), placement(Instance), [&Space, &hit](glm::dvec3 const &A, glm::dvec3 const &B, glm::dvec3 const &C) { scan_triangle(Space, A, B, C, hit); });
 	if (hit.depth > 0.0)
 		Hits.push_back(std::move(hit));
 }
@@ -406,7 +406,7 @@ void scan_models(corridor const &Space, std::vector<gauge_tool::gauge_hit> &Hits
 void build_tunnel(gauge_line const &Line, std::vector<glm::dvec3> &Surface, std::vector<glm::dvec3> &Edges)
 {
 	std::vector<gauge::place> places;
-	auto const ring{[&](std::size_t const Index) {
+	auto const ring{[&Line, &places](std::size_t const Index) {
 		gauge::ring(*Line.profile, Line.sections[Index], places);
 		auto const &sample{Line.samples[Index]};
 		auto const normal{corridor::normal(sample)};
@@ -564,7 +564,7 @@ void gauge_tool::gauge_load()
 	if (m_gauge.profiles.empty())
 		m_gauge.profiles = gauge::load_profiles(gauge_file);
 	// the chosen railway and road outlines, the first ones of the kind when there's none
-	auto const fits{[&](int const Index, bool const Road) {
+	auto const fits{[this](int const Index, bool const Road) {
 		return Index >= 0 && Index < static_cast<int>(m_gauge.profiles.size()) && (m_gauge.profiles[Index].kind == gauge::kind::road) == Road;
 	}};
 	for (auto [index, road] : {std::pair<int *, bool>{&m_gauge.profile, false}, std::pair<int *, bool>{&m_gauge.road, true}})
@@ -579,7 +579,7 @@ void gauge_tool::gauge_load()
 
 gauge::choice gauge_tool::gauge_choice() const
 {
-	auto const pick{[&](int const Index) { return Index >= 0 ? &m_gauge.profiles[Index] : nullptr; }};
+	auto const pick{[this](int const Index) { return Index >= 0 ? &m_gauge.profiles[Index] : nullptr; }};
 	return {pick(m_gauge.profile), pick(m_gauge.road)};
 }
 

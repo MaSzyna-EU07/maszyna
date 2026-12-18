@@ -687,14 +687,14 @@ std::optional<infra::binding> read_binding(std::string const &Text, scene::layer
 	if (kindname == infra::name(infra::kind::model))
 	{
 		binding.type = infra::kind::model;
-		auto const model{Objects.models.find(location, tolerance, [&](TAnimModel *Model) { return Model->Model()->NameGet() == key; })};
+		auto const model{Objects.models.find(location, tolerance, [&key](TAnimModel *Model) { return Model->Model()->NameGet() == key; })};
 		if ((found = model.has_value()))
 			binding.node = *model;
 	}
 	else if (kindname == infra::name(infra::kind::include))
 	{
 		binding.type = infra::kind::include;
-		auto const handle{Objects.includes.find(location, tolerance, [&](scene::instance_handle Handle) { return *scene::Layers.instance(Handle).file == key; })};
+		auto const handle{Objects.includes.find(location, tolerance, [&key](scene::instance_handle Handle) { return *scene::Layers.instance(Handle).file == key; })};
 		if ((found = handle.has_value()))
 			binding.include = *handle;
 	}
@@ -708,7 +708,7 @@ std::optional<infra::binding> read_binding(std::string const &Text, scene::layer
 	else if (kindname == infra::name(infra::kind::memcell) || kindname == infra::name(infra::kind::launcher))
 	{
 		binding.type = (kindname == infra::name(infra::kind::memcell) ? infra::kind::memcell : infra::kind::launcher);
-		auto const node{Objects.logic.find(location, tolerance, [&](scene::basic_node *Node) {
+		auto const node{Objects.logic.find(location, tolerance, [&binding, &key](scene::basic_node *Node) {
 			auto const ismemcell{dynamic_cast<TMemCell *>(Node) != nullptr};
 			return ismemcell == (binding.type == infra::kind::memcell) && (key == "-" || Node->name() == key);
 		})};
@@ -727,7 +727,7 @@ std::optional<infra::binding> read_binding(std::string const &Text, scene::layer
 		line >> path >> start.x >> start.y >> start.z >> end.x >> end.y >> end.z;
 		start = Context.to_world(start);
 		end = Context.to_world(end);
-		auto const track{Objects.paths.find(start, tolerance, [&](TTrack *Track) {
+		auto const track{Objects.paths.find(start, tolerance, [&path, &start, &tolerance, &end](TTrack *Track) {
 			return path >= 0 && path < static_cast<int>(Track->m_paths.size()) &&
 			       glm::distance(Track->m_paths[path].points[segment_data::point::start], start) <= tolerance &&
 			       glm::distance(Track->m_paths[path].points[segment_data::point::end], end) <= tolerance;

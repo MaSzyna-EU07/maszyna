@@ -239,13 +239,13 @@ bool way_card(char const *Id, char const *Title, char const *Text, way_sketch co
 			was.push_back(at(share, hills(share)));
 		}
 		list->AddPolyline(was.data(), static_cast<int>(was.size()), tint(IM_COL32(150, 200, 110, 90)), 0, 1.0f);
-		ground([&](float const Share) { return level + 0.04f + 0.25f * (hills(Share) - level); }, IM_COL32(70, 110, 55, 220));
-		track([&](float) { return level; });
+		ground([&level, &hills](float const Share) { return level + 0.04f + 0.25f * (hills(Share) - level); }, IM_COL32(70, 110, 55, 220));
+		track([&level](float) { return level; });
 		break;
 	}
 	case way_sketch::only:
 		// the level track first, the hills over it: it shows above the hollows and goes into the hills
-		track([&](float) { return level; });
+		track([&level](float) { return level; });
 		ground(hills, IM_COL32(70, 110, 55, 235));
 		break;
 	}
@@ -973,7 +973,7 @@ editor_mode::nmt_chunk editor_mode::add_chunk_from_nmt(heightmap::chunk_key cons
 		return nmt_chunk::empty;
 	// where the model has no data the chunk goes on level with its nearest point
 	fill_from_nearest(heights, found, side);
-	auto const height = [&](double const X, double const Z) {
+	auto const height = [&low, &step, &cells, &heights, &side](double const X, double const Z) {
 		auto const ix{static_cast<std::size_t>(std::clamp<long>(std::lround((X - low.x) / step), 0, cells))};
 		auto const iz{static_cast<std::size_t>(std::clamp<long>(std::lround((Z - low.y) / step), 0, cells))};
 		return static_cast<float>(heights[iz * side + ix]);
@@ -987,7 +987,7 @@ editor_mode::nmt_chunk editor_mode::add_chunk_from_nmt(heightmap::chunk_key cons
 	// under them shaped, not a touch-up over them
 	auto const touchup{m_streamer.touch_up()};
 	m_streamer.touch_up(false);
-	m_streamer.reshape(low, high, [&](double const X, double const Z, float &Height) {
+	m_streamer.reshape(low, high, [&height](double const X, double const Z, float &Height) {
 		Height = height(X, Z);
 		return true;
 	});
@@ -1108,7 +1108,7 @@ std::size_t editor_mode::nmt_shape_tracks(std::vector<TTrack *> const *Only)
 		std::unordered_set<std::string, transparent_string_hash, std::equal_to<>> kept;
 		for (auto const &modifier : laid)
 			kept.insert(modifier.name);
-		std::erase_if(laid, [&](heightmap::modifier const &Modifier) {
+		std::erase_if(laid, [&existing, &same](heightmap::modifier const &Modifier) {
 			auto const found{std::ranges::find_if(existing, [&](heightmap::modifier const &Other) { return Other.name == Modifier.name; })};
 			return found != existing.end() && same(*found, Modifier);
 		});
@@ -3966,7 +3966,7 @@ bool editor_mode::nmt_fit_laid(std::size_t const From, glm::dvec3 const End)
 	auto loose{std::exchange(state.loose, {})};
 	auto turntables{std::exchange(state.turntables, nmt_turntables())};
 	auto const departures{state.departures};
-	auto const applied{nmt_fit_line(*last, [&](TTrack const *Other) { return false == laid.contains(Other); }, true)};
+	auto const applied{nmt_fit_line(*last, [&laid](TTrack const *Other) { return false == laid.contains(Other); }, true)};
 	auto const error{m_profile.error};
 	state.laid = std::move(fitted_lines);
 	state.paths = std::move(paths);
@@ -4358,7 +4358,7 @@ void editor_mode::nmt_share_grades()
 	// level and across the track, not past its end - the next piece of a line isn't beside it
 	auto const nearest_of = [&](place const &Here, cells const &Cells, double const Reach, auto const &Taken) {
 		std::array<std::pair<double, place const *>, 2> sides{std::pair{Reach, nullptr}, std::pair{Reach, nullptr}};
-		around(Cells, Here.position, Reach, [&](place const &Other) {
+		around(Cells, Here.position, Reach, [&Here, &Taken, &sides](place const &Other) {
 			if (Other.track == Here.track || Other.first == Here.first || Other.first == Here.second || Other.second == Here.first || Other.second == Here.second || false == Taken(Other))
 				return;
 			glm::dvec2 const offset{Other.position.x - Here.position.x, Other.position.z - Here.position.z};
@@ -4492,7 +4492,7 @@ void editor_mode::nmt_share_grades()
 	std::size_t hand_pairs{0};
 	if (false == held.empty())
 	{
-		auto const held_places{cells_of(all, kHandApart, [&](place const &Here) { return held.contains(Here.track); })};
+		auto const held_places{cells_of(all, kHandApart, [&held](place const &Here) { return held.contains(Here.track); })};
 		for (auto const &[cell, those] : held_places)
 			for (auto const *here : those)
 			{
@@ -4521,7 +4521,7 @@ void editor_mode::nmt_share_grades()
 	joined_sets<stretch, std::map<stretch, stretch>> timbered;
 	std::vector<char> on_surface(timber_all.size(), 0);
 	for (auto const &here : timber_all)
-		around(timber_places, here.position, kApart, [&](place const &Other) {
+		around(timber_places, here.position, kApart, [&here, &on_timbers, &on_surface, &timbered, &stretch_of](place const &Other) {
 			if (Other.track <= here.track || (here.track->eType != tt_Switch && Other.track->eType != tt_Switch))
 				return;
 			glm::dvec2 const offset{Other.position.x - here.position.x, Other.position.z - here.position.z};
@@ -4687,7 +4687,7 @@ void editor_mode::nmt_share_grades()
 		// a switch on common timbers lies straight between its ends, no vertical curve taking it off their surface; the other paths where
 		// the grades at their ends, which average to the grade from end to end on a vertical curve, are far from it: the ends were brought
 		// to the tracks adjoining with the grades left as they were, and the path waves between them
-		auto const settle = [&](segment_data &Part) {
+		auto const settle = [&track, &timbered_tracks, &straightened](segment_data &Part) {
 			auto &points{Part.points};
 			if (points[segment_data::point::control1] == glm::dvec3{} && points[segment_data::point::control2] == glm::dvec3{})
 				return;

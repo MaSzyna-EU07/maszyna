@@ -381,7 +381,7 @@ editor_mode::track_gizmo_drag::switch_joint editor_mode::track_gizmo_link(TTrack
 	{
 		link.cluster.emplace_back(member, std::vector<segment_data>{});
 		auto joints{editor_track::joints(*member)};
-		std::erase_if(joints, [&](editor_track::joint const &Joint) { return Joint.other == &Track; });
+		std::erase_if(joints, [&Track](editor_track::joint const &Joint) { return Joint.other == &Track; });
 		add_once(m_track_drag, member);
 		for (auto const &joint : joints)
 			add_once(m_track_drag, joint.other);
@@ -393,7 +393,7 @@ editor_mode::track_gizmo_drag::switch_joint editor_mode::track_gizmo_link(TTrack
 void editor_mode::track_gizmo_take_switches(TTrack &Track)
 {
 	auto &drag{m_track_gizmo_drag};
-	auto const movable = [&](TTrack const *Other) { return Other != &Track && Other->eType == tt_Switch && Other->m_paths.size() == 2 && editable(*Other) && false == track_gizmo_clustered(Other); };
+	auto const movable = [this, &Track](TTrack const *Other) { return Other != &Track && Other->eType == tt_Switch && Other->m_paths.size() == 2 && editable(*Other) && false == track_gizmo_clustered(Other); };
 	for (int i = 0; i < static_cast<int>(Track.m_paths.size()); ++i)
 		for (auto const kind : {editor_track::point_kind::start, editor_track::point_kind::end})
 		{
@@ -418,8 +418,8 @@ void editor_mode::track_gizmo_take_double(TTrack &Track)
 	{
 		if (connection.first != set->link)
 			continue;
-		std::erase_if(m_track_joints, [&](editor_track::joint const &Joint) { return Joint.other == set->link; });
-		auto const movable = [&](TTrack const *Each) { return Each == set->link || Each == other; };
+		std::erase_if(m_track_joints, [&set](editor_track::joint const &Joint) { return Joint.other == set->link; });
+		auto const movable = [&set, &other](TTrack const *Each) { return Each == set->link || Each == other; };
 		m_track_gizmo_drag.switches.push_back(track_gizmo_link(Track, own, connection, movable));
 		return;
 	}

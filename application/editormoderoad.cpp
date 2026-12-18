@@ -1285,7 +1285,7 @@ bool editor_mode::road_joint_on_screen(glm::dvec3 &Joint) const
 	auto best_pixels{std::numeric_limits<int>::max()};
 	auto best_range{std::numeric_limits<double>::max()};
 	bool found{false};
-	editor_road::each_joint([&](glm::dvec3 const &Point) {
+	editor_road::each_joint([&camera, &reach, &projection, &mouse, &best_pixels, &best_range, &Joint, &found](glm::dvec3 const &Point) {
 		auto const cameraDistance{glm::distance(Point, camera)};
 		ImVec2 screen;
 		if (cameraDistance > reach || false == projection.project(Point, screen))

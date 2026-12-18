@@ -1290,7 +1290,7 @@ std::pair<int, int> editor_mode::profile_generate_ground(std::vector<std::pair<d
 				}
 				heights[iz * side + ix] = static_cast<float>(best < state.terrain.size() && std::isfinite(state.terrain[best]) ? state.terrain[best] : profile::elevation(state.line, samples[best].chainage) - Beds[best].first);
 			}
-		auto const added{m_streamer.add_chunk(key.first, key.second, m_terrain_spacing, [&](double const X, double const Z) {
+		auto const added{m_streamer.add_chunk(key.first, key.second, m_terrain_spacing, [&low, &cellsize, &cells, &heights, &side](double const X, double const Z) {
 			auto const ix{static_cast<std::size_t>(std::clamp<long>(std::lround((X - low.x) / cellsize), 0, cells))};
 			auto const iz{static_cast<std::size_t>(std::clamp<long>(std::lround((Z - low.y) / cellsize), 0, cells))};
 			return heights[iz * side + ix];
@@ -1771,9 +1771,9 @@ void editor_mode::profile_apply(bool const Terrain, std::vector<profile::departu
 	// read from it is off it by, and isn't cut
 	bool const edit_only{state.changed && false == state.fitting};
 	auto const read_line{state.line_read};
-	auto const changed_at = [&](double const Chainage) { return profile::elevation(line, Chainage) - profile::elevation(read_line, Chainage); };
+	auto const changed_at = [&line, &read_line](double const Chainage) { return profile::elevation(line, Chainage) - profile::elevation(read_line, Chainage); };
 	if (edit_only)
-		std::erase_if(cuts, [&](double const Cut) {
+		std::erase_if(cuts, [&changed_at](double const Cut) {
 			double constexpr kCutNear{1.0}; // m
 			double constexpr kNoChange{0.001}; // m
 			return std::abs(changed_at(Cut - kCutNear)) < kNoChange && std::abs(changed_at(Cut + kCutNear)) < kNoChange;
@@ -3037,14 +3037,14 @@ void editor_mode::draw_profile_canvas(profile_view const &View, ImDrawList &Draw
 			lastx = x;
 			open = true;
 		}
-		polyline([&](std::size_t const I) { return state.terrain[I]; }, kTerrain, 1.5f);
+		polyline([&state](std::size_t const I) { return state.terrain[I]; }, kTerrain, 1.5f);
 		// the formation under the grade line, which is what meets the ground
 		polyline([&](std::size_t const I) { return profile::elevation(state.line, samples[I].chainage) - (I < state.beds.size() ? state.beds[I] : 0.0); }, kFormation, 1.0f);
 	}
 	if (state.show_model && state.model.size() == samples.size())
-		polyline([&](std::size_t const I) { return state.model[I]; }, kModel, 1.5f);
+		polyline([&state](std::size_t const I) { return state.model[I]; }, kModel, 1.5f);
 	if (state.show_track)
-		polyline([&](std::size_t const I) { return samples[I].position.y; }, kTrack, 1.5f);
+		polyline([&samples](std::size_t const I) { return samples[I].position.y; }, kTrack, 1.5f);
 
 	for (std::size_t i = 0; i + 1 < points.size(); ++i)
 		Draw.AddLine(ImVec2(View.x_of(points[i].chainage), View.y_of(points[i].elevation)), ImVec2(View.x_of(points[i + 1].chainage), View.y_of(points[i + 1].elevation)), kTangents, 1.0f);

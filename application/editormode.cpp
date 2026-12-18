@@ -3311,7 +3311,7 @@ bool editor_mode::add_chunk_from_ground(heightmap::chunk_key const &Key, float c
         fill_from_nearest(heights, found, side);
     else
         std::ranges::fill(heights, m_terrain_baseheight);
-    auto const added = m_streamer.add_chunk(Key.first, Key.second, Spacing, [&](double const X, double const Z) {
+    auto const added = m_streamer.add_chunk(Key.first, Key.second, Spacing, [&low, &step, &cells, &heights, &side](double const X, double const Z) {
         auto const ix = static_cast<std::size_t>(std::clamp<long>(std::lround((X - low.x) / step), 0, cells));
         auto const iz = static_cast<std::size_t>(std::clamp<long>(std::lround((Z - low.y) / step), 0, cells));
         return static_cast<float>(heights[iz * side + ix]);
@@ -3493,7 +3493,7 @@ void editor_mode::load_ground_files()
         source.first = conversion.triangles.size();
         source.good = scene::terrain_file::read_triangles(
             references[index],
-            [&](std::string const &Material, std::array<glm::dvec3, 3> const &Triangle) {
+            [&lookup, &conversion](std::string const &Material, std::array<glm::dvec3, 3> const &Triangle) {
                 auto found{lookup.find(Material)};
                 if (found == lookup.end())
                 {
@@ -4507,7 +4507,7 @@ void editor_mode::capture_terrain()
     for (int cz = first.second; cz <= last.second; ++cz)
         for (int cx = first.first; cx <= last.first; ++cx)
             add_chunk_from_ground({cx, cz}, m_terrain_spacing);
-    m_streamer.reshape(lo, hi, [&](double X, double Z, float &Height) {
+    m_streamer.reshape(lo, hi, [&surface](double X, double Z, float &Height) {
         double y;
         if (false == surface.height_at(X, Z, std::numeric_limits<double>::max(), y))
             return false;
