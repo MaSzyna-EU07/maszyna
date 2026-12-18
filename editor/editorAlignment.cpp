@@ -4987,7 +4987,7 @@ trace_stretch fit_trace_stretch(design const &Base, std::vector<glm::dvec2> cons
 stretch_fitter::~stretch_fitter()
 {
 	{
-		std::lock_guard<std::mutex> lock{m_mutex};
+		std::scoped_lock lock{m_mutex};
 		m_stop = true;
 	}
 	m_wake.notify_all();
@@ -4998,7 +4998,7 @@ stretch_fitter::~stretch_fitter()
 void stretch_fitter::ask(request Request)
 {
 	{
-		std::lock_guard<std::mutex> lock{m_mutex};
+		std::scoped_lock lock{m_mutex};
 		auto const same = [&](std::vector<double> const &Key) { return Key == Request.key; };
 		if (std::any_of(m_asked.begin(), m_asked.end(), [&](request const &Asked) { return same(Asked.key); }) || (m_fitting.has_value() && same(m_fitting->key)) ||
 		    std::any_of(m_results.begin(), m_results.end(), [&](auto const &Result) { return same(Result.first); }))
@@ -5016,7 +5016,7 @@ void stretch_fitter::ask(request Request)
 
 bool stretch_fitter::done(std::vector<double> const &Key, trace_stretch &Fit) const
 {
-	std::lock_guard<std::mutex> lock{m_mutex};
+	std::scoped_lock lock{m_mutex};
 	for (auto const &result : m_results)
 		if (result.first == Key)
 		{
@@ -5028,7 +5028,7 @@ bool stretch_fitter::done(std::vector<double> const &Key, trace_stretch &Fit) co
 
 bool stretch_fitter::latest(std::vector<double> &Key, trace_stretch &Fit) const
 {
-	std::lock_guard<std::mutex> lock{m_mutex};
+	std::scoped_lock lock{m_mutex};
 	if (m_results.empty())
 		return false;
 	Key = m_results.front().first;

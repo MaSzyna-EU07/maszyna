@@ -274,7 +274,7 @@ bool request::operator==(request const &Other) const
 fitter::~fitter()
 {
 	{
-		std::lock_guard<std::mutex> lock{m_mutex};
+		std::scoped_lock lock{m_mutex};
 		m_stop = true;
 	}
 	m_wake.notify_all();
@@ -284,7 +284,7 @@ fitter::~fitter()
 
 bool fitter::done(request const &Request, profile::line &Line, bool &Graded) const
 {
-	std::lock_guard<std::mutex> lock{m_mutex};
+	std::scoped_lock lock{m_mutex};
 	if (false == m_result.has_value() || false == (m_result->asked == Request))
 		return false;
 	Line = m_result->line;
@@ -294,7 +294,7 @@ bool fitter::done(request const &Request, profile::line &Line, bool &Graded) con
 
 bool fitter::latest(request &Request, profile::line &Line, bool &Graded) const
 {
-	std::lock_guard<std::mutex> lock{m_mutex};
+	std::scoped_lock lock{m_mutex};
 	if (false == m_result.has_value())
 		return false;
 	Request = m_result->asked;
@@ -306,7 +306,7 @@ bool fitter::latest(request &Request, profile::line &Line, bool &Graded) const
 void fitter::ask(request Request)
 {
 	{
-		std::lock_guard<std::mutex> lock{m_mutex};
+		std::scoped_lock lock{m_mutex};
 		if ((m_asked.has_value() && *m_asked == Request) || (m_fitting.has_value() && *m_fitting == Request) || (m_result.has_value() && m_result->asked == Request))
 			return;
 		m_asked = std::move(Request);
