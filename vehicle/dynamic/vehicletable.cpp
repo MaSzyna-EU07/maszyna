@@ -92,9 +92,9 @@ constexpr double coupler_physics_release { 500.0 };
 std::vector<TDynamicObject *>
 coupled_train( TDynamicObject *Vehicle ) {
 
-    std::vector<TDynamicObject *> train { Vehicle };
+    std::vector train { Vehicle };
     for (auto const direction : VehicleEnds) {
-        auto *vehicle { Vehicle };
+        auto const *vehicle { Vehicle };
         auto side { direction };
         // a train of more vehicles than are on the tracks would be one coupled into a ring
         while( train.size() < 10000 ) {
@@ -119,7 +119,7 @@ std::vector<TDynamicObject *>
 trains_closing_in( std::vector<TDynamicObject *> const &Train ) {
 
     std::vector<TDynamicObject *> trains;
-    for( auto *vehicle : Train ) {
+    for( auto const *vehicle : Train ) {
         for (auto const side : VehicleEnds) {
             auto const &physics { *vehicle->physics };
             auto const &neighbour { physics.Neighbours[ side ] };
@@ -769,13 +769,13 @@ vehicle_table::updateKinematicConsist( KinematicDecision const &Decision ) {
 void
 vehicle_table::placeKinematicVehicles() {
 
-    std::size_t constexpr VEHICLES_PER_THREAD { 128 };
+    std::size_t constexpr vehiclesPerThread { 128 };
     m_forked.assign( m_placed.size(), 0 );
     auto const place = [ this ]( std::size_t const Index ) {
         auto const at { m_placed[ Index ] };
         m_forked[ Index ] = ( m_items[ at ]->PlaceKinematic() ? 1 : 0 );
         m_positions[ at ] = m_items[ at ]->GetPosition(); };
-    if( auto const threads { std::min( worker_pool::capacity(), m_placed.size() / VEHICLES_PER_THREAD ) }; threads > 1 ) {
+    if( auto const threads { std::min( worker_pool::capacity(), m_placed.size() / vehiclesPerThread ) }; threads > 1 ) {
         Workers().run( m_placed.size(), threads, place );
     }
     else {
@@ -926,7 +926,10 @@ vehicle_table::update( double Deltatime, int Iterationcount ) {
     ++m_drawframe;
     auto &counts { Timer::subsystem.vehicles };
     counts.all = static_cast<unsigned int>( m_items.size() );
-    counts.enabled = counts.road = counts.ai = counts.active = 0;
+    counts.active = 0;
+    counts.ai = 0;
+    counts.road = 0;
+    counts.enabled = 0;
     counts.kind = {};
     counts.standing = {};
     counts.awake = {};
@@ -965,7 +968,7 @@ vehicle_table::update( double Deltatime, int Iterationcount ) {
         }
         auto const *vehicle { m_items[ index ] };
         auto const road { ( vehicle->physics->CategoryFlag & 2 ) != 0 };
-        auto const distant { glm::length2( vehicle->GetPosition() - camera ) > Timer::subsystem.VEHICLE_NEAR * Timer::subsystem.VEHICLE_NEAR };
+        auto const distant { glm::length2( vehicle->GetPosition() - camera ) > Timer::subsystem_stopwatches::VEHICLE_NEAR * Timer::subsystem_stopwatches::VEHICLE_NEAR };
         kinds[ index ] = static_cast<std::uint8_t>( ( road ? 2 : 0 ) + ( distant ? 1 : 0 ) );
         coarse[ index ] = static_cast<std::uint8_t>( roadlod && road && distant && ( false == vehicle->MechInside ) && ( Iterationcount > 1 ) );
         if( false == counted ) { continue; }
@@ -1215,10 +1218,15 @@ derail_motion::footprint footprint_of( TDynamicObject const &Vehicle ) {
     }
     auto const &shape { physics.OffTrack.shape() };
     // off the track, the length of its shape: of a road vehicle with no buffers longer than its definition
-    return derail_motion::footprint_of(
-        pose, physics.OffTrack.active() ? shape.length : physics.Dim.L,
-        physics.OffTrack.active() ? shape.width : ( physics.Dim.W > 0.5 ? physics.Dim.W : 3.0 ),
-        physics.OffTrack.active() ? shape.height : ( physics.Dim.H > 2.0 ? physics.Dim.H : 4.0 ) );
+    double length { physics.Dim.L };
+    double width { physics.Dim.W > 0.5 ? physics.Dim.W : 3.0 };
+    double height { physics.Dim.H > 2.0 ? physics.Dim.H : 4.0 };
+    if( physics.OffTrack.active() ) {
+        length = shape.length;
+        width = shape.width;
+        height = shape.height;
+    }
+    return derail_motion::footprint_of( pose, length, width, height );
 }
 
 // the vehicle as a body in a contact
@@ -1866,8 +1874,8 @@ vehicle_table::update_steps_parallel( double const Deltatime, int const Iteratio
                 return m_facts[ Index ].loading; } ) };
         ( loading ? m_maingroups : m_threadgroups ).push_back( static_cast<std::uint32_t>( group ) );
     }
-    std::sort(
-        std::begin( m_threadgroups ), std::end( m_threadgroups ),
+    std::ranges::sort(
+        m_threadgroups,
         [ this ]( std::uint32_t const Left, std::uint32_t const Right ) {
             return m_groups[ Left ].size() > m_groups[ Right ].size(); } );
     auto &counts { Timer::subsystem.vehicles };

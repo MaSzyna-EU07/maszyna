@@ -65,7 +65,7 @@ void clip::decode(frames &Frames, std::string const &Path)
 	auto *rgba{stbi_load_gif_from_memory(bytes.data(), static_cast<int>(bytes.size()), &delays, &width, &height, &count, &components, 4)};
 	if (rgba != nullptr && width > 0 && height > 0 && count > 0)
 	{
-		Frames.rgba = std::unique_ptr<std::uint8_t, void (*)(void *)>(rgba, stbi_image_free);
+		Frames.rgba = std::unique_ptr<std::uint8_t, void (*)(void *)>(rgba, &stbi_image_free);
 		rgba = nullptr;
 		Frames.delays.resize(count);
 		for (int index = 0; index < count; ++index)

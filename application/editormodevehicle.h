@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "application/editortool.h"
 
+#include <array>
 #include <memory>
 #include <set>
 #include <string>
@@ -44,7 +45,7 @@ class vehicle_tool final : public editor_tool
 	struct vehicle_state
 	{
 		std::shared_ptr<ui::vehicles_bank> bank;
-		char search[64]{};
+		std::array<char, 64> search{};
 		bool controllable_only{true};
 		std::shared_ptr<ui::vehicle_desc> vehicle;
 		std::shared_ptr<ui::skin_set> skin;
@@ -65,7 +66,7 @@ class vehicle_tool final : public editor_tool
 		std::set<ui::skin_set const *> minis; // skins whose side view was asked for
 		int facing{1};
 		bool write{true};
-		char timetable[64]{"none"};
+		std::array<char, 64> timetable{"none"};
 		double velocity{0.0};
 		struct trainset
 		{

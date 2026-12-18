@@ -26,6 +26,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/vulkan14/vulkan14common.h"
 #include "rendering/common/drivercrashguard.h"
 #include "rendering/common/shadersource.h"
+#include "rendering/common/stringmap.h"
 
 #include <memory>
 #include <mutex>
@@ -76,7 +77,7 @@ class shader_library
 	std::string m_compilerversion;
 	bool m_glslang{false};
 	bool m_binaries{false};
-	std::unordered_map<std::string, std::shared_ptr<shader_code const>> m_shaders;
+	gfx::string_map<std::shared_ptr<shader_code const>> m_shaders;
 	int m_frombinary{0};
 	int m_fromcache{0};
 	int m_compiled{0};

@@ -69,10 +69,10 @@ void SetLedState( unsigned char Code, bool bOn ) {
 int Console::iBits = 0; // zmienna statyczna - obiekt Console jest jednen wspólny
 int Console::iMode = 0;
 int Console::iConfig = 0;
-TPoKeys55 *Console::PoKeys55[2] = {nullptr, nullptr};
+std::array<TPoKeys55 *, 2> Console::PoKeys55{nullptr, nullptr};
 TLPT *Console::LPT = nullptr;
-int Console::iSwitch[8]; // bistabilne w kabinie, załączane z [Shift], wyłączane bez
-int Console::iButton[8]; // monostabilne w kabinie, załączane podczas trzymania klawisza
+std::array<int, 8> Console::iSwitch; // bistabilne w kabinie, załączane z [Shift], wyłączane bez
+std::array<int, 8> Console::iButton; // monostabilne w kabinie, załączane podczas trzymania klawisza
 
 Console::Console()
 {

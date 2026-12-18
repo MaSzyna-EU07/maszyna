@@ -230,6 +230,11 @@ void ClassicGrassClumps::Publish(glm::dvec3 const &camera, double const reach, s
 			entry.build(corner);
 			entry.built = entry.version;
 		}
+		if (entry.heights.empty())
+		{
+			// never built (no clumps yet): no grid to take the heights from, and nothing to draw
+			continue;
+		}
 		gfx::grass_chunk grass;
 		// apart from the serial numbers of the chunks of the heightmap terrain
 		grass.id = (std::uint64_t{1} << 63) | static_cast<std::uint64_t>(joined(place.first, place.second) & std::numeric_limits<std::int64_t>::max());
