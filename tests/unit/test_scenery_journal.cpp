@@ -145,6 +145,28 @@ TEST_CASE("scenery journal: going back gives the files as the version left them,
 	CHECK_FALSE(error.empty());
 }
 
+TEST_CASE("scenery journal: going back brings back a file saved since the last version too, the same at the first step")
+{
+	ScratchFolder folder;
+	auto const scenario{folder.path / "test.scn"};
+	write(scenario, "original scn");
+	write(folder.path / "inc/a.inc", "a original");
+	save(folder.path, {{"test.scn", "scn 1"}});
+	version(folder.path, "1");
+	// saved after version 1 and in no version: it waits, its original in base/
+	save(folder.path, {{"inc/a.inc", "a edited"}});
+
+	std::string error;
+	REQUIRE(scenery_journal::Restore(scenario, folder.path, 1, error));
+	CHECK(read(scenario) == "scn 1");
+	CHECK(read(folder.path / "inc/a.inc") == "a original");
+	// the state before the step keeps the edit, so going back to it gives it again
+	auto const list{scenery_journal::Entries(scenario)};
+	REQUIRE(list.size() == 3);
+	REQUIRE(scenery_journal::Restore(scenario, folder.path, list[1].number, error));
+	CHECK(read(folder.path / "inc/a.inc") == "a edited");
+}
+
 TEST_CASE("scenery journal: the definitions of two versions of a file compared by kind")
 {
 	std::string const old{

@@ -1038,11 +1038,14 @@ void editor_mode::undo_last()
     first_step_done(first_step::undo);
     // the warning by the cursor told of the step taken back now: "Ctrl+Z takes it back" is done
     ui()->drop_refusal();
-    ++m_history_changes; // for those who watch the history: a step was taken back or done again
     // a change of the terrain made a moment ago is a step of its own before it's taken back
     m_history_busy = true;
     terrain_history_step();
     m_history_busy = false;
+    // with nothing to take back the history is as it was: those who watch it see no change
+    if (m_history.empty())
+        return;
+    ++m_history_changes; // for those who watch the history: a step was taken back or done again
     // the changes made together are taken back together, and their models are the selection again
     std::vector<scene::basic_node *> touched;
     while (false == m_history.empty())
@@ -1260,13 +1263,16 @@ void editor_mode::undo_one()
 
 void editor_mode::redo_last()
 {
-    ++m_history_changes; // for those who watch the history: a step was taken back or done again
     // a change of the terrain made since the undo goes to the history, and the redo steps are dropped with it
     m_history_busy = true;
     terrain_history_step();
     m_history_busy = false;
     // Ctrl+Y with the brush still held: the stroke is over and the dabs stop, its step stays as it is
     end_brush_stroke();
+    // with nothing to do again the history is as it was: those who watch it see no change
+    if (g_redo.empty())
+        return;
+    ++m_history_changes; // for those who watch the history: a step was taken back or done again
     // the first of the changes made together is on the top, the others follow it
     std::vector<scene::basic_node *> touched;
     do
@@ -6173,6 +6179,8 @@ void editor_mode::update_array()
     auto const *base = m_array.base;
     if (m_array.settings == m_array.applied && base->location() == m_array.location && base->Angles() == m_array.angles && base->Scale() == m_array.scale)
         return;
+    // the copies change inside the last step of the history, which keeps its serial and its place: a change not saved all the same
+    ++m_edits;
     shape_array();
 }
 

@@ -1271,6 +1271,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void render_save_version_confirm();
 	void save_version_prepare();
 	bool save_version();
+	// the description alone, when no file changed since the last version
+	bool save_notes();
 	// what isn't saved: a count of the changes of the history, a step made, taken back or done again, which clearing the history
 	// doesn't touch, against the count at the last save. the serial of the last step at the save tells which steps came after it
 	struct history_watch

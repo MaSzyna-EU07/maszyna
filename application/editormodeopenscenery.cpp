@@ -309,7 +309,9 @@ void editor_mode::render_leave_popup()
 	// F10: the question of the editor in place of the plain one of the simulator
 	if (false == m_leave_confirmed && unsaved() && ui()->take_quit_question())
 		m_leave_asked = true;
-	if (m_leave_asked)
+	// another window asking (Save version, Open scenery) is answered first: the question opened over it at the root would close it,
+	// and what was typed there with it. it shows once that window is closed
+	if (m_leave_asked && false == ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel))
 	{
 		m_leave_asked = false;
 		ImGui::OpenPopup(kLeavePopup);
@@ -404,8 +406,22 @@ bool editor_mode::save_version()
 	// written only when it was changed: one never opened stays as the file has it
 	if (state.notes_read.has_value() && state.notes != *state.notes_read && false == scenery_journal::WriteNotes(scenario, state.notes))
 		WriteLog("Editor: the description of the scenery wasn't written", logtype::generic);
+	state.notes_read = state.notes;
 	WriteLog(std::format("Editor: version #{} of {} made", number, current_scenery()));
 	ui()->set_status(say("Version #{} saved", number));
+	return true;
+}
+
+bool editor_mode::save_notes()
+{
+	auto &state{m_saveversion};
+	if (false == scenery_journal::WriteNotes(scenario_path(current_scenery()), state.notes))
+	{
+		state.error = STR("The description couldn't be written.");
+		return false;
+	}
+	state.notes_read = state.notes;
+	ui()->set_status(STR("Description of the scenery saved"));
 	return true;
 }
 
@@ -459,6 +475,17 @@ void editor_mode::render_save_version_edit()
 	if (false == state.error.empty())
 		ImGui::TextColored(kWarning, "%s", state.error.c_str());
 	ImGui::Spacing();
+	// with no file changed the description can still be kept, without a version
+	auto const notes_changed{state.notes_read.has_value() && state.notes != *state.notes_read};
+	if (nothing && notes_changed)
+	{
+		auto const pressed{right_buttons({{STR_C("Cancel"), true}, {STR_C("Save the description"), true}})};
+		if (pressed == 1 && save_notes())
+			ImGui::CloseCurrentPopup();
+		if (pressed == 0 || (pressed < 0 && ImGui::IsKeyPressed(ImGuiKey_Escape, false)))
+			ImGui::CloseCurrentPopup();
+		return;
+	}
 	auto const pressed{right_buttons({{STR_C("Cancel"), true}, {STR_C("Next..."), false == nothing && false == blank(state.text.c_str())}})};
 	if (pressed == 1)
 		state.confirming = true;
@@ -747,8 +774,13 @@ void editor_mode::render_open_scenery_restore()
 		else
 		{
 			WriteLog(std::format("Editor: scenery {} brought back to version #{}", m_openscenery_choice, m_openscenery.restore));
+			// the files are at that version, the scenes in the editor still the one before: a save from it would undo the step
 			if (false == restart_editor(m_openscenery_choice))
+			{
+				if (open_scenery_is_current(m_openscenery_choice))
+					m_openscenery.error = say("The files are at version #{} now, but the editor couldn't be started again: it still shows them as they were. Open the scenery again before saving.", m_openscenery.restore);
 				ui()->set_status(STR_C("The editor couldn't be started again"), true);
+			}
 		}
 	}
 	if (pressed >= 0 || ImGui::IsKeyPressed(ImGuiKey_Escape, false))

@@ -97,6 +97,19 @@ bool present(fs::path const &path)
 	return fs::exists(path, error);
 }
 
+// a file of the scenery folder as it's named on the disk: the journal has the names as the parser gives them, in lowercase, and
+// a file named otherwise is found only so on a file system which tells the case apart. as the save of the scenery reads it
+fs::path onDisk(fs::path const &folder, std::string const &name)
+{
+	return fs::path{FileOnDisk((folder / name).generic_string())};
+}
+
+// as the save of the scenery writes it: the file there in any case, or a new one in the folders as they're named on the disk
+fs::path onDiskToWrite(fs::path const &folder, std::string const &name)
+{
+	return fs::path{FileOnDiskToWrite((folder / name).generic_string())};
+}
+
 std::string lower(std::string_view text)
 {
 	std::string result{text};
@@ -424,6 +437,48 @@ std::vector<ChangeCount> inOrder(std::vector<ChangeCount> counts)
 	return counts;
 }
 
+// the files a step back to a version may touch: those of the journal and those waiting for a version
+std::vector<std::string> restoreNames(fs::path const &scenario)
+{
+	std::set<std::string> names;
+	for (auto const &item : Entries(scenario))
+		names.insert(item.files.begin(), item.files.end());
+	for (auto &name : Waiting(scenario))
+		names.insert(std::move(name));
+	std::vector<std::string> result;
+	std::ranges::copy_if(names, std::back_inserter(result), [](std::string const &name) { return SafeName(name); });
+	return result;
+}
+
+// each file of Names which version Number had, with where its content as the version left it is kept
+std::vector<std::pair<std::string, fs::path>> restorePlan(fs::path const &scenario, int const number, std::vector<std::string> const &names)
+{
+	auto const list{ascending(scenario)};
+	std::vector<std::pair<std::string, fs::path>> plan;
+	for (auto const &name : names)
+	{
+		if (auto const source{keptState(scenario, list, number, name)}; source.has_value())
+			plan.emplace_back(name, *source);
+	}
+	return plan;
+}
+
+// the files of Touched as entry Kept found them: the copy it has, or none if the file wasn't there
+void rollBack(fs::path const &scenario, fs::path const &folder, int const kept, std::vector<std::string> const &touched)
+{
+	for (auto const &name : touched)
+	{
+		auto const target{onDiskToWrite(folder, name)};
+		if (auto const copy{entryFolder(scenario, kept) / kAfter / name}; present(copy))
+		{
+			copyInto(copy, target);
+			continue;
+		}
+		std::error_code error;
+		fs::remove(target, error);
+	}
+}
+
 void writeWaiting(fs::path const &scenario, std::vector<std::string> const &names)
 {
 	std::string text;
@@ -525,7 +580,7 @@ int Record(std::filesystem::path const &scenario, std::filesystem::path const &f
 	{
 		if (false == SafeName(name) || std::ranges::find(made.files, name) != made.files.end())
 			continue;
-		if (present(folder / name) && false == copyInto(folder / name, target / kAfter / name))
+		if (auto const source{onDisk(folder, name)}; present(source) && false == copyInto(source, target / kAfter / name))
 			return fail(say("can't copy \"{}\" into the journal", name));
 		if (auto const base{HistoryFolder(scenario) / kBase / name}; false == seenIn(versions, name) && present(base) && false == copyInto(base, target / kBefore / name))
 			return fail(say("can't keep the previous content of \"{}\" in the journal", name));
@@ -573,44 +628,40 @@ std::vector<Entry> Entries(std::filesystem::path const &scenario)
 
 bool Restore(std::filesystem::path const &scenario, std::filesystem::path const &folder, int const number, std::string &errorText)
 {
-	auto const list{ascending(scenario)};
-	if (std::ranges::none_of(list, [number](Entry const &candidate) { return candidate.number == number; }))
+	if (auto const list{ascending(scenario)}; std::ranges::none_of(list, [number](Entry const &candidate) { return candidate.number == number; }))
 	{
 		errorText = say("the journal has no entry #{}", number);
 		return false;
 	}
-	std::set<std::string> names;
-	for (auto const &item : list)
-		names.insert(item.files.begin(), item.files.end());
-	std::vector<std::pair<std::string, fs::path>> plan;
-	std::vector<std::string> touched;
-	for (auto const &name : names)
+	// the state left now is kept first, whatever made it: the files of the journal and those waiting for a version. a state which
+	// couldn't be kept isn't overwritten: nothing is brought back then
+	auto const names{restoreNames(scenario)};
+	std::string kept;
+	auto const before{Record(scenario, folder, say("the state before going back to #{}", number), names, kept)};
+	if (before == 0)
 	{
-		if (auto const source{keptState(scenario, list, number, name)}; source.has_value() && SafeName(name))
-		{
-			plan.emplace_back(name, *source);
-			touched.emplace_back(name);
-		}
+		errorText = kept.empty() ? say("the journal keeps no file of entry #{}", number) : kept;
+		return false;
 	}
+	// what comes back is read from the journal as it is now: a file which was only waiting has its content from before in the
+	// entry just made, so it goes back too
+	auto const plan{restorePlan(scenario, number, names)};
 	if (plan.empty())
 	{
 		errorText = say("the journal keeps no file of entry #{}", number);
 		return false;
 	}
-	// the state left now is kept first, whatever made it, the files waiting for a version with it. a state which couldn't be kept
-	// isn't overwritten: nothing is brought back then
-	if (std::string kept; Record(scenario, folder, say("the state before going back to #{}", number), touched, kept) == 0)
-	{
-		errorText = kept.empty() ? say("the journal keeps no file of entry #{}", number) : kept;
-		return false;
-	}
+	std::vector<std::string> touched;
 	for (auto const &[name, source] : plan)
 	{
-		if (false == copyInto(source, folder / name))
+		if (false == copyInto(source, onDiskToWrite(folder, name)))
 		{
+			// the files brought back so far go back to the state kept before: the scenery isn't left half of each
 			errorText = say("can't bring back \"{}\"", name);
+			rollBack(scenario, folder, before, touched);
 			return false;
 		}
+		touched.emplace_back(name);
 	}
 	// the files are back already: an entry of it which couldn't be written is told in the log, the step itself is done
 	if (std::string after; Record(scenario, folder, say("back to the state of #{}", number), touched, after) == 0 && false == after.empty())
@@ -649,7 +700,7 @@ std::vector<ChangeCount> ChangesSinceVersion(std::filesystem::path const &scenar
 	std::vector<ChangeCount> total;
 	for (auto const &name : Waiting(scenario))
 	{
-		auto const now{readText(folder / name).value_or(std::string{})};
+		auto const now{readText(onDisk(folder, name)).value_or(std::string{})};
 		auto last{keptState(scenario, list, INT_MAX, name)};
 		if (false == last.has_value())
 			last = HistoryFolder(scenario) / kBase / name;

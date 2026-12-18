@@ -25685,6 +25685,18 @@ msgstr "Opis scenerii (dla ciebie; symulator go nie czyta)"
 msgid "The description couldn't be read: it is left as it is."
 msgstr "Opisu nie udało się odczytać: zostaje taki, jaki jest."
 
+msgid "Save the description"
+msgstr "Zapisz opis"
+
+msgid "The description couldn't be written."
+msgstr "Nie udało się zapisać opisu."
+
+msgid "Description of the scenery saved"
+msgstr "Opis scenerii zapisany"
+
+msgid "The files are at version #{} now, but the editor couldn't be started again: it still shows them as they were. Open the scenery again before saving."
+msgstr "Pliki są już w wersji #{}, ale edytora nie udało się uruchomić ponownie: wciąż pokazuje je takie, jakie były. Otwórz scenerię ponownie, zanim zapiszesz."
+
 msgid "Next..."
 msgstr "Dalej..."
 
