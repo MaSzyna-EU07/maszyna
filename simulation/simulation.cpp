@@ -101,7 +101,7 @@ state_manager::export_as_text( std::string const &Scenariofile ) const {
 }
 
 void
-state_manager::init_scripting_interface() {
+state_manager::init_scripting_interface() const {
 
     // create scenario data memory cells
     {
@@ -163,7 +163,7 @@ void tellDerailment( std::string const &Name, std::string const &Text, derailmen
 } // namespace
 
 void
-state_manager::report_derailment( TDynamicObject const &Vehicle, derailment::notice const &Notice ) {
+state_manager::report_derailment( TDynamicObject const &Vehicle, derailment::notice const &Notice ) const {
 
     WriteLog( "derailment: " + derailment::describe( Notice ) );
     auto const text { derailment::cell_text( Notice ) };
@@ -174,7 +174,7 @@ state_manager::report_derailment( TDynamicObject const &Vehicle, derailment::not
 }
 
 void
-state_manager::report_buffer_stop( TDynamicObject const &Vehicle, bufferstop::notice const &Notice ) {
+state_manager::report_buffer_stop( TDynamicObject const &Vehicle, bufferstop::notice const &Notice ) const {
 
     auto const text { bufferstop::cell_text( Notice ) };
     auto const velocity { Notice.velocity };
@@ -196,7 +196,7 @@ state_manager::report_buffer_stop( TDynamicObject const &Vehicle, bufferstop::no
 }
 
 void
-state_manager::report_run_through( TTrack const &Switch, TDynamicObject const &Vehicle, double const Speed ) {
+state_manager::report_run_through( TTrack const &Switch, TDynamicObject const &Vehicle, double const Speed ) const {
 
     auto const name { std::string( run_through_name ) };
     if( auto *cell { Memory.find( name ) } ) {
@@ -276,7 +276,7 @@ state_manager::place_queued_trainsets() {
 }
 
 void
-state_manager::update_clocks() {
+state_manager::update_clocks() const {
 
     // Ra 2014-07: przeliczenie kąta czasu (do animacji zależnych od czasu)
     auto const &time = simulation::Time.data();
@@ -771,7 +771,7 @@ std::pair<int, int> state_manager::rebuild_include(scene::instance_handle const 
 	return result;
 }
 
-void state_manager::delete_model(TAnimModel *model) {
+void state_manager::delete_model(TAnimModel *model) const {
 	if (GfxRenderer) {
 		GfxRenderer->Forget_Node(model);
 	}
@@ -781,7 +781,7 @@ void state_manager::delete_model(TAnimModel *model) {
 	Instances.purge(model);
 }
 
-bool state_manager::rename_model(TAnimModel *model, std::string const &name) {
+bool state_manager::rename_model(TAnimModel *model, std::string const &name) const {
 	if (model == nullptr || false == Instances.rename(model, name)) {
 		return false;
 	}
@@ -790,7 +790,7 @@ bool state_manager::rename_model(TAnimModel *model, std::string const &name) {
 	return true;
 }
 
-void state_manager::delete_eventlauncher(TEventLauncher *launcher) {
+void state_manager::delete_eventlauncher(TEventLauncher *launcher) const {
 	launcher->dRadius = 0.0f; // disable it
 }
 
