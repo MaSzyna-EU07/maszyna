@@ -3,6 +3,7 @@
 #include "scratch.h"
 #include "utilities/parser.h"
 #include "utilities/parsertape.h"
+#include "utilities/utilities.h"
 #include "world/worldlogiccache.h"
 #include "world/worldsource.h"
 #include "world/worldsourcepatch.h"
@@ -123,8 +124,9 @@ Recorded record(test::scratch_folder const &folder) {
 	return result;
 }
 
+// in the case the file has on a case-sensitive file system, as the game reads the files of the scenery for the split
 bool readFile(std::string const &name, std::string &bytes) {
-	std::ifstream file{name, std::ios_base::binary};
+	std::ifstream file{FileOnDisk(name), std::ios_base::binary};
 	if (false == file.is_open())
 		return false;
 	bytes.assign(std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{});
@@ -448,6 +450,24 @@ TEST_CASE("a package patched after an edit is the package of the edited text") {
 		fixture.edits.Replace("main.scn", "//$c 1 2 3 0 0\r\n", "");
 		fixture.CheckPatched();
 	}
+	SUBCASE("a file of the package named on the disk in another case than the tape has it") {
+		Fixture fixture{"world_source_patch_file_case"};
+		std::filesystem::rename(fixture.folder.path() + "map/nested/n.scm", fixture.folder.path() + "map/nested/N.scm");
+		fixture.edits.Replace("map/a.scm", "500.125 0.0 520.5", "502.75 0.5 521.125", glm::dvec2{502.75, 521.125});
+		fixture.CheckPatched();
+	}
+	SUBCASE("a number of a node of the scenario right after an origin, ahead of the text the package stands for") {
+		Fixture fixture{"world_source_patch_after_origin"};
+		std::string scenario;
+		REQUIRE(readFile(fixture.folder.path() + "main.scn", scenario));
+		scenario.insert(scenario.find("include map/a.scm"), "origin 1 0 1\r\nnode 500 0 First track 0 0 0 Rail none endtrack\r\nendorigin\r\n");
+		fixture.folder.write("main.scn", scenario);
+		auto const packages{build(fixture.folder)};
+		REQUIRE(packages.size() == 1);
+		fixture.earlier = readBack(fixture.folder, packages);
+		fixture.edits.Replace("main.scn", "First track 0 0 0", "First track 5 0 0");
+		fixture.CheckPatched(0);
+	}
 }
 
 TEST_CASE("a package isn't patched after an edit it can't follow") {
@@ -537,6 +557,18 @@ TEST_CASE("a package isn't patched after an edit it can't follow") {
 		REQUIRE(packages.size() == 1);
 		fixture.earlier = readBack(fixture.folder, packages);
 		fixture.edits.Replace("main.scn", "rotate 0 0 0", "rotate 0 10 0");
+		fixture.CheckRefused("a transformation of the scenario file ahead of the text the package stands for");
+	}
+	SUBCASE("the numbers of an origin of the scenario on a line of their own, ahead of the text the package stands for") {
+		Fixture fixture{"world_source_patch_no_origin_numbers"};
+		std::string scenario;
+		REQUIRE(readFile(fixture.folder.path() + "main.scn", scenario));
+		scenario.insert(scenario.find("include map/a.scm"), "origin\r\n1 0 1\r\nendorigin\r\n");
+		fixture.folder.write("main.scn", scenario);
+		auto const packages{build(fixture.folder)};
+		REQUIRE(packages.size() == 1);
+		fixture.earlier = readBack(fixture.folder, packages);
+		fixture.edits.Replace("main.scn", "1 0 1\r\n", "2 0 1\r\n");
 		fixture.CheckRefused("a transformation of the scenario file ahead of the text the package stands for");
 	}
 	SUBCASE("a comment of a template, which goes as its include directive, whose text is in a file the package copies too") {
