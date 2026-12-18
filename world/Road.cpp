@@ -2589,7 +2589,7 @@ void owned_shapes::hide()
 // true if specified geometry was put in the scene by any object of this class
 bool owned_shapes::owns(gfx::geometry_handle const &Geometry)
 {
-	return Geometry.bank != 0 && ownedbanks.count(Geometry.bank) != 0;
+	return Geometry.bank != 0 && ownedbanks.contains(Geometry.bank);
 }
 
 // puts geometry of the road in the scene as shapes of its own, which can be taken back
