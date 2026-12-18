@@ -544,6 +544,11 @@ std::string CachePatch::checkRegions() const {
 				return std::format(R"("{}":{}: {})", prepared[file].file, prepared[file].edits[edit].line, failure);
 		}
 	}
+	// an include of a template which leaves a transformation open moves the statements after it, whose regions the patch doesn't work
+	// out again: a statement of a region whose transformation changed is left to the compiler
+	auto const &statements{blocks.statements.statements};
+	if (std::ranges::any_of(contexts, [&statements](auto const &Changed) { return statements[Changed.first].region != 0; }))
+		return "a transformation edited moves a statement of a region";
 	return {};
 }
 
