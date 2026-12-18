@@ -2409,6 +2409,16 @@ global_settings::ConfigParse_gfx( cParser &Parser, std::string_view const Token 
         Parser.getTokens(1);
         Parser >> treegenx_lodfade;
     }
+    else if (Token == "gfx.wind.gusts")
+    {
+        Parser.getTokens(1);
+        Parser >> gfxWindGusts;
+    }
+    else if (Token == "treegenx.detail")
+    {
+        Parser.getTokens(1);
+        Parser >> treegenxDetail;
+    }
     else if (Token == "gfx.gpucull.bucketrange")
     {
         Parser.getTokens(1);
@@ -3532,6 +3542,8 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "treegenx.classic", treegenx_classic );
     export_as_text( Output, "treegenx.shadowlod", treegenx_shadowlod );
     export_as_text( Output, "treegenx.lodfade", treegenx_lodfade );
+    export_as_text( Output, "gfx.wind.gusts", gfxWindGusts );
+    export_as_text( Output, "treegenx.detail", treegenxDetail );
     export_as_text( Output, "gfx.gpucull.bucketrange", gfx_gpucull_bucketrange );
     export_as_text( Output, "gfx.gpucull.walkcache", gfx_gpucull_walkcache );
     export_as_text( Output, "gfx.geometry.shared", gfx_geometry_shared );

@@ -1694,9 +1694,11 @@ void vulkan14_renderer::render_viewport(std::size_t const Index)
 	// the velocities point to the last frame with the temporal anti-aliasing (temporalaa.h), where the trees swayed as its wind
 	// took them; without it, or without a last frame, the sway gives no velocity
 	scene_ubs.tree_wind_past = (taa && m_taa.history_valid()) ? m_treewindlast : scene_ubs.tree_wind;
+	scene_ubs.wind_gust = gl::WindGustPast(gl::WindGust(Global.gfxWindGusts, simulation::Environment.GustScroll()), (taa && m_taa.history_valid()) ? windGustLast : glm::vec4{-1.f});
 	if (vp.main)
 	{
 		m_treewindlast = scene_ubs.tree_wind;
+		windGustLast = scene_ubs.wind_gust;
 	}
 	{
 		float percipitation_intensity = glm::saturate(Global.Overcast - 1.);

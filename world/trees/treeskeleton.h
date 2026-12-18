@@ -72,6 +72,7 @@ struct bone
 	glm::vec3 tip{0.f};
 	float radius{0.f}; // of the branch at the pivot
 	float stiffness{1.f}; // relative, from the thickness and the species
+	bool branch{false}; // a branch, which swings on its own in the wind (treegenx.detail); the pieces of the trunk don't
 };
 
 struct skeleton

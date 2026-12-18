@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulationsounds.h"
 #include "utilities/Globals.h"
 #include "utilities/Timer.h"
+#include "world/windgust.h"
 #include "world/worldgeometry.h"
 
 namespace simulation {
@@ -292,7 +293,15 @@ world_environment::update() {
         m_rainsound.stop();
     }
 
-	update_wind();
+	StepWind( static_cast<float>( Timer::GetDeltaTime() ) );
+}
+
+void
+world_environment::StepWind( float const seconds ) {
+
+	update_wind( seconds );
+	// the gusts the trees and the grass sway in go with the wind, standing while the simulation does
+	gustScroll = wind::Carried( gustScroll, m_wind.vector, seconds );
 }
 
 void
@@ -325,9 +334,7 @@ world_environment::wind_state( std::array<float, 8> const &State ) {
 }
 
 void
-world_environment::update_wind() {
-
-    auto const timedelta{ static_cast<float>( Timer::GetDeltaTime() ) };
+world_environment::update_wind( float const timedelta ) {
 
     if( m_weather.conditions().wind_described ) {
         // the wind the weather describes, with its gusts and lulls

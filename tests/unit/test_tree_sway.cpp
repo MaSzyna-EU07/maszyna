@@ -68,3 +68,14 @@ TEST_CASE("tree sway: the flag of the draw takes the padding of the model block,
 {
 	CHECK(sizeof(gl::model_ubs) == 208 + 16 * gl::MAX_PARAMS);
 }
+
+TEST_CASE("tree sway: a pass without a past gets the gusts of now as its past, so they give the trees no velocity (gfx.wind.gusts)")
+{
+	glm::vec4 const now{gl::WindGust(true, glm::dvec2{12.5, 40.25})};
+	// the main view: the gusts of the frame before
+	CHECK(gl::WindGustPast(now, glm::vec4{11.f, 39.f, 11.f, 39.f}) == glm::vec4{12.5f, 40.25f, 11.f, 39.f});
+	// a viewport without the temporal anti-aliasing, after the main view wrote its past into the block
+	CHECK(gl::WindGustPast(glm::vec4{now.x, now.y, 11.f, 39.f}, glm::vec4{-1.f}) == glm::vec4{12.5f, 40.25f, 12.5f, 40.25f});
+	// the gusts off: as they were
+	CHECK(gl::WindGustPast(gl::WindGust(false, glm::dvec2{0.0}), glm::vec4{11.f}) == glm::vec4{-1.f});
+}
