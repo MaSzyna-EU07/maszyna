@@ -638,8 +638,7 @@ std::vector<run> make_runs(std::vector<item> &Items, world_logic_cache::statemen
 	for (auto &next : Items) {
 		auto const context{next.anycontext ? current : context_of(Table, next.context)};
 		auto const surroundings{next.tile != 0};
-		auto const region{surroundings ? next.tile : next.region};
-		if (runs.empty() || runs.back().region != region || runs.back().surroundings != surroundings || false == (context == current)) {
+		if (auto const region{surroundings ? next.tile : next.region}; runs.empty() || runs.back().region != region || runs.back().surroundings != surroundings || false == (context == current)) {
 			if (false == runs.empty())
 				runs.back().text += run_closing(current);
 			runs.emplace_back(region, run_opening(context), surroundings);
