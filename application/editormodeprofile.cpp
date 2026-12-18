@@ -1340,7 +1340,7 @@ void editor_mode::profile_shape_ground()
 	std::vector<heightmap::corridor_point> points;
 	points.reserve(samples.size());
 	for (std::size_t i = 0; i < samples.size(); ++i)
-		points.push_back({{samples[i].position.x, samples[i].position.z}, profile::elevation(state.line, samples[i].chainage) - beds[i].first, beds[i].second});
+		points.emplace_back(heightmap::corridor_point{{samples[i].position.x, samples[i].position.z}, profile::elevation(state.line, samples[i].chainage) - beds[i].first, beds[i].second});
 	// the points the line between their neighbours passes within a few millimetres of are left out
 	double constexpr tolerance{0.005};
 	modifier.points.push_back(points.front());
@@ -1609,7 +1609,7 @@ void editor_mode::profile_check()
 	std::vector<mark> marks;
 	for (auto *index : {&state.selected, &state.dragging, &state.curve_grip})
 		if (*index >= 0 && *index < static_cast<int>(points.size()))
-			marks.push_back({index, points[*index].chainage, points[*index].joint});
+			marks.emplace_back(mark{index, points[*index].chainage, points[*index].joint});
 	profile::complete(state.line, state.context);
 	for (auto const &mark : marks)
 	{

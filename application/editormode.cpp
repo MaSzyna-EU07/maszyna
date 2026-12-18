@@ -200,12 +200,12 @@ namespace
                     if (false == indices.empty())
                     {
                         for (std::size_t i = 0; i + 2 < indices.size(); i += 3)
-                            Out.push_back({to_world(verts[indices[i]]), to_world(verts[indices[i + 1]]), to_world(verts[indices[i + 2]])});
+                            Out.emplace_back(world_triangle{to_world(verts[indices[i]]), to_world(verts[indices[i + 1]]), to_world(verts[indices[i + 2]])});
                     }
                     else
                     {
                         for (std::size_t i = 0; i + 2 < verts.size(); i += 3)
-                            Out.push_back({to_world(verts[i]), to_world(verts[i + 1]), to_world(verts[i + 2])});
+                            Out.emplace_back(world_triangle{to_world(verts[i]), to_world(verts[i + 1]), to_world(verts[i + 2])});
                     }
                 }
             }
@@ -404,7 +404,7 @@ namespace
         auto const add = [&](glm::dvec3 const &a, glm::dvec3 const &b, glm::dvec3 const &c) {
             if (std::max({a.x, b.x, c.x}) < Min.x || std::min({a.x, b.x, c.x}) > Max.x || std::max({a.z, b.z, c.z}) < Min.y || std::min({a.z, b.z, c.z}) > Max.y)
                 return;
-            Out.push_back({a, b, c});
+            Out.emplace_back(world_triangle{a, b, c});
         };
 
         if (false == data.vertices.empty())
@@ -430,12 +430,12 @@ namespace
                 if (false == indices.empty())
                 {
                     for (std::size_t i = 0; i + 2 < indices.size(); i += 3)
-                        triangles.push_back({verts[indices[i]].position, verts[indices[i + 1]].position, verts[indices[i + 2]].position});
+                        triangles.emplace_back(ground_mesh::triangle{verts[indices[i]].position, verts[indices[i + 1]].position, verts[indices[i + 2]].position});
                 }
                 else
                 {
                     for (std::size_t i = 0; i + 2 < verts.size(); i += 3)
-                        triangles.push_back({verts[i].position, verts[i + 1].position, verts[i + 2].position});
+                        triangles.emplace_back(ground_mesh::triangle{verts[i].position, verts[i + 1].position, verts[i + 2].position});
                 }
                 ground_held -= record.mesh.size();
                 record.mesh.assign(std::move(triangles), data.origin);
@@ -504,7 +504,7 @@ namespace
                         std::vector<ground_mesh::triangle> triangles;
                         triangles.reserve(modeltriangles.size());
                         for (auto const &t : modeltriangles)
-                            triangles.push_back({glm::vec3(t[0] - origin), glm::vec3(t[1] - origin), glm::vec3(t[2] - origin)});
+                            triangles.emplace_back(ground_mesh::triangle{glm::vec3(t[0] - origin), glm::vec3(t[1] - origin), glm::vec3(t[2] - origin)});
                         ground_held -= record.mesh.size();
                         record.mesh.assign(std::move(triangles), origin);
                         ground_held += record.mesh.size();
