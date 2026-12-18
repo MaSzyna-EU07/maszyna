@@ -25,6 +25,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/utilities.h"
 
 #include "imgui/imgui.h"
+#include "imgui/imgui_internal.h"
 
 #include <algorithm>
 #include <array>
@@ -286,6 +287,15 @@ bool editor_mode::unsaved() const
 {
 	watch_history();
 	return false == scene::Layers.empty() && m_saved_edits.has_value() && *m_saved_edits != m_edits;
+}
+
+std::string editor_mode::scenery_windows_text() const
+{
+	auto const isOpen = [](char const *name) {
+		auto const *window{ImGui::FindWindowByName(name)};
+		return window != nullptr && (window->Active || window->WasActive);
+	};
+	return std::format("saveversion={} leave={} text=\"{}\"", isOpen(STR_C("Save version##saveversion")) ? 1 : 0, isOpen(kLeavePopup) ? 1 : 0, m_saveversion.text);
 }
 
 bool editor_mode::hold_quit()

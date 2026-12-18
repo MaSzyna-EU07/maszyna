@@ -1284,6 +1284,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void watch_history() const;
 	void mark_saved();
 	bool unsaved() const;
+	// for the self-test: which of the windows of the scenery are open, and the text of Save version
+	std::string scenery_windows_text() const;
 	// the editor closing with what isn't saved: asked about, then confirmed (also by Open, New scenery and going back to a version,
 	// which ask themselves)
 	bool m_leave_asked{false};
