@@ -356,7 +356,7 @@ TDynamicObject::Init(std::string Name, // nazwa pojazdu, np. "EU07-424"
                 if (physics->brakes.config.cylinders.leverRatio[2] * physics->brakes.config.cylinders.leverRatio[1] >
                     0.01) // jesli jest nastawiacz mechaniczny PL
                 {
-                    float rnd = Random(100);
+                    float rnd = static_cast<float>( Random(100) );
                     if (rnd < 20) // losowanie 20/100         usrednienie
                     {
                         physics->brakes.config.cylinders.leverRatio[2] = physics->brakes.config.cylinders.leverRatio[1] =
@@ -491,7 +491,7 @@ TDynamicObject::Init(std::string Name, // nazwa pojazdu, np. "EU07-424"
             {
                 auto const indexstart { 0 };
                 auto const indexend { ActPar.find_first_not_of( "1234567890", indexstart ) };
-                physics->SetMaxLoad(std::atoi( ActPar.substr( indexstart, indexend ).c_str() ));
+                physics->SetMaxLoad(static_cast<float>( std::atoi( ActPar.substr( indexstart, indexend ).c_str() ) ));
                 ActPar.erase( 0, indexend );
             }
             while( false == ActPar.empty() ) {
@@ -700,10 +700,10 @@ TDynamicObject::Init(std::string Name, // nazwa pojazdu, np. "EU07-424"
     initial_track_name = ( MyTrack != nullptr ? MyTrack->name() : std::string{} );
     iNumAxles = 2;
     // McZapkie-090402: odleglosc miedzy czopami skretu lub osiami
-    fAxleDist = safe_clamp(
+    fAxleDist = static_cast<float>( safe_clamp(
             std::max( physics->BDist(), physics->ADist() ),
             0.2, //żeby się dało wektory policzyć
-            physics->Dim.L - 0.2 ); // nie mogą być za daleko bo będzie "walenie w mur"
+            physics->Dim.L - 0.2 ) ); // nie mogą być za daleko bo będzie "walenie w mur"
     double fAxleDistHalf = fAxleDist * 0.5;
     // przesuwanie pojazdu tak, aby jego początek był we wskazanym miejcu
     fDist -= 0.5 * physics->Dim.L; // dodajemy pół długości pojazdu, bo ustawiamy jego środek (zliczanie na minus)

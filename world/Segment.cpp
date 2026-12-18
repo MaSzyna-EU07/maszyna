@@ -1487,7 +1487,7 @@ bool TSegment::RenderLoftSpan( gfx::vertex_array &Output, glm::dvec3 const &Orig
 void TSegment::render_lines(std::vector<gfx::basic_vertex> &out, float quality) const
 {
 	// the map is drawn in the plan: the world itself on the plane, the tangent plane at the zero of the scenery on a curved body
-	float step = 1.0f / iSegCount / quality;
+	float step = 1.0f / static_cast<float>( iSegCount ) / quality;
 	auto const stepcount = static_cast<int>(static_cast<float>(iSegCount) * quality);
 
 	glm::vec3 previous = world_geometry::plan_point(FastGetPoint(0.0));
@@ -1508,7 +1508,7 @@ void TSegment::render_lines(std::vector<gfx::basic_vertex> &out, float quality) 
 
 glm::vec3 TSegment::get_nearest_point(const glm::dvec3 &point, float quality) const
 {
-	float step = 1.0f / iSegCount / quality;
+	float step = 1.0f / static_cast<float>( iSegCount ) / quality;
 	auto const stepcount = static_cast<int>(static_cast<float>(iSegCount) * quality);
 
 	glm::vec3 nearest;

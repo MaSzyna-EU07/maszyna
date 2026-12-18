@@ -716,8 +716,8 @@ void TDynamicObject::updateAxleClatter( double const dDOMoveLen )
                             // NOTE: for combined clatter sound we supply 1/100th of actual value, as the sound module converts does the opposite, converting received (typically) 0-1 values to 0-100 range
                             auto const frequency = true == axle.clatter.is_combined() ? physics->Vel * 0.01 : 1.0;
                             axle.clatter
-                                .pitch( frequency )
-                                .gain( volume )
+                                .pitch( static_cast<float>( frequency ) )
+                                .gain( static_cast<float>( volume ) )
                                 .play();
                             applyJointJolt( axleindex );
                         }

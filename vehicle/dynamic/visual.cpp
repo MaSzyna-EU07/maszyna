@@ -396,7 +396,7 @@ void TDynamicObject::ABuLittleUpdate(double ObjSqrDist)
             for (int i = 0; i < 4; ++i)
                 if (smWahacze[i])
                     smWahacze[i]->SetRotate(float3(1, 0, 0),
-                                            fWahaczeAmp * cos(physics->eAngle()));
+                                            static_cast<float>( fWahaczeAmp * cos(physics->eAngle()) ));
 
         // cooling shutters
         // NOTE: shutters display _on state when they're closed, _off otherwise
@@ -670,7 +670,7 @@ TDynamicObject::update_shake( double const Timedelta ) {
         if( HuntingShake.fadein_begin > 0.f
          && true == physics->TruckHunting() ) {
             // hunting oscillation
-            HuntingAngle = clamp_circular( HuntingAngle + 4.0 * HuntingShake.frequency * Timedelta * physics->Vel, 360.0 );
+            HuntingAngle = static_cast<float>( clamp_circular( HuntingAngle + 4.0 * HuntingShake.frequency * Timedelta * physics->Vel, 360.0 ) );
             auto const huntingamount =
                 std::lerp(
                     0.0, 1.0,
