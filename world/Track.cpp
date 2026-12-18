@@ -343,6 +343,8 @@ TTrack * TTrack::NullCreate(int dir)
             SetConnections(1); // skopiowanie połączeń
             Switch(1); // bo się przełączy na 0, a to coś chce się przecież wykoleić na bok
             break; // do drugiego zwrotnicy... nie zadziała?
+        default:
+            break;
         }
     }
     else
@@ -382,6 +384,8 @@ TTrack * TTrack::NullCreate(int dir)
             // bo prosty, kontrolne wyliczane przy zmiennej przechyłce
 			trk2->Segment->Init(p1, p1 + cv1, p2 + glm::dvec3(cv1.z, cv1.y, -cv1.x), p2, 2, glm::degrees(r2), 0.0);
             trk2->iPrevDirection = 1; // zwrotnie do tego samego odcinka
+            break;
+        default:
             break;
         }
         trk2->trPrev = this;
@@ -2512,6 +2516,8 @@ int TTrack::CrossSegment(int from, int into)
         break;
     case 3: // stright
         i = SwitchExtension->iRoads == 4 ? iProsto4[from] : iProsto3[from];
+        break;
+    default:
         break;
     }
     if (i)

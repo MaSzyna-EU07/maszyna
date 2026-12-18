@@ -495,6 +495,8 @@ bool TController::DecBrakeEIM()
                 occupied->SetMainCtrlPos(occupied->MainCtrlMaxDirChangePos());
             break;
         }
+        default:
+            break;
     }
 	return OK;
 }
@@ -847,6 +849,8 @@ bool TController::IncSpeedEIM() {
             }
             break;
         }
+        default:
+            break;
     }
     return OK;
 }

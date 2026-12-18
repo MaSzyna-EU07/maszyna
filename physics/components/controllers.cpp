@@ -985,6 +985,8 @@ void physics::Vehicle::CheckEIMIC(double dt)
 	case 3:
 		EIMICFromUniversalController(dt, brakeDemand);
 		break;
+	default:
+		break;
 	}
 	if (brakes.config.independentTraxx)
 	{
