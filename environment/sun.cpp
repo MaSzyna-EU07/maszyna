@@ -123,9 +123,6 @@ void cSun::move() {
         localtime.wHour
         + localtime.wMinute / 60.0 // too low resolution, noticeable skips
         + localtime.wSecond / 3600.0; // good enough in normal circumstances
-/*
-        + localtime.wMilliseconds / 3600000.0; // for really smooth movement
-*/ 
    double daynumber =
        367 * localtime.wYear
         - 7 * ( localtime.wYear + ( localtime.wMonth + 9 ) / 12 ) / 4
@@ -157,20 +154,6 @@ void cSun::move() {
     m_body.tranom = radtodeg * std::atan2( yv, xv ); // v
     // ecliptic longitude
     m_body.eclong = clamp_circular( m_body.tranom + m_body.phlong ); // lon = v + w
-/*
-    // ecliptic rectangular coordinates
-    double const x = m_body.distance * std::cos( degtorad * m_body.eclong );
-    double const y = m_body.distance * std::sin( degtorad * m_body.eclong );
-    double const z = 0.0;
-    // equatorial rectangular coordinates
-    double const xequat = x;
-    double const yequat = y * std::cos( degtorad * m_body.oblecl ) - 0.0 * std::sin( degtorad * m_body.oblecl );
-    double const zequat = y * std::sin( degtorad * m_body.oblecl ) + 0.0 * std::cos( degtorad * m_body.oblecl );
-    // declination
-    m_body.declin = radtodeg * std::atan2( zequat, std::sqrt( xequat*xequat + yequat*yequat ) );
-    // right ascension
-    m_body.rascen = radtodeg * std::atan2( yequat, xequat );
-*/
     // declination
     m_body.declin = radtodeg * std::asin( std::sin( m_body.oblecl * degtorad ) * std::sin( m_body.eclong * degtorad ) );
 
@@ -204,7 +187,7 @@ void cSun::move() {
     cz = tdatsd * tdatsl + tdatcd * tdatcl * tdatch;
 
     // (watch out for the roundoff errors)
-    if( fabs( cz ) > 1.0 ) { cz >= 0.0 ? cz = 1.0 : cz = -1.0; }
+    if( fabs( cz ) > 1.0 ) { cz = cz >= 0.0 ? 1.0 : -1.0; }
 
     m_body.zenetr = std::acos( cz ) * radtodeg;
     m_body.elevetr = 90.0 - m_body.zenetr;
