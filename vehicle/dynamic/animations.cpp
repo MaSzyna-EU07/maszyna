@@ -570,19 +570,18 @@ void TDynamicObject::UpdateMirror( TAnim *pAnim ) {
     if( pAnim->smAnimated == nullptr ) { return; }
 
     // only animate the mirror if it's located on the same end of the vehicle as the active cab
-    auto const isactive { (
-        physics->CabOccupied() > 0 ? ( EndOf( pAnim->iNumber >> 4 ) == VehicleEnd::front ? 1.0 : 0.0 ) :
-        physics->CabOccupied() < 0 ? ( EndOf( pAnim->iNumber >> 4 ) == VehicleEnd::rear  ? 1.0 : 0.0 ) :
-        0.0 ) };
+    auto const cabdirection { physics->CabOccupied() };
+    auto const activeend { cabdirection > 0 ? VehicleEnd::front : VehicleEnd::rear };
+    auto const isactive { ( cabdirection != 0 && EndOf( pAnim->iNumber >> 4 ) == activeend ) ? 1.0 : 0.0 };
 
     if( pAnim->iNumber & 1 )
         pAnim->smAnimated->SetRotate(
             float3( 0, 1, 0 ),
-            std::lerp( 0.0, physics->MirrorMaxShift, dMirrorMoveR * isactive ) );
+            static_cast<float>( std::lerp( 0.0, physics->MirrorMaxShift, dMirrorMoveR * isactive ) ) );
     else
         pAnim->smAnimated->SetRotate(
             float3( 0, 1, 0 ),
-            std::lerp( 0.0, physics->MirrorMaxShift, dMirrorMoveL * isactive ) );
+            static_cast<float>( std::lerp( 0.0, physics->MirrorMaxShift, dMirrorMoveL * isactive ) ) );
 }
 
 // wipers
