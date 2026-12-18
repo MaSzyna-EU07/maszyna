@@ -1109,6 +1109,25 @@ std::string FileOnDiskToWrite(std::string const &Filename)
 #endif
 }
 
+std::string FileOnDiskQuiet(std::string const &Filename)
+{
+#ifdef __APPLE__
+	auto cased{file_cased(std::filesystem::path{utf8Path(Filename)}, false)};
+#else
+	auto cased{file_cased(Filename, false)};
+#endif
+	return cased.empty() ? Filename : cased;
+}
+
+std::string FileOnDiskToWriteQuiet(std::string const &Filename)
+{
+#ifdef __APPLE__
+	return on_disk_to_write(utf8Path(Filename), false);
+#else
+	return on_disk_to_write(Filename, false);
+#endif
+}
+
 std::size_t FilesInAnotherCase()
 {
 #ifdef _WIN32

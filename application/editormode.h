@@ -31,6 +31,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/editormodevehicle.h"
 #include "application/editortool.h"
 #include "application/editorsourcecompile.h"
+#include "application/editorhistorywatch.h"
 #include "scene/sceneeditor.h"
 #include "scene/scenenode.h"
 #include "editor/editorTerrain.hpp"
@@ -1275,14 +1276,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool save_notes();
 	// what isn't saved: a count of the changes of the history, a step made, taken back or done again, which clearing the history
 	// doesn't touch, against the count at the last save. the serial of the last step at the save tells which steps came after it
-	struct history_watch
-	{
-		std::uint64_t serial{0};
-		std::size_t size{0};
-		std::size_t changes{0};
-		bool operator==(history_watch const &) const = default;
-	};
-	mutable history_watch m_history_seen;
+	mutable editor_unsaved::HistoryWatch m_history_seen; // the rule: editor_unsaved::IsChange()
 	mutable std::uint64_t m_edits{0};
 	std::optional<std::uint64_t> m_saved_edits;
 	std::optional<std::pair<std::uint64_t, std::size_t>> m_saved_state;

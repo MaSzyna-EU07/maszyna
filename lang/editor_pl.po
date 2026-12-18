@@ -25799,6 +25799,9 @@ msgstr "stan przed powrotem do wersji #{}"
 msgid "can't bring back \"{}\""
 msgstr "nie można przywrócić \"{}\""
 
+msgid "; these couldn't be put back as they were, entry #{} has them: {}"
+msgstr "; tych nie udało się przywrócić do stanu sprzed, wpis #{} je ma: {}"
+
 msgid "back to the state of #{}"
 msgstr "powrót do wersji #{}"
 

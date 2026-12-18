@@ -269,12 +269,8 @@ std::pair<std::uint64_t, std::size_t> editor_mode::history_state() const
 
 void editor_mode::watch_history() const
 {
-	history_watch const now{history_state().first, m_history.size(), m_history_changes};
-	if (now == m_history_seen)
-		return;
-	// the history cleared (Clear History, the editor left for the driving) leaves the scenery as it was: no change of its own.
-	// a step made, taken back or done again is one, so is the history trimmed when it is full
-	if (now.size != 0 || now.changes != m_history_seen.changes)
+	editor_unsaved::HistoryWatch const now{history_state().first, m_history.size(), m_history_changes};
+	if (editor_unsaved::IsChange(m_history_seen, now))
 		++m_edits;
 	m_history_seen = now;
 }
@@ -309,9 +305,10 @@ void editor_mode::render_leave_popup()
 	// F10: the question of the editor in place of the plain one of the simulator
 	if (false == m_leave_confirmed && unsaved() && ui()->take_quit_question())
 		m_leave_asked = true;
-	// another window asking (Save version, Open scenery) is answered first: the question opened over it at the root would close it,
-	// and what was typed there with it. it shows once that window is closed
-	if (m_leave_asked && false == ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel))
+	// the windows of the scenery (Save version, Open scenery and the questions over it) are answered first: the question opened at
+	// the root would close them, and what was typed there with them. it shows once they are closed. any other popup goes as before
+	auto const own_window{ImGui::IsPopupOpen(STR_C("Save version##saveversion")) || ImGui::IsPopupOpen(STR_C("Open scenery##restart"))};
+	if (m_leave_asked && false == own_window)
 	{
 		m_leave_asked = false;
 		ImGui::OpenPopup(kLeavePopup);
@@ -335,7 +332,8 @@ void editor_mode::render_leave_popup()
 		m_leave_confirmed = true;
 		Application.queue_quit(true);
 	}
-	if (pressed >= 0 || ImGui::IsKeyPressed(ImGuiKey_Escape, false))
+	// not the Escape which closed the window it waited for: the question opens in that same frame
+	if (pressed >= 0 || (false == ImGui::IsWindowAppearing() && ImGui::IsKeyPressed(ImGuiKey_Escape, false)))
 		ImGui::CloseCurrentPopup();
 	ImGui::EndPopup();
 }

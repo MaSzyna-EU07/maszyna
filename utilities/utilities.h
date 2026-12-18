@@ -290,6 +290,10 @@ std::string FileOnDisk(std::string const &Filename);
 // the file to write: as it's named on the disk when it's there in any case, otherwise a new file of the name given in the folders
 // as they're named on the disk, those missing in any case named as given, to be made
 std::string FileOnDiskToWrite(std::string const &Filename);
+// as FileOnDisk() and FileOnDiskToWrite(), with a file found in another case neither counted nor written to the log: for the
+// files the editor keeps for itself (the journal of a scenery), which aren't the data the game loads
+std::string FileOnDiskQuiet(std::string const &Filename);
+std::string FileOnDiskToWriteQuiet(std::string const &Filename);
 // how many names asked for so far were found on the disk only in another case; none on Windows
 std::size_t FilesInAnotherCase();
 // one line with that count in the log, none when it's 0

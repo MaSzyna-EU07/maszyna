@@ -49,12 +49,19 @@ template <typename... Values> std::string say(char const *msgid, Values const &.
 	return std::vformat(STR(msgid), std::make_format_args(arguments...));
 }
 
+// nothing when it isn't a file that could be read whole: a folder of that name, a file locked or cut off by an error of reading
 std::optional<std::string> readText(fs::path const &path)
 {
+	std::error_code error;
+	if (false == fs::is_regular_file(path, error))
+		return std::nullopt;
 	std::ifstream input{path, std::ios::binary};
 	if (false == input.is_open())
 		return std::nullopt;
-	return std::string{std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
+	std::string text{std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
+	if (input.bad())
+		return std::nullopt;
+	return text;
 }
 
 // through a temporary file renamed over the old one: a hard link to the file is replaced, not written through, as the save of
@@ -98,16 +105,17 @@ bool present(fs::path const &path)
 }
 
 // a file of the scenery folder as it's named on the disk: the journal has the names as the parser gives them, in lowercase, and
-// a file named otherwise is found only so on a file system which tells the case apart. as the save of the scenery reads it
+// a file named otherwise is found only so on a file system which tells the case apart. as the save of the scenery reads it, but
+// not counted nor logged as a file of the data in another case: the journal isn't the loading
 fs::path onDisk(fs::path const &folder, std::string const &name)
 {
-	return fs::path{FileOnDisk((folder / name).generic_string())};
+	return fs::path{FileOnDiskQuiet((folder / name).generic_string())};
 }
 
 // as the save of the scenery writes it: the file there in any case, or a new one in the folders as they're named on the disk
 fs::path onDiskToWrite(fs::path const &folder, std::string const &name)
 {
-	return fs::path{FileOnDiskToWrite((folder / name).generic_string())};
+	return fs::path{FileOnDiskToWriteQuiet((folder / name).generic_string())};
 }
 
 std::string lower(std::string_view text)
@@ -463,20 +471,35 @@ std::vector<std::pair<std::string, fs::path>> restorePlan(fs::path const &scenar
 	return plan;
 }
 
-// the files of Touched as entry Kept found them: the copy it has, or none if the file wasn't there
-void rollBack(fs::path const &scenario, fs::path const &folder, int const kept, std::vector<std::string> const &touched)
+// the files of Touched as entry Kept found them: the copy it has, or none if the file wasn't there. returns those which couldn't
+// be put back
+std::vector<std::string> rollBack(fs::path const &scenario, fs::path const &folder, int const kept, std::vector<std::string> const &touched)
 {
+	std::vector<std::string> failed;
 	for (auto const &name : touched)
 	{
 		auto const target{onDiskToWrite(folder, name)};
 		if (auto const copy{entryFolder(scenario, kept) / kAfter / name}; present(copy))
 		{
-			copyInto(copy, target);
+			if (false == copyInto(copy, target))
+				failed.emplace_back(name);
 			continue;
 		}
 		std::error_code error;
 		fs::remove(target, error);
+		if (error)
+			failed.emplace_back(name);
 	}
+	return failed;
+}
+
+// a file waiting for a version whose content from before is kept: going back brings it back even if no entry has it yet
+bool waitingKept(fs::path const &scenario, std::vector<std::string> const &names)
+{
+	auto const waiting{Waiting(scenario)};
+	return std::ranges::any_of(waiting, [&scenario, &names](std::string const &name) {
+		return std::ranges::find(names, name) != names.end() && present(HistoryFolder(scenario) / kBase / name);
+	});
 }
 
 void writeWaiting(fs::path const &scenario, std::vector<std::string> const &names)
@@ -636,6 +659,12 @@ bool Restore(std::filesystem::path const &scenario, std::filesystem::path const 
 	// the state left now is kept first, whatever made it: the files of the journal and those waiting for a version. a state which
 	// couldn't be kept isn't overwritten: nothing is brought back then
 	auto const names{restoreNames(scenario)};
+	// nothing to bring back: no entry is made, the files waiting stay waiting
+	if (restorePlan(scenario, number, names).empty() && false == waitingKept(scenario, names))
+	{
+		errorText = say("the journal keeps no file of entry #{}", number);
+		return false;
+	}
 	std::string kept;
 	auto const before{Record(scenario, folder, say("the state before going back to #{}", number), names, kept)};
 	if (before == 0)
@@ -658,7 +687,14 @@ bool Restore(std::filesystem::path const &scenario, std::filesystem::path const 
 		{
 			// the files brought back so far go back to the state kept before: the scenery isn't left half of each
 			errorText = say("can't bring back \"{}\"", name);
-			rollBack(scenario, folder, before, touched);
+			if (auto const left{rollBack(scenario, folder, before, touched)}; false == left.empty())
+			{
+				std::string list;
+				for (auto const &file : left)
+					list += std::format("{}\"{}\"", list.empty() ? "" : ", ", file);
+				errorText += say("; these couldn't be put back as they were, entry #{} has them: {}", before, list);
+				WriteLog(std::format("Editor: going back to #{} stopped at {}, not put back: {}", number, name, list), logtype::generic);
+			}
 			return false;
 		}
 		touched.emplace_back(name);
