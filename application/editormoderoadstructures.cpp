@@ -311,7 +311,7 @@ struct modifier_parts
 		if (modifier.points.size() >= 2)
 		{
 			auto piece{modifier};
-			piece.name = part == 0 ? modifier.name : modifier.name + " #" + std::to_string(part);
+			piece.name = part == 0 ? modifier.name : std::format("{} #{}", modifier.name, part);
 			piece.open_end = Into;
 			out.push_back(std::move(piece));
 			++part;
@@ -943,7 +943,7 @@ void editor_mode::road_structures(bool const Remove)
 	for (auto &one : made_ones)
 	{
 		ground_of_structure(one.made);
-		auto *model{structure_write(names.folder, names.models, names.clean + structureSeparator + std::to_string(one.number), one.at, one.made)};
+		auto *model{structure_write(names.folder, names.models, std::format("{}{}{}", names.clean, structureSeparator, one.number), one.at, one.made)};
 		if (model == nullptr)
 		{
 			refused.push_back(format(STR_C("%s: the model couldn't be written in %s"), one.name.c_str(), names.folder.c_str()));
