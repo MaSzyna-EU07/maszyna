@@ -6,10 +6,12 @@
 #include "world/worldlogicpatch.h"
 
 #include <array>
+#include <cmath>
 #include <filesystem>
 #include <format>
 #include <fstream>
 #include <iterator>
+#include <numbers>
 #include <ranges>
 #include <stack>
 #include <string>
@@ -49,6 +51,13 @@ struct Placement {
 		return result;
 	}
 	std::array<double, 3> offset() const { return offsets.empty() ? std::array<double, 3>{0.0, 0.0, 0.0} : offsets.top(); }
+	// the region of a point of a node, turned and moved as the loader does it (origin_transform())
+	std::uint64_t region(double const X, double const Z) const {
+		auto const angle{static_cast<double>(rotation[1]) * std::numbers::pi / 180.0};
+		auto const x{X * std::cos(angle) + Z * std::sin(angle)};
+		auto const z{-X * std::sin(angle) + Z * std::cos(angle)};
+		return world_logic_cache::statement_region(offset()[0] + x, offset()[2] + z);
+	}
 };
 
 void readUntil(cParser &Input, std::string const &Endmark) {
@@ -58,7 +67,7 @@ void readUntil(cParser &Input, std::string const &Endmark) {
 }
 
 // reads a node as the loader does (its header as written, the four words after its keyword lowered, the model of a model and its skin as
-// written, the rest lowered up to its end mark); a model goes into the region of its place
+// written, the rest lowered up to its end mark); a model goes into the region of its place, a track into that of the origin it is read in
 std::uint64_t readNode(cParser &Input, Placement const &Place) {
 	static_cast<void>(Input.headerText(4));
 	Input.getTokens(4);
@@ -74,10 +83,12 @@ std::uint64_t readNode(cParser &Input, Placement const &Place) {
 		double y{0.0};
 		double z{0.0};
 		Input >> x >> y >> z;
-		region = world_logic_cache::statement_region(Place.offset()[0] + x, Place.offset()[2] + z);
+		region = Place.region(x, z);
 		static_cast<void>(Input.getToken<std::string>(false));
 		static_cast<void>(Input.getToken<std::string>(false));
 	}
+	else if (type == "track")
+		region = Place.region(0.0, 0.0);
 	readUntil(Input, "end" + type);
 	return region;
 }
@@ -144,14 +155,20 @@ std::string const treeTemplate{"origin (p1) (p2) (p3)\n"
                                "node -1 0 none model 0 0 0 0 Sosna.t3d none endmodel\n"
                                "rotate 0 0 0\n"
                                "endorigin\n"};
+// a template of transformations alone: none of its statements is of a region, so an edit of its include may be patched
+std::string const turnTemplate{"origin (p1) (p2) (p3)\n"
+                               "rotate 0 (p4) 0\n"
+                               "rotate 0 0 0\n"
+                               "endorigin\n"};
 std::string const scenarioFile{"//$c 1.000 2.000 3.000 0.10000 0.20000\n"
                                "node 100 0 M_a model 4010.0 0.0 4020.0 0 Dom.t3d none endmodel\n"
                                "include map.scm end\n"
                                "node 100 0 M_c model 4001.0 0.0 4002.0 0 Dom.t3d none endmodel\n"};
 
-// the map: an instance of a template with an origin, and enough models for a segment of its own; all in the middle of a region
+// the map: an instance of a template with an origin, one of a template of transformations, and enough models for a segment of its own;
+// all in the middle of a region
 std::string mapFile(std::string_view const Rotation = "45") {
-	auto map{std::format("include tree.inc 4010.0 0.0 4020.0 {} end\n", Rotation)};
+	auto map{std::format("include tree.inc 4010.0 0.0 4020.0 {0} end\ninclude turn.inc 4010.0 0.0 4020.0 {0} end\n", Rotation)};
 	for (std::size_t index = 0; index < 3000; ++index)
 		map += std::format("node {} 0 m{} model {} 0 4000 0 Dom.t3d none endmodel\n", index, index, index + 1000);
 	return map;
@@ -159,6 +176,7 @@ std::string mapFile(std::string_view const Rotation = "45") {
 
 void writeScenario(test::scratch_folder const &Folder, std::string_view const Rotation = "45") {
 	Folder.write("tree.inc", treeTemplate);
+	Folder.write("turn.inc", turnTemplate);
 	Folder.write("map.scm", mapFile(Rotation));
 	Folder.write("a.scn", scenarioFile);
 }
@@ -218,7 +236,7 @@ std::vector<std::string> sharedTapes(test::scratch_folder const &Folder, world_l
 	return tapes;
 }
 
-// a model of the map moved, the tree of the map moved and turned, a model of the scenario moved and the camera of the editor
+// a model of the map moved, the transformations of the map moved and turned, a model of the scenario moved and the camera of the editor
 std::vector<world_logic_patch::FileEdits> editNumbers(test::scratch_folder const &Folder) {
 	using enum world_logic_patch::EditKind;
 	auto const map{mapFile()};
@@ -227,7 +245,43 @@ std::vector<world_logic_patch::FileEdits> editNumbers(test::scratch_folder const
 	auto scenario{change(scenarioFile, "node 100 0 M_a model 4010.0 0.0 4020.0 0", "node 100 0 M_a model 4012.5 0.0 4021.0 90", node)};
 	scenario.location = std::array{4012.5, 4021.0};
 	return {edited(Folder, "a.scn", scenarioFile, {change(scenarioFile, "//$c 1.000 2.000 3.000 0.10000 0.20000\n", "//$c 11.500 2.000 -3.250 0.10000 0.20000\n", mark), scenario}),
-	        edited(Folder, "map.scm", map, {change(map, "include tree.inc 4010.0 0.0 4020.0 45 end", "include tree.inc 4010.25 0.0 4021.0 135 end", include), model})};
+	        edited(Folder, "map.scm", map, {change(map, "include turn.inc 4010.0 0.0 4020.0 45 end", "include turn.inc 4010.25 0.0 4021.0 135 end", include), model})};
+}
+
+// the patch was made: the cache it wrote, as the full build of the edited text writes it, but for the keys of the segments patched
+void checkFullBuild(test::scratch_folder const &Folder, world_logic_patch::Outcome const &Outcome) {
+	auto const patched{blocksOf(Folder)};
+	auto const patchedtapes{sharedTapes(Folder, patched)};
+	// the full build of the edited text, in place of the patched cache
+	std::filesystem::remove(Folder.path("a.logic.eu07"));
+	std::filesystem::remove_all(Folder.path("logic"));
+	build(Folder);
+	auto const full{blocksOf(Folder)};
+	CHECK(Outcome.source == full.source);
+	CHECK(patched.source == full.source);
+	CHECK(patched.files == full.files);
+	CHECK(patched.stamps == full.stamps);
+	CHECK(patched.statements == full.statements);
+	CHECK(patched.inline_tapes == full.inline_tapes);
+	CHECK(patchedtapes == sharedTapes(Folder, full));
+	REQUIRE(patched.segments.size() == full.segments.size());
+	for (std::size_t index = 0; index < full.segments.size(); ++index) {
+		INFO(index);
+		CHECK(patched.segments[index].shared == full.segments[index].shared);
+		CHECK(patched.segments[index].size == full.segments[index].size);
+		CHECK(patched.segments[index].files == full.segments[index].files);
+		// the key of a segment patched is that of no run, so the next build makes the segment rather than take it over
+		CHECK((patched.segments[index].key == 0 || patched.segments[index].key == full.segments[index].key));
+	}
+}
+
+// patches the cache of the folder, which has to be patched
+world_logic_patch::Outcome mustPatch(world_logic_patch::Request const &Asked) {
+	world_logic_patch::Outcome outcome;
+	auto const failure{world_logic_patch::Patch(Asked, outcome)};
+	INFO(failure);
+	REQUIRE(failure.empty());
+	return outcome;
 }
 
 } // namespace
@@ -238,37 +292,11 @@ TEST_CASE("the logic cache patched after edits of numbers is the one a full buil
 	build(folder);
 	auto const before{blocksOf(folder)};
 	REQUIRE(std::ranges::count_if(before.segments, [](world_logic_cache::split_blocks::listed const &Item) { return Item.shared != 0; }) == 1);
-	auto const asked{request(folder, editNumbers(folder))};
-	world_logic_patch::Outcome outcome;
-	auto const failure{world_logic_patch::Patch(asked, outcome)};
-	INFO(failure);
-	REQUIRE(failure.empty());
+	auto const outcome{mustPatch(request(folder, editNumbers(folder)))};
 	CHECK(outcome.patched >= 2);
-	auto const patched{blocksOf(folder)};
-	auto const patchedtapes{sharedTapes(folder, patched)};
-	// the full build of the edited text, in place of the patched cache
-	std::filesystem::remove(folder.path("a.logic.eu07"));
-	std::filesystem::remove_all(folder.path("logic"));
-	build(folder);
-	auto const full{blocksOf(folder)};
-	CHECK(outcome.source == full.source);
-	CHECK(patched.source == full.source);
-	CHECK(patched.files == full.files);
-	CHECK(patched.stamps == full.stamps);
-	CHECK(patched.statements == full.statements);
-	CHECK(patched.inline_tapes == full.inline_tapes);
-	CHECK(patchedtapes == sharedTapes(folder, full));
-	REQUIRE(patched.segments.size() == full.segments.size());
-	for (std::size_t index = 0; index < full.segments.size(); ++index) {
-		INFO(index);
-		CHECK(patched.segments[index].shared == full.segments[index].shared);
-		CHECK(patched.segments[index].size == full.segments[index].size);
-		CHECK(patched.segments[index].files == full.segments[index].files);
-		// the key of a segment patched is that of no run, so the next build makes the segment rather than take it over
-		CHECK((patched.segments[index].key == 0 || patched.segments[index].key == full.segments[index].key));
-	}
-	// the transformations of the statements of the tree moved follow it
-	CHECK(patched.statements.contexts != before.statements.contexts);
+	// the transformations of the statements of the include moved follow it
+	CHECK(blocksOf(folder).statements.contexts != before.statements.contexts);
+	checkFullBuild(folder, outcome);
 }
 
 TEST_CASE("an include turned from no rotation adds transformations, and the statements after it take the indices of the full build") {
@@ -278,7 +306,7 @@ TEST_CASE("an include turned from no rotation adds transformations, and the stat
 	auto const before{blocksOf(folder)};
 	auto const map{mapFile("0")};
 	using enum world_logic_patch::EditKind;
-	auto const asked{request(folder, {edited(folder, "map.scm", map, {change(map, "include tree.inc 4010.0 0.0 4020.0 0 end", "include tree.inc 4010.0 0.0 4020.0 30 end", include)})})};
+	auto const asked{request(folder, {edited(folder, "map.scm", map, {change(map, "include turn.inc 4010.0 0.0 4020.0 0 end", "include turn.inc 4010.0 0.0 4020.0 30 end", include)})})};
 	world_logic_patch::Outcome outcome;
 	auto const failure{world_logic_patch::Patch(asked, outcome)};
 	INFO(failure);
@@ -378,4 +406,129 @@ TEST_CASE("a patch which can't be shown to give the cache of a full build writes
 		asked.settings.front().load_traction = false;
 		CHECK(refused(asked) == "the source hash of the cache isn't that of any of the settings");
 	}
+}
+
+TEST_CASE("an edit of an include whose template holds statements of a region is left to the compiler") {
+	// a model 1500 m off the origin of its include, turned by a parameter, and placed by one: with the origin at x 7000 the model is at 5500,
+	// in the region of the origin. a model 4100 m off it, at 8100. a track at the origin
+	std::string const farTemplate{"origin (p1) (p2) (p3)\n"
+	                              "rotate 0 (p4) 0\n"
+	                              "node -1 0 none model (p5) 0 0 0 Sosna.t3d none endmodel\n"
+	                              "rotate 0 0 0\n"
+	                              "endorigin\n"};
+	std::string const railTemplate{"origin (p1) (p2) (p3)\n"
+	                               "node -1 0 none track normal 100 1.435 0.25 20 20 0 flat vis rail_screw_used1 4 tpbps-new2 0.2 0.5 1.1 0 0 0 0 0 0 0 0 0 0 100 0 0 0 0 endtrack\n"
+	                               "endorigin\n"};
+	// the includes in a map of a segment of its own, as in the scenario of the cases above
+	auto map{mapFile().substr(mapFile().find("node "))};
+	map.insert(0, "include far.inc 7000.0 0.0 4000.0 0 -1500 end\n"
+	              "include far.inc 4000.0 0.0 4000.0 0 4100 end\n"
+	              "include rail.inc 4000.0 0.0 4000.0 end\n");
+	test::scratch_folder const folder{"logic_patch_region_include"};
+	writeScenario(folder);
+	folder.write("far.inc", farTemplate);
+	folder.write("rail.inc", railTemplate);
+	folder.write("map.scm", map);
+	build(folder);
+	auto const cache{readFile(folder.path("a.logic.eu07"))};
+	auto const refused{[&folder, &cache, &map](std::string const &Old, std::string const &New) {
+		auto const asked{request(folder, {edited(folder, "map.scm", map, {change(map, Old, New, world_logic_patch::EditKind::include)})})};
+		world_logic_patch::Outcome outcome;
+		auto failure{world_logic_patch::Patch(asked, outcome)};
+		CHECK(readFile(folder.path("a.logic.eu07")) == cache);
+		return failure;
+	}};
+	auto const reason{"an include edited holds statements of a region"};
+	SUBCASE("turned about its origin, which moves the model to x 8500, into another region") {
+		auto const failure{refused("include far.inc 7000.0 0.0 4000.0 0 -1500 end", "include far.inc 7000.0 0.0 4000.0 180 -1500 end")};
+		INFO(failure);
+		CHECK(failure.ends_with(reason));
+	}
+	SUBCASE("a number of the template changed, which moves the model to x 8500") {
+		auto const failure{refused("include far.inc 7000.0 0.0 4000.0 0 -1500 end", "include far.inc 7000.0 0.0 4000.0 0 1500 end")};
+		INFO(failure);
+		CHECK(failure.ends_with(reason));
+	}
+	SUBCASE("moved by 200 m, which moves the model 4100 m off the origin to x 8300") {
+		auto const failure{refused("include far.inc 4000.0 0.0 4000.0 0 4100 end", "include far.inc 4200.0 0.0 4000.0 0 4100 end")};
+		INFO(failure);
+		CHECK(failure.ends_with(reason));
+	}
+	SUBCASE("a track of a template moved") {
+		auto const failure{refused("include rail.inc 4000.0 0.0 4000.0 end", "include rail.inc 4000.5 0.0 4000.0 end")};
+		INFO(failure);
+		CHECK(failure.ends_with(reason));
+	}
+}
+
+TEST_CASE("the logic cache patched by two saves in a row is the one a full build writes") {
+	test::scratch_folder const folder{"logic_patch_twice"};
+	writeScenario(folder);
+	build(folder);
+	using enum world_logic_patch::EditKind;
+	static_cast<void>(mustPatch(request(folder, editNumbers(folder))));
+	// the second save starts from the text the first one wrote
+	auto const map{readFile(folder.path("map.scm"))};
+	auto const scenario{readFile(folder.path("a.scn"))};
+	auto model{change(map, "node 1500 0 m1500 model 2500.25 0 3996.5 0", "node 1500 0 m1500 model 2490 0 3990.125 0", node)};
+	model.location = std::array{2490.0, 3990.125};
+	auto second{change(map, "node 2 0 m2 model 1002 0 4000 0", "node 2 0 m2 model 1003 0 4001 0", node)};
+	second.location = std::array{1003.0, 4001.0};
+	auto last{change(scenario, "node 100 0 M_c model 4001.0 0.0 4002.0 0", "node 100 0 M_c model 4001.0 0.0 4007.0 0", node)};
+	last.location = std::array{4001.0, 4007.0};
+	auto const outcome{mustPatch(request(folder, {edited(folder, "a.scn", scenario, {last}), edited(folder, "map.scm", map, {second, model})}))};
+	checkFullBuild(folder, outcome);
+}
+
+TEST_CASE("a template included twice: an edit of one include is patched, an edit of the template is left to the compiler") {
+	test::scratch_folder const folder{"logic_patch_template_twice"};
+	writeScenario(folder);
+	auto const map{mapFile() + "include turn.inc 4100.0 0.0 4020.0 10 end\ninclude tree.inc 4100.0 0.0 4020.0 10 end\n"};
+	folder.write("map.scm", map);
+	build(folder);
+	using enum world_logic_patch::EditKind;
+	SUBCASE("one include of the template of transformations turned") {
+		auto const outcome{mustPatch(request(folder, {edited(folder, "map.scm", map, {change(map, "include turn.inc 4100.0 0.0 4020.0 10 end", "include turn.inc 4100.0 0.0 4020.0 20 end", include)})}))};
+		checkFullBuild(folder, outcome);
+	}
+	SUBCASE("the model of the tree turned in the template, which stands for two nodes") {
+		auto const cache{readFile(folder.path("a.logic.eu07"))};
+		auto turned{change(treeTemplate, "model 0 0 0 0 Sosna.t3d", "model 0 0 0 30 Sosna.t3d", node)};
+		turned.location = std::array{4010.0, 4020.0};
+		world_logic_patch::Outcome outcome;
+		auto const failure{world_logic_patch::Patch(request(folder, {edited(folder, "tree.inc", treeTemplate, {turned})}), outcome)};
+		CHECK_FALSE(failure.empty());
+		CHECK(readFile(folder.path("a.logic.eu07")) == cache);
+	}
+}
+
+TEST_CASE("a mark which adds or removes lines moves the lines of what follows it as a full build does") {
+	test::scratch_folder const folder{"logic_patch_mark_lines"};
+	writeScenario(folder);
+	build(folder);
+	using enum world_logic_patch::EditKind;
+	std::string const line{"//$c 1.000 2.000 3.000 0.10000 0.20000\n"};
+	SUBCASE("a line added") {
+		auto const outcome{mustPatch(request(folder, {edited(folder, "a.scn", scenarioFile, {change(scenarioFile, line, line + "//$c 5.000 6.000 7.000 0.10000 0.20000\n", mark)})}))};
+		checkFullBuild(folder, outcome);
+	}
+	SUBCASE("the line removed") {
+		auto const outcome{mustPatch(request(folder, {edited(folder, "a.scn", scenarioFile, {change(scenarioFile, line, "", mark)})}))};
+		checkFullBuild(folder, outcome);
+	}
+}
+
+TEST_CASE("a track moved within its region is patched as a full build writes it") {
+	std::string const scenario{"node 100 0 M_a model 4010.0 0.0 4020.0 0 Dom.t3d none endmodel\n"
+	                           "origin 4000.0 0.0 4000.0\n"
+	                           "node -1 0 t1 track normal 100 1.435 0.25 20 20 0 flat vis rail_screw_used1 4 tpbps-new2 0.2 0.5 1.1 0 0 0 0 0 0 0 0 0 0 100 0 0 0 0 endtrack\n"
+	                           "endorigin\n"};
+	test::scratch_folder const folder{"logic_patch_track"};
+	folder.write("a.scn", scenario);
+	build(folder);
+	auto const track{"node -1 0 t1 track normal 100 1.435 0.25 20 20 0 flat vis rail_screw_used1 4 tpbps-new2 0.2 0.5 1.1 "};
+	auto moved{change(scenario, std::format("{}0 0 0 0 0 0 0 0 0 0 100 0 0 0 0 endtrack", track), std::format("{}0.5 0 0.25 0 0 0 0 0 0 0 100.5 0 0.25 0 0 endtrack", track), world_logic_patch::EditKind::node)};
+	moved.location = std::array{4050.5, 4000.25};
+	auto const outcome{mustPatch(request(folder, {edited(folder, "a.scn", scenario, {moved})}))};
+	checkFullBuild(folder, outcome);
 }

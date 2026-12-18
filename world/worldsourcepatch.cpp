@@ -16,7 +16,9 @@ http://mozilla.org/MPL/2.0/.
 #include <charconv>
 #include <filesystem>
 #include <format>
+#include <fstream>
 #include <functional>
+#include <iterator>
 #include <ranges>
 #include <span>
 #include <utility>
@@ -77,6 +79,30 @@ bool transformation(std::string_view const word) {
 	return std::ranges::any_of(keywords, [word, &lower](std::string_view const keyword) { return std::ranges::equal(word, keyword, lower); });
 }
 
+// whether the word is the keyword, in any case
+bool isKeyword(std::string_view const word, std::string_view const name) {
+	auto const lower{[](char const left, char const right) { return std::tolower(static_cast<unsigned char>(left)) == right; }};
+	return std::ranges::equal(word, name, lower);
+}
+
+// the words of the text ahead of the place, comments left out, a line at a time back from it until there are at least as many as asked
+// for or the text begins. false where a comment of the parser's other kind (/*) is in the way
+bool wordsAhead(std::string_view const text, std::size_t const place, std::size_t const count, std::vector<std::string_view> &result) {
+	// the byte order mark isn't a word, as the parser leaves it out of the first token
+	std::size_t const first{text.starts_with("\xEF\xBB\xBF") ? 3u : 0u};
+	auto end{place};
+	while (result.size() < count && end > first) {
+		auto const newline{end >= 2 ? text.rfind('\n', end - 2) : std::string_view::npos};
+		auto const begin{newline == std::string_view::npos ? first : newline + 1};
+		std::vector<std::string_view> line;
+		if (false == words(text.substr(begin, end - begin), line))
+			return false;
+		result.insert(result.begin(), line.begin(), line.end());
+		end = begin;
+	}
+	return true;
+}
+
 // the text after the word, a part of it
 std::string_view restAfter(std::string_view const text, std::string_view const word) {
 	return text.substr(static_cast<std::size_t>(word.data() + word.size() - text.data()));
@@ -107,6 +133,27 @@ std::string compare(std::string_view const before, std::string_view const after,
 		if (false == number(old[index]) || false == number(edited[index]))
 			return std::format("the edit changes \"{}\", not a number", old[index]);
 		result = Change::numbers;
+	}
+	return {};
+}
+
+// whether the edit changes a range of a node, one of the two numbers after its keyword: an infinite range (-1) keeps a model out of the
+// layer of the surroundings (TAnimModel::surroundings()), so that the split may put the statement into another file than its run's.
+// needle: the old text from the start of its line on, at the place in the file; after: the new text. returns the reason why the edit
+// can't be patched, the empty string when it can
+std::string rangeEdit(std::string_view const text, std::size_t const place, std::string_view const needle, std::string_view const after) {
+	std::vector<std::string_view> old;
+	if (false == wordsAhead(text, place, 2, old))
+		return "a comment of the parser's other kind (/*) is ahead of the edit";
+	auto const ahead{old.size()};
+	std::vector<std::string_view> edited;
+	if (false == words(needle, old) || false == words(after, edited) || old.size() != ahead + edited.size())
+		return "the edit adds or removes tokens";
+	for (auto index{ahead}; index < old.size(); ++index) {
+		if (old[index] == edited[index - ahead])
+			continue;
+		if ((index >= 1 && isKeyword(old[index - 1], "node")) || (index >= 2 && isKeyword(old[index - 2], "node")))
+			return "the edit changes a range of a node";
 	}
 	return {};
 }
@@ -233,6 +280,25 @@ Span needleOf(std::string_view const text, Edit const &edit) {
 	return result;
 }
 
+// the text of the needle with the edit made in it
+std::string editedNeedle(std::string_view const needle, Span const &span, Edit const &edit) {
+	auto const lead{static_cast<std::size_t>(edit.begin) - span.begin};
+	auto const tail{span.end - static_cast<std::size_t>(edit.end)};
+	return std::format("{}{}{}", needle.substr(0, lead), edit.text, needle.substr(needle.size() - tail));
+}
+
+// whether an edit of the scenario file touches a transformation: the keyword of one among the words of its lines before or after it, or
+// among the three words ahead of them, which its numbers may be of. true too where a comment of the parser's other kind (/*) is in the way
+bool transformationEdit(std::string_view const text, Edit const &edit) {
+	auto const span{needleOf(text, edit)};
+	auto const needle{text.substr(span.begin, span.end - span.begin)};
+	auto const after{editedNeedle(needle, span, edit)};
+	std::vector<std::string_view> found;
+	if (false == wordsAhead(text, span.begin, 3, found) || false == words(needle, found) || false == words(after, found))
+		return true;
+	return std::ranges::any_of(found, transformation);
+}
+
 // the needle widened by whole lines around it, a line each way at a time, until it's once in the text: points of tracks joined to one
 // another, for one, are on lines alike. returns the needle as it was when no widening makes it once in the text
 Span widened(std::string_view const text, Span const &needle) {
@@ -276,6 +342,33 @@ bool insideStandsFor(Edit const &edit, Span const &standsFor, std::string &error
 	return true;
 }
 
+// a file of the package by its name, and its text before the edits
+struct FileText {
+	std::string name;
+	std::string text;
+};
+
+// the texts of the files of the package before the edits: the runs hold the statements copied from some of them only (not those of the
+// templates and of the files included with parameters, which go as their include directives), so the text of an edit found once in the
+// runs may be from another file. of the scenario file the text the package stands for. returns the empty string on success, the reason
+// why a file can't be read otherwise
+std::string fileTexts(world_source::package const &package, std::vector<EditedFile> const &files, std::string_view const scenario, std::vector<FileText> &result) {
+	result.emplace_back(std::string{scenario}, package.stands_for);
+	for (auto const &name : package.files) {
+		if (name == scenario)
+			continue;
+		if (auto const edited{std::ranges::find(files, name, &EditedFile::file)}; edited != files.end()) {
+			result.emplace_back(name, edited->before);
+			continue;
+		}
+		std::ifstream input{std::filesystem::path{name}, std::ios_base::binary};
+		auto &read{result.emplace_back(name, std::string{std::istreambuf_iterator<char>{input}, std::istreambuf_iterator<char>{}})};
+		if (false == input.is_open() || input.bad())
+			return std::format("the file \"{}\" of the package can't be read", read.name);
+	}
+	return {};
+}
+
 // a replacement of the bytes [begin, end) of the text of a run
 struct Replacement {
 	std::size_t run{0};
@@ -287,7 +380,7 @@ struct Replacement {
 // the patch of a package being worked out: the replacements in its runs, all checked before any is made
 class Patcher {
 public:
-	explicit Patcher(world_source::package const &package) : m_package{package} {}
+	Patcher(world_source::package const &package, std::vector<FileText> const &texts) : m_package{package}, m_texts{texts} {}
 
 	// the replacement the edit of the file makes in the package, if it makes one. returns the empty string on success, the reason why
 	// the edit can't be patched otherwise
@@ -297,9 +390,23 @@ public:
 	std::string Apply(std::vector<world_source::run> &runs, std::set<std::pair<bool, std::uint64_t>> &regions);
 
 private:
+	// why the text found once in the runs can't be patched there: it is in another file of the package too, which the run may have it
+	// from. empty when it isn't
+	std::string elsewhere(std::string_view file, std::string_view found) const;
+
 	world_source::package const &m_package;
+	std::vector<FileText> const &m_texts;
 	std::vector<Replacement> m_replacements;
 };
+
+std::string Patcher::elsewhere(std::string_view const file, std::string_view const found) const {
+	Needle const searched{found};
+	for (auto const &[name, text] : m_texts) {
+		if (name != file && searched.In(text) != std::string_view::npos)
+			return std::format("the text of an edit of \"{}\" is in \"{}\" of the package too", file, name);
+	}
+	return {};
+}
 
 std::string Patcher::Add(EditedFile const &file, Edit const &edit) {
 	std::string_view const before{file.before};
@@ -311,9 +418,7 @@ std::string Patcher::Add(EditedFile const &file, Edit const &edit) {
 	auto const needle{before.substr(span.begin, span.end - span.begin)};
 	if (needle.find_first_not_of(separators) == std::string_view::npos)
 		return std::format("an edit of \"{}\" has nothing around it to be found by", file.file);
-	auto const lead{static_cast<std::size_t>(edit.begin) - span.begin};
-	auto const tail{span.end - static_cast<std::size_t>(edit.end)};
-	auto const after{std::format("{}{}{}", needle.substr(0, lead), edit.text, needle.substr(needle.size() - tail))};
+	auto const after{editedNeedle(needle, span, edit)};
 	auto change{Change::comments};
 	if (auto const failure{compare(needle, after, change)}; false == failure.empty())
 		return std::format("an edit of \"{}\" can't be patched: {}", file.file, failure);
@@ -327,7 +432,11 @@ std::string Patcher::Add(EditedFile const &file, Edit const &edit) {
 	auto const place{findNeedle(m_package.runs, found)};
 	if (place.count != 1)
 		return std::format("the text of an edit of \"{}\" is in the package {}", file.file, place.count == 0 ? "nowhere" : "more than once");
+	if (auto const failure{elsewhere(file.file, found)}; false == failure.empty())
+		return failure;
 	if (change == Change::numbers) {
+		if (auto const failure{rangeEdit(before, span.begin, needle, after)}; false == failure.empty())
+			return std::format("an edit of \"{}\" can't be patched: {}", file.file, failure);
 		if (auto const failure{checkPlacement(m_package.runs[place.run], edit.placement)}; false == failure.empty())
 			return std::format("an edit of \"{}\" can't be patched: {}", file.file, failure);
 	}
@@ -379,6 +488,9 @@ std::string scenarioEdits(world_source::package const &package, EditedFile const
 			inside.push_back(&edit);
 		if (false == error.empty())
 			return error;
+		// the package was read with the transformations set ahead of it
+		if (static_cast<std::size_t>(edit.end) <= standsFor.begin && transformationEdit(scenario.before, edit))
+			return "a transformation of the scenario file ahead of the text the package stands for is edited";
 	}
 	return {};
 }
@@ -432,7 +544,10 @@ std::string PatchPackage(world_source::package &package, std::vector<EditedFile>
 		if (auto const &stamp{package.stamps[index]}; stamp.size != file->before.size() || stamp.content != world_logic_cache::fnv1a(file->before))
 			return std::format("the package wasn't made of the text of \"{}\" before the edits", file->file);
 	}
-	Patcher patch{package};
+	std::vector<FileText> texts;
+	if (auto const failure{fileTexts(package, files, scenario, texts)}; false == failure.empty())
+		return failure;
+	Patcher patch{package, texts};
 	for (auto const &[index, file] : stamped) {
 		if (file == scenarioFile)
 			continue;

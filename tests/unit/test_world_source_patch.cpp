@@ -56,7 +56,7 @@ struct Transformations {
 
 // a node read as the loader of the test reads it: its tokens up to its end keyword, and its region and what it made of the
 // surroundings, as the loader notes them. a model or a track is placed at its first point, moved by the origin; a model with no
-// name is an instance of the surroundings; triangles are geometry, in the tile of the origin
+// name and a range which isn't infinite (negative) is an instance of the surroundings; triangles are geometry, in the tile of the origin
 void readNode(cParser &input, world_logic_cache::context const &context, world_logic_cache::statement &item, world_source::statement_surroundings &made) {
 	static_cast<void>(input.headerText(4));
 	std::vector<std::string> tokens;
@@ -69,7 +69,7 @@ void readNode(cParser &input, world_logic_cache::context const &context, world_l
 		auto const x{std::stod(tokens[4]) + context.offset_x};
 		auto const z{std::stod(tokens[6]) + context.offset_z};
 		item.region = world_logic_cache::statement_region(x, z);
-		if (tokens[2] == "none" && tokens[3] == "model")
+		if (tokens[2] == "none" && tokens[3] == "model" && std::stod(tokens[0]) >= 0.0)
 			made = {world_source::surroundings_part::instance, world_source::surroundings_tile(x, z)};
 	}
 	else if (tokens.size() >= 4 && tokens[3] == "triangles" && context.has_offset)
@@ -521,6 +521,38 @@ TEST_CASE("a package isn't patched after an edit it can't follow") {
 		Fixture fixture{"world_source_patch_no_edge_of_run"};
 		fixture.edits.Replace("main.scn", "//$c 1 2 3 0 0\r\ninclude map/a.scm", "//$c 1 2 3 0 0\r\ninclude map/a.scm");
 		fixture.CheckRefused("across the edge");
+	}
+	SUBCASE("the range of a model of the surroundings made infinite, which takes it out of the surroundings") {
+		Fixture fixture{"world_source_patch_no_range"};
+		fixture.edits.Replace("map/a.scm", "node 900 0 none model 500.125", "node -1 0 none model 500.125", glm::dvec2{500.125, 520.5});
+		fixture.CheckRefused("a range of a node");
+	}
+	SUBCASE("a rotation of the scenario ahead of the text the package stands for, which the package was read with") {
+		Fixture fixture{"world_source_patch_no_rotation"};
+		std::string scenario;
+		REQUIRE(readFile(fixture.folder.path() + "main.scn", scenario));
+		scenario.insert(scenario.find("include map/a.scm"), "rotate 0 0 0\r\n");
+		fixture.folder.write("main.scn", scenario);
+		auto const packages{build(fixture.folder)};
+		REQUIRE(packages.size() == 1);
+		fixture.earlier = readBack(fixture.folder, packages);
+		fixture.edits.Replace("main.scn", "rotate 0 0 0", "rotate 0 10 0");
+		fixture.CheckRefused("a transformation of the scenario file ahead of the text the package stands for");
+	}
+	SUBCASE("a comment of a template, which goes as its include directive, whose text is in a file the package copies too") {
+		Fixture fixture{"world_source_patch_no_template_text"};
+		std::string map;
+		REQUIRE(readFile(fixture.folder.path() + "map/a.scm", map));
+		map.insert(map.find("node 900 0 Twin"), "// the same note\r\n");
+		fixture.folder.write("map/a.scm", map);
+		std::string tree;
+		REQUIRE(readFile(fixture.folder.path() + "tpl/tree.inc", tree));
+		fixture.folder.write("tpl/tree.inc", "// the same note\r\n" + tree);
+		auto const packages{build(fixture.folder)};
+		REQUIRE(packages.size() == 1);
+		fixture.earlier = readBack(fixture.folder, packages);
+		fixture.edits.Replace("tpl/tree.inc", "// the same note\r\n", "// the same note, edited\r\n");
+		fixture.CheckRefused("of the package too");
 	}
 	SUBCASE("a comment the scenario has between its includes, which the package doesn't hold") {
 		Fixture fixture{"world_source_patch_no_comment"};
