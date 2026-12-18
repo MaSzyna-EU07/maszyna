@@ -381,7 +381,7 @@ namespace {
 
 // mixes the value into the hash
 void hashInto( std::size_t &Hash, std::uint64_t const Value ) {
-    Hash ^= static_cast<std::size_t>( Value + 0x9E37'79B9'7F4A'7C15ull + ( Hash << 6 ) + ( Hash >> 2 ) );
+    Hash ^= static_cast<std::size_t>( Value + 0x9E37'79B9'7F4A'7C15ULL + ( Hash << 6 ) + ( Hash >> 2 ) );
 }
 
 // the bits of a number, the same for the zeros which compare equal
