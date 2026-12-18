@@ -376,7 +376,7 @@ int editor_mode::route_grade_line()
 
 std::vector<TTrack *> editor_mode::grade_line_run(TTrack &Track, bool const Alone)
 {
-	std::vector<TTrack *> run{&Track};
+	std::vector run{&Track};
 	if (Alone || Track.eType != tt_Normal)
 		return run;
 	std::unordered_set<TTrack const *> seen{&Track};

@@ -1046,7 +1046,7 @@ bool editor_mode::route_relay_through_switches(editor_track::chain const &Chain,
 		auto joints{editor_track::joints(*place.track)};
 		std::erase_if(joints, [&](editor_track::joint const &Joint) { return std::ranges::find(Chain.tracks, Joint.other) != Chain.tracks.end(); });
 		remember(place.track);
-		std::vector<TTrack *> changed{place.track};
+		std::vector changed{place.track};
 		for (auto const &joint : joints)
 		{
 			remember(joint.other);

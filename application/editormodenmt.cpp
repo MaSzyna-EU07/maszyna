@@ -1031,7 +1031,7 @@ std::size_t editor_mode::nmt_shape_tracks(std::vector<TTrack *> const *Only)
 	{
 		if (false == wanted(place.track))
 			continue;
-		std::pair<TTrack *, int> const path{place.track, place.path};
+		std::pair const path{place.track, place.path};
 		if (path != previous)
 			broken = false;
 		previous = path;

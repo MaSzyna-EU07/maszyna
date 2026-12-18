@@ -932,7 +932,7 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 		for (auto const &item : probe.items())
 		{
 			auto const transform{source.transform * glm::scale(glm::dmat4(1.0), source.scale) * item.transform};
-			std::vector<TSubModel *> pending{item.model->GetSMRoot()};
+			std::vector pending{item.model->GetSMRoot()};
 			while (false == pending.empty())
 			{
 				auto *submodel{pending.back()};
