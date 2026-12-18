@@ -40,6 +40,7 @@ http://mozilla.org/MPL/2.0/.
 #include <functional>
 #include <unordered_map>
 #include <unordered_set>
+#include <string_view>
 
 namespace
 {
@@ -1399,7 +1400,7 @@ void srk_tool::render_options()
 	m_head_hover = -1;
 	if (false == m_layout.has_value())
 	{
-		static char const *const intro[]{
+		static std::array const intro{
 		    "The station: LMB on a switch lays it out as a schematic. Its name and code, the numbers of its switches and tracks, its track circuits",
 		    "The signals of a whole station placed at once, named after its code, and what its signalling lacks: the lights of its signals, the SHP resonators, the lengths of its tracks. LMB on a switch opens the station",
 		    "The block of the lines out of a station, its block signals and warning discs: LMB on a switch opens the station"};
@@ -2323,7 +2324,7 @@ void srk_tool::render_lengths()
 		return;
 	}
 	auto const stem{stem_of_open()};
-	char const *const ways[] = {STR_C("To the right"), STR_C("To the left")};
+	std::array const ways = {STR_C("To the right"), STR_C("To the left")};
 	if (ImGui::BeginTable("##srklengthlist", 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_ScrollY, ImVec2(0.0f, std::min(320.0f, ImGui::GetTextLineHeightWithSpacing() * (m_lengths.size() + 1.5f)))))
 	{
 		ImGui::TableSetupScrollFreeze(0, 1);
@@ -5653,7 +5654,7 @@ editor_selftest_result srk_tool::selftest(std::string const &Command, std::istri
 		auto const values{selftest_values(Words)};
 		auto const show{values.find("show")};
 		auto const code = [](station::limit const &Limit) {
-			char const *const kinds[] = {"S", "J", "F", "St", "B", "X"};
+			std::array const kinds = {"S", "J", "F", "St", "B", "X"};
 			return std::string{kinds[static_cast<int>(Limit.what)]} + ":" + Limit.name + format("@%.1f", Limit.along);
 		};
 		for (std::size_t index = 0; index < m_lengths.size(); ++index)

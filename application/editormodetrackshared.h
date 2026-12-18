@@ -25,6 +25,7 @@ http://mozilla.org/MPL/2.0/.
 #include <optional>
 #include <string>
 #include <vector>
+#include <array>
 
 namespace track_mode
 {
@@ -199,7 +200,7 @@ inline char const *point_label(editor_track::point_kind const Kind)
 	}
 }
 
-editor_track::point_kind const kPointKinds[] = {editor_track::point_kind::start, editor_track::point_kind::control1, editor_track::point_kind::control2, editor_track::point_kind::end};
+std::array const kPointKinds = {editor_track::point_kind::start, editor_track::point_kind::control1, editor_track::point_kind::control2, editor_track::point_kind::end};
 
 float const kHandleRadius{10.0f};
 double const kLaySnapRadius{5.0};
@@ -213,7 +214,7 @@ double const kSlipReach{12.0}; // m; a slip goes to the crossing nearest the cur
 double constexpr kCrossoverStraights{250.0};
 double const kSkewSeat{2.0}; // m; the first point laid with Alt this close to a straight track goes onto its axis
 double const kSkewReach{30.0}; // m; Alt while laying turns the straight to a straight track this close to its start, or one it crosses
-double const kSkewRatios[]{4.8, 6.6, 7.5, 9.0, 12.0, 14.0, 18.5, 26.5};
+std::array const kSkewRatios{4.8, 6.6, 7.5, 9.0, 12.0, 14.0, 18.5, 26.5};
 double const kLineReach{2000.0}; // how far each way the Curve tab follows the line
 double const kDigitizeFit{0.5};
 double const kDrawnReach{100000.0};

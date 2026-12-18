@@ -1928,8 +1928,8 @@ void editor_mode::render_settings()
         {
             ImGui::TextUnformatted(STR_C("Camera movement"));
 
-            const char *schemes[] = {STR_C("WSAD (new)"), STR_C("Arrows (legacy)")};
-            if (int current = EditorSettings.movement() == editorSettings::movement_scheme::legacy ? 1 : 0; ImGui::Combo("##movement_scheme", &current, schemes, IM_ARRAYSIZE(schemes)))
+            std::array schemes = {STR_C("WSAD (new)"), STR_C("Arrows (legacy)")};
+            if (int current = EditorSettings.movement() == editorSettings::movement_scheme::legacy ? 1 : 0; ImGui::Combo("##movement_scheme", &current, schemes.data(), static_cast<int>(schemes.size())))
             {
                 EditorSettings.movement(current == 1 ? editorSettings::movement_scheme::legacy
                                                      : editorSettings::movement_scheme::wsad);
@@ -1942,8 +1942,8 @@ void editor_mode::render_settings()
 
             ImGui::Separator();
             ImGui::TextUnformatted(STR_C("Colours of the editor"));
-            const char *palettes[] = {STR_C("Green, as the rest of the simulator"), STR_C("Amber, of the editor"), STR_C("Light, in the colour of the work mode"), STR_C("Dark, in the colour of the work mode")};
-            if (int palette = std::clamp(EditorSettings.palette(), 0, 3); ImGui::Combo("##palette", &palette, palettes, IM_ARRAYSIZE(palettes)))
+            std::array palettes = {STR_C("Green, as the rest of the simulator"), STR_C("Amber, of the editor"), STR_C("Light, in the colour of the work mode"), STR_C("Dark, in the colour of the work mode")};
+            if (int palette = std::clamp(EditorSettings.palette(), 0, 3); ImGui::Combo("##palette", &palette, palettes.data(), static_cast<int>(palettes.size())))
             {
                 EditorSettings.palette(palette);
                 EditorSettings.save();
@@ -2246,9 +2246,9 @@ void editor_mode::render_terrain_brush_panel()
         m_terrain_picking = false == m_terrain_picking;
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip("%s", STR_C("The next click takes the height of whatever is under the cursor: terrain, a track, a model.\nCtrl+LMB does the same at any time"));
-    char const *modes[]{STR_C("Raise and lower"), STR_C("Only raise"), STR_C("Only lower")};
+    std::array modes{STR_C("Raise and lower"), STR_C("Only raise"), STR_C("Only lower")};
     ImGui::SetNextItemWidth(160.0f);
-    ImGui::Combo("##levelmode", &m_terrain_level_mode, modes, IM_ARRAYSIZE(modes));
+    ImGui::Combo("##levelmode", &m_terrain_level_mode, modes.data(), static_cast<int>(modes.size()));
     item_tooltip("Which ground the brush changes: all of it, only the ground lower than the target height (raised to it), or only the ground higher than it (lowered to it)");
     ImGui::Checkbox(STR_C("Target where the stroke starts"), &m_terrain_target_from_stroke);
     if (ImGui::IsItemHovered())
@@ -7995,8 +7995,8 @@ void editor_mode::render_include_gizmo(glm::mat4 const &View, glm::mat4 const &P
         return;
 
     // parameters of the template the gizmo can drive, as indices of their values; -1 where the template has none
-    static char const *const positionroles[] = {"pos.x", "pos.y", "pos.z"};
-    static char const *const rotationroles[] = {"rot.x", "rot.y", "rot.z"};
+    static std::array const positionroles = {"pos.x", "pos.y", "pos.z"};
+    static std::array const rotationroles = {"rot.x", "rot.y", "rot.z"};
     auto const numeric_parameter = [this](char const *Role, double &Value) {
         auto const index = editor_includes::parameter_with_role(m_include.info, Role) - 1;
         if (index < 0 || index >= static_cast<int>(m_include.values.size()))
@@ -9416,8 +9416,8 @@ void editor_mode::starter_trainset(std::vector<std::string> &Trailing)
 
 void editor_mode::render_top_tracks_choice(bool const Combo)
 {
-    static char const *const labels[]{"Whole", "Without ballast", "Rails only"};
-    static char const *const tooltips[]{"The tracks as in the 3D view", "The rails and the sleepers, the ground under them shows", "The rails alone, without the sleepers and the timbers of the switches, as on a plan"};
+    static std::array const labels{"Whole", "Without ballast", "Rails only"};
+    static std::array const tooltips{"The tracks as in the 3D view", "The rails and the sleepers, the ground under them shows", "The rails alone, without the sleepers and the timbers of the switches, as on a plan"};
     auto chosen{std::clamp(Global.EditorOrthoTracks, 0, 2)};
     auto const pick = [&](int const Choice) {
         Global.EditorOrthoTracks = Choice;

@@ -41,6 +41,7 @@ http:
 #include <functional>
 #include <iterator>
 #include <set>
+#include <array>
 #include "application/editormodetrackshared.h"
 
 using namespace track_mode;
@@ -2335,7 +2336,7 @@ bool editor_mode::free_switch_bend_now(free_bend &Bend) const
 	else if (Bend.target.track == nullptr)
 	{
 		// to the radii a designer takes, the nearest one within 5 %, else to 10 m
-		constexpr double kRadii[]{10000.0, 8000.0, 6000.0, 5000.0, 4000.0, 3500.0, 3000.0, 2500.0, 2000.0, 1800.0, 1500.0, 1400.0, 1200.0, 1100.0, 1000.0, 900.0, 800.0, 700.0, 600.0, 500.0, 400.0, 300.0};
+		constexpr std::array kRadii{10000.0, 8000.0, 6000.0, 5000.0, 4000.0, 3500.0, 3000.0, 2500.0, 2000.0, 1800.0, 1500.0, 1400.0, 1200.0, 1100.0, 1000.0, 900.0, 800.0, 700.0, 600.0, 500.0, 400.0, 300.0};
 		auto const radius{1.0 / std::abs(curvature)};
 		auto chosen{std::round(radius / 10.0) * 10.0};
 		auto closest{0.05};

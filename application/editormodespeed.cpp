@@ -24,6 +24,7 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <array>
 
 namespace
 {
@@ -300,8 +301,8 @@ void speed_tool::render_options()
 	auto const *const within{STR_C("Within their limits too")};
 	auto const checkbox{ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x + ImGui::CalcTextSize(within).x};
 	ImGui::SetNextItemWidth(std::max(120.0f, ImGui::GetContentRegionAvail().x - checkbox - ImGui::GetStyle().ItemSpacing.x));
-	char const *const limits[]{STR_C("All the paths"), STR_C("With a speed limit set"), STR_C("Without a speed limit")};
-	ImGui::Combo("##speedlimits", &state.limits, limits, IM_ARRAYSIZE(limits));
+	std::array const limits{STR_C("All the paths"), STR_C("With a speed limit set"), STR_C("Without a speed limit")};
+	ImGui::Combo("##speedlimits", &state.limits, limits.data(), static_cast<int>(limits.size()));
 	if (ImGui::IsItemHovered())
 		ImGui::SetTooltip("%s", STR_C("Paths without a speed limit of their own run at the line speed,\nthose are listed whenever the geometry limits the speed at all"));
 	ImGui::SameLine();

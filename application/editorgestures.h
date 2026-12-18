@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 #include <string>
 #include <utility>
 #include <vector>
+#include <array>
 
 #include "imgui/imgui.h"
 #include "utilities/translation.h"
@@ -99,7 +100,7 @@ struct gesture_word
 // "Ctrl+wheel", "Shift+click x4", "Drag a point", "Q W E": the keys and the parts of the mouse it names, the rest as text
 inline std::vector<gesture_word> gesture_words(std::string const &Keys)
 {
-	static char const *const keys[]{"Ctrl", "Shift", "Alt", "Esc", "Del", "Enter", "Backspace", "Tab", "Space", "Home", "End", "PrtScr"};
+	static std::array const keys{"Ctrl", "Shift", "Alt", "Esc", "Del", "Enter", "Backspace", "Tab", "Space", "Home", "End", "PrtScr"};
 	auto const mouse = [](std::string const &Word) -> std::string {
 		if (Word == "LMB" || Word == "click" || Word == "Click" || Word == "Press")
 			return "LMB";

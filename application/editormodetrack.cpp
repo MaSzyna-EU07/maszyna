@@ -48,6 +48,7 @@ http:
 #include <iterator>
 #include <set>
 #include <string_view>
+#include <array>
 
 #include "application/editormodetrackshared.h"
 
@@ -2003,7 +2004,7 @@ std::vector<editor_mode::key_hint> editor_mode::track_key_hints(bool const All) 
 	}
 	else if (false == m_straights.detour.empty())
 	{
-		char const *const steps[] = {"leave the axis", "shifted", "start back", "back on the axis"};
+		std::array const steps = {"leave the axis", "shifted", "start back", "back on the axis"};
 		auto const step{std::min<std::size_t>(m_straights.detour.size(), 3)};
 		hints = {{m_straights.tool == 2 ? "LMB" : "Shift+click", format(STR_C("point %zu of 4: %s"), step + 1, STR_C(steps[step]))}, {"Esc", "cancel"}};
 	}
@@ -2434,7 +2435,7 @@ std::string editor_mode::track_shaping(bool const Joined) const
 {
 	if (false == Joined)
 	{
-		char const *const names[]{"Arc, then straight", "Straight, then arc", "Arc through the cursor", "Straight"};
+		std::array const names{"Arc, then straight", "Straight, then arc", "Arc through the cursor", "Straight"};
 		auto text{std::string{STR_C(names[static_cast<int>(m_track_layout)])}};
 		if (m_track_layout == track_layout::arc_straight || m_track_layout == track_layout::straight_arc)
 			text += format("   R %.0f m", m_lay.radius);
@@ -2443,7 +2444,7 @@ std::string editor_mode::track_shaping(bool const Joined) const
 		       STR(", Ctrl+Shift+wheel: speed");
 	}
 	auto const &join{m_join_last};
-	char const *const kinds[]{"", "straight", "arc", "curve", "reverse curve", "free curve"};
+	std::array const kinds{"", "straight", "arc", "curve", "reverse curve", "free curve"};
 	std::string text{STR_C(kinds[static_cast<int>(join.kind)])};
 	if (join.radius > 0.0)
 		text += format("   R %.0f m", join.radius) + (m_join_radius > 0.0 ? std::string{} : std::string{" "} + STR("(auto)"));

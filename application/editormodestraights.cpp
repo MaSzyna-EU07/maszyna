@@ -40,6 +40,7 @@ http:
 #include <functional>
 #include <iterator>
 #include <set>
+#include <array>
 #include "application/editormodetrackshared.h"
 
 using namespace track_mode;
@@ -135,7 +136,7 @@ void editor_mode::draw_straights_overlay() const
 	else if (false == m_straights.current.tracks.empty())
 	{
 		auto const &line{m_straights.current};
-		glm::dvec3 const handles[] = {line.start, line.end, (line.start + line.end) * 0.5};
+		std::array const handles = {line.start, line.end, (line.start + line.end) * 0.5};
 		for (int i = 0; i < 3; ++i)
 		{
 			ImVec2 screen;
@@ -540,7 +541,7 @@ int editor_mode::straight_handle_hit()
 	if (false == straights_active())
 		return -1;
 	auto const &line{current_straight()};
-	glm::dvec3 const handles[] = {line.start, line.end, (line.start + line.end) * 0.5};
+	std::array const handles = {line.start, line.end, (line.start + line.end) * 0.5};
 	screen_projection const projection;
 	float best = kHandleRadius * kHandleRadius;
 	int hit{-1};
@@ -624,7 +625,7 @@ void editor_mode::render_straight_gizmo()
 		return;
 	}
 
-	glm::dvec3 const anchors[] = {line.start, line.end, (line.start + line.end) * 0.5};
+	std::array const anchors = {line.start, line.end, (line.start + line.end) * 0.5};
 	glm::dvec3 handled{anchors[state.handle]};
 	// the ends go onto the ground, the middle moves the line in plan alone
 	bool const held{handle_drag_step(handled, state.handle == 2 ? nullptr : line.tracks.front())};

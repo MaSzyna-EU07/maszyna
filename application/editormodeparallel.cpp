@@ -24,6 +24,7 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <cmath>
 #include <optional>
+#include <array>
 
 namespace
 {
@@ -34,7 +35,7 @@ using geometry::plan_of;
 using geometry::signed_angle;
 
 double const kParallelReach{5000.0}; // m each way along the line
-double const kSpacings[] = {3.5, 4.0, 4.5, 4.75, 5.0, 6.0};
+std::array const kSpacings = {3.5, 4.0, 4.5, 4.75, 5.0, 6.0};
 
 // the side of the new track as a picture: three rows, the new track on the left of the line, the line with its direction,
 // the new track on the right; the side chosen drawn with the spacing marked, the other faint. a click on a row chooses its side
@@ -64,7 +65,7 @@ bool side_picker(int &Side, double const Spacing)
 	if (pointed != 0 && pointed != Side)
 		list->AddRectFilled(ImVec2(top.x, pointed < 0 ? top.y : top.y + row * 2.0f), ImVec2(bottom.x, pointed < 0 ? top.y + row : bottom.y), ImGui::GetColorU32(ImGuiCol_FrameBgHovered), rounding);
 	auto const pad{std::round(font * 0.6f)};
-	char const *const labels[]{STR_C("Left"), STR_C("selected"), STR_C("Right")};
+	std::array const labels{STR_C("Left"), STR_C("selected"), STR_C("Right")};
 	float column{0.0f};
 	for (auto const *label : labels)
 		column = std::max(column, ImGui::CalcTextSize(label).x);

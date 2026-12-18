@@ -42,6 +42,8 @@ http://mozilla.org/MPL/2.0/.
 #include <optional>
 #include <sstream>
 #include <unordered_set>
+#include <array>
+#include <string_view>
 
 namespace
 {
@@ -1679,9 +1681,9 @@ void editor_mode::infra_rebase()
 void editor_mode::render_infra_search()
 {
 	auto &state{m_infra};
-	char const *const scopes[] = {STR_C("Selected path"), STR_C("Line through the selected path"), STR_C("Route of the vertical profile"), STR_C("Whole scenery")};
+	std::array const scopes = {STR_C("Selected path"), STR_C("Line through the selected path"), STR_C("Route of the vertical profile"), STR_C("Whole scenery")};
 	ImGui::SetNextItemWidth(260.f);
-	ImGui::Combo(STR_C("Look along"), &state.scope, scopes, IM_ARRAYSIZE(scopes));
+	ImGui::Combo(STR_C("Look along"), &state.scope, scopes.data(), static_cast<int>(scopes.size()));
 	item_tooltip("The paths along which the objects are looked for: the selected one, the line through it, the route of the vertical profile open, or all of them");
 	auto const more{ImGui::TreeNode(STR_C("More settings"))};
 	item_tooltip("How far along the line and how far from the axis the objects are looked for, and the rules sorting them into groups by their names");
@@ -1769,7 +1771,7 @@ void editor_mode::render_infra_candidates()
 
 	if (state.read > 0 || state.unread > 0)
 	{
-		std::string const labels[]{format("%s (%d)", STR_C("All"), static_cast<int>(candidates.size())), format("%s (%d)", STR_C("Read by a path"), state.read),
+		std::array const labels{format("%s (%d)", STR_C("All"), static_cast<int>(candidates.size())), format("%s (%d)", STR_C("Read by a path"), state.read),
 		                           format("%s (%d)", STR_C("Nearer to another path"), state.overruled), format("%s (%d)", STR_C("Not read"), state.unread)};
 		choice_chips("infrafilter", state.filter,
 		             {{0, labels[0].c_str(), "All the objects found"},

@@ -521,7 +521,7 @@ void editor_mode::draw_track_labels() const
 			}
 		return count;
 	};
-	float constexpr kRings[]{0.0f, 26.0f, 42.0f, 62.0f, 86.0f, 116.0f, 150.0f};
+	constexpr std::array kRings{0.0f, 26.0f, 42.0f, 62.0f, 86.0f, 116.0f, 150.0f};
 	int constexpr kDirections{16};
 	for (auto const &label : labels)
 	{
@@ -582,7 +582,7 @@ void editor_mode::draw_track_legend() const
 		rows.emplace_back(kUncoloured, STR("straight"));
 	else if (m_track_colouring == track_colouring::speed)
 		rows.emplace_back(kUncoloured, STR("no limit"));
-	char const *const titles[]{"", "By the radius", "By the speed", "By the grade"};
+	std::array const titles{"", "By the radius", "By the speed", "By the grade"};
 	std::string const title{STR_C(titles[static_cast<int>(m_track_colouring)])};
 	auto const line{ImGui::GetTextLineHeightWithSpacing()};
 	auto const swatch{ImGui::GetTextLineHeight()};
@@ -892,7 +892,7 @@ editor_mode::track_intent editor_mode::track_intent_at(int const Mods)
 		if (auto const hit{straight_handle_hit()}; hit >= 0)
 		{
 			auto const &line{current_straight()};
-			glm::dvec3 const handles[] = {line.start, line.end, (line.start + line.end) * 0.5};
+			std::array const handles = {line.start, line.end, (line.start + line.end) * 0.5};
 			intent.index = hit;
 			intent.position = handles[hit];
 			if (hit == 2)
@@ -1441,8 +1441,8 @@ void editor_mode::render_track_context()
 	item_tooltip("Selects all the tracks of the scenery which have one property the same as the track clicked");
 	if (alike)
 	{
-		char const *const keys[] = {"rails", "trackbed", "speed", "environment", "circuits"};
-		char const *const labels[] = {"The same rails", "The same trackbed", "The same speed", "The same environment", "The same track circuits"};
+		std::array const keys = {"rails", "trackbed", "speed", "environment", "circuits"};
+		std::array const labels = {"The same rails", "The same trackbed", "The same speed", "The same environment", "The same track circuits"};
 		for (std::size_t i = 0; i < std::size(keys); ++i)
 		{
 			if (ImGui::MenuItem(STR_C(labels[i])))
@@ -1921,8 +1921,8 @@ void editor_mode::render_track_spread_ui()
 	auto const gap{std::round(ImGui::GetFontSize() * 0.3f)};
 	auto const width{std::floor((ImGui::GetContentRegionAvail().x - 2.0f * gap) / 3.0f)};
 	auto const at = [](ImVec2 const Low, ImVec2 const High, float const X, float const Y) { return ImVec2(Low.x + (High.x - Low.x) * X, Low.y + (High.y - Low.y) * Y); };
-	char const *const labels[]{STR_C("Up to a switch"), STR_C("Main track on"), STR_C("Everything joined")};
-	char const *const tooltips[]{"Stop before the switches", "Through the switches, along their main track", "Through everything joined"};
+	std::array const labels{STR_C("Up to a switch"), STR_C("Main track on"), STR_C("Everything joined")};
+	std::array const tooltips{"Stop before the switches", "Through the switches, along their main track", "Through everything joined"};
 	for (int i = 0; i < 3; ++i)
 	{
 		if (i > 0)

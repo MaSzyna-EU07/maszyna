@@ -31,6 +31,7 @@ http://mozilla.org/MPL/2.0/.
 #include <map>
 #include <set>
 #include <tuple>
+#include <array>
 
 namespace
 {
@@ -839,7 +840,7 @@ editor_selftest_result joints_tool::selftest(std::string const &Command, std::is
 			update();
 		m_joints.scope = scope;
 		m_joints.model_check = model;
-		char const *const kinds[]{"gap", "step", "kink", "cant jump", "grade break", "off the terrain model", "free end"};
+		std::array const kinds{"gap", "step", "kink", "cant jump", "grade break", "off the terrain model", "free end"};
 		int around{0};
 		for (auto const &issue : m_joints.issues)
 		{

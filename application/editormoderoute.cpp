@@ -42,6 +42,7 @@ http:
 #include <functional>
 #include <iterator>
 #include <set>
+#include <array>
 #include "application/editormodetrackshared.h"
 
 using namespace track_mode;
@@ -2425,7 +2426,7 @@ void editor_mode::render_route_result()
 	if (elements)
 	{
 		ImGui::TextDisabled(STR_C("Straight available beyond the ends: %.2f / %.2f m"), design.start_reserve, design.end_reserve);
-		static char const *const kinds[] = {"straight", "transition", "arc", "transition", "transition between arcs"};
+		static std::array const kinds = {"straight", "transition", "arc", "transition", "transition between arcs"};
 		for (auto const &e : result.elements)
 			ImGui::Text("km %s  %-10s  L %8.2f m%s", profile::format_chainage(m_route.origin + e.chainage).c_str(), STR_C(kinds[static_cast<int>(e.kind)]), e.length, e.kind == alignment::element_kind::straight ? "" : (std::format("  R {} m", static_cast<int>(std::round(e.radius)))).c_str());
 		ImGui::TreePop();

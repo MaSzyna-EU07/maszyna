@@ -121,8 +121,8 @@ std::size_t const kOrphanRecords{64};
 ImU32 const kReadColour{IM_COL32(255, 90, 220, 255)};
 char const *const kOtherPath{"On this side the signal would stand on the other path of the switch: place it on the outer side"};
 
-char const *const kKinds[] = {"main", "block", "warning", "shunt", "stop", "substitute", "repeater", "crossing"};
-char const *const kKindLabels[] = {"Semaphore", "Automatic block", "Warning signal", "Shunting signal", "Stop signal", "Substitute signal", "Repeater", "Level crossing disc"};
+std::array const kKinds = {"main", "block", "warning", "shunt", "stop", "substitute", "repeater", "crossing"};
+std::array const kKindLabels = {"Semaphore", "Automatic block", "Warning signal", "Shunting signal", "Stop signal", "Substitute signal", "Repeater", "Level crossing disc"};
 int const kKindCount{8};
 std::array<char const *, kKindCount> const kKindTooltips{
     "Semaphores and main light signals: the templates of this kind are shown below",
