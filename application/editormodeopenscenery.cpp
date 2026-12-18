@@ -342,10 +342,10 @@ void editor_mode::journal_saved(std::vector<std::string> const &Files, std::vect
 {
 	if (current_scenery().empty() || Files.empty())
 		return;
-	std::vector<scenery_journal::saved_file> saved;
+	std::vector<scenery_journal::SavedFile> saved;
 	for (std::size_t index = 0; index < Files.size(); ++index)
 		saved.push_back({Files[index], index < Previous.size() ? Previous[index] : std::nullopt});
-	scenery_journal::note_saved(scenario_path(current_scenery()), saved);
+	scenery_journal::NoteSaved(scenario_path(current_scenery()), saved);
 }
 
 // --- File / Save version
@@ -354,14 +354,14 @@ void editor_mode::save_version_prepare()
 {
 	auto &state{m_saveversion};
 	auto const scenario{scenario_path(current_scenery())};
-	auto const versions{scenery_journal::entries(scenario)};
+	auto const versions{scenery_journal::Entries(scenario)};
 	state.confirming = false;
 	state.error.clear();
-	state.files = scenery_journal::waiting(scenario);
+	state.files = scenery_journal::Waiting(scenario);
 	state.number = versions.empty() ? 1 : versions.front().number + 1;
 	state.since = versions.empty() ? STR("This is the first version of the scenery.") : say("Changes since version #{} of {}", versions.front().number, versions.front().time);
-	auto const counts{scenery_journal::changes_since_version(scenario, Global.asCurrentSceneryPath)};
-	state.suggestion = scenery_journal::describe(counts);
+	auto const counts{scenery_journal::ChangesSinceVersion(scenario, Global.asCurrentSceneryPath)};
+	state.suggestion = scenery_journal::Describe(counts);
 	// the steps made since the last save aren't in the files yet: counted from the history
 	if (unsaved())
 	{
@@ -379,7 +379,7 @@ void editor_mode::save_version_prepare()
 	}
 	state.text = state.suggestion;
 	// a description which couldn't be read isn't written back: it would take the place of the one in the file
-	state.notes_read = scenery_journal::read_notes(scenario);
+	state.notes_read = scenery_journal::ReadNotes(scenario);
 	state.notes = state.notes_read.value_or(std::string{});
 	state.notes_open = false;
 }
@@ -395,14 +395,14 @@ bool editor_mode::save_version()
 		return false;
 	}
 	std::string error;
-	auto const number{scenery_journal::record(scenario, Global.asCurrentSceneryPath, state.text, {}, error)};
+	auto const number{scenery_journal::Record(scenario, Global.asCurrentSceneryPath, state.text, {}, error)};
 	if (number == 0)
 	{
 		state.error = error.empty() ? STR("Nothing changed since the last version.") : say("The version couldn't be made: {}", error);
 		return false;
 	}
 	// written only when it was changed: one never opened stays as the file has it
-	if (state.notes_read.has_value() && state.notes != *state.notes_read && false == scenery_journal::write_notes(scenario, state.notes))
+	if (state.notes_read.has_value() && state.notes != *state.notes_read && false == scenery_journal::WriteNotes(scenario, state.notes))
 		WriteLog("Editor: the description of the scenery wasn't written", logtype::generic);
 	WriteLog(std::format("Editor: version #{} of {} made", number, current_scenery()));
 	ui()->set_status(say("Version #{} saved", number));
@@ -534,8 +534,8 @@ void editor_mode::open_scenery_read(std::string const &Name)
 	if (Name.empty())
 		return;
 	auto const scenario{scenario_path(Name)};
-	m_openscenery.notes = scenery_journal::read_notes(scenario).value_or(std::string{});
-	for (auto const &item : scenery_journal::entries(scenario))
+	m_openscenery.notes = scenery_journal::ReadNotes(scenario).value_or(std::string{});
+	for (auto const &item : scenery_journal::Entries(scenario))
 	{
 		auto &line{m_openscenery.journal.emplace_back()};
 		line.number = item.number;
@@ -685,7 +685,7 @@ void editor_mode::render_open_scenery_buttons()
 	if (ImGui::Button(STR_C("Delete...")))
 	{
 		m_openscenery.doomed.clear();
-		for (auto const &file : scenery_journal::owned_files(scenario_path(m_openscenery_choice)))
+		for (auto const &file : scenery_journal::OwnedFiles(scenario_path(m_openscenery_choice)))
 			m_openscenery.doomed.emplace_back(file.filename().string());
 		ImGui::OpenPopup(kDeletePopup);
 	}
@@ -739,7 +739,7 @@ void editor_mode::render_open_scenery_restore()
 	if (pressed == 1)
 	{
 		std::string error;
-		if (false == scenery_journal::restore(scenario_path(m_openscenery_choice), Global.asCurrentSceneryPath, m_openscenery.restore, error))
+		if (false == scenery_journal::Restore(scenario_path(m_openscenery_choice), Global.asCurrentSceneryPath, m_openscenery.restore, error))
 		{
 			m_openscenery.error = say("The version couldn't be opened: {}", error);
 			open_scenery_read(m_openscenery_choice);
@@ -772,7 +772,7 @@ void editor_mode::render_open_scenery_delete()
 	if (pressed == 1)
 	{
 		std::string error;
-		if (move_to_bin(scenery_journal::owned_files(scenario_path(m_openscenery_choice)), error))
+		if (move_to_bin(scenery_journal::OwnedFiles(scenario_path(m_openscenery_choice)), error))
 		{
 			WriteLog("Editor: scenery " + m_openscenery_choice + " moved to the recycle bin");
 			ui()->set_status(say("{} moved to the recycle bin", m_openscenery_choice));

@@ -44,14 +44,14 @@ std::string_view constexpr kBase{"base"};
 std::array<char const *, 13> constexpr kKinds{"tracks", "models", "catenary", "catenary power", "shapes and terrain", "vehicles", "trainsets", "events", "event launchers", "memory cells", "sounds", "includes", "other nodes"};
 
 // a message of the translations with its values filled in
-template <typename... Values> std::string say(char const *Msgid, Values const &...Arguments)
+template <typename... Values> std::string say(char const *msgid, Values const &...arguments)
 {
-	return std::vformat(STR(Msgid), std::make_format_args(Arguments...));
+	return std::vformat(STR(msgid), std::make_format_args(arguments...));
 }
 
-std::optional<std::string> read_text(fs::path const &Path)
+std::optional<std::string> readText(fs::path const &path)
 {
-	std::ifstream input{Path, std::ios::binary};
+	std::ifstream input{path, std::ios::binary};
 	if (false == input.is_open())
 		return std::nullopt;
 	return std::string{std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
@@ -59,16 +59,16 @@ std::optional<std::string> read_text(fs::path const &Path)
 
 // through a temporary file renamed over the old one: a hard link to the file is replaced, not written through, as the save of
 // the scenery does it
-bool write_text(fs::path const &Path, std::string_view Text)
+bool writeText(fs::path const &path, std::string_view text)
 {
 	std::error_code error;
-	if (Path.has_parent_path())
-		fs::create_directories(Path.parent_path(), error);
-	auto temporary{Path};
+	if (path.has_parent_path())
+		fs::create_directories(path.parent_path(), error);
+	auto temporary{path};
 	temporary += ".tmp";
 	{
 		std::ofstream output{temporary, std::ios::binary | std::ios::trunc};
-		output.write(Text.data(), static_cast<std::streamsize>(Text.size()));
+		output.write(text.data(), static_cast<std::streamsize>(text.size()));
 		output.close();
 		if (output.fail())
 		{
@@ -76,7 +76,7 @@ bool write_text(fs::path const &Path, std::string_view Text)
 			return false;
 		}
 	}
-	fs::rename(temporary, Path, error);
+	fs::rename(temporary, path, error);
 	if (error)
 	{
 		fs::remove(temporary, error);
@@ -85,48 +85,48 @@ bool write_text(fs::path const &Path, std::string_view Text)
 	return true;
 }
 
-bool copy_into(fs::path const &From, fs::path const &To)
+bool copyInto(fs::path const &from, fs::path const &to)
 {
-	auto const text{read_text(From)};
-	return text.has_value() && write_text(To, *text);
+	auto const text{readText(from)};
+	return text.has_value() && writeText(to, *text);
 }
 
-bool present(fs::path const &Path)
+bool present(fs::path const &path)
 {
 	std::error_code error;
-	return fs::exists(Path, error);
+	return fs::exists(path, error);
 }
 
-std::string lower(std::string_view Text)
+std::string lower(std::string_view text)
 {
-	std::string result{Text};
-	std::ranges::transform(result, result.begin(), [](unsigned char const Character) { return static_cast<char>(std::tolower(Character)); });
+	std::string result{text};
+	std::ranges::transform(result, result.begin(), [](unsigned char const character) { return static_cast<char>(std::tolower(character)); });
 	return result;
 }
 
-std::string now_text()
+std::string nowText()
 {
 	std::tm const local{local_tm(std::time(nullptr))};
 	return std::format("{:04}-{:02}-{:02} {:02}:{:02}:{:02}", local.tm_year + 1900, local.tm_mon + 1, local.tm_mday, local.tm_hour, local.tm_min, local.tm_sec);
 }
 
-fs::path entry_folder(fs::path const &Scenario, int const Number)
+fs::path entryFolder(fs::path const &scenario, int const number)
 {
-	return history_folder(Scenario) / std::format("{:04}", Number);
+	return HistoryFolder(scenario) / std::format("{:04}", number);
 }
 
 // the number of a folder of an entry, 0 for another name
-int entry_number(std::string_view Name)
+int entryNumber(std::string_view name)
 {
-	if (Name.empty() || Name.size() > 9 || false == std::ranges::all_of(Name, [](unsigned char const Character) { return std::isdigit(Character) != 0; }))
+	if (name.empty() || name.size() > 9 || false == std::ranges::all_of(name, [](unsigned char const character) { return std::isdigit(character) != 0; }))
 		return 0;
-	return std::stoi(std::string{Name});
+	return std::stoi(std::string{name});
 }
 
-std::vector<std::string> lines_of(std::string_view Text)
+std::vector<std::string> linesOf(std::string_view text)
 {
 	std::vector<std::string> lines;
-	std::istringstream input{std::string{Text}};
+	std::istringstream input{std::string{text}};
 	for (std::string line; std::getline(input, line);)
 	{
 		std::erase(line, '\r');
@@ -135,68 +135,68 @@ std::vector<std::string> lines_of(std::string_view Text)
 	return lines;
 }
 
-std::string entry_text(entry const &Entry)
+std::string entryText(Entry const &item)
 {
-	std::string text{std::format("time {}\n", Entry.time)};
-	for (auto const &line : lines_of(Entry.text))
+	std::string text{std::format("time {}\n", item.time)};
+	for (auto const &line : linesOf(item.text))
 		text += std::format("note {}\n", line);
-	for (auto const &file : Entry.files)
+	for (auto const &file : item.files)
 		text += std::format("file {}\n", file);
 	return text;
 }
 
 // the entries made before the versions had a summary of their own besides the note: both are the text now
-void read_entry_line(entry &Entry, std::string_view Line)
+void readEntryLine(Entry &item, std::string_view line)
 {
-	auto const space{Line.find(' ')};
-	auto const key{Line.substr(0, space)};
-	auto const value{space == std::string_view::npos ? std::string_view{} : Line.substr(space + 1)};
+	auto const space{line.find(' ')};
+	auto const key{line.substr(0, space)};
+	auto const value{space == std::string_view::npos ? std::string_view{} : line.substr(space + 1)};
 	if (key == "time")
-		Entry.time = value;
+		item.time = value;
 	else if (key == "file")
-		Entry.files.emplace_back(value);
+		item.files.emplace_back(value);
 	else if (key == "note" || (key == "summary" && false == value.empty()))
 	{
-		if (false == Entry.text.empty())
-			Entry.text += '\n';
-		Entry.text += value;
+		if (false == item.text.empty())
+			item.text += '\n';
+		item.text += value;
 	}
 }
 
-std::optional<entry> read_entry(fs::path const &Folder, int const Number)
+std::optional<Entry> readEntry(fs::path const &folder, int const number)
 {
-	auto const text{read_text(Folder / kEntryFile)};
+	auto const text{readText(folder / kEntryFile)};
 	if (false == text.has_value())
 		return std::nullopt;
-	entry result;
-	result.number = Number;
-	for (auto const &line : lines_of(*text))
-		read_entry_line(result, line);
+	Entry result;
+	result.number = number;
+	for (auto const &line : linesOf(*text))
+		readEntryLine(result, line);
 	return result;
 }
 
-int next_number(std::vector<entry> const &Entries)
+int nextNumber(std::vector<Entry> const &versions)
 {
 	int last{0};
-	for (auto const &item : Entries)
+	for (auto const &item : versions)
 		last = std::max(last, item.number);
 	return last + 1;
 }
 
 // where the content of a file as version Number left it is kept: the copy after the last version up to it which had the file,
 // or else the copy before the first version after it which did. nothing if the file came later
-std::optional<fs::path> kept_state(fs::path const &Scenario, std::vector<entry> const &Ascending, int const Number, std::string const &Name)
+std::optional<fs::path> keptState(fs::path const &scenario, std::vector<Entry> const &ordered, int const number, std::string const &name)
 {
 	std::optional<fs::path> found;
 	bool earlier{false};
-	for (auto const &item : Ascending)
+	for (auto const &item : ordered)
 	{
-		if (std::ranges::find(item.files, Name) == item.files.end())
+		if (std::ranges::find(item.files, name) == item.files.end())
 			continue;
-		if (item.number <= Number)
+		if (item.number <= number)
 		{
 			// a file the version found gone has no copy: there's nothing to bring back
-			auto const after{entry_folder(Scenario, item.number) / kAfter / Name};
+			auto const after{entryFolder(scenario, item.number) / kAfter / name};
 			earlier = true;
 			found.reset();
 			if (present(after))
@@ -205,71 +205,71 @@ std::optional<fs::path> kept_state(fs::path const &Scenario, std::vector<entry> 
 		}
 		if (earlier)
 			break;
-		if (auto const before{entry_folder(Scenario, item.number) / kBefore / Name}; present(before))
+		if (auto const before{entryFolder(scenario, item.number) / kBefore / name}; present(before))
 			return before;
 		break;
 	}
 	return found;
 }
 
-std::vector<entry> ascending(fs::path const &Scenario)
+std::vector<Entry> ascending(fs::path const &scenario)
 {
-	auto list{entries(Scenario)};
+	auto list{Entries(scenario)};
 	std::ranges::reverse(list);
 	return list;
 }
 
-bool seen_in(std::vector<entry> const &Entries, std::string const &Name)
+bool seenIn(std::vector<Entry> const &versions, std::string const &name)
 {
-	return std::ranges::any_of(Entries, [&Name](entry const &Item) { return std::ranges::find(Item.files, Name) != Item.files.end(); });
+	return std::ranges::any_of(versions, [&name](Entry const &candidate) { return std::ranges::find(candidate.files, name) != candidate.files.end(); });
 }
 
 // --- the definitions of a scenery file, for the comparison of two versions
 
-std::vector<std::string_view> tokens_of(std::string_view Text)
+std::vector<std::string_view> tokensOf(std::string_view text)
 {
 	std::vector<std::string_view> tokens;
 	std::size_t at{0};
-	while (at < Text.size())
+	while (at < text.size())
 	{
-		if (std::isspace(static_cast<unsigned char>(Text[at])) != 0)
+		if (std::isspace(static_cast<unsigned char>(text[at])) != 0)
 		{
 			++at;
 			continue;
 		}
-		if (Text.substr(at, 2) == "//")
+		if (text.substr(at, 2) == "//")
 		{
-			at = std::min(Text.size(), Text.find('\n', at));
+			at = std::min(text.size(), text.find('\n', at));
 			continue;
 		}
-		if (Text.substr(at, 2) == "/*")
+		if (text.substr(at, 2) == "/*")
 		{
-			auto const end{Text.find("*/", at + 2)};
-			at = end == std::string_view::npos ? Text.size() : end + 2;
+			auto const end{text.find("*/", at + 2)};
+			at = end == std::string_view::npos ? text.size() : end + 2;
 			continue;
 		}
 		auto const start{at};
-		while (at < Text.size() && std::isspace(static_cast<unsigned char>(Text[at])) == 0)
+		while (at < text.size() && std::isspace(static_cast<unsigned char>(text[at])) == 0)
 			++at;
-		tokens.emplace_back(Text.substr(start, at - start));
+		tokens.emplace_back(text.substr(start, at - start));
 	}
 	return tokens;
 }
 
-char const *node_kind(std::string const &Type)
+char const *nodeKind(std::string const &type)
 {
 	static std::map<std::string, char const *, std::less<>> const kinds{
 	    {"track", "tracks"}, {"model", "models"}, {"traction", "catenary"}, {"tractionpowersource", "catenary power"},
 	    {"triangles", "shapes and terrain"}, {"triangle_strip", "shapes and terrain"}, {"triangle_fan", "shapes and terrain"},
 	    {"lines", "shapes and terrain"}, {"line_strip", "shapes and terrain"}, {"line_loop", "shapes and terrain"},
 	    {"dynamic", "vehicles"}, {"eventlauncher", "event launchers"}, {"memcell", "memory cells"}, {"sound", "sounds"}};
-	auto const found{kinds.find(Type)};
+	auto const found{kinds.find(type)};
 	return found == kinds.end() ? "other nodes" : found->second;
 }
 
 // the token closing a node of Type, as the loader has them (state_serializer::preview_include): "endtrack" for track, "endtri" for
 // triangles, and a bare "end" for an event launcher and a power source
-std::string_view node_end(std::string_view Type)
+std::string_view nodeEnd(std::string_view type)
 {
 	static std::map<std::string, std::string, std::less<>> const ends{
 	    {"dynamic", "enddynamic"}, {"track", "endtrack"}, {"road", "endroad"}, {"junction", "endjunction"}, {"crossing", "endcrossing"},
@@ -278,22 +278,22 @@ std::string_view node_end(std::string_view Type)
 	    {"triangle_fan", "endtri"}, {"lines", "endline"}, {"line_strip", "endline"}, {"line_loop", "endline"},
 	    {"memcell", "endmemcell"}, {"eventlauncher", "end"}, {"sound", "endsound"}, {"powerline", "endpowerline"},
 	    {"powerpole", "endpowerpole"}};
-	auto const found{ends.find(Type)};
+	auto const found{ends.find(type)};
 	return found == ends.end() ? std::string_view{} : std::string_view{found->second};
 }
 
 // a token closing a node of Type. a type the loader doesn't list is closed by "end" and its own name, or the beginning of it
-bool closes_node(std::string const &Token, std::string const &Type)
+bool closesNode(std::string const &word, std::string const &type)
 {
-	if (auto const end{node_end(Type)}; false == end.empty())
-		return Token == end;
-	if (false == Token.starts_with("end") || Token.size() == 3)
+	if (auto const end{nodeEnd(type)}; false == end.empty())
+		return word == end;
+	if (false == word.starts_with("end") || word.size() == 3)
 		return false;
-	auto const rest{std::string_view{Token}.substr(3)};
-	return Type.starts_with(rest) || rest.starts_with(Type);
+	auto const rest{std::string_view{word}.substr(3)};
+	return type.starts_with(rest) || rest.starts_with(type);
 }
 
-struct definition
+struct Definition
 {
 	char const *kind;
 	std::string key; // kind, type and name; for a definition without a name, its content
@@ -301,14 +301,14 @@ struct definition
 	bool named;
 };
 
-class definition_reader
+class DefinitionReader
 {
   public:
-	explicit definition_reader(std::string_view Text) : m_tokens{tokens_of(Text)} {}
+	explicit DefinitionReader(std::string_view text) : m_tokens{tokensOf(text)} {}
 
-	std::vector<definition> read()
+	std::vector<Definition> read()
 	{
-		std::vector<definition> result;
+		std::vector<Definition> result;
 		while (m_at < m_tokens.size())
 		{
 			auto const keyword{lower(m_tokens[m_at])};
@@ -329,13 +329,13 @@ class definition_reader
 	std::vector<std::string_view> m_tokens;
 	std::size_t m_at{0};
 
-	std::string token(std::size_t const Index) const
+	std::string token(std::size_t const index) const
 	{
-		return Index < m_tokens.size() ? std::string{m_tokens[Index]} : std::string{};
+		return index < m_tokens.size() ? std::string{m_tokens[index]} : std::string{};
 	}
 
 	// the tokens up to the closing one, which is taken too
-	template <typename Closes> std::string content(Closes const &Closing)
+	template <typename Closes> std::string content(Closes const &closing)
 	{
 		std::string text;
 		while (m_at < m_tokens.size())
@@ -344,43 +344,43 @@ class definition_reader
 			text += m_tokens[m_at];
 			text += ' ';
 			++m_at;
-			if (Closing(current))
+			if (closing(current))
 				break;
 		}
 		return text;
 	}
 
-	definition node()
+	Definition node()
 	{
 		// node <range max> <range min> <name> <type> ...
 		auto const name{token(m_at + 2)};
 		auto const type{lower(token(m_at + 3))};
-		auto const text{content([&type](std::string const &Token) { return closes_node(Token, type); })};
-		auto const *kind{node_kind(type)};
+		auto const text{content([&type](std::string const &word) { return closesNode(word, type); })};
+		auto const *kind{nodeKind(type)};
 		auto const named{false == name.empty() && name != "none" && name != "-"};
 		return {kind, named ? std::format("{}:{}:{}", kind, type, lower(name)) : std::format("{}#{}", kind, text), text, named};
 	}
 
 	// a block with its name as the token NameAt after the keyword, if it has one
-	definition block(char const *Kind, std::string_view Closing, int const NameAt)
+	Definition block(char const *kind, std::string_view closing, int const nameAt)
 	{
-		auto const name{NameAt > 0 ? lower(token(m_at + NameAt - 1)) : std::string{}};
-		auto const text{content([Closing](std::string const &Token) { return Token == Closing; })};
+		auto const name{nameAt > 0 ? lower(token(m_at + nameAt - 1)) : std::string{}};
+		auto const text{content([closing](std::string const &word) { return word == closing; })};
 		auto const named{false == name.empty()};
-		return {Kind, named ? std::format("{}:{}", Kind, name) : std::format("{}#{}", Kind, text), text, named};
+		return {kind, named ? std::format("{}:{}", kind, name) : std::format("{}#{}", kind, text), text, named};
 	}
 };
 
-struct definitions_by_key
+struct DefinitionsByKey
 {
 	std::map<std::string, std::vector<std::string>> contents;
 	std::map<std::string, std::pair<char const *, bool>> kinds; // the kind of a key, and whether it is a name
 };
 
-definitions_by_key by_key(std::string_view Text)
+DefinitionsByKey byKey(std::string_view text)
 {
-	definitions_by_key result;
-	for (auto &item : definition_reader{Text}.read())
+	DefinitionsByKey result;
+	for (auto &item : DefinitionReader{text}.read())
 	{
 		result.kinds[item.key] = {item.kind, item.named};
 		result.contents[item.key].emplace_back(std::move(item.content));
@@ -388,27 +388,27 @@ definitions_by_key by_key(std::string_view Text)
 	return result;
 }
 
-void count_key(change_count &Count, std::vector<std::string> const *Old, std::vector<std::string> const *New, bool const Named)
+void countKey(ChangeCount &count, std::vector<std::string> const *older, std::vector<std::string> const *newer, bool const named)
 {
-	auto const before{Old == nullptr ? std::size_t{0} : Old->size()};
-	auto const after{New == nullptr ? std::size_t{0} : New->size()};
+	auto const before{older == nullptr ? std::size_t{0} : older->size()};
+	auto const after{newer == nullptr ? std::size_t{0} : newer->size()};
 	if (after > before)
-		Count.added += after - before;
+		count.added += after - before;
 	else
-		Count.removed += before - after;
+		count.removed += before - after;
 	// a name in both: the first definition with it compared
-	if (Named && before > 0 && after > 0 && Old->front() != New->front())
-		++Count.changed;
+	if (named && before > 0 && after > 0 && older->front() != newer->front())
+		++count.changed;
 }
 
-void add_counts(std::vector<change_count> &Total, std::span<change_count const> More)
+void addCounts(std::vector<ChangeCount> &total, std::span<ChangeCount const> more)
 {
-	for (auto const &count : More)
+	for (auto const &count : more)
 	{
-		auto found{std::ranges::find(Total, count.kind, &change_count::kind)};
-		if (found == Total.end())
+		auto found{std::ranges::find(total, count.kind, &ChangeCount::kind)};
+		if (found == total.end())
 		{
-			Total.emplace_back(count);
+			total.emplace_back(count);
 			continue;
 		}
 		found->added += count.added;
@@ -417,137 +417,137 @@ void add_counts(std::vector<change_count> &Total, std::span<change_count const> 
 	}
 }
 
-std::vector<change_count> in_order(std::vector<change_count> Counts)
+std::vector<ChangeCount> inOrder(std::vector<ChangeCount> counts)
 {
-	std::erase_if(Counts, [](change_count const &Count) { return Count.added == 0 && Count.removed == 0 && Count.changed == 0; });
-	std::ranges::sort(Counts, {}, [](change_count const &Count) { return std::ranges::find(kKinds, Count.kind) - kKinds.begin(); });
-	return Counts;
+	std::erase_if(counts, [](ChangeCount const &count) { return count.added == 0 && count.removed == 0 && count.changed == 0; });
+	std::ranges::sort(counts, {}, [](ChangeCount const &count) { return std::ranges::find(kKinds, count.kind) - kKinds.begin(); });
+	return counts;
 }
 
-void write_waiting(fs::path const &Scenario, std::vector<std::string> const &Names)
+void writeWaiting(fs::path const &scenario, std::vector<std::string> const &names)
 {
 	std::string text;
-	for (auto const &name : Names)
+	for (auto const &name : names)
 		text += name + '\n';
-	write_text(history_folder(Scenario) / kWaitingFile, text);
+	writeText(HistoryFolder(scenario) / kWaitingFile, text);
 }
 
 } // namespace
 
-std::filesystem::path notes_file(std::filesystem::path const &Scenario)
+std::filesystem::path NotesFile(std::filesystem::path const &scenario)
 {
-	auto path{Scenario};
+	auto path{scenario};
 	path += ".notes.txt";
 	return path;
 }
 
-std::filesystem::path history_folder(std::filesystem::path const &Scenario)
+std::filesystem::path HistoryFolder(std::filesystem::path const &scenario)
 {
-	auto path{Scenario};
+	auto path{scenario};
 	path += ".history";
 	return path;
 }
 
-std::optional<std::string> read_notes(std::filesystem::path const &Scenario)
+std::optional<std::string> ReadNotes(std::filesystem::path const &scenario)
 {
-	if (false == present(notes_file(Scenario)))
+	if (false == present(NotesFile(scenario)))
 		return std::string{};
-	return read_text(notes_file(Scenario));
+	return readText(NotesFile(scenario));
 }
 
-bool write_notes(std::filesystem::path const &Scenario, std::string_view Notes)
+bool WriteNotes(std::filesystem::path const &scenario, std::string_view notes)
 {
-	if (Notes.find_first_not_of(" \t\r\n") == std::string_view::npos)
+	if (notes.find_first_not_of(" \t\r\n") == std::string_view::npos)
 	{
 		std::error_code error;
-		fs::remove(notes_file(Scenario), error);
+		fs::remove(NotesFile(scenario), error);
 		return false == static_cast<bool>(error);
 	}
-	return write_text(notes_file(Scenario), Notes);
+	return writeText(NotesFile(scenario), notes);
 }
 
-bool safe_name(std::string_view Name)
+bool SafeName(std::string_view name)
 {
-	if (Name.empty())
+	if (name.empty())
 		return false;
-	fs::path const path{std::string{Name}};
+	fs::path const path{std::string{name}};
 	if (path.has_root_path() || path.has_root_name())
 		return false;
-	return std::ranges::none_of(path, [](fs::path const &Part) { return Part == ".."; });
+	return std::ranges::none_of(path, [](fs::path const &piece) { return piece == ".."; });
 }
 
-void note_saved(std::filesystem::path const &Scenario, std::span<saved_file const> Files)
+void NoteSaved(std::filesystem::path const &scenario, std::span<SavedFile const> files)
 {
-	auto list{waiting(Scenario)};
-	auto const versions{entries(Scenario)};
+	auto list{Waiting(scenario)};
+	auto const versions{Entries(scenario)};
 	auto const before{list.size()};
-	for (auto const &file : Files)
+	for (auto const &file : files)
 	{
-		if (false == safe_name(file.name) || std::ranges::find(list, file.name) != list.end())
+		if (false == SafeName(file.name) || std::ranges::find(list, file.name) != list.end())
 			continue;
 		list.emplace_back(file.name);
 		// its content from before the editor first wrote it, for the first version which has it
-		if (auto const base{history_folder(Scenario) / kBase / file.name}; file.before.has_value() && false == seen_in(versions, file.name) && false == present(base))
-			write_text(base, *file.before);
+		if (auto const base{HistoryFolder(scenario) / kBase / file.name}; file.before.has_value() && false == seenIn(versions, file.name) && false == present(base))
+			writeText(base, *file.before);
 	}
 	if (list.size() != before)
-		write_waiting(Scenario, list);
+		writeWaiting(scenario, list);
 }
 
-std::vector<std::string> waiting(std::filesystem::path const &Scenario)
+std::vector<std::string> Waiting(std::filesystem::path const &scenario)
 {
 	std::vector<std::string> list;
-	for (auto &line : lines_of(read_text(history_folder(Scenario) / kWaitingFile).value_or(std::string{})))
+	for (auto &line : linesOf(readText(HistoryFolder(scenario) / kWaitingFile).value_or(std::string{})))
 	{
-		if (safe_name(line))
+		if (SafeName(line))
 			list.emplace_back(std::move(line));
 	}
 	return list;
 }
 
-int record(std::filesystem::path const &Scenario, std::filesystem::path const &Folder, std::string_view Text, std::span<std::string const> Also, std::string &Error)
+int Record(std::filesystem::path const &scenario, std::filesystem::path const &folder, std::string_view text, std::span<std::string const> also, std::string &errorText)
 {
-	auto const versions{entries(Scenario)};
-	entry made;
-	made.number = next_number(versions);
-	made.time = now_text();
-	made.text = Text;
-	auto names{waiting(Scenario)};
-	names.insert(names.end(), Also.begin(), Also.end());
-	auto const target{entry_folder(Scenario, made.number)};
-	auto const fail = [&target, &Error](std::string Message) {
+	auto const versions{Entries(scenario)};
+	Entry made;
+	made.number = nextNumber(versions);
+	made.time = nowText();
+	made.text = text;
+	auto names{Waiting(scenario)};
+	names.insert(names.end(), also.begin(), also.end());
+	auto const target{entryFolder(scenario, made.number)};
+	auto const fail = [&target, &errorText](std::string message) {
 		std::error_code ignored;
 		fs::remove_all(target, ignored);
-		Error = std::move(Message);
+		errorText = std::move(message);
 		return 0;
 	};
 	for (auto const &name : names)
 	{
-		if (false == safe_name(name) || std::ranges::find(made.files, name) != made.files.end())
+		if (false == SafeName(name) || std::ranges::find(made.files, name) != made.files.end())
 			continue;
-		if (present(Folder / name) && false == copy_into(Folder / name, target / kAfter / name))
+		if (present(folder / name) && false == copyInto(folder / name, target / kAfter / name))
 			return fail(say("can't copy \"{}\" into the journal", name));
-		if (auto const base{history_folder(Scenario) / kBase / name}; false == seen_in(versions, name) && present(base) && false == copy_into(base, target / kBefore / name))
+		if (auto const base{HistoryFolder(scenario) / kBase / name}; false == seenIn(versions, name) && present(base) && false == copyInto(base, target / kBefore / name))
 			return fail(say("can't keep the previous content of \"{}\" in the journal", name));
 		made.files.emplace_back(name);
 	}
 	if (made.files.empty())
 		return 0;
-	if (false == write_text(target / kEntryFile, entry_text(made)))
+	if (false == writeText(target / kEntryFile, entryText(made)))
 		return fail(STR("can't write the entry of the journal"));
 	// what waited is in the version now, with its content from before
 	std::error_code error;
-	fs::remove(history_folder(Scenario) / kWaitingFile, error);
+	fs::remove(HistoryFolder(scenario) / kWaitingFile, error);
 	for (auto const &name : made.files)
-		fs::remove(history_folder(Scenario) / kBase / name, error);
+		fs::remove(HistoryFolder(scenario) / kBase / name, error);
 	return made.number;
 }
 
-std::vector<entry> entries(std::filesystem::path const &Scenario)
+std::vector<Entry> Entries(std::filesystem::path const &scenario)
 {
-	std::vector<entry> result;
+	std::vector<Entry> result;
 	std::error_code error;
-	for (fs::directory_iterator item{history_folder(Scenario), error}, end; item != end; item.increment(error))
+	for (fs::directory_iterator item{HistoryFolder(scenario), error}, end; item != end; item.increment(error))
 	{
 		std::error_code status;
 		if (false == item->is_directory(status))
@@ -556,7 +556,7 @@ std::vector<entry> entries(std::filesystem::path const &Scenario)
 		int number{0};
 		try
 		{
-			number = entry_number(item->path().filename().string());
+			number = entryNumber(item->path().filename().string());
 		}
 		catch (std::exception const &)
 		{
@@ -564,19 +564,19 @@ std::vector<entry> entries(std::filesystem::path const &Scenario)
 		}
 		if (number == 0)
 			continue;
-		if (auto read{read_entry(item->path(), number)}; read.has_value())
+		if (auto read{readEntry(item->path(), number)}; read.has_value())
 			result.emplace_back(std::move(*read));
 	}
-	std::ranges::sort(result, [](entry const &A, entry const &B) { return A.number > B.number; });
+	std::ranges::sort(result, [](Entry const &a, Entry const &b) { return a.number > b.number; });
 	return result;
 }
 
-bool restore(std::filesystem::path const &Scenario, std::filesystem::path const &Folder, int const Number, std::string &Error)
+bool Restore(std::filesystem::path const &scenario, std::filesystem::path const &folder, int const number, std::string &errorText)
 {
-	auto const list{ascending(Scenario)};
-	if (std::ranges::none_of(list, [Number](entry const &Item) { return Item.number == Number; }))
+	auto const list{ascending(scenario)};
+	if (std::ranges::none_of(list, [number](Entry const &candidate) { return candidate.number == number; }))
 	{
-		Error = say("the journal has no entry #{}", Number);
+		errorText = say("the journal has no entry #{}", number);
 		return false;
 	}
 	std::set<std::string> names;
@@ -586,7 +586,7 @@ bool restore(std::filesystem::path const &Scenario, std::filesystem::path const 
 	std::vector<std::string> touched;
 	for (auto const &name : names)
 	{
-		if (auto const source{kept_state(Scenario, list, Number, name)}; source.has_value() && safe_name(name))
+		if (auto const source{keptState(scenario, list, number, name)}; source.has_value() && SafeName(name))
 		{
 			plan.emplace_back(name, *source);
 			touched.emplace_back(name);
@@ -594,41 +594,41 @@ bool restore(std::filesystem::path const &Scenario, std::filesystem::path const 
 	}
 	if (plan.empty())
 	{
-		Error = say("the journal keeps no file of entry #{}", Number);
+		errorText = say("the journal keeps no file of entry #{}", number);
 		return false;
 	}
 	// the state left now is kept first, whatever made it, the files waiting for a version with it. a state which couldn't be kept
 	// isn't overwritten: nothing is brought back then
-	if (std::string kept; record(Scenario, Folder, say("the state before going back to #{}", Number), touched, kept) == 0)
+	if (std::string kept; Record(scenario, folder, say("the state before going back to #{}", number), touched, kept) == 0)
 	{
-		Error = kept.empty() ? say("the journal keeps no file of entry #{}", Number) : kept;
+		errorText = kept.empty() ? say("the journal keeps no file of entry #{}", number) : kept;
 		return false;
 	}
 	for (auto const &[name, source] : plan)
 	{
-		if (false == copy_into(source, Folder / name))
+		if (false == copyInto(source, folder / name))
 		{
-			Error = say("can't bring back \"{}\"", name);
+			errorText = say("can't bring back \"{}\"", name);
 			return false;
 		}
 	}
 	// the files are back already: an entry of it which couldn't be written is told in the log, the step itself is done
-	if (std::string after; record(Scenario, Folder, say("back to the state of #{}", Number), touched, after) == 0 && false == after.empty())
-		WriteLog(std::format("Editor: the journal has no entry of going back to #{}: {}", Number, after), logtype::generic);
+	if (std::string after; Record(scenario, folder, say("back to the state of #{}", number), touched, after) == 0 && false == after.empty())
+		WriteLog(std::format("Editor: the journal has no entry of going back to #{}: {}", number, after), logtype::generic);
 	return true;
 }
 
-std::vector<change_count> compare(std::string_view Old, std::string_view New)
+std::vector<ChangeCount> Compare(std::string_view older, std::string_view newer)
 {
-	auto const before{by_key(Old)};
-	auto const after{by_key(New)};
-	std::map<std::string, change_count> counts;
-	auto const count = [&counts, &before, &after](std::string const &Key, std::pair<char const *, bool> const &Kind) {
-		auto &total{counts[Kind.first]};
-		total.kind = Kind.first;
-		auto const old{before.contents.find(Key)};
-		auto const now{after.contents.find(Key)};
-		count_key(total, old == before.contents.end() ? nullptr : &old->second, now == after.contents.end() ? nullptr : &now->second, Kind.second);
+	auto const before{byKey(older)};
+	auto const after{byKey(newer)};
+	std::map<std::string, ChangeCount> counts;
+	auto const count = [&counts, &before, &after](std::string const &key, std::pair<char const *, bool> const &kind) {
+		auto &total{counts[kind.first]};
+		total.kind = kind.first;
+		auto const old{before.contents.find(key)};
+		auto const now{after.contents.find(key)};
+		countKey(total, old == before.contents.end() ? nullptr : &old->second, now == after.contents.end() ? nullptr : &now->second, kind.second);
 	};
 	for (auto const &[key, kind] : after.kinds)
 		count(key, kind);
@@ -637,34 +637,34 @@ std::vector<change_count> compare(std::string_view Old, std::string_view New)
 		if (false == after.kinds.contains(key))
 			count(key, kind);
 	}
-	std::vector<change_count> result;
+	std::vector<ChangeCount> result;
 	for (auto &[kind, total] : counts)
 		result.emplace_back(std::move(total));
-	return in_order(std::move(result));
+	return inOrder(std::move(result));
 }
 
-std::vector<change_count> changes_since_version(std::filesystem::path const &Scenario, std::filesystem::path const &Folder)
+std::vector<ChangeCount> ChangesSinceVersion(std::filesystem::path const &scenario, std::filesystem::path const &folder)
 {
-	auto const list{ascending(Scenario)};
-	std::vector<change_count> total;
-	for (auto const &name : waiting(Scenario))
+	auto const list{ascending(scenario)};
+	std::vector<ChangeCount> total;
+	for (auto const &name : Waiting(scenario))
 	{
-		auto const now{read_text(Folder / name).value_or(std::string{})};
-		auto last{kept_state(Scenario, list, INT_MAX, name)};
+		auto const now{readText(folder / name).value_or(std::string{})};
+		auto last{keptState(scenario, list, INT_MAX, name)};
 		if (false == last.has_value())
-			last = history_folder(Scenario) / kBase / name;
-		add_counts(total, compare(read_text(*last).value_or(std::string{}), now));
+			last = HistoryFolder(scenario) / kBase / name;
+		addCounts(total, Compare(readText(*last).value_or(std::string{}), now));
 	}
-	return in_order(std::move(total));
+	return inOrder(std::move(total));
 }
 
-std::string describe(std::span<change_count const> Counts)
+std::string Describe(std::span<ChangeCount const> counts)
 {
 	std::string text;
-	for (auto const &count : Counts)
+	for (auto const &count : counts)
 	{
 		std::string parts;
-		auto const part = [&parts](std::string const &Part) { parts += (parts.empty() ? "" : ", ") + Part; };
+		auto const part = [&parts](std::string const &piece) { parts += (parts.empty() ? "" : ", ") + piece; };
 		if (count.added > 0)
 			part(std::format("+{}", count.added));
 		if (count.removed > 0)
@@ -676,13 +676,13 @@ std::string describe(std::span<change_count const> Counts)
 	return text;
 }
 
-std::vector<std::filesystem::path> owned_files(std::filesystem::path const &Scenario)
+std::vector<std::filesystem::path> OwnedFiles(std::filesystem::path const &scenario)
 {
 	std::vector<fs::path> result;
-	if (present(Scenario))
-		result.emplace_back(Scenario);
-	auto const backup{Scenario.filename().string() + ".bak"};
-	auto const parent{Scenario.has_parent_path() ? Scenario.parent_path() : fs::path{"."}};
+	if (present(scenario))
+		result.emplace_back(scenario);
+	auto const backup{scenario.filename().string() + ".bak"};
+	auto const parent{scenario.has_parent_path() ? scenario.parent_path() : fs::path{"."}};
 	std::error_code error;
 	for (fs::directory_iterator item{parent, error}, end; item != end; item.increment(error))
 	{
@@ -698,7 +698,7 @@ std::vector<std::filesystem::path> owned_files(std::filesystem::path const &Scen
 		if (name.starts_with(backup) && (name.size() == backup.size() || name[backup.size()] == '-'))
 			result.emplace_back(item->path());
 	}
-	for (auto const &extra : {notes_file(Scenario), history_folder(Scenario)})
+	for (auto const &extra : {NotesFile(scenario), HistoryFolder(scenario)})
 	{
 		if (present(extra))
 			result.emplace_back(extra);

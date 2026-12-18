@@ -15,94 +15,94 @@ namespace
 namespace fs = std::filesystem;
 
 // a scenery folder of its own in the build folder, removed when the test ends
-struct scratch_folder
+struct ScratchFolder
 {
 	fs::path path{fs::path{EU07_UNIT_TESTS_SCRATCH} / "scenery_journal_test"};
-	scratch_folder()
+	ScratchFolder()
 	{
 		std::error_code error;
 		fs::remove_all(path, error);
 		fs::create_directories(path / "inc", error);
 	}
-	~scratch_folder()
+	~ScratchFolder()
 	{
 		std::error_code error;
 		fs::remove_all(path, error);
 	}
-	scratch_folder(scratch_folder const &) = delete;
-	scratch_folder &operator=(scratch_folder const &) = delete;
+	ScratchFolder(ScratchFolder const &) = delete;
+	ScratchFolder &operator=(ScratchFolder const &) = delete;
 };
 
-void write(fs::path const &Path, std::string const &Text)
+void write(fs::path const &path, std::string const &text)
 {
-	std::ofstream{Path, std::ios::binary | std::ios::trunc} << Text;
+	std::ofstream{path, std::ios::binary | std::ios::trunc} << text;
 }
 
-std::string read(fs::path const &Path)
+std::string read(fs::path const &path)
 {
-	std::ifstream input{Path, std::ios::binary};
+	std::ifstream input{path, std::ios::binary};
 	return {std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
 }
 
 // a plain save of the editor: the files written as given, the journal told what they held before
-void save(fs::path const &Folder, std::vector<std::pair<std::string, std::string>> const &Files)
+void save(fs::path const &folder, std::vector<std::pair<std::string, std::string>> const &files)
 {
-	std::vector<scenery_journal::saved_file> saved;
-	for (auto const &[name, text] : Files)
+	std::vector<scenery_journal::SavedFile> saved;
+	for (auto const &[name, text] : files)
 	{
 		std::optional<std::string> before;
-		if (fs::exists(Folder / name))
-			before = read(Folder / name);
-		write(Folder / name, text);
+		if (fs::exists(folder / name))
+			before = read(folder / name);
+		write(folder / name, text);
 		saved.push_back({name, before});
 	}
-	scenery_journal::note_saved(Folder / "test.scn", saved);
+	scenery_journal::NoteSaved(folder / "test.scn", saved);
 }
 
-int version(fs::path const &Folder, char const *Text)
+int version(fs::path const &folder, char const *text)
 {
 	std::string error;
-	auto const number{scenery_journal::record(Folder / "test.scn", Folder, Text, {}, error)};
+	auto const number{scenery_journal::Record(folder / "test.scn", folder, text, {}, error)};
 	CHECK(error.empty());
 	return number;
 }
 
-scenery_journal::change_count count_of(std::vector<scenery_journal::change_count> const &Counts, std::string const &Kind)
+scenery_journal::ChangeCount countOf(std::vector<scenery_journal::ChangeCount> const &counts, std::string const &kind)
 {
-	auto const found{std::ranges::find(Counts, Kind, &scenery_journal::change_count::kind)};
-	return found == Counts.end() ? scenery_journal::change_count{Kind} : *found;
+	auto const found{std::ranges::find(counts, kind, &scenery_journal::ChangeCount::kind)};
+	return found == counts.end() ? scenery_journal::ChangeCount{kind} : *found;
 }
 
 } // namespace
 
 TEST_CASE("scenery journal: the description is kept beside the scenery, and an empty one removes its file")
 {
-	scratch_folder folder;
+	ScratchFolder folder;
 	auto const scenario{folder.path / "test.scn"};
-	CHECK(scenery_journal::read_notes(scenario) == std::string{});
-	CHECK(scenery_journal::write_notes(scenario, "the station to finish\nsignals missing"));
-	CHECK(scenery_journal::read_notes(scenario) == "the station to finish\nsignals missing");
+	CHECK(scenery_journal::ReadNotes(scenario) == std::string{});
+	CHECK(scenery_journal::WriteNotes(scenario, "the station to finish\nsignals missing"));
+	CHECK(scenery_journal::ReadNotes(scenario) == "the station to finish\nsignals missing");
 	CHECK(fs::exists(folder.path / "test.scn.notes.txt"));
-	CHECK(scenery_journal::write_notes(scenario, "  \n"));
+	CHECK(scenery_journal::WriteNotes(scenario, "  \n"));
 	CHECK_FALSE(fs::exists(folder.path / "test.scn.notes.txt"));
 }
 
 TEST_CASE("scenery journal: plain saves make no entry, a version takes every file they wrote since the last one")
 {
-	scratch_folder folder;
+	ScratchFolder folder;
 	auto const scenario{folder.path / "test.scn"};
 	write(scenario, "original scn");
 	save(folder.path, {{"test.scn", "scn 1"}});
 	save(folder.path, {{"inc/a.inc", "a 1"}, {"test.scn", "scn 2"}});
-	CHECK(scenery_journal::entries(scenario).empty());
-	CHECK(scenery_journal::waiting(scenario) == std::vector<std::string>{"test.scn", "inc/a.inc"});
+	CHECK(scenery_journal::Entries(scenario).empty());
+	CHECK(scenery_journal::Waiting(scenario) == std::vector<std::string>{"test.scn", "inc/a.inc"});
 	CHECK(version(folder.path, "the station\nsignals to do") == 1);
-	CHECK(scenery_journal::waiting(scenario).empty());
+	CHECK(scenery_journal::Waiting(scenario).empty());
 	// nothing waits: no version
 	CHECK(version(folder.path, "nothing") == 0);
 	save(folder.path, {{"test.scn", "scn 3"}});
 	CHECK(version(folder.path, "more") == 2);
-	auto const list{scenery_journal::entries(scenario)};
+	auto const list{scenery_journal::Entries(scenario)};
 	REQUIRE(list.size() == 2);
 	CHECK(list[0].number == 2);
 	CHECK(list[0].files == std::vector<std::string>{"test.scn"});
@@ -113,7 +113,7 @@ TEST_CASE("scenery journal: plain saves make no entry, a version takes every fil
 
 TEST_CASE("scenery journal: going back gives the files as the version left them, and can be taken back")
 {
-	scratch_folder folder;
+	ScratchFolder folder;
 	auto const scenario{folder.path / "test.scn"};
 	write(scenario, "original scn");
 	write(folder.path / "inc/b.inc", "b original");
@@ -126,22 +126,22 @@ TEST_CASE("scenery journal: going back gives the files as the version left them,
 	version(folder.path, "3");
 
 	std::string error;
-	REQUIRE(scenery_journal::restore(scenario, folder.path, 1, error));
+	REQUIRE(scenery_journal::Restore(scenario, folder.path, 1, error));
 	CHECK(error.empty());
 	CHECK(read(scenario) == "scn 1b");
 	// first saved after the version: its content from before the editor wrote it
 	CHECK(read(folder.path / "inc/b.inc") == "b original");
 	// made after the version: left where it is, the files brought back don't include it
 	CHECK(read(folder.path / "inc/new.inc") == "new 2");
-	auto const list{scenery_journal::entries(scenario)};
+	auto const list{scenery_journal::Entries(scenario)};
 	REQUIRE(list.size() == 5);
 	CHECK(list[1].number == 4);
 
-	REQUIRE(scenery_journal::restore(scenario, folder.path, 4, error));
+	REQUIRE(scenery_journal::Restore(scenario, folder.path, 4, error));
 	CHECK(read(scenario) == "scn 3");
 	CHECK(read(folder.path / "inc/b.inc") == "b 2");
 
-	CHECK_FALSE(scenery_journal::restore(scenario, folder.path, 99, error));
+	CHECK_FALSE(scenery_journal::Restore(scenario, folder.path, 99, error));
 	CHECK_FALSE(error.empty());
 }
 
@@ -164,20 +164,20 @@ TEST_CASE("scenery journal: the definitions of two versions of a file compared b
 	    "node 1000 0 tri1 triangles grass/x\n 0 0 0 endtri\n"
 	    "event e1 multiple 0 none a b endevent\n"
 	    "include inc/a.inc 1 2 end\n"};
-	auto const counts{scenery_journal::compare(old, now)};
-	auto const tracks{count_of(counts, "tracks")};
+	auto const counts{scenery_journal::Compare(old, now)};
+	auto const tracks{countOf(counts, "tracks")};
 	CHECK(tracks.added == 2);
 	CHECK(tracks.removed == 1);
 	CHECK(tracks.changed == 1);
 	// unnamed: the one moved is one removed and one added
-	auto const models{count_of(counts, "models")};
+	auto const models{countOf(counts, "models")};
 	CHECK(models.added == 2);
 	CHECK(models.removed == 1);
-	CHECK(count_of(counts, "shapes and terrain").added == 1);
+	CHECK(countOf(counts, "shapes and terrain").added == 1);
 	// the same in both: not listed
-	CHECK(std::ranges::none_of(counts, [](auto const &Count) { return Count.kind == "events" || Count.kind == "includes"; }));
+	CHECK(std::ranges::none_of(counts, [](auto const &count) { return count.kind == "events" || count.kind == "includes"; }));
 	CHECK(counts.front().kind == "tracks");
-	CHECK(scenery_journal::describe(counts).starts_with("tracks: +2, -1, changed 1\nmodels: +2, -1"));
+	CHECK(scenery_journal::Describe(counts).starts_with("tracks: +2, -1, changed 1\nmodels: +2, -1"));
 }
 
 TEST_CASE("scenery journal: an event launcher and a power source end with a bare end, as the loader reads them")
@@ -196,52 +196,52 @@ TEST_CASE("scenery journal: an event launcher and a power source end with a bare
 	    "node -1 0 w1 traction none 0 endtraction\n"
 	    "node -1 0 t1 track normal 50 endtrack\n"
 	    "node -1 0 t2 track normal 40 endtrack\n"};
-	auto const counts{scenery_journal::compare(old, now)};
-	auto const launchers{count_of(counts, "event launchers")};
+	auto const counts{scenery_journal::Compare(old, now)};
+	auto const launchers{countOf(counts, "event launchers")};
 	CHECK(launchers.changed == 1);
 	CHECK(launchers.added == 0);
-	CHECK(count_of(counts, "tracks").added == 1);
+	CHECK(countOf(counts, "tracks").added == 1);
 	// the event, the power source and the wire are the same in both: not listed
-	CHECK(std::ranges::none_of(counts, [](auto const &Count) { return Count.kind == "events" || Count.kind == "catenary power" || Count.kind == "catenary"; }));
+	CHECK(std::ranges::none_of(counts, [](auto const &count) { return count.kind == "events" || count.kind == "catenary power" || count.kind == "catenary"; }));
 }
 
 TEST_CASE("scenery journal: the changes since the last version are counted from the files waiting")
 {
-	scratch_folder folder;
+	ScratchFolder folder;
 	auto const scenario{folder.path / "test.scn"};
 	write(scenario, "node -1 0 t1 track normal 1 endtrack\n");
 	save(folder.path, {{"test.scn", "node -1 0 t1 track normal 1 endtrack\nnode -1 0 t2 track normal 1 endtrack\n"}});
-	CHECK(count_of(scenery_journal::changes_since_version(scenario, folder.path), "tracks").added == 1);
+	CHECK(countOf(scenery_journal::ChangesSinceVersion(scenario, folder.path), "tracks").added == 1);
 	version(folder.path, "t2");
 	save(folder.path, {{"test.scn", "node -1 0 t2 track normal 1 endtrack\n"}});
-	auto const counts{scenery_journal::changes_since_version(scenario, folder.path)};
-	CHECK(count_of(counts, "tracks").removed == 1);
-	CHECK(count_of(counts, "tracks").added == 0);
+	auto const counts{scenery_journal::ChangesSinceVersion(scenario, folder.path)};
+	CHECK(countOf(counts, "tracks").removed == 1);
+	CHECK(countOf(counts, "tracks").added == 0);
 }
 
 TEST_CASE("scenery journal: a name leaving the scenery folder isn't taken")
 {
-	CHECK(scenery_journal::safe_name("test.scn"));
-	CHECK(scenery_journal::safe_name("inc/a.inc"));
-	CHECK_FALSE(scenery_journal::safe_name(""));
-	CHECK_FALSE(scenery_journal::safe_name("../eu07.ini"));
-	CHECK_FALSE(scenery_journal::safe_name("inc/../../x.scn"));
-	CHECK_FALSE(scenery_journal::safe_name("/etc/x"));
+	CHECK(scenery_journal::SafeName("test.scn"));
+	CHECK(scenery_journal::SafeName("inc/a.inc"));
+	CHECK_FALSE(scenery_journal::SafeName(""));
+	CHECK_FALSE(scenery_journal::SafeName("../eu07.ini"));
+	CHECK_FALSE(scenery_journal::SafeName("inc/../../x.scn"));
+	CHECK_FALSE(scenery_journal::SafeName("/etc/x"));
 }
 
 TEST_CASE("scenery journal: the deletion takes the scenario, its backups, the description and the journal, not other files")
 {
-	scratch_folder folder;
+	ScratchFolder folder;
 	auto const scenario{folder.path / "test.scn"};
 	write(scenario, "scn");
 	write(folder.path / "test.scn.bak", "bak");
 	write(folder.path / "test.scn.bak-20261216-010203-przed-terenem-edytora", "bak");
 	write(folder.path / "test.scn.bakery.scn", "another scenery");
 	write(folder.path / "test2.scn", "another scenery");
-	scenery_journal::write_notes(scenario, "notes");
+	scenery_journal::WriteNotes(scenario, "notes");
 	save(folder.path, {{"test.scn", "scn 1"}});
 	std::vector<std::string> names;
-	for (auto const &file : scenery_journal::owned_files(scenario))
+	for (auto const &file : scenery_journal::OwnedFiles(scenario))
 		names.emplace_back(file.filename().string());
 	std::ranges::sort(names);
 	CHECK(names == std::vector<std::string>{"test.scn", "test.scn.bak", "test.scn.bak-20261216-010203-przed-terenem-edytora", "test.scn.history", "test.scn.notes.txt"});
