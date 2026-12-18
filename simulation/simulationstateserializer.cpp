@@ -2464,7 +2464,7 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
 }
 
 void
-state_serializer::deserialize_isolated( cParser &Input, scene::scratch_data &Scratchpad ) {
+state_serializer::deserialize_isolated( cParser &Input, scene::scratch_data & /*Scratchpad*/ ) {
     ++m_isolatedread;
     // first parameter specifies name of parent piece...
     auto token { Input.getToken<std::string>() };
@@ -2489,7 +2489,7 @@ state_serializer::deserialize_isolated( cParser &Input, scene::scratch_data &Scr
 }
 
 void
-state_serializer::deserialize_area( cParser &Input, scene::scratch_data &Scratchpad ) {
+state_serializer::deserialize_area( cParser &Input, scene::scratch_data & /*Scratchpad*/ ) {
     // first parameter specifies name of parent piece...
     auto token { Input.getToken<std::string>() };
     auto *groupowner { TIsolated::Find( token ) };
@@ -2517,7 +2517,7 @@ state_serializer::deserialize_assignment( cParser &Input, scene::scratch_data &S
 }
 
 void
-state_serializer::deserialize_atmo( cParser &Input, scene::scratch_data &Scratchpad ) {
+state_serializer::deserialize_atmo( cParser &Input, scene::scratch_data & /*Scratchpad*/ ) {
 
     // NOTE: parameter system needs some decent replacement, but not worth the effort if we're moving to built-in editor
     // atmosphere color; legacy parameter, no longer used
@@ -2566,7 +2566,7 @@ state_serializer::deserialize_atmo( cParser &Input, scene::scratch_data &Scratch
 }
 
 void
-state_serializer::deserialize_camera( cParser &Input, scene::scratch_data &Scratchpad ) {
+state_serializer::deserialize_camera( cParser &Input, scene::scratch_data & /*Scratchpad*/ ) {
 
     glm::dvec3 xyz;
     glm::dvec3 abc;
@@ -2601,7 +2601,7 @@ state_serializer::deserialize_camera( cParser &Input, scene::scratch_data &Scrat
 }
 
 void
-state_serializer::deserialize_config( cParser &Input, scene::scratch_data &Scratchpad ) {
+state_serializer::deserialize_config( cParser &Input, scene::scratch_data & /*Scratchpad*/ ) {
 
     // config parameters (re)definition, but for what only eu07.ini sets: programs to run, connections, the sandbox of
     // the scripts (utilities/inionlysettings.h)
@@ -2613,7 +2613,7 @@ state_serializer::deserialize_config( cParser &Input, scene::scratch_data &Scrat
 }
 
 void
-state_serializer::deserialize_description( cParser &Input, scene::scratch_data &Scratchpad ) {
+state_serializer::deserialize_description( cParser &Input, scene::scratch_data & /*Scratchpad*/ ) {
 
     // legacy section, never really used;
     skip_until( Input, "enddescription" );
@@ -2748,20 +2748,20 @@ void state_serializer::init_time() {
 }
 
 void
-state_serializer::deserialize_group( cParser &Input, scene::scratch_data &Scratchpad ) {
+state_serializer::deserialize_group( cParser & /*Input*/, scene::scratch_data & /*Scratchpad*/ ) {
 
     // a group of the scenery stands by itself, rather than being a part of the file it's in (e.g. made in the editor)
     scene::Groups.create( true );
 }
 
 void
-state_serializer::deserialize_endgroup( cParser &Input, scene::scratch_data &Scratchpad ) {
+state_serializer::deserialize_endgroup( cParser & /*Input*/, scene::scratch_data & /*Scratchpad*/ ) {
 
     scene::Groups.close();
 }
 
 void
-state_serializer::deserialize_light( cParser &Input, scene::scratch_data &Scratchpad ) {
+state_serializer::deserialize_light( cParser &Input, scene::scratch_data & /*Scratchpad*/ ) {
 
     // legacy section, no longer used nor supported;
     skip_until( Input, "endlight" );
@@ -3598,7 +3598,7 @@ state_serializer::deserialize_rotate( cParser &Input, scene::scratch_data &Scrat
 }
 
 void
-state_serializer::deserialize_sky( cParser &Input, scene::scratch_data &Scratchpad ) {
+state_serializer::deserialize_sky( cParser &Input, scene::scratch_data & /*Scratchpad*/ ) {
 
     // sky model
     Input.getTokens( 1 );
@@ -3609,14 +3609,14 @@ state_serializer::deserialize_sky( cParser &Input, scene::scratch_data &Scratchp
 }
 
 void
-state_serializer::deserialize_weather( cParser &Input, scene::scratch_data &Scratchpad ) {
+state_serializer::deserialize_weather( cParser &Input, scene::scratch_data & /*Scratchpad*/ ) {
 
     // clouds, fog and precipitation, see environment/weather.h. wins over the atmo section
     simulation::Environment.weather().deserialize( Input );
 }
 
 void
-state_serializer::deserialize_test( cParser &Input, scene::scratch_data &Scratchpad ) {
+state_serializer::deserialize_test( cParser &Input, scene::scratch_data & /*Scratchpad*/ ) {
 
     // legacy section, no longer supported;
     skip_until( Input, "endtest" );
@@ -4013,7 +4013,7 @@ state_serializer::deserialize_heightmapterrain(cParser &Input, scene::scratch_da
 }
 
 void
-state_serializer::deserialize_editorterrain(cParser &Input, scene::scratch_data &Scratchpad)
+state_serializer::deserialize_editorterrain(cParser &Input, scene::scratch_data & /*Scratchpad*/)
 {
 	// the chunk files of the first editor terrain were replaced with the heightmap terrain before they were used in sceneries
 	skip_until(Input, "endeditorterrain");

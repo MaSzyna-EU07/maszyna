@@ -54,7 +54,7 @@ bool WriteLogFlag = false;
 
 //---------------------------------------------------------------------------
 
-TController::TController(bool AI, TDynamicObject *NewControll, bool InitPsyche, bool Primary) :// czy ma aktywnie prowadzić?
+TController::TController(bool AI, TDynamicObject *NewControll, bool /*InitPsyche*/, bool Primary) :// czy ma aktywnie prowadzić?
               aiControlled( AI ),     pVehicle( NewControll )
 {
     if( pVehicle != nullptr ) {

@@ -2520,7 +2520,7 @@ message_event::export_as_text_( std::ostream &Output ) const {
 //---------------------------------------------------------------------------
 
 basic_event *
-make_event( cParser &Input, scene::scratch_data &Scratchpad ) {
+make_event( cParser &Input, scene::scratch_data & /*Scratchpad*/ ) {
 
     // getToken() already lowercases ASCII letters via the parser's toLowerChar(),
     // which deliberately leaves bytes >= 0x80 untouched. The extra ToLower() here
