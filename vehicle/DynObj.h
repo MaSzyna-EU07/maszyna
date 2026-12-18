@@ -1115,7 +1115,7 @@ public:
         return vCoulpler[iDirection]; };
     inline glm::dvec3 CouplerPosition( VehicleEnd const End ) const {
         return vCoulpler[ End ]; }
-    inline glm::dvec3 AxlePositionGet() {
+    inline glm::dvec3 AxlePositionGet() const {
         return iAxleFirst ?
             Axle1.pPosition :
             Axle0.pPosition; };

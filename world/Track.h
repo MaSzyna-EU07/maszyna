@@ -152,7 +152,7 @@ public:
         iAxles = Count; }
     inline
     bool
-        Busy() {
+        Busy() const {
             return iAxles > 0; };
     inline
     static TIsolated *
@@ -329,7 +329,7 @@ public:
     void Init();
     static bool sort_by_material( TTrack const *Left, TTrack const *Right );
     TTrack * NullCreate(int dir);
-    inline bool IsEmpty() {
+    inline bool IsEmpty() const {
         return Dynamics.empty(); };
     void ConnectPrevPrev(TTrack *pNewPrev, int typ);
     void ConnectPrevNext(TTrack *pNewPrev, int typ);
@@ -367,7 +367,7 @@ public:
     // for the switch
     bool throw_refused( int State );
     int CrossSegment(int from, int into);
-    inline int GetSwitchState() {
+    inline int GetSwitchState() const {
         return SwitchExtension ? SwitchExtension->CurrentIndex : -1; };
     // returns number of different routes possible to take from given point
     // TODO: specify entry point, number of routes for switches can vary
@@ -393,8 +393,8 @@ public:
     void update_location();
     bool AssignEvents();
     bool AssignForcedEvents(basic_event *NewEventPlus, basic_event *NewEventMinus);
-    void QueueEvents( event_sequence const &Events, TDynamicObject const *Owner );
-    void QueueEvents( event_sequence const &Events, TDynamicObject const *Owner, double const Delaylimit );
+    void QueueEvents( event_sequence const &Events, TDynamicObject const *Owner ) const;
+    void QueueEvents( event_sequence const &Events, TDynamicObject const *Owner, double const Delaylimit ) const;
     // an axle over the track can set off an event of it: the track is marked with events (m_events), or one of its sequences
     // has an event bound
     bool has_events() const;
@@ -426,7 +426,7 @@ public:
 
     void RaOwnerSet( scene::basic_cell *o ) {
         if( SwitchExtension ) { SwitchExtension->pOwner = o; } };
-    bool InMovement(); // czy w trakcie animacji?
+    bool InMovement() const; // czy w trakcie animacji?
     void RaAssign( TAnimModel *am, basic_event *done, basic_event *joined );
     void RaAnimListAdd(TTrack *t);
     TTrack * RaAnimate();
@@ -435,15 +435,15 @@ public:
     void AxleCounter(int i, TDynamicObject *o) {
         for (TIsolated *iso : Isolated)
             iso->Modify(i, o); }; // dodanie lub odjęcie osi
-    std::string RemoteIsolatedName();
+    std::string RemoteIsolatedName() const;
     void AddIsolated(TIsolated *iso) {
         Isolated.push_back(iso);
     }
-    double WidthTotal();
+    double WidthTotal() const;
 	int TestPoint(const glm::dvec3 *Point);
     void MovedUp1(float const dh);
     void VelocitySet(float v);
-    double VelocityGet();
+    double VelocityGet() const;
     // the tightest radius of the curve of the track in the plan [m], as physics.trackcheck takes it; 0 for a straight one
     double TightestRadius() const;
     // the speed limit as the track keeps it, which VelocityGet() doesn't give for a damaged track, and setting it
