@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "world/deer.h"
+#include "world/animals.h"
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -368,8 +369,9 @@ struct path_place
 };
 
 // the place Distance from Track at Offset along it, going the way of Direction (1 towards its end, -1 towards its start), through the
-// connected paths. false where the paths end earlier, or reach a crossing of roads or a switch
-bool path_ahead(TTrack const *Track, double Offset, double Direction, double Distance, path_place &Place)
+// connected paths. false where the paths end earlier, or reach a crossing of roads or a switch (Switches: through the switches the
+// way they're set, for what's there only for a moment)
+bool path_ahead(TTrack const *Track, double Offset, double Direction, double Distance, path_place &Place, bool const Switches = false)
 {
 	auto const *track{Track};
 	auto left{Distance};
@@ -382,7 +384,7 @@ bool path_ahead(TTrack const *Track, double Offset, double Direction, double Dis
 		{
 			left -= room;
 			track = track->Connected(Direction > 0.0 ? 1 : -1, Direction);
-			if ((track == nullptr) || (track->eType != tt_Normal))
+			if ((track == nullptr) || ((track->eType != tt_Normal) && ((false == Switches) || (track->eType != tt_Switch))))
 			{
 				// the end, a crossing of roads, or a switch: the way may go elsewhere by the time the train gets there
 				return false;
@@ -630,6 +632,28 @@ double way_height(std::array<double, Groundsamples> const &Ground, double const 
 } // namespace
 
 simulation::deer_herd simulation::Deer;
+
+bool animals::PathAhead(TTrack *Track, double const Offset, double const Direction, double const Distance, Place &Result)
+{
+	path_place place;
+	if (false == path_ahead(Track, Offset, Direction, Distance, place, true))
+	{
+		return false;
+	}
+	Result.position = place.position;
+	Result.forward = place.forward;
+	return true;
+}
+
+float animals::VatTurn(glm::dvec3 const &Heading, Clip const &Animation, int const Index, double const Frame, double const Time)
+{
+	return vat_turn(Heading, vat_clip{Animation.model, Animation.fps, Animation.frames, Animation.clips}, Index, Frame, Time);
+}
+
+TAnimModel *animals::MakeModel(Clip const &Animation, glm::dvec3 const &Position, float const Turn, float const Pitch, bool const Moving)
+{
+	return make_deer(vat_clip{Animation.model, Animation.fps, Animation.frames, Animation.clips}, Position, Turn, Pitch, Moving);
+}
 
 void simulation::deer_herd::update(double const Deltatime)
 {

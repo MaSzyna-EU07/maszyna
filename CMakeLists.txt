@@ -222,6 +222,7 @@ set(SOURCES
 "vehicle/cab/update.cpp"
 "world/TrkFoll.cpp"
 "world/deer.cpp"
+"world/sparrows.cpp"
 "vehicle/AirCoupler.cpp"
 "model/AnimModel.cpp"
 # the parts of a model the editor shows moving
