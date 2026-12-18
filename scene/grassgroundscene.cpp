@@ -69,7 +69,7 @@ struct Gathering
 	      radius{ClassicGrassGround::chunkSize * std::numbers::sqrt2 * 0.5}
 	{
 	}
-	bool near(bounding_area const &area, double const extra) const
+	bool reaches(bounding_area const &area, double const extra) const
 	{
 		return glm::length(glm::dvec2{area.center.x - centre.x, area.center.z - centre.z}) <= static_cast<double>(area.radius) + radius + extra;
 	}
@@ -92,7 +92,7 @@ struct Gathering
 	void addShape(shape_node const &shape)
 	{
 		auto const &data{shape.data()};
-		if ((false == data.visible) || (data.geometry == gfx::geometry_handle{0, 0}) || (false == near(data.area, 0.0)))
+		if ((false == data.visible) || (data.geometry == gfx::geometry_handle{0, 0}) || (false == reaches(data.area, 0.0)))
 		{
 			return;
 		}
@@ -171,7 +171,7 @@ struct Gathering
 	}
 	void addCell(basic_cell const &cell)
 	{
-		if (false == near(cell.area(), slack))
+		if (false == reaches(cell.area(), slack))
 		{
 			return;
 		}
