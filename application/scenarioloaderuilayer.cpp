@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/renderer.h"
 #include "utilities/translation.h"
 #include "application/uifonts.h"
+#include <format>
 #include <nlohmann/json.hpp>
 #include "utilities/Logs.h"
 #include <sstream>
@@ -347,5 +348,5 @@ void scenarioloader_ui::generate_gradient_tex()
 void scenarioloader_ui::load_wheel_frames()
 {
 	for (int i = 0; i < 60; i++)
-		m_loading_wheel_frames[i] = deferred_image("ui/loading_wheel/" + std::to_string(i + 1));
+		m_loading_wheel_frames[i] = deferred_image(std::format("ui/loading_wheel/{}", i + 1));
 }

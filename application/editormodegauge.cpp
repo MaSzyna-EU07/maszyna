@@ -25,6 +25,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/Track.h"
 #include "imgui/imgui.h"
 #include "utilities/translation.h"
+#include <format>
 #include <glm/gtc/type_ptr.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <algorithm>
@@ -728,8 +729,8 @@ void gauge_tool::finish_gauge_map()
 	sort_hits(hits);
 	if (chosen)
 		m_gauge.current = static_cast<int>(std::ranges::find_if(hits, [&](auto const &Hit) { return Hit.point == *chosen; }) - hits.begin());
-	WriteLog("Structure gauge (" + m_gauge.map.profile + "): " + std::to_string(hits.size()) + " models enter it along " + std::to_string(scan->lines.size()) + " lines, scanned in " +
-	         std::to_string(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - scan->started).count()) + " ms");
+	WriteLog(std::format("Structure gauge ({}): {} models enter it along {} lines, scanned in {} ms", m_gauge.map.profile, hits.size(), scan->lines.size(),
+	                     std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - scan->started).count()));
 	if (false == chosen.has_value() && false == hits.empty())
 		gauge_focus(0);
 }

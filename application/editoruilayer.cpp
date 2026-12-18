@@ -910,7 +910,7 @@ void editor_ui::autohide_strips()
 		auto const vertical{autohide_vertical(edge)};
 		ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
 		ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
-		auto const name{std::string{"##autohidestrip"} + std::to_string(static_cast<int>(edge))};
+		auto const name{std::format("##autohidestrip{}", static_cast<int>(edge))};
 		if (ImGui::BeginViewportSideBar(name.c_str(), viewport, edge, thickness, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing))
 		{
 			auto *list{ImGui::GetWindowDrawList()};
@@ -1530,7 +1530,7 @@ void editor_ui::render_scene()
 					while (layerend < m_sceneentries.size() && m_sceneentries[layerend].layer == layer)
 						++layerend;
 					auto const layername{scene::Layers.valid(layer) ? scene::Layers.layer(layer).name : std::string{STR_C("(no layer)")}};
-					auto const layerlabel{layername + " (" + std::to_string(layerend - layerstart) + ")##layer" + std::to_string(layer)};
+					auto const layerlabel{std::format("{} ({})##layer{}", layername, layerend - layerstart, layer)};
 					if (ImGui::TreeNodeEx(layerlabel.c_str(), m_sceneentries.size() == layerend - layerstart ? ImGuiTreeNodeFlags_DefaultOpen : 0))
 					{
 						auto groupstart{layerstart};
@@ -1553,7 +1553,7 @@ void editor_ui::render_scene()
 							}
 							else
 							{
-								auto const grouplabel{std::string{STR_C("Group")} + " " + std::to_string(group) + " (" + std::to_string(groupend - groupstart) + ")##group" + std::to_string(group)};
+								auto const grouplabel{std::format("{} {} ({})##group{}", STR_C("Group"), group, groupend - groupstart, group)};
 								if (ImGui::TreeNode(grouplabel.c_str()))
 								{
 									rows(groupstart, groupend);

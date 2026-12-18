@@ -31,6 +31,7 @@ http:
 
 #include "imgui/imgui.h"
 #include "imgui/ImGuizmo.h"
+#include <format>
 #include <glm/gtc/type_ptr.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <algorithm>
@@ -356,7 +357,7 @@ void editor_mode::render_straights_ui()
 				continue;
 			if (state.filter[0] != '\0' && std::ranges::none_of(line.tracks, [&](TTrack const *Track) { return Track->name().find(state.filter) != std::string::npos; }))
 				continue;
-			auto const label{std::to_string(i + 1) + ".  " + describe(line) + "##straight" + std::to_string(i)};
+			auto const label{std::format("{}.  {}##straight{}", i + 1, describe(line), i)};
 			auto const picked{ImGui::Selectable(label.c_str(), state.listed == i)};
 			item_tooltip("Selects the path in the middle of this straight and takes the camera to it");
 			if (picked)

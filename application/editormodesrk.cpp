@@ -186,7 +186,7 @@ std::string section_tag(std::string const &Name, int const Track)
 	auto const cut{Name.rfind('_')};
 	auto tag{cut == std::string::npos ? Name : Name.substr(cut + 1)};
 	std::ranges::transform(tag, tag.begin(), [](char const Letter) { return static_cast<char>(std::toupper(static_cast<unsigned char>(Letter))); });
-	return tag + std::to_string(Track);
+	return std::format("{}{}", tag, Track);
 }
 
 // the way the trains a signal faces run, in the plan: it stands turned to them
@@ -444,7 +444,7 @@ std::string need_text(head_need const &Need)
 		return text;
 	std::string speeds;
 	for (auto const speed : Need.speeds)
-		speeds += (speeds.empty() ? "" : ", ") + std::to_string(speed);
+		speeds += std::format("{}{}", speeds.empty() ? "" : ", ", speed);
 	text += "; " + format(STR_C("%s km/h"), speeds.c_str());
 	if (has_speed(Need.speeds, 60))
 		text += ", " + STR("an orange strip");
@@ -2570,7 +2570,7 @@ void srk_tool::render_heads()
 			{
 				auto text{format("%.0f", line)};
 				for (auto speed{head.speeds.rbegin()}; speed != head.speeds.rend(); ++speed)
-					text += ", " + std::to_string(*speed);
+					text += std::format(", {}", *speed);
 				ImGui::TextUnformatted(text.c_str());
 			}
 			else
@@ -2884,7 +2884,7 @@ void srk_tool::set_circuits()
 						++digits;
 					if (digits == 0)
 						break;
-					number = std::to_string(std::stoi(number.substr(0, digits)) + 2) + number.substr(digits);
+					number = std::format("{}{}", std::stoi(number.substr(0, digits)) + 2, number.substr(digits));
 				}
 				taken.insert(name = stem + "it" + number);
 			}
@@ -4116,7 +4116,7 @@ void srk_tool::set_lines(block_edit const *Edit)
 			auto const &low{ascending ? before : here};
 			auto const &high{ascending ? here : before};
 			section found;
-			found.name = ToLower(section_tag(low.name, line.number) + "-" + section_tag(high.name, line.number) + "@lk" + numbers[index] + "." + std::to_string(line.number));
+			found.name = ToLower(std::format("{}-{}@lk{}.{}", section_tag(low.name, line.number), section_tag(high.name, line.number), numbers[index], line.number));
 			found.line = index;
 			found.from = std::min(joint_of(before), joint_of(here));
 			found.to = std::max(joint_of(before), joint_of(here));
