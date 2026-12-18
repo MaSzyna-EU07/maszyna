@@ -432,6 +432,38 @@ kinematicMotion( TController const &Driver, physics::Vehicle const &Occupied, Ki
     return { next * direction, ( next - speed ) / Deltatime * direction };
 }
 
+// since when the consist stands by its forces with its driver not wanting to go: not at all (-1) while Going; else from the time it
+// has been standing since already (Since), or from Now when it has not
+double kinematicStandingSince( bool const Going, double const Since, double const Now ) {
+
+    if( Going ) {
+        return -1.0;
+    }
+    return Since < 0.0 ? Now : Since;
+}
+
+// whether the brakes are as they were: the driver hasn't touched them since the consist went kinematically standing (Held; the
+// kinematic step keeps them as they are), else settled
+bool kinematicSteady( bool const Held, physics::Vehicle const &Occupied, double const Handle, double const Independent, std::vector<TDynamicObject *> const &Train ) {
+
+    if( Held ) {
+        return ( Occupied.brakes.HandlePositionSmooth() == Handle ) && ( Occupied.brakes.IndependentPosition() == Independent );
+    }
+    return kinematicBrakesSettled( Train );
+}
+
+// the consist has no other driver, no vehicle unfit for it and nothing it would run up to; and it was not coupled or uncoupled
+// since the last tick (Changed), which would have it go by its forces again
+bool kinematicTrainFree( TDynamicObject const &Head, std::span<TDynamicObject *const> const Train, bool const Standing, bool const Late, bool const Changed ) {
+
+    auto const others = [ &Head ]( TDynamicObject const *Vehicle ) {
+        return ( Vehicle != &Head ) && ( kinematicDriver( Vehicle ) != nullptr ); };
+    return std::ranges::all_of( Train, kinematicVehicle )
+        && false == std::ranges::any_of( Train, others )
+        && kinematicClear( Train, Standing, Late ? kinematicLateMargin : kinematicClearance )
+        && false == Changed;
+}
+
 } // namespace
 
 namespace {
@@ -677,37 +709,26 @@ vehicle_table::decideKinematicConsist( TDynamicObject &Head, TController const &
     auto const radius { Global.physics_lod + ( state.active ? 0.0 : std::min( kinematicHysteresis, Global.physics_lod ) ) };
     auto const inreach = [ &Head, radius ]( glm::dvec3 const &Observer ) {
         return glm::length2( Head.GetPosition() - Observer ) <= radius * radius; };
-    auto const others = [ &Head ]( TDynamicObject const *Vehicle ) {
-        return ( Vehicle != &Head ) && ( kinematicDriver( Vehicle ) != nullptr ); };
     // the speed is set in the frame of the vehicle the driver sits in
     auto const occupied { std::ranges::find( train, Driver.Occupied(), []( TDynamicObject const *Vehicle ) -> physics::Vehicle const * { return Vehicle->physics; } ) };
     auto *physics { occupied != train.end() ? ( *occupied )->physics : Head.physics };
     decision.occupied = physics;
     auto const now { Timer::GetTime() };
-    decision.standingsince = state.standingsince;
-    if( state.active || ( false == kinematicWaiting( Driver, *physics ) ) ) {
-        decision.standingsince = -1.0;
-    }
-    else if( decision.standingsince < 0.0 ) {
-        decision.standingsince = now;
-    }
-    auto const steady { ( state.active && state.waiting ) ?
-        ( physics->brakes.HandlePositionSmooth() == state.handle ) && ( physics->brakes.IndependentPosition() == state.independent ) :
-        kinematicBrakesSettled( train ) };
+    decision.standingsince = kinematicStandingSince( state.active || ( false == kinematicWaiting( Driver, *physics ) ), state.standingsince, now );
+    auto const steady { kinematicSteady( state.active && state.waiting, *physics, state.handle, state.independent, train ) };
     decision.stopping = Enabled && state.active && kinematicStoppingLate( Driver, *physics, state.stopping );
     decision.stood = Enabled && state.active && ( state.stood || state.stopping ) && kinematicHolding( *physics );
     // braking late, or standing after it: only a vehicle right at the ends of the consist hands it back to its forces
     auto const late { decision.stopping || decision.stood };
+    // the consist standing (for what it would run up to), and coupled or uncoupled since the last tick
+    auto const standing { state.active ? ( state.waiting || decision.stood ) : ( physics->Vel < kinematicStandingSpeed ) };
+    auto const changed { state.active && ( train.size() != state.vehicles ) };
     auto const eligible {
         Enabled
         && ( late
           || ( kinematicSpeed( Driver, *physics, state.active, state.waiting, decision.standingsince >= 0.0 ? now - decision.standingsince : -1.0, steady )
             && false == std::ranges::any_of( Observers, inreach ) ) )
-        && std::ranges::all_of( train, kinematicVehicle )
-        && false == std::ranges::any_of( train, others )
-        && kinematicClear( train, state.active ? ( state.waiting || decision.stood ) : ( physics->Vel < kinematicStandingSpeed ), late ? kinematicLateMargin : kinematicClearance )
-        // a consist coupled or uncoupled since the last tick goes by its forces again
-        && ( ( false == state.active ) || ( train.size() == state.vehicles ) ) };
+        && kinematicTrainFree( Head, train, standing, late, changed ) };
     decision.eligible = eligible;
     if( ( false == eligible ) && ( false == state.active ) ) {
         return decision;
