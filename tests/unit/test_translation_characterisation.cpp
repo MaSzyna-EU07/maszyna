@@ -66,15 +66,39 @@ std::string pluralForms(translation_reader_under_test &Reader, char const *Singu
 
 TEST_CASE("translation: escapes of a C literal") {
 	translation_reader_under_test reader;
-	CHECK(escaped(reader.parse_c_literal(R"(msgid "a\r\n\t\\\?\'\"b")")) == "a<0d><0a><09>\\?'\"b");
-	CHECK(escaped(reader.parse_c_literal(R"(msgid "\x41\x4a\x4A\x7e")")) == "AJJ~");
-	CHECK(escaped(reader.parse_c_literal(R"("\xe9\xE9\xff")")) == "<e9><e9><ff>");
-	CHECK(escaped(reader.parse_c_literal(R"("x\qy")")) == "xy");
-	CHECK(escaped(reader.parse_c_literal(R"(outside "inside" outside "again" \n)")) == "insideagain");
-	CHECK(escaped(reader.parse_c_literal(R"("unterminated \)")) == "unterminated ");
+	{
+		std::string const source{R"(msgid "a\r\n\t\\\?\'\"b")"};
+		CHECK(escaped(reader.parse_c_literal(source)) == "a<0d><0a><09>\\?'\"b");
+	}
+	{
+		std::string const source{R"(msgid "\x41\x4a\x4A\x7e")"};
+		CHECK(escaped(reader.parse_c_literal(source)) == "AJJ~");
+	}
+	{
+		std::string const source{R"("\xe9\xE9\xff")"};
+		CHECK(escaped(reader.parse_c_literal(source)) == "<e9><e9><ff>");
+	}
+	{
+		std::string const source{R"("x\qy")"};
+		CHECK(escaped(reader.parse_c_literal(source)) == "xy");
+	}
+	{
+		std::string const source{R"(outside "inside" outside "again" \n)"};
+		CHECK(escaped(reader.parse_c_literal(source)) == "insideagain");
+	}
+	{
+		std::string const source{R"("unterminated \)"};
+		CHECK(escaped(reader.parse_c_literal(source)) == "unterminated ");
+	}
 	CHECK(escaped(reader.parse_c_literal("")) == "");
-	CHECK(escaped(reader.parse_c_literal(R"("\n" "\\n")")) == "<0a>\\n");
-	CHECK(escaped(reader.parse_c_literal(R"("\x)")) == "<ff>");
+	{
+		std::string const source{R"("\n" "\\n")"};
+		CHECK(escaped(reader.parse_c_literal(source)) == "<0a>\\n");
+	}
+	{
+		std::string const source{R"("\x)"};
+		CHECK(escaped(reader.parse_c_literal(source)) == "<ff>");
+	}
 }
 
 TEST_CASE("translation: entries, contexts and comments") {
