@@ -13125,14 +13125,17 @@ void catenary_editor::render_catenary_gantry_placing()
 		auto const *mast{catalog->mast(Name)};
 		return mast == nullptr || mast->semi <= 0.0;
 	};
+	// not chosen yet: the mast 3111 (the user 2026-12-18: with 190x, the first of the list, the gantries went up too high and the drops
+	// were missing), else the first mast of a gantry
+	auto const fallback{[&tool, &gantrymast]() {
+		if (auto const found{std::ranges::find(tool.masts, std::string{"3111"})}; found != tool.masts.end() && gantrymast(*found))
+			return static_cast<int>(found - tool.masts.begin());
+		auto const first{std::ranges::find_if(tool.masts, gantrymast)};
+		return first != tool.masts.end() ? static_cast<int>(first - tool.masts.begin()) : 0;
+	}()};
 	for (auto *chosen : {&tool.mast_first, &tool.mast_second})
 		if (*chosen < 0 || *chosen >= static_cast<int>(tool.masts.size()) || false == gantrymast(tool.masts[*chosen]))
-			for (int i = 0; i < static_cast<int>(tool.masts.size()); ++i)
-				if (gantrymast(tool.masts[i]))
-				{
-					*chosen = i;
-					break;
-				}
+			*chosen = fallback;
 	if (ImGui::Button(tool.gantry_placing ? STR_C("Cancel the gantry") : STR_C("Place a gantry"), ImVec2(-1.0f, 40.0f)))
 	{
 		tool.gantry_placing = false == tool.gantry_placing;

@@ -230,8 +230,8 @@ struct catenary_editor
 		bool scanned{false};
 		// gantries: two masts and the beam between them, drops with cantilevers on the beam
 		std::vector<std::string> masts;
-		int mast_first{0};
-		int mast_second{0};
+		int mast_first{-1}; // -1: not chosen yet, the default mast (3111) is taken
+		int mast_second{-1};
 		bool mast_second_own{false}; // the second mast was picked by the user: it no longer follows the first
 		bool gantry_high{true}; // the upper mount by default (Jan 2026-10-30)
 		int gantry_side{1};
