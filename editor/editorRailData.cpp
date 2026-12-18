@@ -171,7 +171,7 @@ void read_feature(json const &Feature, dataset &Data)
 // degrees the line turns by at each point between its ends
 std::vector<double> turns_of(polyline const &Points)
 {
-	std::vector<double> turns(Points.size(), 0.0);
+	std::vector turns(Points.size(), 0.0);
 	for (std::size_t i = 1; i + 1 < Points.size(); ++i)
 	{
 		auto const in{Points[i] - Points[i - 1]};
@@ -217,8 +217,7 @@ bool extend(chain &Chain, section const &Next, double const Tolerance)
 	auto points{Next.points};
 	auto const single{Chain.sections.size() == 1};
 	auto const ahead{std::min(glm::distance(Chain.points.back(), points.front()), glm::distance(Chain.points.back(), points.back()))};
-	auto const behind{std::min(glm::distance(Chain.points.front(), points.front()), glm::distance(Chain.points.front(), points.back()))};
-	if (single && behind < ahead && behind <= Tolerance)
+	if (auto const behind{std::min(glm::distance(Chain.points.front(), points.front()), glm::distance(Chain.points.front(), points.back()))}; single && behind < ahead && behind <= Tolerance)
 		std::ranges::reverse(Chain.points);
 	if (glm::distance(Chain.points.back(), points.back()) < glm::distance(Chain.points.back(), points.front()))
 		std::ranges::reverse(points);
@@ -283,7 +282,7 @@ void chains_of_line(std::vector<section const *> Sections, double const Toleranc
 // the distance along the line to each of its points
 std::vector<double> lengths_along(polyline const &Points)
 {
-	std::vector<double> along(Points.size(), 0.0);
+	std::vector along(Points.size(), 0.0);
 	for (std::size_t i = 1; i < Points.size(); ++i)
 		along[i] = along[i - 1] + glm::distance(Points[i], Points[i - 1]);
 	return along;
@@ -517,8 +516,7 @@ bool read_geojson(std::string_view const Text, dataset &Data, std::string &Error
 	try
 	{
 		auto const document = json::parse(Text); // not braces: they would make a list of it
-		auto const crs{document.contains("crs") ? document.at("crs").dump() : std::string{}};
-		if (crs.find("2180") == std::string::npos)
+		if (auto const crs{document.contains("crs") ? document.at("crs").dump() : std::string{}}; crs.find("2180") == std::string::npos)
 		{
 			Error = "the file isn't in PUWG 1992 (EPSG:2180)";
 			return false;
