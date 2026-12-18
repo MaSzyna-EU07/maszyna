@@ -4837,7 +4837,7 @@ void catenary_editor::catenary_overlap_place(TTrack &Track, int const Path, glm:
 		tool.status = STR("Pick a tension overlap card first");
 		return;
 	}
-	auto const card{cards[static_cast<std::size_t>(tool.overlap_card)]};
+	auto const &card{cards[static_cast<std::size_t>(tool.overlap_card)]};
 	// the click: the first crossing pole; the side of the poles from the cursor
 	catenary_spot first;
 	{
