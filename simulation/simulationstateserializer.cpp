@@ -1487,8 +1487,8 @@ state_serializer::deserialize_statement( deserializer_state &State, std::string 
         // punkty pliku względem bloku "origin", w którym stoi dyrektywa
         auto const &location { State.scratchpad.location };
         auto const offset { location.offset.empty() ? glm::dvec3 { 0.0 } : glm::dvec3 { location.offset.top() } };
-        double const shift[ 3 ] { offset.x, offset.y, offset.z };
-        catenary_scene_load( Input, shift );
+        std::array<double, 3> const shift { offset.x, offset.y, offset.z };
+        catenary_scene_load( Input, shift.data() );
         package_wide_catenary();
     }
     else if( Token == "skin" ) {
@@ -3039,7 +3039,7 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
         // the names are referred to by the other entries as they're written, the parser gives them in lower case
         auto name { nodedata.name };
         if( false == header.empty() ) {
-            std::string_view words[ 4 ];
+            std::array<std::string_view, 4> words;
             auto const breaks { std::string_view { "\n\r\t ;" } };
             std::size_t position { 0 };
             for( auto &word : words ) {
@@ -3057,8 +3057,8 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
             }
         }
         auto const offset { Scratchpad.location.offset.empty() ? glm::dvec3 { 0.0 } : glm::dvec3 { Scratchpad.location.offset.top() } };
-        double const shift[ 3 ] { offset.x, offset.y, offset.z };
-        catenary_scene_node( Input, nodedata.type, nodedata.range_max, nodedata.range_min, name, catenary_file( Input ), shift );
+        std::array<double, 3> const shift { offset.x, offset.y, offset.z };
+        catenary_scene_node( Input, nodedata.type, nodedata.range_max, nodedata.range_min, name, catenary_file( Input ), shift.data() );
         package_wide_catenary();
     }
     else if( nodedata.type == "sweep" ) {

@@ -48,14 +48,14 @@ http://mozilla.org/MPL/2.0/.
 // 110720 Ra: rozprucie zwrotnicy i odcinki izolowane
 
 static float const fMaxOffset = 0.1f; // double(0.1f)==0.100000001490116
-const int iLewo4[4] = {5, 3, 4, 6}; // segmenty (1..6) do skręcania w lewo
-const int iPrawo4[4] = {-4, -6, -3, -5}; // segmenty (1..6) do skręcania w prawo
-const int iProsto4[4] = {1, -1, 2, -2}; // segmenty (1..6) do jazdy prosto
-const int iEnds4[13] = {3, 0, 2, 1, 2, 0, -1, 1, 3, 2, 0, 3, 1}; // numer sąsiedniego toru na końcu segmentu "-1"
-const int iLewo3[4] = {1, 3, 2, 1}; // segmenty do skręcania w lewo
-const int iPrawo3[4] = {-2, -1, -3, -2}; // segmenty do skręcania w prawo
-const int iProsto3[4] = {1, -1, 2, 1}; // segmenty do jazdy prosto
-const int iEnds3[13] = {3, 0, 2, 1, 2, 0, -1, 1, 0, 2, 0, 3, 1}; // numer sąsiedniego toru na końcu segmentu "-1"
+std::array<int, 4> const iLewo4 = {5, 3, 4, 6}; // segmenty (1..6) do skręcania w lewo
+std::array<int, 4> const iPrawo4 = {-4, -6, -3, -5}; // segmenty (1..6) do skręcania w prawo
+std::array<int, 4> const iProsto4 = {1, -1, 2, -2}; // segmenty (1..6) do jazdy prosto
+std::array<int, 13> const iEnds4 = {3, 0, 2, 1, 2, 0, -1, 1, 3, 2, 0, 3, 1}; // numer sąsiedniego toru na końcu segmentu "-1"
+std::array<int, 4> const iLewo3 = {1, 3, 2, 1}; // segmenty do skręcania w lewo
+std::array<int, 4> const iPrawo3 = {-2, -1, -3, -2}; // segmenty do skręcania w prawo
+std::array<int, 4> const iProsto3 = {1, -1, 2, 1}; // segmenty do jazdy prosto
+std::array<int, 13> const iEnds3 = {3, 0, 2, 1, 2, 0, -1, 1, 0, 2, 0, 3, 1}; // numer sąsiedniego toru na końcu segmentu "-1"
 TIsolated *TIsolated::pRoot = nullptr;
 
 namespace {
@@ -1933,8 +1933,8 @@ void TTrack::create_geometry( gfx::geometrybank_handle const &Bank ) {
         }
         case tt_Cross: // skrzyżowanie dróg rysujemy inaczej
         { // ustalenie współrzędnych środka - przecięcie Point1-Point2 z CV4-Point4
-            double a[4]; // kąty osi ulic wchodzących
-			glm::dvec3 p[4]; // punkty się przydadzą do obliczeń
+            std::array<double, 4> a; // kąty osi ulic wchodzących
+			std::array<glm::dvec3, 4> p; // punkty się przydadzą do obliczeń
             // na razie połowa odległości pomiędzy Point1 i Point2, potem się dopracuje
             a[0] = a[1] = 0.5; // parametr do poszukiwania przecięcia łuków
             // modyfikować a[0] i a[1] tak, aby trafić na przecięcie odcinka 34

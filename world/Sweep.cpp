@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "utilities/parser.h"
+#include <array>
 #include "world/Track.h"
 
 #include <glm/gtx/rotate_vector.hpp>
@@ -370,8 +371,8 @@ bool lay_out(sweep_node const &Sweep, layout &Layout)
 		edgetop = high.z;
 	Layout.edge_far = farbottom > nearbottom + overhang_depth;
 	auto const point{Sweep.axes(definition.scale * definition.point)};
-	double const sides[]{0.0, -nearside, -farside, -0.5 * (low.y + high.y), -point.y};
-	double const heights[]{0.0, -low.z, -high.z, -edgetop, -point.z};
+	std::array<double, 5> const sides {0.0, -nearside, -farside, -0.5 * (low.y + high.y), -point.y};
+	std::array<double, 5> const heights {0.0, -low.z, -high.z, -edgetop, -point.z};
 	Layout.shift = glm::dvec3{0.0, sides[std::clamp(definition.side_anchor, 0, 4)], heights[std::clamp(definition.height_anchor, 0, 4)]};
 	return true;
 }
@@ -1321,8 +1322,8 @@ void sweep_node::export_as_text_(std::ostream &Output) const
 	}
 	if (sweep.side_anchor != 0 || sweep.height_anchor != 0)
 	{
-		char const *sides[] = {"origin", "near", "far", "centre", "point"};
-		char const *heights[] = {"origin", "bottom", "top", "edge", "point"};
+		std::array<char const *, 5> sides = {"origin", "near", "far", "centre", "point"};
+		std::array<char const *, 5> heights = {"origin", "bottom", "top", "edge", "point"};
 		Output << "anchor " << sides[std::clamp(sweep.side_anchor, 0, 4)] << ' ' << heights[std::clamp(sweep.height_anchor, 0, 4)] << ' ';
 	}
 	if (sweep.side_anchor == 4 || sweep.height_anchor == 4)
