@@ -1181,7 +1181,7 @@ void vulkan14_renderer::write_pass_sets(vk14::instance_cull *Cull)
 		writes.push_back(entry);
 	};
 	auto image = [&](VkSampler Sampler, VkImageView View) {
-		images.push_back(std::make_unique<VkDescriptorImageInfo>(VkDescriptorImageInfo{Sampler, View, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}));
+		images.push_back(std::make_unique<VkDescriptorImageInfo>(Sampler, View, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL));
 		return images.back().get();
 	};
 	for (std::uint32_t set = 0; set < count; ++set)
