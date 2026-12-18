@@ -30,6 +30,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "imgui/imgui.h"
 #include "utilities/translation.h"
+#include <format>
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -776,7 +777,7 @@ void editor_mode::infra_load()
 		}
 	}
 	WriteLog("Editor: " + std::to_string(resolved) + " object(s) bound to the paths read from the scenery" +
-	             (m_bindings_unresolved.empty() ? std::string{} : ", " + std::to_string(m_bindings_unresolved.size()) + " binding(s) whose objects or paths weren't found are kept as they are"),
+	             (m_bindings_unresolved.empty() ? std::string{} : std::format(", {} binding(s) whose objects or paths weren't found are kept as they are", m_bindings_unresolved.size())),
 	         logtype::generic);
 }
 

@@ -29,6 +29,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "imgui/imgui.h"
 #include "utilities/translation.h"
+#include <format>
 #include <algorithm>
 #include <array>
 #include <cctype>
@@ -1379,7 +1380,7 @@ void srk_tool::render_found()
 		auto label{format(STR_P("%s: %zu switch", "%s: %zu switches", count), name.c_str(), count)};
 		if (described != m_records.end() && false == described->name.empty())
 			label = described->name + " - " + label;
-		if (ImGui::Selectable((label + "##srkfound" + std::to_string(index)).c_str(), false))
+		if (ImGui::Selectable((std::format("{}##srkfound{}", label, index)).c_str(), false))
 			if (auto *track{simulation::Paths.find(name)}; track != nullptr)
 			{
 				open(*track);
@@ -1646,7 +1647,7 @@ void srk_tool::render_switches()
 		auto const start{track->m_paths.front().points[segment_data::point::start]};
 		ImGui::TableNextRow();
 		ImGui::TableNextColumn();
-		if (ImGui::Selectable((track->name() + "##srksw" + std::to_string(index)).c_str(), track == selected, ImGuiSelectableFlags_SpanAllColumns))
+		if (ImGui::Selectable((std::format("{}##srksw{}", track->name(), index)).c_str(), track == selected, ImGuiSelectableFlags_SpanAllColumns))
 		{
 			m_selection.set_current_node(track);
 			m_picked = track;
@@ -3642,7 +3643,7 @@ void srk_tool::render_problems()
 	{
 		auto const &problem{m_problems[index]};
 		ImGui::PushStyleColor(ImGuiCol_Text, problem.signal != 0 || problem.lines ? kDoubtful : kWrong);
-		if (ImGui::Selectable((problem.text + "##srkproblem" + std::to_string(index)).c_str()))
+		if (ImGui::Selectable((std::format("{}##srkproblem{}", problem.text, index)).c_str()))
 			m_view.fly_to(problem.at + glm::dvec3{0.0, 4.0, 0.0}, glm::normalize(glm::dvec3{0.3, -0.5, 0.8}), 60.0);
 		item_tooltip("Flies the camera to the place of this problem");
 		ImGui::PopStyleColor();
@@ -4837,7 +4838,7 @@ void srk_tool::set_shp()
 		placing entry;
 		auto name{found->name + "_rez"};
 		for (int number = 2; taken.count(ToLower(name) + "_shp") > 0 && number < 100; ++number)
-			name = found->name + "_rez" + std::to_string(number);
+			name = std::format("{}_rez{}", found->name, number);
 		taken.insert(ToLower(name) + "_shp");
 		entry.signal = head.name;
 		entry.name = name;

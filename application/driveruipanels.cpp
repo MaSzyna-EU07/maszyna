@@ -1601,7 +1601,7 @@ debug_panel::update_section_renderer( std::vector<text_line> &Output ) {
             Output.emplace_back("CPU:", Global.UITextColor);
 
             // thread counter
-	        textline = "Running threads: " + std::to_string(Global.threads.size() + 1);
+	        textline = std::format("Running threads: {}", Global.threads.size() + 1);
 	        Output.emplace_back(textline, Global.UITextColor);
 
 }
@@ -1941,19 +1941,19 @@ debug_panel::render_section_settings() const {
     ImGui::TextUnformatted( "Sound" );
     ImGui::PopStyleColor();
     // audio volume sliders
-    ImGui::SliderFloat( ( std::to_string( static_cast<int>( Global.AudioVolume * 100 ) ) + "%###volumemain" ).c_str(), &Global.AudioVolume, 0.0f, 2.0f, "Main audio volume" );
-    if( ImGui::SliderFloat( ( std::to_string( static_cast<int>( Global.VehicleVolume * 100 ) ) + "%###volumevehicle" ).c_str(), &Global.VehicleVolume, 0.0f, 1.0f, "Vehicle sounds" ) ) {
+    ImGui::SliderFloat( ( std::format("{}%###volumemain", static_cast<int>( Global.AudioVolume * 100 )) ).c_str(), &Global.AudioVolume, 0.0f, 2.0f, "Main audio volume" );
+    if( ImGui::SliderFloat( ( std::format("{}%###volumevehicle", static_cast<int>( Global.VehicleVolume * 100 )) ).c_str(), &Global.VehicleVolume, 0.0f, 1.0f, "Vehicle sounds" ) ) {
         audio::event_volume_change = true;
     }
-    if( ImGui::SliderFloat( ( std::to_string( static_cast<int>( Global.EnvironmentPositionalVolume * 100 ) ) + "%###volumepositional" ).c_str(), &Global.EnvironmentPositionalVolume, 0.0f, 1.0f, "Positional sounds" ) ) {
+    if( ImGui::SliderFloat( ( std::format("{}%###volumepositional", static_cast<int>( Global.EnvironmentPositionalVolume * 100 )) ).c_str(), &Global.EnvironmentPositionalVolume, 0.0f, 1.0f, "Positional sounds" ) ) {
         audio::event_volume_change = true;
     }
-    if( ImGui::SliderFloat( ( std::to_string( static_cast<int>( Global.EnvironmentAmbientVolume * 100 ) ) + "%###volumeambient" ).c_str(), &Global.EnvironmentAmbientVolume, 0.0f, 1.0f, "Ambient sounds" ) ) {
+    if( ImGui::SliderFloat( ( std::format("{}%###volumeambient", static_cast<int>( Global.EnvironmentAmbientVolume * 100 )) ).c_str(), &Global.EnvironmentAmbientVolume, 0.0f, 1.0f, "Ambient sounds" ) ) {
         audio::event_volume_change = true;
     }
     if (simulation::Train) {
         float val = simulation::Train->get_radiovolume();
-        if( ImGui::SliderFloat( ( std::to_string( static_cast<int>( val * 100 ) ) + "%###volumeradio" ).c_str(), &val, 0.0f, 1.0f, "Vehicle radio volume" ) ) {
+        if( ImGui::SliderFloat( ( std::format("{}%###volumeradio", static_cast<int>( val * 100 )) ).c_str(), &val, 0.0f, 1.0f, "Vehicle radio volume" ) ) {
             command_relay commandrelay;
             commandrelay.post(user_command::radiovolumeset, val, 0.0, GLFW_PRESS, 0);
         }

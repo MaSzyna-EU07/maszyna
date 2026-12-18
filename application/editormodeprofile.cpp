@@ -28,6 +28,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/translation.h"
 
 #include "imgui/imgui.h"
+#include <format>
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -234,7 +235,7 @@ void editor_mode::profile_library_load()
 		}
 	}
 	if (false == m_profiles.empty())
-		WriteLog("Editor: " + std::to_string(m_profiles.size()) + " vertical profile design(s) read from the scenery", logtype::generic);
+		WriteLog(std::format("Editor: {} vertical profile design(s) read from the scenery", m_profiles.size()), logtype::generic);
 }
 
 void editor_mode::profile_library_mark(std::vector<scene::layer_handle> Layers)

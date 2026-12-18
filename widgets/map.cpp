@@ -14,6 +14,8 @@
 #include "world/stationnames.h"
 #include "utilities/utilities.h"
 
+#include <format>
+
 namespace
 {
 
@@ -713,7 +715,7 @@ void ui::handle_map_object_hover(std::shared_ptr<map::map_object> &obj)
 
 				ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(current_color.x, current_color.y, current_color.z, 1.0f));
 
-				std::string res = "  ##" + std::to_string(i);
+				std::string res = std::format("  ##{}", i);
 				ImGui::Button(res.c_str());
 
 				ImGui::PopStyleColor();
@@ -775,7 +777,7 @@ void ui::semaphore_window::render_content()
 			ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(lamp_color.x, lamp_color.y, lamp_color.z, 1.0f));
 			ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(current_color.x, current_color.y, current_color.z, 1.0f));
 
-			std::string res = "  ##" + std::to_string(i);
+			std::string res = std::format("  ##{}", i);
 			if (ImGui::Button(res.c_str()))
 			{
 				level += 1.0f;

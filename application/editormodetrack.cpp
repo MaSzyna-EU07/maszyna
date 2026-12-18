@@ -1923,7 +1923,7 @@ void editor_mode::delete_selected_track()
 			// kept in the scenery as a crossing
 			std::string base;
 			for (int i = 1; base.empty() || switch_store::has(base); ++i)
-				base = "editor_skrz" + std::to_string(i);
+				base = std::format("editor_skrz{}", i);
 			record_slip(created, "crossing", "Skrz", 0.0, slip->record.ratio > 0.0 ? std::atan(1.0 / slip->record.ratio) : 0.0, base);
 			ui()->set_status(STR_C("The slip is replaced by its two tracks crossing, Shift+Del removes all of it"), false);
 		}

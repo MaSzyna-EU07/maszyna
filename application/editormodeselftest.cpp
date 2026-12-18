@@ -32,6 +32,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/Sweep.h"
 #include "input/keyboardinput.h"
 #include "launcher/textures_scanner.h"
+#include <format>
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
 #include <algorithm>
@@ -239,7 +240,7 @@ void editor_mode::selftest_step()
 		while (std::getline(stream, line))
 			if (false == line.empty() && line.front() != '#')
 				test.lines.push_back(line);
-		WriteLog("SELFTEST: " + std::to_string(test.lines.size()) + " steps from " + file);
+		WriteLog(std::format("SELFTEST: {} steps from {}", test.lines.size(), file));
 	}
 	++editor_selftest::frames();
 	// how long each frame took, for the longest one perf tells

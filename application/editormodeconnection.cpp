@@ -23,6 +23,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/translation.h"
 
 #include "imgui/imgui.h"
+#include <format>
 #include <algorithm>
 #include <map>
 #include <sstream>
@@ -602,7 +603,7 @@ void editor_mode::render_connection_options()
 		if (ImGui::Selectable(STR_C("The same as the first one"), tool.connection_second < 0))
 			tool.connection_second = -1;
 		for (int i = 0; i < static_cast<int>(tool.templates.size()); ++i)
-			if (usable_in_connection(tool.templates[i]) && ImGui::Selectable((switch_template_label(tool.templates[i]) + "##connectionsecond" + std::to_string(i)).c_str(), tool.connection_second == i))
+			if (usable_in_connection(tool.templates[i]) && ImGui::Selectable((std::format("{}##connectionsecond{}", switch_template_label(tool.templates[i]), i)).c_str(), tool.connection_second == i))
 				tool.connection_second = i;
 		ImGui::EndCombo();
 	}
