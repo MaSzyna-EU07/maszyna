@@ -2607,16 +2607,27 @@ std::string list_field(std::string const &Value)
 std::string list_value(std::string_view const Field)
 {
 	std::string result;
-	for (std::size_t i = 0; i < Field.size(); ++i)
+	std::size_t i{0};
+	while (i < Field.size())
 	{
 		if ((Field[i] == '%') && (i + 2 < Field.size()))
 		{
 			auto const code{Field.substr(i + 1, 2)};
-			result += (code == "0a" ? '\n' : code == "7c" ? '|' : '%');
-			i += 2;
+			char decoded{'%'};
+			if (code == "0a")
+			{
+				decoded = '\n';
+			}
+			else if (code == "7c")
+			{
+				decoded = '|';
+			}
+			result += decoded;
+			i += 3;
 			continue;
 		}
 		result += Field[i];
+		++i;
 	}
 	return result;
 }
