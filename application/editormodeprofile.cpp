@@ -610,7 +610,7 @@ bool editor_mode::profile_restore_parts()
 	else
 		line.front().chainage = 0.0;
 	if (line.back().chainage < length - 0.5)
-		line.push_back(profile::pvi{length, end.value_or(samples.back().position.y)});
+		line.emplace_back(profile::pvi{length, end.value_or(samples.back().position.y)});
 	else
 		line.back().chainage = length;
 	line.front().radius = 0.0;

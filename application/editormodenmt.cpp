@@ -1806,7 +1806,7 @@ void editor_mode::nmt_note(nmt_state::finding::kind const What, TTrack *From, TT
 	// only of the tracks put onto the terrain all together: a track laid onto it is told of as it's laid
 	if (m_nmt_state.stage != nmt_state::automatic::fitting)
 		return;
-	m_nmt_state.findings.push_back({What, From, To, Length, Where, std::move(Text), Size});
+	m_nmt_state.findings.emplace_back(What, From, To, Length, Where, std::move(Text), Size);
 }
 
 void editor_mode::nmt_show(nmt_state::finding const &Finding, bool const Profile)
@@ -3460,7 +3460,7 @@ bool editor_mode::nmt_fit_line(TTrack &Track, std::function<bool(TTrack const *)
 		auto const above{sides && before > found.height + kOtherSide && after > found.height + kOtherSide};
 		auto const below{sides && before < found.height - kOtherSide && after < found.height - kOtherSide};
 		if (above || below)
-			other_levels.push_back({found.track, found.chainage, std::max(reach, kNear / found.sine), found.height});
+			other_levels.emplace_back(found.track, found.chainage, std::max(reach, kNear / found.sine), found.height);
 		if (above)
 			continue;
 		if (below)
@@ -3471,10 +3471,10 @@ bool editor_mode::nmt_fit_line(TTrack &Track, std::function<bool(TTrack const *)
 			for (std::size_t i = 0; i < count; ++i)
 				if (std::abs(sampled[i] - found.chainage) <= reach && model[i] > std::max(before, after) + kOtherSide)
 					model[i] = std::numeric_limits<double>::quiet_NaN();
-			crossing_holds.push_back({found.chainage, std::min(found.height - kUnder, std::max(before, after)), kRail, kUnderReach});
+			crossing_holds.emplace_back(found.chainage, std::min(found.height - kUnder, std::max(before, after)), kRail, kUnderReach);
 			continue;
 		}
-		crossing_holds.push_back({found.chainage, found.height, kCrossingHeight, kLevel});
+		crossing_holds.emplace_back(found.chainage, found.height, kCrossingHeight, kLevel);
 	}
 	for (std::size_t i = 0; i < count; ++i)
 	{
@@ -4551,7 +4551,7 @@ void editor_mode::nmt_share_grades()
 			auto const middle{sums[surface].sum / sums[surface].count};
 			auto const level{nodes + 3 * surface};
 			terms.push_back({{here.first, here.second, level, level + 1, level + 2}, {1.0 - here.share, here.share, -1.0, -(here.position.x - middle.x) / kSurfaceScale, -(here.position.z - middle.z) / kSurfaceScale}, middle.y - here.position.y, 1.0 / (kOnTimbers * kOnTimbers)});
-			state.surface_places.push_back({here.track, here.path, here.share, surface});
+			state.surface_places.emplace_back(here.track, here.path, here.share, surface);
 		}
 	for (std::size_t surface = 0; surface < sums.size(); ++surface)
 		for (int k = 0; k < 3; ++k)

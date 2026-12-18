@@ -5247,7 +5247,7 @@ editor_mode::texture_offer editor_mode::terrain_texture_offer(char const *None)
                 auto const add = [&](std::string const &Name, char const *Note) {
                     if (Name.empty() || Name == "none" || std::ranges::any_of(list, [&](texture_use const &Use) { return Use.name == Name; }))
                         return;
-                    list.push_back({null_handle, Name, 0, Note});
+                    list.emplace_back(null_handle, Name, 0, Note);
                 };
                 for (auto const &layer : m_streamer.manifest().layers)
                     add(layer.material, STR_C("In the palette of the terrain"));
@@ -9389,8 +9389,8 @@ void editor_mode::starter_trainset(std::vector<std::string> &Trailing)
         if (length < 15.0)
             continue;
         Trailing.push_back("trainset none " + track->name() + " " + to_string(std::min(length, 0.5 * length + 5.0), 2) + " 0");
-        Trailing.push_back("node -1 0 wmb10-6457 dynamic pkp/wmb10_v1 wmb10-6457 wmb10 0 headdriver 0 0 enddynamic");
-        Trailing.push_back("endtrainset");
+        Trailing.emplace_back("node -1 0 wmb10-6457 dynamic pkp/wmb10_v1 wmb10-6457 wmb10 0 headdriver 0 0 enddynamic");
+        Trailing.emplace_back("endtrainset");
         WriteLog("Editor: the scenery has no trainset, a WMB10 is put on " + track->name() + " to drive");
         return;
     }

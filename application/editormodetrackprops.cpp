@@ -1184,7 +1184,7 @@ void editor_mode::track_textures_scan()
 		list.clear();
 		for (auto const &[material, count] : counted)
 			if (material != null_handle)
-				list.push_back({material, editor_track::material_name(material), count, format(STR_C("In this scenery: %s"), tracks_count(static_cast<std::size_t>(count)).c_str())});
+				list.emplace_back(material, editor_track::material_name(material), count, format(STR_C("In this scenery: %s"), tracks_count(static_cast<std::size_t>(count)).c_str()));
 		std::ranges::stable_sort(list, [](auto const &Left, auto const &Right) { return Left.count > Right.count; });
 	}
 }
@@ -1233,7 +1233,7 @@ void editor_mode::textures_index()
 	m_texture_index.clear();
 	m_texture_index.reserve(found.size());
 	for (auto const &[name, material] : found)
-		m_texture_index.push_back({name, lowered(name), material});
+		m_texture_index.emplace_back(name, lowered(name), material);
 }
 
 std::uint64_t editor_mode::track_texture_image(int const Kind, std::string const &Name)
@@ -1510,7 +1510,7 @@ void editor_mode::render_track_properties(std::vector<TTrack *> const &Tracks)
 		if (typing)
 		{
 			auto const count{cache.applies[edit.property]};
-			m_track_notes.push_back({edit.property, format(STR_P("Enter or leaving the field sets it on %d track, Esc gives up", "Enter or leaving the field sets it on %d tracks, Esc gives up", static_cast<long long>(count)), static_cast<int>(count)), track_note::kind::typing});
+			m_track_notes.emplace_back(edit.property, format(STR_P("Enter or leaving the field sets it on %d track, Esc gives up", "Enter or leaving the field sets it on %d tracks, Esc gives up", static_cast<long long>(count)), static_cast<int>(count)), track_note::kind::typing);
 		}
 		auto const &outcome{m_track_outcome};
 		if (outcome.property >= 0 && (false == typing || outcome.property != edit.property) && outcome.signature == signature && outcome.history == m_history.size() && ImGui::GetTime() - outcome.time < kOutcomeSeconds)

@@ -3406,7 +3406,7 @@ void editor_mode::render_signal_ui()
 		if (std::ranges::any_of(tool.templates, [&](signal_template const &Item) { return Item.kind == kKinds[k]; }))
 		{
 			labels.push_back(STR(kKindLabels[k]));
-			kinds.push_back({k, labels.back().c_str()});
+			kinds.emplace_back(k, labels.back().c_str());
 		}
 	if (false == kinds.empty() && std::ranges::none_of(kinds, [&](segment_option const &Option) { return Option.value == tool.kind; }))
 		tool.kind = kinds.front().value;

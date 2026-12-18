@@ -1168,7 +1168,7 @@ void editor_mode::render_track_name(TTrack &Track)
 		if (edit.uses.cells > 0 || edit.uses.includes > 0)
 			notes.push_back(format(STR_C("The new name goes to %d memory cell(s) and %d include(s), the drives of a switch among them"), edit.uses.cells, edit.uses.includes));
 		if (warned)
-			notes.push_back(STR_C("The events listed below work until the scenery is loaded again; then they need the new name in their files"));
+			notes.emplace_back(STR_C("The events listed below work until the scenery is loaded again; then they need the new name in their files"));
 		if (false == notes.empty() && ImGui::IsItemHovered())
 			ImGui::SetTooltip("%s", lines_of(notes).c_str());
 		else if (notes.empty())
@@ -1992,7 +1992,7 @@ std::vector<editor_mode::key_hint> editor_mode::track_key_hints(bool const All) 
 			if (m_lay.mouse_snap.track != nullptr && m_lay.start.track != nullptr)
 				hints.insert(hints.end(), {{"Ctrl+wheel", "radius"}, {"Shift+wheel", "another shape"}});
 			else if (m_lay.mouse_snap.track != nullptr && curve)
-				hints.push_back({"Ctrl+wheel", "radius"});
+				hints.emplace_back("Ctrl+wheel", "radius");
 			hints.insert(hints.end(), {{"Alt", "the direction in steps of 15 degrees, or 1:9, 1:6.6... to a straight track"}, {"Enter", "stop laying"},
 			                           {"Backspace", "take back the point"}, {"Esc", "stop laying"}});
 		}
@@ -2009,7 +2009,7 @@ std::vector<editor_mode::key_hint> editor_mode::track_key_hints(bool const All) 
 		if (editor_track::snap_target target; extend_snap(target))
 			hints.insert(hints.end(), {{"Ctrl+wheel", "radius"}, {"Shift+wheel", "another shape"}});
 		else if (m_track_layout != track_layout::straight)
-			hints.push_back({"Ctrl+wheel", "radius"});
+			hints.emplace_back("Ctrl+wheel", "radius");
 		hints.insert(hints.end(), {{"Release", "build"}, {"Esc", "cancel"}});
 	}
 	else if (m_switch.placing && m_switch.free)
@@ -2038,7 +2038,7 @@ std::vector<editor_mode::key_hint> editor_mode::track_key_hints(bool const All) 
 		case switch_kind::crossing:
 			hints = {{"Press+drag at a crossing", "of two straights"}, {"Press+drag on a straight", "with nothing crossing it: the slip with its crossing track, which goes through the quarter of the cursor"}};
 			if (current_switch_kind() == switch_kind::slip)
-				hints.push_back({"Press+drag on a curve", "the slip bent into it, in a side track only (11.4 pkt 4b)"});
+				hints.emplace_back("Press+drag on a curve", "the slip bent into it, in a side track only (11.4 pkt 4b)");
 			break;
 		default:
 			hints = {{"Press+drag on a track", "a switch on it: along its direction, sideways its side"}, {"Press+drag from a free end", "a switch going on from the end of a track"}, {"LMB on a track", "selects it"}};
@@ -2046,8 +2046,8 @@ std::vector<editor_mode::key_hint> editor_mode::track_key_hints(bool const All) 
 		}
 		if (selected != nullptr)
 		{
-			hints.push_back({"Gizmo", "move the selected switch"});
-			hints.push_back({"Del", "remove the switch, its main track stays"});
+			hints.emplace_back("Gizmo", "move the selected switch");
+			hints.emplace_back("Del", "remove the switch, its main track stays");
 			gizmo = true;
 		}
 	}
@@ -2080,7 +2080,7 @@ std::vector<editor_mode::key_hint> editor_mode::track_key_hints(bool const All) 
 		else
 			hints = {{"Pick in the panel", "a signal from the list, then LMB beside a track"}, {"Drag a signal", "moves it along the track"}, {"LMB on a signal", "selects it"}};
 		if (m_signal.selected != 0 && m_signal.selected == m_instance)
-			hints.push_back({"Del", "removes the selected signal with its event"});
+			hints.emplace_back("Del", "removes the selected signal with its event");
 	}
 	else if (m_track_window_open && m_track_tab == track_tab::turntable && m_turntable.placing)
 		hints = {{"Drag", "turns the bridge"}, {"Release", "places the turntable"}, {"Esc", "cancel"}};
@@ -2184,14 +2184,14 @@ std::vector<editor_mode::key_hint> editor_mode::track_key_hints(bool const All) 
 	if (All)
 	{
 		if (gizmo && m_gizmo_snap > 0.0f)
-			hints.push_back({"Ctrl", format(STR_C("gizmo snaps by %.2f m"), m_gizmo_snap)});
-		hints.push_back({editor_commands::key_text(editor_commands::command::tracks_split), "split the path under the cursor, a break of the grade at the height of the ground"});
-		hints.push_back({editor_commands::key_text(editor_commands::command::top_view), "top view"});
-		hints.push_back({"Esc", "back to Select"});
-		hints.push_back({"Hold the wheel", "pans the view"});
-		hints.push_back({"Ctrl+Z", "undo"});
-		hints.push_back({"Ctrl+Y", "redo"});
-		hints.push_back({track_tool_keys(), "tools: lay, switch, plan, parallel, turntable, signals, kilometrage, posts, profile, speed, joints"});
+			hints.emplace_back("Ctrl", format(STR_C("gizmo snaps by %.2f m"), m_gizmo_snap));
+		hints.emplace_back(editor_commands::key_text(editor_commands::command::tracks_split), "split the path under the cursor, a break of the grade at the height of the ground");
+		hints.emplace_back(editor_commands::key_text(editor_commands::command::top_view), "top view");
+		hints.emplace_back("Esc", "back to Select");
+		hints.emplace_back("Hold the wheel", "pans the view");
+		hints.emplace_back("Ctrl+Z", "undo");
+		hints.emplace_back("Ctrl+Y", "redo");
+		hints.emplace_back(track_tool_keys(), "tools: lay, switch, plan, parallel, turntable, signals, kilometrage, posts, profile, speed, joints");
 	}
 	for (auto &hint : hints)
 	{

@@ -831,7 +831,7 @@ void editor_mode::straight_reshape(editor_track::straight const &Line, double co
 			auto const &path{line.tracks[i]->m_paths[line.paths[i]]};
 			auto const a{line.along(path.points[segment_data::point::start])};
 			auto const b{line.along(path.points[segment_data::point::end])};
-			spans.push_back({line.tracks[i], line.paths[i], std::min(a, b), std::max(a, b), a < b});
+			spans.emplace_back(line.tracks[i], line.paths[i], std::min(a, b), std::max(a, b), a < b);
 		}
 		std::ranges::sort(spans, [](span const &A, span const &B) { return A.from < B.from; });
 	};
@@ -1226,7 +1226,7 @@ void editor_mode::apply_detour()
 		auto const &path{line.tracks[i]->m_paths[line.paths[i]]};
 		auto const a{line.along(path.points[segment_data::point::start])};
 		auto const b{line.along(path.points[segment_data::point::end])};
-		spans.push_back({line.tracks[i], std::min(a, b), std::max(a, b)});
+		spans.emplace_back(line.tracks[i], std::min(a, b), std::max(a, b));
 	}
 	std::ranges::sort(spans, [](span const &A, span const &B) { return A.from < B.from; });
 	int first{-1};
