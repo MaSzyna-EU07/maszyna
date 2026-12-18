@@ -68,15 +68,6 @@ bool TSegment::Init(glm::dvec3 NewPoint1, glm::dvec3 NewPoint2, double fNewStep,
 	glm::dvec3 dir;
 
     // NOTE: we're enforcing division also for straight track, to ensure dense enough mesh for per-vertex lighting
-/*
-    if (fNewRoll1 == fNewRoll2)
-    { // faktyczny prosty
-        dir = Normalize(NewPoint2 - NewPoint1); // wektor kierunku o długości 1
-        return TSegment::Init(NewPoint1, dir, -dir, NewPoint2, fNewStep, fNewRoll1, fNewRoll2,
-                              false);
-    }
-    else
-*/
     { // prosty ze zmienną przechyłką musi być segmentowany jak krzywe
         dir = (NewPoint2 - NewPoint1) / 3.0; // punkty kontrolne prostego są w 1/3 długości
         return TSegment::Init(
@@ -170,7 +161,6 @@ bool TSegment::Init(glm::dvec3 &NewPoint1, glm::dvec3 NewCPointOut, glm::dvec3 N
         // NOTE: a workaround for too short switches (less than 3 segments) messing up animation/generation of blades
         fStep = fLength / ( 3.0 * Global.SplineFidelity );
     }
-//    iSegCount = static_cast<int>( std::ceil( fLength / fStep ) ); // potrzebne do VBO
     iSegCount = pOwner->eType == tt_Switch ? static_cast<int>(6 * Global.SplineFidelity) : static_cast<int>(std::clamp(std::ceil(fLength / fStep), 1.0, 100000.0)); // potrzebne do VBO
 
     fStep = fLength / iSegCount; // update step to equalize size of individual pieces
@@ -581,7 +571,6 @@ void TSegment::plan_frame( double const Distance, glm::dvec3 &Point, glm::dvec3 
 
 glm::dvec3 TSegment::FastGetPoint(double const t) const
 {
-    // return (bCurve?std::lerp(t,Point1,CPointOut,CPointIn,Point2):((1.0-t)*Point1+(t)*Point2));
     if( false == m_pieces.empty() ) {
         auto const distance { t * fLength };
         auto const index { piece_at( distance ) };

@@ -2625,27 +2625,6 @@ state_serializer::deserialize_camera( cParser &Input, scene::scratch_data &Scrat
                 glm::radians( abc.z ) );
         Global.iCameraLast = into; // numer ostatniej
     }
-/*
-    // cleaned up version of the above.
-    // NOTE: no longer supports legacy mode where some parameters were optional
-    Input.getTokens( 7 );
-    glm::vec3
-        position,
-        rotation;
-    int index;
-    Input
-        >> position.x
-        >> position.y
-        >> position.z
-        >> rotation.x
-        >> rotation.y
-        >> rotation.z
-        >> index;
-
-    skip_until( Input, "endcamera" );
-
-    // TODO: finish this
-*/
 }
 
 void

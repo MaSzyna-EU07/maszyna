@@ -48,8 +48,6 @@ http://mozilla.org/MPL/2.0/.
 // 110720 Ra: rozprucie zwrotnicy i odcinki izolowane
 
 static float const fMaxOffset = 0.1f; // double(0.1f)==0.100000001490116
-// const int NextMask[4]={0,1,0,1}; //tor następny dla stanów 0, 1, 2, 3
-// const int PrevMask[4]={0,0,1,1}; //tor poprzedni dla stanów 0, 1, 2, 3
 const int iLewo4[4] = {5, 3, 4, 6}; // segmenty (1..6) do skręcania w lewo
 const int iPrawo4[4] = {-4, -6, -3, -5}; // segmenty (1..6) do skręcania w prawo
 const int iProsto4[4] = {1, -1, 2, -2}; // segmenty (1..6) do jazdy prosto
@@ -159,12 +157,6 @@ TSwitchExtension::TSwitchExtension(TTrack *owner, int const what)
 TSwitchExtension::~TSwitchExtension()
 { // nie ma nic do usuwania
 }
-/*
-TIsolated::TIsolated()
-{ // utworznie pustego
-    TIsolated("none", nullptr);
-};
-*/
 TIsolated::TIsolated(std::string const &n, TIsolated *i) :
                                 asName( n ),   pNext( i )
 {
@@ -686,14 +678,12 @@ void TTrack::Load(cParser *parser, glm::dvec3 const &pOrigin)
             // NOTE: not used/implemented
             parser->getTokens();
             *parser >> a1;
-            //Segment->AngleSet(0, a1);
         }
         else if (str == "angle2")
         { // kąt ścięcia końca od strony 2
           // NOTE: not used/implemented
             parser->getTokens();
             *parser >> a2;
-            //Segment->AngleSet(1, a2);
         }
         else if (str == "fouling1")
         { // wskazanie modelu ukresu w kierunku 1
@@ -1427,7 +1417,6 @@ bool TTrack::InMovement()
                            ac->AngleGet() != SwitchExtension->fOffset ||
                                !(ac->TransGet() == SwitchExtension->vTrans) :
                            false;
-                // return true; //jeśli jest taki obiekt
             }
     }
     return false;
@@ -1930,7 +1919,6 @@ void TTrack::create_geometry( gfx::geometrybank_handle const &Bank ) {
             // modyfikować a[0] i a[1] tak, aby trafić na przecięcie odcinka 34
             p[0] = SwitchExtension->Segments[0]->FastGetPoint(a[0]); // współrzędne środka pierwszego odcinka
             p[1] = SwitchExtension->Segments[1]->FastGetPoint(a[1]); //-//- drugiego
-            // p[2]=p[1]-p[0]; //jeśli różne od zera, przeliczyć a[0] i a[1] i wyznaczyć nowe punkty
 			glm::dvec3 oxz = p[0]; // punkt mapowania środka tekstury skrzyżowania
             p[0] = SwitchExtension->Segments[0]->GetDirection1(); // Point1 - pobranie wektorów kontrolnych
             p[1] = SwitchExtension->Segments[1]->GetDirection2(); // Point3 (bo zamienione)
@@ -2713,7 +2701,6 @@ bool Equal(const glm::dvec3 v1, const glm::dvec3 *v2)
     if (fabs(v1.y - v2->y) > 0.02)
         return false;
     return true;
-    // return (SquareMagnitude(v1-*v2)<0.00012); //0.011^2=0.00012
 };
 
 int TTrack::TestPoint(const glm::dvec3 *Point)
@@ -2753,14 +2740,14 @@ int TTrack::TestPoint(const glm::dvec3 *Point)
             // if (Equal(SwitchExtension->Segments[1]->FastGetPoint_0(),Point))
             if (Equal(Segment->FastGetPoint_0(), Point))
             {
-                Switch(state); // Switch(0);
+                Switch(state);
                 return 4;
             }
         if (trNext == nullptr) // TODO: to zależy od przełożenia zwrotnicy
             // if (Equal(SwitchExtension->Segments[1]->FastGetPoint_1(),Point))
             if (Equal(Segment->FastGetPoint_1(), Point))
             {
-                Switch(state); // Switch(0);
+                Switch(state);
                 return 5;
             }
         Switch(state);
@@ -4147,16 +4134,6 @@ TTrack::copy_adjacent_trackbed_material( TTrack const *Exclude ) {
     switch( eType ) {
         case tt_Normal: {
             // for regular tracks don't set the trackbed texture if we aren't sitting next to a part of a double slip
-/*
-            auto const hasadjacentdoubleslip {
-                ( trPrev ? trPrev->DoubleSlip() : false )
-             || ( trNext ? trNext->DoubleSlip() : false ) };
-
-            if( true == hasadjacentdoubleslip ) {
-                adjacents.emplace_back( trPrev );
-                adjacents.emplace_back( trNext );
-            }
-*/
             auto const hasadjacentswitch {
                 ( trPrev && trPrev->eType == tt_Switch )
              || ( trNext && trNext->eType == tt_Switch ) };

@@ -298,15 +298,6 @@ double physics::Vehicle::ComputeMovement(double dt, double dt1, const TTrackShap
 		RunningTrack = Track;
 		RunningTraction = ElectricTraction;
 
-		// if (!DynamicBrakeFlag)
-		//     RunningTraction.TractionVoltage = ElectricTraction.TractionVoltage /*-
-		//                                       abs(ElectricTraction.TractionResistivity *
-		//                                           (Itot + HVCouplers[0][0] + HVCouplers[1][0]))*/;
-		// else
-		//     RunningTraction.TractionVoltage =
-		//         ElectricTraction.TractionVoltage /*-
-		//         abs(ElectricTraction.TractionResistivity * Itot *
-		//             0)*/; // zasadniczo ED oporowe nie zmienia napięcia w sieci
 	}
 	else if (OffTrack.active())
 	{
@@ -367,19 +358,6 @@ double physics::Vehicle::ComputeMovement(double dt, double dt1, const TTrackShap
 		// vertical acceleration
 		accVert = std::abs(accVert) < 0.01 ? 0.0 : accVert * 0.5;
 		// szarpanie
-		/*
-		#ifdef EU07_USE_FUZZYLOGIC
-		        if( FuzzyLogic( ( 10.0 + Track.DamageFlag ) * emptyMass * Vel / vmax, 500000.0, p_accn ) ) {
-		            // Ra: czemu tu masa bez ładunku?
-		            AccV /= ( 2.0 * 0.95 + 2.0 * Random() * 0.1 ); // 95-105% of base modifier (2.0)
-		        }
-		        else
-		#endif
-		            AccV = AccV / 2.0;
-
-		        if (AccV > 1.0)
-		            accN += (7.0 - Random(5)) * (100.0 + Track.DamageFlag / 2.0) * AccV / 2000.0;
-		*/
 		// wykolejanie na luku oraz z braku szyn
 		if (TestFlag(CategoryFlag, 1))
 		{
@@ -1288,41 +1266,6 @@ double physics::Vehicle::Adhesive(double staticfriction) const
 	const double adh_factor = 0.25; // współczynnik określający, jak bardzo spada tarcie przy poślizgu
 	const double slipfactor = 0.33; // współczynnik określający, jak szybko spada tarcie przy poślizgu
 	const double sandfactor = 1.25; // współczynnik określający, jak mocno pomaga piasek
-	/*
-	    // ABu: male przerobki, tylko czy to da jakikolwiek skutek w FPS?
-	    //     w kazdym razie zaciemni kod na pewno :)
-	    if (slippingWheels == false)
-	    {
-	        if (sandDose)
-	            adhesion = (std::max(staticfriction * (100.0 + Vel) / ((50.0 + Vel) * 11.0), 0.048)) *
-	                       (11.0 - 2.0 * Random(0.0, 1.0));
-	        else
-	            adhesion = (staticfriction * (100.0 + Vel) / ((50.0 + Vel) * 10.0)) *
-	                       (11.0 - 2.0 * Random(0.0, 1.0));
-	    }
-	    else
-	    {
-	        if (sandDose)
-	            adhesion = (0.048) * (11.0 - 2.0 * Random(0.0, 1.0));
-	        else
-	            adhesion = (staticfriction * 0.02) * (11.0 - 2.0 * Random(0.0, 1.0));
-	    }
-	    //  WriteLog(FloatToStr(adhesive));      // tutaj jest na poziomie 0.2 - 0.3
-	    return adhesion;
-
-	    //wersja druga
-	    if( true == slippingWheels ) {
-
-	        if( true == sandDose ) { adhesion = 0.48; }
-	        else                   { adhesion = staticfriction * 0.2; }
-	    }
-	    else {
-
-	        if( true == sandDose ) { adhesion = std::max( staticfriction * ( 100.0 + Vel ) / ( 50.0 + Vel ) * 1.1, 0.48 ); }
-	        else                   { adhesion = staticfriction * ( 100.0 + Vel ) / ( 50.0 + Vel ); }
-	    }
-	//    adhesion *= ( 0.9 + 0.2 * Random() );
-	*/
 	// wersja3 by youBy - uwzględnia naturalne mikropoślizgi i wpływ piasecznicy, usuwa losowość z pojazdu
 	double Vwheels = nrotValue * std::numbers::pi * wheelDiameter; // predkosc liniowa koła wynikająca z obrotowej
 	double deltaV = travelSpeed - Vwheels; // poślizg - różnica prędkości w punkcie styku koła i szyny
