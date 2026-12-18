@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include <array>
 #include <cstdint>
 #include <map>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -29,7 +30,7 @@ namespace scene
 class ClassicGrassGround
 {
   public:
-	// a triangle of the scenery about a chunk, in the world: of the grass of the kind (0 green, 1 dry), or another surface (-1),
+	// a triangle of the scenery about a chunk, in the world: of the grass of the kind (KindOf()), or another surface (-1),
 	// which keeps the grass under it away
 	struct Triangle
 	{
@@ -53,8 +54,13 @@ class ClassicGrassGround
 	};
 
 	// the kind of the grass of the ground by the name of the material of its triangles, lowered: -1 none (not grass, the snow, a
-	// platform, paving, a field of crops), 0 green grass (grass_new, grassdarkgreen4, trawa_4), 1 dry grass (grassdead3, grasbrown2)
+	// platform, paving, a field of anything else), 0 green grass (grass_new, grassdarkgreen4, trawa_4), 1 dry grass (grassdead3,
+	// grasbrown2), 2 the young cereal of the field of the game's textures which shows it (farm05; the others are bare or ploughed
+	// soil, or rows of beet and maize, which the blades scattered at random wouldn't match)
 	static int KindOf(std::string_view name);
+	// the kind as the time of the year shown (Global.SeasonShown()) has it: the field shows its ploughed soil in the autumn (its
+	// autumn: texture), and grows nothing then
+	static int KindShown(std::string_view name, std::string_view season);
 	// whether the ground grows blades: the switch, with the grass drawn, and the scenery on the plane (not on a body)
 	static bool Wanted();
 	// whether the ground of grass shows its snow now, and grows no blades
@@ -70,7 +76,8 @@ class ClassicGrassGround
 	static double constexpr chunkSize{64.0}; // metres along a side
 	static int constexpr chunkCells{64}; // quads of the grid of the heights along a side
 	static int constexpr chunkSamples{128}; // samples of the density along a side less one
-	static int constexpr kindCount{2};
+	static int constexpr kindCount{3};
+	static int constexpr fieldKind{2};
 
   private:
 	using Key = std::pair<std::int64_t, std::int64_t>;
@@ -90,6 +97,7 @@ class ClassicGrassGround
 	std::uint64_t version{0};
 	std::uint64_t frame{0};
 	int firstKind{-1}; // where the kinds of the ground went among the kinds of the last Publish()
+	std::string season; // the time of the year shown the chunks were made for
 };
 
 extern ClassicGrassGround GrassGround;

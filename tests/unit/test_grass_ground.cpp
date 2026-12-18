@@ -50,6 +50,12 @@ TEST_CASE("grass ground: the materials of the ground by their names") {
 	CHECK(Ground::KindOf("trawa_4") == 0);
 	CHECK(Ground::KindOf("grassdead3") == 1);
 	CHECK(Ground::KindOf("grasbrown2") == 1);
+	// the young cereal of the field of the game's textures which shows it; the others are bare soil or rows
+	CHECK(Ground::KindOf("farm05") == Ground::fieldKind);
+	CHECK(Ground::KindOf("textures/farm05") == Ground::fieldKind);
+	CHECK(Ground::KindOf("farm00") == -1);
+	CHECK(Ground::KindOf("farm01") == -1);
+	CHECK(Ground::KindOf("farm02") == -1);
 	// no blades on a platform, on paving, on a field of crops, in the snow, nor on what isn't grass
 	CHECK(Ground::KindOf("plateplatform_grass") == -1);
 	CHECK(Ground::KindOf("peronowe\\trainz_kostkagrass1") == -1);
@@ -125,6 +131,14 @@ TEST_CASE("grass ground: the ground beyond the edge of the grass is as high as t
 	CHECK(heightAt(grids, 30.0, 32.0) == doctest::Approx(3.0));
 	CHECK(heightAt(grids, 64.0, 64.0) == doctest::Approx(3.0));
 	CHECK(densityAt(grids, 0, 30.0, 32.0) == 0);
+}
+
+TEST_CASE("grass ground: the field ploughed in the autumn") {
+	CHECK(Ground::KindShown("farm05", "summer:") == Ground::fieldKind);
+	CHECK(Ground::KindShown("farm05", "spring:") == Ground::fieldKind);
+	CHECK(Ground::KindShown("farm05", "autumn:") == -1);
+	CHECK(Ground::KindShown("grass_new", "autumn:") == 0);
+	CHECK(Ground::KindShown("grassdead3", "autumn:") == 1);
 }
 
 TEST_CASE("grass ground: no blades while the ground shows its snow") {

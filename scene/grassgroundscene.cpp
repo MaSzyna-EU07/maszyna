@@ -84,7 +84,7 @@ struct Gathering
 		{
 			auto name{source->GetName()};
 			std::ranges::transform(name, name.begin(), [](unsigned char const c) { return static_cast<char>(std::tolower(c)); });
-			kind = ClassicGrassGround::KindOf(name);
+			kind = ClassicGrassGround::KindShown(name, Global.SeasonShown());
 		}
 		kinds.emplace(material, kind);
 		return kind;
@@ -211,20 +211,23 @@ struct Gathering
 
 // a kind of the heightmap terrain's palette to start with, in the colours (sRGB) of the textures of the classic ground, darker
 // than those of the palette, so that the blades and the ground beyond them are of one colour
-gfx::grass_kind groundKind(std::string_view const preset, glm::vec3 const &base, glm::vec3 const &tip)
+gfx::grass_kind groundKind(std::string_view const preset, glm::vec3 const &base, glm::vec3 const &tip, float const height)
 {
 	auto const &presets{heightmap::grass_presets()};
 	auto const found{std::ranges::find(presets, preset, &heightmap::grass_def::name)};
 	auto kind{(found != presets.end()) ? *found : presets.front()};
 	kind.base = base;
 	kind.tip = tip;
+	kind.height = height;
 	return heightmap::GrassKind(kind);
 }
 
 std::array<gfx::grass_kind, ClassicGrassGround::kindCount> const &groundKinds()
 {
 	static std::array<gfx::grass_kind, ClassicGrassGround::kindCount> const kinds{
-	    groundKind("meadow", {0.10f, 0.16f, 0.05f}, {0.26f, 0.36f, 0.12f}), groundKind("dry grass", {0.26f, 0.24f, 0.12f}, {0.55f, 0.50f, 0.30f})};
+	    groundKind("meadow", {0.10f, 0.16f, 0.05f}, {0.26f, 0.36f, 0.12f}, 0.25f), groundKind("dry grass", {0.26f, 0.24f, 0.12f}, {0.55f, 0.50f, 0.30f}, 0.30f),
+	    // the young cereal of farm05: short and dense as a lawn, in the pale green of the texture
+	    groundKind("lawn", {0.36f, 0.40f, 0.26f}, {0.58f, 0.62f, 0.44f}, 0.12f)};
 	return kinds;
 }
 
@@ -252,6 +255,12 @@ void ClassicGrassGround::Publish(glm::dvec3 const &camera, double const reach, s
 	{
 		// nothing handed over: the grass drawn before goes, and comes back once the snow does
 		return;
+	}
+	if (auto const &shown{Global.SeasonShown()}; shown != season)
+	{
+		// what the ground grows follows the textures it shows (the field ploughed in the autumn): made again for the time of the year
+		season = shown;
+		chunks.clear();
 	}
 	++frame;
 	auto const first{static_cast<int>(kinds.size())};
@@ -316,7 +325,7 @@ void ClassicGrassGround::Publish(glm::dvec3 const &camera, double const reach, s
 		grass.heights = chunk.grids.heights.data();
 		grass.samples = chunkSamples;
 		grass.density = chunk.grids.density.data();
-		grass.kinds = {first, first + 1, -1, -1};
+		grass.kinds = {first, first + 1, first + 2, -1};
 		out.push_back(grass);
 	}
 }

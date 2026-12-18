@@ -274,12 +274,22 @@ bool grassWord(std::string_view const name)
 
 int ClassicGrassGround::KindOf(std::string_view const name)
 {
+	if (name.find("farm05") != std::string_view::npos)
+	{
+		return fieldKind;
+	}
 	// the snow, the plates of the platforms, the paving with grass between the stones and the fields of crops have no blades
 	if (containsAny(name, {"snow", "snieg", "zima", "winter", "plate", "platform", "peron", "kostka", "field", "plowed", "orane"}) || (false == grassWord(name)))
 	{
 		return -1;
 	}
 	return containsAny(name, {"dead", "brown", "dry", "such", "zolt", "yellow"}) ? 1 : 0;
+}
+
+int ClassicGrassGround::KindShown(std::string_view const name, std::string_view const season)
+{
+	auto const kind{KindOf(name)};
+	return ((kind == fieldKind) && (season == "autumn:")) ? -1 : kind;
 }
 
 bool ClassicGrassGround::Wanted()
