@@ -3492,7 +3492,7 @@ void editor_mode::load_ground_files()
     conversion.materials.clear();
     conversion.names.clear();
     conversion.chosen.clear();
-    std::map<std::string, std::uint16_t> lookup;
+    std::map<std::string, std::uint16_t, std::less<>> lookup;
     auto const &references{scene::terrain_file::references()};
     for (std::size_t index = 0; index < references.size(); ++index)
     {

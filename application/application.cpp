@@ -274,7 +274,7 @@ void glfw_error_callback(int const Code, char const *Description)
 	auto message{std::format("GLFW error 0x{:08X}: {}", static_cast<unsigned int>(Code), Description != nullptr ? Description : "(no description)")};
 
 	static std::mutex reportedmutex;
-	static std::set<std::string> reported;
+	static std::set<std::string, std::less<>> reported;
 	{
 		std::scoped_lock lock(reportedmutex);
 		if (false == reported.insert(message).second)

@@ -29,6 +29,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/Track.h"
 
 #include "imgui/imgui.h"
+#include "utilities/transparenthash.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -1024,7 +1025,7 @@ std::size_t editor_mode::nmt_shape_tracks(std::vector<TTrack *> const *Only)
 	std::pair<TTrack *, int> previous{nullptr, -1};
 	bool broken{false};
 	std::size_t off{0};
-	std::set<std::string> offnames;
+	std::set<std::string, std::less<>> offnames;
 	std::vector<nmt_place> over;
 	for (auto const &place : nmt_track_places(step))
 	{
@@ -1104,7 +1105,7 @@ std::size_t editor_mode::nmt_shape_tracks(std::vector<TTrack *> const *Only)
 		};
 		auto const &existing{m_streamer.modifiers()};
 		// the formations the tracks have, the ones as they are already too: those only aren't led again, nor taken out as gone
-		std::unordered_set<std::string> kept;
+		std::unordered_set<std::string, transparent_string_hash, std::equal_to<>> kept;
 		for (auto const &modifier : laid)
 			kept.insert(modifier.name);
 		std::erase_if(laid, [&](heightmap::modifier const &Modifier) {
@@ -1696,7 +1697,7 @@ void editor_mode::render_nmt_all_tracks(bool const Terrain_panel)
 	std::size_t unfitted{0};
 	std::size_t all{0};
 	std::size_t hand{0};
-	std::unordered_map<std::string, int> named;
+	std::unordered_map<std::string, int, transparent_string_hash, std::equal_to<>> named;
 	for (auto const *track : simulation::Paths.sequence())
 		if (track != nullptr && false == track->m_editorremoved && rail(*track))
 		{

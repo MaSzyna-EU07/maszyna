@@ -30,6 +30,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "imgui/imgui.h"
 #include "utilities/translation.h"
+#include "utilities/transparenthash.h"
 #include <format>
 #include <algorithm>
 #include <cmath>
@@ -156,7 +157,7 @@ bool include_place_of(scene::instance_handle const Instance, include_place &Plac
 		return false;
 	if (false == editor_includes::parse_directive(scene::Layers.directive(Instance), Place.file, Place.values))
 		return false;
-	static std::map<std::string, include_info> descriptions;
+	static std::map<std::string, include_info, std::less<>> descriptions;
 	auto found{descriptions.find(*included.file)};
 	if (found == descriptions.end())
 	{
@@ -446,7 +447,7 @@ class event_links
   public:
 	event_links()
 	{
-		std::unordered_map<std::string, TTrack *> named;
+		std::unordered_map<std::string, TTrack *, transparent_string_hash, std::equal_to<>> named;
 		for (auto *track : simulation::Paths.sequence())
 			if (track != nullptr && false == track->m_editorremoved && false == track->name().empty() && track->name() != "none")
 				named.emplace(track->name(), track);
@@ -458,7 +459,7 @@ class event_links
 				for (auto const &entry : *sequence)
 					read(track, entry.second != nullptr ? entry.second : simulation::Events.FindEvent(entry.first), entry.first.empty());
 		}
-		static std::set<std::string> const kinds{"event0", "event1", "event2", "eventall0", "eventall1", "eventall2"};
+		static std::set<std::string, std::less<>> const kinds{"event0", "event1", "event2", "eventall0", "eventall1", "eventall2"};
 		std::unordered_set<scene::basic_node const *> models(simulation::Instances.sequence().begin(), simulation::Instances.sequence().end());
 		std::unordered_set<scene::basic_node const *> cells(simulation::Memory.sequence().begin(), simulation::Memory.sequence().end());
 		for (auto *event : simulation::Events.sequence())
@@ -910,7 +911,7 @@ void editor_mode::infra_recognize()
 	state.unread = 0;
 	state.elsewhere = 0;
 	track_index index;
-	std::unordered_set<std::string> names;
+	std::unordered_set<std::string, transparent_string_hash, std::equal_to<>> names;
 	std::unordered_set<TTrack const *> const scope(state.tracks.begin(), state.tracks.end());
 	for (auto *track : state.tracks)
 	{
@@ -1183,7 +1184,7 @@ void editor_mode::infra_adopt(TTrack &Track)
 		m_point_objects_revision = revision;
 		m_point_objects_count = scene::Layers.instance_count();
 		m_point_objects.clear();
-		std::unordered_map<std::string, TTrack *> readers;
+		std::unordered_map<std::string, TTrack *, transparent_string_hash, std::equal_to<>> readers;
 		for (auto *track : simulation::Paths.sequence())
 			if (track != nullptr && false == track->m_editorremoved)
 				for (int list = 0; list < 6; ++list)
@@ -1193,7 +1194,7 @@ void editor_mode::infra_adopt(TTrack &Track)
 		static auto const rules{infra::default_rules()};
 		// an indicator goes with its signal: by the path reading the signal named by its first parameter, not by the path nearest
 		// to it, which can be another one
-		std::unordered_map<std::string, std::string> signal_reads;
+		std::unordered_map<std::string, std::string, transparent_string_hash, std::equal_to<>> signal_reads;
 		std::vector<std::pair<point_object, std::string>> marks;
 		for (scene::instance_handle handle = 1; handle <= scene::Layers.instance_count(); ++handle)
 		{
