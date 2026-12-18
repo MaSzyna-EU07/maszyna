@@ -1332,7 +1332,7 @@ bool editor_mode::start_curve_fit(editor_track::straight const &Line, int const 
 
 void editor_mode::update_curve_fit(glm::dvec3 const &Start, glm::dvec3 const &End)
 {
-	auto &state{m_straights};
+	auto const &state{m_straights};
 	auto &design{m_route.design};
 	glm::dvec2 const point{Start.x, Start.z};
 	glm::dvec2 const direction{glm::normalize(plan_of(End - Start))};

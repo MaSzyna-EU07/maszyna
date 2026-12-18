@@ -196,7 +196,7 @@ std::size_t editor_mode::grade_line_follow(std::vector<editor_track::route_sampl
 {
 	double constexpr kFollow{0.0}; // m
 	double constexpr kLeave{50.0}; // m
-	auto &state{m_profile};
+	auto const &state{m_profile};
 	auto const after{state.samples};
 	if (false == state.whole_grade_line || Before.size() < 2 || after.size() < 2)
 		return 0;

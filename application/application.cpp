@@ -1926,7 +1926,7 @@ void eu07_application::apply_gpu_policy()
 
 void eu07_application::select_gfx_backend()
 {
-	auto *factory{gfx_renderer_factory::get_instance()};
+	auto const *factory{gfx_renderer_factory::get_instance()};
 	m_gfxbackend = nullptr;
 
 	// a build without the opengl renderer (macOS, which has no opengl 4.6) draws with vulkan whatever eu07.ini names

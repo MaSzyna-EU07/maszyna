@@ -918,7 +918,7 @@ void editor_mode::push_snapshot(scene::basic_node *node, EditorSnapshot::Action 
     snap.uuid = node->uuid;
     snap.layer = node->layer();
     
-    if (auto *model = dynamic_cast<TAnimModel *>(node))
+    if (auto const *model = dynamic_cast<TAnimModel *>(node))
     {
         snap.rotation = model->Angles();
         snap.scale = model->Scale();
@@ -4158,7 +4158,7 @@ void editor_mode::place_include(std::string const &File, int const RotationMode,
 bool editor_mode::drive_nearest_vehicle()
 {
     // the same search F5 makes in the free camera of the driving, around the camera of the editor
-    auto *dynamic{std::get<TDynamicObject *>(simulation::Region->find_vehicle(Camera.Pos, 50, false, false))};
+    auto const *dynamic{std::get<TDynamicObject *>(simulation::Region->find_vehicle(Camera.Pos, 50, false, false))};
     if (dynamic == nullptr)
     {
         ui()->set_status(STR("No vehicle within 50 m of the camera"), true);
@@ -4989,7 +4989,7 @@ void editor_mode::update_wms_layers()
         same = m_wms[i]->settings().service == stored[i].url && m_wms[i]->settings().layers == stored[i].layers;
     if (false == same)
     {
-        for (auto &layer : m_wms)
+        for (auto const &layer : m_wms)
         {
             layer->enabled(false);
             layer->detach_scene();
@@ -6255,7 +6255,7 @@ void editor_mode::restore_array_snapshot(EditorSnapshot Snapshot, std::vector<Ed
 void editor_mode::render_array()
 {
     auto &settings = m_array.settings;
-    auto *selected = dynamic_cast<TAnimModel *>(m_node);
+    auto const *selected = dynamic_cast<TAnimModel *>(m_node);
     if (selected != nullptr && false == scene::Layers.editable(selected))
         selected = nullptr;
 
@@ -8478,7 +8478,7 @@ void editor_mode::exit()
     m_orphans.clear();
     m_orthophoto.cancel_pending();
     m_orthophoto.detach_scene(); // the layer is an editor aid, keep it out of the other modes
-    for (auto &layer : m_wms)
+    for (auto const &layer : m_wms)
     {
         layer->cancel_pending();
         layer->detach_scene();
@@ -9311,7 +9311,7 @@ void editor_mode::render_change_history(){
     ImGui::BeginChild("history_list", ImVec2(400, 200), true);
     for (int i = 0; i < (int)m_history.size(); ++i)
     {
-        auto &s = m_history[i];
+        auto const &s = m_history[i];
         char buf[256];
         std::snprintf(buf, sizeof(buf), "%3d: %s %s pos=(%.1f,%.1f,%.1f)", i, history_tag(s.action),
                         s.node_name.empty() ? STR_C("(no name)") : s.node_name.c_str(),

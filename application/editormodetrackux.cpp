@@ -353,7 +353,7 @@ void editor_mode::draw_track_labels() const
 		auto const known = [&](TTrack const *Other) { return std::ranges::any_of(run, [&](auto const &Member) { return Member.first == Other; }); };
 		for (auto const throughend : {true, false})
 		{
-			TTrack *previous{&Track};
+			TTrack const *previous{&Track};
 			TTrack *current{throughend ? Track.trNext : Track.trPrev};
 			while (plain(current) && false == known(current) && false == labelled.contains(current))
 			{
@@ -2121,7 +2121,7 @@ void editor_mode::track_set_turn(double const Angle)
 	drag.angle += step;
 	for (auto &entry : m_track_set_joints)
 		editor_track::rotate_y(*entry.first, m_track_set_pivot, step);
-	for (auto &entry : m_track_set_joints)
+	for (auto const &entry : m_track_set_joints)
 		editor_track::follow(*entry.first, entry.second);
 	m_track_dirty = true;
 }

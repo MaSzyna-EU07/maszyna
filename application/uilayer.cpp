@@ -916,7 +916,7 @@ void ui_layer::clear_panels()
 
 void ui_layer::add_owned_panel(ui_panel *Panel)
 {
-	for (auto &panel : m_ownedpanels)
+	for (auto const &panel : m_ownedpanels)
 		if (panel->name() == Panel->name())
 		{
 			delete Panel;
@@ -931,7 +931,7 @@ void ui_layer::render_panels()
 {
 	for (auto *panel : m_panels)
 		panel->render();
-	for (auto &panel : m_ownedpanels)
+	for (auto const &panel : m_ownedpanels)
 		panel->render();
 
 	if (m_imgui_demo)

@@ -1639,7 +1639,7 @@ void srk_tool::render_switches()
 	// without a kilometrage the column holds the distance along the station, in m
 	ImGui::TableSetupColumn(layout.kilometrage ? STR_C("km") : STR_C("Along, m"), ImGuiTableColumnFlags_WidthStretch, 0.2f);
 	ImGui::TableHeadersRow();
-	auto *selected{m_selection.selected_track()};
+	auto const *selected{m_selection.selected_track()};
 	for (std::size_t index = 0; index < layout.switches.size(); ++index)
 	{
 		auto *track{layout.switches[index]};
@@ -3014,7 +3014,7 @@ void srk_tool::renumber_track(TTrack const &Track, std::string const &Number)
 		if (number == from)
 			before.emplace_back(path.track, editor_track::capture(*path.track));
 	}
-	for (auto &[track, state] : before)
+	for (auto const &[track, state] : before)
 	{
 		auto const &name{track->Isolated.front()->asName};
 		editor_track::isolated(*track, {stem + "it" + to + name.substr(stem.size() + 2 + from.size())});

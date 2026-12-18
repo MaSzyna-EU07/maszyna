@@ -2146,7 +2146,7 @@ void editor_mode::render_profile_header()
 
 void editor_mode::render_profile_empty()
 {
-	auto &state{m_profile};
+	auto const &state{m_profile};
 	auto *selected{selected_track()};
 	auto const available{ImGui::GetContentRegionAvail()};
 	auto *draw{ImGui::GetWindowDrawList()};

@@ -105,7 +105,7 @@ editor_mode::selftest_result editor_mode::selftest_track(std::string const &comm
 		std::string name;
 		double station{0.0};
 		words >> name >> station;
-		auto *sweep{simulation::Sweeps.find(name)};
+		auto const *sweep{simulation::Sweeps.find(name)};
 		if (sweep == nullptr)
 		{
 			WriteLog("SELFTEST profile: no such sweep");
