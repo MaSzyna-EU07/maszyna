@@ -1153,6 +1153,8 @@ set(CORE_SOURCES
 "rendering/compactmesh.cpp"
 # and its blocks in the cache of the shapes of a scenario (world.binary)
 "scene/shapeblocks.cpp"
+# and those blocks put onto a curved body whole, with the sections of the plane of the scenery (world.planet)
+"scene/placedblocks.cpp"
 # and the census of the prefabs the template instances among those shapes would make
 "scene/prefabcensus.cpp"
 # and the prefabs those template instances make in that cache (world.terrain.prefabs)
