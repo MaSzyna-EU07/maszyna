@@ -31,6 +31,7 @@ http:
 
 #include "imgui/imgui.h"
 #include "imgui/ImGuizmo.h"
+#include <format>
 #include <glm/gtc/type_ptr.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <algorithm>
@@ -628,7 +629,7 @@ std::string editor_mode::switch_name_for_new() const
 		return m_switch.name;
 	for (int i = 1;; ++i)
 	{
-		auto const name{"z" + std::to_string(i)};
+		auto const name{std::format("z{}", i)};
 		if (simulation::Paths.find(name) == nullptr && simulation::Events.FindEvent(name + "+") == nullptr)
 			return name;
 	}

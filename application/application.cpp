@@ -524,7 +524,7 @@ void eu07_application::DiscordRPCService()
 				{
 					// ikonka ze jedziemy i nie spimy
 					discord_rpc.smallImageKey = "driving";
-					std::string smallText = Translations.lookup_s("Speed: ") + std::to_string(playerTrainVelocity) + " km/h";
+					std::string smallText = std::format("{}{} km/h", Translations.lookup_s("Speed: "), playerTrainVelocity);
 					discord_rpc.smallImageText = smallText.c_str();
 				}
 				else
@@ -1371,7 +1371,7 @@ std::string eu07_application::describe_monitor(GLFWmonitor *monitor) const
 	int y;
 	glfwGetMonitorPos(monitor, &x, &y);
 
-	return name + ":" + std::to_string(x) + "," + std::to_string(y);
+	return std::format("{}:{},{}", name, x, y);
 }
 
 // private:

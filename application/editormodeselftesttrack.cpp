@@ -30,6 +30,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/Sweep.h"
 #include "input/keyboardinput.h"
 #include "launcher/textures_scanner.h"
+#include <format>
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
 #include <algorithm>
@@ -272,7 +273,7 @@ editor_mode::selftest_result editor_mode::selftest_track(std::string const &comm
 		words >> index;
 		if (index < 0 || index >= static_cast<int>(m_route.design.vertices.size()))
 		{
-			WriteLog("SELFTEST " + command + ": no vertex " + std::to_string(index));
+			WriteLog(std::format("SELFTEST {}: no vertex {}", command, index));
 			return selftest_result::handled;
 		}
 		auto &vertex{m_route.design.vertices[index]};
@@ -973,7 +974,7 @@ editor_mode::selftest_result editor_mode::selftest_track(std::string const &comm
 			editor_track::translate(*chosen, offset);
 			editor_track::commit(moved);
 			push_track_snapshot(std::move(states), {});
-			WriteLog("SELFTEST nudgekind: " + chosen->name() + " moved with " + std::to_string(moved.size() - 1) + " joined ends");
+			WriteLog(std::format("SELFTEST nudgekind: {} moved with {} joined ends", chosen->name(), moved.size() - 1));
 		}
 		return selftest_result::handled;
 	}
