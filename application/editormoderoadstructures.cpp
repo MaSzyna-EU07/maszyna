@@ -101,8 +101,7 @@ void structure_preview(crossing::options const &Options)
 	static std::string made_for;
 	static float yaw{-0.85f};
 	static float pitch{0.42f};
-	auto const key{format("%d %.2f %.2f %d %d %d", static_cast<int>(Options.type), Options.clearance, Options.width, Options.spans, Options.parapet, Options.fit ? 1 : 0)};
-	if (key != made_for)
+	if (auto const key{format("%d %.2f %.2f %d %d %d", static_cast<int>(Options.type), Options.clearance, Options.width, Options.spans, Options.parapet, Options.fit ? 1 : 0)}; key != made_for)
 	{
 		triangles = crossing::preview(Options);
 		made_for = key;
@@ -1112,16 +1111,14 @@ void editor_mode::structure_textures_search(bool const Earth)
 			break;
 		if (false == it->is_regular_file(error))
 			continue;
-		auto const extension{it->path().extension().string()};
-		if (extension != ".dds" && extension != ".png" && extension != ".jpg" && extension != ".tga" && extension != ".ktx" && extension != ".mat")
+		if (auto const extension{it->path().extension().string()}; extension != ".dds" && extension != ".png" && extension != ".jpg" && extension != ".tga" && extension != ".ktx" && extension != ".mat")
 			continue;
 		auto name{it->path().stem().string()};
 		std::string lower{name};
 		std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char C) { return static_cast<char>(std::tolower(C)); });
 		if (std::none_of(words.begin(), words.end(), [&](char const *Word) { return lower.find(Word) != std::string::npos; }))
 			continue;
-		auto relative{std::filesystem::relative(it->path(), "textures", error).replace_extension().generic_string()};
-		if (std::find(found.begin(), found.end(), relative) == found.end())
+		if (auto relative{std::filesystem::relative(it->path(), "textures", error).replace_extension().generic_string()}; std::find(found.begin(), found.end(), relative) == found.end())
 			found.push_back(relative);
 		if (found.size() >= 400)
 			break;
