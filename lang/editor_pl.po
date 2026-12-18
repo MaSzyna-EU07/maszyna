@@ -21216,6 +21216,57 @@ msgstr "Zapisane: %zu komórek (%zu las, %zu zadrzewienia i krzewy, %zu nic), co
 msgid "Stop asking##treegenx"
 msgstr "Przestań pytać##treegenx"
 
+msgid "This build can't fetch anything over the network"
+msgstr "Ta wersja symulatora nie pobiera niczego przez sieć"
+
+msgid "Every cell of the area is known already"
+msgstr "Każda komórka obszaru jest już znana"
+
+msgid "Reading what the services have"
+msgstr "Sprawdzanie, co mają usługi"
+
+msgid "No layer of forests found in the services (%s; %s)"
+msgstr "W usługach nie znaleziono żadnej warstwy lasów (%s; %s)"
+
+msgid "BDOT10k answered"
+msgstr "BDOT10k odpowiedział"
+
+msgid "the Forest Data Bank answered"
+msgstr "Bank Danych o Lasach odpowiedział"
+
+msgid "Asked %zu of %zu cells"
+msgstr "Zapytano o %zu z %zu komórek"
+
+msgid ", %zu questions failed"
+msgstr ", nieudanych zapytań: %zu"
+
+msgid "Coniferous forest"
+msgstr "Las iglasty"
+
+msgid "Broadleaved forest"
+msgstr "Las liściasty"
+
+msgid "Mixed forest"
+msgstr "Las mieszany"
+
+msgid "Wet forest (alder, riverside)"
+msgstr "Las wilgotny (olsy, łęgi)"
+
+msgid "Trees and bushes outside a forest"
+msgstr "Zadrzewienia i krzewy poza lasem"
+
+msgid "By the water"
+msgstr "Przy wodzie"
+
+msgid "By the tracks"
+msgstr "Przy torach"
+
+msgid "By a road"
+msgstr "Przy drodze"
+
+msgid "In the open"
+msgstr "W otwartym terenie"
+
 msgid "Ask the forest data of the area##treegenx"
 msgstr "Pobierz dane leśne obszaru##treegenx"
 
