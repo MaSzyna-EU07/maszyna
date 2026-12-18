@@ -2745,6 +2745,21 @@ bool has_scene_pipeline(vk14::scene_program &Program, std::uint64_t const Key)
 	return Program.pipelines.contains(Key);
 }
 
+// the pipeline the program holds for the key: taken to Pipeline when it's there; Pending says whether the background threads are
+// making it otherwise
+bool scene_pipeline_made(vk14::scene_program &Program, std::uint64_t const Key, VkPipeline &Pipeline, bool &Pending)
+{
+	std::scoped_lock lock(Program.mutex);
+	auto const lookup{Program.pipelines.find(Key)};
+	if (lookup != Program.pipelines.end())
+	{
+		Pipeline = lookup->second;
+		return true;
+	}
+	Pending = Program.pending.contains(Key);
+	return false;
+}
+
 } // namespace
 
 // the pipeline of the program for the targets of the pass, the blending and the class of the primitive, made the first time it's
@@ -2767,40 +2782,25 @@ bool vulkan14_renderer::bind_scene_pipeline(vk14::scene_program &Program, vk14::
 	}
 	else
 	{
-		auto found{false};
 		auto pending{false};
-		{
-			std::scoped_lock lock(Program.mutex);
-			auto const lookup{Program.pipelines.find(key)};
-			if (lookup != Program.pipelines.end())
-			{
-				pipeline = lookup->second;
-				found = true;
-			}
-			else
-			{
-				pending = Program.pending.contains(key);
-			}
-		}
+		auto const found{scene_pipeline_made(Program, key, pipeline, pending)};
 		if (false == found)
 		{
 			// a shader writing the velocity without its target is reported by the validation layer
 			auto const single{(false == motion) && (Targets.colours > 0)};
-			if ((draw.async || (m_main != nullptr)) && Global.gfx_vulkan_asyncresources && ctx.background.running())
+			auto const asynchronous{(draw.async || (m_main != nullptr)) && Global.gfx_vulkan_asyncresources && ctx.background.running()};
+			if (asynchronous && pending)
 			{
-				if (pending)
-				{
-					// being made by the background threads: the draws go without it till it's there, none of them asks for it again
-					return false;
-				}
-				// made ahead (the list of the last session), or made for another program of the same shaders: taken at once
-				if (false == ctx.find_scene_pipeline(Program, Targets, Blend, primitiveclass, settings, single, pipeline))
-				{
-					ctx.queue_scene_pipeline(Program, Targets, Blend, primitiveclass, settings, single, key);
-					return false;
-				}
+				// being made by the background threads: the draws go without it till it's there, none of them asks for it again
+				return false;
 			}
-			else
+			// made ahead (the list of the last session), or made for another program of the same shaders: taken at once
+			if (asynchronous && (false == ctx.find_scene_pipeline(Program, Targets, Blend, primitiveclass, settings, single, pipeline)))
+			{
+				ctx.queue_scene_pipeline(Program, Targets, Blend, primitiveclass, settings, single, key);
+				return false;
+			}
+			if (false == asynchronous)
 			{
 				pipeline = ctx.make_scene_pipeline(Program, Targets, Blend, primitiveclass, settings, single);
 			}
