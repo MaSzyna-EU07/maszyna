@@ -814,9 +814,11 @@ std::string sources_current(std::vector<std::string> const &Files, std::vector<f
 	if (Source != source_hash(Files, Stamps, Settings))
 		return "the sources or the settings changed";
 	std::string reason;
-	for (std::size_t index = 0; index < Files.size() && reason.empty(); ++index)
-		if (!stamp_current(Files[index], Stamps[index]))
+	for (std::size_t index = 0; index < Files.size(); ++index)
+		if (!stamp_current(Files[index], Stamps[index])) {
 			reason = std::format("the file \"{}\" changed", Files[index]);
+			break;
+		}
 	save_stamp_memo();
 	return reason;
 }
@@ -2067,9 +2069,11 @@ std::string includes_current(std::vector<std::string> const &Files, std::vector<
 	if (Files.empty() || Stamps.size() != Files.size())
 		return "the files have no stamps";
 	std::string reason;
-	for (std::size_t index = 1; index < Files.size() && reason.empty(); ++index)
-		if (!stamp_current(Files[index], Stamps[index]))
+	for (std::size_t index = 1; index < Files.size(); ++index)
+		if (!stamp_current(Files[index], Stamps[index])) {
 			reason = std::format("the file \"{}\" changed", Files[index]);
+			break;
+		}
 	save_stamp_memo();
 	return reason;
 }
