@@ -1325,7 +1325,7 @@ public:
     // the script sign of the vehicle the game can run: the Lua one, else the WebAssembly one; nullptr for none
     script_screens::screen_config const *script_destination( script_language &Language ) const;
     // makes the destination sign a script screen, when the vehicle has one the game can run. returns true when it did
-    bool destination_set_script( std::string const &Numer );
+    bool destination_set_script( std::string_view Numer );
     // draws a texture named make:<script>.lua?<parameters> (or .wasm) once with its script; nullptr for other textures
     std::shared_ptr<script_screen> draw_script_texture( std::string const &Name, material_handle Material ) const;
     void OverheadTrack(float o);
