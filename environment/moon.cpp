@@ -62,7 +62,7 @@ cMoon::update( [[maybe_unused]] bool const Includephase ) {
 }
 
 void
-cMoon::render() {
+cMoon::render() const {
 
     //m7t
 }

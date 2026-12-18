@@ -58,7 +58,7 @@ cSun::update() {
 }
 
 void
-cSun::render() {
+cSun::render() const {
 
     //m7t
 }
