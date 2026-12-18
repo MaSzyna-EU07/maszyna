@@ -565,7 +565,7 @@ void state_manager::process_commands() {
 			std::getline(ss, name, ':');
 			std::getline(ss, data, ':');
 
-			TAnimModel *model = simulation::State.create_model(data, name, commanddata.location);
+			simulation::State.create_model(data, name, commanddata.location);
             simulation::State.create_eventlauncher("node -1 0 launcher eventlauncher 0 0 0 0.8 none -10000.0 obstacle_collision traintriggered end", name + "_snd", commanddata.location);
 		}
 
