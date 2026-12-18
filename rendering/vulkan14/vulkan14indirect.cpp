@@ -32,6 +32,244 @@ namespace
 
 VkPipelineStageFlags2 const compute_stage{VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT};
 
+// the primitives the prepass draws
+template <class Primitive> bool isTrianglePrimitive(Primitive const Type)
+{
+	return (Type == GL_TRIANGLES) || (Type == GL_TRIANGLE_STRIP) || (Type == GL_TRIANGLE_FAN);
+}
+
+// draw_indirect(): a draw left out marks the prepass as incomplete, the colour pass writes the depth of what it leaves out
+template <class State> bool leaveOut(bool &Incomplete, State const &Draw)
+{
+	Incomplete = (Incomplete || Draw.depthpass);
+	return false;
+}
+
+// draw_indirect(): whether the draws can be made at all
+bool indirectDrawable(bool const Rendering, std::uint32_t const Count, vk14::scene_program const &Program, vk14::instance_cull const &Cull)
+{
+	return !((false == Rendering) || (Count == 0) || (Program.vertices != vk14::vertex_kind::scene) || (Cull.command_buffer() == VK_NULL_HANDLE));
+}
+
+// draw_indirect(): the bank of the chunks isn't there
+template <class Banks, class Bank> bool bankMissing(Banks const &Store, Bank const Index)
+{
+	return (Index == 0) || (Index > Store.size()) || (Store[Index - 1] == nullptr);
+}
+
+// draw_indirect(): the blocks of Count recorded draws one after another in the window of the blocks; the multi draw picks them by the
+// number of the draw. ~0u: there is no room for them
+template <class State, class Recorded> std::uint32_t reserveDrawBlocks(State &Draw, vk14::window_ring const &Draws, Recorded const &Entries, std::size_t const First, std::uint32_t const Count)
+{
+	auto &window{Draw.draws_window};
+	auto const size{static_cast<VkDeviceSize>(Count) * Draws.stride};
+	auto slice{(window.open && (size <= Draws.window)) ? Draw.draws_cache.allocate_before(size, Draws.stride, window.base, window.base + Draws.window) : vk14::ring_slice{}};
+	if ((false == bool(slice)) && (size <= Draws.window))
+	{
+		// further on in the ring; the window stays where it is while the blocks lie within it (push_draw_block())
+		slice = (window.open ? Draw.draws_cache.allocate_after(size, Draws.stride, window.base) : Draw.draws_cache.allocate(size, Draws.stride));
+		if (slice && ((false == window.open) || (slice.offset + slice.size > window.base + Draws.window)))
+		{
+			window.base = slice.offset;
+			window.open = true;
+			Draw.set_dirty = true;
+		}
+	}
+	if (false == bool(slice))
+	{
+		return ~0u;
+	}
+	for (std::uint32_t i = 0; i < Count; ++i)
+	{
+		std::memcpy(slice.data + i * Draws.stride, &Entries[First + i].ubs, sizeof(gl::model_ubs));
+	}
+	return static_cast<std::uint32_t>((slice.offset - window.base) / Draws.stride);
+}
+
+// draw_indirect(): the number of the draw to the shaders, unless they have it
+template <class State> void pushDrawNumber(State &Draw, VkPipelineLayout const Layout, std::uint32_t const Block)
+{
+	if (Draw.pushed_draw == Block)
+	{
+		return;
+	}
+	vk14::draw_constants constants;
+	constants.draw = Block;
+	VkPushConstantsInfo info{};
+	info.sType = VK_STRUCTURE_TYPE_PUSH_CONSTANTS_INFO;
+	info.layout = Layout;
+	info.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
+	info.offset = 0;
+	info.size = sizeof(constants);
+	info.pValues = &constants;
+	Draw.commands->push_constants2(&info);
+	Draw.pushed_draw = Block;
+}
+
+// draw_indirect(): the indirect command, with the index buffer of the chunk bound unless it is
+template <class State> void issueIndirectCommand(State &Draw, vk14::chunk_source const &Chunk, vk14::instance_cull const &Cull, VkDeviceSize const Offset, std::uint32_t const Count)
+{
+	auto const commands{Draw.commands};
+	if (Chunk.indices == VK_NULL_HANDLE)
+	{
+		commands->draw_indirect(Cull.command_buffer(), Offset, Count, sizeof(gl::instance_draw_command));
+		return;
+	}
+	if (Chunk.indices != Draw.indices)
+	{
+		commands->bind_index_buffer(Chunk.indices, 0, VK_INDEX_TYPE_UINT32);
+		Draw.indices = Chunk.indices;
+	}
+	commands->draw_indexed_indirect(Cull.command_buffer(), Offset, Count, sizeof(gl::instance_draw_command));
+}
+
+// the end of the run of the draws which follow the one at First with the same state (Mergeable(Other)), at most Longest of them
+template <class Mergeable> std::size_t runEnd(std::size_t const First, std::size_t const Count, std::size_t const Longest, Mergeable const &mergeable)
+{
+	auto last{First + 1};
+	while ((last < Count) && (last - First < Longest) && mergeable(last))
+	{
+		++last;
+	}
+	return last;
+}
+
+// the draws of a run, and the call which made them
+template <class Counts> void countRun(Counts &Total, bool const Drawn, std::uint32_t const Drawcount)
+{
+	if (Drawn)
+	{
+		Total.draws += Drawcount;
+	}
+	++Total.calls;
+}
+
+// the program of the draws of a run: the multi draw variant when there is one
+template <class Program> Program &runProgram(Program *Multidraw, Program &Single)
+{
+	return (Multidraw != nullptr) ? *Multidraw : Single;
+}
+
+// the recorded draws at First and Other can go in one multi draw: the same bank, primitive, faces and kind of command
+template <class Recorded, class Commands> bool sameDrawKind(Recorded const &Entries, Commands const &Cmds, std::size_t const First, std::size_t const Other)
+{
+	return (Entries[Other].group == Entries[First].group) && (Entries[Other].type == Entries[First].type) && (Entries[Other].twosided == Entries[First].twosided) &&
+	       (Cmds[Other].indexed == Cmds[First].indexed);
+}
+
+// draw_indirect_depth(): the draws of one class of the prepass, one run after another. TextureOf(index, texture): the prepass draws it, with
+// the texture of the alpha test (class 2)
+template <class Counts, class TextureOf, class SameKind, class Walk, class Draw>
+void drawPrepassClass(Counts &Total, std::size_t const Count, std::size_t const Longest, bool const Merge, bool const Alpha, TextureOf const &textureOf, SameKind const &sameKind, Walk const &walk, Draw const &draw)
+{
+	for (std::size_t index = 0; index < Count;)
+	{
+		texture_handle texture;
+		if (false == textureOf(index, texture))
+		{
+			++index;
+			continue;
+		}
+		if (Alpha)
+		{
+			walk(texture);
+		}
+		auto last{index + 1};
+		if (Merge)
+		{
+			// the draws which follow in the same bank and of the same primitive, with the same texture for the alpha test. the
+			// material doesn't matter to the depth
+			texture_handle othertexture;
+			last = runEnd(index, Count, Longest, [&sameKind, &textureOf, &othertexture, &texture, index](std::size_t const Other) { return sameKind(index, Other) && textureOf(Other, othertexture) && (othertexture == texture); });
+		}
+		auto const drawcount{static_cast<std::uint32_t>(last - index)};
+		countRun(Total, draw(index, drawcount), drawcount);
+		index = last;
+	}
+}
+
+// the depth of the colour pass goes a little farther than the surface while the prepass of the instances draws it
+template <class Commands, class State> void holdDepthBias(Commands &commands, State &Draw)
+{
+	commands->set_depth_bias_enable(VK_TRUE);
+	commands->set_depth_bias(-1.f, 0.f, -1.f);
+	Draw.biasHeld = true;
+}
+
+// the draws of the colour pass set the bias again (apply_draw_state())
+template <class Commands, class State> void releaseDepthBias(Commands &commands, State &Draw)
+{
+	commands->set_depth_bias_enable(VK_FALSE);
+	Draw.biasHeld = false;
+	Draw.depthBias = -1;
+}
+
+// draw_indirect_shadow(): the program the draws of a material are made with in the pass of the shadows
+template <class Scene, class Program> Program &shadowProgramOf(Scene const &State, Program *Own, bool const Cube, bool const Alpha)
+{
+	if (Own != nullptr)
+	{
+		return *Own;
+	}
+	if (Cube)
+	{
+		return Alpha ? *State.cube_alpha_shadow : *State.cube_shadow;
+	}
+	return Alpha ? *State.alpha_shadow : *State.shadow;
+}
+
+// draw_indirect_shadow(): every texture of the material put in its unit
+template <class Textures, class Walk> void walkMaterialTextures(Textures const &Units, Walk const &walk)
+{
+	for (std::size_t unit = 0; unit < gl::MAX_TEXTURES; ++unit)
+	{
+		if (Units[unit] != null_handle)
+		{
+			walk(unit, Units[unit]);
+		}
+	}
+}
+
+// render_instances_indirect(): the occlusion test is possible: the targets of the view have the depth
+template <class Targets> bool occlusionAvailable(Targets const *Views)
+{
+	return Global.gfx_gpucull_occlusion && (false == Global.gfx_skippipeline) && (Views != nullptr) && Views->depth;
+}
+
+// render_instances_indirect(): the depth pyramid of what the pass drew so far, and the occlusion test made from it
+template <class Context, class Commands, class Targets, class Matrix>
+void buildOcclusion(Context &ctx, Commands const &commands, Targets const &Views, vk14::cull_occlusion &Occlusion, Matrix const &Projection, Matrix const &Modelview, bool const Mainview)
+{
+	auto &scene{ctx.scene};
+	vk14::barriers(commands, {vk14::use_of(*Views.depth, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, compute_stage, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT)});
+	if (scene.cull.hiz.build(commands, ctx.device.handle(), ctx.memory, ctx.deletions, ctx.uploads.current_value(), Views.depth->view(), ctx.sampling.clamp_nearest, static_cast<int>(Views.extent.width),
+	                         static_cast<int>(Views.extent.height)))
+	{
+		Occlusion = scene.cull.hiz.occlusion(ctx.sampling.clamp_nearest, Projection);
+		scene.cull.hiz.made_in(Mainview ? ctx.framecount : vk14::hiz_pyramid::no_frame, Projection * glm::mat4{glm::mat3{Modelview}});
+	}
+	else
+	{
+		scene.cull.hiz.made_in(vk14::hiz_pyramid::no_frame, glm::mat4{1.f});
+	}
+}
+
+// render_instances_indirect(): the occlusion test made from the pyramid, none when it wasn't made
+template <class Occlusion> Occlusion const *occlusionIfBuilt(Occlusion const &Test)
+{
+	return (Test.pyramid != VK_NULL_HANDLE) ? &Test : nullptr;
+}
+
+// render_instances_indirect(): the instances seen in the previous frame are drawn first (not in wireframe, which doesn't draw surfaces)
+inline bool occlusionInstancesFirst()
+{
+	return Global.gfx_gpucull_occlusion_instances && (false == Global.bWireFrame);
+}
+
+template <class Set> Set pickSet(bool const Condition, Set const Yes, Set const No)
+{
+	return Condition ? Yes : No;
+}
 } // namespace
 
 // the cullings
@@ -414,12 +652,12 @@ bool vulkan14_renderer::draw_indirect(vk14::instance_cull const &Cull, command_s
 	auto &scene{ctx.scene};
 	auto &draw{*m_draw};
 	auto const &first{m_indirectdraws[First]};
-	if ((false == draw.rendering) || (Count == 0) || (Program.vertices != vk14::vertex_kind::scene) || (Cull.command_buffer() == VK_NULL_HANDLE))
+	if (false == indirectDrawable(draw.rendering, Count, Program, Cull))
 	{
 		return false;
 	}
 	auto const &geometry{first.geometry};
-	if ((geometry.bank == 0) || (geometry.bank > m_banks.size()) || (m_banks[geometry.bank - 1] == nullptr))
+	if (bankMissing(m_banks, geometry.bank))
 	{
 		return false;
 	}
@@ -428,17 +666,15 @@ bool vulkan14_renderer::draw_indirect(vk14::instance_cull const &Cull, command_s
 	vk14::chunk_source chunk;
 	if (false == chunk_of(geometry, chunk))
 	{
-		m_prepassincomplete = (m_prepassincomplete || draw.depthpass);
-		return false;
+		return leaveOut(m_prepassincomplete, draw);
 	}
 	auto *program{program_for(Program, chunk)};
 	if ((program == nullptr) || (false == bind_scene_pipeline(*program, *draw.targets, Blend, static_cast<int>(chunk.topology))))
 	{
-		m_prepassincomplete = (m_prepassincomplete || draw.depthpass);
-		return false;
+		return leaveOut(m_prepassincomplete, draw);
 	}
 	// the prepass draws the triangles of the draws (draw_indirect_depth())
-	auto const triangles{(first.type == GL_TRIANGLES) || (first.type == GL_TRIANGLE_STRIP) || (first.type == GL_TRIANGLE_FAN)};
+	auto const triangles{isTrianglePrimitive(first.type)};
 	// the faces culled as the walk had them for the draws; the walk goes on with its own
 	auto const twosided{draw.twosided};
 	draw.twosided = first.twosided;
@@ -457,36 +693,13 @@ bool vulkan14_renderer::draw_indirect(vk14::instance_cull const &Cull, command_s
 	}
 	else
 	{
-		auto const &draws{scene.draws};
-		auto &window{draw.draws_window};
-		auto const size{static_cast<VkDeviceSize>(Count) * draws.stride};
-		auto slice{(window.open && (size <= draws.window)) ? draw.draws_cache.allocate_before(size, draws.stride, window.base, window.base + draws.window) : vk14::ring_slice{}};
-		if ((false == bool(slice)) && (size <= draws.window))
-		{
-			// further on in the ring; the window stays where it is while the blocks lie within it (push_draw_block())
-			slice = (window.open ? draw.draws_cache.allocate_after(size, draws.stride, window.base) : draw.draws_cache.allocate(size, draws.stride));
-			if (slice && ((false == window.open) || (slice.offset + slice.size > window.base + draws.window)))
-			{
-				window.base = slice.offset;
-				window.open = true;
-				draw.set_dirty = true;
-			}
-		}
-		if (slice)
-		{
-			for (std::uint32_t i = 0; i < Count; ++i)
-			{
-				std::memcpy(slice.data + i * draws.stride, &m_indirectdraws[First + i].ubs, sizeof(gl::model_ubs));
-			}
-			block = static_cast<std::uint32_t>((slice.offset - window.base) / draws.stride);
-		}
+		block = reserveDrawBlocks(draw, scene.draws, m_indirectdraws, First, Count);
 	}
 	// the next draw of the walk pushes a block of its own
 	draw.block = ~0u;
 	if (block == ~0u)
 	{
-		m_prepassincomplete = (m_prepassincomplete || draw.depthpass);
-		return false;
+		return leaveOut(m_prepassincomplete, draw);
 	}
 	if (draw.set_dirty)
 	{
@@ -496,36 +709,9 @@ bool vulkan14_renderer::draw_indirect(vk14::instance_cull const &Cull, command_s
 	{
 		push_textures();
 	}
-	auto const commands{draw.commands};
-	if (draw.pushed_draw != block)
-	{
-		vk14::draw_constants constants;
-		constants.draw = block;
-		VkPushConstantsInfo info{};
-		info.sType = VK_STRUCTURE_TYPE_PUSH_CONSTANTS_INFO;
-		info.layout = scene.scene_layout;
-		info.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
-		info.offset = 0;
-		info.size = sizeof(constants);
-		info.pValues = &constants;
-		commands->push_constants2(&info);
-		draw.pushed_draw = block;
-	}
+	pushDrawNumber(draw, scene.scene_layout, block);
 	bind_chunk_buffers(chunk);
-	auto const offset{static_cast<VkDeviceSize>(Cull.draw_command_offset(Set, First))};
-	if (chunk.indices != VK_NULL_HANDLE)
-	{
-		if (chunk.indices != draw.indices)
-		{
-			commands->bind_index_buffer(chunk.indices, 0, VK_INDEX_TYPE_UINT32);
-			draw.indices = chunk.indices;
-		}
-		commands->draw_indexed_indirect(Cull.command_buffer(), offset, Count, sizeof(gl::instance_draw_command));
-	}
-	else
-	{
-		commands->draw_indirect(Cull.command_buffer(), offset, Count, sizeof(gl::instance_draw_command));
-	}
+	issueIndirectCommand(draw, chunk, Cull, static_cast<VkDeviceSize>(Cull.draw_command_offset(Set, First)), Count);
 	draw.draws += Count;
 	return true;
 }
@@ -556,19 +742,12 @@ vulkan14_renderer::indirect_counts vulkan14_renderer::draw_indirect_colour(vk14:
 		if (multidraw != nullptr)
 		{
 			// the draws which follow with the same state, in one call
-			while ((last < count) && (last - index < longest) && Indirect_Mergeable(index, last))
-			{
-				++last;
-			}
+			last = runEnd(index, count, longest, [this, index](std::size_t const Other) { return Indirect_Mergeable(index, Other); });
 		}
 		if ((program != nullptr) && (false == pending))
 		{
 			auto const drawcount{static_cast<std::uint32_t>(last - index)};
-			if (draw_indirect(Cull, Set, index, drawcount, (multidraw != nullptr ? *multidraw : *program), (draw.blending ? vk14::blend_mode::scene_alpha : vk14::blend_mode::none)))
-			{
-				counts.draws += drawcount;
-			}
-			++counts.calls;
+			countRun(counts, draw_indirect(Cull, Set, index, drawcount, runProgram(multidraw, *program), (draw.blending ? vk14::blend_mode::scene_alpha : vk14::blend_mode::none)), drawcount);
 		}
 		index = last;
 		if (blending)
@@ -599,42 +778,30 @@ vulkan14_renderer::indirect_counts vulkan14_renderer::draw_indirect_depth(vk14::
 	// whether the prepass of the class draws the draw, and with which diffuse texture (class 2)
 	auto const prepass_texture = [this](std::size_t const Index, int const Prepassclass, texture_handle &Texture) {
 		auto const &entry{m_indirectdraws[Index]};
-		if ((entry.blending) || (entry.ubs.opacity < 0.f))
-		{
-			return false;
-		}
-		if ((entry.type != GL_TRIANGLES) && (entry.type != GL_TRIANGLE_STRIP) && (entry.type != GL_TRIANGLE_FAN))
-		{
-			return false;
-		}
-		if (prepass_class(entry.material) != Prepassclass)
+		if ((entry.blending) || (entry.ubs.opacity < 0.f) || (false == isTrianglePrimitive(entry.type)) || (prepass_class(entry.material) != Prepassclass))
 		{
 			return false;
 		}
 		Texture = null_handle;
-		if (Prepassclass == 2)
+		if (Prepassclass != 2)
 		{
-			// the diffuse texture of the colour pass, the same choice as walk_material() makes
-			auto const &material{m_materials.material(entry.material)};
-			auto const &textures{material.texture_variants.empty() ? material.textures : material.GetTextures(TSubModel::VariantId(entry.submodel))};
-			if (textures[0] == null_handle)
-			{
-				return false;
-			}
-			Texture = textures[0];
+			return true;
 		}
-		return true;
+		// the diffuse texture of the colour pass, the same choice as walk_material() makes
+		auto const &material{m_materials.material(entry.material)};
+		auto const &textures{material.texture_variants.empty() ? material.textures : material.GetTextures(TSubModel::VariantId(entry.submodel))};
+		Texture = textures[0];
+		return Texture != null_handle;
 	};
 	// inside the colour pass the depth goes a little farther than the surface, without the colour (the depth pass of the scene has
 	// its own state)
 	auto const insidecolour{false == draw.depthpass};
 	if (insidecolour)
 	{
-		commands->set_depth_bias_enable(VK_TRUE);
-		commands->set_depth_bias(-1.f, 0.f, -1.f);
-		draw.biasHeld = true;
+		holdDepthBias(commands, draw);
 	}
 	walk_blending(false);
+	auto const blend{insidecolour ? vk14::blend_mode::no_colour : vk14::blend_mode::none};
 	// the draws without the alpha test first, then the ones with it, one program each
 	for (auto prepassclass = 1; prepassclass <= 2; ++prepassclass)
 	{
@@ -644,50 +811,18 @@ vulkan14_renderer::indirect_counts vulkan14_renderer::draw_indirect_depth(vk14::
 		if (pending)
 		{
 			// the shaders of its multi draws are being compiled: its draws are left out, the colour pass writes their depth
-			m_prepassincomplete = (m_prepassincomplete || draw.depthpass);
+			leaveOut(m_prepassincomplete, draw);
 			continue;
 		}
-		for (std::size_t index = 0; index < count;)
-		{
-			texture_handle texture;
-			if (false == prepass_texture(index, prepassclass, texture))
-			{
-				++index;
-				continue;
-			}
-			if (prepassclass == 2)
-			{
-				walk_texture(0, texture);
-			}
-			auto const &entry{m_indirectdraws[index]};
-			auto last{index + 1};
-			if (multidraw != nullptr)
-			{
-				// the draws which follow in the same bank and of the same primitive, with the same texture for the alpha test. the
-				// material doesn't matter to the depth
-				texture_handle othertexture;
-				while ((last < count) && (last - index < longest) && (m_indirectdraws[last].group == entry.group) && (m_indirectdraws[last].type == entry.type) &&
-				       (m_indirectdraws[last].twosided == entry.twosided) && (m_indirectcommands[last].indexed == m_indirectcommands[index].indexed) &&
-				       (prepass_texture(last, prepassclass, othertexture)) && (othertexture == texture))
-				{
-					++last;
-				}
-			}
-			auto const drawcount{static_cast<std::uint32_t>(last - index)};
-			if (draw_indirect(Cull, Set, index, drawcount, (multidraw != nullptr ? *multidraw : program), (insidecolour ? vk14::blend_mode::no_colour : vk14::blend_mode::none)))
-			{
-				counts.draws += drawcount;
-			}
-			++counts.calls;
-			index = last;
-		}
+		auto const textureOf = [&prepass_texture, prepassclass](std::size_t const Index, texture_handle &Texture) { return prepass_texture(Index, prepassclass, Texture); };
+		auto const sameKind = [this](std::size_t const Index, std::size_t const Other) { return sameDrawKind(m_indirectdraws, m_indirectcommands, Index, Other); };
+		auto const walk = [this](texture_handle const Texture) { walk_texture(0, Texture); };
+		auto const drawRun = [this, &Cull, Set, multidraw, &program, blend](std::size_t const Index, std::uint32_t const Drawcount) { return draw_indirect(Cull, Set, Index, Drawcount, runProgram(multidraw, program), blend); };
+		drawPrepassClass(counts, count, longest, multidraw != nullptr, prepassclass == 2, textureOf, sameKind, walk, drawRun);
 	}
 	if (insidecolour)
 	{
-		commands->set_depth_bias_enable(VK_FALSE);
-		// the draws of the colour pass set theirs again (apply_draw_state())
-		draw.biasHeld = false;
-		draw.depthBias = -1;
+		releaseDepthBias(commands, draw);
 	}
 	return counts;
 }
@@ -698,15 +833,14 @@ vulkan14_renderer::indirect_counts vulkan14_renderer::draw_indirect_shadow(vk14:
 	indirect_counts counts;
 	auto const count{m_indirectdraws.size()};
 	auto const longest{static_cast<std::size_t>(scene.draws.window / scene.draws.stride)};
+	auto const walk = [this](std::size_t const Unit, texture_handle const Texture) { walk_texture(Unit, Texture); };
 	for (std::size_t index = 0; index < count;)
 	{
 		auto const &entry{m_indirectdraws[index]};
 		auto const texture{Indirect_Shadow_Texture(entry.material)};
 		// a material which moves its vertices itself: its own program, with its textures; the draws of it alone go together
 		auto *own{own_shadow_program(entry.material)};
-		auto &program{own != nullptr ? *own :
-		              m_cubeshadows  ? (texture != null_handle ? *scene.cube_alpha_shadow : *scene.cube_shadow) :
-		                               (texture != null_handle ? *scene.alpha_shadow : *scene.shadow)};
+		auto &program{shadowProgramOf(scene, own, m_cubeshadows, texture != null_handle)};
 		auto pending{false};
 		auto *multidraw{m_indirectmultidraw ? multidraw_program(program, pending) : nullptr};
 		if (pending)
@@ -719,35 +853,21 @@ vulkan14_renderer::indirect_counts vulkan14_renderer::draw_indirect_shadow(vk14:
 		if (multidraw != nullptr)
 		{
 			// the draws which follow in the same bank and of the same primitive, with the same texture for the alpha test
-			while ((last < count) && (last - index < longest) && (m_indirectdraws[last].group == entry.group) && (m_indirectdraws[last].type == entry.type) &&
-			       (m_indirectdraws[last].twosided == entry.twosided) && (m_indirectcommands[last].indexed == m_indirectcommands[index].indexed) &&
-			       (Indirect_Shadow_Texture(m_indirectdraws[last].material) == texture) &&
-			       (own_shadow_program(m_indirectdraws[last].material) == own) && ((own == nullptr) || (m_indirectdraws[last].material == entry.material)))
-			{
-				++last;
-			}
+			last = runEnd(index, count, longest, [this, &entry, texture, own, index](std::size_t const Other) {
+				return sameDrawKind(m_indirectdraws, m_indirectcommands, index, Other) && (Indirect_Shadow_Texture(m_indirectdraws[Other].material) == texture) &&
+				       (own_shadow_program(m_indirectdraws[Other].material) == own) && ((own == nullptr) || (m_indirectdraws[Other].material == entry.material));
+			});
 		}
 		if (own != nullptr)
 		{
-			auto const &textures{m_materials.material(entry.material).textures};
-			for (std::size_t unit = 0; unit < gl::MAX_TEXTURES; ++unit)
-			{
-				if (textures[unit] != null_handle)
-				{
-					walk_texture(unit, textures[unit]);
-				}
-			}
+			walkMaterialTextures(m_materials.material(entry.material).textures, walk);
 		}
 		else if (texture != null_handle)
 		{
 			walk_texture(0, texture);
 		}
 		auto const drawcount{static_cast<std::uint32_t>(last - index)};
-		if (draw_indirect(Cull, Set, index, drawcount, (multidraw != nullptr ? *multidraw : program), vk14::blend_mode::none))
-		{
-			counts.draws += drawcount;
-		}
-		++counts.calls;
+		countRun(counts, draw_indirect(Cull, Set, index, drawcount, runProgram(multidraw, program), vk14::blend_mode::none), drawcount);
 		index = last;
 	}
 	return counts;
@@ -792,29 +912,19 @@ void vulkan14_renderer::render_instances_indirect()
 	suspend_rendering();
 	// the occlusion test against the depth drawn so far in the pass: cab, terrain, shapes, tracks, vehicles, other models
 	vk14::cull_occlusion occlusion;
-	auto const build = [&]() {
-		vk14::barriers(commands, {vk14::use_of(*targets->depth, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, compute_stage, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT)});
-		if (scene.cull.hiz.build(commands, ctx.device.handle(), ctx.memory, ctx.deletions, ctx.uploads.current_value(), targets->depth->view(), ctx.sampling.clamp_nearest, static_cast<int>(targets->extent.width),
-		                         static_cast<int>(targets->extent.height)))
-		{
-			occlusion = scene.cull.hiz.occlusion(ctx.sampling.clamp_nearest, projection);
-			// the weather of the next frame asks it what the scenery hid, of the main view
-			auto const mainview{(m_current_viewport != nullptr) && m_current_viewport->main && (m_renderpass.draw_mode == rendermode::color)};
-			scene.cull.hiz.made_in(mainview ? ctx.framecount : vk14::hiz_pyramid::no_frame, projection * glm::mat4{glm::mat3{OpenGLMatrices.data(GL_MODELVIEW)}});
-		}
-		else
-		{
-			scene.cull.hiz.made_in(vk14::hiz_pyramid::no_frame, glm::mat4{1.f});
-		}
+	auto const build = [this, &ctx, commands, targets, &occlusion, &projection]() {
+		// the weather of the next frame asks it what the scenery hid, of the main view
+		auto const mainview{(m_current_viewport != nullptr) && m_current_viewport->main && (m_renderpass.draw_mode == rendermode::color)};
+		buildOcclusion(ctx, commands, *targets, occlusion, projection, OpenGLMatrices.data(GL_MODELVIEW), mainview);
 	};
-	auto const useocclusion{Global.gfx_gpucull_occlusion && (false == Global.gfx_skippipeline) && (targets != nullptr) && targets->depth};
+	auto const useocclusion{occlusionAvailable(targets)};
 	if (useocclusion)
 	{
 		build();
 	}
 	// in two phases the instances seen in the previous frame are drawn first, and the others are tested against a pyramid made
 	// again with their depth in it (not in wireframe, which doesn't draw surfaces)
-	cull.dispatch(commands, OpenGLMatrices.data(GL_MODELVIEW), (occlusion.pyramid != VK_NULL_HANDLE ? &occlusion : nullptr), (Global.gfx_gpucull_occlusion_instances && (false == Global.bWireFrame)));
+	cull.dispatch(commands, OpenGLMatrices.data(GL_MODELVIEW), occlusionIfBuilt(occlusion), occlusionInstancesFirst());
 	// the draws, recorded while the gpu culls
 	record_indirect_draws(cull, false);
 
@@ -827,22 +937,26 @@ void vulkan14_renderer::render_instances_indirect()
 	indirect_counts prepasscounts;
 	indirect_counts colourcounts;
 	auto colourset{command_set::first};
+	// the draws of the culling with the set of its commands: the depth, the colour
+	auto const drawPhase = [this, &cull, &prepasscounts, &colourcounts](bool const Depth, bool const Colour, command_set const Depthset, command_set const Colourset) {
+		use_cull_pass_sets(&cull);
+		if (Depth)
+		{
+			prepasscounts += draw_indirect_depth(cull, Depthset);
+		}
+		if (Colour)
+		{
+			colourcounts += draw_indirect_colour(cull, Colourset);
+		}
+		use_cull_pass_sets(nullptr);
+	};
 	resume_rendering();
 	if (twophase)
 	{
 		if (draws)
 		{
 			// the instances seen in the previous frame, then the pyramid again, with them in it
-			use_cull_pass_sets(&cull);
-			if (depthfirst)
-			{
-				prepasscounts += draw_indirect_depth(cull, command_set::first);
-			}
-			else
-			{
-				colourcounts += draw_indirect_colour(cull, command_set::first);
-			}
-			use_cull_pass_sets(nullptr);
+			drawPhase(depthfirst, false == depthfirst, command_set::first, command_set::first);
 		}
 		suspend_rendering();
 		if (draws)
@@ -852,20 +966,11 @@ void vulkan14_renderer::render_instances_indirect()
 		// the others are tested against it; with no draws the instances are only marked for the next frame
 		cull.dispatch_second(commands, occlusion);
 		resume_rendering();
-		colourset = (depthfirst ? command_set::all : command_set::second);
+		colourset = pickSet(depthfirst, command_set::all, command_set::second);
 	}
 	if (draws)
 	{
-		use_cull_pass_sets(&cull);
-		if (depthfirst)
-		{
-			prepasscounts += draw_indirect_depth(cull, (twophase ? command_set::second : command_set::first));
-		}
-		if (false == draw.depthpass)
-		{
-			colourcounts += draw_indirect_colour(cull, colourset);
-		}
-		use_cull_pass_sets(nullptr);
+		drawPhase(depthfirst, false == draw.depthpass, pickSet(twophase, command_set::second, command_set::first), colourset);
 	}
 	if (draw.depthpass)
 	{
