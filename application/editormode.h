@@ -397,7 +397,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	std::vector<scene::basic_node *> selected_nodes() const; // m_node first
 	std::vector<scene::basic_node *> selection_with_groups() const; // and the other models of their groups
 	void select_node(scene::basic_node *Node, bool const Additive);
-	void draw_selection_overlay();
+	void draw_selection_overlay() const;
 	// the other models of the selection follow m_node moved or turned by the gizmo
 	void selection_snapshots(EditorSnapshot::Action const Action);
 	void selection_follow(glm::dvec3 const &Moved, glm::vec3 const &Turned, glm::dvec3 const &Pivot);
@@ -416,7 +416,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	glm::dvec3 cursor_ground(); // the point of the ground under the cursor
 	// groups (Ctrl+G, Ctrl+Shift+G), written to the scenery as group ... endgroup
 	void group_selection();
-	void ungroup_selection();
+	void ungroup_selection() const;
 	void drop_selection_to_ground();
 	// menu at the cursor, Ctrl+RMB
 	bool m_contextopen{false};
@@ -940,7 +940,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// the ground within Outline made wavy as m_waves says; returns true if it changed
 	bool apply_waves(std::vector<glm::dvec2> const &Outline);
 	// a combo of what's done with the grass; true if changed
-	bool grass_choice(char const *Label, int &Choice);
+	bool grass_choice(char const *Label, int &Choice) const;
 	// a field painted into the chunks, with its grass
 	bool paint_patch(heightmap::surface_patch const &Patch);
 	// the list of the fields set to All, the ones of Changed painted again with the ones over them they touch, the ground under the
@@ -1749,8 +1749,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool route_load(TTrack &Track);
 	void route_read_stored(TTrack &Track);
 	void route_take_stored(int const Index);
-	void record_switch(TTrack &Track, editor_track::switch_template const &Shape);
-	void record_double(TTrack &First, TTrack &Second, editor_track::switch_template const &Shape);
+	void record_switch(TTrack &Track, editor_track::switch_template const &Shape) const;
+	void record_double(TTrack &First, TTrack &Second, editor_track::switch_template const &Shape) const;
 	// the two switches of a double switch and the plain track between them, found from any of the three
 	struct double_switch
 	{
@@ -1774,7 +1774,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	static std::array<segment_data, 2> slip_throughs(slip_set const &Slip);
 	// the slip taken out with its record, nothing of it put in the history yet; with Throughs its two tracks laid crossing in its
 	// place, given back
-	std::vector<TTrack *> slip_taken_out(slip_set const &Slip, bool const Throughs);
+	std::vector<TTrack *> slip_taken_out(slip_set const &Slip, bool const Throughs) const;
 	// the record of the crossing of two plain tracks the track is one of
 	std::optional<switch_store::record> crossing_record(TTrack const &Track) const;
 	// the paths of the set in the order editor_track::place_switch gives them
@@ -1783,7 +1783,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	std::vector<TTrack *> create_switch_set(editor_track::switch_template const &Shape, std::vector<segment_data> const &Paths, TTrack const &Style, std::string const &Name);
 	// with no Style, as the lay tool lays its tracks
 	std::vector<TTrack *> create_switch_set(editor_track::switch_template const &Shape, std::vector<segment_data> const &Paths, TTrack const *Style, std::string const &Name);
-	void record_slip(std::vector<TTrack *> const &Parts, std::string const &Kind, std::string const &Type, double const Radius, double const Angle, std::string const &Base, double const Middle = 0.0);
+	void record_slip(std::vector<TTrack *> const &Parts, std::string const &Kind, std::string const &Type, double const Radius, double const Angle, std::string const &Base, double const Middle = 0.0) const;
 	void render_switch_record(TTrack const &Track) const;
 	void route_store();
 	bool digitize_drawn(std::vector<TTrack *> const &Created, bool const Alone = true) override;
@@ -2079,7 +2079,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	std::string connection_readout(connection::result const &Plan) const;
 	editor_track::straight straight_near(glm::dvec3 const &Point, std::vector<TTrack const *> const &Exclude, double const Reach) const;
 	editor_track::straight straight_through(glm::dvec3 const &Point, glm::dvec2 const &Direction) const;
-	void record_connection(connection::kind const Kind, std::vector<TTrack *> const &Switches, connection::result const &Plan, editor_track::switch_template const &Shape);
+	void record_connection(connection::kind const Kind, std::vector<TTrack *> const &Switches, connection::result const &Plan, editor_track::switch_template const &Shape) const;
 	bool switch_room(TTrack &Track, double &Low, double &High, std::string &Reason);
 	bool switch_vacate(TTrack &Track, glm::dvec3 const &From, glm::dvec3 const &To, double const Shift, editor_track::straight const &Line, editor_track::edit &Edit, std::string &Status);
 	bool move_switch_paths(TTrack &Track, std::vector<segment_data> const &Paths, std::string &Status);
@@ -3172,10 +3172,10 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	};
 	std::optional<switch_drive> find_switch_drive(TTrack const &Switch, bool Wait = true);
 	// the drives standing in the scenery by the switch each is set to, read from the files once a frame for all the switches
-	std::map<std::string, switch_drive> const &switch_drives_standing(bool Wait = true);
+	std::map<std::string, switch_drive, std::less<>> const &switch_drives_standing(bool Wait = true);
 	struct drives_standing
 	{
-		std::map<std::string, switch_drive> by_switch;
+		std::map<std::string, switch_drive, std::less<>> by_switch;
 		int frame{-1};
 		int revision{-1}; // of the drives scanned
 		std::size_t instances{0};
@@ -3569,7 +3569,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void power_choose_page(int const Page);
 	int power_tool_index() const;
 	void power_choose_tool(int const Tool);
-	void power_leave(); // the field of work is left: the line being hung ends
+	void power_leave() const; // the field of work is left: the line being hung ends
 
 	// a model laid along the track: bent to follow it, or repeated along it
 	struct sweep_tool

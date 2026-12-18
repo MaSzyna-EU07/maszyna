@@ -846,6 +846,28 @@ void TWest::Init(double const PP, double const HPP, double const LPP, double con
 	BrakeRes->CreatePress(PP / 2 + HPP / 2);
 }
 
+namespace
+{
+
+/// The b_on / b_hld state machine of the Westinghouse distributor: the auxiliary reservoir pressure (BVP) against the valve pre-chamber (VVP).
+int westStatusAfterPressures(int Status, double const VVP, double const BVP)
+{
+	if ((Status & b_hld) == b_hld)
+	{
+		if (VVP + 0.03 < BVP)
+			Status |= b_on;
+		else if (VVP > BVP + 0.1)
+			Status &= ~(b_on | b_hld);
+		else if (VVP > BVP)
+			Status &= ~b_on;
+	}
+	else if (VVP + 0.25 < BVP)
+		Status |= b_on | b_hld;
+	return Status;
+}
+
+} // namespace
+
 /// <summary>
 /// One-step Westinghouse distributor advance. Drives the b_on/b_hld state
 /// machine from the auxiliary-reservoir vs. valve-pre-chamber differential,
@@ -872,17 +894,7 @@ double TWest::GetPF(double const PP, double const dt, double const Vel)
 	CVP = BrakeCyl->P();
 	BCP = BrakeCyl->P();
 
-	if ((BrakeStatus & b_hld) == b_hld)
-	{
-		if (VVP + 0.03 < BVP)
-			BrakeStatus |= b_on;
-		else if (VVP > BVP + 0.1)
-			BrakeStatus &= ~(b_on | b_hld);
-		else if (VVP > BVP)
-			BrakeStatus &= ~b_on;
-	}
-	else if (VVP + 0.25 < BVP)
-		BrakeStatus |= b_on | b_hld;
+	BrakeStatus = westStatusAfterPressures(BrakeStatus, VVP, BVP);
 
 	if ((BrakeStatus & b_hld) == b_off && !DCV)
 		dv = PF(0, CVP, 0.0068 * SizeBC) * dt;

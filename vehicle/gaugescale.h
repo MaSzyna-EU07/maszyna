@@ -86,7 +86,7 @@ inline token_end read_token(cParser &Input, std::vector<float> &Numbers, bool &M
 	auto const closes{token.ends_with(']')};
 	std::erase(token, '[');
 	std::erase(token, ']');
-	if (auto const value{number(token)}; value) {
+	if (auto const value{number(token)}; value.has_value()) {
 		Numbers.push_back(*value);
 	}
 	else if (false == token.empty()) {

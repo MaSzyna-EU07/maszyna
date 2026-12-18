@@ -185,7 +185,7 @@ physics::DieselElectricMainCircuit::Section physics::sm41::MainCircuit::SectionO
 	{
 		return {.kind = SectionKind::values, .name = shared};
 	}
-	if (listOf(line))
+	if (listOf(line).has_value())
 	{
 		return {.kind = SectionKind::list};
 	}

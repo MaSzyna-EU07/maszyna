@@ -2,6 +2,7 @@
 
 #include <libserialport.h>
 #include "input/command.h"
+#include "utilities/stringhash.h"
 class cParser;
 #include <unordered_map>
 
@@ -96,7 +97,7 @@ private:
     using inputpin_sequence = std::vector<input_pin_t>;
 
     // takes the binding from the entry, if it holds one
-    void add_binding( cParser &Entry, std::unordered_map<std::string, user_command> const &Commands, std::unordered_map<std::string, input_type_t> const &Types );
+    void add_binding( cParser &Entry, std::unordered_map<std::string, user_command, string_hash, std::equal_to<>> const &Commands, std::unordered_map<std::string, input_type_t, string_hash, std::equal_to<>> const &Types );
     bool setup_port();
     void find_ports();
 

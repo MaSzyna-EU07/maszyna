@@ -26,6 +26,7 @@ http://mozilla.org/MPL/2.0/.
 #include <format>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <numeric>
 #include <iterator>
@@ -68,7 +69,7 @@ double span_resistivity( TTraction const &Span ) {
     return Span.fResistivity > 0.f ? Span.fResistivity : 0.075e-3;
 }
 
-void copy_point( glm::dvec3 const &Point, double *Target ) {
+void copy_point( glm::dvec3 const &Point, std::array<double, 3> &Target ) {
     Target[ 0 ] = Point.x;
     Target[ 1 ] = Point.y;
     Target[ 2 ] = Point.z;
@@ -206,16 +207,14 @@ catenary_power::span_input span_branch( TTraction const &span, span_numbers cons
     auto const *other { span.hvParallel };
     for( int step = 0; other != nullptr && other != &span && step < 16; ++step, other = other->hvParallel ) {
         // przęsło naprężenia łańcuchów: tylko zwarte (łącznik 0640), izolowane - bez połączenia
-        auto const otherchain { number_of( owners, other ) };
-        if( input.chain >= 0 && otherchain >= 0 && false == catenary_spans_shorted( input.chain, &span, otherchain, other ) ) { continue; }
+        if( auto const otherchain { number_of( owners, other ) }; input.chain >= 0 && otherchain >= 0 && false == catenary_spans_shorted( input.chain, &span, otherchain, other ) ) { continue; }
         if( auto const found { index.find( other ) }; found != index.end() ) { input.parallel.push_back( found->second ); }
     }
     input.resistivity = span_resistivity( span );
     // izolator sekcyjny w środku przęsła: przerwa w przewodach jezdnych jako część długości (w planie)
     double from;
     double to;
-    auto const plan { std::hypot( span.pPoint2.x - span.pPoint1.x, span.pPoint2.z - span.pPoint1.z ) };
-    if( plan > 1e-3 && catenary_span_contact_gap( span, from, to ) ) {
+    if( auto const plan { std::hypot( span.pPoint2.x - span.pPoint1.x, span.pPoint2.z - span.pPoint1.z ) }; plan > 1e-3 && catenary_span_contact_gap( span, from, to ) ) {
         input.gap[ 0 ] = std::clamp( from / plan, 0.0, 1.0 );
         input.gap[ 1 ] = std::clamp( to / plan, 0.0, 1.0 );
     }
@@ -231,7 +230,7 @@ outlet_map collect_outlets( std::unordered_map<std::string, bool> &used ) {
         for( std::size_t outlet = 0; outlet < station->outlets.size(); ++outlet ) {
             if( false == station->outlets[ outlet ].disconnector.empty() ) {
                 outletof.try_emplace( station->outlets[ outlet ].disconnector, std::make_pair( station->name, static_cast<int>( outlet ) ) );
-                used.emplace( station->name, true );
+                used.try_emplace( station->name, true );
             }
         }
     }
@@ -261,8 +260,7 @@ bool scenery_input( std::string const &name, catenary_power::source_input &item 
 std::vector<catenary_power::source_input> collect_sources( std::unordered_map<std::string, bool> const &Used ) {
     std::vector<catenary_power::source_input> sources;
     for( auto const &[ name, flag ] : Used ) {
-        catenary_power::source_input station;
-        if( substation_input( name, station ) ) {
+        if( catenary_power::source_input station; substation_input( name, station ) ) {
             sources.push_back( station );
             continue;
         }
@@ -337,7 +335,7 @@ std::size_t keep_numbers( std::vector<TTraction *> const &spans ) {
         State.spans.emplace( spans[ item ], item );
         ++kept;
     }
-    for( std::size_t item = 0; item < State.map.sources.size(); ++item ) { State.sources.emplace( State.map.sources[ item ], static_cast<int>( item ) ); }
+    for( std::size_t item = 0; item < State.map.sources.size(); ++item ) { State.sources.try_emplace( State.map.sources[ item ], static_cast<int>( item ) ); }
     State.pending.assign( State.map.network.branches().size(), 0.0 );
     State.pending_b.assign( State.map.network.branches().size(), 0.0 );
     return kept;
@@ -358,7 +356,7 @@ void rebuild() {
     for( auto const *span : spans ) { inputs.push_back( span_branch( *span, index, owners ) ); }
     // Odpływ podstacji wchodzi w sieć przez odłącznik z kablem zasilacza, który wskazuje
     std::unordered_map<std::string, bool> used;
-    for( auto const &input : inputs ) { used.emplace( input.power, true ); }
+    for( auto const &input : inputs ) { used.try_emplace( input.power, true ); }
     auto const outletof { collect_outlets( used ) };
     auto sources { collect_sources( used ) };
     // odłączniki: punkty łańcuchów jako końce przęseł; z kablem zasilacza - przyłącze zasilacza przęsła po stronie "od"

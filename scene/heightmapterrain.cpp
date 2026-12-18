@@ -653,9 +653,9 @@ modifier_shape::modifier_shape(modifier const &Modifier) : m_modifier(Modifier)
 {
 	for (auto const &point : Modifier.points)
 		m_widest = std::max(m_widest, point.half_width);
-	auto const bounds{Modifier.bounds()};
-	m_min = bounds.first;
-	m_max = bounds.second;
+	auto const [boundsmin, boundsmax]{Modifier.bounds()};
+	m_min = boundsmin;
+	m_max = boundsmax;
 	auto const &points{Modifier.points};
 	for (std::size_t i = 0; i + 1 < points.size(); ++i)
 	{
@@ -1948,8 +1948,7 @@ void build_mesh(chunk_data const &Chunk, int const Stride, glm::dvec3 const &Ori
 	auto const sample = [&](int const Ix, int const Iz) -> double {
 		if (Ix >= 0 && Ix <= cells && Iz >= 0 && Iz <= cells)
 			return Chunk.height(Ix, Iz);
-		double height;
-		if (Outside && Outside(low.x + Ix * spacing, low.y + Iz * spacing, height))
+		if (double height; Outside && Outside(low.x + Ix * spacing, low.y + Iz * spacing, height))
 			return height;
 		return Chunk.height(std::clamp(Ix, 0, cells), std::clamp(Iz, 0, cells));
 	};

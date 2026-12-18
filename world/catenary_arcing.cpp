@@ -74,14 +74,14 @@ bool read_color( std::istringstream &Line, glm::vec3 &Color, bool const Linear )
 }
 
 // klucz -> liczby
-using number_map = std::map<std::string, std::pair<float *, int>>;
+using number_map = std::map<std::string, std::pair<float *, int>, std::less<>>;
 
 // liczby jednego klucza; przy złych zostają dotychczasowe
 bool read_numbers( std::istringstream &Line, std::pair<float *, int> const &Target ) {
-    float values[ 3 ];
+    std::array<float, 3> values;
     auto good { true };
     for( int index = 0; index < Target.second; ++index ) { good = good && static_cast<bool>( Line >> values[ index ] ); }
-    if( good ) { std::copy( values, values + Target.second, Target.first ); }
+    if( good ) { std::copy_n( values.begin(), Target.second, Target.first ); }
     return good;
 }
 
@@ -113,20 +113,20 @@ settings load_settings() {
     number_map numbers {
         { "icing_start", { &result.icing_start, 1 } }, { "icing_peak", { &result.icing_peak, 1 } },
         { "icing_cold_span", { &result.icing_cold_span, 1 } }, { "icing_cold_floor", { &result.icing_cold_floor, 1 } },
-        { "icing_fog", { result.icing_fog, 2 } }, { "icing_dry", { &result.icing_dry, 1 } }, { "icing_spread", { result.icing_spread, 2 } },
+        { "icing_fog", { result.icing_fog.data(), 2 } }, { "icing_dry", { &result.icing_dry, 1 } }, { "icing_spread", { result.icing_spread.data(), 2 } },
         { "ice_rate", { &result.ice_rate, 1 } }, { "ice_speed", { &result.ice_speed, 1 } }, { "ice_current", { &result.ice_current, 1 } },
-        { "ice_min_speed", { &result.ice_min_speed, 1 } }, { "ice_duration", { result.ice_duration, 2 } },
+        { "ice_min_speed", { &result.ice_min_speed, 1 } }, { "ice_duration", { result.ice_duration.data(), 2 } },
         { "sustain_from", { &result.sustain_from, 1 } }, { "sustain_level", { &result.sustain_level, 1 } }, { "sustain_sparks", { &result.sustain_sparks, 1 } },
         { "section_current", { &result.section_current, 1 } }, { "section_reference", { &result.section_reference, 1 } },
-        { "section_duration", { result.section_duration, 2 } },
+        { "section_duration", { result.section_duration.data(), 2 } },
         { "release_current", { &result.release_current, 1 } }, { "release_reference", { &result.release_reference, 1 } },
-        { "release_duration", { result.release_duration, 2 } },
+        { "release_duration", { result.release_duration.data(), 2 } },
         { "touch_base", { &result.touch_base, 1 } }, { "touch_filter", { &result.touch_filter, 1 } }, { "touch_ice", { &result.touch_ice, 1 } },
-        { "touch_current", { &result.touch_current, 1 } }, { "touch_duration", { result.touch_duration, 2 } },
+        { "touch_current", { &result.touch_current, 1 } }, { "touch_duration", { result.touch_duration.data(), 2 } },
         { "arc_flicker", { &result.arc_flicker, 1 } }, { "arc_light", { &result.arc_light, 1 } }, { "arc_light_range", { &result.arc_light_range, 1 } },
-        { "arc_core_size", { result.arc_core_size, 2 } },
-        { "sparks_rate", { result.sparks_rate, 2 } }, { "sparks_spray", { result.sparks_spray, 2 } }, { "sparks_carry", { result.sparks_carry, 2 } },
-        { "sparks_life", { result.sparks_life, 3 } }, { "sparks_drag", { &result.sparks_drag, 1 } }, { "sparks_max", { &result.sparks_max, 1 } } };
+        { "arc_core_size", { result.arc_core_size.data(), 2 } },
+        { "sparks_rate", { result.sparks_rate.data(), 2 } }, { "sparks_spray", { result.sparks_spray.data(), 2 } }, { "sparks_carry", { result.sparks_carry.data(), 2 } },
+        { "sparks_life", { result.sparks_life.data(), 3 } }, { "sparks_drag", { &result.sparks_drag, 1 } }, { "sparks_max", { &result.sparks_max, 1 } } };
     std::string text;
     int linenumber { 0 };
     while( std::getline( file, text ) ) {
@@ -176,7 +176,8 @@ void emit( pantograph_state const &State, float const Strength, double const Dt,
     for( int index = 0; index < count; ++index ) {
         if( Sparks.size() >= limit ) { Sparks.erase( Sparks.begin(), Sparks.begin() + static_cast<std::ptrdiff_t>( limit / 10 ) ); }
         spark item;
-        item.position = item.previous = State.point + glm::dvec3 { uniform( -0.05f, 0.05f ), uniform( -0.02f, 0.02f ), uniform( -0.05f, 0.05f ) };
+        item.previous = State.point + glm::dvec3 { uniform( -0.05f, 0.05f ), uniform( -0.02f, 0.02f ), uniform( -0.05f, 0.05f ) };
+        item.position = item.previous;
         auto const spray { set.sparks_spray[ 0 ] + set.sparks_spray[ 1 ] * Strength };
         item.velocity = glm::vec3 { State.velocity } * uniform( set.sparks_carry[ 0 ], std::max( set.sparks_carry[ 0 ], set.sparks_carry[ 1 ] ) )
             + glm::vec3 { uniform( -spray, spray ), uniform( -0.3f * spray, 0.8f * spray ), uniform( -spray, spray ) };

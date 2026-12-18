@@ -464,10 +464,10 @@ std::optional<layout> find(TTrack &From, options const &Options)
 		for (auto const &[chainage, km] : marks)
 			origins.push_back(km - (Reversed ? length - chainage : chainage));
 		std::ranges::nth_element(origins, origins.begin() + origins.size() / 2);
-		fit result{0, origins[origins.size() / 2]};
+		fit innerResult{0, origins[origins.size() / 2]};
 		for (auto const origin : origins)
-			result.agree += std::abs(origin - result.origin) <= kAgree ? 1 : 0;
-		return result;
+			innerResult.agree += std::abs(origin - innerResult.origin) <= kAgree ? 1 : 0;
+		return innerResult;
 	};
 	if (false == marks.empty())
 	{
@@ -539,15 +539,15 @@ std::optional<layout> find(TTrack &From, options const &Options)
 		add(*track, false);
 	for (auto const &line : exits)
 	{
-		double length{0.0};
+		double innerLength{0.0};
 		result.lines.emplace_back();
 		for (auto *track : line.tracks)
 		{
-			if (length >= Options.approach)
+			if (innerLength >= Options.approach)
 				break;
 			add(*track, true);
 			result.lines.back().push_back(track);
-			length += plan_length(*track, 0);
+			innerLength += plan_length(*track, 0);
 		}
 	}
 	result.from = std::numeric_limits<double>::max();
@@ -2459,14 +2459,14 @@ std::vector<lengths> track_lengths(layout const &Layout, std::vector<numbered> c
 				{
 					if (stop.facing != (forward ? 1 : -1) || stop.along < before.joint || stop.along > after.joint)
 						continue;
-					auto const length{(stop.along - rear.along) * inward};
-					if (length > 0.0 && length > part.length)
+					auto const innerLength{(stop.along - rear.along) * inward};
+					if (innerLength > 0.0 && innerLength > part.length)
 					{
 						part.rear = rear;
 						part.head.what = limit::kind::signal;
 						part.head.name = stop.name;
 						part.head.along = stop.along;
-						part.length = length;
+						part.length = innerLength;
 					}
 				}
 			}

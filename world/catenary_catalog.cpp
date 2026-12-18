@@ -17,6 +17,8 @@ http://mozilla.org/MPL/2.0/.
 #include <fstream>
 #include <format>
 #include <sstream>
+#include <stdexcept>
+#include <string_view>
 
 namespace catenary {
 
@@ -77,7 +79,7 @@ class catalog_reader {
 public:
     catalog_reader( catalog_entries const &Entries, std::string const &Source, std::vector<std::string> &Errors ) : entries( Entries ), source( Source ), errors( Errors ) {}
 
-    void read( std::string const &Line, std::size_t const Number ) {
+    void read( std::string_view const Line, std::size_t const Number ) {
         number = Number;
         line = Line;
         if( auto const comment { line.find( "//" ) }; comment != std::string::npos ) { line.erase( comment ); }
@@ -108,27 +110,27 @@ private:
         title.clear();
         if( auto const colon { line.find( " : " ) }; colon != std::string::npos ) {
             head = line.substr( 0, colon );
-            title = trimmed( line.substr( colon + 3 ) );
+            title = trimmed( std::string_view( line ).substr( colon + 3 ) );
         }
         std::istringstream stream { head };
         words.clear();
         for( std::string word; stream >> word; ) { words.push_back( word ); }
     }
     void read_text() {
-        auto const body { trimmed( line.substr( 4 ) ) };
+        auto const body { trimmed( std::string_view( line ).substr( 4 ) ) };
         if( text == nullptr ) { report( "\"text\" before any entry" ); return; }
         *text += ( text->empty() ? "" : " " ) + body;
     }
     void read_execution() {
         if( lastgroup == nullptr || words.size() < 2 ) { report( "\"exec\" needs a number and a group before it" ); return; }
         try { lastgroup->executions.emplace_back( std::stoi( words[ 1 ] ), title ); }
-        catch( ... ) { report( "bad execution number" ); }
+        catch( std::logic_error const & ) { report( "bad execution number" ); }
     }
     // arms <liczba przewodów jezdnych> <zestaw ramion> [<zestaw> ...]
     void read_arms() {
         int contacts { 0 };
         try { contacts = words.size() >= 3 ? std::stoi( words[ 1 ] ) : 0; }
-        catch( ... ) { contacts = 0; }
+        catch( std::logic_error const & ) { contacts = 0; }
         if( contacts < 1 || contacts > 2 ) { report( "\"arms\" needs the number of contact wires (1 or 2) and the arm sets" ); return; }
         for( std::size_t k = 2; k < words.size(); ++k ) { entries.arms[ words[ k ] ] = contacts; }
     }
@@ -144,7 +146,7 @@ private:
         group.category = words[ 2 ];
         group.title = title;
         for( std::size_t k = 3; k + 1 < words.size(); k += 2 ) { read_group_option( words[ k ], words[ k + 1 ], group ); }
-        if( std::none_of( entries.categories.begin(), entries.categories.end(), [ & ]( catalog_category const &C ) { return C.id == group.category; } ) ) {
+        if( std::ranges::none_of( entries.categories, [ & ]( catalog_category const &C ) { return C.id == group.category; } ) ) {
             report( "group \"" + id + "\" is in category \"" + group.category + "\" which isn't defined before it" );
         }
         entries.groups.push_back( group );
@@ -196,7 +198,7 @@ private:
         }
         return true;
     }
-    static int toward_of( std::string const &Value ) {
+    static int toward_of( std::string_view const Value ) {
         if( Value == "yes" ) { return 1; }
         return ( Value == "no" ? 0 : 2 );
     }
@@ -306,13 +308,13 @@ private:
     // wykonanie karty: wybrane, a gdy takiego nie ma, pierwsze inne z tym pasmem A
     bool execution_of( int const Card, catalog_pick &Pick ) const {
         cantilever_scheme const *other { nullptr };
-        for( auto const &entry : cantilevers.schemes() ) {
-            if( entry.first.first != Card || false == in_band( entry.second ) || false == holds_wires( entry.second ) ) { continue; }
-            if( false == group.execution_user || entry.second.execution == want.execution ) {
-                Pick.scheme = &entry.second;
+        for( auto const &[ id, scheme ] : cantilevers.schemes() ) {
+            if( id.first != Card || false == in_band( scheme ) || false == holds_wires( scheme ) ) { continue; }
+            if( false == group.execution_user || scheme.execution == want.execution ) {
+                Pick.scheme = &scheme;
                 return true;
             }
-            if( other == nullptr ) { other = &entry.second; }
+            if( other == nullptr ) { other = &scheme; }
         }
         if( other == nullptr ) { return false; }
         Pick.scheme = other;

@@ -502,8 +502,7 @@ bool editor_mode::command_key(int const Key, int const Mods)
 	auto const *found{editor_commands::find({Key, *with}, command_scopes())};
 	if (found == nullptr)
 		return false;
-	auto const letter{Key >= GLFW_KEY_A && Key <= GLFW_KEY_Z};
-	if (flying && letter && *with == editor_commands::held::ctrl_shift)
+	if (auto const letter{Key >= GLFW_KEY_A && Key <= GLFW_KEY_Z}; flying && letter && *with == editor_commands::held::ctrl_shift)
 		return false;
 	if (false == run_command(found->id) && false == command_enabled(found->id))
 		ui()->set_status(std::format("{}: {}", STR(found->label), STR("can't be done now")), true);
