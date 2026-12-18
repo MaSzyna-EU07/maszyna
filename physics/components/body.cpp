@@ -273,16 +273,19 @@ void physics::Vehicle::SettleConsistBrakes()
 	};
 	// a second at a time, till no pipe and no cylinder changes in one, two minutes at most
 	auto previous{pressures()};
-	auto settled{false};
-	for (int check = 0; check < maxChecks && false == settled; ++check)
+	for (int check = 0; check < maxChecks; ++check)
 	{
 		for (int i = 0; i < stepsPerCheck; ++i)
 		{
 			stepAir();
 		}
 		auto current{pressures()};
-		settled = std::ranges::equal(current, previous, [](double const Now, double const Before) { return std::abs(Now - Before) <= tolerance; });
+		auto const settled{std::ranges::equal(current, previous, [](double const Now, double const Before) { return std::abs(Now - Before) <= tolerance; })};
 		previous = std::move(current);
+		if (settled)
+		{
+			break;
+		}
 	}
 }
 

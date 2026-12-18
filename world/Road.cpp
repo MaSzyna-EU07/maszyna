@@ -1772,8 +1772,12 @@ barrier_fate barrier_end(road_node const &Road, road_barrier::entry const &Entry
 	barrier_link at{&Road, &Entry, Atend};
 	double beyond{0.0};
 	// a barrier going around a roundabout has no end to find
-	for (int guard = 0; guard < 64 && beyond <= road_barrier::reach; ++guard)
+	for (int guard = 0; guard < 64; ++guard)
 	{
+		if (false == (beyond <= road_barrier::reach))
+		{
+			break;
+		}
 		barrier_link next;
 		if (barrier_reaches(*at.entry, at.atend))
 		{
