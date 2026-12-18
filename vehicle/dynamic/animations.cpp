@@ -272,6 +272,8 @@ int shownPneumatic(int const ten, int const tamten, TCoupling const &coupler)
             else
                 x = 4;
             break;
+        default:
+            break;
         }
     else
     {
