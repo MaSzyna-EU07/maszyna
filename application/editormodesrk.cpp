@@ -75,7 +75,19 @@ double constexpr kWrongTrack{30.0}; // m, a standing wrong-track block signal co
 // its signal
 double braking_distance(double const Speed)
 {
-	return Speed <= 60.0 ? 400.0 : Speed <= 100.0 ? 700.0 : Speed <= 140.0 ? 1000.0 : 1300.0;
+	if (Speed <= 60.0)
+	{
+		return 400.0;
+	}
+	if (Speed <= 100.0)
+	{
+		return 700.0;
+	}
+	if (Speed <= 140.0)
+	{
+		return 1000.0;
+	}
+	return 1300.0;
 }
 
 ImU32 constexpr kPlain{IM_COL32(170, 176, 188, 255)};
@@ -272,7 +284,19 @@ int shown_speed(double const Speed, double const Line)
 // km/h, a signal slows the trains to with the next one at stop standing that far on, Ie-4 § 8 ust. 5; 140 with a W21 indicator
 int shortened_speed(double const Length)
 {
-	return Length < 400.0 ? 40 : Length < 700.0 ? 60 : Length < 1000.0 ? 100 : 140;
+	if (Length < 400.0)
+	{
+		return 40;
+	}
+	if (Length < 700.0)
+	{
+		return 60;
+	}
+	if (Length < 1000.0)
+	{
+		return 100;
+	}
+	return 140;
 }
 
 // what the lights of a signal must show for the routes of its trains
@@ -1121,7 +1145,18 @@ void srk_tool::update()
 		refresh();
 	else if (m_layout.has_value() && false == m_signals_known)
 		survey_signals();
-	m_length_shown = m_length_hover >= 0 ? m_length_hover : m_length_canvas >= 0 ? m_length_canvas : length_of(m_selection.selected_track());
+	if (m_length_hover >= 0)
+	{
+		m_length_shown = m_length_hover;
+	}
+	else if (m_length_canvas >= 0)
+	{
+		m_length_shown = m_length_canvas;
+	}
+	else
+	{
+		m_length_shown = length_of(m_selection.selected_track());
+	}
 	if (m_length_shown >= static_cast<int>(m_lengths.size()))
 		m_length_shown = -1;
 	// a track of another station selected opens it
@@ -4454,7 +4489,23 @@ double srk_tool::speed_of_open() const
 	if (auto const speed{set_speed_of_open()}; speed > 0.0)
 		return speed;
 	auto const set{m_record >= 0 ? m_records[m_record].braking : 0};
-	return set <= 0 ? 160.0 : set <= 400 ? 60.0 : set <= 700 ? 100.0 : set <= 1000 ? 140.0 : 160.0;
+	if (set <= 0)
+	{
+		return 160.0;
+	}
+	if (set <= 400)
+	{
+		return 60.0;
+	}
+	if (set <= 700)
+	{
+		return 100.0;
+	}
+	if (set <= 1000)
+	{
+		return 140.0;
+	}
+	return 160.0;
 }
 
 double srk_tool::braking_of_open() const

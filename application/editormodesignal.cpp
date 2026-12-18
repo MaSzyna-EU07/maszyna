@@ -215,7 +215,15 @@ glm::dmat4 placement_of(TAnimModel const &Instance)
 TAnimModel *main_model(std::vector<TAnimModel *> const &Models)
 {
 	auto const lit{std::ranges::find_if(Models, [](TAnimModel const *Model) { return Model->iNumLights > 0; })};
-	return lit != Models.end() ? *lit : Models.empty() ? nullptr : Models.front();
+	if (lit != Models.end())
+	{
+		return *lit;
+	}
+	if (Models.empty())
+	{
+		return nullptr;
+	}
+	return Models.front();
 }
 
 // the rotation of the signal, of its model
@@ -318,7 +326,15 @@ int lean_wanted(int const Side)
 
 int lean_of(std::string const &Lean)
 {
-	return Lean == "left" ? 1 : Lean == "right" ? 2 : 0;
+	if (Lean == "left")
+	{
+		return 1;
+	}
+	if (Lean == "right")
+	{
+		return 2;
+	}
+	return 0;
 }
 
 std::size_t edit_distance(std::string const &A, std::string const &B)
@@ -2630,7 +2646,22 @@ bool editor_mode::standing_signals(std::vector<standing_signal> &Signals, bool c
 		auto &signal{Signals.back()};
 		signal.file = standing.include.file;
 		signal.track = standing.track;
-		signal.facing = standing.track == nullptr ? 0 : standing.list % 3 == 2 ? 1 : standing.list % 3 == 1 ? -1 : 0;
+		if (standing.track == nullptr)
+		{
+			signal.facing = 0;
+		}
+		else if (standing.list % 3 == 2)
+		{
+			signal.facing = 1;
+		}
+		else if (standing.list % 3 == 1)
+		{
+			signal.facing = -1;
+		}
+		else
+		{
+			signal.facing = 0;
+		}
 		signal.read = standing.read;
 	}
 	return true;
