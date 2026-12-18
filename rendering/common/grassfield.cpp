@@ -40,13 +40,13 @@ float lod_share(float const Distance, float const Thinning, float const Fade, fl
 	return share * (1.f - t * t * (3.f - 2.f * t));
 }
 
-// what of the kinds of a chunk is the same in every tile: the table of the kinds (chunk_draw) and the shares of their blades
 // the blades of a kind on a square metre where it's painted thickest: gfx.grass.light gives the grasses more of them, the crops not
 float drawnDensity(gfx::grass_kind const &Kind)
 {
 	return (Global.gfx_grass_light && false == GrassKindIsCrop(Kind)) ? Kind.density * grassLightDensity : Kind.density;
 }
 
+// what of the kinds of a chunk is the same in every tile: the table of the kinds (chunk_draw) and the shares of their blades
 struct chunk_kinds
 {
 	std::array<glm::vec4, 4> base{};
