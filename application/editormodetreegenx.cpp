@@ -303,7 +303,8 @@ namespace
 // the trees of the data the sieve keeps, all the counties read; a tree of a sheet across a border, given by both, once. The ones
 // it doesn't keep are let go as they're read, not gathered first. A tree given twice goes to the sieve once, so its counts
 // count it once, as when the duplicates were taken out before the sieve
-std::vector<zielsko::tree> zielsko_trees(std::string const &Folder, std::function<bool(zielsko::tree const &)> const &Keep)
+template <typename Predicate>
+std::vector<zielsko::tree> zielsko_trees(std::string const &Folder, Predicate const &Keep)
 {
 	std::vector<zielsko::tree> data;
 	std::unordered_set<std::uint64_t> seen;
@@ -638,9 +639,8 @@ void editor_mode::treegenx_plant()
 	step.joined = removed > 0;
 	auto number{number_of(treegenx_next_name())};
 	std::size_t missed{0};
-	for (std::size_t index = 0; index < candidates.size(); ++index)
+	for (auto const &candidate : candidates)
 	{
-		auto const &candidate{candidates[index]};
 		auto *model{treegenx_put(candidate.at, candidate.height, candidate.species, candidate.grown, std::format("{}{}", treegenx_prefix, number))};
 		if (model == nullptr)
 		{
