@@ -76,12 +76,6 @@ void driver_mode::drivermode_input::poll()
 		zmq->poll();
 	}
 #endif
-	/*
-	    input::command = (
-	        mouse.command() != user_command::none ?
-	            mouse.command() :
-	            keyboard.command() );
-	*/
 }
 
 bool driver_mode::drivermode_input::init()
@@ -485,7 +479,6 @@ void driver_mode::enter()
 		Error("Bad scenario: failed to locate player train, \"" + Global.local_start_vehicle + "\"");
 	}
 
-	// if (!Global.bMultiplayer) //na razie włączone
 	{ // eventy aktywowane z klawiatury tylko dla jednego użytkownika
 		KeyEvents[0] = simulation::Events.FindEvent("keyctrl00");
 		KeyEvents[1] = simulation::Events.FindEvent("keyctrl01");
@@ -633,32 +626,10 @@ void driver_mode::update_simulation(double const deltatime)
 	// fixed step, simulation time based updates
 	//  m_primaryupdateaccumulator += dt; // unused for the time being
 	m_secondaryupdateaccumulator += deltatime;
-	/*
-	    // NOTE: until we have no physics state interpolation during render, we need to rely on the old code,
-	    // as doing fixed step calculations but flexible step render results in ugly mini jitter
-	    // core routines (physics)
-	    int updatecount = 0;
-	    while( ( m_primaryupdateaccumulator >= m_primaryupdaterate )
-	         &&( updatecount < 20 ) ) {
-	        // no more than 20 updates per single pass, to keep physics from hogging up all run time
-	        Ground.Update( m_primaryupdaterate, 1 );
-	        ++updatecount;
-	        m_primaryupdateaccumulator -= m_primaryupdaterate;
-	    }
-	*/
 	int updatecount = 1;
 	if (deltatime > m_primaryupdaterate) // normalnie 0.01s
 	{
-		/*
-		        // NOTE: experimentally disabled physics update cap
-		        auto const iterations = std::ceil(dt / m_primaryupdaterate);
-		        updatecount = std::min( 20, static_cast<int>( iterations ) );
-		*/
 		updatecount = static_cast<int>(std::ceil(deltatime / m_primaryupdaterate));
-		/*
-		        // NOTE: changing dt wrecks things further down the code. re-acquire proper value later or cleanup here
-		        dt = dt / iterations; // Ra: fizykę lepiej by było przeliczać ze stałym krokiem
-		*/
 	}
 	auto const stepdeltatime{deltatime / updatecount};
 	// NOTE: updates are limited to 20, but dt is distributed over potentially many more iterations
