@@ -941,8 +941,9 @@ files of an older major version of the format, so `.scn` still ships in the pack
   the scenario, and a package block `SHRD` with the key. Then the temporary file is renamed to `scenery/shapes/<key>.shapes.eu07`
   (`.heights.eu07`). The same key stands for the same bytes, so a file another game put in place first, or holds open, is kept,
   and two compiles of scenarios of one map may run at once. The index goes in before the rename, and a compile then removes the
-  shared files that no index of the folder names, of any build, and the temporary files over an hour old: what a write cut short
-  left. A file of the folder that can't be opened at that moment (being replaced) keeps them all. A load opens the index, and
+  shared files that no index of the folder names, of any build, and the temporary files: what a write cut short left, both only
+  once over an hour old. A younger shared file may be one another compile has just put in place, its index written after the
+  indexes were listed, so it stays; a kept file is touched as a renamed one is. A file of the folder that can't be opened at that moment (being replaced) keeps them all. A load opens the index, and
   when it is of this build and of the logic cache, reads the shared file, checked by its key; a whole file, as written before,
   is still read as it was, and an index of another build or other sources is refused as a whole file is. The editor's re-stamp
   after a save (E2) gives the new source hash to the index only; a shared file holds its key, so the re-stamp refuses it as

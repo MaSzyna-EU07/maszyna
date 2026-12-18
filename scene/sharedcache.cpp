@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <array>
 #include <charconv>
+#include <chrono>
 #include <cstddef>
 #include <exception>
 #include <format>
@@ -161,6 +162,35 @@ bool listIndexes( std::filesystem::path const &root, std::set<std::string, std::
     return false == static_cast<bool>( error );
 }
 
+// whether the shared file of the key is in place: of the build, its key as its source hash
+bool inPlace( std::filesystem::path const &shared, std::uint64_t const engine, std::uint64_t const key ) {
+
+    auto const there { headerOf( shared ) };
+    return there.has_value() && ( there->engine_hash == engine ) && ( there->source_hash == key );
+}
+
+// puts the temporary file in place as the shared one. the same key stands for the same bytes, so one another game put in place first
+// is kept rather than replaced, which Windows refuses while another game reads the file, and is made young as one put in place, for
+// RemoveUnlisted(). a few tries, as a file being replaced by another game can't be opened for a moment. returns: the error of the
+// last try, none when it's in place
+std::error_code place( std::filesystem::path const &temporary, std::filesystem::path const &shared, std::uint64_t const engine, std::uint64_t const key ) {
+
+    constexpr int attempts { 5 };
+    std::error_code error;
+    for( int attempt = 0; attempt < attempts; ++attempt ) {
+        if( attempt > 0 ) { std::this_thread::sleep_for( std::chrono::milliseconds { 10 } ); }
+        if( inPlace( shared, engine, key ) ) {
+            std::error_code ignored;
+            std::filesystem::remove( temporary, ignored );
+            std::filesystem::last_write_time( shared, std::filesystem::file_time_type::clock::now(), ignored );
+            return {};
+        }
+        std::filesystem::rename( temporary, shared, error );
+        if( false == static_cast<bool>( error ) ) { return {}; }
+    }
+    return error;
+}
+
 // the temporary file goes, and the reason of the failure is given back
 std::string fail( std::filesystem::path const &temporary, std::string reason ) {
 
@@ -230,16 +260,10 @@ std::string Write( std::string const &file, std::uint64_t const source, Writer c
         return fail( temporary, failure );
     }
     shared = SharedName( file, *key );
-    std::filesystem::rename( temporary, std::filesystem::path { shared }, error );
-    if( error ) {
+    if( auto const failure { place( temporary, std::filesystem::path { shared }, header->engine_hash, *key ) } ) {
         std::error_code ignored;
-        std::filesystem::remove( temporary, ignored );
-        // the same key, the same bytes: the one another game put in place, or holds open, will do
-        if( auto const there { headerOf( std::filesystem::path { shared } ) };
-            ( false == there.has_value() ) || ( there->engine_hash != header->engine_hash ) || ( there->source_hash != *key ) ) {
-            std::filesystem::remove( path, ignored );
-            return std::format( "can't replace file \"{}\": {}", shared, error.message() );
-        }
+        std::filesystem::remove( path, ignored );
+        return fail( temporary, std::format( "can't replace file \"{}\": {}", shared, failure.message() ) );
     }
     RemoveUnlisted( path.parent_path() );
     return {};
@@ -257,16 +281,12 @@ void RemoveUnlisted( std::filesystem::path const &folder ) {
     auto const now { std::filesystem::file_time_type::clock::now() };
     for( std::filesystem::directory_iterator entry { shared, error }, end; ( false == static_cast<bool>( error ) ) && ( entry != end ); entry.increment( error ) ) {
         auto const name { entry->path().filename().string() };
+        if( ( false == ( sharedFileName( name ) || name.ends_with( ".tmp" ) ) ) || listed.contains( name ) ) { continue; }
+        // a temporary file another game is writing now is younger, and so is a shared file another game has just put in place, whose
+        // index was written after the indexes were listed above
         std::error_code ignored;
-        if( sharedFileName( name ) ) {
-            if( false == listed.contains( name ) ) {
-                std::filesystem::remove( entry->path(), ignored );
-            }
-            continue;
-        }
-        // a temporary file another game is writing now is younger
         if( auto const written { std::filesystem::last_write_time( entry->path(), ignored ) };
-            name.ends_with( ".tmp" ) && ( false == static_cast<bool>( ignored ) ) && ( now - written > staleTemporary ) ) {
+            ( false == static_cast<bool>( ignored ) ) && ( now - written > staleAge ) ) {
             std::filesystem::remove( entry->path(), ignored );
         }
     }

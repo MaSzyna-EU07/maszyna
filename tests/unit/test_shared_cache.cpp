@@ -67,6 +67,11 @@ std::vector<std::string> sharedFiles( test::scratch_folder const &folder ) {
     return names;
 }
 
+// the file made older than a removal of the files no index names spares
+void age( std::string const &file ) {
+    std::filesystem::last_write_time( std::filesystem::path { file }, std::filesystem::file_time_type::clock::now() - 2 * shared_cache::staleAge );
+}
+
 // whether the cache of the scenario opens as current for the source and holds the shape of the variant
 bool holds( std::string const &file, std::uint64_t const source, std::uint32_t const variant ) {
     shape_blocks::Reader reader;
@@ -139,7 +144,8 @@ TEST_CASE( "shared cache: two scenarios which make the same cache share one file
     CHECK( sharedFiles( folder ).size() == 2 );
     CHECK( holds( fileA, sourceA, 3 ) );
     CHECK( holds( fileB, sourceB, 4 ) );
-    // and once no index names the first one, it goes
+    // and once no index names the first one, it goes, being older than one another game may have just put in place
+    age( sharedA );
     std::string same;
     REQUIRE( shared_cache::Write( fileA, sourceA, shapes( 4 ), same ).empty() );
     CHECK( same == changed );
@@ -162,7 +168,7 @@ TEST_CASE( "shared cache: scenarios written at once each write their own tempora
         }
     }
     for( std::size_t index = 0; index < failures.size(); ++index ) {
-        CHECK( failures[ index ].empty() );
+        CHECK_MESSAGE( failures[ index ].empty(), failures[ index ] );
         CHECK( holds( folder.path( std::format( "s{}.shapes.eu07", index ) ), sourceA + index, index == 5 ? 7u : 3u ) );
     }
     CHECK( sharedFiles( folder ).size() == 2 );
@@ -175,14 +181,17 @@ TEST_CASE( "shared cache: scenarios written at once each write their own tempora
     CHECK( holds( folder.path( "s0.shapes.eu07" ), sourceA, 3 ) );
 }
 
-TEST_CASE( "shared cache: the temporary files left by a write cut short go once they're old, and the shared files of any build an index names stay" ) {
+TEST_CASE( "shared cache: the temporary files left by a write cut short and the shared files no index names go once they're old, and the shared files of any build an index names stay" ) {
     test::scratch_folder folder { "shared_cache_remove" };
     std::string shared;
     REQUIRE( shared_cache::Write( folder.path( "a.shapes.eu07" ), sourceA, shapes( 3 ), shared ).empty() );
     auto const old { folder.write( "shapes/00000000000000aa.tmp", "cut short" ) };
     auto const young { folder.write( "shapes/00000000000000bb.tmp", "being written" ) };
     auto const orphan { folder.write( "shapes/00000000000000cc.shapes.eu07", "named by none" ) };
-    std::filesystem::last_write_time( std::filesystem::path { old }, std::filesystem::file_time_type::clock::now() - std::chrono::hours { 2 } );
+    // put in place just now by another game, whose index was written after this removal listed the indexes
+    auto const placed { folder.write( "shapes/00000000000000ee.shapes.eu07", "named by an index written meanwhile" ) };
+    age( old );
+    age( orphan );
     // an index in a folder below, of another build, names the file still
     world_cache::file_contents index;
     index.header = header( shared );
@@ -201,6 +210,7 @@ TEST_CASE( "shared cache: the temporary files left by a write cut short go once 
     CHECK_FALSE( std::filesystem::exists( old ) );
     CHECK( std::filesystem::exists( young ) );
     CHECK_FALSE( std::filesystem::exists( orphan ) );
+    CHECK( std::filesystem::exists( placed ) );
     CHECK( std::filesystem::exists( named ) );
     CHECK( std::filesystem::exists( shared ) );
 }

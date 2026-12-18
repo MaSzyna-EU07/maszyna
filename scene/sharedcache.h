@@ -33,8 +33,9 @@ namespace scene::shared_cache {
 inline constexpr std::uint32_t sharedTag { world_cache::four_cc( 'S', 'H', 'R', 'D' ) };
 // the folder of the shared files, next to the files of the scenarios
 inline constexpr std::string_view sharedFolder { "shapes" };
-// a temporary file of the folder older than this is what a write cut short left, and goes
-inline constexpr std::chrono::hours staleTemporary { 1 };
+// a temporary file of the folder older than this is what a write cut short left, and goes. a shared file younger than this, which no
+// index names, may be one another game has just put in place after its index, written after the indexes were listed, so it stays
+inline constexpr std::chrono::hours staleAge { 1 };
 
 // the shared file of the key for the file of a scenario: in the folder of the shared files next to it, the key in 16 hexadecimal digits
 // and the last two extensions of the file of the scenario (.shapes.eu07 or .heights.eu07)
@@ -60,7 +61,7 @@ using Writer = std::function<void( std::ostream & )>;
 std::string Write( std::string const &file, std::uint64_t source, Writer const &writer, std::string &shared );
 
 // removes the shared files of the folder of the shared files in the folder which no index in the folder or below it names, of any
-// build, and the temporary files older than staleTemporary. a folder that can't be read through keeps them all
+// build, and the temporary files, both once older than staleAge. a folder that can't be read through keeps them all
 void RemoveUnlisted( std::filesystem::path const &folder );
 
 } // namespace scene::shared_cache
