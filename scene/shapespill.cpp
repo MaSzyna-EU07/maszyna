@@ -133,7 +133,10 @@ MaterialsInBlockOrder( std::vector<Record> const &Records ) {
     // the lists of the block: the section's own (key -1), then each cell, opaque (2 * cell) before translucent (2 * cell + 1)
     std::map<std::int64_t, std::vector<material_handle>> lists;
     for( auto const &record : Records ) {
-        auto const key { record.cell == Record::sectionLevel ? std::int64_t { -1 } : 2 * std::int64_t { record.cell } + ( record.translucent ? 1 : 0 ) };
+        std::int64_t key { -1 };
+        if( record.cell != Record::sectionLevel ) {
+            key = 2 * std::int64_t { record.cell } + ( record.translucent ? 1 : 0 );
+        }
         lists[ key ].push_back( record.material );
     }
     std::vector<material_handle> materials;
