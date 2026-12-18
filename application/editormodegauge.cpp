@@ -467,7 +467,8 @@ bool edit_points(std::vector<gauge::profile::point> &Points)
 		{
 			auto const &next{Points[std::min<std::size_t>(i + 1, Points.size() - 1)]};
 			Points.insert(Points.begin() + i + 1, {0.5 * (point.half_width + next.half_width), 0.5 * (point.height + next.height)});
-			inserted = edited = true;
+			edited = true;
+			inserted = edited;
 		}
 		if (ImGui::IsItemHovered())
 			ImGui::SetTooltip("%s", STR_C("Insert a point after this one"));

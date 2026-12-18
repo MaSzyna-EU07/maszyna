@@ -1594,7 +1594,8 @@ bool editor_mode::lay_line(std::vector<glm::dvec3> const &Points, std::vector<la
 				back.end_direction = -entering;
 				back.end_curved = false;
 				back.end_held = false;
-				back.start_reserve = back.end_reserve = 0.0;
+				back.end_reserve = 0.0;
+				back.start_reserve = back.end_reserve;
 				std::vector<glm::dvec2> points{fitted_points.rbegin(), fitted_points.rend()};
 				points.push_back(plan_of(entry));
 				if (auto const fit{traced_stretch(back, points, tool.radii, tool.straights_between, true, &exact, true)}; fit.has_value() && fit->valid && false == fit->vertices.empty())

@@ -587,7 +587,8 @@ bool ui_layer::init(GLFWwindow *Window)
 
 	if (!font_default && !font_mono)
 	{
-		font_default = font_mono = m_imguiio->Fonts->AddFontDefault();
+		font_mono = m_imguiio->Fonts->AddFontDefault();
+		font_default = font_mono;
 		font_default->Scale = rasterScale; // the built-in font has a fixed size of 13 px: shown at that size through the global scale
 	}
 	else if (!font_default)

@@ -66,7 +66,8 @@ void wrapped_disabled(std::string const &Text)
 
 void bounds(std::vector<glm::dvec2> const &Points, glm::dvec2 &Low, glm::dvec2 &High)
 {
-	Low = High = Points.front();
+	High = Points.front();
+	Low = High;
 	for (auto const &point : Points)
 	{
 		Low = glm::min(Low, point);
