@@ -619,6 +619,7 @@ struct package
 	std::size_t passed{0};
 	std::size_t added{0};
 	bool all_come{false};
+	std::size_t damaged{0}; // sheets which couldn't be unpacked: the package is read again for them
 
 	// the trees of a sheet of the package, unless it's been read before
 	void take(zip_entry const &Entry)
@@ -627,8 +628,13 @@ struct package
 			return;
 		++passed;
 		auto const sheet{sheet_of_file(Entry.name)};
-		if (cache.sheets.contains(sheet) || false == read(Entry))
+		if (cache.sheets.contains(sheet))
 			return;
+		if (false == read(Entry))
+		{
+			++damaged;
+			return;
+		}
 		cache.sheets.insert(sheet);
 		sheets.erase(sheet);
 		if (false == whole && sheets.empty())
@@ -667,7 +673,9 @@ bool zip_trees(std::uint8_t const *Data, std::size_t const Size, county_cache &C
 	zip_stream zip{[&reading](zip_entry const &Entry) { reading.take(Entry); }};
 	auto const read{zip.feed(Data, Size)};
 	Error = zip.error();
-	return read;
+	if (read && reading.damaged > 0)
+		Error = std::format("{} sheets can't be unpacked", reading.damaged);
+	return read && reading.damaged == 0;
 }
 
 void harvest::run(std::string Folder, std::vector<probe> Probes, bool const Whole)
@@ -829,8 +837,14 @@ void harvest::read_package(job &Job, county const &County)
 	    },
 	    length, error, Job.stopped)};
 	Job.before += County.size;
-	if (ok)
+	if (ok && reading.damaged == 0)
 		cache.complete = true;
+	else if (ok)
+	{
+		// the county isn't marked complete: the next run asks for the package again
+		++Job.unfinished;
+		WriteLog(std::format("ZIELSKO: county {} read to the end, but {} sheets of it can't be unpacked", teryt, reading.damaged));
+	}
 	else if (false == reading.all_come)
 	{
 		++Job.unfinished;

@@ -166,13 +166,17 @@ TEST_CASE("zielsko: the trees of a deflated sheet of a package are read, and a b
 	CHECK(cache.trees[0].height == doctest::Approx(12.5f));
 	CHECK(cache.trees[1].east == doctest::Approx(600010.0));
 	CHECK(cache.trees[1].height == doctest::Approx(8.0f));
-	// a stream cut short, and one that unpacks to more than its header declares: the sheet isn't taken, nothing is added
-	auto cut{packed};
-	std::fill(cut.begin() + 40, cut.end(), std::uint8_t{0xff});
-	for (auto const &broken : {zipEntry(name, cut, cut.size(), unpacked, 0, 8), zipEntry(name, packed, packed.size(), unpacked - 1, 0, 8)})
+	// a stream cut short, a corrupted one, and one that unpacks to more than its header declares: the sheet isn't taken, nothing
+	// is added, and the package doesn't count as read whole
+	std::vector<std::uint8_t> const cut(packed.begin(), packed.begin() + 40);
+	auto corrupted{packed};
+	std::fill(corrupted.begin() + 40, corrupted.end(), std::uint8_t{0xff});
+	for (auto const &broken : {zipEntry(name, cut, static_cast<std::uint32_t>(cut.size()), unpacked, 0, 8), zipEntry(name, corrupted, corrupted.size(), unpacked, 0, 8),
+	                           zipEntry(name, packed, packed.size(), unpacked - 1, 0, 8)})
 	{
 		zielsko::county_cache none;
-		CHECK(zielsko::zip_trees(broken.data(), broken.size(), none, error));
+		CHECK_FALSE(zielsko::zip_trees(broken.data(), broken.size(), none, error));
+		CHECK(error == "1 sheets can't be unpacked");
 		CHECK(none.sheets.empty());
 		CHECK(none.trees.empty());
 	}
