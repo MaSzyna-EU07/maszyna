@@ -14,16 +14,22 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/renderer.h"
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
+#include "utilities/parser.h"
 #include "utilities/utilities.h"
+#include "world/trees/treeclassic.h"
+#include "world/trees/treeexport.h"
 #include "world/trees/treemodels.h"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <filesystem>
 #include <format>
 #include <fstream>
 #include <functional>
 #include <optional>
+#include <set>
+#include <thread>
 #include <unordered_set>
 #include <vector>
 
@@ -56,6 +62,9 @@ struct SessionState
 	std::unordered_set<std::string, NameHash, std::equal_to<>> toldProfiles;
 	// the variants left without a model because the game isn't to make any (treegenx.generate no): told of once
 	std::size_t ungenerated{0};
+	// the scenery being loaded (Loading()), whose trees are made all at once when the first of them has to be made
+	std::string scenery;
+	bool grownAhead{false};
 };
 
 SessionState &state()
@@ -113,6 +122,133 @@ bool can_write(std::filesystem::path const &Folder)
 	return true;
 }
 
+// a model of a variant made ahead (growAhead()), as it went
+struct Growth
+{
+	trees::variant variant;
+	std::string path; // of the text model, without the extension
+	std::string error;
+	std::vector<std::string> warnings;
+	double seconds{0.0};
+	bool written{false};
+};
+
+// the variants the scenery names whose models aren't in Folder yet: its text read through once, the classic trees as
+// treegenx.classic turns them, with no node made of it
+std::vector<Growth> missingVariants(std::string const &Scenery, std::string const &Folder)
+{
+	cParser parser{Scenery, cParser::buffer_FILE, Global.asCurrentSceneryPath, Global.bLoadTraction};
+	if (Global.treegenx_classic)
+		parser.rewriteIncludes([](std::string const &File, std::vector<std::string> const &Parameters) { return trees::classic_tree_text(File, Parameters, trees::pool_settings{}); });
+	std::set<std::string, std::less<>> seen;
+	std::vector<Growth> missing;
+	// to the first empty token, as the load reads it: a file which can't be read gives none
+	for (auto token{parser.getToken<std::string>()}; false == token.empty(); token = parser.getToken<std::string>())
+	{
+		if (false == trees::is_tree(token))
+			continue;
+		auto const variant{trees::parse_variant(token)};
+		if ((false == variant.has_value()) || (false == seen.insert(variant->name()).second))
+			continue;
+		auto const path{Folder + variant->name()};
+		if (FileCased(path + ".e3d").empty() && FileCased(path + ".t3d").empty())
+			missing.push_back(Growth{*variant, path});
+	}
+	return missing;
+}
+
+// the jobs of growAhead() taken one by one by a thread, till there are none left
+void growJobs(std::vector<Growth> &Jobs, std::atomic<std::size_t> &Next, trees::MadeAs const &Made)
+{
+	for (auto index{Next++}; index < Jobs.size(); index = Next++)
+	{
+		auto &job{Jobs[index]};
+		auto const start{std::chrono::steady_clock::now()};
+		try
+		{
+			job.written = trees::write_variant(job.variant, Made, profiles_folder, job.path + ".t3d", job.error, &job.warnings);
+		}
+		catch (std::exception const &fault)
+		{
+			job.error = fault.what();
+		}
+		job.seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+	}
+}
+
+// the textures of the species of the jobs, made here one species at a time: the variants of a species share them, and the threads
+// of growAhead() then only find them there
+void writeTexturesOf(std::vector<Growth> const &Jobs, trees::MadeAs const &Made, std::string const &Folder)
+{
+	std::error_code ignored;
+	std::filesystem::create_directories(Folder, ignored);
+	std::set<std::string, std::less<>> species;
+	for (auto const &job : Jobs)
+	{
+		if (false == species.insert(job.variant.species).second)
+			continue;
+		// a species which can't be read, or textures which can't be written: its jobs fail and are made, and told of, as before
+		std::string error;
+		if (auto const profile{trees::species_named(job.variant.species, profiles_folder)}; profile.has_value())
+			trees::write_textures(*profile, Made.time, Folder, error, Made.detailed);
+	}
+}
+
+// the models of the variants the scenery names, made at once on all the processors when the first of them has to be made: the load
+// waits for them all, but for a fraction of the time it would wait for them one by one. a model which isn't made here is made, or
+// told of, by make() as before, so the trees are the same either way
+void growAhead(SessionState &Kept)
+{
+	if (Kept.scenery.empty())
+		return;
+	auto const start{std::chrono::steady_clock::now()};
+	auto const made{Kept.models.Made()};
+	auto const folder{std::string{paths::models} + trees::made_folder(made.time, made.share, made.detailed)};
+	std::vector<Growth> jobs;
+	{
+		// read on a thread of its own, where no recording of the logic cache is lent to the includes it opens (cParser), and
+		// what the load logs of its files isn't logged twice. the terrain left out for the binary one is counted by the load
+		auto const skipped{Global.file_binary_terrain_skipped};
+		std::jthread reader{[&jobs, &Kept, &folder] {
+			SetLogMuted(true);
+			try
+			{
+				jobs = missingVariants(Kept.scenery, folder);
+			}
+			catch (std::exception const &)
+			{
+				// what the load can't read it tells of itself; the trees are then made one by one as they come
+				jobs.clear();
+			}
+		}};
+		reader.join();
+		Global.file_binary_terrain_skipped = skipped;
+	}
+	if (jobs.empty())
+		return;
+	writeTexturesOf(jobs, made, folder);
+	auto const threads{std::clamp<std::size_t>(std::thread::hardware_concurrency(), 1, jobs.size())};
+	{
+		std::atomic<std::size_t> next{0};
+		std::vector<std::jthread> workers;
+		for (std::size_t thread = 0; thread < threads; ++thread)
+			workers.emplace_back([&jobs, &next, &made] { growJobs(jobs, next, made); });
+	}
+	auto written{0};
+	for (auto const &job : jobs)
+	{
+		if ((false == job.warnings.empty()) && Kept.toldProfiles.insert(job.variant.species).second)
+			for (auto const &warning : job.warnings)
+				ErrorLog("TreeGenX: " + warning, logtype::model);
+		if (false == job.written)
+			continue;
+		++written;
+		WriteLog(std::format("TreeGenX: made the model of {} for the {} in {:.2f} s", job.variant.name(), trees::season_name(made.time), job.seconds), logtype::model);
+	}
+	auto const took{std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count()};
+	WriteLog(std::format("TreeGenX: made {} models of the scenery's trees on {} threads in {:.2f} s", written, threads, took), logtype::model);
+}
+
 // the model of a variant where it isn't there yet (trees::session_models::maker): called once a variant and scenery
 bool make(trees::variant const &Variant, std::string const &Made, std::string &Error)
 {
@@ -146,6 +282,13 @@ bool make(trees::variant const &Variant, std::string const &Made, std::string &E
 	{
 		Error = std::format("the folder {} can't be written to", std::filesystem::path{path}.parent_path().generic_string());
 		return false;
+	}
+	if (false == kept.grownAhead)
+	{
+		kept.grownAhead = true;
+		growAhead(kept);
+		if (false == FileCased(path + ".t3d").empty())
+			return true;
 	}
 	auto const start{std::chrono::steady_clock::now()};
 	std::vector<std::string> warnings;
@@ -248,6 +391,13 @@ void reset()
 	kept.unwritten = 0;
 	kept.ungenerated = 0;
 	kept.toldProfiles.clear();
+	kept.scenery.clear();
+	kept.grownAhead = false;
+}
+
+void Loading(std::string const &Scenery)
+{
+	state().scenery = Scenery;
 }
 
 } // namespace treegenx

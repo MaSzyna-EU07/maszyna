@@ -204,9 +204,20 @@ void LogService()
 }
 
 
+namespace
+{
+// set on a thread which reads again what was logged once already (SetLogMuted())
+thread_local bool logMuted{false};
+} // namespace
+
+void SetLogMuted(bool const Muted)
+{
+	logMuted = Muted;
+}
+
 bool ShouldSkipLog(std::string_view str, logtype type)
 {
-	return str.empty() ||
+	return logMuted || str.empty() ||
 		   TestFlag(Global.DisabledLogTypes, static_cast<unsigned int>(type));
 }
 

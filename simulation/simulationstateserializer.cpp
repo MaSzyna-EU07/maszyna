@@ -1315,6 +1315,7 @@ state_serializer::deserialize_begin( std::string const &Scenariofile ) {
     catenary_arcing::clear();
     // the trees of TreeGenX the previous scenery asked for, and the time of the year they were made for
     treegenx::reset();
+    treegenx::Loading( Scenariofile );
 
     // TODO: move initialization to separate routine so we can reuse it
     SafeDelete( Region );
@@ -2257,6 +2258,8 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
 
     scene::Groups.close();
     scene::Layers.close();
+    // the trees planted from here on (the editor) are made one by one
+    treegenx::Loading( {} );
     // the free camera of a scenery which sets none starts at the zero of the scenery: at 0, 0, 0 of the world on the plane, as always,
     // and at the zero placed on the body otherwise, not at the middle of the body
     if( world_geometry::current_scenery_placement() != nullptr && Global.FreeCameraInit[ 0 ] == glm::dvec3 { 0.0 } ) {
