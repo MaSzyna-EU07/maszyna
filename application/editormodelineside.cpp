@@ -284,76 +284,123 @@ std::vector<editor_mode::standing_template> editor_mode::standing_templates(std:
 	return result;
 }
 
-scene::layer_handle editor_mode::output_layer(std::string const &Part)
+namespace
 {
-	if (scene::Layers.empty())
-		return null_handle;
-	auto stem{scene::Layers.layer(scene::layer_handle{1}).name};
-	if (auto const slash{stem.find_last_of("/\\")}; slash != std::string::npos)
-		stem.erase(0, slash + 1);
-	if (auto const dot{stem.rfind('.')}; dot != std::string::npos)
-		stem.erase(dot);
-	stem.erase(0, stem.find_first_not_of('$'));
-	if (stem.empty())
-		stem = "scenery";
+
+// the search for the layer which takes the part made by the editor: one step of it per member, the steps in the order of the file
+struct output_layer_search
+{
+	std::string const &Part;
+	std::string stem;
 	std::string reason;
-	auto const take = [&](scene::layer_handle const Layer) {
+	// the first line of the files made here, which tells them from the files of the scenery named alike
+	std::string header;
+
+	explicit output_layer_search(std::string const &Part_) : Part(Part_)
+	{
+		stem = scene::Layers.layer(scene::layer_handle{1}).name;
+		if (auto const slash{stem.find_last_of("/\\")}; slash != std::string::npos)
+			stem.erase(0, slash + 1);
+		if (auto const dot{stem.rfind('.')}; dot != std::string::npos)
+			stem.erase(dot);
+		stem.erase(0, stem.find_first_not_of('$'));
+		if (stem.empty())
+			stem = "scenery";
+		header = "// scenery layer created in the editor for its " + Part + " part";
+	}
+
+	bool take(scene::layer_handle const Layer)
+	{
 		if (Layer == null_handle || false == scene::Layers.accepts(Layer, &reason))
 			return false;
 		scene::Layers.visible(Layer, true);
 		scene::Layers.locked(Layer, false);
 		return true;
-	};
-	// the first line of the files made here, which tells them from the files of the scenery named alike
-	auto const header{"// scenery layer created in the editor for its " + Part + " part"};
-	auto const headed = [&](std::string const &Name) {
+	}
+
+	bool headed(std::string const &Name) const
+	{
 		std::ifstream input{Global.asCurrentSceneryPath + Name, std::ios_base::binary};
 		std::string first;
 		std::getline(input, first);
 		if (false == first.empty() && first.back() == '\r')
 			first.pop_back();
 		return first == header;
-	};
+	}
+
 	// the layer included which the test takes, by its name in lower case and its name as given, if it can take more. returns:
 	// null_handle if none
-	auto const included = [&](auto const &Named) -> scene::layer_handle {
+	template <typename Test> scene::layer_handle included(Test const &Named)
+	{
 		for (std::size_t index = 1; index <= scene::Layers.size(); ++index)
 			if (auto const &existing{scene::Layers.layer(static_cast<scene::layer_handle>(index))}; false == existing.dead && false == existing.removed && Named(ToLower(existing.name), existing.name))
 				if (auto const layer{scene::Layers.resolve(static_cast<scene::layer_handle>(index))}; take(layer))
 					return layer;
 		return null_handle;
-	};
-	auto const name_of = [&](int const Attempt) { return ToLower(stem + "_" + Part + (Attempt > 1 ? std::to_string(Attempt) : std::string{}) + ".scm"); };
-	for (int attempt = 1; attempt <= 9; ++attempt)
-		if (auto const layer{included([&](std::string const &Name, std::string const &) { return Name == name_of(attempt); })}; layer != null_handle)
-			return layer;
+	}
+
+	std::string name_of(int const Attempt) const { return ToLower(stem + "_" + Part + (Attempt > 1 ? std::to_string(Attempt) : std::string{}) + ".scm"); }
+
+	scene::layer_handle by_name()
+	{
+		for (int attempt = 1; attempt <= 9; ++attempt)
+			if (auto const layer{included([&](std::string const &Name, std::string const &) { return Name == name_of(attempt); })}; layer != null_handle)
+				return layer;
+		return null_handle;
+	}
+
 	// the one made here for the scenery saved under another name before, the file it was copied from: what the part made stays
 	// in one file. a file of the scenery of a name alike, without the first line written here, is left as it is
-	auto const part{"_" + ToLower(Part)};
-	if (auto const layer{included([&](std::string const &Name, std::string const &Given) {
-		    if (false == Name.ends_with(".scm"))
-			    return false;
-		    auto base{Name.substr(0, Name.size() - 4)};
-		    if (false == base.empty() && std::isdigit(static_cast<unsigned char>(base.back())))
-			    base.pop_back();
-		    return base.size() > part.size() && base.ends_with(part) && headed(Given);
-	    })};
-	    layer != null_handle)
-		return layer;
-	// a file of that name the scenery doesn't include, or one which can't take more, gives way to the next number
-	for (int attempt = 1; attempt <= 9; ++attempt)
+	scene::layer_handle by_copy()
 	{
-		auto const name{name_of(attempt)};
-		auto known{false};
-		for (std::size_t index = 1; index <= scene::Layers.size() && false == known; ++index)
-			if (auto const &existing{scene::Layers.layer(static_cast<scene::layer_handle>(index))}; false == existing.dead && false == existing.removed && ToLower(existing.name) == name)
-				known = true;
-		if (known)
-			continue;
-		if (auto const layer{scene::Layers.create(name, scene::layer_handle{1}, reason, false, header)}; take(layer))
-			return layer;
+		auto const part{"_" + ToLower(Part)};
+		return included([&](std::string const &Name, std::string const &Given) {
+			if (false == Name.ends_with(".scm"))
+				return false;
+			auto base{Name.substr(0, Name.size() - 4)};
+			if (false == base.empty() && std::isdigit(static_cast<unsigned char>(base.back())))
+				base.pop_back();
+			return base.size() > part.size() && base.ends_with(part) && headed(Given);
+		});
 	}
-	WriteLog("Editor: no layer for " + Part + ", the active one takes it: " + reason, logtype::generic);
+
+	static bool known(std::string const &Name)
+	{
+		for (std::size_t index = 1; index <= scene::Layers.size(); ++index)
+			if (auto const &existing{scene::Layers.layer(static_cast<scene::layer_handle>(index))}; false == existing.dead && false == existing.removed && ToLower(existing.name) == Name)
+				return true;
+		return false;
+	}
+
+	// a file of that name the scenery doesn't include, or one which can't take more, gives way to the next number
+	scene::layer_handle created()
+	{
+		for (int attempt = 1; attempt <= 9; ++attempt)
+		{
+			auto const name{name_of(attempt)};
+			if (known(name))
+				continue;
+			if (auto const layer{scene::Layers.create(name, scene::layer_handle{1}, reason, false, header)}; take(layer))
+				return layer;
+		}
+		return null_handle;
+	}
+};
+
+} // namespace
+
+scene::layer_handle editor_mode::output_layer(std::string const &Part)
+{
+	if (scene::Layers.empty())
+		return null_handle;
+	output_layer_search search{Part};
+	if (auto const layer{search.by_name()}; layer != null_handle)
+		return layer;
+	if (auto const layer{search.by_copy()}; layer != null_handle)
+		return layer;
+	if (auto const layer{search.created()}; layer != null_handle)
+		return layer;
+	WriteLog("Editor: no layer for " + Part + ", the active one takes it: " + search.reason, logtype::generic);
 	return null_handle;
 }
 
@@ -887,39 +934,34 @@ void hekto_tool::draw_overlay() const
 	}
 }
 
-void fouling_tool::fouling_update()
+// the switches the tool looks at: the selected one, or those around the camera or all of them. false (with the error set) if none can be picked
+bool fouling_tool::fouling_switches(TTrack *const Selected, std::vector<TTrack *> &Switches)
 {
 	auto &tool{m_fouling};
-	auto *selected{m_selection.selected_track()};
-	if (tool.scope == 0 && selected != tool.selected)
-		tool.dirty = true;
-	if (false == tool.dirty && tool.history == m_history.history_revision())
-		return;
-	tool.dirty = false;
-	tool.history = m_history.history_revision();
-	tool.selected = selected;
-	tool.points.clear();
-	tool.found.clear();
-	tool.error.clear();
-	std::vector<TTrack *> switches;
 	glm::dvec3 const camera{Global.pCamera.Pos};
 	if (tool.scope == 0)
 	{
-		if (selected == nullptr || selected->eType != tt_Switch)
+		if (Selected == nullptr || Selected->eType != tt_Switch)
 		{
 			tool.error = STR_C("Select a switch, or check around the camera");
-			return;
+			return false;
 		}
-		switches.push_back(selected);
+		Switches.push_back(Selected);
 	}
 	else
 	{
 		for (auto *track : simulation::Paths.sequence())
 			if (track != nullptr && track->eType == tt_Switch && false == track->m_editorremoved && (track->iCategoryFlag & 15) == kRailCategory && track->m_paths.size() >= 2 &&
 			    (tool.scope == 2 || glm::distance(track->location(), camera) <= tool.reach))
-				switches.push_back(track);
+				Switches.push_back(track);
 	}
-	for (auto *track : switches)
+	return true;
+}
+
+void fouling_tool::fouling_points_of(std::vector<TTrack *> const &Switches)
+{
+	auto &tool{m_fouling};
+	for (auto *track : Switches)
 	{
 		if (track->m_paths.size() < 2 || false == editor_track::is_supported(*track))
 			continue;
@@ -934,21 +976,37 @@ void fouling_tool::fouling_update()
 		point.yaw = std::fmod(heading_of(found.back) + tool.turn, 360.0);
 		tool.points.push_back(point);
 	}
-	// markers standing: each goes to the nearest fouling point, the others are left alone
+}
+
+// the index of the fouling point nearest to the place, -1 if none, and how far it is
+static int nearest_fouling_point(std::vector<glm::dvec3> const &Positions, glm::dvec3 const &Location, double &Best)
+{
+	int nearest{-1};
+	Best = std::numeric_limits<double>::max();
+	for (int i = 0; i < static_cast<int>(Positions.size()); ++i)
+	{
+		auto const distance{plan_distance(Location, Positions[i])};
+		if (distance < Best)
+		{
+			Best = distance;
+			nearest = i;
+		}
+	}
+	return nearest;
+}
+
+// markers standing: each goes to the nearest fouling point, the others are left alone
+void fouling_tool::fouling_match_markers()
+{
+	auto &tool{m_fouling};
 	auto const markers{m_templates.standing_templates([](std::string const &File) { return File.find("w17") != std::string::npos || File.find("ukres") != std::string::npos; })};
+	std::vector<glm::dvec3> positions;
+	for (auto const &fouling : tool.points)
+		positions.push_back(fouling.position);
 	for (auto const &marker : markers)
 	{
-		int nearest{-1};
-		double best{std::numeric_limits<double>::max()};
-		for (int i = 0; i < static_cast<int>(tool.points.size()); ++i)
-		{
-			auto const distance{plan_distance(marker.location, tool.points[i].position)};
-			if (distance < best)
-			{
-				best = distance;
-				nearest = i;
-			}
-		}
+		double best;
+		auto const nearest{nearest_fouling_point(positions, marker.location, best)};
 		if (nearest < 0 || best > 40.0)
 			continue;
 		auto &point{tool.points[nearest]};
@@ -968,6 +1026,27 @@ void fouling_tool::fouling_update()
 			tool.found.push_back(found);
 		}
 	}
+}
+
+void fouling_tool::fouling_update()
+{
+	auto &tool{m_fouling};
+	auto *selected{m_selection.selected_track()};
+	if (tool.scope == 0 && selected != tool.selected)
+		tool.dirty = true;
+	if (false == tool.dirty && tool.history == m_history.history_revision())
+		return;
+	tool.dirty = false;
+	tool.history = m_history.history_revision();
+	tool.selected = selected;
+	tool.points.clear();
+	tool.found.clear();
+	tool.error.clear();
+	std::vector<TTrack *> switches;
+	if (false == fouling_switches(selected, switches))
+		return;
+	fouling_points_of(switches);
+	fouling_match_markers();
 	auto const missing{std::ranges::count_if(tool.points, [](fouling_point const &Point) { return Point.standing < 0; })};
 	auto const wrong{std::ranges::count_if(tool.found, [](fouling_found const &Found) { return Found.wrong; })};
 	tool.status = format(STR_C("%zu switches, %zu fouling points: %d without a marker, %d markers standing wrong"), switches.size(), tool.points.size(), static_cast<int>(missing), static_cast<int>(wrong));

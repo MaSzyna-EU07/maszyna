@@ -153,4 +153,7 @@ class fouling_tool final : public editor_tool
 	};
 	fouling_state m_fouling;
 	void fouling_update();
+	bool fouling_switches(TTrack *Selected, std::vector<TTrack *> &Switches);
+	void fouling_points_of(std::vector<TTrack *> const &Switches);
+	void fouling_match_markers();
 };
