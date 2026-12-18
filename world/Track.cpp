@@ -1300,7 +1300,7 @@ bool TTrack::AssignForcedEvents(basic_event *NewEventPlus, basic_event *NewEvent
     return false;
 };
 
-void TTrack::QueueEvents( event_sequence const &Events, TDynamicObject const *Owner ) {
+void TTrack::QueueEvents( event_sequence const &Events, TDynamicObject const *Owner ) const {
 
     for( auto const &event : Events ) {
         if( event.second != nullptr ) {
@@ -1309,7 +1309,7 @@ void TTrack::QueueEvents( event_sequence const &Events, TDynamicObject const *Ow
     }
 }
 
-void TTrack::QueueEvents( event_sequence const &Events, TDynamicObject const *Owner, double const Delaylimit ) {
+void TTrack::QueueEvents( event_sequence const &Events, TDynamicObject const *Owner, double const Delaylimit ) const {
 
     for( auto const &event : Events ) {
         if( event.second != nullptr
@@ -1330,7 +1330,7 @@ bool TTrack::has_events() const {
         || bound( m_events0all ) || bound( m_events1all ) || bound( m_events2all );
 }
 
-std::string TTrack::RemoteIsolatedName()
+std::string TTrack::RemoteIsolatedName() const
 { // podaje nazwę odcinka izolowanego, jesli nie ma on jeszcze przypisanych zdarzeń
     for (const TIsolated *iso : Isolated)
         if (!iso->evBusy && !iso->evFree)
@@ -1427,7 +1427,7 @@ bool TTrack::RemoveDynamicObject(TDynamicObject *Dynamic)
     return result;
 }
 
-bool TTrack::InMovement()
+bool TTrack::InMovement() const
 { // tory animowane (zwrotnica, obrotnica) mają SwitchExtension
     if (SwitchExtension)
     {
@@ -2719,7 +2719,7 @@ void TTrack::RadioStop()
     }
 };
 
-double TTrack::WidthTotal()
+double TTrack::WidthTotal() const
 { // szerokość z poboczem
     if (iCategoryFlag & 2) // jesli droga
         if (fTexHeight1 >= 0.0) // i ma boki zagięte w dół (chodnik jest w górę)
@@ -3273,7 +3273,7 @@ void TTrack::VelocitySet(float v) {
     }
 };
 
-double TTrack::VelocityGet()
+double TTrack::VelocityGet() const
 { // pobranie dozwolonej prędkości podczas skanowania
     return iDamageFlag & 128 ? 0.0 : fVelocity; // tor uszkodzony = prędkość zerowa
 };
