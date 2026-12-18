@@ -26,15 +26,22 @@ CI = "ci-token"
 
 
 def package(crash_id: str, short_id: str = "MSZ-ABCDE-FGHJK", install: str = "install-1", extra: dict | None = None,
-            dump: bytes = b"MDMP" + bytes(60)) -> bytes:
+            dump: bytes = b"MDMP" + bytes(60), compression: int = zipfile.ZIP_STORED) -> bytes:
     buffer = io.BytesIO()
-    with zipfile.ZipFile(buffer, "w") as archive:
+    with zipfile.ZipFile(buffer, "w", compression) as archive:
         report = {"schema": "eu07.crash/1", "crash_id": crash_id, "short_id": short_id, "install_id": install}
         report.update(extra or {})
         archive.writestr("report.json", json.dumps(report))
         archive.writestr("crash.upload.dmp", dump)
         archive.writestr("log.txt", "a log\n")
     return buffer.getvalue()
+
+
+def damaged(body: bytes) -> bytes:
+    """The package with the deflate stream of its first entry overwritten: the directory still reads."""
+    info = zipfile.ZipFile(io.BytesIO(body)).infolist()[0]
+    start = info.header_offset + 30 + len(info.filename.encode()) + len(info.extra)
+    return body[:start] + b"\xff" * 8 + body[start + 8:]
 
 
 @unittest.skipUnless(shutil.which("openssl"), "openssl makes the test certificate")
@@ -187,6 +194,41 @@ class ServerTest(unittest.TestCase):
         note.write_text(json.dumps(data))
         self.assertEqual(self.store.remove_older_than(90), 1)
         self.assertEqual(self.request("GET", "/v1/reports/MSZ-ABCDE-FGHJK", token=MAINTAINER)[0], 404)
+
+    def test_packages_unpacking_large_or_damaged_are_refused(self) -> None:
+        # small packed: report.json past its own limit is refused before it is read whole, a damaged deflate stream with a 400
+        crash_id = str(uuid.uuid4())
+        cases = {
+            "large report.json": package(crash_id, extra={"padding": " " * (2 * 1024 * 1024)}, compression=zipfile.ZIP_DEFLATED),
+            "damaged entry": damaged(package(crash_id, compression=zipfile.ZIP_DEFLATED)),
+        }
+        for name, body in cases.items():
+            with self.subTest(name):
+                self.assertLess(len(body), 64 * 1024)
+                self.assertEqual(self.request("PUT", f"/v1/reports/{crash_id}", body)[0], 400)
+
+    def test_a_short_id_stays_with_the_first_report_naming_it(self) -> None:
+        first = str(uuid.uuid4())
+        second = str(uuid.uuid4())
+        self.assertEqual(self.request("PUT", f"/v1/reports/{first}", package(first))[0], 201)
+        self.assertEqual(self.request("PUT", f"/v1/reports/{second}", package(second))[0], 201)
+        status, data = self.request("GET", "/v1/reports/MSZ-ABCDE-FGHJK", token=MAINTAINER)
+        self.assertEqual((status, data), (200, package(first)))
+        # the retention of the second report leaves the short id of the first
+        note = next(path for path in (self.root / "reports").rglob("*.json") if path.stem == second)
+        data = json.loads(note.read_text())
+        data["received_unix"] -= 100 * 86400
+        note.write_text(json.dumps(data))
+        self.assertEqual(self.store.remove_older_than(90), 1)
+        self.assertEqual(self.request("GET", "/v1/reports/MSZ-ABCDE-FGHJK", token=MAINTAINER)[0], 200)
+
+    def test_a_note_that_cant_be_read_is_passed_over(self) -> None:
+        crash_id = str(uuid.uuid4())
+        self.request("PUT", f"/v1/reports/{crash_id}", package(crash_id))
+        month = next((self.root / "reports").iterdir())
+        (month / f"{uuid.uuid4()}.json").write_text("{\"crash_id\": ")
+        self.assertEqual(len(self.store.list_reports(0)), 1)
+        self.assertEqual(self.store.remove_older_than(90), 0)
 
     def test_plain_http_is_not_spoken(self) -> None:
         connection = HTTPConnection("localhost", self.httpd.server_address[1], timeout=10)

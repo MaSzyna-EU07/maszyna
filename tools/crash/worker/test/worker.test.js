@@ -222,6 +222,33 @@ test("the symbol store takes files from CI and gives them to anyone", async () =
   assert.equal(await (await call(env, "GET", "/builds/run-1.json")).text(), "{}");
 });
 
+test("a report.json too large is refused before it is unpacked", async () => {
+  const env = environment();
+  const crashId = randomUUID();
+  const report = JSON.stringify({ schema: "eu07.crash/1", crash_id: crashId, padding: " ".repeat(2 * 1024 * 1024) });
+  const body = zip({ "report.json": report, "crash.upload.dmp": minidump() });
+  assert.ok(body.length < 64 * 1024);
+  assert.equal((await call(env, "PUT", `/v1/reports/${crashId}`, { body })).status, 400);
+});
+
+test("a short id stays with the first report naming it", async () => {
+  const env = environment();
+  const first = randomUUID();
+  const second = randomUUID();
+  assert.equal((await call(env, "PUT", `/v1/reports/${first}`, { body: pack(first) })).status, 201);
+  assert.equal((await call(env, "PUT", `/v1/reports/${second}`, { body: pack(second, { install: "two" }) })).status, 201);
+  const response = await call(env, "GET", "/v1/reports/MSZ-ABCDE-FGHJK", { token: "maintainer" });
+  assert.deepEqual(new Uint8Array(await response.arrayBuffer()), pack(first));
+});
+
+test("the dump is checked by its first bytes, unpacked no further", async () => {
+  const env = environment();
+  const crashId = randomUUID();
+  const dump = new Uint8Array(64 * 1024 * 1024);
+  dump.set([0x4d, 0x44, 0x4d, 0x50]);
+  assert.equal((await call(env, "PUT", `/v1/reports/${crashId}`, { body: pack(crashId, { dump }) })).status, 201);
+});
+
 test("the retention removes old reports with their short ids", async () => {
   const env = environment();
   const crashId = randomUUID();
