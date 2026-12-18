@@ -56,7 +56,19 @@ int key_named(std::string const &Name)
 
 int modifier_of(int const Key)
 {
-	return Key == GLFW_KEY_LEFT_CONTROL ? GLFW_MOD_CONTROL : Key == GLFW_KEY_LEFT_SHIFT ? GLFW_MOD_SHIFT : Key == GLFW_KEY_LEFT_ALT ? GLFW_MOD_ALT : 0;
+	if (Key == GLFW_KEY_LEFT_CONTROL)
+	{
+		return GLFW_MOD_CONTROL;
+	}
+	if (Key == GLFW_KEY_LEFT_SHIFT)
+	{
+		return GLFW_MOD_SHIFT;
+	}
+	if (Key == GLFW_KEY_LEFT_ALT)
+	{
+		return GLFW_MOD_ALT;
+	}
+	return 0;
 }
 
 void modifiers(int const Mods)

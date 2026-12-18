@@ -177,7 +177,19 @@ double const kBankStep{0.5};
 
 roadpoint_node::kind_type point_kind(int const Index)
 {
-	return Index == 1 ? roadpoint_node::kind_type::spawn : Index == 2 ? roadpoint_node::kind_type::despawn : Index == 3 ? roadpoint_node::kind_type::crosswalk : roadpoint_node::kind_type::crossing;
+	if (Index == 1)
+	{
+		return roadpoint_node::kind_type::spawn;
+	}
+	if (Index == 2)
+	{
+		return roadpoint_node::kind_type::despawn;
+	}
+	if (Index == 3)
+	{
+		return roadpoint_node::kind_type::crosswalk;
+	}
+	return roadpoint_node::kind_type::crossing;
 }
 
 char const *point_label(roadpoint_node::kind_type const Kind)

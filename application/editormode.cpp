@@ -1959,7 +1959,19 @@ namespace
     // point spacings offered for the chunks, as the user reads them
     char const *spacing_label(float const Spacing)
     {
-        return Spacing < 0.75f ? "0.5 m" : Spacing < 1.5f ? "1 m" : Spacing < 3.f ? "2 m" : "5 m";
+        if (Spacing < 0.75f)
+        {
+            return "0.5 m";
+        }
+        if (Spacing < 1.5f)
+        {
+            return "1 m";
+        }
+        if (Spacing < 3.f)
+        {
+            return "2 m";
+        }
+        return "5 m";
     }
 
     bool spacing_combo(char const *Label, float &Spacing)

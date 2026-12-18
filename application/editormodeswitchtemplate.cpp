@@ -82,7 +82,23 @@ std::string skos_of(editor_track::switch_template const &Template)
 // the skos the speed is usually laid with
 double usual_ratio(double const Speed)
 {
-	return Speed <= 50.0 ? 9.0 : Speed <= 60.0 ? 12.0 : Speed <= 80.0 ? 14.0 : Speed <= 100.0 ? 18.5 : 26.5;
+	if (Speed <= 50.0)
+	{
+		return 9.0;
+	}
+	if (Speed <= 60.0)
+	{
+		return 12.0;
+	}
+	if (Speed <= 80.0)
+	{
+		return 14.0;
+	}
+	if (Speed <= 100.0)
+	{
+		return 18.5;
+	}
+	return 26.5;
 }
 
 // the name in a list of the templates of one rail and skos: the radius and the speed, the type where it isn't Rz, what tells it
