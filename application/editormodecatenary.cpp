@@ -845,13 +845,18 @@ void keep_lifted(catenary::suspension const &Current, catenary::suspension &Data
 	Data.at[2] = Current.at[2];
 }
 
-// a semi-gantry (its first mast with a beam of its own, "semi" in the catalogue): it has its own page
+// a mast of a semi-gantry: with its beam in its model ("semi") or with a beam of single elements by its face ("semigantry")
+bool is_semi_mast(catenary::gantry_mast const *Mast)
+{
+	return Mast != nullptr && (Mast->semi > 0.0 || Mast->semigantry);
+}
+
+// a semi-gantry (its first mast one of a semi-gantry): it has its own page
 bool catenary_gantry_semi(std::size_t const Index)
 {
 	auto const *gantry{catenary_gantry_get(Index)};
 	auto const *catalog{catenary_scene_catalog()};
-	auto const *mast{gantry != nullptr && catalog != nullptr ? catalog->mast(gantry->masts[0]) : nullptr};
-	return mast != nullptr && mast->semi > 0.0;
+	return is_semi_mast(gantry != nullptr && catalog != nullptr ? catalog->mast(gantry->masts[0]) : nullptr);
 }
 
 // the suspensions on the pole of this one (the same type at the same point, as the scenery pairs an umbrella): this one too
@@ -2680,14 +2685,17 @@ bool catenary_editor::catenary_gantry_second(glm::dvec3 const &Point, glm::dvec3
 		Second = {first.x + direction.x * (a->offset + a->semi), first.y, first.z + direction.y * (a->offset + a->semi)};
 		return catalog->beam(Beam) != nullptr;
 	}
-	// a single element: from the face of its one mast for its length; otherwise between the faces of the masts 0.20 m less than the beam
+	// a single element: from the face of its one mast for its length; otherwise between the faces of the masts 0.20 m less than the beam.
+	// The mast of a semi-gantry with a beam of its own ("semigantry"): a single element too, 1910 or a classic one (the user 2026-12-18)
+	auto const single{tool.gantry_single || (a != nullptr && a->semigantry)};
 	auto const firstOffset{a != nullptr ? a->offset : 0.0};
 	auto const secondOffset{b != nullptr ? b->offset : 0.0};
-	auto const offsets{tool.gantry_single ? firstOffset : firstOffset + secondOffset - 0.20};
+	auto const offsets{single ? firstOffset : firstOffset + secondOffset - 0.20};
 	auto best{std::numeric_limits<double>::max()};
 	double span{0.0};
+	// not the beams in the models of the semi-gantries 1901 (they have no model of their own)
 	for (auto const &[type, beam] : catalog->beams())
-		if (beam.single == tool.gantry_single && std::abs(beam.span + offsets - distance) < best)
+		if (beam.single == single && false == beam.semi && std::abs(beam.span + offsets - distance) < best)
 		{
 			best = std::abs(beam.span + offsets - distance);
 			span = beam.span;
@@ -6135,8 +6143,7 @@ void catenary_editor::catenary_press(track_intent const &Intent)
 		gantry.skin = tool.gantry_skin;
 		gantry.masts[0] = tool.masts[std::clamp(tool.mast_first, 0, static_cast<int>(tool.masts.size()) - 1)];
 		auto const *firstmast{catenary_scene_catalog() != nullptr ? catenary_scene_catalog()->mast(gantry.masts[0]) : nullptr};
-		auto const semi{firstmast != nullptr && firstmast->semi > 0.0};
-		gantry.masts[1] = tool.gantry_single || semi ? std::string{} : tool.masts[std::clamp(tool.mast_second, 0, static_cast<int>(tool.masts.size()) - 1)];
+		gantry.masts[1] = tool.gantry_single || is_semi_mast(firstmast) ? std::string{} : tool.masts[std::clamp(tool.mast_second, 0, static_cast<int>(tool.masts.size()) - 1)];
 		auto const first{*tool.gantry_first};
 		gantry.points[0][0] = first.x;
 		gantry.points[0][1] = first.y;
@@ -13121,10 +13128,7 @@ void catenary_editor::render_catenary_gantry_placing()
 	auto &tool{m_catenary};
 	auto const *catalog{catenary_scene_catalog()};
 	// a semi-gantry has its own page: here the masts of the gantries
-	auto const gantrymast = [&](std::string const &Name) {
-		auto const *mast{catalog->mast(Name)};
-		return mast == nullptr || mast->semi <= 0.0;
-	};
+	auto const gantrymast = [catalog](std::string const &Name) { return false == is_semi_mast(catalog->mast(Name)); };
 	// not chosen yet: the mast 3111 (the user 2026-12-18: with 190x, the first of the list, the gantries went up too high and the drops
 	// were missing), else the first mast of a gantry
 	auto const fallback{[&tool, &gantrymast]() {
@@ -13635,10 +13639,7 @@ void catenary_editor::render_catenary_semi_placing()
 {
 	auto &tool{m_catenary};
 	auto const *catalog{catenary_scene_catalog()};
-	auto const semimast = [&](std::string const &Name) {
-		auto const *mast{catalog->mast(Name)};
-		return mast != nullptr && mast->semi > 0.0;
-	};
+	auto const semimast = [catalog](std::string const &Name) { return is_semi_mast(catalog->mast(Name)); };
 	if (tool.semi_mast < 0 || tool.semi_mast >= static_cast<int>(tool.masts.size()) || false == semimast(tool.masts[tool.semi_mast]))
 	{
 		tool.semi_mast = -1;
@@ -13661,7 +13662,7 @@ void catenary_editor::render_catenary_semi_placing()
 		tool.mast_second = tool.semi_mast;
 	}
 	if (ImGui::IsItemHovered())
-		ImGui::SetTooltip("%s", STR_C("LMB the mast, LMB where the beam points (a T gantry: both ways)"));
+		ImGui::SetTooltip("%s", STR_C("LMB the mast, LMB where the beam points (a T gantry: both ways); a mast with a beam of its own: LMB where the beam ends, the element nearest that length"));
 	if (false == ImGui::CollapsingHeader(STR_C("Placing"), tool.gantry_selected < 0 ? ImGuiTreeNodeFlags_DefaultOpen : 0))
 		return;
 	ImGui::PushItemWidth(220.0f * Global.ui_scale);
@@ -13671,6 +13672,8 @@ void catenary_editor::render_catenary_semi_placing()
 		        tool.masts, tool.semi_mast,
 		        [&](std::string const &Name) {
 			        auto const *mast{catalog->mast(Name)};
+			        if (mast != nullptr && mast->semi <= 0.0)
+				        return STR(" (the beam: single elements)");
 			        return mast == nullptr ? std::string{} : format(mast->sides > 1 ? STR_C(" (T, %.1f m both ways)") : STR_C(" (%.1f m)"), mast->semi);
 		        },
 		        semimast, [&](std::string const &Name) { catenary_preview_image(Name, 160.0f); }))

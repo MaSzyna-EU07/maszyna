@@ -397,6 +397,9 @@ struct gantry_mast {
     // (jak dźwigary); "turn" obraca model wokół pionu, gdyby szedł inaczej. Dla półbramki katalog zakłada dźwigar o jej nazwie
     // (pojedynczy element bez modelu), więc w pliku sieci to zwykły wpis "gantry beam <nazwa> mast <nazwa> x y z tip x y z"
     double semi { 0.0 };
+    // "semigantry": słup półbramki z osobnym dźwigarem (new 1901, 1905-1907): na stronie półbramek, a dźwigar to pojedynczy element
+    // (1910 albo klasyczne 30xx) przy jego ścianie; na stronie bramek go nie ma
+    bool semigantry { false };
     int    sides { 1 };
     double turn { 0.0 };
     std::string drop;

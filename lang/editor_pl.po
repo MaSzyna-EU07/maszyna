@@ -16629,8 +16629,11 @@ msgstr "Anuluj półbramkę"
 msgid "Place a semi-gantry"
 msgstr "Postaw półbramkę"
 
-msgid "LMB the mast, LMB where the beam points (a T gantry: both ways)"
-msgstr "LPM słup, LPM w stronę, w którą idzie dźwigar (bramka T: w obie strony)"
+msgid "LMB the mast, LMB where the beam points (a T gantry: both ways); a mast with a beam of its own: LMB where the beam ends, the element nearest that length"
+msgstr "LPM słup, LPM w stronę, w którą idzie dźwigar (bramka T: w obie strony); słup z osobnym dźwigarem: LPM tam, gdzie dźwigar się kończy – element najbliższy tej długości"
+
+msgid " (the beam: single elements)"
+msgstr " (dźwigar: pojedyncze elementy)"
 
 msgid "Semi-gantry"
 msgstr "Półbramka"

@@ -703,6 +703,7 @@ constexpr auto kMastKeys { std::to_array<item_key<gantry_mast>>( {
     { "steady_console", []( block_reader &Reader, gantry_mast &Mast, bool &Good ) { Reader.text( Mast.steady_console, Good ); } },
     { "below_beam", []( block_reader &Reader, gantry_mast &Mast, bool &Good ) { Reader.number( Mast.below_beam, Good ); } },
     { "semi", []( block_reader &Reader, gantry_mast &Mast, bool &Good ) { Reader.number( Mast.semi, Good ); } },
+    { "semigantry", []( block_reader &, gantry_mast &Mast, bool & ) { Mast.semigantry = true; } },
     { "sides", []( block_reader &Reader, gantry_mast &Mast, bool &Good ) { double sides { 1.0 }; Reader.number( sides, Good ); Mast.sides = ( sides > 1.5 ? 2 : 1 ); } },
     { "turn", []( block_reader &Reader, gantry_mast &Mast, bool &Good ) { Reader.number( Mast.turn, Good ); } },
     { "drop", []( block_reader &Reader, gantry_mast &Mast, bool &Good ) { Reader.text( Mast.drop, Good ); } },
