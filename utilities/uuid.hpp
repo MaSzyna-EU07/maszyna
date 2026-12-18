@@ -62,11 +62,5 @@ public:
         return u;
     }
 
-    bool operator==(const UID &other) const noexcept {
-        return bytes == other.bytes;
-    }
-
-    bool operator!=(const UID &other) const noexcept {
-        return !(*this == other);
-    }
+    bool operator==(const UID &other) const noexcept = default;
 };
