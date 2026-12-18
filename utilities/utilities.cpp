@@ -995,6 +995,21 @@ bool cased_folder_path(std::string const &Folder, std::string &Cased)
 
 namespace
 {
+// ReportFilesInAnotherCase()
+bool &cased_reported_here()
+{
+	thread_local bool report{true};
+	return report;
+}
+} // namespace
+
+void ReportFilesInAnotherCase(bool const Report)
+{
+	cased_reported_here() = Report;
+}
+
+namespace
+{
 
 // FileCased(), the file found only in another case counted, and written to the log on request, when Report
 std::string file_cased(std::filesystem::path const &Filename, [[maybe_unused]] bool const Report)
@@ -1052,8 +1067,7 @@ std::string file_cased(std::filesystem::path const &Filename, [[maybe_unused]] b
 	}
 	if (false == std::filesystem::exists(cased, error))
 		return {};
-	// the thread reading a scenery ahead (cParser::ReadAhead()) throws its log away: a name it reported first wouldn't be logged at all
-	if (Report && (cased != asked) && (false == cParser::ReadingAhead()))
+	if (Report && (cased != asked) && cased_reported_here())
 	{
 		// counted once it's known to be there, and written to the log outside of the lock
 		bool first{false};

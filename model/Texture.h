@@ -121,6 +121,10 @@ struct texture_source : public ITexture {
     std::string type; // type of the texture source file
     std::size_t size{ 0 }; // size of the texture data, in kb
     GLint components_hint = 0; // components that material wants
+    // the size downsize() and load_TGA() keep to; 0 for maxtexturesize as it is when they run. A worker thread decoding a
+    // texture gets the limit of the main thread when it asked, as the cab changes it for the length of its own load
+    int maxsize { 0 };
+    int max_size() const;
 
 public:
 // methods

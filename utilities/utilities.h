@@ -294,6 +294,9 @@ std::string FileOnDiskToWrite(std::string const &Filename);
 std::size_t FilesInAnotherCase();
 // one line with that count in the log, none when it's 0
 void LogFilesInAnotherCase();
+// the files this thread finds in another case go unreported while set: a thread whose log is thrown away (the scenery read
+// ahead of its load) would count one, and the load wouldn't report it again
+void ReportFilesInAnotherCase(bool Report);
 // the name (relative to the folder, without extension) as it's named on the disk with the first of the extensions it has a file with,
 // found in any case; the name given when there's none
 std::string FileStemOnDisk(std::string const &Folder, std::string const &Name, std::vector<std::string> const &Extensions);

@@ -131,6 +131,7 @@ void read_vehicle(std::string const &Name, std::string Folder, std::string Skin,
 void read(std::string const &Scenery) {
 	std::vector<RecordedLog> discarded; // what the load logs itself
 	RecordLogs( &discarded );
+	ReportFilesInAnotherCase( false );
 	cParser::ReadAhead( true );
 	try {
 		cParser parser { Scenery, cParser::buffer_FILE, Global.asCurrentSceneryPath, Global.bLoadTraction };
@@ -162,6 +163,7 @@ void read(std::string const &Scenery) {
 		// what can't be read ahead is parsed by the load itself
 	}
 	cParser::ReadAhead( false );
+	ReportFilesInAnotherCase( true );
 	RecordLogs( nullptr );
 	auto &state { ahead() };
 	std::scoped_lock lock { state.mutex };

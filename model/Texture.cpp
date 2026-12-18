@@ -61,6 +61,7 @@ struct texture_request {
     // of a tga file: decoded whole by the worker (texture_source::load_TGA()), with the traits of the texture
     bool tga { false };
     std::string traits;
+    int maxsize { 0 }; // maxtexturesize when the texture was described
     // handed to the workers (texture_source::prefetch()), and when: the main thread only
     bool submitted { false };
     std::chrono::steady_clock::time_point submittime;
@@ -153,9 +154,12 @@ struct decoded_texture : texture_source {
 void read_tga( texture_request &Request ) {
     decoded_texture texture;
     texture.traits = Request.traits;
+    texture.maxsize = Request.maxsize;
     texture.load_TGA( Request.file );
     Request.data = std::move( texture.data );
-    Request.failed = ( texture.data_state != resource_state::good );
+    // the texture is described by the size its header gave (texture_source::describe_TGA()): data of another can't be used
+    Request.failed = ( texture.data_state != resource_state::good )
+                  || ( static_cast<int>( texture.data_width ) != Request.width ) || ( static_cast<int>( texture.data_height ) != Request.height );
     Request.alphakept.reset(); }
 
 // the alpha test of the shadow maps checked on the data of a dds file, block by block of its format
@@ -1340,12 +1344,13 @@ texture_source::describe_TGA() {
         return;
     }
     // the size downsize() leaves, and the textures load_TGA() turns down
+    auto const limit { static_cast<unsigned int>( max_size() ) };
     if( false == contains( traits, 'r' ) ) {
-        while( ( width > Global.CurrentMaxTextureSize || height > Global.CurrentMaxTextureSize ) && ( width >= 2 ) && ( height >= 2 ) ) {
+        while( ( width > limit || height > limit ) && ( width >= 2 ) && ( height >= 2 ) ) {
             width = ( width - width % 2 ) / 2;
             height = ( height - height % 2 ) / 2;
         }
-        if( width > Global.CurrentMaxTextureSize || height > Global.CurrentMaxTextureSize ) {
+        if( width > limit || height > limit ) {
             data_state = resource_state::failed;
             return;
         }
@@ -1362,6 +1367,7 @@ texture_source::describe_TGA() {
     request->traits = traits;
     request->width = static_cast<int>( width );
     request->height = static_cast<int>( height );
+    request->maxsize = static_cast<int>( limit );
     data_state = resource_state::loading;
     prefetch();
 }
@@ -1498,7 +1504,7 @@ texture_source::load_TGA( std::string const &Path ) {
 
     downsize( GL_BGRA );
     if( ( false == contains( traits, 'r' ) )
-     && ( data_width > Global.CurrentMaxTextureSize || data_height > Global.CurrentMaxTextureSize ) ) {
+     && ( data_width > max_size() || data_height > max_size() ) ) {
         // for non-square textures there's currently possibility the scaling routine will have to abort
         // before it gets all work done
         data_state = resource_state::failed;
@@ -1923,6 +1929,11 @@ opengl_texture::set_filtering() const
     }
 }
 
+int
+texture_source::max_size() const {
+    return maxsize > 0 ? maxsize : Global.CurrentMaxTextureSize;
+}
+
 void
 texture_source::downsize( GLuint const Format ) {
 
@@ -1930,7 +1941,7 @@ texture_source::downsize( GLuint const Format ) {
         // raw data (trait r: the frames of the animations baked into textures, mat_vat): never scaled down
         return;
     }
-    while( data_width > Global.CurrentMaxTextureSize || data_height > Global.CurrentMaxTextureSize ) {
+    while( data_width > max_size() || data_height > max_size() ) {
         // scale down the base texture, if it's larger than allowed maximum
         // NOTE: scaling is uniform along both axes, meaning non-square textures can drop below the maximum
         // TODO: replace with proper scaling function once we have image middleware in place
