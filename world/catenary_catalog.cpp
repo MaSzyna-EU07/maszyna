@@ -157,7 +157,7 @@ private:
         if( Key == "execution" ) { group.execution_user = ( Value != "reach" ); }
         else if( Key == "stagger" ) {
             try { group.stagger = std::stod( Value ); }
-            catch( std::exception const & ) { report( "group \"" + group.id + "\": stagger \"" + Value + "\" isn't a number" ); }
+            catch( std::logic_error const & ) { report( "group \"" + group.id + "\": stagger \"" + Value + "\" isn't a number" ); }
         }
         else { report( "group \"" + group.id + "\": unknown keyword \"" + Key + "\"" ); }
     }
@@ -186,7 +186,7 @@ private:
         if( key == "image" && k < words.size() ) { family.image = words[ k++ ]; return true; }
         if( key == "stagger" && k < words.size() ) {
             try { family.stagger = std::stod( words[ k++ ] ); return true; }
-            catch( std::exception const & ) { report( "family \"" + family.id + "\": stagger \"" + words[ k - 1 ] + "\" isn't a number" ); return false; }
+            catch( std::logic_error const & ) { report( "family \"" + family.id + "\": stagger \"" + words[ k - 1 ] + "\" isn't a number" ); return false; }
         }
         report( "family \"" + family.id + "\": unknown keyword \"" + key + "\"" );
         return false;
