@@ -2604,7 +2604,7 @@ std::string list_field(std::string const &Value)
 	return result;
 }
 
-std::string list_value(std::string const &Field)
+std::string list_value(std::string_view const Field)
 {
 	std::string result;
 	for (std::size_t i = 0; i < Field.size(); ++i)
