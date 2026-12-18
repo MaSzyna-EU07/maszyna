@@ -966,9 +966,10 @@ struct statement_origin {
 };
 
 statement_origin origin_of(parser_tape::reader &Reader) {
-	while (Reader.next_kind() != parser_tape::entry_kind::token && Reader.next_kind() != parser_tape::entry_kind::end)
+	using enum parser_tape::entry_kind;
+	while (Reader.next_kind() != token && Reader.next_kind() != end)
 		Reader.pop();
-	if (Reader.next_kind() == parser_tape::entry_kind::end)
+	if (Reader.next_kind() == end)
 		return {};
 	Reader.pop();
 	auto const &state{Reader.current()};
@@ -1029,15 +1030,16 @@ bool copy_entries(parser_tape::reader &Reader, parser_tape::writer &Writer, bool
 // a token of the scenario file, the first file of the tape, was among the entries of the statement, copied or left out
 bool copy_statement(parser_tape::reader &Reader, parser_tape::writer &Writer, statement &Item, std::uint32_t const Segment, std::optional<std::size_t> &Leftout) {
 	if (Item.cachedShapes) {
+		using enum parser_tape::entry_kind;
 		if (!Leftout.has_value())
 			Leftout = Writer.position();
 		auto scenario{false};
-		while (Reader.next_kind() != parser_tape::entry_kind::end) {
+		while (Reader.next_kind() != end) {
 			auto const kind{Reader.next_kind()};
-			if (kind != parser_tape::entry_kind::token && kind != parser_tape::entry_kind::text)
+			if (kind != token && kind != text)
 				copy_other(Reader, Writer);
 			Reader.pop();
-			scenario = scenario || (kind == parser_tape::entry_kind::token && Reader.current().file == 0);
+			scenario = scenario || (kind == token && Reader.current().file == 0);
 		}
 		return scenario;
 	}
