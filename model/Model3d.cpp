@@ -473,7 +473,7 @@ std::pair<int, int> TSubModel::Load(cParser &parser, bool dynamic)
 		if (!parser.expectToken("map:"))
 			Error("Model map parse failure!");
 		std::string material = parser.getToken<std::string>();
-		std::replace(material.begin(), material.end(), '\\', '/');
+		std::ranges::replace(material, '\\', '/');
 		if (material == "none")
 		{ // rysowanie podanym kolorem
 			Name_Material("colored");
@@ -1213,10 +1213,10 @@ TSubModel *TSubModel::GetFromName(std::string const &search, bool i)
 	TSubModel *result;
 	std::string search_lc = search;
 	if (i)
-		std::transform(search_lc.begin(), search_lc.end(), search_lc.begin(), ::tolower);
+		std::ranges::transform(search_lc, search_lc.begin(), ::tolower);
 	std::string pName_lc = pName;
 	if (i)
-		std::transform(pName_lc.begin(), pName_lc.end(), pName_lc.begin(), ::tolower);
+		std::ranges::transform(pName_lc, pName_lc.begin(), ::tolower);
 	if (pName.size() && search.size())
 		if (pName_lc == search_lc)
 			return this;
@@ -1765,8 +1765,8 @@ std::vector<float> const &TModel3d::lod_bounds()
 			pending.push_back(submodel->Child);
 			pending.push_back(submodel->Next);
 		}
-		std::sort(m_lodbounds.begin(), m_lodbounds.end());
-		m_lodbounds.erase(std::unique(m_lodbounds.begin(), m_lodbounds.end()), m_lodbounds.end());
+		std::ranges::sort(m_lodbounds);
+		m_lodbounds.erase(std::ranges::unique(m_lodbounds).begin(), m_lodbounds.end());
 		m_lodboundsfound = true;
 	}
 	return m_lodbounds;
@@ -1900,7 +1900,7 @@ void assign_lod_ranges(TSubModel *Root, std::string const &Filename)
 			continue;
 		if (submodel->fSquareMinDist != 0.f || submodel->fSquareMaxDist < farthest * farthest * 0.99f)
 			continue;
-		phases.push_back({submodel, name.substr(0, mark), static_cast<std::size_t>(digit - '0')});
+		phases.emplace_back(submodel, name.substr(0, mark), static_cast<std::size_t>(digit - '0'));
 	}
 	for (auto const &phase : phases)
 	{
@@ -2033,7 +2033,7 @@ bool TModel3d::LoadFromFile(std::string const &FileName, bool dynamic)
 // m7todo: wymyślić lepszą nazwę
 template <typename L, typename T> size_t get_container_pos(L &list, T o)
 {
-	auto i = std::find(list.begin(), list.end(), o);
+	auto i = std::ranges::find(list, o);
 	if (i == list.end())
 	{
 		list.push_back(o);
@@ -2491,7 +2491,7 @@ void TModel3d::deserialize(std::istream &s, size_t size, bool dynamic)
 				}
 				submodeloffsets.emplace_back(submodelgeometry.vertex_offset, submodelindex);
 			}
-			std::sort(std::begin(submodeloffsets), std::end(submodeloffsets), [](std::pair<int, int> const &Left, std::pair<int, int> const &Right) { return Left.first < Right.first; });
+			std::ranges::sort(submodeloffsets, [](std::pair<int, int> const &Left, std::pair<int, int> const &Right) { return Left.first < Right.first; });
 			// once sorted we can grab geometry as it comes, and assign it to the chunks it belongs to
 			size_t const vertextype{(((type & 0xFF000000) >> 24) - '0')};
 			hastangents = (vertextype & 3) > 0;
@@ -2662,7 +2662,7 @@ void TModel3d::deserialize(std::istream &s, size_t size, bool dynamic)
 				}
 				submodeloffsets.emplace_back(submodelgeometry.index_offset, submodelindex);
 			}
-			std::sort(std::begin(submodeloffsets), std::end(submodeloffsets), [](std::pair<int, int> const &Left, std::pair<int, int> const &Right) { return Left.first < Right.first; });
+			std::ranges::sort(submodeloffsets, [](std::pair<int, int> const &Left, std::pair<int, int> const &Right) { return Left.first < Right.first; });
 			// once sorted we can grab indices in a continuous read, and assign them to the chunks they belong to
 			size_t const indexsize{(((type & 0xFF000000) >> 24) - '0')};
 			for (auto const &submodeloffset : submodeloffsets)
@@ -2776,7 +2776,7 @@ void TModel3d::deserialize(std::istream &s, size_t size, bool dynamic)
 			while (s && s.tellg() < end)
 			{
 				std::string str = sn_utils::d_str(s);
-				std::replace(str.begin(), str.end(), '\\', '/');
+				std::ranges::replace(str, '\\', '/');
 				Textures.push_back(str);
 			}
 		}

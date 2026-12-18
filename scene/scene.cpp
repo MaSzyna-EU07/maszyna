@@ -332,18 +332,18 @@ basic_cell::serialize( std::ostream &Output ) const {
     // NOTE: cell activation flag is set dynamically on load
     // cell shapes
     // shape count followed by opaque shape data
-    sn_utils::ls_uint32( Output, m_shapesopaque.size() );
+    sn_utils::ls_uint32( Output, static_cast<std::uint32_t>( m_shapesopaque.size() ) );
     for( auto const &shape : m_shapesopaque ) {
         shape.serialize( Output );
     }
     // shape count followed by translucent shape data
-    sn_utils::ls_uint32( Output, m_shapestranslucent.size() );
+    sn_utils::ls_uint32( Output, static_cast<std::uint32_t>( m_shapestranslucent.size() ) );
     for( auto const &shape : m_shapestranslucent ) {
         shape.serialize( Output );
     }
     // cell lines
     // line count followed by lines data
-    sn_utils::ls_uint32( Output, m_lines.size() );
+    sn_utils::ls_uint32( Output, static_cast<std::uint32_t>( m_lines.size() ) );
     for( auto const &lines : m_lines ) {
         lines.serialize( Output );
     }
@@ -1084,7 +1084,7 @@ basic_section::serialize( std::ostream &Output ) const {
     // bounding area
     m_area.serialize( Output );
     // section shapes: shape count followed by shape data
-    sn_utils::ls_uint32( Output, m_shapes.size() );
+    sn_utils::ls_uint32( Output, static_cast<std::uint32_t>( m_shapes.size() ) );
     for( auto const &shape : m_shapes ) {
         shape.serialize( Output );
     }
@@ -1352,7 +1352,8 @@ basic_section::center( glm::dvec3 Center ) {
     auto const tiled { sections_on_tiles() };
     auto const toworld { tiled ? glm::transpose( world_geometry::local_frame( world_geometry::current_body(), Center ) ) : glm::dmat3 { 1.0 } };
     glm::dvec3 sectioncornercenter { m_area.center + glm::dvec3{ centeroffset, 0, centeroffset } };
-    auto row { 0 }, column { 0 };
+    auto row { 0 };
+    auto column { 0 };
     for( auto &cell : m_cells ) {
         if( tiled ) {
             cell.center( m_area.center + toworld * glm::dvec3 { centeroffset + column * EU07_CELLSIZE, 0.0, centeroffset + row * EU07_CELLSIZE } );

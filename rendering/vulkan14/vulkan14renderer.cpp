@@ -285,7 +285,7 @@ bool vulkan14_renderer::context::record(frame &Frame, bool const Uploads, bool c
 	record_time = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
 	record_calls = Frame.commands.calls();
 	record_chunks = chunks;
-	return std::find(Frame.chunks.begin(), Frame.chunks.end(), VK_NULL_HANDLE) == Frame.chunks.end();
+	return std::ranges::find(Frame.chunks, VK_NULL_HANDLE) == Frame.chunks.end();
 }
 
 bool vulkan14_renderer::context::execute(render_job &Job, char const *&Failure)

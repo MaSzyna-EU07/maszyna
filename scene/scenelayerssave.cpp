@@ -68,7 +68,7 @@ bool patch_traction(std::string &Text, TTraction const &Traction, glm::dvec3 con
 		auto const local{point - Offset};
 		for (auto const value : {local.x, local.y, local.z})
 		{
-			changes.push_back({tokens[index].begin, tokens[index].end, number(value)});
+			changes.emplace_back(tokens[index].begin, tokens[index].end, number(value));
 			++index;
 		}
 	}
@@ -76,11 +76,11 @@ bool patch_traction(std::string &Text, TTraction const &Traction, glm::dvec3 con
 	auto const &p2{Traction.pPoint2};
 	auto const &p3{Traction.pPoint3};
 	auto const &p4{Traction.pPoint4};
-	changes.push_back({tokens[24].begin, tokens[24].end, number((p3.y - p1.y + p4.y - p2.y) * 0.5 - Traction.fHeightDifference)});
+	changes.emplace_back(tokens[24].begin, tokens[24].end, number((p3.y - p1.y + p4.y - p2.y) * 0.5 - Traction.fHeightDifference));
 	if (Traction.iNumSections > 0)
 	{
 		// the load truncates length / segment length, the margin keeps the rounding of the number from losing a section
-		changes.push_back({tokens[25].begin, tokens[25].end, number(glm::length(p1 - p2) / (Traction.iNumSections + 0.001))});
+		changes.emplace_back(tokens[25].begin, tokens[25].end, number(glm::length(p1 - p2) / (Traction.iNumSections + 0.001)));
 	}
 	apply(Text, changes);
 	return true;
@@ -291,7 +291,7 @@ bool node_layers::compose(save_state &State, layer_handle const Layer, compositi
 		}
 		initedited |= hasinit && edit.begin == init.begin && edit.end == init.end;
 	}
-	std::stable_sort(std::begin(edits), std::end(edits), [](file_patch::edit const &Left, file_patch::edit const &Right) { return Left.begin < Right.begin; });
+	std::ranges::stable_sort(edits, [](file_patch::edit const &Left, file_patch::edit const &Right) { return Left.begin < Right.begin; });
 	std::streamoff cursor{0};
 	for (auto const &edit : edits)
 	{
@@ -379,15 +379,15 @@ bool node_layers::compose(save_state &State, layer_handle const Layer, compositi
 			auto const span{source_span{offset, offset + static_cast<std::streamoff>(edit.length)}};
 			if (edit.node != nullptr)
 			{
-				Output.nodes.push_back({edit.node, span, true});
+				Output.nodes.emplace_back(edit.node, span, true);
 			}
 			if (edit.site != null_handle)
 			{
-				Output.sites.push_back({edit.site, span});
+				Output.sites.emplace_back(edit.site, span);
 			}
 			if (edit.instance != 0)
 			{
-				Output.instances.push_back({edit.instance, span});
+				Output.instances.emplace_back(edit.instance, span);
 			}
 			Output.text.append(edit.text, edit.lead - lead, std::string::npos);
 			Output.trail.Write(edit.text.size() - (edit.lead - lead), edit.kind, {begin, end}, edit.node, edit.instance);
@@ -410,21 +410,21 @@ bool node_layers::compose(save_state &State, layer_handle const Layer, compositi
 	{
 		for (auto const *node : lookup->second)
 		{
-			Output.nodes.push_back({node, shift(m_sources.at(node).span), false});
+			Output.nodes.emplace_back(node, shift(m_sources.at(node).span), false);
 		}
 	}
 	if (auto const lookup{State.includes.find(Layer)}; lookup != State.includes.end())
 	{
 		for (auto const included : lookup->second)
 		{
-			Output.sites.push_back({included, shift(layer(included).sites.front().span)});
+			Output.sites.emplace_back(included, shift(layer(included).sites.front().span));
 		}
 	}
 	if (auto const lookup{State.instances.find(Layer)}; lookup != State.instances.end())
 	{
 		for (auto const included : lookup->second)
 		{
-			Output.instances.push_back({included, shift(instance(included).span)});
+			Output.instances.emplace_back(included, shift(instance(included).span));
 		}
 	}
 	// NOTE: with the file holding the initialization inlined, its own mark was carried over along with its text
@@ -1833,7 +1833,7 @@ save_result node_layers::save(std::vector<std::string> const &Rootstatements, st
 	m_erased.clear();
 	m_renamed.clear();
 	// the shapes of the rewritten files are somewhere else in them now
-	m_shapes.erase(std::remove_if(std::begin(m_shapes), std::end(m_shapes), [&](shape_source const &Shape) { return std::find(std::begin(composed), std::end(composed), Shape.layer) != std::end(composed); }), std::end(m_shapes));
+	std::erase_if(m_shapes, [&](shape_source const &Shape) { return std::ranges::find(composed, Shape.layer) != std::end(composed); });
 	for (auto *path : savedpaths)
 	{
 		path->m_dirty = false;

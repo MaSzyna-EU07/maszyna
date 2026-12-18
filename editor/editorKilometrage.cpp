@@ -119,7 +119,7 @@ void changed(std::set<scene::layer_handle> const &Layers)
 
 std::vector<span> flipped(std::vector<span> Spans)
 {
-	std::reverse(Spans.begin(), Spans.end());
+	std::ranges::reverse(Spans);
 	for (auto &entry : Spans)
 		entry.forward = false == entry.forward;
 	return Spans;
@@ -127,7 +127,7 @@ std::vector<span> flipped(std::vector<span> Spans)
 
 std::size_t index_of(std::vector<span> const &Spans, TTrack const *Track)
 {
-	auto const found{std::find_if(Spans.begin(), Spans.end(), [&](span const &Entry) { return Entry.track == Track; })};
+	auto const found{std::ranges::find_if(Spans, [&](span const &Entry) { return Entry.track == Track; })};
 	return found == Spans.end() ? Spans.size() : static_cast<std::size_t>(found - Spans.begin());
 }
 
@@ -159,7 +159,7 @@ bool runs_by(editor_track::route const &Route, std::size_t const Via)
 {
 	int path{0};
 	auto const *track{track_near(g_vias[Via].point, kNear, path)};
-	return track != nullptr && std::any_of(Route.spans.begin(), Route.spans.end(), [&](span const &Entry) { return Entry.track == track && Entry.path == path; });
+	return track != nullptr && std::ranges::any_of(Route.spans, [&](span const &Entry) { return Entry.track == track && Entry.path == path; });
 }
 
 // the route led along the tracks of the vias: from the track of each the run along the straight paths of the switches both ways
@@ -407,14 +407,14 @@ void compose(axis &Result, std::vector<editor_track::route_sample> const &Sample
 		beside.push_back(Pairs.partner[static_cast<std::size_t>(jb)]);
 		if (ja > jb)
 			beside.back().direction = -beside.back().direction;
-		std::vector<double> along{0.0};
+		std::vector along{0.0};
 		for (std::size_t q = 1; q < beside.size(); ++q)
 			along.push_back(along.back() + plan_distance(beside[q - 1].position, beside[q].position));
 		auto const own_length{Samples[b].chainage - Samples[a].chainage};
 		auto const beside_length{along.back()};
 		auto const at_share = [&](double const Share) {
 			auto const target{Share * beside_length};
-			auto const next{std::min<std::size_t>(beside.size() - 1, static_cast<std::size_t>(std::lower_bound(along.begin(), along.end(), target) - along.begin()))};
+			auto const next{std::min<std::size_t>(beside.size() - 1, static_cast<std::size_t>(std::ranges::lower_bound(along, target) - along.begin()))};
 			if (next == 0)
 				return beside.front().position;
 			auto const span{along[next] - along[next - 1]};
@@ -477,7 +477,7 @@ std::optional<axis> build(std::string const &Line)
 	std::vector<TTrack *> tracks;
 	for (auto const index : own)
 		tracks.push_back(track_near(g_marks[index].point, kNear));
-	auto const start{std::find_if(tracks.begin(), tracks.end(), [](TTrack const *Track) { return Track != nullptr; })};
+	auto const start{std::ranges::find_if(tracks, [](TTrack const *Track) { return Track != nullptr; })};
 	if (start == tracks.end())
 		return std::nullopt;
 	auto *first{*start};
@@ -510,7 +510,7 @@ std::optional<axis> build(std::string const &Line)
 		samples = editor_track::sample_route(route, kStep);
 		// the track beside goes along the vias the line doesn't
 		std::vector<std::size_t> beside;
-		std::copy_if(passes.begin(), passes.end(), std::back_inserter(beside), [&](std::size_t const Via) { return false == runs_by(route, Via); });
+		std::ranges::copy_if(passes, std::back_inserter(beside), [&](std::size_t const Via) { return false == runs_by(route, Via); });
 		pairs = pair_up(samples, route, origin_of(samples), beside);
 		std::size_t away{own.size()};
 		for (std::size_t k = 0; k < own.size() && away == own.size(); ++k)
@@ -551,7 +551,7 @@ std::optional<axis> build(std::string const &Line)
 	compose(result, samples, pairs);
 	for (auto const &entry : route.spans)
 		result.paths.emplace_back(entry.track, entry.path);
-	auto const paired{std::any_of(pairs.match.begin(), pairs.match.end(), [](int const Match) { return Match >= 0; })};
+	auto const paired{std::ranges::any_of(pairs.match, [](int const Match) { return Match >= 0; })};
 	if (paired)
 		for (auto const &entry : pairs.route.spans)
 			result.paths.emplace_back(entry.track, entry.path);
@@ -574,7 +574,7 @@ std::optional<axis> build(std::string const &Line)
 	}
 	if (result.anchors.empty())
 		return std::nullopt;
-	std::sort(result.anchors.begin(), result.anchors.end(), [](axis::anchor const &A, axis::anchor const &B) { return A.chainage < B.chainage; });
+	std::ranges::sort(result.anchors, [](axis::anchor const &A, axis::anchor const &B) { return A.chainage < B.chainage; });
 	// the km rise the way the marks grow, the way the only one says
 	auto const &low{result.anchors.front()};
 	auto const &high{result.anchors.back()};
@@ -774,9 +774,9 @@ std::vector<std::string> lines()
 	load();
 	std::vector<std::string> result;
 	for (auto const &entry : g_marks)
-		if (std::find(result.begin(), result.end(), entry.line) == result.end())
+		if (std::ranges::find(result, entry.line) == result.end())
 			result.push_back(entry.line);
-	std::sort(result.begin(), result.end());
+	std::ranges::sort(result);
 	return result;
 }
 
@@ -878,7 +878,7 @@ glm::dvec3 point_on(axis const &Axis, double const Chainage)
 {
 	if (Axis.points.empty())
 		return glm::dvec3{0.0};
-	auto const after{std::lower_bound(Axis.chainage.begin(), Axis.chainage.end(), Chainage)};
+	auto const after{std::ranges::lower_bound(Axis.chainage, Chainage)};
 	if (after == Axis.chainage.begin())
 		return Axis.points.front();
 	if (after == Axis.chainage.end())
@@ -892,7 +892,7 @@ glm::dvec2 direction_on(axis const &Axis, double const Chainage)
 {
 	if (Axis.directions.empty())
 		return {0.0, 1.0};
-	auto const after{std::lower_bound(Axis.chainage.begin(), Axis.chainage.end(), Chainage)};
+	auto const after{std::ranges::lower_bound(Axis.chainage, Chainage)};
 	auto const i{std::min(Axis.directions.size() - 1, static_cast<std::size_t>(after - Axis.chainage.begin()))};
 	return Axis.directions[i];
 }
@@ -991,7 +991,7 @@ std::vector<hectometre> hectometres(axis const &Axis)
 		auto const round = [](double const Km) { return std::abs(Km * 10.0 - std::round(Km * 10.0)) < 1e-4; };
 		auto const km{round(anchor.after) ? anchor.after : anchor.before};
 		if (round(km))
-			result.push_back({point_on(Axis, anchor.chainage), direction_on(Axis, anchor.chainage) * static_cast<double>(Axis.growth), static_cast<int>(std::lround(km * 10.0))});
+			result.emplace_back(point_on(Axis, anchor.chainage), direction_on(Axis, anchor.chainage) * static_cast<double>(Axis.growth), static_cast<int>(std::lround(km * 10.0)));
 	}
 	std::vector<double> km;
 	for (auto const chainage : Axis.chainage)
@@ -1086,7 +1086,7 @@ TTrack *track_near(glm::dvec3 const &Point, double const Reach, int &Path)
 std::string text(double const Km)
 {
 	auto result{format("%.3f", Km)};
-	std::replace(result.begin(), result.end(), '.', ',');
+	std::ranges::replace(result, '.', ',');
 	return result;
 }
 

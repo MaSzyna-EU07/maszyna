@@ -198,11 +198,11 @@ public:
 
     // waits until data of the specified request is read. a request no worker has taken yet is carried out right away
     void wait( std::shared_ptr<texture_request> const &Request ) {
-        std::unique_lock<std::mutex> lock( m_mutex );
+        std::unique_lock lock( m_mutex );
         if( Request->done ) {
             return;
         }
-        auto const lookup { std::find( std::begin( m_queue ), std::end( m_queue ), Request ) };
+        auto const lookup { std::ranges::find( m_queue, Request ) };
         if( lookup != std::end( m_queue ) ) {
             m_queue.erase( lookup );
             lock.unlock();
@@ -243,7 +243,7 @@ public:
 
 private:
     void work() {
-        std::unique_lock<std::mutex> lock( m_mutex );
+        std::unique_lock lock( m_mutex );
         while( true ) {
             m_queued.wait( lock, [ this ]() { return m_stop || ( false == m_queue.empty() ); } );
             if( m_stop ) {
@@ -734,7 +734,9 @@ fail:
 
 void texture_source::load_STBI()
 {
-	int x, y, n;
+	int x;
+	int y;
+	int n;
 	stbi_set_flip_vertically_on_load(1);
 	uint8_t *image = stbi_load(FileOnDisk(name + type).c_str(), &x, &y, &n, 4);
 
@@ -762,7 +764,7 @@ texture_source::make_stub()
     data_width = 2;
     data_height = 2;
     data.resize( data_width * data_height * 3 );
-    std::fill( std::begin( data ), std::end( data ), static_cast<char>( 0xc0 ) );
+    std::ranges::fill( data, static_cast<char>( 0xc0 ) );
     data_mapcount = 1;
     data_format = GL_RGB;
     data_components = GL_RGB;

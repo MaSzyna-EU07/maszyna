@@ -753,8 +753,8 @@ void ray_tracing::build(command_stream *Commands, std::uint32_t const Slot, std:
 		writes.push_back(write);
 		frame.written_records = frame.records->handle();
 	}
-	std::sort(usedtextures.begin(), usedtextures.end());
-	usedtextures.erase(std::unique(usedtextures.begin(), usedtextures.end()), usedtextures.end());
+	std::ranges::sort(usedtextures);
+	usedtextures.erase(std::ranges::unique(usedtextures).begin(), usedtextures.end());
 	for (auto const index : usedtextures)
 	{
 		// the texture as its material samples it; a texture which isn't a plain 2d image (or is gone) reads as white
@@ -776,7 +776,7 @@ void ray_tracing::build(command_stream *Commands, std::uint32_t const Slot, std:
 			continue;
 		}
 		cached = {view, sampler, source};
-		images.push_back({sampler, view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL});
+		images.emplace_back(sampler, view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 		VkWriteDescriptorSet write{};
 		write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
 		write.dstSet = frame.set;

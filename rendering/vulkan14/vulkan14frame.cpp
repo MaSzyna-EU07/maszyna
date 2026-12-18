@@ -4732,7 +4732,7 @@ void vulkan14_renderer::update_lights(light_array &Lights, bool const Headlights
 	auto const camera = m_colorpass.pass_camera.position();
 	if (Headlights)
 	{
-		std::sort(std::begin(Lights.data), std::end(Lights.data), [&camera](light_array::light_record const &Left, light_array::light_record const &Right) {
+		std::ranges::sort(Lights.data, [&camera](light_array::light_record const &Left, light_array::light_record const &Right) {
 			if (Left.intensity == 0.f)
 			{
 				return false;
@@ -5267,7 +5267,7 @@ void vulkan14_renderer::Forget_Node(scene::basic_node const *Node)
 	{
 		m_picksceneryitem = nullptr;
 	}
-	std::replace_if(m_picksceneryitems.begin(), m_picksceneryitems.end(), [Node](scene::basic_node const *Item) { return Item == Node; }, nullptr);
+	std::ranges::replace_if(m_picksceneryitems, [Node](scene::basic_node const *Item) { return Item == Node; }, nullptr);
 }
 
 glm::dvec3 vulkan14_renderer::Mouse_Position() const
@@ -5636,8 +5636,8 @@ std::vector<texture_handle> const &vulkan14_renderer::Model_Textures(TModel3d *M
 			}
 		}
 	}
-	std::sort(std::begin(textures), std::end(textures));
-	textures.erase(std::unique(std::begin(textures), std::end(textures)), std::end(textures));
+	std::ranges::sort(textures);
+	textures.erase(std::ranges::unique(textures).begin(), textures.end());
 	return textures;
 }
 

@@ -395,7 +395,8 @@ downsample( std::size_t const Width, std::size_t const Height, unsigned char *Im
     Colortype_ *destination = reinterpret_cast<Colortype_*>( Imagedata );
     Colortype_ *sampler = reinterpret_cast<Colortype_*>( Imagedata );
 
-    Colortype_ accumulator, color;
+    Colortype_ accumulator;
+    Colortype_ color;
     for( std::size_t row = 0; row < Height; row += 2, sampler += Width ) { // column movement advances us down another row
         for( std::size_t column = 0; column < Width; column += 2, sampler += 2 ) {
             // summing the four texels before the division won't work with byte data, so each one is divided by 4 first;

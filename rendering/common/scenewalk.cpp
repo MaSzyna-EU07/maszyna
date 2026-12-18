@@ -447,7 +447,7 @@ void scene_walk::Render(scene::basic_region *Region)
 		// lets the GPU reject hidden fragments early, before the (expensive)
 		// lit fragment shader runs on them. Order is irrelevant to the final
 		// image for opaque geometry, so this is purely a fill-rate win.
-		std::sort( std::begin( m_cellqueue ), std::end( m_cellqueue ),
+		std::ranges::sort( m_cellqueue,
 			[]( distancecell_pair const &Left, distancecell_pair const &Right ) { return Left.first < Right.first; } );
 		Render(std::begin(m_cellqueue), std::end(m_cellqueue));
 		if (scene::FarTerrain.Active() && false == scene::sections_on_tiles() && walkMainView())
@@ -1449,7 +1449,7 @@ void scene_walk::Render_Instanced( TModel3d *Model, std::vector<queued_instance>
 	}
 	if( false == castsshadow ) { return; }
 	std::sort( m_instance_lodbounds.begin(), m_instance_lodbounds.end() );
-	m_instance_lodbounds.erase( std::unique( m_instance_lodbounds.begin(), m_instance_lodbounds.end() ), m_instance_lodbounds.end() );
+	m_instance_lodbounds.erase(std::ranges::unique(m_instance_lodbounds).begin(), m_instance_lodbounds.end());
 	auto const bandcount { m_instance_lodbounds.size() + 1 };
 	// a tree of TreeGenX crossfades its levels before their bounds (treegenx.lodfade): the walks of its bands fade them out, and in
 	// the colour pass the instances in a fade are drawn again, in the bands after these, by the levels they fade to (lod_fade.glsl)
@@ -1561,9 +1561,9 @@ void scene_walk::Render_Instanced( TModel3d *Model, std::vector<queued_instance>
 		if( fade > 0.f ) {
 			modelview[ 2 ][ 3 ] = fade;
 		}
-		m_instance_survivors.push_back( { modelview, distance, band } );
+		m_instance_survivors.emplace_back(modelview, distance, band);
 		if( fade > 0.f ) {
-			m_instance_survivors.push_back( { modelview, distance, static_cast<std::uint32_t>( bandcount + band ) } );
+			m_instance_survivors.emplace_back(modelview, distance, static_cast<std::uint32_t>( bandcount + band ));
 		}
 	}
 
@@ -1760,7 +1760,7 @@ void scene_walk::Render_Sleepers( TTrack *Track )
 		}
 	}
 	std::sort( lodbounds.begin(), lodbounds.end() );
-	lodbounds.erase( std::unique( lodbounds.begin(), lodbounds.end() ), lodbounds.end() );
+	lodbounds.erase(std::ranges::unique(lodbounds).begin(), lodbounds.end());
 
 	// optional replacable skin: build a transient material_data so we can drive ReplacableSet
 	// the same way Render_Instanced does. when no skin is set we fall back to the model defaults.
@@ -3106,7 +3106,7 @@ void scene_walk::Render_Alpha(scene::basic_region *Region)
 {
 
 	// sort the nodes based on their distance to viewer
-	std::sort(std::begin(m_cellqueue), std::end(m_cellqueue), [](distancecell_pair const &Left, distancecell_pair const &Right) { return (Left.first) < (Right.first); });
+	std::ranges::sort(m_cellqueue, [](distancecell_pair const &Left, distancecell_pair const &Right) { return (Left.first) < (Right.first); });
 
 	Render_Alpha(std::rbegin(m_cellqueue), std::rend(m_cellqueue));
 }

@@ -1315,7 +1315,7 @@ void vulkan14_texture::update_from_memory(size_t width, size_t height, const uin
 		{
 			std::scoped_lock listlock(m_resources.pending->mutex);
 			auto &list{m_resources.pending->textures};
-			if (std::find(list.begin(), list.end(), this) == list.end())
+			if (std::ranges::find(list, this) == list.end())
 			{
 				list.push_back(this);
 			}
