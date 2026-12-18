@@ -20,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Logs.h"
 #include "utilities/parser.h"
 #include <array>
+#include <format>
 #include "world/Track.h"
 
 #include <glm/gtx/rotate_vector.hpp>
@@ -1158,7 +1159,7 @@ std::vector<scene::shape_node> sweep_node::create_shapes() const
 			percopy += part.vertices.size();
 	auto const limit{std::max<std::size_t>(1, vertex_limit / std::max<std::size_t>(1, percopy))};
 	if (static_cast<std::size_t>(copies) > limit)
-		ErrorLog("Bad sweep: \"" + m_name + "\" would make " + std::to_string(copies) + " copies of \"" + definition.model + "\", only " + std::to_string(limit) + " are made");
+		ErrorLog(std::format("Bad sweep: \"{}\" would make {} copies of \"{}\", only {} are made", m_name, copies, definition.model, limit));
 	auto const count{std::min<std::size_t>(copies, limit)};
 	struct batch
 	{

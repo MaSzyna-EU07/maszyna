@@ -782,7 +782,7 @@ void TTrack::Load(cParser *parser, glm::dvec3 const &pOrigin)
                 }
             }
             else {
-                ErrorLog( "Bad track: " + str + " at end " + std::to_string( end ) + " of track \"" + m_name + "\" which has no such end" );
+                ErrorLog(std::format("Bad track: {} at end {} of track \"{}\" which has no such end", str, end, m_name));
             }
         }
         else if( str == "uneven" ) {

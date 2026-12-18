@@ -953,7 +953,7 @@ whois_event::run_() {
     if( m_activator == nullptr ) {
         // no triggering vehicle to report on - most likely whois was launched from a
         // scenery event chain rather than a track/isolation crossing
-        WriteLog( "Type: WhoIs (" + std::to_string( m_input.flags ) + ") - no activator, event ignored" );
+        WriteLog(std::format("Type: WhoIs ({}) - no activator, event ignored", m_input.flags));
         return;
     }
 
@@ -1962,7 +1962,7 @@ lights_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpad ) {
             Input >> m_lights[ lightidx++ ];
         }
         else {
-            ErrorLog( "Bad event: \"" + m_name + "\" (type: " + type() + ") with more than " + std::to_string( lightcountlimit ) + " parameters" );
+            ErrorLog(std::format("Bad event: \"{}\" (type: {}) with more than {} parameters", m_name, type(), lightcountlimit));
         }
     }
     while( lightidx < lightcountlimit ) {

@@ -21,6 +21,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Logs.h"
 #include "utilities/parser.h"
 #include <array>
+#include <format>
 #include "utilities/utilities.h"
 #include "physics/vehicle.h"
 
@@ -2929,7 +2930,7 @@ void junction_node::import_from(cParser &Input, glm::dvec3 const &Offset)
 	{
 		if (number < 1 || number > static_cast<int>(m_state.arms.size()))
 		{
-			ErrorLog("Bad junction: " + label + " has no arm " + std::to_string(number) + " to put a stop line at");
+			ErrorLog(std::format("Bad junction: {} has no arm {} to put a stop line at", label, number));
 			continue;
 		}
 		m_state.arms[number - 1].stopline = true;
@@ -2938,7 +2939,7 @@ void junction_node::import_from(cParser &Input, glm::dvec3 const &Offset)
 	{
 		if (entry.first < 1 || entry.first > static_cast<int>(m_state.arms.size()))
 		{
-			ErrorLog("Bad junction: " + label + " has no arm " + std::to_string(entry.first) + " to set the median for");
+			ErrorLog(std::format("Bad junction: {} has no arm {} to set the median for", label, entry.first));
 			continue;
 		}
 		m_state.arms[entry.first - 1].median = entry.second;
@@ -2947,7 +2948,7 @@ void junction_node::import_from(cParser &Input, glm::dvec3 const &Offset)
 	{
 		if (entry.first < 1 || entry.first > static_cast<int>(m_state.arms.size()))
 		{
-			ErrorLog("Bad junction: " + label + " has no arm " + std::to_string(entry.first) + " to paint a pedestrian crossing at");
+			ErrorLog(std::format("Bad junction: {} has no arm {} to paint a pedestrian crossing at", label, entry.first));
 			continue;
 		}
 		m_state.arms[entry.first - 1].crosswalk = entry.second;
@@ -2956,7 +2957,7 @@ void junction_node::import_from(cParser &Input, glm::dvec3 const &Offset)
 	{
 		if (entry.first < 1 || entry.first > static_cast<int>(m_state.arms.size()))
 		{
-			ErrorLog("Bad junction: " + label + " has no arm " + std::to_string(entry.first) + " to set the bank for");
+			ErrorLog(std::format("Bad junction: {} has no arm {} to set the bank for", label, entry.first));
 			continue;
 		}
 		m_state.arms[entry.first - 1].bank = entry.second;
@@ -2965,7 +2966,7 @@ void junction_node::import_from(cParser &Input, glm::dvec3 const &Offset)
 	{
 		if (entry.first < 1 || entry.first > static_cast<int>(m_state.arms.size()))
 		{
-			ErrorLog("Bad junction: " + label + " has no arm " + std::to_string(entry.first) + " to set the right of way for");
+			ErrorLog(std::format("Bad junction: {} has no arm {} to set the right of way for", label, entry.first));
 			continue;
 		}
 		auto &priority{m_state.arms[entry.first - 1].priority};
@@ -2979,7 +2980,7 @@ void junction_node::import_from(cParser &Input, glm::dvec3 const &Offset)
 	{
 		if (entry.arm < 1 || entry.arm > static_cast<int>(m_state.arms.size()) || entry.lane < 1 || entry.lane > m_state.arms[entry.arm - 1].incoming)
 		{
-			ErrorLog("Bad junction: " + label + " has no lane " + std::to_string(entry.lane) + " leading in at arm " + std::to_string(entry.arm));
+			ErrorLog(std::format("Bad junction: {} has no lane {} leading in at arm {}", label, entry.lane, entry.arm));
 			continue;
 		}
 		auto &lanes{m_state.arms[entry.arm - 1].turns};
@@ -2989,7 +2990,7 @@ void junction_node::import_from(cParser &Input, glm::dvec3 const &Offset)
 	}
 	if (m_state.arms.size() < 2 || m_state.arms.size() > 4)
 	{
-		ErrorLog("Bad junction: " + label + " has " + std::to_string(m_state.arms.size()) + " arms, it takes 2 to 4");
+		ErrorLog(std::format("Bad junction: {} has {} arms, it takes 2 to 4", label, m_state.arms.size()));
 		if (m_state.arms.size() > 4)
 		{
 			m_state.arms.resize(4);
