@@ -1214,7 +1214,8 @@ bool physics::Vehicle::OperatePantographsValve(operation_t const State, range_t 
 
 	if (Notify != range_t::local)
 	{
-		SendCtrlToNext(VehicleCommand::pantographsValve, static_cast<double>(State), CabActive, Notify == range_t::unit ? Coupling::control | Coupling::permanent : Coupling::control);
+		using enum Coupling;
+		SendCtrlToNext(VehicleCommand::pantographsValve, static_cast<double>(State), CabActive, Notify == range_t::unit ? control | permanent : control);
 	}
 
 	return true;
@@ -1274,11 +1275,12 @@ bool physics::Vehicle::OperatePantographValve(VehicleEnd const End, operation_t 
 
 	if (Notify != range_t::local)
 	{
+		using enum Coupling;
 		SendCtrlToNext(VehicleCommand::pantographValve,
 		               // HACK: pack the state, pantograph index and sender cab into 8-bit value
 		               // with high bit storing front/rear pantograph, and 7th bit storing sender cab
 		               static_cast<double>(0x80 * (End == VehicleEnd::front ? 0 : 1) + 0x40 * (CabActive != -1 ? 1 : 0) + static_cast<int>(State)), CabActive,
-		               Notify == range_t::unit ? Coupling::control | Coupling::permanent : Coupling::control);
+		               Notify == range_t::unit ? control | permanent : control);
 	}
 
 	return true;
