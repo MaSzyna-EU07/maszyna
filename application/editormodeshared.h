@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 #include <initializer_list>
 #include <string>
 #include <vector>
+#include <array>
 
 #include "imgui/imgui.h"
 #include "utilities/translation.h"
@@ -126,7 +127,7 @@ inline ImU32 family_colour(int const Family, float const Alpha = 1.0f)
 
 inline char const *family_name(int const Family)
 {
-	static char const *const names[]{"Building", "Equipment", "Checks"};
+	static std::array const names{"Building", "Equipment", "Checks"};
 	return STR_C(names[std::clamp(Family, 0, 2)]);
 }
 

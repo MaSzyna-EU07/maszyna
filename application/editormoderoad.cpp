@@ -34,6 +34,8 @@ http://mozilla.org/MPL/2.0/.
 #include <limits>
 #include <map>
 #include <set>
+#include <array>
+#include <string_view>
 
 namespace
 {
@@ -155,7 +157,7 @@ double const kDragMinimum{0.3}; // a point moved less than this was clicked, not
 double const kLaneRange{600.0}; // lanes are drawn for the roads this close to the camera
 double const kLongestStretch{2000.0}; // a single click doesn't lead a road further than this
 // lengths of the pieces a road following the ground is tried with, from the longest; the first one to fit the ground is taken
-double const kProfileSteps[]{50.0, 25.0, 12.5};
+std::array const kProfileSteps{50.0, 25.0, 12.5};
 double const kSunkTolerance{0.05}; // how far under the height it's built at the road can get between the points it's led through
 double const kRaisedTolerance{0.5}; // and how far over it
 
@@ -2726,7 +2728,7 @@ bool editor_mode::render_road_layout(road_node::state &State)
 	{
 		ImGui::TextDisabled("%s", STR_C("A slope from the edge of the road to the ground"));
 		item_tooltip("It goes down, or up, to the ground. Set here it goes to every piece the changes go to;\nthe button below works out each piece on its own");
-		char const *banknames[]{STR_C("Bank on the left"), STR_C("Bank on the right")};
+		std::array banknames{STR_C("Bank on the left"), STR_C("Bank on the right")};
 		for (int side = 0; side < 2; ++side)
 		{
 			ImGui::PushID(100 + side);

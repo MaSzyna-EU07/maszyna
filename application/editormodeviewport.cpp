@@ -401,8 +401,8 @@ void editor_mode::work_area_tools(std::vector<tool_button> &Buttons)
 		if (tool.tool == 2)
 		{
 			// what the place tool puts
-			char const *const kinds[] = {STR_C("Level crossing"), STR_C("Spawn point"), STR_C("Removal point"), STR_C("Pedestrian crossing")};
-			char const *const descriptions[] = {STR_C("LMB where a road crosses a track puts a level crossing there."),
+			std::array const kinds = {STR_C("Level crossing"), STR_C("Spawn point"), STR_C("Removal point"), STR_C("Pedestrian crossing")};
+			std::array const descriptions = {STR_C("LMB where a road crosses a track puts a level crossing there."),
 			                                    STR_C("LMB on a road puts a point where the road vehicles appear and drive into the scenery."),
 			                                    STR_C("LMB on a road puts a point where the road vehicles leave the scenery and are taken off it."),
 			                                    STR_C("LMB on a road puts a pedestrian crossing across it.")};
@@ -904,8 +904,8 @@ void editor_mode::render_view_axes()
 		}
 		// the farther ones first, the nearer ones over them
 		std::ranges::sort(ends, [](end const &Left, end const &Right) { return Left.seen.z < Right.seen.z; });
-		ImU32 const colors[]{IM_COL32(230, 70, 80, 255), IM_COL32(130, 200, 40, 255), IM_COL32(60, 135, 235, 255)};
-		char const *const names[]{"X", "Y", "Z"};
+		std::array const colors{IM_COL32(230, 70, 80, 255), IM_COL32(130, 200, 40, 255), IM_COL32(60, 135, 235, 255)};
+		std::array const names{"X", "Y", "Z"};
 		auto const reach{radius - 10.0f * s};
 		auto const mouse{ImGui::GetIO().MousePos};
 		end const *pointed{nullptr};

@@ -110,7 +110,7 @@ editor_mode::selftest_result editor_mode::selftest_join(std::string const &comma
 		digitize_drawn(created);
 		if (false == created.empty())
 			push_track_snapshot({}, created);
-		char const *const kinds[]{"none", "straight", "arc", "curve", "reverse curve", "free curve"};
+		std::array const kinds{"none", "straight", "arc", "curve", "reverse curve", "free curve"};
 		auto const &join{m_join_last};
 		WriteLog(format("SELFTEST %s: %s, %zu paths, R %.1f m, cant %.0f mm, transitions %.1f m, V %.0f km/h, variants %d%s", command.c_str(), kinds[static_cast<int>(join.kind)], pieces.size(), join.radius, join.cant,
 		                join.transition, join.speed, join.variants, error.empty() ? "" : (", " + error).c_str()));
@@ -981,7 +981,7 @@ editor_mode::selftest_result editor_mode::selftest_join(std::string const &comma
 		auto const saved_start{m_lay.start};
 		auto const saved_radius{m_lay.radius};
 		auto const saved_layout{m_track_layout};
-		char const *kinds[]{"point-end", "point-points-end", "end-end", "end-points-end", "end-points-point", "point-points-beside"};
+		std::array kinds{"point-end", "point-points-end", "end-end", "end-points-end", "end-points-point", "point-points-beside"};
 		std::map<std::string, int> tally;
 		std::map<std::string, int> refused;
 		int failed_shown{0};
@@ -992,7 +992,7 @@ editor_mode::selftest_result editor_mode::selftest_join(std::string const &comma
 			auto const &target{ends[pick(static_cast<int>(ends.size()))]};
 			auto const &other{ends[pick(static_cast<int>(ends.size()))]};
 			auto const layout{pick(4)};
-			double const radii[]{150.0, 300.0, 500.0, 1000.0, 2000.0};
+			std::array const radii{150.0, 300.0, 500.0, 1000.0, 2000.0};
 			auto const radius{radii[pick(5)]};
 			auto const distance{std::exp(uniform(std::log(10.0), std::log(400.0)))};
 			auto const bearing{std::clamp(uniform(-1.0, 1.0) * uniform(0.0, 1.0) * glm::pi<double>(), -2.97, 2.97)};

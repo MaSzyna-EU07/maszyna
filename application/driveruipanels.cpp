@@ -48,6 +48,7 @@ http://mozilla.org/MPL/2.0/.
 #include <format>
 #include <string_view>
 #include <vector>
+#include <array>
 
 #include "audio/audiorenderer.h"
 
@@ -1914,7 +1915,7 @@ debug_panel::render_section_settings() const {
     ImGui::PopStyleColor();
     // screen space reflections
     {
-        char const *ssrlevels[] { "off", "low", "medium", "high" };
+        std::array ssrlevels{ "off", "low", "medium", "high" };
         ImGui::SliderInt( ( std::string( ssrlevels[ std::clamp( Global.gfx_ssr, 0, 3 ) ] ) + "###screenreflections" ).c_str(), &Global.gfx_ssr, 0, 3, "Reflections" );
     }
     ImGui::SliderInt( ( std::to_string( Global.gfx_shadow_rank_cutoff ) + "###shadowrankcutoff" ).c_str(), &Global.gfx_shadow_rank_cutoff, 1, 3, "Shadow ranks" );

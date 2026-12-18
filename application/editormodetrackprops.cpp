@@ -479,7 +479,7 @@ std::vector<track_property> make_properties()
 	}
 	{
 		// the profiles of the rails the game has (models/tory/railprofile_*), the first: none, the default shape
-		static char const *const profiles[] = {"", "s60", "uic60", "s49", "s42", "s39", "s30pn", "s30din", "s24", "s20", "s18", "s14", "s10", "r-65", "ri60n", "lk1"};
+		static std::array const profiles = {"", "s60", "uic60", "s49", "s42", "s39", "s30pn", "s30din", "s24", "s20", "s18", "s14", "s10", "r-65", "ri60n", "lk1"};
 		auto &property{add(list, "railprofile", field::choice, section::look, group::rails, "Rail profile",
 		                   "Shape of the rails, the railprofile of the track. It also picks the switch templates of the rail: S60 60E1, S49 49E1.\nNo profile: the default shape, and the templates of all the rails are offered")};
 		property.rebuild = true;
@@ -2440,8 +2440,8 @@ void editor_mode::render_track_select_tools(std::vector<TTrack *> const &Tracks)
 	item_tooltip("Selects the plain tracks joined to the selected ones, up to the switches on both sides");
 	if (ImGui::BeginPopup("##similar"))
 	{
-		char const *const keys[] = {"rails", "trackbed", "speed", "environment", "circuits", "overhead"};
-		char const *const labels[] = {"The same rails", "The same trackbed", "The same speed", "The same environment", "The same track circuits", "The same overhead line"};
+		std::array const keys = {"rails", "trackbed", "speed", "environment", "circuits", "overhead"};
+		std::array const labels = {"The same rails", "The same trackbed", "The same speed", "The same environment", "The same track circuits", "The same overhead line"};
 		if (ImGui::IsWindowAppearing())
 		{
 			m_track_similar.clear();

@@ -31,6 +31,7 @@ http://mozilla.org/MPL/2.0/.
 #include <format>
 #include <fstream>
 #include <optional>
+#include <string_view>
 
 namespace
 {

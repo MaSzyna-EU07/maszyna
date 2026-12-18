@@ -35,6 +35,7 @@ http://mozilla.org/MPL/2.0/.
 #include <optional>
 #include <unordered_map>
 #include <unordered_set>
+#include <array>
 
 using geometry::plan_of;
 
@@ -516,8 +517,8 @@ void gauge_sketch(gauge::profile const &Profile)
 	auto *draw{ImGui::GetWindowDrawList()};
 	draw->AddRectFilled(low, ImVec2(low.x + width, low.y + height), ImGui::GetColorU32(ImGuiCol_FrameBg), 4.0f);
 	// ballast, a sleeper and the two rails
-	ImVec2 const ballast[]{at(-2.1, -0.6), at(2.1, -0.6), at(1.55, -0.2), at(-1.55, -0.2)};
-	draw->AddConvexPolyFilled(ballast, 4, IM_COL32(110, 100, 90, 255));
+	std::array const ballast{at(-2.1, -0.6), at(2.1, -0.6), at(1.55, -0.2), at(-1.55, -0.2)};
+	draw->AddConvexPolyFilled(ballast.data(), 4, IM_COL32(110, 100, 90, 255));
 	draw->AddRectFilled(at(-1.3, -0.2), at(1.3, -0.13), IM_COL32(150, 150, 150, 255));
 	for (double const side : {-0.7175, 0.7175})
 		draw->AddRectFilled(at(side - 0.04, -0.13), at(side + 0.04, 0.0), IM_COL32(210, 210, 215, 255));
