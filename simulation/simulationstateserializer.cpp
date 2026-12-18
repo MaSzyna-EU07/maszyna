@@ -1143,8 +1143,8 @@ order_replay( deserializer_state &Loading, world_logic_cache::statement_table co
     }
     if( true == Loading.order.empty() ) {
         // the statements in the order of the tape
-        State.order.resize( Table.statements.size() );
-        std::iota( State.order.begin(), State.order.end(), std::size_t { 0 } );
+        Loading.order.resize( Table.statements.size() );
+        std::iota( Loading.order.begin(), Loading.order.end(), std::size_t { 0 } );
     }
 }
 

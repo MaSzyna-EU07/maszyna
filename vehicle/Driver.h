@@ -696,7 +696,7 @@ private:
 // members
     std::string m_assignment;
     glm::dvec3 vCommandLocation; // polozenie wskaznika, sygnalizatora lub innego obiektu do ktorego odnosi sie komenda // NOTE: not used
-    DriverOrders OrderList[ maxorders ]; // lista rozkazów
+    std::array<DriverOrders, maxorders> OrderList; // lista rozkazów
     int OrderPos = 0;
     int OrderTop = 0; // rozkaz aktualny oraz wolne miejsce do wstawiania nowych
 
@@ -852,7 +852,7 @@ private:
     bool isPointLimitDone( point_limit const &limit, glm::dvec3 const &travel ) const;
     TDynamicObject const *m_pointlimitsvehicle { nullptr }; // the vehicle whose movement moves the points
     glm::dvec3 m_pointlimitsposition { 0.0 }; // where it was at the last update
-    TDynamicObject const *m_pointlimitsends[ 2 ] { nullptr, nullptr }; // the end vehicles of the consist at the last update
+    std::array<TDynamicObject const *, 2> m_pointlimitsends { nullptr, nullptr }; // the end vehicles of the consist at the last update
     double m_pointlimitslength { 0.0 }; // and its length
     basic_event *eSignNext = nullptr; // sygnał zmieniający prędkość, do pokazania na [F2]
     neighbour_data Obstacle; // nearest vehicle detected ahead on current route

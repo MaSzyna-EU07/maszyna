@@ -135,7 +135,7 @@ class TAnimPant
     bool ArcKnown { false }; // stan styku już znany (pierwszy krok po wczytaniu nie daje błysku dotknięcia)
     double ArcCurrent { 0.0 };
     float fWidthExtra; // dodatkowy rozmiar poziomy poza część roboczą (fWidth)
-    float fHeightExtra[5]; //łamana symulująca kształt nabieżnika
+    std::array<float, 5> fHeightExtra; //łamana symulująca kształt nabieżnika
     // the ice on the wire (physics.weather.pantographs): seconds left of a break of the contact, and a break having been there
     // since the contact last held (the contact coming back after it isn't the pantograph coming up to the wire)
     double contact_break{0.0};
@@ -335,8 +335,8 @@ public:
 private:
     int iAnimations; // liczba obiektów animujących
     std::vector<TAnim> pAnimations;
-    TSubModel ** pAnimated; // lista animowanych submodeli (może być ich więcej niż obiektów animujących)
-    double dWheelAngle[3]; // kąty obrotu kół: 0=przednie toczne, 1=napędzające i wiązary, 2=tylne toczne
+    TSubModel ** pAnimated { nullptr }; // lista animowanych submodeli (może być ich więcej niż obiektów animujących)
+    std::array<double, 3> dWheelAngle; // kąty obrotu kół: 0=przednie toczne, 1=napędzające i wiązary, 2=tylne toczne
     void UpdateAxle(TAnim *pAnim); // animacja osi
     void UpdateDoorTranslate(TAnim *pAnim); // animacja drzwi - przesuw
     void UpdateDoorRotate(TAnim *pAnim); // animacja drzwi - obrót
@@ -356,11 +356,11 @@ private:
     void toggle_lights(); // switch light levels for registered interior sections
   private: // Ra: ciąg dalszy animacji, dopiero do ogarnięcia
     // ABuWozki 060504
-    glm::vec3 bogieRot[2]; // Obroty wozkow w/m korpusu
-    TSubModel *smBogie[2]; // Wyszukiwanie max 2 wozkow
-    TSubModel *smWahacze[4]; // wahacze (np. nogi, dźwignia w drezynie)
-    TSubModel *smBrakeMode; // Ra 15-01: nastawa hamulca też
-    TSubModel *smLoadMode; // Ra 15-01: nastawa próżny/ładowny
+    std::array<glm::vec3, 2> bogieRot; // Obroty wozkow w/m korpusu
+    std::array<TSubModel *, 2> smBogie; // Wyszukiwanie max 2 wozkow
+    std::array<TSubModel *, 4> smWahacze; // wahacze (np. nogi, dźwignia w drezynie)
+    TSubModel *smBrakeMode { nullptr }; // Ra 15-01: nastawa hamulca też
+    TSubModel *smLoadMode { nullptr }; // Ra 15-01: nastawa próżny/ładowny
     TSubModel *sm_winter_variant {}; // submodel zimowego wariantu
     TSubModel *sm_spring_variant {}; // submodel wiosennego wariantu
     TSubModel *sm_summer_variant {}; // submodel letniego wariantu
@@ -379,9 +379,9 @@ private:
     // Winger 160204 - pantografy
     double pantspeedfactor;
     // animacje typu przesuw
-    TSubModel *smBuforLewy[2];
-    TSubModel *smBuforPrawy[2];
-    TAnimValveGear *pValveGear;
+    std::array<TSubModel *, 2> smBuforLewy;
+    std::array<TSubModel *, 2> smBuforPrawy;
+    TAnimValveGear *pValveGear { nullptr };
 	glm::dvec3 vFloor; // podłoga dla ładunku
   public:
     TAnim *wipers; // wycieraczki
