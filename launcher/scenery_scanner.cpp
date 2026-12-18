@@ -115,7 +115,10 @@ void scenery_scanner::parse_trainset(cParser &parser)
 		trainset.vehicles.emplace_back();
 		dynamic_desc &dyn = trainset.vehicles.back();
 
-		std::string datafolder, skinfile, mmdfile, params;
+		std::string datafolder;
+		std::string skinfile;
+		std::string mmdfile;
+		std::string params;
 
 		parser.getTokens(2); // range_max, range_min
 		parser.getTokens(1, false); // name
