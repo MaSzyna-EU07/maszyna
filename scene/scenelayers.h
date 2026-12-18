@@ -153,6 +153,8 @@ struct save_result
 	// what the save changed in the saved files, file by file in the order of files: the edits of a file made to its text as it was
 	// give its text as saved (ApplyEdits). empty if they couldn't be worked out
 	std::vector<SaveEdit> edits;
+	// the text of each of the saved files as it was before, in the order of files, empty for a file the save made; empty with edits
+	std::vector<std::string> before;
 };
 
 // holds scenery layers, established during load of scenery opened for editing (-edit)

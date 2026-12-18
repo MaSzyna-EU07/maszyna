@@ -413,6 +413,7 @@ set(SOURCES
 "editor/editorClips.cpp"
 "application/editormode.cpp"
 "application/editorshortcuts.cpp"
+"application/editordirectcache.cpp"
 "application/editorsourcecompile.cpp"
 "application/selfprocess.cpp"
 "application/editormodecommands.cpp"
@@ -1057,6 +1058,8 @@ set(CORE_SOURCES
 "scene/sn_utils.cpp"
 "scene/regionfile.cpp"
 "scene/scenerytext.cpp"
+# the caches of the shapes and of the heights given the source hash of a logic cache patched after an editor save
+"scene/cachestamp.cpp"
 "utilities/inionlysettings.cpp"
 "utilities/crashsignals.cpp"
 "utilities/crashdump_format.cpp"
@@ -1134,8 +1137,12 @@ set(CORE_SOURCES
 "world/worldlogiccache.cpp"
 # and its tape patched after an edit which changed only numbers, in place of a recording anew
 "world/worldtapepatch.cpp"
+# and the whole logic cache patched after a save of the editor
+"world/worldlogicpatch.cpp"
 # and the source of the world format: a scenery split by the regions of its logic, in the syntax of .scn
 "world/worldsource.cpp"
+# and its packages patched after an edit which changed only numbers and comments, in place of a split anew
+"world/worldsourcepatch.cpp"
 "utilities/wholefile.cpp"
 # the EU07M model format: the files, their checks and the data they carry, which the unit tests read and write too
 "model/eu07m/eu07m_io.cpp"

@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/editormode.h"
 #include "editor/editorSettings.hpp"
 #include "editor/editorGeometry.hpp"
+#include "editor/editorIncludeInfo.hpp"
 #include "application/application.h"
 #include "application/editoruilayer.h"
 #include "application/editorprojection.h"
@@ -888,6 +889,25 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 		}
 		select_include(nearest);
 		WriteLog("SELFTEST selectinclude: " + (nearest != 0 ? *scene::Layers.instance(nearest).file : std::string{"none"}));
+		return selftest_result::handled;
+	}
+	if (command == "moveinclude" && m_instance != 0)
+	{
+		// the include selected moved on the plane by its parameters of the place (the second and the fourth), as its panel does
+		glm::dvec2 offset{0.0};
+		words >> offset.x >> offset.y;
+		std::string file;
+		std::vector<std::string> values;
+		if (false == editor_includes::parse_directive(scene::Layers.directive(m_instance), file, values) || values.size() < 4)
+		{
+			WriteLog("SELFTEST moveinclude: the directive of the include doesn't read");
+			return selftest_result::handled;
+		}
+		values[1] = format("%.3f", std::strtod(values[1].c_str(), nullptr) + offset.x);
+		values[3] = format("%.3f", std::strtod(values[3].c_str(), nullptr) + offset.y);
+		auto const directive{editor_includes::compose_directive(file, values)};
+		set_include_directive(m_instance, directive);
+		WriteLog("SELFTEST moveinclude: " + directive);
 		return selftest_result::handled;
 	}
 	if (command == "includeparam")

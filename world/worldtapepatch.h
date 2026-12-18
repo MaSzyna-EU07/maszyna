@@ -101,6 +101,8 @@ struct PatchedSegment {
 	std::vector<world_logic_cache::statement> statements;
 	// the edits whose statements were on the tape: the index of the file among the prepared ones, and of the edit in it
 	std::vector<std::pair<std::size_t, std::size_t>> patched;
+	// of each of those, the first and the last of the statements its tokens are in, by their indices in the statements of the segment
+	std::vector<std::pair<std::size_t, std::size_t>> ranges;
 };
 
 // patches the tape of a segment: each entry of an edited file after a span edited moves by what the edit changed (its place by the
