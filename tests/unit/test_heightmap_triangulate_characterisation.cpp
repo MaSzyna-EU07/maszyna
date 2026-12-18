@@ -25,7 +25,7 @@ std::string dump(outline const &Outline) {
 }
 
 // a polygon of the generator, the corners on a grid so that collinear and doubled ones turn up
-outline randomOutline(std::mt19937 &Random, std::size_t const Count) {
+outline randomOutline(std::mt19937 &Random, std::size_t const Count) { // NOSONAR: seeded, deterministic test data
 	outline result;
 	for (std::size_t i = 0; i < Count; ++i)
 		result.emplace_back(static_cast<double>(Random() % 9) - 4.0, static_cast<double>(Random() % 9) - 4.0);
@@ -55,7 +55,7 @@ TEST_CASE("triangulate: concave, degenerate and self-crossing outlines") {
 }
 
 TEST_CASE("triangulate: random outlines") {
-	std::mt19937 random{12345};
+	std::mt19937 random{12345}; // NOSONAR: seeded, deterministic test data
 	std::uint64_t hash{1469598103934665603ULL};
 	for (int round = 0; round < 400; ++round) {
 		auto const text{dump(randomOutline(random, 3 + random() % 10))};

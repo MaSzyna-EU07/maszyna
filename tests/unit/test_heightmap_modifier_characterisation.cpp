@@ -58,8 +58,10 @@ std::string sampled(int const Kind) {
 	heightmap::modifier_shape const shape{modifier};
 	std::uint64_t hash{1469598103934665603ULL};
 	int found{0};
-	for (double x = -80.0; x <= 200.0; x += 7.3)
-		for (double z = -80.0; z <= 130.0; z += 6.1)
+	double x = -80.0;
+	for (int xi = 0; xi < 39; ++xi, x += 7.3) {
+		double z = -80.0;
+		for (int zi = 0; zi < 35; ++zi, z += 6.1) {
 			for (double ground : {2.0, 9.7, 10.0, 11.5, 30.0}) {
 				auto const result{shape.evaluate(x, z, ground)};
 				if (result) {
@@ -71,6 +73,8 @@ std::string sampled(int const Kind) {
 				float height{static_cast<float>(ground)};
 				mix(hash, shape.apply(x, z, height) ? static_cast<double>(height) : -1.0);
 			}
+		}
+	}
 	return std::format("found={} hash={}", found, hash);
 }
 
