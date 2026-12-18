@@ -648,13 +648,11 @@ void updatePantograph(physics::basic_pantograph &pantograph, bool const pantogra
 
 void physics::Vehicle::PantographsCheck(double const /*Timestep*/)
 {
-	using enum start_t;
-
 	{
 		auto const &valve{pantographAir.valve};
 		auto const lowvoltagepower{valve.solenoid ? lowVoltage.Is24vAvailable() || lowVoltage.Is110vAvailable() : true};
-		auto const autostart{valve.start_type == automatic || valve.start_type == manualwithautofallback};
-		auto const manualcontrol{valve.start_type == manual || valve.start_type == manualwithautofallback};
+		auto const autostart{valve.start_type == start_t::automatic || valve.start_type == start_t::manualwithautofallback};
+		auto const manualcontrol{valve.start_type == start_t::manual || valve.start_type == start_t::manualwithautofallback};
 
 		pantographAir.valve.is_active = (valve.spring ? lowvoltagepower : true) // spring actuator needs power to maintain non-default state
 		                       && (manualcontrol && lowvoltagepower ? false == valve.is_disabled : true) // needs power to change state
