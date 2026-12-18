@@ -660,6 +660,16 @@ struct package
 
 } // namespace
 
+bool zip_trees(std::uint8_t const *Data, std::size_t const Size, county_cache &Cache, std::string &Error)
+{
+	std::set<std::string, std::less<>> wanted;
+	package reading{Cache, wanted, true};
+	zip_stream zip{[&reading](zip_entry const &Entry) { reading.take(Entry); }};
+	auto const read{zip.feed(Data, Size)};
+	Error = zip.error();
+	return read;
+}
+
 void harvest::run(std::string Folder, std::vector<probe> Probes, bool const Whole)
 {
 	job work;

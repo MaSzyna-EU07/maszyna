@@ -52,8 +52,10 @@ TEST_CASE("zielsko: a county code that isn't digits is refused, as it names a fi
 
 namespace
 {
-// the local header of a stored entry of a zip with the sizes given, and its bytes
-std::vector<std::uint8_t> zipEntry(std::string const &Name, std::string const &Bytes, std::uint32_t const Packed, std::uint32_t const Unpacked, std::uint16_t const Flags = 0)
+// the local header of an entry of a zip with the sizes given, and its bytes: stored unless Method says otherwise
+template <typename Bytes>
+std::vector<std::uint8_t> zipEntry(std::string const &Name, Bytes const &Data, std::uint32_t const Packed, std::uint32_t const Unpacked, std::uint16_t const Flags = 0,
+                                   std::uint16_t const Method = 0)
 {
 	std::vector<std::uint8_t> out;
 	auto const put16{[&out](std::uint16_t const Value) {
@@ -67,7 +69,7 @@ std::vector<std::uint8_t> zipEntry(std::string const &Name, std::string const &B
 	put32(0x04034b50);
 	put16(20);
 	put16(Flags);
-	put16(0); // stored
+	put16(Method);
 	put32(0); // time and date
 	put32(0); // crc
 	put32(Packed);
@@ -75,7 +77,7 @@ std::vector<std::uint8_t> zipEntry(std::string const &Name, std::string const &B
 	put16(static_cast<std::uint16_t>(Name.size()));
 	put16(0);
 	out.insert(out.end(), Name.begin(), Name.end());
-	out.insert(out.end(), Bytes.begin(), Bytes.end());
+	out.insert(out.end(), Data.begin(), Data.end());
 	return out;
 }
 } // namespace
@@ -84,7 +86,7 @@ TEST_CASE("zielsko: a zip is read as it comes, and what can't be bounded is refu
 {
 	std::vector<std::string> names;
 	std::string error;
-	auto const good{zipEntry("0219/0219_N-34-123-A-a-1-1-1.gml", "abc", 3, 3)};
+	auto const good{zipEntry("0219/0219_N-34-123-A-a-1-1-1.gml", std::string{"abc"}, 3, 3)};
 	CHECK(zielsko::zip_names(good.data(), good.size(), names, error));
 	CHECK(names == std::vector<std::string>{"0219/0219_N-34-123-A-a-1-1-1.gml"});
 	// an entry whose bytes haven't all come yet is waited for
@@ -92,12 +94,12 @@ TEST_CASE("zielsko: a zip is read as it comes, and what can't be bounded is refu
 	CHECK(zielsko::zip_names(good.data(), good.size() - 1, names, error));
 	CHECK(names.empty());
 	// zip64, sizes after the data and an entry over the limit can't be read on
-	auto const zip64{zipEntry("a.gml", "", 0xffffffffu, 0xffffffffu)};
+	auto const zip64{zipEntry("a.gml", std::string{}, 0xffffffffu, 0xffffffffu)};
 	CHECK_FALSE(zielsko::zip_names(zip64.data(), zip64.size(), names, error));
 	CHECK_FALSE(error.empty());
-	auto const late{zipEntry("a.gml", "abc", 3, 3, 0x8)};
+	auto const late{zipEntry("a.gml", std::string{"abc"}, 3, 3, 0x8)};
 	CHECK_FALSE(zielsko::zip_names(late.data(), late.size(), names, error));
-	auto const huge{zipEntry("a.gml", "", 0x7fffffffu, 0x7fffffffu)};
+	auto const huge{zipEntry("a.gml", std::string{}, 0x7fffffffu, 0x7fffffffu)};
 	CHECK_FALSE(zielsko::zip_names(huge.data(), huge.size(), names, error));
 	CHECK(names.empty());
 }
@@ -139,6 +141,41 @@ TEST_CASE("zielsko: the trees of a sheet are read once each, where their foot st
 	CHECK(zielsko::read_sheet(exact.data(), exact.size(), seen, trees) == 0);
 	auto const endless{std::string{"<veg:SolitaryVegetationObject><veg:height>5</veg:height><gml:Polygon><gml:posList>nan 1 1 inf 2 2 3 3 3 4 4 4</gml:posList>"} + "</gml:Polygon></veg:SolitaryVegetationObject>"};
 	CHECK(zielsko::read_sheet(endless.data(), endless.size(), seen, trees) == 0);
+}
+
+TEST_CASE("zielsko: the trees of a deflated sheet of a package are read, and a broken one adds nothing")
+{
+	// two trunks of the GML (12.5 m at 600000 400000, 8 m at 600010 400000), 479 bytes deflated with the fixed Huffman codes
+	std::array<std::uint8_t, 144> const packed{
+	    0xb3, 0x29, 0x4b, 0x4d, 0xb7, 0x0a, 0xce, 0xcf, 0xc9, 0x2c, 0x49, 0x2c, 0xaa, 0x0c, 0x4b, 0x4d, 0x4f, 0x2d, 0x49, 0x2c, 0xc9, 0xcc, 0xcf, 0xf3,
+	    0x4f, 0xca, 0x4a, 0x4d, 0x2e, 0xb1, 0xb3, 0x01, 0xc9, 0x66, 0xa4, 0x66, 0xa6, 0x67, 0x94, 0x28, 0x94, 0xe6, 0xe7, 0xda, 0x2a, 0xe5, 0x2a, 0xd9,
+	    0x19, 0x1a, 0xe9, 0x99, 0xda, 0xe8, 0x23, 0x24, 0xec, 0x6c, 0xd2, 0x73, 0x73, 0xac, 0x02, 0xf2, 0x73, 0x2a, 0xd3, 0xf3, 0xf3, 0x20, 0x9c, 0x82,
+	    0xfc, 0x62, 0x9f, 0xcc, 0xe2, 0x12, 0x3b, 0x53, 0x4b, 0x10, 0x50, 0x30, 0x86, 0x50, 0x86, 0x06, 0x06, 0x0a, 0x66, 0x06, 0x40, 0x60, 0x88, 0x45,
+	    0xc4, 0x04, 0x42, 0x81, 0x44, 0xa0, 0xba, 0x30, 0x45, 0x10, 0xba, 0x6c, 0xf4, 0x91, 0xad, 0x81, 0xf0, 0xe0, 0x2e, 0xd0, 0x27, 0xec, 0x25, 0x92,
+	    0x3c, 0x6c, 0x41, 0xa4, 0x6f, 0xc1, 0x3e, 0xc1, 0xf0, 0xad, 0xa1, 0x21, 0x16, 0x11, 0x24, 0xbf, 0x41, 0x75, 0x61, 0x8a, 0x50, 0xc5, 0xb7, 0x00};
+	std::uint32_t constexpr unpacked{479};
+	std::string const name{"0219/0219_N-34-123-A-a-1-1-1.gml"};
+	auto const zip{zipEntry(name, packed, packed.size(), unpacked, 0, 8)};
+	zielsko::county_cache cache;
+	std::string error;
+	CHECK(zielsko::zip_trees(zip.data(), zip.size(), cache, error));
+	CHECK(cache.sheets.contains("N-34-123-A-a-1-1-1"));
+	REQUIRE(cache.trees.size() == 2);
+	CHECK(cache.trees[0].east == doctest::Approx(600000.0));
+	CHECK(cache.trees[0].north == doctest::Approx(400000.0));
+	CHECK(cache.trees[0].height == doctest::Approx(12.5f));
+	CHECK(cache.trees[1].east == doctest::Approx(600010.0));
+	CHECK(cache.trees[1].height == doctest::Approx(8.0f));
+	// a stream cut short, and one that unpacks to more than its header declares: the sheet isn't taken, nothing is added
+	auto cut{packed};
+	std::fill(cut.begin() + 40, cut.end(), std::uint8_t{0xff});
+	for (auto const &broken : {zipEntry(name, cut, cut.size(), unpacked, 0, 8), zipEntry(name, packed, packed.size(), unpacked - 1, 0, 8)})
+	{
+		zielsko::county_cache none;
+		CHECK(zielsko::zip_trees(broken.data(), broken.size(), none, error));
+		CHECK(none.sheets.empty());
+		CHECK(none.trees.empty());
+	}
 }
 
 TEST_CASE("zielsko: the file of a county keeps its sheets and trees")
