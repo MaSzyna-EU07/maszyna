@@ -448,7 +448,7 @@ struct event_placer {
 		auto const before{table.bindings.size()};
 		bind_regions(table, First, Second);
 		if (table.bindings.size() != before)
-			result.bindings.push_back({Event, Children, First, Second});
+			result.bindings.emplace_back( Event, Children, First, Second );
 	}
 
 	// an event of the whole package goes into the first region of what it refers to, binding the others

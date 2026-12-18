@@ -1494,7 +1494,7 @@ void TSegment::render_lines(std::vector<gfx::basic_vertex> &out, float quality) 
 
 	for (int i = 1; i <= stepcount; ++i) {
 		float const x = std::min(1.0f, static_cast<float>(i) * step);
-		out.push_back(gfx::basic_vertex(previous, glm::vec3(0.0f), glm::vec2(0.0f)));
+		out.emplace_back(previous, glm::vec3(0.0f), glm::vec2(0.0f));
 
 		previous = glm::vec3(world_geometry::plan_point(FastGetPoint(x)));
 		out.emplace_back(previous, glm::vec3(0.0f), glm::vec2(0.0f));

@@ -397,7 +397,7 @@ bind_noted( deserializer_state &State, std::uint64_t const First, std::uint64_t 
     auto const before { State.statements.bindings.size() };
     world_logic_cache::bind_regions( State.statements, First, Second );
     if( State.statements.bindings.size() != before ) {
-        State.bindingsources.push_back( { Reason, std::string { Name }, First, Second } );
+        State.bindingsources.emplace_back( Reason, std::string { Name }, First, Second );
     }
 }
 
@@ -500,9 +500,9 @@ place_events( deserializer_state &State ) {
     }
     auto const placement { world_logic_cache::place_events( State.statements, events, launched ) };
     for( auto const &binding : placement.bindings ) {
-        State.bindingsources.push_back( {
+        State.bindingsources.emplace_back(
             binding.children ? "the events an event sets off" : "the places an event refers to",
-            events[ binding.event ].name, binding.first, binding.second } );
+            events[ binding.event ].name, binding.first, binding.second );
     }
     return placement.placed;
 }
@@ -904,7 +904,7 @@ tape_of_include( deserializer_state &State, std::string const &File, std::vector
         auto const &cache { *State.reused };
         if( auto const lookup { cache.includes.find( key ) }; lookup != cache.includes.end() ) {
             // the statement whose keyword the include gives is the next one of the table
-            State.reusedruns.push_back( { State.statements.statements.size(), 0, lookup->second, cache.first[ lookup->second ] } );
+            State.reusedruns.emplace_back( State.statements.statements.size(), 0, lookup->second, cache.first[ lookup->second ] );
             return std::make_shared<parser_tape::reader>( cache.segments[ lookup->second ].bytes() );
         }
     }
@@ -3834,10 +3834,10 @@ include_terrain_file( std::string File, std::string &Includes, scene::scratch_da
     }
     binary.terrain_textfiles.emplace_back( File );
     // the editor converts the triangles of the terrain files to heightmap terrain, it has to know them and where they're placed
-    scene::terrain_file::references().push_back( {
+    scene::terrain_file::references().emplace_back(
         File,
         ( Scratchpad.location.offset.empty() ? glm::dvec3( 0.0 ) : Scratchpad.location.offset.top() ),
-        Scratchpad.location.rotation } );
+        Scratchpad.location.rotation );
 
     auto const textfile { Global.asCurrentSceneryPath + File + ".txtf" };
     auto const binaryfile { Global.asCurrentSceneryPath + File + scene::binary_terrain_extension() };
