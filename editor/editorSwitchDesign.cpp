@@ -1050,12 +1050,7 @@ bool save_own(std::vector<design> const &Designs, std::string &Error)
 	std::error_code error;
 	if (path.has_parent_path())
 		std::filesystem::create_directories(path.parent_path(), error);
-	std::ofstream file{path, std::ios::trunc};
-	if (false == file.is_open())
-	{
-		Error = format(STR_C("Can't write %s"), path.string().c_str());
-		return false;
-	}
+	std::ostringstream file;
 	file << "# switch templates made in the track editor of MaSzyna\n";
 	file << "# switch <name> type <Rz|Rpd|Rpj> rail <rail> main <m> stagger <m> a <m> b <m> lead <m> entry <deg> tip <m> [lead2 <m> entry2 <deg> tip2 <m>] [heel <m> throw <m>] parts <count> (<length> <R at the start> <R at the end>)... parts2 <count> ...\n";
 	file << "# R 0 is a straight, the same R at both ends an arc, different ones a transition curve; 0 for main, a, b: from the geometry\n";
@@ -1075,7 +1070,8 @@ bool save_own(std::vector<design> const &Designs, std::string &Error)
 		}
 		file << '\n';
 	}
-	if (file.fail())
+	// in text mode as it always was; written whole, or the templates stay as they were
+	if (false == WriteFileWhole(path, file.view(), std::ios::out))
 	{
 		Error = format(STR_C("Can't write %s"), path.string().c_str());
 		return false;

@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorOrthophoto.hpp"
 #include "utilities/Logs.h"
 #include "utilities/translation.h"
+#include "utilities/utilities.h"
 
 #include <algorithm>
 #include <cmath>
@@ -230,9 +231,7 @@ bool forest_map::save(std::string const &Path) const
 {
 	std::error_code error;
 	std::filesystem::create_directories(std::filesystem::path{Path}.parent_path(), error);
-	std::ofstream out{Path + ".part", std::ios::binary | std::ios::trunc};
-	if (false == out.good())
-		return false;
+	std::ostringstream out;
 	out << std::format("treegenx_forest {}\n", m_step);
 	// in the order of the cells, so the file doesn't change for nothing
 	std::vector<std::pair<std::uint64_t, trees::forest_record const *>> cells;
@@ -247,9 +246,8 @@ bool forest_map::save(std::string const &Path) const
 		out << std::format("{} {} {} {} {} {}\n", column, row, kind_letter(record->kind), leaves_letter(record->leaves), record->species.empty() ? "-" : record->species,
 		                   record->habitat.empty() ? "-" : record->habitat);
 	}
-	out.close();
-	std::filesystem::rename(Path + ".part", Path, error);
-	return false == static_cast<bool>(error);
+	// a write that failed on the way (the disk full) was taken for a whole one and put in place
+	return WriteFileWhole(Path, out.view());
 }
 
 bool forest_map::load(std::string const &Path)
