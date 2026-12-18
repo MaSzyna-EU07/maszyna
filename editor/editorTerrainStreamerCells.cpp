@@ -30,8 +30,7 @@ bool inside_outline(std::vector<glm::dvec2> const &Outline, double const X, doub
 	for (std::size_t i = 0; i < Outline.size(); ++i)
 	{
 		auto const &a{Outline[i]};
-		auto const &b{Outline[j]};
-		if ((a.y > Z) != (b.y > Z) && X < (b.x - a.x) * (Z - a.y) / (b.y - a.y) + a.x)
+		if (auto const &b{Outline[j]}; (a.y > Z) != (b.y > Z) && X < (b.x - a.x) * (Z - a.y) / (b.y - a.y) + a.x)
 			inside = !inside;
 		j = i;
 	}
