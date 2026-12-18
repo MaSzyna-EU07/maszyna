@@ -2853,12 +2853,38 @@ glm::dvec3 catenary_editor::catenary_cant_shift(catenary_spot const &Spot, doubl
 	return glm::dvec3{right.x * shift, 0.75 * std::sin(cant), right.y * shift};
 }
 
-void catenary_editor::catenary_compose(catenary_spot &Spot, double const Clearance, double const Stagger, bool const Toward, std::string const &Pole) const
+std::optional<bool> catenary_editor::catenary_forced_toward() const
+{
+	auto const &tool{m_catenary};
+	auto const *chosen{catenary_scene_structures().family(tool.catalog_family)};
+	if (chosen == nullptr)
+		return std::nullopt;
+	if (chosen->toward == 0 || chosen->toward == 1)
+		return chosen->toward == 1;
+	if (chosen->toward == 2 && tool.catalog_card > 0)
+		return tool.catalog_card % 2 == 1;
+	return std::nullopt;
+}
+
+std::string catenary_editor::catenary_forced_toward_text() const
+{
+	auto const forced{catenary_forced_toward()};
+	if (false == forced.has_value())
+		return {};
+	auto const &family{m_catenary.catalog_family};
+	return *forced ? format(STR_C("The family %s sets the stagger: the wires towards the pole (short cantilever)"), family.c_str())
+	               : format(STR_C("The family %s sets the stagger: the wires away from the pole (long cantilever)"), family.c_str());
+}
+
+void catenary_editor::catenary_compose(catenary_spot &Spot, double const Clearance, double const Stagger, bool const Asked, std::string const &Pole) const
 {
 	auto const &tool{m_catenary};
 	Spot.card = 0;
 	Spot.problem.clear();
-	Spot.toward = Toward;
+	// a family chosen by hand sets the stagger itself, as its cards are drawn (Jan 2026-12-18: the turnout cantilevers come only short
+	// or only long); the automatic choice takes the family for the stagger instead
+	auto const toward{catenary_forced_toward().value_or(Asked)};
+	Spot.toward = toward;
 	auto const *catalog{catenary_scene_catalog()};
 	auto const *pole{catalog == nullptr ? nullptr : false == Pole.empty() ? catalog->pole(Pole) : tool.pole >= 0 && tool.pole < static_cast<int>(tool.poles.size()) ? catalog->pole(tool.poles[tool.pole]) : nullptr};
 	if (pole == nullptr)
@@ -2871,7 +2897,7 @@ void catenary_editor::catenary_compose(catenary_spot &Spot, double const Clearan
 	auto const right{right_of(Spot.forward) * static_cast<double>(Spot.side)}; // from the track to the pole
 	glm::dvec3 const out{right.x, 0.0, right.y};
 	auto const axisdistance{Clearance + 0.5 * pole->depth(0.0)};
-	auto const offset{Toward ? Stagger : -Stagger};
+	auto const offset{toward ? Stagger : -Stagger};
 	auto const polepoint{glm::dvec3{Spot.axis.x, railhead, Spot.axis.z} + out * axisdistance};
 	// on a superelevated track the stagger is measured from the leaning axis of the track (table 23-0007)
 	auto const wire{glm::dvec3{Spot.axis.x, railhead + height, Spot.axis.z} + catenary_cant_shift(Spot, height) + out * offset};
@@ -2888,7 +2914,7 @@ void catenary_editor::catenary_compose(catenary_spot &Spot, double const Clearan
 	{
 		// a card by hand is for the expert mode (Jan 2026-12-06); without it a pole which has one keeps it as long as its A stays
 		auto const card{tool.expert || std::abs(Spot.reach - tool.catalog_card_reach) < 0.005 ? tool.catalog_card : 0};
-		auto const pick{catenary::pick_card(structures, *catalog, tool.catalog_group, tool.catalog_family, card, Spot.curve, Toward, tool.execution, Spot.reach, compose_contacts())};
+		auto const pick{catenary::pick_card(structures, *catalog, tool.catalog_group, tool.catalog_family, card, Spot.curve, toward, tool.execution, Spot.reach, compose_contacts())};
 		scheme = pick.scheme;
 		if (pick.family != nullptr)
 			Spot.family = pick.family->id;
@@ -2900,7 +2926,7 @@ void catenary_editor::catenary_compose(catenary_spot &Spot, double const Clearan
 		catenary::suspension_family family;
 		family.swinging = tool.swinging;
 		family.curve = Spot.curve;
-		family.toward_pole = Toward;
+		family.toward_pole = toward;
 		decade = catenary::family_decade(family);
 		scheme = catalog->scheme_for_reach(decade, tool.execution, Spot.reach);
 	}
@@ -3576,6 +3602,11 @@ bool catenary_editor::catenary_restagger(std::size_t const Index, double const S
 void catenary_editor::catenary_flip()
 {
 	auto &tool{m_catenary};
+	if (catenary_forced_toward().has_value())
+	{
+		tool.status = catenary_forced_toward_text();
+		return;
+	}
 	if (tool.selected >= 0)
 	{
 		// the selected pole: the wires to the other side of the track axis, the cantilever short <-> long
@@ -10807,6 +10838,20 @@ void catenary_editor::catenary_choose_page(int const Page)
 	tool.status.clear();
 }
 
+// "wires towards the pole": greyed out, showing the stagger and why, where the family chosen by hand sets it. true when changed
+static bool toward_checkbox(char const *Label, bool &Toward, std::optional<bool> const Forced, std::string const &Why)
+{
+	if (false == Forced.has_value())
+		return ImGui::Checkbox(Label, &Toward);
+	auto shown{*Forced};
+	ImGui::BeginDisabled();
+	ImGui::Checkbox(Label, &shown);
+	ImGui::EndDisabled();
+	if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+		ImGui::SetTooltip("%s", Why.c_str());
+	return false;
+}
+
 // the staggers of the next poles (the zigzag) and the span the next one goes at
 // the stagger of the wires: 0..0.45 m, or with "+-0.5" signed -0.50..+0.50 m across the track axis (+ towards the pole; tuning at
 // turnouts, not allowed on a line). true when changed
@@ -10906,7 +10951,7 @@ void catenary_editor::render_catenary_zigzag_ui()
 		}
 		else
 		{
-			if (ImGui::Checkbox(STR_C("The first pole: wires towards it (short cantilever)"), &tool.toward))
+			if (toward_checkbox(STR_C("The first pole: wires towards it (short cantilever)"), tool.toward, catenary_forced_toward(), catenary_forced_toward_text()))
 				tool.status.clear();
 			if (ImGui::IsItemHovered())
 				ImGui::SetTooltip("%s", STR_C("The first pole of a zigzag; the next ones go in turn. Off: away from the pole (a long cantilever)"));
@@ -10930,7 +10975,7 @@ void catenary_editor::render_catenary_zigzag_ui()
 		}
 		if (catenary_stagger_slider(tool))
 			tool.stagger_own = true;
-		ImGui::Checkbox(STR_C("Wires towards the pole"), &tool.toward);
+		toward_checkbox(STR_C("Wires towards the pole"), tool.toward, catenary_forced_toward(), catenary_forced_toward_text());
 		if (ImGui::IsItemHovered())
 			ImGui::SetTooltip("%s", STR_C("On a straight the wires zigzag: towards the pole and away from it in turn. On a curve they go to its outside, which decides it"));
 		ImGui::SameLine();
@@ -11625,7 +11670,7 @@ void catenary_editor::render_catenary_cantilever_ui()
 				if (tool.stagger > zigzag_limit(curve) + 0.005f)
 					ImGui::TextColored(ImVec4(1.0f, 0.6f, 0.2f, 1.0f), "%s", format(STR_C("Up to %.2f m is allowed here"), zigzag_limit(curve)).c_str());
 			}
-			if (ImGui::Checkbox(STR_C("Wires towards the pole"), &tool.toward))
+			if (toward_checkbox(STR_C("Wires towards the pole"), tool.toward, catenary_forced_toward(), catenary_forced_toward_text()))
 				changed = true;
 			if (ImGui::IsItemHovered())
 				ImGui::SetTooltip("%s", STR_C("Towards the pole: a short cantilever; away from it: a long one. On a straight the wires zigzag, on a curve they go to its outside"));

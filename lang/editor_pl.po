@@ -16079,6 +16079,12 @@ msgstr "Następny słup: przewody po tej samej stronie toru co przy ostatnim sł
 msgid "The next pole: the wires on the other side of the track than at the last pole (zigzag)"
 msgstr "Następny słup: przewody po drugiej stronie toru niż przy ostatnim słupie (zygzak)"
 
+msgid "The family %s sets the stagger: the wires towards the pole (short cantilever)"
+msgstr "Odsuw narzuca rodzina %s: do słupa (wysięgnik krótki)"
+
+msgid "The family %s sets the stagger: the wires away from the pole (long cantilever)"
+msgstr "Odsuw narzuca rodzina %s: od słupa (wysięgnik długi)"
+
 msgid "The next pole: the wires towards the pole (short cantilever)"
 msgstr "Następny słup: odsuw do słupa (wysięgnik krótki)"
 

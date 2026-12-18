@@ -558,6 +558,9 @@ struct catenary_editor
 	bool catenary_copy_cantilever(std::size_t Index, panel_settings const &Source);
 	void render_catenary_copy_scope();
 	bool catenary_propose_toward(bool &Toward);
+	// the stagger the family chosen by hand sets (its cards are drawn only towards or only away from the pole); nothing: free
+	std::optional<bool> catenary_forced_toward() const;
+	std::string catenary_forced_toward_text() const;
 	void catenary_place(catenary_spot const &Spot);
 	// the second cantilever of an umbrella on the pole (or drop) of tool.umbrella_from, towards this track; false when it can't
 	// be put there (Spot.problem says why when Spot.card is 0)
