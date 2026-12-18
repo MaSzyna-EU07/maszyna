@@ -414,9 +414,9 @@ void simulation::SparrowFlocks::Populate(Flock &Group, int const Count, bool con
 	}
 }
 
-bool simulation::SparrowFlocks::Tend(Flock &Group, glm::dvec3 const &Train, double const Deltatime, double const Now)
+bool simulation::SparrowFlocks::Tend(Flock &Group, glm::dvec3 const &TrainPosition, double const Deltatime, double const Now)
 {
-	auto const distance{glm::length(Group.leader - Train)};
+	auto const distance{glm::length(Group.leader - TrainPosition)};
 	Group.closest = std::min(Group.closest, distance);
 	auto const age{Now - Group.born};
 	auto const away{glm::dot(Group.leader - Group.origin, Group.across) > Goneaside};
