@@ -2712,8 +2712,8 @@ void srk_tool::number_switches()
 		}
 	}
 	std::vector<std::pair<TTrack *, editor_track::state>> before;
-	std::map<std::string, std::string> parts;
-	std::map<std::string, std::string> bases;
+	std::map<std::string, std::string, std::less<>> parts;
+	std::map<std::string, std::string, std::less<>> bases;
 	for (auto const &[track, name] : names)
 		if (track->name() != name)
 		{
