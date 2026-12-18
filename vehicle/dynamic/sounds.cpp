@@ -396,7 +396,7 @@ double TDynamicObject::renderBrakeFrictionSounds( double const dt ) {
 
     // brakes
     auto brakeforceratio{ 0.0 };
-    if( //( false == occupied->SlippingWheels() ) &&
+    if(
         physics->brakes.unitForce > 10.0
      && physics->Vel > 0.05 ) {
 
@@ -491,11 +491,6 @@ void TDynamicObject::renderDepartureSignalSounds() {
             // TBD, TODO: per-location door state triggers?
             if( physics->DepartureSignal()
              && lowvoltagepower
-/*
-             || ( ( physics->DoorCloseCtrl = control::autonomous )
-               && ( ( ( false == physics->DoorLeftOpened )  && ( dDoorMoveL > 0.0 ) )
-                 || ( ( false == physics->DoorRightOpened ) && ( dDoorMoveR > 0.0 ) ) ) )
-*/
                  ) {
                 // for the autonomous doors play the warning automatically whenever a door is closing
                 // MC: pod warunkiem ze jest zdefiniowane w chk
@@ -1350,7 +1345,7 @@ TDynamicObject::powertrain_sounds::renderTurboSound( physics::Vehicle const &Veh
     if( Vehicle.TurboTest > 0 ) {
         // udawanie turbo:
 		auto const pitch_diesel{Vehicle.EngineType == TEngineType::DieselEngine || Vehicle.EngineType == TEngineType::DieselElectric ? Vehicle.enrot / Vehicle.diesel.maxRevolutions * Vehicle.diesel.fill : 1};
-        auto const goalpitch { std::max( 0.025, ( /*engine_volume **/ pitch_diesel + engine_turbo.m_frequencyoffset ) * engine_turbo.m_frequencyfactor ) };
+        auto const goalpitch { std::max( 0.025, ( pitch_diesel + engine_turbo.m_frequencyoffset ) * engine_turbo.m_frequencyfactor ) };
         auto const goalvolume { (
             Vehicle.MainCtrlPos() >= Vehicle.TurboTest && Vehicle.enrot > 0.1 ?
                 std::max( 0.0, ( engine_turbo_pitch + engine_turbo.m_amplitudeoffset ) * engine_turbo.m_amplitudefactor ) :
@@ -1388,7 +1383,7 @@ TDynamicObject::powertrain_sounds::renderClutchSound( physics::Vehicle const &Ve
             volume = rsEngageSlippery.m_amplitudeoffset + rsEngageSlippery.m_amplitudefactor * Vehicle.diesel.clutchPressure;
         }
         else {
-            frequency = 1.f; // rsEngageSlippery.FA+0.7*rsEngageSlippery.FM*(fabs(controlled->enrot)+controlled->nmax);
+            frequency = 1.f;
             volume = Vehicle.diesel.clutchPressure > 0.2 ? rsEngageSlippery.m_amplitudeoffset + 0.2 * rsEngageSlippery.m_amplitudefactor * (Vehicle.enrot / Vehicle.nmax) : 0.f;
         }
 

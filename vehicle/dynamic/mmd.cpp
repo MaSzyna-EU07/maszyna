@@ -423,7 +423,7 @@ bool TDynamicObject::loadModelsWheelKeyword( cParser &parser, std::string &token
                         asAnimName = token + std::to_string(i + 1);
                         pAnimations[i].smAnimated = GetSubmodelFromName( mdModel, asAnimName );
                         if (pAnimations[i].smAnimated)
-                        { //++iAnimatedAxles;
+                        {
                             pAnimations[i].smAnimated->WillBeAnimated(); // wyłączenie optymalizacji transformu
 							pAnimations[i].yUpdate = std::bind( &TDynamicObject::UpdateAxle, this, std::placeholders::_1 );
 							pAnimations[i].fMaxDist = Global.fDistanceFactor * physics->WheelDiameter() * 200;
@@ -496,12 +496,6 @@ bool TDynamicObject::loadModelsPantographLowerKeyword( cParser &parser, std::str
                                     pants[i].fParamPants->fHoriz = -fabs(m[3][1]);
                                     pants[i].fParamPants->fLenL1 = hypot(m[3][1], m[3][2]); // po osi OX nie potrzeba
                                     pants[i].fParamPants->fAngleL0 = atan2(fabs(m[3][2]), fabs(m[3][1]));
-                                    // if (pants[i].fParamPants->fAngleL0<M_PI_2)
-                                    // pants[i].fParamPants->fAngleL0+=M_PI; //gdyby w odwrotną stronę wyszło
-                                    // if
-                                    // ((pants[i].fParamPants->fAngleL0<0.03)||(pants[i].fParamPants->fAngleL0>0.09))
-                                    // //normalnie ok. 0.05
-                                    // pants[i].fParamPants->fAngleL0=pants[i].fParamPants->fAngleL;
                                     pants[i].fParamPants->fAngleL = pants[i].fParamPants->fAngleL0; // początkowy kąt dolnego ramienia
                                     if ((sm = sm->ChildGet()) != nullptr)
                                     { // jeśli dalej jest ślizg, można policzyć długość górnego ramienia
@@ -513,13 +507,6 @@ bool TDynamicObject::loadModelsPantographLowerKeyword( cParser &parser, std::str
                                         // pants[i].fParamPants->pantu=acos((1.22*cos(pants[i].fParamPants->fAngleL)+0.535)/1.755); //górne ramię
                                         // pants[i].fParamPants->fAngleU0=acos((1.176289*cos(pants[i].fParamPants->fAngleL)+0.54555075)/1.724482197); //górne ramię
                                         pants[i].fParamPants->fAngleU0 = atan2( fabs(m[3][2]), fabs(m[3][1]) ); // początkowy kąt górnego ramienia, odczytany z modelu
-                                        // if (pants[i].fParamPants->fAngleU0<M_PI_2)
-                                        // pants[i].fParamPants->fAngleU0+=M_PI; //gdyby w odwrotną stronę wyszło
-                                        // if (pants[i].fParamPants->fAngleU0<0)
-                                        // pants[i].fParamPants->fAngleU0=-pants[i].fParamPants->fAngleU0;
-                                        // if
-                                        // ((pants[i].fParamPants->fAngleU0<0.00)||(pants[i].fParamPants->fAngleU0>0.09)) //normalnie ok. 0.07
-                                        // pants[i].fParamPants->fAngleU0=acos((pants[i].fParamPants->fLenL1*cos(pants[i].fParamPants->fAngleL)+pants[i].fParamPants->fHoriz)/pants[i].fParamPants->fLenU1);
                                         pants[i].fParamPants->fAngleU = pants[i].fParamPants->fAngleU0; // początkowy kąt
                                         // Ra: ze względu na to, że niektóre modele pantografów są zrąbane, ich mierzenie ma obecnie ograniczony sens
                                         sm->ParentMatrix(&m); // pobranie macierzy transformacji pivota ślizgu względem wstawienia pojazdu
@@ -735,7 +722,6 @@ bool TDynamicObject::loadModelsPantographUpperKeyword( cParser &parser, std::str
                                 // crude fallback, place the pantograph(s) atop of the vehicle-sized box
                                 pantograph.vPos.y = physics->Dim.H - pantograph.fHeight - pantograph.PantWys;
                             }
-                            // pants[i].fParamPants->vPos.z=0; //niezerowe dla pantografów asymetrycznych
                             pantograph.PantTraction = pantograph.PantWys;
                             // połowa szerokości ślizgu; jest w "Power: CSW="
                             pantograph.fWidth = 0.5 * physics->EnginePowerSource.CollectorParameters.CSW;
@@ -759,9 +745,6 @@ bool TDynamicObject::loadModelsLinkageKeyword( cParser &parser, std::string &tok
 					parser.getTokens(1, false); parser >> token;
 					for( int i = 1; i <= 2; ++i )
                     {
-                        // asAnimName=str+i;
-                        // smPatykird1[i-1]=mdModel->GetFromName(asAnimName.c_str());
-                        // smPatykird1[i-1]->WillBeAnimated();
                     }
                 }
 
@@ -770,9 +753,6 @@ bool TDynamicObject::loadModelsLinkageKeyword( cParser &parser, std::string &tok
 					parser.getTokens(); parser >> token;
 					for( int i = 1; i <= 2; i++ )
                     {
-                        // asAnimName=str+i;
-                        // smPatykirg1[i-1]=mdModel->GetFromName(asAnimName.c_str());
-                        // smPatykirg1[i-1]->WillBeAnimated();
                     }
                 }
 
@@ -780,16 +760,16 @@ bool TDynamicObject::loadModelsLinkageKeyword( cParser &parser, std::string &tok
                  // Ra: parametry
                     // silnika parowego
                     // (tłoka)
-                    /* //Ra: tymczasowo wyłączone ze względu na porządkowanie animacji
+                    /* Ra: tymczasowo wyłączone ze względu na porządkowanie animacji
                        pantografów
-                             pant1x=Parser->GetNextSymbol().ToDouble(); //kąt przesunięcia
+                             pant1x=Parser->GetNextSymbol().ToDouble(); kąt przesunięcia
                        dla
                        pierwszego tłoka
-                             pant2x=Parser->GetNextSymbol().ToDouble(); //kąt przesunięcia
+                             pant2x=Parser->GetNextSymbol().ToDouble(); kąt przesunięcia
                        dla
                        drugiego tłoka
-                             panty=Parser->GetNextSymbol().ToDouble(); //długość korby (r)
-                             panth=Parser->GetNextSymbol().ToDouble(); //długoś korbowodu
+                             panty=Parser->GetNextSymbol().ToDouble(); długość korby (r)
+                             panth=Parser->GetNextSymbol().ToDouble(); długoś korbowodu
                        (k)
                     */
                     physics->EnginePowerSource.PowerType =
@@ -801,9 +781,6 @@ bool TDynamicObject::loadModelsLinkageKeyword( cParser &parser, std::string &tok
 					parser.getTokens(1, false); parser >> token;
 					for( int i = 1; i <= 2; i++ )
                     {
-                        // asAnimName=str+i;
-                        // smPatykird2[i-1]=mdModel->GetFromName(asAnimName.c_str());
-                        // smPatykird2[i-1]->WillBeAnimated();
                     }
                 }
 
@@ -812,9 +789,6 @@ bool TDynamicObject::loadModelsLinkageKeyword( cParser &parser, std::string &tok
 					parser.getTokens(1, false); parser >> token;
 					for( int i = 1; i <= 2; i++ )
                     {
-                        // asAnimName=str+i;
-                        // smPatykirg2[i-1]=mdModel->GetFromName(asAnimName.c_str());
-                        // smPatykirg2[i-1]->WillBeAnimated();
                     }
                 }
 
@@ -886,7 +860,7 @@ bool TDynamicObject::loadModelsDoorKeyword( cParser &parser, std::string &token,
                         asAnimName = token + std::to_string(i + 1);
                         pAnimations[ i + j ].smAnimated = GetSubmodelFromName( mdModel, asAnimName );
                         if (pAnimations[i + j].smAnimated)
-                        { //++iAnimatedDoors;
+                        {
                             pAnimations[i + j].smAnimated->WillBeAnimated(); // wyłączenie optymalizacji transformu
                             pAnimations[i + j].iNumber = i + 1; // parzyste działają inaczej niż nieparzyste
                             bind_door_animation( pAnimations[ i + j ] ); // od razu zapinamy potrzebny typ animacji
@@ -935,7 +909,7 @@ bool TDynamicObject::loadModelsDoorKeyword( cParser &parser, std::string &token,
                         asAnimName = token + std::to_string(i + 1);
                         pAnimations[i + j].smAnimated = GetSubmodelFromName( mdModel, asAnimName );
                         if (pAnimations[i + j].smAnimated)
-                        { //++iAnimatedDoors;
+                        {
                             pAnimations[i + j].smAnimated->WillBeAnimated(); // wyłączenie optymalizacji transformu
                             switch( physics->Doors.step_type )
                             { // od razu zapinamy potrzebny typ animacji

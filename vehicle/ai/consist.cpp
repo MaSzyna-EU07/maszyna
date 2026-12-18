@@ -55,9 +55,6 @@ void TController::Activation()
     if (iDirection)
     { // jeśli jest ustalony kierunek
         auto *initialvehicle { pVehicle };
-/*
-        auto const initiallocalbrakelevel { occupied->LocalBrakePosA };
-*/
         auto const initialspringbrakestate { occupied->brakes.spring.activate };
         // switch off tempomat
         SpeedCntrl( 0.0 );
@@ -121,12 +118,6 @@ void TController::Activation()
         occupied->CabActivisation(); // uruchomienie kabin w członach
         DirectionForward(true); // nawrotnik do przodu
         occupied->SpringBrakeActivate( initialspringbrakestate );
-/*
-        // NOTE: this won't restore local brake if the vehicle has integrated local brake control
-        // TBD, TODO: fix or let the ai activate the brake again as part of its standard logic?
-        if (initiallocalbrakelevel > 0.0) // hamowanie tylko jeśli był wcześniej zahamowany (bo możliwe, że jedzie!)
-            occupied->LocalBrakePosA = initiallocalbrakelevel; // zahamuj jak wcześniej
-*/
         if( pVehicle != initialvehicle ) {
             auto *train { simulation::Trains.find( initialvehicle->name() ) };
             if( train ) {
@@ -530,10 +521,10 @@ int TController::OrderDirectionChange(int newdir, physics::Vehicle *Vehicle)
     { // jeśli prawie stoi, można zmienić kierunek, musi być wykonane dwukrotnie, bo za pierwszym razem daje na zero
         switch (newdir * Vehicle->CabActive)
         { // DirectionBackward() i DirectionForward() to zmiany względem kabiny
-        case -1: // if (!Vehicle->DirectionBackward()) testd=0; break;
+        case -1:
             DirectionForward(false);
             break;
-        case 1: // if (!Vehicle->DirectionForward()) testd=0; break;
+        case 1:
             DirectionForward(true);
             break;
         }
@@ -547,7 +538,6 @@ int TController::OrderDirectionChange(int newdir, physics::Vehicle *Vehicle)
     if (Vehicle->DirActive == testd * Vehicle->CabActive)
         VelforDriver = -1; // można jechać, bo kierunek jest zgodny z żądanym
     if (is_emu() && Vehicle->DirActive > 0)
-		// if () //tylko jeśli jazda pociągowa (tego nie wiemy w momencie odpalania silnika)
 		Vehicle->DirectionForward();
 	// Ra: z przekazaniem do silnikowego
     return (int)VelforDriver; // zwraca prędkość mechanika

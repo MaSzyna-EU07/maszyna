@@ -216,23 +216,6 @@ bool TDynamicObject::finishUpdate( double const dt, double const dt1, UpdateStag
     updateAxleClatter( dDOMoveLen );
 
     // fragment z EXE Kursa
-    /* if (physics->TrainType()==train_type::et42)
-         {
-         if ((physics->DynamicBrakeType=dbrake_switch) &&
-       ((physics->BrakePress >
-       0.2) || ( physics->PipePress < 0.36 )))
-                      {
-                      physics->StLinFlag=true;
-                      }
-         else
-         if ((physics->DynamicBrakeType=dbrake_switch) &&
-       (physics->BrakePress <
-       0.1))
-                      {
-                      physics->StLinFlag=false;
-
-                      }
-         }   */
 
     // the angles of the wheels turn the wheels and the levers of the model only: the test mode draws neither
     if( false == Global.test.enabled ) {
@@ -628,7 +611,7 @@ void TDynamicObject::switchOffMainsWithoutBattery()
     if( physics->lineBreaker.IsClosed() ) { // nie wchodzić w funkcję bez potrzeby
         if( false == (physics->lowVoltage.Is24vAvailable() || physics->lowVoltage.Is110vAvailable())
 /*
-          // NOTE: disabled on account of multi-unit setups, where the unmanned unit wouldn't be affected
+           NOTE: disabled on account of multi-unit setups, where the unmanned unit wouldn't be affected
             && ( Controller == Humandriver )
 */
             && physics->EngineType != TEngineType::DieselEngine
@@ -827,83 +810,6 @@ void TDynamicObject::updateCurrentCollectors( double const dt1 )
         if (physics->EnginePowerSource.PowerType == TPowerType::SteamPower)
         // if (smPatykird1[0])
         { // Ra: animacja rozrządu parowozu, na razie nieoptymalizowane
-            /* //Ra: tymczasowo wyłączone ze względu na porządkowanie animacji
-               pantografów
-               double fi,dx,c2,ka,kc;
-               double sin_fi,cos_fi;
-               double L1=1.6688888888888889;
-               double L2=5.6666666666666667; //2550/450
-               double Lc=0.4;
-               double L=5.686422222; //2558.89/450
-               double G1,G2,G3,ksi,sin_ksi,gam;
-               double G1_2,G2_2,G3_2; //kwadraty
-               //ruch tłoków oraz korbowodów
-               for (int i=0;i<=1;++i)
-               {//obie strony w ten sam sposób
-                fi=DegToRad(dWheelAngle[1]+(i?pant2x:pant1x)); //kąt obrotu koła dla
-               tłoka 1
-                sin_fi=sin(fi);
-                cos_fi=cos(fi);
-                dx=panty*cos_fi+sqrt(panth*panth-panty*panty*sin_fi*sin_fi)-panth;
-               //nieoptymalne
-                if (smPatykird1[i]) //na razie zabezpieczenie
-                 smPatykird1[i]->SetTranslate(float3(dx,0,0));
-                ka=-asin(panty/panth)*sin_fi;
-                if (smPatykirg1[i]) //na razie zabezpieczenie
-                 smPatykirg1[i]->SetRotateXYZ(vector3(RadToDeg(ka),0,0));
-                //smPatykirg1[0]->SetRotate(float3(0,1,0),RadToDeg(fi)); //obracamy
-                //ruch drążka mimośrodkowego oraz jarzma
-                //korzystałem z pliku PDF "mm.pdf" (opis czworoboku
-               korbowo-wahaczowego):
-                //"MECHANIKA MASZYN. Szkic wykładu i laboratorium komputerowego."
-                //Prof. dr hab. inż. Jerzy Zajączkowski, 2007, Politechnika Łódzka
-                //L1 - wysokość (w pionie) osi jarzma ponad osią koła
-                //L2 - odległość w poziomie osi jarzma od osi koła
-                //Lc - długość korby mimośrodu na kole
-                //Lr - promień jarzma =1.0 (pozostałe przeliczone proporcjonalnie)
-                //L - długość drążka mimośrodowego
-                //fi - kąt obrotu koła
-                //ksi - kąt obrotu jarzma (od pionu)
-                //gam - odchylenie drążka mimośrodowego od poziomu
-                //G1=(Lr*Lr+L1*L1+L2*L2+Kc*Lc-L*L-2.0*Lc*L2*cos(fi)+2.0*Lc*L1*sin(fi))/(Lr*Lr);
-                //G2=2.0*(L2-Lc*cos(fi))/Lr;
-                //G3=2.0*(L1-Lc*sin(fi))/Lr;
-                fi=DegToRad(dWheelAngle[1]+(i?pant2x:pant1x)-96.77416667); //kąt
-               obrotu koła dla
-               tłoka 1
-                //1) dla dWheelAngle[1]=0° korba jest w dół, a mimośród w stronę
-               jarzma, czyli
-               fi=-7°
-                //2) dla dWheelAngle[1]=90° korba jest do tyłu, a mimośród w dół,
-               czyli fi=83°
-                sin_fi=sin(fi);
-                cos_fi=cos(fi);
-                G1=(1.0+L1*L1+L2*L2+Lc*Lc-L*L-2.0*Lc*L2*cos_fi+2.0*Lc*L1*sin_fi);
-                G1_2=G1*G1;
-                G2=2.0*(L2-Lc*cos_fi);
-                G2_2=G2*G2;
-                G3=2.0*(L1-Lc*sin_fi);
-                G3_2=G3*G3;
-                sin_ksi=(G1*G2-G3*_fm_sqrt(G2_2+G3_2-G1_2))/(G2_2+G3_2); //x1 (minus
-               delta)
-                ksi=asin(sin_ksi); //kąt jarzma
-                if (smPatykirg2[i])
-                 smPatykirg2[i]->SetRotateXYZ(vector3(RadToDeg(ksi),0,0)); //obrócenie
-               jarzma
-                //1) ksi=-23°, gam=
-                //2) ksi=10°, gam=
-                //gam=acos((L2-sin_ksi-Lc*cos_fi)/L); //kąt od poziomu, liczony
-               względem poziomu
-                //gam=asin((L1-cos_ksi-Lc*sin_fi)/L); //kąt od poziomu, liczony
-               względem pionu
-                gam=atan2((L1-cos(ksi)+Lc*sin_fi),(L2-sin_ksi+Lc*cos_fi)); //kąt od
-               poziomu
-                if (smPatykird2[i]) //na razie zabezpieczenie
-                 smPatykird2[i]->SetRotateXYZ(vector3(RadToDeg(-gam-ksi),0,0));
-               //obrócenie drążka
-               mimośrodowego
-               }
-            */
         }
 
 	if (physics->EnginePowerSource.SourceType == TPowerSource::CurrentCollector
