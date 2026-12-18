@@ -331,6 +331,13 @@ class TBrakeCyl : public TReservoir
 };
 
 /// <summary>
+/// The load-weighing coefficient of a distributor: the share of MaxBP its cylinder gets at the mass given, from TareBP at the tare
+/// mass to all of it at the loaded mass and above. A loaded mass not above the tare one (a .fiz with MaxBPMass at the empty
+/// mass), or no MaxBP, weighs nothing: the whole of MaxBP, rather than NaN or minus infinity.
+/// </summary>
+double BrakeLoadCoefficient(double Mass, double TareMass, double LoadMass, double TareBP, double MaxBP);
+
+/// <summary>
 /// Base class for the complete pneumatic brake system of a single vehicle.
 /// Holds the brake cylinder, auxiliary reservoir, valve pre-chamber and the
 /// generic logic shared by every distributor type. Concrete distributor
