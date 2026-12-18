@@ -4445,6 +4445,7 @@ constexpr double d2FirstStepPressure = 4.6;
 constexpr double d2StepPressure = 0.15;
 constexpr int d2FirstStepPosition = 2;
 constexpr int d2NeutralPosition = 1;
+constexpr int d2RunningPosition = 0;
 constexpr int d2FillingPosition = -1;
 constexpr double d2FlowDelay = 100.0;
 constexpr double d2FillingSpeed = 10.0; // the filling stroke and the high pressure valve, from the main reservoir
@@ -4473,7 +4474,7 @@ double KnorrD2::RegulatorTarget(int const position, double const HP) const
 /// <summary>
 /// Computes brake-pipe flow for the Knorr D2 handle: the regulator drives the equalising reservoir to the
 /// pressure of the position, the relay valve drives the pipe to it, the filling stroke and the overcharging
-/// lever feed the pipe straight from the main reservoir and charge the time reservoir, neutral cuts the relay
+/// lever (in running) feed the pipe straight from the main reservoir and charge the time reservoir, neutral cuts the relay
 /// valve off, emergency vents the pipe.
 /// </summary>
 /// <param name="i_bcp">Continuous handle position.</param>
@@ -4485,7 +4486,9 @@ double KnorrD2::GetPF(double const i_bcp, double const PP, double const HP, doub
 {
 	std::ranges::fill(Sounds, 0.0);
 	auto const position{std::clamp(static_cast<int>(std::lround(i_bcp)), d2FillingPosition, i_bcpno)};
-	auto const overchargeLever{position != i_bcpno && (UniversalFlag & TUniversalBrake::ub_Overload) != 0};
+	// the lever of valve F refills the pipe to release overcharged brakes: as on the MHZ handles, only in
+	// the filling stroke and running, so it neither releases a service step nor spoils the leak test of neutral
+	auto const overchargeLever{position <= d2RunningPosition && (UniversalFlag & TUniversalBrake::ub_Overload) != 0};
 	auto const highPressure{position == d2FillingPosition || overchargeLever};
 
 	if (highPressure)

@@ -399,4 +399,14 @@ TEST_CASE("brake handles: the positions of the Knorr D2") {
 	handle.SetUniversalFlag(0);
 	CHECK(d2_pipe_after(real, handle.GetPos(bh_RP), 10.0) > 5.1);
 	CHECK(d2_pipe_after(real, handle.GetPos(bh_RP), 150.0) == doctest::Approx(5.0).epsilon(0.005));
+
+	// the lever does nothing in a service step or in neutral
+	handle.SetUniversalFlag(TUniversalBrake::ub_Overload);
+	CHECK(d2_pipe_after(real, handle.GetPos(bh_MB) + 4, 20.0) == doctest::Approx(4.0).epsilon(0.01));
+	auto const held{real->brakePipe.Pressure()};
+	auto const leaking{d2_pipe_after(real, handle.GetPos(bh_NP), 20.0)};
+	CHECK(leaking < held);
+	CHECK(leaking > held - 0.1);
+	handle.SetUniversalFlag(0);
+	CHECK(d2_pipe_after(real, handle.GetPos(bh_RP), 90.0) == doctest::Approx(5.0).epsilon(0.005));
 }
