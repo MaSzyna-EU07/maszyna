@@ -460,6 +460,9 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	double m_rtbuildms{0.0};
 	std::vector<vk14::ray_draw> m_rtdraws;
 	std::vector<glm::mat4> m_rtinstances; // the modelviews of the instanced draws noted (walk_instances())
+	// the diffuse colour of the material of the last draw noted and its linear value, worked out again only when it changes
+	glm::vec3 m_rtcolourof{-1.f};
+	glm::vec3 m_rtcolour{0.f};
 	void render_picking(rendermode const Mode);
 	// the sky dome and the sun and the moon
 	void render_environment(world_environment const *Environment);

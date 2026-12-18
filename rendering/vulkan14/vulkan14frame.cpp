@@ -2397,7 +2397,12 @@ void vulkan14_renderer::gather_ray_draw(gfx::geometry_handle const &Geometry)
 	ray.key = static_cast<std::uint64_t>(Geometry);
 	ray.source = chunk;
 	// the diffuse colour of the material as material_diffuse() of the shaders makes it
-	glm::vec3 const colour{glm::pow(glm::max(glm::vec3{model_ubs.param[0]}, glm::vec3{0.f}), glm::vec3{2.2f})};
+	if (glm::vec3 const diffuse{model_ubs.param[0]}; diffuse != m_rtcolourof)
+	{
+		m_rtcolourof = diffuse;
+		m_rtcolour = glm::pow(glm::max(diffuse, glm::vec3{0.f}), glm::vec3{2.2f});
+	}
+	auto const colour{m_rtcolour};
 	auto const value{std::max({model_ubs.param[0].r, model_ubs.param[0].g, model_ubs.param[0].b})};
 	ray.colour = (value > 0.f ? colour * (model_ubs.param[1].x / value) : glm::vec3{0.f});
 	// a script screen drawn as a display gives its light as a negative emission (gl::model_ubs::emission)
