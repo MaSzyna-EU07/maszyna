@@ -3672,7 +3672,6 @@ TTrack::create_track_bed_profile( gfx::vertex_array &Output, TTrack const *Previ
         // gdy nie ma następnego albo jest nieodpowiednim końcem podpięty
         fHTW2 = fHTW;
         side2 = side;
-        slop2 = slop;
         rozp2 = rozp;
         fTexHeight2 = texheight1;
         hypot2 = hypot1;
@@ -3940,7 +3939,6 @@ TTrack::create_road_side_profile( gfx::vertex_array &Right, gfx::vertex_array &L
     }
     else {
         // gdy nie ma następnego albo jest nieodpowiednim końcem podpięty
-        fHTW2 = fHTW;
         side2 = side;
         slop2 = slop;
         rozp2 = rozp;
