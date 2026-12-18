@@ -232,7 +232,7 @@ void editor_mode::track_gizmo_control(TTrack &Track, glm::dvec3 Control)
 	m_track_dirty = true;
 }
 
-void editor_mode::track_gizmo_point(TTrack &Track, glm::dvec3 const &Position)
+void editor_mode::track_gizmo_point(TTrack &Track, glm::dvec3 const &Position) const
 {
 	editor_track::move_point(Track, m_track_point, Position);
 	track_gizmo_conform(Track);
@@ -242,7 +242,7 @@ void editor_mode::track_gizmo_point(TTrack &Track, glm::dvec3 const &Position)
 			editor_track::move_point(*track, point, moved);
 }
 
-void editor_mode::track_gizmo_carry(track_gizmo_drag::switch_joint &Link, glm::dvec3 const &Point, glm::dvec3 const &From, glm::dvec3 const &To, double const Grade)
+void editor_mode::track_gizmo_carry(track_gizmo_drag::switch_joint &Link, glm::dvec3 const &Point, glm::dvec3 const &From, glm::dvec3 const &To, double const Grade) const
 {
 	auto const c{glm::dot(From, To)};
 	auto const s{From.x * To.z - From.z * To.x};
@@ -270,7 +270,7 @@ void editor_mode::track_gizmo_carry(track_gizmo_drag::switch_joint &Link, glm::d
 	}
 }
 
-void editor_mode::track_gizmo_roll_switch(track_gizmo_drag::switch_joint const &Link, double const Roll)
+void editor_mode::track_gizmo_roll_switch(track_gizmo_drag::switch_joint const &Link, double const Roll) const
 {
 	auto &main{Link.track->m_paths[0]};
 	bool const start{Link.theirs.kind == editor_track::point_kind::start};

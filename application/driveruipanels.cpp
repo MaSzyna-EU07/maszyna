@@ -1772,7 +1772,7 @@ debug_panel::render_section_coupler() {
 }
 
 bool
-debug_panel::render_section( std::string const &Header, std::vector<text_line> const &Lines ) {
+debug_panel::render_section( std::string const &Header, std::vector<text_line> const &Lines ) const {
 
 	if( true == Lines.empty() ) { return false; }
 	if( false == ImGui::CollapsingHeader( Header.c_str() ) ) { return false; }

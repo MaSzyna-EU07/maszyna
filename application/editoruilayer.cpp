@@ -98,7 +98,7 @@ void editor_ui::render_dockspace()
 	autohide_place();
 }
 
-void editor_ui::build_default_layout(unsigned int const Dockspace)
+void editor_ui::build_default_layout(unsigned int const Dockspace) const
 {
 	auto const *viewport{ImGui::GetMainViewport()};
 	ImGui::DockBuilderRemoveNode(Dockspace);
@@ -379,7 +379,7 @@ std::string editor_ui::docks_report()
 	                   dockspace, m_autohide.size(), dock("###tooloptions"), dock("###inspector"), dock("###scenetree"), dock("###Node bank"), m_viewmin.x, m_viewmin.y, m_viewmax.x, m_viewmax.y);
 }
 
-void editor_ui::lay_islands()
+void editor_ui::lay_islands() const
 {
 	editor_islands::input in;
 	auto const min{work_min()};
@@ -533,7 +533,7 @@ void draw_bank(ImDrawList *List, ImVec2 const C, float const S, ImU32 const Colo
 }
 } // namespace
 
-void editor_ui::render_rail()
+void editor_ui::render_rail() const
 {
 	if (false == place_island(island::rail))
 		return;
@@ -568,7 +568,7 @@ bool editor_ui::drawer_takes_escape()
 	return islands() && m_drawer != drawer::none && false == ImGui::GetIO().WantTextInput;
 }
 
-void editor_ui::render_islands_status()
+void editor_ui::render_islands_status() const
 {
 	// the outcome of the last operation and the selected node, as a caption at the bottom left of the 3d view
 	std::string text{m_layerspanel.status};
@@ -1833,7 +1833,7 @@ void editor_ui::set_notice(std::string const &Notice)
 	m_refusalnotice = true;
 }
 
-void editor_ui::render_refusal()
+void editor_ui::render_refusal() const
 {
 	auto const age{ImGui::GetTime() - m_refusaltime};
 	auto const shown{m_refusalnotice ? 7.0 : 4.0};
@@ -1896,7 +1896,7 @@ std::string const *editor_ui::get_active_node_template(bool bypassRandom)
 	return m_nodebankpanel.get_active_template();
 }
 
-nodebank_panel::edit_mode editor_ui::mode()
+nodebank_panel::edit_mode editor_ui::mode() const
 {
 	return m_track ? nodebank_panel::TRACK : m_nodebankpanel.mode;
 }
@@ -1910,15 +1910,15 @@ brush_object_list const &editor_ui::brush() const
 	return m_brushobjects;
 }
 
-functions_panel::rotation_mode editor_ui::rot_mode()
+functions_panel::rotation_mode editor_ui::rot_mode() const
 {
 	return m_functionspanel.rot_mode;
 }
-float editor_ui::rot_val()
+float editor_ui::rot_val() const
 {
 	return m_functionspanel.rot_value;
 }
-bool editor_ui::rot_from_last()
+bool editor_ui::rot_from_last() const
 {
 	return m_functionspanel.rot_from_last;
 }

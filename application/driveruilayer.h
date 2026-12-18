@@ -50,7 +50,7 @@ private:
 // methods
     // sets visibility of the cursor
     void
-        set_cursor( bool const Visible );
+        set_cursor( bool const Visible ) const;
     // render() subclass details
     void
         render_() override;

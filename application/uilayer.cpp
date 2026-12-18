@@ -939,7 +939,7 @@ void ui_layer::render_panels()
 		ImGui::ShowDemoWindow(&m_imgui_demo);
 }
 
-void ui_layer::render_tooltip()
+void ui_layer::render_tooltip() const
 {
 	if (!m_cursorvisible || m_imguiio->WantCaptureMouse || m_tooltip.empty())
 		return;
@@ -1047,7 +1047,7 @@ void ui_layer::render_menu()
 	}
 }
 
-void ui_layer::render_background()
+void ui_layer::render_background() const
 {
 	if (m_background == 0)
 		return;

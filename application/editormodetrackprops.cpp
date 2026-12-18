@@ -1817,7 +1817,7 @@ bool editor_mode::track_style_takes(std::string const &Key) const
 	return index >= 0 && style.groups[properties()[index].group];
 }
 
-std::vector<editor_mode::track_style_line> editor_mode::track_style_lines(std::vector<TTrack *> const &Tracks)
+std::vector<editor_mode::track_style_line> editor_mode::track_style_lines(std::vector<TTrack *> const &Tracks) const
 {
 	std::vector<track_style_line> lines;
 	auto const &list{properties()};

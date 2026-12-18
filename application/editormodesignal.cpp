@@ -1491,7 +1491,7 @@ void editor_mode::signal_indicators_renamed(std::string const &Before, std::stri
 	}
 }
 
-void editor_mode::history_add_directives(EditorSnapshot &Step, std::vector<std::pair<scene::instance_handle, std::string>> const &Directives)
+void editor_mode::history_add_directives(EditorSnapshot &Step, std::vector<std::pair<scene::instance_handle, std::string>> const &Directives) const
 {
 	if (Directives.empty())
 		return;
@@ -2057,7 +2057,7 @@ bool editor_mode::signal_place(signal_spot const &Spot, signal_template const &C
 	return true;
 }
 
-void editor_mode::signal_detach_events(std::string const &Read, std::vector<std::pair<TTrack *, editor_track::state>> &States)
+void editor_mode::signal_detach_events(std::string const &Read, std::vector<std::pair<TTrack *, editor_track::state>> &States) const
 {
 	auto const name{ToLower(Read)};
 	for (auto *track : simulation::Paths.sequence())

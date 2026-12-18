@@ -450,7 +450,7 @@ void editor_mode::restore_trackpoints(EditorSnapshot &Snapshot, bool const Undo)
 	m_atp.AfterHistory();
 }
 
-void editor_mode::restore_kilometrage(EditorSnapshot &Snapshot)
+void editor_mode::restore_kilometrage(EditorSnapshot &Snapshot) const
 {
 	if (false == Snapshot.kilometrage.has_value())
 		return;
@@ -1821,7 +1821,7 @@ void editor_mode::render_path_ui()
 
 // the designs kept for the lines the tracks deleted lay along cut down to the tracks left, in the same step of the undo history: what
 // the status tells of it
-std::string editor_mode::designs_trimmed(std::vector<TTrack *> const &Removed)
+std::string editor_mode::designs_trimmed(std::vector<TTrack *> const &Removed) const
 {
 	auto const cut{alignment_store::trim(Removed)};
 	return cut > 0 ? std::string{STR_P("The design kept for the line is cut down to the tracks left along it", "The designs kept for the lines are cut down to the tracks left along them", static_cast<long long>(cut))} : std::string{};

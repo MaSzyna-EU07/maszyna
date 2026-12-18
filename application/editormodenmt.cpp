@@ -2398,7 +2398,7 @@ void editor_mode::render_nmt_buried()
 	ImGui::End();
 }
 
-void editor_mode::render_empty_scenery_hint()
+void editor_mode::render_empty_scenery_hint() const
 {
 	// the panel of the empty scenery of the tracks shown, in this frame or the last: it says the same
 	if (m_lay.active || m_terrain_open || m_nmt_state.prompt || m_streamer.resident() > 0 || ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId) || ImGui::GetFrameCount() - m_empty_hint_frame <= 1)
@@ -2469,7 +2469,7 @@ void editor_mode::render_outside_area_hint()
 	ImGui::End();
 }
 
-void editor_mode::camera_above_ground()
+void editor_mode::camera_above_ground() const
 {
 	std::vector<char> found;
 	auto const ground{ground_heights({glm::dvec3{Camera.Pos.x, 5000.0, Camera.Pos.z}}, true, &found).front()};
