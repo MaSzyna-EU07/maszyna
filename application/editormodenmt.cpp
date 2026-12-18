@@ -4102,7 +4102,7 @@ std::vector<double> grade_moves(std::vector<grade_term> const &Terms, int const 
 double rise_out(segment_data const &Path, bool const Atend)
 {
 	auto const &points{Path.points};
-	auto const control{points[Atend ? segment_data::point::control2 : segment_data::point::control1]};
+	auto const &control{points[Atend ? segment_data::point::control2 : segment_data::point::control1]};
 	if (auto const along{glm::length(geometry::plan_of(control))}; along > 1e-6)
 		return control.y / along;
 	auto const length{geometry::plan_distance(points[segment_data::point::start], points[segment_data::point::end])};
