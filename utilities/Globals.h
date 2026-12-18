@@ -1170,6 +1170,7 @@ struct global_settings {
 	bool ConfigParse_gfx_sky( cParser &parser, std::string_view const Token );
 	bool ConfigParse_gfx_lamps( cParser &parser, std::string_view const Token );
 	bool ConfigParse_ravens( cParser &parser, std::string_view const Token );
+	bool ConfigParse_sparrows( cParser &parser, std::string_view const Token );
     // sends basic content of the class in legacy (text) format to provided stream
     void
         export_as_text( std::ostream &Output ) const;
