@@ -978,8 +978,8 @@ void editor_mode::road_structures(bool const Remove)
 void editor_mode::ground_of_structure(crossing::result &Made)
 {
 	// the cells cut out under the holes, each once, by the material covering most of its chunk
-	std::map<std::string, std::vector<crossing::ground_cell>> by_material;
-	std::map<std::string, heightmap::layer_def> layer_of;
+	std::map<std::string, std::vector<crossing::ground_cell>, std::less<>> by_material;
+	std::map<std::string, heightmap::layer_def, std::less<>> layer_of;
 	std::set<std::tuple<int, int, long long, long long>> seen;
 	auto const &palette{m_streamer.manifest().layers};
 	for (auto const &outline : Made.holes)
