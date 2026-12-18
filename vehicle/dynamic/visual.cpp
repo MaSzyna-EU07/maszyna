@@ -848,14 +848,15 @@ std::size_t TDynamicObject::part_of( TSubModel const *Submodel ) const {
 }
 
 bool TDynamicObject::apply_held_parts() {
+    using enum part_hold;
     auto held { false };
     auto const &table { held_part_table() };
     for( std::size_t idx = 0; idx < table.size(); ++idx ) {
         auto &part { this->*( table[ idx ].part ) };
         switch( m_heldparts[ idx ] ) {
-            case part_hold::off: { part.TurnOff(); break; }
-            case part_hold::on: { part.TurnOn(); break; }
-            case part_hold::xon: { part.TurnxOn(); break; }
+            case off: { part.TurnOff(); break; }
+            case on: { part.TurnOn(); break; }
+            case xon: { part.TurnxOn(); break; }
             default: { continue; }
         }
         held = true;

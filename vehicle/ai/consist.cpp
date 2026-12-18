@@ -662,6 +662,8 @@ void
 TController::determine_consist_state() {
     // ABu-160305 testowanie gotowości do jazdy
     // Ra: przeniesione z DynObj, skład użytkownika też jest testowany, żeby mu przekazać, że ma odhamować
+    using enum VehicleSide;
+    using enum start_t;
 
 	if (occupied->CabActive == 0 && occupied->lowVoltage.Is24vAvailable())
 	{
@@ -689,9 +691,12 @@ TController::determine_consist_state() {
 	                                                                                                       occupied->brakePipe.Pressure() < std::max(3.9, occupied->brakes.actualPressure.PipePressureVal) + 0.1;
     fAccGravity = 0.0; // przyspieszenie wynikające z pochylenia
     IsAnyCouplerStretched = false;
-    IsAnyDoorOnlyOpen[ VehicleSide::right ] = IsAnyDoorOnlyOpen[ VehicleSide::left ] = false;
-	IsAnyDoorOpen[ VehicleSide::right ] = IsAnyDoorOpen[ VehicleSide::left ] = false;
-    IsAnyDoorPermitActive[ VehicleSide::right ] = IsAnyDoorPermitActive[ VehicleSide::left ] = false;
+    IsAnyDoorOnlyOpen[ left ] = false;
+    IsAnyDoorOnlyOpen[ right ] = IsAnyDoorOnlyOpen[ left ];
+	IsAnyDoorOpen[ left ] = false;
+	IsAnyDoorOpen[ right ] = IsAnyDoorOpen[ left ];
+    IsAnyDoorPermitActive[ left ] = false;
+    IsAnyDoorPermitActive[ right ] = IsAnyDoorPermitActive[ left ];
     auto doorclosure { door_closure_t::none };
     ConsistShade = 0.0;
     auto *p { pVehicles[ VehicleEnd::front ] }; // pojazd na czole składu
@@ -766,16 +771,16 @@ TController::determine_consist_state() {
             auto const &rightdoor { vehicle->Doors.instances[ ( switchsides ? VehicleSide::left : VehicleSide::right ) ] };
             auto const &leftdoor { vehicle->Doors.instances[ ( switchsides ? VehicleSide::right : VehicleSide::left ) ] };
             if( vehicle->Doors.close_control != control_t::autonomous ) {
-                IsAnyDoorOpen[ VehicleSide::right ] |= false == rightdoor.is_closed;
-                IsAnyDoorOpen[ VehicleSide::left  ] |= false == leftdoor.is_closed;
+                IsAnyDoorOpen[ right ] |= false == rightdoor.is_closed;
+                IsAnyDoorOpen[ left  ] |= false == leftdoor.is_closed;
             }
 			if (vehicle->Doors.close_control != control_t::autonomous) {
-				IsAnyDoorOnlyOpen[ VehicleSide::right ] |= false == rightdoor.is_door_closed;
-				IsAnyDoorOnlyOpen[ VehicleSide::left  ] |= false == leftdoor.is_door_closed;
+				IsAnyDoorOnlyOpen[ right ] |= false == rightdoor.is_door_closed;
+				IsAnyDoorOnlyOpen[ left  ] |= false == leftdoor.is_door_closed;
 			}
             if( vehicle->Doors.permit_needed ) {
-                IsAnyDoorPermitActive[ VehicleSide::right ] |= rightdoor.open_permit;
-                IsAnyDoorPermitActive[ VehicleSide::left  ] |= leftdoor.open_permit;
+                IsAnyDoorPermitActive[ right ] |= rightdoor.open_permit;
+                IsAnyDoorPermitActive[ left  ] |= leftdoor.open_permit;
             }
             doorclosure = std::max( doorclosure, vehicle->door_closure() );
         }

@@ -592,10 +592,11 @@ void TDynamicObject::updateDriver( double const dt1 )
 // (physics::ConsistBrakeBlending), over the vehicles in their order from the occupied cab
 void TDynamicObject::distributeInductionBraking( double const dt1 )
 {
+    using enum Coupling;
     auto const forward { DirectionGet() * physics->CabOccupied() > 0 };
     std::vector<physics::Vehicle *> consist;
-    for( TDynamicObject *vehicle = GetFirstDynamic( physics->CabOccupied() < 0 ? VehicleEnd::rear : VehicleEnd::front, Coupling::control ); vehicle != nullptr;
-         vehicle = forward ? vehicle->Next( Coupling::control ) : vehicle->Prev( Coupling::control ) ) {
+    for( TDynamicObject *vehicle = GetFirstDynamic( physics->CabOccupied() < 0 ? VehicleEnd::rear : VehicleEnd::front, control ); vehicle != nullptr;
+         vehicle = forward ? vehicle->Next( control ) : vehicle->Prev( control ) ) {
         consist.emplace_back( vehicle->physics );
     }
     physics::ConsistBrakeBlending::Inputs inputs;
@@ -1103,6 +1104,7 @@ bool TDynamicObject::pantographArmsDriven() const
 // the sound of the pantographs dropping, at the end whose pantograph went down
 void TDynamicObject::playPantographDropSounds()
 {
+    using enum VehicleEnd;
     // TBD, TODO: generate sound event during physics update instead?
     if( m_pantographsoundstate[ VehicleEnd::front ] != physics->pantographs[ VehicleEnd::front ].is_active ) {
         if( physics->pantographs[ VehicleEnd::front ].is_active ) {
@@ -1118,7 +1120,7 @@ void TDynamicObject::playPantographDropSounds()
                 }
             }
         }
-        m_pantographsoundstate[ VehicleEnd::front ] = physics->pantographs[ VehicleEnd::front ].is_active;
+        m_pantographsoundstate[ front ] = physics->pantographs[ front ].is_active;
     }
     if( m_pantographsoundstate[ VehicleEnd::rear ] != physics->pantographs[ VehicleEnd::rear ].is_active ) {
         if( physics->pantographs[ VehicleEnd::rear ].is_active ) {
@@ -1134,7 +1136,7 @@ void TDynamicObject::playPantographDropSounds()
                 }
             }
         }
-        m_pantographsoundstate[ VehicleEnd::rear ] = physics->pantographs[ VehicleEnd::rear ].is_active;
+        m_pantographsoundstate[ rear ] = physics->pantographs[ rear ].is_active;
     }
 }
 
@@ -1191,6 +1193,7 @@ void TDynamicObject::updateWipers( double const dt1 )
 // the mirrors folded above their speed, in an inactive cab where InactiveCabFlag says so or when they may not be out, otherwise unfolded on the side of open doors
 void TDynamicObject::updateMirrors( double const dt1 )
 {
+    using enum VehicleSide;
     // mirrors
     auto const mirrorleft { dMirrorMoveL };
     auto const mirrorright { dMirrorMoveR };
@@ -1210,24 +1213,27 @@ void TDynamicObject::updateMirrors( double const dt1 )
     else {
         // unfold mirror on the side with open doors, if not moving too fast
         if( dMirrorMoveL < 1.0
-         && true == physics->Doors.instances[VehicleSide::left].open_permit ) {
+         && true == physics->Doors.instances[left].open_permit ) {
             dMirrorMoveL = std::min(
                 1.0,
                 dMirrorMoveL + 1.0 * dt1 );
         }
         if( dMirrorMoveR < 1.0
-         && true == physics->Doors.instances[VehicleSide::right].open_permit ) {
+         && true == physics->Doors.instances[right].open_permit ) {
             dMirrorMoveR = std::min(
                 1.0,
                 dMirrorMoveR + 1.0 * dt1 );
         }
     }
-    play_mirror_sounds( VehicleSide::left, m_mirrormotion[ VehicleSide::left ].update( dMirrorMoveL - mirrorleft ) );
-    play_mirror_sounds( VehicleSide::right, m_mirrormotion[ VehicleSide::right ].update( dMirrorMoveR - mirrorright ) );
+    play_mirror_sounds( left, m_mirrormotion[ left ].update( dMirrorMoveL - mirrorleft ) );
+    play_mirror_sounds( right, m_mirrormotion[ right ].update( dMirrorMoveR - mirrorright ) );
 }
 
 void TDynamicObject::pants_up()
 {
+	using enum Coupling;
+	using enum VehicleEnd;
+	using enum range_t;
 	TDynamicObject *d = this;
 	bool isAnyPantUp = false;
 	while (d) {
@@ -1235,29 +1241,29 @@ void TDynamicObject::pants_up()
 		{
 			isAnyPantUp |= item.is_active;
 		}
-		d = d->Next(Coupling::control); // pozostałe też
+		d = d->Next(control); // pozostałe też
 	}
-	d = Prev(Coupling::control);
+	d = Prev(control);
 	while (d) {
 		for (auto &item : d->physics->pantographs)
 		{
 			isAnyPantUp |= item.is_active;
 		}
-		d = d->Prev(Coupling::control); // w drugą stronę też
+		d = d->Prev(control); // w drugą stronę też
 	}
 	if (isAnyPantUp)
 	{
 		d = this;
 		while (d) {
-			d->physics->OperatePantographValve(VehicleEnd::front, operation_t::enable, range_t::local);
-			d->physics->OperatePantographValve(VehicleEnd::rear, operation_t::enable, range_t::local);
-			d = d->Next(Coupling::control); // pozostałe też
+			d->physics->OperatePantographValve(front, operation_t::enable, local);
+			d->physics->OperatePantographValve(rear, operation_t::enable, local);
+			d = d->Next(control); // pozostałe też
 		}
-		d = Prev(Coupling::control);
+		d = Prev(control);
 		while (d) {
-			d->physics->OperatePantographValve(VehicleEnd::front, operation_t::enable, range_t::local);
-			d->physics->OperatePantographValve(VehicleEnd::rear, operation_t::enable, range_t::local);
-			d = d->Prev(Coupling::control); // w drugą stronę też
+			d->physics->OperatePantographValve(front, operation_t::enable, local);
+			d->physics->OperatePantographValve(rear, operation_t::enable, local);
+			d = d->Prev(control); // w drugą stronę też
 		}
 	}
 }

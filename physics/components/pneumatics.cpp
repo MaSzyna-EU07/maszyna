@@ -227,6 +227,7 @@ bool physics::Vehicle::AntiSlippingButton(void)
 // *************************************************************************************************
 bool physics::Vehicle::CompressorSwitch(bool State, range_t const Notify)
 {
+	using enum Coupling;
 
 	if (air.compressor.config.start != start_t::manual)
 	{
@@ -243,7 +244,7 @@ bool physics::Vehicle::CompressorSwitch(bool State, range_t const Notify)
 
 	if (Notify != range_t::local)
 	{
-		SendCtrlToNext(VehicleCommand::compressorSwitch, State ? 1 : 0, CabActive, Notify == range_t::unit ? Coupling::control | Coupling::permanent : Coupling::control);
+		SendCtrlToNext(VehicleCommand::compressorSwitch, State ? 1 : 0, CabActive, Notify == range_t::unit ? control | permanent : control);
 	}
 
 	return air.compressor.IsAllowed() != initialstate;
@@ -251,6 +252,7 @@ bool physics::Vehicle::CompressorSwitch(bool State, range_t const Notify)
 
 bool physics::Vehicle::ChangeCompressorPreset(int const State, range_t const Notify)
 {
+	using enum Coupling;
 
 	auto const initialstate{air.compressor.ListPosition()};
 
@@ -258,7 +260,7 @@ bool physics::Vehicle::ChangeCompressorPreset(int const State, range_t const Not
 
 	if (Notify != range_t::local)
 	{
-		SendCtrlToNext(VehicleCommand::compressorPreset, State, CabActive, Notify == range_t::unit ? Coupling::control | Coupling::permanent : Coupling::control);
+		SendCtrlToNext(VehicleCommand::compressorPreset, State, CabActive, Notify == range_t::unit ? control | permanent : control);
 	}
 
 	return air.compressor.ListPosition() != initialstate;
