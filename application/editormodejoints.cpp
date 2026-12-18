@@ -182,7 +182,7 @@ void joints_tool::joints_start()
 	}
 	std::set<TTrack const *> const queued(state.queue.begin(), state.queue.end());
 	for (auto const &place : m_ground.nmt_track_places(kModelStep))
-		if (place.shapes && queued.count(place.track) > 0)
+		if (place.shapes && queued.contains(place.track))
 		{
 			if (state.places.empty() || state.places.back().track != place.track || state.places.back().path != place.path || state.places.size() - state.runs.back().first >= kModelRun)
 				state.runs.emplace_back(state.places.size(), state.places.size());

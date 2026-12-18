@@ -102,7 +102,7 @@ class live_nodes
 	}
 	bool alive(scene::basic_node const *Node) const
 	{
-		return Node != nullptr && m_nodes.count(Node) > 0;
+		return Node != nullptr && m_nodes.contains(Node);
 	}
 	void forget(scene::basic_node const *Node)
 	{

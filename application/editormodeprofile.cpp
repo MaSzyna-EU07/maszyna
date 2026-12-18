@@ -507,7 +507,7 @@ bool editor_mode::profile_restore_parts()
 			for (auto const &span : own->spans)
 				paths.emplace(span.track, span.path);
 			auto const &spans{state.route.spans};
-			auto const on = [&](std::size_t const Index) { return paths.count({spans[Index].track, spans[Index].path}) > 0; };
+			auto const on = [&](std::size_t const Index) { return paths.contains({spans[Index].track, spans[Index].path}); };
 			auto const anchor{first ? a : b};
 			std::optional<std::size_t> at;
 			for (std::size_t i = 0; i < spans.size(); ++i)
@@ -1463,7 +1463,7 @@ void editor_mode::render_terrain_conversion()
 	{
 		if (counts[index] == 0)
 			continue;
-		bool chosen{conversion.chosen.count(index) != 0};
+		bool chosen{conversion.chosen.contains(index)};
 		ImGui::PushID(static_cast<int>(index) + 0x10000);
 		if (ImGui::Checkbox(format(STR_C("%s  (%zu triangles)"), conversion.names[index].c_str(), counts[index]).c_str(), &chosen))
 		{

@@ -2204,7 +2204,7 @@ std::vector<TTrack *> editor_mode::similar_tracks(int const Property, std::vecto
 	if (wanted.empty())
 		return found;
 	for (auto *track : simulation::Paths.sequence())
-		if (track != nullptr && rail(*track) && property.applies(*track) && wanted.count(property.get(*track)) > 0)
+		if (track != nullptr && rail(*track) && property.applies(*track) && wanted.contains(property.get(*track)))
 			found.push_back(track);
 	return found;
 }
