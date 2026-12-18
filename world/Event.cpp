@@ -1505,8 +1505,15 @@ sound_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpad ) {
 void
 sound_event::run_() {
 
+    auto const *soundmodename { "stop" };
+    if( m_soundmode == 1 ) {
+        soundmodename = "play";
+    }
+    else if( m_soundmode == -1 ) {
+        soundmodename = "loop";
+    }
     WriteLog(
-        "Type: Sound - [" + std::string( m_soundmode == 1 ? "play" : m_soundmode == -1 ? "loop" : "stop" ) + "]"
+        "Type: Sound - [" + std::string( soundmodename ) + "]"
         + ( m_soundradiochannel > 0 ? " [channel " + std::to_string( m_soundradiochannel ) + "]" : "" ) );
     for( auto &target : m_sounds ) {
         auto *targetsound = std::get<sound_source *>( target );
@@ -1897,13 +1904,20 @@ animation_event::export_as_text_( std::ostream &Output ) const {
         return;
     }
     // animation type
-    Output << (
-        m_animationtype == 1 ? "rotate" :
-        m_animationtype == 2 ? "translate" :
-        m_animationtype == 4 ? m_animationfilename :
-        m_animationtype == 8 ? "digital" :
-        "none" )
-        << ' ';
+    std::string animationtypename { "none" };
+    if( m_animationtype == 1 ) {
+        animationtypename = "rotate";
+    }
+    else if( m_animationtype == 2 ) {
+        animationtypename = "translate";
+    }
+    else if( m_animationtype == 4 ) {
+        animationtypename = m_animationfilename;
+    }
+    else if( m_animationtype == 8 ) {
+        animationtypename = "digital";
+    }
+    Output << animationtypename << ' ';
     // submodel
     Output << m_animationsubmodel << ' ';
     // animation parameters
@@ -2166,7 +2180,15 @@ disconnector_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpa
     Input.getTokens();
     std::string state;
     Input >> state;
-    m_state = ( state == "open" ? 1 : state == "earthed" ? 2 : 0 );
+    if( state == "open" ) {
+        m_state = 1;
+    }
+    else if( state == "earthed" ) {
+        m_state = 2;
+    }
+    else {
+        m_state = 0;
+    }
     if( state != "open" && state != "earthed" && state != "closed" ) {
         ErrorLog( "Bad event: \"" + m_name + "\" (type: disconnector) has state \"" + state + "\", should be closed, open or earthed" );
     }
@@ -2231,7 +2253,15 @@ buckle_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpad ) {
     if( false == is_keyword( Input.peek() ) ) {
         auto side { 0.f };
         Input >> side;
-        m_buckle.side = ( side > 0.f ? 1 : side < 0.f ? -1 : 0 );
+        if( side > 0.f ) {
+            m_buckle.side = 1;
+        }
+        else if( side < 0.f ) {
+            m_buckle.side = -1;
+        }
+        else {
+            m_buckle.side = 0;
+        }
         Input.getTokens();
     }
 }
