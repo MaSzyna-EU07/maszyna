@@ -4673,7 +4673,7 @@ void road_node::export_as_text_(std::ostream &Output) const
 }
 
 // legacy style initialization, to be performed when the tracks are already joined
-void road_table::InitLanes()
+void road_table::InitLanes() const
 {
 	// the pieces which gain or lose lanes lead the ones they have at one end to the ones they have at the other
 	for (auto *road : m_items)
@@ -4686,7 +4686,7 @@ void road_table::InitLanes()
 }
 
 // legacy style initialization, to be performed when the junctions are done
-void road_table::InitRoads()
+void road_table::InitRoads() const
 {
 	for (auto *road : m_items)
 	{
@@ -4698,7 +4698,7 @@ void road_table::InitRoads()
 }
 
 // generates geometry of the roads and puts it in the scene
-void road_table::create_geometry(scene::scratch_data &Scratchpad)
+void road_table::create_geometry(scene::scratch_data &Scratchpad) const
 {
 	if (simulation::Region == nullptr)
 	{
@@ -4727,7 +4727,7 @@ void road_table::create_geometry(scene::scratch_data &Scratchpad)
 }
 
 // legacy style initialization, to be performed when the tracks are joined, ahead of the roads
-void junction_table::InitJunctions()
+void junction_table::InitJunctions() const
 {
 	for (auto *junction : m_items)
 	{
@@ -4739,7 +4739,7 @@ void junction_table::InitJunctions()
 }
 
 // to be called with each step of the simulation
-void junction_table::update(double const Deltatime)
+void junction_table::update(double const Deltatime) const
 {
 	for (auto *junction : m_items)
 	{
@@ -4751,7 +4751,7 @@ void junction_table::update(double const Deltatime)
 }
 
 // generates geometry of the junctions and puts it in the scene
-void junction_table::create_geometry(scene::scratch_data &Scratchpad)
+void junction_table::create_geometry(scene::scratch_data &Scratchpad) const
 {
 	if (simulation::Region == nullptr)
 	{

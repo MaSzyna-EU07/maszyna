@@ -2173,7 +2173,7 @@ class Vehicle
 	// the shaft power of the engine's own needs at the revolutions [W]
 	double selectiveAuxiliaryPower(double Rpm) const;
 	// the relays of ShuntResistanceOn checked once the definition is read; told in the log, a stage that can't work is left out
-	void completeSelectiveDefinition();
+	void completeSelectiveDefinition() const;
 	ShuntResistanceRelay shuntResistanceRelay; // the relays of ShuntResistanceOn
 	DieselCooling dieselCooling; // the cooling of CoolingModel=HeatBalance
 	EngineGuardConfig engineGuard;
@@ -2245,7 +2245,7 @@ class Vehicle
 	// the parts of LoadFIZ_Parse(), for a line of the definition
 	bool LoadFIZ_TableEnd(std::string const &inputline) const;
 	bool LoadFIZ_Section(std::string const &inputline, std::map<std::string, std::string, std::less<>> &fizlines);
-	bool loadFizCircuitSection(std::string const &inputline);
+	bool loadFizCircuitSection(std::string const &inputline) const;
 	void loadFizCircuit(std::map<std::string, std::string, std::less<>> &fizlines);
 	void readFizCircuitSection(std::string const &inputline, std::map<std::string, std::string, std::less<>> &fizlines);
 	bool LoadFIZ_TableSection(std::string const &inputline, std::map<std::string, std::string, std::less<>> &fizlines);

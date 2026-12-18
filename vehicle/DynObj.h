@@ -339,12 +339,12 @@ private:
     TSubModel ** pAnimated { nullptr }; // lista animowanych submodeli (może być ich więcej niż obiektów animujących)
     std::array<double, 3> dWheelAngle; // kąty obrotu kół: 0=przednie toczne, 1=napędzające i wiązary, 2=tylne toczne
     void UpdateAxle(TAnim *pAnim); // animacja osi
-    void UpdateDoorTranslate(TAnim *pAnim); // animacja drzwi - przesuw
-    void UpdateDoorRotate(TAnim *pAnim); // animacja drzwi - obrót
-    void UpdateDoorFold(TAnim *pAnim); // animacja drzwi - składanie
-	void UpdateDoorPlug(TAnim *pAnim);      // animacja drzwi - odskokowo-przesuwne
+    void UpdateDoorTranslate(TAnim *pAnim) const; // animacja drzwi - przesuw
+    void UpdateDoorRotate(TAnim *pAnim) const; // animacja drzwi - obrót
+    void UpdateDoorFold(TAnim *pAnim) const; // animacja drzwi - składanie
+	void UpdateDoorPlug(TAnim *pAnim) const;      // animacja drzwi - odskokowo-przesuwne
     // a wing with its own kind of animation, given in the .mmd (animdoor:), in place of the one of the .fiz
-    void UpdateDoorWing( TAnim *pAnim, door_wings::wing_spec const &Spec );
+    void UpdateDoorWing( TAnim *pAnim, door_wings::wing_spec const &Spec ) const;
     // sets the update of a door wing animation, for its own kind if the .mmd gives one, otherwise for the .fiz
     void bind_door_animation( TAnim &Animation );
     // door wings animated in their own way, from the .mmd (eu07/maszyna#70)
@@ -352,8 +352,8 @@ private:
 	void UpdatePant(TAnim *pAnim); // animacja pantografu
     void UpdatePlatformTranslate(TAnim *pAnim); // doorstep animation, shift
     void UpdatePlatformRotate(TAnim *pAnim); // doorstep animation, rotate
-    void UpdateMirror(TAnim *pAnim); // mirror animation
-	void UpdateWiper(TAnim *pAnim); // wiper animation
+    void UpdateMirror(TAnim *pAnim) const; // mirror animation
+	void UpdateWiper(TAnim *pAnim) const; // wiper animation
     void toggle_lights(); // switch light levels for registered interior sections
   private: // Ra: ciąg dalszy animacji, dopiero do ogarnięcia
     // ABuWozki 060504
@@ -777,9 +777,9 @@ private:
 	TDynamicObject * Prev(CouplingSet couplings = CouplingSet::All()) const; // the vehicle coupled with any of the couplings given
 	TDynamicObject * Next(CouplingSet couplings = CouplingSet::All()) const;
     void ResetdMoveLen();
-    double GetdMoveLen();
+    double GetdMoveLen() const;
 
-    int GetPneumatic(bool front, bool red);
+    int GetPneumatic(bool front, bool red) const;
     void SetPneumatic(bool front, bool red);
     std::string asName;
 	const std::string &name() const {
@@ -1320,7 +1320,7 @@ public:
     void DestinationSet(std::string const &to, std::string const &numer);
     // blanks electronic destination sign at the end of the service; physical signs stay until changed
     void DestinationClear();
-    material_handle DestinationFind( std::string Destination );
+    material_handle DestinationFind( std::string Destination ) const;
     // the name of a generated destination sign texture: the script, the timetable, the instancing and the parameters
     std::string destination_request( std::string const &Script, std::string const &Instancing, std::string const &Parameters ) const;
     // the script sign of the vehicle the game can run: the Lua one, else the WebAssembly one; nullptr for none
