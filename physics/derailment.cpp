@@ -296,25 +296,26 @@ std::string report(verdict const &Verdict, vehicle_state const &Vehicle, track_s
 }
 
 std::string_view reason_name(reason const Reason) {
+	using enum reason;
 	switch (Reason) {
-	case reason::none: return "none";
-	case reason::flange_climb: return "flange_climb";
-	case reason::overturned: return "overturned";
-	case reason::end_of_track: return "end_of_track";
-	case reason::pulled_off: return "pulled_off";
-	case reason::collision: return "collision";
-	case reason::buckle: return "buckle";
-	case reason::overriding: return "overriding";
-	case reason::pushed_off: return "pushed_off";
-	case reason::overspeed: return "overspeed";
-	case reason::track_gauge: return "track_gauge";
-	case reason::track_type: return "track_type";
-	case reason::trailed_switch: return "trailed_switch";
-	case reason::other: return "other";
-	case reason::run_through: return "run_through";
-	case reason::split_switch: return "split_switch";
-	case reason::flank_collision: return "flank_collision";
-	case reason::road_collision: return "road_collision";
+	case none: return "none";
+	case flange_climb: return "flange_climb";
+	case overturned: return "overturned";
+	case end_of_track: return "end_of_track";
+	case pulled_off: return "pulled_off";
+	case collision: return "collision";
+	case buckle: return "buckle";
+	case overriding: return "overriding";
+	case pushed_off: return "pushed_off";
+	case overspeed: return "overspeed";
+	case track_gauge: return "track_gauge";
+	case track_type: return "track_type";
+	case trailed_switch: return "trailed_switch";
+	case other: return "other";
+	case run_through: return "run_through";
+	case split_switch: return "split_switch";
+	case flank_collision: return "flank_collision";
+	case road_collision: return "road_collision";
 	}
 	return "other";
 }
