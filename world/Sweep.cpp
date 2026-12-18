@@ -1349,7 +1349,7 @@ void sweep_node::export_as_text_(std::ostream &Output) const
 	Output << "\nendsweep\n";
 }
 
-void sweep_table::create_geometry(scene::scratch_data &Scratchpad)
+void sweep_table::create_geometry(scene::scratch_data &Scratchpad) const
 {
 	if (simulation::Region == nullptr)
 	{

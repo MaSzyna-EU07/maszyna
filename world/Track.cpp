@@ -1287,7 +1287,7 @@ bool TTrack::AssignEvents() {
     return lookupfail == false;
 }
 
-bool TTrack::AssignForcedEvents(basic_event *NewEventPlus, basic_event *NewEventMinus)
+bool TTrack::AssignForcedEvents(basic_event *NewEventPlus, basic_event *NewEventMinus) const
 { // ustawienie eventów sygnalizacji rozprucia
     if (SwitchExtension)
     {
@@ -1373,7 +1373,7 @@ bool TTrack::AddDynamicObject(TDynamicObject *Dynamic)
 
 const int numPts = 4;
 
-bool TTrack::CheckDynamicObject(TDynamicObject *Dynamic)
+bool TTrack::CheckDynamicObject(TDynamicObject *Dynamic) const
 { // sprawdzenie, czy pojazd jest przypisany do toru
     for( auto dynamic : Dynamics ) {
         if( dynamic == Dynamic ) {
@@ -1449,7 +1449,7 @@ bool TTrack::InMovement() const
     return false;
 };
 
-void TTrack::RaAssign( TAnimModel *am, basic_event *done, basic_event *joined )
+void TTrack::RaAssign( TAnimModel *am, basic_event *done, basic_event *joined ) const
 { // Ra: wiązanie toru z modelem obrotnicy
     if (eType == tt_Table)
     {
@@ -1548,7 +1548,7 @@ void TTrack::get_map_active_paths(map_colored_paths &handles)
 	}
 }
 
-void TTrack::get_map_paths_for_state(map_colored_paths &handles, int state)
+void TTrack::get_map_paths_for_state(map_colored_paths &handles, int state) const
 {
     if (iCategoryFlag != 1 || eType != tt_Switch)
         return;
@@ -2149,7 +2149,7 @@ void TTrack::create_geometry( gfx::geometrybank_handle const &Bank ) {
     return;
 };
 
-void TTrack::RenderDynSounds()
+void TTrack::RenderDynSounds() const
 { // odtwarzanie dźwięków pojazdów jest niezależne od ich wyświetlania
     for( auto dynamic : Dynamics ) {
         dynamic->RenderSounds();
@@ -2441,7 +2441,7 @@ bool TTrack::run_through() const {
     return eType == tt_Switch && SwitchExtension != nullptr && SwitchExtension->m_runthrough;
 }
 
-bool TTrack::throw_refused( int const State ) {
+bool TTrack::throw_refused( int const State ) const {
 
     if( false == run_through()
      || ( State & 1 ) == SwitchExtension->CurrentIndex ) {
@@ -2527,7 +2527,7 @@ int TTrack::CrossSegment(int from, int into)
     return i;
 };
 
-void TTrack::RaAnimListAdd(TTrack *t)
+void TTrack::RaAnimListAdd(TTrack *t) const
 { // dodanie toru do listy animacyjnej
     if (t != nullptr && SwitchExtension != nullptr)
     {
@@ -2712,7 +2712,7 @@ TTrack * TTrack::RaAnimate()
     return m ? this : SwitchExtension->pNextAnim; // zwraca obiekt do dalszej animacji
 };
 //---------------------------------------------------------------------------
-void TTrack::RadioStop()
+void TTrack::RadioStop() const
 { // przekazanie pojazdom rozkazu zatrzymania
     for( auto dynamic : Dynamics ) {
         dynamic->RadioStop();
@@ -3238,7 +3238,7 @@ TTrack::rail_dimensions() const {
 }
 
 float
-TTrack::texture_length( material_handle const Material ) {
+TTrack::texture_length( material_handle const Material ) const {
 
     if( Material == null_handle ) {
         return fTexLength;
@@ -3560,7 +3560,7 @@ TTrack::profile_rolls( float &Roll1, float &Roll2 ) const {
 
 // creates switch blades profile data for current track
 void
-TTrack::create_track_blade_profile( gfx::vertex_array &Right, gfx::vertex_array &Left ) {
+TTrack::create_track_blade_profile( gfx::vertex_array &Right, gfx::vertex_array &Left ) const {
 
     auto const fHTW { 0.5f * std::abs( fTrackWidth ) };
     float const fHTW2 { (
@@ -4399,7 +4399,7 @@ void refresh_portal( TTrack &Track ) {
 // legacy method, initializes tracks after deserialization from scenario file
 // joins the track to the tracks around it and binds it to what it refers to by name: the loop body of InitTracks()
 void
-path_table::init_track( TTrack *track, std::unordered_set<TTrack const *> const *Added ) {
+path_table::init_track( TTrack *track, std::unordered_set<TTrack const *> const *Added ) const {
 
     track->AssignEvents();
 

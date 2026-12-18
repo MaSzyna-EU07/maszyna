@@ -196,7 +196,7 @@ class TSpeedPos
     void LimitCurve( double Limit );
     std::string TableText() const;
     std::string GetName() const;
-    bool IsProperSemaphor(DriverOrders order = DriverOrder::waitForOrders);
+    bool IsProperSemaphor(DriverOrders order = DriverOrder::waitForOrders) const;
 };
 
 //----------------------------------------------------------------------------
@@ -384,12 +384,12 @@ private:
     void SpeedCntrl( double DesiredSpeed );
     void SetTimeControllers(); /*setting state of time controllers depending of desired action*/
     void CheckTimeControllers(); /*checking state of time controllers to reset them to stable position*/
-    double ESMVelocity( bool Main );
+    double ESMVelocity( bool Main ) const;
     void PrepareDirection();
     bool PrepareHeating();
     // uaktualnia informacje o prędkości
     void SetVelocity( double NewVel, double NewVelNext, TStopReason r = stopNone );
-    int CheckDirection();
+    int CheckDirection() const;
     void WaitingSet( double Seconds );
     void DirectionForward( bool forward );
     void ZeroDirection();
@@ -935,7 +935,7 @@ private:
 // logs
 // methods
     // the line of the log, to PhysicsLogs (utilities/physicslog.h)
-    void PhysicsLog();
+    void PhysicsLog() const;
     // its log begun anew, its file emptied and given the header
     void begin_physicslog();
 // members: PhysicsLogBegun, LastUpdatedTime and ElapsedTime are kept with the other timers, above
