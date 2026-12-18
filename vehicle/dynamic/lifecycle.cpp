@@ -68,37 +68,20 @@ GetSubmodelFromName( TModel3d * const Model, std::string const Name ) {
 }
 
 TDynamicObject::TDynamicObject() {
-    modelShake = glm::dvec3(0, 0, 0);
-    btnOn = false;
     vUp = vWorldUp;
     vFront = vWorldFront;
     vLeft = vWorldLeft;
-    iNumAxles = 0;
-    physics = nullptr;
-    Mechanik = nullptr;
-    MechInside = false;
     // McZapkie-270202
     Controller = AIdriver;
-    bDisplayCab = false; // 030303
-    bEnabled = true;
-    MyTrack = nullptr;
     // McZapkie-260202
     dWheelAngle[0] = 0.0;
     dWheelAngle[1] = 0.0;
     dWheelAngle[2] = 0.0;
     // Winger 160204 - pantografy
-    NoVoltTime = 0;
-    mdModel = nullptr;
-    mdKabina = nullptr;
     smWahacze[3] = nullptr;
     smWahacze[2] = smWahacze[3];
     smWahacze[1] = smWahacze[2];
     smWahacze[0] = smWahacze[1];
-    fWahaczeAmp = 0;
-    smBrakeMode = nullptr;
-    smLoadMode = nullptr;
-    mdLoad = nullptr;
-    mdLowPolyInt = nullptr;
     smBuforLewy[1] = nullptr;
     smBuforLewy[0] = smBuforLewy[1];
     smBuforPrawy[1] = nullptr;
@@ -107,13 +90,10 @@ TDynamicObject::TDynamicObject() {
     smBogie[0] = smBogie[1];
 	bogieRot[1] = glm::dvec3(0, 0, 0);
 	bogieRot[0] = bogieRot[1];
-	modelRot = glm::dvec3(0, 0, 0);
     sp2 = 0;
     sp1 = sp2;
     cp2 = sp1;
     cp1 = cp2;
-    iDirection = 1; // stoi w kierunku tradycyjnym (0, gdy jest odwrócony)
-    iAxleFirst = 0; // numer pierwszej osi w kierunku ruchu (przełączenie
     // następuje, gdy osie sa na
     // tym samym torze)
     RaLightsSet(0, 0); // początkowe zerowanie stanu świateł
@@ -121,24 +101,11 @@ TDynamicObject::TDynamicObject() {
     // w MMD)
 	// ustawienie liczby modeli animowanych podczas konstruowania obiektu a nie na 0
 	// prowadzi prosto do wysypów jeśli źle zdefiniowane mmd
-    iAnimations = 0; // na razie nie ma żadnego
-    pAnimated = nullptr;
-    fShade = 0.0; // standardowe oświetlenie na starcie
-    iHornWarning = 1; // numer syreny do użycia po otrzymaniu sygnału do jazdy
-    asDestination = "none"; // stojący nigdzie nie jedzie
-    pValveGear = nullptr; // Ra: tymczasowo
-    iCabs = 0; // maski bitowe modeli kabin
-    smBrakeSet = nullptr; // nastawa hamulca (wajcha)
-    smLoadSet = nullptr; // nastawa ładunku (wajcha)
-    smWiper = nullptr; // wycieraczka (poniekąd też wajcha)
-    ctOwner = nullptr; // na początek niczyj
-    iOverheadMask = 0; // maska przydzielana przez AI pojazdom posiadającym
     // pantograf, aby wymuszały
     // jazdę bezprądową
     tmpTraction.TractionVoltage = 0; // Ra 2F1H: prowizorka, trzeba przechować
     // napięcie, żeby nie wywalało WS pod
     // izolatorem
-    fAdjustment = 0.0; // korekcja odległości pomiędzy wózkami (np. na łukach)
 }
 
 TDynamicObject::~TDynamicObject() {
