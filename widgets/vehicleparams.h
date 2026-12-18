@@ -16,7 +16,7 @@ class vehicleparams_panel : public ui_panel
 	void draw_infobutton(const char *str, ImVec2 pos = ImVec2(-1.0f, -1.0f), const ImVec4 color = ImVec4(1.0f, 1.0f, 0.0f, 1.0f));
 	void draw_mini(const physics::Vehicle &physics);
   public:
-	vehicleparams_panel(const std::string &vehicle);
+	explicit vehicleparams_panel(const std::string &vehicle);
 
 	void render_contents() override;
 };

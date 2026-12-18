@@ -66,6 +66,9 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorClips.hpp"
 #include "editor/editorIcons.hpp"
 #include "editor/editorParcel.hpp"
+#include "editor/editorCrossing.hpp"
+#include "editor/editorRailData.hpp"
+#include "editor/editorRailDesign.hpp"
 #include "application/scriptedinput.h"
 #include "world/Sweep.h"
 
@@ -93,6 +96,7 @@ class TTrack;
 class TDynamicObject;
 
 struct catenary_editor; // application/editormodecatenary.h
+struct power_editor; // application/editormodepower.h
 
 class editor_mode : public application_mode, private editor_track::observer, private editor_services
 {
@@ -1242,6 +1246,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// the tools of the field of work, in the order of the toolbar
 	void work_area_tools(std::vector<editor_tool_button> &Buttons);
 	void model_tools(std::vector<editor_tool_button> &Buttons); // the toolbar of the field of work of the models
+	// the pages and the tools of the power lines (Ctrl+Shift+F7)
+	void power_tools(std::vector<editor_tool_button> &Buttons);
 	// the tools of the field of work in the toolbar, as icons with their names
 	void render_toolbar_tools();
 	// what the row of the toolbar holds, written at its left end: the fields of work, the tools
@@ -1474,7 +1480,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		roads,
 		terrain,
 		catenary, // the catenary tool of the tracks, as a field of work of its own
-		models    // the EU07M models of the scenery and of the vehicles
+		models,   // the EU07M models of the scenery and of the vehicles
+		power     // the power lines (energetyka), by their voltage: nN, SN, WN
 	};
 	work_area current_work_area() const;
 	// colour of a work mode as 0xRRGGBB, for the accents of the light or the dark palette
@@ -2697,6 +2704,71 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void render_track_name(TTrack &Track);
 	void render_straight_ui();
 	track_tab m_track_tab{track_tab::path};
+	// F3 Tracks, From data: the lines of a railway map designed by the norms and laid as tracks (editormoderails.cpp, editor/editorRailData.cpp, editor/editorRailDesign.cpp)
+	struct rails_settings
+	{
+		int radius{1}; // chunks round the one under the camera
+		float spacing{4.0f}; // m between the axes of the two tracks of a double line
+		float piece{100.0f}; // m, the pieces of track no longer
+		rail_data::stretch_settings data;
+	};
+	// a stretch of a line of the map in the plan of the scenery
+	struct rails_line
+	{
+		rail_data::stretch stretch;
+		std::vector<glm::dvec2> bends;
+		std::vector<glm::dvec2> points; // of the map, the ones the stretch was made of
+	};
+	// a stretch designed as the axis of its line, in pieces
+	struct rails_plan
+	{
+		std::size_t line{0};
+		float spacing{4.0f}; // the settings it was designed with
+		float piece{100.0f};
+		alignment::limits norms;
+		alignment::transition_shape shape{alignment::transition_shape::cubic_parabola};
+		bool pair{false}; // two tracks, either side of the axis
+		rail_design::plan design;
+		rail_design::deviation deviation;
+		std::vector<segment_data> axis;
+		std::vector<double> speeds; // km/h, of the pieces
+		std::vector<std::vector<segment_data>> tracks; // in the plan, not at their heights yet: the axis, or the two beside it
+		std::size_t waiting{0}; // pieces within the area not laid yet
+	};
+	std::array<int, 3> m_rails_counted{0, 0, -1}; // the chunk of the camera and the radius the waiting pieces were counted for
+	void rails_count();
+	rails_settings m_rails;
+	rail_data::stretch_settings m_rails_cut; // the settings the stretches were made with
+	rail_data::dataset m_rails_data;
+	std::vector<rails_line> m_rails_lines;
+	std::vector<rails_plan> m_rails_plans;
+	bool m_rails_read{false};
+	std::string m_rails_status;
+	std::string rails_folder() const;
+	glm::dvec2 rails_world(glm::dvec2 const &Map) const; // east and north of PUWG 1992 as x and z of the scenery
+	void rails_read();
+	void rails_make_lines();
+	void rails_area(glm::dvec2 &Low, glm::dvec2 &High) const;
+	std::vector<std::size_t> rails_lines_in_area() const;
+	bool rails_current(rails_plan const &Plan) const; // designed with the settings there are now
+	void rails_design();
+	bool rails_laid(segment_data const &Piece) const;
+	std::vector<std::pair<std::size_t, std::size_t>> rails_runs(rails_plan const &Plan) const;
+	std::optional<editor_track::snap_target> rails_joint(glm::dvec2 const &At) const;
+	bool rails_missed(glm::dvec2 const &At, glm::dvec2 const &Heading) const;
+	std::size_t rails_heights(std::vector<segment_data> &Run, double Speed, double Offset) const;
+	void rails_create(rails_plan const &Plan, std::vector<segment_data> const &Pieces, std::size_t Track, std::size_t First, std::vector<TTrack *> &Created) const;
+	std::size_t rails_lay_plan(rails_plan const &Plan, std::vector<TTrack *> &Created, std::size_t &Missed) const;
+	void rails_lay();
+	using rails_pen = std::function<void(std::vector<glm::dvec2> const &, unsigned int, float)>; // draws a line on the ground
+	void draw_rails_plan(rails_pen const &Line, rails_plan const &Plan) const;
+	void draw_rails_preview(ImDrawList *Drawlist);
+	void render_rails_lines();
+	void render_rails_plans();
+	void render_rails_settings();
+	void render_rails_ui();
+	void render_rails_window();
+	bool m_rails_open{false}; // the window of the railway map, opened from the toolbar of the Tracks
 	void delete_selected_track();
 	// the switch thrown over to its other path in the editor, its blades going over as in the simulation; the scenery keeps no state of it
 	void throw_switch(TTrack &Switch);
@@ -3478,6 +3550,28 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	int catenary_page();
 	void catenary_choose_page(int const Page);
 
+	// the power lines (energetyka, Ctrl+Shift+F7): the whole tool is in application/editormodepower.h/.cpp, here its fixed hooks
+	friend struct power_editor;
+	std::shared_ptr<power_editor> m_power_editor;
+	bool m_power_open{false}; // the power lines are the field of work
+	power_editor &power_tool();
+	void power_update(); // the hover and what's drawn over the view, each frame while it's the field of work
+	void power_click(); // LMB in the view
+	void render_power_tool_options();
+	void render_power_selection();
+	bool power_delete_selected(); // false: nothing of its own selected
+	bool power_pick_instance(scene::basic_node const *Node); // true: the node is the model of a pole, selected in the tool
+	bool power_undo(); // false: nothing of its own to take back
+	bool power_has_undo() const;
+	bool power_on_key(int const Key, int const Action, int const Mods); // true: the key was used by the tool
+	bool power_command(editor_commands::command const Id);
+	// the page of the field of work: 0 nN, 1 SN, 2 WN; the tool of nN: 0 select, 1 pole, 2 conductor
+	int power_page() const;
+	void power_choose_page(int const Page);
+	int power_tool_index() const;
+	void power_choose_tool(int const Tool);
+	void power_leave(); // the field of work is left: the line being hung ends
+
 	// a model laid along the track: bent to follow it, or repeated along it
 	struct sweep_tool
 	{
@@ -4000,6 +4094,23 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		float lift_mouse{0.0f}; // where on the screen the drag began, pixels down
 		double lift_scale{0.0}; // metres for a pixel at the point picked
 		std::vector<double> lift_from; // the heights of the selected points when the drag began
+		bool every_road{false}; // the terrain led to all the roads of the scenery, not only to the selected one
+		float terrain_beside{1.5f}; // m of flat ground past each edge of the road before the slope begins
+		bool terrain_grass{true}; // the grass of the terrain taken away under the road, so it doesn't stand out of the surface
+		// the structures where the road runs under the formation of a track
+		int structure_type{1}; // crossing::kind: a pipe, a box culvert, an arch, a frame, a slab, deck plate girders, through plate girders, a truss
+		float structure_clearance{3.5f}; // m over the road to the soffit, the crown or the lowest steel
+		float structure_width{0.0f}; // m between the walls, 0: as the road
+		float structure_tile{2.0f}; // m the texture of a structure repeats over
+		int structure_spans{1}; // piers between them when more than one
+		int structure_parapet{0}; // on top of the faces: 0 as the kind has it, 1 nothing, 2 a railing, 3 a wall
+		bool structure_fit{true}; // a structure with no room for the clearance asked for is built as high as the formation lets
+		std::string structure_material{"beton001"}; // the one texture of the whole structure
+		std::vector<std::string> structure_textures; // found under textures/ to choose from
+		std::string structure_steel; // the texture of the girders, the railings and the tube; empty: a plain colour
+		std::string structure_earth; // the texture of the earth heaped along a structure; empty: the terrain's material there
+		std::vector<std::string> earth_textures; // found under textures/ to choose from for it
+		std::string structure_note; // why the last structures weren't built where they weren't, shown over the button
 		// the profile of a road evened out: the steepest grade, the smallest radii of the vertical curves over a hilltop and in a dip
 		float maxgrade{6.0f}; // %
 		float crest{1500.0f}; // m
@@ -4097,6 +4208,45 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool road_profile_commit(road_node *Road, std::vector<double> const &Heights, std::vector<double> const &Grades);
 	// the whole road evened out by the grade and the radii set
 	void road_profile_smooth();
+	// the terrain shaped to the road with a modifier, the way the formation of a track does: under the roadway and its shoulders
+	// flat at the surface, with slopes 1:n to the ground beside; of the selected road or of all of them
+	void road_terrain(bool Remove);
+	// at every crossing of the selected road with the formation of a track (a modifier of the terrain along it), where the road
+	// runs under it: an arch, a frame viaduct or a box culvert with its faces along the track and the wing walls along the slopes,
+	// the ground before the faces cut away; written as models of their own with the outlines of their holes beside them.
+	// Remove: the ones of the road taken away and their holes closed
+	void road_structures(bool Remove);
+	// the roads the terrain is led to: all of them, or the selected one with the pieces it goes on in
+	std::vector<road_node *> roads_chosen() const;
+	// the modifiers a road shapes the terrain with, in parts where a stretch is left alone
+	void road_modifiers(road_node const &Road, std::vector<heightmap::modifier> &Out, std::size_t &UnderTracks);
+	// the terrain led to the selected road alone
+	void road_lead_selected();
+	// the models whose names begin with any of the prefixes taken away in a step of the history, the holes of them closed; how many
+	std::size_t structures_remove(std::vector<std::string> const &prefixes, std::string const &Folder);
+	// the model of a structure written and put in the scenery; nullptr if it couldn't be written
+	TAnimModel *structure_write(std::string const &Folder, std::string const &Models, std::string const &Name, glm::dvec3 const &At, crossing::result const &Made);
+	// the files of structures of this scenery no model uses deleted
+	void structure_files_cleanup();
+	// room made in the history for so many steps, and its length then; the steps added since that length made one for Ctrl+Z
+	std::size_t history_room(std::size_t Steps);
+	void history_join_since(std::size_t Before);
+	// the terrain within the outline raised to the height at least: over a structure under an embankment
+	// the ground of the cells of the grid cut out whole round the holes of a structure, put into its model: the terrain's own
+	// triangles on its last heights, cut along the edges of the holes, textured with the material covering most of the chunk
+	void ground_of_structure(crossing::result &Made);
+	void raise_terrain(std::vector<glm::dvec2> const &Outline, double Height);
+	// the textures of walls under textures/, to choose the one of the structures from
+	void structure_textures_search(bool Earth);
+	// the kind and the settings chosen as it will be built, turned round by dragging it
+	static void render_structure_preview(crossing::options const &Options);
+	// the sections of the road profile window: the terrain led to the road shown there, and the structures under the tracks
+	void render_road_terrain_options(road_node *Road);
+	void render_road_structure_options(road_node *Road);
+	void render_structure_kind();
+	void render_structure_textures();
+	// What done with the road selected for it, the profile sampled anew afterwards
+	void on_profile_road(road_node *Road, std::function<void()> const &What);
 	// what's chosen in the window done to the selected nodes
 	void road_profile_operation();
 	void render_road_profile_window();

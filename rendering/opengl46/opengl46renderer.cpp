@@ -1662,9 +1662,11 @@ void opengl46_renderer::Render_pass(viewport_config &vp, rendermode const Mode)
 		// the velocities point to the last frame with the temporal anti-aliasing, where the trees swayed as its wind took them;
 		// without it, or without a last frame, the sway gives no velocity
 		scene_ubs.tree_wind_past = (taa && m_taa.history_valid()) ? m_treewindlast : scene_ubs.tree_wind;
+		scene_ubs.wind_gust = gl::WindGustPast(scene_ubs.wind_gust, (taa && m_taa.history_valid()) ? windGustLast : glm::vec4{-1.f});
 		if (vp.main)
 		{
 			m_treewindlast = scene_ubs.tree_wind;
+			windGustLast = scene_ubs.wind_gust;
 		}
 		// the screen space reflections: where the points the rays hit were in the image of the history
 		m_ssrframe = Ssr_View(vp);
@@ -2977,6 +2979,7 @@ void opengl46_renderer::setup_tree_wind() {
     // no velocity of the sway until the colour pass of a view with the temporal anti-aliasing says otherwise (Render_pass())
     scene_ubs.tree_wind_past = scene_ubs.tree_wind;
     scene_ubs.vegetation = glm::vec4{ Global.gfx_grass_light ? 1.f : 0.f, 0.f, 0.f, 0.f };
+    scene_ubs.wind_gust = gl::WindGust( Global.gfxWindGusts, simulation::Environment.GustScroll() );
 }
 
 void opengl46_renderer::setup_shadow_color( glm::vec4 const &Shadowcolor ) {

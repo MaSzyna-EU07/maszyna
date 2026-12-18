@@ -27,6 +27,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cmath>
 #include <map>
 #include <set>
+#include <string_view>
 
 namespace
 {
@@ -47,7 +48,7 @@ double constexpr kInsertLongest{150.0};
 double constexpr kSpacingLeast{2.5};
 double constexpr kSpacingMost{15.0};
 // radii of the diverging track the switches are made with; a measured one this close to one of them is taken for it
-double constexpr kNominalRadii[]{150.0, 190.0, 205.0, 230.0, 265.0, 300.0, 500.0, 760.0, 1200.0};
+std::array constexpr kNominalRadii{150.0, 190.0, 205.0, 230.0, 265.0, 300.0, 500.0, 760.0, 1200.0};
 double constexpr kNominalNear{0.04};
 
 double nominal_radius(double const Radius)
@@ -81,8 +82,7 @@ glm::dvec2 heading(segment_data const &Path, bool const End)
 {
 	auto const parts{parts_of(Path)};
 	bezier const curve{End ? *parts.back() : *parts.front()};
-	auto const direction{plan_of(curve.first(End ? 1.0 : 0.0))};
-	if (glm::length(direction) > 1e-9)
+	if (auto const direction{plan_of(curve.first(End ? 1.0 : 0.0))}; glm::length(direction) > 1e-9)
 		return glm::normalize(direction);
 	auto const chord{plan_of(Path.points[segment_data::point::end] - Path.points[segment_data::point::start])};
 	return glm::length(chord) > 1e-9 ? glm::normalize(chord) : glm::dvec2{0.0, 1.0};
@@ -128,7 +128,7 @@ switch_size size_of(segment_data const &Main, segment_data const &Branch)
 }
 
 // the template of the catalogue the size is of: the rail of the track and a movable nose decide between the same shapes
-int matching(std::vector<editor_track::switch_template> const &Templates, std::vector<std::pair<int, switch_size>> const &Sizes, switch_size const &Size, std::string const &Rail, bool const Movable)
+int matching(std::vector<editor_track::switch_template> const &Templates, std::vector<std::pair<int, switch_size>> const &Sizes, switch_size const &Size, std::string_view const Rail, bool const Movable)
 {
 	int best{-1};
 	auto score{std::numeric_limits<double>::max()};
@@ -192,11 +192,45 @@ bool slip_part(TTrack const &Switch)
 	return towards_switch(Switch, Switch.m_paths[0].points[segment_data::point::end]) && towards_switch(Switch, Switch.m_paths[1].points[segment_data::point::end]);
 }
 
-} // namespace
-
-void editor_mode::digitize_switches(digitize_report &Report, bool const Write)
+void recordMeasured(TTrack *track, editor_track::switch_template const &shape)
 {
-	auto const templates{editor_track::standard_switch_templates()};
+	switch_store::record entry;
+	entry.kind = "switch";
+	entry.name = track->name();
+	entry.parts = {entry.name};
+	entry.radius = shape.radius;
+	entry.ratio = shape.ratio;
+	entry.source = "measured";
+	auto const rail{editor_track::rail_of(track)};
+	entry.rail = rail.empty() ? std::string{"-"} : rail;
+	switch_store::place(entry, *track);
+	switch_store::classify(entry, *track);
+	switch_store::put(entry, alignment_store::layer_of(*track));
+}
+
+template <typename Rep>
+editor_track::switch_template shapeOfSwitch(Rep &Report, std::vector<editor_track::switch_template> const &templates, int const found, switch_size const &size, TTrack *track)
+{
+	editor_track::switch_template shape;
+	if (found >= 0)
+	{
+		shape = templates[found];
+		++Report.designed;
+		++Report.types[shape.label.substr(0, shape.label.find("  "))];
+	}
+	else
+	{
+		shape.source = track;
+		shape.radius = nominal_radius(size.radius);
+		shape.ratio = size.angle > 1e-6 ? 1.0 / std::tan(size.angle) : 0.0;
+		++Report.measured;
+		++Report.shapes[format("L %.2f / %.2f  1:%.2f  R %.0f", size.main, size.branch, shape.ratio, shape.radius)];
+	}
+	return shape;
+}
+
+std::vector<std::pair<int, switch_size>> plainSwitchSizes(std::vector<editor_track::switch_template> const &templates)
+{
 	std::vector<std::pair<int, switch_size>> sizes;
 	for (int i = 0; i < static_cast<int>(templates.size()); ++i)
 	{
@@ -204,6 +238,15 @@ void editor_mode::digitize_switches(digitize_report &Report, bool const Write)
 		if (shape.source == nullptr && false == shape.double_slip && false == shape.twofold())
 			sizes.emplace_back(i, size_of(shape.local[0], shape.local[1]));
 	}
+	return sizes;
+}
+
+} // namespace
+
+void editor_mode::digitize_switches(digitize_report &Report, bool const Write)
+{
+	auto const templates{editor_track::standard_switch_templates()};
+	auto const sizes{plainSwitchSizes(templates)};
 	for (auto *track : simulation::Paths.sequence())
 	{
 		if (false == usable_switch(track))
@@ -230,21 +273,7 @@ void editor_mode::digitize_switches(digitize_report &Report, bool const Write)
 		auto const size{size_of(main, branch)};
 		auto const movable{track->SwitchExtension != nullptr && track->SwitchExtension->m_movablenose};
 		auto const found{matching(templates, sizes, size, editor_track::rail_of(track), movable)};
-		editor_track::switch_template shape;
-		if (found >= 0)
-		{
-			shape = templates[found];
-			++Report.designed;
-			++Report.types[shape.label.substr(0, shape.label.find("  "))];
-		}
-		else
-		{
-			shape.source = track;
-			shape.radius = nominal_radius(size.radius);
-			shape.ratio = size.angle > 1e-6 ? 1.0 / std::tan(size.angle) : 0.0;
-			++Report.measured;
-			++Report.shapes[format("L %.2f / %.2f  1:%.2f  R %.0f", size.main, size.branch, shape.ratio, shape.radius)];
-		}
+		auto const shape{shapeOfSwitch(Report, templates, found, size, track)};
 		if (false == named(*track))
 		{
 			// the record finds the switch by its name; the names of the scenery stay as they are
@@ -255,18 +284,7 @@ void editor_mode::digitize_switches(digitize_report &Report, bool const Write)
 			record_switch(*track, shape);
 		else if (Write)
 		{
-			switch_store::record entry;
-			entry.kind = "switch";
-			entry.name = track->name();
-			entry.parts = {entry.name};
-			entry.radius = shape.radius;
-			entry.ratio = shape.ratio;
-			entry.source = "measured";
-			auto const rail{editor_track::rail_of(track)};
-			entry.rail = rail.empty() ? std::string{"-"} : rail;
-			switch_store::place(entry, *track);
-			switch_store::classify(entry, *track);
-			switch_store::put(entry, alignment_store::layer_of(*track));
+			recordMeasured(track, shape);
 		}
 		++Report.recorded;
 	}

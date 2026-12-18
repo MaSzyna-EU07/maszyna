@@ -103,7 +103,7 @@ int block_aspects(std::string const &File);
 // sets roles of the parameters whose use in the template makes their meaning clear. roles already set are left alone
 void suggest(std::string const &File, include_info &Info);
 // true if value of a parameter with specified role is supplied by the editor when the template is placed
-bool automatic(std::string const &Role);
+bool automatic(std::string_view Role);
 // true if the description has everything it takes to place the template straight from the node bank: a name, and
 // either a default value or a role filled in by the editor for each of specified number of parameters.
 // optionally tells what is missing

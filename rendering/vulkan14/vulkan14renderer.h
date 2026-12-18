@@ -443,6 +443,7 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	bool m_rtfoliage{true}; // the alpha tested geometry in the traced reflections, switched off in the debug window
 	// the wind of the trees of TreeGenX (gl::scene_ubs::tree_wind) of the last frame of the main view, for the velocities of the sway
 	glm::vec4 m_treewindlast{0.f};
+	glm::vec4 windGustLast{-1.f};
 	std::array<vk14::scene_program const *, 2> m_rtterrain{nullptr, nullptr}; // the programs of the heightmap terrain, the draws of it noted as such
 	double m_rtwalkms{0.0}; // the processor time of the walk and of the build of the ray tracing, averaged
 	double m_rtbuildms{0.0};
@@ -465,14 +466,29 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	void renderMetalfx(std::size_t const index);
 #endif
 	void renderFsr(std::size_t const index);
-	// the output of a viewport to its window (inside its rendering), or to Target (the images of the frame generation)
-	void present_viewport(std::size_t const Viewport, vk14::image const *Target = nullptr);
+	// the output of a viewport to its window (inside its rendering), or to Target (the images of the frame generation); Source in the
+	// place of the output (the frame interpolated by metalfx)
+	void present_viewport(std::size_t const Viewport, vk14::image const *Target = nullptr, vk14::image const *Source = nullptr);
 	// the frame generation of dlss for the main window (gfx.framegeneration): its images ready for the size and the format of the
 	// window, the depth and the velocities of the scene turned over for it; the frames generated, then the frames of the window
 	// copied to its images
 	bool prepare_generation(std::size_t const Viewport);
 	void flip_generation_inputs(std::size_t const Viewport);
 	void render_generation(std::size_t const Viewport);
+	// the frame of the main window, from Source (the output of the viewport where null) with the user interface, to its image of the
+	// generated frame Image, or to the image of the frame drawn where Image is the count of the generated ones
+	void drawGenerationImage(std::size_t const Viewport, std::uint32_t const Image, vk14::image const *Source);
+	// the images of the main window to be presented
+	void presentGenerationImages(std::size_t const Viewport);
+#ifdef __APPLE__
+	// the frame generation of metalfx: its images for the output of the main viewport, then the frame interpolated on the metal queue at
+	// the second split of the frame and drawn to the window before the frame drawn
+	bool prepareMetalfxGeneration(std::size_t const index);
+	void renderMetalfxGeneration(std::size_t const index);
+	// the output of the viewport copied for the frame interpolation of the next frame, in every frame drawn while it's on (nothing
+	// while it's off)
+	void keepMetalfxOutput(std::size_t const index);
+#endif
 	// the light buffer of the pass: the sun, the ambient light, the fog, the headlights, the lamps (the clustered lights)
 	void update_lights(light_array &Lights, bool const Headlights = true, bool const Clustered = false);
 	void write_local_light(gl::light_element &Light, gfx::local_lights::light const &Source, glm::dvec3 const &Camera, glm::mat4 const &View) const;
@@ -714,10 +730,15 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	std::uint32_t upscalerJitterPhases() const;
 #ifdef __APPLE__
 	void startMetalfx();
-	// the scaler of the frame recorded (renderMetalfx()), for its submit
+	void startMetalfxGeneration();
+	// the scaler of the frame recorded (renderMetalfx()), for its submit; its frame interpolation (renderMetalfxGeneration())
 	bool metalfxFrame{false};
 	vk14::MetalFx::FrameInputs metalfxInputs;
+	bool metalfxInterpolationFrame{false};
+	vk14::MetalFx::InterpolationInputs metalfxInterpolation;
 #endif
+	// the frame generation of dlss, or of metalfx, can be used this frame
+	bool generationActive() const;
 	void startFsr();
 	texture_handle m_suntexture{-1};
 	texture_handle m_moontexture{-1};

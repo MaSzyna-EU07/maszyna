@@ -174,7 +174,7 @@ void pickCabDraws(std::vector<local_shadows::cab_slot> &slots, std::vector<std::
 	}
 	if (refresh.size() > refreshes)
 	{
-		std::partial_sort(std::begin(refresh), std::begin(refresh) + refreshes, std::end(refresh),
+		std::ranges::partial_sort(refresh, std::begin(refresh) + refreshes,
 		                  [&slots, framestamp](std::size_t const Left, std::size_t const Right) { return framestamp - slots[Left].drawnframe > framestamp - slots[Right].drawnframe; });
 		refresh.resize(refreshes);
 	}
@@ -708,7 +708,7 @@ std::vector<light_array::light_record const *> const &local_shadows::pick_headli
 			m_headlightcandidates.emplace_back(static_cast<float>(glm::length2(camera - light.position)) / light.intensity, &light);
 		}
 		auto const picked{std::min(m_headlightcandidates.size(), static_cast<std::size_t>(count))};
-		std::partial_sort(std::begin(m_headlightcandidates), std::begin(m_headlightcandidates) + picked, std::end(m_headlightcandidates),
+		std::ranges::partial_sort(m_headlightcandidates, std::begin(m_headlightcandidates) + picked,
 		                  [](auto const &Left, auto const &Right) { return Left.first < Right.first; });
 		for (std::size_t idx = 0; idx < picked; ++idx)
 		{

@@ -104,24 +104,25 @@ int passenger_r_setting(vehicle const &Item) {
 } // namespace
 
 train_setting choose_train_setting(std::vector<vehicle> const &Consist) {
+	using enum train_setting;
 	wagon_counts const counts{Consist};
 	if (counts.wagons() == 0) {
-		return train_setting::light_engine;
+		return light_engine;
 	}
 	if (counts.passenger()) {
 		// wagons without R run on P, and a wagon with its brake cut out counts as one on P (Cw-1 §18.3). there may
 		// be no more than three of them, fewer than those on R
 		auto const pwagons{counts.g + counts.p + counts.r_cut_out};
 		auto const rwagons{counts.r - counts.r_cut_out};
-		return pwagons <= passenger_r_max_p_wagons && rwagons > pwagons ? train_setting::passenger_r : train_setting::passenger_p;
+		return pwagons <= passenger_r_max_p_wagons && rwagons > pwagons ? passenger_r : passenger_p;
 	}
 	if (counts.length > freight_p_max_length || counts.mass > freight_p_max_mass) {
-		return train_setting::freight_g;
+		return freight_g;
 	}
 	if (counts.length > freight_p_all_max_length || counts.mass > freight_p_all_max_mass) {
-		return train_setting::freight_gp;
+		return freight_gp;
 	}
-	return train_setting::freight_p;
+	return freight_p;
 }
 
 std::vector<int> choose(std::vector<vehicle> const &Consist, bool const Train) {
@@ -193,6 +194,55 @@ bool at_standstill(double const Velocity) {
 	return std::abs(Velocity) < EU07_AI_MOVEMENT;
 }
 
+namespace {
+
+train_setting choose_legacy_setting(wagon_counts const &Counts, double const Length, double const Mass) {
+	if (Counts.wagons() <= 0) {
+		return train_setting::light_engine;
+	}
+	if (Counts.passenger()) {
+		return Counts.g && Counts.r < Counts.g + Counts.p ? train_setting::passenger_p : train_setting::passenger_r;
+	}
+	if (Length < 300.0 && Mass < 600000.0) {
+		return train_setting::freight_p;
+	}
+	if (Length < 500.0 && Mass < 1300000.0) {
+		return train_setting::freight_gp;
+	}
+	return train_setting::freight_g;
+}
+
+// the setting of a single vehicle; Wagonsfromloco is the count of the wagons since the last locomotive, kept by the caller
+int legacy_vehicle_setting(train_setting const Setting, vehicle const &Item, int &Wagonsfromloco) {
+	switch (Setting) {
+		case train_setting::light_engine:
+		case train_setting::passenger_r: {
+			return has(Item.delays, bdelay_R) ? bdelay_R : bdelay_P;
+		}
+		case train_setting::passenger_p: {
+			return bdelay_P;
+		}
+		case train_setting::freight_p: {
+			return Item.powered ? bdelay_G : bdelay_P;
+		}
+		case train_setting::freight_gp: {
+			// the count started anew at every locomotive
+			if (Item.powered) {
+				Wagonsfromloco = 0;
+				return bdelay_G;
+			}
+			++Wagonsfromloco;
+			return Wagonsfromloco <= freight_gp_wagons_on_g ? bdelay_G : bdelay_P;
+		}
+		case train_setting::freight_g:
+		default: {
+			return has(Item.delays, bdelay_G) ? bdelay_G : bdelay_P;
+		}
+	}
+}
+
+} // namespace
+
 std::vector<int> choose_legacy(std::vector<vehicle> const &Consist) {
 	wagon_counts const counts{Consist};
 	auto length{0.0};
@@ -201,57 +251,12 @@ std::vector<int> choose_legacy(std::vector<vehicle> const &Consist) {
 		length += item.length;
 		mass += item.mass;
 	}
-	auto setting{train_setting::light_engine};
-	if (counts.wagons() > 0) {
-		if (counts.passenger()) {
-			setting = counts.g && counts.r < counts.g + counts.p ? train_setting::passenger_p : train_setting::passenger_r;
-		}
-		else if (length < 300.0 && mass < 600000.0) {
-			setting = train_setting::freight_p;
-		}
-		else if (length < 500.0 && mass < 1300000.0) {
-			setting = train_setting::freight_gp;
-		}
-		else {
-			setting = train_setting::freight_g;
-		}
-	}
+	auto const setting{choose_legacy_setting(counts, length, mass)};
 	std::vector<int> settings;
 	settings.reserve(Consist.size());
 	auto wagonsfromloco{0};
 	for (auto const &item : Consist) {
-		switch (setting) {
-			case train_setting::light_engine:
-			case train_setting::passenger_r: {
-				settings.emplace_back(has(item.delays, bdelay_R) ? bdelay_R : bdelay_P);
-				break;
-			}
-			case train_setting::passenger_p: {
-				settings.emplace_back(bdelay_P);
-				break;
-			}
-			case train_setting::freight_p: {
-				settings.emplace_back(item.powered ? bdelay_G : bdelay_P);
-				break;
-			}
-			case train_setting::freight_gp: {
-				// the count started anew at every locomotive
-				if (item.powered) {
-					wagonsfromloco = 0;
-					settings.emplace_back(bdelay_G);
-				}
-				else {
-					++wagonsfromloco;
-					settings.emplace_back(wagonsfromloco <= freight_gp_wagons_on_g ? bdelay_G : bdelay_P);
-				}
-				break;
-			}
-			case train_setting::freight_g:
-			default: {
-				settings.emplace_back(has(item.delays, bdelay_G) ? bdelay_G : bdelay_P);
-				break;
-			}
-		}
+		settings.emplace_back(legacy_vehicle_setting(setting, item, wagonsfromloco));
 	}
 	return settings;
 }

@@ -39,7 +39,7 @@ public:
 
 private:
     // starts a run for the scenario; false if the process couldn't be made
-    bool launch(std::string const &Scenario, bool Keepterrain);
+    bool launch(std::string const &Scenario);
     // the exit code of the run, once it ended
     std::optional<int> finished();
 
@@ -49,6 +49,6 @@ private:
     std::int64_t process{0};
 #endif
     std::string scenario; // of the run under way
-    bool keepterrain{true}; // the run under way keeps the binary terrain file it found
+    bool again{false}; // the run under way follows one which wrote the binary terrain file
     std::optional<std::string> pending; // the scenario of a save made while a run went on
 };

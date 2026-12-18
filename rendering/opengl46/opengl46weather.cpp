@@ -278,8 +278,7 @@ void opengl46_weather::update(opengl46_sky const &Sky, glm::vec3 const &Keylight
 
 void opengl46_weather::prepare_view(glm::ivec2 const &Size, quality_level const &Level)
 {
-	auto const cloudsize{glm::max((Size + Level.divisor - 1) / Level.divisor, glm::ivec2{1})};
-	if (m_state.clouds_drawn() && (cloudsize != m_view_size || m_clouds_color == 0))
+	if (auto const cloudsize{glm::max((Size + Level.divisor - 1) / Level.divisor, glm::ivec2{1})}; m_state.clouds_drawn() && (cloudsize != m_view_size || m_clouds_color == 0))
 	{
 		for (auto *texture : {&m_clouds_color, &m_clouds_depth, &m_clouds_history[0], &m_clouds_history[1]})
 			release(*texture);
@@ -481,7 +480,7 @@ std::string opengl46_weather::info_times()
 {
 	std::string text;
 	auto const line = [&text](char const *Name, gl::gpu_timer &Timer) {
-		if (auto const time = Timer.result())
+		if (auto const time = Timer.result(); time.has_value())
 			text += std::string{" "} + Name + ": " + to_string(static_cast<double>(*time) / 1000000.0, 3) + " ms\n";
 	};
 	line("clouds", m_clouds_timer);

@@ -63,9 +63,9 @@ void ui::vehicleparams_panel::draw_infobutton(const char *str, ImVec2 pos, const
 	{
 		ImVec2 window_size = ImGui::GetWindowSize();
 
-		ImGuiStyle &style = ImGui::GetStyle();
+		ImGuiStyle const &style = ImGui::GetStyle();
 		ImVec2 text_size = ImGui::CalcTextSize(str);
-		ImVec2 button_size = ImVec2(text_size.x + style.FramePadding.x * 2.0f, text_size.y + style.FramePadding.y * 2.0f);
+		auto button_size = ImVec2(text_size.x + style.FramePadding.x * 2.0f, text_size.y + style.FramePadding.y * 2.0f);
 
 		pos.x = pos.x * window_size.x / 512.0f - button_size.x / 2.0f;
 		pos.y = pos.y * window_size.y / 118.0f - button_size.y / 2.0f;
@@ -97,9 +97,7 @@ void ui::vehicleparams_panel::draw_mini(const physics::Vehicle &physics)
 
 	ImVec2 size = ImGui::GetContentRegionAvail();
 	float x = size.x;
-	float y = x * ((float)tex.get_height() / tex.get_width());
-
-	if (ImGui::BeginChild("mini", ImVec2(x, y)))
+	if (float y = x * ((float)tex.get_height() / tex.get_width()); ImGui::BeginChild("mini", ImVec2(x, y)))
 	{
 		using enum VehicleEnd;
 		ImGui::Image((ImTextureID)(intptr_t)(tex.get_id()), ImVec2(x, y), ImVec2(0, 1), ImVec2(1, 0));
@@ -162,12 +160,10 @@ void ui::vehicleparams_panel::render_contents()
 				ImGui::SetNextWindowSizeConstraints(ImVec2(200, 200), ImVec2(2500, 2500), screen_window_callback, const_cast<global_settings::pythonviewport_config *>(&viewport));
 				if (ImGui::Begin(window_name.c_str()))
 				{
-					float aspect = (float)viewport.size.y / viewport.size.x;
-
 					glm::mat3 proj = glm::translate(glm::scale(glm::mat3(), 1.0f / viewport.scale), viewport.offset);
 
-					glm::vec2 uv0 = glm::vec2(proj * glm::vec3(0.0f, 1.0f, 1.0f));
-					glm::vec2 uv1 = glm::vec2(proj * glm::vec3(1.0f, 0.0f, 1.0f));
+					auto uv0 = glm::vec2(proj * glm::vec3(0.0f, 1.0f, 1.0f));
+					auto uv1 = glm::vec2(proj * glm::vec3(1.0f, 0.0f, 1.0f));
 
 					ImVec2 size = ImGui::GetContentRegionAvail();
 
@@ -279,7 +275,7 @@ void ui::vehicleparams_panel::render_contents()
 
 	std::pair<double, double> TrainsetPowerMeter;
 
-	TDynamicObject *vehicle_iter = vehicle_ptr;
+	TDynamicObject const *vehicle_iter = vehicle_ptr;
 	while (vehicle_iter)
 	{
 		if (vehicle_iter->Next())

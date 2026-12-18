@@ -31,9 +31,9 @@ using physics::DieselElectricMainCircuit;
 // a model of a main circuit, by what its class says of its sections
 struct Model
 {
-	bool (*decides)(std::string const &); // a section of its own, which makes a circuit this one
+	bool (*decides)(std::string_view); // a section of its own, which makes a circuit this one
 	DieselElectricMainCircuit::Section (*section)(std::string const &);
-	bool (*endsList)(std::string const &);
+	bool (*endsList)(std::string_view);
 	std::unique_ptr<DieselElectricMainCircuit> (*make)();
 };
 

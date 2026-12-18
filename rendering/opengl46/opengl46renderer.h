@@ -996,6 +996,7 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	gfx::temporal_aa m_taa;
 	// the wind of the trees of TreeGenX (gl::scene_ubs::tree_wind) of the last frame of the main view, for the velocities of the sway
 	glm::vec4 m_treewindlast{0.f};
+	glm::vec4 windGustLast{-1.f};
 	// the movement of the camera with no vehicle of its own in the main view, for the motion blur
 	gfx::free_camera_motion m_freecamera;
 	std::unique_ptr<gl::postfx> m_pfx_tonemapping;

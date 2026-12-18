@@ -736,6 +736,25 @@ TEST_CASE("derail motion: the buffers and the coupling of two ends") {
 	CHECK(dm::meet(first, about).gap == doctest::Approx(5.0));
 }
 
+TEST_CASE("derail motion: crushed ends still press into each other as deep as they are crushed") {
+	// Szczekociny on td.scn: the ET22 and the coach behind it, whose front crushed by 1.13 m, were 2.4 m into each other
+	// and taken for ends gone past each other, their gap jumping from -0.2 to +2.6 m
+	dm::end_point first{glm::dvec3{0.0, 1.0, 0.0}, glm::dvec3{0.0, 0.0, 1.0}};
+	dm::end_point second{glm::dvec3{0.0, 1.0, -2.4}, glm::dvec3{0.0, 0.0, -1.0}};
+	// not crushed, no buffers press as deep: the ends went past each other
+	CHECK(dm::meet(first, second).gap == doctest::Approx(2.4));
+	// the crush of either end makes the room for it
+	second.crush = 1.13;
+	CHECK(dm::meet(first, second).gap == doctest::Approx(-2.4));
+	CHECK(dm::meet(second, first).gap == doctest::Approx(-2.4));
+	first.crush = 0.5;
+	second.crush = 0.5;
+	CHECK(dm::meet(first, second).gap == doctest::Approx(-2.4));
+	// but no more than it
+	second.point.z = -2.6;
+	CHECK(dm::meet(first, second).gap == doctest::Approx(2.6));
+}
+
 TEST_CASE("derail motion: ends side by side, the buffers almost touching, are drawn hook to hook, not across (GH#579)") {
 	// the end of a body off the track 0.4 m to the side of the end of its neighbour, 50 mm apart along, the coupling
 	// stretched: the hooks behind the beams are some 1.25 m apart along, so the pull is at under 20 degrees to the axes

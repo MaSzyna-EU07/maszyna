@@ -124,54 +124,61 @@ void editor_minimap::release()
 	clear();
 }
 
-void editor_minimap::upload()
+std::deque<editor_minimap::result> editor_minimap::take_finished()
 {
 	std::deque<result> done;
+	std::scoped_lock lock{m_mutex};
+	for (int i = 0; i < uploads_per_frame && false == m_done.empty(); ++i)
 	{
-		std::lock_guard<std::mutex> lock{m_mutex};
-		for (int i = 0; i < uploads_per_frame && false == m_done.empty(); ++i)
-		{
-			done.push_back(std::move(m_done.front()));
-			m_done.pop_front();
-		}
+		done.push_back(std::move(m_done.front()));
+		m_done.pop_front();
 	}
-	for (auto &item : done)
+	return done;
+}
+
+void editor_minimap::give_texture(tile &Entry)
+{
+	if (false == m_free.empty())
 	{
-		if (item.generation != m_generation)
-			continue;
-		auto const found{m_tiles.find(item.where)};
-		if (found == m_tiles.end())
-			continue;
-		auto &entry{found->second};
-		if (false == item.ok)
-		{
-			entry.state = 0; // asked for again when it's seen, after a while
-			entry.retry = m_frame + 600;
-			continue;
-		}
-		if (item.rgba.size() != static_cast<std::size_t>(pixels) * pixels * 4 ||
-		    std::none_of(item.rgba.begin(), item.rgba.end(), [](std::uint8_t const Value) { return Value != 0; }))
-		{
-			entry.state = 3;
-			continue;
-		}
-		if (entry.texture == null_handle)
-		{
-			if (false == m_free.empty())
-			{
-				entry.slot = m_free.back().first;
-				entry.texture = m_free.back().second;
-				m_free.pop_back();
-			}
-			else
-			{
-				entry.slot = m_textures++;
-				entry.texture = GfxRenderer->Fetch_Texture(slot_name(entry.slot), true);
-			}
-		}
-		GfxRenderer->Texture(entry.texture).update_from_memory(pixels, pixels, item.rgba.data());
-		entry.state = 2;
+		Entry.slot = m_free.back().first;
+		Entry.texture = m_free.back().second;
+		m_free.pop_back();
 	}
+	else
+	{
+		Entry.slot = m_textures++;
+		Entry.texture = GfxRenderer->Fetch_Texture(slot_name(Entry.slot), true);
+	}
+}
+
+void editor_minimap::show_finished(result const &Item)
+{
+	if (Item.generation != m_generation)
+		return;
+	auto const found{m_tiles.find(Item.where)};
+	if (found == m_tiles.end())
+		return;
+	auto &entry{found->second};
+	if (false == Item.ok)
+	{
+		entry.state = 0; // asked for again when it's seen, after a while
+		entry.retry = m_frame + 600;
+		return;
+	}
+	if (Item.rgba.size() != static_cast<std::size_t>(pixels) * pixels * 4 ||
+	    std::ranges::none_of(Item.rgba, [](std::uint8_t const Value) { return Value != 0; }))
+	{
+		entry.state = 3;
+		return;
+	}
+	if (entry.texture == null_handle)
+		give_texture(entry);
+	GfxRenderer->Texture(entry.texture).update_from_memory(pixels, pixels, Item.rgba.data());
+	entry.state = 2;
+}
+
+void editor_minimap::let_go_unseen()
+{
 	// the tiles not seen for longest let go, past the limit
 	if (m_tiles.size() <= kept_tiles)
 		return;
@@ -179,7 +186,7 @@ void editor_minimap::upload()
 	for (auto const &entry : m_tiles)
 		if (entry.second.used + 2 < m_frame)
 			ages.emplace_back(entry.second.used, entry.first);
-	std::sort(ages.begin(), ages.end());
+	std::ranges::sort(ages);
 	for (std::size_t i = 0; i < ages.size() && m_tiles.size() > kept_tiles; ++i)
 	{
 		auto const found{m_tiles.find(ages[i].second)};
@@ -191,6 +198,13 @@ void editor_minimap::upload()
 		}
 		m_tiles.erase(found);
 	}
+}
+
+void editor_minimap::upload()
+{
+	for (auto const &item : take_finished())
+		show_finished(item);
+	let_go_unseen();
 }
 
 editor_minimap::tile *editor_minimap::ready(key const &Key)

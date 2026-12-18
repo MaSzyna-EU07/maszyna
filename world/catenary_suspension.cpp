@@ -822,9 +822,13 @@ void suspension_point( suspension_reader &Suspension ) {
     auto &entry { Suspension.entry };
     auto const &key { Suspension.key };
     auto const &list { Suspension.list };
-    auto *point { key == "at" ? entry.at : key == "attach" ? entry.attach : entry.rope };
+    auto *point { entry.rope };
+    if( key == "at" ) { point = entry.at; }
+    else if( key == "attach" ) { point = entry.attach; }
     if( list.size() == 3 && to_number( list[ 0 ], point[ 0 ] ) && to_number( list[ 1 ], point[ 1 ] ) && to_number( list[ 2 ], point[ 2 ] ) ) {
-        ( key == "at" ? entry.has_at : key == "attach" ? entry.has_attach : entry.has_rope ) = true;
+        if( key == "at" ) { entry.has_at = true; }
+        else if( key == "attach" ) { entry.has_attach = true; }
+        else { entry.has_rope = true; }
     }
     else { Suspension.fail( "\"" + key + "\" needs three numbers: a point in scenery coordinates" ); }
 }
@@ -1156,7 +1160,9 @@ std::string written_suspension_dismantled( suspension const &Entry ) {
     if( Entry.dismantled >= 0 ) { text += std::string( " dismantled " ) + dismantled_name( Entry.dismantled ); }
     if( Entry.dismantled_steady >= 0 ) { text += Entry.dismantled_steady == 1 ? " dismantled_steady off" : " dismantled_steady hang"; }
     if( Entry.dismantled_insulators > 0 ) {
-        text += Entry.dismantled_insulators == 1 ? " dismantled_insulators strut" : Entry.dismantled_insulators == 2 ? " dismantled_insulators stay" : " dismantled_insulators both";
+        if( Entry.dismantled_insulators == 1 ) { text += " dismantled_insulators strut"; }
+        else if( Entry.dismantled_insulators == 2 ) { text += " dismantled_insulators stay"; }
+        else { text += " dismantled_insulators both"; }
     }
     if( Entry.has_dismantled_turn ) { text += " dismantled_turn " + fixed_number( Entry.dismantled_turn, 1 ); }
     if( Entry.has_dismantled_tilt ) { text += " dismantled_tilt " + fixed_number( Entry.dismantled_tilt, 1 ); }
@@ -1526,7 +1532,7 @@ bool support_registry::load( std::string const &Filename, std::vector<std::strin
     bool inside { false };
     int linenumber { 0 };
     auto const report = [ & ]( std::string const &Reason ) {
-        Errors.push_back( "Bad support registry \"" + Filename + "\" (line " + std::to_string( linenumber ) + "): " + Reason );
+        Errors.push_back( std::format( "Bad support registry \"{}\" (line {}): {}", Filename, linenumber, Reason ) );
     };
     while( std::getline( file, line ) ) {
         ++linenumber;
@@ -1576,7 +1582,9 @@ shift_suspensions( suspension_file &File, double const *Offset, double const Sig
 bool parse_guy( std::vector<std::string> const &Values, pole_guy &Guy ) {
     if( Values.size() != 6 ) { return false; }
     pole_guy guy;
-    double load { 0.0 }, insulated { 0.0 }, point { 0.0 };
+    double load { 0.0 };
+    double insulated { 0.0 };
+    double point { 0.0 };
     if( false == to_number( Values[ 0 ], guy.heading ) || false == to_number( Values[ 1 ], guy.distance ) || false == to_number( Values[ 2 ], guy.height )
         || false == to_number( Values[ 3 ], load ) || false == to_number( Values[ 4 ], insulated ) || false == to_number( Values[ 5 ], point ) ) {
         return false;
@@ -1609,7 +1617,7 @@ bool parse_foundation( std::vector<std::string> const &Values, int &Variant, int
 
 std::string write_foundation( int const Variant, int const Skin ) {
     if( Variant == 0 && Skin == 0 ) { return {}; }
-    return " foundation " + std::to_string( Variant ) + " " + std::to_string( Skin );
+    return std::format( " foundation {} {}", Variant, Skin );
 }
 
 std::string write_guys( std::vector<pole_guy> const &Guys ) {

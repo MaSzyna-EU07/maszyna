@@ -98,8 +98,7 @@ std::optional<ClassicGrassClumps::Plane> ClassicGrassClumps::PlaneOf(world_verte
 	auto const &b{triangle[1].position};
 	auto const &c{triangle[2].position};
 	auto const normal{glm::cross(b - a, c - a)};
-	auto const doubled{glm::length(normal)};
-	if ((doubled < 1e-6) || (std::abs(normal.y) > upright * doubled))
+	if (auto const doubled{glm::length(normal)}; (doubled < 1e-6) || (std::abs(normal.y) > upright * doubled))
 	{
 		return std::nullopt;
 	}
@@ -151,7 +150,7 @@ void ClassicGrassClumps::Add(glm::dvec3 const &foot, int const kind)
 		for (auto cz = cellOf(foot.z - radius, chunkSize); cz <= cellOf(foot.z + radius, chunkSize); ++cz)
 		{
 			auto &entry{chunks[{cx, cz}]};
-			entry.clumps.push_back({foot, kind});
+			entry.clumps.emplace_back(foot, kind);
 			++version;
 			entry.version = version;
 		}
@@ -222,8 +221,7 @@ void ClassicGrassClumps::Publish(glm::dvec3 const &camera, double const reach, s
 	for (auto &[place, entry] : chunks)
 	{
 		glm::dvec2 const corner{static_cast<double>(place.first) * chunkSize, static_cast<double>(place.second) * chunkSize};
-		glm::dvec2 const nearest{std::clamp(camera.x, corner.x, corner.x + chunkSize), std::clamp(camera.z, corner.y, corner.y + chunkSize)};
-		if (glm::length(nearest - glm::dvec2{camera.x, camera.z}) > reach)
+		if (glm::dvec2 const nearest{std::clamp(camera.x, corner.x, corner.x + chunkSize), std::clamp(camera.z, corner.y, corner.y + chunkSize)}; glm::length(nearest - glm::dvec2{camera.x, camera.z}) > reach)
 		{
 			continue;
 		}

@@ -579,6 +579,7 @@ editor_mode::editor_mode() {
 	ui()->set_track_options([this]() { render_track_tool_options(); }, [this]() { render_track_selection(); });
 	ui()->set_workspace_options(editor_ui::workspace::roads, [this]() { render_road_tool_options(); }, [this]() { render_road_selection(); });
 	ui()->set_workspace_options(editor_ui::workspace::terrain, [this]() { render_terrain_tool_options(); });
+	ui()->set_workspace_options(editor_ui::workspace::power, [this]() { render_power_tool_options(); }, [this]() { render_power_selection(); });
 	ui()->set_workspace_bank(editor_ui::workspace::terrain, [this]() { render_texture_browser(); }, STR("Textures"));
 	// the models have no tool options of their own: the model, its parts and their settings are all in the inspector
 	ui()->set_workspace_options(editor_ui::workspace::models, {}, [this]() { ui()->model_panel().render_selection(); });
@@ -607,6 +608,8 @@ editor_mode::editor_mode() {
 	ui()->set_scene_select([this](scene::basic_node *Node, bool const Focus) {
 		if (Focus)
 			start_focus(Node);
+		if (power_pick_instance(Node))
+			return;
 		std::string reason;
 		if (Node->from_template() || false == scene::Layers.editable(Node, &reason))
 		{
@@ -614,6 +617,7 @@ editor_mode::editor_mode() {
 			return;
 		}
 		m_track_window_open = false;
+		m_power_open = false;
 		ui()->set_mode(nodebank_panel::MODIFY);
 		m_node = Node;
 		ui()->set_node(m_node);
@@ -1655,6 +1659,9 @@ bool editor_mode::update()
         draw_terrain_overlay();
     // the trees of TreeGenX shown, its outline and its brush, whatever the field of work
     draw_treegenx_overlay(ImGui::GetBackgroundDrawList());
+    // the area, the lines of the railway map and the tracks designed from them, while its window is open
+    if (m_rails_open)
+        draw_rails_preview(ImGui::GetBackgroundDrawList());
 
     // --- geoportal orthophoto: streamed around the camera, drawn beneath the other overlays ---
     // chunks of the terrain come from the files and from the model: the imagery lying at guessed heights goes onto them
@@ -1847,8 +1854,13 @@ bool editor_mode::update()
             return editor_ui::workspace::models;
         if (m_terrain_open)
             return editor_ui::workspace::terrain;
+        if (m_power_open)
+            return editor_ui::workspace::power;
         return m_roadtool.window ? editor_ui::workspace::roads : editor_ui::workspace::none;
     }());
+    // the power lines: the poles and the lines over the view, what's under the cursor
+    if (m_power_open)
+        power_update();
 
     steps.step("roads");
     // --- array: the one made last is kept in line with its settings ---
@@ -1875,6 +1887,7 @@ bool editor_mode::update()
     render_switch_designer();
     render_environment_window();
     render_treegenx_window();
+    render_rails_window();
     render_go_to_window();
     if (m_terrain_open)
         render_terrain_chunks_window();
@@ -5265,6 +5278,12 @@ void editor_mode::terrain_workspace(bool const Open)
     m_terrain_open = Open;
     if (Open)
         m_models_open = false;
+    // the terrain takes the place of the power lines as the field of work
+    if (Open && m_power_open)
+    {
+        m_power_open = false;
+        power_leave();
+    }
     if (false == Open)
         m_terrain_tool = terrain_tool::none;
     else if (m_streamer.active())
@@ -6375,6 +6394,8 @@ void editor_mode::choose_edit_mode(nodebank_panel::edit_mode const Mode)
 	m_track_window_open = false;
 	m_models_open = false;
 	m_roadtool.window = false;
+	m_power_open = false;
+	power_leave();
 	terrain_workspace(false);
 	if (Mode != nodebank_panel::MODIFY)
 		m_selection.clear();
@@ -6638,6 +6659,8 @@ editor_mode::work_area editor_mode::current_work_area() const
 	// the terrain is shown over the tracks, see the tool options window
 	if (m_terrain_open)
 		return work_area::terrain;
+	if (m_power_open)
+		return work_area::power;
 	if (m_track_window_open)
 		return m_track_tab == track_tab::catenary ? work_area::catenary : work_area::tracks;
 	if (m_roadtool.window)
@@ -6660,6 +6683,10 @@ int editor_mode::work_area_colour(work_area const Area, bool const Dark)
 		return Dark ? 0x86c447 : 0x4f8a1f;
 	case work_area::catenary:
 		return Dark ? 0xb48cff : 0x7447d1;
+	case work_area::power:
+		return Dark ? 0xf2c230 : 0xb08300;
+	case work_area::models:
+		return Dark ? 0xf06292 : 0xc2185b;
 	default:
 		break;
 	}
@@ -6668,6 +6695,12 @@ int editor_mode::work_area_colour(work_area const Area, bool const Dark)
 
 void editor_mode::choose_work_area(work_area const Area)
 {
+	// the power lines left: the line being hung there ends
+	if (Area != work_area::power && m_power_open)
+	{
+		m_power_open = false;
+		power_leave();
+	}
 	switch (Area)
 	{
 	case work_area::surroundings:
@@ -6698,6 +6731,13 @@ void editor_mode::choose_work_area(work_area const Area)
 		choose_edit_mode(nodebank_panel::MODIFY);
 		m_models_open = true;
 		break;
+	case work_area::power:
+		m_track_window_open = false;
+		m_roadtool.window = false;
+		m_models_open = false;
+		terrain_workspace(false);
+		m_power_open = true;
+		break;
 	}
 }
 
@@ -6719,6 +6759,7 @@ void editor_mode::render_workspaces()
 	    {STR_C("Terrain"), work_area::terrain, editor_icons::icon::work_terrain, STR_C("Heightmap terrain: chunks, sculpting, painting, water, orthophoto"), editor_commands::command::area_terrain},
 	    {STR_C("Catenary"), work_area::catenary, editor_icons::icon::work_catenary, STR_C("The overhead catenary: poles with cantilevers, gantries, the wires of the chains"), editor_commands::command::area_catenary},
 	    {STR_C("Models"), work_area::models, editor_icons::icon::work_models, STR_C("The models of the vehicles and of the scenery: their lights, the parts of a vehicle, moving and turning their parts"), editor_commands::command::area_models},
+	    {STR_C("Power lines"), work_area::power, editor_icons::icon::work_power, STR_C("The power lines by their voltage: nN with the street lighting, SN, WN; their poles and conductors"), editor_commands::command::area_power},
 	};
 	auto const current{current_work_area()};
 	auto const &style{ImGui::GetStyle()};
@@ -6882,20 +6923,6 @@ void tutorial_input(char const *Keys, char const *Text, float const Column)
 	ImGui::SameLine();
 	ImGui::SetCursorPosY(ImGui::GetCursorPosY() + std::round((height - ImGui::GetTextLineHeight()) * 0.5f));
 	ImGui::TextWrapped("%s", translated_with_keys(Text).c_str());
-}
-
-// a window that grew past the bottom or the right of the screen is moved back onto it
-void keep_on_screen(char const *Name)
-{
-	auto const *window{ImGui::FindWindowByName(Name)};
-	if (window == nullptr)
-		return;
-	auto const display{ImGui::GetIO().DisplaySize};
-	ImVec2 position{window->Pos};
-	position.x = std::max(0.0f, std::min(position.x, display.x - window->Size.x));
-	position.y = std::max(20.0f, std::min(position.y, display.y - window->Size.y));
-	if (position.x != window->Pos.x || position.y != window->Pos.y)
-		ImGui::SetNextWindowPos(position);
 }
 
 // the strip of the profile: the ground, the track as it lies, the grade line over them with a point of it dragged up and down,
@@ -7558,7 +7585,7 @@ void editor_mode::render_first_steps()
 	ImGui::SetNextWindowPos(ImVec2(ImGui::GetIO().DisplaySize.x * 0.5f, ImGui::GetIO().DisplaySize.y * 0.5f), ImGuiCond_FirstUseEver, ImVec2(0.5f, 0.5f));
 	ImGui::SetNextWindowBgAlpha(1.0f);
 	ImGui::SetNextWindowSizeConstraints(ImVec2(0.0f, 0.0f), ImVec2(FLT_MAX, ImGui::GetIO().DisplaySize.y - 60.0f));
-	keep_on_screen("###tutorial");
+	editor_ui::keep_title_reachable("###tutorial");
 	if (ImGui::Begin((std::string(STR_C("Tutorial")) + "###tutorial").c_str(), &m_first_steps_open, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_AlwaysAutoResize))
 	{
 		// floating it's as wide as the clips; docked it takes the width of its dock, the texts wrapped to it
@@ -7748,7 +7775,7 @@ void editor_mode::render_shortcuts_window()
 	if (false == m_shortcuts_open)
 		return;
 	ImGui::SetNextWindowSize(ImVec2(620.0f * Global.ui_scale, 560.0f * Global.ui_scale), ImGuiCond_FirstUseEver);
-	keep_on_screen("###shortcuts");
+	editor_ui::keep_title_reachable("###shortcuts");
 	// it floats over the view, read better on a solid background
 	ImGui::SetNextWindowBgAlpha(0.97f);
 	if (ImGui::Begin((std::string(STR_C("Keyboard shortcuts")) + "###shortcuts").c_str(), &m_shortcuts_open, ImGuiWindowFlags_NoCollapse))
@@ -8536,6 +8563,8 @@ void editor_mode::erase_model(TAnimModel *model)
 void editor_mode::delete_selected()
 {
     // what's selected: a road piece or point, a signal, an include of a scenery template, a model, tracks
+    if (m_power_open && power_delete_selected())
+        return;
     if (road_delete())
         return;
     if (m_track_tab == track_tab::catenary && ui()->mode() == nodebank_panel::TRACK && catenary_delete_selected())
@@ -8641,6 +8670,10 @@ void editor_mode::on_key(int const Key, int const Scancode, int const Action, in
             terrain_brush_sync(true);
         return;
     }
+
+    // the power lines take Enter and Esc to end the line being hung
+    if (m_power_open && ui()->mode() != nodebank_panel::TRACK && power_on_key(Key, Action, Mods))
+        return;
 
     // the catenary tool takes Esc for what it has going on
     if (ui()->mode() == nodebank_panel::TRACK && m_track_tab == track_tab::catenary && catenary_on_key(Key, Action, Mods))
@@ -8937,6 +8970,21 @@ void editor_mode::on_mouse_button(int const Button, int const Action, int const 
         return;
     }
 
+    // with the power lines the field of work the left button works their tools
+    if (m_power_open && Button == GLFW_MOUSE_BUTTON_LEFT && ui()->mode() != nodebank_panel::TRACK)
+    {
+        if (is_press(Action))
+        {
+            // NOTE: the pick is resolved a few frames later, by then it's known whether the press was meant for the UI
+            GfxRenderer->Pick_Node_Callback([this](scene::basic_node * /*node*/) {
+                if (viewport_click())
+                    power_click();
+            });
+        }
+        m_input.mouse.button(Button, Action);
+        return;
+    }
+
     // with the road window open the left button works its tools, whichever edit mode is on but the track one
     if (m_roadtool.window && Button == GLFW_MOUSE_BUTTON_LEFT && ui()->mode() != nodebank_panel::TRACK)
     {
@@ -9055,6 +9103,9 @@ void editor_mode::on_mouse_button(int const Button, int const Action, int const 
                         m_atp.SelectPoint(point);
                         return;
                     }
+                    // the model of a power pole: the power lines tool takes the pole
+                    if (node && mode == nodebank_panel::MODIFY && power_pick_instance(node))
+                        return;
                     if (node && node->m_catenary && mode == nodebank_panel::MODIFY)
                     {
                         if (false == catenary_pick_part(node))

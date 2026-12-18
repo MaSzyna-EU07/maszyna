@@ -1169,14 +1169,13 @@ std::vector<flank_contact> read_flank_contacts(record const &Entry)
 		// each of the six has to be a number, finite and not below 0: text_numbers() leaves out what isn't a number
 		auto const state{Entry.text(statekey)};
 		auto const numbers{text_numbers(state)};
-		auto const parts{state.empty() ? std::size_t{0} : static_cast<std::size_t>(std::ranges::count(state, ',')) + 1};
-		if (parts != numbers.size() || numbers.size() != 6 ||
+		if (auto const parts{state.empty() ? std::size_t{0} : static_cast<std::size_t>(std::ranges::count(state, ',')) + 1}; parts != numbers.size() || numbers.size() != 6 ||
 		    false == std::ranges::all_of(numbers, [](double const Number) { return std::isfinite(Number) && Number >= 0.0; }))
 		{
 			Entry.refuse(statekey, "the state of a flank contact has to be six numbers, finite and not below 0");
 			continue;
 		}
-		contacts.push_back({other, numbers[0], numbers[1], numbers[2], numbers[3], numbers[4], numbers[5]});
+		contacts.emplace_back( other, numbers[0], numbers[1], numbers[2], numbers[3], numbers[4], numbers[5] );
 	}
 	return contacts;
 }

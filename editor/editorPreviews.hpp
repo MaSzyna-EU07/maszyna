@@ -36,7 +36,7 @@ std::string preview_path(std::string Model, std::string const &Skin);
 // empty if the entry isn't a model
 std::string entry_preview_path(std::string const &Entry);
 // model and skin of a node bank entry, as above. returns: false if the entry isn't a model
-bool entry_model(std::string const &Entry, std::string &Model, std::string &Skin);
+bool entry_model(std::string_view Entry, std::string &Model, std::string &Skin);
 // name given to another entry with the same model and skin (other lights or angles): ~2, ~3... added in the order of the
 // node bank, after the names already Taken
 std::string variant(std::string const &Path, std::set<std::string> const &Taken);

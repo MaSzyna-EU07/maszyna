@@ -164,8 +164,7 @@ template <std::size_t Count> bool inAWord(std::string_view const name, std::arra
 		{
 			++end;
 		}
-		auto const word{name.substr(start, end - start)};
-		if ((false == word.empty()) && std::ranges::any_of(parts, [word](std::string_view const part) { return partOf(word, part); }))
+		if (auto const word{name.substr(start, end - start)}; (false == word.empty()) && std::ranges::any_of(parts, [word](std::string_view const part) { return partOf(word, part); }))
 		{
 			return true;
 		}
@@ -356,8 +355,7 @@ InsectPlaces::ShapePoints const *InsectPlaces::pointsOf(scene::shape_node const 
 	entry.high = glm::vec3{std::numeric_limits<float>::lowest()};
 	auto const &vertices{GfxRenderer->Vertices(data.geometry)};
 	auto const &indices{GfxRenderer->Indices(data.geometry)};
-	auto const primitive{GfxRenderer->Primitive(data.geometry)};
-	if ((primitive != GL_TRIANGLES) && (primitive != -1))
+	if (auto const primitive{GfxRenderer->Primitive(data.geometry)}; (primitive != GL_TRIANGLES) && (primitive != -1))
 	{
 		return &entry;
 	}
@@ -380,12 +378,12 @@ InsectPlaces::ShapePoints const *InsectPlaces::pointsOf(scene::shape_node const 
 		{
 			continue;
 		}
-		auto normal{cross / doubled};
-		if (normal.y < 0.f)
+		auto triangleNormal{cross / doubled};
+		if (triangleNormal.y < 0.f)
 		{
-			normal = -normal;
+			triangleNormal = -triangleNormal;
 		}
-		if (normal.y < level)
+		if (triangleNormal.y < level)
 		{
 			continue;
 		}
@@ -400,11 +398,11 @@ InsectPlaces::ShapePoints const *InsectPlaces::pointsOf(scene::shape_node const 
 			auto const r1{std::sqrt(unit(state))};
 			state = mix(state);
 			auto const r2{unit(state)};
-			auto const position{a * (1.f - r1) + b * (r1 * (1.f - r2)) + c * (r1 * r2)};
+			auto const pointPosition{a * (1.f - r1) + b * (r1 * (1.f - r2)) + c * (r1 * r2)};
 			state = mix(state);
-			entry.points.emplace_back(Point{position, state, normal, water, pickButterflies(state), pickFlies(state)});
-			entry.low = glm::min(entry.low, position);
-			entry.high = glm::max(entry.high, position);
+			entry.points.emplace_back(pointPosition, state, triangleNormal, water, pickButterflies(state), pickFlies(state));
+			entry.low = glm::min(entry.low, pointPosition);
+			entry.high = glm::max(entry.high, pointPosition);
 		}
 	}
 	pointRoom -= std::min(pointRoom, entry.points.size());
@@ -459,7 +457,7 @@ void InsectPlaces::searchShape(Search const &with, scene::shape_node const &shap
 		{
 			continue;
 		}
-		found.emplace_back(Found{points->origin + glm::dvec3{point.position}, static_cast<float>(point.number >> 8), glm::vec4{point.normal, point.water ? 1.f : 0.f}, butterflies, flies});
+		found.emplace_back(points->origin + glm::dvec3{point.position}, static_cast<float>(point.number >> 8), glm::vec4{point.normal, point.water ? 1.f : 0.f}, butterflies, flies);
 	}
 }
 
@@ -488,12 +486,13 @@ void InsectPlaces::searchModel(Search const &with, TAnimModel const *instance)
 	// reeds stand by water: flies over them as over water, butterflies as over grass
 	auto const butterflies{(pickButterflies(number) < with.clusters * share) ? butterfliesPerCluster : 0};
 	auto const flyable{distance2 <= with.flyNearby * with.flyNearby};
-	auto const flies{((flyable && (pickFlies(number) < (isWater ? with.water : with.swarms) * share)) ? 1 : 0) * fliesPerSwarm};
+	auto const swarmChance{isWater ? with.water : with.swarms};
+	auto const flies{((flyable && (pickFlies(number) < swarmChance * share)) ? 1 : 0) * fliesPerSwarm};
 	if (butterflies + flies == 0)
 	{
 		return;
 	}
-	found.emplace_back(Found{location, static_cast<float>(number >> 8), glm::vec4{0.f, 1.f, 0.f, isWater ? 1.f : 0.f}, butterflies, flies});
+	found.emplace_back(location, static_cast<float>(number >> 8), glm::vec4{0.f, 1.f, 0.f, isWater ? 1.f : 0.f}, butterflies, flies);
 }
 
 void InsectPlaces::forgetFarShapes()
@@ -521,8 +520,7 @@ void InsectPlaces::search(Search const &with)
 		}
 		for (auto const &cell : section->m_cells)
 		{
-			auto const &area{cell.area()};
-			if (glm::length2(glm::dvec2{area.center.x - with.camera.x, area.center.z - with.camera.z}) > (area.radius + with.nearby) * (area.radius + with.nearby))
+			if (auto const &area{cell.area()}; glm::length2(glm::dvec2{area.center.x - with.camera.x, area.center.z - with.camera.z}) > (area.radius + with.nearby) * (area.radius + with.nearby))
 			{
 				continue;
 			}
@@ -547,7 +545,7 @@ void InsectPlaces::search(Search const &with)
 	if (found.size() > mostPlaces)
 	{
 		// the nearest ones
-		auto const camera{with.camera};
+		auto const &camera{with.camera};
 		std::ranges::nth_element(found, found.begin() + mostPlaces, [camera](Found const &left, Found const &right) {
 			auto const l{left.position - camera};
 			auto const r{right.position - camera};
@@ -572,8 +570,7 @@ std::vector<InsectPlace> const &InsectPlaces::Gather(glm::dvec3 const &camera, F
 		return places;
 	}
 	auto const moved{glm::length(camera - searchedFrom) > searchStep};
-	auto const changed{(insects.reach != searchedFor.reach) || (butterflies != searchedButterflies)};
-	if ((false == searchDone) || moved || changed || (tick - searchedAt >= searchFrames))
+	if (auto const changed{(insects.reach != searchedFor.reach) || (butterflies != searchedButterflies)}; (false == searchDone) || moved || changed || (tick - searchedAt >= searchFrames))
 	{
 		auto const reach{static_cast<double>(insects.reach)};
 		// a cluster or a swarm flies a few metres about its place: those a little farther still come in sight
@@ -594,7 +591,7 @@ std::vector<InsectPlace> const &InsectPlaces::Gather(glm::dvec3 const &camera, F
 	places.reserve(found.size());
 	for (auto const &place : found)
 	{
-		places.emplace_back(InsectPlace{glm::vec4{glm::vec3{place.position - camera}, place.number}, place.ground, place.butterflies, place.flies});
+		places.emplace_back(glm::vec4{glm::vec3{place.position - camera}, place.number}, place.ground, place.butterflies, place.flies);
 	}
 	return places;
 }

@@ -145,7 +145,7 @@ void SnowWakeMap::Flush(command_stream *Commands)
 	}
 	if (false == m_patches.empty())
 	{
-		if (auto *source{staging(static_cast<VkDeviceSize>(m_data.size()))}; source != nullptr)
+		if (auto const *source{staging(static_cast<VkDeviceSize>(m_data.size()))}; source != nullptr)
 		{
 			std::memcpy(source->mapped(), m_data.data(), m_data.size());
 			source->flush(0, static_cast<VkDeviceSize>(m_data.size()));

@@ -24,6 +24,12 @@ add_executable(${UNIT_TESTS_NAME}
 	editor_stubs.cpp
 	# the geometry of the lines the track editor designs, standing on its own
 	"${CMAKE_SOURCE_DIR}/editor/editorAlignment.cpp"
+	# the structures under the tracks: one model of parts, and the crossing of a road with a track (test_structure.cpp, test_crossing.cpp)
+	"${CMAKE_SOURCE_DIR}/editor/editorStructure.cpp"
+	"${CMAKE_SOURCE_DIR}/editor/editorCrossing.cpp"
+	# and the tracks designed from the lines of a railway map
+	"${CMAKE_SOURCE_DIR}/editor/editorRailData.cpp"
+	"${CMAKE_SOURCE_DIR}/editor/editorRailDesign.cpp"
 	# and the grade lines of the roads, evened out and rounded off
 	"${CMAKE_SOURCE_DIR}/editor/editorRoadGrade.cpp"
 	# and the heights of the tracks laid
@@ -82,6 +88,8 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/vehicle/Camera.cpp"
 	# the tiles of the surroundings the chunks of the scenery keep (test_scenery_chunks.cpp)
 	"${CMAKE_SOURCE_DIR}/scene/scenerychunks.cpp"
+	# the model instances read from the text of a scenery by several threads (test_scenemodelentries_characterisation.cpp)
+	"${CMAKE_SOURCE_DIR}/scene/scenemodelentries.cpp"
 	# and the tensioning devices of the catenary: their catalogue and what the solver makes of it
 	"${CMAKE_SOURCE_DIR}/world/catenary_tensioner.cpp"
 	# and the suspensions and the supports of the catenary
@@ -111,6 +119,8 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/rendering/geometrybank.cpp"
 	"${CMAKE_SOURCE_DIR}/rendering/geometrystreamer.cpp"
 	"${CMAKE_SOURCE_DIR}/rendering/common/walksync.cpp"
+	# and what tells a shortcut from the switch of the input language
+	"${CMAKE_SOURCE_DIR}/input/languageguard.cpp"
 	# and the comparison of the culling on the gpu with the cpu (test_instance_cull_compare.cpp)
 	"${CMAKE_SOURCE_DIR}/rendering/common/instancecull.cpp"
 	# the keyboard bindings of the driver, with the names of the commands, for the presets of the keys

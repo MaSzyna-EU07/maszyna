@@ -225,13 +225,22 @@ struct catalog_reader {
     }
 };
 
-// koniec tablicy montażowej: wiersze b i s po wartości na każdą temperaturę
-void table_end( catalog_reader const &Reader, tensioner_table const &Table ) {
+// koniec tablicy montażowej: wiersze b i s po wartości na każdą temperaturę; wiersz o innej liczbie wartości jest
+// zgłaszany i odpada cały, bo lookup() czyta b i s każdej odległości pod indeksami temperatur
+void table_end( catalog_reader const &Reader, tensioner_table &Table ) {
     for( auto const &row : Table.b ) {
         if( row.size() != Table.temperatures.size() ) { Reader.report( "table " + Table.name + ": a row of b has a wrong number of values" ); }
     }
     for( auto const &row : Table.s ) {
         if( row.size() != Table.temperatures.size() ) { Reader.report( "table " + Table.name + ": a row of s has a wrong number of values" ); }
+    }
+    auto const columns { Table.temperatures.size() };
+    for( auto row { Table.distances.size() }; row-- > 0; ) {
+        if( Table.b[ row ].size() == columns && Table.s[ row ].size() == columns ) { continue; }
+        auto const at { static_cast<std::ptrdiff_t>( row ) };
+        Table.distances.erase( Table.distances.begin() + at );
+        Table.b.erase( Table.b.begin() + at );
+        Table.s.erase( Table.s.begin() + at );
     }
 }
 
@@ -794,7 +803,10 @@ void tensioner_catalog::parse( std::vector<std::string> const &Lines, std::strin
         catalog_entry( reader, words, *this, lists, table, device );
     }
     resolve_type_clamps();
-    if( table != nullptr ) { reader.report( "table " + table->name + " without endtable" ); }
+    if( table != nullptr ) {
+        reader.report( "table " + table->name + " without endtable" );
+        table_end( reader, *table );
+    }
     if( device != nullptr ) { reader.report( "device " + device->name + " without enddevice" ); }
 }
 

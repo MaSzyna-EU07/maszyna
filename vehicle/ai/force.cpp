@@ -115,7 +115,9 @@ void TController::control_field_shunting() {
 
 // ensure relays are active
 void TController::control_relays() {
-    using driver_hint::maincircuitgroundreset, driver_hint::tractionnmotoroverloadreset, driver_hint::mastercontrollersetzerospeed;
+    using driver_hint::maincircuitgroundreset;
+    using driver_hint::tractionnmotoroverloadreset;
+    using driver_hint::mastercontrollersetzerospeed;
 
     control_field_shunting();
 

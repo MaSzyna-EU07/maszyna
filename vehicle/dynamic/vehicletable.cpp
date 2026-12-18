@@ -1209,6 +1209,9 @@ derail_motion::footprint footprint_of( TDynamicObject const &Vehicle ) {
         pose.front = world_geometry::plan_vector( Vehicle.VectorFront() );
         pose.left = world_geometry::plan_vector( Vehicle.VectorLeft() );
         pose.up = world_geometry::plan_vector( Vehicle.VectorUp() );
+        // its ends as crushed as those of one off the track: the room a crushed end left is no contact of the bodies
+        pose.crushed_front = physics.Couplers[ VehicleEnd::front ].crush;
+        pose.crushed_rear = physics.Couplers[ VehicleEnd::rear ].crush;
     }
     auto const &shape { physics.OffTrack.shape() };
     // off the track, the length of its shape: of a road vehicle with no buffers longer than its definition
@@ -2245,7 +2248,12 @@ vehicle_table::update_traction( TDynamicObject *Vehicle ) {
                 simulation::Region->update_traction( Vehicle, pantographindex );
             }
 
-            if( pantograph->hvPowerWire == nullptr
+            if( ( pantograph->hvPowerWire == nullptr )
+             && pantograph->clip.has_value() ) {
+                // a pantograph shown by a clip goes up to MaxH without a wire over it
+                pantograph->PantTraction = pantograph->clip->MaxHeight();
+            }
+            else if( pantograph->hvPowerWire == nullptr
              && false == Global.bLiveTraction ) {
                 // jeśli drut nie znaleziony ale można oszukiwać to dajemy coś tam dla picu
                 Vehicle->pants[ pantographindex ].fParamPants->PantTraction = 1.4;

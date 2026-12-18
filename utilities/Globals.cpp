@@ -530,7 +530,7 @@ bool global_settings::ConfigParseGraphics(cParser& Parser, const std::string& to
         else if (GfxRenderer == "vulkan14")
             GfxRenderer = "vulkan";
 
-        // "null" draws nothing and loads no textures, for the test runs
+        // "null" draws nothing, for the test runs: it reads the materials and what the texture files say of them, with no texture made
         if ((GfxRenderer != "default") && (GfxRenderer != "vulkan") && (GfxRenderer != "null"))
         {
             // the legacy OpenGL 2.1 renderer ("legacy", "simple" and other values) and the NVRHI renderer ("experimental") were removed
@@ -945,6 +945,12 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, const std::string& 
     {
         ParseOne(Parser, WinterTextures, 1, false);
         simulation::Environment.compute_season(fMoveLight);
+        return true;
+    }
+
+    if (token == "seasons.editorsummer")
+    {
+        ParseOne(Parser, EditorSummerTextures, 1, false);
         return true;
     }
 
@@ -1550,6 +1556,12 @@ bool global_settings::ConfigParseUI(cParser& Parser, const std::string& token)
         return true;
     }
 
+    if (token == "ui.timetable.dark")
+    {
+        ParseOne(Parser, ui_timetable_dark, 1);
+        return true;
+    }
+
     if (token == "ui.viewports")
     {
         ParseOne(Parser, ui_viewports, 1);
@@ -2144,6 +2156,9 @@ void global_settings::ConfigParse(cParser& Parser, config_source const Source)
         if (ConfigParse_gfx_lamps(Parser, token))
             continue;
 
+        if (ConfigParse_ravens(Parser, token))
+            continue;
+
         if (ConfigParseGeneral(Parser, token))
             continue;
 
@@ -2403,6 +2418,16 @@ global_settings::ConfigParse_gfx( cParser &Parser, std::string_view const Token 
         Parser.getTokens(1);
         Parser >> treegenx_lodfade;
     }
+    else if (Token == "gfx.wind.gusts")
+    {
+        Parser.getTokens(1);
+        Parser >> gfxWindGusts;
+    }
+    else if (Token == "treegenx.detail")
+    {
+        Parser.getTokens(1);
+        Parser >> treegenxDetail;
+    }
     else if (Token == "gfx.gpucull.bucketrange")
     {
         Parser.getTokens(1);
@@ -2626,6 +2651,11 @@ global_settings::ConfigParse_gfx( cParser &Parser, std::string_view const Token 
     {
         Parser.getTokens(1);
         Parser >> gfx_shadergamma;
+    }
+    else if (Token == "gfx.retina")
+    {
+        Parser.getTokens(1);
+        Parser >> gfxRetina;
     }
     else if (Token == "gfx.shaders.binaries")
     {
@@ -2862,6 +2892,10 @@ global_settings::ConfigParse_gfx_sky( cParser &Parser, std::string_view const To
     else if( Token == "deer.hornrange" ) { readvalue( deer_hornrange, 0.0f, 5000.0f ); }
     else if( Token == "deer.reactiontime" ) { readvalue( deer_reactiontime, 0.0f, 60.0f ); }
     else if( Token == "deer.reactiondistance" ) { readvalue( deer_reactiondistance, 0.0f, 1000.0f ); }
+    else if( Token == "sparrows" ) { readswitch( sparrows ); }
+    else if( Token == "sparrows.flushchance" ) { readvalue( sparrows_flushchance, 0.0f, 1.0f ); }
+    else if( Token == "sparrows.crossinterval" ) { readvalue( sparrows_crossinterval, 0.0f, 100000.0f ); }
+    else if( Token == "sparrows.crosschance" ) { readvalue( sparrows_crosschance, 0.0f, 1.0f ); }
     else if( Token == "deer.fleedistance" ) {
         // of the test builds before deer.reactiontime, never in a release: its value is passed over
         Parser.getTokens( 1 ); }
@@ -3058,6 +3092,26 @@ global_settings::ConfigParse_gfx_lamps( cParser &Parser, std::string_view const 
     return true;
 }
 
+// the ravens in the sky (world/ravens.cpp); apart from ConfigParse_gfx_sky, whose chain of the keys is as long as MSVC takes
+bool
+global_settings::ConfigParse_ravens( cParser &Parser, std::string_view const Token ) {
+
+    auto const readvalue = [&Parser]( float &Value, float const Min, float const Max ) {
+        Parser.getTokens( 1 );
+        Parser >> Value;
+        Value = std::clamp( Value, Min, Max ); };
+
+    if( Token == "ravens" ) {
+        Parser.getTokens( 1 );
+        Parser >> ravens; }
+    else if( Token == "ravens.maxflocks" ) { readvalue( ravens_maxflocks, 1.0f, 10.0f ); }
+    else if( Token == "ravens.flocksize" ) { readvalue( ravens_flocksize, 2.0f, 20.0f ); }
+    else if( Token == "ravens.interval" ) { readvalue( ravens_interval, 5.0f, 600.0f ); }
+    else { return false; }
+
+    return true;
+}
+
 namespace {
 
 // the names gfx.postfx.motionblur.format, gfx.format.color and gfx.format.depth are read by, of the formats they're kept as
@@ -3237,6 +3291,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
         export_as_text( Output, "scenario.date", ScenarioDate );
     }
     export_as_text( Output, "seasons.wintertextures", WinterTextures );
+    export_as_text( Output, "seasons.editorsummer", EditorSummerTextures );
     {
         std::array<char const *, 5> const weathermodes { "scenery", "manual", "auto", "preset", "live" };
         export_as_text( Output, "weather.mode", std::string{ weathermodes[ static_cast<std::size_t>( WeatherMode ) ] } );
@@ -3400,6 +3455,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
         << UITextColor.g * 255 << " "
         << UITextColor.b * 255 << "\n";
     export_as_text( Output, "ui.bg.opacity", UIBgOpacity );
+    export_as_text( Output, "ui.timetable.dark", ui_timetable_dark );
     export_as_text( Output, "ui.fontsize", ui_fontsize );
     export_as_text( Output, "ui.scale", ui_scale );
     export_as_text( Output, "ui.viewports", ui_viewports );
@@ -3525,6 +3581,8 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "treegenx.classic", treegenx_classic );
     export_as_text( Output, "treegenx.shadowlod", treegenx_shadowlod );
     export_as_text( Output, "treegenx.lodfade", treegenx_lodfade );
+    export_as_text( Output, "gfx.wind.gusts", gfxWindGusts );
+    export_as_text( Output, "treegenx.detail", treegenxDetail );
     export_as_text( Output, "gfx.gpucull.bucketrange", gfx_gpucull_bucketrange );
     export_as_text( Output, "gfx.gpucull.walkcache", gfx_gpucull_walkcache );
     export_as_text( Output, "gfx.geometry.shared", gfx_geometry_shared );
@@ -3561,6 +3619,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "gfx.skippipeline", gfx_skippipeline );
     export_as_text( Output, "gfx.extraeffects", gfx_extraeffects );
     export_as_text( Output, "gfx.shadergamma", gfx_shadergamma );
+    export_as_text( Output, "gfx.retina", gfxRetina );
     export_as_text( Output, "gfx.shaders.binaries", gfx_shader_binaries );
     export_as_text( Output, "gfx.gldebug", gfx_gldebug );
     export_as_text( Output, "gfx.vulkan.device", gfx_vulkan_device );
@@ -3662,6 +3721,14 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "deer.hornrange", deer_hornrange );
     export_as_text( Output, "deer.reactiontime", deer_reactiontime );
     export_as_text( Output, "deer.reactiondistance", deer_reactiondistance );
+    export_as_text( Output, "sparrows", sparrows );
+    export_as_text( Output, "sparrows.flushchance", sparrows_flushchance );
+    export_as_text( Output, "sparrows.crossinterval", sparrows_crossinterval );
+    export_as_text( Output, "sparrows.crosschance", sparrows_crosschance );
+    export_as_text( Output, "ravens", ravens );
+    export_as_text( Output, "ravens.maxflocks", ravens_maxflocks );
+    export_as_text( Output, "ravens.flocksize", ravens_flocksize );
+    export_as_text( Output, "ravens.interval", ravens_interval );
     export_as_text( Output, "gfx.lights.shadows", std::string{ gfx_lights_shadows == 3 ? "high" : gfx_lights_shadows == 2 ? "medium" : gfx_lights_shadows == 1 ? "low" : "no" } );
     export_as_text( Output, "gfx.lights.shadows.cab", gfx_lights_shadows_cab );
     export_as_text( Output, "gfx.lights.shadows.lamps", gfx_lights_shadows_lamps );

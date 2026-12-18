@@ -23,6 +23,7 @@ http://mozilla.org/MPL/2.0/.
 #include <charconv>
 #include <cmath>
 #include <cstdio>
+#include <bit>
 #include <cstring>
 #include <format>
 #include <fstream>
@@ -250,7 +251,9 @@ bool read_number(std::string_view const Text, double &Out)
 bool parse_line(std::string const &Line, source &Out, std::string &Problem)
 {
 	std::istringstream words{Line};
-	std::string what, name, type;
+	std::string what;
+	std::string name;
+	std::string type;
 	if (!(words >> what >> name >> type))
 	{
 		Problem = "too few words";
@@ -301,12 +304,12 @@ bool parse_line(std::string const &Line, source &Out, std::string &Problem)
 		else if (key == "credit")
 		{
 			Out.credit = value;
-			std::replace(Out.credit.begin(), Out.credit.end(), '_', ' ');
+			std::ranges::replace(Out.credit, '_', ' ');
 		}
 		else if (key == "title")
 		{
 			Out.title = value;
-			std::replace(Out.title.begin(), Out.title.end(), '_', ' ');
+			std::ranges::replace(Out.title, '_', ' ');
 		}
 		else if (key == "encoding")
 			Out.terrarium = value == "terrarium";
@@ -382,7 +385,7 @@ bool parse_line(std::string const &Line, source &Out, std::string &Problem)
 	}
 	if (false == system_by_code(Out.epsg, Out.system))
 	{
-		Problem = "crs=" + std::to_string(Out.epsg) + " isn't known";
+		Problem = std::format("crs={} isn't known", Out.epsg);
 		return false;
 	}
 	return true;
@@ -678,8 +681,7 @@ bool read_geotiff(std::vector<std::uint8_t> const &Data, raster &Out)
 		if (At + 8 > Data.size())
 			return 0.0;
 		auto const bits{bytes_at(Data.data() + At, 8, little)};
-		double value;
-		std::memcpy(&value, &bits, sizeof(value));
+		auto const value{std::bit_cast<double>(bits)};
 		return value;
 	};
 	struct entry
@@ -751,7 +753,7 @@ bool read_geotiff(std::vector<std::uint8_t> const &Data, raster &Out)
 	if (auto const found{entries.find(42113)}; found != entries.end() && found->second.at + found->second.count <= Data.size())
 	{
 		std::string text(reinterpret_cast<char const *>(Data.data() + found->second.at), found->second.count);
-		text.erase(std::find(text.begin(), text.end(), '\0'), text.end());
+		text.erase(std::ranges::find(text, '\0'), text.end());
 		nodata = std::strtod(text.c_str(), nullptr);
 	}
 	Out.width = width;
@@ -771,12 +773,11 @@ bool read_geotiff(std::vector<std::uint8_t> const &Data, raster &Out)
 		if (format == 3 && size == 4)
 		{
 			auto const narrow{static_cast<std::uint32_t>(raw)};
-			float single;
-			std::memcpy(&single, &narrow, sizeof(single));
+			auto const single{std::bit_cast<float>(narrow)};
 			value = single;
 		}
 		else if (format == 3)
-			std::memcpy(&value, &raw, sizeof(value));
+			value = std::bit_cast<double>(raw);
 		else if (format == 2)
 			value = size == 2 ? static_cast<double>(static_cast<std::int16_t>(raw)) : static_cast<double>(static_cast<std::int32_t>(raw));
 		else
@@ -815,7 +816,8 @@ bool read_geotiff(std::vector<std::uint8_t> const &Data, raster &Out)
 	std::vector<std::uint8_t> buffer;
 	if (entries.contains(322))
 	{
-		auto const tile_width{static_cast<int>(number(322, 0))}, tile_height{static_cast<int>(number(323, 0))};
+		auto const tile_width{static_cast<int>(number(322, 0))};
+		auto const tile_height{static_cast<int>(number(323, 0))};
 		if (tile_width < 1 || tile_height < 1)
 			return false;
 		auto const across{(width + tile_width - 1) / tile_width};
@@ -826,7 +828,8 @@ bool read_geotiff(std::vector<std::uint8_t> const &Data, raster &Out)
 			auto const *bytes{block(number(324, tile), number(325, tile), expected, buffer)};
 			if (bytes == nullptr)
 				return false;
-			auto const left{static_cast<int>(tile % across) * tile_width}, top{static_cast<int>(tile / across) * tile_height};
+			auto const left{static_cast<int>(tile % across) * tile_width};
+			auto const top{static_cast<int>(tile / across) * tile_height};
 			for (int row = 0; row < tile_height && top + row < height; ++row)
 				for (int column = 0; column < tile_width && left + column < width; ++column)
 					put(static_cast<std::size_t>(top + row) * width + left + column, bytes + (static_cast<std::size_t>(row) * tile_width + column) * size);
@@ -946,6 +949,37 @@ std::string format_bbox(double const MinX, double const MinY, double const MaxX,
 	return std::format("{:.3f},{:.3f},{:.3f},{:.3f}", MinX, MinY, MaxX, MaxY);
 }
 
+// a response which is a GeoTIFF, put into the raster by its own tags; none where it's an image to decode
+std::optional<fetched> read_georeferenced(std::vector<std::uint8_t> const &data, fs::path const &path, source const &Source, bool const terrain, raster &Out, std::string &Error)
+{
+	if (false == terrain && is_tiff(data))
+	{
+		// imagery as a GeoTIFF (WCS): placed by its own tags
+		if (read_geotiff(data, Out) && false == Out.rgba.empty())
+			return fetched::data;
+		std::error_code fault;
+		fs::remove(path, fault);
+		Error = "the imagery of " + Source.name + " is a TIFF this can't read (8-bit RGB/RGBA, not compressed or deflated)";
+		return fetched::failed;
+	}
+	if (terrain)
+	{
+		if (false == read_geotiff(data, Out) || Out.heights.empty())
+		{
+			std::error_code fault;
+			fs::remove(path, fault);
+			Error = "the terrain of " + Source.name + " isn't a GeoTIFF this can read";
+			return fetched::failed;
+		}
+		if (Source.has_nodata)
+			for (auto &value : Out.heights)
+				if (std::abs(value - Source.nodata) < 1e-3)
+					value = std::numeric_limits<float>::quiet_NaN();
+		return fetched::data;
+	}
+	return std::nullopt;
+}
+
 // a WMS or WCS asked for the target grid, at its pixel or the finest of the source if that's coarser
 fetched fetch_service(editor_http::client &Client, source const &Source, target_grid const &Grid, fs::path const &Cache, raster &Out, std::string &Error,
                       editor_http::stop_check const &Stop)
@@ -958,7 +992,10 @@ fetched fetch_service(editor_http::client &Client, source const &Source, target_
 	pixel *= Source.magnify;
 	if (Source.resolution > 0.0)
 		pixel = std::max(pixel, Source.resolution);
-	double minx, miny, maxx, maxy;
+	double minx;
+	double miny;
+	double maxx;
+	double maxy;
 	native_bounds(Grid, Source.system, 2.0 * pixel, minx, miny, maxx, maxy);
 	// on the pixels of the source, so the same place asks the same each time
 	minx = std::floor(minx / pixel) * pixel;
@@ -994,31 +1031,8 @@ fetched fetch_service(editor_http::client &Client, source const &Source, target_
 	auto const result{download(Client, url, path, terrain, data, Error, Stop)};
 	if (result != fetched::data)
 		return result;
-	if (false == terrain && is_tiff(data))
-	{
-		// imagery as a GeoTIFF (WCS): placed by its own tags
-		if (read_geotiff(data, Out) && false == Out.rgba.empty())
-			return fetched::data;
-		std::error_code fault;
-		fs::remove(path, fault);
-		Error = "the imagery of " + Source.name + " is a TIFF this can't read (8-bit RGB/RGBA, not compressed or deflated)";
-		return fetched::failed;
-	}
-	if (terrain)
-	{
-		if (false == read_geotiff(data, Out) || Out.heights.empty())
-		{
-			std::error_code fault;
-			fs::remove(path, fault);
-			Error = "the terrain of " + Source.name + " isn't a GeoTIFF this can read";
-			return fetched::failed;
-		}
-		if (Source.has_nodata)
-			for (auto &value : Out.heights)
-				if (std::abs(value - Source.nodata) < 1e-3)
-					value = std::numeric_limits<float>::quiet_NaN();
-		return fetched::data;
-	}
+	if (auto const done{read_georeferenced(data, path, Source, terrain, Out, Error)}; done.has_value())
+		return *done;
 	if (false == decode(data, Out.width, Out.height, Out.rgba))
 	{
 		std::error_code fault;
@@ -1037,20 +1051,27 @@ fetched fetch_service(editor_http::client &Client, source const &Source, target_
 fetched fetch_tiles(editor_http::client &Client, source const &Source, target_grid const &Grid, fs::path const &Cache, raster &Out, std::string &Error,
                     editor_http::stop_check const &Stop)
 {
-	double minx, miny, maxx, maxy;
+	double minx;
+	double miny;
+	double maxx;
+	double maxy;
 	native_bounds(Grid, Source.system, 0.0, minx, miny, maxx, maxy);
 	auto const world{2.0 * pi * mercator_radius};
 	// the level: imagery as fine as the target pixel (on the ground: the Mercator scale is 1/cos of the latitude), terrain as set
 	int zoom{Source.zoom};
 	if (Source.what != kind::terrain)
 	{
-		double latitude, longitude;
+		double latitude;
+		double longitude;
 		to_geographic(Source.system, 0.5 * (minx + maxx), 0.5 * (miny + maxy), latitude, longitude);
 		auto const ground{Grid.pixel * Source.magnify / std::max(0.05, std::cos(latitude))}; // the target pixel in Mercator metres
 		zoom = std::clamp(static_cast<int>(std::ceil(std::log2(world / 256.0 / ground))), 0, Source.zoom);
 	}
 	// no more than 8 x 8 tiles in one go
-	int first_x, last_x, first_y, last_y;
+	int first_x;
+	int last_x;
+	int first_y;
+	int last_y;
 	while (true)
 	{
 		auto const tiles{static_cast<double>(1 << zoom)};
@@ -1070,7 +1091,8 @@ fetched fetch_tiles(editor_http::client &Client, source const &Source, target_gr
 	last_y = std::clamp(last_y, 0, count - 1);
 	auto const terrain{Source.what == kind::terrain};
 	int tile_pixels{256};
-	auto const across{last_x - first_x + 1}, down{last_y - first_y + 1};
+	auto const across{last_x - first_x + 1};
+	auto const down{last_y - first_y + 1};
 	auto const size{world / count};
 	bool any{false};
 	for (int ty = first_y; ty <= last_y; ++ty)
@@ -1079,14 +1101,15 @@ fetched fetch_tiles(editor_http::client &Client, source const &Source, target_gr
 			auto url{replace_all(Source.url, "{z}", std::to_string(zoom))};
 			url = replace_all(url, "{x}", std::to_string(tx));
 			url = replace_all(url, "{y}", std::to_string(ty));
-			auto const path{Cache / Source.name / std::to_string(zoom) / std::to_string(tx) / (std::to_string(ty) + ".img")};
+			auto const path{Cache / Source.name / std::to_string(zoom) / std::to_string(tx) / std::format("{}.img", ty)};
 			std::vector<std::uint8_t> data;
 			auto const result{download(Client, url, path, false, data, Error, Stop)};
 			if (result == fetched::failed)
 				return result;
 			if (result == fetched::nothing)
 				continue;
-			int width, height;
+			int width;
+			int height;
 			std::vector<std::uint8_t> pixels;
 			if (false == decode(data, width, height, pixels) || width != height || width < 1)
 			{
@@ -1104,7 +1127,8 @@ fetched fetch_tiles(editor_http::client &Client, source const &Source, target_gr
 				Out.height = down * tile_pixels;
 				Out.x = first_x * size - world / 2.0;
 				Out.y = world / 2.0 - first_y * size;
-				Out.step_x = Out.step_y = size / tile_pixels;
+				Out.step_y = size / tile_pixels;
+				Out.step_x = Out.step_y;
 				if (terrain)
 					Out.heights.assign(static_cast<std::size_t>(Out.width) * Out.height, std::numeric_limits<float>::quiet_NaN());
 				else
@@ -1112,7 +1136,8 @@ fetched fetch_tiles(editor_http::client &Client, source const &Source, target_gr
 			}
 			if (width != tile_pixels)
 				continue; // tiles of one service are all of a size
-			auto const left{(tx - first_x) * tile_pixels}, top{(ty - first_y) * tile_pixels};
+			auto const left{(tx - first_x) * tile_pixels};
+			auto const top{(ty - first_y) * tile_pixels};
 			for (int row = 0; row < tile_pixels; ++row)
 				for (int column = 0; column < tile_pixels; ++column)
 				{
@@ -1515,7 +1540,7 @@ bool compose(editor_http::client &Client, std::vector<source> const &Sources, ar
 	// the sources one under the other: each fills what those before it left
 	std::vector<std::uint8_t> below(count * 4, 0);
 	// which of them is on top at each pixel, -1: none
-	std::vector<float> owner(count, -1.f);
+	std::vector owner(count, -1.f);
 	bool ok{true};
 	auto const &sources{Sources};
 	for (std::size_t index = 0; index < sources.size(); ++index)
@@ -1545,7 +1570,8 @@ bool compose(editor_http::client &Client, std::vector<source> const &Sources, ar
 			if (owner[i] < 0.f && add[3] >= 128)
 				owner[i] = static_cast<float>(index);
 			// what's there over what's added
-			double const top{pixel[3] / 255.0}, under{add[3] / 255.0 * (1.0 - top)};
+			double const top{pixel[3] / 255.0};
+			double const under{add[3] / 255.0 * (1.0 - top)};
 			auto const alpha{top + under};
 			for (int ch = 0; ch < 3; ++ch)
 				pixel[ch] = static_cast<std::uint8_t>(std::clamp((pixel[ch] * top + add[ch] * under) / alpha + 0.5, 0.0, 255.0));
@@ -1563,7 +1589,8 @@ bool compose(editor_http::client &Client, std::vector<source> const &Sources, ar
 	std::vector<char> holes(count, 0);
 	for (std::size_t i = 0; i < count; ++i)
 		holes[i] = Rgba[i * 4 + 3] < 255;
-	std::vector<float> distance, nearest;
+	std::vector<float> distance;
+	std::vector<float> nearest;
 	if (limit > 0.f)
 		spread(Pixels, Pixels, holes, owner, limit, distance, nearest);
 	for (std::size_t i = 0; i < count; ++i)
@@ -1637,7 +1664,7 @@ bool terrain(editor_http::client &Client, double const West, double const North,
 		sample_heights(native, item, grid, layer);
 		// the differences at the edge of the data there is, where this source has its heights too
 		std::vector<char> seeds(count, 0);
-		std::vector<float> differences(count, 0.f);
+		std::vector differences(count, 0.f);
 		double sum{0.0};
 		std::size_t seen{0};
 		if (any_edge)
@@ -1663,7 +1690,8 @@ bool terrain(editor_http::client &Client, double const West, double const North,
 						for (int dy = -1; dy <= 1; ++dy)
 							for (int dx = -1; dx <= 1; ++dx)
 							{
-								auto const nx{x + dx}, ny{y + dy};
+								auto const nx{x + dx};
+								auto const ny{y + dy};
 								if (nx < 0 || ny < 0 || nx >= Width || ny >= Height)
 									continue;
 								auto const j{static_cast<std::size_t>(ny) * Width + nx};
@@ -1687,20 +1715,21 @@ bool terrain(editor_http::client &Client, double const West, double const North,
 		double shift{item.offset};
 		if (item.automatic)
 		{
-			std::lock_guard<std::mutex> lock{registry.mutex};
+			std::scoped_lock lock{registry.mutex};
 			auto &tally{registry.shifts[item.name]};
 			// a few hundred pixels of one edge count as much as one more edge
 			if (seen > 0)
 			{
 				auto const weight{std::min<double>(1.0, seen / 200.0)};
-				tally.first += weight * sum / seen;
+				tally.first += weight * sum / static_cast<double>(seen);
 				tally.second += weight;
 			}
 			if (tally.second > 0.0)
 				shift = tally.first / tally.second;
 		}
 		// near the edge pulled onto the heights there, further away the shift of the source
-		std::vector<float> distance, carried;
+		std::vector<float> distance;
+		std::vector<float> carried;
 		auto const limit{static_cast<float>(item.blend / Pixel)};
 		if (seen > 0 && limit > 0.f)
 			spread(Width, Height, seeds, differences, limit, distance, carried);

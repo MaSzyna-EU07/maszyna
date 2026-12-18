@@ -43,8 +43,8 @@ decoded_sound decode_sound( std::string const &File ) {
 
 	sf_command(sf, SFC_SET_NORM_FLOAT, nullptr, SF_TRUE);
 
-	std::unique_ptr<float[]> fbuf { new float[si.frames * si.channels] };
-	if (sf_readf_float(sf, fbuf.get(), si.frames) != si.frames) {
+	std::vector<float> fbuf( static_cast<std::size_t>( si.frames * si.channels ) );
+	if (sf_readf_float(sf, fbuf.data(), si.frames) != si.frames) {
 		sf_close(sf);
 		throw std::runtime_error("sound: incomplete file");
 	}
@@ -126,7 +126,7 @@ struct buffer_manager::decoder {
 	std::deque<std::shared_ptr<job>> queue; // files no worker has taken yet
 	std::vector<std::shared_ptr<job>> pending; // files without AL buffer yet, in order of request. main thread only
 	bool stop { false };
-	std::vector<std::thread> workers;
+	std::vector<std::jthread> workers;
 
 	decoder() {
 		auto const count { std::clamp<unsigned int>( std::thread::hardware_concurrency(), 2, 9 ) - 1 };
@@ -136,7 +136,7 @@ struct buffer_manager::decoder {
 	}
 	~decoder() {
 		{
-			std::lock_guard<std::mutex> lock( mutex );
+			std::scoped_lock lock( mutex );
 			stop = true;
 		}
 		queued.notify_all();
@@ -155,7 +155,7 @@ struct buffer_manager::decoder {
 	}
 
 	void work() {
-		std::unique_lock<std::mutex> lock( mutex );
+		std::unique_lock lock( mutex );
 		while( true ) {
 			queued.wait( lock, [ this ]() { return stop || ( false == queue.empty() ); } );
 			if( stop ) {
@@ -173,12 +173,11 @@ struct buffer_manager::decoder {
 
 	// waits until the specified file is decoded. a file no worker has taken yet is decoded right away
 	void wait( std::shared_ptr<job> const &Item ) {
-		std::unique_lock<std::mutex> lock( mutex );
+		std::unique_lock lock( mutex );
 		if( Item->done ) {
 			return;
 		}
-		auto const lookup { std::find( std::begin( queue ), std::end( queue ), Item ) };
-		if( lookup != std::end( queue ) ) {
+		if( auto const lookup { std::ranges::find(queue, Item ) }; lookup != std::end( queue ) ) {
 			queue.erase( lookup );
 			lock.unlock();
 			decode( *Item );
@@ -190,7 +189,7 @@ struct buffer_manager::decoder {
 	}
 
 	bool is_done( job const &Item ) {
-		std::lock_guard<std::mutex> lock( mutex );
+		std::scoped_lock lock( mutex );
 		return Item.done;
 	}
 
@@ -393,8 +392,7 @@ buffer_manager::complete( audio::buffer_handle const Buffer ) const {
 
     auto &pending { m_decoder->pending };
     auto const lookup {
-        std::find_if(
-            std::begin( pending ), std::end( pending ),
+        std::ranges::find_if(pending,
             [ Buffer ]( std::shared_ptr<decoder::job> const &Item ) { return Item->handle == Buffer; } ) };
     if( lookup == std::end( pending ) ) {
         return;
@@ -442,7 +440,7 @@ buffer_manager::emplace( std::string Filename ) {
         item->file = Filename;
         m_decoder->pending.emplace_back( item );
         {
-            std::lock_guard<std::mutex> lock( m_decoder->mutex );
+            std::scoped_lock lock( m_decoder->mutex );
             m_decoder->queue.emplace_back( item );
         }
         m_decoder->queued.notify_one();
@@ -453,7 +451,7 @@ buffer_manager::emplace( std::string Filename ) {
 
     // NOTE: we store mapping without file type extension, to simplify lookups
     erase_extension( Filename );
-    m_buffermappings.emplace(
+    m_buffermappings.try_emplace(
         Filename,
         handle );
 

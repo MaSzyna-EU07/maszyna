@@ -20,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #include "model/TreeGenXModels.h"
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
+#include <format>
 #include "utilities/crashdump_format.h"
 #include "utilities/utilities.h"
 
@@ -127,7 +128,7 @@ TModelsManager::GetModel(std::string const &Name, bool const Dynamic, bool const
     }
 	std::string postfix;
 	if (uid != 0)
-		postfix = "^^" + std::to_string(uid);
+		postfix = std::format("^^{}", uid);
 
 	// see if we have it in the databank
 	auto [banklookupfound, banklookupmodel]{ find_in_databank( filename + postfix ) };

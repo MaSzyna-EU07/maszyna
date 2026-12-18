@@ -61,5 +61,6 @@ private:
 
 	std::vector<search_info> parse_search_query(const std::string &str);
 	bool skin_filter(const skin_set *skin, std::vector<search_info> &info_list);
+	static bool term_found(const skin_set *skin, const search_info &term);
 };
 } // namespace ui

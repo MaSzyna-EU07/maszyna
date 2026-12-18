@@ -39,6 +39,7 @@ http://mozilla.org/MPL/2.0/.
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
 #include <algorithm>
+#include <cmath>
 #include <format>
 #include "editor/editorFormat.hpp"
 #include "editor/editorAlignmentStore.hpp"
@@ -54,6 +55,20 @@ http://mozilla.org/MPL/2.0/.
 #include <sstream>
 #include "application/editormodeselftest.h"
 #include "physics/vehicle.h"
+
+
+namespace
+{
+// the GLFW code of a key the selftest names: CTRL, ESC, DEL, ENTER, F10 or a letter; 0 for any other
+int selftest_key_code(std::string const &Key)
+{
+	if (Key.size() == 1 && Key[0] >= 'A' && Key[0] <= 'Z')
+		return GLFW_KEY_A + (Key[0] - 'A');
+	static std::map<std::string, int, std::less<>> const named{{"CTRL", GLFW_KEY_LEFT_CONTROL}, {"F10", GLFW_KEY_F10}, {"ESC", GLFW_KEY_ESCAPE}, {"DEL", GLFW_KEY_DELETE}, {"ENTER", GLFW_KEY_ENTER}};
+	auto const found{named.find(Key)};
+	return found == named.end() ? 0 : found->second;
+}
+} // namespace
 
 editor_mode::selftest_result editor_mode::selftest_scene(std::string const &command, std::istringstream &words)
 {
@@ -633,6 +648,10 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 		double seconds{0.0};
 		words >> seconds;
 		Timer::set_time(Timer::GetTime() + seconds);
+		// the wind blows on with it, in the steps of a frame (the trees and the grass sway in it)
+		auto const steps{static_cast<int>(std::ceil(seconds * 30.0))};
+		for (int step = 0; step < steps; ++step)
+			simulation::Environment.StepWind(static_cast<float>(seconds / steps));
 		WriteLog(format("SELFTEST simtime %.3f", Timer::GetTime()));
 		return selftest_result::handled;
 	}
@@ -948,8 +967,13 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 			m_input.mouse.button(GLFW_MOUSE_BUTTON_RIGHT, action == "press" ? GLFW_PRESS : GLFW_RELEASE);
 		else
 		{
-			auto const code{key == "CTRL" ? GLFW_KEY_LEFT_CONTROL : key == "F10" ? GLFW_KEY_F10 : key.size() == 1 && key[0] >= 'A' && key[0] <= 'Z' ? GLFW_KEY_A + (key[0] - 'A') : 0};
-			on_key(code, 0, action == "press" ? GLFW_PRESS : GLFW_RELEASE, mods == "ctrl" ? GLFW_MOD_CONTROL : 0);
+			auto const code{selftest_key_code(key)};
+			auto held{0};
+			if (mods == "ctrl")
+				held = GLFW_MOD_CONTROL;
+			else if (mods == "shift")
+				held = GLFW_MOD_SHIFT;
+			on_key(code, 0, action == "press" ? GLFW_PRESS : GLFW_RELEASE, held);
 		}
 		WriteLog(format("SELFTEST key %s %s %s: camera %.2f %.2f %.2f, key S %d, right button %d", key.c_str(), action.c_str(), mods.c_str(), Camera.Pos.x, Camera.Pos.y, Camera.Pos.z, static_cast<int>(input::keys[GLFW_KEY_S]), m_input.mouse.button(GLFW_MOUSE_BUTTON_RIGHT)));
 		return selftest_result::handled;
@@ -1086,6 +1110,14 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 			what = known != records.end() ? format(": %s %s, %zu parts", known->kind.c_str(), switch_store::label(*known).c_str(), known->parts.size()) : ": no record " + name;
 		}
 		WriteLog("SELFTEST undo" + what);
+		return selftest_result::handled;
+	}
+	if (command == "treegenxclassic")
+	{
+		m_treegenx.scope = 1;
+		auto const start{std::chrono::steady_clock::now()};
+		treegenx_convert_classic();
+		WriteLog(std::format("SELFTEST treegenxclassic: {} in {:.2f} s", m_treegenx_status, std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count()));
 		return selftest_result::handled;
 	}
 	if (command == "redo")

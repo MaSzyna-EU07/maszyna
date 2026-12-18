@@ -36,6 +36,7 @@ http://mozilla.org/MPL/2.0/.
 #include <iterator>
 #include <map>
 #include <sstream>
+#include <string_view>
 #include <utility>
 
 namespace
@@ -85,14 +86,14 @@ std::string file_name(std::string const &File)
 	return slash != std::string::npos ? File.substr(slash + 1) : File;
 }
 
-int drive_side(std::string const &Side)
+int drive_side(std::string_view const Side)
 {
 	if (Side == "left")
 		return 0;
 	return Side == "right" ? 1 : -1;
 }
 
-std::optional<std::string> pose_value(std::string const &Role, glm::dvec3 const &Local, editor_track::drive_spot const &Spot)
+std::optional<std::string> pose_value(std::string_view const Role, glm::dvec3 const &Local, editor_track::drive_spot const &Spot)
 {
 	if (Role == "pos.x")
 		return editor_includes::number(Local.x);
@@ -131,6 +132,75 @@ bool nose_file(std::string const &Path)
 	return first == kNoseHeader;
 }
 
+template <typename Families, typename Entry>
+void collectDrive(Families &Drives, Entry const &entry)
+{
+	if (entry.category != "switch drive")
+		return;
+	include_info info;
+	std::string error;
+	if (false == editor_includes::load(entry.file, info, error) || editor_includes::parameter_with_role(info, "track") == 0)
+		return;
+	auto const hand{drive_side(info.switch_hand)};
+	auto const drive{drive_side(info.switch_drive)};
+	if (hand < 0 || drive < 0)
+		return;
+	auto const name{info.name.empty() ? entry.file : info.name};
+	auto family{std::ranges::find_if(Drives, [&](auto const &Family) { return Family.name == name; })};
+	if (family == Drives.end())
+	{
+		Drives.push_back({name, {}});
+		family = std::prev(Drives.end());
+	}
+	family->files[hand * 2 + drive] = entry.file;
+	family->heights[hand * 2 + drive] = info.switch_height;
+	family->preferred |= info.switch_default;
+}
+
+bool noseIncluded(bool included, std::string const &file)
+{
+	for (std::size_t handle = 1; handle <= scene::Layers.size() && false == included; ++handle)
+	{
+		auto name{scene::Layers.layer(static_cast<scene::layer_handle>(handle)).name};
+		std::ranges::replace(name, '\\', '/');
+		included = ToLower(name) == ToLower(file) || ToLower(name).ends_with("/" + ToLower(file));
+	}
+	return included;
+}
+
+void leaveOtherNoseFiles(std::string const &file)
+{
+	// the keys written for this scenery under another name, the file it was copied from, give way to these: with both included
+	// each key would stand twice. their files stay on the disk, for the scenery they were made for
+	for (std::size_t handle = 1; handle <= scene::Layers.size(); ++handle)
+	{
+		auto const layer{static_cast<scene::layer_handle>(handle)};
+		if (false == scene::Layers.listed(layer) || scene::Layers.layer(layer).removed)
+			continue;
+		auto name{scene::Layers.layer(layer).name};
+		std::ranges::replace(name, '\\', '/');
+		auto const lower{ToLower(name)};
+		if (lower == ToLower(file) || lower.ends_with("/" + ToLower(file)) || false == lower.ends_with("_dzioby.scm"))
+			continue;
+		if (nose_file(Global.asCurrentSceneryPath + scene::Layers.layer(layer).name) && scene::Layers.remove(layer))
+			WriteLog("Editor: " + name + " left out of the scenery, the keys by the movable noses are in " + file + " now");
+	}
+}
+
+void writeNoseFile(std::string const &path, std::string const &content)
+{
+	std::string current;
+	{
+		std::ifstream input{path, std::ios_base::binary};
+		current.assign(std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>());
+	}
+	if (current != content)
+	{
+		std::ofstream output{path, std::ios_base::binary | std::ios_base::trunc};
+		output << content;
+	}
+}
+
 } // namespace
 
 bool editor_mode::scan_switch_drives(bool const Wait)
@@ -149,29 +219,10 @@ bool editor_mode::scan_switch_drives(bool const Wait)
 	tool.drives.clear();
 	for (auto const &entry : EditorIncludes.entries())
 	{
-		if (entry.category != "switch drive")
-			continue;
-		include_info info;
-		std::string error;
-		if (false == editor_includes::load(entry.file, info, error) || editor_includes::parameter_with_role(info, "track") == 0)
-			continue;
-		auto const hand{drive_side(info.switch_hand)};
-		auto const drive{drive_side(info.switch_drive)};
-		if (hand < 0 || drive < 0)
-			continue;
-		auto const name{info.name.empty() ? entry.file : info.name};
-		auto family{std::find_if(tool.drives.begin(), tool.drives.end(), [&](switch_tool::drive_family const &Family) { return Family.name == name; })};
-		if (family == tool.drives.end())
-		{
-			tool.drives.push_back({name, {}});
-			family = std::prev(tool.drives.end());
-		}
-		family->files[hand * 2 + drive] = entry.file;
-		family->heights[hand * 2 + drive] = info.switch_height;
-		family->preferred |= info.switch_default;
+		collectDrive(tool.drives, entry);
 	}
-	std::sort(tool.drives.begin(), tool.drives.end(), [](switch_tool::drive_family const &A, switch_tool::drive_family const &B) { return A.name < B.name; });
-	auto const preferred{std::find_if(tool.drives.begin(), tool.drives.end(), [](switch_tool::drive_family const &Family) { return Family.preferred; })};
+	std::ranges::sort(tool.drives, [](switch_tool::drive_family const &A, switch_tool::drive_family const &B) { return A.name < B.name; });
+	auto const preferred{std::ranges::find_if(tool.drives, [](switch_tool::drive_family const &Family) { return Family.preferred; })};
 	auto const kept{std::find_if(tool.drives.begin(), tool.drives.end(), [&](switch_tool::drive_family const &Family) { return chosen.has_value() && Family.name == *chosen; })};
 	if (tool.drives.empty() || none)
 		tool.drive = -1;
@@ -190,7 +241,7 @@ void editor_mode::switch_drive_captured(TTrack const &Track)
 	if (false == found.has_value())
 		return;
 	auto const instance{found->standing.instance};
-	if (std::any_of(m_drive_buffer.begin(), m_drive_buffer.end(), [&](auto const &Entry) { return Entry.first == instance; }))
+	if (std::ranges::any_of(m_drive_buffer, [&](auto const &Entry) { return Entry.first == instance; }))
 		return;
 	m_drive_buffer.emplace_back(instance, scene::Layers.directive(instance));
 }
@@ -300,7 +351,7 @@ std::map<std::string, editor_mode::switch_drive> const &editor_mode::switch_driv
 	auto &kept{m_drives_standing};
 	auto const instances{static_cast<std::size_t>(scene::Layers.instance_count())};
 	if (kept.has_value() && kept->frame == ImGui::GetFrameCount() && kept->revision == tool.drives_revision && kept->instances == instances &&
-	    std::none_of(kept->by_switch.begin(), kept->by_switch.end(), [](auto const &Drive) {
+	    std::ranges::none_of(kept->by_switch, [](auto const &Drive) {
 		    auto const &included{scene::Layers.instance(Drive.second.standing.instance)};
 		    return included.removed || included.dead;
 	    }))
@@ -310,7 +361,7 @@ std::map<std::string, editor_mode::switch_drive> const &editor_mode::switch_driv
 	kept->frame = ImGui::GetFrameCount();
 	kept->revision = tool.drives_revision;
 	kept->instances = instances;
-	for (auto const &standing : standing_templates([&](std::string const &File) { return false == drive_switches(File, variants).empty(); }))
+	for (auto const &standing : standing_templates([this, &variants](std::string const &File) { return false == drive_switches(File, variants).empty(); }))
 	{
 		auto const variant{variants.find(standing.file)};
 		auto const [family, index]{variant != variants.end() ? variant->second : std::pair<int, int>{-1, -1}};
@@ -328,7 +379,7 @@ std::map<std::string, editor_mode::switch_drive> const &editor_mode::switch_driv
 
 std::vector<std::string> const &editor_mode::drive_switches(std::string const &File, std::map<std::string, std::pair<int, int>, std::less<>> const &Variants)
 {
-	static std::vector<std::string> const single{std::string{}};
+	static std::vector const single{std::string{}};
 	if (Variants.contains(File))
 		return single;
 	// a template changed is read again with the next revision of the templates, one which couldn't be read in the next frame
@@ -363,7 +414,7 @@ std::vector<editor_mode::stray_drive> const &editor_mode::stray_drives(bool cons
 		kept.emplace();
 		kept->revision = m_switch.drives_revision;
 		kept->instances = instances;
-		for (auto const &standing : standing_templates([&](std::string const &File) { return false == drive_switches(File, variants).empty(); }))
+		for (auto const &standing : standing_templates([this, &variants](std::string const &File) { return false == drive_switches(File, variants).empty(); }))
 		{
 			stray_drive drive{standing.instance, {}, {}, standing.file, standing.location};
 			for (auto const &suffix : drive_switches(standing.file, variants))
@@ -418,8 +469,7 @@ void editor_mode::render_stray_drives()
 		glm::dvec3 const camera{Global.pCamera.Pos};
 		for (auto const &drive : stray)
 		{
-			auto const label{format("%s  (%s, %.0f m)##%d", drive.name.c_str(), file_name(drive.file).c_str(), glm::length(drive.location - camera), static_cast<int>(drive.instance))};
-			if (ImGui::Selectable(label.c_str(), m_instance == drive.instance))
+			if (auto const label{format("%s  (%s, %.0f m)##%d", drive.name.c_str(), file_name(drive.file).c_str(), glm::length(drive.location - camera), static_cast<int>(drive.instance))}; ImGui::Selectable(label.c_str(), m_instance == drive.instance))
 			{
 				select_include(drive.instance);
 				fly_to(drive.location, glm::normalize(glm::dvec3{-1.0, -0.8, -1.0}), 25.0);
@@ -539,10 +589,10 @@ std::string editor_mode::undescribed_drive(std::vector<TTrack *> const &Switches
 		if (track != nullptr)
 			names.push_back(drive_file(track->name()));
 	auto const variants{drive_variants()};
-	for (auto const &standing : standing_templates([&](std::string const &File) { return false == variants.contains(File) && false == drive_switches(File, variants).empty(); }))
+	for (auto const &standing : standing_templates([this, &variants](std::string const &File) { return false == variants.contains(File) && false == drive_switches(File, variants).empty(); }))
 	{
 		auto const &suffixes{drive_switches(standing.file, variants)};
-		if (std::any_of(suffixes.begin(), suffixes.end(), [&](std::string const &Suffix) { return std::find(names.begin(), names.end(), drive_file(standing.values[0] + Suffix)) != names.end(); }))
+		if (std::ranges::any_of(suffixes, [&](std::string const &Suffix) { return std::ranges::find(names, drive_file(standing.values[0] + Suffix)) != names.end(); }))
 			return file_name(standing.file);
 	}
 	return {};
@@ -559,7 +609,7 @@ void editor_mode::drives_deleted(std::vector<TTrack *> const &Switches)
 			deleted.push_back(drive_file(track->name()));
 	if (deleted.empty())
 		return;
-	auto const named = [&](std::string const &Name) { return std::find(deleted.begin(), deleted.end(), drive_file(Name)) != deleted.end(); };
+	auto const named = [&](std::string const &Name) { return std::ranges::find(deleted, drive_file(Name)) != deleted.end(); };
 	// an older scenery may have two tracks of a name, the name finding the later; the earlier one, left by the deletion of the other,
 	// still has the drive and the ballast, so it's looked for too
 	auto switches{switches_standing()};
@@ -573,11 +623,11 @@ void editor_mode::drives_deleted(std::vector<TTrack *> const &Switches)
 	auto const variants{drive_variants()};
 	// each drive throwing a switch deleted, also one the editor kept beside a drive described for it; the drive of a double switch throws
 	// the others too, so it goes with the last of them
-	for (auto const &standing : standing_templates([&](std::string const &File) { return false == drive_switches(File, variants).empty(); }))
+	for (auto const &standing : standing_templates([this, &variants](std::string const &File) { return false == drive_switches(File, variants).empty(); }))
 	{
 		auto const &suffixes{drive_switches(standing.file, variants)};
-		if (std::any_of(suffixes.begin(), suffixes.end(), [&](std::string const &Suffix) { return named(standing.values[0] + Suffix); }) &&
-		    std::none_of(suffixes.begin(), suffixes.end(), [&](std::string const &Suffix) { return stands(standing.values[0] + Suffix); }))
+		if (std::ranges::any_of(suffixes, [&](std::string const &Suffix) { return named(standing.values[0] + Suffix); }) &&
+		    std::ranges::none_of(suffixes, [&](std::string const &Suffix) { return stands(standing.values[0] + Suffix); }))
 			take_away(standing.instance);
 	}
 	// the sleepers and the ballast laid by a switch, named by it as its drive is: of a double switch by the name its switches have in
@@ -593,8 +643,8 @@ void editor_mode::drives_deleted(std::vector<TTrack *> const &Switches)
 			if (stands(name))
 				continue;
 		}
-		else if (std::none_of(parts.begin(), parts.end(), [&](char const *Part) { return named(name + Part); }) ||
-		         std::any_of(parts.begin(), parts.end(), [&](char const *Part) { return stands(name + Part); }))
+		else if (std::ranges::none_of(parts, [&](char const *Part) { return named(name + Part); }) ||
+		         std::ranges::any_of(parts, [&](char const *Part) { return stands(name + Part); }))
 			continue;
 		auto const [bed, fresh]{beds.try_emplace(standing.file)};
 		if (fresh)
@@ -620,7 +670,7 @@ std::size_t editor_mode::drives_to_blade_tips()
 		}
 	}
 	switch_drives_committed(switches);
-	return static_cast<std::size_t>(std::count_if(before.begin(), before.end(), [](auto const &Before) { return scene::Layers.directive(Before.first) != Before.second; }));
+	return static_cast<std::size_t>(std::ranges::count_if(before, [](auto const &Before) { return scene::Layers.directive(Before.first) != Before.second; }));
 }
 
 bool editor_mode::render_switch_drive_choice()
@@ -680,7 +730,8 @@ bool editor_mode::nose_controls(std::vector<std::string> &Rootstatements)
 			continue;
 		auto const &name{track->name()};
 		// where the inner rails cross, on the gauge line of the main path
-		glm::dvec3 point, across;
+		glm::dvec3 point;
+		glm::dvec3 across;
 		segments[0]->plan_frame(frog.at[0], point, across);
 		auto const nose{point + across * (frog.side[0] * 0.5 * std::abs(track->fTrackWidth))};
 		auto const range{5.0 + track_rails::movable_nose_length(std::tan(frog.angle))};
@@ -693,38 +744,9 @@ bool editor_mode::nose_controls(std::vector<std::string> &Rootstatements)
 	if (noses == 0 && false == exists)
 		return false;
 	auto const content{std::string{kNoseHeader} + "\r\n" + text.str()};
-	std::string current;
-	{
-		std::ifstream input{path, std::ios_base::binary};
-		current.assign(std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>());
-	}
-	if (current != content)
-	{
-		std::ofstream output{path, std::ios_base::binary | std::ios_base::trunc};
-		output << content;
-	}
-	// the keys written for this scenery under another name, the file it was copied from, give way to these: with both included
-	// each key would stand twice. their files stay on the disk, for the scenery they were made for
-	for (std::size_t handle = 1; handle <= scene::Layers.size(); ++handle)
-	{
-		auto const layer{static_cast<scene::layer_handle>(handle)};
-		if (false == scene::Layers.listed(layer) || scene::Layers.layer(layer).removed)
-			continue;
-		auto name{scene::Layers.layer(layer).name};
-		std::replace(name.begin(), name.end(), '\\', '/');
-		auto const lower{ToLower(name)};
-		if (lower == ToLower(file) || lower.ends_with("/" + ToLower(file)) || false == lower.ends_with("_dzioby.scm"))
-			continue;
-		if (nose_file(Global.asCurrentSceneryPath + scene::Layers.layer(layer).name) && scene::Layers.remove(layer))
-			WriteLog("Editor: " + name + " left out of the scenery, the keys by the movable noses are in " + file + " now");
-	}
-	auto included{m_nose_included};
-	for (std::size_t handle = 1; handle <= scene::Layers.size() && false == included; ++handle)
-	{
-		auto name{scene::Layers.layer(static_cast<scene::layer_handle>(handle)).name};
-		std::replace(name.begin(), name.end(), '\\', '/');
-		included = ToLower(name) == ToLower(file) || ToLower(name).ends_with("/" + ToLower(file));
-	}
+	writeNoseFile(path, content);
+	leaveOtherNoseFiles(file);
+	auto const included{noseIncluded(m_nose_included, file)};
 	if (included)
 		return false;
 	Rootstatements.push_back("include " + file + " end");

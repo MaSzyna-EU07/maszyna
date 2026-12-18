@@ -216,8 +216,8 @@ private:
         // nachylenie w punkcie s: ( ciężar linki na odcinku 0..s + wieszaki na 0..s ) / naciąg ; wysokość liczona wstecz od zacisku
         std::vector stations { 0.0, reach };
         for( auto const &load : yloads ) { stations.push_back( load.x ); }
-        std::sort( stations.begin(), stations.end() );
-        stations.erase( std::unique( stations.begin(), stations.end(), closer_than( 1e-9 ) ), stations.end() );
+        std::ranges::sort(stations );
+        stations.erase(std::ranges::unique(stations, closer_than( 1e-9 )).begin(), stations.end());
         std::vector<double> heights( stations.size() );
         heights.back() = junction;
         for( auto index = stations.size() - 1; index > 0; --index ) {

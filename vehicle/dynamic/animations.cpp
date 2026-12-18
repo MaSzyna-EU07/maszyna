@@ -506,6 +506,14 @@ void TDynamicObject::bind_door_animation( TAnim &Animation ) {
 
 void TDynamicObject::UpdatePant(TAnim *pAnim)
 { // animacja pantografu - 4 obracane ramiona, ślizg piąty
+	if (auto &pantograph{*pAnim->fParamPants}; pantograph.clip.has_value() && (mdModel != nullptr))
+	{
+		// shown by the clip of the model, at the height of the strip the arms give
+		auto &clip{*pantograph.clip};
+		auto const share{clip.Share(pantograph.PantWys, pantograph.PantTraction, pantograph.RestHeight())};
+		mdModel->SetClipPose(clip.Clip(), share * mdModel->clips()[clip.Clip()].duration);
+		return;
+	}
 	float a;
 	float b;
 	float c;
@@ -649,11 +657,11 @@ TDynamicObject::set_cab_lights( int const Cab, float const Level ) {
 void TDynamicObject::on_season_update()
 {
     if (sm_winter_variant != nullptr) // pokazujemy wariant zimowy
-        sm_winter_variant->SetVisibilityLevel(Global.Season == "winter:" ? 1 : 0, true, false);
+        sm_winter_variant->SetVisibilityLevel(Global.SeasonShown() == "winter:" ? 1 : 0, true, false);
     if (sm_spring_variant != nullptr) // pokazujemy wariant wiosenny
-        sm_spring_variant->SetVisibilityLevel(Global.Season == "spring:" ? 1 : 0, true, false);
+        sm_spring_variant->SetVisibilityLevel(Global.SeasonShown() == "spring:" ? 1 : 0, true, false);
     if (sm_summer_variant != nullptr) // pokazujemy wariant letni
-        sm_summer_variant->SetVisibilityLevel(Global.Season == "summer:" ? 1 : 0, true, false);
+        sm_summer_variant->SetVisibilityLevel(Global.SeasonShown() == "summer:" ? 1 : 0, true, false);
     if (sm_autumn_variant != nullptr) // pokazujemy wariant jesienny
-        sm_autumn_variant->SetVisibilityLevel(Global.Season == "autumn:" ? 1 : 0, true, false);
+        sm_autumn_variant->SetVisibilityLevel(Global.SeasonShown() == "autumn:" ? 1 : 0, true, false);
 }

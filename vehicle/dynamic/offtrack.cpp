@@ -192,7 +192,8 @@ derail_motion::end_point end_point_of( TDynamicObject const &Vehicle, VehicleEnd
     return derail_motion::end_point {
         middle + glm::dvec3 { 0.0, derail_motion::buffer_height, 0.0 } + axis * ( facing * 0.5 * Vehicle.physics->Dim.L ),
         axis * facing,
-        motion.active() ? motion.tipping() : 0.0 };
+        motion.active() ? motion.tipping() : 0.0,
+        Vehicle.physics->Couplers[ End ].crush };
 }
 
 // the push of the buffers on the end of the vehicle [N], negative the pull of its coupling

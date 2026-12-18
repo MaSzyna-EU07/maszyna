@@ -47,7 +47,7 @@ void clip::open(std::string const &Path)
 		decode(*frames, Path);
 		frames->done = true;
 	});
-	m_loaders.push_back(loader{frames, std::move(thread)});
+	m_loaders.emplace_back(frames, std::move(thread));
 }
 
 void clip::decode(frames &Frames, std::string const &Path)

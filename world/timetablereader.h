@@ -11,8 +11,10 @@ http://mozilla.org/MPL/2.0/.
 
 #include <array>
 #include <istream>
+#include <memory>
 #include <string>
 
+#include "world/timetablecard.h"
 #include "world/timetableflags.h"
 
 // the reader of the timetable files (<train>.txt next to the scenery), without the parts of the engine the timetable
@@ -60,6 +62,7 @@ struct timetable_data {
 	timetable::service_flags Flags; // of the whole train, the row "Flagi" of the header
 	int StationCount{0}; // stations 1..StationCount, entry 0 is the technical one
 	std::array<TMTableEntry, MaxTTableSize + 1> TimeTable;
+	std::shared_ptr<timetable::Card const> card; // the drawing of the timetable, of one read from a json file
 };
 
 // conversion errors of read_timetable, besides the ones it always had (-4: no station row where expected, -5: no
@@ -69,5 +72,8 @@ int const timetable_too_long{-10}; // more stations than MaxTTableSize (the read
 
 // reads the timetable from Input into Data. returns the conversion error, 0 when read
 int read_timetable(std::istream &Input, timetable_data &Data);
+
+// sets the radio channel of a station, of the channels its station ware lists. Activechannel is the one used before it
+void read_radio_channel(TMTableEntry &Record, int &Activechannel);
 
 } // namespace Mtable

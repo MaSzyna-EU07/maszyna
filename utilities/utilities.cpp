@@ -942,7 +942,7 @@ std::string cased_name(std::string const &Folder, std::string const &Name)
 
 // keeps the folder by the name it's given with as Name, or as missing since the time given when Name is empty, and puts Name into
 // Cased; false when it's missing
-bool keep_cased_path(std::string const &Folder, std::string const &Name, std::chrono::steady_clock::time_point const Now, std::string &Cased)
+bool keep_cased_path(std::string const &Folder, std::string_view const Name, std::chrono::steady_clock::time_point const Now, std::string &Cased)
 {
 	auto &path{cased_paths[Folder]};
 	path.name = Name;
@@ -973,8 +973,7 @@ bool cased_folder_path(std::string const &Folder, std::string &Cased)
 		if (now - found->second.checked < std::chrono::seconds{1})
 			return false;
 	}
-	std::error_code error;
-	if (std::filesystem::is_directory(Folder, error))
+	if (std::error_code error; std::filesystem::is_directory(Folder, error))
 	{
 		// named as it is on the disk
 		return keep_cased_path(Folder, Folder, now, Cased);
@@ -1022,7 +1021,7 @@ std::string file_cased(std::filesystem::path const &Filename, [[maybe_unused]] b
 #else
 	// the folder, then the file in it: the folders can be named in another case as well as the file
 	auto text{Filename.string()};
-	std::replace(text.begin(), text.end(), '\\', '/');
+	std::ranges::replace(text, '\\', '/');
 	std::string folder{(false == text.empty()) && (text.front() == '/') ? "/" : ""};
 	std::string file;
 	for (std::size_t start{0}; start < text.size();)
@@ -1210,11 +1209,10 @@ bool erase_extension(std::string &Filename)
 
 	auto const extensionpos{Filename.rfind('.')};
 	auto const folderend{Filename.find_last_of("/\\")};
-	auto const namestart{folderend == std::string::npos ? 0 : folderend + 1};
 
 	// no dot, a dot in the name of a folder (ep07.v2/skin), a dot the name starts with (.hidden) and the dots of the
 	// folder above (..) aren't an extension
-	if (extensionpos == std::string::npos || extensionpos <= namestart || extensionpos == Filename.rfind("..") + 1)
+	if (auto const namestart{folderend == std::string::npos ? 0 : folderend + 1}; extensionpos == std::string::npos || extensionpos <= namestart || extensionpos == Filename.rfind("..") + 1)
 	{
 		return false;
 	}

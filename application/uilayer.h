@@ -137,6 +137,9 @@ public:
 	static ImFont *font_default;
 	static ImFont *font_mono;
 	static ImFont *font_loading;
+	// the serif fonts of the timetable card, none without their files
+	static ImFont *font_card;
+	static ImFont *font_card_bold;
 	// bigger and bold, for headings like the fields of work of the editor; nullptr if the font isn't there
 	static ImFont *font_bold;
 

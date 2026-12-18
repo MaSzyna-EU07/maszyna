@@ -128,6 +128,7 @@ TEST_CASE("cntrl: ScndCtrlResistiveLock keeps the field shunting off at zero and
 			CHECK(locked->ScndCtrlPos() == 0);
 			// and the master controller goes on down to zero, nothing left locked
 			while (locked->MainCtrlPos() > 0 && locked->DecMainCtrl(1)) {
+				// the loop condition does the stepping
 			}
 			CHECK(locked->MainCtrlPos() == 0);
 		}

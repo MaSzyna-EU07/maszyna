@@ -46,7 +46,7 @@ struct next_track
 	bool start{true}; // run onto at its start, along its path
 };
 
-next_track next_of(TTrack &Track, glm::dvec3 const &Exit)
+next_track next_of(TTrack const &Track, glm::dvec3 const &Exit)
 {
 	next_track next;
 	for (auto const &connection : editor_track::connected_points(Track, Exit))
@@ -65,12 +65,51 @@ next_track next_of(TTrack &Track, glm::dvec3 const &Exit)
 	return next;
 }
 
+// where a walk collects the points of the axis
+struct walk_output
+{
+	std::vector<glm::dvec3> &points;
+	std::vector<double> &along;
+	std::vector<std::pair<TTrack *, int>> &paths;
+	std::vector<double> *cant;
+};
+
+// the raise of one rail over the other from the roll of the path at the parameter T, as the gauge of the editor takes it: a roll
+// above 0 lowers the left rail of the path, the cars lean to the left of it; turned to the way it's walked
+double cant_at(TTrack &Track, int const Path, double const T, bool const Forward)
+{
+	auto const &rolls{Track.m_paths[Path].rolls};
+	auto const roll{static_cast<double>(rolls[0]) + static_cast<double>(rolls[1] - rolls[0]) * T};
+	return 1.5 * std::sin(glm::radians(roll)) * (Forward ? 1.0 : -1.0);
+}
+
+// the points of a path from the parameter From to its end the walk goes, Length grows by the distance covered
+void walk_path(TTrack &Track, int const Path, double const From, bool const Forward, walk_output &Out, double &Length)
+{
+	bezier const curve{Track.m_paths[Path]};
+	auto const span{Forward ? 1.0 - From : From};
+	auto const count{std::clamp(static_cast<int>(curve.plan_length() * span), 2, 400)};
+	for (int k = Out.points.empty() ? 0 : 1; k <= count; ++k)
+	{
+		auto const t{Forward ? From + span * k / count : From - span * k / count};
+		auto const point{curve.point(t)};
+		if (false == Out.points.empty())
+			Length += plan_distance(Out.points.back(), point);
+		Out.points.push_back(point);
+		Out.along.push_back(Length);
+		Out.paths.emplace_back(&Track, Path);
+		if (Out.cant != nullptr)
+			Out.cant->push_back(cant_at(Track, Path, t, Forward));
+	}
+}
+
 // the axis from the parameter From of a path on, the way a train runs, for Limit m: each point with the distance to it and the
 // path it lies on. Enter is told of each track run onto, with the distance to the end of it run onto; it stops the walk
 // returning false
 void walk(TTrack &Track, int const Path, double const From, bool const Forward, double const Limit, std::vector<glm::dvec3> &Points, std::vector<double> &Along, std::vector<std::pair<TTrack *, int>> &Paths,
           std::function<bool(TTrack &, int, bool, double)> const &Enter, std::vector<double> *Cant = nullptr)
 {
+	walk_output out{Points, Along, Paths, Cant};
 	auto *track{&Track};
 	auto path{Path};
 	auto forward{Forward};
@@ -78,27 +117,7 @@ void walk(TTrack &Track, int const Path, double const From, bool const Forward, 
 	double length{0.0};
 	for (int guard = 0; guard < 128 && track != nullptr && length < Limit; ++guard)
 	{
-		bezier const curve{track->m_paths[path]};
-		auto const span{forward ? 1.0 - from : from};
-		auto const count{std::clamp(static_cast<int>(curve.plan_length() * span), 2, 400)};
-		for (int k = Points.empty() ? 0 : 1; k <= count; ++k)
-		{
-			auto const t{forward ? from + span * k / count : from - span * k / count};
-			auto const point{curve.point(t)};
-			if (false == Points.empty())
-				length += plan_distance(Points.back(), point);
-			Points.push_back(point);
-			Along.push_back(length);
-			Paths.emplace_back(track, path);
-			// the raise of one rail over the other from the roll of the path there, as the gauge of the editor takes it: a roll
-			// above 0 lowers the left rail of the path, the cars lean to the left of it; turned to the way it's walked
-			if (Cant != nullptr)
-			{
-				auto const &rolls{track->m_paths[path].rolls};
-				auto const roll{static_cast<double>(rolls[0]) + static_cast<double>(rolls[1] - rolls[0]) * t};
-				Cant->push_back(1.5 * std::sin(glm::radians(roll)) * (forward ? 1.0 : -1.0));
-			}
-		}
+		walk_path(*track, path, from, forward, out, length);
 		auto const next{next_of(*track, Points.back())};
 		if (next.track == nullptr || (Enter && false == Enter(*next.track, next.path, next.start, length)))
 			return;
@@ -198,7 +217,7 @@ glm::dvec3 danger::at(double const Distance, std::pair<TTrack *, int> &Path) con
 {
 	if (line.empty())
 		return glm::dvec3{0.0};
-	auto const found{std::lower_bound(along.begin(), along.end(), Distance)};
+	auto const found{std::ranges::lower_bound(along, Distance)};
 	if (found == along.begin())
 	{
 		Path = paths.front();

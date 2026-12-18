@@ -110,17 +110,16 @@ void skin_cache::flush(unsigned int const Frame)
 	// a chunk made or emptied makes the buffers of the bank anew from the vertices the cpu holds: what the gpu wrote over them is gone
 	if (remade)
 	{
-		for (auto &entry : m_entries)
+		for (auto &[key, cached] : m_entries)
 		{
-			if (entry.second.gpu && entry.second.posed)
+			if (cached.gpu && cached.posed)
 			{
-				entry.second.pending = true;
+				cached.pending = true;
 			}
 		}
 	}
-	for (auto &entry : m_entries)
+	for (auto &[key, cached] : m_entries)
 	{
-		auto &cached{entry.second};
 		if (cached.pending)
 		{
 			cached.pending = false;
@@ -143,7 +142,7 @@ void skin_cache::make(entry &Cached)
 	Cached.handle = indices.empty() ? GfxRenderer->Insert(vertices, userdata, m_bank, Cached.type) : GfxRenderer->Insert(indices, vertices, userdata, m_bank, Cached.type);
 }
 
-void skin_cache::move(entry &Cached)
+void skin_cache::move(entry &Cached) const
 {
 	Cached.gpu = Global.gfx_skinning_gpu && GfxRenderer->Skin_Geometry(Cached.handle, Cached.source, Cached.palette);
 	if (Cached.gpu)

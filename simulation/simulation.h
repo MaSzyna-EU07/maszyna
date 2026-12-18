@@ -129,7 +129,9 @@ private:
     state_serializer m_serializer;
     std::vector<std::string> m_queuedtrainsets; // definitions of the trainsets to be placed at the next update
     struct {
-        std::shared_ptr<TMemCell> weather, time, date;
+        std::shared_ptr<TMemCell> weather;
+        std::shared_ptr<TMemCell> time;
+        std::shared_ptr<TMemCell> date;
         // the weather report last written to __simulation.metar, to tell when something else changed it
         std::string metar;
     } m_scriptinginterface;

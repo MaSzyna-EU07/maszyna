@@ -1,5 +1,7 @@
 #pragma once
 
+#include <algorithm>
+
 #include "input/driverkeyboardinput.h"
 #include "application/uilayer.h"
 #include "scenery_scanner.h"
@@ -20,20 +22,20 @@ class dynamic_edit_popup : public popup
 		if (str.size() > array.size() - 1)
 			str.resize(array.size() - 1);
 
-		std::copy(str.begin(), str.end(), array.data());
+		std::ranges::copy(str, array.data());
 		array[str.size()] = 0;
 	}
 
   public:
 	dynamic_edit_popup(ui_panel &panel, dynamic_desc &dynamic);
 
-	virtual void render_content() override;
+	void render_content() override;
 };
 
 class scenerylist_panel : public ui_panel
 {
   public:
-	scenerylist_panel(scenery_scanner &scanner);
+	explicit scenerylist_panel(scenery_scanner &scanner);
 
 	void render_contents() override;
 	bool on_key(int key, int action);

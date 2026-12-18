@@ -53,7 +53,8 @@ struct record
 	// line between them, with ramps of ramp m on both sides
 	double lift{0.0};
 	double lift_end{0.0};
-	glm::dvec3 lift_from{0.0}, lift_to{0.0};
+	glm::dvec3 lift_from{0.0};
+	glm::dvec3 lift_to{0.0};
 	double ramp{0.0};
 	bool lifted() const { return std::abs(lift) > 0.002 || std::abs(lift_end) > 0.002; }
 };

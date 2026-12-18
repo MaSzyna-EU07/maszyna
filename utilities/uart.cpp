@@ -11,6 +11,8 @@
 #include "application/application.h"
 #include "physics/vehicle.h"
 
+#include <format>
+
 const char* const uart_baudrates_list[] = {
     "300",
     "1200",
@@ -188,6 +190,48 @@ uart_input::~uart_input()
 
 namespace fs = std::filesystem;
 
+// takes the binding of an input pin from its line, if the line holds one, and puts it on the list
+void
+uart_input::add_binding( cParser &Entry, std::unordered_map<std::string, user_command> const &Commands, std::unordered_map<std::string, input_type_t> const &Types ) {
+
+    if( false == Entry.getTokens( 2, true, "\n\r\t " ) ) { return; }
+
+    std::size_t bindingpin {};
+    std::string bindingtypename {};
+    Entry
+        >> bindingpin
+        >> bindingtypename;
+
+    auto const typelookup = Types.find( bindingtypename );
+    if( typelookup == Types.end() ) {
+
+        WriteLog( std::format("Uart binding for input pin {} specified unknown control type, \"{}\"", bindingpin, bindingtypename) );
+        return;
+    }
+
+    auto const bindingtype { typelookup->second };
+    std::array<user_command, 2> bindingcommands { user_command::none, user_command::none };
+    auto const commandcount { ( bindingtype == input_type_t::toggle ? 2 : 1 ) };
+    for( int commandidx = 0; commandidx < commandcount; ++commandidx ) {
+        // grab command(s) associated with the input pin
+        auto const bindingcommandname { Entry.getToken<std::string>() };
+        if( true == bindingcommandname.empty() ) {
+            // no tokens left, may as well complain then call it a day
+            WriteLog( std::format("Uart binding for input pin {} didn't specify associated command(s)", bindingpin) );
+            break;
+        }
+        auto const commandlookup = Commands.find( bindingcommandname );
+        if( commandlookup == Commands.end() ) {
+            WriteLog( std::format("Uart binding for input pin {} specified unknown command, \"{}\"", bindingpin, bindingcommandname) );
+        }
+        else {
+            bindingcommands[ commandidx ] = commandlookup->second;
+        }
+    }
+    // push the binding on the list
+    m_inputbindings.emplace_back( bindingpin, bindingtype, bindingcommands[ 0 ], bindingcommands[ 1 ] );
+}
+
 bool
 uart_input::recall_bindings() {
 
@@ -223,44 +267,7 @@ uart_input::recall_bindings() {
         bindingparser >> bindingentry;
         cParser entryparser( bindingentry );
 
-        if( true == entryparser.getTokens( 2, true, "\n\r\t " ) ) {
-
-            std::size_t bindingpin {};
-            std::string bindingtypename {};
-            entryparser
-                >> bindingpin
-                >> bindingtypename;
-
-            auto const typelookup = nametotypemap.find( bindingtypename );
-            if( typelookup == nametotypemap.end() ) {
-
-                WriteLog( "Uart binding for input pin " + std::to_string( bindingpin ) + " specified unknown control type, \"" + bindingtypename + "\"" );
-            }
-            else {
-
-                auto const bindingtype { typelookup->second };
-                std::array<user_command, 2> bindingcommands { user_command::none, user_command::none };
-                auto const commandcount { ( bindingtype == input_type_t::toggle ? 2 : 1 ) };
-                for( int commandidx = 0; commandidx < commandcount; ++commandidx ) {
-                    // grab command(s) associated with the input pin
-                    auto const bindingcommandname { entryparser.getToken<std::string>() };
-                    if( true == bindingcommandname.empty() ) {
-                        // no tokens left, may as well complain then call it a day
-                        WriteLog( "Uart binding for input pin " + std::to_string( bindingpin ) + " didn't specify associated command(s)" );
-                        break;
-                    }
-                    auto const commandlookup = nametocommandmap.find( bindingcommandname );
-                    if( commandlookup == nametocommandmap.end() ) {
-                        WriteLog( "Uart binding for input pin " + std::to_string( bindingpin ) + " specified unknown command, \"" + bindingcommandname + "\"" );
-                    }
-                    else {
-                        bindingcommands[ commandidx ] = commandlookup->second;
-                    }
-                }
-                // push the binding on the list
-                m_inputbindings.emplace_back( bindingpin, bindingtype, bindingcommands[ 0 ], bindingcommands[ 1 ] );
-            }
-        }
+        add_binding( entryparser, nametocommandmap, nametotypemap );
     }
 
     return true;
@@ -360,7 +367,7 @@ void uart_input::poll()
 			unsigned char sc = 0;
 			while ((ret = sp_blocking_read(port, &sc, 1, 10)) >= 0) {
 				if (conf.debug)
-					WriteLog("uart: read byte: " + std::to_string((int)sc));
+					WriteLog(std::format("uart: read byte: {}", (int)sc));
 				if (sc == 0xEF)
 					sync_cnt++;
 				else {
@@ -396,11 +403,10 @@ void uart_input::poll()
 
 		if (conf.debug)
 		{
-			char buf[buffer.size() * 3 + 1];
-			size_t pos = 0;
+			std::string text;
 			for (uint8_t b : buffer)
-				pos += snprintf(&buf[pos], sizeof(buf) - pos, "%02X ", b);
-			WriteLog("uart: rx: " + std::string(buf));
+				text += std::format("{:02X} ", b);
+			WriteLog("uart: rx: " + text);
 		}
 
 		data_pending = false;
@@ -542,7 +548,7 @@ void uart_input::poll()
 	    auto current1 = (uint16_t)std::min(conf.currentuart, trainstate.hv_current[0] / conf.currentmax * conf.currentuart);
 	    auto current2 = (uint16_t)std::min(conf.currentuart, trainstate.hv_current[1] / conf.currentmax * conf.currentuart);
 	    auto current3 = (uint16_t)std::min(conf.currentuart, trainstate.hv_current[2] / conf.currentmax * conf.currentuart);
-	    uint32_t odometer = static_cast<uint32_t>(trainstate.distance * 10000.0);
+	    auto odometer = static_cast<uint32_t>(trainstate.distance * 10000.0);
         auto lv_voltage = (uint16_t)std::min( conf.lvuart, trainstate.lv_voltage / conf.lvmax * conf.lvuart );
         if( trainstate.cab > 0 ) {
             // NOTE: moving from a cab to engine room doesn't change cab indicator
@@ -630,12 +636,10 @@ void uart_input::poll()
 
 		if (conf.debug)
 		{
-			char buf[buffer.size() * 3 + 1];
-            buf[ buffer.size() * 3 ] = 0;
-			size_t pos = 0;
+			std::string text;
 			for (uint8_t b : buffer)
-				pos += snprintf(&buf[pos], sizeof(buf) - pos, "%02X ", b);
-			WriteLog("uart: tx: " + std::string(buf));
+				text += std::format("{:02X} ", b);
+			WriteLog("uart: tx: " + text);
 		}
 
 	    ret = sp_blocking_write(port, (void*)buffer.data(), buffer.size(), 0);

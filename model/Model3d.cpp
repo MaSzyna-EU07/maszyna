@@ -1682,6 +1682,22 @@ void TModel3d::AddTo(TSubModel *tmp, TSubModel *SubModel)
 	state_changed();
 };
 
+void TModel3d::SetClipPose(std::size_t const Clip, float const Time)
+{
+	if ((Clip >= m_clips.size()) || (Root == nullptr))
+	{
+		return;
+	}
+	// the nodes of a model made from a binary file lie in one table, in the order of the nodes of the file
+	for (auto const &node : m_clips[Clip].nodes)
+	{
+		if ((node.node >= 0) && (node.node < iSubModelsCount))
+		{
+			Root[node.node].SetClipTransform(animation::local_transform(m_clips[Clip], node, Time));
+		}
+	}
+}
+
 TSubModel *TModel3d::GetFromName(std::string const &Name) const
 { // wyszukanie submodelu po nazwie
 	if (Name.empty())
@@ -1906,17 +1922,18 @@ void mark_two_sided(TSubModel *Root, std::string_view const Model)
 		submodel->m_twosided = trees::two_sided_submodel(Model, submodel->pName);
 }
 
-// the square of the distance the submodels of a model drawn from 0 end at, the nearest of them: where the nearest level of detail of
-// a tree of TreeGenX ends (treeexport.cpp writes each level as submodels of their own at the top of the model). 0 without one
+// the square of the distance the submodels of a model drawn from 0 end at, the farthest of them: where the nearest level of detail
+// of a tree of TreeGenX ends (treeexport.cpp writes each level as submodels of their own at the top of the model), past the leaves
+// of that level drawn near by in their outline (treegenx.detail), which end before it. 0 without one
 float nearest_level_end(TSubModel const *Root)
 {
-	auto result{std::numeric_limits<float>::max()};
+	auto result{0.f};
 	for (auto const *submodel{Root}; submodel != nullptr; submodel = submodel->Next)
 	{
-		if ((submodel->fSquareMinDist <= 0.f) && (submodel->fSquareMaxDist > 0.f))
-			result = std::min(result, submodel->fSquareMaxDist);
+		if ((submodel->fSquareMinDist <= 0.f) && (submodel->fSquareMaxDist < std::numeric_limits<float>::max()))
+			result = std::max(result, submodel->fSquareMaxDist);
 	}
-	return (result < std::numeric_limits<float>::max() ? result : 0.f);
+	return result;
 }
 } // namespace
 

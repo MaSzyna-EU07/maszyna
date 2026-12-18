@@ -222,6 +222,9 @@ set(SOURCES
 "vehicle/cab/update.cpp"
 "world/TrkFoll.cpp"
 "world/deer.cpp"
+"world/animals.cpp"
+"world/sparrows.cpp"
+"world/ravens.cpp"
 "vehicle/AirCoupler.cpp"
 "model/AnimModel.cpp"
 # the parts of a model the editor shows moving
@@ -311,6 +314,7 @@ set(SOURCES
 "input/command.cpp"
 "input/commanddescriptions.cpp"
 "input/keyboardinput.cpp"
+"input/languageguard.cpp"
 "input/gamepadinput.cpp"
 "input/drivermouseinput.cpp"
 "utilities/translation.cpp"
@@ -351,6 +355,7 @@ set(SOURCES
 "application/consistviews.cpp"
 "application/driveruilayer.cpp"
 "application/driveruipanels.cpp"
+"application/timetablecardview.cpp"
 "input/editorkeyboardinput.cpp"
 "editor/editorSettings.cpp"
 "editor/editorModelSets.cpp"
@@ -370,6 +375,10 @@ set(SOURCES
 "editor/editorRoadGrade.cpp"
 "editor/editorRoadLayout.cpp"
 "editor/editorAlignment.cpp"
+"editor/editorCrossing.cpp"
+"editor/editorStructure.cpp"
+"editor/editorRailData.cpp"
+"editor/editorRailDesign.cpp"
 "editor/editorTrackShape.cpp"
 "editor/editorGroundFollow.cpp"
 "editor/editorAlignmentStore.cpp"
@@ -382,6 +391,7 @@ set(SOURCES
 "editor/editorSwitchDesign.cpp"
 "editor/editorConnections.cpp"
 "application/editormodeconnection.cpp"
+"application/editormoderails.cpp"
 "application/editormodeconnectioncurve.cpp"
 "application/editormodedigitize.cpp"
 "editor/editorSpeed.cpp"
@@ -389,6 +399,7 @@ set(SOURCES
 "editor/editorGauge.cpp"
 "editor/editorInfra.cpp"
 "editor/editorTerrainStreamer.cpp"
+"editor/editorTerrainStreamerCells.cpp"
 "editor/editorScatter.cpp"
 "editor/editorTrackBed.cpp"
 "editor/editorOrthophoto.cpp"
@@ -403,6 +414,7 @@ set(SOURCES
 "application/editormode.cpp"
 "application/editorshortcuts.cpp"
 "application/editorsourcecompile.cpp"
+"application/selfprocess.cpp"
 "application/editormodecommands.cpp"
 "application/editorcommandmenu.cpp"
 "application/editormodetrack.cpp"
@@ -424,6 +436,7 @@ set(SOURCES
 "application/editormodetrackprops.cpp"
 "application/editormoderoad.cpp"
 "application/editormoderoadprofile.cpp"
+"application/editormoderoadstructures.cpp"
 "application/editormodegoto.cpp"
 "application/editormodeprofile.cpp"
 "application/editormodetextures.cpp"
@@ -452,6 +465,8 @@ set(SOURCES
 "application/editormodetreegenx.cpp"
 "application/editormodesignal.cpp"
 "application/editormodecatenary.cpp"
+"application/editormodepower.cpp"
+"application/editorpowerwizard.cpp"
 "application/editormodesweep.cpp"
 "application/editormodeturntable.cpp"
 "application/editormodeselftest.cpp"
@@ -666,6 +681,12 @@ if (WITH_OPENGL_MODERN)
             "rendering/opengl46/opengl46backend.cpp"
             "rendering/opengl46/opengl46renderer.cpp")
 		set(DEFINITIONS ${DEFINITIONS} "WITH_OPENGL_MODERN")
+endif()
+
+# the main window on macOS (application/macoswindow.h): the system's full screen and the scale of its layers, whichever renderer draws
+if (APPLE)
+	set(SOURCES ${SOURCES} "application/macoswindow.mm")
+	set_source_files_properties("application/macoswindow.mm" PROPERTIES LANGUAGE CXX COMPILE_OPTIONS "-xobjective-c++;-fobjc-arc" SKIP_PRECOMPILE_HEADERS ON)
 endif()
 
 if (WITH_VULKAN)
@@ -1072,6 +1093,7 @@ set(CORE_SOURCES
 "vehicle/cameraviews.cpp"
 "vehicle/linebreaker.cpp"
 "vehicle/pantographarms.cpp"
+"vehicle/pantographclip.cpp"
 "vehicle/smoke.cpp"
 "vehicle/snowwake.cpp"
 "vehicle/genset.cpp"
@@ -1081,6 +1103,8 @@ set(CORE_SOURCES
 "vehicle/timetableservice.cpp"
 "world/timetableflags.cpp"
 "world/timetablereader.cpp"
+"world/timetablejson.cpp"
+"world/timetablecard.cpp"
 "world/stationnames.cpp"
 # the catalogue, the poles and the spans of the power lines of the editor, which the unit tests check against the catalogues
 "world/powerline_catalog.cpp"
@@ -1089,6 +1113,7 @@ set(CORE_SOURCES
 "world/powerline_reader.cpp"
 "world/powerline_line.cpp"
 "world/powerline_model.cpp"
+"world/powerline_fit.cpp"
 "world/powerline_poleentry.cpp"
 "world/eventconditions.cpp"
 "world/TrackPointDefinition.cpp"
@@ -1138,6 +1163,7 @@ set(CORE_SOURCES
 "model/t3dwriter.cpp"
 # the skin the editor gives a model it puts in by itself, which takes one from the scenery
 "model/defaultskin.cpp"
+"model/e3dtext.cpp"
 "${DEPS_DIR}/zstd/zstd.c"
 # the codecs of the vertex and index streams of EU07M
 "${DEPS_DIR}/meshoptimizer/src/vertexcodec.cpp"
@@ -1231,6 +1257,11 @@ if (${CMAKE_CXX_COMPILER_ID} STREQUAL MSVC)
 	# /wd5033: disable because it is all over Python headers
 	# the sources are UTF-8, and so are the texts the game shows: without it the literals of the files with a BOM came out in the code page of the build machine
 	target_compile_options(eu07_settings INTERFACE /utf-8 /wd4996 /wd4244 /wd5033)
+	# Increase number of sections in the .obj file to avoid:
+	# error C1128: number of sections exceeded object file format limit
+	set_source_files_properties("application/editormode.cpp"
+	  PROPERTIES COMPILE_OPTIONS /bigobj
+	)
 	set_target_properties(${PROJECT_NAME} PROPERTIES LINK_FLAGS "/LARGEADDRESSAWARE")
 endif()
 

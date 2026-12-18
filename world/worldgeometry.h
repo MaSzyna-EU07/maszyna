@@ -135,7 +135,7 @@ private:
 // before the view of their thread, so on the plane they cost a plain load and no call
 class view_gate {
 public:
-	static bool open() { return s_open.load(std::memory_order_relaxed); }
+	static bool open() { return s_open.load(); }
 
 private:
 	friend void set_current_body(body const &Body);

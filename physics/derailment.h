@@ -170,7 +170,14 @@ struct wheel_forces {
 	double y{0.0}; // lateral force of the flanging wheel [N]
 	double q{0.0}; // its vertical force [N]
 	// a wheel lifted off the rail with a force on it is past any limit; no force at all (a vehicle without a mass) none
-	double ratio() const { return q > 0.0 ? y / q : (y > 0.0 ? 1e9 : 0.0); }
+	double ratio() const
+	{
+		if (q > 0.0)
+		{
+			return y / q;
+		}
+		return y > 0.0 ? 1e9 : 0.0;
+	}
 };
 // the forces of the flanging wheel of the leading axle, at the speed [m/s]
 wheel_forces flange_forces(vehicle_state const &Vehicle, track_state const &Track, double Velocity);

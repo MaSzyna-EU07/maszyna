@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <array>
 #include <format>
+#include <memory>
 
 #include "physics/components/fizvalues.h"
 #include "utilities/Logs.h"
@@ -79,7 +80,7 @@ constexpr std::string_view fieldRheostatEnd{"END-FRH"};
 ValueSection const *findValueSection(std::string const &line)
 {
 	auto const found{std::ranges::find_if(valueSections, [&line](ValueSection const &entry) { return line.starts_with(entry.title); })};
-	return found == valueSections.end() ? nullptr : &*found;
+	return found == valueSections.end() ? nullptr : std::to_address(found);
 }
 
 // the two latches of the relays of the field shunting as one number: 1 no stage gone out yet, 2 a stage held out by the
@@ -138,7 +139,7 @@ void physics::st43::ReadMainGenerator(CompoundGenerator &generator, std::string 
 	ReadNotNegative(config.heatResistance, "HeatRes", line);
 }
 
-bool physics::st43::MainCircuit::Decides(std::string const &line)
+bool physics::st43::MainCircuit::Decides(std::string_view const line)
 {
 	return line.starts_with(mainGeneratorTitle);
 }
@@ -185,7 +186,7 @@ void physics::st43::MainCircuit::ReadSection(std::string const &line)
 	}
 }
 
-bool physics::st43::MainCircuit::EndsList(std::string const &line)
+bool physics::st43::MainCircuit::EndsList(std::string_view const line)
 {
 	return line.starts_with(fieldRheostatEnd) || EndsLoadSchedule(line);
 }

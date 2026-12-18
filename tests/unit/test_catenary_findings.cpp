@@ -119,6 +119,117 @@ TEST_CASE("catenary tensioner: two messenger wires of a fixed anchor are as far 
 	CHECK(std::abs(result.contact_ends[0][1] - result.contact_ends[1][1]) == doctest::Approx(0.09));
 }
 
+TEST_CASE("catenary tensioner: a row of a table with a wrong number of values is reported and left out") {
+	catenary::tensioner_catalog catalog;
+	std::vector<std::string> errors;
+	// the rows 500 (s too short), 700 (no b at all), 800 (b too long) are bad; the last table has no endtable either
+	catalog.parse(linesOf("table T height 6.7 rod 2\n"
+	                      "temperatures -30 10 40\n"
+	                      "row 0 b 1 2 3 s 4 5 6\n"
+	                      "row 500 b 9 9 9 s 9 9\n"
+	                      "row 700 s 9 9 9\n"
+	                      "row 800 b 9 9 9 9 s 9 9 9\n"
+	                      "row 1000 b 2 3 4 s 5 6 7\n"
+	                      "endtable\n"
+	                      "table Empty height 6.7 rod 2\n"
+	                      "temperatures -30 10 40\n"
+	                      "row 0 s 1 2 3\n"
+	                      "endtable\n"
+	                      "table Open height 6.7 rod 2\n"
+	                      "temperatures -30 10 40\n"
+	                      "row 0 s 1 2 3\n"
+	                      "row 1000 b 2 3 4 s 5 6 7\n"),
+	              "tensioners.txt", errors);
+	CHECK(mentions(errors, "table T: a row of b has a wrong number of values"));
+	CHECK(mentions(errors, "table T: a row of s has a wrong number of values"));
+	CHECK(mentions(errors, "table Empty: a row of b has a wrong number of values"));
+	CHECK(mentions(errors, "table Open without endtable"));
+	CHECK(mentions(errors, "table Open: a row of b has a wrong number of values"));
+
+	auto const *table{catalog.table("T")};
+	REQUIRE(table != nullptr);
+	CHECK(table->distances == std::vector<double>{0.0, 1000.0});
+	// the value between the good rows comes from them alone, at the last temperature too
+	double b{0.0};
+	double s{0.0};
+	CHECK(table->lookup(40.0, 500.0, b, s));
+	CHECK(b == doctest::Approx(3.5));
+	CHECK(s == doctest::Approx(6.5));
+
+	// no row left: no value, and nothing read
+	table = catalog.table("Empty");
+	REQUIRE(table != nullptr);
+	CHECK(table->distances.empty());
+	CHECK_FALSE(table->lookup(10.0, 0.0, b, s));
+
+	table = catalog.table("Open");
+	REQUIRE(table != nullptr);
+	CHECK(table->distances == std::vector<double>{1000.0});
+	CHECK_FALSE(table->lookup(40.0, 0.0, b, s));
+	CHECK(b == doctest::Approx(4.0));
+	CHECK(s == doctest::Approx(7.0));
+}
+
+TEST_CASE("catenary tensioner: the old guide, its ring brackets and the beam fitting of a device are read") {
+	catenary::tensioner_catalog catalog;
+	std::vector<std::string> errors;
+	catalog.parse(linesOf("device Good kind weights\n"
+	                      "old_guide 5060 0.21 rings 1.5 3.25 rod 5050 -0.18 0.01 0.03 count 3 turn 30\n"
+	                      "ring_brackets 1611-11 1611-12 hole 0.05 0.03 low 4550-1 - high 4550-2 4550-3\n"
+	                      "ring_brackets 1612 low 4550-4 4550-5\n"
+	                      "beam 4590-03 0.4 4720-02 0.12\n"
+	                      "enddevice\n"),
+	              "tensioners.txt", errors);
+	CHECK(errors.empty());
+	auto const *device{catalog.device("Good")};
+	REQUIRE(device != nullptr);
+	CHECK(device->old_ring == "5060");
+	CHECK(device->old_ring_mount == 0.21);
+	CHECK(device->old_rings == std::vector<double>{1.5, 3.25});
+	CHECK(device->old_rod == "5050");
+	CHECK(device->old_rod_at[0] == -0.18);
+	CHECK(device->old_rod_at[1] == 0.01);
+	CHECK(device->old_rod_at[2] == 0.03);
+	CHECK(device->old_rods == 3);
+	CHECK(device->old_rod_turn == 30.0);
+	REQUIRE(device->ring_brackets.size() == 2);
+	auto const &first{device->ring_brackets[0]};
+	CHECK(first.poles == std::vector<std::string>{"1611-11", "1611-12"});
+	CHECK(first.hole_out == 0.05);
+	CHECK(first.hole_drop == 0.03);
+	CHECK(first.low_front == "4550-1");
+	CHECK(first.low_back.empty()); // "-": no back part
+	CHECK(first.high_front == "4550-2");
+	CHECK(first.high_back == "4550-3");
+	auto const &second{device->ring_brackets[1]};
+	CHECK(second.poles == std::vector<std::string>{"1612"});
+	CHECK(second.low_back == "4550-5");
+	CHECK(second.high_front.empty());
+	CHECK(device->beam_clamp == "4590-03");
+	CHECK(device->beam_reach == 0.4);
+	CHECK(device->beam_shackle.name == "4720-02");
+	CHECK(device->beam_shackle.length == 0.12);
+
+	// bad forms are reported, what follows an unknown word isn't read
+	catalog.parse(linesOf("device Bad kind weights\n"
+	                      "old_guide 5060 x rod 5050 y 0 0 colour red turn 30\n"
+	                      "ring_brackets 1611-11 low 4550-1 4550-2 colour high 4550-3 4550-4\n"
+	                      "beam 4590-03 x 4720-02 0.12\n"
+	                      "enddevice\n"),
+	              "tensioners.txt", errors);
+	CHECK(mentions(errors, "old_guide: bad ring mount \"x\""));
+	CHECK(mentions(errors, "old_guide: bad rod position"));
+	CHECK(mentions(errors, "unknown old_guide keyword \"colour\""));
+	CHECK(mentions(errors, "old_guide: no ring heights"));
+	CHECK(mentions(errors, "unknown ring_brackets keyword \"colour\""));
+	CHECK(mentions(errors, "bad beam fitting"));
+	device = catalog.device("Bad");
+	REQUIRE(device != nullptr);
+	CHECK(device->old_rod_turn == 45.0);
+	REQUIRE(device->ring_brackets.size() == 1);
+	CHECK(device->ring_brackets[0].high_front.empty());
+}
+
 namespace {
 
 // the cantilevers: made-up parts, a tapered pole and its mounts (as the solver characterisation of #700 had them)

@@ -22,7 +22,7 @@ using test::vehicle;
 
 namespace {
 
-constexpr test::track flat{0.15, 0.0};
+test::track const flat{0.15, 0.0};
 constexpr double dt{0.01};
 
 // the ST44's main circuit of the vehicle (physics/components/st44/maincircuit.h)

@@ -36,15 +36,17 @@ struct dxt23_block
 	uint8_t		ponm;
 };
 
+struct dxt45_alpha_row
+{
+	uint8_t		alpha[3];
+};
+
 struct dxt45_block
 {
 	uint8_t		a0;
 	uint8_t		a1;
-	struct
-	{
-		uint8_t	alpha[3];
-	}			ahagafaeadacabaa,
-				apaoanamalakajai;
+	dxt45_alpha_row	ahagafaeadacabaa;
+	dxt45_alpha_row	apaoanamalakajai;
 	uint16_t	c0;
 	uint16_t	c1;
 	uint8_t		dcba;

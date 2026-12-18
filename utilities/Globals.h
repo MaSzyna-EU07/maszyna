@@ -131,11 +131,16 @@ struct global_settings {
         bool skip_road_traffic() const { return skip_assets() && false == road_traffic; }
         // --build-caches: the scenery is loaded only to write the caches of the world format, and the run ends once it's loaded
         bool build_caches{ false };
-        // --keep-binary-terrain: with --build-caches, the binary terrain file the run found stays (the editor's compile after a save)
+        // --keep-binary-terrain: with --build-caches, the binary terrain file the run finds is trusted, not removed before the load (the
+        // run after one which wrote it, the editor's compile after a save)
         bool keep_binary_terrain{ false };
         // --reuse-segments: with --build-caches, the unchanged shared segments of the logic cache written before are taken over (the
         // editor's compile after a save); without it the caches are made whole
         bool reuse_segments{ false };
+        // --world-source-only: with --build-caches, the pass of a run with world.terrain which writes the packages of the source only
+        bool world_source_only{ false };
+        // the command line of a run of --build-caches (after the program), which its pass writing the packages is started with
+        std::vector<std::string> arguments;
     };
     test_settings test;
     // the settings files given with -ini, in their order: the editor passes them on to the compiler it starts after a save
@@ -272,6 +277,19 @@ struct global_settings {
     // seasons.wintertextures: the winter variants of the textures and models (winter:) in winter, as always; off, the winter is the
     // autumn till the end of January and the spring from February, the snow lying on it as the weather has it
     bool WinterTextures{ true };
+    // seasons.editorsummer: a scenery opened for editing (-edit) has the summer textures (summer:) whatever the season, and none of
+    // the snowfall (snow:); the season itself goes on as it is. off, the textures follow the season as in the game
+    bool EditorSummerTextures{ true };
+    // the season the textures and the seasonal variants of the models are shown in: the summer in a scenery opened for editing
+    // (seasons.editorsummer), the season itself otherwise. both go by it, so a tree whose winter variant has no crown doesn't
+    // lose it when the near model (a variant) and the far one (a texture) take different seasons
+    bool EditorSummerShown() const {
+        return editor_session && EditorSummerTextures;
+    }
+    std::string const &SeasonShown() const {
+        static std::string const summer{ "summer:" };
+        return EditorSummerShown() ? summer : Season;
+    }
     // weather.mode: the weather of the scenery and the starter as they set it (scenery), with weather.manual over it (manual: the
     // values of a weather section), the weather the climate of the place has in the month (auto, as preset random), a preset of the
     // climate or one drawn as often as each comes (preset, weather.preset), or the weather now at the vehicle driven, from Open-Meteo,
@@ -689,6 +707,13 @@ struct global_settings {
     // treegenx.lodfade: the trees of TreeGenX drawn instanced change their level of detail by a dithered crossfade before the bound
     // (trees::lod_fade()) rather than at once. off: they switch at the bound, as before
     bool treegenx_lodfade = false;
+    // gfx.wind.gusts: the trees of TreeGenX and the grass sway in one field of gusts which the wind carries over the land
+    // (world/windgust.h), a gust running through a field and the crowns beside it at once. off: each tree in gusts of its own and the
+    // grass in waves of its own, as before
+    bool gfxWindGusts = false;
+    // treegenx.detail: the trees of TreeGenX near by in more detail: the leaves of the nearest level in the outline of their
+    // species (trees::build_mesh()). their models are made in a folder of their own (trees::made_folder()); off: as before
+    bool treegenxDetail = false;
     // the buckets of instances of a scene cell lying wholly beyond their range (the largest range of their instances and of
     // the submodels of their model) are left out of a pass before the culling, the gpu one included, which would leave out
     // each of their instances anyway
@@ -771,6 +796,9 @@ struct global_settings {
     bool gfx_skippipeline = false;
     bool gfx_extraeffects = true;
     bool gfx_shadergamma = false;
+    // (macos) yes: the main window drawn at the pixels of a retina screen; no: at its size in points, a quarter of the pixels,
+    // which the system scales up to the screen. read at the start
+    bool gfxRetina{ true };
     bool gfx_gldebug = false;
     // the shaders are loaded from the SPIR-V binaries of shaders/ogl46bin and shaders/vk14bin where there are up to date ones
     bool gfx_shader_binaries = true;
@@ -966,6 +994,17 @@ struct global_settings {
     float deer_hornrange { 600.0f }; // the horn sends away the deer within this many metres
     float deer_reactiontime { 3.5f }; // a deer runs away from the train this many seconds of its speed away, seconds
     float deer_reactiondistance { 20.0f }; // and from a slow or a standing train come this close, metres
+    // sparrows at the tracks (world/sparrows.cpp): flocks flushed off the wires of the catenary ahead by the horn, flying across the
+    // track ahead of the train, in the daytime and not in a heavy rain
+    bool sparrows { true };
+    float sparrows_flushchance { 0.35f }; // of a flock off the wires ahead at each sounding of the horn, 0-1
+    float sparrows_crossinterval { 3000.0f }; // metres the train covers between the flocks across the track, 0 none
+    float sparrows_crosschance { 0.3f }; // of a flock across the track at each interval, 0-1
+    // ravens flying across the sky in the daytime (world/ravens.cpp)
+    bool ravens { true };
+    float ravens_maxflocks { 4.0f }; // flocks in the sky at once at most, 1-10
+    float ravens_flocksize { 12.0f }; // ravens in a flock at most, 2-20
+    float ravens_interval { 20.0f }; // seconds between the flocks at most, 5-600
     // shadows of the lamps (cube shadow maps), 0 none, 1 low, 2 medium, 3 high; see opengl46_local_shadows. for now the lamp of the
     // occupied cab, its shadows cast by the cab
     int gfx_lights_shadows { 2 };
@@ -1038,6 +1077,7 @@ struct global_settings {
 
     float ui_fontsize = 13.0f;
     float ui_scale = 1.0f;
+    bool ui_timetable_dark = true; // the card of a timetable (a json one) is light print on dark paper, not black on white
     bool ui_viewports = true; // panels of the ui can be dragged out of the simulator window, into windows of their own
 
 	float map_highlight_distance = 3000.0f;
@@ -1121,6 +1161,7 @@ struct global_settings {
 	// sky light and exposure switches of the opengl 4.6 renderer (gfx.ambient.*, gfx.envmap.ggx, gfx.atmosphere*, gfx.postfx.autoexposure*, gfx.postfx.bloom*, gfx.postfx.whitebalance*, gfx.postfx.ao*)
 	bool ConfigParse_gfx_sky( cParser &parser, std::string_view const Token );
 	bool ConfigParse_gfx_lamps( cParser &parser, std::string_view const Token );
+	bool ConfigParse_ravens( cParser &parser, std::string_view const Token );
     // sends basic content of the class in legacy (text) format to provided stream
     void
         export_as_text( std::ostream &Output ) const;
