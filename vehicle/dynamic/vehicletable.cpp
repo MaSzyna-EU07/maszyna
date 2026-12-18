@@ -2195,6 +2195,75 @@ vehicle_table::move_ahead( std::vector<std::uint32_t> const &Members ) {
     }
 }
 
+namespace {
+
+// the wire over the pantograph, from the one it had: the next ones along the span are tried until one is in reach of it, or it
+// loses the wire (hvPowerWire left empty) for the search in the region
+void followPantographWire( TAnimPant &Pantograph, glm::dvec3 const &pant0, glm::dvec3 const &vFront, glm::dvec3 const &vUp, glm::dvec3 const &vLeft ) {
+
+    for( int attempts = 0; attempts < 30; ++attempts ) {
+        // sanity check. shouldn't happen in theory, but did happen in practice
+        if( Pantograph.hvPowerWire == nullptr ) { break; }
+
+        // powtarzane aż do znalezienia odpowiedniego odcinka na liście dwukierunkowej
+        if( Pantograph.hvPowerWire->iLast & 0x3 ) {
+            // dla ostatniego i przedostatniego przęsła wymuszamy szukanie innego
+            // nie to, że nie ma, ale trzeba sprawdzić inne
+            Pantograph.hvPowerWire = nullptr;
+            break;
+        }
+        if( Pantograph.hvPowerWire->hvParallel ) {
+            // jeśli przęsło tworzy bieżnię wspólną, to trzeba sprawdzić pozostałe
+            // nie to, że nie ma, ale trzeba sprawdzić inne
+            Pantograph.hvPowerWire = nullptr;
+            break;
+        }
+        // obliczamy wyraz wolny równania płaszczyzny (to miejsce nie jest odpowienie)
+        // podstawiamy równanie parametryczne drutu do równania płaszczyzny pantografu
+        // TODO: investigate this routine with reardriver/negative speed, does it picks the right wire?
+        auto const fRaParam =
+            -( glm::dot( Pantograph.hvPowerWire->pPoint1, vFront ) - glm::dot( pant0, vFront ) )
+             / glm::dot( Pantograph.hvPowerWire->vParametric, vFront );
+
+        if( fRaParam < -0.001 ) {
+            // histereza rzędu 7cm na 70m typowego przęsła daje 1 promil
+            Pantograph.hvPowerWire = Pantograph.hvPowerWire->hvNext[ 0 ];
+            continue;
+        }
+        if( fRaParam > 1.001 ) {
+            Pantograph.hvPowerWire = Pantograph.hvPowerWire->hvNext[ 1 ];
+            continue;
+        }
+        // jeśli t jest w przedziale, wyznaczyć odległość wzdłuż wektorów vUp i vLeft
+        // punkt styku płaszczyzny z drutem (dla generatora łuku el.)
+        // where the wind blows the wire to (TTraction::sway_at(), drawn so by traction.vert)
+        auto const vStyk { Pantograph.hvPowerWire->pPoint1 + fRaParam * Pantograph.hvPowerWire->vParametric + Pantograph.hvPowerWire->sway_at( fRaParam ) };
+        auto const vGdzie { vStyk - pant0 }; // wektor
+        // odległość w pionie musi być w zasięgu ruchu "pionowego" pantografu
+        // musi się mieścić w przedziale ruchu pantografu
+        auto const fVertical { glm::dot( vGdzie, vUp ) };
+        // odległość w bok powinna być mniejsza niż pół szerokości pantografu
+        // to się musi mieścić w przedziale zależnym od szerokości pantografu
+        auto const fHorizontal { std::abs( glm::dot( vGdzie, vLeft ) ) - Pantograph.fWidth };
+        // jeśli w pionie albo w bok jest za daleko, to dany drut jest nieużyteczny
+        if( fHorizontal <= 0.0 ) {
+            // koniec pętli, aktualny drut pasuje
+            Pantograph.PantTraction = fVertical;
+            break;
+        }
+        else {
+            // the wire is outside contact area and as of now we don't have good detection of parallel sections
+            // as such there's no guaratee there isn't parallel section present.
+            // therefore we don't bother checking if the wire is still within range of guide horns
+            // but simply force area search for potential better option
+            Pantograph.hvPowerWire = nullptr;
+            break;
+        }
+    }
+}
+
+} // namespace
+
 // legacy method, checks for presence and height of traction wire for specified vehicle
 void
 vehicle_table::update_traction( TDynamicObject *Vehicle ) {
@@ -2211,65 +2280,7 @@ vehicle_table::update_traction( TDynamicObject *Vehicle ) {
             auto const pant0 { position + vLeft * pantograph->vPos.z + vUp * pantograph->vPos.y + vFront * pantograph->vPos.x };
             if( pantograph->hvPowerWire != nullptr ) {
                 // jeżeli znamy drut z poprzedniego przebiegu
-                for( int attempts = 0; attempts < 30; ++attempts ) {
-                    // sanity check. shouldn't happen in theory, but did happen in practice
-                    if( pantograph->hvPowerWire == nullptr ) { break; }
-
-                    // powtarzane aż do znalezienia odpowiedniego odcinka na liście dwukierunkowej
-                    if( pantograph->hvPowerWire->iLast & 0x3 ) {
-                        // dla ostatniego i przedostatniego przęsła wymuszamy szukanie innego
-                        // nie to, że nie ma, ale trzeba sprawdzić inne
-                        pantograph->hvPowerWire = nullptr;
-                        break;
-                    }
-                    if( pantograph->hvPowerWire->hvParallel ) {
-                        // jeśli przęsło tworzy bieżnię wspólną, to trzeba sprawdzić pozostałe
-                        // nie to, że nie ma, ale trzeba sprawdzić inne
-                        pantograph->hvPowerWire = nullptr;
-                        break;
-                    }
-                    // obliczamy wyraz wolny równania płaszczyzny (to miejsce nie jest odpowienie)
-                    // podstawiamy równanie parametryczne drutu do równania płaszczyzny pantografu
-                    // TODO: investigate this routine with reardriver/negative speed, does it picks the right wire?
-                    auto const fRaParam =
-                        -( glm::dot( pantograph->hvPowerWire->pPoint1, vFront ) - glm::dot( pant0, vFront ) )
-                         / glm::dot( pantograph->hvPowerWire->vParametric, vFront );
-
-                    if( fRaParam < -0.001 ) {
-                        // histereza rzędu 7cm na 70m typowego przęsła daje 1 promil
-                        pantograph->hvPowerWire = pantograph->hvPowerWire->hvNext[ 0 ];
-                        continue;
-                    }
-                    if( fRaParam > 1.001 ) {
-                        pantograph->hvPowerWire = pantograph->hvPowerWire->hvNext[ 1 ];
-                        continue;
-                    }
-                    // jeśli t jest w przedziale, wyznaczyć odległość wzdłuż wektorów vUp i vLeft
-                    // punkt styku płaszczyzny z drutem (dla generatora łuku el.)
-                    // where the wind blows the wire to (TTraction::sway_at(), drawn so by traction.vert)
-                    auto const vStyk { pantograph->hvPowerWire->pPoint1 + fRaParam * pantograph->hvPowerWire->vParametric + pantograph->hvPowerWire->sway_at( fRaParam ) };
-                    auto const vGdzie { vStyk - pant0 }; // wektor
-                    // odległość w pionie musi być w zasięgu ruchu "pionowego" pantografu
-                    // musi się mieścić w przedziale ruchu pantografu
-                    auto const fVertical { glm::dot( vGdzie, vUp ) };
-                    // odległość w bok powinna być mniejsza niż pół szerokości pantografu
-                    // to się musi mieścić w przedziale zależnym od szerokości pantografu
-                    auto const fHorizontal { std::abs( glm::dot( vGdzie, vLeft ) ) - pantograph->fWidth };
-                    // jeśli w pionie albo w bok jest za daleko, to dany drut jest nieużyteczny
-                    if( fHorizontal <= 0.0 ) {
-                        // koniec pętli, aktualny drut pasuje
-                        pantograph->PantTraction = fVertical;
-                        break;
-                    }
-                    else {
-                        // the wire is outside contact area and as of now we don't have good detection of parallel sections
-                        // as such there's no guaratee there isn't parallel section present.
-                        // therefore we don't bother checking if the wire is still within range of guide horns
-                        // but simply force area search for potential better option
-                        pantograph->hvPowerWire = nullptr;
-                        break;
-                    }
-                }
+                followPantographWire( *pantograph, pant0, vFront, vUp, vLeft );
             }
 
             if( pantograph->hvPowerWire == nullptr ) {
