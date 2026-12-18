@@ -32,6 +32,7 @@ http://mozilla.org/MPL/2.0/.
 #include <bit>
 #include <chrono>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <iterator>
 #include <mutex>
@@ -535,9 +536,9 @@ bool vulkan14_renderer::init_scene(std::string &Reason)
 			}
 			for (std::uint32_t layer = 0; layer < gl::MAX_CASCADES; ++layer)
 			{
-				scene.shadow_layers.push_back(layer_view(device, *scene.shadow_map, layer, "shadow cascade " + std::to_string(layer)));
+				scene.shadow_layers.push_back(layer_view(device, *scene.shadow_map, layer, std::format("shadow cascade {}", layer)));
 			}
-			vk14::log_info("shadow map " + std::to_string(scene.shadow_size) + "p");
+			vk14::log_info(std::format("shadow map {}p", scene.shadow_size));
 		}
 	}
 	{
@@ -564,7 +565,7 @@ bool vulkan14_renderer::init_scene(std::string &Reason)
 			}
 			for (std::uint32_t face = 0; face < 6; ++face)
 			{
-				scene.env_faces[face] = layer_view(device, *scene.env_map, face, "environment face " + std::to_string(face));
+				scene.env_faces[face] = layer_view(device, *scene.env_map, face, std::format("environment face {}", face));
 			}
 			vk14::image_desc depthdesc;
 			depthdesc.format = VK_FORMAT_D32_SFLOAT;
@@ -2643,7 +2644,7 @@ std::string vk14::scene_pipeline_record::line() const
 	for (auto const value : {static_cast<std::uint32_t>(vertices), static_cast<std::uint32_t>(topology), blending, static_cast<std::uint32_t>(colour[0]), static_cast<std::uint32_t>(colour[1]), colours,
 	                         static_cast<std::uint32_t>(depth), samples, view_mask, settings})
 	{
-		result += "|" + std::to_string(value);
+		result += std::format("|{}", value);
 	}
 	return result;
 }
@@ -2964,7 +2965,7 @@ void vulkan14_renderer::list_prewarm_pipelines()
 		add(scene.shadow, scene.shadow_formats, vk14::blend_mode::none);
 		add(scene.alpha_shadow, scene.shadow_formats, vk14::blend_mode::none);
 	}
-	vk14::log_info("pipelines made behind the loading screen: " + std::to_string(ctx.prewarm.size()));
+	vk14::log_info(std::format("pipelines made behind the loading screen: {}", ctx.prewarm.size()));
 }
 
 // the pipelines the scene loaded will draw with, made while the loading screen is shown: by the background threads where they run,
@@ -3063,7 +3064,7 @@ void vulkan14_renderer::context::warm_scene_pipelines()
 			}
 		}
 	}
-	vk14::log_info("pipelines of the last session made ahead: " + std::to_string(records.size()));
+	vk14::log_info(std::format("pipelines of the last session made ahead: {}", records.size()));
 	auto const layout{ctx.scene.scene_layout};
 	ctx.warm_queued += records.size();
 	for (auto const &record : records)
