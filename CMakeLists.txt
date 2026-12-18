@@ -1059,6 +1059,8 @@ set(CORE_SOURCES
 "scene/scenerytext.cpp"
 # the caches of the shapes and of the heights given the source hash of a logic cache patched after an editor save
 "scene/cachestamp.cpp"
+# the caches of the shapes and of the heights shared by the scenarios which make the same ones
+"scene/sharedcache.cpp"
 "utilities/inionlysettings.cpp"
 "utilities/crashsignals.cpp"
 "utilities/crashdump_format.cpp"
