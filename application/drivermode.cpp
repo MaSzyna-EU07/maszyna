@@ -226,7 +226,7 @@ blackbox::camera_state blackbox_camera(TCamera const &Camera, std::uint8_t const
 	}
 	else {
 		// the yaw alone: 0 looks towards -z
-		state.heading = static_cast<float>(std::atan2(-std::sin(Camera.Angle.y), -std::cos(Camera.Angle.y)));
+		state.heading = std::atan2(-std::sin(Camera.Angle.y), -std::cos(Camera.Angle.y));
 	}
 	state.heading = std::remainder(state.heading, 2.0f * glm::pi<float>());
 	return state;
