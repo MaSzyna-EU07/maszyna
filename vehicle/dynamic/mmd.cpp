@@ -300,7 +300,10 @@ bool TDynamicObject::loadModelsGeneralKeyword( cParser &parser, std::string &tok
                         } while ( ile >= 0 && co < ANIM_TYPES ); //-1 to znacznik końca
 
                         pAnimations.resize( iAnimations );
-                        int i, j, k = 0, sm = 0;
+                        int i;
+                        int j;
+                        int k = 0;
+                        int sm = 0;
                         for (j = 0; j < ANIM_TYPES; ++j) // petla po wszystkich wpisach w animations
                             for (i = 0; i < iAnimType[j]; ++i) // petla iteruje sie tyle razy ile mamy wpisane w animations
                             {
@@ -415,7 +418,9 @@ bool TDynamicObject::loadModelsGeneralKeyword( cParser &parser, std::string &tok
 bool TDynamicObject::loadModelsWheelKeyword( cParser &parser, std::string &token, std::string &asAnimName ) {
                 if (token == "animwheelprefix:") {
 					// prefiks kręcących się kół
-                    int i, k, m;
+                    int i;
+                    int k;
+                    int m;
 					unsigned int j;
 					parser.getTokens( 1, false ); parser >> token;
                     for (i = 0; i < iAnimType[ANIM_WHEELS]; ++i) // liczba osi
@@ -675,7 +680,10 @@ bool TDynamicObject::loadModelsPantographUpperKeyword( cParser &parser, std::str
 				else if( token == "pantfactors:" ) {
                  // Winger 010304:
                     // parametry pantografow
-					double pant1x, pant2x, pant1h, pant2h;
+					double pant1x;
+					double pant2x;
+					double pant1h;
+					double pant2h;
 					parser.getTokens( 4, false );
 					parser
 						>> pant1x
@@ -850,7 +858,8 @@ bool TDynamicObject::loadModelsLinkageKeyword( cParser &parser, std::string &tok
 bool TDynamicObject::loadModelsDoorKeyword( cParser &parser, std::string &token, std::string &asAnimName, std::string const &asFileName ) {
 				if( token == "animdoorprefix:" ) {
                     // nazwa animowanych drzwi
-					int i, j;
+					int i;
+					int j;
 					parser.getTokens(1, false); parser >> token;
                     for (i = 0, j = 0; i < ANIM_DOORS; ++i)
                         j += iAnimType[i]; // zliczanie wcześniejszych animacji
@@ -899,7 +908,8 @@ bool TDynamicObject::loadModelsDoorKeyword( cParser &parser, std::string &token,
 
                 else if( token == "animstepprefix:" ) {
                     // animated doorstep submodel name prefix
-					int i, j;
+					int i;
+					int j;
 					parser.getTokens(1, false); parser >> token;
                     for (i = 0, j = 0; i < ANIM_DOORSTEPS; ++i)
                         j += iAnimType[i]; // zliczanie wcześniejszych animacji
@@ -938,7 +948,8 @@ bool TDynamicObject::loadModelsDoorKeyword( cParser &parser, std::string &token,
 void TDynamicObject::loadModelsMirrorWiperKeyword( cParser &parser, std::string &token, std::string &asAnimName ) {
                 if( token == "animmirrorprefix:" ) {
                     // animated mirror submodel name prefix
-                    int i, j;
+                    int i;
+                    int j;
                     parser.getTokens( 1, false ); parser >> token;
                     for( i = 0, j = 0; i < ANIM_MIRRORS; ++i )
                         j += iAnimType[ i ]; // zliczanie wcześniejszych animacji
@@ -2179,7 +2190,8 @@ void TDynamicObject::loadInternalDataCabKeyword( cParser &parser, std::string_vi
                 else if (token == "mechspring:")
                 {
                     // parametry bujania kamery:
-                    double ks, kd;
+                    double ks;
+                    double kd;
                     parser.getTokens(2, false);
                     parser
                         >> ks

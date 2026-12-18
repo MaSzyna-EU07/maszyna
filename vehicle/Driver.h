@@ -697,8 +697,8 @@ private:
     std::string m_assignment;
     glm::dvec3 vCommandLocation; // polozenie wskaznika, sygnalizatora lub innego obiektu do ktorego odnosi sie komenda // NOTE: not used
     DriverOrders OrderList[ maxorders ]; // lista rozkazów
-    int OrderPos = 0,
-        OrderTop = 0; // rozkaz aktualny oraz wolne miejsce do wstawiania nowych
+    int OrderPos = 0;
+    int OrderTop = 0; // rozkaz aktualny oraz wolne miejsce do wstawiania nowych
 
 // scantable
 // methods

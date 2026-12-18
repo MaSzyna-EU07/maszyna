@@ -984,7 +984,9 @@ void TDynamicObject::updatePantographVoltage( int const i, TAnimPant *p, double 
 void
 TDynamicObject::pantograph_arcing( TAnimPant &Pantograph, int const Index, double const Difference, bool const Icebreak, double const Current, double const Timedelta ) {
     if( false == Global.CatenaryArcing || Timedelta <= 0.0 ) { return; }
-    auto const front { VectorFront() }, up { VectorUp() }, left { VectorLeft() };
+    auto const front { VectorFront() };
+    auto const up { VectorUp() };
+    auto const left { VectorLeft() };
     auto const base { GetPosition() + left * Pantograph.vPos.z + up * Pantograph.vPos.y + front * Pantograph.vPos.x };
     auto point { base + up * Pantograph.PantWys };
     // nad ślizgiem: punkt przewodu w płaszczyźnie pantografu (jak w vehicle_table::update_traction)

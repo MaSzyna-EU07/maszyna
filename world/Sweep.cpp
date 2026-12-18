@@ -43,7 +43,10 @@ double const overhang_depth{0.05};
 
 struct cubic
 {
-	glm::dvec3 p0, p1, p2, p3;
+	glm::dvec3 p0;
+	glm::dvec3 p1;
+	glm::dvec3 p2;
+	glm::dvec3 p3;
 
 	explicit cubic(segment_data const &Piece)
 	{
@@ -348,7 +351,8 @@ bool lay_out(sweep_node const &Sweep, layout &Layout)
 	auto const nearside{definition.lateral >= 0.0 ? low.y : high.y};
 	auto const farside{definition.lateral >= 0.0 ? high.y : low.y};
 	double edgetop{-std::numeric_limits<double>::max()};
-	double nearbottom{std::numeric_limits<double>::max()}, farbottom{std::numeric_limits<double>::max()};
+	double nearbottom{std::numeric_limits<double>::max()};
+	double farbottom{std::numeric_limits<double>::max()};
 	for (auto const &model : Layout.models)
 		if (model.bent || false == definition.bend)
 			for (auto const &part : model.parts)
@@ -537,7 +541,9 @@ void sweep_node::gauge_along(std::vector<sample> &Samples)
 {
 	if (Samples.size() < 3)
 		return;
-	std::vector<double> chainage, curvature, cant;
+	std::vector<double> chainage;
+	std::vector<double> curvature;
+	std::vector<double> cant;
 	for (std::size_t i = 0; i < Samples.size(); ++i)
 	{
 		auto const &before{Samples[i == 0 ? 0 : i - 1]};
@@ -570,7 +576,8 @@ void sweep_node::beside_switches(std::vector<sample> &Samples)
 		glm::dvec3 const flat{Vector.x, 0.0, Vector.z};
 		return glm::length(flat) > 1e-9 ? glm::normalize(flat) : glm::dvec3{0.0, 0.0, 1.0};
 	};
-	glm::dvec3 low{std::numeric_limits<double>::max()}, high{-std::numeric_limits<double>::max()};
+	glm::dvec3 low{std::numeric_limits<double>::max()};
+	glm::dvec3 high{-std::numeric_limits<double>::max()};
 	for (auto const &sample : Samples)
 	{
 		low = glm::min(low, sample.position);
@@ -768,7 +775,8 @@ void sweep_node::rebuild_samples()
 {
 	m_boundsvalid = false;
 	m_samples.clear();
-	std::vector<segment_data> before, after;
+	std::vector<segment_data> before;
+	std::vector<segment_data> after;
 	if ((m_state.widen || m_state.platform) && false == m_state.pieces.empty())
 	{
 		before = paths_beyond(turned_piece(m_state.pieces.front()), m_state.pieces);
@@ -925,7 +933,9 @@ bool sweep_node::bounds(glm::dvec3 &Low, glm::dvec3 &High, glm::dvec3 &Shift) co
 
 bool sweep_node::edge_far() const
 {
-	glm::dvec3 low, high, shift;
+	glm::dvec3 low;
+	glm::dvec3 high;
+	glm::dvec3 shift;
 	return bounds(low, high, shift) && m_edgefar;
 }
 
@@ -1018,8 +1028,10 @@ std::vector<sweep_node::item> sweep_node::items() const
 		}
 		else if (token == "node")
 		{
-			double rangemax, rangemin;
-			std::string nodename, type;
+			double rangemax;
+			double rangemin;
+			std::string nodename;
+			std::string type;
 			parser.getTokens(4);
 			parser >> rangemax >> rangemin >> nodename >> type;
 			if (type == "model")
@@ -1091,7 +1103,8 @@ double sweep_node::model_length() const
 {
 	auto const pieces{items()};
 	auto const scaling{glm::scale(glm::dmat4(1.0), m_state.scale)};
-	double low{std::numeric_limits<double>::max()}, high{-std::numeric_limits<double>::max()};
+	double low{std::numeric_limits<double>::max()};
+	double high{-std::numeric_limits<double>::max()};
 	for (auto const &entry : pieces)
 	{
 		std::vector<model_part> parts;

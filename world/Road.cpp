@@ -450,8 +450,10 @@ void sweep(std::vector<world_vertex> &Output, road_axis const &Axis, std::vector
 		auto const result{glm::cross(Tangent, Across)};
 		return glm::vec3{glm::length2(result) < 1e-12 ? up : glm::normalize(result)};
 	};
-	std::vector<section_corner> corners, previouscorners;
-	std::vector<glm::dvec3> previous, current;
+	std::vector<section_corner> corners;
+	std::vector<section_corner> previouscorners;
+	std::vector<glm::dvec3> previous;
+	std::vector<glm::dvec3> current;
 	axis_frame previousframe;
 	double previousstation{0.0};
 	for (std::size_t section = 0; section < Stations.size(); ++section)
