@@ -21,6 +21,8 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include "rendering/common/stringmap.h"
+
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -108,8 +110,8 @@ struct shader_param_entry
 	shader_param_default defaultparam;
 };
 
-using shader_texture_conf = std::unordered_map<std::string, shader_texture_entry>;
-using shader_param_conf = std::unordered_map<std::string, shader_param_entry>;
+using shader_texture_conf = string_map<shader_texture_entry>;
+using shader_param_conf = string_map<shader_param_entry>;
 
 // a program of a material as the materials see it, whichever api draws it: the textures and the parameters it takes, the
 // name it was fetched by (gfx_renderer::Fetch_Shader)
@@ -195,7 +197,7 @@ std::vector<std::uint32_t> spirv_specialization_ids(std::vector<std::uint32_t> c
 std::vector<std::uint32_t> SpirvInputLocations(std::vector<std::uint32_t> const &Words);
 
 // the #define lines of a source, NAME -> value as written, for the checks of the constants the binaries were compiled with
-std::unordered_map<std::string, std::string> shader_file_defines(shader_api Api, std::string const &Name, std::string const &Basedir = {});
+string_map<std::string> shader_file_defines(shader_api Api, std::string const &Name, std::string const &Basedir = {});
 // whether the constants a renderer puts before the sources (the #define lines of Preamble) are those the file Name of Api writes
 // for itself (the binaries are compiled by glslc with the values of the file). Differences: what isn't the same
 bool shader_constants_match(shader_api Api, std::string const &Name, std::string const &Preamble, std::string const &Basedir, std::vector<std::string> &Differences);

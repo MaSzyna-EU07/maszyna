@@ -32,6 +32,7 @@ http://mozilla.org/MPL/2.0/.
 #include <bit>
 #include <chrono>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <iterator>
 #include <mutex>
@@ -386,7 +387,7 @@ bool vulkan14_renderer::init_scene(std::string &Reason)
 		std::vector<VkDescriptorSetLayoutBinding> bindings;
 		for (std::uint32_t binding = 0; binding < PASS_BINDING_COUNT; ++binding)
 		{
-			bindings.push_back({binding, pass_binding_type(binding), 1, stages, nullptr});
+			bindings.emplace_back(binding, pass_binding_type(binding), 1, stages, nullptr);
 		}
 		VkDescriptorSetLayoutCreateInfo info{};
 		info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
@@ -404,7 +405,7 @@ bool vulkan14_renderer::init_scene(std::string &Reason)
 		std::vector<VkDescriptorSetLayoutBinding> bindings;
 		for (std::uint32_t unit = 0; unit < gl::MAX_TEXTURES; ++unit)
 		{
-			bindings.push_back({MATERIAL_TEXTURE_FIRST + unit, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, nullptr});
+			bindings.emplace_back(MATERIAL_TEXTURE_FIRST + unit, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, nullptr);
 		}
 		if (false == scene.material_set.create(device, bindings, MATERIAL_SET, VK_PIPELINE_BIND_POINT_GRAPHICS, sizeof(VkDescriptorImageInfo), "material textures"))
 		{
@@ -437,10 +438,10 @@ bool vulkan14_renderer::init_scene(std::string &Reason)
 		std::vector<VkDescriptorSetLayoutBinding> bindings;
 		for (std::uint32_t image = 0; image < POST_TEXTURES; ++image)
 		{
-			bindings.push_back({POST_TEXTURE_FIRST + image, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr});
+			bindings.emplace_back(POST_TEXTURE_FIRST + image, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr);
 		}
 		static_assert(POST_EXPOSURE_SSBO == POST_TEXTURE_FIRST + POST_TEXTURES, "the exposure follows the images of the template");
-		bindings.push_back({POST_EXPOSURE_SSBO, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr});
+		bindings.emplace_back(POST_EXPOSURE_SSBO, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr);
 		if (false == scene.post_set.create(device, bindings, POST_SET, VK_PIPELINE_BIND_POINT_GRAPHICS, sizeof(VkDescriptorImageInfo), "post-processing images"))
 		{
 			Reason = "no layout of the post-processing";
@@ -535,9 +536,9 @@ bool vulkan14_renderer::init_scene(std::string &Reason)
 			}
 			for (std::uint32_t layer = 0; layer < gl::MAX_CASCADES; ++layer)
 			{
-				scene.shadow_layers.push_back(layer_view(device, *scene.shadow_map, layer, "shadow cascade " + std::to_string(layer)));
+				scene.shadow_layers.push_back(layer_view(device, *scene.shadow_map, layer, std::format("shadow cascade {}", layer)));
 			}
-			vk14::log_info("shadow map " + std::to_string(scene.shadow_size) + "p");
+			vk14::log_info(std::format("shadow map {}p", scene.shadow_size));
 		}
 	}
 	{
@@ -564,7 +565,7 @@ bool vulkan14_renderer::init_scene(std::string &Reason)
 			}
 			for (std::uint32_t face = 0; face < 6; ++face)
 			{
-				scene.env_faces[face] = layer_view(device, *scene.env_map, face, "environment face " + std::to_string(face));
+				scene.env_faces[face] = layer_view(device, *scene.env_map, face, std::format("environment face {}", face));
 			}
 			vk14::image_desc depthdesc;
 			depthdesc.format = VK_FORMAT_D32_SFLOAT;
@@ -733,17 +734,17 @@ bool vulkan14_renderer::init_scene(std::string &Reason)
 		scene.quad = ctx.shaders.get("quad.vert");
 		for (auto const *name : {"copy.frag", "present.frag", "postfx_tonemapping.frag", "postfx_motionblur.frag", "postfx_chromaticaberration.frag"})
 		{
-			scene.post_fragments.emplace(name, ctx.shaders.get(name));
+			scene.post_fragments.try_emplace(name, ctx.shaders.get(name));
 		}
 		if (Global.gfx_taa())
 		{
-			scene.post_fragments.emplace("postfx_taa.frag", ctx.shaders.get("postfx_taa.frag"));
+			scene.post_fragments.try_emplace("postfx_taa.frag", ctx.shaders.get("postfx_taa.frag"));
 		}
 		if (Global.gfx_dlss() || Global.GfxMetalfx() || Global.GfxFsr())
 		{
 			for (auto const *name : {"postfx_dlss_motion.frag", "postfx_dlss_exposure.frag", "postfx_fg_flip.frag"})
 			{
-				scene.post_fragments.emplace(name, ctx.shaders.get(name));
+				scene.post_fragments.try_emplace(name, ctx.shaders.get(name));
 			}
 		}
 		auto const build{ctx.shaders.get("cluster_build.comp")};
@@ -1180,7 +1181,7 @@ void vulkan14_renderer::write_pass_sets(vk14::instance_cull *Cull)
 		writes.push_back(entry);
 	};
 	auto image = [&](VkSampler Sampler, VkImageView View) {
-		images.push_back(std::make_unique<VkDescriptorImageInfo>(VkDescriptorImageInfo{Sampler, View, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}));
+		images.push_back(std::make_unique<VkDescriptorImageInfo>(Sampler, View, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL));
 		return images.back().get();
 	};
 	for (std::uint32_t set = 0; set < count; ++set)
@@ -1290,7 +1291,18 @@ void vulkan14_renderer::bind_pass_set()
 	info.layout = scene.scene_layout;
 	info.firstSet = vk14::bindings::PASS_SET;
 	info.descriptorSetCount = 1;
-	info.pDescriptorSets = (draw.cull_sets != nullptr ? &draw.cull_sets[draw.set] : (m_main != nullptr ? &draw.pass_sets[draw.set] : &scene.pass_sets[draw.set]));
+	if (draw.cull_sets != nullptr)
+	{
+		info.pDescriptorSets = &draw.cull_sets[draw.set];
+	}
+	else if (m_main != nullptr)
+	{
+		info.pDescriptorSets = &draw.pass_sets[draw.set];
+	}
+	else
+	{
+		info.pDescriptorSets = &scene.pass_sets[draw.set];
+	}
 	info.dynamicOffsetCount = static_cast<std::uint32_t>(offsets.size());
 	info.pDynamicOffsets = offsets.data();
 	draw.commands->bind_descriptor_sets2(&info);
@@ -1642,9 +1654,9 @@ std::shared_ptr<gfx::shader_program> vulkan14_renderer::Fetch_Shader(std::string
 			shadow->name = vertexname + " (shadow) + " + fragment;
 			shadows[alpha] = std::move(shadow);
 		}
-		m_context->scene.own_shadows.emplace(program.get(), std::move(shadows));
+		m_context->scene.own_shadows.try_emplace(program.get(), std::move(shadows));
 	}
-	materials.emplace(name, program);
+	materials.try_emplace(name, program);
 	return program;
 }
 
@@ -1674,11 +1686,11 @@ std::string vulkan14_renderer::Shader_Name(std::shared_ptr<gfx::shader_program> 
 {
 	if (m_context)
 	{
-		for (auto const &program : m_context->scene.materials)
+		for (auto const &[materialName, material] : m_context->scene.materials)
 		{
-			if (program.second == Program)
+			if (material == Program)
 			{
-				return program.first;
+				return materialName;
 			}
 		}
 	}
@@ -1775,7 +1787,7 @@ void vulkan14_renderer::walk_material(material_handle const Material, TSubModel 
 		}
 		for (size_t j = 0; j < entry.size; j++)
 		{
-			model_ubs.param[entry.location][entry.offset + j] = src[j];
+			model_ubs.param[entry.location][entry.offset + j] = src[static_cast<glm::vec4::length_type>(j)];
 		}
 	}
 	if (material.opacity)
@@ -2147,7 +2159,7 @@ void vulkan14_renderer::settle_glares()
 		scene.glare_pruned = scene.glare_frame;
 		auto const framestamp{scene.glare_frame};
 		auto const keep{vk14::scene_state::glare_keep_frames};
-		std::erase_if(scene.glare_visible, [framestamp, keep](auto const &Entry) { return framestamp - Entry.second.frame > keep; });
+		std::erase_if(scene.glare_visible, [framestamp](auto const &Entry) { return framestamp - Entry.second.frame > keep; });
 	}
 }
 
@@ -2426,9 +2438,9 @@ void vulkan14_renderer::bind_chunk_buffers(vk14::chunk_source const &Chunk)
 		return;
 	}
 	// the compact layout takes a third binding, the attributes; basic_vertex leaves it as it was, its pipelines don't read it
-	VkBuffer const buffers[3]{Chunk.vertices, Chunk.userdata, Chunk.attributes};
-	VkDeviceSize const offsets[3]{0, 0, 0};
-	draw.commands->bind_vertex_buffers(0, Chunk.compact ? 3 : 2, buffers, offsets);
+	std::array<VkBuffer, 3> const buffers{Chunk.vertices, Chunk.userdata, Chunk.attributes};
+	std::array<VkDeviceSize, 3> const offsets{0, 0, 0};
+	draw.commands->bind_vertex_buffers(0, Chunk.compact ? 3 : 2, buffers.data(), offsets.data());
 	draw.vertices = Chunk.vertices;
 	draw.userdata = Chunk.userdata;
 	if (Chunk.compact)
@@ -2554,7 +2566,7 @@ vk14::pipeline_desc scene_pipeline_desc(std::shared_ptr<vk14::shader_code const>
 	{
 		auto const read{vertex_input_locations(Vertex->spirv)};
 		auto &attributes{desc.vertices.attributes};
-		std::erase_if(attributes, [&](VkVertexInputAttributeDescription const &Attribute) { return std::find(read.begin(), read.end(), Attribute.location) == read.end(); });
+		std::erase_if(attributes, [&read](VkVertexInputAttributeDescription const &Attribute) { return std::ranges::find(read, Attribute.location) == read.end(); });
 	}
 	desc.topology = Primitiveclass;
 	desc.blending = Blend;
@@ -2592,19 +2604,30 @@ std::string list_field(std::string const &Value)
 	return result;
 }
 
-std::string list_value(std::string const &Field)
+std::string list_value(std::string_view const Field)
 {
 	std::string result;
-	for (std::size_t i = 0; i < Field.size(); ++i)
+	std::size_t i{0};
+	while (i < Field.size())
 	{
 		if ((Field[i] == '%') && (i + 2 < Field.size()))
 		{
 			auto const code{Field.substr(i + 1, 2)};
-			result += (code == "0a" ? '\n' : code == "7c" ? '|' : '%');
-			i += 2;
+			char decoded{'%'};
+			if (code == "0a")
+			{
+				decoded = '\n';
+			}
+			else if (code == "7c")
+			{
+				decoded = '|';
+			}
+			result += decoded;
+			i += 3;
 			continue;
 		}
 		result += Field[i];
+		++i;
 	}
 	return result;
 }
@@ -2643,7 +2666,7 @@ std::string vk14::scene_pipeline_record::line() const
 	for (auto const value : {static_cast<std::uint32_t>(vertices), static_cast<std::uint32_t>(topology), blending, static_cast<std::uint32_t>(colour[0]), static_cast<std::uint32_t>(colour[1]), colours,
 	                         static_cast<std::uint32_t>(depth), samples, view_mask, settings})
 	{
-		result += "|" + std::to_string(value);
+		result += std::format("|{}", value);
 	}
 	return result;
 }
@@ -2722,6 +2745,21 @@ bool has_scene_pipeline(vk14::scene_program &Program, std::uint64_t const Key)
 	return Program.pipelines.contains(Key);
 }
 
+// the pipeline the program holds for the key: taken to Pipeline when it's there; Pending says whether the background threads are
+// making it otherwise
+bool scene_pipeline_made(vk14::scene_program &Program, std::uint64_t const Key, VkPipeline &Pipeline, bool &Pending)
+{
+	std::scoped_lock lock(Program.mutex);
+	auto const lookup{Program.pipelines.find(Key)};
+	if (lookup != Program.pipelines.end())
+	{
+		Pipeline = lookup->second;
+		return true;
+	}
+	Pending = Program.pending.contains(Key);
+	return false;
+}
+
 } // namespace
 
 // the pipeline of the program for the targets of the pass, the blending and the class of the primitive, made the first time it's
@@ -2744,40 +2782,25 @@ bool vulkan14_renderer::bind_scene_pipeline(vk14::scene_program &Program, vk14::
 	}
 	else
 	{
-		auto found{false};
 		auto pending{false};
-		{
-			std::scoped_lock lock(Program.mutex);
-			auto const lookup{Program.pipelines.find(key)};
-			if (lookup != Program.pipelines.end())
-			{
-				pipeline = lookup->second;
-				found = true;
-			}
-			else
-			{
-				pending = Program.pending.contains(key);
-			}
-		}
+		auto const found{scene_pipeline_made(Program, key, pipeline, pending)};
 		if (false == found)
 		{
 			// a shader writing the velocity without its target is reported by the validation layer
 			auto const single{(false == motion) && (Targets.colours > 0)};
-			if ((draw.async || (m_main != nullptr)) && Global.gfx_vulkan_asyncresources && ctx.background.running())
+			auto const asynchronous{(draw.async || (m_main != nullptr)) && Global.gfx_vulkan_asyncresources && ctx.background.running()};
+			if (asynchronous && pending)
 			{
-				if (pending)
-				{
-					// being made by the background threads: the draws go without it till it's there, none of them asks for it again
-					return false;
-				}
-				// made ahead (the list of the last session), or made for another program of the same shaders: taken at once
-				if (false == ctx.find_scene_pipeline(Program, Targets, Blend, primitiveclass, settings, single, pipeline))
-				{
-					ctx.queue_scene_pipeline(Program, Targets, Blend, primitiveclass, settings, single, key);
-					return false;
-				}
+				// being made by the background threads: the draws go without it till it's there, none of them asks for it again
+				return false;
 			}
-			else
+			// made ahead (the list of the last session), or made for another program of the same shaders: taken at once
+			if (asynchronous && (false == ctx.find_scene_pipeline(Program, Targets, Blend, primitiveclass, settings, single, pipeline)))
+			{
+				ctx.queue_scene_pipeline(Program, Targets, Blend, primitiveclass, settings, single, key);
+				return false;
+			}
+			if (false == asynchronous)
 			{
 				pipeline = ctx.make_scene_pipeline(Program, Targets, Blend, primitiveclass, settings, single);
 			}
@@ -2953,10 +2976,10 @@ void vulkan14_renderer::list_prewarm_pipelines()
 	if (auto const index{static_cast<std::size_t>(std::distance(m_viewports.begin(), main))}; (main != m_viewports.end()) && make_viewport_targets(index))
 	{
 		auto const &targets{scene.targets[index].formats};
-		for (auto const &material : scene.materials)
+		for (auto const &[materialName, program] : scene.materials)
 		{
-			add(material.second, targets, vk14::blend_mode::none);
-			add(material.second, targets, vk14::blend_mode::scene_alpha);
+			add(program, targets, vk14::blend_mode::none);
+			add(program, targets, vk14::blend_mode::scene_alpha);
 		}
 	}
 	if (Global.gfx_shadowmap_enabled)
@@ -2964,7 +2987,7 @@ void vulkan14_renderer::list_prewarm_pipelines()
 		add(scene.shadow, scene.shadow_formats, vk14::blend_mode::none);
 		add(scene.alpha_shadow, scene.shadow_formats, vk14::blend_mode::none);
 	}
-	vk14::log_info("pipelines made behind the loading screen: " + std::to_string(ctx.prewarm.size()));
+	vk14::log_info(std::format("pipelines made behind the loading screen: {}", ctx.prewarm.size()));
 }
 
 // the pipelines the scene loaded will draw with, made while the loading screen is shown: by the background threads where they run,
@@ -3063,7 +3086,7 @@ void vulkan14_renderer::context::warm_scene_pipelines()
 			}
 		}
 	}
-	vk14::log_info("pipelines of the last session made ahead: " + std::to_string(records.size()));
+	vk14::log_info(std::format("pipelines of the last session made ahead: {}", records.size()));
 	auto const layout{ctx.scene.scene_layout};
 	ctx.warm_queued += records.size();
 	for (auto const &record : records)
@@ -3236,20 +3259,31 @@ int vulkan14_renderer::prepass_class(material_handle const Material)
 		return lookup->second;
 	}
 	// names the programs are fetched by: mat_<name>.frag
-	static std::unordered_set<std::string> const alphatested{"default",           "default_1",           "default_2",    "default_detail",        "default_specgloss",
+	static gfx::string_set const alphatested{"default",           "default_1",           "default_2",    "default_detail",        "default_specgloss",
 	                                                         "detail_normalmap",  "detail_normalmap_specgloss", "normalmap", "normalmap_specgloss", "reflmap",
 	                                                         "reflmap_specgloss", "shadowlessnormalmap", "shadowlessnormalmap_specgloss", "sunlessnormalmap", "sunlessnormalmap_specgloss",
 	                                                         "trackblend",        "trackblend_normalmap", "trackblend_specgloss", "pbr", "pbr_detail", "pbr_coat",
 	                                                         "leaves"};
-	static std::unordered_set<std::string> const solid{"colored", "default_0", "terrain", "water", "water_specgloss", "invalid"};
+	static gfx::string_set const solid{"colored", "default_0", "terrain", "water", "water_specgloss", "invalid"};
 	auto prepassclass{0};
-	for (auto const &program : scene.materials)
+	for (auto const &[programName, program] : scene.materials)
 	{
-		if (program.second.get() != material.shader.get())
+		if (program.get() != material.shader.get())
 		{
 			continue;
 		}
-		prepassclass = (alphatested.contains(program.first) ? 2 : solid.contains(program.first) ? 1 : 0);
+		if (alphatested.contains(programName))
+		{
+			prepassclass = 2;
+		}
+		else if (solid.contains(programName))
+		{
+			prepassclass = 1;
+		}
+		else
+		{
+			prepassclass = 0;
+		}
 		break;
 	}
 	scene.prepass_classes.emplace(material.shader.get(), prepassclass);

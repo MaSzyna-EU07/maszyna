@@ -19,6 +19,8 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Timer.h"
 #include "widgets/weatherpanel.h"
 
+#include <algorithm>
+
 namespace
 {
 
@@ -212,8 +214,7 @@ void weather_state::update(float const Atmosphereweight, bool const Skyview, glm
 	m_horizon_on_gpu = (Atmosphereweight > 0.f) && Skyview;
 	if (false == m_horizon_on_gpu)
 	{
-		for (auto &color : m_weather.fog_horizon)
-			color = glm::vec4{Fogcolor, 1.f};
+		std::ranges::fill(m_weather.fog_horizon, glm::vec4{Fogcolor, 1.f});
 	}
 
 	// the shadows of the clouds
