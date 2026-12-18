@@ -656,7 +656,7 @@ private:
 // orders
 // methods
 public:
-    void PutCommand( std::string NewCommand, double NewValue1, double NewValue2, const TLocation &NewLocation, TStopReason reason = stopComm );
+    void PutCommand( std::string const &NewCommand, double NewValue1, double NewValue2, const TLocation &NewLocation, TStopReason reason = stopComm );
     bool PutCommand( std::string NewCommand, double NewValue1, double NewValue2, glm::dvec3 const *NewLocation, TStopReason reason = stopComm );
     // defines assignment data
     inline auto assignment() -> std::string & { return m_assignment; }
@@ -674,7 +674,7 @@ private:
     void OrderCheck();
     void OrdersInit( double fVel );
     void OrdersClear();
-    void OrdersDump( std::string const Neworder, bool const Verbose = true );
+    void OrdersDump( std::string const &Neworder, bool const Verbose = true ) const;
     std::string Order2Str( DriverOrders Order ) const;
     // the parts of PutCommand() and OrdersInit()
     void startTimetable( std::string &newCommand );

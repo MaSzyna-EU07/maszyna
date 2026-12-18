@@ -153,7 +153,7 @@ void TController::RecognizeCommand()
     c->Text = ""; // usunięcie obsłużonej komendy
 }
 
-void TController::PutCommand(std::string NewCommand, double NewValue1, double NewValue2, const TLocation &NewLocation, TStopReason reason)
+void TController::PutCommand(std::string const &NewCommand, double NewValue1, double NewValue2, const TLocation &NewLocation, TStopReason reason)
 { // wysłanie komendy przez event PutValues, jak pojazd ma obsadę, to wysyła tutaj, a nie do pojazdu bezpośrednio
     // zamiana na współrzędne scenerii
     glm::dvec3 sl { -NewLocation.X, NewLocation.Z, NewLocation.Y };
@@ -770,7 +770,7 @@ void TController::OrderPush(DriverOrders NewOrder)
 #endif
 }
 
-void TController::OrdersDump( std::string const Neworder, bool const Verbose )
+void TController::OrdersDump( std::string const &Neworder, bool const Verbose ) const
 { // wypisanie kolejnych rozkazów do logu
     WriteLog( "New order for [" + pVehicle->asName + "]: " + Neworder );
     if( false == Verbose ) { return; }
