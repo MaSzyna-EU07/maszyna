@@ -6685,6 +6685,8 @@ int editor_mode::work_area_colour(work_area const Area, bool const Dark)
 		return Dark ? 0xb48cff : 0x7447d1;
 	case work_area::power:
 		return Dark ? 0xf2c230 : 0xb08300;
+	case work_area::models:
+		return Dark ? 0xf06292 : 0xc2185b;
 	default:
 		break;
 	}
@@ -6921,20 +6923,6 @@ void tutorial_input(char const *Keys, char const *Text, float const Column)
 	ImGui::SameLine();
 	ImGui::SetCursorPosY(ImGui::GetCursorPosY() + std::round((height - ImGui::GetTextLineHeight()) * 0.5f));
 	ImGui::TextWrapped("%s", translated_with_keys(Text).c_str());
-}
-
-// a window that grew past the bottom or the right of the screen is moved back onto it
-void keep_on_screen(char const *Name)
-{
-	auto const *window{ImGui::FindWindowByName(Name)};
-	if (window == nullptr)
-		return;
-	auto const display{ImGui::GetIO().DisplaySize};
-	ImVec2 position{window->Pos};
-	position.x = std::max(0.0f, std::min(position.x, display.x - window->Size.x));
-	position.y = std::max(20.0f, std::min(position.y, display.y - window->Size.y));
-	if (position.x != window->Pos.x || position.y != window->Pos.y)
-		ImGui::SetNextWindowPos(position);
 }
 
 // the strip of the profile: the ground, the track as it lies, the grade line over them with a point of it dragged up and down,
@@ -7597,7 +7585,7 @@ void editor_mode::render_first_steps()
 	ImGui::SetNextWindowPos(ImVec2(ImGui::GetIO().DisplaySize.x * 0.5f, ImGui::GetIO().DisplaySize.y * 0.5f), ImGuiCond_FirstUseEver, ImVec2(0.5f, 0.5f));
 	ImGui::SetNextWindowBgAlpha(1.0f);
 	ImGui::SetNextWindowSizeConstraints(ImVec2(0.0f, 0.0f), ImVec2(FLT_MAX, ImGui::GetIO().DisplaySize.y - 60.0f));
-	keep_on_screen("###tutorial");
+	editor_ui::keep_title_reachable("###tutorial");
 	if (ImGui::Begin((std::string(STR_C("Tutorial")) + "###tutorial").c_str(), &m_first_steps_open, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_AlwaysAutoResize))
 	{
 		// floating it's as wide as the clips; docked it takes the width of its dock, the texts wrapped to it
@@ -7787,7 +7775,7 @@ void editor_mode::render_shortcuts_window()
 	if (false == m_shortcuts_open)
 		return;
 	ImGui::SetNextWindowSize(ImVec2(620.0f * Global.ui_scale, 560.0f * Global.ui_scale), ImGuiCond_FirstUseEver);
-	keep_on_screen("###shortcuts");
+	editor_ui::keep_title_reachable("###shortcuts");
 	// it floats over the view, read better on a solid background
 	ImGui::SetNextWindowBgAlpha(0.97f);
 	if (ImGui::Begin((std::string(STR_C("Keyboard shortcuts")) + "###shortcuts").c_str(), &m_shortcuts_open, ImGuiWindowFlags_NoCollapse))

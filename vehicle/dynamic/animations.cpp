@@ -657,11 +657,11 @@ TDynamicObject::set_cab_lights( int const Cab, float const Level ) {
 void TDynamicObject::on_season_update()
 {
     if (sm_winter_variant != nullptr) // pokazujemy wariant zimowy
-        sm_winter_variant->SetVisibilityLevel(Global.Season == "winter:" ? 1 : 0, true, false);
+        sm_winter_variant->SetVisibilityLevel(Global.SeasonShown() == "winter:" ? 1 : 0, true, false);
     if (sm_spring_variant != nullptr) // pokazujemy wariant wiosenny
-        sm_spring_variant->SetVisibilityLevel(Global.Season == "spring:" ? 1 : 0, true, false);
+        sm_spring_variant->SetVisibilityLevel(Global.SeasonShown() == "spring:" ? 1 : 0, true, false);
     if (sm_summer_variant != nullptr) // pokazujemy wariant letni
-        sm_summer_variant->SetVisibilityLevel(Global.Season == "summer:" ? 1 : 0, true, false);
+        sm_summer_variant->SetVisibilityLevel(Global.SeasonShown() == "summer:" ? 1 : 0, true, false);
     if (sm_autumn_variant != nullptr) // pokazujemy wariant jesienny
-        sm_autumn_variant->SetVisibilityLevel(Global.Season == "autumn:" ? 1 : 0, true, false);
+        sm_autumn_variant->SetVisibilityLevel(Global.SeasonShown() == "autumn:" ? 1 : 0, true, false);
 }
