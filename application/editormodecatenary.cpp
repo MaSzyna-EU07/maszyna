@@ -5615,6 +5615,97 @@ void catenary_editor::catenary_pair_move(std::size_t const Selected, glm::dvec3 
 	tool.probed = false;
 }
 
+// a pole from before the editor had no name, a chain needs it
+std::string catenary_editor::catenary_connect_named(std::size_t const Index, std::string const &File)
+{
+	auto &tool{m_catenary};
+	auto data{*catenary_scene_get(Index)};
+	if (false == data.name.empty())
+		return data.name;
+	tool.undo.emplace_back(tool.group, false, Index, data, std::nullopt, false);
+	data.name = catenary_scene_new_name(File);
+	catenary_scene_update(Index, data);
+	return data.name;
+}
+
+// the chain the span ends up in: From's chain with From last then To (and To's chain from To on), or From put before To on To's
+// chain, or a new chain of the two. returns its index
+int catenary_editor::catenary_connect_join(connect_ends const &Ends)
+{
+	auto &tool{m_catenary};
+	auto const *chaina{Ends.chaina};
+	auto const *chainb{Ends.chainb};
+	auto const ca{Ends.ca};
+	auto const cb{Ends.cb};
+	auto const pa{Ends.pa};
+	auto const pb{Ends.pb};
+	int result{-1};
+	if (chaina != nullptr)
+	{
+		// From's chain with From last, then To (and To's chain from To on)
+		auto changed{*chaina};
+		if (pa == 0 && changed.suspensions.size() > 1)
+			reverse_chain(changed);
+		if (chainb != nullptr)
+		{
+			auto other{*chainb};
+			if (pb != 0)
+				reverse_chain(other);
+			changed.suspensions.insert(changed.suspensions.end(), other.suspensions.begin(), other.suspensions.end());
+			changed.second_net.insert(changed.second_net.end(), other.second_net.begin(), other.second_net.end());
+			changed.messenger_from.insert(changed.messenger_from.end(), other.messenger_from.begin(), other.messenger_from.end());
+			// the joined ends are inside the chain now: it ends where To's chain ended, with what that end had
+			changed.anchor_end = other.anchor_end;
+			changed.anchor_end_contact = other.anchor_end_contact;
+			changed.isolated[1] = other.isolated[1];
+			changed.isolated_at[1] = other.isolated_at[1];
+			changed.isolated_hidden[1] = other.isolated_hidden[1];
+			if (changed.middle.empty() && false == other.middle.empty())
+			{
+				changed.middle = other.middle;
+				changed.middle_device = other.middle_device;
+				std::ranges::copy(other.middle_heights, std::begin(changed.middle_heights));
+				changed.middle_dismantled = other.middle_dismantled;
+				changed.middle_ground = other.middle_ground;
+				changed.middle_skin = other.middle_skin;
+			}
+			tool.undo.emplace_back(tool.group, true, static_cast<std::size_t>(cb), std::nullopt, *chainb, false);
+			catenary_chain_remove(static_cast<std::size_t>(cb));
+		}
+		else
+			changed.suspensions.push_back(Ends.nameb);
+		tool.undo.emplace_back(tool.group, true, static_cast<std::size_t>(ca), std::nullopt, *chaina, false);
+		catenary_chain_update(static_cast<std::size_t>(ca), changed);
+		result = ca;
+	}
+	else if (chainb != nullptr)
+	{
+		// From before To on To's chain
+		auto changed{*chainb};
+		if (pb == 0)
+			changed.suspensions.insert(changed.suspensions.begin(), Ends.namea);
+		else
+			changed.suspensions.push_back(Ends.namea);
+		tool.undo.emplace_back(tool.group, true, static_cast<std::size_t>(cb), std::nullopt, *chainb, false);
+		catenary_chain_update(static_cast<std::size_t>(cb), changed);
+		result = cb;
+	}
+	else
+	{
+		catenary::chain created;
+		created.name = catenary_scene_new_chain_name(Ends.file);
+		created.power = tool.power.data();
+		created.voltage = tool.voltage;
+		created.material = kMaterials[std::clamp(tool.material, 0, 1)];
+		created.state = kStateValues[std::clamp(tool.state, 0, 3)];
+		created.type = tool.networks.empty() ? std::string{} : tool.networks[std::clamp(tool.network, 0, static_cast<int>(tool.networks.size()) - 1)];
+		created.suspensions = {Ends.namea, Ends.nameb};
+		result = static_cast<int>(catenary_chain_add(Ends.file, created));
+		tool.undo.emplace_back(tool.group, true, static_cast<std::size_t>(result), std::nullopt, std::nullopt, false);
+	}
+	return result;
+}
+
 // the span from the suspension the wires are being hung from (tool.connect_from) to To: To goes on the chain at its end,
 // From goes on the chain of To at its end, the two chains become one, or the two make a new chain
 void catenary_editor::catenary_connect(std::size_t const To)
@@ -5690,87 +5781,22 @@ void catenary_editor::catenary_connect(std::size_t const To)
 		return;
 	}
 	++tool.group;
-	// a pole from before the editor had no name, a chain needs it
-	auto const named = [&](std::size_t const Index) {
-		auto data{*catenary_scene_get(Index)};
-		if (false == data.name.empty())
-			return data.name;
-		tool.undo.emplace_back(tool.group, false, Index, data, std::nullopt, false);
-		data.name = catenary_scene_new_name(file);
-		catenary_scene_update(Index, data);
-		return data.name;
-	};
-	auto const namea{named(from)};
-	auto const nameb{named(To)};
-	int result{-1};
-	if (chaina != nullptr)
-	{
-		// From's chain with From last, then To (and To's chain from To on)
-		auto changed{*chaina};
-		if (pa == 0 && changed.suspensions.size() > 1)
-			reverse_chain(changed);
-		if (chainb != nullptr)
-		{
-			auto other{*chainb};
-			if (pb != 0)
-				reverse_chain(other);
-			changed.suspensions.insert(changed.suspensions.end(), other.suspensions.begin(), other.suspensions.end());
-			changed.second_net.insert(changed.second_net.end(), other.second_net.begin(), other.second_net.end());
-			changed.messenger_from.insert(changed.messenger_from.end(), other.messenger_from.begin(), other.messenger_from.end());
-			// the joined ends are inside the chain now: it ends where To's chain ended, with what that end had
-			changed.anchor_end = other.anchor_end;
-			changed.anchor_end_contact = other.anchor_end_contact;
-			changed.isolated[1] = other.isolated[1];
-			changed.isolated_at[1] = other.isolated_at[1];
-			changed.isolated_hidden[1] = other.isolated_hidden[1];
-			if (changed.middle.empty() && false == other.middle.empty())
-			{
-				changed.middle = other.middle;
-				changed.middle_device = other.middle_device;
-				std::ranges::copy(other.middle_heights, std::begin(changed.middle_heights));
-				changed.middle_dismantled = other.middle_dismantled;
-				changed.middle_ground = other.middle_ground;
-				changed.middle_skin = other.middle_skin;
-			}
-			tool.undo.emplace_back(tool.group, true, static_cast<std::size_t>(cb), std::nullopt, *chainb, false);
-			catenary_chain_remove(static_cast<std::size_t>(cb));
-		}
-		else
-			changed.suspensions.push_back(nameb);
-		tool.undo.emplace_back(tool.group, true, static_cast<std::size_t>(ca), std::nullopt, *chaina, false);
-		catenary_chain_update(static_cast<std::size_t>(ca), changed);
-		result = ca;
-	}
-	else if (chainb != nullptr)
-	{
-		// From before To on To's chain
-		auto changed{*chainb};
-		if (pb == 0)
-			changed.suspensions.insert(changed.suspensions.begin(), namea);
-		else
-			changed.suspensions.push_back(namea);
-		tool.undo.emplace_back(tool.group, true, static_cast<std::size_t>(cb), std::nullopt, *chainb, false);
-		catenary_chain_update(static_cast<std::size_t>(cb), changed);
-		result = cb;
-	}
-	else
-	{
-		catenary::chain created;
-		created.name = catenary_scene_new_chain_name(file);
-		created.power = tool.power.data();
-		created.voltage = tool.voltage;
-		created.material = kMaterials[std::clamp(tool.material, 0, 1)];
-		created.state = kStateValues[std::clamp(tool.state, 0, 3)];
-		created.type = tool.networks.empty() ? std::string{} : tool.networks[std::clamp(tool.network, 0, static_cast<int>(tool.networks.size()) - 1)];
-		created.suspensions = {namea, nameb};
-		result = static_cast<int>(catenary_chain_add(file, created));
-		tool.undo.emplace_back(tool.group, true, static_cast<std::size_t>(result), std::nullopt, std::nullopt, false);
-	}
+	connect_ends ends;
+	ends.chaina = chaina;
+	ends.chainb = chainb;
+	ends.ca = ca;
+	ends.cb = cb;
+	ends.pa = pa;
+	ends.pb = pb;
+	ends.file = file;
+	ends.namea = catenary_connect_named(from, file);
+	ends.nameb = catenary_connect_named(To, file);
+	auto const result{catenary_connect_join(ends)};
 	// the poles taken on their second network
 	if (auto const *made{result >= 0 ? catenary_chain_get(static_cast<std::size_t>(result)) : nullptr}; made != nullptr && (secondfrom || secondto))
 	{
 		auto changed{*made};
-		for (auto const &[take, name] : {std::pair{secondfrom, namea}, std::pair{secondto, nameb}})
+		for (auto const &[take, name] : {std::pair{secondfrom, ends.namea}, std::pair{secondto, ends.nameb}})
 			if (take && std::find(changed.second_net.begin(), changed.second_net.end(), name) == changed.second_net.end())
 				changed.second_net.push_back(name);
 		catenary_chain_update(static_cast<std::size_t>(result), changed);
@@ -5780,7 +5806,7 @@ void catenary_editor::catenary_connect(std::size_t const To)
 	tool.connect_from = static_cast<int>(To);
 	tool.selected = static_cast<int>(To);
 	tool.probed = false;
-	tool.status = format(STR_C("Span %s - %s hung; LMB the next pole, or stop with the button"), namea.c_str(), nameb.c_str());
+	tool.status = format(STR_C("Span %s - %s hung; LMB the next pole, or stop with the button"), ends.namea.c_str(), ends.nameb.c_str());
 }
 
 // what hangs on a span of a gantry: the drops on its beam and the cantilevers straight on its masts

@@ -589,6 +589,21 @@ struct catenary_editor
 	void render_catenary_sign_ui(std::size_t Index, catenary::suspension const &Data);
 	void render_catenary_messenger_from(std::size_t Chain);
 	void catenary_connect(std::size_t const To);
+	// the two ends of a span being hung, with the chains they are on
+	struct connect_ends
+	{
+		catenary::chain const *chaina{nullptr};
+		catenary::chain const *chainb{nullptr};
+		int ca{-1};
+		int cb{-1};
+		std::size_t pa{0};
+		std::size_t pb{0};
+		std::string file;
+		std::string namea;
+		std::string nameb;
+	};
+	std::string catenary_connect_named(std::size_t Index, std::string const &File);
+	int catenary_connect_join(connect_ends const &Ends);
 	int catenary_gantry_hit() const;
 	bool catenary_gantry_beam(std::size_t const Index, glm::dvec3 &From, glm::dvec3 &To, double &Bottom) const;
 	bool catenary_gantry_second(glm::dvec3 const &Point, glm::dvec3 &Second, std::string &Beam) const;
