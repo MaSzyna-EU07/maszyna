@@ -1776,7 +1776,7 @@ void vulkan14_renderer::walk_material(material_handle const Material, TSubModel 
 		}
 		for (size_t j = 0; j < entry.size; j++)
 		{
-			model_ubs.param[entry.location][entry.offset + j] = src[j];
+			model_ubs.param[entry.location][entry.offset + j] = src[static_cast<glm::vec4::length_type>(j)];
 		}
 	}
 	if (material.opacity)
