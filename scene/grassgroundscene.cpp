@@ -248,6 +248,11 @@ ClassicGrassGround::Chunk ClassicGrassGround::make(Key const &key, double const 
 
 void ClassicGrassGround::Publish(glm::dvec3 const &camera, double const reach, std::vector<gfx::grass_kind> &kinds, std::vector<gfx::grass_chunk> &out)
 {
+	if (UnderSnow())
+	{
+		// nothing handed over: the grass drawn before goes, and comes back once the snow does
+		return;
+	}
 	++frame;
 	auto const first{static_cast<int>(kinds.size())};
 	kinds.insert(kinds.end(), groundKinds().begin(), groundKinds().end());

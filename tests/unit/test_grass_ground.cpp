@@ -8,7 +8,6 @@
 #include "utilities/Globals.h"
 
 #include <cmath>
-#include <tuple>
 #include <vector>
 
 namespace {
@@ -129,20 +128,10 @@ TEST_CASE("grass ground: the ground beyond the edge of the grass is as high as t
 }
 
 TEST_CASE("grass ground: no blades while the ground shows its snow") {
-	auto const saved{std::tuple{Global.gfx_grass, Global.grassGround, Global.Season, Global.Weather, Global.WinterTextures}};
-	Global.gfx_grass = true;
-	Global.grassGround = true;
-	Global.WinterTextures = true;
+	auto const saved{Global.Season};
 	Global.Season = "summer:";
-	Global.Weather = "clear:";
-	CHECK(Ground::Wanted());
+	CHECK_FALSE(Ground::UnderSnow());
 	Global.Season = "winter:";
-	CHECK_FALSE(Ground::Wanted());
-	Global.Season = "autumn:";
-	Global.Weather = "snow:";
-	CHECK_FALSE(Ground::Wanted());
-	// without the winter textures the snowfall leaves the ground as it is
-	Global.WinterTextures = false;
-	CHECK(Ground::Wanted());
-	std::tie(Global.gfx_grass, Global.grassGround, Global.Season, Global.Weather, Global.WinterTextures) = saved;
+	CHECK(Ground::UnderSnow());
+	Global.Season = saved;
 }

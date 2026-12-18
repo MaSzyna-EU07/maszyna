@@ -57,6 +57,8 @@ class ClassicGrassGround
 	static int KindOf(std::string_view name);
 	// whether the ground grows blades: the switch, with the grass drawn, and the scenery on the plane (not on a body)
 	static bool Wanted();
+	// whether the ground of grass shows its snow now, and grows no blades
+	static bool UnderSnow();
 	// the grids of the chunk at corner (x, z) made of the triangles and the strips about it
 	static Grids Build(glm::dvec2 const &corner, std::vector<Triangle> const &triangles, std::vector<Strip> const &strips);
 	// the kinds and the chunks of the ground within reach of camera, added to those given (gfx_renderer::Terrain_Grass()): the
