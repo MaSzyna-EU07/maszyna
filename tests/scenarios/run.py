@@ -629,10 +629,14 @@ def _first_moving(rows, moving_speed):
 
 
 def _distances(rows):
-    """Metres travelled up to each row, from the speed; the physicslog has no position."""
+    """Metres travelled up to each row, from the speed; the physicslog has no position. The vehicle speed: the wheel
+    speed counts the slip of the wheels as way (70 m of 1150 in et41_coal_td_slippery_start), and a skid as none. A
+    build too old to log the vehicle speed gives the wheel speed."""
+    vehicle = bool(rows) and len(rows[0]) > COL_VEHICLE_VELOCITY and rows[0][COL_VEHICLE_VELOCITY] is not None
+    speed = [abs(r[COL_VEHICLE_VELOCITY]) if vehicle else r[COL_VELOCITY] for r in rows]
     out, d = [0.0], 0.0
-    for a, b in zip(rows, rows[1:]):
-        d += (a[COL_VELOCITY] + b[COL_VELOCITY]) / 2 / 3.6 * (b[COL_TIME] - a[COL_TIME])
+    for i in range(1, len(rows)):
+        d += (speed[i - 1] + speed[i]) / 2 / 3.6 * (rows[i][COL_TIME] - rows[i - 1][COL_TIME])
         out.append(d)
     return out
 
@@ -773,10 +777,7 @@ def check_keeps_moving(rows, moving_speed, min_speed, until_distance, from_dista
     start = next((i for i, v in enumerate(speed) if v >= moving_speed), None)
     if start is None:
         return False, f"never reached {moving_speed} km/h"
-    dist, d = [0.0], 0.0
-    for i in range(1, len(rows)):
-        d += (speed[i - 1] + speed[i]) / 2 / 3.6 * (rows[i][COL_TIME] - rows[i - 1][COL_TIME])
-        dist.append(d)
+    dist = _distances(rows)
     span = [i for i in range(start, len(rows)) if from_distance <= dist[i] <= until_distance]
     if not span or dist[-1] < until_distance:
         return False, f"travelled {dist[-1]:.0f} m only, wanted {until_distance} m"
