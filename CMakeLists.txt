@@ -286,6 +286,7 @@ set(SOURCES
 "model/TreeGenXModels.cpp"
 "world/MemCell.cpp"
 "model/Model3d.cpp"
+"model/TextModelsAhead.cpp"
 "world/mtable.cpp"
 "rendering/nullrenderer.cpp"
 "rendering/renderer.cpp"

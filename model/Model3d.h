@@ -65,6 +65,7 @@ class shape_node;
 }
 
 class TModel3d;
+struct ParsedTextModel;
 namespace eu07m {
 struct model;
 }
@@ -279,6 +280,9 @@ public:
 	// returns id of texture variant to use for provided submodel of the currently rendered instance
 	static std::uint32_t VariantId(TSubModel const *Submodel);
 	void Name_Material( std::string const &Name );
+	// the material of the submodel fetched, with its self-illumination; noted only, while a worker thread parses the model ahead of
+	// the load (ParseTextAhead()), to be fetched by the thread which takes the model over
+	void FetchMaterial( std::string const &Name );
 	void Name( std::string const &Name );
 	// Ra: funkcje do budowania terenu z E3D
 	uint32_t Flags() const { return iFlags; };
@@ -425,6 +429,17 @@ public:
     nameoffset_sequence const & find_smoke_sources();
 	void AddTo(TSubModel *tmp, TSubModel *SubModel);
 	void LoadFromTextFile(std::string const &FileName, bool dynamic);
+	// the submodels of a text model read from the parser, one after another
+	void ParseText(cParser &Parser, bool Dynamic);
+	// the text model of the file parsed by a worker thread ahead of the load (model/TextModelsAhead.cpp), with its materials and what it
+	// logs kept for LoadFromTextFile() of the thread which loads it; none if the parse failed, for that thread to parse it itself
+	static std::unique_ptr<ParsedTextModel> ParseAhead(std::string const &File, bool Dynamic);
+	// takes over the submodels of a model parsed ahead (ParseAhead()), logging what was logged and fetching the materials, in the
+	// order the parse came to them
+	void Adopt(ParsedTextModel &Parsed);
+	// the text file LoadFromFile() parses for the model of the name (without its extension): its .t3d where no .e3d (nor a current
+	// .ng3d) takes its place, none otherwise
+	static std::string TextFileParsed(std::string const &Name);
 	void LoadFromBinFile(std::string const &FileName, bool dynamic);
 	// the model from an EU07M file (model/eu07m/eu07m_load.cpp), as LoadFromBinFile builds it from E3D. returns false, with the reason
 	// in the log and nothing loaded, when the file can't be read or isn't valid

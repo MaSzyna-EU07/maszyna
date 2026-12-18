@@ -80,6 +80,11 @@ class cParser //: public std::stringstream
     void rewriteIncludes( include_rewrite Rewrite ) { mRewrite = std::move( Rewrite ); }
     // the token read last came from a tape the hook of tapeIncludes() gave
     bool tapeIncluded() const { return mIncludeTape != nullptr; }
+    // the parsers of this thread read a scenery ahead of its load, by another thread than the one which loads it
+    // (model/TextModelsAhead.cpp): they change nothing outside themselves (no groups of the .inc files), and read the terrain
+    // files where the load takes the binary terrain file in their place
+    static void ReadAhead( bool Ahead );
+    static bool ReadingAhead();
     // destructor:
     virtual ~cParser();
     // methods:

@@ -58,6 +58,9 @@ struct texture_request {
     // is set; width and height are those of the first level read
     std::optional<ktx2::Description> ktx2image;
     std::size_t firstlevel { 0 };
+    // of a tga file: decoded whole by the worker (texture_source::load_TGA()), with the traits of the texture
+    bool tga { false };
+    std::string traits;
     // handed to the workers (texture_source::prefetch()), and when: the main thread only
     bool submitted { false };
     std::chrono::steady_clock::time_point submittime;
@@ -136,6 +139,25 @@ void read_ktx2( texture_request &Request, bool const Check ) {
         Request.alphakept = ktx2_alpha_kept( image.format, Request.data );
     } }
 
+// a texture of which a worker thread only decodes the data of its file
+struct decoded_texture : texture_source {
+    bool create( bool const ) override { return false; }
+    size_t get_id() const override { return 0; }
+    void release() override {}
+    void update_from_memory( size_t const, size_t const, uint8_t const * ) override {}
+    bool resident() const override { return false; }
+    void destroy() override {}
+};
+
+// decodes the tga file a request asks for
+void read_tga( texture_request &Request ) {
+    decoded_texture texture;
+    texture.traits = Request.traits;
+    texture.load_TGA( Request.file );
+    Request.data = std::move( texture.data );
+    Request.failed = ( texture.data_state != resource_state::good );
+    Request.alphakept.reset(); }
+
 // the alpha test of the shadow maps checked on the data of a dds file, block by block of its format
 std::optional<bool> dds_alpha_kept( texture_request const &Request ) {
     using enum gfx::alpha_layout;
@@ -160,8 +182,8 @@ public:
         {
             std::scoped_lock lock( m_mutex );
             if( m_workers.empty() ) {
-                // reading the data is mostly waiting for the disk, a few threads are enough
-                auto const count { std::clamp<unsigned int>( std::thread::hardware_concurrency(), 2, 5 ) - 1 };
+                // the textures of a scenery are read while it loads, on all the processors but the one which loads it
+                auto const count { std::max( std::thread::hardware_concurrency(), 2u ) - 1 };
                 for( unsigned int idx = 0; idx < count; ++idx ) {
                     m_workers.emplace_back( [ this ]() { work(); } );
                 }
@@ -181,7 +203,7 @@ public:
             m_queue.erase( lookup );
             lock.unlock();
             // the thread waiting for the data doesn't check its alpha: the one which makes the texture does it, if it can wait
-            read( *Request, false );
+            read_or_fail( *Request, false );
             lock.lock();
             Request->done = true;
             return;
@@ -226,16 +248,32 @@ private:
             auto request { m_queue.front() };
             m_queue.pop_front();
             lock.unlock();
-            read( *request, true );
+            read_or_fail( *request, true );
             lock.lock();
             request->done = true;
             m_read.notify_all();
+        } }
+
+    // a request whose reading throws (no memory for its data, a ktx2 its transcoder refuses) fails, rather than ending the game
+    // from a worker thread, or leaving the request never done for those waiting for it
+    static void read_or_fail( texture_request &Request, bool const Check ) noexcept {
+        try {
+            read( Request, Check );
+        }
+        catch( std::exception const & ) {
+            Request.data = std::vector<unsigned char>();
+            Request.alphakept.reset();
+            Request.failed = true;
         } }
 
     // same as the reading part of texture_source::load_DDS(). Check: the alpha of the texels checked too (on a worker thread)
     static void read( texture_request &Request, bool const Check ) {
         if( Request.ktx2image.has_value() ) {
             read_ktx2( Request, Check );
+            return;
+        }
+        if( Request.tga ) {
+            read_tga( Request );
             return;
         }
         std::ifstream file( Request.file, std::ios::binary );
@@ -650,7 +688,7 @@ texture_source::load() {
         data_alphakept.reset();
 
              if( type == ".dds" ) { load_DDS(); }
-        else if( type == ".tga" ) { load_TGA(); }
+        else if( type == ".tga" ) { describe_TGA(); }
         else if( type == ".png" ) { load_STBI(); }
         else if( type == ".ktx" ) { load_KTX(); }
         else if( type == ".ktx2" ) { load_KTX2(); }
@@ -1085,68 +1123,25 @@ texture_source::load_DDS() {
         data_state = resource_state::good;
         return;
     }
-    if( true == Global.gfx_texture_streaming ) {
-        // the data is read by a worker thread, everything else about the texture is known already
-        request = std::make_shared<texture_request>();
-        request->file = FileOnDisk( name + type );
-        request->offset = static_cast<std::size_t>( file.tellg() ) + offset;
-        request->size = datasize;
-        request->flip = flip;
-        request->fourcc = ddsd.ddpfPixelFormat.dwFourCC;
-        request->width = data_width;
-        request->height = data_height;
-        request->mapcount = data_mapcount;
-        request->blocksize = blockSize;
-        // the data is read when it's going to be needed (prefetch()), or the first time the texture is made: the data of textures
-        // nothing draws yet would take the memory for nothing
-
-        data_components = components;
-
-        data_state = resource_state::loading;
-
-        return;
-    }
-
-    // reserve space and load texture data
-    data.resize( datasize );
-
-    if( offset != 0 ) {
-        // skip data for mipmaps we don't need
-        file.seekg( offset, std::ios_base::cur );
-        filesize -= offset;
-    }
-    file.read((char *)&data[0], datasize);
-    filesize -= datasize;
-
-	// we're storing texture data internally with bottom-left origin,
-	// while DDS stores it with top-left origin. we need to flip it.
-	if (flip)
-	{
-        char *mipmap = (char*)&data[0];
-        int mapcount = data_mapcount,
-            width = data_width,
-            height = data_height;
-        while (mapcount)
-		{
-			if (ddsd.ddpfPixelFormat.dwFourCC == FOURCC_DXT1)
-				flip_s3tc::flip_dxt1_image(mipmap, width, height);
-			else if (ddsd.ddpfPixelFormat.dwFourCC == FOURCC_DXT3)
-				flip_s3tc::flip_dxt23_image(mipmap, width, height);
-			else if (ddsd.ddpfPixelFormat.dwFourCC == FOURCC_DXT5)
-				flip_s3tc::flip_dxt45_image(mipmap, width, height);
-
-            mipmap += (width + 3) / 4 * ( ( height + 3 ) / 4 ) * blockSize;
-            width = std::max( width / 2, 4 );
-            height = std::max( height / 2, 4 );
-            --mapcount;
-        }
-	}
-
+    // the data is read by a worker thread, everything else about the texture is known already
+    request = std::make_shared<texture_request>();
+    request->file = FileOnDisk( name + type );
+    request->offset = static_cast<std::size_t>( file.tellg() ) + offset;
+    request->size = datasize;
+    request->flip = flip;
+    request->fourcc = ddsd.ddpfPixelFormat.dwFourCC;
+    request->width = data_width;
+    request->height = data_height;
+    request->mapcount = data_mapcount;
+    request->blocksize = blockSize;
     data_components = components;
-
-    data_state = resource_state::good;
-
-    return;
+    data_state = resource_state::loading;
+    // with gfx.textures.streaming the data is read when it's going to be needed (prefetch()), or the first time the texture is
+    // made: the data of textures nothing draws yet would take the memory for nothing. otherwise it's read now, alongside the
+    // rest of the load, and taken over when the texture is made
+    if( false == Global.gfx_texture_streaming ) {
+        prefetch();
+    }
 }
 
 void
@@ -1258,31 +1253,20 @@ texture_source::load_KTX2() {
         data_state = resource_state::good;
         return;
     }
-    if( true == Global.gfx_texture_streaming ) {
-        // the levels are read and unpacked by a worker thread, everything else about the texture is known already
-        request = std::make_shared<texture_request>();
-        request->file = path;
-        request->flip = flip;
-        request->width = static_cast<int>( data_width );
-        request->height = static_cast<int>( data_height );
-        request->mapcount = static_cast<int>( count );
-        request->firstlevel = first;
-        request->ktx2image = std::move( image );
-        data_state = resource_state::loading;
-        return;
+    // the levels are read and unpacked by a worker thread, everything else about the texture is known already: now, or when
+    // they're needed with gfx.textures.streaming (as the data of a dds file)
+    request = std::make_shared<texture_request>();
+    request->file = path;
+    request->flip = flip;
+    request->width = static_cast<int>( data_width );
+    request->height = static_cast<int>( data_height );
+    request->mapcount = static_cast<int>( count );
+    request->firstlevel = first;
+    request->ktx2image = std::move( image );
+    data_state = resource_state::loading;
+    if( false == Global.gfx_texture_streaming ) {
+        prefetch();
     }
-
-    data.clear();
-    if( false == ktx2::ReadLevels( file, *image, first, count, data, error ) ) {
-        data = std::vector<unsigned char>();
-        ErrorLog( std::format( "Bad texture: \"{}{}\": {}", name, type, error ), logtype::texture );
-        data_state = resource_state::failed;
-        return;
-    }
-    if( flip ) {
-        ktx2::FlipLevels( image->format, data, data_width, data_height, count );
-    }
-    data_state = resource_state::good;
 }
 
 void
@@ -1332,10 +1316,60 @@ texture_source::load_TEX() {
     return;
 }
 
+// what the header of a tga file says of the texture, whose data a worker thread decodes (load_TGA()) alongside the rest of the load
 void
-texture_source::load_TGA() {
+texture_source::describe_TGA() {
 
-    std::ifstream file( FileOnDisk( name + type ), std::ios::binary ); file.unsetf( std::ios::skipws );
+    auto const path { FileOnDisk( name + type ) };
+    if( true == describedOnly ) {
+        // read whole, as the other files which aren't dds or ktx2
+        load_TGA( path );
+        return;
+    }
+    std::ifstream file( path, std::ios::binary );
+    std::array<unsigned char, 18> header {};
+    file.read( reinterpret_cast<char *>( header.data() ), header.size() );
+    int const bytesperpixel { header[ 16 ] / 8 };
+    unsigned int width = header[ 13 ] * 256 + header[ 12 ];
+    unsigned int height = header[ 15 ] * 256 + header[ 14 ];
+    if( ( false == file.good() )
+     || ( width == 0 ) || ( height == 0 )
+     || ( bytesperpixel != 1 && bytesperpixel != 3 && bytesperpixel != 4 )
+     || ( header[ 2 ] != 2 && header[ 2 ] != 10 ) ) {
+        data_state = resource_state::failed;
+        return;
+    }
+    // the size downsize() leaves, and the textures load_TGA() turns down
+    if( false == contains( traits, 'r' ) ) {
+        while( ( width > Global.CurrentMaxTextureSize || height > Global.CurrentMaxTextureSize ) && ( width >= 2 ) && ( height >= 2 ) ) {
+            width = ( width - width % 2 ) / 2;
+            height = ( height - height % 2 ) / 2;
+        }
+        if( width > Global.CurrentMaxTextureSize || height > Global.CurrentMaxTextureSize ) {
+            data_state = resource_state::failed;
+            return;
+        }
+    }
+    data_width = width;
+    data_height = height;
+    data_mapcount = 1;
+    data_format = GL_BGRA;
+    data_components = ( bytesperpixel == 4 ? GL_RGBA : GL_RGB );
+
+    request = std::make_shared<texture_request>();
+    request->tga = true;
+    request->file = path;
+    request->traits = traits;
+    request->width = static_cast<int>( width );
+    request->height = static_cast<int>( height );
+    data_state = resource_state::loading;
+    prefetch();
+}
+
+void
+texture_source::load_TGA( std::string const &Path ) {
+
+    std::ifstream file( Path, std::ios::binary ); file.unsetf( std::ios::skipws );
 
     // Read the header of the TGA, compare it with the known headers for compressed and uncompressed TGAs
     unsigned char tgaheader[ 18 ];

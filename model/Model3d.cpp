@@ -15,6 +15,7 @@ Copyright (C) 2001-2004  Marcin Wozniak, Maciej Czapkiewicz and others
 #include "stdafx.h"
 #include "model/Model3d.h"
 #include "model/TreeGenXModels.h"
+#include "model/TextModelsAhead.h"
 #include "world/trees/treepool.h"
 
 #include "utilities/Globals.h"
@@ -30,6 +31,7 @@ Copyright (C) 2001-2004  Marcin Wozniak, Maciej Czapkiewicz and others
 #include "utilities/wholefile.h"
 
 #include <bit>
+#include <span>
 #include <filesystem>
 #include <initializer_list>
 #include <limits>
@@ -46,6 +48,16 @@ thread_local texture_handle const *TSubModel::ReplacableSkinId = nullptr;
 thread_local int TSubModel::iAlpha = 0x30300030; // maska do testowania flag tekstur wymiennych
 thread_local TModel3d *TSubModel::pRoot; // Ra: tymczasowo wskaźnik na model widoczny z submodelu
 thread_local std::string *TSubModel::pasText;
+
+namespace
+{
+// the model this thread parses ahead of the load (ParseTextAhead()), if it does
+ParsedTextModel *&parsed_ahead()
+{
+	thread_local ParsedTextModel *parsed{nullptr};
+	return parsed;
+}
+} // namespace
 // przykłady dla TSubModel::iAlpha:
 // 0x30300030 - wszystkie bez kanału alfa
 // 0x31310031 - tekstura -1 używana w danym cyklu, pozostałe nie
@@ -74,6 +86,24 @@ void TSubModel::Name_Material(std::string const &Name)
 		m_materialname = Name;
 	}
 };
+
+void TSubModel::FetchMaterial(std::string const &Name)
+{
+	if (auto *const ahead{parsed_ahead()}; ahead != nullptr)
+	{
+		// at the same point of what the parse logs
+		ahead->materials.emplace_back(ahead->logs.size(), this, Name);
+		return;
+	}
+	m_material = GfxRenderer->Fetch_Material(Name);
+	if (m_material > 0)
+	{
+		const IMaterial *mat = GfxRenderer->Material(m_material);
+		// and same thing with selfillum
+		if (mat->GetSelfillum())
+			fLight = *mat->GetSelfillum();
+	}
+}
 
 void TSubModel::Name(std::string const &Name)
 { // ustawienie nazwy submodelu, o ile
@@ -447,7 +477,7 @@ std::pair<int, int> TSubModel::Load(cParser &parser, bool dynamic)
 		if (material == "none")
 		{ // rysowanie podanym kolorem
 			Name_Material("colored");
-			m_material = GfxRenderer->Fetch_Material(m_materialname);
+			FetchMaterial(m_materialname);
 			iFlags |= 0x10; // rysowane w cyklu nieprzezroczystych
 		}
 		else if (material.find("replacableskin") != material.npos)
@@ -478,7 +508,7 @@ std::pair<int, int> TSubModel::Load(cParser &parser, bool dynamic)
 		else
 		{
 			Name_Material(material);
-			m_material = GfxRenderer->Fetch_Material(material);
+			FetchMaterial(material);
 			// renderowanie w cyklu przezroczystych tylko jeśli:
 			// 1. Opacity=0 (przejściowo <1, czy tam <100)
 			iFlags |= Opacity < 0.999f ? 0x20 : 0x10; // 0x20-przezroczysta, 0x10-nieprzezroczysta
@@ -486,20 +516,12 @@ std::pair<int, int> TSubModel::Load(cParser &parser, bool dynamic)
 	}
 	else if (eType == TP_STARS)
 	{
-		m_material = GfxRenderer->Fetch_Material("stars");
+		FetchMaterial("stars");
 		iFlags |= 0x10;
 	}
 	else
 	{
 		iFlags |= 0x10;
-	}
-
-	if (m_material > 0)
-	{
-		const IMaterial *mat = GfxRenderer->Material(m_material);
-		// and same thing with selfillum
-		if (mat->GetSelfillum())
-			fLight = *mat->GetSelfillum();
 	}
 
 	// visibility range
@@ -3067,7 +3089,94 @@ void TModel3d::LoadFromTextFile(std::string const &FileName, bool dynamic)
 { // wczytanie submodelu z pliku tekstowego
 	WriteLog("Loading text format 3d model data from \"" + FileName + "\"...", logtype::model);
 	iFlags |= 0x0200; // wczytano z pliku tekstowego (właścicielami tablic są submodle)
-	cParser parser(FileName, cParser::buffer_FILE); // Ra: tu powinno być "models/"...
+	if (auto parsed{text_models_ahead::Take(FileName, dynamic)}; parsed != nullptr)
+	{
+		Adopt(*parsed);
+	}
+	else
+	{
+		cParser parser(FileName, cParser::buffer_FILE); // Ra: tu powinno być "models/"...
+		ParseText(parser, dynamic);
+	}
+	// Ra: od wersji 334 przechylany jest cały model, a nie tylko pierwszy submodel
+	// ale bujanie kabiny nadal używa bananów :( od 393 przywrócone, ale z dodatkowym warunkiem
+	if (Global.iConvertModels & 4)
+	{ // automatyczne banany czasem psuły przechylanie kabin...
+		if (dynamic && Root)
+		{
+			if (Root->NextGet()) // jeśli ma jakiekolwiek kolejne
+			{ // dynamic musi mieć "banana", bo tylko pierwszy obiekt jest animowany, a następne nie
+				auto *const banana{new TSubModel()}; // utworzenie pustego
+				banana->ChildAdd(Root);
+				Root = banana;
+				++iSubModelsCount;
+			}
+			Root->WillBeAnimated(); // bo z tym jest dużo problemów
+		}
+	}
+}
+
+std::unique_ptr<ParsedTextModel> TModel3d::ParseAhead(std::string const &File, bool const Dynamic)
+{
+	auto parsed{std::make_unique<ParsedTextModel>()};
+	parsed->model = std::make_unique<TModel3d>();
+	parsed->model->iFlags |= 0x0200;
+	RecordLogs(&parsed->logs);
+	parsed_ahead() = parsed.get();
+	cParser::ReadAhead(true);
+	auto failed{false};
+	try
+	{
+		cParser parser(File, cParser::buffer_FILE);
+		parsed->model->ParseText(parser, Dynamic);
+	}
+	catch (std::exception const &)
+	{
+		failed = true;
+	}
+	cParser::ReadAhead(false);
+	parsed_ahead() = nullptr;
+	RecordLogs(nullptr);
+	if (failed)
+		parsed.reset();
+	return parsed;
+}
+
+void TModel3d::Adopt(ParsedTextModel &Parsed)
+{
+	std::span<RecordedLog const> const logs{Parsed.logs};
+	std::size_t logged{0};
+	for (auto const &material : Parsed.materials)
+	{
+		LogRecorded(logs.subspan(logged, material.logged - logged));
+		logged = material.logged;
+		material.submodel->FetchMaterial(material.name);
+	}
+	LogRecorded(logs.subspan(logged));
+	auto &model{*Parsed.model};
+	std::swap(Root, model.Root);
+	iSubModelsCount += model.iSubModelsCount;
+	m_indexcount += model.m_indexcount;
+	m_vertexcount += model.m_vertexcount;
+	m_lodboundsfound = false;
+	state_changed();
+}
+
+std::string TModel3d::TextFileParsed(std::string const &Name)
+{
+	auto const textfile{FileCased(Name + ".t3d")};
+	if (textfile.empty() || Global.priorityLoadText3D)
+		return textfile;
+	auto const binaryfile{FileCased(Name + ".e3d")};
+	if (false == binaryfile.empty())
+		return {};
+	if (auto const eu07mfile{Global.modelformat_eu07m ? FileCased(Name + ".ng3d") : std::string{}}; (false == eu07mfile.empty()) && eu07m_up_to_date(eu07mfile, {binaryfile, textfile}))
+		return {};
+	return textfile;
+}
+
+void TModel3d::ParseText(cParser &parser, bool const dynamic)
+{
 	TSubModel *SubModel;
 	std::string token = parser.getToken<std::string>();
 	while (token != "" || parser.eof())
@@ -3094,22 +3203,6 @@ void TModel3d::LoadFromTextFile(std::string const &FileName, bool dynamic)
 
 		parser.getTokens();
 		parser >> token;
-	}
-	// Ra: od wersji 334 przechylany jest cały model, a nie tylko pierwszy submodel
-	// ale bujanie kabiny nadal używa bananów :( od 393 przywrócone, ale z dodatkowym warunkiem
-	if (Global.iConvertModels & 4)
-	{ // automatyczne banany czasem psuły przechylanie kabin...
-		if (dynamic && Root)
-		{
-			if (Root->NextGet()) // jeśli ma jakiekolwiek kolejne
-			{ // dynamic musi mieć "banana", bo tylko pierwszy obiekt jest animowany, a następne nie
-				SubModel = new TSubModel(); // utworzenie pustego
-				SubModel->ChildAdd(Root);
-				Root = SubModel;
-				++iSubModelsCount;
-			}
-			Root->WillBeAnimated(); // bo z tym jest dużo problemów
-		}
 	}
 }
 

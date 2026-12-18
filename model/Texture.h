@@ -130,7 +130,8 @@ public:
     void load_KTX2();
     void load_TEX();
     void load_STBI();
-    void load_TGA();
+    void describe_TGA();
+    void load_TGA( std::string const &Path );
     void downsize( GLuint const Format );
     void flip_vertical();
 

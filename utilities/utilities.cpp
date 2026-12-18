@@ -1052,7 +1052,8 @@ std::string file_cased(std::filesystem::path const &Filename, [[maybe_unused]] b
 	}
 	if (false == std::filesystem::exists(cased, error))
 		return {};
-	if (Report && (cased != asked))
+	// the thread reading a scenery ahead (cParser::ReadAhead()) throws its log away: a name it reported first wouldn't be logged at all
+	if (Report && (cased != asked) && (false == cParser::ReadingAhead()))
 	{
 		// counted once it's known to be there, and written to the log outside of the lock
 		bool first{false};
@@ -1294,8 +1295,10 @@ std::string deserialize_random_set(cParser &Input, char const *Break)
 	}
 	if (false == tokens.empty())
 	{
-		// scenery random set: must replay from the shared run seed, not a security concern
-		std::shuffle(std::begin(tokens), std::end(tokens), Global.random_engine); // NOSONAR
+		// scenery random set: must replay from the shared run seed, not a security concern. a thread reading ahead of the load
+		// leaves the engine to the load, which draws the same sets
+		if (false == cParser::ReadingAhead())
+			std::shuffle(std::begin(tokens), std::end(tokens), Global.random_engine); // NOSONAR
 		return tokens.front();
 	}
 	else
