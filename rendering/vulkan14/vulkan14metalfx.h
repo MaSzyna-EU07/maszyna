@@ -18,6 +18,12 @@ http://mozilla.org/MPL/2.0/.
 // submit waits for. the timeline semaphore is a MTLSharedEvent in moltenvk (VK_EXT_metal_objects exports it), so the waits are
 // on the gpu, and the cpu doesn't wait. its own queue can't deadlock with the queue of vulkan whatever order the command buffers
 // are committed in. only built on apple (vulkan14metalfx.mm)
+//
+// the frame interpolation of metalfx (macOS 26, gfx.framegeneration x2) makes a frame between the frame before and this one, from
+// their outputs (tonemapped, without the user interface) and the depth and the velocities of this one the scaler took. it runs on
+// the same metal queue at a second split of the frame (command_stream::splitAgain()): the second submit signals another value, the
+// interpolation waits for it and signals the last, which the third submit, the user interface over both frames, waits for. so a
+// frame takes four values of the semaphore
 
 #pragma once
 
@@ -49,6 +55,24 @@ class MetalFx
 		bool reset{false}; // the last frames have nothing to do with this one
 	};
 
+	// what the frame interpolation of a frame is given, the images in the states it takes them in (the barriers before the second
+	// split), made with VkExportMetalObjectCreateInfoEXT
+	struct InterpolationInputs
+	{
+		VkImage colour{VK_NULL_HANDLE}; // the output of the frame, tonemapped, without the user interface, the size of the window
+		VkImage previous{VK_NULL_HANDLE}; // the same of the frame before
+		VkImage depth{VK_NULL_HANDLE}; // of the scene, as the scaler takes it
+		VkImage motion{VK_NULL_HANDLE};
+		VkImage output{VK_NULL_HANDLE}; // the frame between the two, the size and the format of colour
+		glm::vec2 jitter{0.f}; // as for the scaler
+		float deltaTime{0.f}; // seconds from the frame before
+		float fieldOfView{60.f}; // vertical, degrees
+		float aspect{1.f};
+		float znear{0.1f};
+		float zfar{1000.f};
+		bool reset{false}; // previous isn't the frame before
+	};
+
 	MetalFx();
 	~MetalFx();
 	MetalFx(MetalFx const &) = delete;
@@ -78,6 +102,14 @@ class MetalFx
 	bool Failed() const;
 	// the sizes, for the statistics
 	std::string Info() const;
+
+	// the frame interpolation, after Init(): whether the system and the gpu have it; false: reason tells why
+	bool InitInterpolation(std::string &reason);
+	// it's there and neither it nor the scaler failed
+	bool Interpolating() const;
+	// the render thread, once the second submit of the frame is made: the frame between the two on the metal queue, after the gpu
+	// reached waitValue. it signals signalValue whatever happens, as Encode()
+	void EncodeInterpolation(InterpolationInputs const &inputs, std::uint64_t waitValue, std::uint64_t signalValue);
 
   private:
 	struct State;

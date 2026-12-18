@@ -371,6 +371,8 @@ bool swapchain::build(std::string &Reason)
 	vkGetSwapchainImagesKHR(device, m_swapchain, &count, m_images.data());
 	// the images the program may hold acquired at once (an acquire which waits without end may be done only within them)
 	m_acquirable = (count > capabilities.minImageCount ? count - capabilities.minImageCount : 1);
+	m_extratimeouts = 0;
+	m_extraskipped = 0;
 	m_states.assign(count, image_state{});
 
 	VkSemaphoreCreateInfo semaphoreinfo{};
@@ -429,11 +431,42 @@ std::optional<swapchain::acquire_result> swapchain::rebuildForAcquire()
 // images of a frame can all be acquired. one which can't be had leaves fewer of them
 void swapchain::acquireGenerated(std::uint32_t const Frame, std::uint32_t const Generated)
 {
-	auto const room{std::min(std::min(Generated, m_generatedcapacity), m_acquirable - 1)};
+	auto room{std::min(std::min(Generated, m_generatedcapacity), generatedLimit() - 1)};
+	if (m_extratimeouts >= extra_patience)
+	{
+		// a surface which keeps the image to itself would cost the wait in every frame: past the images it keeps free it's asked
+		// only once in a while
+		++m_extraskipped;
+		if (m_extraskipped < extra_retry)
+		{
+			room = std::min(room, m_acquirable - 1);
+		}
+		else
+		{
+			m_extraskipped = 0;
+		}
+	}
 	for (std::uint32_t i = 0; i < room; ++i)
 	{
+		// the images held are this frame's: the one drawn and the generated ones so far. past those the swapchain keeps free for
+		// the program, a timeout (the valid usage of vkAcquireNextImageKHR), and none in time leaves the frame with fewer
+		constexpr std::uint64_t wait{50'000'000}; // ns
+		auto const guaranteed{1 + i < m_acquirable};
 		std::uint32_t image{0};
-		auto const extra{vkAcquireNextImageKHR(m_device->handle(), m_swapchain, UINT64_MAX, generated_acquire_semaphore(Frame, i), VK_NULL_HANDLE, &image)};
+		auto const extra{vkAcquireNextImageKHR(m_device->handle(), m_swapchain, guaranteed ? UINT64_MAX : wait, generated_acquire_semaphore(Frame, i), VK_NULL_HANDLE, &image)};
+		if ((extra == VK_TIMEOUT) || (extra == VK_NOT_READY))
+		{
+			++m_extratimeouts;
+			if (m_extratimeouts == extra_patience)
+			{
+				log_info(std::format("{}: the swapchain gave no image for a generated frame {} times in a row, it's asked again once in {} frames", m_name, extra_patience, extra_retry));
+			}
+			break;
+		}
+		if (false == guaranteed)
+		{
+			m_extratimeouts = 0;
+		}
 		if ((extra != VK_SUCCESS) && (extra != VK_SUBOPTIMAL_KHR))
 		{
 			m_rebuild = true;
