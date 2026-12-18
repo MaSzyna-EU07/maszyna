@@ -225,7 +225,7 @@ script_screens::screen_config const *TDynamicObject::script_destination( script_
     return nullptr; // no script sign, maybe a python one
 }
 
-bool TDynamicObject::destination_set_script( std::string const &Numer ) {
+bool TDynamicObject::destination_set_script( std::string_view const Numer ) {
 
     if( Numer == "none" ) { return false; } // blank or incomplete/malformed timetable, don't bother
     auto language { script_language::lua };
