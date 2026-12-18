@@ -1055,8 +1055,8 @@ void ui_layer::render_background()
 	ITexture &tex = GfxRenderer->Texture(m_background);
 	tex.create();
 
-	float tex_w = (float)tex.get_width();
-	float tex_h = (float)tex.get_height();
+	auto tex_w = (float)tex.get_width();
+	auto tex_h = (float)tex.get_height();
 
 	// skalowanie "cover" – wypełnia cały ekran, zachowując proporcje
 	float scale_factor = display_size.x / display_size.y > tex_w / tex_h ? display_size.x / tex_w : display_size.y / tex_h;
