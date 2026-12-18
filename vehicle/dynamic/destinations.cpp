@@ -253,7 +253,7 @@ bool TDynamicObject::destination_set_script( std::string const &Numer ) {
     return true;
 }
 
-std::shared_ptr<script_screen> TDynamicObject::draw_script_texture( std::string const &Name, material_handle const Material ) {
+std::shared_ptr<script_screen> TDynamicObject::draw_script_texture( std::string const &Name, material_handle const Material ) const {
 
     if( false == Name.starts_with( "make:" ) || Material == null_handle ) { return nullptr; }
     auto const query { Name.find( '?' ) };
