@@ -99,6 +99,24 @@ thread (`gfx.vulkan.renderthread`). The spacing counts from the submit, so where
 the same moment and go out together: with vsync on a 165 Hz display the generated frame was shown for one refresh and the drawn
 one for three or four; on a 120 Hz display, with frames of 33 ms, for one refresh and three.
 
+The same holds with headroom on the GPU. The generated frame is shown for one refresh, and the drawn one for the rest of the
+frame, so the two are even only while the drawn frames keep to half the refresh rate. Measured with
+`VK_GOOGLE_display_timing` on `l61+l144_lotos`, 120 Hz with vsync, over 400 frames. The GPU time is that of the frame's passes,
+the scaler and the interpolation, as the stats line gives them:
+
+| Settings | GPU time | Drawn frame | Generated shown | Drawn shown | Pairs even |
+|---|---|---|---|---|---|
+| 1280×720 window, 50 %, no clouds, lamp shadows, AO or volumetric fog | 8.5 ms | 16.7 ms | 8.3 ms | 8.4 ms | 99 % |
+| 1600×900 window, 50 %, no lamp shadows | 7.9 ms | 17.7 ms | 8.3 ms | 9.3 ms | 88 % |
+| 1600×900 window, 100 %, no lamp shadows | 9.9 ms | 20.1 ms | 8.3 ms | 11.8 ms | 59 % |
+| Retina, 50 %, no lamp shadows | 12.2 ms | 25.1 ms | 8.4 ms | 16.7 ms | 1 % |
+| Retina, 67 %, no lamp shadows | 13.8 ms | 25.1 ms | 8.4 ms | 16.7 ms | 0 % |
+| Retina, 67 % | 27.3 ms | 33.3 ms | 8.3 ms | 25.0 ms | 0 % |
+| Retina, 100 %, AO 8×16 | 37.2 ms | 40.7 ms | 8.4 ms | 32.3 ms | 0 % |
+
+A pair is even when both frames are shown for the same number of refreshes. The drawn frames fall under 60 a second while the
+GPU time is still well under 16.7 ms: at Retina 50 % the frame takes 11.1 ms without the generation and 25 ms with it.
+
 That can't be evened out as MoltenVK is now. A `CAMetalLayer` has at most 3 drawables, and a frame needs 2. For the drawn frame
 to stay on the screen for half a frame, its drawable is held for that time, so the next frame gets its second drawable only once
 that drawn frame is on the screen and the generated one before it is let go. MoltenVK takes the drawable when it encodes the
