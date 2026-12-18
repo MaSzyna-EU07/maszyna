@@ -83,7 +83,7 @@ shape_node::shapenode_data::serialize( std::ostream &Output ) const {
     sn_utils::s_dvec3( Output, origin );
     // NOTE: geometry handle is created dynamically on load
     // vertex count, followed by vertex data
-    sn_utils::ls_uint32( Output, vertices.size() );
+    sn_utils::ls_uint32( Output, static_cast<std::uint32_t>( vertices.size() ) );
     for( int i = 0; i < vertices.size(); ++i ) {
         gfx::basic_vertex::convert(vertices[i], origin)
                 .serialize( Output, false );
@@ -365,7 +365,11 @@ shape_node::import_from( cParser &Input, scene::node_data const &Nodedata ) {
         triangle_fan
     };
 
-    subtype const nodetype = Nodedata.type == "triangles" ? triangles : Nodedata.type == "triangle_strip" ? triangle_strip : triangle_fan;
+    subtype const nodetype = [ &Nodedata ]() {
+        if( Nodedata.type == "triangles" ) { return triangles; }
+        if( Nodedata.type == "triangle_strip" ) { return triangle_strip; }
+        return triangle_fan;
+    }();
     TriangleAssembler assembler{ m_data.vertices, m_name };
     world_vertex vertex;
     do {
@@ -528,7 +532,7 @@ shape_node::merge( shape_node &Shape ) {
     m_data.area.center =
         glm::mix(
             m_data.area.center, Shape.m_data.area.center,
-            static_cast<double>( Shape.m_data.vertices.size() ) / ( Shape.m_data.vertices.size() + m_data.vertices.size() ) );
+            static_cast<double>( Shape.m_data.vertices.size() ) / static_cast<double>( Shape.m_data.vertices.size() + m_data.vertices.size() ) );
     // the shapes of template instances it holds go along, after the vertices there are
     for( auto piece : Shape.m_data.pieces ) {
         piece.first += static_cast<std::uint32_t>( m_data.vertices.size() );
@@ -712,7 +716,7 @@ lines_node::linesnode_data::serialize( std::ostream &Output ) const {
     sn_utils::s_dvec3( Output, origin );
     // NOTE: geometry handle is created dynamically on load
     // vertex count, followed by vertex data
-    sn_utils::ls_uint32( Output, vertices.size() );
+    sn_utils::ls_uint32( Output, static_cast<std::uint32_t>( vertices.size() ) );
     for( auto const &vertex : vertices ) {
         gfx::basic_vertex(
             glm::vec3{ vertex.position - origin },
@@ -805,7 +809,11 @@ lines_node::import_from( cParser &Input, scene::node_data const &Nodedata ) {
         line_loop
     };
     
-    subtype const nodetype = Nodedata.type == "lines" ? lines : Nodedata.type == "line_strip" ? line_strip : line_loop;
+    subtype const nodetype = [ &Nodedata ]() {
+        if( Nodedata.type == "lines" ) { return lines; }
+        if( Nodedata.type == "line_strip" ) { return line_strip; }
+        return line_loop;
+    }();
     std::size_t vertexcount { 0 };
     world_vertex vertex;
     world_vertex vertex0;
@@ -877,7 +885,7 @@ lines_node::merge( lines_node &Lines ) {
     m_data.area.center =
         glm::mix(
             m_data.area.center, Lines.m_data.area.center,
-            static_cast<double>( Lines.m_data.vertices.size() ) / ( Lines.m_data.vertices.size() + m_data.vertices.size() ) );
+            static_cast<double>( Lines.m_data.vertices.size() ) / static_cast<double>( Lines.m_data.vertices.size() + m_data.vertices.size() ) );
     m_data.vertices.insert(
         std::end( m_data.vertices ),
         std::begin( Lines.m_data.vertices ), std::end( Lines.m_data.vertices ) );
