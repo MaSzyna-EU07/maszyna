@@ -450,7 +450,7 @@ void driver_mode::enter()
 	crashdump::SetPhase(crashdump::Phase::firstFrame);
 	crashdump::SetVehicle(Global.local_start_vehicle);
 
-	TDynamicObject *nPlayerTrain{(Global.local_start_vehicle != "ghostview" ? simulation::Vehicles.find(Global.local_start_vehicle) : nullptr)};
+	TDynamicObject const *nPlayerTrain{(Global.local_start_vehicle != "ghostview" ? simulation::Vehicles.find(Global.local_start_vehicle) : nullptr)};
 
 	Camera.Init(Global.FreeCameraInit[0], Global.FreeCameraInitAngle[0], nullptr);
 	Global.pCamera = Camera;
@@ -549,14 +549,11 @@ void driver_mode::on_key(int const Key, int const Scancode, int const Action, in
 		return;
 	}
 
-	if (true == Global.InputMouse && (Key == GLFW_KEY_LEFT_ALT || Key == GLFW_KEY_RIGHT_ALT))
+	// if the alt key was pressed toggle control picking mode and set matching cursor behaviour
+	if (true == Global.InputMouse && (Key == GLFW_KEY_LEFT_ALT || Key == GLFW_KEY_RIGHT_ALT) && Action == GLFW_PRESS)
 	{
-		// if the alt key was pressed toggle control picking mode and set matching cursor behaviour
-		if (Action == GLFW_PRESS)
-		{
-			// toggle picking mode
-			set_picking(Global.shiftState || (!Global.ctrlState && !Global.ControlPicking));
-		}
+		// toggle picking mode
+		set_picking(Global.shiftState || (!Global.ctrlState && !Global.ControlPicking));
 	}
 
 	if (Action != GLFW_RELEASE)
@@ -1239,7 +1236,7 @@ void driver_mode::OnKeyDown(int cKey)
 			// only available in free fly mode
 			break;
 
-		TDynamicObject *dynamic = std::get<TDynamicObject *>(simulation::Region->find_vehicle(Global.pCamera.Pos, 50, false, false));
+		TDynamicObject const *dynamic = std::get<TDynamicObject *>(simulation::Region->find_vehicle(Global.pCamera.Pos, 50, false, false));
 		if (dynamic)
 		{
 			m_relay.post(user_command::entervehicle, Global.ctrlState ? GLFW_MOD_CONTROL : 0, simulation::Train ? simulation::Train->id() : 0, GLFW_PRESS, 0, dynamic->GetPosition(),
