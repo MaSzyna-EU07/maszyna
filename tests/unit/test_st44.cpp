@@ -33,7 +33,7 @@ using test::vehicle;
 
 namespace {
 
-constexpr test::track level{0.15, 0.0};
+test::track const level{0.15, 0.0};
 constexpr double step_time{0.01};
 char const *const st44_file{"docs/st44_v2/st44.fiz.inc"};
 
