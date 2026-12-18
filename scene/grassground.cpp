@@ -284,7 +284,10 @@ int ClassicGrassGround::KindOf(std::string_view const name)
 
 bool ClassicGrassGround::Wanted()
 {
-	return Global.gfx_grass && Global.grassGround && (false == world_geometry::current_body().curved());
+	// the ground of grass shows its snow in the winter (the winter: textures) and in a snowfall (the snow: ones), as the materials
+	// pick them; the blades would stand on it
+	auto const snow{(Global.SeasonShown() == "winter:") || ((Global.Weather == "snow:") && Global.WinterTextures && (false == Global.EditorSummerShown()))};
+	return Global.gfx_grass && Global.grassGround && (false == snow) && (false == world_geometry::current_body().curved());
 }
 
 ClassicGrassGround::Grids ClassicGrassGround::Build(glm::dvec2 const &corner, std::vector<Triangle> const &triangles, std::vector<Strip> const &strips)

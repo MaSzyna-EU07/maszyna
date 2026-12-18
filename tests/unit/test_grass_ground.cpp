@@ -5,8 +5,10 @@
 // and the triangles and the tracks about a chunk made into the grids of the shader grass
 
 #include "scene/grassground.h"
+#include "utilities/Globals.h"
 
 #include <cmath>
+#include <tuple>
 #include <vector>
 
 namespace {
@@ -124,4 +126,23 @@ TEST_CASE("grass ground: the ground beyond the edge of the grass is as high as t
 	CHECK(heightAt(grids, 30.0, 32.0) == doctest::Approx(3.0));
 	CHECK(heightAt(grids, 64.0, 64.0) == doctest::Approx(3.0));
 	CHECK(densityAt(grids, 0, 30.0, 32.0) == 0);
+}
+
+TEST_CASE("grass ground: no blades while the ground shows its snow") {
+	auto const saved{std::tuple{Global.gfx_grass, Global.grassGround, Global.Season, Global.Weather, Global.WinterTextures}};
+	Global.gfx_grass = true;
+	Global.grassGround = true;
+	Global.WinterTextures = true;
+	Global.Season = "summer:";
+	Global.Weather = "clear:";
+	CHECK(Ground::Wanted());
+	Global.Season = "winter:";
+	CHECK_FALSE(Ground::Wanted());
+	Global.Season = "autumn:";
+	Global.Weather = "snow:";
+	CHECK_FALSE(Ground::Wanted());
+	// without the winter textures the snowfall leaves the ground as it is
+	Global.WinterTextures = false;
+	CHECK(Ground::Wanted());
+	std::tie(Global.gfx_grass, Global.grassGround, Global.Season, Global.Weather, Global.WinterTextures) = saved;
 }
