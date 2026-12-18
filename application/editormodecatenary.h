@@ -31,6 +31,7 @@ http://mozilla.org/MPL/2.0/.
 namespace catenary
 {
 class line_tables;
+struct overlap_card;
 }
 namespace editor_previews
 {
@@ -514,6 +515,7 @@ struct catenary_editor
 	void catenary_copy_compose(catenary_spot &Spot, catenary::suspension const &Current, std::size_t Index);
 	bool catenary_propose_toward(bool &Toward);
 	void catenary_place(catenary_spot const &Spot);
+	void catenary_place_continue(std::string const &File, std::string const &Name);
 	// the second cantilever of an umbrella on the pole (or drop) of tool.umbrella_from, towards this track; false when it can't
 	// be put there (Spot.problem says why when Spot.card is 0)
 	bool catenary_umbrella_spot(TTrack &Track, int Path, catenary_spot &Spot);
@@ -550,6 +552,8 @@ struct catenary_editor
 	bool catenary_track_ahead(TTrack *&Track, int &Path, double &Parameter, glm::dvec3 const &From, glm::dvec2 const &Forward, double Distance) const;
 	// the template panel of the Wires page
 	void render_catenary_overlap_template();
+	void render_catenary_overlap_card(std::vector<catenary::overlap_card> const &Cards);
+	void render_catenary_overlap_flags();
 	// an overlap of two chains insulated or connected: insulators at the ends leaving to the anchors, the power source of the outgoing chain
 	void catenary_overlap_isolate(std::size_t Chain, bool ChainEnd, std::size_t Other, bool OtherEnd, bool Isolated);
 	// the span of a chain the spot falls in (in the plan: the wire point near the line of the span, between its ends)
@@ -562,6 +566,7 @@ struct catenary_editor
 		std::size_t to{0};
 	};
 	bool catenary_insert_at(catenary_spot const &Spot, chain_insert &Insert) const;
+	void catenary_place_inserted(chain_insert const &Insert, std::string const &Name);
 	// the low voltage line a pole put with its wires at Wire would have a span of the catenary cross: the spans it splits
 	// the one of Insert into, or the one from the last pole of the chain going on (in File); nullptr when none
 	powerline_node const *catenary_span_crosses_low_voltage(glm::dvec3 const &Wire, chain_insert const *Insert, std::string const &File) const;
@@ -680,6 +685,8 @@ struct catenary_editor
 	void render_catenary_gantry_placing();
 	void render_catenary_gantry_selected(bool Semi);
 	void render_catenary_semi_placing();
+	void render_catenary_semi_face();
+	void render_catenary_semi_skin();
 	void render_catenary_ground_ui();
 	void render_catenary_middle_button(std::size_t Chain);
 	void render_catenary_anchors_page();
