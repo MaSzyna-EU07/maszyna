@@ -169,7 +169,7 @@ void structure_preview(crossing::options const &Options)
 		one.depth = depth;
 		drawn.push_back(one);
 	}
-	std::sort(drawn.begin(), drawn.end(), [](shown const &A, shown const &B) { return A.depth > B.depth; });
+	std::ranges::sort(drawn, [](shown const &A, shown const &B) { return A.depth > B.depth; });
 	draw->PushClipRect(corner, ImVec2{corner.x + size.x, corner.y + size.y}, true);
 	for (auto const &one : drawn)
 		draw->AddTriangleFilled(one.points[0], one.points[1], one.points[2], one.colour);
@@ -1115,15 +1115,15 @@ void editor_mode::structure_textures_search(bool const Earth)
 			continue;
 		auto name{it->path().stem().string()};
 		std::string lower{name};
-		std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char C) { return static_cast<char>(std::tolower(C)); });
-		if (std::none_of(words.begin(), words.end(), [&](char const *Word) { return lower.find(Word) != std::string::npos; }))
+		std::ranges::transform(lower, lower.begin(), [](unsigned char C) { return static_cast<char>(std::tolower(C)); });
+		if (std::ranges::none_of(words, [&](char const *Word) { return lower.find(Word) != std::string::npos; }))
 			continue;
-		if (auto relative{std::filesystem::relative(it->path(), "textures", error).replace_extension().generic_string()}; std::find(found.begin(), found.end(), relative) == found.end())
+		if (auto relative{std::filesystem::relative(it->path(), "textures", error).replace_extension().generic_string()}; std::ranges::find(found, relative) == found.end())
 			found.push_back(relative);
 		if (found.size() >= 400)
 			break;
 	}
-	std::sort(found.begin(), found.end());
+	std::ranges::sort(found);
 	tool.status = format(Earth ? STR_C("Textures of earth found: %zu") : STR_C("Textures of walls found: %zu"), found.size());
 }
 

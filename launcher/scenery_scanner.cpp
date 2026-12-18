@@ -2,6 +2,7 @@
 #include "scenery_scanner.h"
 #include "utilities/Logs.h"
 
+#include <algorithm>
 #include <system_error>
 
 scenery_scanner::scenery_scanner(ui::vehicles_bank &bank)
@@ -31,7 +32,7 @@ void scenery_scanner::scan()
 			scan_scn(path);
 	}
 
-	std::sort(scenarios.begin(), scenarios.end(),
+	std::ranges::sort(scenarios,
 	          [](const scenery_desc &a, const scenery_desc &b) { return a.path < b.path; });
 
 	build_categories();
