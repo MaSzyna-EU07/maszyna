@@ -297,7 +297,7 @@ bool editor_mode::free_end(TTrack &Track, int const Path, bool const Atend, exte
 	return true;
 }
 
-bool editor_mode::chosen_free_end(extend_tool &Tool)
+bool editor_mode::chosen_free_end(extend_tool &Tool) const
 {
 	auto *track{selected_track()};
 	if (track == nullptr || (track->eType != tt_Normal && track->eType != tt_Switch) || false == editor_track::is_supported(*track))
@@ -2526,7 +2526,7 @@ void editor_mode::render_lay_ui()
 	render_lay_status();
 }
 
-void editor_mode::render_lay_status()
+void editor_mode::render_lay_status() const
 {
 	auto const &tool{m_lay};
 	if (scene::Layers.active() == null_handle)

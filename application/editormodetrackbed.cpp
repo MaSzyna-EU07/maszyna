@@ -31,7 +31,7 @@ double constexpr kModel{0.15}; // m, how closely the line keeps to the ground, a
 
 } // namespace
 
-glm::dvec3 editor_mode::cursor_terrain(double const Height)
+glm::dvec3 editor_mode::cursor_terrain(double const Height) const
 {
 	auto point{cursor_level(Height)};
 	for (int i = 0; i < 5 && std::isfinite(point.x) && std::isfinite(point.z); ++i)
@@ -160,7 +160,7 @@ ground_follow::grading editor_mode::laying_grading(TTrack const *Style) const
 	return grading;
 }
 
-glm::dvec3 editor_mode::lay_bed(glm::dvec3 const &Point)
+glm::dvec3 editor_mode::lay_bed(glm::dvec3 const &Point) const
 {
 	auto const &tool{m_lay};
 	// level: on at the height the laying goes on from, the first point on the ground

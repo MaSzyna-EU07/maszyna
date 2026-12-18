@@ -1783,7 +1783,7 @@ void editor_mode::road_roundabout(glm::dvec3 const &Ground)
 }
 
 // how far from specified point, and how far down, a slope of the grade set for the banks gets to the ground
-std::pair<float, float> editor_mode::bank_reach(glm::dvec3 const &Edge, glm::dvec3 const &Outwards)
+std::pair<float, float> editor_mode::bank_reach(glm::dvec3 const &Edge, glm::dvec3 const &Outwards) const
 {
 	auto const grade{std::clamp(static_cast<double>(m_roadtool.bankgrade), 0.25, 10.0)};
 	auto const steps{static_cast<int>(kBankReach / kBankStep)};
@@ -2249,7 +2249,7 @@ void editor_mode::road_surface_type_changed(road_node::state &State)
 }
 
 // how uneven a road is, shown for a dirt one or one made uneven. returns: true if that was changed
-bool editor_mode::render_road_unevenness(road_node::state &State)
+bool editor_mode::render_road_unevenness(road_node::state &State) const
 {
 	if (State.surfacetype != road_surface_type::dirt && State.rough <= 0.f)
 		return false;

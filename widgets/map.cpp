@@ -230,7 +230,7 @@ ui::map_panel::map_panel() : ui_panel(STR_C("Map"), false)
 	init_done = true;
 }
 
-float ui::map_panel::get_vehicle_rotation()
+float ui::map_panel::get_vehicle_rotation() const
 {
 	const TDynamicObject *vehicle = simulation::Train->Dynamic();
 	glm::vec3 front = world_geometry::plan_vector(glm::dvec3(vehicle->VectorFront())) * (vehicle->DirectionGet() > 0 ? 1.0 : -1.0);
@@ -449,7 +449,7 @@ void ui::map_panel::go_to(station &Station)
 		translate = glm::vec2(stop.x, stop.z) * -zoom;
 }
 
-void ui::map_panel::render_labels(glm::mat4 transform, ImVec2 origin, glm::vec2 surface_size)
+void ui::map_panel::render_labels(glm::mat4 transform, ImVec2 origin, glm::vec2 surface_size) const
 {
 	ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.7f, 1.0f, 0.7f, 1.0f));
 	for (TDynamicObject const *vehicle : simulation::Vehicles.sequence())

@@ -116,7 +116,7 @@ private:
     std::string update_vehicle_coupler( VehicleEnd const Side );
     std::string update_vehicle_brake() const;
     // renders provided lines, under specified collapsing header
-    bool render_section( std::string const &Header, std::vector<text_line> const &Lines );
+    bool render_section( std::string const &Header, std::vector<text_line> const &Lines ) const;
     bool render_section( std::vector<text_line> const &Lines ) const;
     bool render_section_scenario();
     bool render_section_eventqueue();

@@ -221,7 +221,7 @@ void driver_ui::update()
 	ui_layer::update();
 }
 
-void driver_ui::set_cursor(bool const Visible)
+void driver_ui::set_cursor(bool const Visible) const
 {
 
 	if (Visible)
