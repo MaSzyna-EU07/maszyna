@@ -148,8 +148,8 @@ void network::server::handle_message(std::shared_ptr<connection> conn, const mes
 	else if (msg.type == message::REQUEST_COMMAND) {
 		const auto& cmd = dynamic_cast<const request_command&>(msg);
 
-		for (auto const &[commandname, commandvalue] : cmd.commands)
-			client_commands_queue.try_emplace(commandname, commandvalue);
+		// a second message of the same frame for the same recipient adds to the first, rather than being lost (a key let go)
+		add_to_dequemap(client_commands_queue, cmd.commands);
 	}
 }
 
