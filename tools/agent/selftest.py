@@ -238,9 +238,13 @@ def main():
             (out / "saved").mkdir(exist_ok=True)
             shutil.copy2(copy, out / "saved" / copy.name)
         if copy:
-            # the copy and what the game made of it (the binary cache .sbt)
+            # the copy and what the game made of it (the binary cache .sbt), and what the editor keeps beside it: the journal
+            # of its versions (.scn.history, a folder) and its description (.scn.notes.txt)
             for own in scenery_dir.glob(f"{copy.stem}.*"):
-                own.unlink(missing_ok=True)
+                if own.is_dir() and not own.is_symlink():
+                    shutil.rmtree(own, ignore_errors=True)
+                else:
+                    own.unlink(missing_ok=True)
             # the heightmap terrain the editor saves for the copy (editorTerrainStreamer: terrain/<scenery stem>)
             terrain = game / "terrain" / copy.stem
             if terrain.is_dir():

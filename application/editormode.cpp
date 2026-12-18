@@ -1039,11 +1039,14 @@ void editor_mode::undo_last()
     first_step_done(first_step::undo);
     // the warning by the cursor told of the step taken back now: "Ctrl+Z takes it back" is done
     ui()->drop_refusal();
-    ++m_history_changes; // for those who watch the history: a step was taken back or done again
     // a change of the terrain made a moment ago is a step of its own before it's taken back
     m_history_busy = true;
     terrain_history_step();
     m_history_busy = false;
+    // with nothing to take back the history is as it was: those who watch it see no change
+    if (m_history.empty())
+        return;
+    ++m_history_changes; // for those who watch the history: a step was taken back or done again
     // the changes made together are taken back together, and their models are the selection again
     std::vector<scene::basic_node *> touched;
     while (false == m_history.empty())
@@ -1261,13 +1264,16 @@ void editor_mode::undo_one()
 
 void editor_mode::redo_last()
 {
-    ++m_history_changes; // for those who watch the history: a step was taken back or done again
     // a change of the terrain made since the undo goes to the history, and the redo steps are dropped with it
     m_history_busy = true;
     terrain_history_step();
     m_history_busy = false;
     // Ctrl+Y with the brush still held: the stroke is over and the dabs stop, its step stays as it is
     end_brush_stroke();
+    // with nothing to do again the history is as it was: those who watch it see no change
+    if (g_redo.empty())
+        return;
+    ++m_history_changes; // for those who watch the history: a step was taken back or done again
     // the first of the changes made together is on the top, the others follow it
     std::vector<scene::basic_node *> touched;
     do
@@ -1878,6 +1884,8 @@ bool editor_mode::update()
 
     render_new_scenery_popup();
     render_open_scenery_popup();
+    render_save_version_popup();
+    render_leave_popup();
     render_shortcuts_window();
     render_first_steps();
     render_nmt_prompt();
@@ -3823,6 +3831,8 @@ bool editor_mode::save()
     {
         for (auto const &file : catenaryinline)
             catenary_scene_file_saved(file);
+        journal_saved(result.files, result.previous);
+        mark_saved();
     }
     if (result.success && controls)
         m_turntable_included = true;
@@ -5132,11 +5142,15 @@ void editor_mode::render_new_scenery_popup()
         ImGui::OpenPopup(STR_C("New scenery##restart"));
         m_newscenery_asked = false;
     }
+    if (false == ImGui::IsPopupOpen(STR_C("New scenery##restart")))
+        return;
+    // in the middle of the view, between the rail and the palette
+    ImGui::SetNextWindowPos(ImVec2((editor_ui::view_min().x + editor_ui::view_max().x) * 0.5f, (editor_ui::view_min().y + editor_ui::view_max().y) * 0.5f), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
     if (false == ImGui::BeginPopupModal(STR_C("New scenery##restart"), nullptr, ImGuiWindowFlags_AlwaysAutoResize))
         return;
     ImGui::TextUnformatted(STR_C("The editor starts again, with the wizard of a new scenery."));
-    auto const editsession{false == scene::Layers.empty()};
-    if (false == m_history.empty())
+    auto const editsession{false == scene::Layers.empty() && unsaved()};
+    if (editsession)
         ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.3f, 1.0f), "%s", STR_C("What isn't saved of this scenery is lost."));
     if (editsession && ImGui::Button(STR_C("Save and start the wizard")))
     {
@@ -5153,7 +5167,8 @@ void editor_mode::render_new_scenery_popup()
         ImGui::CloseCurrentPopup();
     }
     ImGui::SameLine();
-    if (ImGui::Button(STR_C("Cancel")))
+    // Esc leaves it as Cancel does: the keyboard navigation of ImGui, which would close it, is off
+    if (ImGui::Button(STR_C("Cancel")) || ImGui::IsKeyPressed(ImGuiKey_Escape, false))
         ImGui::CloseCurrentPopup();
     ImGui::EndPopup();
 }
@@ -5200,84 +5215,10 @@ bool editor_mode::restart_editor(std::string const &Scenery)
         return false;
 #endif
     WriteLog(Scenery.empty() ? std::string{"Editor: started again for a new scenery"} : "Editor: started again with scenery " + Scenery);
+    // what isn't saved was asked about by whoever starts the editor again
+    m_leave_confirmed = true;
     Application.queue_quit(true);
     return true;
-}
-
-void editor_mode::render_open_scenery_popup()
-{
-    auto const lower = [](std::string Text) {
-        std::transform(Text.begin(), Text.end(), Text.begin(), [](unsigned char const Character) { return static_cast<char>(std::tolower(Character)); });
-        return Text;
-    };
-    if (m_openscenery_asked)
-    {
-        m_openscenery_asked = false;
-        m_openscenery_list.clear();
-        m_openscenery_choice.clear();
-        std::error_code error;
-        for (std::filesystem::directory_iterator entry{Global.asCurrentSceneryPath, error}, end; entry != end; entry.increment(error))
-        {
-            std::string name;
-            try
-            {
-                name = entry->path().filename().string();
-            }
-            catch (std::exception const &)
-            {
-                continue;
-            }
-            std::error_code status;
-            if (entry->is_regular_file(status) && name.size() > 4 && lower(name.substr(name.size() - 4)) == ".scn" && name.front() != '$')
-                m_openscenery_list.emplace_back(name);
-        }
-        std::sort(m_openscenery_list.begin(), m_openscenery_list.end(), [&](std::string const &A, std::string const &B) { return lower(A) < lower(B); });
-        ImGui::OpenPopup(STR_C("Open scenery##restart"));
-    }
-    if (false == ImGui::BeginPopupModal(STR_C("Open scenery##restart"), nullptr, ImGuiWindowFlags_AlwaysAutoResize))
-        return;
-    ImGui::TextUnformatted(STR_C("The editor starts again with the scenery chosen below."));
-    ImGui::SetNextItemWidth(360.0f);
-    if (ImGui::IsWindowAppearing())
-        ImGui::SetKeyboardFocusHere();
-    ImGui::InputTextWithHint("##opensearch", STR_C("search"), m_openscenery_search, sizeof(m_openscenery_search));
-    std::string const text{lower(m_openscenery_search)};
-    ImGui::BeginChild("##openlist", ImVec2(360.0f, ImGui::GetTextLineHeightWithSpacing() * 14.0f), true);
-    for (auto const &name : m_openscenery_list)
-    {
-        if (false == text.empty() && lower(name).find(text) == std::string::npos)
-            continue;
-        if (ImGui::Selectable(name.c_str(), name == m_openscenery_choice, ImGuiSelectableFlags_AllowDoubleClick))
-        {
-            m_openscenery_choice = name;
-            if (ImGui::IsMouseDoubleClicked(0) && false == restart_editor(name))
-                ui()->set_status(STR_C("The editor couldn't be started again"), true);
-        }
-    }
-    ImGui::EndChild();
-    auto const editsession{false == scene::Layers.empty()};
-    if (false == m_history.empty())
-        ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.3f, 1.0f), "%s", STR_C("What isn't saved of this scenery is lost."));
-    auto const chosen{false == m_openscenery_choice.empty()};
-    if (chosen && editsession && ImGui::Button(STR_C("Save and open")))
-    {
-        if (save() && false == restart_editor(m_openscenery_choice))
-            ui()->set_status(STR_C("The editor couldn't be started again"), true);
-        ImGui::CloseCurrentPopup();
-    }
-    if (chosen && editsession)
-        ImGui::SameLine();
-    if (chosen && ImGui::Button(STR_C("Open")))
-    {
-        if (false == restart_editor(m_openscenery_choice))
-            ui()->set_status(STR_C("The editor couldn't be started again"), true);
-        ImGui::CloseCurrentPopup();
-    }
-    if (chosen)
-        ImGui::SameLine();
-    if (ImGui::Button(STR_C("Cancel")))
-        ImGui::CloseCurrentPopup();
-    ImGui::EndPopup();
 }
 
 void editor_mode::terrain_workspace(bool const Open)
@@ -6245,6 +6186,8 @@ void editor_mode::update_array()
     auto const *base = m_array.base;
     if (m_array.settings == m_array.applied && base->location() == m_array.location && base->Angles() == m_array.angles && base->Scale() == m_array.scale)
         return;
+    // the copies change inside the last step of the history, which keeps its serial and its place: a change not saved all the same
+    ++m_edits;
     shape_array();
 }
 

@@ -1109,6 +1109,57 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 		std::snprintf(m_openscenery_search, sizeof(m_openscenery_search), "%s", "zz_");
 		return selftest_result::handled;
 	}
+	// unsaved: whether the scenery has changes not saved, as the question before leaving tells it
+	if (command == "unsaved")
+	{
+		WriteLog(std::string{"SELFTEST unsaved: "} + (unsaved() ? "yes" : "no"));
+		return selftest_result::handled;
+	}
+	// saveversion: File > Save version opened
+	if (command == "saveversion")
+	{
+		m_saveversion.asked = true;
+		return selftest_result::handled;
+	}
+	// type <text>: the text typed into the field which has the focus of the interface
+	if (command == "type")
+	{
+		std::string text;
+		std::getline(words >> std::ws, text);
+		ImGui::GetIO().AddInputCharactersUTF8(text.c_str());
+		return selftest_result::handled;
+	}
+	// leaveask: the program asked to close with changes not saved, as hold_quit() does it outside of a script
+	if (command == "leaveask")
+	{
+		m_leave_asked = true;
+		return selftest_result::handled;
+	}
+	// escape press|release: the Escape key as the windows of the interface get it (the key command gives it to the editor)
+	if (command == "escape")
+	{
+		std::string action;
+		words >> action;
+		ImGui::GetIO().AddKeyEvent(ImGuiKey_Escape, action != "release");
+		return selftest_result::handled;
+	}
+	// popups: which of the windows of the scenery are open
+	if (command == "popups")
+	{
+		WriteLog("SELFTEST popups: " + scenery_windows_text());
+		return selftest_result::handled;
+	}
+	// array <count>: an array of the selected model, made, or its count changed while it follows the settings
+	if (command == "array")
+	{
+		int count{2};
+		words >> count;
+		m_array.settings.count = count;
+		if (false == array_live())
+			make_array();
+		WriteLog(std::format("SELFTEST array: {} live={} {}", count, array_live() ? 1 : 0, m_array.status));
+		return selftest_result::handled;
+	}
 	if (command == "openscenery")
 	{
 		std::string name;

@@ -196,6 +196,13 @@ void focus_callback(GLFWwindow *window, int focus)
 	Application.on_focus_change(focus != 0);
 }
 
+// the close button of the window, Alt+F4: the mode may keep the window open to ask first
+void close_callback(GLFWwindow *window)
+{
+	if (Application.hold_quit())
+		glfwSetWindowShouldClose(window, GLFW_FALSE);
+}
+
 void cursor_enter_callback(GLFWwindow *window, int entered)
 {
 	if (scripted_input::HoldsMouse())
@@ -738,8 +745,24 @@ double eu07_application::generate_sync()
 	return sync;
 }
 
+bool eu07_application::hold_quit()
+{
+	if (m_modestack.empty())
+		return false;
+	auto const top{m_modestack.top()};
+	if (m_modes[top] != nullptr && m_modes[top]->hold_quit())
+		return true;
+	// the editor left for the driving keeps what it changed in the scenery: it comes back over the driving to ask about it
+	if (top != driver || m_modes[driver] == nullptr || m_modes[editor] == nullptr || false == m_modes[editor]->hold_quit())
+		return false;
+	static_cast<driver_mode &>(*m_modes[driver]).push_editor();
+	return true;
+}
+
 void eu07_application::queue_quit(bool direct)
 {
+	if (hold_quit())
+		return;
 	if (direct || !m_modes[m_modestack.top()]->is_command_processor())
 	{
 		glfwSetWindowShouldClose(m_windows[0], GLFW_TRUE);
@@ -2067,6 +2090,7 @@ void eu07_application::init_callbacks()
 	glfwSetFramebufferSizeCallback(window, framebuffer_resize_callback);
 	glfwSetWindowFocusCallback(window, focus_callback);
 	glfwSetCursorEnterCallback(window, cursor_enter_callback);
+	glfwSetWindowCloseCallback(window, close_callback);
 	if (Global.test.enabled)
 	{
 		// a test takes no input: keys and clicks sent to its hidden window would change the run
