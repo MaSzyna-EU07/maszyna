@@ -130,7 +130,7 @@ std::string shown(std::string const &Word)
 }
 
 // the number of the switch of a unit: of its name once named after the station, of its record, else of its place
-std::string unit_number(station::unit const &Unit, std::string const &Stem, std::size_t const Index)
+std::string unit_number(station::unit const &Unit, std::string_view const Stem, std::size_t const Index)
 {
 	if (auto const &name{Unit.parts.front()->name()}; name.size() > Stem.size() && name.compare(0, Stem.size(), Stem) == 0)
 	{
@@ -1478,7 +1478,7 @@ void srk_tool::render_station()
 	if (begin_fields("##srkstation"))
 	{
 		// Ascii: the value goes into the names the editor gives (editor_track::name_valid), so a letter outside of ASCII is dropped as it's typed
-		auto const text = [this](char const *Label, char const *Id, std::string const &Value, char const *Hint, auto const &Set, bool const Ascii = false) {
+		auto const text = [this](char const *Label, char const *Id, std::string_view const Value, char const *Hint, auto const &Set, bool const Ascii = false) {
 			field_row(Label);
 			std::array<char, 128> buffer{};
 			Value.copy(buffer.data(), buffer.size() - 1);
@@ -3458,7 +3458,7 @@ void srk_tool::survey_lines(std::vector<standing_signal> const &Standing)
 		return;
 	std::vector<signal_head> heads;
 	m_signals.signal_heads(heads, false);
-	auto const guards{guarded(m_templates.standing_templates([](std::string const &File) { return File == kControl; }))};
+	auto const guards{guarded(m_templates.standing_templates([](std::string_view const File) { return File == kControl; }))};
 	auto const stem{stem_of_open()};
 	auto const on_line = [](station::line const &Line, glm::dvec3 const &Point) {
 		double gap{0.0};
@@ -3704,7 +3704,7 @@ void srk_tool::set_lines(block_edit const *Edit)
 		return;
 	std::vector<signal_head> heads;
 	m_signals.signal_heads(heads, true);
-	auto const controls{m_templates.standing_templates([](std::string const &File) { return File == kControl; })};
+	auto const controls{m_templates.standing_templates([](std::string_view const File) { return File == kControl; })};
 	auto const guards{guarded(controls)};
 	auto const facing_out = [&](station::line const &Line, standing_signal const &Signal, double const Distance) {
 		auto const way{station::point_on(Line, Distance).way};
@@ -5966,7 +5966,7 @@ editor_selftest_result srk_tool::selftest(std::string const &Command, std::istri
 				WriteLog(format("SELFTEST srkcheck: %d signals named %s", count, name.c_str()));
 			}
 		std::unordered_map<std::string, int> sections;
-		auto const controls{m_templates.standing_templates([](std::string const &File) { return File == kControl; })};
+		auto const controls{m_templates.standing_templates([](std::string_view const File) { return File == kControl; })};
 		for (auto const &control : controls)
 		{
 			if (control.values.size() < 6)
