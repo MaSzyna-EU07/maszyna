@@ -121,7 +121,14 @@ std::string driver_mode::drivermode_input::binding_hints(std::pair<user_command,
 
 	auto const inputhintleft{keyboard.binding_hint(Commands.first)};
 	auto const inputhintright{keyboard.binding_hint(Commands.second)};
-	std::string inputhints = inputhintleft + (inputhintright.empty() ? "" : inputhintleft.empty() ? inputhintright : "] [" + inputhintright);
+	std::string inputhints = inputhintleft;
+	if (!inputhintright.empty())
+	{
+		if (inputhintleft.empty())
+			inputhints += inputhintright;
+		else
+			inputhints += "] [" + inputhintright;
+	}
 
 	return inputhints;
 }
@@ -557,7 +564,7 @@ void driver_mode::on_key(int const Key, int const Scancode, int const Action, in
 		if (Action == GLFW_PRESS)
 		{
 			// toggle picking mode
-			set_picking(Global.shiftState ? true : Global.ctrlState ? false : !Global.ControlPicking);
+			set_picking(Global.shiftState || (!Global.ctrlState && !Global.ControlPicking));
 		}
 	}
 
