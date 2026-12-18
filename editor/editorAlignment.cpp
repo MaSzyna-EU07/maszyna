@@ -487,9 +487,9 @@ void make_cants(design const &Design, result &R)
 			}
 			push(end, continuedout ? turn * element_cant(tail, tail.length) : 0.0);
 			if (false == continuedin && cantin >= 0.5)
-				R.ramps.push_back({static_cast<int>(k), start, start + entry, cantin, false});
+				R.ramps.emplace_back(static_cast<int>(k), start, start + entry, cantin, false);
 			if (false == continuedout && cantout >= 0.5)
-				R.ramps.push_back({static_cast<int>(k), end - exit, end, cantout, false});
+				R.ramps.emplace_back(static_cast<int>(k), end - exit, end, cantout, false);
 			reached = end;
 			continue;
 		}
@@ -567,7 +567,7 @@ void make_cants(design const &Design, result &R)
 					curve.cant_rate_out = cantout * speed / 3.6 / (out.to - out.from);
 			}
 	}
-	std::stable_sort(R.cants.begin(), R.cants.end(), [](glm::dvec2 const &A, glm::dvec2 const &B) { return A.x < B.x; });
+	std::ranges::stable_sort(R.cants, [](glm::dvec2 const &A, glm::dvec2 const &B) { return A.x < B.x; });
 }
 
 result fit_between(design const &Design)
@@ -729,7 +729,7 @@ result fit_between(design const &Design)
 			{
 				fit.arcs.front() = {fit.radius, 0.0, vertex.share, vertex.first_cant};
 				for (auto const &arc : vertex.arcs)
-					fit.arcs.push_back({std::max(1.0, arc.radius), std::max(0.0, arc.transition), arc.share, arc.cant});
+					fit.arcs.emplace_back(std::max(1.0, arc.radius), std::max(0.0, arc.transition), arc.share, arc.cant);
 			}
 			if (held)
 				(from ? fit.arcs.front() : fit.arcs.back()).radius = from ? Design.start_radius : Design.end_radius;
@@ -767,9 +767,9 @@ result fit_between(design const &Design)
 				else
 					sized(Value, arcs);
 				auto const shape{build_compound(deflection, arcs, in, out, {}, fit.ends)};
-				auto const end{directionin * shape.end.x + normalin * shape.end.y};
-				Tangentin = cross(directionout, end) / cross(directionout, directionin);
-				Tangentout = glm::dot(end - directionin * Tangentin, directionout);
+				auto const shapeend{directionin * shape.end.x + normalin * shape.end.y};
+				Tangentin = cross(directionout, shapeend) / cross(directionout, directionin);
+				Tangentout = glm::dot(shapeend - directionin * Tangentin, directionout);
 			};
 			// the straight it begins at, or ends at, all along the tangent: no straight between
 			auto const wanted{from ? glm::distance(polygon[0], polygon[1]) : glm::distance(polygon[count], polygon[count + 1])};
@@ -858,17 +858,17 @@ result fit_between(design const &Design)
 			fit.compound = true;
 			fit.arcs = {{fit.radius, 0.0, vertex.share, vertex.first_cant}};
 			for (auto const &arc : vertex.arcs)
-				fit.arcs.push_back({std::max(1.0, arc.radius), std::max(0.0, arc.transition), arc.share, arc.cant});
+				fit.arcs.emplace_back(std::max(1.0, arc.radius), std::max(0.0, arc.transition), arc.share, arc.cant);
 			fit.deflection = deflection;
 			fit.tangents = [&, k, directionin, directionout, side, scaled](double const Radius, double &Tangentin, double &Tangentout) {
 				auto const &own{fits[k]};
 				auto const scale{Radius / own.radius};
 				auto const shape{build_compound(own.deflection, scaled(own.arcs, scale), own.transition_in * scale, own.transition_out * scale)};
 				auto const normalin{perpendicular(directionin) * static_cast<double>(side)};
-				auto const end{directionin * shape.end.x + normalin * shape.end.y};
-				auto const along{cross(directionout, end) / cross(directionout, directionin)};
+				auto const shapeend{directionin * shape.end.x + normalin * shape.end.y};
+				auto const along{cross(directionout, shapeend) / cross(directionout, directionin)};
 				Tangentin = std::max(0.0, along);
-				Tangentout = std::max(0.0, glm::dot(end - directionin * along, directionout));
+				Tangentout = std::max(0.0, glm::dot(shapeend - directionin * along, directionout));
 			};
 			fit.tangents(fit.radius, fit.tangent_in, fit.tangent_out);
 			continue;
@@ -878,7 +878,8 @@ result fit_between(design const &Design)
 			// the lengths follow from the radius, so a smaller one makes the whole curve smaller in proportion
 			fit.spirals = true;
 			fit.deflection = deflection;
-			fit.transition_in = fit.transition_out = spirals_length(Design.shape, deflection, fit.radius);
+			fit.transition_out = spirals_length(Design.shape, deflection, fit.radius);
+			fit.transition_in = fit.transition_out;
 			fit.tangents = [&, directionin, directionout, side](double const Radius, double &Tangentin, double &Tangentout) {
 				auto const length{spirals_length(Design.shape, deflection, Radius)};
 				curve_tangents(Design.shape, length, length, Radius, directionin, directionout, side, Tangentin, Tangentout);
@@ -908,7 +909,7 @@ result fit_between(design const &Design)
 		};
 		fit.tangents(fit.radius, fit.tangent_in, fit.tangent_out);
 	}
-	std::vector<double> scales(count, 1.0);
+	std::vector scales(count, 1.0);
 	for (std::size_t leg = 0; leg + 1 < polygon.size(); ++leg)
 	{
 		auto const available{glm::distance(polygon[leg], polygon[leg + 1]) + (leg == 0 ? startreserve : 0.0) + (leg == count ? endreserve : 0.0)};
@@ -1008,7 +1009,7 @@ result fit_between(design const &Design)
 		r.warnings.emplace_back(format(STR_C("Vertex %zu: cant lowered to %.0f mm, the shortened transition curves can't ramp more"), k + 1, fit.cant));
 	}
 
-	std::vector<double> vertexchainage(count, 0.0);
+	std::vector vertexchainage(count, 0.0);
 	glm::dvec2 cursor{start};
 	for (std::size_t k = 0; k < count; ++k)
 	{
@@ -1289,7 +1290,7 @@ result fit_between(design const &Design)
 	}
 
 	r.vertex_chainages = vertexchainage;
-	r.profile.push_back({0.0, Design.start.y, 0.0, 0.0});
+	r.profile.emplace_back(0.0, Design.start.y, 0.0, 0.0);
 	auto const radius{std::max(Design.norms.vertical_min, Design.norms.vertical_factor * Design.speed * Design.speed)};
 	for (std::size_t k = 0; k < count; ++k)
 	{
@@ -1297,9 +1298,9 @@ result fit_between(design const &Design)
 		r.vertex_elevations.push_back(elevation);
 		if (vertexchainage[k] <= r.profile.back().chainage + 1e-3)
 			continue;
-		r.profile.push_back({vertexchainage[k], elevation, radius, 0.0});
+		r.profile.emplace_back(vertexchainage[k], elevation, radius, 0.0);
 	}
-	r.profile.push_back({r.length, Design.end.y, 0.0, 0.0});
+	r.profile.emplace_back(r.length, Design.end.y, 0.0, 0.0);
 	for (std::size_t i = 1; i + 1 < r.profile.size(); ++i)
 	{
 		auto &point{r.profile[i]};
@@ -1437,7 +1438,7 @@ result compute_recommended(design &Design)
 			auto next{compute(attempt)};
 			if (false == next.valid)
 				continue;
-			auto const kept{std::all_of(next.curves.begin(), next.curves.end(), [&](curve_report const &Curve) {
+			auto const kept{std::ranges::all_of(next.curves, [&](curve_report const &Curve) {
 				auto const &vertex{attempt.vertices[Curve.vertex]};
 				return Curve.transition_in >= 0.95 * vertex.transition_in && Curve.transition_out >= 0.95 * vertex.transition_out;
 			})};
@@ -1569,8 +1570,7 @@ std::optional<join_result> fitted_join(join_frame const &Frame, join_kind const 
 {
 	auto shape{join_design(Frame, Kind)};
 	auto const r{compute_recommended(shape)};
-	auto const sharp{std::any_of(r.curves.begin(), r.curves.end(), [](curve_report const &Report) { return Report.radius < 10.0; })};
-	if (false == r.valid || sharp || turning(r) > Frame.heading + kPi + 1e-6 || r.length > 3.0 * Frame.distance + 1.0)
+	if (auto const sharp{std::ranges::any_of(r.curves, [](curve_report const &Report) { return Report.radius < 10.0; })}; false == r.valid || sharp || turning(r) > Frame.heading + kPi + 1e-6 || r.length > 3.0 * Frame.distance + 1.0)
 		return std::nullopt;
 	join_result curve;
 	curve.kind = Kind;
@@ -1659,7 +1659,7 @@ join_result bezier_join(join_frame const &Frame)
 			}
 		return sharpest;
 	};
-	double const shares[]{0.1, 0.2, 1.0 / 3.0, 0.5, 0.75, 1.0, 1.4};
+	std::array const shares{0.1, 0.2, 1.0 / 3.0, 0.5, 0.75, 1.0, 1.4};
 	auto first{Frame.distance / 3.0};
 	auto second{Frame.distance / 3.0};
 	auto best{widest(first, second)};
@@ -2169,7 +2169,8 @@ void norm_transitions(vertex &Vertex, double const Speed, limits const &Limits)
 		return;
 	if (false == Vertex.compound || Vertex.arcs.empty())
 	{
-		Vertex.transition_in = Vertex.transition_out = transition_length(std::max(1.0, Speed), std::max(1.0, Vertex.radius), std::max(0.0, Vertex.cant), Limits);
+		Vertex.transition_out = transition_length(std::max(1.0, Speed), std::max(1.0, Vertex.radius), std::max(0.0, Vertex.cant), Limits);
+		Vertex.transition_in = Vertex.transition_out;
 		return;
 	}
 	// at the speed the sharpest arc allows, as the warnings of compute check them
@@ -2193,8 +2194,7 @@ bool tangent_intersection(design const &Design, glm::dvec2 &Point)
 	if (std::abs(determinant) < 1e-9)
 		return false;
 	auto const t{cross(offset, enddirection) / determinant};
-	auto const u{cross(startdirection, offset) / determinant};
-	if (t <= 0.0 || u <= 0.0)
+	if (auto const u{cross(startdirection, offset) / determinant}; t <= 0.0 || u <= 0.0)
 		return false;
 	Point = start + startdirection * t;
 	return true;
@@ -2446,8 +2446,8 @@ double least_squares(std::vector<double> &Parameters, residuals_of const &Residu
 			for (std::size_t i = 0; i < m; ++i)
 				jacobian[j][i] = sign * (trial[i] - residuals[i]) / kDifference;
 		}
-		std::vector<double> normal(n * n, 0.0);
-		std::vector<double> gradient(n, 0.0);
+		std::vector normal(n * n, 0.0);
+		std::vector gradient(n, 0.0);
 		for (std::size_t j = 0; j < n; ++j)
 		{
 			for (std::size_t i = 0; i < m; ++i)
@@ -2542,7 +2542,7 @@ vertex traced_shape(design const &Design, vertex const &Base, std::vector<double
 		shape.compound = false;
 		return shape;
 	}
-	std::vector<double> weights{1.0};
+	std::vector weights{1.0};
 	for (int i = 1; i < Radii; ++i)
 		weights.push_back(std::exp(std::clamp(Parameters[Radii + i - 1], -5.0, 5.0)));
 	double total{0.0};
@@ -2858,7 +2858,7 @@ std::vector<segment_data> pieces(result const &Result, design const &Design, std
 			continue;
 		}
 		for (std::size_t j = 0; j < count; ++j)
-			spans.push_back({i, e.length * j / count, e.length * (j + 1) / count});
+			spans.emplace_back(i, e.length * j / count, e.length * (j + 1) / count);
 		if (lead.has_value())
 		{
 			auto &first{spans[spans.size() - count]};
@@ -2925,7 +2925,7 @@ std::vector<segment_data> pieces(result const &Result, design const &Design, std
 			split(inside, chainage);
 	}
 	auto const interval = [&](span const &Span) {
-		return static_cast<std::size_t>(std::upper_bound(Breaks.begin(), Breaks.end(), (chainage_from(Span) + chainage_to(Span)) * 0.5) - Breaks.begin());
+		return static_cast<std::size_t>(std::ranges::upper_bound(Breaks, (chainage_from(Span) + chainage_to(Span)) * 0.5) - Breaks.begin());
 	};
 	// no path of a few millimetres, as an arc of a compound curve squeezed to almost nothing or a joint by the end of an element
 	// leaves: the simulation takes a path under 5 cm for one of no length. Such a stretch goes to the path next to it, the one
@@ -2962,7 +2962,7 @@ std::vector<segment_data> pieces(result const &Result, design const &Design, std
 	{
 		while (true)
 		{
-			auto const inside{static_cast<std::size_t>(std::count_if(spans.begin(), spans.end(), [&](span const &Span) { return interval(Span) == k; }))};
+			auto const inside{static_cast<std::size_t>(std::ranges::count_if(spans, [&](span const &Span) { return interval(Span) == k; }))};
 			if (inside == 0 || inside >= Counts[k])
 				break;
 			auto longest{spans.end()};
@@ -2974,7 +2974,7 @@ std::vector<segment_data> pieces(result const &Result, design const &Design, std
 	}
 	while (false == spans.empty() && spans.size() < Count)
 	{
-		auto longest = std::max_element(spans.begin(), spans.end(), [&](span const &A, span const &B) { return extent(A) < extent(B); });
+		auto longest = std::ranges::max_element(spans, [&](span const &A, span const &B) { return extent(A) < extent(B); });
 		split(longest, (chainage_from(*longest) + chainage_to(*longest)) * 0.5);
 	}
 	// no path longer than a track may be
@@ -3161,7 +3161,8 @@ void recommended_curve(vertex &Vertex, double const Speed, limits const &Norms)
 			sharpest = std::min(sharpest, std::max(1.0, arc.radius));
 	auto const allowed{std::max(1.0, std::min(Speed, speed_limit(sharpest, Norms)))};
 	auto const recommended{recommend(allowed, sharpest, Norms)};
-	Vertex.transition_in = Vertex.transition_out = recommended.transition;
+	Vertex.transition_out = recommended.transition;
+	Vertex.transition_in = Vertex.transition_out;
 	Vertex.cant = ramped_cant(recommended.cant, recommended.transition, allowed, Norms);
 	recommend_between(Vertex, Speed, Norms);
 }
@@ -3330,7 +3331,7 @@ result ease_bends(design &Design, std::vector<char> const &Corners, corner_radii
 			if (false == long_enough(radius))
 				break;
 			auto const length{spirals_length(Design.shape, deflection, radius)};
-			ladder.push_back({true, radius, length, 0.0, reach(length, radius)});
+			ladder.emplace_back(true, radius, length, 0.0, reach(length, radius));
 			if (top <= low)
 				break;
 		}
@@ -3358,7 +3359,7 @@ result ease_bends(design &Design, std::vector<char> const &Corners, corner_radii
 				length = shorter < 1.0 ? 0.0 : shorter;
 			}
 			auto const cant{length > 0.0 ? ramped_cant(recommended.cant, length, allowed, norms) : 0.0};
-			ladder.push_back({false, radius, length, cant, reach(length, radius)});
+			ladder.emplace_back(false, radius, length, cant, reach(length, radius));
 		}
 	}
 
@@ -3382,8 +3383,8 @@ result ease_bends(design &Design, std::vector<char> const &Corners, corner_radii
 				return i;
 		return ladder.size() - 1;
 	};
-	std::vector<double> roomin(count, std::numeric_limits<double>::max());
-	std::vector<double> roomout(count, std::numeric_limits<double>::max());
+	std::vector roomin(count, std::numeric_limits<double>::max());
+	std::vector roomout(count, std::numeric_limits<double>::max());
 	for (std::size_t j = 0; j <= count; ++j)
 	{
 		auto const room{std::max(0.0, leg(j))};
@@ -3423,7 +3424,8 @@ result ease_bends(design &Design, std::vector<char> const &Corners, corner_radii
 		auto &vertex{Design.vertices[k]};
 		vertex.spirals = shape.spirals;
 		vertex.radius = shape.radius;
-		vertex.transition_in = vertex.transition_out = shape.transition;
+		vertex.transition_out = shape.transition;
+		vertex.transition_in = vertex.transition_out;
 		vertex.cant = shape.cant;
 		vertex.reverse_turn = false;
 		vertex.compound = false;
@@ -3450,7 +3452,7 @@ std::vector<laid_curve> laid_curves(result const &Line)
 		if (e.vertex < 0 || e.kind == element_kind::straight)
 			continue;
 		if (curves.empty() || curves.back().vertex != e.vertex)
-			curves.push_back({e.vertex, e.turn, e.chainage, e.chainage + e.length});
+			curves.emplace_back(e.vertex, e.turn, e.chainage, e.chainage + e.length);
 		else
 			curves.back().to = e.chainage + e.length;
 	}
@@ -3475,8 +3477,7 @@ void settle_laid(std::vector<vertex> &Vertices, result const &Laid)
 			continue;
 		auto &vertex{Vertices[curve.vertex]};
 		// two transitions meeting have their lengths from the radius they meet at
-		auto const transitions{vertex.spirals || (curve.transition_in >= vertex.transition_in - 1e-6 && curve.transition_out >= vertex.transition_out - 1e-6)};
-		if (curve.radius >= vertex.radius * (1.0 - 1e-6) && transitions)
+		if (auto const transitions{vertex.spirals || (curve.transition_in >= vertex.transition_in - 1e-6 && curve.transition_out >= vertex.transition_out - 1e-6)}; curve.radius >= vertex.radius * (1.0 - 1e-6) && transitions)
 			continue;
 		auto const scale{curve.radius / std::max(1.0, vertex.radius)};
 		vertex.radius = curve.radius;
@@ -3704,7 +3705,7 @@ bool compound_residuals(design const &Trial, std::vector<glm::dvec2> const &Poin
 	auto const &vertex{Trial.vertices.front()};
 	std::vector<compound_arc> arcs{{std::max(1.0, vertex.radius), 0.0, vertex.share}};
 	for (auto const &arc : vertex.arcs)
-		arcs.push_back({std::max(1.0, arc.radius), std::max(0.0, arc.transition), arc.share});
+		arcs.emplace_back(std::max(1.0, arc.radius), std::max(0.0, arc.transition), arc.share);
 	auto const shape{build_compound(deflection, arcs, std::max(0.0, vertex.transition_in), std::max(0.0, vertex.transition_out))};
 	auto const normalin{perpendicular(in) * static_cast<double>(side)};
 	auto const offset{in * shape.end.x + normalin * shape.end.y};
@@ -3740,9 +3741,9 @@ bool compound_residuals(design const &Trial, std::vector<glm::dvec2> const &Poin
 	Residuals.clear();
 	for (auto const &point : Points)
 	{
-		auto const offset{project_on(plan, point).offset};
-		auto const departure{std::abs(offset)};
-		Residuals.push_back(departure <= kTraceRobust ? offset : std::copysign(std::sqrt(2.0 * kTraceRobust * departure - kTraceRobust * kTraceRobust), offset));
+		auto const lateral{project_on(plan, point).offset};
+		auto const departure{std::abs(lateral)};
+		Residuals.push_back(departure <= kTraceRobust ? lateral : std::copysign(std::sqrt(2.0 * kTraceRobust * departure - kTraceRobust * kTraceRobust), lateral));
 	}
 	return true;
 }
@@ -3763,7 +3764,8 @@ void plain_curve(vertex &Vertex, double const Radius, double const Transition, d
 	Vertex.share = 1.0;
 	Vertex.arcs.clear();
 	Vertex.spirals = false;
-	Vertex.transition_in = Vertex.transition_out = Transition;
+	Vertex.transition_out = Transition;
+	Vertex.transition_in = Vertex.transition_out;
 	auto const allowed{std::max(1.0, std::min(Speed, speed_limit(Radius, Norms)))};
 	Vertex.cant = Transition > 0.0 ? ramped_cant(recommend(allowed, Radius, Norms).cant, Transition, allowed, Norms) : 0.0;
 }
@@ -4036,7 +4038,8 @@ void fit_compound(design &Design, std::size_t const Vertex, std::vector<glm::dve
 	auto smallest{curve.radius};
 	for (auto &arc : curve.arcs)
 		smallest = std::min(smallest, arc.radius = std::max(kTraceRadiusMin, std::round(arc.radius)));
-	curve.transition_in = curve.transition_out = std::round(curve.transition_in);
+	curve.transition_out = std::round(curve.transition_in);
+	curve.transition_in = curve.transition_out;
 	auto const limit{std::max(1.0, std::min(speed, speed_limit(smallest, fitted.norms)))};
 	curve.cant = curve.transition_in > 0.0 ? ramped_cant(recommend(limit, smallest, fitted.norms).cant, curve.transition_in, limit, fitted.norms) : 0.0;
 	if (Between)
@@ -4154,7 +4157,7 @@ std::optional<trace_stretch> fit_arcs(design const &Single, std::vector<glm::dve
 					++points;
 				}
 			auto const curvature{points > 0 ? sum / points : 1.0 / std::max(kTraceRadiusMin, single.radius)};
-			shown.push_back({std::clamp(1.0 / std::max(curvature, 1.0 / kTraceRadiusMax), kTraceRadiusMin, kTraceRadiusMax), 0.0, span * std::max(curvature, 1e-6)});
+			shown.emplace_back(std::clamp(1.0 / std::max(curvature, 1.0 / kTraceRadiusMax), kTraceRadiusMin, kTraceRadiusMax), 0.0, span * std::max(curvature, 1e-6));
 		}
 		if (auto other{fitted(shaped_of(shown))}; other.has_value() && (false == choice.has_value() || other->second.worst < choice->second.worst))
 			choice = other;
@@ -4230,7 +4233,7 @@ std::optional<trace_stretch> fit_chain(design const &Base, std::vector<glm::dvec
 	auto const travel{end - start};
 
 	// the curvature the points show, of the circle through each point and its neighbours, a little smoothed
-	std::vector<double> bends(n, 0.0);
+	std::vector bends(n, 0.0);
 	for (std::size_t i = 1; i + 1 < n; ++i)
 	{
 		auto const a{Points[i] - Points[i - 1]};
@@ -4240,7 +4243,7 @@ std::optional<trace_stretch> fit_chain(design const &Base, std::vector<glm::dvec
 		if (lengths > 1e-9)
 			bends[i] = 2.0 * cross(a, b) / lengths;
 	}
-	std::vector<double> curvature(n, 0.0);
+	std::vector curvature(n, 0.0);
 	double peak{0.0};
 	for (std::size_t i = 1; i + 1 < n; ++i)
 	{
@@ -4265,9 +4268,9 @@ std::optional<trace_stretch> fit_chain(design const &Base, std::vector<glm::dvec
 		if (false == parts.empty() && parts.back().side == side && parts.back().last + 1 == i)
 			parts.back().last = i;
 		else
-			parts.push_back({side, i, i});
+			parts.emplace_back(side, i, i);
 	}
-	parts.erase(std::remove_if(parts.begin(), parts.end(), [](part const &Part) { return Part.last == Part.first; }), parts.end());
+	std::erase_if(parts, [](part const &Part) { return Part.last == Part.first; });
 	// the same way again right after, with nothing straight between, is the same curve
 	for (std::size_t i = 1; i < parts.size();)
 		if (parts[i].side == parts[i - 1].side && parts[i].first <= parts[i - 1].last + 1)
@@ -4788,7 +4791,9 @@ trace_stretch fit_trace_stretch(design const &Base, std::vector<glm::dvec2> cons
 		auto single{Base};
 		single.vertices.assign(1, vertex{});
 		auto &curve{single.vertices.front()};
-		curve.transition_in = curve.transition_out = curve.cant = 0.0;
+		curve.cant = 0.0;
+		curve.transition_out = curve.cant;
+		curve.transition_in = curve.transition_out;
 		// a curve going on from the curve of the adjoining track at the start, or into the one at the end, turning its way: the
 		// transitions the points show, the radius the one which begins it there; the radii of a compound curve where they're asked for
 		// or one doesn't keep to the points
@@ -4987,7 +4992,7 @@ trace_stretch fit_trace_stretch(design const &Base, std::vector<glm::dvec2> cons
 stretch_fitter::~stretch_fitter()
 {
 	{
-		std::lock_guard<std::mutex> lock{m_mutex};
+		std::scoped_lock lock{m_mutex};
 		m_stop = true;
 	}
 	m_wake.notify_all();
@@ -4998,25 +5003,23 @@ stretch_fitter::~stretch_fitter()
 void stretch_fitter::ask(request Request)
 {
 	{
-		std::lock_guard<std::mutex> lock{m_mutex};
-		auto const same = [&](std::vector<double> const &Key) { return Key == Request.key; };
-		if (std::any_of(m_asked.begin(), m_asked.end(), [&](request const &Asked) { return same(Asked.key); }) || (m_fitting.has_value() && same(m_fitting->key)) ||
-		    std::any_of(m_results.begin(), m_results.end(), [&](auto const &Result) { return same(Result.first); }))
+		std::scoped_lock lock{m_mutex};
+		if (auto const same = [&](std::vector<double> const &Key) { return Key == Request.key; }; std::ranges::any_of(m_asked, [&](request const &Asked) { return same(Asked.key); }) || (m_fitting.has_value() && same(m_fitting->key)) ||
+		    std::ranges::any_of(m_results, [&](auto const &Result) { return same(Result.first); }))
 			return;
 		m_asked.push_back(std::move(Request));
 		// the cursor moves on: what was asked for long ago waits no more
-		constexpr std::size_t kWaiting{8};
-		if (m_asked.size() > kWaiting)
+		if (constexpr std::size_t kWaiting{8}; m_asked.size() > kWaiting)
 			m_asked.erase(m_asked.begin());
 		if (false == m_thread.joinable())
-			m_thread = std::thread{[this]() { work(); }};
+			m_thread = std::jthread{[this]() { work(); }};
 	}
 	m_wake.notify_one();
 }
 
 bool stretch_fitter::done(std::vector<double> const &Key, trace_stretch &Fit) const
 {
-	std::lock_guard<std::mutex> lock{m_mutex};
+	std::scoped_lock lock{m_mutex};
 	for (auto const &result : m_results)
 		if (result.first == Key)
 		{
@@ -5028,7 +5031,7 @@ bool stretch_fitter::done(std::vector<double> const &Key, trace_stretch &Fit) co
 
 bool stretch_fitter::latest(std::vector<double> &Key, trace_stretch &Fit) const
 {
-	std::lock_guard<std::mutex> lock{m_mutex};
+	std::scoped_lock lock{m_mutex};
 	if (m_results.empty())
 		return false;
 	Key = m_results.front().first;
@@ -5038,7 +5041,7 @@ bool stretch_fitter::latest(std::vector<double> &Key, trace_stretch &Fit) const
 
 void stretch_fitter::work()
 {
-	std::unique_lock<std::mutex> lock{m_mutex};
+	std::unique_lock lock{m_mutex};
 	for (;;)
 	{
 		m_wake.wait(lock, [this]() { return m_stop || false == m_asked.empty(); });

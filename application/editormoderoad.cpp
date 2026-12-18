@@ -34,6 +34,8 @@ http://mozilla.org/MPL/2.0/.
 #include <limits>
 #include <map>
 #include <set>
+#include <array>
+#include <string_view>
 
 namespace
 {
@@ -129,7 +131,7 @@ bool is_curved(segment_data const &Path)
 	return Path.points[segment_data::point::control1] != glm::dvec3{0.0} || Path.points[segment_data::point::control2] != glm::dvec3{0.0};
 }
 
-void copy_text(char *Buffer, std::size_t const Size, std::string const &Text)
+void copy_text(char *Buffer, std::size_t const Size, std::string_view const Text)
 {
 	// as much of the text as fits, always terminated
 	Buffer[Text.copy(Buffer, Size - 1)] = 0;
@@ -137,7 +139,7 @@ void copy_text(char *Buffer, std::size_t const Size, std::string const &Text)
 
 std::string lower_case(std::string Text)
 {
-	std::transform(Text.begin(), Text.end(), Text.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+	std::ranges::transform(Text, Text.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
 	return Text;
 }
 
@@ -155,7 +157,7 @@ double const kDragMinimum{0.3}; // a point moved less than this was clicked, not
 double const kLaneRange{600.0}; // lanes are drawn for the roads this close to the camera
 double const kLongestStretch{2000.0}; // a single click doesn't lead a road further than this
 // lengths of the pieces a road following the ground is tried with, from the longest; the first one to fit the ground is taken
-double const kProfileSteps[]{50.0, 25.0, 12.5};
+std::array const kProfileSteps{50.0, 25.0, 12.5};
 double const kSunkTolerance{0.05}; // how far under the height it's built at the road can get between the points it's led through
 double const kRaisedTolerance{0.5}; // and how far over it
 
@@ -177,7 +179,19 @@ double const kBankStep{0.5};
 
 roadpoint_node::kind_type point_kind(int const Index)
 {
-	return Index == 1 ? roadpoint_node::kind_type::spawn : Index == 2 ? roadpoint_node::kind_type::despawn : Index == 3 ? roadpoint_node::kind_type::crosswalk : roadpoint_node::kind_type::crossing;
+	if (Index == 1)
+	{
+		return roadpoint_node::kind_type::spawn;
+	}
+	if (Index == 2)
+	{
+		return roadpoint_node::kind_type::despawn;
+	}
+	if (Index == 3)
+	{
+		return roadpoint_node::kind_type::crosswalk;
+	}
+	return roadpoint_node::kind_type::crossing;
 }
 
 char const *point_label(roadpoint_node::kind_type const Kind)
@@ -204,7 +218,7 @@ std::vector<std::pair<road_node *, road_node::state>> point_changes(std::vector<
 		for (auto const &end : editor_road::ends_at(Points[index]))
 		{
 			// a piece with both its ends among the points gets both changed
-			auto entry{std::find_if(changes.begin(), changes.end(), [&end](std::pair<road_node *, road_node::state> const &Listed) { return Listed.first == end.road; })};
+			auto entry{std::ranges::find_if(changes, [&end](std::pair<road_node *, road_node::state> const &Listed) { return Listed.first == end.road; })};
 			if (entry == changes.end())
 			{
 				changes.emplace_back(end.road, end.road->definition());
@@ -328,7 +342,7 @@ void editor_mode::update_road_tool()
 		tool.chain = false;
 	}
 	// so are the points whose pieces were removed or changed behind the back of the selection
-	tool.points.erase(std::remove_if(tool.points.begin(), tool.points.end(), [](glm::dvec3 const &Point) { return editor_road::ends_at(Point).empty(); }), tool.points.end());
+	std::erase_if(tool.points, [](glm::dvec3 const &Point) { return editor_road::ends_at(Point).empty(); });
 	tool.plan = road_plan{};
 	tool.hashover = false;
 	if (false == tool.window || tool.tool != 2)
@@ -479,8 +493,7 @@ void editor_mode::roadpoint_aim(bool const Fresh)
 			return;
 		}
 		glm::dvec3 middle{0.0};
-		double halfspan{0.0};
-		if (editor_road::rails_across(*road, tool.mouse, kRailReach, middle, halfspan))
+		if (double halfspan{0.0}; editor_road::rails_across(*road, tool.mouse, kRailReach, middle, halfspan))
 		{
 			// the crossing goes halfway between the outermost tracks. the distance is rounded up, so it reads well in the scenery file
 			tool.target.position = middle;
@@ -1175,7 +1188,7 @@ editor_mode::road_plan editor_mode::road_preview(bool const Fresh)
 		bool shared{plan.start.junction != nullptr && plan.start.junction == plan.end.junction};
 		auto const touches = [](editor_road::branch const &Branch, road_node const *Road) {
 			return std::any_of(Branch.changes.begin(), Branch.changes.end(), [Road](std::pair<road_node *, road_node::state> const &Change) { return Change.first == Road; }) ||
-			       std::find(Branch.removed.begin(), Branch.removed.end(), Road) != Branch.removed.end();
+			       std::ranges::find(Branch.removed, Road) != Branch.removed.end();
 		};
 		for (auto const &change : plan.start.changes)
 			shared = shared || touches(plan.end, change.first);
@@ -1296,7 +1309,7 @@ bool editor_mode::road_lift_start()
 	glm::dvec3 joint;
 	if (tool.tool != 0 || false == road_joint_on_screen(joint))
 		return false;
-	auto const listed{std::find_if(tool.points.begin(), tool.points.end(), [&joint](glm::dvec3 const &Point) { return glm::distance(Point, joint) < 0.25; })};
+	auto const listed{std::ranges::find_if(tool.points, [&joint](glm::dvec3 const &Point) { return glm::distance(Point, joint) < 0.25; })};
 	if (listed == tool.points.end())
 		tool.points.assign(1, joint);
 	tool.selected = nullptr;
@@ -1378,7 +1391,7 @@ void editor_mode::road_click()
 		if (editor_road::nearest_joint(ground, kPointRadius, joint) || (under == nullptr && junction_under == nullptr && road_joint_on_screen(joint)))
 		{
 			// a point where pieces meet or end. with Shift it's added to the selected ones, or taken out of them
-			auto const listed{std::find_if(tool.points.begin(), tool.points.end(), [&joint](glm::dvec3 const &Point) { return glm::distance(Point, joint) < 0.25; })};
+			auto const listed{std::ranges::find_if(tool.points, [&joint](glm::dvec3 const &Point) { return glm::distance(Point, joint) < 0.25; })};
 			if (false == Global.shiftState)
 			{
 				tool.points.assign(1, joint);
@@ -1549,7 +1562,7 @@ void editor_mode::road_click()
 			std::swap(piece.points[segment_data::point::start], piece.points[segment_data::point::end]);
 			std::swap(piece.points[segment_data::point::control1], piece.points[segment_data::point::control2]);
 		}
-		std::reverse(pieces.begin(), pieces.end());
+		std::ranges::reverse(pieces);
 	}
 	// the junctions the road starts or ends with are made first, so the road finds them when it's made
 	editor_road::record record;
@@ -1568,7 +1581,7 @@ void editor_mode::road_click()
 	std::vector<road_node::state> states;
 	// what changes from the start of a piece to its end is spread over the whole stretch being built,
 	// so the pieces don't each go through all of it
-	std::vector<double> stations{0.0};
+	std::vector stations{0.0};
 	for (auto const &piece : pieces)
 		stations.emplace_back(stations.back() + editor_road::planar_length(piece));
 	auto const along = [&stations](std::size_t const Index) {
@@ -1772,7 +1785,7 @@ void editor_mode::road_roundabout(glm::dvec3 const &Ground)
 }
 
 // how far from specified point, and how far down, a slope of the grade set for the banks gets to the ground
-std::pair<float, float> editor_mode::bank_reach(glm::dvec3 const &Edge, glm::dvec3 const &Outwards)
+std::pair<float, float> editor_mode::bank_reach(glm::dvec3 const &Edge, glm::dvec3 const &Outwards) const
 {
 	auto const grade{std::clamp(static_cast<double>(m_roadtool.bankgrade), 0.25, 10.0)};
 	auto const steps{static_cast<int>(kBankReach / kBankStep)};
@@ -1907,7 +1920,7 @@ bool editor_mode::road_points_delete()
 	}
 	push_road_snapshot(std::move(record));
 	// the points which stayed are still selected, so it's clear which ones these are
-	tool.points.erase(std::remove_if(tool.points.begin(), tool.points.end(), [](glm::dvec3 const &Point) { return editor_road::ends_at(Point).empty(); }), tool.points.end());
+	std::erase_if(tool.points, [](glm::dvec3 const &Point) { return editor_road::ends_at(Point).empty(); });
 	tool.status = (taken == 0 ? std::string{STR_C("Nothing deleted")} : taken == 1 ? std::string{STR_C("Point deleted, Ctrl+Z brings it back")} :
 	                                                                 format(STR_C("Points deleted: %d, Ctrl+Z brings them back"), taken));
 	tool.status += notes;
@@ -2035,7 +2048,7 @@ void editor_mode::road_point_heights(std::vector<double> const &Heights)
 	{
 		for (auto const &arm : editor_road::arms_at(tool.points[index]))
 		{
-			auto entry{std::find_if(junctions.begin(), junctions.end(), [&arm](std::pair<junction_node *, junction_node::state> const &Listed) { return Listed.first == arm.first; })};
+			auto entry{std::ranges::find_if(junctions, [&arm](std::pair<junction_node *, junction_node::state> const &Listed) { return Listed.first == arm.first; })};
 			if (entry == junctions.end())
 			{
 				junctions.emplace_back(arm.first, arm.first->definition());
@@ -2085,7 +2098,7 @@ void editor_mode::road_point_roll(double const Percent, bool const Auto)
 		auto const roll{glm::degrees(std::atan(percent / 100.0)) * (side < 0 ? -1.0 : 1.0)};
 		for (auto const &end : ends)
 		{
-			auto entry{std::find_if(changes.begin(), changes.end(), [&end](std::pair<road_node *, road_node::state> const &Listed) { return Listed.first == end.road; })};
+			auto entry{std::ranges::find_if(changes, [&end](std::pair<road_node *, road_node::state> const &Listed) { return Listed.first == end.road; })};
 			if (entry == changes.end())
 			{
 				changes.emplace_back(end.road, end.road->definition());
@@ -2238,7 +2251,7 @@ void editor_mode::road_surface_type_changed(road_node::state &State)
 }
 
 // how uneven a road is, shown for a dirt one or one made uneven. returns: true if that was changed
-bool editor_mode::render_road_unevenness(road_node::state &State)
+bool editor_mode::render_road_unevenness(road_node::state &State) const
 {
 	if (State.surfacetype != road_surface_type::dirt && State.rough <= 0.f)
 		return false;
@@ -2272,8 +2285,7 @@ bool editor_mode::render_road_unevenness(road_node::state &State)
 bool editor_mode::render_texture_angle(std::optional<float> &Angle)
 {
 	auto changed{false};
-	auto flat{Angle.has_value()};
-	if (ImGui::Checkbox(STR_C("Surface image laid over the world"), &flat))
+	if (auto flat{Angle.has_value()}; ImGui::Checkbox(STR_C("Surface image laid over the world"), &flat))
 	{
 		Angle = flat ? std::optional<float>{0.f} : std::nullopt;
 		changed = true;
@@ -2478,8 +2490,8 @@ std::vector<editor_mode::texture_use> editor_mode::road_textures_used() const
 		}
 	std::vector<texture_use> list;
 	for (auto const &[name, number] : counted)
-		list.push_back({null_handle, name, number, format(STR_P("On %d road or junction", "On %d roads or junctions", static_cast<long long>(number)), number)});
-	std::stable_sort(list.begin(), list.end(), [](auto const &Left, auto const &Right) { return Left.count > Right.count; });
+		list.emplace_back(null_handle, name, number, format(STR_P("On %d road or junction", "On %d roads or junctions", static_cast<long long>(number)), number));
+	std::ranges::stable_sort(list, [](auto const &Left, auto const &Right) { return Left.count > Right.count; });
 	return list;
 }
 
@@ -2716,7 +2728,7 @@ bool editor_mode::render_road_layout(road_node::state &State)
 	{
 		ImGui::TextDisabled("%s", STR_C("A slope from the edge of the road to the ground"));
 		item_tooltip("It goes down, or up, to the ground. Set here it goes to every piece the changes go to;\nthe button below works out each piece on its own");
-		char const *banknames[]{STR_C("Bank on the left"), STR_C("Bank on the right")};
+		std::array banknames{STR_C("Bank on the left"), STR_C("Bank on the right")};
 		for (int side = 0; side < 2; ++side)
 		{
 			ImGui::PushID(100 + side);

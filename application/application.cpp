@@ -48,6 +48,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/sessionstate.h"
 #include "utilities/gpupolicy.h"
 #include "utilities/hardwareinfo.h"
+#include <algorithm>
 #include <chrono>
 #include <filesystem>
 #include <format>
@@ -348,7 +349,8 @@ void eu07_application::queue_screenshot(bool const withInterface)
 int eu07_application::run_crashgui()
 {
 	bool autoup = false;
-	bool y{false}, n{false};
+	bool y{false};
+	bool n{false};
 
 	// the questions are the ui of the frames the renderer draws (render_ui()), whichever api it is: the window has no opengl
 	// context with vulkan
@@ -479,7 +481,7 @@ void eu07_application::DiscordRPCService()
 			rpcScnName.erase(rpcScnName.size() - 4, 4);
 			if (rpcScnName.find('_') != std::string::npos)
 			{
-				std::replace(rpcScnName.begin(), rpcScnName.end(), '_', ' ');
+				std::ranges::replace(rpcScnName, '_', ' ');
 			}
 
 			// realworld timestamp from datetime
@@ -512,17 +514,17 @@ void eu07_application::DiscordRPCService()
 				PlayerVehicle = simulation::Train->name();
 				// make to upper
 				for (auto &c : PlayerVehicle)
-					c = toupper(c);
+					c = static_cast<char>(toupper(c));
 
 				PlayerVehicle = Translations.lookup_s("Driving: ") + PlayerVehicle;
 				discord_rpc.details = PlayerVehicle.c_str();
 
-				uint16_t playerTrainVelocity = simulation::Train->Dynamic()->GetVelocity();
+				uint16_t playerTrainVelocity = static_cast<uint16_t>(simulation::Train->Dynamic()->GetVelocity());
 				if (playerTrainVelocity > 1)
 				{
 					// ikonka ze jedziemy i nie spimy
 					discord_rpc.smallImageKey = "driving";
-					std::string smallText = Translations.lookup_s("Speed: ") + std::to_string(playerTrainVelocity) + " km/h";
+					std::string smallText = std::format("{}{} km/h", Translations.lookup_s("Speed: "), playerTrainVelocity);
 					discord_rpc.smallImageText = smallText.c_str();
 				}
 				else
@@ -890,8 +892,8 @@ int eu07_application::run()
 			if (!loop_remaining)
 			{
 				// loop break forced by counter
-				float received = m_network->client->get_frame_counter();
-				float awaiting = m_network->client->get_awaiting_frames();
+				float received = static_cast<float>(m_network->client->get_frame_counter());
+				float awaiting = static_cast<float>(m_network->client->get_awaiting_frames());
 
 				// TODO: don't meddle with mode progresbar
 				m_modes[m_modestack.top()]->set_progress(100.0f * (received - awaiting) / received);
@@ -1363,12 +1365,13 @@ GLFWmonitor *eu07_application::find_monitor(const std::string &str) const
 std::string eu07_application::describe_monitor(GLFWmonitor *monitor) const
 {
 	std::string name(glfwGetMonitorName(monitor));
-	std::replace(std::begin(name), std::end(name), ' ', '_');
+	std::ranges::replace(name, ' ', '_');
 
-	int x, y;
+	int x;
+	int y;
 	glfwGetMonitorPos(monitor, &x, &y);
 
-	return name + ":" + std::to_string(x) + "," + std::to_string(y);
+	return std::format("{}:{},{}", name, x, y);
 }
 
 // private:
@@ -1895,7 +1898,7 @@ void eu07_application::apply_gpu_policy()
 
 void eu07_application::select_gfx_backend()
 {
-	auto *factory{gfx_renderer_factory::get_instance()};
+	auto const *factory{gfx_renderer_factory::get_instance()};
 	m_gfxbackend = nullptr;
 
 	// a build without the opengl renderer (macOS, which has no opengl 4.6) draws with vulkan whatever eu07.ini names
@@ -1908,8 +1911,7 @@ void eu07_application::select_gfx_backend()
 	{
 		// a renderer which can't run here falls back to opengl, so a setting in eu07.ini doesn't leave the user with a black screen
 		std::string reason;
-		auto const *vulkan{factory->backend("vulkan")};
-		if (vulkan == nullptr)
+		if (auto const *vulkan{factory->backend("vulkan")}; vulkan == nullptr)
 		{
 			reason = "this build of the simulator has no vulkan renderer";
 		}
@@ -2014,7 +2016,8 @@ int eu07_application::create_main_window()
 #endif
 
 	{
-		int width, height;
+		int width;
+		int height;
 
 		GetFramebufferSize(mainwindow, &width, &height);
 		framebuffer_resize_callback(mainwindow, width, height);

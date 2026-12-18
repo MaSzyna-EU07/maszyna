@@ -45,11 +45,11 @@ class editor_ui : public ui_layer
 	// include of a scenery template to show in the node properties in place of a node; nullptr if there's none
 	void set_include(include_selection *Include);
 	void add_node_template(const std::string &desc);
-	float rot_val();
-	bool rot_from_last();
-	functions_panel::rotation_mode rot_mode();
+	float rot_val() const;
+	bool rot_from_last() const;
+	functions_panel::rotation_mode rot_mode() const;
 	const std::string *get_active_node_template(bool bypassRandom = false);
-	nodebank_panel::edit_mode mode();
+	nodebank_panel::edit_mode mode() const;
 	void set_mode(nodebank_panel::edit_mode const Mode);
 	// the settings of the brush of models
 	brush_object_list const &brush() const;
@@ -307,7 +307,7 @@ class editor_ui : public ui_layer
 
   private:
 	// methods
-	void render_refusal();
+	void render_refusal() const;
 	void render_mode_options(nodebank_panel::edit_mode const Mode);
 	// windows of the editor drawn by the user interface itself
 	void render_tool_options();
@@ -326,7 +326,7 @@ class editor_ui : public ui_layer
 	void render_dockspace() override;
 	void render_() override;
 	// docks the windows of the editor in their default places
-	void build_default_layout(unsigned int const Dockspace);
+	void build_default_layout(unsigned int const Dockspace) const;
 	// unpinned docks: at the start of the frame the windows are hidden, docked back or placed over the view, at its end the strips and pins are drawn
 	void autohide_begin();
 	void autohide_place();
@@ -400,12 +400,12 @@ class editor_ui : public ui_layer
 	static glm::vec2 m_viewclipmax;
 	// the islands of the light and the dark palettes, laid out once a frame by editor_islands::compute()
 	static editor_islands::rect const &island_rect(island const Which);
-	void lay_islands();
-	void render_islands_status();
+	void lay_islands() const;
+	void render_islands_status() const;
 	// the entry of the model sets of the windows menu, with its description
 	static void island_heading(char const *Kind, char const *Name);
 	void render_islands_dockspace(unsigned int const Dockspace);
-	void render_rail();
+	void render_rail() const;
 	void render_capsule();
 	static inline drawer m_drawer{drawer::none};
 	static inline bool m_trayforced{false}; // brought to the tray from the rail

@@ -30,6 +30,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/Sweep.h"
 #include "input/keyboardinput.h"
 #include "launcher/textures_scanner.h"
+#include <format>
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
 #include <algorithm>
@@ -105,7 +106,7 @@ editor_mode::selftest_result editor_mode::selftest_track(std::string const &comm
 		std::string name;
 		double station{0.0};
 		words >> name >> station;
-		auto *sweep{simulation::Sweeps.find(name)};
+		auto const *sweep{simulation::Sweeps.find(name)};
 		if (sweep == nullptr)
 		{
 			WriteLog("SELFTEST profile: no such sweep");
@@ -272,7 +273,7 @@ editor_mode::selftest_result editor_mode::selftest_track(std::string const &comm
 		words >> index;
 		if (index < 0 || index >= static_cast<int>(m_route.design.vertices.size()))
 		{
-			WriteLog("SELFTEST " + command + ": no vertex " + std::to_string(index));
+			WriteLog(std::format("SELFTEST {}: no vertex {}", command, index));
 			return selftest_result::handled;
 		}
 		auto &vertex{m_route.design.vertices[index]};
@@ -479,7 +480,9 @@ editor_mode::selftest_result editor_mode::selftest_track(std::string const &comm
 	if (command == "vprofilezoom")
 	{
 		// the plot of the open profile from one chainage to another, the heights exaggerated as given (0: fitted)
-		double from{0.0}, to{100.0}, exaggeration{0.0};
+		double from{0.0};
+		double to{100.0};
+		double exaggeration{0.0};
 		words >> from >> to >> exaggeration;
 		m_profile.view_from = from;
 		m_profile.view_to = to;
@@ -536,7 +539,7 @@ editor_mode::selftest_result editor_mode::selftest_track(std::string const &comm
 			points[i].y = found[i] != 0 ? heights[i] : 0.0;
 		m_tape = {true, points, points.empty() ? glm::dvec3{0.0} : points.back()};
 		auto readout{tape_readout()};
-		std::replace(readout.begin(), readout.end(), '\n', '|');
+		std::ranges::replace(readout, '\n', '|');
 		WriteLog("SELFTEST tape: " + readout);
 		m_tape = {};
 		return selftest_result::handled;
@@ -591,7 +594,10 @@ editor_mode::selftest_result editor_mode::selftest_track(std::string const &comm
 		std::string issues;
 		for (auto const &issue : state.issues)
 			issues += std::string{issue.error ? " | error: " : " | "} + issue.text;
-		double low{0.0}, high{0.0}, at_low{0.0}, at_high{0.0};
+		double low{0.0};
+		double high{0.0};
+		double at_low{0.0};
+		double at_high{0.0};
 		for (auto const &sample : state.samples)
 		{
 			auto const off{sample.position.y - profile::elevation(state.line, sample.chainage)};
@@ -722,7 +728,8 @@ editor_mode::selftest_result editor_mode::selftest_track(std::string const &comm
 		if (corridor > 0.0)
 			m_infra.corridor = static_cast<float>(corridor);
 		infra_recognize();
-		std::map<std::string, int> kinds, groups;
+		std::map<std::string, int> kinds;
+		std::map<std::string, int> groups;
 		std::map<std::string, std::pair<int, std::string>> unknown;
 		for (auto const &candidate : m_infra.candidates)
 		{
@@ -755,7 +762,7 @@ editor_mode::selftest_result editor_mode::selftest_track(std::string const &comm
 		std::vector<std::pair<int, std::string>> sorted;
 		for (auto const &[name, entry] : unknown)
 			sorted.emplace_back(entry.first, name + " (e.g. " + entry.second + " off the axis)");
-		std::sort(sorted.begin(), sorted.end(), [](auto const &A, auto const &B) { return A.first > B.first; });
+		std::ranges::sort(sorted, [](auto const &A, auto const &B) { return A.first > B.first; });
 		for (std::size_t i = 0; i < sorted.size() && static_cast<int>(i) < top; ++i)
 			WriteLog(format("SELFTEST infrascan unknown %d x %s", sorted[i].first, sorted[i].second.c_str()));
 		WriteLog(format("SELFTEST infrascan: %zu files the rules don't know", sorted.size()));
@@ -767,7 +774,9 @@ editor_mode::selftest_result editor_mode::selftest_track(std::string const &comm
 			{
 				std::string kind;
 				std::string group;
-				std::vector<double> offsets, heights, turns;
+				std::vector<double> offsets;
+				std::vector<double> heights;
+				std::vector<double> turns;
 			};
 			std::map<std::string, use> uses;
 			for (auto const &candidate : m_infra.candidates)
@@ -843,7 +852,8 @@ editor_mode::selftest_result editor_mode::selftest_track(std::string const &comm
 				}
 			}
 		}
-		std::size_t joints{0}, wrong{0};
+		std::size_t joints{0};
+		std::size_t wrong{0};
 		for (std::size_t a = 0; a < ends.size(); ++a)
 			for (std::size_t b = a + 1; b < ends.size(); ++b)
 			{
@@ -964,7 +974,7 @@ editor_mode::selftest_result editor_mode::selftest_track(std::string const &comm
 			editor_track::translate(*chosen, offset);
 			editor_track::commit(moved);
 			push_track_snapshot(std::move(states), {});
-			WriteLog("SELFTEST nudgekind: " + chosen->name() + " moved with " + std::to_string(moved.size() - 1) + " joined ends");
+			WriteLog(std::format("SELFTEST nudgekind: {} moved with {} joined ends", chosen->name(), moved.size() - 1));
 		}
 		return selftest_result::handled;
 	}

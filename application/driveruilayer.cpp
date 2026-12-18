@@ -221,7 +221,7 @@ void driver_ui::update()
 	ui_layer::update();
 }
 
-void driver_ui::set_cursor(bool const Visible)
+void driver_ui::set_cursor(bool const Visible) const
 {
 
 	if (Visible)
@@ -239,8 +239,7 @@ void driver_ui::set_cursor(bool const Visible)
 // render() subclass details
 void driver_ui::render_()
 {
-	const std::string *rec_name = m_trainingcardpanel.is_recording();
-	if (rec_name && m_cameraviewpanel.set_state(true))
+	if (const std::string *rec_name = m_trainingcardpanel.is_recording(); rec_name && m_cameraviewpanel.set_state(true))
 	{
 		m_cameraviewpanel.rec_name = *rec_name;
 		m_cameraviewpanel.is_open = true;

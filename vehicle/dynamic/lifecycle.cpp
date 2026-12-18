@@ -90,18 +90,28 @@ TDynamicObject::TDynamicObject() {
     NoVoltTime = 0;
     mdModel = nullptr;
     mdKabina = nullptr;
-    smWahacze[0] = smWahacze[1] = smWahacze[2] = smWahacze[3] = nullptr;
+    smWahacze[3] = nullptr;
+    smWahacze[2] = smWahacze[3];
+    smWahacze[1] = smWahacze[2];
+    smWahacze[0] = smWahacze[1];
     fWahaczeAmp = 0;
     smBrakeMode = nullptr;
     smLoadMode = nullptr;
     mdLoad = nullptr;
     mdLowPolyInt = nullptr;
-    smBuforLewy[0] = smBuforLewy[1] = nullptr;
-    smBuforPrawy[0] = smBuforPrawy[1] = nullptr;
-    smBogie[0] = smBogie[1] = nullptr;
-	bogieRot[0] = bogieRot[1] = glm::dvec3(0, 0, 0);
+    smBuforLewy[1] = nullptr;
+    smBuforLewy[0] = smBuforLewy[1];
+    smBuforPrawy[1] = nullptr;
+    smBuforPrawy[0] = smBuforPrawy[1];
+    smBogie[1] = nullptr;
+    smBogie[0] = smBogie[1];
+	bogieRot[1] = glm::dvec3(0, 0, 0);
+	bogieRot[0] = bogieRot[1];
 	modelRot = glm::dvec3(0, 0, 0);
-    cp1 = cp2 = sp1 = sp2 = 0;
+    sp2 = 0;
+    sp1 = sp2;
+    cp2 = sp1;
+    cp1 = cp2;
     iDirection = 1; // stoi w kierunku tradycyjnym (0, gdy jest odwrócony)
     iAxleFirst = 0; // numer pierwszej osi w kierunku ruchu (przełączenie
     // następuje, gdy osie sa na
@@ -158,6 +168,8 @@ void TDynamicObject::place_on_track(TTrack *Track, double fDist, bool Reversed)
 		Axle1.Reset();
 		Axle1.Init(Track, this, iDirection ? 1 : -1);
 		Axle1.Move((iDirection ? fDist : -fDist) - fAxleDistHalf, false); // false, żeby nie generować eventów
+		break;
+	default:
 		break;
 	}
 	// put on the track anew: the axles ran over the switches on the way to their places, not the train
@@ -234,7 +246,7 @@ TDynamicObject::Init(std::string Name, // nazwa pojazdu, np. "EU07-424"
         if (ConversionError == 666)
             ErrorLog( "Bad vehicle: failed to locate definition file \"" + BaseDir + "/" + Type_Name + ".fiz" + "\"" );
         else {
-            ErrorLog( "Bad vehicle: failed to load definition from file \"" + BaseDir + "/" + Type_Name + ".fiz\" (error " + std::to_string( ConversionError ) + ")" );
+            ErrorLog(std::format("Bad vehicle: failed to load definition from file \"{}/{}.fiz\" (error {})", BaseDir, Type_Name, ConversionError));
         }
         return 0.0; // zerowa długość to brak pojazdu
     }
@@ -356,12 +368,13 @@ TDynamicObject::Init(std::string Name, // nazwa pojazdu, np. "EU07-424"
                 if (physics->brakes.config.cylinders.leverRatio[2] * physics->brakes.config.cylinders.leverRatio[1] >
                     0.01) // jesli jest nastawiacz mechaniczny PL
                 {
-                    float rnd = Random(100);
+                    float rnd = static_cast<float>( Random(100) );
                     if (rnd < 20) // losowanie 20/100         usrednienie
                     {
-                        physics->brakes.config.cylinders.leverRatio[2] = physics->brakes.config.cylinders.leverRatio[1] =
+                        physics->brakes.config.cylinders.leverRatio[1] =
                             (physics->brakes.config.cylinders.leverRatio[2] + physics->brakes.config.cylinders.leverRatio[1]) /
                             2;
+                        physics->brakes.config.cylinders.leverRatio[2] = physics->brakes.config.cylinders.leverRatio[1];
                     }
                     else if (rnd < 70) // losowanie 70/100-20/100    oslabienie
                     {
@@ -491,7 +504,7 @@ TDynamicObject::Init(std::string Name, // nazwa pojazdu, np. "EU07-424"
             {
                 auto const indexstart { 0 };
                 auto const indexend { ActPar.find_first_not_of( "1234567890", indexstart ) };
-                physics->SetMaxLoad(std::atoi( ActPar.substr( indexstart, indexend ).c_str() ));
+                physics->SetMaxLoad(static_cast<float>( std::atoi( ActPar.substr( indexstart, indexend ).c_str() ) ));
                 ActPar.erase( 0, indexend );
             }
             while( false == ActPar.empty() ) {
@@ -636,15 +649,15 @@ TDynamicObject::Init(std::string Name, // nazwa pojazdu, np. "EU07-424"
         // TODO: definition of relevant compartments in the .mmd file
         TSubModel *submodel { nullptr };
         if( ( submodel = mdLowPolyInt->GetFromName( "cab0" ) ) != nullptr ) {
-            Sections.push_back( { submodel, nullptr, 0, 0.0f } );
+            Sections.emplace_back( submodel, nullptr, 0, 0.0f );
             LowPolyIntCabs[ 0 ] = submodel;
         }
         if( ( submodel = mdLowPolyInt->GetFromName( "cab1" ) ) != nullptr ) {
-            Sections.push_back( { submodel, nullptr, 0, 0.0f } );
+            Sections.emplace_back( submodel, nullptr, 0, 0.0f );
             LowPolyIntCabs[ 1 ] = submodel;
         }
         if( ( submodel = mdLowPolyInt->GetFromName( "cab2" ) ) != nullptr ) {
-            Sections.push_back( { submodel, nullptr, 0, 0.0f } );
+            Sections.emplace_back( submodel, nullptr, 0, 0.0f );
             LowPolyIntCabs[ 2 ] = submodel;
         }
         // passenger car compartments
@@ -669,11 +682,11 @@ TDynamicObject::Init(std::string Name, // nazwa pojazdu, np. "EU07-424"
     if( mdModel ) {
         // jeśli ma w czym szukać
         for( int i = 0; i < 2; i++ ) {
-            asAnimName = std::string( "buffer_left0" ) + std::to_string( i + 1 );
+            asAnimName = std::format("buffer_left0{}", i + 1);
             smBuforLewy[ i ] = mdModel->GetFromName( asAnimName );
             if( smBuforLewy[ i ] )
                 smBuforLewy[ i ]->WillBeAnimated(); // ustawienie flagi animacji
-            asAnimName = std::string( "buffer_right0" ) + std::to_string( i + 1 );
+            asAnimName = std::format("buffer_right0{}", i + 1);
             smBuforPrawy[ i ] = mdModel->GetFromName( asAnimName );
             if( smBuforPrawy[ i ] )
                 smBuforPrawy[ i ]->WillBeAnimated();
@@ -700,10 +713,10 @@ TDynamicObject::Init(std::string Name, // nazwa pojazdu, np. "EU07-424"
     initial_track_name = ( MyTrack != nullptr ? MyTrack->name() : std::string{} );
     iNumAxles = 2;
     // McZapkie-090402: odleglosc miedzy czopami skretu lub osiami
-    fAxleDist = safe_clamp(
+    fAxleDist = static_cast<float>( safe_clamp(
             std::max( physics->BDist(), physics->ADist() ),
             0.2, //żeby się dało wektory policzyć
-            physics->Dim.L - 0.2 ); // nie mogą być za daleko bo będzie "walenie w mur"
+            physics->Dim.L - 0.2 ) ); // nie mogą być za daleko bo będzie "walenie w mur"
     double fAxleDistHalf = fAxleDist * 0.5;
     // przesuwanie pojazdu tak, aby jego początek był we wskazanym miejcu
     fDist -= 0.5 * physics->Dim.L; // dodajemy pół długości pojazdu, bo ustawiamy jego środek (zliczanie na minus)
@@ -785,11 +798,11 @@ TDynamicObject::init_sections( TModel3d const *Model, std::string const &Namepre
             if( Overrideselfillum ) {
                 sectionsubmodel->SetSelfIllum( 2.0f, true, false );
             }
-            Sections.push_back( {
+            Sections.emplace_back(
                 sectionsubmodel,
                 nullptr, // pointers to load sections are generated afterwards
                 0,
-                0.0f } );
+                0.0f );
             ++sectioncount;
         }
         ++sectionindex;

@@ -324,7 +324,7 @@ void editor_mode::work_area_tools(std::vector<tool_button> &Buttons)
 		auto const vehicle{m_track_tab == track_tab::lineside && m_vehicle.tab().open};
 		auto const add = [&](track_tab const Tab, bool const Group) {
 			auto const &modes{track_modes()};
-			auto const found{std::find_if(modes.begin(), modes.end(), [&](track_mode const &Mode) { return Mode.tab == Tab; })};
+			auto const found{std::ranges::find_if(modes, [&](track_mode const &Mode) { return Mode.tab == Tab; })};
 			if (found == modes.end())
 				return;
 			// a tool chosen again gives way to the select one
@@ -401,8 +401,8 @@ void editor_mode::work_area_tools(std::vector<tool_button> &Buttons)
 		if (tool.tool == 2)
 		{
 			// what the place tool puts
-			char const *const kinds[] = {STR_C("Level crossing"), STR_C("Spawn point"), STR_C("Removal point"), STR_C("Pedestrian crossing")};
-			char const *const descriptions[] = {STR_C("LMB where a road crosses a track puts a level crossing there."),
+			std::array const kinds = {STR_C("Level crossing"), STR_C("Spawn point"), STR_C("Removal point"), STR_C("Pedestrian crossing")};
+			std::array const descriptions = {STR_C("LMB where a road crosses a track puts a level crossing there."),
 			                                    STR_C("LMB on a road puts a point where the road vehicles appear and drive into the scenery."),
 			                                    STR_C("LMB on a road puts a point where the road vehicles leave the scenery and are taken off it."),
 			                                    STR_C("LMB on a road puts a pedestrian crossing across it.")};
@@ -781,8 +781,7 @@ void editor_mode::render_capsule_tools()
 	for (std::size_t index = 0; index < buttons.size(); ++index)
 	{
 		auto const &button{buttons[index]};
-		auto const gap{button.group ? 12.0f * s : 2.0f * s};
-		if (index > 0 && ImGui::GetItemRectMax().x + gap + capsule_button_width(button, height) <= rowend)
+		if (auto const gap{button.group ? 12.0f * s : 2.0f * s}; index > 0 && ImGui::GetItemRectMax().x + gap + capsule_button_width(button, height) <= rowend)
 			ImGui::SameLine(0.0f, gap);
 		// a tool of a family of its own (the kinds of track, the roads) keeps the colour it has in the flat toolbar
 		if (capsule_button(button, static_cast<int>(index), button.accent != 0 ? button.accent : accent) && button.enabled && button.action)
@@ -836,10 +835,10 @@ void editor_mode::render_viewport_gizmo()
 	};
 	std::vector<tool_button> buttons;
 	if (tracks)
-		buttons.push_back({icon::no_gizmo, STR_C("No gizmo"), nullptr, STR_C("The gizmo hidden: a track is changed by dragging its ends, and won't move nor bend by chance; its control vectors come out with the gizmo"), false == on, [this]() { m_track_gizmo_on = false; }});
-	buttons.push_back({icon::translate, STR_C("Translate"), editor_commands::key_text(editor_commands::command::gizmo_translate), tooltip, on && m_gizmo_op == gizmo_operation::translate, [choose]() { choose(gizmo_operation::translate); }, tracks});
-	buttons.push_back({icon::rotate, STR_C("Rotate"), editor_commands::key_text(editor_commands::command::gizmo_rotate), tooltip, on && m_gizmo_op == gizmo_operation::rotate, [choose]() { choose(gizmo_operation::rotate); }});
-	buttons.push_back({icon::scale, STR_C("Scale"), editor_commands::key_text(editor_commands::command::gizmo_scale), tooltip, on && m_gizmo_op == gizmo_operation::scale, [choose]() { choose(gizmo_operation::scale); }});
+		buttons.emplace_back(icon::no_gizmo, STR_C("No gizmo"), nullptr, STR_C("The gizmo hidden: a track is changed by dragging its ends, and won't move nor bend by chance; its control vectors come out with the gizmo"), false == on, [this]() { m_track_gizmo_on = false; });
+	buttons.emplace_back(icon::translate, STR_C("Translate"), editor_commands::key_text(editor_commands::command::gizmo_translate), tooltip, on && m_gizmo_op == gizmo_operation::translate, [choose]() { choose(gizmo_operation::translate); }, tracks);
+	buttons.emplace_back(icon::rotate, STR_C("Rotate"), editor_commands::key_text(editor_commands::command::gizmo_rotate), tooltip, on && m_gizmo_op == gizmo_operation::rotate, [choose]() { choose(gizmo_operation::rotate); });
+	buttons.emplace_back(icon::scale, STR_C("Scale"), editor_commands::key_text(editor_commands::command::gizmo_scale), tooltip, on && m_gizmo_op == gizmo_operation::scale, [choose]() { choose(gizmo_operation::scale); });
 	// the gizmo always scales along the axes of the model
 	buttons.push_back({icon::local_space, STR_C("Local space"), editor_commands::key_text(editor_commands::command::gizmo_local), STR_C("The handles along the axes of the selected model instead of the axes of the world"), on && (m_gizmo_local || m_gizmo_op == gizmo_operation::scale),
 	                   [this]() { m_gizmo_local = !m_gizmo_local; }, true, on && m_gizmo_op != gizmo_operation::scale});
@@ -852,8 +851,7 @@ void editor_mode::render_viewport_gizmo()
 	float width{0.0f};
 	for (auto const &button : buttons)
 		width += side + (&button == &buttons.front() ? 0.0f : button.group ? groupgap : gap);
-	ImVec2 const origin{std::round((editor_ui::view_min().x + editor_ui::view_max().x - width) * 0.5f), editor_ui::view_min().y + margin};
-	if (begin_overlay("##viewportgizmo", ImVec2(origin.x - pad, origin.y - pad), ImVec2(width + 2.0f * pad, side + 2.0f * pad)))
+	if (ImVec2 const origin{std::round((editor_ui::view_min().x + editor_ui::view_max().x - width) * 0.5f), editor_ui::view_min().y + margin}; begin_overlay("##viewportgizmo", ImVec2(origin.x - pad, origin.y - pad), ImVec2(width + 2.0f * pad, side + 2.0f * pad)))
 	{
 		ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(origin.x - pad, origin.y - pad), ImVec2(origin.x + width + pad, origin.y + side + pad), IM_COL32(16, 18, 21, 140), 6.0f * scale());
 		auto x{origin.x};
@@ -905,9 +903,9 @@ void editor_mode::render_view_axes()
 			ends[axis * 2 + 1] = {axis, false, -seen};
 		}
 		// the farther ones first, the nearer ones over them
-		std::sort(ends.begin(), ends.end(), [](end const &Left, end const &Right) { return Left.seen.z < Right.seen.z; });
-		ImU32 const colors[]{IM_COL32(230, 70, 80, 255), IM_COL32(130, 200, 40, 255), IM_COL32(60, 135, 235, 255)};
-		char const *const names[]{"X", "Y", "Z"};
+		std::ranges::sort(ends, [](end const &Left, end const &Right) { return Left.seen.z < Right.seen.z; });
+		std::array const colors{IM_COL32(230, 70, 80, 255), IM_COL32(130, 200, 40, 255), IM_COL32(60, 135, 235, 255)};
+		std::array const names{"X", "Y", "Z"};
 		auto const reach{radius - 10.0f * s};
 		auto const mouse{ImGui::GetIO().MousePos};
 		end const *pointed{nullptr};
@@ -979,7 +977,7 @@ void editor_mode::look_along_axis(int const Axis, bool const Positive)
 	// from the side of the axis the camera's on, towards the other one; the yaw as the camera works it out of where it looks
 	glm::dvec3 where{0.0};
 	where[Axis] = Positive ? -1.0 : 1.0;
-	Camera.Angle.y = std::atan2(-where.x, -where.z);
+	Camera.Angle.y = static_cast<float>(std::atan2(-where.x, -where.z));
 	Camera.Angle.x = 0.0;
 	Camera.Angle.z = 0.0;
 }

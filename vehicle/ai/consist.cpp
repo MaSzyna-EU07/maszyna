@@ -54,10 +54,7 @@ void TController::Activation()
     iDirection = iDirectionOrder; // kierunek (względem sprzęgów pojazdu z AI) właśnie został ustalony (zmieniony)
     if (iDirection)
     { // jeśli jest ustalony kierunek
-        auto *initialvehicle { pVehicle };
-/*
-        auto const initiallocalbrakelevel { occupied->LocalBrakePosA };
-*/
+        auto const *initialvehicle { pVehicle };
         auto const initialspringbrakestate { occupied->brakes.spring.activate };
         // switch off tempomat
         SpeedCntrl( 0.0 );
@@ -121,12 +118,6 @@ void TController::Activation()
         occupied->CabActivisation(); // uruchomienie kabin w członach
         DirectionForward(true); // nawrotnik do przodu
         occupied->SpringBrakeActivate( initialspringbrakestate );
-/*
-        // NOTE: this won't restore local brake if the vehicle has integrated local brake control
-        // TBD, TODO: fix or let the ai activate the brake again as part of its standard logic?
-        if (initiallocalbrakelevel > 0.0) // hamowanie tylko jeśli był wcześniej zahamowany (bo możliwe, że jedzie!)
-            occupied->LocalBrakePosA = initiallocalbrakelevel; // zahamuj jak wcześniej
-*/
         if( pVehicle != initialvehicle ) {
             auto *train { simulation::Trains.find( initialvehicle->name() ) };
             if( train ) {
@@ -217,7 +208,7 @@ void TController::AutoRewident()
     if( OrderCurrentGet() & ( DriverOrder::obeyTrain | DriverOrder::bank ) ) {
         // 4. Przeliczanie siły hamowania
         double const velstep = occupied->Vmax() * 0.5 / BrakeAccTableSize;
-        auto *d = pVehicles[0]; // pojazd na czele składu
+        auto const *d = pVehicles[0]; // pojazd na czele składu
 	    while (d) {
             // a vehicle with its brake cut out (by the inspector above or for a reason of its own) adds its mass only;
             // the inspector of the earlier releases counted its brake in
@@ -313,7 +304,8 @@ bool TController::CheckVehicles(DriverOrders user)
     auto *const frontvehicle { p }; // stays the consist head for the rest of this check
     pVehicles[VehicleEnd::front] = frontvehicle;
     // liczenie pojazdów w składzie i ustalenie parametrów
-    auto dir = d = 1 - d; // a dalej będziemy zliczać od czoła do tyłu
+    d = 1 - d;
+    auto dir = d; // a dalej będziemy zliczać od czoła do tyłu
     fLength = 0.0; // długość składu do badania wyjechania za ograniczenie
     fMass = 0.0; // całkowita masa do liczenia stycznej składowej grawitacji
     fVelMax = -1; // ustalenie prędkości dla składu
@@ -507,8 +499,9 @@ void TController::DirectionInitial()
     occupied->CabActivisationAuto(); // załączenie rozrządu (wirtualne kabiny)
     if (occupied->Vel > EU07_AI_NOMOVEMENT)
     { // jeśli na starcie jedzie
-        iDirection = iDirectionOrder =
+        iDirectionOrder =
             occupied->V() > 0 ? 1 : -1; // początkowa prędkość wymusza kierunek jazdy
+        iDirection = iDirectionOrder;
         DirectionForward(occupied->V() * occupied->CabActive >= 0.0); // a dalej ustawienie nawrotnika
     }
     CheckVehicles(); // sprawdzenie świateł oraz skrajnych pojazdów do skanowania
@@ -530,11 +523,13 @@ int TController::OrderDirectionChange(int newdir, physics::Vehicle *Vehicle)
     { // jeśli prawie stoi, można zmienić kierunek, musi być wykonane dwukrotnie, bo za pierwszym razem daje na zero
         switch (newdir * Vehicle->CabActive)
         { // DirectionBackward() i DirectionForward() to zmiany względem kabiny
-        case -1: // if (!Vehicle->DirectionBackward()) testd=0; break;
+        case -1:
             DirectionForward(false);
             break;
-        case 1: // if (!Vehicle->DirectionForward()) testd=0; break;
+        case 1:
             DirectionForward(true);
+            break;
+        default:
             break;
         }
         if (testd == 0)
@@ -547,7 +542,6 @@ int TController::OrderDirectionChange(int newdir, physics::Vehicle *Vehicle)
     if (Vehicle->DirActive == testd * Vehicle->CabActive)
         VelforDriver = -1; // można jechać, bo kierunek jest zgodny z żądanym
     if (is_emu() && Vehicle->DirActive > 0)
-		// if () //tylko jeśli jazda pociągowa (tego nie wiemy w momencie odpalania silnika)
 		Vehicle->DirectionForward();
 	// Ra: z przekazaniem do silnikowego
     return (int)VelforDriver; // zwraca prędkość mechanika
@@ -672,6 +666,8 @@ void
 TController::determine_consist_state() {
     // ABu-160305 testowanie gotowości do jazdy
     // Ra: przeniesione z DynObj, skład użytkownika też jest testowany, żeby mu przekazać, że ma odhamować
+    using enum VehicleSide;
+    using enum start_t;
 
 	if (occupied->CabActive == 0 && occupied->lowVoltage.Is24vAvailable())
 	{
@@ -683,7 +679,7 @@ TController::determine_consist_state() {
 		cue_action( driver_hint::cabdeactivation );
 	}
 
-	int index = double(BrakeAccTableSize) * (occupied->Vel / occupied->Vmax());
+	int index = static_cast<int>( double(BrakeAccTableSize) * (occupied->Vel / occupied->Vmax()) );
 	index = std::min(BrakeAccTableSize, std::max(1, index));
 	fBrake_a0[0] = fBrake_a0[index];
 	fBrake_a1[0] = fBrake_a1[index];
@@ -699,9 +695,12 @@ TController::determine_consist_state() {
 	                                                                                                       occupied->brakePipe.Pressure() < std::max(3.9, occupied->brakes.actualPressure.PipePressureVal) + 0.1;
     fAccGravity = 0.0; // przyspieszenie wynikające z pochylenia
     IsAnyCouplerStretched = false;
-    IsAnyDoorOnlyOpen[ VehicleSide::right ] = IsAnyDoorOnlyOpen[ VehicleSide::left ] = false;
-	IsAnyDoorOpen[ VehicleSide::right ] = IsAnyDoorOpen[ VehicleSide::left ] = false;
-    IsAnyDoorPermitActive[ VehicleSide::right ] = IsAnyDoorPermitActive[ VehicleSide::left ] = false;
+    IsAnyDoorOnlyOpen[ left ] = false;
+    IsAnyDoorOnlyOpen[ right ] = IsAnyDoorOnlyOpen[ left ];
+	IsAnyDoorOpen[ left ] = false;
+	IsAnyDoorOpen[ right ] = IsAnyDoorOpen[ left ];
+    IsAnyDoorPermitActive[ left ] = false;
+    IsAnyDoorPermitActive[ right ] = IsAnyDoorPermitActive[ left ];
     auto doorclosure { door_closure_t::none };
     ConsistShade = 0.0;
     auto *p { pVehicles[ VehicleEnd::front ] }; // pojazd na czole składu
@@ -776,16 +775,16 @@ TController::determine_consist_state() {
             auto const &rightdoor { vehicle->Doors.instances[ ( switchsides ? VehicleSide::left : VehicleSide::right ) ] };
             auto const &leftdoor { vehicle->Doors.instances[ ( switchsides ? VehicleSide::right : VehicleSide::left ) ] };
             if( vehicle->Doors.close_control != control_t::autonomous ) {
-                IsAnyDoorOpen[ VehicleSide::right ] |= false == rightdoor.is_closed;
-                IsAnyDoorOpen[ VehicleSide::left  ] |= false == leftdoor.is_closed;
+                IsAnyDoorOpen[ right ] |= false == rightdoor.is_closed;
+                IsAnyDoorOpen[ left  ] |= false == leftdoor.is_closed;
             }
 			if (vehicle->Doors.close_control != control_t::autonomous) {
-				IsAnyDoorOnlyOpen[ VehicleSide::right ] |= false == rightdoor.is_door_closed;
-				IsAnyDoorOnlyOpen[ VehicleSide::left  ] |= false == leftdoor.is_door_closed;
+				IsAnyDoorOnlyOpen[ right ] |= false == rightdoor.is_door_closed;
+				IsAnyDoorOnlyOpen[ left  ] |= false == leftdoor.is_door_closed;
 			}
             if( vehicle->Doors.permit_needed ) {
-                IsAnyDoorPermitActive[ VehicleSide::right ] |= rightdoor.open_permit;
-                IsAnyDoorPermitActive[ VehicleSide::left  ] |= leftdoor.open_permit;
+                IsAnyDoorPermitActive[ right ] |= rightdoor.open_permit;
+                IsAnyDoorPermitActive[ left  ] |= leftdoor.open_permit;
             }
             doorclosure = std::max( doorclosure, vehicle->door_closure() );
         }
@@ -838,7 +837,7 @@ TController::determine_consist_state() {
         auto absaccs { fAccGravity }; // Ra 2014-03: jesli skład stoi, to działa na niego składowa styczna grawitacji
         if( occupied->Vel > EU07_AI_NOMOVEMENT ) {
             absaccs = 0;
-            auto *d = pVehicles[ VehicleEnd::front ]; // pojazd na czele składu
+            auto const *d = pVehicles[ VehicleEnd::front ]; // pojazd na czele składu
             while( d ) {
                 absaccs += d->physics->TotalMass() * d->physics->AccS() * ( d->DirectionGet() == iDirection ? 1 : -1 );
                 d = d->Next(); // kolejny pojazd, podłączony od tyłu (licząc od czoła)

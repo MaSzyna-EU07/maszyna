@@ -314,7 +314,7 @@ material_handle terrain_materials::make(material_handle const Reuse, std::vector
 void terrain_materials::write_table(slot const &Slot)
 {
 	// what the layers are: index in the arrays, repeat, which maps they have, reflection
-	std::vector<float> table(max_layers * 2 * 4, 0.f);
+	std::vector table(max_layers * 2 * 4, 0.f);
 	for (std::size_t i = 0; i < Slot.count; ++i)
 	{
 		auto const &layer{m_layers[Slot.layers[i]]};

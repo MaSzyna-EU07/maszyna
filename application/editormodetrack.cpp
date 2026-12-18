@@ -48,6 +48,7 @@ http:
 #include <iterator>
 #include <set>
 #include <string_view>
+#include <array>
 
 #include "application/editormodetrackshared.h"
 
@@ -217,7 +218,7 @@ void editor_mode::select_track(scene::basic_node *Node)
 			m_track_mode_notice = format(STR_C("Switches aren't a part of a line: %s edits the switch, Esc goes back to Select"), editor_commands::key_text(editor_commands::command::tracks_switch));
 		break;
 	case track_tab::route:
-		if (std::find(m_route.chain.tracks.begin(), m_route.chain.tracks.end(), track) != m_route.chain.tracks.end())
+		if (std::ranges::find(m_route.chain.tracks, track) != m_route.chain.tracks.end())
 			break;
 		if (track->eType != tt_Normal || false == editor_track::is_supported(*track))
 			m_track_mode_notice = format(STR_C("Switches aren't a part of a line: %s edits the switch, Esc goes back to Select"), editor_commands::key_text(editor_commands::command::tracks_switch));
@@ -231,7 +232,7 @@ void editor_mode::select_track(scene::basic_node *Node)
 
 editor_track::point_ref editor_mode::track_handle_hit() const
 {
-	auto *track = selected_track();
+	auto const *track = selected_track();
 	// the tracks of a set are moved by its gizmo, not by the points of one of them
 	if (track == nullptr || false == editor_track::is_supported(*track) || m_track_tab != track_tab::path || (m_track_set.size() >= 2 && in_track_set(track)))
 		return {};
@@ -365,14 +366,14 @@ void editor_mode::push_track_snapshot(std::vector<std::pair<TTrack *, editor_tra
 	// then reviving the ones taken out would bring it back
 	for (auto made{Created.begin()}; made != Created.end();)
 	{
-		auto const gone{std::find(Removed.begin(), Removed.end(), *made)};
+		auto const gone{std::ranges::find(Removed, *made)};
 		if (gone == Removed.end())
 		{
 			++made;
 			continue;
 		}
 		Removed.erase(gone);
-		States.erase(std::remove_if(States.begin(), States.end(), [&](auto const &Entry) { return Entry.first == *made; }), States.end());
+		std::erase_if(States, [&](auto const &Entry) { return Entry.first == *made; });
 		made = Created.erase(made);
 	}
 	if (States.empty() && Created.empty() && Removed.empty())
@@ -450,7 +451,7 @@ void editor_mode::restore_trackpoints(EditorSnapshot &Snapshot, bool const Undo)
 	m_atp.AfterHistory();
 }
 
-void editor_mode::restore_kilometrage(EditorSnapshot &Snapshot)
+void editor_mode::restore_kilometrage(EditorSnapshot &Snapshot) const
 {
 	if (false == Snapshot.kilometrage.has_value())
 		return;
@@ -650,7 +651,7 @@ void editor_mode::show_track_tab(track_tab const Wanted)
 			m_track_mode_notice = STR_C("Switches aren't a part of a line: LMB on a plain path");
 		break;
 	case track_tab::route:
-		if (track != nullptr && std::find(m_route.chain.tracks.begin(), m_route.chain.tracks.end(), track) == m_route.chain.tracks.end())
+		if (track != nullptr && std::ranges::find(m_route.chain.tracks, track) == m_route.chain.tracks.end())
 		{
 			if (track->eType != tt_Normal || false == editor_track::is_supported(*track))
 				m_track_mode_notice = STR_C("Switches aren't a part of a line: LMB on a plain path");
@@ -689,7 +690,7 @@ void editor_mode::arm_switch()
 	tool.armed = tool.templates.empty() ? -1 : std::clamp(tool.last, 0, static_cast<int>(tool.templates.size()) - 1);
 	if (tool.armed >= 0 && tool.templates[tool.armed].double_slip)
 	{
-		auto const ordinary{std::find_if(tool.templates.begin(), tool.templates.end(), [](editor_track::switch_template const &Template) { return false == Template.double_slip; })};
+		auto const ordinary{std::ranges::find_if(tool.templates, [](editor_track::switch_template const &Template) { return false == Template.double_slip; })};
 		tool.armed = ordinary != tool.templates.end() ? static_cast<int>(ordinary - tool.templates.begin()) : -1;
 	}
 }
@@ -855,7 +856,7 @@ void editor_mode::render_track_inspector()
 
 void editor_mode::render_track_tool_options()
 {
-	auto *track{selected_track()};
+	auto const *track{selected_track()};
 	// the tools themselves are in the toolbar
 	if (m_track_tab != track_tab::catenary)
 	{
@@ -979,7 +980,7 @@ void editor_mode::render_track_selection()
 		item_tooltip("Deletes the selected tracks (Del); Ctrl+Z brings them back");
 		return;
 	}
-	auto *track{tracks.front()};
+	auto const *track{tracks.front()};
 	if (false == sheet)
 	{
 		ImGui::TextUnformatted(name_of(*track).c_str());
@@ -994,7 +995,7 @@ void editor_mode::render_track_guide()
 	// a card of the tool in use: what it is for, and how the mouse and the keys drive it, drawn
 	auto const &modes{track_modes()};
 	auto const tab{false == m_track_window_open ? track_tab::path : m_track_tab == track_tab::route ? track_tab::straights : m_track_tab};
-	auto const found{std::find_if(modes.begin(), modes.end(), [&](track_mode const &Mode) { return Mode.tab == tab; })};
+	auto const found{std::ranges::find_if(modes, [&](track_mode const &Mode) { return Mode.tab == tab; })};
 	auto const family{found != modes.end() ? found->family : 0};
 	auto const accent{family_colour(family)};
 	auto const font{ImGui::GetFontSize()};
@@ -1168,7 +1169,7 @@ void editor_mode::render_track_name(TTrack &Track)
 		if (edit.uses.cells > 0 || edit.uses.includes > 0)
 			notes.push_back(format(STR_C("The new name goes to %d memory cell(s) and %d include(s), the drives of a switch among them"), edit.uses.cells, edit.uses.includes));
 		if (warned)
-			notes.push_back(STR_C("The events listed below work until the scenery is loaded again; then they need the new name in their files"));
+			notes.emplace_back(STR_C("The events listed below work until the scenery is loaded again; then they need the new name in their files"));
 		if (false == notes.empty() && ImGui::IsItemHovered())
 			ImGui::SetTooltip("%s", lines_of(notes).c_str());
 		else if (notes.empty())
@@ -1263,7 +1264,9 @@ void editor_mode::render_turnout_ui()
 		std::vector<TTrack *> switches{track};
 		if (set.has_value())
 			switches.push_back(set->second);
-		double far_along{0.0}, low_across{0.0}, high_across{0.0};
+		double far_along{0.0};
+		double low_across{0.0};
+		double high_across{0.0};
 		for (auto *each : switches)
 			for (auto const &path : each->m_paths)
 			{
@@ -1481,7 +1484,9 @@ void editor_mode::render_turnout_ui()
 	}
 	if (flips)
 		item_tooltip("Mirrors the switch: the diverging track goes to the other side");
-	double low{0.0}, high{0.0}, reach{length};
+	double low{0.0};
+	double high{0.0};
+	double reach{length};
 	auto const slides{switch_slides(*track) && (set.has_value() ? switch_slides(*set->second) && double_room(*set, low, high, reach, m_switch.status) : switch_room(*track, low, high, m_switch.status))};
 	ImGui::PushID("turnout");
 	if (ImGui::TreeNode(STR_C("More settings")))
@@ -1817,7 +1822,7 @@ void editor_mode::render_path_ui()
 
 // the designs kept for the lines the tracks deleted lay along cut down to the tracks left, in the same step of the undo history: what
 // the status tells of it
-std::string editor_mode::designs_trimmed(std::vector<TTrack *> const &Removed)
+std::string editor_mode::designs_trimmed(std::vector<TTrack *> const &Removed) const
 {
 	auto const cut{alignment_store::trim(Removed)};
 	return cut > 0 ? std::string{STR_P("The design kept for the line is cut down to the tracks left along it", "The designs kept for the lines are cut down to the tracks left along them", static_cast<long long>(cut))} : std::string{};
@@ -1831,7 +1836,7 @@ void editor_mode::throw_switch(TTrack &Switch)
 	// the blades and the route the paths make; the simulation starts with the switches set to the main track
 	auto const state{1 - (Switch.SwitchExtension->CurrentIndex & 1)};
 	Switch.Switch(state);
-	if (std::find(m_thrown_switches.begin(), m_thrown_switches.end(), &Switch) == m_thrown_switches.end())
+	if (std::ranges::find(m_thrown_switches, &Switch) == m_thrown_switches.end())
 		m_thrown_switches.push_back(&Switch);
 	ui()->set_status(format(state ? STR_C("Switch %s set to the diverging track, %s throws it back") : STR_C("Switch %s set to the main track, %s throws it over"), Switch.name().c_str(), editor_commands::key_text(editor_commands::command::tracks_throw_switch)), false);
 }
@@ -1919,7 +1924,7 @@ void editor_mode::delete_selected_track()
 			// kept in the scenery as a crossing
 			std::string base;
 			for (int i = 1; base.empty() || switch_store::has(base); ++i)
-				base = "editor_skrz" + std::to_string(i);
+				base = std::format("editor_skrz{}", i);
 			record_slip(created, "crossing", "Skrz", 0.0, slip->record.ratio > 0.0 ? std::atan(1.0 / slip->record.ratio) : 0.0, base);
 			ui()->set_status(STR_C("The slip is replaced by its two tracks crossing, Shift+Del removes all of it"), false);
 		}
@@ -1992,14 +1997,14 @@ std::vector<editor_mode::key_hint> editor_mode::track_key_hints(bool const All) 
 			if (m_lay.mouse_snap.track != nullptr && m_lay.start.track != nullptr)
 				hints.insert(hints.end(), {{"Ctrl+wheel", "radius"}, {"Shift+wheel", "another shape"}});
 			else if (m_lay.mouse_snap.track != nullptr && curve)
-				hints.push_back({"Ctrl+wheel", "radius"});
+				hints.emplace_back("Ctrl+wheel", "radius");
 			hints.insert(hints.end(), {{"Alt", "the direction in steps of 15 degrees, or 1:9, 1:6.6... to a straight track"}, {"Enter", "stop laying"},
 			                           {"Backspace", "take back the point"}, {"Esc", "stop laying"}});
 		}
 	}
 	else if (false == m_straights.detour.empty())
 	{
-		char const *const steps[] = {"leave the axis", "shifted", "start back", "back on the axis"};
+		std::array const steps = {"leave the axis", "shifted", "start back", "back on the axis"};
 		auto const step{std::min<std::size_t>(m_straights.detour.size(), 3)};
 		hints = {{m_straights.tool == 2 ? "LMB" : "Shift+click", format(STR_C("point %zu of 4: %s"), step + 1, STR_C(steps[step]))}, {"Esc", "cancel"}};
 	}
@@ -2009,7 +2014,7 @@ std::vector<editor_mode::key_hint> editor_mode::track_key_hints(bool const All) 
 		if (editor_track::snap_target target; extend_snap(target))
 			hints.insert(hints.end(), {{"Ctrl+wheel", "radius"}, {"Shift+wheel", "another shape"}});
 		else if (m_track_layout != track_layout::straight)
-			hints.push_back({"Ctrl+wheel", "radius"});
+			hints.emplace_back("Ctrl+wheel", "radius");
 		hints.insert(hints.end(), {{"Release", "build"}, {"Esc", "cancel"}});
 	}
 	else if (m_switch.placing && m_switch.free)
@@ -2038,7 +2043,7 @@ std::vector<editor_mode::key_hint> editor_mode::track_key_hints(bool const All) 
 		case switch_kind::crossing:
 			hints = {{"Press+drag at a crossing", "of two straights"}, {"Press+drag on a straight", "with nothing crossing it: the slip with its crossing track, which goes through the quarter of the cursor"}};
 			if (current_switch_kind() == switch_kind::slip)
-				hints.push_back({"Press+drag on a curve", "the slip bent into it, in a side track only (11.4 pkt 4b)"});
+				hints.emplace_back("Press+drag on a curve", "the slip bent into it, in a side track only (11.4 pkt 4b)");
 			break;
 		default:
 			hints = {{"Press+drag on a track", "a switch on it: along its direction, sideways its side"}, {"Press+drag from a free end", "a switch going on from the end of a track"}, {"LMB on a track", "selects it"}};
@@ -2046,8 +2051,8 @@ std::vector<editor_mode::key_hint> editor_mode::track_key_hints(bool const All) 
 		}
 		if (selected != nullptr)
 		{
-			hints.push_back({"Gizmo", "move the selected switch"});
-			hints.push_back({"Del", "remove the switch, its main track stays"});
+			hints.emplace_back("Gizmo", "move the selected switch");
+			hints.emplace_back("Del", "remove the switch, its main track stays");
 			gizmo = true;
 		}
 	}
@@ -2080,7 +2085,7 @@ std::vector<editor_mode::key_hint> editor_mode::track_key_hints(bool const All) 
 		else
 			hints = {{"Pick in the panel", "a signal from the list, then LMB beside a track"}, {"Drag a signal", "moves it along the track"}, {"LMB on a signal", "selects it"}};
 		if (m_signal.selected != 0 && m_signal.selected == m_instance)
-			hints.push_back({"Del", "removes the selected signal with its event"});
+			hints.emplace_back("Del", "removes the selected signal with its event");
 	}
 	else if (m_track_window_open && m_track_tab == track_tab::turntable && m_turntable.placing)
 		hints = {{"Drag", "turns the bridge"}, {"Release", "places the turntable"}, {"Esc", "cancel"}};
@@ -2165,7 +2170,7 @@ std::vector<editor_mode::key_hint> editor_mode::track_key_hints(bool const All) 
 	if (gizmo && false == m_track_gizmo_on)
 	{
 		auto const named = [](char const *Key) { return [Key](key_hint const &Hint) { return std::string_view{Hint.key} == Key; }; };
-		auto const handles{std::find_if(hints.begin(), hints.end(), named("Gizmo"))};
+		auto const handles{std::ranges::find_if(hints, named("Gizmo"))};
 		if (auto const keys{std::find_if(hints.begin(), hints.end(), named(gizmo_keys()))}; keys != hints.end())
 		{
 			keys->action = "bring out the gizmo: move, turn, lengthen, bend by the control vectors";
@@ -2184,14 +2189,14 @@ std::vector<editor_mode::key_hint> editor_mode::track_key_hints(bool const All) 
 	if (All)
 	{
 		if (gizmo && m_gizmo_snap > 0.0f)
-			hints.push_back({"Ctrl", format(STR_C("gizmo snaps by %.2f m"), m_gizmo_snap)});
-		hints.push_back({editor_commands::key_text(editor_commands::command::tracks_split), "split the path under the cursor, a break of the grade at the height of the ground"});
-		hints.push_back({editor_commands::key_text(editor_commands::command::top_view), "top view"});
-		hints.push_back({"Esc", "back to Select"});
-		hints.push_back({"Hold the wheel", "pans the view"});
-		hints.push_back({"Ctrl+Z", "undo"});
-		hints.push_back({"Ctrl+Y", "redo"});
-		hints.push_back({track_tool_keys(), "tools: lay, switch, plan, parallel, turntable, signals, kilometrage, posts, profile, speed, joints"});
+			hints.emplace_back("Ctrl", format(STR_C("gizmo snaps by %.2f m"), m_gizmo_snap));
+		hints.emplace_back(editor_commands::key_text(editor_commands::command::tracks_split), "split the path under the cursor, a break of the grade at the height of the ground");
+		hints.emplace_back(editor_commands::key_text(editor_commands::command::top_view), "top view");
+		hints.emplace_back("Esc", "back to Select");
+		hints.emplace_back("Hold the wheel", "pans the view");
+		hints.emplace_back("Ctrl+Z", "undo");
+		hints.emplace_back("Ctrl+Y", "redo");
+		hints.emplace_back(track_tool_keys(), "tools: lay, switch, plan, parallel, turntable, signals, kilometrage, posts, profile, speed, joints");
 	}
 	for (auto &hint : hints)
 	{
@@ -2430,7 +2435,7 @@ std::string editor_mode::track_shaping(bool const Joined) const
 {
 	if (false == Joined)
 	{
-		char const *const names[]{"Arc, then straight", "Straight, then arc", "Arc through the cursor", "Straight"};
+		std::array const names{"Arc, then straight", "Straight, then arc", "Arc through the cursor", "Straight"};
 		auto text{std::string{STR_C(names[static_cast<int>(m_track_layout)])}};
 		if (m_track_layout == track_layout::arc_straight || m_track_layout == track_layout::straight_arc)
 			text += format("   R %.0f m", m_lay.radius);
@@ -2439,7 +2444,7 @@ std::string editor_mode::track_shaping(bool const Joined) const
 		       STR(", Ctrl+Shift+wheel: speed");
 	}
 	auto const &join{m_join_last};
-	char const *const kinds[]{"", "straight", "arc", "curve", "reverse curve", "free curve"};
+	std::array const kinds{"", "straight", "arc", "curve", "reverse curve", "free curve"};
 	std::string text{STR_C(kinds[static_cast<int>(join.kind)])};
 	if (join.radius > 0.0)
 		text += format("   R %.0f m", join.radius) + (m_join_radius > 0.0 ? std::string{} : std::string{" "} + STR("(auto)"));
@@ -2459,7 +2464,7 @@ void editor_mode::draw_empty_scenery_hint()
 	if (m_terrain_open || (m_track_tab != track_tab::path && m_track_tab != track_tab::lay) || (m_lay.active && false == m_lay.points.empty()) || m_first_steps_open || ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel))
 		return;
 	auto const &paths{simulation::Paths.sequence()};
-	if (std::any_of(paths.begin(), paths.end(), [](TTrack const *Track) { return Track != nullptr && false == Track->m_editorremoved; }))
+	if (std::ranges::any_of(paths, [](TTrack const *Track) { return Track != nullptr && false == Track->m_editorremoved; }))
 		return;
 	// a scenery of models alone, such as one put up to look at a model, isn't one to lay tracks in
 	if (std::ranges::any_of(simulation::Instances.sequence(), [](TAnimModel const *Instance) { return Instance != nullptr; }))
@@ -2555,7 +2560,7 @@ void editor_mode::draw_track_hints()
 	auto x{left};
 	auto const &modes{track_modes()};
 	auto const tab{false == m_track_window_open ? track_tab::path : m_track_tab == track_tab::route ? track_tab::straights : m_track_tab};
-	auto const found{std::find_if(modes.begin(), modes.end(), [&](track_mode const &Mode) { return Mode.tab == tab; })};
+	auto const found{std::ranges::find_if(modes, [&](track_mode const &Mode) { return Mode.tab == tab; })};
 	auto const family{(family_colour(found != modes.end() ? found->family : 0) & ~IM_COL32_A_MASK) | IM_COL32(0, 0, 0, 235)};
 	x += chip(ImVec2(x, y), mode.c_str(), fade(family), fade(IM_COL32(255, 255, 255, 255)));
 	for (std::size_t i = 0; i < shown; ++i)

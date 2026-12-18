@@ -287,7 +287,7 @@ std::pair<int, int> TSubModel::Load(cParser &parser, bool dynamic)
 			eType = TP_TEXT; // wyświetlacz tekstowy (generator napisów)
 		else if (type == "stars")
 			eType = TP_STARS; // wiele punktów świetlnych
-	};
+	}
 	parser.ignoreToken();
 	parser.getTokens(1, false); // nazwa submodelu bez zmieny na małe
 	parser >> token;
@@ -342,7 +342,7 @@ std::pair<int, int> TSubModel::Load(cParser &parser, bool dynamic)
 			fLight = -1.0; // zawsze ciemy
 		else
 			fLight = static_cast<float>(data_number::read_from<double>(light, fLight, "SelfIllum", parser, logtype::model));
-	};
+	}
 	if (eType == TP_FREESPOTLIGHT)
 	{
 		if (!parser.expectToken("nearattenstart:"))
@@ -443,7 +443,7 @@ std::pair<int, int> TSubModel::Load(cParser &parser, bool dynamic)
 		if (!parser.expectToken("map:"))
 			Error("Model map parse failure!");
 		std::string material = parser.getToken<std::string>();
-		std::replace(material.begin(), material.end(), '\\', '/');
+		std::ranges::replace(material, '\\', '/');
 		if (material == "none")
 		{ // rysowanie podanym kolorem
 			Name_Material("colored");
@@ -482,7 +482,7 @@ std::pair<int, int> TSubModel::Load(cParser &parser, bool dynamic)
 			// renderowanie w cyklu przezroczystych tylko jeśli:
 			// 1. Opacity=0 (przejściowo <1, czy tam <100)
 			iFlags |= Opacity < 0.999f ? 0x20 : 0x10; // 0x20-przezroczysta, 0x10-nieprzezroczysta
-		};
+		}
 	}
 	else if (eType == TP_STARS)
 	{
@@ -865,7 +865,9 @@ void TSubModel::InitialRotate(bool doit)
 						vertex.position = *mat * vertex.position;
 					}
 					// zerujemy przesunięcie przed obracaniem normalnych
-					(*mat)(3)[0] = (*mat)(3)[1] = (*mat)(3)[2] = 0.0;
+					(*mat)(3)[2] = 0.0;
+					(*mat)(3)[1] = (*mat)(3)[2];
+					(*mat)(3)[0] = (*mat)(3)[1];
 					if (eType != TP_STARS)
 					{
 						// gwiazdki mają kolory zamiast normalnych, to ich wtedy nie ruszamy
@@ -1191,10 +1193,10 @@ TSubModel *TSubModel::GetFromName(std::string const &search, bool i)
 	TSubModel *result;
 	std::string search_lc = search;
 	if (i)
-		std::transform(search_lc.begin(), search_lc.end(), search_lc.begin(), ::tolower);
+		std::ranges::transform(search_lc, search_lc.begin(), ::tolower);
 	std::string pName_lc = pName;
 	if (i)
-		std::transform(pName_lc.begin(), pName_lc.end(), pName_lc.begin(), ::tolower);
+		std::ranges::transform(pName_lc, pName_lc.begin(), ::tolower);
 	if (pName.size() && search.size())
 		if (pName_lc == search_lc)
 			return this;
@@ -1271,7 +1273,7 @@ void TSubModel::RaAnimation(glm::mat4 &m, TAnimType a)
 	case TAnimType::at_Billboard: // obrót w pionie do kamery
 	{
 		glm::mat4 mat = glm::make_mat4(OpenGLMatrices.data_array(GL_MODELVIEW));
-		float3 gdzie = float3(mat[3][0], mat[3][1], mat[3][2]); // początek układu współrzędnych submodelu względem kamery
+		auto gdzie = float3(mat[3][0], mat[3][1], mat[3][2]); // początek układu współrzędnych submodelu względem kamery
 		m = glm::mat4(1.0f);
 		m = glm::translate(m, glm::vec3(gdzie.x, gdzie.y, gdzie.z)); // początek układu zostaje bez zmian
 		m = glm::rotate(m, (float)atan2(gdzie.x, gdzie.z), glm::vec3(0.0f, 1.0f, 0.0f)); // jedynie obracamy w pionie o kąt
@@ -1743,8 +1745,8 @@ std::vector<float> const &TModel3d::lod_bounds()
 			pending.push_back(submodel->Child);
 			pending.push_back(submodel->Next);
 		}
-		std::sort(m_lodbounds.begin(), m_lodbounds.end());
-		m_lodbounds.erase(std::unique(m_lodbounds.begin(), m_lodbounds.end()), m_lodbounds.end());
+		std::ranges::sort(m_lodbounds);
+		m_lodbounds.erase(std::ranges::unique(m_lodbounds).begin(), m_lodbounds.end());
 		m_lodboundsfound = true;
 	}
 	return m_lodbounds;
@@ -1878,7 +1880,7 @@ void assign_lod_ranges(TSubModel *Root, std::string const &Filename)
 			continue;
 		if (submodel->fSquareMinDist != 0.f || submodel->fSquareMaxDist < farthest * farthest * 0.99f)
 			continue;
-		phases.push_back({submodel, name.substr(0, mark), static_cast<std::size_t>(digit - '0')});
+		phases.emplace_back(submodel, name.substr(0, mark), static_cast<std::size_t>(digit - '0'));
 	}
 	for (auto const &phase : phases)
 	{
@@ -2005,7 +2007,7 @@ bool TModel3d::LoadFromFile(std::string const &FileName, bool dynamic)
 // m7todo: wymyślić lepszą nazwę
 template <typename L, typename T> size_t get_container_pos(L &list, T o)
 {
-	auto i = std::find(list.begin(), list.end(), o);
+	auto i = std::ranges::find(list, o);
 	if (i == list.end())
 	{
 		list.push_back(o);
@@ -2138,8 +2140,7 @@ bool TModel3d::SaveToBinFile(std::string const &FileName)
 	for (size_t i = 0; i < transforms.size(); i++)
 		transforms[i].serialize_float32(s);
 
-	auto const isindexed{m_indexcount > 0};
-	if (isindexed)
+	if (auto const isindexed{m_indexcount > 0}; isindexed)
 	{
 		auto const indexsize{Root->index_size()};
 		sn_utils::ls_uint32(s, MAKE_ID4('I', 'D', 'X', '0' + indexsize));
@@ -2336,7 +2337,7 @@ class e3d_memorybuffer : public std::streambuf
 // little endian values taken from memory the same way the sn_utils functions read them from a stream
 std::uint16_t e3d_uint16(unsigned char const *&Data)
 {
-	std::uint16_t const value = static_cast<std::uint16_t>(Data[1] << 8 | Data[0]);
+	auto const value = static_cast<std::uint16_t>(Data[1] << 8 | Data[0]);
 	Data += 2;
 	return value;
 }
@@ -2456,7 +2457,7 @@ void TModel3d::deserialize(std::istream &s, size_t size, bool dynamic)
 				}
 				submodeloffsets.emplace_back(submodelgeometry.vertex_offset, submodelindex);
 			}
-			std::sort(std::begin(submodeloffsets), std::end(submodeloffsets), [](std::pair<int, int> const &Left, std::pair<int, int> const &Right) { return Left.first < Right.first; });
+			std::ranges::sort(submodeloffsets, [](std::pair<int, int> const &Left, std::pair<int, int> const &Right) { return Left.first < Right.first; });
 			// once sorted we can grab geometry as it comes, and assign it to the chunks it belongs to
 			size_t const vertextype{(((type & 0xFF000000) >> 24) - '0')};
 			hastangents = (vertextype & 3) > 0;
@@ -2624,7 +2625,7 @@ void TModel3d::deserialize(std::istream &s, size_t size, bool dynamic)
 				}
 				submodeloffsets.emplace_back(submodelgeometry.index_offset, submodelindex);
 			}
-			std::sort(std::begin(submodeloffsets), std::end(submodeloffsets), [](std::pair<int, int> const &Left, std::pair<int, int> const &Right) { return Left.first < Right.first; });
+			std::ranges::sort(submodeloffsets, [](std::pair<int, int> const &Left, std::pair<int, int> const &Right) { return Left.first < Right.first; });
 			// once sorted we can grab indices in a continuous read, and assign them to the chunks they belong to
 			size_t const indexsize{(((type & 0xFF000000) >> 24) - '0')};
 			for (auto const &submodeloffset : submodeloffsets)
@@ -2736,7 +2737,7 @@ void TModel3d::deserialize(std::istream &s, size_t size, bool dynamic)
 			while (s.tellg() < end)
 			{
 				std::string str = sn_utils::d_str(s);
-				std::replace(str.begin(), str.end(), '\\', '/');
+				std::ranges::replace(str, '\\', '/');
 				Textures.push_back(str);
 			}
 		}
@@ -3038,7 +3039,7 @@ TSubModel *TModel3d::AppendChildFromGeometry(const std::string &name, const std:
 {
 	iFlags |= 0x0200;
 
-	TSubModel *sm = new TSubModel();
+	auto *sm = new TSubModel();
 	sm->Parent = AddToNamed(parent.c_str(), sm);
 	sm->m_geometry.vertex_count = vertices.size();
 	sm->m_geometry.index_count = indices.size();

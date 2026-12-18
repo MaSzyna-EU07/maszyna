@@ -741,7 +741,7 @@ std::unique_ptr<gl::program> opengl46_renderer::make_shader(std::string v, std::
 {
 	gl::shader vert(v);
 	gl::shader frag(f);
-	gl::program *prog = new gl::program({vert, frag});
+	auto *prog = new gl::program({vert, frag});
 	return std::unique_ptr<gl::program>(prog);
 }
 
@@ -1030,7 +1030,7 @@ void opengl46_renderer::SwapBuffers()
         text += timeline( 1, "render", ms( render ) );
         text += timeline( 1, "swap", ms( swap ) );
         text += timeline( 1, "rest", ms( mainloop - loopparts ) );
-        m_debugsections.push_back( { "CPU: main loop", std::move( text ), true } );
+        m_debugsections.emplace_back("CPU: main loop", std::move( text ), true);
     }
 
     // the parts of the frame of the renderer, cpu and gpu side by side. the gpu ones follow one another and add up to the frame;
@@ -1073,7 +1073,7 @@ void opengl46_renderer::SwapBuffers()
         if( m_gllasttime ) {
             text += timeline( 0, "gpu frame (query)", ms( static_cast<double>( m_gllasttime / 1000ULL ) / 1000.0, 3 ) );
         }
-        m_debugsections.push_back( { "Render: cpu / gpu by part", std::move( text ), true } );
+        m_debugsections.emplace_back("Render: cpu / gpu by part", std::move( text ), true);
     }
 
     // the steps below are timed each on its own on the gpu and can hold the tail of the work before them
@@ -1124,7 +1124,7 @@ void opengl46_renderer::SwapBuffers()
         text += m_gpuparticles.info_times();
         if( DebugModeFlag )
             text += m_textures.info();
-        m_debugsections.push_back( { "GPU steps", std::move( text ), false } );
+        m_debugsections.emplace_back("GPU steps", std::move( text ), false);
     }
 
     debug_stats shadowstats;
@@ -1256,9 +1256,9 @@ void opengl46_renderer::SwapBuffers()
             + std::to_string( walks.reused ) + " kept from earlier frames (" + std::to_string( m_walkrecords.size() ) + " groups), cpu " + to_string( walks.walktime, 3 )
             + " ms; the draws put in order and sent, cpu " + to_string( walks.ordertime, 3 ) + " ms\n";
     }
-    m_debugsections.push_back( { "Scene statistics", std::move( statstext ), false } );
-    m_debugsections.push_back( { "GPU culling", std::move( culltext ), false } );
-    m_debugsections.push_back( { "Memory", m_memorytext, true } );
+    m_debugsections.emplace_back("Scene statistics", std::move( statstext ), false);
+    m_debugsections.emplace_back("GPU culling", std::move( culltext ), false);
+    m_debugsections.emplace_back("Memory", m_memorytext, true);
 
     // the parts of the sections start with a line break here and there, and end with one or not
     for( auto &section : m_debugsections ) {
@@ -4869,7 +4869,7 @@ glm::vec4 const &opengl46_renderer::Chunk_Sphere( gfx::geometry_handle const &Ge
 		}
 		sphere = glm::vec4{ centre, std::sqrt( radius ) };
 	}
-	return m_chunkspheres.emplace( key, sphere ).first->second;
+	return m_chunkspheres.try_emplace( key, sphere ).first->second;
 }
 
 bool opengl46_renderer::Scene_Depth_Draws( gfx::geometry_handle const &Geometry ) const
@@ -5275,8 +5275,8 @@ std::vector<texture_handle> const &opengl46_renderer::Model_Textures(TModel3d *M
 			}
 		}
 	}
-	std::sort(std::begin(textures), std::end(textures));
-	textures.erase(std::unique(std::begin(textures), std::end(textures)), std::end(textures));
+	std::ranges::sort(textures);
+	textures.erase(std::ranges::unique(textures).begin(), textures.end());
 	return textures;
 }
 
@@ -6147,7 +6147,7 @@ void opengl46_renderer::Forget_Node(scene::basic_node const *Node)
 	Forget_Indirect_Records(Node);
 	if (m_picksceneryitem == Node)
 		m_picksceneryitem = nullptr;
-	std::replace_if(m_picksceneryitems.begin(), m_picksceneryitems.end(), [Node](scene::basic_node const *Item) { return Item == Node; }, nullptr);
+	std::ranges::replace_if(m_picksceneryitems, [Node](scene::basic_node const *Item) { return Item == Node; }, nullptr);
 }
 
 void opengl46_renderer::Update_Pick_Node()
@@ -6378,10 +6378,10 @@ void opengl46_renderer::Update(double const Deltatime)
 	}
 
 	if ((true == Global.ControlPicking) && (false == FreeFlyModeFlag))
-        Pick_Control_Callback([](const TSubModel *, const glm::vec2) {});
+        Pick_Control_Callback([](const TSubModel *, const glm::vec2) { /* nothing to do */ });
 	// temporary conditions for testing. eventually will be coupled with editor mode
 	if ((true == Global.ControlPicking) && (true == DebugModeFlag) && (true == FreeFlyModeFlag))
-        Pick_Node_Callback([](scene::basic_node *) {});
+        Pick_Node_Callback([](scene::basic_node *) { /* nothing to do */ });
 
 	// dump last opengl error, if any
     int glerror;
@@ -6462,7 +6462,7 @@ std::pair<std::size_t, std::size_t> opengl46_renderer::Prewarm_Shaders( double c
 			ErrorLog( "the programs of the materials weren't prepared: the target of the drawing can't be made" );
 			prewarm.next = prewarm.programs.size();
 		}
-		WriteLog( "preparing " + std::to_string( prewarm.programs.size() ) + " programs of the materials before the first frame" );
+		WriteLog(std::format("preparing {} programs of the materials before the first frame", prewarm.programs.size()));
 	}
 	auto const total { prewarm.programs.size() + opengl46_windscreen_water::program_count() };
 	if( prewarm.next >= prewarm.programs.size() ) {
@@ -7716,7 +7716,7 @@ std::array<float, gl::MAX_CASCADES + 1> opengl46_renderer::Shadow_Fixed_Splits()
 
 char const *opengl46_renderer::Shadow_Fit_Unavailable(viewport_config const &Viewport) const
 {
-	auto const shadowviews{std::count_if(m_viewports.begin(), m_viewports.end(), [](auto const &View) { return View->shadow; })};
+	auto const shadowviews{std::ranges::count_if(m_viewports, [](auto const &View) { return View->shadow; })};
 	return gfx::shadow_fit::unavailable((false == Global.gfx_skippipeline) && (Viewport.msaa_fb != nullptr), Viewport.shadow, static_cast<std::size_t>(shadowviews));
 }
 
@@ -7799,7 +7799,7 @@ bool opengl46_renderer::Init_caps()
 	WriteLog("Supported extensions:");
 	for (int i = 0; i < extCount; i++)
 	{
-		const char *ext = (const char *)glGetStringi(GL_EXTENSIONS, i);
+		const auto *ext = (const char *)glGetStringi(GL_EXTENSIONS, i);
 		WriteLog(ext);
 	}
 	WriteLog("--------");

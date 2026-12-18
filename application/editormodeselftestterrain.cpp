@@ -280,8 +280,11 @@ editor_mode::selftest_result editor_mode::selftest_terrain(std::string const &co
 			glm::dvec3 at;
 			std::string track;
 		};
-		std::vector<finding> over, under;
-		std::size_t places{0}, none{0}, bridges{0};
+		std::vector<finding> over;
+		std::vector<finding> under;
+		std::size_t places{0};
+		std::size_t none{0};
+		std::size_t bridges{0};
 		std::vector<double> offs;
 		for (auto const &place : nmt_track_places(step))
 		{
@@ -301,17 +304,17 @@ editor_mode::selftest_result editor_mode::selftest_terrain(std::string const &co
 			offs.push_back(off);
 			auto const name{place.track->name().empty() ? std::string{"(noname)"} : place.track->name()};
 			if (height > place.crown + 0.02)
-				over.push_back({height - place.crown, place.position, name});
+				over.emplace_back(height - place.crown, place.position, name);
 			else if (off < -0.3)
 				under.push_back({off, place.position, name});
 		}
-		std::sort(offs.begin(), offs.end());
+		std::ranges::sort(offs);
 		auto const quantile = [&](double const Q) { return offs.empty() ? 0.0 : offs[static_cast<std::size_t>(Q * (offs.size() - 1))]; };
 		WriteLog(format("SELFTEST nmtcheck: %zu places, %zu without terrain, %zu on bridges or in tunnels; ground less formation: 5%% %.2f, median %.2f, 95%% %.2f m; over the top of the ballast %zu, more than 0.3 m under the formation %zu; modifiers %zu",
 		                places, none, bridges, quantile(0.05), quantile(0.5), quantile(0.95), over.size(), under.size(), m_streamer.manifest().modifiers.size()));
 		for (auto *list : {&over, &under})
 		{
-			std::sort(list->begin(), list->end(), [](finding const &A, finding const &B) { return std::abs(A.off) > std::abs(B.off); });
+			std::ranges::sort(*list, [](finding const &A, finding const &B) { return std::abs(A.off) > std::abs(B.off); });
 			for (std::size_t i = 0; i < std::min<std::size_t>(list->size(), static_cast<std::size_t>(top)); ++i)
 				WriteLog(format("SELFTEST nmtcheck %s %+.2f m at %.1f %.1f %.1f %s", list == &over ? "over the crown" : "under the formation", (*list)[i].off, (*list)[i].at.x, (*list)[i].at.y, (*list)[i].at.z, (*list)[i].track.c_str()));
 		}
@@ -428,7 +431,8 @@ editor_mode::selftest_result editor_mode::selftest_terrain(std::string const &co
 			m_fitted.clear();
 			m_fitted_loaded = false;
 		}
-		std::size_t rails{0}, done{0};
+		std::size_t rails{0};
+		std::size_t done{0};
 		std::string names;
 		for (auto *track : simulation::Paths.sequence())
 			if (track != nullptr && false == track->m_editorremoved && (track->iCategoryFlag & 1) != 0)
@@ -489,7 +493,8 @@ editor_mode::selftest_result editor_mode::selftest_terrain(std::string const &co
 	if (command == "nmtoffer")
 	{
 		// the offer of the terrain to a scenery begun from nothing: logged, and taken with the place given, if any
-		double north{0.0}, east{0.0};
+		double north{0.0};
+		double east{0.0};
 		words >> north >> east;
 		WriteLog(format("SELFTEST nmtoffer: shown %d", m_nmt_state.prompt ? 1 : 0));
 		if (north > 0.0 && east > 0.0 && m_nmt_state.prompt)
@@ -583,7 +588,9 @@ editor_mode::selftest_result editor_mode::selftest_terrain(std::string const &co
 	{
 		// models the cells hold which aren't in the scene any more, or are about to be destroyed
 		std::set<TAnimModel const *> const alive{simulation::Instances.sequence().begin(), simulation::Instances.sequence().end()};
-		std::size_t held{0}, gone{0}, retired{0};
+		std::size_t held{0};
+		std::size_t gone{0};
+		std::size_t retired{0};
 		for (auto const &[key, section] : simulation::Region->all_sections())
 		{
 			for (auto const &cell : section->m_cells)
@@ -624,7 +631,8 @@ editor_mode::selftest_result editor_mode::selftest_terrain(std::string const &co
 	if (command == "terrainmodifier")
 	{
 		heightmap::modifier modifier;
-		heightmap::corridor_point a, b;
+		heightmap::corridor_point a;
+		heightmap::corridor_point b;
 		double formation{0.0};
 		double halfwidth{3.5};
 		words >> modifier.name >> a.position.x >> a.position.y >> b.position.x >> b.position.y >> formation >> halfwidth;
@@ -942,7 +950,8 @@ editor_mode::selftest_result editor_mode::selftest_terrain(std::string const &co
 	if (command == "gradeline")
 	{
 		// the word after the action is its number, or the name of a track
-		std::string action, word;
+		std::string action;
+		std::string word;
 		words >> action >> word;
 		double const value{std::atof(word.c_str())};
 		auto &state{m_profile};
@@ -952,7 +961,7 @@ editor_mode::selftest_result editor_mode::selftest_terrain(std::string const &co
 			std::string name;
 			words >> name;
 			auto const &spans{state.route.spans};
-			auto const at{std::find_if(spans.begin(), spans.end(), [&](auto const &Span) { return Span.track->name() == name; })};
+			auto const at{std::ranges::find_if(spans, [&](auto const &Span) { return Span.track->name() == name; })};
 			if (at != spans.end())
 			{
 				auto const index{std::distance(spans.begin(), at)};
@@ -1179,7 +1188,9 @@ editor_mode::selftest_result editor_mode::selftest_terrain(std::string const &co
 	{
 		// every design kept in the scenery opened as the profile opens it: how many have errors, how many were read from the track again
 		profile_library_load();
-		std::size_t gone{0}, failing{0}, retaken{0};
+		std::size_t gone{0};
+		std::size_t failing{0};
+		std::size_t retaken{0};
 		auto const count{m_profiles.size()};
 		for (std::size_t i = 0; i < count; ++i)
 		{
@@ -1307,7 +1318,7 @@ editor_mode::selftest_result editor_mode::selftest_terrain(std::string const &co
 		// the heights of the chunks in memory hashed, to compare the ground two builds made
 		std::vector<editor_terrain *> chunks;
 		m_streamer.collect(chunks);
-		std::sort(chunks.begin(), chunks.end(), [](editor_terrain const *A, editor_terrain const *B) { return A->key() < B->key(); });
+		std::ranges::sort(chunks, [](editor_terrain const *A, editor_terrain const *B) { return A->key() < B->key(); });
 		std::uint64_t hash{1469598103934665603ull};
 		for (auto const *chunk : chunks)
 			for (auto const height : chunk->heights())

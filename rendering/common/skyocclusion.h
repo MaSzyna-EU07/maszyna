@@ -327,7 +327,7 @@ class sky_occlusion
 	glm::ivec2 m_workercamera{0};
 	glm::vec3 m_workerkeylight{0.f, 1.f, 0.f};
 	bool m_workersun{true};
-	std::thread m_thread;
+	std::jthread m_thread;
 	// the maps of the thread: the top and the ceiling as rasterized, and opened
 	std::vector<float> m_rawtop;
 	std::vector<float> m_rawceiling;

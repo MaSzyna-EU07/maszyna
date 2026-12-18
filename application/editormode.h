@@ -267,7 +267,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// puts the terrain back as the step recorded it, the step left with the state it replaced
 	void restore_terrain(EditorSnapshot &Snapshot);
 	// swaps the kilometrage with the one the snapshot keeps
-	void restore_kilometrage(EditorSnapshot &Snapshot);
+	void restore_kilometrage(EditorSnapshot &Snapshot) const;
 	bool m_history_busy{false}; // undo or redo under way
 	std::size_t m_history_changes{0}; // undos, redos and the steps dropped off the full history: with its size, a change of the history is seen by
 	void handle_brush_mouse_hold(int Action, int Button);
@@ -763,11 +763,11 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void nmt_check_buried(std::size_t const From);
 	void render_nmt_buried();
 	// what to do first, in the middle of the view of a scenery with no tracks nor terrain
-	void render_empty_scenery_hint();
+	void render_empty_scenery_hint() const;
 	// the camera outside the download area: no photos there, told at the bottom of the view with the way to the area
 	void render_outside_area_hint();
 	// the 3d camera under the ground, as after the view from above or the terrain model made under it, lifted over it
-	void camera_above_ground();
+	void camera_above_ground() const;
 	bool nmt_busy() const;
 	// the terrain made so far stays, what's waiting is dropped, the grade lines not fitted yet are left
 	void nmt_stop();
@@ -1600,13 +1600,13 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void track_gizmo_settle();
 	void track_gizmo_stretch(TTrack &Track, double const Length);
 	void track_gizmo_control(TTrack &Track, glm::dvec3 Control);
-	void track_gizmo_point(TTrack &Track, glm::dvec3 const &Position);
+	void track_gizmo_point(TTrack &Track, glm::dvec3 const &Position) const;
 	void track_gizmo_switches(TTrack &Track);
 	void track_gizmo_conform(TTrack &Track) const;
 	bool track_gizmo_clustered(TTrack const *Track) const;
 	void track_gizmo_spill(TTrack &Track, std::size_t const Pieces);
-	void track_gizmo_carry(track_gizmo_drag::switch_joint &Link, glm::dvec3 const &Point, glm::dvec3 const &From, glm::dvec3 const &To, double const Grade);
-	void track_gizmo_roll_switch(track_gizmo_drag::switch_joint const &Link, double const Roll);
+	void track_gizmo_carry(track_gizmo_drag::switch_joint &Link, glm::dvec3 const &Point, glm::dvec3 const &From, glm::dvec3 const &To, double const Grade) const;
+	void track_gizmo_roll_switch(track_gizmo_drag::switch_joint const &Link, double const Roll) const;
 	void track_gizmo_take_joints(TTrack &Track);
 	void track_gizmo_take_points(TTrack &Track);
 	void track_gizmo_take_partners(TTrack &Track);
@@ -2081,7 +2081,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	editor_track::straight straight_near(glm::dvec3 const &Point, std::vector<TTrack const *> const &Exclude, double const Reach) const;
 	editor_track::straight straight_through(glm::dvec3 const &Point, glm::dvec2 const &Direction) const;
 	void record_connection(connection::kind const Kind, std::vector<TTrack *> const &Switches, connection::result const &Plan, editor_track::switch_template const &Shape);
-	bool switch_room(TTrack &Track, double &Low, double &High, std::string &Reason);
+	bool switch_room(TTrack &Track, double &Low, double &High, std::string &Reason) const;
 	bool switch_vacate(TTrack &Track, glm::dvec3 const &From, glm::dvec3 const &To, double const Shift, editor_track::straight const &Line, editor_track::edit &Edit, std::string &Status);
 	bool move_switch_paths(TTrack &Track, std::vector<segment_data> const &Paths, std::string &Status);
 	std::optional<switch_branch> take_switch_branch(TTrack const &Track, editor_track::joint const &Joint, std::size_t const Index) const;
@@ -2307,7 +2307,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void lay_escape();
 	std::size_t lay_pending() const; // the points clicked and not laid yet
 	void render_lay_ui();
-	void render_lay_status();
+	void render_lay_status() const;
 	void lay_click();
 	void lay_finish(editor_track::snap_target const &End);
 	void lay_cancel();
@@ -2568,7 +2568,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// the free end of the path as the start of a new track; false if it isn't free or has no direction
 	static bool free_end(TTrack &Track, int const Path, bool const Atend, extend_tool &Tool);
 	// the free end new pieces are added at: the selected point if it's one, else the end, else the start
-	bool chosen_free_end(extend_tool &Tool);
+	bool chosen_free_end(extend_tool &Tool) const;
 	// adds a straight (Side 0) or a curve to the left (1) or the right (-1) at the free end of the selected track
 	void extend_add(int const Side);
 	void render_extend_ui();
@@ -2775,7 +2775,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// the blades of the switches thrown in the editor moved on by the time of the frame: the time of the simulation stands still in it
 	void move_thrown_switches();
 	std::vector<TTrack *> m_thrown_switches;
-	std::string designs_trimmed(std::vector<TTrack *> const &Removed);
+	std::string designs_trimmed(std::vector<TTrack *> const &Removed) const;
 	void start_straight_gesture(int const Tool);
 	void finish_straight_gesture();
 	void toggle_straight_set(TTrack &Track);
@@ -2879,7 +2879,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool switch_reach(glm::dvec3 const &Ground, glm::dvec3 &Point);
 	glm::dvec3 cursor_ground() const;
 	glm::dvec3 cursor_level(double const Height) const;
-	glm::dvec3 cursor_terrain(double const Height);
+	glm::dvec3 cursor_terrain(double const Height) const;
 	double bed_height(glm::dvec3 const &Point, glm::dvec2 const &Direction, TTrack const *Style) const;
 	double nearby_ground(glm::dvec3 const &Point) const;
 	static std::pair<double, double> trackbed(TTrack const *Style);
@@ -2889,7 +2889,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// the grade lines of the tracks shown while they're laid are fitted on a thread of their own, not to hold up the frames
 	mutable ground_follow::fitter m_fitter;
 	mutable bool m_follow_preview{false};
-	glm::dvec3 lay_bed(glm::dvec3 const &Point);
+	glm::dvec3 lay_bed(glm::dvec3 const &Point) const;
 	std::optional<glm::dvec3> m_cursor_override;
 	// menu of the path a click of the right mouse button lands on
 	struct track_context
@@ -3149,7 +3149,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		std::string taken;     // as the track taken has it
 		std::size_t differ{0}; // of the selected tracks, the ones it changes
 	};
-	std::vector<track_style_line> track_style_lines(std::vector<TTrack *> const &Tracks);
+	std::vector<track_style_line> track_style_lines(std::vector<TTrack *> const &Tracks) const;
 	bool track_style_takes(std::string const &Key) const;
 	struct track_presets_panel
 	{
@@ -3440,7 +3440,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// the indicators of the signal named Before at Location named After it, the directives they had going to Directives once each
 	void signal_indicators_renamed(std::string const &Before, std::string const &After, glm::dvec3 const &Location, std::vector<std::pair<scene::instance_handle, std::string>> &Directives);
 	// the directives of more includes taken back by the step: one of a single include is made one of them
-	void history_add_directives(EditorSnapshot &Step, std::vector<std::pair<scene::instance_handle, std::string>> const &Directives);
+	void history_add_directives(EditorSnapshot &Step, std::vector<std::pair<scene::instance_handle, std::string>> const &Directives) const;
 	// the signal of the selected include taken by the gizmo: its indicators go with it, and once it's let go it is moved as a drag of
 	// the signal tool moves it, read by the path it stands by then, out of the gauge, as one step of the history
 	void signal_gizmo_begin();
@@ -3464,7 +3464,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	standing_signal atp_signal(signal_standing const &Standing) const;
 	signal_standing const *signal_standing_of(scene::instance_handle const Instance) const;
 	bool signal_delete(scene::instance_handle const Instance);
-	void signal_detach_events(std::string const &Read, std::vector<std::pair<TTrack *, editor_track::state>> &States);
+	void signal_detach_events(std::string const &Read, std::vector<std::pair<TTrack *, editor_track::state>> &States) const;
 	// a track split in two: the reads of the signals placed since the scenery was opened, not bound yet, go to the piece by the signal
 	void signal_split(TTrack &Original, TTrack &Created);
 	// the list of a path the trains the signal faces read it from, as they run by the point of the path nearest to it
@@ -4145,14 +4145,14 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool render_road_material(char const *Label, std::string &Value);
 	static bool render_texture_angle(std::optional<float> &Angle);
 	void road_surface_type_changed(road_node::state &State);
-	bool render_road_unevenness(road_node::state &State);
+	bool render_road_unevenness(road_node::state &State) const;
 	void render_junction_layout(junction_node &Junction);
 	void junction_apply(junction_node &Junction, junction_node::state const &State);
 	// leads the banks of the corners of a junction to the ground beside it
 	void junction_bank_to_ground(junction_node &Junction);
 	// how far from specified point, and how far down, a slope of the grade set for the banks gets to the ground.
 	// Outwards: the way the slope leads, seen from above
-	std::pair<float, float> bank_reach(glm::dvec3 const &Edge, glm::dvec3 const &Outwards);
+	std::pair<float, float> bank_reach(glm::dvec3 const &Edge, glm::dvec3 const &Outwards) const;
 	void draw_road_overlay() const;
 	void update_road_tool();
 	void road_click();

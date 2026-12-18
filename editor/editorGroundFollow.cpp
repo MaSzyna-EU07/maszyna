@@ -99,13 +99,13 @@ bool grade_line(request const &Asked, profile::line &Line)
 	auto const &Ends{Asked.heights};
 	auto const &Grading{Asked.grades};
 	auto const none{std::numeric_limits<double>::quiet_NaN()};
-	std::vector<double> chainages{0.0};
+	std::vector chainages{0.0};
 	std::vector<double> ground{none};
 	chainages.insert(chainages.end(), Asked.chainages.begin(), Asked.chainages.end());
 	ground.insert(ground.end(), Asked.targets.begin(), Asked.targets.end());
 	chainages.push_back(Total);
 	ground.push_back(none);
-	if (std::none_of(ground.begin(), ground.end(), [](double const Height) { return std::isfinite(Height); }))
+	if (std::ranges::none_of(ground, [](double const Height) { return std::isfinite(Height); }))
 		return false;
 	profile::context context;
 	context.length = Total;
@@ -118,7 +118,7 @@ bool grade_line(request const &Asked, profile::line &Line)
 	// the start of the track stays where it's laid from, a free end goes where the line takes it
 	auto fit{Grading.fit};
 	if (false == context.start_joined)
-		fit.bounds.push_back({0.0, Ends.height0, Ends.height0});
+		fit.bounds.emplace_back(0.0, Ends.height0, Ends.height0);
 	auto settings{Grading.settings};
 	settings.join_start = true;
 	settings.join_end = true;
@@ -177,8 +177,7 @@ void lift(segment_data &Piece, std::pair<double, double> const &Span, std::funct
 		control2.y = -end * glm::length(plan_of(control2));
 		return;
 	}
-	auto const linear{(finish.y - start.y) / std::max(length, 1e-6)};
-	if (length < 1e-3 || (std::abs(begin - linear) < 1e-6 && std::abs(end - linear) < 1e-6))
+	if (auto const linear{(finish.y - start.y) / std::max(length, 1e-6)}; length < 1e-3 || (std::abs(begin - linear) < 1e-6 && std::abs(end - linear) < 1e-6))
 		return;
 	auto const along{glm::normalize(plan_of(finish - start)) * (length / 3.0)};
 	control1 = {along.x, begin * length / 3.0, along.y};
@@ -260,7 +259,7 @@ void knot_line::refresh()
 
 double knot_line::at(double const Chainage, double &Grade) const
 {
-	auto const next{static_cast<std::size_t>(std::upper_bound(knots.begin(), knots.end(), Chainage) - knots.begin())};
+	auto const next{static_cast<std::size_t>(std::ranges::upper_bound(knots, Chainage) - knots.begin())};
 	auto const i{std::clamp<std::size_t>(next, 1, knots.size() - 1) - 1};
 	auto const length{knots[i + 1] - knots[i]};
 	return geometry::hermite(length, heights[i], slopes[i], heights[i + 1], slopes[i + 1], std::clamp((Chainage - knots[i]) / length, 0.0, 1.0), Grade);
@@ -274,7 +273,7 @@ bool request::operator==(request const &Other) const
 fitter::~fitter()
 {
 	{
-		std::lock_guard<std::mutex> lock{m_mutex};
+		std::scoped_lock lock{m_mutex};
 		m_stop = true;
 	}
 	m_wake.notify_all();
@@ -284,7 +283,7 @@ fitter::~fitter()
 
 bool fitter::done(request const &Request, profile::line &Line, bool &Graded) const
 {
-	std::lock_guard<std::mutex> lock{m_mutex};
+	std::scoped_lock lock{m_mutex};
 	if (false == m_result.has_value() || false == (m_result->asked == Request))
 		return false;
 	Line = m_result->line;
@@ -294,7 +293,7 @@ bool fitter::done(request const &Request, profile::line &Line, bool &Graded) con
 
 bool fitter::latest(request &Request, profile::line &Line, bool &Graded) const
 {
-	std::lock_guard<std::mutex> lock{m_mutex};
+	std::scoped_lock lock{m_mutex};
 	if (false == m_result.has_value())
 		return false;
 	Request = m_result->asked;
@@ -306,19 +305,19 @@ bool fitter::latest(request &Request, profile::line &Line, bool &Graded) const
 void fitter::ask(request Request)
 {
 	{
-		std::lock_guard<std::mutex> lock{m_mutex};
+		std::scoped_lock lock{m_mutex};
 		if ((m_asked.has_value() && *m_asked == Request) || (m_fitting.has_value() && *m_fitting == Request) || (m_result.has_value() && m_result->asked == Request))
 			return;
 		m_asked = std::move(Request);
 		if (false == m_thread.joinable())
-			m_thread = std::thread{[this]() { work(); }};
+			m_thread = std::jthread{[this]() { work(); }};
 	}
 	m_wake.notify_one();
 }
 
 void fitter::work()
 {
-	std::unique_lock<std::mutex> lock{m_mutex};
+	std::unique_lock lock{m_mutex};
 	for (;;)
 	{
 		m_wake.wait(lock, [this]() { return m_stop || m_asked.has_value(); });
@@ -414,7 +413,7 @@ void follow_points(std::vector<segment_data> &Pieces, std::vector<glm::dvec3> co
 		return chainage;
 	};
 	// the knots: the ends, and between them the points in their order along the track, none too near the one before
-	std::vector<double> knots{0.0};
+	std::vector knots{0.0};
 	std::vector<double> heights{Ends.height0};
 	for (auto const &point : Points)
 	{
