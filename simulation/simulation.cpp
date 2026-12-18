@@ -753,8 +753,7 @@ std::pair<int, int> state_manager::rebuild_include(scene::instance_handle const 
 	auto const layer { scene::Layers.resolve(included.layer) };
 	auto const result { m_serializer.preview_include(scene::Layers.directive(Instance), included.context, layer, Instance) };
 	// what's shown for an include which is out of sight at the moment goes out of sight as well
-	auto const layerhidden { scene::Layers.valid(layer) && false == scene::Layers.layer(layer).visible };
-	if (included.removed || layerhidden) {
+	if (auto const layerhidden { scene::Layers.valid(layer) && false == scene::Layers.layer(layer).visible }; included.removed || layerhidden) {
 		for (auto *model : Instances.sequence()) {
 			if (model == nullptr || model->m_instance != Instance || false == model->m_preview) {
 				continue;
