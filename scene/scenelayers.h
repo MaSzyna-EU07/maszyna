@@ -141,7 +141,7 @@ struct shape_source
 // of these kinds are taken out of the files of the given layers and the given lines go into them instead, like the new definitions
 struct node_blocks
 {
-	std::set<std::string> kinds; // node types, lower case
+	std::set<std::string, std::less<>> kinds; // node types, lower case
 	std::map<layer_handle, std::vector<std::string>> lines;
 };
 
