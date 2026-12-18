@@ -2559,7 +2559,7 @@ bool opengl46_renderer::Render_reflections(viewport_config &vp)
 // based on
 // https://csc.lsu.edu/~kooima/articles/genperspective/index.html
 glm::mat4 opengl46_renderer::perspective_projection(const viewport_proj_config &c,
-                                                  float n, float f, glm::mat4 &frustum)
+                                                  float n, float f, glm::mat4 &frustum) const
 {
 	glm::vec3 vr;
 	glm::vec3 vu;
@@ -2610,7 +2610,7 @@ glm::mat4 opengl46_renderer::perspective_projection(const viewport_proj_config &
 	return glm::translate(R * M, -c.pe);
 }
 
-glm::mat4 opengl46_renderer::perspective_projection_raw(float fovy, float aspect, float znear, float zfar)
+glm::mat4 opengl46_renderer::perspective_projection_raw(float fovy, float aspect, float znear, float zfar) const
 {
     const float f = 1.0f / std::tan(fovy / 2.0f);
 
@@ -2623,7 +2623,7 @@ glm::mat4 opengl46_renderer::perspective_projection_raw(float fovy, float aspect
     );
 }
 
-glm::mat4 opengl46_renderer::ortho_projection(float l, float r, float b, float t, float znear, float zfar)
+glm::mat4 opengl46_renderer::ortho_projection(float l, float r, float b, float t, float znear, float zfar) const
 {
 	glm::mat4 proj = glm::ortho(l, r, b, t, znear, zfar);
 	// clip_control: projection matrix with 1..0 Z range
@@ -2636,7 +2636,7 @@ glm::mat4 opengl46_renderer::ortho_projection(float l, float r, float b, float t
 	       proj;
 }
 
-glm::mat4 opengl46_renderer::ortho_frustumtest_projection(float l, float r, float b, float t, float znear, float zfar)
+glm::mat4 opengl46_renderer::ortho_frustumtest_projection(float l, float r, float b, float t, float znear, float zfar) const
 {
 	// for frustum calculation, use standard opengl matrix
 	return glm::ortho(l, r, b, t, znear, zfar);
@@ -3243,9 +3243,9 @@ bool opengl46_renderer::Render(world_environment const *Environment)
   	// clouds of the weather and the fog over the sky: of the main view in its colour pass, of the panorama around the camera in
 	// the other views and in the faces of the environment map
 	{
-		auto const mainview{(m_renderpass.draw_mode == rendermode::color) && (m_current_viewport != nullptr) && m_current_viewport->main};
+		auto const mainViewNow{(m_renderpass.draw_mode == rendermode::color) && (m_current_viewport != nullptr) && m_current_viewport->main};
 		m_empty_vao->bind();
-		m_weather.draw_sky(OpenGLMatrices.data(GL_PROJECTION), modelview, mainview);
+		m_weather.draw_sky(OpenGLMatrices.data(GL_PROJECTION), modelview, mainViewNow);
 	}
 
 	gl::program::unbind();
@@ -3805,7 +3805,7 @@ void opengl46_renderer::Unload_Texture(texture_handle const Texture)
 	m_textures.unload(Texture);
 }
 
-void opengl46_renderer::Update_AnimModel(TAnimModel *model)
+void opengl46_renderer::Update_AnimModel(TAnimModel *model) const
 {
 	model->RaAnimate(m_framestamp);
 }
@@ -4977,7 +4977,7 @@ void opengl46_renderer::Update_Texture_Release()
 	{
 		return;
 	}
-	auto const range{static_cast<double>(Global.gfx_texture_releasedistance) * m_colorpass.draw_range};
+	auto const releaseRange{static_cast<double>(Global.gfx_texture_releasedistance) * m_colorpass.draw_range};
 	auto const camera{m_colorpass.pass_camera.position()};
 
 	m_textures.begin_release_scan();
@@ -4987,7 +4987,7 @@ void opengl46_renderer::Update_Texture_Release()
 		{
 			continue;
 		}
-		bool const isnear{glm::length(vehicle->vPosition - camera) - vehicle->radius() <= range};
+		bool const isnear{glm::length(vehicle->vPosition - camera) - vehicle->radius() <= releaseRange};
 		auto const mark_model = [&](TModel3d *Model) {
 			if (Model == nullptr)
 			{
@@ -5041,7 +5041,7 @@ void opengl46_renderer::Update_Texture_Prefetch()
 	double const margin{500.0}; // m: the way the data has to arrive
 	std::size_t const cellsperframe{32};
 	auto const camera{m_colorpass.pass_camera.position()};
-	auto const range{static_cast<double>(m_colorpass.draw_range) * Global.fDistanceFactor + margin};
+	auto const cullRange{static_cast<double>(m_colorpass.draw_range) * Global.fDistanceFactor + margin};
 
 	// the sections around the camera, the same way Render(scene::basic_region *) picks them
 	int constexpr cellspersection{(scene::EU07_SECTIONSIZE / scene::EU07_CELLSIZE) * (scene::EU07_SECTIONSIZE / scene::EU07_CELLSIZE)};
@@ -5051,20 +5051,20 @@ void opengl46_renderer::Update_Texture_Prefetch()
 		// on a curved body the sections are keyed by the tiles of the cube, which have no rows and columns across the edges of its
 		// faces: the cursor goes through the cells of the sections within the range
 		std::vector<scene::basic_section *> sections;
-		region->sections(camera, static_cast<float>(range), sections);
+		region->sections(camera, static_cast<float>(cullRange), sections);
 		auto const tilecellcount{sections.size() * cellspersection};
 		auto const tilesteps{m_prefetchcursor == 0 ? tilecellcount : cellsperframe};
 		for (std::size_t step = 0; (step < tilesteps) && (tilecellcount > 0); ++step, ++m_prefetchcursor)
 		{
 			auto const index{m_prefetchcursor % tilecellcount};
-			Prefetch_Cell(*sections[index / cellspersection], index % cellspersection, camera, range, margin);
+			Prefetch_Cell(*sections[index / cellspersection], index % cellspersection, camera, cullRange, margin);
 		}
 	}
 	else
 	{
 		auto const camerax{static_cast<int>(std::floor(camera.x / scene::EU07_SECTIONSIZE + scene::EU07_REGIONSIDESECTIONCOUNT / 2))};
 		auto const cameraz{static_cast<int>(std::floor(camera.z / scene::EU07_SECTIONSIZE + scene::EU07_REGIONSIDESECTIONCOUNT / 2))};
-		int const segmentcount{2 * static_cast<int>(std::ceil(range / scene::EU07_SECTIONSIZE))};
+		int const segmentcount{2 * static_cast<int>(std::ceil(cullRange / scene::EU07_SECTIONSIZE))};
 		int const side{segmentcount + 1};
 		int const originx{camerax - segmentcount / 2};
 		int const originz{cameraz - segmentcount / 2};
@@ -5084,7 +5084,7 @@ void opengl46_renderer::Update_Texture_Prefetch()
 			}
 			if (auto *section{region->find_section(row, column)}; section != nullptr)
 			{
-				Prefetch_Cell(*section, index % cellspersection, camera, range, margin);
+				Prefetch_Cell(*section, index % cellspersection, camera, cullRange, margin);
 			}
 		}
 	}
@@ -5093,14 +5093,14 @@ void opengl46_renderer::Update_Texture_Prefetch()
 	if (now - m_prefetchvehicletime >= std::chrono::seconds(1))
 	{
 		m_prefetchvehicletime = now;
-		Prefetch_Vehicles(camera, range);
+		Prefetch_Vehicles(camera, cullRange);
 	}
 	// the data read for what wasn't drawn after all goes: when the camera went away from where it was read for (the instances which
 	// wanted it are out of reach then), or after a while (the details of models seen only from close, a turn not taken)
 	if (now - m_prefetchdroptime >= std::chrono::seconds(2))
 	{
 		m_prefetchdroptime = now;
-		m_textures.drop_read_ahead(std::chrono::minutes(5), camera, 2.0 * range);
+		m_textures.drop_read_ahead(std::chrono::minutes(5), camera, 2.0 * cullRange);
 	}
 }
 
@@ -7149,7 +7149,7 @@ void opengl46_renderer::Update_Lights(light_array &Lights, bool const Headlights
 	light_ssbo->update(&light_data, 0, offsetof(gl::light_data, lights) + sizeof(gl::light_element) * light_i);
 }
 
-void opengl46_renderer::Write_Local_Light(gl::light_element &Light, gfx::local_lights::light const &Source, glm::dvec3 const &Camera, glm::mat4 const &View)
+void opengl46_renderer::Write_Local_Light(gl::light_element &Light, gfx::local_lights::light const &Source, glm::dvec3 const &Camera, glm::mat4 const &View) const
 {
 	// a cone wider than a half of the space is no limit for the culling, but the shading still fades the light out of it
 	Light.type = gl::light_element::SPOT;
@@ -7674,7 +7674,7 @@ void opengl46_renderer::Render_ambient_occlusion(viewport_config &vp, gl::frameb
 	m_ao.apply(Mode, *vp.main_texd, *vp.ssao_blur_tex, Target, projection);
 }
 
-bool opengl46_renderer::Resolved_Depth_Target(viewport_config &vp)
+bool opengl46_renderer::Resolved_Depth_Target(viewport_config &vp) const
 {
 	if (vp.clusters_depth_fb)
 		return true;

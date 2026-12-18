@@ -344,7 +344,7 @@ void editor_nmt::index_sheets()
 	// where sheets overlap the one first by name is taken
 	std::ranges::sort(files);
 	bool const placed{m_north != 0.0 || m_east != 0.0};
-	int counts[9]{};
+	std::array<int, 9> counts{};
 	std::size_t skipped{0};
 	for (auto const &file : files)
 	{
@@ -860,11 +860,11 @@ std::shared_ptr<editor_nmt::square const> editor_nmt::fetch(key const &Key, std:
 	if (missing)
 	{
 		// the edge of the sheets: the rest of the square from the service
-		auto const service{fetch_service(Key, Error, Yielded)};
-		if (false == service->failed && service->width == local->width && service->height == local->height && std::abs(service->east - local->east) < 0.01 && std::abs(service->north - local->north) < 0.01)
+		auto const serviceResult{fetch_service(Key, Error, Yielded)};
+		if (false == serviceResult->failed && serviceResult->width == local->width && serviceResult->height == local->height && std::abs(serviceResult->east - local->east) < 0.01 && std::abs(serviceResult->north - local->north) < 0.01)
 			for (std::size_t i = 0; i < local->heights.size(); ++i)
 				if (local->heights[i] <= no_data)
-					local->heights[i] = service->heights[i];
+					local->heights[i] = serviceResult->heights[i];
 		Error.clear();
 	}
 	return local;

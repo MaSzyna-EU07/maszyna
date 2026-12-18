@@ -271,7 +271,7 @@ basic_cell::update_events() {
 
 // legacy method, updates sounds and polls event launchers within radius around specified point
 void
-basic_cell::update_sounds() {
+basic_cell::update_sounds() const {
 
     for( auto *sound : m_sounds ) {
         sound->play_event();
@@ -285,7 +285,7 @@ basic_cell::update_sounds() {
 
 // legacy method, triggers radio-stop procedure for all vehicles located on paths in the cell
 void
-basic_cell::radio_stop() {
+basic_cell::radio_stop() const {
 
     for( auto *path : m_paths ) {
         path->RadioStop();
@@ -919,7 +919,7 @@ basic_cell::TakeGrassClumps() {
     }
 }
 
-void basic_cell::create_map_geometry(std::vector<gfx::basic_vertex> &Bank, const gfx::geometrybank_handle Extra)
+void basic_cell::create_map_geometry(std::vector<gfx::basic_vertex> &Bank, const gfx::geometrybank_handle Extra) const
 {
     if (!m_active)
         return;
@@ -928,15 +928,15 @@ void basic_cell::create_map_geometry(std::vector<gfx::basic_vertex> &Bank, const
 		path->create_map_geometry(Bank, Extra);
 }
 
-void basic_cell::get_map_active_paths(map_colored_paths &handles)
+void basic_cell::get_map_active_paths(map_colored_paths &handles) const
 {
 	for (auto *path : m_paths)
 		path->get_map_active_paths(handles);
 }
 
-glm::vec3 basic_cell::find_nearest_track_point(const glm::dvec3 &pos)
+glm::vec3 basic_cell::find_nearest_track_point(const glm::dvec3 &pos) const
 {
-	float min = std::numeric_limits<float>::max();
+	float minDistance = std::numeric_limits<float>::max();
 	TTrack *nearest = nullptr;
 	glm::vec3 point;
 
@@ -944,9 +944,9 @@ glm::vec3 basic_cell::find_nearest_track_point(const glm::dvec3 &pos)
 		glm::dvec3 ep = path->get_nearest_point(pos);
 
 		float dist2 = glm::distance2(ep, pos);
-		if (dist2 < min) {
+		if (dist2 < minDistance) {
 			point = ep;
-			min = dist2;
+			minDistance = dist2;
 			nearest = path;
 		}
 	}
@@ -958,7 +958,7 @@ glm::vec3 basic_cell::find_nearest_track_point(const glm::dvec3 &pos)
 
 // executes event assigned to specified launcher
 void
-basic_cell::launch_event( TEventLauncher *Launcher, bool local_only ) {
+basic_cell::launch_event( TEventLauncher *Launcher, bool local_only ) const {
 	WriteLog( "Eventlauncher: " + Launcher->name() );
 	if (!local_only) {
 		if( Launcher->Event1 ) {
@@ -1160,8 +1160,8 @@ basic_section::Stretch( shape_node &Shape ) {
 void
 basic_section::insert( shape_node Shape ) {
 
-    std::vector<shape_spill::MergeCandidates> none;
-    insert( std::move( Shape ), none );
+    std::vector<shape_spill::MergeCandidates> noCandidates;
+    insert( std::move( Shape ), noCandidates );
 }
 
 void
@@ -1259,7 +1259,7 @@ basic_section::insert( lines_node Lines ) {
 
 // find a vehicle located nearest to specified point, within specified radius, optionally ignoring vehicles without drivers. reurns: located vehicle and distance
 std::tuple<TDynamicObject *, float>
-basic_section::find( glm::dvec3 const &Point, float const Radius, bool const Onlycontrolled, bool const Findbycoupler ) {
+basic_section::find( glm::dvec3 const &Point, float const Radius, bool const Onlycontrolled, bool const Findbycoupler ) const {
 
     // go through sections within radius of interest, and pick the nearest candidate
     TDynamicObject
@@ -1300,7 +1300,7 @@ basic_section::find( glm::dvec3 const &Point, TTraction const *Exclude ) {
 
 // finds a traction piece located nearest to specified point, sharing section with specified other piece and powered in specified direction. returns: located traction piece
 std::tuple<TTraction *, int, float>
-basic_section::find( glm::dvec3 const &Point, TTraction const *Other, int const Currentdirection ) {
+basic_section::find( glm::dvec3 const &Point, TTraction const *Other, int const Currentdirection ) const {
 
     // go through sections within radius of interest, and pick the nearest candidate
     TTraction
@@ -1714,8 +1714,8 @@ private:
 std::atomic<float> &
 mainDrawRange() {
 
-    static std::atomic<float> range { 0.f };
-    return range;
+    static std::atomic<float> mainRange { 0.f };
+    return mainRange;
 }
 
 // the rounds of the prefetch of the ring, one a frame (basic_region::PrefetchShapes())
@@ -1788,7 +1788,7 @@ basic_section::NoteDrawRange( float const Range ) {
 }
 
 bool
-basic_section::ShapesReady( float const Priority ) {
+basic_section::ShapesReady( float const Priority ) const {
 
     if( streamedShapes == nullptr ) { return true; }
     auto &shapes { *streamedShapes };
@@ -1829,7 +1829,7 @@ basic_section::Waiting() {
 }
 
 void
-basic_section::PrefetchShapes( float const Priority ) {
+basic_section::PrefetchShapes( float const Priority ) const {
 
     if( streamedShapes == nullptr ) { return; }
     auto &shapes { *streamedShapes };
@@ -2084,14 +2084,14 @@ void basic_section::get_map_active_paths(map_colored_paths &handles)
 glm::vec3 basic_section::find_nearest_track_point(const glm::dvec3 &point)
 {
 	glm::vec3 nearest(NAN);
-	float min = std::numeric_limits<float>::max();
+	float minDistance = std::numeric_limits<float>::max();
 
 	for (int x = -1; x < 2; x++)
 		for (int y = -1; y < 2; y++) {
 			glm::vec3 p = cell(point, glm::ivec2(x, y)).find_nearest_track_point(point);
 			float dist2 = glm::distance2(p, (glm::vec3)point);
-			if (dist2 < min) {
-				min = dist2;
+			if (dist2 < minDistance) {
+				minDistance = dist2;
 				nearest = p;
 			}
 		}
@@ -2279,10 +2279,10 @@ basic_region::update_events() {
     if( false == simulation::is_ready ) { return; }
 
     // render events and sounds from sectors near enough to the viewer
-    auto const range = EU07_SECTIONSIZE; // arbitrary range
-    auto const &sectionlist = sections( Global.pCamera.Pos, range );
+    auto const sectionRange = EU07_SECTIONSIZE; // arbitrary range
+    auto const &sectionlist = sections( Global.pCamera.Pos, sectionRange );
     for( auto *section : sectionlist ) {
-        section->update_events( Global.pCamera.Pos, range );
+        section->update_events( Global.pCamera.Pos, sectionRange );
     }
 }
 
@@ -2290,10 +2290,10 @@ basic_region::update_events() {
 void
 basic_region::update_sounds() {
     // render events and sounds from sectors near enough to the viewer
-    auto const range = 2750.f; // audible range of 100 db sound
-    auto const &sectionlist = sections( Global.pCamera.Pos, range );
+    auto const audibleRange = 2750.f; // audible range of 100 db sound
+    auto const &sectionlist = sections( Global.pCamera.Pos, audibleRange );
     for( auto *section : sectionlist ) {
-        section->update_sounds( Global.pCamera.Pos, range );
+        section->update_sounds( Global.pCamera.Pos, audibleRange );
     }
 }
 
@@ -2561,7 +2561,7 @@ writeShapeBlocks( std::map<section_key, basic_section *> const &Sections, std::s
 } // namespace
 
 void
-basic_region::AttachShapeBlocks( std::string const &Filename, std::uint64_t const Engine, std::uint64_t const Source ) {
+basic_region::AttachShapeBlocks( std::string const &Filename, std::uint64_t const Engine, std::uint64_t const Source ) const {
 
     auto reader { std::make_shared<shape_blocks::Reader>() };
     if( auto const reason { reader->Open( FileOnDisk( Filename ), Engine, Source ) }; false == reason.empty() ) {
@@ -2956,8 +2956,8 @@ basic_region::StoreShapes( std::string const &Filename, std::uint64_t const Engi
     auto const order { shape_blocks::FileOrder( table ) };
     WholeShapeBlockPacker packer { sections, order, materials, usedPrefabs, shapeSpill.get(), terrainSpill.get() };
     auto const pack = [ &packer ]( std::size_t const Index, world_cache::PackedTile &Packed ) { return packer.Pack( Index, Packed ); };
-    std::vector<gfx::CompactMesh> const none;
-    shape_blocks::FileHead const head { materials.names.names, Engine, Source, ( usedPrefabs != nullptr ? usedPrefabs->meshes : none ) };
+    std::vector<gfx::CompactMesh> const noPrefabs;
+    shape_blocks::FileHead const head { materials.names.names, Engine, Source, ( usedPrefabs != nullptr ? usedPrefabs->meshes : noPrefabs ) };
     auto const error { region_file::write_through_temporary( FileOnDiskToWrite( Filename ), [ &table, &order, &head, &pack ]( std::ostream &Output ) {
         if( auto const failure { shape_blocks::Write( Output, table, order, head, pack ) }; false == failure.empty() ) {
             throw std::runtime_error( failure );
@@ -3241,10 +3241,10 @@ basic_region::TrackJoin( TTrack *Track ) {
 void
 basic_region::RadioStop( glm::dvec3 const &Location ) {
 
-    auto const range = 2000.f;
-    auto const &sectionlist = sections( Location, range );
+    auto const soundRange = 2000.f;
+    auto const &sectionlist = sections( Location, soundRange );
     for( auto *section : sectionlist ) {
-        section->radio_stop( Location, range );
+        section->radio_stop( Location, soundRange );
     }
 }
 
@@ -3484,15 +3484,15 @@ basic_region::sections( glm::dvec3 const &Point, float const Radius ) {
 }
 
 void
-basic_region::PrefetchShapes( glm::dvec3 const &Point, std::vector<route_prefetch::RoutePoint> const &Route, std::chrono::steady_clock::duration const Budget ) {
+basic_region::PrefetchShapes( glm::dvec3 const &Point, std::vector<route_prefetch::RoutePoint> const &Route, std::chrono::steady_clock::duration const Budget ) const {
 
     auto const deadline { std::chrono::steady_clock::now() + Budget };
-    auto range { mainDrawRange().load( std::memory_order_relaxed ) };
-    if( range <= 0.f ) {
+    auto drawRange { mainDrawRange().load( std::memory_order_relaxed ) };
+    if( drawRange <= 0.f ) {
         // the main view wasn't drawn yet (the loading screen): as far as it reaches without the fog
-        range = Global.BaseDrawRange * Global.fDistanceFactor * Global.fDistanceFactor;
+        drawRange = Global.BaseDrawRange * Global.fDistanceFactor * Global.fDistanceFactor;
     }
-    auto const ring { static_cast<double>( range ) + EU07_SECTIONSIZE };
+    auto const ring { static_cast<double>( drawRange ) + EU07_SECTIONSIZE };
     auto const edgeDistance = [ &Point ]( basic_section const &Section ) {
         return std::max( 0.0, glm::length( Section.area().center - Point ) - static_cast<double>( Section.area().radius ) ); };
     std::vector<basic_section *> inRing;
@@ -3500,7 +3500,7 @@ basic_region::PrefetchShapes( glm::dvec3 const &Point, std::vector<route_prefetc
         sections( Point, static_cast<float>( ring ), inRing );
     }
     else {
-        ringSquare( *this, Point, range, inRing );
+        ringSquare( *this, Point, drawRange, inRing );
     }
     std::vector<std::pair<double, basic_section *>> geometry;
     auto const round { prefetchRound().fetch_add( 1 ) + 1 };
@@ -3609,7 +3609,7 @@ basic_region::sections( glm::dvec3 const &Point, float const Radius, std::vector
 
 // checks whether specified point is within boundaries of the region
 bool
-basic_region::point_inside( glm::dvec3 const &Location ) {
+basic_region::point_inside( glm::dvec3 const &Location ) const {
 
     if( false == region_bounded() ) {
         // as far as the nodes reach; a broken point still stays out, and so does one far beyond any world (a typo such as 1e13),
@@ -3863,7 +3863,7 @@ void basic_region::create_map_geometry()
 }
 
 // loads all geometry kept in binary terrain files which wasn't needed so far
-void basic_region::load_terrain()
+void basic_region::load_terrain() const
 {
     for( auto const &[ key, section ] : m_sections ) {
         section->load_region_blocks();
