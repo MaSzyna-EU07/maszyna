@@ -118,32 +118,19 @@ std::size_t locale::plural_form(long long n) const
 	return n == 1 ? 0 : 1;
 }
 
-bool locale::parse_translation(std::istream &stream)
-{
-	std::string line;
+namespace {
 
+// the fields of the .po entry being read
+struct PoEntry {
 	std::string msgid;
 	std::string msgstr;
 	std::string msgctxt;
 	std::vector<std::string> forms;
 	char last = 'x';
 
-	auto const commit = [&]() {
-		if (!msgid.empty() && !forms.empty())
-			plural_mapping.try_emplace(msgid, std::move(forms));
-		else if (!msgid.empty() && !msgstr.empty()) {
-			// TODO: context support is incomplete
-			if (!msgctxt.empty())
-				lang_mapping.try_emplace(msgctxt + "\x1d" + msgid, msgstr);
-			else
-				lang_mapping.try_emplace(msgid, msgstr);
-		}
-	};
-
-	while (std::getline(stream, line)) {
-		if (line.size() > 0 && line[0] == '#')
-			continue;
-
+	// the keyword the line starts with decides which field the following lines belong to
+	void startField(std::string const &line)
+	{
 		if (line.starts_with("msgid_plural"))
 			last = 'p';
 		else if (line.starts_with("msgid"))
@@ -156,29 +143,101 @@ bool locale::parse_translation(std::istream &stream)
 			last = 's';
 		else if (line.starts_with("msgctxt"))
 			last = 'c';
+	}
 
-		if (line.size() > 1 && last != 'x') {
-			if (last == 'i')
-				msgid += parse_c_literal(line);
-			else if (last == 's')
-				msgstr += parse_c_literal(line);
-			else if (last == 'n')
-				forms.back() += parse_c_literal(line);
-			else if (last == 'c')
-				msgctxt += parse_c_literal(line);
+	void appendLiteral(std::string const &text)
+	{
+		if (last == 'i')
+			msgid += text;
+		else if (last == 's')
+			msgstr += text;
+		else if (last == 'n')
+			forms.back() += text;
+		else if (last == 'c')
+			msgctxt += text;
+	}
+
+	template <typename Lang, typename Plural>
+	void commit(Lang &lang_mapping, Plural &plural_mapping)
+	{
+		if (!msgid.empty() && !forms.empty())
+			plural_mapping.try_emplace(msgid, std::move(forms));
+		else if (!msgid.empty() && !msgstr.empty()) {
+			// TODO: context support is incomplete
+			if (!msgctxt.empty())
+				lang_mapping.try_emplace(msgctxt + "\x1d" + msgid, msgstr);
+			else
+				lang_mapping.try_emplace(msgid, msgstr);
+		}
+	}
+};
+
+} // namespace
+
+bool locale::parse_translation(std::istream &stream)
+{
+	std::string line;
+	PoEntry entry;
+
+	while (std::getline(stream, line)) {
+		if (line.size() > 0 && line[0] == '#')
+			continue;
+
+		entry.startField(line);
+
+		if (line.size() > 1 && entry.last != 'x') {
+			// the literal is read only for the fields which keep it
+			if (entry.last == 'i' || entry.last == 's' || entry.last == 'n' || entry.last == 'c')
+				entry.appendLiteral(parse_c_literal(line));
 		}
 		else {
-			commit();
+			entry.commit(lang_mapping, plural_mapping);
 			return true;
 		}
 	}
 
-	if (!msgid.empty()) {
-		commit();
+	if (!entry.msgid.empty()) {
+		entry.commit(lang_mapping, plural_mapping);
 		return true;
 	}
 	return false;
 }
+
+namespace {
+
+// the character a backslash escape stands for; the hexadecimal escape reads its two digits from the stream
+void appendEscaped(char const c, std::istream &stream, std::string &out)
+{
+	if (c == 'r')
+		out += '\r';
+	else if (c == 'n')
+		out += '\n';
+	else if (c == 't')
+		out += '\t';
+	else if (c == '\\')
+		out += '\\';
+	else if (c == '?')
+		out += '?';
+	else if (c == '\'')
+		out += '\'';
+	else if (c == '"')
+		out += '"';
+	else if (c == 'x') {
+		char n1 = static_cast<char>(stream.get() - 48);
+		char n2 = static_cast<char>(stream.get() - 48);
+		if (n1 > 9)
+			n1 -= 7;
+		if (n1 > 16)
+			n1 -= 32;
+		if (n2 > 9)
+			n2 -= 7;
+		if (n2 > 16)
+			n2 -= 32;
+		out += n1 << 4 | n2;
+	}
+}
+
+} // namespace
 
 std::string locale::parse_c_literal(const std::string &str)
 {
@@ -195,33 +254,7 @@ std::string locale::parse_c_literal(const std::string &str)
 		else if (active && !escape && c == '\\')
 			escape = true;
 		else if (active && escape) {
-			if (c == 'r')
-				out += '\r';
-			else if (c == 'n')
-				out += '\n';
-			else if (c == 't')
-				out += '\t';
-			else if (c == '\\')
-				out += '\\';
-			else if (c == '?')
-				out += '?';
-			else if (c == '\'')
-				out += '\'';
-			else if (c == '"')
-				out += '"';
-			else if (c == 'x') {
-				char n1 = static_cast<char>(stream.get() - 48);
-				char n2 = static_cast<char>(stream.get() - 48);
-				if (n1 > 9)
-					n1 -= 7;
-				if (n1 > 16)
-					n1 -= 32;
-				if (n2 > 9)
-					n2 -= 7;
-				if (n2 > 16)
-					n2 -= 32;
-				out += n1 << 4 | n2;
-			}
+			appendEscaped(c, stream, out);
 			escape = false;
 		}
 		else if (active)

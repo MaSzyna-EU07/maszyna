@@ -65,7 +65,7 @@ class cParser //: public std::stringstream
         buffer_TEXT
     };
     // constructors:
-    cParser(std::string const &Stream, buffertype const Type = buffer_TEXT, std::string Path = "", bool const Loadtraction = true, std::vector<std::string> Parameters = std::vector<std::string>(), bool allowRandom = false );
+    explicit cParser(std::string const &Stream, buffertype const Type = buffer_TEXT, std::string Path = "", bool const Loadtraction = true, std::vector<std::string> Parameters = std::vector<std::string>(), bool allowRandom = false );
     // a parser which gives back what the tape recorded (utilities/parsertape.h), token by token, with the state the reader may ask
     // about and the side effects of the includes at the same places; the tape has to outlive the parser
     explicit cParser( parser_tape::reader &Tape );
@@ -239,6 +239,10 @@ class cParser //: public std::stringstream
             head = 0; }
     };
 	void startIncludeFromParser(cParser &srcParser, bool ToLower, std::string includefile);
+	bool leaveTerrainOut(cParser &srcParser, std::string const &includefile, std::string const &layername);
+	bool takeIncludeTape(std::string const &includefile, std::vector<std::string> const &includeparameters);
+	void openIncludeFile(std::string const &includefile, std::vector<std::string> includeparameters);
+	void openIncludeLayer(std::string const &includefile, std::string const &layername);
 	scene::include_site include_site() const;
 	// opens the file the include directive the token starts names; true if it was one, and the next token is to be read in its place
 	bool handleIncludeIfPresent(std::string_view token, bool ToLower, const char *Break);

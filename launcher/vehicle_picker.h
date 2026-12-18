@@ -21,7 +21,7 @@ private:
 	const std::string *selected_group = nullptr;
 	const skin_set *selected_skinset = nullptr;
 	bool display_by_groups = true;
-	deferred_image placeholder_mini;
+	deferred_image placeholder_mini{"textures/mini/other"};
 	std::array<char, 128> search_query = { 0 };
 	std::map<vehicle_type, std::string> type_names =
 	{

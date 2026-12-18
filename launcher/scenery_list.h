@@ -55,7 +55,7 @@ private:
 	scenery_scanner &scanner;
 	scenery_desc *selected_scenery = nullptr;
 	trainset_desc *selected_trainset = nullptr;
-	deferred_image placeholder_mini;
+	deferred_image placeholder_mini{"textures/mini/other"};
 	// a vehicle dropped on a gap between the vehicles of a trainset: put in there once they're all drawn, not while they are
 	std::function<void()> m_drop;
 

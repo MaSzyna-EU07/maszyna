@@ -421,6 +421,30 @@ void track_ride::advance(TCamera &Camera, double const Deltatime, bool const Dri
 	if (std::abs(m_speed) < 0.5 && false == m_orient_pending)
 		m_direction = look_direction(look);
 
+	advance_place(dt);
+	if (m_up != m_down)
+		m_height = std::clamp(m_height + (m_up ? 1.0 : -1.0) * std::clamp(m_height, 2.0, 50.0) * (m_shift ? 3.0 : 1.0) * dt, 0.5, 500.0);
+
+	// the switch ahead
+	m_switch = track_ride_walk::facing_switch_ahead(m_place, m_speed < 0.0 ? -m_direction : m_direction, switch_reach, m_switch_distance);
+	m_km_age += dt;
+	if (m_km_age > 0.5)
+	{
+		m_km_age = 0.0;
+		update_kilometrage();
+	}
+
+	if (m_orient_pending)
+	{
+		orient_camera(Camera);
+	}
+	glide_camera(Camera, dt);
+	Camera.Velocity = glm::dvec3{0.0};
+}
+
+// the speed taken to what the keys ask for, the place moved by it along the track
+void track_ride::advance_place(double const dt)
+{
 	auto const top{m_ctrl ? 250.0 : m_shift ? 60.0 : 20.0};
 	auto const wanted{static_cast<double>((m_forward ? 1 : 0) - (m_back ? 1 : 0)) * top};
 	auto const rate{(wanted == 0.0 || wanted * m_speed < 0.0 ? 2.5 : 1.2) * std::max(top, std::abs(m_speed))};
@@ -438,33 +462,33 @@ void track_ride::advance(TCamera &Camera, double const Deltatime, bool const Dri
 		if (halted == track_ride_walk::halt::end)
 			m_speed = 0.0;
 	}
-	if (m_up != m_down)
-		m_height = std::clamp(m_height + (m_up ? 1.0 : -1.0) * std::clamp(m_height, 2.0, 50.0) * (m_shift ? 3.0 : 1.0) * dt, 0.5, 500.0);
+}
 
-	// the switch ahead
-	m_switch = track_ride_walk::facing_switch_ahead(m_place, m_speed < 0.0 ? -m_direction : m_direction, switch_reach, m_switch_distance);
-	m_km_age += dt;
-	if (m_km_age > 0.5)
-	{
-		m_km_age = 0.0;
-		auto const at{rail_point()};
-		double km{0.0};
-		auto const line{kilometrage::line_at(at)};
-		m_km = false == line.empty() && kilometrage::km_at(line, at, km) ? kilometrage::text(km) : std::string{};
-	}
+// the kilometrage of the place
+void track_ride::update_kilometrage()
+{
+	auto const at{rail_point()};
+	double km{0.0};
+	auto const line{kilometrage::line_at(at)};
+	m_km = false == line.empty() && kilometrage::km_at(line, at, km) ? kilometrage::text(km) : std::string{};
+}
 
-	if (m_orient_pending)
-	{
-		// along the way ahead, a little down to the rails
-		m_orient_pending = false;
-		glm::dvec3 point;
-		glm::dvec3 forward;
-		track_ride_walk::frame(m_place, point, forward);
-		auto const ahead{forward * static_cast<double>(m_direction)};
-		Camera.Angle.y = static_cast<float>(std::atan2(-ahead.x, -ahead.z));
-		Camera.Angle.x = -0.12f;
-		Camera.Angle.z = 0.0f;
-	}
+// the camera turned along the way ahead, a little down to the rails
+void track_ride::orient_camera(TCamera &Camera)
+{
+	m_orient_pending = false;
+	glm::dvec3 point;
+	glm::dvec3 forward;
+	track_ride_walk::frame(m_place, point, forward);
+	auto const ahead{forward * static_cast<double>(m_direction)};
+	Camera.Angle.y = static_cast<float>(std::atan2(-ahead.x, -ahead.z));
+	Camera.Angle.x = -0.12f;
+	Camera.Angle.z = 0.0f;
+}
+
+// the camera put over the rails, gliding there from where it was when it has just entered or jumped
+void track_ride::glide_camera(TCamera &Camera, double const dt)
+{
 	auto const target{rail_point() + glm::dvec3{0.0, m_height, 0.0}};
 	if (m_glide_pending)
 	{
@@ -480,7 +504,6 @@ void track_ride::advance(TCamera &Camera, double const Deltatime, bool const Dri
 	}
 	else
 		Camera.Pos = target;
-	Camera.Velocity = glm::dvec3{0.0};
 }
 
 bool track_ride::jump_side(int const Side, glm::dvec3 const &Look)

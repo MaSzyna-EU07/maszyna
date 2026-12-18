@@ -32,7 +32,7 @@ std::string numbered(std::string const &Name)
 } // namespace
 
 ui::scenerylist_panel::scenerylist_panel(scenery_scanner &scanner)
-    : ui_panel(STR("Scenario list"), false), scanner(scanner), placeholder_mini("textures/mini/other")
+    : ui_panel(STR("Scenario list"), false), scanner(scanner)
 {
 }
 

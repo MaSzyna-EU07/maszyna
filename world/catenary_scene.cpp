@@ -12110,7 +12110,8 @@ catenary_chain_poles_to_name( std::size_t const Index ) {
 
 std::size_t
 catenary_chain_name_poles( std::size_t const Index ) {
-    auto const renames { chain_pole_renames( Index ) };
+    auto const polenames { chain_pole_renames( Index ) };
+    std::map<std::string, std::string> const renames { polenames.begin(), polenames.end() };
     if( false == renames.empty() ) { rename_suspensions( Chains[ Index ].file, renames ); }
     return renames.size();
 }

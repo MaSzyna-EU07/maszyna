@@ -61,7 +61,7 @@ std::optional<double> parse_number(std::string const &Text) {
 		if (used != number.size() || false == valid(value))
 			return std::nullopt;
 		return value;
-	} catch (std::exception const &) {
+	} catch (std::logic_error const &) {
 		return std::nullopt;
 	}
 }
