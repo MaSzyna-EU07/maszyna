@@ -425,7 +425,7 @@ bool TDynamicObject::loadModelsWheelKeyword( cParser &parser, std::string &token
 					parser.getTokens( 1, false ); parser >> token;
                     for (i = 0; i < iAnimType[ANIM_WHEELS]; ++i) // liczba osi
                     { // McZapkie-050402: wyszukiwanie kol o nazwie str*
-                        asAnimName = token + std::to_string(i + 1);
+                        asAnimName = std::format("{}{}", token, i + 1);
                         pAnimations[i].smAnimated = GetSubmodelFromName( mdModel, asAnimName );
                         if (pAnimations[i].smAnimated)
                         {
@@ -484,7 +484,7 @@ bool TDynamicObject::loadModelsPantographLowerKeyword( cParser &parser, std::str
                     if (pants)
                         for (int i = 0; i < iAnimType[ANIM_PANTS]; i++)
                         { // Winger 160204: wyszukiwanie max 2 patykow o nazwie str*
-                            asAnimName = token + std::to_string(i + 1);
+                            asAnimName = std::format("{}{}", token, i + 1);
                             sm = GetSubmodelFromName( mdModel, asAnimName );
                             pants[i].smElement[0] = sm; // jak NULL, to nie będzie animowany
                             if (sm)
@@ -548,7 +548,7 @@ bool TDynamicObject::loadModelsPantographLowerKeyword( cParser &parser, std::str
 					if( pants ) {
 						for( int i = 0; i < iAnimType[ ANIM_PANTS ]; i++ ) {
                             // Winger 160204: wyszukiwanie max 2 patykow o nazwie str*
-							asAnimName = token + std::to_string( i + 1 );
+							asAnimName = std::format("{}{}", token, i + 1);
                             sm = GetSubmodelFromName( mdModel, asAnimName );
 							pants[ i ].smElement[ 1 ] = sm; // jak NULL, to nie będzie animowany
 							if( sm ) { // w EP09 wywalało się tu z powodu NULL
@@ -626,7 +626,7 @@ bool TDynamicObject::loadModelsPantographUpperKeyword( cParser &parser, std::str
                     if( pants ) {
                         for( int i = 0; i < iAnimType[ ANIM_PANTS ]; i++ ) {
                             // Winger 160204: wyszukiwanie max 2 patykow o nazwie str*
-                            asAnimName = token + std::to_string( i + 1 );
+                            asAnimName = std::format("{}{}", token, i + 1);
                             pants[ i ].smElement[ 2 ] = GetSubmodelFromName( mdModel, asAnimName );
                             if( pants[ i ].smElement[ 2 ] ) {
                                 pants[ i ].smElement[ 2 ]->WillBeAnimated();
@@ -644,7 +644,7 @@ bool TDynamicObject::loadModelsPantographUpperKeyword( cParser &parser, std::str
                     if( pants ) {
                         for( int i = 0; i < iAnimType[ ANIM_PANTS ]; i++ ) {
                             // Winger 160204: wyszukiwanie max 2 patykow o nazwie str*
-                            asAnimName = token + std::to_string( i + 1 );
+                            asAnimName = std::format("{}{}", token, i + 1);
                             pants[ i ].smElement[ 3 ] = GetSubmodelFromName( mdModel, asAnimName );
                             if( pants[ i ].smElement[ 3 ] ) {
                                 pants[ i ].smElement[ 3 ]->WillBeAnimated();
@@ -662,7 +662,7 @@ bool TDynamicObject::loadModelsPantographUpperKeyword( cParser &parser, std::str
                     if( pants ) {
                         for( int i = 0; i < iAnimType[ ANIM_PANTS ]; i++ ) {
                             // Winger 160204: wyszukiwanie max 2 patykow o nazwie str*
-                            asAnimName = token + std::to_string( i + 1 );
+                            asAnimName = std::format("{}{}", token, i + 1);
                             pants[ i ].smElement[ 4 ] = GetSubmodelFromName( mdModel, asAnimName );
                             if( pants[ i ].smElement[ 4 ] ) {
                                 pants[ i ].smElement[ 4 ]->WillBeAnimated();
@@ -806,7 +806,7 @@ bool TDynamicObject::loadModelsLinkageKeyword( cParser &parser, std::string &tok
                     asAnimName = "";
                     for( int i = 1; i <= 4; ++i ) {
                         // McZapkie-050402: wyszukiwanie max 4 wahaczy o nazwie str*
-                        asAnimName = token + std::to_string( i );
+                        asAnimName = std::format("{}{}", token, i);
                         smWahacze[ i - 1 ] = GetSubmodelFromName( mdModel, asAnimName );
                         if( smWahacze[ i - 1 ] ) {
                             smWahacze[ i - 1 ]->WillBeAnimated();
@@ -866,7 +866,7 @@ bool TDynamicObject::loadModelsDoorKeyword( cParser &parser, std::string &token,
                     for (i = 0; i < iAnimType[ANIM_DOORS]; ++i) // liczba drzwi
                     { // NBMX wrzesien 2003: wyszukiwanie drzwi o nazwie str*
                       // ustalenie submodelu
-                        asAnimName = token + std::to_string(i + 1);
+                        asAnimName = std::format("{}{}", token, i + 1);
                         pAnimations[ i + j ].smAnimated = GetSubmodelFromName( mdModel, asAnimName );
                         if (pAnimations[i + j].smAnimated)
                         {
@@ -890,7 +890,7 @@ bool TDynamicObject::loadModelsDoorKeyword( cParser &parser, std::string &token,
                     auto error { door_wings::read_spec( parser, spec ) };
                     if( error.empty()
                      && ( spec.number < 1 || spec.number > iAnimType[ ANIM_DOORS ] ) ) {
-                        error = "no door wing " + std::to_string( spec.number ) + " among the door animations";
+                        error = std::format("no door wing {} among the door animations", spec.number);
                     }
                     if( false == error.empty() ) {
                         ErrorLog( "Bad model: " + asFileName + " - animdoor: " + error, logtype::model );
@@ -916,7 +916,7 @@ bool TDynamicObject::loadModelsDoorKeyword( cParser &parser, std::string &token,
                     for (i = 0; i < iAnimType[ANIM_DOORSTEPS]; ++i) // liczba drzwi
                     { // NBMX wrzesien 2003: wyszukiwanie drzwi o nazwie str*
                       // ustalenie submodelu
-                        asAnimName = token + std::to_string(i + 1);
+                        asAnimName = std::format("{}{}", token, i + 1);
                         pAnimations[i + j].smAnimated = GetSubmodelFromName( mdModel, asAnimName );
                         if (pAnimations[i + j].smAnimated)
                         {
@@ -956,7 +956,7 @@ void TDynamicObject::loadModelsMirrorWiperKeyword( cParser &parser, std::string 
                     for( i = 0; i < iAnimType[ ANIM_MIRRORS ]; ++i ) // liczba drzwi
                     { // NBMX wrzesien 2003: wyszukiwanie drzwi o nazwie str*
                       // ustalenie submodelu
-                        asAnimName = token + std::to_string( i + 1 );
+                        asAnimName = std::format("{}{}", token, i + 1);
                         pAnimations[ i + j ].smAnimated = GetSubmodelFromName( mdModel, asAnimName );
                         if( pAnimations[ i + j ].smAnimated ) {
                             pAnimations[ i + j ].smAnimated->WillBeAnimated(); // wyłączenie optymalizacji transformu
@@ -994,7 +994,7 @@ void TDynamicObject::loadWiperPrefix(cParser &parser, std::string &token, std::s
 		fitWipers();
 		for (int i = 0; i < iAnimType[ANIM_WIPERS]; i++) // zebranie wszystkich submodeli wycieraczek
 		{
-			asAnimName = token + std::to_string(i + 1);
+			asAnimName = std::format("{}{}", token, i + 1);
 			bindWiperArm(i, {asAnimName + "_p1", asAnimName + "_p2", asAnimName + "_p3"});
 		}
 	}
