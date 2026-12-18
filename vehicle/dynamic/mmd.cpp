@@ -388,7 +388,7 @@ bool TDynamicObject::loadModelsGeneralKeyword( cParser &parser, std::string &tok
                         if( token.back() == ':' ) {
                             auto loadmodel { deserialize_random_set( parser ) };
                             replace_slashes( loadmodel );
-                            LoadModelOverrides.emplace( token.erase( token.size() - 1 ), loadmodel );
+                            LoadModelOverrides.try_emplace( token.erase( token.size() - 1 ), loadmodel );
                         }
                     }
                 }

@@ -2698,7 +2698,7 @@ event_manager::insert( basic_event *Event ) {
     }
     if( lookup == m_eventmap.end() ) {
         // if it's first event with such name, it's potential candidate for the execution queue
-        m_eventmap.emplace( Event->m_name, m_events.size() - 1 );
+        m_eventmap.try_emplace( Event->m_name, m_events.size() - 1 );
         if( Event->Ignored() != true
          && false == m_quietstart
          && contains(Event->m_name, "onstart") ) {
