@@ -17,7 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include <numbers>
 #include <optional>
 #include <unordered_map>
-#include "utilities/transparentstringhash.h"
+#include "utilities/transparenthash.h"
 #include "physics/brakes.h"
 #include "physics/couplerphysics.h"
 #include "physics/weatherphysics.h"

@@ -10,7 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include "audio/sound.h"
-#include "utilities/transparentstringhash.h"
+#include "utilities/transparenthash.h"
 
 namespace simulation {
 

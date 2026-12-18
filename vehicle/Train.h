@@ -23,7 +23,7 @@ http://mozilla.org/MPL/2.0/.
 #include "scripting/pythonscreenviewer.h"
 #include "scripting/scriptscreens.h"
 #include "utilities/dictionary.h"
-#include "utilities/transparentstringhash.h"
+#include "utilities/transparenthash.h"
 
 #undef snprintf // pyint.h->python
 

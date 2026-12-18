@@ -14,7 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include <functional>
 
 #include "utilities/Classes.h"
-#include "utilities/transparentstringhash.h"
+#include "utilities/transparenthash.h"
 #include "interfaces/IMaterial.h"
 #include "model/materialdata.h"
 #include "model/partposes.h"
