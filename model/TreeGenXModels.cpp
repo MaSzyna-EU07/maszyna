@@ -283,7 +283,8 @@ bool make(trees::variant const &Variant, std::string const &Made, std::string &E
 		Error = std::format("the folder {} can't be written to", std::filesystem::path{path}.parent_path().generic_string());
 		return false;
 	}
-	if (false == kept.grownAhead)
+	// a variant whose species has no profile can't be grown: it doesn't start the batch, which would run on every load then
+	if ((false == kept.grownAhead) && trees::species_named(Variant.species, profiles_folder).has_value())
 	{
 		kept.grownAhead = true;
 		growAhead(kept);
