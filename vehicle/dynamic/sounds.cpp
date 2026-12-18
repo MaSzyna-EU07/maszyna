@@ -1425,7 +1425,6 @@ TDynamicObject::powertrain_sounds::renderTractionMotorSounds( physics::Vehicle c
     double volume { 0.0 };
 
     // motor sounds
-    volume = 0.0;
     // generic traction motor sounds
     if( false == motors.empty() ) {
 
