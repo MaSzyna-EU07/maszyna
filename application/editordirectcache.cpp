@@ -20,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/Track.h"
 #include "world/worldlogicpatch.h"
 
+#include <algorithm>
 #include <chrono>
 #include <format>
 #include <span>
@@ -27,10 +28,6 @@ http://mozilla.org/MPL/2.0/.
 namespace editor_direct_cache {
 
 namespace {
-
-// a track this close to a vehicle of the scenery may place it elsewhere once edited, and the regions a load by regions starts with go
-// by the places of the vehicles [m]
-constexpr double vehicleReach{2000.0};
 
 // what the steps after the logic cache get: the request of its patch, with the files and the edits of the save, and how it went
 struct AfterLogic {
@@ -60,13 +57,13 @@ world_logic_patch::EditKind kindOf(scene::SaveEdit const &Edit) {
     }
 }
 
-// why the edit of the track can't be patched: a vehicle of the scenery near it, which it may move
+// why the edit of the track can't be patched: a vehicle of the scenery, which it may place elsewhere. a consist is placed from the track
+// its trainset names along the tracks joined to it, and the edit may change those joins where the track was as well as where it is; the
+// place it was isn't known after the save, and the editor's vehicles needn't stand where the scenery starts them. so with any vehicle in
+// the scenery the track is left to the compiler. the tracks of a template are left to it by the patch, as statements of a region
 std::string trackRefusal(TTrack const &Track) {
-    auto const reach{static_cast<double>(Track.radius()) + vehicleReach};
-    for (auto const *vehicle : simulation::Vehicles.sequence()) {
-        if (vehicle != nullptr && glm::distance(vehicle->GetPosition(), Track.location()) < reach) {
-            return std::format(R"(the track "{}" is near the vehicle "{}")", Track.name(), vehicle->name());
-        }
+    if (std::ranges::any_of(simulation::Vehicles.sequence(), [](TDynamicObject const *Vehicle) { return Vehicle != nullptr; })) {
+        return std::format(R"(the track "{}" may move the vehicles of the scenery)", Track.name());
     }
     return {};
 }

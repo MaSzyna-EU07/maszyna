@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include <chrono>
 #include <format>
 #include <map>
+#include <ranges>
 #include <set>
 #include <span>
 #include <sstream>
@@ -35,9 +36,6 @@ using world_logic_cache::statement;
 // a node moved stays in the region of its statement when it is this far from the edges of the region: the place written may differ
 // from the one the editor holds by the rounding of its numbers [m]
 constexpr double nodeMargin{1.0};
-// the geometry of a template is held to lie this close to the origin of its include on the plane, so that the statement of a shape of an
-// include moved stays in its region when the origin stays this far from the edges [m]
-constexpr double includeMargin{256.0};
 
 double secondsSince(std::chrono::steady_clock::time_point const Start) {
 	return std::chrono::duration<double>(std::chrono::steady_clock::now() - Start).count();
@@ -527,18 +525,12 @@ std::string CachePatch::checkRegion(Edit const &Item, Placement const &Place) co
 			return "a node moves out of the region of its statement, or near its edge";
 		return {};
 	}
-	for (auto index{Place.first}; index <= Place.last; ++index) {
-		auto const region{statements[index].region};
-		if (region == 0)
-			continue;
-		auto const &before{blocks.statements.contexts[statements[index].context]};
-		auto const changed{contexts.find(index)};
-		auto const &after{changed != contexts.end() ? changed->second : before};
-		if (!before.has_offset || !after.has_offset)
-			return "a statement of a region in an include with no origin of its own";
-		if (world_logic_cache::statement_region(before.offset_x, before.offset_z) != region || !inRegion(after.offset_x, after.offset_z, includeMargin, region))
-			return "an include moves out of the region of its statements, or near its edge";
-	}
+	// where an include puts the nodes of its template depends on their kinds, on the parameters and on how far the template reaches,
+	// none of which the patch follows: the region of each of its statements would have to be worked out as the loader does. so an edit
+	// of an include holding a statement of a region (a node, a track, an event placed in one) is left to the compiler
+	auto const ofRegion{[&statements](std::size_t const Index) { return statements[Index].region != 0; }};
+	if (std::ranges::any_of(std::views::iota(Place.first, Place.last + 1), ofRegion))
+		return "an include edited holds statements of a region";
 	return {};
 }
 
