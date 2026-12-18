@@ -389,7 +389,7 @@ void state_manager::process_commands() {
 		Blackbox.command( nullptr, commanddata.command, commanddata.action, commanddata.param1, commanddata.param2 );
 		if (commanddata.command == user_command::consistreleaser) {
 			TDynamicObject *found_vehicle = simulation::Vehicles.find(commanddata.payload);
-			TDynamicObject *vehicle = found_vehicle;
+			TDynamicObject const *vehicle = found_vehicle;
 
 			while (vehicle) {
 				vehicle->physics->brakes.distributor->Releaser(commanddata.action != GLFW_RELEASE ? 1 : 0);
@@ -505,7 +505,7 @@ void state_manager::process_commands() {
 			std::getline(ss, vehicle_name, '%');
 
 			basic_event *ev = Events.FindEvent(event_name);
-			TDynamicObject *vehicle = nullptr;
+			TDynamicObject const *vehicle = nullptr;
 			if (!vehicle_name.empty())
 				vehicle = simulation::Vehicles.find(vehicle_name);
 
