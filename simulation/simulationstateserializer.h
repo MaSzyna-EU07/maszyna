@@ -276,12 +276,12 @@ private:
 	// makes model instance defined by a scenery file a part of the simulation
 	bool insert_model( TAnimModel *Instance, cParser const &Input, std::size_t Line, scene::source_span const &Span );
 	// what the statement just read made of the surroundings, while the tape is recorded
-	world_source::statement_surroundings made_surroundings( std::string const &Token, std::optional<glm::dvec3> const &Location, world_logic_cache::context const &Context ) const;
+	world_source::statement_surroundings made_surroundings( std::string_view Token, std::optional<glm::dvec3> const &Location, world_logic_cache::context const &Context ) const;
     TDynamicObject * deserialize_dynamic( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data const &Nodedata );
     sound_source * deserialize_sound( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data const &Nodedata );
     void init_time();
     // skips content of stream until specified token
-    void skip_until( cParser &Input, std::string const &Token );
+    void skip_until( cParser &Input, std::string_view Token );
     // transforms provided location by specifed rotation and offset
     glm::dvec3 transform( glm::dvec3 Location, scene::scratch_data const &Scratchpad );
     void export_nodes_to_stream( std::ostream &, bool Dirty ) const;

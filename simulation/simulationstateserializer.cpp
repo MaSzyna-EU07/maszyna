@@ -393,7 +393,7 @@ replay_order( world_logic_cache::statement_table const &Table ) {
 
 // binds the two regions, noting what bound them when the pair is new
 void
-bind_noted( deserializer_state &State, std::uint64_t const First, std::uint64_t const Second, std::string_view const Reason, std::string_view const Name ) {
+bind_noted( deserializer_state &Loading, std::uint64_t const First, std::uint64_t const Second, std::string_view const Reason, std::string_view const Name ) {
 
     auto const before { Loading.statements.bindings.size() };
     world_logic_cache::bind_regions( Loading.statements, First, Second );
@@ -633,10 +633,10 @@ bind_references( deserializer_state &State ) {
 
 // the folder of the cache file, which holds the folder of the shared segments
 std::string
-cache_folder( std::string const &Cachefile ) {
+cache_folder( std::string_view const Cachefile ) {
 
     auto const split { Cachefile.find_last_of( "/\\" ) };
-    return ( split == std::string::npos ? std::string {} : Cachefile.substr( 0, split + 1 ) );
+    return ( split == std::string_view::npos ? std::string {} : std::string { Cachefile.substr( 0, split + 1 ) } );
 }
 
 // whether what was written before (the shared segments of the logic cache, the packages of the maps) may be taken over as it was:
@@ -974,7 +974,7 @@ take_over_includes( deserializer_state &Loading, std::vector<std::string> const 
 // where the outermost parser opened its includes on the tape; Engine: the hash of the build, which the packages written before have to
 // be made by to be taken over
 void
-write_world_source( deserializer_state &State, std::string_view const Tape, std::vector<std::string> const &Files, std::vector<std::size_t> const &Includes, std::uint64_t const Engine ) {
+write_world_source( deserializer_state &Loading, std::string_view const Tape, std::vector<std::string> const &Files, std::vector<std::size_t> const &Includes, std::uint64_t const Engine ) {
 
     auto const settings { map_settings( Loading.cachesettings ) };
     // every package gets the key of its run; in the editor's compile (reuse_asked()) the packages written before whose runs are as
@@ -1535,7 +1535,7 @@ state_serializer::deserialize_ordered( deserializer_state &Loading, std::chrono:
 // model instance of the surroundings, or a node of geometry, in the tile it went into, or with the binary terrain, which leaves the
 // geometry out, in the tile of the origin it was read in
 world_source::statement_surroundings
-state_serializer::made_surroundings( std::string const &Token, std::optional<glm::dvec3> const &Location, world_logic_cache::context const &Context ) const {
+state_serializer::made_surroundings( std::string_view const Token, std::optional<glm::dvec3> const &Location, world_logic_cache::context const &Context ) const {
 
     world_source::statement_surroundings result;
     if( Token != "node" ) { return result; }
@@ -4478,7 +4478,7 @@ state_serializer::deserialize_sound( cParser &Input, scene::scratch_data &Scratc
 
 // skips content of stream until specified token
 void
-state_serializer::skip_until( cParser &Input, std::string const &Token ) {
+state_serializer::skip_until( cParser &Input, std::string_view const Token ) {
 
     std::string token { Input.getToken<std::string>() };
     while( false == token.empty()
