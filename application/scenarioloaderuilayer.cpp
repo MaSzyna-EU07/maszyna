@@ -25,8 +25,7 @@ size_t utf8_char_count(const std::string& str)
 	size_t count = 0;
 	for (size_t i = 0; i < str.length(); )
 	{
-		unsigned char c = static_cast<unsigned char>(str[i]);
-		if ((c & 0x80) == 0x00)
+		if (unsigned char c = static_cast<unsigned char>(str[i]); (c & 0x80) == 0x00)
 		{
 			// 1-byte character (ASCII)
 			i += 1;

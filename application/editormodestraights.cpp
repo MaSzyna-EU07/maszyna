@@ -290,8 +290,7 @@ glm::dvec3 editor_mode::snap_straight_direction(glm::dvec3 const &Pivot, glm::dv
 	auto const direction{offset / length};
 	for (auto const &other : m_straights.neighbours)
 	{
-		auto const sine{direction.x * other.direction.y - direction.y * other.direction.x};
-		if (std::abs(sine) > std::sin(glm::radians(kParallelSnapAngle)))
+		if (auto const sine{direction.x * other.direction.y - direction.y * other.direction.x}; std::abs(sine) > std::sin(glm::radians(kParallelSnapAngle)))
 			continue;
 		auto const aligned{other.direction * (glm::dot(direction, other.direction) < 0.0 ? -1.0 : 1.0)};
 		return {Pivot.x + aligned.x * length, Moved.y, Pivot.z + aligned.y * length};

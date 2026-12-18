@@ -118,8 +118,7 @@ std::string shown(std::string const &Word)
 // the number of the switch of a unit: of its name once named after the station, of its record, else of its place
 std::string unit_number(station::unit const &Unit, std::string const &Stem, std::size_t const Index)
 {
-	auto const &name{Unit.parts.front()->name()};
-	if (name.size() > Stem.size() && name.compare(0, Stem.size(), Stem) == 0)
+	if (auto const &name{Unit.parts.front()->name()}; name.size() > Stem.size() && name.compare(0, Stem.size(), Stem) == 0)
 	{
 		auto digits{name.substr(Stem.size())};
 		while (false == digits.empty() && std::isalpha(static_cast<unsigned char>(digits.back())))
@@ -552,8 +551,7 @@ int next_entry(station::line const &Line, std::vector<standing_signal> const &St
 		auto const distance{station::distance_on(Line, Standing[k].position, gap)};
 		if (gap > 4.5 || distance < 100.0 || distance > Line.length() - 1.0)
 			continue;
-		auto const way{station::point_on(Line, distance).way};
-		if (glm::dot(travel_of(Standing[k].yaw), glm::dvec2{way.x, way.z}) < 0.87)
+		if (auto const way{station::point_on(Line, distance).way}; glm::dot(travel_of(Standing[k].yaw), glm::dvec2{way.x, way.z}) < 0.87)
 			continue;
 		if (found < 0 || distance < Distance)
 		{
@@ -837,8 +835,7 @@ bool block_along(station::line const &Line, standing_signal const &Signal, doubl
 // run on, the automatic one of the track the other way
 bool wrong_disc(std::vector<station::line> const &Lines, std::size_t const Index, standing_signal const &Signal)
 {
-	double distance{0.0};
-	if (Signal.kind != "warning" || false == faces_along(Lines[Index], Signal, distance, true))
+	if (double distance{0.0}; Signal.kind != "warning" || false == faces_along(Lines[Index], Signal, distance, true))
 		return false;
 	for (std::size_t other = 0; other < Lines.size(); ++other)
 	{
@@ -1037,8 +1034,7 @@ void srk_tool::refresh()
 
 bool srk_tool::circuits_set()
 {
-	auto const stem{stem_of_open()};
-	if (m_history.history_revision() != m_circuits_revision || stem != m_circuits_stem)
+	if (auto const stem{stem_of_open()}; m_history.history_revision() != m_circuits_revision || stem != m_circuits_stem)
 	{
 		m_circuits_revision = m_history.history_revision();
 		m_circuits_stem = stem;
@@ -1639,8 +1635,7 @@ void srk_tool::render_station_signals()
 {
 	render_summary(false);
 	auto const coded{false == stem_of_open().empty()};
-	auto const ready{coded && circuits_set()};
-	if (false == ready)
+	if (auto const ready{coded && circuits_set()}; false == ready)
 		ImGui::TextColored(kWrong, "%s", coded ? STR_C("Set the track circuits of the station first, in the Station tool: the signals stand at their joints") : STR_C("Type the code of the station first, in the Station tool: the signals are named after it"));
 	if (main_button(STR_C("Set the signals"), ImVec2(-1.0f, tall_button_height())))
 		set_signals();
@@ -3318,8 +3313,7 @@ srk_tool::block_kind srk_tool::block_of(station::line const &Line, std::string c
 		if (signal.kind != "block")
 			continue;
 		double gap{0.0};
-		auto const distance{station::distance_on(Line, signal.position, gap)};
-		if (gap > 4.5 || distance < 50.0 || distance > Line.length() - 1.0)
+		if (auto const distance{station::distance_on(Line, signal.position, gap)}; gap > 4.5 || distance < 50.0 || distance > Line.length() - 1.0)
 			continue;
 		++Blocks;
 		four = four || std::ranges::any_of(Heads, [&](signal_head const &Head) { return Head.file == signal.file && Head.aspects == 4; });
@@ -3379,8 +3373,7 @@ std::string srk_tool::km_line(station::line const &Line) const
 {
 	auto const described{line_of_open()};
 	auto const out{station::point_on(Line, std::min(2000.0, Line.length() * 0.5)).point};
-	double km{0.0};
-	if (false == kilometrage::km_at(described, out, km))
+	if (double km{0.0}; false == kilometrage::km_at(described, out, km))
 		if (auto const found{kilometrage::line_at(out)}; false == found.empty())
 			return found;
 	return described;
@@ -5380,12 +5373,10 @@ void srk_tool::render_windows()
 	auto const height{std::clamp((high.y - low.y) * 0.4f, 220.0f, std::max(220.0f, high.y - low.y - 80.0f))};
 	ImGui::SetNextWindowPos(ImVec2(low.x, high.y - height), ImGuiCond_Appearing);
 	ImGui::SetNextWindowSize(ImVec2(width, height), ImGuiCond_Appearing);
-	auto const name{std::string{STR_C("Station schematic")} + "  " + title() + "###srkstrip"};
-	if (ImGui::Begin(name.c_str(), nullptr, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse))
+	if (auto const name{std::string{STR_C("Station schematic")} + "  " + title() + "###srkstrip"}; ImGui::Begin(name.c_str(), nullptr, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse))
 	{
 		auto const position{ImGui::GetWindowPos()};
-		auto const size{ImGui::GetWindowSize()};
-		if (false == ImGui::IsWindowDocked() && (position.y + size.y > io.DisplaySize.y + 1.0f || position.x + 80.0f > io.DisplaySize.x || position.x + size.x < 80.0f))
+		if (auto const size{ImGui::GetWindowSize()}; false == ImGui::IsWindowDocked() && (position.y + size.y > io.DisplaySize.y + 1.0f || position.x + 80.0f > io.DisplaySize.x || position.x + size.x < 80.0f))
 			ImGui::SetWindowPos(ImVec2(std::clamp(position.x, 0.0f, std::max(0.0f, io.DisplaySize.x - size.x)), std::max(0.0f, std::min(position.y, io.DisplaySize.y - size.y))));
 		if (ImGui::Button(STR_C("Fit")))
 		{

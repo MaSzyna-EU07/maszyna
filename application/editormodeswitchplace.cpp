@@ -69,8 +69,7 @@ std::vector<double> editor_mode::switch_memo_key() const
 
 std::vector<segment_data> editor_mode::switch_preview() const
 {
-	auto key{switch_memo_key()};
-	if (false == m_switch_memo.fresh(key))
+	if (auto key{switch_memo_key()}; false == m_switch_memo.fresh(key))
 		m_switch_memo.keep(std::move(key), switch_preview_now());
 	return m_switch_memo.result;
 }
@@ -1900,8 +1899,7 @@ double editor_mode::curved_switch_start(int const Direction, std::string *What) 
 		what = STR("The switch drawn to the joint of the tracks");
 	}
 	// a start which would put the switch off the curve isn't one
-	auto const total{tool.frame.back().station};
-	if (Direction > 0 ? start < 0.0 || start > total - length : start < length || start > total)
+	if (auto const total{tool.frame.back().station}; Direction > 0 ? start < 0.0 || start > total - length : start < length || start > total)
 		return tool.pressed;
 	if (What != nullptr)
 		*What = what;
@@ -1941,8 +1939,7 @@ std::vector<segment_data> split_along(segment_data const &Path, double const Alo
 	for (auto const &piece : pieces)
 	{
 		auto const &start{piece.points[segment_data::point::start]};
-		auto const &end{piece.points[segment_data::point::end]};
-		if (start.z > Along - 1e-3 || end.z < Along + 1e-3)
+		if (auto const &end{piece.points[segment_data::point::end]}; start.z > Along - 1e-3 || end.z < Along + 1e-3)
 		{
 			result.push_back(piece);
 			continue;
@@ -2088,8 +2085,7 @@ std::vector<segment_data> editor_mode::curved_switch_paths(editor_track::switch_
 		auto const &local{locals[i]};
 		auto path{frame_path(local, Frame, Station, Direction, Side, frog)};
 		// the tracks of a switch bent up to the frog in pieces: the bent one and the straight one over the frog
-		auto const pieces{frog.has_value() && i < 2 ? split_along(local, *frog) : local.pieces};
-		if (pieces.size() >= 2 || false == local.pieces.empty())
+		if (auto const pieces{frog.has_value() && i < 2 ? split_along(local, *frog) : local.pieces}; pieces.size() >= 2 || false == local.pieces.empty())
 			for (auto const &piece : pieces)
 				path.pieces.push_back(frame_path(piece, Frame, Station, Direction, Side, frog));
 		// the main tracks follow the curve they are laid into
@@ -2263,8 +2259,7 @@ std::vector<std::string> editor_mode::free_switch_exits(std::vector<segment_data
 
 bool editor_mode::free_switch_bend(free_bend &Bend) const
 {
-	auto key{switch_memo_key()};
-	if (false == m_bend_memo.fresh(key))
+	if (auto key{switch_memo_key()}; false == m_bend_memo.fresh(key))
 	{
 		free_bend bend;
 		auto const bent{free_switch_bend_now(bend)};

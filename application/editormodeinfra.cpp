@@ -299,8 +299,7 @@ void move_traction(TTraction *Traction, std::array<glm::dvec3, 4> const &Points)
 	simulation::Region->insert_and_register(Traction);
 	GfxRenderer->Erase(Traction->m_geometry);
 	Traction->m_geometry = gfx::geometry_handle{};
-	auto &section{simulation::Region->section(Traction->location())};
-	if (section.m_geometrycreated)
+	if (auto &section{simulation::Region->section(Traction->location())}; section.m_geometrycreated)
 		Traction->create_geometry(section.m_geometrybank);
 	Traction->mark_dirty();
 }
@@ -513,15 +512,13 @@ class event_links
 		case infra::kind::memcell: result.push_back(static_cast<TMemCell *>(Binding.node)); break;
 		case infra::kind::include:
 		{
-			auto const found{m_included.find(Binding.include)};
-			if (found != m_included.end())
+			if (auto const found{m_included.find(Binding.include)}; found != m_included.end())
 				result = found->second;
 			break;
 		}
 		case infra::kind::model:
 		{
-			auto const found{m_cells.find(Binding.node)};
-			if (found != m_cells.end())
+			if (auto const found{m_cells.find(Binding.node)}; found != m_cells.end())
 				result = found->second;
 			auto const &name{Binding.node->name()};
 			if (result.empty() && name.size() >= 3 && name != "none")
@@ -1576,8 +1573,7 @@ void editor_mode::infra_move(infra::binding &Binding)
 			place.values[place.position[axis]] = editor_includes::number(location[axis] - place.offset[axis]);
 		if (Binding.turns && place.yaw >= 0)
 			place.values[place.yaw] = editor_includes::number(facing());
-		auto const directive{editor_includes::compose_directive(place.file, place.values)};
-		if (directive != scene::Layers.directive(Binding.include))
+		if (auto const directive{editor_includes::compose_directive(place.file, place.values)}; directive != scene::Layers.directive(Binding.include))
 			set_include_directive(Binding.include, directive);
 		break;
 	}
@@ -1626,8 +1622,7 @@ void editor_mode::render_infra_body()
 	infra_load();
 	Live.refresh();
 
-	auto follow{state.follow};
-	if (ImGui::Checkbox(STR_C("Bound objects follow the changes of the track"), &follow))
+	if (auto follow{state.follow}; ImGui::Checkbox(STR_C("Bound objects follow the changes of the track"), &follow))
 	{
 		state.follow = follow;
 		if (follow)

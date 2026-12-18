@@ -479,8 +479,7 @@ void editor_mode::roadpoint_aim(bool const Fresh)
 			return;
 		}
 		glm::dvec3 middle{0.0};
-		double halfspan{0.0};
-		if (editor_road::rails_across(*road, tool.mouse, kRailReach, middle, halfspan))
+		if (double halfspan{0.0}; editor_road::rails_across(*road, tool.mouse, kRailReach, middle, halfspan))
 		{
 			// the crossing goes halfway between the outermost tracks. the distance is rounded up, so it reads well in the scenery file
 			tool.target.position = middle;
@@ -2272,8 +2271,7 @@ bool editor_mode::render_road_unevenness(road_node::state &State)
 bool editor_mode::render_texture_angle(std::optional<float> &Angle)
 {
 	auto changed{false};
-	auto flat{Angle.has_value()};
-	if (ImGui::Checkbox(STR_C("Surface image laid over the world"), &flat))
+	if (auto flat{Angle.has_value()}; ImGui::Checkbox(STR_C("Surface image laid over the world"), &flat))
 	{
 		Angle = flat ? std::optional<float>{0.f} : std::nullopt;
 		changed = true;

@@ -330,8 +330,7 @@ template <typename Visitor> void visit_triangles(TSubModel *Submodel, glm::dmat4
 // the triangle enters the gauge when any point of a grid spread over it does; the deepest such point goes to the hit
 void scan_triangle(corridor const &Space, glm::dvec3 const &A, glm::dvec3 const &B, glm::dvec3 const &C, gauge_tool::gauge_hit &Hit)
 {
-	auto const middle{(A + B + C) / 3.0};
-	if (false == Space.close(middle, std::max({glm::distance(middle, A), glm::distance(middle, B), glm::distance(middle, C)})))
+	if (auto const middle{(A + B + C) / 3.0}; false == Space.close(middle, std::max({glm::distance(middle, A), glm::distance(middle, B), glm::distance(middle, C)})))
 		return;
 	auto const edge{std::max({glm::distance(A, B), glm::distance(B, C), glm::distance(C, A)})};
 	auto const steps{std::clamp(static_cast<int>(std::ceil(edge / 0.5)), 1, 24)};
@@ -744,8 +743,7 @@ void gauge_tool::gauge_publish()
 		return result;
 	}};
 	std::vector<glm::dvec3> marker;
-	auto const &hits{gauge_hits()};
-	if (m_gauge.current >= 0 && m_gauge.current < static_cast<int>(hits.size()))
+	if (auto const &hits{gauge_hits()}; m_gauge.current >= 0 && m_gauge.current < static_cast<int>(hits.size()))
 	{
 		auto const point{hits[m_gauge.current].point};
 		marker = {point - glm::dvec3(0.0, 3.0, 0.0), point + glm::dvec3(0.0, 3.0, 0.0), point - glm::dvec3(1.0, 0.0, 0.0), point + glm::dvec3(1.0, 0.0, 0.0),
@@ -888,8 +886,7 @@ void gauge_tool::render_gauge_hits()
 		for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; ++i)
 		{
 			auto const &hit{hits[i]};
-			auto const label{(hit.model.empty() ? STR("(no name)") : hit.model) + "  " + std::to_string(static_cast<int>(std::lround(hit.depth * 100.0))) + " cm##" + std::to_string(i)};
-			if (ImGui::Selectable(label.c_str(), m_gauge.current == i))
+			if (auto const label{(hit.model.empty() ? STR("(no name)") : hit.model) + "  " + std::to_string(static_cast<int>(std::lround(hit.depth * 100.0))) + " cm##" + std::to_string(i)}; ImGui::Selectable(label.c_str(), m_gauge.current == i))
 				gauge_focus(i);
 			item_tooltip("A model entering the gauge, by how deep in cm: a click shows it in the view");
 		}

@@ -672,8 +672,7 @@ void editor_mode::profile_store()
 		}
 	}
 	bool reversed;
-	auto const index{profile_find(reversed)};
-	if (index >= 0)
+	if (auto const index{profile_find(reversed)}; index >= 0)
 	{
 		entry.layer = m_profiles[index].layer;
 		m_profiles[index] = entry;
@@ -2321,8 +2320,7 @@ void editor_mode::render_profile_issues()
 		auto const &issue{state.issues[i]};
 		ImGui::PushID(static_cast<int>(i));
 		ImGui::PushStyleColor(ImGuiCol_Text, issue.error ? ImVec4(1.0f, 0.4f, 0.3f, 1.0f) : ImVec4(1.0f, 0.8f, 0.3f, 1.0f));
-		auto const text{format("%s  km %s  %s", issue.error ? "x" : "!", profile::format_chainage(issue.chainage + state.origin).c_str(), issue.text.c_str())};
-		if (ImGui::Selectable(text.c_str()))
+		if (auto const text{format("%s  km %s  %s", issue.error ? "x" : "!", profile::format_chainage(issue.chainage + state.origin).c_str(), issue.text.c_str())}; ImGui::Selectable(text.c_str()))
 		{
 			if (issue.point >= 0)
 				state.selected = issue.point;

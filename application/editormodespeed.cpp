@@ -123,8 +123,7 @@ void speed_tool::update()
 	auto const rank = [&](speed_check::verdict const &Verdict) { return Verdict.violated(state.options) ? 0 : Verdict.warned(state.options) ? 1 : 2; };
 	std::ranges::stable_sort(state.results, [&](auto const &A, auto const &B) {
 		auto const a{rank(A)};
-		auto const b{rank(B)};
-		if (a != b)
+		if (auto const b{rank(B)}; a != b)
 			return a < b;
 		return a < 2 ? excess(A) > excess(B) : A.safe < B.safe;
 	});
