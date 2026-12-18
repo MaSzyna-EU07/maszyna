@@ -3041,8 +3041,9 @@ void TModel3d::LoadFromBinFile(std::string const &FileName, bool dynamic)
 			deserialize(File, size, dynamic);
 			WriteLog(std::string{Finished} + " \"" + FileName + "\"", logtype::model);
 		}
-		catch (std::runtime_error const &fault)
+		catch (std::exception const &fault)
 		{
+			// besides the checks of deserialize(): sizes a file declares that pass them yet can't be made (bad_alloc, length_error)
 			ErrorLog("Bad model: file \"" + FileName + "\" can't be read (" + fault.what() + ")", logtype::model);
 			dropBinary();
 		}
