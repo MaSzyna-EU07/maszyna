@@ -311,7 +311,7 @@ bool TAnimModel::Init(std::string const &asName, std::string const &asReplacable
         else {
             m_materialdata.assign( asReplacableTexture );
             if( m_materialdata.replacable_skins[ 1 ] != null_handle ) {
-                skins.emplace( skinkey, m_materialdata );
+                skins.try_emplace( skinkey, m_materialdata );
             }
         }
     }
@@ -585,8 +585,7 @@ bool submodel_tree_blocks_instancing( TSubModel const *Sub ) {
     if( anim_type_unsafe_for_instancing( Sub->b_Anim ) ) { return true; }
     // a light point gets the flag at load for its glare, not for an animation of its own. it's drawn only in the translucent pass,
     // by each instance on its own (Render_Alpha()), so with the instanced lights (gfx.instancedlights) it doesn't keep the model out
-    auto const lightpoint { ( Sub->eType == TP_FREESPOTLIGHT ) && Global.gfx_instancedlights && ( Sub->b_Anim == TAnimType::at_None ) };
-    if( ( ( Sub->iFlags & 0x4000 ) != 0 ) && ( false == anim_type_shared_by_instances( Sub->b_Anim ) ) && ( false == lightpoint ) ) { return true; }
+    if(auto const lightpoint { ( Sub->eType == TP_FREESPOTLIGHT ) && Global.gfx_instancedlights && ( Sub->b_Anim == TAnimType::at_None ) }; ( ( Sub->iFlags & 0x4000 ) != 0 ) && ( false == anim_type_shared_by_instances( Sub->b_Anim ) ) && ( false == lightpoint ) ) { return true; }
     if( submodel_tree_blocks_instancing( Sub->Child ) ) { return true; }
     if( submodel_tree_blocks_instancing( Sub->Next ) ) { return true; }
     return false;
@@ -654,8 +653,7 @@ std::shared_ptr<TAnimContainer> TAnimModel::AddContainer(std::string const &Name
     }
     if (!pModel)
 		return nullptr;
-    TSubModel *tsb = pModel->GetFromName(Name);
-    if (tsb)
+    if (TSubModel *tsb = pModel->GetFromName(Name); tsb)
     {
 		auto tmp = std::make_shared<TAnimContainer>();
         tmp->Init(tsb);

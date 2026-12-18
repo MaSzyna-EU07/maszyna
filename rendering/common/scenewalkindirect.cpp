@@ -408,7 +408,7 @@ bool scene_walk::Instances_Cast_Shadow(scene::basic_cell::instance_bucket_key co
 		m_instance_lodpending.push_back(submodel->Child);
 		m_instance_lodpending.push_back(submodel->Next);
 	}
-	m_shadowcasters.emplace(Key, castsshadow);
+	m_shadowcasters.try_emplace(Key, castsshadow);
 	return castsshadow;
 }
 

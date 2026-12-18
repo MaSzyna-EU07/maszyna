@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Logs.h"
 
 #include <algorithm>
+#include <format>
 #include <cmath>
 #include <limits>
 #include <map>
@@ -487,7 +488,7 @@ void load()
 	g_base = g_records;
 	g_changed = false;
 	if (false == g_records.empty())
-		WriteLog("Editor: " + std::to_string(g_records.size()) + " horizontal alignment(s) read from the scenery", logtype::generic);
+		WriteLog(std::format("Editor: {} horizontal alignment(s) read from the scenery", g_records.size()), logtype::generic);
 }
 
 std::vector<record> const &records()
@@ -836,7 +837,7 @@ int departed(std::vector<TTrack *> const &Tracks, double &Departure)
 					continue;
 				auto known{gaps.find(r)};
 				if (known == gaps.end())
-					known = gaps.emplace(r, bare(r)).first;
+					known = gaps.try_emplace(r, bare(r)).first;
 				if (std::none_of(known->second.begin(), known->second.end(), [&](auto const &Gap) { return found->chainage >= Gap.first - tolerance && found->chainage <= Gap.second + tolerance; }))
 					continue;
 				Departure = found->offset;

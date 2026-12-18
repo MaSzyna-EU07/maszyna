@@ -741,7 +741,7 @@ std::unique_ptr<gl::program> opengl46_renderer::make_shader(std::string v, std::
 {
 	gl::shader vert(v);
 	gl::shader frag(f);
-	gl::program *prog = new gl::program({vert, frag});
+	auto *prog = new gl::program({vert, frag});
 	return std::unique_ptr<gl::program>(prog);
 }
 
@@ -4870,7 +4870,7 @@ glm::vec4 const &opengl46_renderer::Chunk_Sphere( gfx::geometry_handle const &Ge
 		}
 		sphere = glm::vec4{ centre, std::sqrt( radius ) };
 	}
-	return m_chunkspheres.emplace( key, sphere ).first->second;
+	return m_chunkspheres.try_emplace( key, sphere ).first->second;
 }
 
 bool opengl46_renderer::Scene_Depth_Draws( gfx::geometry_handle const &Geometry ) const
@@ -6379,10 +6379,10 @@ void opengl46_renderer::Update(double const Deltatime)
 	}
 
 	if ((true == Global.ControlPicking) && (false == FreeFlyModeFlag))
-        Pick_Control_Callback([](const TSubModel *, const glm::vec2) {});
+        Pick_Control_Callback([](const TSubModel *, const glm::vec2) { /* nothing to do */ });
 	// temporary conditions for testing. eventually will be coupled with editor mode
 	if ((true == Global.ControlPicking) && (true == DebugModeFlag) && (true == FreeFlyModeFlag))
-        Pick_Node_Callback([](scene::basic_node *) {});
+        Pick_Node_Callback([](scene::basic_node *) { /* nothing to do */ });
 
 	// dump last opengl error, if any
     int glerror;
@@ -6463,7 +6463,7 @@ std::pair<std::size_t, std::size_t> opengl46_renderer::Prewarm_Shaders( double c
 			ErrorLog( "the programs of the materials weren't prepared: the target of the drawing can't be made" );
 			prewarm.next = prewarm.programs.size();
 		}
-		WriteLog( "preparing " + std::to_string( prewarm.programs.size() ) + " programs of the materials before the first frame" );
+		WriteLog(std::format("preparing {} programs of the materials before the first frame", prewarm.programs.size()));
 	}
 	auto const total { prewarm.programs.size() + opengl46_windscreen_water::program_count() };
 	if( prewarm.next >= prewarm.programs.size() ) {
@@ -7800,7 +7800,7 @@ bool opengl46_renderer::Init_caps()
 	WriteLog("Supported extensions:");
 	for (int i = 0; i < extCount; i++)
 	{
-		const char *ext = (const char *)glGetStringi(GL_EXTENSIONS, i);
+		const auto *ext = (const char *)glGetStringi(GL_EXTENSIONS, i);
 		WriteLog(ext);
 	}
 	WriteLog("--------");

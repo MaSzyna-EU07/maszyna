@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Logs.h"
 #include "utilities/utilities.h"
 
+#include <format>
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
@@ -73,9 +74,7 @@ std::string encoded(std::string const &Text)
 	{
 		if (std::isspace(c) || c == ';' || c == '%')
 		{
-			char hex[4];
-			std::snprintf(hex, sizeof(hex), "%%%02X", c);
-			out += hex;
+			out += std::format("%{:02X}", c);
 		}
 		else
 			out += static_cast<char>(c);

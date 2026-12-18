@@ -767,9 +767,9 @@ result fit_between(design const &Design)
 				else
 					sized(Value, arcs);
 				auto const shape{build_compound(deflection, arcs, in, out, {}, fit.ends)};
-				auto const end{directionin * shape.end.x + normalin * shape.end.y};
-				Tangentin = cross(directionout, end) / cross(directionout, directionin);
-				Tangentout = glm::dot(end - directionin * Tangentin, directionout);
+				auto const shapeend{directionin * shape.end.x + normalin * shape.end.y};
+				Tangentin = cross(directionout, shapeend) / cross(directionout, directionin);
+				Tangentout = glm::dot(shapeend - directionin * Tangentin, directionout);
 			};
 			// the straight it begins at, or ends at, all along the tangent: no straight between
 			auto const wanted{from ? glm::distance(polygon[0], polygon[1]) : glm::distance(polygon[count], polygon[count + 1])};
@@ -865,10 +865,10 @@ result fit_between(design const &Design)
 				auto const scale{Radius / own.radius};
 				auto const shape{build_compound(own.deflection, scaled(own.arcs, scale), own.transition_in * scale, own.transition_out * scale)};
 				auto const normalin{perpendicular(directionin) * static_cast<double>(side)};
-				auto const end{directionin * shape.end.x + normalin * shape.end.y};
-				auto const along{cross(directionout, end) / cross(directionout, directionin)};
+				auto const shapeend{directionin * shape.end.x + normalin * shape.end.y};
+				auto const along{cross(directionout, shapeend) / cross(directionout, directionin)};
 				Tangentin = std::max(0.0, along);
-				Tangentout = std::max(0.0, glm::dot(end - directionin * along, directionout));
+				Tangentout = std::max(0.0, glm::dot(shapeend - directionin * along, directionout));
 			};
 			fit.tangents(fit.radius, fit.tangent_in, fit.tangent_out);
 			continue;
@@ -878,7 +878,8 @@ result fit_between(design const &Design)
 			// the lengths follow from the radius, so a smaller one makes the whole curve smaller in proportion
 			fit.spirals = true;
 			fit.deflection = deflection;
-			fit.transition_in = fit.transition_out = spirals_length(Design.shape, deflection, fit.radius);
+			fit.transition_out = spirals_length(Design.shape, deflection, fit.radius);
+			fit.transition_in = fit.transition_out;
 			fit.tangents = [&, directionin, directionout, side](double const Radius, double &Tangentin, double &Tangentout) {
 				auto const length{spirals_length(Design.shape, deflection, Radius)};
 				curve_tangents(Design.shape, length, length, Radius, directionin, directionout, side, Tangentin, Tangentout);
@@ -1569,8 +1570,7 @@ std::optional<join_result> fitted_join(join_frame const &Frame, join_kind const 
 {
 	auto shape{join_design(Frame, Kind)};
 	auto const r{compute_recommended(shape)};
-	auto const sharp{std::ranges::any_of(r.curves, [](curve_report const &Report) { return Report.radius < 10.0; })};
-	if (false == r.valid || sharp || turning(r) > Frame.heading + kPi + 1e-6 || r.length > 3.0 * Frame.distance + 1.0)
+	if (auto const sharp{std::ranges::any_of(r.curves, [](curve_report const &Report) { return Report.radius < 10.0; })}; false == r.valid || sharp || turning(r) > Frame.heading + kPi + 1e-6 || r.length > 3.0 * Frame.distance + 1.0)
 		return std::nullopt;
 	join_result curve;
 	curve.kind = Kind;
@@ -1659,7 +1659,7 @@ join_result bezier_join(join_frame const &Frame)
 			}
 		return sharpest;
 	};
-	double const shares[]{0.1, 0.2, 1.0 / 3.0, 0.5, 0.75, 1.0, 1.4};
+	std::array const shares{0.1, 0.2, 1.0 / 3.0, 0.5, 0.75, 1.0, 1.4};
 	auto first{Frame.distance / 3.0};
 	auto second{Frame.distance / 3.0};
 	auto best{widest(first, second)};
@@ -2169,7 +2169,8 @@ void norm_transitions(vertex &Vertex, double const Speed, limits const &Limits)
 		return;
 	if (false == Vertex.compound || Vertex.arcs.empty())
 	{
-		Vertex.transition_in = Vertex.transition_out = transition_length(std::max(1.0, Speed), std::max(1.0, Vertex.radius), std::max(0.0, Vertex.cant), Limits);
+		Vertex.transition_out = transition_length(std::max(1.0, Speed), std::max(1.0, Vertex.radius), std::max(0.0, Vertex.cant), Limits);
+		Vertex.transition_in = Vertex.transition_out;
 		return;
 	}
 	// at the speed the sharpest arc allows, as the warnings of compute check them
@@ -2193,8 +2194,7 @@ bool tangent_intersection(design const &Design, glm::dvec2 &Point)
 	if (std::abs(determinant) < 1e-9)
 		return false;
 	auto const t{cross(offset, enddirection) / determinant};
-	auto const u{cross(startdirection, offset) / determinant};
-	if (t <= 0.0 || u <= 0.0)
+	if (auto const u{cross(startdirection, offset) / determinant}; t <= 0.0 || u <= 0.0)
 		return false;
 	Point = start + startdirection * t;
 	return true;
@@ -3161,7 +3161,8 @@ void recommended_curve(vertex &Vertex, double const Speed, limits const &Norms)
 			sharpest = std::min(sharpest, std::max(1.0, arc.radius));
 	auto const allowed{std::max(1.0, std::min(Speed, speed_limit(sharpest, Norms)))};
 	auto const recommended{recommend(allowed, sharpest, Norms)};
-	Vertex.transition_in = Vertex.transition_out = recommended.transition;
+	Vertex.transition_out = recommended.transition;
+	Vertex.transition_in = Vertex.transition_out;
 	Vertex.cant = ramped_cant(recommended.cant, recommended.transition, allowed, Norms);
 	recommend_between(Vertex, Speed, Norms);
 }
@@ -3423,7 +3424,8 @@ result ease_bends(design &Design, std::vector<char> const &Corners, corner_radii
 		auto &vertex{Design.vertices[k]};
 		vertex.spirals = shape.spirals;
 		vertex.radius = shape.radius;
-		vertex.transition_in = vertex.transition_out = shape.transition;
+		vertex.transition_out = shape.transition;
+		vertex.transition_in = vertex.transition_out;
 		vertex.cant = shape.cant;
 		vertex.reverse_turn = false;
 		vertex.compound = false;
@@ -3475,8 +3477,7 @@ void settle_laid(std::vector<vertex> &Vertices, result const &Laid)
 			continue;
 		auto &vertex{Vertices[curve.vertex]};
 		// two transitions meeting have their lengths from the radius they meet at
-		auto const transitions{vertex.spirals || (curve.transition_in >= vertex.transition_in - 1e-6 && curve.transition_out >= vertex.transition_out - 1e-6)};
-		if (curve.radius >= vertex.radius * (1.0 - 1e-6) && transitions)
+		if (auto const transitions{vertex.spirals || (curve.transition_in >= vertex.transition_in - 1e-6 && curve.transition_out >= vertex.transition_out - 1e-6)}; curve.radius >= vertex.radius * (1.0 - 1e-6) && transitions)
 			continue;
 		auto const scale{curve.radius / std::max(1.0, vertex.radius)};
 		vertex.radius = curve.radius;
@@ -3740,9 +3741,9 @@ bool compound_residuals(design const &Trial, std::vector<glm::dvec2> const &Poin
 	Residuals.clear();
 	for (auto const &point : Points)
 	{
-		auto const offset{project_on(plan, point).offset};
-		auto const departure{std::abs(offset)};
-		Residuals.push_back(departure <= kTraceRobust ? offset : std::copysign(std::sqrt(2.0 * kTraceRobust * departure - kTraceRobust * kTraceRobust), offset));
+		auto const lateral{project_on(plan, point).offset};
+		auto const departure{std::abs(lateral)};
+		Residuals.push_back(departure <= kTraceRobust ? lateral : std::copysign(std::sqrt(2.0 * kTraceRobust * departure - kTraceRobust * kTraceRobust), lateral));
 	}
 	return true;
 }
@@ -3763,7 +3764,8 @@ void plain_curve(vertex &Vertex, double const Radius, double const Transition, d
 	Vertex.share = 1.0;
 	Vertex.arcs.clear();
 	Vertex.spirals = false;
-	Vertex.transition_in = Vertex.transition_out = Transition;
+	Vertex.transition_out = Transition;
+	Vertex.transition_in = Vertex.transition_out;
 	auto const allowed{std::max(1.0, std::min(Speed, speed_limit(Radius, Norms)))};
 	Vertex.cant = Transition > 0.0 ? ramped_cant(recommend(allowed, Radius, Norms).cant, Transition, allowed, Norms) : 0.0;
 }
@@ -4036,7 +4038,8 @@ void fit_compound(design &Design, std::size_t const Vertex, std::vector<glm::dve
 	auto smallest{curve.radius};
 	for (auto &arc : curve.arcs)
 		smallest = std::min(smallest, arc.radius = std::max(kTraceRadiusMin, std::round(arc.radius)));
-	curve.transition_in = curve.transition_out = std::round(curve.transition_in);
+	curve.transition_out = std::round(curve.transition_in);
+	curve.transition_in = curve.transition_out;
 	auto const limit{std::max(1.0, std::min(speed, speed_limit(smallest, fitted.norms)))};
 	curve.cant = curve.transition_in > 0.0 ? ramped_cant(recommend(limit, smallest, fitted.norms).cant, curve.transition_in, limit, fitted.norms) : 0.0;
 	if (Between)
@@ -4788,7 +4791,9 @@ trace_stretch fit_trace_stretch(design const &Base, std::vector<glm::dvec2> cons
 		auto single{Base};
 		single.vertices.assign(1, vertex{});
 		auto &curve{single.vertices.front()};
-		curve.transition_in = curve.transition_out = curve.cant = 0.0;
+		curve.cant = 0.0;
+		curve.transition_out = curve.cant;
+		curve.transition_in = curve.transition_out;
 		// a curve going on from the curve of the adjoining track at the start, or into the one at the end, turning its way: the
 		// transitions the points show, the radius the one which begins it there; the radii of a compound curve where they're asked for
 		// or one doesn't keep to the points
@@ -4999,17 +5004,15 @@ void stretch_fitter::ask(request Request)
 {
 	{
 		std::scoped_lock lock{m_mutex};
-		auto const same = [&](std::vector<double> const &Key) { return Key == Request.key; };
-		if (std::ranges::any_of(m_asked, [&](request const &Asked) { return same(Asked.key); }) || (m_fitting.has_value() && same(m_fitting->key)) ||
+		if (auto const same = [&](std::vector<double> const &Key) { return Key == Request.key; }; std::ranges::any_of(m_asked, [&](request const &Asked) { return same(Asked.key); }) || (m_fitting.has_value() && same(m_fitting->key)) ||
 		    std::ranges::any_of(m_results, [&](auto const &Result) { return same(Result.first); }))
 			return;
 		m_asked.push_back(std::move(Request));
 		// the cursor moves on: what was asked for long ago waits no more
-		constexpr std::size_t kWaiting{8};
-		if (m_asked.size() > kWaiting)
+		if (constexpr std::size_t kWaiting{8}; m_asked.size() > kWaiting)
 			m_asked.erase(m_asked.begin());
 		if (false == m_thread.joinable())
-			m_thread = std::thread{[this]() { work(); }};
+			m_thread = std::jthread{[this]() { work(); }};
 	}
 	m_wake.notify_one();
 }

@@ -405,7 +405,7 @@ bool make_targets(vk14::allocator const &Memory, vk14::deletion_queue &Deletions
 	// the ambient occlusion made once stays with the images made anew for another reason: it can be switched on again in the debug
 	// window only where its images are
 	auto const hadocclusion{bool(Targets.ssao)};
-	Deletions.push(Value, [old = std::move(Targets)]() {});
+	Deletions.push(Value, [old = std::move(Targets)]() { /* the captured objects are released here */ });
 	Targets = vk14::viewport_targets{};
 	Targets.extent = extent;
 	Targets.output_extent = outputextent;
@@ -561,7 +561,7 @@ bool make_targets(vk14::allocator const &Memory, vk14::deletion_queue &Deletions
 			vk14::log_error("the images of a viewport of " + std::to_string(extent.width) + "x" + std::to_string(extent.height) + " can't be made, trying again every second");
 		}
 		// what was made of them goes: the viewport isn't drawn without all of them
-		Deletions.push(Value, [partial = std::move(Targets)]() {});
+		Deletions.push(Value, [partial = std::move(Targets)]() { /* the captured objects are released here */ });
 		Targets = vk14::viewport_targets{};
 		Targets.extent = extent;
 		Targets.output_extent = outputextent;
@@ -2114,7 +2114,7 @@ void vulkan14_renderer::render_scene_depth(std::size_t const Index, glm::mat4 co
 		desc.usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
 		if (targets.scene_depth)
 		{
-			ctx.deletions.push(ctx.uploads.current_value(), [old = std::move(targets.scene_depth)]() {});
+			ctx.deletions.push(ctx.uploads.current_value(), [old = std::move(targets.scene_depth)]() { /* the captured objects are released here */ });
 		}
 		targets.scene_depth = std::make_shared<vk14::image>();
 		if (false == targets.scene_depth->create(ctx.memory, desc, "scene depth"))
@@ -3208,8 +3208,7 @@ void vulkan14_renderer::render_grass(glm::mat4 const &Future)
 	}
 	m_renderpass.draw_stats.triangles += static_cast<int>(grass.triangles());
 	// the butterflies and the flies over the grass drawn
-	auto const insects{gfx::FieldInsects::Now()};
-	if (insects.Any())
+	if (auto const insects{gfx::FieldInsects::Now()}; insects.Any())
 	{
 		renderInsects(insects);
 	}
@@ -3579,7 +3578,7 @@ bool vulkan14_renderer::setup_particles_depth(std::size_t const Index)
 		desc.usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
 		if (targets.scene_depth)
 		{
-			ctx.deletions.push(ctx.uploads.current_value(), [old = std::move(targets.scene_depth)]() {});
+			ctx.deletions.push(ctx.uploads.current_value(), [old = std::move(targets.scene_depth)]() { /* the captured objects are released here */ });
 		}
 		targets.scene_depth = std::make_shared<vk14::image>();
 		if (false == targets.scene_depth->create(ctx.memory, desc, "scene depth"))
@@ -4168,7 +4167,7 @@ bool vulkan14_renderer::prepare_generation(std::size_t const Index)
 		ok = make(fresh.outputs[i], VK_IMAGE_USAGE_TRANSFER_DST_BIT, "frame generated");
 	}
 	// what was made for the window before goes once the frames which use it are done
-	ctx.deletions.push(ctx.uploads.current_value(), [old = std::move(generation)]() {});
+	ctx.deletions.push(ctx.uploads.current_value(), [old = std::move(generation)]() { /* the captured objects are released here */ });
 	if (false == ok)
 	{
 		generation = vk14::generation_targets{};
@@ -4206,7 +4205,7 @@ void vulkan14_renderer::flip_generation_inputs(std::size_t const Index)
 			}
 			return true;
 		};
-		ctx.deletions.push(ctx.uploads.current_value(), [depth = std::move(generation.depth), motion = std::move(generation.motion)]() {});
+		ctx.deletions.push(ctx.uploads.current_value(), [depth = std::move(generation.depth), motion = std::move(generation.motion)]() { /* the captured objects are released here */ });
 		generation.depth.reset();
 		generation.motion.reset();
 		generation.render = {0, 0};
@@ -5115,8 +5114,7 @@ void vulkan14_renderer::render_picking(rendermode const Mode)
 	commands->end_rendering();
 	end_draws();
 
-	auto buffer{std::make_shared<vk14::buffer>()};
-	if (buffer->create(ctx.memory, 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT, vk14::memory_kind::readback, "pick colour"))
+	if (auto buffer{std::make_shared<vk14::buffer>()}; buffer->create(ctx.memory, 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT, vk14::memory_kind::readback, "pick colour"))
 	{
 		vk14::barriers(commands, {vk14::use_of(*scene.pick_colour, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT)});
 		VkBufferImageCopy2 region{};

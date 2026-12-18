@@ -32,7 +32,7 @@ node_groups::create( bool const Separate ) {
     }
     // a handle no other group has, see make()
     auto group { std::max<group_handle>( 2, static_cast<group_handle>( m_groupmap.size() + 1 ) ) };
-    while( m_groupmap.find( group ) != m_groupmap.end() ) {
+    while( m_groupmap.contains( group ) ) {
         ++group;
     }
     // NOTE: registered before the nodes come, so that a group nested in this one doesn't get the same handle
@@ -75,7 +75,7 @@ bool node_groups::assign_cross_switch(map::track_switch& sw, std::string &sw_nam
     if (!sw.action[idx])
         return false;
 
-    multi_event *multi = dynamic_cast<multi_event*>(sw.action[idx]);
+    auto *multi = dynamic_cast<multi_event*>(sw.action[idx]);
 
     if (!multi)
         return false;
@@ -357,7 +357,7 @@ node_groups::make( std::vector<scene::basic_node *> const &Nodes ) {
 
     // a handle no other group has, past the first one, which the editor treats as no group at all
     auto handle { std::max<group_handle>( 2, static_cast<group_handle>( m_groupmap.size() + 1 ) ) };
-    while( m_groupmap.find( handle ) != m_groupmap.end() ) {
+    while( m_groupmap.contains( handle ) ) {
         ++handle;
     }
     for( auto *node : Nodes ) {
@@ -419,7 +419,7 @@ node_groups::leave( scene::basic_node *Node ) {
 bool
 node_groups::relocating( scene::basic_node const *Node ) const {
 
-    return ( m_loose.count( Node ) != 0 ) || ( m_rewrite.count( Node->group() ) != 0 );
+    return ( m_loose.contains( Node ) ) || ( m_rewrite.contains( Node->group() ) );
 }
 
 std::vector<scene::group_handle>

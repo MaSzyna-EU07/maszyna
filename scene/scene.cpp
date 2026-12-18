@@ -1494,11 +1494,9 @@ basic_section::CreateShapesFromBlock() {
 
     auto const start { std::chrono::steady_clock::now() };
     shape_blocks::SectionBlock block;
-    std::string reason;
-    if( false == source.reader->Read( source.tile, block, reason ) ) {
+    if(std::string reason; false == source.reader->Read( source.tile, block, reason ) ) {
         // a block the file says it has, which can't be read: the file is damaged. the shapes are made as always
-        static std::atomic<bool> told { false };
-        if( false == told.exchange( true ) ) {
+        if(static std::atomic<bool> told { false }; false == told.exchange( true ) ) {
             WriteLog( "Shape cache: a block can't be read (" + reason + "), the shapes of its section are made from the scenery" );
         }
         return;
@@ -1989,8 +1987,7 @@ basic_section::StoredGround() {
         std::vector<shape_blocks::GroundShape> ground;
         if( std::string reason; false == groundBlock->reader->ReadGround( groundBlock->tile, ground, reason ) ) {
             // the file is damaged: the section is without its ground this session, and the file goes with the region
-            static std::atomic<bool> told { false };
-            if( false == told.exchange( true ) ) {
+            if(static std::atomic<bool> told { false }; false == told.exchange( true ) ) {
                 ErrorLog( std::format( "Bad shape cache: \"{}\" {}, the ground of its section is missing", groundBlock->reader->FileName(), reason ) );
             }
             damaged_region_files().insert( groundBlock->reader->FileName() );
@@ -2879,7 +2876,7 @@ public:
     // hands over the packed block of the section Index. returns: the empty string on success, the reason of the failure otherwise
     std::string Pack( std::size_t const Index, world_cache::PackedTile &Packed ) {
         if( false == packed.contains( Index ) ) { packBatch(); }
-        if( false == packed.contains( Index ) ) { packed.emplace( Index, packWholeShapeBlock( sections[ Index ], materials, prefabs, spill, terrain != nullptr ) ); }
+        if( false == packed.contains( Index ) ) { packed.try_emplace( Index, packWholeShapeBlock( sections[ Index ], materials, prefabs, spill, terrain != nullptr ) ); }
         auto node { packed.extract( Index ) };
         auto &section { node.mapped() };
         if( terrain != nullptr ) {
@@ -2906,7 +2903,7 @@ private:
         Workers().run( count, threads, [ this, &batch ]( std::size_t const Index ) {
             batch[ Index ] = packWholeShapeBlock( sections[ fileOrder[ nextInOrder + Index ] ], materials, prefabs, spill, terrain != nullptr ); } );
         for( std::size_t index = 0; index < count; ++index ) {
-            packed.emplace( fileOrder[ nextInOrder + index ], std::move( batch[ index ] ) );
+            packed.try_emplace( fileOrder[ nextInOrder + index ], std::move( batch[ index ] ) );
         }
         nextInOrder += count;
     }

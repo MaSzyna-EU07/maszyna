@@ -208,7 +208,9 @@ void gfx::local_lights::gather(glm::dvec3 const &Camera, scene::basic_region &Re
 	m_lights.clear();
 	m_cablights.clear();
 	m_cablampon = false;
-	m_scenerycount = m_vehiclecount = m_compartmentcount = 0;
+	m_compartmentcount = 0;
+	m_vehiclecount = m_compartmentcount;
+	m_scenerycount = m_vehiclecount;
 	m_walkgeometry = &Geometry;
 
 	// the editor adds, moves and removes instances in the cells. it can also do it in the frame it is turned off in. the cells not
@@ -408,7 +410,11 @@ void gfx::local_lights::reset()
 	m_cells.clear();
 	m_sections.clear();
 	m_models.clear();
-	m_scenerycount = m_vehiclecount = m_compartmentcount = m_placed = m_dropped = 0;
+	m_dropped = 0;
+	m_placed = m_dropped;
+	m_compartmentcount = m_placed;
+	m_vehiclecount = m_compartmentcount;
+	m_scenerycount = m_vehiclecount;
 	Moths.reset();
 }
 
@@ -827,7 +833,7 @@ gfx::local_lights::section_data const &gfx::local_lights::section(TModel3d const
 			data.extent = 0.5f * (max - min);
 		}
 	}
-	return m_sections.emplace(Section, data).first->second;
+	return m_sections.try_emplace(Section, data).first->second;
 }
 
 gfx::local_lights::section_data const &gfx::local_lights::model_bounds(TModel3d *Model, gfx::geometrybank_manager const &Geometry)

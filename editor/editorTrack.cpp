@@ -125,8 +125,7 @@ void keep_bent(TTrack const &Track, segment_data &Path, bool const Undo)
 		return;
 	if (off_chord(Path, control2) < kOffChord)
 	{
-		auto const third{glm::normalize(control1) * (length / 3.0)};
-		if (Undo && std::abs(glm::length(control1) - (length / 3.0 + kBentOff)) < 0.005 && TTrack::straightened(start, third, end))
+		if (auto const third{glm::normalize(control1) * (length / 3.0)}; Undo && std::abs(glm::length(control1) - (length / 3.0 + kBentOff)) < 0.005 && TTrack::straightened(start, third, end))
 			control1 = third;
 		return;
 	}
@@ -458,14 +457,14 @@ int track_parameter(scene::instance_handle const Instance, std::string &File, st
 	auto const &included{scene::Layers.instance(Instance)};
 	if (included.removed || included.dead || included.file == nullptr)
 		return -1;
-	static std::map<std::string, include_info> descriptions;
+	static std::map<std::string, include_info, std::less<>> descriptions;
 	auto found{descriptions.find(*included.file)};
 	if (found == descriptions.end())
 	{
 		include_info info;
 		std::string error;
 		editor_includes::load(*included.file, info, error);
-		found = descriptions.emplace(*included.file, std::move(info)).first;
+		found = descriptions.try_emplace(*included.file, std::move(info)).first;
 	}
 	auto const index{editor_includes::parameter_with_role(found->second, "track") - 1};
 	if (index < 0 || false == editor_includes::parse_directive(scene::Layers.directive(Instance), File, Values) || index >= static_cast<int>(Values.size()))
@@ -494,8 +493,7 @@ bool editor_track::name_valid(TTrack const &Track, std::string &Name, std::strin
 		Reason = "The name can hold ASCII only: no Polish letters or other characters outside of it";
 		return false;
 	}
-	auto *owner{simulation::Paths.find(Name)};
-	if (owner != nullptr && owner != &Track && false == owner->m_editorremoved)
+	if (auto *owner{simulation::Paths.find(Name)}; owner != nullptr && owner != &Track && false == owner->m_editorremoved)
 	{
 		if (Owner != nullptr)
 			*Owner = owner;
@@ -592,8 +590,7 @@ bool editor_track::can_edit_geometry(TTrack const &Track, std::string &Reason)
 		Reason = "Editing of this path type isn't supported";
 		return false;
 	}
-	std::string why;
-	if (false == scene::Layers.editable(&Track, &why))
+	if (std::string why; false == scene::Layers.editable(&Track, &why))
 	{
 		Reason = "The path can't be changed: " + why;
 		return false;
@@ -931,8 +928,7 @@ surface_foot foot_on(segment_data const &Path, glm::dvec3 const &Position)
 	foot.base = curve.point(foot.t);
 	auto const tangent{curve.first(foot.t)};
 	auto const plan{plan_of(tangent)};
-	auto const run{glm::length(plan)};
-	if (run > 1e-9)
+	if (auto const run{glm::length(plan)}; run > 1e-9)
 	{
 		foot.direction = plan / run;
 		foot.grade = tangent.y / run;
@@ -1051,8 +1047,7 @@ void editor_track::settle_controls(TTrack &Track, std::vector<int> const &Paths)
 		auto const axis{chord / length};
 		auto const &control1{path.points[segment_data::point::control1]};
 		auto const &control2{path.points[segment_data::point::control2]};
-		auto const off = [&](glm::dvec3 const &Control) { return glm::length(Control - axis * glm::dot(Control, axis)); };
-		if (glm::dot(control1, axis) <= 0.0 || glm::dot(control2, axis) >= 0.0 || off(control1) > 1e-3 || off(control2) > 1e-3)
+		if (auto const off = [&](glm::dvec3 const &Control) { return glm::length(Control - axis * glm::dot(Control, axis)); }; glm::dot(control1, axis) <= 0.0 || glm::dot(control2, axis) >= 0.0 || off(control1) > 1e-3 || off(control2) > 1e-3)
 			continue;
 		path.points[segment_data::point::control1] = glm::dvec3{};
 		path.points[segment_data::point::control2] = glm::dvec3{};
@@ -1572,8 +1567,7 @@ std::vector<editor_track::chain> editor_track::chain_parts(chain const &Chain)
 		chain part;
 		part.tracks.assign(Chain.tracks.begin() + first, Chain.tracks.begin() + End);
 		part.forward.assign(Chain.forward.begin() + first, Chain.forward.begin() + End);
-		std::string error;
-		if (complete_chain(part, error))
+		if (std::string error; complete_chain(part, error))
 			parts.push_back(std::move(part));
 		first = End;
 	};
@@ -1811,7 +1805,7 @@ std::vector<editor_track::straight> editor_track::find_straights(double const Mi
 	std::unordered_set<TTrack const *> visited;
 	for (auto *track : simulation::Paths.sequence())
 	{
-		if (track == nullptr || visited.count(track) > 0 || false == is_straight(*track, Tolerance))
+		if (track == nullptr || visited.contains(track) || false == is_straight(*track, Tolerance))
 			continue;
 		auto line{find_straight(*track, Tolerance)};
 		for (auto const *member : line.tracks)
@@ -2417,7 +2411,7 @@ bool editor_track::find_route(TTrack *From, TTrack *To, route &Route, std::strin
 		for (auto const forward : {true, false})
 		{
 			route_node const node{From, i, forward};
-			visited.emplace(node, static_cast<int>(nodes.size()));
+			visited.try_emplace(node, static_cast<int>(nodes.size()));
 			nodes.push_back(node);
 			parents.push_back(-1);
 		}
@@ -2426,9 +2420,9 @@ bool editor_track::find_route(TTrack *From, TTrack *To, route &Route, std::strin
 	{
 		for (auto const &next : route_next(nodes[index]))
 		{
-			if (std::get<0>(next) == From || visited.count(next) > 0)
+			if (std::get<0>(next) == From || visited.contains(next))
 				continue;
-			visited.emplace(next, static_cast<int>(nodes.size()));
+			visited.try_emplace(next, static_cast<int>(nodes.size()));
 			nodes.push_back(next);
 			parents.push_back(static_cast<int>(index));
 			if (std::get<0>(next) == To)
@@ -3111,20 +3105,19 @@ std::optional<editor_track::switch_template> editor_track::template_of_switch(TT
 std::vector<editor_track::switch_template> editor_track::find_switch_templates()
 {
 	std::vector<switch_template> result;
-	std::map<std::string, std::size_t> lookup;
+	std::map<std::string, std::size_t, std::less<>> lookup;
 	for (auto *track : simulation::Paths.sequence())
 	{
 		auto entry{template_of_switch(track)};
 		if (false == entry.has_value())
 			continue;
 		auto const key{format("%.2f|%.2f|%.2f|%s|%s", entry->length, entry->local[1].points[segment_data::point::end].x, entry->local[1].points[segment_data::point::end].z, material_name(track->m_material1).c_str(), material_name(track->m_material2).c_str())};
-		auto const found{lookup.find(key)};
-		if (found != lookup.end())
+		if (auto const found{lookup.find(key)}; found != lookup.end())
 		{
 			++result[found->second].count;
 			continue;
 		}
-		lookup.emplace(key, result.size());
+		lookup.try_emplace(key, result.size());
 		result.push_back(std::move(*entry));
 	}
 	std::ranges::sort(result, [](switch_template const &A, switch_template const &B) { return A.count > B.count; });
@@ -3782,8 +3775,7 @@ TTrack *editor_track::clone(TTrack const &Template, std::string const &Name)
 	std::ostringstream text;
 	Template.export_as_text_(text);
 	auto content{text.str()};
-	auto const type{content.find("track ")};
-	if (type == 0)
+	if (auto const type{content.find("track ")}; type == 0)
 		content.erase(0, 6);
 	auto *track{load_path(content, Template, Name)};
 	track->m_friction = Template.m_friction;

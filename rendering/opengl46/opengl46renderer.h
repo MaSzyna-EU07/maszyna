@@ -1072,17 +1072,17 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 
 	class opengl46_imgui_renderer : public imgui_renderer
 	{
-		virtual bool Init() override;
-		virtual void Shutdown() override;
-		virtual void BeginFrame() override;
-		virtual void Render() override;
+		bool Init() override;
+		void Shutdown() override;
+		void BeginFrame() override;
+		void Render() override;
 		using imgui_renderer::Create_Image;
-		virtual std::uint64_t Create_Image(std::uint8_t const *Rgba, int const Width, int const Height, image_options const &Options) override;
-		virtual std::uint64_t Update_Image(std::uint64_t const Image, std::uint8_t const *Rgba, int const Width, int const Height, image_options const &Options) override;
-		virtual void Release_Image(std::uint64_t const Image) override;
+		std::uint64_t Create_Image(std::uint8_t const *Rgba, int const Width, int const Height, image_options const &Options) override;
+		std::uint64_t Update_Image(std::uint64_t const Image, std::uint8_t const *Rgba, int const Width, int const Height, image_options const &Options) override;
+		void Release_Image(std::uint64_t const Image) override;
 	} m_imgui_renderer;
 
-  virtual imgui_renderer* GetImguiRenderer() override {
+  imgui_renderer* GetImguiRenderer() override {
 	  return &m_imgui_renderer;
   }
 };

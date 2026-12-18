@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Logs.h"
 
 #include <algorithm>
+#include <format>
 #include <cmath>
 #include <cstdlib>
 #include <set>
@@ -221,7 +222,7 @@ void load()
 	g_base = g_records;
 	g_changed = false;
 	if (false == g_records.empty())
-		WriteLog("Editor: " + std::to_string(g_records.size()) + " switch record(s) read from the scenery", logtype::generic);
+		WriteLog(std::format("Editor: {} switch record(s) read from the scenery", g_records.size()), logtype::generic);
 }
 
 std::vector<record> const &records()
@@ -266,8 +267,7 @@ std::optional<record> of(TTrack const &Track)
 	auto const found{named(Track)};
 	if (false == found.has_value())
 		return std::nullopt;
-	auto const *first{usable(found->parts.front())};
-	if (first == nullptr || false == in_shape(*found, *first))
+	if (auto const *first{usable(found->parts.front())}; first == nullptr || false == in_shape(*found, *first))
 		return std::nullopt;
 	return found;
 }
@@ -311,8 +311,7 @@ void put(record Entry, scene::layer_handle const Layer)
 		Entry.shape = measure(*first);
 		Entry.shaped = true;
 	}
-	auto const existing{std::ranges::find_if(g_records, [&](record const &Other) { return Other.name == Entry.name && Other.kind == Entry.kind; })};
-	if (existing != g_records.end())
+	if (auto const existing{std::ranges::find_if(g_records, [&](record const &Other) { return Other.name == Entry.name && Other.kind == Entry.kind; })}; existing != g_records.end())
 	{
 		Entry.layer = existing->layer;
 		if (Entry.number == "-")

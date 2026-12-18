@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/translation.h"
 #include "utilities/utilities.h"
 
+#include <format>
 #include <algorithm>
 #include <cctype>
 #include <chrono>
@@ -96,7 +97,7 @@ bool write_file(fs::path const &Path, std::vector<std::uint8_t> const &Data)
 }
 
 // the name of the model among the names the capabilities of the service list: the first which says it's a terrain model
-std::string coverage_of(std::string const &Capabilities)
+std::string coverage_of(std::string_view const Capabilities)
 {
 	std::vector<std::string> names;
 	for (std::size_t at{0}; (at = Capabilities.find("name>", at)) != std::string::npos;)
@@ -171,7 +172,7 @@ std::string lowercase(std::string Text)
 
 // the header of an ESRI ASCII grid: the keys and the values, up to the first number of the grid. false if it isn't one.
 // Body: where the numbers begin
-bool read_asc_header(std::string const &Text, std::map<std::string, double> &Header, std::size_t &Body)
+bool read_asc_header(std::string const &Text, std::map<std::string, double, std::less<>> &Header, std::size_t &Body)
 {
 	std::size_t at{0};
 	while (at < Text.size())
@@ -190,8 +191,7 @@ bool read_asc_header(std::string const &Text, std::map<std::string, double> &Hea
 		auto const valueend{Text.find_first_of(" \t\r\n", at)};
 		auto const value{Text.substr(at, valueend == std::string::npos ? std::string::npos : valueend - at)};
 		double number{0.0};
-		auto const parsed{std::from_chars(value.data(), value.data() + value.size(), number)};
-		if (parsed.ec != std::errc{})
+		if (auto const parsed{std::from_chars(value.data(), value.data() + value.size(), number)}; parsed.ec != std::errc{})
 			return false;
 		Header[key] = number;
 		at = valueend == std::string::npos ? Text.size() : valueend;
@@ -212,8 +212,7 @@ std::shared_ptr<Square const> fill_foreign(std::shared_ptr<Square const> Square_
 	// along the German and Czech border the service gives exactly 0 outside the country instead of no data: such pixels are
 	// filled too (a real height of exactly 0.0 is as good as never met on land; on water at sea level it stays, see below)
 	auto const usable = [&](float const Value) { return valid(Value) && Value != 0.f; };
-	bool const holes{Square_->failed || false == std::ranges::all_of(Square_->heights, usable)};
-	if (false == holes || false == editor_http::available() || false == editor_foreign::reaches(editor_foreign::kind::terrain, area))
+	if (bool const holes{Square_->failed || false == std::ranges::all_of(Square_->heights, usable)}; false == holes || false == editor_http::available() || false == editor_foreign::reaches(editor_foreign::kind::terrain, area))
 		return Square_;
 	// a square the service failed on inside the rectangle of Poland is to be asked for again, not made of the coarser ones
 	// (outside the country the service gives it with no data, which is filled)
@@ -224,7 +223,8 @@ std::shared_ptr<Square const> fill_foreign(std::shared_ptr<Square const> Square_
 	{
 		// nothing from the service: the square as it would have come
 		filled->failed = false;
-		filled->width = filled->height = Pixels;
+		filled->height = Pixels;
+		filled->width = filled->height;
 		filled->pixel = 1.0;
 		filled->east = East;
 		filled->north = North;
@@ -352,7 +352,7 @@ void editor_nmt::index_sheets()
 		std::string text(4096, '\0');
 		input.read(text.data(), static_cast<std::streamsize>(text.size()));
 		text.resize(static_cast<std::size_t>(input.gcount()));
-		std::map<std::string, double> header;
+		std::map<std::string, double, std::less<>> header;
 		std::size_t body;
 		if (false == read_asc_header(text, header, body))
 		{
@@ -416,8 +416,10 @@ void editor_nmt::index_sheets()
 		item.east = best.swapped ? y : x;
 		item.south = best.swapped ? x : y;
 		// the extent in PUWG 1992 from its corners and the middles of its edges; a zone of 2000 turns the grid a little
-		item.low_east = item.low_north = std::numeric_limits<double>::max();
-		item.high_east = item.high_north = std::numeric_limits<double>::lowest();
+		item.low_north = std::numeric_limits<double>::max();
+		item.low_east = item.low_north;
+		item.high_north = std::numeric_limits<double>::lowest();
+		item.high_east = item.high_north;
 		for (int i = 0; i <= 2; ++i)
 			for (int j = 0; j <= 2; ++j)
 			{
@@ -459,7 +461,7 @@ std::shared_ptr<std::vector<float> const> editor_nmt::sheet_heights(sheet const 
 	if (false == input.is_open())
 		return nullptr;
 	std::string text{std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
-	std::map<std::string, double> header;
+	std::map<std::string, double, std::less<>> header;
 	std::size_t at;
 	if (false == read_asc_header(text, header, at))
 		return nullptr;
@@ -506,7 +508,8 @@ std::shared_ptr<editor_nmt::square> editor_nmt::fetch_local(key const &Key, bool
 		return nullptr;
 	auto result{std::make_shared<square>()};
 	auto const pixels{static_cast<int>(square_size) + 2 * border};
-	result->width = result->height = pixels;
+	result->height = pixels;
+	result->width = result->height;
 	result->pixel = 1.0;
 	result->east = Key.first * square_size - border;
 	result->north = Key.second * square_size - border + pixels;
@@ -553,7 +556,7 @@ std::shared_ptr<editor_nmt::square> editor_nmt::fetch_local(key const &Key, bool
 				auto const r0{std::clamp(static_cast<int>(std::floor(r)), 0, item.rows - 2)};
 				auto const fc{std::clamp(c - c0, 0.0, 1.0)};
 				auto const fr{std::clamp(r - r0, 0.0, 1.0)};
-				float const corners[4]{at(c0, r0), at(c0 + 1, r0), at(c0, r0 + 1), at(c0 + 1, r0 + 1)};
+				std::array<float, 4> const corners{at(c0, r0), at(c0 + 1, r0), at(c0, r0 + 1), at(c0 + 1, r0 + 1)};
 				float value;
 				if (std::all_of(std::begin(corners), std::end(corners), [](float const Value) { return Value > no_data; }))
 					value = static_cast<float>((corners[0] * (1.0 - fc) + corners[1] * fc) * (1.0 - fr) + (corners[2] * (1.0 - fc) + corners[3] * fc) * fr);
@@ -610,7 +613,7 @@ bool editor_nmt::height(double const X, double const Z, double &Height) const
 	auto const fc{std::clamp(column - c0, 0.0, 1.0)};
 	auto const fr{std::clamp(row - r0, 0.0, 1.0)};
 	auto const at = [&](int const C, int const R) { return grid.heights[static_cast<std::size_t>(R) * grid.width + C]; };
-	float const corners[4]{at(c0, r0), at(c0 + 1, r0), at(c0, r0 + 1), at(c0 + 1, r0 + 1)};
+	std::array<float, 4> const corners{at(c0, r0), at(c0 + 1, r0), at(c0, r0 + 1), at(c0 + 1, r0 + 1)};
 	if (std::ranges::all_of(corners, [](float const Value) { return std::isfinite(Value) && Value > no_data; }))
 	{
 		Height = (corners[0] * (1.0 - fc) + corners[1] * fc) * (1.0 - fr) + (corners[2] * (1.0 - fc) + corners[3] * fc) * fr;
@@ -944,8 +947,7 @@ std::shared_ptr<editor_nmt::square const> editor_nmt::fetch_service(key const &K
 	auto const pixels{static_cast<int>(square_size) + 2 * border};
 	auto const east{Key.first * square_size - border};
 	auto const north{Key.second * square_size - border};
-	char bbox[128];
-	std::snprintf(bbox, sizeof(bbox), "%.0f,%.0f,%.0f,%.0f", east, north, east + pixels, north + pixels);
+	auto const bbox{std::format("{:.0f},{:.0f},{:.0f},{:.0f}", east, north, east + pixels, north + pixels)};
 	auto const url{std::string{service} + "?SERVICE=WCS&VERSION=1.0.0&REQUEST=GetCoverage&COVERAGE=" + coverage + "&CRS=EPSG:2180&RESPONSE_CRS=EPSG:2180&BBOX=" + bbox +
 	               "&WIDTH=" + std::to_string(pixels) + "&HEIGHT=" + std::to_string(pixels) + "&FORMAT=GEOTIFF"};
 	for (int attempt = 0; attempt < 3; ++attempt)

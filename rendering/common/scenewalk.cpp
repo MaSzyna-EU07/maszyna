@@ -3615,8 +3615,7 @@ void scene_walk::Render_arcs(TDynamicObject const *Dynamic)
 		// test, so the roof of the cab and a bridge hide it
 		auto const &view = OpenGLMatrices.data(GL_MODELVIEW);
 		auto center{view * glm::vec4(glm::vec3(pantograph->arc_position - camera), 1.f)};
-		auto const distance{glm::length(glm::vec3(center))};
-		if (distance > 0.5f)
+		if (auto const distance{glm::length(glm::vec3(center))}; distance > 0.5f)
 			center -= glm::vec4(glm::vec3(center) * (0.3f / distance), 0.f);
 		// the flicker of its light as well (gfx::local_lights)
 		auto const flicker{gfx::arc_flicker(reinterpret_cast<std::uintptr_t>(Dynamic), index, Timer::GetTime())};

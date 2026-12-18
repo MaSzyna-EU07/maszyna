@@ -298,7 +298,10 @@ TEST_CASE("alignment: a curve, a straight and a curve the other way traced as tw
 	truth.vertices[0].radius = 1500.0;
 	truth.vertices[1].radius = 1000.0;
 	for (auto &vertex : truth.vertices)
-		vertex.transition_in = vertex.transition_out = 100.0;
+	{
+		vertex.transition_out = 100.0;
+		vertex.transition_in = vertex.transition_out;
+	}
 	auto const line{alignment::compute(truth)};
 	REQUIRE(line.valid);
 	REQUIRE(line.curves.size() == 2);
@@ -318,7 +321,10 @@ TEST_CASE("alignment: two curves turning the same way with a straight between th
 	truth.vertices[0].radius = 1200.0;
 	truth.vertices[1].radius = 900.0;
 	for (auto &vertex : truth.vertices)
-		vertex.transition_in = vertex.transition_out = 90.0;
+	{
+		vertex.transition_out = 90.0;
+		vertex.transition_in = vertex.transition_out;
+	}
 	auto const line{alignment::compute(truth)};
 	REQUIRE(line.valid);
 	REQUIRE(line.curves.size() == 2);
@@ -340,7 +346,8 @@ TEST_CASE("alignment: a compound curve traced is followed closely") {
 	vertex.compound = true;
 	vertex.share = 0.5;
 	vertex.arcs = {{700.0, 60.0, 0.5}};
-	vertex.transition_in = vertex.transition_out = 80.0;
+	vertex.transition_out = 80.0;
+	vertex.transition_in = vertex.transition_out;
 	auto const line{alignment::compute(truth)};
 	REQUIRE(line.valid);
 	auto const points{traced(line, 15.0, 0.02)};
@@ -366,7 +373,8 @@ TEST_CASE("alignment: each arc of a compound curve has a cant of its own, ramped
 	vertex.compound = true;
 	vertex.share = 0.5;
 	vertex.arcs = {{700.0, 60.0, 0.5}};
-	vertex.transition_in = vertex.transition_out = 80.0;
+	vertex.transition_out = 80.0;
+	vertex.transition_in = vertex.transition_out;
 	vertex.cant = 120.0;
 
 	// until they're set, the cants of the arcs go with their curvature, the cant of the curve on the sharpest one
@@ -412,7 +420,8 @@ TEST_CASE("alignment: an arc of a compound curve with no cant gets a longer tran
 	vertex.compound = true;
 	vertex.share = 0.5;
 	vertex.arcs = {{700.0, 0.0, 0.5}};
-	vertex.transition_in = vertex.transition_out = 80.0;
+	vertex.transition_out = 80.0;
+	vertex.transition_in = vertex.transition_out;
 	vertex.cant = 120.0;
 	alignment::recommend_between(vertex, design.speed, design.norms);
 	auto const line{alignment::compute(design)};
@@ -498,7 +507,8 @@ TEST_CASE("alignment: a cant ramp moved off the transition curve onto the straig
 	auto design{straights({300.0, 300.0}, {30.0 * pi / 180.0}, 80.0)};
 	auto &vertex{design.vertices.front()};
 	vertex.radius = 800.0;
-	vertex.transition_in = vertex.transition_out = 60.0;
+	vertex.transition_out = 60.0;
+	vertex.transition_in = vertex.transition_out;
 	vertex.cant = 60.0;
 	auto const along{alignment::compute(design)};
 	REQUIRE(along.valid);
