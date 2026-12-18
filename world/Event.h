@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Logs.h"
 #include "input/command.h"
 #include "utilities/comparison.h"
+#include "utilities/transparentstringhash.h"
 #include "world/whoismode.h"
 #include "world/eventnames.h"
 
@@ -844,8 +845,9 @@ public:
         InitLaunchers( std::pair<std::size_t, std::size_t> First );
     // the events in regions of the logic not loaded yet which events of the whole package set off, each with its region; set for a load
     // by regions
+    using deferred_events = std::unordered_map<std::string, std::uint64_t, transparent_string_hash, std::equal_to<>>;
     void
-        defer( std::unordered_map<std::string, std::uint64_t> Events ) {
+        defer( deferred_events Events ) {
             m_deferred = std::move( Events ); }
     // a load from the statements of the logic cache: the statement of the first event of each repeated name in the file, the one
     // which leads the name whatever order the events load in (repeated_names)
@@ -948,7 +950,7 @@ public:
 private:
 // types
     using event_sequence = std::deque<basic_event *>;
-    using event_map = std::unordered_map<std::string, std::size_t>;
+    using event_map = std::unordered_map<std::string, std::size_t, transparent_string_hash, std::equal_to<>>;
     using eventlauncher_sequence = std::vector<TEventLauncher *>;
 // methods
     // a launcher of the whole package (global, or driven by radio) whose first event is in a region of the logic not loaded yet: the
@@ -969,7 +971,7 @@ private:
     bool m_quietstart { false }; // see quiet_start()
     // the events of the regions of the logic not loaded yet, by name, with their regions; and the launches kept for each region, the
     // name of the event and of the vehicle which launched it
-    std::unordered_map<std::string, std::uint64_t> m_deferred;
+    deferred_events m_deferred;
     std::map<std::uint64_t, std::vector<std::pair<std::string, std::string>>> m_deferredlaunches;
     // legacy version of the above
     basic_event *QueryRootEvent { nullptr };
