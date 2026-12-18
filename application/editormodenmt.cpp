@@ -961,9 +961,9 @@ editor_mode::nmt_chunk editor_mode::add_chunk_from_nmt(heightmap::chunk_key cons
 		for (std::size_t ix = 0; ix < side; ++ix)
 		{
 			auto const index{iz * side + ix};
-			if (double height; m_nmt.height(low.x + ix * step, low.y + iz * step, height))
+			if (double height; m_nmt.height(low.x + static_cast<double>(ix) * step, low.y + static_cast<double>(iz) * step, height))
 			{
-				heights[index] = height + offset_at(low.x + ix * step, low.y + iz * step);
+				heights[index] = height + offset_at(low.x + static_cast<double>(ix) * step, low.y + static_cast<double>(iz) * step);
 				found[index] = 1;
 				any = true;
 			}
@@ -2477,7 +2477,7 @@ void editor_mode::camera_above_ground()
 		return;
 	Camera.Pos.y = ground + 40.0;
 	// looking down, to see what the view from above showed around it
-	Camera.Angle.x = -0.9;
+	Camera.Angle.x = static_cast<float>(-0.9);
 	Camera.Velocity = {};
 	m_focus_active = false;
 	Global.pCamera = Camera;

@@ -63,7 +63,7 @@ void ui_panel::render()
 		flags |= ImGuiWindowFlags_NoTitleBar;
 
 	if (pos.x != -1 && pos.y != -1)
-		ImGui::SetNextWindowPos(ImVec2(pos.x, pos.y), ImGuiCond_Always);
+		ImGui::SetNextWindowPos(ImVec2(static_cast<float>(pos.x), static_cast<float>(pos.y)), ImGuiCond_Always);
 	if (size.x > 0)
 		ImGui::SetNextWindowSize(ImVec2S(size.x, size.y), ImGuiCond_Always);
 	else if (size_min.x == -1)

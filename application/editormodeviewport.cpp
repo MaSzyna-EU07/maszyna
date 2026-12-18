@@ -977,7 +977,7 @@ void editor_mode::look_along_axis(int const Axis, bool const Positive)
 	// from the side of the axis the camera's on, towards the other one; the yaw as the camera works it out of where it looks
 	glm::dvec3 where{0.0};
 	where[Axis] = Positive ? -1.0 : 1.0;
-	Camera.Angle.y = std::atan2(-where.x, -where.z);
+	Camera.Angle.y = static_cast<float>(std::atan2(-where.x, -where.z));
 	Camera.Angle.x = 0.0;
 	Camera.Angle.z = 0.0;
 }
