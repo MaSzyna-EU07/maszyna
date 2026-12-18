@@ -36,6 +36,8 @@ void ErrorLog( const std::string &str, logtype const Type = logtype::generic );
 void WriteLog( const std::string &str, logtype const Type = logtype::generic );
 void CommLog( const char *str );
 void CommLog( const std::string &str );
+// nothing the calling thread logs is written while it's set: for a thread which reads again what was read, and logged, once
+void SetLogMuted( bool Muted );
 
 // the last lines of the log, for the log panel; a copy, as the log service adds to them meanwhile
 std::vector<std::string> log_scrollback_lines();
