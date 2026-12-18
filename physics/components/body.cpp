@@ -693,6 +693,7 @@ bool physics::Vehicle::SandboxAuto(bool const State, range_t const Notify)
 // *************************************************************************************************
 bool physics::Vehicle::Sandbox(bool const State, range_t const Notify)
 {
+	using enum Coupling;
 	bool result{false};
 
 	if (sandDose != State)
@@ -717,7 +718,7 @@ bool physics::Vehicle::Sandbox(bool const State, range_t const Notify)
 	if (Notify != range_t::local)
 	{
 		// if requested pass the command on
-		auto const couplingtype = Notify == range_t::unit ? Coupling::control | Coupling::permanent : Coupling::control;
+		auto const couplingtype = Notify == range_t::unit ? control | permanent : control;
 
 		if (State == true)
 		{
@@ -851,6 +852,8 @@ void physics::Vehicle::ComputeMass()
 // TBD, TODO: move some of the calculations out of the method, they're relevant to more than just force calculations
 void physics::Vehicle::ComputeTotalForce(double dt)
 {
+	using enum VehicleEnd;
+	using enum wake_cause;
 
 	Vel = std::abs(travelSpeed) * 3.6; // prędkość w km/h
 
@@ -861,7 +864,7 @@ void physics::Vehicle::ComputeTotalForce(double dt)
 		// or applied, wakes for the 5 s of LastSwitchingTime, which take the new force into FStand, and sleeps again if it's
 		// still held. none of the causes of the test below, so as "other"
 		if (brakes_changed_asleep())
-			switch_physics(true, wake_cause::other);
+			switch_physics(true, other);
 
 		auto const vehicleisactive{CabActive != 0 || Vel > 0.0001 || accelerating() || LastSwitchingTime < 5 || is_multiple_unit()};
 
@@ -1328,6 +1331,7 @@ bool physics::Vehicle::ChangeOffsetH(double DeltaOffset)
 // *************************************************************************************************
 std::string physics::Vehicle::EngineDescription(int what) const
 {
+	using enum VehicleDamage;
 	std::string outstr{"OK"};
 	if (what == 0)
 	{

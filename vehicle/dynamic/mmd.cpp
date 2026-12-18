@@ -2372,6 +2372,7 @@ void TDynamicObject::initMMediaModels() {
 
 // places the sound emitters the .mmd file left without a location
 void TDynamicObject::positionMMediaSoundEmitters() {
+    using enum VehicleEnd;
     // position sound emitters which weren't defined in the config file
     // engine sounds, centre of the vehicle
     auto const enginelocation { glm::vec3 {0.f, physics->Dim.H * 0.5f, 0.f } };
@@ -2420,43 +2421,43 @@ void TDynamicObject::positionMMediaSoundEmitters() {
     }
     // couplers
     auto const frontcoupleroffset { glm::vec3{ 0.f, 1.f, physics->Dim.L * 0.5f } };
-    m_couplersounds[ VehicleEnd::front ].attach_coupler.offset( frontcoupleroffset );
-    m_couplersounds[ VehicleEnd::front ].attach_brakehose.offset( frontcoupleroffset );
-    m_couplersounds[ VehicleEnd::front ].attach_mainhose.offset( frontcoupleroffset );
-    m_couplersounds[ VehicleEnd::front ].attach_control.offset( frontcoupleroffset );
-    m_couplersounds[ VehicleEnd::front ].attach_gangway.offset( frontcoupleroffset );
-    m_couplersounds[ VehicleEnd::front ].attach_heating.offset( frontcoupleroffset );
-    m_couplersounds[ VehicleEnd::front ].detach_coupler.offset( frontcoupleroffset );
-    m_couplersounds[ VehicleEnd::front ].detach_brakehose.offset( frontcoupleroffset );
-    m_couplersounds[ VehicleEnd::front ].detach_mainhose.offset( frontcoupleroffset );
-    m_couplersounds[ VehicleEnd::front ].detach_control.offset( frontcoupleroffset );
-    m_couplersounds[ VehicleEnd::front ].detach_gangway.offset( frontcoupleroffset );
-    m_couplersounds[ VehicleEnd::front ].detach_heating.offset( frontcoupleroffset );
-    m_couplersounds[ VehicleEnd::front ].dsbCouplerStretch.offset( frontcoupleroffset );
-    m_couplersounds[ VehicleEnd::front ].dsbCouplerStretch_loud.offset( frontcoupleroffset );
-    m_couplersounds[ VehicleEnd::front ].dsbBufferClamp.offset( frontcoupleroffset );
-    m_couplersounds[ VehicleEnd::front ].dsbBufferClamp_loud.offset( frontcoupleroffset );
-    m_couplersounds[ VehicleEnd::front ].dsbAdapterAttach.offset( frontcoupleroffset );
-    m_couplersounds[ VehicleEnd::front ].dsbAdapterRemove.offset( frontcoupleroffset );
+    m_couplersounds[ front ].attach_coupler.offset( frontcoupleroffset );
+    m_couplersounds[ front ].attach_brakehose.offset( frontcoupleroffset );
+    m_couplersounds[ front ].attach_mainhose.offset( frontcoupleroffset );
+    m_couplersounds[ front ].attach_control.offset( frontcoupleroffset );
+    m_couplersounds[ front ].attach_gangway.offset( frontcoupleroffset );
+    m_couplersounds[ front ].attach_heating.offset( frontcoupleroffset );
+    m_couplersounds[ front ].detach_coupler.offset( frontcoupleroffset );
+    m_couplersounds[ front ].detach_brakehose.offset( frontcoupleroffset );
+    m_couplersounds[ front ].detach_mainhose.offset( frontcoupleroffset );
+    m_couplersounds[ front ].detach_control.offset( frontcoupleroffset );
+    m_couplersounds[ front ].detach_gangway.offset( frontcoupleroffset );
+    m_couplersounds[ front ].detach_heating.offset( frontcoupleroffset );
+    m_couplersounds[ front ].dsbCouplerStretch.offset( frontcoupleroffset );
+    m_couplersounds[ front ].dsbCouplerStretch_loud.offset( frontcoupleroffset );
+    m_couplersounds[ front ].dsbBufferClamp.offset( frontcoupleroffset );
+    m_couplersounds[ front ].dsbBufferClamp_loud.offset( frontcoupleroffset );
+    m_couplersounds[ front ].dsbAdapterAttach.offset( frontcoupleroffset );
+    m_couplersounds[ front ].dsbAdapterRemove.offset( frontcoupleroffset );
     auto const rearcoupleroffset { glm::vec3{ 0.f, 1.f, physics->Dim.L * -0.5f } };
-    m_couplersounds[ VehicleEnd::rear ].attach_coupler.offset( rearcoupleroffset );
-    m_couplersounds[ VehicleEnd::rear ].attach_brakehose.offset( rearcoupleroffset );
-    m_couplersounds[ VehicleEnd::rear ].attach_mainhose.offset( rearcoupleroffset );
-    m_couplersounds[ VehicleEnd::rear ].attach_control.offset( rearcoupleroffset );
-    m_couplersounds[ VehicleEnd::rear ].attach_gangway.offset( rearcoupleroffset );
-    m_couplersounds[ VehicleEnd::rear ].attach_heating.offset( rearcoupleroffset );
-    m_couplersounds[ VehicleEnd::rear ].detach_coupler.offset( rearcoupleroffset );
-    m_couplersounds[ VehicleEnd::rear ].detach_brakehose.offset( rearcoupleroffset );
-    m_couplersounds[ VehicleEnd::rear ].detach_mainhose.offset( rearcoupleroffset );
-    m_couplersounds[ VehicleEnd::rear ].detach_control.offset( rearcoupleroffset );
-    m_couplersounds[ VehicleEnd::rear ].detach_gangway.offset( rearcoupleroffset );
-    m_couplersounds[ VehicleEnd::rear ].detach_heating.offset( rearcoupleroffset );
-    m_couplersounds[ VehicleEnd::rear ].dsbCouplerStretch.offset( rearcoupleroffset );
-    m_couplersounds[ VehicleEnd::rear ].dsbCouplerStretch_loud.offset( rearcoupleroffset );
-    m_couplersounds[ VehicleEnd::rear ].dsbBufferClamp.offset( rearcoupleroffset );
-    m_couplersounds[ VehicleEnd::rear ].dsbBufferClamp_loud.offset( rearcoupleroffset );
-    m_couplersounds[ VehicleEnd::rear ].dsbAdapterAttach.offset( rearcoupleroffset );
-    m_couplersounds[ VehicleEnd::rear ].dsbAdapterRemove.offset( rearcoupleroffset );
+    m_couplersounds[ rear ].attach_coupler.offset( rearcoupleroffset );
+    m_couplersounds[ rear ].attach_brakehose.offset( rearcoupleroffset );
+    m_couplersounds[ rear ].attach_mainhose.offset( rearcoupleroffset );
+    m_couplersounds[ rear ].attach_control.offset( rearcoupleroffset );
+    m_couplersounds[ rear ].attach_gangway.offset( rearcoupleroffset );
+    m_couplersounds[ rear ].attach_heating.offset( rearcoupleroffset );
+    m_couplersounds[ rear ].detach_coupler.offset( rearcoupleroffset );
+    m_couplersounds[ rear ].detach_brakehose.offset( rearcoupleroffset );
+    m_couplersounds[ rear ].detach_mainhose.offset( rearcoupleroffset );
+    m_couplersounds[ rear ].detach_control.offset( rearcoupleroffset );
+    m_couplersounds[ rear ].detach_gangway.offset( rearcoupleroffset );
+    m_couplersounds[ rear ].detach_heating.offset( rearcoupleroffset );
+    m_couplersounds[ rear ].dsbCouplerStretch.offset( rearcoupleroffset );
+    m_couplersounds[ rear ].dsbCouplerStretch_loud.offset( rearcoupleroffset );
+    m_couplersounds[ rear ].dsbBufferClamp.offset( rearcoupleroffset );
+    m_couplersounds[ rear ].dsbBufferClamp_loud.offset( rearcoupleroffset );
+    m_couplersounds[ rear ].dsbAdapterAttach.offset( rearcoupleroffset );
+    m_couplersounds[ rear ].dsbAdapterRemove.offset( rearcoupleroffset );
 }
 
 TModel3d *
