@@ -30,6 +30,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "imgui/imgui.h"
 #include "utilities/translation.h"
+#include "utilities/transparenthash.h"
 #include <format>
 #include <algorithm>
 #include <cmath>
@@ -156,7 +157,7 @@ bool include_place_of(scene::instance_handle const Instance, include_place &Plac
 		return false;
 	if (false == editor_includes::parse_directive(scene::Layers.directive(Instance), Place.file, Place.values))
 		return false;
-	static std::map<std::string, include_info> descriptions;
+	static std::map<std::string, include_info, std::less<>> descriptions;
 	auto found{descriptions.find(*included.file)};
 	if (found == descriptions.end())
 	{
@@ -446,7 +447,7 @@ class event_links
   public:
 	event_links()
 	{
-		std::unordered_map<std::string, TTrack *> named;
+		std::unordered_map<std::string, TTrack *, transparent_string_hash, std::equal_to<>> named;
 		for (auto *track : simulation::Paths.sequence())
 			if (track != nullptr && false == track->m_editorremoved && false == track->name().empty() && track->name() != "none")
 				named.emplace(track->name(), track);
@@ -458,7 +459,7 @@ class event_links
 				for (auto const &entry : *sequence)
 					read(track, entry.second != nullptr ? entry.second : simulation::Events.FindEvent(entry.first), entry.first.empty());
 		}
-		static std::set<std::string> const kinds{"event0", "event1", "event2", "eventall0", "eventall1", "eventall2"};
+		static std::set<std::string, std::less<>> const kinds{"event0", "event1", "event2", "eventall0", "eventall1", "eventall2"};
 		std::unordered_set<scene::basic_node const *> models(simulation::Instances.sequence().begin(), simulation::Instances.sequence().end());
 		std::unordered_set<scene::basic_node const *> cells(simulation::Memory.sequence().begin(), simulation::Memory.sequence().end());
 		for (auto *event : simulation::Events.sequence())
@@ -554,28 +555,28 @@ class event_links
 	static constexpr double kCellReach{60.0};
 	void read(TTrack *Track, basic_event *Event, bool const Loose)
 	{
-		std::vector<basic_event *> pending{Event};
+		std::vector pending{Event};
 		std::unordered_set<basic_event *> seen;
 		while (false == pending.empty())
 		{
-			auto *event{pending.back()};
+			auto *pendingEvent{pending.back()};
 			pending.pop_back();
-			if (event == nullptr || false == seen.insert(event).second)
+			if (pendingEvent == nullptr || false == seen.insert(pendingEvent).second)
 				continue;
-			if (auto const *multi{dynamic_cast<multi_event const *>(event)})
+			if (auto const *multi{dynamic_cast<multi_event const *>(pendingEvent)})
 			{
 				auto const children{multi->children()};
 				pending.insert(pending.end(), children.begin(), children.end());
 				continue;
 			}
-			if (dynamic_cast<getvalues_event const *>(event) == nullptr)
+			if (dynamic_cast<getvalues_event const *>(pendingEvent) == nullptr)
 				continue;
-			auto const targets{event->target_nodes()};
+			auto const targets{pendingEvent->target_nodes()};
 			if (targets.empty())
 				continue;
 			auto &list{m_readers[targets.front()]};
 			if (std::ranges::none_of(list, [&](cell_reader const &Reader) { return Reader.track == Track; }))
-				list.push_back({Track, Event->name(), targets.front()->name(), Loose});
+				list.emplace_back(cell_reader{Track, Event->name(), targets.front()->name(), Loose});
 		}
 	}
 	std::unordered_map<scene::basic_node const *, std::vector<cell_reader>> m_readers;
@@ -686,14 +687,14 @@ std::optional<infra::binding> read_binding(std::string const &Text, scene::layer
 	if (kindname == infra::name(infra::kind::model))
 	{
 		binding.type = infra::kind::model;
-		auto const model{Objects.models.find(location, tolerance, [&](TAnimModel *Model) { return Model->Model()->NameGet() == key; })};
+		auto const model{Objects.models.find(location, tolerance, [&key](TAnimModel *Model) { return Model->Model()->NameGet() == key; })};
 		if ((found = model.has_value()))
 			binding.node = *model;
 	}
 	else if (kindname == infra::name(infra::kind::include))
 	{
 		binding.type = infra::kind::include;
-		auto const handle{Objects.includes.find(location, tolerance, [&](scene::instance_handle Handle) { return *scene::Layers.instance(Handle).file == key; })};
+		auto const handle{Objects.includes.find(location, tolerance, [&key](scene::instance_handle Handle) { return *scene::Layers.instance(Handle).file == key; })};
 		if ((found = handle.has_value()))
 			binding.include = *handle;
 	}
@@ -707,7 +708,7 @@ std::optional<infra::binding> read_binding(std::string const &Text, scene::layer
 	else if (kindname == infra::name(infra::kind::memcell) || kindname == infra::name(infra::kind::launcher))
 	{
 		binding.type = (kindname == infra::name(infra::kind::memcell) ? infra::kind::memcell : infra::kind::launcher);
-		auto const node{Objects.logic.find(location, tolerance, [&](scene::basic_node *Node) {
+		auto const node{Objects.logic.find(location, tolerance, [&binding, &key](scene::basic_node *Node) {
 			auto const ismemcell{dynamic_cast<TMemCell *>(Node) != nullptr};
 			return ismemcell == (binding.type == infra::kind::memcell) && (key == "-" || Node->name() == key);
 		})};
@@ -726,7 +727,7 @@ std::optional<infra::binding> read_binding(std::string const &Text, scene::layer
 		line >> path >> start.x >> start.y >> start.z >> end.x >> end.y >> end.z;
 		start = Context.to_world(start);
 		end = Context.to_world(end);
-		auto const track{Objects.paths.find(start, tolerance, [&](TTrack *Track) {
+		auto const track{Objects.paths.find(start, tolerance, [&path, &start, &tolerance, &end](TTrack *Track) {
 			return path >= 0 && path < static_cast<int>(Track->m_paths.size()) &&
 			       glm::distance(Track->m_paths[path].points[segment_data::point::start], start) <= tolerance &&
 			       glm::distance(Track->m_paths[path].points[segment_data::point::end], end) <= tolerance;
@@ -829,14 +830,14 @@ void editor_mode::infra_store()
 		for (auto const &anchor : binding.anchors)
 		{
 			auto const &path{anchor.at.track->m_paths[anchor.at.path]};
-			text += ' ' + std::to_string(anchor.at.path) + ' ' + local(path.points[segment_data::point::start]) + ' ' + local(path.points[segment_data::point::end]);
+			text += std::format(" {} {} {}", anchor.at.path, local(path.points[segment_data::point::start]), local(path.points[segment_data::point::end]));
 		}
 		lines[layer].push_back(std::move(text));
 	}
 	for (auto &entry : lines)
 	{
 		if (false == entry.second.empty())
-			entry.second.insert(entry.second.begin(), "# objects bound to the paths in the track editor, they follow changes of the track; the simulation skips these lines");
+			entry.second.emplace(entry.second.begin(), "# objects bound to the paths in the track editor, they follow changes of the track; the simulation skips these lines");
 		scene::Layers.mark(entry.first, kBindingMark, std::move(entry.second));
 	}
 }
@@ -910,7 +911,7 @@ void editor_mode::infra_recognize()
 	state.unread = 0;
 	state.elsewhere = 0;
 	track_index index;
-	std::unordered_set<std::string> names;
+	std::unordered_set<std::string, transparent_string_hash, std::equal_to<>> names;
 	std::unordered_set<TTrack const *> const scope(state.tracks.begin(), state.tracks.end());
 	for (auto *track : state.tracks)
 	{
@@ -1183,7 +1184,7 @@ void editor_mode::infra_adopt(TTrack &Track)
 		m_point_objects_revision = revision;
 		m_point_objects_count = scene::Layers.instance_count();
 		m_point_objects.clear();
-		std::unordered_map<std::string, TTrack *> readers;
+		std::unordered_map<std::string, TTrack *, transparent_string_hash, std::equal_to<>> readers;
 		for (auto *track : simulation::Paths.sequence())
 			if (track != nullptr && false == track->m_editorremoved)
 				for (int list = 0; list < 6; ++list)
@@ -1193,7 +1194,7 @@ void editor_mode::infra_adopt(TTrack &Track)
 		static auto const rules{infra::default_rules()};
 		// an indicator goes with its signal: by the path reading the signal named by its first parameter, not by the path nearest
 		// to it, which can be another one
-		std::unordered_map<std::string, std::string> signal_reads;
+		std::unordered_map<std::string, std::string, transparent_string_hash, std::equal_to<>> signal_reads;
 		std::vector<std::pair<point_object, std::string>> marks;
 		for (scene::instance_handle handle = 1; handle <= scene::Layers.instance_count(); ++handle)
 		{
@@ -1252,7 +1253,7 @@ void editor_mode::infra_adopt(TTrack &Track)
 		for (std::size_t i = 0; i < m_point_objects.size(); ++i)
 			if (m_point_objects[i].reader == nullptr)
 				cells[{key(m_point_objects[i].location.x), key(m_point_objects[i].location.z)}].push_back(i);
-		std::vector<double> nearest(m_point_objects.size(), kAdoptReach);
+		std::vector nearest(m_point_objects.size(), kAdoptReach);
 		for (auto *track : simulation::Paths.sequence())
 		{
 			if (cells.empty() || track == nullptr || track->m_editorremoved || false == editor_track::is_supported(*track))

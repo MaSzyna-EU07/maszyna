@@ -125,7 +125,7 @@ void TController::begin_physicslog()
     PhysicsLogBegun = true;
 }
 
-void TController::PhysicsLog()
+void TController::PhysicsLog() const
 { // zapis logu - na razie tylko wypisanie parametrów
 #if LOGPRESS == 0
     PhysicsLogs.append( VehicleName, physicslog_line() );

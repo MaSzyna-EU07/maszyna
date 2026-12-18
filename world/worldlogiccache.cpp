@@ -814,9 +814,11 @@ std::string sources_current(std::vector<std::string> const &Files, std::vector<f
 	if (Source != source_hash(Files, Stamps, Settings))
 		return "the sources or the settings changed";
 	std::string reason;
-	for (std::size_t index = 0; index < Files.size() && reason.empty(); ++index)
-		if (!stamp_current(Files[index], Stamps[index]))
+	for (std::size_t index = 0; index < Files.size(); ++index)
+		if (!stamp_current(Files[index], Stamps[index])) {
 			reason = std::format("the file \"{}\" changed", Files[index]);
+			break;
+		}
 	save_stamp_memo();
 	return reason;
 }
@@ -964,9 +966,10 @@ struct statement_origin {
 };
 
 statement_origin origin_of(parser_tape::reader &Reader) {
-	while (Reader.next_kind() != parser_tape::entry_kind::token && Reader.next_kind() != parser_tape::entry_kind::end)
+	using enum parser_tape::entry_kind;
+	while (Reader.next_kind() != token && Reader.next_kind() != end)
 		Reader.pop();
-	if (Reader.next_kind() == parser_tape::entry_kind::end)
+	if (Reader.next_kind() == end)
 		return {};
 	Reader.pop();
 	auto const &state{Reader.current()};
@@ -1027,15 +1030,16 @@ bool copy_entries(parser_tape::reader &Reader, parser_tape::writer &Writer, bool
 // a token of the scenario file, the first file of the tape, was among the entries of the statement, copied or left out
 bool copy_statement(parser_tape::reader &Reader, parser_tape::writer &Writer, statement &Item, std::uint32_t const Segment, std::optional<std::size_t> &Leftout) {
 	if (Item.cachedShapes) {
+		using enum parser_tape::entry_kind;
 		if (!Leftout.has_value())
 			Leftout = Writer.position();
 		auto scenario{false};
-		while (Reader.next_kind() != parser_tape::entry_kind::end) {
+		while (Reader.next_kind() != end) {
 			auto const kind{Reader.next_kind()};
-			if (kind != parser_tape::entry_kind::token && kind != parser_tape::entry_kind::text)
+			if (kind != token && kind != text)
 				copy_other(Reader, Writer);
 			Reader.pop();
-			scenario = scenario || (kind == parser_tape::entry_kind::token && Reader.current().file == 0);
+			scenario = scenario || (kind == token && Reader.current().file == 0);
 		}
 		return scenario;
 	}
@@ -1611,8 +1615,8 @@ std::string split_reused(std::string_view const Tape, std::vector<std::string> c
 	}
 	// the segments in the order of the statements: those recorded as their first statement comes, those taken over as their run does
 	constexpr auto none{static_cast<std::size_t>(-1)};
-	std::vector<std::size_t> placed(parts.size(), none);
-	std::vector<std::size_t> taken(Reused.size(), none);
+	std::vector placed(parts.size(), none);
+	std::vector taken(Reused.size(), none);
 	std::size_t next{0};
 	auto run{Runs.begin()};
 	for (std::size_t index = 0; index < statements.size();) {
@@ -2067,9 +2071,11 @@ std::string includes_current(std::vector<std::string> const &Files, std::vector<
 	if (Files.empty() || Stamps.size() != Files.size())
 		return "the files have no stamps";
 	std::string reason;
-	for (std::size_t index = 1; index < Files.size() && reason.empty(); ++index)
-		if (!stamp_current(Files[index], Stamps[index]))
+	for (std::size_t index = 1; index < Files.size(); ++index)
+		if (!stamp_current(Files[index], Stamps[index])) {
 			reason = std::format("the file \"{}\" changed", Files[index]);
+			break;
+		}
 	save_stamp_memo();
 	return reason;
 }

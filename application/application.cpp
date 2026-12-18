@@ -266,7 +266,7 @@ void glfw_error_callback(int const Code, char const *Description)
 	auto message{std::format("GLFW error 0x{:08X}: {}", static_cast<unsigned int>(Code), Description != nullptr ? Description : "(no description)")};
 
 	static std::mutex reportedmutex;
-	static std::set<std::string> reported;
+	static std::set<std::string, std::less<>> reported;
 	{
 		std::scoped_lock lock(reportedmutex);
 		if (false == reported.insert(message).second)
@@ -354,7 +354,7 @@ int eu07_application::run_crashgui()
 
 	// the questions are the ui of the frames the renderer draws (render_ui()), whichever api it is: the window has no opengl
 	// context with vulkan
-	m_crashui = [&]() {
+	m_crashui = [&y, &autoup, &n]() {
 		ui_layer::begin_ui_frame_internal();
 
 		if (Global.asLang == "pl")
@@ -878,7 +878,7 @@ int eu07_application::run()
 					// verify sync
 					if (sync != slave_sync) // NOSONAR slave_sync is initialised, the PR analysis keeps a stale report of the old declaration
 					{
-						WriteLog("net: desync! calculated: " + std::to_string(sync) + ", received: " + std::to_string(slave_sync), logtype::net);
+						WriteLog(std::format("net: desync! calculated: {}, received: {}", sync, slave_sync), logtype::net);
 
 						Global.desync = slave_sync - sync;
 					}

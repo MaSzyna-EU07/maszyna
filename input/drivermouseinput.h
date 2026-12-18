@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include <unordered_map>
 #include "input/command.h"
 #include "vehicle/universaldrag.h"
+#include "utilities/transparenthash.h"
 
 // virtual slider; value determined by position of the mouse
 class mouse_slider {
@@ -100,7 +101,7 @@ private:
         user_command down;
     };
 
-    using buttonbindings_map = std::unordered_map<std::string, button_bindings>;
+    using buttonbindings_map = std::unordered_map<std::string, button_bindings, transparent_string_hash, std::equal_to<>>;
 
 // methods
     void

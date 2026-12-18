@@ -754,7 +754,7 @@ save_result node_layers::save(std::vector<std::string> const &Rootstatements, st
 	for (auto *traction : simulation::Traction.sequence())
 	{
 		if (traction != nullptr &&
-		    false == patch_node(traction, [&](std::string &Text, node_source const &Source, std::string &Error) { return patch_traction(Text, *traction, Source.context.offset, Error); }))
+		    false == patch_node(traction, [traction](std::string &Text, node_source const &Source, std::string &Error) { return patch_traction(Text, *traction, Source.context.offset, Error); }))
 		{
 			return fail(state.error);
 		}
@@ -762,7 +762,7 @@ save_result node_layers::save(std::vector<std::string> const &Rootstatements, st
 	for (auto *launcher : simulation::Events.launchers())
 	{
 		if (launcher != nullptr &&
-		    false == patch_node(launcher, [&](std::string &Text, node_source const &Source, std::string &Error) { return patch_launcher(Text, Source.context.to_local(launcher->location()), Error); }))
+		    false == patch_node(launcher, [launcher](std::string &Text, node_source const &Source, std::string &Error) { return patch_launcher(Text, Source.context.to_local(launcher->location()), Error); }))
 		{
 			return fail(state.error);
 		}

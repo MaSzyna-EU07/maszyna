@@ -144,7 +144,7 @@ void mirror(segment_data &Path)
 
 void shift(segment_data &Path, double const Along)
 {
-	Path.transform([&](glm::dvec3 const &Point) { return Point + glm::dvec3{0.0, 0.0, Along}; }, [](glm::dvec3 const &Vector) { return Vector; });
+	Path.transform([Along](glm::dvec3 const &Point) { return Point + glm::dvec3{0.0, 0.0, Along}; }, [](glm::dvec3 const &Vector) { return Vector; });
 }
 
 segment_data straight_path(double const From, double const To)

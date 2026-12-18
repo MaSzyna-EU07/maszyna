@@ -78,9 +78,9 @@ void scenery_scanner::scan_scn(std::filesystem::path path)
 			std::string file;
 			std::string label;
 
-			std::istringstream stream(line.substr(5));
-			stream >> lang >> file;
-			std::getline(stream, label);
+			std::istringstream fieldStream(line.substr(5));
+			fieldStream >> lang >> file;
+			std::getline(fieldStream, label);
 
 			desc.links.emplace_back(file, data_text_to_utf8(label));
 		}

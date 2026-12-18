@@ -573,7 +573,7 @@ void arm_profile( block_reader &Reader, catenary::earthing_arm &Arm, bool &Good 
 void arm_earth( block_reader &Reader, catenary::earthing_arm &Arm, bool &Good ) {
     for( auto &value : Arm.earth ) { Reader.number( value, Good ); }
     Arm.has_earth = true;
-    std::ranges::copy(Arm.earth, Arm.earth_end );
+    std::ranges::copy(Arm.earth, Arm.earth_end.begin() );
 }
 
 constexpr auto kEarthingArmKeys { std::to_array<item_key<catenary::earthing_arm>>( {

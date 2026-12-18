@@ -282,7 +282,7 @@ void TController::reinspect_brakes()
     }
 }
 
-int TController::CheckDirection() {
+int TController::CheckDirection() const {
 
     int d = occupied->DirAbsolute; // który sprzęg jest z przodu
     if( !d ) {

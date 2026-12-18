@@ -350,7 +350,7 @@ void loft(std::vector<world_vertex> &Output, road_axis const &Axis, std::vector<
 		return frame;
 	};
 	// how many parts each band is split into across: as many as its widest end needs
-	std::vector<int> parts(pointcount, 1);
+	std::vector parts(pointcount, 1);
 	if (Across > 0.0)
 	{
 		section_at(From, previous, previoustexture);
@@ -1467,7 +1467,7 @@ void road_node::create_links()
 			}
 			// a lane leads to itself; one the road loses leads to the outermost lane left, and the outermost lane of a road
 			// which gains lanes leads to these as well. a path has up to three ways out, so that's two lanes gained at most
-			std::vector<std::size_t> targets{index(std::min(number, leaving))};
+			std::vector targets{index(std::min(number, leaving))};
 			for (int extra = arriving + 1; number == arriving && extra <= leaving && targets.size() < 3; ++extra)
 			{
 				targets.emplace_back(index(extra));
@@ -1772,8 +1772,12 @@ barrier_fate barrier_end(road_node const &Road, road_barrier::entry const &Entry
 	barrier_link at{&Road, &Entry, Atend};
 	double beyond{0.0};
 	// a barrier going around a roundabout has no end to find
-	for (int guard = 0; guard < 64 && beyond <= road_barrier::reach; ++guard)
+	for (int guard = 0; guard < 64; ++guard)
 	{
+		if (false == (beyond <= road_barrier::reach))
+		{
+			break;
+		}
 		barrier_link next;
 		if (barrier_reaches(*at.entry, at.atend))
 		{
@@ -1911,7 +1915,7 @@ std::vector<scene::shape_node> road_node::create_shapes() const
 	// distance of one of these lines from the axis, on a road as wide as its lanes say
 	auto const distance = [&](int const Line) { return Line == anchor_left ? halfwidth : Line == anchor_right ? -halfwidth : Line == anchor_middle ? divide : 0.0; };
 	// where the line the directions meet at is, for specified distance from the start of the axis
-	auto const meeting = [&](double const Station) {
+	auto const meeting = [changing, &road, length, divide](double const Station) {
 		return changing ? road.middle(Station / length) : divide * glm::mix(static_cast<double>(road.taper[0]), static_cast<double>(road.taper[1]), taper_progress(Station / length));
 	};
 
@@ -1995,11 +1999,11 @@ std::vector<scene::shape_node> road_node::create_shapes() const
 			auto const top{static_cast<float>(height / tile)};
 			auto const inner{static_cast<float>((height + road.kerbwidth) / tile)};
 			auto &kerbs{vertices(road.kerbmaterial, lighting_data{})};
-			sweep(kerbs, axis, stations, texturelength, [&](double const Station, std::vector<section_corner> &Corners) {
+			sweep(kerbs, axis, stations, texturelength, [&middle, &half, height, top, inner, &road](double const Station, std::vector<section_corner> &Corners) {
 				auto const edge{middle(Station) + half(Station)};
 				Corners = {{edge, 0.0, 0.f}, {edge, height, top}, {edge - std::min(static_cast<double>(road.kerbwidth), half(Station)), height, inner}};
 			});
-			sweep(kerbs, axis, stations, texturelength, [&](double const Station, std::vector<section_corner> &Corners) {
+			sweep(kerbs, axis, stations, texturelength, [&middle, &half, height, top, inner, &road](double const Station, std::vector<section_corner> &Corners) {
 				auto const edge{middle(Station) - half(Station)};
 				Corners = {{edge + std::min(static_cast<double>(road.kerbwidth), half(Station)), height, inner}, {edge, height, top}, {edge, 0.0, 0.f}};
 			});
@@ -2007,7 +2011,7 @@ std::vector<scene::shape_node> road_node::create_shapes() const
 		if (covered)
 		{
 			auto const tile{static_cast<double>(texture_ratio(road.median.material)) * texturelength};
-			sweep(vertices(road.median.material, lighting_data{}), axis, stations, texturelength, [&](double const Station, std::vector<section_corner> &Corners) {
+			sweep(vertices(road.median.material, lighting_data{}), axis, stations, texturelength, [&middle, &half, kerbed, &road, height, tile](double const Station, std::vector<section_corner> &Corners) {
 				auto const centre{middle(Station)};
 				auto const reach{half(Station)};
 				auto const inset{kerbed ? std::min(static_cast<double>(road.kerbwidth), reach) : 0.0};
@@ -2585,7 +2589,7 @@ void owned_shapes::hide()
 // true if specified geometry was put in the scene by any object of this class
 bool owned_shapes::owns(gfx::geometry_handle const &Geometry)
 {
-	return Geometry.bank != 0 && ownedbanks.count(Geometry.bank) != 0;
+	return Geometry.bank != 0 && ownedbanks.contains(Geometry.bank);
 }
 
 // puts geometry of the road in the scene as shapes of its own, which can be taken back
@@ -4664,7 +4668,7 @@ void road_node::export_as_text_(std::ostream &Output) const
 }
 
 // legacy style initialization, to be performed when the tracks are already joined
-void road_table::InitLanes()
+void road_table::InitLanes() const
 {
 	// the pieces which gain or lose lanes lead the ones they have at one end to the ones they have at the other
 	for (auto *road : m_items)
@@ -4677,7 +4681,7 @@ void road_table::InitLanes()
 }
 
 // legacy style initialization, to be performed when the junctions are done
-void road_table::InitRoads()
+void road_table::InitRoads() const
 {
 	for (auto *road : m_items)
 	{
@@ -4689,7 +4693,7 @@ void road_table::InitRoads()
 }
 
 // generates geometry of the roads and puts it in the scene
-void road_table::create_geometry(scene::scratch_data &Scratchpad)
+void road_table::create_geometry(scene::scratch_data &Scratchpad) const
 {
 	if (simulation::Region == nullptr)
 	{
@@ -4718,7 +4722,7 @@ void road_table::create_geometry(scene::scratch_data &Scratchpad)
 }
 
 // legacy style initialization, to be performed when the tracks are joined, ahead of the roads
-void junction_table::InitJunctions()
+void junction_table::InitJunctions() const
 {
 	for (auto *junction : m_items)
 	{
@@ -4730,7 +4734,7 @@ void junction_table::InitJunctions()
 }
 
 // to be called with each step of the simulation
-void junction_table::update(double const Deltatime)
+void junction_table::update(double const Deltatime) const
 {
 	for (auto *junction : m_items)
 	{
@@ -4742,7 +4746,7 @@ void junction_table::update(double const Deltatime)
 }
 
 // generates geometry of the junctions and puts it in the scene
-void junction_table::create_geometry(scene::scratch_data &Scratchpad)
+void junction_table::create_geometry(scene::scratch_data &Scratchpad) const
 {
 	if (simulation::Region == nullptr)
 	{
