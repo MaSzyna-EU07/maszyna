@@ -171,7 +171,8 @@ bool terrain_streamer::cut_cells(std::vector<glm::dvec2> const &Outline, bool co
 			for (int ix = sx0; ix <= sx1; ++ix)
 			{
 				// the cells the sample belongs to: one inside a cell, two on a line of the grid, four at a grid point
-				int const cx{ix / ratio}, cz{iz / ratio};
+				int const cx{ix / ratio};
+				int const cz{iz / ratio};
 				std::array<int, 2> const xs{ix % ratio == 0 ? cx - 1 : cx, cx};
 				std::array<int, 2> const zs{iz % ratio == 0 ? cz - 1 : cz, cz};
 				int reached_count{0};
