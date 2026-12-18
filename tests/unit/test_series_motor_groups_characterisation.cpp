@@ -5,6 +5,7 @@
 #include "physics/components/groupedmotors/seriesmotorgroups.h"
 
 #include <bit>
+#include <cmath>
 #include <cstdint>
 #include <format>
 
@@ -24,7 +25,8 @@ class LinearSource : public physics::VoltageSource {
 struct fingerprint {
 	std::uint64_t hash{14695981039346656037ULL};
 	void add(double const Value) {
-		hash ^= std::bit_cast<std::uint64_t>(Value);
+		// rounded, so that the libm of another compiler does not change the last bits
+		hash ^= std::bit_cast<std::uint64_t>(static_cast<std::int64_t>(std::llround(Value * 1e4)));
 		hash *= 1099511628211ULL;
 	}
 	void add(bool const Value) { add(Value ? 1.0 : 2.0); }
@@ -108,7 +110,7 @@ TEST_CASE("series motor groups: the step of groups with the fields behind the ar
 		}
 	}
 	CHECK(cases == 1728);
-	CHECK(std::format("{:016x}", print.hash) == "fb1b941f99183055");
+	CHECK(std::format("{:016x}", print.hash) == "bec382af7bfeca6d");
 }
 
 TEST_CASE("series motor groups: an undefined group set or no time does nothing") {
