@@ -2522,7 +2522,11 @@ int fork_code(TTrack const &Fork, TTrack const *Lane)
 	if (extension.pNexts[1] != nullptr)
 	{
 		// three ways out
-		return extension.pNexts[1] == Lane ? 5 : extension.pPrevs[1] == Lane ? -4 : 0;
+		if (extension.pNexts[1] == Lane)
+		{
+			return 5;
+		}
+		return extension.pPrevs[1] == Lane ? -4 : 0;
 	}
 	return extension.pPrevs[1] == Lane ? -2 : 0;
 }
