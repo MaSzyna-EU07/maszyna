@@ -554,7 +554,7 @@ bool TDynamicObject::loadModelsPantographLowerKeyword( cParser &parser, std::str
                                     m = float4x4(
                                         *sm->GetMatrix()); // skopiowanie, bo będziemy mnożyć
 									m( 3 )[ 1 ] =
-										m[ 3 ][ 1 ] + 0.054; // w górę o wysokość ślizgu (na razie tak)
+										static_cast<float>( m[ 3 ][ 1 ] + 0.054 ); // w górę o wysokość ślizgu (na razie tak)
 									while( sm->Parent ) {
 										if( sm->Parent->GetMatrix() )
                                             m = *sm->Parent->GetMatrix() * m;
@@ -1171,7 +1171,7 @@ bool TDynamicObject::loadSoundsMotorKeyword( cParser &parser, std::string_view t
                             motor = motortemplate;
                             motor.offset( motoroffset );
                             // apply randomized playback start offset for each instance, to reduce potential reverb with identical nearby sources
-                            motor.start( LocalRandom( 0.0, 1.0 ) );
+                            motor.start( static_cast<float>( LocalRandom( 0.0, 1.0 ) ) );
                         }
                     }
                 }
@@ -1197,7 +1197,7 @@ bool TDynamicObject::loadSoundsMotorKeyword( cParser &parser, std::string_view t
                             motor = motortemplate;
                             motor.offset( motoroffset );
                             // apply randomized playback start offset for each instance, to reduce potential reverb with identical nearby sources
-                            motor.start( LocalRandom( 0.0, 1.0 ) );
+                            motor.start( static_cast<float>( LocalRandom( 0.0, 1.0 ) ) );
                         }
                     }
                 }
@@ -1228,7 +1228,7 @@ bool TDynamicObject::loadSoundsMotorKeyword( cParser &parser, std::string_view t
                             blower = blowertemplate;
                             blower.offset( bloweroffset );
                             // apply randomized playback start offset for each instance, to reduce potential reverb with identical nearby sources
-                            blower.start( LocalRandom( 0.0, 1.0 ) );
+                            blower.start( static_cast<float>( LocalRandom( 0.0, 1.0 ) ) );
                         }
                     }
                 }
@@ -1244,8 +1244,8 @@ bool TDynamicObject::loadSoundsMotorKeyword( cParser &parser, std::string_view t
                     m_powertrainsounds.rsWentylator.deserialize( parser, sound_type::single, sound_parameters::range | sound_parameters::amplitude | sound_parameters::frequency );
                     m_powertrainsounds.rsWentylator.owner( this );
 
-                    m_powertrainsounds.rsWentylator.m_amplitudefactor /= physics->RVentnmax;
-                    m_powertrainsounds.rsWentylator.m_frequencyfactor /= physics->RVentnmax;
+                    m_powertrainsounds.rsWentylator.m_amplitudefactor = static_cast<float>( m_powertrainsounds.rsWentylator.m_amplitudefactor / ( physics->RVentnmax ) );
+                    m_powertrainsounds.rsWentylator.m_frequencyfactor = static_cast<float>( m_powertrainsounds.rsWentylator.m_frequencyfactor / ( physics->RVentnmax ) );
 				}
 
                 else if( token == "radiatorfan1:" ) {
@@ -1264,9 +1264,9 @@ bool TDynamicObject::loadSoundsMotorKeyword( cParser &parser, std::string_view t
 					// plik z dzwiekiem, mnozniki i ofsety amp. i czest.
                     // NOTE, fixed default parameters, legacy system leftover
                     auto &sound { m_powertrainsounds.transmission };
-                    sound.m_amplitudefactor = 0.029;
-                    sound.m_amplitudeoffset = 0.1;
-                    sound.m_frequencyfactor = 0.005;
+                    sound.m_amplitudefactor = static_cast<float>( 0.029 );
+                    sound.m_amplitudeoffset = static_cast<float>( 0.1 );
+                    sound.m_frequencyfactor = static_cast<float>( 0.005 );
                     sound.m_frequencyoffset = 1.0;
 
                     sound.deserialize( parser, sound_type::single, sound_parameters::range );
@@ -1286,7 +1286,7 @@ bool TDynamicObject::loadSoundsBrakeKeyword( cParser &parser, std::string_view t
                     rsBrake.deserialize( parser, sound_type::single, sound_parameters::amplitude | sound_parameters::frequency );
                     rsBrake.owner( this );
                     // NOTE: can't pre-calculate amplitude normalization based on max brake force, as this varies depending on vehicle speed
-                    rsBrake.m_frequencyfactor /= 1 + physics->Vmax();
+                    rsBrake.m_frequencyfactor = static_cast<float>( rsBrake.m_frequencyfactor / ( 1 + physics->Vmax() ) );
                 }
 
 				else if( token == "brake:"  ) {
@@ -1299,7 +1299,7 @@ bool TDynamicObject::loadSoundsBrakeKeyword( cParser &parser, std::string_view t
                         rsPisk.m_amplitudefactor = 1.f;
                         rsPisk.m_amplitudeoffset = 0.f;
                     }
-                    rsPisk.m_amplitudeoffset *= ( 105.f - Random( 10.f ) ) / 100.f;
+                    rsPisk.m_amplitudeoffset = static_cast<float>( rsPisk.m_amplitudeoffset * ( ( 105.f - Random( 10.f ) ) / 100.f ) );
                 }
 
                 else if( token == "brakecylinderinc:" ) {
@@ -1601,13 +1601,13 @@ bool TDynamicObject::loadSoundsDoorKeyword( cParser &parser, std::string_view to
 // the sounds of the load exchange, the sanders, the releaser and the running noise in the sounds: section; false when the token is none of them
 bool TDynamicObject::loadSoundsOtherKeyword( cParser &parser, std::string_view token ) {
                 if( token == "unloading:" ) {
-                    m_exchangesounds.unloading.range( physics->Dim.L * 0.5f * -1 );
+                    m_exchangesounds.unloading.range( static_cast<float>( physics->Dim.L * 0.5f * -1 ) );
                     m_exchangesounds.unloading.deserialize( parser, sound_type::single );
                     m_exchangesounds.unloading.owner( this );
                 }
 
                 else if( token == "loading:" ) {
-                    m_exchangesounds.loading.range( physics->Dim.L * 0.5f * -1 );
+                    m_exchangesounds.loading.range( static_cast<float>( physics->Dim.L * 0.5f * -1 ) );
                     m_exchangesounds.loading.deserialize( parser, sound_type::single );
                     m_exchangesounds.loading.owner( this );
                 }
@@ -1626,11 +1626,11 @@ bool TDynamicObject::loadSoundsOtherKeyword( cParser &parser, std::string_view t
                 else if( token == "outernoise:" ) {
                     // szum podczas jazdy:
                     sound_source noisetemplate{ sound_placement::external, EU07_SOUND_RUNNINGNOISECUTOFFRANGE };
-                    noisetemplate.deserialize( parser, sound_type::single, sound_parameters::amplitude | sound_parameters::frequency, physics->Vmax() );
+                    noisetemplate.deserialize( parser, sound_type::single, sound_parameters::amplitude | sound_parameters::frequency, static_cast<int>( physics->Vmax() ) );
                     noisetemplate.owner( this );
 
-                    noisetemplate.m_amplitudefactor /= 1 + physics->Vmax();
-                    noisetemplate.m_frequencyfactor /= 1 + physics->Vmax();
+                    noisetemplate.m_amplitudefactor = static_cast<float>( noisetemplate.m_amplitudefactor / ( 1 + physics->Vmax() ) );
+                    noisetemplate.m_frequencyfactor = static_cast<float>( noisetemplate.m_frequencyfactor / ( 1 + physics->Vmax() ) );
 #ifdef EU07_SOUND_BOGIESOUNDS
                     if( true == m_bogiesounds.empty() ) {
                         // fallback for cases without specified noise locations, convert sound template to a single sound source
@@ -1649,11 +1649,11 @@ bool TDynamicObject::loadSoundsOtherKeyword( cParser &parser, std::string_view t
                     // apply randomized playback start offset for each bogie, to reduce potential reverb with identical nearby sources
                     auto bogieidx( 0 );
                     for( auto &bogie : m_bogiesounds ) {
-                        bogie.start( (
+                        bogie.start( static_cast<float>( (
                             bogieidx % 2 ?
                                 LocalRandom(  0.0, 30.0 ) :
                                 LocalRandom( 50.0, 80.0 ) )
-                            * 0.01 );
+                            * 0.01 ) );
                         ++bogieidx;
                     }
 #else
@@ -1904,7 +1904,7 @@ bool TDynamicObject::loadInternalDataDeviceKeyword( cParser &parser, std::string
                     m_powertrainsounds.rsEngageSlippery.deserialize( parser, sound_type::single, sound_parameters::amplitude | sound_parameters::frequency );
                     m_powertrainsounds.rsEngageSlippery.owner( this );
 
-                    m_powertrainsounds.rsEngageSlippery.m_frequencyfactor /= 1 + physics->nmax;
+                    m_powertrainsounds.rsEngageSlippery.m_frequencyfactor = static_cast<float>( m_powertrainsounds.rsEngageSlippery.m_frequencyfactor / ( 1 + physics->nmax ) );
                 }
 
                 // dzwieki wycieraczkuf
@@ -1982,7 +1982,7 @@ bool TDynamicObject::loadInternalDataDeviceKeyword( cParser &parser, std::string
                     rsSlippery.deserialize( parser, sound_type::single, sound_parameters::amplitude );
                     rsSlippery.owner( this );
 
-                    rsSlippery.m_amplitudefactor /= 1 + physics->Vmax();
+                    rsSlippery.m_amplitudefactor = static_cast<float>( rsSlippery.m_amplitudefactor / ( 1 + physics->Vmax() ) );
                 }
                 else {
                     return false;

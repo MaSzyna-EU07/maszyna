@@ -3258,7 +3258,7 @@ void junction_node::create_links()
 				ends.emplace_back(end);
 				// the slopes of the lanes are carried on, so a junction on a hill doesn't make a step
 				endcontrols.emplace_back(-(flat(arms[exit.arm].direction) + up * lane_grade(*exit.track, false)) * (0.39 * span));
-				reach += 0.39 * span / ways.size();
+				reach += 0.39 * span / static_cast<double>( ways.size() );
 			}
 			auto const startcontrol{(flat(heading) + up * lane_grade(*entry, true)) * reach};
 			gate_data gate;

@@ -1508,7 +1508,7 @@ state_serializer::deserialize_ordered( deserializer_state &State, std::chrono::s
     while( State.ordercursor < State.order.size() ) {
         replay_statement( State, State.order[ State.ordercursor++ ] );
         if( std::chrono::duration_cast<std::chrono::milliseconds>( std::chrono::steady_clock::now() - Started ).count() >= 200 ) {
-            Application.set_progress( static_cast<int>( 100 * State.ordercursor / State.order.size() ), static_cast<int>( 100 * State.ordercursor / State.order.size() ) );
+            Application.set_progress( static_cast<float>( 100 * State.ordercursor / State.order.size() ), static_cast<float>( 100 * State.ordercursor / State.order.size() ) );
             return true;
         }
     }
@@ -2242,7 +2242,7 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
 
 		auto timenow = std::chrono::steady_clock::now();
         if( std::chrono::duration_cast<std::chrono::milliseconds>( timenow - timelast ).count() >= 200 ) {
-            Application.set_progress( Input.getProgress(), Input.getFullProgress() );
+            Application.set_progress( static_cast<float>( Input.getProgress() ), static_cast<float>( Input.getFullProgress() ) );
 			return true;
         }
 
@@ -2542,9 +2542,9 @@ state_serializer::deserialize_atmo( cParser &Input, scene::scratch_data &Scratch
         }
 
         Global.fFogEnd =
-            std::clamp(
+            static_cast<float>( std::clamp(
                 Random( std::min( fograngestart, fograngeend ), std::max( fograngestart, fograngeend ) ),
-                10.0, 25000.0 );
+                10.0, 25000.0 ) );
     }
 
     std::string token { Input.getToken<std::string>() };
@@ -2554,10 +2554,10 @@ state_serializer::deserialize_atmo( cParser &Input, scene::scratch_data &Scratch
         if( Global.Overcast < 0.f ) {
             // negative overcast means random value in range 0-abs(specified range)
             Global.Overcast =
-                Random(
+                static_cast<float>( Random(
                     std::clamp(
                         std::abs( Global.Overcast ),
-                        0.f, 2.f ) );
+                        0.f, 2.f ) ) );
         }
         // overcast drives weather so do a calculation here
         // NOTE: ugly, clean it up when we're done with world refactoring
@@ -2742,7 +2742,7 @@ void state_serializer::init_time() {
 	if( ( true == Global.ScenarioTimeCurrent ) || live_weather::active() ) {
 		// calculate time shift required to match scenario time with local clock
 		auto const localtime = utc_tm( Global.starting_timestamp );
-		Global.ScenarioTimeOffset = ( localtime.tm_hour * 60 + localtime.tm_min - ( time.wHour * 60 + time.wMinute ) ) / 60.f;
+		Global.ScenarioTimeOffset = static_cast<float>( localtime.tm_hour * 60 + localtime.tm_min - ( time.wHour * 60 + time.wMinute ) ) / 60.f;
 	}
 	else if( false == std::isnan( Global.ScenarioTimeOverride ) ) {
 		// scenario time override takes precedence over scenario time offset
@@ -4387,7 +4387,7 @@ state_serializer::deserialize_dynamic( cParser &Input, scene::scratch_data &Scra
             drivertype,
             velocity,
             Scratchpad.trainset.name,
-            loadcount, loadtype,
+            static_cast<float>( loadcount ), loadtype,
             turned,
             params );
 
@@ -4395,12 +4395,12 @@ state_serializer::deserialize_dynamic( cParser &Input, scene::scratch_data &Scra
         if( std::abs( length - expected ) > 0.01 ) {
             vehicle->place_on_track( path, Scratchpad.trainset.offset + gap + length, turned );
         }
-        Scratchpad.trainset.offset += length;
+        Scratchpad.trainset.offset = static_cast<float>( Scratchpad.trainset.offset + length );
     }
     if( length != 0.0 ) { // zero oznacza błąd
         // przesunięcie dla kolejnego, minus bo idziemy w stronę punktu 1
         if( false == reversedset ) {
-            Scratchpad.trainset.offset -= length;
+            Scratchpad.trainset.offset = static_cast<float>( Scratchpad.trainset.offset - length );
         }
         // automatically establish permanent connections for couplers which specify them in their definitions
         if( coupling != 0
@@ -4447,7 +4447,7 @@ state_serializer::deserialize_sound( cParser &Input, scene::scratch_data &Scratc
     // adjust location
     location = transform( location, Scratchpad );
 
-    auto *sound = new sound_source( sound_placement::external, Nodedata.range_max );
+    auto *sound = new sound_source( sound_placement::external, static_cast<float>( Nodedata.range_max ) );
     sound->offset( location );
     sound->name( Nodedata.name );
     sound->deserialize( Input, sound_type::single );

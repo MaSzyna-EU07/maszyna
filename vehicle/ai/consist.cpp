@@ -673,7 +673,7 @@ TController::determine_consist_state() {
 		cue_action( driver_hint::cabdeactivation );
 	}
 
-	int index = double(BrakeAccTableSize) * (occupied->Vel / occupied->Vmax());
+	int index = static_cast<int>( double(BrakeAccTableSize) * (occupied->Vel / occupied->Vmax()) );
 	index = std::min(BrakeAccTableSize, std::max(1, index));
 	fBrake_a0[0] = fBrake_a0[index];
 	fBrake_a1[0] = fBrake_a1[index];

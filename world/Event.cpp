@@ -2702,7 +2702,7 @@ uint32_t event_manager::GetEventId(const std::string &Name)
 		return -1;
 
 	auto const lookup = m_eventmap.find(Name);
-	return lookup != m_eventmap.end() ? lookup->second : -1;
+	return lookup != m_eventmap.end() ? static_cast<int>( lookup->second ) : -1;
 }
 
 // legacy method, returns pointer to specified event, or null

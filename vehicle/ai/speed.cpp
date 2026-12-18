@@ -71,7 +71,7 @@ TController::braking_distance_multiplier( float const Targetvelocity ) const {
         if( fBrake_a0[1] > 0.2
          && ( true == IsCargoTrain
            || fAccGravity > 0.025 ) ) {
-            return std::lerp(1.f, 2.f, std::clamp((fBrake_a0[1] - 0.2) / 0.2, 0.0, 1.0)) * frictionmultiplier;
+            return static_cast<float>( std::lerp(1.f, 2.f, std::clamp((fBrake_a0[1] - 0.2) / 0.2, 0.0, 1.0)) * frictionmultiplier );
         }
 
         return 1.f * frictionmultiplier;
@@ -473,7 +473,7 @@ TController::adjust_desired_speed_for_braking_curve( double const Vel ) {
         return;
     }
     // allow to coast at reasonably low speed
-    auto const brakingdistance { fBrakeDist * braking_distance_multiplier( VelNext ) };
+    auto const brakingdistance { fBrakeDist * braking_distance_multiplier( static_cast<float>( VelNext ) ) };
     if( auto const slowdowndistance { (
             occupied->CategoryFlag == 2 ? // cars can stop on a dime, for bigger vehicles we enforce some minimal braking distance
                 brakingdistance :

@@ -1553,7 +1553,7 @@ void TTrack::get_map_future_paths(map_colored_paths &handles) {
 		while (distance > 0.0f && track && track->iterate_stamp != stamp) {
 			handles.future.push_back(track->extra_map_geometry);
 			track->iterate_stamp = stamp;
-			distance -= track->ActiveLength();
+			distance = static_cast<float>( distance - ( track->ActiveLength() ) );
 
 			TTrack *tmp = track;
 			track = track->Next(visitor);
@@ -1568,7 +1568,7 @@ void TTrack::get_map_future_paths(map_colored_paths &handles) {
 		while (distance > 0.0f && track && track->iterate_stamp != stamp) {
 			handles.future.push_back(track->extra_map_geometry);
 			track->iterate_stamp = stamp;
-			distance -= track->ActiveLength();
+			distance = static_cast<float>( distance - ( track->ActiveLength() ) );
 
 			TTrack *tmp = track;
 			track = track->Next(visitor);
@@ -1588,7 +1588,7 @@ glm::vec3 TTrack::get_nearest_point(const glm::dvec3 &point) const
 
 		for (size_t i = 0; i < 2; i++) {
 			glm::dvec3 p = SwitchExtension->Segments[i]->get_nearest_point(point);
-			float dist2 = glm::distance2(p, point);
+			float dist2 = static_cast<float>( glm::distance2(p, point) );
 			if  (dist2 < min) {
 				nearest = p;
 				min = dist2;
@@ -2559,7 +2559,7 @@ TTrack * TTrack::RaAnimate()
     if (eType == tt_Switch) // dla zwrotnicy tylko szyny
     {
         auto const v = SwitchExtension->fDesiredOffset - SwitchExtension->fOffset; // kierunek
-        SwitchExtension->fOffset += sign(v) * Timer::GetDeltaTime() * SwitchExtension->fOffsetSpeed;
+        SwitchExtension->fOffset = static_cast<float>( SwitchExtension->fOffset + ( sign(v) * Timer::GetDeltaTime() * SwitchExtension->fOffsetSpeed ) );
         // Ra: trzeba dać to do klasy...
         SwitchExtension->fOffset1 = SwitchExtension->fOffset;
         SwitchExtension->fOffset2 = SwitchExtension->fOffset;
@@ -2642,8 +2642,8 @@ TTrack * TTrack::RaAnimate()
 
                     double hlen = 0.5 * SwitchExtension->Segments[ 0 ]->GetLength(); // połowa długości
                     SwitchExtension->fOffset =
-                        SwitchExtension->pModel->Angles().y // take into account orientation of the model
-                        + ac->AngleGet(); // pobranie kąta z submodelu
+                        static_cast<float>( SwitchExtension->pModel->Angles().y // take into account orientation of the model
+                        + ac->AngleGet() ); // pobranie kąta z submodelu
                     double
                         sina = -hlen * std::sin( glm::radians( SwitchExtension->fOffset ) ),
                         cosa = -hlen * std::cos( glm::radians( SwitchExtension->fOffset ) );
@@ -3326,7 +3326,7 @@ float TTrack::Friction() const {
         return fFriction;
     }
     else {
-        return std::clamp( fFriction * m_friction.second->Value1() + m_friction.second->Value2(), 0.0, 1.0 );
+        return static_cast<float>( std::clamp( fFriction * m_friction.second->Value1() + m_friction.second->Value2(), 0.0, 1.0 ) );
     }
 }
 
