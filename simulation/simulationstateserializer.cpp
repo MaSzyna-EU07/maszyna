@@ -1162,6 +1162,16 @@ state_serializer::logic_cache_engine() {
     return world_logic_cache::engine_hash( std::string { GIT_HASH } + " " + SRC_DATE );
 }
 
+std::uint64_t
+state_serializer::ShapeCacheEngine() {
+    return shapeCacheEngine( logic_cache_engine() );
+}
+
+std::uint64_t
+state_serializer::HeightLayerEngine() {
+    return scene::height_layer::EngineHash( logic_cache_engine() );
+}
+
 world_logic_cache::load_settings
 state_serializer::logic_cache_settings( bool const Binaryterrain, bool const Terrainblocks ) {
 
