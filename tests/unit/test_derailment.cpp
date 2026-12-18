@@ -516,10 +516,10 @@ TEST_CASE("derailment: a speed limit too high for the curve is trusted up to its
 		CHECK(limited(vehicle, track, 100.0, 100.0) == dr::outcome::none);
 	}
 	SUBCASE("no verdict stays none") {
-		dr::verdict none;
-		CHECK(dr::limited_verdict(none, true, 100.0 * kmh, 140.0).result == dr::outcome::none);
-		CHECK_FALSE(dr::without_track_faults(none, vehicle, track, 100.0 * kmh));
-		CHECK_FALSE(dr::limit_answers_for(none, vehicle, track, 100.0 * kmh, 140.0));
+		dr::verdict noVerdict;
+		CHECK(dr::limited_verdict(noVerdict, true, 100.0 * kmh, 140.0).result == dr::outcome::none);
+		CHECK_FALSE(dr::without_track_faults(noVerdict, vehicle, track, 100.0 * kmh));
+		CHECK_FALSE(dr::limit_answers_for(noVerdict, vehicle, track, 100.0 * kmh, 140.0));
 	}
 	SUBCASE("the damage flags of line 107 don't take the trust from a curve the speed alone overturns in") {
 		track.damage = 31;
