@@ -9,6 +9,8 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <string_view>
+
 #include "utilities/Classes.h"
 #include "scene/scene.h"
 #include "utilities/Names.h"
@@ -183,7 +185,7 @@ protected:
     template <class TableType_>
     void init_targets( TableType_ &Repository, std::string const &Targettype, bool const Logerrors = true );
     // returns true if provided token is a an event desription keyword, false otherwise
-    static bool is_keyword( std::string const &Token );
+    static bool is_keyword( std::string_view Token );
 
 // members
     node_sequence m_targets; // targets of operation performed when this event is executed
