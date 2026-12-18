@@ -1579,7 +1579,7 @@ void editor_mode::road_click()
 	std::vector<road_node::state> states;
 	// what changes from the start of a piece to its end is spread over the whole stretch being built,
 	// so the pieces don't each go through all of it
-	std::vector<double> stations{0.0};
+	std::vector stations{0.0};
 	for (auto const &piece : pieces)
 		stations.emplace_back(stations.back() + editor_road::planar_length(piece));
 	auto const along = [&stations](std::size_t const Index) {

@@ -239,7 +239,7 @@ inline double switch_from(editor_track::straight const &Line, double const Lengt
 	auto from{std::clamp(Direction > 0 ? Along : Along - Length, 0.0, Line.length - Length)};
 	if (false == Snap)
 		return from;
-	std::vector<double> joints{0.0, Line.length};
+	std::vector joints{0.0, Line.length};
 	for (std::size_t i = 0; i < Line.tracks.size(); ++i)
 	{
 		auto const &path{Line.tracks[i]->m_paths[Line.paths[i]]};

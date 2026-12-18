@@ -3048,7 +3048,7 @@ void srk_tool::set_signals()
 	std::erase_if(standing, [&](standing_signal const &Signal) { return gap_to(layout, Signal.position) > 8.0; });
 	auto const full = [&](station::signal const &Signal) { return stem + ToLower(Signal.name); };
 	// the standing ones by their places, then by their names the ones moved away
-	std::vector<int> match(plan.size(), -1);
+	std::vector match(plan.size(), -1);
 	std::vector<char> used(standing.size(), 0);
 	std::vector<std::tuple<double, std::size_t, std::size_t>> candidates;
 	for (std::size_t i = 0; i < plan.size(); ++i)
@@ -3712,7 +3712,7 @@ void srk_tool::set_lines(block_edit const *Edit)
 	// single-track line its signals facing both ways on a track, or with block signals the block sections of the editor don't switch,
 	// 0: the semi-automatic one
 	std::vector<char> automatic(lines.size(), 0);
-	std::vector<int> aspects(lines.size(), 3);
+	std::vector aspects(lines.size(), 3);
 	std::vector<char> both(lines.size(), 0); // the automatic block both ways
 	std::vector<std::vector<std::size_t>> along(lines.size()); // the block signals standing along each line facing its trains
 	std::vector<std::vector<std::size_t>> wrong(lines.size()); // and facing its wrong-track trains
@@ -4547,7 +4547,7 @@ void srk_tool::check_heads(std::vector<standing_signal> const &Standing)
 			from.push_back(index);
 	}
 	auto const found{station::routes(posts, from, route_reach(braking))};
-	std::vector<int> routes_of(posts.size(), -1);
+	std::vector routes_of(posts.size(), -1);
 	for (std::size_t k = 0; k < from.size(); ++k)
 		routes_of[from[k]] = static_cast<int>(k);
 	std::vector<char> checked(own);

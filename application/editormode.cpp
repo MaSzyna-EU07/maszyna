@@ -3305,7 +3305,7 @@ bool editor_mode::add_chunk_from_ground(heightmap::chunk_key const &Key, float c
     auto const cells = heightmap::cells_for(Spacing);
     auto const side = static_cast<std::size_t>(cells) + 1;
     auto const step = heightmap::chunk_size / cells;
-    std::vector<double> heights(side * side, 0.0);
+    std::vector heights(side * side, 0.0);
     std::vector<char> found(side * side, 0);
     bool any = false;
     for (std::size_t iz = 0; iz < side; ++iz)
@@ -3609,7 +3609,7 @@ std::string editor_mode::convert_ground()
         triangle_grid const ground(std::move(local), low - glm::dvec2{1.0}, low + glm::dvec2{size + 1.0});
         auto const ceiling{std::numeric_limits<double>::max()};
         // heights of the grid points; where there's no ground they're taken from the nearest point which has some
-        std::vector<double> heights(side * side, 0.0);
+        std::vector heights(side * side, 0.0);
         std::vector<char> found(side * side, 0);
         bool any = false;
         for (std::size_t iz = 0; iz < side; ++iz)
