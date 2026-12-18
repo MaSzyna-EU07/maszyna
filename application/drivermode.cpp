@@ -127,7 +127,7 @@ std::string driver_mode::drivermode_input::binding_hints(std::pair<user_command,
 	return inputhints;
 }
 
-std::unordered_map<user_command, std::pair<user_command, user_command>> commandfallbacks = {
+std::unordered_map<user_command, std::pair<user_command, user_command>> const commandfallbacks = {
     {user_command::mastercontrollerset, {user_command::mastercontrollerincrease, user_command::mastercontrollerdecrease}},
     {user_command::secondcontrollerset, {user_command::secondcontrollerincrease, user_command::secondcontrollerdecrease}},
     {user_command::trainbrakeset, {user_command::trainbrakeincrease, user_command::trainbrakedecrease}},
