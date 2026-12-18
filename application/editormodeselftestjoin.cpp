@@ -237,7 +237,7 @@ editor_mode::selftest_result editor_mode::selftest_join(std::string const &comma
 					for (int i = 0; i < places; ++i)
 					{
 						auto const place{curve.point((i + 0.5) / places)};
-						beside[{static_cast<int>(std::floor(place.x / 10.0)), static_cast<int>(std::floor(place.z / 10.0))}].push_back({place, geometry::plan_of(curve.first((i + 0.5) / places)), track});
+						beside[{static_cast<int>(std::floor(place.x / 10.0)), static_cast<int>(std::floor(place.z / 10.0))}].emplace_back(place, geometry::plan_of(curve.first((i + 0.5) / places)), track);
 					}
 				}
 		double beside_worst{0.0};

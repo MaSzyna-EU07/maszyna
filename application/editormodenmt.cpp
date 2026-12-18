@@ -3206,9 +3206,9 @@ bool editor_mode::nmt_fit_line(TTrack &Track, std::function<bool(TTrack const *)
 		(atend ? profile.context.end_joined : profile.context.start_joined) = true;
 		(atend ? profile.context.end_elevation : profile.context.start_elevation) = height;
 		(atend ? profile.context.end_grade : profile.context.start_grade) = 0.0;
-		profile.context.switches.push_back({from, from + level, table->table->name()});
+		profile.context.switches.emplace_back(from, from + level, table->table->name());
 		for (int metre = 0; from + metre <= from + level + 1e-6; ++metre)
-			options.bounds.push_back({from + metre, height - kJoin, height + kJoin, false});
+			options.bounds.emplace_back(from + metre, height - kJoin, height + kJoin, false);
 		WriteLog(format("Editor: NMT line %s runs up to turntable %s level at %.2f m over %.1f m", Track.name().c_str(), table->table->name().c_str(), height, level), logtype::generic);
 	}
 	auto const in_pit =[&](glm::dvec3 const &Point) {
@@ -3245,7 +3245,7 @@ bool editor_mode::nmt_fit_line(TTrack &Track, std::function<bool(TTrack const *)
 				if (geometry::plan_distance(profile.samples[i].position, exit) < geometry::plan_distance(profile.samples[nearest].position, exit))
 					nearest = i;
 			auto const climbing{Bending * Between / (4.0 * profile.line.norms.radius_min)};
-			options.bounds.push_back({profile.samples[nearest].chainage, Height - kJoin - climbing, Height + kJoin + climbing, climbing >= kClimbing});
+			options.bounds.emplace_back(profile.samples[nearest].chainage, Height - kJoin - climbing, Height + kJoin + climbing, climbing >= kClimbing);
 		};
 		// the tracks it leads into, the nearest first, through both paths of a switch met at its start and across the frog of one
 		// met at the end of a path, onto the end of its other path
@@ -3564,7 +3564,7 @@ bool editor_mode::nmt_fit_line(TTrack &Track, std::function<bool(TTrack const *)
 		auto const from{std::max(-half, first - 1.5)};
 		auto const to{std::min(half, last + 1.5)};
 		if (from < to)
-			profile.context.switches.push_back({found.chainage + from, found.chainage + to, found.track->name()});
+			profile.context.switches.emplace_back(found.chainage + from, found.chainage + to, found.track->name());
 	}
 	for (auto const &hold : crossing_holds)
 	{
@@ -3604,7 +3604,7 @@ bool editor_mode::nmt_fit_line(TTrack &Track, std::function<bool(TTrack const *)
 			}
 		}
 		if (from < to)
-			profile.context.switches.push_back({from, to, other->name()});
+			profile.context.switches.emplace_back(from, to, other->name());
 	}
 	std::ranges::sort(profile.context.switches, [](auto const &Left, auto const &Right) { return Left.from < Right.from; });
 	auto settings{profile.line};
@@ -3715,14 +3715,14 @@ bool editor_mode::nmt_fit_line(TTrack &Track, std::function<bool(TTrack const *)
 		for (auto const &sample : profile.samples)
 		{
 			auto const *track{sample.span < profile.route.spans.size() ? profile.route.spans[sample.span].track : nullptr};
-			m_nmt_state.laid[{static_cast<int>(std::floor(sample.position.x / kPlanCell)), static_cast<int>(std::floor(sample.position.z / kPlanCell))}].push_back(
-			    {sample.position, sample.direction, sample.grade, editor_track::sampled_elevation(authored, sample.chainage), track != nullptr ? static_cast<double>(track->rail_height()) : 0.0, track});
+			m_nmt_state.laid[{static_cast<int>(std::floor(sample.position.x / kPlanCell)), static_cast<int>(std::floor(sample.position.z / kPlanCell))}].emplace_back(
+			    sample.position, sample.direction, sample.grade, editor_track::sampled_elevation(authored, sample.chainage), track != nullptr ? static_cast<double>(track->rail_height()) : 0.0, track);
 		}
 	auto const spans{applied ? bridges : std::vector<profile::departure>{}};
 	for (auto const &stretch : spans)
 		for (std::size_t i = 0; i < count; ++i)
 			if (sampled[i] >= stretch.from && sampled[i] <= stretch.to)
-				m_nmt_state.bridged[{static_cast<int>(std::floor(plan[i].x / kPlanCell)), static_cast<int>(std::floor(plan[i].y / kPlanCell))}].push_back({plan[i].x, heights[i], plan[i].y});
+				m_nmt_state.bridged[{static_cast<int>(std::floor(plan[i].x / kPlanCell)), static_cast<int>(std::floor(plan[i].y / kPlanCell))}].emplace_back(plan[i].x, heights[i], plan[i].y);
 	// told in the panel too: the line refused and why, the path which didn't take it, the worst place where it parts from the model
 	// other than over a bridge found
 	auto const place_at = [&](double const Chainage) {
@@ -3814,8 +3814,8 @@ void editor_mode::nmt_sample_paths(TTrack const &Track, std::map<std::pair<int, 
 			auto const tangent{curve.first(t)};
 			auto const run{glm::length(glm::dvec2{tangent.x, tangent.z})};
 			if (run > 1e-9)
-				Points[{static_cast<int>(std::floor(at.x / kPlanCell)), static_cast<int>(std::floor(at.z / kPlanCell))}].push_back(
-				    {at, glm::dvec2{tangent.x, tangent.z} / run, tangent.y / run, at.y, static_cast<double>(Track.rail_height()), &Track});
+				Points[{static_cast<int>(std::floor(at.x / kPlanCell)), static_cast<int>(std::floor(at.z / kPlanCell))}].emplace_back(
+				    at, glm::dvec2{tangent.x, tangent.z} / run, tangent.y / run, at.y, static_cast<double>(Track.rail_height()), &Track);
 		}
 	}
 }
@@ -4256,8 +4256,8 @@ void editor_mode::nmt_share_grades()
 			auto const length{glm::length(chord)};
 			if (a == b || length < 1e-3)
 				continue;
-			links[a].push_back({b, length, chord / length, rise_out(path, false)});
-			links[b].push_back({a, length, -chord / length, rise_out(path, true)});
+			links[a].emplace_back(b, length, chord / length, rise_out(path, false));
+			links[b].emplace_back(a, length, -chord / length, rise_out(path, true));
 			// the joints of a switch keep its heights: a track ending there meets it
 			if (track->eType == tt_Switch)
 			{

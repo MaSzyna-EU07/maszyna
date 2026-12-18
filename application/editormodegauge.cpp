@@ -153,7 +153,7 @@ std::vector<gauge_line> scenery_lines(gauge::choice const &Choice)
 		if (checked(track) && track->eType == tt_Switch)
 		{
 			editor_track::route route;
-			route.spans.push_back({track, 1, true});
+			route.spans.emplace_back(track, 1, true);
 			lines.push_back(make_line(route, *outline_of(Choice, *track)));
 		}
 	return lines;
@@ -607,7 +607,7 @@ gauge_tool::gauge_hit gauge_tool::gauge_models(std::vector<TAnimModel *> const &
 		for (int path = 0; path < static_cast<int>(track->m_paths.size()); ++path)
 		{
 			editor_track::route route;
-			route.spans.push_back({track, path, true});
+			route.spans.emplace_back(track, path, true);
 			if (auto line{track_line(choice, *track, route)})
 				lines.push_back(std::move(*line));
 		}
@@ -789,7 +789,7 @@ void gauge_tool::gauge_spot(gauge_hit const &Hit)
 	if (Hit.path == 0)
 		route = editor_track::run_route(*track, gauge_spot_reach);
 	else
-		route.spans.push_back({track, Hit.path, true});
+		route.spans.emplace_back(track, Hit.path, true);
 	if (auto const line{track_line(gauge_choice(), *track, route)})
 		build_tunnel(*line, m_gauge.spot.surface, m_gauge.spot.edges);
 }

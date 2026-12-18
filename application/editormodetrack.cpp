@@ -2185,7 +2185,7 @@ std::vector<editor_mode::key_hint> editor_mode::track_key_hints(bool const All) 
 		gizmo = false;
 	}
 	if (auto const *meaning{typed_meaning()}; meaning != nullptr)
-		hints.insert(hints.begin() + std::min<std::size_t>(1, hints.size()), {"0-9", meaning});
+		hints.emplace(hints.begin() + std::min<std::size_t>(1, hints.size()), "0-9", meaning);
 	if (All)
 	{
 		if (gizmo && m_gizmo_snap > 0.0f)

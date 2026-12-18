@@ -836,7 +836,7 @@ void editor_mode::infra_store()
 	for (auto &entry : lines)
 	{
 		if (false == entry.second.empty())
-			entry.second.insert(entry.second.begin(), "# objects bound to the paths in the track editor, they follow changes of the track; the simulation skips these lines");
+			entry.second.emplace(entry.second.begin(), "# objects bound to the paths in the track editor, they follow changes of the track; the simulation skips these lines");
 		scene::Layers.mark(entry.first, kBindingMark, std::move(entry.second));
 	}
 }
