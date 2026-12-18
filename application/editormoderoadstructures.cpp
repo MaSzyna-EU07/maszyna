@@ -474,7 +474,7 @@ std::vector<track_crossing> group_tracks(std::vector<track_crossing> const &Cros
 	{
 		if (taken[i])
 			continue;
-		std::vector<std::size_t> members{i};
+		std::vector members{i};
 		taken[i] = true;
 		// gathered one after another, each near one gathered already: three tracks side by side are one group too
 		for (std::size_t m = 0; m < members.size(); ++m)
