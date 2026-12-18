@@ -8,6 +8,11 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#include <version>
+
+// without std::from_chars for floating point (__cpp_lib_to_chars, missing from the libc++ of macOS) cParser::parseNumber()
+// takes no number, so the reader declines every definition and the loader reads them with the parser: nothing to characterise
+#ifdef __cpp_lib_to_chars
 
 // the reading of the model instances of a scenery text (scene::read_model_entries): the optional blocks, the comments,
 // the places where the reading stops and the division of the text between the threads. what the reading finds is put
@@ -111,3 +116,5 @@ TEST_CASE("model entries: the reading stops at what it doesn't cover")
 	all += dump_all("", false);
 	CHECK(fnv(all) == 8077859309458278029ull);
 }
+
+#endif
