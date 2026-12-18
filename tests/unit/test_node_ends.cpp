@@ -57,7 +57,7 @@ struct region {
 	}
 	void unregister_node(table const *Node, point const &Point) {
 		auto &paths{directories[key_of(Point)]};
-		paths.erase(std::ranges::remove(paths, Node).begin(), paths.end());
+		std::erase(paths, Node);
 	}
 
 	// how many times the directory of the cell holds the node

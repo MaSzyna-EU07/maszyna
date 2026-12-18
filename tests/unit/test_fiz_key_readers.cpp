@@ -64,7 +64,7 @@ TEST_CASE("fiz: a key of a section is read in one place") {
 		}
 		std::string where;
 		for (auto const line : lines) {
-			where += (where.empty() ? "" : ", ") + std::to_string(line);
+			where += std::format("{}{}", where.empty() ? "" : ", ", line);
 		}
 		FAIL_CHECK(std::format("{} is read {} times in {} (fizsections.cpp, lines {}): give it one reader, or the second part its own key", which.key, lines.size(), which.function, where));
 	}
