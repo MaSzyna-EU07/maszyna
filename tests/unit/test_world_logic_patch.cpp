@@ -461,6 +461,26 @@ TEST_CASE("an edit of an include whose template holds statements of a region is 
 	}
 }
 
+TEST_CASE("an include which leaves a rotation open, turned, moves a statement of a region after it and is left to the compiler") {
+	// the template turns what follows its include until the map turns it back: turned by 180, the model at x 4100 goes to x -4100
+	auto map{mapFile().substr(mapFile().find("node "))};
+	map.insert(0, "include open.inc 0 end\n"
+	              "node 900 0 M_open model 4100.0 0.0 4000.0 0 Dom.t3d none endmodel\n"
+	              "rotate 0 0 0\n");
+	test::scratch_folder const folder{"logic_patch_open_rotation"};
+	writeScenario(folder);
+	folder.write("open.inc", "rotate 0 (p1) 0\n");
+	folder.write("map.scm", map);
+	build(folder);
+	auto const cache{readFile(folder.path("a.logic.eu07"))};
+	auto const asked{request(folder, {edited(folder, "map.scm", map, {change(map, "include open.inc 0 end", "include open.inc 180 end", world_logic_patch::EditKind::include)})})};
+	world_logic_patch::Outcome outcome;
+	auto const failure{world_logic_patch::Patch(asked, outcome)};
+	INFO(failure);
+	CHECK(failure.ends_with("a transformation edited moves a statement of a region"));
+	CHECK(readFile(folder.path("a.logic.eu07")) == cache);
+}
+
 TEST_CASE("the logic cache patched by two saves in a row is the one a full build writes") {
 	test::scratch_folder const folder{"logic_patch_twice"};
 	writeScenario(folder);
