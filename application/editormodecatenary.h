@@ -593,6 +593,9 @@ struct catenary_editor
 	void render_catenary_chain_name();
 	void render_catenary_sign_ui(std::size_t Index, catenary::suspension const &Data);
 	void render_catenary_messenger_from(std::size_t Chain);
+	bool render_catenary_messenger_only(std::size_t Chain, catenary::chain const &Current, catenary::suspension const &Data);
+	bool render_catenary_messenger_lift(std::size_t Chain);
+	void render_catenary_messenger_holder(std::size_t Chain, catenary::chain const &Current, catenary::suspension const &Data, std::string const &File, std::string const &Holder);
 	void catenary_connect(std::size_t const To);
 	// the two ends of a span being hung, with the chains they are on
 	struct connect_ends
@@ -666,6 +669,8 @@ struct catenary_editor
 	std::size_t catenary_anchor_of(catenary::chain const &Chain, std::string_view File, bool Start, bool Contact = false) const;
 	// anchors the start or the end of the chain: on a new pole past the last one, or (On >= 0) on that existing pole
 	bool catenary_anchor_create(std::size_t Chain, bool Start, int On, bool Contact = false);
+	bool catenary_anchor_pole(catenary::anchor &Data, catenary::suspension const &Last, catenary::suspension const &Previous, int On, std::string const &File, std::size_t Lastindex);
+	bool catenary_anchor_contact_device(catenary::anchor &Data, catenary::chain const &Chain, std::string const &File, bool Start);
 	// removes the anchor at the start or the end of the chain (one undo step with the chain)
 	void catenary_anchor_delete(std::size_t Chain, bool Start, bool Contact = false);
 	void catenary_anchor_messenger_whole(catenary::chain const &Chain, std::string_view File, bool Start);
