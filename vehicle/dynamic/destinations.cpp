@@ -284,7 +284,7 @@ std::shared_ptr<script_screen> TDynamicObject::draw_script_texture( std::string 
     return screen;
 }
 
-material_handle TDynamicObject::DestinationFind( std::string Destination ) {
+material_handle TDynamicObject::DestinationFind( std::string Destination ) const {
 
     if( Destination.empty() ) { return null_handle; }
 
