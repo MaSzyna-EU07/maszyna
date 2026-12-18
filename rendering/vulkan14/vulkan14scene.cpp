@@ -2427,9 +2427,9 @@ void vulkan14_renderer::bind_chunk_buffers(vk14::chunk_source const &Chunk)
 		return;
 	}
 	// the compact layout takes a third binding, the attributes; basic_vertex leaves it as it was, its pipelines don't read it
-	VkBuffer const buffers[3]{Chunk.vertices, Chunk.userdata, Chunk.attributes};
-	VkDeviceSize const offsets[3]{0, 0, 0};
-	draw.commands->bind_vertex_buffers(0, Chunk.compact ? 3 : 2, buffers, offsets);
+	std::array<VkBuffer, 3> const buffers{Chunk.vertices, Chunk.userdata, Chunk.attributes};
+	std::array<VkDeviceSize, 3> const offsets{0, 0, 0};
+	draw.commands->bind_vertex_buffers(0, Chunk.compact ? 3 : 2, buffers.data(), offsets.data());
 	draw.vertices = Chunk.vertices;
 	draw.userdata = Chunk.userdata;
 	if (Chunk.compact)
