@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/scene.h"
 #include "vehicle/snowwake.h"
 
+#include <array>
 #include <optional>
 
 // the level of gfx.snow.wake the cloud of snow of the vehicles is drawn at, 0 for none: none without the snow drawn or without
@@ -100,12 +101,12 @@ public:
         glm::dvec3 location { 0.0 }; // of the emitter at the last update...
         glm::dvec3 previous { 0.0 }; // ...and at the one before; the particles of an update are born along the way between
         bool started { false };
-        float inclination[ 2 ] { 0.f, 0.f }; // radians
-        float velocity[ 2 ] { 0.f, 0.f }; // m/s, with the share the owner gives
-        float size[ 2 ] { 0.f, 0.f };
-        float opacity[ 2 ] { 0.f, 0.f }; // with the smoke fidelity and the share the owner gives
-        float sizechange[ 3 ] { 0.f, 0.f, 0.f }; // per second, min, max
-        float opacitychange[ 3 ] { 0.f, 0.f, 0.f }; // per second (with the fidelity), min, max
+        std::array<float, 2> inclination { 0.f, 0.f }; // radians
+        std::array<float, 2> velocity { 0.f, 0.f }; // m/s, with the share the owner gives
+        std::array<float, 2> size { 0.f, 0.f };
+        std::array<float, 2> opacity { 0.f, 0.f }; // with the smoke fidelity and the share the owner gives
+        std::array<float, 3> sizechange { 0.f, 0.f, 0.f }; // per second, min, max
+        std::array<float, 3> opacitychange { 0.f, 0.f, 0.f }; // per second (with the fidelity), min, max
         // the vertical velocity: changes by (rise - damping) * itself per second, and doesn't fall below risemin
         float rise { 0.f };
         float damping { 0.f };
@@ -178,10 +179,10 @@ private:
     };
 
     struct particle_emitter {
-        float inclination[ 2 ] { 0.f, 0.f };
-        float velocity[ 2 ] { 1.f, 1.f };
-        float size[ 2 ] { 1.f, 1.f };
-        float opacity[ 2 ] { 1.f, 1.f };
+        std::array<float, 2> inclination { 0.f, 0.f };
+        std::array<float, 2> velocity { 1.f, 1.f };
+        std::array<float, 2> size { 1.f, 1.f };
+        std::array<float, 2> opacity { 1.f, 1.f };
         glm::vec3 color { 16.f / 255.f };
 
         void deserialize( cParser &Input );
