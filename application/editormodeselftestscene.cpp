@@ -69,6 +69,15 @@ int selftest_key_code(std::string const &Key)
 	auto const found{named.find(Key)};
 	return found == named.end() ? 0 : found->second;
 }
+
+// the layer of the file Name (relative to the scenery folder, as the layers panel lists it); null_handle for none
+scene::layer_handle selftest_layer(std::string_view const Name)
+{
+	for (std::size_t idx = 1; idx <= scene::Layers.size(); ++idx)
+		if (scene::Layers.layer(static_cast<scene::layer_handle>(idx)).name == Name)
+			return static_cast<scene::layer_handle>(idx);
+	return null_handle;
+}
 } // namespace
 
 editor_mode::selftest_result editor_mode::selftest_scene(std::string const &command, std::istringstream &words)
@@ -374,17 +383,38 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 		// the layer of the first file merged into the layer of the second, as the Merge button of the layers panel does
 		std::string source, target;
 		words >> source >> target;
-		auto const find = [](std::string const &Name) -> scene::layer_handle {
-			for (std::size_t idx = 1; idx <= scene::Layers.size(); ++idx)
-				if (scene::Layers.layer(static_cast<scene::layer_handle>(idx)).name == Name)
-					return static_cast<scene::layer_handle>(idx);
-			return null_handle;
-		};
-		auto const from{find(source)};
-		auto const into{find(target)};
+		auto const from{selftest_layer(source)};
+		auto const into{selftest_layer(target)};
 		std::string reason;
 		auto const merged{from != null_handle && into != null_handle && scene::Layers.can_merge(from, into, reason) && scene::Layers.merge(from, into)};
 		WriteLog("SELFTEST layermerge " + source + " " + target + ": " + (merged ? std::string{"merged"} : "not merged " + reason));
+		return selftest_result::handled;
+	}
+	if (command == "layer")
+	{
+		// layer list | active <file> | lock <file> <0|1>: the layers listed, one made active or (un)locked as the layers panel does
+		std::string what;
+		std::string name;
+		words >> what >> name;
+		if (what == "list")
+		{
+			for (std::size_t idx = 1; idx <= scene::Layers.size(); ++idx)
+			{
+				auto const &each{scene::Layers.layer(static_cast<scene::layer_handle>(idx))};
+				WriteLog(std::format("SELFTEST layer {}: \"{}\"{}{}", idx, each.name, each.locked ? " locked" : "", scene::Layers.active() == static_cast<scene::layer_handle>(idx) ? " active" : ""));
+			}
+			return selftest_result::handled;
+		}
+		auto const handle{selftest_layer(name)};
+		if (handle != null_handle && what == "active")
+			scene::Layers.active(handle);
+		else if (handle != null_handle && what == "lock")
+		{
+			int locked{1};
+			words >> locked;
+			scene::Layers.locked(handle, locked != 0);
+		}
+		WriteLog(std::format("SELFTEST layer {} {}: {}", what, name, handle != null_handle ? "done" : "no such layer"));
 		return selftest_result::handled;
 	}
 	if (command == "ortho")

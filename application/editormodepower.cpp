@@ -1316,6 +1316,7 @@ bool power_editor::undo()
 
 void power_editor::status(std::string const &Text, bool const Error) const
 {
+	m_status = Text;
 	e.ui()->set_status(Text, Error);
 }
 
@@ -1959,10 +1960,26 @@ bool power_editor::selftest_state(std::string_view const Command) const
 		auto const index{static_cast<std::size_t>(std::max(m_conductor, 0))};
 		WriteLog(format("SELFTEST powerstate: end problem [%s], weak poles %zu of %zu", index < m_end_problems.size() ? m_end_problems[index].c_str() : "-",
 		                static_cast<std::size_t>(std::ranges::count(m_weak_poles, true)), m_weak_poles.size()));
+		WriteLog(format("SELFTEST powerstate: status [%s]", m_status.c_str()));
 		WriteLog(format("SELFTEST powerstate: tool %d, run %zu poles, %zu placed, hover %s, selected %s, poles %zu, lines %zu", static_cast<int>(m_tool), m_run_poles.size(), m_run_placed.size(),
 		                m_hover_pole != nullptr ? m_hover_pole->name().c_str() : "none", m_selected_pole != nullptr ? m_selected_pole->name().c_str() : "none",
 		                static_cast<std::size_t>(std::ranges::count_if(simulation::PowerPoles.sequence(), [](powerpole_node const *Pole) { return false == Pole->editorRemoved; })),
 		                static_cast<std::size_t>(std::ranges::count_if(simulation::PowerLines.sequence(), [](powerline_node const *Line) { return shown(Line); }))));
+		return true;
+	}
+	if (Command == "powerlayers")
+	{
+		// the lines shown, with their poles and the files of their layers
+		for (auto const *line : simulation::PowerLines.sequence())
+		{
+			if (false == shown(line))
+				continue;
+			std::string poles;
+			for (auto const &point : line->Definition().points)
+				poles += format(" %s(%.0f,%.0f)", point.pole.c_str(), point.position.x, point.position.z);
+			auto const layer{scene::Layers.resolve(line->layer())};
+			WriteLog(format("SELFTEST powerlayers: %s [%s ] in \"%s\"", line->name().c_str(), poles.c_str(), scene::Layers.valid(layer) ? scene::Layers.layer(layer).name.c_str() : "-"));
+		}
 		return true;
 	}
 	if (Command == "powerdump")
