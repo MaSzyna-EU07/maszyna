@@ -305,10 +305,16 @@ TEST_CASE("cache stamp: after the patch of the logic cache, the caches tied to i
 		caches.terrain = false;
 		CHECK(cache_stamp::RestampAfterPatch(caches, edits, templates({})).stale.empty());
 	}
-	SUBCASE("a height layer made with another logic cache, of a scenery with no terrain") {
-		folder.write("td.heights.eu07", cacheBytes(oldSource + 1, world_cache::layer_kind::terrain_heights));
+	SUBCASE("a height layer left from before, of a scenery with no terrain: a full build makes none, and leaves the file") {
+		auto const foreign{cacheBytes(oldSource + 1, world_cache::layer_kind::terrain_heights)};
+		folder.write("td.heights.eu07", foreign);
 		caches.terrain = false;
-		CHECK(cache_stamp::RestampAfterPatch(caches, edits, templates({})).stale == "the height layer isn't current");
+		auto const after{cache_stamp::RestampAfterPatch(caches, edits, templates({}))};
+		CHECK(after.stale.empty());
+		REQUIRE(after.files.has_value());
+		CHECK(after.files->heights.outcome == Outcome::foreign);
+		CHECK(after.files->shapes.outcome == Outcome::restamped);
+		CHECK(read(caches.files.heights) == foreign);
 	}
 	SUBCASE("no height layer made with the cache of the shapes") {
 		folder.write("td.heights.eu07", cacheBytes(oldSource + 1, world_cache::layer_kind::terrain_heights));
