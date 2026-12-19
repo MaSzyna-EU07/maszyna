@@ -3924,12 +3924,12 @@ int opengl46_renderer::Prepass_Class( material_handle const Material )
 		"pbr", "pbr_detail", "pbr_coat", "leaves" };
 	static std::unordered_set<std::string> const solid { "colored", "default_0", "terrain", "water", "water_specgloss", "invalid" };
 	auto prepassclass { 0 };
-	for( auto const &shader : m_shaders ) {
-		if( shader.second.get() != material.shader.get() ) { continue; }
-		if( alphatested.contains( shader.first ) ) {
+	for( auto const &[shadername, shaderprogram] : m_shaders ) {
+		if( shaderprogram.get() != material.shader.get() ) { continue; }
+		if( alphatested.contains( shadername ) ) {
 			prepassclass = 2;
 		}
-		else if( solid.contains( shader.first ) ) {
+		else if( solid.contains( shadername ) ) {
 			prepassclass = 1;
 		}
 		else {
@@ -4390,13 +4390,13 @@ gl::program *opengl46_renderer::Multidraw_Program( gl::program const *Program )
 
 	// the fragment shader of the program by its name, mat_<name>.frag (Fetch_Shader())
 	std::unique_ptr<gl::program> variant;
-	for( auto const &shader : m_shaders ) {
-		if( shader.second.get() != Program ) { continue; }
+	for( auto const &[shadername, shaderprogram] : m_shaders ) {
+		if( shaderprogram.get() != Program ) { continue; }
 		try {
-			gl::shader fragment( "mat_" + shader.first + ".frag", "#define MODEL_DRAWS 1\n" );
+			gl::shader fragment( "mat_" + shadername + ".frag", "#define MODEL_DRAWS 1\n" );
 			if( m_ownvertexprograms.contains( Program ) ) {
 				// the vertex shader of the material itself, in its variant of the multi draws
-				gl::shader vertex( "mat_" + shader.first + ".vert", "#define MODEL_DRAWS 1\n" );
+				gl::shader vertex( "mat_" + shadername + ".vert", "#define MODEL_DRAWS 1\n" );
 				variant = std::make_unique<gl::program>( std::vector<std::reference_wrapper<const gl::shader>>{ fragment, vertex } );
 			}
 			else {
@@ -4404,7 +4404,7 @@ gl::program *opengl46_renderer::Multidraw_Program( gl::program const *Program )
 			}
 		}
 		catch( gl::shader_exception const &e ) {
-			ErrorLog( "material " + shader.first + " drawn without multi draws: " + std::string( e.what() ) );
+			ErrorLog( "material " + shadername + " drawn without multi draws: " + std::string( e.what() ) );
 		}
 		break;
 	}
@@ -4424,15 +4424,15 @@ gl::program *opengl46_renderer::Material_Shadow_Program( material_handle const M
 	if( auto const lookup { programs.find( program ) }; lookup != programs.end() ) { return lookup->second.get(); }
 
 	std::unique_ptr<gl::program> shadow;
-	for( auto const &shader : m_shaders ) {
-		if( shader.second.get() != program ) { continue; }
+	for( auto const &[shadername, shaderprogram] : m_shaders ) {
+		if( shaderprogram.get() != program ) { continue; }
 		try {
-			gl::shader vertex( "mat_" + shader.first + ".vert", "#define MATERIAL_SHADOW 1\n" );
+			gl::shader vertex( "mat_" + shadername + ".vert", "#define MATERIAL_SHADOW 1\n" );
 			gl::shader fragment( Alphatest ? "alphashadowmap.frag" : "shadowmap.frag" );
 			shadow = std::make_unique<gl::program>( std::vector<std::reference_wrapper<const gl::shader>>{ vertex, fragment } );
 		}
 		catch( gl::shader_exception const &e ) {
-			ErrorLog( "material " + shader.first + " casts its shadow in the pose of the model: " + std::string( e.what() ) );
+			ErrorLog( "material " + shadername + " casts its shadow in the pose of the model: " + std::string( e.what() ) );
 		}
 		break;
 	}
@@ -6435,11 +6435,11 @@ std::pair<std::size_t, std::size_t> opengl46_renderer::Prewarm_Shaders( double c
 	if( false == prewarm.started ) {
 		prewarm.started = true;
 		// the programs of the materials and their variants for the multi draws of the instances
-		for( auto const &shader : m_shaders ) {
-			if( shader.second != nullptr ) { prewarm.programs.emplace_back( shader.second.get() ); }
+		for( auto const &[shadername, shaderprogram] : m_shaders ) {
+			if( shaderprogram != nullptr ) { prewarm.programs.emplace_back( shaderprogram.get() ); }
 		}
-		for( auto const &variant : m_multidrawprograms ) {
-			if( variant.second != nullptr ) { prewarm.programs.emplace_back( variant.second.get() ); }
+		for( auto const &[variantkey, variantprogram] : m_multidrawprograms ) {
+			if( variantprogram != nullptr ) { prewarm.programs.emplace_back( variantprogram.get() ); }
 		}
 		// the formats and the samples of the colour pass (init_viewport()), 4 x 4 pixels
 		auto const samples { 1 << Global.iMultisampling };
