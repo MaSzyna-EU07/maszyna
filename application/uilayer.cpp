@@ -518,7 +518,6 @@ bool ui_layer::init(GLFWwindow *Window)
 	editor_ui::register_settings();
 
 	m_imguiio->ConfigFlags |= ImGuiConfigFlags_NoMouseCursorChange;
-    // m_imguiio->ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
     // m_imguiio->ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;
 
     static const ImWchar ranges[] =

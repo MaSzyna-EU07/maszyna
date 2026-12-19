@@ -1555,7 +1555,6 @@ debug_panel::update_section_renderer( std::vector<text_line> &Output ) {
             auto textline =
                 "FoV: " + to_string( Global.FieldOfView / Global.ZoomFactor, 1 )
                 + ", Draw range: " + to_string( Global.BaseDrawRange * Global.fDistanceFactor, 0 ) + "m"
-//                + "; sectors: " + std::to_string( GfxRenderer->m_drawcount )
 //                + ", FPS: " + to_string( Timer::GetFPS(), 2 );
                 + ", FPS: " + std::to_string( static_cast<int>(std::round(GfxRenderer->Framerate())) )
                 + ( Global.VSync ? " (vsync on)" : "" );

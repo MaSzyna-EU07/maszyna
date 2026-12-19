@@ -80,7 +80,6 @@ std::vector<std::string> scenarioloader_ui::get_random_trivia()
 
 	std::string triviaFile = FileExists("lang/trivia_" + Global.asLang + ".json") ? "lang/trivia_" + Global.asLang + ".json" : "lang/trivia_en.json";
 
-	//std::string lang = Global.asLang;
 	WriteLog("Selected language: " + Global.asLang);
 	// Read file in binary mode to preserve UTF-8 encoding
 	std::ifstream f(triviaFile, std::ios::binary);
