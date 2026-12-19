@@ -1,0 +1,8 @@
+{
+  "like": "eu07_td_off_track_curve_embankment",
+  "description": "the train off the track down an embankment (eu07_td_off_track_curve_embankment), with world.binary yes and world.terrain no set explicitly, so that the path is tested whatever the default of world.terrain",
+  "ini": [
+    "world.binary yes",
+    "world.terrain no"
+  ]
+}

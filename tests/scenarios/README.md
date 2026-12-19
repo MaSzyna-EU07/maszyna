@@ -448,6 +448,16 @@ Python 3.10+, no extra packages. Options:
   numbers (`randomseed`) than the fixed one of the test mode, for a bug that shows up only
   sometimes: run the case with a few seeds. A seed repeats a run only in the test mode, see
   below.
+- `--compare LINE_A LINE_B` runs each case named twice, one run at a time, with the settings
+  line `LINE_A` and then `LINE_B` after the case's own `ini` lines (so over them), e.g.
+  `run.py ... --compare "world.terrain yes" "world.terrain no" eu07_td_off_track_buckle`. Each
+  run starts from the text of the scenery (the caches of the case scenery are removed first);
+  their results go to `out/<case>.a/` and `out/<case>.b/`. It then compares the physicslogs of
+  the two runs (`SAME` byte for byte, or from what time and in which columns they differ, and
+  the largest difference of the speed) and their black boxes (the places and speeds of the
+  vehicles each second, and the derailment records). Unlike the two cases a `like` makes, both
+  runs have the same vehicle names, so what the seed draws for a vehicle by its name is the same
+  and only the setting differs. The exit code is 0 when every case came out `SAME`.
 
 ### A seed alone doesn't make a run repeatable
 
@@ -501,11 +511,22 @@ For each case the runner:
    the physicslog, the log and the black box.
 
 The lead vehicle is named `autotest_<case>`, so every case has its own physicslog and log
-files and cases can run in parallel. The `autotest_*` sceneries (and the simulator's `.sbt`
-geometry cache of them) stay in the game's `scenery/` dir; the cache is dropped when the base
-scenery is newer, and after a run cut short (`wall_timeout`, `error`, a crash, or killed by run.py),
-which could have been writing it. A case with `file.binary.terrain no` in its `ini` has no cache
-written, and one left by an earlier run is removed.
+files and cases can run in parallel. The `autotest_*` sceneries (and the simulator's caches of
+them: the `.sbt` geometry cache, `.unbounded.sbt` with `world.binary`, and with `world.binary` the `.logic.eu07`, with `world.terrain`
+the `.shapes.eu07` and with `world.terrain.heights` the `.heights.eu07` beside it) stay in the
+game's `scenery/` dir; the caches are dropped when the base scenery is newer than one of them,
+and after a run cut short (`wall_timeout`, `error`, a crash, or killed by run.py), which could
+have been writing them, together with their temporary files. A case with
+`file.binary.terrain no` in its `ini` has no `.sbt` written, and its caches, of this run or an
+earlier one, are removed after the run: with `world.terrain` (on by default) the cache of the
+shapes is written whatever `file.binary.terrain` says.
+
+The cache of the shapes depends on whether the renderer loads textures: a run with the null
+renderer (`--test`, `gfx.renderer null`) records it apart from a start that draws, and records
+the logic cache with it. The cases load their own `autotest_<case>.scn`, with caches of their
+own, so this doesn't touch the player's sceneries; but a scenery of the game run both in the test
+mode and in a normal start with the key on records both caches again each time it switches
+(until #770, which drops that from the hash).
 
 A case with `vehicle` runs a train of the base scenery under its own name: its physicslog is
 `physicslog/<vehicle>.dat` (one of that name already in the game dir is replaced), and with the
@@ -522,6 +543,7 @@ to `logs/`.
 
 | key | meaning |
 | --- | --- |
+| `like` | the name of another case this one is made from: its keys, with those given here over them, and the `ini` lines given here after its own, e.g. `{ "like": "eu07_td_timetable", "ini": ["world.terrain no"] }`. Its vehicle is named after it, not after the case it is made from, so what the seed draws for each vehicle by its name (the scatter of a derailment) differs between the two; to compare the physicslogs of a setting, run the same case with the setting changed |
 | `base_scenery` | scenery file in the game's `scenery/` dir |
 | `strip_trainsets` | drop the base scenery's trainsets (default `true`); `false` keeps them, for a case on one of the scenery's own missions (below) |
 | `vehicle` | the train under test is this vehicle of the base scenery (its node name), instead of the `autotest_<case>` one of the fragment: `test.vehicle`, the physicslog checked and `{{vehicle}}` are this one. With `strip_trainsets` `false` |
@@ -1017,8 +1039,8 @@ The cases made from players' reports (eu07/maszyna#421, #506, #524, #525) run a 
 of a scenery of the game, among its own traffic: `strip_trainsets` `false`, `vehicle` the
 mission's own locomotive or unit, every train driven by AI as always in the test mode. They are
 `slow`, have `physicslog` `false` unless a check needs the black box, and `file.binary.terrain no`
-in `ini`, so that no geometry cache of the copied scenery (hundreds of MB for these) is written
-into the game dir. What they add to the scenery:
+in `ini`, so that no geometry cache of the copied scenery (hundreds of MB for these) is left
+in the game dir (with `world.terrain` the caches a run writes are removed after it). What they add to the scenery:
 
 - nothing, when standing too long is the bug: `test.standstill` is set above the longest wait
   the mission has, and the run ends with `duration` (`baltyk_skm1_*`),

@@ -157,8 +157,9 @@ struct global_settings {
     // world.terrain: with world.binary, the triangles of the scenery (the terrain files _ter.scm and .txtf, the 3d terrain and every other
     // shape) are kept welded in the cache of the shapes of the scenario (<scenario>.shapes.eu07, scene/shapeblocks.h) with what places
     // them, rather than on the tape of the logic or in the binary terrain files (.sbt, .btf), which are neither read nor written then;
-    // each section gets its shapes from that file when it is drawn first. off by default: then nothing changes
-    bool world_terrain{ false };
+    // each section gets its shapes from that file when it is drawn first. on by default; world.terrain no: the shapes are read and kept
+    // as before, with the binary terrain files
+    bool world_terrain{ true };
     // world.streaming: with world.terrain, the shapes of the sections are kept out of memory (docs/world-streaming.md). the first
     // load: each shape goes to a scratch file next to the cache of the shapes as it's read, and is read back when its section's block
     // is made, so the shapes aren't all held at once; the cache is the same. the height layer (world.terrain.heights, gfx.terrain.far)

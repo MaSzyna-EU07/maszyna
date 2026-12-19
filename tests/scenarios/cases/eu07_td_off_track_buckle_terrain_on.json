@@ -1,0 +1,8 @@
+{
+  "like": "eu07_td_off_track_buckle",
+  "description": "the locomotive overturning on a buckle, onto the ground of td (eu07_td_off_track_buckle), with world.binary yes and world.terrain yes set explicitly, so that the path is tested whatever the default of world.terrain",
+  "ini": [
+    "world.binary yes",
+    "world.terrain yes"
+  ]
+}

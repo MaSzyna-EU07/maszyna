@@ -342,6 +342,8 @@ TEST_CASE("test mode: --build-caches removes the binary terrain file it finds, u
 {
 	auto const settings{std::make_unique<global_settings>()};
 	settings->test.build_caches = true;
+	// on by default; with it the pass which writes the packages of the source removes the file (below)
+	settings->world_terrain = false;
 	CHECK(simulation::RemovesFoundBinaryTerrain(*settings));
 	SUBCASE("trusted by --keep-binary-terrain")
 	{
