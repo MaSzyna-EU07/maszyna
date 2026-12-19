@@ -725,6 +725,17 @@ void nearestInCell(modifier const &Modifier, std::vector<std::pair<std::uint64_t
 }
 
 // the height of the ground at the point once the formation under the axis and its slopes are cut into it
+// how far a slope has run at Out metres out of the edge of the formation, eased in over Rounding so the slope starts at the very
+// edge (a soft maximum of 0 and the distance)
+double slopeRun(double const Out, double const Rounding)
+{
+	if (Out <= 0.0)
+		return 0.0;
+	if (Rounding <= 1e-6)
+		return Out;
+	return Out < Rounding ? Out * Out / (2.0 * Rounding) : Out - 0.5 * Rounding;
+}
+
 double slopedHeight(modifier const &Modifier, double const X, double const Z, double const Ground, nearest_stretch const &Nearest)
 {
 	auto const formation{Nearest.formation};
@@ -737,8 +748,7 @@ double slopedHeight(modifier const &Modifier, double const X, double const Z, do
 	// how far out of the formation, eased in over the rounding so the slope starts at the very edge of the formation: the foot
 	// of the ballast stands on the formation, not on the ground already going down (a soft maximum of 0 and the distance reached
 	// up to a quarter of the rounding into the formation, a quarter of a metre down by the foot of the ballast of an embankment)
-	auto const out{distance - halfwidth};
-	auto beyond{out <= 0.0 ? 0.0 : rounding <= 1e-6 ? out : out < rounding ? out * out / (2.0 * rounding) : out - 0.5 * rounding};
+	auto beyond{slopeRun(distance - halfwidth, rounding)};
 	// the bends of the slopes round off only away from the formation: under it the ground is the formation itself, a cut or a
 	// fill as shallow as the bend isn't let to sink or rise it
 	auto bend{rounding / slope * std::clamp(beyond / std::max(rounding, 1e-6), 0.0, 1.0)};
@@ -762,6 +772,32 @@ double slopedHeight(modifier const &Modifier, double const X, double const Z, do
 	return target;
 }
 } // namespace
+
+double SlopeKeptTo(modifier const &Modifier, double const Formation, bool const Fill, double const Tolerance, int const Steps, double const Step,
+                   std::function<std::optional<double>(double)> const &Ground)
+{
+	auto const slope{std::max(0.1, Modifier.slope)};
+	auto const rounding{std::max(0.0, Modifier.rounding)};
+	auto const &natural{Modifier.natural};
+	// the natural shape moves the foot in and out by the wander, makes the slope gentler by up to the factor and bumps its face
+	auto const wander{natural.any() ? std::max(0.0, natural.wander) : 0.0};
+	auto const gentlest{slope * (1.0 + (natural.any() ? std::max(0.0, natural.gentler) : 0.0))};
+	auto const tolerance{Tolerance + (natural.any() ? std::max(0.0, natural.roughness) : 0.0)};
+	double kept{0.0};
+	for (int step = 1; step <= Steps; ++step)
+	{
+		auto const offset{Step * step};
+		auto const ground{Ground(offset)};
+		if (false == ground.has_value())
+			break;
+		auto const run{slopeRun(offset, rounding)};
+		auto const drop{Fill ? Formation - *ground : *ground - Formation};
+		if (drop < std::max(0.0, run - wander) / gentlest - tolerance || drop > (run + wander) / slope + tolerance)
+			break;
+		kept = offset;
+	}
+	return kept;
+}
 
 std::optional<modifier_shape::effect> modifier_shape::evaluate(double const X, double const Z, double const Ground) const
 {
