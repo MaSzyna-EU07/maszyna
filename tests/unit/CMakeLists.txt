@@ -52,6 +52,7 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/environment/liveweather.cpp"
 	"${CMAKE_SOURCE_DIR}/environment/georeference.cpp"
 	"${CMAKE_SOURCE_DIR}/editor/editorSettings.cpp"
+	# the old catenary spans (ResistanceCalc); the simulation globals it names are stood in for by world_stubs.cpp
 	"${CMAKE_SOURCE_DIR}/world/Traction.cpp"
 	# and the fouling points of the switches (world/), widened in the curves as the gauge is (editor/)
 	"${CMAKE_SOURCE_DIR}/editor/editorGauge.cpp"
