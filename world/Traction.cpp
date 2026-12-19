@@ -563,40 +563,50 @@ void TTraction::Init()
     vParametric = pPoint2 - pPoint1; // wektor mnożników parametru dla równania parametrycznego
 };
 
+namespace
+{
+
+// kolor przęsła zależny od strony, z której jest zasilanie; przęsła zasilającego nie modyfikować
+void mark_power_state(TTraction &Span, int const Side)
+{
+    if (Span.PowerState == 4)
+        return;
+    if (Span.psPowered != nullptr)
+        Span.PowerState = 4;
+    else
+        Span.PowerState |= Side ? 2 : 1;
+}
+
+// ustawienie zasilacza i policzenie rezystancji zastępczej kolejnych przęseł, dopóki jest jakiś kolejny i nie ma w nim ustalonego zasilacza
+void spread_power(TTraction *t, int d, double r, TTractionPowerSource *ps)
+{
+    while (t != nullptr && t->psPower[d] == nullptr)
+    {
+        mark_power_state(*t, d);
+        t->psPower[d] = ps; // skopiowanie wskaźnika zasilacza od danej strony
+        t->fResistance[d] = static_cast<float>(r); // wpisanie rezystancji w kierunku tego zasilacza
+        r += t->fResistivity * glm::length(t->vParametric); // doliczenie oporu kolejnego odcinka
+        TTraction const *p = t; // zapamiętanie dotychczasowego
+        t = p->hvNext[d ^ 1]; // podążanie w tę samą stronę
+        d = p->iNext[d ^ 1];
+        // w przypadku zapętlenia sieci może się zawiesić?
+    }
+}
+
+} // namespace
+
 void TTraction::ResistanceCalc(int d, double r, TTractionPowerSource *ps)
 { //(this) jest przęsłem zasilanym, o rezystancji (r), policzyć rezystancję zastępczą sąsiednich
     if (d >= 0)
     { // podążanie we wskazanym kierunku
         TTraction *t = hvNext[d];
-        TTraction const *p;
         if (ps)
             psPower[d ^ 1] = ps; // podłączenie podanego
         else
             ps = psPower[d ^ 1]; // zasilacz od przeciwnej strony niż idzie analiza
         d = iNext[d]; // kierunek
         PowerState = 4;
-        while( t != nullptr
-            && t->psPower[d] == nullptr ) // jeśli jest jakiś kolejny i nie ma ustalonego zasilacza
-        { // ustawienie zasilacza i policzenie rezystancji zastępczej
-            if( t->PowerState != 4 ) {
-                // przęsła zasilającego nie modyfikować
-                if( t->psPowered != nullptr ) {
-
-                    t->PowerState = 4;
-                }
-                else {
-                    // kolor zależny od strony, z której jest zasilanie
-                    t->PowerState |= d ? 2 : 1;
-                }
-            }
-            t->psPower[d] = ps; // skopiowanie wskaźnika zasilacza od danej strony
-            t->fResistance[d] = static_cast<float>(r); // wpisanie rezystancji w kierunku tego zasilacza
-            r += t->fResistivity * glm::length(t->vParametric); // doliczenie oporu kolejnego odcinka
-            p = t; // zapamiętanie dotychczasowego
-            t = p->hvNext[d ^ 1]; // podążanie w tę samą stronę
-            d = p->iNext[d ^ 1];
-            // w przypadku zapętlenia sieci może się zawiesić?
-        }
+        spread_power(t, d, r, ps);
     }
     else
     { // podążanie w obu kierunkach, można by rekurencją, ale szkoda zasobów
