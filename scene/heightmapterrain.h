@@ -345,6 +345,16 @@ double natural_noise(double X, double Z, double Scale, int Channel);
 // nothing where there is none
 double SlopeKeptTo(modifier const &Modifier, double Formation, bool Fill, double Tolerance, int Steps, double Step,
                    std::function<std::optional<double>(double)> const &Ground);
+// a probe of SlopeKeptAlong(): the height of the ground there and, where it is known, the place in the world
+struct slope_probe
+{
+	double ground{0.0};
+	std::optional<glm::dvec2> at; // x, z
+};
+// as SlopeKeptTo(), but with the place of each probe: the natural shape of the modifier has its own noise there, which the slope
+// is then judged against, and not the worst of it, so on flat ground it ends where the foot of the slope is
+double SlopeKeptAlong(modifier const &Modifier, double Formation, bool Fill, double Tolerance, int Steps, double Step,
+                      std::function<std::optional<slope_probe>(double)> const &Probe);
 bool load_patches(std::string const &Path, std::vector<surface_patch> &Patches);
 bool save_patches(std::string const &Path, std::vector<surface_patch> const &Patches);
 bool load_manifest(std::string const &Path, manifest &Manifest, std::string *Error = nullptr);
