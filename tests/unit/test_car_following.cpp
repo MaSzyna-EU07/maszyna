@@ -4,6 +4,7 @@
 #include "vehicle/carfollowing.h"
 
 #include <algorithm>
+#include <cmath>
 
 // the AI driver of a road vehicle behind another one going the same way (vehicle/carfollowing.h)
 
@@ -23,7 +24,8 @@ run follow_for(double Own, double const Ahead, double Gap, double const Time, do
 	run result;
 	car_following::advice advice;
 	auto since{Reaction};
-	for (auto time{0.0}; time < Time; time += step) {
+	auto const steps{static_cast<int>(std::ceil(Time / step))};
+	for (auto count{0}; count < steps; ++count) {
 		if (since >= Reaction) {
 			advice = car_following::follow(Own, Ahead, Gap);
 			since = 0.0;

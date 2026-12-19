@@ -31,8 +31,7 @@ advice follow(double const Own, double const Ahead, double const Gap) {
 	// within the gap kept at the speed of the one ahead, closing in a little: it is to shed that before the standstill gap,
 	// not at once
 	auto const left{room > 0.0 ? room : Gap - standstill_gap};
-	auto const needed{left > 0.0 ? closing * closing / (2.0 * left) : hardest_braking};
-	if (needed >= least_braking) {
+	if (auto const needed{left > 0.0 ? closing * closing / (2.0 * left) : hardest_braking}; needed >= least_braking) {
 		result.acceleration = -std::min(needed, hardest_braking);
 	}
 	return result;
