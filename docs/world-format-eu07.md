@@ -952,10 +952,8 @@ What follows from it:
 
 - **Deterministic, in small files.** The same content gives the same bytes, and a package is split into small files by region and
   by layer, so an edit changes few files and an SVN commit stays small.
-- **Diffs in the SVN.** The SVN can't show a readable diff of a binary file, so reviewers of the SVN would lose what they read today.
-  This is the price of the decision, and it is paid back only in part. Proposed: a text dump of a package (`eu07 --dump-package
-  <file>`, the same text for the same content) used as the `diff-cmd` of `svn diff`, which shows the change as text. Blame and merges of the
-  text are lost for good; two people editing the same region file get a conflict they resolve in the editor, not in a text merge.
+- **Binary files in the SVN** are accepted as they are (decided 19.12.2026). A text dump of a package for `svn diff` may come
+  later as an optional tool; it isn't a step of the plan.
 - **Migration once.** A converter migrates every scenery of pctga to packages, and a migrated scenery has to load to the same scene:
   the physics log bit for bit, as the round trip of section 13 is checked. The SVN commit of the migration is the user's
   step.
@@ -1004,7 +1002,7 @@ The plan, one PR each, in this order. The terrain layers (T1–T5, section 8) ar
    catenary files among the files of the package.
 3. **The scenario files and the catenary and template files in the package, and the version**: a load with no text there at all;
    older versions read.
-4. **The binary form of the package**, deterministic and in small files, with the text dump for `svn diff`.
+4. **The binary form of the package**, deterministic and in small files.
 5. **The editor loads the package and saves into it**, and "Export to `.scn`" writes the text; the check of (d).
 6. **The migration of pctga**, (g), and the index of the scenarios, (c).
 
@@ -1375,7 +1373,7 @@ regions as text in µm) isn't written yet, nor the GPU data of section 8. The ne
    changed regions and tiles from the editor instead of compiling the saved files.
 4. **E3, the full migration** (section 10, decided 19.12.2026): six PRs. The first, the logic cache read with its map files gone
    (`world.binary.standalone`), is in #958; then the package standing for its map, the scenario and catenary files in it with its
-   version, its binary form with the text dump for `svn diff`, the editor saving into it with the export to `.scn`, and the
+   version, its binary form, the editor saving into it with the export to `.scn`, and the
    migration of pctga with the index of the scenarios.
 5. L1 of `docs/scenery-lua.md` doesn't wait for any of these, and P1 of `docs/physics-country-scale.md` is done on `staging`; L2
    follows the reader of the source format.
@@ -1489,7 +1487,7 @@ Settled on 19.12.2026 (section 10, E3):
 | Version of the package | a version of its own: a newer exe reads older packages, and nothing is rebuilt from text; the caches derived from it stay keyed to the engine |
 | The scenario for the starter | in the new format too; StarterNG reads it once it is taught to |
 | The editor | one save, into the package, lossless for the editor (comments, marks per layer, layers, includes, the parameters of templates, the catenary files), deterministic, in small files by region and layer; `.scn` only through "Export to .scn" |
-| Diffs in the SVN | lost for the text; proposed: a text dump of a package as the `diff-cmd` of `svn diff` |
+| Binary files in the SVN | accepted; a text dump for `svn diff` may come later as an optional tool |
 | Unknown tokens | not kept (the log says so once per file) |
 | Old `.scn` | still read by the game for good; saved by patching by byte spans until migrated |
 
