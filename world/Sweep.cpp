@@ -1132,9 +1132,9 @@ std::vector<scene::shape_node> sweep_node::create_shapes() const
 	if (false == lay_out(*this, laid))
 		return shapes;
 	auto &pieces{laid.models};
-	auto const low{laid.low};
-	auto const high{laid.high};
-	auto const anchor_shift{laid.shift};
+	auto const &low{laid.low};
+	auto const &high{laid.high};
+	auto const &anchor_shift{laid.shift};
 	auto const own{high.x - low.x};
 	auto const first{distance_at(start())};
 	auto const stretch{distance_at(end()) - first};

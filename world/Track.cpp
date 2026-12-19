@@ -4403,7 +4403,7 @@ path_table::init_track( TTrack *track, std::unordered_set<TTrack const *> const 
 
     track->AssignEvents();
 
-    auto const trackname { track->name() };
+    auto const &trackname { track->name() };
 
     switch (track->eType) {
 
