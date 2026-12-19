@@ -344,6 +344,9 @@ void physics::Vehicle::CreateBrakeHandles()
 	case St113:
 		brakes.driverValve = std::make_shared<TSt113>();
 		break;
+	case D2:
+		brakes.driverValve = std::make_shared<KnorrD2>();
+		break;
 	case MHZ_K5P:
 		brakes.driverValve = std::make_shared<TMHZ_K5P>();
 		break;
