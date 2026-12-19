@@ -56,7 +56,6 @@ public:
     // ABu-030403
     inline double GetTranslation() const {
         return fCurrentDistance; };
-    // inline double GetRadius(double L, double d);  //McZapkie-150503
     inline glm::dvec3 UnevenBend() const {
         return pCurrentSegment ? pCurrentSegment->uneven_bend( fCurrentDistance ) : glm::dvec3 { 0.0 }; };
     // TTrack::rail_phase of the point Offset ahead of the axle along the vehicle

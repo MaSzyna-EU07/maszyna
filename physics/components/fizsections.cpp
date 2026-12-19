@@ -212,9 +212,6 @@ void physics::Vehicle::LoadFIZ_Wheels(std::string const &line)
 
 	if (AxleInertialMoment <= 0.0)
 	{
-		/*
-		        AxleInertialMoment = 1.0;
-		*/
 		// approximation formula by youby
 		auto const k = 472.0; // arbitrary constant
 		AxleInertialMoment = k / 4.0 * std::pow(wheelDiameter, 4.0) * nAxles;
@@ -655,15 +652,6 @@ void physics::Vehicle::LoadFIZ_BuffCoupl(std::string const &line, int const Inde
 	}
 	else if (thiscoupler->CouplerType == TCouplerType::Articulated)
 	{
-		/*
-		        coupler->SpringKC = 60.0 * emptyMass + 1000;
-		        coupler->DmaxC = 0.05;
-		        coupler->FmaxC = 20000000.0 + 2.0 * Ftmax;
-		        coupler->SpringKB = 70.0 * emptyMass + 1000;
-		        coupler->DmaxB = 0.05;
-		        coupler->FmaxB = 4000000.0 + 2.0 * Ftmax;
-		        coupler->beta = 0.55;
-		*/
 		thiscoupler->SpringKC = 4500 * 1000;
 		thiscoupler->FmaxC = 850 * 1000;
 		thiscoupler->SpringKB = 9200 * 1000;
@@ -1857,7 +1845,6 @@ void physics::Vehicle::LoadFIZ_WiperList(std::string const &Input)
 
 void physics::Vehicle::LoadFIZ_DimmerList(std::string const &Input)
 {
-	// extract_value(modernWpierListSize, "Size", Input, "");
 	extract_value(modernDimmerCanCycle, "Cycle", Input, "");
 	extract_value(modernDimmerDefaultPosition, "DefaultPos", Input, "");
 }
