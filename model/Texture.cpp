@@ -232,6 +232,8 @@ public:
         }
         Request.data = std::vector<unsigned char>();
         Request.alphakept.reset();
+        // read again, the request logs what that reading logs, not this one's lines too
+        Request.logs.clear();
         Request.done = false;
         Request.failed = false;
         return true; }
