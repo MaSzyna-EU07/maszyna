@@ -109,7 +109,7 @@ struct scene_suspension {
     // dwa uchwyty przewodu wokół A (102x, 0120, 120x wyk. 1-2): dla sieci z dwoma przewodami jezdnymi oba należą do niej, przy sieciach
     // z jednym przewodem każda sieć ma swój (A - wire_a, B - wire_b; Jan 2026-10-31)
     bool has_wire_pair { false };
-    std::array<std::array<double, 3>, 2> wire_pair { { { 0.0, 0.0, 0.0 }, { 0.0, 0.0, 0.0 } } };
+    double wire_pair[ 2 ][ 3 ] { { 0.0, 0.0, 0.0 }, { 0.0, 0.0, 0.0 } };
     // obrót wysięgnika na zawiasach od temperatury (łańcuch z kotwieniem środkowym): kąt [stopnie] i o ile przesunęły się z nim
     // uchwyt przewodów i lina nośna (współrzędne scenerii) - końce przęseł idą za nimi
     double swing { 0.0 };
@@ -2102,7 +2102,7 @@ assemble( scene_suspension &Suspension, catenary::cantilever_catalog const &Cata
         // (wire_a / wire_b 102x, 0120, 120x to dwa przewody jednej sieci 2C, nie druga sieć)
         Suspension.has_net_b_wire = point( "second_wire", Suspension.net_b_wire.data() );
         Suspension.has_net_b_rope = point( "messenger_clamp_b", Suspension.net_b_rope.data() );
-        Suspension.has_wire_pair = point( "wire_a", Suspension.wire_pair[ 0 ].data() ) && point( "wire_b", Suspension.wire_pair[ 1 ].data() );
+        Suspension.has_wire_pair = point( "wire_a", Suspension.wire_pair[ 0 ] ) && point( "wire_b", Suspension.wire_pair[ 1 ] );
     }
     // uwagi solvera to informacja o dopasowaniu części, nie błąd scenerii; błędem jest dopiero wysięgnik, którego nie da się złożyć
     for( auto const &warning : result.warnings ) {
@@ -2823,8 +2823,8 @@ turn_suspension( scene_suspension &Suspension ) {
         line = catenary::vec3 { p.x, p.y, p.z };
     }
     if( Suspension.has_wire_pair ) {
-        turn.point( Suspension.wire_pair[ 0 ].data() );
-        turn.point( Suspension.wire_pair[ 1 ].data() );
+        turn.point( Suspension.wire_pair[ 0 ] );
+        turn.point( Suspension.wire_pair[ 1 ] );
     }
     if( Suspension.has_net_b_wire ) { turn.point( Suspension.net_b_wire.data() ); }
     if( Suspension.has_net_b_rope ) { turn.point( Suspension.net_b_rope.data() ); }
@@ -4563,13 +4563,13 @@ pulloff_ropes( scene_chain &Chain ) {
         double full;
         if( false == pulloff_run( Chain, span, first, last, start, full ) || span != first ) { continue; }
         std::array<double, 3> wirea;
-        std::array<double, 3> wireb;
-        std::array<double, 3> ropea;
-        std::array<double, 3> ropeb;
+        double wireb[ 3 ];
+        double ropea[ 3 ];
+        double ropeb[ 3 ];
         bool anchored;
         bool wk;
         bool rk;
-        if( false == raw_point( Chain, first, wirea.data(), ropea.data(), anchored, wk, rk ) || false == raw_point( Chain, last, wireb.data(), ropeb.data(), anchored, wk, rk ) ) { continue; }
+        if( false == raw_point( Chain, first, wirea.data(), ropea, anchored, wk, rk ) || false == raw_point( Chain, last, wireb, ropeb, anchored, wk, rk ) ) { continue; }
         // lina nad przewodem wzdłuż całej rozpiętości: rozwiązanie przęsła tej długości (wieszaki z tablicy), inaczej parabola
         std::vector<catenary::point2> messenger;
         if( definition != nullptr ) {
@@ -4827,12 +4827,12 @@ span_body( scene_chain const &Chain, std::size_t const Span ) {
     auto const &data { Chain.data };
     if( Span + 1 >= chain_points( Chain ) ) { return {}; }
     std::array<double, 3> wirea;
-    std::array<double, 3> wireb;
-    std::array<double, 3> ropea;
-    std::array<double, 3> ropeb;
+    double wireb[ 3 ];
+    double ropea[ 3 ];
+    double ropeb[ 3 ];
     bool anchoreda;
     bool anchoredb;
-    if( false == chain_point( Chain, Span, wirea.data(), ropea.data(), anchoreda ) || false == chain_point( Chain, Span + 1, wireb.data(), ropeb.data(), anchoredb ) ) { return {}; }
+    if( false == chain_point( Chain, Span, wirea.data(), ropea, anchoreda ) || false == chain_point( Chain, Span + 1, wireb, ropeb, anchoredb ) ) { return {}; }
     // izolatory sekcyjne: przęsła za przęsłem z izolatorem zasila jego zasilacz (przęsło z izolatorem jeszcze ten sprzed niego -
     // ZAŁOŻENIE: przęsło nie jest dzielone, granica elektryczna na jego końcu)
     auto power { data.power };
@@ -4847,7 +4847,7 @@ span_body( scene_chain const &Chain, std::size_t const Span ) {
     }
     std::string body { std::format( "{} {} {} {} {} {} {}\n", power, text_number( data.voltage, 1 ), text_number( data.current, 1 ), text_number( data.resistivity, 4 ),
                                  data.material, text_number( data.thickness, 2 ), data.state ) };
-    body += point_text( wirea.data() ) + "\n" + point_text( wireb.data() ) + "\n" + point_text( ropea.data() ) + "\n" + point_text( ropeb.data() ) + "\n";
+    body += point_text( wirea.data() ) + "\n" + point_text( wireb ) + "\n" + point_text( ropea ) + "\n" + point_text( ropeb ) + "\n";
     auto const spacing { anchoreda || anchoredb ? 0.0 : data.hangers[ 1 ] };
     body += std::format( "{} {} {} {} vis", text_number( data.hangers[ 0 ], 3 ), text_number( spacing, 3 ), static_cast<int>( data.hangers[ 2 ] ), text_number( data.hangers[ 3 ], 3 ) );
     if( false == data.type.empty() ) {
@@ -4860,7 +4860,7 @@ span_body( scene_chain const &Chain, std::size_t const Span ) {
     // bieżnia wspólna: przęsło naprężenia (drugi łańcuch obok) i przewody nad rozjazdem (drugi łańcuch krzyżuje się z tym w zasięgu
     // ślizgu), także przęsła do kotwienia; ręcznie wpisem "shared" (on - choćby samo ze sobą, off - nigdy)
     {
-        auto parallel { span_parallel( Chain, Span, wirea.data(), wireb.data() ) };
+        auto parallel { span_parallel( Chain, Span, wirea.data(), wireb ) };
         if( parallel.empty() && span_shared( Chain, Span ) == 1 ) { parallel = span_name( Chain, Span ); }
         if( false == parallel.empty() ) { body += " parallel " + parallel; }
     }
@@ -4896,7 +4896,7 @@ span_body( scene_chain const &Chain, std::size_t const Span ) {
         body += std::string( " rope2 " ) + ( end == 0 ? "start " : "end " ) + point_text( anchor->messenger2.data() );
     }
     // izolator sekcyjny: przewody i lina nie rysowane w jego miejscu
-    body += section_gap_text( Chain, Span, wirea.data(), wireb.data() );
+    body += section_gap_text( Chain, Span, wirea.data(), wireb );
     return body + " endtraction";
 }
 
@@ -6174,12 +6174,12 @@ overlap_connector( scene_chain const &Chain, std::size_t const Span, std::vector
     auto const points { chain_points( Chain ) };
     if( index >= Chains.size() || Span + 1 >= points || Span >= Chain.spans.size() || Chain.spans[ Span ] == nullptr ) { return; }
     std::array<double, 3> wa;
-    std::array<double, 3> wb;
-    std::array<double, 3> ra;
-    std::array<double, 3> rb;
+    double wb[ 3 ];
+    double ra[ 3 ];
+    double rb[ 3 ];
     bool anchoreda;
     bool anchoredb;
-    if( false == chain_point( Chain, Span, wa.data(), ra.data(), anchoreda ) || false == chain_point( Chain, Span + 1, wb.data(), rb.data(), anchoredb ) ) { return; }
+    if( false == chain_point( Chain, Span, wa.data(), ra, anchoreda ) || false == chain_point( Chain, Span + 1, wb, rb, anchoredb ) ) { return; }
     if( anchoreda || anchoredb ) { return; }
     glm::dvec3 const a { wa[ 0 ], wa[ 1 ], wa[ 2 ] };
     glm::dvec3 const b { wb[ 0 ], wb[ 1 ], wb[ 2 ] };
@@ -6203,12 +6203,12 @@ overlap_connector( scene_chain const &Chain, std::size_t const Span, std::vector
     // Łącznik po stronie części wspólnej, 1,5 m od słupa krzyżowego
     auto const shared = [ & ]( std::size_t const From ) {
         std::array<double, 3> w0;
-        std::array<double, 3> r0;
-        std::array<double, 3> w1;
-        std::array<double, 3> r1;
+        double r0[ 3 ];
+        double w1[ 3 ];
+        double r1[ 3 ];
         bool anchored0;
         bool anchored1;
-        if( From + 1 >= points || false == chain_point( Chain, From, w0.data(), r0.data(), anchored0 ) || false == chain_point( Chain, From + 1, w1.data(), r1.data(), anchored1 ) ) { return false; }
+        if( From + 1 >= points || false == chain_point( Chain, From, w0.data(), r0, anchored0 ) || false == chain_point( Chain, From + 1, w1, r1, anchored1 ) ) { return false; }
         auto const *span { overlap_span( glm::dvec3 { w0[ 0 ], w0[ 1 ], w0[ 2 ] }, glm::dvec3 { w1[ 0 ], w1[ 1 ], w1[ 2 ] }, index ) };
         return span != nullptr && std::find( Chains[ otherchain ].spans.begin(), Chains[ otherchain ].spans.end(), span ) != Chains[ otherchain ].spans.end();
     };
@@ -6411,12 +6411,12 @@ chain_connections( scene_chain const &Chain, std::size_t const Span, std::vector
     auto const &data { Chain.data };
     if( data.connections.empty() || Span >= Chain.spans.size() || Chain.spans[ Span ] == nullptr ) { return; }
     std::array<double, 3> wa;
-    std::array<double, 3> wb;
-    std::array<double, 3> ra;
-    std::array<double, 3> rb;
+    double wb[ 3 ];
+    double ra[ 3 ];
+    double rb[ 3 ];
     bool anchoreda;
     bool anchoredb;
-    if( false == chain_point( Chain, Span, wa.data(), ra.data(), anchoreda ) || false == chain_point( Chain, Span + 1, wb.data(), rb.data(), anchoredb ) ) { return; }
+    if( false == chain_point( Chain, Span, wa.data(), ra, anchoreda ) || false == chain_point( Chain, Span + 1, wb, rb, anchoredb ) ) { return; }
     glm::dvec3 const a { wa[ 0 ], wa[ 1 ], wa[ 2 ] };
     glm::dvec3 const b { wb[ 0 ], wb[ 1 ], wb[ 2 ] };
     auto const plan { std::hypot( b.x - a.x, b.z - a.z ) };
@@ -9265,14 +9265,14 @@ section_insulator( scene_chain &Chain, std::size_t const Span, std::vector<caten
     auto const &data { Chain.data };
     for( auto const &insulator : data.insulators ) {
         std::array<double, 3> wa;
-        std::array<double, 3> wb;
-        std::array<double, 3> ra;
-        std::array<double, 3> rb;
+        double wb[ 3 ];
+        double ra[ 3 ];
+        double rb[ 3 ];
         bool anchoreda;
         bool anchoredb;
-        if( false == chain_point( Chain, Span, wa.data(), ra.data(), anchoreda ) || false == chain_point( Chain, Span + 1, wb.data(), rb.data(), anchoredb ) ) { return; }
+        if( false == chain_point( Chain, Span, wa.data(), ra, anchoreda ) || false == chain_point( Chain, Span + 1, wb, rb, anchoredb ) ) { return; }
         section_layout layout;
-        if( false == section_layout_of( Chain, Span, insulator, wa.data(), wb.data(), layout ) ) { continue; }
+        if( false == section_layout_of( Chain, Span, insulator, wa.data(), wb, layout ) ) { continue; }
         glm::dvec3 const a { wa[ 0 ], wa[ 1 ], wa[ 2 ] };
         glm::dvec3 const b { wb[ 0 ], wb[ 1 ], wb[ 2 ] };
         auto const ceramic { layout.ceramic };
@@ -9542,12 +9542,12 @@ carrier_body( scene_chain const &Chain, std::size_t const Span ) {
             rest = kept;
         }
         std::array<double, 3> wirea;
-        std::array<double, 3> wireb;
-        std::array<double, 3> ropea;
-        std::array<double, 3> ropeb;
+        double wireb[ 3 ];
+        double ropea[ 3 ];
+        double ropeb[ 3 ];
         bool anchoreda;
         bool anchoredb;
-        if( false == chain_point( Chain, Span, wirea.data(), ropea.data(), anchoreda ) || false == chain_point( Chain, Span + 1, wireb.data(), ropeb.data(), anchoredb ) ) { return {}; }
+        if( false == chain_point( Chain, Span, wirea.data(), ropea, anchoreda ) || false == chain_point( Chain, Span + 1, wireb, ropeb, anchoredb ) ) { return {}; }
         auto const plan { std::hypot( wireb[ 0 ] - wirea[ 0 ], wireb[ 2 ] - wirea[ 2 ] ) + 1.0 };
         std::string body { std::format( "none 0 0 {} {} {} {}\n", text_number( data.resistivity, 4 ), data.material, text_number( data.thickness, 2 ), data.state ) };
         for( auto const &point : points ) { body += point + "\n"; }
@@ -9555,16 +9555,16 @@ carrier_body( scene_chain const &Chain, std::size_t const Span ) {
         return body;
     }
     std::array<double, 3> wirea;
-    std::array<double, 3> wireb;
-    std::array<double, 3> ropea;
-    std::array<double, 3> ropeb;
+    double wireb[ 3 ];
+    double ropea[ 3 ];
+    double ropeb[ 3 ];
     bool anchoreda;
     bool anchoredb;
-    if( false == chain_point( Chain, Span, wirea.data(), ropea.data(), anchoreda ) || false == chain_point( Chain, Span + 1, wireb.data(), ropeb.data(), anchoredb ) ) { return {}; }
-    for( auto *point : { wirea.data(), wireb.data(), ropea.data(), ropeb.data() } ) { point[ 1 ] -= kCarrierDrop; }
+    if( false == chain_point( Chain, Span, wirea.data(), ropea, anchoreda ) || false == chain_point( Chain, Span + 1, wireb, ropeb, anchoredb ) ) { return {}; }
+    for( auto *point : { wirea.data(), wireb, ropea, ropeb } ) { point[ 1 ] -= kCarrierDrop; }
     auto const plan { std::hypot( wireb[ 0 ] - wirea[ 0 ], wireb[ 2 ] - wirea[ 2 ] ) + 1.0 };
     std::string body { std::format( "none 0 0 {} {} {} {}\n", text_number( data.resistivity, 4 ), data.material, text_number( data.thickness, 2 ), data.state ) };
-    body += point_text( wirea.data() ) + "\n" + point_text( wireb.data() ) + "\n" + point_text( ropea.data() ) + "\n" + point_text( ropeb.data() ) + "\n";
+    body += point_text( wirea.data() ) + "\n" + point_text( wireb ) + "\n" + point_text( ropea ) + "\n" + point_text( ropeb ) + "\n";
     body += std::format( "{} 0 {} {} vis type {}", text_number( data.hangers[ 0 ], 3 ), static_cast<int>( data.hangers[ 2 ] ), text_number( data.hangers[ 3 ], 3 ), data.type );
     body += " gap contact -1 " + text_number( plan, 3 ) + " gap messenger -1 " + text_number( plan, 3 );
     return body;
@@ -12359,12 +12359,12 @@ catenary_connection_links() {
             if( span >= chain.spans.size() || chain.spans[ span ] == nullptr ) { continue; }
             // miejsce łącznika jak przy rysowaniu (chain_connections)
             std::array<double, 3> wa;
-            std::array<double, 3> wb;
-            std::array<double, 3> ra;
-            std::array<double, 3> rb;
+            double wb[ 3 ];
+            double ra[ 3 ];
+            double rb[ 3 ];
             bool anchoreda;
             bool anchoredb;
-            if( false == chain_point( chain, span, wa.data(), ra.data(), anchoreda ) || false == chain_point( chain, span + 1, wb.data(), rb.data(), anchoredb ) ) { continue; }
+            if( false == chain_point( chain, span, wa.data(), ra, anchoreda ) || false == chain_point( chain, span + 1, wb, rb, anchoredb ) ) { continue; }
             glm::dvec3 const a { wa[ 0 ], wa[ 1 ], wa[ 2 ] };
             glm::dvec3 const b { wb[ 0 ], wb[ 1 ], wb[ 2 ] };
             auto const plan { std::hypot( b.x - a.x, b.z - a.z ) };
