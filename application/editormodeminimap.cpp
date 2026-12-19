@@ -465,7 +465,7 @@ void minimap_tool::render_map(float const Height)
 	frame.high = glm::max(first, last);
 	if (m_underlaid)
 	{
-		m_underlay->draw(*drawlist, [&](glm::dvec2 const &World) { return map_screen(frame, World); }, frame.low, frame.high, m_scale);
+		m_underlay->draw(*drawlist, [this, &frame](glm::dvec2 const &World) { return map_screen(frame, World); }, frame.low, frame.high, m_scale);
 		// darkened, so the tracks stand out on the light colours of the map
 		drawlist->AddRectFilled(origin, corner, IM_COL32(0, 0, 0, 110));
 	}

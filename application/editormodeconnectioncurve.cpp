@@ -1096,7 +1096,7 @@ std::size_t editor_mode::follow_crossovers(std::vector<editor_track::route_sampl
 		std::vector<double> distances;
 		if (false == crossover_changes(after, Before, samples, changes, distances))
 			continue;
-		auto const change = [&](double const Chainage) { return crossover_change_along(samples, changes, Chainage); };
+		auto const change = [&samples, &changes](double const Chainage) { return crossover_change_along(samples, changes, Chainage); };
 		auto const breaks{crossover_breaks(changedline.points, after, samples, distances, route.length)};
 		profile_take(route, route.spans.front().track, route.spans.back().track);
 		auto const designed{m_profile.line};

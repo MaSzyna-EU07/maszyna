@@ -12642,7 +12642,6 @@ void catenary_editor::render_catenary_second_net(std::size_t const Chain)
 		                                                               : STR_C("This chain goes through the second contact wire clamp of the cantilever; its messenger: from a messenger only cantilever on this pole, otherwise freely past it"));
 }
 
-// the cantilevers up to 3 m from this pole (in the plan), in the file of the chain: which of them holds the messenger
 // the cantilevers up to 3 m from this pole (in the plan), in the file of the chain, the pole itself first
 std::vector<std::string> catenary_editor::catenary_holder_names(catenary::suspension const &Data, std::string const &File) const
 {
@@ -12661,6 +12660,7 @@ std::vector<std::string> catenary_editor::catenary_holder_names(catenary::suspen
 }
 
 
+// the cantilevers up to 3 m from this pole (in the plan), in the file of the chain: which of them holds the messenger
 void catenary_editor::render_catenary_messenger_holder(std::size_t const Chain, catenary::chain const &Current, catenary::suspension const &Data, std::string const &File, std::string const &Holder)
 {
 	auto &tool{m_catenary};
@@ -12741,7 +12741,7 @@ bool catenary_editor::render_catenary_messenger_only(std::size_t const Chain, ca
 				auto const &before{list[position - 1]};
 				auto const &after{list[position + 1]};
 				auto &pairs{changed.messenger_from};
-				std::erase_if(pairs, [&](auto const &Pair) { return Pair.first == before || Pair.first == after || Pair.first == Data.name; });
+				std::erase_if(pairs, [&before, &after, &Data](auto const &Pair) { return Pair.first == before || Pair.first == after || Pair.first == Data.name; });
 				pairs.emplace_back(before, Data.name);
 				pairs.emplace_back(after, Data.name);
 				changed.suspensions.erase(changed.suspensions.begin() + static_cast<std::ptrdiff_t>(position));
@@ -13400,19 +13400,22 @@ void catenary_editor::render_catenary_semi_face()
 	ImGui::PopItemWidth();
 }
 
-// a mast of the catalogue which carries its beam: a semi-gantry
-template <typename Catalog> bool semi_mast_named(Catalog const &Catalog_, std::string const &Name)
+namespace
 {
-	auto const *mast{Catalog_.mast(Name)};
+// a mast of the catalogue which carries its beam: a semi-gantry
+template <typename Catalog> bool semi_mast_named(Catalog const &Catalogue, std::string const &Name)
+{
+	auto const *mast{Catalogue.mast(Name)};
 	return mast != nullptr && mast->semi > 0.0;
 }
+} // namespace
 
 // the semi-gantry chosen on its page, or the first one of the catalogue when the choice is gone; false (with the reason shown) when there is none
 bool catenary_editor::catenary_semi_mast_ready()
 {
 	auto &tool{m_catenary};
 	auto const *catalog{catenary_scene_catalog()};
-	auto const semimast = [&](std::string const &Name) { return semi_mast_named(*catalog, Name); };
+	auto const semimast = [catalog](std::string const &Name) { return semi_mast_named(*catalog, Name); };
 	if (tool.semi_mast < 0 || tool.semi_mast >= static_cast<int>(tool.masts.size()) || false == semimast(tool.masts[tool.semi_mast]))
 	{
 		tool.semi_mast = -1;
@@ -13433,7 +13436,7 @@ void catenary_editor::render_catenary_semi_combo()
 {
 	auto &tool{m_catenary};
 	auto const *catalog{catenary_scene_catalog()};
-	auto const semimast = [&](std::string const &Name) { return semi_mast_named(*catalog, Name); };
+	auto const semimast = [catalog](std::string const &Name) { return semi_mast_named(*catalog, Name); };
 	ImGui::PushItemWidth(220.0f);
 	if (ImGui::BeginCombo(STR_C("Semi-gantry"), tool.masts[tool.semi_mast].c_str()))
 	{

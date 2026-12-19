@@ -354,7 +354,7 @@ struct output_layer_search
 	scene::layer_handle by_copy()
 	{
 		auto const part{"_" + ToLower(Part)};
-		return included([&](std::string const &Name, std::string const &Given) {
+		return included([this, &part](std::string const &Name, std::string const &Given) {
 			if (false == Name.ends_with(".scm"))
 				return false;
 			auto base{Name.substr(0, Name.size() - 4)};
@@ -793,7 +793,6 @@ void hekto_tool::hekto_fix()
 	tool.dirty = true;
 }
 
-// the report of the check: how many posts are to place, wrong or duplicate, with the buttons mending them and the list of the wrong ones
 // the posts standing wrong or twice: the button moving the wrong ones, each one in a list flying the camera there
 void hekto_tool::render_hekto_wrong(std::ptrdiff_t const Wrong, std::ptrdiff_t const Duplicates)
 {
@@ -825,6 +824,7 @@ void hekto_tool::render_hekto_wrong(std::ptrdiff_t const Wrong, std::ptrdiff_t c
 }
 
 
+// the report of the check: how many posts are to place, wrong or duplicate, with the buttons mending them and the list of the wrong ones
 void hekto_tool::render_hekto_report()
 {
 	auto &tool{m_hekto};
