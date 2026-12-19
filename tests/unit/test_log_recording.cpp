@@ -15,6 +15,7 @@
 // the lines logged while the tests capture them (engine_stubs.cpp)
 void unit_tests_log_capture(bool Enabled);
 std::vector<std::string> unit_tests_logged_lines();
+std::string unit_tests_logged_kinds();
 
 TEST_CASE("log recording: a thread records what it logs while it records, and only that thread")
 {
@@ -97,6 +98,31 @@ TEST_CASE("log recording: the lines a worker recorded are logged by the thread w
 	unit_tests_log_capture(true);
 	LogRecorded(lines);
 	auto const logged{unit_tests_logged_lines()};
+	auto const kinds{unit_tests_logged_kinds()};
 	unit_tests_log_capture(false);
 	CHECK(logged == std::vector<std::string>{"parsed", "bad model", "shown as an error"});
+	// a line of ErrorLog() by ErrorLog() again, one of WriteLog() as an error by WriteLog() as an error
+	CHECK(kinds == "-E!");
+}
+
+TEST_CASE("log recording: WriteLog() and ErrorLog() record their lines as the kinds LogRecorded() logs them again as")
+{
+	std::vector<RecordedLog> lines;
+	CHECK_FALSE(RecordedWriteLog("not recording", logtype::model, false));
+	CHECK_FALSE(RecordedErrorLog("not recording", logtype::model));
+	{
+		log_recording const recording{&lines};
+		CHECK(RecordedWriteLog("written", logtype::model, false));
+		CHECK(RecordedWriteLog("written as an error", logtype::texture, true));
+		CHECK(RecordedErrorLog("an error", logtype::sound));
+	}
+	REQUIRE(lines.size() == 3);
+	CHECK_FALSE(lines[0].error);
+	CHECK_FALSE(lines[0].shownAsError);
+	CHECK_FALSE(lines[1].error);
+	CHECK(lines[1].shownAsError);
+	CHECK(lines[1].type == logtype::texture);
+	CHECK(lines[2].error);
+	CHECK_FALSE(lines[2].shownAsError);
+	CHECK(lines[2].type == logtype::sound);
 }

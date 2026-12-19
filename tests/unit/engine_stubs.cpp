@@ -63,12 +63,33 @@ std::optional<std::vector<std::string>> &captured_lines() {
 	return lines;
 }
 
+// how the lines LogRecorded() logs again were logged, kept with the lines: 'E' by ErrorLog(), '!' by WriteLog() as an error,
+// '-' by WriteLog()
+std::string &captured_kinds() {
+	static std::string kinds;
+	return kinds;
+}
+
+void capture_kind(char const Kind) {
+	std::scoped_lock lock{captured_mutex()};
+	if (captured_lines().has_value()) {
+		captured_kinds() += Kind;
+	}
+}
+
 } // namespace
 
 // for the tests: keeps every line logged from now on (true), or stops keeping them and forgets them (false)
 void unit_tests_log_capture(bool const Enabled) {
 	std::scoped_lock lock{captured_mutex()};
 	captured_lines() = Enabled ? std::make_optional<std::vector<std::string>>() : std::nullopt;
+	captured_kinds().clear();
+}
+
+// for the tests: the kinds of the lines of LogRecorded() kept so far (captured_kinds())
+std::string unit_tests_logged_kinds() {
+	std::scoped_lock lock{captured_mutex()};
+	return captured_kinds();
 }
 
 // for the tests: the lines kept so far
@@ -97,11 +118,14 @@ void ErrorLog(const std::string &str, logtype const Type) {
 	WriteLog(str.c_str(), Type, true);
 }
 
+// the log's own overloads, which LogRecorded() calls (utilities/LogRecording.cpp)
 void WriteLog(std::string_view const str, logtype const Type, bool const isError) {
+	capture_kind(isError ? '!' : '-');
 	WriteLog(std::string{str}.c_str(), Type, isError);
 }
 
 void ErrorLog(std::string_view const str, logtype const Type) {
+	capture_kind('E');
 	WriteLog(std::string{str}.c_str(), Type, true);
 }
 

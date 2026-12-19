@@ -71,3 +71,7 @@ private:
 void LogRecorded( std::span<RecordedLog const> Lines );
 // the line goes into the lines this thread records, if it records (RecordLogs()); false when it doesn't, for the log
 bool RecordedLine( std::string_view Text, logtype Type, bool Error, bool ShownAsError );
+// a line of WriteLog(), as an error (ShownAsError) or not, and one of ErrorLog(), into the lines this thread records: the kinds
+// LogRecorded() logs them again as. false when the thread doesn't record, for the log
+bool RecordedWriteLog( std::string_view Text, logtype Type, bool ShownAsError );
+bool RecordedErrorLog( std::string_view Text, logtype Type );

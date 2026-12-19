@@ -50,6 +50,16 @@ void LogRecorded(std::span<RecordedLog const> Lines)
 	}
 }
 
+bool RecordedWriteLog(std::string_view const Text, logtype const Type, bool const ShownAsError)
+{
+	return RecordedLine(Text, Type, false, ShownAsError);
+}
+
+bool RecordedErrorLog(std::string_view const Text, logtype const Type)
+{
+	return RecordedLine(Text, Type, true, false);
+}
+
 std::vector<RecordedLog> *RecordLogs(std::vector<RecordedLog> *Lines)
 {
 	return std::exchange(recorded_lines(), Lines);
