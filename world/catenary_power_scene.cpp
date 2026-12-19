@@ -24,6 +24,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <cstdint>
 #include <format>
+#include <functional>
 
 #include <algorithm>
 #include <array>
@@ -36,13 +37,20 @@ http://mozilla.org/MPL/2.0/.
 
 namespace {
 
+// transparent hasher, so the names can be looked up with any string type without a temporary std::string
+struct name_hash {
+    using is_transparent = void;
+    std::size_t operator()( std::string_view const Text ) const noexcept { return std::hash<std::string_view>{}( Text ); }
+};
+template <typename Type> using name_map = std::unordered_map<std::string, Type, name_hash, std::equal_to<>>;
+
 struct power_state {
     catenary_power::mapping map;
     std::unordered_map<TTraction const *, std::size_t> spans;  // przęsło w obwodzie -> numer przęsła w map
     // tryb uproszczony (użytkownik 2026-11-30): przęsła łańcuchów bez prawdziwego zasilacza (żadna podstacja / kabina nowej sieci ani
     // zasilacz wpisany w scenerię), niepołączone z takimi; mają napięcie nominalne łańcucha (0 - tor bez prądu), odłączniki nic nie robią
     std::unordered_set<TTraction const *> basic;
-    std::unordered_map<std::string, int> sources;              // nazwa zasilacza -> źródło obwodu
+    name_map<int> sources;              // nazwa zasilacza -> źródło obwodu
     std::vector<double> pending;                               // pobór zgłoszony od ostatniego kroku, wg gałęzi
     std::vector<double> pending_b;                             // jego część przypadająca na koniec b gałęzi
     bool dirty { true };
@@ -146,7 +154,7 @@ private:
 // przęsła trybu uproszczonego: łańcuchy połączone ze sobą (odłącznikiem w dowolnym stanie, łącznikiem, zwartym przęsłem naprężenia)
 // są razem; grupa bez prawdziwego zasilacza (także przez odłącznik z kablem odpływu) - uproszczona. Przęsło spoza łańcucha - wg nazwy
 void mark_basic( std::vector<TTraction *> const &Spans, std::vector<catenary_power::span_input> const &Inputs,
-                 std::vector<catenary_power::link_input> const &Links, std::unordered_map<std::string, std::vector<catenary_power::feed_input>> const &Feeds ) {
+                 std::vector<catenary_power::link_input> const &Links, name_map<std::vector<catenary_power::feed_input>> const &Feeds ) {
     State.basic.clear();
     chain_groups groups { static_cast<int>( catenary_chain_size() ) };
     for( auto const &link : Links ) { groups.join( Inputs[ link.a ].chain, Inputs[ link.b ].chain ); }
@@ -169,8 +177,8 @@ void mark_basic( std::vector<TTraction *> const &Spans, std::vector<catenary_pow
 
 // numery przęseł albo ich łańcuchów
 using span_numbers = std::unordered_map<TTraction const *, int>;
-using feed_map = std::unordered_map<std::string, std::vector<catenary_power::feed_input>>;
-using outlet_map = std::unordered_map<std::string, std::pair<std::string, int>>;    // odłącznik -> (podstacja, odpływ)
+using feed_map = name_map<std::vector<catenary_power::feed_input>>;
+using outlet_map = name_map<std::pair<std::string, int>>;    // odłącznik -> (podstacja, odpływ)
 
 // numer przęsła; -1, gdy go nie ma
 int number_of( span_numbers const &Numbers, TTraction const *Span ) {
@@ -222,7 +230,7 @@ catenary_power::span_input span_branch( TTraction const &span, span_numbers cons
 }
 
 // odpływy podstacji z odłącznikami; zasilacze, których używają, dopisane do Used
-outlet_map collect_outlets( std::unordered_map<std::string, bool> &used ) {
+outlet_map collect_outlets( name_map<bool> &used ) {
     outlet_map outletof;
     for( std::size_t index = 0; index < catenary_substation_size(); ++index ) {
         auto const *station { catenary_substation_get( index ) };
@@ -257,7 +265,7 @@ bool scenery_input( std::string const &name, catenary_power::source_input &item 
 
 // zasilacze, do których odwołują się przęsła nowej sieci: podstacje i kabiny nowej sieci (wpis "substation"), a bez nich - stare
 // wpisy "tractionpowersource" (stare scenerie)
-std::vector<catenary_power::source_input> collect_sources( std::unordered_map<std::string, bool> const &Used ) {
+std::vector<catenary_power::source_input> collect_sources( name_map<bool> const &Used ) {
     std::vector<catenary_power::source_input> sources;
     for( auto const &[ name, flag ] : Used ) {
         if( catenary_power::source_input station; substation_input( name, station ) ) {
@@ -355,7 +363,7 @@ void rebuild() {
     inputs.reserve( spans.size() );
     for( auto const *span : spans ) { inputs.push_back( span_branch( *span, index, owners ) ); }
     // Odpływ podstacji wchodzi w sieć przez odłącznik z kablem zasilacza, który wskazuje
-    std::unordered_map<std::string, bool> used;
+    name_map<bool> used;
     for( auto const &input : inputs ) { used.try_emplace( input.power, true ); }
     auto const outletof { collect_outlets( used ) };
     auto sources { collect_sources( used ) };
