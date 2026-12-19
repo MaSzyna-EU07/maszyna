@@ -291,10 +291,10 @@ class editor_tool
 {
   public:
 	virtual ~editor_tool() = default;
-	virtual void update() {}
-	virtual void draw_overlay() const {}
-	virtual void render_options() {}
-	virtual void render_windows() {}
-	virtual void forget(scene::basic_node const *Node) {}
+	virtual void update() { /* nothing by default: a tool overrides it */ }
+	virtual void draw_overlay() const { /* nothing by default: a tool overrides it */ }
+	virtual void render_options() { /* nothing by default: a tool overrides it */ }
+	virtual void render_windows() { /* nothing by default: a tool overrides it */ }
+	virtual void forget(scene::basic_node const *Node) { /* nothing by default: a tool overrides it */ }
 	virtual editor_selftest_result selftest(std::string const &Command, std::istringstream &Words) { return editor_selftest_result::unhandled; }
 };
