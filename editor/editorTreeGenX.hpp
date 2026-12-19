@@ -89,7 +89,28 @@ class survey
   private:
 	void run(std::string Path, std::vector<glm::dvec2> Points);
 	std::vector<glm::dvec2> cells_wanted(std::vector<glm::dvec2> const &Points);
-	void set_status(std::string Text);
+
+	// what a run is doing, kept as numbers: status() makes the text of it on the thread of the window, the only one the
+	// translations are looked up on (their cache has no lock)
+	struct Note
+	{
+		enum class Stage
+		{
+			none,
+			offline,
+			allKnown,
+			reading,
+			noLayers,
+			asking
+		};
+		Stage stage{Stage::none};
+		std::string bdotError; // no layers: what the services said, empty if they answered
+		std::string bdlError;
+		std::size_t asked{0};
+		std::size_t total{0};
+		std::size_t failed{0}; // questions
+	};
+	void set_status(Note Now);
 
 	std::jthread m_thread;
 	std::atomic<bool> m_running{false};
@@ -97,7 +118,7 @@ class survey
 	std::atomic<bool> m_finished{false};
 	std::atomic<double> m_progress{0.0};
 	mutable std::mutex m_mutex;
-	std::string m_status;
+	Note m_note;
 	forest_map m_map;
 };
 

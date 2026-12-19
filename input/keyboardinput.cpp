@@ -264,7 +264,7 @@ void keyboard_input::yield_default( user_command const Command ) {
 void keyboard_input::dump_bindings() const
 {
 	// written beside the file and moved over it, so that a failed write leaves the old bindings in place
-	auto const temporaryFile { bindingsFile + ".tmp" };
+	std::filesystem::path const temporaryFile { bindingsFile + ".tmp" };
 	std::ofstream stream(temporaryFile, std::ios_base::binary | std::ios_base::trunc);
 
 	if (!stream.is_open()) {

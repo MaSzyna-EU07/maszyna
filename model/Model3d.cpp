@@ -15,6 +15,7 @@ Copyright (C) 2001-2004  Marcin Wozniak, Maciej Czapkiewicz and others
 #include "stdafx.h"
 #include "model/Model3d.h"
 #include "model/TreeGenXModels.h"
+#include "model/TextModelsAhead.h"
 #include "world/trees/treepool.h"
 
 #include "utilities/Globals.h"
@@ -30,6 +31,7 @@ Copyright (C) 2001-2004  Marcin Wozniak, Maciej Czapkiewicz and others
 #include "utilities/wholefile.h"
 
 #include <bit>
+#include <span>
 #include <filesystem>
 #include <initializer_list>
 #include <limits>
@@ -46,6 +48,16 @@ thread_local texture_handle const *TSubModel::ReplacableSkinId = nullptr;
 thread_local int TSubModel::iAlpha = 0x30300030; // maska do testowania flag tekstur wymiennych
 thread_local TModel3d *TSubModel::pRoot; // Ra: tymczasowo wskaźnik na model widoczny z submodelu
 thread_local std::string *TSubModel::pasText;
+
+namespace
+{
+// the model this thread parses ahead of the load (ParseAhead()), if it does
+ParsedTextModel *&parsed_ahead()
+{
+	thread_local ParsedTextModel *parsed{nullptr};
+	return parsed;
+}
+} // namespace
 // przykłady dla TSubModel::iAlpha:
 // 0x30300030 - wszystkie bez kanału alfa
 // 0x31310031 - tekstura -1 używana w danym cyklu, pozostałe nie
@@ -74,6 +86,24 @@ void TSubModel::Name_Material(std::string const &Name)
 		m_materialname = Name;
 	}
 };
+
+void TSubModel::FetchMaterial(std::string const &Name)
+{
+	if (auto *const ahead{parsed_ahead()}; ahead != nullptr)
+	{
+		// at the same point of what the parse logs
+		ahead->materials.emplace_back(ahead->logs.size(), this, Name);
+		return;
+	}
+	m_material = GfxRenderer->Fetch_Material(Name);
+	if (m_material > 0)
+	{
+		const IMaterial *mat = GfxRenderer->Material(m_material);
+		// and same thing with selfillum
+		if (mat->GetSelfillum())
+			fLight = *mat->GetSelfillum();
+	}
+}
 
 void TSubModel::Name(std::string const &Name)
 { // ustawienie nazwy submodelu, o ile
@@ -447,7 +477,7 @@ std::pair<int, int> TSubModel::Load(cParser &parser, bool dynamic)
 		if (material == "none")
 		{ // rysowanie podanym kolorem
 			Name_Material("colored");
-			m_material = GfxRenderer->Fetch_Material(m_materialname);
+			FetchMaterial(m_materialname);
 			iFlags |= 0x10; // rysowane w cyklu nieprzezroczystych
 		}
 		else if (material.find("replacableskin") != material.npos)
@@ -478,7 +508,7 @@ std::pair<int, int> TSubModel::Load(cParser &parser, bool dynamic)
 		else
 		{
 			Name_Material(material);
-			m_material = GfxRenderer->Fetch_Material(material);
+			FetchMaterial(material);
 			// renderowanie w cyklu przezroczystych tylko jeśli:
 			// 1. Opacity=0 (przejściowo <1, czy tam <100)
 			iFlags |= Opacity < 0.999f ? 0x20 : 0x10; // 0x20-przezroczysta, 0x10-nieprzezroczysta
@@ -486,20 +516,12 @@ std::pair<int, int> TSubModel::Load(cParser &parser, bool dynamic)
 	}
 	else if (eType == TP_STARS)
 	{
-		m_material = GfxRenderer->Fetch_Material("stars");
+		FetchMaterial("stars");
 		iFlags |= 0x10;
 	}
 	else
 	{
 		iFlags |= 0x10;
-	}
-
-	if (m_material > 0)
-	{
-		const IMaterial *mat = GfxRenderer->Material(m_material);
-		// and same thing with selfillum
-		if (mat->GetSelfillum())
-			fLight = *mat->GetSelfillum();
 	}
 
 	// visibility range
@@ -1935,6 +1957,13 @@ float nearest_level_end(TSubModel const *Root)
 	}
 	return result;
 }
+
+// the binary file read: true if the model is taken from it, false if the text one is to be read in its place
+bool binary_or_nothing_else(TModel3d &Model, std::string const &BinaryFile, std::string const &TextFile, bool const Dynamic)
+{
+	Model.LoadFromBinFile(BinaryFile, Dynamic);
+	return (Model.GetSMRoot() != nullptr) || TextFile.empty();
+}
 } // namespace
 
 bool TModel3d::LoadFromFile(std::string const &FileName, bool dynamic)
@@ -1972,9 +2001,8 @@ bool TModel3d::LoadFromFile(std::string const &FileName, bool dynamic)
 		Init();
 		assign_lod_ranges(Root, name);
 	}
-	else if (false == binaryfile.empty())
+	else if (false == binaryfile.empty() && binary_or_nothing_else(*this, binaryfile, textfile, dynamic))
 	{
-		LoadFromBinFile(binaryfile, dynamic);
 		asBinary = "";
 		Init();
 		assign_lod_ranges(Root, name);
@@ -2413,12 +2441,19 @@ void TModel3d::deserialize(std::istream &s, size_t size, bool dynamic)
 	bool hastangents{false};
 	bool hasuserdata{false};
 
-	while (s.tellg() < end)
+	// a read past the end of the file (one cut short) fails the stream, and its position can't be told any more
+	while (s && s.tellg() < end)
 	{
 		uint32_t type = sn_utils::ld_uint32(s);
-		uint32_t size = sn_utils::ld_uint32(s) - 8;
+		auto const chunksize{sn_utils::ld_uint32(s)};
+		if (chunksize < 8)
+			throw std::runtime_error("e3d: a chunk shorter than its header");
+		uint32_t size = chunksize - 8;
 		size_t pos = s.tellg();
 		std::streampos end = pos + (std::streampos)size;
+		if ((memory != nullptr) && (size > memory->available()) && ((type & 0x00FFFFFF) == MAKE_ID4('S', 'U', 'B', 0) || (type & 0x00FFFFFF) == MAKE_ID4('T', 'R', 'A', 0)))
+			// what these hold is made for the size they declare: none past the end of the file
+			throw std::runtime_error("e3d: a chunk of submodels or transforms past the end of the file");
 
 		if ((type & 0x00FFFFFF) == MAKE_ID4('S', 'U', 'B', 0)) // submodels
 		{
@@ -2489,6 +2524,9 @@ void TModel3d::deserialize(std::istream &s, size_t size, bool dynamic)
 				s.seekg(pos + submodeloffset.first * vertex_size * sizeof(float)); // Ensure that we start reading from the correct offset even if geometry is not encoded contiguously
 				auto &submodel{Root[submodeloffset.second]};
 				auto const &submodelgeometry{submodel.m_geometry};
+				if ((vertex_size > 0) && (static_cast<std::uint64_t>(std::max(submodelgeometry.vertex_offset, 0)) + submodelgeometry.vertex_count > size / (vertex_size * sizeof(float))))
+					// the vertices are made before they're read: as many as the chunk can hold at most
+					throw std::runtime_error("e3d: vertices of a sub-model past the end of their chunk");
 				submodel.Vertices.resize(submodelgeometry.vertex_count);
 				if (hasuserdata)
 					submodel.Userdata.resize(submodelgeometry.vertex_count);
@@ -2632,6 +2670,8 @@ void TModel3d::deserialize(std::istream &s, size_t size, bool dynamic)
 				s.seekg(pos + submodeloffset.first * indexsize);
 				auto &submodel{Root[submodeloffset.second]};
 				auto const &submodelgeometry{submodel.m_geometry};
+				if ((indexsize > 0) && (static_cast<std::uint64_t>(std::max(submodelgeometry.index_offset, 0)) + submodelgeometry.index_count > size / indexsize))
+					throw std::runtime_error("e3d: indices of a sub-model past the end of their chunk");
 				submodel.Indices.resize(submodelgeometry.index_count);
 				m_indexcount += submodelgeometry.index_count;
 				if (memory != nullptr)
@@ -2733,7 +2773,7 @@ void TModel3d::deserialize(std::istream &s, size_t size, bool dynamic)
 		{
 			if (Textures.size())
 				throw std::runtime_error("e3d: duplicated TEX chunk");
-			while (s.tellg() < end)
+			while (s && s.tellg() < end)
 			{
 				std::string str = sn_utils::d_str(s);
 				std::replace(str.begin(), str.end(), '\\', '/');
@@ -2744,13 +2784,15 @@ void TModel3d::deserialize(std::istream &s, size_t size, bool dynamic)
 		{
 			if (Names.size())
 				throw std::runtime_error("e3d: duplicated NAM chunk");
-			while (s.tellg() < end)
+			while (s && s.tellg() < end)
 				Names.push_back(sn_utils::d_str(s));
 		}
 
 		s.seekg(end);
 	}
 
+	if (!s)
+		throw std::runtime_error("e3d: the file ends before its data");
 	if (!Root)
 		throw std::runtime_error("e3d: no submodels");
 
@@ -2762,7 +2804,7 @@ void TModel3d::finish_binary(bool const dynamic, bool const hastangents)
 {
 	for (size_t i = 0; (int)i < iSubModelsCount; ++i)
 	{
-		Root[i].BinInit(Root, Matrices.data(), &Textures, &Names, dynamic);
+		Root[i].BinInit(Root, iSubModelsCount, Matrices.data(), Matrices.size(), &Textures, &Names, dynamic);
 
 		if (Root[i].ChildGet())
 			Root[i].ChildGet()->Parent = &Root[i];
@@ -2815,15 +2857,15 @@ void TModel3d::finish_binary(bool const dynamic, bool const hastangents)
 	}
 }
 
-void TSubModel::BinInit(TSubModel *s, float4x4 *m, std::vector<std::string> *t, std::vector<std::string> *n, bool dynamic)
+void TSubModel::BinInit(TSubModel *s, int const Count, float4x4 *m, std::size_t const MatrixCount, std::vector<std::string> *t, std::vector<std::string> *n, bool dynamic)
 { // ustawienie wskaźników w submodelu
 	// m7todo: brzydko
 	iVisible = 1; // tymczasowo używane
-	Child = iChild > 0 ? s + iChild : nullptr; // zerowy nie może być potomnym
-	Next = iNext > 0 ? s + iNext : nullptr; // zerowy nie może być następnym
-	fMatrix = iMatrix >= 0 && m ? m + iMatrix : nullptr;
+	Child = (iChild > 0) && (iChild < Count) ? s + iChild : nullptr; // zerowy nie może być potomnym
+	Next = (iNext > 0) && (iNext < Count) ? s + iNext : nullptr; // zerowy nie może być następnym
+	fMatrix = (iMatrix >= 0) && (static_cast<std::size_t>(iMatrix) < MatrixCount) && m ? m + iMatrix : nullptr;
 
-	if (n->size() && iName >= 0)
+	if ((iName >= 0) && (static_cast<std::size_t>(iName) < n->size()))
 	{
 		pName = n->at(iName);
 		if (!pName.empty())
@@ -2985,6 +3027,28 @@ void TModel3d::LoadFromBinFile(std::string const &FileName, bool dynamic)
 { // wczytanie modelu z pliku binarnego
 	WriteLog("Loading binary format 3d model data from \"" + FileName + "\"...", logtype::model);
 
+	// a file damaged or cut short is told as a bad model and leaves none: the text model is read in its place, if there is one
+	auto const read = [this, &FileName, dynamic](std::istream &File, std::string_view Finished) {
+		uint32_t const type = sn_utils::ld_uint32(File);
+		uint32_t const size = sn_utils::ld_uint32(File) - 8;
+		if (type != MAKE_ID4('E', '3', 'D', '0'))
+		{
+			ErrorLog("Bad model: unknown main chunk in file \"" + FileName + "\"", logtype::model);
+			return;
+		}
+		try
+		{
+			deserialize(File, size, dynamic);
+			WriteLog(std::string{Finished} + " \"" + FileName + "\"", logtype::model);
+		}
+		catch (std::exception const &fault)
+		{
+			// besides the checks of deserialize(): sizes a file declares that pass them yet can't be made (bad_alloc, length_error)
+			ErrorLog("Bad model: file \"" + FileName + "\" can't be read (" + fault.what() + ")", logtype::model);
+			dropBinary();
+		}
+	};
+
 	if (Global.test.skip_assets() && (g_model_layout_only_request || (false == dynamic && false == starts_with_folder(FileName, "dynamic/"))))
 	{
 		// a test run without the assets (test.noassets) takes of a model of the scenery what the simulation goes by: the
@@ -2999,17 +3063,7 @@ void TModel3d::LoadFromBinFile(std::string const &FileName, bool dynamic)
 			ErrorLog("Bad model: can't open file \"" + FileName + "\"", logtype::model);
 			return;
 		}
-		uint32_t const type = sn_utils::ld_uint32(file);
-		uint32_t const size = sn_utils::ld_uint32(file) - 8;
-		if (type == MAKE_ID4('E', '3', 'D', '0'))
-		{
-			deserialize(file, size, dynamic);
-			WriteLog("Finished loading the layout of 3d model \"" + FileName + "\"", logtype::model);
-		}
-		else
-		{
-			ErrorLog("Bad model: unknown main chunk in file \"" + FileName + "\"", logtype::model);
-		}
+		read(file, "Finished loading the layout of 3d model");
 		return;
 	}
 
@@ -3017,22 +3071,24 @@ void TModel3d::LoadFromBinFile(std::string const &FileName, bool dynamic)
 	auto const filedata{read_whole_file(FileName)};
 	e3d_memorybuffer buffer(filedata.data.get(), filedata.data.get() + filedata.size);
 	std::istream file(&buffer);
-
-	uint32_t type = sn_utils::ld_uint32(file);
-	uint32_t size = sn_utils::ld_uint32(file) - 8;
-
-	if (type == MAKE_ID4('E', '3', 'D', '0'))
-	{
-		deserialize(file, size, dynamic);
-
-		WriteLog("Finished loading 3d model data from \"" + FileName + "\"", logtype::model);
-	}
-	else
-	{
-		// throw std::runtime_error("e3d: unknown main chunk");
-		ErrorLog("Bad model: unknown main chunk in file \"" + FileName + "\"", logtype::model);
-	}
+	read(file, "Finished loading 3d model data from");
 };
+
+// what a binary file read part way left: the submodels read before the fault, their transforms and names
+void TModel3d::dropBinary()
+{
+	// their flags are still as the file has them, and their indices share the place of the pointers: none of them owns anything
+	for (auto i = 0; i < iSubModelsCount; ++i)
+		Root[i].iFlags &= ~0x0200;
+	delete[] Root;
+	Root = nullptr;
+	iSubModelsCount = 0;
+	Matrices.clear();
+	Textures.clear();
+	Names.clear();
+	m_vertexcount = 0;
+	m_indexcount = 0;
+}
 
 TSubModel *TModel3d::AppendChildFromGeometry(const std::string &name, const std::string &parent, const gfx::vertex_array &vertices, const gfx::index_array &indices)
 {
@@ -3067,7 +3123,94 @@ void TModel3d::LoadFromTextFile(std::string const &FileName, bool dynamic)
 { // wczytanie submodelu z pliku tekstowego
 	WriteLog("Loading text format 3d model data from \"" + FileName + "\"...", logtype::model);
 	iFlags |= 0x0200; // wczytano z pliku tekstowego (właścicielami tablic są submodle)
-	cParser parser(FileName, cParser::buffer_FILE); // Ra: tu powinno być "models/"...
+	if (auto parsed{text_models_ahead::Take(FileName, dynamic)}; parsed != nullptr)
+	{
+		Adopt(*parsed);
+	}
+	else
+	{
+		cParser parser(FileName, cParser::buffer_FILE); // Ra: tu powinno być "models/"...
+		ParseText(parser, dynamic);
+	}
+	// Ra: od wersji 334 przechylany jest cały model, a nie tylko pierwszy submodel
+	// ale bujanie kabiny nadal używa bananów :( od 393 przywrócone, ale z dodatkowym warunkiem
+	if (Global.iConvertModels & 4)
+	{ // automatyczne banany czasem psuły przechylanie kabin...
+		if (dynamic && Root)
+		{
+			if (Root->NextGet()) // jeśli ma jakiekolwiek kolejne
+			{ // dynamic musi mieć "banana", bo tylko pierwszy obiekt jest animowany, a następne nie
+				auto *const banana{new TSubModel()}; // utworzenie pustego
+				banana->ChildAdd(Root);
+				Root = banana;
+				++iSubModelsCount;
+			}
+			Root->WillBeAnimated(); // bo z tym jest dużo problemów
+		}
+	}
+}
+
+std::unique_ptr<ParsedTextModel> TModel3d::ParseAhead(std::string const &File, bool const Dynamic)
+{
+	auto parsed{std::make_unique<ParsedTextModel>()};
+	parsed->model = std::make_unique<TModel3d>();
+	parsed->model->iFlags |= 0x0200;
+	RecordLogs(&parsed->logs);
+	parsed_ahead() = parsed.get();
+	cParser::ReadAhead(true);
+	auto failed{false};
+	try
+	{
+		cParser parser(File, cParser::buffer_FILE);
+		parsed->model->ParseText(parser, Dynamic);
+	}
+	catch (std::exception const &)
+	{
+		failed = true;
+	}
+	cParser::ReadAhead(false);
+	parsed_ahead() = nullptr;
+	RecordLogs(nullptr);
+	if (failed)
+		parsed.reset();
+	return parsed;
+}
+
+void TModel3d::Adopt(ParsedTextModel &Parsed)
+{
+	std::span<RecordedLog const> const logs{Parsed.logs};
+	std::size_t logged{0};
+	for (auto const &material : Parsed.materials)
+	{
+		LogRecorded(logs.subspan(logged, material.logged - logged));
+		logged = material.logged;
+		material.submodel->FetchMaterial(material.name);
+	}
+	LogRecorded(logs.subspan(logged));
+	auto &model{*Parsed.model};
+	std::swap(Root, model.Root);
+	iSubModelsCount += model.iSubModelsCount;
+	m_indexcount += model.m_indexcount;
+	m_vertexcount += model.m_vertexcount;
+	m_lodboundsfound = false;
+	state_changed();
+}
+
+std::string TModel3d::TextFileParsed(std::string const &Name)
+{
+	auto const textfile{FileCased(Name + ".t3d")};
+	if (textfile.empty() || Global.priorityLoadText3D)
+		return textfile;
+	auto const binaryfile{FileCased(Name + ".e3d")};
+	if (false == binaryfile.empty())
+		return {};
+	if (auto const eu07mfile{Global.modelformat_eu07m ? FileCased(Name + ".ng3d") : std::string{}}; (false == eu07mfile.empty()) && eu07m_up_to_date(eu07mfile, {binaryfile, textfile}))
+		return {};
+	return textfile;
+}
+
+void TModel3d::ParseText(cParser &parser, bool const dynamic)
+{
 	TSubModel *SubModel;
 	std::string token = parser.getToken<std::string>();
 	while (token != "" || parser.eof())
@@ -3094,22 +3237,6 @@ void TModel3d::LoadFromTextFile(std::string const &FileName, bool dynamic)
 
 		parser.getTokens();
 		parser >> token;
-	}
-	// Ra: od wersji 334 przechylany jest cały model, a nie tylko pierwszy submodel
-	// ale bujanie kabiny nadal używa bananów :( od 393 przywrócone, ale z dodatkowym warunkiem
-	if (Global.iConvertModels & 4)
-	{ // automatyczne banany czasem psuły przechylanie kabin...
-		if (dynamic && Root)
-		{
-			if (Root->NextGet()) // jeśli ma jakiekolwiek kolejne
-			{ // dynamic musi mieć "banana", bo tylko pierwszy obiekt jest animowany, a następne nie
-				SubModel = new TSubModel(); // utworzenie pustego
-				SubModel->ChildAdd(Root);
-				Root = SubModel;
-				++iSubModelsCount;
-			}
-			Root->WillBeAnimated(); // bo z tym jest dużo problemów
-		}
 	}
 }
 
@@ -3288,10 +3415,10 @@ void TModel3d::pin_geometry()
 namespace
 {
 
-// the binary copy of a model the game made itself (a tree of TreeGenX), which nothing else can make again: written under another
-// name and given its own once the whole of it is there. a copy cut short (the disk full, the game stopped on the way) is so
-// never taken for the model: the text model stays to be read, and the copy is made again the next time
-void save_whole(TModel3d &Model, std::string const &FileName)
+// the binary copy of a text model: written under another name and given its own once the whole of it is there. a copy cut short
+// (the disk full, the game stopped on the way) is so never taken for the model, which is read from the .e3d first: the text model
+// stays to be read, and the copy is made again the next time. false if it couldn't be written
+bool save_whole(TModel3d &Model, std::string const &FileName)
 {
 	auto const part{FileName + ".part"};
 	std::error_code error;
@@ -3300,11 +3427,18 @@ void save_whole(TModel3d &Model, std::string const &FileName)
 		std::filesystem::rename(part, FileName, error);
 		if (!error)
 		{
-			return;
+			return true;
 		}
 	}
 	std::filesystem::remove(part, error);
-	ErrorLog("Bad file: the binary copy \"" + FileName + "\" couldn't be written, the text model stays in use", logtype::file);
+	return false;
+}
+
+// the binary copy of a model the game made itself (a tree of TreeGenX), which nothing else can make again
+void save_tree(TModel3d &Model, std::string const &FileName)
+{
+	if (false == save_whole(Model, FileName))
+		ErrorLog("Bad file: the binary copy \"" + FileName + "\" couldn't be written, the text model stays in use", logtype::file);
 }
 
 } // namespace
@@ -3353,7 +3487,7 @@ void TModel3d::Init()
 		// of the trees on its own, their copy neither (convertmodels still makes it, as of any text model)
 		if (auto const made_tree{Global.treegenx_generate && treegenx::is_tree(m_filename)}; made_tree && false == asBinary.empty())
 		{
-			save_whole(*this, asBinary);
+			save_tree(*this, asBinary);
 			asBinary = "";
 		}
 		else if (Global.iConvertModels & 1 && false == asBinary.empty())
@@ -3362,11 +3496,12 @@ void TModel3d::Init()
 			// and the text model deleted
 			if (treegenx::is_tree(m_filename))
 			{
-				save_whole(*this, asBinary);
+				save_tree(*this, asBinary);
 			}
 			else
 			{
-				SaveToBinFile(asBinary);
+				// a copy that can't be written (a folder of the game the player can't write to) is passed over, as it always was
+				save_whole(*this, asBinary);
 			}
 			asBinary = ""; // zablokowanie powtórnego zapisu
 		}

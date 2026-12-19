@@ -395,7 +395,7 @@ bool write_cache(std::string const &Path, county_cache const &Cache)
 {
 	std::error_code error;
 	std::filesystem::create_directories(std::filesystem::path{Path}.parent_path(), error);
-	auto const temporary{Path + ".tmp"};
+	std::filesystem::path const temporary{Path + ".tmp"};
 	{
 		std::ofstream out{temporary, std::ios::binary | std::ios::trunc};
 		if (false == out.good())
@@ -545,7 +545,14 @@ std::string harvest::status() const
 	case stoppedKept:
 		return STR_C("Stopped; what came is kept");
 	case done:
-		return format(STR_C("Done: %zu counties under the area, %zu read now"), note.counties, note.total);
+	{
+		auto text{format(STR_C("Done: %zu counties under the area, %zu read now"), note.counties, note.total)};
+		// what failed is read again by the next run; the log has the reasons
+		if (note.failed > 0 || note.unfinished > 0)
+			text += format(STR_C(". Not all came: %zu points not asked for their county, %zu counties not read to the end; read the trees of the area again for them"),
+			               note.failed, note.unfinished);
+		return text;
+	}
 	default:
 		return {};
 	}
@@ -575,6 +582,7 @@ struct harvest::job
 	std::map<std::string, std::set<std::string, std::less<>>, std::less<>> wanted;
 	std::map<std::string, county_cache, std::less<>> caches;
 	std::size_t failed{0}; // points not asked for their county
+	std::size_t unfinished{0}; // packages not read to the end
 	std::uint64_t total{0}; // bytes of the packages to be read
 	std::size_t todo{0}; // packages to be read
 	std::uint64_t before{0}; // bytes of the packages read so far
@@ -611,6 +619,7 @@ struct package
 	std::size_t passed{0};
 	std::size_t added{0};
 	bool all_come{false};
+	std::size_t damaged{0}; // sheets which couldn't be unpacked: the package is read again for them
 
 	// the trees of a sheet of the package, unless it's been read before
 	void take(zip_entry const &Entry)
@@ -619,8 +628,13 @@ struct package
 			return;
 		++passed;
 		auto const sheet{sheet_of_file(Entry.name)};
-		if (cache.sheets.contains(sheet) || false == read(Entry))
+		if (cache.sheets.contains(sheet))
 			return;
+		if (false == read(Entry))
+		{
+			++damaged;
+			return;
+		}
 		cache.sheets.insert(sheet);
 		sheets.erase(sheet);
 		if (false == whole && sheets.empty())
@@ -652,6 +666,18 @@ struct package
 
 } // namespace
 
+bool zip_trees(std::uint8_t const *Data, std::size_t const Size, county_cache &Cache, std::string &Error)
+{
+	std::set<std::string, std::less<>> wanted;
+	package reading{Cache, wanted, true};
+	zip_stream zip{[&reading](zip_entry const &Entry) { reading.take(Entry); }};
+	auto const read{zip.feed(Data, Size)};
+	Error = zip.error();
+	if (read && reading.damaged > 0)
+		Error = std::format("{} sheets can't be unpacked", reading.damaged);
+	return read && reading.damaged == 0;
+}
+
 void harvest::run(std::string Folder, std::vector<probe> Probes, bool const Whole)
 {
 	job work;
@@ -681,7 +707,7 @@ void harvest::run(std::string Folder, std::vector<probe> Probes, bool const Whol
 		return;
 	}
 	m_finished = true;
-	set_status({.stage = Note::Stage::done, .total = work.todo, .counties = work.found.size()});
+	set_status({.stage = Note::Stage::done, .total = work.todo, .counties = work.found.size(), .failed = work.failed, .unfinished = work.unfinished});
 }
 
 // the county under a point asked of the WMS; false if the service gave no answer, so the point is asked again next time
@@ -811,10 +837,19 @@ void harvest::read_package(job &Job, county const &County)
 	    },
 	    length, error, Job.stopped)};
 	Job.before += County.size;
-	if (ok)
+	if (ok && reading.damaged == 0)
 		cache.complete = true;
+	else if (ok)
+	{
+		// the county isn't marked complete: the next run asks for the package again
+		++Job.unfinished;
+		WriteLog(std::format("ZIELSKO: county {} read to the end, but {} sheets of it can't be unpacked", teryt, reading.damaged));
+	}
 	else if (false == reading.all_come)
+	{
+		++Job.unfinished;
 		WriteLog("ZIELSKO: county " + teryt + " not read to the end: " + (zip.error().empty() ? error : zip.error()));
+	}
 	if (cache.complete && cache.band)
 		cache.band = false;
 	// what's come is kept, also when stopped

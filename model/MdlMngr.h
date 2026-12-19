@@ -32,6 +32,8 @@ public:
         memory_count submodels;
     };
     static memory_data memory();
+    // checks whether specified file exists. returns name of the located file, or empty string.
+    static std::string find_on_disk( std::string const &Name );
 
 private:
 // types:
@@ -43,8 +45,6 @@ private:
 // methods:
 	static TModel3d *LoadModel(std::string const &Name, const std::string &virtualName, bool const Dynamic, bool const Streamable );
     static std::pair<bool, TModel3d *> find_in_databank( std::string const &Name );
-    // checks whether specified file exists. returns name of the located file, or empty string.
-    static std::string find_on_disk( std::string const &Name );
 
 };
 

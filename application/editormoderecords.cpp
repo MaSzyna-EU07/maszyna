@@ -353,10 +353,12 @@ std::optional<editor_mode::double_switch> editor_mode::double_of(TTrack const &T
 	return std::nullopt;
 }
 
-std::optional<editor_mode::slip_set> editor_mode::slip_of(TTrack const &Track) const
+namespace
 {
-	if (Track.m_editorremoved)
-		return std::nullopt;
+
+// the record of the slip the track belongs to: of its switch, or of a switch of the slip the track between them is joined to
+std::optional<switch_store::record> slip_record_of(TTrack const &Track)
+{
 	auto const record_of = [](TTrack const &Each) -> std::optional<switch_store::record> {
 		if (Each.eType != tt_Switch || Each.m_editorremoved)
 			return std::nullopt;
@@ -370,6 +372,86 @@ std::optional<editor_mode::slip_set> editor_mode::slip_of(TTrack const &Track) c
 			for (auto const &[other, point] : editor_track::connected_points(Track, Track.m_paths.front().points[index]))
 				if (false == known.has_value())
 					known = record_of(*other);
+	return known;
+}
+
+// the switches of the slip and the tracks joined to them inside it: the joints of its tracks near the crossing are inside the slip
+std::vector<TTrack *> slip_parts_of(std::vector<TTrack *> const &Switches, glm::dvec2 const &Crossing, double const Inside)
+{
+	auto parts{Switches};
+	for (std::size_t i = 0; i < parts.size(); ++i)
+		for (auto const &path : parts[i]->m_paths)
+			for (auto const index : {segment_data::point::start, segment_data::point::end})
+			{
+				auto const &position{path.points[index]};
+				if (glm::distance(plan_of(position), Crossing) > Inside)
+					continue;
+				for (auto const &[other, point] : editor_track::connected_points(*parts[i], position))
+					if (false == other->m_editorremoved && std::find(parts.begin(), parts.end(), other) == parts.end())
+						parts.push_back(other);
+			}
+	return parts;
+}
+
+// the end of the path far from the crossing and not taken yet, with the way into the slip there; false when it has no direction
+bool slip_end_added(segment_data const &Path, bool const AtEnd, glm::dvec2 const &Crossing, double const Inside, std::vector<std::pair<glm::dvec3, glm::dvec2>> &Ends)
+{
+	auto const &position{Path.points[AtEnd ? segment_data::point::end : segment_data::point::start]};
+	if (glm::distance(plan_of(position), Crossing) <= Inside ||
+	    std::ranges::any_of(Ends, [&](auto const &End) { return glm::distance(End.first, position) < geometry::same_point; }))
+		return true;
+	auto const &control{Path.points[AtEnd ? segment_data::point::control2 : segment_data::point::control1]};
+	auto const into{plan_of(control != glm::dvec3{} ? control : Path.points[AtEnd ? segment_data::point::start : segment_data::point::end] - position)};
+	if (glm::length(into) < 1e-9)
+		return false;
+	Ends.emplace_back(position, glm::normalize(into));
+	return true;
+}
+
+// the ends of the slip, each with the way into the slip there; false when one of them has no direction
+bool slip_ends_of(std::vector<TTrack *> const &Parts, glm::dvec2 const &Crossing, double const Inside, std::vector<std::pair<glm::dvec3, glm::dvec2>> &Ends)
+{
+	for (auto const *part : Parts)
+		for (auto const &path : part->m_paths)
+			for (auto const atend : {false, true})
+				if (false == slip_end_added(path, atend, Crossing, Inside, Ends))
+					return false;
+	return true;
+}
+
+// the four ends in the order A where the first switch starts, B on along its first track, C the other one, D where the last switch starts;
+// false when A and D are the same end
+bool slip_order_of(std::vector<std::pair<glm::dvec3, glm::dvec2>> const &Ends, glm::dvec2 const &A, glm::dvec2 const &D, glm::dvec2 const &Along, glm::dvec2 const &Crossing, std::array<std::size_t, 4> &Order)
+{
+	auto const at = [&](glm::dvec2 const &Point) {
+		return static_cast<std::size_t>(std::ranges::min_element(Ends, [&](auto const &One, auto const &Other) { return glm::distance(plan_of(One.first), Point) < glm::distance(plan_of(Other.first), Point); }) -
+		                                Ends.begin());
+	};
+	auto const ia{at(A)};
+	auto const id{at(D)};
+	if (ia == id)
+		return false;
+	std::vector<std::size_t> others;
+	for (std::size_t i = 0; i < 4; ++i)
+		if (i != ia && i != id)
+			others.push_back(i);
+	if (others.size() != 2)
+		return false;
+	// of the other two the one farther on along the first track
+	auto const ahead = [&](std::size_t const Index) { return glm::dot(plan_of(Ends[Index].first) - Crossing, Along); };
+	auto const ib{ahead(others[0]) >= ahead(others[1]) ? others[0] : others[1]};
+	auto const ic{ib == others[0] ? others[1] : others[0]};
+	Order = {ia, ib, ic, id};
+	return true;
+}
+
+} // namespace
+
+std::optional<editor_mode::slip_set> editor_mode::slip_of(TTrack const &Track) const
+{
+	if (Track.m_editorremoved)
+		return std::nullopt;
+	auto const known{slip_record_of(Track)};
 	if (false == known.has_value())
 		return std::nullopt;
 	slip_set slip;
@@ -396,56 +478,15 @@ std::optional<editor_mode::slip_set> editor_mode::slip_of(TTrack const &Track) c
 		return std::nullopt;
 	auto const crossing{a + da * alongfirst};
 	auto const inside{0.5 * glm::distance(a, crossing)};
-	slip.parts = slip.switches;
-	for (std::size_t i = 0; i < slip.parts.size(); ++i)
-		for (auto const &path : slip.parts[i]->m_paths)
-			for (auto const index : {segment_data::point::start, segment_data::point::end})
-			{
-				auto const &position{path.points[index]};
-				if (glm::distance(plan_of(position), crossing) > inside)
-					continue;
-				for (auto const &[other, point] : editor_track::connected_points(*slip.parts[i], position))
-					if (false == other->m_editorremoved && std::find(slip.parts.begin(), slip.parts.end(), other) == slip.parts.end())
-						slip.parts.push_back(other);
-			}
+	slip.parts = slip_parts_of(slip.switches, crossing, inside);
 	// its ends, each with the way into the slip there
 	std::vector<std::pair<glm::dvec3, glm::dvec2>> ends;
-	for (auto const *part : slip.parts)
-		for (auto const &path : part->m_paths)
-			for (auto const atend : {false, true})
-			{
-				auto const &position{path.points[atend ? segment_data::point::end : segment_data::point::start]};
-				if (glm::distance(plan_of(position), crossing) <= inside ||
-				    std::ranges::any_of(ends, [&](auto const &End) { return glm::distance(End.first, position) < geometry::same_point; }))
-					continue;
-				auto const &control{path.points[atend ? segment_data::point::control2 : segment_data::point::control1]};
-				auto const into{plan_of(control != glm::dvec3{} ? control : path.points[atend ? segment_data::point::start : segment_data::point::end] - position)};
-				if (glm::length(into) < 1e-9)
-					return std::nullopt;
-				ends.emplace_back(position, glm::normalize(into));
-			}
-	if (ends.size() != 4)
+	if (false == slip_ends_of(slip.parts, crossing, inside, ends) || ends.size() != 4)
 		return std::nullopt;
 	// A where its first switch starts, B on along its first track, D where its last switch starts, C the other one
-	auto const at = [&](glm::dvec2 const &Point) {
-		return static_cast<std::size_t>(std::ranges::min_element(ends, [&](auto const &One, auto const &Other) { return glm::distance(plan_of(One.first), Point) < glm::distance(plan_of(Other.first), Point); }) -
-		                                ends.begin());
-	};
-	auto const ia{at(a)};
-	auto const id{at(d)};
-	if (ia == id)
+	std::array<std::size_t, 4> order{};
+	if (false == slip_order_of(ends, a, d, da, crossing, order))
 		return std::nullopt;
-	std::vector<std::size_t> others;
-	for (std::size_t i = 0; i < 4; ++i)
-		if (i != ia && i != id)
-			others.push_back(i);
-	if (others.size() != 2)
-		return std::nullopt;
-	// of the other two the one farther on along the first track
-	auto const ahead = [&](std::size_t const Index) { return glm::dot(plan_of(ends[Index].first) - crossing, da); };
-	auto const ib{ahead(others[0]) >= ahead(others[1]) ? others[0] : others[1]};
-	auto const ic{ib == others[0] ? others[1] : others[0]};
-	std::array const order{ia, ib, ic, id};
 	for (std::size_t i = 0; i < 4; ++i)
 	{
 		slip.ends[i] = ends[order[i]].first;

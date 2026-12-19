@@ -78,6 +78,9 @@ std::uint64_t metre_of(double East, double North);
 // the names of the entries of a zip which have come whole in the bytes given, read the way a package is as it streams in; false
 // with the reason once it can't be read on (zip64, sizes kept after the data, an entry over the limits)
 bool zip_names(std::uint8_t const *Data, std::size_t Size, std::vector<std::string> &Names, std::string &Error);
+// the trees of the sheets of a zip which have come whole, stored or deflated, added to Cache as the reading of a package adds them;
+// false with the reason once it can't be read on
+bool zip_trees(std::uint8_t const *Data, std::size_t Size, county_cache &Cache, std::string &Error);
 
 // the file of a county
 bool write_cache(std::string const &Path, county_cache const &Cache);
@@ -140,6 +143,8 @@ class harvest
 		double sizeMb{0.0};
 		std::size_t sheets{0}; // passed
 		std::size_t trees{0}; // read whole: the trees; else the sheets wanted still to come
+		std::size_t failed{0}; // done: points not asked for their county
+		std::size_t unfinished{0}; // done: counties not read to the end
 	};
 	void set_status(Note const &Now);
 

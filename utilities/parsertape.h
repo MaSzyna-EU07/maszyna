@@ -169,6 +169,12 @@ public:
 private:
 	// decodes the next entry that isn't internal
 	void decode();
+	// the file entry just begun: true when decoding is over with it
+	bool decode_file_entry();
+	// the include entry just begun, read into the next include
+	void decode_include();
+	// the entry of the kind just begun, as the next one
+	void decode_entry(std::uint8_t Kind);
 
 	std::string_view m_bytes;
 	std::size_t m_position{0};
