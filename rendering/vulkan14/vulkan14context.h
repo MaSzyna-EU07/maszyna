@@ -775,7 +775,7 @@ struct vulkan14_renderer::context
 		bool skipped{false};
 	};
 	// the render thread and the job it's given
-	std::thread render_thread;
+	std::jthread render_thread;
 	std::mutex render_mutex;
 	std::condition_variable render_wake;
 	std::condition_variable render_idle;
