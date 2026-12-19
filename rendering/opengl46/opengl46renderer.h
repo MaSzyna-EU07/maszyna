@@ -291,7 +291,8 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
             custom,
             vr_left,
             vr_right
-        } proj_type;
+        };
+        vp_type proj_type;
 		viewport_proj_config projection;
 
         // main msaa render target for pipeline mode
@@ -633,7 +634,8 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
     struct simulation_state {
         std::string weather;
         std::string season;
-    } m_simulationstate;
+    };
+    simulation_state m_simulationstate;
 
 	glm::vec4 m_baseambient{0.0f, 0.0f, 0.0f, 1.0f};
 	glm::vec4 m_shadowcolor{colors::shadow};
@@ -1066,7 +1068,8 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 		std::unique_ptr<gl::framebuffer> hdr_fb;
 		std::unique_ptr<opengl_texture> ldr_tex;
 		std::unique_ptr<gl::framebuffer> ldr_fb;
-	} m_preview;
+	};
+	preview_targets m_preview;
 
     static bool renderer_register;
 
@@ -1080,7 +1083,8 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 		std::uint64_t Create_Image(std::uint8_t const *Rgba, int const Width, int const Height, image_options const &Options) override;
 		std::uint64_t Update_Image(std::uint64_t const Image, std::uint8_t const *Rgba, int const Width, int const Height, image_options const &Options) override;
 		void Release_Image(std::uint64_t const Image) override;
-	} m_imgui_renderer;
+	};
+	opengl46_imgui_renderer m_imgui_renderer;
 
   imgui_renderer* GetImguiRenderer() override {
 	  return &m_imgui_renderer;

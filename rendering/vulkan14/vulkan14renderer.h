@@ -205,7 +205,8 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 		{
 			normal,
 			custom
-		} proj_type{normal};
+		};
+		vp_type proj_type{normal};
 		viewport_proj_config projection{};
 	};
 	// the sun of the frame, with the factor of the place drawn (tunnels)
@@ -417,7 +418,8 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 		float squaredistance{0.f};
 		TModel3d *root{nullptr};
 		std::string *text{nullptr};
-	} m_forksubmodels;
+	};
+	submodel_state m_forksubmodels;
 
 	// the scene (vulkan14scene.cpp)
 	bool init_scene(std::string &Reason);
@@ -716,7 +718,8 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 		glm::mat4 projection{1.f};
 		glm::vec3 position{0.f};
 		glm::mat3 view{1.f};
-	} m_generationcamera;
+	};
+	generation_camera m_generationcamera;
 	void start_dlss();
 	// dlss is used for the main viewport this frame
 	bool dlss_active() const;
@@ -786,7 +789,8 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	{
 		std::string weather;
 		std::string season;
-	} m_simulationstate;
+	};
+	simulation_state m_simulationstate;
 
 	float m_framerate{0.f};
 	double m_updateaccumulator{0.0};
@@ -816,7 +820,8 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 		float falloff_quadratic{0.15f};
 		float intensity{1.0f};
 		float ambient{0.0f};
-	} m_headlightconfig;
+	};
+	headlight_config m_headlightconfig;
 	// the device was lost: what was on the gpu goes to the log
 	void report_device_lost(char const *Where);
 
