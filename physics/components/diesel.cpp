@@ -873,6 +873,11 @@ void physics::Vehicle::DieselElectricCircuitStep(double const dt)
 	// the current of a traction motor: that of the one which carries the most, or what the circuit gives the vehicle for it
 	Im = circuit.VehicleCurrent();
 	EngineVoltage = circuit.Voltage();
+	if (circuit.TakesEffort())
+	{
+		// such a circuit brakes with its motors itself
+		brakes.electrodynamic.on = circuit.IsDynamicBraking();
+	}
 	// as the ST44's drive took it, by the current it gives the vehicle
 	EnginePower = circuit.InVehicleDrive() ? EngineVoltage * Im / 1000.0 : 0.001 * circuit.Voltage() * circuit.Current();
 	// the second controller shows the stage the relays set, as with AutoRelay=Yes, whatever it was set to
@@ -928,6 +933,7 @@ void physics::Vehicle::dieselCircuitWithoutDrive()
 	Fw = 0.0;
 	Mw = 0.0;
 	motorMoment = 0.0;
+	brakes.electrodynamic.on = false;
 }
 
 // the tractive force of a diesel-electric shunting, by the generator's table SST and the shunting controller anPos;

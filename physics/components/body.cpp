@@ -536,8 +536,13 @@ void physics::Vehicle::compute_movement_(double const Deltatime)
 
 	// Prad oddawany na rezystor
 
+	if (dieselCircuitTakesEffort())
+	{
+		// a main circuit which takes the effort set brakes with its motors itself, and the fans are those of its resistor
+		brakes.electrodynamic.resistorFansRunning = dieselMainCircuit->BrakingResistorFanStage() > 0;
+	}
 	// Wlacz wentylator jesli prad rekuperacji przekroczy maksymalny dla pasywnego chlodzenia rezystora
-	if (double Irh = abs(inductionMotor.state.electricalPower) - abs(inductionMotor.state.lineCurrent); Irh > brakes.electrodynamic.resistorPassiveMaxCurrent && inductionMotor.state.lineCurrent < 0)
+	else if (double Irh = abs(inductionMotor.state.electricalPower) - abs(inductionMotor.state.lineCurrent); Irh > brakes.electrodynamic.resistorPassiveMaxCurrent && inductionMotor.state.lineCurrent < 0)
 	{
 		brakes.electrodynamic.resistorFansTimer = 0;
 		brakes.electrodynamic.resistorFansRunning = true;

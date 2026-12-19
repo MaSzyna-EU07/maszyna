@@ -195,6 +195,10 @@ class DieselElectricMainCircuit
 	// of a circuit which takes the effort: the idling and the rated revolutions of its engine [rpm]; 0, not known
 	virtual double IdleRevolutions() const { return 0.0; }
 	virtual double RatedRevolutions() const { return 0.0; }
+	// of a circuit which takes the effort: its motors brake the vehicle, as the dynamic brake of the vehicle shows
+	virtual bool IsDynamicBraking() const { return false; }
+	// of a circuit which takes the effort: the fans of its braking resistor, 0 standing, 1 and up the speed they run at
+	virtual int BrakingResistorFanStage() const { return 0; }
 
 	// a snapshot
 
