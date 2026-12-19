@@ -191,8 +191,7 @@ std::optional<std::vector<place>> fetch(std::string const Query, std::shared_ptr
 		return std::nullopt;
 	editor_http::client client;
 	std::vector<std::uint8_t> body;
-	std::string error;
-	if (false == client.get(search_url(server, Query), body, error, [&Stop]() { return Stop->load(); }))
+	if (std::string error; false == client.get(search_url(server, Query), body, error, [&Stop]() { return Stop->load(); }))
 	{
 		WriteLog(std::format("Editor: the towns and villages couldn't be searched for: {}", error));
 		return std::nullopt;

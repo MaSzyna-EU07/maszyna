@@ -277,8 +277,7 @@ void power_editor::check_choice()
 		m_problem = STR("The catalogue has no poles of this kind");
 		return;
 	}
-	auto const text{powerline::PoleText(powerline::PoleEntry{.spec = powerline::Normalized(*spec)}, glm::dvec3{0.0})};
-	if (text != m_checked)
+	if (auto const text{powerline::PoleText(powerline::PoleEntry{.spec = powerline::Normalized(*spec)}, glm::dvec3{0.0})}; text != m_checked)
 	{
 		m_checked = text;
 		auto const built{powerline::BuildPole(PowerlineCatalogue(), *spec)};
@@ -1494,8 +1493,7 @@ void power_editor::render_pole_options()
 	if (begin_fields("##powerpole", 0.40f))
 	{
 		field_row("Kind##powerfamily");
-		std::array<char const *, 4> const families{STR_C("Spun concrete (E)"), STR_C("Reinforced concrete (ZN)"), STR_C("Concrete lighting (EOP)"), STR_C("Steel lighting")};
-		if (ImGui::Combo("##powerfamily", &m_choice.family, families.data(), static_cast<int>(families.size())))
+		if (std::array<char const *, 4> const families{STR_C("Spun concrete (E)"), STR_C("Reinforced concrete (ZN)"), STR_C("Concrete lighting (EOP)"), STR_C("Steel lighting")}; ImGui::Combo("##powerfamily", &m_choice.family, families.data(), static_cast<int>(families.size())))
 		{
 			// a lighting pole carries a lamp and no conductor, a pole of the line its clamp
 			m_choice.code = 0;

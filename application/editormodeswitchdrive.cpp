@@ -138,8 +138,7 @@ void collectDrive(Families &Drives, Entry const &entry)
 	if (entry.category != "switch drive")
 		return;
 	include_info info;
-	std::string error;
-	if (false == editor_includes::load(entry.file, info, error) || editor_includes::parameter_with_role(info, "track") == 0)
+	if (std::string error; false == editor_includes::load(entry.file, info, error) || editor_includes::parameter_with_role(info, "track") == 0)
 		return;
 	auto const hand{drive_side(info.switch_hand)};
 	auto const drive{drive_side(info.switch_drive)};
@@ -179,8 +178,7 @@ void leaveOtherNoseFiles(std::string const &file)
 			continue;
 		auto name{scene::Layers.layer(layer).name};
 		std::ranges::replace(name, '\\', '/');
-		auto const lower{ToLower(name)};
-		if (lower == ToLower(file) || lower.ends_with("/" + ToLower(file)) || false == lower.ends_with("_dzioby.scm"))
+		if (auto const lower{ToLower(name)}; lower == ToLower(file) || lower.ends_with("/" + ToLower(file)) || false == lower.ends_with("_dzioby.scm"))
 			continue;
 		if (nose_file(Global.asCurrentSceneryPath + scene::Layers.layer(layer).name) && scene::Layers.remove(layer))
 			WriteLog("Editor: " + name + " left out of the scenery, the keys by the movable noses are in " + file + " now");
@@ -737,14 +735,12 @@ bool editor_mode::nose_controls(std::vector<std::string> &Rootstatements)
 	}
 	auto const path{Global.asCurrentSceneryPath + file};
 	std::error_code error;
-	auto const exists{std::filesystem::exists(path, error)};
-	if (noses == 0 && false == exists)
+	if (auto const exists{std::filesystem::exists(path, error)}; noses == 0 && false == exists)
 		return false;
 	auto const content{std::string{kNoseHeader} + "\r\n" + text.str()};
 	writeNoseFile(path, content);
 	leaveOtherNoseFiles(file);
-	auto const included{noseIncluded(m_nose_included, file)};
-	if (included)
+	if (auto const included{noseIncluded(m_nose_included, file)}; included)
 		return false;
 	Rootstatements.push_back("include " + file + " end");
 	return true;

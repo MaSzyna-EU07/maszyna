@@ -193,8 +193,7 @@ void selftestBeamsNear(std::istringstream &words)
 			continue;
 		for (auto const &beam : track_sleepers::place(*track))
 		{
-			auto const middle{0.5 * (beam.from + beam.to)};
-			if (glm::length(glm::dvec2{middle.x - x, middle.z - z}) > radius)
+			if (auto const middle{0.5 * (beam.from + beam.to)}; glm::length(glm::dvec2{middle.x - x, middle.z - z}) > radius)
 				continue;
 			WriteLog(format("SELFTEST beam %s: %.2f %.2f -> %.2f %.2f, %.2f m, along %.1f deg%s", track->name().c_str(), beam.from.x, beam.from.z, beam.to.x, beam.to.z, glm::length(beam.to - beam.from), glm::degrees(std::atan2(beam.along.x, beam.along.z)), beam.plain ? " plain" : ""));
 		}

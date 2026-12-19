@@ -410,8 +410,7 @@ void editor_mode::digitize_crossovers(digitize_report &Report, bool const Write)
 		seen.insert({first, second});
 		// the two switches face each other from two tracks side by side
 		auto const along{heading(first->m_paths[0], false)};
-		auto const back{heading(second->m_paths[0], false)};
-		if (glm::dot(along, back) > -0.9)
+		if (auto const back{heading(second->m_paths[0], false)}; glm::dot(along, back) > -0.9)
 			continue;
 		auto const spacing{std::abs(geometry::cross(along, plan_of(second->m_paths[0].points[segment_data::point::start] - first->m_paths[0].points[segment_data::point::start])))};
 		if (spacing < kSpacingLeast || spacing > kSpacingMost)

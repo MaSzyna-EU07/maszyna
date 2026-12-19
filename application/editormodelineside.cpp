@@ -606,8 +606,7 @@ void hekto_tool::hekto_posts_by_axis(kilometrage::axis const &Axis, double const
 {
 	auto &tool{m_hekto};
 	double distance;
-	double km{0.0};
-	if (kilometrage::km_at(tool.line, tool.point, km))
+	if (double km{0.0}; kilometrage::km_at(tool.line, tool.point, km))
 		tool.km = std::round(km * 1000.0) / 1000.0;
 	tool.growth = kilometrage::growth_at(tool.line, tool.point, sampled_direction(tool.samples, tool.origin)) < 0 ? -1 : 1;
 	for (auto const &hectometre : kilometrage::hectometres(Axis))
@@ -812,8 +811,7 @@ void hekto_tool::render_hekto_wrong(std::ptrdiff_t const Wrong, std::ptrdiff_t c
 		{
 			if (false == post.wrong && false == post.duplicate)
 				continue;
-			auto const label{post.duplicate ? format(STR_C("km %s duplicate##%u"), km_text(post.hectometres).c_str(), post.post.instance) : format(STR_C("km %s stands %.1f m from its place##%u"), km_text(post.hectometres).c_str(), post.distance, post.post.instance)};
-			if (ImGui::Selectable(label.c_str()))
+			if (auto const label{post.duplicate ? format(STR_C("km %s duplicate##%u"), km_text(post.hectometres).c_str(), post.post.instance) : format(STR_C("km %s stands %.1f m from its place##%u"), km_text(post.hectometres).c_str(), post.distance, post.post.instance)}; ImGui::Selectable(label.c_str()))
 			{
 				m_view.fly_to(post.post.location, glm::normalize(glm::dvec3{-1.0, -0.8, -1.0}), 20.0);
 			}

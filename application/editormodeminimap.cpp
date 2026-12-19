@@ -317,8 +317,7 @@ void minimap_tool::draw_map_line(map_frame const &Frame, line const &Drawn, TTra
 	// a track a pixel long a dot, one dot a pixel
 	if (extent < 1.5)
 	{
-		auto const at{map_screen(Frame, Drawn.low)};
-		if (Dots.insert((static_cast<std::uint64_t>(static_cast<std::uint32_t>(static_cast<std::int32_t>(std::floor(at.x)))) << 32) | static_cast<std::uint32_t>(static_cast<std::int32_t>(std::floor(at.y)))).second)
+		if (auto const at{map_screen(Frame, Drawn.low)}; Dots.insert((static_cast<std::uint64_t>(static_cast<std::uint32_t>(static_cast<std::int32_t>(std::floor(at.x)))) << 32) | static_cast<std::uint32_t>(static_cast<std::int32_t>(std::floor(at.y)))).second)
 			drawlist->AddRectFilled(at, ImVec2(at.x + 1.0f, at.y + 1.0f), colour);
 		return;
 	}
@@ -332,8 +331,7 @@ void minimap_tool::draw_map_line(map_frame const &Frame, line const &Drawn, TTra
 	Points.clear();
 	for (auto const &point : Drawn.points)
 	{
-		auto const at{map_screen(Frame, point)};
-		if (Points.empty() || &point == &Drawn.points.back() || std::abs(at.x - Points.back().x) + std::abs(at.y - Points.back().y) > 4.0f)
+		if (auto const at{map_screen(Frame, point)}; Points.empty() || &point == &Drawn.points.back() || std::abs(at.x - Points.back().x) + std::abs(at.y - Points.back().y) > 4.0f)
 			Points.push_back(at);
 	}
 	drawlist->AddPolyline(Points.data(), static_cast<int>(Points.size()), colour, ImDrawFlags_None, width);
