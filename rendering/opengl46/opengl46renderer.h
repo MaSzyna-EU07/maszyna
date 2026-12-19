@@ -702,7 +702,7 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	std::unordered_map<gl::program const *, std::unique_ptr<gl::program>> m_multidrawprograms;
 	// the material programs with a vertex shader of their own (mat_<name>.vert), and their programs of the sun shadows
 	std::unordered_set<gl::program const *> m_ownvertexprograms;
-	std::unordered_map<gl::program const *, std::unique_ptr<gl::program>> m_materialshadowprograms[ 2 ];
+	std::array<std::unordered_map<gl::program const *, std::unique_ptr<gl::program>>, 2> m_materialshadowprograms;
 	// Prewarm_Shaders(): the programs to draw with, the next one, and a small target of the formats of the colour pass with a
 	// triangle of no area to draw
 	struct shader_prewarm
@@ -1006,7 +1006,7 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	std::unique_ptr<gl::postfx>      m_pfx_ssao;
 	std::unique_ptr<gl::postfx>      m_pfx_ssao_blur;
 	std::unique_ptr<opengl_texture> m_ssao_noise_tex;
-	glm::vec3                        m_ssao_kernel[32];
+	std::array<glm::vec3, 32>           m_ssao_kernel;
 
 	std::unique_ptr<gl::program> m_shadow_shader;
 	std::unique_ptr<gl::program> m_wire_shadow_shader; // the shadows of the wires blown aside by the wind (wireshadow.vert)

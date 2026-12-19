@@ -350,7 +350,7 @@ bool opengl46_renderer::Init(GLFWwindow *Window)
 		s = glm::normalize(s) * rnd(gen);
 		float scale = float(i) / 32.0f;
 		scale = glm::mix(0.1f, 1.0f, scale * scale); // accelerating interpolant
-		m_ssao_kernel[i] = s * scale;
+		m_ssao_kernel[static_cast<std::size_t>(i)] = s * scale;
 	}
 
 	// Generate 4x4 noise texture (random rotation vectors in XY)
