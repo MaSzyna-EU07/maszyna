@@ -635,10 +635,11 @@ TEST_CASE("br285: the running resistance is the one of the file, for the locomot
 		INFO(speed, " km/h: ", loco->FrictionForce() / 1000.0, " kN");
 		CHECK(loco->FrictionForce() / 1000.0 == doctest::Approx(locoResistance + locoResistanceSquare * speed * speed).epsilon(0.0005));
 	}
-	// standing, the 0.5 N/kN more of every vehicle
+	// standing, the 0.5 N/kN more of every vehicle, by the weight the code has for it: with the masses turning
+	REQUIRE(loco->TotalMass() == doctest::Approx(88694.0));
 	loco->SetSpeedForTest(0.0);
 	loco.begin_step();
-	CHECK(loco->FrictionForce() / 1000.0 == doctest::Approx(locoResistance + 0.0005 * 82.0 * 9.81).epsilon(0.0005));
+	CHECK(loco->FrictionForce() / 1000.0 == doctest::Approx(locoResistance + 0.0005 * 88.694 * 9.81).epsilon(0.0005));
 
 	// a wagon of 80 t by the tonne, the masses turning with its wheels not counted as weight
 	vehicle wagon{chart_wagon(80000.0, 0.04)};
@@ -648,7 +649,8 @@ TEST_CASE("br285: the running resistance is the one of the file, for the locomot
 		wagon.begin_step();
 		CHECK(wagon->FrictionForce() / 1000.0 == doctest::Approx(80.0 * (wagonResistance + wagonResistanceSquare * speed * speed)).epsilon(0.0005));
 	}
-	// in a curve of 300 m the 500 Tw / R of every vehicle on top [N/kN]
+	// in a curve of 300 m the 500 Tw / R of every vehicle on top [N/kN], by the weight the code has for it: with the
+	// masses turning, as for a vehicle without the keys
 	wagon->SetSpeedForTest(60.0);
 	test::track curve;
 	curve.radius = 300.0;
@@ -656,7 +658,7 @@ TEST_CASE("br285: the running resistance is the one of the file, for the locomot
 	wagon->SetSpeedForTest(60.0);
 	wagon.begin_step();
 	CHECK(wagon->FrictionForce() / 1000.0 ==
-	      doctest::Approx(80.0 * (wagonResistance + wagonResistanceSquare * 3600.0) + 80.0 * 9.81 * 500.0 * 1.435 / 300.0 / 1000.0).epsilon(0.0005));
+	      doctest::Approx(80.0 * (wagonResistance + wagonResistanceSquare * 3600.0) + 83.2 * 9.81 * 500.0 * 1.435 / 300.0 / 1000.0).epsilon(0.0005));
 }
 
 TEST_CASE("br285: without the keys of the running resistance a vehicle has the one it had, and each key changes its own part") {
@@ -691,6 +693,70 @@ TEST_CASE("br285: without the keys of the running resistance a vehicle has the o
 	CHECK(refused == plain);
 	CHECK(test::Logged(log, "Ra=-1.5 ignored"));
 	CHECK(test::Logged(log, "Rb=-0.5 ignored"));
+}
+
+TEST_CASE("br285: a curve, a damaged bearing and standing add to the running resistance of the file what they add without it") {
+	// a key takes the place of its own part and of nothing else: what the code adds for a curve (500 Tw / R N/kN), for a
+	// damaged bearing (0.5 N/kN and 0.001 N/kN per (m/s)^2) and for a vehicle standing (0.5 N/kN, with a damaged bearing
+	// 1 N/kN more) is by the weight with the masses turning, with either key, with both and with none
+	// (to 1e-6: the gauge of the track is kept in single precision)
+	constexpr double speed{90.0 / 3.6};
+	struct state {
+		double speed; // [km/h]
+		double radius; // [m]; 0, straight
+		bool bearing; // damaged
+	};
+	auto const force{[](definition const &Definition, state const &State) {
+		vehicle wagon{Definition};
+		if (State.bearing) {
+			wagon->DamageFlag.Set(VehicleDamage::bearing);
+		}
+		test::track track;
+		track.radius = State.radius;
+		wagon->SetSpeedForTest(State.speed);
+		wagon.step(track);
+		wagon->SetSpeedForTest(State.speed);
+		wagon.begin_step();
+		return std::pair{wagon->FrictionForce(), wagon->TotalMass()};
+	}};
+	auto const [plain, mass]{force(definition::load("wagon"), {90.0, 0.0, false})};
+	auto const weight{mass * 9.81};
+	REQUIRE(mass - 42200.0 > 1000.0);
+	auto const curve{weight * 500.0 * 1.435 / 300.0 / 1000.0};
+	auto const bearing{weight * (0.5 / 1000.0 + 0.001 / 1000.0 * speed * speed)};
+	auto const standing{weight * 0.5 / 1000.0};
+	// without the keys, what the code adds
+	CHECK(force(definition::load("wagon"), {90.0, 300.0, false}).first - plain == doctest::Approx(curve).epsilon(1e-6));
+	CHECK(force(definition::load("wagon"), {90.0, 0.0, true}).first - plain == doctest::Approx(bearing).epsilon(1e-6));
+	struct keys {
+		char const *name;
+		definition wagon;
+		double level; // the rolling resistance on a straight level track at 90 km/h [N], the drag of the air apart
+		double atRest; // and its part that doesn't change with the speed [N]
+	};
+	auto const drag{0.15 * 2.88 * 4.7 * speed * speed};
+	auto const bySquare{weight * 0.015 / 10000.0 * speed * speed};
+	auto const fromFile{42200.0 * 9.81 * 3.0 / 1000.0};
+	auto const squareFromFile{42200.0 * 9.81 * 2.0e-4 * 8100.0 / 1000.0};
+	std::array<keys, 3> const cases{{
+	    {"Ra", definition::load("wagon").set("Dimensions", "Ra", 3.0), fromFile + bySquare, fromFile},
+	    {"Rb", definition::load("wagon").set("Dimensions", "Rb", 2.0e-4), weight * 2.0 / 1000.0 + squareFromFile, weight * 2.0 / 1000.0},
+	    {"Ra and Rb", definition::load("wagon").set("Dimensions", "Ra", 3.0).set("Dimensions", "Rb", 2.0e-4), fromFile + squareFromFile, fromFile},
+	}};
+	for (auto const &each : cases) {
+		CAPTURE(each.name);
+		auto const level{force(each.wagon, {90.0, 0.0, false}).first};
+		CHECK(level == doctest::Approx(each.level + drag).epsilon(1e-12));
+		CHECK(force(each.wagon, {90.0, 300.0, false}).first - level == doctest::Approx(curve).epsilon(1e-6));
+		CHECK(force(each.wagon, {90.0, 0.0, true}).first - level == doctest::Approx(bearing).epsilon(1e-6));
+		CHECK(force(each.wagon, {90.0, 300.0, true}).first - level == doctest::Approx(curve + bearing).epsilon(1e-6));
+		CHECK(force(each.wagon, {0.0, 0.0, false}).first == doctest::Approx(each.atRest + standing).epsilon(1e-12));
+		CHECK(force(each.wagon, {0.0, 0.0, true}).first == doctest::Approx(each.atRest + 3.0 * standing).epsilon(1e-12));
+	}
+	// Ra=2 is the 2 N/kN of the code but for the weight it is taken by
+	auto const two{force(definition::load("wagon").set("Dimensions", "Ra", 2.0), {90.0, 300.0, true}).first};
+	auto const none{force(definition::load("wagon"), {90.0, 300.0, true}).first};
+	CHECK(none - two == doctest::Approx((weight - 42200.0 * 9.81) * 2.0 / 1000.0).epsilon(1e-6));
 }
 
 TEST_CASE("br285: balancing speeds") {
@@ -729,6 +795,45 @@ TEST_CASE("br285: balancing speeds") {
 		CAPTURE(each.gradient);
 		CHECK(found.speed == doctest::Approx(each.speed).epsilon(0.02));
 		CHECK(std::abs(found.drift) < 0.02);
+	}
+}
+
+TEST_CASE("br285: balancing speeds on a gradient with wagons whose wheelsets count") {
+	// the same trains on the gradients of the charts, the wagons with 4 % of masses turning as those of the reference
+	// model. the game takes the force of a gradient by the weight with the masses turning in it (of every vehicle), the
+	// charts by the mass alone: such a train keeps a lower speed than the chart has, at 1000 t on 7.5 per mille by more
+	// than the 2 % asked of the balancing speeds. this is a measurement of that, not a tolerance of the locomotive: the
+	// speed is compared with where the identified envelope crosses the resistances when the gradient is taken the
+	// game's way (Expected), and its distance from the chart is printed
+	struct chart {
+		double tonnes;
+		double gradient; // [per mille], uphill
+		double speed; // of the chart [km/h]
+		double expected; // [km/h]
+	};
+	constexpr std::array<chart, 3> charts{{
+	    {1000.0, 2.5, 92.9, 92.03},
+	    {1000.0, 7.5, 62.0, 60.47},
+	    {2000.0, 2.5, 59.9, 59.11},
+	}};
+	air_temperature const air{20.f};
+	for (auto const &each : charts) {
+		test::consist train;
+		make_train(train, each.tonnes, 0.04);
+		auto const driven{test::driving(train)};
+		test::track const track{0.15, -each.gradient / 1000.0};
+		make_train_ready(train, driven, track);
+		full_effort(driven);
+		auto const found{balancing_speed(train, driven, track)};
+		MESSAGE(std::format("{:.0f} t with 4 % turning on {:.1f} per mille: {:.2f} km/h, {:+.2f} % from the chart's {:.1f} (expected {:.2f}), {:+.4f} km/h in the last minute",
+		                    each.tonnes, each.gradient, found.speed, 100.0 * (found.speed / each.speed - 1.0), each.speed, each.expected, found.drift));
+		CAPTURE(each.tonnes);
+		CAPTURE(each.gradient);
+		CHECK(found.speed == doctest::Approx(each.expected).epsilon(0.003));
+		CHECK(found.speed < each.speed);
+		// within 0.05 km/h in the last minute, which is within some 0.25 km/h of the balance; enough for a measurement
+		// compared at 0.3 %
+		CHECK(std::abs(found.drift) < 0.05);
 	}
 }
 

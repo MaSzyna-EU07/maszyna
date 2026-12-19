@@ -812,8 +812,8 @@ void physics::Vehicle::ComputeConstans(void)
 	if (runningResistanceSquare >= 0.0)
 	{
 		// the part with the square of the speed from the file (Dimensions: Rb) in place of the one by the bearings and the
-		// driven axles; a damaged bearing adds what it adds to that one
-		FrictConst1 = loadedWeight * (runningResistanceSquare + BearingF / 2000.0) * 0.001;
+		// driven axles, and nothing else: a damaged bearing adds what it adds to that one, by the same weight
+		FrictConst1 = (loadedWeight * runningResistanceSquare + TotalMassxg * BearingF / 2000.0) * 0.001;
 		Ff = (TotalMassxg * BearingF + FrictConst1 * 1000.0 * travelSpeed * travelSpeed) / 1000.0;
 	}
 	// drag calculation
@@ -845,10 +845,11 @@ void physics::Vehicle::ComputeConstans(void)
 	FrictConst2d = TotalMassxg * (500.0 * TrackW * Curvature + 2.0 - HideModifier + BearingF / 4.0) * 0.001;
 	if (runningResistanceConstant >= 0.0)
 	{
-		// the part which doesn't change with the speed from the file (Dimensions: Ra) in place of the 2 N/kN; the curve, a
-		// damaged bearing and the 0.5 N/kN more of a vehicle standing as before
-		FrictConst2s = loadedWeight * (500.0 * TrackW * Curvature + runningResistanceConstant + 0.5 - HideModifier + 2 * BearingF / 4.0) * 0.001;
-		FrictConst2d = loadedWeight * (500.0 * TrackW * Curvature + runningResistanceConstant - HideModifier + BearingF / 4.0) * 0.001;
+		// the part which doesn't change with the speed from the file (Dimensions: Ra) in place of the 2 N/kN, and nothing
+		// else: the curve, a damaged bearing and the 0.5 N/kN more of a vehicle standing as before, by the same weight
+		auto const fromFile{loadedWeight * runningResistanceConstant * 0.001};
+		FrictConst2s = TotalMassxg * (500.0 * TrackW * Curvature + 0.5 - HideModifier + 2 * BearingF / 4.0) * 0.001 + fromFile;
+		FrictConst2d = TotalMassxg * (500.0 * TrackW * Curvature - HideModifier + BearingF / 4.0) * 0.001 + fromFile;
 	}
 }
 
