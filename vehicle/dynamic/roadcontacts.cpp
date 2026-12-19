@@ -399,11 +399,10 @@ bool vehicle_table::crossing_closed(LevelCrossing const &crossing) const
 	// no more tracks along the rails to each side than this, for the tracks of a few metres of some sceneries
 	constexpr int mostTracks{200};
 	auto const now{Timer::GetTime()};
-	if (std::abs(now - crossing.checkedAt) < recheck)
+	if (auto const recent{crossing.look.Recent(now, recheck)}; recent.has_value())
 	{
-		return crossing.closed;
+		return *recent;
 	}
-	crossing.checkedAt = now;
 	// the half width of the room of the road along the rails
 	auto const halfRoad{0.5 * std::abs(crossing.railTo - crossing.railFrom)};
 	std::vector<crossing_yield::train> trains;
@@ -426,8 +425,12 @@ bool vehicle_table::crossing_closed(LevelCrossing const &crossing) const
 		auto direction{side};
 		auto const *rail{crossing.rail};
 		auto covered{side > 0 ? rail->Length() - crossing.railTo : crossing.railFrom};
-		for (auto count{0}; covered < crossing_yield::look_range && count < mostTracks; ++count)
+		for (auto count{0}; count < mostTracks; ++count)
 		{
+			if (covered >= crossing_yield::look_range)
+			{
+				break;
+			}
 			rail = vehicle_dynamic::NextTrack(rail, direction);
 			if (rail == nullptr || rail == crossing.rail)
 			{
@@ -437,6 +440,7 @@ bool vehicle_table::crossing_closed(LevelCrossing const &crossing) const
 			covered += rail->Length();
 		}
 	}
-	crossing.closed = crossing_yield::closed(trains);
-	return crossing.closed;
+	auto const closed{crossing_yield::closed(trains)};
+	crossing.look.Store(now, closed);
+	return closed;
 }

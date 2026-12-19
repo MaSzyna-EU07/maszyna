@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <vector>
 
 // the AI driver of a road vehicle at a level crossing a train comes to (vehicle/crossingyield.h)
@@ -30,7 +31,8 @@ approach approach_for(double Own, double Front, double const Time, double const 
 	double sinceAdvice{Reaction};
 	bool decided{false};
 	bool stopping{false};
-	for (double time = 0.0; time < Time; time += step) {
+	auto const steps{static_cast<int>(std::ceil(Time / step))};
+	for (auto count{0}; count < steps; ++count) {
 		sinceAdvice += step;
 		if (sinceAdvice >= Reaction) {
 			sinceAdvice = 0.0;

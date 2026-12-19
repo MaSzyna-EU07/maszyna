@@ -10,8 +10,11 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <deque>
+#include <mutex>
+#include <optional>
 #include <unordered_map>
 #include <vector>
 
@@ -19,6 +22,41 @@ http://mozilla.org/MPL/2.0/.
 
 class TTrack;
 class path_table;
+
+// what vehicle_table::crossing_closed() found last at a level crossing, and when. the only part of a crossing which changes after
+// RoadZones made it, so guarded, for the drivers of the cars which might some day be updated at once
+class crossing_look
+{
+public:
+	crossing_look() = default;
+	// a copy of a crossing is looked at anew
+	crossing_look(crossing_look const &) {}
+	crossing_look(crossing_look &&) noexcept {}
+	crossing_look &operator=(crossing_look const &) { return *this; }
+	crossing_look &operator=(crossing_look &&) noexcept { return *this; }
+	~crossing_look() = default;
+	// what was found less than Within [s] before Now, if anything
+	std::optional<bool> Recent(double const Now, double const Within) const
+	{
+		std::scoped_lock const guard{lock};
+		if (std::abs(Now - checkedAt) < Within)
+		{
+			return closed;
+		}
+		return std::nullopt;
+	}
+	void Store(double const Now, bool const Closed) const
+	{
+		std::scoped_lock const guard{lock};
+		checkedAt = Now;
+		closed = Closed;
+	}
+
+private:
+	mutable std::mutex lock;
+	mutable double checkedAt{-1.0e9};
+	mutable bool closed{false};
+};
 
 // a level crossing: where a road track goes over a rail track, as the ways of the two overlap in the plan (waycrossing::Overlap).
 // the AI of the road vehicles waits short of it while a train is on it or comes (crossing_yield)
@@ -31,9 +69,7 @@ struct LevelCrossing
 	double railFrom{0.0}; // [m] the same along the rail track
 	double railTo{0.0};
 	glm::dvec3 point{0.0}; // where the axes of the two come nearest to each other
-	// what vehicle_table::crossing_closed() found last, and when
-	mutable double checkedAt{-1.0e9};
-	mutable bool closed{false};
+	crossing_look look;
 };
 
 // the crossing zones of the road collisions of vehicle_table::updateRoadContacts() (vehicle/roadcontact.h): the tracks

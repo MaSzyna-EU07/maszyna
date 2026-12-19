@@ -342,9 +342,7 @@ TController::scan_obstacles( double const Range ) {
     }
     Obstacle = neighbour_data();
     auto const obstaclescanrange { std::max( is_car() ? 250.0 : 1000.0, Range ) };
-    auto const lookup { frontvehicle->find_vehicle( routescandirection, obstaclescanrange ) };
-
-    if( std::get<bool>( lookup ) == true ) {
+    if( auto const lookup { frontvehicle->find_vehicle( routescandirection, obstaclescanrange ) }; std::get<bool>( lookup ) == true ) {
 
         Obstacle.vehicle = std::get<TDynamicObject *>( lookup );
         Obstacle.vehicle_end = std::get<int>( lookup );

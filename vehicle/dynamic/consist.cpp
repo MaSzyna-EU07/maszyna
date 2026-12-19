@@ -414,6 +414,33 @@ TDynamicObject::find_vehicle( int const Direction, double const Distance, bool c
     return { foundobject, foundcoupler, distance, true };
 }
 
+namespace {
+
+// how far [m] the vehicle is short of the nearest of the level crossings of the road track that a train keeps closed and that it
+// isn't past yet; Ahead gives the distance along its heading to a point along the road track
+template <typename Ahead>
+std::optional<double>
+nearestClosedCrossing( RoadZones const &Zones, TTrack const &Track, int const Direction, Ahead const &ahead ) {
+
+    auto const *crossings { Zones.CrossingsOf( &Track ) };
+    if( crossings == nullptr ) {
+        return std::nullopt;
+    }
+    std::optional<double> result;
+    for( auto const *crossing : *crossings ) {
+        // the end of the room of the rails on the way of the vehicle behind it: it is past this crossing
+        if( ahead( Track, Direction > 0 ? crossing->roadTo : crossing->roadFrom ) < 0.0
+         || false == simulation::Vehicles.crossing_closed( *crossing ) ) {
+            continue;
+        }
+        auto const front { ahead( Track, Direction > 0 ? crossing->roadFrom : crossing->roadTo ) };
+        result = std::min( result.value_or( front ), front );
+    }
+    return result;
+}
+
+} // namespace
+
 std::optional<double>
 TDynamicObject::find_closed_crossing( int const Direction, double const Range ) const {
 
@@ -442,29 +469,22 @@ TDynamicObject::find_closed_crossing( int const Direction, double const Range ) 
         Road.Segment->RaPositionGet( Along, point, rotation );
         return ( point.x - end.x ) * heading.x + ( point.z - end.z ) * heading.z; };
 
-    std::optional<double> result;
     // a road of a hundred tracks within the range is a road of pieces shorter than any car
-    for( auto count { 0 }; track != nullptr && count < 100; ++count ) {
-        if( auto const *crossings { zones->CrossingsOf( track ) }; crossings != nullptr ) {
-            for( auto const *crossing : *crossings ) {
-                // the end of the room of the rails on the way of the vehicle behind it: it is past this crossing
-                if( ahead( *track, direction > 0 ? crossing->roadTo : crossing->roadFrom ) < 0.0
-                 || false == simulation::Vehicles.crossing_closed( *crossing ) ) {
-                    continue;
-                }
-                auto const front { ahead( *track, direction > 0 ? crossing->roadFrom : crossing->roadTo ) };
-                result = std::min( result.value_or( front ), front );
-            }
+    constexpr int mostTracks { 100 };
+    for( auto count { 0 }; count < mostTracks; ++count ) {
+        if( auto const result { nearestClosedCrossing( *zones, *track, direction, ahead ) }; result.has_value() ) {
+            return result;
         }
-        if( result.has_value() || covered >= Range ) {
+        if( covered >= Range ) {
             break;
         }
         track = vehicle_dynamic::NextTrack( track, direction );
-        if( track != nullptr ) {
-            covered += track->Length();
+        if( track == nullptr ) {
+            break;
         }
+        covered += track->Length();
     }
-    return result;
+    return std::nullopt;
 }
 
 TDynamicObject * TDynamicObject::FindPowered()
