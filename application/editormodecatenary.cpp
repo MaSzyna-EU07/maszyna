@@ -13803,14 +13803,23 @@ void catenary_editor::render_catenary_gantry_selected(bool const Semi)
 	ImGui::SameLine();
 	if (ImGui::Button(STR_C("Back to the poles")))
 		tool.gantry_selected = -1;
-	// the next cantilevers: on drops of the beam, or straight on the masts
-	ImGui::RadioButton(STR_C("On drops"), &tool.gantry_hang, 0);
-	if (ImGui::IsItemHovered())
-		ImGui::SetTooltip("%s", STR_C("LMB over a track hangs the cantilever on a drop moved along the beam to the track"));
-	ImGui::SameLine();
-	ImGui::RadioButton(STR_C("On the masts"), &tool.gantry_hang, 1);
-	if (ImGui::IsItemHovered())
-		ImGui::SetTooltip("%s", STR_C("LMB by a track puts the cantilever straight on the mast of the gantry on that side; the card from the distance of the mast"));
+	// the next cantilevers: on drops of the beam, or straight on the masts; the mast of a semi-gantry alone ("beam none") has no beam
+	// for drops - only its mast (the user 2026-12-19)
+	if (gantry->beam == "none")
+	{
+		tool.gantry_hang = 1;
+		ImGui::TextDisabled("%s", STR_C("The mast alone: the cantilevers go straight on it"));
+	}
+	else
+	{
+		ImGui::RadioButton(STR_C("On drops"), &tool.gantry_hang, 0);
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip("%s", STR_C("LMB over a track hangs the cantilever on a drop moved along the beam to the track"));
+		ImGui::SameLine();
+		ImGui::RadioButton(STR_C("On the masts"), &tool.gantry_hang, 1);
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip("%s", STR_C("LMB by a track puts the cantilever straight on the mast of the gantry on that side; the card from the distance of the mast"));
+	}
 	// which drop the next cantilevers hang on
 	if (auto const *beam{tool.gantry_hang == 0 ? catalog->beam(gantry->beam) : nullptr}; beam != nullptr)
 	{

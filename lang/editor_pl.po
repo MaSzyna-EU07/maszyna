@@ -25128,3 +25128,6 @@ msgstr "Inny słup tej półbramki, w tym samym miejscu: wysięgniki na niej zos
 
 msgid "none: the mast alone"
 msgstr "brak: sam słup"
+
+msgid "The mast alone: the cantilevers go straight on it"
+msgstr "Sam słup: wysięgniki idą wprost na niego"
