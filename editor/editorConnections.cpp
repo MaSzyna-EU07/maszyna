@@ -489,7 +489,13 @@ class ladder_layout
 	std::vector<segment_data> settle(glm::dvec3 const &Point, glm::dvec2 const &Heading, double const Grade) const
 	{
 		auto const turn{signed_angle(Heading, m_travel)};
-		return std::abs(turn) > kStraightTolerance ? geometry::arc_pieces(Point, Heading, Grade, m_radius, std::abs(turn), turn > 0.0 ? 1 : -1) : std::vector<segment_data>{};
+		// written so that a turn which is NaN (a switch with no diverging track) gives no curve
+		if (std::abs(turn) > kStraightTolerance)
+		{
+			auto const side{turn > 0.0 ? 1 : -1};
+			return geometry::arc_pieces(Point, Heading, Grade, m_radius, std::abs(turn), side);
+		}
+		return {};
 	}
 
 	// the switch of a rung with the curve after its diverging track, the last rung having the curve only

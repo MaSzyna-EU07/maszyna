@@ -123,7 +123,7 @@ weather_conditions make_start( std::function<std::size_t( std::size_t )> const &
 } // namespace
 
 TEST_CASE( "weather: parse_metar reads generated reports as it did" ) {
-    std::mt19937 generator { 20261219u };
+    std::mt19937 generator { 20261219u }; // NOSONAR(cpp:S2245) seeded on purpose, the test draws the same inputs every run; nothing secret is drawn
     auto const pick = [ & ]( std::size_t const Bound ) { return static_cast<std::size_t>( generator() % static_cast<unsigned>( Bound ) ); };
     std::uint64_t hash { 14695981039346656037ULL };
     std::size_t taken { 0 };
@@ -151,7 +151,7 @@ TEST_CASE( "weather: parse_metar reads generated reports as it did" ) {
 }
 
 TEST_CASE( "weather: a text of a weather section or a report is applied as it was" ) {
-    std::mt19937 generator { 20261220u };
+    std::mt19937 generator { 20261220u }; // NOSONAR(cpp:S2245) seeded on purpose, the test draws the same inputs every run; nothing secret is drawn
     auto const pick = [ & ]( std::size_t const Bound ) { return static_cast<std::size_t>( generator() % static_cast<unsigned>( Bound ) ); };
     std::uint64_t hash { 14695981039346656037ULL };
     std::size_t taken { 0 };

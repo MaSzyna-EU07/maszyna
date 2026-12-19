@@ -227,15 +227,16 @@ bool describe_climate(weather_conditions &Conditions, std::string const &Kind)
 }
 
 // the precipitation a section names, automatic for the words which stand for it
-precipitation_type precipitation_from_name(std::string const &Kind)
+precipitation_type precipitation_from_name(std::string_view const Kind)
 {
+	using enum precipitation_type;
 	if (Kind == "none")
-		return precipitation_type::none;
+		return none;
 	if (Kind == "rain")
-		return precipitation_type::rain;
+		return rain;
 	if (Kind == "snow")
-		return precipitation_type::snow;
-	return precipitation_type::automatic;
+		return snow;
+	return automatic;
 }
 
 // reads the entries of a weather section one by one: a keyword and the words after it
@@ -249,8 +250,8 @@ class section_reader
 
   private:
 	bool next_number(float &Value);
-	bool read_atmosphere(std::string const &Keyword);
-	bool read_description(std::string const &Keyword);
+	bool read_atmosphere(std::string_view Keyword);
+	bool read_description(std::string_view Keyword);
 	void read_metar();
 	void read_clouds();
 	void read_precipitation();
@@ -276,7 +277,7 @@ bool section_reader::next_number(float &Value)
 {
 	if (m_next < m_tokens.size())
 	{
-		if (auto const value = number(m_tokens[m_next]))
+		if (auto const value = number(m_tokens[m_next]); value.has_value())
 		{
 			Value = *value;
 			++m_next;
@@ -440,7 +441,7 @@ void section_reader::read_transition()
 }
 
 // the entries about the air and the sky. returns: false if the keyword isn't one of them
-bool section_reader::read_atmosphere(std::string const &Keyword)
+bool section_reader::read_atmosphere(std::string_view const Keyword)
 {
 	if (Keyword == "metar")
 		read_metar();
@@ -472,7 +473,7 @@ bool section_reader::read_atmosphere(std::string const &Keyword)
 }
 
 // the entries about the wind, the temperature, the place and the rest. returns: false if the keyword isn't one of them
-bool section_reader::read_description(std::string const &Keyword)
+bool section_reader::read_description(std::string_view const Keyword)
 {
 	if (Keyword == "wind")
 		read_wind();
@@ -509,8 +510,7 @@ void section_reader::run()
 {
 	while (m_next < m_tokens.size())
 	{
-		auto const keyword{lower(m_tokens[m_next++])};
-		if (read_atmosphere(keyword) || read_description(keyword))
+		if (auto const keyword{lower(m_tokens[m_next++])}; read_atmosphere(keyword) || read_description(keyword))
 			continue;
 		WriteLog("Weather: unknown entry \"" + m_tokens[m_next - 1] + "\"", logtype::file);
 	}
@@ -535,15 +535,18 @@ bool is_section_keyword(std::string const &Token)
 std::vector<std::string> glue_quoted_reports(std::vector<std::string> const &Tokens)
 {
 	std::vector<std::string> glued;
-	for (std::size_t i = 0; i < Tokens.size(); ++i)
+	std::size_t i{0};
+	while (i < Tokens.size())
 	{
 		glued.push_back(Tokens[i]);
-		if (lower(Tokens[i]) != "metar")
-			continue;
-		std::string report;
-		while (i + 1 < Tokens.size() && !is_section_keyword(Tokens[i + 1]))
-			report += (report.empty() ? "" : " ") + strip_quotes(Tokens[++i]);
-		glued.push_back(report);
+		if (lower(Tokens[i]) == "metar")
+		{
+			std::string report;
+			while (i + 1 < Tokens.size() && !is_section_keyword(Tokens[i + 1]))
+				report += (report.empty() ? "" : " ") + strip_quotes(Tokens[++i]);
+			glued.push_back(report);
+		}
+		++i;
 	}
 	return glued;
 }
@@ -639,18 +642,18 @@ struct metar_reading
 };
 
 // the groups which end the part of the report that tells the weather now: forecasts and remarks
-bool ends_report(std::string const &Token)
+bool ends_report(std::string_view const Token)
 {
 	return Token == "TEMPO" || Token == "BECMG" || Token == "RMK" || Token == "NOSIG" || Token == "TREND";
 }
 
-bool is_report_label(std::string const &Token)
+bool is_report_label(std::string_view const Token)
 {
 	return Token == "METAR" || Token == "SPECI" || Token == "AUTO" || Token == "COR" || Token == "NIL";
 }
 
 // the length of the unit which ends a wind group: knots, metres per second or kilometres per hour; 0 if it isn't one
-int wind_unit_length(std::string const &Token)
+int wind_unit_length(std::string_view const Token)
 {
 	if (Token.ends_with("KT"))
 		return 2;
@@ -660,7 +663,7 @@ int wind_unit_length(std::string const &Token)
 }
 
 // metres per second in the unit of a wind group
-float wind_scale(std::string const &Token)
+float wind_scale(std::string_view const Token)
 {
 	if (Token.ends_with("KT"))
 		return KNOTS;
@@ -707,16 +710,16 @@ bool read_wind_group(std::string const &Token, weather_conditions &Conditions, m
 }
 
 // variable wind direction range, runway visual range, pressure
-bool is_range_or_pressure_group(std::string const &Token)
+bool is_range_or_pressure_group(std::string_view const Token)
 {
-	return (Token.size() == 7 && Token[3] == 'V' && all_digits(Token.substr(0, 3)) && all_digits(Token.substr(4))) || (Token.size() > 1 && Token[0] == 'R' && Token.find('/') != std::string::npos) ||
+	return (Token.size() == 7 && Token[3] == 'V' && all_digits(Token.substr(0, 3)) && all_digits(Token.substr(4))) || (Token.size() > 1 && Token[0] == 'R' && Token.find('/') != std::string_view::npos) ||
 	       (Token.size() == 5 && (Token[0] == 'Q' || Token[0] == 'A') && all_digits(Token.substr(1)));
 }
 
 // station and time
-bool is_station_or_time_group(std::string const &Token, std::size_t const Index)
+bool is_station_or_time_group(std::string_view const Token, std::size_t const Index)
 {
-	return (Token.size() == 4 && std::all_of(Token.begin(), Token.end(), [](char c) { return std::isalpha(static_cast<unsigned char>(c)) != 0; }) && Index == 0) ||
+	return (Token.size() == 4 && std::ranges::all_of(Token, [](char c) { return std::isalpha(static_cast<unsigned char>(c)) != 0; }) && Index == 0) ||
 	       (Token.size() == 7 && Token.back() == 'Z' && all_digits(Token.substr(0, 6)));
 }
 
@@ -735,7 +738,7 @@ void read_statute_miles(std::vector<std::string> const &Tokens, std::size_t cons
 		if (all_digits(numerator) && all_digits(denominator) && std::stoi(denominator) > 0)
 			miles = static_cast<float>(std::stoi(numerator)) / static_cast<float>(std::stoi(denominator));
 		// a whole number before the fraction
-		if (Index > 0 && all_digits(Tokens[Index - 1]) && Tokens[Index - 1].size() <= 2 && Reading.visibility)
+		if (Index > 0 && all_digits(Tokens[Index - 1]) && Tokens[Index - 1].size() <= 2 && Reading.visibility.has_value())
 			miles += *Reading.visibility / 1609.34f;
 	}
 	else if (all_digits(body))
@@ -791,19 +794,19 @@ bool read_cloud_group(std::string const &Token, metar_reading &Reading)
 		Reading.understood = true;
 		return true;
 	}
-	if (Token.size() >= 6 && coverage_from_amount(Token.substr(0, 3)) >= 0.f)
+	if (Token.size() >= 6 && coverage_from_amount(std::string_view(Token).substr(0, 3)) >= 0.f)
 	{
 		auto const height{Token.substr(3, 3)};
 		auto const kind{Token.substr(6)};
 		Reading.cloudsgiven = true;
 		Reading.understood = true;
 		if (all_digits(height))
-			Reading.layers.emplace_back(coverage_from_amount(Token.substr(0, 3)), static_cast<float>(std::stoi(height)) * 100.f * FEET, kind);
+			Reading.layers.emplace_back(coverage_from_amount(std::string_view(Token).substr(0, 3)), static_cast<float>(std::stoi(height)) * 100.f * FEET, kind);
 		return true;
 	}
 	if (Token.size() == 5 && Token.starts_with("VV"))
 	{
-		if (all_digits(Token.substr(2)))
+		if (all_digits(std::string_view(Token).substr(2)))
 			Reading.verticalvisibility = static_cast<float>(std::stoi(Token.substr(2))) * 100.f * FEET;
 		Reading.understood = true;
 		return true;
@@ -937,7 +940,7 @@ void read_present_weather(std::string const &Token, metar_reading &Reading)
 // the fog the report has: the thickness of it, from the vertical visibility, the shallow fog or the ordinary one
 float fog_thickness_of(metar_reading const &Reading)
 {
-	if (Reading.verticalvisibility)
+	if (Reading.verticalvisibility.has_value())
 		return std::max(*Reading.verticalvisibility, 30.f);
 	return Reading.shallowfog ? 8.f : 120.f;
 }
@@ -952,10 +955,10 @@ float fog_noise_of(metar_reading const &Reading)
 // the visibility, the fog and the haze, the precipitation of what the report said
 void apply_air(metar_reading const &Reading, weather_conditions &Conditions)
 {
-	if (Reading.visibility)
+	if (Reading.visibility.has_value())
 		Conditions.visibility = *Reading.visibility;
 	Conditions.groundfog_thickness = 0.f;
-	if (Reading.fog || Reading.verticalvisibility)
+	if (Reading.fog || Reading.verticalvisibility.has_value())
 	{
 		// the reported visibility is the one in the fog; above it the air is clearer
 		auto const infog{Reading.visibility.value_or(500.f)};
@@ -1008,7 +1011,7 @@ std::vector<cloud_layer> report_clouds(metar_reading const &Reading)
 			cloud.top = std::max(cloud.base + 100.f, std::min(cloud.top, Reading.layers[l + 1].base - 100.f));
 		clouds.push_back(cloud);
 	}
-	if (Reading.thunder && std::none_of(clouds.begin(), clouds.end(), [](cloud_layer const &Layer) { return Layer.type == cloud_type::cumulonimbus; }))
+	if (Reading.thunder && std::ranges::none_of(clouds, [](cloud_layer const &Layer) { return Layer.type == cloud_type::cumulonimbus; }))
 		clouds.push_back(typical_layer(cloud_type::cumulonimbus, 0.3f, 900.f));
 	return clouds;
 }
@@ -1036,7 +1039,7 @@ bool parse_metar(std::string_view const Report, weather_conditions &Conditions)
 		return false;
 
 	apply_air(reading, Conditions);
-	if (reading.cloudsgiven || reading.verticalvisibility)
+	if (reading.cloudsgiven || reading.verticalvisibility.has_value())
 		Conditions.clouds = report_clouds(reading);
 	Conditions.normalize();
 	return true;

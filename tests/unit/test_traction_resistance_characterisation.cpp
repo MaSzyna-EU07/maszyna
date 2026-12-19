@@ -25,7 +25,7 @@ struct graph {
     std::vector<std::unique_ptr<TTraction>> spans;
 };
 
-graph make_graph( std::mt19937 &Generator ) {
+graph make_graph( std::mt19937 &Generator ) { // NOSONAR(cpp:S2245) seeded on purpose, the test draws the same inputs every run; nothing secret is drawn
     auto const pick = [ & ]( unsigned const Bound ) { return static_cast<unsigned>( Generator() % Bound ); };
     graph result;
     scene::node_data const data;
@@ -84,9 +84,9 @@ TEST_CASE( "traction: the resistance of the spans from the ones which are fed is
     std::uint64_t hash { 14695981039346656037ULL };
     std::size_t colours { 0 };
     for( unsigned round = 0; round < 6000; ++round ) {
-        std::mt19937 first { round + 11u };
+        std::mt19937 first { round + 11u }; // NOSONAR(cpp:S2245) seeded on purpose, the test draws the same inputs every run; nothing secret is drawn
         auto now { make_graph( first ) };
-        std::mt19937 calls { round * 7u + 3u };
+        std::mt19937 calls { round * 7u + 3u }; // NOSONAR(cpp:S2245) seeded on purpose, the test draws the same inputs every run; nothing secret is drawn
         for( auto call = 1 + calls() % 4; call > 0; --call ) {
             auto const which { calls() % now.spans.size() };
             auto const direction { static_cast<int>( calls() % 3 ) - 1 };

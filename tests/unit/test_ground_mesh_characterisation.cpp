@@ -19,16 +19,33 @@ namespace
 using triangle = ground_mesh::triangle;
 using world_triangle = ground_mesh::world_triangle;
 
+// a number from [Low, High), worked out from the bits of the generator alone: std::uniform_real_distribution gives other numbers
+// with GCC than with MSVC, and the orders below are kept as numbers
+float uniform(std::mt19937 &Random, float const Low, float const High)
+{
+	return Low + (High - Low) * (static_cast<float>(Random() >> 8) * 0x1p-24f);
+}
+
+double uniform(std::mt19937 &Random, double const Low, double const High)
+{
+	return Low + (High - Low) * (static_cast<double>(Random()) * 0x1p-32);
+}
+
 std::vector<triangle> scatter(unsigned const Seed, int const Count, float const Extent, float const Size)
 {
-	std::mt19937 random{Seed};
-	std::uniform_real_distribution<float> place{0.f, Extent};
-	std::uniform_real_distribution<float> spread{-Size, Size};
+	std::mt19937 random{Seed}; // NOSONAR(cpp:S2245) seeded on purpose, the test scatters the same triangles every run; nothing secret
 	std::vector<triangle> result;
 	for (int i = 0; i < Count; ++i)
 	{
-		glm::vec3 const base{place(random), place(random) * 0.1f, place(random)};
-		result.push_back({base, base + glm::vec3{spread(random), 1.f, spread(random)}, base + glm::vec3{spread(random), 2.f, spread(random)}});
+		auto const x{uniform(random, 0.f, Extent)};
+		auto const y{uniform(random, 0.f, Extent) * 0.1f};
+		auto const z{uniform(random, 0.f, Extent)};
+		glm::vec3 const base{x, y, z};
+		auto const x1{uniform(random, -Size, Size)};
+		auto const z1{uniform(random, -Size, Size)};
+		auto const x2{uniform(random, -Size, Size)};
+		auto const z2{uniform(random, -Size, Size)};
+		result.push_back({base, base + glm::vec3{x1, 1.f, z1}, base + glm::vec3{x2, 2.f, z2}});
 	}
 	return result;
 }
@@ -98,13 +115,15 @@ TEST_CASE("ground mesh: the answer is appended and has the triangles of the rect
 		ground_mesh mesh;
 		mesh.assign(triangles, origin);
 		CHECK(mesh.size() == triangles.size());
-		std::mt19937 random{meshes[m].first + 100};
-		std::uniform_real_distribution<double> at{-0.2, 1.2};
-		std::uniform_real_distribution<double> wide{0.0, 0.5};
+		std::mt19937 random{meshes[m].first + 100}; // NOSONAR(cpp:S2245) seeded on purpose, the same rectangles every run; nothing secret
 		for (int query = 0; query < 400; ++query)
 		{
-			glm::dvec2 const min{origin.x + extents[m] * at(random), origin.z + extents[m] * at(random)};
-			glm::dvec2 const max{min.x + extents[m] * wide(random), min.y + extents[m] * wide(random)};
+			auto const minx{origin.x + extents[m] * uniform(random, -0.2, 1.2)};
+			auto const minz{origin.z + extents[m] * uniform(random, -0.2, 1.2)};
+			glm::dvec2 const min{minx, minz};
+			auto const maxx{min.x + extents[m] * uniform(random, 0.0, 0.5)};
+			auto const maxz{min.y + extents[m] * uniform(random, 0.0, 0.5)};
+			glm::dvec2 const max{maxx, maxz};
 			auto expected{brute(triangles, origin, min, max)};
 			auto got{numbers(triangles, origin, ask(mesh, min, max))};
 			CHECK(got.size() == expected.size());

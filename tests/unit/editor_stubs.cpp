@@ -3,6 +3,8 @@
 
 #include "stdafx.h"
 #include "utilities/translation.h"
+#include "editor/editorTrack.hpp"
+#include "world/Track.h"
 
 locale Translations;
 
@@ -14,8 +16,6 @@ const char *locale::lookup_n(const char *singular, const char *plural, long long
 
 // editor/editorTrack.cpp reaches into the whole of the scenery (the tracks, the region, the includes), so it isn't linked: this is
 // its place_switch() as it stands there, the one function of it the connections of the switches (editorConnections.cpp) use
-#include "editor/editorTrack.hpp"
-#include "world/Track.h"
 
 std::vector<segment_data> editor_track::place_switch(switch_template const &Template, glm::dvec3 const &Origin, glm::dvec2 const &Direction, int const Side, double const Grade)
 {
@@ -28,7 +28,7 @@ std::vector<segment_data> editor_track::place_switch(switch_template const &Temp
 	};
 	auto const put = [&](segment_data const &Local) {
 		segment_data path{Local};
-		path.transform([&](glm::dvec3 const &Point) { return Origin + vector(Point); }, vector);
+		path.transform([&Origin, &vector](glm::dvec3 const &Point) { return Origin + vector(Point); }, vector);
 		if (Side < 0)
 		{
 			path.rolls = {-Local.rolls[0], -Local.rolls[1]};

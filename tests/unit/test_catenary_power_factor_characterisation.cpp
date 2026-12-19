@@ -217,7 +217,7 @@ TEST_CASE( "catenary power: the factors are kept for the next step and the loads
 }
 
 TEST_CASE( "catenary power: factoring a random network of fixed seed" ) {
-    std::mt19937 generator { 20261219u };
+    std::mt19937 generator { 20261219u }; // NOSONAR(cpp:S2245) seeded on purpose, the test draws the same inputs every run; nothing secret is drawn
     auto const pick = [ & ]( int const Bound ) { return static_cast<int>( generator() % static_cast<unsigned>( Bound ) ); };
     for( int round = 0; round < 8; ++round ) {
         plan random;

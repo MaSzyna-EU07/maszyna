@@ -91,8 +91,7 @@ basic_controller::update( double const Timestep ) -> int {
 
     // update timers
     m_updateaccumulator += Timestep;
-    auto const updatecount = std::floor( m_updateaccumulator / m_updaterate );
-    if( updatecount > 0 ) {
+    if( auto const updatecount = std::floor( m_updateaccumulator / m_updaterate ); updatecount > 0 ) {
         auto const updateamount = static_cast<short>( updatecount * 1000 * m_updaterate );
         for( auto const timerhandle : m_timerhandles ) {
             auto &timer{ element( timerhandle ) };
@@ -359,41 +358,42 @@ basic_controller::run() -> int {
 
     for( auto const &operation : m_program ) {
         // TBD: replace switch with function table for better readability/maintenance?
+        using enum opcode_e;
         switch( operation.code ) {
 
-            case opcode_e::op_ld: {
+            case op_ld: {
                 begin_rung();
                 m_accumulator.emplace_back( output( operation.element ) );
                 break;
             }
 
-            case opcode_e::op_ldi: {
+            case op_ldi: {
                 begin_rung();
                 m_accumulator.emplace_back( inverse( output( operation.element ) ) );
                 break;
             }
 
-            case opcode_e::op_and:
-            case opcode_e::op_ani:
-            case opcode_e::op_anb:
-            case opcode_e::op_or:
-            case opcode_e::op_ori:
-            case opcode_e::op_orb: {
+            case op_and:
+            case op_ani:
+            case op_anb:
+            case op_or:
+            case op_ori:
+            case op_orb: {
                 combine( operation, programline );
                 break;
             }
 
-            case opcode_e::op_out: {
+            case op_out: {
                 run_out( operation, programline );
                 break;
             }
 
-            case opcode_e::op_set: {
+            case op_set: {
                 run_set( operation, programline );
                 break;
             }
 
-            case opcode_e::op_rst: {
+            case op_rst: {
                 run_rst( operation, programline );
                 break;
             }

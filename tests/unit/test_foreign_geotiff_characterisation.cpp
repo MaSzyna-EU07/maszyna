@@ -418,7 +418,7 @@ struct terrain_answer
 // the heights the terrain source gives for an area of 6 x 6 pixels of a metre, the north-west corner of it at 500000, 400000 (PUWG 1992)
 terrain_answer ask_terrain(std::string const &Options, std::vector<std::uint8_t> const &File, float const Start = -101.f)
 {
-	std::string const url{"http://source.invalid/terrain.tif"};
+	std::string const url{"https://source.invalid/terrain.tif"};
 	write_sources("terrain case wcs crs=2180 offset=0 url=" + url + " " + Options + "\n");
 	write_bytes(cached("case", url, ".tif"), File);
 	editor_http::client client;
@@ -835,7 +835,7 @@ std::vector<scenario> imagery_scenarios()
 
 imagery_answer ask_imagery(scenario const &Item)
 {
-	std::string const url{"http://source.invalid/imagery.tif"};
+	std::string const url{"https://source.invalid/imagery.tif"};
 	return ask_ortho("ortho case wcs crs=2180 url=" + url + " " + Item.options + "\n", {{cached("case", url, ".img"), Item.file}});
 }
 
@@ -1015,7 +1015,7 @@ std::vector<float> heights_given(given const Given)
 
 std::string source_url(std::string const &Name)
 {
-	return "http://source.invalid/" + Name + ".tif";
+	return "https://source.invalid/" + Name + ".tif";
 }
 
 struct fill_case

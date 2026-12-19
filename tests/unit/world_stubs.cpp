@@ -21,30 +21,30 @@
 
 namespace simulation {
 
-world_environment Environment;
-scenario_time Time;
-TTrain *Train{nullptr};
-scene::basic_region *Region{nullptr};
-traction_table Traction;
-powergridsource_table Powergrid;
+world_environment Environment; // NOSONAR(cpp:S5421) the engine's extern global, declared in the headers; it can't be const
+scenario_time Time; // NOSONAR(cpp:S5421) the engine's extern global, declared in the headers; it can't be const
+TTrain *Train{nullptr}; // NOSONAR(cpp:S5421) the engine's extern global, declared in the headers; it can't be const
+scene::basic_region *Region{nullptr}; // NOSONAR(cpp:S5421) the engine's extern global, declared in the headers; it can't be const
+traction_table Traction; // NOSONAR(cpp:S5421) the engine's extern global, declared in the headers; it can't be const
+powergridsource_table Powergrid; // NOSONAR(cpp:S5421) the engine's extern global, declared in the headers; it can't be const
 
 } // namespace simulation
 
-std::unique_ptr<gfx_renderer> GfxRenderer;
+std::unique_ptr<gfx_renderer> GfxRenderer; // NOSONAR(cpp:S5421) the engine's extern global, declared in the headers; it can't be const
 
-void world_environment::compute_weather() const {}
+void world_environment::compute_weather() const { /* no weather is computed here */ }
 float cSun::getAngle() const { return 0.f; }
 
 // the parts of the environment the weather sits in (simulation/simulationenvironment.h): made without a sky, a sun, a moon or sounds
 CSkyDome::CSkyDome(int const Tesselation) : m_tesselation(Tesselation) {}
-CSkyDome::~CSkyDome() {}
-cSun::cSun() {}
-cSun::~cSun() {}
-cMoon::cMoon() {}
-cMoon::~cMoon() {}
-basic_precipitation::~basic_precipitation() {}
+CSkyDome::~CSkyDome() = default;
+cSun::cSun() = default;
+cSun::~cSun() = default;
+cMoon::cMoon() = default;
+cMoon::~cMoon() = default;
+basic_precipitation::~basic_precipitation() = default;
 sound_source::sound_source(sound_placement const, float const) {}
-sound_source::~sound_source() {}
+sound_source::~sound_source() = default;
 
 // where the editor keeps the origin of the aerial photos of a scenery: nowhere, as no scenery is loaded
 namespace editor_geo {
@@ -55,20 +55,20 @@ bool in_poland(glm::dvec2 const &) { return true; }
 // the nodes of the scene and the power sources, made of nothing but their names
 scene::basic_node::basic_node(scene::node_data const &Nodedata) : m_name{Nodedata.name} {}
 TTractionPowerSource::TTractionPowerSource(scene::node_data const &Nodedata) : basic_node{Nodedata} {}
-void TTractionPowerSource::Init(double const, double const) {}
-double TTractionPowerSource::CurrentGet(double const) { return 0.0; }
+void TTractionPowerSource::Init(double const, double const) { /* nothing to set up */ } // NOSONAR(cpp:S5817) signature from world/TractionPower.h
+double TTractionPowerSource::CurrentGet(double const) { return 0.0; } // NOSONAR(cpp:S5817) signature from world/TractionPower.h
 
-std::tuple<TTraction *, int> scene::basic_region::find_traction(glm::dvec3 const &, TTraction const *) { return {nullptr, 0}; }
-std::tuple<TTraction *, int> scene::basic_region::find_traction(glm::dvec3 const &, TTraction const *, int const) { return {nullptr, 0}; }
+std::tuple<TTraction *, int> scene::basic_region::find_traction(glm::dvec3 const &, TTraction const *) { return {nullptr, 0}; } // NOSONAR(cpp:S5817) signature from scene/scene.h
+std::tuple<TTraction *, int> scene::basic_region::find_traction(glm::dvec3 const &, TTraction const *, int const) { return {nullptr, 0}; } // NOSONAR(cpp:S5817) signature from scene/scene.h
 
 // the catenary spans of the new network, which a span of the old one never has here
 bool catenary_power_voltage(TTraction const &, double, double, double &) { return false; }
 bool catenary_span_lines(TTraction const &, std::vector<gfx::basic_vertex> &) { return false; }
 std::string catenary_span_symbol(TTraction const &) { return {}; }
-void catenary_span_assign(TTraction &, std::string const &, double, double, catenary_span_extras const &) {}
-void catenary_span_gaps(TTraction const &, double const *, double const *) {}
-void catenary_span_no_y(TTraction const &, bool, bool) {}
-void catenary_span_refresh(TTraction &) {}
-void TTractionPowerSource::deserialize_(std::istream &) {}
-void TTractionPowerSource::serialize_(std::ostream &) const {}
-void TTractionPowerSource::export_as_text_(std::ostream &) const {}
+void catenary_span_assign(TTraction &, std::string const &, double, double, catenary_span_extras const &) { /* not reached by these tests */ }
+void catenary_span_gaps(TTraction const &, double const *, double const *) { /* not reached by these tests */ }
+void catenary_span_no_y(TTraction const &, bool, bool) { /* not reached by these tests */ }
+void catenary_span_refresh(TTraction &) { /* not reached by these tests */ }
+void TTractionPowerSource::deserialize_(std::istream &) { /* not reached by these tests */ }
+void TTractionPowerSource::serialize_(std::ostream &) const { /* not reached by these tests */ }
+void TTractionPowerSource::export_as_text_(std::ostream &) const { /* not reached by these tests */ }

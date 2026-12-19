@@ -30,7 +30,7 @@ struct scenario {
 };
 
 struct draw {
-    std::mt19937 generator;
+    std::mt19937 generator; // NOSONAR(cpp:S2245) seeded on purpose, the test draws the same inputs every run; nothing secret is drawn
     int pick( int const Bound ) { return static_cast<int>( generator() % static_cast<unsigned>( Bound ) ); }
     bool chance( int const Percent ) { return pick( 100 ) < Percent; }
 };
@@ -164,7 +164,7 @@ std::uint64_t fnv( std::string const &Text, std::uint64_t Hash = 146959810393466
 } // namespace
 
 TEST_CASE( "catenary power: build makes the same circuit as it did of generated networks" ) {
-    draw drawing { std::mt19937 { 20261219u } };
+    draw drawing { std::mt19937 { 20261219u } }; // NOSONAR(cpp:S2245) seeded on purpose, the test draws the same inputs every run; nothing secret is drawn
     std::uint64_t hash { 14695981039346656037ULL };
     std::size_t powered { 0 };
     std::size_t breakers { 0 };

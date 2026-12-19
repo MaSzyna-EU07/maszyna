@@ -644,7 +644,7 @@ public:
     circuit_builder( std::vector<span_input> const &Spans, std::vector<source_input> const &Sources, std::vector<link_input> const &Links,
         std::vector<source> const &Previous, std::vector<breaker> const &PreviousBreakers, mapping &Result ) :
         m_spans { Spans }, m_sources { Sources }, m_links { Links }, m_previous { Previous }, m_previousbreakers { PreviousBreakers },
-        m_result { Result }, m_network { Result.network }, m_config { current_settings() }, m_count { Spans.size() } {}
+        m_result { Result }, m_network { Result.network }, m_count { Spans.size() } {}
     void run();
 
 private:
@@ -660,14 +660,14 @@ private:
     int outlet_of( std::size_t Source, int Outlet ) const;
     void keep_state( source &Item ) const;
     void keep_state( breaker &Item ) const;
-    void add_earth( std::string const &Name, int Node );
+    void add_earth( std::string_view Name, int Node );
     void join_ends();
     void make_branches();
     void join_parts();
     void note_nearest( std::size_t Item );
     void make_outlets();
     void pair_partners();
-    void set_partner( std::size_t Source, std::size_t Outlet, std::string const &Partner );
+    void set_partner( std::size_t Source, std::size_t Outlet, std::string_view Partner );
     void attach_nearest();
     void attach_feed( std::size_t Source, feed_input const &Feed );
     void attach_feeds();
@@ -681,7 +681,7 @@ private:
     std::vector<breaker> const &m_previousbreakers;
     mapping &m_result;
     circuit &m_network;
-    settings const &m_config;
+    settings const &m_config { current_settings() };
     std::size_t m_count;
     std::map<std::string, std::size_t, std::less<>> m_named;
     // końce przęseł (przęsło * 2 + koniec) łączone w węzły
@@ -764,7 +764,7 @@ int circuit_builder::outlet_of( std::size_t const Source, int const Outlet ) con
 }
 
 // koniec przęsła zwarty z szynami: źródło 0 V przyjmujące prąd w obie strony, bez wyłącznika
-void circuit_builder::add_earth( std::string const &Name, int const Node ) {
+void circuit_builder::add_earth( std::string_view const Name, int const Node ) {
     source earth;
     earth.name = Name;
     earth.node = Node;
@@ -846,7 +846,7 @@ void circuit_builder::make_outlets() {
     }
 }
 
-void circuit_builder::set_partner( std::size_t const Source, std::size_t const Outlet, std::string const &Partner ) {
+void circuit_builder::set_partner( std::size_t const Source, std::size_t const Outlet, std::string_view const Partner ) {
     auto &breakers { m_network.breakers() };
     for( std::size_t other = 0; other < breakers.size(); ++other ) {
         if( breakers[ other ].name == Partner ) { breakers[ m_outlets[ { Source, Outlet } ] ].partner = static_cast<int>( other ); }
@@ -900,8 +900,7 @@ void circuit_builder::map_powered() {
     for( auto &item : m_network.breakers() ) { tripped.push_back( item.tripped ? 1 : 0 ); item.tripped = false; }
     m_network.prepare();
     for( std::size_t item = 0; item < m_count; ++item ) {
-        auto const &first { m_network.branches()[ m_branches[ item ] ] };
-        if( m_network.island_powered( first.a ) ) { m_result.branch[ item ] = m_branches[ item ]; }
+        if( auto const &first { m_network.branches()[ m_branches[ item ] ] }; m_network.island_powered( first.a ) ) { m_result.branch[ item ] = m_branches[ item ]; }
         if( m_after[ item ] >= 0 && m_network.island_powered( m_network.branches()[ m_after[ item ] ].b ) ) { m_result.branch_after[ item ] = m_after[ item ]; }
     }
     if( std::ranges::any_of( tripped, []( char const Flag ) { return Flag != 0; } ) ) {
@@ -917,7 +916,7 @@ void circuit_builder::run() {
     m_result.sources.clear();
     m_result.spans = m_spans;
     if( m_spans.empty() ) { return; }
-    for( std::size_t index = 0; index < m_sources.size(); ++index ) { m_named.emplace( m_sources[ index ].parameters.name, index ); }
+    for( std::size_t index = 0; index < m_sources.size(); ++index ) { m_named.try_emplace( m_sources[ index ].parameters.name, index ); }
     m_parent.resize( m_count * 2 );
     join_ends();
     make_branches();

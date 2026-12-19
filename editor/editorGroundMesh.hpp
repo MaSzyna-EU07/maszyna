@@ -103,19 +103,20 @@ class ground_mesh
 		}
 		for (int row = firstrow; row <= lastrow; ++row)
 			for (int column = firstcolumn; column <= lastcolumn; ++column)
-				collect_cell(static_cast<std::size_t>(row) * m_columns + column, low, high, Out);
+				collect_cell(static_cast<std::size_t>(row) * m_columns + column, low, high, m_seen, m_query, Out);
 	}
 
   private:
-	// appends the triangles listed in a cell which no earlier cell of the lookup reported and whose bounds overlap the rectangle
-	void collect_cell(std::size_t const Cell, glm::vec2 const &Low, glm::vec2 const &High, std::vector<world_triangle> &Out) const
+	// appends the triangles listed in a cell which no earlier cell of the lookup reported and whose bounds overlap the rectangle.
+	// Seen and Query are the scratch state of the lookup, given by collect() while it holds m_lookup
+	void collect_cell(std::size_t const Cell, glm::vec2 const &Low, glm::vec2 const &High, std::vector<std::uint32_t> &Seen, std::uint32_t const Query, std::vector<world_triangle> &Out) const
 	{
 		for (auto item = m_starts[Cell]; item < m_starts[Cell + 1]; ++item)
 		{
 			auto const index{m_items[item]};
-			if (m_seen[index] == m_query)
+			if (Seen[index] == Query)
 				continue;
-			m_seen[index] = m_query;
+			Seen[index] = Query;
 			auto const &entry{m_triangles[index]};
 			if (std::max({entry[0].x, entry[1].x, entry[2].x}) < Low.x || std::min({entry[0].x, entry[1].x, entry[2].x}) > High.x || std::max({entry[0].z, entry[1].z, entry[2].z}) < Low.y ||
 			    std::min({entry[0].z, entry[1].z, entry[2].z}) > High.y)

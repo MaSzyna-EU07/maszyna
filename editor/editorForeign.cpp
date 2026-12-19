@@ -1085,9 +1085,7 @@ std::optional<fetched> read_georeferenced(std::vector<std::uint8_t> const &data,
 			return fetched::failed;
 		}
 		if (Source.has_nodata)
-			for (auto &value : Out.heights)
-				if (std::abs(value - Source.nodata) < 1e-3)
-					value = std::numeric_limits<float>::quiet_NaN();
+			blank_nodata(Out.heights, Source.nodata);
 		return fetched::data;
 	}
 	return std::nullopt;
