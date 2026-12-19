@@ -355,13 +355,13 @@ bool vulkan14_renderer::context::submit(render_job &Job, char const *&Failure)
 		waits.push_back(signal);
 	}
 	// the uploads first, in the same submit: their barriers make them done before the frame uses what they copied
-	std::vector<VkCommandBufferSubmitInfo> commands;
+	std::vector<VkCommandBufferSubmitInfo> submitInfos;
 	if (Job.uploaded)
 	{
 		VkCommandBufferSubmitInfo info{};
 		info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO;
 		info.commandBuffer = frame.uploads;
-		commands.push_back(info);
+		submitInfos.push_back(info);
 	}
 	// the chunks of the frame in their order: a rendering suspended at the end of one is resumed at the start of the next
 	for (auto const chunk : frame.chunks)
@@ -369,7 +369,7 @@ bool vulkan14_renderer::context::submit(render_job &Job, char const *&Failure)
 		VkCommandBufferSubmitInfo info{};
 		info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO;
 		info.commandBuffer = chunk;
-		commands.push_back(info);
+		submitInfos.push_back(info);
 	}
 	VkLatencySubmissionPresentIdNV latency{};
 	latency.sType = VK_STRUCTURE_TYPE_LATENCY_SUBMISSION_PRESENT_ID_NV;
@@ -378,7 +378,7 @@ bool vulkan14_renderer::context::submit(render_job &Job, char const *&Failure)
 	// for it. the waits for the images of the windows and the signals go with the rest, which draws them
 	std::array<VkSubmitInfo2, 3> submits{};
 	std::uint32_t count{0};
-	auto first{commands.size()};
+	auto first{submitInfos.size()};
 	// with metalfx the part before the split ends with the inputs of the scaler, which runs on the metal queue once it's done, and
 	// the rest waits for it (vulkan14metalfx.h). its frame interpolation splits the rest once more the same way: the values of its
 	// semaphore are four for each frame
@@ -413,7 +413,7 @@ bool vulkan14_renderer::context::submit(render_job &Job, char const *&Failure)
 		auto &before{submits[count++]};
 		before.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2;
 		before.commandBufferInfoCount = static_cast<std::uint32_t>(first);
-		before.pCommandBufferInfos = commands.data();
+		before.pCommandBufferInfos = submitInfos.data();
 #ifdef __APPLE__
 		before.signalSemaphoreInfoCount = (metal ? 1 : 0);
 		before.pSignalSemaphoreInfos = &metalStart;
@@ -431,7 +431,7 @@ bool vulkan14_renderer::context::submit(render_job &Job, char const *&Failure)
 		middle.waitSemaphoreInfoCount = static_cast<std::uint32_t>(middleWaits.size());
 		middle.pWaitSemaphoreInfos = middleWaits.data();
 		middle.commandBufferInfoCount = static_cast<std::uint32_t>(second - first);
-		middle.pCommandBufferInfos = commands.data() + first;
+		middle.pCommandBufferInfos = submitInfos.data() + first;
 		middle.signalSemaphoreInfoCount = 1;
 		middle.pSignalSemaphoreInfos = &interpolationStart;
 		first = second;
@@ -447,8 +447,8 @@ bool vulkan14_renderer::context::submit(render_job &Job, char const *&Failure)
 	}
 	submit.waitSemaphoreInfoCount = static_cast<std::uint32_t>(waits.size());
 	submit.pWaitSemaphoreInfos = waits.data();
-	submit.commandBufferInfoCount = static_cast<std::uint32_t>(commands.size() - (split ? first : 0));
-	submit.pCommandBufferInfos = commands.data() + (split ? first : 0);
+	submit.commandBufferInfoCount = static_cast<std::uint32_t>(submitInfos.size() - (split ? first : 0));
+	submit.pCommandBufferInfos = submitInfos.data() + (split ? first : 0);
 	submit.signalSemaphoreInfoCount = static_cast<std::uint32_t>(Job.signals.size());
 	submit.pSignalSemaphoreInfos = Job.signals.data();
 	if (auto const result{vkQueueSubmit2(device.graphics_queue(), count, submits.data(), VK_NULL_HANDLE)}; false == vk14::verify_result(result, "vkQueueSubmit2", __FILE__, __LINE__))
@@ -584,14 +584,14 @@ bool vulkan14_renderer::context::present(std::vector<vk14::swapchain *> const &W
 
 	std::vector<VkSemaphore> waits;
 	std::vector<VkSwapchainKHR> swapchains;
-	std::vector<std::uint32_t> images;
+	std::vector<std::uint32_t> imageIndices;
 	std::vector<std::uint64_t> presentids;
 	std::vector results(Windows.size(), VK_SUCCESS);
 	for (auto const *window : Windows)
 	{
 		waits.push_back(window->present_semaphore());
 		swapchains.push_back(window->handle());
-		images.push_back(window->image_index());
+		imageIndices.push_back(window->image_index());
 		presentids.push_back(window == main ? Id : 0);
 	}
 	VkPresentIdKHR presentid{};
@@ -605,7 +605,7 @@ bool vulkan14_renderer::context::present(std::vector<vk14::swapchain *> const &W
 	info.pWaitSemaphores = waits.data();
 	info.swapchainCount = static_cast<std::uint32_t>(swapchains.size());
 	info.pSwapchains = swapchains.data();
-	info.pImageIndices = images.data();
+	info.pImageIndices = imageIndices.data();
 	info.pResults = results.data();
 	if (lowlatency)
 	{
