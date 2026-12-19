@@ -87,6 +87,7 @@ struct power_editor
 	tool m_tool{tool::pole};
 	pole_choice m_choice;
 	bool m_carry{true}; // the pole tool hangs the conductor on from the pole put down before
+	mutable std::string m_status; // the last status told, for the self-test
 	int m_conductor{0}; // of the conductors of the catalogue
 	// the run being hung: the poles it went through, the lines of its conductors (one a fixing of its first pole)
 	std::vector<powerpole_node *> m_run_poles;
