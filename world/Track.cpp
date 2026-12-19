@@ -4490,7 +4490,7 @@ path_table::InitTracks() {
         for( auto const *other : track->join_switches() ) {
             ++switchjoints;
             auto const &location { track->location() };
-            WriteLog( std::format( "Switch \"{}\" at {:.1f} {:.1f} joined directly to switch \"{}\"", track->name(), location.x, location.z, other->name() ) );
+            WriteLog( std::format( R"(Switch "{}" at {:.1f} {:.1f} joined directly to switch "{}")", track->name(), location.x, location.z, other->name() ) );
         }
     }
     if( switchjoints > 0 ) {

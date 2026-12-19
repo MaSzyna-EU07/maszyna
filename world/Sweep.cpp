@@ -1159,7 +1159,7 @@ std::vector<scene::shape_node> sweep_node::create_shapes() const
 			percopy += part.vertices.size();
 	auto const limit{std::max<std::size_t>(1, vertex_limit / std::max<std::size_t>(1, percopy))};
 	if (static_cast<std::size_t>(copies) > limit)
-		ErrorLog(std::format("Bad sweep: \"{}\" would make {} copies of \"{}\", only {} are made", m_name, copies, definition.model, limit));
+		ErrorLog(std::format(R"(Bad sweep: "{}" would make {} copies of "{}", only {} are made)", m_name, copies, definition.model, limit));
 	auto const count{std::min<std::size_t>(copies, limit)};
 	struct batch
 	{

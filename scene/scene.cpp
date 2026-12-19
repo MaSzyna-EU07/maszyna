@@ -3083,7 +3083,7 @@ basic_region::StoreHeights( std::string const &Filename, std::uint64_t const Eng
         auto const whole { terrainSpill->Visit( [ &surfaces, &names ]( material_handle const Material, std::span<world_vertex const> const Vertices ) {
             surfaces.emplace_back( Vertices, names.of( materialName( Material ) ) ); } ) };
         if( false == whole ) {
-            ErrorLog( std::format( "Bad height layer: \"{}\" couldn't be written: the terrain of the spill \"{}\" can't be read back", Filename, terrainSpill->Path().string() ) );
+            ErrorLog( std::format( R"(Bad height layer: "{}" couldn't be written: the terrain of the spill "{}" can't be read back)", Filename, terrainSpill->Path().string() ) );
             return HeightsStored::failed;
         }
         WriteLog( std::format( "Shape spill: the height layer made of {} terrain shapes, {:.1f} MB, read back from \"{}\" (world.streaming)",
