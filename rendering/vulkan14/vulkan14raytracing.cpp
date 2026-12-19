@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <cstring>
+#include <format>
 
 namespace vk14
 {
@@ -173,7 +174,7 @@ bool ray_tracing::init(device const &Device, allocator &Memory, deletion_queue &
 	{
 		m_freetextures.push_back(index - 1);
 	}
-	log_info("ray traced reflections: up to " + std::to_string(m_texturecount) + " textures of the scenery, " + std::to_string(Frames) + " sets");
+	log_info(std::format("ray traced reflections: up to {} textures of the scenery, {} sets", m_texturecount, Frames));
 	return true;
 }
 

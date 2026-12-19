@@ -301,10 +301,10 @@ void vulkan14_renderer::init_frame_data()
 	Global.iMaxTextureSize = std::min(Global.iMaxTextureSize, texturesize);
 	Global.iMaxCabTextureSize = std::min(Global.iMaxCabTextureSize, texturesize);
 	Global.CurrentMaxTextureSize = Global.iMaxTextureSize;
-	WriteLog("texture sizes capped at " + std::to_string(Global.iMaxTextureSize) + "p (" + std::to_string(Global.iMaxCabTextureSize) + "p for cab textures)");
+	WriteLog(std::format("texture sizes capped at {}p ({}p for cab textures)", Global.iMaxTextureSize, Global.iMaxCabTextureSize));
 	if (Global.iMultisampling)
 	{
-		WriteLog("using multisampling x" + std::to_string(1 << Global.iMultisampling));
+		WriteLog(std::format("using multisampling x{}", 1 << Global.iMultisampling));
 	}
 	// the image of the main window: a part of the window (gfx.buffer.percent) stretched to it, or with dlss the size it planned,
 	// upscaled to the window
@@ -558,7 +558,7 @@ bool make_targets(vk14::allocator const &Memory, vk14::deletion_queue &Deletions
 	{
 		if (false == failedbefore)
 		{
-			vk14::log_error("the images of a viewport of " + std::to_string(extent.width) + "x" + std::to_string(extent.height) + " can't be made, trying again every second");
+			vk14::log_error(std::format("the images of a viewport of {}x{} can't be made, trying again every second", extent.width, extent.height));
 		}
 		// what was made of them goes: the viewport isn't drawn without all of them
 		Deletions.push(Value, [partial = std::move(Targets)]() { /* the captured objects are released here */ });

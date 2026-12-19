@@ -269,7 +269,7 @@ bool opengl46_renderer::Init(GLFWwindow *Window)
 		GLint alignment{256};
 		glGetIntegerv(GL_SHADER_STORAGE_BUFFER_OFFSET_ALIGNMENT, &alignment);
 		if ((alignment <= 0) || (sizeof(gl::model_ubs) % static_cast<std::size_t>(alignment) != 0))
-			throw gl::shader_exception("storage buffer offset alignment of " + std::to_string(alignment) + " bytes");
+			throw gl::shader_exception(std::format("storage buffer offset alignment of {} bytes", alignment));
 		std::string const defines{"#define MODEL_DRAWS 1\n"};
 		m_vertex_multidraw_shader = std::make_unique<gl::shader>("vertex.vert", defines);
 		gl::shader prepassvertex("depthprepass.vert", defines);
@@ -565,7 +565,7 @@ bool opengl46_renderer::init_viewport(viewport_config &vp)
 
 	glfwMakeContextCurrent(vp.window);
 
-	WriteLog("init viewport: " + std::to_string(vp.width) + " x " + std::to_string(vp.height));
+	WriteLog(std::format("init viewport: {} x {}", vp.width, vp.height));
 
     if (vp.real_window)
         glfwSwapInterval( Global.VSync ? 1 : 0 );

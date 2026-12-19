@@ -191,7 +191,7 @@ bool vulkan14_renderer::context::create_frames(std::uint32_t const Count, std::s
 			Reason = "no command buffer";
 			return false;
 		}
-		instance.set_object_name(handle, VK_OBJECT_TYPE_COMMAND_BUFFER, reinterpret_cast<std::uint64_t>(frames[i].uploads), "uploads " + std::to_string(i));
+		instance.set_object_name(handle, VK_OBJECT_TYPE_COMMAND_BUFFER, reinterpret_cast<std::uint64_t>(frames[i].uploads), std::format("uploads {}", i));
 		frames[i].compute_stream.set_compute_queue(true);
 		if (async_compute)
 		{
@@ -206,7 +206,7 @@ bool vulkan14_renderer::context::create_frames(std::uint32_t const Count, std::s
 				Reason = "no command buffer of the compute queue";
 				return false;
 			}
-			instance.set_object_name(handle, VK_OBJECT_TYPE_COMMAND_BUFFER, reinterpret_cast<std::uint64_t>(frames[i].compute_buffer), "async compute " + std::to_string(i));
+			instance.set_object_name(handle, VK_OBJECT_TYPE_COMMAND_BUFFER, reinterpret_cast<std::uint64_t>(frames[i].compute_buffer), std::format("async compute {}", i));
 		}
 	}
 	if (Global.gfx_vulkan_renderthread)
@@ -518,7 +518,7 @@ bool vulkan14_renderer::context::skip_frame(render_job &Job, bool const Compute,
 	++skipped_frames;
 	if ((skipped_frames % 600) == 1)
 	{
-		vk14::log_error(std::string(What) + " failed, the frame is left out (" + std::to_string(skipped_frames) + " so far)");
+		vk14::log_error(std::format("{} failed, the frame is left out ({} so far)", What, skipped_frames));
 	}
 	return true;
 }
@@ -973,7 +973,7 @@ void vulkan14_renderer::start_dlss()
 			m_dlssrender = render;
 			m_dlssoutput = output;
 			ctx.lod_bias = ctx.dlss.lod_bias();
-			vk14::log_info("dlss: the bias of the mipmaps of the scene " + std::to_string(ctx.lod_bias) + ", " + std::to_string(ctx.dlss.jitter_phases()) + " offsets of the jitter");
+			vk14::log_info(std::format("dlss: the bias of the mipmaps of the scene {:f}, {} offsets of the jitter", ctx.lod_bias, ctx.dlss.jitter_phases()));
 			// the frame generation, as far as the gpu goes (x3 and x4 from the rtx 50 series on)
 			if (Global.gfx_framegeneration > 1)
 			{
@@ -981,7 +981,7 @@ void vulkan14_renderer::start_dlss()
 				m_generated = std::min(wanted, ctx.dlss.generation_max());
 				if ((m_generated > 0) && (m_generated < wanted))
 				{
-					vk14::log_info("gfx.framegeneration x" + std::to_string(wanted + 1) + ": the gpu goes up to x" + std::to_string(m_generated + 1) + ", using that");
+					vk14::log_info(std::format("gfx.framegeneration x{}: the gpu goes up to x{}, using that", wanted + 1, m_generated + 1));
 				}
 				if ((m_generated > 0) && (false == Global.gfx_vulkan_renderthread))
 				{
@@ -990,7 +990,7 @@ void vulkan14_renderer::start_dlss()
 			}
 			return;
 		}
-		reason = "it doesn't upscale to the window of " + std::to_string(output.x) + "x" + std::to_string(output.y);
+		reason = std::format("it doesn't upscale to the window of {}x{}", output.x, output.y);
 	}
 	ctx.dlss.shutdown();
 	vk14::log_info("gfx.antialiasing dlss: " + reason + ", using taa");
@@ -1172,7 +1172,7 @@ bool vulkan14_renderer::Init(GLFWwindow *Window)
 	}
 	init_frame_data();
 
-	vk14::log_info(std::to_string(framesinflight) + " frames in flight");
+	vk14::log_info(std::format("{} frames in flight", framesinflight));
 	// until the stages of the plan bring them, these parts of the simulator aren't there with vulkan
 	vk14::log_info("not available with vulkan yet: the map panel, python screens in their own windows (N5), panels in their own windows (R5b), VR (X4)");
 	// the settings of eu07.ini which only the opengl renderer takes; everything else of gfx.* is taken here as there
@@ -1235,7 +1235,7 @@ bool vulkan14_renderer::AddViewport(global_settings::extraviewport_config const 
 	viewport->projection = conf.projection;
 	viewport->proj_type = viewport_config::custom;
 	viewport->draw_range = conf.draw_range;
-	vk14::log_info("viewport " + conf.monitor + ": " + std::to_string(conf.width) + "x" + std::to_string(conf.height));
+	vk14::log_info(std::format("viewport {}: {}x{}", conf.monitor, conf.width, conf.height));
 	return true;
 }
 
