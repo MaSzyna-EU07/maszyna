@@ -259,6 +259,7 @@ struct catenary_editor
 			glm::dvec3 to{0.0};
 			glm::dvec2 cursor{0.0};
 			bool moved{false};
+			std::vector<std::pair<std::size_t, catenary::suspension>> lengthened; // the drop snapped onto, lengthened: as it was
 		};
 		drop_hold drag_hang;
 		glm::vec2 pressed{0.f};
@@ -396,6 +397,8 @@ struct catenary_editor
 	int network_contacts(std::string const &Network) const;
 	int new_pole_contacts() const;
 	int compose_contacts() const;
+	bool free_cantilever() const;
+	void network_for_contacts(int Contacts);
 	std::map<std::size_t, int> pole_contacts() const;
 	int pole_holds(catenary::suspension const &Data) const;
 	// the execution of the same card whose arms hold Contacts wires (the same arm set family and hk first); 0: none
@@ -473,6 +476,7 @@ struct catenary_editor
 	// the suspension on its drop moved to Along of the beam (0 its start, 1 its end), the wires staying by the track; false: no card
 	bool catenary_drop_spot(std::size_t const Index, double const Along, catenary_spot &Spot);
 	bool catenary_drop_reach(catenary_spot const &Place, glm::dvec3 const &Pole, catenary_spot &Spot) const;
+	void catenary_drop_lengthen(std::size_t Other, std::string const &Kind);
 	bool catenary_drop_drag();
 	// the poles of the chain from position From on get the zigzag of Iet-107: the first of them keeps its side (or goes the other
 	// way with Flip), the next ones in turn on a straight, outwards on a curve
@@ -726,6 +730,7 @@ struct catenary_editor
 	void render_catenary_gantry_placing();
 	void render_catenary_gantry_selected(bool Semi);
 	void render_catenary_semi_placing();
+	void render_catenary_gantry_modes(bool Semi);
 	void render_catenary_ground_ui();
 	void render_catenary_middle_button(std::size_t Chain);
 	void render_catenary_anchors_page();

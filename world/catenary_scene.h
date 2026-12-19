@@ -88,6 +88,9 @@ std::vector<std::string> catenary_scene_files();
 std::size_t catenary_scene_add( std::string const &File, catenary::suspension const &Data );
 // zmienia podwieszenie i składa wysięgnik od nowa (w parasolu oba wysięgniki). false gdy numer jest zły
 bool catenary_scene_update( std::size_t Index, catenary::suspension const &Data );
+// podczas przeciągania suwaka, który zmienia sam wysięgnik (dolne / górne mocowanie): składa tylko wysięgniki słupa, bez przęseł,
+// kotwień i uszynień - po puszczeniu suwaka catenary_scene_update z tymi samymi danymi. false gdy numer jest zły
+bool catenary_scene_update_cantilever( std::size_t Index, catenary::suspension const &Data );
 // usuwa podwieszenie razem z jego częściami
 void catenary_scene_remove( std::size_t Index );
 // przywraca usunięte podwieszenie (cofnięcie w edytorze) z podanymi danymi

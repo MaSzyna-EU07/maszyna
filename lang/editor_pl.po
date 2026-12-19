@@ -25131,3 +25131,24 @@ msgstr "brak: sam słup"
 
 msgid "The mast alone: the cantilevers go straight on it"
 msgstr "Sam słup: wysięgniki idą wprost na niego"
+
+msgid "Placing gantries"
+msgstr "Wstawiaj bramki"
+
+msgid "Placing semi-gantries"
+msgstr "Wstawiaj półbramki"
+
+msgid "Placing drops and cantilevers"
+msgstr "Wstawiaj zwisy i wysięgniki"
+
+msgid "Editing gantries and drops"
+msgstr "Edytuj bramki i zwisy"
+
+msgid "Editing semi-gantries and drops"
+msgstr "Edytuj półbramki i zwisy"
+
+msgid "LMB by a track puts a drop with a cantilever on the selected gantry (on a semi-gantry also a cantilever on its mast)"
+msgstr "LPM przy torze wstawia zwis z wysięgnikiem na zaznaczonej bramce (na półbramce także wysięgnik na słupie)"
+
+msgid "LMB only selects the gantries and the drops standing, a drag moves them; nothing new by a click"
+msgstr "LPM tylko zaznacza stojące bramki i zwisy, przeciągnięcie je przesuwa; kliknięcie nic nowego nie wstawia"

@@ -10684,6 +10684,19 @@ catenary_scene_update( std::size_t const Index, catenary::suspension const &Data
     return true;
 }
 
+// Jan 2026-12-19: suwak dolnego mocowania klatkował - każdy centymetr składał od nowa przęsła łańcucha, kotwienia i uszynienia, choć
+// punkty drutu i liny zostają w miejscu
+bool
+catenary_scene_update_cantilever( std::size_t const Index, catenary::suspension const &Data ) {
+
+    if( Index >= Suspensions.size() || Suspensions[ Index ].removed ) { return false; }
+    Suspensions[ Index ].data = Data;
+    mark_changed( Suspensions[ Index ].file );
+    reassemble( Index );
+    reattach_around( Index );
+    return true;
+}
+
 void
 catenary_scene_remove( std::size_t const Index ) {
 
