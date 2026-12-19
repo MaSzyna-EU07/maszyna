@@ -14,56 +14,7 @@
 // characterisation of TTraction::ResistanceCalc (world/Traction.cpp): the equivalent resistance of the spans of the old catenary
 // from the spans which are fed, and the power source and the colour of every span it reaches. Spans linked at random (some ends to
 // nothing, some to the same span again, rings and spans which already have a source), the calls made at random with and without a
-// source and a direction; the state of all the spans after them is read into a text, kept as a hash
-
-namespace legacy {
-
-void resistance_calc(TTraction &Self, int d, double r, TTractionPowerSource *ps)
-{
-    if (d >= 0)
-    { // podążanie we wskazanym kierunku
-        TTraction *t = Self.hvNext[d];
-        TTraction const *p;
-        if (ps)
-            Self.psPower[d ^ 1] = ps; // podłączenie podanego
-        else
-            ps = Self.psPower[d ^ 1]; // zasilacz od przeciwnej strony niż idzie analiza
-        d = Self.iNext[d]; // kierunek
-        Self.PowerState = 4;
-        while( t != nullptr
-            && t->psPower[d] == nullptr ) // jeśli jest jakiś kolejny i nie ma ustalonego zasilacza
-        { // ustawienie zasilacza i policzenie rezystancji zastępczej
-            if( t->PowerState != 4 ) {
-                // przęsła zasilającego nie modyfikować
-                if( t->psPowered != nullptr ) {
-
-                    t->PowerState = 4;
-                }
-                else {
-                    // kolor zależny od strony, z której jest zasilanie
-                    t->PowerState |= d ? 2 : 1;
-                }
-            }
-            t->psPower[d] = ps; // skopiowanie wskaźnika zasilacza od danej strony
-            t->fResistance[d] = static_cast<float>(r); // wpisanie rezystancji w kierunku tego zasilacza
-            r += t->fResistivity * glm::length(t->vParametric); // doliczenie oporu kolejnego odcinka
-            p = t; // zapamiętanie dotychczasowego
-            t = p->hvNext[d ^ 1]; // podążanie w tę samą stronę
-            d = p->iNext[d ^ 1];
-            // w przypadku zapętlenia sieci może się zawiesić?
-        }
-    }
-    else
-    { // podążanie w obu kierunkach, można by rekurencją, ale szkoda zasobów
-        r = 0.5 * Self.fResistivity * glm::length(Self.vParametric); // powiedzmy, że w zasilanym przęśle jest połowa
-        if (Self.fResistance[0] == 0.0)
-            resistance_calc(Self, 0, r, nullptr); // do tyłu (w stronę Point1)
-        if (Self.fResistance[1] == 0.0)
-            resistance_calc(Self, 1, r, nullptr); // do przodu (w stronę Point2)
-    }
-}
-
-} // namespace legacy
+// source and a direction; the state of all the spans after them is read into a text, kept as a hash taken from a copy of the old code
 
 namespace {
 
@@ -133,11 +84,8 @@ TEST_CASE( "traction: the resistance of the spans from the ones which are fed is
     std::uint64_t hash { 14695981039346656037ULL };
     std::size_t colours { 0 };
     for( unsigned round = 0; round < 6000; ++round ) {
-        // the same network twice, from the same draw
         std::mt19937 first { round + 11u };
-        std::mt19937 second { round + 11u };
         auto now { make_graph( first ) };
-        auto before { make_graph( second ) };
         std::mt19937 calls { round * 7u + 3u };
         for( auto call = 1 + calls() % 4; call > 0; --call ) {
             auto const which { calls() % now.spans.size() };
@@ -147,17 +95,15 @@ TEST_CASE( "traction: the resistance of the spans from the ones which are fed is
             // a walk with no source to give the spans would go round a ring for ever (the comment in the function says so): the end it
             // walks away from has one, or the call brings it
             auto const sourced { calls() % 2 == 0 };
-            for( auto *side : { &now, &before } ) {
-                auto &span { *side->spans[ which ] };
+            {
+                auto &span { *now.spans[ which ] };
                 for( int end = 0; end < 2; ++end ) {
-                    if( span.psPower[ end ] == nullptr && ( direction < 0 || ( direction ^ 1 ) == end ) && false == ( sourced && direction >= 0 ) ) { span.psPower[ end ] = side->sources[ source ].get(); }
+                    if( span.psPower[ end ] == nullptr && ( direction < 0 || ( direction ^ 1 ) == end ) && false == ( sourced && direction >= 0 ) ) { span.psPower[ end ] = now.sources[ source ].get(); }
                 }
             }
             now.spans[ which ]->ResistanceCalc( direction, resistance, sourced ? now.sources[ source ].get() : nullptr );
-            legacy::resistance_calc( *before.spans[ which ], direction, resistance, sourced ? before.sources[ source ].get() : nullptr );
         }
         auto const text { describe( now ) };
-        CHECK( text == describe( before ) );
         hash = fnv( text, hash );
         for( auto const &span : now.spans ) { colours += static_cast<std::size_t>( span->PowerState == 1 || span->PowerState == 2 || span->PowerState == 3 ); }
     }
