@@ -2696,7 +2696,7 @@ assemble_group( std::vector<std::size_t> const &List, catenary::cantilever_catal
             own[ k ].spread = true;
             own[ k ].console_x = glm::dot( axis - attach[ k ], xaxis );
         }
-        auto probe { own[ k ] };
+        auto const &probe { own[ k ] };
         if( assemble( suspension, Catalog, wires[ k ], ( held[ k ] ? &ropes[ k ] : nullptr ), attach[ k ], &probe, &probes[ k ] ) == 0 ) {
             probes[ k ].values.clear();     // nie złożył się: niczego nie dzieli
         }
@@ -4496,11 +4496,9 @@ chain_point( scene_chain const &Chain, std::size_t Point, double *Wire, double *
     // (102x - wysięgnik trzyma tylko drugą linę, przewody sieci B przechodzą między słupami B; 117x/118x - tylko drugi przewód)
     auto const height { Rope[ 1 ] - Wire[ 1 ] };
     if( false == wireknown ) { chain_point_between( Chain, Point, true, glm::dvec3 { Wire[ 0 ], Wire[ 1 ], Wire[ 2 ] }, Wire ); }
-    if( false == ropeknown ) {
-        if( false == chain_point_between( Chain, Point, false, glm::dvec3 { Wire[ 0 ], Wire[ 1 ], Wire[ 2 ] }, Rope ) ) {
-            // bez sąsiada z liną z obu stron: nad przewodem, na wysokości konstrukcyjnej
-            Rope[ 0 ] = Wire[ 0 ]; Rope[ 1 ] = Wire[ 1 ] + ( height > 0.2 ? height : 1.70 ); Rope[ 2 ] = Wire[ 2 ];
-        }
+    if( false == ropeknown && false == chain_point_between( Chain, Point, false, glm::dvec3 { Wire[ 0 ], Wire[ 1 ], Wire[ 2 ] }, Rope ) ) {
+        // bez sąsiada z liną z obu stron: nad przewodem, na wysokości konstrukcyjnej
+        Rope[ 0 ] = Wire[ 0 ]; Rope[ 1 ] = Wire[ 1 ] + ( height > 0.2 ? height : 1.70 ); Rope[ 2 ] = Wire[ 2 ];
     }
     return true;
 }
@@ -10059,7 +10057,7 @@ catenary_scene_skin( cParser &Input, std::string const &File ) {
 
     auto const skin { Input.getToken<std::string>( false ) };
     if( skin.empty() ) {
-        ErrorLog( std::format( "Bad scenario: \"skin\" without a texture name in file \"{}\" (line {})", Input.Name(), Input.Line() ) );
+        ErrorLog( std::format( R"(Bad scenario: "skin" without a texture name in file "{}" (line {}))", Input.Name(), Input.Line() ) );
         return;
     }
     if( false == Global.bLoadTraction ) { return; }
@@ -11976,14 +11974,14 @@ rename_in_chains( std::string_view const File, Rename_ const &Rename ) {
         if( chain.removed || chain.file != File ) { continue; }
         auto &data { chain.data };
         for( auto &name : data.suspensions ) { Rename( name ); }
-        for( auto &pair : data.messenger_from ) {
-            Rename( pair.first );
-            Rename( pair.second );
+        for( auto &[ from, source ] : data.messenger_from ) {
+            Rename( from );
+            Rename( source );
         }
         for( auto &name : data.second_net ) { Rename( name ); }
         for( auto &insulator : data.insulators ) { Rename( insulator.after ); }
         for( auto &connection : data.connections ) { Rename( connection.after ); }
-        for( auto &pair : data.shared ) { Rename( pair.first ); }
+        for( auto &[ shared, partner ] : data.shared ) { Rename( shared ); }
         Rename( data.middle );
     }
 }
