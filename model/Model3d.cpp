@@ -578,17 +578,6 @@ std::pair<int, int> TSubModel::Load(cParser &parser, bool dynamic)
 		}
 		if (token == "numverts:" || token == "numverts")
 		{ // normalna lista wierzchołków
-			/*
-			            // Ra 15-01: to wczytać jako tekst - jeśli pierwszy znak zawiera "*", to
-			            // dalej będzie nazwa wcześniejszego submodelu, z którego należy wziąć wierzchołki
-			            // zapewni to jakąś zgodność wstecz, bo zamiast liczby będzie ciąg, którego
-			            // wartość powinna być uznana jako zerowa
-			            token = parser.getToken<std::string>();
-			            if( token.front() == '*' ) {
-			            // jeśli pierwszy znak jest gwiazdką, poszukać submodelu o nazwie bez tej gwiazdki i wziąć z niego wierzchołki
-			                Error( "Vertices reference not yet supported!" );
-			            }
-			*/
 			m_geometry.vertex_count = parser.getToken<int>(false);
 			if (m_geometry.index_count <= 0 && m_geometry.vertex_count % 3 != 0)
 			{
@@ -794,61 +783,6 @@ std::pair<int, int> TSubModel::Load(cParser &parser, bool dynamic)
 	return {m_geometry.index_count, m_geometry.vertex_count}; // do określenia wielkości VBO
 };
 
-/*
-int TSubModel::TriangleAdd(TModel3d *m, material_handle tex, int tri)
-{ // dodanie trójkątów do submodelu, używane przy tworzeniu E3D terenu
-    TSubModel *s = this;
-    while (s ? (s->m_material != tex) : false)
-    { // szukanie submodelu o danej teksturze
-        if (s == this)
-            s = Child;
-        else
-            s = s->Next;
-    }
-    if (!s)
-    {
-        if (m_material <= 0)
-            s = this; // użycie głównego
-        else
-        { // dodanie nowego submodelu do listy potomnych
-            s = new TSubModel();
-            m->AddTo(this, s);
-        }
-        s->Name_Material(GfxRenderer->Material(tex).name);
-        s->m_material = tex;
-        s->eType = GL_TRIANGLES;
-    }
-    if (s->iNumVerts < 0)
-        s->iNumVerts = tri; // bo na początku jest -1, czyli że nie wiadomo
-    else
-        s->iNumVerts += tri; // aktualizacja ilości wierzchołków
-    return s->iNumVerts - tri; // zwraca pozycję tych trójkątów w submodelu
-};
-*/
-/*
-basic_vertex *TSubModel::TrianglePtr(int tex, int pos, glm::vec3 const &Ambient, glm::vec3 const &Diffuse, glm::vec3 const &Specular )
-{ // zwraca wskaźnik do wypełnienia tabeli wierzchołków, używane przy tworzeniu E3D terenu
-
-    TSubModel *s = this;
-    while (s ? s->TextureID != tex : false)
-    { // szukanie submodelu o danej teksturze
-        if (s == this)
-            s = Child;
-        else
-            s = s->Next;
-    }
-    if (!s)
-        return nullptr; // coś nie tak poszło
-    if (!s->Vertices)
-    { // utworznie tabeli trójkątów
-        s->Vertices = new basic_vertex[s->iNumVerts];
-        s->iVboPtr = iInstance; // pozycja submodelu w tabeli wierzchołków
-        iInstance += s->iNumVerts; // pozycja dla następnego
-    }
-    s->ColorsSet(Ambient, Diffuse, Specular); // ustawienie kolorów świateł
-    return s->Vertices + pos; // wskaźnik na wolne miejsce w tabeli wierzchołków
-};
-*/
 
 void TSubModel::InitialRotate(bool doit)
 { // konwersja układu współrzędnych na zgodny ze scenerią
@@ -1237,8 +1171,6 @@ TSubModel *TSubModel::GetFromName(std::string const &search, bool i)
 	return nullptr;
 };
 
-// WORD hbIndices[18]={3,0,1,5,4,2,1,0,4,1,5,3,2,3,5,2,4,0};
-
 void TSubModel::RaAnimation(TAnimType a)
 {
 	glm::mat4 m = OpenGLMatrices.data(GL_MODELVIEW);
@@ -1597,22 +1529,6 @@ void TSubModel::ParentMatrix(float4x4 *m) const
 		submodel = submodel->Parent;
 		// ... until we hit the root
 	} while (submodel != nullptr);
-	/*
-	    if( fMatrix != nullptr ) {
-	        // skopiowanie, bo będziemy mnożyć
-	        *m = float4x4( *fMatrix );
-	    }
-	    else {
-	        m->Identity();
-	    }
-	    auto *sm = this;
-	    while (sm->Parent)
-	    { // przenieść tę funkcję do modelu
-	        if (sm->Parent->GetMatrix())
-	            *m = *sm->Parent->GetMatrix() * *m;
-	        sm = sm->Parent;
-	    }
-	*/
 };
 
 void TSubModel::ReplaceMatrix(const glm::mat4 &mat)
