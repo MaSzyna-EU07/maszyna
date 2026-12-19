@@ -68,7 +68,9 @@ void network::connection::catch_up()
 			continue;
 		}
 
-		messages.push_back(msg);
+		// a damaged record gives nothing to send
+		if (msg != nullptr)
+			messages.push_back(msg);
 	}
 
 	backbuffer_pos = backbuffer->tellg();

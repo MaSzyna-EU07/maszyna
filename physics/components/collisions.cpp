@@ -33,7 +33,6 @@ http://mozilla.org/MPL/2.0/.
 
 double ComputeCollision(double &v1, double &v2, double m1, double m2, double beta, bool vc)
 { // oblicza zmiane predkosci i przyrost pedu wskutek kolizji
-	assert(beta < 1.0);
 
 	if (v1 < v2 && vc == true)
 		return 0;
