@@ -177,8 +177,14 @@ TEST_CASE("br285: traction interlocks") {
 		run.loco.hold_brake_pipe(3.1);
 		test::HoldSpeed(run.driven, 0.0, 5.0);
 		CHECK(run.force() == doctest::Approx(300.09).epsilon(0.01));
+		CHECK_FALSE(run.loco->protection.PressureSwitchTripped());
+		// at 10 km/h a pipe at 3.1 bar holds the traction already, as the train brake applied over 3 km/h; that it is
+		// the pressure switch which holds it under 3.0 bar shows on the switch itself
+		test::HoldSpeed(run.driven, 10.0, 5.0);
+		CHECK_FALSE(run.loco->protection.PressureSwitchTripped());
 		run.loco.hold_brake_pipe(2.9);
 		test::HoldSpeed(run.driven, 10.0, 3.0);
+		CHECK(run.loco->protection.PressureSwitchTripped());
 		CHECK(run.circuit().Controller().IsTractionLocked());
 		CHECK(run.greatest_force(10.0, 10.0) <= 0.0);
 	}
@@ -403,9 +409,9 @@ TEST_CASE("br285: cold engine is held to 800 rpm") {
 	CHECK(circuit.TargetRevolutions() == 800.0);
 	CHECK(greatest <= 820.0);
 	CHECK(60.0 * loco->enrot == doctest::Approx(800.0).epsilon(0.005));
-	// the power of the load line at 800 rpm, a tenth of the rated one with its margin of 15 kW, at the rims
-	CHECK(force > 0.0);
-	CHECK(force < 0.12 * 2042.8 * 3.6 / 60.0);
+	// the power of the load line at 800 rpm with its margin of 15 kW, at the rims: the oracle gives 18.773 kN at 40 km/h
+	// (255 kW at the shaft), the same power at 60 km/h
+	CHECK(force * 60.0 / 3.6 == doctest::Approx(18.773 * 40.0 / 3.6).epsilon(0.02));
 	// warm, the whole power
 	loco->SetCoolingForTest(40.0, 40.0, 40.0);
 	test::HoldSpeed(run.driven, 60.0, 40.0);
