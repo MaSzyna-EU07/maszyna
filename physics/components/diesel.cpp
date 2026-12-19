@@ -800,6 +800,8 @@ void physics::Vehicle::completeDieselCircuitDefinition()
 		    .wheelDiameter = wheelDiameter,
 		    .transmissionRatio = Transmision.Ratio,
 		    .transmissionEfficiency = Transmision.Efficiency,
+		    .brakePipeHigh = brakes.config.pipeHighPressure,
+		    .brakePipeLow = brakes.config.pipeLowPressure,
 		});
 	}
 }
@@ -865,6 +867,9 @@ void physics::Vehicle::DieselElectricCircuitStep(double const dt)
 	    .effort = lineBreaker.IsClosed() && DirAbsolute != 0 ? eimicReal : 0.0,
 	    .speed = travelSpeed * (DirAbsolute != 0 ? static_cast<double>(DirAbsolute) : 1.0),
 	    .radiatorFanPower = dieselCooling.config.enabled ? dieselCooling.FanPower() : 0.0,
+	    .driveReady = lineBreaker.IsClosed() && DirAbsolute != 0,
+	    .rapidBrakeSetting = brakes.delaySetting == bdelay_R,
+	    .compressorShaftPower = 1000.0 * dieselCompressorLoad(),
 	};
 	dieselCircuitMotorSpeeds(inputs.motorOmega);
 	auto const wasTripped{circuit.IsOvercurrentTripped()};
@@ -875,8 +880,11 @@ void physics::Vehicle::DieselElectricCircuitStep(double const dt)
 	EngineVoltage = circuit.Voltage();
 	if (circuit.TakesEffort())
 	{
-		// such a circuit brakes with its motors itself
+		// such a circuit brakes with its motors itself, by the train brake too: the distributor valve then gives the
+		// cylinders no more than the pressure of the force left to the friction brake
 		brakes.electrodynamic.on = circuit.IsDynamicBraking();
+		auto const left{circuit.BlendedBrakeForce()};
+		brakes.distributor->SetOwnPressureLimit(left < 0.0 ? -1.0 : brakePressureForForce(left));
 	}
 	// as the ST44's drive took it, by the current it gives the vehicle
 	EnginePower = circuit.InVehicleDrive() ? EngineVoltage * Im / 1000.0 : 0.001 * circuit.Voltage() * circuit.Current();
@@ -934,6 +942,7 @@ void physics::Vehicle::dieselCircuitWithoutDrive()
 	Mw = 0.0;
 	motorMoment = 0.0;
 	brakes.electrodynamic.on = false;
+	brakes.distributor->SetOwnPressureLimit(-1.0);
 }
 
 // the tractive force of a diesel-electric shunting, by the generator's table SST and the shunting controller anPos;

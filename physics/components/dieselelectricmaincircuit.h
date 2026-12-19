@@ -83,6 +83,10 @@ class DieselElectricMainCircuit
 		double wheelDiameter{0.0};
 		double transmissionRatio{0.0};
 		double transmissionEfficiency{1.0};
+		// the pressures of the brake pipe with the train brake released and at its full service application [bar]
+		// (Brake: HiPP, LoPP)
+		double brakePipeHigh{0.0};
+		double brakePipeLow{0.0};
 	};
 	// the whole definition read: what the circuit misses of it is logged, and the circuit left undefined
 	virtual void Complete(Definition const &vehicle) = 0;
@@ -131,6 +135,13 @@ class DieselElectricMainCircuit
 		double speed{0.0};
 		// what the fan of the cooling (Cooling:) takes from the shaft of the engine [W]; 0 without CoolingModel=HeatBalance
 		double radiatorFanPower{0.0};
+		// the line breaker closed and the reverser set: the force of the circuit's motors acts on the vehicle
+		bool driveReady{false};
+		// the distributor valve of the vehicle's brake set to R
+		bool rapidBrakeSetting{false};
+		// what the compressor takes from the shaft of the engine, which the governor adds to the load of the circuit
+		// itself (Engine: CompressorShaftPower) [W]
+		double compressorShaftPower{0.0};
 	};
 	virtual void Update(Inputs const &in) = 0;
 
@@ -199,6 +210,10 @@ class DieselElectricMainCircuit
 	virtual bool IsDynamicBraking() const { return false; }
 	// of a circuit which takes the effort: the fans of its braking resistor, 0 standing, 1 and up the speed they run at
 	virtual int BrakingResistorFanStage() const { return 0; }
+	// of a circuit which takes the effort, while its motors brake by the train brake: the force the friction brake of
+	// the vehicle is left to give at the rims [N], which the vehicle holds the pressure of its distributor valve to;
+	// under 0, the circuit leaves the friction brake alone
+	virtual double BlendedBrakeForce() const { return -1.0; }
 
 	// a snapshot
 

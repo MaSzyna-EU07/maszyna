@@ -125,7 +125,10 @@ bool physics::br285::MainCircuit::EndsList(std::string_view const line)
 // of the force ForceRate [kN/s], the efficiencies EtaConv and EtaMotor, the DC link Udc and UdcMin [V], the margin over
 // the load line LineMargin and the power the revolutions are set ahead by Anticipation [kW], and the auxiliaries on the
 // DC link AuxPower, ConverterPower, MotorFanHigh, MotorFanLow [kW] with MotorFanForce [kN], and the envelope of the
-// dynamic brake DynBrakeForce [kN], DynBrakePower [kW], DynBrakeFullSpeed [km/h]
+// dynamic brake DynBrakeForce [kN], DynBrakePower [kW], DynBrakeFullSpeed [km/h]; the braking force of the locomotive by
+// the train brake at its full service application TrainBrakeForceR, TrainBrakeForcePG [kN] from a drop of the pressure
+// of the brake pipe over TrainBrakeMinDrop [bar], and what the motors give in an emergency application
+// EmergencyBrakeForce [kN], the pipe under EmergencyPipePressure [bar]
 void physics::br285::MainCircuit::ReadSection(std::string const &line)
 {
 	if (line.starts_with(loadLineTitle))
@@ -176,6 +179,11 @@ void physics::br285::MainCircuit::ReadSection(std::string const &line)
 	auto fullSpeed{drive.brakeFullSpeed / metresASecondAKilometreAnHour};
 	ReadNotNegative(fullSpeed, "DynBrakeFullSpeed", line);
 	drive.brakeFullSpeed = fullSpeed * metresASecondAKilometreAnHour;
+	readThousands(drive.trainBrakeForceRapid, "TrainBrakeForceR", line, false);
+	readThousands(drive.trainBrakeForce, "TrainBrakeForcePG", line, false);
+	ReadNotNegative(drive.trainBrakeLeastDrop, "TrainBrakeMinDrop", line);
+	readThousands(drive.emergencyBrakeForce, "EmergencyBrakeForce", line, false);
+	ReadNotNegative(drive.emergencyPipePressure, "EmergencyPipePressure", line);
 }
 
 // TraxxBrakeResistor: Branches alike, each of R20 [ohm] at 20 deg C rising by Alpha [1/K], of Power [kW], which it may
@@ -234,6 +242,8 @@ void physics::br285::MainCircuit::Complete(Definition const &vehicle)
 	loadLineList = false;
 	motorCount = std::min(static_cast<std::size_t>(std::max(vehicle.poweredAxles, 0)), DieselElectricMainCircuit::maxMotors);
 	gearEfficiency = vehicle.transmissionEfficiency;
+	controller.config.brakePipeHigh = vehicle.brakePipeHigh;
+	controller.config.brakePipeLow = vehicle.brakePipeLow;
 	momentArm = vehicle.transmissionRatio > 0.0 ? 0.5 * vehicle.wheelDiameter / vehicle.transmissionRatio : 0.0;
 	std::string missing;
 	auto const need{[&missing](bool const has, std::string_view const what) {
@@ -301,12 +311,14 @@ void physics::br285::MainCircuit::Update(Inputs const &in)
 	auto const rated{RatedRevolutions()};
 	auto const available{enginePower(in.governor, in.engineRevolutions)};
 	auto const running{available > 0.0};
+	auto const compressor{std::max(in.compressorShaftPower, 0.0)};
 	// the fans of the motors by the force of the step before, those of the braking resistor as that step left them
 	PowerChain const chain{
 	    .generatorEfficiency = in.governor != nullptr ? in.governor->config.generatorEfficiency : 1.0,
 	    .tractionEfficiency = config.converterEfficiency * config.motorEfficiency * gearEfficiency,
 	    .auxiliaryPower = AuxiliaryPower(controller.Force()) + resistor.FanDraw(),
-	    .fanPower = std::max(in.radiatorFanPower, 0.0),
+	    // the compressor with the fan of the cooling: the engine has that much less for the generator
+	    .fanPower = std::max(in.radiatorFanPower, 0.0) + compressor,
 	};
 	// braking, the chopper holds the DC link at its rated voltage
 	auto const brakingVoltage{link.config.ratedVoltage};
@@ -322,6 +334,9 @@ void physics::br285::MainCircuit::Update(Inputs const &in)
 	    .resistorShare = resistor.Share(brakingVoltage),
 	    // what the resistors take and the auxiliaries besides; without resistors the power given back isn't counted
 	    .generatedLimit = resistors ? (resistor.Capacity(brakingVoltage) + chain.auxiliaryPower) / chain.tractionEfficiency : -1.0,
+	    .brakePipePressure = in.brakePipePressure,
+	    .rapidBrakeSetting = in.rapidBrakeSetting,
+	    .driveReady = in.driveReady,
 	});
 	// without resistors the power given back isn't counted
 	auto const countedPower{resistors ? controller.WheelPower() : std::max(0.0, controller.WheelPower())};
@@ -332,7 +347,8 @@ void physics::br285::MainCircuit::Update(Inputs const &in)
 	});
 	resistor.Update({.power = link.ResistorPower(), .ambient = in.ambient, .dt = in.dt});
 	// the generator with the auxiliaries of the DC link, and the fan of the cooling
-	shaftPower = running ? chain.ShaftFromWheel(countedPower) : 0.0;
+	// the governor adds what the compressor takes itself
+	shaftPower = running ? chain.ShaftFromWheel(countedPower) - compressor : 0.0;
 }
 
 double physics::br285::MainCircuit::TargetRevolutions() const

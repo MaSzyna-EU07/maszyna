@@ -10,7 +10,8 @@ http://mozilla.org/MPL/2.0/.
 // the control of the drive of the BR 285 (TRAXX F140 DE), which sets a tractive force and not a position: the envelope of
 // the force by the speed, the power it asks the engine for and the revolutions that power is given at (the load line),
 // the power the engine can give now, and the pace the force changes at; with the effort under 0 the force of the
-// dynamic brake, against the motion, by its own envelope and by what the braking resistors can take. the efficiencies
+// dynamic brake, against the motion, by its own envelope and by what the braking resistors can take; the same brake by
+// the train brake, which leaves the friction brake of the locomotive only what the motors don't give. the efficiencies
 // between the shaft of the engine and the rims of the wheels and what the auxiliaries take on the way are those of
 // PowerChain. as the parts of the main circuit (maincircuit.h): the definition in `config`, the state behind queries and
 // operations
@@ -89,6 +90,20 @@ class TractionController
 		double brakeForce{0.0}; // DynBrakeForce [N]
 		double brakePower{0.0}; // DynBrakePower [W]; 0, the force isn't held under a power
 		double brakeFullSpeed{0.0}; // DynBrakeFullSpeed [m/s]
+		// the train brake. the locomotive brakes by the brake pipe with the force of the share of the full service
+		// application: the whole trainBrakeForceRapid with its distributor valve in R, trainBrakeForce in P and G. the
+		// motors give of it what they can and the friction brake the rest (BlendedBrakeForce()). the share goes evenly
+		// from the pressure of the pipe released to that of the full application, and is none while the pipe is under
+		// the former by no more than trainBrakeLeastDrop. with the pipe under emergencyPipePressure the motors give
+		// emergencyBrakeForce and the friction brake is left whole. 0, the key isn't there: no braking by the pipe
+		double trainBrakeForceRapid{0.0}; // TrainBrakeForceR [N]
+		double trainBrakeForce{0.0}; // TrainBrakeForcePG [N]
+		double trainBrakeLeastDrop{0.0}; // TrainBrakeMinDrop [bar]
+		double emergencyBrakeForce{0.0}; // EmergencyBrakeForce [N]
+		double emergencyPipePressure{0.0}; // EmergencyPipePressure [bar]
+		// of the brake pipe released and at the full service application [bar], the vehicle's own (Brake: HiPP, LoPP)
+		double brakePipeHigh{0.0};
+		double brakePipeLow{0.0};
 	};
 	Config config;
 
@@ -109,6 +124,12 @@ class TractionController
 		double resistorShare{0.0};
 		// the most the motors may give back at the rims, by what the resistors can take [W]; under 0, not limited
 		double generatedLimit{-1.0};
+		// the train brake: the pressure of the brake pipe [bar], the distributor valve set to R, and whether the force
+		// of the motors acts on the vehicle (the line breaker closed, the reverser set), without which they don't brake
+		// by the pipe
+		double brakePipePressure{0.0};
+		bool rapidBrakeSetting{false};
+		bool driveReady{false};
 	};
 	void Update(Inputs const &in);
 
@@ -125,6 +146,13 @@ class TractionController
 	double BrakeDemand() const { return brakeDemand; }
 	// the dynamic brake asked for and the motors braking
 	bool IsBraking() const { return brakeDemand > 0.0 && wheelPower < 0.0; }
+	// the share of the full service application the brake pipe asks for at the pressure [bar], 0 to 1
+	double TrainBrakeShare(double pipePressure) const;
+	// the braking force the train brake asks of the locomotive [N]: none released and in an emergency application
+	double TrainBrakeDemand() const { return trainBrakeDemand; }
+	// while the motors brake by the train brake, the force they leave to the friction brake [N]; under 0, they don't
+	// take its part: no service application, an emergency one, or the motors not braking
+	double BlendedBrakeForce() const { return blendedBrakeForce; }
 	// the power the engine is asked for [W] and the revolutions it is set to for it [rpm]
 	double ShaftDemand() const { return shaftDemand; }
 	double TargetRevolutions() const { return targetRevolutions; }
@@ -145,6 +173,8 @@ class TractionController
 	double wheelPower{0.0};
 	double demand{0.0};
 	double brakeDemand{0.0};
+	double trainBrakeDemand{0.0};
+	double blendedBrakeForce{-1.0};
 	double shaftDemand{0.0};
 	double targetRevolutions{0.0};
 };

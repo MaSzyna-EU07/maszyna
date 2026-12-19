@@ -626,6 +626,54 @@ existing data.
   wagons of 4 % of masses turning 92.04 / 60.43 / 59.08 km/h (-0.93 / -2.53 / -1.36 %). On a level track the speeds
   don't depend on it. Notices: nobody until a file has the keys.
 
+- **Brake data from the file: `Brake:` `DiskMuV`, `KEFillG`, `KEFillPR`, `KEReleaseG`, `KEReleasePR`; `Cntrl.`
+  `LocalBrakeTraxxRate`** (no PR number yet). `DiskMuV` is the share of its friction at rest which the friction pair of
+  the brake (blocks or pads, whatever `BM`) loses with each km/h, on top of what the material has itself: the
+  coefficient is multiplied by `1 - DiskMuV * v`, not under 0. The four `KE...` keys are the nozzles of the impulse
+  chamber of a `BrakeValve=KE` distributor valve, in the unit its flows are counted in, which set the times its
+  cylinders fill and empty in: `KEFillG` and `KEReleaseG` are those of G, `KEFillPR` and `KEReleasePR` open beside
+  them in P and R (the inshot under 0.5 bar stays as it is). `LocalBrakeTraxxRate` is the pace of an independent brake
+  with `LocalBrakeTraxx=Yes`, the share of its whole it goes up or down by in a second. Without a key everything is as
+  it was: no loss with the speed, the nozzles 0.113 / 0.636 / 0.139 / 0.283 the valve always had, the pace 0.17 a
+  second; a value which can't be (under 0, or 0 for a nozzle of G and for the pace) is told in the log and left out. A
+  `KE` valve now also keeps one number more in a snapshot (the limit described below); a snapshot taken before reads as
+  it did. `docs/br285_v1/br285.fiz` uses all of them; tests `br285: the brake of the file is the one of the papers`,
+  `br285: without the new keys of the brake a vehicle has the brake it had` in `tests/unit/test_br285_pneumatic.cpp`.
+  Notices: nobody until a file has the keys.
+
+- **The BR 285 brakes with its motors by the train brake, and its friction brake is the one of the papers** (no PR
+  number yet). With the keys `TrainBrakeForceR`, `TrainBrakeForcePG` [kN], `TrainBrakeMinDrop` [bar],
+  `EmergencyBrakeForce` [kN], `EmergencyPipePressure` [bar] of `TraxxDrive:` the locomotive brakes by the brake pipe
+  with the share of 130 kN (distributor valve in R) or 100 kN (P, G) which the drop of the pipe is of the drop to the
+  full service application (`HiPP` to `LoPP` of `Brake:`), once the drop is over 0.15 bar. The motors give of it what
+  the dynamic brake can at the speed and with the resistors as hot as they are; the friction brake gives the rest: the
+  distributor valve is held to the cylinder pressure of that force (a new limit of the `KE` valve,
+  `TBrake::SetOwnPressureLimit()`, which no other valve takes), never over what the valve would give by itself. So at
+  the full application the cylinders stay empty up to 40 km/h in R and 50 km/h in P, and have 2.45 bar (R) or 1.36 bar
+  (P, G) at 80 km/h. The limit is taken off as soon as the motors don't brake: standing, with the line breaker open or
+  the reverser in neutral, with the engine stopped, and in an emergency application (the pipe under 2.5 bar), where the
+  motors give 30 kN beside the whole friction brake. The independent brake and the anti-slip brake are never held.
+  While the train brake asks the motors to brake the controller gives no tractive force, and of the brake set by the
+  controller and that of the train brake the greater holds. As the brake is let go the motors go on braking until the
+  pipe is within 0.15 bar of its 5 bar. Without the keys the brake pipe does nothing to the drive, as before. The
+  friction brake itself: 29.99 kN/bar at the rims over 0.338 bar at rest, falling to 26.22 kN/bar at 120 km/h
+  (`DiskMuV`), cylinders 3.6 bar in R and 2.55 bar in P and G; in an emergency application they reach 95 % in 2.95 s
+  (P), 3.04 s (R), 17.7 s (G) (papers 3 s and 18 s) and from a full service application they are down to 0.4 bar in
+  16.4 s (P), 18.2 s (R), 50.0 s (G) (papers 17 s and 50 s). A full service application fills them in 7.1 s in P and
+  R, because the driver's valve `MHZ_6P`, which this step doesn't change, takes 6.7 s to bring the pipe down to 3.4 bar.
+  Emergency stops of the locomotive alone without the dynamic brake are within 5 % of the maker's (7 % for P from
+  50 km/h): from 80 km/h 490 m in G, 354 m in P, 259 m in R; from 140 km/h 1276 / 1045 / 756 m. The independent brake
+  goes up and down with the time its handle is held, all of it in 5 s. The compressor is an electric one
+  (`CompressorPower=Converter`): it fills the main reservoir from 8.5 to 10 bar in 29.8 s whatever the revolutions of
+  the engine, stops at 10 bar and starts under 8.5 bar, and takes 26.1 kW from the engine while it runs
+  (`CompressorShaftPower`, by the game's own mechanism: in proportion to the revolutions and less against a lower
+  pressure), which the drive counts in what the engine has left. Seen while testing, not changed: with the universal
+  controller of `UCList:` the handle of the independent brake also sets the dynamic brake of the controller, as for
+  every vehicle with `EIMCtrlType=3`. Tests `br285: dynamic brake from the train brake`, `br285: emergency braking
+  adds 30 kN of dynamic brake`, `br285: emergency stopping distances`, `br285: brake cylinder fill and release times`,
+  `br285: main reservoir 8.5 to 10 bar` and those beside them in `tests/unit/test_br285_pneumatic.cpp`. Notices: nobody
+  until `dynamic` in the SVN takes `docs/br285_v1/br285.fiz`.
+
 ## Sound
 
 - **The rails sing as a train comes and passes** (#584, #655, #661, #685, #786), on by default. A listener
@@ -737,3 +785,5 @@ All optional; without the key everything is as before. The data files are in the
 | `.fiz` Engine `DEExcitation:`, `DEExcitationSettings:` ... `END-DXS`, `DEMotors:`, `Cooling:`, `CoolingModel=HeatBalance`; Engine `RelayType=4`, `ShuntResistanceOn/Off/Delay`, `PressureSwitchOff/On/Excitation`, `OilExcitationPressure`, `LoadShedding*Temperature`, `EngineOverspeedRpm`, `Starter*`, `Cranking*`, `OwnNeedsCubicPower`, `OwnNeedsLinearPower`, `OwnNeedsCompressorPower`, `OwnNeedsCompressorLightShare`; Polach `SpeedMuA/B/C`; `.mmd` `emergencyexcitation_sw:`, `coolingauto_sw:`, `watershutters_sw:`, `oilshutters_sw:`, `radiatorfan_sw:`, `i-loadoff:` | The ST44 (M62) by its book: the generator excited by the amplistat, a branch of the circuit and a current for each motor on its own wheelset, field shunting by U/I of the generator (about 38 and 54-57 km/h on position 15 instead of fixed speeds), slip relays that take the excitation off at the limit of adhesion, the pressure switch of the brake pipe taking the excitation under 3.0 bar (back over 4.5), the load taken off over 93 degrees of the water or 73 of the oil, the engine started by the generator on the battery for about 12 s, the radiators by the heat balance and, with the automatic control off, by hand from the desk. On position 15 the force is 7 and 16 % under the present file's at 12 and 16 km/h, within 6 % of it from 20 km/h up, and within 3 % of the book's fig. 1-2 from 20 km/h up (docs/st44-physics.md). With `PressureSwitchOff/On` on a vehicle that also watches its brake cylinders, the hysteresis holds only the pipe's own trip, not one by the cylinders. In `Cooling:` a radiator with no air through it (`NaturalFlow=0`, the fan and the vehicle standing) or with no conductance gives no heat. `AmplistatMin` over `AmplistatMax` is logged and both take their defaults (0.5 and 8.5). Without `DEExcitation:` with `SelectiveExcitation=Yes`, `DEMotors:`, `DieselTorqueModel=Yes` and `DEExcitationSettings:` up to the last position all together, the log says what is missing and the vehicle runs as before. A build without these keys drives the new file by `WWList`, `MotorParamTable` and the relay speeds. | `dynamic/pkp/st44_v2/st44.fiz.inc` and `st44.mmd.inc` (the files of `docs/st44_v2/`), after a build with it is out; `lang/*.po` for the five new switches. | #769 |
 | `.fiz` `TraxxDrive:` with `F0` [kN], `Pwheel` [kW], `ForceRate` [kN/s], `EtaConv`, `EtaMotor` (over 0 to 1), `Udc` [V] (all needed, each over 0), `Fslope` [kN per km/h, at most 0, default 0], `UdcMin` [V, default 0: not held], `AuxPower`, `ConverterPower`, `MotorFanHigh`, `MotorFanLow` [kW, default 0], `MotorFanForce` [kN, default 0], `LineMargin`, `Anticipation` [kW, default 0], `DynBrakeForce` [kN, default 0: no dynamic brake], `DynBrakePower` [kW, default 0: the force not held under a power], `DynBrakeFullSpeed` [km/h, over 0, needed with `DynBrakeForce`]; `TraxxLoadLine:` ... `END-TLL`; `TraxxBrakeResistor:` with `Branches`, `R20` [ohm], `Power` [kW], `Tmax` [deg C, over 20], `Capacity` [kJ/K], `UA` [kW/K] (all needed with the section, each over 0), `Alpha` [1/K, default 0], `Tderate` [deg C, default `Tmax`], `UALow`, `UAStill` [kW/K, default `UA`], `FanHighPower`, `FanLowPower` [kW], `FanHighTemp`, `FanLowTemp` [deg C] (without one its condition never holds), `FanStopTemp` [deg C, default: the fan stops at once], `FanHighDraw`, `FanLowDraw` [kW, of the one fan of all the branches, default 0] | The main circuit of the BR 285 (TRAXX F140 DE), driven by the effort of the integrated controller, see Physics and scenery. A row of the load line is the share of the rated power of the engine and the revolutions [rpm] it is given at, two rows or more, both rising. Any of the three titles makes the vehicle's circuit this one; without a needed key it is left undefined, with one line in the log. The powers and the heat of `TraxxBrakeResistor:` are those of one branch, but for `FanHighDraw` and `FanLowDraw`. | `docs/br285_v1/br285.fiz` in place of the BR 285's file. | none yet |
 | `.fiz` Dimensions `Ra` [N per kN of the weight with the load, without `Mred`], `Rb` [the same for each (km/h)^2] (each optional, at least 0; without it the part by the bearings and the driven axles as before) | The rolling part of the running resistance from the file, see Physics and scenery; the curve, the standing vehicle, a damaged bearing (all three by the weight with `Mred`, as before) and the drag (`Cx`) stay on top. | `docs/br285_v1/br285.fiz` (`Cx=0 Ra=4.5605 Rb=4.7763e-4`); wagons meant to match the maker's charts would take `Cx=0 Ra=2.5016 Rb=2.4999e-4`. | no PR number yet |
+| `.fiz` Brake `DiskMuV` [1/(km/h), at least 0, default 0], `KEFillG`, `KEReleaseG` [over 0, defaults 0.113, 0.139], `KEFillPR`, `KEReleasePR` [at least 0, defaults 0.636, 0.283]; Cntrl `LocalBrakeTraxxRate` [1/s, over 0, default 0.17] | The friction of the brake falling with the speed; the nozzles of the impulse chamber of a `KE` valve, which set the times of its cylinders; the pace of an independent brake with `LocalBrakeTraxx=Yes`. See Physics and scenery. | `docs/br285_v1/br285.fiz` (`DiskMuV=1.0483e-3 KEFillG=0.072 KEFillPR=0.45 KEReleaseG=0.110 KEReleasePR=0.225`, `LocalBrakeTraxxRate=0.20`). | no PR number yet |
+| `.fiz` `TraxxDrive:` `TrainBrakeForceR`, `TrainBrakeForcePG` [kN, default 0: the motors don't brake by the train brake], `TrainBrakeMinDrop` [bar, default 0], `EmergencyBrakeForce` [kN, default 0], `EmergencyPipePressure` [bar, default 0: no emergency application seen] | The BR 285 braking with its motors by the brake pipe, the friction brake for the rest, see Physics and scenery. Needs `DynBrakeForce` and `HiPP` over `LoPP` to do anything. | `docs/br285_v1/br285.fiz` (`TrainBrakeForceR=130 TrainBrakeForcePG=100 TrainBrakeMinDrop=0.15 EmergencyBrakeForce=30 EmergencyPipePressure=2.5`; also `Brake:` `CompressorPower=Converter CompressorSpeed=0.0489`, `Engine:` `CompressorShaftPower=26.1 CompressorIdleShare=0`, `Cntrl.` `LocalBrakeTraxx=Yes`). | no PR number yet |

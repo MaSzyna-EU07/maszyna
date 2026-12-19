@@ -128,7 +128,8 @@ void make_train(test::consist &Train, double const Tonnes, double const Turning)
 
 // the train started, its brakes off, forward; the main reservoir of the locomotive held full, so the compressor stays out
 void make_train_ready(test::consist &Train, test::driven const &Driven, test::track const &Track) {
-	Train[0].hold_main_reservoir(10.0);
+	// over the 10 bar the governor of the compressor cuts it out at: it stands, and takes no power
+	Train[0].hold_main_reservoir(10.05);
 	REQUIRE(test::start_up(Driven, test::heldTrack));
 	no_effort(Driven.controlling);
 	test::release_brakes(Driven.cab);

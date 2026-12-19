@@ -2054,6 +2054,9 @@ class Vehicle
 	// the vehicle has a main circuit driven by the effort set, defined or not: it sets the revolutions of the engine and
 	// gives their idling and rated ones, and the table of the positions (WWList) is never driven by
 	bool dieselCircuitTakesEffort() const;
+	// the pressure of the brake cylinders which gives the force of the friction brake at the rims at the speed there is
+	// [bar], none for no force
+	double brakePressureForForce(double force) const;
 	void dieselCircuitWithoutDrive();
 	// the share of the tractive force each wheelset carries, by the moments of its motor in the main circuit; empty without it
 	std::span<double const> circuitForceShares() const;

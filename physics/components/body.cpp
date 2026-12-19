@@ -1065,6 +1065,26 @@ double physics::Vehicle::BrakeForceP(double press, double velocity) const
 	return BFP;
 }
 
+// the pressure for a force, by the force of the greatest pressure of the cylinders and the pressure their springs and the
+// slack adjuster take before the pads press at all: exact where the friction doesn't change with the force on a pad
+double physics::Vehicle::brakePressureForForce(double const force) const
+{
+	if (force <= 0.0)
+	{
+		return 0.0;
+	}
+	auto const &cylinders{brakes.config.cylinders};
+	auto const full{brakes.config.maxCylinderPressure[3]};
+	auto const fullForce{BrakeForceP(full, Vel)};
+	if (brakes.config.pressureToForce <= 0.0 || cylinders.leverRatio[0] <= 0.0 || fullForce <= 0.0)
+	{
+		// no force by the pressure to count with: the valve isn't held
+		return full;
+	}
+	auto const idle{(cylinders.slackAdjusterForce / cylinders.leverRatio[0] + cylinders.springForce) / brakes.config.pressureToForce};
+	return idle + (full - idle) * force / fullForce;
+}
+
 // *************************************************************************************************
 // Q: 20160713
 // oblicza siłę na styku koła i szyny

@@ -12,7 +12,8 @@ http://mozilla.org/MPL/2.0/.
 // for the two asynchronous motors of each bogie, and the control of the drive (TraxxDrive:, TraxxLoadLine: ... END-TLL,
 // tractioncontroller.h), which takes a tractive effort from the integrated controller and sets the revolutions of the
 // engine itself by the power it needs (TakesEffort()). with the effort under 0 the motors brake, and what they give the
-// DC link over the needs of the auxiliaries goes to the braking resistor (TraxxBrakeResistor:, brakingresistor.h). there
+// DC link over the needs of the auxiliaries goes to the braking resistor (TraxxBrakeResistor:, brakingresistor.h); they
+// brake by the train brake too, and the friction brake of the vehicle then gives only what they leave. there
 // is no table of the positions (WWList) and no drive by it: left undefined the circuit gives no force. the engine itself,
 // its governor and its cooling stay the vehicle's
 
@@ -93,6 +94,7 @@ class MainCircuit final : public DieselElectricMainCircuit
 	double RatedRevolutions() const override { return controller.config.loadLine.Rated(); }
 	bool IsDynamicBraking() const override { return controller.IsBraking(); }
 	int BrakingResistorFanStage() const override { return static_cast<int>(resistor.FanState()); }
+	double BlendedBrakeForce() const override { return controller.BlendedBrakeForce(); }
 
 	std::string_view RecordName() const override { return "dieselcircuit"; }
 	std::vector<double> SaveNumbers() const override;

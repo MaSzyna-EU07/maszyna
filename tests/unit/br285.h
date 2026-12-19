@@ -37,10 +37,16 @@ inline void no_effort(physics::Vehicle &Loco) {
 	Loco.SetMainCtrlPos(Loco.MainCtrlNoPowerPos());
 }
 
-// started, the brakes released, forward, the controller at no effort
+// started, the brakes released, forward, the controller at no effort. the brake pipe is waited for: until it is full
+// the train brake is still on, and the motors brake by it
 inline void make_ready(driven const &Driven) {
 	MakeReady(Driven);
 	no_effort(Driven.controlling);
+	auto const &loco{Driven.controlling};
+	for (int second = 0; second < 120 && loco.brakePipe.Pressure() < loco.brakes.config.pipeHighPressure - 0.05; ++second) {
+		Driven.run(1.0, heldTrack);
+	}
+	REQUIRE(loco.brakePipe.Pressure() >= loco.brakes.config.pipeHighPressure - 0.05);
 }
 
 // the master controller to its last position, where the effort set goes up to the whole
@@ -61,10 +67,11 @@ inline void full_brake(driven const &Driven) {
 	REQUIRE(loco.MainCtrlPos() == 0);
 }
 
-// the tractive effort isn't cut by the adhesion, and the compressor stays out with the main reservoir full
+// the tractive effort isn't cut by the adhesion, and the compressor stays out with the main reservoir full: held over
+// the 10 bar its governor cuts it out at, where it takes no power
 inline void rig(vehicle &Loco) {
 	Loco->WheelsetsForTest().config.dry.mu0 = 5.0;
-	Loco.hold_main_reservoir(10.0);
+	Loco.hold_main_reservoir(10.05);
 }
 
 } // namespace test::br285

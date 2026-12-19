@@ -32,23 +32,32 @@ Polach: DryMu0=0.32 CouplerHeight=1.06 PivotHeight=0.30
 
 // A: Knorr KE-GPR-E mZ, discs on the wheels, cylinders 3.6 bar in R and 2.55 bar in P and G (RM is their ratio), brake
 // pipe 5.0 bar and 3.4 bar at full service, compressor between 8.5 and 10 bar, main reservoirs 800 l, 2 x 75 l for the
-// brake. I: the force 26.22 kN/bar over 0.338 bar, which BCN BCR BCM BRE BCS give with the 0.27 of the pads Disk2.
-// Z prelim: BCR, BCD (the size of a cylinder isn't in the papers), CompressorSpeed for 8.5 to 10 bar in 30 s. the brake
-// step sets the times and the speed term
-Brake: BrakeValve=KE NBpA=2 MaxBP=3.60 RM=1.412 BCN=8 BCR=0.1 BCD=0.02 BCM=4.067 BRE=0.95 BCS=1.062 BM=Disk2 HiPP=5.0 LoPP=3.4 Vv=0.8 BVV=150 MinCP=8.5 MaxCP=10.0 CompressorSpeed=0.037 CompressorPower=Main
+// brake. I: the braking force of the locomotive at the rims 26.22 kN/bar over 0.338 bar at 120 km/h, greater by
+// 14.39 % at rest: 29.993 kN/bar at rest, which BCN BCR BCM BCS give with the 0.27 of the pads Disk2 and no loss in
+// the rigging (BRE left at 1), and DiskMuV, the share of the friction at rest lost with each km/h (0.1439/1.1439/120).
+// the nozzles of the impulse chamber of the valve KEFillG, KEFillPR, KEReleaseG, KEReleasePR set the times of the
+// cylinders: in an emergency application to 95 % in 3 s (P, R) and 18 s (G), let go from a full service application
+// down to 0.4 bar in 17 s (P) and 50 s (G). Z: BCR, BCD (the size of a cylinder isn't in the papers). I:
+// CompressorSpeed for 8.5 to 10 bar in 30 s; the compressor is an electric one of the auxiliary converter
+// (CompressorPower=Converter), which runs at the same pace whatever the revolutions of the engine
+Brake: BrakeValve=KE NBpA=2 MaxBP=3.60 RM=1.412 BCN=8 BCR=0.1 BCD=0.02 BCM=4.42 BCS=1.0619 BM=Disk2 DiskMuV=1.0483e-3 KEFillG=0.072 KEFillPR=0.45 KEReleaseG=0.110 KEReleasePR=0.225 HiPP=5.0 LoPP=3.4 Vv=0.8 BVV=150 MinCP=8.5 MaxCP=10.0 CompressorSpeed=0.0489 CompressorPower=Converter
 
-// A: spring brake, released from 4.8 bar, 46 t of braked weight. Z prelim: MBF per bar, the volume and the valves,
-// MaxSP, the pressure its cylinders are filled to (over the 4.8 bar, which they would never quite reach otherwise)
+// A: spring brake, released from 4.8 bar, 46 t of braked weight. Z, assumed, none of it in the papers: MBF [kN], the
+// force of the springs on the pads, which with their 0.27 gives 8.8 kN at the rims and holds the locomotive of 84 t
+// on some 10 per mille (the papers give no force, and the braked weight isn't one); the volume of its cylinders 10 l
+// and the areas of its valves; MaxSP, the pressure its cylinders are filled to (over the 4.8 bar, which they would
+// never quite reach otherwise)
 SpringBrake: Volume=10 MBF=32.5 MaxSP=6.0 ResetP=4.8 MinFP=4.8 PressOff=4.8 PressOn=3.0 ValveOnArea=0.0002 ValveOffArea=0.0002
 
 // A: screw couplers and buffers of category A (EN 15551): 105 mm, 1000 kN at the end of the stroke, 30 kJ each, 0.70 of
 // the force given back. L: the 850 kN of a UIC screw coupler. Z: the draw gear 600 kN at 60 mm
 BuffCoupl. CType=Screw kB=10900 DmaxB=0.105 FmaxB=1000 kC=10000 DmaxC=0.06 FmaxC=850 beta=0.70 AllowedFlag=39
 
-// A: the driver's brake valve is a time handle (MHZ_6P), the independent brake an electric one; the master controller
-// is the integrated one of the TRAXX, here the universal controller of UCList: with its 6 positions. the rows are
-// those of the handle: running, the two of holding, full service, emergency
-Cntrl. BrakeSystem=Pneumatic BrakeOpModes=PN BCPN=4 BrakeDelays=GPR BrakeHandle=MHZ_6P LocBrakeHandle=FD1 LocalBrake=PneumaticBrake ASB=Automatic MCPN=6 SCPN=1 AutoRelay=No IniCDelay=0.0 SCDelay=0.1 EIMCtrlType=3 DirChangeMaxPos=3 HAO=No HMO=No HGDP1=0.0 HGDP2=1 ConverterStart=Automatic FuelStart=Automatic OilStart=Automatic WaterStart=Automatic CompressorStart=Automatic
+// A: the driver's brake valve is a time handle (MHZ_6P), the independent brake an electric one which goes up and down
+// with the time its handle is held (LocalBrakeTraxx), Z: all of it in 5 s (LocalBrakeTraxxRate, the share in a
+// second); the master controller is the integrated one of the TRAXX, here the universal controller of UCList: with
+// its 6 positions. the rows are those of the handle: running, the two of holding, full service, emergency
+Cntrl. BrakeSystem=Pneumatic BrakeOpModes=PN BCPN=4 BrakeDelays=GPR BrakeHandle=MHZ_6P LocBrakeHandle=FD1 LocalBrake=PneumaticBrake LocalBrakeTraxx=Yes LocalBrakeTraxxRate=0.20 ASB=Automatic MCPN=6 SCPN=1 AutoRelay=No IniCDelay=0.0 SCDelay=0.1 EIMCtrlType=3 DirChangeMaxPos=3 HAO=No HMO=No HGDP1=0.0 HGDP2=1 ConverterStart=Automatic FuelStart=Automatic OilStart=Automatic WaterStart=Automatic CompressorStart=Automatic
 -1 0.50 -1 20 Pneumatic
  0 0.50 -1 2 Pneumatic
  1 0.50 -1 2 Pneumatic
@@ -73,8 +82,9 @@ Clima: Heating=NotDefined
 // (3318 rpm) [1/s]. Z: AIM and RPMDecRate, the revolutions set change by 450 rpm a second; TurboTime, BoostRatio and
 // the gains of the governor, fitted to the engine reaching its power as the reference model does (the transient test
 // of tests/unit/test_br285.cpp); CrankingRpm, CrankingTime, SmokeDelay of two 24 V starters. AuxiliaryPower=0: the
-// auxiliaries are those of TraxxDrive:, counted once
-Engine: EngineType=DieselElectric Trans=22:115 TransEff=0.98 nmax=55.30 AIM=0.1333 RPMDecRate=1.0 DieselTorqueModel=Yes EngineInertia=95 GovernorGain=8.7 GovernorTi=0.7 RackTime=0.12 GeneratorEff=0.9728 AuxiliaryPower=0 TurboTime=0.44 BoostRatio=0.98 CrankingRpm=120 CrankingTime=1.0 SmokeDelay=1.0 FuelSFC=205 FuelIdle=7.6 OilMinPressure=0.12 OilMaxPressure=0.57 CoolingModel=HeatBalance LoadSheddingWaterTemperature=99 LoadSheddingHysteresis=4
+// auxiliaries are those of TraxxDrive:, counted once. A: the compressor takes 26.1 kW while it runs
+// (CompressorShaftPower [kW], at the rated revolutions and against the full pressure; nothing once it has stopped)
+Engine: EngineType=DieselElectric Trans=22:115 TransEff=0.98 nmax=55.30 AIM=0.1333 RPMDecRate=1.0 DieselTorqueModel=Yes EngineInertia=95 GovernorGain=8.7 GovernorTi=0.7 RackTime=0.12 GeneratorEff=0.9728 AuxiliaryPower=0 TurboTime=0.44 BoostRatio=0.98 CrankingRpm=120 CrankingTime=1.0 SmokeDelay=1.0 CompressorShaftPower=26.1 CompressorIdleShare=0 FuelSFC=205 FuelIdle=7.6 OilMinPressure=0.12 OilMaxPressure=0.57 CoolingModel=HeatBalance LoadSheddingWaterTemperature=99 LoadSheddingHysteresis=4
 
 // the full load of the engine: rpm, the moment at full fuel, the moment its air burns without boost, the moment of its
 // friction [N m]. L: the second column, the usual full-load curve of such an engine as shares 0.55, 0.80, 0.95, 1, 1 of
@@ -100,8 +110,12 @@ Cooling: EngineRadiator=16700 FanPower=55 RatedRpm=1800 WaterShutterTemperature=
 // LineMargin [kW], how much over its load line the engine is loaded, and Anticipation [kW], how far ahead of the
 // power of the force the revolutions are set. A: the dynamic brake, 150 kN at the rims from 10 km/h up (DynBrakeForce
 // [kN], DynBrakeFullSpeed [km/h]; under it falling evenly to none at rest) and no more than 1600 kW (DynBrakePower
-// [kW]), which is 41.1 kN at 140 km/h; the controller sets the share of it
-TraxxDrive: F0=300.0912 Fslope=-1.053428 Pwheel=2042.836 ForceRate=150 EtaConv=0.985 EtaMotor=0.940057 Udc=1800 UdcMin=1409 AuxPower=12 ConverterPower=4 MotorFanHigh=14 MotorFanLow=2.2 MotorFanForce=120 LineMargin=15 Anticipation=30 DynBrakeForce=150 DynBrakePower=1600 DynBrakeFullSpeed=10
+// [kW]), which is 41.1 kN at 140 km/h; the controller sets the share of it. A: by the train brake the locomotive
+// brakes with 130 kN at the full service application in R and 100 kN in P and G (TrainBrakeForceR, TrainBrakeForcePG
+// [kN]), the motors first and the friction brake for the rest; Z: from a drop of the brake pipe over
+// TrainBrakeMinDrop [bar]. A: in an emergency application, I: the pipe under EmergencyPipePressure [bar], the motors
+// give 30 kN (EmergencyBrakeForce [kN]) beside the whole friction brake
+TraxxDrive: F0=300.0912 Fslope=-1.053428 Pwheel=2042.836 ForceRate=150 EtaConv=0.985 EtaMotor=0.940057 Udc=1800 UdcMin=1409 AuxPower=12 ConverterPower=4 MotorFanHigh=14 MotorFanLow=2.2 MotorFanForce=120 LineMargin=15 Anticipation=30 DynBrakeForce=150 DynBrakePower=1600 DynBrakeFullSpeed=10 TrainBrakeForceR=130 TrainBrakeForcePG=100 TrainBrakeMinDrop=0.15 EmergencyBrakeForce=30 EmergencyPipePressure=2.5
 
 // the braking resistor. A: two branches of 800 kW, 2.77 ohm cold and 3.8 ohm warm, for -40 to +300 deg C, 545 kg
 // together, one fan of two speeds for both (3500 and 1750 rpm) taking about 16 and 2 kVA. Z: Alpha, the 3.8 ohm taken as that of
