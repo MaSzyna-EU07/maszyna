@@ -749,7 +749,8 @@ existing data.
   so the BR 285 idles from 99 deg C of its HT water until it is under 95 (forced idle: no tractive force, 600 rpm; the
   dynamic brake stays); every other vehicle as before. The circuit of a diesel-electric is given the charge air, the
   height, whether the compressor runs and whether the load is shed (`DieselElectricMainCircuit::Inputs`, read only by
-  the BR 285's). Tests `br285: power and DC link at full load` (T2, the waters held at those of the physics model) in
+  the BR 285's). Tests `br285: power and DC link at full load` (T2, with the plan's bounds; not met yet: 1772.1 rpm and 2333.0 kW
+  where the physics model has 1773.0 and 2335.3, as the game's NT water warms through the oil and lags 0.7 K at 40 s) in
   `tests/unit/test_br285.cpp`; `br285: fuel consumption on the load line`, `br285: power derating with heat and
   altitude`, `br285: cooling at +40 deg C full power`, `br285: charge air alarm and forced idle` and those beside them in
   `tests/unit/test_br285_engine.cpp`; `br285: the compressor takes its power from the DC link ...`, `br285: what the
