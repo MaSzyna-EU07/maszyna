@@ -392,7 +392,7 @@ smoke_source::location() const {
 
 // sets particle state to fresh values
 void
-smoke_source::initialize( smoke_particle &Particle ) {
+smoke_source::initialize( smoke_particle &Particle ) const {
 
     m_emitter.initialize( Particle );
 

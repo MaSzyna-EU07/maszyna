@@ -200,7 +200,7 @@ private:
     void
         launch_scales( float &Velocity, float &Opacity ) const;
     void
-        initialize( smoke_particle &Particle );
+        initialize( smoke_particle &Particle ) const;
     // updates state of provided particle and bounding box. returns: true if particle is still alive afterwards, false otherwise
     bool
         update( smoke_particle &Particle, bounding_box &Boundingbox, double const Timedelta );
