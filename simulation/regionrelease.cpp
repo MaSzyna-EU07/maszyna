@@ -208,8 +208,7 @@ std::string refusal_of_outside_launcher(object_sets const &Sets, TEventLauncher 
 	if (Launcher.MemCell != nullptr && Sets.cells.contains(Launcher.MemCell))
 		return std::format("the event launcher \"{}\" outside it tests its memory cell", Launcher.name());
 	// a launcher of the whole package keeps the launches of the first event while it's deferred
-	auto const global{Launcher.IsGlobal() || Launcher.IsRadioActivated()};
-	if ((false == global && Sets.events.contains(Launcher.Event1)) || Sets.events.contains(Launcher.Event2))
+	if (auto const global{Launcher.IsGlobal() || Launcher.IsRadioActivated()}; (false == global && Sets.events.contains(Launcher.Event1)) || Sets.events.contains(Launcher.Event2))
 		return std::format("the event launcher \"{}\" outside it launches its event", Launcher.name());
 	return {};
 }

@@ -247,8 +247,7 @@ AfterPatch RestampAfterPatch( TiedCaches const &Caches, std::span<SaveEdit const
         result.stale = std::format( "the caches of the shapes and the heights aren't given the new source hash: {}", refusal );
         return result;
     }
-    auto const &files { result.files.emplace( RestampTied( Caches.files, Caches.oldSource, Caches.newSource ) ) };
-    if( ( files.shapes.outcome != Outcome::restamped ) || ( files.heights.outcome == Outcome::failed ) ) {
+    if( auto const &files { result.files.emplace( RestampTied( Caches.files, Caches.oldSource, Caches.newSource ) ) }; ( files.shapes.outcome != Outcome::restamped ) || ( files.heights.outcome == Outcome::failed ) ) {
         result.stale = "the cache of the shapes isn't current";
     }
     else if( Caches.heights && Caches.terrain && ( files.heights.outcome != Outcome::restamped ) ) {
