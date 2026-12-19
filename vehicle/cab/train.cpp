@@ -227,7 +227,7 @@ void insertInverterStates(dictionary_source &Dict, TDynamicObject *p, bool const
 	}
 }
 
-void insertCarBrakeStates(dictionary_source &Dict, float const (&Press)[20][7], bool const (&Brakes)[20][2])
+void insertCarBrakeStates(dictionary_source &Dict, std::array<std::array<float, 7>, 20> const &Press, std::array<std::array<bool, 2>, 20> const &Brakes)
 {
 	std::array<char const *, 7> const TXTP{"bc", "bp", "sp", "cp", "rp", "mass", "spring"};
 	std::array<char const *, 2> const TXTB{"spring_active", "spring_shutoff"};
