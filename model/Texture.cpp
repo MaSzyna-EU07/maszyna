@@ -59,14 +59,18 @@ struct texture_request {
     std::optional<ktx2::Description> ktx2image;
     std::size_t firstlevel { 0 };
     // of a tga file: decoded whole by the worker (texture_source::load_TGA()), with the traits of the texture
-    bool tga { false };
-    std::string traits;
-    int maxsize { 0 }; // maxtexturesize when the texture was described
+    struct tga_source {
+        bool decoded { false };
+        std::string traits;
+        int maxsize { 0 }; // maxtexturesize when the texture was described
+    } tga;
     // handed to the workers (texture_source::prefetch()), and when: the main thread only
-    bool submitted { false };
-    std::chrono::steady_clock::time_point submittime;
-    bool ahead { false }; // read ahead of the camera, which was at the origin then
-    glm::dvec3 origin { 0.0 };
+    struct submission {
+        bool submitted { false };
+        std::chrono::steady_clock::time_point time;
+        bool ahead { false }; // read ahead of the camera, which was at the origin then
+        glm::dvec3 origin { 0.0 };
+    } submit;
     // results, written by the thread reading the data
     std::vector<unsigned char> data;
     // every texel passes the alpha test of the shadow maps: checked by the worker threads, not by a thread waiting for the data
@@ -145,17 +149,17 @@ void read_ktx2( texture_request &Request, bool const Check ) {
 struct decoded_texture : texture_source {
     bool create( bool const ) override { return false; }
     size_t get_id() const override { return 0; }
-    void release() override {}
-    void update_from_memory( size_t const, size_t const, uint8_t const * ) override {}
+    void release() override { /* it has no gpu side to release */ }
+    void update_from_memory( size_t const, size_t const, uint8_t const * ) override { /* nor one to update */ }
     bool resident() const override { return false; }
-    void destroy() override {}
+    void destroy() override { /* nor one to destroy */ }
 };
 
 // decodes the tga file a request asks for
 void read_tga( texture_request &Request ) {
     decoded_texture texture;
-    texture.traits = Request.traits;
-    texture.maxsize = Request.maxsize;
+    texture.traits = Request.tga.traits;
+    texture.maxsize = Request.tga.maxsize;
     texture.load_TGA( Request.file );
     Request.data = std::move( texture.data );
     // the texture is described by the size its header gave (texture_source::describe_TGA()): data of another can't be used
@@ -279,7 +283,7 @@ private:
             read_ktx2( Request, Check );
             return;
         }
-        if( Request.tga ) {
+        if( Request.tga.decoded ) {
             read_tga( Request );
             return;
         }
@@ -1365,12 +1369,12 @@ texture_source::describe_TGA() {
     data_components = ( bytesperpixel == 4 ? GL_RGBA : GL_RGB );
 
     request = std::make_shared<texture_request>();
-    request->tga = true;
+    request->tga.decoded = true;
     request->file = path;
-    request->traits = traits;
+    request->tga.traits = traits;
     request->width = static_cast<int>( width );
     request->height = static_cast<int>( height );
-    request->maxsize = static_cast<int>( limit );
+    request->tga.maxsize = static_cast<int>( limit );
     data_state = resource_state::loading;
     prefetch();
 }
@@ -1753,13 +1757,13 @@ texture_source::prefetch( glm::dvec3 const *Origin ) {
         reload_on_use = false;
         load();
     }
-    if( ( request == nullptr ) || ( true == request->submitted ) ) { return; }
+    if( ( request == nullptr ) || ( true == request->submit.submitted ) ) { return; }
 
-    request->submitted = true;
-    request->submittime = std::chrono::steady_clock::now();
-    request->ahead = ( Origin != nullptr );
+    request->submit.submitted = true;
+    request->submit.time = std::chrono::steady_clock::now();
+    request->submit.ahead = ( Origin != nullptr );
     if( Origin != nullptr ) {
-        request->origin = *Origin;
+        request->submit.origin = *Origin;
     }
     texture_loader::instance().submit( request );
 }
@@ -2306,7 +2310,7 @@ texture_bank::memory() const {
         }
         if( texture.first->request != nullptr ) {
             auto const &request { *texture.first->request };
-            if( false == request.submitted ) {
+            if( false == request.submit.submitted ) {
                 ++result.waiting;
             }
             else if( auto const size { texture_loader::instance().read_size( request ) }; size > 0 ) {
@@ -2345,15 +2349,15 @@ texture_bank::drop_read_ahead( std::chrono::steady_clock::duration const Age, gl
             continue;
         }
         auto &request { *texture.first->request };
-        if( false == request.submitted ) {
+        if( false == request.submit.submitted ) {
             continue;
         }
-        if( ( now - request.submittime < Age )
-         && ( ( false == request.ahead ) || ( glm::length2( Camera - request.origin ) <= Distance * Distance ) ) ) {
+        if( ( now - request.submit.time < Age )
+         && ( ( false == request.submit.ahead ) || ( glm::length2( Camera - request.submit.origin ) <= Distance * Distance ) ) ) {
             continue;
         }
         if( true == texture_loader::instance().drop( request ) ) {
-            request.submitted = false;
+            request.submit.submitted = false;
             ++count;
         }
     }
