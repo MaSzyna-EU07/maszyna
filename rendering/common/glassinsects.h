@@ -61,6 +61,13 @@ class GlassInsects
 		Scene.rain_wind.w = static_cast<float>(m_bugs[0] + m_bugs[1]);
 	}
 
+	// the insects of a frame (Meet()) and the counts for the glasses (Publish())
+	void Frame(gl::scene_ubs &Scene, bool const Insects, double const Speed, glm::dvec3 const &Front, double const Step)
+	{
+		Meet(Scene, Insects, Speed, Step);
+		Publish(Scene, Front);
+	}
+
 	// the blades of the vehicle for the glasses of this frame (gl::wiper_blades), Positions (dWiperPos) and Directions
 	// (wiperDirection), seen from Cab (GlassInsects::Cab()): the memory of the cab left is kept, the one of the cab come to is put back
 	void Blades(gl::scene_ubs &Scene, std::vector<double> const &Positions, std::vector<bool> const &Directions, int const Cab, float const Rain)

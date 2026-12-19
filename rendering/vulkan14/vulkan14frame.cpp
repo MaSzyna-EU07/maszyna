@@ -1729,15 +1729,14 @@ void vulkan14_renderer::render_viewport(std::size_t const Index)
 			m_wipervehicle = owner;
 			m_glassinsects.Forget(scene_ubs);
 		}
-		// the insects the glasses meet (gfx::GlassInsects): at the end of the vehicle it goes towards. none in winter, and the rain or
-		// the snow washes them off: once it stops (and out of winter) the glass gets them anew from none, and what the blades left of
-		// them before is forgotten
+		// the insects the vehicle meets (mat_bugs_windscreen): none below 20 km/h, above it the more the faster, counted in seconds of
+		// driving at 100 km/h. none in winter, and the rain or the snow washes them off: once it stops (and out of winter) the glass
+		// gets them anew from none, and what the blades left of them before is forgotten
 		// the glass meets the insects and the rain once a frame, not once a view (the views of a frame have its time)
 		auto const glassstep{(scene_ubs.time != m_glasssteptime) ? Timer::GetDeltaTime() : 0.0};
 		m_glasssteptime = scene_ubs.time;
 		auto const insects{(Global.Season != "winter:") && (Global.Weather != "rain:") && (Global.Weather != "snow:")};
-		m_glassinsects.Meet(scene_ubs, insects, (owner != nullptr) ? owner->Speed() : 0.0, glassstep);
-		m_glassinsects.Publish(scene_ubs, (owner != nullptr) ? owner->VectorFront() : glm::dvec3{0.0});
+		m_glassinsects.Frame(scene_ubs, insects, (owner != nullptr) ? owner->Speed() : 0.0, (owner != nullptr) ? owner->VectorFront() : glm::dvec3{0.0}, glassstep);
 		// the rain the glass meets (mat_rain_windscreen): counted in seconds of the heaviest rain standing still, more at speed (the
 		// glass runs into it). the glass fills with it up to as many drops as it gets (a lighter rain only fills it more slowly) while
 		// it rains, and is clear at once when it doesn't (the rain stopped, or the glass holds snow)
