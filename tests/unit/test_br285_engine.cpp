@@ -6,6 +6,7 @@
 #include <format>
 #include <numbers>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -161,6 +162,33 @@ TEST_CASE("br285: power derating with heat and altitude") {
 		// what the engine is loaded with: 0.96 of the 2400 kW with the margin of the load line, 15 kW
 		CHECK(shaft == doctest::Approx(0.96 * 2400.0 + 15.0).epsilon(0.005));
 		CHECK(run.force() < 2042.8 * 3.6 / 60.0 * 0.99);
+	}
+}
+
+TEST_CASE("br285: a limit of the charge air or a derating without the keys that go with it leaves the circuit undefined") {
+	// ChargeAirLimit without ChargeAirReset would latch the alarm for good; DeratePer100m without DerateAlt or DerateTemp
+	// would take power from a height of 0 m or in air over 0 deg C
+	test::scratch_folder const folder{"br285_keys"};
+	struct incomplete {
+		std::string_view without;
+		std::string_view logged;
+	};
+	constexpr std::array<incomplete, 3> files{{
+	    {" ChargeAirReset=76", "ChargeAirReset of TraxxDrive: with ChargeAirLimit"},
+	    {" DerateTemp=30", "DerateTemp of TraxxDrive: with DeratePer100m"},
+	    {" DerateAlt=1200", "DerateAlt of TraxxDrive: with DeratePer100m"},
+	}};
+	for (auto const &[without, logged] : files) {
+		INFO(without);
+		test::log_capture const log;
+		vehicle loco{definition::source(br285_changed(folder, {{std::string{without}, ""}})), 0.0, "br285", 1};
+		CHECK_FALSE(circuit_of(loco).IsDefined());
+		CHECK(test::Logged(log, logged));
+	}
+	SUBCASE("without DeratePer100m the others aren't needed, and with it the whole power everywhere") {
+		vehicle loco{definition::source(br285_changed(folder, {{" DerateAlt=1200 DerateTemp=30 DerateSlope=80 DeratePer100m=0.01", ""}})), 0.0, "br285", 1};
+		CHECK(circuit_of(loco).IsDefined());
+		CHECK(circuit_of(loco).Controller().config.derating.Share(50.0, 3000.0) == 1.0);
 	}
 }
 

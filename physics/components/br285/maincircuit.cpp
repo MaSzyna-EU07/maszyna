@@ -290,6 +290,15 @@ void physics::br285::MainCircuit::Complete(Definition const &vehicle)
 		};
 		auto const keys{missingKeys(needed)};
 		need(keys.empty(), std::format("{} of TraxxDrive:", keys));
+		// the keys which go with another one: without them the alarm wouldn't go off again, the power would be taken
+		// from a height and an air nobody gave
+		need(drive.chargeAirLimit <= 0.0 || drive.chargeAirReset > 0.0, "ChargeAirReset of TraxxDrive: with ChargeAirLimit");
+		std::array const derating{
+		    NeededKey{"DerateAlt", drive.derating.config.fullHeight},
+		    NeededKey{"DerateTemp", drive.derating.config.fullTemperature},
+		};
+		auto const derateKeys{missingKeys(derating)};
+		need(drive.derating.config.lossPer100m <= 0.0 || derateKeys.empty(), std::format("{} of TraxxDrive: with DeratePer100m", derateKeys));
 	}
 	need(controller.config.loadLine.IsValid(), "TraxxLoadLine: of two rows or more with the shares of the power and the revolutions rising");
 	if (resistorRead)
