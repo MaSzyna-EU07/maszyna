@@ -751,7 +751,7 @@ bool opengl46_renderer::Render()
 	opengl_texture::reset_unit_cache();
 	Timer::subsystem.gfx_total.start();
 
-	if (std::optional<int64_t> result = m_timequery->result(); result) {
+	if (std::optional<int64_t> result = m_timequery->result(); result.has_value()) {
 		m_gllasttime = *result;
 		m_timequery->begin();
 	}
@@ -6098,7 +6098,7 @@ void opengl46_renderer::Render_catenary_arcing()
 bool opengl46_renderer::Debug_Ui_State(std::optional<bool> param)
 {
     // all the debug windows at once; each also has its own item in Windows > Renderer
-    if (param) {
+    if (param.has_value()) {
         gfx::debug_windows_all(*param);
     }
     debug_ui_active = gfx::debug_windows_any();

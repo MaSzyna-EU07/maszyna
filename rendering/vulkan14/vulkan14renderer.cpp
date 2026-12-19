@@ -1580,7 +1580,7 @@ std::string vulkan14_renderer::background_info() const
 
 bool vulkan14_renderer::Debug_Ui_State(std::optional<bool> State)
 {
-	if (State)
+	if (State.has_value())
 	{
 		gfx::debug_windows_all(*State);
 	}
