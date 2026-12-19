@@ -198,6 +198,31 @@ bool editable(scene::basic_node const &Node, std::string &Reason)
 	return scene::Layers.editable(&Node, &Reason);
 }
 
+// the lines hung on a pole
+std::vector<powerline_node *> hungOn(powerpole_node const &Pole)
+{
+	std::vector<powerline_node *> hung;
+	for (auto *line : simulation::PowerLines.sequence())
+	{
+		if (shown(line) && std::ranges::any_of(line->Definition().points, [&Pole](powerline::LinePoint const &Point) { return Point.pole == Pole.name(); }))
+			hung.push_back(line);
+	}
+	return hung;
+}
+
+// of a pole and the lines hung on it, which deleting the pole changes, the first that can't be edited; nullptr if all can
+scene::basic_node const *lockedOf(powerpole_node const &Pole, std::string &Reason)
+{
+	if (false == editable(Pole, Reason))
+		return &Pole;
+	for (auto const *line : hungOn(Pole))
+	{
+		if (false == editable(*line, Reason))
+			return line;
+	}
+	return nullptr;
+}
+
 std::string end_problem(powerline::Conductor const &Wire, std::vector<glm::dvec3> const &Fixings, powerline::PoleSpec const &Spec);
 
 } // namespace
@@ -423,6 +448,8 @@ double constexpr kColdest{-25.0};
 double constexpr kIced{-5.0};
 // m, the least height of a conductor over the ground when the catalogue has none (N SEP-E-003: 4.5 m and 0.5 m spare)
 double constexpr kGroundClearance{5.0};
+// m, the shortest span between two poles: closer they stand at the same place
+double constexpr leastSpan{0.5};
 
 struct wire_state
 {
@@ -501,11 +528,12 @@ powerline::Pull pull_toward(glm::dvec3 const &Fixing, glm::dvec3 const &Toward, 
 }
 
 // an overhead low voltage line doesn't cross the wires of the catenary (PKP PLK Iet-107, 2.4.2): under an electrified
-// track it goes as a cable. Whether the span From-To crosses a contact wire of the scenery in plan
+// track it goes as a cable. Whether the span From-To crosses a contact wire of the scenery in plan, one placed from a template
+// (.inc) as well: its points are those of the scenery too
 bool crosses_catenary(glm::dvec3 const &From, glm::dvec3 const &To)
 {
 	return std::ranges::any_of(simulation::Traction.sequence(), [&From, &To](TTraction const *Piece) {
-		return Piece != nullptr && false == Piece->from_template() && Piece->visible() && powerline::CrossInPlan(From, To, Piece->pPoint1, Piece->pPoint2);
+		return Piece != nullptr && Piece->visible() && powerline::CrossInPlan(From, To, Piece->pPoint1, Piece->pPoint2);
 	});
 }
 
@@ -640,6 +668,12 @@ power_editor::span_verdict power_editor::check_span(span_target const &Target) c
 	auto const &before{*m_run_poles.back()};
 	auto const ground_before{before.Definition().position.y};
 	verdict.length = glm::length(plan(Target.foot - before.Definition().position));
+	// two poles at the same place have no span between them to hang
+	if (verdict.length < leastSpan)
+	{
+		verdict.problem = STR("This pole stands where the one before does: there is no span between them to hang");
+		return verdict;
+	}
 	auto const *chosen{chosen_conductor()};
 	if (Target.fixings.empty() || chosen == nullptr || verdict.length <= 0.0)
 		return verdict;
@@ -1175,14 +1209,8 @@ void power_editor::remove_pole(powerpole_node &Pole, bool const WholeLines)
 	Pole.editorRemoved = true;
 	Pole.Hide();
 	// the lines hung on it lose their spans to it: a line through it parts in two, one ending on it gets shorter, one left
-	// without a span goes. WholeLines: the lines hung on it go as a whole
-	std::vector<powerline_node *> hung;
-	for (auto *line : simulation::PowerLines.sequence())
-	{
-		if (shown(line) && std::ranges::any_of(line->Definition().points, [&Pole](powerline::LinePoint const &Point) { return Point.pole == Pole.name(); }))
-			hung.push_back(line);
-	}
-	for (auto *line : hung)
+	// without a span goes, a part split off staying in the layer of its line. WholeLines: the lines hung on it go as a whole
+	for (auto *line : hungOn(Pole))
 	{
 		auto definition{line->Definition()};
 		auto parts{WholeLines ? std::vector<std::vector<powerline::LinePoint>>{} : parts_without(definition.points, Pole.name())};
@@ -1195,7 +1223,7 @@ void power_editor::remove_pole(powerpole_node &Pole, bool const WholeLines)
 		{
 			auto other{definition};
 			other.points = std::move(parts[part]);
-			create_line(other);
+			create_line(other)->layer(line->layer());
 		}
 		definition.points = std::move(parts.front());
 		redefine_line(*line, definition);
@@ -1211,9 +1239,9 @@ bool power_editor::delete_at_hand(bool const WholeLines)
 		pole = m_run_placed.back();
 	if (pole == nullptr)
 		return false;
-	if (std::string reason; false == editable(*pole, reason))
+	if (std::string reason; auto const *locked{lockedOf(*pole, reason)})
 	{
-		status(format(STR_C("\"%s\" can't be edited: %s"), pole->name().c_str(), reason.c_str()), true);
+		status(format(STR_C("\"%s\" can't be edited: %s"), locked->name().c_str(), reason.c_str()), true);
 		return true;
 	}
 	++m_group;
@@ -1261,9 +1289,14 @@ bool power_editor::delete_selected(bool const WholeLines)
 	auto const *node{m_selected_pole != nullptr ? static_cast<scene::basic_node const *>(m_selected_pole) : static_cast<scene::basic_node const *>(m_selected_line)};
 	if (node == nullptr)
 		return delete_at_hand(WholeLines);
-	if (std::string reason; false == editable(*node, reason))
+	// deleting a pole changes the lines hung on it too
+	std::string reason;
+	auto const *locked{m_selected_pole != nullptr ? lockedOf(*m_selected_pole, reason) : nullptr};
+	if (m_selected_pole == nullptr && false == editable(*node, reason))
+		locked = node;
+	if (locked != nullptr)
 	{
-		status(format(STR_C("\"%s\" can't be edited: %s"), node->name().c_str(), reason.c_str()), true);
+		status(format(STR_C("\"%s\" can't be edited: %s"), locked->name().c_str(), reason.c_str()), true);
 		return true;
 	}
 	++m_group;
