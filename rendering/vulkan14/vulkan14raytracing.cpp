@@ -661,10 +661,9 @@ void ray_tracing::build(command_stream *Commands, std::uint32_t const Slot, std:
 		auto const &draw{Draws[drawindex]};
 		auto const &source{draw.source};
 		auto const terrain{draw.terrain_table != 0};
-		auto const textureid{terrain ? draw.terrain_weights[0] : draw.texture};
 		// the instances of a model come one after another with the same texture: it's looked up and noted once for the run of them (a
 		// texture which got no index is asked for again, an index may have come free since)
-		if ((textureid != lasttextureid) || ((lasttexture == 0) && (textureid != 0)))
+		if (auto const textureid{terrain ? draw.terrain_weights[0] : draw.texture}; (textureid != lasttextureid) || ((lasttexture == 0) && (textureid != 0)))
 		{
 			lasttextureid = textureid;
 			lasttexture = texture_index(textureid, Frame);

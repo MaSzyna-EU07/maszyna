@@ -421,8 +421,8 @@ uploader::HostCopyLimits uploader::probeHostCopy(VkFormat Format) const
 	VkPhysicalDeviceMemoryProperties const *memory{nullptr};
 	vmaGetMemoryProperties(m_allocator->handle(), &memory);
 	auto const heap{memory->memoryHeaps[memory->memoryTypes[memorytype].heapIndex].size};
-	auto const largest{std::ranges::max(std::span{memory->memoryHeaps, memory->memoryHeapCount}, {}, [](VkMemoryHeap const &Heap) { return ((Heap.flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) != 0) ? Heap.size : VkDeviceSize{0}; })};
-	if ((largest.flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) != 0 && (heap < largest.size / 2))
+	if (auto const largest{std::ranges::max(std::span{memory->memoryHeaps, memory->memoryHeapCount}, {}, [](VkMemoryHeap const &Heap) { return ((Heap.flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) != 0) ? Heap.size : VkDeviceSize{0}; })};
+	    (largest.flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) != 0 && (heap < largest.size / 2))
 	{
 		log_info(std::format("the textures of format {} are filled through staging buffers: images filled by the host go to a window of the device memory of {} MiB", static_cast<int>(Format), heap >> 20));
 		return limits;

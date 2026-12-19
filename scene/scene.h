@@ -464,11 +464,14 @@ public:
         path_sequence paths;
         traction_sequence traction;
     } m_directories;
-    // animation of owned items (legacy code, clean up along with track refactoring)
-    bool m_geometrycreated { false };
-    bool shapesMade { false }; // the geometry of the shapes is made (MakeGeometry())
-    bool allMade { false }; // MakeGeometry() is through with the cell, whatever it held
-    std::size_t pathsMade { 0 }; // the paths whose geometry is made, the first of m_paths, while the cell is made in part (MakeGeometry())
+    // how far the geometry of the cell is made (MakeGeometry())
+    struct MadeState {
+        // animation of owned items (legacy code, clean up along with track refactoring)
+        bool geometry { false };
+        bool shapes { false }; // the geometry of the shapes is made
+        bool all { false }; // MakeGeometry() is through with the cell, whatever it held
+        std::size_t paths { 0 }; // the paths whose geometry is made, the first of m_paths, while the cell is made in part
+    } made;
 	unsigned int m_framestamp { 0 }; // id of last rendered gfx frame
     TTrack *tTrackAnim = nullptr; // obiekty do przeliczenia animacji
 	command_relay m_relay;
@@ -878,7 +881,7 @@ public:
     // (basic_section::MakeShapeGeometry()), made the nearest first while the Budget lasts. a walk which reaches such a section first
     // makes the rest of it at once, as before
     void
-        MakeCellsAhead( glm::dvec3 const &Point, std::chrono::steady_clock::duration Budget );
+        MakeCellsAhead( glm::dvec3 const &Point, std::chrono::steady_clock::duration Budget ) const;
     // world.streaming: the route ahead of the Vehicle, the way it moved since it was asked last, as far as it gets within the horizon at
     // its speed (route_prefetch::Reach()), a point every route_prefetch::step metres; none while it stands or for none
     std::vector<route_prefetch::RoutePoint>

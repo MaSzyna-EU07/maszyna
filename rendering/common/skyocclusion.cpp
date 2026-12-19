@@ -1057,7 +1057,7 @@ bool sky_occlusion::gather_shape(scene::shape_node &Shape, gather_bounds const &
 	return true;
 }
 
-bool sky_occlusion::gather_shapes(std::vector<scene::shape_node> &Shapes, gather_cursor &Cursor, gather_bounds const &Bounds)
+bool sky_occlusion::gather_shapes(std::vector<scene::shape_node> &Shapes, gather_cursor &Cursor, gather_bounds const &Bounds) const
 {
 	for (; Cursor.entry < Shapes.size(); ++Cursor.entry)
 	{
@@ -1141,6 +1141,7 @@ void sky_occlusion::begin_gather(scene::basic_region *Region, int const Slot)
 
 sky_occlusion::gather_state sky_occlusion::step_gather(std::chrono::steady_clock::time_point const Deadline)
 {
+	using enum gather_state;
 	auto &cursor{m_cursor};
 	auto const tilesize{static_cast<double>(m_layout.tile)};
 	gather_bounds bounds;
@@ -1156,16 +1157,16 @@ sky_occlusion::gather_state sky_occlusion::step_gather(std::chrono::steady_clock
 		if (auto const contents{section_contents(*section)}; (false == cursor.cells) && (cursor.entry == 0) && (cursor.triangle == 0))
 			cursor.contents = contents;
 		else if (contents != cursor.contents)
-			return gather_state::changed;
+			return changed;
 		if ((false == cursor.cells) && (false == gather_shapes(section->m_shapes, cursor, bounds)))
-			return gather_state::paused;
+			return paused;
 		cursor.cells = true;
 		if (false == gather_cells(*section, cursor, bounds))
-			return gather_state::paused;
+			return paused;
 		cursor.cells = false;
 		cursor.cell = 0;
 	}
-	return gather_state::done;
+	return done;
 }
 
 void sky_occlusion::gather_tunnels(scene::basic_region *Region, glm::ivec2 const &Tile, std::vector<glm::vec2> &Points) const

@@ -749,6 +749,28 @@ auto python_taskqueue::fetch_renderer(std::string const &Renderer) -> PyObject *
 	return renderer;
 }
 
+void python_taskqueue::executeTask(std::shared_ptr<render_task> const &Task, bool const Uploads, uploadtask_sequence &Upload_Tasks)
+{
+	// without a renderer (its script failed) the task is dropped
+	if (false == Task->use_renderer(fetch_renderer(Task->renderer_name())))
+	{
+		return;
+	}
+	// execute python code
+	Task->run();
+	if (Uploads)
+	{
+		Task->upload_from_thread();
+	}
+	{
+		// the drawing thread uploads the image, or puts in place the one uploaded here
+		std::scoped_lock lock(Upload_Tasks.mutex);
+		Upload_Tasks.data.push_back(Task);
+	}
+	if (PyErr_Occurred() != nullptr)
+		error();
+}
+
 void python_taskqueue::run(GLFWwindow *Context, rendertask_sequence &Tasks, uploadtask_sequence &Upload_Tasks, threading::condition_variable &Condition, std::atomic<bool> const &Exit)
 {
 
@@ -784,23 +806,7 @@ void python_taskqueue::run(GLFWwindow *Context, rendertask_sequence &Tasks, uplo
 			{
 				// swap in my thread state
 				PyEval_RestoreThread(threadstate);
-				// without a renderer (its script failed) the task is dropped
-				if (task->use_renderer(fetch_renderer(task->renderer_name())))
-				{
-					// execute python code
-					task->run();
-					if (Context)
-					{
-						task->upload_from_thread();
-					}
-					{
-						// the drawing thread uploads the image, or puts in place the one uploaded here
-						std::scoped_lock lock(Upload_Tasks.mutex);
-						Upload_Tasks.data.push_back(task);
-					}
-					if (PyErr_Occurred() != nullptr)
-						error();
-				}
+				executeTask(task, Context != nullptr, Upload_Tasks);
 				// clear the thread state
 				PyEval_SaveThread();
 			}

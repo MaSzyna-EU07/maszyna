@@ -298,7 +298,7 @@ basic_cell::radio_stop() {
 bool
 basic_cell::RaTrackAnimAdd( TTrack *Track ) {
 
-    if( false == m_geometrycreated ) {
+    if( false == made.geometry ) {
         // nie ma animacji, gdy nie widać
         return true;
     }
@@ -589,8 +589,8 @@ basic_cell::erase( TTrack *Path ) {
 
     // a path made ahead of the rest of the cell made in part leaves the count of those made (MakeGeometry())
     if( auto const found { std::ranges::find( m_paths, Path ) };
-        ( false == allMade ) && ( static_cast<std::size_t>( found - m_paths.begin() ) < pathsMade ) ) {
-        --pathsMade;
+        ( false == made.all ) && ( static_cast<std::size_t>( found - m_paths.begin() ) < made.paths ) ) {
+        --made.paths;
     }
     m_paths.erase(
         std::remove( std::begin( m_paths ), std::end( m_paths ), Path ),
@@ -868,15 +868,15 @@ basic_cell::create_geometry( gfx::geometrybank_handle const &Bank, gfx::geometry
 bool
 basic_cell::MakeGeometry( gfx::geometrybank_handle const &Bank, gfx::geometrybank_handle const &shapeBank, std::chrono::steady_clock::time_point const Deadline ) {
 
-    if( allMade ) { return true; }
+    if( made.all ) { return true; }
     if( false == m_active ) {
         // nothing to do here; what comes to the cell later makes its own geometry
-        allMade = true;
+        made.all = true;
         return true;
     }
 
-    if( false == shapesMade ) {
-        shapesMade = true;
+    if( false == made.shapes ) {
+        made.shapes = true;
         if( true == ClassicGrassClumps::Wanted() ) {
             TakeGrassClumps();
         }
@@ -885,17 +885,17 @@ basic_cell::MakeGeometry( gfx::geometrybank_handle const &Bank, gfx::geometryban
     }
     // the paths in their order, each once; a path counts among those made from the moment it's begun (PathMade())
     auto const paced { Deadline != std::chrono::steady_clock::time_point::max() };
-    while( pathsMade < m_paths.size() ) {
-        auto *path { m_paths[ pathsMade ] };
+    while( made.paths < m_paths.size() ) {
+        auto *path { m_paths[ made.paths ] };
         // made a little at a time: what the planning of its rails takes from the tracks around it first, a piece a call
         while( paced && track_rails::PlanAheadStep( *path ) ) {
             if( std::chrono::steady_clock::now() >= Deadline ) {
                 return false;
             }
         }
-        ++pathsMade;
+        ++made.paths;
         path->create_geometry( Bank );
-        if( ( pathsMade < m_paths.size() ) && paced && ( std::chrono::steady_clock::now() >= Deadline ) ) {
+        if( ( made.paths < m_paths.size() ) && paced && ( std::chrono::steady_clock::now() >= Deadline ) ) {
             return false;
         }
     }
@@ -906,18 +906,18 @@ basic_cell::MakeGeometry( gfx::geometrybank_handle const &Bank, gfx::geometryban
         std::begin( m_paths ), std::end( m_paths ),
         TTrack::sort_by_material );
 
-    m_geometrycreated = true; // helper for legacy animation code, get rid of it after refactoring
-    allMade = true;
+    made.geometry = true; // helper for legacy animation code, get rid of it after refactoring
+    made.all = true;
     return true;
 }
 
 bool
 basic_cell::PathMade( TTrack const &Path ) const {
 
-    if( allMade ) { return true; }
+    if( made.all ) { return true; }
     auto const found { std::ranges::find( m_paths, &Path ) };
     // a path the cell doesn't hold goes by the cell, as GeometryMadeAt() does
-    return ( found == m_paths.end() ) || ( static_cast<std::size_t>( found - m_paths.begin() ) < pathsMade );
+    return ( found == m_paths.end() ) || ( static_cast<std::size_t>( found - m_paths.begin() ) < made.paths );
 }
 
 namespace {
@@ -3606,17 +3606,17 @@ basic_region::PrefetchShapes( glm::dvec3 const &Point, std::vector<route_prefetc
 }
 
 void
-basic_region::MakeCellsAhead( glm::dvec3 const &Point, std::chrono::steady_clock::duration const Budget ) {
+basic_region::MakeCellsAhead( glm::dvec3 const &Point, std::chrono::steady_clock::duration const Budget ) const {
 
-    auto const range { mainDrawRange().load( std::memory_order_relaxed ) };
-    if( range <= 0.f ) { return; }
+    auto const drawRange { mainDrawRange().load() };
+    if( drawRange <= 0.f ) { return; }
     auto const deadline { std::chrono::steady_clock::now() + Budget };
     std::vector<basic_section *> inRing;
     if( sections_on_tiles() ) {
-        sections( Point, range + static_cast<float>( EU07_SECTIONSIZE ), inRing );
+        sections( Point, drawRange + static_cast<float>( EU07_SECTIONSIZE ), inRing );
     }
     else {
-        ringSquare( *this, Point, range, inRing );
+        ringSquare( *this, Point, drawRange, inRing );
     }
     std::vector<std::pair<double, basic_section *>> started;
     for( auto *section : inRing ) {

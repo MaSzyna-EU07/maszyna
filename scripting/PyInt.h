@@ -162,6 +162,9 @@ class python_taskqueue
 	auto run_screen_file(std::string_view File, std::string_view Path) -> PyObject *;
 	void run(GLFWwindow *Context, rendertask_sequence &Tasks, uploadtask_sequence &Upload_Tasks, threading::condition_variable &Condition, std::atomic<bool> const &Exit);
 	void error();
+	// a task taken from the queue run with the gil held: its python code, the image uploaded by the worker with a context of its
+	// own (Uploads), then handed to the drawing thread; dropped without a renderer (its script failed)
+	void executeTask(std::shared_ptr<render_task> const &Task, bool const Uploads, uploadtask_sequence &Upload_Tasks);
 
 	// members
 	PyObject *m_main{nullptr};

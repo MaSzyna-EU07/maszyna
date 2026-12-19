@@ -35,6 +35,7 @@ http://mozilla.org/MPL/2.0/.
 #include <chrono>
 #include <filesystem>
 #include <format>
+#include <memory>
 #include <fstream>
 #include <iterator>
 #include <mutex>
@@ -2479,7 +2480,7 @@ void vulkan14_renderer::walk_draw(std::vector<gfx::geometrybank_handle>::iterato
 	}
 	if (recordsScene() && (First != Last))
 	{
-		recordDraw(&(*First), static_cast<std::size_t>(std::distance(First, Last)));
+		recordDraw(std::to_address(First), static_cast<std::size_t>(std::distance(First, Last)));
 	}
 	// the chunks drawn together share the block of the draw
 	auto newblock{true};

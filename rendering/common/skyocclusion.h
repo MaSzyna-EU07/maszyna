@@ -291,7 +291,7 @@ class sky_occlusion
 	bool tile_awaited(int const Slot) const;
 	static std::size_t section_contents(scene::basic_section const &Section);
 	bool gather_cells(scene::basic_section &Section, gather_cursor &Cursor, gather_bounds const &Bounds);
-	bool gather_shapes(std::vector<scene::shape_node> &Shapes, gather_cursor &Cursor, gather_bounds const &Bounds);
+	bool gather_shapes(std::vector<scene::shape_node> &Shapes, gather_cursor &Cursor, gather_bounds const &Bounds) const;
 	// false: the deadline came first, Next is the index of the shape to go on from
 	bool gather_shape(scene::shape_node &Shape, gather_bounds const &Bounds, std::size_t &Next, std::vector<triangle> &Triangles) const;
 	void gather_instance(TAnimModel *Instance, gather_bounds const &Bounds, std::vector<triangle> &Triangles);
