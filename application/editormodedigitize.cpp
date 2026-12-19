@@ -290,6 +290,110 @@ void editor_mode::digitize_switches(digitize_report &Report, bool const Write)
 	}
 }
 
+namespace
+{
+
+// the insert between the diverging tracks of two switches facing each other: plain tracks from the end of the diverging track of the
+// first one up to the end of the diverging track of another switch
+struct crossover_insert
+{
+	std::vector<TTrack *> tracks;
+	TTrack *second{nullptr};
+	bool direct{false};
+	double length{0.0};
+};
+
+crossover_insert crossover_insert_from(TTrack *const First)
+{
+	crossover_insert result;
+	auto const &branch{First->m_paths[1]};
+	auto const end{branch.points[segment_data::point::end]};
+	auto *from{static_cast<TTrack const *>(First)};
+	auto point{end};
+	while (result.second == nullptr && result.length <= kInsertLongest)
+	{
+		TTrack *next{nullptr};
+		editor_track::point_ref at;
+		for (auto const &[other, ref] : editor_track::connected_points(*from, point))
+		{
+			if (other == nullptr || other == from || other->m_editorremoved || std::find(result.tracks.begin(), result.tracks.end(), other) != result.tracks.end())
+				continue;
+			if (usable_switch(other) && other != First && ref.path == 1 && ref.kind == editor_track::point_kind::end)
+			{
+				result.second = other;
+				result.direct = result.tracks.empty();
+				break;
+			}
+			if (other->eType == tt_Normal && other->m_paths.size() == 1)
+			{
+				next = other;
+				at = ref;
+			}
+		}
+		if (result.second != nullptr || next == nullptr)
+			break;
+		result.tracks.push_back(next);
+		result.length += path_length(next->m_paths.front());
+		point = far_end(next->m_paths.front(), at.kind);
+		from = next;
+	}
+	return result;
+}
+
+// what became of a crossover of two switches: Note says why it was left out
+struct crossover_outcome
+{
+	enum class kind
+	{
+		known,
+		odd,
+		recorded
+	};
+	kind result{kind::recorded};
+	std::string note;
+};
+
+// the crossover of two switches judged and, when writing, kept
+crossover_outcome crossover_record(bool const Write, TTrack *const First, crossover_insert const &Found, double const Spacing)
+{
+	auto *second{Found.second};
+	auto const &insert{Found.tracks};
+	auto const direct{Found.direct};
+	auto const length{Found.length};
+	auto const spacing{Spacing};
+	auto *first{First};
+	auto const name = [](TTrack const *Track) { return name_of(*Track); };
+	auto const odd = [&](std::string const &Why) { return crossover_outcome{crossover_outcome::kind::odd, name(first) + " + " + name(second) + ": " + Why}; };
+	if (false == switch_store::connections(*first).empty())
+		return {crossover_outcome::kind::known, {}};
+	if (direct || insert.size() != 1)
+		return odd(direct ? STR("the diverging tracks meet without an insert between them") : format(STR_C("the insert is made of %zu paths"), insert.size()));
+	auto const one{switch_store::named(*first)};
+	auto const other{switch_store::named(*second)};
+	if (Write && (false == one.has_value() || false == other.has_value()))
+		return odd(STR("a switch of it has no type kept"));
+	if (one.has_value() && other.has_value() && (std::abs(one->radius - other->radius) > kNominalNear * one->radius || std::abs(one->ratio - other->ratio) > kNominalNear * one->ratio))
+		return odd(format(STR_C("the switches differ: %s and %s"), switch_store::label(*one).c_str(), switch_store::label(*other).c_str()));
+	if (Write)
+	{
+		auto entry{*one};
+		entry.kind = "connection";
+		entry.name = first->name();
+		entry.parts = {first->name(), second->name()};
+		entry.number = "-";
+		switch_store::place(entry, *first);
+		switch_store::classify(entry, *first);
+		entry.type = connection::word(connection::kind::crossover);
+		entry.a = spacing;
+		entry.b = length;
+		switch_store::put(entry, alignment_store::layer_of(*first));
+		WriteLog(format("Editor: digitizing - crossover %s + %s kept, %s, spacing %.2f m, insert %.2f m", first->name().c_str(), second->name().c_str(), switch_store::label(entry).c_str(), spacing, length), logtype::generic);
+	}
+	return {crossover_outcome::kind::recorded, {}};
+}
+
+} // namespace
+
 void editor_mode::digitize_crossovers(digitize_report &Report, bool const Write)
 {
 	std::set<std::pair<TTrack const *, TTrack const *>> seen;
@@ -297,42 +401,8 @@ void editor_mode::digitize_crossovers(digitize_report &Report, bool const Write)
 	{
 		if (false == usable_switch(first) || slip_part(*first))
 			continue;
-		auto const &branch{first->m_paths[1]};
-		auto const end{branch.points[segment_data::point::end]};
-		// the insert: plain tracks from the end of the diverging track up to the end of the diverging track of another switch
-		std::vector<TTrack *> insert;
-		TTrack *second{nullptr};
-		auto *from{static_cast<TTrack const *>(first)};
-		auto point{end};
-		double length{0.0};
-		bool direct{false};
-		while (second == nullptr && length <= kInsertLongest)
-		{
-			TTrack *next{nullptr};
-			editor_track::point_ref at;
-			for (auto const &[other, ref] : editor_track::connected_points(*from, point))
-			{
-				if (other == nullptr || other == from || other->m_editorremoved || std::find(insert.begin(), insert.end(), other) != insert.end())
-					continue;
-				if (usable_switch(other) && other != first && ref.path == 1 && ref.kind == editor_track::point_kind::end)
-				{
-					second = other;
-					direct = insert.empty();
-					break;
-				}
-				if (other->eType == tt_Normal && other->m_paths.size() == 1)
-				{
-					next = other;
-					at = ref;
-				}
-			}
-			if (second != nullptr || next == nullptr)
-				break;
-			insert.push_back(next);
-			length += path_length(next->m_paths.front());
-			point = far_end(next->m_paths.front(), at.kind);
-			from = next;
-		}
+		auto const found{crossover_insert_from(first)};
+		auto *second{found.second};
 		if (second == nullptr || slip_part(*second))
 			continue;
 		if (seen.count({second, first}) > 0)
@@ -347,49 +417,16 @@ void editor_mode::digitize_crossovers(digitize_report &Report, bool const Write)
 		if (spacing < kSpacingLeast || spacing > kSpacingMost)
 			continue;
 		++Report.crossovers;
-		auto const name = [](TTrack const *Track) { return name_of(*Track); };
-		auto const note = [&](std::string const &Why) { Report.notes.push_back(name(first) + " + " + name(second) + ": " + Why); };
-		if (false == switch_store::connections(*first).empty())
-		{
+		auto const outcome{crossover_record(Write, first, found, spacing)};
+		if (outcome.result == crossover_outcome::kind::known)
 			++Report.crossovers_known;
-			continue;
-		}
-		if (direct || insert.size() != 1)
+		else if (outcome.result == crossover_outcome::kind::odd)
 		{
 			++Report.crossovers_odd;
-			note(direct ? STR("the diverging tracks meet without an insert between them") : format(STR_C("the insert is made of %zu paths"), insert.size()));
-			continue;
+			Report.notes.push_back(outcome.note);
 		}
-		auto const one{switch_store::named(*first)};
-		auto const other{switch_store::named(*second)};
-		if (Write && (false == one.has_value() || false == other.has_value()))
-		{
-			++Report.crossovers_odd;
-			note(STR("a switch of it has no type kept"));
-			continue;
-		}
-		if (one.has_value() && other.has_value() && (std::abs(one->radius - other->radius) > kNominalNear * one->radius || std::abs(one->ratio - other->ratio) > kNominalNear * one->ratio))
-		{
-			++Report.crossovers_odd;
-			note(format(STR_C("the switches differ: %s and %s"), switch_store::label(*one).c_str(), switch_store::label(*other).c_str()));
-			continue;
-		}
-		if (Write)
-		{
-			auto entry{*one};
-			entry.kind = "connection";
-			entry.name = first->name();
-			entry.parts = {first->name(), second->name()};
-			entry.number = "-";
-			switch_store::place(entry, *first);
-			switch_store::classify(entry, *first);
-			entry.type = connection::word(connection::kind::crossover);
-			entry.a = spacing;
-			entry.b = length;
-			switch_store::put(entry, alignment_store::layer_of(*first));
-			WriteLog(format("Editor: digitizing - crossover %s + %s kept, %s, spacing %.2f m, insert %.2f m", first->name().c_str(), second->name().c_str(), switch_store::label(entry).c_str(), spacing, length), logtype::generic);
-		}
-		++Report.crossovers_recorded;
+		else
+			++Report.crossovers_recorded;
 	}
 }
 

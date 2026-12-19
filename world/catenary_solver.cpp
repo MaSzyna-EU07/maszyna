@@ -231,7 +231,7 @@ private:
         for( std::size_t index = 0; index < stations.size(); ++index ) {
             points.push_back( { Atend ? length - stations[ index ] : stations[ index ], heights[ index ] } );
         }
-        if( Atend ) { std::reverse( points.begin(), points.end() ); }
+        if( Atend ) { std::ranges::reverse( points ); }
         return points;
     }
     // wieszaki na lince Y; współrzędna s: odległość od osi podwieszenia w głąb przęsła

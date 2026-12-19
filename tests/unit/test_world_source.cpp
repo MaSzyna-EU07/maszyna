@@ -304,7 +304,7 @@ TEST_CASE("the maps of a scenario go into packages, which read in place of their
 		CHECK(header.stamps == package.stamps);
 		CHECK(header.source == 0x1234);
 	}
-	std::map<std::string, int> substituted;
+	std::map<std::string, int, std::less<>> substituted;
 	cParser input{"main.scn", cParser::buffer_FILE, folder.path(), true};
 	input.substituteIncludes([&substituted, &folder](std::string const &File, std::string_view const Text) -> std::optional<include_substitute> {
 		auto const packagefolder{world_source::folder_name(folder.path(), File)};
@@ -320,7 +320,7 @@ TEST_CASE("the maps of a scenario go into packages, which read in place of their
 	});
 	auto const frompackages{read_scenery(input, nullptr)};
 	CHECK(frompackages.transcript == recorded.transcript);
-	CHECK(substituted == std::map<std::string, int>{{folder.path() + "map/a.scm", 1}, {folder.path() + "map/d.scm", 1}});
+	CHECK(substituted == std::map<std::string, int, std::less<>>{{folder.path() + "map/a.scm", 1}, {folder.path() + "map/d.scm", 1}});
 }
 
 TEST_CASE("a map with a comment like the mark of the runs gets no package") {

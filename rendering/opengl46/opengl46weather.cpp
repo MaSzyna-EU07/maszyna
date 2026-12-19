@@ -161,7 +161,7 @@ void opengl46_weather::make_noise()
 	glGenerateTextureMipmap(m_coverage_noise);
 }
 
-void opengl46_weather::bind()
+void opengl46_weather::bind() const
 {
 	m_weather_ubo->bind_uniform();
 	if (m_shadow_map != 0)

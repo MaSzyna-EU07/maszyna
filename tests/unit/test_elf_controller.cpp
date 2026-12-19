@@ -23,6 +23,24 @@ namespace {
 // loader fixes up
 enum class data { plain, emergency, emergency_old_layout };
 
+// the data of the given kind written into the definition of a car: the delay of the holding brake, the emergency brake position of the
+// controller and, with the key only, the direction changing position of the cars with a cab
+void configure_car(auto &Definition, data const Units, char const *Car, std::optional<double> const &HoldingBrakeDelay) {
+	if (HoldingBrakeDelay.has_value()) {
+		Definition.set("Cntrl", "SBDReleaseDelay", *HoldingBrakeDelay);
+	}
+	if (Units != data::plain) {
+		Definition.set("Cntrl", "EIMCtrlMainEmergency", "Yes");
+	}
+	if (Units == data::emergency) {
+		Definition.set("Cntrl", "MCPN", 5);
+		if (std::string{Car} != "elf_v1/21we-b") {
+			// the cars with a cab have it, at neutral: 3 before, one up with the key
+			Definition.set("Cntrl", "DirChangeMaxPos", 4);
+		}
+	}
+}
+
 // three-car Elfs coupled into one train, of the given data each, ready to run, standing with their brakes
 // released and the driver in the front cab of the head car of the first one, which also drives (the
 // controller's eimic is worked out there)
@@ -33,19 +51,7 @@ struct elf {
 		for (auto const units : Units) {
 			for (auto const *car : {"elf_v1/21we-a", "elf_v1/21we-b", "elf_v1/21we-c"}) {
 				auto cardefinition{definition::fiz(car)};
-				if (HoldingBrakeDelay.has_value()) {
-					cardefinition.set("Cntrl", "SBDReleaseDelay", *HoldingBrakeDelay);
-				}
-				if (units != data::plain) {
-					cardefinition.set("Cntrl", "EIMCtrlMainEmergency", "Yes");
-				}
-				if (units == data::emergency) {
-					cardefinition.set("Cntrl", "MCPN", 5);
-					if (std::string{car} != "elf_v1/21we-b") {
-						// the cars with a cab have it, at neutral: 3 before, one up with the key
-						cardefinition.set("Cntrl", "DirChangeMaxPos", 4);
-					}
-				}
+				configure_car(cardefinition, units, car, HoldingBrakeDelay);
 				unit.add(cardefinition, unit.size() == 0 ? 1 : 0);
 			}
 		}

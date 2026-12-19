@@ -41,6 +41,30 @@
 		std::string species;
 		trees::form grown;
 	};
+	// what the first steps of the sieve read the trees of the data by: the area, the heights, the tracks and their reach
+	struct treegenx_sieve_key
+	{
+		int scope{0};
+		float radius{0.0f};
+		float lowest{0.0f};
+		float farthest{0.0f};
+		double east0{0.0}; // the origin of the scenery
+		double north0{0.0};
+		glm::dvec2 centre{0.0}; // around the camera: where it was
+		std::vector<glm::dvec2> outline; // within the outline: the outline
+		std::uint64_t tracks{0}; // the rail tracks as a number: one laid, moved or taken out changes it
+		bool operator==(treegenx_sieve_key const &) const = default;
+	};
+	// the trees of the data the first steps of the sieve kept (high enough, within the area, near enough to the tracks), and how many
+	// went at them
+	struct treegenx_read
+	{
+		treegenx_sieve_key key;
+		std::vector<zielsko::tree> trees;
+		std::size_t low{0};
+		std::size_t outside{0};
+		std::size_t tooFar{0};
+	};
 	treegenx_settings m_treegenx;
 	bool m_treegenx_open{false};
 	trees::mixes m_treegenx_mixes{trees::mixes::defaults()};
@@ -49,6 +73,10 @@
 	treegenx_data::survey m_treegenx_survey;
 	bool m_treegenx_plant_after{false}; // planted once the forest data of the area have come
 	std::vector<treegenx_candidate> m_treegenx_preview;
+	// shortcut: the files of the data are read once for Plant with the forest data, the trees kept from the start of the survey to
+	// the planting after it (if the area and the sieve are still the same) and no longer; keeping them across runs would need a
+	// stamp of the edits of the tracks and the water
+	std::optional<treegenx_read> m_treegenx_kept;
 	std::string m_treegenx_status;
 	std::string m_treegenx_sieve;
 	std::vector<glm::dvec2> m_treegenx_outline;
@@ -64,11 +92,17 @@
 	void treegenx_survey_start(bool PlantAfter);
 	// where a tree stands, for the choice of its species
 	trees::context treegenx_context(glm::dvec2 const &At, float Height, float Track, float Road, float Water) const;
-	std::vector<treegenx_candidate> treegenx_candidates();
+	treegenx_sieve_key treegenx_key(double East0, double North0, std::uint64_t Tracks) const;
+	// the files of the data read through the first steps of the sieve; Track: the distance to the nearest rail track
+	treegenx_read treegenx_read_trees(treegenx_sieve_key const &Key, std::function<double(glm::dvec2 const &)> const &Track) const;
+	// Kept: given, the trees of the data read before, if read by the same key (else read now and kept in it) rather than the files read
+	std::vector<treegenx_candidate> treegenx_candidates(std::optional<treegenx_read> *Kept = nullptr);
 	void treegenx_count();
-	void treegenx_plant();
+	void treegenx_plant(std::optional<treegenx_read> *Kept = nullptr);
 	// the trees of TreeGenX within the area taken away, one step of the history; returns how many
 	std::size_t treegenx_remove(bool Joined);
+	// the classic trees of the includes within the area turned into the trees of TreeGenX treegenx.classic shows in their place
+	void treegenx_convert_classic();
 	// a tree of the pool put in the scenery; nullptr if its model can't be made
 	TAnimModel *treegenx_put(glm::dvec2 const &At, float Height, std::string const &Species, trees::form Grown, std::string const &Name);
 	std::string treegenx_next_name();

@@ -30,6 +30,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/Driver.h"
 #include "vehicle/DynObj.h"
 #include "model/AnimModel.h"
+#include "model/TextModelsAhead.h"
 #include "model/TreeGenXModels.h"
 #include "world/trees/treeclassic.h"
 #include "rendering/lightarray.h"
@@ -709,11 +710,13 @@ logicSource( std::string const &Cachefile ) {
 // the engine hash of the cache of the shapes which holds them whole (world.terrain): of the build. the translucency of a shape and the
 // clamping of its texture coordinates follow its texture, which the null renderer of the game describes as the others read it
 // (null_renderer::Init()), so the cache is the same whichever renderer made it. the word keeps it apart from the blocks of
-// gfx.geometry.compact.cache, which go into a file of the same name
+// gfx.geometry.compact.cache, which go into a file of the same name. with world.terrain.prefabs, of the prefabs too, so that a cache
+// made with the switch set otherwise is made anew
 std::uint64_t
 shapeCacheEngine( std::uint64_t const Logicengine ) {
 
-    return world_logic_cache::fnv1a( "textures", scene::shape_blocks::EngineHash( Logicengine ) );
+    auto const engine { world_logic_cache::fnv1a( "textures", scene::shape_blocks::EngineHash( Logicengine ) ) };
+    return ( Global.world_terrain_prefabs ? world_logic_cache::fnv1a( "prefabs 1", engine ) : engine );
 }
 
 // opens the cache of the shapes of the scenario if it's current. returns: the empty string when it is, the reason why not otherwise
@@ -1160,6 +1163,26 @@ state_serializer::logic_cache_engine() {
     return world_logic_cache::engine_hash( std::string { GIT_HASH } + " " + SRC_DATE );
 }
 
+std::uint64_t
+state_serializer::ShapeCacheEngine() {
+    return shapeCacheEngine( logic_cache_engine() );
+}
+
+std::uint64_t
+state_serializer::HeightLayerEngine() {
+    return scene::height_layer::EngineHash( logic_cache_engine() );
+}
+
+world_logic_cache::load_settings
+state_serializer::logic_cache_settings( bool const Binaryterrain, bool const Terrainblocks ) {
+
+    auto settings { current_load_settings( Binaryterrain ) };
+    settings.terrain = Terrainblocks;
+    settings.switchTrackbeds = Global.CreateSwitchTrackbeds;
+    settings.terrain_heights = heightLayerWanted();
+    return settings;
+}
+
 // the state of a scenery load: from the files, or with world.binary from the tape of the logic cache while it's current, recording
 // the tape anew when it isn't. not in the editor, which keeps track of the files of the nodes, nor for a Rainsted override
 std::shared_ptr<deserializer_state>
@@ -1179,10 +1202,7 @@ state_serializer::make_deserializer_state( std::string const &Scenariofile, bool
     if( false == cached ) {
         return std::make_shared<deserializer_state>( Scenariofile, cParser::buffer_FILE, Global.asCurrentSceneryPath, Global.bLoadTraction );
     }
-    auto settings { current_load_settings( Binaryterrain ) };
-    settings.terrain = Terrainblocks;
-    settings.switchTrackbeds = Global.CreateSwitchTrackbeds;
-    settings.terrain_heights = heightLayerWanted();
+    auto settings { logic_cache_settings( Binaryterrain, Terrainblocks ) };
     auto const cachefile { FileOnDisk( world_logic_cache::file_name( Global.asCurrentSceneryPath, Scenariofile, settings ) ) };
     std::vector<world_logic_cache::segment> segments;
     world_logic_cache::statement_table table;
@@ -1313,6 +1333,7 @@ state_serializer::deserialize_begin( std::string const &Scenariofile ) {
     catenary_arcing::clear();
     // the trees of TreeGenX the previous scenery asked for, and the time of the year they were made for
     treegenx::reset();
+    treegenx::Loading( Scenariofile );
 
     // TODO: move initialization to separate routine so we can reuse it
     SafeDelete( Region );
@@ -1342,6 +1363,8 @@ state_serializer::deserialize_begin( std::string const &Scenariofile ) {
         true == Global.file_binary_terrain && false == Global.treegenx_classic && false == onplanet && Scenariofile != "$.scn" && Region->is_scene( Scenariofile ) };
     auto binaryterrain { false == terrainblocks && classicterrain };
 
+	// the text models the scenery names are parsed on the other processors while it loads
+	text_models_ahead::Start( Scenariofile );
 	std::shared_ptr<deserializer_state> state { make_deserializer_state( Scenariofile, binaryterrain, terrainblocks, classicterrain ) };
     if( ( true == terrainblocks ) && ( false == state->input.taped() ) ) {
         // world.terrain needs the logic cache: where it's neither replayed nor recorded (a folder that can't be written), the load goes as
@@ -1369,8 +1392,10 @@ state_serializer::deserialize_begin( std::string const &Scenariofile ) {
     state->scratchpad.binary.terrainClassic = classicterrain && ( false == Global.test.skip_assets() );
 	state->scratchpad.binary.terrain_heights = terrainblocks && heightLayerWanted();
 	if( terrainblocks && state->recording ) {
-		// the shapes are read from the text for the cache of the shapes: the census of the prefabs counts them on the way
+		// the shapes are read from the text for the cache of the shapes: the census of the prefabs counts them on the way, and with
+		// world.terrain.prefabs the shapes of template instances are noted for the prefabs of that cache
 		state->census.emplace();
+		state->scratchpad.binary.prefabs = Global.world_terrain_prefabs;
 	}
 	if( terrainblocks && state->recording && Global.world_streaming ) {
 		// world.streaming: the shapes to go into the cache of the shapes wait in the spill rather than in their sections, until
@@ -2253,6 +2278,9 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
 
     scene::Groups.close();
     scene::Layers.close();
+    text_models_ahead::Stop();
+    // the trees planted from here on (the editor) are made one by one
+    treegenx::Loading( {} );
     // the free camera of a scenery which sets none starts at the zero of the scenery: at 0, 0, 0 of the world on the plane, as always,
     // and at the zero placed on the body otherwise, not at the middle of the body
     if( world_geometry::current_scenery_placement() != nullptr && Global.FreeCameraInit[ 0 ] == glm::dvec3 { 0.0 } ) {
@@ -2923,10 +2951,13 @@ importTriangleShape( cParser &Input, scene::scratch_data &Scratchpad, scene::nod
         // the height layer is made of the shapes of the terrain files (world.terrain.heights)
         shape.terrain( scene::height_layer::TerrainFile( Input.Name() ) );
     }
+    // world.terrain.prefabs: a shape of a template instance is noted for its prefab as it's placed
+    Scratchpad.binary.templateShape = Scratchpad.binary.prefabs && ( Input.RootTemplate().number != 0 );
     simulation::Region->insert(
         std::move( shape ),
         Scratchpad,
         true );
+    Scratchpad.binary.templateShape = false;
 }
 
 // reads the shape of the node and puts it in the region. with world.terrain it goes from there into the cache of the shapes, and the
@@ -3808,6 +3839,8 @@ include_binary_terrain( std::string File, scene::scratch_data &Scratchpad, bool 
         // logic cache (load_settings::includedSbt)
         binary.terrainBlocks = false;
         binary.terrain_heights = false;
+        // no cache of the shapes, so no prefabs either (world.terrain.prefabs)
+        binary.prefabs = false;
         binary.terrainGaveWay = true;
         binary.terrain = binary.terrainClassic;
         binary.terrain_default = binary.terrainClassic;

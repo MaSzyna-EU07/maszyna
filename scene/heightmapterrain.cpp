@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "scene/sceneterrain.h"
 #include "utilities/Logs.h"
+#include "utilities/utilities.h"
 
 #include <algorithm>
 #include <cmath>
@@ -653,9 +654,9 @@ modifier_shape::modifier_shape(modifier const &Modifier) : m_modifier(Modifier)
 {
 	for (auto const &point : Modifier.points)
 		m_widest = std::max(m_widest, point.half_width);
-	auto const bounds{Modifier.bounds()};
-	m_min = bounds.first;
-	m_max = bounds.second;
+	auto const [boundsmin, boundsmax]{Modifier.bounds()};
+	m_min = boundsmin;
+	m_max = boundsmax;
 	auto const &points{Modifier.points};
 	for (std::size_t i = 0; i + 1 < points.size(); ++i)
 	{
@@ -686,52 +687,53 @@ bool modifier_shape::apply(double const X, double const Z, float &Height) const
 	return true;
 }
 
-std::optional<modifier_shape::effect> modifier_shape::evaluate(double const X, double const Z, double const Ground) const
+namespace
 {
-	if (m_grid.empty() || X < m_min.x || X > m_max.x || Z < m_min.y || Z > m_max.y)
-		return std::nullopt;
-	auto const &points{m_modifier.points};
-	auto const reach{m_widest + m_modifier.reach};
-	auto distance{reach};
+// the stretch of the axis of a modifier nearest to a point, and what the formation is there
+struct nearest_stretch
+{
+	double distance{0.0};
 	double formation{0.0};
 	double halfwidth{0.0};
 	bool found{false};
-	auto const x0{static_cast<int>(std::floor((X - reach) / m_cell))};
-	auto const x1{static_cast<int>(std::floor((X + reach) / m_cell))};
-	auto const z0{static_cast<int>(std::floor((Z - reach) / m_cell))};
-	auto const z1{static_cast<int>(std::floor((Z + reach) / m_cell))};
-	glm::dvec2 const point{X, Z};
-	for (auto x = x0; x <= x1; ++x)
-		for (auto z = z0; z <= z1; ++z)
+};
+
+// the stretches of the axis in a cell of the grid, the nearest of them to the point going into Nearest
+void nearestInCell(modifier const &Modifier, std::vector<std::pair<std::uint64_t, std::uint32_t>> const &Grid, std::uint64_t const Key, glm::dvec2 const &Point, nearest_stretch &Nearest)
+{
+	auto const &points{Modifier.points};
+	auto it{std::ranges::lower_bound(Grid, std::make_pair(Key, std::uint32_t{0}))};
+	for (; it != Grid.end() && it->first == Key; ++it)
+	{
+		auto const i{it->second};
+		auto const &a{points[i].position};
+		auto const &b{points[i + 1].position};
+		auto const run{b - a};
+		auto const length{glm::dot(run, run)};
+		auto const along{length > 1e-12 ? glm::dot(Point - a, run) / length : 0.0};
+		if ((Modifier.open_start && i == 0 && along < 0.0) || (Modifier.open_end && i + 2 == points.size() && along > 1.0))
+			continue;
+		auto const t{std::clamp(along, 0.0, 1.0)};
+		auto const offset{glm::length(Point - (a + run * t))};
+		if (offset < Nearest.distance)
 		{
-			auto const key{grid_key(x, z)};
-			auto it{std::ranges::lower_bound(m_grid, std::make_pair(key, std::uint32_t{0}))};
-			for (; it != m_grid.end() && it->first == key; ++it)
-			{
-				auto const i{it->second};
-				auto const &a{points[i].position};
-				auto const &b{points[i + 1].position};
-				auto const run{b - a};
-				auto const length{glm::dot(run, run)};
-				auto const along{length > 1e-12 ? glm::dot(point - a, run) / length : 0.0};
-				if ((m_modifier.open_start && i == 0 && along < 0.0) || (m_modifier.open_end && i + 2 == points.size() && along > 1.0))
-					continue;
-				auto const t{std::clamp(along, 0.0, 1.0)};
-				auto const offset{glm::length(point - (a + run * t))};
-				if (offset < distance)
-				{
-					distance = offset;
-					formation = points[i].formation + (points[i + 1].formation - points[i].formation) * t;
-					halfwidth = points[i].half_width + (points[i + 1].half_width - points[i].half_width) * t;
-					found = true;
-				}
-			}
+			Nearest.distance = offset;
+			Nearest.formation = points[i].formation + (points[i + 1].formation - points[i].formation) * t;
+			Nearest.halfwidth = points[i].half_width + (points[i + 1].half_width - points[i].half_width) * t;
+			Nearest.found = true;
 		}
-	if (false == found)
-		return std::nullopt;
+	}
+}
+
+// the height of the ground at the point once the formation under the axis and its slopes are cut into it
+double slopedHeight(modifier const &Modifier, double const X, double const Z, double const Ground, nearest_stretch const &Nearest)
+{
+	auto const formation{Nearest.formation};
+	auto const distance{Nearest.distance};
+	auto const halfwidth{Nearest.halfwidth};
 	// the formation under the axis, slopes from its edges down or up to the ground, the bends rounded off
-	auto slope{std::max(0.1, m_modifier.slope)};
-	auto const rounding{std::max(0.0, m_modifier.rounding)};
+	auto slope{std::max(0.1, Modifier.slope)};
+	auto const rounding{std::max(0.0, Modifier.rounding)};
 	auto const ground{Ground};
 	// how far out of the formation, eased in over the rounding so the slope starts at the very edge of the formation: the foot
 	// of the ballast stands on the formation, not on the ground already going down (a soft maximum of 0 and the distance reached
@@ -741,7 +743,7 @@ std::optional<modifier_shape::effect> modifier_shape::evaluate(double const X, d
 	// the bends of the slopes round off only away from the formation: under it the ground is the formation itself, a cut or a
 	// fill as shallow as the bend isn't let to sink or rise it
 	auto bend{rounding / slope * std::clamp(beyond / std::max(rounding, 1e-6), 0.0, 1.0)};
-	auto const &natural{m_modifier.natural};
+	auto const &natural{Modifier.natural};
 	// away from the edge of the formation only: the track bed keeps its width and its edges
 	auto const fade{natural.any() ? std::clamp(beyond / 3.0, 0.0, 1.0) : 0.0};
 	if (fade > 0.0)
@@ -758,7 +760,29 @@ std::optional<modifier_shape::effect> modifier_shape::evaluate(double const X, d
 		auto const face{std::clamp(std::abs(target - ground) / 0.5, 0.0, 1.0)};
 		target += natural.roughness * natural_noise(X, Z, 3.0, 3) * face * fade;
 	}
-	return effect{target, distance - halfwidth, distance};
+	return target;
+}
+} // namespace
+
+std::optional<modifier_shape::effect> modifier_shape::evaluate(double const X, double const Z, double const Ground) const
+{
+	if (m_grid.empty() || X < m_min.x || X > m_max.x || Z < m_min.y || Z > m_max.y)
+		return std::nullopt;
+	auto const reach{m_widest + m_modifier.reach};
+	nearest_stretch nearest;
+	nearest.distance = reach;
+	auto const x0{static_cast<int>(std::floor((X - reach) / m_cell))};
+	auto const x1{static_cast<int>(std::floor((X + reach) / m_cell))};
+	auto const z0{static_cast<int>(std::floor((Z - reach) / m_cell))};
+	auto const z1{static_cast<int>(std::floor((Z + reach) / m_cell))};
+	glm::dvec2 const point{X, Z};
+	for (auto x = x0; x <= x1; ++x)
+		for (auto z = z0; z <= z1; ++z)
+			nearestInCell(m_modifier, m_grid, grid_key(x, z), point, nearest);
+	if (false == nearest.found)
+		return std::nullopt;
+	auto const target{slopedHeight(m_modifier, X, Z, Ground, nearest)};
+	return effect{target, nearest.distance - nearest.halfwidth, nearest.distance};
 }
 
 // manifest
@@ -818,6 +842,31 @@ grass_archetype grass_archetype_of(std::string_view const Name)
 {
 	auto const found{std::ranges::find(archetype_names, Name)};
 	return found != archetype_names.end() ? static_cast<grass_archetype>(found - archetype_names.begin()) : grass_archetype::blade;
+}
+
+gfx::grass_kind GrassKind(grass_def const &kind)
+{
+	gfx::grass_kind entry;
+	// the palette holds the colours as they're seen, the renderer lights them in linear rgb
+	entry.base = glm::pow(glm::clamp(kind.base, glm::vec3{0.f}, glm::vec3{1.f}), glm::vec3{2.2f});
+	entry.tip = glm::pow(glm::clamp(kind.tip, glm::vec3{0.f}, glm::vec3{1.f}), glm::vec3{2.2f});
+	entry.height = kind.height;
+	entry.variation = kind.variation;
+	entry.width = kind.width;
+	entry.density = kind.density;
+	entry.bend = kind.bend;
+	entry.dry = glm::pow(glm::clamp(kind.dry, glm::vec3{0.f}, glm::vec3{1.f}), glm::vec3{2.2f});
+	entry.seasonal = kind.seasonal;
+	entry.archetype = static_cast<int>(kind.archetype);
+	entry.head = glm::pow(glm::clamp(kind.head, glm::vec3{0.f}, glm::vec3{1.f}), glm::vec3{2.2f});
+	entry.head_length = kind.head_length;
+	entry.head_width = kind.head_width;
+	entry.head_droop = kind.head_droop;
+	entry.awns = kind.awns;
+	entry.translucency = kind.translucency;
+	entry.sheen = kind.sheen;
+	entry.reach = kind.reach;
+	return entry;
 }
 
 std::vector<grass_def> const &grass_presets()
@@ -1228,9 +1277,7 @@ bool save_manifest(std::string const &Path, manifest const &Manifest, std::strin
 	}
 	std::error_code ec;
 	std::filesystem::create_directories(std::filesystem::path(Path).parent_path(), ec);
-	std::ofstream file{Path, std::ios::binary | std::ios::trunc};
-	file << out.c_str() << '\n';
-	if (false == file.good())
+	if (false == WriteFileWhole(Path, std::string{out.c_str()} + '\n'))
 	{
 		if (Error != nullptr)
 			*Error = "can't write " + Path;
@@ -1733,9 +1780,7 @@ bool load_patches(std::string const &Path, std::vector<surface_patch> &Patches)
 
 bool save_patches(std::string const &Path, std::vector<surface_patch> const &Patches)
 {
-	std::ofstream file{Path, std::ios::trunc};
-	if (false == file.is_open())
-		return false;
+	std::ostringstream file;
 	file << "# surfaces cut out of the terrain: name, material, repeat, rotation, lift, spacing, kind (paint/surface), transition, noise, waves of the noise, outline x z ... (tabs between the fields)\n";
 	for (auto const &patch : Patches)
 	{
@@ -1755,7 +1800,8 @@ bool save_patches(std::string const &Path, std::vector<surface_patch> const &Pat
 			file << '\t' << patch.field;
 		file << '\n';
 	}
-	return static_cast<bool>(file);
+	// in text mode as it always was: the line ends of the system
+	return WriteFileWhole(Path, file.view(), std::ios::out);
 }
 
 bool surface_patch::height(double const X, double const Z, double &Height) const
@@ -1775,13 +1821,22 @@ bool surface_patch::height(double const X, double const Z, double &Height) const
 	return true;
 }
 
-std::vector<std::uint32_t> triangulate(std::vector<glm::dvec2> const &Outline)
+namespace
 {
-	std::vector<std::uint32_t> result;
+double cross(glm::dvec2 const &O, glm::dvec2 const &A, glm::dvec2 const &B)
+{
+	return (A.x - O.x) * (B.y - O.y) - (A.y - O.y) * (B.x - O.x);
+}
+
+bool insideTriangle(glm::dvec2 const &P, glm::dvec2 const &A, glm::dvec2 const &B, glm::dvec2 const &C)
+{
+	return cross(A, B, P) >= 0.0 && cross(B, C, P) >= 0.0 && cross(C, A, P) >= 0.0;
+}
+
+// the indices of the outline, turned counterclockwise
+std::vector<std::uint32_t> counterclockwiseRing(std::vector<glm::dvec2> const &Outline)
+{
 	auto const count{Outline.size()};
-	if (count < 3)
-		return result;
-	// ear clipping, the outline turned counterclockwise first
 	double area{0.0};
 	for (std::size_t i = 0; i < count; ++i)
 	{
@@ -1792,44 +1847,58 @@ std::vector<std::uint32_t> triangulate(std::vector<glm::dvec2> const &Outline)
 	std::vector<std::uint32_t> ring(count);
 	for (std::size_t i = 0; i < count; ++i)
 		ring[i] = static_cast<std::uint32_t>(area >= 0.0 ? i : count - 1 - i);
-	auto const cross = [](glm::dvec2 const &O, glm::dvec2 const &A, glm::dvec2 const &B) { return (A.x - O.x) * (B.y - O.y) - (A.y - O.y) * (B.x - O.x); };
-	auto const inside = [&](glm::dvec2 const &P, glm::dvec2 const &A, glm::dvec2 const &B, glm::dvec2 const &C) {
-		return cross(A, B, P) >= 0.0 && cross(B, C, P) >= 0.0 && cross(C, A, P) >= 0.0;
-	};
+	return ring;
+}
+
+// whether no other corner of the ring lies in the triangle of the corner and its neighbours
+bool isEar(std::vector<glm::dvec2> const &Outline, std::vector<std::uint32_t> const &Ring, std::uint32_t const Prev, std::uint32_t const Curr, std::uint32_t const Next)
+{
+	auto const &a{Outline[Prev]};
+	auto const &b{Outline[Curr]};
+	auto const &c{Outline[Next]};
+	for (auto const other : Ring)
+	{
+		if (other == Prev || other == Curr || other == Next)
+			continue;
+		if (insideTriangle(Outline[other], a, b, c))
+			return false;
+	}
+	return true;
+}
+
+// clips the first ear off the ring into the result; false when there is none
+bool clipEar(std::vector<glm::dvec2> const &Outline, std::vector<std::uint32_t> &Ring, std::vector<std::uint32_t> &Result)
+{
+	for (std::size_t i = 0; i < Ring.size(); ++i)
+	{
+		auto const prev{Ring[(i + Ring.size() - 1) % Ring.size()]};
+		auto const curr{Ring[i]};
+		auto const next{Ring[(i + 1) % Ring.size()]};
+		if (cross(Outline[prev], Outline[curr], Outline[next]) <= 1e-12)
+			continue; // reflex or degenerate corner
+		if (false == isEar(Outline, Ring, prev, curr, next))
+			continue;
+		Result.insert(Result.end(), {prev, curr, next});
+		Ring.erase(Ring.begin() + i);
+		return true;
+	}
+	return false;
+}
+} // namespace
+
+std::vector<std::uint32_t> triangulate(std::vector<glm::dvec2> const &Outline)
+{
+	std::vector<std::uint32_t> result;
+	auto const count{Outline.size()};
+	if (count < 3)
+		return result;
+	// ear clipping, the outline turned counterclockwise first
+	auto ring{counterclockwiseRing(Outline)};
 	std::size_t guard{0};
 	while (ring.size() > 3 && guard < count * count)
 	{
 		++guard;
-		bool clipped{false};
-		for (std::size_t i = 0; i < ring.size(); ++i)
-		{
-			auto const prev{ring[(i + ring.size() - 1) % ring.size()]};
-			auto const curr{ring[i]};
-			auto const next{ring[(i + 1) % ring.size()]};
-			auto const &a{Outline[prev]};
-			auto const &b{Outline[curr]};
-			auto const &c{Outline[next]};
-			if (cross(a, b, c) <= 1e-12)
-				continue; // reflex or degenerate corner
-			bool ear{true};
-			for (auto const other : ring)
-			{
-				if (other == prev || other == curr || other == next)
-					continue;
-				if (inside(Outline[other], a, b, c))
-				{
-					ear = false;
-					break;
-				}
-			}
-			if (false == ear)
-				continue;
-			result.insert(result.end(), {prev, curr, next});
-			ring.erase(ring.begin() + i);
-			clipped = true;
-			break;
-		}
-		if (false == clipped)
+		if (false == clipEar(Outline, ring, result))
 			break; // a self-crossing outline; what's left goes as a fan
 	}
 	for (std::size_t i = 1; i + 1 < ring.size(); ++i)
@@ -1948,8 +2017,7 @@ void build_mesh(chunk_data const &Chunk, int const Stride, glm::dvec3 const &Ori
 	auto const sample = [&](int const Ix, int const Iz) -> double {
 		if (Ix >= 0 && Ix <= cells && Iz >= 0 && Iz <= cells)
 			return Chunk.height(Ix, Iz);
-		double height;
-		if (Outside && Outside(low.x + Ix * spacing, low.y + Iz * spacing, height))
+		if (double height; Outside && Outside(low.x + Ix * spacing, low.y + Iz * spacing, height))
 			return height;
 		return Chunk.height(std::clamp(Ix, 0, cells), std::clamp(Iz, 0, cells));
 	};

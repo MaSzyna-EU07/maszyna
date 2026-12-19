@@ -1337,7 +1337,7 @@ scene::basic_cell::instance_sequence const &scene_walk::Single_Instances( scene:
 	auto &single { *Cell.m_instancessingle };
 	if( auto const stale = [ this, &Cell, &single ]() {
 			return ( single.version != m_instancerecordsversion )
-			    || ( single.source != Cell.m_instancesopaque.size() ); };
+			    || ( single.source != Cell.m_instancechanges ); };
 		stale() ) {
 		// the lists the passes share are made by one walk at a time (walk_sync)
 		gfx::walk_sync::change change;
@@ -1348,7 +1348,7 @@ scene::basic_cell::instance_sequence const &scene_walk::Single_Instances( scene:
 					single.instances.emplace_back( instance );
 				}
 			}
-			single.source = Cell.m_instancesopaque.size();
+			single.source = Cell.m_instancechanges;
 			single.version = m_instancerecordsversion;
 		}
 	}

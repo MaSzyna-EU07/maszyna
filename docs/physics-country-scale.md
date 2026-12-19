@@ -23,7 +23,7 @@ in `docs/vehicle-architecture.md`):
 - **`physics.roadlod`** (off by default): road vehicles farther than 1 km from the camera, with nobody inside, take one physics step
   per frame instead of each 10 ms step. Not in a network session and not with `fullphysics` off. This depends on the camera,
   which the rule above forbids, so it is on the list to fix before streaming (below).
-- **Threads.** `staging` has `worker_pool` (`utilities/workerpool.h`), always on. The force
+- **Threads.** `staging` has `worker_pool` (`utilities/workerpool.h`), behind `performance.multithreading` (on by default). The force
   steps (`UpdateForce` and `FastUpdate`) run in parallel in groups of vehicles that act on each other: coupled vehicles and those seen
   ahead or behind (`vehicle_table::update_steps_parallel()`). Each group goes through all its steps in one thread; groups exchanging
   load run in the main thread. The movement along the tracks, the events and the sounds wait for the serial `Update()`. A group draws
@@ -79,7 +79,7 @@ all. The exact figures have to be measured (below).
 - The criteria come only from the positions of the trains of all players and the state of the simulation, which each client knows
   from the lockstep. A free camera without a train can ask for F0 by a command that goes through `command_relay` like the others.
 
-**Parallelism by consist.** This runs on `staging` (`worker_pool`) and is fast enough
+**Parallelism by consist.** This runs on `staging` (`worker_pool`, `performance.multithreading`, on by default) and is fast enough
 that it isn't a stage of its own any more:
 
 - The constants of the physics, the neighbours and the facts of each vehicle (`vehicle_table::update_neighbours_and_facts()`) are

@@ -106,7 +106,7 @@ std::uint64_t editor_mode::texture_thumbnail(texture_browser::item const &Item)
 		}
 		else
 			thumbnail.texture = GfxRenderer->Fetch_Texture(Item.name, true);
-		lookup = browser.thumbnails.emplace(Item.name, thumbnail).first;
+		lookup = browser.thumbnails.try_emplace(Item.name, thumbnail).first;
 	}
 	lookup->second.shown = ImGui::GetTime();
 	if (lookup->second.texture == null_handle)

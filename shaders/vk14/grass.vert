@@ -27,7 +27,7 @@ layout(set = MATERIAL_SET, binding = MATERIAL_TEXTURE_FIRST + 2) uniform sampler
 // the table of the chunk, RGBA32F, 4 x 9: a column for each kind; the rows: colour at the root and at the tip (linear rgb),
 // height, its variation, width, lean; the colour dried out (linear rgb) and how much it follows the seasons; in the fifth row
 // the share of the blades of each kind against the densest one of the chunk (x), the chunk (y: side, metres, cells of its
-// grid along a side, grass samples along a side less one) and the bound of its distances (z: grass_bound); then the plant: colour of its head (linear rgb) and its archetype;
+// grid along a side, grass samples along a side less one, 1 for the blades lit as blades: gfx.grass.light) and the bound of its distances (z: grass_bound); then the plant: colour of its head (linear rgb) and its archetype;
 // length, width, droop and awns of the head; translucency, sheen; the distances of the kind (as grass_lod) and the power of
 // the share its blades grow wider by
 layout(set = MATERIAL_SET, binding = MATERIAL_TEXTURE_FIRST + 3) uniform sampler2D grass_kinds;

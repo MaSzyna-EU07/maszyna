@@ -22,8 +22,13 @@ add_executable(${UNIT_TESTS_NAME}
 	figures.cpp
 	engine_stubs.cpp
 	editor_stubs.cpp
+	# the messages of the network as they come from another machine (test_network_message.cpp)
+	"${CMAKE_SOURCE_DIR}/network/message.cpp"
 	# the geometry of the lines the track editor designs, standing on its own
 	"${CMAKE_SOURCE_DIR}/editor/editorAlignment.cpp"
+	# the structures under the tracks: one model of parts, and the crossing of a road with a track (test_structure.cpp, test_crossing.cpp)
+	"${CMAKE_SOURCE_DIR}/editor/editorStructure.cpp"
+	"${CMAKE_SOURCE_DIR}/editor/editorCrossing.cpp"
 	# and the tracks designed from the lines of a railway map
 	"${CMAKE_SOURCE_DIR}/editor/editorRailData.cpp"
 	"${CMAKE_SOURCE_DIR}/editor/editorRailDesign.cpp"
@@ -52,6 +57,8 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/editor/editorIslands.cpp"
 	# and the table of the commands of the editor, its keys and icons
 	"${CMAKE_SOURCE_DIR}/editor/editorCommands.cpp"
+	# and the description and the journal of the saves the editor keeps beside a scenery
+	"${CMAKE_SOURCE_DIR}/editor/sceneryJournal.cpp"
 	# which textures the shadow maps draw without the alpha test
 	"${CMAKE_SOURCE_DIR}/rendering/common/texturealpha.cpp"
 	# and the sides the casters of a cascade of the sun shadows are left out by

@@ -26,6 +26,8 @@ http://mozilla.org/MPL/2.0/.
 #include "application/uidescription.h"
 
 #include <algorithm>
+#include <array>
+#include <cfloat>
 #include <cstdio>
 #include <format>
 #include <limits>
@@ -241,6 +243,76 @@ bool editor_ui::place_island(island const Which)
 int editor_ui::island_flags()
 {
 	return ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings;
+}
+
+namespace
+{
+// whether the strip from Min to Max reaches into the island
+bool reaches_into(ImVec2 const Min, ImVec2 const Max, editor_islands::rect const &Island)
+{
+	return Min.x < Island.max.x && Max.x > Island.min.x && Min.y < Island.max.y && Max.y > Island.min.y;
+}
+
+// the position of something Size long kept between Low and High; at Low when it is longer than the room
+float clamp_into(float const Position, float const Size, float const Low, float const High)
+{
+	return std::clamp(Position, Low, std::max(Low, High - Size));
+}
+} // namespace
+
+void editor_ui::keep_title_reachable(char const *Name)
+{
+	auto const *window{ImGui::FindWindowByName(Name)};
+	if (window == nullptr || window->DockIsActive || GImGui->MovingWindow == window)
+		return;
+	auto const display{glm::vec2{ImGui::GetIO().DisplaySize.x, ImGui::GetIO().DisplaySize.y}};
+	auto &seen{m_reachabledisplay[window->ID]};
+	auto const resized{seen.x > 0.0f && seen != display};
+	seen = display;
+	auto const size{window->Size};
+	auto const title{window->TitleBarHeight};
+	// the free part of the 3d view: between the islands, or between the docked windows
+	auto const free_min{islands() ? m_islandlayout.view.min : m_viewmin};
+	auto const free_max{islands() ? m_islandlayout.view.max : m_viewmax};
+	ImVec2 position{window->Pos};
+	if (resized)
+		position = ImVec2((free_min.x + free_max.x - size.x) * 0.5f, (free_min.y + free_max.y - size.y) * 0.5f);
+	// the title bar under the main menu, the window on the screen as far as it fits
+	auto const low{work_min()};
+	auto const high{work_max()};
+	position.x = clamp_into(position.x, size.x, low.x, high.x);
+	position.y = clamp_into(position.y, size.y, low.y, high.y);
+	// a title bar under an island can be neither grabbed nor closed: it goes into the free view
+	if (islands())
+	{
+		ImVec2 const bar_min{position};
+		ImVec2 const bar_max{position.x + size.x, position.y + title};
+		using enum island;
+		if (std::ranges::any_of(std::array{capsule, rail, tool, inspector, drawer, bank, sets}, [&](island const Which) { return reaches_into(bar_min, bar_max, island_rect(Which)); }))
+		{
+			position.x = clamp_into(position.x, size.x, free_min.x, free_max.x);
+			position.y = clamp_into(position.y, title, free_min.y, free_max.y);
+		}
+	}
+	// the window no higher than the room under its title bar: a taller one keep_windows_on_screen() would lift back at the end
+	// of the frame, its title bar under the islands again, and the two would move it to and fro in every frame. the constraints
+	// the window was given before are kept within it
+	auto const &next{GImGui->NextWindowData};
+	ImVec2 smallest{0.0f, 0.0f};
+	ImVec2 largest{FLT_MAX, FLT_MAX};
+	if ((next.HasFlags & ImGuiNextWindowDataFlags_HasSizeConstraint) != 0)
+	{
+		smallest = next.SizeConstraintRect.Min;
+		largest = next.SizeConstraintRect.Max;
+	}
+	largest.y = std::min(largest.y, std::max(title * 2.0f, high.y - position.y));
+	smallest.y = std::min(smallest.y, largest.y);
+	ImGui::SetNextWindowSizeConstraints(smallest, largest);
+	if (position.x == window->Pos.x && position.y == window->Pos.y)
+		return;
+	ImGui::SetNextWindowPos(position, ImGuiCond_Always);
+	// moved, it comes over the islands, so what was under them is seen
+	ImGui::SetNextWindowFocus();
 }
 
 void editor_ui::island_shadow()
@@ -1520,6 +1592,7 @@ void editor_ui::render_menu_contents()
 		command_item(open_scenery);
 		ImGui::Separator();
 		command_item(save);
+		command_item(save_version);
 		if (ImGui::MenuItem(STR_C("Drive the nearest vehicle"), STR_C("Shift+F11")) && m_drive)
 			m_drive();
 		if (ImGui::IsItemHovered())

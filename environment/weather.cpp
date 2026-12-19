@@ -1291,7 +1291,7 @@ void world_weather::update_live(glm::dvec3 const &Camera, bool const Running)
 		if (false == report->error.empty())
 		{
 			m_livestatus = "the fetch failed: " + report->error;
-			WriteLog("Weather: live weather of " + std::to_string(report->place.x) + ", " + std::to_string(report->place.y) + " not fetched: " + report->error);
+			WriteLog(std::format("Weather: live weather of {:f}, {:f} not fetched: {}", report->place.x, report->place.y, report->error));
 			// tried again in a minute
 			m_liveschedule.failed(live_weather::wall_clock());
 		}

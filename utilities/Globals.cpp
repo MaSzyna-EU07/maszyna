@@ -28,7 +28,6 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Timer.h"
 #include "vao.h"
 
-#include <algorithm>
 #include <array>
 #include <format>
 #include <optional>
@@ -55,29 +54,6 @@ static void ParseOne(cParser& parser, T& out, int tokenCount = 1, bool convert =
 
 namespace
 {
-// the switches of eu07.ini which only turned off a part of the work of the renderers or of the threads, always on now: read past
-// with a line in the log, so the files which have them still load. the debug windows can still switch the parts off
-bool parse_removed_performance_key(cParser &Parser, std::string_view const Token)
-{
-	static constexpr std::array<std::string_view, 21> keys{"performance.multithreading", "gfx.gpucull.occlusion",
-	                                                       "gfx.gpucull.occlusion.instances", "gfx.depthprepass",
-	                                                       "gfx.gpucull.multidraw", "gfx.gpucull.shadows",
-	                                                       "gfx.gpucull.shadows.headlights", "gfx.gpucull.shadows.lamps",
-	                                                       "gfx.gpucull.sleepers", "gfx.gpucull.models",
-	                                                       "gfx.gpucull.bucketrange", "gfx.gpucull.walkcache",
-	                                                       "gfx.depthprepass.replay", "gfx.bufferstreaming",
-	                                                       "gfx.geometry.shared", "gfx.skinning.gpu", "gfx.vulkan.renderthread",
-	                                                       "gfx.vulkan.parallelpasses", "gfx.vulkan.parallelmodels",
-	                                                       "gfx.weather.occlusion", "gfx.resource.sweep"};
-	if (std::ranges::find(keys, Token) == keys.end())
-	{
-		return false;
-	}
-	Parser.getTokens(1);
-	WriteLog(std::format("eu07.ini: \"{}\" is no longer supported and was ignored, it is always on", Token));
-	return true;
-}
-
 // the day of the year of a date DD.MM (a year of 365 days); 0 for today, nullopt for a date which isn't one
 std::optional<int> year_day_of(std::string_view const Date)
 {
@@ -898,6 +874,12 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, const std::string& 
         return true;
     }
 
+    if (token == "performance.multithreading")
+    {
+        ParseOne(Parser, performance_multithreading);
+        return true;
+    }
+
     if (token == "enabletraction")
     {
         ParseOne(Parser, bEnableTraction);
@@ -963,6 +945,12 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, const std::string& 
     {
         ParseOne(Parser, WinterTextures, 1, false);
         simulation::Environment.compute_season(fMoveLight);
+        return true;
+    }
+
+    if (token == "seasons.editorsummer")
+    {
+        ParseOne(Parser, EditorSummerTextures, 1, false);
         return true;
     }
 
@@ -1211,6 +1199,11 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, const std::string& 
     if (token == "world.terrain.heights")
     {
         ParseOne(Parser, world_terrain_heights, 1, false);
+        return true;
+    }
+    if (token == "world.terrain.prefabs")
+    {
+        ParseOne(Parser, world_terrain_prefabs, 1, false);
         return true;
     }
     if (token == "gfx.terrain.far")
@@ -2162,13 +2155,16 @@ void global_settings::ConfigParse(cParser& Parser, config_source const Source)
         if (token.empty() || token == "endconfig")
             break;
 
-        if (parse_removed_performance_key(Parser, token))
-            continue;
-
         if (ConfigParse_gfx(Parser, token))
             continue;
 
         if (ConfigParse_gfx_lamps(Parser, token))
+            continue;
+
+        if (ConfigParse_ravens(Parser, token))
+            continue;
+
+        if (ConfigParse_sparrows(Parser, token))
             continue;
 
         if (ConfigParseGeneral(Parser, token))
@@ -2244,6 +2240,11 @@ global_settings::ConfigParse_gfx( cParser &Parser, std::string_view const Token 
         Parser.getTokens();
         Parser >> smokefidelity;
         SmokeFidelity = std::clamp(smokefidelity, 1.f, 4.f);
+    }
+    else if (Token == "gfx.resource.sweep")
+    {
+        Parser.getTokens();
+        Parser >> ResourceSweep;
     }
     else if (Token == "gfx.resource.move")
     {
@@ -2326,14 +2327,64 @@ global_settings::ConfigParse_gfx( cParser &Parser, std::string_view const Token 
         Parser >> mode;
         gfx_gpucull = (mode == "yes" || mode == "true" || mode == "1") ? 1 : (mode == "compare" || mode == "2") ? 2 : 0;
     }
+    else if (Token == "gfx.gpucull.occlusion")
+    {
+        Parser.getTokens(1);
+        Parser >> gfx_gpucull_occlusion;
+    }
+    else if (Token == "gfx.gpucull.occlusion.instances")
+    {
+        Parser.getTokens(1);
+        Parser >> gfx_gpucull_occlusion_instances;
+    }
+    else if (Token == "gfx.depthprepass")
+    {
+        Parser.getTokens(1);
+        Parser >> gfx_depthprepass;
+    }
+    else if (Token == "gfx.gpucull.multidraw")
+    {
+        Parser.getTokens(1);
+        Parser >> gfx_gpucull_multidraw;
+    }
+    else if (Token == "gfx.gpucull.shadows")
+    {
+        Parser.getTokens(1);
+        Parser >> gfx_gpucull_shadows;
+    }
     else if (Token == "gfx.gpucull.reflections")
     {
         Parser.getTokens(1); // no longer used, the value is read past
+    }
+    else if (Token == "gfx.gpucull.shadows.headlights")
+    {
+        Parser.getTokens(1);
+        Parser >> gfx_gpucull_shadows_headlights;
+    }
+    else if (Token == "gfx.gpucull.shadows.lamps")
+    {
+        Parser.getTokens(1);
+        Parser >> gfx_gpucull_shadows_lamps;
+    }
+    else if (Token == "gfx.gpucull.sleepers")
+    {
+        Parser.getTokens(1);
+        Parser >> gfx_gpucull_sleepers;
+    }
+    else if (Token == "gfx.gpucull.models")
+    {
+        Parser.getTokens(1);
+        Parser >> gfx_gpucull_models;
     }
     else if (Token == "gfx.instancedlights")
     {
         Parser.getTokens(1);
         Parser >> gfx_instancedlights;
+    }
+    else if (Token == "gfx.skinning.gpu")
+    {
+        Parser.getTokens(1);
+        Parser >> gfx_skinning_gpu;
     }
     else if (Token == "treegenx.share")
     {
@@ -2375,6 +2426,31 @@ global_settings::ConfigParse_gfx( cParser &Parser, std::string_view const Token 
         Parser.getTokens(1);
         Parser >> treegenx_lodfade;
     }
+    else if (Token == "gfx.wind.gusts")
+    {
+        Parser.getTokens(1);
+        Parser >> gfxWindGusts;
+    }
+    else if (Token == "treegenx.detail")
+    {
+        Parser.getTokens(1);
+        Parser >> treegenxDetail;
+    }
+    else if (Token == "gfx.gpucull.bucketrange")
+    {
+        Parser.getTokens(1);
+        Parser >> gfx_gpucull_bucketrange;
+    }
+    else if (Token == "gfx.gpucull.walkcache")
+    {
+        Parser.getTokens(1);
+        Parser >> gfx_gpucull_walkcache;
+    }
+    else if (Token == "gfx.geometry.shared")
+    {
+        Parser.getTokens(1);
+        Parser >> gfx_geometry_shared;
+    }
     else if (Token == "gfx.geometry.compact")
     {
         Parser.getTokens(1);
@@ -2390,6 +2466,11 @@ global_settings::ConfigParse_gfx( cParser &Parser, std::string_view const Token 
         Parser.getTokens(1);
         Parser >> gfx_depthprepass_scene;
     }
+    else if (Token == "gfx.depthprepass.replay")
+    {
+        Parser.getTokens(1);
+        Parser >> gfx_depthprepass_replay;
+    }
     else if (Token == "gfx.grass")
     {
         Parser.getTokens(1);
@@ -2400,10 +2481,20 @@ global_settings::ConfigParse_gfx( cParser &Parser, std::string_view const Token 
         Parser.getTokens(1);
         Parser >> gfx_grass_classic;
     }
+    else if (Token == "gfx.grass.ground")
+    {
+        Parser.getTokens(1);
+        Parser >> grassGround;
+    }
     else if (Token == "gfx.grass.far")
     {
         Parser.getTokens(1);
         Parser >> gfx_grass_far;
+    }
+    else if (Token == "gfx.grass.light")
+    {
+        Parser.getTokens(1);
+        Parser >> gfx_grass_light;
     }
     else if (Token == "gfx.grass.distance")
     {
@@ -2482,6 +2573,11 @@ global_settings::ConfigParse_gfx( cParser &Parser, std::string_view const Token 
         Parser.getTokens(1);
         Parser >> gfx_precipitation_particles;
         gfx_precipitation_particles = std::clamp(gfx_precipitation_particles, 0, 1 << 20);
+    }
+    else if (Token == "gfx.bufferstreaming")
+    {
+        Parser.getTokens(1);
+        Parser >> gfx_bufferstreaming;
     }
     else if (Token == "gfx.lights.clusterheatmap")
     {
@@ -2644,6 +2740,11 @@ global_settings::ConfigParse_gfx( cParser &Parser, std::string_view const Token 
         Parser >> gfx_vulkan_framesinflight;
         gfx_vulkan_framesinflight = std::clamp(gfx_vulkan_framesinflight, 2, 3);
     }
+    else if (Token == "gfx.vulkan.renderthread")
+    {
+        Parser.getTokens(1);
+        Parser >> gfx_vulkan_renderthread;
+    }
     else if (Token == "gfx.threads")
     {
         // 0: the cores less two
@@ -2655,6 +2756,16 @@ global_settings::ConfigParse_gfx( cParser &Parser, std::string_view const Token 
     {
         Parser.getTokens(1);
         Parser >> gfx_vulkan_asyncresources;
+    }
+    else if (Token == "gfx.vulkan.parallelpasses")
+    {
+        Parser.getTokens(1);
+        Parser >> gfx_vulkan_parallelpasses;
+    }
+    else if (Token == "gfx.vulkan.parallelmodels")
+    {
+        Parser.getTokens(1);
+        Parser >> gfx_vulkan_parallelmodels;
     }
     else if (Token == "gfx.vulkan.asynccompute")
     {
@@ -2943,6 +3054,7 @@ global_settings::ConfigParse_gfx_sky( cParser &Parser, std::string_view const To
     else if( Token == "gfx.fog.shadows" ) { readswitch( gfx_fog_shadows ); }
     else if( Token == "gfx.fog.temporal" ) { readswitch( gfx_fog_temporal ); }
     else if( Token == "gfx.fog.temporal.share" ) { readvalue( gfx_fog_temporal_share, 0.02f, 1.f ); }
+    else if( Token == "gfx.weather.occlusion" ) { readswitch( gfx_weather_occlusion ); }
     else if( Token == "gfx.clouds.interleave" ) { readswitch( gfx_clouds_interleave ); }
     else if( Token == "gfx.clouds" ) {
         // no, or the quality: low, medium (yes), high, ultra
@@ -2996,6 +3108,46 @@ global_settings::ConfigParse_gfx_lamps( cParser &Parser, std::string_view const 
     else if( Token == "gfx.lights.glare.fade" ) {
         Parser.getTokens( 1 );
         Parser >> gfx_lights_glare_fade; }
+    else { return false; }
+
+    return true;
+}
+
+// the ravens in the sky (world/ravens.cpp); apart from ConfigParse_gfx_sky, whose chain of the keys is as long as MSVC takes
+bool
+global_settings::ConfigParse_ravens( cParser &Parser, std::string_view const Token ) {
+
+    auto const readvalue = [&Parser]( float &Value, float const Min, float const Max ) {
+        Parser.getTokens( 1 );
+        Parser >> Value;
+        Value = std::clamp( Value, Min, Max ); };
+
+    if( Token == "ravens" ) {
+        Parser.getTokens( 1 );
+        Parser >> ravens; }
+    else if( Token == "ravens.maxflocks" ) { readvalue( ravens_maxflocks, 1.0f, 10.0f ); }
+    else if( Token == "ravens.flocksize" ) { readvalue( ravens_flocksize, 2.0f, 20.0f ); }
+    else if( Token == "ravens.interval" ) { readvalue( ravens_interval, 5.0f, 600.0f ); }
+    else { return false; }
+
+    return true;
+}
+
+// the sparrows at the tracks (world/sparrows.cpp); apart from ConfigParse_gfx_sky, whose chain of the keys is as long as MSVC takes
+bool
+global_settings::ConfigParse_sparrows( cParser &Parser, std::string_view const Token ) {
+
+    auto const readvalue = [&Parser]( float &Value, float const Min, float const Max ) {
+        Parser.getTokens( 1 );
+        Parser >> Value;
+        Value = std::clamp( Value, Min, Max ); };
+
+    if( Token == "sparrows" ) {
+        Parser.getTokens( 1 );
+        Parser >> sparrows; }
+    else if( Token == "sparrows.flushchance" ) { readvalue( sparrows_flushchance, 0.0f, 1.0f ); }
+    else if( Token == "sparrows.crossinterval" ) { readvalue( sparrows_crossinterval, 0.0f, 100000.0f ); }
+    else if( Token == "sparrows.crosschance" ) { readvalue( sparrows_crosschance, 0.0f, 1.0f ); }
     else { return false; }
 
     return true;
@@ -3123,6 +3275,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "physics.parallelupdate", physics_parallelupdate );
     export_as_text( Output, "physics.lod", physics_lod );
     export_as_text( Output, "physics.pipewake", physics_pipewake );
+    export_as_text( Output, "performance.multithreading", performance_multithreading );
     export_as_text( Output, "debug.memorystats", debug_memorystats );
     export_as_text( Output, "debug.perflog", debug_perflog );
     export_as_text( Output, "debuglog", iWriteLogEnabled );
@@ -3179,6 +3332,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
         export_as_text( Output, "scenario.date", ScenarioDate );
     }
     export_as_text( Output, "seasons.wintertextures", WinterTextures );
+    export_as_text( Output, "seasons.editorsummer", EditorSummerTextures );
     {
         std::array<char const *, 5> const weathermodes { "scenery", "manual", "auto", "preset", "live" };
         export_as_text( Output, "weather.mode", std::string{ weathermodes[ static_cast<std::size_t>( WeatherMode ) ] } );
@@ -3245,6 +3399,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "rendercab", render_cab );
     export_as_text( Output, "createswitchtrackbeds", CreateSwitchTrackbeds );
     export_as_text( Output, "frogs", Frogs );
+    export_as_text( Output, "gfx.resource.sweep", ResourceSweep );
     export_as_text( Output, "gfx.resource.move", ResourceMove );
     export_as_text( Output, "gfx.textures.streaming", gfx_texture_streaming );
     export_as_text( Output, "gfx.textures.releasedistance", gfx_texture_releasedistance );
@@ -3270,6 +3425,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "world.terrain", world_terrain );
     export_as_text( Output, "world.streaming", world_streaming );
     export_as_text( Output, "world.terrain.heights", world_terrain_heights );
+    export_as_text( Output, "world.terrain.prefabs", world_terrain_prefabs );
     export_as_text( Output, "gfx.terrain.far", gfx_terrain_far );
     export_as_text( Output, "world.source", world_source );
     export_as_text( Output, "world.chunks", world_chunks );
@@ -3448,7 +3604,17 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "gfx.lights.clustered", gfx_lights_clustered );
     export_as_text( Output, "gfx.lights.clusterheatmap", gfx_lights_clusterheatmap );
     export_as_text( Output, "gfx.gpucull", std::string{ gfx_gpucull == 1 ? "yes" : gfx_gpucull == 2 ? "compare" : "no" } );
+    export_as_text( Output, "gfx.gpucull.occlusion", gfx_gpucull_occlusion );
+    export_as_text( Output, "gfx.gpucull.occlusion.instances", gfx_gpucull_occlusion_instances );
+    export_as_text( Output, "gfx.depthprepass", gfx_depthprepass );
+    export_as_text( Output, "gfx.gpucull.multidraw", gfx_gpucull_multidraw );
+    export_as_text( Output, "gfx.gpucull.shadows", gfx_gpucull_shadows );
+    export_as_text( Output, "gfx.gpucull.shadows.headlights", gfx_gpucull_shadows_headlights );
+    export_as_text( Output, "gfx.gpucull.shadows.lamps", gfx_gpucull_shadows_lamps );
+    export_as_text( Output, "gfx.gpucull.sleepers", gfx_gpucull_sleepers );
+    export_as_text( Output, "gfx.gpucull.models", gfx_gpucull_models );
     export_as_text( Output, "gfx.instancedlights", gfx_instancedlights );
+    export_as_text( Output, "gfx.skinning.gpu", gfx_skinning_gpu );
     export_as_text( Output, "treegenx.share", treegenx_share );
     export_as_text( Output, "treegenx.wind", treegenx_wind );
     export_as_text( Output, "treegenx.translucency", treegenx_translucency );
@@ -3457,12 +3623,20 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "treegenx.classic", treegenx_classic );
     export_as_text( Output, "treegenx.shadowlod", treegenx_shadowlod );
     export_as_text( Output, "treegenx.lodfade", treegenx_lodfade );
+    export_as_text( Output, "gfx.wind.gusts", gfxWindGusts );
+    export_as_text( Output, "treegenx.detail", treegenxDetail );
+    export_as_text( Output, "gfx.gpucull.bucketrange", gfx_gpucull_bucketrange );
+    export_as_text( Output, "gfx.gpucull.walkcache", gfx_gpucull_walkcache );
+    export_as_text( Output, "gfx.geometry.shared", gfx_geometry_shared );
     export_as_text( Output, "gfx.geometry.compact", gfx_geometry_compact );
     export_as_text( Output, "gfx.geometry.compact.cache", gfx_geometry_compact_cache );
     export_as_text( Output, "gfx.depthprepass.scene", gfx_depthprepass_scene );
+    export_as_text( Output, "gfx.depthprepass.replay", gfx_depthprepass_replay );
     export_as_text( Output, "gfx.grass", gfx_grass );
     export_as_text( Output, "gfx.grass.classic", gfx_grass_classic );
+    export_as_text( Output, "gfx.grass.ground", grassGround );
     export_as_text( Output, "gfx.grass.far", gfx_grass_far );
+    export_as_text( Output, "gfx.grass.light", gfx_grass_light );
     export_as_text( Output, "gfx.grass.distance", gfx_grass_distance );
     export_as_text( Output, "gfx.grass.fadedistance", gfx_grass_fadedistance );
     export_as_text( Output, "gfx.grass.density", gfx_grass_density );
@@ -3477,6 +3651,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "gfx.catenary.profiled_wire", CatenarySettings.profiled_wire );
     export_as_text( Output, "gfx.precipitation.particles", gfx_precipitation_particles );
     export_as_text( Output, "gfx.precipitation.flakes", gfx_precipitation_flakes );
+    export_as_text( Output, "gfx.bufferstreaming", gfx_bufferstreaming );
     export_as_text( Output, "gfx.postfx.motionblur.enabled", gfx_postfx_motionblur_enabled );
     export_as_text( Output, "gfx.postfx.motionblur.shutter", gfx_postfx_motionblur_shutter );
     export_as_text( Output, "gfx.postfx.motionblur.format", format_name( gfx_postfx_motionblur_format ) );
@@ -3493,8 +3668,11 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "gfx.vulkan.device", gfx_vulkan_device );
     export_as_text( Output, "gfx.vulkan.validation", gfx_vulkan_validation );
     export_as_text( Output, "gfx.vulkan.framesinflight", gfx_vulkan_framesinflight );
+    export_as_text( Output, "gfx.vulkan.renderthread", gfx_vulkan_renderthread );
     export_as_text( Output, "gfx.threads", gfx_threads );
     export_as_text( Output, "gfx.vulkan.asyncresources", gfx_vulkan_asyncresources );
+    export_as_text( Output, "gfx.vulkan.parallelpasses", gfx_vulkan_parallelpasses );
+    export_as_text( Output, "gfx.vulkan.parallelmodels", gfx_vulkan_parallelmodels );
     export_as_text( Output, "gfx.vulkan.asynccompute", gfx_vulkan_asynccompute );
     export_as_text( Output, "gfx.vulkan.checkpoints", gfx_vulkan_checkpoints );
     export_as_text( Output, "gfx.shadow.angle.min", gfx_shadow_angle_min );
@@ -3588,6 +3766,14 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "deer.hornrange", deer_hornrange );
     export_as_text( Output, "deer.reactiontime", deer_reactiontime );
     export_as_text( Output, "deer.reactiondistance", deer_reactiondistance );
+    export_as_text( Output, "sparrows", sparrows );
+    export_as_text( Output, "sparrows.flushchance", sparrows_flushchance );
+    export_as_text( Output, "sparrows.crossinterval", sparrows_crossinterval );
+    export_as_text( Output, "sparrows.crosschance", sparrows_crosschance );
+    export_as_text( Output, "ravens", ravens );
+    export_as_text( Output, "ravens.maxflocks", ravens_maxflocks );
+    export_as_text( Output, "ravens.flocksize", ravens_flocksize );
+    export_as_text( Output, "ravens.interval", ravens_interval );
     export_as_text( Output, "gfx.lights.shadows", std::string{ gfx_lights_shadows == 3 ? "high" : gfx_lights_shadows == 2 ? "medium" : gfx_lights_shadows == 1 ? "low" : "no" } );
     export_as_text( Output, "gfx.lights.shadows.cab", gfx_lights_shadows_cab );
     export_as_text( Output, "gfx.lights.shadows.lamps", gfx_lights_shadows_lamps );
@@ -3611,6 +3797,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "gfx.fog.shadows", gfx_fog_shadows );
     export_as_text( Output, "gfx.fog.temporal", gfx_fog_temporal );
     export_as_text( Output, "gfx.fog.temporal.share", gfx_fog_temporal_share );
+    export_as_text( Output, "gfx.weather.occlusion", gfx_weather_occlusion );
     export_as_text( Output, "gfx.clouds.interleave", gfx_clouds_interleave );
     export_as_text( Output, "gfx.clouds", std::string{ gfx_clouds == 1 ? "low" : gfx_clouds == 2 ? "medium" : gfx_clouds == 3 ? "high" : gfx_clouds == 4 ? "ultra" : "no" } );
     export_as_text( Output, "gfx.clouds.distance", gfx_clouds_distance );

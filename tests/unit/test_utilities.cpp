@@ -12,6 +12,7 @@
 
 #include <memory>
 #include <optional>
+#include <thread>
 #include <type_traits>
 
 // the helpers of utilities/utilities.cpp and utilities.h as they behave now: the numbers and texts they give, their
@@ -727,9 +728,9 @@ TEST_CASE("utilities: a file is told to be there, and looked for among names and
 	CHECK(FileExists(base));
 
 	// the first name which has a file with one of the extensions, the extensions tried in their order
-	auto const found{FileExists(std::vector<std::string>{base + "missing", base + "tex", base + "other"}, std::vector<std::string>{".dds", ".png"})};
-	CHECK(found.first == base + "tex");
-	CHECK(found.second == ".png");
+	auto const [foundfile, foundextension]{FileExists(std::vector<std::string>{base + "missing", base + "tex", base + "other"}, std::vector<std::string>{".dds", ".png"})};
+	CHECK(foundfile == base + "tex");
+	CHECK(foundextension == ".png");
 	auto const other{FileExists(std::vector<std::string>{base + "other", base + "tex"}, std::vector<std::string>{".png", ".dds"})};
 	CHECK(other.first == base + "other");
 	CHECK(other.second == ".dds");
@@ -892,6 +893,31 @@ TEST_CASE("utilities: the files found only in another case are counted, and with
 	CHECK(lines.front().find(": " + std::to_string(count) + " (") != std::string::npos);
 	CHECK(lines.front().find("logs.filecase yes") != std::string::npos);
 	CHECK(lines.front().find("Kozki") == std::string::npos);
+}
+
+TEST_CASE("utilities: a thread with the report of the files in another case off counts none, and leaves them to the others") {
+	test::scratch_folder const folder{"utilities_cased_off"};
+	folder.write("Models/Kozki/Slup.t3d", "x");
+	file_case_log const opted{false};
+	auto const before{FilesInAnotherCase()};
+
+	// the thread reading a scenery ahead of its load (model/TextModelsAhead.cpp), whose log is thrown away
+	std::jthread{[&folder]() {
+		ReportFilesInAnotherCase(false);
+		CHECK_FALSE(FileCased(folder.path("models/kozki/slup.t3d")).empty());
+		ReportFilesInAnotherCase(true);
+	}}.join();
+	CHECK(FilesInAnotherCase() == before);
+
+	// the load asking for the same file afterwards reports it, as if nobody had asked before
+	CHECK_FALSE(FileCased(folder.path("models/kozki/slup.t3d")).empty());
+	if (findsAnyCase(folder, "Models/Kozki/Slup.t3d"))
+	{
+		// the file system finds the names in any case: nothing is counted on either thread
+		CHECK(FilesInAnotherCase() == before);
+		return;
+	}
+	CHECK(FilesInAnotherCase() == before + 1);
 }
 
 #ifdef __APPLE__

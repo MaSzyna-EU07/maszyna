@@ -172,6 +172,10 @@ struct global_settings {
     // (<scenario>.heights.eu07, scene/heightlayer.h), made of the terrain files and the heightmap terrain; gfx.terrain.far draws it. off
     // by default: then it isn't made, and the caches stay as they are
     bool world_terrain_heights{ false };
+    // world.terrain.prefabs: with world.terrain, the geometry of a shape of a template placed more than once is kept once in the cache
+    // of the shapes, as a prefab, and each copy as a record of where it went (scene/prefabblocks.h); a section's shapes are put back
+    // together of them when its block is read, so the same is drawn. on by default; off: the cache is written as before
+    bool world_terrain_prefabs{ true };
     // gfx.terrain.far: with world.terrain, the height layer is made (as with world.terrain.heights) and drawn beyond the sections the
     // renderer draws, as far as it reaches (scene/farterrain.h). off by default: then nothing is drawn there, as before
     bool gfx_terrain_far{ false };
@@ -277,6 +281,19 @@ struct global_settings {
     // seasons.wintertextures: the winter variants of the textures and models (winter:) in winter, as always; off, the winter is the
     // autumn till the end of January and the spring from February, the snow lying on it as the weather has it
     bool WinterTextures{ true };
+    // seasons.editorsummer: a scenery opened for editing (-edit) has the summer textures (summer:) whatever the season, and none of
+    // the snowfall (snow:); the season itself goes on as it is. off, the textures follow the season as in the game
+    bool EditorSummerTextures{ true };
+    // the season the textures and the seasonal variants of the models are shown in: the summer in a scenery opened for editing
+    // (seasons.editorsummer), the season itself otherwise. both go by it, so a tree whose winter variant has no crown doesn't
+    // lose it when the near model (a variant) and the far one (a texture) take different seasons
+    bool EditorSummerShown() const {
+        return editor_session && EditorSummerTextures;
+    }
+    std::string const &SeasonShown() const {
+        static std::string const summer{ "summer:" };
+        return EditorSummerShown() ? summer : Season;
+    }
     // weather.mode: the weather of the scenery and the starter as they set it (scenery), with weather.manual over it (manual: the
     // values of a weather section), the weather the climate of the place has in the month (auto, as preset random), a preset of the
     // climate or one drawn as often as each comes (preset, weather.preset), or the weather now at the vehicle driven, from Open-Meteo,
@@ -453,7 +470,7 @@ struct global_settings {
     double RailSingingNearBoost{ 6.0 }; // sound.railsinging.nearboost: dB, the wheels of a train heard from 7.5 m louder by this than the rail by the listener a train in full gives
     int audio_max_sources = 30;
     std::string AudioRenderer;
-    bool AudioAsyncLoad{ false }; // sound files are decoded by worker threads
+    bool AudioAsyncLoad{ true }; // sound files are decoded by worker threads; no decodes them on the thread which loads the scenery
     // broadcast radio receiver
     bool fmradio_enabled{ true }; // allows cab radio receivers to play internet radio streams
     bool fmradio_cleansound{ false }; // disables simulation of the receiver speaker
@@ -694,6 +711,13 @@ struct global_settings {
     // treegenx.lodfade: the trees of TreeGenX drawn instanced change their level of detail by a dithered crossfade before the bound
     // (trees::lod_fade()) rather than at once. off: they switch at the bound, as before
     bool treegenx_lodfade = false;
+    // gfx.wind.gusts: the trees of TreeGenX and the grass sway in one field of gusts which the wind carries over the land
+    // (world/windgust.h), a gust running through a field and the crowns beside it at once. off: each tree in gusts of its own and the
+    // grass in waves of its own, as before
+    bool gfxWindGusts = false;
+    // treegenx.detail: the trees of TreeGenX near by in more detail: the leaves of the nearest level in the outline of their
+    // species (trees::build_mesh()). their models are made in a folder of their own (trees::made_folder()); off: as before
+    bool treegenxDetail = false;
     // the buckets of instances of a scene cell lying wholly beyond their range (the largest range of their instances and of
     // the submodels of their model) are left out of a pass before the culling, the gpu one included, which would leave out
     // each of their instances anyway
@@ -724,9 +748,16 @@ struct global_settings {
     // (opengl 4.6, vulkan 1.4) the clumps of grass of the classic sceneries (crossed planes, grass.inc and the like) drawn as the
     // blades of the grass within its reach, the planes beyond it (scene/grassclumps.h). false: the planes all the way, as before
     bool gfx_grass_classic = false;
+    // (opengl 4.6, vulkan 1.4) blades of grass on the ground of the classic sceneries, the nearly level scenery triangles of a
+    // grass material within the reach of the blades, away from the tracks and roads (scene/grassground.h). false: the bare
+    // ground textures, as before
+    bool grassGround = false;
     // (opengl 4.6, vulkan 1.4) the heightmap terrain takes the colour of the grass painted on it where the blades fade out and
     // beyond them, so the patch of the blades around the camera doesn't show. false: the ground as it's painted, as before
     bool gfx_grass_far = false;
+    // (opengl 4.6, vulkan 1.4) the blades of grass lit as blades: rounded across, the sun through them seen against it, a darker
+    // root and the colour in patches a few metres across (grass_plant.glsl). false: lit as the ground under them, as before
+    bool gfx_grass_light = false;
     float gfx_grass_distance = 60.f;
     // (opengl 4.6) the grass thins out from gfx_grass_distance to here, where it ends
     float gfx_grass_fadedistance = 70.f;
@@ -976,6 +1007,17 @@ struct global_settings {
     float deer_hornrange { 600.0f }; // the horn sends away the deer within this many metres
     float deer_reactiontime { 3.5f }; // a deer runs away from the train this many seconds of its speed away, seconds
     float deer_reactiondistance { 20.0f }; // and from a slow or a standing train come this close, metres
+    // sparrows at the tracks (world/sparrows.cpp): flocks flushed off the wires of the catenary ahead by the horn, flying across the
+    // track ahead of the train, in the daytime and not in a heavy rain
+    bool sparrows { true };
+    float sparrows_flushchance { 0.35f }; // of a flock off the wires ahead at each sounding of the horn, 0-1
+    float sparrows_crossinterval { 3000.0f }; // metres the train covers between the flocks across the track, 0 none
+    float sparrows_crosschance { 0.3f }; // of a flock across the track at each interval, 0-1
+    // ravens flying across the sky in the daytime (world/ravens.cpp)
+    bool ravens { true };
+    float ravens_maxflocks { 4.0f }; // flocks in the sky at once at most, 1-10
+    float ravens_flocksize { 12.0f }; // ravens in a flock at most, 2-20
+    float ravens_interval { 20.0f }; // seconds between the flocks at most, 5-600
     // shadows of the lamps (cube shadow maps), 0 none, 1 low, 2 medium, 3 high; see opengl46_local_shadows. for now the lamp of the
     // occupied cab, its shadows cast by the cab
     int gfx_lights_shadows { 2 };
@@ -1132,6 +1174,8 @@ struct global_settings {
 	// sky light and exposure switches of the opengl 4.6 renderer (gfx.ambient.*, gfx.envmap.ggx, gfx.atmosphere*, gfx.postfx.autoexposure*, gfx.postfx.bloom*, gfx.postfx.whitebalance*, gfx.postfx.ao*)
 	bool ConfigParse_gfx_sky( cParser &parser, std::string_view const Token );
 	bool ConfigParse_gfx_lamps( cParser &parser, std::string_view const Token );
+	bool ConfigParse_ravens( cParser &parser, std::string_view const Token );
+	bool ConfigParse_sparrows( cParser &parser, std::string_view const Token );
     // sends basic content of the class in legacy (text) format to provided stream
     void
         export_as_text( std::ostream &Output ) const;

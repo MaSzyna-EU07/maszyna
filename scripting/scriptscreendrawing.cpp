@@ -149,11 +149,11 @@ std::optional<bitmap_font> bitmap_font::parse(std::span<std::uint8_t const> cons
 		auto const lead{utf8_sequence(static_cast<std::uint8_t>(all[line][0])).length};
 		auto digits{all[line].substr(std::max<std::size_t>(lead, 1))};
 		// int() of python lets spaces around the number through
-		while (false == digits.empty() && (digits.front() == ' ' || digits.front() == '	'))
+		while (false == digits.empty() && (digits.front() == ' ' || digits.front() == '\t'))
 		{
 			digits.remove_prefix(1);
 		}
-		while (false == digits.empty() && (digits.back() == ' ' || digits.back() == '	'))
+		while (false == digits.empty() && (digits.back() == ' ' || digits.back() == '\t'))
 		{
 			digits.remove_suffix(1);
 		}

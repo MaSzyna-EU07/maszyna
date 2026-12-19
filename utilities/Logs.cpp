@@ -26,8 +26,6 @@ std::ofstream output; // standardowy "log.txt", można go wyłączyć
 std::ofstream errors; // lista błędów "errors.txt", zawsze działa
 std::ofstream comms; // lista komunikatow "comms.txt", można go wyłączyć
 
-char const endstring[10] = "\n";
-
 
 std::string filename_date() {
     ::SYSTEMTIME st;
@@ -204,9 +202,20 @@ void LogService()
 }
 
 
+namespace
+{
+// set on a thread which reads again what was logged once already (SetLogMuted())
+thread_local bool logMuted{false};
+} // namespace
+
+void SetLogMuted(bool const Muted)
+{
+	logMuted = Muted;
+}
+
 bool ShouldSkipLog(std::string_view str, logtype type)
 {
-	return str.empty() ||
+	return logMuted || str.empty() ||
 		   TestFlag(Global.DisabledLogTypes, static_cast<unsigned int>(type));
 }
 
@@ -219,10 +228,25 @@ std::string FormatLogMessage(std::string_view str)
 	return std::format("[ {:8.3f} ]\t\t{}", seconds, str);
 }
 
+namespace
+{
+// where this thread records what it logs, when it does (RecordLogs())
+std::vector<RecordedLog> *&recorded_lines()
+{
+	thread_local std::vector<RecordedLog> *lines{nullptr};
+	return lines;
+}
+} // namespace
+
 void WriteLog(std::string_view str, logtype type, bool isError)
 {
 	if (ShouldSkipLog(str, type))
 		return;
+	if (auto *const recorded{recorded_lines()}; recorded != nullptr)
+	{
+		recorded->emplace_back(std::string{str}, type, false, isError);
+		return;
+	}
 
 	// noted for a crash report at once, rather than by the log service, which may not get to it before a crash
 	logged_lines().push_log(FormatLogMessage(str), isError, crashdump_note_log);
@@ -232,8 +256,29 @@ void ErrorLog(std::string_view str, logtype type)
 {
 	if (ShouldSkipLog(str, type))
 		return;
+	if (auto *const recorded{recorded_lines()}; recorded != nullptr)
+	{
+		recorded->emplace_back(std::string{str}, type, true, false);
+		return;
+	}
 
 	logged_lines().push_error(FormatLogMessage(str));
+}
+
+void RecordLogs(std::vector<RecordedLog> *Lines)
+{
+	recorded_lines() = Lines;
+}
+
+void LogRecorded(std::span<RecordedLog const> Lines)
+{
+	for (auto const &line : Lines)
+	{
+		if (line.error)
+			ErrorLog(std::string_view{line.text}, line.type);
+		else
+			WriteLog(std::string_view{line.text}, line.type, line.shownAsError);
+	}
 }
 
 void WriteLog(const char* str, logtype type, bool isError)

@@ -30,6 +30,7 @@ http://mozilla.org/MPL/2.0/.
 #ifdef _DEBUG
 #undef _DEBUG // bez tego macra Py_DECREF powoduja problemy przy linkowaniu
 #include "Python.h"
+#include "utilities/stringhash.h"
 #define _DEBUG
 #else
 #include "Python.h"
@@ -176,7 +177,7 @@ class python_taskqueue
 	worker_array m_workers;
 	threading::condition_variable m_condition; // wakes up the workers
 	std::atomic<bool> m_exit{false}; // signals the workers to quit
-	std::unordered_map<std::string, PyObject *> m_renderers; // cache of python classes, used by the workers with the gil
+	std::unordered_map<std::string, PyObject *, string_hash, std::equal_to<>> m_renderers; // cache of python classes, used by the workers with the gil
 	rendertask_sequence m_tasks;
 	uploadtask_sequence m_uploadtasks;
 	bool m_initialized{false};

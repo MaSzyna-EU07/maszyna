@@ -93,8 +93,10 @@ void DiagnosticChannel::Open()
 	if (variable == nullptr)
 		return;
 	int port{0};
-	auto const *end{variable + std::strlen(variable)};
-	if (auto const [last, error]{std::from_chars(variable, end, port)}; error != std::errc{} || last != end || port <= 0 || port > 65535)
+	std::string_view const text{variable};
+	auto const *begin{text.data()};
+	auto const *end{begin + text.size()};
+	if (auto const [last, error]{std::from_chars(begin, end, port)}; error != std::errc{} || last != end || port <= 0 || port > 65535)
 	{
 		ErrorLog(std::format("diagnostics: EU07_DIAGNOSTICS_PORT \"{}\" isn't a port", variable));
 		return;

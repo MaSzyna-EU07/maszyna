@@ -33,7 +33,7 @@ using test::vehicle;
 
 namespace {
 
-constexpr test::track level{0.15, 0.0};
+test::track const level{0.15, 0.0};
 constexpr double step_time{0.01};
 char const *const st44_file{"docs/st44_v2/st44.fiz.inc"};
 
@@ -577,9 +577,14 @@ TEST_CASE("st44 snapshot: a count of the motors that isn't one leaves the circui
 		REQUIRE(numbers.size() > physics::st44::MainCircuit::excitationNumbers + 2);
 		std::string text;
 		for (std::size_t i = 0; i < numbers.size(); ++i) {
-			auto const number{i == physics::st44::MainCircuit::excitationNumbers       ? std::string{"80"}
-			                  : i == physics::st44::MainCircuit::excitationNumbers + 2 ? std::string{count}
-			                                                                          : std::format("{}", numbers[i])};
+			std::string number;
+			if (i == physics::st44::MainCircuit::excitationNumbers) {
+				number = "80";
+			} else if (i == physics::st44::MainCircuit::excitationNumbers + 2) {
+				number = count;
+			} else {
+				number = std::format("{}", numbers[i]);
+			}
 			text += (i == 0 ? "" : " ") + number;
 		}
 		entry.set("dieselcircuit", text);

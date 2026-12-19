@@ -418,9 +418,9 @@ bool make_targets(vk14::allocator const &Memory, vk14::deletion_queue &Deletions
 	Targets.srgb = Srgb;
 	Targets.reflections = Reflections;
 
-	// metalfx takes the metal textures of the images it reads and writes, which are made for it
+	// metalfx takes the metal textures of the images it reads and writes, which are made for it; its frame interpolation the output
 	auto const metal{Dlss && Global.GfxMetalfx()};
-	std::array const scaled{&Targets.colour, &Targets.depth, &Targets.dlss_motion, &Targets.dlss_exposure, &Targets.dlss_output};
+	std::array const scaled{&Targets.colour, &Targets.depth, &Targets.dlss_motion, &Targets.dlss_exposure, &Targets.dlss_output, (Global.gfx_framegeneration > 1) ? &Targets.output : nullptr};
 	auto make = [&](std::shared_ptr<vk14::image> &Image, VkFormat Format, VkImageUsageFlags Usage, VkSampleCountFlagBits Samples, char const *Name, VkExtent2D const Size = VkExtent2D{0, 0}) {
 		vk14::image_desc desc;
 		desc.format = Format;
@@ -677,7 +677,7 @@ bool vulkan14_renderer::Render()
 #ifdef __APPLE__
 	if (auto const error{ctx.metalfx.Sync()}; false == error.empty())
 	{
-		vk14::log_error(std::format("{}; metalfx is off, the scene is stretched to the window without anti-aliasing", error));
+		vk14::log_error(ctx.metalfx.Failed() ? std::format("{}; metalfx is off, the scene is stretched to the window without anti-aliasing", error) : std::format("{}; the frame generation is off", error));
 	}
 #endif
 	if (auto const error{ctx.fsr.Sync()}; false == error.empty())
@@ -795,7 +795,7 @@ bool vulkan14_renderer::Render()
 
 	// the frame generation of dlss: the images of the main window for the frames it makes, where the scene is drawn with dlss. the
 	// frames it can make are known once the windows are acquired; till then the frame is made for all of them
-	auto const generating{(m_generated > 0) && simulation::is_ready && (false == Global.gfx_skiprendering) && dlss_active() && (false == ctx.dlss.generation_failed()) && (false == m_viewports.empty()) &&
+	auto const generating{(m_generated > 0) && simulation::is_ready && (false == Global.gfx_skiprendering) && generationActive() && (false == m_viewports.empty()) &&
 	                      (m_viewports.front().window == 0) && (m_viewports.front().output_width > 0) && (ctx.scene.generation.unusable == VK_FORMAT_UNDEFINED)};
 	m_generatedframe = (generating ? std::min(m_generated, ctx.windows.front()->generated_room()) : 0);
 	m_generationinputs = false;
@@ -842,6 +842,7 @@ bool vulkan14_renderer::Render()
 	// can't do)
 #ifdef __APPLE__
 	metalfxFrame = false;
+	metalfxInterpolationFrame = false;
 #endif
 	m_asyncframe = ctx.async_compute && scene.images_ready && scene.weather.noise_made && simulation::is_ready && (false == Global.gfx_skiprendering);
 
@@ -1098,6 +1099,13 @@ bool vulkan14_renderer::Render()
 		}
 		m_commands->end_rendering();
 		ctx.passes.end_pass();
+#ifdef __APPLE__
+		if (ismain && drawscene && (viewport < m_viewports.size()))
+		{
+			// a frame without a generated one (no image for it) still keeps its output for the frame interpolation of the next one
+			keepMetalfxOutput(viewport);
+		}
+#endif
 		// the window as shown, the user interface included; where it can't be read (frames generated, a surface that
 		// doesn't allow it) the output of the main viewport below stands in
 		if (ismain && scene.screenshot_wanted && scene.screenshotInterface && window->Readable() && (false == scene.screenshot_pending))
@@ -1136,6 +1144,8 @@ bool vulkan14_renderer::Render()
 #ifdef __APPLE__
 	job.metal = std::exchange(metalfxFrame, false);
 	job.metalfx = metalfxInputs;
+	job.interpolate = std::exchange(metalfxInterpolationFrame, false);
+	job.interpolation = metalfxInterpolation;
 #endif
 	// the stream of the frame is the render thread's now: nothing records into it any more
 	ctx.commands = nullptr;
@@ -1704,9 +1714,13 @@ void vulkan14_renderer::render_viewport(std::size_t const Index)
 	// the velocities point to the last frame with the temporal anti-aliasing (temporalaa.h), where the trees swayed as its wind
 	// took them; without it, or without a last frame, the sway gives no velocity
 	scene_ubs.tree_wind_past = (taa && m_taa.history_valid()) ? m_treewindlast : scene_ubs.tree_wind;
+	// the plants of the scenery in shades by their place (plant_shade.glsl)
+	scene_ubs.vegetation = glm::vec4{Global.gfx_grass_light ? 1.f : 0.f, 0.f, 0.f, 0.f};
+	scene_ubs.wind_gust = gl::WindGustPast(gl::WindGust(Global.gfxWindGusts, simulation::Environment.GustScroll()), (taa && m_taa.history_valid()) ? windGustLast : glm::vec4{-1.f});
 	if (vp.main)
 	{
 		m_treewindlast = scene_ubs.tree_wind;
+		windGustLast = scene_ubs.wind_gust;
 	}
 	{
 		float percipitation_intensity = glm::saturate(Global.Overcast - 1.);
@@ -3266,11 +3280,13 @@ void vulkan14_renderer::render_grass(glm::mat4 const &Future)
 		{
 			auto program{std::make_shared<vk14::scene_program>()};
 			program->vertex = ctx.shaders.get("grass.vert");
-			program->fragment = ctx.shaders.get("grass.frag");
-			program->fragment_name = "grass.frag";
+			// gfx.grass.light: the blades lit as the pbr materials
+			std::string const fragment{Global.gfx_grass_light ? "grass_pbr.frag" : "grass.frag"};
+			program->fragment = ctx.shaders.get(fragment);
+			program->fragment_name = fragment;
 			program->vertex_name = "grass.vert";
 			program->vertices = vk14::vertex_kind::none;
-			program->name = "grass.vert + grass.frag";
+			program->name = "grass.vert + " + fragment;
 			scene.grass_program = program;
 		}
 		catch (gfx::shader_exception const &e)
@@ -4197,6 +4213,17 @@ std::uint32_t vulkan14_renderer::upscalerJitterPhases() const
 	return m_context->dlss.jitter_phases();
 }
 
+bool vulkan14_renderer::generationActive() const
+{
+#ifdef __APPLE__
+	if (metalfxActive())
+	{
+		return m_context->metalfx.Interpolating();
+	}
+#endif
+	return dlss_active() && (false == m_context->dlss.generation_failed());
+}
+
 bool vulkan14_renderer::metalfxActive() const
 {
 #ifdef __APPLE__
@@ -4230,6 +4257,12 @@ VkFormat unorm_format(VkFormat const Format)
 // the images of the frame generation for the size and the format of the main window; false: they can't be had
 bool vulkan14_renderer::prepare_generation(std::size_t const Index)
 {
+#ifdef __APPLE__
+	if (metalfxActive())
+	{
+		return prepareMetalfxGeneration(Index);
+	}
+#endif
 	auto &ctx{*m_context};
 	auto &generation{ctx.scene.generation};
 	auto const &window{*ctx.windows[m_viewports[Index].window]};
@@ -4357,38 +4390,32 @@ void vulkan14_renderer::render_generation(std::size_t const Index)
 	auto const drawn{(Index < scene.targets.size()) && scene.targets[Index].output};
 	VkClearValue clear{};
 	clear.color = {{0.f, 0.f, 0.f, 1.f}};
-	if (auto const ready{drawn && m_generationinputs && generation.backbuffer && generation.depth && (generation.extent.width == extent.width) && (generation.extent.height == extent.height)}; false == ready)
+	auto metal{false};
+#ifdef __APPLE__
+	metal = metalfxActive();
+#endif
+	if (auto const ready{drawn && m_generationinputs && (metal || (generation.backbuffer && generation.depth && (generation.extent.width == extent.width) && (generation.extent.height == extent.height)))}; false == ready)
 	{
 		for (std::uint32_t i = 0; i <= window.generated_count(); ++i)
 		{
-			auto const last{i == window.generated_count()};
-			ctx.passes.begin_pass(last ? "ui" : "frame generation: the frame again",
-			                      {last ? window.use(VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, colour_stage, colour_access) : window.generated_use(i, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, colour_stage, colour_access)});
-			auto attachment{attachment_info(last ? window.view() : window.generated_view(i), VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, true, clear)};
-			VkRenderingInfo rendering{};
-			rendering.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
-			rendering.renderArea = {{0, 0}, extent};
-			rendering.layerCount = 1;
-			rendering.colorAttachmentCount = 1;
-			rendering.pColorAttachments = &attachment;
-			m_commands->begin_rendering(&rendering);
-			if (drawn)
-			{
-				present_viewport(Index);
-			}
-			// the user interface in each of them (kept for the next one but the last)
-			ctx.imgui.record(m_commands, extent, window.format(), window.srgb(), false == last);
-			m_commands->end_rendering();
-			ctx.passes.end_pass();
+			drawGenerationImage(Index, i, drawn ? scene.targets[Index].output.get() : nullptr);
 		}
-		std::vector presents{window.use(VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE)};
-		for (std::uint32_t i = 0; i < window.generated_count(); ++i)
+#ifdef __APPLE__
+		if (drawn && metal)
 		{
-			presents.push_back(window.generated_use(i, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE));
+			keepMetalfxOutput(Index);
 		}
-		vk14::barriers(m_commands, presents);
+#endif
+		presentGenerationImages(Index);
 		return;
 	}
+#ifdef __APPLE__
+	if (metal)
+	{
+		renderMetalfxGeneration(Index);
+		return;
+	}
+#endif
 
 	// the frame without the user interface, and with it
 	auto drawto = [&](vk14::image &Target, bool const Ui, char const *Pass) {
@@ -4501,6 +4528,40 @@ void vulkan14_renderer::render_generation(std::size_t const Index)
 	}
 	send(*generation.backbuffer, window.image());
 	ctx.passes.end_pass();
+	presentGenerationImages(Index);
+}
+
+void vulkan14_renderer::drawGenerationImage(std::size_t const Index, std::uint32_t const Image, vk14::image const *Source)
+{
+	auto &ctx{*m_context};
+	auto &window{*ctx.windows[m_viewports[Index].window]};
+	auto const extent{window.extent()};
+	auto const last{Image == window.generated_count()};
+	VkClearValue clear{};
+	clear.color = {{0.f, 0.f, 0.f, 1.f}};
+	ctx.passes.begin_pass(last ? "ui" : "frame generation: the frame again",
+	                      {last ? window.use(VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, colour_stage, colour_access) : window.generated_use(Image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, colour_stage, colour_access)});
+	auto attachment{attachment_info(last ? window.view() : window.generated_view(Image), VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, true, clear)};
+	VkRenderingInfo rendering{};
+	rendering.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
+	rendering.renderArea = {{0, 0}, extent};
+	rendering.layerCount = 1;
+	rendering.colorAttachmentCount = 1;
+	rendering.pColorAttachments = &attachment;
+	m_commands->begin_rendering(&rendering);
+	if (Source != nullptr)
+	{
+		present_viewport(Index, nullptr, Source);
+	}
+	// the user interface in each of them (kept for the next one but the last)
+	ctx.imgui.record(m_commands, extent, window.format(), window.srgb(), false == last);
+	m_commands->end_rendering();
+	ctx.passes.end_pass();
+}
+
+void vulkan14_renderer::presentGenerationImages(std::size_t const Index)
+{
+	auto &window{*m_context->windows[m_viewports[Index].window]};
 	std::vector presents{window.use(VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE)};
 	for (std::uint32_t i = 0; i < window.generated_count(); ++i)
 	{
@@ -4508,6 +4569,135 @@ void vulkan14_renderer::render_generation(std::size_t const Index)
 	}
 	vk14::barriers(m_commands, presents);
 }
+
+#ifdef __APPLE__
+// the images of the frame interpolation of metalfx for the output of the main viewport: the output of the frame before and the frame
+// interpolated, in its format and size; false: they can't be had
+bool vulkan14_renderer::prepareMetalfxGeneration(std::size_t const index)
+{
+	auto &ctx{*m_context};
+	auto &generation{ctx.scene.generation};
+	if ((index >= ctx.scene.targets.size()) || (false == static_cast<bool>(ctx.scene.targets[index].output)))
+	{
+		return false;
+	}
+	auto const &output{*ctx.scene.targets[index].output};
+	auto const extent{VkExtent2D{output.desc().extent.width, output.desc().extent.height}};
+	if (generation.previous && generation.outputs[0] && (generation.extent.width == extent.width) && (generation.extent.height == extent.height) && (generation.format == output.desc().format))
+	{
+		return true;
+	}
+	if (generation.unusable == output.desc().format)
+	{
+		return false;
+	}
+	vk14::generation_targets fresh;
+	fresh.extent = extent;
+	fresh.format = output.desc().format;
+	auto make = [&ctx, &fresh](std::shared_ptr<vk14::image> &image, VkImageUsageFlags const usage, char const *name) {
+		vk14::image_desc desc;
+		desc.format = fresh.format;
+		desc.extent = {fresh.extent.width, fresh.extent.height, 1};
+		desc.usage = usage | VK_IMAGE_USAGE_SAMPLED_BIT;
+		desc.metal = true;
+		image = std::make_shared<vk14::image>();
+		if (false == image->create(ctx.memory, desc, name))
+		{
+			image.reset();
+			return false;
+		}
+		return true;
+	};
+	auto const ok{make(fresh.previous, VK_IMAGE_USAGE_TRANSFER_DST_BIT, "frame interpolation previous") && make(fresh.outputs[0], VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, "frame interpolated")};
+	ctx.deletions.push(ctx.uploads.current_value(), [old = std::move(generation)]() {});
+	if (false == ok)
+	{
+		generation = vk14::generation_targets{};
+		generation.unusable = fresh.format;
+		vk14::log_error(std::format("gfx.framegeneration: the images of metalfx for {}x{} can't be made, the frames aren't generated", extent.width, extent.height));
+		return false;
+	}
+	generation = std::move(fresh);
+	return true;
+}
+
+// the frame between the frame before and this one, on the metal queue between the second and the third submit of the frame, then the
+// frames to the images of the window, each with the user interface: the one interpolated first, then the one drawn. the output of this
+// one is kept for the next frame
+void vulkan14_renderer::renderMetalfxGeneration(std::size_t const index)
+{
+	auto &ctx{*m_context};
+	auto &generation{ctx.scene.generation};
+	auto const &targets{ctx.scene.targets[index]};
+	auto const &window{*ctx.windows[m_viewports[index].window]};
+	auto const stage{VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT};
+	auto const read{VK_ACCESS_2_SHADER_READ_BIT};
+	ctx.passes.begin_pass("metalfx frame interpolation",
+	                      {vk14::use_of(*targets.output, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, stage, read), vk14::use_of(*generation.previous, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, stage, read),
+	                       vk14::use_of(*targets.depth, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, stage, read), vk14::use_of(*targets.dlss_motion, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, stage, read),
+	                       vk14::use_of(*generation.outputs[0], VK_IMAGE_LAYOUT_GENERAL, stage, read | VK_ACCESS_2_SHADER_WRITE_BIT)});
+	ctx.passes.end_pass();
+	m_commands->splitAgain();
+	auto &inputs{metalfxInterpolation};
+	inputs.colour = targets.output->handle();
+	inputs.previous = generation.previous->handle();
+	inputs.depth = targets.depth->handle();
+	inputs.motion = targets.dlss_motion->handle();
+	inputs.output = generation.outputs[0]->handle();
+	inputs.jitter = m_taa.jitter();
+	inputs.deltaTime = static_cast<float>(Timer::GetDeltaRenderTime());
+	auto const &projection{m_generationcamera.projection};
+	inputs.fieldOfView = (projection[1][1] > 0.f ? glm::degrees(2.f * std::atan(1.f / projection[1][1])) : 45.f);
+	inputs.aspect = ((projection[0][0] > 0.f) ? projection[1][1] / projection[0][0] : 1.f);
+	inputs.znear = m_colorpass.znear;
+	inputs.zfar = m_colorpass.zfar;
+	// the output kept is of no use after a frame without it (minimized, not drawn, the images made anew)
+	inputs.reset = (false == generation.previous_valid) || (false == m_taa.history_valid()) || (m_generationframe + 1 != ctx.framecount);
+	m_generationframe = ctx.framecount;
+	metalfxInterpolationFrame = true;
+
+	// the frame interpolated, written on the metal queue, read as the output of the viewport is (present_viewport()); in the third submit
+	ctx.passes.begin_pass("metalfx frame interpolated", {vk14::use_of(*generation.outputs[0], VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, read)});
+	ctx.passes.end_pass();
+	for (std::uint32_t i = 0; i < window.generated_count(); ++i)
+	{
+		drawGenerationImage(index, i, generation.outputs[0].get());
+	}
+	drawGenerationImage(index, window.generated_count(), targets.output.get());
+	keepMetalfxOutput(index);
+	presentGenerationImages(index);
+}
+
+void vulkan14_renderer::keepMetalfxOutput(std::size_t const index)
+{
+	auto &ctx{*m_context};
+	auto &generation{ctx.scene.generation};
+	if ((m_generated == 0) || (false == metalfxActive()) || (false == generationActive()) || (false == prepareMetalfxGeneration(index)))
+	{
+		return;
+	}
+	auto const &targets{ctx.scene.targets[index]};
+	ctx.passes.begin_pass("frame interpolation: the output kept", {vk14::use_of(*targets.output, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT),
+	                                                               vk14::use_of(*generation.previous, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT)});
+	VkImageCopy2 region{};
+	region.sType = VK_STRUCTURE_TYPE_IMAGE_COPY_2;
+	region.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+	region.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+	region.extent = {generation.extent.width, generation.extent.height, 1};
+	VkCopyImageInfo2 copy{};
+	copy.sType = VK_STRUCTURE_TYPE_COPY_IMAGE_INFO_2;
+	copy.srcImage = targets.output->handle();
+	copy.srcImageLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+	copy.dstImage = generation.previous->handle();
+	copy.dstImageLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+	copy.regionCount = 1;
+	copy.pRegions = &region;
+	m_commands->copy_image2(&copy);
+	ctx.passes.end_pass();
+	generation.previous_valid = true;
+	m_generationframe = ctx.framecount;
+}
+#endif
 
 // the post-processing of a viewport: from the colour of the scene to its output, which the window shows (the part of
 // opengl46_renderer::Render_pass() after the colour pass)
@@ -4549,7 +4739,14 @@ void vulkan14_renderer::render_post(std::size_t const Index, bool const Motionbl
 		hdr = targets.dlss_output.get();
 		if ((m_generatedframe > 0) && m_viewports[Index].main)
 		{
-			flip_generation_inputs(Index);
+#ifdef __APPLE__
+			// metalfx takes the output with the depth and the velocities the scaler took, the way they are
+			m_generationinputs = metalfxActive();
+			if (false == m_generationinputs)
+#endif
+			{
+				flip_generation_inputs(Index);
+			}
 		}
 	}
 	// the temporal anti-aliasing: the scene blended into its history (the motion blur takes the result)
@@ -4625,7 +4822,7 @@ void vulkan14_renderer::render_post(std::size_t const Index, bool const Motionbl
 
 // the output of a viewport drawn to its window turned upside down (decision K8), inside the rendering of the window; or to Target,
 // an image of the size of the window in the place of it (the frame generation, unorm)
-void vulkan14_renderer::present_viewport(std::size_t const Index, vk14::image const *Target)
+void vulkan14_renderer::present_viewport(std::size_t const Index, vk14::image const *Target, vk14::image const *Source)
 {
 	auto &ctx{*m_context};
 	auto &scene{ctx.scene};
@@ -4645,7 +4842,7 @@ void vulkan14_renderer::present_viewport(std::size_t const Index, vk14::image co
 	commands->bind_pipeline(VK_PIPELINE_BIND_POINT_GRAPHICS, reinterpret_cast<VkPipeline>(pipeline));
 	commands->set_primitive_topology(VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP);
 	std::array<vk14::descriptor, vk14::bindings::POST_TEXTURES + 1> descriptors;
-	descriptors.fill(vk14::image_descriptor(ctx.sampling.clamp_linear, targets.output->view(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL));
+	descriptors.fill(vk14::image_descriptor(ctx.sampling.clamp_linear, (Source != nullptr ? Source : targets.output.get())->view(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL));
 	descriptors[vk14::bindings::POST_EXPOSURE_SSBO] = vk14::buffer_descriptor(scene.exposure.data.handle(), 0, sizeof(gl::exposure_data));
 	scene.post_set.push(commands, scene.post_layout, descriptors.data());
 	vk14::draw_constants constants;

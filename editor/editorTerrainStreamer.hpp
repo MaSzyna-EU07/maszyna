@@ -150,6 +150,22 @@ class terrain_streamer
 	bool cut(double X, double Z, double Radius, bool Cut);
 	// the same within Outline (x, z); the chunks are loaded where needed
 	bool cut(std::vector<glm::dvec2> const &Outline, bool Cut);
+	// a square cell of the grid of a chunk, the heights of its corners as the mesh has them: (x0, z0) (x1, z0) (x0, z1) (x1, z1);
+	// the mesh cuts it along the diagonal from (x0, z1) to (x1, z0)
+	struct grid_cell
+	{
+		glm::dvec2 low{0.0};
+		double size{2.0};
+		std::array<double, 4> heights{};
+		chunk_key chunk{0, 0};
+	};
+	// the cells of the grids of the chunks the outline (x, z) reaches into, the chunks loaded where needed
+	std::vector<grid_cell> cells_under(std::vector<glm::dvec2> const &Outline);
+	// holes of whole cells: every cell the outline reaches into cut (Cut true) or closed, the cut ending right at the lines of
+	// the grid, so whatever fills the rest of those cells (the ground of a structure, made of cells_under) meets the terrain
+	// edge to edge. The samples of the mask on the edge of the cut are a little under the half, the rest of the cells cut fully;
+	// a mask with fewer than two samples a cell is made finer first, so every cell has one inside it
+	bool cut_cells(std::vector<glm::dvec2> const &Outline, bool Cut);
 	// the hole of a field of its own surface cut (Cut true) or closed: marked as the field's, so closing it leaves the holes
 	// cut otherwise (the Holes tool) there as they are; a hole of a field cut before the mark is closed whole
 	bool cut_field(std::vector<glm::dvec2> const &Outline, bool Cut);
@@ -332,7 +348,7 @@ class terrain_streamer
 	// the far grass of every chunk is given anew: the grass palette changed, or the far grass was turned on or off
 	void forgetFarGrass();
 	// puts the current material of the chunk in its shape
-	void upload_shape_material(editor_terrain &Chunk);
+	void upload_shape_material(editor_terrain &Chunk) const;
 	// takes the chunk out of the scene, its geometry slot and material given back
 	void undraw(editor_terrain &Chunk);
 	void request_mesh(editor_terrain &Chunk, int const Stride, double const Priority);
@@ -453,7 +469,7 @@ class terrain_streamer
 	std::deque<result> m_results;
 	std::size_t m_busy{0}; // jobs taken by the workers and not finished yet
 	bool m_stop{false};
-	std::vector<std::thread> m_workers;
+	std::vector<std::jthread> m_workers;
 	// the pack files are read by the workers and written by save()
 	std::mutex m_filemutex;
 };

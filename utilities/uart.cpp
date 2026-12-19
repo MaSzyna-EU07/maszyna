@@ -192,7 +192,7 @@ namespace fs = std::filesystem;
 
 // takes the binding of an input pin from its line, if the line holds one, and puts it on the list
 void
-uart_input::add_binding( cParser &Entry, std::unordered_map<std::string, user_command> const &Commands, std::unordered_map<std::string, input_type_t> const &Types ) {
+uart_input::add_binding( cParser &Entry, std::unordered_map<std::string, user_command, string_hash, std::equal_to<>> const &Commands, std::unordered_map<std::string, input_type_t, string_hash, std::equal_to<>> const &Types ) {
 
     if( false == Entry.getTokens( 2, true, "\n\r\t " ) ) { return; }
 
@@ -247,7 +247,7 @@ uart_input::recall_bindings() {
     }
 
     // build helper translation tables
-    std::unordered_map<std::string, user_command> nametocommandmap;
+    std::unordered_map<std::string, user_command, string_hash, std::equal_to<>> nametocommandmap;
     std::size_t commandid = 0;
     for( auto const &description : simulation::Commands_descriptions ) {
         nametocommandmap.try_emplace(
@@ -255,7 +255,7 @@ uart_input::recall_bindings() {
             static_cast<user_command>( commandid ) );
         ++commandid;
     }
-    std::unordered_map<std::string, input_type_t> nametotypemap {
+    std::unordered_map<std::string, input_type_t, string_hash, std::equal_to<>> nametotypemap {
         { "impulse", input_type_t::impulse },
         { "toggle", input_type_t::toggle },
         { "value", input_type_t::value } };

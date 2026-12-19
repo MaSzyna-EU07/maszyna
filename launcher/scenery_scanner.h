@@ -59,7 +59,7 @@ public:
 	explicit scenery_scanner(ui::vehicles_bank &bank);
 
 	std::vector<scenery_desc> scenarios;
-	std::map<std::string, std::vector<scenery_desc*>> categories;
+	std::map<std::string, std::vector<scenery_desc*>, std::less<>> categories;
 
 	void scan();
 

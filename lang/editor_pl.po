@@ -18385,8 +18385,8 @@ msgstr "Ustawienia edytora, np. kolory interfejsu, bank obiektów i sygnalizacja
 msgid "Closes this scenery and starts the editor again with the wizard of a new scenery, where you give its name and its place on the map. Save first with Ctrl+S what you want to keep."
 msgstr "Zamyka tę scenerię i uruchamia edytor od nowa z kreatorem nowej scenerii, w którym podajesz jej nazwę i miejsce na mapie. Najpierw zapisz Ctrl+S to, co chcesz zachować."
 
-msgid "Starts the editor again with another scenery, chosen from the scenery folder. Save first with Ctrl+S what you want to keep here."
-msgstr "Uruchamia edytor od nowa z inną scenerią, wybraną z folderu scenery. Najpierw zapisz Ctrl+S to, co chcesz tu zachować."
+msgid "Starts the editor again with another scenery, chosen from the scenery folder. Next to the list it shows the description of the scenery chosen and the changelog of its versions, opens one of the versions and deletes a scenery into the recycle bin. With anything here not saved it asks first. Esc closes it."
+msgstr "Uruchamia edytor od nowa z inną scenerią, wybraną z folderu scenery. Obok listy pokazuje opis wybranej scenerii i dziennik zmian jej wersji, otwiera jedną z wersji i usuwa scenerię do Kosza. Gdy coś tu nie jest zapisane, najpierw pyta. Esc zamyka okno."
 
 msgid "Writes the changes into the scenery files they came from. The definitions you didn't change stay in the files byte for byte, an edited object is written anew. It works when the scenery was loaded with -edit."
 msgstr "Zapisuje zmiany do plików scenerii, z których pochodzą. Definicje, których nie zmieniałeś, zostają w plikach bajt w bajt, a edytowany obiekt zapisuje się od nowa. Działa, gdy sceneria była wczytana z -edit."
@@ -21033,6 +21033,9 @@ msgstr "Przerwano; to, co doszło, zostało zapisane"
 msgid "Done: %zu counties under the area, %zu read now"
 msgstr "Gotowe: %zu powiatów pod zasięgiem, teraz wczytano %zu"
 
+msgid ". Not all came: %zu points not asked for their county, %zu counties not read to the end; read the trees of the area again for them"
+msgstr ". Nie wszystko doszło: %zu punktów bez odpowiedzi o powiat, %zu powiatów niewczytanych do końca; wczytaj drzewa obszaru jeszcze raz, by je uzupełnić"
+
 msgid "The mixes of the scenery can't be read (%s): the ones of the editor are used"
 msgstr "Nie da się odczytać mieszanek scenerii (%s): użyte są mieszanki edytora"
 
@@ -21213,6 +21216,57 @@ msgstr "Zapisane: %zu komórek (%zu las, %zu zadrzewienia i krzewy, %zu nic), co
 msgid "Stop asking##treegenx"
 msgstr "Przestań pytać##treegenx"
 
+msgid "This build can't fetch anything over the network"
+msgstr "Ta wersja symulatora nie pobiera niczego przez sieć"
+
+msgid "Every cell of the area is known already"
+msgstr "Każda komórka obszaru jest już znana"
+
+msgid "Reading what the services have"
+msgstr "Sprawdzanie, co mają usługi"
+
+msgid "No layer of forests found in the services (%s; %s)"
+msgstr "W usługach nie znaleziono żadnej warstwy lasów (%s; %s)"
+
+msgid "BDOT10k answered"
+msgstr "BDOT10k odpowiedział"
+
+msgid "the Forest Data Bank answered"
+msgstr "Bank Danych o Lasach odpowiedział"
+
+msgid "Asked %zu of %zu cells"
+msgstr "Zapytano o %zu z %zu komórek"
+
+msgid ", %zu questions failed"
+msgstr ", nieudanych zapytań: %zu"
+
+msgid "Coniferous forest"
+msgstr "Las iglasty"
+
+msgid "Broadleaved forest"
+msgstr "Las liściasty"
+
+msgid "Mixed forest"
+msgstr "Las mieszany"
+
+msgid "Wet forest (alder, riverside)"
+msgstr "Las wilgotny (olsy, łęgi)"
+
+msgid "Trees and bushes outside a forest"
+msgstr "Zadrzewienia i krzewy poza lasem"
+
+msgid "By the water"
+msgstr "Przy wodzie"
+
+msgid "By the tracks"
+msgstr "Przy torach"
+
+msgid "By a road"
+msgstr "Przy drodze"
+
+msgid "In the open"
+msgstr "W otwartym terenie"
+
 msgid "Ask the forest data of the area##treegenx"
 msgstr "Pobierz dane leśne obszaru##treegenx"
 
@@ -21276,6 +21330,18 @@ msgstr "Policz i pokaż##treegenx"
 msgid "Remove the trees of TreeGenX in the area##treegenx"
 msgstr "Usuń drzewa TreeGenX w obszarze##treegenx"
 
+msgid "Classic trees into trees of TreeGenX##treegenx"
+msgstr "Klasyczne drzewa na drzewa TreeGenX##treegenx"
+
+msgid "The trees of tree.inc, treesmall.inc and treebig.inc within the area become the trees of TreeGenX that treegenx.classic shows in their place, saved as model nodes in the layer of each include, one step of the history. A release without TreeGenX doesn't read them"
+msgstr "Drzewa z tree.inc, treesmall.inc i treebig.inc w obszarze stają się drzewami TreeGenX, które treegenx.classic pokazuje w ich miejscu, zapisanymi jako węzły modeli w warstwie każdego includu, w jednym kroku historii. Wydanie bez TreeGenX ich nie wczyta"
+
+msgid "Classic trees turned into trees of TreeGenX: %zu; Ctrl+Z takes it all back"
+msgstr "Klasyczne drzewa zamienione na drzewa TreeGenX: %zu; Ctrl+Z cofa całość"
+
+msgid ". Left as they are: %zu in a turned or scaled origin, or which can't be removed"
+msgstr ". Pozostawione bez zmian: %zu w obróconym lub przeskalowanym układzie albo takie, których nie można usunąć"
+
 msgid "The scenery has no terrain yet. It's made in the Terrain field of work"
 msgstr "Sceneria nie ma jeszcze terenu. Robi się go w dziale Teren"
 
@@ -21302,6 +21368,213 @@ msgstr "Roślinność"
 
 msgid "The window of TreeGenX: the trees of the generator planted on the scenery where the trees of the data of GUGiK (ZIELSKO) stand, with the species of the forest data and the kinds of place, or by a brush where the data don't reach"
 msgstr "Okno TreeGenX: drzewa generatora sadzone na scenerii tam, gdzie stoją drzewa z danych GUGiK (ZIELSKO), z gatunkami z danych leśnych i rodzajami miejsc, albo pędzlem tam, gdzie dane nie sięgają"
+msgid "The kind as it is built with these settings on an embankment 7 m high; drag to turn it round"
+msgstr "Ten rodzaj tak, jak powstanie z tymi ustawieniami na nasypie wysokim na 7 m; przeciągnij myszą, żeby go obrócić"
+
+msgid "Not built on a 7 m embankment with these settings"
+msgstr "Z tymi ustawieniami nie powstanie na nasypie 7 m"
+
+msgid "Select a road, or tick all the roads"
+msgstr "Zaznacz drogę albo zaznacz wszystkie drogi"
+
+msgid "The terrain let go of the roads: %zu modifiers taken away. Ctrl+Z takes it back"
+msgstr "Teren puścił drogi: usunięto %zu modyfikatorów. Ctrl+Z cofa"
+
+msgid "The terrain shaped to the roads, pieces: %zu, slopes 1:%.2f. Ctrl+Z takes it back"
+msgstr "Teren dociągnięty do dróg, odcinków: %zu, skarpy 1:%.2f. Ctrl+Z cofa"
+
+msgid "Left alone under the embankments of tracks at %zu places: the road gets through there in a structure (below)"
+msgstr "Pod nasypami torów teren zostawiony w %zu miejscach: tam droga przechodzi w obiekcie (niżej)"
+
+msgid "%s: the road runs along the track there (under 20 degrees)"
+msgstr "%s: droga biegnie tam wzdłuż toru (pod kątem mniejszym niż 20°)"
+
+msgid "%s: not built. The formation is %.1f m over the road and this kind takes %.2f m of it under the formation, which leaves %.2f m of clearance; lower the road under the track by %.2f m, or choose a bridge with the track between its girders (it takes the least)"
+msgstr "%s: nie postawiony. Torowisko jest %.1f m nad drogą, ten rodzaj zabiera z tego %.2f m pod torowiskiem i zostaje %.2f m skrajni; obniż drogę pod torem o %.2f m albo wybierz most z torem między dźwigarami (zabiera najmniej)"
+
+msgid "%s: built with a clearance of %.2f m, the formation is too low over the road for %.2f m"
+msgstr "%s: zbudowany ze skrajnią %.2f m, torowisko leży za nisko nad drogą na %.2f m"
+
+msgid "%s: the model couldn't be written in %s"
+msgstr "%s: nie udało się zapisać modelu w %s"
+
+msgid "The road crosses no formation of a track (no modifier of the terrain along a track under it)"
+msgstr "Droga nie przecina żadnego nasypu toru (pod nią nie ma modyfikatora terenu wzdłuż toru)"
+
+msgid "Textures of earth found: %zu"
+msgstr "Znalezione tekstury ziemi: %zu"
+
+msgid "Textures of walls found: %zu"
+msgstr "Znalezione tekstury ścian: %zu"
+
+msgid "Terrain##roadprofile"
+msgstr "Teren##roadprofile"
+
+msgid "Flat ground past the road (m)##roadterrain"
+msgstr "Płaski teren poza drogą (m)##roadterrain"
+
+msgid "The ground is levelled wider than the road by this much either side, then the slopes begin: the edges of the road don't hang over them"
+msgstr "Teren jest wyrównany szerzej niż droga o tyle z każdej strony i dopiero potem zaczynają się skarpy: krawędzie drogi nie wiszą nad nimi"
+
+msgid "Take the grass from under the road##roadterrain"
+msgstr "Usuń trawę spod drogi##roadterrain"
+
+msgid "The grass grown on the terrain is taken away under the surface of the road and what's built beside it, so it doesn't stand out of the asphalt"
+msgstr "Trawa rosnąca na terenie jest usuwana pod nawierzchnią drogi i tym, co zbudowane obok, żeby nie wystawała z asfaltu"
+
+msgid "All the roads of the scenery##roadterrain"
+msgstr "Wszystkie drogi scenerii##roadterrain"
+
+msgid "Lead the terrain to the road"
+msgstr "Dociągnij teren do drogi"
+
+msgid "Let go##roadterrain"
+msgstr "Puść teren##roadterrain"
+
+msgid "Structure under the track##roadprofile"
+msgstr "Obiekt pod torem##roadprofile"
+
+msgid "Pipe of corrugated steel"
+msgstr "Rura z blachy falistej"
+
+msgid "Box culvert (reinforced concrete)"
+msgstr "Przepust skrzynkowy (żelbet)"
+
+msgid "Masonry arch (stone, brick)"
+msgstr "Sklepienie murowane (kamień, cegła)"
+
+msgid "Frame viaduct (reinforced concrete)"
+msgstr "Wiadukt ramowy (żelbet)"
+
+msgid "Slab of encased steel beams on abutments"
+msgstr "Płyta z belek stalowych obetonowanych na przyczółkach"
+
+msgid "Deck plate girders, the track over them"
+msgstr "Blachownica z jazdą górą (tor na dźwigarach)"
+
+msgid "Through plate girders, the track between them"
+msgstr "Blachownica z jazdą dołem (tor między dźwigarami)"
+
+msgid "Through truss, the track between the trusses"
+msgstr "Kratownica z jazdą dołem (tor między kratownicami)"
+
+msgid "Kind##structure"
+msgstr "Rodzaj##structure"
+
+msgid "Takes %.2f m under the formation over the clearance"
+msgstr "Zajmuje %.2f m pod torowiskiem ponad skrajnią"
+
+msgid "Clearance over the road (m)##structure"
+msgstr "Skrajnia nad drogą (m)##structure"
+
+msgid "Width of the opening (m)##structure"
+msgstr "Szerokość w świetle (m)##structure"
+
+msgid "as the road"
+msgstr "jak droga"
+
+msgid "As high as fits where the clearance doesn't##structure"
+msgstr "Tak wysoki, jak się zmieści, gdy skrajnia się nie mieści##structure"
+
+msgid "Where the formation of the track isn't high enough over the road for the clearance set, the structure is built with the clearance there's room for (2.5 m at least) and says so, instead of being refused"
+msgstr "Tam, gdzie torowisko nie jest dość wysoko nad drogą na ustawioną skrajnię, obiekt dostaje skrajnię, na jaką jest miejsce (co najmniej 2,5 m), i o tym mówi, zamiast odmówić"
+
+msgid "Spans##structure"
+msgstr "Przęsła##structure"
+
+msgid "More than one: piers stand between the spans, the width set shared by the spans and the piers; set the width for what's crossed, a road and a river beside it. A span narrower than 2 m isn't made"
+msgstr "Więcej niż jedno: między przęsłami stoją filary, a ustawiona szerokość dzieli się na przęsła i filary; ustaw szerokość na to, co ma być przekroczone, np. drogę i rzekę obok. Przęsło węższe niż 2 m nie powstaje"
+
+msgid "As the kind has it##parapet"
+msgstr "Jak dla rodzaju obiektu##parapet"
+
+msgid "Nothing##parapet"
+msgstr "Nic##parapet"
+
+msgid "Railing (steel)##parapet"
+msgstr "Balustrada (stal)##parapet"
+
+msgid "Wall##parapet"
+msgstr "Attyka (mur)##parapet"
+
+msgid "On top of the faces##structure"
+msgstr "Na czołach##structure"
+
+msgid "What stands over each face along the track: an arch has a wall of its masonry, a viaduct and a span of girders a railing of steel, a culvert nothing"
+msgstr "Co stoi nad każdym czołem wzdłuż toru: sklepienie ma attykę z muru, wiadukt i przęsło belkowe stalową balustradę, przepust nic"
+
+msgid "Texture repeats every (m)##structure"
+msgstr "Tekstura powtarza się co (m)##structure"
+
+msgid "Lower lays the texture denser on the walls, higher stretches it"
+msgstr "Mniejsza wartość zagęszcza teksturę na ścianach, większa ją rozciąga"
+
+msgid "Texture##structure"
+msgstr "Tekstura##structure"
+
+msgid "Look for them first"
+msgstr "Najpierw je wyszukaj"
+
+msgid "Look for textures##structure"
+msgstr "Szukaj tekstur##structure"
+
+msgid "Texture of the steel##structure"
+msgstr "Tekstura stali##structure"
+
+msgid "Of the girders, the railings and the tube; empty: a plain dark colour with no texture"
+msgstr "Dźwigarów, balustrad i rury; puste: ciemny kolor bez tekstury"
+
+msgid "Texture of the earth##structure"
+msgstr "Tekstura obsypki##structure"
+
+msgid "Look for textures##earth"
+msgstr "Szukaj tekstur##earth"
+
+msgid "The earth heaped along the wings and the cornices, over the edges where the terrain is cut, down into the terrain round about; textures with earth, gravel, stone or soil in the name. Empty: the material of the terrain there"
+msgstr "Obsypka z ziemi wzdłuż skrzydeł i gzymsów: przykrywa krawędzie wycięcia terenu i schodzi łagodnie w teren wokół. Lista szuka tekstur z ziemią, żwirem, kamieniem, gruntem w nazwie. Puste pole: materiał terenu w tym miejscu"
+
+msgid "Build the structures under the tracks"
+msgstr "Postaw obiekty pod torami"
+
+msgid "Take them away##structure"
+msgstr "Usuń je##structure"
+
+msgid "Unused files of structures deleted: %zu (%s)"
+msgstr "Usunięto nieużywane pliki obiektów: %zu (%s)"
+
+msgid "Structures under the tracks taken away: %zu, their holes closed. Ctrl+Z brings them back"
+msgstr "Obiekty pod torami usunięte: %zu, dziury zamknięte. Ctrl+Z je przywraca"
+
+msgid "Structures under the tracks: %zu built of %zu crossings. Ctrl+Z takes all of it back"
+msgstr "Obiekty pod torami: postawione %zu z %zu skrzyżowań. Ctrl+Z cofa całość"
+
+msgid "The terrain made flat under the roadway and its sides, with slopes of the grade set for the banks (1:n) down or up to the ground around, rough as the natural slopes of the track bed are set. It follows the road when it's led again. Ctrl+Z takes it back"
+msgstr "Teren wyrównany pod jezdnią i poboczami, ze skarpami o nachyleniu ustawionym dla skarp drogi (1:n) w dół albo w górę do terenu obok, nierównymi jak naturalne skarpy torowiska. Ponowne dociągnięcie idzie za drogą. Ctrl+Z cofa"
+
+msgid "The terrain no longer shaped by the road (of the selected one, or of all of them). The grass taken from under the road isn't grown again; Ctrl+Z brings it back"
+msgstr "Teren przestaje się dopasowywać do drogi (zaznaczonej albo wszystkich). Trawa zabrana spod drogi nie odrasta; Ctrl+Z ją przywraca"
+
+msgid "Where the road crosses the formation of a track (its modifier of the terrain). Under the embankment (a pipe, a box culvert, an arch, a frame, a slab): faces where the slopes come down to them, wings along the slopes, the ground over them raised to cover them. Bridges (deck or through plate girders, a truss): the embankment cut away between the abutments, the deck on bearings. Every edge of the cut ground lies inside a wall or a wing, the opening has a floor of its own"
+msgstr "Tam, gdzie droga przecina torowisko (jego modyfikator terenu). Pod nasypem (rura, przepust skrzynkowy, sklepienie, rama, płyta): czoła tam, gdzie skarpa schodzi do obiektu, skrzydła wzdłuż skarp, teren nad obiektem podniesiony, by go przykryć. Mosty (blachownica z jazdą górą lub dołem, kratownica): nasyp wycięty między przyczółkami, przęsło na łożyskach. Każda krawędź wyciętego terenu leży wewnątrz ściany albo skrzydła, otwór ma własne dno"
+
+msgid "Between the walls; 0: the road with its shoulders and kerbs, half a metre more"
+msgstr "Między ścianami; 0: droga z poboczami i krawężnikami, plus pół metra"
+
+msgid "Textures under textures/ with concrete, brick, stone or wall in the name; one texture covers the whole structure"
+msgstr "Tekstury z textures/ z betonem, cegłą, kamieniem albo murem w nazwie; jedna tekstura pokrywa cały obiekt"
+
+msgid "At every crossing of this road with the formation of a track, where the road runs under it at the height set in the profile. The structures of the road built before are taken away first. Ctrl+Z takes all of it back, the models and the terrain"
+msgstr "Na każdym skrzyżowaniu tej drogi z nasypem toru, tam gdzie droga biegnie pod nim na wysokości z profilu. Obiekty tej drogi postawione wcześniej najpierw znikają. Ctrl+Z cofa całość: modele i teren"
+
+msgid "The structures of this road taken away and the holes before their faces closed. The cells of the terrain round them are closed whole, holes cut there by hand too. Ctrl+Z brings them back"
+msgstr "Obiekty tej drogi usunięte, dziury przed ich czołami zamknięte. Komórki terenu wokół nich są zamykane w całości, także dziury wycięte tam ręcznie. Ctrl+Z je przywraca"
+
+msgid "Delete unused files##structure"
+msgstr "Usuń nieużywane pliki##structure"
+
+msgid "Deletes the model files of structures in the folder of this scenery which no model in it uses any more. A structure taken away with its file deleted can't be brought back by Ctrl+Z, so it's done only when asked for"
+msgstr "Usuwa pliki modeli obiektów z folderu tej scenerii, których nie używa już żaden model w niej. Obiektu usuniętego razem z plikiem nie przywróci Ctrl+Z, dlatego dzieje się to tylko na żądanie"
+
 msgid "electrified"
 msgstr "zelektryfikowana"
 
@@ -25559,3 +25832,257 @@ msgstr "Tryb debugowania"
 
 msgid "Dragged with LMB, it scatters the models chosen in the node bank over the ground, as the tool options set."
 msgstr "Przeciągany z LPM rozrzuca po gruncie modele wybrane w banku obiektów, tak jak ustawiają opcje narzędzia."
+
+# scenery editor: Open scenery, Save version and the question when the editor closes with what isn't saved
+
+msgid "moved"
+msgstr "przesunięte"
+
+msgid "turned"
+msgstr "obrócone"
+
+msgid "scaled"
+msgstr "przeskalowane"
+
+msgid "added"
+msgstr "dodane"
+
+msgid "deleted"
+msgstr "usunięte"
+
+msgid "changes of tracks"
+msgstr "zmiany torów"
+
+msgid "other changes"
+msgstr "inne zmiany"
+
+msgid "changes of roads"
+msgstr "zmiany dróg"
+
+msgid "arrays"
+msgstr "szyki"
+
+msgid "bends"
+msgstr "wygięcia"
+
+msgid "changes of the terrain"
+msgstr "zmiany terenu"
+
+msgid "changes of the kilometrage"
+msgstr "zmiany kilometrażu"
+
+msgid "changes of lamps"
+msgstr "zmiany lamp"
+
+msgid "changes of train protection points"
+msgstr "zmiany punktów SHP/ETCS"
+
+msgid "area fills"
+msgstr "wypełnienia obszarów"
+
+msgid "catenary"
+msgstr "sieć trakcyjna"
+
+msgid "catenary power"
+msgstr "zasilanie sieci"
+
+msgid "shapes and terrain"
+msgstr "kształty i teren"
+
+msgid "trainsets"
+msgstr "składy"
+
+msgid "includes"
+msgstr "include'y"
+
+msgid "other nodes"
+msgstr "inne węzły"
+
+msgid "changed {}"
+msgstr "zmienione: {}"
+
+msgid "{} has changes that aren't saved."
+msgstr "{} ma niezapisane zmiany."
+
+msgid "Closed without a save, the editor loses them."
+msgstr "Zamknięty bez zapisu edytor je straci."
+
+msgid "Save and close"
+msgstr "Zapisz i zamknij"
+
+msgid "Close without saving"
+msgstr "Zamknij bez zapisu"
+
+msgid "This is the first version of the scenery."
+msgstr "To pierwsza wersja tej scenerii."
+
+msgid "Changes since version #{} of {}"
+msgstr "Zmiany od wersji #{} z {}"
+
+msgid "not saved yet: {}"
+msgstr "jeszcze niezapisane: {}"
+
+msgid "The scenery couldn't be saved, the version isn't made. See the status line."
+msgstr "Nie udało się zapisać scenerii, wersja nie powstała. Szczegóły są w pasku stanu."
+
+msgid "Nothing changed since the last version."
+msgstr "Od ostatniej wersji nic się nie zmieniło."
+
+msgid "The version couldn't be made: {}"
+msgstr "Nie udało się utworzyć wersji: {}"
+
+msgid "Version #{} saved"
+msgstr "Zapisano wersję #{}"
+
+msgid "Save version##saveversion"
+msgstr "Zapisz wersję##saveversion"
+
+msgid "Time stamp: given at the save, now {}. It stays as it is."
+msgstr "Datownik: nadawany przy zapisie, teraz {}. Nie da się go zmienić."
+
+msgid "What changed"
+msgstr "Co się zmieniło"
+
+msgid "Suggestion again"
+msgstr "Przywróć sugestię"
+
+msgid "The text suggested from what changed in the files since the last version, in place of the one in the field"
+msgstr "Wstawia w miejsce tekstu z pola sugestię wyliczoną z tego, co zmieniło się w plikach od ostatniej wersji"
+
+msgid "Write what changed: a version needs it."
+msgstr "Napisz, co się zmieniło: bez tego wersja nie powstanie."
+
+msgid "Description of the scenery (for you; the simulator doesn't read it)"
+msgstr "Opis scenerii (dla ciebie; symulator go nie czyta)"
+
+msgid "The description couldn't be read: it is left as it is."
+msgstr "Opisu nie udało się odczytać: zostaje taki, jaki jest."
+
+msgid "Save the description"
+msgstr "Zapisz opis"
+
+msgid "The description couldn't be written."
+msgstr "Nie udało się zapisać opisu."
+
+msgid "Description of the scenery saved"
+msgstr "Opis scenerii zapisany"
+
+msgid "The files are at version #{} now, but the editor couldn't be started again: it still shows them as they were. Open the scenery again before saving."
+msgstr "Pliki są już w wersji #{}, ale edytora nie udało się uruchomić ponownie: wciąż pokazuje je takie, jakie były. Otwórz scenerię ponownie, zanim zapiszesz."
+
+msgid "Next..."
+msgstr "Dalej..."
+
+msgid "Save version #{} of {}?"
+msgstr "Zapisać wersję #{} scenerii {}?"
+
+msgid "Time stamp: {}"
+msgstr "Datownik: {}"
+
+msgid "and the files of the changes not saved yet"
+msgstr "oraz pliki z jeszcze niezapisanych zmian"
+
+msgid "Files: {}"
+msgstr "Pliki: {}"
+
+msgid "The version stays in the changelog: it can't be changed nor removed afterwards."
+msgstr "Wersja zostaje w dzienniku zmian: później nie da się jej zmienić ani usunąć."
+
+msgid "Save version"
+msgstr "Zapisz wersję"
+
+msgid "open now"
+msgstr "otwarta teraz"
+
+msgid "Choose a scenery: its description and the changelog of its versions show here."
+msgstr "Wybierz scenerię: tu pokaże się jej opis i dziennik zmian jej wersji."
+
+msgid "no version yet"
+msgstr "jeszcze bez wersji"
+
+msgid "{} versions"
+msgstr "wersje: {}"
+
+msgid "File / Save version... makes the first version: a time stamp and what changed."
+msgstr "Plik / Zapisz wersję... tworzy pierwszą wersję: datownik i opis zmian."
+
+msgid "Open this version..."
+msgstr "Otwórz tę wersję..."
+
+msgid "Delete..."
+msgstr "Usuń..."
+
+msgid "The scenery open in the editor can't be deleted. Open another one first."
+msgstr "Scenerii otwartej w edytorze nie można usunąć. Najpierw otwórz inną."
+
+msgid "Opening {} without a save loses them. To keep them, cancel and save first."
+msgstr "Otwarcie {} bez zapisu je porzuci. Żeby je zachować, anuluj i najpierw zapisz."
+
+msgid "Open without saving"
+msgstr "Otwórz bez zapisu"
+
+msgid "Open version #{} of {}?"
+msgstr "Otworzyć wersję #{} scenerii {}?"
+
+msgid "The files of the scenery go back to how this version left them, and the editor starts again with it. What they hold now becomes a version first, so this can be taken back the same way."
+msgstr "Pliki scenerii wrócą do stanu z tej wersji, a edytor uruchomi się z nią od nowa. To, co jest w nich teraz, najpierw zostanie zapisane jako wersja, więc ten krok da się cofnąć tak samo."
+
+msgid "The changes of {} that aren't saved are lost."
+msgstr "Niezapisane zmiany {} przepadną."
+
+msgid "Open this version"
+msgstr "Otwórz tę wersję"
+
+msgid "The version couldn't be opened: {}"
+msgstr "Nie udało się otworzyć wersji: {}"
+
+msgid "Delete {}?"
+msgstr "Usunąć {}?"
+
+msgid "These go to the recycle bin, from where they can be put back:"
+msgstr "Do Kosza, skąd można je przywrócić, trafią:"
+
+msgid "The files the scenery includes stay: other sceneries may use them."
+msgstr "Pliki dołączane przez scenerię zostają: mogą ich używać inne scenerie."
+
+msgid "{} moved to the recycle bin"
+msgstr "{} przeniesiona do Kosza"
+
+msgid "The scenery couldn't be moved to the recycle bin: {}"
+msgstr "Nie udało się przenieść scenerii do Kosza: {}"
+
+msgid "can't copy \"{}\" into the journal"
+msgstr "nie można skopiować \"{}\" do dziennika"
+
+msgid "can't keep the previous content of \"{}\" in the journal"
+msgstr "nie można zachować w dzienniku poprzedniej treści \"{}\""
+
+msgid "can't write the entry of the journal"
+msgstr "nie można zapisać wpisu dziennika"
+
+msgid "the journal has no entry #{}"
+msgstr "dziennik nie ma wersji #{}"
+
+msgid "the journal keeps no file of entry #{}"
+msgstr "dziennik nie trzyma żadnego pliku wersji #{}"
+
+msgid "the state before going back to #{}"
+msgstr "stan przed powrotem do wersji #{}"
+
+msgid "can't bring back \"{}\""
+msgstr "nie można przywrócić \"{}\""
+
+msgid "; these couldn't be put back as they were, entry #{} has them: {}"
+msgstr "; tych nie udało się przywrócić do stanu sprzed, wpis #{} je ma: {}"
+
+msgid "back to the state of #{}"
+msgstr "powrót do wersji #{}"
+
+msgid "Save version..."
+msgstr "Zapisz wersję..."
+
+msgid "Saves the scenery and makes a version of it in its changelog: a time stamp given at the save, which stays, and a text of what changed since the last version, suggested from the files. It is confirmed before anything is written. Open scenery shows the changelog and goes back to a version."
+msgstr "Zapisuje scenerię i tworzy jej wersję w dzienniku zmian: datownik nadany przy zapisie, którego nie da się zmienić, i opis zmian od ostatniej wersji, podpowiadany na podstawie plików. Przed zapisem trzeba go potwierdzić. Otwórz scenerię pokazuje dziennik zmian i wraca do wybranej wersji."
+
+msgid "Back to editing"
+msgstr "Wróć do edycji"

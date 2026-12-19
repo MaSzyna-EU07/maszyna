@@ -693,8 +693,8 @@ std::unordered_map<TDynamicObject const *, std::vector<flank_contact>> flank_con
 		return result;
 	for (auto const &[pair, contact] : state->contacts)
 	{
-		result[pair.first].push_back(
-		    {vehicle_reference(pair.second), contact.first.Distance(), contact.second.Distance(), contact.depth, contact.force, contact.ratio1, contact.ratio2});
+		result[pair.first].emplace_back(
+		    vehicle_reference(pair.second), contact.first.Distance(), contact.second.Distance(), contact.depth, contact.force, contact.ratio1, contact.ratio2);
 	}
 	return result;
 }

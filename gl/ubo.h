@@ -269,9 +269,15 @@ namespace gl
         // anti-aliasing, where the trees swayed as the wind of then took them; tree_wind itself without it, the sway giving no
         // velocity
         glm::vec4 tree_wind_past{0.f};
+        // the gusts of the field the trees of TreeGenX and the grass sway in (wind_gust.glsl, world/windgust.h): xy how far the wind
+        // has carried them in this frame, zw in the frame of tree_wind_past, m in x and z of the world wrapped to wind::gustPeriod;
+        // x below 0 with gfx.wind.gusts off. the same in every pass of a frame
+        glm::vec4 wind_gust{-1.f};
+        // x: 1 when the grass and the plants of the scenery are in shades by their place (gfx.grass.light, plant_shade.glsl)
+        glm::vec4 vegetation{0.f};
     };
 
-    static_assert(sizeof(scene_ubs) == 1376 + 16 * WIPER_PASS_BUCKETS + 80 * MAX_HEADLIGHT_SHADOWS + 96 * MAX_CAB_PROBE_LAMPS, "bad size of ubs");
+    static_assert(sizeof(scene_ubs) == 1408 + 16 * WIPER_PASS_BUCKETS + 80 * MAX_HEADLIGHT_SHADOWS + 96 * MAX_CAB_PROBE_LAMPS, "bad size of ubs");
 
     // the bucket of scene_ubs::wiper_rain_pass a place of a blade (dWiperPos, 0 .. 1) falls in
     inline std::size_t wiper_pass_bucket(double const Position)
@@ -353,6 +359,26 @@ namespace gl
             wiper_pass_mark(Scene, wiper, 0.0, 1.0, -1.f);
             Last[blade] = -1.0;
         }
+    }
+
+    // the gusts of a frame for the scene block (scene_ubs::wind_gust): on with gfx.wind.gusts; scroll how far the wind has carried
+    // them (simulation::Environment.GustScroll()), in this frame and, until WindGustPast() says otherwise, in the past one
+    inline glm::vec4 WindGust(bool const on, glm::dvec2 const &scroll)
+    {
+        if (false == on)
+            return glm::vec4{-1.f};
+        glm::vec2 const carried{scroll};
+        return glm::vec4{carried, carried};
+    }
+    // now with the gusts of the frame the velocities point to: those of past, a WindGust() of then, when the gusts were on then too;
+    // otherwise those of now, so a pass without a past (a viewport without the temporal anti-aliasing) gets no velocity of the gusts
+    inline glm::vec4 WindGustPast(glm::vec4 const &now, glm::vec4 const &past)
+    {
+        if (now.x < 0.f)
+            return now;
+        if (past.x < 0.f)
+            return glm::vec4{now.x, now.y, now.x, now.y};
+        return glm::vec4{now.x, now.y, past.x, past.y};
     }
 
     // the camera of a pass in the world for the scene block (scene_ubs::camera_hi, camera_lo)

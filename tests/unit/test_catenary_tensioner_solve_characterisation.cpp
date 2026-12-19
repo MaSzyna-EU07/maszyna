@@ -299,7 +299,7 @@ std::string dumpScenarios(std::span<Scenario const> const scenarios) {
 		text += std::format("error {}\n", error);
 	}
 	for (auto const &scenario : scenarios) {
-		auto const *listed{catalog.device(std::string{scenario.device})};
+		auto const *listed{catalog.device(scenario.device)};
 		text += std::format("== {} ({})\n", scenario.name, scenario.device);
 		if (listed == nullptr) {
 			text += "no device\n";

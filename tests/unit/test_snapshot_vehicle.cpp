@@ -632,13 +632,13 @@ namespace {
 // the given model of derailment for the test, restored after it
 class derailment_model {
 public:
-	explicit derailment_model(global_settings::derailment_model const Model) : m_previous{Global.derailment} { Global.derailment = Model; }
+	explicit derailment_model(global_settings::derailment_model const Model) { Global.derailment = Model; }
 	~derailment_model() { Global.derailment = m_previous; }
 	derailment_model(derailment_model const &) = delete;
 	derailment_model &operator=(derailment_model const &) = delete;
 
 private:
-	global_settings::derailment_model m_previous;
+	global_settings::derailment_model m_previous{Global.derailment};
 };
 
 // the entry without the keys

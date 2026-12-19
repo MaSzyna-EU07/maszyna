@@ -50,6 +50,17 @@ int resistance_free_position(physics::Vehicle const &Vehicle, int Position = 0) 
 	return 0;
 }
 
+// the last series position of the master controller on the way from the resistance-free Start up: the one the resistive parallel
+// positions follow, 0 when there is none
+int last_series_position(physics::Vehicle const &Vehicle, int Start) {
+	for (auto position{Start}; position > 0 && position < Vehicle.MainCtrlPosNo; position = resistance_free_position(Vehicle, position)) {
+		if (Vehicle.RList[position + 1].R >= 0.01) {
+			return position;
+		}
+	}
+	return 0;
+}
+
 // the vehicle with its cab occupied, the master controller set to Position and the shunt controller off
 void controllers_at(vehicle &Vehicle, int Position) {
 	Vehicle->CabActive = 1;
@@ -142,13 +153,7 @@ TEST_CASE("cntrl: ScndCtrlResistiveLock keeps the field shunting off at zero and
 		}
 		SUBCASE("the master controller moved up from a shunt step onto a resistive position drops the shunt") {
 			// the last series position, followed by the resistive parallel ones
-			auto lastseries{0};
-			for (auto position{resistancefree}; position > 0 && position < locked->MainCtrlPosNo; position = resistance_free_position(locked.physics(), position)) {
-				if (locked->RList[position + 1].R >= 0.01) {
-					lastseries = position;
-					break;
-				}
-			}
+			auto const lastseries{last_series_position(locked.physics(), resistancefree)};
 			REQUIRE(lastseries > 0);
 			controllers_at(locked, lastseries);
 			locked->DirActive = 1;

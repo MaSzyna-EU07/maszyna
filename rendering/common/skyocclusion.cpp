@@ -853,7 +853,7 @@ std::uint64_t sky_occlusion::signature(scene::basic_region *Region, glm::ivec2 c
 			if (false == overlaps(cell.area(), static_cast<double>(cell.area().radius)))
 				continue;
 			hash = hash_mix(hash, static_cast<std::uint64_t>(cell.m_shapesopaque.size()));
-			hash = hash_mix(hash, static_cast<std::uint64_t>(cell.m_instancesopaque.size()));
+			hash = hash_mix(hash, static_cast<std::uint64_t>(std::ranges::count_if(cell.m_instancesopaque, [](TAnimModel const *Instance) { return false == Instance->m_animal; })));
 			if (m_tunnels)
 			{
 				for (auto const *path : cell.m_paths)
@@ -887,6 +887,11 @@ std::uint64_t sky_occlusion::instances_signature(scene::basic_cell const &Cell)
 		std::uint64_t hash{0x1a57a2ce};
 		for (auto const *instance : Cell.m_instancesopaque)
 		{
+			if (instance->m_animal)
+			{
+				// it moves about and comes and goes: the sky stays as the scenery leaves it
+				continue;
+			}
 			hash = hash_mix(hash, static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(instance)) ^ static_cast<std::uint64_t>(instance->visible() ? 1 : 0));
 			auto const location{instance->location()};
 			hash = hash_mix_double(hash, location.x);
@@ -1066,7 +1071,7 @@ bool sky_occlusion::gather_shapes(std::vector<scene::shape_node> &Shapes, gather
 
 void sky_occlusion::gather_instance(TAnimModel *Instance, gather_bounds const &Bounds, std::vector<triangle> &Triangles)
 {
-	if ((Instance == nullptr) || (false == Instance->visible()) || (Instance->pModel == nullptr))
+	if ((Instance == nullptr) || Instance->m_animal || (false == Instance->visible()) || (Instance->pModel == nullptr))
 		return;
 	if (false == tile_overlaps(Instance->m_area, static_cast<double>(Instance->radius()), Bounds))
 		return;

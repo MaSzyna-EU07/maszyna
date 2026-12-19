@@ -266,7 +266,7 @@ std::vector<basic_event *> TController::CheckTrackEvent( TTrack *Track, double c
 void TController::TableAddNew()
 { // zwiększenie użytej tabelki o jeden rekord
     sSpeedTable.emplace_back(); // add a new slot
-    iLast = sSpeedTable.size() - 1;
+    iLast = static_cast<int>(sSpeedTable.size() - 1);
 };
 
 bool TController::TableNotFound(basic_event const *Event, double const Distance ) const

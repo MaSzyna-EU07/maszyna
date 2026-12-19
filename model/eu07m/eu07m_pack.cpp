@@ -176,22 +176,26 @@ bool write_checked(folder_model const &Item, model const &Packed, geometry_store
 	return true;
 }
 
+// the blocks of the store at Path added to All, when it can be read
+void add_old_blocks(std::filesystem::path const &Path, std::vector<std::vector<std::byte>> &All, std::ostream &Log) {
+	geometry_store old;
+	if (std::string reason; old.open(Path, reason)) {
+		for (auto const &id : old.blocks()) {
+			if (std::vector<std::byte> block; old.block(id, block))
+				All.push_back(std::move(block));
+		}
+	}
+	else {
+		Log << std::format("the old store can't be read ({}), its blocks aren't kept\n", reason);
+	}
+}
+
 // the store of the folder made of the blocks it has (when it has one which can be read) and the new ones
 bool write_bridge_store(std::filesystem::path const &Folder, std::vector<std::vector<std::byte>> const &Blocks, std::ostream &Log) {
 	auto all{Blocks};
 	std::error_code error;
-	if (auto const path{Folder / store_file_name}; std::filesystem::exists(path, error)) {
-		geometry_store old;
-		if (std::string reason; old.open(path, reason)) {
-			for (auto const &id : old.blocks()) {
-				if (std::vector<std::byte> block; old.block(id, block))
-					all.push_back(std::move(block));
-			}
-		}
-		else {
-			Log << std::format("the old store can't be read ({}), its blocks aren't kept\n", reason);
-		}
-	}
+	if (auto const path{Folder / store_file_name}; std::filesystem::exists(path, error))
+		add_old_blocks(path, all, Log);
 	if (false == write_file(Folder / store_file_name, write_store(all))) {
 		Log << "can't write the store\n";
 		return false;

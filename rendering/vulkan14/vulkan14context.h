@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "rendering/vulkan14/vulkan14renderer.h"
 #include "rendering/vulkan14/vulkan14common.h"
+#include "rendering/common/stringmap.h"
 #include "rendering/vulkan14/vulkan14instance.h"
 #include "rendering/vulkan14/vulkan14device.h"
 #include "rendering/vulkan14/vulkan14swapchain.h"
@@ -221,7 +222,8 @@ struct viewport_targets
 	std::chrono::steady_clock::time_point failed_at{};
 };
 
-// the images of the frame generation of dlss (gfx.framegeneration) for the main window, made for its size and its format: the frame
+// the images of the frame generation of dlss (gfx.framegeneration) for the main window, made for its size and its format (with metalfx
+// only previous and outputs[0], see there): the frame
 // with the user interface (the backbuffer) and without it (the hudless), the frames generated, the size of the window; the depth
 // and the velocities turned over (postfx_fg_flip.frag), the size of the scene. all of them storage images (ngx takes them so)
 struct generation_targets
@@ -240,6 +242,10 @@ struct generation_targets
 	std::array<std::shared_ptr<image>, 3> outputs;
 	// the format of the window can't take the frames (said in the log once)
 	VkFormat unusable{VK_FORMAT_UNDEFINED};
+	// the frame interpolation of metalfx: the output of the main viewport of the frame before (copied after the interpolation, in
+	// its format), and whether it holds one; it writes to outputs[0], of the same format
+	std::shared_ptr<image> previous;
+	bool previous_valid{false};
 };
 
 // the ring of a frame some data of the draws goes through, the descriptor of which reads a window of it: the window starts again
@@ -546,7 +552,7 @@ struct scene_state
 	target_formats pick_formats;
 	std::uint32_t formats_count{0};
 	// the programs: of the materials (by the name Fetch_Shader() is given), and the ones of the renderer
-	std::unordered_map<std::string, std::shared_ptr<scene_program>> materials;
+	gfx::string_map<std::shared_ptr<scene_program>> materials;
 	std::shared_ptr<scene_program> shadow;
 	std::shared_ptr<scene_program> alpha_shadow;
 	std::shared_ptr<scene_program> pick;
@@ -566,7 +572,7 @@ struct scene_state
 	// and people animated by textures): by the program of the material, without and with the alpha test; made with the program
 	std::unordered_map<gfx::shader_program const *, std::array<std::shared_ptr<scene_program>, 2>> own_shadows;
 	// the post-processing, by the fragment shader
-	std::unordered_map<std::string, std::shared_ptr<shader_code const>> post_fragments;
+	gfx::string_map<std::shared_ptr<shader_code const>> post_fragments;
 	std::shared_ptr<shader_code const> quad;
 	VkPipeline cluster_build{VK_NULL_HANDLE};
 	VkPipeline cluster_cull{VK_NULL_HANDLE};
@@ -673,6 +679,8 @@ struct vulkan14_renderer::context
 	std::chrono::steady_clock::time_point present_last{};
 	double present_interval{0.0}; // seconds, 0: not known yet
 	double submit_time{0.0}; // seconds
+	// the generated frames presented since the start (the render thread writes it)
+	std::atomic<std::uint64_t> generated_presented{0};
 	// the textures of the files; made after the objects above and gone before them
 	std::unique_ptr<texture_bank> textures;
 	// the background threads (the stage M5): the pipelines and the textures made when they're first needed, the pipelines of the last
@@ -690,7 +698,7 @@ struct vulkan14_renderer::context
 	// list of the last session were made ahead and how many weren't made in time for the draw which needed them
 	std::mutex warm_mutex;
 	std::vector<vk14::scene_pipeline_record> warm_records;
-	std::unordered_set<std::string> warm_lines;
+	gfx::string_set warm_lines;
 	std::atomic<std::size_t> warm_made{0};
 	// the pipelines of the list of the last session handed to the background threads, and those of them done with, made or not:
 	// the progress of the loading screen (vulkan14_renderer::Prewarm_Shaders())
@@ -749,9 +757,11 @@ struct vulkan14_renderer::context
 		std::uint64_t value{0};
 		bool async{false};
 #ifdef __APPLE__
-		// metalfx runs between the two submits of the frame, with these inputs
+		// metalfx runs between the two submits of the frame, with these inputs; its frame interpolation between the second and a third
 		bool metal{false};
 		vk14::MetalFx::FrameInputs metalfx;
+		bool interpolate{false};
+		vk14::MetalFx::InterpolationInputs interpolation;
 #endif
 		std::vector<VkSemaphoreSubmitInfo> waits;
 		std::vector<VkSemaphoreSubmitInfo> signals;

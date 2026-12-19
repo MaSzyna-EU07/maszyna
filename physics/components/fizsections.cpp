@@ -34,7 +34,7 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/components/internal.h"
 
 
-int s2NPW(std::string s)
+int s2NPW(std::string const &s)
 { // wylicza ilosc osi napednych z opisu ukladu osi
 	const char A = 64;
 	int NPW = 0;
@@ -46,7 +46,7 @@ int s2NPW(std::string s)
 	return NPW;
 }
 
-int s2NNW(std::string s)
+int s2NNW(std::string const &s)
 { // wylicza ilosc osi nienapedzanych z opisu ukladu osi
 	const char Zero = 48;
 	int NNW = 0;
@@ -219,6 +219,9 @@ void physics::Vehicle::LoadFIZ_Wheels(std::string const &line)
 		auto const k = 472.0; // arbitrary constant
 		AxleInertialMoment = k / 4.0 * std::pow(wheelDiameter, 4.0) * nAxles;
 		mred = k * std::pow(wheelDiameter, 2.0) * nAxles;
+		// no axles (AxleArangement) or no wheels: the moment the acceleration of the wheels is divided by isn't 0
+		if (AxleInertialMoment <= 0.0)
+			AxleInertialMoment = 1.0;
 	}
 }
 
@@ -562,16 +565,14 @@ collision::end_definition collision_definition(std::string const &Line)
 {
 	collision::end_definition definition;
 	auto const number = [&Line](std::string const &Key, double const Scale) -> std::optional<double> {
-		auto value{0.0};
-		if (extract_value(value, Key, Line, "") && value >= 0.0)
+		if (auto value{0.0}; extract_value(value, Key, Line, "") && value >= 0.0)
 		{
 			return value * Scale;
 		}
 		return std::nullopt;
 	};
 	auto const flag = [&Line](std::string const &Key) -> std::optional<bool> {
-		auto value{false};
-		if (extract_value(value, Key, Line, ""))
+		if (auto value{false}; extract_value(value, Key, Line, ""))
 		{
 			return value;
 		}

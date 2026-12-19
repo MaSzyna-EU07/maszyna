@@ -2,7 +2,7 @@
 #include "launcher/vehicle_picker.h"
 
 ui::vehiclepicker_panel::vehiclepicker_panel()
-    : ui_panel(STR("Select vehicle"), false), placeholder_mini("textures/mini/other")
+    : ui_panel(STR("Select vehicle"), false)
 {
 	bank.scan_textures();
 }
@@ -174,7 +174,7 @@ void ui::vehiclepicker_panel::render_contents()
 	ImGui::PopStyleVar();
 }
 
-std::vector<ui::vehiclepicker_panel::search_info> ui::vehiclepicker_panel::parse_search_query(const std::string &str)
+std::vector<ui::vehiclepicker_panel::search_info> ui::vehiclepicker_panel::parse_search_query(const std::string &str) const
 {
 	std::vector<search_info> info_list;
 	std::istringstream query_stream(ToLower(str));
@@ -262,7 +262,7 @@ bool ui::vehiclepicker_panel::skin_filter(const skin_set *skin, std::vector<sear
 	return alternative_present ? !any : false;
 }
 
-bool ui::vehiclepicker_panel::selectable_image(const char *desc, bool selected, deferred_image *image, const skin_set *pickable)
+bool ui::vehiclepicker_panel::selectable_image(const char *desc, bool selected, deferred_image *image, const skin_set *pickable) const
 {
 	ImGui::PushID(pickable);
 
@@ -276,8 +276,8 @@ bool ui::vehiclepicker_panel::selectable_image(const char *desc, bool selected, 
 	}
 
 	if (GLuint tex = image->get(); tex != deferred_image::invalid_id) {
-		glm::ivec2 size = image->size();
-		float width = 30.0f / static_cast<float>(size.y) * static_cast<float>(size.x);
+		glm::ivec2 innerSize = image->size();
+		float width = 30.0f / static_cast<float>(innerSize.y) * static_cast<float>(innerSize.x);
 		ImGui::SameLine(ImGui::GetContentRegionAvail().x - width);
 		ImGui::Image((ImTextureID)(intptr_t)tex, ImVec2(width, 30), ImVec2(0, 1), ImVec2(1, 0));
 

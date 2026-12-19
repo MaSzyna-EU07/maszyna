@@ -125,6 +125,55 @@ train_setting choose_train_setting(std::vector<vehicle> const &Consist) {
 	return freight_p;
 }
 
+namespace {
+
+// the setting of a freight vehicle in a train on G: G where it has it, else P for a vehicle the train needs a brake of, else
+// the brake cut out
+int freight_g_setting(vehicle const &Item, bool const Train) {
+	if (has(Item.delays, bdelay_G)) {
+		return bdelay_G;
+	}
+	if (Item.powered || Item.driven || Item.delays == 0 || false == Train) {
+		// a locomotive, or the vehicle the train is driven from, keeps a working brake: on P. a vehicle
+		// which tells no settings at all is left alone. a consist being shunted isn't a train (a bank
+		// engine's run is) and §19.9 doesn't apply to it: its wagons keep their brakes, on P
+		return pick(Item.delays, bdelay_P, bdelay_P);
+	}
+	// a wagon without G (a passenger car with P and R) has its brake cut out (Cw-1 §19.9)
+	return cut_out;
+}
+
+// the setting of a single vehicle; Wagonsfromhead is the count of the wagons since the head of the train, this one included
+int vehicle_setting(train_setting const Setting, vehicle const &Item, int const Wagonsfromhead, bool const Train) {
+	switch (Setting) {
+		case train_setting::light_engine: {
+			return pick(Item.delays, bdelay_R, bdelay_P);
+		}
+		case train_setting::passenger_r: {
+			return passenger_r_setting(Item);
+		}
+		case train_setting::passenger_p: {
+			return pick(Item.delays, bdelay_P, bdelay_P);
+		}
+		case train_setting::freight_p: {
+			return Item.powered ? pick(Item.delays, bdelay_G, bdelay_P) : pick(Item.delays, bdelay_P, bdelay_G);
+		}
+		case train_setting::freight_gp: {
+			// the wagons are counted from the head of the train, past any locomotive in the middle of it.
+			// the train runs on P (Cw-1 §19.3b), so §19.9 doesn't apply: a vehicle without G among the ones
+			// kept on G brakes on P like the rest of the train, rather than being cut out
+			auto const ong{Item.powered || Wagonsfromhead <= freight_gp_wagons_on_g};
+			return ong ? pick(Item.delays, bdelay_G, bdelay_P) : pick(Item.delays, bdelay_P, bdelay_G);
+		}
+		case train_setting::freight_g:
+		default: {
+			return freight_g_setting(Item, Train);
+		}
+	}
+}
+
+} // namespace
+
 std::vector<int> choose(std::vector<vehicle> const &Consist, bool const Train) {
 	auto const setting{choose_train_setting(Consist)};
 	std::vector<int> settings;
@@ -134,49 +183,7 @@ std::vector<int> choose(std::vector<vehicle> const &Consist, bool const Train) {
 		if (false == item.powered) {
 			++wagonsfromhead;
 		}
-		switch (setting) {
-			case train_setting::light_engine: {
-				settings.emplace_back(pick(item.delays, bdelay_R, bdelay_P));
-				break;
-			}
-			case train_setting::passenger_r: {
-				settings.emplace_back(passenger_r_setting(item));
-				break;
-			}
-			case train_setting::passenger_p: {
-				settings.emplace_back(pick(item.delays, bdelay_P, bdelay_P));
-				break;
-			}
-			case train_setting::freight_p: {
-				settings.emplace_back(item.powered ? pick(item.delays, bdelay_G, bdelay_P) : pick(item.delays, bdelay_P, bdelay_G));
-				break;
-			}
-			case train_setting::freight_gp: {
-				// the wagons are counted from the head of the train, past any locomotive in the middle of it.
-				// the train runs on P (Cw-1 §19.3b), so §19.9 doesn't apply: a vehicle without G among the ones
-				// kept on G brakes on P like the rest of the train, rather than being cut out
-				auto const ong{item.powered || wagonsfromhead <= freight_gp_wagons_on_g};
-				settings.emplace_back(ong ? pick(item.delays, bdelay_G, bdelay_P) : pick(item.delays, bdelay_P, bdelay_G));
-				break;
-			}
-			case train_setting::freight_g:
-			default: {
-				if (has(item.delays, bdelay_G)) {
-					settings.emplace_back(bdelay_G);
-				}
-				else if (item.powered || item.driven || item.delays == 0 || false == Train) {
-					// a locomotive, or the vehicle the train is driven from, keeps a working brake: on P. a vehicle
-					// which tells no settings at all is left alone. a consist being shunted isn't a train (a bank
-					// engine's run is) and §19.9 doesn't apply to it: its wagons keep their brakes, on P
-					settings.emplace_back(pick(item.delays, bdelay_P, bdelay_P));
-				}
-				else {
-					// a wagon without G (a passenger car with P and R) has its brake cut out (Cw-1 §19.9)
-					settings.emplace_back(cut_out);
-				}
-				break;
-			}
-		}
+		settings.emplace_back(vehicle_setting(setting, item, wagonsfromhead, Train));
 	}
 	return settings;
 }

@@ -9,6 +9,8 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <optional>
+
 #include <glm/glm.hpp>
 
 #include "world/worldgeometry.h"
@@ -57,6 +59,18 @@ void set_scenery_placement(scenery_placement const &Placement);
 void clear_scenery_placement();
 // a point of the scenery being read as it goes into the world: put on the body while a placement is set, as it was otherwise
 glm::dvec3 scenery_point(glm::dvec3 const &Local);
+// the placement of the scenery being read put aside for as long as the object lives, and set again after it: for what is made of
+// points in the world already, such as the paths of the lanes a road makes of its placed axis
+class PlacementPause {
+  public:
+	PlacementPause();
+	~PlacementPause();
+	PlacementPause(PlacementPause const &) = delete;
+	PlacementPause &operator=(PlacementPause const &) = delete;
+
+  private:
+	std::optional<scenery_placement> paused;
+};
 
 // the grid EU07-424 of the fictional sceneries (the //$g EU07-424 <east> <north> lines, kilometres) on the shared fictional planet:
 // the whole grid is one projection around its anchor, the point of latitude 0 and longitude 0, where the grid point of 500 km east

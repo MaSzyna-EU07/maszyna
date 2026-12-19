@@ -74,6 +74,10 @@ existing data.
   no`, `world.planet`; with `world.terrain` its pass without it does the removing and the writing) leaves the one there. Notices: a release tool that runs `--build-caches` again
   after 16 adds `--keep-binary-terrain` to the second run (the same arguments would remove the `.sbt` again and end
   with 16 once more). Needs: nothing.
+- **A damaged `.e3d` is a bad model, not a crash** (#929). A binary model cut short or with counts past its data is
+  told in the log as a bad model, and the text model (`.t3d`) is read in its place where there is one; with
+  `convertmodels` a new `.e3d` is written over the damaged one. Notices: players whose game stopped on such a file,
+  and data makers, whose damaged `.e3d` gets rewritten. Needs: nothing.
 
 ## AI
 
@@ -172,6 +176,15 @@ existing data.
   lights at 1.45 bar and goes out under 0.75 bar in the brake cylinder of the occupied vehicle; it went out by the
   cylinder of the controlled (motor) car before. Notices: EMU drivers, the lamp can go out a moment earlier or later.
   Needs: nothing.
+- **The Knorr independent brake handle has a detent at lap** (#897). On the ET21, EU04, EP01, SM03, SM04, 2Ls150,
+  SM40, SM41 and EL204 (`LocBrakeHandle=Knorr`), the normal keyboard and gamepad commands and mouse dragging stop at
+  lap from either direction; a held key stays there, and a new press passes it. The fast keyboard commands still go
+  straight to full application or release. Hardware levers that set the position directly are unchanged. None of
+  these vehicles has a joint controller; if one is added, its normal independent-brake steps get the detent too.
+  Needs: nothing.
+- **Commands of one server frame are no longer lost in multiplayer** (#929). A second command message of the same
+  frame from a client for the same vehicle was dropped whole, so a key pressed and let go within one frame reached the
+  server as pressed only. The commands are now added together. Notices: players of networked sessions. Needs: nothing.
 
 ## Physics and scenery
 
@@ -213,12 +226,15 @@ existing data.
   that fill the whole length, such as the SM41 with 11.30 m, 1.75 m and 10.3 m), the rule doesn't apply. With
   `physics.derailment new` a vehicle that climbed stays on the line, carried by the underframe it rides,
   while the pair still closes in faster than 0.5 m/s, then goes off the track; its body off the track is shorter by
-  the crush of its ends, also after a snapshot is loaded. A pair whose ends crushed in the last second, in the hit, is
-  never taken for one put down inside each other by the scenery (at 100 km/h and more the hit ran past that check in
-  the game and stopped crushing); the crush left from an earlier hit doesn't count. Nor is a pair that met from
-  outside, seen no deeper in than the stop of its buffers and the margin, however far in a frame takes it later (#753:
-  in a pile-up such a pair goes on crushing instead of being pushed apart by the legacy collision, and the log no longer
-  says "Bad scenery: ... inside each other" for it). Notices: in a hard
+  the crush of its ends, also after a snapshot is loaded, and so is the body of a vehicle still on the rails. Off the
+  track too, crushed ends press into each other as deep as they are crushed, with the force of the crush; past 1.5 m
+  they were taken for ends gone past each other, and the bodies behind them hit each other with no limit to the force:
+  a vehicle standing on the rails was knocked off them across, and more vehicles of a pile-up derailed. A pair whose ends
+  crushed in the last second, in the hit, is never taken for one put down inside each other by the scenery (at 100 km/h
+  and more the hit ran past that check in the game and stopped crushing); the crush left from an earlier hit doesn't
+  count. Nor is a pair that met from outside, seen no deeper in than the stop of its buffers and the margin, however far
+  in a frame takes it later (#753: in a pile-up such a pair goes on crushing instead of being pushed apart by the legacy
+  collision, and the log no longer says "Bad scenery: ... inside each other" for it). Notices: in a hard
   collision the locomotives and the first vehicles crush for metres and fewer vehicles behind them derail in it
   (Szczekociny on td.scn: 6 of 13, all 13 did); a train hitting at 50-60 km/h crushes deeper; a rear-end hit at
   100 km/h on two EN57 crushes the two ends that meet and leaves the units coupled behind them.
@@ -535,6 +551,19 @@ existing data.
   In the physics the difference is in the 5th significant digit (the doors) or further. Notices: nobody by eye; anyone
   comparing physics logs or the results of scenario tests digit by digit with those of an older build. Needs: nothing.
 
+- **Every other deer is a herd of five wild boars** (#890). With the deer on (`deer yes`, the default since #573), each
+  time an animal is put ahead of the train it is, at random half the time, a herd of wild boars rooting on the track
+  instead of a deer. Frightened by the horn or the train coming near (the same `deer.*` keys), they gallop away along the
+  track ahead of the train and veer off it to the side with ground to run over, then root again where they stopped. Like
+  the deer, they are not part of the scenery (not saved, not edited). Notices: players, without changing anything;
+  `deer no` turns off the boars with the deer. The log has `Wild boars put at ...` and `Wild boars not put at ...: <reason>`
+  lines next to those of the deer. Needs: the models `models/animals/dzik_ryje`, `dzik_zryw`, `dzik_start`, `dzik_galop`,
+  `dzik_stop` with their `.mat` and VAT textures (in the SVN); without them only deer are put, quietly.
+- **A weighing valve loaded at the empty mass brakes** (#929). A `.fiz` whose `MaxBPMass` equals the empty mass of
+  the vehicle made the load coefficient of the distributor divide by 0: the brake never applied. Such a valve now
+  weighs nothing and gives the whole of `MaxBP`. Notices: drivers of vehicles with such a `.fiz`, which brake now.
+  Needs: nothing; other values give the same coefficient as before.
+
 ## Sound
 
 - **The rails sing as a train comes and passes** (#584, #655, #661, #685, #786), on by default. A listener
@@ -576,6 +605,22 @@ existing data.
   headlight (shunting signals, for example), or with one side lit, lights only from those lamps. Notices: players at
   night, as darker track sides beside such vehicles. Sets with all three headlights on look as before. Needs: nothing.
 
+- **Flocks of sparrows at the tracks** (#891, new, on by default). In the daytime and not in a heavy rain, the horn
+  flushes a flock off the wires of the catenary ahead (`sparrows.flushchance`, default 0.35 at each sounding), and every
+  `sparrows.crossinterval` metres (default 3000) the train may meet a flock flying across the track ahead
+  (`sparrows.crosschance`, default 0.3). `sparrows no` turns them off. Like the deer, they are not part of the scenery.
+  The height of a flock is taken from the rails only, so in a cutting or beside a hillside the birds can fly through
+  the ground. Notices: players, without changing anything; the log has `Sparrows ...` lines. Needs: the model
+  `models/animals/wrobel_lot` with its `.mat` and VAT textures (in the SVN); without it there are no sparrows, with one
+  line in the log.
+- **Ravens in the sky** (#892, new, on by default). In the daytime and not in a heavy rain, loose flocks of ravens fly
+  across the track ahead of the train, mostly slantwise and away from it, now and then along it towards the train:
+  up to `ravens.maxflocks` flocks at once (default 4), up to `ravens.flocksize` ravens in one (default 12), the next one
+  within `ravens.interval` seconds (default 20). `ravens no` turns them off. Like the deer, they are not part of the
+  scenery. Notices: players, without changing anything; the log has the first flock of a scenery (`Ravens put at ...`).
+  Needs: the model `models/animals/kruk_lot` with its `.mat` and VAT textures (in the SVN); without it there are no
+  ravens, with one line in the log.
+
 ## Editor
 
 - **The keys of the scenery editor come from one table, and most single-letter keys now need Ctrl+Shift** (#829).
@@ -594,6 +639,10 @@ existing data.
   simulator refuses the switch of the language or keyboard layout that Windows asks for. Ctrl+Shift or Alt+Shift
   pressed alone still switches it as before. Notices: players and editor users on Windows with more than one input
   language. Needs: nothing. Windows only.
+- **A scenery save stops when a `.bak` can't be made** (#929). The first save of a scenery file copies the original to
+  `.bak`; a copy that failed (a full disk) was passed over and the file replaced anyway. The save now stops with the
+  message the copy before the terrain already gave, and no file is replaced. Notices: authors saving on a full or
+  read-only disk. Needs: nothing.
 
 ## Data keys that need new data
 

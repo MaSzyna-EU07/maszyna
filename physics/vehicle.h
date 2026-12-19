@@ -2041,6 +2041,13 @@ class Vehicle
 	// the engine held at the revolutions of no power whatever the controller says
 	bool dieselEngineHeldIdle() const;
 	double dieselCompressorLoad() const;
+	// the parts of DieselElectricGovernedRevolutions() and of DieselElectricTractionForce()
+	void dieselEnsureGovernorRating();
+	void dieselTurnStarter(double setRevolutions, double dt);
+	double dieselGeneratorLoad();
+	void dieselDriveGenerator(double tmp, double tempUmax, double tempImax);
+	void dieselCheckOvercurrent();
+	void dieselControlFieldShunting(double tmpV, double PosRatio, double tmp, double dt);
 	// the parts of DieselElectricCircuitStep()
 	void dieselCircuitMotorSpeeds(std::array<double, DieselElectricMainCircuit::maxMotors> &omega) const;
 	// the share of the tractive force each wheelset carries, by the moments of its motor in the main circuit; empty without it

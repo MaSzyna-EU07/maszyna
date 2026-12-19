@@ -9,6 +9,10 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <span>
+#include <string>
+#include <vector>
+
 enum class logtype : unsigned int {
 
     generic = 1 << 0,
@@ -36,6 +40,20 @@ void ErrorLog( const std::string &str, logtype const Type = logtype::generic );
 void WriteLog( const std::string &str, logtype const Type = logtype::generic );
 void CommLog( const char *str );
 void CommLog( const std::string &str );
+// nothing the calling thread logs is written while it's set: for a thread which reads again what was read, and logged, once
+void SetLogMuted( bool Muted );
 
 // the last lines of the log, for the log panel; a copy, as the log service adds to them meanwhile
 std::vector<std::string> log_scrollback_lines();
+
+// a line logged by a thread which records what it logs (RecordLogs()), for another thread to log in its place
+struct RecordedLog {
+    std::string text;
+    logtype type;
+    bool error; // logged by ErrorLog(), into the file of the errors too
+    bool shownAsError; // logged by WriteLog() as an error
+};
+// what this thread logs goes into Lines rather than into the log while they're set; nullptr logs again
+void RecordLogs( std::vector<RecordedLog> *Lines );
+// logs the lines another thread recorded, as that thread would have logged them
+void LogRecorded( std::span<RecordedLog const> Lines );
