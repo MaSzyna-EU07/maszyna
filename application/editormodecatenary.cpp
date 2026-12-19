@@ -13399,6 +13399,69 @@ void catenary_editor::render_catenary_gantry_placing()
 }
 
 // the gantry selected (on the gantries page or the semi-gantries page): its beam, mount, heights, texture, the drops for the cantilevers
+// the selected semi-gantry: another mast and, for a mast with a beam of its own, another beam (or none) in place, without removing it.
+// A semi-gantry with its beam in the model gets its beam with the mast; a mast with its own beam keeps the beam where it fits it, else
+// takes the fitting element nearest the length it had
+void catenary_editor::render_catenary_semi_retype()
+{
+	auto const *catalog{catenary_scene_catalog()};
+	auto const *gantry{m_catenary.gantry_selected >= 0 ? catenary_gantry_get(static_cast<std::size_t>(m_catenary.gantry_selected)) : nullptr};
+	if (gantry == nullptr || catalog == nullptr)
+		return;
+	auto const *current{catalog->beam(gantry->beam)};
+	auto const length{current != nullptr ? current->span : 0.0};
+	auto const beam_for = [catalog, gantry, length](catenary::gantry_mast const &Mast) {
+		if (Mast.semi > 0.0)
+			return Mast.name;
+		if (gantry->beam == "none" || (Mast.fits_beam(gantry->beam) && catalog->beam(gantry->beam) != nullptr && false == catalog->beam(gantry->beam)->semi))
+			return gantry->beam;
+		std::string best{"none"};
+		auto difference{std::numeric_limits<double>::max()};
+		for (auto const &[type, beam] : catalog->beams())
+			if (beam.single && false == beam.semi && Mast.fits_beam(type) && std::abs(beam.span - length) < difference)
+			{
+				difference = std::abs(beam.span - length);
+				best = type;
+			}
+		return best;
+	};
+	ImGui::PushItemWidth(220.0f * Global.ui_scale);
+	if (ImGui::BeginCombo(STR_C("Mast##semiretype"), gantry->masts[0].c_str()))
+	{
+		for (auto const &[name, mast] : catalog->masts())
+		{
+			if (false == is_semi_mast(&mast))
+				continue;
+			if (ImGui::Selectable(name.c_str(), name == gantry->masts[0]) && name != gantry->masts[0])
+				catenary_gantry_reshape(beam_for(mast), 0.0, false, name);
+			if (ImGui::IsItemHovered())
+			{
+				ImGui::BeginTooltip();
+				catenary_preview_image(name, 160.0f);
+				ImGui::EndTooltip();
+			}
+		}
+		ImGui::EndCombo();
+	}
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("%s", STR_C("Another mast for this semi-gantry, in place: the cantilevers on it stay"));
+	auto const *mast{catalog->mast(gantry->masts[0])};
+	if (mast != nullptr && mast->semigantry && ImGui::BeginCombo(STR_C("Beam##semiretype"), gantry->beam.c_str()))
+	{
+		if (ImGui::Selectable(STR_C("none: the mast alone"), gantry->beam == "none") && gantry->beam != "none")
+			catenary_gantry_reshape("none", 0.0, false);
+		for (auto const &[type, beam] : catalog->beams())
+		{
+			if (false == beam.single || beam.semi || false == mast->fits_beam(type))
+				continue;
+			if (ImGui::Selectable(format("%s  %.1f m", type.c_str(), beam.span).c_str(), type == gantry->beam) && type != gantry->beam)
+				catenary_gantry_reshape(type, 0.0, false);
+		}
+		ImGui::EndCombo();
+	}
+	ImGui::PopItemWidth();
+}
+
 void catenary_editor::render_catenary_gantry_selected(bool const Semi)
 {
 	auto &tool{m_catenary};
@@ -13443,6 +13506,8 @@ void catenary_editor::render_catenary_gantry_selected(bool const Semi)
 			tool.status = format(high ? STR_C("Gantry %s: the beam on the upper mount") : STR_C("Gantry %s: the beam on the lower mount"), changed.name.c_str());
 		}
 	}
+	if (Semi)
+		render_catenary_semi_retype();
 	// another beam: the first mast stays, the second goes as far as the beam spans (a semi-gantry has its beam in the model)
 	if (false == Semi)
 	{
@@ -15067,7 +15132,7 @@ void catenary_editor::catenary_release()
 	tool.probed = false;
 }
 
-void catenary_editor::catenary_gantry_reshape(std::string const &Beam, double const Turn, bool const Square)
+void catenary_editor::catenary_gantry_reshape(std::string const &Beam, double const Turn, bool const Square, std::string const &Mast)
 {
 	auto &tool{m_catenary};
 	auto const *catalog{catenary_scene_catalog()};
@@ -15077,7 +15142,10 @@ void catenary_editor::catenary_gantry_reshape(std::string const &Beam, double co
 	auto changed{*gantry};
 	if (false == Beam.empty())
 		changed.beam = Beam;
-	if (false == tool.masts.empty() && Beam.empty() && Turn == 0.0 && false == Square)
+	// another mast of a semi-gantry (the user 2026-12-19: the model changed without removing and putting it again)
+	if (false == Mast.empty())
+		changed.masts[0] = Mast;
+	if (false == tool.masts.empty() && Beam.empty() && Mast.empty() && Turn == 0.0 && false == Square)
 	{
 		// the masts chosen in the panel
 		changed.masts[0] = tool.masts[std::clamp(tool.mast_first, 0, static_cast<int>(tool.masts.size()) - 1)];

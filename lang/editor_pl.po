@@ -25116,3 +25116,15 @@ msgstr "Sam słup, bez dźwigara"
 
 msgid "Only the mast of the semi-gantry: the cantilevers go straight on it, as on a pole. LMB the mast, LMB the way its face for the beam looks"
 msgstr "Sam słup półbramki: wysięgniki idą wprost na niego, jak na słup. LPM słup, LPM w stronę, w którą patrzy jego strona od dźwigara"
+
+msgid "Mast##semiretype"
+msgstr "Słup##semiretype"
+
+msgid "Beam##semiretype"
+msgstr "Dźwigar##semiretype"
+
+msgid "Another mast for this semi-gantry, in place: the cantilevers on it stay"
+msgstr "Inny słup tej półbramki, w tym samym miejscu: wysięgniki na niej zostają"
+
+msgid "none: the mast alone"
+msgstr "brak: sam słup"

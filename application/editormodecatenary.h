@@ -661,7 +661,8 @@ struct catenary_editor
 	void catenary_anchor_drag();
 	void catenary_drag_update();
 	// the selected gantry anew: another beam, masts, turned around its middle (degrees), or square to the nearest track
-	void catenary_gantry_reshape(std::string const &Beam, double const Turn, bool const Square);
+	void catenary_gantry_reshape(std::string const &Beam, double const Turn, bool const Square, std::string const &Mast = {});
+	void render_catenary_semi_retype();
 	void catenary_release();
 	void catenary_gantry_hangers(std::size_t const Gantry, std::vector<std::pair<std::size_t, catenary::suspension>> &Hangers) const;
 	bool catenary_delete_selected();
