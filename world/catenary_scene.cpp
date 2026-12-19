@@ -600,8 +600,7 @@ suspension_rails_near( std::string const &File, rail_search &Search ) {
         if( suspension.removed || suspension.file != File || false == suspension.data.has_pole ) { continue; }
         // zwis bramki: punkt słupa jest w spodzie dźwigara, nie na główce szyny (Jan 2026-12-05: zwisy całe w śniegu, choć bramka na tej
         // wysokości bez niego) - szyna z nóg bramki, na której wisi
-        auto const *pole { catalog != nullptr ? catalog->pole( suspension.data.pole_type ) : nullptr };
-        if( pole != nullptr && false == pole->drop.empty() ) {
+        if( auto const *pole { catalog != nullptr ? catalog->pole( suspension.data.pole_type ) : nullptr }; pole != nullptr && false == pole->drop.empty() ) {
             if( double rail; drop_rail( suspension.data, *pole, rail ) ) {
                 std::array<double, 3> const point { suspension.data.pole[ 0 ], rail, suspension.data.pole[ 2 ] };
                 Search.consider( point.data() );
@@ -915,8 +914,7 @@ rope_direction( scene_suspension const &Suspension, glm::dvec2 &Direction ) {
         auto const point { position + ( chain.data.anchor_start.empty() ? 0u : 1u ) };
         std::array<double, 3> wire;
         std::array<double, 3> here;
-        bool anchored;
-        if( false == chain_point( chain, point, wire.data(), here.data(), anchored ) ) { return false; }
+        if( bool anchored; false == chain_point( chain, point, wire.data(), here.data(), anchored ) ) { return false; }
         auto const sum { neighbour_direction_sum( chain, point, here.data() ) };
         if( glm::length( sum ) < 1e-6 ) { return false; }
         Direction = glm::normalize( sum );
@@ -3691,9 +3689,8 @@ struct anchor_plumb_chain {
         }
         if( set( result.messenger_end.data() ) ) { list.push_back( result.messenger_end.data() ); }
         // dwie liny z jednego urządzenia (wyrównywacz liny): druga też na tym łańcuchu
-        auto const pair { std::ranges::any_of( result.parts, [ this ]( catenary::tensioner_placement const &Part ) {
-            return role_starts( Part.role, prefix + wire + "_equalizer" ) || role_starts( Part.role, prefix + wire + "_each." ); } ) };
-        if( pair && set( result.messenger2_end.data() ) ) { list.push_back( result.messenger2_end.data() ); }
+        if( auto const pair { std::ranges::any_of( result.parts, [ this ]( catenary::tensioner_placement const &Part ) {
+            return role_starts( Part.role, prefix + wire + "_equalizer" ) || role_starts( Part.role, prefix + wire + "_each." ); } ) }; pair && set( result.messenger2_end.data() ) ) { list.push_back( result.messenger2_end.data() ); }
         return list;
     }
     void apply() {
@@ -4545,8 +4542,7 @@ pulloff_run( scene_chain const &Chain, std::size_t const Span, std::size_t &Firs
         std::array<double, 3> rope;
         bool anchored;
         bool wireknown;
-        bool ropeknown;
-        if( false == raw_point( Chain, point, wire.data(), rope.data(), anchored, wireknown, ropeknown ) ) { return false; }
+        if( bool ropeknown; false == raw_point( Chain, point, wire.data(), rope.data(), anchored, wireknown, ropeknown ) ) { return false; }
         if( point > First ) { Full += std::hypot( wire[ 0 ] - previous[ 0 ], wire[ 2 ] - previous[ 2 ] ); }
         if( point == Span ) { Offset = Full; }
         std::copy( wire.data(), wire.data() + 3, previous.data() );
@@ -6859,8 +6855,7 @@ disconnector_cable( scene_disconnector const &Item, disconnector_frame const &Fr
     std::array<double, 3> ra;
     std::array<double, 3> rb;
     bool anchoreda;
-    bool anchoredb;
-    if( false == chain_point( *chain, span, wa.data(), ra.data(), anchoreda ) || false == chain_point( *chain, span + 1, wb.data(), rb.data(), anchoredb ) ) { return; }
+    if( bool anchoredb; false == chain_point( *chain, span, wa.data(), ra.data(), anchoreda ) || false == chain_point( *chain, span + 1, wb.data(), rb.data(), anchoredb ) ) { return; }
     glm::dvec3 const a { wa[ 0 ], wa[ 1 ], wa[ 2 ] };
     glm::dvec3 const b { wb[ 0 ], wb[ 1 ], wb[ 2 ] };
     auto const length { glm::length( b - a ) };
@@ -7825,8 +7820,7 @@ earthing_previous( scene_earthing const &Earthing, std::size_t const Standing, g
         if( *item >= Suspensions.size() ) { have = false; continue; }
         auto const &data { Suspensions[ *item ].data };
         if( false == data.has_pole ) { have = false; continue; }
-        auto const *pole { catalog != nullptr ? catalog->pole( data.pole_type ) : nullptr };
-        if( pole != nullptr && ( false == pole->drop.empty() || ( feeder && pole->gantry ) ) ) {
+        if( auto const *pole { catalog != nullptr ? catalog->pole( data.pole_type ) : nullptr }; pole != nullptr && ( false == pole->drop.empty() || ( feeder && pole->gantry ) ) ) {
             double length { 0.0 };
             double at { 0.0 };
             glm::dvec3 spot;
@@ -9401,8 +9395,7 @@ overlap_insulators( scene_chain &Chain, std::size_t const Span, std::vector<cate
     std::array<double, 3> ra;
     std::array<double, 3> rb;
     bool anchoreda;
-    bool anchoredb;
-    if( false == chain_point( Chain, Span, wa.data(), ra.data(), anchoreda ) || false == chain_point( Chain, Span + 1, wb.data(), rb.data(), anchoredb ) ) { return; }
+    if( bool anchoredb; false == chain_point( Chain, Span, wa.data(), ra.data(), anchoreda ) || false == chain_point( Chain, Span + 1, wb.data(), rb.data(), anchoredb ) ) { return; }
     double along { 0.0 };
     if( false == overlap_insulator_at( Chain, Span, wa.data(), wb.data(), along ) ) { return; }
     auto const plan { std::max( std::hypot( wb[ 0 ] - wa[ 0 ], wb[ 2 ] - wa[ 2 ] ), 1e-3 ) };
@@ -9598,9 +9591,8 @@ make_span( scene_chain &Chain, std::size_t const Span ) {
     auto const body { Chain.data.dismantled > 0 ? carrier_body( Chain, Span ) : span_body( Chain, Span ) };
     // przęsło już stoi (edytor): wczytane od nowa w miejscu, bez nowego fragmentu w banku geometrii sekcji
     // (to w GL 4.6 przesyłało całą sekcję na kartę co klatkę przy przeciąganiu suwaka - Jan 2026-11-06)
-    auto const reloaded { Initialized && false == body.empty() && Chain.spans[ Span ] != nullptr
-                       && catenary_span_reload( Chain.spans[ Span ], span_name( Chain, Span ), body ) };
-    if( false == reloaded ) {
+    if( auto const reloaded { Initialized && false == body.empty() && Chain.spans[ Span ] != nullptr
+                           && catenary_span_reload( Chain.spans[ Span ], span_name( Chain, Span ), body ) }; false == reloaded ) {
         if( Chain.spans[ Span ] != nullptr ) {
             catenary_span_delete( Chain.spans[ Span ] );
             Chain.spans[ Span ] = nullptr;
@@ -10760,8 +10752,7 @@ insulator_mark_on_wire( scene_chain const &Chain, catenary::chain::section_insul
     if( false == ( chain_point( Chain, Mark.span, wirea.data(), ropea.data(), anchoreda ) && chain_point( Chain, Mark.span + 1, wireb.data(), ropeb.data(), anchoredb )
                 && section_layout_of( Chain, Mark.span, Insulator, wirea.data(), wireb.data(), layout ) ) ) { return false; }
     auto const plan { std::hypot( wireb[ 0 ] - wirea[ 0 ], wireb[ 2 ] - wirea[ 2 ] ) };
-    glm::dvec3 point;
-    if( Mark.span < Chain.spans.size() && Chain.spans[ Mark.span ] != nullptr && catenary_span_point( *Chain.spans[ Mark.span ], layout.t * plan, false, point ) ) {
+    if( glm::dvec3 point; Mark.span < Chain.spans.size() && Chain.spans[ Mark.span ] != nullptr && catenary_span_point( *Chain.spans[ Mark.span ], layout.t * plan, false, point ) ) {
         Mark.point[ 0 ] = point.x; Mark.point[ 1 ] = point.y; Mark.point[ 2 ] = point.z;
     }
     else {
@@ -11488,8 +11479,7 @@ nearest_overlap_miss( TTraction const &Own, std::size_t const Index, std::size_t
             if( other == nullptr ) { continue; }
             auto const fit { overlap_measure( Own.pPoint1, Own.pPoint2, other->pPoint1, other->pPoint2 ) };
             if( fit.along < 0.5 || fit.across > 5.0 ) { continue; }
-            auto const score { fit.across + fit.height };
-            if( Found && score >= Miss.across + Miss.height ) { continue; }
+            if( auto const score { fit.across + fit.height }; Found && score >= Miss.across + Miss.height ) { continue; }
             Found = true;
             Miss.other = chain;
             Miss.span = Span;
