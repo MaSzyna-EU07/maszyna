@@ -902,7 +902,7 @@ int eu07_application::run()
 					// verify sync
 					if (sync != slave_sync) // NOSONAR slave_sync is initialised, the PR analysis keeps a stale report of the old declaration
 					{
-						WriteLog(std::format("net: desync! calculated: {}, received: {}", sync, slave_sync), logtype::net);
+						WriteLog(std::format("net: desync! calculated: {:f}, received: {:f}", sync, slave_sync), logtype::net);
 
 						Global.desync = slave_sync - sync;
 					}
