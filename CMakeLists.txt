@@ -271,6 +271,7 @@ set(SOURCES
 "vehicle/dynamic/update.cpp"
 "vehicle/dynamic/vehicletable.cpp"
 "vehicle/dynamic/visual.cpp"
+"vehicle/continuousload.cpp"
 "vehicle/dynamic/weather.cpp"
 "EU07.cpp"
 "application/export_e3d_standalone.cpp"
