@@ -281,7 +281,7 @@ public:
 	static std::uint32_t VariantId(TSubModel const *Submodel);
 	void Name_Material( std::string const &Name );
 	// the material of the submodel fetched, with its self-illumination; noted only, while a worker thread parses the model ahead of
-	// the load (ParseTextAhead()), to be fetched by the thread which takes the model over
+	// the load (ParseAhead()), to be fetched by the thread which takes the model over
 	void FetchMaterial( std::string const &Name );
 	void Name( std::string const &Name );
 	// Ra: funkcje do budowania terenu z E3D

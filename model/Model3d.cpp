@@ -51,7 +51,7 @@ thread_local std::string *TSubModel::pasText;
 
 namespace
 {
-// the model this thread parses ahead of the load (ParseTextAhead()), if it does
+// the model this thread parses ahead of the load (ParseAhead()), if it does
 ParsedTextModel *&parsed_ahead()
 {
 	thread_local ParsedTextModel *parsed{nullptr};
