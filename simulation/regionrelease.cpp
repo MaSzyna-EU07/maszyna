@@ -261,7 +261,7 @@ std::string refusal_of_outside_track(object_sets const &Sets, TTrack const *Trac
 }
 
 // what a track in the region has on it: a vehicle, a movement, an isolated section it shares with the tracks outside
-std::string refusal_of_inside_track(TTrack *Track, std::unordered_set<TIsolated const *> const &Sharedsections)
+std::string refusal_of_inside_track(TTrack const *Track, std::unordered_set<TIsolated const *> const &Sharedsections)
 {
 	if (false == Track->Dynamics.empty())
 		return std::format("a vehicle stands on its track \"{}\"", Track->name());

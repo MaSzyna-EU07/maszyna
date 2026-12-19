@@ -47,7 +47,7 @@ public:
     inline TTrack * GetTrack() const {
         return pCurrentTrack; };
     // przechyłka policzona przy ustalaniu pozycji
-    inline double GetRoll() {
+    inline double GetRoll() const {
         return vAngles.x; };
     //{return pCurrentSegment->GetRoll(fCurrentDistance)*fDirection;}; //zamiast liczyć można pobrać
     // zwrot na torze

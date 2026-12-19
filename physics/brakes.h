@@ -425,7 +425,7 @@ class TBrake
 	/// <param name="Vel">Current vehicle velocity [m/s or km/h depending on FM].</param>
 	/// <param name="N">Normal force on the block [N].</param>
 	/// <returns>Friction coefficient.</returns>
-	double GetFC(double const Vel, double const N); // wspolczynnik tarcia - hamulec wie lepiej
+	double GetFC(double const Vel, double const N) const; // wspolczynnik tarcia - hamulec wie lepiej
 	/// <summary>What the blocks or the pads are made of, and the share of their friction the weather leaves (physics/weatherphysics.h).</summary>
 	weather_physics::brake_material material() const
 	{

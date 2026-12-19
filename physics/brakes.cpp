@@ -417,7 +417,7 @@ void TBrake::Init(double const PP, double const HPP, double const LPP, double co
 /// <param name="N">Normal force on the block.</param>
 /// <returns>Friction coefficient.</returns>
 // pobranie wspolczynnika tarcia materialu
-double TBrake::GetFC(double const Vel, double const N)
+double TBrake::GetFC(double const Vel, double const N) const
 {
 	return FM->GetFC(N, Vel) * WeatherFactor;
 }
