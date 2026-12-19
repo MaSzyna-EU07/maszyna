@@ -29,27 +29,37 @@ double RoadRoughStep(double const Rough, double const Wave, bool const Marked)
 	if (Rough <= 0.0)
 		return 0.0;
 	if (Marked)
-		return Wave / 8.0;
+		// a floor, so a very short wave of a scenery file can't multiply the vertices of the surface, split both ways
+		return std::max(0.125, Wave / 8.0);
 	return std::max(0.25, Wave / 4.0);
 }
 
 void RoadHatchStripe(std::vector<world_vertex> &Lines, std::array<world_vertex, 2> const &Start, std::array<world_vertex, 2> const &End, double const Step)
 {
-	auto const across{glm::length(End[0].position - Start[0].position)};
-	auto const pieces{Step > 0.0 ? std::max(1, static_cast<int>(std::ceil(across / Step))) : 1};
-	for (int piece = 0; piece < pieces; ++piece)
+	// pieces along the median and across the stripe's width: as many as the wider of the two opposite edges needs
+	auto const pieces_for = [Step](double const First, double const Second) { return Step > 0.0 ? std::max(1, static_cast<int>(std::ceil(std::max(First, Second) / Step))) : 1; };
+	auto const along{pieces_for(glm::length(End[0].position - Start[0].position), glm::length(End[1].position - Start[1].position))};
+	auto const wide{pieces_for(glm::length(Start[1].position - Start[0].position), glm::length(End[1].position - End[0].position))};
+	// the point of the stripe at the share U of its length and V of its width
+	auto const corner = [&Start, &End](double const U, double const V) { return between(between(Start[0], End[0], U), between(Start[1], End[1], U), V); };
+	for (int piece = 0; piece < along; ++piece)
 	{
-		auto const from{static_cast<double>(piece) / pieces};
-		auto const to{static_cast<double>(piece + 1) / pieces};
-		auto const near0{between(Start[0], End[0], from)};
-		auto const near1{between(Start[0], End[0], to)};
-		auto const far0{between(Start[1], End[1], from)};
-		auto const far1{between(Start[1], End[1], to)};
-		Lines.push_back(near0);
-		Lines.push_back(near1);
-		Lines.push_back(far0);
-		Lines.push_back(near1);
-		Lines.push_back(far1);
-		Lines.push_back(far0);
+		auto const from{static_cast<double>(piece) / along};
+		auto const to{static_cast<double>(piece + 1) / along};
+		for (int row = 0; row < wide; ++row)
+		{
+			auto const inner{static_cast<double>(row) / wide};
+			auto const outer{static_cast<double>(row + 1) / wide};
+			auto const near0{corner(from, inner)};
+			auto const near1{corner(to, inner)};
+			auto const far0{corner(from, outer)};
+			auto const far1{corner(to, outer)};
+			Lines.push_back(near0);
+			Lines.push_back(near1);
+			Lines.push_back(far0);
+			Lines.push_back(near1);
+			Lines.push_back(far1);
+			Lines.push_back(far0);
+		}
 	}
 }
