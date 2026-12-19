@@ -175,6 +175,7 @@ set(SOURCES
 "world/TrackBuckle.cpp"
 "world/Road.cpp"
 "world/RoadBarrier.cpp"
+"world/RoadRough.cpp"
 "world/Sweep.cpp"
 "world/Fouling.cpp"
 "world/WayCrossing.cpp"
