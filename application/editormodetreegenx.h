@@ -41,7 +41,7 @@
 		std::string species;
 		trees::form grown;
 	};
-	// what the first steps of the sieve read the trees of the data by: the area, the heights, the reach of the tracks
+	// what the first steps of the sieve read the trees of the data by: the area, the heights, the tracks and their reach
 	struct treegenx_sieve_key
 	{
 		int scope{0};
@@ -52,6 +52,7 @@
 		double north0{0.0};
 		glm::dvec2 centre{0.0}; // around the camera: where it was
 		std::vector<glm::dvec2> outline; // within the outline: the outline
+		std::uint64_t tracks{0}; // the rail tracks as a number: one laid, moved or taken out changes it
 		bool operator==(treegenx_sieve_key const &) const = default;
 	};
 	// the trees of the data the first steps of the sieve kept (high enough, within the area, near enough to the tracks), and how many
@@ -91,7 +92,7 @@
 	void treegenx_survey_start(bool PlantAfter);
 	// where a tree stands, for the choice of its species
 	trees::context treegenx_context(glm::dvec2 const &At, float Height, float Track, float Road, float Water) const;
-	treegenx_sieve_key treegenx_key(double East0, double North0) const;
+	treegenx_sieve_key treegenx_key(double East0, double North0, std::uint64_t Tracks) const;
 	// the files of the data read through the first steps of the sieve; Track: the distance to the nearest rail track
 	treegenx_read treegenx_read_trees(treegenx_sieve_key const &Key, std::function<double(glm::dvec2 const &)> const &Track) const;
 	// Kept: given, the trees of the data read before, if read by the same key (else read now and kept in it) rather than the files read

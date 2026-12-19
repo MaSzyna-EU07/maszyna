@@ -43,6 +43,7 @@ http://mozilla.org/MPL/2.0/.
 #include <functional>
 #include <limits>
 #include <numbers>
+#include <ranges>
 #include <set>
 #include <sstream>
 #include <unordered_map>
@@ -379,6 +380,18 @@ void renderMixTable(Entries &entries, std::vector<std::string> const &ids, std::
 	}
 }
 
+// the points of the tracks as a number, the same whatever order they were gathered in
+std::uint64_t tracksPrint(track_points const &Points)
+{
+	std::uint64_t print{0};
+	for (auto const &bucket : Points.buckets | std::views::values)
+	{
+		for (auto const &point : bucket)
+			print += std::hash<double>{}(point.x) * 31U + std::hash<double>{}(point.z);
+	}
+	return print;
+}
+
 // whether the tree is dropped, counted in Count when it is
 bool countedIf(bool const Dropped, std::size_t &Count)
 {
@@ -406,10 +419,11 @@ std::size_t trimTo(Candidates &Result, std::size_t const Limit)
 
 } // namespace
 
-editor_mode::treegenx_sieve_key editor_mode::treegenx_key(double const East0, double const North0) const
+editor_mode::treegenx_sieve_key editor_mode::treegenx_key(double const East0, double const North0, std::uint64_t const Tracks) const
 {
 	auto const &settings{m_treegenx};
 	treegenx_sieve_key key{.scope = settings.scope, .radius = settings.radius, .lowest = settings.lowest, .farthest = settings.farthest, .east0 = East0, .north0 = North0};
+	key.tracks = Tracks;
 	if (settings.scope == 0)
 		key.centre = {Camera.Pos.x, Camera.Pos.z};
 	if (settings.scope == 2)
@@ -462,8 +476,9 @@ std::vector<editor_mode::treegenx_candidate> editor_mode::treegenx_candidates(st
 	// a tree far from every track or road is told apart at once, however far the reach
 	rails.prepare(farthest);
 	roads.prepare(road_reach);
-	// the trees kept serve only the area and the sieve they were read by: the camera moved or a setting changed, they're read anew
-	auto const key{treegenx_key(east0, north0)};
+	// the trees kept serve only the area, the sieve and the tracks they were read by: the camera moved, a setting changed or a track
+	// was laid, moved or taken out, they're read anew
+	auto const key{treegenx_key(east0, north0, tracksPrint(rails))};
 	auto const reuse{Kept != nullptr && Kept->has_value() && (*Kept)->key == key};
 	treegenx_read fresh;
 	if (false == reuse)
@@ -476,7 +491,11 @@ std::vector<editor_mode::treegenx_candidate> editor_mode::treegenx_candidates(st
 	auto const low{kept.low};
 	auto const outside{kept.outside};
 	auto const too_far{kept.tooFar};
-	auto data{reuse ? kept.trees : std::move(fresh.trees)};
+	std::vector<zielsko::tree> data;
+	if (reuse)
+		data = kept.trees;
+	else
+		data = std::move(fresh.trees);
 	m_treegenx_sieve.clear();
 	auto const read{data.size() + low + outside + too_far};
 	if (read == 0)
