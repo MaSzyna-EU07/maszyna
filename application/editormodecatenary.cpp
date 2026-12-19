@@ -2724,7 +2724,7 @@ bool catenary_editor::catenary_gantry_second(glm::dvec3 const &Point, glm::dvec3
 	double span{0.0};
 	// not the beams in the models of the semi-gantries 1901 (they have no model of their own)
 	for (auto const &[type, beam] : catalog->beams())
-		if (beam.single == single && false == beam.semi && std::abs(beam.span + offsets - distance) < best)
+		if (beam.single == single && false == beam.semi && (false == single || a == nullptr || a->fits_beam(type)) && std::abs(beam.span + offsets - distance) < best)
 		{
 			best = std::abs(beam.span + offsets - distance);
 			span = beam.span;

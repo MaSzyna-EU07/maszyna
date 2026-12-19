@@ -704,6 +704,7 @@ constexpr auto kMastKeys { std::to_array<item_key<gantry_mast>>( {
     { "below_beam", []( block_reader &Reader, gantry_mast &Mast, bool &Good ) { Reader.number( Mast.below_beam, Good ); } },
     { "semi", []( block_reader &Reader, gantry_mast &Mast, bool &Good ) { Reader.number( Mast.semi, Good ); } },
     { "semigantry", []( block_reader &, gantry_mast &Mast, bool & ) { Mast.semigantry = true; } },
+    { "beams", []( block_reader &Reader, gantry_mast &Mast, bool &Good ) { Reader.text( Mast.beams, Good ); } },
     { "sides", []( block_reader &Reader, gantry_mast &Mast, bool &Good ) { double sides { 1.0 }; Reader.number( sides, Good ); Mast.sides = ( sides > 1.5 ? 2 : 1 ); } },
     { "turn", []( block_reader &Reader, gantry_mast &Mast, bool &Good ) { Reader.number( Mast.turn, Good ); } },
     { "drop", []( block_reader &Reader, gantry_mast &Mast, bool &Good ) { Reader.text( Mast.drop, Good ); } },
@@ -3365,5 +3366,18 @@ bool solve_on_pole_once( cantilever_catalog const &Catalog, cantilever_scheme co
     return assembly.run( Messenger, Overrides, Points );
 }
 } // namespace
+
+bool gantry_mast::fits_beam( std::string_view const Beam ) const {
+    if( beams.empty() ) { return true; }
+    std::string_view rest { beams };
+    while( false == rest.empty() ) {
+        auto const comma { rest.find( ',' ) };
+        auto const prefix { rest.substr( 0, comma ) };
+        if( false == prefix.empty() && Beam.starts_with( prefix ) ) { return true; }
+        if( comma == std::string_view::npos ) { break; }
+        rest.remove_prefix( comma + 1 );
+    }
+    return false;
+}
 
 } // namespace catenary
