@@ -1113,12 +1113,12 @@ void scene_walk::Render(TAnimModel *Instance)
 			if( Angle.x != 0.0 ) ::glRotated( Angle.x, 1.f, 0.f, 0.f );
 			if( Angle.z != 0.0 ) ::glRotated( Angle.z, 0.f, 0.f, 1.f );
 			::glScalef( scale.x, scale.y, scale.z );
-			Render( Instance->pModel, Instance->Material(), distancesquared );
+			Render( Instance->pModel, Instance->Material(), static_cast<float>( distancesquared ) );
 			::glPopMatrix();
 		}
 		else {
 			// fast path for unscaled (the common case): existing behaviour
-			Render(Instance->pModel, Instance->Material(), distancesquared, Instance->location() - m_renderpass.pass_camera.position(), Instance->vAngle);
+			Render(Instance->pModel, Instance->Material(), static_cast<float>(distancesquared), Instance->location() - m_renderpass.pass_camera.position(), Instance->vAngle);
 		}
 	    // debug data
 	    ++m_renderpass.draw_stats.models;
@@ -2629,7 +2629,7 @@ void scene_walk::Render(TSubModel *Submodel)
 				    if (Submodel->screen_touch_list) {
                         // touch screen gradient
                         walk_program( walk_shader::pick_surface );
-                        model_ubs.param[0] = glm::vec4(1.0f - m_picksurfaceitems.size() / 255.0f, 0.0f, 0.0f, 1.0f);
+                        model_ubs.param[0] = glm::vec4(1.0f - static_cast<float>( m_picksurfaceitems.size() ) / 255.0f, 0.0f, 0.0f, 1.0f);
                         m_picksurfaceitems.emplace_back(Submodel);
                     }
                     else {
@@ -3263,11 +3263,11 @@ void scene_walk::Render_Alpha(TAnimModel *Instance)
 			if( Angle.x != 0.0 ) ::glRotated( Angle.x, 1.f, 0.f, 0.f );
 			if( Angle.z != 0.0 ) ::glRotated( Angle.z, 0.f, 0.f, 1.f );
 			::glScalef( scale.x, scale.y, scale.z );
-			Render_Alpha( Instance->pModel, Instance->Material(), distancesquared );
+			Render_Alpha( Instance->pModel, Instance->Material(), static_cast<float>( distancesquared ) );
 			::glPopMatrix();
 		}
 		else {
-			Render_Alpha(Instance->pModel, Instance->Material(), distancesquared, Instance->location() - m_renderpass.pass_camera.position(), Instance->vAngle);
+			Render_Alpha(Instance->pModel, Instance->Material(), static_cast<float>(distancesquared), Instance->location() - m_renderpass.pass_camera.position(), Instance->vAngle);
 		}
 	}
 }
@@ -3809,7 +3809,7 @@ void scene_walk::Render_Alpha(TSubModel *Submodel)
 			{
 				// only bother if the viewer is inside the visibility cone
 				// luminosity at night is at level of ~0.1, so the overall resulting transparency in clear conditions is ~0.5 at full 'brightness'
-				auto glarelevel{std::clamp(std::max<float>(0.6f - Global.fLuminance, // reduce the glare in bright daylight
+				auto glarelevel{std::clamp(std::max<float>(static_cast<float>(0.6f - Global.fLuminance), // reduce the glare in bright daylight
 					                                  Global.Overcast - 1.f), // ensure some glare in rainy/foggy conditions
 					                  0.f, 1.f)};
 				// view angle attenuation
@@ -3872,7 +3872,7 @@ void scene_walk::Render_Alpha(TSubModel *Submodel)
 					// material configuration:
 					// limit impact of dense fog on the lights
 					auto const lightrange { std::max<float>( 500, m_fogrange * 2 ) }; // arbitrary, visibility at least 500m
-					model_ubs.fog_density = 1.0 / lightrange;
+					model_ubs.fog_density = static_cast<float>( 1.0 / lightrange );
 
 					// main draw call
 					model_ubs.emission = 1.0f;

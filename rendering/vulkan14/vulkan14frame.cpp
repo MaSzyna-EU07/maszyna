@@ -1686,7 +1686,7 @@ void vulkan14_renderer::render_viewport(std::size_t const Index)
 	}
 	m_colorpass = m_renderpass;
 
-	scene_ubs.time = Timer::GetTime();
+	scene_ubs.time = static_cast<float>(Timer::GetTime());
 	// the wind swaying the trees of TreeGenX, the same in every pass of the frame (tree_sway.glsl), as
 	// opengl46_renderer::setup_tree_wind() sets it: the time of the simulation wrapped where the sway begins anew
 	scene_ubs.tree_wind = glm::vec4{Global.treegenx_wind ? glm::vec3{simulation::Environment.wind()} : glm::vec3{0.f},
@@ -1703,9 +1703,9 @@ void vulkan14_renderer::render_viewport(std::size_t const Index)
 		windGustLast = scene_ubs.wind_gust;
 	}
 	{
-		float percipitation_intensity = glm::saturate(Global.Overcast - 1.);
+		float percipitation_intensity = static_cast<float>(glm::saturate(Global.Overcast - 1.));
 		scene_ubs.rain_params.x = percipitation_intensity;
-		scene_ubs.rain_params.y = glm::mix(15., 1., percipitation_intensity);
+		scene_ubs.rain_params.y = static_cast<float>(glm::mix(15., 1., percipitation_intensity));
 		scene_ubs.rain_params.z = (Global.Weather == "snow:" ? 1.f : 0.f); // flakes on the glass in place of the drops
 		scene_ubs.rain_params.w = Global.AirTemperature; // how fast the flakes melt
 		{
@@ -2581,7 +2581,7 @@ void vulkan14_renderer::walk_editor_cursor()
 	auto const commands{m_commands};
 	glm::vec2 mousepos = Global.cursor_pos;
 	// cursor coordinates are flipped compared to opengl, whose rows the images keep
-	mousepos.y = Global.window_size.y - mousepos.y;
+	mousepos.y = static_cast<float>(Global.window_size.y) - mousepos.y;
 	glm::ivec2 const extent{static_cast<int>(targets.extent.width), static_cast<int>(targets.extent.height)};
 	auto bufferpos{glm::ivec2(mousepos * glm::vec2(extent) / glm::max(glm::vec2(Global.window_size), glm::vec2(1.f)))};
 	bufferpos = glm::clamp(bufferpos, glm::ivec2(0, 0), extent - 1);
@@ -2659,7 +2659,7 @@ void vulkan14_renderer::render_shadows(viewport_config &Viewport)
 		setup_matrices();
 		scene_ubs.projection = OpenGLMatrices.data(GL_PROJECTION);
 		auto const csmstagezfar{(csmstageboundaries[idx + 1]) + (m_shadowpass.size() - idx)};
-		scene_ubs.cascade_end[idx] = csmstagezfar * csmstagezfar;
+		scene_ubs.cascade_end[static_cast<glm::length_t>(idx)] = csmstagezfar * csmstagezfar;
 		if (walkers)
 		{
 			fork_walk([idx](vulkan14_renderer &Walker) { Walker.walk_cascade(idx); });
@@ -3036,7 +3036,7 @@ void vulkan14_renderer::render_environment(world_environment const *Environment)
 		glm::vec3 const extinction{0.10f, 0.17f, 0.30f};
 		walk_texture(0, m_moontexture);
 		glm::vec3 mooncolor(1.0f, 0.9490196f, 0.9058824f);
-		float visibility = std::max<float>(0.f, 1.0 - 0.5 * Global.fLuminance - 0.65 * std::max(0.f, glm::dot(sun.getDirection(), moon.getDirection()))) * overcastfactor;
+		float visibility = std::max<float>(0.f, static_cast<float>(1.0 - 0.5 * Global.fLuminance - 0.65 * std::max(0.f, glm::dot(sun.getDirection(), moon.getDirection())))) * overcastfactor;
 		if (mainview)
 		{
 			visibility = 1.4f * overcastfactor;
@@ -5145,7 +5145,7 @@ namespace
 glm::ivec2 pick_position()
 {
 	glm::vec2 mousepos = Global.cursor_pos;
-	mousepos.y = Global.window_size.y - mousepos.y;
+	mousepos.y = static_cast<float>(Global.window_size.y) - mousepos.y;
 	auto pickbufferpos{glm::ivec2(mousepos * glm::vec2(pick_buffer_size) / glm::max(glm::vec2(Global.window_size), glm::vec2(1.f)))};
 	return glm::clamp(pickbufferpos, glm::ivec2(0, 0), glm::ivec2(pick_buffer_size - 1, pick_buffer_size - 1));
 }

@@ -417,13 +417,13 @@ bool opengl46_renderer::Init(GLFWwindow *Window)
 	{
 		m_shadow_fb = std::make_unique<gl::framebuffer>();
 		m_shadow_tex = std::make_unique<opengl_texture>();
-		m_shadow_tex->alloc_rendertarget(Global.gfx_format_depth, GL_DEPTH_COMPONENT, m_shadowbuffersize, m_shadowbuffersize, m_shadowpass.size());
+		m_shadow_tex->alloc_rendertarget(Global.gfx_format_depth, GL_DEPTH_COMPONENT, m_shadowbuffersize, m_shadowbuffersize, static_cast<int>(m_shadowpass.size()));
 		// only the shadow sampler reads through the depth comparison; depth targets read as plain values must not have it
 		glTextureParameteri(m_shadow_tex->id, GL_TEXTURE_COMPARE_MODE, GL_COMPARE_REF_TO_TEXTURE);
 		// stand-in for the shadow map, for the shaders which are drawn without one: a shadow sampler with no depth texture
 		// to read from is undefined. the stand-in is cleared to the far end, so it shadows nothing
 		m_shadow_empty_tex = std::make_unique<opengl_texture>();
-		m_shadow_empty_tex->alloc_rendertarget(Global.gfx_format_depth, GL_DEPTH_COMPONENT, 1, 1, m_shadowpass.size());
+		m_shadow_empty_tex->alloc_rendertarget(Global.gfx_format_depth, GL_DEPTH_COMPONENT, 1, 1, static_cast<int>(m_shadowpass.size()));
 		glTextureParameteri(m_shadow_empty_tex->id, GL_TEXTURE_COMPARE_MODE, GL_COMPARE_REF_TO_TEXTURE);
 		float const farthest{0.f};
 		glClearTexImage(m_shadow_empty_tex->id, 0, GL_DEPTH_COMPONENT, GL_FLOAT, &farthest);
@@ -1142,14 +1142,14 @@ void opengl46_renderer::SwapBuffers()
         }
         shadowcascadestext += " m, texels";
         for( std::size_t cascade = 0; cascade < gl::MAX_CASCADES; ++cascade ) {
-            shadowcascadestext += " " + to_string( 100.f * fit.drawn[ cascade ] / m_shadowbuffersize, 1 );
+            shadowcascadestext += " " + to_string( 100.f * fit.drawn[ cascade ] / static_cast<float>( m_shadowbuffersize ), 1 );
         }
         shadowcascadestext += " cm";
         if( Global.gfx_shadow_sdsm ) {
             if( fit.fitted ) {
                 shadowcascadestext += " (whole slices";
                 for( std::size_t cascade = 0; cascade < gl::MAX_CASCADES; ++cascade ) {
-                    shadowcascadestext += " " + to_string( 100.f * fit.slice[ cascade ] / m_shadowbuffersize, 1 );
+                    shadowcascadestext += " " + to_string( 100.f * fit.slice[ cascade ] / static_cast<float>( m_shadowbuffersize ), 1 );
                 }
                 shadowcascadestext +=
                     "), fitted to pixels " + to_string( fit.depthmin, 2 ) + "-" + to_string( fit.depthmax, 1 ) + " m "
@@ -1484,7 +1484,7 @@ void opengl46_renderer::draw_debug_ui()
     	    {
     	        for (std::size_t cascade = 0; cascade < gl::MAX_CASCADES; ++cascade)
     	            ImGui::Text("cascade %d: to %.1f m, map %.1f m across (whole slice %.1f m), texel %.1f cm", static_cast<int>(cascade + 1), fit.splits[cascade + 1],
-    	                        fit.drawn[cascade], fit.slice[cascade], 100.f * fit.drawn[cascade] / m_shadowbuffersize);
+    	                        fit.drawn[cascade], fit.slice[cascade], 100.f * fit.drawn[cascade] / static_cast<float>( m_shadowbuffersize ));
     	    }
     	}
     	ImGui::End();
@@ -1687,11 +1687,11 @@ void opengl46_renderer::Render_pass(viewport_config &vp, rendermode const Mode)
 			}
 		};
 
-		scene_ubs.time = Timer::GetTime();
+		scene_ubs.time = static_cast<float>(Timer::GetTime());
 		{
-			float percipitation_intensity = glm::saturate(Global.Overcast - 1.);
+			float percipitation_intensity = static_cast<float>(glm::saturate(Global.Overcast - 1.));
 			scene_ubs.rain_params.x = percipitation_intensity; // % amount of droplets
-			scene_ubs.rain_params.y = glm::mix(15., 1., percipitation_intensity); // Regeneration time
+			scene_ubs.rain_params.y = static_cast<float>(glm::mix(15., 1., percipitation_intensity)); // Regeneration time
 			scene_ubs.rain_params.z = (Global.Weather == "snow:" ? 1.f : 0.f); // flakes on the glass in place of the drops
 			scene_ubs.rain_params.w = Global.AirTemperature; // how fast the flakes melt
 			{
@@ -2799,10 +2799,10 @@ void opengl46_renderer::setup_pass(viewport_config &Viewport, renderpass_config 
 		// get coordinates for a sample texel...
 		auto shadowmaptexel = glm::vec2{camera.projection() * glm::mat4{viewmatrix} * glm::vec4{0.f, 0.f, 0.f, 1.f}};
 		// ...convert result from clip space to texture coordinates, and calculate adjustment...
-		shadowmaptexel *= m_shadowbuffersize * 0.5f;
+		shadowmaptexel *= static_cast<float>(m_shadowbuffersize) * 0.5f;
 		auto shadowmapadjustment = glm::round(shadowmaptexel) - shadowmaptexel;
 		// ...transform coordinate change back to homogenous light space...
-		shadowmapadjustment /= m_shadowbuffersize * 0.5f;
+		shadowmapadjustment /= static_cast<float>(m_shadowbuffersize) * 0.5f;
 		// ... and bake the adjustment into the projection matrix
 		camera.projection() = glm::translate(glm::mat4{1.f}, glm::vec3{shadowmapadjustment, 0.f}) * camera.projection();
 
@@ -3192,7 +3192,7 @@ bool opengl46_renderer::Render(world_environment const *Environment)
 		Bind_Texture(0, m_moontexture);
     	glm::vec3 mooncolor(1.0f, 0.9490196f, 0.9058824f);
 		// fade the moon if it's near the sun in the sky, especially during the day
-		float visibility = std::max<float>(0.f, 1.0 - 0.5 * Global.fLuminance - 0.65 * std::max(0.f, glm::dot(Environment->m_sun.getDirection(), Environment->m_moon.getDirection()))) * overcastfactor;
+		float visibility = std::max<float>(0.f, static_cast<float>(1.0 - 0.5 * Global.fLuminance - 0.65 * std::max(0.f, glm::dot(Environment->m_sun.getDirection(), Environment->m_moon.getDirection())))) * overcastfactor;
 		if (mainview && (false == Global.gfx_skippipeline))
 		{
 			// in the image of the frame the moon is as bright as its surface in the sunlight: about the diffuse colour of the
@@ -3559,7 +3559,7 @@ void opengl46_renderer::Bind_Material( material_handle const Material, TSubModel
                 src = glm::vec4 { colors::RGBtoHSV( glm::vec3 { src } ).z };
             }
 			for (size_t j = 0; j < entry.size; j++)
-				model_ubs.param[entry.location][entry.offset + j] = src[j];
+				model_ubs.param[entry.location][static_cast<glm::length_t>(entry.offset + j)] = src[static_cast<glm::length_t>(j)];
 		}
         if( material.opacity ) {
             model_ubs.opacity = (
@@ -3658,7 +3658,7 @@ void opengl46_renderer::Bind_Material( material_handle const Material, TSubModel
 				if (opengl_texture::units[i] != tex.id)
 				{
 					opengl_texture::units[i] = tex.id;
-					lastdiff = i + 1;
+					lastdiff = static_cast<GLuint>(i + 1);
 				}
 			}
 			else
@@ -5834,7 +5834,7 @@ void opengl46_renderer::Render_particles()
 		return;
 	}
 	m_particlerenderer.update(m_renderpass.pass_camera);
-    m_renderpass.draw_stats.particles = m_particlerenderer.render();
+    m_renderpass.draw_stats.particles = static_cast<int>(m_particlerenderer.render());
 }
 
 opengl46_gpu_particles::view opengl46_renderer::Particles_View() const
@@ -6125,7 +6125,7 @@ void opengl46_renderer::Update_Pick_Control()
 		if (!m_control_pick_requests.empty())
 		{
             glm::vec2 mousepos = Global.cursor_pos;
-            mousepos.y = Global.window_size.y - mousepos.y; // cursor coordinates are flipped compared to opengl
+            mousepos.y = static_cast<float>(Global.window_size.y) - mousepos.y; // cursor coordinates are flipped compared to opengl
 
 			glm::ivec2 pickbufferpos;
             pickbufferpos = glm::ivec2(mousepos * glm::vec2(EU07_PICKBUFFERSIZE) / glm::vec2(Global.window_size));
@@ -6175,7 +6175,7 @@ void opengl46_renderer::Update_Pick_Node()
 		{
 			// determine point to examine
             glm::vec2 mousepos = Global.cursor_pos;
-            mousepos.y = Global.window_size.y - mousepos.y; // cursor coordinates are flipped compared to opengl
+            mousepos.y = static_cast<float>(Global.window_size.y) - mousepos.y; // cursor coordinates are flipped compared to opengl
 
             glm::ivec2 pickbufferpos;
             pickbufferpos = glm::ivec2(mousepos * glm::vec2(EU07_PICKBUFFERSIZE) / glm::vec2(Global.window_size));
@@ -6256,7 +6256,7 @@ glm::dvec3 opengl46_renderer::Update_Mouse_Position()
 
 		// ask for the depths around where the cursor is now
 		glm::vec2 mousepos = Global.cursor_pos;
-		mousepos.y = Global.window_size.y - mousepos.y; // cursor coordinates are flipped compared to opengl
+		mousepos.y = static_cast<float>(Global.window_size.y) - mousepos.y; // cursor coordinates are flipped compared to opengl
 		glm::ivec2 const extent{Global.gfx_framebuffer_width, Global.gfx_framebuffer_height};
 		auto bufferpos{glm::ivec2(mousepos * glm::vec2(extent) / glm::max(glm::vec2(Global.window_size), glm::vec2(1.f)))};
 		bufferpos = glm::clamp(bufferpos, glm::ivec2(0, 0), extent - 1);

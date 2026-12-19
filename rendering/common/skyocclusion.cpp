@@ -1363,7 +1363,7 @@ void sky_occlusion::filter(int const Slot)
 		for (int x = -margin; x < px + margin; ++x)
 		{
 			glm::ivec2 const world{tile.x * px + x, tile.y * px + z};
-			glm::ivec2 const worldtile{static_cast<int>(std::floor(static_cast<float>(world.x) / px)), static_cast<int>(std::floor(static_cast<float>(world.y) / px))};
+			glm::ivec2 const worldtile{static_cast<int>(std::floor(static_cast<float>(world.x) / static_cast<float>(px))), static_cast<int>(std::floor(static_cast<float>(world.y) / static_cast<float>(px)))};
 			auto const slot{slot_of(worldtile)};
 			auto const index{static_cast<std::size_t>(z + margin) * span + (x + margin)};
 			if (raster[slot] && (tiles[slot] == worldtile))
@@ -1455,7 +1455,7 @@ void sky_occlusion::occlude(int const Slot, tile_result &Result)
 		for (int x = -margin; x < px + margin; ++x)
 		{
 			glm::ivec2 const world{tile.x * px + x, tile.y * px + z};
-			glm::ivec2 const worldtile{static_cast<int>(std::floor(static_cast<float>(world.x) / px)), static_cast<int>(std::floor(static_cast<float>(world.y) / px))};
+			glm::ivec2 const worldtile{static_cast<int>(std::floor(static_cast<float>(world.x) / static_cast<float>(px))), static_cast<int>(std::floor(static_cast<float>(world.y) / static_cast<float>(px)))};
 			auto const slot{slot_of(worldtile)};
 			auto const index{static_cast<std::size_t>(z + margin) * span + (x + margin)};
 			if (raster[slot] && (tiles[slot] == worldtile))
