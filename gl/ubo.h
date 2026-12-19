@@ -171,7 +171,7 @@ namespace gl
         glm::vec4 env_params;
         // the water on the windscreens (mat_rain_windscreen): xyz the velocity of the air against the vehicle of the camera (the
         // share of the wind the particles of the rain drift with, less the velocity of the vehicle), world space, m/s; w the insects
-        // the vehicle met so far (mat_bugs_windscreen): seconds of driving at 100 km/h, none below 20 km/h, more the faster
+        // the glass of the driven cab met so far (bugs_front.w or bugs_middle.w, see them)
         glm::vec4 rain_wind;
         // the ambient occlusion in the light of the surfaces (gfx.postfx.ao.lighting), set only for the colour pass of the main view,
         // zero elsewhere: x 1 when SCENE_AO_TEX holds the occlusion of the depth in SCENE_DEPTH_TEX, y the power it's raised to
@@ -230,7 +230,7 @@ namespace gl
         glm::vec4 snow_params;
         // x, y, z: how much full snow takes of the gloss, the metal and the reflection; w: size of the regions of one wind, m
         glm::vec4 snow_params2;
-        // the insects the vehicle had met (rain_wind.w) when the blades were at the ends of their sweep, as wiper_timer_out and
+        // the insects the glass of the driven cab had met (rain_wind.w) when the blades were at the ends of their sweep, as wiper_timer_out and
         // wiper_timer_return (mat_bugs_windscreen: what hit the glass since a blade went over it); -1 not known
         glm::vec4 wiper_bugs_out;
         glm::vec4 wiper_bugs_return;
@@ -275,9 +275,16 @@ namespace gl
         glm::vec4 wind_gust{-1.f};
         // x: 1 when the grass and the plants of the scenery are in shades by their place (gfx.grass.light, plant_shade.glsl)
         glm::vec4 vegetation{0.f};
+        // the insects the glasses of the vehicle of the wipers meet (mat_bugs_windscreen), counted in seconds of driving at 100 km/h,
+        // none below 20 km/h, more the faster: those at its front end only while it goes forward, those at its rear end only while it
+        // goes back, so the glass behind gets none and keeps what it had. xyz of bugs_front the front of the vehicle (VectorFront()),
+        // of bugs_middle its middle, world space; w the insects of the glasses at the front end, at the rear end. A glass takes them
+        // as much as it faces along the vehicle (none on the side windows). All zero with no vehicle
+        glm::vec4 bugs_front{0.f};
+        glm::vec4 bugs_middle{0.f};
     };
 
-    static_assert(sizeof(scene_ubs) == 1408 + 16 * WIPER_PASS_BUCKETS + 80 * MAX_HEADLIGHT_SHADOWS + 96 * MAX_CAB_PROBE_LAMPS, "bad size of ubs");
+    static_assert(sizeof(scene_ubs) == 1440 + 16 * WIPER_PASS_BUCKETS + 80 * MAX_HEADLIGHT_SHADOWS + 96 * MAX_CAB_PROBE_LAMPS, "bad size of ubs");
 
     // the bucket of scene_ubs::wiper_rain_pass a place of a blade (dWiperPos, 0 .. 1) falls in
     inline std::size_t wiper_pass_bucket(double const Position)
@@ -359,6 +366,27 @@ namespace gl
             wiper_pass_mark(Scene, wiper, 0.0, 1.0, -1.f);
             Last[blade] = -1.0;
         }
+    }
+
+    // the insects the glasses at the two ends of a vehicle meet in Step seconds at Speed (m/s along the vehicle, signed: forward
+    // towards its front): none below 20 km/h, above it the more the faster, counted in seconds of driving at 100 km/h. Only the end
+    // the vehicle goes towards meets them, so the glass behind keeps what it had. Bugs: [0] the front end, [1] the rear end
+    inline void meet_insects(std::array<double, 2> &Bugs, double const Speed, double const Step)
+    {
+        auto &end{(Speed < 0.0) ? Bugs[1] : Bugs[0]};
+        end += Step * std::max(std::abs(Speed) * 3.6 - 20.0, 0.0) / 80.0;
+    }
+
+    // the insects of the glasses of a vehicle for the glasses (scene_ubs::bugs_front, bugs_middle): Front and Middle the front and
+    // the middle of the vehicle in the world (zero for no vehicle), Rear when it's driven from its rear cab. rain_wind.w and the
+    // blades take the insects of the end of the driven cab: gives them back
+    inline float glass_insects(scene_ubs &Scene, std::array<double, 2> const &Bugs, glm::dvec3 const &Front, glm::dvec3 const &Middle, bool const Rear)
+    {
+        Scene.bugs_front = glm::vec4{glm::vec3{Front}, static_cast<float>(Bugs[0])};
+        Scene.bugs_middle = glm::vec4{glm::vec3{Middle}, static_cast<float>(Bugs[1])};
+        auto const driven{static_cast<float>(Rear ? Bugs[1] : Bugs[0])};
+        Scene.rain_wind.w = driven;
+        return driven;
     }
 
     // the gusts of a frame for the scene block (scene_ubs::wind_gust): on with gfx.wind.gusts; scroll how far the wind has carried

@@ -609,6 +609,12 @@ existing data.
   scenery. Notices: players, without changing anything; the log has the first flock of a scenery (`Ravens put at ...`).
   Needs: the model `models/animals/kruk_lot` with its `.mat` and VAT textures (in the SVN); without it there are no
   ravens, with one line in the log.
+- **The insects on the glasses go by the end of the vehicle and the way the glass faces** (fix of issue #938). The glasses
+  with `bugs_windscreen` at the front end of the vehicle meet insects only while it goes forward, those at the rear end only
+  while it goes back; what a glass has stays on it when the direction changes. A glass takes them as much as it faces
+  along the vehicle: the windscreens as before, the side windows next to none (before they got as many as the
+  windscreens, and the windscreen of the rear cab got new ones while the train went back). The blades wipe the glasses at
+  the end of the driven cab. Notices: players, on the side windows and the rear cab. Needs: nothing.
 
 ## Editor
 
