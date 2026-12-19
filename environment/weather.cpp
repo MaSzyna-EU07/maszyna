@@ -1102,7 +1102,7 @@ void write_metar_precipitation(std::ostringstream &Report, weather_conditions co
 	if (Conditions.precipitation != precipitation_type::automatic)
 		rain = (Conditions.precipitation == precipitation_type::rain);
 	std::optional<float> wetbulb;
-	if (Conditions.dew_point)
+	if (Conditions.dew_point.has_value())
 		wetbulb = psychrometry::wet_bulb(Global.AirTemperature, psychrometry::relative_humidity(Global.AirTemperature, *Conditions.dew_point));
 	Report << metar_falling(psychrometry::falling_kind(Global.AirTemperature, wetbulb, rain));
 }
@@ -1151,11 +1151,11 @@ void write_metar_clouds(std::ostringstream &Report, weather_conditions const &Co
 // the temperature and the dew point
 void write_metar_temperature(std::ostringstream &Report, weather_conditions const &Conditions)
 {
-	if (!Conditions.temperature)
+	if (!Conditions.temperature.has_value())
 		return;
 	auto const temperature{static_cast<int>(std::round(*Conditions.temperature))};
 	Report << ' ' << (temperature < 0 ? "M" : "") << std::setw(2) << std::abs(temperature) << '/';
-	if (Conditions.dew_point)
+	if (Conditions.dew_point.has_value())
 	{
 		auto const dewpoint{static_cast<int>(std::round(std::min(*Conditions.dew_point, *Conditions.temperature)))};
 		Report << (dewpoint < 0 ? "M" : "") << std::setw(2) << std::abs(dewpoint);
@@ -1416,7 +1416,7 @@ namespace
 // a value on its way From to To, the share T of it
 float blend(float const From, float const To, float const T)
 {
-	return From + (To - From) * T;
+	return (To - From) * T + From;
 }
 
 // what falls: nothing where the precipitation is off
@@ -1449,9 +1449,9 @@ void mix_wind(weather_conditions &Mixed, weather_conditions const &From, weather
 // the air of a change in progress: from what it was when the change began
 void mix_air(weather_conditions &Mixed, weather_conditions const &From, weather_conditions const &Target, float const T)
 {
-	if (Target.dew_point)
+	if (Target.dew_point.has_value())
 		Mixed.dew_point = blend(From.dew_point.value_or(*Target.dew_point), *Target.dew_point, T);
-	if (Target.temperature_min && Target.temperature_max)
+	if (Target.temperature_min.has_value() && Target.temperature_max.has_value())
 	{
 		Mixed.temperature_min = blend(From.temperature_min.value_or(From.temperature.value_or(*Target.temperature_min)), *Target.temperature_min, T);
 		Mixed.temperature_max = blend(From.temperature_max.value_or(From.temperature.value_or(*Target.temperature_max)), *Target.temperature_max, T);
