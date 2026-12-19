@@ -81,8 +81,18 @@ class render_task
 
   public:
 	// constructors
-	render_task(PyObject *Renderer, std::shared_ptr<dictionary_source> Input, std::shared_ptr<python_rt> Target) : m_renderer(Renderer), m_input(Input), m_target(Target) {}
+	render_task(std::string_view Renderer, std::shared_ptr<dictionary_source> Input, std::shared_ptr<python_rt> Target) : m_renderername(Renderer), m_input(Input), m_target(Target) {}
 	// methods
+	auto renderer_name() const -> std::string const &
+	{
+		return m_renderername;
+	}
+	// the renderer of the task, found by the worker before run(). returns: whether there is one
+	auto use_renderer(PyObject *Renderer) -> bool
+	{
+		m_renderer = Renderer;
+		return m_renderer != nullptr;
+	}
 	void run();
 	// uploads the image on the drawing thread
 	void upload() const;
@@ -99,6 +109,7 @@ class render_task
 
   private:
 	// members
+	std::string m_renderername;
 	PyObject *m_renderer{nullptr};
 	std::shared_ptr<dictionary_source> m_input{nullptr};
 	std::shared_ptr<python_rt> m_target{nullptr};
@@ -143,6 +154,7 @@ class python_taskqueue
 	using rendertask_sequence = threading::lockable<std::deque<std::shared_ptr<render_task>>>;
 	using uploadtask_sequence = threading::lockable<std::deque<std::shared_ptr<render_task>>>;
 	// methods
+	// the renderer of that name, loaded the first time it's asked for. called by a worker, which holds the gil
 	auto fetch_renderer(std::string const &Renderer) -> PyObject *;
 	// runs the script of a screen in globals of its own, which start as a copy of those of abstractscreenrenderer. returns
 	// them (a new reference), nullptr on failure
@@ -164,7 +176,7 @@ class python_taskqueue
 	worker_array m_workers;
 	threading::condition_variable m_condition; // wakes up the workers
 	std::atomic<bool> m_exit{false}; // signals the workers to quit
-	std::unordered_map<std::string, PyObject *> m_renderers; // cache of python classes
+	std::unordered_map<std::string, PyObject *> m_renderers; // cache of python classes, used by the workers with the gil
 	rendertask_sequence m_tasks;
 	uploadtask_sequence m_uploadtasks;
 	bool m_initialized{false};

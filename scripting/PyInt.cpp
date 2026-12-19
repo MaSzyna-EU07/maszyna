@@ -573,13 +573,9 @@ auto python_taskqueue::insert(task_request const &Task) -> bool
 		return false;
 	}
 
-	auto *renderer{fetch_renderer(Task.renderer)};
-	if (renderer == nullptr)
-	{
-		return false;
-	}
-
-	auto newtask = std::make_shared<render_task>(renderer, Task.input, Task.target);
+	// the renderer is found by the worker (fetch_renderer()): the script of one asked for the first time runs with the gil, which
+	// the drawing thread would wait for as long as the worker renders
+	auto newtask = std::make_shared<render_task>(Task.renderer, Task.input, Task.target);
 	bool newtaskinserted{false};
 	// acquire a lock on the task queue and add the new task
 	{
@@ -695,7 +691,6 @@ auto python_taskqueue::fetch_renderer(std::string const &Renderer) -> PyObject *
 	PyObject *rendererarguments{nullptr};
 	PyObject *renderername{nullptr};
 	PyObject *screenglobals{nullptr};
-	acquire_lock();
 	{
 		if (m_main == nullptr)
 		{
@@ -747,7 +742,6 @@ auto python_taskqueue::fetch_renderer(std::string const &Renderer) -> PyObject *
 			Py_DECREF(rendererarguments);
 		}
 	}
-	release_lock();
 	// cache the failures as well so we don't try again on subsequent requests
 	m_renderers.try_emplace(Renderer, renderer);
 	return renderer;
@@ -788,6 +782,8 @@ void python_taskqueue::run(GLFWwindow *Context, rendertask_sequence &Tasks, uplo
 			{
 				// swap in my thread state
 				PyEval_RestoreThread(threadstate);
+				// without a renderer (its script failed) the task is dropped
+				if (task->use_renderer(fetch_renderer(task->renderer_name())))
 				{
 					// execute python code
 					task->run();
