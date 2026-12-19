@@ -881,7 +881,7 @@ std::vector<tile_case> tile_cases()
 	};
 	auto const [x0, y0] = corner(5, 0, 0);
 	auto const odd = [&](int const Dx, int const Dy, std::vector<std::uint8_t> const &Data) { return std::pair{std::pair{x0 + Dx, y0 + Dy}, Data}; };
-	std::string const line{"zoom=5 url=http://tiles.invalid/{z}/{x}/{y}.png"};
+	std::string const line{"zoom=5 url=https://tiles.invalid/{z}/{x}/{y}.png"};
 	list.push_back({"all tiles", line, tiles_of("case", 5, 4)});
 	list.push_back({"a tile empty", line, tiles_of("case", 5, 4, {odd(-1, -1, {})})});
 	list.push_back({"every tile empty", line, tiles_of("case", 5, 4, {odd(-1, -1, {}), odd(0, -1, {}), odd(-1, 0, {}), odd(0, 0, {})})});
@@ -899,18 +899,18 @@ std::vector<tile_case> tile_cases()
 	}
 	// the grid over more tiles than are asked for at once
 	{
-		tile_case big{"a grid over more tiles than are asked for at once", "encoding=terrarium zoom=20 url=http://tiles.invalid/{z}/{x}/{y}.png", {}, true};
+		tile_case big{"a grid over more tiles than are asked for at once", "encoding=terrarium zoom=20 url=https://tiles.invalid/{z}/{x}/{y}.png", {}, true};
 		big.zoom = 5;
 		big.pixel = 100.0;
 		big.window = {18};
 		list.push_back(big);
 	}
 	// terrain tiles
-	list.push_back({"terrarium", "encoding=terrarium zoom=5 url=http://tiles.invalid/{z}/{x}/{y}.png", tiles_of("case", 5, 4), true});
-	list.push_back({"terrarium, a tile empty", "encoding=terrarium zoom=5 url=http://tiles.invalid/{z}/{x}/{y}.png", tiles_of("case", 5, 4, {odd(-1, -1, {})}), true});
-	list.push_back({"terrain tiles not terrarium", "zoom=5 url=http://tiles.invalid/{z}/{x}/{y}.png", tiles_of("case", 5, 4), true});
-	list.push_back({"terrarium, a tile of another size", "encoding=terrarium zoom=5 url=http://tiles.invalid/{z}/{x}/{y}.png", tiles_of("case", 5, 4, {odd(0, 0, png(8, 2))}), true});
-	list.push_back({"terrarium, a tile spoiled", "encoding=terrarium zoom=5 url=http://tiles.invalid/{z}/{x}/{y}.png", tiles_of("case", 5, 4, {odd(0, 0, garbage)}), true});
+	list.push_back({"terrarium", "encoding=terrarium zoom=5 url=https://tiles.invalid/{z}/{x}/{y}.png", tiles_of("case", 5, 4), true});
+	list.push_back({"terrarium, a tile empty", "encoding=terrarium zoom=5 url=https://tiles.invalid/{z}/{x}/{y}.png", tiles_of("case", 5, 4, {odd(-1, -1, {})}), true});
+	list.push_back({"terrain tiles not terrarium", "zoom=5 url=https://tiles.invalid/{z}/{x}/{y}.png", tiles_of("case", 5, 4), true});
+	list.push_back({"terrarium, a tile of another size", "encoding=terrarium zoom=5 url=https://tiles.invalid/{z}/{x}/{y}.png", tiles_of("case", 5, 4, {odd(0, 0, png(8, 2))}), true});
+	list.push_back({"terrarium, a tile spoiled", "encoding=terrarium zoom=5 url=https://tiles.invalid/{z}/{x}/{y}.png", tiles_of("case", 5, 4, {odd(0, 0, garbage)}), true});
 	return list;
 }
 
