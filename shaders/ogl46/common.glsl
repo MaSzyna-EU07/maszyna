@@ -433,9 +433,12 @@ layout(std140, binding = SCENE_UBO_BINDING) uniform scene_ubo
     vec4 wind_gust;
     // the grass and the plants of the scenery in shades by their place, see gl::scene_ubs and plant_shade.glsl
     vec4 vegetation;
-    // the insects of the glasses at the front and the rear end of the vehicle of the wipers (mat_bugs_windscreen), see gl::scene_ubs
-    vec4 bugs_front;
-    vec4 bugs_middle;
+    // the insects of the glasses ahead of the camera and behind it along the vehicle of the wipers (mat_bugs_windscreen), see
+    // gl::scene_ubs
+    vec4 bugs_axis;
+    vec4 bugs_ends;
+    vec4 wiper_bugs_out_rear;
+    vec4 wiper_bugs_return_rear;
 };
 
 #ifdef STAGE_VERTEX

@@ -1713,35 +1713,17 @@ void opengl46_renderer::Render_pass(viewport_config &vp, rendermode const Mode)
 			if (owner != m_wipervehicle)
 			{
 				m_wipervehicle = owner;
-				scene_ubs.wiper_timer_out = glm::vec4{-1000.};
-				scene_ubs.wiper_timer_return = glm::vec4{-1000.};
-				scene_ubs.wiper_bugs_out = glm::vec4{-1.};
-				scene_ubs.wiper_bugs_return = glm::vec4{-1.};
-				for (auto &pass : scene_ubs.wiper_rain_pass)
-					pass = glm::vec4{-1.f};
-				m_wiperlastpos.fill(-1.0);
-				m_glassbugs.fill(0.0);
+				m_glassinsects.Forget(scene_ubs);
 			}
-			// the insects the glasses meet (mat_bugs_windscreen, gl::meet_insects()): at the end of the vehicle it goes towards. none in
-			// winter, and the rain or the snow washes them off: once it stops (and out of winter) the glass gets them anew from none, and
-			// what the blades left of them before is forgotten
+			// the insects the glasses meet (gfx::GlassInsects): at the end of the vehicle it goes towards. none in winter, and the rain or
+			// the snow washes them off: once it stops (and out of winter) the glass gets them anew from none, and what the blades left of
+			// them before is forgotten
 			// the glass meets the insects and the rain once a frame, not once a view (the views of a frame have its time)
 			auto const glassstep{(scene_ubs.time != m_glasssteptime) ? Timer::GetDeltaTime() : 0.0};
 			m_glasssteptime = scene_ubs.time;
-			if (auto const insects{(Global.Season != "winter:") && (Global.Weather != "rain:") && (Global.Weather != "snow:")}; false == insects)
-			{
-				if (std::max(m_glassbugs[0], m_glassbugs[1]) > 0.0)
-				{
-					scene_ubs.wiper_bugs_out = glm::vec4{-1.};
-					scene_ubs.wiper_bugs_return = glm::vec4{-1.};
-				}
-				m_glassbugs.fill(0.0);
-			}
-			else if (owner != nullptr)
-				gl::meet_insects(m_glassbugs, owner->Speed(), glassstep);
-			auto const front{(owner != nullptr) ? owner->VectorFront() : glm::dvec3{0.0}};
-			auto const middle{(owner != nullptr) ? owner->GetPosition() : glm::dvec3{0.0}};
-			auto const drivenbugs{gl::glass_insects(scene_ubs, m_glassbugs, front, middle, (owner != nullptr) && (owner->ActiveCab() < 0))};
+			auto const insects{(Global.Season != "winter:") && (Global.Weather != "rain:") && (Global.Weather != "snow:")};
+			m_glassinsects.Meet(scene_ubs, insects, (owner != nullptr) ? owner->Speed() : 0.0, glassstep);
+			m_glassinsects.Publish(scene_ubs, (owner != nullptr) ? owner->VectorFront() : glm::dvec3{0.0});
 			// the rain the glass meets (mat_rain_windscreen): counted in seconds of the heaviest rain standing still, more at speed (the
 			// glass runs into it). the glass fills with it up to as many drops as it gets (a lighter rain only fills it more slowly) while
 			// it rains, and is clear at once when it doesn't (the rain stopped, or the glass holds snow)
@@ -1762,7 +1744,7 @@ void opengl46_renderer::Render_pass(viewport_config &vp, rendermode const Mode)
 			if (owner != nullptr)
 			{
 				// the blades for the glasses: the rain where they went, their places, the moments they left their ends
-				gl::wiper_blades(scene_ubs, m_wiperlastpos, owner->dWiperPos, owner->wiperDirection, owner->ActiveCab() < 0, static_cast<float>(m_wiperrain), drivenbugs);
+				m_glassinsects.Blades(scene_ubs, owner->dWiperPos, owner->wiperDirection, gfx::GlassInsects::Cab(owner->ActiveCab(), owner->OccupiedCab()), static_cast<float>(m_wiperrain));
 			}
 			else
 			{

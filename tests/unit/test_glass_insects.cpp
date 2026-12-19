@@ -2,12 +2,15 @@
 #include "doctest.h"
 
 #include <array>
+#include <vector>
 
 #include "gl/ubo.h"
+#include "rendering/common/glassinsects.h"
 
-// the insects on the glasses of a vehicle (gl::meet_insects, gl::glass_insects, mat_bugs_windscreen). One count for the whole
+// the insects on the glasses of a vehicle (gl::meet_insects, gfx::GlassInsects, mat_bugs_windscreen). One count for the whole
 // vehicle, from the speed without its sign, gave the windscreen of the rear cab new insects while the vehicle went back, and the
-// side windows as many as the windscreens (#938). Each end now counts its own, only while the vehicle goes towards it
+// side windows as many as the windscreens (#938). Each end now counts its own, only while the vehicle goes towards it, and each
+// cab keeps the memory of its own blades
 
 namespace {
 
@@ -16,6 +19,22 @@ void drive(std::array<double, 2> &Bugs, double const Speed, double const Seconds
 {
 	for (auto step{0}; step < static_cast<int>(Seconds * 10.0 + 0.5); ++step)
 		gl::meet_insects(Bugs, Speed, 0.1);
+}
+
+// the same with the glasses of a vehicle
+void drive(gfx::GlassInsects &Glasses, gl::scene_ubs &Scene, double const Speed, double const Seconds)
+{
+	for (auto step{0}; step < static_cast<int>(Seconds * 10.0 + 0.5); ++step)
+		Glasses.Meet(Scene, true, Speed, 0.1);
+}
+
+// a frame of one blade of a vehicle seen from Cab at the clock Time, at Position (dWiperPos)
+void blade(gfx::GlassInsects &Glasses, gl::scene_ubs &Scene, int const Cab, float const Time, double const Position)
+{
+	Scene.time = Time;
+	std::vector const positions{Position};
+	std::vector<bool> const directions{false};
+	Glasses.Blades(Scene, positions, directions, Cab, 0.f);
 }
 
 } // namespace
@@ -42,24 +61,79 @@ TEST_CASE("glass insects: none below 20 km/h, either way")
 	CHECK(bugs[0] == doctest::Approx(40.0));
 }
 
-TEST_CASE("glass insects: the glasses and the blades take the count of the end of the driven cab")
+TEST_CASE("glass insects: the glasses get both ends and the front of the vehicle, the others the whole vehicle")
 {
 	gl::scene_ubs scene{};
-	std::array<double, 2> const bugs{12.0, 3.0};
-	glm::dvec3 const front{0.0, 0.0, 1.0};
-	glm::dvec3 const middle{100.0, 2.0, -50.0};
-	CHECK(gl::glass_insects(scene, bugs, front, middle, false) == doctest::Approx(12.f));
-	CHECK(scene.rain_wind.w == doctest::Approx(12.f));
-	CHECK(scene.bugs_front == glm::vec4{0.f, 0.f, 1.f, 12.f});
-	CHECK(scene.bugs_middle == glm::vec4{100.f, 2.f, -50.f, 3.f});
-	CHECK(gl::glass_insects(scene, bugs, front, middle, true) == doctest::Approx(3.f));
-	CHECK(scene.rain_wind.w == doctest::Approx(3.f));
+	gfx::GlassInsects glasses;
+	glasses.Forget(scene);
+	drive(glasses, scene, 100.0 / 3.6, 12.0);
+	drive(glasses, scene, -100.0 / 3.6, 3.0);
+	glasses.Publish(scene, glm::dvec3{0.0, 0.0, 1.0});
+	CHECK(scene.bugs_axis == glm::vec4{0.f, 0.f, 1.f, 0.f});
+	CHECK(scene.bugs_ends.x == doctest::Approx(12.f));
+	CHECK(scene.bugs_ends.y == doctest::Approx(3.f));
+	CHECK(scene.rain_wind.w == doctest::Approx(15.f)); // as the one count before
+	glasses.Publish(scene, glm::dvec3{0.0});
+	CHECK(scene.bugs_axis == glm::vec4{0.f}); // no vehicle: the glasses take rain_wind.w
 }
 
-TEST_CASE("glass insects: no vehicle leaves the front zero, so the glasses take rain_wind.w")
+TEST_CASE("glass insects: the cab is the driven one, else the one the crew is in")
+{
+	CHECK(gfx::GlassInsects::Cab(1, -1) == 1);
+	CHECK(gfx::GlassInsects::Cab(-1, 1) == -1);
+	CHECK(gfx::GlassInsects::Cab(0, -1) == -1); // in the rear cab, not activated
+	CHECK(gfx::GlassInsects::Cab(0, 0) == 0);
+}
+
+TEST_CASE("glass insects: the blades keep the insects of both ends at their moments")
 {
 	gl::scene_ubs scene{};
-	std::array<double, 2> const bugs{};
-	CHECK(gl::glass_insects(scene, bugs, glm::dvec3{0.0}, glm::dvec3{0.0}, false) == 0.f);
-	CHECK(scene.bugs_front == glm::vec4{0.f});
+	gfx::GlassInsects glasses;
+	glasses.Forget(scene);
+	drive(glasses, scene, 100.0 / 3.6, 12.0);
+	drive(glasses, scene, -100.0 / 3.6, 3.0);
+	blade(glasses, scene, 1, 5.f, 0.0); // leaves the park
+	CHECK(scene.wiper_timer_out[0] == doctest::Approx(5.f));
+	CHECK(scene.wiper_bugs_out[0] == doctest::Approx(12.f));
+	CHECK(scene.wiper_bugs_out_rear[0] == doctest::Approx(3.f));
+}
+
+TEST_CASE("glass insects: each cab keeps the memory of its own blades")
+{
+	gl::scene_ubs scene{};
+	gfx::GlassInsects glasses;
+	glasses.Forget(scene);
+	drive(glasses, scene, 100.0 / 3.6, 10.0);
+	blade(glasses, scene, 1, 5.f, 0.0); // the blade of the front cab wipes
+	blade(glasses, scene, 1, 6.f, 0.5); // leaving the park in this frame
+	CHECK(scene.wiper_timer_out[0] == doctest::Approx(6.f));
+
+	blade(glasses, scene, -1, 7.f, 0.5); // to the rear cab: its blades never went, nothing known of them
+	CHECK(scene.wiper_timer_out[0] == doctest::Approx(-1000.f));
+	CHECK(scene.wiper_bugs_out[0] == doctest::Approx(-1.f));
+	blade(glasses, scene, -1, 8.f, 0.0); // they wipe there
+	CHECK(scene.wiper_timer_out[0] == doctest::Approx(8.f));
+
+	blade(glasses, scene, 1, 9.f, 0.5); // back in the front cab: its glass as its blades left it
+	CHECK(scene.wiper_timer_out[0] == doctest::Approx(6.f));
+	CHECK(scene.wiper_bugs_out[0] == doctest::Approx(10.f));
+	blade(glasses, scene, -1, 10.f, 0.0);
+	CHECK(scene.wiper_timer_out[0] == doctest::Approx(8.f));
+}
+
+TEST_CASE("glass insects: the rain or the winter washes them off, and what the blades of both cabs knew of them")
+{
+	gl::scene_ubs scene{};
+	gfx::GlassInsects glasses;
+	glasses.Forget(scene);
+	drive(glasses, scene, 100.0 / 3.6, 10.0);
+	blade(glasses, scene, -1, 5.f, 0.0);
+	blade(glasses, scene, 1, 6.f, 0.0);
+	glasses.Meet(scene, false, 100.0 / 3.6, 0.1);
+	CHECK(glasses.Bugs()[0] == 0.0);
+	CHECK(scene.wiper_bugs_out[0] == doctest::Approx(-1.f));
+	CHECK(scene.wiper_timer_out[0] == doctest::Approx(6.f)); // the moments stay, for the rain
+	blade(glasses, scene, -1, 7.f, 0.0);
+	CHECK(scene.wiper_bugs_out[0] == doctest::Approx(-1.f));
+	CHECK(scene.wiper_bugs_out_rear[0] == doctest::Approx(-1.f));
 }

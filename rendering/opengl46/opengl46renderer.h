@@ -51,6 +51,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/opengl46/opengl46hiz.h"
 #include "rendering/opengl46/opengl46timbers.h"
 #include "rendering/opengl46/opengl46shadowfit.h"
+#include "rendering/common/glassinsects.h"
 #include "rendering/common/scenewalk.h"
 #include "rendering/common/temporalaa.h"
 #include "rendering/common/freecameramotion.h"
@@ -924,11 +925,8 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	gl::scene_ubs scene_ubs{};
 	// the vehicle whose wipers the timers of the blades in scene_ubs (wiper_timer_out / wiper_timer_return) follow
 	TDynamicObject const *m_wipervehicle{nullptr};
-	// the insects that vehicle met so far: seconds of driving at 100 km/h (scene_ubs.rain_wind.w)
-	std::array<double, 2> m_glassbugs{}; // the insects the glasses at the front and at the rear end met (gl::meet_insects())
-	// the place of each blade (dWiperPos) the last frame, -1 not known: the places it went over since get the rain fallen
-	// (gl::wiper_pass_mark)
-	std::array<double, 4> m_wiperlastpos{-1.0, -1.0, -1.0, -1.0};
+	// the insects the glasses of that vehicle met and the memory of the blades of each of its cabs
+	gfx::GlassInsects m_glassinsects;
 	// the rain the glass met so far and how wet it is (scene_ubs::rain_state)
 	double m_wiperrain{0.0};
 	double m_glasswet{0.0};
