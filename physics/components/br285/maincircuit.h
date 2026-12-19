@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <memory>
 #include <span>
@@ -33,20 +34,22 @@ namespace physics::br285
 class MainCircuit final : public DieselElectricMainCircuit
 {
   public:
-	// what TraxxDrive: gives besides the definitions of the parts
+	// what TraxxDrive: gives besides the definitions of the parts, the numbers those of the file alone: 0, the key isn't
+	// there, and without an efficiency the circuit is left undefined
 	struct Config
 	{
-		double converterEfficiency{0.985}; // EtaConv, of a traction converter
-		double motorEfficiency{0.94}; // EtaMotor, of a traction motor
+		double converterEfficiency{0.0}; // EtaConv, of a traction converter, over 0 to 1
+		double motorEfficiency{0.0}; // EtaMotor, of a traction motor, over 0 to 1
 		// what the auxiliaries take from the DC link [W]: AuxPower all the time, ConverterPower the pumps and the fans of
 		// the converters, and the fans of the traction motors, MotorFanHigh with the force over MotorFanForce [N], else
 		// MotorFanLow
-		double auxiliaryPower{12.0e3};
-		double converterPower{4.0e3};
-		double motorFanHigh{14.0e3};
-		double motorFanLow{2.2e3};
-		double motorFanForce{120.0e3};
+		double auxiliaryPower{0.0};
+		double converterPower{0.0};
+		double motorFanHigh{0.0};
+		double motorFanLow{0.0};
+		double motorFanForce{0.0};
 	};
+	Config config; // written only by the reader of the .fiz
 
 	// the line of the .fiz begins a section of its own, which makes a vehicle's circuit this one
 	static bool Decides(std::string_view line);
@@ -80,6 +83,8 @@ class MainCircuit final : public DieselElectricMainCircuit
 	bool IsOvercurrentTripped() const override { return false; }
 
 	bool TakesEffort() const override { return true; }
+	// the revolutions of the first row of TraxxLoadLine: at least; without a row there are no idling revolutions and
+	// the engine isn't run
 	double TargetRevolutions() const override;
 	double IdleRevolutions() const override { return controller.config.loadLine.Idle(); }
 	double RatedRevolutions() const override { return controller.config.loadLine.Rated(); }
@@ -92,7 +97,6 @@ class MainCircuit final : public DieselElectricMainCircuit
 	// the parts
 	TractionController const &Controller() const { return controller; }
 	DcLink const &Link() const { return link; }
-	Config const &Settings() const { return config; }
 	// what the auxiliaries take from the DC link with the tractive force given [W]
 	double AuxiliaryPower(double force) const;
 
@@ -101,7 +105,6 @@ class MainCircuit final : public DieselElectricMainCircuit
 	static constexpr std::size_t snapshotNumbers{6};
 
   private:
-	Config config;
 	TractionController controller;
 	DcLink link;
 	bool defined{false};
@@ -112,6 +115,9 @@ class MainCircuit final : public DieselElectricMainCircuit
 	// the efficiency of the gear
 	double momentArm{0.0};
 	double gearEfficiency{1.0};
+	// of each motor at the last step [rad/s], in the direction the motors drive in: under 0, the vehicle rolls against the
+	// reverser
+	std::array<double, maxMotors> motorOmega{};
 	double shaftPower{0.0}; // taken from the crankshaft at the last step [W]
 };
 

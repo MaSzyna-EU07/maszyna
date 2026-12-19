@@ -64,17 +64,18 @@ class TractionController
 	{
 		bool enabled{false}; // TraxxDrive: read
 		// the envelope of the tractive force at the rims: startingForce + forceSlope * speed, and no more than wheelPower
-		// gives at the speed
-		double startingForce{300.09e3}; // F0 [N]
-		double forceSlope{-1053.4 * 3.6}; // Fslope [N s/m], under 0
-		double wheelPower{2042.8e3}; // Pwheel [W]
-		double forceRate{150.0e3}; // ForceRate [N/s]
+		// gives at the speed. the numbers are those of the file alone: 0, the key isn't there, and without F0, Pwheel or
+		// ForceRate the circuit is left undefined
+		double startingForce{0.0}; // F0 [N]
+		double forceSlope{0.0}; // Fslope [N s/m], not over 0
+		double wheelPower{0.0}; // Pwheel [W]
+		double forceRate{0.0}; // ForceRate [N/s]
 		// LineMargin: how much more than the load line gives at its revolutions the engine may be loaded with [W], which
 		// lets it speed up along the line
-		double lineMargin{15.0e3};
+		double lineMargin{0.0};
 		// Anticipation: the revolutions are set for the power of the force asked for, this much over it [W], not only
 		// for the power of the force there is
-		double anticipation{30.0e3};
+		double anticipation{0.0};
 		LoadLine loadLine; // TraxxLoadLine:
 	};
 	Config config;

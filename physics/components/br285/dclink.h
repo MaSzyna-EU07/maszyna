@@ -22,8 +22,9 @@ class DcLink
   public:
 	struct Config
 	{
-		double ratedVoltage{1800.0}; // Udc, at the rated revolutions of the engine [V]
-		double leastVoltage{1409.0}; // UdcMin, held under the revolutions which give it [V]
+		// of the file alone: 0, the key isn't there
+		double ratedVoltage{0.0}; // Udc, at the rated revolutions of the engine [V]
+		double leastVoltage{0.0}; // UdcMin, held under the revolutions which give it [V]; 0, the voltage isn't held
 	};
 	Config config;
 

@@ -14,7 +14,7 @@ http://mozilla.org/MPL/2.0/.
 
 void physics::br285::DcLink::Update(Inputs const &in)
 {
-	if (in.revolutionsShare <= 0.0)
+	if (in.revolutionsShare <= 0.0 || config.ratedVoltage <= 0.0)
 	{
 		voltage = 0.0;
 		current = 0.0;

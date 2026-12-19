@@ -11,9 +11,13 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/components/br285/maincircuit.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <format>
 #include <numbers>
+#include <span>
+#include <string>
+#include <string_view>
 
 #include "physics/components/dieselgovernor.h"
 #include "physics/components/fizvalues.h"
@@ -26,6 +30,7 @@ namespace
 
 using physics::fiz::ReadNotNegative;
 using physics::fiz::ReadPositive;
+using physics::fiz::ReadShare;
 
 constexpr std::string_view driveTitle{"TraxxDrive:"};
 constexpr std::string_view loadLineTitle{"TraxxLoadLine:"};
@@ -40,6 +45,28 @@ void readThousands(double &value, std::string_view const key, std::string const 
 	auto thousands{value / wattsAKilowatt};
 	physics::fiz::ReadLimited(thousands, key, line, strict);
 	value = thousands * wattsAKilowatt;
+}
+
+// a key and the value read for it, which the circuit can't do without
+struct NeededKey
+{
+	std::string_view key;
+	double value;
+};
+
+// the keys of those the circuit needs which the file hasn't given a value over 0, by their names; empty with all given
+std::string missingKeys(std::span<NeededKey const> const keys)
+{
+	std::string missing;
+	for (auto const &[key, value] : keys)
+	{
+		if (value > 0.0)
+		{
+			continue;
+		}
+		missing += missing.empty() ? std::string{key} : std::format(", {}", key);
+	}
+	return missing;
 }
 
 // what the engine can give its shaft at the revolutions it has [W]: its moment at full fuel, no more than its air burns
@@ -101,14 +128,22 @@ void physics::br285::MainCircuit::ReadSection(std::string const &line)
 	readThousands(drive.startingForce, "F0", line, true);
 	if (auto slope{0.0}; extract_value(slope, "Fslope", line, ""))
 	{
-		drive.forceSlope = slope * wattsAKilowatt / metresASecondAKilometreAnHour;
+		if (slope <= 0.0)
+		{
+			drive.forceSlope = slope * wattsAKilowatt / metresASecondAKilometreAnHour;
+		}
+		else
+		{
+			// the force of the envelope doesn't rise with the speed
+			WriteLog(std::format("Fslope={} ignored: it has to be at most 0, {} kept", slope, drive.forceSlope * metresASecondAKilometreAnHour / wattsAKilowatt));
+		}
 	}
 	readThousands(drive.wheelPower, "Pwheel", line, true);
 	readThousands(drive.forceRate, "ForceRate", line, true);
 	readThousands(drive.lineMargin, "LineMargin", line, false);
 	readThousands(drive.anticipation, "Anticipation", line, false);
-	ReadPositive(config.converterEfficiency, "EtaConv", line);
-	ReadPositive(config.motorEfficiency, "EtaMotor", line);
+	ReadShare(config.converterEfficiency, "EtaConv", line, false);
+	ReadShare(config.motorEfficiency, "EtaMotor", line, false);
 	ReadPositive(link.config.ratedVoltage, "Udc", line);
 	ReadNotNegative(link.config.leastVoltage, "UdcMin", line);
 	readThousands(config.auxiliaryPower, "AuxPower", line, false);
@@ -151,6 +186,20 @@ void physics::br285::MainCircuit::Complete(Definition const &vehicle)
 		}
 	}};
 	need(controller.config.enabled, "TraxxDrive:");
+	if (auto const &drive{controller.config}; drive.enabled)
+	{
+		// with the section there, each key the drive has no number for without the file
+		std::array const needed{
+		    NeededKey{"F0", drive.startingForce},
+		    NeededKey{"Pwheel", drive.wheelPower},
+		    NeededKey{"ForceRate", drive.forceRate},
+		    NeededKey{"EtaConv", config.converterEfficiency},
+		    NeededKey{"EtaMotor", config.motorEfficiency},
+		    NeededKey{"Udc", link.config.ratedVoltage},
+		};
+		auto const keys{missingKeys(needed)};
+		need(keys.empty(), std::format("{} of TraxxDrive:", keys));
+	}
 	need(controller.config.loadLine.IsValid(), "TraxxLoadLine: of two rows or more with the shares of the power and the revolutions rising");
 	need(vehicle.dieselElectric, "EngineType=DieselElectric");
 	need(vehicle.governor, "DieselTorqueModel=Yes");
@@ -173,6 +222,7 @@ void physics::br285::MainCircuit::Update(Inputs const &in)
 	{
 		return;
 	}
+	motorOmega = in.motorOmega;
 	auto const rated{RatedRevolutions()};
 	auto const available{enginePower(in.governor, in.engineRevolutions)};
 	auto const running{available > 0.0};
@@ -203,7 +253,7 @@ void physics::br285::MainCircuit::Update(Inputs const &in)
 
 double physics::br285::MainCircuit::TargetRevolutions() const
 {
-	// before the first step of the control, and left undefined: idling
+	// before the first step of the control, and left undefined: idling, by the first row of the load line
 	return std::max(controller.TargetRevolutions(), IdleRevolutions());
 }
 
@@ -224,8 +274,11 @@ double physics::br285::MainCircuit::MotorMoment(std::size_t const index) const
 	{
 		return 0.0;
 	}
-	// the vehicle puts the moment through the gear with its losses: the force at the rims is that of the control
-	return controller.Force() / static_cast<double>(motorCount) * momentArm / gearEfficiency;
+	// the vehicle puts the moment through the gear with its losses, taken off it where the motor drives its wheelset
+	// and added to it where the wheelset turns against the moment (rolling against the reverser): either way the force
+	// at the rims is that of the control
+	auto const moment{controller.Force() / static_cast<double>(motorCount) * momentArm};
+	return moment * motorOmega[index] >= 0.0 ? moment / gearEfficiency : moment * gearEfficiency;
 }
 
 std::vector<double> physics::br285::MainCircuit::SaveNumbers() const

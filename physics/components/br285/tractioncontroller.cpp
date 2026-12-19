@@ -12,7 +12,6 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <cmath>
-#include <cstddef>
 #include <iterator>
 
 double physics::br285::PowerChain::ShaftFromWheel(double const wheelPower) const
@@ -31,14 +30,7 @@ bool physics::br285::LoadLine::IsValid() const
 	{
 		return false;
 	}
-	for (std::size_t i = 1; i < points.size(); ++i)
-	{
-		if (points[i].share <= points[i - 1].share || points[i].rpm <= points[i - 1].rpm)
-		{
-			return false;
-		}
-	}
-	return true;
+	return std::ranges::adjacent_find(points, [](Point const &previous, Point const &next) { return next.share <= previous.share || next.rpm <= previous.rpm; }) == points.end();
 }
 
 double physics::br285::LoadLine::Revolutions(double const share) const
