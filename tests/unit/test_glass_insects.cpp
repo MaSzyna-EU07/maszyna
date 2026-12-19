@@ -7,7 +7,7 @@
 #include "gl/ubo.h"
 #include "rendering/common/glassinsects.h"
 
-// the insects on the glasses of a vehicle (gl::meet_insects, gfx::GlassInsects, mat_bugs_windscreen). One count for the whole
+// the insects on the glasses of a vehicle (gl::MeetInsects, gfx::GlassInsects, mat_bugs_windscreen). One count for the whole
 // vehicle, from the speed without its sign, gave the windscreen of the rear cab new insects while the vehicle went back, and the
 // side windows as many as the windscreens (#938). Each end now counts its own, only while the vehicle goes towards it, and each
 // cab keeps the memory of its own blades
@@ -18,7 +18,7 @@ namespace {
 void drive(std::array<double, 2> &Bugs, double const Speed, double const Seconds)
 {
 	for (auto step{0}; step < static_cast<int>(Seconds * 10.0 + 0.5); ++step)
-		gl::meet_insects(Bugs, Speed, 0.1);
+		gl::MeetInsects(Bugs, Speed, 0.1);
 }
 
 // the same with the glasses of a vehicle
@@ -77,11 +77,13 @@ TEST_CASE("glass insects: the glasses get both ends and the front of the vehicle
 	CHECK(scene.bugs_axis == glm::vec4{0.f}); // no vehicle: the glasses take rain_wind.w
 }
 
-TEST_CASE("glass insects: the cab is the driven one, else the one the crew is in")
+TEST_CASE("glass insects: the cab is the one the crew is in, else the driven one")
 {
-	CHECK(gfx::GlassInsects::Cab(1, -1) == 1);
-	CHECK(gfx::GlassInsects::Cab(-1, 1) == -1);
+	CHECK(gfx::GlassInsects::Cab(1, 1) == 1);
+	CHECK(gfx::GlassInsects::Cab(-1, -1) == -1);
+	CHECK(gfx::GlassInsects::Cab(1, -1) == -1); // walked to the rear cab, the front one left active (no automatic activation)
 	CHECK(gfx::GlassInsects::Cab(0, -1) == -1); // in the rear cab, not activated
+	CHECK(gfx::GlassInsects::Cab(-1, 0) == -1); // no crew: the driven cab
 	CHECK(gfx::GlassInsects::Cab(0, 0) == 0);
 }
 

@@ -616,8 +616,8 @@ existing data.
   cosine of the angle): the windscreens as before, a slanted glass less, a side window nearly parallel to the way none (before they
   all got as many as the windscreens, and the windscreen of the rear cab got new ones while the train went back). Each cab keeps
   the memory of its own blades: going to the other cab and back finds the glass as its blades left it, for the insects and the
-  drops of the rain (before the blades of the cab gone to took over the memory of the other one). The cab is the driven one, or the
-  one the crew is in when none is driven. The glasses of the other vehicles take the insects as before. Notices: players, on the
+  drops of the rain (before the blades of the cab gone to took over the memory of the other one). The cab is the one the crew is in,
+  or the driven one when no one is in a cab. The glasses of the other vehicles take the insects as before. Notices: players, on the
   side windows, the rear cab and the cabs with windows both ways. Needs: nothing.
 
 ## Editor

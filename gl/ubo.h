@@ -381,7 +381,7 @@ namespace gl
     // the insects the glasses at the two ends of a vehicle meet in Step seconds at Speed (m/s along the vehicle, signed: forward
     // towards its front): none below 20 km/h, above it the more the faster, counted in seconds of driving at 100 km/h. Only the end
     // the vehicle goes towards meets them, so the glass behind keeps what it had. Bugs: [0] the front end, [1] the rear end
-    inline void meet_insects(std::array<double, 2> &Bugs, double const Speed, double const Step)
+    inline void MeetInsects(std::array<double, 2> &Bugs, double const Speed, double const Step)
     {
         auto &end{(Speed < 0.0) ? Bugs[1] : Bugs[0]};
         end += Step * std::max(std::abs(Speed) * 3.6 - 20.0, 0.0) / 80.0;
