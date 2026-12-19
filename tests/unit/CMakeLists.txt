@@ -86,6 +86,8 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/environment/climate.cpp"
 	"${CMAKE_SOURCE_DIR}/environment/climatestations.cpp"
 	"${CMAKE_SOURCE_DIR}/utilities/asciiname.cpp"
+	# the lines a thread records rather than logs, for another thread to log in their place (test_log_recording.cpp)
+	"${CMAKE_SOURCE_DIR}/utilities/LogRecording.cpp"
 	# and what the switch tool tells of the drives of the switches
 	"${CMAKE_SOURCE_DIR}/editor/editorSwitchDrives.cpp"
 	# the camera, for the order of its rotations (test_camera.cpp)
