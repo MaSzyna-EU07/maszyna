@@ -10,145 +10,8 @@
 #include <random>
 #include <vector>
 
-// ground_mesh::collect(): the triangles whose bounds overlap a rectangle seen from above. the legacy copy is the class as it stood
-// before the loop of collect() was split up, to compare the order of the answer with
+// ground_mesh::collect(): the triangles whose bounds overlap a rectangle seen from above, each once, cell after cell
 
-namespace legacy
-{
-
-class ground_mesh
-{
-  public:
-	using triangle = std::array<glm::vec3, 3>; // relative to the origin of the mesh
-	using world_triangle = std::array<glm::dvec3, 3>;
-
-	// takes over provided triangles. Origin: the point their vertices are relative to
-	void assign(std::vector<triangle> Triangles, glm::dvec3 const &Origin)
-	{
-		std::scoped_lock lock{m_lookup};
-		m_triangles = std::move(Triangles);
-		m_origin = Origin;
-		m_starts.clear();
-		m_items.clear();
-		m_seen.assign(m_triangles.size(), 0);
-		m_query = 0;
-		if (m_triangles.empty())
-			return;
-
-		glm::vec2 low{m_triangles.front()[0].x, m_triangles.front()[0].z};
-		glm::vec2 high{low};
-		for (auto const &entry : m_triangles)
-		{
-			for (auto const &vertex : entry)
-			{
-				low = glm::min(low, glm::vec2{vertex.x, vertex.z});
-				high = glm::max(high, glm::vec2{vertex.x, vertex.z});
-			}
-		}
-		m_low = low;
-		auto const extent{glm::max(high - low, glm::vec2{1.f})};
-		// cells of a few metres, larger for a large mesh so the grid stays small
-		m_cellsize = std::max(8.f, std::max(extent.x, extent.y) / 96.f);
-		m_columns = static_cast<int>(extent.x / m_cellsize) + 1;
-		m_rows = static_cast<int>(extent.y / m_cellsize) + 1;
-
-		// a triangle is listed in every cell its bounds reach. the lists are kept one after another, with the place each starts at
-		std::vector<std::uint32_t> counts(static_cast<std::size_t>(m_columns) * m_rows + 1, 0);
-		for (auto const &entry : m_triangles)
-		{
-			auto const span{cells(entry)};
-			for (int row = span[1]; row <= span[3]; ++row)
-				for (int column = span[0]; column <= span[2]; ++column)
-					++counts[static_cast<std::size_t>(row) * m_columns + column + 1];
-		}
-		for (std::size_t cell = 1; cell < counts.size(); ++cell)
-			counts[cell] += counts[cell - 1];
-		m_starts = counts;
-		m_items.resize(m_starts.back());
-		for (std::uint32_t index = 0; index < m_triangles.size(); ++index)
-		{
-			auto const span{cells(m_triangles[index])};
-			for (int row = span[1]; row <= span[3]; ++row)
-				for (int column = span[0]; column <= span[2]; ++column)
-					m_items[counts[static_cast<std::size_t>(row) * m_columns + column]++] = index;
-		}
-	}
-	std::size_t size() const
-	{
-		return m_triangles.size();
-	}
-	// appends the triangles whose bounds overlap specified rectangle of the world, seen from above (x, z)
-	void collect(glm::dvec2 const &Min, glm::dvec2 const &Max, std::vector<world_triangle> &Out) const
-	{
-		if (m_triangles.empty())
-			return;
-		// the rectangle as the mesh sees it, widened by what's lost turning the numbers into single precision
-		glm::vec2 const low{static_cast<float>(Min.x - m_origin.x) - 0.001f, static_cast<float>(Min.y - m_origin.z) - 0.001f};
-		glm::vec2 const high{static_cast<float>(Max.x - m_origin.x) + 0.001f, static_cast<float>(Max.y - m_origin.z) + 0.001f};
-		auto const firstcolumn{column(low.x)};
-		auto const lastcolumn{column(high.x)};
-		auto const firstrow{row(low.y)};
-		auto const lastrow{row(high.y)};
-		std::scoped_lock lock{m_lookup};
-		if (++m_query == 0)
-		{
-			// the counter went all the way round
-			std::ranges::fill(m_seen, 0);
-			m_query = 1;
-		}
-		for (int row = firstrow; row <= lastrow; ++row)
-		{
-			for (int column = firstcolumn; column <= lastcolumn; ++column)
-			{
-				auto const cell{static_cast<std::size_t>(row) * m_columns + column};
-				for (auto item = m_starts[cell]; item < m_starts[cell + 1]; ++item)
-				{
-					auto const index{m_items[item]};
-					if (m_seen[index] == m_query)
-						continue;
-					m_seen[index] = m_query;
-					auto const &entry{m_triangles[index]};
-					if (std::max({entry[0].x, entry[1].x, entry[2].x}) < low.x || std::min({entry[0].x, entry[1].x, entry[2].x}) > high.x || std::max({entry[0].z, entry[1].z, entry[2].z}) < low.y ||
-					    std::min({entry[0].z, entry[1].z, entry[2].z}) > high.y)
-						continue;
-					Out.push_back({m_origin + glm::dvec3{entry[0]}, m_origin + glm::dvec3{entry[1]}, m_origin + glm::dvec3{entry[2]}});
-				}
-			}
-		}
-	}
-
-  private:
-	// NOTE: clamped before the conversion: a rectangle asked about can reach far beyond the mesh (to infinity even),
-	// and a float out of the range of int doesn't turn into anything sensible
-	int column(float const X) const
-	{
-		return static_cast<int>(std::clamp(std::floor((X - m_low.x) / m_cellsize), 0.f, static_cast<float>(m_columns - 1)));
-	}
-	int row(float const Z) const
-	{
-		return static_cast<int>(std::clamp(std::floor((Z - m_low.y) / m_cellsize), 0.f, static_cast<float>(m_rows - 1)));
-	}
-	// cells the bounds of a triangle reach: first column, first row, last column, last row
-	std::array<int, 4> cells(triangle const &Triangle) const
-	{
-		return {column(std::min({Triangle[0].x, Triangle[1].x, Triangle[2].x})), row(std::min({Triangle[0].z, Triangle[1].z, Triangle[2].z})), column(std::max({Triangle[0].x, Triangle[1].x, Triangle[2].x})),
-		        row(std::max({Triangle[0].z, Triangle[1].z, Triangle[2].z}))};
-	}
-
-	std::vector<triangle> m_triangles;
-	glm::dvec3 m_origin{0.0};
-	glm::vec2 m_low{0.f};
-	float m_cellsize{8.f};
-	int m_columns{1};
-	int m_rows{1};
-	std::vector<std::uint32_t> m_starts; // for each cell: where its list starts; one more entry closes the last list
-	std::vector<std::uint32_t> m_items; // numbers of the triangles, cell after cell
-	mutable std::mutex m_lookup; // guards the scratch state of a lookup below
-	mutable std::vector<std::uint32_t> m_seen; // number of the last lookup each triangle was reported in
-	mutable std::uint32_t m_query{0};
-};
-
-} // namespace legacy
 
 namespace
 {
@@ -202,11 +65,10 @@ std::vector<std::size_t> brute(std::vector<triangle> const &Triangles, glm::dvec
 	return result;
 }
 
-template <typename Mesh>
-std::vector<world_triangle> ask(Mesh const &Mesh_, glm::dvec2 const &Min, glm::dvec2 const &Max)
+std::vector<world_triangle> ask(ground_mesh const &Mesh, glm::dvec2 const &Min, glm::dvec2 const &Max)
 {
 	std::vector<world_triangle> found;
-	Mesh_.collect(Min, Max, found);
+	Mesh.collect(Min, Max, found);
 	return found;
 }
 
@@ -224,7 +86,7 @@ TEST_CASE("ground mesh: an empty mesh gives nothing and leaves what the caller h
 	CHECK(found.size() == 1);
 }
 
-TEST_CASE("ground mesh: the answer is appended and has the triangles of the rectangle only, each once, as the legacy walk gave them")
+TEST_CASE("ground mesh: the answer is appended and has the triangles of the rectangle only, each once")
 {
 	std::array const meshes{std::pair{1u, 300}, std::pair{2u, 3000}, std::pair{3u, 40}};
 	std::array const extents{600.f, 5000.f, 90.f};
@@ -234,9 +96,7 @@ TEST_CASE("ground mesh: the answer is appended and has the triangles of the rect
 		auto const triangles{scatter(meshes[m].first, meshes[m].second, extents[m], sizes[m])};
 		glm::dvec3 const origin{1000.0 * (m + 1), 3.0, -500.0 * m};
 		ground_mesh mesh;
-		legacy::ground_mesh old;
 		mesh.assign(triangles, origin);
-		old.assign(triangles, origin);
 		CHECK(mesh.size() == triangles.size());
 		std::mt19937 random{meshes[m].first + 100};
 		std::uniform_real_distribution<double> at{-0.2, 1.2};
@@ -245,12 +105,9 @@ TEST_CASE("ground mesh: the answer is appended and has the triangles of the rect
 		{
 			glm::dvec2 const min{origin.x + extents[m] * at(random), origin.z + extents[m] * at(random)};
 			glm::dvec2 const max{min.x + extents[m] * wide(random), min.y + extents[m] * wide(random)};
-			auto const found{ask(mesh, min, max)};
-			auto const before{ask(old, min, max)};
-			REQUIRE(found.size() == before.size());
-			CHECK(found == before);
 			auto expected{brute(triangles, origin, min, max)};
-			auto got{numbers(triangles, origin, found)};
+			auto got{numbers(triangles, origin, ask(mesh, min, max))};
+			CHECK(got.size() == expected.size());
 			std::ranges::sort(expected);
 			std::ranges::sort(got);
 			CHECK(got == expected);
@@ -266,21 +123,38 @@ TEST_CASE("ground mesh: the answer is appended and has the triangles of the rect
 	CHECK(found.front()[0] == glm::dvec3{9.0});
 }
 
+TEST_CASE("ground mesh: the triangles come cell after cell, the first cell a triangle is listed in reporting it")
+{
+	auto const triangles{scatter(3, 40, 90.f, 400.f)};
+	glm::dvec3 const origin{2000.0, 3.0, -500.0};
+	ground_mesh mesh;
+	mesh.assign(triangles, origin);
+	using order = std::vector<std::size_t>;
+	CHECK(numbers(triangles, origin, ask(mesh, {2010.0, -480.0}, {2050.0, -440.0})) == order{0, 1, 3, 5, 6, 7, 9, 10, 12, 13, 14, 15, 18, 19, 21, 23, 24, 27, 28, 30, 32, 33, 35, 38, 39, 29, 37, 31, 20});
+	CHECK(numbers(triangles, origin, ask(mesh, {1900.0, -600.0}, {2100.0, -400.0})) ==
+	      order{0, 1, 2, 3, 6, 7, 14, 18, 19, 21, 23, 28, 32, 33, 35, 38, 5, 24, 27, 22, 29, 37, 4, 36, 39, 15, 10, 13, 12, 9, 30, 34, 11, 31, 20, 17, 16, 26, 25, 8});
+	CHECK(numbers(triangles, origin, ask(mesh, {2040.0, -470.0}, {2045.0, -430.0})) == order{0, 1, 3, 5, 6, 7, 9, 10, 12, 13, 15, 19, 21, 23, 24, 27, 28, 29, 30, 32, 35, 37, 38, 39, 20, 16, 17});
+}
+
 TEST_CASE("ground mesh: a rectangle reaching to infinity or lying far off the mesh is clamped, not turned into nonsense")
 {
 	auto const triangles{scatter(11, 500, 800.f, 30.f)};
 	glm::dvec3 const origin{200.0, 0.0, 300.0};
 	ground_mesh mesh;
-	legacy::ground_mesh old;
 	mesh.assign(triangles, origin);
-	old.assign(triangles, origin);
 	double const infinity{std::numeric_limits<double>::infinity()};
-	for (auto const &[min, max] : {std::pair{glm::dvec2{-infinity, -infinity}, glm::dvec2{infinity, infinity}}, std::pair{glm::dvec2{-1e12, -1e12}, glm::dvec2{-1e11, -1e11}}, std::pair{glm::dvec2{1e11, 1e11}, glm::dvec2{1e12, 1e12}},
-	                               std::pair{glm::dvec2{-infinity, 400.0}, glm::dvec2{infinity, 420.0}}, std::pair{glm::dvec2{300.0, 300.0}, glm::dvec2{300.0, 300.0}}, std::pair{glm::dvec2{500.0, 500.0}, glm::dvec2{100.0, 100.0}}})
-		CHECK(ask(mesh, min, max) == ask(old, min, max));
 	CHECK(ask(mesh, {-infinity, -infinity}, {infinity, infinity}).size() == triangles.size());
 	CHECK(ask(mesh, {-1e12, -1e12}, {-1e11, -1e11}).empty());
 	CHECK(ask(mesh, {1e11, 1e11}, {1e12, 1e12}).empty());
+	// a strip across the mesh reached from beyond both ends, a point, and a rectangle given the wrong way round
+	for (auto const &[min, max] : {std::pair{glm::dvec2{-infinity, 400.0}, glm::dvec2{infinity, 420.0}}, std::pair{glm::dvec2{300.0, 300.0}, glm::dvec2{300.0, 300.0}}, std::pair{glm::dvec2{500.0, 500.0}, glm::dvec2{100.0, 100.0}}})
+	{
+		auto expected{brute(triangles, origin, min, max)};
+		auto got{numbers(triangles, origin, ask(mesh, min, max))};
+		std::ranges::sort(expected);
+		std::ranges::sort(got);
+		CHECK(got == expected);
+	}
 }
 
 TEST_CASE("ground mesh: a triangle spanning many cells is reported once, and one beside the rectangle in a cell it reaches is left out")
@@ -290,20 +164,15 @@ TEST_CASE("ground mesh: a triangle spanning many cells is reported once, and one
 	for (int i = 0; i < 20; ++i)
 		triangles.push_back({glm::vec3{i * 25.f, 0.f, 10.f}, glm::vec3{i * 25.f + 2.f, 0.f, 10.f}, glm::vec3{i * 25.f, 0.f, 12.f}});
 	ground_mesh mesh;
-	legacy::ground_mesh old;
 	mesh.assign(triangles, glm::dvec3{0.0});
-	old.assign(triangles, glm::dvec3{0.0});
-	auto const all{ask(mesh, {0.0, 0.0}, {500.0, 20.0})};
-	CHECK(all.size() == 21);
-	CHECK(all == ask(old, {0.0, 0.0}, {500.0, 20.0}));
+	CHECK(ask(mesh, {0.0, 0.0}, {500.0, 20.0}).size() == 21);
 	// the rectangle in the cell of the small triangles, but past each side of their bounds
-	for (auto const &[min, max] : {std::pair{glm::dvec2{3.0, 5.0}, glm::dvec2{4.0, 6.0}}, std::pair{glm::dvec2{-3.0, 5.0}, glm::dvec2{-1.0, 6.0}}, std::pair{glm::dvec2{0.0, 13.0}, glm::dvec2{1.0, 14.0}}, std::pair{glm::dvec2{0.0, 2.0}, glm::dvec2{1.0, 8.0}}})
-	{
-		auto const found{ask(mesh, min, max)};
-		CHECK(found == ask(old, min, max));
-		CHECK(found.size() <= 1);
-	}
 	CHECK(ask(mesh, {3.0, 5.0}, {4.0, 6.0}).empty());
+	CHECK(ask(mesh, {-3.0, 5.0}, {-1.0, 6.0}).empty());
+	CHECK(ask(mesh, {0.0, 13.0}, {1.0, 14.0}).empty());
+	CHECK(ask(mesh, {26.5, 5.0}, {27.5, 9.0}).empty());
+	// beside the long triangle but touching a small one
+	CHECK(numbers(triangles, glm::dvec3{0.0}, ask(mesh, {0.0, 11.0}, {1.0, 13.0})) == std::vector<std::size_t>{1});
 	// repeated questions give the same answer: the scratch state of one doesn't leak into the next
 	for (int i = 0; i < 5; ++i)
 		CHECK(ask(mesh, {0.0, 0.0}, {500.0, 20.0}).size() == 21);
