@@ -981,6 +981,9 @@ void
 write_world_source( deserializer_state &State, std::string_view const Tape, std::vector<std::string> const &Files, std::vector<std::size_t> const &Includes, std::uint64_t const Engine ) {
 
     auto const settings { map_settings( State.cachesettings ) };
+    // the tables of a scenery of millions of statements grew by doubling: the room they don't use goes ahead of the packages made
+    State.statements.statements.shrink_to_fit();
+    State.surroundings.shrink_to_fit();
     // every package gets the key of its run; in the editor's compile (reuse_asked()) the packages written before whose runs are as
     // they were are taken over, rather than made again
     world_source::earlier_packages earlier;
@@ -1388,6 +1391,10 @@ state_serializer::deserialize_begin( std::string const &Scenariofile ) {
 	state->scratchpad.name = Scenariofile;
     read_classic_trees( state->input );
 	state->scratchpad.binary.terrainBlocks = terrainblocks;
+    if( SourcePassLeavesShapesOut( Global, onplanet ) ) {
+        WriteLog( "World source: the shapes aren't kept, as nothing this pass writes on the planet holds them (--world-source-only)" );
+        Region->LeaveShapesOut();
+    }
     // what the load without world.terrain would have, for an included SBT file world.terrain gives way to
     state->scratchpad.binary.terrainClassic = classicterrain && ( false == Global.test.skip_assets() );
 	state->scratchpad.binary.terrain_heights = terrainblocks && heightLayerWanted();

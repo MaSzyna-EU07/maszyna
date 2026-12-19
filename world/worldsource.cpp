@@ -139,7 +139,14 @@ struct map_run {
 	std::int64_t begin{0};
 	std::int64_t end{0};
 	std::string file;
-	std::vector<item> items;
+	// its items in runs as they come (append_item()), rather than held until the package is made: the text of a large map is held
+	// once. the last item is held apart, as a kept include open may still change its tile (splitter::note_member())
+	std::vector<run> runs;
+	world_logic_cache::context current;
+	std::optional<item> last;
+	std::size_t items{0};
+	// an item holds a comment like the mark of the runs of a package
+	bool marked{false};
 	std::set<std::string> files;
 	// a file of the map is read through it, not only templates the directives of the scenario bring anyway
 	bool content{false};
@@ -154,6 +161,8 @@ struct map_run {
 	// the package written before, taken over for the run: none of its statements were read
 	std::optional<package> earlier;
 };
+
+void append_item(map_run &Run, item const &Next, world_logic_cache::statement_table const &Table);
 
 // the key of a run of statements about to be read, made at the statement it begins in, and the statement after it
 struct run_key {
@@ -218,6 +227,9 @@ private:
 	void add_item(item Item);
 	void make_package(map_run &Run, std::set<std::string> &Folders, split_result &Result);
 	source_file *source(std::uint32_t Index);
+	// lets go of the bytes of the files whose includes closed while the statement was read, once it is copied, but of those open
+	// still: an include of such a file again copies it from its start anyway (open()), so the files of a large map aren't all held
+	void release_closed();
 	std::string gap(source_file const &File, std::int64_t Begin) const;
 	bool kept_open() const {
 		return std::ranges::any_of(m_open, [](open_include const &Include) { return Include.kept; });
@@ -241,6 +253,8 @@ private:
 	earlier_packages const *m_earlier;
 	std::vector<source_file> m_sources;
 	std::vector<open_include> m_open;
+	// the files whose includes closed while the statement was read (release_closed())
+	std::vector<std::uint32_t> m_closed;
 	// the directive of the kept include open, with the comments ahead of it
 	std::string m_instance;
 	std::vector<map_run> m_runs;
@@ -268,6 +282,16 @@ source_file *splitter::source(std::uint32_t const Index) {
 	return file.readable ? &file : nullptr;
 }
 
+void splitter::release_closed() {
+	for (auto const file : m_closed) {
+		// the scenario file stays: the runs are cut out of it as they end
+		if (file == 0 || file >= m_sources.size() || std::ranges::any_of(m_open, [file](open_include const &Include) { return Include.entry.file == file; }))
+			continue;
+		m_sources[file] = {};
+	}
+	m_closed.clear();
+}
+
 std::string splitter::gap(source_file const &File, std::int64_t const Begin) const {
 	if (Begin < 0 || static_cast<std::size_t>(Begin) <= File.copied)
 		return {};
@@ -282,8 +306,13 @@ void splitter::fail_run(std::string Reason) {
 
 void splitter::add_item(item Item) {
 	// what the scenario file has itself stays there
-	if (m_run != none)
-		m_runs[m_run].items.push_back(std::move(Item));
+	if (m_run == none)
+		return;
+	auto &run{m_runs[m_run]};
+	if (run.last.has_value())
+		append_item(run, *run.last, m_table);
+	run.last = std::move(Item);
+	++run.items;
 }
 
 void splitter::start_run(parser_tape::include_entry const &Entry) {
@@ -361,6 +390,7 @@ std::string splitter::close() {
 		return "the end of an include which wasn't opened";
 	auto const include{m_open.back()};
 	m_open.pop_back();
+	m_closed.push_back(include.entry.file);
 	if (include.kept && false == include.written) {
 		// it gave nothing: the directive goes where it stood, with the statements of the whole package
 		add_item({0, 0, true, std::move(m_instance)});
@@ -393,7 +423,7 @@ void splitter::first_token(parser_tape::state const &State, std::size_t const In
 		auto &outermost{*std::ranges::find_if(m_open, [](open_include const &Include) { return Include.kept; })};
 		if (false == outermost.written) {
 			outermost.written = true;
-			outermost.item = run.items.size();
+			outermost.item = run.items;
 			add_item({statement.region, statement.context, false, std::move(m_instance)});
 		}
 		note_member(outermost, Index, Read.keyword);
@@ -418,8 +448,9 @@ void splitter::note_member(open_include &Instance, std::size_t const Index, std:
 		Instance.logic = true;
 	else if (Instance.tile == 0)
 		Instance.tile = noted.tile;
-	if (m_run != none && Instance.item < m_runs[m_run].items.size())
-		m_runs[m_run].items[Instance.item].tile = Instance.logic ? 0 : Instance.tile;
+	// its item is the last one: nothing of the instance makes another while it is open
+	if (m_run != none && Instance.item + 1 == m_runs[m_run].items && m_runs[m_run].last.has_value())
+		m_runs[m_run].last->tile = Instance.logic ? 0 : Instance.tile;
 }
 
 std::string splitter::entry(parser_tape::reader &Tape, std::size_t const Index, statement_read &Read) {
@@ -497,6 +528,7 @@ std::string splitter::statement(parser_tape::reader &Tape, std::size_t const Ind
 	}
 	if (read.started && false == read.member && false == read.scenario)
 		copy(read, Index);
+	release_closed();
 	return {};
 }
 
@@ -632,28 +664,38 @@ std::string run_closing(world_logic_cache::context const &Context) {
 	return text;
 }
 
+// the run made last ended: its transformations end, and it lets go of the room its text grew by
+void close_run(map_run &Run) {
+	if (Run.runs.empty())
+		return;
+	Run.runs.back().text += run_closing(Run.current);
+	Run.runs.back().text.shrink_to_fit();
+}
+
 // the items in runs: of one region of one layer, read with the same transformations, one after another
-std::vector<run> make_runs(std::vector<item> &Items, world_logic_cache::statement_table const &Table) {
-	std::vector<run> runs;
-	world_logic_cache::context current;
-	for (auto &next : Items) {
-		auto const context{next.anycontext ? current : context_of(Table, next.context)};
-		auto const surroundings{next.tile != 0};
-		auto const region{surroundings ? next.tile : next.region};
-		if (runs.empty() || runs.back().region != region || runs.back().surroundings != surroundings || false == (context == current)) {
-			if (false == runs.empty())
-				runs.back().text += run_closing(current);
-			runs.emplace_back(region, run_opening(context), surroundings);
-			current = context;
-		}
-		auto &text{runs.back().text};
-		text += next.text;
-		if (false == text.ends_with('\n'))
-			text += '\n';
+void append_item(map_run &Run, item const &Next, world_logic_cache::statement_table const &Table) {
+	Run.marked = Run.marked || holds_run_mark(Next.text);
+	auto const context{Next.anycontext ? Run.current : context_of(Table, Next.context)};
+	auto const surroundings{Next.tile != 0};
+	auto const region{surroundings ? Next.tile : Next.region};
+	auto &runs{Run.runs};
+	if (runs.empty() || runs.back().region != region || runs.back().surroundings != surroundings || false == (context == Run.current)) {
+		close_run(Run);
+		runs.emplace_back(region, run_opening(context), surroundings);
+		Run.current = context;
 	}
-	if (false == runs.empty())
-		runs.back().text += run_closing(current);
-	return runs;
+	auto &text{runs.back().text};
+	text += Next.text;
+	if (false == text.ends_with('\n'))
+		text += '\n';
+}
+
+// the last item of the run goes into its runs, and the last of them ends
+void finish_runs(map_run &Run, world_logic_cache::statement_table const &Table) {
+	if (Run.last.has_value())
+		append_item(Run, *Run.last, Table);
+	Run.last.reset();
+	close_run(Run);
 }
 
 bool moved(world_logic_cache::context const &Context) {
@@ -673,7 +715,8 @@ void splitter::make_package(map_run &Run, std::set<std::string> &Folders, split_
 		return skip("the run of includes brings only templates, whose directives the scenario has itself");
 	if (false == Run.invalid.empty())
 		return skip(Run.invalid);
-	if (std::ranges::any_of(Run.items, [](item const &Item) { return holds_run_mark(Item.text); }))
+	finish_runs(Run, m_table);
+	if (Run.marked)
 		return skip("a comment of the map starts with //$x, the mark of the runs of a package");
 	if (false == Run.first_context.has_value())
 		return skip("the run of includes gives no statement");
@@ -692,7 +735,7 @@ void splitter::make_package(map_run &Run, std::set<std::string> &Folders, split_
 	auto const &first{context_of(m_table, *Run.first_context)};
 	result.rotation = {first.rotation_x, first.rotation_y, first.rotation_z};
 	result.stands_for = scenario->bytes.substr(static_cast<std::size_t>(Run.begin), static_cast<std::size_t>(Run.end - Run.begin));
-	result.runs = make_runs(Run.items, m_table);
+	result.runs = std::move(Run.runs);
 	if (Run.next_context.has_value()) {
 		// the rotation the map leaves to the scenario after it, as a rotation set in a file stays after the file
 		result.runs.push_back({0, run_opening(context_of(m_table, *Run.next_context))});
@@ -724,29 +767,46 @@ bool read_file(std::filesystem::path const &Path, std::string &Bytes) {
 	return file.gcount() == static_cast<std::streamsize>(size);
 }
 
-bool write_file(std::filesystem::path const &Path, std::string_view const Bytes) {
+// the bytes of a file as the parts they are made of, one after another: the runs of a region (region_parts()) are written and compared
+// as they are, rather than as one text made of them first, as the runs of the terrain of a large map read from its text are gigabytes
+using file_parts = std::vector<std::string_view>;
+
+bool write_file(std::filesystem::path const &Path, file_parts const &Parts) {
 	std::ofstream file{Path, std::ios_base::binary | std::ios_base::trunc};
-	file.write(Bytes.data(), static_cast<std::streamsize>(Bytes.size()));
+	for (auto const part : Parts)
+		file.write(part.data(), static_cast<std::streamsize>(part.size()));
 	// the last of the bytes go out as the file closes, a disk gone full then included
 	file.close();
 	return false == file.fail();
 }
 
-// whether the file holds these bytes already
-bool holds(std::filesystem::path const &Path, std::string_view const Bytes) {
+// whether the file holds these bytes already, read a piece at a time
+bool holds(std::filesystem::path const &Path, file_parts const &Parts) {
+	std::size_t size{0};
+	for (auto const part : Parts)
+		size += part.size();
 	std::error_code error;
-	if (auto const size{std::filesystem::file_size(Path, error)}; error || size != Bytes.size())
+	if (auto const filesize{std::filesystem::file_size(Path, error)}; error || filesize != size)
 		return false;
-	std::string existing;
-	return read_file(Path, existing) && existing == Bytes;
+	std::ifstream file{Path, std::ios_base::binary};
+	std::string piece;
+	for (auto part : Parts) {
+		while (false == part.empty()) {
+			piece.resize(std::min<std::size_t>(part.size(), std::size_t{1} << 20));
+			if (false == static_cast<bool>(file.read(piece.data(), static_cast<std::streamsize>(piece.size()))) || part.substr(0, piece.size()) != piece)
+				return false;
+			part.remove_prefix(piece.size());
+		}
+	}
+	return true;
 }
 
 // writes the bytes into a file beside the one of the path, then renames it over that: a write cut short leaves the file as it was
-bool replace_file(std::filesystem::path const &Path, std::string_view const Bytes) {
+bool replace_file(std::filesystem::path const &Path, file_parts const &Parts) {
 	auto temporary{Path};
 	temporary += ".tmp";
 	std::error_code error;
-	if (write_file(temporary, Bytes))
+	if (write_file(temporary, Parts))
 		std::filesystem::rename(temporary, Path, error);
 	else
 		error = std::make_error_code(std::errc::io_error);
@@ -759,15 +819,33 @@ bool replace_file(std::filesystem::path const &Path, std::string_view const Byte
 
 // a file of a package: left as it is when it holds its bytes already, so only the regions an edit changed are written anew. its path
 // goes into Files, the files the package has
-bool put_file(std::filesystem::path const &Path, std::string_view const Bytes, std::set<std::filesystem::path> &Files, write_counts &Counts) {
+bool put_file(std::filesystem::path const &Path, file_parts const &Parts, std::set<std::filesystem::path> &Files, write_counts &Counts) {
 	auto const path{Path.lexically_normal()};
 	Files.insert(path);
-	if (holds(path, Bytes)) {
+	if (holds(path, Parts)) {
 		++Counts.kept;
 		return true;
 	}
 	++Counts.written;
-	return replace_file(path, Bytes);
+	return replace_file(path, Parts);
+}
+
+// the text of a region (region_text()) as its parts: the mark of each run of the region (kept in Marks) and its text
+file_parts region_parts(package const &Package, std::uint64_t const Region, bool const Surroundings, std::vector<std::string> &Marks) {
+	std::vector<std::size_t> indices;
+	for (std::size_t index = 0; index < Package.runs.size(); ++index) {
+		if (Package.runs[index].region == Region && Package.runs[index].surroundings == Surroundings)
+			indices.push_back(index);
+	}
+	// all the marks first: a view of a short string goes with it when the list moves it
+	for (auto const index : indices)
+		Marks.push_back(std::format("{}{}\n", run_mark, index));
+	file_parts parts;
+	for (std::size_t mark = 0; mark < indices.size(); ++mark) {
+		parts.emplace_back(Marks[mark]);
+		parts.emplace_back(Package.runs[indices[mark]].text);
+	}
+	return parts;
 }
 
 // removes what the folders of the regions of a package hold but the files of the package (Files), the folder of the surroundings
@@ -1060,7 +1138,7 @@ std::string write(std::string const &Folder, package const &Package, write_count
 	if (error)
 		return std::format("the folder \"{}\" can't be made: {}", Folder, error.message());
 	std::set<std::filesystem::path> files;
-	if (false == put_file(folder / stands_for_file, Package.stands_for, files, counts))
+	if (false == put_file(folder / stands_for_file, {Package.stands_for}, files, counts))
 		return std::format("the file \"{}\" can't be written", (folder / stands_for_file).string());
 	// the files of the logic first, then those of the surroundings, each by its region
 	std::set<std::pair<bool, std::uint64_t>> regions;
@@ -1081,7 +1159,7 @@ std::string write(std::string const &Folder, package const &Package, write_count
 			files.insert((folder / name).lexically_normal());
 			++counts.kept;
 		}
-		else if (false == put_file(folder / name, region_text(Package, region, surroundings), files, counts))
+		else if (std::vector<std::string> marks; false == put_file(folder / name, region_parts(Package, region, surroundings, marks), files, counts))
 			return std::format("the file \"{}\" can't be written", (folder / name).string());
 		text += std::format("region {}\n", name);
 	}
@@ -1092,7 +1170,7 @@ std::string write(std::string const &Folder, package const &Package, write_count
 	for (auto const &stamp : Package.stamps)
 		text += std::format("stamp {:x} {:x} {:x}\n", stamp.size, stamp.time, stamp.content);
 	// the package file last, so a package cut short has none and isn't read
-	if (false == replace_file(folder / package_file, text))
+	if (false == replace_file(folder / package_file, {text}))
 		return std::format("the file \"{}\" can't be written", (folder / package_file).string());
 	if (Counts != nullptr)
 		*Counts = counts;

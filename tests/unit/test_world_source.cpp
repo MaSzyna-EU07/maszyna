@@ -334,6 +334,49 @@ TEST_CASE("a map with a comment like the mark of the runs gets no package") {
 	CHECK(result.skipped[0].second.find("//$x") != std::string::npos);
 }
 
+TEST_CASE("a file of a map is let go of as its include closes, and read again only where it is included again") {
+	// the split held the bytes of every file of the map to its end: the terrain of a large map read from its text was held twice
+	test::scratch_folder const folder{"world_source_release"};
+	folder.write("main.scn", "include map/m.scm end\nnode 500 0 Last track 0 0 0 Rail none endtrack\n");
+	folder.write("map/m.scm",
+		"include map/t.scm end\n"
+		"node 900 0 M1 model 1 2 3 none 3 endmodel\n"
+		"include map/t.scm end\n"
+		"// after the second include\n"
+		"node 900 0 M2 model 1 2 3 none 3 endmodel\n");
+	folder.write("map/t.scm", "// t\nnode 900 0 T1 model 1 2 3 none 3 endmodel\n");
+	parser_tape::writer tape;
+	load recorded;
+	{
+		cParser input{"main.scn", cParser::buffer_FILE, folder.path(), true};
+		input.startRecording(tape);
+		recorded = read_scenery(input, &tape);
+	}
+	REQUIRE(recorded.transcript.size() == 5);
+	auto const files{tape.files()};
+	auto const bytes{tape.finish()};
+	std::map<std::string, int, std::less<>> reads;
+	world_source::file_reader const counting{[&reads](std::string const &Name, std::string &Bytes) {
+		++reads[Name];
+		return read_file(Name, Bytes);
+	}};
+	world_source::split_result result;
+	REQUIRE(world_source::split(bytes, files, recorded.table, counting, result).empty());
+	CHECK(reads.size() == 3);
+	CHECK(reads[folder.path() + "map/m.scm"] == 1);
+	CHECK(reads[folder.path() + "map/t.scm"] == 2);
+	REQUIRE(result.packages.size() == 1);
+	// the nodes go into regions 7 and 9 by turns: T1, M1, T1, M2
+	auto const region7{world_source::region_text(result.packages[0], 7)};
+	auto const region9{world_source::region_text(result.packages[0], 9)};
+	auto const first{region7.find("// t\nnode 900 0 T1 model 1 2 3 none 3 endmodel")};
+	REQUIRE(first != std::string::npos);
+	CHECK(region7.find("// t\nnode 900 0 T1 model 1 2 3 none 3 endmodel", first + 1) != std::string::npos);
+	CHECK(region9.find("node 900 0 M1 model 1 2 3 none 3 endmodel") != std::string::npos);
+	CHECK(region9.find("// after the second include\nnode 900 0 M2 model 1 2 3 none 3 endmodel") != std::string::npos);
+	CHECK(region9.find("T1") == std::string::npos);
+}
+
 TEST_CASE("the runs of a package read back only whole") {
 	std::string text;
 	CHECK(world_source::join_regions({"//$x 1\nb\n", "//$x 0\na\n"}, text).empty());
