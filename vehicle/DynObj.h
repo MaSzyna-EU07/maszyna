@@ -322,6 +322,7 @@ public:
     bool SectionLightsActive { false }; // flag indicating whether section lights were set.
     std::vector<vehicle_section *> SectionLoadOrder; // helper, activation/deactivation load chunk sequence
     std::vector<TSubModel *> ContinuousLoadPieces; // pieces of a load lying on a row of wagons, such as long rails (continuousload.h)
+    std::vector<TSubModel *> ContinuousLoadFarPieces; // their versions seen from afar, one for each piece, null where there's none
 
 private:
     // zmienne i metody do animacji submodeli; Ra: sprzatam animacje w pojeździe

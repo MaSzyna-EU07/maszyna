@@ -64,6 +64,7 @@ TEST_CASE("continuous load: the bundle length a load name asks for") {
 	CHECK(continuous_load::bundle_length_of("szyny") == 0.0);
 	CHECK(continuous_load::piece_name(0) == "ciagly_00");
 	CHECK(continuous_load::piece_name(12) == "ciagly_12");
+	CHECK(continuous_load::far_piece_name(3) == "ciagly_03_daleko");
 }
 
 TEST_CASE("continuous load: on straight track one bundle covers the row, short of its ends by the margin") {
@@ -125,7 +126,7 @@ TEST_CASE("continuous load: in a curve the rails bend with the track and keep th
 		worst = std::max(worst, std::abs(glm::length(piece.end) - radius));
 	}
 	CHECK(worst < 0.01);
-	// the bundle doesn't stretch in the curve: the chords of 2.5 m pieces are shorter than the arc by a hair
+	// the bundle doesn't stretch in the curve: the chords of the pieces are shorter than the arc by a hair
 	CHECK(laid_length(pieces) == doctest::Approx(20 * rs_length - 2.0 * settings.margin).epsilon(1e-3));
 	// the joints of the pieces bend the bundle by the curve's angle only
 	for (std::size_t i = 1; i < pieces.size(); ++i) {

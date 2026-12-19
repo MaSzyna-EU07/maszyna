@@ -13,7 +13,9 @@ http://mozilla.org/MPL/2.0/.
 // them: the rails are tied to the middle wagon of their bundle, rest on the supports of the others and slide on
 // them. The load model of such a load holds pieces of the bundle (submodels ciagly_00, ciagly_01, ...), each
 // straight and piece_length long along +z from its origin, the bottom at the height of the wagon floor; every wagon
-// draws the pieces lying over it, set one after another along a smooth line through the supports of the row.
+// draws the pieces lying over it, set one after another along a smooth line through the supports of the row. A piece
+// may have a simpler version for the distance (ciagly_00_daleko, ...): placed as the piece is, the two kept apart by
+// their visibility ranges (MinDistance, MaxDistance) in the model.
 
 #include <glm/glm.hpp>
 
@@ -26,6 +28,8 @@ namespace continuous_load {
 
 // the name of the n-th piece in the load model
 std::string piece_name(std::size_t Index);
+// the name of its version seen from afar
+std::string far_piece_name(std::size_t Index);
 
 // the bundle length a load name asks for, with a trailing _<metres> (szyny_dlugie_120): 0 when there is none, the
 // whole row is then one bundle
@@ -43,7 +47,7 @@ struct wagon {
 };
 
 struct settings {
-	double piece_length{2.5};
+	double piece_length{5.0}; // short enough for the chords to follow a curve of 150 m within 2 cm
 	double bundle_length{0.0}; // 0: one bundle on the whole row
 	double margin{0.3}; // how far the ends of a bundle stay short of the outer buffers of its wagons
 

@@ -56,6 +56,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/application.h"
 #include "vehicle/dynamic/internal.h"
 #include "vehicle/continuousload.h"
+#include <memory>
 #include <mutex>
 
 
@@ -260,8 +261,10 @@ TDynamicObject::update_load_sections() {
     shuffle_load_order();
     // the pieces of a load lying on more than one wagon
     ContinuousLoadPieces.clear();
+    ContinuousLoadFarPieces.clear();
     if( mdLoad != nullptr ) {
         for( TSubModel *piece { nullptr }; ( piece = mdLoad->GetFromName( continuous_load::piece_name( ContinuousLoadPieces.size() ) ) ) != nullptr; ) {
+            ContinuousLoadFarPieces.push_back( mdLoad->GetFromName( continuous_load::far_piece_name( ContinuousLoadPieces.size() ) ) );
             ContinuousLoadPieces.push_back( piece );
         }
     }
@@ -285,12 +288,13 @@ TDynamicObject *continuous_load_neighbour( TDynamicObject const &Vehicle, Vehicl
 struct laid_out_row {
     std::vector<continuous_load::wagon> wagons;
     continuous_load::settings settings;
-    std::vector<continuous_load::piece> pieces;
+    std::shared_ptr<std::vector<continuous_load::piece> const> pieces;
 };
 std::mutex continuous_load_mutex;
 std::unordered_map<TDynamicObject const *, laid_out_row> continuous_load_rows;
 
-std::vector<continuous_load::piece>
+// shared, not copied: every wagon of the row asks in every pass
+std::shared_ptr<std::vector<continuous_load::piece> const>
 laid_out( TDynamicObject const *Head, std::vector<continuous_load::wagon> const &Wagons, continuous_load::settings const &Settings ) {
 
     std::scoped_lock lock { continuous_load_mutex };
@@ -299,10 +303,10 @@ laid_out( TDynamicObject const *Head, std::vector<continuous_load::wagon> const 
         continuous_load_rows.clear();
     }
     auto &row { continuous_load_rows[ Head ] };
-    if( row.wagons != Wagons || row.settings != Settings ) {
+    if( row.pieces == nullptr || row.wagons != Wagons || row.settings != Settings ) {
         row.wagons = Wagons;
         row.settings = Settings;
-        row.pieces = continuous_load::lay_out( Wagons, Settings );
+        row.pieces = std::make_shared<std::vector<continuous_load::piece> const>( continuous_load::lay_out( Wagons, Settings ) );
     }
     return row.pieces;
 }
@@ -372,7 +376,7 @@ TDynamicObject::update_continuous_load() {
       * glm::translate( glm::dmat4 { 1.0 }, -vPosition ) };
 
     std::size_t used { 0 };
-    for( auto const &piece : pieces ) {
+    for( auto const &piece : *pieces ) {
         if( piece.wagon != self ) { continue; }
         if( used >= ContinuousLoadPieces.size() ) {
             // the load model has too few pieces for the wagon
@@ -392,13 +396,19 @@ TDynamicObject::update_continuous_load() {
             glm::dvec4 { upright, 0.0 },
             glm::dvec4 { along / settings.piece_length, 0.0 },
             glm::dvec4 { start, 1.0 } };
-        auto *submodel { ContinuousLoadPieces[ used++ ] };
-        glm::mat4 const own { submodel->GetMatrix() != nullptr ? glm::make_mat4( submodel->GetMatrix()->readArray() ) : glm::mat4 { 1.f } };
-        submodel->SetClipTransform( glm::mat4 { placement } * own );
-        submodel->iVisible = 1;
+        for( auto *submodel : { ContinuousLoadPieces[ used ], ContinuousLoadFarPieces[ used ] } ) {
+            if( submodel == nullptr ) { continue; }
+            glm::mat4 const own { submodel->GetMatrix() != nullptr ? glm::make_mat4( submodel->GetMatrix()->readArray() ) : glm::mat4 { 1.f } };
+            submodel->SetClipTransform( glm::mat4 { placement } * own );
+            submodel->iVisible = 1;
+        }
+        ++used;
     }
     for( ; used < ContinuousLoadPieces.size(); ++used ) {
         ContinuousLoadPieces[ used ]->iVisible = 0;
+        if( ContinuousLoadFarPieces[ used ] != nullptr ) {
+            ContinuousLoadFarPieces[ used ]->iVisible = 0;
+        }
     }
 }
 

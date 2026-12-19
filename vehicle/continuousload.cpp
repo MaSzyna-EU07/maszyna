@@ -107,6 +107,10 @@ std::string piece_name(std::size_t const Index) {
 	return std::format("ciagly_{:02}", Index);
 }
 
+std::string far_piece_name(std::size_t const Index) {
+	return piece_name(Index) + "_daleko";
+}
+
 double bundle_length_of(std::string_view const Loadname) {
 	auto const underscore{Loadname.rfind('_')};
 	if (underscore == std::string_view::npos || underscore + 1 >= Loadname.size()) {
