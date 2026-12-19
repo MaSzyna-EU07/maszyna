@@ -226,194 +226,301 @@ bool describe_climate(weather_conditions &Conditions, std::string const &Kind)
 	return true;
 }
 
+// the precipitation a section names, automatic for the words which stand for it
+precipitation_type precipitation_from_name(std::string const &Kind)
+{
+	if (Kind == "none")
+		return precipitation_type::none;
+	if (Kind == "rain")
+		return precipitation_type::rain;
+	if (Kind == "snow")
+		return precipitation_type::snow;
+	return precipitation_type::automatic;
+}
+
+// reads the entries of a weather section one by one: a keyword and the words after it
+class section_reader
+{
+  public:
+	section_reader(std::vector<std::string> const &Tokens, weather_conditions &Conditions, std::optional<float> *Elevation, float *Transition) : m_tokens{Tokens}, m_conditions{Conditions}, m_elevation{Elevation}, m_transition{Transition}
+	{
+	}
+	void run();
+
+  private:
+	bool next_number(float &Value);
+	bool read_atmosphere(std::string const &Keyword);
+	bool read_description(std::string const &Keyword);
+	void read_metar();
+	void read_clouds();
+	void read_precipitation();
+	void read_wind();
+	void read_temperature();
+	void read_temperature_range();
+	void read_humidity();
+	void read_location();
+	void read_climate();
+	void read_elevation();
+	void read_seed();
+	void read_snowcover();
+	void read_transition();
+
+	std::vector<std::string> const &m_tokens;
+	weather_conditions &m_conditions;
+	std::optional<float> *m_elevation;
+	float *m_transition;
+	std::size_t m_next{0};
+};
+
+bool section_reader::next_number(float &Value)
+{
+	if (m_next < m_tokens.size())
+	{
+		if (auto const value = number(m_tokens[m_next]))
+		{
+			Value = *value;
+			++m_next;
+			return true;
+		}
+	}
+	return false;
+}
+
+void section_reader::read_metar()
+{
+	// the report is a single quoted token, or the rest of the tokens up to the next keyword of the section
+	if (m_next < m_tokens.size())
+		parse_metar(strip_quotes(m_tokens[m_next++]), m_conditions);
+}
+
+void section_reader::read_clouds()
+{
+	if (m_next >= m_tokens.size())
+		return;
+	auto const type{cloud_type_from_name(m_tokens[m_next++])};
+	if (!type)
+	{
+		WriteLog("Weather: unknown cloud genus \"" + m_tokens[m_next - 1] + "\"", logtype::file);
+		return;
+	}
+	auto const &genus{cloud_genus_info(*type)};
+	float coverage{0.f};
+	if (m_next < m_tokens.size())
+	{
+		auto const amount{coverage_from_amount(upper(m_tokens[m_next]))};
+		if (amount >= 0.f)
+		{
+			coverage = amount;
+			++m_next;
+		}
+		else if (next_number(coverage))
+			coverage /= 8.f; // oktas
+	}
+	auto layer{typical_layer(*type, coverage, genus.base)};
+	if (next_number(layer.base))
+	{
+		layer.top = layer.base + genus.thickness;
+		next_number(layer.top);
+		next_number(layer.density);
+	}
+	m_conditions.clouds.push_back(layer);
+}
+
+void section_reader::read_precipitation()
+{
+	if (m_next >= m_tokens.size())
+		return;
+	auto const kind{lower(m_tokens[m_next])};
+	if (auto const known{kind == "none" || kind == "rain" || kind == "snow" || kind == "auto" || kind == "automatic"}; known)
+	{
+		++m_next;
+		m_conditions.precipitation = precipitation_from_name(kind);
+	}
+	m_conditions.precipitation_intensity = (m_conditions.precipitation == precipitation_type::none) ? 0.f : 0.5f;
+	next_number(m_conditions.precipitation_intensity);
+}
+
+void section_reader::read_wind()
+{
+	// wind direction speed [gust]: at the ground
+	auto direction{m_conditions.wind_direction};
+	auto speed{m_conditions.wind_speed};
+	auto gust{0.f};
+	if (next_number(direction) && next_number(speed))
+	{
+		next_number(gust);
+		describe_wind(m_conditions, direction, speed, gust);
+	}
+}
+
+void section_reader::read_temperature()
+{
+	float temperature{0.f};
+	if (next_number(temperature))
+	{
+		m_conditions.temperature = temperature;
+		// a single temperature holds all day
+		m_conditions.temperature_min.reset();
+		m_conditions.temperature_max.reset();
+	}
+}
+
+void section_reader::read_temperature_range()
+{
+	// temperaturerange lowest highest: of the day
+	float lowest{0.f};
+	float highest{0.f};
+	if (next_number(lowest) && next_number(highest))
+	{
+		m_conditions.temperature_min = std::min(lowest, highest);
+		m_conditions.temperature_max = std::max(lowest, highest);
+		m_conditions.temperature = 0.5f * (lowest + highest);
+	}
+}
+
+void section_reader::read_humidity()
+{
+	// relative humidity in percent, at the temperature given before it (or the one of the simulation)
+	float humidity{0.f};
+	if (next_number(humidity))
+		m_conditions.dew_point = psychrometry::dew_point(m_conditions.temperature.value_or(Global.AirTemperature), std::clamp(humidity / 100.f, 0.01f, 1.f));
+}
+
+void section_reader::read_location()
+{
+	float latitude{0.f};
+	float longitude{0.f};
+	if (next_number(latitude) && next_number(longitude))
+		m_conditions.location = glm::vec2{latitude, longitude};
+}
+
+void section_reader::read_climate()
+{
+	// climate [kind]: the weather the place has in this month; without a kind an average day
+	std::string kind{"typical"};
+	if ((m_next < m_tokens.size()) && (false == is_section_keyword(m_tokens[m_next])) && (false == number(m_tokens[m_next]).has_value()))
+		kind = lower(m_tokens[m_next++]);
+	if (false == describe_climate(m_conditions, kind))
+		WriteLog("Weather: unknown kind of weather \"" + kind + "\"", logtype::file);
+}
+
+void section_reader::read_elevation()
+{
+	float elevation{0.f};
+	if (next_number(elevation) && (m_elevation != nullptr))
+		*m_elevation = elevation;
+}
+
+void section_reader::read_seed()
+{
+	float seed{0.f};
+	if (next_number(seed))
+		m_conditions.seed = static_cast<std::uint32_t>(std::max(seed, 0.f));
+}
+
+void section_reader::read_snowcover()
+{
+	// snowcover depth [drift [fresh [tracks]]]: the snow lying, m, how far it is worked into drifts and how loose it is, 0..1,
+	// and the share of it lying on the tracks too, as before the first train went (without it the tracks are cleared)
+	float depth{0.f};
+	if (next_number(depth))
+	{
+		m_conditions.snow_depth = std::max(depth, 0.f);
+		next_number(m_conditions.snow_drift);
+		next_number(m_conditions.snow_fresh);
+		next_number(m_conditions.snow_tracks);
+	}
+}
+
+void section_reader::read_transition()
+{
+	float transition{0.f};
+	if (next_number(transition) && (m_transition != nullptr))
+		*m_transition = std::max(transition, 0.f);
+}
+
+// the entries about the air and the sky. returns: false if the keyword isn't one of them
+bool section_reader::read_atmosphere(std::string const &Keyword)
+{
+	if (Keyword == "metar")
+		read_metar();
+	else if (Keyword == "visibility")
+		next_number(m_conditions.visibility);
+	else if (Keyword == "haze")
+		next_number(m_conditions.haze_height);
+	else if (Keyword == "groundfog")
+	{
+		next_number(m_conditions.groundfog_thickness);
+		next_number(m_conditions.groundfog_visibility);
+	}
+	else if (Keyword == "fognoise")
+		next_number(m_conditions.fog_noise);
+	else if (Keyword == "noclouds" || Keyword == "clear")
+		m_conditions.clouds.clear();
+	else if (Keyword == "clouds")
+		read_clouds();
+	else if (Keyword == "precipitation")
+		read_precipitation();
+	else if (Keyword == "cloudwind")
+	{
+		next_number(m_conditions.cloud_wind_direction);
+		next_number(m_conditions.cloud_wind_speed);
+	}
+	else
+		return false;
+	return true;
+}
+
+// the entries about the wind, the temperature, the place and the rest. returns: false if the keyword isn't one of them
+bool section_reader::read_description(std::string const &Keyword)
+{
+	if (Keyword == "wind")
+		read_wind();
+	else if (Keyword == "temperature")
+		read_temperature();
+	else if (Keyword == "temperaturerange")
+		read_temperature_range();
+	else if (Keyword == "dewpoint")
+	{
+		float dewpoint{0.f};
+		if (next_number(dewpoint))
+			m_conditions.dew_point = dewpoint;
+	}
+	else if (Keyword == "humidity")
+		read_humidity();
+	else if (Keyword == "location")
+		read_location();
+	else if (Keyword == "climate")
+		read_climate();
+	else if (Keyword == "elevation")
+		read_elevation();
+	else if (Keyword == "seed")
+		read_seed();
+	else if (Keyword == "snowcover")
+		read_snowcover();
+	else if (Keyword == "transition")
+		read_transition();
+	else
+		return false;
+	return true;
+}
+
+void section_reader::run()
+{
+	while (m_next < m_tokens.size())
+	{
+		auto const keyword{lower(m_tokens[m_next++])};
+		if (read_atmosphere(keyword) || read_description(keyword))
+			continue;
+		WriteLog("Weather: unknown entry \"" + m_tokens[m_next - 1] + "\"", logtype::file);
+	}
+	m_conditions.normalize();
+}
+
 // reads the body of a weather section (or the text the scripting interface gives) into Conditions
 void parse_section(std::vector<std::string> const &Tokens, weather_conditions &Conditions, std::optional<float> *Elevation, float *Transition)
 {
-	std::size_t i{0};
-	auto const next_number = [&](float &Value) {
-		if (i < Tokens.size())
-		{
-			if (auto const value = number(Tokens[i]))
-			{
-				Value = *value;
-				++i;
-				return true;
-			}
-		}
-		return false;
-	};
-	while (i < Tokens.size())
-	{
-		auto const keyword{lower(Tokens[i++])};
-		if (keyword == "metar")
-		{
-			// the report is a single quoted token, or the rest of the tokens up to the next keyword of the section
-			if (i < Tokens.size())
-				parse_metar(strip_quotes(Tokens[i++]), Conditions);
-		}
-		else if (keyword == "visibility")
-			next_number(Conditions.visibility);
-		else if (keyword == "haze")
-			next_number(Conditions.haze_height);
-		else if (keyword == "groundfog")
-		{
-			next_number(Conditions.groundfog_thickness);
-			next_number(Conditions.groundfog_visibility);
-		}
-		else if (keyword == "fognoise")
-			next_number(Conditions.fog_noise);
-		else if (keyword == "noclouds" || keyword == "clear")
-			Conditions.clouds.clear();
-		else if (keyword == "clouds")
-		{
-			if (i >= Tokens.size())
-				break;
-			auto const type{cloud_type_from_name(Tokens[i++])};
-			if (!type)
-			{
-				WriteLog("Weather: unknown cloud genus \"" + Tokens[i - 1] + "\"", logtype::file);
-				continue;
-			}
-			auto const &genus{cloud_genus_info(*type)};
-			float coverage{0.f};
-			if (i < Tokens.size())
-			{
-				auto const amount{coverage_from_amount(upper(Tokens[i]))};
-				if (amount >= 0.f)
-				{
-					coverage = amount;
-					++i;
-				}
-				else if (next_number(coverage))
-					coverage /= 8.f; // oktas
-			}
-			auto layer{typical_layer(*type, coverage, genus.base)};
-			if (next_number(layer.base))
-			{
-				layer.top = layer.base + genus.thickness;
-				next_number(layer.top);
-				next_number(layer.density);
-			}
-			Conditions.clouds.push_back(layer);
-		}
-		else if (keyword == "precipitation")
-		{
-			if (i < Tokens.size())
-			{
-				auto const kind{lower(Tokens[i])};
-				if (auto const known{kind == "none" || kind == "rain" || kind == "snow" || kind == "auto" || kind == "automatic"}; known)
-				{
-					++i;
-					Conditions.precipitation = (kind == "none") ? precipitation_type::none : (kind == "rain") ? precipitation_type::rain : (kind == "snow") ? precipitation_type::snow : precipitation_type::automatic;
-				}
-				Conditions.precipitation_intensity = (Conditions.precipitation == precipitation_type::none) ? 0.f : 0.5f;
-				next_number(Conditions.precipitation_intensity);
-			}
-		}
-		else if (keyword == "cloudwind")
-		{
-			next_number(Conditions.cloud_wind_direction);
-			next_number(Conditions.cloud_wind_speed);
-		}
-		else if (keyword == "wind")
-		{
-			// wind direction speed [gust]: at the ground
-			auto direction{Conditions.wind_direction};
-			auto speed{Conditions.wind_speed};
-			auto gust{0.f};
-			if (next_number(direction) && next_number(speed))
-			{
-				next_number(gust);
-				describe_wind(Conditions, direction, speed, gust);
-			}
-		}
-		else if (keyword == "temperature")
-		{
-			float temperature{0.f};
-			if (next_number(temperature))
-			{
-				Conditions.temperature = temperature;
-				// a single temperature holds all day
-				Conditions.temperature_min.reset();
-				Conditions.temperature_max.reset();
-			}
-		}
-		else if (keyword == "temperaturerange")
-		{
-			// temperaturerange lowest highest: of the day
-			float lowest{0.f};
-			float highest{0.f};
-			if (next_number(lowest) && next_number(highest))
-			{
-				Conditions.temperature_min = std::min(lowest, highest);
-				Conditions.temperature_max = std::max(lowest, highest);
-				Conditions.temperature = 0.5f * (lowest + highest);
-			}
-		}
-		else if (keyword == "dewpoint")
-		{
-			float dewpoint{0.f};
-			if (next_number(dewpoint))
-				Conditions.dew_point = dewpoint;
-		}
-		else if (keyword == "humidity")
-		{
-			// relative humidity in percent, at the temperature given before it (or the one of the simulation)
-			float humidity{0.f};
-			if (next_number(humidity))
-				Conditions.dew_point = psychrometry::dew_point(Conditions.temperature.value_or(Global.AirTemperature), std::clamp(humidity / 100.f, 0.01f, 1.f));
-		}
-		else if (keyword == "location")
-		{
-			float latitude{0.f};
-			float longitude{0.f};
-			if (next_number(latitude) && next_number(longitude))
-				Conditions.location = glm::vec2{latitude, longitude};
-		}
-		else if (keyword == "climate")
-		{
-			// climate [kind]: the weather the place has in this month; without a kind an average day
-			std::string kind{"typical"};
-			if ((i < Tokens.size()) && (false == is_section_keyword(Tokens[i])) && (false == number(Tokens[i]).has_value()))
-				kind = lower(Tokens[i++]);
-			if (false == describe_climate(Conditions, kind))
-				WriteLog("Weather: unknown kind of weather \"" + kind + "\"", logtype::file);
-		}
-		else if (keyword == "elevation")
-		{
-			float elevation{0.f};
-			if (next_number(elevation) && (Elevation != nullptr))
-				*Elevation = elevation;
-		}
-		else if (keyword == "seed")
-		{
-			float seed{0.f};
-			if (next_number(seed))
-				Conditions.seed = static_cast<std::uint32_t>(std::max(seed, 0.f));
-		}
-		else if (keyword == "snowcover")
-		{
-			// snowcover depth [drift [fresh [tracks]]]: the snow lying, m, how far it is worked into drifts and how loose it is, 0..1,
-			// and the share of it lying on the tracks too, as before the first train went (without it the tracks are cleared)
-			float depth{0.f};
-			if (next_number(depth))
-			{
-				Conditions.snow_depth = std::max(depth, 0.f);
-				next_number(Conditions.snow_drift);
-				next_number(Conditions.snow_fresh);
-				next_number(Conditions.snow_tracks);
-			}
-		}
-		else if (keyword == "transition")
-		{
-			float transition{0.f};
-			if (next_number(transition) && (Transition != nullptr))
-				*Transition = std::max(transition, 0.f);
-		}
-		else
-			WriteLog("Weather: unknown entry \"" + Tokens[i - 1] + "\"", logtype::file);
-	}
-	Conditions.normalize();
+	section_reader{Tokens, Conditions, Elevation, Transition}.run();
 }
 
 bool is_section_keyword(std::string const &Token)
@@ -422,6 +529,23 @@ bool is_section_keyword(std::string const &Token)
 	                                                   "elevation", "seed",       "transition", "snowcover", "wind",     "temperaturerange", "dewpoint", "humidity",      "location",  "climate"};
 	auto const token{lower(Token)};
 	return std::ranges::any_of(keywords, [&](char const *Keyword) { return token == Keyword; });
+}
+
+// the quoted report of a section given as a text is split by the reading of the text: glues it back up to the next keyword
+std::vector<std::string> glue_quoted_reports(std::vector<std::string> const &Tokens)
+{
+	std::vector<std::string> glued;
+	for (std::size_t i = 0; i < Tokens.size(); ++i)
+	{
+		glued.push_back(Tokens[i]);
+		if (lower(Tokens[i]) != "metar")
+			continue;
+		std::string report;
+		while (i + 1 < Tokens.size() && !is_section_keyword(Tokens[i + 1]))
+			report += (report.empty() ? "" : " ") + strip_quotes(Tokens[++i]);
+		glued.push_back(report);
+	}
+	return glued;
 }
 
 } // namespace
@@ -485,21 +609,21 @@ void weather_conditions::normalize()
 	cloud_wind_speed = std::clamp(cloud_wind_speed, 0.f, 100.f);
 }
 
-bool parse_metar(std::string_view const Report, weather_conditions &Conditions)
+namespace
 {
-	// underscores may stand for the spaces too, as in the text of a memory cell
-	auto report{upper(Report)};
-	std::ranges::replace(report, '_', ' ');
-	auto const tokens{split(report)};
+
+struct report_layer
+{
+	float coverage;
+	float base;
+	std::string kind;
+};
+
+// what the groups of a report said, before it is put into the weather
+struct metar_reading
+{
 	bool understood{false};
 	bool cloudsgiven{false};
-	std::vector<cloud_layer> clouds;
-	struct report_layer
-	{
-		float coverage;
-		float base;
-		std::string kind;
-	};
 	std::vector<report_layer> layers;
 	std::optional<float> visibility;
 	bool fog{false};
@@ -512,274 +636,408 @@ bool parse_metar(std::string_view const Report, weather_conditions &Conditions)
 	std::optional<float> verticalvisibility;
 	precipitation_type precipitation{precipitation_type::none};
 	float intensity{0.f};
+};
 
-	for (std::size_t i = 0; i < tokens.size(); ++i)
-	{
-		auto token{tokens[i]};
-		if (token == "TEMPO" || token == "BECMG" || token == "RMK" || token == "NOSIG" || token == "TREND")
-			break; // forecasts and remarks
-		if (token == "METAR" || token == "SPECI" || token == "AUTO" || token == "COR" || token == "NIL")
-			continue;
-		// wind: dddssKT, dddssGggKT, VRBssKT, MPS or KMH
-		{
-			auto const unit{token.ends_with("KT") ? 2 : (token.ends_with("MPS") || token.ends_with("KMH")) ? 3 : 0};
-			if (unit > 0 && token.size() >= 5 + static_cast<std::size_t>(unit))
-			{
-				auto const body{token.substr(0, token.size() - unit)};
-				auto const direction{body.substr(0, 3)};
-				auto speedtext{body.substr(3)};
-				std::string gusttext;
-				if (auto const gust = speedtext.find('G'); gust != std::string::npos)
-				{
-					gusttext = speedtext.substr(gust + 1);
-					speedtext = speedtext.substr(0, gust);
-				}
-				if ((all_digits(direction) || direction == "VRB") && all_digits(speedtext))
-				{
-					auto const scale{token.ends_with("KT") ? KNOTS : token.ends_with("KMH") ? (1.f / 3.6f) : 1.f};
-					auto const speed{static_cast<float>(std::stoi(speedtext)) * scale};
-					auto const gust{all_digits(gusttext) ? static_cast<float>(std::stoi(gusttext)) * scale : 0.f};
-					if (Global.weather_model())
-					{
-						// the wind at the ground, a variable one keeping its direction; the wind at the clouds is stronger
-						describe_wind(Conditions, direction != "VRB" ? static_cast<float>(std::stoi(direction)) : Conditions.wind_direction, speed, gust);
-					}
-					else
-					{
-						// the weather section of a scenery without weather.scenerymodel: the wind group moves the clouds, as it
-						// always did, and the wind at the ground stays the one of the simulation
-						if (direction != "VRB")
-							Conditions.cloud_wind_direction = static_cast<float>(std::stoi(direction));
-						Conditions.cloud_wind_speed = std::max(speed * 1.5f, 2.f);
-					}
-					understood = true;
-					continue;
-				}
-			}
-		}
-		// variable wind direction range, runway visual range, pressure
-		if ((token.size() == 7 && token[3] == 'V' && all_digits(token.substr(0, 3)) && all_digits(token.substr(4))) || (token.size() > 1 && token[0] == 'R' && token.find('/') != std::string::npos) ||
-		    (token.size() == 5 && (token[0] == 'Q' || token[0] == 'A') && all_digits(token.substr(1))))
-			continue;
-		// station and time
-		if ((token.size() == 4 && std::all_of(token.begin(), token.end(), [](char c) { return std::isalpha(static_cast<unsigned char>(c)) != 0; }) && i == 0) ||
-		    (token.size() == 7 && token.back() == 'Z' && all_digits(token.substr(0, 6))))
-			continue;
-		if (token == "CAVOK")
-		{
-			visibility = 15000.f;
-			cloudsgiven = true;
-			understood = true;
-			continue;
-		}
-		// visibility in metres, 9999 being 10 km or more
-		if (token.size() == 4 && all_digits(token))
-		{
-			auto const value{static_cast<float>(std::stoi(token))};
-			visibility = (value >= 9999.f) ? 15000.f : std::max(value, 50.f);
-			understood = true;
-			continue;
-		}
-		if (token.size() > 4 && all_digits(token.substr(0, 4)) && !all_digits(token.substr(4)) && token.substr(4).find_first_not_of("NESW") == std::string::npos)
-			continue; // lowest visibility in a direction
-		// visibility in statute miles: P6SM, 10SM, 1/2SM, 1 1/2SM
-		if (token.ends_with("SM"))
-		{
-			auto body{token.substr(0, token.size() - 2)};
-			float miles{-1.f};
-			if (!body.empty() && (body[0] == 'P' || body[0] == 'M'))
-				body.erase(0, 1);
-			if (auto const slash = body.find('/'); slash != std::string::npos)
-			{
-				auto const numerator{body.substr(0, slash)};
-				auto const denominator{body.substr(slash + 1)};
-				if (all_digits(numerator) && all_digits(denominator) && std::stoi(denominator) > 0)
-					miles = static_cast<float>(std::stoi(numerator)) / static_cast<float>(std::stoi(denominator));
-				// a whole number before the fraction
-				if (i > 0 && all_digits(tokens[i - 1]) && tokens[i - 1].size() <= 2 && visibility)
-					miles += *visibility / 1609.34f;
-			}
-			else if (all_digits(body))
-				miles = static_cast<float>(std::stoi(body));
-			if (miles >= 0.f)
-			{
-				visibility = std::max(miles * 1609.34f, 50.f);
-				understood = true;
-			}
-			continue;
-		}
-		if (all_digits(token) && token.size() <= 2 && i + 1 < tokens.size() && tokens[i + 1].ends_with("SM"))
-		{
-			// whole miles before a fraction, added by the fraction
-			visibility = static_cast<float>(std::stoi(token)) * 1609.34f;
-			continue;
-		}
-		// clouds
-		if (token == "SKC" || token == "CLR" || token == "NSC" || token == "NCD")
-		{
-			cloudsgiven = true;
-			understood = true;
-			continue;
-		}
-		if (token.size() >= 6 && coverage_from_amount(token.substr(0, 3)) >= 0.f)
-		{
-			auto const height{token.substr(3, 3)};
-			auto const kind{token.substr(6)};
-			cloudsgiven = true;
-			understood = true;
-			if (all_digits(height))
-				layers.emplace_back(coverage_from_amount(token.substr(0, 3)), static_cast<float>(std::stoi(height)) * 100.f * FEET, kind);
-			continue;
-		}
-		if (token.size() == 5 && token.starts_with("VV"))
-		{
-			if (all_digits(token.substr(2)))
-				verticalvisibility = static_cast<float>(std::stoi(token.substr(2))) * 100.f * FEET;
-			understood = true;
-			continue;
-		}
-		// temperature and dew point
-		if (auto const slash = token.find('/'); slash != std::string::npos && slash > 0)
-		{
-			auto temperature{token.substr(0, slash)};
-			auto const negative{temperature[0] == 'M'};
-			if (negative)
-				temperature.erase(0, 1);
-			if (all_digits(temperature) && temperature.size() <= 2)
-			{
-				Conditions.temperature = static_cast<float>(std::stoi(temperature)) * (negative ? -1.f : 1.f);
-				Conditions.temperature_min.reset();
-				Conditions.temperature_max.reset();
-				auto dewpoint{token.substr(slash + 1)};
-				auto const below{(false == dewpoint.empty()) && (dewpoint[0] == 'M')};
-				if (below)
-					dewpoint.erase(0, 1);
-				// the dew point tells the snow from the rain (world_weather::falling()). the weather section of a scenery without
-				// weather.scenerymodel goes by the air temperature alone, as it always did
-				if (all_digits(dewpoint) && (dewpoint.size() <= 2) && Global.weather_model())
-					Conditions.dew_point = static_cast<float>(std::stoi(dewpoint)) * (below ? -1.f : 1.f);
-				understood = true;
-				continue;
-			}
-		}
-		// present weather: intensity, descriptor, phenomena
-		{
-			std::string_view body{token};
-			float strength{0.6f};
-			if (body.starts_with('-'))
-			{
-				strength = 0.3f;
-				body.remove_prefix(1);
-			}
-			else if (body.starts_with('+'))
-			{
-				strength = 1.f;
-				body.remove_prefix(1);
-			}
-			else if (body.starts_with("VC"))
-			{
-				// in the vicinity only
-				continue;
-			}
-			bool recognized{false};
-			bool shallow{false};
-			bool patches{false};
-			bool freezing{false};
-			while (body.size() >= 2)
-			{
-				auto const code{body.substr(0, 2)};
-				body.remove_prefix(2);
-				if (code == "MI") { shallow = true; recognized = true; }
-				else if (code == "BC" || code == "PR") { patches = true; recognized = true; }
-				else if (code == "SH") { showers = true; recognized = true; }
-				else if (code == "TS") { thunder = true; showers = true; recognized = true; }
-				else if (code == "FZ") { freezing = true; recognized = true; }
-				else if (code == "DR" || code == "BL") { recognized = true; }
-				else if (code == "RA" || code == "DZ" || code == "UP")
-				{
-					if (precipitation != precipitation_type::snow)
-						precipitation = precipitation_type::rain;
-					intensity = std::max(intensity, strength * (code == "DZ" ? 0.4f : 1.f));
-					recognized = true;
-				}
-				else if (code == "SN" || code == "SG" || code == "PL" || code == "IC" || code == "GS" || code == "GR")
-				{
-					precipitation = precipitation_type::snow;
-					intensity = std::max(intensity, strength);
-					recognized = true;
-				}
-				else if (code == "FG") { fog = true; shallowfog = shallowfog || shallow; patchyfog = patchyfog || patches; recognized = true; }
-				else if (code == "BR") { mist = true; recognized = true; }
-				else if (code == "HZ" || code == "FU" || code == "DU" || code == "SA" || code == "VA") { haze = true; recognized = true; }
-				else
-				{
-					recognized = false;
-					break;
-				}
-			}
-			(void)freezing;
-			if (recognized)
-			{
-				understood = true;
-				continue;
-			}
-		}
-	}
-	if (!understood)
+// the groups which end the part of the report that tells the weather now: forecasts and remarks
+bool ends_report(std::string const &Token)
+{
+	return Token == "TEMPO" || Token == "BECMG" || Token == "RMK" || Token == "NOSIG" || Token == "TREND";
+}
+
+bool is_report_label(std::string const &Token)
+{
+	return Token == "METAR" || Token == "SPECI" || Token == "AUTO" || Token == "COR" || Token == "NIL";
+}
+
+// the length of the unit which ends a wind group: knots, metres per second or kilometres per hour; 0 if it isn't one
+int wind_unit_length(std::string const &Token)
+{
+	if (Token.ends_with("KT"))
+		return 2;
+	if (Token.ends_with("MPS") || Token.ends_with("KMH"))
+		return 3;
+	return 0;
+}
+
+// metres per second in the unit of a wind group
+float wind_scale(std::string const &Token)
+{
+	if (Token.ends_with("KT"))
+		return KNOTS;
+	if (Token.ends_with("KMH"))
+		return 1.f / 3.6f;
+	return 1.f;
+}
+
+// wind: dddssKT, dddssGggKT, VRBssKT, MPS or KMH. returns: true if the group was one
+bool read_wind_group(std::string const &Token, weather_conditions &Conditions, metar_reading &Reading)
+{
+	auto const unit{wind_unit_length(Token)};
+	if (unit <= 0 || Token.size() < 5 + static_cast<std::size_t>(unit))
 		return false;
+	auto const body{Token.substr(0, Token.size() - unit)};
+	auto const direction{body.substr(0, 3)};
+	auto speedtext{body.substr(3)};
+	std::string gusttext;
+	if (auto const gustmark = speedtext.find('G'); gustmark != std::string::npos)
+	{
+		gusttext = speedtext.substr(gustmark + 1);
+		speedtext = speedtext.substr(0, gustmark);
+	}
+	if (false == ((all_digits(direction) || direction == "VRB") && all_digits(speedtext)))
+		return false;
+	auto const scale{wind_scale(Token)};
+	auto const speed{static_cast<float>(std::stoi(speedtext)) * scale};
+	auto const gust{all_digits(gusttext) ? static_cast<float>(std::stoi(gusttext)) * scale : 0.f};
+	if (Global.weather_model())
+	{
+		// the wind at the ground, a variable one keeping its direction; the wind at the clouds is stronger
+		describe_wind(Conditions, direction != "VRB" ? static_cast<float>(std::stoi(direction)) : Conditions.wind_direction, speed, gust);
+	}
+	else
+	{
+		// the weather section of a scenery without weather.scenerymodel: the wind group moves the clouds, as it
+		// always did, and the wind at the ground stays the one of the simulation
+		if (direction != "VRB")
+			Conditions.cloud_wind_direction = static_cast<float>(std::stoi(direction));
+		Conditions.cloud_wind_speed = std::max(speed * 1.5f, 2.f);
+	}
+	Reading.understood = true;
+	return true;
+}
 
-	if (visibility)
-		Conditions.visibility = *visibility;
+// variable wind direction range, runway visual range, pressure
+bool is_range_or_pressure_group(std::string const &Token)
+{
+	return (Token.size() == 7 && Token[3] == 'V' && all_digits(Token.substr(0, 3)) && all_digits(Token.substr(4))) || (Token.size() > 1 && Token[0] == 'R' && Token.find('/') != std::string::npos) ||
+	       (Token.size() == 5 && (Token[0] == 'Q' || Token[0] == 'A') && all_digits(Token.substr(1)));
+}
+
+// station and time
+bool is_station_or_time_group(std::string const &Token, std::size_t const Index)
+{
+	return (Token.size() == 4 && std::all_of(Token.begin(), Token.end(), [](char c) { return std::isalpha(static_cast<unsigned char>(c)) != 0; }) && Index == 0) ||
+	       (Token.size() == 7 && Token.back() == 'Z' && all_digits(Token.substr(0, 6)));
+}
+
+// visibility in statute miles: P6SM, 10SM, 1/2SM, 1 1/2SM
+void read_statute_miles(std::vector<std::string> const &Tokens, std::size_t const Index, metar_reading &Reading)
+{
+	auto const &token{Tokens[Index]};
+	auto body{token.substr(0, token.size() - 2)};
+	float miles{-1.f};
+	if (!body.empty() && (body[0] == 'P' || body[0] == 'M'))
+		body.erase(0, 1);
+	if (auto const slash = body.find('/'); slash != std::string::npos)
+	{
+		auto const numerator{body.substr(0, slash)};
+		auto const denominator{body.substr(slash + 1)};
+		if (all_digits(numerator) && all_digits(denominator) && std::stoi(denominator) > 0)
+			miles = static_cast<float>(std::stoi(numerator)) / static_cast<float>(std::stoi(denominator));
+		// a whole number before the fraction
+		if (Index > 0 && all_digits(Tokens[Index - 1]) && Tokens[Index - 1].size() <= 2 && Reading.visibility)
+			miles += *Reading.visibility / 1609.34f;
+	}
+	else if (all_digits(body))
+		miles = static_cast<float>(std::stoi(body));
+	if (miles >= 0.f)
+	{
+		Reading.visibility = std::max(miles * 1609.34f, 50.f);
+		Reading.understood = true;
+	}
+}
+
+// the groups about the visibility: CAVOK, metres, the lowest one in a direction, statute miles. returns: true if the group was one
+bool read_visibility_group(std::vector<std::string> const &Tokens, std::size_t const Index, metar_reading &Reading)
+{
+	auto const &token{Tokens[Index]};
+	if (token == "CAVOK")
+	{
+		Reading.visibility = 15000.f;
+		Reading.cloudsgiven = true;
+		Reading.understood = true;
+		return true;
+	}
+	// visibility in metres, 9999 being 10 km or more
+	if (token.size() == 4 && all_digits(token))
+	{
+		auto const value{static_cast<float>(std::stoi(token))};
+		Reading.visibility = (value >= 9999.f) ? 15000.f : std::max(value, 50.f);
+		Reading.understood = true;
+		return true;
+	}
+	if (token.size() > 4 && all_digits(token.substr(0, 4)) && !all_digits(token.substr(4)) && token.substr(4).find_first_not_of("NESW") == std::string::npos)
+		return true; // lowest visibility in a direction
+	if (token.ends_with("SM"))
+	{
+		read_statute_miles(Tokens, Index, Reading);
+		return true;
+	}
+	if (all_digits(token) && token.size() <= 2 && Index + 1 < Tokens.size() && Tokens[Index + 1].ends_with("SM"))
+	{
+		// whole miles before a fraction, added by the fraction
+		Reading.visibility = static_cast<float>(std::stoi(token)) * 1609.34f;
+		return true;
+	}
+	return false;
+}
+
+// the groups about the clouds: none, a layer, the vertical visibility. returns: true if the group was one
+bool read_cloud_group(std::string const &Token, metar_reading &Reading)
+{
+	if (Token == "SKC" || Token == "CLR" || Token == "NSC" || Token == "NCD")
+	{
+		Reading.cloudsgiven = true;
+		Reading.understood = true;
+		return true;
+	}
+	if (Token.size() >= 6 && coverage_from_amount(Token.substr(0, 3)) >= 0.f)
+	{
+		auto const height{Token.substr(3, 3)};
+		auto const kind{Token.substr(6)};
+		Reading.cloudsgiven = true;
+		Reading.understood = true;
+		if (all_digits(height))
+			Reading.layers.emplace_back(coverage_from_amount(Token.substr(0, 3)), static_cast<float>(std::stoi(height)) * 100.f * FEET, kind);
+		return true;
+	}
+	if (Token.size() == 5 && Token.starts_with("VV"))
+	{
+		if (all_digits(Token.substr(2)))
+			Reading.verticalvisibility = static_cast<float>(std::stoi(Token.substr(2))) * 100.f * FEET;
+		Reading.understood = true;
+		return true;
+	}
+	return false;
+}
+
+// temperature and dew point. returns: true if the group was one
+bool read_temperature_group(std::string const &Token, weather_conditions &Conditions, metar_reading &Reading)
+{
+	auto const slash = Token.find('/');
+	if (slash == std::string::npos || slash == 0)
+		return false;
+	auto temperature{Token.substr(0, slash)};
+	auto const negative{temperature[0] == 'M'};
+	if (negative)
+		temperature.erase(0, 1);
+	if (false == (all_digits(temperature) && temperature.size() <= 2))
+		return false;
+	Conditions.temperature = static_cast<float>(std::stoi(temperature)) * (negative ? -1.f : 1.f);
+	Conditions.temperature_min.reset();
+	Conditions.temperature_max.reset();
+	auto dewpoint{Token.substr(slash + 1)};
+	auto const below{(false == dewpoint.empty()) && (dewpoint[0] == 'M')};
+	if (below)
+		dewpoint.erase(0, 1);
+	// the dew point tells the snow from the rain (world_weather::falling()). the weather section of a scenery without
+	// weather.scenerymodel goes by the air temperature alone, as it always did
+	if (all_digits(dewpoint) && (dewpoint.size() <= 2) && Global.weather_model())
+		Conditions.dew_point = static_cast<float>(std::stoi(dewpoint)) * (below ? -1.f : 1.f);
+	Reading.understood = true;
+	return true;
+}
+
+// the descriptors of a present weather group (MI, BC, PR, SH, TS, FZ, DR, BL). returns: true if the code was one
+bool read_descriptor_code(std::string_view const Code, bool &Shallow, bool &Patches, metar_reading &Reading)
+{
+	if (Code == "MI")
+		Shallow = true;
+	else if (Code == "BC" || Code == "PR")
+		Patches = true;
+	else if (Code == "SH")
+		Reading.showers = true;
+	else if (Code == "TS")
+	{
+		Reading.thunder = true;
+		Reading.showers = true;
+	}
+	else
+		return Code == "FZ" || Code == "DR" || Code == "BL";
+	return true;
+}
+
+// what falls: the rain, the drizzle, the snow, the ice. returns: true if the code was one
+bool read_precipitation_code(std::string_view const Code, float const Strength, metar_reading &Reading)
+{
+	if (Code == "RA" || Code == "DZ" || Code == "UP")
+	{
+		if (Reading.precipitation != precipitation_type::snow)
+			Reading.precipitation = precipitation_type::rain;
+		Reading.intensity = std::max(Reading.intensity, Strength * (Code == "DZ" ? 0.4f : 1.f));
+		return true;
+	}
+	if (Code == "SN" || Code == "SG" || Code == "PL" || Code == "IC" || Code == "GS" || Code == "GR")
+	{
+		Reading.precipitation = precipitation_type::snow;
+		Reading.intensity = std::max(Reading.intensity, Strength);
+		return true;
+	}
+	return false;
+}
+
+// the fog, the mist and the haze. returns: true if the code was one
+bool read_obscuration_code(std::string_view const Code, bool const Shallow, bool const Patches, metar_reading &Reading)
+{
+	if (Code == "FG")
+	{
+		Reading.fog = true;
+		Reading.shallowfog = Reading.shallowfog || Shallow;
+		Reading.patchyfog = Reading.patchyfog || Patches;
+		return true;
+	}
+	if (Code == "BR")
+	{
+		Reading.mist = true;
+		return true;
+	}
+	if (Code == "HZ" || Code == "FU" || Code == "DU" || Code == "SA" || Code == "VA")
+	{
+		Reading.haze = true;
+		return true;
+	}
+	return false;
+}
+
+// present weather: intensity, descriptor, phenomena
+void read_present_weather(std::string const &Token, metar_reading &Reading)
+{
+	std::string_view body{Token};
+	float strength{0.6f};
+	if (body.starts_with('-'))
+	{
+		strength = 0.3f;
+		body.remove_prefix(1);
+	}
+	else if (body.starts_with('+'))
+	{
+		strength = 1.f;
+		body.remove_prefix(1);
+	}
+	else if (body.starts_with("VC"))
+	{
+		// in the vicinity only
+		return;
+	}
+	bool recognized{false};
+	bool shallow{false};
+	bool patches{false};
+	while (body.size() >= 2)
+	{
+		auto const code{body.substr(0, 2)};
+		body.remove_prefix(2);
+		recognized = read_descriptor_code(code, shallow, patches, Reading) || read_precipitation_code(code, strength, Reading) || read_obscuration_code(code, shallow, patches, Reading);
+		if (false == recognized)
+			break;
+	}
+	if (recognized)
+		Reading.understood = true;
+}
+
+// the fog the report has: the thickness of it, from the vertical visibility, the shallow fog or the ordinary one
+float fog_thickness_of(metar_reading const &Reading)
+{
+	if (Reading.verticalvisibility)
+		return std::max(*Reading.verticalvisibility, 30.f);
+	return Reading.shallowfog ? 8.f : 120.f;
+}
+
+float fog_noise_of(metar_reading const &Reading)
+{
+	if (Reading.patchyfog)
+		return 0.8f;
+	return Reading.shallowfog ? 0.5f : 0.3f;
+}
+
+// the visibility, the fog and the haze, the precipitation of what the report said
+void apply_air(metar_reading const &Reading, weather_conditions &Conditions)
+{
+	if (Reading.visibility)
+		Conditions.visibility = *Reading.visibility;
 	Conditions.groundfog_thickness = 0.f;
-	if (fog || verticalvisibility)
+	if (Reading.fog || Reading.verticalvisibility)
 	{
 		// the reported visibility is the one in the fog; above it the air is clearer
-		auto const infog{visibility.value_or(500.f)};
+		auto const infog{Reading.visibility.value_or(500.f)};
 		Conditions.groundfog_visibility = infog;
-		Conditions.groundfog_thickness = verticalvisibility ? std::max(*verticalvisibility, 30.f) : shallowfog ? 8.f : 120.f;
+		Conditions.groundfog_thickness = fog_thickness_of(Reading);
 		Conditions.visibility = std::max(infog * 6.f, 4000.f);
-		Conditions.fog_noise = patchyfog ? 0.8f : shallowfog ? 0.5f : 0.3f;
+		Conditions.fog_noise = fog_noise_of(Reading);
 	}
-	else if (mist || haze)
+	else if (Reading.mist || Reading.haze)
 	{
-		Conditions.haze_height = mist ? 300.f : 1200.f;
-		Conditions.fog_noise = mist ? 0.4f : 0.2f;
+		Conditions.haze_height = Reading.mist ? 300.f : 1200.f;
+		Conditions.fog_noise = Reading.mist ? 0.4f : 0.2f;
 	}
 	else
 		Conditions.haze_height = 800.f;
-	if (precipitation != precipitation_type::none)
+	if (Reading.precipitation != precipitation_type::none)
 	{
-		Conditions.precipitation = precipitation;
-		Conditions.precipitation_intensity = std::clamp(intensity, 0.1f, 1.f);
+		Conditions.precipitation = Reading.precipitation;
+		Conditions.precipitation_intensity = std::clamp(Reading.intensity, 0.1f, 1.f);
 	}
 	else
 	{
 		Conditions.precipitation = precipitation_type::none;
 		Conditions.precipitation_intensity = 0.f;
 	}
-	if (cloudsgiven || verticalvisibility)
+}
+
+// the genus of a layer of a report: the convective ones are named, the others are told by the height, the amount and the precipitation
+cloud_type report_layer_type(report_layer const &Layer, bool const Precipitating, bool const Showers)
+{
+	if (Layer.kind == "CB")
+		return cloud_type::cumulonimbus;
+	if (Layer.kind == "TCU")
+		return cloud_type::towering_cumulus;
+	return report_genus(Layer.base, Layer.coverage, Precipitating, Showers);
+}
+
+// the layers of the clouds of what the report said
+std::vector<cloud_layer> report_clouds(metar_reading const &Reading)
+{
+	std::vector<cloud_layer> clouds;
+	auto const precipitating{Reading.precipitation != precipitation_type::none};
+	for (std::size_t l = 0; l < Reading.layers.size(); ++l)
 	{
-		auto const precipitating{precipitation != precipitation_type::none};
-		for (std::size_t l = 0; l < layers.size(); ++l)
-		{
-			auto const &layer{layers[l]};
-			cloud_type type;
-			if (layer.kind == "CB")
-				type = cloud_type::cumulonimbus;
-			else if (layer.kind == "TCU")
-				type = cloud_type::towering_cumulus;
-			else
-				type = report_genus(layer.base, layer.coverage, precipitating && l == 0, showers);
-			auto cloud{typical_layer(type, layer.coverage, layer.base)};
-			// a layer doesn't reach into the next one reported above it, apart from the towers
-			if ((l + 1 < layers.size()) && (type != cloud_type::cumulonimbus) && (type != cloud_type::towering_cumulus))
-				cloud.top = std::max(cloud.base + 100.f, std::min(cloud.top, layers[l + 1].base - 100.f));
-			clouds.push_back(cloud);
-		}
-		if (thunder && std::none_of(clouds.begin(), clouds.end(), [](cloud_layer const &Layer) { return Layer.type == cloud_type::cumulonimbus; }))
-			clouds.push_back(typical_layer(cloud_type::cumulonimbus, 0.3f, 900.f));
-		Conditions.clouds = clouds;
+		auto const &layer{Reading.layers[l]};
+		auto const type{report_layer_type(layer, precipitating && l == 0, Reading.showers)};
+		auto cloud{typical_layer(type, layer.coverage, layer.base)};
+		// a layer doesn't reach into the next one reported above it, apart from the towers
+		if ((l + 1 < Reading.layers.size()) && (type != cloud_type::cumulonimbus) && (type != cloud_type::towering_cumulus))
+			cloud.top = std::max(cloud.base + 100.f, std::min(cloud.top, Reading.layers[l + 1].base - 100.f));
+		clouds.push_back(cloud);
 	}
+	if (Reading.thunder && std::none_of(clouds.begin(), clouds.end(), [](cloud_layer const &Layer) { return Layer.type == cloud_type::cumulonimbus; }))
+		clouds.push_back(typical_layer(cloud_type::cumulonimbus, 0.3f, 900.f));
+	return clouds;
+}
+
+} // namespace
+
+bool parse_metar(std::string_view const Report, weather_conditions &Conditions)
+{
+	// underscores may stand for the spaces too, as in the text of a memory cell
+	auto report{upper(Report)};
+	std::ranges::replace(report, '_', ' ');
+	auto const tokens{split(report)};
+	metar_reading reading;
+	for (std::size_t i = 0; i < tokens.size(); ++i)
+	{
+		auto const &token{tokens[i]};
+		if (ends_report(token))
+			break; // forecasts and remarks
+		if (is_report_label(token) || read_wind_group(token, Conditions, reading) || is_range_or_pressure_group(token) || is_station_or_time_group(token, i) || read_visibility_group(tokens, i, reading) ||
+		    read_cloud_group(token, reading) || read_temperature_group(token, Conditions, reading))
+			continue;
+		read_present_weather(token, reading);
+	}
+	if (!reading.understood)
+		return false;
+
+	apply_air(reading, Conditions);
+	if (reading.cloudsgiven || reading.verticalvisibility)
+		Conditions.clouds = report_clouds(reading);
 	Conditions.normalize();
 	return true;
 }
@@ -1419,20 +1677,7 @@ bool world_weather::apply_text(std::string_view const Text, float const Transiti
 	auto transition{Transition};
 	if (is_section_keyword(tokens.front()))
 	{
-		// the quoted report of a section given as a text is split here, glue it back up to the next keyword
-		std::vector<std::string> glued;
-		for (std::size_t i = 0; i < tokens.size(); ++i)
-		{
-			glued.push_back(tokens[i]);
-			if (lower(tokens[i]) == "metar")
-			{
-				std::string report;
-				while (i + 1 < tokens.size() && !is_section_keyword(tokens[i + 1]))
-					report += (report.empty() ? "" : " ") + strip_quotes(tokens[++i]);
-				glued.push_back(report);
-			}
-		}
-		parse_section(glued, conditions, nullptr, &transition);
+		parse_section(glue_quoted_reports(tokens), conditions, nullptr, &transition);
 	}
 	else if (!parse_metar(Text, conditions))
 		return false;
