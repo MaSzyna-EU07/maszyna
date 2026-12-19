@@ -328,9 +328,9 @@ TEST_CASE("wheel clatter: an axle is placed over a row of short tracks, and no p
 {
 	ChainLayout const layout;
 	// 3 m past the end of the first track: over six 0.48 m tracks and 0.12 m into the seventh
-	auto const near { rail_clatter::PlaceAt( layout, 1, 0, 103.0, ChainPlace {} ) };
-	CHECK( near.track == 8 );
-	CHECK( near.along == doctest::Approx( 0.12 ) );
+	auto const landed { rail_clatter::PlaceAt( layout, 1, 0, 103.0, ChainPlace {} ) };
+	CHECK( landed.track == 8 );
+	CHECK( landed.along == doctest::Approx( 0.12 ) );
 	// 4 m past it would need more tracks than are walked: no place rather than one past the end of a track
 	CHECK( rail_clatter::PlaceAt( layout, 1, 0, 104.0, ChainPlace {} ).track == 0 );
 }
