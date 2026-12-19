@@ -239,7 +239,7 @@ void appendEscaped(char const c, std::istream &stream, std::string &out)
 
 } // namespace
 
-std::string locale::parse_c_literal(const std::string &str)
+std::string locale::parse_c_literal(const std::string &str) const
 {
 	std::istringstream stream(str);
 	std::string out;
