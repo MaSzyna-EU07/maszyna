@@ -1152,12 +1152,12 @@ void physics::Vehicle::EIMICTraxxLocalBrake(double dt)
 {
 	if (LocalBrakeRatio() < 0.4) // pozycja 0, odhamowywanie
 	{
-		eim_localbrake -= dt * 0.17;
+		eim_localbrake -= dt * brakes.config.independentTraxxRate;
 	}
 
 	if (LocalBrakeRatio() > 0.6) // pozycja 2, zahamowywanie
 	{
-		eim_localbrake += dt * 0.17;
+		eim_localbrake += dt * brakes.config.independentTraxxRate;
 		eim_localbrake = std::max(eim_localbrake, brakes.cylinderPressure / brakes.config.maxCylinderPressure[0]);
 	}
 	else // pozycja 1, utrzymanie cisnienia

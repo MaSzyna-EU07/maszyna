@@ -362,6 +362,8 @@ class TBrake
 	weather_physics::brake_material Material{weather_physics::brake_material::cast_iron};
 	/// <summary>The share of the friction the water and the ice on the brakes leave, set by the vehicle every step.</summary>
 	double WeatherFactor{1.0};
+	/// <summary>The share of its friction at rest the friction pair loses with each km/h (Brake: DiskMuV); 0, the friction is the material's alone.</summary>
+	double FrictionSpeedFade{0.0};
 	/// <summary>Maximum brake cylinder pressure [bar] in service braking.</summary>
 	double MaxBP = 0.0; // najwyzsze cisnienie
 	/// <summary>Number of braked axles on the vehicle.</summary>
@@ -431,6 +433,11 @@ class TBrake
 	void weather_factor(double const Factor)
 	{
 		WeatherFactor = Factor;
+	}
+	/// <summary>Sets the share of its friction at rest the friction pair loses with each km/h (Brake: DiskMuV); 0, none.</summary>
+	void SetFrictionSpeedFade(double const Fade)
+	{
+		FrictionSpeedFade = Fade;
 	}
 	/// <summary>
 	/// Advances the brake distributor for one simulation step and returns the net
@@ -570,6 +577,13 @@ class TBrake
 	/// </summary>
 	/// <param name="EDstate">ED brake intensity (0..1).</param>
 	virtual void SetED(double const EDstate) { /* no effect for this device type */ } // stan hamulca ED do luzowania
+	/// <summary>
+	/// Holds the cylinder pressure the distributor gives by the brake pipe to at most the given one, for a dynamic brake
+	/// which gives the rest of the braking force; the local brake and the anti-slip brake aren't held. Default no-op;
+	/// overridden where supported.
+	/// </summary>
+	/// <param name="Limit">The most pressure [bar]; under 0, not held.</param>
+	virtual void SetOwnPressureLimit(double const /*Limit*/) { /* no effect for this device type */ }
 	/// <summary>Sets the universal-button flags (see TUniversalBrake).</summary>
 	/// <param name="flag">Combined ub_* flags.</param>
 	virtual void SetUniversalFlag(int flag)
@@ -1093,12 +1107,35 @@ class TKE : public TBrake
 	double LBP = 0.0; // cisnienie hamulca pomocniczego
 	/// <summary>Disc brakes rather than cast iron blocks, which keeps the rapid step on; set in Init from the friction material.</summary>
 	bool DiscFriction = false; // tarczowki, nie zeliwo
+	/// <summary>The most pressure the distributor gives the cylinders by the brake pipe (SetOwnPressureLimit()); under 0, not held.</summary>
+	double OwnPressureLimit{-1.0};
 
 	// the parts of GetPF() and CheckState()
 	double CylinderFlowKE(double IMP, double BCP, double BVP, double Vel, double dt);
 	void CheckStateHeld(double BCP, double VVP, double CVP);
 
   public:
+	/// <summary>
+	/// The nozzles the impulse chamber fills and empties through, which set the times of the cylinders, in the unit the
+	/// flows of the valve are counted in: the one of G, and the one which opens beside it in P and R.
+	/// </summary>
+	struct ChamberNozzles
+	{
+		double fillG{0.113}; // Brake: KEFillG
+		double fillPR{0.636}; // Brake: KEFillPR
+		double releaseG{0.139}; // Brake: KEReleaseG
+		double releasePR{0.283}; // Brake: KEReleasePR
+	};
+	/// <summary>Sets the nozzles of the impulse chamber.</summary>
+	void SetChamberNozzles(ChamberNozzles const &Set)
+	{
+		ImpulseNozzles = Set;
+	}
+	/// <summary>Holds the pressure the distributor gives the cylinders by the brake pipe to at most the given one [bar]; under 0, not held.</summary>
+	void SetOwnPressureLimit(double const Limit) override
+	{
+		OwnPressureLimit = Limit;
+	}
 	/// <summary>What the valve keeps from one step to the next beside the air in its reservoirs (see TBrake::latches()).</summary>
 	std::vector<double> latches() const override;
 	void latches(std::vector<double> const &State) override;
@@ -1138,6 +1175,9 @@ class TKE : public TBrake
 		CntrlRes = std::make_shared<TReservoir>();
 		Brak2Res = std::make_shared<TReservoir>();
 	}
+
+  private:
+	ChamberNozzles ImpulseNozzles;
 };
 
 /// <summary>

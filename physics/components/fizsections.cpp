@@ -287,6 +287,14 @@ void readBrakeCylinders(physics::Braking &brakes, std::string const &line)
 	// at RV and doesn't read them
 	extract_value(brakes.config.rapidOnSpeed, "RapidOnSpeed", line, "");
 	extract_value(brakes.config.rapidOffSpeed, "RapidOffSpeed", line, "");
+	// the friction of the pair falling with the speed, as that of the pads of a disc brake does [1/(km/h)]
+	physics::fiz::ReadNotNegative(brakes.config.frictionSpeedFade, "DiskMuV", line);
+	// the nozzles of the impulse chamber of a KE valve, which set the times its cylinders fill and empty in: that of G and
+	// the one which opens beside it in P and R, in the unit of the valve's flows
+	physics::fiz::ReadPositive(brakes.config.chamberNozzles.fillG, "KEFillG", line);
+	physics::fiz::ReadNotNegative(brakes.config.chamberNozzles.fillPR, "KEFillPR", line);
+	physics::fiz::ReadPositive(brakes.config.chamberNozzles.releaseG, "KEReleaseG", line);
+	physics::fiz::ReadNotNegative(brakes.config.chamberNozzles.releasePR, "KEReleasePR", line);
 }
 
 } // namespace
@@ -902,6 +910,8 @@ void physics::Vehicle::LoadFIZ_CntrlControllers(std::string const &line)
 	extract_value(EIMCtrlType, "EIMCtrlType", line, "");
 	EIMCtrlType = std::clamp(EIMCtrlType, 0, 3);
 	extract_value(brakes.config.independentTraxx, "LocalBrakeTraxx", line, "");
+	// the pace of the independent brake of the Traxx kind, the share of its whole in a second
+	physics::fiz::ReadPositive(brakes.config.independentTraxxRate, "LocalBrakeTraxxRate", line);
 	extract_value(EIMCtrlAdditionalZeros, "EIMCtrlAddZeros", line, "");
 	extract_value(eimCtrlEmergency, "EIMCtrlEmergency", line, "");
 	// Elf (EIMCtrlType 2): an emergency brake position below the controller's position 0, which shifts the other positions up by one

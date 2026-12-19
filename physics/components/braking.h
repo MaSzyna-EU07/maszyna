@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include <memory>
 #include <string>
 
+#include "physics/brakes.h"
 #include "physics/vehicletypes.h"
 
 class TReservoir;
@@ -175,6 +176,7 @@ struct Braking
 		TBrakeHandle driverValveType = TBrakeHandle::NoHandle;
 		TBrakeHandle independentValveType = TBrakeHandle::NoHandle;
 		bool independentTraxx = false; // the independent brake of the Traxx kind
+		double independentTraxxRate{0.17}; // LocalBrakeTraxxRate: the share of its whole it goes up or down by in a second
 		DriverValveSettings driverValveSettings;
 		TLocalBrake localKind = TLocalBrake::NoBrake; // the kind of the individual brake
 		TBrakePressureTable pressureTable; // the pressures in the pipe of the positions of the driver's valve
@@ -197,6 +199,10 @@ struct Braking
 		double rapidSpeed = 55.0; // the speed the rapid brake switches at
 		double rapidOnSpeed = 0.0; // RapidOnSpeed: the speed the rapid step of an LSt comes in over [km/h]; 0, at 55 km/h
 		double rapidOffSpeed = 0.0; // RapidOffSpeed: the speed it goes out under [km/h]; 0, at RapidOnSpeed
+		// DiskMuV: the share of its friction at rest the friction pair loses with each km/h; 0, the friction is the material's alone
+		double frictionSpeedFade{0.0};
+		// KEFillG, KEFillPR, KEReleaseG, KEReleasePR: the nozzles of the impulse chamber of a KE valve
+		TKE::ChamberNozzles chamberNozzles;
 		double pipeSection = 0.0; // Spg: the cross-section of the brake pipe
 		bool emergencyCutsOffDriverValve = false; // EmergencyCutsOffHandle
 		TBrakeDelayTable delays; // the delays of applying and releasing
