@@ -288,3 +288,19 @@ TEST_CASE("wheel clatter: a track shorter than the step of an axle is run over, 
 	// past an end with nothing joined
 	CHECK( rail_clatter::PlaceAt( layout, main, 0, 100.5, RailsPlace {} ).track == none );
 }
+
+TEST_CASE("wheel clatter: an axle further from its follower than a short track is long is placed on the track beyond it")
+{
+	using enum Rails;
+	RailsLayout const layout;
+	// 1.2 m past the end of the track before: over the 0.5 m track and 0.7 m into the one after it
+	auto const ahead { rail_clatter::PlaceAt( layout, before, 0, 101.2, RailsPlace {} ) };
+	CHECK( ahead.track == after );
+	CHECK( ahead.along == doctest::Approx( 0.7 ) );
+	// and the other way
+	auto const behind { rail_clatter::PlaceAt( layout, after, 0, -1.2, RailsPlace {} ) };
+	CHECK( behind.track == before );
+	CHECK( behind.along == doctest::Approx( 99.3 ) );
+	// with the follower on the short track
+	CHECK( rail_clatter::PlaceAt( layout, shortOne, 0, 1.7, RailsPlace {} ).track == after );
+}

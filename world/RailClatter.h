@@ -10,7 +10,10 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstddef>
+#include <initializer_list>
 #include <iterator>
 #include <span>
 #include <utility>
@@ -211,26 +214,32 @@ Entry EntryFrom( Layout const &layout, Member const track, Member const from, in
     return {};
 }
 
-// the place under the point Along of the Path of the Track, which may lie past one of its ends: one track on at most. Before is the place
-// the axle was at before, whose path it keeps on the same track. No track where none is joined there
+// the place under the point Along of the Path of the Track, which may lie past one of its ends: a few tracks on at most, as a track can be
+// shorter than the distance of the axle from its follower. Before is the place the axle was at before, whose path it keeps on the same
+// track. No track where none is joined there
 template <typename Member, typename Layout>
 Place<Member> PlaceAt( Layout const &layout, Member const track, int const path, double const along, Place<Member> const &before ) {
 
-    auto const length { layout.length( track, path ) };
-    if( along >= 0.0 && along <= length ) {
-        return { track, path, along };
+    int constexpr tracksOn { 3 };
+    Place<Member> place { track, path, along };
+    for( auto passed { 0 }; passed < tracksOn; ++passed ) {
+        auto const length { layout.length( place.track, place.path ) };
+        if( place.along >= 0.0 && place.along <= length ) {
+            return place;
+        }
+        auto const end { place.along < 0.0 ? 0 : 1 };
+        auto const other { layout.neighbour( place.track, place.path, end ) };
+        if( other == Member {} ) {
+            return {};
+        }
+        auto const entry { EntryFrom( layout, other, place.track, before.track == other ? before.path : -1 ) };
+        if( entry.path < 0 ) {
+            return {};
+        }
+        auto const past { end == 0 ? -place.along : place.along - length };
+        place = { other, entry.path, entry.end == 0 ? past : layout.length( other, entry.path ) - past };
     }
-    auto const end { along < 0.0 ? 0 : 1 };
-    auto const other { layout.neighbour( track, path, end ) };
-    if( other == Member {} ) {
-        return {};
-    }
-    auto const entry { EntryFrom( layout, other, track, before.track == other ? before.path : -1 ) };
-    if( entry.path < 0 ) {
-        return {};
-    }
-    auto const past { end == 0 ? -along : along - length };
-    return { other, entry.path, entry.end == 0 ? past : layout.length( other, entry.path ) - past };
+    return place;
 }
 
 // a stretch of a path an axle ran over
@@ -242,10 +251,30 @@ struct Stretch {
     double to { 0.0 };
 };
 
+// the stretches an axle ran over on a step, three at most: kept in place, as every moving axle takes them in every frame
+template <typename Member>
+class Stretches {
+public:
+    Stretches() = default;
+    Stretches( std::initializer_list<Stretch<Member>> const stretches ) :
+        count { stretches.size() } {
+        std::ranges::copy( stretches, items.begin() );
+    }
+    auto begin() const { return items.begin(); }
+    auto end() const { return items.begin() + static_cast<std::ptrdiff_t>( count ); }
+    std::size_t size() const { return count; }
+    bool empty() const { return count == 0; }
+    Stretch<Member> const &operator[]( std::size_t const index ) const { return items[ index ]; }
+
+private:
+    std::array<Stretch<Member>, 3> items {};
+    std::size_t count { 0 };
+};
+
 // the stretches an axle ran over going from the place Last to the place Next, out of the End of the path of Last through one track between
 // them; none where Next isn't reached so
 template <typename Member, typename Layout>
-std::vector<Stretch<Member>> RouteThrough( Layout const &layout, Place<Member> const &last, Place<Member> const &next, int const end ) {
+Stretches<Member> RouteThrough( Layout const &layout, Place<Member> const &last, Place<Member> const &next, int const end ) {
 
     auto const between { layout.neighbour( last.track, last.path, end ) };
     if( between == Member {} ) {
@@ -272,7 +301,7 @@ std::vector<Stretch<Member>> RouteThrough( Layout const &layout, Place<Member> c
 // the stretches an axle ran over going from the place Last to the place Next, in order: on one track, on two joined to each other, or on
 // three, as where the axle ran over a track shorter than its step. None where they aren't joined so: the vehicle was moved
 template <typename Member, typename Layout>
-std::vector<Stretch<Member>> Route( Layout const &layout, Place<Member> const &last, Place<Member> const &next ) {
+Stretches<Member> Route( Layout const &layout, Place<Member> const &last, Place<Member> const &next ) {
 
     if( last.track == next.track ) {
         return { { next.track, next.path, last.along, next.along } };

@@ -775,7 +775,7 @@ bool jointBetween( TTrack &last, TTrack &next ) {
 }
 
 // whether an axle ran over a rail joint or a gap on the Stretches of the tracks it ran over on a step
-bool ranOverJointOrGap( std::vector<rail_clatter::Stretch<TTrack *>> const &stretches ) {
+bool ranOverJointOrGap( rail_clatter::Stretches<TTrack *> const &stretches ) {
 
     auto const joint { std::ranges::adjacent_find( stretches, []( auto const &last, auto const &next ) {
         return jointBetween( *last.track, *next.track ); } ) };
