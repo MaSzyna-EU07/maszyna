@@ -1632,7 +1632,7 @@ void scene_walk::Render_Instanced( TModel3d *Model, std::vector<queued_instance>
 		m_current_instance_base = baseinstance + static_cast<std::uint32_t>( band_start );
 
 		Model->Root->fSquareDist = m_instance_banddistances[ band ]; // shared global, used by submodel LOD
-		Model->Root->ReplacableSet( ( batch_material != nullptr ? batch_material->replacable_skins : nullptr ), alpha );
+		TSubModel::ReplacableSet( ( batch_material != nullptr ? batch_material->replacable_skins : nullptr ), alpha );
 		Model->Root->pRoot = Model;
 
 		// the crossfade sets the swaying of the draws, which the walk of the next band starts again from
@@ -1804,7 +1804,7 @@ void scene_walk::Render_Sleepers( TTrack *Track )
 		Model->Root->fSquareDist = band_distancesquared;
 		auto alpha = ( has_skin ? sleeper_material.textures_alpha : 0x30300030 );
 		alpha ^= 0x0F0F000F;
-		Model->Root->ReplacableSet( ( has_skin ? sleeper_material.replacable_skins : nullptr ), alpha );
+		TSubModel::ReplacableSet( ( has_skin ? sleeper_material.replacable_skins : nullptr ), alpha );
 		Model->Root->pRoot = Model;
 
 		Render( Model->Root );
@@ -2023,7 +2023,7 @@ void scene_walk::Flush_Timbers()
 			m_current_instance_base = bucket.first;
 			// inside the range of the level of detail the beams are at
 			model->Root->fSquareDist = ( bucket.part >= 0 ? 0.f : bucket.band + 1.f );
-			model->Root->ReplacableSet( ( beammodel.skin != null_handle ? skins.replacable_skins : nullptr ), alpha );
+			TSubModel::ReplacableSet( ( beammodel.skin != null_handle ? skins.replacable_skins : nullptr ), alpha );
 			model->Root->pRoot = model;
 			Render( model->Root );
 			m_current_instance_count = 0;
@@ -2346,7 +2346,7 @@ bool scene_walk::Render(TModel3d *Model, material_data const *Material, float co
 	Model->Root->fSquareDist = Squaredistance; // zmienna globalna!
 
 	// setup
-	Model->Root->ReplacableSet((Material != nullptr ? Material->replacable_skins : nullptr), alpha);
+	TSubModel::ReplacableSet((Material != nullptr ? Material->replacable_skins : nullptr), alpha);
 
 	Model->Root->pRoot = Model;
 
@@ -3653,7 +3653,7 @@ bool scene_walk::Render_Alpha(TModel3d *Model, material_data const *Material, fl
 	Model->Root->fSquareDist = Squaredistance; // zmienna globalna!
 
 	// setup
-	Model->Root->ReplacableSet((Material != nullptr ? Material->replacable_skins : nullptr), alpha);
+	TSubModel::ReplacableSet((Material != nullptr ? Material->replacable_skins : nullptr), alpha);
 
 	Model->Root->pRoot = Model;
 

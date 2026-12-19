@@ -605,7 +605,7 @@ void scene_walk::Walk_Indirect_Draws(gfx::instance_cull const &Cull, bool const 
 				::glPushMatrix();
 				::glLoadIdentity();
 				model->Root->fSquareDist = bandmin;
-				model->Root->ReplacableSet(skins, alpha);
+				TSubModel::ReplacableSet(skins, alpha);
 				model->Root->pRoot = model;
 				m_lodfade = walk_lod_fade(group, lodbounds, band);
 				Render(model->Root);
@@ -777,7 +777,7 @@ void scene_walk::Walk_Groups_Parallel(gfx::instance_cull const &Cull, bool const
 					::glPushMatrix();
 					::glLoadIdentity();
 					model->Root->fSquareDist = bandmin;
-					model->Root->ReplacableSet(skins, alpha);
+					TSubModel::ReplacableSet(skins, alpha);
 					model->Root->pRoot = model;
 					Helper.m_lodfade = walk_lod_fade(group, lodbounds, band);
 					Helper.Render(model->Root);

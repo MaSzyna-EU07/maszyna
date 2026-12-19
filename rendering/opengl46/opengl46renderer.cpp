@@ -959,7 +959,7 @@ void opengl46_renderer::SwapBuffers()
             auto const count = []( unsigned int const Value ) {
                 auto text { std::to_string( Value ) };
                 return std::string( std::max<int>( 0, 6 - static_cast<int>( text.size() ) ), ' ' ) + text; };
-            auto const nearlimit { std::to_string( static_cast<int>( Timer::subsystem.VEHICLE_NEAR ) ) + " m" };
+            auto const nearlimit { std::to_string( static_cast<int>( Timer::subsystem_stopwatches::VEHICLE_NEAR ) ) + " m" };
             text += timeline(
                 3,
                 ( counts.threads > 1 ?
@@ -2300,7 +2300,7 @@ if (!Global.gfx_skippipeline)
 
                 glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 
-                vp.backbuffer_tex->unbind(0);
+                opengl_texture::unbind(0);
             }
 
             opengl_texture::reset_unit_cache();
@@ -2398,7 +2398,7 @@ if (!Global.gfx_skippipeline)
                 }
             }
         }
-		m_shadow_fb->unbind();
+		gl::framebuffer::unbind();
 		scene_ubs.inv_view = colorinvview;
 		scene_ubs.camera_hi = colorcamerahi;
 		scene_ubs.camera_lo = colorcameralo;
@@ -2446,7 +2446,7 @@ if (!Global.gfx_skippipeline)
 		// the passes after this one expect the state the opaque scenery left behind (depth writes on, no blending)
 		setup_drawing(false);
 
-		m_env_fb->unbind();
+		gl::framebuffer::unbind();
 
 		glDebug("rendermode::reflections end");
 
@@ -2477,7 +2477,7 @@ if (!Global.gfx_skippipeline)
 			Render(simulation::Train->Dynamic());
 		}
 
-		m_pick_fb->unbind();
+		gl::framebuffer::unbind();
 
 		glDebug("rendermode::pickcontrols end");
 		break;
@@ -6145,7 +6145,7 @@ void opengl46_renderer::Update_Pick_Control()
 			Render_pass(*m_viewports.front().get(), rendermode::pickcontrols);
 			m_pick_fb->bind();
 			m_picking_pbo->request_read(pickbufferpos.x, pickbufferpos.y, 1, 1);
-			m_pick_fb->unbind();
+			gl::framebuffer::unbind();
 		}
 	}
 }
@@ -6192,7 +6192,7 @@ void opengl46_renderer::Update_Pick_Node()
 			Render_pass(*m_viewports.front().get(), rendermode::pickscenery);
 			m_pick_fb->bind();
 			m_picking_node_pbo->request_read(pickbufferpos.x, pickbufferpos.y, 1, 1);
-			m_pick_fb->unbind();
+			gl::framebuffer::unbind();
 		}
 	}
 }
@@ -6282,7 +6282,7 @@ glm::dvec3 opengl46_renderer::Update_Mouse_Position()
 
 			m_depth_pointer_fb->bind();
 			m_depth_pointer_pbo->request_read(0, 0, blocksize.x, blocksize.y, 4, GL_DEPTH_COMPONENT, GL_FLOAT);
-			m_depth_pointer_fb->unbind();
+			gl::framebuffer::unbind();
 		}
 		else
 		{
@@ -6791,7 +6791,7 @@ bool opengl46_renderer::Render_Preview(TAnimModel *Instance, int const Size, int
 		glEnable(GL_DEPTH_TEST);
 		setup_drawing(false);
 		Preview_Model(Instance, squaredistance, false);
-		m_shadow_fb->unbind();
+		gl::framebuffer::unbind();
 		for (auto &pass : m_shadowpass)
 		{
 			pass = m_renderpass;
@@ -7273,7 +7273,7 @@ void opengl46_renderer::Render_lamp_shadows()
 	// vehicles near the camera cast the shadows of the lamps, and the occupied cab
 	m_localshadows.lamp_vehicles(Global.pCamera.Pos);
 	auto const vehiclesrange{static_cast<double>(Global.gfx_lights_shadows_vehicles_range)};
-	auto *cab{vehiclesrange > 0.0 ? m_localshadows.shadow_cab() : nullptr};
+	auto *cab{vehiclesrange > 0.0 ? opengl46_local_shadows::shadow_cab() : nullptr};
 
 	auto timing{false};
 	for (auto const idx : lamps)
@@ -7391,7 +7391,7 @@ void opengl46_renderer::Render_headlight_shadows()
 		return;
 
 	// the occupied cab, as in Render_lamp_shadows()
-	auto *cab{m_localshadows.shadow_cab()};
+	auto *cab{opengl46_local_shadows::shadow_cab()};
 	auto timing{false};
 	for (auto const idx : slots)
 	{
@@ -7778,7 +7778,7 @@ void opengl46_renderer::Render_cluster_heatmap(viewport_config &vp, gl::framebuf
 
 	if (!blending)
 		glDisable(GL_BLEND);
-	vp.clusters_depth_tex->unbind(0);
+	opengl_texture::unbind(0);
 }
 
 bool opengl46_renderer::Init_caps()
