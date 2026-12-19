@@ -227,6 +227,121 @@ void circuit::build_islands() {
     m_islandsvalid = true;
 }
 
+namespace {
+
+using adjacency_list = std::vector<std::vector<std::pair<std::size_t, double>>>;
+
+// sąsiedzi każdego węzła wyspy (numeracja lokalna) z przewodnościami gałęzi; gałąź widziana z obu końców liczy się raz, gałąź węzła do samego siebie wcale
+adjacency_list island_adjacency( std::vector<int> const &Nodes, std::vector<std::vector<int>> const &NodeBranches, std::vector<branch> const &Branches ) {
+    auto const count { Nodes.size() };
+    std::map<int, std::size_t> local;
+    for( std::size_t index = 0; index < count; ++index ) { local.emplace( Nodes[ index ], index ); }
+    adjacency_list adjacency( count );
+    std::vector<char> seen( Branches.size(), 0 );
+    for( auto const node : Nodes ) {
+        for( auto const index : NodeBranches[ node ] ) {
+            if( seen[ index ] ) { continue; }
+            seen[ index ] = 1;
+            auto const &item { Branches[ index ] };
+            auto const a { local[ item.a ] };
+            auto const b { local[ item.b ] };
+            if( a == b ) { continue; }
+            adjacency[ a ].push_back( { b, 1.0 / item.resistance } );
+            adjacency[ b ].push_back( { a, 1.0 / item.resistance } );
+        }
+    }
+    return adjacency;
+}
+
+// nieumieszczony węzeł o najmniejszym stopniu (pierwszy z nich); Adjacency.size() - nie ma już takiego
+std::size_t unplaced_of_lowest_degree( adjacency_list const &Adjacency, std::vector<char> const &Placed ) {
+    auto const count { Adjacency.size() };
+    std::size_t start { count };
+    for( std::size_t index = 0; index < count; ++index ) {
+        if( Placed[ index ] ) { continue; }
+        if( start == count || Adjacency[ index ].size() < Adjacency[ start ].size() ) { start = index; }
+    }
+    return start;
+}
+
+// nieumieszczeni sąsiedzi węzła na koniec kolejności, rosnąco wg stopnia
+void place_neighbours( adjacency_list const &Adjacency, std::size_t const Node, std::vector<char> &Placed, std::vector<std::size_t> &Order ) {
+    std::vector<std::size_t> next;
+    for( auto const &link : Adjacency[ Node ] ) {
+        if( false == Placed[ link.first ] ) {
+            Placed[ link.first ] = 1;
+            next.push_back( link.first );
+        }
+    }
+    std::ranges::sort( next, [ & ]( std::size_t const A, std::size_t const B ) { return Adjacency[ A ].size() < Adjacency[ B ].size(); } );
+    Order.insert( Order.end(), next.begin(), next.end() );
+}
+
+// numeracja: przeszukiwanie wszerz od węzła o najmniejszym stopniu, sąsiedzi rosnąco wg stopnia, na koniec odwrócona
+std::vector<std::size_t> reverse_cuthill_mckee( adjacency_list const &Adjacency ) {
+    auto const count { Adjacency.size() };
+    std::vector<std::size_t> order;
+    order.reserve( count );
+    std::vector<char> placed( count, 0 );
+    while( order.size() < count ) {
+        auto const start { unplaced_of_lowest_degree( Adjacency, placed ) };
+        placed[ start ] = 1;
+        auto head { order.size() };
+        order.push_back( start );
+        while( head < order.size() ) { place_neighbours( Adjacency, order[ head++ ], placed, order ); }
+    }
+    std::ranges::reverse(order );
+    return order;
+}
+
+// numeracja rozkładu i obwiednia: pierwsza niezerowa kolumna każdego wiersza, początki wierszy, gałęzie pod przekątną
+template <typename Cache_>
+void make_profile( Cache_ &Cache, std::vector<int> const &Nodes, adjacency_list const &Adjacency, std::vector<std::size_t> const &Order ) {
+    auto const count { Nodes.size() };
+    Cache.node.resize( count );
+    Cache.position.resize( count );
+    for( std::size_t index = 0; index < count; ++index ) {
+        Cache.node[ index ] = Nodes[ Order[ index ] ];
+        Cache.position[ Order[ index ] ] = index;
+    }
+    Cache.first.resize( count );
+    for( std::size_t row = 0; row < count; ++row ) { Cache.first[ row ] = row; }
+    Cache.links.clear();
+    for( std::size_t a = 0; a < count; ++a ) {
+        for( auto const &link : Adjacency[ a ] ) {
+            auto const pa { Cache.position[ a ] };
+            auto const pb { Cache.position[ link.first ] };
+            if( pa > pb ) {
+                Cache.first[ pa ] = std::min( Cache.first[ pa ], pb );
+                Cache.links.emplace_back( pa, pb, link.second );
+            }
+        }
+    }
+    Cache.start.resize( count + 1 );
+    Cache.start[ 0 ] = 0;
+    for( std::size_t row = 0; row < count; ++row ) { Cache.start[ row + 1 ] = Cache.start[ row ] + ( row - Cache.first[ row ] + 1 ); }
+    Cache.factored = false;
+}
+
+// LDLᵀ w miejscu: pod przekątną L, na przekątnej D
+void ldl_in_place( std::vector<double> &Value, std::vector<std::size_t> const &Start, std::vector<std::size_t> const &First, std::size_t const Count ) {
+    auto const at = [ & ]( std::size_t const Row, std::size_t const Column ) -> double & { return Value[ Start[ Row ] + ( Column - First[ Row ] ) ]; };
+    for( std::size_t i = 0; i < Count; ++i ) {
+        auto const fi { First[ i ] };
+        for( std::size_t j = fi; j < i; ++j ) {
+            auto const fj { First[ j ] };
+            auto sum { at( i, j ) };
+            for( std::size_t k = std::max( fi, fj ); k < j; ++k ) { sum -= at( i, k ) * at( j, k ) * at( k, k ); }
+            at( i, j ) = sum / at( j, j );
+        }
+        auto diagonal { at( i, i ) };
+        for( std::size_t k = fi; k < i; ++k ) { diagonal -= at( i, k ) * at( i, k ) * at( k, k ); }
+        at( i, i ) = diagonal;
+    }
+}
+
+} // namespace
+
 // rozkład LDLᵀ macierzy przewodności wyspy w obwiedni (profilu) po numeracji odwrotną metodą Cuthilla–McKee: sieć trakcyjna to
 // w większości łańcuchy z nielicznymi połączeniami poprzecznymi, więc obwiednia jest wąska i rozkład kosztuje prawie tyle,
 // co przejście po węzłach. Rozkład liczony od nowa tylko przy zmianie układu (wyspy) albo stanu zasilaczy (dioda, wyłącznik);
@@ -237,74 +352,8 @@ void circuit::factor_island( std::size_t const Island ) {
     auto const &nodes { m_islandnodes[ Island ] };
     auto const count { nodes.size() };
     if( cache.position.empty() ) {
-        // numeracja: przeszukiwanie wszerz od węzła o najmniejszym stopniu, sąsiedzi rosnąco wg stopnia, na koniec odwrócona
-        std::map<int, std::size_t> local;
-        for( std::size_t index = 0; index < count; ++index ) { local.emplace( nodes[ index ], index ); }
-        std::vector<std::vector<std::pair<std::size_t, double>>> adjacency( count );
-        std::vector<char> seen( m_branches.size(), 0 );
-        for( auto const node : nodes ) {
-            for( auto const index : m_nodebranches[ node ] ) {
-                if( seen[ index ] ) { continue; }
-                seen[ index ] = 1;
-                auto const &item { m_branches[ index ] };
-                auto const a { local[ item.a ] };
-                auto const b { local[ item.b ] };
-                if( a == b ) { continue; }
-                adjacency[ a ].push_back( { b, 1.0 / item.resistance } );
-                adjacency[ b ].push_back( { a, 1.0 / item.resistance } );
-            }
-        }
-        std::vector<std::size_t> order;
-        order.reserve( count );
-        std::vector<char> placed( count, 0 );
-        auto const degree = [ & ]( std::size_t const Node ) { return adjacency[ Node ].size(); };
-        while( order.size() < count ) {
-            std::size_t start { count };
-            for( std::size_t index = 0; index < count; ++index ) {
-                if( placed[ index ] ) { continue; }
-                if( start == count || degree( index ) < degree( start ) ) { start = index; }
-            }
-            placed[ start ] = 1;
-            auto head { order.size() };
-            order.push_back( start );
-            while( head < order.size() ) {
-                auto const node { order[ head++ ] };
-                std::vector<std::size_t> next;
-                for( auto const &link : adjacency[ node ] ) {
-                    if( false == placed[ link.first ] ) {
-                        placed[ link.first ] = 1;
-                        next.push_back( link.first );
-                    }
-                }
-                std::ranges::sort( next, [ & ]( std::size_t const A, std::size_t const B ) { return degree( A ) < degree( B ); } );
-                order.insert( order.end(), next.begin(), next.end() );
-            }
-        }
-        std::ranges::reverse(order );
-        cache.node.resize( count );
-        cache.position.resize( count );
-        for( std::size_t index = 0; index < count; ++index ) {
-            cache.node[ index ] = nodes[ order[ index ] ];
-            cache.position[ order[ index ] ] = index;
-        }
-        // obwiednia: pierwsza niezerowa kolumna każdego wiersza
-        cache.first.resize( count );
-        for( std::size_t row = 0; row < count; ++row ) { cache.first[ row ] = row; }
-        cache.links.clear();
-        for( std::size_t a = 0; a < count; ++a ) {
-            for( auto const &link : adjacency[ a ] ) {
-                auto const pa { cache.position[ a ] };
-                auto const pb { cache.position[ link.first ] };
-                if( pa > pb ) {
-                    cache.first[ pa ] = std::min( cache.first[ pa ], pb );
-                    cache.links.emplace_back( pa, pb, link.second );
-                }
-            }
-        }
-        cache.start.resize( count + 1 );
-        cache.start[ 0 ] = 0;
-        for( std::size_t row = 0; row < count; ++row ) { cache.start[ row + 1 ] = cache.start[ row ] + ( row - cache.first[ row ] + 1 ); }
-        cache.factored = false;
+        auto const adjacency { island_adjacency( nodes, m_nodebranches, m_branches ) };
+        make_profile( cache, nodes, adjacency, reverse_cuthill_mckee( adjacency ) );
     }
     // macierz: przewodności gałęzi, upływność, przewodności wewnętrzne przewodzących zasilaczy
     auto &value { cache.value };
@@ -322,19 +371,7 @@ void circuit::factor_island( std::size_t const Island ) {
         auto const row { cache.position[ m_local[ item.node ] ] };
         at( row, row ) += 1.0 / item.internal;
     }
-    // LDLᵀ w miejscu: pod przekątną L, na przekątnej D
-    for( std::size_t i = 0; i < count; ++i ) {
-        auto const fi { cache.first[ i ] };
-        for( std::size_t j = fi; j < i; ++j ) {
-            auto const fj { cache.first[ j ] };
-            auto sum { at( i, j ) };
-            for( std::size_t k = std::max( fi, fj ); k < j; ++k ) { sum -= at( i, k ) * at( j, k ) * at( k, k ); }
-            at( i, j ) = sum / at( j, j );
-        }
-        auto diagonal { at( i, i ) };
-        for( std::size_t k = fi; k < i; ++k ) { diagonal -= at( i, k ) * at( i, k ) * at( k, k ); }
-        at( i, i ) = diagonal;
-    }
+    ldl_in_place( value, cache.start, cache.first, count );
     cache.factored = true;
 }
 
@@ -599,206 +636,305 @@ void join_parallel( span_input const &A, std::size_t const ItemA, span_input con
 
 } // namespace
 
-void build( std::vector<span_input> const &Spans, std::vector<source_input> const &Sources, mapping &Result, std::vector<source> const &Previous, std::vector<link_input> const &Links, std::vector<breaker> const &PreviousBreakers ) {
-    auto const &config { current_settings() };
-    auto &network { Result.network };
-    network.clear();
-    Result.branch.assign( Spans.size(), -1 );
-    Result.branch_after.assign( Spans.size(), -1 );
-    Result.sources.clear();
-    Result.spans = Spans;
-    if( Spans.empty() ) { return; }
-    std::map<std::string, std::size_t, std::less<>> named;
-    for( std::size_t index = 0; index < Sources.size(); ++index ) { named.emplace( Sources[ index ].parameters.name, index ); }
-    auto const section = [ & ]( std::string const &Name ) {
-        auto const found { named.find( Name ) };
-        return found != named.end() && Sources[ found->second ].section;
-    };
-    auto const gapped = []( span_input const &Span ) { return Span.gap[ 0 ] >= 0.0 && Span.gap[ 1 ] > Span.gap[ 0 ]; };
-    auto const joined = [ & ]( span_input const &A, span_input const &B ) {
-        // przęsła łańcuchów: w obrębie łańcucha zawsze (granica elektryczna to przerwa izolatora), między łańcuchami - nie (tylko
-        // łączniki i odłączniki)
-        if( A.chain >= 0 || B.chain >= 0 ) { return A.chain == B.chain; }
-        // przęsło z izolatorem: granica elektryczna w jego przerwie, z sąsiadami łączy się zawsze
-        return A.power == B.power || section( A.power ) || section( B.power ) || gapped( A ) || gapped( B );
-    };
+namespace {
+
+// zbiera obwód z przęseł, zasilaczy i odłączników (zasady przy build() w nagłówku); kolejność kroków i wyrażeń taka jak w jednej funkcji
+class circuit_builder {
+public:
+    circuit_builder( std::vector<span_input> const &Spans, std::vector<source_input> const &Sources, std::vector<link_input> const &Links,
+        std::vector<source> const &Previous, std::vector<breaker> const &PreviousBreakers, mapping &Result ) :
+        m_spans { Spans }, m_sources { Sources }, m_links { Links }, m_previous { Previous }, m_previousbreakers { PreviousBreakers },
+        m_result { Result }, m_network { Result.network }, m_config { current_settings() }, m_count { Spans.size() } {}
+    void run();
+
+private:
+    static bool gapped( span_input const &Span ) { return Span.gap[ 0 ] >= 0.0 && Span.gap[ 1 ] > Span.gap[ 0 ]; }
     // bieżnia wspólna: przęsła łańcuchów - podane tylko dla zwartych; bez łańcucha - przy tej samej nazwie zasilacza
-    auto const shorted = []( span_input const &A, span_input const &B ) {
-        return ( A.chain >= 0 && B.chain >= 0 ) || A.power == B.power;
-    };
+    static bool shorted( span_input const &A, span_input const &B ) { return ( A.chain >= 0 && B.chain >= 0 ) || A.power == B.power; }
+    bool section( std::string const &Name ) const;
+    bool joined( span_input const &A, span_input const &B ) const;
+    bool linked( link_input const &Link ) const;
+    void join( std::size_t const A, std::size_t const B ) { m_parent[ find_root( m_parent, A ) ] = find_root( m_parent, B ); }
+    int node_of( std::size_t Item );
+    int bus_of( std::size_t Source );
+    int outlet_of( std::size_t Source, int Outlet ) const;
+    void keep_state( source &Item ) const;
+    void keep_state( breaker &Item ) const;
+    void add_earth( std::string const &Name, int Node );
+    void join_ends();
+    void make_branches();
+    void join_parts();
+    void note_nearest( std::size_t Item );
+    void make_outlets();
+    void pair_partners();
+    void set_partner( std::size_t Source, std::size_t Outlet, std::string const &Partner );
+    void attach_nearest();
+    void attach_feed( std::size_t Source, feed_input const &Feed );
+    void attach_feeds();
+    void attach_link( link_input const &Link );
+    void map_powered();
+
+    std::vector<span_input> const &m_spans;
+    std::vector<source_input> const &m_sources;
+    std::vector<link_input> const &m_links;
+    std::vector<source> const &m_previous;
+    std::vector<breaker> const &m_previousbreakers;
+    mapping &m_result;
+    circuit &m_network;
+    settings const &m_config;
+    std::size_t m_count;
+    std::map<std::string, std::size_t, std::less<>> m_named;
     // końce przęseł (przęsło * 2 + koniec) łączone w węzły
-    auto const count { Spans.size() };
-    std::vector<std::size_t> parent( count * 2 );
-    std::iota( parent.begin(), parent.end(), 0 );
-    auto const join = [ &parent ]( std::size_t const A, std::size_t const B ) { parent[ find_root( parent, A ) ] = find_root( parent, B ); };
-    for( std::size_t item = 0; item < count; ++item ) {
-        auto const &span { Spans[ item ] };
+    std::vector<std::size_t> m_parent;
+    std::map<std::size_t, int> m_nodes;
+    std::vector<int> m_branches;
+    std::vector<int> m_after;
+    // części sieci (końce połączone przęsłami i odłącznikami): kabina sekcyjna bez przyłączy wchodzi w każdą z nich
+    std::vector<std::size_t> m_whole;
+    // miejsca kabla bez przyłączy: zasilacz - jedno, najbliższe; kabina - najbliższe w każdej części (zasilacz, część) -> (odległość, koniec)
+    std::map<std::pair<std::size_t, std::size_t>, std::pair<double, std::size_t>> m_nearest;
+    std::map<std::size_t, int> m_buses;    // zasilacz -> węzeł jego szyny
+    std::map<std::pair<std::size_t, std::size_t>, int> m_outlets;
+};
+
+bool circuit_builder::section( std::string const &Name ) const {
+    auto const found { m_named.find( Name ) };
+    return found != m_named.end() && m_sources[ found->second ].section;
+}
+
+bool circuit_builder::joined( span_input const &A, span_input const &B ) const {
+    // przęsła łańcuchów: w obrębie łańcucha zawsze (granica elektryczna to przerwa izolatora), między łańcuchami - nie (tylko
+    // łączniki i odłączniki)
+    if( A.chain >= 0 || B.chain >= 0 ) { return A.chain == B.chain; }
+    // przęsło z izolatorem: granica elektryczna w jego przerwie, z sąsiadami łączy się zawsze
+    return A.power == B.power || section( A.power ) || section( B.power ) || gapped( A ) || gapped( B );
+}
+
+bool circuit_builder::linked( link_input const &Link ) const {
+    return Link.a >= 0 && Link.b >= 0 && Link.a < static_cast<int>( m_count ) && Link.b < static_cast<int>( m_count );
+}
+
+int circuit_builder::node_of( std::size_t const Item ) {
+    auto const top { find_root( m_parent, Item ) };
+    auto found { m_nodes.find( top ) };
+    if( found == m_nodes.end() ) { found = m_nodes.emplace( top, m_network.add_node() ).first; }
+    return found->second;
+}
+
+void circuit_builder::keep_state( source &Item ) const {
+    for( auto const &kept : m_previous ) {
+        if( kept.name != Item.name ) { continue; }
+        Item.tripped = kept.tripped;
+        Item.locked = kept.locked;
+        Item.timer = kept.timer;
+        Item.trips = kept.trips;
+        Item.conducting = kept.conducting;
+    }
+}
+
+void circuit_builder::keep_state( breaker &Item ) const {
+    for( auto const &kept : m_previousbreakers ) {
+        if( kept.name != Item.name ) { continue; }
+        Item.tripped = kept.tripped;
+        Item.locked = kept.locked;
+        Item.timer = kept.timer;
+        Item.trips = kept.trips;
+        Item.shorted = kept.shorted;
+    }
+}
+
+int circuit_builder::bus_of( std::size_t const Source ) {
+    auto bus { m_buses.find( Source ) };
+    if( bus != m_buses.end() ) { return bus->second; }
+    auto const &input { m_sources[ Source ] };
+    bus = m_buses.emplace( Source, m_network.add_node() ).first;
+    if( false == input.section ) {
+        auto item { input.parameters };
+        item.node = bus->second;
+        keep_state( item );
+        m_network.add_source( item );
+        m_result.sources.push_back( item.name );
+    }
+    return bus->second;
+}
+
+int circuit_builder::outlet_of( std::size_t const Source, int const Outlet ) const {
+    auto const found { m_outlets.find( { Source, static_cast<std::size_t>( std::max( Outlet, 0 ) ) } ) };
+    return ( Outlet >= 0 && found != m_outlets.end() ) ? found->second : -1;
+}
+
+// koniec przęsła zwarty z szynami: źródło 0 V przyjmujące prąd w obie strony, bez wyłącznika
+void circuit_builder::add_earth( std::string const &Name, int const Node ) {
+    source earth;
+    earth.name = Name;
+    earth.node = Node;
+    earth.voltage = 0.0;
+    earth.internal = kSwitchResistance;
+    earth.recuperation = true;
+    earth.earth = true;
+    m_network.add_source( earth );
+    m_result.sources.push_back( earth.name );
+}
+
+void circuit_builder::join_ends() {
+    std::iota( m_parent.begin(), m_parent.end(), 0 );
+    for( std::size_t item = 0; item < m_count; ++item ) {
+        auto const &span { m_spans[ item ] };
         for( int end = 0; end < 2; ++end ) {
             auto const next { span.next[ end ] };
-            if( next < 0 || next >= static_cast<int>( count ) || false == joined( span, Spans[ next ] ) ) { continue; }
+            if( next < 0 || next >= static_cast<int>( m_count ) || false == joined( span, m_spans[ next ] ) ) { continue; }
             join( item * 2 + end, static_cast<std::size_t>( next ) * 2 + span.nextend[ end ] );
         }
         for( auto const other : span.parallel ) {
-            if( other < 0 || other >= static_cast<int>( count ) || other == static_cast<int>( item ) || false == shorted( span, Spans[ other ] ) ) { continue; }
-            join_parallel( span, item, Spans[ other ], static_cast<std::size_t>( other ), join );
+            if( other < 0 || other >= static_cast<int>( m_count ) || other == static_cast<int>( item ) || false == shorted( span, m_spans[ other ] ) ) { continue; }
+            join_parallel( span, item, m_spans[ other ], static_cast<std::size_t>( other ), [ this ]( std::size_t const A, std::size_t const B ) { join( A, B ); } );
         }
     }
-    std::map<std::size_t, int> nodes;
-    auto const node_of = [ & ]( std::size_t const Item ) {
-        auto const top { find_root( parent, Item ) };
-        auto found { nodes.find( top ) };
-        if( found == nodes.end() ) { found = nodes.emplace( top, network.add_node() ).first; }
-        return found->second;
-    };
-    std::vector<int> branches( count );
-    std::vector after( count, -1 );
-    for( std::size_t item = 0; item < count; ++item ) {
-        auto const &span { Spans[ item ] };
+}
+
+void circuit_builder::make_branches() {
+    m_branches.assign( m_count, 0 );
+    m_after.assign( m_count, -1 );
+    for( std::size_t item = 0; item < m_count; ++item ) {
+        auto const &span { m_spans[ item ] };
         auto const length { distance( span.ends[ 0 ].data(), span.ends[ 1 ].data() ) };
-        auto const perm { span.resistivity + config.rail * 1.0e-3 };
+        auto const perm { span.resistivity + m_config.rail * 1.0e-3 };
         if( span.gap[ 0 ] >= 0.0 && span.gap[ 1 ] > span.gap[ 0 ] ) {
             // izolator sekcyjny: dwie gałęzie, od końców do brzegów przerwy (brzegi to osobne węzły - przerwa w obwodzie)
             auto const g0 { std::clamp( span.gap[ 0 ], 0.0, 1.0 ) };
             auto const g1 { std::clamp( span.gap[ 1 ], 0.0, 1.0 ) };
-            branches[ item ] = network.add_branch( node_of( item * 2 ), network.add_node(), length * g0 * perm );
-            after[ item ] = network.add_branch( network.add_node(), node_of( item * 2 + 1 ), length * ( 1.0 - g1 ) * perm );
+            m_branches[ item ] = m_network.add_branch( node_of( item * 2 ), m_network.add_node(), length * g0 * perm );
+            m_after[ item ] = m_network.add_branch( m_network.add_node(), node_of( item * 2 + 1 ), length * ( 1.0 - g1 ) * perm );
             continue;
         }
-        branches[ item ] = network.add_branch( node_of( item * 2 ), node_of( item * 2 + 1 ), length * perm );
+        m_branches[ item ] = m_network.add_branch( node_of( item * 2 ), node_of( item * 2 + 1 ), length * perm );
     }
-    // części sieci (końce połączone przęsłami i odłącznikami): kabina sekcyjna bez przyłączy wchodzi w każdą z nich
-    auto whole { parent };
-    for( std::size_t item = 0; item < count; ++item ) {
-        if( false == gapped( Spans[ item ] ) ) { whole[ find_root( whole, item * 2 ) ] = find_root( whole, item * 2 + 1 ); }
+}
+
+void circuit_builder::join_parts() {
+    m_whole = m_parent;
+    for( std::size_t item = 0; item < m_count; ++item ) {
+        if( false == gapped( m_spans[ item ] ) ) { m_whole[ find_root( m_whole, item * 2 ) ] = find_root( m_whole, item * 2 + 1 ); }
     }
-    auto const linked = [ & ]( link_input const &Link ) {
-        return Link.a >= 0 && Link.b >= 0 && Link.a < static_cast<int>( count ) && Link.b < static_cast<int>( count );
-    };
-    for( auto const &link : Links ) {
+    for( auto const &link : m_links ) {
         if( false == linked( link ) ) { continue; }
-        whole[ find_root( whole, static_cast<std::size_t>( link.a ) * 2 + link.a_end ) ] = find_root( whole, static_cast<std::size_t>( link.b ) * 2 + link.b_end );
+        m_whole[ find_root( m_whole, static_cast<std::size_t>( link.a ) * 2 + link.a_end ) ] = find_root( m_whole, static_cast<std::size_t>( link.b ) * 2 + link.b_end );
     }
-    // miejsca kabla bez przyłączy: zasilacz - jedno, najbliższe; kabina - najbliższe w każdej części (zasilacz, część) -> (odległość, koniec)
-    std::map<std::pair<std::size_t, std::size_t>, std::pair<double, std::size_t>> nearest;
-    for( std::size_t item = 0; item < count; ++item ) {
-        auto const found { named.find( Spans[ item ].power ) };
-        if( found == named.end() || false == Sources[ found->second ].feeds.empty() ) { continue; }
-        auto const &input { Sources[ found->second ] };
-        // przęsło z izolatorem: jego zasilacz to część przed przerwą (koniec 0); koniec 1 należy już do sekcji za izolatorem
-        for( int end = 0; end < ( gapped( Spans[ item ] ) ? 1 : 2 ); ++end ) {
-            auto const key { std::make_pair( found->second, input.section ? find_root( whole, item * 2 + end ) : std::size_t { 0 } ) };
-            auto const gap { distance( Spans[ item ].ends[ end ].data(), input.location.data() ) };
-            auto place { nearest.find( key ) };
-            if( place == nearest.end() || gap < place->second.first ) { nearest[ key ] = { gap, item * 2 + end }; }
+}
+
+void circuit_builder::note_nearest( std::size_t const Item ) {
+    auto const found { m_named.find( m_spans[ Item ].power ) };
+    if( found == m_named.end() || false == m_sources[ found->second ].feeds.empty() ) { return; }
+    auto const &input { m_sources[ found->second ] };
+    // przęsło z izolatorem: jego zasilacz to część przed przerwą (koniec 0); koniec 1 należy już do sekcji za izolatorem
+    for( int end = 0; end < ( gapped( m_spans[ Item ] ) ? 1 : 2 ); ++end ) {
+        auto const key { std::make_pair( found->second, input.section ? find_root( m_whole, Item * 2 + end ) : std::size_t { 0 } ) };
+        auto const gap { distance( m_spans[ Item ].ends[ end ].data(), input.location.data() ) };
+        auto place { m_nearest.find( key ) };
+        if( place == m_nearest.end() || gap < place->second.first ) { m_nearest[ key ] = { gap, Item * 2 + end }; }
+    }
+}
+
+// wyłączniki odpływów: wszystkie odpływy zasilaczy, stan ze starego obwodu po nazwie
+void circuit_builder::make_outlets() {
+    for( std::size_t index = 0; index < m_sources.size(); ++index ) {
+        for( std::size_t outlet = 0; outlet < m_sources[ index ].outlets.size(); ++outlet ) {
+            auto item { m_sources[ index ].outlets[ outlet ] };
+            keep_state( item );
+            m_outlets[ { index, outlet } ] = m_network.add_breaker( item );
         }
     }
-    std::map<std::size_t, int> buses;    // zasilacz -> węzeł jego szyny
-    auto const bus_of = [ & ]( std::size_t const Source ) {
-        auto bus { buses.find( Source ) };
-        if( bus != buses.end() ) { return bus->second; }
-        auto const &input { Sources[ Source ] };
-        bus = buses.emplace( Source, network.add_node() ).first;
-        if( false == input.section ) {
-            auto item { input.parameters };
-            item.node = bus->second;
-            for( auto const &kept : Previous ) {
-                if( kept.name != item.name ) { continue; }
-                item.tripped = kept.tripped;
-                item.locked = kept.locked;
-                item.timer = kept.timer;
-                item.trips = kept.trips;
-                item.conducting = kept.conducting;
-            }
-            network.add_source( item );
-            Result.sources.push_back( item.name );
-        }
-        return bus->second;
-    };
-    // wyłączniki odpływów: wszystkie odpływy zasilaczy, stan ze starego obwodu po nazwie
-    std::map<std::pair<std::size_t, std::size_t>, int> outlets;
-    for( std::size_t index = 0; index < Sources.size(); ++index ) {
-        for( std::size_t outlet = 0; outlet < Sources[ index ].outlets.size(); ++outlet ) {
-            auto item { Sources[ index ].outlets[ outlet ] };
-            for( auto const &kept : PreviousBreakers ) {
-                if( kept.name != item.name ) { continue; }
-                item.tripped = kept.tripped;
-                item.locked = kept.locked;
-                item.timer = kept.timer;
-                item.trips = kept.trips;
-                item.shorted = kept.shorted;
-            }
-            outlets[ { index, outlet } ] = network.add_breaker( item );
-        }
+}
+
+void circuit_builder::set_partner( std::size_t const Source, std::size_t const Outlet, std::string const &Partner ) {
+    auto &breakers { m_network.breakers() };
+    for( std::size_t other = 0; other < breakers.size(); ++other ) {
+        if( breakers[ other ].name == Partner ) { breakers[ m_outlets[ { Source, Outlet } ] ].partner = static_cast<int>( other ); }
     }
-    for( std::size_t index = 0; index < Sources.size(); ++index ) {
-        for( std::size_t outlet = 0; outlet < Sources[ index ].partners.size() && outlet < Sources[ index ].outlets.size(); ++outlet ) {
-            auto const &partner { Sources[ index ].partners[ outlet ] };
+}
+
+void circuit_builder::pair_partners() {
+    for( std::size_t index = 0; index < m_sources.size(); ++index ) {
+        for( std::size_t outlet = 0; outlet < m_sources[ index ].partners.size() && outlet < m_sources[ index ].outlets.size(); ++outlet ) {
+            auto const &partner { m_sources[ index ].partners[ outlet ] };
             if( partner.empty() ) { continue; }
-            auto &breakers { network.breakers() };
-            for( std::size_t other = 0; other < breakers.size(); ++other ) {
-                if( breakers[ other ].name == partner ) { breakers[ outlets[ { index, outlet } ] ].partner = static_cast<int>( other ); }
-            }
+            set_partner( index, outlet, partner );
         }
     }
-    auto const outlet_of = [ & ]( std::size_t const Source, int const Outlet ) {
-        auto const found { outlets.find( { Source, static_cast<std::size_t>( std::max( Outlet, 0 ) ) } ) };
-        return ( Outlet >= 0 && found != outlets.end() ) ? found->second : -1;
-    };
-    for( auto const &[ key, place ] : nearest ) {
-        network.add_branch( bus_of( key.first ), node_of( place.second ), Sources[ key.first ].section ? config.cabin : config.feeder,
-            outlet_of( key.first, Sources[ key.first ].outlets.empty() ? -1 : 0 ) );
+}
+
+void circuit_builder::attach_nearest() {
+    for( auto const &[ key, place ] : m_nearest ) {
+        m_network.add_branch( bus_of( key.first ), node_of( place.second ), m_sources[ key.first ].section ? m_config.cabin : m_config.feeder,
+            outlet_of( key.first, m_sources[ key.first ].outlets.empty() ? -1 : 0 ) );
     }
-    // przyłącza: zamknięte - kabel; uszynione - koniec przęsła zwarty z szynami; otwarte - nic
-    for( std::size_t index = 0; index < Sources.size(); ++index ) {
-        for( auto const &feed : Sources[ index ].feeds ) {
-            if( feed.span < 0 || feed.span >= static_cast<int>( count ) ) { continue; }
-            auto const node { node_of( static_cast<std::size_t>( feed.span ) * 2 + feed.end ) };
-            if( feed.state == 0 ) { network.add_branch( bus_of( index ), node, Sources[ index ].section ? config.cabin : config.feeder, outlet_of( index, feed.outlet ) ); }
-            else if( feed.state == 2 ) {
-                source earth;
-                earth.name = "earth:" + Sources[ index ].parameters.name;
-                earth.node = node;
-                earth.voltage = 0.0;
-                earth.internal = kSwitchResistance;
-                earth.recuperation = true;
-                earth.earth = true;
-                network.add_source( earth );
-                Result.sources.push_back( earth.name );
-            }
-        }
+}
+
+// przyłącze: zamknięte - kabel; uszynione - koniec przęsła zwarty z szynami; otwarte - nic
+void circuit_builder::attach_feed( std::size_t const Source, feed_input const &Feed ) {
+    if( Feed.span < 0 || Feed.span >= static_cast<int>( m_count ) ) { return; }
+    auto const node { node_of( static_cast<std::size_t>( Feed.span ) * 2 + Feed.end ) };
+    if( Feed.state == 0 ) { m_network.add_branch( bus_of( Source ), node, m_sources[ Source ].section ? m_config.cabin : m_config.feeder, outlet_of( Source, Feed.outlet ) ); }
+    else if( Feed.state == 2 ) { add_earth( "earth:" + m_sources[ Source ].parameters.name, node ); }
+}
+
+void circuit_builder::attach_feeds() {
+    for( std::size_t index = 0; index < m_sources.size(); ++index ) {
+        for( auto const &feed : m_sources[ index ].feeds ) { attach_feed( index, feed ); }
     }
-    // odłączniki: zamknięty - gałąź, uszyniony - strona B zwarta z szynami (źródło 0 V przyjmujące prąd w obie strony, bez wyłącznika)
-    for( auto const &link : Links ) {
-        if( false == linked( link ) ) { continue; }
-        auto const a { node_of( static_cast<std::size_t>( link.a ) * 2 + link.a_end ) };
-        auto const b { node_of( static_cast<std::size_t>( link.b ) * 2 + link.b_end ) };
-        if( link.state == 0 ) { network.add_branch( a, b, kSwitchResistance ); }
-        else if( link.state == 2 ) {
-            source earth;
-            earth.name = "earth:" + link.name;
-            earth.node = b;
-            earth.voltage = 0.0;
-            earth.internal = kSwitchResistance;
-            earth.recuperation = true;
-            earth.earth = true;
-            network.add_source( earth );
-            Result.sources.push_back( earth.name );
-        }
-    }
-    // w obwodzie tylko przęsła części z zasilaczem; reszta (np. nazwa zasilacza bez wpisu w scenerii) po staremu. Wyłączniki odpływów
-    // liczone jako załączone: część za wybitym odpływem jest w obwodzie (bez napięcia), nie po staremu
+}
+
+// odłącznik: zamknięty - gałąź, uszyniony - strona B zwarta z szynami
+void circuit_builder::attach_link( link_input const &Link ) {
+    if( false == linked( Link ) ) { return; }
+    auto const a { node_of( static_cast<std::size_t>( Link.a ) * 2 + Link.a_end ) };
+    auto const b { node_of( static_cast<std::size_t>( Link.b ) * 2 + Link.b_end ) };
+    if( Link.state == 0 ) { m_network.add_branch( a, b, kSwitchResistance ); }
+    else if( Link.state == 2 ) { add_earth( "earth:" + Link.name, b ); }
+}
+
+// w obwodzie tylko przęsła części z zasilaczem; reszta (np. nazwa zasilacza bez wpisu w scenerii) po staremu. Wyłączniki odpływów
+// liczone jako załączone: część za wybitym odpływem jest w obwodzie (bez napięcia), nie po staremu
+void circuit_builder::map_powered() {
     std::vector<char> tripped;
-    for( auto &item : network.breakers() ) { tripped.push_back( item.tripped ? 1 : 0 ); item.tripped = false; }
-    network.prepare();
-    for( std::size_t item = 0; item < count; ++item ) {
-        auto const &first { network.branches()[ branches[ item ] ] };
-        if( network.island_powered( first.a ) ) { Result.branch[ item ] = branches[ item ]; }
-        if( after[ item ] >= 0 && network.island_powered( network.branches()[ after[ item ] ].b ) ) { Result.branch_after[ item ] = after[ item ]; }
+    for( auto &item : m_network.breakers() ) { tripped.push_back( item.tripped ? 1 : 0 ); item.tripped = false; }
+    m_network.prepare();
+    for( std::size_t item = 0; item < m_count; ++item ) {
+        auto const &first { m_network.branches()[ m_branches[ item ] ] };
+        if( m_network.island_powered( first.a ) ) { m_result.branch[ item ] = m_branches[ item ]; }
+        if( m_after[ item ] >= 0 && m_network.island_powered( m_network.branches()[ m_after[ item ] ].b ) ) { m_result.branch_after[ item ] = m_after[ item ]; }
     }
     if( std::ranges::any_of( tripped, []( char const Flag ) { return Flag != 0; } ) ) {
-        for( std::size_t item = 0; item < tripped.size(); ++item ) { network.breakers()[ item ].tripped = ( tripped[ item ] != 0 ); }
-        network.invalidate();
+        for( std::size_t item = 0; item < tripped.size(); ++item ) { m_network.breakers()[ item ].tripped = ( tripped[ item ] != 0 ); }
+        m_network.invalidate();
     }
+}
+
+void circuit_builder::run() {
+    m_network.clear();
+    m_result.branch.assign( m_count, -1 );
+    m_result.branch_after.assign( m_count, -1 );
+    m_result.sources.clear();
+    m_result.spans = m_spans;
+    if( m_spans.empty() ) { return; }
+    for( std::size_t index = 0; index < m_sources.size(); ++index ) { m_named.emplace( m_sources[ index ].parameters.name, index ); }
+    m_parent.resize( m_count * 2 );
+    join_ends();
+    make_branches();
+    join_parts();
+    for( std::size_t item = 0; item < m_count; ++item ) { note_nearest( item ); }
+    make_outlets();
+    pair_partners();
+    attach_nearest();
+    attach_feeds();
+    for( auto const &link : m_links ) { attach_link( link ); }
+    map_powered();
+}
+
+} // namespace
+
+void build( std::vector<span_input> const &Spans, std::vector<source_input> const &Sources, mapping &Result, std::vector<source> const &Previous, std::vector<link_input> const &Links, std::vector<breaker> const &PreviousBreakers ) {
+    circuit_builder { Spans, Sources, Links, Previous, PreviousBreakers, Result }.run();
 }
 
 bool mapping::locate( std::size_t const Span, double Along, int &Branch, double &Position ) const {
