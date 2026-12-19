@@ -3947,16 +3947,16 @@ void editor_mode::restore_includes(EditorSnapshot &Snapshot)
         scene::Layers.removed(instance, false == scene::Layers.instance(instance).removed);
     }
     drives_changed();
-    for (auto &entry : Snapshot.directives)
+    for (auto &[entryFirst, entrySecond] : Snapshot.directives)
     {
-        auto current = scene::Layers.directive(entry.first);
-        if (current.empty() || scene::Layers.instance(entry.first).dead)
+        auto current = scene::Layers.directive(entryFirst);
+        if (current.empty() || scene::Layers.instance(entryFirst).dead)
         {
             ++gone;
             continue;
         }
-        set_include_directive(entry.first, entry.second);
-        entry.second = std::move(current);
+        set_include_directive(entryFirst, entrySecond);
+        entrySecond = std::move(current);
     }
     select_include(0);
     ui()->set_status(gone > 0 ? format(STR_C("Includes gone from the saved scenery, they can't be taken back: %zu"), gone) : format(STR_C("Includes restored: %zu"), Snapshot.instances.size() + Snapshot.directives.size()), gone > 0);
@@ -4464,8 +4464,8 @@ void editor_mode::convert_selected_chunks()
     // with 0.5 m spacing the paint can be as fine, the other spacings keep a sample per metre
     auto const paint = m_terrain_convert_paint ? (m_terrain_convert_spacing < 0.75f ? heightmap::default_paint_samples * 2 : heightmap::default_paint_samples) : 0;
     std::size_t converted = 0;
-    for (auto const &key : m_terrain_selection)
-        if (m_streamer.spacing(key.first, key.second, m_terrain_convert_spacing, paint))
+    for (auto const &[keyFirst, keySecond] : m_terrain_selection)
+        if (m_streamer.spacing(keyFirst, keySecond, m_terrain_convert_spacing, paint))
             ++converted;
     if (converted > 0)
     {

@@ -2499,12 +2499,12 @@ void editor_mode::draw_empty_scenery_hint()
 	auto const big{font * 1.25f};
 	list->AddText(nullptr, big, ImVec2(top.x + pad + icon + pad * 0.6f, std::round(top.y + pad + (icon - big) * 0.5f)), ImGui::GetColorU32(ImGuiCol_Text), title);
 	auto y{top.y + pad + icon + pad * 0.5f};
-	for (auto const &row : rows)
+	for (auto const &[rowFirst, rowSecond] : rows)
 	{
-		auto const text{STR_C(row.second)};
+		auto const text{STR_C(rowSecond)};
 		auto const size{ImGui::CalcTextSize(text, nullptr, false, wrap)};
 		auto const line{std::max(picture, size.y)};
-		gesture_draw(*list, ImVec2(top.x + pad, std::round(y + (line - picture) * 0.5f)), picture, gesture_picture(row.first), ImGui::GetColorU32(ImGuiCol_Text));
+		gesture_draw(*list, ImVec2(top.x + pad, std::round(y + (line - picture) * 0.5f)), picture, gesture_picture(rowFirst), ImGui::GetColorU32(ImGuiCol_Text));
 		list->AddText(nullptr, 0.0f, ImVec2(top.x + pad + column, std::round(y + (line - size.y) * 0.5f)), ImGui::GetColorU32(ImGuiCol_Text, 0.85f), text, nullptr, wrap);
 		y += line + pad * 0.45f;
 	}

@@ -5021,10 +5021,10 @@ void stretch_fitter::ask(request Request)
 bool stretch_fitter::done(std::vector<double> const &Key, trace_stretch &Fit) const
 {
 	std::scoped_lock lock{m_mutex};
-	for (auto const &result : m_results)
-		if (result.first == Key)
+	for (auto const &[resultFirst, resultSecond] : m_results)
+		if (resultFirst == Key)
 		{
-			Fit = result.second;
+			Fit = resultSecond;
 			return true;
 		}
 	return false;

@@ -807,8 +807,8 @@ void editor_mode::infra_store()
 	std::map<scene::layer_handle, std::vector<std::string>> lines;
 	for (auto const layer : scene::Layers.marked_layers(kBindingMark))
 		lines[layer];
-	for (auto const &entry : m_bindings_unresolved)
-		lines[entry.first].push_back(entry.second);
+	for (auto const &[entryFirst, entrySecond] : m_bindings_unresolved)
+		lines[entryFirst].push_back(entrySecond);
 	for (auto const &binding : m_bindings)
 	{
 		std::vector<glm::dvec3> points;
@@ -833,11 +833,11 @@ void editor_mode::infra_store()
 		}
 		lines[layer].push_back(std::move(text));
 	}
-	for (auto &entry : lines)
+	for (auto &[entryFirst, entrySecond] : lines)
 	{
-		if (false == entry.second.empty())
-			entry.second.emplace(entry.second.begin(), "# objects bound to the paths in the track editor, they follow changes of the track; the simulation skips these lines");
-		scene::Layers.mark(entry.first, kBindingMark, std::move(entry.second));
+		if (false == entrySecond.empty())
+			entrySecond.emplace(entrySecond.begin(), "# objects bound to the paths in the track editor, they follow changes of the track; the simulation skips these lines");
+		scene::Layers.mark(entryFirst, kBindingMark, std::move(entrySecond));
 	}
 }
 

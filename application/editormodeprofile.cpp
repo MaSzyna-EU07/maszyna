@@ -1403,9 +1403,9 @@ void editor_mode::profile_restore_ground()
 	if (false == works.modifier.empty() && m_streamer.remove_modifier(works.modifier))
 		++restored;
 	works.modifier.clear();
-	for (auto const &key : works.generated)
+	for (auto const &[keyFirst, keySecond] : works.generated)
 	{
-		m_streamer.remove_chunk(key.first, key.second);
+		m_streamer.remove_chunk(keyFirst, keySecond);
 		++restored;
 	}
 	works.generated.clear();

@@ -2165,10 +2165,10 @@ void editor_mode::restore_road_snapshot(EditorSnapshot const &Snapshot, std::vec
 	EditorSnapshot current{Snapshot};
 	for (auto &entry : current.roads.roads)
 		entry.second = entry.first->definition();
-	for (auto &entry : current.roads.junctions)
-		entry.second = entry.first->definition();
-	for (auto &entry : current.roads.points)
-		entry.second = entry.first->definition();
+	for (auto &[entryFirst, entrySecond] : current.roads.junctions)
+		entrySecond = entryFirst->definition();
+	for (auto &[entryFirst, entrySecond] : current.roads.points)
+		entrySecond = entryFirst->definition();
 	Opposite.push_back(std::move(current));
 
 	// things are taken out before the rest is changed and put in after it, so nothing gets joined with what's on its way out

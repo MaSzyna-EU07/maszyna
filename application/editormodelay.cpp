@@ -577,8 +577,8 @@ void editor_mode::point_drag_update()
 			position = m_track_snap.position;
 	}
 	editor_track::move_point(*track, m_track_point, position);
-	for (auto const &connection : m_track_drag_points)
-		editor_track::move_point(*connection.first, connection.second, position);
+	for (auto const &[connectionFirst, connectionSecond] : m_track_drag_points)
+		editor_track::move_point(*connectionFirst, connectionSecond, position);
 	m_track_dirty = true;
 	commit_track_drag(false);
 }

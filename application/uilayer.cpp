@@ -839,10 +839,10 @@ void ui_layer::render_hierarchy(){
 	ImGui::Text(STR_C("Registered nodes: %zu"), scene::Hierarchy.size());
     ImGui::BeginChild("hierarchy_list", ImVec2(500, 300), true);
 
-	for (auto &entry : scene::Hierarchy)
+	for (auto &[entryFirst, entrySecond] : scene::Hierarchy)
         {
-        	const std::string &uuid = entry.first;
-            scene::basic_node *node = entry.second;
+        	const std::string &uuid = entryFirst;
+            scene::basic_node *node = entrySecond;
 
             if (node)
             {

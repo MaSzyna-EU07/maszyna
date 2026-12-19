@@ -2878,12 +2878,12 @@ std::size_t editor_mode::nmt_join_ends()
 	};
 	std::size_t joined{0};
 	m_nmt_state.loose.clear();
-	for (auto pair : loose_pairs())
+	for (auto [pairFirst, pairSecond] : loose_pairs())
 	{
-		if (pair.first.track->eType != tt_Normal)
-			std::swap(pair.first, pair.second);
-		auto const &a{pair.first};
-		auto const &b{pair.second};
+		if (pairFirst.track->eType != tt_Normal)
+			std::swap(pairFirst, pairSecond);
+		auto const &a{pairFirst};
+		auto const &b{pairSecond};
 		if (a.track->eType != tt_Normal)
 		{
 			// two switches: the lines over them meet as they're fitted
