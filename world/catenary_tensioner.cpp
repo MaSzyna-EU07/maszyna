@@ -38,7 +38,8 @@ bool number_of( std::string const &Word, double &Value ) {
         Value = std::stod( Word, &used );
         return used == Word.size();
     }
-    catch( std::logic_error const & ) { return false; }   // std::stod: std::invalid_argument, std::out_of_range
+    catch( std::invalid_argument const & ) { return false; }   // std::stod
+    catch( std::out_of_range const & ) { return false; }
 }
 
 // położenie z interpolacją liniową w tablicy rosnącej; Index i Fraction między Index a Index + 1. false poza zakresem
