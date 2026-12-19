@@ -345,17 +345,16 @@ void physics::Vehicle::LoadFIZ_Brake(std::string const &line)
 	extract_value(brakes.pipeLock.unlockHandlePosition, "HandlePipeUnlockPos", line, "-3");
 	extract_value(brakes.config.emergencyCutsOffDriverValve, "EmergencyCutsOffHandle", line, "");
 	{
-		using enum CompressorSupply;
 		std::map<std::string, CompressorSupply, std::less<>> compressorpowers{
-		    {"Main", mainCircuit},
+		    {"Main", CompressorSupply::mainCircuit},
 		    // the default: powered by the converter, switched by hand
-		    {"Converter", converter},
-		    {"Engine", engine}, // equivalent of Main, TODO: separate 'main' and 'engine' in the code
-		    {"Coupler1", frontUnitConverter}, // włączana w silnikowym EZT z przodu
-		    {"Coupler2", rearUnitConverter} // włączana w silnikowym EZT z tyłu
+		    {"Converter", CompressorSupply::converter},
+		    {"Engine", CompressorSupply::engine}, // equivalent of Main, TODO: separate 'main' and 'engine' in the code
+		    {"Coupler1", CompressorSupply::frontUnitConverter}, // włączana w silnikowym EZT z przodu
+		    {"Coupler2", CompressorSupply::rearUnitConverter} // włączana w silnikowym EZT z tyłu
 		};
 		auto lookup = compressorpowers.find(extract_value("CompressorPower", line));
-		air.compressor.config.supply = lookup != compressorpowers.end() ? lookup->second : converterManual;
+		air.compressor.config.supply = lookup != compressorpowers.end() ? lookup->second : CompressorSupply::converterManual;
 	}
 	extract_value(air.compressor.config.startDelay, "CompressorStartDelay", line, "");
 
@@ -842,10 +841,9 @@ void physics::Vehicle::LoadFIZ_CntrlControllers(std::string const &line)
 
 	// horns
 	{
-		using enum horn_supply;
-		std::map<std::string, horn_supply, std::less<>> const hornsupplies{{"Pneumatic", air}, {"Electric", electric}};
+		std::map<std::string, horn_supply, std::less<>> const hornsupplies{{"Pneumatic", horn_supply::air}, {"Electric", horn_supply::electric}};
 		auto lookup = hornsupplies.find(extract_value("HornType", line));
-		hornSupply = lookup != hornsupplies.end() ? lookup->second : air;
+		hornSupply = lookup != hornsupplies.end() ? lookup->second : horn_supply::air;
 		lookup = hornsupplies.find(extract_value("Horn3Type", line));
 		Horn3Supply = lookup != hornsupplies.end() ? lookup->second : hornSupply;
 	}
