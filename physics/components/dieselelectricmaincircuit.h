@@ -147,6 +147,14 @@ class DieselElectricMainCircuit
 		double mainAirPressure{0.0};
 		double engineWaterTemperature{0.0};
 		bool brakeHandleApplying{false};
+		// the charge air of the engine [deg C] (Cooling: ChargeAirRise); 0 without CoolingModel=HeatBalance
+		double chargeAirTemperature{0.0};
+		// the height of the track above the sea [m]; 0, as long as the sceneries give none
+		double heightAboveSea{0.0};
+		// the compressor of the main reservoir running
+		bool compressorWorking{false};
+		// the engine unloaded by its temperatures (LoadSheddingWaterTemperature and the like, GuardsEngine())
+		bool engineLoadOff{false};
 	};
 	virtual void Update(Inputs const &in) = 0;
 
@@ -198,6 +206,9 @@ class DieselElectricMainCircuit
 	virtual double ShareForce(std::span<double> forces, int poweredAxles) const;
 	// the switch of the emergency excitation on the desk acts on the circuit
 	virtual bool HasEmergencyExcitation() const { return false; }
+	// the vehicle's protections of the engine (LoadShedding..., EngineOverspeedRpm) act on a vehicle of this circuit, as
+	// they do on one with the emergency excitation
+	virtual bool GuardsEngine() const { return false; }
 
 	// a circuit driven by the effort set rather than by the positions of the controller
 

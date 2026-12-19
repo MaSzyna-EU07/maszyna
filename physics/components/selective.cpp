@@ -218,6 +218,7 @@ void physics::Vehicle::heatBalanceCooling(double const dt)
 	    .air = air.MainReservoirPressure() >= 3.0,
 	    .heater = WaterHeater.is_active && WaterPump.is_active,
 	    .dt = dt,
+	    .ratedShaftPower = dieselCooling.config.chargeAirRise > 0.0 ? dieselGovernor.FullLoadPower(EngineMaxRPM()) : 0.0,
 	};
 	dieselCooling.Update(inputs);
 	auto &heat{diesel.heat};

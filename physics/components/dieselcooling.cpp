@@ -72,6 +72,7 @@ void DieselCooling::Set(double const Temperature)
 	engineWater = Temperature;
 	oil = Temperature;
 	oilWater = Temperature;
+	chargeAir = Temperature;
 	fanRpm = 0.0;
 	fanPower = 0.0;
 	engineShutters = false;
@@ -91,9 +92,11 @@ void DieselCooling::Update(Inputs const &In)
 	if (In.automatic)
 	{
 		engineShutters = engineWater >= c.waterShutterTemperature || (engineShutters && engineWater > c.waterShutterTemperature - c.shutterHysteresis);
-		oilShutters = oil >= c.oilShutterTemperature || (oilShutters && oil > c.oilShutterTemperature - c.shutterHysteresis);
+		// the thermostat of the second circuit on the oil, or on that circuit's own water
+		auto const second{c.oilWaterThermostat ? oilWater : oil};
+		oilShutters = second >= c.oilShutterTemperature || (oilShutters && second > c.oilShutterTemperature - c.shutterHysteresis);
 		auto const waterFill{(engineWater - c.waterShutterTemperature) / std::max(c.waterFanFullTemperature - c.waterShutterTemperature, 0.1)};
-		auto const oilFill{(oil - c.oilShutterTemperature) / std::max(c.oilFanFullTemperature - c.oilShutterTemperature, 0.1)};
+		auto const oilFill{(second - c.oilShutterTemperature) / std::max(c.oilFanFullTemperature - c.oilShutterTemperature, 0.1)};
 		fill = engineShutters || oilShutters ? std::clamp(std::max(waterFill, oilFill), 0.0, 1.0) : 0.0;
 	}
 	else
@@ -131,13 +134,19 @@ void DieselCooling::Update(Inputs const &In)
 	engineWater += ((c.waterShare * lost - toEngineRadiator) / c.engineCapacity + heater) * In.dt;
 	oil += ((c.oilShare * lost - toExchanger - c.oilLoss * (oil - In.ambient)) / c.oilCapacity + heater) * In.dt;
 	oilWater += (toExchanger - toOilRadiator) / c.oilWaterCapacity * In.dt;
+	// the charge air leaves its cooler warmer than the water of the second circuit by the share of the rated power
+	chargeAir = oilWater + (In.ratedShaftPower > 0.0 ? c.chargeAirRise * std::max(In.shaftPower, 0.0) / In.ratedShaftPower : 0.0);
 }
 
 void DieselCooling::Restore(State const &Saved)
 {
+	// the power of the engine isn't saved: the charge air keeps its rise over the water of its circuit until the next
+	// step (none on a cooling which hasn't stepped yet)
+	auto const rise{chargeAir - oilWater};
 	engineWater = Saved.engineWater;
 	oil = Saved.oil;
 	oilWater = Saved.oilWater;
+	chargeAir = oilWater + rise;
 	fanRpm = Saved.fanRpm;
 	// the fan's load on the engine, which the governor's next step goes by, as it was
 	fanPower = couplingPower(fanRpm);

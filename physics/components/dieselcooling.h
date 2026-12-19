@@ -59,6 +59,13 @@ class DieselCooling
 		double oilShutterTemperature{65.0};
 		double oilFanFullTemperature{70.0};
 		double shutterHysteresis{5.0};
+		// OilThermostat=Water: the shutters and the fan of the second circuit go by its own water and not by the oil, at
+		// OilShutterTemperature and OilFanFullTemperature; as the low temperature circuit of an engine whose water cools
+		// its charge air and its oil (MTU 4000)
+		bool oilWaterThermostat{false};
+		// ChargeAirRise: how much warmer than the water of the second circuit the charge air is with the engine at its
+		// rated power [K], less in proportion with less power; 0, the charge air is that water's temperature
+		double chargeAirRise{0.0};
 		// the losses of the engine and of the oil to the air of the engine room [W/K]
 		double engineLoss{150.0};
 		double oilLoss{50.0};
@@ -84,6 +91,7 @@ class DieselCooling
 		bool air{true};
 		bool heater{false}; // the water heater working, the water pump with it
 		double dt{0.0};
+		double ratedShaftPower{0.0}; // of the engine at its rated revolutions [W], which ChargeAirRise goes by
 	};
 	void Update(Inputs const &In);
 	// all at the temperature
@@ -92,6 +100,8 @@ class DieselCooling
 	double EngineWater() const { return engineWater; }
 	double Oil() const { return oil; }
 	double OilWater() const { return oilWater; }
+	// the charge air as its cooler gives it to the engine after the last step [degrees C], by ChargeAirRise
+	double ChargeAir() const { return chargeAir; }
 	double FanRpm() const { return fanRpm; }
 	double FanPower() const { return fanPower; } // [W], what the coupling takes from the shaft
 	bool EngineShutters() const { return engineShutters; }
@@ -116,6 +126,7 @@ class DieselCooling
 	double engineWater{20.0};
 	double oil{20.0};
 	double oilWater{20.0};
+	double chargeAir{20.0};
 	double fanRpm{0.0};
 	double fanPower{0.0};
 	bool engineShutters{false};

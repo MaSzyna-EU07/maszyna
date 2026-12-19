@@ -615,7 +615,7 @@ struct physics::Vehicle::snapshot_members
 	// of ShuntResistanceOn, CoolingModel=HeatBalance, the starter of StarterFluxA); its main circuit keeps its own record
 	static void capture_selective(snap::record &Entry, Vehicle const &V)
 	{
-		if (V.HasEmergencyExcitation())
+		if (V.HasEngineGuard())
 		{
 			Entry.set("engineguard", snap::numbers_text(std::vector<double>{V.emergencyExcitation ? 1.0 : 0.0, V.loadShed ? 1.0 : 0.0, V.engineOverspeed ? 1.0 : 0.0}));
 		}
@@ -684,7 +684,7 @@ struct physics::Vehicle::snapshot_members
 
 	static void apply_selective(Vehicle &V, snap::record const &Entry)
 	{
-		if (auto const values{snap::text_numbers(Entry.text("engineguard"))}; values.size() == 3 && V.HasEmergencyExcitation())
+		if (auto const values{snap::text_numbers(Entry.text("engineguard"))}; values.size() == 3 && V.HasEngineGuard())
 		{
 			V.emergencyExcitation = values[0] != 0.0;
 			V.loadShed = values[1] != 0.0;

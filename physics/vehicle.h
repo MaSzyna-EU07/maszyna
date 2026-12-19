@@ -893,6 +893,9 @@ class Vehicle
 	bool CoolingSwitch(CoolingSwitchKind Which, bool State);
 	// the main circuit has an emergency excitation the switch on the desk acts on (the ST44's)
 	bool HasEmergencyExcitation() const { return dieselMainCircuit && dieselMainCircuit->IsDefined() && dieselMainCircuit->HasEmergencyExcitation(); }
+	// the protections of the engine (engineGuard) act: with the emergency excitation of the ST44, or the main circuit asks
+	// for them
+	bool HasEngineGuard() const { return HasEmergencyExcitation() || (dieselMainCircuit && dieselMainCircuit->IsDefined() && dieselMainCircuit->GuardsEngine()); }
 	// the current of the starter [A], the generator turning the engine over
 	double StarterCurrent() const { return starterCurrent; }
 	int const &AutoRelayType() const { return autoRelayType; } /*0 -brak, 1 - jest, 2 - opcja*/
