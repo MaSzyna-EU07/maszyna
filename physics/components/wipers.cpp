@@ -76,15 +76,66 @@ void Wipers::RestoreSnapshot(Snapshot const &state)
 	selector = state.selector;
 	selectors = state.selectors;
 	cutOff = state.cutOff;
+	for (auto wiper{0}; wiper < controlCount; ++wiper)
+	{
+		SetReducer(wiper, state.reducerSettings[wiper]);
+	}
 }
 
-bool Wipers::isActive(int const wiper, WiperSupply const &supply) const
+// the knob spans the pressures the drive works at: closed it shuts the air off, opened a little it gives the least pressure
+// that moves the wiper (its slowest stroke), fully open the full outlet; so the whole turn of the knob sets the speed
+double Wipers::DrivePressure(int const wiper, double const mainReservoirPressure) const
+{
+	if (false == HasReducer())
+	{
+		return mainReservoirPressure;
+	}
+	auto const setting{ReducerSetting(wiper)};
+	if (setting <= 0.0)
+	{
+		return 0.0;
+	}
+	auto const lowest{std::min(stallPressure(), config.reducerMaxPressure)};
+	return std::min(lowest + setting * (config.reducerMaxPressure - lowest), mainReservoirPressure);
+}
+
+// the least pressure that moves a pneumatic wiper with a reducer: a tenth of the range from MinPress to the full outlet
+double Wipers::stallPressure() const
+{
+	return config.minPressure + (config.reducerMaxPressure - config.minPressure) / slowestStroke;
+}
+
+// the air moves the piston of the drive against its friction and the drag of the blade on the glass, so the wiper goes the
+// faster the more the pressure is over MinPress (what it takes to move at all): the stroke of the row at the full outlet of
+// the reducer, twice as long at half the pressure over MinPress, and so on. under a tenth of that range the wiper stands
+// still, as an air wiper stalls when the air is too low
+double Wipers::StrokeSlowdown(double const pressure) const
+{
+	auto const over{pressure - config.minPressure};
+	if (over <= 0.0)
+	{
+		return 0.0;
+	}
+	if (false == HasReducer())
+	{
+		return 1.0;
+	}
+	auto const range{config.reducerMaxPressure - config.minPressure};
+	// (the knob opened a little gives just this pressure, whatever the rounding)
+	if (over * slowestStroke < range * (1.0 - 1e-9))
+	{
+		return 0.0;
+	}
+	return std::max(range / over, 1.0);
+}
+
+bool Wipers::isActive(int const wiper, WiperSupply const &supply, double const slowdown) const
 {
 	if (wiper < controlCount && cutOff[wiper])
 	{
 		return false;
 	}
-	auto const power{config.drive == WiperDrive::pneumatic ? supply.mainReservoirPressure > config.minPressure : supply.batteryOn};
+	auto const power{config.drive == WiperDrive::pneumatic ? slowdown > 0.0 : supply.batteryOn};
 	if (HasOwnSwitch(wiper))
 	{
 		return config.schemes[selectors[wiper]].mask != 0 && power;
@@ -103,11 +154,15 @@ bool Wipers::isActive(int const wiper, WiperSupply const &supply) const
 }
 
 // a stroke on the drive: out after the interval in the park position, back after the wait at the far end
-WiperMotion Wipers::stepDriven(Arm &arm, int const wiper, bool const active, double const dt) const
+WiperMotion Wipers::stepDriven(Arm &arm, int const wiper, bool const active, double const dt, double const slowdown) const
 {
 	auto const pneumatic{config.drive == WiperDrive::pneumatic};
 	// an electric wiper finishes a stroke by the position it started it in, the air follows the switch at once
-	auto const &scheme{config.schemes[pneumatic ? currentPosition(wiper) : arm.workingPosition]};
+	auto scheme{config.schemes[pneumatic ? currentPosition(wiper) : arm.workingPosition]};
+	if (pneumatic && slowdown > 1.0)
+	{
+		scheme.strokeTime *= slowdown;
+	}
 	WiperMotion motion;
 	arm.outTimer += dt;
 	arm.parkTimer += dt;
@@ -223,7 +278,8 @@ std::vector<WiperMotion> const &Wipers::Update(WiperSupply const &supply, double
 	for (auto wiper{0}; wiper < Count(); ++wiper)
 	{
 		auto &arm{arms[wiper]};
-		auto const active{isActive(wiper, supply)};
+		auto const slowdown{StrokeSlowdown(DrivePressure(wiper, supply.mainReservoirPressure))};
+		auto const active{isActive(wiper, supply, slowdown)};
 		if (config.drive == WiperDrive::pneumatic && false == active)
 		{
 			// the air stops it where it is; its handle moves it then
@@ -245,7 +301,7 @@ std::vector<WiperMotion> const &Wipers::Update(WiperSupply const &supply, double
 			arm.parkTimer += dt;
 			continue;
 		}
-		motions[wiper] = stepDriven(arm, wiper, active, dt);
+		motions[wiper] = stepDriven(arm, wiper, active, dt, slowdown);
 	}
 	return motions;
 }
