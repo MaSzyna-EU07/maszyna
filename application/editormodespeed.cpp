@@ -355,9 +355,9 @@ void speed_tool::render_options()
 		{
 			auto const index{listed[row]};
 			auto const &verdict{state.results[index]};
-			bool const violated{verdict.violated(state.options)};
-			bool const bad{violated || verdict.warned(state.options)};
-			auto const colour{violated ? ImVec4(1.0f, 0.45f, 0.4f, 1.0f) : ImVec4(1.0f, 0.75f, 0.3f, 1.0f)};
+			bool const hasViolation{verdict.violated(state.options)};
+			bool const bad{hasViolation || verdict.warned(state.options)};
+			auto const colour{hasViolation ? ImVec4(1.0f, 0.45f, 0.4f, 1.0f) : ImVec4(1.0f, 0.75f, 0.3f, 1.0f)};
 			auto name{name_of(*verdict.track)};
 			if (verdict.track->eType == tt_Switch)
 				name += verdict.path == 0 ? STR_C(" (main)") : STR_C(" (branch)");

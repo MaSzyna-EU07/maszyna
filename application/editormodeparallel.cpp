@@ -374,7 +374,7 @@ void parallel_tool::parallel_apply()
 		remember(joint.other);
 	target->m_paths.front() = tool.pieces.front();
 	editor_track::follow(*target, joints);
-	std::vector<TTrack *> committed{target};
+	std::vector committed{target};
 	for (auto const &joint : joints)
 		if (joint.other != nullptr)
 			committed.push_back(joint.other);

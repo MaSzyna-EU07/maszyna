@@ -32,11 +32,11 @@ namespace
 
 int key_named(std::string const &Name)
 {
-	static std::map<std::string, int> const names{{"ctrl", GLFW_KEY_LEFT_CONTROL}, {"shift", GLFW_KEY_LEFT_SHIFT}, {"alt", GLFW_KEY_LEFT_ALT}, {"esc", GLFW_KEY_ESCAPE}, {"enter", GLFW_KEY_ENTER}, {"backspace", GLFW_KEY_BACKSPACE},
+	static std::map<std::string, int, std::less<>> const names{{"ctrl", GLFW_KEY_LEFT_CONTROL}, {"shift", GLFW_KEY_LEFT_SHIFT}, {"alt", GLFW_KEY_LEFT_ALT}, {"esc", GLFW_KEY_ESCAPE}, {"enter", GLFW_KEY_ENTER}, {"backspace", GLFW_KEY_BACKSPACE},
 	                                              {"del", GLFW_KEY_DELETE}, {"space", GLFW_KEY_SPACE}, {"tab", GLFW_KEY_TAB}};
 	if (auto const found{names.find(Name)}; found != names.end())
 		return found->second;
-	static std::map<std::string, int> const more{{"insert", GLFW_KEY_INSERT}, {"home", GLFW_KEY_HOME}, {"end", GLFW_KEY_END}};
+	static std::map<std::string, int, std::less<>> const more{{"insert", GLFW_KEY_INSERT}, {"home", GLFW_KEY_HOME}, {"end", GLFW_KEY_END}};
 	if (auto const found{more.find(Name)}; found != more.end())
 		return found->second;
 	// the punctuation keys glfw numbers as their characters: ' , - . / ; = [ \ ] `

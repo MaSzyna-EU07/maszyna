@@ -60,7 +60,7 @@ double editor_mode::nearby_ground(glm::dvec3 const &Point) const
 		for (int i = 0; i < 12; ++i)
 		{
 			auto const angle{glm::two_pi<double>() * i / 12.0};
-			probes.push_back({Point.x + radius * std::cos(angle), ceiling, Point.z + radius * std::sin(angle)});
+			probes.emplace_back(glm::dvec3{Point.x + radius * std::cos(angle), ceiling, Point.z + radius * std::sin(angle)});
 		}
 		std::vector<char> found;
 		auto const heights{ground_heights(probes, true, &found)};
@@ -101,7 +101,7 @@ std::vector<double> editor_mode::bed_heights(std::vector<glm::dvec3> const &Poin
 	for (std::size_t i = 0; i < probes.size(); ++i)
 		if (found[i] == 0 && nmt_ground(probes[i].x, probes[i].z, heights[i]))
 			found[i] = 1;
-	std::vector<double> result(Points.size(), std::numeric_limits<double>::quiet_NaN());
+	std::vector result(Points.size(), std::numeric_limits<double>::quiet_NaN());
 	for (std::size_t i = 0; i < Points.size(); ++i)
 	{
 		auto const axis{found[3 * i] != 0 ? heights[3 * i] : std::numeric_limits<double>::quiet_NaN()};
@@ -134,7 +134,7 @@ void editor_mode::follow_ground(std::vector<segment_data> &Pieces, double const 
 		return;
 	}
 	auto const grading{laying_grading(Style)};
-	auto const bed = [&](std::vector<glm::dvec3> const &Points, std::vector<glm::dvec2> const &Directions) { return bed_heights(Points, Directions, Style); };
+	auto const bed = [this, &Style](std::vector<glm::dvec3> const &Points, std::vector<glm::dvec2> const &Directions) { return bed_heights(Points, Directions, Style); };
 	if (m_follow_preview)
 		ground_follow::follow_meanwhile(Pieces, {Height0, Grade0, Height1, Grade1}, bed, grading, m_fitter);
 	else

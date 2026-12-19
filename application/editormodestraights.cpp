@@ -31,6 +31,7 @@ http:
 
 #include "imgui/imgui.h"
 #include "imgui/ImGuizmo.h"
+#include <format>
 #include <glm/gtc/type_ptr.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <algorithm>
@@ -356,7 +357,7 @@ void editor_mode::render_straights_ui()
 				continue;
 			if (state.filter[0] != '\0' && std::ranges::none_of(line.tracks, [&](TTrack const *Track) { return Track->name().find(state.filter) != std::string::npos; }))
 				continue;
-			auto const label{std::to_string(i + 1) + ".  " + describe(line) + "##straight" + std::to_string(i)};
+			auto const label{std::format("{}.  {}##straight{}", i + 1, describe(line), i)};
 			auto const picked{ImGui::Selectable(label.c_str(), state.listed == i)};
 			item_tooltip("Selects the path in the middle of this straight and takes the camera to it");
 			if (picked)
@@ -404,13 +405,13 @@ void editor_mode::render_straight_ui()
 			ImGui::SetTooltip("%s", Tooltip);
 	};
 	auto const at = [](ImVec2 const Low, ImVec2 const High, float const X, float const Y) { return ImVec2(Low.x + (High.x - Low.x) * X, Low.y + (High.y - Low.y) * Y); };
-	toolbutton(STR_C("Break"), 1, STR_C("Turns the rest of the straight from a point, a curve goes at the break (Ctrl+drag in the view does the same)"), [&](ImDrawList &List, ImVec2 Low, ImVec2 High, ImU32 Line, ImU32 Made) {
+	toolbutton(STR_C("Break"), 1, STR_C("Turns the rest of the straight from a point, a curve goes at the break (Ctrl+drag in the view does the same)"), [&at](ImDrawList &List, ImVec2 Low, ImVec2 High, ImU32 Line, ImU32 Made) {
 		List.AddLine(at(Low, High, 0.0f, 0.8f), at(Low, High, 1.0f, 0.8f), (Line & ~IM_COL32_A_MASK) | IM_COL32(0, 0, 0, 60), 1.0f);
 		List.AddLine(at(Low, High, 0.0f, 0.8f), at(Low, High, 0.4f, 0.8f), Line, 2.0f);
 		List.AddBezierQuadratic(at(Low, High, 0.4f, 0.8f), at(Low, High, 0.62f, 0.8f), at(Low, High, 1.0f, 0.1f), Made, 2.0f);
 	});
 	ImGui::SameLine(0.0f, gap);
-	toolbutton(STR_C("S-curve"), 2, STR_C("Shifts a piece of the straight sideways around an obstacle and back: four clicks on the straight (Shift+click in the view does the same)"), [&](ImDrawList &List, ImVec2 Low, ImVec2 High, ImU32 Line, ImU32 Made) {
+	toolbutton(STR_C("S-curve"), 2, STR_C("Shifts a piece of the straight sideways around an obstacle and back: four clicks on the straight (Shift+click in the view does the same)"), [&at](ImDrawList &List, ImVec2 Low, ImVec2 High, ImU32 Line, ImU32 Made) {
 		List.AddLine(at(Low, High, 0.0f, 0.8f), at(Low, High, 1.0f, 0.8f), (Line & ~IM_COL32_A_MASK) | IM_COL32(0, 0, 0, 60), 1.0f);
 		List.AddLine(at(Low, High, 0.0f, 0.8f), at(Low, High, 0.15f, 0.8f), Line, 2.0f);
 		List.AddBezierCubic(at(Low, High, 0.15f, 0.8f), at(Low, High, 0.3f, 0.8f), at(Low, High, 0.25f, 0.2f), at(Low, High, 0.42f, 0.2f), Made, 2.0f);
@@ -700,7 +701,7 @@ void editor_mode::render_straight_gizmo()
 			auto const newaxis{after / lengthafter};
 			auto const scale{lengthafter / std::max(1e-9, lengthbefore)};
 			auto const rise{moved.y - original.y};
-			transform = [=](glm::dvec3 const &Point) {
+			transform = [pivot, axis, newaxis, scale, rise, lengthbefore](glm::dvec3 const &Point) {
 				glm::dvec2 const offset{Point.x - pivot.x, Point.z - pivot.z};
 				auto const along{glm::dot(offset, axis)};
 				auto const across{axis.x * offset.y - axis.y * offset.x};

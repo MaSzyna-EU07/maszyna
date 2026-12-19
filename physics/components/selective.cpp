@@ -53,7 +53,7 @@ bool overTemperature(double const Value, double const Limit, double const Margin
 
 } // namespace
 
-void physics::Vehicle::completeSelectiveDefinition()
+void physics::Vehicle::completeSelectiveDefinition() const
 {
 	// the relays of ShuntResistanceOn: each stage picks up over 0 and drops out under its pick-up, or it and those after it
 	// have no relays

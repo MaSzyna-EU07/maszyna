@@ -1155,16 +1155,16 @@ vulkan14_texture::make_result vulkan14_texture::make_image(texture_format const 
 		return failed();
 	}
 	auto const &levels{texels.levels};
-	auto const size{texels.bytes};
+	auto const uploadSize{texels.bytes};
 	std::uint8_t const *source{texels.expanded.empty() ? data.data() : texels.expanded.data()};
-	if (auto const available{texels.expanded.empty() ? data.size() : texels.expanded.size()}; levels.empty() || (size > available) || (data_width == 0) || (data_height == 0))
+	if (auto const available{texels.expanded.empty() ? data.size() : texels.expanded.size()}; levels.empty() || (uploadSize > available) || (data_width == 0) || (data_height == 0))
 	{
 		ErrorLog("Bad texture: \"" + name + "\" holds less data than its size needs", logtype::texture);
 		return failed();
 	}
 
 	// published by m_made (made now, or by publish() of the thread of the renderer)
-	m_passesalphatest = texels_pass_alpha_test(format, alpha_source{source, size, data_alphakept, Background});
+	m_passesalphatest = texels_pass_alpha_test(format, alpha_source{source, uploadSize, data_alphakept, Background});
 
 	// a single level is made into the whole chain on the gpu, as glGenerateMipmap() does for the opengl renderer
 	auto const generate{(levels.size() == 1) && (false == format.compressed) && m_resources.uploads->can_blit(format.format)};
@@ -1195,14 +1195,14 @@ vulkan14_texture::make_result vulkan14_texture::make_image(texture_format const 
 	else if (Background)
 	{
 		// the staging buffer filled here, the copies recorded by the thread of the renderer
-		if (false == m_resources.uploads->prepare(image, source, size, levels, generate, m_madeupload))
+		if (false == m_resources.uploads->prepare(image, source, uploadSize, levels, generate, m_madeupload))
 		{
 			ErrorLog("Bad texture: \"" + name + "\" couldn't be uploaded", logtype::texture);
 			return failed();
 		}
 		staged = true;
 	}
-	else if (false == m_resources.uploads->upload(image, source, size, levels, generate))
+	else if (false == m_resources.uploads->upload(image, source, uploadSize, levels, generate))
 	{
 		// never filled, so never sampled
 		ErrorLog("Bad texture: \"" + name + "\" couldn't be uploaded", logtype::texture);

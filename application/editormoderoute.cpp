@@ -721,7 +721,7 @@ void editor_mode::route_lay()
 			// the press on this line, the release on the other one
 			auto *here{crossover->first == switchtrack ? crossover->first : crossover->second};
 			auto *there{here == crossover->first ? crossover->second : crossover->first};
-			crossovers.push_back({crossover_template(crossover->record), here->m_paths.front().points[segment_data::point::start], there->m_paths.front().points[segment_data::point::start], crossover->first->name(), {here->name(), there->name()}});
+			crossovers.emplace_back(again{crossover_template(crossover->record), here->m_paths.front().points[segment_data::point::start], there->m_paths.front().points[segment_data::point::start], crossover->first->name(), {here->name(), there->name()}});
 		}
 		if (false == crossovers.empty())
 		{
@@ -1046,7 +1046,7 @@ bool editor_mode::route_relay_through_switches(editor_track::chain const &Chain,
 		auto joints{editor_track::joints(*place.track)};
 		std::erase_if(joints, [&](editor_track::joint const &Joint) { return std::ranges::find(Chain.tracks, Joint.other) != Chain.tracks.end(); });
 		remember(place.track);
-		std::vector<TTrack *> changed{place.track};
+		std::vector changed{place.track};
 		for (auto const &joint : joints)
 		{
 			remember(joint.other);
@@ -2314,7 +2314,7 @@ bool editor_mode::render_route_vertex(int const Index)
 			changed = true;
 		};
 		if (ImGui::SmallButton(STR_C("Apply recommended for V")))
-			reshape([&] { route_recommend(vertex); });
+			reshape([this, &vertex] { route_recommend(vertex); });
 		if (ImGui::IsItemHovered())
 		{
 			auto const recommended{alignment::recommend(design.speed, vertex.radius, design.norms)};
@@ -2325,7 +2325,7 @@ bool editor_mode::render_route_vertex(int const Index)
 		{
 			ImGui::SameLine();
 			if (ImGui::SmallButton(STR_C("Transitions for these cants")))
-				reshape([&] { alignment::norm_transitions(vertex, design.speed, design.norms); });
+				reshape([&vertex, &design] { alignment::norm_transitions(vertex, design.speed, design.norms); });
 			item_tooltip("The transition curves as long as the norms ask for at these radii and cants, the cants staying: a cant lowered asks for longer ones");
 			mark(part::whole, 0);
 		}

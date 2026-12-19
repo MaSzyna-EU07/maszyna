@@ -152,7 +152,7 @@ bool parse_place(std::string const &Text, glm::dvec2 &Point)
 		}
 	if (numbers.size() != 2)
 		return false;
-	double values[2];
+	std::array<double, 2> values;
 	for (int i = 0; i < 2; ++i)
 	{
 		char *end{nullptr};

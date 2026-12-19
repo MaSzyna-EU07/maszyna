@@ -446,7 +446,7 @@ void editor_mode::draw_track_labels() const
 		{
 			// the straights in line: the next one parallel to this one, a bend between them is the end of the row
 			auto const along{heading(*track)};
-			run = row(*track, [&](TTrack const &Other, bool) {
+			run = row(*track, [this, &heading, &along](TTrack const &Other, bool) {
 				auto const other{heading(Other)};
 				return editor_track::is_straight(Other, m_straights.tolerance) && glm::length(along) > 1e-6 && glm::length(other) > 1e-6 &&
 				       std::abs(geometry::cross(glm::normalize(along), glm::normalize(other))) < 0.002;
@@ -1307,14 +1307,14 @@ void editor_mode::draw_track_intent() const
 		auto const velocity{editor_track::velocity(*track)};
 		details += velocity > 0.0 ? format("   V %.0f km/h", velocity) : std::string{};
 		double nearest{std::numeric_limits<double>::max()};
-		double at{0.0};
+		double bestAt{0.0};
 		for (int k = 0; k <= 64; ++k)
 			if (auto const distance{geometry::plan_distance(curve.point(k / 64.0), m_hover.point)}; distance < nearest)
 			{
 				nearest = distance;
-				at = k / 64.0;
+				bestAt = k / 64.0;
 			}
-		auto const tangent{curve.first(at)};
+		auto const tangent{curve.first(bestAt)};
 		if (auto const run{glm::length(plan_of(tangent))}; run > 1e-9)
 			details += "\n" + format(STR_C("grade %+.1f per mille"), tangent.y / run * 1000.0);
 		auto const roll{std::max(std::abs(path.rolls[0]), std::abs(path.rolls[1]))};
@@ -1928,7 +1928,7 @@ void editor_mode::render_track_spread_ui()
 		if (i > 0)
 			ImGui::SameLine(0.0f, gap);
 		ImGui::PushID(i);
-		if (sketch_tile("##spreadstop", labels[i], spread.stop == i, width, [&](ImDrawList &List, ImVec2 Low, ImVec2 High, ImU32 Line, ImU32 Made) {
+		if (sketch_tile("##spreadstop", labels[i], spread.stop == i, width, [&at, &i](ImDrawList &List, ImVec2 Low, ImVec2 High, ImU32 Line, ImU32 Made) {
 			    auto const dim{(Line & ~IM_COL32_A_MASK) | IM_COL32(0, 0, 0, 70)};
 			    List.AddLine(at(Low, High, 0.0f, 0.75f), at(Low, High, 1.0f, 0.75f), dim, 2.0f);
 			    List.AddBezierQuadratic(at(Low, High, 0.45f, 0.75f), at(Low, High, 0.7f, 0.75f), at(Low, High, 1.0f, 0.15f), dim, 2.0f);

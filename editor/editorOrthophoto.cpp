@@ -133,7 +133,7 @@ fs::path cache_root()
 	if (root.empty())
 		root = fs::path{".cache"} / "geoportal";
 	static std::once_flag moved;
-	std::call_once(moved, [&]() {
+	std::call_once(moved, [&root]() {
 		auto const old{user_config_path(".cache")};
 		std::error_code ec;
 		if (old.empty() || false == fs::exists(old, ec))
@@ -1391,13 +1391,13 @@ void editor_orthophoto::sample_ground(tile_key const &Key, tile &Tile)
 	Tile.unanswered.clear();
 
 	glm::dvec2 const corner = tile_corner(Key);
-	glm::dvec2 const min(corner.x - m_tile, corner.y - m_tile);
-	glm::dvec2 const max(corner.x, corner.y);
+	glm::dvec2 const tileMin(corner.x - m_tile, corner.y - m_tile);
+	glm::dvec2 const tileMax(corner.x, corner.y);
 	// the clipped surface is drawn only by the geometry in the scene. the overlay needs just the heights, and the heightmap
 	// terrain gives these straight away: its triangles (hundreds of thousands in a tile) aren't gathered for it
 	bool const surface = m_config.in_scene || !m_height;
 	std::vector<world_triangle> triangles;
-	m_ground(min, max, surface, triangles);
+	m_ground(tileMin, tileMax, surface, triangles);
 
 	int constexpr samples{ground_grid + 1};
 	double const step{m_tile / ground_grid};
@@ -1431,10 +1431,10 @@ void editor_orthophoto::sample_ground(tile_key const &Key, tile &Tile)
 		{
 			glm::dvec3 polygon[8] = {a, b, c};
 			glm::dvec3 scratch[8];
-			int count = clip_xz(polygon, 3, scratch, 0, max.x, true);
-			count = clip_xz(scratch, count, polygon, 0, min.x, false);
-			count = clip_xz(polygon, count, scratch, 2, max.y, true);
-			count = clip_xz(scratch, count, polygon, 2, min.y, false);
+			int count = clip_xz(polygon, 3, scratch, 0, tileMax.x, true);
+			count = clip_xz(scratch, count, polygon, 0, tileMin.x, false);
+			count = clip_xz(polygon, count, scratch, 2, tileMax.y, true);
+			count = clip_xz(scratch, count, polygon, 2, tileMin.y, false);
 			for (int k = 1; k + 1 < count; ++k)
 			{
 				Tile.surface.push_back(polygon[0]);
@@ -1540,12 +1540,12 @@ void editor_orthophoto::sample_ground(tile_key const &Key, tile &Tile)
 		heights.swap(next);
 	}
 	Tile.heights = std::move(heights);
-	auto const range = std::minmax_element(Tile.heights.begin(), Tile.heights.end());
-	Tile.height_min = *range.first;
-	Tile.height_max = *range.second;
+	auto const heightRange = std::minmax_element(Tile.heights.begin(), Tile.heights.end());
+	Tile.height_min = *heightRange.first;
+	Tile.height_max = *heightRange.second;
 }
 
-void editor_orthophoto::remove_shape(tile &Tile)
+void editor_orthophoto::remove_shape(tile &Tile) const
 {
 	if (Tile.section == nullptr)
 		return;
@@ -1957,7 +1957,7 @@ void editor_orthophoto::worker()
 		std::string error;
 		tile_request const request{current.key.first, current.key.second, current.level, current.src.year, current.src.hires, current.src.layer, current.src.tile};
 		// a job of the same tile queued since: the tile wants another image now
-		stop_check const superseded = [&]() {
+		stop_check const superseded = [this, &current]() {
 			std::scoped_lock lock(m_mutex);
 			return std::ranges::any_of(m_queue, [&](job const &Job) { return Job.key == current.key; });
 		};
@@ -2014,9 +2014,9 @@ void editor_orthophoto::draw(glm::mat4 const &ViewProjection, glm::dvec3 const &
 					return false;
 			return true;
 		};
-		return all([](glm::vec4 const &v) { return v.w < near_w; }) || all([&](glm::vec4 const &v) { return v.x > v.w * guard; }) ||
-		       all([&](glm::vec4 const &v) { return v.x < -v.w * guard; }) || all([&](glm::vec4 const &v) { return v.y > v.w * guard; }) ||
-		       all([&](glm::vec4 const &v) { return v.y < -v.w * guard; });
+		return all([](glm::vec4 const &v) { return v.w < near_w; }) || all([](glm::vec4 const &v) { return v.x > v.w * guard; }) ||
+		       all([](glm::vec4 const &v) { return v.x < -v.w * guard; }) || all([](glm::vec4 const &v) { return v.y > v.w * guard; }) ||
+		       all([](glm::vec4 const &v) { return v.y < -v.w * guard; });
 	};
 	// clip-space change per metre of height
 	glm::vec4 const up = ViewProjection * glm::vec4(0.0f, 1.0f, 0.0f, 0.0f);
@@ -2122,10 +2122,10 @@ void editor_orthophoto::draw(glm::mat4 const &ViewProjection, glm::dvec3 const &
 				clip_vertex quad[4] = {points[corners[0]], points[corners[1]], points[corners[2]], points[corners[3]]};
 				clip_vertex buffer0[12], buffer1[12];
 				int count = clip_polygon(quad, 4, buffer0, [](glm::vec4 const &v) { return v.w - near_w; });
-				count = clip_polygon(buffer0, count, buffer1, [&](glm::vec4 const &v) { return v.w * guard - v.x; });
-				count = clip_polygon(buffer1, count, buffer0, [&](glm::vec4 const &v) { return v.w * guard + v.x; });
-				count = clip_polygon(buffer0, count, buffer1, [&](glm::vec4 const &v) { return v.w * guard - v.y; });
-				count = clip_polygon(buffer1, count, buffer0, [&](glm::vec4 const &v) { return v.w * guard + v.y; });
+				count = clip_polygon(buffer0, count, buffer1, [](glm::vec4 const &v) { return v.w * guard - v.x; });
+				count = clip_polygon(buffer1, count, buffer0, [](glm::vec4 const &v) { return v.w * guard + v.x; });
+				count = clip_polygon(buffer0, count, buffer1, [](glm::vec4 const &v) { return v.w * guard - v.y; });
+				count = clip_polygon(buffer1, count, buffer0, [](glm::vec4 const &v) { return v.w * guard + v.y; });
 				if (count < 3)
 					continue;
 

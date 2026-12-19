@@ -170,7 +170,10 @@ TEST_CASE("st43 circuit: the generator bends its voltage down to the short circu
 	circuit.generator.Restore({23.6, 3.7, 75.0});
 	CHECK(circuit.generator.TerminalVoltage(1080.0, 0.0) == doctest::Approx(987.0).epsilon(0.03));
 	auto shorted{0.0};
-	for (int step = 0; step < 150 && shorted == 0.0; ++step) {
+	for (int step = 0; step < 150; ++step) {
+		if (shorted != 0.0) {
+			break;
+		}
 		auto const current{3000.0 + 10.0 * step};
 		circuit.generator.Restore({23.6, std::max(circuit.generator.TerminalVoltage(1080.0, current), 0.0) / 266.76, 75.0});
 		if (circuit.generator.TerminalVoltage(1080.0, current) <= 0.0) {
