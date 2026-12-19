@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <numbers>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -129,6 +130,8 @@ struct end_point {
 	glm::dvec3 outward{0.0, 0.0, 1.0}; // the way the end faces, level
 	// how far the body is rolled [rad]: the buffers of two bodies rolled apart miss each other in height
 	double roll{0.0};
+	// how deep the end is crushed [m]: the other end goes so much further in before the two have gone past each other
+	double crush{0.0};
 };
 // a force on a body [N], at the point it acts at
 struct end_force {
@@ -427,7 +430,7 @@ public:
 	std::vector<double> state() const;
 	bool state(std::span<double const> State);
 
-	static constexpr double half_turn{1.5707963267948966};
+	static constexpr double half_turn{0.5 * std::numbers::pi};
 
 private:
 	// the members of the motion in the order of state(), for Visit

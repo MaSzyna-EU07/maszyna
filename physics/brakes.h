@@ -37,6 +37,7 @@ Knorr/West EP - żeby był
 #include "physics/weatherphysics.h"
 
 #include <algorithm>
+#include <array>
 #include <memory>
 #include <vector>
 
@@ -202,7 +203,6 @@ static double const BPT[9][2] = {{0, 5.0}, {7, 5.0}, {2.0, 5.0}, {4.5, 4.6}, {4.
 /// Each row holds {flow speed, target brake pipe pressure [bar]} for the matching position index (offset by +1).
 /// </summary>
 static double const BPT_394[7][2] = {{13, 10.0}, {5, 5.0}, {0, -1}, {5, -1}, {5, 0.0}, {5, 0.0}, {18, 0.0}};
-//  static double const pi = 3.141592653589793; //definicja w mctools
 
 /// <summary>
 /// Bit flags for the universal brake button — actions that can be triggered
@@ -466,6 +466,9 @@ class TBrake
 	double GetVRP() const; // cisnienie komory wstepnej rozdzielacza
 	/// <summary>Returns control reservoir (ZS) pressure [bar]; defaults to the auxiliary reservoir for valves without a dedicated ZS.</summary>
 	virtual double GetCRP(); // cisnienie zbiornika sterujacego
+	/// <summary>Whether the valve has a control reservoir (ZS) of its own, which an application leaves charged; without one
+	/// GetCRP() is the auxiliary reservoir, which feeds the cylinders and drops with every application.</summary>
+	virtual bool HasControlReservoir() const { return false; }
 	/// <summary>
 	/// The reservoirs of the valve: brake cylinder, auxiliary reservoir, pre-chamber, then the ones the kind of valve adds,
 	/// always in the same order for a kind. For a snapshot of the simulation, which keeps the air in them.
@@ -658,6 +661,7 @@ class TESt : public TBrake
 	void EStParams(double i_crc) const; // parametry charakterystyczne dla ESt
 	/// <summary>Returns the control reservoir (ZS) pressure.</summary>
 	double GetCRP() override;
+	bool HasControlReservoir() const override { return true; }
 	/// <summary>
 	/// Updates BrakeStatus (b_on/b_hld) according to the relations between
 	/// pre-chamber, cylinder and control reservoir pressures (the main slide valve).
@@ -1003,6 +1007,7 @@ class TCV1 : public TBrake
 	double GetPF(double const PP, double const dt, double const Vel) override; // przeplyw miedzy komora wstepna i PG
 	/// <summary>Returns the control reservoir (ZS) pressure.</summary>
 	double GetCRP() override;
+	bool HasControlReservoir() const override { return true; }
 	/// <summary>Updates BrakeStatus based on pre-chamber/cylinder/control reservoir relations and the releaser.</summary>
 	/// <param name="BCP">Cylinder (or impulse) pressure.</param>
 	/// <param name="dV1">In/out brake pipe flow correction.</param>
@@ -1108,6 +1113,7 @@ class TKE : public TBrake
 	double GetHPFlow(double const HP, double const dt) override; // przeplyw - 8 bar
 	/// <summary>Returns the control reservoir (ZS) pressure.</summary>
 	double GetCRP() override;
+	bool HasControlReservoir() const override { return true; }
 	/// <summary>Updates BrakeStatus from cylinder/pre-chamber/control reservoir pressures (KE-specific thresholds).</summary>
 	void CheckState(double const BCP, double &dV1);
 	/// <summary>Drives the releaser logic for KE — bleeds the control reservoir while engaged.</summary>
@@ -1576,6 +1582,53 @@ class TSt113 : public TH14K1
 
 	/// <summary>Default constructor.</summary>
 	using TH14K1::TH14K1;};
+
+/// <summary>
+/// Knorr D2 — driver's handle of the automatic brake (the ST43). Its pressure regulator sets the equalising
+/// reservoir, and a relay valve keeps the brake pipe at that pressure and makes up its leaks.
+/// Positions: -1 filling stroke, 0 running, 1 neutral (the relay valve cut off from the pipe),
+/// 2..10 the nine service steps (4.6 bar down to 3.4 bar, 0.15 bar a step), 11 emergency.
+/// The filling stroke charges the time reservoir, whose slow discharge takes the overcharge of the pipe away.
+/// The lever of the overcharging valve (F) is the overload button (ub_Overload).
+/// </summary>
+class KnorrD2 : public TDriverHandle
+{
+  private:
+	/// <summary>Equalising reservoir pressure [bar].</summary>
+	double equalisingPressure = 0.0;
+	/// <summary>Time reservoir pressure [bar].</summary>
+	double timePressure = 0.0;
+	/// <summary>Correction of the regulator's setting [bar].</summary>
+	double regulatorAdjustment = 0.0;
+	/// <summary>Lookup of bh_* function codes to handle position values.</summary>
+	static constexpr std::array<double, 11> positions{-1, 11, -1, 0, 1, 2, 10, 11, 0, 0, 0};
+
+	/// <summary>The pressure the regulator sets in the equalising reservoir at the given position.</summary>
+	double RegulatorTarget(int position, double HP) const;
+
+  public:
+	/// <summary>Computes the brake pipe flow of the D2 handle.</summary>
+	double GetPF(double i_bcp, double PP, double HP, double dt, double ep) override;
+	/// <summary>Initialises the equalising reservoir and enables the time chamber.</summary>
+	void Init(double Press) override;
+	std::vector<double *> pressures() override;
+	/// <summary>Sets the correction of the regulator's setting.</summary>
+	void SetReductor(double nAdj) override;
+	/// <summary>Returns Sounds[i] (or 0 if i &gt; 4).</summary>
+	double GetSound(int i) override;
+	/// <summary>Returns positions[i].</summary>
+	double GetPos(int i) override;
+	/// <summary>Returns the equalising reservoir pressure.</summary>
+	double GetCP() override;
+	/// <summary>Returns the running pressure of the pipe, overcharge included.</summary>
+	double GetRP() override;
+
+	/// <summary>Default constructor — sets the maximum handle position to 11.</summary>
+	KnorrD2() : TDriverHandle()
+	{
+		i_bcpno = 11;
+	}
+};
 
 /// <summary>
 /// Test handle — minimal implementation used during development for verifying

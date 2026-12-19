@@ -364,6 +364,8 @@ class file_reader {
 	bool read_header(file_header &Header);
 	bool read_entries(file_header const &Header, std::vector<section_entry> &Entries);
 	read_result read_sections(file_header const &Header, std::vector<section_entry> const &Sections, model &Model);
+	// the sections the reader holds, one by one into the model; nothing when they all went in, else the refusal, with the model emptied
+	std::optional<read_result> read_each_section(std::vector<section_entry> const &Sections, model &Model);
 	// whether the reader holds the bytes of the section, and the bytes
 	bool holds(section_entry const &Entry) const {
 		return Entry.offset >= m_base && Entry.offset - m_base <= m_file.size() && Entry.stored_size <= m_file.size() - (Entry.offset - m_base);
@@ -463,8 +465,7 @@ bool file_reader::unzstd(section_entry const &Entry, std::size_t const Limit, st
 	if (size == ZSTD_CONTENTSIZE_UNKNOWN || size == ZSTD_CONTENTSIZE_ERROR || size > Limit)
 		return fail(std::format("section {} doesn't unpack to a size its codec can have", fourcc_name(Entry.id)));
 	Output.resize(static_cast<std::size_t>(size));
-	auto const unpacked{ZSTD_decompress(Output.data(), Output.size(), stored.data(), stored.size())};
-	if (ZSTD_isError(unpacked) || unpacked != size)
+	if (auto const unpacked{ZSTD_decompress(Output.data(), Output.size(), stored.data(), stored.size())}; ZSTD_isError(unpacked) || unpacked != size)
 		return fail(std::format("section {} doesn't unpack to its {} bytes", fourcc_name(Entry.id), size));
 	return true;
 }
@@ -472,9 +473,9 @@ bool file_reader::unzstd(section_entry const &Entry, std::size_t const Limit, st
 bool file_reader::decode(section_entry const &Entry, std::span<std::byte const> const Encoded, void *const Output, std::size_t const Element, stream_codec const Codec) {
 	auto const count{static_cast<std::size_t>(Entry.size) / Element};
 	auto const *data{reinterpret_cast<unsigned char const *>(Encoded.data())};
-	auto const result{Codec == stream_codec::vertices ? meshopt_decodeVertexBuffer(Output, count, Element, data, Encoded.size())
-	                                                  : meshopt_decodeIndexSequence(Output, count, Element, data, Encoded.size())};
-	if (result != 0)
+	if (auto const result{Codec == stream_codec::vertices ? meshopt_decodeVertexBuffer(Output, count, Element, data, Encoded.size())
+	                                                      : meshopt_decodeIndexSequence(Output, count, Element, data, Encoded.size())};
+	    result != 0)
 		return fail(std::format("section {} doesn't decode to its {} bytes", fourcc_name(Entry.id), Entry.size));
 	return true;
 }
@@ -510,8 +511,7 @@ template <typename Type_> bool file_reader::unpack_into(section_entry const &Ent
 	if (ZSTD_getFrameContentSize(stored.data(), stored.size()) != Entry.size)
 		return fail(std::format("section {} doesn't unpack to its {} bytes", fourcc_name(Entry.id), Entry.size));
 	Output.resize(Entry.size / sizeof(Type_));
-	auto const size{ZSTD_decompress(Output.data(), Entry.size, stored.data(), stored.size())};
-	if (ZSTD_isError(size) || size != Entry.size)
+	if (auto const size{ZSTD_decompress(Output.data(), Entry.size, stored.data(), stored.size())}; ZSTD_isError(size) || size != Entry.size)
 		return fail(std::format("section {} doesn't unpack to its {} bytes", fourcc_name(Entry.id), Entry.size));
 	return true;
 }
@@ -577,7 +577,7 @@ bool file_reader::read_streams(std::vector<section_entry> const &Sections, model
 				unpack_one(idx);
 		}
 	} // the workers join here
-	if (auto const failed{std::ranges::find_if(errors, [](std::string const &Error) { return false == Error.empty(); })}; failed != errors.end())
+	if (auto const failed{std::ranges::find_if(errors, [](std::string_view const Error) { return false == Error.empty(); })}; failed != errors.end())
 		return fail(*failed);
 	return true;
 }
@@ -738,31 +738,12 @@ read_result file_reader::read_sections(file_header const &Header, std::vector<se
 		if (is_vertex_stream(entry.id))
 			result.stream_bytes += entry.size;
 	}
-	std::vector<std::byte> storage;
 	if (m_options.streams && false == read_streams(Sections, Model)) {
 		Model = model{};
 		return {false, m_error};
 	}
-	for (auto const &entry : Sections) {
-		// a section the reader hasn't the bytes of wasn't asked for (read_file())
-		if (is_vertex_stream(entry.id) || false == holds(entry))
-			continue;
-		if (false == known_section(entry.id)) {
-			// a section this reader doesn't know: one the model needs is refused before its codec is looked at; one it can
-			// do without is passed over before it is unpacked, unless the tools keep it to write it back, and always when it
-			// is in the codec of the streams, which this reader unpacks only for the streams it knows
-			if ((entry.flags & section_flags::required) != 0) {
-				Model = model{};
-				return {false, std::format("the model needs section {}, which this program doesn't know", fourcc_name(entry.id))};
-			}
-			if (false == m_options.keep_unknown || (entry.flags & section_flags::meshopt) != 0)
-				continue;
-		}
-		std::span<std::byte const> bytes;
-		if (false == unpack(entry, storage, bytes) || false == dispatch(entry, section_bytes{entry.id, bytes}, Model)) {
-			Model = model{};
-			return {false, m_error};
-		}
+	if (auto failed{read_each_section(Sections, Model)}; failed.has_value()) {
+		return std::move(*failed);
 	}
 	for (auto const required : {section::strings, section::nodes, section::meshes, section::primitives, section::positions, section::attributes, section::materials}) {
 		if (std::ranges::none_of(Sections, [required](section_entry const &Entry) { return Entry.id == required; })) {
@@ -787,6 +768,32 @@ read_result file_reader::read_sections(file_header const &Header, std::vector<se
 		return {false, std::move(fault)};
 	}
 	return result;
+}
+
+std::optional<read_result> file_reader::read_each_section(std::vector<section_entry> const &Sections, model &Model) {
+	std::vector<std::byte> storage;
+	for (auto const &entry : Sections) {
+		// a section the reader hasn't the bytes of wasn't asked for (read_file())
+		if (is_vertex_stream(entry.id) || false == holds(entry))
+			continue;
+		if (false == known_section(entry.id)) {
+			// a section this reader doesn't know: one the model needs is refused before its codec is looked at; one it can
+			// do without is passed over before it is unpacked, unless the tools keep it to write it back, and always when it
+			// is in the codec of the streams, which this reader unpacks only for the streams it knows
+			if ((entry.flags & section_flags::required) != 0) {
+				Model = model{};
+				return read_result{false, std::format("the model needs section {}, which this program doesn't know", fourcc_name(entry.id))};
+			}
+			if (false == m_options.keep_unknown || (entry.flags & section_flags::meshopt) != 0)
+				continue;
+		}
+		std::span<std::byte const> bytes;
+		if (false == unpack(entry, storage, bytes) || false == dispatch(entry, section_bytes{entry.id, bytes}, Model)) {
+			Model = model{};
+			return read_result{false, m_error};
+		}
+	}
+	return std::nullopt;
 }
 
 // whether read_file() reads the section: the streams when they're asked for, and the sections it knows or keeps or has to refuse
@@ -1349,8 +1356,7 @@ void validator::track(std::uint32_t const Index, track_record const &Track) {
 		return;
 	}
 	auto const values{std::uint64_t{Track.key_count} * (Track.interpolation == track_interpolation::cubic ? 3u : 1u)};
-	auto const available{rotation ? m_model.key_rotations.size() : m_model.key_vectors.size()};
-	if (std::uint64_t{Track.value_first} + values > available)
+	if (auto const available{rotation ? m_model.key_rotations.size() : m_model.key_vectors.size()}; std::uint64_t{Track.value_first} + values > available)
 		fault(std::format("track {} has values out of range", Index));
 	else if (rotation && std::ranges::any_of(std::span{m_model.key_rotations}.subspan(Track.value_first, Track.key_count), [](packed_rotation const &Value) { return Value.largest > 3; }))
 		fault(std::format("track {} has a rotation with no largest component", Index));

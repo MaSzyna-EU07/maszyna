@@ -17,21 +17,22 @@ http://mozilla.org/MPL/2.0/.
 glm::vec2 circle_to_square( glm::vec2 const &Point, int const Roundness = 0 ) {
 
     // Determine the theta angle
-    auto angle = std::atan2( Point.x, Point.y ) + M_PI;
+    auto angle = std::atan2( Point.x, Point.y ) + std::numbers::pi;
 
+    auto constexpr eighth { std::numbers::pi / 4.0 }; // of the full turn
     glm::vec2 squared;
     // Scale according to which wall we're clamping to
     // X+ wall
-    if( angle <= M_PI_4 || angle > 7 * M_PI_4 )
+    if( angle <= eighth || angle > 7 * eighth )
         squared = Point * (float)( 1.0 / std::cos( angle ) );
     // Y+ wall
-    else if( angle > M_PI_4 && angle <= 3 * M_PI_4 )
+    else if( angle > eighth && angle <= 3 * eighth )
         squared = Point * (float)( 1.0 / std::sin( angle ) );
     // X- wall
-    else if( angle > 3 * M_PI_4 && angle <= 5 * M_PI_4 )
+    else if( angle > 3 * eighth && angle <= 5 * eighth )
         squared = Point * (float)( -1.0 / std::cos( angle ) );
     // Y- wall
-    else if( angle > 5 * M_PI_4 && angle <= 7 * M_PI_4 )
+    else if( angle > 5 * eighth && angle <= 7 * eighth )
         squared = Point * (float)( -1.0 / std::sin( angle ) );
 
     // Early-out for a perfect square output
@@ -124,7 +125,7 @@ gamepad_input::poll() {
 }
 
 void
-gamepad_input::bind( std::vector< std::reference_wrapper<user_command> > const &Targets, cParser &Input, std::unordered_map<std::string, user_command> const &Translator, std::string const &Point ) const {
+gamepad_input::bind( std::vector< std::reference_wrapper<user_command> > const &Targets, cParser &Input, std::unordered_map<std::string, user_command, string_hash, std::equal_to<>> const &Translator, std::string const &Point ) const {
 
     for( auto const &bindingtarget : Targets ) {
         // grab command(s) associated with the input pin
@@ -164,7 +165,7 @@ gamepad_input::recall_bindings() {
     }
 
     // build helper translation tables
-    std::unordered_map<std::string, user_command> nametocommandmap;
+    std::unordered_map<std::string, user_command, string_hash, std::equal_to<>> nametocommandmap;
     std::size_t commandid = 0;
     for( auto const &description : simulation::Commands_descriptions ) {
         nametocommandmap.try_emplace(
@@ -173,7 +174,7 @@ gamepad_input::recall_bindings() {
         ++commandid;
     }
 
-    std::unordered_map<std::string, input_type> nametotypemap {
+    std::unordered_map<std::string, input_type, string_hash, std::equal_to<>> nametotypemap {
         { "3state", input_type::threestate },
         { "value", input_type::value },
         { "value_invert", input_type::value_invert } };
@@ -350,7 +351,7 @@ gamepad_input::process_axes() {
     // since some commands can potentially collect values from two different axes we can't post them directly
     // instead, we use a small scratchpad to first put these commands together, then post them in their completed state
     std::unordered_map<user_command, std::tuple< double, double, int > > commands;
-    // HACK: generate movement reset, it'll be eiter overriden by actual movement command, or issued if another control mode was activated
+    // HACK: generate movement reset, it'll be either overridden by actual movement command, or issued if another control mode was activated
     commands[ user_command::movehorizontal ] = { 0.0, 0.0, GLFW_PRESS };
 
     for( auto &axis : m_inputaxes ) {

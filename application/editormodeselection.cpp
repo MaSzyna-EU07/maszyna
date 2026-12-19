@@ -50,7 +50,7 @@ std::vector<scene::basic_node *> editor_mode::selected_nodes() const
 	if (ui()->mode() != nodebank_panel::MODIFY)
 		return nodes;
 	for (auto *node : m_selection)
-		if (node != nullptr && std::find(nodes.begin(), nodes.end(), node) == nodes.end())
+		if (node != nullptr && std::ranges::find(nodes, node) == nodes.end())
 			nodes.push_back(node);
 	return nodes;
 }
@@ -65,7 +65,7 @@ std::vector<scene::basic_node *> editor_mode::selection_with_groups() const
 		if (nodes[index]->group() <= 1)
 			continue;
 		for (auto *member : scene::Groups.group(nodes[index]->group()).nodes)
-			if (std::find(nodes.begin(), nodes.end(), member) == nodes.end())
+			if (std::ranges::find(nodes, member) == nodes.end())
 				nodes.push_back(member);
 	}
 	return nodes;
@@ -99,7 +99,7 @@ void editor_mode::select_node(scene::basic_node *Node, bool const Additive)
 			m_selection.pop_back();
 		}
 	}
-	else if (auto const found{std::find(m_selection.begin(), m_selection.end(), Node)}; found != m_selection.end())
+	else if (auto const found{std::ranges::find(m_selection, Node)}; found != m_selection.end())
 	{
 		m_selection.erase(found);
 	}
@@ -115,7 +115,7 @@ void editor_mode::select_node(scene::basic_node *Node, bool const Additive)
 		ui()->set_status(format(STR_C("%zu models selected; Shift+LMB adds or takes one out"), count));
 }
 
-void editor_mode::draw_selection_overlay()
+void editor_mode::draw_selection_overlay() const
 {
 	if (ui()->mode() != nodebank_panel::MODIFY || m_node == nullptr)
 		return;
@@ -131,8 +131,12 @@ void editor_mode::draw_selection_overlay()
 		ImVec2 point;
 		if (false == projection.project(node->location(), point))
 			continue;
-		auto const chosen{std::find(direct.begin(), direct.end(), node) != direct.end()};
-		auto const color{node == m_node ? overlay_color::highlight : chosen ? overlay_color::selected : overlay_color::marked};
+		auto const chosen{std::ranges::find(direct, node) != direct.end()};
+		auto const color{[&] {
+			if (node == m_node)
+				return overlay_color::highlight;
+			return chosen ? overlay_color::selected : overlay_color::marked;
+		}()};
 		drawlist->AddCircle(point, node == m_node ? 9.0f : 7.0f, color, 16, 2.0f);
 	}
 }
@@ -162,7 +166,7 @@ void editor_mode::selection_follow(glm::dvec3 const &Moved, glm::vec3 const &Tur
 			continue;
 		if (node->group() > 1)
 		{
-			if (std::find(moved.begin(), moved.end(), node->group()) != moved.end())
+			if (std::ranges::find(moved, node->group()) != moved.end())
 				continue;
 			moved.push_back(node->group());
 		}
@@ -231,7 +235,7 @@ void editor_mode::paste_clipboard(glm::dvec3 const &Location)
 			continue;
 		model->location(Location + entry.offset);
 		model->Angles(entry.angles);
-		model->Scale(entry.scale);
+		scene::basic_editor::scale(model, entry.scale);
 		add_to_hierarchy(model);
 		EditorSnapshot::array_copy copy;
 		copy.model = model;
@@ -259,13 +263,13 @@ void editor_mode::paste_clipboard(glm::dvec3 const &Location)
 void editor_mode::group_selection()
 {
 	auto nodes{selection_with_groups()};
-	nodes.erase(std::remove_if(nodes.begin(), nodes.end(), [](scene::basic_node *Node) { return as_model(Node) == nullptr; }), nodes.end());
+	nodes.erase(std::ranges::remove_if(nodes, [](scene::basic_node *Node) { return as_model(Node) == nullptr; }).begin(), nodes.end());
 	if (nodes.size() < 2)
 	{
 		ui()->set_status(STR("Select two models or more to group them: Shift+LMB adds one to the selection"), true);
 		return;
 	}
-	for (auto *node : nodes)
+	for (auto const *node : nodes)
 	{
 		std::string reason;
 		if (node->from_template() || false == scene::Layers.editable(node, &reason))
@@ -282,19 +286,18 @@ void editor_mode::group_selection()
 			scene::Layers.move(node, m_node->layer());
 	scene::Groups.make(nodes);
 	m_selection.clear();
-	ui()->set_status(format(STR_C("%zu models grouped: a click on one selects them all; Ctrl+Shift+G takes the group apart"), nodes.size()));
+	ui()->set_status(format(STR_C("%zu models grouped: a click on one selects them all; %s takes the group apart"), nodes.size(), editor_commands::key_text(editor_commands::command::ungroup_selection)));
 }
 
-void editor_mode::ungroup_selection()
+void editor_mode::ungroup_selection() const
 {
 	std::vector<scene::group_handle> groups;
-	for (auto *node : selected_nodes())
+	for (auto const *node : selected_nodes())
 	{
-		if (node->group() <= 1 || std::find(groups.begin(), groups.end(), node->group()) != groups.end())
+		if (node->group() <= 1 || std::ranges::find(groups, node->group()) != groups.end())
 			continue;
 		// the groups of the scenery templates are their includes, they can't be taken apart here
-		auto const &members{scene::Groups.group(node->group()).nodes};
-		if (std::any_of(members.begin(), members.end(), [](scene::basic_node const *Member) { return Member->from_template(); }))
+		if (auto const &members{scene::Groups.group(node->group()).nodes}; std::ranges::any_of(members, [](scene::basic_node const *Member) { return Member->from_template(); }))
 			continue;
 		groups.push_back(node->group());
 	}
@@ -330,36 +333,24 @@ void editor_mode::render_context_menu()
 	if (false == ImGui::BeginPopup("##editorcontext"))
 		return;
 	auto const selected{m_node != nullptr};
-	auto const model{as_model(m_node) != nullptr};
-	auto const count{selected_nodes().size()};
-	if (count > 1)
+	if (auto const count{selected_nodes().size()}; count > 1)
 		ImGui::TextDisabled(STR_C("%zu models selected"), count);
 	else if (selected)
 		ImGui::TextDisabled("%s", name_of(*m_node).c_str());
 	else
 		ImGui::TextDisabled("%s", STR_C("Nothing selected"));
 	ImGui::Separator();
-	auto const item = [](char const *Label, char const *Keys, bool const Enabled, char const *Tooltip) {
-		auto const chosen{ImGui::MenuItem(Label, Keys, false, Enabled)};
-		if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-			ImGui::SetTooltip("%s", Tooltip);
-		return chosen;
-	};
-	if (item(STR_C("Copy"), "Ctrl+C", model, STR_C("Copies the selected models with their groups")))
-		copy_selection();
-	if (item(STR_C("Paste here"), "Ctrl+V", false == m_clipboard.empty(), STR_C("Puts the copied models here, around this point as they were around the selected one")))
+	using cmd = editor_commands::command;
+	command_menu_item(cmd::copy);
+	// where Ctrl+RMB was clicked, not at the cursor
+	if (ui::command_menu_item(cmd::paste, false == m_clipboard.empty()))
 		paste_clipboard(m_contextpoint);
 	ImGui::Separator();
-	if (item(STR_C("Group together"), "Ctrl+G", model && count > 1, STR_C("The selected models move together from now on; a click on one selects them all")))
-		group_selection();
-	if (item(STR_C("Ungroup"), "Ctrl+Shift+G", selected && m_node->group() > 1, STR_C("The models of the group move each by itself again")))
-		ungroup_selection();
-	if (item(STR_C("Drop to the ground"), "End", selected, STR_C("Puts each selected model, also each model of their groups, down onto the terrain or the object under it")))
-		drop_selection_to_ground();
+	command_menu_item(cmd::group_selection);
+	command_menu_item(cmd::ungroup_selection);
+	command_menu_item(cmd::drop_to_ground);
 	ImGui::Separator();
-	if (item(STR_C("Fly to the selected"), "F", selected, STR_C("The camera flies to the selected model and looks at it")))
-		start_focus(m_node, 0.6);
-	if (item(STR_C("Delete"), STR_C("Del"), selected, STR_C("Deletes the selected models")))
-		delete_selected();
+	command_menu_item(cmd::fly_to);
+	command_menu_item(cmd::delete_selection);
 	ImGui::EndPopup();
 }

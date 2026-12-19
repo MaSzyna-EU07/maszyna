@@ -194,6 +194,9 @@ class AtpTool final : public editor_tool
 	// the signals looked at again, at once (Force) or once they were looked at a while ago
 	void refreshSignals(bool const Force);
 	bool takes(standing_signal const &Signal) const;
+	// what became of one signal as points are placed at all of them
+	enum class Placing { skipped, bound, older, blocked, placed };
+	Placing placeAtSignal(standing_signal const &Signal, TrackPointChanges &Changes) const;
 	// the nearest signal the point gets bound to, ahead of the place for the trains it faces, none if there's none near: of the kinds
 	// chosen, or of the Kind given
 	std::optional<SignalAhead> signalAhead(TTrack const &Track, double const Offset, TrackPointFacing const Facing, std::string_view const Kind = {}) const;
@@ -214,11 +217,20 @@ class AtpTool final : public editor_tool
 	void renderNew();
 	void renderSignals();
 	void renderSelected();
+	// the parts of the selected point panel. returns: true once the draft changed
+	bool renderOffset(TTrack const &Track);
+	bool renderFacing();
+	bool renderSystemFields();
+	bool renderModelOptions(TTrack const *Track);
 	void renderBinding();
 	void renderList();
+	// one point of the list of the scenery: selectable, marked as it was found when checked last
+	void renderListEntry(TrackPoint *point);
 	bool renderModel(TrackPointModel &Model);
 	// the variants of the content of the selected balise group, the one edited chosen. returns: true once the draft changed
 	bool renderVariants();
+	// the popup naming a new variant, or sending one by the route
+	void renderNewVariantPopup();
 	// the events the selected point runs as a train runs over it. returns: true once the draft changed
 	bool renderEvents();
 	// a name typed, or picked from those of the scenery: of the events, or of the memory cells. returns: true once it changed
@@ -228,7 +240,7 @@ class AtpTool final : public editor_tool
 	bool signalField(std::string &Value);
 	// the draft bound to the signal named (none for empty), what a balise group sends always kept as it was: bound to a signal it
 	// doesn't start giving the authority of its route
-	void setSignal(std::string const &Name);
+	void setSignal(std::string_view Name);
 	// what is wrong with the point, as its definition given would be (editormodeatpcheck.cpp)
 	std::vector<AtpProblem> problemsOf(TrackPoint const &Point, TrackPointDefinition const &Definition) const;
 	void referenceProblems(TrackPoint const &Point, TrackPointDefinition const &Definition, std::vector<AtpProblem> &Problems) const;
@@ -252,7 +264,7 @@ class AtpTool final : public editor_tool
 	std::optional<double> pickDistance(TTrack const *Track, glm::dvec3 const &Point) const;
 	// a route from the selected group runs over the track: the switches ahead can lead it there
 	bool reachableVia(TTrack const &Track) const;
-	bool renderData(std::vector<std::pair<std::string, std::string>> &Data);
+	bool renderData(std::vector<std::pair<std::string, std::string>> &Data) const;
 	void focus(TrackPoint const &Point);
 	void selftestPlace(std::map<std::string, std::string> const &Values);
 	void selftestSet(std::map<std::string, std::string> const &Values);
@@ -260,6 +272,10 @@ class AtpTool final : public editor_tool
 	void selftestMove(std::map<std::string, std::string> const &Values);
 	void selftestCount() const;
 	void selftestPick(std::map<std::string, std::string> const &Values);
+	void selftestSelect(std::map<std::string, std::string> const &Values);
+	void selftestSignals(std::map<std::string, std::string> const &Values);
+	void selftestSignalNames(std::map<std::string, std::string> const &Values) const;
+	void selftestAutobind();
 	// atpcheck: the problems of every point told in the log, as Check all the points finds them
 	void selftestCheck();
 	// atpmessage: what a train reads at the selected balise group now, in the log

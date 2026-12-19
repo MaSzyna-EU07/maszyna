@@ -43,7 +43,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/workerpool.h"
 #include "utilities/Logs.h"
 #include "utilities/glmHelpers.h"
-#include "Console.h"
+#include "Console/Console.h"
 #include "world/Traction.h"
 #include "audio/sound.h"
 #include "model/MdlMngr.h"
@@ -122,8 +122,7 @@ void add_shape( scene::shape_node const &Shape, glm::dvec2 const &Min, glm::dvec
 // the same of a shape of the ground of the logic of a section (world.terrain): the triangles in the numbers of an uploaded shape, its
 // origin and the floats of the offsets, whatever was drawn. the translucent ones, of water, aren't ground to the vehicles
 void addGround( scene::shape_blocks::GroundShape const &Shape, glm::dvec2 const &Min, glm::dvec2 const &Max, ground_triangles &Out ) {
-    auto const centre { Shape.origin + glm::dvec3 { 0.5f * ( Shape.lowest + Shape.highest ) } };
-    if( Shape.translucent || outside( world_geometry::plan_point( centre ), 0.5 * glm::length( glm::dvec3 { Shape.highest - Shape.lowest } ) + 1.0, Min, Max ) ) {
+    if( auto const centre { Shape.origin + glm::dvec3 { 0.5f * ( Shape.lowest + Shape.highest ) } }; Shape.translucent || outside( world_geometry::plan_point( centre ), 0.5 * glm::length( glm::dvec3 { Shape.highest - Shape.lowest } ) + 1.0, Min, Max ) ) {
         return;
     }
     auto const point = [ &Shape ]( gfx::basic_index const Index ) { return world_geometry::plan_point( Shape.Point( Index ) ); };
@@ -192,7 +191,8 @@ derail_motion::end_point end_point_of( TDynamicObject const &Vehicle, VehicleEnd
     return derail_motion::end_point {
         middle + glm::dvec3 { 0.0, derail_motion::buffer_height, 0.0 } + axis * ( facing * 0.5 * Vehicle.physics->Dim.L ),
         axis * facing,
-        motion.active() ? motion.tipping() : 0.0 };
+        motion.active() ? motion.tipping() : 0.0,
+        Vehicle.physics->Couplers[ End ].crush };
 }
 
 // the push of the buffers on the end of the vehicle [N], negative the pull of its coupling
@@ -236,15 +236,6 @@ void vehicle_dynamic::measure_off_track( neighbour_data &Neighbour, TDynamicObje
     Neighbour.other_share = glm::dot( direction, level_front_of( other ) );
 }
 
-double TDynamicObject::off_track_gap( VehicleEnd const End ) const {
-
-    auto const *neighbour { physics->Neighbours[ End ].vehicle };
-    if( neighbour == nullptr ) {
-        return 0.0;
-    }
-    return derail_motion::meet( end_point_of( *this, End ), end_point_of( *neighbour, physics->Neighbours[ End ].FacingEnd() ) ).gap;
-}
-
 derailment::notice const *TDynamicObject::new_derailment() {
 
     if( false == physics->DamageFlag.HasAll( VehicleDamage::derailed ) ) {
@@ -257,6 +248,11 @@ derailment::notice const *TDynamicObject::new_derailment() {
     // what derailed it, at the speed it had then; the flag of the damage set by something else (SetDamage) is other
     auto const known { physics->DerailedBy() != derailment::reason::none };
     auto const *track { RaTrackGet() };
+    // off the rails where they are missing: a derailer closed is under the leading axle, the one tied to the track may not
+    // have got to it yet
+    if( auto const *norail { track_without_rails() }; ( physics->DerailedBy() == derailment::reason::end_of_track ) && ( norail != nullptr ) ) {
+        track = norail;
+    }
     // run off the end of a track it's on the piece made past the end (TTrack::NullCreate(), auto_null): the track it ran off
     if( ( track != nullptr ) && ( ( track->iCategoryFlag & 0x80 ) != 0 ) && ( track->CurrentPrev() != nullptr ) ) {
         track = track->CurrentPrev();
@@ -267,6 +263,11 @@ derailment::notice const *TDynamicObject::new_derailment() {
         track != nullptr ? track->name() : std::string(),
         known ? physics->DerailVelocity() : std::abs( physics->V() ) * 3.6 };
     return &*m_derailment;
+}
+
+bool TDynamicObject::DerailmentUntold() const {
+
+    return physics->DamageFlag.HasAll( VehicleDamage::derailed ) != m_derailment.has_value();
 }
 
 double TDynamicObject::off_track_offset() const {
@@ -382,7 +383,7 @@ void TDynamicObject::gather_off_track_terrain() {
     auto const trimmed { triangles.size() > off_track_triangles };
     if( trimmed ) {
         // a scenery dense enough to make it slow: the triangles nearest to it are enough
-        std::nth_element( triangles.begin(), triangles.begin() + off_track_triangles, triangles.end(),
+        std::ranges::nth_element( triangles, triangles.begin() + off_track_triangles,
             [ &position ]( auto const &Left, auto const &Right ) {
                 auto const distance = [ &position ]( auto const &Triangle ) {
                     auto const middle { ( Triangle[ 0 ] + Triangle[ 1 ] + Triangle[ 2 ] ) / 3.0 };
@@ -564,7 +565,7 @@ void TDynamicObject::place_off_track() {
     vFront = world_geometry::plan_world_vector( pose.front );
     vLeft = world_geometry::plan_world_vector( pose.left );
     vUp = world_geometry::plan_world_vector( pose.up );
-    modelRot.z = std::atan2( -vFront.x, vFront.z );
+    modelRot.z = static_cast<float>( std::atan2( -vFront.x, vFront.z ) );
     mMatrix = glm::inverse( BasisChange( vLeft, vUp, vFront ) );
     auto const half { 0.5 * physics->Dim.L * vFront };
     vCoulpler[ VehicleEnd::front ] = vPosition + half;

@@ -42,31 +42,31 @@ struct opengl_material : public IMaterial {
 
 // methods
     bool deserialize(cParser &Input, bool const Loadnow);
-	  virtual void finalize(bool Loadnow) override;
-	  virtual bool update() override;
-	  virtual float get_or_guess_opacity() const override;
-	  virtual bool is_translucent() const override;
-	  virtual glm::vec2 GetSize() const override
+	  void finalize(bool Loadnow) override;
+	  bool update() override;
+	  float get_or_guess_opacity() const override;
+	  bool is_translucent() const override;
+	  glm::vec2 GetSize() const override
 	  {
 		  return size;
 	  }
-	  virtual std::string GetName() const override
+	  std::string GetName() const override
 	  {
 		  return name;
 	  }
-	  virtual std::optional<float> GetSelfillum() const override
+	  std::optional<float> GetSelfillum() const override
 	  {
 		  return selfillum;
 	  }
-	  virtual int GetShadowRank() const override
+	  int GetShadowRank() const override
 	  {
 		  return shadow_rank;
 	  }
-	  virtual texture_handle GetTexture(int slot) const override
+	  texture_handle GetTexture(int slot) const override
 	  {
 		  return textures[slot];
 	  }
-	  virtual std::vector<texture_handle> GetAllTextures() const override
+	  std::vector<texture_handle> GetAllTextures() const override
 	  {
 		  std::vector<texture_handle> all(textures.begin(), textures.end());
 		  for (auto const &variant : texture_variants)
@@ -82,10 +82,11 @@ struct opengl_material : public IMaterial {
 				  texture_variants[Variant % texture_variants.size()]);
 	  }
 	// members
-    static struct path_data {
+    struct path_data {
         std::unordered_map<std::string, int> index_map;
         std::vector<std::string> data;
-    } paths;
+    };
+    static path_data paths;
     bool is_good { false }; // indicates material was compiled without failure
     int path{ -1 }; // index to material path
     bool update_on_weather_change{ false };
@@ -142,7 +143,7 @@ private:
 class material_manager {
 
 public:
-    material_manager() { m_materials.emplace_back( opengl_material() ); } // empty bindings for null material
+    material_manager() { m_materials.emplace_back(); } // empty bindings for null material
 
     material_handle
         create( std::string const &Filename, bool const Loadnow );
@@ -181,8 +182,13 @@ public:
 
 private:
 // types
-    typedef std::vector<opengl_material> material_sequence;
-    typedef std::unordered_map<std::string, std::size_t> index_map;
+    using material_sequence = std::vector<opengl_material>;
+    // transparent hasher, so the names can be looked up with any string type without a temporary std::string
+    struct name_hash {
+        using is_transparent = void;
+        std::size_t operator()( std::string_view const Text ) const noexcept { return std::hash<std::string_view>{}( Text ); }
+    };
+    using index_map = std::unordered_map<std::string, std::size_t, name_hash, std::equal_to<>>;
     // a blending material: the material of the track, those it blends into at the ends
     using blend_key = std::tuple<material_handle, material_handle, material_handle, material_handle>;
 // methods:

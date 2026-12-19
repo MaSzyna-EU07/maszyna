@@ -15,7 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include <limits>
 #include <mutex>
 #include <optional>
-#include "winheaders.h"
+#include "utilities/winheaders.h"
 #include "utilities/memorystats.h"
 #include <string>
 #include <functional>
@@ -148,6 +148,9 @@ public:
     bool is_static = false; // is excluded from garbage collection
     bool is_rendertarget = false; // is used as postfx rendertarget, without loaded data
     bool is_texstub = false; // for make_from_memory internal_src: functionality
+    // only what the file says of the texture is read (its size, format and alpha), not its data: the null renderer makes no texture.
+    // done for the dds and ktx2 files, whose headers say it; the other files are read whole
+    bool describedOnly = false;
     std::vector<unsigned char> data; // texture data (stored GL-style, bottom-left origin)
     // whether every texel of the data passes the alpha test of the shadow maps (gfx::texels_pass_alpha_test()), when the worker
     // thread which read it checked that; unknown otherwise
@@ -317,13 +320,18 @@ protected:
 
 private:
 // types:
-    typedef std::pair<
+    using texturetimepoint_pair = std::pair<
         texture_source *,
-        resource_timestamp > texturetimepoint_pair;
+        resource_timestamp >;
 
-    typedef std::vector< texturetimepoint_pair > texturetimepointpair_sequence;
+    using texturetimepointpair_sequence = std::vector< texturetimepoint_pair >;
 
-    typedef std::unordered_map<std::string, std::size_t> index_map;
+    // transparent hasher, so the names can be looked up with any string type without a temporary std::string
+    struct name_hash {
+        using is_transparent = void;
+        std::size_t operator()( std::string_view const Text ) const noexcept { return std::hash<std::string_view>{}( Text ); }
+    };
+    using index_map = std::unordered_map<std::string, std::size_t, name_hash, std::equal_to<>>;
 
 // methods:
     // checks whether specified texture is in the texture bank. returns texture id, or npos.

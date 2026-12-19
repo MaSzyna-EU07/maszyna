@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cstdint>
 #include <functional>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -137,8 +138,10 @@ struct write_counts {
 };
 // writes the package into its folder: the package file, the text it stands for and the file of each region. a file which holds
 // its bytes already is left as it is, the others are written through a file beside them renamed over them, and the files of the
-// regions the package no longer has are removed. returns the empty string on success, the reason of the failure otherwise
-std::string write(std::string const &Folder, package const &Package, write_counts *Counts = nullptr);
+// regions the package no longer has are removed. onlyRegions: when given, only the files of these regions (of the surroundings or not,
+// and the region) are written, those of the others are taken as they are in the folder, unread. returns the empty string on success,
+// the reason of the failure otherwise
+std::string write(std::string const &Folder, package const &Package, write_counts *Counts = nullptr, std::set<std::pair<bool, std::uint64_t>> const *onlyRegions = nullptr);
 // what the package file says of a package: the text it stands for, its files, their stamps, the hash of its sources and the key of
 // its run; false if there's no package of this version
 bool read_header(std::string const &Folder, package &Header);
@@ -148,6 +151,9 @@ std::optional<package> earlier_package(std::string const &Folder, world_logic_ca
 // the text of the map the package holds: the runs of all its regions in their order. returns the empty string on success, the reason
 // why it can't be read otherwise
 std::string read(std::string const &Folder, std::string &Text);
+// the whole package in the folder: its header (read_header()) and its runs, each of its region or its tile of the surroundings, as
+// write() takes them. returns the empty string on success, the reason why it can't be read otherwise
+std::string ReadPackage(std::string const &folder, package &result);
 
 // the text the parser reads in place of the includes of a scenario from the include of the file on (cParser::substituteIncludes):
 // the package of the file in the folder of the sceneries, when it stands for that very text, was made with the rotation the scenario

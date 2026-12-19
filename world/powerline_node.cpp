@@ -45,7 +45,7 @@ std::vector<world_vertex> worldVertices(std::vector<powerline::TubeVertex> const
 	vertices.reserve(Tube.size());
 	for (auto const &vertex : Tube)
 	{
-		vertices.push_back({vertex.position, vertex.normal, vertex.uv});
+		vertices.emplace_back( vertex.position, vertex.normal, vertex.uv );
 	}
 	return vertices;
 }
@@ -76,8 +76,7 @@ powerline_node::powerline_node(scene::node_data const &Nodedata) : powerline_ent
 
 bool powerline_node::ImportFrom(cParser &Input, glm::dvec3 const &Offset)
 {
-	std::string error;
-	if (false == powerline::ReadLine(Input, Offset, entry, error))
+	if (std::string error; false == powerline::ReadLine(Input, Offset, entry, error))
 	{
 		ErrorLog(std::format(R"(Bad scenario: power line "{}" in file "{}" (line {}): {})", m_name, Input.Name(), Input.Line(), error));
 		return false;
@@ -207,11 +206,6 @@ powerline::LineDefinition powerline_node::hungLine() const
 		}
 	}
 	return line;
-}
-
-std::size_t powerline_node::SpansShown() const
-{
-	return static_cast<std::size_t>(std::ranges::count_if(spans, [](SpanState const &Span) { return Span.shapes.shown(); }));
 }
 
 float powerline_node::radius_() const

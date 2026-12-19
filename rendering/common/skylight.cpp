@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulationtime.h"
 #include "utilities/Globals.h"
 
+#include <array>
 #include <numbers>
 
 namespace
@@ -22,8 +23,8 @@ namespace
 
 // irradiance of a radiance given as spherical harmonics, divided by pi (the units of the ambient light of the shading:
 // under a uniform sky of radiance L it is L): the coefficients of band l are scaled by A_l / pi (Ramamoorthi, Hanrahan 2001)
-float const SH_IRRADIANCE_BAND[3]{1.f, 2.f / 3.f, 0.25f};
-int const SH_BAND[gl::SKY_SH_COEFFICIENTS]{0, 1, 1, 1, 2, 2, 2, 2, 2};
+std::array<float, 3> const SH_IRRADIANCE_BAND{1.f, 2.f / 3.f, 0.25f};
+std::array<int, gl::SKY_SH_COEFFICIENTS> const SH_BAND{0, 1, 1, 1, 2, 2, 2, 2, 2};
 float const SH_Y00{0.282095f};
 float const SH_Y1{0.488603f};
 float const PI{std::numbers::pi_v<float>};
@@ -98,9 +99,9 @@ glm::vec3 const NIGHT_SKY_COLOR{glm::vec3{0.55f, 0.72f, 1.f} / 0.7043f};
 float const NIGHT_SKY_HORIZON_GAIN{1.917f};
 // average radiance (luminance) of the clear sky of the atmosphere by the elevation of the sun, log10, every 2 degrees from
 // -20 to 20, then 30, 45, 60 and 90 degrees (worked out with the same model on the cpu). the sky-view table is exposed by it
-float const SKY_AVERAGE_LOG[]{-10.27f, -9.69f, -8.84f, -7.93f, -6.91f, -6.13f, -5.18f, -4.45f, -3.55f, -2.92f, -2.39f, -2.10f, -1.93f, -1.83f, -1.76f, -1.71f, -1.68f, -1.66f, -1.64f, -1.62f, -1.60f};
-float const SKY_AVERAGE_LOG_HIGH[]{-1.60f, -1.55f, -1.51f, -1.49f, -1.47f};
-float const SKY_AVERAGE_HIGH_ANGLES[]{20.f, 30.f, 45.f, 60.f, 90.f};
+std::array const SKY_AVERAGE_LOG{-10.27f, -9.69f, -8.84f, -7.93f, -6.91f, -6.13f, -5.18f, -4.45f, -3.55f, -2.92f, -2.39f, -2.10f, -1.93f, -1.83f, -1.76f, -1.71f, -1.68f, -1.66f, -1.64f, -1.62f, -1.60f};
+std::array const SKY_AVERAGE_LOG_HIGH{-1.60f, -1.55f, -1.51f, -1.49f, -1.47f};
+std::array const SKY_AVERAGE_HIGH_ANGLES{20.f, 30.f, 45.f, 60.f, 90.f};
 // the shading scales the sunlight and the ambient light by these (light_common.glsl), so the light the sun gives the
 // ground, in the units of the ambient light, is the diffuse colour times their ratio
 float const SHADING_SUN_TO_AMBIENT{1.5f / 0.65f};
@@ -130,14 +131,14 @@ struct aerosol_kind
 	float height;
 	float asymmetry;
 };
-aerosol_kind const AEROSOLS[]{
+std::array<aerosol_kind, 6> const AEROSOLS{{
     {"continental", 1.2f, glm::vec4{0.97f}, 0.6f, 2.0f, 0.75f},
     {"rural", 1.3f, glm::vec4{0.95f, 0.95f, 0.94f, 0.93f}, 1.0f, 1.2f, 0.76f},
     {"urban", 1.4f, glm::vec4{0.83f, 0.82f, 0.81f, 0.80f}, 1.8f, 1.0f, 0.72f},
     {"maritime", 0.4f, glm::vec4{0.99f}, 0.9f, 0.9f, 0.80f},
     {"desert", 0.3f, glm::vec4{0.97f, 0.94f, 0.90f, 0.85f}, 1.8f, 2.0f, 0.78f},
     {"polar", 1.0f, glm::vec4{0.98f}, 0.35f, 1.5f, 0.75f},
-};
+}};
 glm::vec4 const WAVELENGTHS{630.f, 560.f, 490.f, 430.f};
 // the ozone of the parameters above makes a column of about 318 Dobson units
 float const OZONE_REFERENCE_DU{318.f};
@@ -160,7 +161,7 @@ aerosol_kind const &aerosol_of(std::string const &Name, float const Latitude)
 float season_phase(float const Day, float const Peak, float const Latitude)
 {
 	auto const day{Latitude < 0.f ? Day + 182.5f : Day};
-	return std::cos(2.f * 3.14159265f * (day - Peak) / 365.25f);
+	return std::cos(2.f * std::numbers::pi_v<float> * (day - Peak) / 365.25f);
 }
 float ozone_column(float const Day, float const Latitude)
 {
@@ -368,7 +369,7 @@ bool sky_light::atmosphere_changed(glm::vec3 const &Sundirection, bool &Medium)
 	auto const latitude{static_cast<float>(simulation::Environment.sun().getLatitude())};
 	auto const day{static_cast<float>(simulation::Time.year_day())};
 	auto const &aerosol{aerosol_of(Global.gfx_atmosphere_aerosol, latitude)};
-	auto const kind{static_cast<float>(&aerosol - AEROSOLS)};
+	auto const kind{static_cast<float>(&aerosol - AEROSOLS.data())};
 	auto const ozone{ozone_column(day, latitude) / OZONE_REFERENCE_DU};
 	auto const aerosolamount{miescale * aerosol.amount * aerosol_season(day, latitude)};
 	auto const groundalbedo{Global.Season == "winter:" ? std::max(Global.gfx_ambient_groundalbedo, SNOW_ALBEDO) : Global.gfx_ambient_groundalbedo};
@@ -545,12 +546,12 @@ void sky_light::draw_debug_ui() const
 	ImGui::SliderFloat("sun", &Global.gfx_atmosphere_sun, 0.f, 4.f);
 	ImGui::SliderFloat("haze", &Global.gfx_atmosphere_haze, 0.f, 8.f);
 	{
-		char const *names[]{"auto", "continental", "rural", "urban", "maritime", "desert", "polar"};
+		std::array const names{"auto", "continental", "rural", "urban", "maritime", "desert", "polar"};
 		int current{0};
 		for (int i = 1; i < 7; ++i)
 			if (Global.gfx_atmosphere_aerosol == names[i])
 				current = i;
-		if (ImGui::Combo("aerosols (gfx.atmosphere.aerosol)", &current, names, 7))
+		if (ImGui::Combo("aerosols (gfx.atmosphere.aerosol)", &current, names.data(), 7))
 			Global.gfx_atmosphere_aerosol = names[current];
 	}
 	ImGui::Text("aerosols %s x%.2f, ozone %.0f DU%s", m_aerosol_name, m_aerosol_amount, m_ozone_du, Global.Season == "winter:" ? ", snow on the ground" : "");

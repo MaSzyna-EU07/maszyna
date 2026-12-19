@@ -48,12 +48,6 @@ public:
     #endif
     bool
         request( python_taskqueue::task_request const &Task );
-    // ensures the main thread holds the python gil and can safely execute python calls
-    void
-        acquire_python_lock();
-    // frees the python gil and swaps out the main thread
-    void
-        release_python_lock();
     // the screens drawn by scripts (Lua, WebAssembly)
     script_screen_queue &
         screens() {
@@ -101,10 +95,12 @@ public:
 	// generate network sync verification number
 	double
 	    generate_sync();
+	// a quit the active mode holds back (hold_quit) doesn't happen: the mode asks the user and quits again once they confirm
 	void
         queue_quit(bool direct);
-    bool
-        is_server() const;
+	// the active mode keeps the application from closing, see application_mode::hold_quit
+	bool
+        hold_quit();
     bool
         is_client() const;
 

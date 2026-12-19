@@ -7,6 +7,7 @@
 #include "utilities/Globals.h"
 
 #include <algorithm>
+#include <format>
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -39,15 +40,15 @@ gfx::CompactMesh triangleMesh(float const Height) {
 // the block of a section holding its shapes whole: two meshes around a shape which couldn't be made compact, the second with user data
 scene::shape_blocks::SectionBlock heldSection() {
 	scene::shape_blocks::SectionBlock block;
-	block.Add({0, 3, false, false, 0x11ull}, triangleMesh(1.f));
-	block.Add({0, 4, false, false, 0x22ull}, gfx::CompactMesh{});
+	block.Add({0, 3, false, false, 0x11ULL}, triangleMesh(1.f));
+	block.Add({0, 4, false, false, 0x22ULL}, gfx::CompactMesh{});
 	auto withdata{triangleMesh(5.f)};
 	withdata.userdata.assign(withdata.positions.size(), gfx::vertex_userdata{glm::vec4{0.5f, 0.25f, 0.f, 1.f}});
-	block.Add({1, 3, true, true, 0x33ull}, withdata);
+	block.Add({1, 3, true, true, 0x33ULL}, withdata);
 	for (std::uint32_t cell = 0; cell < 3; ++cell) {
 		auto &node{block.nodes.emplace_back()};
 		node.cell = cell;
-		node.name = "shape" + std::to_string(cell);
+		node.name = std::format("shape{}", cell);
 		node.radius = 1.f;
 	}
 	block.cells = {{0, 1.f}, {1, 1.f}, {2, 1.f}};
@@ -96,10 +97,10 @@ class CountingSource final : public gfx::geometry_source {
 
 // a bank keeping nothing on a gpu
 class CpuBank final : public gfx::geometry_bank {
-	void create_(gfx::geometry_handle const & /*Geometry*/) override {}
-	void replace_(gfx::geometry_handle const & /*Geometry*/) override {}
+	void create_(gfx::geometry_handle const & /*Geometry*/) override { /* nothing to create: the bank keeps no geometry */ }
+	void replace_(gfx::geometry_handle const & /*Geometry*/) override { /* nothing to replace: the bank keeps no geometry */ }
 	auto draw_(gfx::geometry_handle const & /*Geometry*/, gfx::stream_units const & /*Units*/, unsigned int const /*Streams*/) -> std::size_t override { return 0; }
-	void release_() override {}
+	void release_() override { /* nothing to release: the bank keeps no geometry */ }
 };
 
 // the meshes of a section, as the block of the cache gives them to its bank: they don't count against modelstreaming.budget; the loads

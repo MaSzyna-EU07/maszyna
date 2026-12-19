@@ -103,7 +103,7 @@ struct deserializer_state {
 	// of them failed, for --build-caches
 	std::vector<std::string> cachefiles;
 	std::vector<std::string> cachefailures;
-	// for --build-caches: the binary terrain file (.sbt) of the scenery the caches stand for, which the package doesn't carry. and
+	// for --build-caches: the binary terrain file (.sbt) of the scenery the caches stand for, which the package carries with them. and
 	// whether the load wrote it, which leaves the caches to a load which reads it
 	std::string binaryTerrain;
 	bool binaryTerrainWritten { false };
@@ -180,10 +180,17 @@ public:
 	// region something points at now stays, with that state put over its objects
 	void release_restored( std::map<std::uint64_t, region_release::region_state> States );
 
-private:
-// methods
     // the hash of this build for the logic cache
     static std::uint64_t logic_cache_engine();
+    // the hashes of this build for the cache of the shapes and for the height layer, which a load takes only of it
+    static std::uint64_t ShapeCacheEngine();
+    static std::uint64_t HeightLayerEngine();
+    // the settings of a load which go into the source hash of the logic cache, for a load with the binary terrain file or not, and with
+    // the shapes in the cache of the shapes or not (world.terrain)
+    static world_logic_cache::load_settings logic_cache_settings( bool const Binaryterrain, bool const Terrainblocks );
+
+private:
+// methods
     // the state of a scenery load: from its files, or from the tape of its logic cache (world.binary)
     // Terrainblocks: the shapes are kept in the cache of the shapes rather than on the tape (world.terrain), so the tape is replayed only
     // with that cache current

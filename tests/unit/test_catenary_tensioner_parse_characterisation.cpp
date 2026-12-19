@@ -228,14 +228,14 @@ network Short code=-1
 network Odd code=-1
 table 0011-1 height=6.7 rod=2 formula=false bn=1.75 sn=2.25 tn=10 alpha=1.7e-05
   temperatures=[-30 -10 10 40]
-  distances=[0 500 1000]
-  b=[[1 1.1 1.2 1.3][1.5 1.6 1.7 1.8][2 2.2 2.3]]
-  s=[[3 2.9 2.8 2.7][2.5 2.4 2.3][1 1.1 1.2 1.3]]
+  distances=[0]
+  b=[[1 1.1 1.2 1.3]]
+  s=[[3 2.9 2.8 2.7]]
 table 0011-6 height=6.7 rod=2 formula=false bn=2 sn=1.75 tn=10 alpha=1.7e-05
   temperatures=[-30 -10 10 40]
-  distances=[0 500 1000]
-  b=[[1.25 1.35 1.45 1.55][1.75 1.85 1.95 2.05][2.25 2.45 2.55]]
-  s=[[2.5 2.4 2.3 2.2][2 1.9 1.7999999999999998][0.5 0.6000000000000001 0.7 0.8]]
+  distances=[0]
+  b=[[1.25 1.35 1.45 1.55]]
+  s=[[2.5 2.4 2.3 2.2]]
 table 0011-7 height=6.7 rod=2 formula=false bn=2.75 sn=2.25 tn=10 alpha=1.7e-05
   temperatures=[]
   distances=[]
@@ -263,9 +263,9 @@ table 0015 height=6.7 rod=2 formula=false bn=1 sn=2 tn=10 alpha=1.7e-05
   s=[]
 table 0016 height=7 rod=2 formula=true bn=1 sn=2 tn=3 alpha=4
   temperatures=[]
-  distances=[100]
-  b=[[1]]
-  s=[[2]]
+  distances=[]
+  b=[]
+  s=[]
 table nope missing
 weight 6321 height=0.056 mass=25 turn=90 model=6321 offset=4
 weight 6322 height=0.092 mass=40.5 turn=0 model= offset=0

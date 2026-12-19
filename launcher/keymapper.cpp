@@ -2,6 +2,7 @@
 #include "keymapper.h"
 #include "simulation/simulation.h"
 #include "utilities/translation.h"
+#include <format>
 
 ui::keymapper_panel::keymapper_panel()
     : ui_panel(STR("Keymapper"), false)
@@ -14,8 +15,8 @@ bool ui::keymapper_panel::key(int key)
 	if (!is_open || bind_active == user_command::none)
 		return false;
 
-	auto it = keyboard.keytonamemap.find(key);
-	if (it == keyboard.keytonamemap.end())
+	auto it = driverkeyboard_input::keytonamemap.find(key);
+	if (it == driverkeyboard_input::keytonamemap.end())
 		return false;
 
 	if (Global.shiftState)
@@ -27,8 +28,7 @@ bool ui::keymapper_panel::key(int key)
 		key = 0;
 
 	// Replace the binding with a new key.
-	auto it2 = keyboard.bindings().find(bind_active);
-	if (it2 != keyboard.bindings().end()) {
+	if (auto it2 = keyboard.bindings().find(bind_active); it2 != keyboard.bindings().end()) {
 		it2->second = std::tuple<int, std::string>(key, std::get<std::string>(it2->second));
 	}
 	bind_active = user_command::none;
@@ -47,18 +47,18 @@ void ui::keymapper_panel::render_contents()
 	if (ImGui::Button(STR_C("Save")))
 		keyboard.dump_bindings();
 
-	for (const std::pair<user_command, std::tuple<int, std::string>> &binding : keyboard.bindings()) {
+	for (auto const &[command, entry] : keyboard.bindings()) {
 		// Binding ID
 		ImGui::AlignTextToFramePadding();
-		ImGui::TextUnformatted(simulation::Commands_descriptions[static_cast<std::size_t>(binding.first)].name.c_str());
+		ImGui::TextUnformatted(simulation::Commands_descriptions[static_cast<std::size_t>(command)].name.c_str());
 
 		// Binding description
-		std::string description = std::get<std::string>(binding.second);
+		std::string description = std::get<std::string>(entry);
 		ImGui::SameLine(260);
 		ImGui::TextUnformatted((description.size() > 0 ? description : "(No description)").c_str());
 
 		// Binding key button
-		int keycode = std::get<int>(binding.second);
+		int keycode = std::get<int>(entry);
 		std::string label;
 
 		if (keycode & keyboard_input::keymodifier::control)
@@ -66,28 +66,27 @@ void ui::keymapper_panel::render_contents()
 		if (keycode & keyboard_input::keymodifier::shift)
 			label += "shift + ";
 
-		auto it = keyboard.keytonamemap.find(keycode & 0xFFFF);
-		if (it != keyboard.keytonamemap.end())
+		if (auto it = driverkeyboard_input::keytonamemap.find(keycode & 0xFFFF); it != driverkeyboard_input::keytonamemap.end())
 			label += it->second;
 
 		label = ToUpper(label);
 
 		bool styles_pushed = false;
-		if (bind_active == binding.first) {
+		if (bind_active == command) {
 			label = "Press key (F10 to unbind)";
 			ImVec4 active_col = ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive);
 			ImGui::PushStyleColor(ImGuiCol_Button, active_col);
 			styles_pushed = true;
 		}
 
-		label += "##" + std::to_string((int)binding.first);
+		label += std::format("##{}", (int)command);
 
 		ImGui::SameLine(ImGui::GetContentRegionAvail().x - 150);
 		if (ImGui::Button(label.c_str(), ImVec2(150, 0))) {
-			if (bind_active == binding.first)
+			if (bind_active == command)
 				bind_active = user_command::none;
 			else
-				bind_active = binding.first;
+				bind_active = command;
 		}
 
 		if (styles_pushed)

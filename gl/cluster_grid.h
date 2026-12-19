@@ -40,7 +40,7 @@ namespace gl
 		cluster_grid(const cluster_grid &) = delete;
 		cluster_grid &operator=(const cluster_grid &) = delete;
 
-		void bind();
+		void bind() const;
 
 		// refreshes the parameters for a pass: its projection, depth range and the size of the render target.
 		// returns true if the boxes of the clusters no longer match them and build() has to run

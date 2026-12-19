@@ -141,7 +141,8 @@ namespace
 // segmentPosition is left a step past the nearest place found. returns the number of the steps made
 int findNearestSample( TSegment const *segment, glm::dvec3 const &eventPosition, double const scanDirection, double const step, double &segmentPosition )
 {
-    double len1, len2;
+    double len1;
+    double len2;
     int krok = 0; // krok obliczeniowy do sprawdzania czy odwracamy
 	len2 = glm::length2(eventPosition - segment->FastGetPoint(segmentPosition));
     do
@@ -226,9 +227,15 @@ int signedNibble(unsigned const value)
 bool TController::holds( std::function<bool( TTrack const * )> const &Track, std::function<bool( basic_event const * )> const &Event ) const
 {
     auto const track = [ &Track ]( TTrack const *Path ) { return Path != nullptr && Track( Path ); };
-    auto const event = [ &Event ]( basic_event const *Item ) { return Item != nullptr && Event( Item ); };
-    return track( tLast ) || event( eSignSkip ) || event( eSignNext )
-        || std::ranges::any_of( sSpeedTable, [ &track, &event ]( TSpeedPos const &Point ) { return track( Point.trTrack ) || event( Point.evEvent ); } );
+    auto const eventHeld = [ &Event ]( basic_event const *Item ) { return Item != nullptr && Event( Item ); };
+    return track( tLast ) || eventHeld( eSignSkip ) || eventHeld( eSignNext )
+        || std::ranges::any_of( sSpeedTable, [ &track, &eventHeld ]( TSpeedPos const &Point ) { return track( Point.trTrack ) || eventHeld( Point.evEvent ); } );
+}
+
+void TController::forget_route()
+{
+    TableClear();
+    eSignNext = nullptr;
 }
 
 void TController::TableClear()
@@ -247,28 +254,25 @@ std::vector<basic_event *> TController::CheckTrackEvent( TTrack *Track, double c
 { // sprawdzanie eventów na podanym torze do podstawowego skanowania
     std::vector<basic_event *> events;
     auto const &eventsequence { ( fDirection > 0 ? Track->m_events2 : Track->m_events1 ) };
-    for( auto const &event : eventsequence ) {
-        if( event.second != nullptr
-         && event.second->m_passive ) {
-            events.emplace_back( event.second );
+    for( auto const &passingEvent : eventsequence ) {
+        if( passingEvent.second != nullptr
+         && passingEvent.second->m_passive ) {
+            events.emplace_back( passingEvent.second );
         }
     }
     return events;
 }
 
-bool TController::TableAddNew()
+void TController::TableAddNew()
 { // zwiększenie użytej tabelki o jeden rekord
     sSpeedTable.emplace_back(); // add a new slot
-    iLast = sSpeedTable.size() - 1;
-    return true; // false gdy się nałoży
+    iLast = static_cast<int>(sSpeedTable.size() - 1);
 };
 
 bool TController::TableNotFound(basic_event const *Event, double const Distance ) const
 { // sprawdzenie, czy nie został już dodany do tabelki (np. podwójne W4 robi problemy)
     auto lookup =
-        std::find_if(
-            sSpeedTable.begin(),
-            sSpeedTable.end(),
+        std::ranges::find_if(sSpeedTable,
             [Event]( TSpeedPos const &speedpoint ){
                 return true == speedpoint.flags.HasAll(SpeedPointFlag::enabled | SpeedPointFlag::event) && speedpoint.evEvent == Event; } );
 
@@ -342,15 +346,16 @@ bool TController::traceRouteContinue( RouteTraceState &state ) {
     // kontynuacja skanowania od ostatnio sprawdzonego toru (w ostatniej pozycji zawsze jest tor)
     if( SemNextStopIndex != npos
      && sSpeedTable[SemNextStopIndex].fVelNext == 0.0 ) {
+        using enum SpeedPointFlag;
         // znaleziono semafor lub tarczę lub tor z prędkością zero, trzeba sprawdzić czy to nadał semafor
         // jeśli jest następny semafor to sprawdzamy czy to on nadał zero
         if( OrderCurrentGet() & DriverOrder::obeyTrain
-         && sSpeedTable[SemNextStopIndex].flags & SpeedPointFlag::signal ) {
+         && sSpeedTable[SemNextStopIndex].flags & signal ) {
             return false;
         }
         else {
             if( false == OrderCurrentGet().HasAny(trainOrders)
-             && sSpeedTable[SemNextStopIndex].flags & (SpeedPointFlag::signal | SpeedPointFlag::shuntSignal | SpeedPointFlag::outsideStation) ) {
+             && sSpeedTable[SemNextStopIndex].flags & (signal | shuntSignal | outsideStation) ) {
                 return false;
             }
         }
@@ -393,22 +398,22 @@ void TController::traceRouteForwardSignal( TSpeedPos &newSpeedPoint ) {
 }
 
 // puts an event of the scanned track into the speed table
-void TController::traceRouteEvent( RouteTraceState &state, basic_event *event ) {
+void TController::traceRouteEvent( RouteTraceState &state, basic_event *routeEvent ) {
     // jeśli nie ma
-    TableAddNew(); // zawsze jest true
+    TableAddNew();
 
     if (Global.iWriteLogEnabled & 8)
     {
-        WriteLog("Speed table for " + OwnerName() + " found new event, " + event->m_name);
+        WriteLog("Speed table for " + OwnerName() + " found new event, " + routeEvent->m_name);
     }
     auto &newspeedpoint = sSpeedTable[iLast];
     // an order of a road junction or a level crossing lies on the lane it's on. it's measured along that lane: the search
     // for the events beside the track goes in steps of about a metre, and misplaces the ones on lanes shorter than a few metres
     auto const eventdistance{
-        typeid( *event ) == typeid( road_order ) ?
-            state.currentDistance + ProjectEventOnTrack( event, state.track, state.lastDirection ) :
-            GetDistanceToEvent( state.track, event, state.lastDirection, state.currentDistance ) };
-    if (newspeedpoint.Set(event, eventdistance, fLength, OrderCurrentGet(), occupied->Vel < EU07_AI_NOMOVEMENT))
+        typeid( *routeEvent ) == typeid( road_order ) ?
+            state.currentDistance + ProjectEventOnTrack( routeEvent, state.track, state.lastDirection ) :
+            GetDistanceToEvent( state.track, routeEvent, state.lastDirection, state.currentDistance ) };
+    if (newspeedpoint.Set(routeEvent, eventdistance, fLength, OrderCurrentGet(), occupied->Vel < EU07_AI_NOMOVEMENT))
     {
 
         traceRouteStopSignal( state, newspeedpoint );
@@ -516,12 +521,12 @@ void TController::traceRouteNewTrack( RouteTraceState &state ) {
             traceRouteCrossing( state );
         }
     }
-    else if ( (state.track->fRadius != 0.0 // odległość na łuku lepiej aproksymować cięciwami
-              || tLast != nullptr && tLast->fRadius != 0.0
-              || curvelimit >= 0.0) &&
-             TableAddNew()) // koniec łuku też jest istotny
+    else if ( state.track->fRadius != 0.0 // odległość na łuku lepiej aproksymować cięciwami
+              || tLast != nullptr && tLast->fRadius != 0.0 // koniec łuku też jest istotny
+              || curvelimit >= 0.0)
     { // albo dla liczenia odległości przy pomocy cięciw - te usuwać po przejechaniu
       // dodanie odcinka do tabelki
+        TableAddNew();
         sSpeedTable[iLast].Set(state.track, state.currentDistance, state.lastDirection < 0 ? SpeedPointFlag::enabled | SpeedPointFlag::curve | SpeedPointFlag::reverse : SpeedPointFlag::enabled | SpeedPointFlag::curve);
         sSpeedTable[ iLast ].LimitCurve( curvelimit );
     }
@@ -530,11 +535,12 @@ void TController::traceRouteNewTrack( RouteTraceState &state ) {
 // the scan moved on to the next track: the track left behind goes into the speed table where the speed limit rises
 void TController::traceRouteNextTrack( RouteTraceState &state ) {
     if( tLast != nullptr && tLast->VelocityGet() > 0 && (tLast->VelocityGet() < state.track->VelocityGet() || state.track->VelocityGet() < 0) ) {
+using enum SpeedPointFlag;
 
         if (iLast != -1 && sSpeedTable[iLast].trTrack == tLast)
         {
             // if the track is already in the table we only need to mark it as relevant
-            sSpeedTable[iLast].flags |= SpeedPointFlag::enabled;
+            sSpeedTable[iLast].flags |= enabled;
         }
         else
         {
@@ -542,7 +548,7 @@ void TController::traceRouteNextTrack( RouteTraceState &state ) {
             TableAddNew();
             sSpeedTable[iLast].Set(tLast,
                                    state.currentDistance - state.trackLength, // by now the current distance points to beginning of next track
-                                   (state.lastDirection > 0 ? state.track->iPrevDirection : state.track->iNextDirection) ? SpeedPointFlag::enabled : SpeedPointFlag::enabled | SpeedPointFlag::reverse);
+                                   (state.lastDirection > 0 ? state.track->iPrevDirection : state.track->iNextDirection) ? enabled : enabled | reverse);
             sSpeedTable[ iLast ].LimitCurve( curveSpeedLimit( *tLast ) );
         }
     }
@@ -552,25 +558,25 @@ void TController::traceRouteNextTrack( RouteTraceState &state ) {
 
 // no track follows: the last one is the end of the track
 void TController::traceRouteEnd( RouteTraceState const &state ) {
+    using enum SpeedPointFlag;
     if( iLast == -1
-     || ( false == sSpeedTable[iLast].flags.HasAll(SpeedPointFlag::enabled | SpeedPointFlag::trackEnd)
+     || ( false == sSpeedTable[iLast].flags.HasAll(enabled | trackEnd)
        && sSpeedTable[iLast].trTrack != tLast ) ) {
         // only if we haven't already marked end of the track and if the new track doesn't duplicate last one
-        if( TableAddNew() ) {
-            // zapisanie ostatniego sprawdzonego toru
-            sSpeedTable[iLast].Set(
-                tLast, state.currentDistance - state.trackLength, // by now the current distance points to beginning of next track,
-                state.lastDirection < 0 ? SpeedPointFlag::enabled | SpeedPointFlag::trackEnd | SpeedPointFlag::reverse : SpeedPointFlag::enabled | SpeedPointFlag::trackEnd);
-            if( tLast != nullptr ) {
-                sSpeedTable[ iLast ].LimitCurve( curveSpeedLimit( *tLast ) );
-            }
+        // zapisanie ostatniego sprawdzonego toru
+        TableAddNew();
+        sSpeedTable[iLast].Set(
+            tLast, state.currentDistance - state.trackLength, // by now the current distance points to beginning of next track,
+            state.lastDirection < 0 ? enabled | trackEnd | reverse : enabled | trackEnd);
+        if( tLast != nullptr ) {
+            sSpeedTable[ iLast ].LimitCurve( curveSpeedLimit( *tLast ) );
         }
     }
     else if( sSpeedTable[iLast].trTrack == tLast && false == TestFlag(sSpeedTable[iLast].trTrack->iCategoryFlag, 0x100) ) {
         // otherwise just mark the last added track as the final one
         // TODO: investigate exactly how we can wind up not marking the last existing track as actual end
         // don't mark portals, as these aren't exactly track ends, but teleport devices
-        sSpeedTable[iLast].flags |= SpeedPointFlag::enabled | SpeedPointFlag::trackEnd;
+        sSpeedTable[iLast].flags |= enabled | trackEnd;
         sSpeedTable[ iLast ].LimitCurve( curveSpeedLimit( *sSpeedTable[ iLast ].trTrack ) );
     }
 }
@@ -624,12 +630,11 @@ void TController::TableTraceRoute(double fDistance, TDynamicObject *pVehicle)
             return;
         }
     }
-    if( TableAddNew() ) {
-        // zapisanie ostatniego sprawdzonego toru
-        sSpeedTable[ iLast ].Set(
-            pTrack, fCurrentDistance,
-            fLastDir < 0 ? SpeedPointFlag::none | SpeedPointFlag::reverse : SpeedPointFlag::none );
-    }
+    // zapisanie ostatniego sprawdzonego toru
+    TableAddNew();
+    sSpeedTable[ iLast ].Set(
+        pTrack, fCurrentDistance,
+        fLastDir < 0 ? SpeedPointFlag::none | SpeedPointFlag::reverse : SpeedPointFlag::none );
 };
 
 // a switch of the speed table changed: drops what the table has behind it and scans from it anew
@@ -684,14 +689,15 @@ void TController::tableCheckPassedPoint( int const index ) {
 
 // updates a position of the speed table. returns true when the table was scanned anew, so the positions after it are new
 bool TController::tableCheckPoint( int const index, double const scanDistance ) {
-    if (sSpeedTable[index].flags & SpeedPointFlag::enabled) // jeśli pozycja istotna
+    using enum SpeedPointFlag;
+    if (sSpeedTable[index].flags & enabled) // jeśli pozycja istotna
     {
-        auto const passedbefore { sSpeedTable[ index ].flags.HasAll(SpeedPointFlag::elapsed) };
-        auto const switchbefore { sSpeedTable[ index ].flags.HasAll( SpeedPointFlag::switchState ) };
+        auto const passedbefore { sSpeedTable[ index ].flags.HasAll(elapsed) };
+        auto const switchbefore { sSpeedTable[ index ].flags.HasAll( switchState ) };
         auto rescan { sSpeedTable[ index ].Update() };
         if( false == rescan
-         && sSpeedTable[ index ].flags.HasAll( SpeedPointFlag::switchTrack )
-         && sSpeedTable[ index ].flags.HasAll( SpeedPointFlag::switchState ) != switchbefore ) {
+         && sSpeedTable[ index ].flags.HasAll( switchTrack )
+         && sSpeedTable[ index ].flags.HasAll( switchState ) != switchbefore ) {
             // a switch the front of the train is past: thrown under it, or before the axles of its head
             rescan = TableSwitchThrownUnder( sSpeedTable[ index ].trTrack );
         }
@@ -746,9 +752,10 @@ namespace
 // the position is a signal showing stop (SetVelocity 0 0). SetVelocity 0 x on automatic block isn't: it may be passed after a stop
 bool is_signal_at_stop( TSpeedPos const &Point )
 {
-    return Point.flags.HasAll(SpeedPointFlag::event)
-        && Point.flags.HasAll(SpeedPointFlag::signal)
-        && false == Point.flags.HasAll(SpeedPointFlag::stopOnAutomaticBlock)
+    using enum SpeedPointFlag;
+    return Point.flags.HasAll(event)
+        && Point.flags.HasAll(signal)
+        && false == Point.flags.HasAll(stopOnAutomaticBlock)
         && std::abs( Point.fVelNext ) <= 0.0
         && Point.evEvent != nullptr;
 }
@@ -757,8 +764,9 @@ bool is_signal_at_stop( TSpeedPos const &Point )
 // set speed limits by the track, and the flags they get don't make them signals
 bool is_signal( TSpeedPos const &Point )
 {
-    return Point.flags.HasAll(SpeedPointFlag::event)
-        && ( Point.flags.HasAll(SpeedPointFlag::signal) || Point.flags.HasAll(SpeedPointFlag::shuntSignal) )
+    using enum SpeedPointFlag;
+    return Point.flags.HasAll(event)
+        && ( Point.flags.HasAll(signal) || Point.flags.HasAll(shuntSignal) )
         && Point.evEvent != nullptr
         && typeid( *Point.evEvent ) == typeid( getvalues_event );
 }

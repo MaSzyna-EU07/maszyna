@@ -79,8 +79,10 @@ TrackPlace nearestPlace(TSegment const &Segment, glm::dvec3 const &Point)
 	// the nearest place lies within a step of the nearest sample: narrowed down to a millimetre or so
 	auto low{std::max(0.0, (best - 1) * step)};
 	auto high{std::min(length, (best + 1) * step)};
-	for (int i = 0; i < 40 && high - low > 1e-4; ++i)
+	for (int i = 0; i < 40; ++i)
 	{
+		if (false == (high - low > 1e-4))
+			break;
 		auto const left{low + (high - low) / 3.0};
 		auto const right{high - (high - low) / 3.0};
 		if (distance_at(left) < distance_at(right))
@@ -174,11 +176,11 @@ bool TrackPoint::Bind()
 	{
 		memcell = simulation::Memory.find(definition.memcell);
 		if (memcell == nullptr)
-			ErrorLog(std::format("Bad scenario: track point \"{}\" can't find memcell \"{}\"", m_name, definition.memcell));
+			ErrorLog(std::format(R"(Bad scenario: track point "{}" can't find memcell "{}")", m_name, definition.memcell));
 	}
 	for (auto const *name : {&definition.event, &definition.eventAlong, &definition.eventAgainst})
 		if (false == name->empty() && simulation::Events.FindEvent(*name) == nullptr)
-			ErrorLog(std::format("Bad scenario: track point \"{}\" can't find event \"{}\"", m_name, *name));
+			ErrorLog(std::format(R"(Bad scenario: track point "{}" can't find event "{}")", m_name, *name));
 	return true;
 }
 
@@ -201,8 +203,8 @@ bool TrackPoint::ReadBy(bool const Along) const
 void TrackPoint::RunEvents(bool const Along, bool const Read, TDynamicObject const *Owner) const
 {
 	for (auto const &name : TrackPointEvents(definition, Along, Read))
-		if (auto *event{simulation::Events.FindEvent(name)}; event != nullptr)
-			simulation::Events.AddToQuery(event, Owner);
+		if (auto *found{simulation::Events.FindEvent(name)}; found != nullptr)
+			simulation::Events.AddToQuery(found, Owner);
 }
 
 std::string TrackPoint::Variant() const
@@ -276,7 +278,7 @@ bool TrackPoint::Shows(scene::basic_node const *Node) const
 	return Node != nullptr && std::ranges::find(models, Node) != models.end();
 }
 
-void TrackPoint::FollowCell()
+void TrackPoint::FollowCell() const
 {
 	if (memcell == nullptr)
 		return;
@@ -343,7 +345,7 @@ void TrackPointTable::CreateModels()
 			point->Show();
 }
 
-void TrackPointTable::FollowCells()
+void TrackPointTable::FollowCells() const
 {
 	for (auto *point : m_items)
 		if (point != nullptr)

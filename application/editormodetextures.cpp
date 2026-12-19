@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "application/editormode.h"
+#include "application/editormodeshared.h"
 #include "rendering/renderer.h"
 #include "utilities/Globals.h"
 #include "utilities/utilities.h"
@@ -19,7 +20,9 @@ http://mozilla.org/MPL/2.0/.
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <format>
 #include <map>
+#include <string_view>
 
 namespace
 {
@@ -28,14 +31,14 @@ namespace
 char const *const material_payload{"EU07_MATERIAL"};
 
 // files the browser shows: textures, and the materials, which are kept with them
-bool texture_file(std::string const &Extension)
+bool texture_file(std::string_view const Extension)
 {
 	return Extension == ".dds" || Extension == ".ktx2" || Extension == ".tga" || Extension == ".png" || Extension == ".bmp" || Extension == ".jpg" || Extension == ".ktx" || Extension == ".tex";
 }
 
 std::string lowercase(std::string Text)
 {
-	std::transform(Text.begin(), Text.end(), Text.begin(), [](unsigned char const Character) { return static_cast<char>(std::tolower(Character)); });
+	std::ranges::transform(Text, Text.begin(), [](unsigned char const Character) { return static_cast<char>(std::tolower(Character)); });
 	return Text;
 }
 
@@ -103,7 +106,7 @@ std::uint64_t editor_mode::texture_thumbnail(texture_browser::item const &Item)
 		}
 		else
 			thumbnail.texture = GfxRenderer->Fetch_Texture(Item.name, true);
-		lookup = browser.thumbnails.emplace(Item.name, thumbnail).first;
+		lookup = browser.thumbnails.try_emplace(Item.name, thumbnail).first;
 	}
 	lookup->second.shown = ImGui::GetTime();
 	if (lookup->second.texture == null_handle)
@@ -148,7 +151,7 @@ void editor_mode::render_texture_browser()
 		browser.listed = true;
 		browser.folders.clear();
 		browser.items.clear();
-		std::map<std::string, texture_browser::item> items;
+		std::map<std::string, texture_browser::item, std::less<>> items;
 		std::error_code error;
 		for (std::filesystem::directory_iterator entry{std::string{paths::textures} + browser.folder, error}, end; false == static_cast<bool>(error) && entry != end; entry.increment(error))
 		{
@@ -182,7 +185,7 @@ void editor_mode::render_texture_browser()
 		}
 		for (auto &item : items)
 			browser.items.push_back(std::move(item.second));
-		std::sort(browser.folders.begin(), browser.folders.end());
+		std::ranges::sort(browser.folders);
 	}
 
 	// where the browser is, and the folders under it
@@ -197,6 +200,7 @@ void editor_mode::render_texture_browser()
 		browser.listed = false;
 	}
 	ImGui::EndDisabled();
+	item_tooltip("Goes up to the folder above this one");
 	ImGui::SameLine();
 	if (ImGui::Button(STR_C("Refresh")))
 	{
@@ -204,13 +208,16 @@ void editor_mode::render_texture_browser()
 		// the images let go of at the start of the next frame, see thumbnails_trim()
 		browser.refresh = true;
 	}
+	item_tooltip("Reads the files of this folder again and lets go of the images read, so a texture changed on the disk shows as it is now");
 	ImGui::SameLine();
 	ImGui::TextUnformatted((std::string{paths::textures} + browser.folder).c_str());
 	ImGui::SetNextItemWidth(std::max(80.0f, ImGui::GetContentRegionAvail().x * 0.5f));
 	ImGui::InputTextWithHint("##texturefilter", STR_C("Filter"), browser.filter, IM_ARRAYSIZE(browser.filter));
+	item_tooltip("Shows only the textures and materials whose names hold this text, in any case");
 	ImGui::SameLine();
 	ImGui::SetNextItemWidth(std::max(60.0f, ImGui::GetContentRegionAvail().x));
 	ImGui::SliderFloat("##texturesize", &browser.size, 48.0f, 256.0f, "%.0f px");
+	item_tooltip("The size of the previews, in px");
 	if (false == browser.folders.empty())
 	{
 		// the folders flow along the width of the window
@@ -231,6 +238,7 @@ void editor_mode::render_texture_browser()
 				browser.folder += browser.folders[index] + "/";
 				browser.listed = false;
 			}
+			item_tooltip("Opens this folder");
 			ImGui::PopID();
 		}
 		if (false == browser.listed)
@@ -282,7 +290,7 @@ void editor_mode::render_texture_browser()
 				if (ImGui::IsItemClicked(ImGuiMouseButton_Left))
 				{
 					browser.selected = item.name;
-					std::snprintf(m_terrain_material, IM_ARRAYSIZE(m_terrain_material), "%s", item.name.c_str());
+					*std::format_to_n(m_terrain_material, static_cast<std::ptrdiff_t>(IM_ARRAYSIZE(m_terrain_material)) - 1, "{}", item.name).out = '\0';
 				}
 				if (hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && m_streamer.active())
 					m_terrain_layer = m_streamer.layer(item.name, m_terrain_material_size);
@@ -295,7 +303,8 @@ void editor_mode::render_texture_browser()
 					ImGui::TextUnformatted(item.name.c_str());
 					ImGui::EndDragDropSource();
 				}
-				ImVec2 const low{corner.x, corner.y}, high{corner.x + side, corner.y + side};
+				ImVec2 const low{corner.x, corner.y};
+				ImVec2 const high{corner.x + side, corner.y + side};
 				if (texture != 0)
 					drawlist->AddImage(static_cast<ImTextureID>(texture), low, high, ImVec2(0, 1), ImVec2(1, 0));
 				else

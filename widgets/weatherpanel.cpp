@@ -15,6 +15,8 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulationtime.h"
 #include "utilities/Globals.h"
 
+#include <array>
+
 namespace
 {
 
@@ -50,8 +52,7 @@ bool climate_controls(world_weather &Weather)
 bool air_controls(world_weather const &Weather, weather_conditions &Conditions)
 {
 	auto edited{false};
-	auto described{Conditions.wind_described};
-	if (ImGui::Checkbox("wind at the ground described##weatherwind", &described))
+	if (auto described{Conditions.wind_described}; ImGui::Checkbox("wind at the ground described##weatherwind", &described))
 	{
 		Conditions.wind_described = described;
 		if (described && (Conditions.wind_speed <= 0.f))
@@ -68,16 +69,14 @@ bool air_controls(world_weather const &Weather, weather_conditions &Conditions)
 		edited |= ImGui::SliderFloat("gusts, m/s##weathergroundwindgust", &Conditions.wind_gust, 0.f, 45.f, "%.1f");
 	}
 	auto lowest{Conditions.temperature_min.value_or(Global.AirTemperature)};
-	auto highest{Conditions.temperature_max.value_or(Global.AirTemperature)};
-	if (ImGui::DragFloatRange2("temperature of the day, C##weathertemperatures", &lowest, &highest, 0.1f, -35.f, 45.f, "from %.1f", "to %.1f"))
+	if (auto highest{Conditions.temperature_max.value_or(Global.AirTemperature)}; ImGui::DragFloatRange2("temperature of the day, C##weathertemperatures", &lowest, &highest, 0.1f, -35.f, 45.f, "from %.1f", "to %.1f"))
 	{
 		Conditions.temperature_min = lowest;
 		Conditions.temperature_max = std::max(highest, lowest);
 		Conditions.temperature = 0.5f * (lowest + highest);
 		edited = true;
 	}
-	auto dewpoint{Weather.dew_point()};
-	if (ImGui::SliderFloat("dew point, C##weatherdewpoint", &dewpoint, -35.f, 30.f, "%.1f"))
+	if (auto dewpoint{Weather.dew_point()}; ImGui::SliderFloat("dew point, C##weatherdewpoint", &dewpoint, -35.f, 30.f, "%.1f"))
 	{
 		Conditions.dew_point = dewpoint;
 		edited = true;
@@ -92,19 +91,19 @@ bool air_controls(world_weather const &Weather, weather_conditions &Conditions)
 
 bool ui::weather_controls(world_weather &Weather)
 {
-	static char input[512]{};
+	static std::array<char, 512> input{};
 	static float transition{0.f};
 
 	auto changed{climate_controls(Weather)};
 	ImGui::Separator();
 	auto conditions{Weather.target()};
 	ImGui::TextWrapped("%s: %s", Weather.described() ? "described" : "made from the overcast", to_metar(conditions).c_str());
-	ImGui::InputText("##weatherinput", input, sizeof(input));
+	ImGui::InputText("##weatherinput", input.data(), sizeof(input));
 	if (ImGui::IsItemHovered())
 		ImGui::SetTooltip("a weather report (METAR), e.g. 24012KT 4000 -RA BR SCT008 BKN015 OVC040 08/06,\nor entries of the weather section, e.g. visibility 800 groundfog 60 300 clouds stratus ovc 150 400");
 	ImGui::SameLine();
 	if (ImGui::Button("apply##weatherapply"))
-		changed = Weather.apply_text(input, transition) || changed;
+		changed = Weather.apply_text(input.data(), transition) || changed;
 	ImGui::SliderFloat("change over, s##weathertransition", &transition, 0.f, 600.f, "%.0f");
 
 	auto edited{false};
@@ -113,8 +112,8 @@ bool ui::weather_controls(world_weather &Weather)
 	edited |= ImGui::SliderFloat("ground fog, m##weathergroundfog", &conditions.groundfog_thickness, 0.f, 500.f, "%.0f");
 	edited |= ImGui::SliderFloat("visibility in it, m##weathergroundfogvisibility", &conditions.groundfog_visibility, 20.f, 5000.f, "%.0f", ImGuiSliderFlags_Logarithmic);
 	edited |= ImGui::SliderFloat("patchiness##weathernoise", &conditions.fog_noise, 0.f, 1.f);
-	char const *precipitations[]{"by the temperature", "none", "rain", "snow"};
-	if (auto precipitation{static_cast<int>(conditions.precipitation)}; ImGui::Combo("precipitation##weatherprecipitation", &precipitation, precipitations, IM_ARRAYSIZE(precipitations)))
+	std::array precipitations{"by the temperature", "none", "rain", "snow"};
+	if (auto precipitation{static_cast<int>(conditions.precipitation)}; ImGui::Combo("precipitation##weatherprecipitation", &precipitation, precipitations.data(), static_cast<int>(precipitations.size())))
 	{
 		conditions.precipitation = static_cast<precipitation_type>(precipitation);
 		edited = true;

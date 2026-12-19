@@ -59,16 +59,74 @@ std::string temperature(double const Value)
 	return text.str();
 }
 
+// the amount of a layer of clouds of a METAR by the share of the sky covered (%)
+char const *cover_amount(double const Cover)
+{
+	if (Cover <= 25.0)
+		return "FEW";
+	if (Cover <= 50.0)
+		return "SCT";
+	if (Cover <= 87.0)
+		return "BKN";
+	return "OVC";
+}
+
 // a layer of clouds of a METAR: the amount by the share of the sky covered (%), the base in hundreds of feet; empty for too few
 std::string layer(double const Cover, double const Base)
 {
 	if (Cover < 6.0)
 		return {};
-	auto const amount{Cover <= 25.0 ? "FEW" : Cover <= 50.0 ? "SCT" : Cover <= 87.0 ? "BKN" : "OVC"};
+	auto const amount{cover_amount(Cover)};
 	auto const hundreds{std::clamp(static_cast<int>(std::lround(Base / 30.48)), 1, 999)};
 	std::ostringstream text;
 	text << amount << std::setw(3) << std::setfill('0') << hundreds;
 	return text.str();
+}
+
+// the wind group of a METAR: the wind at 10 m, m/s, to the nearest ten degrees it blows from; the gusts where they're well over it.
+// kept within what a wind can be (WIND_MAX) and a direction is: a number out of the range of an int can't be rounded to one,
+// and an absurd wind would go on into the drag of the vehicles
+std::string wind_group(nlohmann::json const &Block)
+{
+	auto const speed{within(number(Block, "wind_speed_10m").value_or(0.0), 0.0, WIND_MAX)};
+	auto const gust{within(number(Block, "wind_gusts_10m").value_or(0.0), 0.0, WIND_MAX)};
+	auto const direction{static_cast<int>(std::lround(within(number(Block, "wind_direction_10m").value_or(0.0), 0.0, 360.0) / 10.0) * 10) % 360};
+	std::ostringstream wind;
+	auto const metres{static_cast<int>(std::lround(speed))};
+	auto windheading{0};
+	if (metres > 0)
+	{
+		windheading = direction == 0 ? 360 : direction;
+	}
+	wind << std::setw(3) << std::setfill('0') << windheading << std::setw(2) << std::setfill('0') << metres;
+	if (gust >= speed + 5.0)
+		wind << 'G' << std::setw(2) << std::setfill('0') << static_cast<int>(std::lround(gust));
+	wind << "MPS";
+	return wind.str();
+}
+
+// the cloud groups of a METAR: the low layer with its base the one given, the middle and the high ones at the heights of their
+// levels, the heaped clouds of the showers and the storms on the first of them; the total only where the layers are missing
+void add_clouds(std::vector<std::string> &Groups, nlohmann::json const &Block, int const Code, double const Lowbase)
+{
+	auto const shower{(Code >= 80) && (Code != 77)};
+	auto clouds{0};
+	for (auto const &[name, base] : {std::pair{"cloud_cover_low", Lowbase}, std::pair{"cloud_cover_mid", 3500.0}, std::pair{"cloud_cover_high", 7500.0}})
+	{
+		auto text{layer(number(Block, name).value_or(0.0), base)};
+		if (text.empty())
+			continue;
+		if (shower && (clouds == 0))
+			text += (Code >= 95 ? "CB" : "TCU");
+		Groups.emplace_back(text);
+		++clouds;
+	}
+	if (clouds != 0)
+		return;
+	if (auto const total{layer(number(Block, "cloud_cover").value_or(0.0), Lowbase)}; false == total.empty())
+		Groups.emplace_back(total);
+	else
+		Groups.emplace_back("NSC");
 }
 
 } // namespace
@@ -145,21 +203,7 @@ live_weather::report live_weather::read(std::string const &Answer, glm::dvec2 co
 	air = within(*air, TEMPERATURE_MIN, TEMPERATURE_MAX);
 	auto const dew{within(number(block, "dew_point_2m").value_or(*air - 3.0), TEMPERATURE_MIN, TEMPERATURE_MAX)};
 	std::vector<std::string> groups;
-	// the wind at 10 m, m/s, to the nearest ten degrees it blows from; the gusts where they're well over it
-	// kept within what a wind can be (WIND_MAX) and a direction is: a number out of the range of an int can't be rounded to one,
-	// and an absurd wind would go on into the drag of the vehicles
-	auto const speed{within(number(block, "wind_speed_10m").value_or(0.0), 0.0, WIND_MAX)};
-	auto const gust{within(number(block, "wind_gusts_10m").value_or(0.0), 0.0, WIND_MAX)};
-	auto const direction{static_cast<int>(std::lround(within(number(block, "wind_direction_10m").value_or(0.0), 0.0, 360.0) / 10.0) * 10) % 360};
-	{
-		std::ostringstream wind;
-		auto const metres{static_cast<int>(std::lround(speed))};
-		wind << std::setw(3) << std::setfill('0') << (metres > 0 ? (direction == 0 ? 360 : direction) : 0) << std::setw(2) << std::setfill('0') << metres;
-		if (gust >= speed + 5.0)
-			wind << 'G' << std::setw(2) << std::setfill('0') << static_cast<int>(std::lround(gust));
-		wind << "MPS";
-		groups.emplace_back(wind.str());
-	}
+	groups.emplace_back(wind_group(block));
 	// the visibility, m
 	auto const visibility{std::clamp(number(block, "visibility").value_or(10000.0), 0.0, 9999.0)};
 	{
@@ -174,31 +218,10 @@ live_weather::report live_weather::read(std::string const &Answer, glm::dvec2 co
 		weather = "BR";
 	if (false == weather.empty())
 		groups.emplace_back(weather);
-	// the clouds: the low ones with the base the spread of the temperature and the dew point gives (125 m a degree), the middle and
-	// the high ones at the heights of their levels
+	// the clouds: the low ones with the base the spread of the temperature and the dew point gives (125 m a degree)
 	auto const spread{std::max(*air - dew, 0.0)};
 	auto const lowbase{std::clamp(125.0 * spread, 120.0, 1900.0)};
-	auto const shower{(code >= 80) && (code != 77)};
-	auto clouds{0};
-	for (auto const &[name, base] : {std::pair{"cloud_cover_low", lowbase}, std::pair{"cloud_cover_mid", 3500.0}, std::pair{"cloud_cover_high", 7500.0}})
-	{
-		auto text{layer(number(block, name).value_or(0.0), base)};
-		if (text.empty())
-			continue;
-		// the heaped clouds of the showers and the storms
-		if (shower && (clouds == 0))
-			text += (code >= 95 ? "CB" : "TCU");
-		groups.emplace_back(text);
-		++clouds;
-	}
-	if (clouds == 0)
-	{
-		// the total only, where the layers are missing
-		if (auto const total{layer(number(block, "cloud_cover").value_or(0.0), lowbase)}; false == total.empty())
-			groups.emplace_back(total);
-		else
-			groups.emplace_back("NSC");
-	}
+	add_clouds(groups, block, code, lowbase);
 	groups.emplace_back(temperature(*air) + "/" + temperature(dew));
 	std::ostringstream metar;
 	for (std::size_t index = 0; index < groups.size(); ++index)

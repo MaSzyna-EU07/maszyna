@@ -22,6 +22,11 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Logs.h"
 #include "physics/vehicle.h"
 
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <format>
+
 #ifdef _WIN32
 extern "C"
 {
@@ -32,6 +37,30 @@ extern "C"
 namespace multiplayer {
 
 std::uint32_t const EU07_MESSAGEHEADER { MAKE_ID4( 'E','U','0','7' ) };
+
+#ifdef _WIN32
+namespace {
+
+// puts Text into the Room bytes at Destination with its terminating zero, cut to fit if it is longer; the length put
+std::size_t
+put_string( char *Destination, std::size_t const Room, std::string const &Text ) {
+
+    auto const length { std::min( Text.size(), Room - 1 ) };
+    std::memcpy( Destination, Text.data(), length );
+    Destination[ length ] = '\0';
+    return length;
+}
+
+// puts Text into a field of Room bytes of a record zeroed before, cut to fit: a text which fills the field goes without the
+// terminating zero, as the field is read whole (a name of 16 characters arrives whole, as it did before the cut)
+void
+put_field( char *Destination, std::size_t const Room, std::string const &Text ) {
+
+    std::memcpy( Destination, Text.data(), std::min( Text.size(), Room ) );
+}
+
+} // namespace
+#endif
 
 void
 Navigate([[maybe_unused]] std::string const &ClassName, [[maybe_unused]] UINT Msg, [[maybe_unused]] WPARAM wParam, [[maybe_unused]] LPARAM lParam) {
@@ -51,17 +80,16 @@ OnCommandGet(multiplayer::DaneRozkaz const *pRozkaz)
         switch (pRozkaz->iComm)
         {
         case 0: // odesłanie identyfikatora wersji
-			CommLog( Now() + " " + std::to_string(pRozkaz->iComm) + " version" + " rcvd");
+			CommLog(std::format("{} {} version rcvd", Now(), pRozkaz->iComm));
             WyslijString(Global.asVersion, 0); // przedsatwienie się
             break;
         case 1: // odesłanie identyfikatora wersji
-			CommLog( Now() + " " + std::to_string(pRozkaz->iComm) + " scenery" + " rcvd");
+			CommLog(std::format("{} {} scenery rcvd", Now(), pRozkaz->iComm));
             WyslijString(Global.SceneryFile, 1); // nazwa scenerii
             break;
         case 2: {
             // event
-            CommLog( Now() + " " + std::to_string( pRozkaz->iComm ) + " " +
-                std::string( pRozkaz->cString + 1, (unsigned)pRozkaz->cString[0] ) + " rcvd" );
+            CommLog(std::format("{} {} {} rcvd", Now(), pRozkaz->iComm, std::string(pRozkaz->cString + 1, static_cast<unsigned>(pRozkaz->cString[0]))));
 
             if( Global.iMultiplayer ) {
                 auto const *foundevent = simulation::Events.FindEvent( std::string( pRozkaz->cString + 1, (unsigned)pRozkaz->cString[0] ) );
@@ -79,10 +107,7 @@ OnCommandGet(multiplayer::DaneRozkaz const *pRozkaz)
             if (Global.iMultiplayer)
             {
                 auto i = int(pRozkaz->cString[8]); // długość pierwszego łańcucha (z przodu dwa floaty)
-                CommLog(
-                    Now() + " " + std::to_string(pRozkaz->iComm) + " " +
-                    std::string(pRozkaz->cString + 11 + i, (unsigned)pRozkaz->cString[10 + i]) +
-                    " rcvd");
+                CommLog(std::format("{} {} {} rcvd", Now(), pRozkaz->iComm, std::string(pRozkaz->cString + 11 + i, static_cast<unsigned>(pRozkaz->cString[10 + i]))));
                 // nazwa pojazdu jest druga
                 auto *vehicle = simulation::Vehicles.find( { pRozkaz->cString + 11 + i, (unsigned)pRozkaz->cString[ 10 + i ] } );
                 if( vehicle != nullptr
@@ -98,8 +123,7 @@ OnCommandGet(multiplayer::DaneRozkaz const *pRozkaz)
             break;
         case 4: // badanie zajętości toru
         {
-			CommLog(Now() + " " + std::to_string(pRozkaz->iComm) + " " +
-                    std::string(pRozkaz->cString + 1, (unsigned)pRozkaz->cString[0]) + " rcvd");
+			CommLog(std::format("{} {} {} rcvd", Now(), pRozkaz->iComm, std::string(pRozkaz->cString + 1, static_cast<unsigned>(pRozkaz->cString[0]))));
 
             auto *track = simulation::Paths.find( std::string( pRozkaz->cString + 1, (unsigned)pRozkaz->cString[0] ) );
             if( track != nullptr
@@ -110,17 +134,23 @@ OnCommandGet(multiplayer::DaneRozkaz const *pRozkaz)
         break;
         case 5: // ustawienie parametrów
         {
-			CommLog(Now() + " " + std::to_string(pRozkaz->iComm) + " params " + std::to_string(pRozkaz->iPar[0]) + " rcvd");
-            // sprawdzenie czasu
-            if (pRozkaz->iPar[0] == 0 && pRozkaz->iPar[0] & 1) // ustawienie czasu
+			CommLog(std::format("{} {} params {} rcvd", Now(), pRozkaz->iComm, pRozkaz->iPar[0]));
+            if ((pRozkaz->iPar[0] & 1) && Global.ClockLocked)
             {
-                auto t = pRozkaz->fPar[1];
-                simulation::Time.data().wDay = static_cast<uint16_t>(std::floor(t)); // niby nie powinno być dnia, ale...
-                if (Global.fMoveLight >= 0)
-                    Global.fMoveLight = t; // trzeba by deklinację Słońca przeliczyć
-                simulation::Time.data().wHour = static_cast<uint16_t>(std::floor(24 * t) - 24.0 * simulation::Time.data().wDay);
-                simulation::Time.data().wMinute = static_cast<uint16_t>(std::floor(60 * 24 * t) - 60.0 * (24.0 * simulation::Time.data().wDay + simulation::Time.data().wHour));
-                simulation::Time.data().wSecond = static_cast<uint16_t>(std::floor( 60 * 60 * 24 * t ) - 60.0 * ( 60.0 * ( 24.0 * simulation::Time.data().wDay + simulation::Time.data().wHour ) + simulation::Time.data().wMinute ));
+                // the live weather keeps the clock of the system (weather.live.locktime), as for the setdatetime command
+                WriteLog("Time: not set, the live weather keeps the clock of the system (weather.live.locktime)");
+            }
+            else if ((pRozkaz->iPar[0] & 1) && std::isfinite(pRozkaz->fPar[1])) // ustawienie czasu
+            {
+                // fPar[1]: the time of the day as a fraction of it. whole days, if given, are no date the clock
+                // could take (they used to go to the day of the month, which became 0), so the date stays as it is,
+                // and the day of the year (Global.fMoveLight) with it
+                auto const t = pRozkaz->fPar[1];
+                auto const second{static_cast<int>(std::floor((t - std::floor(t)) * 24.0 * 60.0 * 60.0))};
+                auto &time{simulation::Time.data()};
+                time.wHour = static_cast<uint16_t>(second / 3600);
+                time.wMinute = static_cast<uint16_t>(second / 60 % 60);
+                time.wSecond = static_cast<uint16_t>(second % 60);
             }
             if (pRozkaz->iPar[0] & 2)
             { // ustawienie flag zapauzowania
@@ -131,11 +161,7 @@ OnCommandGet(multiplayer::DaneRozkaz const *pRozkaz)
         case 6: // pobranie parametrów ruchu pojazdu
             if (Global.iMultiplayer) {
                 // Ra 2014-12: to ma działać również dla pojazdów bez obsady
-                CommLog(
-                    Now() + " "
-                  + std::to_string( pRozkaz->iComm ) + " "
-                  + std::string{ pRozkaz->cString + 1, (unsigned)pRozkaz->cString[0] }
-                  + " rcvd" );
+                CommLog(std::format("{} {} {} rcvd", Now(), pRozkaz->iComm, std::string(pRozkaz->cString + 1, static_cast<unsigned>(pRozkaz->cString[0]))));
                 if (pRozkaz->cString[0]) {
                     // jeśli długość nazwy jest niezerowa szukamy pierwszego pojazdu o takiej nazwie i odsyłamy parametry ramką #7
                     auto const *vehicle = pRozkaz->cString[1] == '*' ? simulation::Train->Dynamic() : simulation::Vehicles.find(std::string{pRozkaz->cString + 1, (unsigned)pRozkaz->cString[0]});
@@ -150,28 +176,25 @@ OnCommandGet(multiplayer::DaneRozkaz const *pRozkaz)
             }
             break;
         case 8: // ponowne wysłanie informacji o zajętych odcinkach toru
-			CommLog(Now() + " " + std::to_string(pRozkaz->iComm) + " all busy track" + " rcvd");
+			CommLog(std::format("{} {} all busy track rcvd", Now(), pRozkaz->iComm));
             simulation::Paths.TrackBusyList();
             break;
         case 9: // ponowne wysłanie informacji o zajętych odcinkach izolowanych
-			CommLog(Now() + " " + std::to_string(pRozkaz->iComm) + " all busy isolated" + " rcvd");
+			CommLog(std::format("{} {} all busy isolated rcvd", Now(), pRozkaz->iComm));
             simulation::Paths.IsolatedBusyList();
             break;
         case 10: // badanie zajętości jednego odcinka izolowanego
-			CommLog(Now() + " " + std::to_string(pRozkaz->iComm) + " " +
-                    std::string(pRozkaz->cString + 1, (unsigned)pRozkaz->cString[0]) + " rcvd");
+			CommLog(std::format("{} {} {} rcvd", Now(), pRozkaz->iComm, std::string(pRozkaz->cString + 1, static_cast<unsigned>(pRozkaz->cString[0]))));
             simulation::Paths.IsolatedBusy( std::string( pRozkaz->cString + 1, (unsigned)pRozkaz->cString[0] ) );
             break;
         case 11: // ustawienie parametrów ruchu pojazdu
             break;
 		case 12: // skrocona ramka parametrow pojazdow AI (wszystkich!!)
-			CommLog(Now() + " " + std::to_string(pRozkaz->iComm) + " obsadzone" + " rcvd");
+			CommLog(std::format("{} {} obsadzone rcvd", Now(), pRozkaz->iComm));
             WyslijObsadzone();
 			break;
 		case 13: // ramka uszkodzenia i innych stanow pojazdu, np. wylaczenie CA, wlaczenie recznego itd.
-			CommLog(Now() + " " + std::to_string(pRozkaz->iComm) + " " +
-                    std::string(pRozkaz->cString + 1, (unsigned)pRozkaz->cString[0]) +
-                    " rcvd");
+			CommLog(std::format("{} {} {} rcvd", Now(), pRozkaz->iComm, std::string(pRozkaz->cString + 1, static_cast<unsigned>(pRozkaz->cString[0]))));
             if( pRozkaz->cString[ 1 ] ) // jeśli długość nazwy jest niezerowa
             { // szukamy pierwszego pojazdu o takiej nazwie i odsyłamy parametry ramką #13
                 auto *lookup = pRozkaz->cString[2] == '*' ? simulation::Train->Dynamic() : // nazwa pojazdu użytkownika
@@ -202,11 +225,11 @@ WyslijEvent([[maybe_unused]] const std::string &e, [[maybe_unused]] const std::s
     DaneRozkaz r;
     r.iSygn = EU07_MESSAGEHEADER;
     r.iComm = 2; // 2 - event
-    size_t i = e.length(), j = d.length();
+    // the name of the event, then the one of the activator, each with its length before it and a zero after it
+    auto const i { put_string( r.cString + 1, sizeof( r.cString ) - 3, e ) }; // room left for the second length and zero
     r.cString[0] = char(i);
-    strcpy(r.cString + 1, e.c_str()); // zakończony zerem
+    auto const j { put_string( r.cString + 3 + i, sizeof( r.cString ) - 3 - i, d ) };
     r.cString[i + 2] = char(j); // licznik po zerze kończącym
-    strcpy(r.cString + 3 + i, d.c_str()); // zakończony zerem
     COPYDATASTRUCT cData;
     cData.dwData = EU07_MESSAGEHEADER; // sygnatura
     cData.cbData = (DWORD)(12 + i + j); // 8+dwa liczniki i dwa zera kończące
@@ -223,10 +246,9 @@ WyslijUszkodzenia([[maybe_unused]] const std::string &t, [[maybe_unused]] char f
     DaneRozkaz r;
     r.iSygn = EU07_MESSAGEHEADER;
 	r.iComm = 13; // numer komunikatu
-	size_t i = t.length();
 	r.cString[0] = char(fl);
+	auto const i { put_string( r.cString + 2, sizeof( r.cString ) - 2, t ) }; // z zerem kończącym
 	r.cString[1] = char(i);
-	strcpy(r.cString + 2, t.c_str()); // z zerem kończącym
 	COPYDATASTRUCT cData;
     cData.dwData = EU07_MESSAGEHEADER; // sygnatura
 	cData.cbData = (DWORD)(11 + i); // 8+licznik i zero kończące
@@ -243,9 +265,8 @@ WyslijString([[maybe_unused]] const std::string &t, [[maybe_unused]] int n)
     DaneRozkaz r;
     r.iSygn = EU07_MESSAGEHEADER;
     r.iComm = n; // numer komunikatu
-    size_t i = t.length();
+    auto const i { put_string( r.cString + 1, sizeof( r.cString ) - 1, t ) }; // z zerem kończącym
     r.cString[0] = char(i);
-    strcpy(r.cString + 1, t.c_str()); // z zerem kończącym
     COPYDATASTRUCT cData;
     cData.dwData = EU07_MESSAGEHEADER; // sygnatura
     cData.cbData = (DWORD)(10 + i); // 8+licznik i zero kończące
@@ -269,14 +290,13 @@ WyslijNamiary([[maybe_unused]] TDynamicObject const *Vehicle)
     r.iSygn = EU07_MESSAGEHEADER;
     r.iComm = 7; // 7 - dane pojazdu
 	int i = 32;
-	size_t j = Vehicle->asName.length();
     r.iPar[0] = i; // ilość danych liczbowych
     r.fPar[1] = Global.fTimeAngleDeg / 360.0; // aktualny czas (1.0=doba)
     r.fPar[2] = Vehicle->physics->Loc().X; // pozycja X
     r.fPar[3] = Vehicle->physics->Loc().Y; // pozycja Y
     r.fPar[4] = Vehicle->physics->Loc().Z; // pozycja Z
     r.fPar[5] = Vehicle->physics->V(); // prędkość ruchu X
-    r.fPar[6] = Vehicle->physics->nrot() * M_PI *
+    r.fPar[6] = Vehicle->physics->nrot() * std::numbers::pi *
                 Vehicle->physics->WheelDiameter(); // prędkość obrotowa kóŁ
     r.fPar[7] = 0; // prędkość ruchu Z
     r.fPar[8] = Vehicle->physics->AccS(); // przyspieszenie X
@@ -323,8 +343,9 @@ WyslijNamiary([[maybe_unused]] TDynamicObject const *Vehicle)
     r.iPar[30] = Vehicle->physics->WarningSignal(); // trabienie
     r.fPar[31] = Vehicle->physics->pantographCircuit.SupplyVoltage(); // napiecie WN
     i <<= 2; // ilość bajtów
-    r.cString[i] = char(j); // na końcu nazwa, żeby jakoś zidentyfikować
-    strcpy(r.cString + i + 1, Vehicle->asName.c_str()); // zakończony zerem
+    // na końcu nazwa, żeby jakoś zidentyfikować
+    auto const j { put_string( r.cString + i + 1, sizeof( r.cString ) - static_cast<std::size_t>( i ) - 1, Vehicle->asName ) }; // zakończony zerem
+    r.cString[i] = char(j);
     COPYDATASTRUCT cData;
     cData.dwData = EU07_MESSAGEHEADER; // sygnatura
     cData.cbData = (DWORD)(10 + i + j); // 8+licznik i zero kończące
@@ -349,13 +370,16 @@ WyslijObsadzone()
 	int i = 0;
     for( auto *vehicle : vehiclelist ) {
         if( vehicle->Mechanik ) {
-            strcpy( r.cString + 64 * i, vehicle->asName.c_str() );
+            // the names in fields of 16 bytes, between the floats of the record
+            put_field( r.cString + 64 * i, 16, vehicle->asName );
             r.fPar[ 16 * i + 4 ] = vehicle->GetPosition().x;
             r.fPar[ 16 * i + 5 ] = vehicle->GetPosition().y;
             r.fPar[ 16 * i + 6 ] = vehicle->GetPosition().z;
             r.iPar[ 16 * i + 7 ] = static_cast<int>( vehicle->Mechanik->action() );
-            strcpy( r.cString + 64 * i + 32, vehicle->GetTrack()->RemoteIsolatedName().c_str() );
-            strcpy( r.cString + 64 * i + 48, vehicle->Mechanik->TrainName().c_str() );
+            // a vehicle gone from the simulation is off the tracks once the region of its last track is let go of (world.regions)
+            auto *track { vehicle->GetTrack() };
+            put_field( r.cString + 64 * i + 32, 16, ( track != nullptr ? track->RemoteIsolatedName() : std::string {} ) );
+            put_field( r.cString + 64 * i + 48, 16, vehicle->Mechanik->TrainName() );
             i++;
             if( i > 30 ) break;
         }

@@ -1,6 +1,7 @@
 // Sieć trakcyjna: katalog typów sieci czytany z plików danych oraz geometria przęsła liczona solverem.
 // Kod niezależny od reszty symulatora (C++17, tylko biblioteka standardowa), żeby dało się go testować osobno.
 #pragma once
+#include <array>
 #include <functional>
 #include <map>
 #include <memory>
@@ -79,16 +80,20 @@ struct vec3 {
 
 // położenie przęsła w scenerii: końce przewodu jezdnego (osi sieci) i końce liny nośnej
 struct span_points {
-    vec3 contact_start, contact_end;
-    vec3 messenger_start, messenger_end;
+    vec3 contact_start;
+    vec3 contact_end;
+    vec3 messenger_start;
+    vec3 messenger_end;
     // druga (dolna) lina nośna kończy się gdzie indziej niż o odstęp lin pod pierwszą (uchwyt krańcowy w kotwieniu z dwiema liniami)
-    bool messenger2_start_set { false }, messenger2_end_set { false };
-    vec3 messenger2_start, messenger2_end;
+    bool messenger2_start_set { false };
+    bool messenger2_end_set { false };
+    vec3 messenger2_start;
+    vec3 messenger2_end;
     // rozstaw przewodów jezdnych w uchwytach na początku i końcu przęsła, inny niż w typie (ramiona 6207/6208: 0,10 m); przechodzi
     // w rozstaw typu do pierwszego wieszaka. 0 = jak w typie
-    double contact_spread[ 2 ] { 0.0, 0.0 };
+    std::array<double, 2> contact_spread { 0.0, 0.0 };
     // Ly przy podwieszeniu na początku i końcu przęsła (<0: z typu wg rozpiętości)
-    double y_length[ 2 ] { -1.0, -1.0 };
+    std::array<double, 2> y_length { -1.0, -1.0 };
 };
 
 // policzone przęsło
@@ -192,7 +197,10 @@ void build_solid( network_definition const &Definition, span_geometry const &Geo
 // przekrój przewodu Djp o średnicy Diameter, starty o Wear od spodu: krawędzie w płaszczyźnie (u w bok, v w górę) obchodzone przeciwnie
 // do ruchu wskazówek zegara; round - część koła (normalne promieniowe), inaczej płaska ściana
 struct profile_edge {
-    double u0, v0, u1, v1;
+    double u0;
+    double v0;
+    double u1;
+    double v1;
     bool round;
 };
 std::vector<profile_edge> contact_profile_edges( double Diameter, double Wear );

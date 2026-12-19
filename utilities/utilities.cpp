@@ -11,26 +11,18 @@ MaSzyna EU07 - SPKS
 Brakes.
 Copyright (C) 2007-2014 Maciej Cierniak
 */
-//#include "stdafx.h"
-//
-//#include <sys/types.h>
-//#include <sys/stat.h>
+#include <array>
 #include <charconv>
+#include <chrono>
 #include <mutex>
 #include <ranges>
 #include <format>
 #include <functional>
 #include <string_view>
 #include <unordered_set>
-//#ifndef WIN32
-//#include <unistd.h>
-//#endif
-//
-//#ifdef WIN32
-//#define stat _stat
-//#endif
 
 #include "utilities/utilities.h"
+#include "utilities/stringhash.h"
 #include "utilities/lazyrandom.h"
 #include "utilities/Globals.h"
 #include "utilities/parser.h"
@@ -399,7 +391,7 @@ std::string to_hex_str(int const Value, int const Width)
 	return std::format("0x{:0{}X}", static_cast<unsigned int>(Value), Width);
 };
 
-std::string const fractionlabels[] = {U8(" "), U8("¹"), U8("²"), U8("³"), U8("⁴"), U8("⁵"), U8("⁶"), U8("⁷"), U8("⁸"), U8("⁹")};
+std::array const fractionlabels{U8(" "), U8("¹"), U8("²"), U8("³"), U8("⁴"), U8("⁵"), U8("⁶"), U8("⁷"), U8("⁸"), U8("⁹")};
 
 std::string to_minutes_str(float const Minutes, bool const Leadingzero, int const Width)
 {
@@ -762,8 +754,8 @@ namespace {
 std::mutex lock;
 // read without the lock first: with the cache off (normal play) a file read or an existence check doesn't wait on it
 std::atomic<bool> active{false};
-std::unordered_map<std::string, std::shared_ptr<std::string const>> files;
-std::unordered_map<std::string, bool> existing;
+std::unordered_map<std::string, std::shared_ptr<std::string const>, string_hash, std::equal_to<>> files;
+std::unordered_map<std::string, bool, string_hash, std::equal_to<>> existing;
 } // namespace
 
 void enable(bool const Enable)
@@ -870,11 +862,11 @@ struct cased_folder
 	std::filesystem::file_time_type listed{};
 	// when the time of the change was last looked at
 	std::chrono::steady_clock::time_point checked{};
-	std::unordered_map<std::string, std::string> names;
+	std::unordered_map<std::string, std::string, string_hash, std::equal_to<>> names;
 };
 
 std::mutex cased_mutex;
-std::unordered_map<std::string, cased_folder> cased_folders;
+std::unordered_map<std::string, cased_folder, string_hash, std::equal_to<>> cased_folders;
 // a folder by the name it's given with (parts split by '/', a '/' at the end): as it's named on the disk, or missing in any case
 // since the time given
 struct cased_path
@@ -883,7 +875,7 @@ struct cased_path
 	bool missing{false};
 	std::chrono::steady_clock::time_point checked{};
 };
-std::unordered_map<std::string, cased_path> cased_paths;
+std::unordered_map<std::string, cased_path, string_hash, std::equal_to<>> cased_paths;
 // transparent hasher, so the names can be looked up with any string type without a temporary std::string
 struct cased_hash
 {
@@ -952,7 +944,7 @@ std::string cased_name(std::string const &Folder, std::string const &Name)
 
 // keeps the folder by the name it's given with as Name, or as missing since the time given when Name is empty, and puts Name into
 // Cased; false when it's missing
-bool keep_cased_path(std::string const &Folder, std::string const &Name, std::chrono::steady_clock::time_point const Now, std::string &Cased)
+bool keep_cased_path(std::string const &Folder, std::string_view const Name, std::chrono::steady_clock::time_point const Now, std::string &Cased)
 {
 	auto &path{cased_paths[Folder]};
 	path.name = Name;
@@ -983,8 +975,7 @@ bool cased_folder_path(std::string const &Folder, std::string &Cased)
 		if (now - found->second.checked < std::chrono::seconds{1})
 			return false;
 	}
-	std::error_code error;
-	if (std::filesystem::is_directory(Folder, error))
+	if (std::error_code error; std::filesystem::is_directory(Folder, error))
 	{
 		// named as it is on the disk
 		return keep_cased_path(Folder, Folder, now, Cased);
@@ -1032,7 +1023,7 @@ std::string file_cased(std::filesystem::path const &Filename, [[maybe_unused]] b
 #else
 	// the folder, then the file in it: the folders can be named in another case as well as the file
 	auto text{Filename.string()};
-	std::replace(text.begin(), text.end(), '\\', '/');
+	std::ranges::replace(text, '\\', '/');
 	std::string folder{(false == text.empty()) && (text.front() == '/') ? "/" : ""};
 	std::string file;
 	for (std::size_t start{0}; start < text.size();)
@@ -1120,6 +1111,25 @@ std::string FileOnDiskToWrite(std::string const &Filename)
 #endif
 }
 
+std::string FileOnDiskQuiet(std::string const &Filename)
+{
+#ifdef __APPLE__
+	auto cased{file_cased(std::filesystem::path{utf8Path(Filename)}, false)};
+#else
+	auto cased{file_cased(Filename, false)};
+#endif
+	return cased.empty() ? Filename : cased;
+}
+
+std::string FileOnDiskToWriteQuiet(std::string const &Filename)
+{
+#ifdef __APPLE__
+	return on_disk_to_write(utf8Path(Filename), false);
+#else
+	return on_disk_to_write(Filename, false);
+#endif
+}
+
 std::size_t FilesInAnotherCase()
 {
 #ifdef _WIN32
@@ -1204,17 +1214,26 @@ std::tm utc_tm(std::time_t Time)
 	return tm;
 }
 
+std::int64_t clock_offset(std::tm const &Local, std::tm const &Utc)
+{
+	auto const seconds = [](std::tm const &Time) {
+		using namespace std::chrono;
+		auto const date{year{Time.tm_year + 1900} / month{static_cast<unsigned>(Time.tm_mon + 1)} / day{static_cast<unsigned>(Time.tm_mday)}};
+		return std::int64_t{sys_days{date}.time_since_epoch().count()} * 86400 + Time.tm_hour * 3600 + Time.tm_min * 60 + Time.tm_sec;
+	};
+	return seconds(Local) - seconds(Utc);
+}
+
 // potentially erases file extension from provided file name. returns: true if extension was removed, false otherwise
 bool erase_extension(std::string &Filename)
 {
 
 	auto const extensionpos{Filename.rfind('.')};
 	auto const folderend{Filename.find_last_of("/\\")};
-	auto const namestart{folderend == std::string::npos ? 0 : folderend + 1};
 
 	// no dot, a dot in the name of a folder (ep07.v2/skin), a dot the name starts with (.hidden) and the dots of the
 	// folder above (..) aren't an extension
-	if (extensionpos == std::string::npos || extensionpos <= namestart || extensionpos == Filename.rfind("..") + 1)
+	if (auto const namestart{folderend == std::string::npos ? 0 : folderend + 1}; extensionpos == std::string::npos || extensionpos <= namestart || extensionpos == Filename.rfind("..") + 1)
 	{
 		return false;
 	}

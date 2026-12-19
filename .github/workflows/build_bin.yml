@@ -4,6 +4,8 @@ on:
   push:
     branches:
       - "**"
+      # the temporary branches of the merge queue: the merge_group run below builds them
+      - "!gh-readonly-queue/**"
 
   pull_request:
     types:
@@ -11,7 +13,18 @@ on:
       - reopened
       - synchronize
 
+  # The merge queue of staging: each queued group is built before it lands, and the `Build binaries` job below is the
+  # check its ruleset requires. Only staging has a queue; a group for master would need the variants of master below.
+  merge_group:
+    types: [checks_requested]
+    branches: [staging]
+
   workflow_dispatch:
+    inputs:
+      openvr:
+        description: Build Windows binaries with SteamVR support
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -35,10 +48,12 @@ jobs:
   # merge, with both variants. A pull request from a fork has no push run here and builds as before. A push that changes only
   # documentation or the data of the scenario tests (which the binaries don't contain) builds nothing either: the
   # download of the branch stays at its last build, of the same binaries. Pushes to staging and master and manual runs
-  # always build. The checks are job-level conditions, not `paths-ignore` or `branches-ignore` on the trigger: a skipped
-  # job counts as passed, a workflow that doesn't start would leave a required check pending for ever (none is
-  # required today; a skipped matrix job shows under its unexpanded name, `${{ matrix.variant.name }}`). Anything
-  # this job can't decide builds.
+  # always build. A merge group of the queue is compared with staging, as a new branch is, so the comparison covers the
+  # pull requests queued ahead of it too (`merge_group.base_sha` can be the group ahead). The checks are job-level
+  # conditions, not `paths-ignore` or `branches-ignore` on the trigger: a skipped job counts as passed, a workflow that
+  # doesn't start would leave a required check pending for ever (a skipped matrix job shows under its unexpanded name,
+  # `${{ matrix.variant.name }}`, so the required check is the `Build binaries` job at the end). Anything this job can't
+  # decide builds.
   #
   # The variant without AVX2 (CPUs older than Haswell, 2013) is the same sources with one compiler switch: it is built
   # for master only (pushes to master, pull requests into master, so every staging into master) and by a manual run.
@@ -100,11 +115,12 @@ jobs:
               fi
               files="$(gh api --paginate "repos/$REPO/pulls/$PR_NUMBER/files" --jq '.[] | .filename, (.previous_filename // empty)')" \
                 || build "The files of the pull request are not available, building." ;;
-            push)
+            push|merge_group)
               case "$REF" in
                 refs/heads/staging|refs/heads/master) build "A push to staging or master, building." ;;
               esac
-              # a new branch (before = zeros) against staging, then master; a later push against the commit before it
+              # a new branch (before = zeros) or a merge group against staging, then master; a later push against the commit
+              # before it
               if [ -n "$BEFORE" ] && [ "$BEFORE" != 0000000000000000000000000000000000000000 ]; then
                 bases="$BEFORE"
               else
@@ -147,7 +163,7 @@ jobs:
     if: needs.changes.outputs.build == 'true'
     runs-on: windows-2022
     concurrency:
-      group: ${{ github.workflow }}-windows-${{ matrix.variant.suffix }}-${{ github.event_name }}-${{ github.ref == 'refs/heads/master' && github.sha || github.ref }}
+      group: ${{ github.workflow }}-windows-${{ matrix.variant.suffix }}-${{ inputs.openvr && 'openvr' || 'standard' }}-${{ github.event_name }}-${{ github.ref == 'refs/heads/master' && github.sha || github.ref }}
       cancel-in-progress: true
 
     strategy:
@@ -235,10 +251,15 @@ jobs:
           Write-Host "Python root: $pythonRoot"
           Write-Host "Extra CMake flags: ${{ matrix.variant.cmake_flags }}"
 
+          $vrFlags = @()
+          if ('${{ inputs.openvr }}' -eq 'true') {
+            $vrFlags = @('-DWITH_OPENVR=ON')
+          }
           cmake -S . -B build `
             -G "Visual Studio 17 2022" `
             -A x64 `
             "-DPython3_ROOT_DIR=$pythonRoot" `
+            @vrFlags `
             ${{ matrix.variant.cmake_flags }}
 
       - name: Build
@@ -635,7 +656,7 @@ jobs:
       - name: Upload Windows build
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: maszyna-windows-x64-${{ matrix.variant.suffix }}-${{ env.CONFIG_WIN }}
+          name: maszyna-windows-x64-${{ matrix.variant.suffix }}-${{ env.CONFIG_WIN }}${{ inputs.openvr && '-openvr' || '' }}
           path: |
             build/bin/${{ env.CONFIG_WIN }}/
           if-no-files-found: error
@@ -644,7 +665,7 @@ jobs:
       - name: Upload Windows debug symbols
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: maszyna-windows-x64-symbols-${{ matrix.variant.suffix }}-${{ env.CONFIG_WIN }}
+          name: maszyna-windows-x64-symbols-${{ matrix.variant.suffix }}-${{ env.CONFIG_WIN }}${{ inputs.openvr && '-openvr' || '' }}
           path: |
             build/pdb/${{ env.CONFIG_WIN }}/*.pdb
             build/bin/${{ env.CONFIG_WIN }}/*.map
@@ -777,7 +798,7 @@ jobs:
 
       # to the symbol server (eu07.ingest/1) when the repository has one set up; without it the artifact above is the store
       - name: Send the symbols to the symbol server
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && github.event_name != 'merge_group'
         env:
           EU07_SYMBOL_SERVER: ${{ vars.EU07_SYMBOL_SERVER }}
           EU07_SYMBOL_TOKEN: ${{ secrets.EU07_SYMBOL_TOKEN }}
@@ -1137,6 +1158,33 @@ jobs:
 
 
   # ============================================================
+  # The required check
+  # ============================================================
+
+  # The one check the ruleset of staging requires, on pull requests and in the merge queue. It always runs, so it is
+  # reported under this name whatever the jobs above did: skipped builds (nothing to build) pass, a failed or cancelled
+  # build, its unit tests or the walk of the crash self-test fail it. A job that merely `needs` the builds would be
+  # skipped when one fails, and a skipped check counts as passed. macOS is left out, as in the publish job. The pull
+  # request run of a branch of this repository builds nothing (its push run builds the commit), so it reports under
+  # another name, and only the push run gives the required check.
+  result:
+    name: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref != 'master' && 'Build binaries (built by the push run)' || 'Build binaries' }}
+    needs: [changes, windows, symbols, linux]
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Fail when a build failed or was cancelled
+        if: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS"
+          exit 1
+
+
+  # ============================================================
   # Public download: release assets need no GitHub account
   # ============================================================
 
@@ -1144,7 +1192,7 @@ jobs:
     name: Publish public download
     needs: [changes, windows, linux, macos]
     # a failed or skipped macos job leaves out only the macOS download
-    if: ${{ !cancelled() && github.event_name != 'pull_request' && needs.windows.result == 'success' && needs.linux.result == 'success' }}
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && github.event_name != 'merge_group' && !inputs.openvr && needs.windows.result == 'success' && needs.linux.result == 'success' }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write

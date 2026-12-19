@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/regionrelease.h"
 
 #include "simulation/simulation.h"
+#include "simulation/logicregions.h"
 #include "audio/sound.h"
 #include "model/AnimModel.h"
 #include "model/Model3d.h"
@@ -22,6 +23,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/EvLaunch.h"
 #include "world/Event.h"
 #include "world/MemCell.h"
+#include "world/RoadPoint.h"
 #include "world/SleeperWorker.h"
 #include "world/Track.h"
 #include "world/Traction.h"
@@ -161,17 +163,54 @@ struct object_sets {
 std::string refusal_of_vehicles(object_sets const &Sets)
 {
 	auto const track = [&Sets](TTrack const *Track) { return Sets.tracks.contains(Track); };
-	auto const event = [&Sets](basic_event const *Event) { return Sets.events.contains(Event); };
-	for (auto *vehicle : Vehicles.sequence())
+	auto const eventListed = [&Sets](basic_event const *Event) { return Sets.events.contains(Event); };
+	for (auto const *vehicle : Vehicles.sequence())
 	{
-		if (vehicle == nullptr)
+		// one gone for good is let go of the tracks as the region goes (detach_gone()). a car of a road spawn point
+		// taken off the road isn't: it's put on the road again, and its axles count themselves out of the tracks they were on
+		if (vehicle == nullptr || left_for_good(*vehicle))
 			continue;
 		// either axle, and the track it's listed on, which may be another one than that of its leading axle
 		if (track(vehicle->MyTrack) || track(vehicle->Axle0.GetTrack()) || track(vehicle->Axle1.GetTrack()))
 			return std::format("the vehicle \"{}\" is on its track", vehicle->name());
-		if (vehicle->Mechanik != nullptr && vehicle->Mechanik->holds(track, event))
+		if (vehicle->Mechanik != nullptr && vehicle->Mechanik->holds(track, eventListed))
 			return std::format("the driver of \"{}\" keeps its track or signal from the scan", vehicle->name());
 	}
+	return {};
+}
+
+// the vehicles gone for good refusal_of_vehicles() lets be: kept on the list of the vehicles, their axles are on the tracks they were
+// last on and their drivers know the route they scanned last. they don't drive again, but one put on a track by hand (consistteleport)
+// has its axles count themselves out of the tracks they're on (TTrackFollower::SetCurrentTrack()), and the multiplayer list of the
+// trains reads the section of the track of each driver (multiplayer::WyslijObsadzone()), so they're taken off the tracks which go,
+// both axles
+void detach_gone(object_sets const &Sets)
+{
+	auto const track = [&Sets](TTrack const *Track) { return Sets.tracks.contains(Track); };
+	auto const regionEvent = [&Sets](basic_event const *Event) { return Sets.events.contains(Event); };
+	for (auto *vehicle : Vehicles.sequence())
+	{
+		if (vehicle == nullptr || false == left_for_good(*vehicle))
+			continue;
+		if (track(vehicle->Axle0.GetTrack()) || track(vehicle->Axle1.GetTrack()))
+		{
+			vehicle->Axle0.Detach();
+			vehicle->Axle1.Detach();
+		}
+		if (vehicle->Mechanik != nullptr && vehicle->Mechanik->holds(track, regionEvent))
+			vehicle->Mechanik->forget_route();
+	}
+}
+
+// what a launcher outside the region does to the objects in it: tests its memory cell or launches its event
+std::string refusal_of_outside_launcher(object_sets const &Sets, TEventLauncher const &Launcher)
+{
+	if (Launcher.MemCell != nullptr && Sets.cells.contains(Launcher.MemCell))
+		return std::format("the event launcher \"{}\" outside it tests its memory cell", Launcher.name());
+	// a launcher of the whole package keeps the launches of the first event while it's deferred
+	auto const global{Launcher.IsGlobal() || Launcher.IsRadioActivated()};
+	if ((false == global && Sets.events.contains(Launcher.Event1)) || Sets.events.contains(Launcher.Event2))
+		return std::format("the event launcher \"{}\" outside it launches its event", Launcher.name());
 	return {};
 }
 
@@ -182,25 +221,56 @@ std::string refusal_of_events(object_sets const &Sets)
 		if (Sets.events.contains(queued) || Sets.refers(*queued))
 			return std::format("the event \"{}\" in the queue is of it or acts on it", queued->m_name);
 	}
-	for (auto const *event : Events.sequence())
+	for (auto const *outsideEvent : Events.sequence())
 	{
-		if (event == nullptr || Sets.events.contains(event))
+		if (outsideEvent == nullptr || Sets.events.contains(outsideEvent))
 			continue;
-		if (Sets.refers(*event))
-			return std::format("the event \"{}\" outside it acts on it", event->m_name);
-		if (event->m_sibling != nullptr && Sets.events.contains(event->m_sibling))
-			return std::format("the event \"{}\" outside it has its events of the same name appended", event->m_name);
+		if (Sets.refers(*outsideEvent))
+			return std::format("the event \"{}\" outside it acts on it", outsideEvent->m_name);
+		if (outsideEvent->m_sibling != nullptr && Sets.events.contains(outsideEvent->m_sibling))
+			return std::format("the event \"{}\" outside it has its events of the same name appended", outsideEvent->m_name);
 	}
 	for (auto const *launcher : Events.launchers())
 	{
 		if (launcher == nullptr || Sets.launchers.contains(launcher))
 			continue;
-		if (launcher->MemCell != nullptr && Sets.cells.contains(launcher->MemCell))
-			return std::format("the event launcher \"{}\" outside it tests its memory cell", launcher->name());
-		// a launcher of the whole package keeps the launches of the first event while it's deferred
-		auto const global{launcher->IsGlobal() || launcher->IsRadioActivated()};
-		if ((false == global && Sets.events.contains(launcher->Event1)) || Sets.events.contains(launcher->Event2))
-			return std::format("the event launcher \"{}\" outside it launches its event", launcher->name());
+		if (auto refusal{refusal_of_outside_launcher(Sets, *launcher)}; false == refusal.empty())
+			return refusal;
+	}
+	return {};
+}
+
+// what a track outside the region does to the objects in it: sets off its events, crosses its tracks, or moves with its track or model
+std::string refusal_of_outside_track(object_sets const &Sets, TTrack const *Track)
+{
+	for (auto const *events : {&Track->m_events0, &Track->m_events1, &Track->m_events2, &Track->m_events0all, &Track->m_events1all, &Track->m_events2all})
+	{
+		if (std::ranges::any_of(*events, [&Sets](auto const &Item) { return Sets.events.contains(Item.second); }))
+			return std::format("the track \"{}\" outside it sets off its events", Track->name());
+	}
+	if (std::ranges::any_of(Track->m_crossings, [&Sets](TTrack const *Other) { return Sets.tracks.contains(Other); }))
+		return std::format("the track \"{}\" outside it crosses its tracks", Track->name());
+	if (auto const *extension{Track->SwitchExtension.get()}; extension != nullptr)
+	{
+		if (Sets.events.contains(extension->evPlus) || Sets.events.contains(extension->evMinus))
+			return std::format("the switch \"{}\" outside it sets off its events", Track->name());
+		if (Sets.tracks.contains(extension->pNextAnim) || (Track->eType == tt_Table && Sets.models.contains(extension->pModel)))
+			return std::format("the track \"{}\" outside it moves with its track or model", Track->name());
+	}
+	return {};
+}
+
+// what a track in the region has on it: a vehicle, a movement, an isolated section it shares with the tracks outside
+std::string refusal_of_inside_track(TTrack *Track, std::unordered_set<TIsolated const *> const &Sharedsections)
+{
+	if (false == Track->Dynamics.empty())
+		return std::format("a vehicle stands on its track \"{}\"", Track->name());
+	if (Track->InMovement() || (Track->SwitchExtension != nullptr && Track->SwitchExtension->pNextAnim != nullptr))
+		return std::format("its track \"{}\" is moving", Track->name());
+	for (auto const *isolated : Track->Isolated)
+	{
+		if (Sharedsections.contains(isolated))
+			return std::format("its isolated section \"{}\" reaches tracks outside it", isolated->asName);
 	}
 	return {};
 }
@@ -212,33 +282,14 @@ std::string refusal_of_tracks(object_sets const &Sets, region_objects const &Obj
 	{
 		if (track == nullptr || Sets.tracks.contains(track))
 			continue;
-		for (auto const *events : {&track->m_events0, &track->m_events1, &track->m_events2, &track->m_events0all, &track->m_events1all, &track->m_events2all})
-		{
-			if (std::ranges::any_of(*events, [&Sets](auto const &Item) { return Sets.events.contains(Item.second); }))
-				return std::format("the track \"{}\" outside it sets off its events", track->name());
-		}
-		if (std::ranges::any_of(track->m_crossings, [&Sets](TTrack const *Other) { return Sets.tracks.contains(Other); }))
-			return std::format("the track \"{}\" outside it crosses its tracks", track->name());
-		if (auto const *extension{track->SwitchExtension.get()}; extension != nullptr)
-		{
-			if (Sets.events.contains(extension->evPlus) || Sets.events.contains(extension->evMinus))
-				return std::format("the switch \"{}\" outside it sets off its events", track->name());
-			if (Sets.tracks.contains(extension->pNextAnim) || (track->eType == tt_Table && Sets.models.contains(extension->pModel)))
-				return std::format("the track \"{}\" outside it moves with its track or model", track->name());
-		}
+		if (auto refusal{refusal_of_outside_track(Sets, track)}; false == refusal.empty())
+			return refusal;
 		sharedsections.insert(track->Isolated.begin(), track->Isolated.end());
 	}
 	for (auto *track : Objects.tracks)
 	{
-		if (false == track->Dynamics.empty())
-			return std::format("a vehicle stands on its track \"{}\"", track->name());
-		if (track->InMovement() || (track->SwitchExtension != nullptr && track->SwitchExtension->pNextAnim != nullptr))
-			return std::format("its track \"{}\" is moving", track->name());
-		for (auto const *isolated : track->Isolated)
-		{
-			if (sharedsections.contains(isolated))
-				return std::format("its isolated section \"{}\" reaches tracks outside it", isolated->asName);
-		}
+		if (auto refusal{refusal_of_inside_track(track, sharedsections)}; false == refusal.empty())
+			return refusal;
 	}
 	for (auto const *traction : Traction.sequence())
 	{
@@ -263,11 +314,11 @@ void release_events(region_objects const &Objects, std::uint64_t const LogicRegi
 {
 	std::unordered_set<basic_event const *> const taken{Objects.events.begin(), Objects.events.end()};
 	std::vector<std::string> names;
-	for (auto *event : Events.take_out([&taken](basic_event const *Event) { return taken.contains(Event); }))
+	for (auto *takenEvent : Events.take_out([&taken](basic_event const *Event) { return taken.contains(Event); }))
 	{
-		names.push_back(event->m_name);
-		scene::Groups.remove(event);
-		delete event;
+		names.push_back(takenEvent->m_name);
+		scene::Groups.remove(takenEvent);
+		delete takenEvent;
 	}
 	Events.defer_region(names, LogicRegion);
 	std::unordered_set<TEventLauncher const *> const launchers{Objects.launchers.begin(), Objects.launchers.end()};
@@ -332,7 +383,7 @@ void release_nodes(region_objects const &Objects)
 
 std::string refusal_of_models(region_objects const &Objects)
 {
-	for (auto *model : Objects.models)
+	for (auto const *model : Objects.models)
 	{
 		// the sources of smoke keep the address of their model
 		if (model->Model() != nullptr && false == model->Model()->smoke_sources().empty())
@@ -417,7 +468,7 @@ region_state keep(region_objects const &Objects)
 	for (auto const *traction : Objects.traction)
 		state.traction.push_back(traction->visible());
 	for (auto const *cell : Objects.cells)
-		state.cells.push_back({cell->Text(), cell->Value1(), cell->Value2(), false == cell->StopCommand(), cell->visible()});
+		state.cells.emplace_back( cell->Text(), cell->Value1(), cell->Value2(), false == cell->StopCommand(), cell->visible() );
 	for (auto *model : Objects.models)
 		keep_model(model, state.models.emplace_back());
 	for (auto const *launcher : Objects.launchers)
@@ -459,16 +510,17 @@ void settle(region_objects const &Objects, region_births const &Births)
 std::vector<TIsolated *> release(region_objects const &Objects, std::uint64_t const LogicRegion)
 {
 	object_sets const sets{Objects};
+	detach_gone(sets);
 	// the isolated sections stay, with their axles: those whose events or memory cell go are bound again as the region loads
 	std::vector<TIsolated *> unbound;
 	for (auto *isolated{TIsolated::Root()}; isolated != nullptr; isolated = isolated->Next())
 	{
 		auto changed{false};
-		for (auto **event : {&isolated->evBusy, &isolated->evFree, &isolated->evInc, &isolated->evDec})
+		for (auto **eventSlot : {&isolated->evBusy, &isolated->evFree, &isolated->evInc, &isolated->evDec})
 		{
-			if (*event != nullptr && sets.events.contains(*event))
+			if (*eventSlot != nullptr && sets.events.contains(*eventSlot))
 			{
-				*event = nullptr;
+				*eventSlot = nullptr;
 				changed = true;
 			}
 		}
@@ -480,6 +532,8 @@ std::vector<TIsolated *> release(region_objects const &Objects, std::uint64_t co
 		if (changed)
 			unbound.push_back(isolated);
 	}
+	// the road points stay too: those tied to its rails or its memory cells tie themselves anew to what is left, and again as it loads
+	Roadpoints.let_go(sets.tracks, sets.cells);
 	// the thread laying out the sleepers reads the links of the tracks with no lock
 	track_sleepers::settle_background();
 	release_events(Objects, LogicRegion);
@@ -489,15 +543,15 @@ std::vector<TIsolated *> release(region_objects const &Objects, std::uint64_t co
 	return unbound;
 }
 
-bool restore(region_state const &State, region_objects const &Objects)
+bool restore(region_state const &savedState, region_objects const &Objects)
 {
-	if (State.tracks.size() != Objects.tracks.size() || State.traction.size() != Objects.traction.size() || State.cells.size() != Objects.cells.size()
-	    || State.models.size() != Objects.models.size() || State.launchers.size() != Objects.launchers.size())
+	if (savedState.tracks.size() != Objects.tracks.size() || savedState.traction.size() != Objects.traction.size() || savedState.cells.size() != Objects.cells.size()
+	    || savedState.models.size() != Objects.models.size() || savedState.launchers.size() != Objects.launchers.size())
 		return false;
 	for (std::size_t index = 0; index < Objects.tracks.size(); ++index)
 	{
 		auto *track{Objects.tracks[index]};
-		auto const &kept{State.tracks[index]};
+		auto const &kept{savedState.tracks[index]};
 		if (kept.switchstate >= 0 && track->eType == tt_Switch && kept.switchstate != track->GetSwitchState())
 			track->Switch(kept.switchstate);
 		track->velocity_limit(kept.velocity);
@@ -511,20 +565,20 @@ bool restore(region_state const &State, region_objects const &Objects)
 		track->visible(kept.visible);
 	}
 	for (std::size_t index = 0; index < Objects.traction.size(); ++index)
-		Objects.traction[index]->visible(State.traction[index]);
+		Objects.traction[index]->visible(savedState.traction[index]);
 	for (std::size_t index = 0; index < Objects.cells.size(); ++index)
 	{
 		auto *cell{Objects.cells[index]};
-		auto const &kept{State.cells[index]};
+		auto const &kept{savedState.cells[index]};
 		cell->UpdateValues(kept.text, kept.value1, kept.value2, basic_event::flags::text | basic_event::flags::value1 | basic_event::flags::value2);
 		if (kept.sent)
 			cell->StopCommandSent();
 		cell->visible(kept.visible);
 	}
 	for (std::size_t index = 0; index < Objects.models.size(); ++index)
-		restore_model(State.models[index], Objects.models[index]);
+		restore_model(savedState.models[index], Objects.models[index]);
 	for (std::size_t index = 0; index < Objects.launchers.size(); ++index)
-		Objects.launchers[index]->timer(State.launchers[index]);
+		Objects.launchers[index]->timer(savedState.launchers[index]);
 	return true;
 }
 

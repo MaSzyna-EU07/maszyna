@@ -203,7 +203,7 @@ inline int sign_skins( sign_kind const &Kind ) {
 
 // rozbiórka: nazwy stanów w pliku (0..3) i odczyt; -1 - nie ma takiej nazwy
 char const *dismantled_name( int State );
-int dismantled_of( std::string const &Name );
+int dismantled_of( std::string_view Name );
 // rozbiórka kotwienia (wpis "dismantled" kotwienia, 0..4): intact, cut, looted, gone, construction; -1 - nie ma takiej nazwy
 std::string anchor_wreck_name( int State );
 int anchor_wreck_of( std::string const &Name );
@@ -447,8 +447,10 @@ struct earthing {
     std::string name;
     double      range_max { 1000.0 };
     double      range_min { 0.0 };
-    std::string from, to;                   // sekcja: pierwszy i ostatni słup (puste - lista "poles")
-    std::string start, end;                 // rodzaje końców: anchor, plain, split albo puste
+    std::string from;                       // sekcja: pierwszy i ostatni słup (puste - lista "poles")
+    std::string to;
+    std::string start;                      // rodzaje końców: anchor, plain, split albo puste
+    std::string end;
     std::string line;                       // przewód (wpis earthing_line, "line <nazwa>"); pusty - pierwszy (AFL120 uszynienia)
     bool section() const { return false == from.empty() && false == to.empty(); }
     std::vector<std::string> poles;
@@ -458,13 +460,13 @@ struct earthing {
     // (traction_materials.txt); -1 - bez wpisu, dotychczasowy kolor zmatowiałego AFL
     int wires { -1 };
     // ustawienia uchwytu na słupie (podwieszeniu) o tej nazwie; domyślne, gdy nie ma wpisu
-    earthing_holder holder( std::string const &Pole ) const {
+    earthing_holder holder( std::string_view const Pole ) const {
         for( auto const &item : holders ) { if( item.pole == Pole ) { return item; } }
         earthing_holder plain; plain.pole = Pole; return plain;
     }
     // zapisuje ustawienia słupa (domyślne usuwają wpis)
     void set_holder( earthing_holder const &Holder ) {
-        holders.erase( std::remove_if( holders.begin(), holders.end(), [ & ]( earthing_holder const &H ) { return H.pole == Holder.pole; } ), holders.end() );
+        std::erase_if( holders, [ &Holder ]( earthing_holder const &H ) { return H.pole == Holder.pole; } );
         if( false == Holder.plain() ) { holders.push_back( Holder ); }
     }
 };
@@ -481,8 +483,10 @@ struct disconnector {
     double range_min { 0.0 };
     std::string number;                     // numer z planu sekcjonowania (np. 19, 101, 10 - zasilaczowy); pusty - bez numeru
     int state { 0 };                        // 0 - zamknięty, 1 - otwarty, 2 - uszyniony
-    std::string from_chain, from_point;
-    std::string to_chain, to_point;         // "to cable -": kabel zasilacza (karty 0655/0656, stara 0617) - linka w dół słupa
+    std::string from_chain;
+    std::string from_point;
+    std::string to_chain;
+    std::string to_point;                   // "to cable -": kabel zasilacza (karty 0655/0656, stara 0617) - linka w dół słupa
     // zespół odłącznika na słupie (karty 83-0661...0677, użytkownik 2026-11-22: na razie zaślepki zamiast modeli): karta, słup (podwieszenie,
     // na którego słupie stoi; puste - from_point), wysokość zacisków nad główką szyny (ujemna - nad szczytem słupa). Bez karty - jak dotąd
     // sam znak w edytorze. Połączenia linek wg kart 0641 (między sekcjami), 0643/0644 (po bramce), 0655 (kabel)
@@ -532,7 +536,8 @@ struct substation {
 double constexpr kSubstationTrip { 3000.0 };
 double constexpr kCabinTrip { 2400.0 };
 inline double outlet_trip( substation const &Station, substation_outlet const &Outlet ) {
-    return Outlet.trip > 0.0 ? Outlet.trip : ( Station.cabin ? kCabinTrip : kSubstationTrip );
+    if( Outlet.trip > 0.0 ) { return Outlet.trip; }
+    return Station.cabin ? kCabinTrip : kSubstationTrip;
 }
 
 struct suspension_file {

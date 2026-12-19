@@ -74,6 +74,8 @@ class DieselElectricMainCircuit
 		bool governor{false}; // DieselTorqueModel=Yes
 		int poweredAxles{0};
 		int positions{0}; // of the master controller, MainCtrlPosNo
+		// the steps of the fill of a governor with a droop (GovernorDroop, DieselFillSteps:); 0, it has none
+		std::size_t fillSteps{0};
 		int wheelsets{0}; // all of them, powered or not
 	};
 	// the whole definition read: what the circuit misses of it is logged, and the circuit left undefined
@@ -91,6 +93,8 @@ class DieselElectricMainCircuit
 		DieselGovernor const *governor{nullptr}; // the engine's governor and its curves
 		// the revolutions of the engine on each position of the controller, from 0 to the last [rpm] (WWList)
 		std::span<double const> positionRevolutions;
+		// the revolutions the train heating raises the engine to while it is allowed, its HeatingRPM [rpm]; 0, it doesn't
+		double heatingRevolutions{0.0};
 		std::array<double, maxMotors> motorOmega{}; // of each motor [rad/s], in the direction the motors drive in
 		int poweredAxles{0}; // those the disconnector leaves the motors of
 		// what the protections of the vehicle see
@@ -136,6 +140,13 @@ class DieselElectricMainCircuit
 	virtual bool IsEngineHeldIdling() const = 0;
 	// an overcurrent relay of the circuit tripped, which shows as the fuse
 	virtual bool IsOvercurrentTripped() const = 0;
+	// the first position of the controller which closes the line contactors
+	virtual int ContactorsPosition() const { return 1; }
+	// the position of the controller a governor with steps of the fill goes by on the position given: lower while the
+	// circuit holds the engine back
+	virtual int EnginePosition(int const position) const { return position; }
+	// the stop of the engine's rack the circuit sets, of the full fill
+	virtual double RackLimit() const { return 1.0; }
 
 	// what some of the models do otherwise than the rest
 

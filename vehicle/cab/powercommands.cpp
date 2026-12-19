@@ -35,7 +35,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/Driver.h"
 #include "vehicle/DynObj.h"
 #include "world/mtable.h"
-#include "Console.h"
+#include "Console/Console.h"
 #include "application/application.h"
 #include "rendering/renderer.h"
 #include "physics/vehicle.h"
@@ -264,7 +264,9 @@ namespace
 // which of the switches of the other vehicles in multiple a command works: 0 the second vehicle's, 1 the third one's
 std::size_t remote_linebreaker_index(user_command const Command)
 {
-	using user_command::linebreakertogglec, user_command::linebreakeropenc, user_command::linebreakerclosec;
+	using user_command::linebreakertogglec;
+	using user_command::linebreakeropenc;
+	using user_command::linebreakerclosec;
 	return (Command == linebreakertogglec || Command == linebreakeropenc || Command == linebreakerclosec) ? 1 : 0;
 }
 

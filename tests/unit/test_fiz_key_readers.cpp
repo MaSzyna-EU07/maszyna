@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <compare>
 #include <map>
 #include <regex>
 #include <set>
@@ -24,9 +25,7 @@ namespace {
 struct reader {
 	std::string function;
 	std::string key;
-	bool operator<(reader const &Other) const {
-		return std::tie(function, key) < std::tie(Other.function, Other.key);
-	}
+	auto operator<=>(reader const &Other) const = default;
 };
 
 // the keys read twice on purpose: MaxVoltage of a power source, read for each of its two kinds
@@ -60,12 +59,12 @@ TEST_CASE("fiz: a key of a section is read in one place") {
 	// the loader is found and read: it has hundreds of keys
 	REQUIRE(readers.size() > 400);
 	for (auto const &[which, lines] : readers) {
-		if (lines.size() < 2 || allowed.count(which) > 0) {
+		if (lines.size() < 2 || allowed.contains(which)) {
 			continue;
 		}
 		std::string where;
 		for (auto const line : lines) {
-			where += (where.empty() ? "" : ", ") + std::to_string(line);
+			where += std::format("{}{}", where.empty() ? "" : ", ", line);
 		}
 		FAIL_CHECK(std::format("{} is read {} times in {} (fizsections.cpp, lines {}): give it one reader, or the second part its own key", which.key, lines.size(), which.function, where));
 	}

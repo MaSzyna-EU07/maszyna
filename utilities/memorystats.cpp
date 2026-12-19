@@ -8,6 +8,7 @@ http://mozilla.org/MPL/2.0/.
 */
 
 #include "stdafx.h"
+#include "utilities/stringhash.h"
 #include "utilities/memorystats.h"
 
 #include <atomic>
@@ -519,7 +520,7 @@ large_blocks query_large_blocks()
 	};
 	auto const place = [](frame_name const &Frame) { return Frame.line.empty() ? Frame.function : Frame.function + " (" + Frame.line + ")"; };
 
-	std::unordered_map<std::string, std::size_t> sites;
+	std::unordered_map<std::string, std::size_t, string_hash, std::equal_to<>> sites;
 	for (std::size_t index = 0; index < count; ++index)
 	{
 		auto const &record{records[index]};
@@ -552,7 +553,7 @@ large_blocks query_large_blocks()
 		target.bytes += record.size;
 		++target.blocks;
 	}
-	std::sort(result.sites.begin(), result.sites.end(), [](heap_site const &Left, heap_site const &Right) { return Left.bytes > Right.bytes; });
+	std::ranges::sort(result.sites, [](heap_site const &Left, heap_site const &Right) { return Left.bytes > Right.bytes; });
 	return result;
 }
 

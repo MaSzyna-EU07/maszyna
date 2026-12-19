@@ -6,6 +6,7 @@ layout(location = 4) in vec4 f_clip_pos;
 layout(location = 5) in vec4 f_clip_future_pos;
 
 #include "common.glsl"
+#include "lod_fade.glsl"
 
 #pragma param(color, 0, 0, 4, diffuse)
 #pragma param(diffuse, 1, 0, 1, diffuse)
@@ -30,17 +31,24 @@ layout(location = 1) out vec4 out_motion;
 
 void main()
 {
+	lod_fade_test();
 	vec4 tex_color = surface_texture(diffuse, f_coord);
 
 	bool alphatestfail = ( opacity >= 0.0 ? (tex_color.a < opacity) : (tex_color.a >= -opacity) );
 	if(alphatestfail)
 		discard;
+	// a leaf of a tree in more detail in the shade of its tree (tree_tint(), vertex.vert)
+	if ((swaying > 0.5) && (UserData.w < -0.5))
+		tex_color.rgb *= UserData.rgb;
 //	if (tex_color.a < opacity)
 //		discard;
 
 	vec3 fragcolor = ambient;
 	vec3 fragnormal = normalize(f_normal);
 	matte = true;
+#ifdef LEAF_TRANSLUCENCY
+	translucency = LEAF_TRANSLUCENCY;
+#endif
 	
 	fragcolor = apply_lights(fragcolor, fragnormal, tex_color.rgb, 0.0, 0.0, shadow_tone);
 	vec4 color = vec4(apply_fog(fragcolor), tex_color.a * alpha_mult);

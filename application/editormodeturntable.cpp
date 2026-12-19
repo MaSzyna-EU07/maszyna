@@ -36,6 +36,8 @@ http://mozilla.org/MPL/2.0/.
 #include <optional>
 #include <regex>
 #include <sstream>
+#include <string_view>
+#include <format>
 
 namespace
 {
@@ -89,7 +91,7 @@ std::vector<double> fixed_angles(std::string const &File)
 	for (auto match{std::sregex_iterator(content.begin(), content.end(), pattern)}; match != std::sregex_iterator(); ++match)
 	{
 		double angle;
-		if (numeric((*match)[2].str(), angle) && std::none_of(result.begin(), result.end(), [&](double const Angle) { return std::abs(line_angle(Angle - angle)) < 0.01; }))
+		if (numeric((*match)[2].str(), angle) && std::ranges::none_of(result, [&](double const Angle) { return std::abs(line_angle(Angle - angle)) < 0.01; }))
 			result.push_back(angle);
 	}
 	return result;
@@ -113,6 +115,21 @@ struct rim_end
 	TTrack *track{nullptr};
 };
 
+void addRimEnds(std::vector<rim_end> &result, TTrack const *Table, TTrack *other, glm::dvec3 const &Centre, double const Rim)
+{
+	if (other == Table || other->m_editorremoved || (other->iCategoryFlag & 15) != 1 || other->eType == tt_Table)
+		return;
+	for (auto const &path : other->m_paths)
+		for (auto const &point : {path.points[segment_data::point::start], path.points[segment_data::point::end]})
+		{
+			if (std::abs(plan_distance(point, Centre) - Rim) > kRimTolerance || std::abs(point.y - Centre.y) > 0.5)
+				continue;
+			auto const heading{heading_of(plan_of(point - Centre))};
+			if (std::none_of(result.begin(), result.end(), [&](rim_end const &End) { return End.track == other && std::abs(circular(End.heading - heading)) < 0.01; }))
+				result.push_back({heading, other});
+		}
+}
+
 std::vector<rim_end> rim_ends(TTrack const *Table, glm::dvec3 const &Centre, double const Rim)
 {
 	std::vector<rim_end> result;
@@ -120,17 +137,7 @@ std::vector<rim_end> rim_ends(TTrack const *Table, glm::dvec3 const &Centre, dou
 		for (auto const &cell : section->m_cells)
 			for (auto *other : cell.m_directories.paths)
 			{
-				if (other == Table || other->m_editorremoved || (other->iCategoryFlag & 15) != 1 || other->eType == tt_Table)
-					continue;
-				for (auto const &path : other->m_paths)
-					for (auto const &point : {path.points[segment_data::point::start], path.points[segment_data::point::end]})
-					{
-						if (std::abs(plan_distance(point, Centre) - Rim) > kRimTolerance || std::abs(point.y - Centre.y) > 0.5)
-							continue;
-						auto const heading{heading_of(plan_of(point - Centre))};
-						if (std::none_of(result.begin(), result.end(), [&](rim_end const &End) { return End.track == other && std::abs(circular(End.heading - heading)) < 0.01; }))
-							result.push_back({heading, other});
-					}
+				addRimEnds(result, Table, other, Centre, Rim);
 			}
 	return result;
 }
@@ -171,8 +178,10 @@ void label(screen_projection const &Projection, glm::dvec3 const &Point, std::st
 		return;
 	auto *drawlist{ImGui::GetForegroundDrawList(ImGui::GetMainViewport())};
 	auto const size{ImGui::CalcTextSize(Text.c_str())};
-	drawlist->AddRectFilled(ImVec2(at.x + 8.f, at.y - 4.f), ImVec2(at.x + 16.f + size.x, at.y + size.y + 4.f), IM_COL32(0, 0, 0, 170), 4.f);
-	drawlist->AddText(ImVec2(at.x + 12.f, at.y), IM_COL32(255, 255, 255, 235), Text.c_str());
+	// to the right of the point, or to its left where it would run over the windows by the 3d view
+	auto const left{at.x + 16.f + size.x > editor_ui::view_max().x ? at.x - 16.f - size.x : at.x + 8.f};
+	drawlist->AddRectFilled(ImVec2(left, at.y - 4.f), ImVec2(left + 8.f + size.x, at.y + size.y + 4.f), IM_COL32(0, 0, 0, 170), 4.f);
+	drawlist->AddText(ImVec2(left + 4.f, at.y), IM_COL32(255, 255, 255, 235), Text.c_str());
 }
 
 // the first line of the file of the turntable controls, which tells it from the files of the scenery made by hand
@@ -187,6 +196,63 @@ bool controls_file(std::string const &Path)
 	if (false == first.empty() && first.back() == '\r')
 		first.pop_back();
 	return first == kControlsHeader;
+}
+
+template <typename Tool>
+void readTurntableInclude(Tool &tool, TTrack const *Table, scene::instance_handle const handle)
+{
+	if (false == scene::Layers.tracked(handle))
+		return;
+	auto const &included{scene::Layers.instance(handle)};
+	if (included.removed || included.dead || included.file == nullptr)
+		return;
+	auto const file{editor_includes::normalized(*included.file)};
+	auto const kind{std::ranges::find_if(tool.templates, [&](auto const &Template) { return editor_includes::normalized(Template.file) == file; })};
+	if (kind == tool.templates.end())
+		return;
+	std::string target;
+	std::vector<std::string> values;
+	if (false == editor_includes::parse_directive(scene::Layers.directive(handle), target, values) || kind->track > static_cast<int>(values.size()) || ToLower(values[kind->track - 1]) != Table->name())
+		return;
+	tool.include = handle;
+	tool.kind = static_cast<int>(kind - tool.templates.begin());
+	if (double yaw; kind->yaw <= static_cast<int>(values.size()) && numeric(values[kind->yaw - 1], yaw))
+		tool.table_yaw = yaw;
+	if (kind->angles > 0)
+	{
+		for (int i = 0; i < kind->positions && kind->angles - 1 + i < static_cast<int>(values.size()); ++i)
+			if (double angle; numeric(values[kind->angles - 1 + i], angle) && std::none_of(tool.exits.begin(), tool.exits.end(), [&](double const Exit) { return std::abs(line_angle(Exit - angle)) < 0.01; }))
+				tool.exits.push_back(angle);
+	}
+	else
+		tool.exits = kind->fixed;
+}
+
+template <typename Templates, typename Entry>
+void collectTurntable(Templates &Out, Entry const &entry)
+{
+	if (entry.category != "turntable")
+		return;
+	include_info info;
+	std::string error;
+	if (false == editor_includes::load(entry.file, info, error) || info.turntable_length <= 0.0)
+		return;
+	typename Templates::value_type item;
+	item.file = entry.file;
+	item.name = info.name.empty() ? entry.file : info.name;
+	item.length = info.turntable_length;
+	item.track = editor_includes::parameter_with_role(info, "track");
+	item.yaw = editor_includes::parameter_with_role(info, "rot.y");
+	if (info.turntable_angles > 0 && info.turntable_positions > 0)
+	{
+		item.angles = info.turntable_angles;
+		item.positions = info.turntable_positions;
+	}
+	else
+		item.fixed = fixed_angles(entry.file);
+	if (item.track == 0 || item.yaw == 0 || (item.angles == 0 && item.fixed.empty()))
+		return;
+	Out.push_back(std::move(item));
 }
 
 } // namespace
@@ -205,31 +271,10 @@ bool editor_mode::scan_turntables(bool const Wait)
 	tool.templates.clear();
 	for (auto const &entry : EditorIncludes.entries())
 	{
-		if (entry.category != "turntable")
-			continue;
-		include_info info;
-		std::string error;
-		if (false == editor_includes::load(entry.file, info, error) || info.turntable_length <= 0.0)
-			continue;
-		turntable_template item;
-		item.file = entry.file;
-		item.name = info.name.empty() ? entry.file : info.name;
-		item.length = info.turntable_length;
-		item.track = editor_includes::parameter_with_role(info, "track");
-		item.yaw = editor_includes::parameter_with_role(info, "rot.y");
-		if (info.turntable_angles > 0 && info.turntable_positions > 0)
-		{
-			item.angles = info.turntable_angles;
-			item.positions = info.turntable_positions;
-		}
-		else
-			item.fixed = fixed_angles(entry.file);
-		if (item.track == 0 || item.yaw == 0 || (item.angles == 0 && item.fixed.empty()))
-			continue;
-		tool.templates.push_back(std::move(item));
+		collectTurntable(tool.templates, entry);
 	}
 	std::stable_sort(tool.templates.begin(), tool.templates.end(), [](turntable_template const &A, turntable_template const &B) { return (A.angles > 0) != (B.angles > 0) ? A.angles > 0 : A.name < B.name; });
-	auto const kept{std::find_if(tool.templates.begin(), tool.templates.end(), [&](turntable_template const &Template) { return Template.file == chosen; })};
+	auto const kept{std::ranges::find_if(tool.templates, [&](turntable_template const &Template) { return Template.file == chosen; })};
 	tool.chosen = tool.templates.empty() ? -1 : kept != tool.templates.end() ? static_cast<int>(kept - tool.templates.begin()) : 0;
 	// the turntable read before points at the templates of before
 	tool.table = nullptr;
@@ -242,7 +287,7 @@ std::string editor_mode::turntable_name_for_new() const
 		return ToLower(m_turntable.name);
 	for (int i = 1;; ++i)
 	{
-		auto const name{"obr" + std::to_string(i)};
+		auto const name{std::format("obr{}", i)};
 		if (simulation::Paths.find(name) == nullptr && simulation::Instances.find(name) == nullptr)
 			return name;
 	}
@@ -277,31 +322,7 @@ bool editor_mode::turntable_read(TTrack *Table)
 	tool.exits.clear();
 	for (scene::instance_handle handle = 1; handle <= scene::Layers.instance_count() && tool.include == 0; ++handle)
 	{
-		if (false == scene::Layers.tracked(handle))
-			continue;
-		auto const &included{scene::Layers.instance(handle)};
-		if (included.removed || included.dead || included.file == nullptr)
-			continue;
-		auto const file{editor_includes::normalized(*included.file)};
-		auto const kind{std::find_if(tool.templates.begin(), tool.templates.end(), [&](turntable_template const &Template) { return editor_includes::normalized(Template.file) == file; })};
-		if (kind == tool.templates.end())
-			continue;
-		std::string target;
-		std::vector<std::string> values;
-		if (false == editor_includes::parse_directive(scene::Layers.directive(handle), target, values) || kind->track > static_cast<int>(values.size()) || ToLower(values[kind->track - 1]) != Table->name())
-			continue;
-		tool.include = handle;
-		tool.kind = static_cast<int>(kind - tool.templates.begin());
-		if (double yaw; kind->yaw <= static_cast<int>(values.size()) && numeric(values[kind->yaw - 1], yaw))
-			tool.table_yaw = yaw;
-		if (kind->angles > 0)
-		{
-			for (int i = 0; i < kind->positions && kind->angles - 1 + i < static_cast<int>(values.size()); ++i)
-				if (double angle; numeric(values[kind->angles - 1 + i], angle) && std::none_of(tool.exits.begin(), tool.exits.end(), [&](double const Exit) { return std::abs(line_angle(Exit - angle)) < 0.01; }))
-					tool.exits.push_back(angle);
-		}
-		else
-			tool.exits = kind->fixed;
+		readTurntableInclude(tool, Table, handle);
 	}
 	return true;
 }
@@ -346,10 +367,7 @@ bool editor_mode::turntable_exit_at(glm::dvec3 const &Ground, double &Heading, d
 		return false;
 	Heading = turntable_snap(heading_of(plan_of(Ground - centre)));
 	Length = std::max(5.0, std::round((distance - rim) * 2.0) * 0.5);
-	for (auto const &end : rim_ends(tool.table, centre, rim))
-		if (std::abs(circular(end.heading - Heading)) < 0.05)
-			return false;
-	return true;
+	return std::ranges::all_of(rim_ends(tool.table, centre, rim), [&](auto const &End) { return false == (std::abs(circular(End.heading - Heading)) < 0.05); });
 }
 
 bool editor_mode::turntable_fit_end(editor_track::snap_target const &End, turntable_fit &Fit) const
@@ -546,7 +564,7 @@ void editor_mode::turntable_find_fits()
 		fit.chosen = fit.issue.empty();
 		tool.fits.push_back(std::move(fit));
 	}
-	std::sort(tool.fits.begin(), tool.fits.end(), [](turntable_fit const &A, turntable_fit const &B) { return A.end.distance < B.end.distance; });
+	std::ranges::sort(tool.fits, [](turntable_fit const &A, turntable_fit const &B) { return A.end.distance < B.end.distance; });
 	tool.status = tool.fits.empty() ? format(STR_C("No free ends within %.0f m of the rim"), tool.reach) : std::string{};
 }
 
@@ -561,7 +579,7 @@ std::vector<scene::instance_handle> editor_mode::turntable_includes(TTrack const
 		auto const &included{scene::Layers.instance(handle)};
 		if (included.removed || included.dead || included.file == nullptr)
 			continue;
-		auto const kind{std::find_if(m_turntable.templates.begin(), m_turntable.templates.end(), [&](turntable_template const &Template) { return editor_includes::normalized(Template.file) == editor_includes::normalized(*included.file); })};
+		auto const kind{std::ranges::find_if(m_turntable.templates, [&](turntable_template const &Template) { return editor_includes::normalized(Template.file) == editor_includes::normalized(*included.file); })};
 		std::string target;
 		std::vector<std::string> values;
 		if (kind != m_turntable.templates.end() && editor_includes::parse_directive(scene::Layers.directive(handle), target, values) && kind->track <= static_cast<int>(values.size()) && ToLower(values[kind->track - 1]) == Table.name())
@@ -615,10 +633,10 @@ void editor_mode::turntable_store_exits()
 	for (auto const &end : rim_ends(tool.table, turntable_centre(), tool.length * 0.5))
 	{
 		auto const angle{line_angle(end.heading - tool.table_yaw)};
-		if (std::none_of(lines.begin(), lines.end(), [&](double const Line) { return std::abs(line_angle(Line - angle)) < 0.01; }))
+		if (std::ranges::none_of(lines, [&](double const Line) { return std::abs(line_angle(Line - angle)) < 0.01; }))
 			lines.push_back(angle);
 	}
-	std::sort(lines.begin(), lines.end());
+	std::ranges::sort(lines);
 	if (static_cast<int>(lines.size()) > kind.positions)
 		tool.error = format(STR_C("The turntable has %d positions, %d track lines lead to it: the rest won't be reached"), kind.positions, static_cast<int>(lines.size()));
 	std::string target;
@@ -626,10 +644,16 @@ void editor_mode::turntable_store_exits()
 	if (false == editor_includes::parse_directive(scene::Layers.directive(tool.include), target, values))
 		return;
 	for (int i = 0; i < kind.positions && kind.angles - 1 + i < static_cast<int>(values.size()); ++i)
-		values[kind.angles - 1 + i] = editor_includes::number(i < static_cast<int>(lines.size()) ? lines[i] : lines.empty() ? 0.0 : lines.front());
+	{
+		double line{0.0};
+		if (i < static_cast<int>(lines.size()))
+			line = lines[i];
+		else if (false == lines.empty())
+			line = lines.front();
+		values[kind.angles - 1 + i] = editor_includes::number(line);
+	}
 	auto const directive{editor_includes::compose_directive(target, values)};
-	auto before{scene::Layers.directive(tool.include)};
-	if (directive != before)
+	if (auto before{scene::Layers.directive(tool.include)}; directive != before)
 	{
 		EditorSnapshot snap;
 		snap.node_name = target;
@@ -670,8 +694,7 @@ void editor_mode::turntable_place(glm::dvec3 const &Centre, double const Yaw)
 	item.yaw = Yaw;
 	item.described = true;
 	item.track = table->name();
-	std::string error;
-	if (place_templates({item}, error) == 0)
+	if (std::string error; place_templates({item}, error) == 0)
 		tool.error = error;
 	tool.name[0] = '\0';
 	m_node = table;
@@ -714,8 +737,7 @@ void editor_mode::turntable_press(track_intent const &Intent)
 	}
 	case kind::turntable_fit:
 	{
-		turntable_fit fit;
-		if (turntable_fit_end(Intent.snap, fit))
+		if (turntable_fit fit; turntable_fit_end(Intent.snap, fit))
 			turntable_build({&fit});
 		else
 			tool.error = fit.issue;
@@ -761,7 +783,7 @@ editor_mode::track_intent editor_mode::turntable_intent(glm::dvec3 const &Ground
 	auto &tool{m_turntable};
 	track_intent intent;
 	intent.position = Ground;
-	auto const make = [&](kind const What, std::string const &Action) {
+	auto const make = [&](kind const What, std::string_view const Action) {
 		intent.what = What;
 		intent.action = Action;
 		return intent;
@@ -774,8 +796,7 @@ editor_mode::track_intent editor_mode::turntable_intent(glm::dvec3 const &Ground
 	{
 		auto const centre{turntable_centre()};
 		auto const rim{tool.length * 0.5};
-		auto const end{snap_free_end(Ground, mouse, nullptr, 1, {tool.table})};
-		if (end.track != nullptr && std::abs(plan_distance(end.position, centre) - rim) > kRimTolerance && plan_distance(end.position, centre) <= rim + tool.reach)
+		if (auto const end{snap_free_end(Ground, mouse, nullptr, 1, {tool.table})}; end.track != nullptr && std::abs(plan_distance(end.position, centre) - rim) > kRimTolerance && plan_distance(end.position, centre) <= rim + tool.reach)
 		{
 			intent.snap = end;
 			intent.track = end.track;
@@ -848,7 +869,7 @@ void editor_mode::render_turntable_ui()
 		{
 			// the positions round the pit: a track out of the end of a position in green, a free end as a grey tick, the numbers
 			// past them, the bridge at the first position
-			auto const occupied = [&](double const Heading) { return std::any_of(ends.begin(), ends.end(), [&](rim_end const &End) { return std::abs(circular(End.heading - Heading)) < 0.05; }); };
+			auto const occupied = [&](double const Heading) { return std::ranges::any_of(ends, [&](rim_end const &End) { return std::abs(circular(End.heading - Heading)) < 0.05; }); };
 			auto const font{ImGui::GetFontSize()};
 			auto const width{ImGui::GetContentRegionAvail().x};
 			auto const height{std::round(font * 10.0f)};
@@ -886,12 +907,15 @@ void editor_mode::render_turntable_ui()
 				}
 			ImGui::TextDisabled("%s", STR_C("green: a track out of the position"));
 		}
-		if (false == tool.exits.empty() && ImGui::TreeNodeEx(format(STR_C("Positions (%d)"), static_cast<int>(tool.exits.size())).c_str()))
+		auto const positions{false == tool.exits.empty() && ImGui::TreeNodeEx(format(STR_C("Positions (%d)"), static_cast<int>(tool.exits.size())).c_str())};
+		if (false == tool.exits.empty())
+			item_tooltip("The positions the bridge stops at, by their angle in degrees, and whether a track goes out of each end of the bridge there");
+		if (positions)
 		{
 			for (std::size_t i = 0; i < tool.exits.size(); ++i)
 			{
 				auto const heading{tool.table_yaw + tool.exits[i]};
-				auto const occupied = [&](double const Heading) { return std::any_of(ends.begin(), ends.end(), [&](rim_end const &End) { return std::abs(circular(End.heading - Heading)) < 0.05; }); };
+				auto const occupied = [&](double const Heading) { return std::ranges::any_of(ends, [&](rim_end const &End) { return std::abs(circular(End.heading - Heading)) < 0.05; }); };
 				auto const front{occupied(heading)};
 				auto const back{occupied(heading + 180.0)};
 				ImGui::Text("%2d  %7.2f°", static_cast<int>(i + 1), tool.exits[i]);
@@ -906,20 +930,25 @@ void editor_mode::render_turntable_ui()
 
 		ImGui::SeparatorText(STR_C("Tracks around"));
 		ImGui::PushID("turntablemore");
-		if (ImGui::TreeNode(STR_C("More settings")))
+		auto const more{ImGui::TreeNode(STR_C("More settings"))};
+		item_tooltip("How far from the rim the tracks are led in and found, the radius of their curves and the angle step of a new track");
+		if (more)
 		{
 			if (begin_fields("##turntablefields", 0.5f))
 			{
 				field_row("Reach from the rim, m");
 				ImGui::InputFloat("##turntablereach", &tool.reach, 10.f, 50.f, "%.0f");
+				item_tooltip("How far from the rim, in m, a click makes a track out of the turntable and the free ends are looked for; 5 to 500");
 				tool.reach = std::clamp(tool.reach, 5.f, 500.f);
 				field_row("Radius of the curves, m");
 				ImGui::InputFloat("##turntableradius", &tool.radius, 10.f, 50.f, "%.0f");
+				item_tooltip("The largest radius in m of the curve a free end is led to the rim with; where it doesn't fit, the radius goes down by a tenth at a time to 80 m. 80 to 2000");
 				tool.radius = std::clamp(tool.radius, static_cast<float>(kMinimumRadius), 2000.f);
 				if (tool.kind < 0 || tool.templates[tool.kind].angles > 0)
 				{
 					field_row("Angle step of a new track, deg (0: free)");
 					ImGui::InputFloat("##turntablestep", &tool.step, 0.5f, 2.5f, "%.2f");
+				item_tooltip("A new track out of the turntable turns by whole steps of this many degrees from the bridge; 0: any angle");
 					tool.step = std::clamp(tool.step, 0.f, 45.f);
 				}
 				ImGui::EndTable();
@@ -930,6 +959,7 @@ void editor_mode::render_turntable_ui()
 		gesture_rows({{"LMB around the turntable", "a track out of it, as long as the cursor is far"}, {"LMB on a free end near it", "that track is led to the rim, straight or with a curve"}});
 		if (ImGui::Button(STR_C("Find the free ends around"), ImVec2(-FLT_MIN, 0.f)))
 			turntable_find_fits();
+		item_tooltip("Lists the free ends of the tracks within the reach of the rim, with how each would be led to the turntable");
 		if (false == tool.fits.empty())
 		{
 			int chosen{0};
@@ -939,6 +969,8 @@ void editor_mode::render_turntable_ui()
 			ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.22f, 0.52f, 0.30f, 1.0f));
 			ImGui::BeginDisabled(chosen == 0);
 			auto const lead{ImGui::Button(format(STR_C("Lead the chosen to the turntable (%d)"), chosen).c_str(), ImVec2(-FLT_MIN, 0.f))};
+			if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+				ImGui::SetTooltip("%s", STR_C("Leads the free ends ticked in the list to the rim, straight or with a curve, as each line says"));
 			ImGui::EndDisabled();
 			ImGui::PopStyleColor(2);
 			if (lead)
@@ -957,7 +989,10 @@ void editor_mode::render_turntable_ui()
 				auto &fit{tool.fits[i]};
 				ImGui::PushID(i);
 				if (fit.issue.empty())
+				{
 					ImGui::Checkbox("##chosen", &fit.chosen);
+					item_tooltip("Ticked, this free end is led to the turntable with the others");
+				}
 				else
 					ImGui::TextDisabled("  -  ");
 				ImGui::SameLine();
@@ -965,7 +1000,10 @@ void editor_mode::render_turntable_ui()
 				if (ImGui::Selectable(name.c_str(), false, ImGuiSelectableFlags_None, ImVec2(ImGui::CalcTextSize(name.c_str()).x, 0.f)))
 					focus_track(*fit.end.track, fit.end.point.path, fit.end.position);
 				if (ImGui::IsItemHovered())
+				{
 					tool.hovered = i;
+					ImGui::SetTooltip("%s", STR_C("Takes the camera to this free end; the way it would be led is lit in the view"));
+				}
 				ImGui::SameLine();
 				if (false == fit.issue.empty())
 					ImGui::TextColored(warncolour, "%s", fit.issue.c_str());
@@ -1006,7 +1044,7 @@ void editor_mode::render_turntable_ui()
 			list->AddText(ImVec2(at.x + 4.0f, at.y), ImGui::GetColorU32(ImGuiCol_Text), kind.name.c_str());
 			list->AddText(ImVec2(at.x + 4.0f, at.y + line + 1.0f), ImGui::GetColorU32(ImGuiCol_TextDisabled), details.c_str());
 			if (ImGui::IsItemHovered())
-				ImGui::SetTooltip("%s", kind.file.c_str());
+				ImGui::SetTooltip("%s\n%s", STR_C("The template of the new turntable: its length and its positions under its name, its file below"), kind.file.c_str());
 		}
 		if (begin_fields("##turntablenamefields", 0.3f))
 		{
@@ -1014,6 +1052,7 @@ void editor_mode::render_turntable_ui()
 			// the name of the bridge track: plain ASCII as every name the editor gives (editor_track::name_valid)
 			bool dropped{false};
 			ImGui::InputTextWithHint("##turntablename", turntable_name_for_new().c_str(), tool.name, sizeof(tool.name), ImGuiInputTextFlags_CharsNoBlank | ImGuiInputTextFlags_CallbackCharFilter, ascii_only_filter, &dropped);
+			item_tooltip("Name of the bridge track of the new turntable, ASCII only; empty: the next free obr1, obr2...");
 			if (dropped)
 				tool.status = refused(STR("The name can hold ASCII only: no Polish letters or other characters outside of it"));
 			ImGui::EndTable();
@@ -1051,7 +1090,7 @@ void editor_mode::draw_turntable_overlay() const
 			for (auto const heading : {line, line + 180.0})
 			{
 				auto const direction{heading_vector(heading)};
-				auto const occupied{std::any_of(ends.begin(), ends.end(), [&](rim_end const &End) { return std::abs(circular(End.heading - heading)) < 0.05; })};
+				auto const occupied{std::ranges::any_of(ends, [&](rim_end const &End) { return std::abs(circular(End.heading - heading)) < 0.05; })};
 				glm::dvec3 const from{centre.x + direction.x * rim, centre.y, centre.z + direction.y * rim};
 				glm::dvec3 const to{centre.x + direction.x * (rim + 6.0), centre.y, centre.z + direction.y * (rim + 6.0)};
 				projection.line(drawlist, from, to, occupied ? IM_COL32(90, 230, 110, 230) : IM_COL32(255, 255, 255, 150), occupied ? 2.5f : 1.5f);
@@ -1164,7 +1203,7 @@ bool editor_mode::turntable_controls(std::vector<std::string> &Rootstatements)
 			auto const &included{scene::Layers.instance(handle)};
 			if (included.removed || included.dead || included.file == nullptr)
 				continue;
-			auto const kind{std::find_if(m_turntable.templates.begin(), m_turntable.templates.end(), [&](turntable_template const &Template) { return editor_includes::normalized(Template.file) == editor_includes::normalized(*included.file); })};
+			auto const kind{std::ranges::find_if(m_turntable.templates, [&](turntable_template const &Template) { return editor_includes::normalized(Template.file) == editor_includes::normalized(*included.file); })};
 			if (kind == m_turntable.templates.end() || kind->angles == 0)
 				continue;
 			std::string target;
@@ -1176,7 +1215,7 @@ bool editor_mode::turntable_controls(std::vector<std::string> &Rootstatements)
 				events.assign(std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>());
 				events = ToLower(events);
 				std::replace_if(events.begin(), events.end(), [](char const Character) { return Character == '\t' || Character == '\r' || Character == '\n'; }, ' ');
-				auto const parameter{"(p" + std::to_string(kind->track) + ")"};
+				auto const parameter{std::format("(p{})", kind->track)};
 				for (auto at{events.find(parameter)}; at != std::string::npos; at = events.find(parameter, at + name.size()))
 					events.replace(at, parameter.size(), name);
 			}
@@ -1195,7 +1234,7 @@ bool editor_mode::turntable_controls(std::vector<std::string> &Rootstatements)
 		for (auto const position : slots)
 		{
 			// the events of a turntable placed in this session get loaded only with the scenery loaded again
-			auto const event{name + "_tor" + std::to_string(position)};
+			auto const event{std::format("{}_tor{}", name, position)};
 			if (events.find(" " + event + " ") != std::string::npos || simulation::Events.FindEvent(event) != nullptr)
 				positions.push_back(position);
 		}
@@ -1253,7 +1292,7 @@ bool editor_mode::turntable_controls(std::vector<std::string> &Rootstatements)
 		if (false == scene::Layers.listed(layer) || scene::Layers.layer(layer).removed)
 			continue;
 		auto name{scene::Layers.layer(layer).name};
-		std::replace(name.begin(), name.end(), '\\', '/');
+		std::ranges::replace(name, '\\', '/');
 		auto const lower{ToLower(name)};
 		if (lower == ToLower(file) || lower.ends_with("/" + ToLower(file)) || false == lower.ends_with("_obrotnice.scm"))
 			continue;
@@ -1264,7 +1303,7 @@ bool editor_mode::turntable_controls(std::vector<std::string> &Rootstatements)
 	for (std::size_t handle = 1; handle <= scene::Layers.size() && false == included; ++handle)
 	{
 		auto name{scene::Layers.layer(static_cast<scene::layer_handle>(handle)).name};
-		std::replace(name.begin(), name.end(), '\\', '/');
+		std::ranges::replace(name, '\\', '/');
 		included = ToLower(name) == ToLower(file) || ToLower(name).ends_with("/" + ToLower(file));
 	}
 	if (included)

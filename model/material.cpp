@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Logs.h"
 #include "scene/sn_utils.h"
 #include "utilities/Globals.h"
+#include "world/trees/treepool.h"
 
 opengl_material::path_data opengl_material::paths;
 
@@ -425,7 +426,8 @@ opengl_material::deserialize_mapping( cParser &Input, int const Priority, bool c
 
         // without the winter textures (seasons.wintertextures no) the snow lies as the weather has it, not as a texture of the
         // snowfall: a snow: block is skipped like any other which doesn't apply
-        auto const weatherapplies { ( key == Global.Weather ) && ( Global.WinterTextures || ( key != "snow:" ) ) };
+        // nor in the summer of the editor
+        auto const weatherapplies { ( key == Global.Weather ) && ( ( Global.WinterTextures && false == Global.EditorSummerShown() ) || ( key != "snow:" ) ) };
         if( weatherapplies ) {
             // weather textures override generic (pri 0) and seasonal (pri 1) textures
             // seasonal weather textures (pri 1+2=3) override generic weather (pri 2) textures
@@ -435,7 +437,7 @@ opengl_material::deserialize_mapping( cParser &Input, int const Priority, bool c
                 // all work is done in the header
             }
         }
-        else if( key == Global.Season ) {
+        else if( key == Global.SeasonShown() ) {
             // seasonal textures override generic textures
             // skip the opening bracket
             auto const value { Input.getToken<std::string>( true, "\n\r\t ;" ) };
@@ -641,15 +643,18 @@ material_manager::create( std::string const &Filename, bool const Loadnow ) {
         }
 */
             // HACK: create parse info for material finalize() method
+            // the leaves of a tree of TreeGenX let the sun through (treegenx.translucency); told by the path the texture was
+            // found at, as a model names it relative to its own folder
+            auto const leaves { Global.treegenx_translucency && trees::translucent_leaves( material.name ) };
             cParser materialparser(
-                "texture1: \"" + Filename + "\"",
+                "texture1: \"" + Filename + "\"" + ( leaves ? " shader: leaves" : "" ),
                 cParser::buffer_TEXT );
             material.deserialize( materialparser, Loadnow );
         }
     }
 
 	if( false == material.name.empty() ) {
-		// if we have material name and shader it means resource was processed succesfully.
+		// if we have material name and shader it means resource was processed successfully.
 		//
 		// IMPORTANT: capture the handle ONLY after emplace_back succeeds. The
 		// previous version pre-assigned `materialhandle = m_materials.size()`

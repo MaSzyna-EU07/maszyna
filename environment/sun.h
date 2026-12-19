@@ -1,6 +1,6 @@
 #pragma once
 
-#include "winheaders.h"
+#include "utilities/winheaders.h"
 
 //////////////////////////////////////////////////////////////////////////////////////////
 // cSun -- class responsible for dynamic calculation of position and intensity of the Sun,
@@ -14,13 +14,11 @@ public:
 // methods:
     void init();
     void update();
-	void render();
+	void render() const;
 	// returns vector pointing at the sun
 	glm::vec3 getDirection() const;
 	// returns current elevation above horizon
 	float getAngle() const;
-    // return current hour angle
-    double getHourAngle() const;
     // local mean sidereal time, degrees, and the latitude of the observer, degrees north: what turns the stars
     double getSiderealTime() const { return m_observer.lmst; }
     double getLatitude() const { return m_observer.latitude; }

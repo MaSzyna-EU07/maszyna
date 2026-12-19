@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <mutex>
 #include <vector>
 #include <glm/glm.hpp>
 
@@ -29,6 +30,7 @@ class ground_mesh
 	// takes over provided triangles. Origin: the point their vertices are relative to
 	void assign(std::vector<triangle> Triangles, glm::dvec3 const &Origin)
 	{
+		std::scoped_lock lock{m_lookup};
 		m_triangles = std::move(Triangles);
 		m_origin = Origin;
 		m_starts.clear();
@@ -92,10 +94,11 @@ class ground_mesh
 		auto const lastcolumn{column(high.x)};
 		auto const firstrow{row(low.y)};
 		auto const lastrow{row(high.y)};
+		std::scoped_lock lock{m_lookup};
 		if (++m_query == 0)
 		{
 			// the counter went all the way round
-			std::fill(m_seen.begin(), m_seen.end(), 0);
+			std::ranges::fill(m_seen, 0);
 			m_query = 1;
 		}
 		for (int row = firstrow; row <= lastrow; ++row)
@@ -145,6 +148,7 @@ class ground_mesh
 	int m_rows{1};
 	std::vector<std::uint32_t> m_starts; // for each cell: where its list starts; one more entry closes the last list
 	std::vector<std::uint32_t> m_items; // numbers of the triangles, cell after cell
+	mutable std::mutex m_lookup; // guards the scratch state of a lookup below
 	mutable std::vector<std::uint32_t> m_seen; // number of the last lookup each triangle was reported in
 	mutable std::uint32_t m_query{0};
 };

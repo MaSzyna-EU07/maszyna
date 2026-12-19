@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "utilities/parser.h"
 
+#include <chrono>
 #include <optional>
 
 /*rozne takie duperele do operacji na stringach w paszczalu, pewnie w delfi sa lepsze*/
@@ -19,7 +20,11 @@ http://mozilla.org/MPL/2.0/.
 
 template <typename T> T sign(T x)
 {
-	return x < static_cast<T>(0) ? static_cast<T>(-1) : x > static_cast<T>(0) ? static_cast<T>(1) : static_cast<T>(0);
+	if (x < static_cast<T>(0))
+		return static_cast<T>(-1);
+	if (x > static_cast<T>(0))
+		return static_cast<T>(1);
+	return static_cast<T>(0);
 }
 
 template <typename T> constexpr T sq(T v)
@@ -71,7 +76,6 @@ inline double Sign(double x)
 inline long Round(double const f)
 {
 	return (long)(f + 0.5);
-	// return lround(f);
 }
 
 double Random(double a, double b);
@@ -132,13 +136,8 @@ inline double LocalRandom(double b)
 
 inline double BorlandTime()
 {
-	auto timesinceepoch = std::time(nullptr);
-	return static_cast<double>(timesinceepoch) / (24.0 * 60 * 60);
-	/*
-	    // std alternative
-	    auto timesinceepoch = std::chrono::system_clock::now().time_since_epoch();
-	    return std::chrono::duration_cast<std::chrono::seconds>( timesinceepoch ).count() / (24.0 * 60 * 60);
-	*/
+	auto const secondsSinceEpoch{std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count()};
+	return static_cast<double>(secondsSinceEpoch) / (24.0 * 60 * 60);
 }
 
 std::string Now();
@@ -290,6 +289,10 @@ std::string FileOnDisk(std::string const &Filename);
 // the file to write: as it's named on the disk when it's there in any case, otherwise a new file of the name given in the folders
 // as they're named on the disk, those missing in any case named as given, to be made
 std::string FileOnDiskToWrite(std::string const &Filename);
+// as FileOnDisk() and FileOnDiskToWrite(), with a file found in another case neither counted nor written to the log: for the
+// files the editor keeps for itself (the journal of a scenery), which aren't the data the game loads
+std::string FileOnDiskQuiet(std::string const &Filename);
+std::string FileOnDiskToWriteQuiet(std::string const &Filename);
 // how many names asked for so far were found on the disk only in another case; none on Windows
 std::size_t FilesInAnotherCase();
 // one line with that count in the log, none when it's 0
@@ -308,6 +311,9 @@ std::time_t last_modified(std::string const &Filename);
 // thread-safe replacements for std::localtime and std::gmtime, which hand out a pointer to shared static storage
 std::tm local_tm(std::time_t Time);
 std::tm utc_tm(std::time_t Time);
+// how many seconds the local clock is ahead of UTC (negative west of Greenwich), from the two readings of one moment.
+// the dates count too: in the hours around midnight the two clocks show different days
+std::int64_t clock_offset(std::tm const &Local, std::tm const &Utc);
 
 // potentially erases file extension from provided file name. returns: true if extension was removed, false otherwise
 bool erase_extension(std::string &Filename);
@@ -402,10 +408,10 @@ template <typename Type_> Type_ quantize(Type_ const Value, Type_ const Step)
 
 template <typename T> T min_speed(T const Left, T const Right)
 {
-	constexpr T none = T(-1);
-	if (Left == none)
+	constexpr T unset = T(-1);
+	if (Left == unset)
 		return Right;
-	if (Right == none)
+	if (Right == unset)
 		return Left;
 
 	return std::min(Left, Right);

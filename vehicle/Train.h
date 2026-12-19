@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include "audio/sound.h"
 #include "scripting/PyInt.h"
 #include "input/command.h"
+#include "input/knorrbrakedetent.h"
 #include "scripting/pythonscreenviewer.h"
 #include "scripting/scriptscreens.h"
 #include "utilities/dictionary.h"
@@ -850,7 +851,7 @@ public: // reszta może by?publiczna
     TButton btLampkaPrzetw;
     TButton btLampkaPrzetwOff;
     TButton btLampkaPrzetwAOff; // the converter of this very unit off, where the trainset shares its 110 V (ET42 section fans)
-    TButton btLampkaPrzekRozn; // TODO: implement
+    TButton btLampkaPrzekRozn;
     TButton btLampkaPrzekRoznPom; // TODO: implement
     TButton btLampkaNadmSil;
     TButton btLampkaWylSzybki;
@@ -867,7 +868,7 @@ public: // reszta może by?publiczna
     TButton btLampkaNadmPrzetwB;
     TButton btLampkaPrzetwB;
     TButton btLampkaPrzetwBOff;
-    TButton btLampkaHVoltageB; // TODO: implement
+    TButton btLampkaHVoltageB;
     // KURS90 lampki jazdy bezoporowej dla EU04
     TButton btLampkaBezoporowaB;
     TButton btLampkaBezoporowa;
@@ -1023,12 +1024,14 @@ public: // reszta może by?publiczna
 private:
     // drops the cab loaded so far: its model, its controls and its screens
     void clearCab();
+    void moveIndependentBrake(float steps, bool increase, bool pressed);
+    knorr_brake::KeyDetent knorrBrakeKeyDetent;
     // loads the cab of the given number, or another cab the .mmd defines where it has no such cab
     bool initializeCabOrFallback(int CabNo, std::string const &FileName);
     int missingCabIndex{-1}; // the occupied cab the .mmd has no definition for, while another cab is loaded in its place
     double fBlinkTimer{0.0};
     float fHaslerTimer{0.0f};
-    float fConverterTimer; // hunter-261211: dla przekaznika
+    float fConverterTimer{0.0f}; // how long the converter of the controlled vehicle runs [s], for its overload relay
     float fMainRelayTimer; // hunter-141211: zalaczanie WSa z opoznieniem
 	float fBatteryTimer = {-1.f}; // Hirek: zalaczanie baterii z opoznieniem (tylko gdy zdefiniowano takie zachowanie w fiz)
 	bool allowBatteryToggle = true; // Hirek: zabezpieczenie przed przelaczaniem bateri on/off
@@ -1079,7 +1082,7 @@ private:
     bool m_dirbackward{ false }; // helper, true if direction set to backward
     bool m_doorpermits{ false }; // helper, true if any door permit is active
     BySide<float> m_doorpermittimers = { -1.f, -1.f };
-	float trainLenghtMeasureTimer = { -1.f };
+	float trainLengthMeasureTimer = { -1.f };
     // ld substitute
     bool m_couplingdisconnect { false };
 	bool m_couplingdisconnectback { false };

@@ -16,15 +16,16 @@ namespace {
 
 IncludedSbtDecision decideUnusable(IncludedSbtState const &state)
 {
+	using enum IncludedSbtDecision;
 	if (false == state.othersInUse)
-		return IncludedSbtDecision::ignoredUnusable;
+		return ignoredUnusable;
 	if (state.initialized)
-		return IncludedSbtDecision::missingTooLate;
+		return missingTooLate;
 	if (state.defaultSbt)
-		return IncludedSbtDecision::fallBackOnDefault;
+		return fallBackOnDefault;
 	if (state.nothingSkipped)
-		return IncludedSbtDecision::fallBackOnText;
-	return IncludedSbtDecision::missing;
+		return fallBackOnText;
+	return missing;
 }
 
 } // namespace

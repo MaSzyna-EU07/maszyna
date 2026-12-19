@@ -119,7 +119,17 @@ inline constexpr int railwear{2};
 inline constexpr int freerail{4};
 inline constexpr int thinrail{8};
 inline constexpr int railbend{16};
+// no rails (dtrack_norail): a derailer its event closed, or a track laid without them; the vehicle runs off it
+inline constexpr int norail{128};
 } // namespace track_damage
+
+// whether an axle on a track of the damage flags (dtrack_*) and the category flag (iCategoryFlag) of the track has no rails
+// under it, so that the vehicle runs off them (physics::Vehicle::ComputeMovement()): a derailer closed, wherever the axle
+// is, the leading one in the direction of travel first. the vehicle runs onto the rest of the tracks without rails by the
+// axle it is tied to only (TDynamicObject::MyTrack, the trailing one, which the events go with): the piece made past the
+// free end of a track (TTrack::NullCreate(), category flag 0x80), so that a vehicle stood over the free end of its track,
+// a trainset reaching past it, isn't put off the rails at the start
+bool rails_missing(int Damage, int Category);
 
 // the track under the vehicle
 struct track_state {
@@ -160,7 +170,14 @@ struct wheel_forces {
 	double y{0.0}; // lateral force of the flanging wheel [N]
 	double q{0.0}; // its vertical force [N]
 	// a wheel lifted off the rail with a force on it is past any limit; no force at all (a vehicle without a mass) none
-	double ratio() const { return q > 0.0 ? y / q : (y > 0.0 ? 1e9 : 0.0); }
+	double ratio() const
+	{
+		if (q > 0.0)
+		{
+			return y / q;
+		}
+		return y > 0.0 ? 1e9 : 0.0;
+	}
 };
 // the forces of the flanging wheel of the leading axle, at the speed [m/s]
 wheel_forces flange_forces(vehicle_state const &Vehicle, track_state const &Track, double Velocity);

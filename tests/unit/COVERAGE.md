@@ -35,7 +35,7 @@ Nothing creates these objects or calls these functions anywhere in the game, whi
 - **Base implementations always overridden:** `TFricMat::GetFC` (every material, the default P10 too, has its own) and `TPrzekladnik::Update` (every relay has its own).
 - **Functions without callers:**
   - In `brakes.cpp`: `PF_old`, `TBrake::GetBCF`, `TDriverHandle::OvrldButton`, `TReservoir::pa` and `TBrakeCyl::pa`.
-  - In `physics/components/pneumatics.cpp`: `BrakeVP`, `PipeRatio`, `RealPipeRatio`, `IncBrakeLevel`, `DecBrakeLevel`, `IncBrakePress` and `DecBrakePress`; in `physics/components/controllers.cpp`: `MainCtrlActualPowerPos`. (`GetExternalCommand` was removed.)
+  - In `physics/components/pneumatics.cpp`: `IncBrakeLevel`. (`GetExternalCommand`, `BrakeVP`, `PipeRatio`, `RealPipeRatio`, `DecBrakeLevel`, `IncBrakePress`, `DecBrakePress` and `MainCtrlActualPowerPos` were removed.)
 - **Inverter failures** of the induction motor drives (`inverter::Failure_Drive`, `Failure_Const`, `Activate`): nothing ever sets them. The cab only shows them. The branches reading them in `TractionForce` can't be reached.
 
 ## Code only data no game vehicle has would run
@@ -46,7 +46,7 @@ Where it was worth it, a test fits the missing parameter to a real vehicle or bu
   - The valves CV1, CV1_R, CV1_L_TR, the W, K and Hik variants, SW, NESt3 and M483 (`brake cycle: the valves the game knows…`).
   - An Oerlikon valve named with -ED or AL2 without ESt3 (its relays `TPrzekED` and `TPrzekCiagly`).
   - The brake materials FR513, FR510, P10yBg and P10yBgu (`brake cycle: every material…`).
-  - The handles test, D2, Westinghouse, MHZ_EN57 and St113 fitted to an EU07.
+  - The handles test, D2, Westinghouse, MHZ_EN57 and St113 fitted to an EU07; the positions of the D2 (`brake handles: the positions of the Knorr D2`).
   - A `CompressorList`, a `PmaxList` and a `Headlights` section.
   - The rear cab's compressor limits (`MinCP_B`, `MaxCP_B`).
   - The controller of the electrodynamic brake apart from the local brake (`SplitEDPneumaticBrake`).

@@ -18,6 +18,8 @@ http://mozilla.org/MPL/2.0/.
 #include <array>
 #include <cmath>
 
+#include "physics/components/sp32/maincircuit.h"
+#include "physics/components/sm41/maincircuit.h"
 #include "physics/components/st43/maincircuit.h"
 #include "physics/components/st44/maincircuit.h"
 
@@ -29,9 +31,9 @@ using physics::DieselElectricMainCircuit;
 // a model of a main circuit, by what its class says of its sections
 struct Model
 {
-	bool (*decides)(std::string const &); // a section of its own, which makes a circuit this one
+	bool (*decides)(std::string_view); // a section of its own, which makes a circuit this one
 	DieselElectricMainCircuit::Section (*section)(std::string const &);
-	bool (*endsList)(std::string const &);
+	bool (*endsList)(std::string_view);
 	std::unique_ptr<DieselElectricMainCircuit> (*make)();
 };
 
@@ -41,7 +43,10 @@ template <class Circuit> constexpr Model modelOf()
 }
 
 constexpr std::array models{
+    // the SM41's own sections (Exciter: and the rest) with the ST43's
+    modelOf<physics::sm41::MainCircuit>(),
     modelOf<physics::st43::MainCircuit>(),
+    modelOf<physics::sp32::MainCircuit>(),
     modelOf<physics::st44::MainCircuit>(),
 };
 

@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <charconv>
 #include <chrono>
+#include <future>
 #include <cmath>
 #include <cstdint>
 #include <format>
@@ -155,7 +156,7 @@ std::optional<place> place_of(nlohmann::json const &Result)
 }
 
 // the number of a key of the results, which the service numbers "1", "2", ...; none for another key
-std::optional<unsigned> number_of_key(std::string const &Key)
+std::optional<unsigned> number_of_key(std::string_view const Key)
 {
 	unsigned result{0};
 	auto const [end, error]{std::from_chars(Key.data(), Key.data() + Key.size(), result)};
@@ -316,7 +317,9 @@ void search::ask(std::string_view const Query)
 			return;
 		}
 	}
-	m_answer = std::async(std::launch::async, fetch, m_query, m_stop);
+	std::packaged_task<std::optional<std::vector<place>>()> request{[query = m_query, stop = m_stop]() { return fetch(query, stop); }};
+	m_answer = request.get_future();
+	m_worker = std::jthread{std::move(request)};
 }
 
 void search::update()

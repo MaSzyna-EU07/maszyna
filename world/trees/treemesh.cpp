@@ -10,12 +10,12 @@ http://mozilla.org/MPL/2.0/.
 #include "world/trees/treemesh.h"
 
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <limits>
 #include <memory>
 #include <numbers>
 #include <span>
+#include <vector>
 
 #include "world/trees/treemath.h"
 
@@ -112,6 +112,66 @@ outline_point widest_of(foliage const Leaves)
 	return *std::ranges::max_element(shape, {}, &outline_point::half_width);
 }
 
+// the bone which swings a branch: the first of the branches on the way to the trunk, as a branch which grows from a swinging one
+// swings with it, not on its own
+std::size_t swingingBone(skeleton const &grown, std::size_t index)
+{
+	while (true)
+	{
+		auto const parent{grown.bones[index].parent};
+		if (parent < 0 || false == grown.bones[static_cast<std::size_t>(parent)].branch)
+			return index;
+		index = static_cast<std::size_t>(parent);
+	}
+}
+
+// how far the branch a vertex is on swings it in a wind of 10 m/s (vertex::swing): the further out along the branch, the further, and
+// the thinner the branch, the further; the trunk not at all, the crown bending as a whole already (sway_of()). a vertex takes the
+// bone of the branch that swings it, whose phase the export writes
+void swingBranches(tree_mesh &mesh, skeleton const &grown)
+{
+	for (auto &part : mesh.parts)
+	{
+		for (auto &point : part.vertices)
+		{
+			if (point.bone >= grown.bones.size() || false == grown.bones[point.bone].branch)
+				continue;
+			auto const swinging{swingingBone(grown, point.bone)};
+			auto const &bone{grown.bones[swinging]};
+			point.bone = static_cast<std::uint8_t>(swinging);
+			auto const out{glm::distance(point.position, bone.pivot)};
+			point.swing = 0.03f * out / std::sqrt(std::max(bone.stiffness, 0.01f));
+		}
+	}
+}
+
+// the leaves of a tree in more detail marked for the shaders, each tree of them in a shade of its own (leaf_mark)
+void markLeaves(tree_mesh &mesh)
+{
+	for (auto &piece : mesh.parts)
+	{
+		if (piece.kind != part::leaves && piece.kind != part::shapedLeaves)
+			continue;
+		for (auto &point : piece.vertices)
+			point.phase += leaf_mark;
+	}
+}
+
+// the points of the outline a leaf drawn in its shape has its sides at (builder::shapedBlade()): the widest three at most, but
+// for the stalk and the tip, in their order along the leaf
+std::vector<outline_point> bladeSides(foliage const leaves)
+{
+	auto const outline{outline_of(leaves)};
+	std::vector<outline_point> sides{outline.begin() + 1, outline.end() - 1};
+	if (sides.size() > 3)
+	{
+		std::ranges::partial_sort(sides, sides.begin() + 3, std::ranges::greater{}, &outline_point::half_width);
+		sides.resize(3);
+		std::ranges::sort(sides, {}, &outline_point::along);
+	}
+	return sides;
+}
+
 bool needles(foliage const Leaves)
 {
 	using enum foliage;
@@ -136,8 +196,9 @@ struct leaf
 class builder
 {
   public:
-	builder(skeleton const &Skeleton, species const &Species, instance const &Tree, int const Level, float const Share, bool const Bare)
-	    : m_skeleton{Skeleton}, m_species{Species}, m_detail{detail_of(Level, Share, Bare)}, m_bare{Bare}, m_random{Tree.seed ^ hash_text(Species.id) ^ 0x6d657368ULL}
+	builder(skeleton const &Skeleton, species const &Species, instance const &Tree, int const Level, float const Share, bool const Bare, bool const detailed)
+	    : m_skeleton{Skeleton}, m_species{Species}, m_detail{detail_of(Level, Share, Bare)}, m_bare{Bare}, shaped{detailed && (Level == 0)}, m_detailed{detailed},
+	      m_random{Tree.seed ^ hash_text(Species.id) ^ 0x6d657368ULL}
 	{
 		m_mesh.level = Level;
 		children();
@@ -365,7 +426,7 @@ class builder
 		auto const keep{std::min(1.f, budget / std::max(1.f, expected))};
 		// a crown seen from a distance has to look as full as near, where the leaves overlap less than clumps of them do: the clumps
 		// are larger still, and the leaves of the nearest level a little larger than life, for the few the budget has room for
-		auto const enlarge{std::min(16.f, std::sqrt(1.f / keep)) * m_detail.fuller};
+		auto const enlarge{std::min(16.f, std::sqrt(1.f / keep)) * m_detail.fuller * fuller()};
 		auto const box{crown_of()};
 		std::vector<leaf> leaves;
 		auto turn{0.f};
@@ -389,6 +450,16 @@ class builder
 		// in the order they come and go: the renderer draws as many of the first ones as the season has
 		std::ranges::stable_sort(leaves, {}, &leaf::rank);
 		return leaves;
+	}
+
+	// a tree in more detail (treegenx.detail) has fuller crowns, the triangles as many: its leaves a quarter larger, the small ones of
+	// the lime, the beech, the hornbeam and the alder up to 1.8 times, whose crowns are as full as those of the oak in life
+	// but were drawn with as many leaves a third of its size, the sky showing through; the needles stay as they are
+	float fuller() const
+	{
+		if (false == m_detailed || needles(m_species.leaves))
+			return 1.f;
+		return std::clamp(std::sqrt(0.2f / std::max(m_species.leaf_size, 0.01f)), 1.25f, 1.8f);
 	}
 
 	// how a leaf is lit as a part of the crown: its normal out of the crown, and darker the deeper in it and the lower it is, where
@@ -432,8 +503,12 @@ class builder
 	void make_leaves()
 	{
 		auto const leaves{place_leaves()};
+		// made before the part of the leaves is taken, so taking it doesn't move the other
+		if (shaped)
+			part_of(part::shapedLeaves, true).lit_as_crown = true;
 		auto &part{part_of(part::leaves, true)};
 		part.lit_as_crown = true;
+		auto *const nearBy{shaped ? &part_of(part::shapedLeaves, true) : nullptr};
 		for (auto const &placed : leaves)
 		{
 			if (m_detail.clumps)
@@ -454,6 +529,8 @@ class builder
 				break;
 			default:
 				leaf_blade(part, placed);
+				if (nearBy != nullptr)
+					shapedBlade(*nearBy, placed);
 				break;
 			}
 		}
@@ -512,6 +589,41 @@ class builder
 		auto const d{add(Part, leaf_vertex(Leaf, middle - side * width, unit(Leaf.face + side * fold), atlas_uv(Leaf, {0.5f - widest.half_width, widest.along}), side))};
 		triangle(Part, a, b, c);
 		triangle(Part, a, c, d);
+	}
+
+	// a leaf in the outline of its species (treegenx.detail, the nearest level, drawn up to shaped_leaves_end): its widest points,
+	// three at most, in their order from the stalk to the tip, folded along the midrib as the diamond is; up to six triangles, where
+	// the diamond has two, so the leaves at arm's length have the edge of an oak's, a maple's or a lime's. the texture lies on it as
+	// on the diamond
+	void shapedBlade(mesh_part &into, leaf const &placed) const
+	{
+		auto const sides{bladeSides(m_species.leaves)};
+		auto const side{glm::cross(placed.along, placed.face)};
+		constexpr float fold{0.2f};
+		constexpr float curl{0.1f};
+		auto const stalk{placed.base + placed.along * (placed.size * 0.1f)};
+		auto const tip{stalk + placed.along * placed.size - placed.face * (curl * placed.size)};
+		auto const first{add(into, leaf_vertex(placed, stalk, placed.face, atlas_uv(placed, {0.5f, 0.f}), side))};
+		auto right{first};
+		auto left{first};
+		for (auto const &point : sides)
+		{
+			auto const width{point.half_width * placed.size};
+			auto const middle{stalk + placed.along * (point.along * placed.size) + placed.face * (fold * width)};
+			auto const nextRight{add(into, leaf_vertex(placed, middle + side * width, unit(placed.face - side * fold), atlas_uv(placed, {0.5f + point.half_width, point.along}), side))};
+			auto const nextLeft{add(into, leaf_vertex(placed, middle - side * width, unit(placed.face + side * fold), atlas_uv(placed, {0.5f - point.half_width, point.along}), side))};
+			if (right == first)
+				triangle(into, first, nextRight, nextLeft);
+			else
+			{
+				triangle(into, left, right, nextRight);
+				triangle(into, left, nextRight, nextLeft);
+			}
+			right = nextRight;
+			left = nextLeft;
+		}
+		auto const last{add(into, leaf_vertex(placed, tip, placed.face, atlas_uv(placed, {0.5f, 1.f}), side))};
+		triangle(into, left, right, last);
 	}
 
 	// a clump of foliage for the distance: a broad diamond about the place of the leaf, facing out of the crown, which the texture of
@@ -716,6 +828,8 @@ class builder
 	species const &m_species;
 	detail m_detail;
 	bool m_bare{false};
+	bool shaped{false}; // the leaves in the outline of their species (treegenx.detail)
+	bool m_detailed{false}; // a tree in more detail (treegenx.detail)
 	random m_random;
 	tree_mesh m_mesh;
 	std::vector<int> m_children;
@@ -737,9 +851,15 @@ mesh_part const *tree_mesh::find(part const Kind) const
 	return found == parts.end() ? nullptr : std::to_address(found);
 }
 
-tree_mesh build_mesh(skeleton const &Skeleton, species const &Species, instance const &Tree, int const Level, float const Share, bool const Bare)
+tree_mesh build_mesh(skeleton const &Skeleton, species const &Species, instance const &Tree, int const Level, float const Share, bool const Bare, bool const detailed)
 {
-	return builder{Skeleton, Species, Tree, Level, Share, Bare}.build();
+	auto made{builder{Skeleton, Species, Tree, Level, Share, Bare, detailed}.build()};
+	if (detailed)
+	{
+		swingBranches(made, Skeleton);
+		markLeaves(made);
+	}
+	return made;
 }
 
 } // namespace trees

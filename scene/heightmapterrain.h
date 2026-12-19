@@ -20,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #include <glm/glm.hpp>
 
 #include "rendering/geometrybank.h"
+#include "rendering/grasskind.h"
 
 // heightmap terrain: the ground of a scenery as a grid of square chunks of heights, kept in the folder
 // terrain/<name>/ of the simulator: a description of the terrain (terrain.yaml) and pack files (.tch, terrain chunks)
@@ -254,7 +255,8 @@ class modifier_shape
   private:
 	modifier const &m_modifier;
 	double m_widest{0.0};
-	glm::dvec2 m_min{0.0}, m_max{0.0};
+	glm::dvec2 m_min{0.0};
+	glm::dvec2 m_max{0.0};
 	double m_cell{16.0};
 	std::vector<std::pair<std::uint64_t, std::uint32_t>> m_grid; // (cell key, segment), sorted
 };
@@ -311,6 +313,8 @@ struct grass_def
 
 // a few kinds to start the palette with
 std::vector<grass_def> const &grass_presets();
+// a kind of the grass palette as the renderer takes it
+gfx::grass_kind GrassKind(grass_def const &kind);
 
 // description of the terrain, terrain.yaml
 struct manifest
@@ -407,7 +411,8 @@ struct mesh
 	gfx::index_array indices;
 	float radius{0.f}; // from the centre of the vertices
 	glm::dvec3 centre{0.0};
-	glm::dvec3 low{0.0}, high{0.0}; // world bounds of the grid, the skirts included
+	glm::dvec3 low{0.0};
+	glm::dvec3 high{0.0}; // world bounds of the grid, the skirts included
 	// the chunk has holes: the cells cut out are left out of the indices (their triangles made empty, so the count of the
 	// indices is the same as without the holes), the indices are its own
 	bool cut{false};

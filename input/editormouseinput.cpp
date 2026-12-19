@@ -11,7 +11,7 @@ http://mozilla.org/MPL/2.0/.
 #include "input/editormouseinput.h"
 
 bool
-editormouse_input::init() {
+editormouse_input::init() const {
 
     return true;
 }

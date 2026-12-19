@@ -61,7 +61,7 @@ std::optional<double> parse_number(std::string const &Text) {
 		if (used != number.size() || false == valid(value))
 			return std::nullopt;
 		return value;
-	} catch (std::exception const &) {
+	} catch (std::logic_error const &) {
 		return std::nullopt;
 	}
 }
@@ -231,7 +231,7 @@ void store::record(std::string const &Vehicle, reading const &Odometer, day cons
 	if (lookup == m_states.end()) {
 		if (false == Odometer.moved())
 			return;
-		m_states.emplace(Vehicle, recorded);
+		m_states.try_emplace(Vehicle, recorded);
 		m_modified = true;
 		return;
 	}
@@ -319,12 +319,12 @@ std::optional<double> legacy_state(std::filesystem::path const &Vehicledirectory
 
 double guessed_state(std::string const &Vehicle) {
 	// FNV-1a, stable between the builds unlike std::hash
-	std::uint64_t hash{14695981039346656037ull};
+	std::uint64_t hash{14695981039346656037ULL};
 	for (auto const character : Vehicle) {
 		hash ^= static_cast<unsigned char>(character);
-		hash *= 1099511628211ull;
+		hash *= 1099511628211ULL;
 	}
-	return 10000.0 + static_cast<double>(hash % 490000ull);
+	return 10000.0 + static_cast<double>(hash % 490000ULL);
 }
 
 reading starting_state(store const &States, std::string const &Vehicle, std::filesystem::path const &Vehicledirectory,
@@ -377,7 +377,7 @@ store &states() {
 		std::ifstream input{file(), std::ios::binary};
 		if (input.is_open()) {
 			auto const count{result.read(input)};
-			WriteLog("Odometer states of " + std::to_string(count) + " vehicles read from \"" + file().string() + "\"");
+			WriteLog(std::format("Odometer states of {} vehicles read from \"{}\"", count, file().string()));
 		}
 		return result;
 	}();
@@ -398,8 +398,7 @@ store as_written(store const &States, day const Today) {
 // the states written to the file aside of File, Temporary. the error names File: the name of the file aside holds the
 // number of the process, which would make the error differ from run to run
 bool write_aside(store const &States, std::filesystem::path const &Temporary, std::filesystem::path const &File) {
-	std::ofstream output{Temporary, std::ios::binary | std::ios::trunc};
-	if (output.is_open()) {
+	if (std::ofstream output{Temporary, std::ios::binary | std::ios::trunc}; output.is_open()) {
 		States.write(output);
 		if (output.good())
 			return true;
@@ -455,7 +454,7 @@ bool save(store &States, std::filesystem::path const &File, day const Today, std
 	// written aside first, a crash in the middle of a write doesn't lose the states. the file aside is this process'
 	// own, the other simulations write theirs
 	auto temporary{File};
-	temporary += "." + std::to_string(process_id()) + ".tmp";
+	temporary += std::format(".{}.tmp", process_id());
 	if (false == write_aside(States, temporary, File))
 		return false;
 	if (auto const placed{put_in_place(temporary, File)}; placed) {

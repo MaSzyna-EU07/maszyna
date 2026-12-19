@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "application/application.h"
 #include "application/drivermode.h"
+#include "application/framebuffersize.h"
 #include "application/editormode.h"
 #include "application/scenarioloadermode.h"
 #include "launcher/launchermode.h"
@@ -25,6 +26,8 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/dictionary.h"
 #include "scene/sceneeditor.h"
 #include "scene/farterrain.h"
+#include "scene/grassclumps.h"
+#include "scene/grassground.h"
 #include "rendering/renderer.h"
 #include "rendering/geometrystreamer.h"
 #include "rendering/common/modelprefetch.h"
@@ -68,6 +71,10 @@ http://mozilla.org/MPL/2.0/.
 #pragma comment(lib, "dbghelp.lib")
 #pragma comment(lib, "version.lib")
 #include <timeapi.h>
+#endif
+
+#ifdef __APPLE__
+#include "application/macoswindow.h"
 #endif
 
 #ifdef __unix__
@@ -189,6 +196,13 @@ void focus_callback(GLFWwindow *window, int focus)
 	Application.on_focus_change(focus != 0);
 }
 
+// the close button of the window, Alt+F4: the mode may keep the window open to ask first
+void close_callback(GLFWwindow *window)
+{
+	if (Application.hold_quit())
+		glfwSetWindowShouldClose(window, GLFW_FALSE);
+}
+
 void cursor_enter_callback(GLFWwindow *window, int entered)
 {
 	if (scripted_input::HoldsMouse())
@@ -196,9 +210,12 @@ void cursor_enter_callback(GLFWwindow *window, int entered)
 	ui_layer::cursor_enter_callback(entered);
 }
 
-void framebuffer_resize_callback(GLFWwindow *, int w, int h)
+void framebuffer_resize_callback(GLFWwindow *window, int, int)
 {
-	Global.fb_size = glm::ivec2(w, h);
+	int width{0};
+	int height{0};
+	GetFramebufferSize(window, &width, &height);
+	Global.fb_size = glm::ivec2(width, height);
 }
 
 void window_resize_callback(GLFWwindow *, int w, int h)
@@ -728,8 +745,24 @@ double eu07_application::generate_sync()
 	return sync;
 }
 
+bool eu07_application::hold_quit()
+{
+	if (m_modestack.empty())
+		return false;
+	auto const top{m_modestack.top()};
+	if (m_modes[top] != nullptr && m_modes[top]->hold_quit())
+		return true;
+	// the editor left for the driving keeps what it changed in the scenery: it comes back over the driving to ask about it
+	if (top != driver || m_modes[driver] == nullptr || m_modes[editor] == nullptr || false == m_modes[editor]->hold_quit())
+		return false;
+	static_cast<driver_mode &>(*m_modes[driver]).push_editor();
+	return true;
+}
+
 void eu07_application::queue_quit(bool direct)
 {
+	if (hold_quit())
+		return;
 	if (direct || !m_modes[m_modestack.top()]->is_command_processor())
 	{
 		glfwSetWindowShouldClose(m_windows[0], GLFW_TRUE);
@@ -738,12 +771,6 @@ void eu07_application::queue_quit(bool direct)
 
 	command_relay relay;
 	relay.post(user_command::quitsimulation, 0.0, 0.0, GLFW_PRESS, 0);
-}
-
-bool eu07_application::is_server() const
-{
-
-	return m_network && m_network->servers;
 }
 
 bool eu07_application::is_client() const
@@ -921,6 +948,18 @@ int eu07_application::run()
 			// the spans of the power lines over the chunks just loaded hang as the air is now
 			simulation::PowerLines.Update();
 		}
+		else if (simulation::is_ready && (scene::ClassicGrassClumps::Wanted() || scene::ClassicGrassGround::Wanted()) && (GfxRenderer != nullptr))
+		{
+			// the clumps of grass of the classic scenery (gfx.grass.classic) and the grass of its ground (gfx.grass.ground), which
+			// the heightmap terrain hands over with its own
+			std::vector<gfx::grass_kind> kinds;
+			std::vector<gfx::grass_chunk> chunks;
+			if (scene::ClassicGrassClumps::Wanted())
+				scene::GrassClumps.Publish(Global.pCamera.Pos, scene::ClassicGrassClumps::Reach(), kinds, chunks);
+			if (scene::ClassicGrassGround::Wanted())
+				scene::GrassGround.Publish(Global.pCamera.Pos, scene::ClassicGrassClumps::Reach(), kinds, chunks);
+			GfxRenderer->Terrain_Grass(kinds, chunks);
+		}
 		// the tiles of the far terrain the walk of the scene asked for (gfx.terrain.far)
 		if (simulation::is_ready && scene::FarTerrain.Active())
 			scene::FarTerrain.Update();
@@ -1009,20 +1048,6 @@ bool eu07_application::request(python_taskqueue::task_request const &Task)
 		// clean up allocated resources since the worker won't
 	}
 	return result;
-}
-
-// ensures the main thread holds the python gil and can safely execute python calls
-void eu07_application::acquire_python_lock()
-{
-
-	m_taskqueue.acquire_lock();
-}
-
-// frees the python gil and swaps out the main thread
-void eu07_application::release_python_lock()
-{
-
-	m_taskqueue.release_lock();
 }
 
 void eu07_application::exit()
@@ -1323,6 +1348,10 @@ GLFWwindow *eu07_application::window(int const Windowindex, bool visible, int wi
 	}
 
 	glfwWindowHint(GLFW_VISIBLE, visible);
+#ifdef __APPLE__
+	// the scale of the layer is the game's (gfx.retina no, a resolution of its own in full screen): glfw keeps off it
+	glfwWindowHint(GLFW_SCALE_FRAMEBUFFER, macos::HasFramebufferScale() ? GLFW_FALSE : GLFW_TRUE);
+#endif
 
 	if (share_ctx && (m_gfxbackend != nullptr) && (false == m_gfxbackend->gl_context))
 	{
@@ -1539,12 +1568,15 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 	Global.test.build_caches = false == testcommandline.build_caches.empty();
 	Global.test.keep_binary_terrain = testcommandline.keep_binary_terrain;
 	Global.test.reuse_segments = testcommandline.reuse_segments;
+	Global.test.world_source_only = testcommandline.world_source_only;
+	if (Global.test.build_caches)
+		Global.test.arguments.assign(Argv + 1, Argv + Argc);
 
 	// the simulation snapshots to load and to take (--load-snapshot, --snapshot-at)
 	auto const snapshotcommandline{simulation::snapshot::parse_command_line(arguments)};
 	if (false == snapshotcommandline.error.empty())
 	{
-		std::cerr << snapshotcommandline.error << std::endl;
+		std::cerr << snapshotcommandline.error << '\n';
 		simulation::test().conclude(simulation::test_result::error, snapshotcommandline.error);
 		return -1;
 	}
@@ -1632,7 +1664,7 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 			// taken from the command line above, with its value
 			++i;
 		}
-		else if (token == "--test-no-assets" || token == "--keep-binary-terrain" || token == "--reuse-segments" || token == "--player-settings")
+		else if (token == "--test-no-assets" || token == "--keep-binary-terrain" || token == "--reuse-segments" || token == "--player-settings" || token == "--world-source-only")
 		{
 			// taken from the command line above, applied once the settings files are read
 		}
@@ -1809,6 +1841,38 @@ std::string running_system()
 #endif
 }
 
+#ifdef __APPLE__
+// the scale of the layers of the windows (macos::SetFramebufferScale()): the pixels of the screen for a point, or 1 with
+// gfx.retina no. in full screen the window takes the whole screen, and the resolution picked, in points as the size of the
+// screen is, is the size it is drawn at: the scale shrinks by it and the system scales the image up. glfw's own scale where it
+// comes to the backing scale of the screen
+void setFramebufferScale(GLFWmonitor *monitor, bool const fullScreen)
+{
+	if (monitor == nullptr)
+	{
+		// no display (a test runner without one): no screen to take the scale from
+		macos::SetFramebufferScale(1.f);
+		WriteLog("main window: 1 pixel for a point, no screen");
+		return;
+	}
+	float backing{1.f};
+	glfwGetMonitorContentScale(monitor, &backing, nullptr);
+	auto scale{Global.gfxRetina ? backing : 1.f};
+	auto own{false == Global.gfxRetina};
+	if (auto const *mode{glfwGetVideoMode(monitor)}; fullScreen && (mode != nullptr))
+	{
+		if ((Global.window_size.x > 0) && (Global.window_size.x < mode->width))
+		{
+			scale *= static_cast<float>(Global.window_size.x) / static_cast<float>(mode->width);
+			own = true;
+		}
+		Global.window_size = {mode->width, mode->height};
+	}
+	macos::SetFramebufferScale(own ? scale : 0.f);
+	WriteLog(std::format("main window: {} pixels for a point of the screen{}", scale, own ? "" : " (the screen's)"));
+}
+#endif
+
 } // namespace
 
 void eu07_application::apply_gpu_policy()
@@ -1897,7 +1961,7 @@ void eu07_application::select_gfx_backend()
 	}
 	else if (Global.GfxRenderer == "null")
 	{
-		// draws nothing and loads no textures (test mode)
+		// draws nothing (test mode): reads the materials and what the texture files say of them, with no texture made
 		m_gfxbackend = factory->backend("null");
 	}
 
@@ -1941,7 +2005,14 @@ int eu07_application::create_main_window()
 	// test mode keeps its window hidden: glfw, the ui and the input still need one, but nothing is shown in it.
 	// so does a selftest of the editor run while the computer is in use for something else: never shown nor focused
 	bool const shown{false == Global.test.enabled && selftest_script("EU07_EDITOR_SELFTEST_HIDDEN") == nullptr};
-	auto *mainwindow = window(-1, shown, Global.window_size.x, Global.window_size.y, Global.bFullScreen && shown ? monitor : nullptr, true, false);
+	auto *fullscreenmonitor{Global.bFullScreen && shown ? monitor : nullptr};
+#ifdef __APPLE__
+	// the system's full screen rather than glfw's: a window on the monitor picked, which the system then takes whole
+	auto const systemfullscreen{fullscreenmonitor != nullptr};
+	fullscreenmonitor = nullptr;
+	setFramebufferScale(monitor, systemfullscreen);
+#endif
+	auto *mainwindow = window(-1, shown, Global.window_size.x, Global.window_size.y, fullscreenmonitor, true, false);
 
 	if (mainwindow == nullptr)
 	{
@@ -1959,10 +2030,21 @@ int eu07_application::create_main_window()
 		return -1;
 	}
 
+#ifdef __APPLE__
+	if (systemfullscreen)
+	{
+		int x{0};
+		int y{0};
+		glfwGetMonitorPos(monitor, &x, &y);
+		glfwSetWindowPos(mainwindow, x, y);
+		macos::EnterFullScreen(mainwindow);
+	}
+#endif
+
 	{
 		int width, height;
 
-		glfwGetFramebufferSize(mainwindow, &width, &height);
+		GetFramebufferSize(mainwindow, &width, &height);
 		framebuffer_resize_callback(mainwindow, width, height);
 
 		glfwGetWindowSize(mainwindow, &width, &height);
@@ -2008,6 +2090,7 @@ void eu07_application::init_callbacks()
 	glfwSetFramebufferSizeCallback(window, framebuffer_resize_callback);
 	glfwSetWindowFocusCallback(window, focus_callback);
 	glfwSetCursorEnterCallback(window, cursor_enter_callback);
+	glfwSetWindowCloseCallback(window, close_callback);
 	if (Global.test.enabled)
 	{
 		// a test takes no input: keys and clicks sent to its hidden window would change the run
@@ -2147,13 +2230,9 @@ bool eu07_application::init_network()
 		// we're simulation master
 		// TODO: sort out this timezone mess
 		std::time_t utc_now = std::time(nullptr);
-
-		std::tm const tm_local = local_tm(utc_now);
-		std::tm const tm_utc = utc_tm(utc_now);
-
-		int64_t offset = tm_local.tm_hour * 3600 + tm_local.tm_min * 60 + tm_local.tm_sec - (tm_utc.tm_hour * 3600 + tm_utc.tm_min * 60 + tm_utc.tm_sec);
-
-		Global.starting_timestamp = utc_now + offset;
+		// the local clock's reading, kept as if it were UTC (utc_tm() takes it apart); with the date of the local
+		// clock, which around midnight isn't the one of UTC
+		Global.starting_timestamp = utc_now + clock_offset(local_tm(utc_now), utc_tm(utc_now));
 		Global.ready_to_load = true;
 	}
 

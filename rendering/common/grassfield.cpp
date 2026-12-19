@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "rendering/common/grassfield.h"
 
+#include "rendering/common/fargrass.h"
 #include "simulation/simulationenvironment.h"
 #include "simulation/simulationtime.h"
 #include "utilities/Globals.h"
@@ -39,51 +40,10 @@ float lod_share(float const Distance, float const Thinning, float const Fade, fl
 	return share * (1.f - t * t * (3.f - 2.f * t));
 }
 
-// the grass through the year, by the day of the year: x how dry it is, y how fresh (the green of spring), z how grown (share
-// of the height). the turns follow the seasons of the textures (world_environment::compute_season(): winter till day 65,
-// spring till 158, summer till 252, autumn till 341): dormant and dry in winter, greening up and growing through spring,
-// fresh in May, drying out from August, the dry grass lying lower towards winter
-glm::vec3 grass_season(int const Yearday)
+// the blades of a kind on a square metre where it's painted thickest: gfx.grass.light gives the grasses more of them, the crops not
+float drawnDensity(gfx::grass_kind const &Kind)
 {
-	struct point
-	{
-		float day;
-		glm::vec3 value;
-	};
-	static std::array<point, 11> const year{{{1.f, {0.80f, 0.f, 0.55f}},    {65.f, {0.80f, 0.f, 0.55f}},   {100.f, {0.45f, 0.3f, 0.70f}}, {135.f, {0.05f, 1.f, 0.90f}},
-	                                         {170.f, {0.f, 0.4f, 1.f}},     {200.f, {0.10f, 0.f, 1.f}},    {240.f, {0.35f, 0.f, 1.f}},    {280.f, {0.50f, 0.f, 0.95f}},
-	                                         {320.f, {0.65f, 0.f, 0.80f}},  {341.f, {0.80f, 0.f, 0.60f}},  {367.f, {0.80f, 0.f, 0.55f}}}};
-	auto const day{std::clamp(static_cast<float>(Yearday), 1.f, 366.f)};
-	for (std::size_t i = 1; i < std::size(year); ++i)
-		if (day <= year[i].day)
-		{
-			auto const t{(day - year[i - 1].day) / (year[i].day - year[i - 1].day)};
-			return glm::mix(year[i - 1].value, year[i].value, t * t * (3.f - 2.f * t));
-		}
-	return year[std::size(year) - 1].value;
-}
-
-// the distances of a kind (as frame_draw::lod: where it thins out, where it fades, where it ends) and how much wider its blades
-// grow as fewer of them are drawn (the power of the share); the grass has those of the frame, a crop with a reach of its own
-// thins out later and keeps the field covered
-glm::vec4 kind_lod(gfx::grass_kind const &Kind, glm::vec4 const &Frame)
-{
-	auto const reach{Kind.reach * std::max(0.f, Global.gfx_grass_crops)};
-	if (reach <= 0.f)
-		return glm::vec4{Frame.x, Frame.y, Frame.z, 0.5f};
-	auto const end{std::max(reach, 10.f)};
-	return glm::vec4{std::max(3.f, end * 0.27f), end - std::max(15.f, end * 0.1f), end, 0.9f};
-}
-
-// a kind which is a crop: a plant, or a kind with a reach of its own. With gfx.grass.crops 0 the crops aren't drawn at all
-bool is_crop(gfx::grass_kind const &Kind)
-{
-	return Kind.archetype != 0 || Kind.reach > 0.f;
-}
-
-bool drawn(gfx::grass_kind const &Kind)
-{
-	return Global.gfx_grass_crops > 0.f || false == is_crop(Kind);
+	return (Global.gfx_grass_light && false == GrassKindIsCrop(Kind)) ? Kind.density * grassLightDensity : Kind.density;
 }
 
 // what of the kinds of a chunk is the same in every tile: the table of the kinds (chunk_draw) and the shares of their blades
@@ -120,8 +80,8 @@ struct chunk_kinds
 	chunk_kinds(std::vector<gfx::grass_kind> const &Kinds, std::array<int, 4> const &Indices, glm::vec4 const &Frame)
 	{
 		for (auto const index : Indices)
-			if (index >= 0 && index < static_cast<int>(Kinds.size()) && drawn(Kinds[index]))
-				densest = std::max(densest, Kinds[index].density);
+			if (index >= 0 && index < static_cast<int>(Kinds.size()) && GrassKindDrawn(Kinds[index], Global.gfx_grass_crops))
+				densest = std::max(densest, drawnDensity(Kinds[index]));
 		if (densest <= 0.f)
 			return;
 		for (std::size_t i = 0; i < Indices.size(); ++i)
@@ -129,9 +89,9 @@ struct chunk_kinds
 			if (Indices[i] < 0 || Indices[i] >= static_cast<int>(Kinds.size()))
 				continue;
 			auto const &kind{Kinds[Indices[i]]};
-			if (false == drawn(kind))
+			if (false == GrassKindDrawn(kind, Global.gfx_grass_crops))
 				continue;
-			crop[i] = is_crop(kind);
+			crop[i] = GrassKindIsCrop(kind);
 			base[i] = glm::vec4{kind.base, 0.f};
 			tip[i] = glm::vec4{kind.tip, 0.f};
 			shape[i] = glm::vec4{kind.height, kind.variation, kind.width, kind.bend};
@@ -139,9 +99,9 @@ struct chunk_kinds
 			head[i] = glm::vec4{kind.head, static_cast<float>(kind.archetype)};
 			headshape[i] = glm::vec4{kind.head_length, kind.head_width, kind.head_droop, kind.awns};
 			light[i] = glm::vec4{kind.translucency, kind.sheen, 0.f, 0.f};
-			lods[i] = kind_lod(kind, Frame);
+			lods[i] = GrassKindLod(kind, Frame, Global.gfx_grass_crops);
 			archetype[i] = kind.archetype;
-			share[static_cast<glm::length_t>(i)] = kind.density / densest;
+			share[static_cast<glm::length_t>(i)] = drawnDensity(kind) / densest;
 			// the awns and a hanging ear reach above the height too
 			tallest = std::max(tallest, (kind.height + kind.awns) * 1.5f);
 		}
@@ -352,14 +312,11 @@ bool grass_field::prepare(glm::dvec3 const &Camera, std::function<bool(scene::bo
 	m_chunkdraws.clear();
 	m_tiledraws.clear();
 	m_triangles = 0;
-	// whole up to the distance, thinning out to the fading distance
-	auto const fade{std::max(5.f, Global.gfx_grass_distance)};
-	auto const reach{std::max(fade + 1.f, Global.gfx_grass_fadedistance)};
-	auto const thinning{std::max(3.f, fade * 0.2f)};
+	m_frame.lod = GrassFrameLod(Global.gfx_grass_distance, Global.gfx_grass_fadedistance);
+	auto const reach{m_frame.lod.z};
 	auto const multiplier{std::max(0.f, Global.gfx_grass_density)};
 
-	m_frame.lod = glm::vec4{thinning, fade, reach, 0.f};
-	auto const season{grass_season(simulation::Time.year_day())};
+	auto const season{GrassSeason(simulation::Time.year_day())};
 	m_frame.season = glm::vec4{season.x, season.y, season.z, 0.f};
 	// the wind sways the blades along it, harder in the gusts
 	auto const wind{glm::vec3{simulation::Environment.wind()}};
@@ -416,8 +373,10 @@ void grass_field::prepare_chunk(std::uint64_t const Id, chunk const &Chunk, prep
 			continue;
 		if (false == Visible(scene::bounding_area{Chunk.to_world((low + high) * 0.5), static_cast<float>(glm::length(high - low) * 0.5)}))
 			continue;
+		// gfx.grass.light: more blades of the grasses (drawnDensity()), and as many more of them in a tile at most
+		auto const lightDensity{(Global.gfx_grass_light && false == plan.crop) ? grassLightDensity : 1.f};
 		auto const full{tilesize * tilesize * kinds.densest * Pass.multiplier * fill};
-		auto const count{std::min(plan.crop ? max_plants : max_blades, static_cast<int>(std::ceil(full * plan.share)))};
+		auto const count{std::min(plan.crop ? max_plants : static_cast<int>(max_blades * lightDensity), static_cast<int>(std::ceil(full * plan.share)))};
 		if (count <= 0)
 			continue;
 		if (false == set)
@@ -429,7 +388,8 @@ void grass_field::prepare_chunk(std::uint64_t const Id, chunk const &Chunk, prep
 			draw.offset = Chunk.placed ? Chunk.origin - Pass.camera : glm::dvec3{Chunk.corner.x - camera.x, -camera.y, Chunk.corner.y - camera.z};
 			draw.placed = Chunk.placed;
 			draw.turn = glm::mat4{glm::mat3{Chunk.frame}};
-			draw.chunk = glm::vec4{Chunk.size, static_cast<float>(Chunk.cells), static_cast<float>(Chunk.samples), 0.f};
+			// w: the blades lit as blades (gfx.grass.light, grass_plant.glsl)
+			draw.chunk = glm::vec4{Chunk.size, static_cast<float>(Chunk.cells), static_cast<float>(Chunk.samples), Global.gfx_grass_light ? 1.f : 0.f};
 			draw.camera = glm::vec4{static_cast<float>(camera.x - Chunk.corner.x), static_cast<float>(camera.y), static_cast<float>(camera.z - Chunk.corner.y), 0.f};
 			kinds.into(draw);
 			draw.first = m_tiledraws.size();

@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <atomic>
 #include <chrono>
+#include <numbers>
 #include <vector>
 #include <deque>
 #include <array>
@@ -28,6 +29,7 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/shapespill.h"
 #include "scene/routeprefetch.h"
 #include "scene/sectiongrid.h"
+#include "scene/nodeends.h"
 #include "world/Track.h"
 #include "world/Traction.h"
 #include "audio/sound.h"
@@ -110,6 +112,11 @@ struct scratch_data {
         bool terrainBlocks{ false };
         // world.terrain.heights: with terrainBlocks, the height layer is made of the terrain while the tape is recorded
         bool terrain_heights{ false };
+        // world.terrain.prefabs: with terrainBlocks, while the tape is recorded, the shapes of template instances are noted as they're
+        // placed, for the prefabs of the cache of the shapes (scene/prefabblocks.h)
+        bool prefabs{ false };
+        // with prefabs, the shape being put in the region comes from a template instance
+        bool templateShape{ false };
         // the scenario has a usable binary terrain file of its own, which the load without world.terrain would read
         bool terrainClassic{ false };
         // world.terrain gave way to an included SBT file, and the load went on as without the key (include_binary_terrain())
@@ -300,6 +307,9 @@ public:
 	// generates renderable version of held non-instanced geometry in specified geometry bank, the shapes in shapeBank
     void
         create_geometry( gfx::geometrybank_handle const &Bank, gfx::geometrybank_handle const &shapeBank );
+	// the planes of the clumps of grass moved out of the shapes, to be drawn as the blades of the grass near (scene/grassclumps.h)
+	void
+	    TakeGrassClumps();
 	void
 	    create_map_geometry(std::vector<gfx::basic_vertex> &Bank, const gfx::geometrybank_handle Extra);
 	void
@@ -412,7 +422,7 @@ public:
     void
         enclose_area( scene::basic_node *Node );
 // members
-    scene::bounding_area m_area { glm::dvec3(), static_cast<float>( 0.5 * M_SQRT2 * EU07_CELLSIZE ) };
+    scene::bounding_area m_area { glm::dvec3(), static_cast<float>( 0.5 * std::numbers::sqrt2 * EU07_CELLSIZE ) };
     bool m_active { false }; // whether the cell holds any actual data content
     shapenode_sequence m_shapesopaque; // opaque pieces of geometry
     shapenode_sequence m_shapestranslucent; // translucent pieces of geometry
@@ -421,12 +431,16 @@ public:
     instance_sequence m_instancesopaque;
     // the instances of m_instancesopaque drawn each on its own (TAnimModel::m_instanceable false), in the same order: the walks
     // go through these instead of reading every instance of the cell in each pass. made by the walks for the version of the
-    // instance records they go by and the count of the instances they were made from (gfx::scene_walk::Single_Instances())
+    // instance records they go by and the changes of the instances of the cell they were made after
+    // (gfx::scene_walk::Single_Instances())
     struct single_instances {
         instance_sequence instances;
         unsigned int version { 0 };
         std::size_t source { 0 };
     };
+    // instances drawn on their own put into the cell or taken out of it so far: one taken out and another put in keep the count of
+    // the instances, not this
+    std::size_t m_instancechanges { 0 };
     // the walks make the list through a const cell, under the walk lock held exclusive (gfx::walk_sync::change)
     detached_cache<single_instances> m_instancessingle;
     instance_sequence m_instancetranslucent;
@@ -528,7 +542,8 @@ public:
     void
         erase( Type_ *Node ) {
             auto &targetcell { cell( Node->location() ) };
-            // TODO: re-calculate bounding area after removal
+            // NOTE: the bounding area of the section isn't shrunk, it only ever grows, as the area of the cell does
+            // (basic_cell::erase()): too large an area costs some culling and nothing else
             targetcell.erase( Node ); }
     // registers provided node in the lookup directory of the section enclosing specified point
     template <class Type_>
@@ -703,7 +718,7 @@ public:
 // members
     // placement and visibility
 
-    scene::bounding_area m_area { glm::dvec3(), static_cast<float>( 0.5 * M_SQRT2 * EU07_SECTIONSIZE ) };
+    scene::bounding_area m_area { glm::dvec3(), static_cast<float>( 0.5 * std::numbers::sqrt2 * EU07_SECTIONSIZE ) };
     // content
     cell_array m_cells; // partitioning scheme
     shapenode_sequence m_shapes; // large pieces of opaque geometry and (legacy) terrain
@@ -792,9 +807,7 @@ public:
     void
         insert_and_register( Type_ *Node ) {
             insert( Node );
-            for( auto const &point : Node->endpoints() ) {
-                if( point_inside( point ) ) {
-                    section( point ).register_node( Node, point ); } } }
+            node_ends::Register( *this, Node ); }
     // where the first node or shape inserted since the last take_insert() went, for the region of the statement of the scenery that
     // put it there (the logic cache, world/worldlogiccache.h)
     void
@@ -814,9 +827,7 @@ public:
     template <class Type_>
     void
         erase_and_unregister( Type_ *Node ) {
-            for( auto const &point : Node->endpoints() ) {
-                if( point_inside( point ) ) {
-                    section( point ).unregister_node( Node, point ); } }
+            node_ends::Unregister( *this, Node );
             erase( Node ); }
     // find a vehicle located nearest to specified point, within specified radius. reurns: located vehicle and distance
     std::tuple<TDynamicObject *, float>
@@ -882,10 +893,12 @@ public:
     // where the cache of the shapes wasn't written and read back, or a write to the spill failed. nothing without a spill
     void
         RestoreSpilledShapes();
+    // what became of the height layer StoreHeights() writes: written, nothing to write (no terrain), or it couldn't be written
+    enum class HeightsStored { written, nothing, failed };
     // world.terrain: writes the height layer of the shapes of the terrain files and of the heightmap terrain into its cache file
     // (scene/heightlayer.h), while the sections hold their shapes, or of the terrain of the spill StoreShapes() wrote (SpillShapes()).
-    // nothing is written when there's neither. returns: whether it was written
-    bool
+    // nothing is written when there's neither
+    HeightsStored
         StoreHeights( std::string const &Filename, std::uint64_t Engine, std::uint64_t Source, height_layer::Heightmap const &Terrain );
     // world.terrain: the sections of the cache of the shapes, made where the region has none, take the radii of their areas from it
     // and get their shapes from their blocks when their geometry is made
@@ -960,6 +973,8 @@ public:
     bool storesGround { false }; // see StoresGround()
     std::unique_ptr<shape_spill::Spill> shapeSpill; // see SpillShapes()
     std::unique_ptr<shape_spill::TerrainSpill> terrainSpill; // see SpillShapes()
+    // world.terrain.prefabs: the geometries of the shapes of template instances placed while the tape is recorded, for StoreShapes()
+    prefab_blocks::Library prefabLibrary;
     // the way the vehicle RouteAhead() was asked for last moves
     route_prefetch::Heading<TDynamicObject> routeHeading;
 

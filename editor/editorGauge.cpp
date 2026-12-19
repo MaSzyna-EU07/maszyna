@@ -10,6 +10,8 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "editor/editorGauge.hpp"
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <fstream>
 #include <limits>
@@ -98,7 +100,7 @@ private:
 			return m_values.front() * (Chainage - m_chainage.front());
 		if (Chainage >= m_chainage.back())
 			return m_integral.back() + m_values.back() * (Chainage - m_chainage.back());
-		auto const next{static_cast<std::size_t>(std::upper_bound(m_chainage.begin(), m_chainage.end(), Chainage) - m_chainage.begin())};
+		auto const next{static_cast<std::size_t>(std::ranges::upper_bound(m_chainage, Chainage) - m_chainage.begin())};
 		auto const i{next - 1};
 		auto const span{m_chainage[next] - m_chainage[i]};
 		auto const offset{Chainage - m_chainage[i]};
@@ -136,7 +138,7 @@ bool wheel_zone(profile::point const &Point)
 }
 
 // names of the kinds in the file
-char const *const kind_names[]{"unified", "installation", "road"};
+std::array const kind_names{"unified", "installation", "road"};
 
 // outline from the points listed top down, in millimetres, as in the tables of the standard, over the lower part
 profile installation(std::string const &Name, std::vector<std::pair<int, int>> const &Points)
@@ -154,7 +156,11 @@ place outline_point(profile const &Profile, section const &Section, std::size_t 
 	// the step at the top of the lower part belongs to it from below
 	bool const lower{point.height < lower_part - 1e-9 || (point.height < lower_part + 1e-9 && Index > 0 && Profile.outline[Index - 1].height < lower_part - 1e-9)};
 	auto const i{Side > 0 ? 1 : 0};
-	auto const widening{wheel_zone(point) ? 0.0 : lower ? Section.lower[i] : Section.upper[i] + Section.cant[i] * point.height / 1.5};
+	auto const widening{[&] {
+		if (wheel_zone(point))
+			return 0.0;
+		return lower ? Section.lower[i] : Section.upper[i] + Section.cant[i] * point.height / 1.5;
+	}()};
 	auto const width{Section.base + point.half_width + widening};
 	place const result{Side * width, point.height};
 	return lower && Section.tilt != 0.0 ? turn(Section, result, Section.tilt) : result;
@@ -163,11 +169,18 @@ place outline_point(profile const &Profile, section const &Section, std::size_t 
 // sign of the curvature at the points, from the nearest curve along the line where it's straight
 std::vector<double> curve_sides(std::vector<double> const &Curvature)
 {
-	auto const side{[](double const Curvature) { return std::abs(Curvature) > 1e-6 ? (Curvature > 0.0 ? 1.0 : -1.0) : 0.0; }};
-	std::vector<double> sides(Curvature.size(), 0.0);
+	auto const side{[](double const Curvature) {
+		if (std::abs(Curvature) <= 1e-6)
+			return 0.0;
+		return Curvature > 0.0 ? 1.0 : -1.0;
+	}};
+	std::vector sides(Curvature.size(), 0.0);
 	double last{0.0};
 	for (std::size_t i = 0; i < Curvature.size(); ++i)
-		sides[i] = last = side(Curvature[i]) != 0.0 ? side(Curvature[i]) : last;
+	{
+		last = side(Curvature[i]) != 0.0 ? side(Curvature[i]) : last;
+		sides[i] = last;
+	}
 	last = 0.0;
 	for (std::size_t i = Curvature.size(); i-- > 0;)
 	{
@@ -198,7 +211,7 @@ std::vector<profile> default_profiles()
 	std::vector<profile::point> const gpl1{{2.000, 3.050}, {1.900, 3.850}, {1.800, 4.250}, {1.600, 4.500}, {1.450, 4.632}};
 	std::vector<profile::point> const gpl2{{2.000, 3.625}, {1.920, 4.900}};
 	std::vector<profile::point> const pantograph{{1.450, 6.600}, {1.150, 6.900}, {0.0, 6.900}};
-	auto const make{[&](std::string const &Name, std::vector<std::vector<profile::point>> const &Parts) {
+	auto const make{[&lower](std::string const &Name, std::vector<std::vector<profile::point>> const &Parts) {
 		profile result{Name, kind::unified, lower};
 		for (auto const &part : Parts)
 			result.outline.insert(result.outline.end(), part.begin(), part.end());
@@ -236,7 +249,7 @@ std::vector<profile> load_profiles(std::string const &File)
 		std::string kind;
 		if (false == static_cast<bool>(stream >> std::quoted(profile.name) >> kind))
 			continue;
-		auto const known{std::find(std::begin(kind_names), std::end(kind_names), kind)};
+		auto const known{std::ranges::find(kind_names, kind)};
 		if (known == std::end(kind_names))
 			continue;
 		profile.kind = static_cast<gauge::kind>(known - std::begin(kind_names));
@@ -261,39 +274,49 @@ void save_profiles(std::string const &File, std::vector<profile> const &Profiles
 	}
 }
 
+// the widening of one side of the route, from the curvature and the cant, put to the sections
+void widen_side(kind const Kind, std::vector<double> const &Chainage, std::vector<double> const &Curvature, std::vector<double> const &Cant, int const Side, std::vector<section> &Result)
+{
+	auto const count{Chainage.size()};
+	// the parts when it's the inner side of the curve and when it's the outer one
+	std::vector<double> upperinner(count);
+	std::vector<double> upperouter(count);
+	std::vector<double> lowerinner(count);
+	std::vector<double> lowerouter(count);
+	std::vector<double> cantinner(count);
+	std::vector<double> cantouter(count);
+	for (std::size_t i = 0; i < count; ++i)
+	{
+		if (std::abs(Curvature[i]) < 1e-6)
+			continue;
+		auto const radius{1.0 / std::abs(Curvature[i])};
+		bool const inner{(Curvature[i] > 0.0) == (Side == 1)};
+		auto const upper{Kind == kind::unified ? upper_widening(radius) : lower_widening(radius)};
+		auto const lower{lower_widening(radius)};
+		(inner ? upperinner : upperouter)[i] = inner ? upper.inner : upper.outer;
+		(inner ? lowerinner : lowerouter)[i] = inner ? lower.inner : lower.outer;
+		(inner ? cantinner : cantouter)[i] = Cant[i];
+	}
+	std::array<field, 6> const fields{field{Chainage, std::move(upperinner)}, field{Chainage, std::move(upperouter)}, field{Chainage, std::move(lowerinner)},
+	                                  field{Chainage, std::move(lowerouter)}, field{Chainage, std::move(cantinner)},  field{Chainage, std::move(cantouter)}};
+	for (std::size_t i = 0; i < count; ++i)
+	{
+		auto const inner{[&Chainage, i](field const &Field) { return Field.ahead(Chainage[i], 0.0, inner_lead); }};
+		auto const outer{[&Chainage, i](field const &Field) { return Field.ahead(Chainage[i], outer_full, outer_lead); }};
+		Result[i].upper[Side] = inner(fields[0]) + outer(fields[1]);
+		Result[i].lower[Side] = inner(fields[2]) + outer(fields[3]);
+		Result[i].cant[Side] = inner(fields[4]) - outer(fields[5]);
+	}
+}
+
 std::vector<section> sections(kind const Kind, std::vector<double> const &Chainage, std::vector<double> const &Curvature, std::vector<double> const &Cant)
 {
 	auto const count{Chainage.size()};
 	std::vector<section> result(count);
 	if (count == 0 || Kind == kind::road)
 		return result;
-	// per side, the parts when it's the inner side of the curve and when it's the outer one
 	for (int side = 0; side < 2; ++side)
-	{
-		std::vector<double> upperinner(count), upperouter(count), lowerinner(count), lowerouter(count), cantinner(count), cantouter(count);
-		for (std::size_t i = 0; i < count; ++i)
-		{
-			if (std::abs(Curvature[i]) < 1e-6)
-				continue;
-			auto const radius{1.0 / std::abs(Curvature[i])};
-			bool const inner{(Curvature[i] > 0.0) == (side == 1)};
-			auto const upper{Kind == kind::unified ? upper_widening(radius) : lower_widening(radius)};
-			auto const lower{lower_widening(radius)};
-			(inner ? upperinner : upperouter)[i] = inner ? upper.inner : upper.outer;
-			(inner ? lowerinner : lowerouter)[i] = inner ? lower.inner : lower.outer;
-			(inner ? cantinner : cantouter)[i] = Cant[i];
-		}
-		field const fields[]{{Chainage, std::move(upperinner)}, {Chainage, std::move(upperouter)}, {Chainage, std::move(lowerinner)},
-		                     {Chainage, std::move(lowerouter)}, {Chainage, std::move(cantinner)},  {Chainage, std::move(cantouter)}};
-		for (std::size_t i = 0; i < count; ++i)
-		{
-			auto const inner{[&](field const &Field) { return Field.ahead(Chainage[i], 0.0, inner_lead); }};
-			auto const outer{[&](field const &Field) { return Field.ahead(Chainage[i], outer_full, outer_lead); }};
-			result[i].upper[side] = inner(fields[0]) + outer(fields[1]);
-			result[i].lower[side] = inner(fields[2]) + outer(fields[3]);
-			result[i].cant[side] = inner(fields[4]) - outer(fields[5]);
-		}
-	}
+		widen_side(Kind, Chainage, Curvature, Cant, side, result);
 	auto const sides{curve_sides(Curvature)};
 	for (std::size_t i = 0; i < count; ++i)
 		result[i].tilt = -sides[i] * std::min(1.0, Cant[i] / 1.5);

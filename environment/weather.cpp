@@ -24,6 +24,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/Train.h"
 
 #include <algorithm>
+#include <format>
 
 
 namespace
@@ -129,9 +130,17 @@ cloud_type report_genus(float const Base, float const Coverage, bool const Preci
 	if (Base < 2000.f)
 	{
 		if (Coverage >= 0.99f)
-			return Precipitation ? nimbostratus : (Base < 600.f ? stratus : stratocumulus);
+		{
+			if (Precipitation)
+				return nimbostratus;
+			return Base < 600.f ? stratus : stratocumulus;
+		}
 		if (Coverage > 0.5f)
-			return (Showers ? cumulus : (Base < 400.f ? stratus : stratocumulus));
+		{
+			if (Showers)
+				return cumulus;
+			return Base < 400.f ? stratus : stratocumulus;
+		}
 		return cumulus;
 	}
 	if (Base < 6000.f)
@@ -213,7 +222,7 @@ bool describe_climate(weather_conditions &Conditions, std::string const &Kind)
 	auto const kept{Conditions.location};
 	Conditions = climate::make(station, month, preset, seed);
 	Conditions.location = kept;
-	WriteLog(std::string{"Weather: "} + climate::preset_name(preset) + " of month " + std::to_string(month + 1) + " at " + station.name);
+	WriteLog(std::format("Weather: {} of month {} at {}", climate::preset_name(preset), month + 1, station.name));
 	return true;
 }
 
@@ -412,7 +421,7 @@ bool is_section_keyword(std::string const &Token)
 	static std::array<char const *, 21> const keywords{"metar",     "visibility", "haze", "groundfog",  "fognoise",  "noclouds", "clear",            "clouds",   "precipitation", "cloudwind", "temperature",
 	                                                   "elevation", "seed",       "transition", "snowcover", "wind",     "temperaturerange", "dewpoint", "humidity",      "location",  "climate"};
 	auto const token{lower(Token)};
-	return std::any_of(keywords.begin(), keywords.end(), [&](char const *Keyword) { return token == Keyword; });
+	return std::ranges::any_of(keywords, [&](char const *Keyword) { return token == Keyword; });
 }
 
 } // namespace
@@ -458,14 +467,14 @@ void weather_conditions::normalize()
 		layer.top = std::clamp(layer.top, layer.base + 50.f, 20000.f);
 		layer.density = std::clamp(layer.density, 0.f, 4.f);
 	}
-	clouds.erase(std::remove_if(clouds.begin(), clouds.end(), [](cloud_layer const &Layer) { return Layer.coverage <= 0.f; }), clouds.end());
+	clouds.erase(std::ranges::remove_if(clouds, [](cloud_layer const &Layer) { return Layer.coverage <= 0.f; }).begin(), clouds.end());
 	if (clouds.size() > max_cloud_layers)
 	{
 		// the ones which cover the most are kept
-		std::stable_sort(clouds.begin(), clouds.end(), [](cloud_layer const &Left, cloud_layer const &Right) { return Left.coverage > Right.coverage; });
+		std::ranges::stable_sort(clouds, [](cloud_layer const &Left, cloud_layer const &Right) { return Left.coverage > Right.coverage; });
 		clouds.resize(max_cloud_layers);
 	}
-	std::stable_sort(clouds.begin(), clouds.end(), [](cloud_layer const &Left, cloud_layer const &Right) { return Left.base < Right.base; });
+	std::ranges::stable_sort(clouds, [](cloud_layer const &Left, cloud_layer const &Right) { return Left.base < Right.base; });
 	visibility = std::clamp(visibility, 10.f, 200000.f);
 	haze_height = std::clamp(haze_height, 10.f, 10000.f);
 	groundfog_thickness = std::clamp(groundfog_thickness, 0.f, 2000.f);
@@ -480,7 +489,7 @@ bool parse_metar(std::string_view const Report, weather_conditions &Conditions)
 {
 	// underscores may stand for the spaces too, as in the text of a memory cell
 	auto report{upper(Report)};
-	std::replace(report.begin(), report.end(), '_', ' ');
+	std::ranges::replace(report, '_', ' ');
 	auto const tokens{split(report)};
 	bool understood{false};
 	bool cloudsgiven{false};
@@ -619,7 +628,7 @@ bool parse_metar(std::string_view const Report, weather_conditions &Conditions)
 			cloudsgiven = true;
 			understood = true;
 			if (all_digits(height))
-				layers.push_back({coverage_from_amount(token.substr(0, 3)), static_cast<float>(std::stoi(height)) * 100.f * FEET, kind});
+				layers.emplace_back(coverage_from_amount(token.substr(0, 3)), static_cast<float>(std::stoi(height)) * 100.f * FEET, kind);
 			continue;
 		}
 		if (token.size() == 5 && token.starts_with("VV"))
@@ -967,7 +976,7 @@ void world_weather::init()
 	{
 		// the description wins over the atmo section, wherever it was in the scenery
 		m_target = *m_scenery;
-		if (m_target.temperature)
+		if (m_target.temperature.has_value())
 			Global.AirTemperature = *m_target.temperature;
 		m_described_clouds = true;
 		m_described_fog = true;
@@ -983,7 +992,7 @@ void world_weather::init()
 	}
 	m_from = m_current;
 	apply_snow();
-	if (m_elevation)
+	if (m_elevation.has_value())
 	{
 		m_ground = *m_elevation;
 		m_ground_set = true;
@@ -1160,7 +1169,7 @@ void world_weather::update(double const Deltatime, glm::dvec3 const &Camera)
 			for (auto &layer : mixed.clouds)
 				layer.coverage *= 2.f * t - 1.f;
 		}
-		mixed.clouds.erase(std::remove_if(mixed.clouds.begin(), mixed.clouds.end(), [](cloud_layer const &Layer) { return Layer.coverage <= 0.f; }), mixed.clouds.end());
+		mixed.clouds.erase(std::ranges::remove_if(mixed.clouds, [](cloud_layer const &Layer) { return Layer.coverage <= 0.f; }).begin(), mixed.clouds.end());
 		m_current = mixed;
 		if (t >= 1.f)
 		{
@@ -1195,14 +1204,14 @@ glm::vec2 world_weather::ground_wind() const
 
 float world_weather::dew_point() const
 {
-	if (m_current.dew_point)
+	if (m_current.dew_point.has_value())
 		return std::min(*m_current.dew_point, Global.AirTemperature);
 	return psychrometry::dew_point(Global.AirTemperature, humidity());
 }
 
 float world_weather::humidity() const
 {
-	if (m_current.dew_point)
+	if (m_current.dew_point.has_value())
 		return psychrometry::relative_humidity(Global.AirTemperature, *m_current.dew_point);
 	// what the weather is likely to have: saturated in a fog, nearly so while something falls, drier the clearer the sky
 	if ((m_current.groundfog_thickness > 0.f) || (m_current.visibility < 1000.f))
@@ -1226,7 +1235,7 @@ psychrometry::falling world_weather::falling() const
 		rain = (*kind == precipitation_type::rain);
 	// without a described moisture the air temperature decides, as it always did
 	std::optional<float> wetbulb;
-	if (m_current.dew_point)
+	if (m_current.dew_point.has_value())
 		wetbulb = wet_bulb();
 	return psychrometry::falling_kind(Global.AirTemperature, wetbulb, rain);
 }
@@ -1238,7 +1247,7 @@ std::optional<glm::vec2> world_weather::location() const
 
 void world_weather::update_air()
 {
-	if (m_current.temperature_min && m_current.temperature_max)
+	if (m_current.temperature_min.has_value() && m_current.temperature_max.has_value())
 	{
 		auto const &time{simulation::Time.data()};
 		auto const hour{static_cast<float>(time.wHour) + static_cast<float>(time.wMinute) / 60.f + static_cast<float>(time.wSecond) / 3600.f};
@@ -1254,10 +1263,10 @@ void world_weather::update_air()
 
 void world_weather::apply_snow()
 {
-	if (!m_target.snow_depth)
+	if (false == m_target.snow_depth.has_value())
 		return;
 	m_snow.set(*m_target.snow_depth, m_target.snow_drift, ground_wind(), m_target.snow_fresh, m_target.snow_tracks);
-	WriteLog("Weather: snow cover " + std::to_string(*m_target.snow_depth) + " m");
+	WriteLog(std::format("Weather: snow cover {:f} m", *m_target.snow_depth));
 	// applied once; a later change of the weather keeps the snow as it lies then
 	m_target.snow_depth.reset();
 	m_current.snow_depth.reset();
@@ -1282,7 +1291,7 @@ void world_weather::update_live(glm::dvec3 const &Camera, bool const Running)
 		if (false == report->error.empty())
 		{
 			m_livestatus = "the fetch failed: " + report->error;
-			WriteLog("Weather: live weather of " + std::to_string(report->place.x) + ", " + std::to_string(report->place.y) + " not fetched: " + report->error);
+			WriteLog(std::format("Weather: live weather of {:f}, {:f} not fetched: {}", report->place.x, report->place.y, report->error));
 			// tried again in a minute
 			m_liveschedule.failed(live_weather::wall_clock());
 		}
@@ -1301,8 +1310,7 @@ void world_weather::update_live(glm::dvec3 const &Camera, bool const Running)
 					conditions.snow_depth = report->snow_depth;
 				apply(conditions, m_liveapplied ? 120.f : 0.f, m_liveapplied);
 				m_liveapplied = true;
-				char place_text[64];
-				std::snprintf(place_text, sizeof(place_text), "%.4f, %.4f", report->place.x, report->place.y);
+				auto const place_text{std::format("{:.4f}, {:.4f}", report->place.x, report->place.y)};
 				m_livestatus = std::string{"Open-Meteo at "} + place_text + ": " + report->metar;
 				WriteLog("Weather: live weather of " + std::string{place_text} + " (Open-Meteo): " + report->metar);
 			}
@@ -1354,13 +1362,14 @@ float world_weather::rails_leaves()
 
 void world_weather::update_snow(double const Deltatime)
 {
+	using enum snow_cover::ice_kind;
 	auto const weather{surface_weather()};
 	// the kinds of the ice on the wires the settings let the weather lay (physics.weather.glaze, .rimehard, .rimesoft, .wetsnow)
 	auto const &settings{Global.physics_weather};
-	m_snow.wire_ice_kinds[static_cast<int>(snow_cover::ice_kind::glaze)] = settings.glaze;
-	m_snow.wire_ice_kinds[static_cast<int>(snow_cover::ice_kind::rime_hard)] = settings.rime_hard;
-	m_snow.wire_ice_kinds[static_cast<int>(snow_cover::ice_kind::rime_soft)] = settings.rime_soft;
-	m_snow.wire_ice_kinds[static_cast<int>(snow_cover::ice_kind::wet_snow)] = settings.wet_snow;
+	m_snow.wire_ice_kinds[static_cast<int>(glaze)] = settings.glaze;
+	m_snow.wire_ice_kinds[static_cast<int>(rime_hard)] = settings.rime_hard;
+	m_snow.wire_ice_kinds[static_cast<int>(rime_soft)] = settings.rime_soft;
+	m_snow.wire_ice_kinds[static_cast<int>(wet_snow)] = settings.wet_snow;
 	m_snow.update(Deltatime, weather);
 	m_rails.time_scale = m_snow.time_scale;
 	m_rails.update(Deltatime, weather, rails_daylight(), rails_leaves());
@@ -1387,7 +1396,7 @@ void world_weather::apply(weather_conditions const &Conditions, float const Tran
 	m_from = m_current;
 	m_target = Conditions;
 	m_target.normalize();
-	if (m_target.temperature)
+	if (m_target.temperature.has_value())
 		Global.AirTemperature = *m_target.temperature;
 	m_described_clouds = true;
 	m_described_fog = true;
@@ -1398,7 +1407,7 @@ void world_weather::apply(weather_conditions const &Conditions, float const Tran
 	apply_snow();
 	write_globals();
 	if (false == Quiet)
-		WriteLog("Weather: changed to " + to_metar(m_target) + (m_transition > 0.0 ? " over " + std::to_string(static_cast<int>(m_transition)) + " s" : ""));
+		WriteLog(std::format("Weather: changed to {}{}", to_metar(m_target), m_transition > 0.0 ? std::format(" over {} s", static_cast<int>(m_transition)) : std::string{}));
 }
 
 bool world_weather::apply_text(std::string_view const Text, float const Transition)

@@ -70,6 +70,16 @@ bool TTrackFollower::Init(TTrack *pTrack, TDynamicObject *NewOwner, double fDir)
     return true;
 }
 
+void TTrackFollower::Detach()
+{
+    pCurrentTrack = nullptr;
+    pCurrentSegment = nullptr;
+    iSegment = 0;
+    iPath = -1;
+    m_paths.clear();
+    m_facingentry = nullptr;
+}
+
 void TTrackFollower::Reset()
 {
 	fCurrentDistance = 0.0;
@@ -332,15 +342,6 @@ bool TTrackFollower::Move(double fDistance, bool bPrimary)
         // podziału energii kinetycznej.
         // Współczynnik normalnie 1, z dziurą np. 0.99, a -1 będzie oznaczało 100% odbicia (kozioł).
         // Albo w postaci kąta: normalnie 0°, a 180° oznacza 100% odbicia (cosinus powyższego).
-        /*
-          if (pCurrentTrack->eType==tt_Cross)
-          {//zjazdu ze skrzyżowania nie da się określić przez (iPrevDirection) i (iNextDirection)
-           //int segment=Owner->RouteWish(pCurrentTrack); //numer segmentu dla skrzyżowań
-           //pCurrentTrack->SwitchForced(abs(segment)-1,NULL); //tymczasowo ustawienie tego segmentu
-           //pCurrentSegment=pCurrentTrack->CurrentSegment(); //odświeżyć sobie wskaźnik segmentu
-          (?)
-          }
-        */
         if (s < 0)
         { // jeśli przekroczenie toru od strony Point1
             bCanSkip = bPrimary && pCurrentTrack->CheckDynamicObject(Owner);
@@ -426,6 +427,37 @@ bool TTrackFollower::Move(double fDistance, bool bPrimary)
     }
 };
 
+path_move::Axle TTrackFollower::PathState( bool const Events ) const {
+
+    path_move::Axle state;
+    state.track = ( pCurrentTrack != nullptr );
+    state.segment = ( pCurrentSegment != nullptr );
+    state.facingEntry = ( m_facingentry != nullptr );
+    // the events are looked up only when they count (path_move::Stays())
+    state.events = Events && state.track && state.segment && ( false == state.facingEntry ) && pCurrentTrack->has_events();
+    state.distance = fCurrentDistance;
+    state.direction = fDirection;
+    state.length = state.segment ? pCurrentSegment->GetLength() : 0.0;
+    return state;
+}
+
+bool TTrackFollower::StaysOnPath( double const Distance ) const {
+
+    return path_move::Stays( PathState( true ), Distance );
+}
+
+bool TTrackFollower::LeavesPath( double const Distance ) const {
+
+    return path_move::Leaves( PathState( false ), Distance );
+}
+
+void TTrackFollower::MoveOnPath( double const Distance ) {
+
+    // Move() with no events to queue and no track to change: the place on the path, and in the world
+    fCurrentDistance = path_move::End( fCurrentDistance, Distance, fDirection );
+    ComputatePosition();
+}
+
 int TTrackFollower::Path() const {
 
     if( pCurrentTrack == nullptr || pCurrentTrack->SwitchExtension == nullptr ) { return 0; }
@@ -461,9 +493,10 @@ bool TTrackFollower::Place( TTrack *Track, int const Path, double const Distance
     iSegment = crossingsegment;
     // the way of a switch the axle keeps whichever way it's thrown, as SetCurrentTrack() sets it: the one it stands on.
     // it ran onto no switch from its points that its vehicle has yet to look at
-    iPath = ( Track->eType == tt_Switch && Track->SwitchExtension != nullptr ?
-                  ( segment == Track->SwitchExtension->Segments[ 1 ] ? 1 : 0 ) :
-                  -1 );
+    iPath = -1;
+    if( Track->eType == tt_Switch && Track->SwitchExtension != nullptr ) {
+        iPath = ( segment == Track->SwitchExtension->Segments[ 1 ] ? 1 : 0 );
+    }
     m_facingentry = nullptr;
     fDirection = ( Direction < 0.0 ? -1.0 : 1.0 );
     fCurrentDistance = std::clamp( Distance, 0.0, pCurrentSegment->GetLength() );
@@ -512,11 +545,11 @@ bool TTrackFollower::ComputatePosition()
     {
         pCurrentSegment->RaPositionGet(fCurrentDistance, pPosition, vAngles);
         if (fDirection < 0) // kąty zależą jeszcze od zwrotu na torze
-        { // kąty są w przedziale <-M_PI;M_PI>
+        { // kąty są w przedziale <-π;π>
             vAngles.x = -vAngles.x; // przechyłka jest w przecinwą stronę
             vAngles.y = -vAngles.y; // pochylenie jest w przecinwą stronę
-            vAngles.z +=
-                vAngles.z >= M_PI ? -M_PI : M_PI; // ale kierunek w planie jest obrócony o 180°
+            vAngles.z = static_cast<float>(
+                vAngles.z + ( vAngles.z >= std::numbers::pi ? -std::numbers::pi : std::numbers::pi ) ); // ale kierunek w planie jest obrócony o 180°
         }
         if (fOffsetH != 0.0)
         { // jeśli przesunięcie względem osi toru, to je doliczyć

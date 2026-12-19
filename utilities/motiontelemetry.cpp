@@ -25,7 +25,7 @@ motiontelemetry::motiontelemetry()
 #ifdef _WIN32
 	WSADATA wsd;
 	if (WSAStartup(MAKEWORD(2, 2), &wsd))
-		throw std::runtime_error("failed to init winsock");
+		throw motiontelemetry_error("failed to init winsock");
 #endif
 
 	struct addrinfo hints;
@@ -36,15 +36,15 @@ motiontelemetry::motiontelemetry()
 	hints.ai_socktype = conf.proto == "tcp" ? SOCK_STREAM : SOCK_DGRAM;
 
 	if (getaddrinfo(conf.address.c_str(), conf.port.c_str(), &hints, &res))
-		throw std::runtime_error("motiontelemetry: getaddrinfo failed");
+		throw motiontelemetry_error("motiontelemetry: getaddrinfo failed");
 
 	sock = socket(res->ai_family, res->ai_socktype, res->ai_protocol);
 
 	if (sock == -1)
-		throw std::runtime_error("motiontelemetry: failed to create socket");
+		throw motiontelemetry_error("motiontelemetry: failed to create socket");
 
 	if (connect(sock, res->ai_addr, res->ai_addrlen) == -1)
-		throw std::runtime_error("motiontelemetry: failed to connect socket");
+		throw motiontelemetry_error("motiontelemetry: failed to connect socket");
 
 	WriteLog("motiontelemetry: socket connected");
 }
@@ -80,9 +80,9 @@ void motiontelemetry::update()
 	glm::dvec3 pos = t->Dynamic()->GetPosition();
 	glm::dvec3 vel = (pos - last_pos) / dt;
 	glm::dvec3 acc = (vel - last_vel) / dt;
-	
+
 	glm::dvec3 local_acc;
-	
+
 	if (conf.includegravity)
 	{
 		glm::dvec3 gravity(0.0, 9.81, 0.0);

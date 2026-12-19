@@ -521,7 +521,8 @@ TEST_CASE("odometer: a test run neither reads nor saves the player's store") {
 		test_mode(test_mode const &) = delete;
 		test_mode &operator=(test_mode const &) = delete;
 		~test_mode() { Global.test.enabled = was; }
-	} const testmode;
+	};
+	test_mode const testmode;
 	// stops before the player's file is touched, if the gate is gone
 	REQUIRE_FALSE(odometer::persistent());
 
@@ -737,7 +738,7 @@ std::optional<old_state> old_line(std::string_view const Line, std::string &Name
 	try {
 		km = std::stod(number, &used);
 	} catch (std::logic_error const &) {
-		// std::stod's std::invalid_argument and std::out_of_range
+		// the invalid argument and the out of range errors which std::stod throws
 		return std::nullopt;
 	}
 	Name = Line.substr(separator + 1);

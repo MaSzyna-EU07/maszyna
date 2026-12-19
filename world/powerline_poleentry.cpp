@@ -190,6 +190,10 @@ bool readPart(PoleReader &Reader, std::string const &Keyword, PoleEntry &Pole)
 	{
 		return readNumber(Reader, Pole.lights, "lights");
 	}
+	if (Keyword == "lean")
+	{
+		return readNumber(Reader, Pole.lean.x, "lean") && readNumber(Reader, Pole.lean.y, "lean");
+	}
 	Reader.error = std::format("\"{}\" isn't known", Keyword);
 	return false;
 }
@@ -203,15 +207,16 @@ std::string number(double const Value)
 
 std::string FamilyName(PoleFamily const Family)
 {
+	using enum PoleFamily;
 	switch (Family)
 	{
-	case PoleFamily::zn:
+	case zn:
 		return "zn";
-	case PoleFamily::lighting:
+	case lighting:
 		return "lighting";
-	case PoleFamily::steel:
+	case steel:
 		return "steel";
-	case PoleFamily::spun:
+	case spun:
 		break;
 	}
 	return "spun";
@@ -281,6 +286,10 @@ std::string PoleText(PoleEntry const &Pole, glm::dvec3 const &Offset)
 	if (false == Pole.spec.material.empty())
 	{
 		text += std::format(" material {}", Pole.spec.material);
+	}
+	if (Pole.lean != glm::dvec2{0.0})
+	{
+		text += std::format(" lean {} {}", number(Pole.lean.x), number(Pole.lean.y));
 	}
 	text += std::format(" lights {} {}", Pole.lights, endKeyword);
 	return text;

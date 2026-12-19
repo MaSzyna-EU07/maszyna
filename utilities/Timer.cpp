@@ -10,7 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "utilities/Timer.h"
 #include "utilities/Globals.h"
-#include "winheaders.h"
+#include "utilities/winheaders.h"
 
 namespace Timer {
 
@@ -109,12 +109,12 @@ void ResetTimers()
     DeltaRenderTime = 0.0;
 }
 
-uint64_t fr;
 uint64_t count;
-uint64_t oldCount;
 
 void UpdateTimers(bool pause)
 {
+    static uint64_t oldCount{0};
+    uint64_t fr{1};
 #ifdef _WIN32
     QueryPerformanceFrequency((LARGE_INTEGER *)&fr);
     QueryPerformanceCounter((LARGE_INTEGER *)&count);

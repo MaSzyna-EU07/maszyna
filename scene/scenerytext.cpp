@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include <locale>
 #include <sstream>
 #include <string_view>
+#include <format>
 
 namespace scene::scenery_text
 {
@@ -140,10 +141,7 @@ std::vector<text_token> tokenize(std::string const &Text)
 
 std::string number(double const Value)
 {
-	std::ostringstream converter;
-	converter.imbue(std::locale::classic());
-	converter << std::fixed << std::setprecision(3) << Value;
-	auto text{converter.str()};
+	auto text{std::format("{:.3f}", Value)};
 	return text == "-0.000" ? "0.000" : text;
 }
 
@@ -155,7 +153,7 @@ std::string numbers(glm::dvec3 const &Values)
 void apply(std::string &Text, std::vector<text_change> Changes)
 {
 	// from the end, so the locations of pending changes stay valid
-	std::sort(std::begin(Changes), std::end(Changes), [](text_change const &Left, text_change const &Right) { return Left.begin > Right.begin; });
+	std::ranges::sort(Changes, [](text_change const &Left, text_change const &Right) { return Left.begin > Right.begin; });
 	for (auto const &change : Changes)
 	{
 		Text.replace(change.begin, change.end - change.begin, change.text);

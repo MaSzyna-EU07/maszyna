@@ -352,8 +352,8 @@ class DieselMechanicalDrive final : public TractionDrive
 public:
 	double UpdateEnginePower(physics::Vehicle &vehicle) const override
 	{
-		vehicle.diesel.power = vehicle.Mm() * vehicle.enrot * (2.0 * M_PI / 1000.0);
-		vehicle.EnginePower = (vehicle.diesel.standingMoment + vehicle.Mm()) * vehicle.enrot * (2.0 * M_PI / 1000.0);
+		vehicle.diesel.power = vehicle.Mm() * vehicle.enrot * (2.0 * std::numbers::pi / 1000.0);
+		vehicle.EnginePower = (vehicle.diesel.standingMoment + vehicle.Mm()) * vehicle.enrot * (2.0 * std::numbers::pi / 1000.0);
 		if (vehicle.MainCtrlPowerPos() > 1)
 		{
 			// dodatkowe opory z powodu sprezarki
@@ -546,7 +546,10 @@ public:
 	{
 		// TODO: move this to the auto relay check when the electric engine code paths are unified
 		// the overspeed relay holding its cut (OverspeedExcitationOff) keeps them open
-		if (vehicle.lineBreaker.IsClosed() && false == vehicle.lineContactors.IsClosed() && vehicle.MainCtrlPowerPos() == 1 &&
+		// the position which closes them: the first one, or that the main circuit of the vehicle's own parts says
+		// (ExcitationSteps:). they close on it only, and stay closed over it
+		auto const closing{vehicle.LineContactorsPosition()};
+		if (vehicle.lineBreaker.IsClosed() && false == vehicle.lineContactors.IsClosed() && vehicle.MainCtrlPowerPos() == closing &&
 		    false == vehicle.ExcitationGuard().IsOverspeedTripped())
 		{
 			vehicle.lineContactors.Close();
@@ -555,7 +558,7 @@ public:
 		{
 			vehicle.lineContactors.Open();
 		}
-		if (false == (vehicle.MainCtrlPowerPos() > 0))
+		if (false == (vehicle.MainCtrlPowerPos() >= closing))
 		{
 			vehicle.lineContactors.Open();
 		}

@@ -35,7 +35,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/Driver.h"
 #include "vehicle/DynObj.h"
 #include "world/mtable.h"
-#include "Console.h"
+#include "Console/Console.h"
 #include "application/application.h"
 #include "rendering/renderer.h"
 #include "physics/vehicle.h"
@@ -326,8 +326,8 @@ void TTrain::OnCommand_alerteracknowledge(TTrain *Train, command_data const &Com
 		// visual feedback
 		Train->ggSecurityResetButton.UpdateValue(0.0);
 
-		if (Train->occupied->TrainType() == train_type::emu || Train->occupied->DirActive != 0)
-			Train->occupied->SecuritySystem.acknowledge_release();
+		// whatever the reverser is set to now, it could have been moved to neutral with the button held down
+		Train->occupied->SecuritySystem.acknowledge_release();
 	}
 }
 
@@ -345,7 +345,6 @@ void TTrain::OnCommand_etcsdmi(TTrain *Train, command_data const &Command)
 
 void TTrain::OnCommand_cabsignalacknowledge(TTrain *Train, command_data const &Command)
 {
-	// TODO: visual feedback
 	if (Command.action == GLFW_PRESS)
 	{
 		if (Train->occupied->SecuritySystem.has_separate_acknowledge())
@@ -362,6 +361,13 @@ void TTrain::OnCommand_cabsignalacknowledge(TTrain *Train, command_data const &C
 
 void TTrain::OnCommand_batterytoggle(TTrain *Train, command_data const &Command)
 {
+	if (Command.action == GLFW_RELEASE)
+	{
+		// the press has already switched the battery over, so its state doesn't tell which of the buttons is held down
+		OnCommand_batteryenable(Train, Command);
+		OnCommand_batterydisable(Train, Command);
+		return;
+	}
 	if (Train->allowBatteryToggle || Command.action != GLFW_REPEAT)
 	{
 		// keep the switch from flipping back and forth if key is held down
@@ -378,6 +384,18 @@ void TTrain::OnCommand_batterytoggle(TTrain *Train, command_data const &Command)
 	}
 }
 
+namespace
+{
+// the lights depend on the state of the battery, so they are set again right after it has been switched
+void refreshLightsAfterBatterySwitch(TTrain *const Train)
+{
+	if (Train->Occupied()->LightsPosNo > 0)
+	{
+		Train->Dynamic()->SetLights();
+	}
+}
+} // namespace
+
 void TTrain::OnCommand_batteryenable(TTrain *Train, command_data const &Command)
 {
 	if (!Train->occupied->lowVoltage.config.batteryButtonImpulse)
@@ -391,10 +409,7 @@ void TTrain::OnCommand_batteryenable(TTrain *Train, command_data const &Command)
 			Train->occupied->BatterySwitch(true);
 			Train->allowBatteryToggle = false;
 			// side-effects
-			if (Train->occupied->LightsPosNo > 0)
-			{
-				Train->Dynamic()->SetLights();
-			}
+			refreshLightsAfterBatterySwitch(Train);
 		}
 		else if (Command.action == GLFW_RELEASE)
 		{
@@ -424,10 +439,7 @@ void TTrain::OnCommand_batteryenable(TTrain *Train, command_data const &Command)
 				Train->occupied->BatterySwitch(true);
 				Train->allowBatteryToggle = false;
 				// side-effects
-				if (Train->occupied->LightsPosNo > 0)
-				{
-					Train->Dynamic()->SetLights();
-				}
+				refreshLightsAfterBatterySwitch(Train);
 
 				// visual feedback
 				Train->ggBatteryButton.UpdateValue(1.0f, Train->dsbSwitch);
@@ -451,10 +463,7 @@ void TTrain::OnCommand_batteryenable(TTrain *Train, command_data const &Command)
 			Train->batteryButtonFired = true;
 
 			// side-effects
-			if (Train->occupied->LightsPosNo > 0)
-			{
-				Train->Dynamic()->SetLights();
-			}
+			refreshLightsAfterBatterySwitch(Train);
 			Train->allowBatteryToggle = false;
 		}
 	}
@@ -473,10 +482,7 @@ void TTrain::OnCommand_batterydisable(TTrain *Train, command_data const &Command
 			Train->occupied->BatterySwitch(false);
 
 			// side-effects
-			if (Train->occupied->LightsPosNo > 0)
-			{
-				Train->Dynamic()->SetLights();
-			}
+			refreshLightsAfterBatterySwitch(Train);
 		}
 		else if (Command.action == GLFW_RELEASE)
 		{
@@ -506,10 +512,7 @@ void TTrain::OnCommand_batterydisable(TTrain *Train, command_data const &Command
 				Train->allowBatteryToggle = false;
 
 				// side-effects
-				if (Train->occupied->LightsPosNo > 0)
-				{
-					Train->Dynamic()->SetLights();
-				}
+				refreshLightsAfterBatterySwitch(Train);
 				// visual feedback
 				Train->ggBatteryButton.UpdateValue(1.0f, Train->dsbSwitch);
 				Train->ggBatteryOffButton.UpdateValue(1.0f, Train->dsbSwitch);
@@ -531,10 +534,7 @@ void TTrain::OnCommand_batterydisable(TTrain *Train, command_data const &Command
 			Train->batteryButtonFired = true;
 
 			// side-effects
-			if (Train->occupied->LightsPosNo > 0)
-			{
-				Train->Dynamic()->SetLights();
-			}
+			refreshLightsAfterBatterySwitch(Train);
 			Train->allowBatteryToggle = false;
 		}
 	}

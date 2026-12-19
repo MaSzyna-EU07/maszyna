@@ -510,19 +510,19 @@ TEST_CASE("snapshot: the pullee mode and the timer of the release of the holding
 
 TEST_CASE("snapshot: the switches and the cut-off valves of the wipers come back")
 {
-	auto const pneumatic{definition::fiz("4e_v1/4e")
-	                         .set("WiperList", "rows", nlohmann::ordered_json::array({{"0", "0.7", "0.0", "0.5"}, {"3", "0.7", "0.0", "0.5"}}))
-	                         .set("WiperList", "Size", 2)
-	                         .set("WiperList", "Drive", "Pneumatic")
-	                         .set("WiperList", "Control", "Single")};
-	vehicle first{pneumatic};
+	auto const pneumaticwipers{definition::fiz("4e_v1/4e")
+	                                .set("WiperList", "rows", nlohmann::ordered_json::array({{"0", "0.7", "0.0", "0.5"}, {"3", "0.7", "0.0", "0.5"}}))
+	                                .set("WiperList", "Size", 2)
+	                                .set("WiperList", "Drive", "Pneumatic")
+	                                .set("WiperList", "Control", "Single")};
+	vehicle first{pneumaticwipers};
 	first->wipers.StepSelector(1, 1);
 	first->wipers.ToggleCutOff(3);
 	auto const saved{through_text(state_of(first.physics()))};
 	CHECK(saved.text("wiperswitchpos2") == "1");
 	CHECK(saved.text("wipercutoff4") == "1");
 
-	vehicle second{pneumatic};
+	vehicle second{pneumaticwipers};
 	snapshot::apply_mover(second.physics(), saved);
 	CHECK(second->wipers.SelectorPosition(1) == 1);
 	CHECK(second->wipers.SelectorPosition(0) == 0);
@@ -605,7 +605,7 @@ TEST_CASE("snapshot: the pressures of the Knorr St113 come back on a fresh vehic
 	REQUIRE(first->brakes.driverValve != nullptr);
 	// the control chamber, the reductor and the EP intensity, none of them what a fresh handle has
 	auto const pressures{first->brakes.driverValve->pressures()};
-	std::vector<double> const values{4.625, 0.125, -1.0};
+	std::vector const values{4.625, 0.125, -1.0};
 	REQUIRE(pressures.size() == values.size());
 	for (std::size_t index{0}; index < values.size(); ++index)
 		*pressures[index] = values[index];
@@ -632,13 +632,13 @@ namespace {
 // the given model of derailment for the test, restored after it
 class derailment_model {
 public:
-	explicit derailment_model(global_settings::derailment_model const Model) : m_previous{Global.derailment} { Global.derailment = Model; }
+	explicit derailment_model(global_settings::derailment_model const Model) { Global.derailment = Model; }
 	~derailment_model() { Global.derailment = m_previous; }
 	derailment_model(derailment_model const &) = delete;
 	derailment_model &operator=(derailment_model const &) = delete;
 
 private:
-	global_settings::derailment_model m_previous;
+	global_settings::derailment_model m_previous{Global.derailment};
 };
 
 // the entry without the keys

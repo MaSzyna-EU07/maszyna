@@ -1,0 +1,28 @@
+{
+  "description": "eu07/maszyna#733: two EU07 coupled by control (flag 7), driven by the AI from the first, run at 90 km/h on td's loop towards the entry signal stacja1_p at stop, some 760 m ahead. IncBrake() took two powered vehicles coupled by control for a light engine and braked them with the independent brake of the occupied one only: the second EU07 didn't brake, with 4 bar in the cylinders the pair slowed at 0.33-0.37 m/s2 against 0.62 of one EU07 and passed the signal at danger at 31 km/h, 763 m on. Braked with the train brake it stops after 756 m, one EU07 (eu07_td_loop_red_signal_moving) after 758 m.",
+  "base_scenery": "td.scn",
+  "time": "10:34",
+  "fragment": "td_loop_red_signal_moving.scn",
+  "vars": {
+    "velocity": "90",
+    "consist": [
+      "node -1 0 {{vehicle}} dynamic pkp\\4e_v1 4e-004 4e 0 headdriver 7 0 enddynamic",
+      "node -1 0 {{vehicle}}_b dynamic pkp\\4e_v1 4e-004 4e 0 nobody 0 0 enddynamic"
+    ]
+  },
+  "ini": [
+    "gfxrenderer null"
+  ],
+  "test_config": [
+    "test.timeout 400",
+    "test.standstill 30",
+    "test.pass_on_standstill yes"
+  ],
+  "expect": "pass",
+  "timeout": 600,
+  "checks": [
+    { "type": "brakes", "min_pressure": 1.0, "moving_speed": 20 },
+    { "type": "stops", "moving_speed": 20, "stop_speed": 0.5, "hold": 10, "max_distance": 770 },
+    { "type": "stays_stopped", "moving_speed": 20, "stop_speed": 0.5 }
+  ]
+}

@@ -25,6 +25,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <mutex>
 #include <vector>
+#include <format>
 
 namespace
 {
@@ -842,8 +843,7 @@ void python_taskqueue::update()
 		{
 			if (simulation::Train == nullptr)
 				continue;
-			WriteLog("Python: Executing command [" + command.name + "] with params: P1=" + std::to_string(static_cast<int>(command.data.param1)) +
-			         " P2=" + std::to_string(static_cast<int>(command.data.param2)) + " Target ID=" + std::to_string(simulation::Train->id()));
+			WriteLog(std::format("Python: Executing command [{}] with params: P1={} P2={} Target ID={}", command.name, static_cast<int>(command.data.param1), static_cast<int>(command.data.param2), simulation::Train->id()));
 			simulation::Commands.push(command.data, static_cast<size_t>(command_target::vehicle) | simulation::Train->id());
 		}
 	}
@@ -853,64 +853,73 @@ void python_taskqueue::update()
 	std::erase_if(m_uploadtasks.data, [](std::shared_ptr<render_task> const &Task) { return Task->finish_upload(); });
 }
 
+namespace
+{
+// the text of the object into the error log; false if it has none
+bool logObjectText(PyObject *Object)
+{
+	auto *text{PyObject_Str(Object)};
+	if (text == nullptr)
+		return false;
+	if (const char *s = PyUnicode_AsUTF8(text); s)
+		ErrorLog(s);
+	Py_DECREF(text);
+	return true;
+}
+
+// the error python wrote to its buffered stderr
+void logBufferedError(PyObject *Stderr)
+{
+	// std err pythona jest buforowane
+	PyErr_Print();
+	if (auto *errortext{PyObject_CallMethod(Stderr, "getvalue", nullptr)}; errortext != nullptr)
+	{
+		if (const char *errstr = PyUnicode_AsUTF8(errortext); errstr != nullptr)
+			ErrorLog(errstr);
+		Py_DECREF(errortext);
+	}
+	PyObject_CallMethod(Stderr, "truncate", "L", (long long)0);
+	PyObject_CallMethod(Stderr, "seek", "L", (long long)0);
+}
+
+// the error python raised, the type, the value and the traceback of it
+void logFetchedError()
+{
+	// nie dziala bufor pythona
+	PyObject *type;
+	PyObject *value;
+	PyObject *traceback;
+	PyErr_Fetch(&type, &value, &traceback);
+	if (type == nullptr)
+	{
+		ErrorLog("Python Interpreter: don't know how to handle null exception");
+	}
+	PyErr_NormalizeException(&type, &value, &traceback);
+	if (type == nullptr)
+	{
+		ErrorLog("Python Interpreter: don't know how to handle null exception");
+	}
+	logObjectText(type);
+	if (value != nullptr)
+	{
+		logObjectText(value);
+	}
+	if (false == logObjectText(traceback))
+	{
+		WriteLog("Python Interpreter: failed to retrieve the stack traceback");
+	}
+}
+} // namespace
+
 void python_taskqueue::error()
 {
 	if (m_stderr != nullptr)
 	{
-		// std err pythona jest buforowane
-		PyErr_Print();
-		if (auto *errortext{PyObject_CallMethod(m_stderr, "getvalue", nullptr)}; errortext != nullptr)
-		{
-			if (const char *errstr = PyUnicode_AsUTF8(errortext); errstr != nullptr)
-				ErrorLog(errstr);
-			Py_DECREF(errortext);
-		}
-		PyObject_CallMethod(m_stderr, "truncate", "L", (long long)0);
-		PyObject_CallMethod(m_stderr, "seek", "L", (long long)0);
+		logBufferedError(m_stderr);
 	}
 	else
 	{
-		// nie dziala buffor pythona
-		PyObject *type;
-		PyObject *value;
-		PyObject *traceback;
-		PyErr_Fetch(&type, &value, &traceback);
-		if (type == nullptr)
-		{
-			ErrorLog("Python Interpreter: don't know how to handle null exception");
-		}
-		PyErr_NormalizeException(&type, &value, &traceback);
-		if (type == nullptr)
-		{
-			ErrorLog("Python Interpreter: don't know how to handle null exception");
-		}
-		if (auto *typetext{PyObject_Str(type)}; typetext != nullptr)
-		{
-			if (const char *s = PyUnicode_AsUTF8(typetext); s)
-				ErrorLog(s);
-			Py_DECREF(typetext);
-		}
-		if (value != nullptr)
-		{
-			auto *valuetext{PyObject_Str(value)};
-			if (valuetext != nullptr)
-			{
-				if (const char *s = PyUnicode_AsUTF8(valuetext); s)
-					ErrorLog(s);
-				Py_DECREF(valuetext);
-			}
-		}
-		auto *tracebacktext{PyObject_Str(traceback)};
-		if (tracebacktext != nullptr)
-		{
-			if (const char *s = PyUnicode_AsUTF8(tracebacktext); s)
-				ErrorLog(s);
-			Py_DECREF(tracebacktext);
-		}
-		else
-		{
-			WriteLog("Python Interpreter: failed to retrieve the stack traceback");
-		}
+		logFetchedError();
 	}
 }
 

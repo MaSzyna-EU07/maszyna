@@ -19,6 +19,7 @@ Copyright (C) 2001-2004  Marcin Wozniak, Maciej Czapkiewicz and others
 
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
+#include "utilities/datanumber.h"
 #include "utilities/utilities.h"
 #include "rendering/renderer.h"
 #include "utilities/Timer.h"
@@ -31,6 +32,7 @@ Copyright (C) 2001-2004  Marcin Wozniak, Maciej Czapkiewicz and others
 #include <bit>
 #include <filesystem>
 #include <initializer_list>
+#include <limits>
 #include <system_error>
 
 //---------------------------------------------------------------------------
@@ -339,7 +341,7 @@ std::pair<int, int> TSubModel::Load(cParser &parser, bool dynamic)
 		else if (light == "false")
 			fLight = -1.0; // zawsze ciemy
 		else
-			fLight = std::stod(light);
+			fLight = static_cast<float>(data_number::read_from<double>(light, fLight, "SelfIllum", parser, logtype::model));
 	};
 	if (eType == TP_FREESPOTLIGHT)
 	{
@@ -542,7 +544,7 @@ std::pair<int, int> TSubModel::Load(cParser &parser, bool dynamic)
 
 			token = parser.getToken<std::string>();
 		}
-		if (token == "numindices:") // optional block, potentially preceeding vertex list
+		if (token == "numindices:") // optional block, potentially preceding vertex list
 		{
 			m_geometry.index_count = parser.getToken<int>(false);
 			Indices.resize(m_geometry.index_count);
@@ -1176,14 +1178,6 @@ void TSubModel::SetTranslate(glm::vec3 vNewTransVector)
 	iAnimOwner = iInstance; // zapamiętanie czyja jest animacja
 }
 
-void TSubModel::SetRotateIK1(float3 vNewAngles)
-{ // obrócenie submodelu o
-  // podane kąty wokół osi
-  // lokalnego układu
-	v_Angles = vNewAngles;
-	iAnimOwner = iInstance; // zapamiętanie czyja jest animacja
-}
-
 struct ToLower
 {
 	char operator()(char input)
@@ -1284,7 +1278,7 @@ void TSubModel::RaAnimation(glm::mat4 &m, TAnimType a)
 	}
 	break;
 	case TAnimType::at_Wind: // ruch pod wpływem wiatru (wiatr będziemy liczyć potem...)
-		m = glm::rotate(m, glm::radians(1.5f * (float)sin(M_PI * simulation::Time.second() / 6.0)), glm::vec3(0.0f, 1.0f, 0.0f));
+		m = glm::rotate(m, glm::radians(1.5f * (float)sin(std::numbers::pi * simulation::Time.second() / 6.0)), glm::vec3(0.0f, 1.0f, 0.0f));
 		break;
 	case TAnimType::at_Sky: // animacja nieba
 		m = glm::rotate(m, glm::radians((float)Global.fLatitudeDeg), glm::vec3(0.0f, 1.0f, 0.0f)); // ustawienie osi OY na północ
@@ -1688,6 +1682,22 @@ void TModel3d::AddTo(TSubModel *tmp, TSubModel *SubModel)
 	state_changed();
 };
 
+void TModel3d::SetClipPose(std::size_t const Clip, float const Time)
+{
+	if ((Clip >= m_clips.size()) || (Root == nullptr))
+	{
+		return;
+	}
+	// the nodes of a model made from a binary file lie in one table, in the order of the nodes of the file
+	for (auto const &node : m_clips[Clip].nodes)
+	{
+		if ((node.node >= 0) && (node.node < iSubModelsCount))
+		{
+			Root[node.node].SetClipTransform(animation::local_transform(m_clips[Clip], node, Time));
+		}
+	}
+}
+
 TSubModel *TModel3d::GetFromName(std::string const &Name) const
 { // wyszukanie submodelu po nazwie
 	if (Name.empty())
@@ -1901,6 +1911,30 @@ bool has_light_points(TSubModel const *Submodel)
 	}
 	return false;
 }
+
+// the submodels drawn from both sides, their faces not culled (TSubModel::two_sided()): the leaves of a tree of TreeGenX, whose
+// levels lie side by side under the root
+void mark_two_sided(TSubModel *Root, std::string_view const Model)
+{
+	if (false == trees::is_tree_model(Model))
+		return;
+	for (auto *submodel = Root; submodel != nullptr; submodel = submodel->Next)
+		submodel->m_twosided = trees::two_sided_submodel(Model, submodel->pName);
+}
+
+// the square of the distance the submodels of a model drawn from 0 end at, the farthest of them: where the nearest level of detail
+// of a tree of TreeGenX ends (treeexport.cpp writes each level as submodels of their own at the top of the model), past the leaves
+// of that level drawn near by in their outline (treegenx.detail), which end before it. 0 without one
+float nearest_level_end(TSubModel const *Root)
+{
+	auto result{0.f};
+	for (auto const *submodel{Root}; submodel != nullptr; submodel = submodel->Next)
+	{
+		if ((submodel->fSquareMinDist <= 0.f) && (submodel->fSquareMaxDist < std::numeric_limits<float>::max()))
+			result = std::max(result, submodel->fSquareMaxDist);
+	}
+	return result;
+}
 } // namespace
 
 bool TModel3d::LoadFromFile(std::string const &FileName, bool dynamic)
@@ -1953,7 +1987,9 @@ bool TModel3d::LoadFromFile(std::string const &FileName, bool dynamic)
 		assign_lod_ranges(Root, name);
 	}
 
+	mark_two_sided(Root, m_filename);
 	m_lightpoints = has_light_points(Root);
+	m_nearestlevelend = (m_sways ? nearest_level_end(Root) : 0.f);
 
 	bool const result = Root ? iSubModelsCount > 0 : false; // brak pliku albo problem z wczytaniem
 	if (false == result)

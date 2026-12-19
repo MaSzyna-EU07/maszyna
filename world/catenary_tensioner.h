@@ -224,8 +224,13 @@ struct tensioner_device {
     // mount_bottom (pivot_top / pivot_bottom nad / pod zerem 4450)
     struct bracket_set {
         std::vector<std::string> poles; // przedrostki nazw słupów, np. 1611-11 (najdłuższy pasujący wygrywa)
-        double hole_out { 0.04 }, hole_drop { 0.04 }, bolt { 0.217 };
-        std::string top_front, top_back, bottom_front, bottom_back;
+        double hole_out { 0.04 };
+        double hole_drop { 0.04 };
+        double bolt { 0.217 };
+        std::string top_front;
+        std::string top_back;
+        std::string bottom_front;
+        std::string bottom_back;
     };
     std::vector<bracket_set> brackets;
     // stara prowadnica ciężarów (karta 23-0454, wybierana w kotwieniu "guide old"): zamiast rury 5070 z pierścieniem 5080
@@ -233,22 +238,28 @@ struct tensioner_device {
     // końcami); stos przechodzi przez pierścienie. Pierścień: zero w osi stosu, poziomo, punkt "mount" o old_ring_mount w -X
     // (w stronę konstrukcji), w otworze wspornika. Pręt: zero w środku, położenie old_rod_at w układzie pierścienia, kopie
     // obracane wokół osi stosu co 360/old_rods stopni od old_rod_turn. Wysokości środków pierścieni nad główką: old_rings
-    std::string old_ring, old_rod;
+    std::string old_ring;
+    std::string old_rod;
     double old_ring_mount { 0.20322 };
     std::vector<double> old_rings;
-    double old_rod_at[ 3 ] { -0.1775, 0.0, 0.03 };
+    std::array<double, 3> old_rod_at { -0.1775, 0.0, 0.03 };
     double old_rod_turn { 45.0 };
     int old_rods { 4 };
     // wsporniki pierścieni (karta 23-0454 poz. 2 i 3): przód na czole jak uchwyty 0455 (-X modelu przed czoło), hole_1 o hole_out
     // przed czołem i hole_drop pod zerem; dolny i górny pierścień, tył opcjonalny ("-" = bez)
     struct ring_bracket_set {
         std::vector<std::string> poles;
-        double hole_out { 0.04 }, hole_drop { 0.029 };
-        std::string low_front, low_back, high_front, high_back;
+        double hole_out { 0.04 };
+        double hole_drop { 0.029 };
+        std::string low_front;
+        std::string low_back;
+        std::string high_front;
+        std::string high_back;
     };
     std::vector<ring_bracket_set> ring_brackets;
     ring_bracket_set const *ring_brackets_for( std::string const &Pole ) const;
-    double pivot_top { 0.0 }, pivot_bottom { 0.0 };
+    double pivot_top { 0.0 };
+    double pivot_bottom { 0.0 };
     // otwór na końcu uchwytu (oś stałej rolki) nad jego zerem: uchwyt schodzi o tyle, żeby rolka została na swojej wysokości
     // (5040: hole_1 0,03 nad mount_bottom; wpis "pivot <góra> <dół> [rise <m>]")
     double mount_rise { 0.0 };
@@ -348,25 +359,30 @@ struct tensioner_placement {
 // "contact" - łańcuch kotwienia stałego od jego przegubu; z przedrostkiem "contact_device." - urządzenie przewodów kotwienia rozdzielonego
 struct tensioner_hinge {
     std::string group;
-    double at[ 3 ] { 0.0, 0.0, 0.0 };
+    std::array<double, 3> at { 0.0, 0.0, 0.0 };
 };
 
 struct tensioner_result {
     std::vector<tensioner_placement> parts;
     std::vector<tensioner_hinge> hinges;
     std::vector<std::vector<double>> rope;  // punkty liny (x, y, z) po kolei, od zaczepu przy rolce stałej do pręta
-    double b { 0.0 }, s { 0.0 };            // położenie rolki ruchomej i spodu ciężarów
+    double b { 0.0 };                       // położenie rolki ruchomej i spodu ciężarów
+    double s { 0.0 };
     double lowest { -0.5 };                 // najniższe możliwe położenie spodu ciężarów: grunt albo dół prowadnicy (pierścień na jej końcu)
     double stack_height { 0.0 };
     double height { 0.0 };                  // oś rolek nad główką szyny
     double lever_tilt { 0.0 };              // radiany: odchylenie uchwytu dźwigni od poziomu w dół (dźwignia od pionu w stronę konstrukcji u góry)
     // obrót krążków (radiany wokół +Y urządzenia) od położenia przy +10 °C: lina przewinięta przez rowek / promień
-    double turn_fixed_a { 0.0 }, turn_fixed_b { 0.0 }, turn_moving_a { 0.0 }, turn_moving_b { 0.0 };
+    double turn_fixed_a { 0.0 };
+    double turn_fixed_b { 0.0 };
+    double turn_moving_a { 0.0 };
+    double turn_moving_b { 0.0 };
     int weights { 0 };                      // zawieszone ciężary
     double tension { 0.0 };                 // daN, całkowity naciąg sieci od ciężarów (zero, gdy ciężary stoją na gruncie)
     double nominal_tension { 0.0 };         // daN, naciąg od pełnego stosu (jak w tablicy)
     double shortening { 0.0 };              // m, o ile rolka odjechała od tablicy przez mniejszy naciąg (sprężystość i zwis)
-    double messenger_tension { 0.0 }, contact_tension { 0.0 };
+    double messenger_tension { 0.0 };
+    double contact_tension { 0.0 };
     std::array<double, 3> messenger_end { 0.0, 0.0, 0.0 };         // gdzie kończy się lina nośna (uchwyt krańcowy)
     std::vector<std::vector<double>> rope2;  // kotwienie rozdzielone: lina urządzenia przewodów (rope - urządzenia liny)
     // dźwignie szeregowo: druga lina nośna (z drugiej dźwigni) i naciągi obu lin osobno (messenger_tension to ich suma)

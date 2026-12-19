@@ -31,13 +31,13 @@ constexpr double degree{std::numbers::pi / 180.0};
 // the given model of derailment for the test, restored after it
 class model_setting {
 public:
-	explicit model_setting(global_settings::derailment_model Model) : m_previous{Global.derailment} { Global.derailment = Model; }
+	explicit model_setting(global_settings::derailment_model Model) { Global.derailment = Model; }
 	~model_setting() { Global.derailment = m_previous; }
 	model_setting(model_setting const &) = delete;
 	model_setting &operator=(model_setting const &) = delete;
 
 private:
-	global_settings::derailment_model m_previous;
+	global_settings::derailment_model m_previous{Global.derailment};
 };
 
 // EU07 (4E of data/fiz): its dimensions and the centre of gravity of its body
@@ -266,10 +266,11 @@ TEST_CASE("derail motion: the way it leaves the track by what derailed it") {
 }
 
 TEST_CASE("derail motion: tipping over goes as far as the overturning went over its limit") {
+	using enum derail_motion::cause;
 	// the curve keeps pushing it out while its outer wheels are on the rail: the further over the limit, the sooner it lies
-	auto const barely{slide(leaving(120.0 * kmh, dm::cause::overturned, 1, 1.2 * eu07_tipping), ballast)};
-	auto const well{slide(leaving(120.0 * kmh, dm::cause::overturned, 1, 2.0 * eu07_tipping), ballast)};
-	auto const hard{slide(leaving(120.0 * kmh, dm::cause::overturned, 1, 5.0 * eu07_tipping), ballast)};
+	auto const barely{slide(leaving(120.0 * kmh, overturned, 1, 1.2 * eu07_tipping), ballast)};
+	auto const well{slide(leaving(120.0 * kmh, overturned, 1, 2.0 * eu07_tipping), ballast)};
+	auto const hard{slide(leaving(120.0 * kmh, overturned, 1, 5.0 * eu07_tipping), ballast)};
 	MESSAGE(std::format("on its side after {:.2f} / {:.2f} / {:.2f} s at a wheel unloading of 1.2 / 2 / 5", barely.lying_at, well.lying_at, hard.lying_at));
 	REQUIRE(barely.lying);
 	REQUIRE(well.lying);
@@ -280,12 +281,12 @@ TEST_CASE("derail motion: tipping over goes as far as the overturning went over 
 	CHECK(hard.lying_at > 0.3);
 
 	SUBCASE("a body on the rails stays upright, on a level ground it isn't tipped by anything") {
-		auto const upright{slide(leaving(120.0 * kmh, dm::cause::off_rails, 1, 2.0 * eu07_tipping), ballast)};
+		auto const upright{slide(leaving(120.0 * kmh, off_rails, 1, 2.0 * eu07_tipping), ballast)};
 		CHECK(upright.tipping == 0.0);
 	}
 	SUBCASE("slowing down below the limit, the curve doesn't tip it any more") {
 		dm::body body;
-		body.begin(leaving(30.0 * kmh, dm::cause::overturned, 1, 1.05 * eu07_tipping), eu07(), ballast);
+		body.begin(leaving(30.0 * kmh, overturned, 1, 1.05 * eu07_tipping), eu07(), ballast);
 		// stopped at once: the curve pushes it out no more, it falls back on its wheels
 		body.step(0.01, 0.0, 0.0, ballast);
 		for (int step = 0; step < 300; ++step) {
@@ -615,7 +616,7 @@ std::vector<car> run_train(std::vector<std::pair<dm::start, dm::scatter>> const 
 		std::vector<std::array<dm::end_force, 2>> ends(train.size());
 		for (std::size_t index = 0; index + 1 < train.size(); ++index) {
 			auto &ahead{train[index]};
-			auto &behind{train[index + 1]};
+			auto const &behind{train[index + 1]};
 			auto const rear{dm::meet(end_of(ahead.body, false), end_of(behind.body, true))};
 			auto const front{dm::meet(end_of(behind.body, true), end_of(ahead.body, false))};
 			auto const closing{(ahead.gap - rear.gap) / Dt};
@@ -733,6 +734,25 @@ TEST_CASE("derail motion: the buffers and the coupling of two ends") {
 	// a body turned about, its end facing the same way as the first one, 5 m behind it: they don't press each other
 	dm::end_point const about{glm::dvec3{0.0, 1.0, -5.0}, glm::dvec3{0.0, 0.0, 1.0}};
 	CHECK(dm::meet(first, about).gap == doctest::Approx(5.0));
+}
+
+TEST_CASE("derail motion: crushed ends still press into each other as deep as they are crushed") {
+	// Szczekociny on td.scn: the ET22 and the coach behind it, whose front crushed by 1.13 m, were 2.4 m into each other
+	// and taken for ends gone past each other, their gap jumping from -0.2 to +2.6 m
+	dm::end_point first{glm::dvec3{0.0, 1.0, 0.0}, glm::dvec3{0.0, 0.0, 1.0}};
+	dm::end_point second{glm::dvec3{0.0, 1.0, -2.4}, glm::dvec3{0.0, 0.0, -1.0}};
+	// not crushed, no buffers press as deep: the ends went past each other
+	CHECK(dm::meet(first, second).gap == doctest::Approx(2.4));
+	// the crush of either end makes the room for it
+	second.crush = 1.13;
+	CHECK(dm::meet(first, second).gap == doctest::Approx(-2.4));
+	CHECK(dm::meet(second, first).gap == doctest::Approx(-2.4));
+	first.crush = 0.5;
+	second.crush = 0.5;
+	CHECK(dm::meet(first, second).gap == doctest::Approx(-2.4));
+	// but no more than it
+	second.point.z = -2.6;
+	CHECK(dm::meet(first, second).gap == doctest::Approx(2.6));
 }
 
 TEST_CASE("derail motion: ends side by side, the buffers almost touching, are drawn hook to hook, not across (GH#579)") {

@@ -21,6 +21,9 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include "rendering/common/stringmap.h"
+
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <stdexcept>
@@ -107,8 +110,8 @@ struct shader_param_entry
 	shader_param_default defaultparam;
 };
 
-using shader_texture_conf = std::unordered_map<std::string, shader_texture_entry>;
-using shader_param_conf = std::unordered_map<std::string, shader_param_entry>;
+using shader_texture_conf = string_map<shader_texture_entry>;
+using shader_param_conf = string_map<shader_param_entry>;
 
 // a program of a material as the materials see it, whichever api draws it: the textures and the parameters it takes, the
 // name it was fetched by (gfx_renderer::Fetch_Shader)
@@ -169,6 +172,18 @@ std::uint64_t shader_file_hash(std::string_view Text);
 shader_source preprocess_shader(shader_api Api, std::string const &Name, std::string const &Defines, std::string_view Preamble, bool const Allowmissing = false,
                                 std::string const &Basedir = {});
 
+// the files of the program of the material shader Name: its vertex shader, mat_<Name>.vert when the material has one of its own and
+// vertex.vert otherwise, then its fragment shader, mat_<Name>.frag. the vulkan renderer compiles them (vulkan14_renderer::Fetch_Shader()),
+// the null renderer reads them (MaterialShaderDirectives()). basedir: the directory of the sources, shader_source_dir() when empty
+std::array<std::string, 2> MaterialShaderFiles(shader_api api, std::string const &name, std::string const &basedir = {});
+
+// the textures and the parameters the program of the material shader Name takes, read as the vulkan renderer reads them
+// (vulkan14_renderer::Fetch_Shader()) and with nothing compiled: from the files of MaterialShaderFiles() in their order, the
+// directive of the vertex shader first. a file which isn't there gives
+// none when it was compiled ahead of time (load_shader_binary()). basedir: the directory of the sources, shader_source_dir() when
+// empty. throws shader_exception for a file which is neither there nor compiled
+shader_program MaterialShaderDirectives(shader_api api, std::string const &name, std::string const &basedir = {});
+
 // the SPIR-V binary of a shader from the directory of the binaries of its api. empty when there's none, when the manifest of the
 // binaries says the binary was compiled from other sources than those there now, when the manifest doesn't list it while its
 // source is there, or when the file isn't SPIR-V; Reason says which (empty when there's simply no binary)
@@ -182,7 +197,7 @@ std::vector<std::uint32_t> spirv_specialization_ids(std::vector<std::uint32_t> c
 std::vector<std::uint32_t> SpirvInputLocations(std::vector<std::uint32_t> const &Words);
 
 // the #define lines of a source, NAME -> value as written, for the checks of the constants the binaries were compiled with
-std::unordered_map<std::string, std::string> shader_file_defines(shader_api Api, std::string const &Name, std::string const &Basedir = {});
+string_map<std::string> shader_file_defines(shader_api Api, std::string const &Name, std::string const &Basedir = {});
 // whether the constants a renderer puts before the sources (the #define lines of Preamble) are those the file Name of Api writes
 // for itself (the binaries are compiled by glslc with the values of the file). Differences: what isn't the same
 bool shader_constants_match(shader_api Api, std::string const &Name, std::string const &Preamble, std::string const &Basedir, std::vector<std::string> &Differences);

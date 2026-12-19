@@ -49,6 +49,31 @@ existing data.
   checks that count lines with "derailed"; readers of the black box that took every 0x38 record for one off the track.
   The settings dump at the start of log.txt has `test.fail_on_derailment` (default `no`); with `yes` a derailment of
   a tested train ends a test run with the new exit code 15. Needs: nothing.
+- **The null renderer of `--test` and `--build-caches` reads the materials** (#770): the `.mat` files and what the files
+  of their textures say of them (alpha, the traits after the name), with no texture made, so that the cache of the shapes
+  (`world.terrain`) and the `.sbt` come out as a drawing renderer makes them. Of a DDS or KTX2 file only the header is
+  read (and of BC7 the level of up to 256x256 texels its alpha is checked on); other image files are read whole. Notices:
+  whoever runs the test mode with the assets. A material named again is the one read before, where the null renderer made
+  a new one at every use, so the shapes of a material merge as with a drawing renderer: a `--test` run of
+  `linia_107_poludnie` (1298 DDS files) loads in 42 to 47 s with 4.0 GB at the peak, against 303 to 305 s and 7.1 GB
+  before. Its log gets the lines of missing or broken textures and materials that a drawing renderer logs (not the checks
+  of the bindings against the shader, which only the drawing renderers make). It reads the programs of the materials from
+  `shaders/vk14` (or their compiled binaries in `shaders/vk14bin`), and without them the run fails to start (exit code 14),
+  as the cache it would write would have no materials. A random set in a material file (`texture1: [a b c]`) doesn't move
+  the random numbers of the run, so the physics logs stay as they were. `--test-no-assets` reads no material nor texture
+  file, as before. `--build-caches` keeps `world.terrain` as the settings give it and writes the cache of the shapes; its
+  packages of the source then come from a pass without `world.terrain` (`--world-source-only`), which it starts ahead of
+  its load and which logs to its own files in `logs/`, as a `world.source` load reads them. Needs: nothing.
+- **`--build-caches` writes the `.sbt` of the package itself and keeps it** (#775): a run without
+  `--keep-binary-terrain` removes the `<scenario>.unbounded.sbt` it finds before the load, writes its own and ends
+  with 16 ("run again"); the run after it, with `--keep-binary-terrain`, records the caches for a load with that
+  `.sbt` and keeps it, so the package carries it and the caches are current from a player's first start (before, the
+  run removed the `.sbt` at its end and every player's first start wrote one). `--keep-binary-terrain` now means
+  that the `.sbt` found is trusted rather than that it isn't removed at the end, and the editor's compile after a
+  save always passes it, so the player's own `.sbt` stays. A run whose load writes no `.sbt` (`file.binary.terrain
+  no`, `world.planet`; with `world.terrain` its pass without it does the removing and the writing) leaves the one there. Notices: a release tool that runs `--build-caches` again
+  after 16 adds `--keep-binary-terrain` to the second run (the same arguments would remove the `.sbt` again and end
+  with 16 once more). Needs: nothing.
 
 ## AI
 
@@ -66,6 +91,20 @@ existing data.
 - **A locomotive hauled dead counts into the length and mass for G/P** (#634): with `ai.brakesetting.cw1 yes` a freight
   train hauling a dead locomotive can now get G instead of P. One with a crew that drives it, or worked by multiple
   control, still doesn't count. Notices: another brake setting of some freight trains. Needs: nothing.
+- **Locomotives coupled by control are braked with the train brake** (eu07/maszyna#733). The AI braked a consist made
+  only of powered vehicles coupled by control (two EU07 in multiple, a light ET40, whose halves are two vehicles coupled
+  by control) as a light engine, with the independent brake of the occupied one, which acts on that vehicle alone: the
+  pair slowed at about half the rate of one EU07 and ran past signals at stop. Now only a leading vehicle with induction
+  motors, which spreads its braking over the vehicles coupled to it by control, brakes such a consist as a light engine;
+  the others use the train brake once it acts on all of them: after a cold start, while a control reservoir of the
+  consist is more than 0.5 bar short of the working pressure (an EU07 moves off with it at 3.0-3.5 bar, when a service
+  application doesn't brake it), they keep the independent brake as before. A Westinghouse distributor (`BrakeValve=K`
+  or `W`, as the EU04's) has no control reservoir and goes by the auxiliary one, which drops as the brake applies, so an
+  applied one counts as acting. Notices: AI multiple-unit locomotive pairs, light ET40s (and EMUs whose every car is
+  powered, without induction motors) brake with the train brake. Needs: nothing.
+- **A standing AI train takes the end of the track for a stop, as a moving one does** (#857). With nothing else ahead it draws up
+  towards the end, unless that is close. Before, it could stand for good where the last track began within some 11 m of it, as
+  behind a short derailer opened again. Needs: nothing.
 - **Braking for a stop**: making for a passenger stop leaves room for the brake's fill time only, no look-ahead floor
   (#297); the passenger-stop flag no longer flips on every scan (#295); the W4 stop point is shifted by the margin the
   stop is judged by (#321); the shunting AI brakes for a stop point again (#409); gradients of 2.5 per mille and more
@@ -91,6 +130,10 @@ existing data.
   and with any other cause it kept the controller up with the engine idling. While the cause lasts, it trips again on
   the next notch, as for a driver. Notices: only vehicles with `EmergencyContactor:` (none in the SVN until the ST43's
   file of #768 goes in). Needs: nothing.
+- **`SetSignal` sent to a driver by the scenery stays with the driver** (#750). A `PutValues ... SetSignal` (or the
+  same from Lua) was also copied into the vehicle's command slot, where it overwrote a command still waiting there (a
+  `Load=`/`UnLoad=` being worked off at a stop) and was run by the driver a second time. Notices: sceneries that send
+  `SetSignal` to a train standing at a stop; the map's own `SetSignal` is not affected. Needs: nothing.
 
 ## Cab controls
 
@@ -119,6 +162,22 @@ existing data.
   stops the cab's `main_*` from touching the other vehicles. According to the data owners no cab in the SVN has
   `mainb_*`/`mainc_*` yet (not checked here); without them and without `JointEngineStart=No` nothing changes
   (default `Yes`). New commands `linebreakertoggleb/c`, `linebreakeropenb/c`, `linebreakercloseb/c`, no default keys.
+- **On a PoKeys desk the analog brake handles follow only calibrated axes** (#747). With `feedbackmode 4` the driver's
+  brake valve follows analog axis 0 only when that axis is calibrated (`calibratein`/`calibrate5din` with a linear
+  term other than 0), and the local brake follows axis 1 only when axis 1 is; the master controller (axis 2) already
+  worked that way. Before, an uncalibrated axis 0 held the brake handle at one position every frame, and the local
+  brake went by the calibration of axis 0. Notices: drivers on PoKeys desks with some axes not calibrated: those
+  handles go by the keyboard. Needs: nothing.
+- **The first stage braking lamp of an EMU goes out by the cylinder of the cab's own vehicle** (#747). `i-braking-ezt:`
+  lights at 1.45 bar and goes out under 0.75 bar in the brake cylinder of the occupied vehicle; it went out by the
+  cylinder of the controlled (motor) car before. Notices: EMU drivers, the lamp can go out a moment earlier or later.
+  Needs: nothing.
+- **The Knorr independent brake handle has a detent at lap** (#897). On the ET21, EU04, EP01, SM03, SM04, 2Ls150,
+  SM40, SM41 and EL204 (`LocBrakeHandle=Knorr`), the normal keyboard and gamepad commands and mouse dragging stop at
+  lap from either direction; a held key stays there, and a new press passes it. The fast keyboard commands still go
+  straight to full application or release. Hardware levers that set the position directly are unchanged. None of
+  these vehicles has a joint controller; if one is added, its normal independent-brake steps get the detent too.
+  Needs: nothing.
 
 ## Physics and scenery
 
@@ -160,9 +219,15 @@ existing data.
   that fill the whole length, such as the SM41 with 11.30 m, 1.75 m and 10.3 m), the rule doesn't apply. With
   `physics.derailment new` a vehicle that climbed stays on the line, carried by the underframe it rides,
   while the pair still closes in faster than 0.5 m/s, then goes off the track; its body off the track is shorter by
-  the crush of its ends, also after a snapshot is loaded. A pair whose ends crushed in the last second, in the hit, is
-  never taken for one put down inside each other by the scenery (at 100 km/h and more the hit ran past that check in
-  the game and stopped crushing); the crush left from an earlier hit doesn't count. Notices: in a hard
+  the crush of its ends, also after a snapshot is loaded, and so is the body of a vehicle still on the rails. Off the
+  track too, crushed ends press into each other as deep as they are crushed, with the force of the crush; past 1.5 m
+  they were taken for ends gone past each other, and the bodies behind them hit each other with no limit to the force:
+  a vehicle standing on the rails was knocked off them across, and more vehicles of a pile-up derailed. A pair whose ends
+  crushed in the last second, in the hit, is never taken for one put down inside each other by the scenery (at 100 km/h
+  and more the hit ran past that check in the game and stopped crushing); the crush left from an earlier hit doesn't
+  count. Nor is a pair that met from outside, seen no deeper in than the stop of its buffers and the margin, however far
+  in a frame takes it later (#753: in a pile-up such a pair goes on crushing instead of being pushed apart by the legacy
+  collision, and the log no longer says "Bad scenery: ... inside each other" for it). Notices: in a hard
   collision the locomotives and the first vehicles crush for metres and fewer vehicles behind them derail in it
   (Szczekociny on td.scn: 6 of 13, all 13 did); a train hitting at 50-60 km/h crushes deeper; a rear-end hit at
   100 km/h on two EN57 crushes the two ends that meet and leaves the units coupled behind them.
@@ -191,6 +256,10 @@ existing data.
   under it (a hole, past what was gathered around it), the slope of the track bed ends 3 m under the ballast and the
   vehicle keeps its height beyond it, rather than sinking under the terrain. Needs: nothing; `old` and `monitor` are
   not affected.
+- **A closed derailer derails a vehicle at its first bogie** (#855), with any `physics.derailment`. Before, the vehicle ran over
+  it and derailed only as its trailing bogie got there, 9 m later for an EU07 and 20 m for a long coach. Notices: a vehicle
+  standing with just its other bogie on a closed derailer derails now, and so does one whose derailer opens between its bogies.
+  Needs: nothing.
 - **The coupling of a vehicle off the track (`physics.derailment new`) pulls hook to hook** (GH#579). It drew the two
   ends together along the line between the faces of their buffers, which for ends side by side, almost touching along
   the track and 0.4 m apart across it, ran at 80-90 degrees to the vehicles: a coach derailing next to its neighbours
@@ -361,6 +430,59 @@ existing data.
   group relays trip at 1250 A when notched up too fast (above about position 9 standing), the motor blowers have to be
   on, the field shunting follows the current rather than fixed speeds, and on R the brake has two stages. Needs: the
   `.fiz` and the `hvcurrent1:` line of the `.mmd` of #768, after a build with it is out.
+- **The main circuit of a diesel-electric can stand on an alternator with a rectifier** (branch `feat/sp32-de-physics`,
+  #780, a model of its own in `physics/components/sp32/` on top of #787): `Alternator:` with `AlternatorLimit:` in place of
+  `MainGenerator:`, a field
+  regulator of plates without resistances which also watches the revolutions of the engine and the current
+  (`Plates`, `SpeedBand`, `CurrentLimit`, `BoostProtection`), and stages of field shunting by the voltage of the
+  alternator (`OnVoltage`, `OffVoltage`, `StageDelay`, `OffDelay` of `FieldWeakening:`), see `docs/sp32-physics.md`.
+  Without the new sections and keys a vehicle runs as before, the ST43 included. The `.fiz` gives `LoPP=3.5` rather
+  than the 0.34 MPa of the pipe at the full service braking, so that the LSt of MaSzyna, whose impulse chamber stops at
+  1.5 bar, fills the cylinders to the 0.42 / 0.60 MPa of the manual (with 3.4 they stop at 3.94 / 5.63 bar).
+  Notices: nobody until `dynamic/pkp/sp32_v1` takes `docs/sp32_v1/sp32.fiz`.
+- **With the train heating raising the revolutions, the field regulator holds the load of the raised revolutions**
+  (#780). On a vehicle with the SP32's main circuit (`Alternator:`), `HeatingRPM` and `HeatingP`, a position whose
+  revolutions are under `HeatingRPM` now takes the power `LoadSchedule:` gives the first position that has them;
+  before, the engine turned at `HeatingRPM` with the power of the lower position. Notices: no vehicle of the SVN (the
+  ST43 has no `HeatingRPM`). Needs: nothing.
+- **The train heating fed by a generator of the engine loads it by the voltage of that generator** (#780). With
+  `DieselTorqueModel=Yes`, `Heating=Generator` and `HGeneratorMaxVoltage`, the heating takes `HeatingP` times the square
+  of the generator's voltage to `HGeneratorMaxVoltage`, so less under `HGeneratorMaxRPM` wherever the voltage is lower
+  there (on the SP32, whose two voltages are the same, only under `HGeneratorMinRPM`). Before it took
+  the whole `HeatingP` at any revolutions, which stalled the SP32's engine when the heating was switched on at idling.
+  Notices: no vehicle of the SVN (none has both). Needs: nothing.
+- **The main circuit of a diesel-electric can be excited by an exciter with a carbon-pile regulator, and its engine can
+  have a centrifugal governor with steps of the fill** (#773, on #768): the exciter with its three
+  windings, the regulator and its tachogenerator, two groups of motors with their fields ahead of their armatures, a
+  resistor shunting the fields of each and a bridge between them for the wheel-slip relay, the field shunting by the
+  field current of the generator with its thermal relay, the map of the engine at its part fills, the compressor and the
+  fans on its shaft, each from optional keys, sections and tables of the `.fiz` (see the table below and
+  `docs/sm41-physics.md`). Without them a vehicle runs as before. With some of the circuit's sections but not all it
+  runs without the circuit, its current and force by `WWList`, and the log says what is missing; the keys of the
+  governor are the engine's and act with the circuit or without it, with `DieselTorqueModel=Yes` only (`GovernorDroop`
+  with `DieselFillSteps:` in place of the PI governor, `DieselPartLoad:` for the moment and the fuel, `CompressorShaftPower` and the auxiliary powers on the
+  shaft). With the steps of the fill, the governor goes by the step of position 0 whenever the engine is held idling
+  (`dieselEngineHeldIdle()`, the same condition as the revolutions set: the pressure switch unless
+  `PressureSwitchExcitation=Yes`, the load shedding of #769, or the main circuit); no file has both. Notices: nobody until `dynamic/pkp/sm41_v1` takes `docs/sm41_v1/sm41.fiz`. The SM41 then:
+  runs its engine up to 900 rpm on S with nothing closed, closes its line contactors on X (only there: opened over it, they wait for the controller back on X) and excites from 1a; holds the
+  revolutions of each position (845 to 1100 rpm) with the generator at 150 to 355 kW in place of the 180 to 412 kW of
+  its `WWList`; pulls 175 kN at 4 km/h, 60 kN at 20 and 16 kN at 80 km/h on 7i, by its circuit and not by
+  `Ftmax`, `Vhyp` and `Vadd`; shunts its field at 31 km/h on any position which reaches the top of the voltage, not
+  only on 7i, the engine falling to its first step for the second and a half it takes; its ammeter shows the current of
+  the generator (standing on 7i 2110 A with the windings at 60 °C, 1910 A at 90 °C); its brake blocks press with a third of
+  the force (cylinders of 10" as the book has them, not of 0.236 m radius); its group relays trip at 1350 A; its
+  wheelsets slip each on its own (`AdhesionModel=Polach`) and a bogie spinning hands its current to the other through
+  the bridge. Cold, on 7g to 7i the engine is pulled down to 1030-1070 rpm between 12 and 40 km/h. The file changes besides,
+  each by the books (`docs/sm41_v1/sm41.fiz` says where from): 62.5 t (`M`, was 62 t) and `Mred` 8155 kg (was 10 000);
+  the bogies `Ad` 2.2 m, `Bd` 5.5 m, `Rmin` 50 m (were 1.75, 10.3 and 100 m); the hand brake `MBF` 51.2 (was 85);
+  `BCS`, `BRE`, `BVV`, `BDelay1`/`3`/`4` 18/52/24 s (were 15/35/25) and `MinCP` 7.5 bar; the compressor is driven by the
+  engine (`CompressorPower=Engine`, was `Main`), so it stands with the engine; the local brake `MaxLBP` 4 bar; the sand
+  `SandCap` 300 (was 400); the controller's step `SCDelay` 1.25 s (was 0.4); the water and the oil of the engine have their limits, so it can overheat.
+  Needs: the `.fiz` and
+  the `hvcurrent:` line of the `.mmd` of `docs/sm41_v1`, after a build with it is out.
+- **The AI notches a diesel-electric past the positions under the one which closes its line contactors** (#773). It used to wait for the contactors from the first position on; with `ExcitationSteps:` closing them
+  later (the X of the SM41 after its S) it goes on up to that position and waits there. Notices: nobody without
+  `ExcitationSteps:`. Needs: nothing.
 - **Folding doors move as the coach ones do** (#597). A door with `DoorOpenMethod=Fold` no longer turns at a constant
   speed: opening, it is fastest at the closed door, slows down around half way and creeps to a stop; closing, it
   swings to half way and then shuts. Its position follows its wings, so it counts as open or closed only when they
@@ -376,6 +498,19 @@ existing data.
   byte for byte from there on. Other kinds of doors (`Shift`, `Rotate`, `Plug`) move as before, and so does a wing set
   to `Fold` by `animdoor:` on a vehicle with doors of another kind. Notices: players and AI timetables on trains with
   folding doors. Needs: the `DoorFoldHold` data for the hold; nothing otherwise.
+- **A diesel engine over its `EngineMaxTemperature` sets the fault and doesn't start** (#747). The engine too hot lights
+  the malfunction lamp (`PA`) as too hot water or oil do, and a start isn't possible until it is 8 degrees under the
+  limit; an engine already running keeps running. Before, it only lit the overheat lamp. Notices: vehicles with the
+  optional `.fiz` key; none of the Steam install has it. Needs: the key.
+- **Road vehicles: the collision search gives back the coupler of the vehicle found** (#747). A car passed by beside the
+  lane (oncoming, or parked on the other side) nearer than the car ahead made the search give the coupler of the one
+  passed by with the car ahead, and a hit then took the speed of the car ahead the wrong way round (the case
+  `eu07_td_road_pass_by_coupler`: 55 km/h instead of 36). Notices: road traffic hits with `physics.collisions new`.
+  Needs: nothing.
+- **A session started while the local date and the UTC date differ starts on the local date** (#750). In Poland that
+  is the first hour after midnight (two in summer); before, the simulation began a day earlier at the right hour.
+  Notices: a session started then has another day and weekday, and without `movelight` another season and sun; the
+  snapshots record another weekday. At any other time nothing changes. Needs: nothing.
 - **The disconnectors of the catenary on the back or the side of the pole, their leads movable** (this branch,
   `siec-odlaczniki`). An assembly across the track (odd cards) now stands behind its pole, away from the track, and one along
   the track (even cards) on a side of it; `other_side` in its `disconnector` entry, a checkbox in the editor, puts the latter
@@ -402,6 +537,21 @@ existing data.
   writes `noy start|end` to the spans on both sides. Before, a low suspension got the full Y, which ran down into the
   hangers and the contact wires. Notices: scenery authors of the new catenary (#703), at low bridges and the like.
   Older builds skip `noy` of a span; a suspension with `no_y` gives them an error in the log. Needs: nothing.
+- **The exact pi where the code had a rounded one** (#872). The nozzle areas of the `TEStED` valve (3.14159) and of the
+  Oerlikon distributors and relay valves (0.7854 for pi/4), the angular speed of the engines and the power of the
+  inverter drives (2 pi rounded to a `float`), the phase of the rocking of the folding doors (6.283), the angles of the
+  sun and the moon, the volume of the drops on the windscreen and the angles in the shaders now come from the exact value.
+  In the physics the difference is in the 5th significant digit (the doors) or further. Notices: nobody by eye; anyone
+  comparing physics logs or the results of scenario tests digit by digit with those of an older build. Needs: nothing.
+
+- **Every other deer is a herd of five wild boars** (#890). With the deer on (`deer yes`, the default since #573), each
+  time an animal is put ahead of the train it is, at random half the time, a herd of wild boars rooting on the track
+  instead of a deer. Frightened by the horn or the train coming near (the same `deer.*` keys), they gallop away along the
+  track ahead of the train and veer off it to the side with ground to run over, then root again where they stopped. Like
+  the deer, they are not part of the scenery (not saved, not edited). Notices: players, without changing anything;
+  `deer no` turns off the boars with the deer. The log has `Wild boars put at ...` and `Wild boars not put at ...: <reason>`
+  lines next to those of the deer. Needs: the models `models/animals/dzik_ryje`, `dzik_zryw`, `dzik_start`, `dzik_galop`,
+  `dzik_stop` with their `.mat` and VAT textures (in the SVN); without them only deer are put, quietly.
 
 ## Sound
 
@@ -425,6 +575,16 @@ existing data.
 
 ## Rendering
 
+- **macOS: the system's full screen, the resolution as the size drawn at, and `gfx.retina`** (#889). `fullscreen yes`
+  (and `fullscreenwindowed yes`) now hands the window to the system's full screen, a Space of its own, as Game Mode
+  needs; the display mode of the screen isn't changed any more. In full screen `width` / `height` are the size the
+  game draws at, in points as macOS gives the size of the screen, and the system scales the image up to the screen;
+  only the width counts, the height follows the shape of the screen. `fullscreenwindowed yes` draws at the full size of
+  the screen. `gfx.retina no` (new, `yes` by default, as before) draws one pixel for a point of the screen rather than
+  the 2 of a Retina screen, about half the time of a frame of the GPU there. Notices: players on macOS, as a full
+  screen that switches Spaces rather than the display mode, and a sharper or softer image by the resolution picked.
+  Other systems don't change. Needs: nothing; the starter has the switch (MaSzyna-EU07/StarterNG#88).
+
 - **No ground truth ambient occlusion on parallax materials** (#737). With `gfx.postfx.ao gtao` and
   `gfx.postfx.ao.lighting yes` (the default), a surface the depth pass before the colour leaves out gets no occlusion
   in its light. That covers every material with a `*parallax*` shader (`parallax`, `parallax_specgloss`,
@@ -435,6 +595,46 @@ existing data.
   occlusion it got from that surface. Ground and ballast with the usual parallax textures (`grass`, `ground*`,
   `tpb*`, `tpd*`) were never in that depth and look as before (checked on td). Notices: the skins of vehicles with
   parallax materials have no occlusion from their own bogies or roof equipment either. Needs: nothing.
+- **A light set lights the scene only from the lamps that are lit** (#748). A side lamp of a light set lights for its
+  own headlight or high beam. This fixes a regression of the lights overhaul of January 2025 (69e29bf83): since then
+  every light set with any lamp on lit from the left, the upper and the right position. Now a set with only the upper
+  headlight (shunting signals, for example), or with one side lit, lights only from those lamps. Notices: players at
+  night, as darker track sides beside such vehicles. Sets with all three headlights on look as before. Needs: nothing.
+
+- **Flocks of sparrows at the tracks** (#891, new, on by default). In the daytime and not in a heavy rain, the horn
+  flushes a flock off the wires of the catenary ahead (`sparrows.flushchance`, default 0.35 at each sounding), and every
+  `sparrows.crossinterval` metres (default 3000) the train may meet a flock flying across the track ahead
+  (`sparrows.crosschance`, default 0.3). `sparrows no` turns them off. Like the deer, they are not part of the scenery.
+  The height of a flock is taken from the rails only, so in a cutting or beside a hillside the birds can fly through
+  the ground. Notices: players, without changing anything; the log has `Sparrows ...` lines. Needs: the model
+  `models/animals/wrobel_lot` with its `.mat` and VAT textures (in the SVN); without it there are no sparrows, with one
+  line in the log.
+- **Ravens in the sky** (#892, new, on by default). In the daytime and not in a heavy rain, loose flocks of ravens fly
+  across the track ahead of the train, mostly slantwise and away from it, now and then along it towards the train:
+  up to `ravens.maxflocks` flocks at once (default 4), up to `ravens.flocksize` ravens in one (default 12), the next one
+  within `ravens.interval` seconds (default 20). `ravens no` turns them off. Like the deer, they are not part of the
+  scenery. Notices: players, without changing anything; the log has the first flock of a scenery (`Ravens put at ...`).
+  Needs: the model `models/animals/kruk_lot` with its `.mat` and VAT textures (in the SVN); without it there are no
+  ravens, with one line in the log.
+
+## Editor
+
+- **The keys of the scenery editor come from one table, and most single-letter keys now need Ctrl+Shift** (#829).
+  The commands, their keys and the fields of work they act in are listed in `editor/editorCommands.cpp`, and the
+  editor's window of the shortcuts and the launcher's shortcuts panel list them from there. Among others: the gizmo
+  Q / W / E / R, the tools 1-5 outside the tracks, the track tools (L, G, C, T, N, U, I, X, B, P, J, M, H, K) and Y
+  (ride along a track) take Ctrl+Shift with the same letter; V of the tracks (speed) is Ctrl+Shift+S; O (top view) is
+  Ctrl+Shift+A; ~ (orthophoto) is F8 and F8 (wireframe) is Ctrl+Shift+O; Ctrl+~ is Ctrl+Shift+~, Ctrl+M (minimap) is
+  F12, Ctrl+Space (unpin the docks) is Ctrl+Shift+Space, Ctrl+G / Ctrl+Shift+G (group / ungroup) are Ctrl+Shift+G /
+  Ctrl+Shift+U. In the Catenary field of work C (continue the chain) is Ctrl+Shift+C, X (swap the cantilevers) is
+  Ctrl+Shift+X and M (next span step) is Ctrl+Shift+D. AltGr with a letter no longer acts as Ctrl with it. Notices:
+  everyone who uses the editor ("key X stopped working"). Needs: nothing. Unchanged: F1-F7, F11, Ctrl+S,
+  Ctrl+Z / Ctrl+Y, Del, Ctrl+C / Ctrl+V; nothing is written to a scenery differently.
+- **A shortcut with two modifiers no longer switches the input language of Windows, in the editor and in the game**
+  (#691). After a key pressed with Ctrl+Shift or Alt+Shift held (Ctrl+Shift+…, Alt+Shift+…), the window of the
+  simulator refuses the switch of the language or keyboard layout that Windows asks for. Ctrl+Shift or Alt+Shift
+  pressed alone still switches it as before. Notices: players and editor users on Windows with more than one input
+  language. Needs: nothing. Windows only.
 
 ## Data keys that need new data
 
@@ -465,4 +665,7 @@ All optional; without the key everything is as before. The data files are in the
 | eu07.ini `sound.*` | The OpenAL Soft options, each defaulting to what the simulator did before. | Optional. | #404 |
 | `.fiz` `MainGenerator:`, `TractionMotor:`, `MotorGroups:`, `FieldRegulator:`, `FieldRheostat:` ... `END-FRH`, `LoadSchedule:` ... `END-LSCH`, `FieldWeakening:`, `EmergencyContactor:` | The main circuit of a diesel-electric of its own parts, see Physics and scenery. `FieldWeakening:` `ReturnCurrent` (default 0.85 of `DropCurrent`) is the current under which a stage taken out by the current may come in again. | `dynamic/pkp/st43_v1/st43-272.fiz`, `st43-r004.fiz` take `docs/st43_v1/st43.fiz`; the `.mmd` take its `hvcurrent1:`. | #768 |
 | `.fiz` Brake `RapidOnSpeed`, `RapidOffSpeed` (km/h) | The rapid step of an `LSt` valve (only `BrakeValve=LSt`) comes in over the first speed and stays until the speed falls under the second; without them, at 55 km/h either way as before. | The ST43 (60 and 50). | #768 |
+| `.fiz` `Alternator:`, `AlternatorLimit:` ... `END-ALT`, FieldRegulator `Plates`, `SpeedBand`, `CurrentLimit`, `BoostProtection`, FieldWeakening `OnVoltage`, `OffVoltage`, `StageDelay`, `OffDelay` | The main circuit of a diesel-electric on an alternator with a rectifier, see Physics and scenery and `docs/sp32-physics.md`. | `dynamic/pkp/sp32_v1` takes `docs/sp32_v1/sp32.fiz`. | #780 |
+| `.fiz` Engine `GovernorDroop`, `GovernorDeadBand`, `AuxiliaryCubicPower`, `AuxiliaryQuadraticPower`, `CompressorShaftPower`, `CompressorIdleShare`; `DieselFillSteps:` ... `END-DFS`, `DieselPartLoad: Fill1=...` ... `END-DPL` | With `DieselTorqueModel=Yes`: a centrifugal governor with a droop in place of the PI one, for each position the revolutions it holds with no load and the stop of its rack; the moment and the fuel of the engine at its part fills; the fans, gears and compressor the engine drives. | The SM41. | #773 |
+| `.fiz` `Exciter:`, `ExciterMagnetisation:` ... `END-EXM`, `PileRegulator:`, `TachoGenerator:` ... `END-TG`, `ExcitationSteps:` ... `END-EXS`, `FieldShunting:`, `GeneratorMagnetisation:` ... `END-GM`, `GeneratorIronLoss:` ... `END-GIL`; `MainGenerator:` `ArmatureReactionSq`, `WindingsFollowArmature`, `ShuntWindingRes`, `ShuntOpenRes`, `SeriesWindingRes`, `HeatRes`; `TractionMotor:` `FroelichSlope`, `FroelichBend`, `FluxResidual`, `FieldTempRise`; `MotorGroups:` `ByBogie`, `FieldShuntRes`, `LeadRes`, `BridgeRes`, `BridgeCurrent`, `BridgeDelay`, `BlowersSpeed`, `OneGroupRack` | The main circuit of a diesel-electric excited by an exciter with a carbon-pile regulator, see Physics and scenery and `docs/sm41-physics.md`. | `dynamic/pkp/sm41_v1/sm41-111.fiz`, `sm41-126.fiz`, `sm41-164.fiz` take `docs/sm41_v1/sm41.fiz`; their `.mmd` take its `hvcurrent:`. | #773 |
 | `.fiz` Engine `DEExcitation:`, `DEExcitationSettings:` ... `END-DXS`, `DEMotors:`, `Cooling:`, `CoolingModel=HeatBalance`; Engine `RelayType=4`, `ShuntResistanceOn/Off/Delay`, `PressureSwitchOff/On/Excitation`, `OilExcitationPressure`, `LoadShedding*Temperature`, `EngineOverspeedRpm`, `Starter*`, `Cranking*`, `OwnNeedsCubicPower`, `OwnNeedsLinearPower`, `OwnNeedsCompressorPower`, `OwnNeedsCompressorLightShare`; Polach `SpeedMuA/B/C`; `.mmd` `emergencyexcitation_sw:`, `coolingauto_sw:`, `watershutters_sw:`, `oilshutters_sw:`, `radiatorfan_sw:`, `i-loadoff:` | The ST44 (M62) by its book: the generator excited by the amplistat, a branch of the circuit and a current for each motor on its own wheelset, field shunting by U/I of the generator (about 38 and 54-57 km/h on position 15 instead of fixed speeds), slip relays that take the excitation off at the limit of adhesion, the pressure switch of the brake pipe taking the excitation under 3.0 bar (back over 4.5), the load taken off over 93 degrees of the water or 73 of the oil, the engine started by the generator on the battery for about 12 s, the radiators by the heat balance and, with the automatic control off, by hand from the desk. On position 15 the force is 7 and 16 % under the present file's at 12 and 16 km/h, within 6 % of it from 20 km/h up, and within 3 % of the book's fig. 1-2 from 20 km/h up (docs/st44-physics.md). With `PressureSwitchOff/On` on a vehicle that also watches its brake cylinders, the hysteresis holds only the pipe's own trip, not one by the cylinders. In `Cooling:` a radiator with no air through it (`NaturalFlow=0`, the fan and the vehicle standing) or with no conductance gives no heat. `AmplistatMin` over `AmplistatMax` is logged and both take their defaults (0.5 and 8.5). Without `DEExcitation:` with `SelectiveExcitation=Yes`, `DEMotors:`, `DieselTorqueModel=Yes` and `DEExcitationSettings:` up to the last position all together, the log says what is missing and the vehicle runs as before. A build without these keys drives the new file by `WWList`, `MotorParamTable` and the relay speeds. | `dynamic/pkp/st44_v2/st44.fiz.inc` and `st44.mmd.inc` (the files of `docs/st44_v2/`), after a build with it is out; `lang/*.po` for the five new switches. | #769 |

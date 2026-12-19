@@ -17,6 +17,8 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Timer.h"
 #include "world/worldgeometry.h"
 
+#include <format>
+
 namespace gfx
 {
 
@@ -77,6 +79,18 @@ void followCamera(glm::dvec3 &Velocity, glm::dvec3 const &Step, double const Sec
 	auto const velocity{Step / Seconds};
 	if (glm::length(velocity) < CAMERA_JUMP)
 		Velocity = glm::mix(Velocity, velocity, 1.0 - std::exp(-10.0 * Seconds));
+}
+
+// the place of the boxes in the local axes of the body. on the plane those axes are the world's, and the place is the camera. after a
+// jump of 10 km or more the place starts again from the camera, a world position in an accumulator of local steps: on a curved
+// body that moves the boxes once, as any jump does
+glm::dvec3 nextPlace(glm::dvec3 const &Place, glm::dvec3 const &Camera, glm::dvec3 const &Lastcamera, bool const Camerastarted)
+{
+	if (false == world_geometry::current_body().curved())
+		return Camera;
+	if (Camerastarted && (glm::length(Camera - Lastcamera) < 10000.0))
+		return Place + local_step(Camera - Lastcamera);
+	return Camera;
 }
 
 } // namespace
@@ -147,7 +161,7 @@ void gpu_particles::layout(particle_manager &Particles)
 		if (first + size > MAX_SMOKE_PLACES)
 		{
 			if (false == m_poolfull)
-				WriteLog("particles: the smoke of some sources left out, over " + std::to_string(MAX_SMOKE_PLACES) + " places of particles");
+				WriteLog(std::format("particles: the smoke of some sources left out, over {} places of particles", MAX_SMOKE_PLACES));
 			m_poolfull = true;
 			continue;
 		}
@@ -295,15 +309,8 @@ std::size_t gpu_particles::render_precipitation(view const &View, bool const Sno
 				followCamera(m_cameravelocity, local_step(View.camera - m_lastcamera), seconds);
 			}
 		}
-		// the rain and the snow fall in the local axes of the body at the camera, and their boxes go with its place in them. on the
-		// plane those axes are the world's, and the place is the camera. after a jump of 10 km or more the place starts again from the
-		// camera, a world position in an accumulator of local steps: on a curved body that moves the boxes once, as any jump does
-		if (false == world_geometry::current_body().curved())
-			m_place = View.camera;
-		else if (m_camerastarted && (glm::length(View.camera - m_lastcamera) < 10000.0))
-			m_place += local_step(View.camera - m_lastcamera);
-		else
-			m_place = View.camera;
+		// the rain and the snow fall in the local axes of the body at the camera, and their boxes go with its place in them
+		m_place = nextPlace(m_place, View.camera, m_lastcamera, m_camerastarted);
 		m_lastcamera = View.camera;
 		m_camerastarted = true;
 	}
@@ -354,11 +361,10 @@ std::string gpu_particles::info() const
 		return {};
 	std::string text;
 	if (m_places > 0)
-		text += " smoke of the gpu: " + std::to_string(m_smokedrawn) + " drawn, " + std::to_string(m_places) + " places of " + std::to_string(m_pool.size()) + " sources ("
-		        + std::to_string(m_smokealive) + " of the ones which bore lately)" + (m_poolfull ? ", some sources left out" : "") + "\n";
+		text += std::format(" smoke of the gpu: {} drawn, {} places of {} sources ({} of the ones which bore lately){}\n", m_smokedrawn, m_places, m_pool.size(), m_smokealive,
+		                    m_poolfull ? ", some sources left out" : "");
 	if (m_precipitationcount > 0)
-		text += std::string(" ") + (m_precipitationsnow ? "snow" : "rain") + " of the gpu: " + std::to_string(m_precipitationdrawn) + " of " + std::to_string(m_precipitationcount)
-		        + " drawn\n";
+		text += std::format(" {} of the gpu: {} of {} drawn\n", m_precipitationsnow ? "snow" : "rain", m_precipitationdrawn, m_precipitationcount);
 	return text;
 }
 

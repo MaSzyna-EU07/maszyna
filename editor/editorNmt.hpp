@@ -105,11 +105,18 @@ class editor_nmt
 	{
 		std::string file;
 		int zone{0}; // 0: PUWG 1992, 5-8: the zone of PUWG 2000
-		double east{0.0}, south{0.0}; // the outer corner of its south-west cell, in its own system
+		// the outer corner of its south-west cell, in its own system
+		double east{0.0};
+		double south{0.0};
 		double cell{1.0};
-		int columns{0}, rows{0};
+		int columns{0};
+		int rows{0};
 		double nodata{-9999.0};
-		double low_east{0.0}, low_north{0.0}, high_east{0.0}, high_north{0.0}; // the extent in PUWG 1992
+		// the extent in PUWG 1992
+		double low_east{0.0};
+		double low_north{0.0};
+		double high_east{0.0};
+		double high_north{0.0};
 	};
 
 	key key_of(double const East, double const North) const;
@@ -126,7 +133,7 @@ class editor_nmt
 
 	mutable std::mutex m_mutex;
 	std::condition_variable m_wake;
-	std::vector<std::thread> m_workers;
+	std::vector<std::jthread> m_workers;
 	std::deque<key> m_queue;
 	std::set<key> m_queued;
 	std::map<key, std::shared_ptr<square const>> m_squares;
@@ -139,7 +146,9 @@ class editor_nmt
 	double m_correction{0.0};
 	std::vector<sheet> m_sheets;
 	std::string m_localstatus;
-	double m_indexednorth{0.0}, m_indexedeast{0.0}; // the place of the scenery the systems of the sheets were told apart for
+	// the place of the scenery the systems of the sheets were told apart for
+	double m_indexednorth{0.0};
+	double m_indexedeast{0.0};
 	mutable std::mutex m_sheetmutex; // of the heights read
 	std::deque<std::pair<std::string, std::shared_ptr<std::vector<float> const>>> m_sheetheights;
 	// the squares of the download area for the disk cache

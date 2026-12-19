@@ -35,7 +35,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/Driver.h"
 #include "vehicle/DynObj.h"
 #include "world/mtable.h"
-#include "Console.h"
+#include "Console/Console.h"
 #include "application/application.h"
 #include "rendering/renderer.h"
 #include "physics/vehicle.h"
@@ -1106,21 +1106,22 @@ void TTrain::OnCommand_headlightsdimdisable(TTrain *Train, command_data const &C
 
 user_command TTrain::CabLightCommand(cab_light const Light)
 {
+	using enum user_command;
 	using enum cab_light;
 	switch (Light)
 	{
 	case cabDimmed:
-		return user_command::interiorlightdimtoggle;
+		return interiorlightdimtoggle;
 	case desk:
-		return user_command::dashboardlighttoggle;
+		return dashboardlighttoggle;
 	case instruments:
-		return user_command::instrumentlighttoggle;
+		return instrumentlighttoggle;
 	case timetable:
-		return user_command::timetablelighttoggle;
+		return timetablelighttoggle;
 	case compartments:
-		return user_command::compartmentlightstoggle;
+		return compartmentlightstoggle;
 	default:
-		return user_command::interiorlighttoggle;
+		return interiorlighttoggle;
 	}
 }
 

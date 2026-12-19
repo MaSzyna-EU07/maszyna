@@ -19,7 +19,7 @@ public:
 
 // methods
     bool
-        init();
+        init() const;
     void
         position( double const Horizontal, double const Vertical );
     inline

@@ -27,7 +27,7 @@ namespace
 
 std::string lowered(std::string Text)
 {
-	std::transform(Text.begin(), Text.end(), Text.begin(), [](unsigned char const Character) { return static_cast<char>(std::tolower(Character)); });
+	std::ranges::transform(Text, Text.begin(), [](unsigned char const Character) { return static_cast<char>(std::tolower(Character)); });
 	return Text;
 }
 
@@ -49,15 +49,30 @@ std::filesystem::path scenery_file(std::string const &Name)
 		}
 		catch (std::exception const &)
 		{
+			// an entry whose name can't be read is skipped
 		}
 	}
 	return path;
 }
 
+// the file an include <file> ... end line names, with the slashes made forward; nullopt for any other line
+std::optional<std::string> included_name(std::string const &Line)
+{
+	auto const start{Line.find_first_not_of(" \t")};
+	if ((start == std::string::npos) || (lowered(Line.substr(start, 8)) != "include "))
+		return std::nullopt;
+	std::istringstream words(Line.substr(start + 8));
+	std::string name;
+	if ((false == static_cast<bool>(words >> name)) || (name.find("//") == 0))
+		return std::nullopt;
+	std::ranges::replace(name, '\\', '/');
+	return name;
+}
+
 // the //$g line of the scenery file, or of a file it includes near its top
 std::optional<glm::dvec2> origin_of_files()
 {
-	std::vector<std::filesystem::path> files{scenery_file(Global.SceneryFile)};
+	std::vector files{scenery_file(Global.SceneryFile)};
 	std::string line;
 	for (std::size_t index = 0; index < files.size(); ++index)
 	{
@@ -67,17 +82,10 @@ std::optional<glm::dvec2> origin_of_files()
 			if (auto const origin{georeference::parse_line(line)})
 				return origin;
 			// include <file> ... end, from the scenery file only
-			auto const start{line.find_first_not_of(" \t")};
-			if ((index == 0) && (files.size() < 8) && (start != std::string::npos) && (lowered(line.substr(start, 8)) == "include "))
-			{
-				std::istringstream words(line.substr(start + 8));
-				std::string name;
-				if ((words >> name) && (name.find("//") != 0))
-				{
-					std::replace(name.begin(), name.end(), '\\', '/');
-					files.emplace_back(scenery_file(name));
-				}
-			}
+			if ((index != 0) || (files.size() >= 8))
+				continue;
+			if (auto const name{included_name(line)})
+				files.emplace_back(scenery_file(*name));
 		}
 	}
 	return std::nullopt;
@@ -115,8 +123,7 @@ std::optional<glm::dvec2> georeference::scenery_origin()
 	if (auto const dot = name.find_last_of('.'); dot != std::string::npos)
 		name = name.substr(0, dot);
 	double north{0.0};
-	double east{0.0};
-	if ((false == name.empty()) && std::as_const(EditorSettings).orthophoto_origin(name, north, east))
+	if (double east{0.0}; (false == name.empty()) && std::as_const(EditorSettings).orthophoto_origin(name, north, east))
 		origin = glm::dvec2{north, east};
 	else
 		origin = origin_of_files();

@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include <array>
 #include <cstddef>
 #include <map>
+#include <numbers>
 #include <optional>
 #include <string>
 
@@ -32,7 +33,7 @@ const double g = 9.81; // przyspieszenie ziemskie
 /// <summary>Sand consumption rate when sanding is active [kg/s].</summary>
 const double SandSpeed = 0.1; // ile kg/s}
 /// <summary>2*pi shortcut.</summary>
-const double Pirazy2 = 6.2831853071794f;
+const double Pirazy2 = 2.0 * std::numbers::pi;
 
 //-- var, const, procedure ---------------------------------------------------
 /// <summary>Truthy alias used by CheckLocomotiveParameters() to ignore a check failure.</summary>
@@ -45,8 +46,6 @@ static int const ResArraySize = 64; /*dla silnikow elektrycznych*/
 static int const MotorParametersArraySize = 10;
 /// <summary>Maximum number of pantograph current collectors per vehicle.</summary>
 static int const maxcc = 4; /*max. ilosc odbierakow pradu*/
-// static int const LocalBrakePosNo = 10;         /*ilosc nastaw hamulca pomocniczego*/
-// static int const MainBrakeMaxPos = 10;          /*max. ilosc nastaw hamulca zasadniczego*/
 /// <summary>Number of positions on the manual (parking) brake handle.</summary>
 static int const ManualBrakePosNo = 20; /*ilosc nastaw hamulca recznego*/
 /// <summary>Number of positions on the lights selector switch.</summary>
@@ -171,13 +170,15 @@ constexpr std::array VehicleSides{VehicleSide::right, VehicleSide::left};
 /// <summary>The other end of the vehicle.</summary>
 constexpr VehicleEnd Opposite(VehicleEnd const vehicleEnd)
 {
-	return vehicleEnd == VehicleEnd::front ? VehicleEnd::rear : VehicleEnd::front;
+	using enum VehicleEnd;
+	return vehicleEnd == front ? rear : front;
 }
 
 /// <summary>The other side of the vehicle.</summary>
 constexpr VehicleSide Opposite(VehicleSide const vehicleSide)
 {
-	return vehicleSide == VehicleSide::right ? VehicleSide::left : VehicleSide::right;
+	using enum VehicleSide;
+	return vehicleSide == right ? left : right;
 }
 
 /// <summary>The number of the end or the side, where a format or a count needs it.</summary>
@@ -779,7 +780,7 @@ enum class TLocalBrake
 	HydraulicBrake
 };
 /// <summary>Brake delay parameter table (apply/release for passenger and freight).</summary>
-using TBrakeDelayTable = double[4];
+using TBrakeDelayTable = std::array<double, 4>;
 
 /// <summary>One row of the brake pressure / pipe pressure / flow-speed table for a brake handle position.</summary>
 struct TBrakePressure

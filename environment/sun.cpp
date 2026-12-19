@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "environment/sun.h"
+#include "environment/degrees.h"
 #include "utilities/Globals.h"
 #include "world/mtable.h"
 #include "utilities/utilities.h"
@@ -57,7 +58,7 @@ cSun::update() {
 }
 
 void
-cSun::render() {
+cSun::render() const {
 
     //m7t
 }
@@ -71,13 +72,6 @@ float
 cSun::getAngle() const {
     
     return (float)m_body.elevref;
-}
-
-// return current hour angle
-double
-cSun::getHourAngle() const {
-
-    return m_body.hrang;
 }
 
 float cSun::getIntensity() {
@@ -119,9 +113,6 @@ void cSun::setPressure( float const Pressure ) {
 
 void cSun::move() {
 
-    static double radtodeg = 57.295779513; // converts from radians to degrees
-    static double degtorad = 0.0174532925; // converts from degrees to radians
-
     SYSTEMTIME localtime = simulation::Time.data(); // time for the calculation
 
     if( m_observer.hour >= 0 ) { localtime.wHour = static_cast<uint16_t>(m_observer.hour); }
@@ -132,9 +123,6 @@ void cSun::move() {
         localtime.wHour
         + localtime.wMinute / 60.0 // too low resolution, noticeable skips
         + localtime.wSecond / 3600.0; // good enough in normal circumstances
-/*
-        + localtime.wMilliseconds / 3600000.0; // for really smooth movement
-*/ 
    double daynumber =
        367 * localtime.wYear
         - 7 * ( localtime.wYear + ( localtime.wMonth + 9 ) / 12 ) / 4
@@ -166,20 +154,6 @@ void cSun::move() {
     m_body.tranom = radtodeg * std::atan2( yv, xv ); // v
     // ecliptic longitude
     m_body.eclong = clamp_circular( m_body.tranom + m_body.phlong ); // lon = v + w
-/*
-    // ecliptic rectangular coordinates
-    double const x = m_body.distance * std::cos( degtorad * m_body.eclong );
-    double const y = m_body.distance * std::sin( degtorad * m_body.eclong );
-    double const z = 0.0;
-    // equatorial rectangular coordinates
-    double const xequat = x;
-    double const yequat = y * std::cos( degtorad * m_body.oblecl ) - 0.0 * std::sin( degtorad * m_body.oblecl );
-    double const zequat = y * std::sin( degtorad * m_body.oblecl ) + 0.0 * std::cos( degtorad * m_body.oblecl );
-    // declination
-    m_body.declin = radtodeg * std::atan2( zequat, std::sqrt( xequat*xequat + yequat*yequat ) );
-    // right ascension
-    m_body.rascen = radtodeg * std::atan2( yequat, xequat );
-*/
     // declination
     m_body.declin = radtodeg * std::asin( std::sin( m_body.oblecl * degtorad ) * std::sin( m_body.eclong * degtorad ) );
 
@@ -213,7 +187,7 @@ void cSun::move() {
     cz = tdatsd * tdatsl + tdatcd * tdatcl * tdatch;
 
     // (watch out for the roundoff errors)
-    if( fabs( cz ) > 1.0 ) { cz >= 0.0 ? cz = 1.0 : cz = -1.0; }
+    if( fabs( cz ) > 1.0 ) { cz = cz >= 0.0 ? 1.0 : -1.0; }
 
     m_body.zenetr = std::acos( cz ) * radtodeg;
     m_body.elevetr = 90.0 - m_body.zenetr;
@@ -221,8 +195,6 @@ void cSun::move() {
 }
 
 void cSun::refract() {
-
-	static double raddeg = 0.0174532925;					// converts from degrees to radians
 
 	double prestemp;	// temporary pressure/temperature correction
 	double refcor;		// temporary refraction correction
@@ -233,7 +205,7 @@ void cSun::refract() {
 		refcor = 0.0;
 	else {
 
-		tanelev = tan( raddeg * m_body.elevetr );
+		tanelev = tan( degtorad * m_body.elevetr );
 		if( m_body.elevetr >= 5.0 )
 			refcor	= 58.1 / tanelev
 					- 0.07 / pow( tanelev, 3 )

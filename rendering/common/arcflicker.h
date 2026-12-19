@@ -27,11 +27,11 @@ inline float arc_flicker(std::uintptr_t const Vehicle, int const Pantograph, dou
 {
 	auto const tick{static_cast<std::uint64_t>(static_cast<std::int64_t>(std::floor(Time * ARC_FLICKER_RATE)))};
 	// splitmix64 of the pantograph and the tick
-	auto value{static_cast<std::uint64_t>(Vehicle) ^ (static_cast<std::uint64_t>(static_cast<std::uint32_t>(Pantograph)) << 56) ^ (tick * 0x9e3779b97f4a7c15ull)};
+	auto value{static_cast<std::uint64_t>(Vehicle) ^ (static_cast<std::uint64_t>(static_cast<std::uint32_t>(Pantograph)) << 56) ^ (tick * 0x9e3779b97f4a7c15ULL)};
 	value ^= value >> 30;
-	value *= 0xbf58476d1ce4e5b9ull;
+	value *= 0xbf58476d1ce4e5b9ULL;
 	value ^= value >> 27;
-	value *= 0x94d049bb133111ebull;
+	value *= 0x94d049bb133111ebULL;
 	value ^= value >> 31;
 	// the top 24 bits as a share, 0..1
 	auto const share{static_cast<float>(value >> 40) / static_cast<float>(1u << 24)};

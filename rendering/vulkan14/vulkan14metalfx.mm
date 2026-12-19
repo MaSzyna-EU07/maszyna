@@ -18,12 +18,15 @@ http://mozilla.org/MPL/2.0/.
 #include <vulkan/vulkan_metal.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <format>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 
 namespace vk14
@@ -47,6 +50,29 @@ struct MetalFx::State
 	std::atomic<bool> failed{false};
 	std::mutex errorLock;
 	std::string error;
+	// the frame interpolation (macOS 26): there, failed, and the interpolator of the render thread
+	bool interpolation{false};
+	std::atomic<bool> interpolationFailed{false};
+	id interpolator{nil};
+	// the gpu time of the command buffers of the scaler and of the interpolation, milliseconds, smoothed over the frames; shared with
+	// the handlers, which may run after the state is gone
+	std::shared_ptr<std::atomic<double>> scalerTime{std::make_shared<std::atomic<double>>(0.0)};
+	std::shared_ptr<std::atomic<double>> interpolationTime{std::make_shared<std::atomic<double>>(0.0)};
+
+	// the gpu time of buffer goes into time once it's done
+	static void measure(id<MTLCommandBuffer> const buffer, std::shared_ptr<std::atomic<double>> const &shared)
+	{
+		std::shared_ptr<std::atomic<double>> time{shared};
+		[buffer addCompletedHandler:^(id<MTLCommandBuffer> done) {
+			if (done.status != MTLCommandBufferStatusCompleted)
+			{
+				return;
+			}
+			auto const spent{(done.GPUEndTime - done.GPUStartTime) * 1000.0};
+			auto const before{time->load()};
+			*time = (before > 0.0) ? 0.95 * before + 0.05 * spent : spent;
+		}];
+	}
 
 	void fail(std::string_view const message)
 	{
@@ -56,6 +82,23 @@ struct MetalFx::State
 			error = message;
 		}
 		failed = true;
+	}
+
+	void failInterpolation(std::string_view const message)
+	{
+		std::scoped_lock lock{errorLock};
+		if (error.empty() && (false == interpolationFailed.load()))
+		{
+			error = message;
+		}
+		interpolationFailed = true;
+	}
+
+	// the cpu lets the value go once the gpu reached the one waited for, where no command buffer could be had
+	void signalLater(std::uint64_t const waitValue, std::uint64_t const signalValue)
+	{
+		auto *const shared{event};
+		[shared notifyListener:listener atValue:waitValue block:^(id<MTLSharedEvent> reached, std::uint64_t) { reached.signaledValue = signalValue; }];
 	}
 
 	id<MTLTexture> texture(VkImage const image) const
@@ -114,6 +157,110 @@ struct MetalFx::State
 		scaler.depthReversed = YES;
 		log_info(std::format("metalfx: the temporal scaler made, {}x{} to {}x{}", colour.width, colour.height, output.width, output.height));
 		return true;
+	}
+
+	// the interpolator for the textures of the frame, made anew when their sizes or formats change
+	API_AVAILABLE(macos(26.0))
+	bool makeInterpolator(id<MTLTexture> const colour, id<MTLTexture> const previous, id<MTLTexture> const depth, id<MTLTexture> const motion, id<MTLTexture> const output)
+	{
+		if (id<MTLFXFrameInterpolator> const current{interpolator};
+		    (current != nil) && (current.inputWidth == depth.width) && (current.inputHeight == depth.height) && (current.outputWidth == output.width) && (current.outputHeight == output.height) &&
+		    (current.colorTextureFormat == colour.pixelFormat) && (current.depthTextureFormat == depth.pixelFormat) && (current.motionTextureFormat == motion.pixelFormat) && (current.outputTextureFormat == output.pixelFormat))
+		{
+			return true;
+		}
+		interpolator = nil;
+		auto *descriptor{[MTLFXFrameInterpolatorDescriptor new]};
+		descriptor.colorTextureFormat = colour.pixelFormat;
+		descriptor.outputTextureFormat = output.pixelFormat;
+		descriptor.depthTextureFormat = depth.pixelFormat;
+		descriptor.motionTextureFormat = motion.pixelFormat;
+		descriptor.inputWidth = depth.width;
+		descriptor.inputHeight = depth.height;
+		descriptor.outputWidth = output.width;
+		descriptor.outputHeight = output.height;
+		id<MTLFXFrameInterpolator> const made{[descriptor newFrameInterpolatorWithDevice:metal]};
+		if (made == nil)
+		{
+			failInterpolation(std::format("metalfx: no frame interpolator from {}x{} to {}x{}", depth.width, depth.height, output.width, output.height));
+			return false;
+		}
+		// the first image without a use the interpolator needs (MTLTextureUsage bits), or none
+		std::array const needs{std::tuple{"colour", colour, made.colorTextureUsage}, std::tuple{"previous colour", previous, made.colorTextureUsage}, std::tuple{"depth", depth, made.depthTextureUsage}, std::tuple{"velocity", motion, made.motionTextureUsage},
+		                       std::tuple{"output", output, made.outputTextureUsage}};
+		for (auto const &[name, candidate, needed] : needs)
+		{
+			if ((candidate.usage & needed) != needed)
+			{
+				failInterpolation(std::format("metalfx: the {} image of the frame interpolation has the uses {}, it needs {}", name, static_cast<unsigned>(candidate.usage), static_cast<unsigned>(needed)));
+				return false;
+			}
+		}
+		if (output.storageMode != MTLStorageModePrivate)
+		{
+			failInterpolation("metalfx: the output of the frame interpolation isn't private to the gpu");
+			return false;
+		}
+		interpolator = made;
+		log_info(std::format("metalfx: the frame interpolator made, {}x{} to {}x{}", depth.width, depth.height, output.width, output.height));
+		return true;
+	}
+
+	// the frame between the frame before and this one encoded into buffer, unless the interpolator can't be had. returns: whether
+	// it was
+	API_AVAILABLE(macos(26.0))
+	bool interpolate(InterpolationInputs const &inputs, id<MTLCommandBuffer> const buffer)
+	{
+		auto const colour{texture(inputs.colour)};
+		auto const previous{texture(inputs.previous)};
+		auto const depth{texture(inputs.depth)};
+		auto const motion{texture(inputs.motion)};
+		auto const output{texture(inputs.output)};
+		if ((colour == nil) || (previous == nil) || (depth == nil) || (motion == nil) || (output == nil))
+		{
+			failInterpolation("metalfx: the metal textures of the images of the frame interpolation can't be had");
+			return false;
+		}
+		if (false == makeInterpolator(colour, previous, depth, motion, output))
+		{
+			return false;
+		}
+		id<MTLFXFrameInterpolator> const current{interpolator};
+		current.colorTexture = colour;
+		current.prevColorTexture = previous;
+		current.depthTexture = depth;
+		current.motionTexture = motion;
+		current.outputTexture = output;
+		current.uiTexture = nil;
+		// the velocities are parts of the image, as for the scaler
+		current.motionVectorScaleX = static_cast<float>(depth.width);
+		current.motionVectorScaleY = static_cast<float>(depth.height);
+		current.jitterOffsetX = inputs.jitter.x;
+		current.jitterOffsetY = inputs.jitter.y;
+		current.deltaTime = inputs.deltaTime;
+		current.fieldOfView = inputs.fieldOfView;
+		current.aspectRatio = inputs.aspect;
+		current.nearPlane = inputs.znear;
+		current.farPlane = inputs.zfar;
+		current.depthReversed = YES;
+		current.shouldResetHistory = inputs.reset;
+		[current encodeToCommandBuffer:buffer];
+		return true;
+	}
+
+	// where no frame was interpolated, its image gets the frame drawn, which is then shown twice rather than what the memory of the
+	// image held
+	void copyDrawn(InterpolationInputs const &inputs, id<MTLCommandBuffer> const buffer)
+	{
+		auto const colour{texture(inputs.colour)};
+		auto const output{texture(inputs.output)};
+		if ((colour == nil) || (output == nil) || (colour.pixelFormat != output.pixelFormat) || (colour.width != output.width) || (colour.height != output.height))
+		{
+			return;
+		}
+		id<MTLBlitCommandEncoder> const blit{[buffer blitCommandEncoder]};
+		[blit copyFromTexture:colour toTexture:output];
+		[blit endEncoding];
 	}
 };
 
@@ -193,6 +340,8 @@ bool MetalFx::Init(VkDevice const device, std::string &reason)
 void MetalFx::Shutdown()
 {
 	auto &s{*state};
+	s.interpolator = nil;
+	s.interpolation = false;
 	s.scaler = nil;
 	s.queue = nil;
 	s.listener = nil;
@@ -266,8 +415,7 @@ void MetalFx::Encode(FrameInputs const &inputs, std::uint64_t const waitValue, s
 		// the second submit is let go by the cpu once the first one is done; it shows the last frame's output, or an unwritten
 		// image on the first, once, before metalfx is off
 		s.fail("metalfx: no metal command buffer");
-		auto *const event{s.event};
-		[event notifyListener:s.listener atValue:waitValue block:^(id<MTLSharedEvent> shared, std::uint64_t) { shared.signaledValue = signalValue; }];
+		s.signalLater(waitValue, signalValue);
 		return;
 	}
 	buffer.label = @"metalfx";
@@ -300,6 +448,7 @@ void MetalFx::Encode(FrameInputs const &inputs, std::uint64_t const waitValue, s
 			scaler.motionVectorScaleY = static_cast<float>(colour.height);
 			scaler.reset = inputs.reset;
 			[scaler encodeToCommandBuffer:buffer];
+			State::measure(buffer, s.scalerTime);
 		}
 	}
 	[buffer encodeSignalEvent:s.event value:signalValue];
@@ -321,7 +470,70 @@ bool MetalFx::Failed() const
 std::string MetalFx::Info() const
 {
 	auto const &s{*state};
-	return std::format("metalfx {}x{} to {}x{}", s.planRender.x, s.planRender.y, s.planOutput.x, s.planOutput.y);
+	auto info{std::format("metalfx {}x{} to {}x{}, the scaler {:.2f} ms on the gpu", s.planRender.x, s.planRender.y, s.planOutput.x, s.planOutput.y, s.scalerTime->load())};
+	if (s.interpolation)
+	{
+		info += std::format(", the frame interpolation {:.2f} ms", s.interpolationTime->load());
+	}
+	return info;
+}
+
+bool MetalFx::InitInterpolation(std::string &reason)
+{
+	auto &s{*state};
+	if (false == s.available)
+	{
+		reason = "metalfx isn't there";
+		return false;
+	}
+	if (@available(macOS 26.0, *))
+	{
+		if (false == [MTLFXFrameInterpolatorDescriptor supportsDevice:s.metal])
+		{
+			reason = std::format("the frame interpolation of metalfx isn't available on {}", s.metal.name.UTF8String);
+			return false;
+		}
+		s.interpolation = true;
+		return true;
+	}
+	reason = "the frame interpolation of metalfx needs macOS 26";
+	return false;
+}
+
+bool MetalFx::Interpolating() const
+{
+	auto const &s{*state};
+	return s.interpolation && (false == s.failed.load()) && (false == s.interpolationFailed.load());
+}
+
+void MetalFx::EncodeInterpolation(InterpolationInputs const &inputs, std::uint64_t const waitValue, std::uint64_t const signalValue)
+{
+	auto &s{*state};
+	auto const buffer{[s.queue commandBuffer]};
+	if (buffer == nil)
+	{
+		// the third submit is let go by the cpu: the frame generated is the one of the frame before, once, before it's off
+		s.failInterpolation("metalfx: no metal command buffer for the frame interpolation");
+		s.signalLater(waitValue, signalValue);
+		return;
+	}
+	buffer.label = @"metalfx frame interpolation";
+	[buffer encodeWaitForEvent:s.event value:waitValue];
+	auto interpolated{false};
+	if (@available(macOS 26.0, *))
+	{
+		if (Interpolating())
+		{
+			interpolated = s.interpolate(inputs, buffer);
+			State::measure(buffer, s.interpolationTime);
+		}
+	}
+	if (false == interpolated)
+	{
+		s.copyDrawn(inputs, buffer);
+	}
+	[buffer encodeSignalEvent:s.event value:signalValue];
+	[buffer commit];
 }
 
 } // namespace vk14

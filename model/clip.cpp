@@ -12,7 +12,9 @@ http://mozilla.org/MPL/2.0/.
 #include "model/clip.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
+#include <iterator>
 #include <numbers>
 
 #include <glm/gtc/matrix_transform.hpp>
@@ -68,6 +70,20 @@ glm::vec3 vector_value(track const &Track, std::size_t const Key)
 }
 
 } // namespace
+
+std::optional<std::size_t> find_clip(std::span<clip const> const Clips, std::string_view const Name)
+{
+	auto const same{[Name](clip const &Clip) {
+		return std::ranges::equal(Clip.name, Name, [](char const Left, char const Right) {
+			return std::tolower(static_cast<unsigned char>(Left)) == std::tolower(static_cast<unsigned char>(Right));
+		});
+	}};
+	if (auto const found{std::ranges::find_if(Clips, same)}; found != Clips.end())
+	{
+		return static_cast<std::size_t>(std::distance(Clips.begin(), found));
+	}
+	return std::nullopt;
+}
 
 float clip_time(clip const &Clip, double const Elapsed)
 {
@@ -148,11 +164,12 @@ glm::mat4 joint_transform(joint_binding const &Joint, float const Value)
 		return Joint.rest;
 	}
 	auto const axis{Joint.axis / length};
+	using enum joint_type;
 	switch (Joint.type)
 	{
-		case joint_type::hinge: return Joint.rest * glm::rotate(glm::mat4{1.f}, value, axis);
-		case joint_type::slider: return Joint.rest * glm::translate(glm::mat4{1.f}, axis * value);
-		case joint_type::screw:
+		case hinge: return Joint.rest * glm::rotate(glm::mat4{1.f}, value, axis);
+		case slider: return Joint.rest * glm::translate(glm::mat4{1.f}, axis * value);
+		case screw:
 			return Joint.rest * glm::translate(glm::mat4{1.f}, axis * (value / (2.f * std::numbers::pi_v<float>) * Joint.pitch)) * glm::rotate(glm::mat4{1.f}, value, axis);
 		default: return Joint.rest;
 	}

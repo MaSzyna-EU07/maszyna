@@ -1,6 +1,6 @@
 #pragma once
 
-#include "winheaders.h"
+#include "utilities/winheaders.h"
 
 // TODO: sun and moon share code as celestial bodies, we could make a base class out of it
 
@@ -12,7 +12,7 @@ public:
 // methods:
     void init();
     void update( bool const Includephase = false );
-	void render();
+	void render() const;
 	// returns vector pointing at the sun
 	glm::vec3 getDirection() const;
 	// returns current elevation above horizon

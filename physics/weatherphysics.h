@@ -218,7 +218,11 @@ double wire_sway(settings const &Settings, double Length, double Across, double 
 // the share of that a point of the span gets, Parameter 0..1 along it: none at the supports, all of it in the middle
 inline double sway_profile(double const Parameter)
 {
-	auto const u{Parameter < 0.0 ? 0.0 : (Parameter > 1.0 ? 1.0 : Parameter)};
+	auto u{Parameter};
+	if (Parameter < 0.0)
+		u = 0.0;
+	else if (Parameter > 1.0)
+		u = 1.0;
 	return 4.0 * u * (1.0 - u);
 }
 
@@ -248,7 +252,7 @@ inline bool wires_sway(settings const &Settings)
 // the one of the release
 inline double plain_friction(float const Track, float const Setting, float const Weather)
 {
-	return static_cast<float>(Track * Setting * Weather);
+	return Track * Setting * Weather;
 }
 
 } // namespace weather_physics

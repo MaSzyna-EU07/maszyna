@@ -571,8 +571,8 @@ double physics::Vehicle::TractionForce(double dt)
 	auto const revolutions{UpdateEngineRevolutions(dt, dtrans, dmoment)};
 
 	eAngleValue += enrot * dt;
-	if (eAngleValue > M_PI * 2.0)
-		eAngleValue = std::fmod(eAngleValue, M_PI * 2.0);
+	if (eAngleValue > std::numbers::pi * 2.0)
+		eAngleValue = std::fmod(eAngleValue, std::numbers::pi * 2.0);
 	// hunter-091012: przeniesione z if DirActive<>0 (zeby po zejsciu z kierunku dalej spadala predkosc wentylatorow)
 	// wentylatory rozruchowe
 	// TBD, TODO: move this to update, it doesn't exactly have much to do with traction
@@ -1537,7 +1537,7 @@ double physics::Vehicle::v2n(void)
 	double n;
 	double deltan = 0;
 
-	n = travelSpeed / (M_PI * wheelDiameter); // predkosc obrotowa wynikajaca z liniowej [obr/s]
+	n = travelSpeed / (std::numbers::pi * wheelDiameter); // predkosc obrotowa wynikajaca z liniowej [obr/s]
 	deltan = n - nrotValue; //"pochodna" prędkości obrotowej
 	// the slip is not cleared here, that happens elsewhere
 	if (slippingWheels) // nie ma zwiazku z predkoscia liniowa V
@@ -1643,7 +1643,7 @@ void physics::Vehicle::CompleteDieselElectricDefinition()
 		}
 		if (auto const taken{motorDisconnector.Complete(nPoweredAxles, normal, MainCtrlPosNo)}; taken > 0)
 		{
-			WriteLog("WWListEmergency: " + std::to_string(taken) + " rows missing up to position " + std::to_string(MainCtrlPosNo) + ", taken from WWList");
+			WriteLog(std::format("WWListEmergency: {} rows missing up to position {}, taken from WWList", taken, MainCtrlPosNo));
 		}
 	}
 	if (shuntRelay.config.currentBlock > 0.0 && shuntRelay.config.currentRelease <= 0.0)

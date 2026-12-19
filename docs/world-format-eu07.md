@@ -837,7 +837,7 @@ files of an older major version of the format, so `.scn` still ships in the pack
   log is in `logs/`. The run reads the player's `eu07.ini` in place of that of the game folder (`--player-settings`), as the game
   does, and the files given to the editor with `-ini` on top, as the settings of the load are in the hash of the caches, and writes its
   own log files. It keeps the player's binary terrain file (`--keep-binary-terrain`); when it had
-  to write one, with no textures loaded, the next run builds the caches with it and removes it, as for the release packages. A save
+  to write one, the next run builds the caches with it and keeps it, as for the release packages. A save
   made while a run goes on gets a run of its own after it. The whole scenario is compiled again, not the changed regions alone, and
   loaded a second time next to the editor: the memory of a load with the null renderer comes on top of the editor's while it runs (on
   td 0.3 GB next to the editor's 2.5 GB; on the largest sceneries a few gigabytes).
@@ -1045,6 +1045,116 @@ What the counts settle:
 - The loader turns and moves the triangles of a scenery but doesn't scale them (`scale` reaches the models and the positions of
   nodes), so an `INST` carries the placement of every template instance's shapes.
 
+### Prefabs in the cache of the shapes
+
+The step after the census: the cache of the shapes (`<scenario>.shapes.eu07`, `world.terrain`) keeps the geometry of a template
+once, as a prefab, and each placed copy as a record of 32 B, instead of the copies' triangles merged into the shapes of the sections.
+It is behind `world.terrain.prefabs` in `eu07.ini`, on by default, which counts only with `world.terrain`. Off, the file is byte for
+byte what it was.
+
+**What a prefab is.** The unit is a shape node of a template, not a whole instance: the nodes of one instance have different
+materials, go to different cells, and are merged into different shapes. A prefab is the triangles of one node in its own frame, as
+the text of the template gives them, before the loader turns and moves them (`basic_region::insert()`). Two nodes with the same
+vertices are one prefab, whatever their material: the material belongs to the shape they are merged into.
+
+**Where it goes in the file.**
+
+- `PFAB`, a package block of the file: the prefab table. Each prefab is an EU07M primitive block (`docs/eu07m-format.md`): the
+  block header (the streams, the vertex and index counts, the index size), the positions (float32 × 3), the QTangent and UV (16 B)
+  and the indices (uint16 below 65 536 vertices, uint32 otherwise), welded as the shapes are, with its triangles in the order of the
+  text. Each block has its 128-bit id (`eu07m::block_hash()`), checked when the file is opened, so a damaged table refuses the file.
+- `SSEG`, a chunk of the tile block of a section: for each shape of the block, its mesh as a list of segments, in the order of its
+  triangles. A segment is either a run of the shape's own triangles, welded as before and kept in the `VPOS`, `VATT` and `IDX4` streams
+  of the block, or a record of a placed prefab:
+
+  | Field | Type |
+  | --- | --- |
+  | prefab | uint32, index into `PFAB` |
+  | rotation | float32 × 3, degrees about Z, X, then Y, as the loader turns |
+  | offset | float32 × 3, from the origin of the shape |
+  | reserved | 4 B |
+
+  A shape without a prefab has no segments, and its mesh lies in the streams as before. A block without such a shape has no `SSEG`.
+- The shape records (`SHPS`) and nodes (`SNOD`) stay as they are: the material, the counts of the mesh as it is drawn, the centre,
+  the radius and the ranges of each shape.
+
+**How a section is drawn from it: the prefabs are expanded when the block is read.** `shape_blocks::Decode()` puts each shape's
+mesh back together from its segments: a run is copied, a prefab is turned and moved into the frame of the shape (the position as
+`R · p + t`, the QTangent multiplied by the quaternion of `R`). What comes out is the block as it was, so everything after the
+decoding is the same code as without prefabs: the shapes made of the block, the streamed banks of `world.streaming`, the ground of
+the logic. Neither renderer changes.
+
+Drawing the instances with instancing would put a prefab in VRAM once, but neither renderer has a draw path for instanced static
+shapes. It would need one in OpenGL 4.6 and in Vulkan with their shaders, culling for each instance, the sort of the translucent
+ones, picking, and the ground of the logic read from the records. That is a step of its own (below). Expanding at load is the step
+with the least risk: no renderer code, the same meshes on the GPU, and a check of the format by screenshots alone.
+
+**What is drawn.** The same shapes, with the same materials, ranges and order. The positions are within about one step of a float32
+at the scale of a section (0.06 mm at 1 km), as the prefab is turned in its own frame and the offset kept as a float32 rather than the
+whole of each vertex in double. A translucent shape keeps its triangles in their order, so its blending is the same. An opaque shape
+keeps its triangles, ordered segment by segment instead of one order for the vertex cache of the GPU across the shape.
+
+**Culling and the height layer.** The centre and radius of each shape and the radius of each cell are written as before, so the
+culling doesn't change. The height layer is made of the shapes' vertices as they are read, before the cache is written, so it doesn't
+change either. The ground of the logic (`GRND`) is made of the expanded meshes, so it is the same triangles.
+
+**How the writer finds the prefabs.** While the tape is recorded, the loader notes, for each shape of a template instance that it
+places whole (one not cut at the edge of a section), the geometry in its own frame and where it went: the prefab, the rotation, the
+offset and its first vertex in the shape it is merged into. `shape_node::merge()` carries the notes along with the vertices, and so
+does the spill of the first load (`world.streaming`). When the block is written, each note is checked: the prefab, turned and moved
+by the loader's own code, has to give the shape's vertices bit for bit, or that run stays the shape's own triangles. A geometry
+placed only once stays the shape's own triangles too.
+
+**Old caches.** The engine hash of the cache of the shapes takes the switch in. A cache written with the switch on is refused by a
+load with it off, and the other way round, and the cache is written again on that load, with the logic cache, whose tape is replayed
+only with its cache of the shapes. A build of another version refuses it by the build in the engine hash, as any cache.
+
+**Memory, load time and file size, estimated from the census.** On calkowo the template instances are 453 MB of the 598 MB of the
+streams of the cache before zstd. As prefabs: the geometry about 0.5 MB, the records 32 B for each placed node, 6 MB for 187
+thousand instances of one node each, more where an instance has several nodes. Glinojeck 27.6 MB to about 0.2 MB, Wrzosy 25 MB to
+about 0.9 MB.
+
+- File size: the cache shrinks to the triangles outside templates and the records, a fifth or less of today on the sceneries of
+  vegetation templates.
+- A load from the cache: the bytes read and unpacked for a section shrink by the same factor; the expansion adds a transform for each
+  welded vertex of a prefab placed (about 13 million on calkowo, a few nanoseconds each, done as the sections are made, on the
+  threads of the geometry streamer with `world.streaming`). RAM and VRAM after the upload don't change: the meshes are the same. The
+  reader keeps the prefab table (under 1 MB on calkowo).
+- The first load, which writes the cache: the triangles of the instances are no longer welded as part of large merged shapes; each
+  run of them is checked against its prefab by a transform, and each prefab is welded once. The loader keeps a copy of each distinct
+  geometry in its own frame while the tape is recorded (a few MB on calkowo).
+
+**Measured** (December 2026, Steam data with DDS textures, Vulkan, 1600 × 900, the same build with the switch on and off; the first
+start writes the caches, the cached start reads them):
+
+| Scenery | Cache of the shapes, off → on | Prefabs, placed | First start, off → on | Cached start, off → on |
+| --- | --- | --- | --- | --- |
+| calkowo_v2_osoba_jar_dzien | 77.3 MB → 13.2 MB | 200 of 858 geometries, 443 thousand times | 79 s / 4.97 GB → 77 s / 4.98 GB | 16 s / 4.85-4.87 GB → 16 s / 4.85 GB |
+| Glinojeck | 7.4 MB → 0.12 MB | 6 of 6, 3044 times | 3 s / 3.35 GB → 3 s / 3.29 GB | 2 s / 3.29 GB → 1 s / 3.28 GB |
+| wrzosy_eie2620 | 5.4 MB → 2.3 MB | 692 of 1134, 27 thousand times | 25 s / 6.90 GB → 25 s / 6.79 GB | 19 s / 6.89 GB → 19 s / 7.17 GB |
+
+The memory is the peak of the committed memory; on wrzosy it varies by 0.3 GB between two starts with the switch off. The other
+geometries are placed once, or are cut at the edge of a section, and stay the shapes' own triangles. The file shrinks, the start
+doesn't get faster: the sections are made of the cache as they are drawn, not while the scenery loads, and the bytes read for them
+weren't what a start waits for. With the null renderer (`--test`), whose shapes merge less, the file of calkowo goes from 79.1 MB to
+19.7 MB and its writing from 1.9 s to 0.6 s.
+
+The screenshots of five places on each scenery (the cab, and 30 m, 300 m, 600 m and 1000 m up) differ between the switch on and
+off as much as between two starts with it off: at most 0.07 % of the pixels by more than 8 levels on calkowo and Glinojeck, 1.2 %
+against 1.0 % on wrzosy, where the distant trees at the horizon flicker in both. The physics logs of a `--test` run with the switch on
+and off are the same on td, calkowo, Glinojeck and wrzosy, apart from the time stamp of the recording.
+
+**The slices.** The first slice is the format and the expansion at load: it gives the smaller file on its own, and changes nothing
+drawn. Later:
+
+1. An editor move of a template instance rewrites its records in the cache instead of compiling the section anew (#790 has the
+   patching of the cache of the shapes by the editor).
+2. Instanced draws of the prefabs in both renderers, with culling for each instance as the models have it (`instance_record`):
+   the VRAM of the template geometry, 453 MB on calkowo, comes to the prefabs and a buffer of the instances. The ground of the logic
+   and picking then read the records.
+3. A scale per axis in the record: `tree.inc` writes its height and width into its vertices, so on line 107 its 120 thousand trees
+   are 18 692 geometries, 43 if normalised by their box (the measurement of December 2026).
+
 ## 12. Backward compatibility
 
 `.eu07` is optional. Without it, or with the switch off, the game and the editor work exactly as today. Below, the rules of `AGENTS.md`
@@ -1141,10 +1251,18 @@ regions as text in µm) isn't written yet, nor the GPU data of section 8. The ne
    packages (D3 (a)). The game reads the package of a scenery with `world.source` in `eu07.ini`, off by default. Done in #696: the
    packages of the maps in the syntax of `.scn` (below) and the entry of the compiler, `eu07 --build-caches <scenario>`, which loads
    one scenario with no window, records its logic cache and writes its packages, and ends with exit code 0, or 14 when anything
-   failed. It records them without `world.terrain`, whose tape goes only with a cache of the shapes, and that follows the textures
-   the run doesn't load. A scenery the game would give an `.sbt` gets it first: that run ends with 16, "run again", and the next records the
-   caches for a load with it, then removes it, as an `.sbt` of the null renderer has no textures; a player's first start writes its
-   own and keeps the caches of the package. A package of the source holds the rotation ahead of its includes. The caches check
+   failed. With `world.terrain` it writes the cache of the shapes beside them, which its tape goes with: the null renderer of
+   the run reads the materials and what the files of their textures say of them (alpha, clamping) as the renderers drawing them do,
+   with no texture made, so the cache is the one a player's start writes. Its packages then come from a pass of their own, the
+   program started again with `--world-source-only` ahead of the load, which loads the scenario without `world.terrain`, as a
+   `world.source` load that reads them does, and writes only them: the tape with the shapes kept off it gives no package of the
+   maps holding shapes, and those it gives would carry the settings of another load. The pass logs to its own files in `logs/`,
+   and its `run again` ends the run. A scenery the game would give an `.sbt` gets it first:
+   that run ends with 16, "run again", and the next records the
+   caches for a load with it and keeps it: the null renderer's `.sbt` is the one a player's start writes (td: the same bytes), so the
+   package carries it, and the caches are current from a player's first start. An `.sbt` the run finds is removed before the load,
+   so that the package carries one the run wrote, unless `--keep-binary-terrain` trusts it (the run after 16, and the editor's
+   compile, which keeps the player's own), or the load writes none (`file.binary.terrain no`, `world.planet`). A package of the source holds the rotation ahead of its includes. The caches check
    their files by size, then time, then the bytes when the times differ, as on an install from Steam or GOG they always do (about
    0.5 s for the 44 MB of Wrzosy). The hash of a file read so is remembered with its size and time in a memo of the player's own,
    `file_stamps.txt` in the folder of the per-user caches, so only the first load after an install or an update reads the files;

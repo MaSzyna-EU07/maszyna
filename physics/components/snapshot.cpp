@@ -544,8 +544,8 @@ struct physics::Vehicle::snapshot_members
 		}
 		if (V.shuntRelay.config.currentBlock > 0.0)
 		{
-			auto const relay{V.shuntRelay.Save()};
-			Entry.set("shuntrelay", snap::numbers_text(std::vector<double>{relay.blocked ? 1.0 : 0.0, static_cast<double>(relay.pending), relay.timer}));
+			auto const shuntRelayState{V.shuntRelay.Save()};
+			Entry.set("shuntrelay", snap::numbers_text(std::vector<double>{shuntRelayState.blocked ? 1.0 : 0.0, static_cast<double>(shuntRelayState.pending), shuntRelayState.timer}));
 		}
 		if (V.motorDisconnector.IsAvailable())
 		{
@@ -560,11 +560,11 @@ struct physics::Vehicle::snapshot_members
 		if (V.wheelsetAdhesion.config.enabled)
 		{
 			auto const slips{V.wheelsetAdhesion.SlipVelocities()};
-			Entry.set("wheelsetslip", snap::numbers_text(std::vector<double>(slips.begin(), slips.end())));
+			Entry.set("wheelsetslip", snap::numbers_text(slips));
 		}
 		if (V.dieselMainCircuit && V.dieselMainCircuit->IsDefined())
 		{
-			Entry.set(std::string{V.dieselMainCircuit->RecordName()}, snap::numbers_text(dieselcircuit_numbers(V)));
+			Entry.set(V.dieselMainCircuit->RecordName(), snap::numbers_text(dieselcircuit_numbers(V)));
 		}
 		capture_selective(Entry, V);
 	}
@@ -677,7 +677,7 @@ struct physics::Vehicle::snapshot_members
 		}
 		if (V.dieselMainCircuit && V.dieselMainCircuit->IsDefined())
 		{
-			restore_dieselcircuit(V, snap::text_numbers(Entry.text(std::string{V.dieselMainCircuit->RecordName()})));
+			restore_dieselcircuit(V, snap::text_numbers(Entry.text(V.dieselMainCircuit->RecordName())));
 		}
 		apply_selective(V, Entry);
 	}

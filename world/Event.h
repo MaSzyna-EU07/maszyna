@@ -9,6 +9,8 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <string_view>
+
 #include "utilities/Classes.h"
 #include "scene/scene.h"
 #include "utilities/Names.h"
@@ -84,6 +86,11 @@ public:
     virtual
     void
         run();
+    // how many times an event ran since the start: what is read ahead of the serial update is taken again after one ran, see
+    // TDynamicObject::TakeTrackShapeAhead()
+    static
+    std::uint64_t
+        runs() { return s_runs; }
     // sends basic content of the class in legacy (text) format to provided stream
     virtual
     void
@@ -141,6 +148,9 @@ public:
     double m_delayrandom { 0.0 }; // zakres dodatkowego opóźnienia // standardowo nie będzie dodatkowego losowego opóźnienia
     double m_delaydeparture { std::numeric_limits<double>::quiet_NaN() }; // departure-based event delay
 
+private:
+    inline static std::uint64_t s_runs { 0 }; // see runs()
+
 protected:
 // types
     using basic_node = std::tuple<std::string, scene::basic_node *>;
@@ -175,7 +185,7 @@ protected:
     template <class TableType_>
     void init_targets( TableType_ &Repository, std::string const &Targettype, bool const Logerrors = true );
     // returns true if provided token is a an event desription keyword, false otherwise
-    static bool is_keyword( std::string const &Token );
+    static bool is_keyword( std::string_view Token );
 
 // members
     node_sequence m_targets; // targets of operation performed when this event is executed
@@ -489,8 +499,6 @@ private:
 class animation_event : public basic_event {
 
 public:
-// destuctor
-    ~animation_event() override;
 // methods
     // prepares event for use
     void init() override;
@@ -518,8 +526,7 @@ private:
     std::string m_animationsubmodel;
 	std::list<std::weak_ptr<TAnimContainer>> m_animationcontainers;
     std::string m_animationfilename;
-    std::size_t m_animationfilesize{ 0 };
-    char *m_animationfiledata{ nullptr };
+    std::vector<char> m_animationfiledata;
 };
 
 
@@ -914,9 +921,6 @@ public:
     // sends basic content of the class in legacy (text) format to provided stream
     void
         export_as_text( std::ostream &Output ) const;
-	// returns all eventlaunchers in radius ignoring height
-	std::vector<TEventLauncher *>
-	    find_eventlaunchers(glm::vec2 center, float radius) const;
 	std::deque<basic_event *> const &
 	    sequence() const {
 	        return m_events; }
@@ -967,10 +971,6 @@ private:
     // name of the event and of the vehicle which launched it
     std::unordered_map<std::string, std::uint64_t> m_deferred;
     std::map<std::uint64_t, std::vector<std::pair<std::string, std::string>>> m_deferredlaunches;
-/*
-    // NOTE: disabled until event class refactoring
-    event_sequence m_eventqueue;
-*/
     // legacy version of the above
     basic_event *QueryRootEvent { nullptr };
     basic_event *m_workevent { nullptr };

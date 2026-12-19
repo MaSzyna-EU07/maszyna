@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include "rendering/vulkan14/vulkan14common.h"
+#include "rendering/common/stringmap.h"
 
 #include <atomic>
 #include <deque>
@@ -115,7 +116,7 @@ class allocator
 	// doesn't change what the allocator does, so it's done by the const allocator the buffers and the images are made with
 	mutable std::mutex tallyMutex;
 	mutable std::deque<MemoryTally> tallies;
-	mutable std::unordered_map<std::string, MemoryTally *> tallyGroups;
+	mutable gfx::string_map<MemoryTally *> tallyGroups;
 };
 
 // what the memory of the gpu holds by its device addresses, for the report of a lost device (device::fault_report()): the buffers, all

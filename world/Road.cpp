@@ -1955,7 +1955,7 @@ std::vector<scene::shape_node> road_node::create_shapes() const
 		// the ends of the island can be rounded; it gets narrower there along a quarter of an ellipse
 		std::array<double, 2> const nose{std::min(static_cast<double>(road.median.round[0]), 0.5 * length), std::min(static_cast<double>(road.median.round[1]), 0.5 * length)};
 		int const nosesteps{8};
-		double const quarter{1.5707963267948966};
+		double const quarter{0.5 * std::numbers::pi};
 		std::vector<double> stations;
 		for (int idx = 0; idx < nosesteps && nose[0] > 0.0; ++idx)
 		{
@@ -4501,7 +4501,12 @@ TTrack *road_node::create_track(std::string const &Name, std::string const &Defi
 	nodedata.name = Name;
 	nodedata.type = "track";
 	auto *track{new TTrack(nodedata)};
-	track->Load(&parser, glm::dvec3{0.0});
+	{
+		// the path is made of the points of the road, which are in the world already: the placement of the scenery being read
+		// (world.planet) isn't applied to them a second time
+		world_geometry::PlacementPause const pause;
+		track->Load(&parser, glm::dvec3{0.0});
+	}
 	track->m_road = this;
 	if (false == simulation::Paths.insert(track))
 	{

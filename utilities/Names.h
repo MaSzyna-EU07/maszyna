@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include "utilities/stringhash.h"
 #include <unordered_map>
 #include <unordered_set>
 #include <string>
@@ -169,13 +170,12 @@ public:
                     return false; } }
             // the current name leads to the item unless the item has none, or shares it with an item added later
             auto itemhandle { m_items.size() };
-            auto const current { m_itemmap.find( Item->name() ) };
-            if( current != m_itemmap.end()
+            if( auto const current { m_itemmap.find( Item->name() ) }; current != m_itemmap.end()
              && m_items[ current->second ] == Item ) {
                 itemhandle = current->second;
                 m_itemmap.erase( current ); }
             else {
-                auto const lookup { std::find( m_items.begin(), m_items.end(), Item ) };
+                auto const lookup { std::ranges::find( m_items, Item ) };
                 if( lookup == m_items.end() ) {
                     return false; }
                 itemhandle = static_cast<std::size_t>( std::distance( m_items.begin(), lookup ) ); }
@@ -242,7 +242,7 @@ public:
             m_items = std::move( items );
             m_orders = std::move( orders );
             m_births = std::move( births );
-            std::unordered_set<std::string> orphaned;
+            std::unordered_set<std::string, string_hash, std::equal_to<>> orphaned;
             for( auto entry { m_itemmap.begin() }; entry != m_itemmap.end(); ) {
                 if( auto const place { places[ entry->second ] }; place != gone ) {
                     entry->second = place;
