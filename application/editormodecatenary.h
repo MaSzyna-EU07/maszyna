@@ -239,6 +239,7 @@ struct catenary_editor
 		int gantry_side{1};
 		bool gantry_placing{false}; // the next two clicks put the masts
 		bool gantry_single{false}; // what's placed is a single beam element on one through mast: the second click sets its direction
+		bool gantry_bare{false}; // the semi-gantries page: the mast of a semi-gantry (190x, new 1901, ESN541) alone, without a beam
 		std::optional<glm::dvec3> gantry_first; // the first mast, waiting for the second
 		std::optional<glm::dvec2> gantry_track; // the direction of the track by the first mast, for the beam square to it
 		bool gantry_square{true}; // the beam goes square to the track

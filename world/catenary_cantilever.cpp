@@ -918,6 +918,13 @@ void cantilever_catalog::parse( std::vector<std::string> const &Tokens, std::str
         if( false == more ) { break; }
     }
     check_references( reader, *this, m_registrations, m_assemblies );
+    // "beam none": sam słup półbramki bez dźwigara (użytkownik 2026-12-19: słupy przestrzenne stoją czasem same), pojedynczy element bez
+    // modelu i długości; jak dźwigar w modelu półbramki - nie do wyboru jako pojedynczy element
+    gantry_beam bare;
+    bare.name = "none";
+    bare.single = true;
+    bare.semi = true;
+    m_beams.try_emplace( bare.name, bare );
 }
 
 bool cantilever_catalog::load( std::string const &Filename, std::vector<std::string> &Errors ) {

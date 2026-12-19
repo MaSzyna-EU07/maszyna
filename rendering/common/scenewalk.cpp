@@ -3273,7 +3273,8 @@ void scene_walk::Render_Alpha(TTraction *Traction)
 	// solids - the cords of the cantilevers, the ropes of the earthing (Jan 2026-12-05: drawn as lines only)
 	auto const solids{solid.wires != null_handle || solid.fittings != null_handle || solid.textured != null_handle || solid.rope != null_handle ||
 	                  solid.copper != null_handle || solid.bronze != null_handle || std::ranges::any_of(solid.alu, [](gfx::geometry_handle const &Alu) { return Alu != null_handle; }) ||
-	                  std::ranges::any_of(solid.paint, [](gfx::geometry_handle const &Paint) { return Paint != null_handle; })};
+	                  std::ranges::any_of(solid.paint, [](gfx::geometry_handle const &Paint) { return Paint != null_handle; }) ||
+	                  std::ranges::any_of(solid.rope_aged, [](gfx::geometry_handle const &Aged) { return Aged != null_handle; })};
 
 	if (false == solids)
 		walk_draw(Traction->m_geometry);
@@ -3345,6 +3346,8 @@ void scene_walk::Render_Alpha(TTraction *Traction)
 		draw(solid.bronze, catenary_bronze_metal(*Traction), DebugTractionFlag ? Traction->wire_color() : flat(catenary_bronze_metal(*Traction)));
 		// the ropes of the tensioning devices and the steel cords (galvanised steel)
 		draw(solid.rope, catenary_rope_metal(), flat(catenary_rope_metal()));
+		for (std::size_t look = 1; look < kRopeLooks; ++look)
+			draw(solid.rope_aged[look - 1], catenary_rope_metal(look), flat(catenary_rope_metal(look)));
 		// the AFL ropes of the earthing, the feeders and the cables of the LPN (aluminium)
 		// (by the state of the wires of their section, the user 2026-11-29)
 		for (std::size_t bucket = 0; bucket < solid.alu.size(); ++bucket)

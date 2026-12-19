@@ -2701,6 +2701,19 @@ bool catenary_editor::catenary_gantry_second(glm::dvec3 const &Point, glm::dvec3
 	// the beam runs between the faces of the masts: their axes are farther apart by the offsets of both
 	auto const *a{catalog->mast(tool.masts.empty() ? std::string{} : tool.masts[std::clamp(tool.mast_first, 0, static_cast<int>(tool.masts.size()) - 1)])};
 	auto const *b{catalog->mast(tool.masts.empty() ? std::string{} : tool.masts[std::clamp(tool.mast_second, 0, static_cast<int>(tool.masts.size()) - 1)])};
+	// the mast of a semi-gantry alone, without a beam ("beam none", the user 2026-12-19): the second click only says which way it faces
+	if (a != nullptr && a->semigantry && tool.gantry_bare)
+	{
+		auto direction{delta / distance};
+		if (tool.gantry_square && tool.gantry_track.has_value())
+		{
+			auto const across{right_of(*tool.gantry_track)};
+			direction = glm::dot(across, delta) >= 0.0 ? across : -across;
+		}
+		Beam = "none";
+		Second = {first.x + direction.x, first.y, first.z + direction.y};
+		return catalog->beam(Beam) != nullptr;
+	}
 	// a semi-gantry (1901): its beam is in its model, the second click only says which way it goes
 	if (a != nullptr && a->semi > 0.0)
 	{
@@ -2755,6 +2768,14 @@ int catenary_editor::catenary_gantry_hit() const
 		glm::dvec3 to;
 		if (double bottom{0.0}; false == catenary_gantry_beam(index, from, to, bottom) || glm::distance(from, glm::dvec3{Global.pCamera.Pos}) > kCatenaryRange)
 			continue;
+		// the mast of a semi-gantry without a beam ("beam none"): hit by the mast, foot to top
+		if (auto const *gantry{catenary_gantry_get(index)}; gantry != nullptr && gantry->beam == "none")
+		{
+			auto const *catalog{catenary_scene_catalog()};
+			auto const *mast{catalog != nullptr ? catalog->mast(gantry->masts[0]) : nullptr};
+			from = {gantry->points[0][0], gantry->points[0][1], gantry->points[0][2]};
+			to = from + glm::dvec3{0.0, mast != nullptr ? mast->height : 8.0, 0.0};
+		}
 		auto const distance{mouse_to_segment(projection, from, to)};
 		if (distance < best)
 		{
@@ -13804,6 +13825,13 @@ void catenary_editor::render_catenary_semi_placing()
 	}
 	ImGui::PopItemWidth();
 	catenary_preview_image(tool.masts[tool.semi_mast], 128.0f, true);
+	// the mast alone, without a beam (the user 2026-12-19: the space masts stand alone sometimes, the cantilevers straight on them)
+	if (auto const *chosen{catalog->mast(tool.masts[tool.semi_mast])}; chosen != nullptr && chosen->semigantry)
+	{
+		ImGui::Checkbox(STR_C("The mast alone, without a beam"), &tool.gantry_bare);
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip("%s", STR_C("Only the mast of the semi-gantry: the cantilevers go straight on it, as on a pole. LMB the mast, LMB the way its face for the beam looks"));
+	}
 	ImGui::Checkbox(STR_C("Square to the track"), &tool.gantry_square);
 	if (ImGui::IsItemHovered())
 		ImGui::SetTooltip("%s", STR_C("The beam goes square to the track the mast is put by"));

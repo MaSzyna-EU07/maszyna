@@ -82,6 +82,7 @@ struct scene_suspension {
     // linki proceduralne (części z "solid", np. Cu 9811) w kolorze przewodów, współrzędne scenerii; rysuje je przęsło łańcucha
     // przy tym podwieszeniu (rebuild_span_only)
     std::vector<catenary::solid_vertex> steel;   // linki stalowe (4490, 9832-2) w kolorze stali, z bliska
+    std::size_t steel_look { 0 };                // kubełek stali linek wg tekstury osprzętu (kRopeLooks)
     std::vector<catenary::vec3> cord_lines;      // linki proceduralne jako odcinki (pary punktów) - z daleka w liniach przęsła
     std::vector<catenary::solid_vertex> copper;
     std::vector<glm::dvec3> guy_ends;           // odciągi słupa (Jan 2026-12-01): pary zaczep na słupie - ucho na głowicy, współrzędne scenerii
@@ -186,6 +187,7 @@ struct scene_chain {
     std::array<std::vector<catenary::solid_vertex>, 2> middle_solid;
     std::vector<std::vector<TAnimModel *>> span_parts;   // przęsło k: części w przęśle (izolator sekcyjny i jego osprzęt)
     std::vector<std::vector<catenary::solid_vertex>> span_rope; // przęsło k: bryły dołączone poza linkami wysięgników (do odświeżenia linek)
+    std::vector<std::array<std::vector<catenary::solid_vertex>, kRopeLooks - 1>> span_rope_aged; // to samo ze stali starszej (kubełki 1..3)
     std::vector<std::vector<catenary::solid_vertex>> span_copper; // przęsło k: łączniki 0640 / 0642 / 0648 / 0650 / 0652 i linki odłączników - miedź
     std::vector<std::array<std::vector<catenary::solid_vertex>, kAluStates>> span_alu;  // przęsło k: liny AFL uszynienia / przewodu wzmacniającego / kable LPN, wg stanu sekcji
     std::size_t middle_span { static_cast<std::size_t>( -1 ) };   // przęsło przed podwieszeniem środkowym (za nim: +1)
@@ -225,6 +227,14 @@ cord_fitting_skin( int const State ) {
     if( ( State & 1 ) != 0 ) { return "siec_trakcyjna/druty_osprzet_old"; }
     if( ( State & 6 ) != 0 ) { return "siec_trakcyjna/druty_osprzet_used"; }
     return "siec_trakcyjna/druty_osprzet_new";
+}
+
+// kubełek stali lin i linek (kRopeLooks) wg tekstury osprzętu: _used przejściowa, _old stara, _extreme skrajna, reszta nowa
+std::size_t
+rope_look( std::string_view const Skin ) {
+    if( Skin.find( "extreme" ) != std::string_view::npos ) { return 3; }
+    if( Skin.find( "_old" ) != std::string_view::npos ) { return 2; }
+    return Skin.find( "_used" ) != std::string_view::npos ? 1 : 0;
 }
 
 // składowa wektora po numerze osi (0 - x, 1 - y, 2 - z)
@@ -520,6 +530,7 @@ struct scene_anchor {
     double temperature { 0.0 };                // temperatura, przy której złożono
     catenary::tensioner_result result;
     std::vector<catenary::solid_vertex> rope;  // lina jako bryła proceduralna (trójkąty, współrzędne scenerii); rysuje ją przęsło do kotwienia
+    std::size_t rope_look { 0 };               // kubełek stali liny wg tekstury osprzętu (kRopeLooks)
     std::vector<glm::dvec3> guy_ends;          // odciągi własnego słupa: pary zaczep na słupie - ucho na głowicy
     // obrys urządzenia dla edytora (współrzędne scenerii): czoło słupa i rolka ruchoma na wysokości rolek, góra i spód kolumny ciężarów
     double shape[ 4 ][ 3 ] { { 0.0, 0.0, 0.0 }, { 0.0, 0.0, 0.0 }, { 0.0, 0.0, 0.0 }, { 0.0, 0.0, 0.0 } };
@@ -2148,6 +2159,7 @@ assemble( scene_suspension &Suspension, catenary::cantilever_catalog const &Cata
     // teksturę bramki (dla zwisu) - taka idzie do zwisu, a wysięgnik dostaje domyślną
     auto const fitting_named = []( std::string const &Skin ) { return Skin.compare( 0, 19, "siec_trakcyjna/siec" ) == 0; };
     auto const fittingskin { fitting_skin( data.skin ) };
+    Suspension.steel_look = rope_look( fittingskin );
     auto const poleskin = [ & ]( std::string const &Pole ) -> std::string {
         if( false == data.pole_skin.empty() ) { return data.pole_skin; }
         auto const *pole { Catalog.pole( Pole ) };
@@ -4320,6 +4332,7 @@ assemble_anchor( scene_anchor &Anchor ) {
     Anchor.solved = true;
 
     auto const fittingskin { fitting_skin( data.skin ) };
+    Anchor.rope_look = rope_look( fittingskin );
     std::size_t count { 0 };
     auto const place = [ & ]( std::string const &Model, catenary::cantilever_placement const &Placement, double const Heading, glm::dvec3 const &Origin, std::string const &Skin = std::string() ) {
         auto const part { catenary::cantilever_to_scene( Placement, Heading ) };
@@ -9414,7 +9427,8 @@ gantry_number_plates( scene_gantry const &Gantry, std::array<std::vector<catenar
 void
 attach_span_solids( scene_chain &Chain, std::size_t const Span ) {
     if( Span >= Chain.spans.size() || Chain.spans[ Span ] == nullptr ) { return; }
-    std::vector<catenary::solid_vertex> copper, steel;
+    std::vector<catenary::solid_vertex> copper;
+    std::array<std::vector<catenary::solid_vertex>, kRopeLooks> steel;   // wg kubełka stali (kRopeLooks)
     std::vector<catenary::vec3> lines;
     std::array<std::vector<catenary::solid_vertex>, kPaintLooks> paint;
     auto const ends { chain_points( Chain ) };
@@ -9426,7 +9440,8 @@ attach_span_solids( scene_chain &Chain, std::size_t const Span ) {
         if( index < Suspensions.size() && false == Suspensions[ index ].removed ) {
             auto const &own { Suspensions[ index ] };
             copper.insert( copper.end(), own.copper.begin(), own.copper.end() );
-            steel.insert( steel.end(), own.steel.begin(), own.steel.end() );
+            auto &into { steel[ std::min( own.steel_look, kRopeLooks - 1 ) ] };
+            into.insert( into.end(), own.steel.begin(), own.steel.end() );
             lines.insert( lines.end(), own.cord_lines.begin(), own.cord_lines.end() );
             // tablica numerowa słupa, a na pierwszym zwisie bramki w łańcuchu - tablice bramki
             if( CatenarySettings.pole_numbers ) {
@@ -9438,7 +9453,11 @@ attach_span_solids( scene_chain &Chain, std::size_t const Span ) {
     // sama lina nośna (Jan 2026-12-06): przęsło-nosiciel leży kCarrierDrop niżej, lina (i wieszaki) jako bryła dołączona na swoim miejscu
     if( Chain.data.dismantled == 5 ) { catenary_span_messenger_solid( *Chain.spans[ Span ], kCarrierDrop, Chain.data.dismantled_hangers, copper ); }
     // linki stalowe razem z liną kotwienia (kolor stali)
-    if( Span < Chain.span_rope.size() ) { steel.insert( steel.begin(), Chain.span_rope[ Span ].begin(), Chain.span_rope[ Span ].end() ); }
+    if( Span < Chain.span_rope.size() ) { steel[ 0 ].insert( steel[ 0 ].begin(), Chain.span_rope[ Span ].begin(), Chain.span_rope[ Span ].end() ); }
+    for( std::size_t look = 1; Span < Chain.span_rope_aged.size() && look < kRopeLooks; ++look ) {
+        auto const &aged { Chain.span_rope_aged[ Span ][ look - 1 ] };
+        steel[ look ].insert( steel[ look ].begin(), aged.begin(), aged.end() );
+    }
     if( Span < Chain.span_copper.size() ) { copper.insert( copper.end(), Chain.span_copper[ Span ].begin(), Chain.span_copper[ Span ].end() ); }
     static std::array<std::vector<catenary::solid_vertex>, kAluStates> const none;
     auto const &alu { Span < Chain.span_alu.size() ? Chain.span_alu[ Span ] : none };
@@ -9660,13 +9679,16 @@ span_extras( scene_chain &Chain, std::size_t const Span ) {
     // przęsło do kotwienia rysuje z bliska jego linę (bryła proceduralna urządzenia naprężającego)
     if( auto *span { Chain.spans[ Span ] }; span != nullptr ) {
         std::vector<catenary::solid_vertex> rope;
+        std::array<std::vector<catenary::solid_vertex>, kRopeLooks - 1> ropeaged;
         std::vector<catenary::solid_vertex> copper;
         auto const ends { chain_points( Chain ) };
         for( auto const *name : { Span == 0 ? &Chain.data.anchor_start : nullptr, Span + 2 == ends ? &Chain.data.anchor_end : nullptr,
                                   Span == 0 ? &Chain.data.anchor_start_contact : nullptr, Span + 2 == ends ? &Chain.data.anchor_end_contact : nullptr } ) {
             if( name == nullptr || name->empty() ) { continue; }
             if( auto const *anchor { anchor_named( Chain.file, *name ) }; anchor != nullptr && anchor->solved ) {
-                rope.insert( rope.end(), anchor->rope.begin(), anchor->rope.end() );
+                // stal liny wg tekstury osprzętu kotwienia (użytkownik 2026-12-19: starzała się tylko nowa)
+                auto &into { anchor->rope_look == 0 ? rope : ropeaged[ std::min( anchor->rope_look, kRopeLooks - 1 ) - 1 ] };
+                into.insert( into.end(), anchor->rope.begin(), anchor->rope.end() );
             }
         }
         // kotwienie środkowe: lina, V i zaciski na przęsłach przed i za podwieszeniem środkowym
@@ -9703,9 +9725,11 @@ span_extras( scene_chain &Chain, std::size_t const Span ) {
         earthing_rope( Chain, Span, alu, &earthclamps );
         connector_clamp_models( Chain, Span, earthclamps );
         if( Chain.span_rope.size() < Chain.spans.size() ) { Chain.span_rope.resize( Chain.spans.size() ); }
+        if( Chain.span_rope_aged.size() < Chain.spans.size() ) { Chain.span_rope_aged.resize( Chain.spans.size() ); }
         if( Chain.span_alu.size() < Chain.spans.size() ) { Chain.span_alu.resize( Chain.spans.size() ); }
         if( Chain.span_copper.size() < Chain.spans.size() ) { Chain.span_copper.resize( Chain.spans.size() ); }
         Chain.span_rope[ Span ] = rope;
+        Chain.span_rope_aged[ Span ] = ropeaged;
         Chain.span_copper[ Span ] = copper;
         Chain.span_alu[ Span ] = alu;
         attach_span_solids( Chain, Span );
@@ -9756,6 +9780,7 @@ rebuild_chain( scene_chain &Chain ) {
     for( auto &parts : Chain.span_parts ) { drop_span_parts( parts ); }
     Chain.span_parts.clear();
     Chain.span_rope.clear();
+    Chain.span_rope_aged.clear();
     Chain.span_copper.clear();
     Chain.span_alu.clear();
     Chain.spans.assign( Chain.removed || Chain.data.too_short() ? 0 : chain_points( Chain ) - 1, nullptr );
@@ -13047,6 +13072,7 @@ catenary_chain_span_solids( std::size_t const Index ) {
     if( Index >= Chains.size() ) { return 0; }
     std::size_t triangles { 0 };
     for( auto const &rope : Chains[ Index ].span_rope ) { triangles += rope.size() / 3; }
+    for( auto const &aged : Chains[ Index ].span_rope_aged ) { for( auto const &rope : aged ) { triangles += rope.size() / 3; } }
     for( auto const &copper : Chains[ Index ].span_copper ) { triangles += copper.size() / 3; }
     for( auto const &buckets : Chains[ Index ].span_alu ) {
         for( auto const &alu : buckets ) { triangles += alu.size() / 3; }

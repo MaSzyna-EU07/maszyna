@@ -74,11 +74,15 @@ inline constexpr std::size_t kAluStates { 5 };
 // kubełki farby tablic numerowych słupów (catenary_solid::paint, użytkownik 2026-12-17): [ tło żółte 0..2, cyfry czarne 3..5 ],
 // w każdym połysk wg stanu słupa: 0 nowy (błyszczy), 1 stary i najstarszy (odmalowywany, pośrodku), 2 przejściowy i beton (matowy)
 inline constexpr std::size_t kPaintLooks { 6 };
+// liny i linki stalowe (cięgła urządzeń naprężających, linki 4490, odciągi) wg tekstury osprzętu (użytkownik 2026-12-19: nie starzały
+// się przy sieci old / extreme): 0 nowa (ocynk), 1 przejściowa, 2 stara, 3 skrajna
+inline constexpr std::size_t kRopeLooks { 4 };
 
 struct catenary_solid {
     gfx::geometry_handle wires;
     gfx::geometry_handle fittings;
-    gfx::geometry_handle rope;      // bryła dołączona z zewnątrz (lina urządzenia naprężającego na końcu przęsła), stal
+    gfx::geometry_handle rope;      // bryła dołączona z zewnątrz (lina urządzenia naprężającego na końcu przęsła), stal nowa
+    std::array<gfx::geometry_handle, kRopeLooks - 1> rope_aged;  // to samo ze stali przejściowej, starej i skrajnej (kubełki 1..3)
     gfx::geometry_handle copper;    // bryła dołączona z zewnątrz w kolorze przewodów (linki 9811 wysięgników), jak przewody
     gfx::geometry_handle bronze;    // lina nośna z krzemobrązu (sieci KB)
     // bryły dołączone z zewnątrz, aluminium (liny AFL uszynienia, przewodów wzmacniających, kable LPN), wg stanu lin sekcji:
@@ -101,7 +105,7 @@ void catenary_span_release( TTraction &Traction );
 // Copper - bryły w kolorze przewodów (linki 9811). Bez argumentu domyślnego: pusty wektor niepełnego typu jako argument domyślny
 // MSVC sprawdza już przy deklaracji i nie kompiluje (C2036) w plikach bez world/catenary_network.h
 // Lines - linki jako odcinki (pary punktów), rysowane z daleka w liniach przęsła
-bool catenary_span_attach( TTraction &Traction, std::vector<catenary::solid_vertex> const &Triangles, std::vector<catenary::solid_vertex> const &Copper,
+bool catenary_span_attach( TTraction &Traction, std::array<std::vector<catenary::solid_vertex>, kRopeLooks> const &Triangles, std::vector<catenary::solid_vertex> const &Copper,
     std::array<std::vector<catenary::solid_vertex>, kAluStates> const &Alu, std::vector<catenary::vec3> const &Lines,
     std::array<std::vector<catenary::solid_vertex>, kPaintLooks> const &Paint );
 
@@ -152,8 +156,8 @@ struct catenary_metal {
 catenary_metal const &catenary_span_metal( TTraction const &Traction, bool Fitting );
 // wygląd liny nośnej z krzemobrązu w stanie przęsła
 catenary_metal const &catenary_bronze_metal( TTraction const &Traction );
-// wygląd liny stalowej (cięgło 4490 urządzenia naprężającego)
-catenary_metal const &catenary_rope_metal();
+// wygląd liny stalowej (cięgło 4490 urządzenia naprężającego) w kubełku Look (kRopeLooks: nowa, przejściowa, stara, skrajna)
+catenary_metal const &catenary_rope_metal( std::size_t Look = 0 );
 // wygląd lin aluminiowo-stalowych AFL (uszynienie, przewody wzmacniające, kable LPN) w kubełku Bucket (catenary_solid::alu): 0 - dotychczasowy
 // zmatowiały, 1..4 - jak druty aluminiowe sieci w stanie nowe / przejściowe / czarne / zaśniedziałe
 catenary_metal const &catenary_alu_metal( std::size_t Bucket = 0 );

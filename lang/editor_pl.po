@@ -25110,3 +25110,9 @@ msgstr "Klik: drugie urządzenie naprężające na tym słupie kotwowym, z drugi
 
 msgid "A second device goes only on the own pole of an anchor of the same catenary file"
 msgstr "Drugie urządzenie można postawić tylko na własnym słupie kotwowym kotwienia z tego samego pliku sieci"
+
+msgid "The mast alone, without a beam"
+msgstr "Sam słup, bez dźwigara"
+
+msgid "Only the mast of the semi-gantry: the cantilevers go straight on it, as on a pole. LMB the mast, LMB the way its face for the beam looks"
+msgstr "Sam słup półbramki: wysięgniki idą wprost na niego, jak na słup. LPM słup, LPM w stronę, w którą patrzy jego strona od dźwigara"
