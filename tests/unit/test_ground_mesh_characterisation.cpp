@@ -21,12 +21,12 @@ using world_triangle = ground_mesh::world_triangle;
 
 // a number from [Low, High), worked out from the bits of the generator alone: std::uniform_real_distribution gives other numbers
 // with GCC than with MSVC, and the orders below are kept as numbers
-float uniform(std::mt19937 &Random, float const Low, float const High)
+float uniform(std::mt19937 &Random, float const Low, float const High) // NOSONAR(cpp:S2245) only turns the bits of the seeded generator into a number; nothing secret
 {
 	return Low + (High - Low) * (static_cast<float>(Random() >> 8) * 0x1p-24f);
 }
 
-double uniform(std::mt19937 &Random, double const Low, double const High)
+double uniform(std::mt19937 &Random, double const Low, double const High) // NOSONAR(cpp:S2245) as above
 {
 	return Low + (High - Low) * (static_cast<double>(Random()) * 0x1p-32);
 }
