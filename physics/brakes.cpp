@@ -29,18 +29,18 @@ double BrakeLoadCoefficient(double const Mass, double const TareMass, double con
 		return 1.0;
 	return 1 + ((TareBP + (MaxBP - TareBP) * (Mass - TareMass) / (LoadMass - TareMass)) / MaxBP - 1);
 }
-double const TFV4aM::pos_table[11] = {-2, 6, -1, 0, -2, 1, 4, 6, 0, 0, 0};
-double const TMHZ_EN57::pos_table[11] = {-1, 10, -1, 0, 0, 2, 9, 10, 0, 0, 0};
-double const TMHZ_K5P::pos_table[11] = {-1, 3, -1, 0, 1, 1, 2, 3, 0, 0, 0};
-double const TMHZ_6P::pos_table[11] = {-1, 4, -1, 0, 2, 2, 3, 4, 0, 0, 0};
-double const TM394::pos_table[11] = {-1, 5, -1, 0, 1, 2, 4, 5, 0, 0, 0};
-double const TH14K1::BPT_K[6][2] = {{10, 0}, {4, 1}, {0, 1}, {4, 0}, {4, -1}, {15, -1}};
-double const TH14K1::pos_table[11] = {-1, 4, -1, 0, 1, 2, 3, 4, 0, 0, 0};
-double const TSt113::BPT_K[6][2] = {{10, 0}, {4, 1}, {0, 1}, {4, 0}, {4, -1}, {15, -1}};
-double const TSt113::BEP_K[7] = {0, -1, 1, 0, 0, 0, 0};
-double const TSt113::pos_table[11] = {-1, 5, -1, 0, 2, 3, 4, 5, 0, 0, 1};
-double const TFVel6::pos_table[11] = {-1, 6, -1, 0, 6, 4, 4.7, 5, -1, 0, 1};
-double const TFVE408::pos_table[11] = {0, 10, 0, 0, 10, 7, 8, 9, 0, 1, 5};
+std::array<double, 11> const TFV4aM::pos_table = {-2, 6, -1, 0, -2, 1, 4, 6, 0, 0, 0};
+std::array<double, 11> const TMHZ_EN57::pos_table = {-1, 10, -1, 0, 0, 2, 9, 10, 0, 0, 0};
+std::array<double, 11> const TMHZ_K5P::pos_table = {-1, 3, -1, 0, 1, 1, 2, 3, 0, 0, 0};
+std::array<double, 11> const TMHZ_6P::pos_table = {-1, 4, -1, 0, 2, 2, 3, 4, 0, 0, 0};
+std::array<double, 11> const TM394::pos_table = {-1, 5, -1, 0, 1, 2, 4, 5, 0, 0, 0};
+std::array<std::array<double, 2>, 6> const TH14K1::BPT_K = {{{10, 0}, {4, 1}, {0, 1}, {4, 0}, {4, -1}, {15, -1}}};
+std::array<double, 11> const TH14K1::pos_table = {-1, 4, -1, 0, 1, 2, 3, 4, 0, 0, 0};
+std::array<std::array<double, 2>, 6> const TSt113::BPT_K = {{{10, 0}, {4, 1}, {0, 1}, {4, 0}, {4, -1}, {15, -1}}};
+std::array<double, 7> const TSt113::BEP_K = {0, -1, 1, 0, 0, 0, 0};
+std::array<double, 11> const TSt113::pos_table = {-1, 5, -1, 0, 2, 3, 4, 5, 0, 0, 1};
+std::array<double, 11> const TFVel6::pos_table = {-1, 6, -1, 0, 6, 4, 4.7, 5, -1, 0, 1};
+std::array<double, 11> const TFVE408::pos_table = {0, 10, 0, 0, 10, 7, 8, 9, 0, 1, 5};
 
 /// <summary>
 /// Pressure-ratio helper used by reservoir filling/emptying integrators.
