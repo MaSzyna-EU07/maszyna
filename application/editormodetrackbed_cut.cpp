@@ -7,10 +7,11 @@ obtain one at
 http://mozilla.org/MPL/2.0/.
 */
 
-// F5 Terrain, Fields: the track bed, the embankments and the cuttings cut out along the formation modifiers of the terrain as
+// F5 Terrain, Modifiers: the track bed, the embankments and the cuttings cut out along the formation modifiers of the terrain as
 // painted surfaces of their own, in pieces named after the nearest track and the km of its line ("L132 t1 torowisko km 012.300-012.400",
 // "... nasyp L km ...", "... przekop P km ..."), or the metres along the modifier where the line has no kilometrage
-// ("... torowisko <modifier> m 0000-0100"), to be given textures of their own. The geometry of it is editor/editorTrackBed.
+// ("... torowisko <modifier> m 0000-0100"), to be given textures of their own. L and P are the left and the right side looking
+// the way the modifier was drawn, from its first point to its last. The geometry of it is editor/editorTrackBed.
 
 #include "stdafx.h"
 #include "application/editormode.h"
@@ -28,6 +29,7 @@ http://mozilla.org/MPL/2.0/.
 #include <format>
 #include <iterator>
 #include <limits>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -87,7 +89,7 @@ class SlopeFinder
 {
   public:
 	SlopeFinder(terrain_streamer &streamer, track_bed::Axis const &line, heightmap::modifier const &modifier, BedOptions const &options)
-	    : m_streamer{streamer}, m_line{line}, m_slope{std::max(0.1, modifier.slope)}, m_rounding{modifier.rounding}, m_options{options}
+	    : m_streamer{streamer}, m_line{line}, m_modifier{modifier}, m_options{options}
 	{
 	}
 
@@ -134,17 +136,14 @@ class SlopeFinder
 		if (found == 0 || std::abs(rise / found) < 0.1)
 			return; // the ground at the level of the formation: no slope
 		auto const fill{rise < 0.0};
-		double end{0.0};
 		auto const farthest{static_cast<int>(std::floor(std::min(m_options.reach, limit - halfWidth) / 0.5))};
-		for (int step = 1; step <= farthest; ++step)
-		{
-			auto const offset{0.5 * step};
-			double ground{0.0};
-			if (auto const expected{fill ? form - offset / m_slope : form + offset / m_slope}; false == height(m_line.Aside(k, side, halfWidth + offset), ground) || std::abs(ground - expected) >= m_options.tolerance)
-				break;
-			end = offset;
-		}
-		end = std::min(end + 0.5 + m_rounding * 0.5, m_options.reach);
+		auto const groundAt = [this, k, side, halfWidth](double const Offset) -> std::optional<double> {
+			if (double ground{0.0}; height(m_line.Aside(k, side, halfWidth + Offset), ground))
+				return ground;
+			return std::nullopt;
+		};
+		auto end{heightmap::SlopeKeptTo(m_modifier, form, fill, m_options.tolerance, farthest, 0.5, groundAt)};
+		end = std::min(end + 0.5 + m_modifier.rounding * 0.5, m_options.reach);
 		if (end < m_options.leastSlope)
 			return;
 		profile.outer[k] = std::min(halfWidth + end, limit);
@@ -153,8 +152,7 @@ class SlopeFinder
 
 	terrain_streamer &m_streamer;
 	track_bed::Axis const &m_line;
-	double m_slope;
-	double m_rounding;
+	heightmap::modifier const &m_modifier;
 	BedOptions m_options;
 };
 
@@ -359,16 +357,17 @@ void editor_mode::cut_track_bed()
 		return;
 	}
 
-	auto const grid{axesNear(modifiers, cutAlong, options.reach)};
-	std::vector<track_bed::Piece> pieces;
-	std::unordered_map<std::size_t, double> reachOf;
+	// the farthest from its axis a piece of a modifier cut now may reach (cutModifier()): Limits() looks for a neighbour that far
+	// out, OldPieces a step farther, and the neighbour's own axis may be as far beyond, so the grid gathers twice that
 	double farthest{0.0};
 	for (auto const index : cutAlong)
-	{
-		auto const reachOut{cutModifier(m_streamer, grid, modifiers[index], index, options, step, pieces)};
-		reachOf.emplace(index, reachOut);
-		farthest = std::max(farthest, reachOut);
-	}
+		for (auto const &point : modifiers[index].points)
+			farthest = std::max(farthest, point.half_width + options.reach + step);
+	auto const grid{axesNear(modifiers, cutAlong, 2.0 * farthest)};
+	std::vector<track_bed::Piece> pieces;
+	std::unordered_map<std::size_t, double> reachOf;
+	for (auto const index : cutAlong)
+		reachOf.emplace(index, cutModifier(m_streamer, grid, modifiers[index], index, options, step, pieces));
 
 	// the pieces cut before along the modifiers cut now go, the new ones take their place
 	auto patches{m_streamer.patches()};

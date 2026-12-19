@@ -255,3 +255,61 @@ TEST_CASE("power line span: the least clearance is the sag under the supports ov
 	// a span that doesn't hang has none
 	CHECK_FALSE(powerline::LeastClearance(0.0, 0.0, parameter, -8.0, -8.0).has_value());
 }
+
+TEST_CASE("power line span: a conductor is checked bare, and under its ice where the catalogue gives it a load")
+{
+	auto const catalogue{realCatalogue()};
+	auto const &bundle{*catalogue.FindConductor("AsXSn4x70")};
+	auto const &bare{*catalogue.FindConductor("AFL-6_50")};
+	REQUIRE(bundle.referenceLoad == doctest::Approx(1.0));
+	REQUIRE(bare.referenceLoad > 1.0);
+	auto const plain{powerline::WireStates(bundle, 40.0)};
+	REQUIRE(plain.size() == 1);
+	CHECK(plain[0].temperature == doctest::Approx(40.0));
+	CHECK(plain[0].load == doctest::Approx(1.0));
+	auto const iced{powerline::WireStates(bare, 40.0)};
+	REQUIRE(iced.size() == 2);
+	CHECK(iced[1].temperature == doctest::Approx(-5.0));
+	CHECK(iced[1].load == doctest::Approx(bare.referenceLoad));
+	// the clearance in a state is that of the curve the conductor hangs in then
+	auto const parameter{powerline::CatenaryParameter(bare, powerline::StressAt(bare, 50.0, -5.0, bare.referenceLoad), bare.referenceLoad)};
+	CHECK(powerline::ClearanceIn(bare, 50.0, iced[1], 50.0, 0.0, -8.0, -8.0).value() == doctest::Approx(powerline::LeastClearance(50.0, 0.0, parameter, -8.0, -8.0).value()));
+	// the greatest pull: the cold one, or the iced one where that pulls more
+	for (auto const *wire : {&bundle, &bare})
+	{
+		INFO(wire->info.code);
+		auto const cold{powerline::TensionOf(*wire, powerline::StressAt(*wire, 40.0, -25.0))};
+		auto const ice{powerline::TensionOf(*wire, powerline::StressAt(*wire, 40.0, -5.0, wire->referenceLoad))};
+		CHECK(powerline::GreatestTension(*wire, 40.0, -25.0) == doctest::Approx(std::max(cold, ice)));
+	}
+}
+
+TEST_CASE("power line span: a round pole bears its force every way, a ZN pole the weaker way it is pulled")
+{
+	auto const pi{std::numbers::pi};
+	// 4 kN at the end of a line, fixed at 8 m, the strength given at 8 m
+	std::array const end{powerline::Pull{1.0, 0.0, 4000.0, 8.0}};
+	auto const round{powerline::BendingOf(end, powerline::PoleStrength{5000.0, 5000.0, 8.0, true}, 0.0)};
+	REQUIRE(round.has_value());
+	CHECK(round->force == doctest::Approx(4000.0));
+	CHECK(round->bears == doctest::Approx(5000.0));
+	// fixed lower than the strength is given at: less of the force
+	CHECK(powerline::BendingOf(end, powerline::PoleStrength{5000.0, 5000.0, 10.0, true}, 0.0)->force == doctest::Approx(3200.0));
+	// a ZN pole along the line bears its force along it
+	powerline::PoleStrength const zn{6000.0, 3000.0, 8.0, false};
+	auto const along{powerline::BendingOf(end, zn, 0.0)};
+	CHECK(along->force == doctest::Approx(4000.0));
+	CHECK(along->bears == doctest::Approx(6000.0));
+	// turned across the line, only the weaker force across
+	auto const across{powerline::BendingOf(end, zn, 90.0)};
+	CHECK(across->force == doctest::Approx(4000.0));
+	CHECK(across->bears == doctest::Approx(3000.0));
+	// pulled at 45 degrees: each axis takes its part, the one nearer its limit counts
+	std::array const corner{powerline::Pull{std::cos(pi / 4.0), std::sin(pi / 4.0), 4000.0, 8.0}};
+	auto const halfway{powerline::BendingOf(corner, zn, 0.0)};
+	CHECK(halfway->force == doctest::Approx(4000.0 / std::numbers::sqrt2));
+	CHECK(halfway->bears == doctest::Approx(3000.0));
+	// no strength given: nothing to say
+	CHECK_FALSE(powerline::BendingOf(end, powerline::PoleStrength{}, 0.0).has_value());
+	CHECK_FALSE(powerline::BendingOf(end, powerline::PoleStrength{5000.0, 5000.0, 0.0, true}, 0.0).has_value());
+}
