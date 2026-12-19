@@ -528,14 +528,27 @@ public:
 	}
 	double EngineRpmRatio(physics::Vehicle const &vehicle) const override
 	{
+		if (setsRevolutions(vehicle))
+		{
+			auto const rated{vehicle.DieselCircuit()->RatedRevolutions()};
+			return rated > 0.0 ? std::clamp(60.0 * std::abs(vehicle.enrot) / rated, 0.0, 1.0) : 0.0;
+		}
 		return std::clamp(60.0 * std::abs(vehicle.enrot) / vehicle.DElist[vehicle.MainCtrlPosNo].RPM, 0.0, 1.0);
 	}
 	double EngineIdleRpm(physics::Vehicle const &vehicle) const override
 	{
+		if (setsRevolutions(vehicle))
+		{
+			return vehicle.DieselCircuit()->IdleRevolutions();
+		}
 		return vehicle.DElist[vehicle.MainCtrlNoPowerPos()].RPM;
 	}
 	double EngineMaxRpm(physics::Vehicle const &vehicle) const override
 	{
+		if (setsRevolutions(vehicle))
+		{
+			return vehicle.DieselCircuit()->RatedRevolutions();
+		}
 		return vehicle.DElist[vehicle.MainCtrlPosNo].RPM;
 	}
 	bool MainsPowerAvailable(physics::Vehicle const &vehicle) const override
@@ -568,6 +581,13 @@ public:
 		auto const relay{vehicle.dizel_Update(dt)};
 		vehicle.DieselElectricFuel(dt);
 		return relay;
+	}
+
+private:
+	// a main circuit driven by the effort set gives the revolutions of the engine, with no table of the positions (WWList)
+	static bool setsRevolutions(physics::Vehicle const &vehicle)
+	{
+		return vehicle.DieselCircuit() != nullptr && vehicle.DieselCircuit()->TakesEffort();
 	}
 };
 

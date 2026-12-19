@@ -77,6 +77,12 @@ class DieselElectricMainCircuit
 		// the steps of the fill of a governor with a droop (GovernorDroop, DieselFillSteps:); 0, it has none
 		std::size_t fillSteps{0};
 		int wheelsets{0}; // all of them, powered or not
+		// the transmission between a motor and its wheelset, which the vehicle puts the moments of the motors through
+		// itself: the diameter of the wheels [m] (Wheels: D), the ratio and the efficiency of the gear (Engine: Trans,
+		// TransEff)
+		double wheelDiameter{0.0};
+		double transmissionRatio{0.0};
+		double transmissionEfficiency{1.0};
 	};
 	// the whole definition read: what the circuit misses of it is logged, and the circuit left undefined
 	virtual void Complete(Definition const &vehicle) = 0;
@@ -117,6 +123,14 @@ class DieselElectricMainCircuit
 		bool emergencyExcitation{false}; // the switch of the emergency excitation on the desk
 		bool partMotors{false}; // the disconnector runs the vehicle on part of its motors
 		int stage{0}; // of field shunting, as the vehicle's own relays set it
+		// what a circuit which takes the effort set (TakesEffort()) goes by
+		// the effort the integrated controller sets, -1 to 1 (under 0, braking); 0 with the line breaker open or the
+		// reverser in neutral
+		double effort{0.0};
+		// of the vehicle [m/s] in the direction the reverser is set to, forwards with it in neutral
+		double speed{0.0};
+		// what the fan of the cooling (Cooling:) takes from the shaft of the engine [W]; 0 without CoolingModel=HeatBalance
+		double radiatorFanPower{0.0};
 	};
 	virtual void Update(Inputs const &in) = 0;
 
@@ -168,6 +182,19 @@ class DieselElectricMainCircuit
 	virtual double ShareForce(std::span<double> forces, int poweredAxles) const;
 	// the switch of the emergency excitation on the desk acts on the circuit
 	virtual bool HasEmergencyExcitation() const { return false; }
+
+	// a circuit driven by the effort set rather than by the positions of the controller
+
+	// the circuit takes the effort of the integrated controller (EIMCtrlType over 0, Inputs::effort) and sets the
+	// revolutions of the engine itself, with no table of the positions (WWList); the vehicle then never drives by that
+	// table: with such a circuit left undefined it has no tractive force
+	virtual bool TakesEffort() const { return false; }
+	// of a circuit which takes the effort: the revolutions it sets the engine to after its last step, those of idling
+	// before its first one and left undefined [rpm]
+	virtual double TargetRevolutions() const { return 0.0; }
+	// of a circuit which takes the effort: the idling and the rated revolutions of its engine [rpm]; 0, not known
+	virtual double IdleRevolutions() const { return 0.0; }
+	virtual double RatedRevolutions() const { return 0.0; }
 
 	// a snapshot
 

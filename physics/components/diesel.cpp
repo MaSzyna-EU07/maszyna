@@ -353,7 +353,13 @@ double physics::Vehicle::DieselElectricTargetRevolutions()
 {
 	double tmp;
 
-	if (EIMCtrlType > 0) // sterowanie cyfrowe
+	auto const byCircuit{dieselCircuitTakesEffort()};
+	if (byCircuit)
+	{
+		// the main circuit sets the revolutions itself, by the power it is asked for
+		tmp = dieselMainCircuit->TargetRevolutions() / 60.0;
+	}
+	else if (EIMCtrlType > 0) // sterowanie cyfrowe
 		tmp = (DElist[0].RPM + (DElist[MainCtrlPosNo].RPM - DElist[0].RPM) * std::max(0.0, eimicReal)) / 60.0;
 	else
 		tmp = DElist[dieselEngineHeldIdle() ? MainCtrlNoPowerPos() : mainCtrlPos].RPM / 60.0;
@@ -369,6 +375,12 @@ double physics::Vehicle::DieselElectricTargetRevolutions()
 		tmp = std::max(tmp, std::min(EngineMaxRPM(), trainHeating.config.engineRpm) / 60.0);
 	}
 	// NOTE: fake diesel.fill calculation for the sake of smoke emitter which uses this parameter to determine smoke opacity
+	if (byCircuit)
+	{
+		// no table of the positions to take the greatest current from
+		diesel.fill = std::clamp(0.2 + 0.35 * (tmp - enrot), 0.05, 1.0);
+		return tmp;
+	}
 	diesel.fill = std::clamp(0.2 + 0.35 * (tmp - enrot) + 0.5 * (std::abs(Im) / DElist[MainCtrlPosNo].Imax), 0.05, 1.0);
 	return tmp;
 }
@@ -435,6 +447,12 @@ void physics::Vehicle::DieselElectricGovernedRevolutions(double const Target, do
 // the rating of the governor by WWList, whatever the positions take now, set once
 void physics::Vehicle::dieselEnsureGovernorRating()
 {
+	if (false == dieselGovernor.HasRating() && dieselCircuitTakesEffort())
+	{
+		// no WWList: the rated revolutions of the engine by the main circuit, the moments by DieselFullLoad
+		dieselGovernor.SetRating(dieselMainCircuit->RatedRevolutions(), 0.0);
+		return;
+	}
 	if (false == dieselGovernor.HasRating())
 	{
 		// by WWList, whatever the positions take now
@@ -562,6 +580,13 @@ void physics::Vehicle::DieselElectricTractionForce(double tmp, double const dt)
 		lineContactors.Open();
 	// the current, the voltage and the force by the main circuit of the vehicle's own parts, MainGenerator: and the rest
 	auto const circuit{DieselCircuitInCharge()};
+	if (false == circuit && dieselCircuitTakesEffort())
+	{
+		// a circuit which takes the effort set, left undefined or shunting: there is no table of the positions to drive
+		// by in its place
+		dieselCircuitWithoutDrive();
+		return;
+	}
 	if (circuit && false == dieselMainCircuit->InVehicleDrive())
 	{
 		DieselElectricCircuitStep(dt);
@@ -772,13 +797,21 @@ void physics::Vehicle::completeDieselCircuitDefinition()
 		    .positions = MainCtrlPosNo,
 		    .fillSteps = dieselGovernor.HasFillSteps() ? dieselGovernor.config.fillSteps.size() : 0,
 		    .wheelsets = nAxles,
+		    .wheelDiameter = wheelDiameter,
+		    .transmissionRatio = Transmision.Ratio,
+		    .transmissionEfficiency = Transmision.Efficiency,
 		});
 	}
 }
 
 bool physics::Vehicle::DieselCircuitInCharge() const
 {
-	return EIMCtrlType == 0 && false == ShuntMode && dieselMainCircuit && dieselMainCircuit->IsDefined();
+	return (EIMCtrlType == 0 || dieselCircuitTakesEffort()) && false == ShuntMode && dieselMainCircuit && dieselMainCircuit->IsDefined();
+}
+
+bool physics::Vehicle::dieselCircuitTakesEffort() const
+{
+	return dieselMainCircuit && dieselMainCircuit->TakesEffort();
 }
 
 std::span<double const> physics::Vehicle::circuitForceShares() const
@@ -829,6 +862,9 @@ void physics::Vehicle::DieselElectricCircuitStep(double const dt)
 	    .emergencyExcitation = emergencyExcitation,
 	    .partMotors = motorDisconnector.IsOn(),
 	    .stage = scndCtrlPos,
+	    .effort = lineBreaker.IsClosed() && DirAbsolute != 0 ? eimicReal : 0.0,
+	    .speed = travelSpeed * (DirAbsolute != 0 ? static_cast<double>(DirAbsolute) : 1.0),
+	    .radiatorFanPower = dieselCooling.config.enabled ? dieselCooling.FanPower() : 0.0,
 	};
 	dieselCircuitMotorSpeeds(inputs.motorOmega);
 	auto const wasTripped{circuit.IsOvercurrentTripped()};
@@ -881,6 +917,17 @@ void physics::Vehicle::DieselElectricCircuitStep(double const dt)
 	Fw = ft / nPoweredAxles;
 	Mw = Fw * wheelDiameter / 2.0;
 	motorMoment = Mw / Transmision.Ratio;
+}
+
+// a main circuit which takes the effort set gives none: no current, no voltage, no force
+void physics::Vehicle::dieselCircuitWithoutDrive()
+{
+	Im = 0.0;
+	EngineVoltage = 0.0;
+	ft = 0.0;
+	Fw = 0.0;
+	Mw = 0.0;
+	motorMoment = 0.0;
 }
 
 // the tractive force of a diesel-electric shunting, by the generator's table SST and the shunting controller anPos;

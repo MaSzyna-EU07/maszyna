@@ -817,7 +817,8 @@ class Vehicle
 	// (physics/components/dieselelectricmaincircuit.h); none without them
 	DieselElectricMainCircuit const *DieselCircuit() const { return dieselMainCircuit.Get(); }
 	// the main circuit gives the current and the force: defined, and neither shunting (ShuntMode) nor the integrated
-	// controller (EIMCtrlType) takes them
+	// controller (EIMCtrlType) takes them, unless the circuit is one driven by the effort that controller sets
+	// (DieselElectricMainCircuit::TakesEffort())
 	bool DieselCircuitInCharge() const;
 	// the position of the master controller, counted from the highest one giving no power, on which the line contactors of
 	// a diesel-electric close: the first, or the one the main circuit of its own parts says (ExcitationSteps:), as the X of
@@ -2050,6 +2051,10 @@ class Vehicle
 	void dieselControlFieldShunting(double tmpV, double PosRatio, double tmp, double dt);
 	// the parts of DieselElectricCircuitStep()
 	void dieselCircuitMotorSpeeds(std::array<double, DieselElectricMainCircuit::maxMotors> &omega) const;
+	// the vehicle has a main circuit driven by the effort set, defined or not: it sets the revolutions of the engine and
+	// gives their idling and rated ones, and the table of the positions (WWList) is never driven by
+	bool dieselCircuitTakesEffort() const;
+	void dieselCircuitWithoutDrive();
 	// the share of the tractive force each wheelset carries, by the moments of its motor in the main circuit; empty without it
 	std::span<double const> circuitForceShares() const;
 	struct snapshot_members; // what a snapshot keeps of the vehicle and of its parts, physics/components/snapshot.cpp
