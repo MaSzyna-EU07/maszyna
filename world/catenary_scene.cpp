@@ -3883,6 +3883,41 @@ std::string const kBeamClampBare { "4590-03" };
 
 // składa kotwienie: słup i urządzenie naprężające przy temperaturze powietrza; zapamiętuje końce drutów.
 // Układ urządzenia (X od słupa w stronę drutów, Y w lewo, Z w górę) to układ wysięgnika obrócony tak, że jego X leży
+// dwa kotwienia z dwóch stron na jednym słupie kotwowym (użytkownik 2026-12-19): własne słupy tego samego typu w tym samym punkcie
+// (w planie do 5 cm, jak wspólne słupy bramek). Model słupa stawia kotwienie wcześniejsze na liście, drugie dokłada tylko urządzenie
+// (i swoje odciągi, gdy je ma - domyślnie żadnych, siły się znoszą)
+bool
+anchor_own_pole( catenary::anchor const &Data ) {
+    return Data.on.empty() && Data.gantry.empty();
+}
+
+bool
+anchor_pole_shared_earlier( scene_anchor const &Anchor ) {
+    if( false == anchor_own_pole( Anchor.data ) ) { return false; }
+    for( auto const &other : Anchors ) {
+        if( &other == &Anchor ) { return false; }
+        if( other.removed || false == anchor_own_pole( other.data ) || other.data.pole_type != Anchor.data.pole_type ) { continue; }
+        auto const dx { other.data.pole[ 0 ] - Anchor.data.pole[ 0 ] };
+        auto const dz { other.data.pole[ 2 ] - Anchor.data.pole[ 2 ] };
+        if( dx * dx + dz * dz < 0.0025 ) { return true; }
+    }
+    return false;
+}
+
+std::size_t assemble_anchor( scene_anchor &Anchor );
+
+// kotwienia z własnym słupem w tym punkcie poza Except: po zmianie albo usunięciu jednego z nich model słupa może przejść na inne
+void
+reassemble_anchor_poles_at( double const *Point, std::size_t const Except ) {
+    for( std::size_t k = 0; k < Anchors.size(); ++k ) {
+        auto &other { Anchors[ k ] };
+        if( k == Except || other.removed || false == anchor_own_pole( other.data ) ) { continue; }
+        auto const dx { other.data.pole[ 0 ] - Point[ 0 ] };
+        auto const dz { other.data.pole[ 2 ] - Point[ 2 ] };
+        if( dx * dx + dz * dz < 0.0025 ) { assemble_anchor( other ); }
+    }
+}
+
 // wzdłuż kierunku drutów - części eksportowane wzdłuż toru (Jan 2026-10-23) stoją wtedy w nim wprost
 std::size_t
 assemble_anchor( scene_anchor &Anchor ) {
@@ -4310,6 +4345,8 @@ assemble_anchor( scene_anchor &Anchor ) {
     // istniejący słup stawia jego podwieszenie
     std::optional<guy_pole> guyframe;     // własny słup: układ modelu dla odciągów (Jan 2026-12-01)
     if( data.on.empty() && data.gantry.empty() ) {
+        // słup dzielony z kotwieniem wcześniejszym: jego model już stoi, tu tylko układ dla odciągów
+        auto const shared { anchor_pole_shared_earlier( Anchor ) };
         double sidex { dz };
         double sidez { -dx };
         if( ( axis.x - data.toward[ 0 ] ) * sidex + ( axis.z - data.toward[ 2 ] ) * sidez < 0.0 ) { sidex = -sidex; sidez = -sidez; }
@@ -4323,8 +4360,8 @@ assemble_anchor( scene_anchor &Anchor ) {
             std::copy( std::begin( turned ), std::end( turned ), placement.rotation.begin() );
         }
         glm::dvec3 const base { axis.x, axis.y + pole->lift, axis.z };
-        place( pole->model, placement, poleheading, base, pole->skin.empty() ? std::string( "none" ) : pole->skin );
-        if( false == pole->foundation.empty() ) {
+        if( false == shared ) { place( pole->model, placement, poleheading, base, pole->skin.empty() ? std::string( "none" ) : pole->skin ); }
+        if( false == shared && false == pole->foundation.empty() ) {
             if( pole->foundation_skin.empty() ) { place( pole->foundation, placement, poleheading, base, std::string( "none" ) ); }
             else {
                 place( foundation_variant( pole->foundation, data.foundation_variant, true ), placement, poleheading, base,
@@ -10710,6 +10747,13 @@ catenary_scene_file_inline( std::string const &File, bool const Inline ) {
     else { InlineFiles.erase( File ); }
 }
 
+std::size_t
+catenary_scene_file_entries( std::string_view const File ) {
+    auto const count { [ File ]( auto const &Items ) {
+        return static_cast<std::size_t>( std::ranges::count_if( Items, [ File ]( auto const &Item ) { return false == Item.removed && Item.file == File; } ) ); } };
+    return count( Suspensions ) + count( Chains ) + count( Gantries ) + count( Anchors ) + count( Earthings ) + count( Disconnectors ) + count( Substations );
+}
+
 bool
 catenary_scene_file_changed( std::string const &File ) {
     auto const *file { file_named( File ) };
@@ -12831,6 +12875,9 @@ catenary_anchor_update( std::size_t const Index, catenary::anchor const &Data ) 
     anchor.data = Data;
     anchor.removed = false;
     assemble_anchor( anchor );
+    // słup dzielony z innym kotwieniem: model stawia wcześniejsze z nich, w starym i w nowym punkcie
+    if( anchor_own_pole( before.data ) ) { reassemble_anchor_poles_at( before.data.pole, Index ); }
+    if( anchor_own_pole( anchor.data ) ) { reassemble_anchor_poles_at( anchor.data.pole, Index ); }
     follow_anchor( anchor, wasremoved || anchor_tension_changed( before, anchor ) );
     mark_changed( anchor.file );
     return true;
@@ -12843,6 +12890,7 @@ catenary_anchor_remove( std::size_t const Index ) {
     anchor.removed = true;
     assemble_anchor( anchor );
     anchor.solved = false;
+    if( anchor_own_pole( anchor.data ) ) { reassemble_anchor_poles_at( anchor.data.pole, Index ); }
     follow_anchor( anchor );    // przęsło do usuniętego kotwienia znika (łańcuch kończy się na ostatnim podwieszeniu)
     mark_changed( anchor.file );
 }

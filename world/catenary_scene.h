@@ -104,6 +104,8 @@ void catenary_scene_file_included( std::string const &File );
 // wpisy pliku są zwykłymi wpisami node w pliku scenerii o tej nazwie (warstwie): zapisuje je zapis scenerii, bez dyrektywy "catenary"
 bool catenary_scene_file_inline( std::string const &File );
 void catenary_scene_file_inline( std::string const &File, bool Inline );
+// wpisy sieci pliku (podwieszenia, łańcuchy, bramki, kotwienia, uszynienia, odłączniki, podstacje): do liczby przy warstwie
+std::size_t catenary_scene_file_entries( std::string_view File );
 bool catenary_scene_file_changed( std::string const &File );
 // zapis scenerii zapisał wpisy pliku
 void catenary_scene_file_saved( std::string const &File );

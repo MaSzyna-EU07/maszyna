@@ -16488,8 +16488,8 @@ msgstr "Zasilacz za nim"
 msgid "Expert mode"
 msgstr "Tryb ekspert"
 
-msgid "Shows the advanced settings: the card picked by hand, stagger +-0.5 m, own system height, the top mount moved, spread cantilevers, the messenger held by another cantilever, single beam elements and turning a gantry. What a pole already has set is shown anyway"
-msgstr "Pokazuje ustawienia zaawansowane: karta wybierana ręcznie, odsuw ±0,5 m, własną wysokość konstrukcyjną, przesunięte górne mocowanie, wysięgniki rozstawione, linę trzymaną przez inny wysięgnik, pojedyncze elementy dźwigara i obrót bramki. To, co słup już ma ustawione, jest widoczne i tak"
+msgid "Shows the advanced settings: the card picked by hand, stagger +-0.5 m, own system height, the top mount moved, spread cantilevers, the messenger held by another cantilever and turning a gantry. What a pole already has set is shown anyway"
+msgstr "Pokazuje ustawienia zaawansowane: karta wybierana ręcznie, odsuw ±0,5 m, własną wysokość konstrukcyjną, przesunięte górne mocowanie, wysięgniki rozstawione, linę trzymaną przez inny wysięgnik i obrót bramki. To, co słup już ma ustawione, jest widoczne i tak"
 
 msgid " (T gantry)"
 msgstr " (bramka T)"
@@ -25089,3 +25089,24 @@ msgstr "Słup %s: sieci wysięgnika zamienione"
 
 msgid "This chain goes onto the first network of the cantilever (its first contact wire and messenger clamps) and the chain there onto the second one; the cantilever and its card stay as they are"
 msgstr "Ten łańcuch przechodzi na pierwszą sieć wysięgnika (pierwsze uchwyty przewodu jezdnego i liny nośnej), a łańcuch, który tam był, na drugą; wysięgnik i jego karta zostają bez zmian"
+
+msgid "Start and end of the chain"
+msgstr "Początek i koniec łańcucha"
+
+msgid "At the first pole of the selected chain \"start\" (its anchor 1), at the last one \"end\" (anchor 2), an arrow in its first span the way the chain goes"
+msgstr "Przy pierwszym słupie zaznaczonego łańcucha „początek” (jego kotwienie 1), przy ostatnim „koniec” (kotwienie 2), strzałka w pierwszym przęśle w kierunku łańcucha"
+
+msgid "Start (anchor 1)"
+msgstr "Początek (kotwienie 1)"
+
+msgid "End (anchor 2)"
+msgstr "Koniec (kotwienie 2)"
+
+msgid "Click: the tensioning device on the leg of this gantry nearer to the end of the chain"
+msgstr "Klik: urządzenie naprężające na nodze tej bramki bliższej końca łańcucha"
+
+msgid "Click: the second tensioning device on this anchor pole, from the other side"
+msgstr "Klik: drugie urządzenie naprężające na tym słupie kotwowym, z drugiej strony"
+
+msgid "A second device goes only on the own pole of an anchor of the same catenary file"
+msgstr "Drugie urządzenie można postawić tylko na własnym słupie kotwowym kotwienia z tego samego pliku sieci"
