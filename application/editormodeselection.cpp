@@ -250,9 +250,9 @@ void editor_mode::paste_clipboard(glm::dvec3 const &Location)
 		return;
 	m_history.push_back(std::move(snap));
 	g_redo.clear();
-	for (auto const &group : groups)
-		if (group.second.size() > 1)
-			scene::Groups.make(group.second);
+	for (auto const &[groupId, members] : groups)
+		if (members.size() > 1)
+			scene::Groups.make(members);
 	// the copies are the selection now
 	m_selection.assign(made.begin() + 1, made.end());
 	m_node = made.front();

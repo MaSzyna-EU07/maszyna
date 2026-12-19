@@ -271,8 +271,8 @@ std::optional<std::vector<place>> read_answer(std::string_view const Answer)
 	}
 	std::ranges::sort(numbered, {}, &std::pair<unsigned, place>::first);
 	result.reserve(numbered.size());
-	for (auto &entry : numbered)
-		result.push_back(std::move(entry.second));
+	for (auto &[number, found] : numbered)
+		result.push_back(std::move(found));
 	return result;
 }
 

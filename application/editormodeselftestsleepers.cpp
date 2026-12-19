@@ -132,8 +132,8 @@ void selftestSharedZones(std::istringstream &words)
 	}
 	auto const zones_text = [](TTrack const &Track, int const Path) {
 		std::string text;
-		for (auto const &zone : track_sleepers::shared_zones(Track, Path))
-			text += format(" %.2f..%.2f", zone.first, zone.second);
+		for (auto const &[zoneFrom, zoneTo] : track_sleepers::shared_zones(Track, Path))
+			text += format(" %.2f..%.2f", zoneFrom, zoneTo);
 		return text.empty() ? std::string{" none"} : text;
 	};
 	auto const paths{track->eType == tt_Switch ? 2 : 1};
@@ -153,12 +153,12 @@ void selftestSharedZones(std::istringstream &words)
 		next->Segment->RaPositionGet(0.0, start, angles);
 		auto const fromstart{glm::length(start - end) < 0.1};
 		auto past{0.0};
-		for (auto const &zone : track_sleepers::shared_zones(*next, 0))
+		for (auto const &[zoneFrom, zoneTo] : track_sleepers::shared_zones(*next, 0))
 		{
-			if (fromstart && zone.first < 0.05)
-				past = zone.second;
-			else if (false == fromstart && zone.second > next->Segment->GetLength() - 0.05)
-				past = next->Segment->GetLength() - zone.first;
+			if (fromstart && zoneFrom < 0.05)
+				past = zoneTo;
+			else if (false == fromstart && zoneTo > next->Segment->GetLength() - 0.05)
+				past = next->Segment->GetLength() - zoneFrom;
 		}
 		WriteLog(format("SELFTEST sharedzones %s path %d goes on into %s:%s; shared timbers reach %.2f m past the end", name.c_str(), path, next->name().c_str(), zones_text(*next, 0).c_str(), past));
 	}
