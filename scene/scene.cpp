@@ -332,18 +332,18 @@ basic_cell::serialize( std::ostream &Output ) const {
     // NOTE: cell activation flag is set dynamically on load
     // cell shapes
     // shape count followed by opaque shape data
-    sn_utils::ls_uint32( Output, m_shapesopaque.size() );
+    sn_utils::ls_uint32( Output, static_cast<std::uint32_t>( m_shapesopaque.size() ) );
     for( auto const &shape : m_shapesopaque ) {
         shape.serialize( Output );
     }
     // shape count followed by translucent shape data
-    sn_utils::ls_uint32( Output, m_shapestranslucent.size() );
+    sn_utils::ls_uint32( Output, static_cast<std::uint32_t>( m_shapestranslucent.size() ) );
     for( auto const &shape : m_shapestranslucent ) {
         shape.serialize( Output );
     }
     // cell lines
     // line count followed by lines data
-    sn_utils::ls_uint32( Output, m_lines.size() );
+    sn_utils::ls_uint32( Output, static_cast<std::uint32_t>( m_lines.size() ) );
     for( auto const &lines : m_lines ) {
         lines.serialize( Output );
     }
@@ -1084,7 +1084,7 @@ basic_section::serialize( std::ostream &Output ) const {
     // bounding area
     m_area.serialize( Output );
     // section shapes: shape count followed by shape data
-    sn_utils::ls_uint32( Output, m_shapes.size() );
+    sn_utils::ls_uint32( Output, static_cast<std::uint32_t>( m_shapes.size() ) );
     for( auto const &shape : m_shapes ) {
         shape.serialize( Output );
     }
@@ -1352,7 +1352,8 @@ basic_section::center( glm::dvec3 Center ) {
     auto const tiled { sections_on_tiles() };
     auto const toworld { tiled ? glm::transpose( world_geometry::local_frame( world_geometry::current_body(), Center ) ) : glm::dmat3 { 1.0 } };
     glm::dvec3 sectioncornercenter { m_area.center + glm::dvec3{ centeroffset, 0, centeroffset } };
-    auto row { 0 }, column { 0 };
+    auto row { 0 };
+    auto column { 0 };
     for( auto &cell : m_cells ) {
         if( tiled ) {
             cell.center( m_area.center + toworld * glm::dvec3 { centeroffset + column * EU07_CELLSIZE, 0.0, centeroffset + row * EU07_CELLSIZE } );
@@ -1493,11 +1494,9 @@ basic_section::CreateShapesFromBlock() {
 
     auto const start { std::chrono::steady_clock::now() };
     shape_blocks::SectionBlock block;
-    std::string reason;
-    if( false == source.reader->Read( source.tile, block, reason ) ) {
+    if(std::string reason; false == source.reader->Read( source.tile, block, reason ) ) {
         // a block the file says it has, which can't be read: the file is damaged. the shapes are made as always
-        static std::atomic<bool> told { false };
-        if( false == told.exchange( true ) ) {
+        if(static std::atomic<bool> told { false }; false == told.exchange( true ) ) {
             WriteLog( "Shape cache: a block can't be read (" + reason + "), the shapes of its section are made from the scenery" );
         }
         return;
@@ -1988,8 +1987,7 @@ basic_section::StoredGround() {
         std::vector<shape_blocks::GroundShape> ground;
         if( std::string reason; false == groundBlock->reader->ReadGround( groundBlock->tile, ground, reason ) ) {
             // the file is damaged: the section is without its ground this session, and the file goes with the region
-            static std::atomic<bool> told { false };
-            if( false == told.exchange( true ) ) {
+            if(static std::atomic<bool> told { false }; false == told.exchange( true ) ) {
                 ErrorLog( std::format( "Bad shape cache: \"{}\" {}, the ground of its section is missing", groundBlock->reader->FileName(), reason ) );
             }
             damaged_region_files().insert( groundBlock->reader->FileName() );
@@ -2878,7 +2876,7 @@ public:
     // hands over the packed block of the section Index. returns: the empty string on success, the reason of the failure otherwise
     std::string Pack( std::size_t const Index, world_cache::PackedTile &Packed ) {
         if( false == packed.contains( Index ) ) { packBatch(); }
-        if( false == packed.contains( Index ) ) { packed.emplace( Index, packWholeShapeBlock( sections[ Index ], materials, prefabs, spill, terrain != nullptr ) ); }
+        if( false == packed.contains( Index ) ) { packed.try_emplace( Index, packWholeShapeBlock( sections[ Index ], materials, prefabs, spill, terrain != nullptr ) ); }
         auto node { packed.extract( Index ) };
         auto &section { node.mapped() };
         if( terrain != nullptr ) {
@@ -2905,7 +2903,7 @@ private:
         Workers().run( count, threads, [ this, &batch ]( std::size_t const Index ) {
             batch[ Index ] = packWholeShapeBlock( sections[ fileOrder[ nextInOrder + Index ] ], materials, prefabs, spill, terrain != nullptr ); } );
         for( std::size_t index = 0; index < count; ++index ) {
-            packed.emplace( fileOrder[ nextInOrder + index ], std::move( batch[ index ] ) );
+            packed.try_emplace( fileOrder[ nextInOrder + index ], std::move( batch[ index ] ) );
         }
         nextInOrder += count;
     }

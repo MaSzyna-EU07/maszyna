@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include "imgui/imgui.h"
 #include "input/keyboardinput.h"
 
+#include <format>
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
@@ -56,7 +57,19 @@ int key_named(std::string const &Name)
 
 int modifier_of(int const Key)
 {
-	return Key == GLFW_KEY_LEFT_CONTROL ? GLFW_MOD_CONTROL : Key == GLFW_KEY_LEFT_SHIFT ? GLFW_MOD_SHIFT : Key == GLFW_KEY_LEFT_ALT ? GLFW_MOD_ALT : 0;
+	if (Key == GLFW_KEY_LEFT_CONTROL)
+	{
+		return GLFW_MOD_CONTROL;
+	}
+	if (Key == GLFW_KEY_LEFT_SHIFT)
+	{
+		return GLFW_MOD_SHIFT;
+	}
+	if (Key == GLFW_KEY_LEFT_ALT)
+	{
+		return GLFW_MOD_ALT;
+	}
+	return 0;
 }
 
 void modifiers(int const Mods)
@@ -225,7 +238,7 @@ void input_script::step()
 		while (std::getline(stream, line))
 			if (false == line.empty() && line.front() != '#')
 				m_lines.push_back(line);
-		WriteLog("SELFTEST: " + std::to_string(m_lines.size()) + " steps from " + file);
+		WriteLog(std::format("SELFTEST: {} steps from {}", m_lines.size(), file));
 	}
 	if (m_wait > 0)
 	{

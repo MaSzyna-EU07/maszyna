@@ -1097,7 +1097,8 @@ struct global_settings {
 	struct extraviewport_config {
 		std::string monitor;
 
-		int width, height;
+		int width;
+		int height;
 		float draw_range;
 
         viewport_proj_config projection;

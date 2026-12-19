@@ -238,7 +238,7 @@ bool ray_tracing::ensure(std::shared_ptr<buffer> &Buffer, VkDeviceSize const Siz
 	}
 	if (Buffer)
 	{
-		m_deletions->push(Value, [old = std::move(Buffer)]() {});
+		m_deletions->push(Value, [old = std::move(Buffer)]() { /* the captured objects are released here */ });
 	}
 	Buffer = std::move(made);
 	return true;
@@ -304,8 +304,7 @@ bool ray_tracing::build_top(command_stream *Commands, frame_data &Frame, std::ui
 {
 	auto const handle{m_device->handle()};
 	// the instances: room for the count, kept from frame to frame
-	auto const capacity{std::max<std::uint32_t>(Count, 1)};
-	if (false == ensure(Frame.instances, sizeof(VkAccelerationStructureInstanceKHR) * capacity, VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT | VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR,
+	if (auto const capacity{std::max<std::uint32_t>(Count, 1)}; false == ensure(Frame.instances, sizeof(VkAccelerationStructureInstanceKHR) * capacity, VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT | VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR,
 	                    memory_kind::upload, "ray tracing instances", Value))
 	{
 		return false;
@@ -385,8 +384,7 @@ std::uint32_t ray_tracing::texture_index(std::uint64_t const Id, std::uint64_t c
 	{
 		return 0;
 	}
-	auto const lookup{m_textureindices.find(Id)};
-	if (lookup != m_textureindices.end())
+	if (auto const lookup{m_textureindices.find(Id)}; lookup != m_textureindices.end())
 	{
 		m_textureused[lookup->second] = Frame;
 		return lookup->second;
@@ -753,8 +751,8 @@ void ray_tracing::build(command_stream *Commands, std::uint32_t const Slot, std:
 		writes.push_back(write);
 		frame.written_records = frame.records->handle();
 	}
-	std::sort(usedtextures.begin(), usedtextures.end());
-	usedtextures.erase(std::unique(usedtextures.begin(), usedtextures.end()), usedtextures.end());
+	std::ranges::sort(usedtextures);
+	usedtextures.erase(std::ranges::unique(usedtextures).begin(), usedtextures.end());
 	for (auto const index : usedtextures)
 	{
 		// the texture as its material samples it; a texture which isn't a plain 2d image (or is gone) reads as white
@@ -776,7 +774,7 @@ void ray_tracing::build(command_stream *Commands, std::uint32_t const Slot, std:
 			continue;
 		}
 		cached = {view, sampler, source};
-		images.push_back({sampler, view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL});
+		images.emplace_back(sampler, view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 		VkWriteDescriptorSet write{};
 		write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
 		write.dstSet = frame.set;

@@ -24,6 +24,7 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <cmath>
 #include <optional>
+#include <array>
 
 namespace
 {
@@ -34,7 +35,7 @@ using geometry::plan_of;
 using geometry::signed_angle;
 
 double const kParallelReach{5000.0}; // m each way along the line
-double const kSpacings[] = {3.5, 4.0, 4.5, 4.75, 5.0, 6.0};
+std::array const kSpacings = {3.5, 4.0, 4.5, 4.75, 5.0, 6.0};
 
 // the side of the new track as a picture: three rows, the new track on the left of the line, the line with its direction,
 // the new track on the right; the side chosen drawn with the spacing marked, the other faint. a click on a row chooses its side
@@ -64,7 +65,7 @@ bool side_picker(int &Side, double const Spacing)
 	if (pointed != 0 && pointed != Side)
 		list->AddRectFilled(ImVec2(top.x, pointed < 0 ? top.y : top.y + row * 2.0f), ImVec2(bottom.x, pointed < 0 ? top.y + row : bottom.y), ImGui::GetColorU32(ImGuiCol_FrameBgHovered), rounding);
 	auto const pad{std::round(font * 0.6f)};
-	char const *const labels[]{STR_C("Left"), STR_C("selected"), STR_C("Right")};
+	std::array const labels{STR_C("Left"), STR_C("selected"), STR_C("Right")};
 	float column{0.0f};
 	for (auto const *label : labels)
 		column = std::max(column, ImGui::CalcTextSize(label).x);
@@ -179,8 +180,7 @@ std::optional<double> arc_curvature(segment_data const &Path)
 	if (std::abs(turn) < 1e-6)
 		return std::nullopt;
 	auto const radius{glm::length(plan_of(Path.points[segment_data::point::end] - Path.points[segment_data::point::start])) / (2.0 * std::sin(std::abs(turn) * 0.5))};
-	auto const control{4.0 / 3.0 * std::tan(std::abs(turn) * 0.25) * radius};
-	if (std::abs(glm::length(along) - control) > 1e-4 * control || std::abs(glm::length(back) - control) > 1e-4 * control)
+	if (auto const control{4.0 / 3.0 * std::tan(std::abs(turn) * 0.25) * radius}; std::abs(glm::length(along) - control) > 1e-4 * control || std::abs(glm::length(back) - control) > 1e-4 * control)
 		return std::nullopt;
 	return std::copysign(1.0 / radius, turn);
 }
@@ -214,8 +214,7 @@ double lateral_of(TTrack const &Src, TTrack const &Dst)
 
 TTrack *parallel_tool::parallel_source() const
 {
-	auto const &set{m_selection.track_set()};
-	if (set.size() >= 2)
+	if (auto const &set{m_selection.track_set()}; set.size() >= 2)
 		return set.front();
 	return m_selection.selected_track();
 }
@@ -366,7 +365,7 @@ void parallel_tool::parallel_apply()
 	auto const remember = [&](TTrack *Track) {
 		if (Track == nullptr)
 			return;
-		if (std::any_of(states.begin(), states.end(), [&](auto const &Entry) { return Entry.first == Track; }))
+		if (std::ranges::any_of(states, [&](auto const &Entry) { return Entry.first == Track; }))
 			return;
 		states.emplace_back(Track, editor_track::capture(*Track));
 	};
@@ -406,7 +405,7 @@ void parallel_tool::render_parallel_controls(bool const Scope)
 
 void parallel_tool::render_options()
 {
-	auto &tool{m_parallel};
+	auto const &tool{m_parallel};
 	ImGui::PushTextWrapPos(0.0f);
 	if (parallel_target() != nullptr)
 		ImGui::TextDisabled("%s", STR_C("Two tracks selected: set the spacing of the other in the Select tool"));
@@ -434,8 +433,8 @@ void parallel_tool::render_options()
 void parallel_tool::render_set_options()
 {
 	auto &tool{m_parallel};
-	auto *source{parallel_source()};
-	auto *target{parallel_target()};
+	auto const *source{parallel_source()};
+	auto const *target{parallel_target()};
 	if (source == nullptr || target == nullptr)
 		return;
 	auto const open{ImGui::CollapsingHeader(STR_C("Make parallel"), ImGuiTreeNodeFlags_DefaultOpen)};

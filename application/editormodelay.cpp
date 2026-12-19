@@ -42,6 +42,7 @@ http:
 #include <functional>
 #include <iterator>
 #include <set>
+#include <array>
 #include "application/editormodetrackshared.h"
 
 using namespace track_mode;
@@ -86,7 +87,7 @@ alignment::trace_stretch turned_round(alignment::trace_stretch const &Fit)
 		// the arcs from the far end: the first one of the vertex, then its arcs, each with the transition before it
 		std::vector<alignment::compound_arc> arcs{{curve.radius, 0.0, curve.share, curve.first_cant}};
 		arcs.insert(arcs.end(), curve.arcs.begin(), curve.arcs.end());
-		std::reverse(arcs.begin(), arcs.end());
+		std::ranges::reverse(arcs);
 		// the transition between two arcs moves to the arc after it the other way round
 		for (std::size_t i = arcs.size(); i-- > 1;)
 			arcs[i].transition = arcs[i - 1].transition;
@@ -97,7 +98,7 @@ alignment::trace_stretch turned_round(alignment::trace_stretch const &Fit)
 	}
 	if (false == result.offsets.empty())
 		result.offsets.pop_back();
-	std::reverse(result.offsets.begin(), result.offsets.end());
+	std::ranges::reverse(result.offsets);
 	result.leaving = -Fit.leaving;
 	return result;
 }
@@ -297,7 +298,7 @@ bool editor_mode::free_end(TTrack &Track, int const Path, bool const Atend, exte
 	return true;
 }
 
-bool editor_mode::chosen_free_end(extend_tool &Tool)
+bool editor_mode::chosen_free_end(extend_tool &Tool) const
 {
 	auto *track{selected_track()};
 	if (track == nullptr || (track->eType != tt_Normal && track->eType != tt_Switch) || false == editor_track::is_supported(*track))
@@ -436,11 +437,10 @@ void editor_mode::draw_free_ends(TTrack const *Self, int const Category, std::ve
 
 bool editor_mode::switch_reach(glm::dvec3 const &Ground, glm::dvec3 &Point)
 {
-	auto *selected{selected_track()};
+	auto const *selected{selected_track()};
 	if (m_track_tab != track_tab::turnout || m_switch.armed < 0 || selected == nullptr || selected->eType != tt_Normal || selected->m_paths.empty())
 		return false;
-	auto const &line{current_straight()};
-	if (false == line.tracks.empty())
+	if (auto const &line{current_straight()}; false == line.tracks.empty())
 	{
 		auto const along{std::clamp(line.along(Ground), 0.0, line.length)};
 		Point = line.start + glm::dvec3{line.direction.x, line.grade, line.direction.y} * along;
@@ -477,8 +477,7 @@ bool editor_mode::handle_drag_step(glm::dvec3 &Position, TTrack const *Ground)
 		drag = {};
 		return false;
 	}
-	glm::vec2 const mouse{io.MousePos.x, io.MousePos.y};
-	if (false == drag.moved && glm::length(mouse - drag.from) < kDragPixels)
+	if (glm::vec2 const mouse{io.MousePos.x, io.MousePos.y}; false == drag.moved && glm::length(mouse - drag.from) < kDragPixels)
 		return false;
 	drag.moved = true;
 	screen_projection const projection;
@@ -497,7 +496,7 @@ bool editor_mode::handle_drag_step(glm::dvec3 &Position, TTrack const *Ground)
 
 void editor_mode::point_drag_start(editor_track::point_ref const &Point)
 {
-	auto *track{selected_track()};
+	auto const *track{selected_track()};
 	m_track_point = Point;
 	m_point_drag = {};
 	if (track == nullptr || false == Point.valid() || Point.path >= static_cast<int>(track->m_paths.size()))
@@ -807,7 +806,7 @@ std::vector<std::string> editor_mode::switch_exit_warnings(TTrack const *From, g
 				continue;
 			std::vector<segment_data> pieces{path.pieces.empty() ? std::vector<segment_data>{path} : path.pieces};
 			if (atend)
-				std::reverse(pieces.begin(), pieces.end());
+				std::ranges::reverse(pieces);
 			for (auto const &piece : pieces)
 				back.push_back({bezier{piece}.plan_length(), atend ? curvature_at(piece, 1.0) : -curvature_at(piece, 0.0), atend ? curvature_at(piece, 0.0) : -curvature_at(piece, 1.0)});
 		}
@@ -875,7 +874,7 @@ std::vector<segment_data> editor_mode::join_pieces(TTrack const *From, editor_tr
 	Length = result.length;
 	std::vector<std::string> notes;
 	for (auto const &warning : result.warnings)
-		if (m_join_radius > 0.0 || std::find(result.radius_warnings.begin(), result.radius_warnings.end(), warning) == result.radius_warnings.end())
+		if (m_join_radius > 0.0 || std::ranges::find(result.radius_warnings, warning) == result.radius_warnings.end())
 			notes.push_back(warning);
 	if (result.kind == alignment::join_kind::bezier)
 		notes.insert(notes.begin(), STR_C("No curve fits between the ends, they are joined with a free curve"));
@@ -945,7 +944,7 @@ void editor_mode::finish_extend()
 		return;
 	}
 	auto const pieces{extend_pieces()};
-	auto *style{m_extend.track};
+	auto const *style{m_extend.track};
 	m_extend.active = false;
 	if (pieces.empty() || style == nullptr)
 		return;
@@ -1086,7 +1085,7 @@ bool editor_mode::track_wheel(double const Offset)
 		}
 		else if (io.KeyCtrl)
 		{
-			static double const radii[]{0.0, 150.0, 190.0, 250.0, 300.0, 400.0, 500.0, 600.0, 800.0, 1000.0, 1200.0, 1500.0, 2000.0, 3000.0};
+			static std::array const radii{0.0, 150.0, 190.0, 250.0, 300.0, 400.0, 500.0, 600.0, 800.0, 1000.0, 1200.0, 1500.0, 2000.0, 3000.0};
 			int index{0};
 			for (int i = 0; i < static_cast<int>(std::size(radii)); ++i)
 				if (radii[i] <= tool.connection_radius + 1e-6)
@@ -1107,7 +1106,7 @@ bool editor_mode::track_wheel(double const Offset)
 		return true;
 	editor_track::snap_target target;
 	bool const joined{m_extend.active ? extend_snap(target) : m_lay.mouse_snap.track != nullptr && m_lay.start.track != nullptr};
-	static double const radii[]{100.0, 150.0, 190.0, 250.0, 300.0, 400.0, 500.0, 600.0, 800.0, 1000.0, 1200.0, 1500.0, 2000.0, 3000.0, 4000.0, 6000.0};
+	static std::array const radii{100.0, 150.0, 190.0, 250.0, 300.0, 400.0, 500.0, 600.0, 800.0, 1000.0, 1200.0, 1500.0, 2000.0, 3000.0, 4000.0, 6000.0};
 	auto const next_radius = [&](double const Current) {
 		if (step > 0)
 		{
@@ -1124,7 +1123,7 @@ bool editor_mode::track_wheel(double const Offset)
 	first_step_done(io.KeyCtrl ? first_step::wheel : first_step::shape);
 	if (io.KeyCtrl && io.KeyShift)
 	{
-		static double const speeds[]{20.0, 30.0, 40.0, 50.0, 60.0, 70.0, 80.0, 90.0, 100.0, 120.0, 140.0, 160.0, 200.0, 250.0};
+		static std::array const speeds{20.0, 30.0, 40.0, 50.0, 60.0, 70.0, 80.0, 90.0, 100.0, 120.0, 140.0, 160.0, 200.0, 250.0};
 		auto const [from, to]{laying_ends()};
 		auto const current{design_speed(from, to)};
 		int index{0};
@@ -1364,7 +1363,8 @@ bool editor_mode::lay_line(std::vector<glm::dvec3> const &Points, std::vector<la
 	};
 	// the straights meet where the two lines cross, ahead of both points
 	auto const meeting = [](glm::dvec2 const &From, glm::dvec2 const &Along, glm::dvec2 const &To, glm::dvec2 const &Arriving, glm::dvec2 &Point) {
-		double t, u;
+		double t;
+		double u;
 		if (false == geometry::lines_cross(From, Along, To, Arriving, t, u) || t <= 0.0 || u <= 0.0)
 			return false;
 		Point = From + Along * t;
@@ -1595,7 +1595,8 @@ bool editor_mode::lay_line(std::vector<glm::dvec3> const &Points, std::vector<la
 				back.end_direction = -entering;
 				back.end_curved = false;
 				back.end_held = false;
-				back.start_reserve = back.end_reserve = 0.0;
+				back.end_reserve = 0.0;
+				back.start_reserve = back.end_reserve;
 				std::vector<glm::dvec2> points{fitted_points.rbegin(), fitted_points.rend()};
 				points.push_back(plan_of(entry));
 				if (auto const fit{traced_stretch(back, points, tool.radii, tool.straights_between, true, &exact, true)}; fit.has_value() && fit->valid && false == fit->vertices.empty())
@@ -2139,8 +2140,7 @@ void editor_mode::lay_enter()
 	lay_trim();
 	if (tool.points.empty())
 		return;
-	auto const end{tool.mouse_snap};
-	if (end.track != nullptr && glm::distance(end.position, tool.points.front()) > 1.0)
+	if (auto const end{tool.mouse_snap}; end.track != nullptr && glm::distance(end.position, tool.points.front()) > 1.0)
 	{
 		tool.points.push_back(end.position);
 		tool.modes.push_back(tool.mode);
@@ -2193,7 +2193,7 @@ void editor_mode::lay_escape()
 
 void editor_mode::lay_after_history(bool const Undo)
 {
-	auto &tool{m_lay};
+	auto const &tool{m_lay};
 	if (tool.points.empty())
 		return;
 	if (false == Undo)
@@ -2254,7 +2254,18 @@ glm::dvec3 editor_mode::lay_angle_snap(glm::dvec3 const &Mouse, std::string &Lab
 				}
 		auto const name{name_of(*axis)};
 		auto const degrees{glm::degrees(std::abs(std::remainder(angle, glm::pi<double>())))};
-		Label = ratio > 0.0 ? format(STR_C("1:%g to %s"), ratio, name.c_str()) : degrees < 0.1 ? format(STR_C("parallel to %s"), name.c_str()) : format(STR_C("%.0f deg to %s"), degrees, name.c_str());
+		if (ratio > 0.0)
+		{
+			Label = format(STR_C("1:%g to %s"), ratio, name.c_str());
+		}
+		else if (degrees < 0.1)
+		{
+			Label = format(STR_C("parallel to %s"), name.c_str());
+		}
+		else
+		{
+			Label = format(STR_C("%.0f deg to %s"), degrees, name.c_str());
+		}
 	}
 	auto const heading{turned(reference, angle) * length};
 	return {last.x + heading.x, Mouse.y, last.z + heading.y};
@@ -2516,7 +2527,7 @@ void editor_mode::render_lay_ui()
 	render_lay_status();
 }
 
-void editor_mode::render_lay_status()
+void editor_mode::render_lay_status() const
 {
 	auto const &tool{m_lay};
 	if (scene::Layers.active() == null_handle)

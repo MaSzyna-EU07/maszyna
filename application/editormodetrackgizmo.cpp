@@ -64,7 +64,7 @@ glm::mat4 gizmo_along(glm::dvec3 const &Position, glm::dvec3 const &Axis)
 
 void add_once(std::vector<TTrack *> &Tracks, TTrack *Track)
 {
-	if (std::find(Tracks.begin(), Tracks.end(), Track) == Tracks.end())
+	if (std::ranges::find(Tracks, Track) == Tracks.end())
 		Tracks.emplace_back(Track);
 }
 
@@ -140,7 +140,7 @@ void editor_mode::track_gizmo_hold()
 
 void editor_mode::track_gizmo_settle()
 {
-	for (auto &[track, held] : m_track_gizmo_drag.held)
+	for (auto const &[track, held] : m_track_gizmo_drag.held)
 		editor_track::settle_controls(*track, held);
 	m_track_gizmo_drag.held.clear();
 }
@@ -156,7 +156,7 @@ void editor_mode::track_gizmo_conform(TTrack &Track) const
 
 bool editor_mode::track_gizmo_clustered(TTrack const *Track) const
 {
-	return std::any_of(m_track_gizmo_drag.switches.begin(), m_track_gizmo_drag.switches.end(), [&](auto const &Link) { return std::any_of(Link.cluster.begin(), Link.cluster.end(), [&](auto const &Member) { return Member.first == Track; }); });
+	return std::ranges::any_of(m_track_gizmo_drag.switches, [&](auto const &Link) { return std::ranges::any_of(Link.cluster, [&](auto const &Member) { return Member.first == Track; }); });
 }
 
 void editor_mode::track_gizmo_stretch(TTrack &Track, double const Length)
@@ -232,7 +232,7 @@ void editor_mode::track_gizmo_control(TTrack &Track, glm::dvec3 Control)
 	m_track_dirty = true;
 }
 
-void editor_mode::track_gizmo_point(TTrack &Track, glm::dvec3 const &Position)
+void editor_mode::track_gizmo_point(TTrack &Track, glm::dvec3 const &Position) const
 {
 	editor_track::move_point(Track, m_track_point, Position);
 	track_gizmo_conform(Track);
@@ -242,7 +242,7 @@ void editor_mode::track_gizmo_point(TTrack &Track, glm::dvec3 const &Position)
 			editor_track::move_point(*track, point, moved);
 }
 
-void editor_mode::track_gizmo_carry(track_gizmo_drag::switch_joint &Link, glm::dvec3 const &Point, glm::dvec3 const &From, glm::dvec3 const &To, double const Grade)
+void editor_mode::track_gizmo_carry(track_gizmo_drag::switch_joint &Link, glm::dvec3 const &Point, glm::dvec3 const &From, glm::dvec3 const &To, double const Grade) const
 {
 	auto const c{glm::dot(From, To)};
 	auto const s{From.x * To.z - From.z * To.x};
@@ -270,7 +270,7 @@ void editor_mode::track_gizmo_carry(track_gizmo_drag::switch_joint &Link, glm::d
 	}
 }
 
-void editor_mode::track_gizmo_roll_switch(track_gizmo_drag::switch_joint const &Link, double const Roll)
+void editor_mode::track_gizmo_roll_switch(track_gizmo_drag::switch_joint const &Link, double const Roll) const
 {
 	auto &main{Link.track->m_paths[0]};
 	bool const start{Link.theirs.kind == editor_track::point_kind::start};
@@ -297,8 +297,7 @@ void editor_mode::track_gizmo_switches(TTrack &Track)
 		auto const from{level(link.tangent)};
 		auto const to{level(tangent)};
 		auto const grade{geometry::grade_of(tangent) - geometry::grade_of(link.tangent)};
-		bool const changed{glm::distance(point, link.point) > 1e-9 || glm::distance(from, to) > 1e-12 || std::abs(grade) > 1e-12 || std::abs(roll - link.roll) > 1e-6};
-		if (false == changed && false == link.moved)
+		if (bool const changed{glm::distance(point, link.point) > 1e-9 || glm::distance(from, to) > 1e-12 || std::abs(grade) > 1e-12 || std::abs(roll - link.roll) > 1e-6}; false == changed && false == link.moved)
 			continue;
 		link.moved = true;
 		track_gizmo_carry(link, point, from, to, grade);
@@ -376,7 +375,7 @@ editor_mode::track_gizmo_drag::switch_joint editor_mode::track_gizmo_link(TTrack
 	std::vector<TTrack *> members{Connection.first};
 	for (std::size_t k = 0; k < members.size(); ++k)
 		for (auto *next : editor_track::neighbours(*members[k]))
-			if (Movable(next) && std::find(members.begin(), members.end(), next) == members.end())
+			if (Movable(next) && std::ranges::find(members, next) == members.end())
 				members.push_back(next);
 	for (auto *member : members)
 	{
@@ -410,7 +409,7 @@ void editor_mode::track_gizmo_take_double(TTrack &Track)
 	auto const set{double_of(Track)};
 	if (false == set.has_value() || Track.eType != tt_Switch)
 		return;
-	auto *other{&Track == set->first ? set->second : set->first};
+	auto const *other{&Track == set->first ? set->second : set->first};
 	if (false == editable(*set->link) || false == editable(*other) || track_gizmo_clustered(set->link))
 		return;
 	editor_track::point_ref const own{0, &Track == set->first ? editor_track::point_kind::end : editor_track::point_kind::start};
@@ -608,8 +607,7 @@ void editor_mode::track_gizmo_turn_cant(TTrack &Track, double const Angle)
 
 void editor_mode::track_gizmo_turn(TTrack &Track, int const Axis, double const Angle)
 {
-	auto const &drag{m_track_gizmo_drag};
-	if (drag.control && drag.fixed != glm::dvec3{})
+	if (auto const &drag{m_track_gizmo_drag}; drag.control && drag.fixed != glm::dvec3{})
 		return;
 	if (Axis == 1)
 		track_gizmo_turn_direction(Track, Angle);
@@ -662,7 +660,7 @@ void editor_mode::track_gizmo_rotated(TTrack &Track)
 	std::array<double, 3> const angles{std::atan2(turn[1][2], turn[1][1]), std::atan2(turn[2][0], turn[0][0]), std::atan2(turn[0][1], turn[0][0])};
 	if (drag.ring < 0)
 	{
-		auto const largest{std::max_element(angles.begin(), angles.end(), [](double const A, double const B) { return std::abs(A) < std::abs(B); })};
+		auto const largest{std::ranges::max_element(angles, [](double const A, double const B) { return std::abs(A) < std::abs(B); })};
 		if (std::abs(*largest) > 1e-5)
 			drag.ring = static_cast<int>(largest - angles.begin());
 	}

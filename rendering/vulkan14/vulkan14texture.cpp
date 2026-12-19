@@ -1058,8 +1058,7 @@ void vulkan14_texture::make_job()
 
 void vulkan14_texture::publish(bool const Force)
 {
-	int expected{job_done};
-	if (false == m_job.compare_exchange_strong(expected, job_making))
+	if (int expected{job_done}; false == m_job.compare_exchange_strong(expected, job_making))
 	{
 		return;
 	}
@@ -1327,7 +1326,7 @@ void vulkan14_texture::update_from_memory(size_t width, size_t height, const uin
 		{
 			std::scoped_lock listlock(m_resources.pending->mutex);
 			auto &list{m_resources.pending->textures};
-			if (std::find(list.begin(), list.end(), this) == list.end())
+			if (std::ranges::find(list, this) == list.end())
 			{
 				list.push_back(this);
 			}

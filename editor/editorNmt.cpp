@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/translation.h"
 #include "utilities/utilities.h"
 
+#include <format>
 #include <algorithm>
 #include <cctype>
 #include <chrono>
@@ -96,7 +97,7 @@ bool write_file(fs::path const &Path, std::vector<std::uint8_t> const &Data)
 }
 
 // the name of the model among the names the capabilities of the service list: the first which says it's a terrain model
-std::string coverage_of(std::string const &Capabilities)
+std::string coverage_of(std::string_view const Capabilities)
 {
 	std::vector<std::string> names;
 	for (std::size_t at{0}; (at = Capabilities.find("name>", at)) != std::string::npos;)
@@ -110,7 +111,7 @@ std::string coverage_of(std::string const &Capabilities)
 	for (auto const &name : names)
 	{
 		std::string lower{name};
-		std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char const Letter) { return static_cast<char>(std::tolower(Letter)); });
+		std::ranges::transform(lower, lower.begin(), [](unsigned char const Letter) { return static_cast<char>(std::tolower(Letter)); });
 		if (lower.find("dtm") != std::string::npos || lower.find("nmt") != std::string::npos || lower.find("terrain") != std::string::npos)
 			return name;
 	}
@@ -145,7 +146,8 @@ void regrid(int const From, int const To, double const East, double const North,
 		OutNorth = North;
 		return;
 	}
-	double latitude, longitude;
+	double latitude;
+	double longitude;
 	editor_kruger::to_geographic(system_of(From), East, North, latitude, longitude);
 	editor_kruger::to_grid(system_of(To), latitude, longitude, OutEast, OutNorth);
 }
@@ -164,13 +166,13 @@ std::string to_utf8(fs::path const &Path)
 
 std::string lowercase(std::string Text)
 {
-	std::transform(Text.begin(), Text.end(), Text.begin(), [](unsigned char const Letter) { return static_cast<char>(std::tolower(Letter)); });
+	std::ranges::transform(Text, Text.begin(), [](unsigned char const Letter) { return static_cast<char>(std::tolower(Letter)); });
 	return Text;
 }
 
 // the header of an ESRI ASCII grid: the keys and the values, up to the first number of the grid. false if it isn't one.
 // Body: where the numbers begin
-bool read_asc_header(std::string const &Text, std::map<std::string, double> &Header, std::size_t &Body)
+bool read_asc_header(std::string const &Text, std::map<std::string, double, std::less<>> &Header, std::size_t &Body)
 {
 	std::size_t at{0};
 	while (at < Text.size())
@@ -189,8 +191,7 @@ bool read_asc_header(std::string const &Text, std::map<std::string, double> &Hea
 		auto const valueend{Text.find_first_of(" \t\r\n", at)};
 		auto const value{Text.substr(at, valueend == std::string::npos ? std::string::npos : valueend - at)};
 		double number{0.0};
-		auto const parsed{std::from_chars(value.data(), value.data() + value.size(), number)};
-		if (parsed.ec != std::errc{})
+		if (auto const parsed{std::from_chars(value.data(), value.data() + value.size(), number)}; parsed.ec != std::errc{})
 			return false;
 		Header[key] = number;
 		at = valueend == std::string::npos ? Text.size() : valueend;
@@ -211,8 +212,7 @@ std::shared_ptr<Square const> fill_foreign(std::shared_ptr<Square const> Square_
 	// along the German and Czech border the service gives exactly 0 outside the country instead of no data: such pixels are
 	// filled too (a real height of exactly 0.0 is as good as never met on land; on water at sea level it stays, see below)
 	auto const usable = [&](float const Value) { return valid(Value) && Value != 0.f; };
-	bool const holes{Square_->failed || false == std::all_of(Square_->heights.begin(), Square_->heights.end(), usable)};
-	if (false == holes || false == editor_http::available() || false == editor_foreign::reaches(editor_foreign::kind::terrain, area))
+	if (bool const holes{Square_->failed || false == std::ranges::all_of(Square_->heights, usable)}; false == holes || false == editor_http::available() || false == editor_foreign::reaches(editor_foreign::kind::terrain, area))
 		return Square_;
 	// a square the service failed on inside the rectangle of Poland is to be asked for again, not made of the coarser ones
 	// (outside the country the service gives it with no data, which is filled)
@@ -223,7 +223,8 @@ std::shared_ptr<Square const> fill_foreign(std::shared_ptr<Square const> Square_
 	{
 		// nothing from the service: the square as it would have come
 		filled->failed = false;
-		filled->width = filled->height = Pixels;
+		filled->height = Pixels;
+		filled->width = filled->height;
 		filled->pixel = 1.0;
 		filled->east = East;
 		filled->north = North;
@@ -245,7 +246,7 @@ std::shared_ptr<Square const> fill_foreign(std::shared_ptr<Square const> Square_
 	for (std::size_t i = 0; i < filled->heights.size(); ++i)
 		if (zero[i])
 			filled->heights[i] = valid(filled->heights[i]) ? std::max(filled->heights[i], 0.f) : 0.f;
-	if (std::none_of(filled->heights.begin(), filled->heights.end(), valid))
+	if (std::ranges::none_of(filled->heights, valid))
 	{
 		if (false == error.empty())
 			Error = error;
@@ -264,7 +265,7 @@ editor_nmt::editor_nmt() = default;
 editor_nmt::~editor_nmt()
 {
 	{
-		std::lock_guard<std::mutex> lock{m_mutex};
+		std::scoped_lock lock{m_mutex};
 		m_stop = true;
 		m_queue.clear();
 	}
@@ -281,7 +282,7 @@ bool editor_nmt::can_download()
 
 void editor_nmt::place(double const North, double const East)
 {
-	std::lock_guard<std::mutex> lock{m_mutex};
+	std::scoped_lock lock{m_mutex};
 	m_north = North;
 	m_east = East;
 	// which system a sheet is in is told by where it lands against the scenery
@@ -297,7 +298,7 @@ void editor_nmt::place(double const North, double const East)
 void editor_nmt::local(std::string const &Folder, double const Correction)
 {
 	{
-		std::lock_guard<std::mutex> lock{m_mutex};
+		std::scoped_lock lock{m_mutex};
 		if (Folder == m_folder && Correction == m_correction)
 			return;
 		m_folder = Folder;
@@ -310,13 +311,13 @@ void editor_nmt::local(std::string const &Folder, double const Correction)
 		m_queued.clear();
 		m_squares.clear();
 	}
-	std::lock_guard<std::mutex> lock{m_sheetmutex};
+	std::scoped_lock lock{m_sheetmutex};
 	m_sheetheights.clear();
 }
 
 std::string editor_nmt::local_status() const
 {
-	std::lock_guard<std::mutex> lock{m_mutex};
+	std::scoped_lock lock{m_mutex};
 	return m_localstatus;
 }
 
@@ -341,7 +342,7 @@ void editor_nmt::index_sheets()
 			files.push_back(to_utf8(it->path()));
 	}
 	// where sheets overlap the one first by name is taken
-	std::sort(files.begin(), files.end());
+	std::ranges::sort(files);
 	bool const placed{m_north != 0.0 || m_east != 0.0};
 	int counts[9]{};
 	std::size_t skipped{0};
@@ -351,7 +352,7 @@ void editor_nmt::index_sheets()
 		std::string text(4096, '\0');
 		input.read(text.data(), static_cast<std::streamsize>(text.size()));
 		text.resize(static_cast<std::size_t>(input.gcount()));
-		std::map<std::string, double> header;
+		std::map<std::string, double, std::less<>> header;
 		std::size_t body;
 		if (false == read_asc_header(text, header, body))
 		{
@@ -380,7 +381,8 @@ void editor_nmt::index_sheets()
 		{
 			int zone;
 			bool swapped;
-			double east, north; // the middle in PUWG 1992
+			double east;
+			double north; // the middle in PUWG 1992
 		};
 		std::vector<guess> guesses;
 		for (int swapped = 0; swapped < 2; ++swapped)
@@ -394,9 +396,10 @@ void editor_nmt::index_sheets()
 				zone = millions;
 			if (zone < 0)
 				continue;
-			double middleeast, middlenorth;
+			double middleeast;
+			double middlenorth;
 			regrid(zone, 0, east + 0.5 * item.columns * item.cell, north + 0.5 * item.rows * item.cell, middleeast, middlenorth);
-			guesses.push_back({zone, swapped != 0, middleeast, middlenorth});
+			guesses.emplace_back(zone, swapped != 0, middleeast, middlenorth);
 		}
 		if (guesses.empty())
 		{
@@ -413,12 +416,15 @@ void editor_nmt::index_sheets()
 		item.east = best.swapped ? y : x;
 		item.south = best.swapped ? x : y;
 		// the extent in PUWG 1992 from its corners and the middles of its edges; a zone of 2000 turns the grid a little
-		item.low_east = item.low_north = std::numeric_limits<double>::max();
-		item.high_east = item.high_north = std::numeric_limits<double>::lowest();
+		item.low_north = std::numeric_limits<double>::max();
+		item.low_east = item.low_north;
+		item.high_north = std::numeric_limits<double>::lowest();
+		item.high_east = item.high_north;
 		for (int i = 0; i <= 2; ++i)
 			for (int j = 0; j <= 2; ++j)
 			{
-				double e, n;
+				double e;
+				double n;
 				regrid(item.zone, 0, item.east + 0.5 * i * item.columns * item.cell, item.south + 0.5 * j * item.rows * item.cell, e, n);
 				item.low_east = std::min(item.low_east, e);
 				item.high_east = std::max(item.high_east, e);
@@ -442,7 +448,7 @@ void editor_nmt::index_sheets()
 
 std::shared_ptr<std::vector<float> const> editor_nmt::sheet_heights(sheet const &Sheet)
 {
-	std::lock_guard<std::mutex> lock{m_sheetmutex};
+	std::scoped_lock lock{m_sheetmutex};
 	for (auto it{m_sheetheights.begin()}; it != m_sheetheights.end(); ++it)
 		if (it->first == Sheet.file)
 		{
@@ -455,7 +461,7 @@ std::shared_ptr<std::vector<float> const> editor_nmt::sheet_heights(sheet const 
 	if (false == input.is_open())
 		return nullptr;
 	std::string text{std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
-	std::map<std::string, double> header;
+	std::map<std::string, double, std::less<>> header;
 	std::size_t at;
 	if (false == read_asc_header(text, header, at))
 		return nullptr;
@@ -487,10 +493,12 @@ std::shared_ptr<editor_nmt::square> editor_nmt::fetch_local(key const &Key, bool
 	std::vector<sheet> sheets;
 	double correction;
 	{
-		std::lock_guard<std::mutex> lock{m_mutex};
+		std::scoped_lock lock{m_mutex};
 		correction = m_correction;
-		auto const low_east{Key.first * square_size - border}, low_north{Key.second * square_size - border};
-		auto const high_east{low_east + square_size + 2 * border}, high_north{low_north + square_size + 2 * border};
+		auto const low_east{Key.first * square_size - border};
+		auto const low_north{Key.second * square_size - border};
+		auto const high_east{low_east + square_size + 2 * border};
+		auto const high_north{low_north + square_size + 2 * border};
 		for (auto const &item : m_sheets)
 			if (item.high_east > low_east && item.low_east < high_east && item.high_north > low_north && item.low_north < high_north)
 				sheets.push_back(item);
@@ -500,7 +508,8 @@ std::shared_ptr<editor_nmt::square> editor_nmt::fetch_local(key const &Key, bool
 		return nullptr;
 	auto result{std::make_shared<square>()};
 	auto const pixels{static_cast<int>(square_size) + 2 * border};
-	result->width = result->height = pixels;
+	result->height = pixels;
+	result->width = result->height;
 	result->pixel = 1.0;
 	result->east = Key.first * square_size - border;
 	result->north = Key.second * square_size - border + pixels;
@@ -529,11 +538,15 @@ std::shared_ptr<editor_nmt::square> editor_nmt::fetch_local(key const &Key, bool
 				if (filled[index])
 					continue;
 				// the middle of the pixel on the net
-				auto const u{(column + 0.5) / knots}, v{(row + 0.5) / knots};
-				auto const i{std::min(static_cast<int>(u), net - 2)}, j{std::min(static_cast<int>(v), net - 2)};
+				auto const u{(column + 0.5) / knots};
+				auto const v{(row + 0.5) / knots};
+				auto const i{std::min(static_cast<int>(u), net - 2)};
+				auto const j{std::min(static_cast<int>(v), net - 2)};
 				// the knots lie every 50 px but the last one at the edge
-				auto const spanu{std::min((i + 1) * knots, pixels) - i * knots}, spanv{std::min((j + 1) * knots, pixels) - j * knots};
-				auto const fu{(column + 0.5 - i * knots) / spanu}, fv{(row + 0.5 - j * knots) / spanv};
+				auto const spanu{std::min((i + 1) * knots, pixels) - i * knots};
+				auto const spanv{std::min((j + 1) * knots, pixels) - j * knots};
+				auto const fu{(column + 0.5 - i * knots) / spanu};
+				auto const fv{(row + 0.5 - j * knots) / spanv};
 				auto const p{(places[j * net + i] * (1.0 - fu) + places[j * net + i + 1] * fu) * (1.0 - fv) + (places[(j + 1) * net + i] * (1.0 - fu) + places[(j + 1) * net + i + 1] * fu) * fv};
 				auto const c{(p.x - item.east) / item.cell - 0.5};
 				auto const r{(top - p.y) / item.cell - 0.5};
@@ -541,8 +554,9 @@ std::shared_ptr<editor_nmt::square> editor_nmt::fetch_local(key const &Key, bool
 					continue;
 				auto const c0{std::clamp(static_cast<int>(std::floor(c)), 0, item.columns - 2)};
 				auto const r0{std::clamp(static_cast<int>(std::floor(r)), 0, item.rows - 2)};
-				auto const fc{std::clamp(c - c0, 0.0, 1.0)}, fr{std::clamp(r - r0, 0.0, 1.0)};
-				float const corners[4]{at(c0, r0), at(c0 + 1, r0), at(c0, r0 + 1), at(c0 + 1, r0 + 1)};
+				auto const fc{std::clamp(c - c0, 0.0, 1.0)};
+				auto const fr{std::clamp(r - r0, 0.0, 1.0)};
+				std::array<float, 4> const corners{at(c0, r0), at(c0 + 1, r0), at(c0, r0 + 1), at(c0 + 1, r0 + 1)};
 				float value;
 				if (std::all_of(std::begin(corners), std::end(corners), [](float const Value) { return Value > no_data; }))
 					value = static_cast<float>((corners[0] * (1.0 - fc) + corners[1] * fc) * (1.0 - fr) + (corners[2] * (1.0 - fc) + corners[3] * fc) * fr);
@@ -559,13 +573,13 @@ std::shared_ptr<editor_nmt::square> editor_nmt::fetch_local(key const &Key, bool
 	}
 	if (false == any)
 		return nullptr;
-	Missing = std::find(filled.begin(), filled.end(), 0) != filled.end();
+	Missing = std::ranges::find(filled, 0) != filled.end();
 	return result;
 }
 
 bool editor_nmt::placed() const
 {
-	std::lock_guard<std::mutex> lock{m_mutex};
+	std::scoped_lock lock{m_mutex};
 	return m_north != 0.0 || m_east != 0.0;
 }
 
@@ -577,9 +591,10 @@ editor_nmt::key editor_nmt::key_of(double const East, double const North) const
 bool editor_nmt::height(double const X, double const Z, double &Height) const
 {
 	std::shared_ptr<square const> found;
-	double east, north;
+	double east;
+	double north;
 	{
-		std::lock_guard<std::mutex> lock{m_mutex};
+		std::scoped_lock lock{m_mutex};
 		east = m_east - X;
 		north = m_north + Z;
 		auto const it{m_squares.find(key_of(east, north))};
@@ -598,8 +613,8 @@ bool editor_nmt::height(double const X, double const Z, double &Height) const
 	auto const fc{std::clamp(column - c0, 0.0, 1.0)};
 	auto const fr{std::clamp(row - r0, 0.0, 1.0)};
 	auto const at = [&](int const C, int const R) { return grid.heights[static_cast<std::size_t>(R) * grid.width + C]; };
-	float const corners[4]{at(c0, r0), at(c0 + 1, r0), at(c0, r0 + 1), at(c0 + 1, r0 + 1)};
-	if (std::all_of(std::begin(corners), std::end(corners), [](float const Value) { return std::isfinite(Value) && Value > no_data; }))
+	std::array<float, 4> const corners{at(c0, r0), at(c0 + 1, r0), at(c0, r0 + 1), at(c0 + 1, r0 + 1)};
+	if (std::ranges::all_of(corners, [](float const Value) { return std::isfinite(Value) && Value > no_data; }))
 	{
 		Height = (corners[0] * (1.0 - fc) + corners[1] * fc) * (1.0 - fr) + (corners[2] * (1.0 - fc) + corners[3] * fc) * fr;
 		return true;
@@ -617,7 +632,7 @@ bool editor_nmt::request(glm::dvec2 const &Min, glm::dvec2 const &Max)
 	std::vector<key> wanted;
 	bool all{true};
 	{
-		std::lock_guard<std::mutex> lock{m_mutex};
+		std::scoped_lock lock{m_mutex};
 		auto const low{key_of(m_east - Max.x, m_north + Min.y)};
 		auto const high{key_of(m_east - Min.x, m_north + Max.y)};
 		auto const middle{key_of(m_east - 0.5 * (Min.x + Max.x), m_north + 0.5 * (Min.y + Max.y))};
@@ -636,7 +651,7 @@ bool editor_nmt::request(glm::dvec2 const &Min, glm::dvec2 const &Max)
 				if (false == m_queued.contains(square))
 					wanted.push_back(square);
 			}
-		std::sort(wanted.begin(), wanted.end(), [&](key const &Left, key const &Right) {
+		std::ranges::sort(wanted, [&](key const &Left, key const &Right) {
 			auto const distance = [&](key const &Square) { return std::abs(Square.first - middle.first) + std::abs(Square.second - middle.second); };
 			return distance(Left) < distance(Right);
 		});
@@ -672,7 +687,7 @@ void editor_nmt::prefetch(std::vector<glm::dvec2> const &Polygon)
 		for (auto const &square : geometry::squares_in(Polygon, square_size))
 			keys.emplace_back(square);
 	{
-		std::lock_guard<std::mutex> lock{m_mutex};
+		std::scoped_lock lock{m_mutex};
 		m_prefetch = std::move(keys);
 		m_prefetch_next = 0;
 		m_prefetch_again.clear();
@@ -688,7 +703,7 @@ void editor_nmt::prefetch(std::vector<glm::dvec2> const &Polygon)
 void editor_nmt::prefetch_paused(bool const Paused)
 {
 	{
-		std::lock_guard<std::mutex> lock{m_mutex};
+		std::scoped_lock lock{m_mutex};
 		m_prefetch_paused = Paused;
 	}
 	m_wake.notify_all();
@@ -696,19 +711,19 @@ void editor_nmt::prefetch_paused(bool const Paused)
 
 editor_nmt::prefetch_state editor_nmt::prefetched() const
 {
-	std::lock_guard<std::mutex> lock{m_mutex};
+	std::scoped_lock lock{m_mutex};
 	return {static_cast<int>(m_prefetch_cached.size()), static_cast<int>(m_prefetch.size()), static_cast<int>(m_prefetch_failed.size())};
 }
 
 std::size_t editor_nmt::waiting() const
 {
-	std::lock_guard<std::mutex> lock{m_mutex};
+	std::scoped_lock lock{m_mutex};
 	return m_queued.size();
 }
 
 bool editor_nmt::retrying(glm::dvec2 const &Min, glm::dvec2 const &Max) const
 {
-	std::lock_guard<std::mutex> lock{m_mutex};
+	std::scoped_lock lock{m_mutex};
 	auto const low{key_of(m_east - Max.x, m_north + Min.y)};
 	auto const high{key_of(m_east - Min.x, m_north + Max.y)};
 	for (auto e = low.first; e <= high.first; ++e)
@@ -720,13 +735,13 @@ bool editor_nmt::retrying(glm::dvec2 const &Min, glm::dvec2 const &Max) const
 
 void editor_nmt::retry()
 {
-	std::lock_guard<std::mutex> lock{m_mutex};
+	std::scoped_lock lock{m_mutex};
 	std::erase_if(m_squares, [](auto const &Square) { return Square.second->failed && false == Square.second->outside; });
 }
 
 void editor_nmt::cancel()
 {
-	std::lock_guard<std::mutex> lock{m_mutex};
+	std::scoped_lock lock{m_mutex};
 	for (auto const &square : m_queue)
 		m_queued.erase(square);
 	m_queue.clear();
@@ -734,7 +749,7 @@ void editor_nmt::cancel()
 
 std::string editor_nmt::error(bool *Again) const
 {
-	std::lock_guard<std::mutex> lock{m_mutex};
+	std::scoped_lock lock{m_mutex};
 	std::string result;
 	bool outside{false};
 	if (Again != nullptr)
@@ -756,7 +771,7 @@ std::string editor_nmt::error(bool *Again) const
 
 void editor_nmt::clear()
 {
-	std::lock_guard<std::mutex> lock{m_mutex};
+	std::scoped_lock lock{m_mutex};
 	m_queue.clear();
 	m_queued.clear();
 	m_squares.clear();
@@ -770,7 +785,7 @@ void editor_nmt::work()
 		bool prefetching{false};
 		std::uint32_t generation{0};
 		{
-			std::unique_lock<std::mutex> lock{m_mutex};
+			std::unique_lock lock{m_mutex};
 			auto const prefetchable = [this]() { return false == m_prefetch_paused && (false == m_prefetch_again.empty() || m_prefetch_next < m_prefetch.size()); };
 			m_wake.wait(lock, [&]() { return m_stop || false == m_queue.empty() || prefetchable(); });
 			if (m_stop)
@@ -801,7 +816,7 @@ void editor_nmt::work()
 			std::string error;
 			bool yielded{false};
 			auto const ok{fs::exists(file_of(square), fault) || false == fetch(square, error, &yielded)->failed};
-			std::lock_guard<std::mutex> lock{m_mutex};
+			std::scoped_lock lock{m_mutex};
 			if (generation != m_prefetch_generation)
 				continue;
 			if (yielded)
@@ -815,12 +830,12 @@ void editor_nmt::work()
 		{
 			auto const pixels{static_cast<int>(square_size) + 2 * border};
 			fetched = fill_foreign(fetched, square.first * square_size - border, square.second * square_size - border + pixels, pixels, error, [this]() {
-				std::lock_guard<std::mutex> lock{m_mutex};
+				std::scoped_lock lock{m_mutex};
 				return m_stop;
 			});
 		}
 		{
-			std::lock_guard<std::mutex> lock{m_mutex};
+			std::scoped_lock lock{m_mutex};
 			if (false == m_queued.contains(square))
 				continue; // cleared meanwhile
 			m_queued.erase(square);
@@ -833,7 +848,7 @@ std::shared_ptr<editor_nmt::square const> editor_nmt::fetch(key const &Key, std:
 {
 	bool folder;
 	{
-		std::lock_guard<std::mutex> lock{m_mutex};
+		std::scoped_lock lock{m_mutex};
 		folder = false == m_sheets.empty();
 	}
 	if (false == folder)
@@ -896,12 +911,12 @@ std::shared_ptr<editor_nmt::square const> editor_nmt::fetch_service(key const &K
 	editor_http::client client;
 	// the download of the area gives way to the squares asked for: the terrain under the track laid isn't kept waiting for it
 	auto const yield = [this, Yielded]() {
-		std::lock_guard<std::mutex> lock{m_mutex};
+		std::scoped_lock lock{m_mutex};
 		return Yielded != nullptr && false == m_queue.empty();
 	};
 	auto const stop = [this, &yield]() {
 		{
-			std::lock_guard<std::mutex> lock{m_mutex};
+			std::scoped_lock lock{m_mutex};
 			if (m_stop)
 				return true;
 		}
@@ -909,7 +924,7 @@ std::shared_ptr<editor_nmt::square const> editor_nmt::fetch_service(key const &K
 	};
 	std::string coverage;
 	{
-		std::lock_guard<std::mutex> lock{m_mutex};
+		std::scoped_lock lock{m_mutex};
 		coverage = m_coverage;
 	}
 	if (coverage.empty())
@@ -919,7 +934,7 @@ std::shared_ptr<editor_nmt::square const> editor_nmt::fetch_service(key const &K
 		if (client.get(std::string{service} + "?SERVICE=WCS&VERSION=1.0.0&REQUEST=GetCapabilities", capabilities, unused, stop))
 		{
 			coverage = coverage_of(std::string(capabilities.begin(), capabilities.end()));
-			std::lock_guard<std::mutex> lock{m_mutex};
+			std::scoped_lock lock{m_mutex};
 			m_coverage = coverage;
 		}
 		else
@@ -932,8 +947,7 @@ std::shared_ptr<editor_nmt::square const> editor_nmt::fetch_service(key const &K
 	auto const pixels{static_cast<int>(square_size) + 2 * border};
 	auto const east{Key.first * square_size - border};
 	auto const north{Key.second * square_size - border};
-	char bbox[128];
-	std::snprintf(bbox, sizeof(bbox), "%.0f,%.0f,%.0f,%.0f", east, north, east + pixels, north + pixels);
+	auto const bbox{std::format("{:.0f},{:.0f},{:.0f},{:.0f}", east, north, east + pixels, north + pixels)};
 	auto const url{std::string{service} + "?SERVICE=WCS&VERSION=1.0.0&REQUEST=GetCoverage&COVERAGE=" + coverage + "&CRS=EPSG:2180&RESPONSE_CRS=EPSG:2180&BBOX=" + bbox +
 	               "&WIDTH=" + std::to_string(pixels) + "&HEIGHT=" + std::to_string(pixels) + "&FORMAT=GEOTIFF"};
 	for (int attempt = 0; attempt < 3; ++attempt)

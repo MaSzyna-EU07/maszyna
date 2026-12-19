@@ -448,7 +448,7 @@ struct event_placer {
 		auto const before{table.bindings.size()};
 		bind_regions(table, First, Second);
 		if (table.bindings.size() != before)
-			result.bindings.push_back({Event, Children, First, Second});
+			result.bindings.emplace_back( Event, Children, First, Second );
 	}
 
 	// an event of the whole package goes into the first region of what it refers to, binding the others
@@ -1787,7 +1787,7 @@ void remove_unlisted_segments(std::string const &Sceneryfolder, std::uint64_t co
 		if (name.size() != 16 + std::string_view{".tape.eu07"}.size() || !name.ends_with(".tape.eu07"))
 			continue;
 		std::uint64_t hash{0};
-		if (auto const [end, failure]{std::from_chars(name.data(), name.data() + 16, hash, 16)}; failure != std::errc{} || end != name.data() + 16 || listed.contains(hash))
+		if (auto const [parsedend, failure]{std::from_chars(name.data(), name.data() + 16, hash, 16)}; failure != std::errc{} || parsedend != name.data() + 16 || listed.contains(hash))
 			continue;
 		std::error_code ignored;
 		std::filesystem::remove(entry->path(), ignored);
