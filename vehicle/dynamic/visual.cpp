@@ -804,7 +804,7 @@ double railLengthUnder( TTrack *track, double const previous ) {
 } // namespace
 
 bool
-TDynamicObject::passedSwitchFeature( axle_sounds &axle, TTrackFollower const &follower, double const offset ) {
+TDynamicObject::passedSwitchFeature( axle_sounds &axle, TTrackFollower const &follower, double const offset, double const step ) {
 
     auto *track { follower.GetTrack() };
     AxlePlace const last { axle.under, axle.path, axle.along };
@@ -818,14 +818,14 @@ TDynamicObject::passedSwitchFeature( axle_sounds &axle, TTrackFollower const &fo
         return false;
     }
     // the tracks run over on the step, along the paths the axle runs whichever way their switches are set
-    return ranOverJointOrGap( rail_clatter::Route( TrackLayout {}, last, place ) );
+    return ranOverJointOrGap( rail_clatter::Route( TrackLayout {}, last, place, step ) );
 }
 
 bool
 TDynamicObject::axlePassedRails( axle_sounds &axle, TTrackFollower const &follower, double const offset, double const move, int const direction ) {
 
     auto *lastUnder { axle.under };
-    auto const atSwitch { passedSwitchFeature( axle, follower, offset ) };
+    auto const atSwitch { passedSwitchFeature( axle, follower, offset, std::abs( move ) ) };
     if( axle.under == nullptr ) {
         return false;
     }
@@ -865,7 +865,7 @@ TDynamicObject::axle_passed_joint( axle_sounds &Axle, double const Move, int con
         Axle.distance = railphase;
         Axle.atjoints = true;
         // the switches past the ends of such a track have joints of their own
-        auto const atswitch { Global.switchClatter && passedSwitchFeature( Axle, follower, offset ) };
+        auto const atswitch { Global.switchClatter && passedSwitchFeature( Axle, follower, offset, std::abs( Move ) ) };
         return passed || atswitch;
     }
     Axle.atjoints = false;

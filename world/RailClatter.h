@@ -272,6 +272,7 @@ public:
         ++count;
     }
     void RemoveLast() {
+        assert( count > 0 );
         --count;
     }
     void Clear() {
@@ -290,9 +291,11 @@ private:
 };
 
 // adds to Route the stretches from the Track, which the axle ran onto from the track From, to the place Next, through Left tracks between
-// at most; on a switch along whichever path is joined to From, however it is set. Whether Next was reached so
+// at most, which together are no longer than Reach; on a switch along whichever path is joined to From, however it is set, the path set
+// first. Whether Next was reached so
 template <typename Member, typename Layout>
-bool RouteOn( Layout const &layout, Stretches<Member> &route, Member const from, Member const track, Place<Member> const &next, int const left ) {
+bool RouteOn( Layout const &layout, Stretches<Member> &route, Member const from, Member const track, Place<Member> const &next, int const left,
+    double const reach ) {
 
     if( track == Member {} ) {
         return false;
@@ -308,13 +311,17 @@ bool RouteOn( Layout const &layout, Stretches<Member> &route, Member const from,
     if( left == 0 ) {
         return false;
     }
-    for( auto path { 0 }; path < layout.paths( track ); ++path ) {
+    auto const set { layout.setPath( track ) };
+    for( auto const path : { set, 1 - set } ) {
+        if( path < 0 || path >= layout.paths( track ) || layout.length( track, path ) > reach ) {
+            continue;
+        }
         auto const in { JoinedEnd( layout, track, path, from ) };
         if( in < 0 ) {
             continue;
         }
         route.Add( { track, path, EndAlong( layout, track, path, in ), EndAlong( layout, track, path, 1 - in ) } );
-        if( RouteOn( layout, route, track, layout.neighbour( track, path, 1 - in ), next, left - 1 ) ) {
+        if( RouteOn( layout, route, track, layout.neighbour( track, path, 1 - in ), next, left - 1, reach - layout.length( track, path ) ) ) {
             return true;
         }
         route.RemoveLast();
@@ -323,10 +330,10 @@ bool RouteOn( Layout const &layout, Stretches<Member> &route, Member const from,
 }
 
 // the stretches an axle ran over going from the place Last to the place Next, in order: on one track, on two joined to each other, or on
-// those of a few tracks between, as where the axle ran over tracks shorter than its step. None where they aren't joined so: the vehicle
-// was moved
+// those of a few tracks between, as where the axle ran over tracks shorter than its Step. None where they aren't joined so, or where the
+// tracks between are longer than the step: the vehicle was moved
 template <typename Member, typename Layout>
-Stretches<Member> Route( Layout const &layout, Place<Member> const &last, Place<Member> const &next ) {
+Stretches<Member> Route( Layout const &layout, Place<Member> const &last, Place<Member> const &next, double const step ) {
 
     if( last.track == next.track ) {
         return { { next.track, next.path, last.along, next.along } };
@@ -337,7 +344,7 @@ Stretches<Member> Route( Layout const &layout, Place<Member> const &last, Place<
         for( auto const end : { 0, 1 } ) {
             route.Clear();
             route.Add( { last.track, last.path, last.along, EndAlong( layout, last.track, last.path, end ) } );
-            if( RouteOn( layout, route, last.track, layout.neighbour( last.track, last.path, end ), next, between ) ) {
+            if( RouteOn( layout, route, last.track, layout.neighbour( last.track, last.path, end ), next, between, step ) ) {
                 return route;
             }
         }

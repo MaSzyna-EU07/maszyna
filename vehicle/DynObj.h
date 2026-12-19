@@ -483,7 +483,7 @@ private:
     // meets other tracks and on the gaps of their frogs and crossings
     static bool axlePassedRails( axle_sounds &axle, TTrackFollower const &follower, double const offset, double const move, int const direction );
     // whether the axle, Offset ahead of the Follower, has just run over a joint at an end of a switch or a double slip, or over a gap in it
-    static bool passedSwitchFeature( axle_sounds &axle, TTrackFollower const &follower, double const offset );
+    static bool passedSwitchFeature( axle_sounds &axle, TTrackFollower const &follower, double const offset, double const step );
 
     struct powertrain_sounds {
         sound_source inverter { sound_placement::engine };

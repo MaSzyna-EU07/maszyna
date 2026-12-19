@@ -236,7 +236,7 @@ TEST_CASE("wheel clatter: a wheel set trailing onto a switch set the other way r
 	CHECK( place.path == 1 );
 	CHECK( place.along == doctest::Approx( 30.5 ) );
 	// the joint at the end of the diverging path, and the stretch of it run over
-	auto const route { rail_clatter::Route( layout, RailsPlace { branch, 0, 0.3 }, place ) };
+	auto const route { rail_clatter::Route( layout, RailsPlace { branch, 0, 0.3 }, place, 0.8 ) };
 	REQUIRE( route.size() == 2 );
 	CHECK( route[ 0 ].to == doctest::Approx( 0.0 ) );
 	CHECK( route[ 1 ].path == 1 );
@@ -266,7 +266,7 @@ TEST_CASE("wheel clatter: a track shorter than the step of an axle is run over, 
 {
 	using enum Rails;
 	RailsLayout const layout;
-	auto const route { rail_clatter::Route( layout, RailsPlace { before, 0, 99.8 }, RailsPlace { after, 0, 0.4 } ) };
+	auto const route { rail_clatter::Route( layout, RailsPlace { before, 0, 99.8 }, RailsPlace { after, 0, 0.4 }, 1.1 ) };
 	REQUIRE( route.size() == 3 );
 	CHECK( route[ 0 ].from == doctest::Approx( 99.8 ) );
 	CHECK( route[ 0 ].to == doctest::Approx( 100.0 ) );
@@ -276,15 +276,15 @@ TEST_CASE("wheel clatter: a track shorter than the step of an axle is run over, 
 	CHECK( route[ 2 ].from == doctest::Approx( 0.0 ) );
 	CHECK( route[ 2 ].to == doctest::Approx( 0.4 ) );
 	// through a switch between, on the path joined to both, though it is set the other way
-	auto const across { rail_clatter::Route( layout, RailsPlace { approach, 0, 49.9 }, RailsPlace { branch, 0, 0.2 } ) };
+	auto const across { rail_clatter::Route( layout, RailsPlace { approach, 0, 49.9 }, RailsPlace { branch, 0, 0.2 }, 31.3 ) };
 	REQUIRE( across.size() == 3 );
 	CHECK( across[ 1 ].track == points );
 	CHECK( across[ 1 ].path == 1 );
 	CHECK( across[ 1 ].to == doctest::Approx( 31.0 ) );
 	// the same track: the stretch along it
-	CHECK( rail_clatter::Route( layout, RailsPlace { main, 0, 3.0 }, RailsPlace { main, 0, 3.5 } ).size() == 1 );
-	// tracks not joined, nor through one track
-	CHECK( rail_clatter::Route( layout, RailsPlace { main, 0, 3.0 }, RailsPlace { after, 0, 3.0 } ).empty() );
+	CHECK( rail_clatter::Route( layout, RailsPlace { main, 0, 3.0 }, RailsPlace { main, 0, 3.5 }, 0.5 ).size() == 1 );
+	// tracks not joined, nor through tracks between
+	CHECK( rail_clatter::Route( layout, RailsPlace { main, 0, 3.0 }, RailsPlace { after, 0, 3.0 }, 1000.0 ).empty() );
 	// past an end with nothing joined
 	CHECK( rail_clatter::PlaceAt( layout, main, 0, 100.5, RailsPlace {} ).track == none );
 }
@@ -339,7 +339,7 @@ TEST_CASE("wheel clatter: a step over several short tracks runs over each of the
 {
 	ChainLayout const layout;
 	// over the three 0.48 m tracks 2, 3 and 4 in one step
-	auto const route { rail_clatter::Route( layout, ChainPlace { 1, 0, 99.9 }, ChainPlace { 5, 0, 0.1 } ) };
+	auto const route { rail_clatter::Route( layout, ChainPlace { 1, 0, 99.9 }, ChainPlace { 5, 0, 0.1 }, 1.64 ) };
 	REQUIRE( route.size() == 5 );
 	CHECK( route[ 0 ].from == doctest::Approx( 99.9 ) );
 	CHECK( route[ 0 ].to == doctest::Approx( 100.0 ) );
@@ -349,13 +349,13 @@ TEST_CASE("wheel clatter: a step over several short tracks runs over each of the
 	CHECK( route[ 4 ].track == 5 );
 	CHECK( route[ 4 ].to == doctest::Approx( 0.1 ) );
 	// and backwards
-	auto const back { rail_clatter::Route( layout, ChainPlace { 5, 0, 0.1 }, ChainPlace { 1, 0, 99.9 } ) };
+	auto const back { rail_clatter::Route( layout, ChainPlace { 5, 0, 0.1 }, ChainPlace { 1, 0, 99.9 }, 1.64 ) };
 	REQUIRE( back.size() == 5 );
 	CHECK( back[ 1 ].track == 4 );
 	CHECK( back[ 1 ].from == doctest::Approx( 0.48 ) );
 	CHECK( back[ 1 ].to == doctest::Approx( 0.0 ) );
 	// more tracks between than a step can run over: nothing
-	CHECK( rail_clatter::Route( layout, ChainPlace { 1, 0, 99.9 }, ChainPlace { 6, 0, 0.1 } ).empty() );
+	CHECK( rail_clatter::Route( layout, ChainPlace { 1, 0, 99.9 }, ChainPlace { 6, 0, 0.1 }, 2.12 ).empty() );
 }
 
 TEST_CASE("wheel clatter: a step onto the track joined next takes that join, not a way round through other short tracks")
@@ -371,8 +371,41 @@ TEST_CASE("wheel clatter: a step onto the track joined next takes that join, not
 		}
 	};
 	RingLayout const layout;
-	auto const route { rail_clatter::Route( layout, ChainPlace { 1, 0, 0.4 }, ChainPlace { 2, 0, 0.1 } ) };
+	// a step long enough for the way round too
+	auto const route { rail_clatter::Route( layout, ChainPlace { 1, 0, 0.4 }, ChainPlace { 2, 0, 0.1 }, 1.0 ) };
 	REQUIRE( route.size() == 2 );
 	CHECK( route[ 0 ].to == doctest::Approx( 0.48 ) );
 	CHECK( route[ 1 ].track == 2 );
+}
+
+TEST_CASE("wheel clatter: a vehicle moved farther than its step past tracks between runs over nothing")
+{
+	using enum Rails;
+	RailsLayout const layout;
+	// the 0.5 m track between is longer than the step
+	CHECK( rail_clatter::Route( layout, RailsPlace { before, 0, 99.8 }, RailsPlace { after, 0, 0.4 }, 0.3 ).empty() );
+	// through the 31 m path of the switch on a step of a metre
+	CHECK( rail_clatter::Route( layout, RailsPlace { approach, 0, 49.9 }, RailsPlace { branch, 0, 0.2 }, 1.0 ).empty() );
+}
+
+TEST_CASE("wheel clatter: a step through a switch whose paths both lead to the next track takes the path it is set to")
+{
+	// track 2 is a switch between tracks 1 and 3 with both of its paths, set to the second
+	struct LoopLayout {
+		int paths( int const track ) const { return track == 2 ? 2 : 1; }
+		int setPath( int const track ) const { return track == 2 ? 1 : 0; }
+		double length( int const track, int const path ) const { return track == 2 ? 10.0 + path : 100.0; }
+		int neighbour( int const track, int, int const end ) const {
+			if( track == 2 ) { return end == 0 ? 1 : 3; }
+			// the far end of track 1 and the near end of track 3 are joined to the switch
+			if( ( track == 1 ) == ( end == 1 ) ) { return 2; }
+			return 0;
+		}
+	};
+	LoopLayout const layout;
+	auto const route { rail_clatter::Route( layout, ChainPlace { 1, 0, 99.9 }, ChainPlace { 3, 0, 0.1 }, 12.0 ) };
+	REQUIRE( route.size() == 3 );
+	CHECK( route[ 1 ].path == 1 );
+	// as an axle placed there runs onto it
+	CHECK( rail_clatter::PlaceAt( layout, 1, 0, 105.0, ChainPlace {} ).path == 1 );
 }
