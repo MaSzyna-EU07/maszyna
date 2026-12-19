@@ -170,7 +170,7 @@ std::string chunk_store::spill( std::filesystem::path const &File ) {
     return {};
 }
 
-std::vector<chunk_instance> chunk_store::instances_of( std::size_t const Chunk ) const {
+std::vector<chunk_instance> chunk_store::instances_of( std::size_t const Chunk ) {
 
     auto const &source { m_chunks[ Chunk ] };
     if( false == spilled() ) { return decode( source.records, source.tile ); }
