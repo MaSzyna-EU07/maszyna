@@ -49,6 +49,7 @@ std::filesystem::path scenery_file(std::string const &Name)
 		}
 		catch (std::exception const &)
 		{
+			// an entry whose name can't be read is skipped
 		}
 	}
 	return path;
@@ -122,8 +123,7 @@ std::optional<glm::dvec2> georeference::scenery_origin()
 	if (auto const dot = name.find_last_of('.'); dot != std::string::npos)
 		name = name.substr(0, dot);
 	double north{0.0};
-	double east{0.0};
-	if ((false == name.empty()) && std::as_const(EditorSettings).orthophoto_origin(name, north, east))
+	if (double east{0.0}; (false == name.empty()) && std::as_const(EditorSettings).orthophoto_origin(name, north, east))
 		origin = glm::dvec2{north, east};
 	else
 		origin = origin_of_files();

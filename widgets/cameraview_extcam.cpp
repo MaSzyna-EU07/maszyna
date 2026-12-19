@@ -52,12 +52,12 @@ void ui::cameraview_panel::render()
 
 	if (capture_state == STOPPED) {
 		capture_state = STARTING;
-		capture_workthread = std::thread(&cameraview_panel::capture_func, this);
+		capture_workthread = std::jthread(&cameraview_panel::capture_func, this);
 	}
 
 	if (recording && !(record_state == RUNNING || record_state == STARTING)) {
 		record_state = STARTING;
-		record_workthread = std::thread(&cameraview_panel::record_func, this);
+		record_workthread = std::jthread(&cameraview_panel::record_func, this);
 	}
 	if (!recording && !(record_state == STOPPED || record_state == STOPPING_DONE)) {
 		record_state = STOPPING;

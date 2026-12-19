@@ -47,7 +47,7 @@ class opengl46_weather
 	// clouds, volumetric fog and stars: logged, and gfx.clouds and gfx.fog switched off
 	void init();
 	// binds the buffer and textures the shading reads; bindings are context state, so done in every context
-	void bind();
+	void bind() const;
 	// what the weather of the simulation is for the frame: the buffer, the shadows of the clouds, a band of the panorama, the
 	// colours of the fog. in the main context, before the passes of the frame. Keylight: world direction towards the sun or the
 	// moon, Keycolor: its colour as the shading gets it, Ambient: the ambient light of the sky, Fogcolor: the old colour of the fog

@@ -121,7 +121,7 @@ void write_file(std::string const &Path, void const *Data, std::size_t const Siz
 	std::error_code error;
 	std::filesystem::create_directories(std::filesystem::path(Path).parent_path(), error);
 	// a temporary file of each thread: two of them may write the same file of the cache at once
-	auto const temporary{std::format("{}.tmp{}", Path, std::hash<std::thread::id>{}(std::this_thread::get_id()))};
+	std::filesystem::path const temporary{std::format("{}.tmp{}", Path, std::hash<std::thread::id>{}(std::this_thread::get_id()))};
 	{
 		std::ofstream file(temporary, std::ios::binary | std::ios::trunc);
 		if (false == file.is_open())

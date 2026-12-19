@@ -2164,6 +2164,9 @@ void global_settings::ConfigParse(cParser& Parser, config_source const Source)
         if (ConfigParse_ravens(Parser, token))
             continue;
 
+        if (ConfigParse_sparrows(Parser, token))
+            continue;
+
         if (ConfigParseGeneral(Parser, token))
             continue;
 
@@ -2477,6 +2480,11 @@ global_settings::ConfigParse_gfx( cParser &Parser, std::string_view const Token 
     {
         Parser.getTokens(1);
         Parser >> gfx_grass_classic;
+    }
+    else if (Token == "gfx.grass.ground")
+    {
+        Parser.getTokens(1);
+        Parser >> grassGround;
     }
     else if (Token == "gfx.grass.far")
     {
@@ -2897,10 +2905,6 @@ global_settings::ConfigParse_gfx_sky( cParser &Parser, std::string_view const To
     else if( Token == "deer.hornrange" ) { readvalue( deer_hornrange, 0.0f, 5000.0f ); }
     else if( Token == "deer.reactiontime" ) { readvalue( deer_reactiontime, 0.0f, 60.0f ); }
     else if( Token == "deer.reactiondistance" ) { readvalue( deer_reactiondistance, 0.0f, 1000.0f ); }
-    else if( Token == "sparrows" ) { readswitch( sparrows ); }
-    else if( Token == "sparrows.flushchance" ) { readvalue( sparrows_flushchance, 0.0f, 1.0f ); }
-    else if( Token == "sparrows.crossinterval" ) { readvalue( sparrows_crossinterval, 0.0f, 100000.0f ); }
-    else if( Token == "sparrows.crosschance" ) { readvalue( sparrows_crosschance, 0.0f, 1.0f ); }
     else if( Token == "deer.fleedistance" ) {
         // of the test builds before deer.reactiontime, never in a release: its value is passed over
         Parser.getTokens( 1 ); }
@@ -3112,6 +3116,26 @@ global_settings::ConfigParse_ravens( cParser &Parser, std::string_view const Tok
     else if( Token == "ravens.maxflocks" ) { readvalue( ravens_maxflocks, 1.0f, 10.0f ); }
     else if( Token == "ravens.flocksize" ) { readvalue( ravens_flocksize, 2.0f, 20.0f ); }
     else if( Token == "ravens.interval" ) { readvalue( ravens_interval, 5.0f, 600.0f ); }
+    else { return false; }
+
+    return true;
+}
+
+// the sparrows at the tracks (world/sparrows.cpp); apart from ConfigParse_gfx_sky, whose chain of the keys is as long as MSVC takes
+bool
+global_settings::ConfigParse_sparrows( cParser &Parser, std::string_view const Token ) {
+
+    auto const readvalue = [&Parser]( float &Value, float const Min, float const Max ) {
+        Parser.getTokens( 1 );
+        Parser >> Value;
+        Value = std::clamp( Value, Min, Max ); };
+
+    if( Token == "sparrows" ) {
+        Parser.getTokens( 1 );
+        Parser >> sparrows; }
+    else if( Token == "sparrows.flushchance" ) { readvalue( sparrows_flushchance, 0.0f, 1.0f ); }
+    else if( Token == "sparrows.crossinterval" ) { readvalue( sparrows_crossinterval, 0.0f, 100000.0f ); }
+    else if( Token == "sparrows.crosschance" ) { readvalue( sparrows_crosschance, 0.0f, 1.0f ); }
     else { return false; }
 
     return true;
@@ -3598,6 +3622,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "gfx.depthprepass.replay", gfx_depthprepass_replay );
     export_as_text( Output, "gfx.grass", gfx_grass );
     export_as_text( Output, "gfx.grass.classic", gfx_grass_classic );
+    export_as_text( Output, "gfx.grass.ground", grassGround );
     export_as_text( Output, "gfx.grass.far", gfx_grass_far );
     export_as_text( Output, "gfx.grass.light", gfx_grass_light );
     export_as_text( Output, "gfx.grass.distance", gfx_grass_distance );

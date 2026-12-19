@@ -395,7 +395,7 @@ bool write_cache(std::string const &Path, county_cache const &Cache)
 {
 	std::error_code error;
 	std::filesystem::create_directories(std::filesystem::path{Path}.parent_path(), error);
-	auto const temporary{Path + ".tmp"};
+	std::filesystem::path const temporary{Path + ".tmp"};
 	{
 		std::ofstream out{temporary, std::ios::binary | std::ios::trunc};
 		if (false == out.good())
@@ -761,7 +761,7 @@ void harvest::ask_counties(job &Job)
 		}
 		if (c.teryt == "-")
 			continue;
-		Job.found.emplace(c.teryt, c);
+		Job.found.try_emplace(c.teryt, c);
 		Job.wanted[c.teryt].insert(probe.sheet);
 	}
 	if (asked == 0)

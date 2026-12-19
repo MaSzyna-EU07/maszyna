@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include <filesystem>
 #include <limits>
 #include <map>
+#include <optional>
 #include <set>
 #include <unordered_map>
 
@@ -149,10 +150,15 @@ struct save_result
 	bool success{false};
 	std::vector<std::string> files; // names of saved files
 	std::vector<std::string> backups; // copies of the files made before they lost their ground
+	// the text each of files had before the save, in the order of files; none for a file the save made. for the journal of the
+	// saves the editor keeps beside the scenery
+	std::vector<std::optional<std::string>> previous;
 	std::string message; // summary, or cause of the failure
 	// what the save changed in the saved files, file by file in the order of files: the edits of a file made to its text as it was
 	// give its text as saved (ApplyEdits). empty if they couldn't be worked out
 	std::vector<SaveEdit> edits;
+	// the text of each of the saved files as it was before, in the order of files, empty for a file the save made; empty with edits
+	std::vector<std::string> before;
 };
 
 // holds scenery layers, established during load of scenery opened for editing (-edit)

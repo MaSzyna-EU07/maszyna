@@ -1058,7 +1058,7 @@ bool editor_mode::paint_patch(heightmap::surface_patch const &Patch)
 	return painted;
 }
 
-bool editor_mode::grass_choice(char const *Label, int &Choice)
+bool editor_mode::grass_choice(char const *Label, int &Choice) const
 {
 	auto const &kinds{m_streamer.grass_kinds()};
 	auto const name = [&](int const Value) {

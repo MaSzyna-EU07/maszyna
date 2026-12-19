@@ -560,11 +560,11 @@ struct physics::Vehicle::snapshot_members
 		if (V.wheelsetAdhesion.config.enabled)
 		{
 			auto const slips{V.wheelsetAdhesion.SlipVelocities()};
-			Entry.set("wheelsetslip", snap::numbers_text(std::vector<double>(slips.begin(), slips.end())));
+			Entry.set("wheelsetslip", snap::numbers_text(slips));
 		}
 		if (V.dieselMainCircuit && V.dieselMainCircuit->IsDefined())
 		{
-			Entry.set(std::string{V.dieselMainCircuit->RecordName()}, snap::numbers_text(dieselcircuit_numbers(V)));
+			Entry.set(V.dieselMainCircuit->RecordName(), snap::numbers_text(dieselcircuit_numbers(V)));
 		}
 		capture_selective(Entry, V);
 	}
@@ -677,7 +677,7 @@ struct physics::Vehicle::snapshot_members
 		}
 		if (V.dieselMainCircuit && V.dieselMainCircuit->IsDefined())
 		{
-			restore_dieselcircuit(V, snap::text_numbers(Entry.text(std::string{V.dieselMainCircuit->RecordName()})));
+			restore_dieselcircuit(V, snap::text_numbers(Entry.text(V.dieselMainCircuit->RecordName())));
 		}
 		apply_selective(V, Entry);
 	}

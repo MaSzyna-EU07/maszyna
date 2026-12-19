@@ -73,8 +73,10 @@ class uploader
 	// copies Data into Image (the levels given, the others made by blits of the first one when Mipmaps), the image left ready to be
 	// sampled. Data is copied away. false: no staging memory, nothing will be copied
 	bool upload(std::shared_ptr<image> const &Image, void const *Data, VkDeviceSize Size, std::vector<level> const &Levels, bool const Mipmaps);
-	// the same in two steps: the staging buffer made and filled (Upload), and the copies recorded. false: no staging memory
-	bool prepare(std::shared_ptr<image> const &Image, void const *Data, VkDeviceSize Size, std::vector<level> const &Levels, bool const Mipmaps, prepared &Upload);
+	// the same in two steps: the staging buffer made and filled (Upload), and the copies recorded. Staging: a buffer the gpu is done
+	// with, filled instead of a new one when it's large enough. false: no staging memory
+	bool prepare(std::shared_ptr<image> const &Image, void const *Data, VkDeviceSize Size, std::vector<level> const &Levels, bool const Mipmaps, prepared &Upload,
+	             std::shared_ptr<buffer> const &Staging = nullptr);
 	void submit(prepared &&Upload);
 	// copies Data into Target, done before the draws of the frame read it (and after the frames sent before did). Data holds the
 	// pieces of Parts (offset in Target, size) one after another; all of Data goes to the start of Target when there are none.
@@ -323,6 +325,11 @@ struct vulkan14_texture : public texture_source
 	std::vector<std::uint8_t> m_pending;
 	std::size_t m_pendingwidth{0};
 	std::size_t m_pendingheight{0};
+	// the staging buffer of the last upload_rgba() into the image it had already (a python screen, filled anew every update): filled
+	// again by the next one once nothing else holds it, that is once the gpu is done with the copy. a new buffer for every update made
+	// the allocator take a block of memory from the driver and give it back a few frames later, which held up the present and the
+	// window's messages for tens of milliseconds at each update. the thread of the renderer only
+	std::shared_ptr<buffer> m_staging;
 	std::atomic<bool> m_passesalphatest{false};
 };
 

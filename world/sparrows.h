@@ -114,8 +114,8 @@ class SparrowFlocks
 	static void Turn(Flock &Group, double Now);
 	// the models of the birds moved to where they are
 	void Place(Flock &Group, double Now) const;
-	// the flock with the train at Train: true once the train is past it, or it flew far away
-	bool Tend(Flock &Group, glm::dvec3 const &Train, double Deltatime, double Now);
+	// the flock with the train at TrainPosition: true once the train is past it, or it flew far away
+	bool Tend(Flock &Group, glm::dvec3 const &TrainPosition, double Deltatime, double Now);
 
 	std::vector<Flock> m_flocks;
 	animals::Pool m_pool; // the models of the birds made and not flying, out of the scenery

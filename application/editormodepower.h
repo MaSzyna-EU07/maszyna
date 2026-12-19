@@ -247,7 +247,7 @@ struct power_editor
 	void render_added_lamp(powerpole_node &Pole);
 	// the luminaire of the catalogue chosen in a combo, those with models listed when m_model_luminaires is set, and the
 	// switch of it beside it
-	void luminaire_choice(char const *Id, int &Chosen);
+	void luminaire_choice(char const *Id, int &Chosen) const;
 	// the luminaire of the code, just added to the catalogue, chosen for the next pole and the lamp added
 	void take_added_luminaire(std::string_view Code);
 	void render_line_selection(powerline_node &Line);

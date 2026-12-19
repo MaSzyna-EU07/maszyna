@@ -8,6 +8,7 @@ http://mozilla.org/MPL/2.0/.
 */
 
 #include "stdafx.h"
+#include "utilities/stringhash.h"
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
@@ -156,7 +157,7 @@ keyboard_input::recall_bindings( std::string_view const path ) {
     }
 
     // build helper translation tables
-    std::unordered_map<std::string, user_command> nametocommandmap;
+    std::unordered_map<std::string, user_command, string_hash, std::equal_to<>> nametocommandmap;
     std::size_t commandid = 0;
     for( auto const &description : simulation::Commands_descriptions ) {
         nametocommandmap.try_emplace(
@@ -164,7 +165,7 @@ keyboard_input::recall_bindings( std::string_view const path ) {
             static_cast<user_command>( commandid ) );
         ++commandid;
     }
-	std::unordered_map<std::string, int> nametokeymap;
+	std::unordered_map<std::string, int, string_hash, std::equal_to<>> nametokeymap;
 
 	for (const std::pair<int, std::string> &key : keytonamemap) {
 		nametokeymap.try_emplace(key.second, key.first);
@@ -263,7 +264,7 @@ void keyboard_input::yield_default( user_command const Command ) {
 void keyboard_input::dump_bindings() const
 {
 	// written beside the file and moved over it, so that a failed write leaves the old bindings in place
-	auto const temporaryFile { bindingsFile + ".tmp" };
+	std::filesystem::path const temporaryFile { bindingsFile + ".tmp" };
 	std::ofstream stream(temporaryFile, std::ios_base::binary | std::ios_base::trunc);
 
 	if (!stream.is_open()) {

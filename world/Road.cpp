@@ -4501,7 +4501,12 @@ TTrack *road_node::create_track(std::string const &Name, std::string const &Defi
 	nodedata.name = Name;
 	nodedata.type = "track";
 	auto *track{new TTrack(nodedata)};
-	track->Load(&parser, glm::dvec3{0.0});
+	{
+		// the path is made of the points of the road, which are in the world already: the placement of the scenery being read
+		// (world.planet) isn't applied to them a second time
+		world_geometry::PlacementPause const pause;
+		track->Load(&parser, glm::dvec3{0.0});
+	}
 	track->m_road = this;
 	if (false == simulation::Paths.insert(track))
 	{

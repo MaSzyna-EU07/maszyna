@@ -9,14 +9,14 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
-struct global_settings;
-
 #include <exception>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
 #include <vector>
+
+struct global_settings;
 
 // the rules of the test mode (eu07 --test, eu07/maszyna#541) which need nothing of the running simulation: the exit
 // codes, the command line, the end conditions and the real time limit. kept apart so the unit tests can check them

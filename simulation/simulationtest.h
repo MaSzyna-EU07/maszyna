@@ -9,17 +9,17 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <atomic>
+#include <mutex>
+#include <string_view>
+#include <thread>
+
 #include "simulation/simulationtestrules.h"
 
 class TDynamicObject;
 namespace derailment {
 struct notice;
 }
-
-#include <atomic>
-#include <mutex>
-#include <string_view>
-#include <thread>
 
 // integration test mode (eu07 --test -s <scenery>, eu07/maszyna#541): the scenery runs unattended in a tight
 // fixed-step loop and the simulator quits with an exit code saying how the test went

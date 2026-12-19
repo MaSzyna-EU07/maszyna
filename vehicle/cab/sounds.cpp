@@ -582,7 +582,7 @@ void TTrain::update_sounds_fmradio(double const Deltatime)
 	// knobs
 	if (m_fmradiovolumechange != 0)
 	{
-		m_fmradiovolume = std::clamp(m_fmradiovolume + m_fmradiovolumechange * 0.5f * static_cast<float>(Deltatime), 0.f, 1.f);
+		m_fmradiovolume = std::clamp(m_fmradiovolume + static_cast<float>(m_fmradiovolumechange) * 0.5f * static_cast<float>(Deltatime), 0.f, 1.f);
 		if (false == m_controlmapper.contains("fmradio_sw:"))
 		{
 			// receivers without dedicated switch are switched with the volume knob
@@ -594,7 +594,7 @@ void TTrain::update_sounds_fmradio(double const Deltatime)
 		// the knob moves slowly at first to allow fine tuning, then speeds up
 		m_fmradiotunetime += static_cast<float>(Deltatime);
 		auto const tunerate{std::lerp(0.15f, 2.5f, std::clamp(m_fmradiotunetime * 0.5f, 0.f, 1.f))}; // MHz per second
-		m_fmradiodial = std::clamp(m_fmradiodial + 100.f * m_fmradiotunechange * tunerate * static_cast<float>(Deltatime) / bandwidth, 0.f, 100.f);
+		m_fmradiodial = std::clamp(m_fmradiodial + 100.f * static_cast<float>(m_fmradiotunechange) * tunerate * static_cast<float>(Deltatime) / bandwidth, 0.f, 100.f);
 	}
 	else
 	{

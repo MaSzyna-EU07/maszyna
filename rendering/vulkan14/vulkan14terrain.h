@@ -31,7 +31,7 @@ class terrain_materials : public gfx::terrain_materials
 	// image Source sampled with Sampler
 	using copy_draw = std::function<void(command_stream *Commands, VkImageView Target, VkFormat Format, VkExtent2D Extent, VkImageView Source, VkSampler Sampler)>;
 
-	terrain_materials(material_manager &Materials, texture_bank &Textures) : gfx::terrain_materials(Materials, Textures) {}
+	using gfx::terrain_materials::terrain_materials;
 	~terrain_materials() override;
 	terrain_materials(terrain_materials const &) = delete;
 	terrain_materials &operator=(terrain_materials const &) = delete;

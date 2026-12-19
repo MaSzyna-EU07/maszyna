@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include <format>
 #include <initializer_list>
 #include <limits>
+#include <string_view>
 #include <system_error>
 #include <utility>
 
@@ -36,7 +37,7 @@ bool blank(char const Letter)
 	return Letter == ' ' || Letter == '\t' || Letter == '\r' || Letter == '\n' || Letter == ';';
 }
 
-// where the comment starting at At ends: past its end of line (//) or its */ (/*)
+// where the comment starting at At ends: past its end of line (a line comment) or past its closing mark (a block comment)
 std::size_t pastComment(std::string_view const Text, std::size_t const At)
 {
 	if (Text.substr(At, 2) == "//")
@@ -68,7 +69,7 @@ std::vector<Token> tokensOf(std::string_view const Text)
 		auto const start{at};
 		while (at < Text.size() && false == blank(Text[at]) && Text.substr(at, 2) != "//")
 			++at;
-		tokens.push_back({Text.substr(start, at - start), start});
+		tokens.emplace_back(Text.substr(start, at - start), start);
 	}
 	return tokens;
 }
@@ -104,7 +105,7 @@ class Reader
 	bool number(std::string_view What, double &Into, std::string &Error);
 	bool count(std::string_view What, std::size_t &Into, std::string &Error);
 	bool startPart(std::size_t At, std::string &Error);
-	bool key(std::string const &Key, std::string &Error);
+	bool key(std::string_view Key, std::string &Error);
 	bool transform(std::string &Error);
 	bool indices(std::string &Error);
 	bool vertices(std::string &Error);
@@ -287,7 +288,7 @@ bool Reader::vertices(std::string &Error)
 	return true;
 }
 
-bool Reader::key(std::string const &Key, std::string &Error)
+bool Reader::key(std::string_view Key, std::string &Error)
 {
 	Token value;
 	if (Key == "type:")
@@ -454,19 +455,20 @@ std::vector<std::size_t> PartsUnder(ModelText const &Model, std::string_view con
 
 glm::dmat4 FitTransform(LampFit const &Fit)
 {
+	using enum FitAxis;
 	// the turn round the upright which lays the axis of the model along the x of the arm
 	glm::dmat4 turn{1.0};
 	switch (Fit.axis)
 	{
-	case FitAxis::minus_x:
+	case minus_x:
 		turn[0] = {-1.0, 0.0, 0.0, 0.0};
 		turn[1] = {0.0, -1.0, 0.0, 0.0};
 		break;
-	case FitAxis::plus_y:
+	case plus_y:
 		turn[0] = {0.0, -1.0, 0.0, 0.0};
 		turn[1] = {1.0, 0.0, 0.0, 0.0};
 		break;
-	case FitAxis::minus_y:
+	case minus_y:
 		turn[0] = {0.0, 1.0, 0.0, 0.0};
 		turn[1] = {-1.0, 0.0, 0.0, 0.0};
 		break;
@@ -554,7 +556,7 @@ std::optional<std::string> FittedText(std::string_view const Text, ModelText con
 		if (lightAlone(Model, i))
 		{
 			auto const end{i + 1 < Model.parts.size() ? Model.parts[i + 1].at : Text.size()};
-			replacements.push_back({part.at, end - part.at, std::format("// the light {} of the model is left out: the luminaire gives its own\n", part.name)});
+			replacements.emplace_back(part.at, end - part.at, std::format("// the light {} of the model is left out: the luminaire gives its own\n", part.name));
 			continue;
 		}
 		auto const away{std::ranges::find(moved, i, &std::pair<std::size_t, std::string>::first)};
@@ -563,9 +565,9 @@ std::optional<std::string> FittedText(std::string_view const Text, ModelText con
 			parent = away->second;
 		else
 			parent = part.root ? std::string{"fit_(p3)"} : part.parent + std::string{numbered};
-		replacements.push_back({part.parentAt, part.parentSize, std::move(parent)});
+		replacements.emplace_back(part.parentAt, part.parentSize, std::move(parent));
 		if (part.nameSize > 0)
-			replacements.push_back({part.nameAt, part.nameSize, part.name + std::string{numbered}});
+			replacements.emplace_back(part.nameAt, part.nameSize, part.name + std::string{numbered});
 	}
 	std::ranges::sort(replacements, {}, &Replacement::at);
 	std::size_t from{0};

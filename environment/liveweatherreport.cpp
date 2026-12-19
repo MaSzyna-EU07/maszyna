@@ -93,7 +93,12 @@ std::string wind_group(nlohmann::json const &Block)
 	auto const direction{static_cast<int>(std::lround(within(number(Block, "wind_direction_10m").value_or(0.0), 0.0, 360.0) / 10.0) * 10) % 360};
 	std::ostringstream wind;
 	auto const metres{static_cast<int>(std::lround(speed))};
-	wind << std::setw(3) << std::setfill('0') << (metres > 0 ? (direction == 0 ? 360 : direction) : 0) << std::setw(2) << std::setfill('0') << metres;
+	auto windheading{0};
+	if (metres > 0)
+	{
+		windheading = direction == 0 ? 360 : direction;
+	}
+	wind << std::setw(3) << std::setfill('0') << windheading << std::setw(2) << std::setfill('0') << metres;
 	if (gust >= speed + 5.0)
 		wind << 'G' << std::setw(2) << std::setfill('0') << static_cast<int>(std::lround(gust));
 	wind << "MPS";

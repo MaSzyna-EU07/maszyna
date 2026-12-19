@@ -431,12 +431,16 @@ public:
     instance_sequence m_instancesopaque;
     // the instances of m_instancesopaque drawn each on its own (TAnimModel::m_instanceable false), in the same order: the walks
     // go through these instead of reading every instance of the cell in each pass. made by the walks for the version of the
-    // instance records they go by and the count of the instances they were made from (gfx::scene_walk::Single_Instances())
+    // instance records they go by and the changes of the instances of the cell they were made after
+    // (gfx::scene_walk::Single_Instances())
     struct single_instances {
         instance_sequence instances;
         unsigned int version { 0 };
         std::size_t source { 0 };
     };
+    // instances drawn on their own put into the cell or taken out of it so far: one taken out and another put in keep the count of
+    // the instances, not this
+    std::size_t m_instancechanges { 0 };
     // the walks make the list through a const cell, under the walk lock held exclusive (gfx::walk_sync::change)
     detached_cache<single_instances> m_instancessingle;
     instance_sequence m_instancetranslucent;

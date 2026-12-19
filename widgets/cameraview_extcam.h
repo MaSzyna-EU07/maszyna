@@ -5,6 +5,7 @@
 #pragma once
 
 #include "application/uilayer.h"
+#include <thread>
 
 namespace ui
 {
@@ -22,8 +23,8 @@ private:
 
 	std::atomic<thread_state> capture_state = STOPPED;
 	std::atomic<thread_state> record_state = STOPPED;
-	std::thread capture_workthread;
-	std::thread record_workthread;
+	std::jthread capture_workthread;
+	std::jthread record_workthread;
 
 	std::condition_variable notify_var;
 	uint32_t frame_cnt = 0;

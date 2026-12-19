@@ -136,8 +136,7 @@ bool path_under(segment_data const &Path, glm::dvec2 const &At, glm::dvec2 const
 	auto const second{end + plan_of(Path.points[segment_data::point::control2])};
 	// most paths are nowhere near: the box of the ends and the controls, which holds the curve, tells so
 	auto const low{glm::min(glm::min(start, end), glm::min(first, second)) - glm::dvec2{kAcross}};
-	auto const high{glm::max(glm::max(start, end), glm::max(first, second)) + glm::dvec2{kAcross}};
-	if (false == within(At, low, high))
+	if (auto const high{glm::max(glm::max(start, end), glm::max(first, second)) + glm::dvec2{kAcross}}; false == within(At, low, high))
 		return false;
 	// the curve as chords of half a metre at most: the line through the controls is no shorter than it
 	auto const length{glm::distance(start, first) + glm::distance(first, second) + glm::distance(second, end)};
@@ -264,9 +263,9 @@ void editor_mode::rails_make_lines()
 
 void editor_mode::rails_area(glm::dvec2 &Low, glm::dvec2 &High) const
 {
-	auto const chunk{heightmap::chunk_at(Camera.Pos.x, Camera.Pos.z)};
+	auto const [chunkX, chunkZ]{heightmap::chunk_at(Camera.Pos.x, Camera.Pos.z)};
 	auto const radius{std::max(0, m_rails.radius)};
-	Low = glm::dvec2{static_cast<double>(chunk.first - radius), static_cast<double>(chunk.second - radius)} * heightmap::chunk_size;
+	Low = glm::dvec2{static_cast<double>(chunkX - radius), static_cast<double>(chunkZ - radius)} * heightmap::chunk_size;
 	High = Low + glm::dvec2{static_cast<double>(2 * radius + 1) * heightmap::chunk_size};
 }
 
@@ -294,16 +293,16 @@ void editor_mode::rails_design()
 	auto const offset{0.5 * static_cast<double>(m_rails.spacing)};
 	// the stretches designed before with the same settings are kept: designing one takes a while
 	std::vector<rails_plan> plans;
-	for (std::size_t i = 0; i < lines.size(); ++i)
+	for (auto const lineIndex : lines)
 	{
-		if (auto const kept{std::ranges::find(m_rails_plans, lines[i], &rails_plan::line)}; kept != m_rails_plans.end() && rails_current(*kept))
+		if (auto const kept{std::ranges::find(m_rails_plans, lineIndex, &rails_plan::line)}; kept != m_rails_plans.end() && rails_current(*kept))
 		{
 			plans.push_back(*kept);
 			continue;
 		}
-		auto const &line{m_rails_lines[lines[i]]};
+		auto const &line{m_rails_lines[lineIndex]};
 		rails_plan plan;
-		plan.line = lines[i];
+		plan.line = lineIndex;
 		plan.spacing = m_rails.spacing;
 		plan.piece = m_rails.piece;
 		plan.norms = norms;
@@ -380,8 +379,8 @@ std::vector<std::pair<std::size_t, std::size_t>> editor_mode::rails_runs(rails_p
 
 void editor_mode::rails_count()
 {
-	auto const chunk{heightmap::chunk_at(Camera.Pos.x, Camera.Pos.z)};
-	m_rails_counted = {chunk.first, chunk.second, m_rails.radius};
+	auto const [chunkX, chunkZ]{heightmap::chunk_at(Camera.Pos.x, Camera.Pos.z)};
+	m_rails_counted = {chunkX, chunkZ, m_rails.radius};
 	for (auto &plan : m_rails_plans)
 	{
 		plan.waiting = 0;
@@ -432,8 +431,7 @@ std::size_t editor_mode::rails_heights(std::vector<segment_data> &Run, double co
 		auto const heading{heading_at(piece, AtEnd)};
 		// of a double line the left track is the one looked for: the axis has no track of its own
 		auto const spot{at + glm::dvec2{-heading.y, heading.x} * Offset};
-		auto const joint{rails_joint(spot)};
-		if (joint.has_value())
+		if (auto const joint{rails_joint(spot)}; joint.has_value())
 		{
 			Height = joint->position.y;
 			Grade = AtEnd ? grade_of(joint->direction) : -grade_of(joint->direction);
@@ -495,21 +493,21 @@ void editor_mode::rails_lay()
 {
 	// the plans are of the area and the settings they were designed for: the camera moved on, or the settings changed, they're
 	// designed again (the ones still current kept)
-	auto const designed = [this](std::size_t const Line) {
-		auto const plan{std::ranges::find(m_rails_plans, Line, &rails_plan::line)};
-		return plan != m_rails_plans.end() && rails_current(*plan);
-	};
-	if (false == std::ranges::all_of(rails_lines_in_area(), designed))
+	if (auto const designed = [this](std::size_t const Line) {
+		    auto const plan{std::ranges::find(m_rails_plans, Line, &rails_plan::line)};
+		    return plan != m_rails_plans.end() && rails_current(*plan);
+	    };
+	    false == std::ranges::all_of(rails_lines_in_area(), designed))
 		rails_design();
 	// the tracks take only their heights from the ground: the terrain is shaped under them by the tools of the terrain
 	m_nmt_state.laying = true;
 	std::vector<TTrack *> created;
 	std::size_t pieces{0};
 	std::size_t missed{0};
-	for (std::size_t i = 0; i < m_rails_plans.size(); ++i)
+	for (auto const &plan : m_rails_plans)
 	{
-		if (m_rails_plans[i].design.shape.valid)
-			pieces += rails_lay_plan(m_rails_plans[i], created, missed);
+		if (plan.design.shape.valid)
+			pieces += rails_lay_plan(plan, created, missed);
 	}
 	if (false == created.empty())
 	{
@@ -632,7 +630,7 @@ void editor_mode::render_rails_lines()
 void editor_mode::render_rails_plans()
 {
 	// the camera gone to another chunk, or the radius changed: other pieces wait to be laid
-	if (auto const chunk{heightmap::chunk_at(Camera.Pos.x, Camera.Pos.z)}; m_rails_counted != std::array<int, 3>{chunk.first, chunk.second, m_rails.radius})
+	if (auto const [chunkX, chunkZ]{heightmap::chunk_at(Camera.Pos.x, Camera.Pos.z)}; m_rails_counted != std::array<int, 3>{chunkX, chunkZ, m_rails.radius})
 		rails_count();
 	if (m_rails_plans.empty() || false == ImGui::BeginTable("##railsplans", 6, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingFixedFit))
 		return;

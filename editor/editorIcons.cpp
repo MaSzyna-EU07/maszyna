@@ -35,6 +35,25 @@ int const cell{64}; // pixels of an icon in the png
 int const columns{8};
 int const rows{(static_cast<int>(icon::count) + columns - 1) / columns};
 
+// decodes the png into Result, a byte a pixel; Result stays empty if it couldn't be read
+void decodeCoverage(std::vector<std::uint8_t> &Result)
+{
+	stbi_set_flip_vertically_on_load_thread(0);
+	int width{0};
+	int height{0};
+	int components{0};
+	auto *rgba{stbi_load_from_memory(png, static_cast<int>(sizeof(png)), &width, &height, &components, 4)};
+	if (rgba == nullptr)
+		return;
+	if (width == columns * cell && height >= rows * cell)
+	{
+		Result.resize(static_cast<std::size_t>(width) * height);
+		for (std::size_t index = 0; index < Result.size(); ++index)
+			Result[index] = rgba[index * 4 + 3];
+	}
+	stbi_image_free(rgba);
+}
+
 // the coverage of the icons, a byte a pixel, as they're in the png. empty if it couldn't be read
 std::vector<std::uint8_t> const &coverage()
 {
@@ -42,22 +61,7 @@ std::vector<std::uint8_t> const &coverage()
 		std::vector<std::uint8_t> result;
 		// read in a thread of its own: the texture loader turns the images upside down for the threads which don't say otherwise,
 		// and what a thread says stays with it
-		std::thread reader([&result]() {
-			stbi_set_flip_vertically_on_load_thread(0);
-			int width{0};
-			int height{0};
-			int components{0};
-			auto *rgba{stbi_load_from_memory(png, static_cast<int>(sizeof(png)), &width, &height, &components, 4)};
-			if (rgba == nullptr)
-				return;
-			if (width == columns * cell && height >= rows * cell)
-			{
-				result.resize(static_cast<std::size_t>(width) * height);
-				for (std::size_t index = 0; index < result.size(); ++index)
-					result[index] = rgba[index * 4 + 3];
-			}
-			stbi_image_free(rgba);
-		});
+		std::thread reader([&result]() { decodeCoverage(result); });
 		reader.join();
 		return result;
 	}();
@@ -87,6 +91,16 @@ float overlap(int const Target, float const Scale, int const Pixel)
 	return std::max(0.0f, end - start);
 }
 
+// the source pixels under the target pixel, each by the part of it the target covers; At gives the value of a source pixel
+template <typename Value>
+float covered(int const Target, float const Scale, Value const &At)
+{
+	float sum{0.0f};
+	for (int pixel = static_cast<int>(Target * Scale); pixel < std::min(cell, static_cast<int>(std::ceil((Target + 1) * Scale))); ++pixel)
+		sum += overlap(Target, Scale, pixel) * At(pixel);
+	return sum;
+}
+
 std::vector<std::uint8_t> scaled(int const Size)
 {
 	auto const &source{coverage()};
@@ -106,9 +120,7 @@ std::vector<std::uint8_t> scaled(int const Size)
 		{
 			for (int x = 0; x < Size; ++x)
 			{
-				float sum{0.0f};
-				for (int pixel = static_cast<int>(x * scale); pixel < std::min(cell, static_cast<int>(std::ceil((x + 1) * scale))); ++pixel)
-					sum += overlap(x, scale, pixel) * source[static_cast<std::size_t>(sourcey + y) * columns * cell + sourcex + pixel];
+				auto const sum{covered(x, scale, [&source, sourcex, sourcey, y](int const Pixel) { return source[static_cast<std::size_t>(sourcey + y) * columns * cell + sourcex + Pixel]; })};
 				across[static_cast<std::size_t>(y) * Size + x] = sum / scale;
 			}
 		}
@@ -118,9 +130,7 @@ std::vector<std::uint8_t> scaled(int const Size)
 		{
 			for (int x = 0; x < Size; ++x)
 			{
-				float sum{0.0f};
-				for (int pixel = static_cast<int>(y * scale); pixel < std::min(cell, static_cast<int>(std::ceil((y + 1) * scale))); ++pixel)
-					sum += overlap(y, scale, pixel) * across[static_cast<std::size_t>(pixel) * Size + x];
+				auto const sum{covered(y, scale, [&across, Size, x](int const Pixel) { return across[static_cast<std::size_t>(Pixel) * Size + x]; })};
 				rgba[(static_cast<std::size_t>(targety + y) * width + targetx + x) * 4 + 3] = static_cast<std::uint8_t>(std::clamp(sum / scale + 0.5f, 0.0f, 255.0f));
 			}
 		}

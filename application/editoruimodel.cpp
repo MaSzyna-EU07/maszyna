@@ -2469,7 +2469,7 @@ std::optional<std::uint32_t> eu07m_model_panel::cabLampPart() const
 	return canHoldLight(index) ? std::optional{index} : std::nullopt;
 }
 
-void eu07m_model_panel::renderCabLights()
+void eu07m_model_panel::renderCabLights() const
 {
 	auto *train{cabTrain()};
 	if (train == nullptr)
@@ -2477,7 +2477,7 @@ void eu07m_model_panel::renderCabLights()
 		return;
 	}
 	// as the lights are listed in TTrain::cab_lights
-	std::array const names{STR_C("Cab light"), STR_C("Cab light dimmed"), STR_C("Desk light"), STR_C("Instrument light"), STR_C("Timetable light"), STR_C("Compartment lights")};
+	std::array const innerNames{STR_C("Cab light"), STR_C("Cab light dimmed"), STR_C("Desk light"), STR_C("Instrument light"), STR_C("Timetable light"), STR_C("Compartment lights")};
 	std::array const states{STR_C("Off"), STR_C("On")};
 	for (std::size_t idx = 0; idx < TTrain::cab_lights.size(); ++idx)
 	{
@@ -2492,7 +2492,7 @@ void eu07m_model_panel::renderCabLights()
 			train->ToggleCabLight(light);
 		}
 		ImGui::SameLine();
-		ImGui::TextUnformatted(names[idx]);
+		ImGui::TextUnformatted(innerNames[idx]);
 		if (auto const key{cab_light_key != nullptr ? cab_light_key(static_cast<int>(light)) : std::string{}}; false == key.empty())
 		{
 			ImGui::SameLine();

@@ -12,6 +12,8 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/frustum.h"
 #include "scene/scene.h"
 
+#include <algorithm>
+
 // simple camera object. paired with 'virtual camera' in the scene
 class opengl_camera {
 
@@ -60,7 +62,7 @@ public:
     template <class Iterator_>
     void
         transform_to_world( Iterator_ First, Iterator_ Last ) const {
-            std::for_each(
+            std::ranges::for_each(
                 First, Last,
                 [this]( glm::vec4 &point ) {
                     // transform each point using the cached matrix...

@@ -86,5 +86,6 @@ class editor_terrain
 	bool m_building{false}; // a mesh is being made by a worker
 	material_handle m_material{null_handle};
 	scene::basic_section *m_section{nullptr}; // holding the shape, null: not drawn
-	glm::dvec3 m_low{0.0}, m_high{0.0}; // bounds of the drawn mesh
+	glm::dvec3 m_low{0.0}; // bounds of the drawn mesh
+	glm::dvec3 m_high{0.0};
 };

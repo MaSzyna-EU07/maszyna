@@ -726,8 +726,7 @@ void physics::Vehicle::check_pushed_off(double const dt, double const Distance)
 	auto worstend{VehicleEnd::front};
 	for (auto const end : VehicleEnds)
 	{
-		auto const *other{Neighbours[end].vehicle};
-		if (other == nullptr)
+		if (auto const *other{Neighbours[end].vehicle}; other == nullptr)
 		{
 			continue;
 		}
@@ -867,8 +866,7 @@ void physics::Vehicle::check_derailment(TTrackShape const &Shape, TTrackParam co
 	auto vehicle{DerailmentState()};
 	for (auto const end : VehicleEnds)
 	{
-		auto const *other{Neighbours[end].vehicle};
-		if (other == nullptr)
+		if (auto const *other{Neighbours[end].vehicle}; other == nullptr)
 		{
 			continue;
 		}

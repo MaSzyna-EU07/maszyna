@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/translation.h"
 #include "imgui/imgui.h"
 
+#include <array>
 #include <algorithm>
 #include <cfloat>
 #include <cmath>
@@ -112,8 +113,8 @@ void editor_minimap::clear()
 	for (auto const &[where, entry] : m_tiles)
 		if (entry.texture != null_handle)
 		{
-			std::uint8_t const texel[4]{0, 0, 0, 0};
-			GfxRenderer->Texture(entry.texture).update_from_memory(1, 1, texel);
+			std::array<std::uint8_t, 4> const texel{0, 0, 0, 0};
+			GfxRenderer->Texture(entry.texture).update_from_memory(1, 1, texel.data());
 			m_free.emplace_back(entry.slot, entry.texture);
 		}
 	m_tiles.clear();
@@ -192,8 +193,8 @@ void editor_minimap::let_go_unseen()
 		auto const found{m_tiles.find(ages[i].second)};
 		if (found->second.texture != null_handle)
 		{
-			std::uint8_t const texel[4]{0, 0, 0, 0};
-			GfxRenderer->Texture(found->second.texture).update_from_memory(1, 1, texel);
+			std::array<std::uint8_t, 4> const texel{0, 0, 0, 0};
+			GfxRenderer->Texture(found->second.texture).update_from_memory(1, 1, texel.data());
 			m_free.emplace_back(found->second.slot, found->second.texture);
 		}
 		m_tiles.erase(found);
