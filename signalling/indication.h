@@ -1,0 +1,206 @@
+/*
+This Source Code Form is subject to the
+terms of the Mozilla Public License, v.
+2.0. If a copy of the MPL was not
+distributed with this file, You can
+obtain one at
+http://mozilla.org/MPL/2.0/.
+*/
+
+// what a signal tells a train, in words that belong to no country: the indication. the signalling system of a country
+// (signalling/signallingsystem.h) knows the aspects, the lamps and the names (S10a, Ks1); the AI, the cab, the ETCS and
+// the scripts read only this. docs/signalling.md describes the model
+
+#pragma once
+
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace signalling {
+
+// a speed a signal or a restriction gives [km/h]; none: the highest speed the train is allowed on the line
+struct SpeedLimit
+{
+	std::optional<int> kmh;
+
+	static SpeedLimit Line() { return {}; }
+	static SpeedLimit Of(int const Kmh) { return {Kmh}; }
+	bool IsLine() const { return false == kmh.has_value(); }
+
+	friend bool operator==(SpeedLimit const &, SpeedLimit const &) = default;
+};
+
+// the lower of two speeds; the line speed is higher than any number
+SpeedLimit Lower(SpeedLimit const &Left, SpeedLimit const &Right);
+
+// what the signal lets a train do
+enum class Authority
+{
+	none, // the signal doesn't speak to trains (a shunting disc)
+	stop, // stop before the signal
+	proceed, // go on
+	onSight, // go on at a speed it can stop at before an obstacle (the substitute signal)
+	stopThenOnSight // stop, then go on on sight (a block signal of the automatic block at stop)
+};
+
+// how far the speed the signal gives holds
+enum class Scope
+{
+	untilNextSignal, // until the next signal gives another
+	untilSwitchesCleared, // until the end of the switches the signal protects, by the end of the train
+	wholeRoute, // over the whole route the signal opens (a secondary main track, an entry at Sr3)
+	untilSignalPassedAtProceed // until the head passes a signal giving a proceed aspect
+};
+
+// what the train is to expect at the next signal
+enum class Expect
+{
+	unknown, // the signal doesn't say
+	stop,
+	speed, // Expectation::speed
+	lineSpeed // the highest speed allowed on the line
+};
+
+struct Expectation
+{
+	Expect expect{Expect::unknown};
+	int speed{0}; // [km/h] of Expect::speed
+	int blocksFree{0}; // the blocks ahead the signal reports free, 0 where it doesn't say
+
+	friend bool operator==(Expectation const &, Expectation const &) = default;
+};
+
+// what the signal lets a shunting movement do: a channel of its own, as a signal may stop the trains and let the shunting go
+enum class Shunting
+{
+	notApplicable, // the signal doesn't speak to shunting
+	forbidden,
+	permitted
+};
+
+struct Indication
+{
+	Authority train{Authority::stop};
+	// the speed from the signal on; none where the signal doesn't change the speed in force (a warning disc, a repeater)
+	std::optional<SpeedLimit> speed;
+	Scope scope{Scope::untilNextSignal};
+	Expectation ahead;
+	Shunting shunting{Shunting::notApplicable};
+	bool leftTrack{false}; // the route leads onto the track of the other direction (Ie-1 W24)
+	bool freightMayPassAtStop{false}; // a heavy freight train may pass the signal at stop without stopping (Ie-1 W22)
+
+	friend bool operator==(Indication const &, Indication const &) = default;
+};
+
+// what the expectation of the signal in the rear is, when this indication is shown
+Expectation ExpectationOf(Indication const &Next);
+
+// what the one who sets the signal asks of it: the system makes the aspect of it
+enum class IntentKind
+{
+	stop,
+	proceed,
+	substitute, // the substitute signal (Ie-1 Sz)
+	shunting // let the shunting movement go
+};
+
+struct Intent
+{
+	IntentKind kind{IntentKind::stop};
+	SpeedLimit speed; // of proceed: the speed of the route set
+	bool leftTrack{false}; // of proceed: the route leads onto the track of the other direction
+};
+
+// what a signal is
+enum class SignalKind
+{
+	main, // an entry, exit, route or semi-automatic block signal
+	block, // a signal of the automatic block
+	distant, // a warning disc of a signal
+	repeater, // a repeater of a signal
+	shunting // a shunting disc
+};
+
+// the state of a lamp
+enum class LampState
+{
+	off,
+	on,
+	blink
+};
+
+// a signal head: what the signal is and what it can show
+struct Head
+{
+	SignalKind kind{SignalKind::main};
+	// the lamps from the top, one letter each in the system's own colours (Ie-1: z green, c red, p orange, b white, n blue,
+	// x a chamber without a lamp)
+	std::string lamps;
+	char stripe{'\0'}; // the colour of the light stripe under the lamps, as a lamp; none without one
+	int arms{0}; // of a semaphore with arms: 1 or 2; 0 for a signal with lights
+	bool entry{false}; // an entry or a route signal
+	bool exitToAutomaticBlock{false}; // an exit signal onto a line of the automatic block
+	bool lastAutomatic{false}; // the last signal of the automatic block before an entry signal (Ie-1 W18)
+	bool fourAspectBlock{false}; // a signal of the four aspect automatic block
+	bool shunting{false}; // a main signal giving the shunting signals too (Ie-1 "m")
+	bool freightMayPassAtStop{false}; // Ie-1 W22
+	std::vector<int> speedIndicators; // [km/h] the speeds the speed indicator of the head can show (Ie-1 W21)
+	bool leftTrackIndicator{false}; // Ie-1 W24
+};
+
+// an aspect: its name in the system with the indicators shown with it
+struct Aspect
+{
+	std::string name;
+	std::optional<int> speedIndicator; // [km/h] the speed indicator lit with the aspect (Ie-1 W21)
+	std::optional<int> speedIndicatorAhead; // [km/h] the speed announced for the next signal (Ie-1 W21a)
+	bool leftTrack{false}; // the indicator of the track of the other direction lit (Ie-1 W24)
+
+	friend bool operator==(Aspect const &, Aspect const &) = default;
+};
+
+// the lamps of a head showing an aspect: one state for each lamp of Head::lamps but those without one, and the stripe
+struct Lamps
+{
+	std::vector<LampState> lamps;
+	LampState stripe{LampState::off};
+
+	friend bool operator==(Lamps const &, Lamps const &) = default;
+};
+
+// what the restriction of the speed is, of the kinds of a country
+enum class RestrictionKind
+{
+	lineSpeed, // the speed of the line from a place on (Ie-1 W27a)
+	permanentWarning, // a permanent restriction (Ie-1 W8 and W9)
+	temporaryWarning, // a temporary one (Ie-1 D6 and W14, the written order "O")
+	crossing // a level crossing whose warning devices don't work (Ie-1 Osp1), until the head passes it
+};
+
+// whose passing ends a restriction
+enum class Release
+{
+	tail, // the end of the train
+	head // the head (Ie-1 W9 and W14 with the letter C)
+};
+
+// a restriction of the speed along the route of a train: the places [m] are along that route
+struct SpeedRestriction
+{
+	int speed{0}; // [km/h]
+	double from{0.0}; // where it starts
+	double to{0.0}; // where it ends, for the head; for the end of the train with Release::tail
+	std::optional<double> announce; // where it is announced (Ie-1 W8, D6)
+	RestrictionKind kind{RestrictionKind::permanentWarning};
+	Release release{Release::tail};
+
+	// in force for a train whose head is at HeadPlace [m], Length [m] long
+	bool Holds(double HeadPlace, double Length) const;
+};
+
+// the speed in force for a train whose head is at HeadPlace [m], Length [m] long: the lowest of the track, the restrictions holding
+// there, the signal passed last and the timetable
+SpeedLimit InForce(SpeedLimit const &Track, std::vector<SpeedRestriction> const &Restrictions, double HeadPlace, double Length, SpeedLimit const &Signal, SpeedLimit const &Timetable);
+
+} // namespace signalling
