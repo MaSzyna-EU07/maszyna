@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "doctest.h"
+#include "br285.h"
 #include "consist.h"
 #include "dieselelectric.h"
 #include "drive.h"
@@ -25,10 +26,9 @@
 
 using test::definition;
 using test::vehicle;
+using namespace test::br285;
 
 namespace {
-
-constexpr char const *br285_fiz{"docs/br285_v1/br285.fiz"};
 
 // the envelope of the tractive effort at the rims, identified from the maker's charts: the force from rest [kN], its
 // slope [kN per km/h], the power [kW]
@@ -74,37 +74,6 @@ constexpr std::array<settled, 14> fullEffort{{
     {120.0, 1773.02, 1269.70},
     {140.0, 1773.02, 1269.70},
 }};
-
-// the air of the reference model's runs, put back afterwards
-struct air_temperature {
-	float const saved{Global.AirTemperature};
-	explicit air_temperature(float const Value) { Global.AirTemperature = Value; }
-	~air_temperature() { Global.AirTemperature = saved; }
-	air_temperature(air_temperature const &) = delete;
-	air_temperature &operator=(air_temperature const &) = delete;
-};
-
-// the BR 285's circuit of the vehicle
-physics::br285::MainCircuit const &circuit_of(vehicle &Loco) {
-	auto const *main{dynamic_cast<physics::br285::MainCircuit const *>(Loco->DieselCircuit())};
-	REQUIRE(main != nullptr);
-	return *main;
-}
-
-// the master controller to its last position, where the effort set goes up to the whole
-void full_effort(test::driven const &Driven) {
-	auto &loco{Driven.controlling};
-	for (int i = 0; i < 10 && loco.MainCtrlPos() < loco.MainCtrlPosNo; ++i) {
-		loco.IncMainCtrl(1);
-	}
-	REQUIRE(loco.MainCtrlPos() == loco.MainCtrlPosNo);
-}
-
-// the tractive effort isn't cut by the adhesion, and the compressor stays out with the main reservoir full
-void rig(vehicle &Loco) {
-	Loco->WheelsetsForTest().config.dry.mu0 = 5.0;
-	Loco.hold_main_reservoir(10.0);
-}
 
 // the speed held [km/h] in steps of Step [s]
 void hold_speed(vehicle &Loco, double const Speed, double const Seconds, double const Step) {
@@ -161,6 +130,7 @@ void make_train(test::consist &Train, double const Tonnes, double const Turning)
 void make_train_ready(test::consist &Train, test::driven const &Driven, test::track const &Track) {
 	Train[0].hold_main_reservoir(10.0);
 	REQUIRE(test::start_up(Driven, test::heldTrack));
+	no_effort(Driven.controlling);
 	test::release_brakes(Driven.cab);
 	for (int i = 0; i < 3 && Driven.controlling.DirActive <= 0; ++i) {
 		Driven.controlling.DirectionForward();
@@ -264,6 +234,30 @@ TEST_CASE("br285: the file reads, with the main circuit of its own parts and not
 	CHECK(control.config.forceRate == doctest::Approx(150000.0));
 	CHECK(control.Envelope(0.0, control.config.wheelPower) == doctest::Approx(300091.2));
 	CHECK(control.Envelope(80.0 / 3.6, control.config.wheelPower) == doctest::Approx(2042836.0 * 3.6 / 80.0));
+	// the dynamic brake: kN, kW, km/h
+	CHECK(control.config.brakeForce == doctest::Approx(150000.0));
+	CHECK(control.config.brakePower == doctest::Approx(1600000.0));
+	CHECK(control.config.brakeFullSpeed == doctest::Approx(10.0 / 3.6));
+	// the braking resistor: ohm, 1/K, kW, deg C, kJ/K, kW/K
+	auto const &branch{circuit.Resistor().config};
+	CHECK(branch.IsValid());
+	CHECK(branch.branches == 2);
+	CHECK(branch.coldResistance == doctest::Approx(2.77));
+	CHECK(branch.temperatureCoefficient == doctest::Approx(1.328e-3));
+	CHECK(branch.ratedPower == doctest::Approx(800000.0));
+	CHECK(branch.greatestTemperature == doctest::Approx(300.0));
+	CHECK(branch.deratingTemperature == doctest::Approx(280.0));
+	CHECK(branch.heatCapacity == doctest::Approx(81750.0));
+	CHECK(branch.conductance == doctest::Approx(3077.0));
+	CHECK(branch.conductanceLow == doctest::Approx(1538.5));
+	CHECK(branch.conductanceStill == doctest::Approx(153.85));
+	CHECK(branch.fanHighPower == doctest::Approx(400000.0));
+	CHECK(branch.fanHighTemperature == doctest::Approx(200.0));
+	CHECK(branch.fanLowPower == doctest::Approx(20000.0));
+	CHECK(branch.fanLowTemperature == doctest::Approx(80.0));
+	CHECK(branch.fanStopTemperature == doctest::Approx(60.0));
+	CHECK(branch.fanHighDraw == doctest::Approx(16000.0));
+	CHECK(branch.fanLowDraw == doctest::Approx(2000.0));
 	// what the auxiliaries take from the DC link, the fans of the motors faster over 120 kN
 	CHECK(circuit.AuxiliaryPower(0.0) == doctest::Approx(18200.0));
 	CHECK(circuit.AuxiliaryPower(200000.0) == doctest::Approx(30000.0));
@@ -281,7 +275,7 @@ TEST_CASE("br285: tractive effort envelope at full power") {
 		vehicle loco{definition::source(br285_fiz), 0.0, "br285", 1};
 		auto const driven{test::driving(loco)};
 		rig(loco);
-		test::MakeReady(driven);
+		make_ready(driven);
 		full_effort(driven);
 		// the engine settled: 40 s and more
 		test::HoldSpeed(driven, speed, 45.0);
@@ -306,7 +300,7 @@ TEST_CASE("br285: power and DC link at full load") {
 	vehicle loco{definition::source(br285_fiz), 0.0, "br285", 1};
 	auto const driven{test::driving(loco)};
 	rig(loco);
-	test::MakeReady(driven);
+	make_ready(driven);
 	test::HoldSpeed(driven, 80.0, 30.0);
 	full_effort(driven);
 	test::HoldSpeed(driven, 80.0, 40.0);
@@ -384,10 +378,13 @@ TEST_CASE("br285: the load line, the envelope and the chain of the power by them
 	// running: the force goes up no faster than ForceRate, 150 kN/s
 	control.Update({.effort = 1.0, .speed = 10.0, .engineRpm = 1800.0, .enginePower = 2.4e6, .ratedPower = 2.4e6, .chain = chain, .dt = 0.01});
 	CHECK(control.Force() == doctest::Approx(1500.0));
-	// an effort under 0 asks for no tractive force, and what there is goes down at the same pace
-	control.Update({.effort = -1.0, .speed = 10.0, .engineRpm = 1800.0, .enginePower = 2.4e6, .ratedPower = 2.4e6, .chain = chain, .dt = 0.01});
+	// an effort under 0 asks for no tractive force, and what there is goes down at the same pace; without the numbers
+	// of a dynamic brake there is none
+	control.Update({.effort = -1.0, .speed = 10.0, .engineRpm = 1800.0, .enginePower = 2.4e6, .ratedPower = 2.4e6, .chain = chain, .dt = 0.01, .resistorShare = 1.0});
 	CHECK(control.Demand() == 0.0);
+	CHECK(control.BrakeDemand() == 0.0);
 	CHECK(control.Force() == doctest::Approx(0.0));
+	CHECK_FALSE(control.IsBraking());
 
 	// the DC link: the voltage with the revolutions, held at the least one; nothing without the generator turning or
 	// without a rated voltage
@@ -418,6 +415,8 @@ TEST_CASE("br285: no other diesel-electric's circuit takes the effort of the int
 	CHECK(loco->DieselCircuit()->TargetRevolutions() == 0.0);
 	CHECK(loco->DieselCircuit()->IdleRevolutions() == 0.0);
 	CHECK(loco->DieselCircuit()->RatedRevolutions() == 0.0);
+	CHECK_FALSE(loco->DieselCircuit()->IsDynamicBraking());
+	CHECK(loco->DieselCircuit()->BrakingResistorFanStage() == 0);
 	CHECK(loco->DieselCircuitInCharge());
 }
 
@@ -445,7 +444,7 @@ TEST_CASE("br285: the engine reaches full power from idling as the reference mod
 		vehicle loco{definition::source(br285_fiz), 0.0, "br285", 1};
 		auto const driven{test::driving(loco)};
 		rig(loco);
-		test::MakeReady(driven);
+		make_ready(driven);
 		auto const speed{reference.speed};
 		test::HoldSpeed(driven, speed, 30.0);
 		// idling with the 18.2 kW of its auxiliaries the engine is already a little up its load line, as in the
@@ -496,18 +495,37 @@ TEST_CASE("br285: the force at the rims is that of the envelope whichever way th
 			vehicle loco{definition::source(br285_fiz), 0.0, "br285", 1};
 			auto const driven{test::driving(loco)};
 			rig(loco);
-			test::MakeReady(driven);
+			make_ready(driven);
 			full_effort(driven);
 			test::HoldSpeed(driven, speed, 20.0);
 			auto const &circuit{circuit_of(loco)};
-			INFO(speed, " km/h: ", loco->Ft() / 1000.0, " kN, ", circuit.Link().TractionCurrent(), " A, ", 60.0 * loco->enrot, " rpm");
-			// forwards, the force from rest and no more
+			auto const &resistor{circuit.Resistor()};
+			INFO(speed, " km/h: ", loco->Ft() / 1000.0, " kN, ", circuit.Link().TractionCurrent(), " A, ", 60.0 * loco->enrot, " rpm, ", resistor.Power() / 1000.0, " kW to the resistor of ", resistor.Temperature(), " deg C");
+			// the motors give the power of the force back to the DC link: its auxiliaries (30 kW over 120 kN, and the
+			// fans of the resistor as they run) take theirs, the braking resistor the rest, 1600 kW at most
+			constexpr double efficiency{0.985 * 0.940057 * 0.98};
+			auto const auxiliaries{30.0 + resistor.FanDraw() / 1000.0};
+			auto const taken{(1600.0 + auxiliaries) / efficiency * 3.6 / -speed};
+			// forwards, the force from rest and no more, and no more than the resistor takes the power of: 219.8 kN at
+			// 30 km/h
 			CHECK(loco->Ft() / 1000.0 <= fromRest * 1.0001);
-			CHECK(loco->Ft() / 1000.0 == doctest::Approx(fromRest).epsilon(0.001));
+			CHECK(loco->Ft() / 1000.0 == doctest::Approx(std::min(fromRest, taken)).epsilon(0.001));
+			if (speed == -30.0) {
+				CHECK(loco->Ft() / 1000.0 == doctest::Approx(219.8).epsilon(0.005));
+			}
 			// the moment of a motor is the smaller by the losses the wheelset adds on the way back
 			CHECK(4.0 * circuit.MotorMoment(0) * (115.0 / 22.0) / 0.98 / 0.605 == doctest::Approx(loco->Ft()).epsilon(0.0001));
-			// the motors take no power from the DC link
-			CHECK(circuit.Link().TractionCurrent() == 0.0);
+			auto const given{loco->Ft() * -speed / 3.6 * efficiency / 1000.0};
+			CHECK(circuit.Link().TractionCurrent() * circuit.Voltage() / 1000.0 == doctest::Approx(-given).epsilon(0.0001));
+			CHECK(resistor.Power() / 1000.0 == doctest::Approx(given - auxiliaries).epsilon(0.0001));
+			CHECK(resistor.Power() / 1000.0 <= 1600.0 * 1.0001);
+			CHECK(resistor.Temperature() <= 300.0);
+			// the chopper holds the DC link at its rated voltage, and the rectifier gives nothing
+			CHECK(circuit.Voltage() == doctest::Approx(1800.0));
+			CHECK(circuit.Current() == 0.0);
+			// no dynamic brake was asked for
+			CHECK_FALSE(circuit.IsDynamicBraking());
+			CHECK_FALSE(loco->brakes.electrodynamic.on);
 		}
 	}
 	SUBCASE("backwards with the reverser the force is that of going forwards, the other way") {
@@ -539,7 +557,7 @@ TEST_CASE("br285: the force at the rims is that of the envelope whichever way th
 			vehicle loco{definition::source(br285_fiz), 0.0, "br285", 1};
 			auto const driven{test::driving(loco)};
 			rig(loco);
-			test::MakeReady(driven);
+			make_ready(driven);
 			full_effort(driven);
 			hold_speed(loco, 60.0, 30.0, step);
 			auto const &circuit{circuit_of(loco)};
@@ -572,6 +590,12 @@ TEST_CASE("br285: the circuit refuses an incomplete definition") {
 	    {" ForceRate=150 EtaConv=0.985", " ForceRate=0 EtaConv=-0.985", "needs ForceRate, EtaConv of TraxxDrive:,", "ForceRate=0 ignored", 600.0},
 	    {" EtaMotor=0.940057", " EtaMotor=1.2", "needs EtaMotor of TraxxDrive:,", "EtaMotor=1.2 ignored: it has to be from 0 to at most 1", 600.0},
 	    {" Udc=1800", "", "needs Udc of TraxxDrive:,", "", 600.0},
+	    // the motors can't brake into nothing: a dynamic brake without its resistor, and a resistor without a number
+	    {"\nTraxxBrakeResistor:", "\n//TraxxBrakeResistor:", "needs TraxxBrakeResistor: for the dynamic brake of DynBrakeForce,", "", 600.0},
+	    {" R20=2.77", "", "needs R20 of TraxxBrakeResistor:,", "", 600.0},
+	    {" Branches=2", " Branches=0", "needs Branches of TraxxBrakeResistor:,", "", 600.0},
+	    {" Power=800 Tmax=300", " Power=-800 Tmax=20", "needs Power, Tmax of TraxxBrakeResistor:,", "Power=-800 ignored", 600.0},
+	    {" Capacity=81.75 UA=3.077", "", "needs Capacity, UA of TraxxBrakeResistor:,", "", 600.0},
 	    // a load line which doesn't rise is none, but its first row still gives the idling revolutions
 	    {"0.40 1200\n", "0.40 900\n", "needs TraxxLoadLine: of two rows or more", "", 600.0},
 	    // without a row of the load line the engine has no idling revolutions: it isn't run

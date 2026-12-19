@@ -1,8 +1,9 @@
 // BR 285 (Bombardier TRAXX F140 DE), diesel-electric, Bo'Bo', 2400 kW, 140 km/h
-// the vehicle by its own parts: the main circuit physics/components/br285 (TraxxDrive:, TraxxLoadLine:), the engine by
-// the balance of its moments (DieselTorqueModel, DieselFullLoad:), no table of the positions (WWList) and no
-// MotorParamTable. the control of the drive takes a tractive effort from the integrated controller (EIMCtrlType=3,
-// UCList:) and sets the revolutions of the engine itself
+// the vehicle by its own parts: the main circuit physics/components/br285 (TraxxDrive:, TraxxLoadLine:,
+// TraxxBrakeResistor:), the engine by the balance of its moments (DieselTorqueModel, DieselFullLoad:), no table of the
+// positions (WWList) and no MotorParamTable. the control of the drive takes a tractive effort from the integrated
+// controller (EIMCtrlType=3, UCList:) and sets the revolutions of the engine itself; under 0 the effort is that of the
+// dynamic brake
 //
 // where the numbers come from, each line's comment says by a letter:
 //   A  the maker's papers: the operating manual 3EGK000001N0607, the short description 3EGK000051N0607, MTU and VEM data
@@ -97,8 +98,18 @@ Cooling: EngineRadiator=16700 FanPower=55 RatedRpm=1800 WaterShutterTemperature=
 // Z: ForceRate [kN/s]; AuxPower, ConverterPower [kW] taken from the DC link all the time, the fans of the motors
 // MotorFanHigh over MotorFanForce [kN], else MotorFanLow [kW] (4 x 3.5 and 4 x 0.55 kW in the papers);
 // LineMargin [kW], how much over its load line the engine is loaded, and Anticipation [kW], how far ahead of the
-// power of the force the revolutions are set
-TraxxDrive: F0=300.0912 Fslope=-1.053428 Pwheel=2042.836 ForceRate=150 EtaConv=0.985 EtaMotor=0.940057 Udc=1800 UdcMin=1409 AuxPower=12 ConverterPower=4 MotorFanHigh=14 MotorFanLow=2.2 MotorFanForce=120 LineMargin=15 Anticipation=30
+// power of the force the revolutions are set. A: the dynamic brake, 150 kN at the rims from 10 km/h up (DynBrakeForce
+// [kN], DynBrakeFullSpeed [km/h]; under it falling evenly to none at rest) and no more than 1600 kW (DynBrakePower
+// [kW]), which is 41.1 kN at 140 km/h; the controller sets the share of it
+TraxxDrive: F0=300.0912 Fslope=-1.053428 Pwheel=2042.836 ForceRate=150 EtaConv=0.985 EtaMotor=0.940057 Udc=1800 UdcMin=1409 AuxPower=12 ConverterPower=4 MotorFanHigh=14 MotorFanLow=2.2 MotorFanForce=120 LineMargin=15 Anticipation=30 DynBrakeForce=150 DynBrakePower=1600 DynBrakeFullSpeed=10
+
+// the braking resistor. A: two branches of 800 kW, 2.77 ohm cold and 3.8 ohm warm, for -40 to +300 deg C, 545 kg
+// together, a fan of two speeds (3500 and 1750 rpm) taking about 16 and 2 kVA. Z: Alpha, the 3.8 ohm taken as that of
+// 300 deg C; Capacity [kJ/K], 0.6 of the mass as steel of 500 J/(kg K), half of it a branch; UA [kW/K], the 800 kW given
+// away at 300 deg C in air of 40 deg C, UALow half of it at half the speed, UAStill a twentieth with the fan standing;
+// Tderate, the power taken back evenly over the last 20 K; the fan fast over 400 kW a branch or 200 deg C, slow over
+// 20 kW or 80 deg C, stopping under 60 deg C; FanHighDraw, FanLowDraw [kW] a branch, the kVA taken as kW
+TraxxBrakeResistor: Branches=2 R20=2.77 Alpha=1.328e-3 Power=800 Tmax=300 Tderate=280 Capacity=81.75 UA=3.077 UALow=1.5385 UAStill=0.15385 FanHighPower=400 FanHighTemp=200 FanLowPower=20 FanLowTemp=80 FanStopTemp=60 FanHighDraw=16 FanLowDraw=2
 
 // the load line of the engine: the share of its rated power, the revolutions it is given at [rpm]. Z, the usual line
 // of such a set between the documented 600 and 1800 rpm

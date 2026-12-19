@@ -16,7 +16,12 @@ http://mozilla.org/MPL/2.0/.
 
 double physics::br285::PowerChain::ShaftFromWheel(double const wheelPower) const
 {
-	return (wheelPower / tractionEfficiency + auxiliaryPower) / generatorEfficiency + fanPower;
+	return std::max(0.0, LinkFromWheel(wheelPower) + auxiliaryPower) / generatorEfficiency + fanPower;
+}
+
+double physics::br285::PowerChain::LinkFromWheel(double const wheelPower) const
+{
+	return wheelPower >= 0.0 ? wheelPower / tractionEfficiency : wheelPower * tractionEfficiency;
 }
 
 double physics::br285::PowerChain::WheelFromShaft(double const shaftPower) const
@@ -77,28 +82,61 @@ double physics::br285::TractionController::Envelope(double const speed, double c
 	return std::max(0.0, std::min(config.startingForce + config.forceSlope * forwards, power / std::max(forwards, leastPowerSpeed)));
 }
 
+double physics::br285::TractionController::BrakeEnvelope(double const speed) const
+{
+	auto const rolling{std::abs(speed)};
+	auto limit{config.brakeForce};
+	if (rolling < config.brakeFullSpeed)
+	{
+		limit *= rolling / config.brakeFullSpeed;
+	}
+	if (config.brakePower > 0.0 && rolling > 0.0)
+	{
+		limit = std::min(limit, config.brakePower / rolling);
+	}
+	return limit;
+}
+
+double physics::br285::TractionController::targetForce(Inputs const &in) const
+{
+	if (brakeDemand > 0.0)
+	{
+		// against the motion, whichever way the reverser is set
+		return in.speed > 0.0 ? -brakeDemand : brakeDemand;
+	}
+	auto const speed{std::max(in.speed, 0.0)};
+	// the engine is loaded with what its load line gives at the revolutions it has, and a margin which speeds it up
+	// along the line: never with more than it can give at them
+	auto const linePower{config.loadLine.Share(in.engineRpm) * in.ratedPower + config.lineMargin};
+	auto const shaftAvailable{std::min({in.enginePower, linePower, in.ratedPower + config.lineMargin})};
+	auto const wheelAvailable{std::min(config.wheelPower, in.chain.WheelFromShaft(shaftAvailable))};
+	auto const target{std::min(demand, Envelope(speed, wheelAvailable))};
+	if (in.speed < 0.0 && in.generatedLimit >= 0.0)
+	{
+		// rolling against the reverser the motors give back the power of the force, and no more than the resistors take
+		return std::min(target, in.generatedLimit / -in.speed);
+	}
+	return target;
+}
+
 void physics::br285::TractionController::Update(Inputs const &in)
 {
 	auto const speed{std::max(in.speed, 0.0)};
 	auto const running{in.enginePower > 0.0 && in.ratedPower > 0.0};
 	demand = in.effort > 0.0 ? in.effort * Envelope(speed, config.wheelPower) : 0.0;
+	// the effort under 0 is the share of what the dynamic brake can give at the speed
+	brakeDemand = in.effort < 0.0 ? -in.effort * BrakeEnvelope(in.speed) * std::clamp(in.resistorShare, 0.0, 1.0) : 0.0;
 	if (running)
 	{
-		// the engine is loaded with what its load line gives at the revolutions it has, and a margin which speeds it up
-		// along the line: never with more than it can give at them
-		auto const linePower{config.loadLine.Share(in.engineRpm) * in.ratedPower + config.lineMargin};
-		auto const shaftAvailable{std::min({in.enginePower, linePower, in.ratedPower + config.lineMargin})};
-		auto const wheelAvailable{std::min(config.wheelPower, in.chain.WheelFromShaft(shaftAvailable))};
-		auto const target{std::min(demand, Envelope(speed, wheelAvailable))};
 		auto const step{config.forceRate * in.dt};
-		force += std::clamp(target - force, -step, step);
+		force += std::clamp(targetForce(in) - force, -step, step);
 	}
 	else
 	{
-		// no DC link without the generator turning
+		// no DC link without the generator turning, and no control of the converters to brake by
 		force = 0.0;
 	}
-	wheelPower = force * speed;
+	wheelPower = force * in.speed;
 	// the revolutions by the power the engine is asked for: that of the force there is, and ahead of it that of the
 	// force asked for
 	shaftDemand = in.chain.ShaftFromWheel(wheelPower);

@@ -1,0 +1,70 @@
+#pragma once
+
+// what the tests of the BR 285 (test_br285.cpp, test_br285_brake.cpp) do alike: docs/br285_v1/br285.fiz read by the
+// parser of the game, its main circuit, the air of the reference model's runs, the controller put to its ends
+
+#include "doctest.h"
+#include "dieselelectric.h"
+#include "drive.h"
+#include "physics/components/br285/maincircuit.h"
+#include "utilities/Globals.h"
+#include "vehicle.h"
+
+namespace test::br285 {
+
+inline constexpr char const *br285_fiz{"docs/br285_v1/br285.fiz"};
+
+// the air of the reference model's runs, put back afterwards
+struct air_temperature {
+	float const saved{Global.AirTemperature};
+	explicit air_temperature(float const Value) { Global.AirTemperature = Value; }
+	~air_temperature() { Global.AirTemperature = saved; }
+	air_temperature(air_temperature const &) = delete;
+	air_temperature &operator=(air_temperature const &) = delete;
+};
+
+// the BR 285's circuit of the vehicle
+inline physics::br285::MainCircuit const &circuit_of(vehicle &Loco) {
+	auto const *main{dynamic_cast<physics::br285::MainCircuit const *>(Loco->DieselCircuit())};
+	REQUIRE(main != nullptr);
+	return *main;
+}
+
+// the master controller where the game puts it as it makes a vehicle (vehicle/dynamic/lifecycle.cpp): at the position
+// of no effort. a vehicle of a test is made with it at 0, and starting it up puts it there to close the line breaker,
+// which on this controller is the full dynamic brake
+inline void no_effort(physics::Vehicle &Loco) {
+	Loco.SetMainCtrlPos(Loco.MainCtrlNoPowerPos());
+}
+
+// started, the brakes released, forward, the controller at no effort
+inline void make_ready(driven const &Driven) {
+	MakeReady(Driven);
+	no_effort(Driven.controlling);
+}
+
+// the master controller to its last position, where the effort set goes up to the whole
+inline void full_effort(driven const &Driven) {
+	auto &loco{Driven.controlling};
+	for (int i = 0; i < 10 && loco.MainCtrlPos() < loco.MainCtrlPosNo; ++i) {
+		loco.IncMainCtrl(1);
+	}
+	REQUIRE(loco.MainCtrlPos() == loco.MainCtrlPosNo);
+}
+
+// the master controller to its first position, where the effort set goes down to the whole dynamic brake
+inline void full_brake(driven const &Driven) {
+	auto &loco{Driven.controlling};
+	for (int i = 0; i < 10 && loco.MainCtrlPos() > 0; ++i) {
+		loco.DecMainCtrl(1);
+	}
+	REQUIRE(loco.MainCtrlPos() == 0);
+}
+
+// the tractive effort isn't cut by the adhesion, and the compressor stays out with the main reservoir full
+inline void rig(vehicle &Loco) {
+	Loco->WheelsetsForTest().config.dry.mu0 = 5.0;
+	Loco.hold_main_reservoir(10.0);
+}
+
+} // namespace test::br285

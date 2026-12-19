@@ -19,11 +19,14 @@ void physics::br285::DcLink::Update(Inputs const &in)
 		voltage = 0.0;
 		current = 0.0;
 		tractionCurrent = 0.0;
+		resistorPower = 0.0;
 		return;
 	}
-	voltage = std::max(config.leastVoltage, config.ratedVoltage * in.revolutionsShare);
+	auto const taken{in.tractionPower + in.auxiliaryPower};
+	resistorPower = std::max(0.0, -taken);
+	voltage = resistorPower > 0.0 ? config.ratedVoltage : std::max(config.leastVoltage, config.ratedVoltage * in.revolutionsShare);
 	tractionCurrent = in.tractionPower / voltage;
-	current = (in.tractionPower + in.auxiliaryPower) / voltage;
+	current = std::max(0.0, taken) / voltage;
 }
 
 void physics::br285::DcLink::Restore(State const &saved)

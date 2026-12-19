@@ -9,9 +9,11 @@ http://mozilla.org/MPL/2.0/.
 
 // the control of the drive of the BR 285 (TRAXX F140 DE), which sets a tractive force and not a position: the envelope of
 // the force by the speed, the power it asks the engine for and the revolutions that power is given at (the load line),
-// the power the engine can give now, and the pace the force changes at. the efficiencies between the shaft of the engine
-// and the rims of the wheels and what the auxiliaries take on the way are those of PowerChain. as the parts of the main
-// circuit (maincircuit.h): the definition in `config`, the state behind queries and operations
+// the power the engine can give now, and the pace the force changes at; with the effort under 0 the force of the
+// dynamic brake, against the motion, by its own envelope and by what the braking resistors can take. the efficiencies
+// between the shaft of the engine and the rims of the wheels and what the auxiliaries take on the way are those of
+// PowerChain. as the parts of the main circuit (maincircuit.h): the definition in `config`, the state behind queries and
+// operations
 
 #pragma once
 
@@ -29,8 +31,11 @@ struct PowerChain
 	double auxiliaryPower{0.0}; // taken from the DC link [W]
 	double fanPower{0.0}; // taken from the shaft [W]
 
-	// the power on the shaft which gives that at the rims [W]
+	// the power on the shaft which gives that at the rims [W]. with the power under 0 the motors give it back to the DC
+	// link, where the auxiliaries take it first: the shaft then carries the fan and what the auxiliaries still miss
 	double ShaftFromWheel(double wheelPower) const;
+	// what the traction converters take from the DC link for the power at the rims [W]; under 0, what they give it
+	double LinkFromWheel(double wheelPower) const;
 	// the power at the rims the one on the shaft gives [W], none under what the auxiliaries take
 	double WheelFromShaft(double shaftPower) const;
 };
@@ -77,6 +82,12 @@ class TractionController
 		// for the power of the force there is
 		double anticipation{0.0};
 		LoadLine loadLine; // TraxxLoadLine:
+		// the envelope of the dynamic brake at the rims: brakeForce, from brakeFullSpeed up, falling evenly to none at
+		// rest under it, and no more than brakePower gives at the speed. 0, the key isn't there; without DynBrakeForce
+		// there is no dynamic brake
+		double brakeForce{0.0}; // DynBrakeForce [N]
+		double brakePower{0.0}; // DynBrakePower [W]; 0, the force isn't held under a power
+		double brakeFullSpeed{0.0}; // DynBrakeFullSpeed [m/s]
 	};
 	Config config;
 
@@ -92,16 +103,27 @@ class TractionController
 		double ratedPower{0.0}; // of the engine [W]
 		PowerChain chain;
 		double dt{0.0}; // [s]
+		// the share of their rated power the braking resistors can take, which the force of the dynamic brake goes by;
+		// 0, there are none
+		double resistorShare{0.0};
+		// the most the motors may give back at the rims, by what the resistors can take [W]; under 0, not limited
+		double generatedLimit{-1.0};
 	};
 	void Update(Inputs const &in);
 
 	// the envelope of the tractive force at the speed [m/s] with the power at the rims given [W], [N]
 	double Envelope(double speed, double power) const;
-	// the tractive force at the rims after the last step [N], and the power of it [W]
+	// the force of the dynamic brake at full effort at the speed [m/s], against the motion [N]
+	double BrakeEnvelope(double speed) const;
+	// the force at the rims after the last step, in the direction driven in [N], and the power of it [W]: under 0, the
+	// motors give it back
 	double Force() const { return force; }
 	double WheelPower() const { return wheelPower; }
-	// the force asked for [N]
+	// the tractive force asked for, and the force of the dynamic brake asked for, against the motion [N]
 	double Demand() const { return demand; }
+	double BrakeDemand() const { return brakeDemand; }
+	// the dynamic brake asked for and the motors braking
+	bool IsBraking() const { return brakeDemand > 0.0 && wheelPower < 0.0; }
 	// the power the engine is asked for [W] and the revolutions it is set to for it [rpm]
 	double ShaftDemand() const { return shaftDemand; }
 	double TargetRevolutions() const { return targetRevolutions; }
@@ -115,9 +137,13 @@ class TractionController
 	void Restore(State const &saved);
 
   private:
+	// the force the step goes towards with the engine running [N]
+	double targetForce(Inputs const &in) const;
+
 	double force{0.0};
 	double wheelPower{0.0};
 	double demand{0.0};
+	double brakeDemand{0.0};
 	double shaftDemand{0.0};
 	double targetRevolutions{0.0};
 };

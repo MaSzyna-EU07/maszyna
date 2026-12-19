@@ -11,8 +11,10 @@ http://mozilla.org/MPL/2.0/.
 // a diesel engine with a synchronous generator on a diode rectifier, a DC link (dclink.h), two traction converters, one
 // for the two asynchronous motors of each bogie, and the control of the drive (TraxxDrive:, TraxxLoadLine: ... END-TLL,
 // tractioncontroller.h), which takes a tractive effort from the integrated controller and sets the revolutions of the
-// engine itself by the power it needs (TakesEffort()). there is no table of the positions (WWList) and no drive by it:
-// left undefined the circuit gives no force. the engine itself, its governor and its cooling stay the vehicle's
+// engine itself by the power it needs (TakesEffort()). with the effort under 0 the motors brake, and what they give the
+// DC link over the needs of the auxiliaries goes to the braking resistor (TraxxBrakeResistor:, brakingresistor.h). there
+// is no table of the positions (WWList) and no drive by it: left undefined the circuit gives no force. the engine itself,
+// its governor and its cooling stay the vehicle's
 
 #pragma once
 
@@ -24,6 +26,7 @@ http://mozilla.org/MPL/2.0/.
 #include <string_view>
 #include <vector>
 
+#include "physics/components/br285/brakingresistor.h"
 #include "physics/components/br285/dclink.h"
 #include "physics/components/br285/tractioncontroller.h"
 #include "physics/components/dieselelectricmaincircuit.h"
@@ -88,6 +91,8 @@ class MainCircuit final : public DieselElectricMainCircuit
 	double TargetRevolutions() const override;
 	double IdleRevolutions() const override { return controller.config.loadLine.Idle(); }
 	double RatedRevolutions() const override { return controller.config.loadLine.Rated(); }
+	bool IsDynamicBraking() const override { return controller.IsBraking(); }
+	int BrakingResistorFanStage() const override { return static_cast<int>(resistor.FanState()); }
 
 	std::string_view RecordName() const override { return "dieselcircuit"; }
 	std::vector<double> SaveNumbers() const override;
@@ -97,16 +102,26 @@ class MainCircuit final : public DieselElectricMainCircuit
 	// the parts
 	TractionController const &Controller() const { return controller; }
 	DcLink const &Link() const { return link; }
-	// what the auxiliaries take from the DC link with the tractive force given [W]
+	BrakingResistor const &Resistor() const { return resistor; }
+	// what the auxiliaries take from the DC link with the force at the rims given, without the fans of the braking
+	// resistor [W]
 	double AuxiliaryPower(double force) const;
 
+	// the temperature of the branches of the braking resistor set [deg C], for a test
+	void SetResistorTemperatureForTest(double value) { resistor.SetTemperatureForTest(value); }
+
 	// the numbers of its state in a snapshot: the force and the revolutions set of the control, the power taken from the
-	// shaft, and the voltage and the two currents of the DC link
-	static constexpr std::size_t snapshotNumbers{6};
+	// shaft, the voltage and the two currents of the DC link, and of the braking resistor the temperature, the power,
+	// the fan and whether the temperature is its own yet
+	static constexpr std::size_t snapshotNumbers{10};
 
   private:
+	void readResistor(std::string const &line);
+
 	TractionController controller;
 	DcLink link;
+	BrakingResistor resistor;
+	bool resistorRead{false}; // TraxxBrakeResistor: read
 	bool defined{false};
 	bool loadLineList{false}; // TraxxLoadLine: being read
 	int listLine{0};

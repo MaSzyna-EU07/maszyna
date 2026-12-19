@@ -35,6 +35,7 @@ using physics::fiz::ReadShare;
 constexpr std::string_view driveTitle{"TraxxDrive:"};
 constexpr std::string_view loadLineTitle{"TraxxLoadLine:"};
 constexpr std::string_view loadLineEnd{"END-TLL"};
+constexpr std::string_view resistorTitle{"TraxxBrakeResistor:"};
 
 constexpr double wattsAKilowatt{1000.0};
 constexpr double metresASecondAKilometreAnHour{1.0 / 3.6};
@@ -69,6 +70,15 @@ std::string missingKeys(std::span<NeededKey const> const keys)
 	return missing;
 }
 
+// the state of the fan of the braking resistor a number of a snapshot stands for; none, it stands for none
+physics::br285::BrakingResistor::Fan const *resistorFan(double const number)
+{
+	using enum physics::br285::BrakingResistor::Fan;
+	static constexpr std::array states{standing, slow, fast};
+	auto const found{std::ranges::find_if(states, [number](physics::br285::BrakingResistor::Fan const state) { return static_cast<double>(state) == number; })};
+	return found != states.end() ? &*found : nullptr;
+}
+
 // what the engine can give its shaft at the revolutions it has [W]: its moment at full fuel, no more than its air burns
 // at the boost it has; none while it doesn't run by its governor
 double enginePower(physics::DieselGovernor const *const governor, double const revolutions)
@@ -85,7 +95,7 @@ double enginePower(physics::DieselGovernor const *const governor, double const r
 
 bool physics::br285::MainCircuit::Decides(std::string_view const line)
 {
-	return line.starts_with(driveTitle) || line.starts_with(loadLineTitle);
+	return line.starts_with(driveTitle) || line.starts_with(loadLineTitle) || line.starts_with(resistorTitle);
 }
 
 physics::DieselElectricMainCircuit::Section physics::br285::MainCircuit::SectionOf(std::string const &line)
@@ -99,6 +109,10 @@ physics::DieselElectricMainCircuit::Section physics::br285::MainCircuit::Section
 	{
 		return {.kind = list};
 	}
+	if (line.starts_with(resistorTitle))
+	{
+		return {.kind = values, .name = "TraxxBrakeResistor"};
+	}
 	return {};
 }
 
@@ -110,13 +124,19 @@ bool physics::br285::MainCircuit::EndsList(std::string_view const line)
 // TraxxDrive: the envelope of the tractive force F0 [kN] + Fslope [kN per km/h] * v and Pwheel [kW] at the rims, the pace
 // of the force ForceRate [kN/s], the efficiencies EtaConv and EtaMotor, the DC link Udc and UdcMin [V], the margin over
 // the load line LineMargin and the power the revolutions are set ahead by Anticipation [kW], and the auxiliaries on the
-// DC link AuxPower, ConverterPower, MotorFanHigh, MotorFanLow [kW] with MotorFanForce [kN]
+// DC link AuxPower, ConverterPower, MotorFanHigh, MotorFanLow [kW] with MotorFanForce [kN], and the envelope of the
+// dynamic brake DynBrakeForce [kN], DynBrakePower [kW], DynBrakeFullSpeed [km/h]
 void physics::br285::MainCircuit::ReadSection(std::string const &line)
 {
 	if (line.starts_with(loadLineTitle))
 	{
 		loadLineList = true;
 		listLine = 0;
+		return;
+	}
+	if (line.starts_with(resistorTitle))
+	{
+		readResistor(line);
 		return;
 	}
 	if (false == line.starts_with(driveTitle))
@@ -151,6 +171,42 @@ void physics::br285::MainCircuit::ReadSection(std::string const &line)
 	readThousands(config.motorFanHigh, "MotorFanHigh", line, false);
 	readThousands(config.motorFanLow, "MotorFanLow", line, false);
 	readThousands(config.motorFanForce, "MotorFanForce", line, false);
+	readThousands(drive.brakeForce, "DynBrakeForce", line, false);
+	readThousands(drive.brakePower, "DynBrakePower", line, false);
+	auto fullSpeed{drive.brakeFullSpeed / metresASecondAKilometreAnHour};
+	ReadNotNegative(fullSpeed, "DynBrakeFullSpeed", line);
+	drive.brakeFullSpeed = fullSpeed * metresASecondAKilometreAnHour;
+}
+
+// TraxxBrakeResistor: Branches alike, each of R20 [ohm] at 20 deg C rising by Alpha [1/K], of Power [kW], which it may
+// take up to Tderate and less and less to nothing at Tmax [deg C], of Capacity [kJ/K], giving the air UA, UALow, UAStill
+// [kW/K] with its fan fast, slow and standing; the fan fast over FanHighPower [kW] or FanHighTemp [deg C], slow over
+// FanLowPower or FanLowTemp, stopping under FanStopTemp, and taking FanHighDraw, FanLowDraw [kW] from the DC link
+void physics::br285::MainCircuit::readResistor(std::string const &line)
+{
+	resistorRead = true;
+	auto &branch{resistor.config};
+	if (auto branches{0}; extract_value(branches, "Branches", line, "") && branches > 0)
+	{
+		branch.branches = branches;
+	}
+	ReadPositive(branch.coldResistance, "R20", line);
+	ReadNotNegative(branch.temperatureCoefficient, "Alpha", line);
+	readThousands(branch.ratedPower, "Power", line, true);
+	extract_value(branch.greatestTemperature, "Tmax", line, "");
+	branch.deratingTemperature = branch.greatestTemperature;
+	extract_value(branch.deratingTemperature, "Tderate", line, "");
+	readThousands(branch.heatCapacity, "Capacity", line, true);
+	readThousands(branch.conductance, "UA", line, true);
+	readThousands(branch.conductanceLow, "UALow", line, true);
+	readThousands(branch.conductanceStill, "UAStill", line, true);
+	readThousands(branch.fanHighPower, "FanHighPower", line, false);
+	extract_value(branch.fanHighTemperature, "FanHighTemp", line, "");
+	readThousands(branch.fanLowPower, "FanLowPower", line, false);
+	extract_value(branch.fanLowTemperature, "FanLowTemp", line, "");
+	extract_value(branch.fanStopTemperature, "FanStopTemp", line, "");
+	readThousands(branch.fanHighDraw, "FanHighDraw", line, false);
+	readThousands(branch.fanLowDraw, "FanLowDraw", line, false);
 }
 
 // a row of TraxxLoadLine: the share of the rated power of the engine and the revolutions it is given at [rpm]
@@ -201,6 +257,22 @@ void physics::br285::MainCircuit::Complete(Definition const &vehicle)
 		need(keys.empty(), std::format("{} of TraxxDrive:", keys));
 	}
 	need(controller.config.loadLine.IsValid(), "TraxxLoadLine: of two rows or more with the shares of the power and the revolutions rising");
+	if (resistorRead)
+	{
+		auto const &branch{resistor.config};
+		std::array const needed{
+		    NeededKey{"Branches", static_cast<double>(branch.branches)},
+		    NeededKey{"R20", branch.coldResistance},
+		    NeededKey{"Power", branch.ratedPower},
+		    NeededKey{"Tmax", branch.greatestTemperature - BrakingResistor::coldTemperature},
+		    NeededKey{"Capacity", branch.heatCapacity},
+		    NeededKey{"UA", branch.conductance},
+		};
+		auto const keys{missingKeys(needed)};
+		need(keys.empty(), std::format("{} of TraxxBrakeResistor:", keys));
+	}
+	// the motors can't brake into nothing
+	need(resistorRead || controller.config.brakeForce <= 0.0, "TraxxBrakeResistor: for the dynamic brake of DynBrakeForce");
 	need(vehicle.dieselElectric, "EngineType=DieselElectric");
 	need(vehicle.governor, "DieselTorqueModel=Yes");
 	need(motorCount > 0 && momentArm > 0.0 && gearEfficiency > 0.0, "powered wheelsets with Wheels: D and Engine: Trans, TransEff");
@@ -226,13 +298,16 @@ void physics::br285::MainCircuit::Update(Inputs const &in)
 	auto const rated{RatedRevolutions()};
 	auto const available{enginePower(in.governor, in.engineRevolutions)};
 	auto const running{available > 0.0};
-	// the fans of the motors by the force of the step before
+	// the fans of the motors by the force of the step before, those of the braking resistor as that step left them
 	PowerChain const chain{
 	    .generatorEfficiency = in.governor != nullptr ? in.governor->config.generatorEfficiency : 1.0,
 	    .tractionEfficiency = config.converterEfficiency * config.motorEfficiency * gearEfficiency,
-	    .auxiliaryPower = AuxiliaryPower(controller.Force()),
+	    .auxiliaryPower = AuxiliaryPower(controller.Force()) + resistor.FanDraw(),
 	    .fanPower = std::max(in.radiatorFanPower, 0.0),
 	};
+	// braking, the chopper holds the DC link at its rated voltage
+	auto const brakingVoltage{link.config.ratedVoltage};
+	auto const resistors{resistor.config.IsValid()};
 	controller.Update({
 	    .effort = in.effort,
 	    .speed = in.speed,
@@ -241,14 +316,18 @@ void physics::br285::MainCircuit::Update(Inputs const &in)
 	    .ratedPower = in.governor != nullptr ? in.governor->FullLoadPower(rated) : 0.0,
 	    .chain = chain,
 	    .dt = in.dt,
+	    .resistorShare = resistor.Share(brakingVoltage),
+	    // what the resistors take and the auxiliaries besides; without resistors the power given back isn't counted
+	    .generatedLimit = resistors ? (resistor.Capacity(brakingVoltage) + chain.auxiliaryPower) / chain.tractionEfficiency : -1.0,
 	});
 	link.Update({
 	    .revolutionsShare = running ? 60.0 * in.engineRevolutions / rated : 0.0,
-	    .tractionPower = controller.WheelPower() / chain.tractionEfficiency,
+	    .tractionPower = resistors ? chain.LinkFromWheel(controller.WheelPower()) : std::max(0.0, chain.LinkFromWheel(controller.WheelPower())),
 	    .auxiliaryPower = chain.auxiliaryPower,
 	});
+	resistor.Update({.power = link.ResistorPower(), .ambient = in.ambient, .dt = in.dt});
 	// the generator with the auxiliaries of the DC link, and the fan of the cooling
-	shaftPower = running ? chain.ShaftFromWheel(controller.WheelPower()) : 0.0;
+	shaftPower = running ? chain.ShaftFromWheel(resistors ? controller.WheelPower() : std::max(0.0, controller.WheelPower())) : 0.0;
 }
 
 double physics::br285::MainCircuit::TargetRevolutions() const
@@ -285,7 +364,17 @@ std::vector<double> physics::br285::MainCircuit::SaveNumbers() const
 {
 	auto const control{controller.Save()};
 	auto const dc{link.Save()};
-	return {control.force, control.targetRevolutions, shaftPower, dc.voltage, dc.current, dc.tractionCurrent};
+	auto const braking{resistor.Save()};
+	return {control.force,
+	        control.targetRevolutions,
+	        shaftPower,
+	        dc.voltage,
+	        dc.current,
+	        dc.tractionCurrent,
+	        braking.temperature,
+	        braking.power,
+	        static_cast<double>(braking.fan),
+	        braking.warmed ? 1.0 : 0.0};
 }
 
 physics::DieselElectricMainCircuit::Numbers physics::br285::MainCircuit::NumbersOf(std::span<double const> const numbers) const
@@ -296,6 +385,11 @@ physics::DieselElectricMainCircuit::Numbers physics::br285::MainCircuit::Numbers
 	}
 	// revolutions, a power and a voltage are never under 0
 	if (numbers[1] < 0.0 || numbers[2] < 0.0 || numbers[3] < 0.0)
+	{
+		return {};
+	}
+	// of the braking resistor: a power not under 0, a fan standing, slow or fast, a mark of 0 or 1
+	if (numbers[7] < 0.0 || resistorFan(numbers[8]) == nullptr || (numbers[9] != 0.0 && numbers[9] != 1.0))
 	{
 		return {};
 	}
@@ -311,4 +405,8 @@ void physics::br285::MainCircuit::RestoreNumbers(std::span<double const> const n
 	controller.Restore({.force = numbers[0], .targetRevolutions = numbers[1]});
 	shaftPower = numbers[2];
 	link.Restore({.voltage = numbers[3], .current = numbers[4], .tractionCurrent = numbers[5]});
+	if (auto const *const fan{resistorFan(numbers[8])}; fan != nullptr)
+	{
+		resistor.Restore({.temperature = numbers[6], .power = numbers[7], .fan = *fan, .warmed = numbers[9] != 0.0});
+	}
 }
