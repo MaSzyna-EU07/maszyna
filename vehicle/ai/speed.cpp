@@ -286,6 +286,25 @@ TController::adjust_desired_speed_for_obstacles() {
         // prędkość pojazdu z przodu (zakładając, że jedzie w tę samą stronę!!!)
         auto const k { Obstacle.vehicle->physics->Vel };
 
+        if( occupied->CategoryFlag & 2 ) {
+            // a road vehicle keeps its distance to the one ahead as a driver does (car_following). the precaution
+            // below, made for trains, let a car go at 40 km/h within 100 m of a slower one and brake from 50 m short
+            // of it whatever the speeds: one at 70 km/h came into one at 27 km/h. also behind one going away from it,
+            // which the precaution leaves alone: a car standing 3 m behind one setting off at 5 km/h was let go at 30
+            auto const advice { car_following::follow( vel, k, Obstacle.distance ) };
+            VelDesired = min_speed( VelDesired, std::floor( advice.velocity ) );
+            if( advice.acceleration < 0.0 ) {
+                AccPreferred = std::min( advice.acceleration, AccPreferred );
+            }
+            // and it keeps an eye on the one ahead while it is braking or near it and either moves: some cars of the
+            // data speed up far faster than a car can (clio.fiz: Ftmax 82.4 kN for 990 kg), and one looking around once
+            // in two seconds went from standing to 26 km/h into the one 4 m ahead
+            if( advice.acceleration < 0.0
+             || ( Obstacle.distance < car_following::watch_distance && std::max( vel, k ) > EU07_AI_NOMOVEMENT ) ) {
+                ReactionTime = std::min( ReactionTime, 0.1 );
+            }
+        }
+
         if( k - vel < 5 ) {
             // porównanie modułów prędkości [km/h]
             // zatroszczyć się trzeba, jeśli tamten nie jedzie znacząco szybciej
@@ -297,19 +316,8 @@ TController::adjust_desired_speed_for_obstacles() {
                 ActualProximityDist,
                 Obstacle.distance );
 
-            if( occupied->CategoryFlag & 2 ) {
-                // a road vehicle keeps its distance to the one ahead as a driver does (car_following). the precaution
-                // below, made for trains, let a car go at 40 km/h within 100 m of a slower one and brake from 50 m short
-                // of it whatever the speeds: one at 70 km/h came into one at 27 km/h
-                auto const advice { car_following::follow( vel, k, Obstacle.distance ) };
-                VelDesired = min_speed( VelDesired, std::floor( advice.velocity ) );
-                if( advice.acceleration < 0.0 ) {
-                    AccPreferred = std::min( advice.acceleration, AccPreferred );
-                    // and it keeps an eye on the one ahead
-                    ReactionTime = std::min( ReactionTime, 0.1 );
-                }
-            }
-            else if( Obstacle.distance <= 250.0 ) {
+            // a road vehicle follows the one ahead by car_following, above
+            if( ( occupied->CategoryFlag & 2 ) == 0 && Obstacle.distance <= 250.0 ) {
                 // regardless of driving mode at close distance take precaution measures:
                 // match the other vehicle's speed or slow down if the other vehicle is stopped
                 VelDesired =

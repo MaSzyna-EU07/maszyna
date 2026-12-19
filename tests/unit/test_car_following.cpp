@@ -107,3 +107,11 @@ TEST_CASE("car following: a slow reaction of the AI (0.5 s) still keeps it off t
 	auto const result{follow_for(70.0, 27.0, 250.0, 120.0, 0.5)};
 	CHECK(result.closest > 0.5);
 }
+
+TEST_CASE("car_following: right behind one setting off, it may go no faster than that one") {
+	// clikox on Tomaszewo stood 3 m behind a4xld setting off at 5 km/h and was let go at 30 km/h: the precaution for trains looks
+	// only at a vehicle ahead not notably faster
+	auto const advice{car_following::follow(0.0, 5.1, 3.1)};
+	CHECK(advice.velocity == doctest::Approx(5.1));
+	CHECK(advice.acceleration == doctest::Approx(0.0));
+}

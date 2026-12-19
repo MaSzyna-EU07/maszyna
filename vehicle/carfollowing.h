@@ -30,6 +30,9 @@ inline constexpr double comfortable_braking{2.0};
 inline constexpr double hardest_braking{6.0};
 // [m/s²] the driver doesn't brake for less than this, the car rolls
 inline constexpr double least_braking{0.3};
+// [m] within this of the one ahead a driver keeps an eye on it while either moves (TController looks around every 0.1 s
+// instead of every 2 s)
+inline constexpr double watch_distance{50.0};
 
 struct advice {
 	double velocity{0.0}; // [km/h] the most the car may go at now
