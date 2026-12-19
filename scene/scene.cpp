@@ -1792,7 +1792,7 @@ basic_section::StreamsShapes() {
 void
 basic_section::NoteDrawRange( float const Range ) {
 
-    mainDrawRange().store( Range, std::memory_order_relaxed );
+    mainDrawRange().store( Range );
 }
 
 bool
@@ -1826,14 +1826,14 @@ void
 basic_section::NoteWaiting( std::size_t const Count ) {
 
     if( Count == 0 ) { return; }
-    waitingFrames().fetch_add( 1, std::memory_order_relaxed );
-    waitingSections().fetch_add( Count, std::memory_order_relaxed );
+    waitingFrames().fetch_add( 1 );
+    waitingSections().fetch_add( Count );
 }
 
 std::pair<std::uint64_t, std::uint64_t>
 basic_section::Waiting() {
 
-    return { waitingFrames().load( std::memory_order_relaxed ), waitingSections().load( std::memory_order_relaxed ) };
+    return { waitingFrames().load(), waitingSections().load() };
 }
 
 void
@@ -2045,17 +2045,17 @@ largest_section_radius() {
 float
 basic_section::largest_radius() {
 
-    return largest_section_radius().load( std::memory_order_relaxed );
+    return largest_section_radius().load();
 }
 
 void
 basic_section::note_radius( float const Radius ) {
 
     auto &largest { largest_section_radius() };
-    auto seen { largest.load( std::memory_order_relaxed ) };
+    auto seen { largest.load() };
     // another thread may have raised it meanwhile: compare_exchange_weak takes in seen what it holds now
     while( Radius > seen ) {
-        if( largest.compare_exchange_weak( seen, Radius, std::memory_order_relaxed ) ) {
+        if( largest.compare_exchange_weak( seen, Radius ) ) {
             break;
         }
     }
@@ -3496,7 +3496,7 @@ void
 basic_region::PrefetchShapes( glm::dvec3 const &Point, std::vector<route_prefetch::RoutePoint> const &Route, std::chrono::steady_clock::duration const Budget ) const {
 
     auto const deadline { std::chrono::steady_clock::now() + Budget };
-    auto drawRange { mainDrawRange().load( std::memory_order_relaxed ) };
+    auto drawRange { mainDrawRange().load() };
     if( drawRange <= 0.f ) {
         // the main view wasn't drawn yet (the loading screen): as far as it reaches without the fog
         drawRange = Global.BaseDrawRange * Global.fDistanceFactor * Global.fDistanceFactor;
