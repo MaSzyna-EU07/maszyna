@@ -63,7 +63,7 @@ editor_ui::editor_ui()
 void editor_ui::render_dockspace()
 {
 	// windows of the editor are docked around the 3d view, which is left free in the middle
-	auto *viewport{ImGui::GetMainViewport()};
+	auto const *viewport{ImGui::GetMainViewport()};
 	auto const dockspace{ImGui::GetID("###editordockspace")};
 	m_dockspace = dockspace;
 	if (islands())
@@ -98,9 +98,9 @@ void editor_ui::render_dockspace()
 	autohide_place();
 }
 
-void editor_ui::build_default_layout(unsigned int const Dockspace)
+void editor_ui::build_default_layout(unsigned int const Dockspace) const
 {
-	auto *viewport{ImGui::GetMainViewport()};
+	auto const *viewport{ImGui::GetMainViewport()};
 	ImGui::DockBuilderRemoveNode(Dockspace);
 	ImGui::DockBuilderAddNode(Dockspace, static_cast<ImGuiDockNodeFlags>(ImGuiDockNodeFlags_DockSpace) | ImGuiDockNodeFlags_PassthruCentralNode);
 	ImGui::DockBuilderSetNodePos(Dockspace, viewport->WorkPos);
@@ -344,8 +344,7 @@ void editor_ui::before_frame()
 	{
 		// the islands come: the layout of the docks is kept to be put back when they go. not before imgui.ini is read, which
 		// brings the one kept in an earlier session, nor over one kept already, nor when there are no docks to keep
-		auto const *context{ImGui::GetCurrentContext()};
-		if (context != nullptr && context->SettingsLoaded && m_docksnapshot.empty() && (false == docks_empty(m_dockspace) || false == m_autohide.empty()))
+		if (auto const *context{ImGui::GetCurrentContext()}; context != nullptr && context->SettingsLoaded && m_docksnapshot.empty() && (false == docks_empty(m_dockspace) || false == m_autohide.empty()))
 			m_docksnapshot = ImGui::SaveIniSettingsToMemory();
 		m_islandsteardown = true;
 		return;
@@ -380,7 +379,7 @@ std::string editor_ui::docks_report()
 	                   dockspace, m_autohide.size(), dock("###tooloptions"), dock("###inspector"), dock("###scenetree"), dock("###Node bank"), m_viewmin.x, m_viewmin.y, m_viewmax.x, m_viewmax.y);
 }
 
-void editor_ui::lay_islands()
+void editor_ui::lay_islands() const
 {
 	editor_islands::input in;
 	auto const min{work_min()};
@@ -404,7 +403,7 @@ void editor_ui::render_islands_dockspace(unsigned int const Dockspace)
 		m_islandsteardown = false;
 		m_autohide.clear();
 		m_autohideshown = 0;
-		auto *viewport{ImGui::GetMainViewport()};
+		auto const *viewport{ImGui::GetMainViewport()};
 		ImGui::DockBuilderRemoveNode(Dockspace);
 		ImGui::DockBuilderAddNode(Dockspace, static_cast<ImGuiDockNodeFlags>(ImGuiDockNodeFlags_DockSpace) | ImGuiDockNodeFlags_PassthruCentralNode);
 		ImGui::DockBuilderSetNodePos(Dockspace, viewport->WorkPos);
@@ -534,7 +533,7 @@ void draw_bank(ImDrawList *List, ImVec2 const C, float const S, ImU32 const Colo
 }
 } // namespace
 
-void editor_ui::render_rail()
+void editor_ui::render_rail() const
 {
 	if (false == place_island(island::rail))
 		return;
@@ -569,7 +568,7 @@ bool editor_ui::drawer_takes_escape()
 	return islands() && m_drawer != drawer::none && false == ImGui::GetIO().WantTextInput;
 }
 
-void editor_ui::render_islands_status()
+void editor_ui::render_islands_status() const
 {
 	// the outcome of the last operation and the selected node, as a caption at the bottom left of the 3d view
 	std::string text{m_layerspanel.status};
@@ -697,7 +696,7 @@ void autohide_vertical_text(ImDrawList *List, ImVec2 const Position, ImU32 const
 std::size_t editor_ui::autohide_group_of(unsigned int const Window)
 {
 	for (std::size_t index = 0; index < m_autohide.size(); ++index)
-		if (std::find(m_autohide[index].windows.begin(), m_autohide[index].windows.end(), Window) != m_autohide[index].windows.end())
+		if (std::ranges::find(m_autohide[index].windows, Window) != m_autohide[index].windows.end())
 			return index;
 	return static_cast<std::size_t>(-1);
 }
@@ -738,8 +737,8 @@ void editor_ui::autohide_pin(std::size_t const Group)
 {
 	if (Group >= m_autohide.size())
 		return;
-	auto &group{m_autohide[Group]};
-	auto *central{ImGui::DockBuilderGetCentralNode(m_dockspace)};
+	auto const &group{m_autohide[Group]};
+	auto const *central{ImGui::DockBuilderGetCentralNode(m_dockspace)};
 	ImGuiID target{0};
 	if (central != nullptr)
 	{
@@ -747,7 +746,7 @@ void editor_ui::autohide_pin(std::size_t const Group)
 		// gets split, so that docks taken there one by one come back the way they were, or the room of the view does
 		std::vector<ImGuiDockNode *> leaves;
 		autohide_leaves(ImGui::DockBuilderGetNode(m_dockspace), leaves);
-		ImGuiDockNode *neighbour{nullptr};
+		ImGuiDockNode const *neighbour{nullptr};
 		for (auto *leaf : leaves)
 			if (autohide_edge(leaf, central) == group.edge)
 				neighbour = leaf;
@@ -783,7 +782,7 @@ void editor_ui::autohide_show(unsigned int const Window, bool const Focus)
 
 void editor_ui::autohide_begin()
 {
-	auto &g{*GImGui};
+	auto const &g{*GImGui};
 	// all docks unpinned, or all pinned back when none is left. the unpinned ones are undocked at the start of the next frame
 	auto unpinall{false};
 	if (m_dockstoggle)
@@ -796,7 +795,7 @@ void editor_ui::autohide_begin()
 		{
 			for (std::size_t index = 0; index < m_autohide.size(); ++index)
 				m_autohidepin.push_back(index);
-			std::stable_sort(m_autohidepin.begin(), m_autohidepin.end(), [](std::size_t const Left, std::size_t const Right) { return m_autohide[Left].depth < m_autohide[Right].depth; });
+			std::ranges::stable_sort(m_autohidepin, [](std::size_t const Left, std::size_t const Right) { return m_autohide[Left].depth < m_autohide[Right].depth; });
 		}
 	}
 	for (auto const index : m_autohidepin)
@@ -971,7 +970,7 @@ void editor_ui::autohide_strips()
 
 void editor_ui::autohide_pins()
 {
-	auto &g{*GImGui};
+	auto const &g{*GImGui};
 	auto const &style{g.Style};
 	auto const size{g.FontSize};
 	auto const popup{ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel)};
@@ -1441,9 +1440,9 @@ void editor_ui::scene_rebuild()
 	{
 		if (entry.second == nullptr)
 			continue;
-		m_sceneentries.push_back({entry.first, entry.second->layer(), entry.second->group(), entry.second->name()});
+		m_sceneentries.emplace_back(entry.first, entry.second->layer(), entry.second->group(), entry.second->name());
 	}
-	std::sort(m_sceneentries.begin(), m_sceneentries.end(), [](scene_entry const &Left, scene_entry const &Right) {
+	std::ranges::sort(m_sceneentries, [](scene_entry const &Left, scene_entry const &Right) {
 		if (Left.layer != Right.layer)
 			return Left.layer < Right.layer;
 		if (Left.group != Right.group)
@@ -1465,8 +1464,7 @@ void editor_ui::scene_row(std::size_t const Entry)
 		ImGui::TextDisabled("%s", entry.name.c_str());
 		return;
 	}
-	auto const label{(node->name().empty() ? std::string{STR_C("(no name)")} : node->name()) + "##" + entry.uuid};
-	if (ImGui::Selectable(label.c_str(), node == m_node, ImGuiSelectableFlags_AllowDoubleClick) && m_sceneselect)
+	if (auto const label{(node->name().empty() ? std::string{STR_C("(no name)")} : node->name()) + "##" + entry.uuid}; ImGui::Selectable(label.c_str(), node == m_node, ImGuiSelectableFlags_AllowDoubleClick) && m_sceneselect)
 		m_sceneselect(node, ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left));
 	if (ImGui::IsItemHovered())
 	{
@@ -1835,7 +1833,7 @@ void editor_ui::set_notice(std::string const &Notice)
 	m_refusalnotice = true;
 }
 
-void editor_ui::render_refusal()
+void editor_ui::render_refusal() const
 {
 	auto const age{ImGui::GetTime() - m_refusaltime};
 	auto const shown{m_refusalnotice ? 7.0 : 4.0};
@@ -1898,7 +1896,7 @@ std::string const *editor_ui::get_active_node_template(bool bypassRandom)
 	return m_nodebankpanel.get_active_template();
 }
 
-nodebank_panel::edit_mode editor_ui::mode()
+nodebank_panel::edit_mode editor_ui::mode() const
 {
 	return m_track ? nodebank_panel::TRACK : m_nodebankpanel.mode;
 }
@@ -1912,15 +1910,15 @@ brush_object_list const &editor_ui::brush() const
 	return m_brushobjects;
 }
 
-functions_panel::rotation_mode editor_ui::rot_mode()
+functions_panel::rotation_mode editor_ui::rot_mode() const
 {
 	return m_functionspanel.rot_mode;
 }
-float editor_ui::rot_val()
+float editor_ui::rot_val() const
 {
 	return m_functionspanel.rot_value;
 }
-bool editor_ui::rot_from_last()
+bool editor_ui::rot_from_last() const
 {
 	return m_functionspanel.rot_from_last;
 }

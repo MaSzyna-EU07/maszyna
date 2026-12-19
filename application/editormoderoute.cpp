@@ -32,6 +32,7 @@ http:
 
 #include "imgui/imgui.h"
 #include "imgui/ImGuizmo.h"
+#include <format>
 #include <glm/gtc/type_ptr.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <algorithm>
@@ -41,6 +42,7 @@ http:
 #include <functional>
 #include <iterator>
 #include <set>
+#include <array>
 #include "application/editormodetrackshared.h"
 
 using namespace track_mode;
@@ -274,7 +276,7 @@ void editor_mode::route_read_stored(TTrack &Track)
 	bool reversed;
 	auto index{alignment_store::find(chain.start, chain.end, reversed)};
 	route.departed = alignment_store::departed(chain.tracks, route.departure);
-	auto const loose{std::any_of(chain.tracks.begin(), chain.tracks.end(), [](TTrack const *Track) { return false == alignment_store::on_track(*Track).has_value(); })};
+	auto const loose{std::ranges::any_of(chain.tracks, [](TTrack const *Track) { return false == alignment_store::on_track(*Track).has_value(); })};
 	bool digitized{false};
 	int parts{0};
 	int skipped{0};
@@ -420,7 +422,7 @@ void editor_mode::digitize_all(int *Kept, int *Failed)
 	std::string first;
 	for (auto *track : simulation::Paths.sequence())
 	{
-		if (track == nullptr || track->m_editorremoved || track->eType != tt_Normal || track->m_paths.empty() || false == editor_track::is_supported(*track) || visited.count(track) > 0)
+		if (track == nullptr || track->m_editorremoved || track->eType != tt_Normal || track->m_paths.empty() || false == editor_track::is_supported(*track) || visited.contains(track))
 			continue;
 		if (alignment_store::on_track(*track).has_value())
 			continue;
@@ -454,7 +456,7 @@ void editor_mode::digitize_all(int *Kept, int *Failed)
 int editor_mode::digitize_parts(editor_track::chain const &Chain, std::string *Reason, int &Skipped)
 {
 	auto const count{Chain.tracks.size()};
-	if (count == 0 || std::all_of(Chain.tracks.begin(), Chain.tracks.end(), [](TTrack const *Track) { return alignment_store::on_track(*Track).has_value(); }))
+	if (count == 0 || std::ranges::all_of(Chain.tracks, [](TTrack const *Track) { return alignment_store::on_track(*Track).has_value(); }))
 		return 0;
 	TTrack *culprit{nullptr};
 	std::string reason;
@@ -469,7 +471,7 @@ int editor_mode::digitize_parts(editor_track::chain const &Chain, std::string *R
 			*Reason = reason;
 		return 0;
 	}
-	auto const found{static_cast<std::size_t>(std::find(Chain.tracks.begin(), Chain.tracks.end(), culprit) - Chain.tracks.begin())};
+	auto const found{static_cast<std::size_t>(std::ranges::find(Chain.tracks, culprit) - Chain.tracks.begin())};
 	auto const split{found < count ? std::max<std::size_t>(1, found) : count / 2};
 	int parts{0};
 	for (auto const &[first, last] : {std::pair<std::size_t, std::size_t>{0, split - 1}, std::pair<std::size_t, std::size_t>{split, count - 1}})
@@ -691,7 +693,8 @@ void editor_mode::route_lay()
 		struct again
 		{
 			int shape;
-			glm::dvec3 press, release;
+			glm::dvec3 press;
+			glm::dvec3 release;
 			std::string name;
 			std::vector<std::string> names; // of the switches at the press and at the release
 		};
@@ -773,7 +776,8 @@ void editor_mode::route_lay()
 				return;
 			}
 			join_last_steps();
-			std::string back, left;
+			std::string back;
+			std::string left;
 			for (auto const &crossover : crossovers)
 			{
 				// the new line moved sideways: the press onto it, the release onto the other line
@@ -785,7 +789,7 @@ void editor_mode::route_lay()
 				else
 				{
 					left += (left.empty() ? "" : ", ") + crossover.name;
-					route.crossovers_out.push_back({crossover.shape, crossover.press, crossover.release, crossover.name, crossover.names});
+					route.crossovers_out.emplace_back(crossover.shape, crossover.press, crossover.release, crossover.name, crossover.names);
 				}
 			}
 			show_track_tab(tab);
@@ -912,7 +916,8 @@ bool editor_mode::route_relay_through_switches(editor_track::chain const &Chain,
 	struct placement
 	{
 		TTrack *track;
-		double from, length; // chainage along the new line
+		double from;
+		double length; // chainage along the new line
 		glm::dvec3 entry; // of the main track, where the chain comes in
 		double angle;
 	};
@@ -961,7 +966,7 @@ bool editor_mode::route_relay_through_switches(editor_track::chain const &Chain,
 			                     name(passage.track).c_str(), departure);
 			return false;
 		}
-		placements.push_back({passage.track, from, length, entry, angle});
+		placements.emplace_back(passage.track, from, length, entry, angle);
 		ends.push_back(from);
 		ends.push_back(from + length);
 	}
@@ -1039,7 +1044,7 @@ bool editor_mode::route_relay_through_switches(editor_track::chain const &Chain,
 	for (auto const &place : placements)
 	{
 		auto joints{editor_track::joints(*place.track)};
-		joints.erase(std::remove_if(joints.begin(), joints.end(), [&](editor_track::joint const &Joint) { return std::find(Chain.tracks.begin(), Chain.tracks.end(), Joint.other) != Chain.tracks.end(); }), joints.end());
+		std::erase_if(joints, [&](editor_track::joint const &Joint) { return std::ranges::find(Chain.tracks, Joint.other) != Chain.tracks.end(); });
 		remember(place.track);
 		std::vector<TTrack *> changed{place.track};
 		for (auto const &joint : joints)
@@ -1725,7 +1730,8 @@ bool editor_mode::render_route_band()
 		return Element.kind == alignment::element_kind::straight ? IM_COL32(255, 255, 255, 230) : Element.kind == alignment::element_kind::arc ? overlay_color::grip : IM_COL32(255, 140, 30, 255);
 	};
 	double peak{0.0};
-	bool left{false}, right{false};
+	bool left{false};
+	bool right{false};
 	for (auto const &element : result.elements)
 	{
 		auto const [from, to]{ends(element)};
@@ -1758,7 +1764,7 @@ bool editor_mode::render_route_band()
 		int arc{0};
 	};
 	std::vector<role> roles(static_cast<std::size_t>(count));
-	std::vector<int> arcs(design.vertices.size(), 0);
+	std::vector arcs(design.vertices.size(), 0);
 	{
 		int vertex{-1};
 		int arc{-1};
@@ -2017,8 +2023,7 @@ bool editor_mode::render_route_parameters()
 	item_tooltip("Common design speeds in km/h, picked with a click");
 	design.speed = std::max(1.0, design.speed);
 	ImGui::TextDisabled("%s", STR_C("Transition curve"));
-	int shape = static_cast<int>(design.shape);
-	if (segmented("transitionshape", shape,
+	if (int shape = static_cast<int>(design.shape); segmented("transitionshape", shape,
 	              {{static_cast<int>(alignment::transition_shape::cubic_parabola), STR_C("Cubic parabola"), "The usual one on the Polish lines"},
 	               {static_cast<int>(alignment::transition_shape::clothoid), STR_C("Clothoid"), "Curvature growing linearly with the length"}}))
 	{
@@ -2208,7 +2213,7 @@ bool editor_mode::render_route_vertex(int const Index)
 	{
 		changed = true;
 		if (vertex.compound && vertex.arcs.empty())
-			vertex.arcs.push_back({std::max(10.0, std::round(vertex.radius * 0.6 / 10.0) * 10.0), 0.0, 1.0});
+			vertex.arcs.emplace_back(std::max(10.0, std::round(vertex.radius * 0.6 / 10.0) * 10.0), 0.0, 1.0);
 	}
 	if (false == vertex.spirals)
 		item_tooltip("Curve made of arcs of different radii, each one its own path, joined with transitions");
@@ -2286,7 +2291,7 @@ bool editor_mode::render_route_vertex(int const Index)
 		if (ImGui::SmallButton(STR_C("Add a radius")))
 		{
 			auto const last{vertex.arcs.empty() ? vertex.radius : vertex.arcs.back().radius};
-			vertex.arcs.push_back({std::max(10.0, std::round(last * 0.8 / 10.0) * 10.0), 0.0, 1.0});
+			vertex.arcs.emplace_back(std::max(10.0, std::round(last * 0.8 / 10.0) * 10.0), 0.0, 1.0);
 			changed = true;
 		}
 		item_tooltip("Another arc after the last one, the angle of the curve is shared out by the shares");
@@ -2421,9 +2426,9 @@ void editor_mode::render_route_result()
 	if (elements)
 	{
 		ImGui::TextDisabled(STR_C("Straight available beyond the ends: %.2f / %.2f m"), design.start_reserve, design.end_reserve);
-		static char const *const kinds[] = {"straight", "transition", "arc", "transition", "transition between arcs"};
+		static std::array const kinds = {"straight", "transition", "arc", "transition", "transition between arcs"};
 		for (auto const &e : result.elements)
-			ImGui::Text("km %s  %-10s  L %8.2f m%s", profile::format_chainage(m_route.origin + e.chainage).c_str(), STR_C(kinds[static_cast<int>(e.kind)]), e.length, e.kind == alignment::element_kind::straight ? "" : ("  R " + std::to_string(static_cast<int>(std::round(e.radius))) + " m").c_str());
+			ImGui::Text("km %s  %-10s  L %8.2f m%s", profile::format_chainage(m_route.origin + e.chainage).c_str(), STR_C(kinds[static_cast<int>(e.kind)]), e.length, e.kind == alignment::element_kind::straight ? "" : (std::format("  R {} m", static_cast<int>(std::round(e.radius)))).c_str());
 		ImGui::TreePop();
 	}
 
@@ -2447,8 +2452,7 @@ void editor_mode::render_route_result()
 
 editor_track::straight const &editor_mode::current_straight()
 {
-	auto *track{selected_track()};
-	if (track != m_straights.current_for)
+	if (auto *track{selected_track()}; track != m_straights.current_for)
 	{
 		m_straights.current_for = track;
 		m_straights.handle = -1;

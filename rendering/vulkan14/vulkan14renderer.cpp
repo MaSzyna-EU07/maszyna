@@ -285,7 +285,7 @@ bool vulkan14_renderer::context::record(frame &Frame, bool const Uploads, bool c
 	record_time = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
 	record_calls = Frame.commands.calls();
 	record_chunks = chunks;
-	return std::find(Frame.chunks.begin(), Frame.chunks.end(), VK_NULL_HANDLE) == Frame.chunks.end();
+	return std::ranges::find(Frame.chunks, VK_NULL_HANDLE) == Frame.chunks.end();
 }
 
 bool vulkan14_renderer::context::execute(render_job &Job, char const *&Failure)
@@ -771,8 +771,7 @@ bool vulkan14_renderer::context::create_core(std::uint32_t const Frames, std::st
 	auto const &limits{device.caps().limits};
 	(void)limits;
 	// the blocks of the frame are read by the passes of the compute queue too (the async compute)
-	auto const ringusage{VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT};
-	if (false == ring.create(memory, ring_size, Frames, ringusage, "frame ring", ring_tail, true))
+	if (auto const ringusage{VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT}; false == ring.create(memory, ring_size, Frames, ringusage, "frame ring", ring_tail, true))
 	{
 		Reason = "no ring for the data of the frames";
 		return false;
@@ -1214,8 +1213,7 @@ bool vulkan14_renderer::AddViewport(global_settings::extraviewport_config const 
 			return false;
 		}
 		auto swapchain{std::make_unique<vk14::swapchain>()};
-		std::string reason;
-		if (false == swapchain->create(ctx.instance, ctx.device, window, "viewport " + conf.monitor, static_cast<std::uint32_t>(ctx.frames.size()), reason))
+		if (std::string reason; false == swapchain->create(ctx.instance, ctx.device, window, "viewport " + conf.monitor, static_cast<std::uint32_t>(ctx.frames.size()), reason))
 		{
 			vk14::log_error(reason);
 			return false;

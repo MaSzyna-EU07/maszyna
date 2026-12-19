@@ -636,11 +636,10 @@ std::string run_closing(world_logic_cache::context const &Context) {
 std::vector<run> make_runs(std::vector<item> &Items, world_logic_cache::statement_table const &Table) {
 	std::vector<run> runs;
 	world_logic_cache::context current;
-	for (auto &next : Items) {
+	for (auto const &next : Items) {
 		auto const context{next.anycontext ? current : context_of(Table, next.context)};
 		auto const surroundings{next.tile != 0};
-		auto const region{surroundings ? next.tile : next.region};
-		if (runs.empty() || runs.back().region != region || runs.back().surroundings != surroundings || false == (context == current)) {
+		if (auto const region{surroundings ? next.tile : next.region}; runs.empty() || runs.back().region != region || runs.back().surroundings != surroundings || false == (context == current)) {
 			if (false == runs.empty())
 				runs.back().text += run_closing(current);
 			runs.emplace_back(region, run_opening(context), surroundings);
@@ -695,7 +694,7 @@ void splitter::make_package(map_run &Run, std::set<std::string> &Folders, split_
 	result.runs = make_runs(Run.items, m_table);
 	if (Run.next_context.has_value()) {
 		// the rotation the map leaves to the scenario after it, as a rotation set in a file stays after the file
-		result.runs.push_back({0, run_opening(context_of(m_table, *Run.next_context))});
+		result.runs.emplace_back( 0, run_opening(context_of(m_table, *Run.next_context)) );
 	}
 	result.files.assign(Run.files.begin(), Run.files.end());
 	Result.packages.push_back(std::move(result));

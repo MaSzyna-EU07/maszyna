@@ -697,8 +697,8 @@ private:
     std::string m_assignment;
     glm::dvec3 vCommandLocation; // polozenie wskaznika, sygnalizatora lub innego obiektu do ktorego odnosi sie komenda // NOTE: not used
     DriverOrders OrderList[ maxorders ]; // lista rozkazów
-    int OrderPos = 0,
-        OrderTop = 0; // rozkaz aktualny oraz wolne miejsce do wstawiania nowych
+    int OrderPos = 0;
+    int OrderTop = 0; // rozkaz aktualny oraz wolne miejsce do wstawiania nowych
 
 // scantable
 // methods
@@ -816,7 +816,7 @@ private:
     }
     std::size_t TableSize() const { return sSpeedTable.size(); }
     void TableClear();
-    int TableDirection() { return iTableDirection; }
+    int TableDirection() const { return iTableDirection; }
     // Ra: stare funkcje skanujące, używane do szukania sygnalizatora z tyłu
     bool IsOccupiedByAnotherConsist( TTrack *Track, double const Distance = 0 );
     bool isOtherConsistInTheWay( TDynamicObject const *dynamic, TTrack const *track, double const distance ) const;

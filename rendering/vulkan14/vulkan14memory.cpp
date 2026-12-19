@@ -269,9 +269,9 @@ std::string describe(VkDeviceAddress const Lower, VkDeviceAddress const Upper)
 	return (result.empty() ? std::string("in nothing known") : result);
 }
 
-// the device address of the memory of an image in a block of the allocator: a buffer bound to the same memory tells it, and goes.
-// 0 where that can't be (the memory type or the alignment doesn't take a buffer)
-VkDeviceAddress image_address(VmaAllocator const Allocator, VkDevice const Device, VmaAllocation const Allocation, VmaAllocationInfo const &Allocated)
+// the device address of the memory of an image, or of a buffer without an address of its own, in a block of the allocator: a buffer
+// bound to the same memory tells it, and goes. 0 where that can't be (the memory type or the alignment doesn't take a buffer)
+VkDeviceAddress memory_address(VmaAllocator const Allocator, VkDevice const Device, VmaAllocation const Allocation, VmaAllocationInfo const &Allocated)
 {
 	VkBufferCreateInfo info{};
 	info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
@@ -533,9 +533,13 @@ bool buffer::create(allocator const &Allocator, VkDeviceSize Size, VkBufferUsage
 
 	VmaAllocationInfo allocated{};
 	auto const registered{address_registry::enabled()};
-	if (registered)
+	// a buffer only copied from and to (a staging buffer, a readback one) gets no address of its own: with one the allocator counts
+	// it as read by the shaders and puts it in the memory of the device the cpu can write to. its address in the registry is that of
+	// its memory, as an image's
+	auto const copied{(Usage & ~VkBufferUsageFlags{VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT}) == 0};
+	if (registered && (false == copied))
 	{
-		// every buffer has its address, so the report of a lost device can tell which one the gpu went wrong in
+		// every other buffer has its address, so the report of a lost device can tell which one the gpu went wrong in
 		info.usage |= VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
 	}
 	if (!VK14_VERIFY(vmaCreateBuffer(Allocator.handle(), &info, &allocation, &m_buffer, &m_allocation, &allocated)))
@@ -554,7 +558,13 @@ bool buffer::create(allocator const &Allocator, VkDeviceSize Size, VkBufferUsage
 	}
 	if (registered)
 	{
-		address_registry::add(handle_value(m_buffer), {m_address, allocated.deviceMemory, allocated.offset, info.size, Name.empty() ? std::string("unnamed") : Name, false, false, {}});
+		auto address{m_address};
+		if (VmaAllocationInfo2 extended{}; address == 0)
+		{
+			vmaGetAllocationInfo2(Allocator.handle(), m_allocation, &extended);
+			address = (extended.dedicatedMemory == VK_TRUE ? VkDeviceAddress{0} : address_registry::memory_address(Allocator.handle(), Allocator.device_handle(), m_allocation, allocated));
+		}
+		address_registry::add(handle_value(m_buffer), {address, allocated.deviceMemory, allocated.offset, info.size, Name.empty() ? std::string("unnamed") : Name, false, false, {}});
 	}
 	m_allocator = Allocator.handle();
 	m_size = Size;
@@ -671,7 +681,7 @@ bool image::create(allocator const &Allocator, image_desc const &Desc, std::stri
 		VmaAllocationInfo2 extended{};
 		vmaGetAllocationInfo2(m_allocator, m_allocation, &extended);
 		auto const dedicated{extended.dedicatedMemory == VK_TRUE};
-		auto const address{dedicated ? VkDeviceAddress{0} : address_registry::image_address(m_allocator, m_device, m_allocation, allocated)};
+		auto const address{dedicated ? VkDeviceAddress{0} : address_registry::memory_address(m_allocator, m_device, m_allocation, allocated)};
 		address_registry::add(handle_value(m_image), {address, allocated.deviceMemory, allocated.offset, allocated.size, Name.empty() ? std::string("unnamed") : Name, true, dedicated, {}});
 	}
 

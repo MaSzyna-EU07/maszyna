@@ -54,6 +54,7 @@ http://mozilla.org/MPL/2.0/.
 #include <fstream>
 #include <map>
 #include <sstream>
+#include <string_view>
 #include "application/editormodeselftest.h"
 #include "physics/vehicle.h"
 
@@ -225,7 +226,7 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 		{
 			if (track == nullptr || track->m_editorremoved)
 				continue;
-			auto &section{simulation::Region->section(track->location())};
+			auto const &section{simulation::Region->section(track->location())};
 			if (false == section.m_geometrycreated)
 				continue;
 			track->rebuild_geometry(section.m_geometrybank);
@@ -264,7 +265,7 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 		double to{0.0};
 		double step{0.1};
 		words >> name >> from >> to >> step;
-		auto *sweep{simulation::Sweeps.find(name)};
+		auto const *sweep{simulation::Sweeps.find(name)};
 		if (sweep == nullptr)
 			return selftest_result::handled;
 		auto const side{sweep->definition().lateral >= 0.0 ? 1 : 0};
@@ -352,7 +353,7 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 			expanded.push_back(format("mouse %.1f %.1f", point.x, point.y));
 			expanded.push_back("wait " + std::to_string(std::max(1, every)));
 			if (shots == "shot")
-				expanded.push_back("screenshot");
+				expanded.emplace_back("screenshot");
 		}
 		test.lines.insert(test.lines.begin() + static_cast<std::ptrdiff_t>(test.next), expanded.begin(), expanded.end());
 		return selftest_result::handled;
@@ -381,7 +382,8 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 	if (command == "layermerge")
 	{
 		// the layer of the first file merged into the layer of the second, as the Merge button of the layers panel does
-		std::string source, target;
+		std::string source;
+		std::string target;
 		words >> source >> target;
 		auto const from{selftest_layer(source)};
 		auto const into{selftest_layer(target)};
@@ -961,7 +963,7 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 	}
 	if (command == "modelbox")
 	{
-		auto *model{dynamic_cast<TAnimModel *>(m_node)};
+		auto const *model{dynamic_cast<TAnimModel *>(m_node)};
 		bend_source source;
 		if (model == nullptr || false == bend_source_of_selection(source))
 		{
@@ -1124,7 +1126,7 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 	{
 		std::string name;
 		words >> name;
-		auto *cell{simulation::Memory.find(name)};
+		auto const *cell{simulation::Memory.find(name)};
 		WriteLog("SELFTEST memcell " + name + (cell != nullptr ? format(": %s %.1f %.1f", cell->Text().c_str(), cell->Value1(), cell->Value2()) : std::string{": none"}));
 		return selftest_result::handled;
 	}
@@ -1207,7 +1209,7 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 		if (false == name.empty())
 		{
 			auto const &records{switch_store::records()};
-			auto const known{std::find_if(records.begin(), records.end(), [&](switch_store::record const &Entry) { return Entry.name == name; })};
+			auto const known{std::ranges::find_if(records, [&](switch_store::record const &Entry) { return Entry.name == name; })};
 			what = known != records.end() ? format(": %s %s, %zu parts", known->kind.c_str(), switch_store::label(*known).c_str(), known->parts.size()) : ": no record " + name;
 		}
 		WriteLog("SELFTEST undo" + what);

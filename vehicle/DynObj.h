@@ -70,7 +70,6 @@ int const ANIM_WIPERS = 9;
 int const ANIM_TYPES = 10; // Ra: ilość typów animacji
 
 class TAnim;
-//typedef void(__closure *TUpdate)(TAnim *pAnim); // typ funkcji aktualizującej położenie submodeli
 using TUpdate = std::function<void(TAnim *)>; // __closure is Borland-specific extension
 
 // McZapkie-250202
@@ -145,7 +144,6 @@ class TAnimPant
     // the pantograph at the wire)
     float arc{0.f};
     glm::dvec3 arc_position{0.0};
-    // double fHorizontal; //Ra 2015-01: położenie drutu względem osi pantografu
 
     // factory ktore mozna nadpisac z fiza
 	float rd1rf{1.f}; // mnoznik obrotu ramienia dolnego 1
@@ -200,7 +198,6 @@ public:
         float *fFloatBase; // jakiś float w fizyce
         int *iIntBase; // jakiś int w fizyce
     };
-    // void _fastcall Update(); //wskaźnik do funkcji aktualizacji animacji
     int iFlags{ 0 }; // flagi animacji
     float fMaxDist; // do jakiej odległości wykonywana jest animacja NOTE: square of actual distance
     float fSpeed; // parametr szybkości animacji
@@ -248,10 +245,11 @@ class TDynamicObject { // klasa pojazdu
 public:
     static bool bDynamicRemove; // moved from ground
 
-//private: // położenie pojazdu w świecie oraz parametry ruchu
     glm::dvec3 vPosition; // Ra: pozycja pojazdu liczona zaraz po przesunięciu
 	ByEnd<glm::dvec3> vCoulpler; // współrzędne sprzęgów do liczenia zderzeń czołowych
-	glm::dvec3 vUp, vFront, vLeft; // wektory jednostkowe ustawienia pojazdu
+	glm::dvec3 vUp;
+	glm::dvec3 vFront;
+	glm::dvec3 vLeft; // wektory jednostkowe ustawienia pojazdu
     int iDirection; // kierunek pojazdu względem czoła składu (1=zgodny,0=przeciwny)
     TTrackShape ts; // parametry toru przekazywane do fizyki
     TTrackParam tp; // parametry toru przekazywane do fizyki
@@ -278,7 +276,6 @@ public:
     int NextConnectedNo() const;
     int PrevConnectedNo() const;
 
-	//    double fTrackBlock; // odległość do przeszkody do dalszego ruchu (wykrywanie kolizji z innym pojazdem)
 
     // modele składowe pojazdu
     TModel3d *mdModel; // model pudła
@@ -593,7 +590,10 @@ private:
     TButton btCCtrl2;
     TButton btCPass1; // mostki przejsciowe
     TButton btCPass2;
-    char cp1, sp1, cp2, sp2; // ustawienia węży
+    char cp1;
+    char sp1;
+    char cp2;
+    char sp2; // ustawienia węży
 
     TButton m_endsignal12; // sygnalu konca pociagu
     TButton m_endsignal13;
@@ -798,11 +798,6 @@ private:
         return m_variantseed; }
     std::string asBaseDir;
 
-    //    std::ofstream PneuLogFile; //zapis parametrow pneumatycznych
-    // youBy - dym
-    // TSmoke Smog;
-    // float EmR;
-    // vector3 smokeoffset;
 
 	TDynamicObject * ABuScanNearestObject(glm::vec3 pos, TTrack *Track, double ScanDir, double ScanDist,
 	                                                int &CouplNr);
@@ -1145,22 +1140,12 @@ public:
         return vCoulpler[iDirection]; };
     inline glm::dvec3 CouplerPosition( VehicleEnd const End ) const {
         return vCoulpler[ End ]; }
-    inline glm::dvec3 AxlePositionGet() {
+    inline glm::dvec3 AxlePositionGet() const {
         return iAxleFirst ?
             Axle1.pPosition :
             Axle0.pPosition; };
     inline double Roll() {
         return Axle1.GetRoll() + Axle0.GetRoll(); }
-/*
-    // TODO: check if scanning takes into account direction when selecting axle
-    // if it does, replace the version above
-    // if it doesn't, fix it so it does
-    inline glm::dvec3 AxlePositionGet() {
-        return (
-            iDirection ?
-                ( iAxleFirst ? Axle1.pPosition : Axle0.pPosition ) :
-                ( iAxleFirst ? Axle0.pPosition : Axle1.pPosition ) ); }
-*/
     inline glm::dvec3 VectorFront() const {
         return vFront; };
     inline glm::dvec3 VectorUp() const {

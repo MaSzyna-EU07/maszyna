@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Logs.h"
 
 #include <algorithm>
+#include <format>
 #include <cmath>
 #include <cstdlib>
 #include <set>
@@ -48,7 +49,7 @@ std::string word(std::string const &Text)
 	if (Text.empty())
 		return "-";
 	auto result{Text};
-	std::replace(result.begin(), result.end(), ' ', '_');
+	std::ranges::replace(result, ' ', '_');
 	return result;
 }
 
@@ -194,7 +195,8 @@ void load()
 					line >> entry.middle;
 				else if (keyword == "lift")
 				{
-					glm::dvec3 from{0.0}, to{0.0};
+					glm::dvec3 from{0.0};
+					glm::dvec3 to{0.0};
 					line >> entry.lift >> from.x >> from.y >> from.z >> to.x >> to.y >> to.z >> keyword >> entry.ramp;
 					entry.lift_end = entry.lift;
 					entry.lift_from = context.to_world(from);
@@ -220,7 +222,7 @@ void load()
 	g_base = g_records;
 	g_changed = false;
 	if (false == g_records.empty())
-		WriteLog("Editor: " + std::to_string(g_records.size()) + " switch record(s) read from the scenery", logtype::generic);
+		WriteLog(std::format("Editor: {} switch record(s) read from the scenery", g_records.size()), logtype::generic);
 }
 
 std::vector<record> const &records()
@@ -232,7 +234,7 @@ std::vector<record> const &records()
 bool has(std::string const &Name)
 {
 	auto const &all{records()};
-	return std::any_of(all.begin(), all.end(), [&](record const &Record) { return Record.name == Name; });
+	return std::ranges::any_of(all, [&](record const &Record) { return Record.name == Name; });
 }
 
 std::optional<record> named(TTrack const &Track)
@@ -242,7 +244,7 @@ std::optional<record> named(TTrack const &Track)
 	if (name.empty())
 		return std::nullopt;
 	for (auto const &entry : g_records)
-		if (entry.kind != "connection" && std::find(entry.parts.begin(), entry.parts.end(), name) != entry.parts.end())
+		if (entry.kind != "connection" && std::ranges::find(entry.parts, name) != entry.parts.end())
 			return entry;
 	return std::nullopt;
 }
@@ -255,7 +257,7 @@ std::vector<record> connections(TTrack const &Track)
 	if (name.empty())
 		return result;
 	for (auto const &entry : g_records)
-		if (entry.kind == "connection" && std::find(entry.parts.begin(), entry.parts.end(), name) != entry.parts.end())
+		if (entry.kind == "connection" && std::ranges::find(entry.parts, name) != entry.parts.end())
 			result.push_back(entry);
 	return result;
 }
@@ -265,8 +267,7 @@ std::optional<record> of(TTrack const &Track)
 	auto const found{named(Track)};
 	if (false == found.has_value())
 		return std::nullopt;
-	auto const *first{usable(found->parts.front())};
-	if (first == nullptr || false == in_shape(*found, *first))
+	if (auto const *first{usable(found->parts.front())}; first == nullptr || false == in_shape(*found, *first))
 		return std::nullopt;
 	return found;
 }
@@ -310,8 +311,7 @@ void put(record Entry, scene::layer_handle const Layer)
 		Entry.shape = measure(*first);
 		Entry.shaped = true;
 	}
-	auto const existing{std::find_if(g_records.begin(), g_records.end(), [&](record const &Other) { return Other.name == Entry.name && Other.kind == Entry.kind; })};
-	if (existing != g_records.end())
+	if (auto const existing{std::ranges::find_if(g_records, [&](record const &Other) { return Other.name == Entry.name && Other.kind == Entry.kind; })}; existing != g_records.end())
 	{
 		Entry.layer = existing->layer;
 		if (Entry.number == "-")
@@ -335,7 +335,7 @@ void forget(std::string const &Name)
 		if (entry.name == Name)
 			layers.insert(entry.layer);
 	auto const count{g_records.size()};
-	g_records.erase(std::remove_if(g_records.begin(), g_records.end(), [&](record const &Entry) { return Entry.name == Name; }), g_records.end());
+	std::erase_if(g_records, [&](record const &Entry) { return Entry.name == Name; });
 	g_changed = g_changed || g_records.size() != count;
 	for (auto const layer : layers)
 		mark(layer);
@@ -396,11 +396,11 @@ void tidy()
 			break;
 		}
 	}
-	auto const gone = [](record const &Entry) { return std::any_of(Entry.parts.begin(), Entry.parts.end(), [](std::string const &Part) { return usable(Part) == nullptr; }); };
+	auto const gone = [](record const &Entry) { return std::ranges::any_of(Entry.parts, [](std::string const &Part) { return usable(Part) == nullptr; }); };
 	for (auto const &entry : g_records)
 		if (gone(entry))
 			layers.insert(entry.layer);
-	g_records.erase(std::remove_if(g_records.begin(), g_records.end(), gone), g_records.end());
+	std::erase_if(g_records, gone);
 	for (auto const layer : layers)
 		mark(layer);
 	g_changed = g_changed || false == layers.empty();

@@ -208,7 +208,9 @@ void gfx::local_lights::gather(glm::dvec3 const &Camera, scene::basic_region &Re
 	m_lights.clear();
 	m_cablights.clear();
 	m_cablampon = false;
-	m_scenerycount = m_vehiclecount = m_compartmentcount = 0;
+	m_compartmentcount = 0;
+	m_vehiclecount = m_compartmentcount;
+	m_scenerycount = m_vehiclecount;
 	m_walkgeometry = &Geometry;
 
 	// the editor adds, moves and removes instances in the cells. it can also do it in the frame it is turned off in. the cells not
@@ -313,7 +315,7 @@ void gfx::local_lights::gather(glm::dvec3 const &Camera, scene::basic_region &Re
 		}
 
 		// the most important lights first: when the light buffer or the list of a cluster fills up, the others are left out
-		std::sort(std::begin(m_lights), std::end(m_lights), [&Camera](light const &Left, light const &Right) {
+		std::ranges::sort(m_lights, [&Camera](light const &Left, light const &Right) {
 			return glm::length2(Left.position - Camera) / std::max(max_component(Left.color), 1e-6f) < glm::length2(Right.position - Camera) / std::max(max_component(Right.color), 1e-6f);
 		});
 	}
@@ -408,7 +410,11 @@ void gfx::local_lights::reset()
 	m_cells.clear();
 	m_sections.clear();
 	m_models.clear();
-	m_scenerycount = m_vehiclecount = m_compartmentcount = m_placed = m_dropped = 0;
+	m_dropped = 0;
+	m_placed = m_dropped;
+	m_compartmentcount = m_placed;
+	m_vehiclecount = m_compartmentcount;
+	m_scenerycount = m_vehiclecount;
 	Moths.reset();
 }
 
@@ -599,7 +605,7 @@ void gfx::local_lights::gather_cab_lights(gfx::geometrybank_manager const &Geome
 	}
 
 	// the brightest first: the first ones get the shadow maps, the brightest lights the probe of the cab
-	std::stable_sort(std::begin(m_cablights), std::end(m_cablights), [](cab_light const &Left, cab_light const &Right) { return max_component(Left.source.color) > max_component(Right.source.color); });
+	std::ranges::stable_sort(m_cablights, [](cab_light const &Left, cab_light const &Right) { return max_component(Left.source.color) > max_component(Right.source.color); });
 	if (m_cablights.size() > CAB_LIGHTS_MAX)
 	{
 		m_cablights.resize(CAB_LIGHTS_MAX);
@@ -827,7 +833,7 @@ gfx::local_lights::section_data const &gfx::local_lights::section(TModel3d const
 			data.extent = 0.5f * (max - min);
 		}
 	}
-	return m_sections.emplace(Section, data).first->second;
+	return m_sections.try_emplace(Section, data).first->second;
 }
 
 gfx::local_lights::section_data const &gfx::local_lights::model_bounds(TModel3d *Model, gfx::geometrybank_manager const &Geometry)

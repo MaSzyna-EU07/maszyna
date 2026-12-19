@@ -152,7 +152,7 @@ basic_event::event_conditions::test() const {
     if( flags & ( flags::text | flags::value1 | flags::value2 ) ) {
         // porównanie wartości
         for( auto &cellwrapper : *memcompare_cells ) {
-            auto *cell { static_cast<TMemCell *>( std::get<scene::basic_node *>( cellwrapper ) ) };
+            auto const *cell { static_cast<TMemCell *>( std::get<scene::basic_node *>( cellwrapper ) ) };
             if( cell == nullptr ) {
                 continue; // though this is technically error, we treat it as a success to maintain backward compatibility
             }
@@ -279,7 +279,7 @@ basic_event::export_as_text( std::ostream &Output ) const {
     else {
         auto targetidx { 0 };
         for( auto &target : m_targets ) {
-            auto *targetnode { std::get<scene::basic_node *>( target ) };
+            auto const *targetnode { std::get<scene::basic_node *>( target ) };
             Output
                 << ( targetnode != nullptr ? targetnode->name() : std::get<std::string>( target ) )
                 << ( ++targetidx < m_targets.size() ? '|' : ' ' );
@@ -488,7 +488,7 @@ getvalues_event::init() {
     init_targets( simulation::Memory, "memory cell" );
     // custom target initialization code
     for( auto &target : m_targets ) {
-        auto *targetcell { static_cast<TMemCell *>( std::get<scene::basic_node *>( target ) ) };
+        auto const *targetcell { static_cast<TMemCell *>( std::get<scene::basic_node *>( target ) ) };
         if( targetcell == nullptr ) { continue; }
         if( targetcell->IsVelocity() ) {
             // jeśli odczyt komórki a komórka zawiera komendę SetVelocity albo ShuntVelocity
@@ -953,7 +953,7 @@ whois_event::run_() {
     if( m_activator == nullptr ) {
         // no triggering vehicle to report on - most likely whois was launched from a
         // scenery event chain rather than a track/isolation crossing
-        WriteLog( "Type: WhoIs (" + std::to_string( m_input.flags ) + ") - no activator, event ignored" );
+        WriteLog(std::format("Type: WhoIs ({}) - no activator, event ignored", m_input.flags));
         return;
     }
 
@@ -1170,7 +1170,7 @@ logvalues_event::run_() {
     else {
         // jeśli była podana nazwa komórki
         for( auto &target : m_targets ) {
-            auto *targetcell { static_cast<TMemCell *>( std::get<scene::basic_node *>( target ) ) };
+            auto const *targetcell { static_cast<TMemCell *>( std::get<scene::basic_node *>( target ) ) };
             if( targetcell == nullptr ) { continue; }
             targetcell->LogValues();
         }
@@ -1438,7 +1438,7 @@ multi_event::export_as_text_( std::ostream &Output ) const {
 
     for( auto const &childevent : m_children ) {
         if( true == std::get<bool>( childevent ) ) {
-            auto *childeventdata { std::get<basic_event *>( childevent ) };
+            auto const *childeventdata { std::get<basic_event *>( childevent ) };
             Output
                 << ( childeventdata != nullptr ?
                     childeventdata->m_name :
@@ -1451,7 +1451,7 @@ multi_event::export_as_text_( std::ostream &Output ) const {
         Output << "else ";
         for( auto const &childevent : m_children ) {
             if( false == std::get<bool>( childevent ) ) {
-                auto *childeventdata{ std::get<basic_event *>( childevent ) };
+                auto const *childeventdata{ std::get<basic_event *>( childevent ) };
                 Output
                     << ( childeventdata != nullptr ?
                         childeventdata->m_name :
@@ -1505,8 +1505,15 @@ sound_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpad ) {
 void
 sound_event::run_() {
 
+    auto const *soundmodename { "stop" };
+    if( m_soundmode == 1 ) {
+        soundmodename = "play";
+    }
+    else if( m_soundmode == -1 ) {
+        soundmodename = "loop";
+    }
     WriteLog(
-        "Type: Sound - [" + std::string( m_soundmode == 1 ? "play" : m_soundmode == -1 ? "loop" : "stop" ) + "]"
+        "Type: Sound - [" + std::string( soundmodename ) + "]"
         + ( m_soundradiochannel > 0 ? " [channel " + std::to_string( m_soundradiochannel ) + "]" : "" ) );
     for( auto &target : m_sounds ) {
         auto *targetsound = std::get<sound_source *>( target );
@@ -1588,8 +1595,7 @@ texture_event::init() {
     init_targets( simulation::Instances, "model instance" );
     // optional input data memory cell
     TMemCell *inputcell { nullptr };
-    auto const inputcellname { std::get<std::string>( m_input.data_source ) };
-    if( inputcellname != "none" ) {
+    if( auto const inputcellname { std::get<std::string>( m_input.data_source ) }; inputcellname != "none" ) {
         inputcell = simulation::Memory.find( inputcellname );
         if( inputcell == nullptr ) {
             ErrorLog( "Bad event: \"" + m_name + "\" (type: " + type() + ") can't find memory cell \"" + inputcellname + "\"" );
@@ -1898,13 +1904,20 @@ animation_event::export_as_text_( std::ostream &Output ) const {
         return;
     }
     // animation type
-    Output << (
-        m_animationtype == 1 ? "rotate" :
-        m_animationtype == 2 ? "translate" :
-        m_animationtype == 4 ? m_animationfilename :
-        m_animationtype == 8 ? "digital" :
-        "none" )
-        << ' ';
+    std::string animationtypename { "none" };
+    if( m_animationtype == 1 ) {
+        animationtypename = "rotate";
+    }
+    else if( m_animationtype == 2 ) {
+        animationtypename = "translate";
+    }
+    else if( m_animationtype == 4 ) {
+        animationtypename = m_animationfilename;
+    }
+    else if( m_animationtype == 8 ) {
+        animationtypename = "digital";
+    }
+    Output << animationtypename << ' ';
     // submodel
     Output << m_animationsubmodel << ' ';
     // animation parameters
@@ -1949,7 +1962,7 @@ lights_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpad ) {
             Input >> m_lights[ lightidx++ ];
         }
         else {
-            ErrorLog( "Bad event: \"" + m_name + "\" (type: " + type() + ") with more than " + std::to_string( lightcountlimit ) + " parameters" );
+            ErrorLog(std::format("Bad event: \"{}\" (type: {}) with more than {} parameters", m_name, type(), lightcountlimit));
         }
     }
     while( lightidx < lightcountlimit ) {
@@ -2167,7 +2180,15 @@ disconnector_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpa
     Input.getTokens();
     std::string state;
     Input >> state;
-    m_state = ( state == "open" ? 1 : state == "earthed" ? 2 : 0 );
+    if( state == "open" ) {
+        m_state = 1;
+    }
+    else if( state == "earthed" ) {
+        m_state = 2;
+    }
+    else {
+        m_state = 0;
+    }
     if( state != "open" && state != "earthed" && state != "closed" ) {
         ErrorLog( "Bad event: \"" + m_name + "\" (type: disconnector) has state \"" + state + "\", should be closed, open or earthed" );
     }
@@ -2232,7 +2253,15 @@ buckle_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpad ) {
     if( false == is_keyword( Input.peek() ) ) {
         auto side { 0.f };
         Input >> side;
-        m_buckle.side = ( side > 0.f ? 1 : side < 0.f ? -1 : 0 );
+        if( side > 0.f ) {
+            m_buckle.side = 1;
+        }
+        else if( side < 0.f ) {
+            m_buckle.side = -1;
+        }
+        else {
+            m_buckle.side = 0;
+        }
         Input.getTokens();
     }
 }
@@ -2310,7 +2339,7 @@ visible_event::init() {
     // ukrycie albo przywrócenie obiektu
     for( auto &target : m_targets ) {
         auto &targetnode{ std::get<scene::basic_node *>( target ) };
-        auto &targetname{ std::get<std::string>( target ) };
+        auto const &targetname{ std::get<std::string>( target ) };
         // najpierw model
         targetnode = simulation::Instances.find( targetname );
         if( targetnode == nullptr ) {
@@ -2491,7 +2520,7 @@ message_event::export_as_text_( std::ostream &Output ) const {
 //---------------------------------------------------------------------------
 
 basic_event *
-make_event( cParser &Input, scene::scratch_data &Scratchpad ) {
+make_event( cParser &Input, scene::scratch_data & /*Scratchpad*/ ) {
 
     // getToken() already lowercases ASCII letters via the parser's toLowerChar(),
     // which deliberately leaves bytes >= 0x80 untouched. The extra ToLower() here
@@ -2669,7 +2698,7 @@ event_manager::insert( basic_event *Event ) {
     }
     if( lookup == m_eventmap.end() ) {
         // if it's first event with such name, it's potential candidate for the execution queue
-        m_eventmap.emplace( Event->m_name, m_events.size() - 1 );
+        m_eventmap.try_emplace( Event->m_name, m_events.size() - 1 );
         if( Event->Ignored() != true
          && false == m_quietstart
          && contains(Event->m_name, "onstart") ) {
@@ -2702,7 +2731,7 @@ uint32_t event_manager::GetEventId(const std::string &Name)
 		return -1;
 
 	auto const lookup = m_eventmap.find(Name);
-	return lookup != m_eventmap.end() ? lookup->second : -1;
+	return lookup != m_eventmap.end() ? static_cast<int>( lookup->second ) : -1;
 }
 
 // legacy method, returns pointer to specified event, or null
@@ -2938,8 +2967,7 @@ event_manager::rebind_deferred() {
 void
 event_manager::release_deferred( std::span<std::uint64_t const> const Regions ) {
 
-    auto const released { std::erase_if( m_deferred, [ Regions ]( auto const &Item ) { return std::ranges::find( Regions, Item.second ) != Regions.end(); } ) };
-    if( released > 0 ) {
+    if( auto const released { std::erase_if( m_deferred, [ Regions ]( auto const &Item ) { return std::ranges::find( Regions, Item.second ) != Regions.end(); } ) }; released > 0 ) {
         rebind_deferred();
     }
     for( auto const region : Regions ) {

@@ -373,7 +373,18 @@ sound_source::play( int const Flags ) {
     }
     // determine sound category
     // TBD, TODO: user-configurable
-    m_properties.category = m_owner ? sound_category::vehicle : m_range < 0 ? sound_category::ambient : sound_category::local;
+    if (m_owner)
+    {
+        m_properties.category = sound_category::vehicle;
+    }
+    else if (m_range < 0)
+    {
+        m_properties.category = sound_category::ambient;
+    }
+    else
+    {
+        m_properties.category = sound_category::local;
+    }
 
     if( sound( sound_id::main ).buffer != null_handle ) {
         // basic variant: single main sound, with optional bookends
