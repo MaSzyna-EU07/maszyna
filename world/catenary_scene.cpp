@@ -594,7 +594,7 @@ struct rail_search {
 };
 
 void
-suspension_rails_near( std::string const &File, rail_search &Search ) {
+suspension_rails_near( std::string_view const File, rail_search &Search ) {
     auto const *catalog { cantilevers() };
     for( auto const &suspension : Suspensions ) {
         if( suspension.removed || suspension.file != File || false == suspension.data.has_pole ) { continue; }
@@ -6359,7 +6359,7 @@ overlap_connector( scene_chain const &Chain, std::size_t const Span, std::vector
 
 // przewód rozdzielczy 3 kV (karta 0639; wpis uszynienia z przewodem "feeder", użytkownik 2026-11-22): punkt jego liny najbliżej
 // miejsca Place w planie (odcinki prosto między słupami, bez zwisu); false - nie ma takiego w pliku albo bez słupów
-bool line_point_near( std::string const &File, std::string const &Name, glm::dvec3 const &Place, glm::dvec3 &Point, std::string *Line = nullptr );
+bool line_point_near( std::string_view const File, std::string_view const Name, glm::dvec3 const &Place, glm::dvec3 &Point, std::string *Line = nullptr );
 
 // zaciski połączenia z linią nad siecią: przewody jezdne, lina nośna, linia (pusto - 6601 / 6605 jak w 0650 / 0652)
 struct line_clamps {
@@ -8653,7 +8653,7 @@ earthing_wire_points( scene_earthing const &Earthing ) {
 
 // lina z naciągu (parabola) od A do B
 bool
-line_point_near( std::string const &File, std::string const &Name, glm::dvec3 const &Place, glm::dvec3 &Point, std::string *Line ) {
+line_point_near( std::string_view const File, std::string_view const Name, glm::dvec3 const &Place, glm::dvec3 &Point, std::string *Line ) {
     for( auto const &earthing : Earthings ) {
         if( earthing.removed || earthing.file != File || earthing.data.name != Name ) { continue; }
         if( Line != nullptr ) { *Line = earthing.data.line; }
@@ -10706,7 +10706,7 @@ catenary_scene_file_saved( std::string const &File ) {
 // wpisy węzłów pliku z jednej listy, po kolei: te, które nie zostały usunięte i są z tego pliku
 template <typename Items_, typename Write_>
 void
-append_entries( std::vector<std::string> &Lines, Items_ const &Items, std::string const &File, Write_ const &Write ) {
+append_entries( std::vector<std::string> &Lines, Items_ const &Items, std::string_view const File, Write_ const &Write ) {
     for( auto const &item : Items ) {
         if( false == item.removed && item.file == File ) { Lines.emplace_back( Write( item.data ) ); }
     }
@@ -11893,7 +11893,7 @@ lower_case( std::string Text ) {
 
 // odłączniki pliku: końce "od" i "do" łańcucha Old pod nową nazwą
 void
-rename_chain_in_disconnectors( std::string const &File, std::string const &Old, std::string const &Name ) {
+rename_chain_in_disconnectors( std::string_view const File, std::string_view const Old, std::string_view const Name ) {
     for( std::size_t item = 0; item < Disconnectors.size(); ++item ) {
         if( Disconnectors[ item ].removed || Disconnectors[ item ].file != File ) { continue; }
         auto data { Disconnectors[ item ].data };
@@ -11906,7 +11906,7 @@ rename_chain_in_disconnectors( std::string const &File, std::string const &Old, 
 
 // inne łańcuchy pliku: połączenia z nim i bieżnia wspólna na jego przęsła ("<nazwa>_<numer>", przęsła małymi literami)
 void
-rename_chain_in_other_chains( std::size_t const Index, std::string const &File, std::string const &Old, std::string const &Name ) {
+rename_chain_in_other_chains( std::size_t const Index, std::string_view const File, std::string const &Old, std::string const &Name ) {
     auto const prefix { lower_case( Old ) + "_" };
     for( std::size_t chain = 0; chain < Chains.size(); ++chain ) {
         if( chain == Index || Chains[ chain ].removed || Chains[ chain ].file != File ) { continue; }
@@ -11971,7 +11971,7 @@ chain_pole_number( std::string const &Chain, std::string const &Pole ) {
 // nazwy podwieszeń w łańcuchach pliku
 template <typename Rename_>
 void
-rename_in_chains( std::string const &File, Rename_ const &Rename ) {
+rename_in_chains( std::string_view const File, Rename_ const &Rename ) {
     for( auto &chain : Chains ) {
         if( chain.removed || chain.file != File ) { continue; }
         auto &data { chain.data };
@@ -11991,7 +11991,7 @@ rename_in_chains( std::string const &File, Rename_ const &Rename ) {
 // nazwy podwieszeń w uszynieniach i odłącznikach pliku
 template <typename Rename_>
 void
-rename_in_earthings_and_disconnectors( std::string const &File, Rename_ const &Rename ) {
+rename_in_earthings_and_disconnectors( std::string_view const File, Rename_ const &Rename ) {
     for( auto &earthing : Earthings ) {
         if( earthing.removed || earthing.file != File ) { continue; }
         for( auto &name : earthing.data.poles ) { Rename( name ); }
@@ -12011,7 +12011,7 @@ rename_in_earthings_and_disconnectors( std::string const &File, Rename_ const &R
 // of those which had a name to change
 template <typename Rename_>
 std::vector<std::size_t>
-rename_own_suspensions( std::string const &File, std::map<std::string, std::string, std::less<>> const &Renames, Rename_ const &Rename ) {
+rename_own_suspensions( std::string_view const File, std::map<std::string, std::string, std::less<>> const &Renames, Rename_ const &Rename ) {
     std::vector<std::size_t> suspensions;
     for( std::size_t k = 0; k < Suspensions.size(); ++k ) {
         if( Suspensions[ k ].removed || Suspensions[ k ].file != File ) { continue; }
@@ -12026,7 +12026,7 @@ rename_own_suspensions( std::string const &File, std::map<std::string, std::stri
 
 // the renamed suspensions, and the anchors, chains and earthings of the file, assembled again
 void
-reassemble_renamed( std::string const &File, std::vector<std::size_t> const &Renamed ) {
+reassemble_renamed( std::string_view const File, std::vector<std::size_t> const &Renamed ) {
     for( auto const k : Renamed ) { reassemble( k ); }
     for( auto &anchor : Anchors ) {
         if( false == anchor.removed && anchor.file == File ) { assemble_anchor( anchor ); }
