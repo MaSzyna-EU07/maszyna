@@ -104,8 +104,15 @@ void queue(std::string File, bool const Dynamic) {
 	}
 }
 
+// the key of the model of a cab (cab0model: ... cab2model:, the engine room as cab0): that model is loaded when the cab is entered, not
+// with the scenery
+bool cab_model_key(std::string const &Token) {
+	auto const key { ToLower( Token ) };
+	return key.starts_with( "cab" ) && key.ends_with( "model:" );
+}
+
 // queues the text models the .mmd file of a vehicle names: its body, its low poly interior, its attachments
-// (TDynamicObject::loadModelsSection()), from the folder of the vehicle
+// (TDynamicObject::loadModelsSection()), from the folder of the vehicle; its cabs only for the vehicle the player starts in
 void read_vehicle(std::string const &Name, std::string Folder, std::string Skin, std::string Type) {
 	replace_slashes( Folder );
 	replace_slashes( Skin );
@@ -114,7 +121,13 @@ void read_vehicle(std::string const &Name, std::string Folder, std::string Skin,
 	// opened as TDynamicObject::LoadMMediaFile() opens it, with the same parameters
 	cParser parser { "include " + Type + ".mmd " + Name + " " + Type + " " + Skin + " end", cParser::buffer_TEXT, basedir, true, std::vector<std::string> {}, true };
 	auto &state { ahead() };
+	auto const cabs { ToLower( Name ) == ToLower( Global.local_start_vehicle ) };
 	for( auto token { parser.getToken<std::string>() }; ( false == token.empty() ) && ( false == state.stop ); token = parser.getToken<std::string>() ) {
+		if( ( false == cabs ) && cab_model_key( token ) ) {
+			// the model of the cab, which follows
+			parser.getToken<std::string>();
+			continue;
+		}
 		replace_slashes( token );
 		if( token.ends_with( '#' ) ) {
 			// a model with many replaceable textures
