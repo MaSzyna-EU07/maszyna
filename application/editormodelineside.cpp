@@ -243,7 +243,7 @@ void logFoulingWrong(Tool const &tool)
 }
 
 // the side of the line the posts stand on: alternately, left or right
-int sideOfPosts(std::string const &Side)
+int sideOfPosts(std::string_view const Side)
 {
 	if (Side == "alt")
 		return 0;
@@ -344,7 +344,7 @@ struct output_layer_search
 	scene::layer_handle by_name()
 	{
 		for (int attempt = 1; attempt <= 9; ++attempt)
-			if (auto const layer{included([&](std::string const &Name, std::string const &) { return Name == name_of(attempt); })}; layer != null_handle)
+			if (auto const layer{included([&](std::string_view const Name, std::string const &) { return Name == name_of(attempt); })}; layer != null_handle)
 				return layer;
 		return null_handle;
 	}
@@ -364,7 +364,7 @@ struct output_layer_search
 		});
 	}
 
-	static bool known(std::string const &Name)
+	static bool known(std::string_view const Name)
 	{
 		for (std::size_t index = 1; index <= scene::Layers.size(); ++index)
 			if (auto const &existing{scene::Layers.layer(static_cast<scene::layer_handle>(index))}; false == existing.dead && false == existing.removed && ToLower(existing.name) == Name)
@@ -573,7 +573,7 @@ void hekto_tool::hekto_collect_found(double const Length)
 {
 	auto &tool{m_hekto};
 	double distance;
-	for (auto const &standing : m_templates.standing_templates([](std::string const &File) { return File.find("hekto") != std::string::npos; }))
+	for (auto const &standing : m_templates.standing_templates([](std::string_view const File) { return File.find("hekto") != std::string_view::npos; }))
 	{
 		hekto_found post;
 		post.post = standing;
@@ -1064,7 +1064,7 @@ static int nearest_fouling_point(std::vector<glm::dvec3> const &Positions, glm::
 void fouling_tool::fouling_match_markers()
 {
 	auto &tool{m_fouling};
-	auto const markers{m_templates.standing_templates([](std::string const &File) { return File.find("w17") != std::string::npos || File.find("ukres") != std::string::npos; })};
+	auto const markers{m_templates.standing_templates([](std::string_view const File) { return File.find("w17") != std::string_view::npos || File.find("ukres") != std::string_view::npos; })};
 	std::vector<glm::dvec3> positions;
 	for (auto const &fouling : tool.points)
 		positions.push_back(fouling.position);

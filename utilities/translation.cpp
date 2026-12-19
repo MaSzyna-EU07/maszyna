@@ -145,7 +145,7 @@ struct PoEntry {
 			last = 'c';
 	}
 
-	void appendLiteral(std::string const &text)
+	void appendLiteral(std::string_view const text)
 	{
 		if (last == 'i')
 			msgid += text;
