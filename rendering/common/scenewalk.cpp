@@ -291,8 +291,8 @@ bool scene_walk::Render_interior( bool const Alpha ) {
             []( std::pair<float, TDynamicObject *> const &Left, std::pair<float, TDynamicObject *> const &Right ) {
                return ( Left.first ) > ( Right.first ); } );
     }
-    for( auto &dynamic : dynamics ) {
-        Render_lowpoly( dynamic.second, dynamic.first, true, Alpha );
+    for( auto &walked : dynamics ) {
+        Render_lowpoly( walked.second, walked.first, true, Alpha );
     }
 
     return true;
@@ -376,7 +376,7 @@ bool scene_walk::Render_coupler_adapter( TDynamicObject *Dynamic, float const Sq
     if( Dynamic->m_coupleradapters[ End ] == nullptr ) { return false; }
     gfx::walk_sync::vehicle_hold hold;
 
-    auto const position { glm::dvec3 {
+    auto const placement { glm::dvec3 {
         0.f,
         Dynamic->CouplerAdapterHeight( End ),
         ( Dynamic->CouplerAdapterLength( End ) + Dynamic->Dimensions().L * 0.5 ) * ( End == VehicleEnd::front ? 1 : -1 ) } };
@@ -387,10 +387,10 @@ bool scene_walk::Render_coupler_adapter( TDynamicObject *Dynamic, float const Sq
         0 } };
 
     if( Alpha ) {
-        Render_Alpha( Dynamic->m_coupleradapters[ End ], Dynamic->Material(), Squaredistance, position, angle );
+        Render_Alpha( Dynamic->m_coupleradapters[ End ], Dynamic->Material(), Squaredistance, placement, angle );
     }
     else {
-        Render( Dynamic->m_coupleradapters[ End ], Dynamic->Material(), Squaredistance, position, angle );
+        Render( Dynamic->m_coupleradapters[ End ], Dynamic->Material(), Squaredistance, placement, angle );
     }
 
     return true;
@@ -990,10 +990,10 @@ void scene_walk::renderFarTerrain(scene::basic_region const &Region, float const
 {
 	// the square of the sections queue_grid_sections() goes through, worked out as it does
 	glm::dvec3 const camera{m_renderpass.pass_camera.position()};
-	glm::vec3 const position{camera};
+	glm::vec3 const cameraPlace{camera};
 	auto const reach{static_cast<int>(std::ceil(Range / scene::EU07_SECTIONSIZE))};
-	auto const column{static_cast<int>(std::floor(position.x / scene::EU07_SECTIONSIZE + scene::EU07_REGIONSIDESECTIONCOUNT / 2)) - scene::EU07_REGIONSIDESECTIONCOUNT / 2};
-	auto const row{static_cast<int>(std::floor(position.z / scene::EU07_SECTIONSIZE + scene::EU07_REGIONSIDESECTIONCOUNT / 2)) - scene::EU07_REGIONSIDESECTIONCOUNT / 2};
+	auto const column{static_cast<int>(std::floor(cameraPlace.x / scene::EU07_SECTIONSIZE + scene::EU07_REGIONSIDESECTIONCOUNT / 2)) - scene::EU07_REGIONSIDESECTIONCOUNT / 2};
+	auto const row{static_cast<int>(std::floor(cameraPlace.z / scene::EU07_SECTIONSIZE + scene::EU07_REGIONSIDESECTIONCOUNT / 2)) - scene::EU07_REGIONSIDESECTIONCOUNT / 2};
 	// the side planes alone: the far plane of the view ends with the sections
 	auto const &planes{m_renderpass.pass_camera.frustum().planes()};
 	auto const visible = [&planes](glm::dvec3 const &Centre, double const Radius) {
@@ -1202,7 +1202,7 @@ bool scene_walk::bucket_has_lights( scene::basic_cell::instance_bucket const &Bu
 	return ( found != Bucket.instances.end() ) && ( *found )->has_lights();
 }
 
-void scene_walk::Refresh_Light_Records( scene::basic_cell::instance_bucket const &Bucket )
+void scene_walk::Refresh_Light_Records( scene::basic_cell::instance_bucket const &Bucket ) const
 {
 	// once a frame, by the first pass which gets to the bucket
 	auto &cache { *Bucket.cache };
@@ -1294,9 +1294,9 @@ void scene_walk::Update_Instance_Records( TModel3d const *Model, scene::basic_ce
 	for( auto const &record : cache.records ) {
 		if( ( record.flags & scene::basic_cell::instance_visible ) == 0 ) { continue; }
 		keepsmall = keepsmall || ( ( record.flags & scene::basic_cell::instance_keep_small ) != 0 );
-		glm::dvec3 const position { record.position };
-		low = glm::min( low, position );
-		high = glm::max( high, position );
+		glm::dvec3 const recordPlace { record.position };
+		low = glm::min( low, recordPlace );
+		high = glm::max( high, recordPlace );
 		radiusmax = std::max( radiusmax, record.radius );
 	}
 	cache.recordlocationradius = 0.f;
@@ -3073,8 +3073,8 @@ void scene_walk::Render(TMemCell *Memcell)
 {
 
 	::glPushMatrix();
-	auto const position = Memcell->location() - m_renderpass.pass_camera.position();
-	::glTranslated(position.x, position.y + 0.5, position.z);
+	auto const cellOffset = Memcell->location() - m_renderpass.pass_camera.position();
+	::glTranslated(cellOffset.x, cellOffset.y + 0.5, cellOffset.z);
 
 	using enum rendermode;
 	switch (m_renderpass.draw_mode)

@@ -266,8 +266,8 @@ void scene_walk::Queue_Sleepers(TTrack *Track)
 		for (auto const &local : transforms)
 		{
 			scene::basic_cell::instance_record record;
-			glm::vec3 const position{local[3]};
-			record.position = packed_vec3{position};
+			glm::vec3 const instancePlace{local[3]};
+			record.position = packed_vec3{instancePlace};
 			record.radius = radius;
 			record.rangesquaredmin = 0.f;
 			record.rangesquaredmax = std::numeric_limits<float>::max();
@@ -277,8 +277,8 @@ void scene_walk::Queue_Sleepers(TTrack *Track)
 				record.rotationscale[column] = local[column];
 			}
 			bucket.cache->records.emplace_back(record);
-			low = glm::min(low, position);
-			high = glm::max(high, position);
+			low = glm::min(low, instancePlace);
+			high = glm::max(high, instancePlace);
 		}
 		bucket.cache->recordorigin = Track->m_origin;
 		bucket.cache->lodrangesquared = std::numeric_limits<float>::max();
@@ -482,13 +482,13 @@ void scene_walk::Walk_Indirect_Draws(gfx::instance_cull const &Cull, bool const 
 	auto const shadows{m_renderpass.draw_mode == rendermode::shadows};
 	m_indirectrecording = true;
 	// the groups walked by several threads (the backend decides), or one after another below
-	auto const parallel{walk_groups_parallel(Cull.draw_groups().size())};
-	if (parallel)
+	auto const useParallel{walk_groups_parallel(Cull.draw_groups().size())};
+	if (useParallel)
 	{
 		Walk_Groups_Parallel(Cull, cascade, walkcache, shadows);
 	}
 	static std::vector<gfx::instance_cull::draw_group> const walkedalready;
-	for (auto const &group : (parallel ? walkedalready : Cull.draw_groups()))
+	for (auto const &group : (useParallel ? walkedalready : Cull.draw_groups()))
 	{
 		auto *model{group.key->pModel};
 		if ((model == nullptr) || (model->Root == nullptr) || ((group.instance == nullptr) && (false == group.sleepers)))
@@ -691,7 +691,7 @@ void scene_walk::Walk_Groups_Parallel(gfx::instance_cull const &Cull, bool const
 	{
 		m_grouptasks.resize(tasks);
 	}
-	walk_groups_run(tasks, [&](scene_walk &Helper, std::size_t const Task) {
+	walk_groups_run(tasks, [this, &groups, &tasks, &lodbounds, &Shadows](scene_walk &Helper, std::size_t const Task) {
 		auto &result{m_grouptasks[Task]};
 		result.spans.clear();
 		result.counts = {};
@@ -991,16 +991,16 @@ void scene_walk::Order_Indirect_Draws()
 		return;
 	}
 
-	auto constexpr none{std::numeric_limits<std::uint32_t>::max()};
-	m_indirectstates.assign(statecount, indirect_state{none, none});
+	auto constexpr noneIndex{std::numeric_limits<std::uint32_t>::max()};
+	m_indirectstates.assign(statecount, indirect_state{noneIndex, noneIndex});
 	m_indirectstateorder.clear();
 	m_indirectqueues.clear();
 	// the queue waits for the state of its next draw, behind the queues waiting for it already
-	auto const enqueue = [this, none](std::uint32_t const Queue) {
+	auto const enqueue = [this, noneIndex](std::uint32_t const Queue) {
 		auto &queue{m_indirectqueues[Queue]};
 		auto &state{m_indirectstates[m_indirectdrawstates[queue.next]]};
-		queue.link = none;
-		if (state.head == none)
+		queue.link = noneIndex;
+		if (state.head == noneIndex)
 		{
 			state.head = Queue;
 			m_indirectstateorder.push_back(m_indirectdrawstates[queue.next]);
@@ -1018,7 +1018,7 @@ void scene_walk::Order_Indirect_Draws()
 		{
 			++end;
 		}
-		m_indirectqueues.push_back({static_cast<std::uint32_t>(index), static_cast<std::uint32_t>(end), none});
+		m_indirectqueues.push_back({static_cast<std::uint32_t>(index), static_cast<std::uint32_t>(end), noneIndex});
 		index = end;
 	}
 	for (std::uint32_t queue = 0; queue < m_indirectqueues.size(); ++queue)
@@ -1030,8 +1030,8 @@ void scene_walk::Order_Indirect_Draws()
 	{
 		auto const stateindex{m_indirectstateorder[taken]};
 		auto queueindex{m_indirectstates[stateindex].head};
-		m_indirectstates[stateindex] = {none, none};
-		while (queueindex != none)
+		m_indirectstates[stateindex] = {noneIndex, noneIndex};
+		while (queueindex != noneIndex)
 		{
 			auto &queue{m_indirectqueues[queueindex]};
 			auto const nextqueue{queue.link};

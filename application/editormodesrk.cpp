@@ -29,6 +29,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "imgui/imgui.h"
 #include "utilities/translation.h"
+#include "utilities/transparenthash.h"
 #include <format>
 #include <algorithm>
 #include <array>
@@ -185,7 +186,7 @@ std::string section_tag(std::string const &Name, int const Track)
 	auto const cut{Name.rfind('_')};
 	auto tag{cut == std::string::npos ? Name : Name.substr(cut + 1)};
 	std::ranges::transform(tag, tag.begin(), [](char const Letter) { return static_cast<char>(std::toupper(static_cast<unsigned char>(Letter))); });
-	return tag + std::to_string(Track);
+	return std::format("{}{}", tag, Track);
 }
 
 // the way the trains a signal faces run, in the plan: it stands turned to them
@@ -252,7 +253,7 @@ std::vector<glm::dvec3> stretch_of(station::lengths const &Track, double const F
 		auto const span{Track.distances[after] - Track.distances[before]};
 		return glm::mix(Track.points[before], Track.points[after], span > 1e-9 ? std::clamp((Along - Track.distances[before]) / span, 0.0, 1.0) : 0.0);
 	};
-	std::vector<glm::dvec3> result{at(std::min(From, To))};
+	std::vector result{at(std::min(From, To))};
 	for (std::size_t i = 0; i < Track.distances.size(); ++i)
 		if (Track.distances[i] > std::min(From, To) + 0.05 && Track.distances[i] < std::max(From, To) - 0.05)
 			result.push_back(Track.points[i]);
@@ -443,7 +444,7 @@ std::string need_text(head_need const &Need)
 		return text;
 	std::string speeds;
 	for (auto const speed : Need.speeds)
-		speeds += (speeds.empty() ? "" : ", ") + std::to_string(speed);
+		speeds += std::format("{}{}", speeds.empty() ? "" : ", ", speed);
 	text += "; " + format(STR_C("%s km/h"), speeds.c_str());
 	if (has_speed(Need.speeds, 60))
 		text += ", " + STR("an orange strip");
@@ -618,7 +619,7 @@ std::vector<shp_trigger> shp_triggers()
 					auto const tangent{curve.first(towards_end ? 0.0 : 1.0)};
 					glm::dvec3 way{tangent.x, 0.0, tangent.z};
 					way = glm::length(way) > 1e-9 ? glm::normalize(way) * (towards_end ? 1.0 : -1.0) : glm::dvec3{0.0, 0.0, 1.0};
-					result.push_back({curve.point(towards_end ? 0.0 : 1.0), way});
+					result.emplace_back(shp_trigger{curve.point(towards_end ? 0.0 : 1.0), way});
 				}
 	}
 	return result;
@@ -697,7 +698,7 @@ int resonator_at(std::vector<station::approach_point> const &Way, double const W
 // does, a head leaning so only for it; empty for none
 std::string block_template(std::vector<signal_head> const &Heads, std::string const &Like, int const Aspects, bool const Wrong = false)
 {
-	auto const leans = [&](signal_head const &Head) { return (Head.lean == "right") == Wrong; };
+	auto const leans = [&Wrong](signal_head const &Head) { return (Head.lean == "right") == Wrong; };
 	auto const any_leans{std::any_of(Heads.begin(), Heads.end(), [&](signal_head const &Head) { return Head.kind == "block" && Head.aspects == Aspects && leans(Head); })};
 	signal_head const *like{nullptr};
 	for (auto const &head : Heads)
@@ -798,7 +799,7 @@ struct disc_check
 
 // Mains: for each route of the disc the semaphore described with its arms it leads to, none for the other routes. File: the template
 // of the disc, Template: its head, none when it isn't among the scanned
-disc_check check_disc(std::vector<signal_head> const &Heads, std::unordered_map<std::string, std::size_t> const &By_file, std::vector<signal_head const *> const &Mains, signal_head const *Template, std::string const &File, std::string const &Mount)
+disc_check check_disc(std::vector<signal_head> const &Heads, std::unordered_map<std::string, std::size_t, transparent_string_hash, std::equal_to<>> const &By_file, std::vector<signal_head const *> const &Mains, signal_head const *Template, std::string const &File, std::string const &Mount)
 {
 	disc_check result;
 	auto const described{Template != nullptr && false == Template->repeats.empty()};
@@ -831,9 +832,9 @@ disc_check check_disc(std::vector<signal_head> const &Heads, std::unordered_map<
 }
 
 // the block signals switched by the block sections of the editor, lower case
-std::unordered_set<std::string> guarded(std::vector<standing_template> const &Controls)
+std::unordered_set<std::string, transparent_string_hash, std::equal_to<>> guarded(std::vector<standing_template> const &Controls)
 {
-	std::unordered_set<std::string> result;
+	std::unordered_set<std::string, transparent_string_hash, std::equal_to<>> result;
 	for (auto const &control : Controls)
 		for (std::size_t index = 5; index < control.values.size() && index < 7; ++index)
 			result.insert(ToLower(control.values[index]));
@@ -2012,7 +2013,7 @@ std::string srk_tool::boundary_hover(glm::dvec3 const &Point, bool &Valid)
 	auto const post_at = [&](station::line const &Way, double const Distance, std::string const &Name) {
 		auto const on{station::point_on(Way, Distance)};
 		glm::dvec3 const travel{on.way * out_of(Way)};
-		m_boundary.posts.push_back({on.point, glm::dvec3{-travel.z, 0.0, travel.x}, Name});
+		m_boundary.posts.emplace_back(boundary::post{on.point, glm::dvec3{-travel.z, 0.0, travel.x}, Name});
 	};
 	for (auto const &[index, distance] : tracks)
 	{
@@ -2343,7 +2344,7 @@ void srk_tool::render_lengths()
 				// the track at the middle of its useful length selected, the camera over it
 				auto const &way{track.ways[0]};
 				auto const middle{stretch_of(track, way.rear.along, way.head.along)};
-				auto const at{middle[middle.size() / 2]};
+				auto const &at{middle[middle.size() / 2]};
 				station::path const *nearest{nullptr};
 				auto best{std::numeric_limits<double>::max()};
 				for (auto const &path : m_layout->paths)
@@ -2569,7 +2570,7 @@ void srk_tool::render_heads()
 			{
 				auto text{format("%.0f", line)};
 				for (auto speed{head.speeds.rbegin()}; speed != head.speeds.rend(); ++speed)
-					text += ", " + std::to_string(*speed);
+					text += std::format(", {}", *speed);
 				ImGui::TextUnformatted(text.c_str());
 			}
 			else
@@ -2712,8 +2713,8 @@ void srk_tool::number_switches()
 		}
 	}
 	std::vector<std::pair<TTrack *, editor_track::state>> before;
-	std::map<std::string, std::string> parts;
-	std::map<std::string, std::string> bases;
+	std::map<std::string, std::string, std::less<>> parts;
+	std::map<std::string, std::string, std::less<>> bases;
 	for (auto const &[track, name] : names)
 		if (track->name() != name)
 		{
@@ -2725,7 +2726,7 @@ void srk_tool::number_switches()
 			bases[units[index].record] = station::switch_name(code, static_cast<int>(index) + 1, 0, 1);
 	switch_store::rename(parts, bases);
 	// the objects of the scenery naming a switch, as the lanterns of rainsted/lwzm.inc, follow it
-	std::map<std::string, std::string> renamed;
+	std::map<std::string, std::string, std::less<>> renamed;
 	for (auto const &[track, name] : names)
 		if (track->name() != name)
 			renamed[ToLower(track->name())] = name;
@@ -2848,20 +2849,20 @@ void srk_tool::set_circuits()
 		// a station track keeps the name most of it has, given by hand or so far, unless another one has it too; the others take
 		// the numbers left on their side
 		std::vector<std::string> names(circuits.size());
-		std::map<std::string, std::size_t> held;
+		std::map<std::string, std::size_t, std::less<>> held;
 		for (std::size_t index = 0; index < circuits.size(); ++index)
 		{
 			auto const &circuit{circuits[index]};
 			if (circuit.unit >= 0)
 				continue;
-			std::map<std::string, std::size_t> counts;
+			std::map<std::string, std::size_t, std::less<>> counts;
 			for (auto const *track : circuit.tracks)
 				if (track->Isolated.size() == 1 && false == track_of(track->Isolated.front()->asName, stem).empty())
 					++counts[track->Isolated.front()->asName];
 			if (auto const most{std::max_element(counts.begin(), counts.end(), [](auto const &A, auto const &B) { return A.second < B.second; })}; most != counts.end())
 				++held[names[index] = most->first];
 		}
-		std::unordered_set<std::string> taken;
+		std::unordered_set<std::string, transparent_string_hash, std::equal_to<>> taken;
 		for (auto &name : names)
 			if (false == name.empty() && held[name] > 1)
 				name.clear();
@@ -2883,7 +2884,7 @@ void srk_tool::set_circuits()
 						++digits;
 					if (digits == 0)
 						break;
-					number = std::to_string(std::stoi(number.substr(0, digits)) + 2) + number.substr(digits);
+					number = std::format("{}{}", std::stoi(number.substr(0, digits)) + 2, number.substr(digits));
 				}
 				taken.insert(name = stem + "it" + number);
 			}
@@ -2967,7 +2968,7 @@ bool srk_tool::station_tracks(std::vector<station::numbered> &Tracks, std::unord
 	auto const stem{stem_of_open()};
 	if (false == m_layout.has_value() || stem.empty())
 		return false;
-	std::map<std::string, std::map<std::string, std::vector<TTrack *>>> numbers;
+	std::map<std::string, std::map<std::string, std::vector<TTrack *>>, std::less<>> numbers;
 	for (auto const &path : m_layout->paths)
 	{
 		if (path.track->m_editorremoved || path.track->Isolated.empty() || Inside.contains(path.track))
@@ -3230,7 +3231,7 @@ void srk_tool::set_signals()
 	// the others keep their names, unless one of these takes it
 	for (std::size_t k = 0; k < standing.size(); ++k)
 		if (0 == used[k] && std::any_of(plan.begin(), plan.end(), [&](station::signal const &Signal) { return full(Signal) == ToLower(standing[k].name); }))
-			renamed.push_back({standing[k].instance, ToLower(standing[k].name) + "_old", std::string{"0_nothing"}}); // a plate of no text: one left for removal
+			renamed.emplace_back(signal_rename{standing[k].instance, ToLower(standing[k].name) + "_old", std::string{"0_nothing"}}); // a plate of no text: one left for removal
 	if (placed.empty() && renamed.empty() && before.empty() && created.empty())
 	{
 		m_status = STR_C("The signals are set already");
@@ -3254,7 +3255,7 @@ void srk_tool::set_signals()
 		{
 			if (order.kind == "main")
 				from.push_back(posts.size());
-			posts.push_back({order.track, order.facing, order.point, order.kind == "shunt" ? station::signal::role::shunting : station::signal::role::entry});
+			posts.emplace_back(station::post{order.track, order.facing, order.point, order.kind == "shunt" ? station::signal::role::shunting : station::signal::role::entry});
 		}
 		auto const found{station::routes(posts, from, route_reach(braking_of_open()))};
 		auto const line{speed_of_open()};
@@ -3487,12 +3488,12 @@ void srk_tool::survey_lines(std::vector<standing_signal> const &Standing)
 			if (block_along(line, signal, distance, true))
 			{
 				row.wrong.emplace_back(distance, signal_shown(signal.name, stem));
-				row.posts.push_back({distance, signal_shown(signal.name, stem), true, km_along(line, row.km_number, distance)});
+				row.posts.emplace_back(line_row::post{distance, signal_shown(signal.name, stem), true, km_along(line, row.km_number, distance)});
 			}
 			if (false == block_along(line, signal, distance))
 				continue;
 			row.stops.emplace_back(distance + station::signal_drop * out_of(line), signal_shown(signal.name, stem));
-			row.posts.push_back({distance, signal_shown(signal.name, stem), false, km_along(line, row.km_number, distance)});
+			row.posts.emplace_back(line_row::post{distance, signal_shown(signal.name, stem), false, km_along(line, row.km_number, distance)});
 			switched = switched || guards.count(ToLower(signal.name)) > 0;
 		}
 		// the warning discs: of the semi-automatic block, of the wrong-track trains of the mixed one
@@ -3503,7 +3504,7 @@ void srk_tool::survey_lines(std::vector<standing_signal> const &Standing)
 			if (signal.kind == "warning" && (mixed || (row.block == block_kind::semi && faces_along(line, signal, distance))))
 			{
 				faces_along(line, signal, distance, mixed);
-				row.posts.push_back({distance, signal_shown(signal.name, stem), mixed, km_along(line, row.km_number, distance)});
+				row.posts.emplace_back(line_row::post{distance, signal_shown(signal.name, stem), mixed, km_along(line, row.km_number, distance)});
 			}
 		}
 		std::ranges::sort(row.stops);
@@ -3520,7 +3521,7 @@ void srk_tool::survey_lines(std::vector<standing_signal> const &Standing)
 			auto const *track{line.owners[k] < line.tracks.size() ? line.tracks[line.owners[k]] : nullptr};
 			auto const name{track == nullptr || track->Isolated.empty() ? std::string{} : track->Isolated.front()->asName};
 			if (row.sections.empty() || row.sections.back().name != name)
-				row.sections.push_back({line.distances[k], line.distances[k], name});
+				row.sections.emplace_back(line_row::run{line.distances[k], line.distances[k], name});
 			row.sections.back().to = line.distances[k];
 			if (k > 0 && row.sections.size() > 1 && row.sections.back().from == line.distances[k])
 				row.sections[row.sections.size() - 2].to = line.distances[k];
@@ -3618,7 +3619,7 @@ void srk_tool::survey_problems(std::vector<standing_signal> const &Standing)
 			m_problems.emplace_back(format(STR_C("The line out of %s: %.0f m of tracks %.0f m beyond the signal are in no block section"), row.entry.c_str(), bare.second - bare.first, bare.first), station::point_on(line, (bare.first + bare.second) * 0.5).point, 0, true);
 	}
 	// the block sections their controls switch, the tracks gone
-	std::unordered_set<std::string> circuits;
+	std::unordered_set<std::string, transparent_string_hash, std::equal_to<>> circuits;
 	for (auto *track : simulation::Paths.sequence())
 		if (track != nullptr && false == track->m_editorremoved)
 			for (auto const *isolated : track->Isolated)
@@ -4022,7 +4023,7 @@ void srk_tool::set_lines(block_edit const *Edit)
 				used[k] = 1;
 			}
 	// a number another signal of the scenery has already gets a letter
-	std::unordered_set<std::string> taken;
+	std::unordered_set<std::string, transparent_string_hash, std::equal_to<>> taken;
 	for (std::size_t k = 0; k < standing.size(); ++k)
 		if (0 == used[k])
 			taken.insert(ToLower(standing[k].name));
@@ -4070,9 +4071,9 @@ void srk_tool::set_lines(block_edit const *Edit)
 		std::vector<stop> order{{0.0, standing[entry_standing[line.entry]].name, -1, static_cast<int>(entry_standing[line.entry])}};
 		for (std::size_t i = 0; i < planned.size(); ++i)
 			if (planned[i].line == index && false == planned[i].wrong)
-				order.push_back({planned[i].distance, planned[i].name, static_cast<int>(i), planned[i].match});
+				order.emplace_back(stop{planned[i].distance, planned[i].name, static_cast<int>(i), planned[i].match});
 		if (ends[index].signal >= 0)
-			order.push_back({ends[index].distance, standing[ends[index].signal].name, -1, ends[index].signal});
+			order.emplace_back(stop{ends[index].distance, standing[ends[index].signal].name, -1, ends[index].signal});
 		std::ranges::sort(order, [](stop const &A, stop const &B) { return A.distance < B.distance; });
 		if (line.inbound)
 			std::ranges::reverse(order);
@@ -4115,7 +4116,7 @@ void srk_tool::set_lines(block_edit const *Edit)
 			auto const &low{ascending ? before : here};
 			auto const &high{ascending ? here : before};
 			section found;
-			found.name = ToLower(section_tag(low.name, line.number) + "-" + section_tag(high.name, line.number) + "@lk" + numbers[index] + "." + std::to_string(line.number));
+			found.name = ToLower(std::format("{}-{}@lk{}.{}", section_tag(low.name, line.number), section_tag(high.name, line.number), numbers[index], line.number));
 			found.line = index;
 			found.from = std::min(joint_of(before), joint_of(here));
 			found.to = std::max(joint_of(before), joint_of(here));
@@ -4173,7 +4174,7 @@ void srk_tool::set_lines(block_edit const *Edit)
 			refuse(format(STR_C("%s can't be cut: %s"), name_of(*at.track).c_str(), reason.c_str()));
 			return false;
 		}
-		cuts.push_back({at.track, at.point});
+		cuts.emplace_back(cut{at.track, at.point});
 		return true;
 	};
 	for (auto const &found : sections)
@@ -4268,7 +4269,7 @@ void srk_tool::set_lines(block_edit const *Edit)
 			auto const &found{standing[signal.match]};
 			auto const relink{block && false == found.linked.empty() && ToLower(found.linked) != ToLower(signal.linked)};
 			if (ToLower(found.name) != ToLower(signal.name) || relink)
-				changes.renamed.push_back({found.instance, signal.name, signal.plate, relink ? signal.linked : std::string{}});
+				changes.renamed.emplace_back(signal_rename{found.instance, signal.name, signal.plate, relink ? signal.linked : std::string{}});
 			if (ToLower(found.name) != ToLower(signal.name))
 				++renamed;
 			// of the aspects of its line
@@ -4347,7 +4348,7 @@ void srk_tool::set_lines(block_edit const *Edit)
 			changes.others.push_back(std::move(item));
 		}
 		// those of the sections gone from the lines set taken away with them
-		std::unordered_set<std::string> named;
+		std::unordered_set<std::string, transparent_string_hash, std::equal_to<>> named;
 		for (auto const &found : sections)
 			named.insert(found.name);
 		for (auto const &standing_control : controls)
@@ -4423,7 +4424,7 @@ void srk_tool::survey_signals()
 		auto const at{station::project(*m_layout, signal.position)};
 		auto const ahead{station::project(*m_layout, signal.position + glm::dvec3{travel.x, 0.0, travel.y} * 5.0)};
 		auto const unfit{std::any_of(m_heads.begin(), m_heads.end(), [&](head_check const &Head) { return Head.instance == signal.instance && (false == Head.fits || false == Head.problems.empty()); })};
-		m_signal_marks.push_back({at, ahead.x > at.x, signal_shown(signal.name, stem), signal.position + glm::dvec3{0.0, signal.kind == "shunt" ? 3.0 : 7.0, 0.0}, unfit});
+		m_signal_marks.emplace_back(signal_mark{at, ahead.x > at.x, signal_shown(signal.name, stem), signal.position + glm::dvec3{0.0, signal.kind == "shunt" ? 3.0 : 7.0, 0.0}, unfit});
 		// in the plot on the track it stands by, to its side
 		auto &mark{m_signal_marks.back()};
 		mark.drawn = m_plot.at(at);
@@ -4580,7 +4581,7 @@ void srk_tool::check_heads(std::vector<standing_signal> const &Standing)
 			grown = true;
 		}
 	}
-	std::unordered_map<std::string, std::size_t> by_file;
+	std::unordered_map<std::string, std::size_t, transparent_string_hash, std::equal_to<>> by_file;
 	for (std::size_t index = 0; index < heads.size(); ++index)
 		by_file.emplace(heads[index].file, index);
 	// the semaphore described with its arms a route leads to, none for a route to another signal or to none
@@ -4601,7 +4602,7 @@ void srk_tool::check_heads(std::vector<standing_signal> const &Standing)
 	}
 	auto const braking_on = [&](glm::dvec3 const &Position) {
 		auto nearest{4.5};
-		auto found{braking};
+		auto mergedBraking{braking};
 		for (auto const &line : lines)
 		{
 			double gap{0.0};
@@ -4609,10 +4610,10 @@ void srk_tool::check_heads(std::vector<standing_signal> const &Standing)
 			if (gap <= nearest && distance >= 0.0 && distance <= line.length())
 			{
 				nearest = gap;
-				found = line_braking(line);
+				mergedBraking = line_braking(line);
 			}
 		}
-		return found;
+		return mergedBraking;
 	};
 	for (auto const index : order)
 	{
@@ -4774,7 +4775,7 @@ void srk_tool::set_shp()
 	std::vector<standing_signal> standing;
 	m_signals.standing_signals(standing, true);
 	check_heads(standing);
-	std::unordered_set<std::string> taken;
+	std::unordered_set<std::string, transparent_string_hash, std::equal_to<>> taken;
 	for (auto *track : simulation::Paths.sequence())
 		if (track != nullptr && false == track->m_editorremoved)
 			for (int list = 0; list < 6; ++list)
@@ -4962,7 +4963,7 @@ void srk_tool::survey()
 		auto found{std::ranges::find_if(m_circuits, [&](circuit_mark const &Mark) { return Mark.text == name; })};
 		if (found == m_circuits.end())
 		{
-			found = m_circuits.insert(m_circuits.end(), {glm::dvec2{0.0}, glm::dvec3{0.0}, name, circuit_colour(name)});
+			found = m_circuits.emplace(m_circuits.end(), glm::dvec2{0.0}, glm::dvec3{0.0}, name, circuit_colour(name));
 			found->labelled = stem.empty() || name.compare(0, stem.size() + 2, stem + "iz") != 0;
 			weights.push_back(0.0);
 		}
@@ -5018,8 +5019,8 @@ void srk_tool::survey()
 		if (points.size() < 2)
 			continue;
 		auto const circuit{m_circuit_of[index]};
-		ends.push_back({points.front(), points[1] - points.front(), circuit, m_plot.paths[index].front()});
-		ends.push_back({points.back(), points.back() - points[points.size() - 2], circuit, m_plot.paths[index].back()});
+		ends.emplace_back(end{points.front(), points[1] - points.front(), circuit, m_plot.paths[index].front()});
+		ends.emplace_back(end{points.back(), points.back() - points[points.size() - 2], circuit, m_plot.paths[index].back()});
 	}
 	m_joints.clear();
 	for (std::size_t i = 0; i < ends.size(); ++i)
@@ -5110,7 +5111,7 @@ void srk_tool::render_canvas(float const Height)
 	}
 	// the plot draws the generalized schematic: its x shortens the chainage between the switches, its height puts the tracks on rows
 	auto const plot_x = [&](double const X) { return corner.x + static_cast<float>((X - view.from) / across); };
-	auto const plot_y = [&](double const Height) { return corner.y + size.y * 0.5f - static_cast<float>((Height - view.centre) / vertical); };
+	auto const plot_y = [&](double const Altitude) { return corner.y + size.y * 0.5f - static_cast<float>((Altitude - view.centre) / vertical); };
 	auto const x_of = [&](double const Chainage) { return plot_x(m_plot.x(Chainage)); };
 	auto const screen_of = [&](glm::dvec2 const &Point) { return ImVec2(plot_x(Point.x), plot_y(Point.y)); };
 	auto const chainage_at = [&](float const Mouse) { return m_plot.chainage(view.from + (Mouse - corner.x) * across); };
@@ -5533,7 +5534,7 @@ editor_selftest_result srk_tool::selftest(std::string const &Command, std::istri
 		set_circuits();
 		WriteLog("SELFTEST srkcircuits: " + m_status);
 		refresh();
-		std::map<std::string, std::pair<std::size_t, double>> found;
+		std::map<std::string, std::pair<std::size_t, double>, std::less<>> found;
 		for (auto const &path : m_layout->paths)
 			if (false == path.track->Isolated.empty())
 			{
@@ -5923,7 +5924,7 @@ editor_selftest_result srk_tool::selftest(std::string const &Command, std::istri
 		// srkfit lines|station|from=<m> to=<m>: the schematic fitting the lines out, the station, or the chainage between
 		std::string word;
 		std::string mode;
-		std::map<std::string, std::string> range;
+		std::map<std::string, std::string, std::less<>> range;
 		while (Words >> word)
 			if (auto const equals{word.find('=')}; equals != std::string::npos)
 				range[word.substr(0, equals)] = word.substr(equals + 1);
@@ -5955,7 +5956,7 @@ editor_selftest_result srk_tool::selftest(std::string const &Command, std::istri
 		// one name
 		std::vector<standing_signal> standing;
 		m_signals.standing_signals(standing, true);
-		std::unordered_map<std::string, int> names;
+		std::unordered_map<std::string, int, transparent_string_hash, std::equal_to<>> names;
 		for (auto const &signal : standing)
 			++names[ToLower(signal.name)];
 		std::size_t bad{0};
@@ -5965,7 +5966,7 @@ editor_selftest_result srk_tool::selftest(std::string const &Command, std::istri
 				++bad;
 				WriteLog(format("SELFTEST srkcheck: %d signals named %s", count, name.c_str()));
 			}
-		std::unordered_map<std::string, int> sections;
+		std::unordered_map<std::string, int, transparent_string_hash, std::equal_to<>> sections;
 		auto const controls{m_templates.standing_templates([](std::string_view const File) { return File == kControl; })};
 		for (auto const &control : controls)
 		{
@@ -5994,7 +5995,7 @@ editor_selftest_result srk_tool::selftest(std::string const &Command, std::istri
 				++unread;
 				WriteLog("SELFTEST srkcheck: signal " + signal.name + " read by no track, its event " + signal.read);
 			}
-		std::unordered_set<std::string> circuits;
+		std::unordered_set<std::string, transparent_string_hash, std::equal_to<>> circuits;
 		for (auto *track : simulation::Paths.sequence())
 			if (track != nullptr && false == track->m_editorremoved)
 				for (auto const *isolated : track->Isolated)
@@ -6062,8 +6063,8 @@ editor_selftest_result srk_tool::selftest(std::string const &Command, std::istri
 			auto const &points{m_plot.paths[index]};
 			for (auto const &point : points)
 			{
-				auto const rows{point.y / station::row_height};
-				if (std::abs(rows - std::round(rows)) < 1e-6)
+				auto const rowIndex{point.y / station::row_height};
+				if (std::abs(rowIndex - std::round(rowIndex)) < 1e-6)
 					++on_rows;
 				else
 					++between;
@@ -6084,10 +6085,10 @@ editor_selftest_result srk_tool::selftest(std::string const &Command, std::istri
 			for (std::size_t index = 0; index < layout.paths.size(); ++index)
 				if (auto const &path{layout.paths[index]}; false == path.track->Isolated.empty() && path.track->Isolated.front()->asName == values.at("track"))
 				{
-					std::string list;
+					std::string schematicText;
 					for (std::size_t k = 0; k < path.schematic.size(); k += 4)
-						list += format(" %.0f/%.2f>%.2f", path.schematic[k].x, path.schematic[k].y, m_plot.paths[index][k].y / station::row_height);
-					WriteLog(format("SELFTEST srkdrawing %s/%d:", path.track->name().c_str(), path.index) + list);
+						schematicText += format(" %.0f/%.2f>%.2f", path.schematic[k].x, path.schematic[k].y, m_plot.paths[index][k].y / station::row_height);
+					WriteLog(format("SELFTEST srkdrawing %s/%d:", path.track->name().c_str(), path.index) + schematicText);
 				}
 		return editor_selftest_result::handled;
 	}

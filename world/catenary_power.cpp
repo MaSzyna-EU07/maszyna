@@ -803,11 +803,19 @@ void circuit_builder::make_branches() {
             // izolator sekcyjny: dwie gałęzie, od końców do brzegów przerwy (brzegi to osobne węzły - przerwa w obwodzie)
             auto const g0 { std::clamp( span.gap[ 0 ], 0.0, 1.0 ) };
             auto const g1 { std::clamp( span.gap[ 1 ], 0.0, 1.0 ) };
-            m_branches[ item ] = m_network.add_branch( node_of( item * 2 ), m_network.add_node(), length * g0 * perm );
-            m_after[ item ] = m_network.add_branch( m_network.add_node(), node_of( item * 2 + 1 ), length * ( 1.0 - g1 ) * perm );
+            // the nodes are made in the order they always had on Windows, where the arguments were evaluated right to left; the
+            // order the compiler picks would number them differently on each platform
+            auto const gapStart { m_network.add_node() };
+            auto const start { node_of( item * 2 ) };
+            m_branches[ item ] = m_network.add_branch( start, gapStart, length * g0 * perm );
+            auto const end { node_of( item * 2 + 1 ) };
+            auto const gapEnd { m_network.add_node() };
+            m_after[ item ] = m_network.add_branch( gapEnd, end, length * ( 1.0 - g1 ) * perm );
             continue;
         }
-        m_branches[ item ] = m_network.add_branch( node_of( item * 2 ), node_of( item * 2 + 1 ), length * perm );
+        auto const end { node_of( item * 2 + 1 ) };
+        auto const start { node_of( item * 2 ) };
+        m_branches[ item ] = m_network.add_branch( start, end, length * perm );
     }
 }
 
@@ -865,7 +873,10 @@ void circuit_builder::pair_partners() {
 
 void circuit_builder::attach_nearest() {
     for( auto const &[ key, place ] : m_nearest ) {
-        m_network.add_branch( bus_of( key.first ), node_of( place.second ), m_sources[ key.first ].section ? m_config.cabin : m_config.feeder,
+        // the node of the span before the bus, as on Windows (see make_branches())
+        auto const node { node_of( place.second ) };
+        auto const bus { bus_of( key.first ) };
+        m_network.add_branch( bus, node, m_sources[ key.first ].section ? m_config.cabin : m_config.feeder,
             outlet_of( key.first, m_sources[ key.first ].outlets.empty() ? -1 : 0 ) );
     }
 }

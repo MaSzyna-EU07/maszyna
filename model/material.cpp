@@ -53,7 +53,7 @@ opengl_material::deserialize( cParser &Input, bool const Loadnow ) {
     return result;
 }
 
-void opengl_material::log_error(const std::string &str)
+void opengl_material::log_error(const std::string &str) const
 {
     ErrorLog("bad material: " + name + ": " + str, logtype::material);
 }

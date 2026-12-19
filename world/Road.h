@@ -540,11 +540,11 @@ class road_table : public basic_table<road_node>
   public:
 	// legacy style initialization, to be performed when the tracks are already joined: ties up the lanes of the pieces
 	// which gain or lose them. the junctions go by these, so it comes ahead of their initialization
-	void InitLanes();
+	void InitLanes() const;
 	// the same, to be performed once the junctions are done: closes the ends of the roads which lead nowhere
-	void InitRoads();
+	void InitRoads() const;
 	// generates geometry of the roads and puts it in the scene
-	void create_geometry(scene::scratch_data &Scratchpad);
+	void create_geometry(scene::scratch_data &Scratchpad) const;
 };
 
 // collection of road junctions present in the scene
@@ -553,11 +553,11 @@ class junction_table : public basic_table<junction_node>
 
   public:
 	// legacy style initialization, to be performed when the tracks are joined, ahead of the roads
-	void InitJunctions();
+	void InitJunctions() const;
 	// to be called with each step of the simulation
-	void update(double const Deltatime);
+	void update(double const Deltatime) const;
 	// generates geometry of the junctions and puts it in the scene
-	void create_geometry(scene::scratch_data &Scratchpad);
+	void create_geometry(scene::scratch_data &Scratchpad) const;
 };
 
 //---------------------------------------------------------------------------

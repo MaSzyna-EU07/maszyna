@@ -1243,9 +1243,7 @@ debug_panel::update_section_ai( std::vector<text_line> &Output ) const {
     auto const &mechanik{ *m_input.mechanik };
 
     // biezaca komenda dla AI
-    auto textline =
-        "Current order: [" + std::to_string( mechanik.OrderPos ) + "] "
-        + mechanik.Order2Str( mechanik.OrderCurrentGet() );
+    auto textline = std::format( "Current order: [{}] {}", mechanik.OrderPos, mechanik.Order2Str( mechanik.OrderCurrentGet() ) );
 
 	if( mechanik.fStopTime < 0.0 ) {
 		textline += "\n stop time: " + to_string( std::abs( mechanik.fStopTime ), 1 );
@@ -1381,7 +1379,7 @@ debug_panel::update_section_uart( std::vector<text_line> &Output ) const {
         Global.UITextColor
     );
     Output.emplace_back(
-        ("Baud: " + std::to_string(status->baud)).c_str(),
+        std::format("Baud: {}", status->baud).c_str(),
         Global.UITextColor
     );
     if(status->is_connected) {
@@ -1391,10 +1389,7 @@ debug_panel::update_section_uart( std::vector<text_line> &Output ) const {
         Output.emplace_back("* NOT CONNECTED *", Global.UITextColor);
     }
     Output.emplace_back(
-        (
-            "Packets sent: "+std::to_string(status->packets_sent)
-            +" Packets received: "+std::to_string(status->packets_received)
-        ).c_str(),
+        std::format( "Packets sent: {} Packets received: {}", status->packets_sent, status->packets_received ).c_str(),
         Global.UITextColor
     );
 }
@@ -1565,7 +1560,7 @@ debug_panel::update_section_renderer( std::vector<text_line> &Output ) {
                 + ", FPS: " + std::to_string( static_cast<int>(std::round(GfxRenderer->Framerate())) )
                 + ( Global.VSync ? " (vsync on)" : "" );
             if( Global.iSlowMotion ) {
-                textline += " (slowmotion " + std::to_string( Global.iSlowMotion ) + ")";
+                textline += std::format( " (slowmotion {})", Global.iSlowMotion );
             }
 
             Output.emplace_back( textline, Global.UITextColor );
@@ -1875,10 +1870,10 @@ void render_audio_device_settings() {
     changed |= name_combo( "Limiter###audiolimiter", Global.AudioLimiter,
         [] { return std::vector<std::string>{ "on", "off" }; }, "Automatic", "auto" );
 
-    auto frequency { Global.AudioFrequency > 0 ? std::to_string( Global.AudioFrequency ) : std::string{} };
-    if( name_combo( "Mixing rate###audiofrequency", frequency,
+    auto mixingRate { Global.AudioFrequency > 0 ? std::to_string( Global.AudioFrequency ) : std::string{} };
+    if( name_combo( "Mixing rate###audiofrequency", mixingRate,
             [] { return std::vector<std::string>{ "22050", "32000", "44100", "48000", "96000" }; }, "Device's", "" ) ) {
-        Global.AudioFrequency = ( frequency.empty() ? 0 : std::stoi( frequency ) );
+        Global.AudioFrequency = ( mixingRate.empty() ? 0 : std::stoi( mixingRate ) );
         changed = true;
     }
 

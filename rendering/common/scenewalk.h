@@ -456,7 +456,7 @@ class scene_walk
 	// whether the instances of the bucket are of a model with numbered lights
 	static bool bucket_has_lights(scene::basic_cell::instance_bucket const &Bucket);
 	// the light states of the instances of the bucket put in their records, for the culling of the gpu (once a frame)
-	void Refresh_Light_Records(scene::basic_cell::instance_bucket const &Bucket);
+	void Refresh_Light_Records(scene::basic_cell::instance_bucket const &Bucket) const;
 	std::uint32_t m_current_instance_base{0};
 	// the sleepers and timbers drawn by Render_Timbers, by the model and its part or its level of detail: their camera-space
 	// transforms, or with walk_timbers_gpu() the runs of their instances on the gpu; kept from frame to frame to reuse their allocations

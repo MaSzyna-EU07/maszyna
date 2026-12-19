@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorTrackTrace.hpp"
 #include "model/AnimModel.h"
 #include "model/Model3d.h"
+#include <format>
 #include <glm/gtc/type_ptr.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 
@@ -32,6 +33,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "imgui/imgui.h"
 #include "utilities/translation.h"
+#include "utilities/transparenthash.h"
 #include <algorithm>
 #include <array>
 #include <cctype>
@@ -619,7 +621,7 @@ bool editor_mode::signal_scan(bool const Wait)
 	for (int i = 0; i < kKindCount; ++i)
 	{
 		tool.chosen[i] = -1;
-		std::unordered_map<std::string, int> sizes;
+		std::unordered_map<std::string, int, transparent_string_hash, std::equal_to<>> sizes;
 		for (auto const &item : tool.templates)
 			if (item.kind == kKinds[i])
 				++sizes[group_of(item.mount, item.lamps, item.arms)];
@@ -757,9 +759,9 @@ std::string editor_mode::signal_intent_label(signal_template const &Template, si
 		return STR(kOtherPath);
 	if (Template.read.empty())
 		return format(STR_C("Click: %s %s (%s)%s, the train doesn't read it"), STR(kKindLabels[kind_index(Template.kind)]).c_str(), name.c_str(), variant.c_str(), where.c_str()) + "\n" + STR("Drag along: the trains it faces run the way of the drag");
-	auto const event{editor_includes::substitute(Template.read, {name})};
+	auto const substituted{editor_includes::substitute(Template.read, {name})};
 	auto const path{name_of(*Spot.reader)};
-	return format(STR_C("Click: %s %s (%s)%s, read by %s %s of %s"), STR(kKindLabels[kind_index(Template.kind)]).c_str(), name.c_str(), variant.c_str(), where.c_str(), editor_track::event_keyword(Spot.reader_list), event.c_str(), path.c_str()) + "\n" + STR("Drag along: the trains it faces run the way of the drag");
+	return format(STR_C("Click: %s %s (%s)%s, read by %s %s of %s"), STR(kKindLabels[kind_index(Template.kind)]).c_str(), name.c_str(), variant.c_str(), where.c_str(), editor_track::event_keyword(Spot.reader_list), substituted.c_str(), path.c_str()) + "\n" + STR("Drag along: the trains it faces run the way of the drag");
 }
 
 void editor_mode::signal_refresh(bool const Force)
@@ -955,11 +957,11 @@ std::vector<editor_mode::signal_standing> editor_mode::signal_standing_now() con
 		return standing;
 	auto const found{standing_templates([this](std::string const &File) { return signal_template_of(File) != nullptr || indicator_template_of(File) != nullptr; })};
 	// the indicators by the name of their signal
-	std::unordered_map<std::string, std::vector<standing_template const *>> marks;
+	std::unordered_map<std::string, std::vector<standing_template const *>, transparent_string_hash, std::equal_to<>> marks;
 	for (auto const &include : found)
 		if (false == include.values.empty() && indicator_template_of(include.file) != nullptr)
 			marks[ToLower(include.values.front())].push_back(&include);
-	std::unordered_map<std::string, std::vector<std::pair<TTrack *, int>>> readers;
+	std::unordered_map<std::string, std::vector<std::pair<TTrack *, int>>, transparent_string_hash, std::equal_to<>> readers;
 	for (auto *track : simulation::Paths.sequence())
 	{
 		if (track == nullptr || track->m_editorremoved)
@@ -1966,7 +1968,7 @@ std::string editor_mode::signal_next_name(std::string const &Name) const
 	while (digits > 0 && std::isdigit(static_cast<unsigned char>(Name[digits - 1])))
 		--digits;
 	if (digits < Name.size() && Name.size() - digits < 9)
-		return Name.substr(0, digits) + std::to_string(std::stoi(Name.substr(digits)) + 1);
+		return std::format("{}{}", Name.substr(0, digits), std::stoi(Name.substr(digits)) + 1);
 	if (auto const last{static_cast<unsigned char>(Name.back())}; std::isalpha(last) && last != 'z' && last != 'Z')
 		return Name.substr(0, Name.size() - 1) + static_cast<char>(last + 1);
 	return Name + "2";
@@ -2066,8 +2068,8 @@ void editor_mode::signal_detach_events(std::string const &Read, std::vector<std:
 			continue;
 		bool carries{false};
 		for (int list = 0; list < 6 && false == carries; ++list)
-			for (auto const &event : editor_track::events(*track, list))
-				carries = carries || ToLower(event.first) == name;
+			for (auto const &carriedEvent : editor_track::events(*track, list))
+				carries = carries || ToLower(carriedEvent.first) == name;
 		if (false == carries)
 			continue;
 		if (std::ranges::none_of(States, [&](auto const &State) { return State.first == track; }))
@@ -2097,7 +2099,7 @@ void editor_mode::signal_split(TTrack &Original, TTrack &Created)
 		return;
 	if (m_signal.templates.empty())
 		signal_scan(false);
-	std::unordered_map<std::string, glm::dvec3> standing;
+	std::unordered_map<std::string, glm::dvec3, transparent_string_hash, std::equal_to<>> standing;
 	for (auto const &signal : signal_standing_now())
 		if (false == signal.read.empty())
 			standing.emplace(ToLower(signal.read), signal.include.location);
@@ -2247,13 +2249,13 @@ void editor_mode::orphans_register(std::vector<TTrack *> const &Removed, std::ve
 	if (gone.empty())
 		return;
 	// what the step moved onto the tracks left isn't lost
-	std::unordered_set<std::string> carried;
+	std::unordered_set<std::string, transparent_string_hash, std::equal_to<>> carried;
 	for (auto *track : simulation::Paths.sequence())
 		if (track != nullptr && false == track->m_editorremoved)
 			for (int list = 0; list < 6; ++list)
 				for (auto const &event : editor_track::events(*track, list))
 					carried.insert(ToLower(event.first));
-	std::unordered_set<std::string> circuits;
+	std::unordered_set<std::string, transparent_string_hash, std::equal_to<>> circuits;
 	for (auto *track : Kept)
 		if (track != nullptr && false == track->m_editorremoved)
 			for (auto const *isolated : track->Isolated)
@@ -2295,7 +2297,7 @@ void editor_mode::orphans_take_over(std::vector<TTrack *> const &Created, std::v
 				candidates.push_back(track);
 	if (candidates.empty() && std::none_of(m_orphans.begin(), m_orphans.end(), [](orphan_record const &Record) { return Record.fresh; }))
 		return;
-	std::unordered_set<std::string> carried;
+	std::unordered_set<std::string, transparent_string_hash, std::equal_to<>> carried;
 	for (auto *track : simulation::Paths.sequence())
 		if (track != nullptr && false == track->m_editorremoved)
 			for (int list = 0; list < 6; ++list)
@@ -2304,7 +2306,7 @@ void editor_mode::orphans_take_over(std::vector<TTrack *> const &Created, std::v
 	// not the signals standing as last listed, nor the templates once found: the step taken may hold one of them; looked for once an event
 	// waits
 	std::vector<signal_standing> signals;
-	std::unordered_map<std::string, signal_standing const *> readers;
+	std::unordered_map<std::string, signal_standing const *, transparent_string_hash, std::equal_to<>> readers;
 	auto known{false};
 	auto const reader_of = [&](std::string const &Name) -> signal_standing const * {
 		if (false == known)
@@ -2646,7 +2648,7 @@ bool editor_mode::standing_signals(std::vector<standing_signal> &Signals, bool c
 		std::vector<std::string> values;
 		auto const *item{signal_template_of(standing.include.file)};
 		auto const linked{item != nullptr && item->linked && editor_includes::parse_directive(scene::Layers.directive(standing.include.instance), file, values) && values.size() > 6};
-		Signals.push_back({standing.include.instance, standing.name, kKinds[standing.kind], standing.include.location, standing.include.yaw, linked ? values[6] : std::string{}});
+		Signals.emplace_back(standing_signal{standing.include.instance, standing.name, kKinds[standing.kind], standing.include.location, standing.include.yaw, linked ? values[6] : std::string{}});
 		auto &signal{Signals.back()};
 		signal.file = standing.include.file;
 		signal.track = standing.track;
@@ -2975,7 +2977,7 @@ void editor_mode::render_signal_palette()
 		if (found == keys.end())
 		{
 			keys.push_back(key);
-			groups.push_back({i});
+			groups.emplace_back(std::vector<int>{i});
 		}
 		else
 			groups[found - keys.begin()].push_back(i);
