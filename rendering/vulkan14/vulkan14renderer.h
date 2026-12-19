@@ -230,6 +230,8 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	opengl_material const &walk_material_data(TSubModel const *Submodel) const override;
 	void walk_program(walk_shader const Program) override;
 	void walk_texture(std::size_t const Unit, texture_handle const Texture) override;
+	// the texture bound for the draws which follow, without what walk_texture() notes for the record of the walk
+	void bindTexture(std::size_t const Unit, texture_handle const Texture);
 	void walk_blending(bool const Alpha) override;
 	void walk_sunlight(float const Factor = 1.f) override;
 	void walk_environment(TEnvironmentType const Environment = e_flat) override;
@@ -522,6 +524,71 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	// the depth of the whole opaque scene of the colour pass of the main viewport before its colour, for the contact shadows
 	// (Contactonly: with them alone) or for itself (gfx.depthprepass.scene), and the contact shadows set up to read it
 	void render_scene_depth(std::size_t const Viewport, glm::mat4 const &Future);
+	// the walk of the opaque region made once: the depth pass of the scene records the colour draws its walk would make (the state of
+	// the colour pass, the model block, the chunks, the instances placed, the light), and the colour pass draws them in the order of the
+	// walk instead of walking the scene again (opengl46_renderer::Render_Scene_Colour())
+	struct RecordedState
+	{
+		// what the walk set since the record began (RecordedState::program...); the rest is left as the colour pass has it
+		std::uint32_t known{0};
+		vk14::scene_program *program{nullptr};
+		std::array<texture_handle, gl::MAX_TEXTURES> textures{};
+		// the prepass may have drawn the depth of the material with the alpha test of this texture (prepassed_alpha()): whether it
+		// found the texture loaded is known once its walk is done
+		bool prepassable{false};
+		texture_handle prepassTexture{null_handle};
+		bool decal{false};
+		static std::uint32_t constexpr knownProgram{1u};
+		static std::uint32_t constexpr knownMaterial{2u};
+		static std::uint32_t constexpr knownDecal{4u};
+		static std::uint32_t constexpr knownTextures{8u}; // << the unit
+	};
+	struct RecordedDraw
+	{
+		gl::model_ubs ubs;
+		std::uint32_t state{0};
+		std::uint32_t chunkFirst{0};
+		// none: the colour of the instances culled on the gpu goes here (render_instances_indirect_pending())
+		std::uint32_t chunkCount{0};
+		std::size_t instanceCount{0};
+		std::uint32_t instanceBase{0};
+		std::uint64_t instanceWindow{0};
+		bool instanceWindowOpen{false};
+		std::uint32_t lightOffset{0};
+		bool blending{false};
+		bool cullface{true};
+		bool twosided{false};
+		bool glare{false};
+		bool additive{false};
+	};
+	bool recordsScene() const
+	{
+		return sceneRecording && (false == m_indirectrecording);
+	}
+	void recordMaterial(material_handle const Material, std::array<texture_handle, gl::MAX_TEXTURES> const &Textures, vk14::scene_program *Program);
+	void recordDraw(gfx::geometry_handle const *First, std::size_t const Count);
+	void recordInstances();
+	void beginRecording();
+	void endRecording();
+	// the recorded draws drawn by the colour pass, with the state of the walk left as the walk left it
+	void replayScene();
+	void replayState(RecordedState const &State);
+	void replayFaces(RecordedDraw const &Entry);
+	void replayDraw(RecordedDraw const &Entry, float const ShadowTone);
+	void replayLight(std::uint32_t const Offset);
+	// the colour pass draws the walk recorded in its depth pass; off in the debug window, to compare
+	bool sceneReplay{true};
+	bool sceneRecording{false};
+	bool sceneRecorded{false};
+	RecordedState recordState;
+	bool recordStateDirty{true};
+	std::vector<RecordedState> recordStates;
+	std::vector<RecordedDraw> recordDraws;
+	std::vector<gfx::geometry_handle> recordChunks;
+	// what the walk counted (the colour pass counts it as its own), the state it left
+	debug_stats recordStats;
+	gl::model_ubs recordEndUbs;
+	RecordedDraw recordEnd;
 	void build_weather_pyramid(std::size_t const Viewport);
 	// the pyramid of build_weather_pyramid() was tried to be made ready once
 	bool m_weatherpyramidtried{false};

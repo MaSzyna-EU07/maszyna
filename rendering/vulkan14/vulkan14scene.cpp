@@ -1698,6 +1698,12 @@ void vulkan14_renderer::walk_material(material_handle const Material, TSubModel 
 		return;
 	}
 	m_draw->prepassed = false;
+	if (recordsScene())
+	{
+		recordState.prepassable = false;
+		recordState.known |= RecordedState::knownMaterial;
+		recordStateDirty = true;
+	}
 	if (Material == null_handle)
 	{
 		if (Material != m_invalid_material)
@@ -1798,6 +1804,10 @@ void vulkan14_renderer::walk_material(material_handle const Material, TSubModel 
 	// materials which declare texture variants provide a different texture set per model instance
 	auto const &materialtextures{material.texture_variants.empty() ? material.textures : material.GetTextures(TSubModel::VariantId(Submodel))};
 	auto &draw{*m_draw};
+	if (recordsScene())
+	{
+		recordMaterial(Material, materialtextures, static_cast<vk14::scene_program *>(material.shader.get()));
+	}
 	if (draw.depthpass || draw.probepass)
 	{
 		// the depth of the whole scene: the programs of the depth prepass. what they can't draw (blended, materials of other programs)
@@ -1829,7 +1839,7 @@ void vulkan14_renderer::walk_material(material_handle const Material, TSubModel 
 					return;
 				}
 			}
-			walk_texture(0, materialtextures[0]);
+			bindTexture(0, materialtextures[0]);
 			draw.program = (prepassclass == 2 ? scene.cabprobe_alpha_program.get() : scene.cabprobe_program.get());
 			draw.depthskip = (draw.program == nullptr);
 			return;
@@ -1850,7 +1860,7 @@ void vulkan14_renderer::walk_material(material_handle const Material, TSubModel 
 				}
 				return;
 			}
-			walk_texture(0, materialtextures[0]);
+			bindTexture(0, materialtextures[0]);
 			draw.program = scene.prepass_alpha.get();
 		}
 		else
@@ -1972,9 +1982,26 @@ void vulkan14_renderer::walk_program(walk_shader const Program)
 		m_draw->program = scene.freespot.get();
 		break;
 	}
+	if (recordsScene())
+	{
+		recordState.program = m_draw->program;
+		recordState.known |= RecordedState::knownProgram;
+		recordStateDirty = true;
+	}
 }
 
 void vulkan14_renderer::walk_texture(std::size_t const Unit, texture_handle const Texture)
+{
+	if (recordsScene() && (Unit < gl::MAX_TEXTURES))
+	{
+		recordState.textures[Unit] = Texture;
+		recordState.known |= (RecordedState::knownTextures << Unit);
+		recordStateDirty = true;
+	}
+	bindTexture(Unit, Texture);
+}
+
+void vulkan14_renderer::bindTexture(std::size_t const Unit, texture_handle const Texture)
 {
 	if ((Unit < gl::MAX_TEXTURES) && (m_draw->textures[Unit] != Texture))
 	{
@@ -2054,6 +2081,12 @@ void vulkan14_renderer::walk_decal(bool const Enabled)
 	if ((false == draw.rendering) || (draw.commands == nullptr) || draw.shadows)
 	{
 		return;
+	}
+	if (recordsScene())
+	{
+		recordState.decal = Enabled;
+		recordState.known |= RecordedState::knownDecal;
+		recordStateDirty = true;
 	}
 	// the depth pass of the scene draws everything a little farther (render_scene_depth()), the decal goes as much nearer from there
 	if (draw.depthpass)
@@ -2384,6 +2417,10 @@ void vulkan14_renderer::walk_draw(gfx::geometry_handle const &Geometry)
 		Record_Indirect_Draw(Geometry);
 		return;
 	}
+	if (sceneRecording)
+	{
+		recordDraw(&Geometry, 1);
+	}
 	draw_chunk(Geometry, true);
 }
 
@@ -2397,6 +2434,10 @@ void vulkan14_renderer::walk_draw(std::vector<gfx::geometrybank_handle>::iterato
 			gather_ray_draw(*First);
 		}
 		return;
+	}
+	if (recordsScene() && (First != Last))
+	{
+		recordDraw(&(*First), static_cast<std::size_t>(std::distance(First, Last)));
 	}
 	// the chunks drawn together share the block of the draw
 	auto newblock{true};

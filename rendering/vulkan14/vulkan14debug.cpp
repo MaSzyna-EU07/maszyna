@@ -425,6 +425,7 @@ void vulkan14_renderer::draw_debug_ui()
 			}
 			ImGui::Checkbox("draw the depth of the whole scene before its colour (gfx.depthprepass.scene)", &Global.gfx_depthprepass_scene);
 			ImGui::Checkbox("the colour pass leaves the depth of the alpha tested surfaces as the depth of the scene drew it", &m_keepprepassdepth);
+			ImGui::Checkbox("the colour pass draws the walk of the scene its depth pass recorded, without walking it again", &sceneReplay);
 			if (Global.gfx_contactshadows > 0)
 			{
 				ImGui::TextUnformatted("(drawn anyway for the contact shadows, gfx.contactshadows)");

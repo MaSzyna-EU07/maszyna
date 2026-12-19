@@ -1112,8 +1112,8 @@ bool vulkan14_renderer::Init(GLFWwindow *Window)
 	// until the stages of the plan bring them, these parts of the simulator aren't there with vulkan
 	vk14::log_info("not available with vulkan yet: the map panel, python screens in their own windows (N5), panels in their own windows (R5b), VR (X4)");
 	// the settings of eu07.ini which only the opengl renderer takes; everything else of gfx.* is taken here as there
-	vk14::log_info("settings of the opengl renderer without effect with vulkan: compresstex (the textures go to the gpu as the files give them), gfx.depthprepass.replay (the scene "
-	               "is walked again for its depth), gfx.bufferstreaming, gfx.geometry.shared, gfx.format.color, gfx.format.depth, gfx.postfx.motionblur.format (the formats of the "
+	vk14::log_info("settings of the opengl renderer without effect with vulkan: compresstex (the textures go to the gpu as the files give them), gfx.depthprepass.replay (the colour "
+	               "pass always draws the walk its depth pass recorded), gfx.bufferstreaming, gfx.geometry.shared, gfx.format.color, gfx.format.depth, gfx.postfx.motionblur.format (the formats of the "
 	               "targets are fixed), gfx.gldebug (gfx.vulkan.validation instead)");
 	WriteLog("Gfx Renderer: setup complete");
 	update_info();

@@ -732,6 +732,7 @@ if (WITH_VULKAN)
 		"rendering/vulkan14/vulkan14dlss.cpp"
 		"rendering/vulkan14/vulkan14fsr.cpp"
 		"rendering/vulkan14/vulkan14tasks.cpp"
+		"rendering/vulkan14/vulkan14scenerecord.cpp"
 		"rendering/vulkan14/vulkan14walkers.cpp"
 		"ref/volk/volk.c")
 	set(DEFINITIONS ${DEFINITIONS} "WITH_VULKAN")

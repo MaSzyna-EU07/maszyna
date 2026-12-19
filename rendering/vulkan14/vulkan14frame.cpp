@@ -1964,6 +1964,7 @@ void vulkan14_renderer::render_viewport(std::size_t const Index)
 
 	// the depth of the whole opaque scene before its colour, which the contact shadows need
 	m_indirectcolourpending = false;
+	sceneRecorded = false;
 	m_aolighting = false;
 	auto const contactshadows{contact_shadows_wanted(vp)};
 	auto const reflections{m_ssrframe && (false == Global.bWireFrame)};
@@ -2009,7 +2010,15 @@ void vulkan14_renderer::render_viewport(std::size_t const Index)
 	setup_shadow_color(m_shadowcolor);
 	model_ubs.future = future;
 	m_draw->keepdepth = keepPrepassDepth;
-	walk_region(simulation::Region, false);
+	if (sceneRecorded)
+	{
+		// the walk its depth pass made and recorded
+		replayScene();
+	}
+	else
+	{
+		walk_region(simulation::Region, false);
+	}
 	m_indirectcolourpending = false;
 	m_draw->keepdepth = false;
 	m_draw->prepassed = false;
@@ -2209,7 +2218,16 @@ void vulkan14_renderer::render_scene_depth(std::size_t const Index, glm::mat4 co
 		Render_cab(vehicle, vehicle->InteriorLightLevel, false);
 	}
 	model_ubs.future = Future;
+	// the walk of the colour pass, recorded for it (replayScene())
+	if (sceneReplay)
+	{
+		beginRecording();
+	}
 	walk_region(simulation::Region, false);
+	if (sceneRecording)
+	{
+		endRecording();
+	}
 	m_renderpass.draw_stats = colourstats;
 	commands->set_depth_bias_enable(VK_FALSE);
 	draw.depthpass = false;

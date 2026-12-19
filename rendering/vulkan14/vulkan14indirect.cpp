@@ -882,7 +882,16 @@ void vulkan14_renderer::render_instances_indirect()
 		m_indirectcolourset = colourset;
 		m_indirectcoloursleepers = m_sleeperspass;
 		m_indirectcolourmodels = m_modelspass;
-		m_renderpass.draw_stats.drawcalls += static_cast<int>(prepasscounts.calls);
+		if (sceneRecording)
+		{
+			// where the colour pass drawing the record draws them, in the light the walk had here. what the walk counts is counted by
+			// the colour pass as its own, without the depth
+			recordInstances();
+		}
+		else
+		{
+			m_renderpass.draw_stats.drawcalls += static_cast<int>(prepasscounts.calls);
+		}
 		colourcounts.draws = static_cast<std::uint32_t>(m_indirectdraws.size());
 	}
 	else
