@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "scene/sceneterrain.h"
 #include "utilities/Logs.h"
+#include "utilities/utilities.h"
 
 #include <algorithm>
 #include <cmath>
@@ -1276,9 +1277,7 @@ bool save_manifest(std::string const &Path, manifest const &Manifest, std::strin
 	}
 	std::error_code ec;
 	std::filesystem::create_directories(std::filesystem::path(Path).parent_path(), ec);
-	std::ofstream file{Path, std::ios::binary | std::ios::trunc};
-	file << out.c_str() << '\n';
-	if (false == file.good())
+	if (false == WriteFileWhole(Path, std::string{out.c_str()} + '\n'))
 	{
 		if (Error != nullptr)
 			*Error = "can't write " + Path;
@@ -1781,9 +1780,7 @@ bool load_patches(std::string const &Path, std::vector<surface_patch> &Patches)
 
 bool save_patches(std::string const &Path, std::vector<surface_patch> const &Patches)
 {
-	std::ofstream file{Path, std::ios::trunc};
-	if (false == file.is_open())
-		return false;
+	std::ostringstream file;
 	file << "# surfaces cut out of the terrain: name, material, repeat, rotation, lift, spacing, kind (paint/surface), transition, noise, waves of the noise, outline x z ... (tabs between the fields)\n";
 	for (auto const &patch : Patches)
 	{
@@ -1803,7 +1800,8 @@ bool save_patches(std::string const &Path, std::vector<surface_patch> const &Pat
 			file << '\t' << patch.field;
 		file << '\n';
 	}
-	return static_cast<bool>(file);
+	// in text mode as it always was: the line ends of the system
+	return WriteFileWhole(Path, file.view(), std::ios::out);
 }
 
 bool surface_patch::height(double const X, double const Z, double &Height) const

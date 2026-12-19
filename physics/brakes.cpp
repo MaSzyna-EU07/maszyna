@@ -22,6 +22,13 @@ Copyright (C) 2007-2014 Maciej Cierniak
 //---FUNKCJE OGOLNE---
 
 static double const DPL = 0.25;
+
+double BrakeLoadCoefficient(double const Mass, double const TareMass, double const LoadMass, double const TareBP, double const MaxBP)
+{
+	if ((Mass >= LoadMass) || (LoadMass <= TareMass) || (MaxBP == 0.0))
+		return 1.0;
+	return 1 + ((TareBP + (MaxBP - TareBP) * (Mass - TareMass) / (LoadMass - TareMass)) / MaxBP - 1);
+}
 double const TFV4aM::pos_table[11] = {-2, 6, -1, 0, -2, 1, 4, 6, 0, 0, 0};
 double const TMHZ_EN57::pos_table[11] = {-1, 10, -1, 0, 0, 2, 9, 10, 0, 0, 0};
 double const TMHZ_K5P::pos_table[11] = {-1, 3, -1, 0, 1, 1, 2, 3, 0, 0, 0};
@@ -1008,7 +1015,7 @@ void TWest::SetEPS(double const nEPS)
 /// <param name="mass">Current vehicle mass.</param>
 void TWest::PLC(double const mass)
 {
-	LoadC = 1 + int(mass < LoadM) * ((TareBP + (MaxBP - TareBP) * (mass - TareM) / (LoadM - TareM)) / MaxBP - 1);
+	LoadC = BrakeLoadCoefficient(mass, TareM, LoadM, TareBP, MaxBP);
 }
 
 /// <summary>
@@ -1484,7 +1491,7 @@ void TEStEP2::UpdateStatusEP2(double const BCP, double const VVP, double const C
 /// <param name="mass">Current vehicle mass.</param>
 void TEStEP2::PLC(double const mass)
 {
-	LoadC = 1 + int(mass < LoadM) * ((TareBP + (MaxBP - TareBP) * (mass - TareM) / (LoadM - TareM)) / MaxBP - 1);
+	LoadC = BrakeLoadCoefficient(mass, TareM, LoadM, TareBP, MaxBP);
 }
 
 /// <summary>
@@ -1829,7 +1836,7 @@ double TESt3AL2::GetPF(double const PP, double const dt, double const Vel)
 /// <param name="mass">Current vehicle mass.</param>
 void TESt3AL2::PLC(double const mass)
 {
-	LoadC = 1 + int(mass < LoadM) * ((TareBP + (MaxBP - TareBP) * (mass - TareM) / (LoadM - TareM)) / MaxBP - 1);
+	LoadC = BrakeLoadCoefficient(mass, TareM, LoadM, TareBP, MaxBP);
 }
 
 /// <summary>Stores the load-weighing parameters (TareM, LoadM, TareBP).</summary>
@@ -2370,7 +2377,7 @@ double TEStED::GetEDBCP()
 /// <param name="mass">Current vehicle mass.</param>
 void TEStED::PLC(double const mass)
 {
-	LoadC = 1 + int(mass < LoadM) * ((TareBP + (MaxBP - TareBP) * (mass - TareM) / (LoadM - TareM)) / MaxBP - 1);
+	LoadC = BrakeLoadCoefficient(mass, TareM, LoadM, TareBP, MaxBP);
 }
 
 /// <summary>Stores the load-weighing parameters.</summary>
@@ -3062,7 +3069,7 @@ double TKE::GetHPFlow(double const HP, double const dt)
 /// <param name="mass">Current vehicle mass.</param>
 void TKE::PLC(double const mass)
 {
-	LoadC = 1 + int(mass < LoadM) * ((TareBP + (MaxBP - TareBP) * (mass - TareM) / (LoadM - TareM)) / MaxBP - 1);
+	LoadC = BrakeLoadCoefficient(mass, TareM, LoadM, TareBP, MaxBP);
 }
 
 /// <summary>Stores the load-weighing parameters.</summary>

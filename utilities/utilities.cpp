@@ -1145,6 +1145,29 @@ std::string FileOnDiskToWriteQuiet(std::string const &Filename)
 #endif
 }
 
+bool WriteFileWhole(std::filesystem::path const &Path, std::string_view const Content, std::ios::openmode const Mode)
+{
+	auto const temporary{std::filesystem::path{Path}.concat(".tmp")};
+	std::error_code error;
+	{
+		std::ofstream file{temporary, Mode | std::ios::out | std::ios::trunc};
+		file.write(Content.data(), static_cast<std::streamsize>(Content.size()));
+		// closed before the check: the buffer is written out there, and a fault of it is seen
+		file.close();
+		if (file.fail())
+		{
+			std::filesystem::remove(temporary, error);
+			return false;
+		}
+	}
+	std::filesystem::rename(temporary, Path, error);
+	if (false == static_cast<bool>(error))
+		return true;
+	std::error_code leftover;
+	std::filesystem::remove(temporary, leftover);
+	return false;
+}
+
 std::size_t FilesInAnotherCase()
 {
 #ifdef _WIN32

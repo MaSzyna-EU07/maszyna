@@ -129,13 +129,7 @@ bool editorTrackPresets::save() const
 	std::error_code ec;
 	fs::create_directories(path.parent_path(), ec);
 
-	std::ofstream stream(path, std::ios_base::out | std::ios_base::trunc | std::ios_base::binary);
-	if (!stream.is_open())
-	{
-		ErrorLog("failed to save editor track presets");
-		return false;
-	}
-
+	std::ostringstream stream;
 	stream << "// MaSzyna editor: user-defined presets of the track properties\n";
 	for (auto const &preset : m_presets)
 	{
@@ -149,6 +143,12 @@ bool editorTrackPresets::save() const
 		for (auto const &[key, value] : preset.values)
 			stream << "value " << key << ' ' << single_line(value) << "\n";
 		stream << "endpreset\n";
+	}
+	// written whole, or the presets stay as they were
+	if (false == WriteFileWhole(path, stream.view()))
+	{
+		ErrorLog("failed to save editor track presets");
+		return false;
 	}
 	return true;
 }

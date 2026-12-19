@@ -74,6 +74,10 @@ existing data.
   no`, `world.planet`; with `world.terrain` its pass without it does the removing and the writing) leaves the one there. Notices: a release tool that runs `--build-caches` again
   after 16 adds `--keep-binary-terrain` to the second run (the same arguments would remove the `.sbt` again and end
   with 16 once more). Needs: nothing.
+- **A damaged `.e3d` is a bad model, not a crash** (#929). A binary model cut short or with counts past its data is
+  told in the log as a bad model, and the text model (`.t3d`) is read in its place where there is one; with
+  `convertmodels` a new `.e3d` is written over the damaged one. Notices: players whose game stopped on such a file,
+  and data makers, whose damaged `.e3d` gets rewritten. Needs: nothing.
 
 ## AI
 
@@ -178,6 +182,9 @@ existing data.
   straight to full application or release. Hardware levers that set the position directly are unchanged. None of
   these vehicles has a joint controller; if one is added, its normal independent-brake steps get the detent too.
   Needs: nothing.
+- **Commands of one server frame are no longer lost in multiplayer** (#929). A second command message of the same
+  frame from a client for the same vehicle was dropped whole, so a key pressed and let go within one frame reached the
+  server as pressed only. The commands are now added together. Notices: players of networked sessions. Needs: nothing.
 
 ## Physics and scenery
 
@@ -552,6 +559,10 @@ existing data.
   `deer no` turns off the boars with the deer. The log has `Wild boars put at ...` and `Wild boars not put at ...: <reason>`
   lines next to those of the deer. Needs: the models `models/animals/dzik_ryje`, `dzik_zryw`, `dzik_start`, `dzik_galop`,
   `dzik_stop` with their `.mat` and VAT textures (in the SVN); without them only deer are put, quietly.
+- **A weighing valve loaded at the empty mass brakes** (#929). A `.fiz` whose `MaxBPMass` equals the empty mass of
+  the vehicle made the load coefficient of the distributor divide by 0: the brake never applied. Such a valve now
+  weighs nothing and gives the whole of `MaxBP`. Notices: drivers of vehicles with such a `.fiz`, which brake now.
+  Needs: nothing; other values give the same coefficient as before.
 
 ## Sound
 
@@ -628,6 +639,10 @@ existing data.
   simulator refuses the switch of the language or keyboard layout that Windows asks for. Ctrl+Shift or Alt+Shift
   pressed alone still switches it as before. Notices: players and editor users on Windows with more than one input
   language. Needs: nothing. Windows only.
+- **A scenery save stops when a `.bak` can't be made** (#929). The first save of a scenery file copies the original to
+  `.bak`; a copy that failed (a full disk) was passed over and the file replaced anyway. The save now stops with the
+  message the copy before the terrain already gave, and no file is replaced. Notices: authors saving on a full or
+  read-only disk. Needs: nothing.
 
 ## Data keys that need new data
 
