@@ -227,6 +227,121 @@ void circuit::build_islands() {
     m_islandsvalid = true;
 }
 
+namespace {
+
+using adjacency_list = std::vector<std::vector<std::pair<std::size_t, double>>>;
+
+// sąsiedzi każdego węzła wyspy (numeracja lokalna) z przewodnościami gałęzi; gałąź widziana z obu końców liczy się raz, gałąź węzła do samego siebie wcale
+adjacency_list island_adjacency( std::vector<int> const &Nodes, std::vector<std::vector<int>> const &NodeBranches, std::vector<branch> const &Branches ) {
+    auto const count { Nodes.size() };
+    std::map<int, std::size_t> local;
+    for( std::size_t index = 0; index < count; ++index ) { local.emplace( Nodes[ index ], index ); }
+    adjacency_list adjacency( count );
+    std::vector<char> seen( Branches.size(), 0 );
+    for( auto const node : Nodes ) {
+        for( auto const index : NodeBranches[ node ] ) {
+            if( seen[ index ] ) { continue; }
+            seen[ index ] = 1;
+            auto const &item { Branches[ index ] };
+            auto const a { local[ item.a ] };
+            auto const b { local[ item.b ] };
+            if( a == b ) { continue; }
+            adjacency[ a ].push_back( { b, 1.0 / item.resistance } );
+            adjacency[ b ].push_back( { a, 1.0 / item.resistance } );
+        }
+    }
+    return adjacency;
+}
+
+// nieumieszczony węzeł o najmniejszym stopniu (pierwszy z nich); Adjacency.size() - nie ma już takiego
+std::size_t unplaced_of_lowest_degree( adjacency_list const &Adjacency, std::vector<char> const &Placed ) {
+    auto const count { Adjacency.size() };
+    std::size_t start { count };
+    for( std::size_t index = 0; index < count; ++index ) {
+        if( Placed[ index ] ) { continue; }
+        if( start == count || Adjacency[ index ].size() < Adjacency[ start ].size() ) { start = index; }
+    }
+    return start;
+}
+
+// nieumieszczeni sąsiedzi węzła na koniec kolejności, rosnąco wg stopnia
+void place_neighbours( adjacency_list const &Adjacency, std::size_t const Node, std::vector<char> &Placed, std::vector<std::size_t> &Order ) {
+    std::vector<std::size_t> next;
+    for( auto const &link : Adjacency[ Node ] ) {
+        if( false == Placed[ link.first ] ) {
+            Placed[ link.first ] = 1;
+            next.push_back( link.first );
+        }
+    }
+    std::ranges::sort( next, [ & ]( std::size_t const A, std::size_t const B ) { return Adjacency[ A ].size() < Adjacency[ B ].size(); } );
+    Order.insert( Order.end(), next.begin(), next.end() );
+}
+
+// numeracja: przeszukiwanie wszerz od węzła o najmniejszym stopniu, sąsiedzi rosnąco wg stopnia, na koniec odwrócona
+std::vector<std::size_t> reverse_cuthill_mckee( adjacency_list const &Adjacency ) {
+    auto const count { Adjacency.size() };
+    std::vector<std::size_t> order;
+    order.reserve( count );
+    std::vector<char> placed( count, 0 );
+    while( order.size() < count ) {
+        auto const start { unplaced_of_lowest_degree( Adjacency, placed ) };
+        placed[ start ] = 1;
+        auto head { order.size() };
+        order.push_back( start );
+        while( head < order.size() ) { place_neighbours( Adjacency, order[ head++ ], placed, order ); }
+    }
+    std::ranges::reverse(order );
+    return order;
+}
+
+// numeracja rozkładu i obwiednia: pierwsza niezerowa kolumna każdego wiersza, początki wierszy, gałęzie pod przekątną
+template <typename Cache_>
+void make_profile( Cache_ &Cache, std::vector<int> const &Nodes, adjacency_list const &Adjacency, std::vector<std::size_t> const &Order ) {
+    auto const count { Nodes.size() };
+    Cache.node.resize( count );
+    Cache.position.resize( count );
+    for( std::size_t index = 0; index < count; ++index ) {
+        Cache.node[ index ] = Nodes[ Order[ index ] ];
+        Cache.position[ Order[ index ] ] = index;
+    }
+    Cache.first.resize( count );
+    for( std::size_t row = 0; row < count; ++row ) { Cache.first[ row ] = row; }
+    Cache.links.clear();
+    for( std::size_t a = 0; a < count; ++a ) {
+        for( auto const &link : Adjacency[ a ] ) {
+            auto const pa { Cache.position[ a ] };
+            auto const pb { Cache.position[ link.first ] };
+            if( pa > pb ) {
+                Cache.first[ pa ] = std::min( Cache.first[ pa ], pb );
+                Cache.links.emplace_back( pa, pb, link.second );
+            }
+        }
+    }
+    Cache.start.resize( count + 1 );
+    Cache.start[ 0 ] = 0;
+    for( std::size_t row = 0; row < count; ++row ) { Cache.start[ row + 1 ] = Cache.start[ row ] + ( row - Cache.first[ row ] + 1 ); }
+    Cache.factored = false;
+}
+
+// LDLᵀ w miejscu: pod przekątną L, na przekątnej D
+void ldl_in_place( std::vector<double> &Value, std::vector<std::size_t> const &Start, std::vector<std::size_t> const &First, std::size_t const Count ) {
+    auto const at = [ & ]( std::size_t const Row, std::size_t const Column ) -> double & { return Value[ Start[ Row ] + ( Column - First[ Row ] ) ]; };
+    for( std::size_t i = 0; i < Count; ++i ) {
+        auto const fi { First[ i ] };
+        for( std::size_t j = fi; j < i; ++j ) {
+            auto const fj { First[ j ] };
+            auto sum { at( i, j ) };
+            for( std::size_t k = std::max( fi, fj ); k < j; ++k ) { sum -= at( i, k ) * at( j, k ) * at( k, k ); }
+            at( i, j ) = sum / at( j, j );
+        }
+        auto diagonal { at( i, i ) };
+        for( std::size_t k = fi; k < i; ++k ) { diagonal -= at( i, k ) * at( i, k ) * at( k, k ); }
+        at( i, i ) = diagonal;
+    }
+}
+
+} // namespace
+
 // rozkład LDLᵀ macierzy przewodności wyspy w obwiedni (profilu) po numeracji odwrotną metodą Cuthilla–McKee: sieć trakcyjna to
 // w większości łańcuchy z nielicznymi połączeniami poprzecznymi, więc obwiednia jest wąska i rozkład kosztuje prawie tyle,
 // co przejście po węzłach. Rozkład liczony od nowa tylko przy zmianie układu (wyspy) albo stanu zasilaczy (dioda, wyłącznik);
@@ -237,74 +352,8 @@ void circuit::factor_island( std::size_t const Island ) {
     auto const &nodes { m_islandnodes[ Island ] };
     auto const count { nodes.size() };
     if( cache.position.empty() ) {
-        // numeracja: przeszukiwanie wszerz od węzła o najmniejszym stopniu, sąsiedzi rosnąco wg stopnia, na koniec odwrócona
-        std::map<int, std::size_t> local;
-        for( std::size_t index = 0; index < count; ++index ) { local.emplace( nodes[ index ], index ); }
-        std::vector<std::vector<std::pair<std::size_t, double>>> adjacency( count );
-        std::vector<char> seen( m_branches.size(), 0 );
-        for( auto const node : nodes ) {
-            for( auto const index : m_nodebranches[ node ] ) {
-                if( seen[ index ] ) { continue; }
-                seen[ index ] = 1;
-                auto const &item { m_branches[ index ] };
-                auto const a { local[ item.a ] };
-                auto const b { local[ item.b ] };
-                if( a == b ) { continue; }
-                adjacency[ a ].push_back( { b, 1.0 / item.resistance } );
-                adjacency[ b ].push_back( { a, 1.0 / item.resistance } );
-            }
-        }
-        std::vector<std::size_t> order;
-        order.reserve( count );
-        std::vector<char> placed( count, 0 );
-        auto const degree = [ & ]( std::size_t const Node ) { return adjacency[ Node ].size(); };
-        while( order.size() < count ) {
-            std::size_t start { count };
-            for( std::size_t index = 0; index < count; ++index ) {
-                if( placed[ index ] ) { continue; }
-                if( start == count || degree( index ) < degree( start ) ) { start = index; }
-            }
-            placed[ start ] = 1;
-            auto head { order.size() };
-            order.push_back( start );
-            while( head < order.size() ) {
-                auto const node { order[ head++ ] };
-                std::vector<std::size_t> next;
-                for( auto const &link : adjacency[ node ] ) {
-                    if( false == placed[ link.first ] ) {
-                        placed[ link.first ] = 1;
-                        next.push_back( link.first );
-                    }
-                }
-                std::ranges::sort( next, [ & ]( std::size_t const A, std::size_t const B ) { return degree( A ) < degree( B ); } );
-                order.insert( order.end(), next.begin(), next.end() );
-            }
-        }
-        std::ranges::reverse(order );
-        cache.node.resize( count );
-        cache.position.resize( count );
-        for( std::size_t index = 0; index < count; ++index ) {
-            cache.node[ index ] = nodes[ order[ index ] ];
-            cache.position[ order[ index ] ] = index;
-        }
-        // obwiednia: pierwsza niezerowa kolumna każdego wiersza
-        cache.first.resize( count );
-        for( std::size_t row = 0; row < count; ++row ) { cache.first[ row ] = row; }
-        cache.links.clear();
-        for( std::size_t a = 0; a < count; ++a ) {
-            for( auto const &link : adjacency[ a ] ) {
-                auto const pa { cache.position[ a ] };
-                auto const pb { cache.position[ link.first ] };
-                if( pa > pb ) {
-                    cache.first[ pa ] = std::min( cache.first[ pa ], pb );
-                    cache.links.emplace_back( pa, pb, link.second );
-                }
-            }
-        }
-        cache.start.resize( count + 1 );
-        cache.start[ 0 ] = 0;
-        for( std::size_t row = 0; row < count; ++row ) { cache.start[ row + 1 ] = cache.start[ row ] + ( row - cache.first[ row ] + 1 ); }
-        cache.factored = false;
+        auto const adjacency { island_adjacency( nodes, m_nodebranches, m_branches ) };
+        make_profile( cache, nodes, adjacency, reverse_cuthill_mckee( adjacency ) );
     }
     // macierz: przewodności gałęzi, upływność, przewodności wewnętrzne przewodzących zasilaczy
     auto &value { cache.value };
@@ -322,19 +371,7 @@ void circuit::factor_island( std::size_t const Island ) {
         auto const row { cache.position[ m_local[ item.node ] ] };
         at( row, row ) += 1.0 / item.internal;
     }
-    // LDLᵀ w miejscu: pod przekątną L, na przekątnej D
-    for( std::size_t i = 0; i < count; ++i ) {
-        auto const fi { cache.first[ i ] };
-        for( std::size_t j = fi; j < i; ++j ) {
-            auto const fj { cache.first[ j ] };
-            auto sum { at( i, j ) };
-            for( std::size_t k = std::max( fi, fj ); k < j; ++k ) { sum -= at( i, k ) * at( j, k ) * at( k, k ); }
-            at( i, j ) = sum / at( j, j );
-        }
-        auto diagonal { at( i, i ) };
-        for( std::size_t k = fi; k < i; ++k ) { diagonal -= at( i, k ) * at( i, k ) * at( k, k ); }
-        at( i, i ) = diagonal;
-    }
+    ldl_in_place( value, cache.start, cache.first, count );
     cache.factored = true;
 }
 
