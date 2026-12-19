@@ -395,7 +395,8 @@ std::vector<double> physics::br285::MainCircuit::SaveNumbers() const
 	        braking.temperature,
 	        braking.power,
 	        static_cast<double>(braking.fan),
-	        braking.warmed ? 1.0 : 0.0};
+	        braking.warmed ? 1.0 : 0.0,
+	        control.blendedBrakeForce};
 }
 
 physics::DieselElectricMainCircuit::Numbers physics::br285::MainCircuit::NumbersOf(std::span<double const> const numbers) const
@@ -423,7 +424,7 @@ void physics::br285::MainCircuit::RestoreNumbers(std::span<double const> const n
 	{
 		return;
 	}
-	controller.Restore({.force = numbers[0], .targetRevolutions = numbers[1]});
+	controller.Restore({.force = numbers[0], .targetRevolutions = numbers[1], .blendedBrakeForce = numbers[10]});
 	shaftPower = numbers[2];
 	link.Restore({.voltage = numbers[3], .current = numbers[4], .tractionCurrent = numbers[5]});
 	if (auto const *const fan{resistorFan(numbers[8])}; fan != nullptr)

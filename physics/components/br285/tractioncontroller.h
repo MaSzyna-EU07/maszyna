@@ -150,8 +150,9 @@ class TractionController
 	double TrainBrakeShare(double pipePressure) const;
 	// the braking force the train brake asks of the locomotive [N]: none released and in an emergency application
 	double TrainBrakeDemand() const { return trainBrakeDemand; }
-	// while the motors brake by the train brake, the force they leave to the friction brake [N]; under 0, they don't
-	// take its part: no service application, an emergency one, or the motors not braking
+	// while the motors brake by the train brake, the force they leave to the friction brake [N], and none from the
+	// brake pipe being released after that until the next application; under 0, they don't take its part: no service
+	// application the motors braked by, an emergency one, or the motors not braking
 	double BlendedBrakeForce() const { return blendedBrakeForce; }
 	// the power the engine is asked for [W] and the revolutions it is set to for it [rpm]
 	double ShaftDemand() const { return shaftDemand; }
@@ -161,13 +162,16 @@ class TractionController
 	{
 		double force{0.0};
 		double targetRevolutions{0.0};
+		double blendedBrakeForce{-1.0};
 	};
-	State Save() const { return {force, targetRevolutions}; }
+	State Save() const { return {force, targetRevolutions, blendedBrakeForce}; }
 	void Restore(State const &saved);
 
   private:
 	// the force the step goes towards with the engine running [N]
 	double targetForce(Inputs const &in) const;
+	// what BlendedBrakeForce() gives after the step, by the one before
+	double forceLeftToFriction(bool emergency, bool motorsAsked) const;
 
 	double force{0.0};
 	double wheelPower{0.0};

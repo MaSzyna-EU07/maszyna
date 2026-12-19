@@ -660,7 +660,12 @@ existing data.
   motors give 30 kN beside the whole friction brake. The independent brake and the anti-slip brake are never held.
   While the train brake asks the motors to brake the controller gives no tractive force, and of the brake set by the
   controller and that of the train brake the greater holds. As the brake is let go the motors go on braking until the
-  pipe is within 0.15 bar of its 5 bar. Without the keys the brake pipe does nothing to the drive, as before. The
+  pipe is within 0.15 bar of its 5 bar; the distributor valve has the pressure of the application for longer (17 s in
+  P and R, 50 s in G), so cylinders the motors held stay held, with nothing, from then until the train brake is applied
+  anew or an emergency application is made: letting the brake go never fills them. Applied anew while the motors
+  can't brake, the valve is its own again. A part of the service application standing, or with the motors out, is the
+  valve's own: the share of its greatest pressure, which is less force than the share of the 130 or 100 kN (29 kN
+  against 52 kN in P with the pipe at 4.16 bar). Without the keys the brake pipe does nothing to the drive, as before. The
   friction brake itself: 29.99 kN/bar at the rims over 0.338 bar at rest, falling to 26.22 kN/bar at 120 km/h
   (`DiskMuV`), cylinders 3.6 bar in R and 2.55 bar in P and G; in an emergency application they reach 95 % in 2.95 s
   (P), 3.04 s (R), 17.7 s (G) (papers 3 s and 18 s) and from a full service application they are down to 0.4 bar in
@@ -672,14 +677,17 @@ existing data.
   50 km/h): from 80 km/h 490 m in G, 354 m in P, 259 m in R; from 140 km/h 1276 / 1045 / 756 m. The independent brake
   goes up and down with the time its handle is held, all of it in 5 s. The compressor is an electric one
   (`CompressorPower=Converter`): it fills the main reservoir from 8.5 to 10 bar in 29.8 s whatever the revolutions of
-  the engine, stops at 10 bar and starts under 8.5 bar, and takes 26.1 kW from the engine while it runs
-  (`CompressorShaftPower`, by the game's own mechanism: in proportion to the revolutions and less against a lower
-  pressure), which the drive counts in what the engine has left. Seen while testing, not changed: with the universal
+  the engine, stops at 10 bar and starts under 8.5 bar, and takes 26.1 kW from the engine while it runs at the rated
+  revolutions against the full pressure (`CompressorShaftPower`, by the game's own mechanism: in proportion to the
+  revolutions and less against a lower pressure), which the drive counts in what the engine has left. Idling that is
+  9.4 kW, not the 26.1 kW an electric compressor takes at any revolutions: the fuel of the idling locomotive with its
+  compressor working comes out lower by that. Seen while testing, not changed: with the universal
   controller of `UCList:` the handle of the independent brake also sets the dynamic brake of the controller, as for
   every vehicle with `EIMCtrlType=3`. Tests `br285: dynamic brake from the train brake`, `br285: emergency braking
   adds 30 kN of dynamic brake`, `br285: emergency stopping distances`, `br285: brake cylinder fill and release times`,
-  `br285: main reservoir 8.5 to 10 bar`, `br285: the spring brake holds with the force of its braked weight` and
-  those beside them in `tests/unit/test_br285_pneumatic.cpp`. Notices: nobody
+  `br285: main reservoir 8.5 to 10 bar`, `br285: letting the train brake go never brings the friction brake back`,
+  `br285: the spring brake holds with the force of its braked weight` and those beside them in
+  `tests/unit/test_br285_pneumatic.cpp`. Notices: nobody
   until `dynamic` in the SVN takes `docs/br285_v1/br285.fiz`.
 
 ## Sound

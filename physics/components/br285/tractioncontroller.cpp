@@ -135,6 +135,23 @@ double physics::br285::TractionController::TrainBrakeShare(double const pipePres
 	return std::min(drop / range, 1.0);
 }
 
+// the friction brake gives what the motors leave of the force the train brake asks for. the brake pipe released, the
+// distributor valve still has the pressure of the application for the time it lets go in: cylinders the motors kept
+// under it stay held, with no force left for them, so that letting the brake go never fills them. they are the
+// valve's own again with the next application, or an emergency one
+double physics::br285::TractionController::forceLeftToFriction(bool const emergency, bool const motorsAsked) const
+{
+	if (emergency)
+	{
+		return -1.0;
+	}
+	if (trainBrakeDemand > 0.0)
+	{
+		return motorsAsked && IsBraking() ? std::max(0.0, trainBrakeDemand - std::abs(force)) : -1.0;
+	}
+	return blendedBrakeForce >= 0.0 ? 0.0 : -1.0;
+}
+
 void physics::br285::TractionController::Update(Inputs const &in)
 {
 	auto const speed{std::max(in.speed, 0.0)};
@@ -144,8 +161,10 @@ void physics::br285::TractionController::Update(Inputs const &in)
 	// the train brake: the force of the share of the full application, of which the motors give what they can; in an
 	// emergency application their own force beside the whole friction brake
 	auto const emergency{in.brakePipePressure < config.emergencyPipePressure};
-	trainBrakeDemand = emergency ? 0.0 : TrainBrakeShare(in.brakePipePressure) * (in.rapidBrakeSetting ? config.trainBrakeForceRapid : config.trainBrakeForce);
-	auto const byTrainBrake{in.driveReady ? std::min(emergency ? config.emergencyBrakeForce : trainBrakeDemand, brakeAvailable) : 0.0};
+	auto const fullForce{in.rapidBrakeSetting ? config.trainBrakeForceRapid : config.trainBrakeForce};
+	trainBrakeDemand = emergency ? 0.0 : TrainBrakeShare(in.brakePipePressure) * fullForce;
+	auto const asked{emergency ? config.emergencyBrakeForce : trainBrakeDemand};
+	auto const byTrainBrake{in.driveReady ? std::min(asked, brakeAvailable) : 0.0};
 	// no tractive force against the motors braking by the train brake
 	demand = in.effort > 0.0 && byTrainBrake <= 0.0 ? in.effort * Envelope(speed, config.wheelPower) : 0.0;
 	// the effort under 0 is the share of what the dynamic brake can give at the speed; the greater of it and of what
@@ -169,8 +188,7 @@ void physics::br285::TractionController::Update(Inputs const &in)
 		force = 0.0;
 	}
 	wheelPower = force * in.speed;
-	// the friction brake gives what the motors leave of the force the train brake asks for
-	blendedBrakeForce = trainBrakeDemand > 0.0 && byTrainBrake > 0.0 && IsBraking() ? std::max(0.0, trainBrakeDemand - std::abs(force)) : -1.0;
+	blendedBrakeForce = forceLeftToFriction(emergency, byTrainBrake > 0.0);
 	// the revolutions by the power the engine is asked for: that of the force there is, and ahead of it that of the
 	// force asked for
 	shaftDemand = in.chain.ShaftFromWheel(wheelPower);
@@ -186,4 +204,5 @@ void physics::br285::TractionController::Restore(State const &saved)
 {
 	force = saved.force;
 	targetRevolutions = saved.targetRevolutions;
+	blendedBrakeForce = saved.blendedBrakeForce;
 }

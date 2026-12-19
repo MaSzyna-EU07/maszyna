@@ -114,8 +114,8 @@ class MainCircuit final : public DieselElectricMainCircuit
 
 	// the numbers of its state in a snapshot: the force and the revolutions set of the control, the power taken from the
 	// shaft, the voltage and the two currents of the DC link, and of the braking resistor the temperature, the power,
-	// the fan and whether the temperature is its own yet
-	static constexpr std::size_t snapshotNumbers{10};
+	// the fan and whether the temperature is its own yet, and of the control again the force left to the friction brake
+	static constexpr std::size_t snapshotNumbers{11};
 
   private:
 	void readResistor(std::string const &line);

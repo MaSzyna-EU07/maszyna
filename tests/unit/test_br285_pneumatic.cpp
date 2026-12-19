@@ -94,7 +94,10 @@ double release_time(braked &Run, double const Pressure) {
 }
 
 char const *name_of(int const Mode) {
-	return Mode == bdelay_R ? "R" : Mode == bdelay_P ? "P" : "G";
+	if (Mode == bdelay_R) {
+		return "R";
+	}
+	return Mode == bdelay_P ? "P" : "G";
 }
 
 // the entry of the vehicle in a snapshot, as a reader of the file gets it
@@ -191,7 +194,8 @@ TEST_CASE("br285: dynamic brake from the train brake") {
 		measured += std::format("{} {:.0f} km/h: {:.1f} + {:.1f} = {:.1f} kN at {:.3f} bar; ", name_of(at.mode), at.speed, dynamic, friction, dynamic + friction, run.cylinders());
 		CHECK(dynamic + friction == doctest::Approx(at.dynamic + at.friction).epsilon(0.05));
 		CHECK(dynamic == doctest::Approx(at.dynamic).epsilon(0.02));
-		CHECK(run.cylinders() == doctest::Approx(at.pressure).epsilon(0.05).scale(1.0));
+		// within 0.05 bar
+		CHECK(std::abs(run.cylinders() - at.pressure) < 0.05);
 		CHECK(run.loco->brakes.electrodynamic.on);
 	}
 	MESSAGE(measured);
@@ -223,7 +227,7 @@ TEST_CASE("br285: the motors brake by the train brake only with the drive ready,
 		CHECK(run.circuit().BlendedBrakeForce() < 0.0);
 		CHECK(run.cylinders() == doctest::Approx(2.55).epsilon(0.02));
 	}
-	SUBCASE("the brake let go: no force of the motors, the cylinders empty, and the limit of the valve taken off") {
+	SUBCASE("the brake let go: no force of the motors, the cylinders empty and held so, the valve its own again with the next application") {
 		braked run{bdelay_R, 80.0};
 		run.loco->BrakeLevelSet(run.position(bh_FB));
 		test::HoldSpeed(run.driven, 80.0, 30.0);
@@ -231,9 +235,44 @@ TEST_CASE("br285: the motors brake by the train brake only with the drive ready,
 		REQUIRE(run.loco->brakes.distributor->OwnPressureLimit() == doctest::Approx(2.448).epsilon(0.05));
 		run.release(80.0);
 		CHECK(run.dynamic_force() == 0.0);
+		// nothing is left to the cylinders the motors held until the brake is applied anew
+		CHECK(run.circuit().BlendedBrakeForce() == 0.0);
+		CHECK(run.loco->brakes.distributor->OwnPressureLimit() == 0.0);
+		CHECK_FALSE(run.loco->brakes.electrodynamic.on);
+		// applied standing, where the motors don't brake: the valve by itself
+		run.loco->BrakeLevelSet(run.position(bh_FB));
+		test::HoldSpeed(run.driven, 0.0, 30.0);
 		CHECK(run.circuit().BlendedBrakeForce() < 0.0);
 		CHECK(run.loco->brakes.distributor->OwnPressureLimit() == -1.0);
-		CHECK_FALSE(run.loco->brakes.electrodynamic.on);
+		CHECK(run.cylinders() == doctest::Approx(3.6).epsilon(0.02));
+	}
+	SUBCASE("a part of the service application: the motors give all of it running, the valve by itself its share of the pressure standing") {
+		// the handle held at braking until the pipe is at 4.2 bar, then at holding
+		auto const applied{[](braked &run, double const speed) {
+			run.loco->BrakeLevelSet(run.position(bh_FB));
+			for (int step = 0; step < 2000 && run.loco->brakePipe.Pressure() > 4.2; ++step) {
+				test::HoldSpeed(run.driven, speed, test::heldStep);
+			}
+			run.loco->BrakeLevelSet(2.0);
+			test::HoldSpeed(run.driven, speed, 40.0);
+			return run.circuit().Controller().TrainBrakeShare(run.loco->brakePipe.Pressure());
+		}};
+		braked running{bdelay_P, 80.0};
+		auto const share{applied(running, 80.0)};
+		REQUIRE(share > 0.3);
+		REQUIRE(share < 0.7);
+		CHECK(running.dynamic_force() == doctest::Approx(100.0 * share).epsilon(0.02));
+		CHECK(running.friction() == 0.0);
+		CHECK(running.cylinders() < 0.05);
+		// standing the valve is not held, and gives the share of its 2.55 bar, not the pressure of the force: less
+		// than the force asked for (a departure from the reference model, which sets the pressure of the missing force)
+		braked standing{bdelay_P, 0.0};
+		auto const standingShare{applied(standing, 0.0)};
+		CHECK(standing.circuit().BlendedBrakeForce() < 0.0);
+		CHECK(standing.cylinders() == doctest::Approx(2.55 * standingShare).epsilon(0.10));
+		MESSAGE(std::format("standing in P with the pipe at {:.2f} bar: {:.3f} bar, {:.1f} kN of the {:.1f} kN asked for", standing.loco->brakePipe.Pressure(), standing.cylinders(), standing.friction(),
+		                    100.0 * standingShare));
+		CHECK(standing.friction() < 100.0 * standingShare);
 	}
 	SUBCASE("the independent brake isn't held by the motors braking") {
 		braked run{bdelay_P, 40.0};
@@ -242,10 +281,14 @@ TEST_CASE("br285: the motors brake by the train brake only with the drive ready,
 		REQUIRE(run.cylinders() < 0.05);
 		run.loco->IncLocalBrakeLevel(LocalBrakePosNo);
 		test::HoldSpeed(run.driven, 40.0, 20.0);
-		CHECK(run.cylinders() > 2.0);
-		CHECK(run.friction() > friction_force(2.0, 40.0));
-		// the motors go on braking, with no less than the train brake asks of them
-		CHECK(run.dynamic_force() >= 98.0);
+		// the whole 3.6 bar of the independent brake
+		CHECK(run.cylinders() == doctest::Approx(3.6).epsilon(0.02));
+		CHECK(run.friction() == doctest::Approx(friction_force(3.6, 40.0)).epsilon(0.03));
+		// the motors go on braking. not with the 100 kN of the train brake but with the 144 kN the dynamic brake has
+		// at 40 km/h: the universal controller of the game (EIMCtrlType=3) takes the handle of the independent brake
+		// for its own brake too. shared code this step leaves as it is, for the step of the controller to decide;
+		// the number is here so that the coupling shows
+		CHECK(run.dynamic_force() == doctest::Approx(144.0).epsilon(0.02));
 	}
 }
 
@@ -321,6 +364,37 @@ TEST_CASE("br285: the control of the dynamic brake by the train brake") {
 		settled({.pipe = 3.4, .resistors = 0.5});
 		CHECK(control.Force() == doctest::Approx(-36.0e3));
 		CHECK(control.BlendedBrakeForce() == doctest::Approx(94.0e3));
+	}
+	SUBCASE("the pipe released after the motors took the part of the cylinders: nothing left for them until it is applied anew") {
+		settled({.pipe = 3.4});
+		REQUIRE(control.BlendedBrakeForce() == doctest::Approx(58.0e3));
+		// on the way up the motors and the cylinders share what the pipe still asks for
+		settled({.pipe = 4.6});
+		CHECK(control.Force() == doctest::Approx(-32.5e3));
+		CHECK(control.BlendedBrakeForce() == doctest::Approx(0.0).scale(1.0e3));
+		settled({.pipe = 5.0});
+		CHECK(control.Force() == 0.0);
+		CHECK(control.TrainBrakeDemand() == 0.0);
+		CHECK(control.BlendedBrakeForce() == 0.0);
+		// and it stays so whatever the drive does meanwhile
+		settled({.pipe = 5.0, .ready = false});
+		CHECK(control.BlendedBrakeForce() == 0.0);
+		// applied anew with the motors braking: their part again
+		settled({.pipe = 3.4});
+		CHECK(control.BlendedBrakeForce() == doctest::Approx(58.0e3));
+		settled({.pipe = 5.0});
+		REQUIRE(control.BlendedBrakeForce() == 0.0);
+		// applied anew without them: the valve by itself, and so it is let go
+		settled({.pipe = 3.4, .ready = false});
+		CHECK(control.BlendedBrakeForce() < 0.0);
+		settled({.pipe = 5.0, .ready = false});
+		CHECK(control.BlendedBrakeForce() < 0.0);
+		// an emergency application ends it at once
+		settled({.pipe = 3.4});
+		settled({.pipe = 5.0});
+		REQUIRE(control.BlendedBrakeForce() == 0.0);
+		settled({.pipe = 0.0});
+		CHECK(control.BlendedBrakeForce() < 0.0);
 	}
 	SUBCASE("the greater of the controller's brake and of the train brake's holds, and nothing drives against the train brake") {
 		settled({.effort = -1.0, .pipe = 4.6, .speed = 30.0 / 3.6});
@@ -425,7 +499,8 @@ TEST_CASE("br285: emergency stopping distances") {
 			}
 			REQUIRE(time < 200.0);
 			measured += std::format("{} {:.1f} km/h: {:.1f} m ({:+.1f} %); ", name_of(of.mode), from.speed, distance, 100.0 * (distance / from.distance - 1.0));
-			// the papers' own stop in P from 50 km/h is off the line of the others
+			// the papers' own stop in P from 50 km/h is off the line of the others: 144.4 m measured against the
+			// 154.8 m of the papers (-6.7 %, the reference model -6.0 %), 0.3 % inside the bound. not to be tuned to
 			auto const tolerance{of.mode == bdelay_P && i == 0 ? 0.07 : 0.05};
 			CHECK(distance == doctest::Approx(from.distance).epsilon(tolerance));
 		}
@@ -436,7 +511,10 @@ TEST_CASE("br285: emergency stopping distances") {
 TEST_CASE("br285: brake cylinder fill and release times") {
 	// the times of the distributor valve as a valve is measured: filling in an emergency application up to 95 % of the
 	// greatest pressure, 3.0 s in P and 18 s in G; letting go from the full service application down to 0.4 bar, 17 s
-	// in P and 50 s in G. R has the times of P
+	// in P and 50 s in G. R has the times of P. the specification asks for the filling at the full service
+	// application: there the driver's valve of the game (MHZ_6P, shared) takes the brake pipe down in its own time,
+	// and the cylinders of P and R fill in 7.1 s, not in 3 s. that time is held to what was measured, so that a change
+	// of the handle or of the valve shows
 	struct times {
 		int mode;
 		double full; // [bar]
@@ -452,20 +530,15 @@ TEST_CASE("br285: brake cylinder fill and release times") {
 		run.driven.run(20.0, test::heldTrack);
 		CHECK(run.cylinders() == doctest::Approx(of.full).epsilon(0.01));
 		run.release(0.0);
-		// the full service application is paced by the driver's valve, which takes the brake pipe down to 3.4 bar in
-		// its own time: told, not asserted
 		auto const service{fill_time(run, bh_FB, 0.95 * of.full)};
 		run.driven.run(30.0, test::heldTrack);
 		REQUIRE(run.cylinders() == doctest::Approx(of.full).epsilon(0.02));
 		auto const release{release_time(run, 0.4)};
 		measured += std::format("{}: fills in {:.2f} s (emergency), {:.2f} s (full service), lets go in {:.2f} s; ", name_of(of.mode), fill, service, release);
 		CHECK(fill == doctest::Approx(of.fill).epsilon(0.10));
-		if (of.mode != bdelay_R) {
-			CHECK(release == doctest::Approx(of.release).epsilon(0.10));
-		} else {
-			// from 3.6 bar the same nozzle takes a little longer than from the 2.55 bar of P
-			CHECK(release == doctest::Approx(of.release).epsilon(0.20));
-		}
+		CHECK(release == doctest::Approx(of.release).epsilon(0.10));
+		// measured 7.15 s (P), 7.13 s (R), 18.50 s (G)
+		CHECK(service == doctest::Approx(of.mode == bdelay_G ? 18.0 : 7.15).epsilon(0.10));
 	}
 	MESSAGE(measured);
 }
@@ -477,8 +550,16 @@ TEST_CASE("br285: the independent brake goes up in 5 s") {
 	CHECK(run.loco->eim_localbrake == doctest::Approx(0.98).epsilon(0.01));
 	run.driven.run(0.2, test::heldTrack);
 	CHECK(run.loco->eim_localbrake == 1.0);
+	// the cylinders follow: 95 % of their 3.6 bar within the 5 s and a tenth, then the whole
+	auto reached{5.1};
+	while (reached < 20.0 && run.cylinders() < 0.95 * 3.6) {
+		run.driven.run(test::heldStep, test::heldTrack);
+		reached += test::heldStep;
+	}
+	MESSAGE(std::format("the cylinders at 95 % of 3.6 bar {:.2f} s after the handle", reached));
+	CHECK(reached < 5.5);
 	run.driven.run(15.0, test::heldTrack);
-	CHECK(run.cylinders() > 2.0);
+	CHECK(run.cylinders() == doctest::Approx(3.6).epsilon(0.02));
 	// and down
 	run.loco->DecLocalBrakeLevel(LocalBrakePosNo);
 	run.driven.run(4.9, test::heldTrack);
@@ -550,6 +631,29 @@ TEST_CASE("br285: the compressor is carried by the engine beside the drive, whic
 	// pressure, less against 9 bar: 1000 rpm for the whole 2400 kW there
 	CHECK(working.revolutions - standing.revolutions > 8.0);
 	CHECK(working.revolutions - standing.revolutions < 26.1 / 2400.0 * 1000.0 + 1.0);
+}
+
+TEST_CASE("br285: what the compressor takes of the engine idling") {
+	// the papers have 26.1 kW whenever the compressor runs. the game's CompressorShaftPower goes with the revolutions
+	// of the engine and with the pressure, so idling the engine carries a part of it only: a departure from the papers,
+	// held here to what was measured so that the fuel of the idling locomotive is counted with it
+	auto const idling{[](double const reservoir) {
+		vehicle loco{definition::source(br285_fiz), 0.0, "br285", 1};
+		auto const driven{test::driving(loco)};
+		loco.hold_main_reservoir(reservoir);
+		make_ready(driven);
+		driven.run(60.0, test::heldTrack);
+		REQUIRE(loco->air.compressor.IsRunning() == (reservoir < 10.0));
+		return std::pair{loco->Governor().ShaftPower(), circuit_of(loco).ShaftPower() / 1000.0};
+	}};
+	auto const [standing, standingCircuit]{idling(10.05)};
+	auto const [working, workingCircuit]{idling(9.25)};
+	MESSAGE(std::format("idling: {:.2f} kW of the engine with the compressor standing, {:.2f} kW with it working against 9.25 bar", standing, working));
+	// the circuit's own part is the same: the compressor is counted once, by the governor
+	CHECK(workingCircuit == doctest::Approx(standingCircuit).epsilon(0.001));
+	CHECK(standing == doctest::Approx(18.2 / 0.9728).epsilon(0.01));
+	CHECK(working - standing == doctest::Approx(9.36).epsilon(0.10));
+	CHECK(working - standing < 26.1);
 }
 
 TEST_CASE("br285: without the new keys of the brake a vehicle has the brake it had") {
@@ -663,6 +767,80 @@ TEST_CASE("br285: the limit of the distributor valve goes through a snapshot, an
 	snapshot::apply_mover(second.physics(), wrong);
 	CHECK(second->brakes.distributor->OwnPressureLimit() == -1.0);
 	static_cast<void>(snapshot::take_refusals());
+}
+
+TEST_CASE("br285: the state of the control which holds the cylinders goes through the numbers of a snapshot") {
+	air_temperature const air{20.f};
+	braked run{bdelay_R, 80.0};
+	run.loco->BrakeLevelSet(run.position(bh_FB));
+	test::HoldSpeed(run.driven, 80.0, 30.0);
+	run.loco->BrakeLevelSet(run.position(bh_RP));
+	// the pipe full again, the valve still with its pressure: the cylinders are held with nothing
+	test::HoldSpeed(run.driven, 80.0, 9.0);
+	REQUIRE(run.circuit().BlendedBrakeForce() == 0.0);
+	auto const numbers{run.circuit().SaveNumbers()};
+	REQUIRE(numbers.size() == physics::br285::MainCircuit::snapshotNumbers);
+	CHECK(numbers[10] == 0.0);
+	vehicle other{definition::source(br285_fiz), 0.0, "br285", 1};
+	auto *restored{dynamic_cast<physics::br285::MainCircuit *>(other->DieselCircuitForTest())};
+	REQUIRE(restored != nullptr);
+	REQUIRE(restored->BlendedBrakeForce() < 0.0);
+	restored->RestoreNumbers(numbers);
+	CHECK(restored->BlendedBrakeForce() == 0.0);
+	CHECK(restored->SaveNumbers() == numbers);
+}
+
+TEST_CASE("br285: letting the train brake go never brings the friction brake back") {
+	// the full service application held with the motors braking, then the handle to running: the motors' part ends with
+	// the brake pipe, long before the distributor valve has let its own pressure go. the cylinders the motors kept
+	// empty, or part filled, must only empty from there
+	struct point {
+		int mode;
+		double speed; // [km/h]
+	};
+	constexpr std::array<point, 5> points{{{bdelay_R, 30.0}, {bdelay_P, 40.0}, {bdelay_G, 30.0}, {bdelay_R, 80.0}, {bdelay_G, 80.0}}};
+	air_temperature const air{20.f};
+	std::string measured;
+	for (auto const &at : points) {
+		CAPTURE(name_of(at.mode));
+		CAPTURE(at.speed);
+		braked run{at.mode, at.speed};
+		run.loco->BrakeLevelSet(run.position(bh_FB));
+		test::HoldSpeed(run.driven, at.speed, 60.0);
+		auto const held{run.friction()};
+		auto const heldPressure{run.cylinders()};
+		run.loco->BrakeLevelSet(run.position(bh_RP));
+		auto last{held};
+		auto lastPressure{heldPressure};
+		auto greatestRise{0.0};
+		auto greatestPressureRise{0.0};
+		auto lastTotal{held + run.dynamic_force()};
+		auto greatestTotalRise{0.0};
+		auto empty{0.0};
+		test::HoldSpeed(run.driven, at.speed, 90.0, [&run, &last, &lastPressure, &lastTotal, &greatestRise, &greatestPressureRise, &greatestTotalRise, &empty](double const time) {
+			auto const total{run.friction() + run.dynamic_force()};
+			greatestRise = std::max(greatestRise, run.friction() - last);
+			greatestPressureRise = std::max(greatestPressureRise, run.cylinders() - lastPressure);
+			greatestTotalRise = std::max(greatestTotalRise, total - lastTotal);
+			last = std::min(last, run.friction());
+			lastPressure = std::min(lastPressure, run.cylinders());
+			lastTotal = std::min(lastTotal, total);
+			if (total > 0.0) {
+				empty = time;
+			}
+		});
+		measured += std::format("{} {:.0f} km/h: from {:.1f} kN at {:.3f} bar, greatest rise {:.2f} kN / {:.3f} bar, no force after {:.1f} s; ", name_of(at.mode), at.speed, held, heldPressure, greatestRise,
+		                        greatestPressureRise, empty);
+		// over the lowest value seen so far: the hunting of the valve about its pressure is under 0.02 bar
+		CHECK(greatestRise < 0.5);
+		CHECK(greatestPressureRise < 0.02);
+		// nor does the whole braking force of the locomotive rise
+		CHECK(greatestTotalRise < 0.5);
+		CHECK(run.friction() == 0.0);
+		CHECK(run.dynamic_force() == 0.0);
+		CHECK(run.cylinders() < 0.05);
+	}
+	MESSAGE(measured);
 }
 
 TEST_CASE("br285: the spring brake holds with the force of its braked weight") {
