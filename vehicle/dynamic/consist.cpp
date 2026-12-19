@@ -55,6 +55,7 @@ http://mozilla.org/MPL/2.0/.
 #include "input/messaging.h"
 #include "application/application.h"
 #include "vehicle/dynamic/internal.h"
+#include "vehicle/dynamic/roadzones.h"
 
 
 
@@ -149,6 +150,12 @@ nextTrack( TTrack const *track, int &direction ) {
 }
 
 } // namespace
+
+TTrack const *
+vehicle_dynamic::NextTrack( TTrack const *track, int &direction ) {
+
+    return nextTrack( track, direction );
+}
 
 //---------------------------------------------------------------------------
 TDynamicObject * TDynamicObject::FirstFind(int &coupler_nr, CouplingSet const cf)
@@ -405,6 +412,59 @@ TDynamicObject::find_vehicle( int const Direction, double const Distance, bool c
 
     if( foundobject == nullptr ) { return {}; }
     return { foundobject, foundcoupler, distance, true };
+}
+
+std::optional<double>
+TDynamicObject::find_closed_crossing( int const Direction, double const Range ) const {
+
+    auto const *zones { simulation::Vehicles.road_zones() };
+    auto const *track { RaTrackGet() };
+    if( zones == nullptr || track == nullptr ) {
+        return std::nullopt;
+    }
+    // along the tracks from the axle, as find_vehicle()
+    auto direction { ( EndOf( Direction ) == VehicleEnd::front ? 1 : -1 ) };
+    if( RaDirectionGet() < 0 ) {
+        direction = -direction;
+    }
+    auto covered { direction > 0 ? track->Length() - RaTranslationGet() : RaTranslationGet() };
+    // and the distances from the end of the vehicle in the plan, along its heading
+    auto const end { CouplerPosition( EndOf( Direction ) ) };
+    glm::dvec3 heading { end - vPosition };
+    heading.y = 0.0;
+    if( glm::length( heading ) < 1e-6 ) {
+        return std::nullopt;
+    }
+    heading = glm::normalize( heading );
+    auto const ahead = [ &end, &heading ]( TTrack const &Road, double const Along ) {
+        glm::dvec3 point;
+        glm::vec3 rotation;
+        Road.Segment->RaPositionGet( Along, point, rotation );
+        return ( point.x - end.x ) * heading.x + ( point.z - end.z ) * heading.z; };
+
+    std::optional<double> result;
+    // a road of a hundred tracks within the range is a road of pieces shorter than any car
+    for( auto count { 0 }; track != nullptr && count < 100; ++count ) {
+        if( auto const *crossings { zones->CrossingsOf( track ) }; crossings != nullptr ) {
+            for( auto const *crossing : *crossings ) {
+                // the end of the room of the rails on the way of the vehicle behind it: it is past this crossing
+                if( ahead( *track, direction > 0 ? crossing->roadTo : crossing->roadFrom ) < 0.0
+                 || false == simulation::Vehicles.crossing_closed( *crossing ) ) {
+                    continue;
+                }
+                auto const front { ahead( *track, direction > 0 ? crossing->roadFrom : crossing->roadTo ) };
+                result = std::min( result.value_or( front ), front );
+            }
+        }
+        if( result.has_value() || covered >= Range ) {
+            break;
+        }
+        track = vehicle_dynamic::NextTrack( track, direction );
+        if( track != nullptr ) {
+            covered += track->Length();
+        }
+    }
+    return result;
 }
 
 TDynamicObject * TDynamicObject::FindPowered()

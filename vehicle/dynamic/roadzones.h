@@ -11,11 +11,30 @@ http://mozilla.org/MPL/2.0/.
 
 #include <array>
 #include <cstddef>
+#include <deque>
 #include <unordered_map>
 #include <vector>
 
+#include <glm/glm.hpp>
+
 class TTrack;
 class path_table;
+
+// a level crossing: where a road track goes over a rail track, as the ways of the two overlap in the plan (waycrossing::Overlap).
+// the AI of the road vehicles waits short of it while a train is on it or comes (crossing_yield)
+struct LevelCrossing
+{
+	TTrack const *road{nullptr};
+	TTrack const *rail{nullptr};
+	double roadFrom{0.0}; // [m] along the road track from its point 1, where it comes into the room of the rails
+	double roadTo{0.0}; // and where it leaves it
+	double railFrom{0.0}; // [m] the same along the rail track
+	double railTo{0.0};
+	glm::dvec3 point{0.0}; // where the axes of the two come nearest to each other
+	// what vehicle_table::crossing_closed() found last, and when
+	mutable double checkedAt{-1.0e9};
+	mutable bool closed{false};
+};
 
 // the crossing zones of the road collisions of vehicle_table::updateRoadContacts() (vehicle/roadcontact.h): the tracks
 // where a road crosses the rails (a level crossing, with a roadpoint of its own or a road of an older scenery laid across the
@@ -50,9 +69,14 @@ public:
 	std::size_t RoadCrossings() const { return roadCrossings; }
 	// the tracks in any zone
 	std::size_t TrackCount() const { return byTrack.size(); }
+	// the level crossings the road track goes over, none for one that goes over no rails. only a road track of one way has them:
+	// the ways of a crossroads track at a crossing aren't told apart
+	std::vector<LevelCrossing const *> const *CrossingsOf(TTrack const *road) const;
 
 private:
 	std::unordered_map<TTrack const *, std::vector<TTrack const *>> byTrack;
+	std::deque<LevelCrossing> crossings;
+	std::unordered_map<TTrack const *, std::vector<LevelCrossing const *>> crossingsByRoad;
 	struct Lookup
 	{
 		Tracks tracks{};

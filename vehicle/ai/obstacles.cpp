@@ -355,6 +355,10 @@ TController::scan_obstacles( double const Range ) {
             Obstacle.distance = static_cast<float>( physics::Vehicle::CouplerDist( frontvehicle->physics, Obstacle.vehicle->physics ) );
         }
     }
+    // a car waits at a level crossing while a train comes, also where the road tells it nothing of the trains
+    ClosedCrossing = is_car() ?
+        frontvehicle->find_closed_crossing( routescandirection, obstaclescanrange ) :
+        std::nullopt;
 }
 
 void

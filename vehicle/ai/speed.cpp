@@ -26,6 +26,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/brakesetting.h"
 #include "vehicle/brakingcurve.h"
 #include "vehicle/carfollowing.h"
+#include "vehicle/crossingyield.h"
 #include "vehicle/fieldshunting.h"
 #include "vehicle/handover.h"
 #include "vehicle/signalpassing.h"
@@ -280,6 +281,20 @@ TController::adjust_desired_speed_for_obstacles() {
 
     if (VelDesired < 0.0)
         VelDesired = fVelMax; // bo VelDesired<0 oznacza prędkość maksymalną
+
+    // a car stops short of a level crossing a train keeps closed as short of a vehicle standing there, unless it is too near to
+    if( ClosedCrossing.has_value() && crossing_yield::stops( vel, *ClosedCrossing ) ) {
+        auto const advice { crossing_yield::advise( vel, *ClosedCrossing ) };
+        VelDesired = min_speed( VelDesired, std::floor( advice.velocity ) );
+        ActualProximityDist = std::min( ActualProximityDist, crossing_yield::stopping_gap( *ClosedCrossing ) );
+        if( advice.acceleration < 0.0 ) {
+            AccPreferred = std::min( advice.acceleration, AccPreferred );
+        }
+        // and keeps an eye on it while braking for it or near it, standing too (crossing_yield::creep)
+        if( advice.acceleration < 0.0 || *ClosedCrossing < car_following::watch_distance ) {
+            ReactionTime = std::min( ReactionTime, 0.1 );
+        }
+    }
 
     // Ra: jazda na widoczność
     if( Obstacle.distance < 5000 ) {

@@ -16,8 +16,10 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulation.h"
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
+#include "utilities/Timer.h"
 #include "vehicle/dynamic/internal.h"
 #include "vehicle/dynamic/roadzones.h"
+#include "vehicle/crossingyield.h"
 #include "vehicle/roadcontact.h"
 #include "utilities/utilities.h"
 #include "world/Track.h"
@@ -383,4 +385,58 @@ void vehicle_table::roadWreckContact(TDynamicObject &loose, derail_motion::footp
 		motion.nudge(-hit.normal * correction);
 		loose.place_off_track();
 	}
+}
+
+RoadZones const *vehicle_table::road_zones() const
+{
+	return roadZones != nullptr && roadZones->TrackCount() > 0 ? roadZones.get() : nullptr;
+}
+
+bool vehicle_table::crossing_closed(LevelCrossing const &crossing) const
+{
+	// [s] of the simulation between two looks at the same crossing: a train at 160 km/h comes 44 m nearer meanwhile
+	constexpr double recheck{1.0};
+	// no more tracks along the rails to each side than this, for the tracks of a few metres of some sceneries
+	constexpr int mostTracks{200};
+	auto const now{Timer::GetTime()};
+	if (std::abs(now - crossing.checkedAt) < recheck)
+	{
+		return crossing.closed;
+	}
+	crossing.checkedAt = now;
+	// the half width of the room of the road along the rails
+	auto const halfRoad{0.5 * std::abs(crossing.railTo - crossing.railFrom)};
+	std::vector<crossing_yield::train> trains;
+	auto const gather = [&crossing, halfRoad, &trains](TTrack const &rail) {
+		for (auto const *vehicle : rail.Dynamics)
+		{
+			// in the plan, straight: never further than along the rails, so a train is found as near or nearer
+			glm::dvec3 apart{crossing.point - vehicle->GetPosition()};
+			apart.y = 0.0;
+			auto const distance{glm::length(apart)};
+			crossing_yield::train train;
+			train.distance = distance - 0.5 * vehicle->GetLength() - halfRoad;
+			train.closing = distance > 1e-3 ? glm::dot(guideOf(*vehicle) * vehicle->physics->V(), apart / distance) : 0.0;
+			trains.emplace_back(train);
+		}
+	};
+	gather(*crossing.rail);
+	for (auto const side : {1, -1})
+	{
+		auto direction{side};
+		auto const *rail{crossing.rail};
+		auto covered{side > 0 ? rail->Length() - crossing.railTo : crossing.railFrom};
+		for (auto count{0}; covered < crossing_yield::look_range && count < mostTracks; ++count)
+		{
+			rail = vehicle_dynamic::NextTrack(rail, direction);
+			if (rail == nullptr || rail == crossing.rail)
+			{
+				break;
+			}
+			gather(*rail);
+			covered += rail->Length();
+		}
+	}
+	crossing.closed = crossing_yield::closed(trains);
+	return crossing.closed;
 }

@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cstdint>
 #include <deque>
 #include <limits>
+#include <optional>
 #include <utility>
 
 #include "world/Segment.h"
@@ -316,6 +317,38 @@ void addUnique(std::vector<TTrack const *> &list, TTrack const *track)
 	}
 }
 
+// where the road track goes over the rail track: the first overlap of the way of the road with a way of the rails; none for a road
+// track of more ways than one
+std::optional<LevelCrossing> levelCrossingOf(TTrack const &rail, TTrack const &road)
+{
+	auto const roadSegments{segmentsOf(road)};
+	if (roadSegments.size() != 1)
+	{
+		return std::nullopt;
+	}
+	waycrossing::Way const roadWay{sample(*roadSegments.front()), halfWidthOf(road)};
+	waycrossing::Rules const rules;
+	for (auto const *railSegment : segmentsOf(rail))
+	{
+		auto const overlaps{waycrossing::FindOverlaps({sample(*railSegment), halfWidthOf(rail)}, roadWay, rules)};
+		if (overlaps.empty())
+		{
+			continue;
+		}
+		auto const &overlap{overlaps.front()};
+		LevelCrossing crossing;
+		crossing.road = &road;
+		crossing.rail = &rail;
+		crossing.railFrom = overlap.fromFirst;
+		crossing.railTo = overlap.toFirst;
+		crossing.roadFrom = overlap.fromSecond;
+		crossing.roadTo = overlap.toSecond;
+		crossing.point = overlap.point;
+		return crossing;
+	}
+	return std::nullopt;
+}
+
 } // namespace
 
 bool RoadZones::BuiltFor(path_table const &paths)
@@ -345,6 +378,8 @@ void RoadZones::Build(path_table const &paths, bool const junctions)
 {
 	byTrack.clear();
 	lookups.clear();
+	crossings.clear();
+	crossingsByRoad.clear();
 	railCrossings = 0;
 	roadCrossings = 0;
 	trackCount = paths.sequence().size();
@@ -356,6 +391,12 @@ void RoadZones::Build(path_table const &paths, bool const junctions)
 		if (isRail(*first) || isRail(*second))
 		{
 			++railCrossings;
+			auto const &rail{isRail(*first) ? *first : *second};
+			auto const &road{isRail(*first) ? *second : *first};
+			if (auto const crossing{levelCrossingOf(rail, road)}; crossing.has_value())
+			{
+				crossingsByRoad[&road].emplace_back(&crossings.emplace_back(*crossing));
+			}
 		}
 		else
 		{
@@ -380,6 +421,12 @@ std::vector<TTrack const *> const *RoadZones::ZonesOf(TTrack const *track) const
 {
 	auto const found{byTrack.find(track)};
 	return found != byTrack.end() ? &found->second : nullptr;
+}
+
+std::vector<LevelCrossing const *> const *RoadZones::CrossingsOf(TTrack const *road) const
+{
+	auto const found{crossingsByRoad.find(road)};
+	return found != crossingsByRoad.end() ? &found->second : nullptr;
 }
 
 void RoadZones::MakeRoom(std::size_t const vehicles)

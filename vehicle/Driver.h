@@ -856,6 +856,8 @@ private:
     double m_pointlimitslength { 0.0 }; // and its length
     basic_event *eSignNext = nullptr; // sygnał zmieniający prędkość, do pokazania na [F2]
     neighbour_data Obstacle; // nearest vehicle detected ahead on current route
+    // a road vehicle: how far its front is short of the nearest level crossing ahead a train keeps closed (crossing_yield)
+    std::optional<double> ClosedCrossing;
 
 // timetable
 // methods
