@@ -3200,13 +3200,18 @@ void TModel3d::Adopt(ParsedTextModel &Parsed)
 
 std::string TModel3d::TextFileParsed(std::string const &Name)
 {
+	return TextFileParsed(Name, Global.priorityLoadText3D, Global.modelformat_eu07m);
+}
+
+std::string TModel3d::TextFileParsed(std::string const &Name, bool const TextFirst, bool const Ng3d)
+{
 	auto const textfile{FileCased(Name + ".t3d")};
-	if (textfile.empty() || Global.priorityLoadText3D)
+	if (textfile.empty() || TextFirst)
 		return textfile;
 	auto const binaryfile{FileCased(Name + ".e3d")};
 	if (false == binaryfile.empty())
 		return {};
-	if (auto const eu07mfile{Global.modelformat_eu07m ? FileCased(Name + ".ng3d") : std::string{}}; (false == eu07mfile.empty()) && eu07m_up_to_date(eu07mfile, {binaryfile, textfile}))
+	if (auto const eu07mfile{Ng3d ? FileCased(Name + ".ng3d") : std::string{}}; (false == eu07mfile.empty()) && eu07m_up_to_date(eu07mfile, {binaryfile, textfile}))
 		return {};
 	return textfile;
 }
