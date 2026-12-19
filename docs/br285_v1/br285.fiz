@@ -26,9 +26,14 @@ Dimensions: L=18.9 H=4.264 W=2.978 Cx=0 Ra=4.5605 Rb=4.7763e-4
 // least curve 100 m. AIM, of all four wheelsets with what turns with them [kg m2]: Mred at the radius 0.605 m
 Wheels: D=1.21 AIM=2450 Tw=1.435 Axle=Bo'Bo' BearingType=Roll Ad=2.6 Bd=10.39 Rmin=100 AdhesionModel=Polach
 
-// Z prelim: DryMu0 for about 270 kN on a dry rail from rest; the shape is the one the code has without keys. the
-// adhesion step calibrates this line. A: the height of the couplers 1.06 m. Z: the height the bogie pulls the body at
-Polach: DryMu0=0.32 CouplerHeight=1.06 PivotHeight=0.30
+// the adhesion: the shape of the law the one the code has without keys (Polach, table 2). I: DryMu0 gives 270.5 kN at
+// the rails from rest on a dry rail without sand with the control of the slip (the reference model, Z-26: mu 0.3646 of
+// the 82 t, which the game takes with Mred); Z-26: the wet rail is 0.70/1.10 of the dry one, where the shape is wholly
+// that of a wet rail (WetMu0). Z-26: the sand gives the leading wheelset 1.25 times its mu0 and the others 1.12; the
+// law has one rail for all the wheelsets, and with the force of the two bogies alike the leading one decides, whose
+// lighter wheelset is the leading one: 1.25 on every rail (SandMu0Gain; SandMu0Add 0, nothing more on a slippery
+// rail). A: the height of the couplers 1.06 m. Z-27: the height the bogie pulls the body at
+Polach: DryMu0=0.3525 WetMu0=0.2243 SandMu0Add=0 SandMu0Gain=1.25 CouplerHeight=1.06 PivotHeight=0.30
 
 // A: Knorr KE-GPR-E mZ, discs on the wheels, cylinders 3.6 bar in R and 2.55 bar in P and G (RM is their ratio), brake
 // pipe 5.0 bar and 3.4 bar at full service, compressor between 8.5 and 10 bar, main reservoirs 800 l, 2 x 75 l for the
@@ -177,6 +182,24 @@ TraxxDrive: F0=300.0912 Fslope=-1.053428 Pwheel=2042.836 ForceRate=150 EtaConv=0
 // Tderate, the power taken back evenly over the last 20 K; the fan fast over 400 kW a branch or 200 deg C, slow over
 // 20 kW or 80 deg C, stopping under 60 deg C; FanHighDraw, FanLowDraw [kW] of the one fan, the kVA taken as kW
 TraxxBrakeResistor: Branches=2 R20=2.77 Alpha=1.328e-3 Power=800 Tmax=300 Tderate=280 Capacity=81.75 UA=3.077 UALow=1.5385 UAStill=0.15385 FanHighPower=400 FanHighTemp=200 FanLowPower=20 FanLowTemp=80 FanStopTemp=60 FanHighDraw=16 FanLowDraw=2
+
+// the control of the slip (KSR, A: one converter for the two motors of a bogie), Z-28: the slip held at 0.85 of the one
+// at which the rail gives the most (SlipTarget), the share of the force of a bogie falling by 1.5 1/s for each km/h of
+// the slip over that (SlipGain) and rising again at 0.10 1/s at the most (SlipRecovery), never under 0.05 (SlipLeast).
+// Z-26/Z-28: the sand asked for with the slip over 1.5 km/h (SandSlip) or the force of a bogie held back (its share
+// under SandRelease), then for as long as the effort set asks for as much (the KSR sands while the effort asks for
+// more than the rail gives without sand, which gives less with the speed), and for 3 s after (SandHold), under 60 km/h
+// (SandMaxSpeed). the rows: the speed [km/h] and the slip at which the dry rail of the Polach: line gives the most
+// [km/h] (W, its law at the speed; the control doesn't see the rail)
+TraxxSlipControl: SlipTarget=0.85 SlipGain=1.5 SlipRecovery=0.10 SlipLeast=0.05 SandSlip=1.5 SandRelease=0.98 SandHold=3 SandMaxSpeed=60
+0 0.27
+5 0.45
+10 0.64
+20 0.91
+40 1.29
+80 1.80
+140 2.28
+END-TSC
 
 // the load line of the engine: the share of its rated power, the revolutions it is given at [rpm]. Z, the usual line
 // of such a set between the documented 600 and 1800 rpm

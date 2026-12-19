@@ -36,6 +36,8 @@ constexpr std::string_view driveTitle{"TraxxDrive:"};
 constexpr std::string_view loadLineTitle{"TraxxLoadLine:"};
 constexpr std::string_view loadLineEnd{"END-TLL"};
 constexpr std::string_view resistorTitle{"TraxxBrakeResistor:"};
+constexpr std::string_view slipTitle{"TraxxSlipControl:"};
+constexpr std::string_view slipEnd{"END-TSC"};
 
 constexpr double wattsAKilowatt{1000.0};
 constexpr double metresASecondAKilometreAnHour{1.0 / 3.6};
@@ -95,7 +97,7 @@ double enginePower(physics::DieselGovernor const *const governor, double const r
 
 bool physics::br285::MainCircuit::Decides(std::string_view const line)
 {
-	return line.starts_with(driveTitle) || line.starts_with(loadLineTitle) || line.starts_with(resistorTitle);
+	return line.starts_with(driveTitle) || line.starts_with(loadLineTitle) || line.starts_with(resistorTitle) || line.starts_with(slipTitle);
 }
 
 physics::DieselElectricMainCircuit::Section physics::br285::MainCircuit::SectionOf(std::string const &line)
@@ -105,7 +107,7 @@ physics::DieselElectricMainCircuit::Section physics::br285::MainCircuit::Section
 	{
 		return {.kind = values, .name = "TraxxDrive"};
 	}
-	if (line.starts_with(loadLineTitle))
+	if (line.starts_with(loadLineTitle) || line.starts_with(slipTitle))
 	{
 		return {.kind = list};
 	}
@@ -118,7 +120,7 @@ physics::DieselElectricMainCircuit::Section physics::br285::MainCircuit::Section
 
 bool physics::br285::MainCircuit::EndsList(std::string_view const line)
 {
-	return line.starts_with(loadLineEnd);
+	return line.starts_with(loadLineEnd) || line.starts_with(slipEnd);
 }
 
 // TraxxDrive: the envelope of the tractive force F0 [kN] + Fslope [kN per km/h] * v and Pwheel [kW] at the rims, the pace
@@ -137,7 +139,13 @@ void physics::br285::MainCircuit::ReadSection(std::string const &line)
 	if (line.starts_with(loadLineTitle))
 	{
 		loadLineList = true;
+		slipList = false;
 		listLine = 0;
+		return;
+	}
+	if (line.starts_with(slipTitle))
+	{
+		readSlipControl(line);
 		return;
 	}
 	if (line.starts_with(resistorTitle))
@@ -242,10 +250,39 @@ void physics::br285::MainCircuit::readResistor(std::string const &line)
 	readThousands(branch.fanLowDraw, "FanLowDraw", line, false);
 }
 
-// a row of TraxxLoadLine: the share of the rated power of the engine and the revolutions it is given at [rpm]
+// TraxxSlipControl: the slip held at SlipTarget of the one at which the rail gives the most, the share of the force of a
+// bogie falling by SlipGain [1/s for each km/h of the slip over that] and rising again at SlipRecovery [1/s] at the
+// most, never under SlipLeast; the sand asked for with the slip over SandSlip [km/h] or the share of a bogie under
+// SandRelease, and for SandHold [s] after, under SandMaxSpeed [km/h]. its rows: the speed [km/h] and the slip at which
+// the rail gives the most at it [km/h], up to END-TSC
+void physics::br285::MainCircuit::readSlipControl(std::string const &line)
+{
+	loadLineList = false;
+	slipList = true;
+	listLine = 0;
+	auto &slip{slipControl.config};
+	slip.enabled = true;
+	ReadPositive(slip.target, "SlipTarget", line);
+	auto gain{slip.gain * metresASecondAKilometreAnHour};
+	ReadPositive(gain, "SlipGain", line);
+	slip.gain = gain / metresASecondAKilometreAnHour;
+	ReadPositive(slip.recovery, "SlipRecovery", line);
+	ReadShare(slip.leastShare, "SlipLeast", line, false);
+	auto sandSlip{slip.sandSlip / metresASecondAKilometreAnHour};
+	ReadNotNegative(sandSlip, "SandSlip", line);
+	slip.sandSlip = sandSlip * metresASecondAKilometreAnHour;
+	ReadShare(slip.sandRelease, "SandRelease", line, false);
+	ReadNotNegative(slip.sandHold, "SandHold", line);
+	auto sandSpeed{slip.sandSpeed / metresASecondAKilometreAnHour};
+	ReadNotNegative(sandSpeed, "SandMaxSpeed", line);
+	slip.sandSpeed = sandSpeed * metresASecondAKilometreAnHour;
+}
+
+// a row of TraxxLoadLine: the share of the rated power of the engine and the revolutions it is given at [rpm]; of
+// TraxxSlipControl: the speed and the slip at which the rail gives the most at it [km/h]
 void physics::br285::MainCircuit::ReadListRow(std::string const &line)
 {
-	if (false == loadLineList)
+	if (false == loadLineList && false == slipList)
 	{
 		return;
 	}
@@ -253,7 +290,16 @@ void physics::br285::MainCircuit::ReadListRow(std::string const &line)
 	cParser parser(line);
 	if (false == parser.getTokens(2, false))
 	{
-		WriteLog(std::format("Read TraxxLoadLine: arguments missing in line {}", listLine));
+		WriteLog(std::format("Read {} arguments missing in line {}", loadLineList ? loadLineTitle : slipTitle, listLine));
+		return;
+	}
+	if (slipList)
+	{
+		SlipController::Point point;
+		parser >> point.speed >> point.optimum;
+		point.speed *= metresASecondAKilometreAnHour;
+		point.optimum *= metresASecondAKilometreAnHour;
+		slipControl.config.optimum.push_back(point);
 		return;
 	}
 	LoadLine::Point point;
@@ -264,6 +310,7 @@ void physics::br285::MainCircuit::ReadListRow(std::string const &line)
 void physics::br285::MainCircuit::Complete(Definition const &vehicle)
 {
 	loadLineList = false;
+	slipList = false;
 	motorCount = std::min(static_cast<std::size_t>(std::max(vehicle.poweredAxles, 0)), DieselElectricMainCircuit::maxMotors);
 	gearEfficiency = vehicle.transmissionEfficiency;
 	controller.config.brakePipeHigh = vehicle.brakePipeHigh;
@@ -301,6 +348,8 @@ void physics::br285::MainCircuit::Complete(Definition const &vehicle)
 		need(drive.derating.config.lossPer100m <= 0.0 || derateKeys.empty(), std::format("{} of TraxxDrive: with DeratePer100m", derateKeys));
 	}
 	need(controller.config.loadLine.IsValid(), "TraxxLoadLine: of two rows or more with the shares of the power and the revolutions rising");
+	need(false == slipControl.config.enabled || slipControl.config.IsValid(),
+	     "TraxxSlipControl: of a row or more with the speeds rising and the slips over 0, with SlipTarget, SlipGain, SlipRecovery and SlipLeast");
 	if (resistorRead)
 	{
 		auto const &branch{resistor.config};
@@ -380,8 +429,17 @@ void physics::br285::MainCircuit::Update(Inputs const &in)
 	    .engineLoadOff = in.engineLoadOff,
 	});
 	overspeedBraking = config.overspeedBrakeSpeed > 0.0 && std::abs(in.speed) >= config.overspeedBrakeSpeed;
-	// without resistors the power given back isn't counted
-	auto const countedPower{resistors ? controller.WheelPower() : std::max(0.0, controller.WheelPower())};
+	// the slip of each wheelset by the speed of its motor, in the direction driven: the control of the slip takes the
+	// force of a bogie back by it
+	std::array<double, maxMotors> slips{};
+	for (std::size_t k = 0; k < motorCount; ++k)
+	{
+		slips[k] = motorOmega[k] * momentArm - in.speed;
+	}
+	slipControl.Update({.slip = std::span<double const>{slips}.first(motorCount), .speed = in.speed, .force = controller.Force(), .effort = in.effort, .dt = in.dt});
+	// the power of the force at the rims there is; without resistors the power given back isn't counted
+	auto const wheelPower{controller.WheelPower() * ForceShare()};
+	auto const countedPower{resistors ? wheelPower : std::max(0.0, wheelPower)};
 	link.Update({
 	    .revolutionsShare = running ? 60.0 * in.engineRevolutions / rated : 0.0,
 	    .tractionPower = chain.LinkFromWheel(countedPower),
@@ -397,6 +455,26 @@ double physics::br285::MainCircuit::TargetRevolutions() const
 {
 	// before the first step of the control, and left undefined: idling, by the first row of the load line
 	return std::max(controller.TargetRevolutions(), IdleRevolutions());
+}
+
+std::size_t physics::br285::MainCircuit::bogieOf(std::size_t const motor) const
+{
+	auto const perBogie{motorCount / SlipController::bogies};
+	return perBogie > 0 ? std::min(motor / perBogie, SlipController::bogies - 1) : 0;
+}
+
+double physics::br285::MainCircuit::ForceShare() const
+{
+	if (motorCount == 0)
+	{
+		return 1.0;
+	}
+	auto sum{0.0};
+	for (std::size_t k = 0; k < motorCount; ++k)
+	{
+		sum += slipControl.Share(bogieOf(k));
+	}
+	return sum / static_cast<double>(motorCount);
 }
 
 double physics::br285::MainCircuit::GreatestMotorCurrent() const
@@ -419,7 +497,7 @@ double physics::br285::MainCircuit::MotorMoment(std::size_t const index) const
 	// the vehicle puts the moment through the gear with its losses, taken off it where the motor drives its wheelset
 	// and added to it where the wheelset turns against the moment (rolling against the reverser): either way the force
 	// at the rims is that of the control
-	auto const moment{controller.Force() / static_cast<double>(motorCount) * momentArm};
+	auto const moment{controller.Force() * slipControl.Share(bogieOf(index)) / static_cast<double>(motorCount) * momentArm};
 	return moment * motorOmega[index] >= 0.0 ? moment / gearEfficiency : moment * gearEfficiency;
 }
 
@@ -428,6 +506,7 @@ std::vector<double> physics::br285::MainCircuit::SaveNumbers() const
 	auto const control{controller.Save()};
 	auto const dc{link.Save()};
 	auto const braking{resistor.Save()};
+	auto const slip{slipControl.Save()};
 	return {control.force,
 	        control.targetRevolutions,
 	        shaftPower,
@@ -440,7 +519,12 @@ std::vector<double> physics::br285::MainCircuit::SaveNumbers() const
 	        braking.warmed ? 1.0 : 0.0,
 	        control.blendedBrakeForce,
 	        control.mainAirLocked ? 1.0 : 0.0,
-	        control.chargeAirAlarm ? 1.0 : 0.0};
+	        control.chargeAirAlarm ? 1.0 : 0.0,
+	        slip.share[0],
+	        slip.share[1],
+	        slip.sanding ? 1.0 : 0.0,
+	        slip.sandLeft,
+	        slip.sandEffort};
 }
 
 physics::DieselElectricMainCircuit::Numbers physics::br285::MainCircuit::NumbersOf(std::span<double const> const numbers) const
@@ -464,6 +548,12 @@ physics::DieselElectricMainCircuit::Numbers physics::br285::MainCircuit::Numbers
 	{
 		return {};
 	}
+	// of the control of the slip: the shares of the bogies 0 to 1, the sand a mark of 0 or 1, the time it is held for not
+	// under 0, the effort it was asked for at 0 to 1
+	if (numbers[13] < 0.0 || numbers[13] > 1.0 || numbers[14] < 0.0 || numbers[14] > 1.0 || (numbers[15] != 0.0 && numbers[15] != 1.0) || numbers[16] < 0.0 || numbers[17] < 0.0 || numbers[17] > 1.0)
+	{
+		return {};
+	}
 	return {.count = snapshotNumbers, .whole = true};
 }
 
@@ -480,4 +570,5 @@ void physics::br285::MainCircuit::RestoreNumbers(std::span<double const> const n
 	{
 		resistor.Restore({.temperature = numbers[6], .power = numbers[7], .fan = *fan, .warmed = numbers[9] != 0.0});
 	}
+	slipControl.Restore({.share = {numbers[13], numbers[14]}, .sanding = numbers[15] != 0.0, .sandLeft = numbers[16], .sandEffort = numbers[17]});
 }

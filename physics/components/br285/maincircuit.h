@@ -13,7 +13,9 @@ http://mozilla.org/MPL/2.0/.
 // tractioncontroller.h), which takes a tractive effort from the integrated controller and sets the revolutions of the
 // engine itself by the power it needs (TakesEffort()). with the effort under 0 the motors brake, and what they give the
 // DC link over the needs of the auxiliaries goes to the braking resistor (TraxxBrakeResistor:, brakingresistor.h); they
-// brake by the train brake too, and the friction brake of the vehicle then gives only what they leave. there
+// brake by the train brake too, and the friction brake of the vehicle then gives only what they leave. the control of
+// the slip (TraxxSlipControl:, slipcontroller.h) takes the force of a bogie back while its wheelsets slip, and asks for
+// sand. there
 // is no table of the positions (WWList) and no drive by it: left undefined the circuit gives no force. the engine itself,
 // its governor and its cooling stay the vehicle's
 
@@ -29,6 +31,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "physics/components/br285/brakingresistor.h"
 #include "physics/components/br285/dclink.h"
+#include "physics/components/br285/slipcontroller.h"
 #include "physics/components/br285/tractioncontroller.h"
 #include "physics/components/dieselelectricmaincircuit.h"
 
@@ -104,6 +107,8 @@ class MainCircuit final : public DieselElectricMainCircuit
 	bool BrakesForOverspeed() const override { return overspeedBraking; }
 	// the water of the engine over LoadSheddingWaterTemperature idles it (A)
 	bool GuardsEngine() const override { return true; }
+	// the control of the slip asks for sand
+	bool SandRequested() const override { return slipControl.IsSanding(); }
 
 	std::string_view RecordName() const override { return "dieselcircuit"; }
 	std::vector<double> SaveNumbers() const override;
@@ -114,6 +119,10 @@ class MainCircuit final : public DieselElectricMainCircuit
 	TractionController const &Controller() const { return controller; }
 	DcLink const &Link() const { return link; }
 	BrakingResistor const &Resistor() const { return resistor; }
+	SlipController const &SlipControl() const { return slipControl; }
+	// the share of the force of the control the motors give at the rims, by what the control of the slip lets each
+	// bogie have, 0 to 1
+	double ForceShare() const;
 	// what the auxiliaries take from the DC link with the force at the rims given, without the fans of the braking
 	// resistor and the compressor [W]
 	double AuxiliaryPower(double force) const;
@@ -124,18 +133,24 @@ class MainCircuit final : public DieselElectricMainCircuit
 	// the numbers of its state in a snapshot: the force and the revolutions set of the control, the power taken from the
 	// shaft, the voltage and the two currents of the DC link, and of the braking resistor the temperature, the power,
 	// the fan and whether the temperature is its own yet, and of the control again the force left to the friction brake,
-	// the interlock of the main reservoir and the alarm of the charge air
-	static constexpr std::size_t snapshotNumbers{13};
+	// the interlock of the main reservoir and the alarm of the charge air, and of the control of the slip the shares of
+	// the two bogies, the sand, how long it is still held for and the effort it was asked for at
+	static constexpr std::size_t snapshotNumbers{18};
 
   private:
 	void readResistor(std::string const &line);
+	void readSlipControl(std::string const &line);
+	// the bogie of a motor, whose converter feeds it
+	std::size_t bogieOf(std::size_t motor) const;
 
 	TractionController controller;
 	DcLink link;
 	BrakingResistor resistor;
+	SlipController slipControl;
 	bool resistorRead{false}; // TraxxBrakeResistor: read
 	bool defined{false};
 	bool loadLineList{false}; // TraxxLoadLine: being read
+	bool slipList{false}; // TraxxSlipControl: being read
 	int listLine{0};
 	std::size_t motorCount{0}; // of the powered wheelsets, each with its motor
 	// the moment at the shaft of a motor for a newton at the rim of its wheelset, without the losses of the gear [m], and

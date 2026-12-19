@@ -592,8 +592,8 @@ existing data.
   which shows 5 times the motor current then, as for every vehicle), and the sound `brakingresistorventilator:` plays
   while the fans of the resistor run, at either speed; for both the vehicle asks its circuit
   (`DieselElectricMainCircuit::IsDynamicBraking()`, `BrakingResistorFanStage()`), and only a circuit which takes the
-  effort is asked. The dynamic brake isn't joined with the train brake yet (a later change of this series), and the
-  slip control doesn't hold it back yet. Where this departs from the maker's papers and from the reference model: the
+  effort is asked. The dynamic brake isn't joined with the train brake yet (a later change of this series); the
+  control of the slip holds it back as it does the tractive force (the entry on the adhesion of the BR 285 below). Where this departs from the maker's papers and from the reference model: the
   model sends all the 1451.9 kW of the full brake to the resistors and counts the auxiliaries nowhere, here they and the
   fan of the resistor (12 + 4 + 2.2 or 14, and 16 kW: one fan for both branches) are taken off it, so the resistors get
   1417.7 kW and settle at 250.4 deg C in air of 20 deg C (model 255.9); the pace of the effort is that of `UCList:` (0.25 a second) and of
@@ -757,6 +757,48 @@ existing data.
   compressor takes of the engine idling` in `tests/unit/test_br285_pneumatic.cpp`. Notices: nobody until `dynamic` in
   the SVN takes `docs/br285_v1/br285.fiz`.
 
+- **The BR 285's adhesion, its control of the slip and its sand; the sand of a dry rail by a Polach key; the engine's
+  revolutions held at full power** (no PR number yet). `docs/br285_v1/br285.fiz`: `Polach:` `DryMu0=0.3525` (with the
+  shared law and its loads the locomotive starts with 270.0 kN on a dry rail without sand, the reference model 270.53),
+  `WetMu0=0.2243` (0.70 of the 1.10 of a dry rail, Z-26), `SandMu0Gain=1.25`, `CouplerHeight=1.06`,
+  `PivotHeight=0.30`; and a new section `TraxxSlipControl:` ... `END-TSC` with `SlipTarget=0.85 SlipGain=1.5
+  SlipRecovery=0.10 SlipLeast=0.05 SandSlip=1.5 SandRelease=0.98 SandHold=3 SandMaxSpeed=60` and rows of the speed
+  [km/h] and the slip [km/h] at which the dry rail of the file gives the most by the shared law (0.27 at rest to 2.28 at
+  140 km/h). The control (`physics::br285::SlipController`, the converter of each bogie on its own): the slip of the
+  bogie is that of its wheelset which slips the most in the direction of its force (braking: the one which slides the
+  most); the share of the force of the bogie falls by `SlipGain` [1/s for each km/h] for each km/h of that slip over
+  `SlipTarget` times the slip of the row for the speed, and rises again no faster than `SlipRecovery` [1/s], never under
+  `SlipLeast`; the force of the motors, the tractive one and that of the dynamic brake, and the power the circuit
+  takes for them, go by it. It asks for the sand when the slip of a bogie is over `SandSlip` [km/h] or its share under
+  `SandRelease`, under `SandMaxSpeed` [km/h] only, and keeps it while the effort set is no less than it was when it
+  asked (the train starting on a dry rail keeps its sand, it doesn't sand on and off), then `SandHold` [s] more. The
+  vehicle sands for it as its automatic sanding (`SandDoseAuto`), where that is allowed in the cab and there is sand;
+  without the section there is no control of the slip and nothing sands by it, and a section without its four keys,
+  with no row, with the speeds not rising or a slip not over 0 leaves the circuit undefined, with one line in the log.
+  Its state goes through the snapshot of the circuit, which has 18 numbers now (the shares of the two bogies, whether
+  it sands, the time left and the effort it sands for); one of 13 isn't taken. With all this the BR 285 starts 1000 t
+  on a dry rail with its sand to 40 / 60 / 80 / 100 km/h in 58.3 / 114.6 / 216.5 / 436.7 s (the reference model
+  58.25 / 115.0 / 216.7 / 436.9), its wheels slipping no more than 0.72 km/h, the sand on for 110.9 s; from rest it
+  gives 300.09 kN with the sand (the envelope), 270.0 kN without; on a wet rail at 10 km/h the control takes 0.849 of
+  what the rail can give (the reference model 0.883 with its own law of the slip; the plan asks 0.85), the slip 0.54
+  km/h on the mean. Shared code: `Polach:` `SandMu0Gain` (over 0, default 1): with the sand the rail gets at least
+  that many times its mu0, a dry one too; without the key the sand helps as before (`SandMu0Add`, never past a dry
+  rail). `DieselElectricMainCircuit::SandRequested()` (false but for the BR 285's): a circuit which takes the effort
+  and asks for the sand switches the automatic sanding of the vehicle on and off (`SandboxAuto`), and off when the
+  vehicle can't drive. The governor of the revolutions: for a circuit which takes the effort (only the BR 285's) the
+  ramp coming down stops at the revolutions asked for, as going up, instead of a whole step of 4.5 rpm under them,
+  which the next step took back: the BR 285 at full power held 1773.4 and 1768.9 rpm by turns, now 1773.45 rpm for 20
+  min; the ramp of every other vehicle is as it was (it still comes down a step under where a vehicle's revolutions
+  asked for change by less than a step; seen, not changed). Not modelled: the adhesion falling with the speed by its
+  own key (`SpeedMu`), the reference model's sand of 1.25 on the leading wheelset and 1.12 on the others (the law has
+  one rail for the vehicle: 1.25, as the leading wheelset of the leading bogie decides). The loads of the wheelsets
+  are those of the shared law, 189.2 / 223.9 / 211.2 / 245.8 kN at 300 kN, where the reference model has 168.5 /
+  203.1 / 199.1 / 233.7 (its force at the couplers, without `Mred`, and the height of the pivots counted twice; the
+  shared law isn't changed for it). Tests `br285: starting force needs sand`, `br285: axle loads under 300 kN`, `br285:
+  slip control on wet rail` and those beside them in `tests/unit/test_br285_adhesion.cpp`, `br285: start of 1000 t` in
+  `tests/unit/test_br285.cpp`, `br285: the engine at full power stays at its revolutions for 20 minutes` in
+  `tests/unit/test_br285_engine.cpp`. Notices: nobody until `dynamic` in the SVN takes `docs/br285_v1/br285.fiz`.
+
 ## Sound
 
 - **The rails sing as a train comes and passes** (#584, #655, #661, #685, #786), on by default. A listener
@@ -871,3 +913,4 @@ All optional; without the key everything is as before. The data files are in the
 | `.fiz` Brake `DiskMuV` [1/(km/h), at least 0, default 0], `KEFillG`, `KEReleaseG` [over 0, defaults 0.113, 0.139], `KEFillPR`, `KEReleasePR` [at least 0, defaults 0.636, 0.283]; Cntrl `LocalBrakeTraxxRate` [1/s, over 0, default 0.17] | The friction of the brake falling with the speed; the nozzles of the impulse chamber of a `KE` valve, which set the times of its cylinders; the pace of an independent brake with `LocalBrakeTraxx=Yes`. See Physics and scenery. | `docs/br285_v1/br285.fiz` (`DiskMuV=1.0483e-3 KEFillG=0.072 KEFillPR=0.45 KEReleaseG=0.110 KEReleasePR=0.225`, `LocalBrakeTraxxRate=0.20`). | no PR number yet |
 | `.fiz` `TraxxDrive:` `TrainBrakeForceR`, `TrainBrakeForcePG` [kN, default 0: the motors don't brake by the train brake], `TrainBrakeMinDrop` [bar, default 0], `EmergencyBrakeForce` [kN, default 0], `EmergencyPipePressure` [bar, default 0: no emergency application seen] | The BR 285 braking with its motors by the brake pipe, the friction brake for the rest, see Physics and scenery. Needs `DynBrakeForce` and `HiPP` over `LoPP` to do anything. | `docs/br285_v1/br285.fiz` (`TrainBrakeForceR=130 TrainBrakeForcePG=100 TrainBrakeMinDrop=0.15 EmergencyBrakeForce=30 EmergencyPipePressure=2.5`; also `Brake:` `CompressorPower=Converter CompressorSpeed=0.0489`, `Engine:` `CompressorShaftPower=26.1 CompressorIdleShare=0`, `Cntrl.` `LocalBrakeTraxx=Yes`; its `Engine:` `CompressorShaftPower=26.1 CompressorIdleShare=0` were later replaced by `TraxxDrive:` `CompressorDraw=26.1`, the row below). | no PR number yet |
 | `.fiz` `Cooling:` `OilThermostat=Water` (any case), `ChargeAirRise` [K at the rated power, at least 0, default 0], `HydrostaticFan=Yes`; `TraxxDrive:` `CompressorDraw` [kW], `DerateAlt` [m], `DerateTemp` [deg C], `DerateSlope` [m/K], `DeratePer100m`, `DerateLeast` [0 to 1], `ChargeAirLimit`, `ChargeAirReset` [deg C], `ChargeAirDerate` [0 to 1] | The second circuit of the cooling by its own water and the charge air over it, a fan whose speed doesn't go with the revolutions of the engine; the BR 285's compressor on the DC link, its power by the air and the height and by its charge air, see Physics and scenery. `ChargeAirLimit` needs `ChargeAirReset`, and `DeratePer100m` needs `DerateAlt` and `DerateTemp` (each over 0): without them the circuit is left undefined, with one line in the log. | `docs/br285_v1/br285.fiz`. | no PR number yet |
+| `.fiz` `Polach:` `SandMu0Gain` [over 0, default 1]; `TraxxSlipControl:` with `SlipTarget` [over 0], `SlipGain` [1/s per km/h, over 0], `SlipRecovery` [1/s, over 0], `SlipLeast` [over 0 to 1] (all needed with the section), `SandSlip` [km/h, default 0: no sand], `SandRelease` [0 to 1, default 1], `SandHold` [s, default 0], `SandMaxSpeed` [km/h, default 0: no sand], rows of the speed [km/h, rising from 0] and the slip [km/h, over 0] ... `END-TSC` | The sand of any rail by a factor of its mu0; the BR 285's control of the slip and its sand, see Physics and scenery. | `docs/br285_v1/br285.fiz`. | no PR number yet |

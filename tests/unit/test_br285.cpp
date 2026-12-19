@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cmath>
 #include <format>
+#include <numeric>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -868,20 +869,18 @@ TEST_CASE("br285: balancing speeds on a gradient with wagons whose wheelsets cou
 TEST_CASE("br285: start of 1000 t") {
 	// the reference model: 1000 t of wagons with 4 % of masses turning on a level track, the engine idling for 30 s,
 	// then the controller to full effort; from that moment 58 / 115 / 217 / 437 s to 40 / 60 / 80 / 100 km/h on a dry
-	// rail with sand, 56.9 / 113.6 / 215.3 / 435.6 s with nothing held back by the adhesion.
-	// the adhesion is taken out here: the dry rail, the sand and the control of the slip come with the step of the
-	// adhesion, which then starts this train on the rail
+	// rail with sand, the reference model run so 58.25 / 115.0 / 216.7 / 436.9 s. here on the dry rail of the game, with
+	// the adhesion of the file, its control of the slip and its sand
 	struct mark {
 		double speed; // [km/h]
 		double time; // [s]
-		double unlimited; // [s], the reference model without a limit of the adhesion
+		double reference; // [s], the reference model run on the dry rail with its sand
 	};
-	constexpr std::array<mark, 4> marks{{{40.0, 58.0, 56.9}, {60.0, 115.0, 113.6}, {80.0, 217.0, 215.3}, {100.0, 437.0, 435.55}}};
+	constexpr std::array<mark, 4> marks{{{40.0, 58.0, 58.25}, {60.0, 115.0, 115.0}, {80.0, 217.0, 216.7}, {100.0, 437.0, 436.9}}};
 	air_temperature const air{20.f};
 	test::consist train;
 	make_train(train, 1000.0, 0.04);
 	auto const driven{test::driving(train)};
-	train[0]->WheelsetsForTest().config.dry.mu0 = 5.0;
 	make_train_ready(train, driven, test::heldTrack);
 	// 30 s of idling are in the minute of getting ready
 	full_effort(driven);
@@ -891,6 +890,9 @@ TEST_CASE("br285: start of 1000 t") {
 	auto next{std::size_t{0}};
 	auto distance{0.0};
 	auto greatest{0.0};
+	auto greatestRail{0.0};
+	auto greatestSlip{0.0};
+	auto sanded{0.0};
 	for (int step = 1; step <= 5200 && next < marks.size(); ++step) {
 		if (step % 10 == 0 && driven.cab.SecuritySystem.is_blinking()) {
 			driven.cab.SecuritySystemReset();
@@ -898,6 +900,11 @@ TEST_CASE("br285: start of 1000 t") {
 		driven.run(0.1, test::heldTrack);
 		distance += loco.V() * 0.1;
 		greatest = std::max(greatest, loco.Ft());
+		auto const creep{loco.Wheelsets().CreepForces()};
+		greatestRail = std::max(greatestRail, std::accumulate(creep.begin(), creep.end(), 0.0));
+		auto const slips{loco.Wheelsets().SlipVelocities()};
+		greatestSlip = std::max(greatestSlip, std::ranges::max(slips));
+		sanded += loco.SandDose() ? 0.1 : 0.0;
 		if (loco.V() * 3.6 >= marks[next].speed) {
 			times[next] = 0.1 * step;
 			distances[next] = distance;
@@ -905,12 +912,14 @@ TEST_CASE("br285: start of 1000 t") {
 		}
 	}
 	REQUIRE(next == marks.size());
-	MESSAGE(std::format("to 40 / 60 / 80 / 100 km/h in {:.1f} / {:.1f} / {:.1f} / {:.1f} s, {:.0f} / {:.0f} / {:.0f} / {:.0f} m; the greatest force {:.1f} kN",
-	                    times[0], times[1], times[2], times[3], distances[0], distances[1], distances[2], distances[3], greatest / 1000.0));
+	MESSAGE(std::format("to 40 / 60 / 80 / 100 km/h in {:.1f} / {:.1f} / {:.1f} / {:.1f} s, {:.0f} / {:.0f} / {:.0f} / {:.0f} m; the greatest force {:.1f} kN, at the rails {:.1f} kN; the greatest slip {:.3f} km/h, sand for {:.1f} s",
+	                    times[0], times[1], times[2], times[3], distances[0], distances[1], distances[2], distances[3], greatest / 1000.0, greatestRail / 1000.0, 3.6 * greatestSlip, sanded));
 	for (std::size_t i = 0; i < marks.size(); ++i) {
 		CAPTURE(marks[i].speed);
 		CHECK(times[i] == doctest::Approx(marks[i].time).epsilon(0.05));
-		// and the reference model run the same way, without the limit of the adhesion
-		CHECK(times[i] == doctest::Approx(marks[i].unlimited).epsilon(0.05));
+		// and the reference model run the same way
+		CHECK(times[i] == doctest::Approx(marks[i].reference).epsilon(0.05));
 	}
+	// the wheels never spin
+	CHECK(3.6 * greatestSlip < 3.0);
 }
