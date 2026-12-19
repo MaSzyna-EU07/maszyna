@@ -40,8 +40,8 @@ void TCamera::Reset() {
 
 
 void TCamera::OnCursorMove(double x, double y) {
-    m_rotationoffsets.x += y;
-    m_rotationoffsets.y += x;
+    m_rotationoffsets.x += static_cast<float>(y);
+    m_rotationoffsets.y += static_cast<float>(x);
 }
 
 static double ComputeAxisSpeed(double param, double walkspeed, double maxspeed, double threshold) {
@@ -61,6 +61,30 @@ TCamera::OnCommand( command_data const &Command ) {
 
 	// threshold position on stick between walk lerp and walk/run lerp
 	auto const stickthreshold = 2.0 / 3.0;
+
+    // the free camera of the editor as fast as its View menu sets it, Ctrl by the multiplier set there, in the top view by how far it reaches
+    auto editorscale { 1.0 };
+    auto editorfast { -1.0 };
+    if( Global.EditorCameraOn && m_owner == nullptr ) {
+        editorscale = Global.EditorCameraSpeed;
+        if( Global.EditorOrtho && Global.EditorCameraZoomed ) {
+            editorscale *= std::clamp( static_cast<double>( Global.EditorOrthoExtent ) / 150.0, 0.02, 200.0 );
+        }
+        editorfast = Global.EditorCameraFast;
+    }
+    // how many times faster the fast command of a move makes it: the editor's own, or the free fly's (Default) and the cab's (Cab)
+    auto const fastness = [&]( bool const Fast, double const Editor, double const Default, double const Cab ) {
+        if( false == Fast ) {
+            return 1.0;
+        }
+        if( editorfast > 0.0 ) {
+            return Editor;
+        }
+        if( false == FreeFlyModeFlag ) {
+            return 1.0;
+        }
+        return m_owner == nullptr ? Default : Cab;
+    };
 
     bool iscameracommand { true };
     switch( Command.command ) {
@@ -82,7 +106,7 @@ TCamera::OnCommand( command_data const &Command ) {
 
 //            if( movespeed == 0.0 ) { break; } // enable to fix external cameras in place
 
-            auto const speedmultiplier = true == FreeFlyModeFlag && Command.command == user_command::movehorizontalfast ? m_owner == nullptr ? 30.0 : 5.0 : 1.0;
+            auto const speedmultiplier = editorscale * fastness( Command.command == user_command::movehorizontalfast, editorfast, 30.0, 5.0 );
 
             // left-right
             m_moverate.x = ComputeAxisSpeed(Command.param1, walkspeed, movespeed, stickthreshold) * speedmultiplier;
@@ -101,7 +125,7 @@ TCamera::OnCommand( command_data const &Command ) {
 
 //            if( movespeed == 0.0 ) { break; } // enable to fix external cameras in place
 
-            auto const speedmultiplier = true == FreeFlyModeFlag && Command.command == user_command::moveverticalfast ? m_owner == nullptr ? 10.0 : 3.0 : 1.0;
+            auto const speedmultiplier = editorscale * fastness( Command.command == user_command::moveverticalfast, std::max( 1.0, editorfast / 3.0 ), 10.0, 3.0 );
             // up-down
             m_moverate.y = ComputeAxisSpeed(Command.param1, walkspeed, movespeed, stickthreshold) * speedmultiplier;
 
@@ -142,13 +166,13 @@ void TCamera::Update()
     // update rotation
     auto const rotationfactor { std::min( 1.0, 20 * deltatime ) };
 
-    Angle.y -= m_rotationoffsets.y * rotationfactor;
-    m_rotationoffsets.y *= 1.0 - rotationfactor;
-    Angle.y = std::remainder(Angle.y, 2.0 * M_PI);
+    Angle.y -= static_cast<float>(m_rotationoffsets.y * rotationfactor);
+    m_rotationoffsets.y *= static_cast<float>(1.0 - rotationfactor);
+    Angle.y = static_cast<float>(std::remainder(Angle.y, 2.0 * M_PI));
 
     // Limit the camera pitch to +/- 90°.
-    Angle.x = std::clamp(Angle.x - m_rotationoffsets.x * rotationfactor, -M_PI_2, M_PI_2);
-    m_rotationoffsets.x *= 1.0 - rotationfactor;
+    Angle.x = static_cast<float>(std::clamp(Angle.x - m_rotationoffsets.x * rotationfactor, -M_PI_2, M_PI_2));
+    m_rotationoffsets.x *= static_cast<float>(1.0 - rotationfactor);
 
     // update position
     if( m_owner == nullptr
@@ -172,11 +196,7 @@ void TCamera::Update()
         // attached movement position update
         auto movement { Velocity * -2.0 };
         movement.y = -movement.y;
-        auto const *owner { (
-            m_owner->Mechanik ?
-                m_owner->Mechanik :
-                m_owner->ctOwner ) };
-        if( owner && owner->Occupied()
+        if( auto const *owner { ( m_owner->Mechanik ? m_owner->Mechanik : m_owner->ctOwner ) }; owner && owner->Occupied()
          && owner->Occupied()->CabOccupied < 0 ) { 
             movement *= -1.f;
             movement.y = -movement.y;
@@ -194,11 +214,14 @@ void TCamera::Update()
     }
 }
 
-bool TCamera::SetMatrix( glm::dmat4 &Matrix ) {
+bool TCamera::SetMatrix( glm::dmat4 &Matrix ) const {
 
+    // the roll (z) is multiplied in first, so it acts last, about the line of sight: the sway of the cab tilts the view
+    // the same way wherever the head is turned, as it did in 26.05. the order matters only with a roll (the cab shake,
+    // or the angles of a camera entry of the scenery)
+    Matrix = glm::rotate(Matrix, -(double)Angle.z, glm::dvec3(0, 0, 1)); // po wyłączeniu tego kręci się pojazd, a sceneria nie
     Matrix = glm::rotate(Matrix, -(double)Angle.x, glm::dvec3(1, 0, 0));
 	Matrix = glm::rotate(Matrix, -(double)Angle.y, glm::dvec3(0, 1, 0)); // w zewnętrznym widoku: kierunek patrzenia
-	Matrix = glm::rotate(Matrix, -(double)Angle.z, glm::dvec3(0, 0, 1)); // po wyłączeniu tego kręci się pojazd, a sceneria nie
 
     if( m_owner != nullptr && false == DebugCameraFlag ) {
 
@@ -215,12 +238,12 @@ void TCamera::RaLook()
 { // zmiana kierunku patrzenia - przelicza Yaw
     auto where = LookAt - Pos /*+ Math3D::vector3(0, 3, 0)*/; // trochę w górę od szyn
     if( where.x != 0.0 || where.z != 0.0 ) {
-        Angle.y = atan2( -where.x, -where.z ); // kąt horyzontalny
+        Angle.y = static_cast<float>(atan2( -where.x, -where.z )); // kąt horyzontalny
         m_rotationoffsets.y = 0.0;
     }
     double l = glm::length(where);
     if( l > 0.0 ) {
-        Angle.x = asin( where.y / l ); // kąt w pionie
+        Angle.x = static_cast<float>(asin( where.y / l )); // kąt w pionie
         m_rotationoffsets.x = 0.0;
     }
 };

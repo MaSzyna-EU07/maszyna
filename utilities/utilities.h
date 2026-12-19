@@ -28,6 +28,9 @@ template <typename T> constexpr T sq(T v)
 // returns the per-user config path for `filename` (platform-specific dir),
 // or an empty path if the home/appdata env var is unavailable
 std::filesystem::path user_config_path(const std::string &filename);
+// the per-user path for `filename` among the files kept only to be fetched again faster, which don't roam with the profile:
+// %LOCALAPPDATA%\MaSzyna\cache, ~/Library/Caches/MaSzyna, $XDG_CACHE_HOME/MaSzyna or ~/.cache/MaSzyna; empty as user_config_path
+std::filesystem::path user_cache_path(const std::string &filename);
 
 // TODO: Shouldn't this be in globals?
 namespace paths
@@ -61,7 +64,12 @@ inline long Round(double const f)
 }
 
 double Random(double a, double b);
-int Random(int min, int max);
+// whole numbers from min to max, both included. a name of its own keeps the calls of Random() with whole-number
+// bounds (the wind, the wheel flats, the truck hunting, the tachometer) on Random(double, double), which draws the
+// real number in between that they expect. drawn from the local engine, as up to 26.05.1 from an engine of its own: it
+// picks what one machine shows (the trivia of the loading screen), and a draw from the engine of the run's seed would
+// put that engine out of step with the other machines of a network session
+int RandomInt(int min, int max);
 
 /// @author lxvia
 /// @brief Returns a random seed from the system's entropy source, if available. Otherwise, falls back to a clock-based seed.
@@ -100,7 +108,7 @@ inline double LocalRandom(double b)
 inline double BorlandTime()
 {
 	auto timesinceepoch = std::time(nullptr);
-	return timesinceepoch / (24.0 * 60 * 60);
+	return static_cast<double>(timesinceepoch) / (24.0 * 60 * 60);
 	/*
 	    // std alternative
 	    auto timesinceepoch = std::chrono::system_clock::now().time_since_epoch();
@@ -166,6 +174,8 @@ void win1250_to_ascii(std::string &Input);
 std::string Bezogonkow(std::string Input, bool const Underscorestospaces = false);
 
 std::string win1250_to_utf8(const std::string &input);
+// counterpart of win1250_to_utf8(): the polish letters, the other characters outside of ascii as question marks
+std::string utf8_to_win1250(std::string const &Text);
 // decodes utf-8 encoded text into unicode code points. returns false if the text isn't valid utf-8
 bool utf8_to_utf32(std::string const &Text, std::u32string &Output);
 // decodes windows-1250 (ansi) encoded text into unicode code points
@@ -176,8 +186,7 @@ inline std::string extract_value(std::string const &Key, std::string const &Inpu
 	// NOTE, HACK: the leading space allows to uniformly look for " variable=" substring
 	std::string const input{" " + Input};
 	std::string value;
-	auto lookup = input.find(" " + Key + "=");
-	if (lookup != std::string::npos)
+	if (auto lookup = input.find(" " + Key + "="); lookup != std::string::npos)
 	{
 		value = input.substr(input.find_first_not_of(' ', lookup + Key.size() + 2));
 		lookup = value.find(' ');
@@ -218,7 +227,17 @@ template <typename Type_> bool extract_value(Type_ &Variable, std::string const 
 template <> bool extract_value(bool &Variable, std::string const &Key, std::string const &Input, std::string const &Default);
 
 bool FileExists(std::string const &Filename);
+// the file as it's named on the disk when only the case of its name or of its folders differs, as in the sceneries made on Windows;
+// empty when there's none. on Windows, finding the names in any case itself, the file given or none
+std::string FileCased(std::filesystem::path const &Filename);
+// the file to open: as it's named on the disk, the name given when there's none
+std::string FileOnDisk(std::string const &Filename);
+// the name (relative to the folder, without extension) as it's named on the disk with the first of the extensions it has a file with,
+// found in any case; the name given when there's none
+std::string FileStemOnDisk(std::string const &Folder, std::string const &Name, std::vector<std::string> const &Extensions);
 
+// the first name with one of the extensions which has a file in any case, in the order given; given back as named here, the file
+// is opened by FileOnDisk()
 std::pair<std::string, std::string> FileExists(std::vector<std::string> const &Names, std::vector<std::string> const &Extensions);
 
 // returns time of last modification for specified file
@@ -268,17 +287,18 @@ template <typename T> bool is_equal(T const &Left, T const &Right, T const Epsil
 	return Left == Right;
 }
 
-// Tolerant clamp. Unlike std::clamp, this does NOT invoke undefined behaviour when
-// the bounds are inverted (Lo > Hi) - it normalizes them instead. This restores the
-// pre-refactor behaviour of the old custom clamp() for code paths where the bounds are
-// computed at runtime and can legitimately cross (e.g. AI acceleration/braking limits,
-// physics jolt calculations), where std::clamp's UB produced wrong results.
+// Tolerant clamp, the old custom clamp() of the project (up to 26.05.1). Unlike
+// std::clamp, this does NOT invoke undefined behaviour when the bounds are inverted
+// (Lo > Hi): the lower bound is applied first and the upper one last, so inverted
+// bounds give the upper bound, as the old clamp() did. Every call of the old clamp()
+// whose bounds can cross (they come from the .fiz, the .mmd or the window, or are
+// computed from such values) uses it, so it gives what it gave before the move to
+// std::clamp. Where the code keeps the bounds in order, std::clamp gives the same.
+// New code uses std::clamp.
 template <typename Type_>
 constexpr Type_ safe_clamp( Type_ const Value, Type_ const Lo, Type_ const Hi )
 {
-	return ( Hi < Lo )
-		? std::clamp( Value, Hi, Lo )
-		: std::clamp( Value, Lo, Hi );
+	return std::min( std::max( Value, Lo ), Hi );
 }
 
 // keeps the provided value in specified range 0-Range, as if the range was circular buffer
@@ -315,7 +335,7 @@ template <typename T> T clamp_power_of_two(T Value, T const Min = T(1), T const 
 template <typename Type_> Type_ quantize(Type_ const Value, Type_ const Step)
 {
 
-	return Step * std::round(Value / Step);
+	return static_cast<Type_>(Step * std::round(Value / Step));
 }
 
 template <typename T> T min_speed(T const Left, T const Right)
@@ -427,12 +447,12 @@ class condition_variable
 	// methods
 	void wait()
 	{
-		std::unique_lock<std::mutex> lock(m_mutex);
+		std::unique_lock lock(m_mutex);
 		m_condition.wait(lock, [this]() { return m_spurious == false; });
 	}
 	template <class Rep_, class Period_> void wait_for(const std::chrono::duration<Rep_, Period_> &Time)
 	{
-		std::unique_lock<std::mutex> lock(m_mutex);
+		std::unique_lock lock(m_mutex);
 		m_condition.wait_for(lock, Time, [this]() { return m_spurious == false; });
 	}
 	void notify_one()
@@ -447,7 +467,7 @@ class condition_variable
 	}
 	void spurious(bool const Spurious)
 	{
-		std::lock_guard<std::mutex> lock(m_mutex);
+		std::scoped_lock lock(m_mutex);
 		m_spurious = Spurious;
 	}
 

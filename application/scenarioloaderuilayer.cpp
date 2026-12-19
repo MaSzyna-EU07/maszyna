@@ -88,7 +88,7 @@ std::vector<std::string> scenarioloader_ui::get_random_trivia()
 	json triviaData = json::parse(fileContent);
 
 	// select random
-	int i = Random(0, static_cast<int>(triviaData.size()) - 1);
+	int i = RandomInt(0, static_cast<int>(triviaData.size()) - 1);
 	std::string triviaStr = triviaData[i]["text"];
 	std::string background = triviaData[i]["background"];
 	if (triviaData[i].contains("scenery"))
@@ -193,6 +193,8 @@ void scenarioloader_ui::render_()
 	ImVec2 screen_size(Global.window_size.x, Global.window_size.y);
 	ImGui::SetNextWindowPos(ImVec2(-padding, -padding));
 	ImGui::SetNextWindowSize(ImVec2(Global.window_size.x + padding * 2, Global.window_size.y + padding * 2));
+	// it reaches past the edges of the main window, which would make it a window of its own with the panels able to leave the main one
+	ImGui::SetNextWindowViewport(ImGui::GetMainViewport()->ID);
 	ImGui::Begin("Neo Loading Screen", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoBackground);
 	ImDrawList* draw_list = ImGui::GetWindowDrawList();
 	ImGui::PushFont(font_loading);
@@ -213,7 +215,7 @@ void scenarioloader_ui::render_()
 	const float spacing = 10.0f * scale; // odstęp między ikoną a tekstem
 
 	// Loading icon
-	const deferred_image *img = &m_loading_wheel_frames[38];
+	deferred_image *img = &m_loading_wheel_frames[38];
 	const auto loading_tex = img->get();
 	const auto loading_size = glm::vec2(img->size()) * glm::vec2(scale);
 

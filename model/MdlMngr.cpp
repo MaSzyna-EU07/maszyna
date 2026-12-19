@@ -47,11 +47,11 @@ TModelsManager::LoadModel(std::string const &Name, std::string const &virtualNam
     m_models.emplace_back();
     auto model = m_models.back().LoadModel( Name, dynamic );
     if( model != nullptr ) {
-		m_modelsmap.emplace( virtualName, m_models.size() - 1 );
+		m_modelsmap.try_emplace( virtualName, m_models.size() - 1 );
     }
     else {
         m_models.pop_back();
-		m_modelsmap.emplace( virtualName, null_handle );
+		m_modelsmap.try_emplace( virtualName, null_handle );
     }
     return model;
 }
@@ -95,17 +95,16 @@ TModelsManager::GetModel(std::string const &Name, bool const Dynamic, bool const
 		postfix = "^^" + std::to_string(uid);
 
 	// see if we have it in the databank
-	auto banklookup { find_in_databank( filename + postfix ) };
-    TModel3d *model { banklookup.second };
-    if( true == banklookup.first ) {
+	auto [banklookupfound, banklookupmodel]{ find_in_databank( filename + postfix ) };
+    TModel3d *model { banklookupmodel };
+    if( true == banklookupfound ) {
         Global.asCurrentTexturePath = buftp;
         return model;
     }
 
     // first load attempt, check if it's on disk
-    std::string disklookup { find_on_disk( filename ) };
 
-    if( false == disklookup.empty() ) {
+    if( std::string disklookup { find_on_disk( filename ) }; false == disklookup.empty() ) {
 		model = LoadModel( disklookup, disklookup + postfix, Dynamic ); // model nie znaleziony, to wczytać
     }
     else {
@@ -114,7 +113,7 @@ TModelsManager::GetModel(std::string const &Name, bool const Dynamic, bool const
             ErrorLog( "Bad file: failed to locate 3d model file \"" + filename + "\"", logtype::file );
         }
         // ...and link it with the error model slot
-		m_modelsmap.emplace( filename + postfix, null_handle );
+		m_modelsmap.try_emplace( filename + postfix, null_handle );
     }
     Global.asCurrentTexturePath = buftp; // odtworzenie ścieżki do tekstur
     return model; // NULL jeśli błąd
@@ -138,15 +137,19 @@ TModelsManager::find_in_databank( std::string const &Name ) {
 }
 
 // checks whether specified file exists. returns name of the located file, or empty string.
+// the file is found in any case, as the scenery made on Windows names it, but the name is given back as asked for: it's the key of
+// the bank, and TModel3d::LoadFromFile() opens the file as it's named on the disk
 std::string
 TModelsManager::find_on_disk( std::string const &Name ) {
 
     std::vector<std::string> extensions { { ".e3d" }, { ".t3d" } };
     for( auto const &extension : extensions ) {
 
-        auto lookup = FileExists(Name + extension) ? Name : FileExists(paths::models + Name + extension) ? paths::models + Name : "";
-        if( false == lookup.empty() ) {
-            return lookup;
+        if( false == FileCased( Name + extension ).empty() ) {
+            return Name;
+        }
+        if( false == FileCased( paths::models + Name + extension ).empty() ) {
+            return paths::models + Name;
         }
     }
 

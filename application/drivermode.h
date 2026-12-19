@@ -91,6 +91,7 @@ private:
 
 // methods
     void update_camera( const double Deltatime );
+    double shake_fraction() const;
     // handles vehicle change flag
     void OnKeyDown( int cKey );
     void InOutKey();
@@ -116,4 +117,5 @@ private:
     int iPause { 0 }; // wykrywanie zmian w zapauzowaniu
 	command_relay m_relay;
 	std::string change_train; // train name awaiting entering
+	bool m_editorpending { false }; // scenery was opened for editing, switch to the editor after the initial update
 };

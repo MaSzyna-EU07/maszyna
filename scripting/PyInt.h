@@ -50,7 +50,9 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Classes.h"
 #include "utilities/utilities.h"
 #include "model/Texture.h"
+#include <string_view>
 #include <thread>
+#include <vector>
 
 #define PyGetFloat(param) PyFloat_FromDouble(param)
 #define PyGetBool(param) param ? Py_True : Py_False
@@ -67,6 +69,9 @@ struct python_rt
 	int width;
 	int height;
 	std::string image;
+	// gl name of the texture with the last image put in place, for the windows of python.displaywindows (0: none yet). the image
+	// uploaded by a worker gets a texture of its own, so the name changes with each one
+	size_t texture_id{0};
 
 	std::chrono::high_resolution_clock::time_point timestamp;
 };
@@ -80,8 +85,14 @@ class render_task
 	render_task(PyObject *Renderer, std::shared_ptr<dictionary_source> Input, std::shared_ptr<python_rt> Target) : m_renderer(Renderer), m_input(Input), m_target(Target) {}
 	// methods
 	void run();
-	void upload();
-	void cancel();
+	// uploads the image on the drawing thread
+	void upload() const;
+	// uploads the image on a worker with a gl context of its own (python.threadedupload); finish_upload() puts it in place
+	void upload_from_thread();
+	// on the drawing thread: uploads the image, or puts in place the one a worker uploaded. false while the gpu hasn't got
+	// the latter yet, to be called again
+	bool finish_upload() const;
+	void cancel() const;
 	auto target() const -> std::shared_ptr<python_rt>
 	{
 		return m_target;
@@ -92,6 +103,8 @@ class render_task
 	PyObject *m_renderer{nullptr};
 	std::shared_ptr<dictionary_source> m_input{nullptr};
 	std::shared_ptr<python_rt> m_target{nullptr};
+	// set by upload_from_thread(); read by the drawing thread after the task was handed over under the lock of the queue
+	bool m_uploadedbyworker{false};
 };
 
 class python_taskqueue
@@ -120,7 +133,7 @@ class python_taskqueue
 	// acquires the python gil and sets the main thread as current
 	void acquire_lock();
 	// releases the python gil and swaps the main thread out
-	void release_lock();
+	void release_lock() const;
 
 	void update();
 
@@ -131,12 +144,22 @@ class python_taskqueue
 	using rendertask_sequence = threading::lockable<std::deque<std::shared_ptr<render_task>>>;
 	using uploadtask_sequence = threading::lockable<std::deque<std::shared_ptr<render_task>>>;
 	// methods
-	auto fetch_renderer(std::string const Renderer) -> PyObject *;
-	void run(GLFWwindow *Context, rendertask_sequence &Tasks, uploadtask_sequence &Upload_Tasks, threading::condition_variable &Condition, std::atomic<bool> &Exit);
+	auto fetch_renderer(std::string const &Renderer) -> PyObject *;
+	// runs the script of a screen in globals of its own, which start as a copy of those of abstractscreenrenderer. returns
+	// them (a new reference), nullptr on failure
+	auto run_screen_file(std::string_view File, std::string_view Path) -> PyObject *;
+	void run(GLFWwindow *Context, rendertask_sequence &Tasks, uploadtask_sequence &Upload_Tasks, threading::condition_variable &Condition, std::atomic<bool> const &Exit);
 	void error();
 
 	// members
 	PyObject *m_main{nullptr};
+	// the builtins of the screens: python's own, and the names defined by the screens loaded so far, the last one's when
+	// several define a name. a screen finds there a name it reads but doesn't define itself, as it did when all the screens
+	// ran in __main__ and one could rebind the names of another. python's own builtins are not overwritten by them. a name is
+	// shared by reference as it is once its screen has loaded: a screen rebinding it later (global in a method) changes it
+	// for itself only, while a change to a shared object (a dict, a list) is seen by all. made with the first screen
+	PyObject *m_screenbuiltins{nullptr};
+	std::vector<PyObject *> m_screenglobals; // the globals of each screen file, kept as long as its classes are
 	PyObject *m_stderr{nullptr};
 	PyThreadState *m_mainthread{nullptr};
 	worker_array m_workers;

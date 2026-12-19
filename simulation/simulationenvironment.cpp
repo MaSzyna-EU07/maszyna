@@ -20,6 +20,23 @@ world_environment Environment;
 
 } // simulation
 
+namespace {
+
+// turbidity of the sky under the given cloud cover
+float
+turbidity_of( float const Overcast ) {
+
+    if( Overcast <= 0.10 ) { return 3.f; }
+    if( Overcast <= 0.20 ) { return 4.f; }
+    if( Overcast <= 0.60 ) { return 5.f; }
+    if( Overcast <= 0.70 ) { return 6.f; }
+    if( Overcast <= 0.80 ) { return 7.f; }
+    if( Overcast <= 0.90 ) { return 8.f; }
+    return 9.f;
+}
+
+} // namespace
+
 void
 world_environment::on_daylight_change() {
 
@@ -46,11 +63,10 @@ world_environment::compute_season( int const Yearday ) {
         { 341, "autumn:" },
         { 366, "winter:" } };
     auto const lookup =
-        std::lower_bound(
-            std::begin( seasonsequence ), std::end( seasonsequence ),
+        std::ranges::lower_bound(
+            seasonsequence,
             std::clamp( Yearday, 1, seasonsequence.back().first ),
-            []( dayseasonpair const &Left, const int Right ) {
-                return Left.first < Right; } );
+            {}, &dayseasonpair::first );
     
     Global.Season = lookup->second;
     // season can affect the weather so if it changes, re-calculate weather as well
@@ -59,7 +75,7 @@ world_environment::compute_season( int const Yearday ) {
 
 // calculates current weather
 void
-world_environment::compute_weather() {
+world_environment::compute_weather() const {
 
     Global.Weather = Global.Overcast <= 0.10 ? "clear:" :
 	                 Global.Overcast <= 0.50 ? "scattered:" :
@@ -69,17 +85,7 @@ world_environment::compute_weather() {
 	                 Global.AirTemperature > 1 ? "rain:" :
 	                                             "snow:";
 
-    Global.fTurbidity = Global.Overcast <= 0.10 ? 3 :
-	                    Global.Overcast <= 0.20 ? 4 :
-	                    Global.Overcast <= 0.30 ? 5 :
-	                    Global.Overcast <= 0.40 ? 5 :
-	                    Global.Overcast <= 0.50 ? 5 :
-	                    Global.Overcast <= 0.60 ? 5 :
-	                    Global.Overcast <= 0.70 ? 6 :
-	                    Global.Overcast <= 0.80 ? 7 :
-	                    Global.Overcast <= 0.90 ? 8 :
-	                    Global.Overcast > 0.90  ? 9 :
-	                                              9;
+    Global.fTurbidity = turbidity_of( Global.Overcast );
 }
 
 void
@@ -169,9 +175,8 @@ world_environment::update() {
     // the impact of sun component is reduced proportionally to overcast level, as overcast increases role of ambient light
     auto const diffuselevel = std::lerp( keylightintensity, intensity * ( 1.0f - twilightfactor ), 1.0f - std::min( 1.f, Global.Overcast ) * 0.75f );
     // ...update light colours and intensity.
-    keylightcolor = keylightcolor * diffuselevel;
-    Global.DayLight.diffuse = glm::vec4( keylightcolor, Global.DayLight.diffuse.a );
-    Global.DayLight.specular = glm::vec4( keylightcolor * 0.85f, diffuselevel );
+    Global.DayLight.diffuse = glm::vec4( keylightcolor * diffuselevel, Global.DayLight.diffuse.a );
+    Global.DayLight.specular = glm::vec4( keylightcolor * diffuselevel * 0.85f, diffuselevel );
 
     // tonal impact of skydome color is inversely proportional to how high the sun is above the horizon
     // (this is pure conjecture, aimed more to 'look right' than be accurate)
@@ -185,7 +190,9 @@ world_environment::update() {
 
     // update the fog. setting it to match the average colour of the sky dome is cheap
     // but quite effective way to make the distant items blend with background better
-    Global.FogColor = m_skydome.GetAverageHorizonColor() * keylightcolor *
+    // the legacy renderer keeps the fog of 26.05, lit by the key light at its diffuse level
+    glm::vec3 const foglightcolor { Global.LegacyRenderer ? keylightcolor * diffuselevel : keylightcolor };
+    Global.FogColor = m_skydome.GetAverageHorizonColor() * foglightcolor *
 	                  std::clamp((float)Global.fLuminance, 0.f, 1.f);
 	
 
@@ -197,7 +204,7 @@ world_environment::update() {
     if( true == (FreeFlyModeFlag || Global.CabWindowOpen)
      && Global.Weather == "rain:" ) {
         if( m_rainsound.is_combined() ) {
-            m_rainsound.pitch( Global.Overcast - 1.0 );
+            m_rainsound.pitch( static_cast<float>(Global.Overcast - 1.0) );
         }
         m_rainsound
             .gain( m_rainsound.m_amplitudeoffset + m_rainsound.m_amplitudefactor * 1.f )
@@ -229,12 +236,12 @@ world_environment::update_wind() {
 
     m_wind.change_time -= timedelta;
     if( m_wind.change_time < 0 ) {
-        m_wind.change_time = Random( 5, 15 );
-        m_wind.velocity_change = Random( -0.2, 0.2 );
+        m_wind.change_time = static_cast<float>(Random( 5, 15 ));
+        m_wind.velocity_change = static_cast<float>(Random( -0.2, 0.2 ));
         if( Random() < 0.05 ) {
             // changes in wind direction should be less frequent than changes in wind speed
             // TBD, TODO: configuration-driven direction change frequency
-            m_wind.azimuth_change = Random( -5, 5 );
+            m_wind.azimuth_change = static_cast<float>(Random( -5, 5 ));
         }
         else {
             // keep direction change periods short, to avoid too drastic changes in direction

@@ -20,6 +20,96 @@ http://mozilla.org/MPL/2.0/.
 #endif
 #include <simulation/simulation.h>
 
+namespace
+{
+
+// the folders site.addsitepackages() puts on sys.path (python64 and python64\Lib\site-packages on Windows,
+// lib/python3.x/site-packages elsewhere), the same way, but without running the .pth files in them. importing site
+// doesn't run its main() when the interpreter was started without it
+constexpr char const *site_packages_code = R"(
+import os, site, sys
+_known = {site.makepath(_path)[1] for _path in sys.path if _path}
+for _folder in site.getsitepackages():
+    if os.path.isdir(_folder):
+        _folder, _case = site.makepath(_folder)
+        if _case not in _known:
+            sys.path.append(_folder)
+            _known.add(_case)
+)";
+
+// appends the folders of the installed packages (site-packages) of the interpreter to sys.path, as the site module does,
+// but without running the .pth files in them. returns false when they couldn't be told or added
+auto add_site_packages() -> bool
+{
+	PyObject *globals = PyDict_New();
+	PyObject *result = globals != nullptr ? PyRun_String(site_packages_code, Py_file_input, globals, globals) : nullptr;
+	bool const added = result != nullptr;
+	Py_XDECREF(result);
+	Py_XDECREF(globals);
+	PyErr_Clear();
+	return added;
+}
+
+// the file a script is in, looked for in the path given and then in python/local, and its text. no file name when there's none
+auto read_script(std::string_view File, std::string_view Path) -> std::pair<std::string, std::string>
+{
+	std::string const file{File};
+	auto const [filepath, fileextension]{FileExists({std::string{Path} + file, "python/local/" + file}, {".py"})};
+	if (filepath.empty())
+	{
+		return {};
+	}
+	auto filename{FileOnDisk(filepath + fileextension)};
+	std::ifstream inputfile{filename};
+	std::string input;
+	input.assign(std::istreambuf_iterator<char>(inputfile), std::istreambuf_iterator<char>());
+	return {std::move(filename), std::move(input)};
+}
+
+// the builtins of the screens, before any is loaded: a copy of python's own, the names of the screens to be added to it
+auto screen_builtins() -> PyObject *
+{
+	auto *builtinsmodule{PyImport_ImportModule("builtins")};
+	if (builtinsmodule == nullptr)
+	{
+		return nullptr;
+	}
+	auto *builtins{PyDict_Copy(PyModule_GetDict(builtinsmodule))};
+	Py_DECREF(builtinsmodule);
+	return builtins;
+}
+
+// the names a screen defined go to the builtins of the screens, for those that read them without defining them. those of
+// abstractscreenrenderer (and __builtins__, __name__) stay as each screen has them, even where the screen rebound them,
+// and so do python's own builtins: a screen defining its own max() or round() keeps it to itself
+void share_screen_names(PyObject *Globals, PyObject *Main, PyObject *Builtins)
+{
+	auto *pythonbuiltinsmodule{PyImport_ImportModule("builtins")};
+	if (pythonbuiltinsmodule == nullptr)
+	{
+		PyErr_Clear();
+		return;
+	}
+	auto *pythonbuiltins{PyModule_GetDict(pythonbuiltinsmodule)}; // borrowed
+	PyObject *name{nullptr};
+	PyObject *value{nullptr};
+	Py_ssize_t position{0};
+	while (PyDict_Next(Globals, &position, &name, &value) != 0)
+	{
+		if (PyDict_Contains(Main, name) != 0 || PyDict_Contains(pythonbuiltins, name) != 0)
+		{
+			continue;
+		}
+		if (PyDict_SetItem(Builtins, name, value) != 0)
+		{
+			PyErr_Clear();
+		}
+	}
+	Py_DECREF(pythonbuiltinsmodule);
+}
+
+} // namespace
+
 void render_task::run()
 {
 
@@ -30,36 +120,36 @@ void render_task::run()
 		cancel();
 		return;
 	}
-	for (auto const &datapair : m_input->floats)
+	for (auto const &[dataname, datavalue] : m_input->floats)
 	{
-		auto *value{PyGetFloat(datapair.second)};
+		auto *value{PyGetFloat(datavalue)};
 		if (value == nullptr)
 		{
 			PyErr_Clear();
 			continue;
 		}
-		PyDict_SetItemString(input, datapair.first.c_str(), value);
+		PyDict_SetItemString(input, dataname.c_str(), value);
 		Py_DECREF(value);
 	}
-	for (auto const &datapair : m_input->integers)
+	for (auto const &[dataname, datavalue] : m_input->integers)
 	{
-		auto *value{PyLong_FromLong(datapair.second)};
+		auto *value{PyLong_FromLong(datavalue)};
 		if (value == nullptr)
 		{
 			PyErr_Clear();
 			continue;
 		}
-		PyDict_SetItemString(input, datapair.first.c_str(), value);
+		PyDict_SetItemString(input, dataname.c_str(), value);
 		Py_DECREF(value);
 	}
-	for (auto const &datapair : m_input->bools)
+	for (auto const &[dataname, datavalue] : m_input->bools)
 	{
 		// Py_True / Py_False sa niesmiertelne, ale PyDict_SetItemString i tak
 		// pobiera wlasna referencje - nie zwalniamy
-		auto *value{PyGetBool(datapair.second)};
-		PyDict_SetItemString(input, datapair.first.c_str(), value);
+		auto *value{PyGetBool(datavalue)};
+		PyDict_SetItemString(input, dataname.c_str(), value);
 	}
-	for (auto const &datapair : m_input->strings)
+	for (auto const &[dataname, datavalue] : m_input->strings)
 	{
 		// Nazwy scenerii/wagonow (asName, SceneryFile, asCarName, cCode...) moga
 		// byc albo w UTF-8, albo w starym kodowaniu Windows-1250. PyUnicode_FromString
@@ -68,8 +158,8 @@ void render_task::run()
 		//
 		// Strategia: najpierw probujemy UTF-8 (strict). Jesli sie nie uda - probujemy
 		// cp1250. Jesli oba zawioda - pomijamy klucz, ale nie wywracamy symulatora.
-		char const *const str{datapair.second.c_str()};
-		Py_ssize_t const len{static_cast<Py_ssize_t>(datapair.second.size())};
+		char const *const str{datavalue.c_str()};
+		Py_ssize_t const len{static_cast<Py_ssize_t>(datavalue.size())};
 
 		auto *value{PyUnicode_DecodeUTF8(str, len, "strict")};
 		if (value == nullptr)
@@ -82,16 +172,16 @@ void render_task::run()
 			PyErr_Clear();
 			continue;
 		}
-		PyDict_SetItemString(input, datapair.first.c_str(), value);
+		PyDict_SetItemString(input, dataname.c_str(), value);
 		Py_DECREF(value);
 	}
-	for (auto const &datapair : m_input->vec2_lists)
+	for (auto const &[dataname, datavalue] : m_input->vec2_lists)
 	{
-		PyObject *list = PyList_New(datapair.second.size());
+		PyObject *list = PyList_New(datavalue.size());
 
-		for (size_t i = 0; i < datapair.second.size(); i++)
+		for (size_t i = 0; i < datavalue.size(); i++)
 		{
-			auto const &vec = datapair.second[i];
+			auto const &vec = datavalue[i];
 			WriteLog("passing " + glm::to_string(vec));
 
 			PyObject *tuple = PyTuple_New(2);
@@ -101,24 +191,24 @@ void render_task::run()
 			PyList_SetItem(list, i, tuple); // steals ref
 		}
 
-		PyDict_SetItemString(input, datapair.first.c_str(), list);
+		PyDict_SetItemString(input, dataname.c_str(), list);
 		Py_DECREF(list);
 	}
 	m_input = nullptr;
 
 	// call the renderer
-	auto *output{PyObject_CallMethod(m_renderer, const_cast<char *>("render"), const_cast<char *>("O"), input)};
+	auto *output{PyObject_CallMethod(m_renderer, "render", "O", input)};
 	Py_DECREF(input);
 
 	if (output != nullptr)
 	{
-		auto *outputWidth = PyObject_CallMethod(m_renderer, const_cast<char *>("get_width"), nullptr);
-		auto *outputHeight = PyObject_CallMethod(m_renderer, const_cast<char *>("get_height"), nullptr);
+		auto *outputWidth = PyObject_CallMethod(m_renderer, "get_width", nullptr);
+		auto *outputHeight = PyObject_CallMethod(m_renderer, "get_height", nullptr);
 
 		if (outputWidth != nullptr && outputHeight != nullptr && m_target != nullptr)
 		{
-			const int screenWidth = static_cast<int>(PyLong_AsLong(outputWidth));
-			const int screenHeight = static_cast<int>(PyLong_AsLong(outputHeight));
+			const auto screenWidth = static_cast<int>(PyLong_AsLong(outputWidth));
+			const auto screenHeight = static_cast<int>(PyLong_AsLong(outputHeight));
 
 			const bool useRgb = false && !Global.gfx_usegles;
 
@@ -142,18 +232,24 @@ void render_task::run()
 			}
 			else
 			{
-				std::lock_guard guard(m_target->mutex);
+				// the lock may be held by the drawing thread for a whole upload: waited for without the gil. the bytes stay
+				// valid without it, the object is immutable and held by its reference here
+				Py_BEGIN_ALLOW_THREADS
+				{
+					std::scoped_lock guard(m_target->mutex);
 
-				if (m_target->image.size() != expectedBytes)
-					m_target->image.resize(expectedBytes);
+					if (m_target->image.size() != expectedBytes)
+						m_target->image.resize(expectedBytes);
 
-				std::memcpy(m_target->image.data(), pythonBufferPtr, expectedBytes);
+					std::memcpy(m_target->image.data(), pythonBufferPtr, expectedBytes);
 
-				m_target->width = screenWidth;
-				m_target->height = screenHeight;
-				m_target->components = glComponents;
-				m_target->format = glFormat;
-				m_target->timestamp = std::chrono::high_resolution_clock::now();
+					m_target->width = screenWidth;
+					m_target->height = screenHeight;
+					m_target->components = glComponents;
+					m_target->format = glFormat;
+					m_target->timestamp = std::chrono::high_resolution_clock::now();
+				}
+				Py_END_ALLOW_THREADS
 			}
 		}
 
@@ -166,7 +262,7 @@ void render_task::run()
 	}
 
 	// get commands from renderer
-	auto *commandsPO = PyObject_CallMethod(m_renderer, const_cast<char *>("getCommands"), nullptr);
+	auto *commandsPO = PyObject_CallMethod(m_renderer, "getCommands", nullptr);
 	if (commandsPO != nullptr)
 	{
 		std::vector<std::string> commands = python_external_utils::PyObjectToStringArray(commandsPO);
@@ -178,10 +274,10 @@ void render_task::run()
 			for (const auto &cmd : commands)
 			{
 				std::string baseCmd;
-				int p1 = 0, p2 = 0;
+				int p1 = 0;
+				int p2 = 0;
 
-				size_t pos1 = cmd.find(';');
-				if (pos1 == std::string::npos)
+				if (size_t pos1 = cmd.find(';'); pos1 == std::string::npos)
 				{
 					baseCmd = cmd;
 				}
@@ -224,7 +320,7 @@ void render_task::run()
 	}
 }
 
-void render_task::upload()
+void render_task::upload() const
 {
 	if (Global.python_uploadmain && m_target && m_target->shared_tex)
 	{
@@ -232,7 +328,36 @@ void render_task::upload()
 	}
 }
 
-void render_task::cancel() {}
+void render_task::upload_from_thread()
+{
+	m_uploadedbyworker = true;
+	if (Global.python_uploadmain && m_target && m_target->shared_tex)
+	{
+		m_target->shared_tex->upload_from_thread(m_target->width, m_target->height, reinterpret_cast<const uint8_t *>(m_target->image.data()));
+	}
+}
+
+bool render_task::finish_upload() const
+{
+	if (false == Global.python_uploadmain || nullptr == m_target || nullptr == m_target->shared_tex)
+		return true;
+	// the old texture is deleted and the new name published under the lock the windows of python.displaywindows bind under,
+	// so none of them binds the old name once it is gone: a name bound before stays alive in its context while bound there
+	std::scoped_lock lock(m_target->mutex);
+	if (m_uploadedbyworker)
+	{
+		if (false == m_target->shared_tex->commit_thread_upload())
+			return false;
+	}
+	else
+	{
+		upload();
+	}
+	m_target->texture_id = m_target->shared_tex->get_id();
+	return true;
+}
+
+void render_task::cancel() const { /* nothing to do */ }
 
 // initializes the module. returns true on success
 auto python_taskqueue::init() -> bool
@@ -254,6 +379,10 @@ auto python_taskqueue::init() -> bool
 		PyConfig config;
 		PyConfig_InitPythonConfig(&config);
 		config.install_signal_handlers = 0; // matches former Py_InitializeEx(0)
+		// no site module: besides putting site-packages on sys.path it runs every .pth file there, and those an older
+		// install left in the game folder (easy-install.pth of a Python 2.7 one) put its Pillow ahead of the one the game
+		// comes with, so the import failed and no screen was drawn. add_site_packages() puts the folders on sys.path instead
+		config.site_import = 0;
 
 		PyStatus status = PyConfig_SetString(&config, &config.home, pythonhome);
 		if (PyStatus_Exception(status))
@@ -276,6 +405,11 @@ auto python_taskqueue::init() -> bool
 			return false;
 		}
 		PyConfig_Clear(&config);
+	}
+
+	if (false == add_site_packages())
+	{
+		ErrorLog("Python Interpreter: failed to add the site-packages folders to sys.path");
 	}
 
 	// make CWD-local packages (e.g. the asset-side "scripts" package used by
@@ -310,13 +444,12 @@ auto python_taskqueue::init() -> bool
 	stringiomodule = PyImport_ImportModule("io");
 	stringioclassname = stringiomodule != nullptr ? PyObject_GetAttrString(stringiomodule, "StringIO") : nullptr;
 	stringioobject = stringioclassname != nullptr ? PyObject_CallObject(stringioclassname, nullptr) : nullptr;
-	m_stderr = {(stringioobject == nullptr ? nullptr : PySys_SetObject(const_cast<char *>("stderr"), stringioobject) != 0 ? nullptr : stringioobject)};
+	m_stderr = {(stringioobject == nullptr ? nullptr : PySys_SetObject("stderr", stringioobject) != 0 ? nullptr : stringioobject)};
 
 	if (false == run_file("abstractscreenrenderer"))
 	{
 		goto release_and_exit;
 	}
-
 	// release the lock, save the state for future use
 	m_mainthread = PyEval_SaveThread();
 
@@ -362,25 +495,32 @@ void python_taskqueue::exit()
 	// document intent. clearing the deque also actually releases the tasks,
 	// which the previous code did not do (cancel() is a no-op stub).
 	{
-		std::lock_guard<std::mutex> lock(m_tasks.mutex);
-		for (auto &task : m_tasks.data)
+		std::scoped_lock lock(m_tasks.mutex);
+		for (auto const &task : m_tasks.data)
 		{
 			task->cancel();
 		}
 		m_tasks.data.clear();
 	}
 	{
-		std::lock_guard<std::mutex> lock(m_uploadtasks.mutex);
+		std::scoped_lock lock(m_uploadtasks.mutex);
 		m_uploadtasks.data.clear();
 	}
 	// reclaim cached python objects while the interpreter is still alive,
 	// so no Py_DECREF lands on a finalized interpreter during later teardown
 	acquire_lock();
-	for (auto &entry : m_renderers)
+	for (auto const &[renderername, rendererobject] : m_renderers)
 	{
-		Py_XDECREF(entry.second);
+		Py_XDECREF(rendererobject);
 	}
 	m_renderers.clear();
+	for (auto *screenglobals : m_screenglobals)
+	{
+		Py_XDECREF(screenglobals);
+	}
+	m_screenglobals.clear();
+	Py_XDECREF(m_screenbuiltins);
+	m_screenbuiltins = nullptr;
 	Py_XDECREF(m_stderr);
 	m_stderr = nullptr;
 	Py_XDECREF(m_main);
@@ -394,7 +534,7 @@ void python_taskqueue::exit()
 auto python_taskqueue::insert(task_request const &Task) -> bool
 {
 
-	if (!m_initialized || false == Global.python_enabled || Task.renderer.empty() || Task.input == nullptr || Task.target == 0)
+	if (!m_initialized || false == Global.python_enabled || Task.renderer.empty() || Task.input == nullptr || Task.target == nullptr)
 	{
 		return false;
 	}
@@ -409,7 +549,7 @@ auto python_taskqueue::insert(task_request const &Task) -> bool
 	bool newtaskinserted{false};
 	// acquire a lock on the task queue and add the new task
 	{
-		std::lock_guard<std::mutex> lock(m_tasks.mutex);
+		std::scoped_lock lock(m_tasks.mutex);
 		// check the task list for a pending request with the same target
 		for (auto &task : m_tasks.data)
 		{
@@ -437,15 +577,11 @@ auto python_taskqueue::insert(task_request const &Task) -> bool
 auto python_taskqueue::run_file(std::string const &File, std::string const &Path) -> bool
 {
 
-	auto const lookup{FileExists({Path + File, "python/local/" + File}, {".py"})};
-	if (lookup.first.empty())
+	auto const [filename, input]{read_script(File, Path)};
+	if (filename.empty())
 	{
 		return false;
 	}
-
-	std::ifstream inputfile{lookup.first + lookup.second};
-	std::string input;
-	input.assign(std::istreambuf_iterator<char>(inputfile), std::istreambuf_iterator<char>());
 
 	if (PyRun_SimpleString(input.c_str()) != 0)
 	{
@@ -456,6 +592,47 @@ auto python_taskqueue::run_file(std::string const &File, std::string const &Path
 	return true;
 }
 
+// runs the script of a screen in globals of its own, which start as a copy of those of abstractscreenrenderer. returns them
+// (a new reference), nullptr on failure
+auto python_taskqueue::run_screen_file(std::string_view File, std::string_view Path) -> PyObject *
+{
+	auto const [filename, input]{read_script(File, Path)};
+	if (filename.empty())
+	{
+		return nullptr;
+	}
+	// each screen runs in globals of its own, so that one doesn't change the names another (or abstractscreenrenderer) uses
+	if (m_screenbuiltins == nullptr)
+	{
+		m_screenbuiltins = screen_builtins();
+	}
+	if (m_screenbuiltins == nullptr)
+	{
+		error();
+		return nullptr;
+	}
+	// the names of abstractscreenrenderer are copied, not left to the builtins: a screen checks globals() for its class
+	auto *screenglobals{PyDict_Copy(PyModule_GetDict(m_main))};
+	if (screenglobals == nullptr)
+	{
+		error();
+		return nullptr;
+	}
+	auto *result{
+		PyDict_SetItemString(screenglobals, "__builtins__", m_screenbuiltins) != 0 ?
+			nullptr :
+			PyRun_String(input.c_str(), Py_file_input, screenglobals, screenglobals) };
+	if (result == nullptr)
+	{
+		Py_DECREF(screenglobals);
+		error();
+		return nullptr;
+	}
+	Py_DECREF(result);
+	share_screen_names(screenglobals, PyModule_GetDict(m_main), m_screenbuiltins);
+	return screenglobals;
+}
+
 // acquires the python gil and sets the main thread as current
 void python_taskqueue::acquire_lock()
 {
@@ -464,17 +641,16 @@ void python_taskqueue::acquire_lock()
 }
 
 // releases the python gil and swaps the main thread out
-void python_taskqueue::release_lock()
+void python_taskqueue::release_lock() const
 {
 
 	PyEval_SaveThread();
 }
 
-auto python_taskqueue::fetch_renderer(std::string const Renderer) -> PyObject *
+auto python_taskqueue::fetch_renderer(std::string const &Renderer) -> PyObject *
 {
 
-	auto const lookup{m_renderers.find(Renderer)};
-	if (lookup != std::end(m_renderers))
+	if (auto const lookup{m_renderers.find(Renderer)}; lookup != std::end(m_renderers))
 	{
 		return lookup->second;
 	}
@@ -484,6 +660,7 @@ auto python_taskqueue::fetch_renderer(std::string const Renderer) -> PyObject *
 	PyObject *renderer{nullptr};
 	PyObject *rendererarguments{nullptr};
 	PyObject *renderername{nullptr};
+	PyObject *screenglobals{nullptr};
 	acquire_lock();
 	{
 		if (m_main == nullptr)
@@ -492,11 +669,18 @@ auto python_taskqueue::fetch_renderer(std::string const Renderer) -> PyObject *
 			goto cache_and_return;
 		}
 
-		if (false == run_file(file, path))
+		screenglobals = run_screen_file(file, path);
+		if (screenglobals == nullptr)
 		{
 			goto cache_and_return;
 		}
-		renderername = PyObject_GetAttrString(m_main, file.c_str());
+		m_screenglobals.emplace_back(screenglobals);
+		renderername = PyDict_GetItemString(screenglobals, file.c_str()); // borrowed
+		if (renderername == nullptr)
+		{
+			// a class of that name defined by a screen loaded before, as __main__ had it
+			renderername = PyDict_GetItemString(m_screenbuiltins, file.c_str()); // borrowed
+		}
 		if (renderername == nullptr)
 		{
 			ErrorLog("Python Renderer: class \"" + file + "\" not defined");
@@ -509,12 +693,16 @@ auto python_taskqueue::fetch_renderer(std::string const Renderer) -> PyObject *
 			goto cache_and_return;
 		}
 		renderer = PyObject_CallObject(renderername, rendererarguments);
-
-		PyObject_CallMethod(renderer, const_cast<char *>("manul_set_format"), const_cast<char *>("(s)"), "RGBA");
+		if (renderer != nullptr)
+		{
+			auto *formatresult{PyObject_CallMethod(renderer, "manul_set_format", "(s)", "RGBA")};
+			Py_XDECREF(formatresult);
+		}
 
 		if (PyErr_Occurred() != nullptr)
 		{
 			error();
+			Py_XDECREF(renderer);
 			renderer = nullptr;
 		}
 
@@ -527,11 +715,11 @@ auto python_taskqueue::fetch_renderer(std::string const Renderer) -> PyObject *
 	}
 	release_lock();
 	// cache the failures as well so we don't try again on subsequent requests
-	m_renderers.emplace(Renderer, renderer);
+	m_renderers.try_emplace(Renderer, renderer);
 	return renderer;
 }
 
-void python_taskqueue::run(GLFWwindow *Context, rendertask_sequence &Tasks, uploadtask_sequence &Upload_Tasks, threading::condition_variable &Condition, std::atomic<bool> &Exit)
+void python_taskqueue::run(GLFWwindow *Context, rendertask_sequence &Tasks, uploadtask_sequence &Upload_Tasks, threading::condition_variable &Condition, std::atomic<bool> const &Exit)
 {
 
 	if (Context)
@@ -554,7 +742,7 @@ void python_taskqueue::run(GLFWwindow *Context, rendertask_sequence &Tasks, uplo
 			task = nullptr;
 			// acquire a lock on the task queue and potentially grab a task from it
 			{
-				std::lock_guard<std::mutex> lock(Tasks.mutex);
+				std::scoped_lock lock(Tasks.mutex);
 				if (false == Tasks.data.empty())
 				{
 					// fifo
@@ -570,10 +758,12 @@ void python_taskqueue::run(GLFWwindow *Context, rendertask_sequence &Tasks, uplo
 					// execute python code
 					task->run();
 					if (Context)
-						task->upload();
-					else
 					{
-						std::lock_guard<std::mutex> lock(Upload_Tasks.mutex);
+						task->upload_from_thread();
+					}
+					{
+						// the drawing thread uploads the image, or puts in place the one uploaded here
+						std::scoped_lock lock(Upload_Tasks.mutex);
 						Upload_Tasks.data.push_back(task);
 					}
 					if (PyErr_Occurred() != nullptr)
@@ -608,12 +798,10 @@ void python_taskqueue::run(GLFWwindow *Context, rendertask_sequence &Tasks, uplo
 
 void python_taskqueue::update()
 {
-	std::lock_guard<std::mutex> lock(m_uploadtasks.mutex);
+	std::scoped_lock lock(m_uploadtasks.mutex);
 
-	for (auto &task : m_uploadtasks.data)
-		task->upload();
-
-	m_uploadtasks.data.clear();
+	// a task whose image a worker uploaded stays until the gpu has the image
+	std::erase_if(m_uploadtasks.data, [](std::shared_ptr<render_task> const &Task) { return Task->finish_upload(); });
 }
 
 void python_taskqueue::error()
@@ -622,21 +810,21 @@ void python_taskqueue::error()
 	{
 		// std err pythona jest buforowane
 		PyErr_Print();
-		auto *errortext{PyObject_CallMethod(m_stderr, const_cast<char *>("getvalue"), nullptr)};
-		if (errortext != nullptr)
+		if (auto *errortext{PyObject_CallMethod(m_stderr, "getvalue", nullptr)}; errortext != nullptr)
 		{
-			const char *errstr = PyUnicode_AsUTF8(errortext);
-			if (errstr != nullptr)
+			if (const char *errstr = PyUnicode_AsUTF8(errortext); errstr != nullptr)
 				ErrorLog(errstr);
 			Py_DECREF(errortext);
 		}
-		PyObject_CallMethod(m_stderr, const_cast<char *>("truncate"), const_cast<char *>("L"), (long long)0);
-		PyObject_CallMethod(m_stderr, const_cast<char *>("seek"), const_cast<char *>("L"), (long long)0);
+		PyObject_CallMethod(m_stderr, "truncate", "L", (long long)0);
+		PyObject_CallMethod(m_stderr, "seek", "L", (long long)0);
 	}
 	else
 	{
 		// nie dziala buffor pythona
-		PyObject *type, *value, *traceback;
+		PyObject *type;
+		PyObject *value;
+		PyObject *traceback;
 		PyErr_Fetch(&type, &value, &traceback);
 		if (type == nullptr)
 		{
@@ -647,11 +835,9 @@ void python_taskqueue::error()
 		{
 			ErrorLog("Python Interpreter: don't know how to handle null exception");
 		}
-		auto *typetext{PyObject_Str(type)};
-		if (typetext != nullptr)
+		if (auto *typetext{PyObject_Str(type)}; typetext != nullptr)
 		{
-			const char *s = PyUnicode_AsUTF8(typetext);
-			if (s)
+			if (const char *s = PyUnicode_AsUTF8(typetext); s)
 				ErrorLog(s);
 			Py_DECREF(typetext);
 		}
@@ -660,8 +846,7 @@ void python_taskqueue::error()
 			auto *valuetext{PyObject_Str(value)};
 			if (valuetext != nullptr)
 			{
-				const char *s = PyUnicode_AsUTF8(valuetext);
-				if (s)
+				if (const char *s = PyUnicode_AsUTF8(valuetext); s)
 					ErrorLog(s);
 				Py_DECREF(valuetext);
 			}
@@ -669,8 +854,7 @@ void python_taskqueue::error()
 		auto *tracebacktext{PyObject_Str(traceback)};
 		if (tracebacktext != nullptr)
 		{
-			const char *s = PyUnicode_AsUTF8(tracebacktext);
-			if (s)
+			if (const char *s = PyUnicode_AsUTF8(tracebacktext); s)
 				ErrorLog(s);
 			Py_DECREF(tracebacktext);
 		}
@@ -709,7 +893,7 @@ std::vector<std::string> python_external_utils::PyObjectToStringArray(PyObject *
 			return emptyIfError;
 		}
 
-		result.push_back(std::string(str));
+		result.emplace_back(str);
 		Py_DECREF(item); // Decrease reference count for the item
 	}
 
