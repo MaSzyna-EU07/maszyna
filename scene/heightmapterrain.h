@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -337,6 +338,13 @@ struct manifest
 std::size_t constexpr patches_inline{200};
 // smooth noise of -1..1 in waves of about Scale metres, the same at the same place every time; Channel gives another one
 double natural_noise(double X, double Z, double Scale, int Channel);
+// how far out of the edge of the formation the ground keeps to the slopes of the modifier along a ray: the farthest of Step,
+// 2 Step, ... (Steps of them) at which the ground lies within Tolerance of the slope as modifier_shape::evaluate() shapes it, the
+// bend into the formation included, and anywhere between the gentlest and the steepest the natural shape lets it be; 0 if not at
+// the first. Fill: an embankment, the slope going down from Formation. Ground gives the height at an offset out of the edge,
+// nothing where there is none
+double SlopeKeptTo(modifier const &Modifier, double Formation, bool Fill, double Tolerance, int Steps, double Step,
+                   std::function<std::optional<double>(double)> const &Ground);
 bool load_patches(std::string const &Path, std::vector<surface_patch> &Patches);
 bool save_patches(std::string const &Path, std::vector<surface_patch> const &Patches);
 bool load_manifest(std::string const &Path, manifest &Manifest, std::string *Error = nullptr);
