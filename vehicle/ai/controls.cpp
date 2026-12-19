@@ -1169,7 +1169,7 @@ void TController::SetTimeControllers()
 				&& VelDesired - mvControlling->Vel < 10) {
 				DesiredPercentage = std::min(DesiredPercentage, 0.75);
 			}
-			DizelPercentage_Speed = static_cast<float>( std::round(DesiredPercentage * DizelPercentage) );
+			DizelPercentage_Speed = static_cast<int>( std::round(DesiredPercentage * DizelPercentage) );
 		}
 		else //slow acceleration during shunting wth minimal velocity
 		{

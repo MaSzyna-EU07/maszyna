@@ -123,10 +123,10 @@ namespace
             if (total < kSlow || m_start - told < std::chrono::milliseconds{500})
                 return;
             told = m_start;
-            std::string text{std::format("Editor: slow frame, update {} ms:", static_cast<int>(total))};
+            std::string text{"Editor: slow frame, update " + std::to_string(static_cast<int>(total)) + " ms:"};
             for (auto const &[name, time] : m_steps)
                 if (time >= 3.0)
-                    text += std::format(" {} {}", std::string{name}, static_cast<int>(time));
+                    text += " " + std::string{name} + " " + std::to_string(static_cast<int>(time));
             WriteLog(text, logtype::generic);
         }
 

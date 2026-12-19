@@ -667,7 +667,6 @@ TController::determine_consist_state() {
     // ABu-160305 testowanie gotowości do jazdy
     // Ra: przeniesione z DynObj, skład użytkownika też jest testowany, żeby mu przekazać, że ma odhamować
     using enum VehicleSide;
-    using enum start_t;
 
 	if (occupied->CabActive == 0 && occupied->lowVoltage.Is24vAvailable())
 	{

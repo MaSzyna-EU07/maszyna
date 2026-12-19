@@ -1331,7 +1331,6 @@ bool physics::Vehicle::ChangeOffsetH(double DeltaOffset)
 // *************************************************************************************************
 std::string physics::Vehicle::EngineDescription(int what) const
 {
-	using enum VehicleDamage;
 	std::string outstr{"OK"};
 	if (what == 0)
 	{
