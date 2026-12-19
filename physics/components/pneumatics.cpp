@@ -1217,7 +1217,7 @@ int hose_substeps(physics::Vehicle const &Vehicle, train_pipe const &trainPipe, 
 std::vector<std::size_t> hose_trains(std::vector<physics::Vehicle *> const &Vehicles, train_pipe const &trainPipe)
 {
 	auto constexpr none{std::numeric_limits<std::size_t>::max()};
-	std::vector<std::size_t> trains(Vehicles.size(), none);
+	std::vector trains(Vehicles.size(), none);
 	// the vehicles by their address, for finding the neighbours in the list
 	std::vector<std::pair<physics::Vehicle const *, std::size_t>> byaddress;
 	byaddress.reserve(Vehicles.size());

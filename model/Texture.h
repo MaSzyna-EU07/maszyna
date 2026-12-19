@@ -308,7 +308,7 @@ public:
     // gives back the data read for textures which nothing drew within the specified time since it was asked for, or read ahead of
     // the camera which went farther than the specified distance from there since
     std::size_t
-        drop_read_ahead( std::chrono::steady_clock::duration const Age, glm::dvec3 const &Camera, double const Distance );
+        drop_read_ahead( std::chrono::steady_clock::duration const Age, glm::dvec3 const &Camera, double const Distance ) const;
 
 protected:
     // objects of textures were released, the renderer can't trust what it knew of their names
@@ -362,7 +362,7 @@ public:
 
     // activates specified texture unit
     void
-        unit( GLint const Textureunit );
+        unit( GLint const Textureunit ) const;
     // binds specified texture to specified texture unit
     void
         bind( std::size_t const Unit, texture_handle const Texture );

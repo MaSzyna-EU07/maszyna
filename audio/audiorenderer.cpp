@@ -299,11 +299,11 @@ openal_source::sync_with( sound_properties const &State ) {
      || audio::event_volume_change ) {
         // gain value has changed
         ::alSourcef( id, AL_GAIN, gain );
-        auto const range { (
+        auto const audibleRange { (
             sound_range >= 0 ?
                 sound_range :
                 5 ) }; // range of -1 means sound of unlimited range, positioned at the listener
-        ::alSourcef( id, AL_REFERENCE_DISTANCE, range * ( 1.f / 16.f ) * State.soundproofing );
+        ::alSourcef( id, AL_REFERENCE_DISTANCE, audibleRange * ( 1.f / 16.f ) * State.soundproofing );
         ::alSourcef( id, AL_ROLLOFF_FACTOR, State.rolloff );
         renderer.soundproofing_filter( id, State.soundproofing_hf );
     }
@@ -343,11 +343,11 @@ openal_source::range( float const Range ) {
 
     if( id == audio::null_resource ) { return; } // no implementation-side source to match, no point
 
-    auto const range { (
+    auto const hearingRange { (
         Range >= 0 ?
             Range :
             5 ) }; // range of -1 means sound of unlimited range, positioned at the listener
-    ::alSourcef( id, AL_REFERENCE_DISTANCE, range * ( 1.f / 16.f ) );
+    ::alSourcef( id, AL_REFERENCE_DISTANCE, hearingRange * ( 1.f / 16.f ) );
     ::alSourcef( id, AL_ROLLOFF_FACTOR, EU07_SOUND_ROLLOFF );
 }
 

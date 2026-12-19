@@ -59,7 +59,7 @@ std::optional<std::vector<switch_end_move>> switch_end_moves(TTrack const &Track
 			Status = STR_C("The switch would run into another switch or past the end of the straight");
 			return std::nullopt;
 		}
-		ends.push_back({from, to, index == segment_data::point::start ? axis->along(from) - target : target - axis->along(from)});
+		ends.emplace_back(switch_end_move{from, to, index == segment_data::point::start ? axis->along(from) - target : target - axis->along(from)});
 	}
 	std::ranges::stable_sort(ends, [](switch_end_move const &A, switch_end_move const &B) { return A.shift > B.shift; });
 	return ends;
@@ -632,7 +632,7 @@ bool editor_mode::move_double_paths(double_switch const &Set, std::vector<segmen
 			Status = STR_C("The switch would run into another switch or past the end of the straight");
 			return false;
 		}
-		ends.push_back({&Track, {From, To, Atstart ? axis->along(From) - target : target - axis->along(From)}});
+		ends.emplace_back(outer_end{&Track, {From, To, Atstart ? axis->along(From) - target : target - axis->along(From)}});
 		return true;
 	};
 	if (false == outer(*Set.first, Set.first->m_paths.front().points[segment_data::point::start], Paths[0].points[segment_data::point::start], true) ||
@@ -757,8 +757,8 @@ bool editor_mode::slip_room(slip_set const &Slip, slip_slide &Slide, std::string
 				}
 	Slide.joints = joints;
 	// the straights of its first track before it and past it give and take the length, a metre of them kept at least
-	double room[2]{1e4, 1e4};
-	bool straight[2]{true, true};
+	std::array<double, 2> room{1e4, 1e4};
+	std::array<bool, 2> straight{true, true};
 	for (std::size_t end = 0; end < 2; ++end)
 		for (auto *track : Slide.movers)
 			for (auto const &[other, point] : editor_track::connected_points(*track, joints[end]))
@@ -1104,7 +1104,7 @@ void editor_mode::switch_slide_start(TTrack &Track)
 		for (std::size_t i = 0; i < joints.size(); ++i)
 			if (joints[i].own.path == 1)
 				if (auto branch{take_switch_branch(Track, joints[i], i)})
-					slide.branches.push_back({joints[i], 1, std::move(*branch)});
+					slide.branches.emplace_back(editor_mode::switch_tool::slide_state::branch_line{joints[i], 1, std::move(*branch)});
 		return;
 	}
 	auto const set{double_of(Track)};
@@ -1124,7 +1124,7 @@ void editor_mode::switch_slide_start(TTrack &Track)
 	slide.track = &first;
 	slide.pressed = {mouse.x, mouse.y};
 	slide.grip = axis->along(cursor_level(axis->origin.y));
-	std::vector<TTrack *> members{&first};
+	std::vector members{&first};
 	if (set.has_value())
 		members = {set->first, set->link, set->second};
 	for (auto *member : members)
@@ -1151,7 +1151,7 @@ void editor_mode::switch_slide_start(TTrack &Track)
 		for (auto &branch : switch_branches(*member, joints, skip))
 		{
 			auto const &joint{joints[branch.joint]};
-			slide.branches.push_back({joint, offset + static_cast<std::size_t>(joint.own.path), std::move(branch)});
+			slide.branches.emplace_back(editor_mode::switch_tool::slide_state::branch_line{joint, offset + static_cast<std::size_t>(joint.own.path), std::move(branch)});
 		}
 	}
 }

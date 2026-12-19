@@ -181,5 +181,5 @@ class sweep_table : public basic_table<sweep_node>
 
   public:
 	// generates geometry of the copies and puts it in the scene
-	void create_geometry(scene::scratch_data &Scratchpad);
+	void create_geometry(scene::scratch_data &Scratchpad) const;
 };

@@ -201,12 +201,12 @@ namespace
                     if (false == indices.empty())
                     {
                         for (std::size_t i = 0; i + 2 < indices.size(); i += 3)
-                            Out.push_back({to_world(verts[indices[i]]), to_world(verts[indices[i + 1]]), to_world(verts[indices[i + 2]])});
+                            Out.emplace_back(world_triangle{to_world(verts[indices[i]]), to_world(verts[indices[i + 1]]), to_world(verts[indices[i + 2]])});
                     }
                     else
                     {
                         for (std::size_t i = 0; i + 2 < verts.size(); i += 3)
-                            Out.push_back({to_world(verts[i]), to_world(verts[i + 1]), to_world(verts[i + 2])});
+                            Out.emplace_back(world_triangle{to_world(verts[i]), to_world(verts[i + 1]), to_world(verts[i + 2])});
                     }
                 }
             }
@@ -405,7 +405,7 @@ namespace
         auto const add = [&](glm::dvec3 const &a, glm::dvec3 const &b, glm::dvec3 const &c) {
             if (std::max({a.x, b.x, c.x}) < Min.x || std::min({a.x, b.x, c.x}) > Max.x || std::max({a.z, b.z, c.z}) < Min.y || std::min({a.z, b.z, c.z}) > Max.y)
                 return;
-            Out.push_back({a, b, c});
+            Out.emplace_back(world_triangle{a, b, c});
         };
 
         if (false == data.vertices.empty())
@@ -431,12 +431,12 @@ namespace
                 if (false == indices.empty())
                 {
                     for (std::size_t i = 0; i + 2 < indices.size(); i += 3)
-                        triangles.push_back({verts[indices[i]].position, verts[indices[i + 1]].position, verts[indices[i + 2]].position});
+                        triangles.emplace_back(ground_mesh::triangle{verts[indices[i]].position, verts[indices[i + 1]].position, verts[indices[i + 2]].position});
                 }
                 else
                 {
                     for (std::size_t i = 0; i + 2 < verts.size(); i += 3)
-                        triangles.push_back({verts[i].position, verts[i + 1].position, verts[i + 2].position});
+                        triangles.emplace_back(ground_mesh::triangle{verts[i].position, verts[i + 1].position, verts[i + 2].position});
                 }
                 ground_held -= record.mesh.size();
                 record.mesh.assign(std::move(triangles), data.origin);
@@ -505,7 +505,7 @@ namespace
                         std::vector<ground_mesh::triangle> triangles;
                         triangles.reserve(modeltriangles.size());
                         for (auto const &t : modeltriangles)
-                            triangles.push_back({glm::vec3(t[0] - origin), glm::vec3(t[1] - origin), glm::vec3(t[2] - origin)});
+                            triangles.emplace_back(ground_mesh::triangle{glm::vec3(t[0] - origin), glm::vec3(t[1] - origin), glm::vec3(t[2] - origin)});
                         ground_held -= record.mesh.size();
                         record.mesh.assign(std::move(triangles), origin);
                         ground_held += record.mesh.size();
@@ -2627,14 +2627,14 @@ void editor_mode::draw_terrain_overlay()
     bool const onground = false == ImGui::GetIO().WantCaptureMouse && terrain_cursor(brushcentre);
     if (terrain_brush() && onground)
     {
-        auto const cursor = brushcentre;
+        auto const circleCentre = brushcentre;
         std::vector<glm::dvec3> circle;
         for (int i = 0; i < 64; ++i)
         {
             auto const angle = i * 2.0 * std::numbers::pi / 64.0;
-            auto const x = cursor.x + std::cos(angle) * m_terrain_brush_radius;
-            auto const z = cursor.z + std::sin(angle) * m_terrain_brush_radius;
-            circle.emplace_back(x, ground(x, z, cursor.y) + 0.1, z);
+            auto const x = circleCentre.x + std::cos(angle) * m_terrain_brush_radius;
+            auto const z = circleCentre.z + std::sin(angle) * m_terrain_brush_radius;
+            circle.emplace_back(x, ground(x, z, circleCentre.y) + 0.1, z);
         }
         auto const color = m_terrain_tool == terrain_tool::paint     ? IM_COL32(120, 230, 120, 220)
                            : m_terrain_tool == terrain_tool::grass   ? IM_COL32(170, 255, 90, 220)
@@ -2660,11 +2660,11 @@ void editor_mode::draw_terrain_overlay()
                     drawlist->AddLine(from, to, IM_COL32(255, 230, 90, 120), 1.0f);
             }
             ImVec2 label;
-            if (projection.project(glm::dvec3{cursor.x, target, cursor.z}, label))
+            if (projection.project(glm::dvec3{circleCentre.x, target, circleCentre.z}, label))
             {
-                double ground{cursor.y};
-                m_streamer.height_at(cursor.x, cursor.z, ground);
-                auto const text = format("%.2f m (%+.2f)", target, target - ground);
+                double groundHeight{circleCentre.y};
+                m_streamer.height_at(circleCentre.x, circleCentre.z, groundHeight);
+                auto const text = format("%.2f m (%+.2f)", target, target - groundHeight);
                 drawlist->AddText(ImVec2(label.x + 12.0f, label.y - 8.0f), levelcolor, text.c_str());
             }
         }
@@ -3320,7 +3320,7 @@ bool editor_mode::add_chunk_from_ground(heightmap::chunk_key const &Key, float c
         fill_from_nearest(heights, found, side);
     else
         std::ranges::fill(heights, m_terrain_baseheight);
-    auto const added = m_streamer.add_chunk(Key.first, Key.second, Spacing, [&](double const X, double const Z) {
+    auto const added = m_streamer.add_chunk(Key.first, Key.second, Spacing, [&low, &step, &cells, &heights, &side](double const X, double const Z) {
         auto const ix = static_cast<std::size_t>(std::clamp<long>(std::lround((X - low.x) / step), 0, cells));
         auto const iz = static_cast<std::size_t>(std::clamp<long>(std::lround((Z - low.y) / step), 0, cells));
         return static_cast<float>(heights[iz * side + ix]);
@@ -3492,7 +3492,7 @@ void editor_mode::load_ground_files()
     conversion.materials.clear();
     conversion.names.clear();
     conversion.chosen.clear();
-    std::map<std::string, std::uint16_t> lookup;
+    std::map<std::string, std::uint16_t, std::less<>> lookup;
     auto const &references{scene::terrain_file::references()};
     for (std::size_t index = 0; index < references.size(); ++index)
     {
@@ -3502,7 +3502,7 @@ void editor_mode::load_ground_files()
         source.first = conversion.triangles.size();
         source.good = scene::terrain_file::read_triangles(
             references[index],
-            [&](std::string const &Material, std::array<glm::dvec3, 3> const &Triangle) {
+            [&lookup, &conversion](std::string const &Material, std::array<glm::dvec3, 3> const &Triangle) {
                 auto found{lookup.find(Material)};
                 if (found == lookup.end())
                 {
@@ -4524,7 +4524,7 @@ void editor_mode::capture_terrain()
     for (int cz = first.second; cz <= last.second; ++cz)
         for (int cx = first.first; cx <= last.first; ++cx)
             add_chunk_from_ground({cx, cz}, m_terrain_spacing);
-    m_streamer.reshape(lo, hi, [&](double X, double Z, float &Height) {
+    m_streamer.reshape(lo, hi, [&surface](double X, double Z, float &Height) {
         double y;
         if (false == surface.height_at(X, Z, std::numeric_limits<double>::max(), y))
             return false;

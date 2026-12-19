@@ -93,7 +93,7 @@ void write_part(std::ostream &Out, part const &Part, std::string const &Parent, 
 
 } // namespace
 
-part &model::add(std::string const &Name, std::string const &Material, glm::ivec3 const &Colour, bool const Smooth)
+part &model::add(std::string_view const Name, std::string_view const Material, glm::ivec3 const &Colour, bool const Smooth)
 {
 	if (auto const found{std::ranges::find(m_parts, Name, &part::name)}; found != m_parts.end())
 		return *found;

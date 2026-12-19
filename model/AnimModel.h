@@ -85,7 +85,7 @@ class TAnimContainer : public std::enable_shared_from_this<TAnimContainer>
 	TAnimContainer();
     bool Init(TSubModel *pNewSubModel);
     inline
-    std::string NameGet() {
+    std::string NameGet() const {
         return pSubModel ? pSubModel->pName : ""; };
     void SetRotateAnim( glm::vec3 vNewRotateAngles, double fNewRotateSpeed);
     void SetTranslateAnim( glm::dvec3 vNewTranslate, double fNewSpeed);
@@ -93,12 +93,12 @@ class TAnimContainer : public std::enable_shared_from_this<TAnimContainer>
     void Finish();
     void PrepareModel();
     void UpdateModel();
-    bool InMovement(); // czy w trakcie animacji?
+    bool InMovement() const; // czy w trakcie animacji?
     inline
-    double AngleGet() {
+    double AngleGet() const {
         return vRotateAngles.z; }; // jednak ostatnia, T3D ma inny układ
     inline
-    glm::dvec3 TransGet() {
+    glm::dvec3 TransGet() const {
         return glm::dvec3(-vTranslation.x, vTranslation.z, vTranslation.y); }; // zmiana, bo T3D ma inny układ
     inline
     void WillBeAnimated() {
@@ -160,9 +160,9 @@ public:
 	bool LightsUpClose() const { return m_lightsupclose; }
     void SkinSet( int const Index, material_handle const Material );
 	std::optional<std::tuple<float, float, std::optional<glm::vec3> > > LightGet( int const n );
-    int TerrainCount();
+    int TerrainCount() const;
     TSubModel * TerrainSquare(int n);
-    int Flags();
+    int Flags() const;
 	void on_season_update();
     inline
     material_data const *

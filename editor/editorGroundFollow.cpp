@@ -197,7 +197,7 @@ void lay_on(std::vector<segment_data> &Pieces, std::vector<double> const &Length
 		// the ends of the track go on in the height and the grade of the tracks they join, whatever the line found
 		auto result{cut(Pieces, Lengths, knots, spans)};
 		for (std::size_t i = 0; i < result.size(); ++i)
-			lift(result[i], spans[i], [&](double const Chainage, double &Grade) {
+			lift(result[i], spans[i], [&Ends, Total, &Graded, Scale](double const Chainage, double &Grade) {
 				if (Chainage < 1e-6 && false == std::isnan(Ends.grade0))
 				{
 					Grade = Ends.grade0;
@@ -218,7 +218,7 @@ void lay_on(std::vector<segment_data> &Pieces, std::vector<double> const &Length
 	line.refresh();
 	auto result{cut(Pieces, Lengths, line.knots, spans)};
 	for (std::size_t i = 0; i < result.size(); ++i)
-		lift(result[i], spans[i], [&](double const Chainage, double &Grade) { return line.at(Chainage, Grade); });
+		lift(result[i], spans[i], [&line](double const Chainage, double &Grade) { return line.at(Chainage, Grade); });
 	Pieces = std::move(result);
 }
 
@@ -450,7 +450,7 @@ void follow_points(std::vector<segment_data> &Pieces, std::vector<glm::dvec3> co
 	for (std::size_t i = 0; i < result.size(); ++i)
 	{
 		auto const middle{(spans[i].first + spans[i].second) * 0.5};
-		lift(result[i], spans[i], [&](double const Chainage, double &Grade) { return at(Chainage, middle, Grade); });
+		lift(result[i], spans[i], [&at, middle](double const Chainage, double &Grade) { return at(Chainage, middle, Grade); });
 	}
 	Pieces = std::move(result);
 }

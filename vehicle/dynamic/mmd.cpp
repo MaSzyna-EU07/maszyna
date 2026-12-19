@@ -119,8 +119,8 @@ namespace {
 std::vector<std::int16_t> arc_crackle( unsigned int const Rate ) {
 
     std::mt19937 random { 0x5ea7u }; // NOSONAR(cpp:S2245) the noise of a sound made the same every time, not security
-    std::uniform_real_distribution<double> signed_unit { -1.0, 1.0 };
-    std::uniform_real_distribution<double> unit { 0.0, 1.0 };
+    std::uniform_real_distribution signed_unit { -1.0, 1.0 };
+    std::uniform_real_distribution unit { 0.0, 1.0 };
     auto const count { static_cast<std::size_t>( 0.35 * Rate ) };
     std::vector<std::int16_t> samples( count );
     auto const crackdecay { std::exp( -1.0 / ( 0.0015 * Rate ) ) };
@@ -1694,7 +1694,7 @@ void TDynamicObject::loadSoundsAnnouncementKeyword( cParser &parser, std::string
 					// announcement sounds
                     // content provided as "key: value" pairs together enclosed in "{}"
                     // value can be optionally set of values enclosed in "[]" in which case one value will be picked randomly
-                    std::unordered_map<std::string, announcement_t> const announcements = {
+                    std::unordered_map<std::string, announcement_t, transparent_string_hash, std::equal_to<>> const announcements = {
                         { "near_stop:", announcement_t::approaching },
                         { "stop:", announcement_t::current },
                         { "next_stop:", announcement_t::next },
@@ -2381,7 +2381,7 @@ void TDynamicObject::positionMMediaSoundEmitters() {
     m_powertrainsounds.position( enginelocation );
     // other engine compartment sounds
     auto const nullvector { glm::vec3() };
-    std::vector<sound_source *> enginesounds = {
+    std::vector enginesounds = {
         &sConverter, &sBRVent, &sCompressor, &sCompressorIdle, &sSmallCompressor, &sHeater, &m_batterysound
     };
     for( auto sound : enginesounds ) {

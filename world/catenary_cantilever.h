@@ -204,7 +204,7 @@ struct earthing_arm {
     std::string longer;                 // wpis wysięgnika dłuższego (6130 -> 6131), wybierany ustawieniem "long" uchwytu
     std::string body;                   // osobny model wysięgnika stawiany na mocowaniu; pusty - wysięgnik jest w modelu mocowania
     std::string back;                   // tył mocowania (płaskownik z nakrętkami)
-    double wire[ 3 ] { 0.0, 0.0, 0.0 }; // punkt liny względem zera mocowania
+    std::array<double, 3> wire { 0.0, 0.0, 0.0 }; // punkt liny względem zera mocowania
     double plate { 0.0 };               // połowa wysokości płyty mocowania (zero mocowania najwyżej tyle pod wierzchem słupa)
     double turn { 0.0 };                // obrót modelu wokół pionu, stopnie (odgromnik: gdy model ułożony inaczej niż mocowania); punkty obracane z nim
     double back_turn { 0.0 };           // obrót samego tyłu wokół pionu, stopnie (7310-00 na 1701: 180, użytkownik 2026-11-21)
@@ -212,8 +212,8 @@ struct earthing_arm {
     double wire_end[ 3 ] { 0.0, 0.0, 0.0 };
     bool has_wire_end { false };
     // odgromnik: przyłącze do uszynienia (wire_1) i kierunek wyjścia linki (wire_1_end)
-    double earth[ 3 ] { 0.0, 0.0, 0.0 };
-    double earth_end[ 3 ] { 0.0, 0.0, 0.0 };
+    std::array<double, 3> earth { 0.0, 0.0, 0.0 };
+    std::array<double, 3> earth_end { 0.0, 0.0, 0.0 };
     bool has_earth { false };
     std::string skin;                   // nazwa pliku tekstury części wysięgnika (mapa -1): wstawiana w miejsce nazwy pliku tekstury
                                         // osprzętu, dopisek zużycia zostaje (siec_trakcyjna/siec_used -> siec_trakcyjna/uszynienia_used)
@@ -263,12 +263,12 @@ struct earthing_line {
     // uchwyt na dźwigarze bramki (13-0807): część, zero na górze dźwigara = zero zwisu + top, punkt liny względem zera części
     std::string gantry_part;
     double gantry_top { 0.90 };
-    double gantry_wire[ 3 ] { 0.0, 0.0, 0.0 };
+    std::array<double, 3> gantry_wire { 0.0, 0.0, 0.0 };
     // wysięgnik na dźwigarze bramki (6132, Jan 2026-11-16; "gantry_arm <model> drop <m> wire <x> <y> <z>"): zero modelu "drop" m pod
     // zerem uchwytu 6840 (górą dźwigara), ułożony jak 6840; punkt liny względem zera modelu. Położenie NA OKO - do poprawki
     std::string gantry_arm;
     double gantry_arm_drop { 0.0 };
-    double gantry_arm_wire[ 3 ] { 0.0, 0.0, 0.0 };
+    std::array<double, 3> gantry_arm_wire { 0.0, 0.0, 0.0 };
     // przyłącze 13-0885 (linka od liny do konstrukcji): średnica, zacisk na linie "along" od uchwytu w stronę przęsła, łuk "rise" nad
     // zaciskiem, końcówka na wierzchu słupa ("drop" pod liną - gdy słup nie ma podanego wierzchu)
     // zamocowanie przegubu 4430 kotwienia końca sekcji na słupie: uchwyty z urządzenia kotwienia stałego sieci (traction_tensioners.txt,

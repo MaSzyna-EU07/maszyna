@@ -338,9 +338,9 @@ editor_mode::selftest_result editor_mode::selftest_switch(std::string const &com
 				WriteLog("SELFTEST connection drag plan: " + (valid ? connection_readout(plan) : "invalid, " + plan.error));
 				for (auto const &entry : plan.switches)
 				{
-					auto const &start{entry.paths[0].points[segment_data::point::start]};
+					auto const &startPoint{entry.paths[0].points[segment_data::point::start]};
 					auto const &end{entry.paths[0].points[segment_data::point::end]};
-					WriteLog(format("SELFTEST connection switch on %d at %.3f, forward %d side %d: %.3f %.3f -> %.3f %.3f", entry.line, entry.along, entry.forward, entry.side, start.x, start.z, end.x, end.z));
+					WriteLog(format("SELFTEST connection switch on %d at %.3f, forward %d side %d: %.3f %.3f -> %.3f %.3f", entry.line, entry.along, entry.forward, entry.side, startPoint.x, startPoint.z, end.x, end.z));
 				}
 				for (auto const &line : request.to)
 					WriteLog(format("SELFTEST connection to the line from %.3f %.3f, %.1f m", line.start.x, line.start.z, line.length));
@@ -368,16 +368,16 @@ editor_mode::selftest_result editor_mode::selftest_switch(std::string const &com
 		WriteLog("SELFTEST connection " + kindword + ": " + (valid ? connection_readout(plan) : "invalid, " + plan.error));
 		for (auto const &entry : plan.switches)
 		{
-			auto const &start{entry.paths[0].points[segment_data::point::start]};
+			auto const &pathStart{entry.paths[0].points[segment_data::point::start]};
 			auto const &end{entry.paths[1].points[segment_data::point::end]};
-			WriteLog(format("SELFTEST connection switch on %d at %.3f, forward %d side %d%s: %.3f %.3f %.3f -> branch end %.3f %.3f %.3f", entry.line, entry.along, entry.forward, entry.side, entry.second ? " (second)" : "", start.x, start.y, start.z, end.x, end.y,
+			WriteLog(format("SELFTEST connection switch on %d at %.3f, forward %d side %d%s: %.3f %.3f %.3f -> branch end %.3f %.3f %.3f", entry.line, entry.along, entry.forward, entry.side, entry.second ? " (second)" : "", pathStart.x, pathStart.y, pathStart.z, end.x, end.y,
 			                end.z));
 		}
 		for (auto const &insert : plan.inserts)
 		{
-			auto const &start{insert.points[segment_data::point::start]};
+			auto const &insertStart{insert.points[segment_data::point::start]};
 			auto const &end{insert.points[segment_data::point::end]};
-			WriteLog(format("SELFTEST connection insert %.3f %.3f %.3f -> %.3f %.3f %.3f, %.3f m, R %.1f", start.x, start.y, start.z, end.x, end.y, end.z, geometry::bezier{insert}.plan_length(), std::abs(insert.radius)));
+			WriteLog(format("SELFTEST connection insert %.3f %.3f %.3f -> %.3f %.3f %.3f, %.3f m, R %.1f", insertStart.x, insertStart.y, insertStart.z, end.x, end.y, end.z, geometry::bezier{insert}.plan_length(), std::abs(insert.radius)));
 		}
 		if (command == "connectionplan" || false == valid)
 		{

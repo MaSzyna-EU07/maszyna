@@ -363,15 +363,15 @@ TEST_CASE("wipers: the handle doesn't move an electric wiper, nor a pneumatic on
 	run(electric, cab1, 1.0);
 	CHECK(electric.Position(0) == 0.0);
 
-	auto pneumatic{wipersOf(physics::WiperDrive::pneumatic)};
+	auto pneumaticWipers{wipersOf(physics::WiperDrive::pneumatic)};
 	auto reference{wipersOf(physics::WiperDrive::pneumatic)};
-	pneumatic.StepSelector(1);
+	pneumaticWipers.StepSelector(1);
 	reference.StepSelector(1);
-	pneumatic.HoldHandle(0, true);
+	pneumaticWipers.HoldHandle(0, true);
 	for (auto step{0}; step < 200; ++step) {
-		pneumatic.Update(cab1, 0.02);
+		pneumaticWipers.Update(cab1, 0.02);
 		reference.Update(cab1, 0.02);
-		REQUIRE(pneumatic.Position(0) == reference.Position(0));
+		REQUIRE(pneumaticWipers.Position(0) == reference.Position(0));
 	}
 }
 

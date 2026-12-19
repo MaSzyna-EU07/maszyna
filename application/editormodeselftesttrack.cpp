@@ -730,7 +730,7 @@ editor_mode::selftest_result editor_mode::selftest_track(std::string const &comm
 		infra_recognize();
 		std::map<std::string, int> kinds;
 		std::map<std::string, int> groups;
-		std::map<std::string, std::pair<int, std::string>> unknown;
+		std::map<std::string, std::pair<int, std::string>, std::less<>> unknown;
 		for (auto const &candidate : m_infra.candidates)
 		{
 			auto const &binding{candidate.binding};
@@ -778,7 +778,7 @@ editor_mode::selftest_result editor_mode::selftest_track(std::string const &comm
 				std::vector<double> heights;
 				std::vector<double> turns;
 			};
-			std::map<std::string, use> uses;
+			std::map<std::string, use, std::less<>> uses;
 			for (auto const &candidate : m_infra.candidates)
 			{
 				auto const &binding{candidate.binding};
@@ -954,7 +954,7 @@ editor_mode::selftest_result editor_mode::selftest_track(std::string const &comm
 		else
 		{
 			std::vector<std::pair<TTrack *, editor_track::state>> states{{chosen, editor_track::capture(*chosen)}};
-			std::vector<TTrack *> moved{chosen};
+			std::vector moved{chosen};
 			auto const &path{chosen->m_paths.front()};
 			for (auto const &end : {path.points[segment_data::point::start], path.points[segment_data::point::end]})
 				for (auto *neighbour : {chosen->trPrev, chosen->trNext})

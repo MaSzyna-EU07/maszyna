@@ -100,7 +100,7 @@ bool physics::Vehicle::Attach(int ConnectNo, int ConnectToNr, physics::Vehicle *
 	{
 		// set sound event flag
 		int soundflag{sound::none};
-		std::vector<std::pair<Coupling, sound>> const soundmappings = {{Coupling::coupler, sound::attachcoupler},   {Coupling::brakeHose, sound::attachbrakehose},
+		std::vector<std::pair<Coupling, int>> const soundmappings = {{Coupling::coupler, sound::attachcoupler},   {Coupling::brakeHose, sound::attachbrakehose},
 		                                                               {Coupling::mainHose, sound::attachmainhose}, {Coupling::control, sound::attachcontrol},
 		                                                               {Coupling::gangway, sound::attachgangway},   {Coupling::heating, sound::attachheating}};
 		for (auto const &[mappingcoupling, mappingsound] : soundmappings)
@@ -167,7 +167,7 @@ bool physics::Vehicle::Dettach(int ConnectNo)
 	if (false == couplingchange.Empty())
 	{
 		int soundflag{sound::detach}; // HACK: use detach flag to indicate removal of listed coupling
-		std::vector<std::pair<Coupling, sound>> const soundmappings = {{coupler, sound::attachcoupler},   {brakeHose, sound::attachbrakehose},
+		std::vector<std::pair<Coupling, int>> const soundmappings = {{coupler, sound::attachcoupler},   {brakeHose, sound::attachbrakehose},
 		                                                               {mainHose, sound::attachmainhose}, {control, sound::attachcontrol},
 		                                                               {gangway, sound::attachgangway},   {heating, sound::attachheating}};
 		for (auto const &[mappingcoupling, mappingsound] : soundmappings)

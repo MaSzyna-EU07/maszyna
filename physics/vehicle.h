@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include <numbers>
 #include <optional>
 #include <unordered_map>
+#include "utilities/transparenthash.h"
 #include "physics/brakes.h"
 #include "physics/couplerphysics.h"
 #include "physics/weatherphysics.h"
@@ -745,7 +746,7 @@ class Vehicle
 	/*-sekcja parametrow dla lokomotywy elektrycznej*/
 	TSchemeTable RList; /*lista rezystorow rozruchowych i polaczen silnikow, dla dizla: napelnienia*/
 	int RlistSize = 0;
-	TMotorParameters MotorParam[MotorParametersArraySize + 1];
+	std::array<TMotorParameters, MotorParametersArraySize + 1> MotorParam;
 	/*rozne parametry silnika przy bocznikowaniach*/
 	/*dla lokomotywy spalinowej z przekladnia mechaniczna: przelozenia biegow*/
 	// bounds-safe read access to MotorParam
@@ -2037,7 +2038,7 @@ class Vehicle
 	// height of the centre of gravity of the empty vehicle above the rail [m] (CoGH in the Dimensions of the .fiz),
 	// negative when the definition gives none: derailment::default_centre_of_gravity() then
 	double CentreOfGravity = -1.0;
-	int UniversalResetButtonFlag[3] = {0, 0, 0}; // customizable reset buttons assignments
+	std::array<int, 3> UniversalResetButtonFlag = {0, 0, 0}; // customizable reset buttons assignments
 	int LightsDefPos = 1;
 	int ScndInMain{0}; /*zaleznosc bocznika od nastawnika*/
 	int UniCtrlListSize = 0; /*wielkosc listy pozycji uniwersalnego nastawnika*/
@@ -2073,7 +2074,7 @@ class Vehicle
 	TShuntSchemeTable SST;
 	double PowerCorRatio = 1.0; // Wspolczynnik korekcyjny
 	double Ftmax = 0.0;
-	double SpeedCtrlButtons[10]{30, 40, 50, 60, 70, 80, 90, 100, 110, 120}; /*przyciski prędkości*/
+	std::array<double, 10> SpeedCtrlButtons{30, 40, 50, 60, 70, 80, 90, 100, 110, 120}; /*przyciski prędkości*/
 	double SpeedCtrlDelay = 2; /*opoznienie dzialania tempomatu z wybieralna predkoscia*/
 	glm::vec3 Front{};
 	double nrot_eps = 0.0; // przyspieszenie kątowe kół (bez kierunku)
@@ -2172,7 +2173,7 @@ class Vehicle
 	// the shaft power of the engine's own needs at the revolutions [W]
 	double selectiveAuxiliaryPower(double Rpm) const;
 	// the relays of ShuntResistanceOn checked once the definition is read; told in the log, a stage that can't work is left out
-	void completeSelectiveDefinition();
+	void completeSelectiveDefinition() const;
 	ShuntResistanceRelay shuntResistanceRelay; // the relays of ShuntResistanceOn
 	DieselCooling dieselCooling; // the cooling of CoolingModel=HeatBalance
 	EngineGuardConfig engineGuard;
@@ -2244,7 +2245,7 @@ class Vehicle
 	// the parts of LoadFIZ_Parse(), for a line of the definition
 	bool LoadFIZ_TableEnd(std::string const &inputline) const;
 	bool LoadFIZ_Section(std::string const &inputline, std::map<std::string, std::string, std::less<>> &fizlines);
-	bool loadFizCircuitSection(std::string const &inputline);
+	bool loadFizCircuitSection(std::string const &inputline) const;
 	void loadFizCircuit(std::map<std::string, std::string, std::less<>> &fizlines);
 	void readFizCircuitSection(std::string const &inputline, std::map<std::string, std::string, std::less<>> &fizlines);
 	bool LoadFIZ_TableSection(std::string const &inputline, std::map<std::string, std::string, std::less<>> &fizlines);
@@ -2341,7 +2342,7 @@ class Vehicle
 namespace simulation
 {
 
-using weights_table = std::unordered_map<std::string, float>;
+using weights_table = std::unordered_map<std::string, float, transparent_string_hash, std::equal_to<>>;
 
 extern weights_table Weights;
 

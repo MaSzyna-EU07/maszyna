@@ -988,15 +988,16 @@ void TDynamicObject::renderDerailmentSounds() {
 }
 
 void TDynamicObject::play_mirror_sounds( VehicleSide const Side, mirror_moves::event const Event ) {
+    using enum mirror_moves::event;
 
-    if( Event == mirror_moves::event::none ) { return; }
+    if( Event == none ) { return; }
     // as UpdateMirror(), only the mirrors of the occupied cab move
     if( physics->CabOccupied() == 0 ) { return; }
     auto const cabend { physics->CabOccupied() > 0 ? VehicleEnd::front : VehicleEnd::rear };
     for( auto &mirror : m_mirrorsounds ) {
         if( mirror.placement != Side || mirror.end != cabend ) { continue; }
-        auto &sound { Event == mirror_moves::event::unfolding ? mirror.unfold : mirror.fold };
-        auto &other { Event == mirror_moves::event::unfolding ? mirror.fold : mirror.unfold };
+        auto &sound { Event == unfolding ? mirror.unfold : mirror.fold };
+        auto &other { Event == unfolding ? mirror.fold : mirror.unfold };
         other.stop();
         sound.play( sound_flags::exclusive );
     }
@@ -1006,7 +1007,7 @@ void
 TDynamicObject::powertrain_sounds::position( glm::vec3 const Location ) {
 
     auto const nullvector { glm::vec3() };
-    std::vector<sound_source *> enginesounds = {
+    std::vector enginesounds = {
         &inverter,
         &motor_relay, &dsbWejscie_na_bezoporow, &motor_parallel, &motor_shuntfield, &rsWentylator,
         &engine, &engine_ignition, &engine_shutdown, &engine_revving, &engine_turbo, &oil_pump, &fuel_pump, &water_pump, &water_heater, &radiator_fan, &radiator_fan_aux,
