@@ -181,7 +181,8 @@ void physics::br285::MainCircuit::ReadSection(std::string const &line)
 // TraxxBrakeResistor: Branches alike, each of R20 [ohm] at 20 deg C rising by Alpha [1/K], of Power [kW], which it may
 // take up to Tderate and less and less to nothing at Tmax [deg C], of Capacity [kJ/K], giving the air UA, UALow, UAStill
 // [kW/K] with its fan fast, slow and standing; the fan fast over FanHighPower [kW] or FanHighTemp [deg C], slow over
-// FanLowPower or FanLowTemp, stopping under FanStopTemp, and taking FanHighDraw, FanLowDraw [kW] from the DC link
+// FanLowPower or FanLowTemp, stopping under FanStopTemp; the one fan of all the branches takes FanHighDraw, FanLowDraw
+// [kW] from the DC link
 void physics::br285::MainCircuit::readResistor(std::string const &line)
 {
 	resistorRead = true;
@@ -273,6 +274,8 @@ void physics::br285::MainCircuit::Complete(Definition const &vehicle)
 	}
 	// the motors can't brake into nothing
 	need(resistorRead || controller.config.brakeForce <= 0.0, "TraxxBrakeResistor: for the dynamic brake of DynBrakeForce");
+	// nor with their whole force down to rest, where the force would turn round with each step
+	need(controller.config.brakeFullSpeed > 0.0 || controller.config.brakeForce <= 0.0, "DynBrakeFullSpeed of TraxxDrive: for the dynamic brake of DynBrakeForce");
 	need(vehicle.dieselElectric, "EngineType=DieselElectric");
 	need(vehicle.governor, "DieselTorqueModel=Yes");
 	need(motorCount > 0 && momentArm > 0.0 && gearEfficiency > 0.0, "powered wheelsets with Wheels: D and Engine: Trans, TransEff");
@@ -320,14 +323,16 @@ void physics::br285::MainCircuit::Update(Inputs const &in)
 	    // what the resistors take and the auxiliaries besides; without resistors the power given back isn't counted
 	    .generatedLimit = resistors ? (resistor.Capacity(brakingVoltage) + chain.auxiliaryPower) / chain.tractionEfficiency : -1.0,
 	});
+	// without resistors the power given back isn't counted
+	auto const countedPower{resistors ? controller.WheelPower() : std::max(0.0, controller.WheelPower())};
 	link.Update({
 	    .revolutionsShare = running ? 60.0 * in.engineRevolutions / rated : 0.0,
-	    .tractionPower = resistors ? chain.LinkFromWheel(controller.WheelPower()) : std::max(0.0, chain.LinkFromWheel(controller.WheelPower())),
+	    .tractionPower = chain.LinkFromWheel(countedPower),
 	    .auxiliaryPower = chain.auxiliaryPower,
 	});
 	resistor.Update({.power = link.ResistorPower(), .ambient = in.ambient, .dt = in.dt});
 	// the generator with the auxiliaries of the DC link, and the fan of the cooling
-	shaftPower = running ? chain.ShaftFromWheel(resistors ? controller.WheelPower() : std::max(0.0, controller.WheelPower())) : 0.0;
+	shaftPower = running ? chain.ShaftFromWheel(countedPower) : 0.0;
 }
 
 double physics::br285::MainCircuit::TargetRevolutions() const

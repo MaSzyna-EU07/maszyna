@@ -506,12 +506,12 @@ TEST_CASE("br285: the force at the rims is that of the envelope whichever way th
 			constexpr double efficiency{0.985 * 0.940057 * 0.98};
 			auto const auxiliaries{30.0 + resistor.FanDraw() / 1000.0};
 			auto const taken{(1600.0 + auxiliaries) / efficiency * 3.6 / -speed};
-			// forwards, the force from rest and no more, and no more than the resistor takes the power of: 219.8 kN at
+			// forwards, the force from rest and no more, and no more than the resistor takes the power of: 217.7 kN at
 			// 30 km/h
 			CHECK(loco->Ft() / 1000.0 <= fromRest * 1.0001);
 			CHECK(loco->Ft() / 1000.0 == doctest::Approx(std::min(fromRest, taken)).epsilon(0.001));
 			if (speed == -30.0) {
-				CHECK(loco->Ft() / 1000.0 == doctest::Approx(219.8).epsilon(0.005));
+				CHECK(loco->Ft() / 1000.0 == doctest::Approx(217.7).epsilon(0.005));
 			}
 			// the moment of a motor is the smaller by the losses the wheelset adds on the way back
 			CHECK(4.0 * circuit.MotorMoment(0) * (115.0 / 22.0) / 0.98 / 0.605 == doctest::Approx(loco->Ft()).epsilon(0.0001));
@@ -596,6 +596,8 @@ TEST_CASE("br285: the circuit refuses an incomplete definition") {
 	    {" Branches=2", " Branches=0", "needs Branches of TraxxBrakeResistor:,", "", 600.0},
 	    {" Power=800 Tmax=300", " Power=-800 Tmax=20", "needs Power, Tmax of TraxxBrakeResistor:,", "Power=-800 ignored", 600.0},
 	    {" Capacity=81.75 UA=3.077", "", "needs Capacity, UA of TraxxBrakeResistor:,", "", 600.0},
+	    // nor with their whole force down to rest
+	    {" DynBrakeFullSpeed=10", "", "needs DynBrakeFullSpeed of TraxxDrive: for the dynamic brake of DynBrakeForce,", "", 600.0},
 	    // a load line which doesn't rise is none, but its first row still gives the idling revolutions
 	    {"0.40 1200\n", "0.40 900\n", "needs TraxxLoadLine: of two rows or more", "", 600.0},
 	    // without a row of the load line the engine has no idling revolutions: it isn't run

@@ -101,7 +101,12 @@ double physics::br285::TractionController::targetForce(Inputs const &in) const
 {
 	if (brakeDemand > 0.0)
 	{
-		// against the motion, whichever way the reverser is set
+		// against the motion, whichever way the reverser is set; standing there is no motion to brake, whatever the
+		// envelope of the file gives at rest
+		if (in.speed == 0.0)
+		{
+			return 0.0;
+		}
 		return in.speed > 0.0 ? -brakeDemand : brakeDemand;
 	}
 	auto const speed{std::max(in.speed, 0.0)};
@@ -128,6 +133,13 @@ void physics::br285::TractionController::Update(Inputs const &in)
 	brakeDemand = in.effort < 0.0 ? -in.effort * BrakeEnvelope(in.speed) * std::clamp(in.resistorShare, 0.0, 1.0) : 0.0;
 	if (running)
 	{
+		if (force * in.speed > 0.0 && (brakeDemand > 0.0 || force < 0.0))
+		{
+			// the force left of the step before would drive: the brake is asked for with the wheels now turning the way
+			// of the force, or the force is against the reverser with the wheels turning against it too (the reverser
+			// or the motion turned round). converters which brake don't drive, so there is none at once
+			force = 0.0;
+		}
 		auto const step{config.forceRate * in.dt};
 		force += std::clamp(targetForce(in) - force, -step, step);
 	}

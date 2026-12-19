@@ -16,6 +16,7 @@
 #include "logcapture.h"
 #include "physics/components/br285/brakingresistor.h"
 #include "physics/components/br285/maincircuit.h"
+#include "physics/components/br285/tractioncontroller.h"
 #include "scratch.h"
 
 // the dynamic brake of the BR 285 (Bombardier TRAXX F140 DE) and its braking resistor: docs/br285_v1/br285.fiz read by
@@ -218,6 +219,40 @@ TEST_CASE("br285: the dynamic brake by the effort set, the way the wheels turn a
 		CHECK_FALSE(loco->brakes.electrodynamic.on);
 		CHECK(run.circuit().Resistor().Power() == 0.0);
 	}
+	SUBCASE("the reverser turned round while it brakes: the force never drives") {
+		// at the full brake the reverser may be moved (DirChangeMaxPos): through neutral to backwards in two steps, the
+		// force of the step before is then one in the direction of the motion, which converters that brake don't give
+		rolling run;
+		auto &loco{run.loco};
+		full_brake(run.driven);
+		test::HoldSpeed(run.driven, 60.0, 8.0);
+		REQUIRE(-loco->Ft() / 1000.0 == doctest::Approx(96.0).epsilon(0.02));
+		auto const &circuit{run.circuit()};
+		auto const idling{circuit.ShaftPower()};
+		auto greatestForce{0.0};
+		auto greatestShaft{0.0};
+		auto const watch{[&loco, &circuit, &greatestForce, &greatestShaft](double) {
+			greatestForce = std::max(greatestForce, loco->Ft());
+			greatestShaft = std::max(greatestShaft, circuit.ShaftPower());
+		}};
+		REQUIRE(loco->DirectionBackward());
+		REQUIRE(loco->DirActive == 0);
+		test::HoldSpeed(run.driven, 60.0, test::heldStep, watch);
+		CHECK(loco->Ft() == 0.0);
+		REQUIRE(loco->DirectionBackward());
+		REQUIRE(loco->DirActive < 0);
+		test::HoldSpeed(run.driven, 60.0, 3.0, watch);
+		INFO("the greatest force forwards ", greatestForce, " N, the greatest power on the shaft ", greatestShaft, " W, idling ", idling, " W");
+		// never forwards, the way it rolls, and the engine is never loaded with the power of a tractive force: its shaft
+		// carries the fan of the cooling and at most the auxiliaries of the DC link (30 kW and the 16 kW of the fan of
+		// the resistor)
+		CHECK(greatestForce <= 0.0);
+		CHECK(greatestShaft <= idling + 46.0e3 / 0.9728 + 1.0);
+		// and it brakes on, backwards by the reverser
+		CHECK(loco->Ft() / 1000.0 == doctest::Approx(-96.0).epsilon(0.02));
+		CHECK(loco->brakes.electrodynamic.on);
+		CHECK(60.0 * loco->enrot == doctest::Approx(600.0).epsilon(0.01));
+	}
 	SUBCASE("a file without the numbers of the brake and without the resistor drives, and doesn't brake") {
 		test::scratch_folder const folder{"br285_no_dynamic_brake"};
 		test::log_capture const log;
@@ -243,6 +278,104 @@ TEST_CASE("br285: the dynamic brake by the effort set, the way the wheels turn a
 	}
 }
 
+TEST_CASE("br285: the control of the dynamic brake never gives a force which drives") {
+	// the part by itself, with the numbers of the brake of the file: 150 kN from 10 km/h up, 1600 kW
+	physics::br285::PowerChain const chain{.generatorEfficiency = 0.9728, .tractionEfficiency = tractionEfficiency, .auxiliaryPower = 18.2e3, .fanPower = 2.38e3};
+	physics::br285::TractionController control;
+	control.config.startingForce = 300.09e3;
+	control.config.wheelPower = 2042.8e3;
+	control.config.forceRate = 150.0e3;
+	control.config.loadLine.points = {{0.0, 600.0}, {1.0, 1800.0}};
+	control.config.brakeForce = 150.0e3;
+	control.config.brakePower = 1600.0e3;
+	control.config.brakeFullSpeed = 10.0 / 3.6;
+	// the engine idling with what it can give there, or at its rated revolutions with its whole power
+	auto const stepped{[&control, &chain](double const effort, double const speed, double const enginePower = 150.0e3) {
+		control.Update({.effort = effort,
+		                .speed = speed,
+		                .engineRpm = enginePower > 1.0e6 ? 1800.0 : 600.0,
+		                .enginePower = enginePower,
+		                .ratedPower = 2.4e6,
+		                .chain = chain,
+		                .dt = 0.01,
+		                .resistorShare = 1.0,
+		                .generatedLimit = 1.8e6});
+	}};
+	auto const settled{[&stepped](double const effort, double const speed) {
+		for (int step = 0; step < 300; ++step) {
+			stepped(effort, speed);
+		}
+	}};
+	SUBCASE("the engine stopped: no control of the converters, no brake") {
+		settled(-1.0, 20.0);
+		REQUIRE(control.Force() == doctest::Approx(-80.0e3));
+		REQUIRE(control.IsBraking());
+		stepped(-1.0, 20.0, 0.0);
+		CHECK(control.BrakeDemand() == doctest::Approx(80.0e3));
+		CHECK(control.Force() == 0.0);
+		CHECK(control.WheelPower() == 0.0);
+		CHECK_FALSE(control.IsBraking());
+	}
+	SUBCASE("the speed turned round at once, as by the reverser: no force the way of the motion") {
+		settled(-1.0, 20.0);
+		REQUIRE(control.Force() == doctest::Approx(-80.0e3));
+		stepped(-1.0, -20.0);
+		// nothing is left of the force against the reverser, and the brake builds up against the motion at its pace
+		CHECK(control.Force() == doctest::Approx(1500.0));
+		CHECK(control.WheelPower() <= 0.0);
+		CHECK(control.ShaftDemand() <= chain.ShaftFromWheel(0.0));
+		settled(-1.0, -20.0);
+		CHECK(control.Force() == doctest::Approx(80.0e3));
+		// and back
+		stepped(-1.0, 20.0);
+		CHECK(control.Force() == doctest::Approx(-1500.0));
+		CHECK(control.WheelPower() <= 0.0);
+	}
+	SUBCASE("the brake let go as the speed turns round: the force against the reverser doesn't push") {
+		settled(-1.0, 20.0);
+		stepped(0.0, -20.0);
+		CHECK(control.Force() == 0.0);
+		CHECK(control.WheelPower() == 0.0);
+	}
+	SUBCASE("the brake let go otherwise, the force goes at its pace, and so does a tractive one") {
+		settled(-1.0, 20.0);
+		stepped(0.0, 20.0);
+		CHECK(control.Force() == doctest::Approx(-78.5e3));
+		settled(0.0, 20.0);
+		CHECK(control.Force() == doctest::Approx(0.0));
+		stepped(1.0, 20.0, 2.4e6);
+		stepped(1.0, 20.0, 2.4e6);
+		CHECK(control.Force() == doctest::Approx(3000.0));
+		stepped(0.0, 20.0, 2.4e6);
+		CHECK(control.Force() == doctest::Approx(1500.0));
+	}
+	SUBCASE("standing it gives nothing, whatever the envelope of its numbers gives at rest") {
+		// a brake with its whole force down to rest and under no power (a file can't have it: the circuit needs
+		// DynBrakeFullSpeed)
+		control.config.brakeFullSpeed = 0.0;
+		control.config.brakePower = 0.0;
+		CHECK(control.BrakeEnvelope(0.0) == doctest::Approx(150.0e3));
+		settled(-1.0, 0.0);
+		CHECK(control.Force() == 0.0);
+		CHECK(control.WheelPower() == 0.0);
+		CHECK_FALSE(control.IsBraking());
+		// moving it brakes against the motion, either way
+		settled(-1.0, 0.01);
+		CHECK(control.Force() == doctest::Approx(-150.0e3));
+		CHECK(control.IsBraking());
+		stepped(-1.0, -0.01);
+		CHECK(control.Force() == doctest::Approx(1500.0));
+		settled(-1.0, -0.01);
+		CHECK(control.Force() == doctest::Approx(150.0e3));
+		CHECK(control.IsBraking());
+		// and stopped again the force goes, at its pace
+		stepped(-1.0, 0.0);
+		CHECK(control.Force() == doctest::Approx(148.5e3));
+		settled(-1.0, 0.0);
+		CHECK(control.Force() == doctest::Approx(0.0));
+	}
+}
+
 TEST_CASE("br285: braking resistor") {
 	// the reference model: a branch with 800 kW for an hour in air of 40 degrees ends at 300.0 deg C with 3.800 ohm,
 	// taking 852.6 kW at most at the 1800 V of the DC link; cold, 2.77 ohm and 1169.7 kW
@@ -264,7 +397,8 @@ TEST_CASE("br285: braking resistor") {
 		CHECK(resistor.Resistance() == doctest::Approx(3.8).epsilon(0.01));
 		CHECK(resistor.GreatestPower(1800.0) / 1000.0 == doctest::Approx(852.63).epsilon(0.01));
 		CHECK(resistor.FanState() == BrakingResistor::Fan::fast);
-		CHECK(resistor.FanDraw() == doctest::Approx(16.0e3 * branches));
+		// one fan for both branches
+		CHECK(resistor.FanDraw() == doctest::Approx(16.0e3));
 		CHECK(resistor.Power() == doctest::Approx(800.0e3 * branches));
 		CHECK(resistor.Duty(1800.0) == doctest::Approx(800.0 / 852.63).epsilon(0.01));
 		// left alone it cools: the fan fast down to 200 deg C, slow down to 60 deg C, then standing
@@ -284,6 +418,22 @@ TEST_CASE("br285: braking resistor") {
 		CHECK(slowAt == doctest::Approx(200.0).epsilon(0.01));
 		CHECK(standingAt == doctest::Approx(60.0).epsilon(0.01));
 		CHECK(resistor.FanDraw() == 0.0);
+	}
+	SUBCASE("the step doesn't change where it ends") {
+		// half a minute of the rated power in air of 40 degrees, a little over the 26.6 s its heat and its fan make
+		// (Capacity / UA), by steps of 0.1 s and of 0.001 s
+		auto fine{resistor};
+		for (int step = 0; step < 300; ++step) {
+			resistor.Update({.power = 800.0e3 * branches, .ambient = 40.0, .dt = 0.1});
+		}
+		for (int step = 0; step < 30000; ++step) {
+			fine.Update({.power = 800.0e3 * branches, .ambient = 40.0, .dt = 0.001});
+		}
+		MESSAGE(std::format("after 30 s by steps of 0.1 s {:.4f} deg C, of 0.001 s {:.4f} deg C", resistor.Temperature(), fine.Temperature()));
+		CHECK(resistor.Temperature() > 150.0);
+		CHECK(resistor.Temperature() < 250.0);
+		CHECK(resistor.Temperature() == doctest::Approx(fine.Temperature()).epsilon(0.002));
+		CHECK(resistor.FanState() == fine.FanState());
 	}
 	SUBCASE("cold, and the resistance by the temperature") {
 		resistor.SetTemperatureForTest(20.0);
@@ -375,8 +525,9 @@ TEST_CASE("br285: braking resistor") {
 TEST_CASE("br285: long descent on the dynamic brake") {
 	// the reference model: 20 minutes at 80 km/h (the speed held, as there) with the controller at the full dynamic brake
 	// in air of 20 degrees: 72.0 kN, the fan of the resistor at its second speed, 1451.9 kW to the resistor, whose
-	// branches end at 255.9 deg C with 3.638 ohm. here the auxiliaries of the DC link (18.2 kW) and the two fans of the
-	// resistor (32 kW) are fed from what the motors give, so the resistor gets 1401.7 kW and ends at 247.8 deg C
+	// branches end at 255.9 deg C with 3.638 ohm. here the auxiliaries of the DC link (18.2 kW) and the fan of the
+	// resistor (16 kW, one for both branches) are fed from what the motors give, so the resistor gets 1417.7 kW and ends
+	// at 250.4 deg C
 	air_temperature const air{20.f};
 	rolling run;
 	auto &loco{run.loco};
@@ -399,7 +550,8 @@ TEST_CASE("br285: long descent on the dynamic brake") {
 	CHECK(-loco->Ft() / 1000.0 == doctest::Approx(72.0).epsilon(0.02));
 	CHECK(resistor.Allowed() == 1.0);
 	// the balance of a branch: its power against the 3.077 kW/K of its fan
-	CHECK(resistor.Power() / 1000.0 == doctest::Approx(1600.0 * tractionEfficiency - 18.2 - 32.0).epsilon(0.001));
+	CHECK(resistor.Power() / 1000.0 == doctest::Approx(1600.0 * tractionEfficiency - 18.2 - 16.0).epsilon(0.001));
+	CHECK(resistor.Temperature() == doctest::Approx(250.37).epsilon(0.002));
 	CHECK(resistor.Temperature() == doctest::Approx(20.0 + resistor.Power() / 2000.0 / 3.077).epsilon(0.001));
 	// within 4 % of the reference model's 255.9 deg C, under it by what the auxiliaries take
 	CHECK(resistor.Temperature() == doctest::Approx(255.93).epsilon(0.04));

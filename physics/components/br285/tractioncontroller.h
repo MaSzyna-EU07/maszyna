@@ -84,7 +84,8 @@ class TractionController
 		LoadLine loadLine; // TraxxLoadLine:
 		// the envelope of the dynamic brake at the rims: brakeForce, from brakeFullSpeed up, falling evenly to none at
 		// rest under it, and no more than brakePower gives at the speed. 0, the key isn't there; without DynBrakeForce
-		// there is no dynamic brake
+		// there is no dynamic brake, and with it the circuit needs DynBrakeFullSpeed. standing the brake gives nothing
+		// whatever the numbers, and a force which would drive the vehicle is never kept while the brake is asked for
 		double brakeForce{0.0}; // DynBrakeForce [N]
 		double brakePower{0.0}; // DynBrakePower [W]; 0, the force isn't held under a power
 		double brakeFullSpeed{0.0}; // DynBrakeFullSpeed [m/s]

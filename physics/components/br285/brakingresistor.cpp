@@ -67,9 +67,9 @@ double physics::br285::BrakingResistor::FanDraw() const
 	switch (fan)
 	{
 	case fast:
-		return config.fanHighDraw * config.branches;
+		return config.fanHighDraw;
 	case slow:
-		return config.fanLowDraw * config.branches;
+		return config.fanLowDraw;
 	default:
 		return 0.0;
 	}

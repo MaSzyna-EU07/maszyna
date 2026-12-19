@@ -8,9 +8,9 @@ http://mozilla.org/MPL/2.0/.
 */
 
 // the braking resistor of the BR 285 (TRAXX F140 DE): alike branches on the DC link behind a chopper, which take what
-// the motors give back while they brake. each branch warms by its power and is cooled by a fan of two speeds; its
-// resistance goes up with its temperature, and near the greatest temperature the power it may take is taken back to
-// nothing. the branches carry the power alike, so one temperature and one fan are those of each. as the parts of the
+// the motors give back while they brake. each branch warms by its power and is cooled by the one fan of the resistor,
+// of two speeds; its resistance goes up with its temperature, and near the greatest temperature the power it may take
+// is taken back to nothing. the branches carry the power alike, so one temperature is that of each. as the parts of the
 // main circuit (maincircuit.h): the definition in `config`, the state behind queries and operations
 
 #pragma once
@@ -48,7 +48,8 @@ class BrakingResistor
 		double fanLowPower{std::numeric_limits<double>::infinity()};
 		double fanLowTemperature{std::numeric_limits<double>::infinity()};
 		double fanStopTemperature{std::numeric_limits<double>::infinity()};
-		// FanHighDraw, FanLowDraw: what the fan of a branch takes from the DC link running fast and slow [W]
+		// FanHighDraw, FanLowDraw: what the one fan of all the branches takes from the DC link running fast and slow
+		// [W]
 		double fanHighDraw{0.0};
 		double fanLowDraw{0.0};
 
@@ -92,7 +93,7 @@ class BrakingResistor
 	double Power() const { return power; }
 	double Duty(double voltage) const;
 	Fan FanState() const { return fan; }
-	// what the fans of all the branches take from the DC link [W]
+	// what the fan of the resistor takes from the DC link [W]
 	double FanDraw() const;
 
 	struct State
