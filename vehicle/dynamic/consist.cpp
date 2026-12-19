@@ -469,7 +469,7 @@ int TDynamicObject::NextConnectedNo() const { return physics->Neighbours[ Vehicl
 int TDynamicObject::PrevConnectedNo() const { return physics->Neighbours[ VehicleEnd::front ].vehicle_end; }
 
 void TDynamicObject::ResetdMoveLen() { physics->SetMoveLength(0); }
-double TDynamicObject::GetdMoveLen() { return physics->MoveLength(); }
+double TDynamicObject::GetdMoveLen() const { return physics->MoveLength(); }
 
 double TDynamicObject::GetVelocity() const { return physics->Vel; }
 double TDynamicObject::GetLength() const { return physics->Dim.L; }

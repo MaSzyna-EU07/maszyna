@@ -271,7 +271,7 @@ void TAnimContainer::SetPose(glm::vec3 const &Angles, glm::dvec3 const &Translat
 	}
 }
 
-bool TAnimContainer::InMovement()
+bool TAnimContainer::InMovement() const
 { // czy trwa animacja - informacja dla obrotnicy
     return fRotateSpeed != 0.0 || fTranslateSpeed != 0.0;
 }
@@ -1034,7 +1034,7 @@ glm::mat4 const &TAnimModel::rotation_scale() {
     return m_rotationscale;
 }
 
-int TAnimModel::Flags()
+int TAnimModel::Flags() const
 { // informacja dla TGround, czy ma być w Render, RenderAlpha, czy RenderMixed
     int i = pModel ? pModel->Flags() : 0; // pobranie flag całego modelu
     if( m_materialdata.replacable_skins[ 1 ] > 0 ) // jeśli ma wymienną teksturę 0
@@ -1044,7 +1044,7 @@ int TAnimModel::Flags()
 
 //---------------------------------------------------------------------------
 
-int TAnimModel::TerrainCount()
+int TAnimModel::TerrainCount() const
 { // zliczanie kwadratów kilometrowych (główna linia po Next) do tworznia tablicy
     return pModel ? pModel->TerrainCount() : 0;
 }

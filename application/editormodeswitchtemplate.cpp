@@ -23,7 +23,9 @@ http://mozilla.org/MPL/2.0/.
 
 #include "imgui/imgui.h"
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <format>
 #include <map>
 #include <sstream>
 #include <string>
@@ -106,7 +108,7 @@ double usual_ratio(double const Speed)
 std::string row_name(editor_track::switch_template const &Template)
 {
 	if (Template.source != nullptr)
-		return Template.title() + "  (" + std::to_string(Template.count) + "x)";
+		return std::format("{}  ({}x)", Template.title(), Template.count);
 	if (Template.own)
 		return Template.title() + (Template.radius > 0.0 ? format("  R %.0f, %.0f km/h", Template.radius, speed_of(Template)) : std::string{});
 	auto const words{words_of(Template)};
@@ -373,8 +375,8 @@ bool editor_mode::change_slip_template(TTrack &Part, int const Index)
 	};
 	if (throughs.size() != 2)
 		return undo(STR_C("The tracks of the slip can't be laid crossing in its place"));
-	glm::dvec2 directions[2];
-	glm::dvec3 starts[2];
+	std::array<glm::dvec2, 2> directions;
+	std::array<glm::dvec3, 2> starts;
 	for (int i = 0; i < 2; ++i)
 	{
 		auto const &path{throughs[i]->m_paths.front()};

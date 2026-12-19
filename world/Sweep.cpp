@@ -1006,7 +1006,7 @@ std::vector<sweep_node::item> sweep_node::items() const
 		return result;
 	}
 	cParser parser(definition.model, cParser::buffer_FILE, Global.asCurrentSceneryPath, Global.bLoadTraction, definition.parameters);
-	std::vector<glm::dvec3> offsets{glm::dvec3{0.0}};
+	std::vector offsets{glm::dvec3{0.0}};
 	glm::dvec3 rotation{0.0};
 	auto token{parser.getToken<std::string>()};
 	while (false == token.empty())
@@ -1142,7 +1142,7 @@ std::vector<scene::shape_node> sweep_node::create_shapes() const
 		return shapes;
 	if (definition.bend)
 	{
-		auto const along = [&](glm::dvec3 const &Position) { return axes(Position).x; };
+		auto const along = [this](glm::dvec3 const &Position) { return axes(Position).x; };
 		for (auto &model : pieces)
 			if (model.bent)
 				for (auto &part : model.parts)
@@ -1349,7 +1349,7 @@ void sweep_node::export_as_text_(std::ostream &Output) const
 	Output << "\nendsweep\n";
 }
 
-void sweep_table::create_geometry(scene::scratch_data &Scratchpad)
+void sweep_table::create_geometry(scene::scratch_data &Scratchpad) const
 {
 	if (simulation::Region == nullptr)
 	{

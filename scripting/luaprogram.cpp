@@ -33,6 +33,7 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cstddef>
 #include <cstring>
 #include <format>
 #include <new>
@@ -266,7 +267,7 @@ template <typename Type_> constexpr std::size_t charge_offset{(sizeof(Type_) + a
 template <typename Type_> std::remove_cvref_t<Type_> *push_object(lua_State *L, Type_ &&Object, char const *Metatable, std::size_t const Bytes)
 {
 	using object_type = std::remove_cvref_t<Type_>;
-	auto *memory{static_cast<char *>(lua_newuserdata(L, charge_offset<object_type> + sizeof(std::size_t)))};
+	auto *memory{static_cast<std::byte *>(lua_newuserdata(L, charge_offset<object_type> + sizeof(std::size_t)))};
 	auto *object{new (memory) object_type(std::forward<Type_>(Object))};
 	std::memcpy(memory + charge_offset<object_type>, &Bytes, sizeof(Bytes));
 	if (auto *self{program_of(L)}; self != nullptr)
@@ -300,7 +301,7 @@ template <typename Type_, char const *Metatable_> int collect(lua_State *L)
 	if (auto *object{test_object<Type_>(L, 1, Metatable_)}; object != nullptr)
 	{
 		std::size_t bytes{0};
-		std::memcpy(&bytes, reinterpret_cast<char const *>(object) + charge_offset<Type_>, sizeof(bytes));
+		std::memcpy(&bytes, reinterpret_cast<std::byte const *>(object) + charge_offset<Type_>, sizeof(bytes));
 		object->~Type_();
 		lua_pushnil(L);
 		lua_setmetatable(L, 1);

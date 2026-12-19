@@ -1261,7 +1261,7 @@ void editor_mode::render_turnout_ui()
 			return glm::dvec2{glm::dot(relative, axis), glm::dot(relative, normal)};
 		};
 		std::vector<std::vector<glm::dvec2>> lines;
-		std::vector<TTrack *> switches{track};
+		std::vector switches{track};
 		if (set.has_value())
 			switches.push_back(set->second);
 		double far_along{0.0};
@@ -1432,7 +1432,7 @@ void editor_mode::render_turnout_ui()
 		};
 		auto paths{double_paths(*set)};
 		for (auto &path : paths)
-			path.transform([&](glm::dvec3 const &Point) { return origin + mirror(Point - origin); }, mirror);
+			path.transform([&origin, &mirror](glm::dvec3 const &Point) { return origin + mirror(Point - origin); }, mirror);
 		std::string status;
 		if (false == move_double_paths(*set, paths, status))
 			ui()->set_status(status, true);
@@ -1469,7 +1469,7 @@ void editor_mode::render_turnout_ui()
 				auto &local{own.local[i]};
 				local = track->m_paths[i];
 				auto const tolocal = [&](glm::dvec3 const &Vector) { return glm::dvec3{glm::dot(plan_of(Vector), normal) * side, Vector.y, glm::dot(plan_of(Vector), axis)}; };
-				local.transform([&](glm::dvec3 const &Point) { return tolocal(Point - origin); }, tolocal);
+				local.transform([&tolocal, &origin](glm::dvec3 const &Point) { return tolocal(Point - origin); }, tolocal);
 				if (side < 0)
 				{
 					local.rolls = {-local.rolls[0], -local.rolls[1]};
@@ -1546,10 +1546,10 @@ void editor_mode::render_path_events(TTrack &Track)
 		m_track_events_missing.clear();
 	}
 	auto const count{[&]() {
-		std::size_t count{0};
+		std::size_t eventCount{0};
 		for (int list = 0; list < 6; ++list)
-			count += editor_track::events(*track, list).size();
-		return count;
+			eventCount += editor_track::events(*track, list).size();
+		return eventCount;
 	}()};
 	auto const open{ImGui::CollapsingHeader(format("%s (%zu)###trackevents", STR_C("Events"), count).c_str())};
 	item_tooltip("The events the path sets off as the vehicles run on it, with their number");
@@ -1569,11 +1569,11 @@ void editor_mode::render_path_events(TTrack &Track)
 		auto &events{editor_track::events(*track, list)};
 		for (std::size_t i = 0; i < events.size(); ++i)
 		{
-			auto const &event{events[i]};
+			auto const &listedEvent{events[i]};
 			// bound by the name of the path, not written in the file
-			if (event.first.empty())
+			if (listedEvent.first.empty())
 			{
-				ImGui::TextDisabled(STR_C("%s  %s (by the name of the path)"), editor_track::event_keyword(list), event.second != nullptr ? STR_C("auto") : "?");
+				ImGui::TextDisabled(STR_C("%s  %s (by the name of the path)"), editor_track::event_keyword(list), listedEvent.second != nullptr ? STR_C("auto") : "?");
 				continue;
 			}
 			ImGui::PushID(list * 1000 + static_cast<int>(i));
@@ -1588,10 +1588,10 @@ void editor_mode::render_path_events(TTrack &Track)
 				break;
 			}
 			ImGui::SameLine();
-			if (event.second == nullptr)
-				ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.3f, 1.0f), STR_C("%s  %s (no such event)"), editor_track::event_keyword(list), event.first.c_str());
+			if (listedEvent.second == nullptr)
+				ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.3f, 1.0f), STR_C("%s  %s (no such event)"), editor_track::event_keyword(list), listedEvent.first.c_str());
 			else
-				ImGui::Text("%s  %s", editor_track::event_keyword(list), event.first.c_str());
+				ImGui::Text("%s  %s", editor_track::event_keyword(list), listedEvent.first.c_str());
 			ImGui::PopID();
 		}
 	}
@@ -1682,7 +1682,7 @@ void editor_mode::render_path_ui()
 	// the template of a switch, a slip or a crossing, another one picked in place
 	if (geometry)
 		render_switch_template(*track, true);
-	std::vector<TTrack *> const tracks{track};
+	std::vector const tracks{track};
 	render_track_select_tools(tracks);
 	render_track_geometry(tracks);
 	render_track_terrain(tracks);
@@ -2185,7 +2185,7 @@ std::vector<editor_mode::key_hint> editor_mode::track_key_hints(bool const All) 
 		gizmo = false;
 	}
 	if (auto const *meaning{typed_meaning()}; meaning != nullptr)
-		hints.insert(hints.begin() + std::min<std::size_t>(1, hints.size()), {"0-9", meaning});
+		hints.emplace(hints.begin() + std::min<std::size_t>(1, hints.size()), "0-9", meaning);
 	if (All)
 	{
 		if (gizmo && m_gizmo_snap > 0.0f)

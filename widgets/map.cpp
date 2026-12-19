@@ -685,9 +685,9 @@ void ui::handle_map_object_click(ui_panel &parent, std::shared_ptr<map::map_obje
 	{
 		parent.register_popup(std::make_unique<obstacle_remove_window>(parent, std::move(obstacle)));
 	}
-	else if (auto obstacle = std::dynamic_pointer_cast<map::vehicle>(obj))
+	else if (auto blocking = std::dynamic_pointer_cast<map::vehicle>(obj))
 	{
-		parent.register_popup(std::make_unique<vehicle_click_window>(parent, std::move(obstacle)));
+		parent.register_popup(std::make_unique<vehicle_click_window>(parent, std::move(blocking)));
 	}
 }
 
@@ -908,7 +908,7 @@ void ui::obstacle_insert_window::render_content()
 	{
 		if (ImGui::Button(entry.first.c_str()))
 		{
-			std::string name("obstacle_" + std::to_string(LocalRandom(0.0, 100000.0)));
+			std::string name(std::format("obstacle_{:f}", LocalRandom(0.0, 100000.0)));
 
 			std::string payload(name + ':' + entry.second);
 			m_relay.post(user_command::insertmodel, 0.0, 0.0, GLFW_PRESS, 0, m_position, &payload);

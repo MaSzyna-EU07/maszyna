@@ -29,7 +29,7 @@ namespace {
 
 template <typename Type_>
 void put( std::string &Output, Type_ const Value ) {
-    static_assert( std::is_arithmetic_v<Type_> );
+    static_assert( std::is_arithmetic_v<Type_> || std::is_same_v<Type_, std::byte> );
     std::array<char, sizeof( Type_ )> bytes;
     std::memcpy( bytes.data(), &Value, sizeof( Type_ ) );
     Output.append( bytes.data(), bytes.size() );
@@ -49,12 +49,12 @@ void put( std::string &Output, glm::vec4 const &Value ) {
 }
 
 // the flags of a shape, in a byte
-constexpr std::uint8_t visibleFlag { 1 };
-constexpr std::uint8_t translucentFlag { 2 };
-constexpr std::uint8_t decalFlag { 4 };
-constexpr std::uint8_t terrainFlag { 8 };
+constexpr std::byte visibleFlag { 1 };
+constexpr std::byte translucentFlag { 2 };
+constexpr std::byte decalFlag { 4 };
+constexpr std::byte terrainFlag { 8 };
 // the shape has notes of the shapes of template instances it holds (world.terrain.prefabs)
-constexpr std::uint8_t piecesFlag { 16 };
+constexpr std::byte piecesFlag { 16 };
 
 // the bytes of a shape read in order, each read refused once they run out
 class Cursor {
@@ -64,7 +64,7 @@ public:
 
     template <typename Type_>
     bool get( Type_ &Value ) {
-        static_assert( std::is_arithmetic_v<Type_> );
+        static_assert( std::is_arithmetic_v<Type_> || std::is_same_v<Type_, std::byte> );
         if( bytes.size() < sizeof( Type_ ) ) { return false; }
         std::memcpy( &Value, bytes.data(), sizeof( Type_ ) );
         bytes.remove_prefix( sizeof( Type_ ) );
@@ -159,7 +159,7 @@ Encode( std::string_view const Name, shape_node::shapenode_data const &Data, std
     put( Output, Data.area.radius );
     put( Output, Data.rangesquared_min );
     put( Output, Data.rangesquared_max );
-    std::uint8_t flags { 0 };
+    std::byte flags { 0 };
     if( Data.visible ) { flags |= visibleFlag; }
     if( Data.translucent ) { flags |= translucentFlag; }
     if( Data.decal ) { flags |= decalFlag; }
@@ -202,7 +202,7 @@ Decode( std::string_view const Bytes, std::string &Name, shape_node::shapenode_d
 
     Cursor input { Bytes };
     std::uint32_t namesize { 0 };
-    std::uint8_t flags { 0 };
+    std::byte flags { 0 };
     Data.pieces.clear();
     auto const whole {
         input.get( namesize ) && input.get( Name, namesize )
@@ -212,12 +212,12 @@ Decode( std::string_view const Bytes, std::string &Name, shape_node::shapenode_d
      && input.get( Data.lighting.diffuse ) && input.get( Data.lighting.ambient ) && input.get( Data.lighting.specular )
      && input.get( Data.origin ) && input.get( Data.terrainfile )
      && getVertices( input, Data.vertices ) && getUserdata( input, Data.userdata )
-     && ( ( ( flags & piecesFlag ) == 0 ) || getPieces( input, Data.pieces ) )
+     && ( ( ( flags & piecesFlag ) == std::byte { 0 } ) || getPieces( input, Data.pieces ) )
      && input.empty() };
-    Data.visible = ( ( flags & visibleFlag ) != 0 );
-    Data.translucent = ( ( flags & translucentFlag ) != 0 );
-    Data.decal = ( ( flags & decalFlag ) != 0 );
-    Data.terrain = ( ( flags & terrainFlag ) != 0 );
+    Data.visible = ( ( flags & visibleFlag ) != std::byte { 0 } );
+    Data.translucent = ( ( flags & translucentFlag ) != std::byte { 0 } );
+    Data.decal = ( ( flags & decalFlag ) != std::byte { 0 } );
+    Data.terrain = ( ( flags & terrainFlag ) != std::byte { 0 } );
     return whole;
 }
 

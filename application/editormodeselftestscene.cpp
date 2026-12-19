@@ -311,8 +311,8 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 			auto const head{vehicle->HeadPosition()};
 			auto const front{vehicle->VectorFront()};
 			auto const coupler = [&](int const End) {
-				auto const &coupler{vehicle->physics->Couplers[End]};
-				return coupler.Connected != nullptr ? coupler.Connected->Name + "/" + std::to_string(coupler.CouplingFlag.Bits()) : std::string{"-"};
+				auto const &endCoupler{vehicle->physics->Couplers[End]};
+				return endCoupler.Connected != nullptr ? endCoupler.Connected->Name + "/" + std::to_string(endCoupler.CouplingFlag.Bits()) : std::string{"-"};
 			};
 			WriteLog(format("SELFTEST vehicle %s head %.2f %.2f front %.2f %.2f dir %d coupler0 %s coupler1 %s", vehicle->name().c_str(), head.x, head.z, front.x, front.z, vehicle->iDirection, coupler(0).c_str(), coupler(1).c_str()));
 		}
@@ -351,7 +351,7 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 			auto const eased{t * t * (3.0 - 2.0 * t)};
 			auto const point{glm::mix(from, to, eased)};
 			expanded.push_back(format("mouse %.1f %.1f", point.x, point.y));
-			expanded.push_back("wait " + std::to_string(std::max(1, every)));
+			expanded.push_back(std::format("wait {}", std::max(1, every)));
 			if (shots == "shot")
 				expanded.emplace_back("screenshot");
 		}
@@ -982,7 +982,7 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 		for (auto const &item : probe.items())
 		{
 			auto const transform{source.transform * glm::scale(glm::dmat4(1.0), source.scale) * item.transform};
-			std::vector<TSubModel *> pending{item.model->GetSMRoot()};
+			std::vector pending{item.model->GetSMRoot()};
 			while (false == pending.empty())
 			{
 				auto *submodel{pending.back()};
@@ -1034,23 +1034,23 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 	{
 		std::string name;
 		words >> name;
-		auto *event{simulation::Events.FindEvent(name)};
-		if (event != nullptr)
-			simulation::Events.AddToQuery(event, nullptr);
-		WriteLog("SELFTEST event " + name + (event != nullptr ? " queued" : ": no such event"));
+		auto *namedEvent{simulation::Events.FindEvent(name)};
+		if (namedEvent != nullptr)
+			simulation::Events.AddToQuery(namedEvent, nullptr);
+		WriteLog("SELFTEST event " + name + (namedEvent != nullptr ? " queued" : ": no such event"));
 		return selftest_result::handled;
 	}
 	if (command == "eventrun")
 	{
 		std::string name;
 		words >> name;
-		auto *event{simulation::Events.FindEvent(name)};
-		if (event != nullptr)
+		auto *foundEvent{simulation::Events.FindEvent(name)};
+		if (foundEvent != nullptr)
 		{
-			event->init();
-			event->run();
+			foundEvent->init();
+			foundEvent->run();
 		}
-		WriteLog("SELFTEST eventrun " + name + (event != nullptr ? " run" : ": no such event"));
+		WriteLog("SELFTEST eventrun " + name + (foundEvent != nullptr ? " run" : ": no such event"));
 		return selftest_result::handled;
 	}
 	if (command == "channel")

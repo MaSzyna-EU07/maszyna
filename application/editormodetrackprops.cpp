@@ -35,6 +35,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "imgui/imgui.h"
 #include "imgui/imgui_internal.h"
+#include "utilities/transparenthash.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -138,7 +139,7 @@ std::string shownMaterial(TTrack const &Track, std::size_t const Index)
 // the material of a name a texture field shows, fetched once: a name which doesn't load would be looked for on the disk, and logged, at every frame
 material_handle fieldMaterial(std::string const &Name)
 {
-	static std::unordered_map<std::string, material_handle> fetched;
+	static std::unordered_map<std::string, material_handle, transparent_string_hash, std::equal_to<>> fetched;
 	auto const [entry, fresh]{fetched.try_emplace(Name, null_handle)};
 	if (fresh)
 		entry->second = editor_track::fetch_material(Name);
@@ -532,10 +533,10 @@ std::vector<track_property> make_properties()
 		property.off = false == Global.Frogs;
 		property.get = [](TTrack const &Track) { return std::string{Track.SwitchExtension->m_frogs ? "1" : "0"}; };
 		property.set = [](TTrack &Track, std::string_view const Text) {
-			auto const frogs{Text == "1"};
-			if (frogs == Track.SwitchExtension->m_frogs)
+			auto const withFrogs{Text == "1"};
+			if (withFrogs == Track.SwitchExtension->m_frogs)
 				return false;
-			Track.SwitchExtension->m_frogs = frogs;
+			Track.SwitchExtension->m_frogs = withFrogs;
 			return true;
 		};
 	}
@@ -599,9 +600,9 @@ std::vector<track_property> make_properties()
 			property.most = 20.f;
 			auto const kind{static_cast<int>(blend.kind)};
 			auto const end{blend.end};
-			auto const rails{blend.kind == track_blend::kind::rails};
-			property.applies = [end, rails](TTrack const &Track) {
-				return Track.m_visible && (Track.iCategoryFlag & 15) == kRailCategory && (Track.eType == tt_Normal ? end < 2 : (Track.eType == tt_Switch && false == rails));
+			auto const onRails{blend.kind == track_blend::kind::rails};
+			property.applies = [end, onRails](TTrack const &Track) {
+				return Track.m_visible && (Track.iCategoryFlag & 15) == kRailCategory && (Track.eType == tt_Normal ? end < 2 : (Track.eType == tt_Switch && false == onRails));
 			};
 			property.get = [kind, end](TTrack const &Track) { return decimal(Track.m_blend[kind][end], 2); };
 			property.set = [kind, end](TTrack &Track, std::string const &Text) {
@@ -789,12 +790,12 @@ std::vector<track_property> make_properties()
 		};
 		// a component set apart from the unevenness, empty or negative: the unevenness
 		auto const component = [&](char const *Key, char const *Label, char const *Tooltip, float track_uneven::attribute::*Member, std::function<bool(TTrack const &)> Applies) {
-			auto &property{add(list, Key, field::number, section::ride, group::ride_sound, Label, Tooltip)};
-			property.applies = std::move(Applies);
-			property.rebuild = true;
-			property.empty = "as the unevenness";
-			property.get = [Member](TTrack const &Track) { return Track.m_uneven.*Member < 0.f ? std::string{} : decimal(Track.m_uneven.*Member, 1); };
-			property.set = [Member](TTrack &Track, std::string const &Text) {
+			auto &fieldEntry{add(list, Key, field::number, section::ride, group::ride_sound, Label, Tooltip)};
+			fieldEntry.applies = std::move(Applies);
+			fieldEntry.rebuild = true;
+			fieldEntry.empty = "as the unevenness";
+			fieldEntry.get = [Member](TTrack const &Track) { return Track.m_uneven.*Member < 0.f ? std::string{} : decimal(Track.m_uneven.*Member, 1); };
+			fieldEntry.set = [Member](TTrack &Track, std::string const &Text) {
 				double value{-1.0};
 				if (false == words_of(Text).empty() && false == parse_number(Text, value))
 					return false;
@@ -857,7 +858,7 @@ using value_counts = std::vector<std::pair<std::string, int>>;
 // values of the property over the tracks it applies to, each with the number of the tracks having it, the most common first
 value_counts values_of(track_property const &Property, std::vector<TTrack *> const &Tracks)
 {
-	std::map<std::string, int> counted;
+	std::map<std::string, int, std::less<>> counted;
 	for (auto const *track : Tracks)
 		if (track != nullptr && false == track->m_editorremoved && Property.applies(*track))
 			++counted[Property.get(*track)];
@@ -1114,7 +1115,7 @@ std::size_t editor_mode::track_property_apply(int const Property, std::vector<TT
 	std::size_t same{0};
 	std::size_t occupied{0};
 	std::size_t nomodel{0};
-	auto const changed{tracks_apply(targets, [&](TTrack &Track) {
+	auto const changed{tracks_apply(targets, [&property, &Text, &key, &occupied, &nomodel, &same](TTrack &Track) {
 		if (property.set(Track, Text))
 			return true;
 		if (key == "circuits" && false == Track.Dynamics.empty() && property.get(Track) != Text)
@@ -1193,7 +1194,7 @@ void editor_mode::textures_index()
 	if (m_texture_indexed)
 		return;
 	m_texture_indexed = true;
-	std::map<std::string, bool> found; // the name, whether there's a .mat of it
+	std::map<std::string, bool, std::less<>> found; // the name, whether there's a .mat of it
 	std::filesystem::path const root{paths::textures};
 	auto const options{std::filesystem::directory_options::follow_directory_symlink | std::filesystem::directory_options::skip_permission_denied};
 	std::error_code error;
@@ -1283,7 +1284,7 @@ bool editor_mode::texture_picker(texture_offer const &Offer, std::string const &
 	};
 	// those in use first, then every other one of the folder
 	std::vector<texture_use const *> used;
-	std::set<std::string> usednames;
+	std::set<std::string, std::less<>> usednames;
 	for (auto const &use : m_texture_used)
 	{
 		auto const name{lowered(use.name)};
@@ -1511,7 +1512,7 @@ void editor_mode::render_track_properties(std::vector<TTrack *> const &Tracks)
 		}
 		auto const &outcome{m_track_outcome};
 		if (outcome.property >= 0 && (false == typing || outcome.property != edit.property) && outcome.signature == signature && outcome.history == m_history.size() && ImGui::GetTime() - outcome.time < kOutcomeSeconds)
-			m_track_notes.push_back({outcome.property, outcome.text, outcome.refused ? track_note::kind::refused : track_note::kind::done});
+			m_track_notes.emplace_back(track_note{outcome.property, outcome.text, outcome.refused ? track_note::kind::refused : track_note::kind::done});
 	}
 	// the tooltip of a row would cover the line under it
 	auto const row_help = [&](std::size_t const Index) {
@@ -1837,7 +1838,7 @@ std::vector<editor_mode::track_style_line> editor_mode::track_style_lines(std::v
 				differ += static_cast<std::size_t>(count);
 		if (differ == 0)
 			continue;
-		lines.push_back({index, values.size() == 1 ? shown_value(property, values.front().first) : format(STR_C("different (%d)"), static_cast<int>(values.size())), shown_value(property, value), differ});
+		lines.emplace_back(track_style_line{index, values.size() == 1 ? shown_value(property, values.front().first) : format(STR_C("different (%d)"), static_cast<int>(values.size())), shown_value(property, value), differ});
 	}
 	return lines;
 }
@@ -1884,7 +1885,7 @@ std::optional<std::size_t> editor_mode::apply_track_values(std::vector<std::pair
 		}
 	if (pasted.empty())
 		return std::nullopt;
-	return tracks_apply(Tracks, [&](TTrack &Track) {
+	return tracks_apply(Tracks, [&pasted](TTrack &Track) {
 		bool any{false};
 		for (auto const &[property, value] : pasted)
 			if (property->applies(Track))
@@ -2196,7 +2197,7 @@ void editor_mode::render_track_style(std::vector<TTrack *> const &Tracks)
 std::vector<TTrack *> editor_mode::similar_tracks(int const Property, std::vector<TTrack *> const &Tracks) const
 {
 	auto const &property{properties()[Property]};
-	std::set<std::string> wanted;
+	std::set<std::string, std::less<>> wanted;
 	for (auto const *track : Tracks)
 		if (track != nullptr && property.applies(*track))
 			wanted.insert(property.get(*track));

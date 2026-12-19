@@ -331,7 +331,7 @@ inline void compound_from(editor_track::curve const &Curve, alignment::vertex &V
 	Vertex.first_cant = -1.0;
 	Vertex.arcs.clear();
 	for (std::size_t i = 1; i < Curve.arcs.size(); ++i)
-		Vertex.arcs.push_back({value(Curve.arcs[i].radius), value(Curve.arcs[i].transition), Curve.arcs[i].turn});
+		Vertex.arcs.emplace_back(value(Curve.arcs[i].radius), value(Curve.arcs[i].transition), Curve.arcs[i].turn);
 }
 
 } // namespace track_mode
