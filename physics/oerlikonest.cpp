@@ -489,10 +489,7 @@ double TNESt3::BVs(double const BCP) const // napelniacz pomocniczego
 
 void TNESt3::PLC(double const mass)
 {
-    LoadC = 1.0 +
-        ( mass < LoadM ?
-            (TareBP + (MaxBP - TareBP) * (mass - TareM) / (LoadM - TareM)) / MaxBP - 1.0 :
-            0.0 );
+    LoadC = BrakeLoadCoefficient( mass, TareM, LoadM, TareBP, MaxBP );
 }
 
 void TNESt3::ForceEmptiness()

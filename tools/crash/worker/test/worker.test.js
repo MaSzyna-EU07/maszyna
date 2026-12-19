@@ -17,9 +17,14 @@ class MemoryBucket {
     // R2 lists at most 1000 objects a page; fewer here, so the tests see the pages
     this.pageSize = 1000;
   }
-  async put(key, value) {
+  // with onlyIf If-None-Match: * it writes only where there is nothing yet, and gives null where there is
+  async put(key, value, { onlyIf } = {}) {
+    if (onlyIf?.get("If-None-Match") === "*" && this.objects.has(key)) {
+      return null;
+    }
     const bytes = typeof value === "string" ? new TextEncoder().encode(value) : new Uint8Array(value);
     this.objects.set(key, { bytes, uploaded: new Date(this.now()) });
+    return { key };
   }
   async get(key) {
     this.reads += 1;
@@ -65,8 +70,9 @@ class Limiter {
   }
 }
 
-// a zip writer for the tests: deflated or stored entries, enough for the checks
-function zip(files, deflate = true) {
+// a zip writer for the tests: deflated or stored entries, enough for the checks. declared: unpacked sizes to write in place
+// of the real ones, as a sender may
+function zip(files, deflate = true, declared = {}) {
   const encoder = new TextEncoder();
   const locals = [];
   const centrals = [];
@@ -80,7 +86,7 @@ function zip(files, deflate = true) {
     lv.setUint32(0, 0x04034b50, true);
     lv.setUint16(8, deflate ? 8 : 0, true);
     lv.setUint32(18, packed.length, true);
-    lv.setUint32(22, raw.length, true);
+    lv.setUint32(22, declared[name] ?? raw.length, true);
     lv.setUint16(26, nameBytes.length, true);
     local.set(nameBytes, 30);
     local.set(packed, 30 + nameBytes.length);
@@ -89,7 +95,7 @@ function zip(files, deflate = true) {
     cv.setUint32(0, 0x02014b50, true);
     cv.setUint16(10, deflate ? 8 : 0, true);
     cv.setUint32(20, packed.length, true);
-    cv.setUint32(24, raw.length, true);
+    cv.setUint32(24, declared[name] ?? raw.length, true);
     cv.setUint16(28, nameBytes.length, true);
     cv.setUint32(42, offset, true);
     central.set(nameBytes, 46);
@@ -220,6 +226,73 @@ test("the symbol store takes files from CI and gives them to anyone", async () =
   }
   assert.equal((await call(env, "PUT", "/v1/builds/run-1.json", { body: new TextEncoder().encode("{}"), token: "ci" })).status, 201);
   assert.equal(await (await call(env, "GET", "/builds/run-1.json")).text(), "{}");
+});
+
+test("a report.json too large is refused before it is unpacked", async () => {
+  const env = environment();
+  const crashId = randomUUID();
+  const report = JSON.stringify({ schema: "eu07.crash/1", crash_id: crashId, padding: " ".repeat(2 * 1024 * 1024) });
+  const body = zip({ "report.json": report, "crash.upload.dmp": minidump() });
+  assert.ok(body.length < 64 * 1024);
+  assert.equal((await call(env, "PUT", `/v1/reports/${crashId}`, { body })).status, 400);
+});
+
+test("a report.json larger than its declared size is refused once it passes the limit", async () => {
+  const env = environment();
+  const crashId = randomUUID();
+  const report = JSON.stringify({ schema: "eu07.crash/1", crash_id: crashId, padding: " ".repeat(64 * 1024 * 1024) });
+  const body = zip({ "report.json": report, "crash.upload.dmp": minidump() }, true, { "report.json": 100 });
+  assert.ok(body.length < 1024 * 1024);
+  const response = await call(env, "PUT", `/v1/reports/${crashId}`, { body });
+  assert.equal(response.status, 400);
+  assert.match(await response.text(), /too large/);
+});
+
+test("a short id stays with the first report naming it", async () => {
+  const env = environment();
+  const first = randomUUID();
+  const second = randomUUID();
+  assert.equal((await call(env, "PUT", `/v1/reports/${first}`, { body: pack(first) })).status, 201);
+  assert.equal((await call(env, "PUT", `/v1/reports/${second}`, { body: pack(second, { install: "two" }) })).status, 201);
+  const response = await call(env, "GET", "/v1/reports/MSZ-ABCDE-FGHJK", { token: "maintainer" });
+  assert.deepEqual(new Uint8Array(await response.arrayBuffer()), pack(first));
+});
+
+test("a short id stays with the first report naming it when two are uploaded at once", async () => {
+  const env = environment();
+  // both uploads look for the short id before either writes it, as two Workers at once can
+  const head = env.CRASHES.head.bind(env.CRASHES);
+  const waiting = [];
+  const bothLooked = () => new Promise((resolve) => {
+    waiting.push(resolve);
+    if (waiting.length === 2) {
+      waiting.forEach((release) => release());
+    }
+  });
+  env.CRASHES.head = async (key) => {
+    const found = await head(key);
+    if (key.startsWith("index/")) {
+      await bothLooked();
+    }
+    return found;
+  };
+  const first = randomUUID();
+  const second = randomUUID();
+  const uploads = await Promise.all([
+    call(env, "PUT", `/v1/reports/${first}`, { body: pack(first) }),
+    call(env, "PUT", `/v1/reports/${second}`, { body: pack(second, { install: "two" }) }),
+  ]);
+  assert.deepEqual(uploads.map((upload) => upload.status), [201, 201]);
+  const response = await call(env, "GET", "/v1/reports/MSZ-ABCDE-FGHJK", { token: "maintainer" });
+  assert.deepEqual(new Uint8Array(await response.arrayBuffer()), pack(first));
+});
+
+test("the dump is checked by its first bytes, unpacked no further", async () => {
+  const env = environment();
+  const crashId = randomUUID();
+  const dump = new Uint8Array(64 * 1024 * 1024);
+  dump.set([0x4d, 0x44, 0x4d, 0x50]);
+  assert.equal((await call(env, "PUT", `/v1/reports/${crashId}`, { body: pack(crashId, { dump }) })).status, 201);
 });
 
 test("the retention removes old reports with their short ids", async () => {

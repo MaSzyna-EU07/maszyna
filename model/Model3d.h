@@ -273,7 +273,9 @@ public:
 	void WillBeAnimated() {
         iFlags |= 0x4000; };
 	void InitialRotate(bool doit);
-	void BinInit(TSubModel *s, float4x4 *m, std::vector<std::string> *t, std::vector<std::string> *n, bool dynamic);
+	// the indices the submodel read from its file are tied to the Count submodels from s and the MatrixCount transforms from m; one
+	// past them (a damaged file) ties to none
+	void BinInit(TSubModel *s, int Count, float4x4 *m, std::size_t MatrixCount, std::vector<std::string> *t, std::vector<std::string> *n, bool dynamic);
 	static void ReplacableSet(material_handle const *r, int a) {
 		ReplacableSkinId = r;
 		iAlpha = a; };
@@ -341,6 +343,7 @@ public: // Ra: tymczasowo
     int m_indexcount { 0 };
     int m_vertexcount { 0 }; // ilość wierzchołków
 private:
+	void dropBinary();
 	std::vector<std::string> Textures; // nazwy tekstur
 	std::vector<std::string> Names; // nazwy submodeli
     std::vector<float4x4> Matrices; // submodel matrices

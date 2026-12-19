@@ -22,6 +22,8 @@ add_executable(${UNIT_TESTS_NAME}
 	figures.cpp
 	engine_stubs.cpp
 	editor_stubs.cpp
+	# the messages of the network as they come from another machine (test_network_message.cpp)
+	"${CMAKE_SOURCE_DIR}/network/message.cpp"
 	# the geometry of the lines the track editor designs, standing on its own
 	"${CMAKE_SOURCE_DIR}/editor/editorAlignment.cpp"
 	# the structures under the tracks: one model of parts, and the crossing of a road with a track (test_structure.cpp, test_crossing.cpp)

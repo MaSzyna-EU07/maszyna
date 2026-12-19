@@ -1660,15 +1660,29 @@ save_result node_layers::save(std::vector<std::string> const &Rootstatements, st
 			result.backups.emplace_back(backup);
 		}
 	}
+	// the first save of a file leaves its original content next to it. made before any file is replaced: without the copy
+	// (the disk full) nothing is
+	for (auto const output : written)
+	{
+		auto const filepath{path(output)};
+		if (layer(output).editormade || false == std::filesystem::exists(filepath, error) || std::filesystem::exists(filepath + ".bak", error))
+		{
+			continue;
+		}
+		if (std::error_code copyerror; false == std::filesystem::copy_file(filepath, filepath + ".bak", copyerror))
+		{
+			std::filesystem::remove(filepath + ".bak", error);
+			for (auto const leftover : written)
+			{
+				std::filesystem::remove(path(leftover) + ".tmp", error);
+			}
+			return fail(format(STR_C("can't make a backup of file \"%s\": %s"), layer(output).name.c_str(), copyerror.message().c_str()));
+		}
+	}
 	std::vector<layer_handle> replaced;
 	for (auto const output : written)
 	{
 		auto const filepath{path(output)};
-		// the first save of a file leaves its original content next to it
-		if (false == layer(output).editormade && std::filesystem::exists(filepath, error) && false == std::filesystem::exists(filepath + ".bak", error))
-		{
-			std::filesystem::copy_file(filepath, filepath + ".bak", error);
-		}
 		std::filesystem::rename(filepath + ".tmp", filepath, error);
 		if (error)
 		{

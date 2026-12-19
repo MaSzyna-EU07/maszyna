@@ -3,6 +3,8 @@
 
 const NAMES = new Set(["report.json", "crash.upload.dmp", "log.txt"]);
 const MAX_UNPACKED = 512 * 1024 * 1024;
+// report.json is the one entry read whole: the dump is checked by its first bytes, the log not at all
+const MAX_REPORT = 1024 * 1024;
 
 export class PackageError extends Error {}
 
@@ -42,25 +44,48 @@ function entries(bytes) {
   return { view, found };
 }
 
-async function contents(bytes, view, entry) {
+// the first bytes of an entry, unpacked no further than they need
+async function head(bytes, view, entry, count) {
+  const packed = packedOf(bytes, view, entry);
+  if (entry.method === 0) {
+    return packed.subarray(0, count);
+  }
+  const reader = new Blob([packed]).stream().pipeThrough(new DecompressionStream("deflate-raw")).getReader();
+  const parts = [];
+  let length = 0;
+  try {
+    while (length < count) {
+      const { done, value } = await reader.read();
+      if (done) {
+        break;
+      }
+      parts.push(value);
+      length += value.length;
+    }
+  } catch {
+    throw new PackageError("a damaged entry");
+  } finally {
+    reader.cancel().catch(() => {});
+  }
+  const first = new Uint8Array(length);
+  let offset = 0;
+  for (const part of parts) {
+    first.set(part, offset);
+    offset += part.length;
+  }
+  return first.subarray(0, count);
+}
+
+function packedOf(bytes, view, entry) {
   const local = entry.local;
   if (local + 30 > bytes.length || view.getUint32(local, true) !== 0x04034b50) {
     throw new PackageError("not a zip");
   }
   const start = local + 30 + view.getUint16(local + 26, true) + view.getUint16(local + 28, true);
-  const packed = bytes.subarray(start, start + entry.packed);
-  if (entry.method === 0) {
-    return packed;
-  }
-  if (entry.method !== 8) {
+  if (entry.method !== 0 && entry.method !== 8) {
     throw new PackageError("unsupported compression");
   }
-  try {
-    const stream = new Blob([packed]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
-    return new Uint8Array(await new Response(stream).arrayBuffer());
-  } catch {
-    throw new PackageError("a damaged entry");
-  }
+  return bytes.subarray(start, start + entry.packed);
 }
 
 export async function checkPackage(bytes, crashId) {
@@ -79,9 +104,17 @@ export async function checkPackage(bytes, crashId) {
   if (!reportEntry) {
     throw new PackageError("no report.json");
   }
+  if (reportEntry.size > MAX_REPORT) {
+    throw new PackageError("report.json too large");
+  }
+  // the size the central directory declares is the sender's word: the entry is unpacked no further than the limit
+  const reportBytes = await head(bytes, view, reportEntry, MAX_REPORT + 1);
+  if (reportBytes.length > MAX_REPORT) {
+    throw new PackageError("report.json too large");
+  }
   let report;
   try {
-    report = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(await contents(bytes, view, reportEntry)));
+    report = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(reportBytes));
   } catch (error) {
     if (error instanceof PackageError) {
       throw error;
@@ -96,7 +129,7 @@ export async function checkPackage(bytes, crashId) {
   }
   const dumpEntry = found.find((entry) => entry.name === "crash.upload.dmp");
   if (dumpEntry) {
-    const dump = await contents(bytes, view, dumpEntry);
+    const dump = await head(bytes, view, dumpEntry, 4);
     if (dump.length < 4 || dump[0] !== 0x4d || dump[1] !== 0x44 || dump[2] !== 0x4d || dump[3] !== 0x50) {
       throw new PackageError("crash.upload.dmp is no minidump");
     }

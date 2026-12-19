@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "editor/editorGauge.hpp"
+#include "utilities/utilities.h"
 
 #include <algorithm>
 #include <array>
@@ -264,7 +265,7 @@ std::vector<profile> load_profiles(std::string const &File)
 
 void save_profiles(std::string const &File, std::vector<profile> const &Profiles)
 {
-	std::ofstream output{File};
+	std::ostringstream output;
 	for (auto const &profile : Profiles)
 	{
 		output << std::quoted(profile.name) << ' ' << kind_names[static_cast<int>(profile.kind)];
@@ -272,6 +273,8 @@ void save_profiles(std::string const &File, std::vector<profile> const &Profiles
 			output << ' ' << point.half_width << ' ' << point.height;
 		output << '\n';
 	}
+	// in text mode as it always was. one that can't be written leaves the profiles the file had
+	WriteFileWhole(File, output.view(), std::ios::out);
 }
 
 // the widening of one side of the route, from the curvature and the cant, put to the sections
