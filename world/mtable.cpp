@@ -9,10 +9,20 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "world/mtable.h"
+#include "world/timetablejson.h"
+#include "world/timetablestart.h"
 #include "utilities/Globals.h"
 #include "simulation/simulationtime.h"
 #include "utilities/dictionary.h"
+#include "utilities/Logs.h"
 #include "utilities/utilities.h"
+#include "world/stationnames.h"
+
+#include <format>
+#include <fstream>
+#include <iterator>
+
+using namespace Mtable;
 
 double TTrainParameters::CheckTrainLatency() const
 {
@@ -20,17 +30,6 @@ double TTrainParameters::CheckTrainLatency() const
         return LastStationLatency; /*spoznienie + lub do przodu - z tolerancja 1 min*/
     else
         return 0;
-}
-
-double TTrainParameters::WatchMTable(double DistCounter) const
-{ // zwraca odleglość do najblizszej stacji z zatrzymaniem
-    double dist;
-
-    if (Direction == 1)
-        dist = TimeTable[StationIndex].km - TimeTable[0].km - DistCounter;
-    else
-        dist = TimeTable[0].km - TimeTable[StationIndex].km - DistCounter;
-    return dist;
 }
 
 std::string TTrainParameters::NextStop() const
@@ -72,11 +71,6 @@ bool TTrainParameters::IsStop() const
         return true; // na ostatnim się zatrzymać zawsze
 }
 
-bool TTrainParameters::IsLastStop() const {
-
-    return StationIndex >= StationCount;
-}
-
 TMTableLine const &TTrainParameters::TimeTableEntryAhead( int Offset ) const
 { // wpis rozkladu Offset pozycji za aktualnym (bez pomijania przelotow);
   // poza zakresem 1..StationCount zwraca techniczny wpis zerowy
@@ -107,6 +101,16 @@ sound_source TTrainParameters::current_stop_sound() const {
         return TimeTable[ StationIndex ].name_sound;
     else
         return { sound_placement::engine };
+}
+
+timetable::service_flags const &TTrainParameters::stop_flags() const {
+
+    return TimeTable[ timetable::stop_flags_entry( StationIndex, StationCount ) ].flags;
+}
+
+timetable::service_flags const &TTrainParameters::run_flags() const {
+
+    return TimeTable[ timetable::run_flags_entry( StationIndex, StationCount ) ].flags;
 }
 
 bool TTrainParameters::UpdateMTable( scenario_time const &Time, std::string const &NewName ) {
@@ -148,14 +152,16 @@ bool TTrainParameters::UpdateMTable(double hh, double mm, std::string_view NewNa
     return OK; /*czy jest nastepna stacja*/
 }
 
-bool Mtable::TTrainParameters::RewindTimeTable(std::string actualStationName) {
+bool Mtable::TTrainParameters::RewindTimeTable(std::string const &actualStationName) {
 
-    if( actualStationName.compare( 0, 19, "PassengerStopPoint:" ) == 0 ) {
-        actualStationName = ToLower( actualStationName.substr( 19 ) );
-    }
+    // the text of a W4 or a plain name, spelled the way its file has it: with or without the polish letters, in any case
+    auto const isstoppoint { actualStationName.starts_with( timetable::stop_point_prefix ) };
     for( auto i = 1; i <= StationCount; ++i ) {
         // przechodzimy po całej tabelce i sprawdzamy nazwy stacji (bez pierwszej)
-        if (ToLower(TimeTable[i].StationName) == actualStationName) {
+        auto const &stationname { TimeTable[i].StationName };
+        if( isstoppoint ?
+                timetable::stop_point_is_for( actualStationName, stationname ) :
+                timetable::same_station( actualStationName, stationname ) ) {
             // nazwa stacji zgodna więc ustawiamy na poprzednią, żeby w następnym kroku poprawnie obsłużyć
             StationIndex = i;
             NextStationName = TimeTable[ i ].StationName;
@@ -208,6 +214,29 @@ std::string TTrainParameters::ShowRelation() const
         return "";
 }
 
+std::string TTrainParameters::relation_caption() const
+{
+    if (Relation1 != "" && Relation2 != "")
+        return timetable::station_caption( RelationLabel1 ) + " - " + timetable::station_caption( RelationLabel2 );
+    else
+        return "";
+}
+
+std::string TTrainParameters::station_caption( std::string const &Name ) const
+{
+    // the station the train makes for first, then the rest of the table
+    if( StationIndex >= 0 && StationIndex <= StationCount && TimeTable[ StationIndex ].StationName == Name ) {
+        return timetable::station_caption( TimeTable[ StationIndex ].StationLabel );
+    }
+    for( auto i = 1; i <= StationCount; ++i ) {
+        if( TimeTable[ i ].StationName == Name ) {
+            return timetable::station_caption( TimeTable[ i ].StationLabel );
+        }
+    }
+    // not a station of the timetable
+    return timetable::station_caption( Name );
+}
+
 TTrainParameters::TTrainParameters(std::string const &NewTrainName)
 /*wstępne ustawienie parametrów rozkładu jazdy*/
 {
@@ -226,6 +255,8 @@ void TTrainParameters::NewName(std::string_view NewTrainName)
     Direction = 1;
     Relation1 = "";
     Relation2 = "";
+    RelationLabel1 = "";
+    RelationLabel2 = "";
     for (auto &tableline : TimeTable)
     {
         tableline = TMTableLine();
@@ -234,6 +265,7 @@ void TTrainParameters::NewName(std::string_view NewTrainName)
     BrakeRatio = 0;
     LocSeries = "";
     LocLoad = 0;
+    card.reset();
 }
 
 void TTrainParameters::UpdateVelocity(int /*Stationcount*/, double vActual)
@@ -241,7 +273,6 @@ void TTrainParameters::UpdateVelocity(int /*Stationcount*/, double vActual)
 // wywoływane z numerem ostatniego przetworzonego przystanku
 {
     int i = StationCount;
-    // TTVmax:=vActual;  {PROWIZORKA!!!}
     while (i >= 0 && TimeTable[i].vmax == -1)
     {
         TimeTable[i].vmax = static_cast<float>(vActual); // prędkość dojazdu do przystanku i
@@ -249,341 +280,123 @@ void TTrainParameters::UpdateVelocity(int /*Stationcount*/, double vActual)
     }
 }
 
-// bool TTrainParameters::LoadTTfile(std::string scnpath, int iPlus, double vmax)
-//{
-//	return false;
-//}
+namespace {
+
+// what a timetable file holds, taken over by the timetable of the train
+void takeTimetable(TTrainParameters &train, timetable_data const &data)
+{
+    train.TrainName = data.TrainName;
+    train.TrainCategory = data.TrainCategory;
+    train.TrainLabel = data.TrainLabel;
+    train.Relation1 = data.Relation1;
+    train.Relation2 = data.Relation2;
+    train.RelationLabel1 = data.RelationLabel1;
+    train.RelationLabel2 = data.RelationLabel2;
+    train.BrakeRatio = data.BrakeRatio;
+    train.LocSeries = data.LocSeries;
+    train.LocLoad = data.LocLoad;
+    train.StationCount = data.StationCount;
+    for( auto i = 0; i <= MaxTTableSize; ++i ) {
+        static_cast<TMTableEntry &>( train.TimeTable[ i ] ) = data.TimeTable[ i ];
+    }
+    train.card = data.card;
+}
+
+// the timetable of the train read from the file the SKSRJ generator exports, <train>.json next to the scenery. returns
+// false when there is none, or none which can be read: the text timetable is read then
+bool loadTimetableJson(TTrainParameters &train, std::string const &scnpath)
+{
+    auto filename{scnpath + train.TrainName + ".json"};
+    replace_slashes(filename);
+    if (false == FileExists(filename))
+    {
+        // the name of the train comes in lowercase, the file can be named in another case
+        filename = FileCased(filename);
+        if (filename.empty())
+            return false;
+    }
+    std::ifstream file{filename, std::ios::binary};
+    std::string const text{std::istreambuf_iterator<char>{file}, {}};
+    timetable_data data;
+    data.TrainName = train.TrainName;
+    auto const error{read_timetable_json(text, data)};
+    if (error == timetable_foreign)
+        return false;
+    if (error != 0)
+    {
+        ErrorLog(std::format("Bad timetable: cannot read {}, error {}", filename, error));
+        return false;
+    }
+    takeTimetable(train, data);
+    return true;
+}
+
+// the timetable of the train read from its file next to the scenery, or the speed which a number in place of the name
+// of the timetable gives. returns the conversion error, 0 when there is none
+int loadTimetable(TTrainParameters &train, std::string const &scnpath, double vmax)
+{
+    if (loadTimetableJson(train, scnpath))
+        return 0;
+
+    std::string s;
+    std::ifstream fin;
+
+    int conversionerror = 0;
+    s = scnpath + train.TrainName + ".txt";
+	replace_slashes(s);
+    // Ra 2014-09: ustalić zasady wyznaczenia pierwotnego pliku przy przesuniętych rozkładach
+    // (kolejny pociąg dostaje numer +2)
+    fin.open(s.c_str()); // otwieranie pliku
+    if (false == fin.is_open())
+    {
+        // the name of the train comes in lowercase, the file can be named in another case
+        if (auto const cased{FileCased(s)}; false == cased.empty())
+        {
+            fin.clear();
+            fin.open(cased);
+        }
+    }
+	replace_slashes(s);
+
+    if (!fin.is_open())
+    { // jeśli nie ma pliku
+        vmax = atoi(train.TrainName.c_str()); // nie ma pliku ale jest liczba
+        if (vmax > 10 && vmax < 200)
+        {
+            train.TTVmax = vmax; // Ra 2014-07: zamiast rozkładu można podać Vmax
+            train.UpdateVelocity(train.StationCount, vmax); // ograniczenie do prędkości startowej
+            conversionerror = 0;
+        }
+        else
+            conversionerror = -8; /*Ra: ten błąd jest niepotrzebny*/
+    }
+    else
+    { /*analiza rozkładu jazdy*/
+        timetable_data data;
+        data.TrainName = train.TrainName;
+        conversionerror = read_timetable( fin, data );
+        fin.close();
+        takeTimetable( train, data );
+    }
+    return conversionerror;
+}
+
+} // namespace
 
 bool TTrainParameters::LoadTTfile(std::string const &scnpath, int iPlus, double vmax)
 // wczytanie pliku-tabeli z rozkładem przesuniętym o (fPlus); (vMax) nie ma znaczenia
 {
-    std::string lines;
-    std::string s;
-    std::ifstream fin;
-    bool EndTable;
-    double vActual;
-
     int conversionerror = 0;
-    EndTable = false;
     if (TrainName == "")
     { // jeśli pusty rozkład
         // UpdateVelocity(StationCount,vMax); //ograniczenie do prędkości startowej
     }
     else
     {
-        vActual = -1;
-        s = scnpath + TrainName + ".txt";
-		replace_slashes(s);
-        // Ra 2014-09: ustalić zasady wyznaczenia pierwotnego pliku przy przesuniętych rozkładach
-        // (kolejny pociąg dostaje numer +2)
-        fin.open(s.c_str()); // otwieranie pliku
-        if (false == fin.is_open())
-        {
-            // the name of the train comes in lowercase, the file can be named in another case
-            if (auto const cased{FileCased(s)}; false == cased.empty())
-            {
-                fin.clear();
-                fin.open(cased);
-            }
-        }
-		replace_slashes(s);
-
-        if (!fin.is_open())
-        { // jeśli nie ma pliku
-            vmax = atoi(TrainName.c_str()); // nie ma pliku ale jest liczba
-            if (vmax > 10 && vmax < 200)
-            {
-                TTVmax = vmax; // Ra 2014-07: zamiast rozkładu można podać Vmax
-                UpdateVelocity(StationCount, vmax); // ograniczenie do prędkości startowej
-                conversionerror = 0;
-            }
-            else
-                conversionerror = -8; /*Ra: ten błąd jest niepotrzebny*/
-        }
-        else
-        { /*analiza rozkładu jazdy*/
-            conversionerror = 0;
-            while (fin.good() && !(conversionerror != 0 || EndTable))
-            {
-                std::getline(fin, lines); /*wczytanie linii*/
-                if (contains( lines, "___________________") ) /*linia pozioma górna*/
-                {
-                    fin >> s;
-                    if (s == "[") /*lewy pion*/
-                    {
-                        fin >> s;
-                        if (s == "Rodzaj") /*"Rodzaj i numer pociagu"*/
-                            do
-                            {
-                                fin >> s;
-                            } while (!(s == "|") || fin.eof()); /*środkowy pion*/
-                    }
-                }
-                else if (lines == "")
-                {
-                    fin.close();
-                    break;
-                }
-                fin >> s; /*nazwa pociągu*/
-                // if LowerCase(s)<>ExtractFileName(TrainName) then {musi być taka sama, jak nazwa
-                // pliku}
-                // ConversionError:=-7 {błąd niezgodności}
-                TrainName = s; // nadanie nazwy z pliku TXT (bez ścieżki do pliku)
-				while (fin >> s || fin.bad())
-				{
-					if (contains( s,"_______|") )
-					{
-						break;
-					}
-					if (s == "Kategoria")
-					{
-						do
-						{
-							fin >> s;
-						} while (!(s == "|" || fin.bad()));
-						fin >> TrainCategory;
-		                        continue;
-					}
-					if (s == "Nazwa")
-			                {
-			                        do
-			                        {
-			                            fin >> s;
-				                } while (!(s == "|" || fin.bad()));
-			                        fin >> TrainLabel;
-			                        continue;
-			                 }
-				} // while (!(s == "Seria"));
-                // else
-                { /*czytaj naglowek*/
-                    while (fin >> s || !fin.bad())
-                    {
-                        if (s == "[")
-                            break;
-                    } // while (!() || (fin.eof())); /*pierwsza linia z relacją*/
-                    while (fin >> s || !fin.bad())
-                    {
-                        if (s != "|")
-                            break;
-                    } // while (!(() || fin.eof()));
-                    if( s != "|" ) {
-                        Relation1 = s;
-                        win1250_to_ascii( Relation1 );
-                    }
-                    else
-                        conversionerror = -5;
-                    while (fin >> s || !fin.bad())
-                    {
-                        if (s == "Relacja")
-                            break;
-                    } // while (
-                    //  !( || (fin.eof()))); /*druga linia z relacją*/
-                    while (fin >> s || !fin.bad())
-                    {
-                        if (s == "|")
-                            break;
-                    } // while (!( || (fin.eof())));
-                    fin >> Relation2;
-                    win1250_to_ascii( Relation2 );
-                    while (fin >> s || !fin.bad())
-                    {
-                        if (s == "Wymagany")
-                            break;
-                    } // while (!();
-                    while (fin >> s || !fin.bad())
-                    {
-                        if (s == "|" || s == "\n")
-                            break;
-                    } // while (!());
-                    fin >> s;
-                    s = s.substr(0, s.find("%"));
-                    BrakeRatio = atof(s.c_str());
-                    while (fin >> s || fin.bad())
-                    {
-                        if (s == "Seria")
-                            break;
-                    } // while (!(s == "Seria"));
-                    do
-                    {
-                        fin >> s;
-                    } while (!(s == "|" || fin.bad()));
-                    fin >> LocSeries;
-                    fin >> LocLoad; // = s2rE(ReadWord(fin));
-                    do
-                    {
-                        fin >> s;
-                    } while (!(contains( s,"[______________" ) || fin.bad()));
-                    auto activeradiochannel{ -1 };
-                    while (!fin.bad() && !EndTable)
-                    {
-                        ++StationCount;
-                        do
-                        {
-                            fin >> s;
-                        } while (!(s == "[" || fin.bad()));
-                        TMTableLine *record = &TimeTable[StationCount];
-                        {
-                            if (s == "[")
-                                fin >> s;
-                            else
-                                conversionerror = -4;
-                            if (false == contains( s,"|") )
-                            {
-                                record->km = static_cast<float>(atof(s.c_str()));
-                                fin >> s;
-                            }
-                            if (contains( s,"|_____|")) /*zmiana predkosci szlakowej*/
-                                UpdateVelocity(StationCount, vActual);
-                            else
-                            {
-                                fin >> s;
-                                if (false == contains(s,"|"))
-                                    vActual = atof(s.c_str());
-                            }
-                            while (false == contains( s,"|"))
-                                fin >> s;
-                            fin >> record->StationName;
-                            // get rid of non-ascii chars. TODO: run correct version based on locale
-                            win1250_to_ascii( record->StationName ); 
-                            do
-                            {
-                                fin >> s;
-                            } while (!(s == "1" || s == "2" || fin.bad()));
-                            record->TrackNo = atoi(s.c_str());
-                            fin >> s;
-                            if (s != "|")
-                            {
-                                if (contains( s, hrsd) )
-                                {
-                                    record->Ah = atoi( s.substr(0, s.find(hrsd)).c_str()); // godzina przyjazdu
-                                    record->Am = static_cast<float>(atof(s.substr(s.find(hrsd) + 1, s.length()).c_str())); // minuta przyjazdu
-                                }
-                                else
-                                {
-                                    record->Ah = TimeTable[StationCount - 1].Ah; // godzina z poprzedniej pozycji
-                                    record->Am = static_cast<float>(atof(s.c_str())); // bo tylko minuty podane
-                                }
-                            }
-                            do
-                            {
-                                fin >> s;
-                            } while (!(s != "|" || fin.bad()));
-                            if (s != "]")
-                                record->tm = static_cast<float>(atof(s.c_str()));
-                            do
-                            {
-                                fin >> s;
-                            } while (!(s == "[" || fin.bad()));
-                            fin >> s;
-                            if (false == contains(s,"|"))
-                            {
-                                /*tu s moze byc miejscem zmiany predkosci szlakowej*/
-                                fin >> s;
-                            }
-                            if (s.find("|_____|") !=
-                                std::string::npos) /*zmiana predkosci szlakowej*/
-                                UpdateVelocity(StationCount, vActual);
-                            else
-                            {
-                                fin >> s;
-                                if (false == contains(s,"|"))
-                                    vActual = atof(s.c_str());
-                            }
-                            while (false == contains(s,"|"))
-                                fin >> s;
-                            // stationware. added fix for empty entry
-                            fin >> s;
-                            while( false == ( s == "1"
-                                           || s == "2"
-                                           || fin.bad() ) ) {
-                                record->StationWare += s;
-                                fin >> s;
-                            }
-                            // cache relevant station data
-                            record->is_maintenance = contains(s, "pt");
-                            {
-                                auto const stationware { Split( record->StationWare, ',' ) };
-                                for( auto const &entry : stationware ) {
-                                    if( entry.front() != 'R' ) {
-                                        continue;
-                                    }
-                                    auto const [entrytype, entrynumber]{ split_string_and_number( entry ) };
-                                    if( entrytype == "R"
-                                     && entrynumber <= 10 ) {
-                                        auto const radiochannel { entrynumber };
-                                        if( record->radio_channel == -1
-                                         || radiochannel != activeradiochannel ) {
-                                            // if the station has more than one radiochannel listed,
-                                            // it generally means we should switch to the one we weren't using so far
-                                            // TODO: reverse this behaviour (keep the channel used so far) once W28 signs are included in the system
-                                            record->radio_channel = radiochannel;
-                                        }
-                                    }
-                                }
-                                if( record->radio_channel != -1 ) {
-                                    activeradiochannel = record->radio_channel;
-                                }
-                            }
-                            record->TrackNo = atoi(s.c_str());
-                            fin >> s;
-                            if (s != "|")
-                            {
-                                if (contains( s, hrsd) )
-                                {
-                                    record->Dh = atoi(s.substr(0, s.find(hrsd)).c_str()); // godzina odjazdu
-                                    record->Dm = static_cast<float>(atof(s.substr(s.find(hrsd) + 1, s.length()).c_str())); // minuta odjazdu
-                                }
-                                else
-                                {
-                                    record->Dh = TimeTable[StationCount - 1].Dh; // godzina z poprzedniej pozycji
-                                    record->Dm = static_cast<float>(atof(s.c_str())); // bo tylko minuty podane
-                                }
-                            }
-                            else
-                            {
-                                record->Dh = record->Ah; // odjazd o tej samej, co przyjazd (dla ostatniego też)
-                                record->Dm = record->Am; // bo są używane do wyliczenia opóźnienia po dojechaniu
-                            }
-                            do
-                            {
-                                fin >> s;
-                            } while (!(s != "|" || fin.bad()));
-                            if (s != "]")
-                                record->tm = static_cast<float>(atof(s.c_str()));
-                            do
-                            {
-                                fin >> s;
-                            } while (!(contains( s, "[" ) || fin.bad()));
-                            if (false == contains( s, "_|_"))
-                                fin >> s;
-                            if (false == contains( s, "|"))
-                            {
-                                /*tu s moze byc miejscem zmiany predkosci szlakowej*/
-                                fin >> s;
-                            }
-                            if (contains( s, "|_____|") ) /*zmiana predkosci szlakowej*/
-                                UpdateVelocity(StationCount, vActual);
-                            else
-                            {
-                                fin >> s;
-                                if (false == contains( s, "|"))
-                                    vActual = atof(s.c_str());
-                            }
-                            while (false == contains( s, "|" ) )
-                                fin >> s;
-                            while (false == contains(s, "]"))
-                                fin >> s;
-                            if (contains( s,"_|_") )
-                                EndTable = true;
-                        } /*timetableline*/
-                    }
-                }
-            } /*while eof*/
-            fin.close();
-        }
+        conversionerror = loadTimetable( *this, scnpath, vmax );
     }
-    // jeśli nazwa pierwszego zgodna z relacją
-    if (conversionerror == 0 && TimeTable[1].StationName == Relation1 && TimeTable[1].Ah < 0) // a nie podany czas przyjazdu
+    // jeśli nazwa pierwszego zgodna z relacją (bez względu na wielkość liter)
+    if (conversionerror == 0 && timetable::starts_at( TimeTable[1].StationName, Relation1 ) && TimeTable[1].Ah < 0) // a nie podany czas przyjazdu
     { // to mamy zatrzymanie na pierwszym, a nie przelot
         TimeTable[1].Ah = TimeTable[1].Dh;
         TimeTable[1].Am = TimeTable[1].Dm;
@@ -593,6 +406,9 @@ bool TTrainParameters::LoadTTfile(std::string const &scnpath, int iPlus, double 
     // potentially offset table times
     if( auto const timeoffset { static_cast<int>( Global.ScenarioTimeOffset * 60 ) + iPlus }; timeoffset != 0 ) // jeżeli jest przesunięcie rozkładu
     {
+        if( card ) {
+            card = timetable::MovedInTime( *card, timeoffset );
+        }
         long i_end = StationCount + 1;
         float adjustedtime; // do zwiększania czasu
         for (auto i = 1; i < i_end; ++i) // bez with, bo ciężko się przenosi na C++
@@ -680,26 +496,5 @@ void TTrainParameters::serialize( dictionary_source *Output ) const {
             Output->insert( stationlabel + "dm", timetableline.Dm );
             Output->insert( stationlabel + "tracks", timetableline.TrackNo );
         }
-    }
-}
-
-void TMTableTime::UpdateMTableTime(double deltaT)
-// dodanie czasu (deltaT) w sekundach, z przeliczeniem godziny
-{
-    mr += deltaT; // dodawanie sekund
-    while (mr >= 60.0) // przeliczenie sekund do właściwego przedziału
-    {
-        mr -= 60.0;
-        ++mm;
-    }
-    while (mm > 59) // przeliczenie minut do właściwego przedziału
-    {
-        mm -= 60;
-        ++hh;
-    }
-    while (hh > 23) // przeliczenie godzin do właściwego przedziału
-    {
-        hh -= 24;
-        ++dd; // zwiększenie numeru dnia
     }
 }

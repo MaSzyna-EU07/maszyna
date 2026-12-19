@@ -1356,6 +1356,7 @@ void srk_tool::render_found()
 				m_picked = track;
 				m_view.focus_track(*track, 0, track->m_paths.front().points[segment_data::point::start]);
 			}
+		item_tooltip("Opens this station as a schematic and shows its first switch in the view");
 	}
 	ImGui::EndChild();
 }
@@ -1433,7 +1434,7 @@ void srk_tool::render_summary(bool const Line)
 		ImGui::Text("%.0f m", braking_of_open());
 		ImGui::EndTable();
 	}
-	if (ImGui::SmallButton(STR_C("Change in the Station tool")))
+	if (ImGui::SmallButton((std::string{ui::with_key(STR_C("Change in the Station tool"), editor_commands::command::tracks_station)} + "##Change in the Station tool").c_str()))
 		m_view.show_track_tab(editor_track_tab::station);
 	item_tooltip("The name, the code, the line, the km and the braking distance of the station are set in the Station tool");
 }
@@ -1443,22 +1444,30 @@ void srk_tool::render_station()
 	auto const &layout{*m_layout};
 	if (begin_fields("##srkstation"))
 	{
-		auto const text = [&](char const *Label, char const *Id, std::string const &Value, char const *Hint, auto const &Set) {
+		// Ascii: the value goes into the names the editor gives (editor_track::name_valid), so a letter outside of ASCII is dropped as it's typed
+		auto const text = [this](char const *Label, char const *Id, std::string const &Value, char const *Hint, auto const &Set, bool const Ascii = false) {
 			field_row(Label);
 			std::array<char, 128> buffer{};
 			Value.copy(buffer.data(), buffer.size() - 1);
-			if (ImGui::InputTextWithHint(Id, Hint, buffer.data(), buffer.size()))
+			bool dropped{false};
+			if (ImGui::InputTextWithHint(Id, Hint, buffer.data(), buffer.size(), Ascii ? ImGuiInputTextFlags_CallbackCharFilter : ImGuiInputTextFlags_None, ascii_only_filter, &dropped))
 			{
 				Set(std::string{buffer.data()});
 				m_changed = true;
 			}
+			if (dropped)
+			{
+				begin_status();
+				refuse(STR("The name can hold ASCII only: no Polish letters or other characters outside of it"));
+			}
 		};
 		auto const *entry{m_record >= 0 ? &m_records[m_record] : nullptr};
-		text("Name", "##srkname", entry != nullptr ? entry->name : std::string{}, example("Biała Podlaska").c_str(), [&](std::string const &Value) { record_of_open().name = Value; });
-		text("Code", "##srkcode", entry != nullptr ? entry->code : std::string{}, example("BPd").c_str(), [&](std::string const &Value) { record_of_open().code = word_of(Value) == "-" ? std::string{} : word_of(Value); });
+		text("Name", "##srkname", entry != nullptr ? entry->name : std::string{}, example("Biała Podlaska").c_str(), [this](std::string const &Value) { record_of_open().name = Value; });
+		item_tooltip("The name of the station, as the list of the stations and the title of its schematic show it");
+		text("Code", "##srkcode", entry != nullptr ? entry->code : std::string{}, example("BPd").c_str(), [this](std::string const &Value) { record_of_open().code = word_of(Value) == "-" ? std::string{} : word_of(Value); }, true);
 		item_tooltip("The abbreviation of the station: the names of its switches, track circuits and signals begin with it");
 		auto const line_hint{line_of_open()};
-		text("Line", "##srkline", entry != nullptr ? entry->line : std::string{}, line_hint.empty() ? example("2").c_str() : line_hint.c_str(), [&](std::string const &Value) { record_of_open().line = word_of(Value) == "-" ? std::string{} : word_of(Value); });
+		text("Line", "##srkline", entry != nullptr ? entry->line : std::string{}, line_hint.empty() ? example("2").c_str() : line_hint.c_str(), [this](std::string const &Value) { record_of_open().line = word_of(Value) == "-" ? std::string{} : word_of(Value); });
 		item_tooltip("The number of the railway line the station lies on, as the block sections between the stations are named after it");
 		double known{0.0};
 		if (km_of_line((layout.from + layout.to) * 0.5, known))
@@ -1470,7 +1479,7 @@ void srk_tool::render_station()
 		else
 		{
 			auto const hint{layout.kilometrage && km_of_open((layout.from + layout.to) * 0.5, known) ? format("%.3f", known) : example("189.563")};
-			text("Km", "##srkkm", entry != nullptr ? entry->km : std::string{}, hint.c_str(), [&](std::string const &Value) {
+			text("Km", "##srkkm", entry != nullptr ? entry->km : std::string{}, hint.c_str(), [this](std::string const &Value) {
 				auto km{word_of(Value)};
 				std::replace(km.begin(), km.end(), ',', '.');
 				record_of_open().km = km == "-" ? std::string{} : km;
@@ -1479,7 +1488,7 @@ void srk_tool::render_station()
 			// a km typed here is the station's alone: the one of the line serves the posts and the next stations too
 			ImGui::TableNextRow();
 			ImGui::TableSetColumnIndex(1);
-			if (ImGui::SmallButton(STR_C("Set the km of the line (X)")))
+			if (ImGui::SmallButton(ui::with_key(STR_C("Set the km of the line"), editor_commands::command::tracks_kilometrage)))
 				m_guide.open_kilometrage();
 			item_tooltip("The km typed above is this station's alone. Set with the Kilometrage tool, the km of the line serves this station, the next ones and the hectometre posts, typed once");
 		}
@@ -1582,7 +1591,9 @@ void srk_tool::render_station()
 			ImGui::EndTable();
 		}
 	ImGui::Spacing();
-	if (ImGui::CollapsingHeader(format("%s (%zu)###srkswitches", STR_C("Switches"), layout.switches.size()).c_str(), ImGuiTreeNodeFlags_DefaultOpen))
+	auto const listed{ImGui::CollapsingHeader(format("%s (%zu)###srkswitches", STR_C("Switches"), layout.switches.size()).c_str(), ImGuiTreeNodeFlags_DefaultOpen)};
+	item_tooltip("The switches of the station with their type and their km, or their distance along the station without a kilometrage");
+	if (listed)
 		render_switches();
 }
 
@@ -1594,7 +1605,8 @@ void srk_tool::render_switches()
 	ImGui::TableSetupScrollFreeze(0, 1);
 	ImGui::TableSetupColumn(STR_C("Switch"), ImGuiTableColumnFlags_WidthStretch, 0.35f);
 	ImGui::TableSetupColumn(STR_C("Type"), ImGuiTableColumnFlags_WidthStretch, 0.45f);
-	ImGui::TableSetupColumn(STR_C("km"), ImGuiTableColumnFlags_WidthStretch, 0.2f);
+	// without a kilometrage the column holds the distance along the station, in m
+	ImGui::TableSetupColumn(layout.kilometrage ? STR_C("km") : STR_C("Along, m"), ImGuiTableColumnFlags_WidthStretch, 0.2f);
 	ImGui::TableHeadersRow();
 	auto *selected{m_selection.selected_track()};
 	for (std::size_t index = 0; index < layout.switches.size(); ++index)
@@ -1609,6 +1621,7 @@ void srk_tool::render_switches()
 			m_picked = track;
 			m_view.focus_track(*track, 0, start);
 		}
+		item_tooltip("Selects the switch and shows it in the view");
 		ImGui::TableNextColumn();
 		auto const record{switch_store::named(*track)};
 		ImGui::TextUnformatted(record ? switch_store::label(*record).c_str() : track->eType == tt_Switch ? STR_C("switch") : track->eType == tt_Cross ? STR_C("crossing") : STR_C("turntable"));
@@ -1639,7 +1652,9 @@ void srk_tool::render_station_signals()
 	m_signals.render_signal_templates({"main", "shunt"});
 	// what the signals placed lack, checked again after each change
 	ImGui::Spacing();
-	if (ImGui::CollapsingHeader(format("%s###srkcheck", STR_C("Signalling check")).c_str(), ImGuiTreeNodeFlags_DefaultOpen))
+	auto const checked{ImGui::CollapsingHeader(format("%s###srkcheck", STR_C("Signalling check")).c_str(), ImGuiTreeNodeFlags_DefaultOpen)};
+	item_tooltip("What the signals placed lack, checked again after each change: the SHP resonators, the lengths of the station tracks, the lights of the signals");
+	if (checked)
 		render_check();
 }
 
@@ -1661,8 +1676,33 @@ void srk_tool::render_line_block()
 
 void srk_tool::render_check()
 {
-	render_problems();
-	ImGui::SeparatorText(STR_C("SHP"));
+	// what the signals and the tracks are joined by: the tracks reading the signals, the lines and their block sections
+	ImGui::SeparatorText(STR_C("Signals and tracks joined"));
+	item_tooltip("Whether each signal is read by a track, each line out of the station goes on to the next one without a track missing, each track of a line of the automatic block lies in a block section and each block section has its tracks");
+	if (false == m_problems.empty())
+		render_problems();
+	else if (m_signals_known)
+		ImGui::TextDisabled("%s", STR_C("Nothing to repair"));
+	// the signals themselves: their lights against their routes and their SHP resonators
+	ImGui::SeparatorText(STR_C("Signal lights and SHP"));
+	item_tooltip("Whether the lights of each signal show all its routes need, and whether each signal that needs an SHP resonator has one in its place");
+	render_shp();
+	ImGui::Spacing();
+	auto const heads{ImGui::CollapsingHeader(format("%s (%zu)###srkheads", STR_C("Signal heads"), static_cast<std::size_t>(std::count_if(m_heads.begin(), m_heads.end(), [](head_check const &Head) { return Head.station; }))).c_str(), ImGuiTreeNodeFlags_DefaultOpen)};
+	item_tooltip("The signals of the station and its lines whose lights don't fit their routes, or whose SHP resonator is missing, and each main signal of the station");
+	if (heads)
+		render_heads();
+	// the station tracks: how long a train each takes between its signals
+	ImGui::SeparatorText(STR_C("Station track lengths"));
+	item_tooltip("The useful length of each station track each way, from the signal a train stops by back to the joint, the fouling point or the level crossing behind it, in m");
+	auto const lengths{ImGui::CollapsingHeader(format("%s (%zu)###srklengths", STR_C("Track lengths"), m_lengths.size()).c_str(), ImGuiTreeNodeFlags_DefaultOpen)};
+	item_tooltip("The station tracks with their useful length each way, in m, and the longest train they take");
+	if (lengths)
+		render_lengths();
+}
+
+void srk_tool::render_shp()
+{
 	std::array<std::size_t, 5> states{};
 	for (auto const &head : m_heads)
 		++states[static_cast<std::size_t>(head.shp_of())];
@@ -1687,12 +1727,6 @@ void srk_tool::render_check()
 		                          (nowhere > 0 ? ", " + format(STR_P("%zu with the tracks ending short of the place of its resonator", "%zu with the tracks ending short of the places of their resonators", nowhere), nowhere) : std::string{})).c_str());
 		ImGui::PopStyleColor();
 	}
-	ImGui::Spacing();
-	if (ImGui::CollapsingHeader(format("%s (%zu)###srklengths", STR_C("Track lengths"), m_lengths.size()).c_str(), ImGuiTreeNodeFlags_DefaultOpen))
-		render_lengths();
-	ImGui::Spacing();
-	if (ImGui::CollapsingHeader(format("%s (%zu)###srkheads", STR_C("Signal heads"), static_cast<std::size_t>(std::count_if(m_heads.begin(), m_heads.end(), [](head_check const &Head) { return Head.station; }))).c_str(), ImGuiTreeNodeFlags_DefaultOpen))
-		render_heads();
 }
 
 void srk_tool::render_lines()
@@ -1828,6 +1862,7 @@ void srk_tool::render_lines()
 					set(row, block_kind::semi);
 					changed = true;
 				}
+				item_tooltip("No block signals along the line: a warning disc ToA the braking distance before the entry signal");
 				ImGui::EndCombo();
 			}
 			ImGui::EndDisabled();
@@ -2252,6 +2287,7 @@ void srk_tool::render_lengths()
 			dimmed(STR_C("Set the track circuits first: the station tracks are measured by their numbers, from their joints, the fouling points and the signals"));
 			if (ImGui::Button((std::string{STR_C("Set the track circuits")} + "##srklengthcircuits").c_str(), ImVec2(-1.0f, 0.0f)))
 				set_circuits();
+			item_tooltip("Cuts the tracks of the station at the joints of the track circuits and names the circuits, as the same button of the Station tool does. One step of undo");
 		}
 		return;
 	}
@@ -2330,6 +2366,7 @@ void srk_tool::render_lengths()
 		dimmed(STR_C("No signal stands by the station tracks yet, the lengths run between the fouling points: set the signals for the useful ones"));
 		if (ImGui::Button((std::string{STR_C("Set the signals")} + "##srklengthsignals").c_str(), ImVec2(-1.0f, 0.0f)))
 			set_signals();
+		item_tooltip("Places the signals of the station, as Set the signals above does. One step of undo");
 	}
 	if (ImGui::Button(STR_C("Copy the list of tracks"), ImVec2(-1.0f, 0.0f)))
 	{
@@ -2406,6 +2443,7 @@ void srk_tool::render_heads()
 		dimmed(STR_C("No main signal stands by the station yet: its lights are checked once one does"));
 		if (ImGui::Button((std::string{STR_C("Set the signals")} + "##srkheads").c_str(), ImVec2(-1.0f, 0.0f)))
 			set_signals();
+		item_tooltip("Places the signals of the station, as Set the signals above does. One step of undo");
 		return;
 	}
 	auto const line{speed_of_open()};
@@ -3580,6 +3618,7 @@ void srk_tool::render_problems()
 		ImGui::PushStyleColor(ImGuiCol_Text, problem.signal != 0 || problem.lines ? kDoubtful : kWrong);
 		if (ImGui::Selectable((problem.text + "##srkproblem" + std::to_string(index)).c_str()))
 			m_view.fly_to(problem.at + glm::dvec3{0.0, 4.0, 0.0}, glm::normalize(glm::dvec3{0.3, -0.5, 0.8}), 60.0);
+		item_tooltip("Flies the camera to the place of this problem");
 		ImGui::PopStyleColor();
 	}
 	auto const fixable{static_cast<std::size_t>(std::count_if(m_problems.begin(), m_problems.end(), [](problem const &Problem) { return Problem.signal != 0 || Problem.lines; }))};
@@ -5110,8 +5149,11 @@ void srk_tool::render_canvas(float const Height)
 		auto const metres{(last - first) / size.x * 90.0};
 		double step{10.0};
 		for (auto const candidate : {10.0, 20.0, 50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0})
-			if ((step = candidate) >= metres)
+		{
+			step = candidate;
+			if (step >= metres)
 				break;
+		}
 		// the km of the station where it has them, else the chainage; the shortened stretches skip the marks too near
 		double km_from{0.0};
 		double km_to{0.0};

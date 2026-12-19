@@ -26,6 +26,7 @@ http:
 #include "utilities/utilities.h"
 #include "utilities/parser.h"
 #include "utilities/Logs.h"
+#include "utilities/asciiname.h"
 
 #include <algorithm>
 #include <cmath>
@@ -287,6 +288,7 @@ editor_track::state editor_track::capture(TTrack const &Track)
 	result.paths = Track.m_paths;
 	result.velocity = Track.fVelocity;
 	result.switchvelocity = Track.SwitchExtension ? Track.SwitchExtension->fVelocity : -1.f;
+	result.switchstraight = Track.SwitchExtension ? Track.SwitchExtension->straightVelocity : -1.f;
 	result.width = Track.fTrackWidth;
 	result.friction = Track.fFriction;
 	result.sounddistance = Track.fSoundDistance;
@@ -295,6 +297,7 @@ editor_track::state editor_track::capture(TTrack const &Track)
 	result.environment = static_cast<int>(Track.eEnvironment);
 	result.material1 = Track.m_material1;
 	result.material2 = Track.m_material2;
+	result.unloadedMaterials = Track.unloadedMaterials;
 	result.material3 = Track.SwitchExtension ? Track.SwitchExtension->m_material3 : null_handle;
 	result.frogs = Track.SwitchExtension && Track.SwitchExtension->m_frogs;
 	result.movablenose = Track.SwitchExtension && Track.SwitchExtension->m_movablenose;
@@ -316,6 +319,7 @@ editor_track::state editor_track::capture(TTrack const &Track)
 	result.sleeper_ballast = Track.m_sleeper_ballast_z;
 	result.timber_model = Track.m_timber_model_name;
 	result.timber_skin = Track.m_timber_skin_name;
+	result.blend = Track.m_blend;
 	result.rail_profile = Track.m_profile1;
 	for (int i = 0; i < 6; ++i)
 		result.events[i] = events(const_cast<TTrack &>(Track), i);
@@ -393,6 +397,7 @@ void editor_track::apply(TTrack &Track, state const &State)
 	if (Track.SwitchExtension)
 	{
 		Track.SwitchExtension->fVelocity = State.switchvelocity;
+		Track.SwitchExtension->straightVelocity = State.switchstraight;
 		Track.SwitchExtension->m_material3 = State.material3;
 		Track.SwitchExtension->m_frogs = State.frogs;
 		Track.SwitchExtension->m_movablenose = State.movablenose;
@@ -408,6 +413,7 @@ void editor_track::apply(TTrack &Track, state const &State)
 	Track.eEnvironment = static_cast<TEnvironmentType>(State.environment);
 	Track.m_material1 = State.material1;
 	Track.m_material2 = State.material2;
+	Track.unloadedMaterials = State.unloadedMaterials;
 	Track.fTexLength = State.texlength;
 	texture_height(Track, State.texheight);
 	Track.fTexWidth = State.texwidth;
@@ -423,6 +429,7 @@ void editor_track::apply(TTrack &Track, state const &State)
 	Track.m_sleeper_ballast_z = State.sleeper_ballast;
 	Track.m_timber_model_name = State.timber_model;
 	Track.m_timber_skin_name = State.timber_skin;
+	Track.m_blend = State.blend;
 	Track.m_profile1 = State.rail_profile;
 	for (int i = 0; i < 6; ++i)
 		events(Track, i) = State.events[i];
@@ -479,6 +486,12 @@ bool editor_track::name_valid(TTrack const &Track, std::string &Name, std::strin
 	if (Name.find_first_of(" \t\r\n\"';") != std::string::npos || Name.find("//") != std::string::npos)
 	{
 		Reason = "The name can't hold blanks, quotes, semicolons or //";
+		return false;
+	}
+	// the names the editor gives are plain ASCII: the code page of a scenery file decides what other letters turn into
+	if (false == ascii_name::plain(Name))
+	{
+		Reason = "The name can hold ASCII only: no Polish letters or other characters outside of it";
 		return false;
 	}
 	auto *owner{simulation::Paths.find(Name)};
@@ -577,11 +590,6 @@ bool editor_track::can_edit_geometry(TTrack const &Track, std::string &Reason)
 	if (false == is_supported(Track))
 	{
 		Reason = "Editing of this path type isn't supported";
-		return false;
-	}
-	if (Global.NvRenderer)
-	{
-		Reason = "Path geometry can't be rebuilt with the experimental renderer";
 		return false;
 	}
 	std::string why;
@@ -1103,11 +1111,6 @@ bool editor_track::is_connected(TTrack const &Track, point_ref const &Point)
 	return false == connected_points(Track, point_position(Track, Point)).empty();
 }
 
-editor_track::snap_target editor_track::find_snap_target(TTrack const &Track, glm::dvec3 const &Position, double const Radius, std::vector<TTrack const *> const &Exclude)
-{
-	return find_free_end(&Track, Track.iCategoryFlag & 15, Position, Radius, Exclude);
-}
-
 editor_track::snap_target editor_track::find_free_end(TTrack const *Self, int const Category, glm::dvec3 const &Position, double const Radius, std::vector<TTrack const *> const &Exclude)
 {
 	auto const found{free_ends(Self, Category, Position, Radius, Exclude)};
@@ -1233,7 +1236,9 @@ void editor_track::velocity(TTrack &Track, double const Velocity)
 {
 	if (Track.SwitchExtension && Track.eType == tt_Switch)
 	{
+		// one limit of the whole switch: of both paths, or of the diverging one when negative
 		Track.SwitchExtension->fVelocity = static_cast<float>(Velocity);
+		Track.SwitchExtension->straightVelocity = -1.f;
 		if (Velocity <= -2.0)
 			Track.fVelocity = Track.SwitchExtension->CurrentIndex ? -Velocity : -1.0;
 		else
@@ -1241,6 +1246,24 @@ void editor_track::velocity(TTrack &Track, double const Velocity)
 		return;
 	}
 	Track.fVelocity = Velocity;
+}
+
+double editor_track::path_velocity(TTrack const &Track, int const Path)
+{
+	if (Track.SwitchExtension == nullptr || Track.eType != tt_Switch)
+		return Track.fVelocity;
+	return switch_speed::PathLimit(Track.SwitchExtension->Speeds(), Path);
+}
+
+void editor_track::path_velocities(TTrack &Track, double const Main, double const Diverging)
+{
+	if (Track.SwitchExtension == nullptr || Track.eType != tt_Switch)
+		return;
+	auto const limit = [](double const Velocity) { return Velocity < 0.0 ? -1.f : std::max(2.f, static_cast<float>(Velocity)); };
+	auto const entries{switch_speed::EntriesFor(limit(Main), limit(Diverging))};
+	Track.SwitchExtension->fVelocity = entries.velocity;
+	Track.SwitchExtension->straightVelocity = entries.straight;
+	Track.fVelocity = switch_speed::PathLimit(entries, Track.SwitchExtension->CurrentIndex);
 }
 
 void editor_track::damage(TTrack &Track, int const Damage)
@@ -3400,6 +3423,9 @@ void write_ending(std::ostream &Text, TTrack const &Style, bool const Switch)
 	if ((Style.iCategoryFlag & 15) == 1 && false == Style.m_profile1.first.empty())
 		Text << "railprofile " << Style.m_profile1.first << ' ';
 	Text << track_uneven::write_attribute(Style.m_uneven, Switch);
+	// the welded rail goes on in the piece; a buckle stays where it was
+	if (false == Switch && (Style.iCategoryFlag & 15) == 1)
+		Text << track_buckle::write_cwr(Style.m_cwr);
 	// a piece of the track made from another one stays in its track circuit and under the same overhead line
 	for (auto const *isolated : Style.Isolated)
 		Text << "isolated " << isolated->asName << ' ';
@@ -3409,6 +3435,13 @@ void write_ending(std::ostream &Text, TTrack const &Style, bool const Switch)
 		Text << "sleepermodel " << Style.m_sleeper_frequency << ' ' << Style.m_sleeper_model_name << ' ' << (Style.m_sleeper_skin_name.empty() ? std::string{"none"} : Style.m_sleeper_skin_name) << ' ' << Style.m_sleeper_offset.x << ' ' << Style.m_sleeper_offset.y << ' ' << Style.m_sleeper_offset.z << ' ' << Style.m_sleeper_ballast_z << ' ';
 	if (false == Style.m_timber_model_name.empty())
 		Text << "timbermodel " << Style.m_timber_model_name << ' ' << (Style.m_timber_skin_name.empty() ? std::string{"none"} : Style.m_timber_skin_name) << ' ';
+	for (auto const kind : {track_blend::kind::rails, track_blend::kind::ballast})
+	{
+		auto const &lengths{Style.m_blend[static_cast<int>(kind)]};
+		for (std::size_t end = 0; end < lengths.size(); ++end)
+			if (lengths[end] != track_blend::default_length)
+				Text << (kind == track_blend::kind::rails ? "blendrails " : "blendballast ") << end + 1 << ' ' << lengths[end] << ' ';
+	}
 	Text << "endtrack\n";
 }
 
@@ -3869,7 +3902,7 @@ TTrack *editor_track::split_path(TTrack &Track, double const T, std::string cons
 	double constexpr reach{50.0};
 	auto const gap = [](TTrack const &Piece, glm::dvec3 const &Point) { return geometry::plan_distance(point_at(Piece, nearest_parameter(Piece, Point)), Point); };
 	auto const scanned = [](std::pair<std::string, basic_event *> const &Event) {
-		return false == Event.first.empty() && Event.second != nullptr && Event.second->m_passive && false == Event.second->m_ignored;
+		return false == Event.first.empty() && Event.second != nullptr && Event.second->m_passive && false == Event.second->Ignored();
 	};
 	// the piece nearer to the point the event reads, when it reads one by the path: 0 the original, 1 the new one, -1 neither
 	auto const nearer = [&](std::pair<std::string, basic_event *> const &Event) {

@@ -22,6 +22,7 @@ http:
 #include "editor/editorSwitchDesign.hpp"
 #include "world/TrackUneven.h"
 #include "utilities/Classes.h"
+#include "world/TrackBlend.h"
 
 class TTrack;
 class basic_event;
@@ -44,6 +45,7 @@ class editor_track
 		std::vector<segment_data> paths;
 		double velocity{-1.0};
 		float switchvelocity{-1.f};
+		float switchstraight{-1.f};
 		float width{1.435f};
 		float friction{0.15f};
 		float sounddistance{-1.f};
@@ -53,6 +55,7 @@ class editor_track
 		material_handle material1{0};
 		material_handle material2{0};
 		material_handle material3{0};
+		std::array<std::string, 2> unloadedMaterials;
 		bool frogs{false};
 		bool movablenose{false};
 		double bladeheel{0.0};
@@ -72,6 +75,8 @@ class editor_track
 		float sleeper_ballast{0.f};
 		std::string timber_model;
 		std::string timber_skin;
+		std::array<std::array<float, 3>, 2> blend{{{track_blend::default_length, track_blend::default_length, track_blend::default_length},
+		                                           {track_blend::default_length, track_blend::default_length, track_blend::default_length}}};
 		std::pair<std::string, int> rail_profile;
 		std::array<std::vector<std::pair<std::string, basic_event *>>, 6> events;
 		std::string name;
@@ -265,7 +270,6 @@ class editor_track
 		glm::dvec3 direction{0.0};
 		double distance{0.0};
 	};
-	static snap_target find_snap_target(TTrack const &Track, glm::dvec3 const &Position, double const Radius, std::vector<TTrack const *> const &Exclude);
 	// nearest end of a path of the category which nothing else joins; Self may be null
 	static snap_target find_free_end(TTrack const *Self, int const Category, glm::dvec3 const &Position, double const Radius, std::vector<TTrack const *> const &Exclude);
 	// all of them within the radius, nearest first
@@ -542,6 +546,10 @@ class editor_track
 	static void texture_height(TTrack &Track, float const Height);
 	static double velocity(TTrack const &Track);
 	static void velocity(TTrack &Track, double const Velocity);
+	// [km/h] the limit of a path of a switch (0 main, 1 diverging), -1: none of its own, world/switchspeed.h
+	static double path_velocity(TTrack const &Track, int const Path);
+	// the limits of both paths of a switch, -1 for none; a limit below 2 km/h is set as 2
+	static void path_velocities(TTrack &Track, double const Main, double const Diverging);
 	static void damage(TTrack &Track, int const Damage);
 
 	// told about the changes of the paths, to let the objects which belong to them follow

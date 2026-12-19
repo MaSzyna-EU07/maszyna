@@ -9,8 +9,8 @@ namespace {
 
 test::vehicle locomotive(bool const Pressureswitch) {
 	test::vehicle vehicle{test::definition::load("wagon").set("Engine", "PressureSwitch", Pressureswitch)};
-	vehicle->StLinFlag = false; // the line contactors open
-	vehicle->PipePress = 5.0;
+	vehicle->lineContactors.Open(); // the line contactors open
+	vehicle->brakePipe.SetPressure(5.0);
 	return vehicle;
 }
 
@@ -18,42 +18,42 @@ test::vehicle locomotive(bool const Pressureswitch) {
 
 TEST_CASE("line contactors: with a pressure switch the lamp goes out with the start cut off") {
 	auto vehicle{locomotive(true)};
-	REQUIRE(vehicle->HasControlPressureSwitch);
+	REQUIRE(vehicle->protection.config.hasPressureSwitch);
 
-	vehicle->BrakePress = 1.5; // braked, the start can still be made
+	vehicle->brakes.cylinderPressure = 1.5; // braked, the start can still be made
 	vehicle->MotorConnectorsCheck(); // updates the pressure switch
-	REQUIRE_FALSE(vehicle->ControlPressureSwitch);
+	REQUIRE_FALSE(vehicle->protection.PressureSwitchTripped());
 	CHECK(vehicle->LineContactorsLampLit());
 
-	vehicle->BrakePress = 2.5; // the pressure switch cuts the start off
+	vehicle->brakes.cylinderPressure = 2.5; // the pressure switch cuts the start off
 	vehicle->MotorConnectorsCheck();
-	REQUIRE(vehicle->ControlPressureSwitch);
+	REQUIRE(vehicle->protection.PressureSwitchTripped());
 	CHECK_FALSE(vehicle->LineContactorsLampLit());
 }
 
 TEST_CASE("line contactors: without a pressure switch the lamp goes out with the brakes applied, as before") {
 	auto vehicle{locomotive(false)};
-	vehicle->BrakePress = 0.5;
+	vehicle->brakes.cylinderPressure = 0.5;
 	vehicle->MotorConnectorsCheck();
 	CHECK(vehicle->LineContactorsLampLit());
-	vehicle->BrakePress = 1.5;
+	vehicle->brakes.cylinderPressure = 1.5;
 	vehicle->MotorConnectorsCheck();
 	CHECK_FALSE(vehicle->LineContactorsLampLit());
 }
 
 TEST_CASE("line contactors: closed contactors put the lamp out") {
 	auto vehicle{locomotive(true)};
-	vehicle->StLinFlag = true;
+	vehicle->lineContactors.Close();
 	CHECK_FALSE(vehicle->LineContactorsLampLit());
 }
 
 TEST_CASE("line contactors: the ground relay and overload lamps follow the same rule") {
 	// all the lamps of the main circuit go out together, with the pressure switch where it's fitted
 	auto vehicle{locomotive(true)};
-	vehicle->BrakePress = 1.5;
+	vehicle->brakes.cylinderPressure = 1.5;
 	vehicle->MotorConnectorsCheck();
 	CHECK(vehicle->MainCircuitLampsEnabled());
-	vehicle->BrakePress = 2.5;
+	vehicle->brakes.cylinderPressure = 2.5;
 	vehicle->MotorConnectorsCheck();
 	CHECK_FALSE(vehicle->MainCircuitLampsEnabled());
 }
@@ -66,7 +66,7 @@ namespace {
 // the diesel-electric locomotive with its engine running and the brakes released, the master controller at 0
 test::vehicle diesel_electric() {
 	test::vehicle vehicle{test::definition::load("diesel_electric")};
-	vehicle->CabOccupied = 1;
+	vehicle->SetCabOccupied(1);
 	vehicle->CabActivisation();
 	vehicle->BatterySwitch(true);
 	vehicle->OilPumpSwitch(true);
@@ -85,19 +85,19 @@ test::vehicle diesel_electric() {
 TEST_CASE("line contactors: on a diesel-electric the lamp is lit at 0 and goes out on a power position") {
 	auto vehicle{diesel_electric()};
 	REQUIRE(vehicle->EngineType == TEngineType::DieselElectric);
-	REQUIRE(vehicle->Mains);
-	REQUIRE_FALSE(vehicle->ControlPressureSwitch);
-	CHECK_FALSE(vehicle->StLinFlag);
+	REQUIRE(vehicle->lineBreaker.IsClosed());
+	REQUIRE_FALSE(vehicle->protection.PressureSwitchTripped());
+	CHECK_FALSE(vehicle->lineContactors.IsClosed());
 	CHECK(vehicle->LineContactorsLampLit());
 
 	vehicle->IncMainCtrl(1);
 	vehicle.run(3.0);
-	CHECK(vehicle->StLinFlag);
+	CHECK(vehicle->lineContactors.IsClosed());
 	CHECK_FALSE(vehicle->LineContactorsLampLit());
 
 	vehicle->DecMainCtrl(1);
 	vehicle.run(3.0);
-	CHECK_FALSE(vehicle->StLinFlag);
+	CHECK_FALSE(vehicle->lineContactors.IsClosed());
 	CHECK(vehicle->LineContactorsLampLit());
 }
 
@@ -107,12 +107,12 @@ TEST_CASE("line contactors: on a diesel-electric the lamp lights with the contac
 	vehicle.run(1.0);
 	vehicle->IncMainCtrl(1);
 	vehicle.run(2.0);
-	REQUIRE(vehicle->StLinFlag);
+	REQUIRE(vehicle->lineContactors.IsClosed());
 
 	vehicle.hold_brake_pipe(2.5); // bar, below the 3.6 bar of the pressure switch
 	vehicle.run(10.0);
-	REQUIRE(vehicle->ControlPressureSwitch);
-	CHECK_FALSE(vehicle->StLinFlag);
+	REQUIRE(vehicle->protection.PressureSwitchTripped());
+	CHECK_FALSE(vehicle->lineContactors.IsClosed());
 	CHECK(vehicle->LineContactorsLampLit()); // it went out here
 	CHECK_FALSE(vehicle->MainCircuitLampsEnabled()); // the ground relay and overload lamps still go out with the start cut off
 
@@ -120,11 +120,11 @@ TEST_CASE("line contactors: on a diesel-electric the lamp lights with the contac
 	// they close again only on the first one
 	vehicle.hold_brake_pipe(5.0);
 	vehicle.run(60.0);
-	REQUIRE_FALSE(vehicle->ControlPressureSwitch);
-	CHECK_FALSE(vehicle->StLinFlag);
+	REQUIRE_FALSE(vehicle->protection.PressureSwitchTripped());
+	CHECK_FALSE(vehicle->lineContactors.IsClosed());
 	CHECK(vehicle->LineContactorsLampLit());
 	vehicle->DecMainCtrl(1);
 	vehicle.run(3.0);
-	CHECK(vehicle->StLinFlag);
+	CHECK(vehicle->lineContactors.IsClosed());
 	CHECK_FALSE(vehicle->LineContactorsLampLit());
 }

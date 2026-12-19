@@ -24,7 +24,6 @@ http://mozilla.org/MPL/2.0/.
 #include "world/TrackRails.h"
 #include "world/MemCell.h"
 #include "world/Event.h"
-#include "vehicle/DynObj.h"
 #include "model/AnimModel.h"
 #include "model/Model3d.h"
 #include "rendering/renderer.h"
@@ -50,6 +49,7 @@ http://mozilla.org/MPL/2.0/.
 #include <map>
 #include <sstream>
 #include "application/editormodeselftest.h"
+#include "application/editormodepower.h"
 
 editor_mode::selftest_result editor_mode::selftest_terrain(std::string const &command, std::istringstream &words)
 {
@@ -76,6 +76,11 @@ editor_mode::selftest_result editor_mode::selftest_terrain(std::string const &co
 		WriteLog(format("SELFTEST orthophoto at %.0f %.0f, radius %d, %s%s", config.north, config.east, config.radius, config.drape ? "fitted" : "flat", config.in_scene ? ", in the scene" : ""));
 		return selftest_result::handled;
 	}
+	// the window adding a luminaire is drawn in the work area of the power lines
+	if (command == "powerwizard")
+		choose_work_area(work_area::power);
+	if (command.starts_with("power") && power_tool().selftest(command, words))
+		return selftest_result::handled;
 	if (command == "orthoarea")
 	{
 		// the download area through the points of the world (x, z), as drawn on the map; clear: none
@@ -579,10 +584,8 @@ editor_mode::selftest_result editor_mode::selftest_terrain(std::string const &co
 		// models the cells hold which aren't in the scene any more, or are about to be destroyed
 		std::set<TAnimModel const *> const alive{simulation::Instances.sequence().begin(), simulation::Instances.sequence().end()};
 		std::size_t held{0}, gone{0}, retired{0};
-		for (auto const *section : simulation::Region->m_sections)
+		for (auto const &[key, section] : simulation::Region->all_sections())
 		{
-			if (section == nullptr)
-				continue;
 			for (auto const &cell : section->m_cells)
 				for (auto const *sequence : {&cell.m_instancesopaque, &cell.m_instancetranslucent})
 					for (auto const *instance : *sequence)
@@ -756,6 +759,73 @@ editor_mode::selftest_result editor_mode::selftest_terrain(std::string const &co
 		m_terrain_spacing = heightmap::valid_spacing(spacing);
 		add_chunks_around(std::clamp(count, 1, 8));
 		WriteLog("SELFTEST terrainadd: " + m_terrain_status);
+		return selftest_result::handled;
+	}
+	if (command == "terraincut")
+	{
+		double x{0.0};
+		double z{0.0};
+		double radius{2.0};
+		int cut{1};
+		words >> x >> z >> radius >> cut;
+		auto const changed{m_streamer.cut(x, z, radius, cut != 0)};
+		forget_ground();
+		WriteLog(format("SELFTEST terraincut %.1f %.1f: %s", x, z, changed ? "changed" : "nothing changed"));
+		return selftest_result::handled;
+	}
+	if (command == "terraincutarea" || command == "terraingrassarea")
+	{
+		int value{1};
+		words >> value;
+		std::vector<glm::dvec2> outline;
+		double x;
+		double z;
+		while (words >> x >> z)
+			outline.emplace_back(x, z);
+		auto const changed{command == "terraincutarea" ? m_streamer.cut(outline, value != 0) : m_streamer.grass(outline, static_cast<std::uint16_t>(std::max(0, value)), value < 0)};
+		forget_ground();
+		WriteLog(format("SELFTEST %s: %s", command.c_str(), changed ? "changed" : "nothing changed"));
+		return selftest_result::handled;
+	}
+	if (command == "terraingrasskind")
+	{
+		std::string name;
+		std::getline(words >> std::ws, name);
+		for (auto const &preset : heightmap::grass_presets())
+			if (preset.name == name)
+				m_grass_kind = m_streamer.add_grass_kind(preset);
+		WriteLog(format("SELFTEST terraingrasskind %s: %zu kinds", name.c_str(), m_streamer.grass_kinds().size()));
+		return selftest_result::handled;
+	}
+	if (command == "terraingrass")
+	{
+		double x{0.0};
+		double z{0.0};
+		double radius{5.0};
+		int kind{0};
+		int erase{0};
+		words >> x >> z >> radius >> kind >> erase;
+		auto const changed{m_streamer.grass(x, z, radius, 1.0, static_cast<std::uint16_t>(kind), erase != 0)};
+		WriteLog(format("SELFTEST terraingrass %.1f %.1f: %s", x, z, changed ? "changed" : "nothing changed"));
+		return selftest_result::handled;
+	}
+	if (command == "terraintool")
+	{
+		std::string name;
+		words >> name;
+		// by the name of the tool, in the order of terrain_tool; none for a name it hasn't
+		static std::array<std::string_view, 13> const names{"none", "chunks", "sculpt", "smooth", "level", "paint", "spacing", "water", "restore", "fill", "holes", "grass", "fields"};
+		auto const found{std::ranges::find(names, name)};
+		m_terrain_tool = found != names.end() ? static_cast<terrain_tool>(found - names.begin()) : terrain_tool::none;
+		m_terrain_brush_radius = 3.0f;
+		WriteLog("SELFTEST terraintool " + name);
+		return selftest_result::handled;
+	}
+	if (command == "terraincursor")
+	{
+		glm::dvec3 world;
+		auto const found{terrain_cursor(world)};
+		WriteLog(format("SELFTEST terraincursor: %s %.2f %.2f %.2f", found ? "ground" : "none", world.x, world.y, world.z));
 		return selftest_result::handled;
 	}
 	if (command == "fitreport")
@@ -1276,6 +1346,18 @@ editor_mode::selftest_result editor_mode::selftest_terrain(std::string const &co
 			if (false == data.adjust.empty())
 				adjust = data.height_in(data.adjust, x, z);
 			grid = format(", spacing %.1f, paint %d, base %s %.3f, touch-up %.3f", data.spacing(), data.paint, data.base.empty() ? "none" : "", base, adjust);
+			// the holes and the grass at the point
+			grid += format(", holes %d%s, grass kinds %zu", data.holes, data.hole_at(x, z) ? " (cut here)" : "", data.grass_count());
+			if (data.grass > 0)
+			{
+				auto const corner{data.corner()};
+				auto const ix{std::clamp(static_cast<int>(std::lround((x - corner.x) / heightmap::chunk_size * data.grass)), 0, data.grass)};
+				auto const iz{std::clamp(static_cast<int>(std::lround((z - corner.y) / heightmap::chunk_size * data.grass)), 0, data.grass)};
+				auto const plane{static_cast<std::size_t>(data.grass + 1) * (data.grass + 1)};
+				grid += ", grass";
+				for (std::size_t slot = 0; slot < data.grass_count(); ++slot)
+					grid += format(" %u:%d", data.grass_kinds[slot], data.grass_density[slot * plane + static_cast<std::size_t>(iz) * (data.grass + 1) + ix]);
+			}
 			if (data.paint > 0)
 			{
 				// weights at the paint sample nearest the point

@@ -2,11 +2,14 @@
 #include "doctest.h"
 
 #include "simulation/simulationtestrules.h"
+#include "utilities/Globals.h"
 
 #include <array>
 #include <exception>
+#include <memory>
 #include <new>
 #include <stdexcept>
+#include <string>
 #include <vector>
 
 // the test mode of the simulator (eu07 --test, eu07/maszyna#541): its exit codes, command line and end conditions
@@ -43,7 +46,8 @@ std::optional<simulation::test_verdict> run(simulation::test_progress &Progress,
 
 TEST_CASE("test mode: the exit codes keep clear of the ones of a killed or aborted process")
 {
-	std::array const results{test_result::pass, test_result::fail, test_result::signal_passed_at_danger, test_result::timeout, test_result::standstill, test_result::error};
+	std::array const results{test_result::pass, test_result::fail, test_result::signal_passed_at_danger, test_result::timeout, test_result::standstill, test_result::error,
+	                         test_result::derailment, test_result::run_again};
 	for (auto const result : results)
 	{
 		auto const code{static_cast<int>(result)};
@@ -60,6 +64,9 @@ TEST_CASE("test mode: the exit codes keep clear of the ones of a killed or abort
 	CHECK(static_cast<int>(test_result::timeout) == 12);
 	CHECK(static_cast<int>(test_result::standstill) == 13);
 	CHECK(static_cast<int>(test_result::error) == 14);
+	CHECK(static_cast<int>(test_result::derailment) == 15);
+	CHECK(static_cast<int>(test_result::run_again) == 16);
+	CHECK(simulation::to_string(test_result::derailment) == "derailment");
 }
 
 TEST_CASE("test mode: seconds on the command line are a number, not negative")
@@ -127,6 +134,388 @@ TEST_CASE("test mode: the command line")
 		CHECK(parse({"-edit", "td.scn", "--test"}).enabled);
 		// -edit leaves -s alone, which takes --test for its scenery, as the simulator reads it
 		CHECK_FALSE(parse({"-edit", "-s", "--test"}).enabled);
+	}
+}
+
+TEST_CASE("test mode: --test-no-assets (eu07/maszyna#507)")
+{
+	SUBCASE("not given, the assets are loaded")
+	{
+		auto const commandline{parse({"--test", "-s", "td.scn"})};
+		CHECK_FALSE(commandline.no_assets);
+		CHECK(commandline.error.empty());
+	}
+	SUBCASE("given with --test, before or after it")
+	{
+		CHECK(parse({"--test", "-s", "td.scn", "--test-no-assets"}).no_assets);
+		auto const before{parse({"--test-no-assets", "-s", "td.scn", "--test", "--test-timeout", "60"})};
+		CHECK(before.enabled);
+		CHECK(before.no_assets);
+		CHECK(before.timeout.value_or(-1.0) == doctest::Approx(60.0));
+		CHECK(before.error.empty());
+	}
+	SUBCASE("without --test it is an error: a game can't do without its assets")
+	{
+		auto const commandline{parse({"-s", "td.scn", "--test-no-assets"})};
+		CHECK_FALSE(commandline.enabled);
+		CHECK(commandline.error == "--test-no-assets needs --test");
+	}
+	SUBCASE("an error of a limit is told first")
+	{
+		CHECK(parse({"--test-no-assets", "--test-timeout", "x"}).error == "--test-timeout needs a number of seconds");
+	}
+	SUBCASE("the value of another option isn't taken for it")
+	{
+		auto const commandline{parse({"--test", "-s", "--test-no-assets"})};
+		CHECK_FALSE(commandline.no_assets);
+		CHECK(commandline.error.empty());
+	}
+}
+
+TEST_CASE("test mode: --build-caches")
+{
+	SUBCASE("a run of the test mode with its scenario")
+	{
+		auto const commandline{parse({"-ini", "build.ini", "--build-caches", "td.scn"})};
+		CHECK(commandline.enabled);
+		CHECK(commandline.build_caches == "td.scn");
+		CHECK(commandline.error.empty());
+	}
+	SUBCASE("without the scenario it is an error")
+	{
+		auto const commandline{parse({"--build-caches"})};
+		CHECK(commandline.enabled);
+		CHECK(commandline.build_caches.empty());
+		CHECK(commandline.error == "--build-caches needs a scenario file");
+	}
+	SUBCASE("the caches hold the terrain, so not without the assets")
+	{
+		CHECK(parse({"--test-no-assets", "--build-caches", "td.scn"}).error == "--build-caches loads the assets, it can't go with --test-no-assets");
+	}
+	SUBCASE("its value isn't taken for an option, nor is it the value of another")
+	{
+		auto const scenario{parse({"--build-caches", "--test"})};
+		CHECK(scenario.build_caches == "--test");
+		CHECK(scenario.error.empty());
+		CHECK(parse({"-s", "--build-caches", "--test"}).build_caches.empty());
+	}
+	SUBCASE("the binary terrain file found trusted, with --build-caches only")
+	{
+		auto const kept{parse({"--build-caches", "td.scn", "--keep-binary-terrain"})};
+		CHECK(kept.keep_binary_terrain);
+		CHECK(kept.error.empty());
+		CHECK_FALSE(parse({"--build-caches", "td.scn"}).keep_binary_terrain);
+		CHECK(parse({"--test", "--keep-binary-terrain"}).error == "--keep-binary-terrain needs --build-caches");
+	}
+	SUBCASE("the player's settings in place of those of the game folder, with --build-caches only")
+	{
+		auto const player{parse({"--build-caches", "td.scn", "--player-settings"})};
+		CHECK(player.player_settings);
+		CHECK(player.error.empty());
+		CHECK_FALSE(parse({"--build-caches", "td.scn"}).player_settings);
+		CHECK(parse({"--test", "--player-settings"}).error == "--player-settings needs --build-caches");
+	}
+	SUBCASE("the unchanged shared segments taken over, with --build-caches only; without it the caches are made whole")
+	{
+		auto const reused{parse({"--build-caches", "td.scn", "--reuse-segments"})};
+		CHECK(reused.reuse_segments);
+		CHECK(reused.error.empty());
+		CHECK_FALSE(parse({"--build-caches", "td.scn"}).reuse_segments);
+		CHECK(parse({"--test", "--reuse-segments"}).error == "--reuse-segments needs --build-caches");
+	}
+	SUBCASE("the pass writing the packages of the source only, with --build-caches only")
+	{
+		auto const pass{parse({"--build-caches", "td.scn", "--world-source-only"})};
+		CHECK(pass.world_source_only);
+		CHECK(pass.error.empty());
+		CHECK_FALSE(parse({"--build-caches", "td.scn"}).world_source_only);
+		CHECK(parse({"--test", "--world-source-only"}).error == "--world-source-only needs --build-caches");
+	}
+}
+
+TEST_CASE("test mode: the settings of --build-caches keep world.terrain as the settings files give it")
+{
+	auto const settings{std::make_unique<global_settings>()};
+	settings->test.build_caches = true;
+	for (bool const terrain : {false, true})
+	{
+		CAPTURE(terrain);
+		settings->world_terrain = terrain;
+		settings->world_binary = false;
+		settings->world_source = true;
+		settings->test.no_assets = true;
+		simulation::apply_cache_build_settings(*settings);
+		CHECK(settings->world_terrain == terrain);
+		// the caches are those of world.binary, recorded from the files with the assets
+		CHECK(settings->world_binary);
+		CHECK_FALSE(settings->world_source);
+		CHECK_FALSE(settings->test.no_assets);
+	}
+	// a run which doesn't build the caches keeps all of them
+	settings->test.build_caches = false;
+	settings->world_binary = false;
+	simulation::apply_cache_build_settings(*settings);
+	CHECK_FALSE(settings->world_binary);
+}
+
+TEST_CASE("test mode: --build-caches with world.terrain writes the packages of the source in a pass without it")
+{
+	// the tape of a load with world.terrain keeps the shapes off it, and a world.source load, which reads the packages, is made without
+	// world.terrain: the packages split from that tape left out the runs with shapes, and those written were refused as out of date
+	auto const settings{std::make_unique<global_settings>()};
+	settings->test.build_caches = true;
+	settings->world_terrain = true;
+	simulation::apply_cache_build_settings(*settings);
+	CHECK(settings->world_terrain);
+	CHECK(simulation::source_pass_wanted(*settings));
+	SUBCASE("the pass loads without world.terrain, and logs to files of its own")
+	{
+		settings->test.world_source_only = true;
+		settings->MultipleLogs = false;
+		simulation::apply_cache_build_settings(*settings);
+		CHECK_FALSE(settings->world_terrain);
+		CHECK(settings->MultipleLogs);
+		CHECK_FALSE(simulation::source_pass_wanted(*settings));
+	}
+	SUBCASE("without world.terrain the run writes the packages itself")
+	{
+		settings->world_terrain = false;
+		CHECK_FALSE(simulation::source_pass_wanted(*settings));
+	}
+	SUBCASE("a run which doesn't build the caches has no pass")
+	{
+		settings->test.build_caches = false;
+		CHECK_FALSE(simulation::source_pass_wanted(*settings));
+	}
+	SUBCASE("the pass gets the command line of the run")
+	{
+		std::vector<std::string> const run{"--player-settings", "-ini", "C:/Games/MaSzyna/extra.ini", "--build-caches", "td.scn", "--reuse-segments"};
+		auto const arguments{simulation::source_pass_arguments(run)};
+		std::vector<std::string> const expected{"--player-settings", "-ini", "C:/Games/MaSzyna/extra.ini", "--build-caches", "td.scn", "--reuse-segments", "--world-source-only"};
+		CHECK(arguments == expected);
+		std::vector<char const *> argv{"eu07.exe"};
+		for (auto const &argument : arguments)
+			argv.push_back(argument.c_str());
+		auto const commandline{simulation::parse_test_command_line(argv)};
+		CHECK(commandline.build_caches == "td.scn");
+		CHECK(commandline.world_source_only);
+		CHECK(commandline.reuse_segments);
+		CHECK(commandline.player_settings);
+		CHECK(commandline.error.empty());
+	}
+}
+
+TEST_CASE("test mode: the command line of --build-caches the editor starts after a save")
+{
+	std::vector<std::string> const settings{"C:/Games/MaSzyna/extra.ini", "C:/Users/a/AppData/Local/MaSzyna/cache/eu07_source_compile.ini"};
+	SUBCASE("the player's settings, the settings files in their order, the scenario, and the player's binary terrain file trusted")
+	{
+		std::vector<std::string> const expected{"--player-settings", "-ini", settings[0], "-ini", settings[1], "--build-caches", "td.scn", "--reuse-segments", "--keep-binary-terrain"};
+		CHECK(simulation::cache_build_arguments("td.scn", settings) == expected);
+	}
+	SUBCASE("with no settings files")
+	{
+		std::vector<std::string> const expected{"--player-settings", "--build-caches", "td.scn", "--reuse-segments", "--keep-binary-terrain"};
+		CHECK(simulation::cache_build_arguments("td.scn", {}) == expected);
+	}
+	SUBCASE("what the parser of the game makes of it")
+	{
+		auto const arguments{simulation::cache_build_arguments("td.scn", settings)};
+		std::vector<char const *> argv{"eu07.exe"};
+		for (auto const &argument : arguments)
+			argv.push_back(argument.c_str());
+		auto const commandline{simulation::parse_test_command_line(argv)};
+		CHECK(commandline.build_caches == "td.scn");
+		CHECK(commandline.keep_binary_terrain);
+		CHECK(commandline.reuse_segments);
+		CHECK(commandline.player_settings);
+		CHECK(commandline.error.empty());
+		// the binary terrain file there is the player's own: it isn't removed before the load
+		auto const run{std::make_unique<global_settings>()};
+		run->test.build_caches = false == commandline.build_caches.empty();
+		run->test.keep_binary_terrain = commandline.keep_binary_terrain;
+		CHECK_FALSE(simulation::RemovesFoundBinaryTerrain(*run));
+	}
+}
+
+TEST_CASE("test mode: --build-caches removes the binary terrain file it finds, unless it is trusted")
+{
+	auto const settings{std::make_unique<global_settings>()};
+	settings->test.build_caches = true;
+	CHECK(simulation::RemovesFoundBinaryTerrain(*settings));
+	SUBCASE("trusted by --keep-binary-terrain")
+	{
+		settings->test.keep_binary_terrain = true;
+		CHECK_FALSE(simulation::RemovesFoundBinaryTerrain(*settings));
+	}
+	SUBCASE("a game start or a --test run never removes it")
+	{
+		settings->test.build_caches = false;
+		CHECK_FALSE(simulation::RemovesFoundBinaryTerrain(*settings));
+	}
+	SUBCASE("a load which writes no binary terrain file leaves the one there")
+	{
+		SUBCASE("file.binary.terrain no")
+		{
+			settings->file_binary_terrain = false;
+		}
+		SUBCASE("world.planet")
+		{
+			settings->world_planet = true;
+		}
+		SUBCASE("world.terrain, whose pass without it removes and writes the file")
+		{
+			settings->world_terrain = true;
+			CHECK(simulation::source_pass_wanted(*settings));
+		}
+		CHECK_FALSE(simulation::RemovesFoundBinaryTerrain(*settings));
+	}
+	SUBCASE("the pass of world.terrain removes it, as it writes the file")
+	{
+		settings->world_terrain = true;
+		settings->test.world_source_only = true;
+		simulation::apply_cache_build_settings(*settings);
+		CHECK(simulation::RemovesFoundBinaryTerrain(*settings));
+	}
+	SUBCASE("the release tool's two runs: the first one removes the file, the one after 16 keeps the file the first one wrote")
+	{
+		auto const first{parse({"--build-caches", "td.scn"})};
+		settings->test.keep_binary_terrain = first.keep_binary_terrain;
+		CHECK(simulation::RemovesFoundBinaryTerrain(*settings));
+		auto const second{parse({"--build-caches", "td.scn", "--keep-binary-terrain"})};
+		settings->test.keep_binary_terrain = second.keep_binary_terrain;
+		CHECK_FALSE(simulation::RemovesFoundBinaryTerrain(*settings));
+	}
+}
+
+TEST_CASE("test mode: what the editor does once a run of --build-caches it started ended")
+{
+	using enum simulation::CacheBuildNext;
+	SUBCASE("the run wrote the binary terrain file: the same scenario once more, then no more")
+	{
+		CHECK(simulation::NextCacheBuild(test_result::run_again, false, false) == runAgain);
+		// two runs in a row which wrote the file don't go on in a loop
+		CHECK(simulation::NextCacheBuild(test_result::run_again, true, false) == done);
+		CHECK(simulation::NextCacheBuild(test_result::run_again, true, true) == runPending);
+	}
+	SUBCASE("a save made while it ran waits for the run again of the scenario before it")
+	{
+		CHECK(simulation::NextCacheBuild(test_result::run_again, false, true) == runAgain);
+		CHECK(simulation::NextCacheBuild(test_result::pass, false, true) == runPending);
+		CHECK(simulation::NextCacheBuild(test_result::error, true, true) == runPending);
+	}
+	SUBCASE("a pass or an error with nothing waiting ends it")
+	{
+		CHECK(simulation::NextCacheBuild(test_result::pass, false, false) == done);
+		CHECK(simulation::NextCacheBuild(test_result::error, false, false) == done);
+	}
+}
+
+TEST_CASE("test mode: the verdict of --build-caches")
+{
+	std::vector<std::string> const written{"scenery/td.logic.eu07", "scenery/source/td/drogi.eu07"};
+	std::vector<std::string> const none;
+	SUBCASE("what it wrote, when nothing failed")
+	{
+		auto const verdict{simulation::cache_build_verdict(written, none)};
+		CHECK(verdict.result == test_result::pass);
+		CHECK(verdict.reason == "caches built: scenery/td.logic.eu07, scenery/source/td/drogi.eu07");
+	}
+	SUBCASE("a failure is an error, whatever was written")
+	{
+		std::vector<std::string> const failures{"a couldn't be written: disk full", "b couldn't be written: denied"};
+		auto const verdict{simulation::cache_build_verdict(written, failures)};
+		CHECK(verdict.result == test_result::error);
+		CHECK(verdict.reason == "the caches weren't built: a couldn't be written: disk full; b couldn't be written: denied");
+	}
+	SUBCASE("nothing written is an error")
+	{
+		auto const verdict{simulation::cache_build_verdict(none, none)};
+		CHECK(verdict.result == test_result::error);
+		CHECK(verdict.reason == "no cache was written");
+	}
+	SUBCASE("the binary terrain file the caches stand for, which the package carries with them")
+	{
+		auto const verdict{simulation::cache_build_verdict(written, none, "scenery/td.unbounded.sbt")};
+		CHECK(verdict.result == test_result::pass);
+		CHECK(verdict.reason == "caches built: scenery/td.logic.eu07, scenery/source/td/drogi.eu07; for a load with the binary terrain file scenery/td.unbounded.sbt, kept");
+	}
+	SUBCASE("the binary terrain file written by the run: another run builds the caches")
+	{
+		auto const verdict{simulation::cache_build_verdict(none, none, "scenery/td.unbounded.sbt", true)};
+		CHECK(verdict.result == test_result::run_again);
+		CHECK(static_cast<int>(verdict.result) == 16);
+		CHECK(simulation::to_string(verdict.result) == "run again");
+		CHECK(verdict.reason == "binary terrain file written: scenery/td.unbounded.sbt; the caches stand for a load with it, run --build-caches again with --keep-binary-terrain to build them");
+		std::vector<std::string> const failures{"a couldn't be written: disk full"};
+		CHECK(simulation::cache_build_verdict(none, failures, "scenery/td.unbounded.sbt", true).result == test_result::error);
+	}
+}
+
+TEST_CASE("test mode: test.noassets counts in the test mode only")
+{
+	global_settings::test_settings settings;
+	SUBCASE("off by default, in the test mode too")
+	{
+		CHECK_FALSE(settings.skip_assets());
+		settings.enabled = true;
+		CHECK_FALSE(settings.skip_assets());
+	}
+	SUBCASE("set in eu07.ini of a game started without --test, it changes nothing")
+	{
+		settings.no_assets = true;
+		CHECK_FALSE(settings.skip_assets());
+	}
+	SUBCASE("set for a test run, the assets are left out")
+	{
+		settings.enabled = true;
+		settings.no_assets = true;
+		CHECK(settings.skip_assets());
+	}
+}
+
+TEST_CASE("test mode: the road vehicles are left out without the assets, unless test.roadtraffic")
+{
+	global_settings::test_settings settings;
+	SUBCASE("a game started without --test has them")
+	{
+		settings.no_assets = true;
+		CHECK_FALSE(settings.skip_road_traffic());
+	}
+	SUBCASE("a test run with the assets has them")
+	{
+		settings.enabled = true;
+		CHECK_FALSE(settings.skip_road_traffic());
+	}
+	SUBCASE("a test run without the assets leaves them out")
+	{
+		settings.enabled = true;
+		settings.no_assets = true;
+		CHECK(settings.skip_road_traffic());
+		SUBCASE("test.roadtraffic yes keeps them")
+		{
+			settings.road_traffic = true;
+			CHECK_FALSE(settings.skip_road_traffic());
+		}
+	}
+}
+
+TEST_CASE("test mode: the length of a frame (test.step)")
+{
+	SUBCASE("not set, the default")
+	{
+		CHECK(simulation::test_frame_step(0.0) == doctest::Approx(simulation::default_test_frame_step));
+		CHECK(simulation::test_frame_step(-1.0) == doctest::Approx(simulation::default_test_frame_step));
+	}
+	SUBCASE("set, as set")
+	{
+		CHECK(simulation::test_frame_step(0.05) == doctest::Approx(0.05));
+		CHECK(simulation::test_frame_step(0.1) == doctest::Approx(0.1));
+	}
+	SUBCASE("kept between a physics step and the most physics steps of a frame")
+	{
+		CHECK(simulation::test_frame_step(0.001) == doctest::Approx(0.01));
+		CHECK(simulation::test_frame_step(1.0) == doctest::Approx(simulation::longest_test_frame_step));
 	}
 }
 
@@ -264,5 +653,53 @@ TEST_CASE("test mode: what ended a run the simulator didn't end")
 	SUBCASE("terminated without an exception")
 	{
 		CHECK(simulation::describe_exception(nullptr) == "the simulator was terminated");
+	}
+}
+
+TEST_CASE("test mode: a derailment")
+{
+	simulation::test_limits limits;
+	simulation::test_progress progress;
+	auto const first{"autotest_x derailed (buckle) on track tdo_n222 at 46 km/h"};
+	auto const second{"autotest_x_w1 derailed (pulled_off) on track tdo_n222 at 31 km/h"};
+
+	SUBCASE("off by default: a tested train derailing doesn't end the test, the verdict tells it")
+	{
+		CHECK_FALSE(limits.fail_on_derailment);
+		CHECK_FALSE(simulation::evaluate_derailment(progress, true, first, limits).has_value());
+		CHECK(progress.derailments == 1);
+		auto const verdict{run(progress, limits, 4000.0, frame(false))};
+		REQUIRE(verdict.has_value());
+		CHECK(verdict->result == test_result::timeout);
+		CHECK(simulation::verdict_reason(*verdict, progress) == "no result after 3600 s [derailed: autotest_x derailed (buckle) on track tdo_n222 at 46 km/h]");
+	}
+	SUBCASE("the verdict counts the ones after the first")
+	{
+		simulation::evaluate_derailment(progress, true, first, limits);
+		simulation::evaluate_derailment(progress, true, second, limits);
+		simulation::evaluate_derailment(progress, true, second, limits);
+		CHECK(simulation::verdict_reason({test_result::pass, "__test.result set to 1 and the tested trains stopped"}, progress) ==
+		      "__test.result set to 1 and the tested trains stopped [derailed: autotest_x derailed (buckle) on track tdo_n222 at 46 km/h, and 2 more]");
+	}
+	SUBCASE("test.fail_on_derailment ends the test at once, with the derailment as the reason")
+	{
+		limits.fail_on_derailment = true;
+		auto const verdict{simulation::evaluate_derailment(progress, true, first, limits)};
+		REQUIRE(verdict.has_value());
+		CHECK(verdict->result == test_result::derailment);
+		CHECK(verdict->reason == first);
+		CHECK(simulation::verdict_reason(*verdict, progress) == first);
+	}
+	SUBCASE("another train doesn't count, either way")
+	{
+		CHECK_FALSE(simulation::evaluate_derailment(progress, false, first, limits).has_value());
+		limits.fail_on_derailment = true;
+		CHECK_FALSE(simulation::evaluate_derailment(progress, false, first, limits).has_value());
+		CHECK(progress.derailments == 0);
+		CHECK(simulation::verdict_reason({test_result::timeout, "no result after 60 s"}, progress) == "no result after 60 s");
+	}
+	SUBCASE("a verdict without a derailment keeps its reason")
+	{
+		CHECK(simulation::verdict_reason({test_result::fail, "__test.result set to 0"}, progress) == "__test.result set to 0");
 	}
 }

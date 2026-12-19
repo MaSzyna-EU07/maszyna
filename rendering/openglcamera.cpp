@@ -16,7 +16,7 @@ void
 opengl_camera::update_frustum( glm::mat4 const &Projection, glm::mat4 const &Modelview ) {
 
     m_frustum.calculate( Projection, Modelview );
-    // cache inverse tranformation matrix
+    // cache inverse transformation matrix
     // NOTE: transformation is done only to camera-centric space
     m_inversetransformation = glm::inverse( Projection * glm::mat4{ glm::mat3{ Modelview } } );
     // calculate frustum corners
@@ -39,17 +39,6 @@ opengl_camera::visible( TDynamicObject const *Dynamic ) const {
     // sphere test is faster than AABB, so we'll use it here
     // we're giving vehicles some extra padding, to allow for things like shared bogeys extending past the main body
     return ( m_frustum.sphere_inside( Dynamic->GetPosition(), static_cast<float>(Dynamic->radius() * 1.25) ) > 0.0f );
-}
-
-// debug helper, draws shape of frustum in world space
-void
-opengl_camera::draw( glm::vec3 const &Offset ) const {
-
-    ::glBegin( GL_LINES );
-    for( auto const pointindex : frustumshapepoinstorder ) {
-        ::glVertex3fv( glm::value_ptr( glm::vec3{ m_frustumpoints[ pointindex ] } - Offset ) );
-    }
-    ::glEnd();
 }
 
 //---------------------------------------------------------------------------

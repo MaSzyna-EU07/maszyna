@@ -28,7 +28,7 @@ namespace
 {
 
 double const kGravity{9.81};
-double const kPi{3.14159265358979323846};
+double const kPi{std::numbers::pi};
 
 using geometry::cross;
 using geometry::plan_of;

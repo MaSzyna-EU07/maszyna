@@ -16,8 +16,11 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/utilities.h"
 #include "stb/stb_image.h"
 
+#include <array>
 #include <algorithm>
 #include <cctype>
+#include <string_view>
+#include <format>
 
 namespace editor_previews
 {
@@ -69,7 +72,7 @@ std::string preview_path(std::string Model, std::string const &Skin)
 		auto skin{Skin};
 		replace_slashes(skin);
 		erase_extension(skin);
-		std::replace(skin.begin(), skin.end(), '/', '_');
+		std::ranges::replace(skin, '/', '_');
 		path += '@' + file_name_part(skin);
 	}
 	return folder + path;
@@ -77,7 +80,8 @@ std::string preview_path(std::string Model, std::string const &Skin)
 
 std::string entry_preview_path(std::string const &Entry)
 {
-	std::string model, skin;
+	std::string model;
+	std::string skin;
 	if (false == entry_model(Entry, model, skin))
 	{
 		return {};
@@ -85,14 +89,14 @@ std::string entry_preview_path(std::string const &Entry)
 	return preview_path(model, skin);
 }
 
-bool entry_model(std::string const &Entry, std::string &Model, std::string &Skin)
+bool entry_model(std::string_view const Entry, std::string &Model, std::string &Skin)
 {
 	auto const nodestart{Entry.find("node")};
 	if (nodestart == std::string::npos)
 	{
 		return false;
 	}
-	auto const entry{Entry.substr(nodestart)};
+	std::string const entry{Entry.substr(nodestart)};
 	// node <range max> <range min> <name> <type>
 	cParser parser(entry, cParser::buffer_TEXT);
 	parser.getTokens(5);
@@ -113,18 +117,18 @@ bool entry_model(std::string const &Entry, std::string &Model, std::string &Skin
 	return false == Model.empty();
 }
 
-std::string variant(std::string const &Path, std::set<std::string> const &Taken)
+std::string variant(std::string const &Path, std::set<std::string, std::less<>> const &Taken)
 {
 	if (false == Taken.contains(Path))
 	{
 		return Path;
 	}
 	auto number{2};
-	while (Taken.contains(Path + "~" + std::to_string(number)))
+	while (Taken.contains(std::format("{}~{}", Path, number)))
 	{
 		++number;
 	}
-	return Path + "~" + std::to_string(number);
+	return std::format("{}~{}", Path, number);
 }
 
 namespace
@@ -139,13 +143,13 @@ image_cache::image_cache(int const Size, std::size_t const Limit) : m_limit{std:
 {
 	// at a bigger ui the cards are drawn bigger too; 512 of them at 128 pixels take 32 MB
 	m_size = (Size > 0 ? Size : std::clamp(static_cast<int>(128.0f * std::max(1.0f, Global.ui_scale)), 128, 256));
-	m_thread = std::thread(&image_cache::work, this);
+	m_thread = std::jthread(&image_cache::work, this);
 }
 
 image_cache::~image_cache()
 {
 	{
-		std::lock_guard<std::mutex> lock(m_lock);
+		std::scoped_lock lock(m_lock);
 		m_quit = true;
 	}
 	m_wake.notify_all();
@@ -166,7 +170,7 @@ std::uint64_t image_cache::image(std::string const &Path)
 	}
 	entry.pending = true;
 	{
-		std::lock_guard<std::mutex> lock(m_lock);
+		std::scoped_lock lock(m_lock);
 		m_queue.push_front(Path);
 	}
 	m_wake.notify_one();
@@ -184,12 +188,11 @@ void image_cache::update()
 	++m_frame;
 	std::vector<decoded> done;
 	{
-		std::lock_guard<std::mutex> lock(m_lock);
+		std::scoped_lock lock(m_lock);
 		// the queue keeps only what was asked for lately; the rest is asked for again when it's scrolled back into sight
 		while (m_queue.size() > m_limit / 2)
 		{
-			auto const lookup{m_entries.find(m_queue.back())};
-			if (lookup != m_entries.end())
+			if (auto const lookup{m_entries.find(m_queue.back())}; lookup != m_entries.end())
 			{
 				lookup->second.pending = false;
 			}
@@ -241,7 +244,7 @@ void image_cache::update()
 			loaded.emplace_back(entry.second.used, &entry.first);
 		}
 	}
-	std::sort(loaded.begin(), loaded.end());
+	std::ranges::sort(loaded);
 	std::vector<std::string> dropped;
 	for (std::size_t index = 0; index < textures - m_limit; ++index)
 	{
@@ -258,7 +261,7 @@ void image_cache::update()
 void image_cache::clear()
 {
 	{
-		std::lock_guard<std::mutex> lock(m_lock);
+		std::scoped_lock lock(m_lock);
 		m_queue.clear();
 		m_done.clear();
 		++m_generation;
@@ -270,7 +273,7 @@ void image_cache::clear()
 	m_entries.clear();
 }
 
-void image_cache::release(entry &Entry)
+void image_cache::release(entry &Entry) const
 {
 	if (Entry.texture != 0 && GfxRenderer && GfxRenderer->GetImguiRenderer() != nullptr)
 	{
@@ -278,6 +281,54 @@ void image_cache::release(entry &Entry)
 	}
 	Entry.texture = 0;
 }
+
+namespace
+{
+// the sums of the channels of the pixels in the rectangle, the rows y0 to y1 and the columns x0 to x1
+std::array<std::uint32_t, 4> sumPixels(unsigned char const *pixels, int const Width, int const x0, int const x1, int const y0, int const y1)
+{
+	std::array<std::uint32_t, 4> sum{0, 0, 0, 0};
+	for (int sy = y0; sy < y1; ++sy)
+	{
+		auto const *row{pixels + (static_cast<std::size_t>(sy) * Width + x0) * 4};
+		for (int sx = x0; sx < x1; ++sx, row += 4)
+		{
+			sum[0] += row[0];
+			sum[1] += row[1];
+			sum[2] += row[2];
+			sum[3] += row[3];
+		}
+	}
+	return sum;
+}
+
+// the image scaled down by the average of the pixels which make each one, the longer side to Size
+void scaleDown(unsigned char const *pixels, int const Width, int const Height, float const Size, int &OutWidth, int &OutHeight, std::vector<std::uint8_t> &Rgba)
+{
+	// the longer side to the size of the cache
+	auto const scale{std::max(1.0f, static_cast<float>(std::max(Width, Height)) / Size)};
+	OutWidth = std::max(1, static_cast<int>(static_cast<float>(Width) / scale));
+	OutHeight = std::max(1, static_cast<int>(static_cast<float>(Height) / scale));
+	Rgba.resize(static_cast<std::size_t>(OutWidth) * OutHeight * 4);
+	for (int y = 0; y < OutHeight; ++y)
+	{
+		auto const y0{static_cast<int>(y * scale)};
+		auto const y1{std::max(y0 + 1, std::min(Height, static_cast<int>((y + 1) * scale)))};
+		for (int x = 0; x < OutWidth; ++x)
+		{
+			auto const x0{static_cast<int>(x * scale)};
+			auto const x1{std::max(x0 + 1, std::min(Width, static_cast<int>((x + 1) * scale)))};
+			auto const sum{sumPixels(pixels, Width, x0, x1, y0, y1)};
+			auto const count{static_cast<std::uint32_t>((y1 - y0) * (x1 - x0))};
+			auto *target{Rgba.data() + (static_cast<std::size_t>(y) * OutWidth + x) * 4};
+			for (int channel = 0; channel < 4; ++channel)
+			{
+				target[channel] = static_cast<std::uint8_t>(sum[channel] / count);
+			}
+		}
+	}
+}
+} // namespace
 
 void image_cache::work()
 {
@@ -287,7 +338,7 @@ void image_cache::work()
 	{
 		decoded image;
 		{
-			std::unique_lock<std::mutex> lock(m_lock);
+			std::unique_lock lock(m_lock);
 			m_wake.wait(lock, [this]() { return m_quit || false == m_queue.empty(); });
 			if (m_quit)
 			{
@@ -297,52 +348,22 @@ void image_cache::work()
 			image.generation = m_generation;
 			m_queue.pop_front();
 		}
-		int width{0}, height{0}, components{0};
+		int width{0};
+		int height{0};
+		int components{0};
 		// the file as it's named on the disk, the path stays the key of the cache
 		auto const file{FileCased(image.path)};
 		auto *pixels{file.empty() ? nullptr : stbi_load(file.c_str(), &width, &height, &components, 4)};
 		if (pixels != nullptr && width > 0 && height > 0)
 		{
-			// scaled down by the average of the pixels which make each one, the longer side to the size of the cache
-			auto const scale{std::max(1.0f, static_cast<float>(std::max(width, height)) / m_size)};
-			image.width = std::max(1, static_cast<int>(width / scale));
-			image.height = std::max(1, static_cast<int>(height / scale));
-			image.rgba.resize(static_cast<std::size_t>(image.width) * image.height * 4);
-			for (int y = 0; y < image.height; ++y)
-			{
-				auto const y0{static_cast<int>(y * scale)};
-				auto const y1{std::max(y0 + 1, std::min(height, static_cast<int>((y + 1) * scale)))};
-				for (int x = 0; x < image.width; ++x)
-				{
-					auto const x0{static_cast<int>(x * scale)};
-					auto const x1{std::max(x0 + 1, std::min(width, static_cast<int>((x + 1) * scale)))};
-					std::uint32_t sum[4]{0, 0, 0, 0};
-					for (int sy = y0; sy < y1; ++sy)
-					{
-						auto const *row{pixels + (static_cast<std::size_t>(sy) * width + x0) * 4};
-						for (int sx = x0; sx < x1; ++sx, row += 4)
-						{
-							sum[0] += row[0];
-							sum[1] += row[1];
-							sum[2] += row[2];
-							sum[3] += row[3];
-						}
-					}
-					auto const count{static_cast<std::uint32_t>((y1 - y0) * (x1 - x0))};
-					auto *target{image.rgba.data() + (static_cast<std::size_t>(y) * image.width + x) * 4};
-					for (int channel = 0; channel < 4; ++channel)
-					{
-						target[channel] = static_cast<std::uint8_t>(sum[channel] / count);
-					}
-				}
-			}
+			scaleDown(pixels, width, height, m_size, image.width, image.height, image.rgba);
 		}
 		if (pixels != nullptr)
 		{
 			stbi_image_free(pixels);
 		}
 		{
-			std::lock_guard<std::mutex> lock(m_lock);
+			std::scoped_lock lock(m_lock);
 			m_done.emplace_back(std::move(image));
 		}
 	}

@@ -66,31 +66,22 @@ gl::buffer::~buffer()
     glDeleteBuffers(1, *this);
 }
 
-void gl::buffer::allocate(targets target, GLsizeiptr size, GLenum hint)
+void gl::buffer::allocate(targets target, GLsizeiptr size, GLenum hint) const
 {
     bind(target);
     glBufferData(glenum_target(target), size, nullptr, hint);
 }
 
-void gl::buffer::upload(targets target, const void *data, int offset, GLsizeiptr size)
+void gl::buffer::upload(targets target, const void *data, int offset, GLsizeiptr size) const
 {
     bind(target);
     glBufferSubData(glenum_target(target), offset, size, data);
 }
 
-void gl::buffer::download(targets target, void *data, int offset, GLsizeiptr size)
+void gl::buffer::download(targets target, void *data, int offset, GLsizeiptr size) const
 {
     bind(target);
-    if (GLAD_GL_VERSION_3_3)
-    {
-        glGetBufferSubData(glenum_target(target), offset, size, data);
-    }
-    else
-    {
-        void const *glbuf = glMapBufferRange(glenum_target(target), offset, size, GL_MAP_READ_BIT);
-        memcpy(data, glbuf, size);
-        glUnmapBuffer(glenum_target(target));
-    }
+    glGetBufferSubData(glenum_target(target), offset, size, data);
 }
 
-thread_local GLuint gl::buffer::binding_points[13];
+thread_local std::array<GLuint, 13> gl::buffer::binding_points;

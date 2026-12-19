@@ -1,0 +1,130 @@
+#version 460 core
+#define STAGE_COMPUTE 1
+// the smoke of the gpu (gfx::gpu_particles), once per update of the simulation: a thread per place of the storage. the
+// particles the sources had born in the update take the places after the ones of the last update (each source keeps its
+// places as a ring, the oldest give way), spread along the way the emitter went since the update before; the living ones
+// change as smoke_source::update() changes them on the cpu
+
+#define LAYOUT_COMPUTE 1
+#include "common.glsl"
+#include "particle_common.glsl"
+
+layout(local_size_x = PARTICLE_GROUP_SIZE) in;
+
+layout(std430, set = COMPUTE_SET, binding = 0) buffer particle_ssbo
+{
+	smoke_particle_s particles[];
+};
+layout(std430, set = COMPUTE_SET, binding = 1) readonly buffer particle_source_ssbo
+{
+	smoke_source_s sources[];
+};
+// the source of every place
+layout(std430, set = COMPUTE_SET, binding = 2) readonly buffer particle_owner_ssbo
+{
+	uint owners[];
+};
+
+// the parameters of the kernel (push constants)
+layout(push_constant) uniform kernel_constants
+{
+	uint places;
+	// x: seconds of the update, yzw: added to the positions, as the origin moved
+	vec4 step;
+	// xyz: the wind, m/s; w unused
+	vec4 wind;
+	// x: number of the update, for the random numbers
+	uint seed;
+};
+
+// a step in the local axes of the body at the emitter, in the world
+vec3 to_world(smoke_source_s source, vec3 along)
+{
+	return source.axis_x.xyz * along.x + source.axis_y.xyz * along.y + source.axis_z.xyz * along.z;
+}
+
+// smoke_source::update( Particle ); false when the particle is dead
+bool advance(inout smoke_particle_s particle, smoke_source_s source, float seconds)
+{
+	particle.state.x = clamp(particle.state.x + source.opacitychange.x * seconds, source.opacitychange.y, source.opacitychange.z);
+	if (particle.state.x <= 0.0)
+		return false;
+	particle.velocity.w = clamp(particle.velocity.w + source.sizechange.x * seconds, source.sizechange.y, source.sizechange.z);
+	// the jet widens with the way it goes
+	if (source.sizechange.w > 0.0)
+		particle.velocity.w = min(particle.velocity.w + source.sizechange.w * length(particle.velocity.xyz) * seconds, source.sizechange.z);
+	if (source.settling.z > 0.5)
+	{
+		// the drag of the air takes the particle towards the velocity it settles at
+		particle.velocity.xyz += (vec3(0.0, source.settling.x, 0.0) - particle.velocity.xyz) * (1.0 - exp(-source.settling.y * seconds));
+	}
+	else
+	{
+		// crude smoke dispersion
+		particle.velocity.y += source.motion.x * particle.velocity.y * seconds;
+		particle.velocity.y -= source.motion.y * particle.velocity.y * seconds;
+		particle.velocity.y = max(source.motion.z, particle.velocity.y);
+	}
+	particle.position.xyz += to_world(source, particle.velocity.xyz * seconds);
+	particle.position.xyz += to_world(source, 0.1 * particle.state.y * wind.xyz * seconds);
+	particle.state.y += seconds;
+	return true;
+}
+
+void main()
+{
+	uint place = gl_GlobalInvocationID.x;
+	if (place >= places)
+		return;
+	smoke_source_s source = sources[owners[place]];
+	smoke_particle_s particle = particles[place];
+	particle.position.xyz += step.yzw;
+
+	uint size = source.pool.y;
+	uint order = (place - source.pool.x + size - source.pool.z) % size;
+	if (order < source.pool.w)
+	{
+		// born in the update: smoke_source::particle_emitter::initialize()
+		uint state = particle_hash(place ^ particle_hash(seed));
+		float polar = mix(source.launch.x, source.launch.y, particle_random(state));
+		float around = particle_random(state);
+		float azimuth = radians(mix(-180.0, 180.0, around));
+		vec3 direction = vec3(-sin(polar) * sin(azimuth), cos(polar), sin(polar) * cos(azimuth));
+		// across the span of the source, to either side and up to 35 degrees off (the cloud of snow of a vehicle: out from under it,
+		// not along the track)
+		vec2 across = vec2(0.0);
+		if (source.span.w > 0.5 && dot(source.span.xz, source.span.xz) > 1e-6)
+		{
+			vec2 along = normalize(source.span.xz);
+			float side = (around < 0.5) ? -1.0 : 1.0;
+			float yaw = radians(mix(-35.0, 35.0, fract(around * 2.0)));
+			across = side * vec2(-along.y, along.x);
+			vec2 heading = vec2(across.x * cos(yaw) - across.y * sin(yaw), across.x * sin(yaw) + across.y * cos(yaw));
+			direction = vec3(heading.x * sin(polar), cos(polar), heading.y * sin(polar));
+		}
+		particle.velocity.xyz = direction * mix(source.launch.z, source.launch.w, particle_random(state));
+		// the velocity the source carries its particles with (the cloud of snow dragged after its vehicle), in the w of these
+		particle.velocity.xyz += vec3(source.location.w, source.previous.w, source.motion.w);
+		particle.position.w = radians(mix(0.0, 360.0, particle_random(state)));
+		particle.velocity.w = mix(source.initial.x, source.initial.y, particle_random(state));
+		particle.state = vec4(mix(source.initial.z, source.initial.w, particle_random(state)), 0.0, 0.0, 0.0);
+		// the births spread over the update: where the emitter was then, and the time since
+		float share = (float(order) + 0.5) / float(source.pool.w);
+		particle.position.xyz = mix(source.previous.xyz, source.location.xyz, share);
+		// anywhere along the span, beside the wheels on the side it's thrown to
+		if (dot(source.span.xyz, source.span.xyz) > 1e-6)
+		{
+			float along = particle_random(state) - 0.5;
+			float beside = mix(0.7, 1.3, particle_random(state));
+			particle.position.xyz += source.span.xyz * along + vec3(across.x, 0.0, across.y) * beside;
+		}
+		if (false == advance(particle, source, step.x * (1.0 - share)))
+			particle.state.x = 0.0;
+	}
+	else if (particle.state.x > 0.0)
+	{
+		if (false == advance(particle, source, step.x))
+			particle.state.x = 0.0;
+	}
+	particles[place] = particle;
+}

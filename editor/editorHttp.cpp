@@ -9,29 +9,38 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "editor/editorHttp.hpp"
+#include "version_info.h"
 
 #if defined(_WIN32)
 #include <winhttp.h>
 #elif defined(EU07_WITH_CURL)
+// of libcurl only the types and the constants: its functions are looked up at run time (libcurl() below), so the game
+// starts on a system without libcurl and only the editor's downloads are off there. no deprecation warnings for the
+// options kept for a libcurl older than these headers
+#ifndef CURL_DISABLE_DEPRECATION
+#define CURL_DISABLE_DEPRECATION
+#endif
 #include <curl/curl.h>
+#include <dlfcn.h>
+#include <format>
+#include "utilities/Logs.h"
 #endif
 
+#include <array>
 #include <cstdlib>
+#include <cwchar>
 #include <filesystem>
-#include <mutex>
 #include <string>
 
 namespace editor_http
 {
 
-#if defined(_WIN32) || defined(EU07_WITH_CURL)
 namespace
 {
-// the most a response is read into memory: a map or tiles of a service the user typed may be any size
+// the most a response is read into memory by get(): a map or tiles of a service the user typed may be any size
 std::size_t constexpr kLargest{64u * 1024u * 1024u};
 char const *const kTooLarge{"the response is over 64 MB"};
 } // namespace
-#endif
 
 struct client::platform
 {
@@ -153,9 +162,20 @@ class transfer
 		return status;
 	}
 
-	// the whole body of the response
-	bool read_all(std::vector<std::uint8_t> &Out)
+	// the length of the body the server gives, 0 if it gives none
+	std::uint64_t content_length() const
 	{
+		std::array<wchar_t, 32> length{};
+		DWORD size{sizeof(length)};
+		if (false == ::WinHttpQueryHeaders(m_request, WINHTTP_QUERY_CONTENT_LENGTH, WINHTTP_HEADER_NAME_BY_INDEX, length.data(), &size, WINHTTP_NO_HEADER_INDEX))
+			return 0;
+		return std::wcstoull(length.data(), nullptr, 10);
+	}
+
+	// the body of the response, handed to Sink as it comes; false when it's given up (by the sink, the stop or an error)
+	bool read_each(client::sink const &Sink)
+	{
+		std::vector<std::uint8_t> buffer;
 		while (true)
 		{
 			if (m_stop())
@@ -168,18 +188,14 @@ class transfer
 			auto const available{m_state.size};
 			if (available == 0)
 				return true;
-			if (Out.size() + available > kLargest)
+			buffer.resize(available);
+			if (false == step([this, &buffer, available]() { return ::WinHttpReadData(m_request, buffer.data(), available, nullptr); }))
+				return false;
+			if (false == Sink(buffer.data(), m_state.size))
 			{
-				m_error = kTooLarge;
-				Out.clear();
+				m_error = "given up";
 				return false;
 			}
-			auto const offset{Out.size()};
-			Out.resize(offset + available);
-			auto const read{step([this, &Out, offset, available]() { return ::WinHttpReadData(m_request, Out.data() + offset, available, nullptr); })};
-			Out.resize(offset + (read ? m_state.size : 0));
-			if (false == read)
-				return false;
 		}
 	}
 
@@ -242,7 +258,8 @@ class transfer
 client::client() :
 	m_platform(std::make_unique<platform>())
 {
-	wchar_t const *agent = L"MaSzyna-editor";
+	// the editor names itself and its build, as the services it asks want to know who asks them
+	wchar_t const *agent = L"MaSzyna-editor/" GIT_HASH;
 #ifdef WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY
 	m_platform->session = ::WinHttpOpen(agent, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, WINHTTP_FLAG_ASYNC);
 #endif
@@ -258,9 +275,9 @@ client::~client()
 		::WinHttpCloseHandle(m_platform->session);
 }
 
-bool client::get(std::string const &Url, std::vector<std::uint8_t> &Out, std::string &Error, stop_check const &Stop)
+bool client::get_stream(std::string const &Url, sink const &Sink, std::uint64_t &Length, std::string &Error, stop_check const &Stop, stream_options const &Options)
 {
-	Out.clear();
+	Length = 0;
 	if (m_platform->session == nullptr)
 	{
 		Error = "WinHttpOpen failed (" + std::to_string(::GetLastError()) + ")";
@@ -291,16 +308,24 @@ bool client::get(std::string const &Url, std::vector<std::uint8_t> &Out, std::st
 	transfer request{Stop, Error};
 	if (false == request.open(m_platform->session, host, parts.nPort, path, parts.nScheme == INTERNET_SCHEME_HTTPS) || false == request.send() || false == request.receive())
 		return false;
-	auto const status{request.status()};
-	if (false == request.read_all(Out))
-		return false;
-	request.close();
-
-	if (status != 200)
+	if (auto const status{request.status()}; status != 200)
 	{
+		// the body of the error first, where it's wanted: reading it may set an error of its own
+		if (Options.error_body && false == request.read_each(Sink))
+			return false;
+		request.close();
 		Error = "HTTP " + std::to_string(status);
 		return false;
 	}
+	Length = request.content_length();
+	if (Options.largest > 0 && Length > Options.largest)
+	{
+		Error = kTooLarge;
+		return false;
+	}
+	if (false == request.read_each(Sink))
+		return false;
+	request.close();
 	return true;
 }
 
@@ -308,9 +333,10 @@ bool client::get(std::string const &Url, std::vector<std::uint8_t> &Out, std::st
 
 namespace
 {
-// the file of the certificates https is checked with. the libcurl bundled with the game knows only the one of the system it
-// was built on (/etc/ssl/certs/ca-certificates.crt of Debian and Ubuntu), which Fedora, RHEL and openSUSE don't have: there
-// every download failed. the file named by the user first, then the ones the distributions keep; empty leaves libcurl's own
+// the file of the certificates https is checked with. a libcurl built elsewhere (as the one once bundled with the game) knows
+// only the one of the system it was built on (/etc/ssl/certs/ca-certificates.crt of Debian and Ubuntu), which Fedora, RHEL
+// and openSUSE don't have: there every download failed. the file named by the user first, then the ones the distributions
+// keep; empty leaves libcurl's own
 std::string const &certificates_file()
 {
 	static std::string const file{[]() {
@@ -335,93 +361,189 @@ std::string const &certificates_file()
 	}()};
 	return file;
 }
+
+// the functions of libcurl the client uses, looked up in the system's libcurl. their types are those the headers declare
+// them with, so a call through them is the call of the function itself
+struct curl_library
+{
+	decltype(&::curl_global_init) global_init{nullptr};
+	decltype(&::curl_easy_init) easy_init{nullptr};
+	decltype(&::curl_easy_cleanup) easy_cleanup{nullptr};
+	decltype(&::curl_easy_reset) easy_reset{nullptr};
+	decltype(&::curl_easy_setopt) easy_setopt{nullptr};
+	decltype(&::curl_easy_perform) easy_perform{nullptr};
+	decltype(&::curl_easy_getinfo) easy_getinfo{nullptr};
+	decltype(&::curl_easy_strerror) easy_strerror{nullptr};
+	bool loaded{false}; // all of them found
+};
+
+// the system's libcurl: the name of its runtime package (libcurl4 of Debian and Ubuntu, libcurl of Fedora and Arch), that of
+// the GnuTLS build of Debian and Ubuntu, then that of its development files; on macOS the one the system ships. null when there's
+// none
+void *open_curl()
+{
+	for (char const *const name : {"libcurl.so.4", "libcurl-gnutls.so.4", "libcurl.so", "libcurl.4.dylib"})
+	{
+		if (void *const library{::dlopen(name, RTLD_NOW | RTLD_LOCAL)}; library != nullptr)
+			return library;
+	}
+	return nullptr;
+}
+
+// the function Name of the library into Function, false when the library has none
+template <typename Function>
+bool resolve(void *const Library, char const *const Name, Function &Into)
+{
+	// dlsym() gives a function's address as void *, which POSIX lets be converted back to the function's type
+	Into = reinterpret_cast<Function>(::dlsym(Library, Name));
+	if (Into == nullptr)
+		WriteLog(std::format("Editor: the libcurl of the system has no {}, the downloads of the editor are off", Name));
+	return Into != nullptr;
+}
+
+// the system's libcurl, opened and initialised once, when the editor first needs it, and kept for the rest of the run
+curl_library load_curl()
+{
+	curl_library curl;
+	void *const library{open_curl()};
+	if (library == nullptr)
+	{
+		WriteLog("Editor: no libcurl (libcurl.so.4) on this system, the downloads of the editor (orthophoto, terrain model, topo map) are off");
+		return curl;
+	}
+	curl.loaded = resolve(library, "curl_global_init", curl.global_init) && resolve(library, "curl_easy_init", curl.easy_init) &&
+	              resolve(library, "curl_easy_cleanup", curl.easy_cleanup) && resolve(library, "curl_easy_reset", curl.easy_reset) &&
+	              resolve(library, "curl_easy_setopt", curl.easy_setopt) && resolve(library, "curl_easy_perform", curl.easy_perform) &&
+	              resolve(library, "curl_easy_getinfo", curl.easy_getinfo) && resolve(library, "curl_easy_strerror", curl.easy_strerror);
+	if (false == curl.loaded)
+	{
+		::dlclose(library);
+		return curl_library{};
+	}
+	curl.global_init(CURL_GLOBAL_DEFAULT);
+	return curl;
+}
+
+curl_library const &libcurl()
+{
+	static curl_library const curl{load_curl()};
+	return curl;
+}
 } // namespace
 
 client::client() :
 	m_platform(std::make_unique<platform>())
 {
-	static std::once_flag initialized;
-	std::call_once(initialized, []() { ::curl_global_init(CURL_GLOBAL_DEFAULT); });
-	m_platform->curl = ::curl_easy_init();
+	if (auto const &curl{libcurl()}; curl.loaded)
+		m_platform->curl = curl.easy_init();
 }
 
 client::~client()
 {
+	// set only with libcurl loaded
 	if (m_platform->curl != nullptr)
-		::curl_easy_cleanup(m_platform->curl);
+		libcurl().easy_cleanup(m_platform->curl);
 }
 
-bool client::get(std::string const &Url, std::vector<std::uint8_t> &Out, std::string &Error, stop_check const &Stop)
+bool client::get_stream(std::string const &Url, sink const &Sink, std::uint64_t &Length, std::string &Error, stop_check const &Stop, stream_options const &Options)
 {
-	Out.clear();
+	Length = 0;
+	auto const &curl{libcurl()};
 	if (m_platform->curl == nullptr)
 	{
-		Error = "curl_easy_init failed";
+		Error = (curl.loaded ? "curl_easy_init failed" : "no libcurl on this system");
 		return false;
 	}
+	CURL *const handle{m_platform->curl};
 
-	struct sink
+	// the bytes handed to the sink as they come; before the first of them the status and the length are looked at: a response other
+	// than 200 isn't handed over unless asked for. fewer bytes taken than given stops the transfer
+	struct receiver
 	{
-		std::vector<std::uint8_t> *out;
-		bool over{false};
-	} received{&Out};
+		sink const *out;
+		CURL *handle;
+		std::uint64_t *length;
+		bool error_body; // the body of a response other than 200 handed over too
+		bool started{false};
+		bool refused{false}; // a status other than 200, its body not wanted
+		bool given_up{false}; // by the sink
+	} received{&Sink, handle, &Length, Options.error_body};
 	auto const write = +[](char *Data, std::size_t Size, std::size_t Count, void *User) -> std::size_t {
-		auto *into = static_cast<sink *>(User);
-		if (into->out->size() + Size * Count > kLargest)
+		auto *into = static_cast<receiver *>(User);
+		if (false == into->started)
 		{
-			// fewer bytes taken than given stops the transfer
-			into->over = true;
-			return 0;
+			into->started = true;
+			long status{0};
+			libcurl().easy_getinfo(into->handle, CURLINFO_RESPONSE_CODE, &status);
+			if (status != 200 && false == into->error_body)
+			{
+				into->refused = true;
+				return 0;
+			}
+			curl_off_t length{-1};
+			libcurl().easy_getinfo(into->handle, CURLINFO_CONTENT_LENGTH_DOWNLOAD_T, &length);
+			*into->length = length > 0 ? static_cast<std::uint64_t>(length) : 0;
 		}
-		into->out->insert(into->out->end(), Data, Data + Size * Count);
-		return Size * Count;
+		if ((*into->out)(reinterpret_cast<std::uint8_t const *>(Data), Size * Count))
+			return Size * Count;
+		into->given_up = true;
+		return 0;
 	};
 	auto const progress = +[](void *User, curl_off_t, curl_off_t, curl_off_t, curl_off_t) -> int { return (*static_cast<stop_check const *>(User))() ? 1 : 0; };
 
-	::curl_easy_reset(m_platform->curl);
-	::curl_easy_setopt(m_platform->curl, CURLOPT_URL, Url.c_str());
-	::curl_easy_setopt(m_platform->curl, CURLOPT_USERAGENT, "MaSzyna-editor");
+	curl.easy_reset(handle);
+	curl.easy_setopt(handle, CURLOPT_URL, Url.c_str());
+	curl.easy_setopt(handle, CURLOPT_USERAGENT, "MaSzyna-editor/" GIT_HASH);
 	if (auto const &certificates{certificates_file()}; false == certificates.empty())
 	{
-		::curl_easy_setopt(m_platform->curl, CURLOPT_CAINFO, certificates.c_str());
+		curl.easy_setopt(handle, CURLOPT_CAINFO, certificates.c_str());
 #if LIBCURL_VERSION_NUM >= 0x073400
 		// an https proxy is checked with the same file
-		::curl_easy_setopt(m_platform->curl, CURLOPT_PROXY_CAINFO, certificates.c_str());
+		curl.easy_setopt(handle, CURLOPT_PROXY_CAINFO, certificates.c_str());
 #endif
 	}
-	::curl_easy_setopt(m_platform->curl, CURLOPT_FOLLOWLOCATION, 1L);
-	::curl_easy_setopt(m_platform->curl, CURLOPT_MAXREDIRS, 10L);
-	// http kept for the services the user types; nothing else, also where a redirect leads
+	curl.easy_setopt(handle, CURLOPT_FOLLOWLOCATION, 1L);
+	curl.easy_setopt(handle, CURLOPT_MAXREDIRS, 10L);
+	// http kept for the services the user types; nothing else, also where a redirect leads. the system's libcurl can be older
+	// than the headers: one without the options by name (before 7.85.0) refuses them, and takes the bit masks
 #if LIBCURL_VERSION_NUM >= 0x075500
-	::curl_easy_setopt(m_platform->curl, CURLOPT_PROTOCOLS_STR, "https,http");
-	::curl_easy_setopt(m_platform->curl, CURLOPT_REDIR_PROTOCOLS_STR, "https,http");
+	bool const named{(curl.easy_setopt(handle, CURLOPT_PROTOCOLS_STR, "https,http") == CURLE_OK) &&
+	                 (curl.easy_setopt(handle, CURLOPT_REDIR_PROTOCOLS_STR, "https,http") == CURLE_OK)};
 #else
-	::curl_easy_setopt(m_platform->curl, CURLOPT_PROTOCOLS, static_cast<long>(CURLPROTO_HTTPS | CURLPROTO_HTTP));
-	::curl_easy_setopt(m_platform->curl, CURLOPT_REDIR_PROTOCOLS, static_cast<long>(CURLPROTO_HTTPS | CURLPROTO_HTTP));
+	bool const named{false};
 #endif
-	::curl_easy_setopt(m_platform->curl, CURLOPT_MAXFILESIZE_LARGE, static_cast<curl_off_t>(kLargest));
-	::curl_easy_setopt(m_platform->curl, CURLOPT_NOSIGNAL, 1L);
-	::curl_easy_setopt(m_platform->curl, CURLOPT_CONNECTTIMEOUT, 10L);
-	::curl_easy_setopt(m_platform->curl, CURLOPT_LOW_SPEED_LIMIT, 1L);
-	::curl_easy_setopt(m_platform->curl, CURLOPT_LOW_SPEED_TIME, 20L);
-	::curl_easy_setopt(m_platform->curl, CURLOPT_WRITEFUNCTION, write);
-	::curl_easy_setopt(m_platform->curl, CURLOPT_WRITEDATA, &received);
-	::curl_easy_setopt(m_platform->curl, CURLOPT_NOPROGRESS, 0L);
-	::curl_easy_setopt(m_platform->curl, CURLOPT_XFERINFOFUNCTION, progress);
-	::curl_easy_setopt(m_platform->curl, CURLOPT_XFERINFODATA, const_cast<stop_check *>(&Stop));
-
-	CURLcode const code = ::curl_easy_perform(m_platform->curl);
-	if (code != CURLE_OK)
+	if (false == named)
 	{
-		Error = (received.over || code == CURLE_FILESIZE_EXCEEDED ? kTooLarge : ::curl_easy_strerror(code));
-		Out.clear();
-		return false;
+		curl.easy_setopt(handle, CURLOPT_PROTOCOLS, static_cast<long>(CURLPROTO_HTTPS | CURLPROTO_HTTP));
+		curl.easy_setopt(handle, CURLOPT_REDIR_PROTOCOLS, static_cast<long>(CURLPROTO_HTTPS | CURLPROTO_HTTP));
 	}
+	// a body declared longer than the caller takes is refused before it comes
+	if (Options.largest > 0)
+		curl.easy_setopt(handle, CURLOPT_MAXFILESIZE_LARGE, static_cast<curl_off_t>(Options.largest));
+	curl.easy_setopt(handle, CURLOPT_NOSIGNAL, 1L);
+	curl.easy_setopt(handle, CURLOPT_CONNECTTIMEOUT, 10L);
+	curl.easy_setopt(handle, CURLOPT_LOW_SPEED_LIMIT, 1L);
+	curl.easy_setopt(handle, CURLOPT_LOW_SPEED_TIME, 20L);
+	curl.easy_setopt(handle, CURLOPT_WRITEFUNCTION, write);
+	curl.easy_setopt(handle, CURLOPT_WRITEDATA, &received);
+	curl.easy_setopt(handle, CURLOPT_NOPROGRESS, 0L);
+	curl.easy_setopt(handle, CURLOPT_XFERINFOFUNCTION, progress);
+	curl.easy_setopt(handle, CURLOPT_XFERINFODATA, const_cast<stop_check *>(&Stop));
+
+	CURLcode const code = curl.easy_perform(handle);
 	long status{0};
-	::curl_easy_getinfo(m_platform->curl, CURLINFO_RESPONSE_CODE, &status);
-	if (status != 200)
+	curl.easy_getinfo(handle, CURLINFO_RESPONSE_CODE, &status);
+	if (received.refused || (code == CURLE_OK && status != 200))
 	{
 		Error = "HTTP " + std::to_string(status);
+		return false;
+	}
+	if (code != CURLE_OK)
+	{
+		if (code == CURLE_FILESIZE_EXCEEDED)
+			Error = kTooLarge;
+		else
+			Error = received.given_up ? std::string{"given up"} : std::string{curl.easy_strerror(code)};
 		return false;
 	}
 	return true;
@@ -432,19 +554,49 @@ bool client::get(std::string const &Url, std::vector<std::uint8_t> &Out, std::st
 client::client() = default;
 client::~client() = default;
 
-bool client::get(std::string const &, std::vector<std::uint8_t> &Out, std::string &Error, stop_check const &)
+bool client::get_stream(std::string const &, sink const &, std::uint64_t &Length, std::string &Error, stop_check const &, stream_options const &)
 {
-	Out.clear();
+	Length = 0;
 	Error = "no http client in this build";
 	return false;
 }
 
 #endif
 
+bool client::get(std::string const &Url, std::vector<std::uint8_t> &Out, std::string &Error, stop_check const &Stop)
+{
+	Out.clear();
+	bool over{false};
+	std::uint64_t length{0};
+	if (auto const read{get_stream(
+	    Url,
+	    [&Out, &over](std::uint8_t const *Data, std::size_t const Size) {
+		    if (Out.size() + Size > kLargest)
+		    {
+			    over = true;
+			    return false;
+		    }
+		    Out.insert(Out.end(), Data, Data + Size);
+		    return true;
+	    },
+	    length, Error, Stop, stream_options{true, kLargest})};
+	    read)
+		return true;
+	if (over)
+		Error = kTooLarge;
+	// the body of an error of the server is kept with its status; of a transfer broken off nothing is
+	if (false == Error.starts_with("HTTP "))
+		Out.clear();
+	return false;
+}
+
 bool available()
 {
-#if defined(_WIN32) || defined(EU07_WITH_CURL)
+#if defined(_WIN32)
 	return true;
+#elif defined(EU07_WITH_CURL)
+	// libcurl opened here when nothing needed it yet
+	return libcurl().loaded;
 #else
 	return false;
 #endif

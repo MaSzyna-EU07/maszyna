@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "utilities/parser.h"
 #include "utilities/Logs.h"
+#include <format>
 
 //---------------------------------------------------------------------------
 
@@ -84,10 +85,10 @@ bool TTractionPowerSource::Update(double dt)
         if (FuseCounter > FastFuseRepetition) {
 
             SlowFuse = true;
-            ErrorLog( "Power overload: \"" + m_name + "\" disabled for " + std::to_string( SlowFuseTimeOut ) + "s" );
+            ErrorLog( std::format( "Power overload: \"{}\" disabled for {:f}s", m_name, SlowFuseTimeOut ) );
         }
         else {
-            ErrorLog( "Power overload: \"" + m_name + "\" disabled for " + std::to_string( FastFuseTimeOut ) + "s" );
+            ErrorLog( std::format( "Power overload: \"{}\" disabled for {:f}s", m_name, FastFuseTimeOut ) );
         }
 
         FuseTimer = 0;
@@ -113,6 +114,27 @@ bool TTractionPowerSource::Update(double dt)
     TotalAdmitance = 1e-10; // a w aktualnym kroku sumujemy admitancję
     return true;
 };
+
+std::vector<double> TTractionPowerSource::state() const {
+
+    return { NominalVoltage, TotalCurrent, TotalAdmitance, TotalPreviousAdmitance, OutputVoltage,
+             FastFuse ? 1.0 : 0.0, SlowFuse ? 1.0 : 0.0, FuseTimer, static_cast<double>( FuseCounter ) };
+}
+
+void TTractionPowerSource::state( std::vector<double> const &State ) {
+
+    // a list of another length comes from a build which keeps other things
+    if( State.size() != 9 ) { return; }
+    NominalVoltage = State[ 0 ];
+    TotalCurrent = State[ 1 ];
+    TotalAdmitance = State[ 2 ];
+    TotalPreviousAdmitance = State[ 3 ];
+    OutputVoltage = State[ 4 ];
+    FastFuse = State[ 5 ] != 0.0;
+    SlowFuse = State[ 6 ] != 0.0;
+    FuseTimer = State[ 7 ];
+    FuseCounter = static_cast<int>( State[ 8 ] );
+}
 
 double TTractionPowerSource::CurrentGet(double res)
 { // pobranie wartości prądu przypadającego na rezystancję (res)
@@ -193,7 +215,7 @@ TTractionPowerSource::export_as_text_( std::ostream &Output ) const {
 
 // legacy method, calculates changes in simulation state over specified time
 void
-powergridsource_table::update( double const Deltatime ) {
+powergridsource_table::update( double const Deltatime ) const {
 
     for( auto *powersource : m_items ) {
         powersource->Update( Deltatime );

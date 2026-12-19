@@ -10,6 +10,7 @@ launcher_ui::launcher_ui() : m_scenery_scanner(m_vehicles_bank), m_scenerylist_p
 
 	add_external_panel(&m_scenerylist_panel);
 	add_external_panel(&m_keymapper_panel);
+	add_external_panel(&m_editorshortcuts_panel);
 	add_external_panel(&m_vehiclepicker_panel);
 	add_external_panel(&m_scenerywizard_panel);
 
@@ -39,7 +40,7 @@ void launcher_ui::render_()
 	const float topbar_height = 50 * Global.ui_scale;
 	const ImVec2 topbar_button_size = ImVec2(150 * Global.ui_scale, topbar_height - 16);
 	ImGui::SetNextWindowPos(ImVec2(0, 0));
-    ImGui::SetNextWindowSize(ImVec2(Global.window_size.x, topbar_height));
+    ImGui::SetNextWindowSize(ImVec2(static_cast<float>(Global.window_size.x), topbar_height));
 
 	if (ImGui::Begin(STR_C("Main menu"), nullptr, flags)) {
 		if (ImGui::Button(STR_C("Scenario list"), topbar_button_size))
@@ -48,7 +49,13 @@ void launcher_ui::render_()
 		if (ImGui::Button(STR_C("Vehicle list"), topbar_button_size))
 			open_panel(&m_vehiclepicker_panel);
 		ImGui::SameLine();
-		if (ImGui::Button(STR_C("Keymapper"), topbar_button_size))
+		// an edit session shows the shortcuts of the editor, not the keys of the simulator
+		if (Global.editor_session)
+		{
+			if (ImGui::Button(STR_C("Keyboard shortcuts"), topbar_button_size))
+				open_panel(&m_editorshortcuts_panel);
+		}
+		else if (ImGui::Button(STR_C("Keymapper"), topbar_button_size))
 			open_panel(&m_keymapper_panel);
 		ImGui::SameLine();
 		if (ImGui::Button(STR_C("New scenery"), topbar_button_size))
@@ -65,6 +72,7 @@ void launcher_ui::close_panels()
 	m_scenerylist_panel.is_open = false;
 	m_vehiclepicker_panel.is_open = false;
 	m_keymapper_panel.is_open = false;
+	m_editorshortcuts_panel.is_open = false;
 	m_scenerywizard_panel.is_open = false;
 }
 
@@ -73,7 +81,7 @@ void launcher_ui::open_panel(ui_panel* panel)
 	close_panels();
 	const float topbar_height = 50 * Global.ui_scale;
 	panel->pos = glm::vec2(0, topbar_height);
-	panel->size = glm::vec2(Global.window_size.x, Global.window_size.y - topbar_height);
+	panel->size = glm::vec2(static_cast<float>(Global.window_size.x), Global.window_size.y - topbar_height);
 	panel->no_title_bar = true;
 	panel->is_open = true;
 

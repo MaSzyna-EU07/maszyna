@@ -14,6 +14,8 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/utilities.h"
 #include "utilities/Logs.h"
 
+#include <format>
+
 namespace plc {
 
 int basic_element::blank = -1;
@@ -182,7 +184,7 @@ basic_controller::insert( std::string const &Name, basic_element Element ) -> el
 // runs one cycle of current program
 auto
 basic_controller::run() -> int {
-    
+
     m_accumulator.clear();
     m_popstack = false;
     auto programline { 1 };
@@ -289,10 +291,7 @@ basic_controller::run() -> int {
                         std::get<basic_element::counter>(target.data).count_limit = operation.parameter1;
                         // increase counter value on input activation
                         if( initialstate == 0 && target.input() != 0 ) {
-/*
-                            // TBD: use overflow-prone version instead of safe one?
-                            target.data.counter.count_value += 1;
-*/
+                            // TBD: let the counter overflow instead of stopping at the limit?
                             std::get<basic_element::counter>(target.data).count_value =
                                 std::min<short>(
                                     std::get<basic_element::counter>(target.data).count_limit,
@@ -324,14 +323,6 @@ basic_controller::run() -> int {
                         // NOTE: siemens counter behavior
                         // TODO: check whether this is true for mitsubishi
                         std::get<basic_element::counter>(target.data).count_limit = std::get<basic_element::counter>(target.data).count_value;
-/*
-                        if( ( initialstate == 0 ) && ( target.input() != 0 ) ) {
-                            target.data.counter.count_value =
-                                std::min<short>(
-                                    target.data.counter.count_limit,
-                                    target.data.counter.count_value + 1 );
-                        }
-*/
                         break;
                     }
                     default:
@@ -378,12 +369,12 @@ basic_controller::run() -> int {
 void
 basic_controller::log_error( std::string const &Error, int const Line ) const {
 
-    ErrorLog(
-        "Bad plc program: \"" + m_programfilename + "\" "
-        + Error
-        + ( Line > 0 ?
-            " (line " + std::to_string( Line ) + ")" :
-            "" ) );
+    if( Line > 0 ) {
+        ErrorLog( std::format( "Bad plc program: \"{}\" {} (line {})", m_programfilename, Error, Line ) );
+    }
+    else {
+        ErrorLog( std::format( "Bad plc program: \"{}\" {}", m_programfilename, Error ) );
+    }
 }
 
 auto

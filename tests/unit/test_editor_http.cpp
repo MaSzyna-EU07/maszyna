@@ -8,7 +8,9 @@
 #include <chrono>
 #include <cstdint>
 #include <cstdlib>
+#include <algorithm>
 #include <format>
+#include <initializer_list>
 #include <string>
 #include <thread>
 #include <utility>
@@ -82,14 +84,28 @@ class local_server {
 
 // the requests to the local server would go to a proxy named in the environment, which can't reach it
 bool proxied() {
-	for (char const *variable : {"http_proxy", "HTTP_PROXY", "all_proxy", "ALL_PROXY"}) {
-		if (char const *value{std::getenv(variable)}; value != nullptr && *value != '\0')
-			return true;
-	}
-	return false;
+	return std::ranges::any_of(std::initializer_list<char const *>{"http_proxy", "HTTP_PROXY", "all_proxy", "ALL_PROXY"}, [](char const *variable) {
+		char const *value{std::getenv(variable)};
+		return value != nullptr && *value != '\0';
+	});
 }
 
 } // namespace
+
+TEST_CASE("editor http: a build with an http client has it at run time") {
+#if defined(_WIN32) || defined(EU07_WITH_CURL)
+	// WinHTTP comes with Windows. libcurl isn't linked, it's loaded when first needed: a build made with its headers runs
+	// on a system that has it, so the tests below don't quietly skip a libcurl that failed to load
+	CHECK(editor_http::available());
+#else
+	CHECK_FALSE(editor_http::available());
+	editor_http::client client;
+	std::vector<std::uint8_t> data;
+	std::string error;
+	CHECK_FALSE(client.get("http://127.0.0.1/", data, error, []() { return false; }));
+	CHECK_FALSE(error.empty());
+#endif
+}
 
 TEST_CASE("editor http: a request a service doesn't answer is given up as soon as a stop is asked for") {
 	if (false == editor_http::available() || proxied())
@@ -135,4 +151,38 @@ TEST_CASE("editor http: the body of an error is kept with the status in the erro
 	CHECK_FALSE(client.get(server.url(), data, error, []() { return false; }));
 	CHECK(error == "HTTP 400");
 	CHECK(std::string(data.begin(), data.end()) == body);
+}
+
+TEST_CASE("editor http: a stream gets the body as it comes, and the body of an error only when asked for") {
+	if (false == editor_http::available() || proxied())
+		return;
+	std::string const body{"<ServiceException>no such package</ServiceException>"};
+	auto const answer{[&body](char const *Status) { return std::format("HTTP/1.1 {}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", Status, body.size(), body); }};
+	std::string got;
+	editor_http::client::sink const sink{[&got](std::uint8_t const *Data, std::size_t const Size) {
+		got.append(reinterpret_cast<char const *>(Data), Size);
+		return true;
+	}};
+	std::uint64_t length{0};
+	std::string error;
+	editor_http::client client;
+	{
+		local_server server{answer("200 OK")};
+		CHECK(client.get_stream(server.url(), sink, length, error, []() { return false; }));
+		CHECK(got == body);
+		CHECK(length == body.size());
+	}
+	got.clear();
+	{
+		local_server server{answer("404 Not Found")};
+		CHECK_FALSE(client.get_stream(server.url(), sink, length, error, []() { return false; }));
+		CHECK(error == "HTTP 404");
+		CHECK(got.empty());
+	}
+	{
+		local_server server{answer("404 Not Found")};
+		CHECK_FALSE(client.get_stream(server.url(), sink, length, error, []() { return false; }, editor_http::client::stream_options{true, 0}));
+		CHECK(error == "HTTP 404");
+		CHECK(got == body);
+	}
 }

@@ -21,6 +21,7 @@ http://mozilla.org/MPL/2.0/.
 #include "imgui/imgui.h"
 #include "imgui/imgui_internal.h"
 
+#include <array>
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -52,7 +53,8 @@ editor_mode::selftest_result editor_mode::selftest_monkey(std::string const &com
 		auto const within = [&](float const Low, float const High) { return std::uniform_real_distribution<float>(Low, std::max(Low + 1.0f, High))(random); };
 		struct area
 		{
-			ImVec2 low, high;
+			ImVec2 low;
+			ImVec2 high;
 		};
 		std::vector<area> panels;
 		for (auto const *name : {"##editortoolbar", "###tooloptions", "###inspector", "###profilestrip"})
@@ -84,8 +86,8 @@ editor_mode::selftest_result editor_mode::selftest_monkey(std::string const &com
 			lines.push_back(std::string{"button "} + Button + " release");
 			lines.emplace_back("wait 2");
 		};
-		char const *const tools[]{"esc", "l", "g", "c", "t", "n", "u", "i", "b", "p", "v", "j", "k", "o", "q", "w", "e"};
-		char const *const modifiers[]{"", "ctrl", "shift", "alt"};
+		std::array const tools{"esc", "l", "g", "c", "t", "n", "u", "i", "b", "p", "v", "j", "k", "o", "q", "w", "e"};
+		std::array const modifiers{"", "ctrl", "shift", "alt"};
 		for (int step = 0; step < steps; ++step)
 		{
 			lines.push_back(format("log monkey %u step %d", seed, step));
@@ -160,7 +162,7 @@ editor_mode::selftest_result editor_mode::selftest_monkey(std::string const &com
 				break;
 			case 7:
 			{
-				char const *const keys[]{"enter", "backspace", "del", "esc", "tab", "space"};
+				std::array const keys{"enter", "backspace", "del", "esc", "tab", "space"};
 				lines.push_back(std::string{"tap "} + keys[pick(static_cast<int>(std::size(keys)))]);
 				lines.emplace_back("wait 2");
 				break;
@@ -228,7 +230,7 @@ editor_mode::selftest_result editor_mode::selftest_monkey(std::string const &com
 		if (tracks.empty())
 			return selftest_result::handled;
 		auto const share = [&]() {
-			double const shares[]{0.0, 0.5, 1.0, 0.25, 0.75, 0.1, 0.9};
+			std::array const shares{0.0, 0.5, 1.0, 0.25, 0.75, 0.1, 0.9};
 			return shares[std::uniform_int_distribution<int>(0, 6)(random)];
 		};
 		auto const along = [&](TTrack const &Track, double const Share) {
@@ -245,7 +247,7 @@ editor_mode::selftest_result editor_mode::selftest_monkey(std::string const &com
 			auto const &track{*tracks[std::uniform_int_distribution<std::size_t>(0, tracks.size() - 1)(random)]};
 			auto const target{along(track, 0.5)};
 			auto const distance{std::uniform_real_distribution<double>(30.0, 120.0)(random)};
-			auto const angle{std::uniform_real_distribution<double>(0.0, 6.2831853)(random)};
+			auto const angle{std::uniform_real_distribution<double>(0.0, 2.0 * std::numbers::pi)(random)};
 			glm::dvec3 const from{target.x + std::cos(angle) * distance * 0.7, target.y + distance * 0.6, target.z + std::sin(angle) * distance * 0.7};
 			auto const look{glm::normalize(target - from)};
 			Camera.Pos = from;
@@ -297,7 +299,7 @@ editor_mode::selftest_result editor_mode::selftest_monkey(std::string const &com
 					entry += format(" %.3f %.3f %.3f", point.x, point.y, point.z);
 			entries.push_back(std::move(entry));
 		}
-		std::sort(entries.begin(), entries.end());
+		std::ranges::sort(entries);
 		std::uint64_t hash{1469598103934665603ull};
 		for (auto const &entry : entries)
 			for (auto const character : entry)

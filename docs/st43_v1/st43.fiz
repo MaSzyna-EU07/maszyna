@@ -1,0 +1,228 @@
+// ST43 (Electroputere 060-DA, LDE 2100), locomotives 278-422: the physics file for the main circuit of the vehicle's own
+// parts (MainGenerator:, TractionMotor:, MotorGroups:, FieldRegulator:, FieldRheostat:, LoadSchedule:, FieldWeakening:,
+// EmergencyContactor:), see docs/st43-physics.md. Every number is from J. Gronowicz, H. Obremski, "Lokomotywy spalinowe
+// serii ST43", WKL 1975 (b: the book, with the page), from its characteristics as identified by the physics model built
+// from it (i: identified, with the figure) or an assumption where the book is silent (a: assumed). g: the value
+// of the game's present dynamic/pkp/st43_v1/st43-272.fiz, where the book has none.
+// Units as everywhere in a .fiz: kg, m, km/h, kW, bar in Brake:, degrees C; the new sections say theirs.
+
+Param. Category=train M=118000 Mred=20200 Vmax=100 PWR=1545 SandCap=320 Type=st43
+// M: 118.0 t in working order from nr 278 (b p. 13; 116.4 t up to nr 277). Mred: six wheelsets of 937 kg m2 with their motors'
+// armatures through the gear (a: wheelset 260 kg m2, armature 32 kg m2) at the radius 0.5275 m. PWR: 2100 KM (b p. 13).
+// SandCap: 320 (b p. 373: 320 dm3 in 8 boxes; p. 14 says 320 kg)
+
+Dimensions: L=17.4 H=4.435 W=3.0 Cx=0.9
+// b p. 13: 17.4 m over the buffers from nr 278 (17.0 m before), 4.435 m, 3.0 m. Cx (a)
+
+Wheels: D=1.055 Tw=1.435 AIM=5620 Axle=Co'Co' BearingType=Roll AdhesionModel=Polach PivotHeight=0.76 Ad=4.1 Bd=9.0 Rmin=100
+// D: tyres half worn, 1100 mm new and 1010 mm worn (b p. 13, 170): the characteristics of the book are given for them.
+// AIM: 6 x 937 kg m2. Ad: the outer wheelsets of a bogie 4.1 m apart, Bd: the bogie pivots 9.0 m apart, Rmin 100 m (b p. 13).
+// PivotHeight (a). AdhesionModel=Polach: each wheelset with its own slip, which the wheel-slip relays of the motor groups see
+
+Polach: DryMu0=0.55 DryKA=1.00 DryKS=0.40 DryA=0.40 DryB=0.60 WetMu0=0.30 WetKA=0.30 WetKS=0.10 WetA=0.40 WetB=0.20 SandMu0Add=0.10
+// O. Polach, Wear 258 (2005), table 2
+
+Brake: BrakeValve=LSt NBpA=8 MaxBP=4.0 MaxLBP=3.5 MaxASBP=0.9 BCN=4 BCR=0.1524 BCD=0.10 BCS=1.5 BRE=0.75 BCM=7.78 RM=0.666 RapidOnSpeed=60 RapidOffSpeed=50 HiPP=5.0 LoPP=3.4 Vv=0.888 BVV=150 MinCP=8.0 MaxCP=10.0 CompressorSpeed=0.0417 CompressorPower=Converter
+// Oerlikon LSt1 with two stages (b p. 192-194, cz. 2 p. 10): 4 kG/cm2 in the cylinders, 6 kG/cm2 on R once the speed rises over
+// 60 km/h until it falls under 50 km/h (RM = 4/6, RapidOnSpeed, RapidOffSpeed). BCN: 4 cylinders of 12" (b p. 179; BCR their
+// radius), BCM: 4242 kG on a piston give 33 000 kG on its six blocks (b p. 205), BRE 0.75 (b p. 207): 57 % of the weight at
+// 4 kG/cm2 and 85 % at 6, as the book has them. BCD: the working stroke (a; 210 mm the most), BCS (a).
+// NBpA: 4 blocks a wheelset, each of 2 inserts (b p. 205: 24 blocks). MaxLBP: FD1, its safety valve at 3.6 kG/cm2 (b cz. 2 p. 4).
+// MaxASBP: the anti-slip brake 0.8-1.0 kG/cm2 (b p. 180). HiPP/LoPP: FV4a, 5.0 and 3.4 kG/cm2 at the full service braking
+// (b cz. 2 p. 8). Vv: the main reservoir (g: the book's drawing is unreadable), BVV: two auxiliary reservoirs (a: 2 x 75 l).
+// The compressor Oerlikon 24-320: 2500 l/min, on at 8 and off at 10 kG/cm2 (b p. 173), driven by its own motor on 170 V
+
+BuffCoupl. CType=Screw kB=9200 DmaxB=0.075 FmaxB=740 kC=5300 DmaxC=0.15 FmaxC=980 beta=0.58 AllowedFlag=39 ControlType=ST43
+// the draw hook: 33 000 kG stretch it 50 mm more (kC 5300 kN/m), it breaks at 100 t (b p. 141). the buffers: 75 mm of stroke
+// (b p. 143). kB, FmaxB, beta (g)
+
+Cntrl. BrakeSystem=Pneumatic BCPN=6 BDelay1=24 BDelay2=4 BDelay3=4 BDelay4=39 ASB=Manual LocalBrake=PneumaticBrake MCPN=24 SCPN=3 IniCDelay=0.5 SCDelay=0.1 BrakeDelays=GPR BrakeHandle=FV4a LocBrakeHandle=FD1 AutoRelay=Yes ConverterStart=Automatic FuelStart=Automatic
+-1 0.54 -1 15 Pneumatic
+ 0 0.50 -1 9 Pneumatic
+ 1 0.46 -1 9 Pneumatic
+ 2 0.42 -1 9 Pneumatic
+ 3 0.38 -1 9 Pneumatic
+ 4 0.34 -1 9 Pneumatic
+ 5 0.285 -1 9 Pneumatic
+ 6 0.00 -1 15 Pneumatic
+// FV4a: the full service braking at 3.4, the second stage at 2.85 kG/cm2 (b cz. 2 p. 8). BDelay: the cylinders fill in 22-26 s
+// on G and 3-5 s on P and R, and empty in 36-42 s and 15-20 s (b cz. 2 p. 10). MCPN: 3 starting and 21 running positions
+// (b p. 57), SCPN: 3 stages of field shunting (b p. 240)
+
+Security: AwareSystem=Active,CabSignal AwareDelay=50 SoundSignalDelay=2.5 EmergencyBrakeDelay=2.5 MaxHoldTime=50 RadioStop=Yes
+// the active vigilance device of nr 109, 110 and from 116 on (b p. 238-239): 50 s, 2.5 s of the buzzer, then the brake
+
+Switches: MotorBlowersStart=Manual
+// the blowers of the traction motors have their switch on the desk; without them the engine only idles (b p. 251)
+
+Engine: EngineType=DieselElectric Trans=15:69 TransEff=0.975 nmax=38.33 Ftmax=313800 AIM=1.09 RPMDecRate=1.0 PressureSwitch=No MotorBlowersSpeed=-2450 DieselTorqueModel=Yes EngineInertia=970 GovernorGain=2.63 GovernorTi=1.0 RackTime=0.10 GeneratorEff=1.0 AuxiliaryPower=103 TurboTime=2.0 BoostRatio=0.58 CrankingRpm=300 CrankingTime=0.8 SmokeDelay=2 FuelSFC=235 FuelIdle=30 WaterMinTemperature=40 WaterMaxTemperature=92 WaterCoolingTemperature=70 WaterCoolingFanSpeed=1.64 OilMinTemperature=40 OilMaxTemperature=89 OilMinPressure=0.226 OilMaxPressure=0.373 HeaterMinTemperature=35 HeaterMaxTemperature=45
+// Trans: 69/15 (b p. 113). TransEff (a). nmax: 2300 rpm of a traction motor (b table 3-2). Ftmax: 32 000 kG, what the rails
+// take (b p. 13); the force itself comes from the main circuit below. AIM: the set revolutions rise 55 rpm a second (a).
+// PressureSwitch=No: the pressure switch E74 of the brake pipe is in EmergencyContactor:. MotorBlowersSpeed: 2450 rpm (b p. 144).
+// The engine Sulzer 12LDA28 by the balance of its moments: EngineInertia (a: crankshafts, gear and the rotors of the
+// generators), the governor (a). GeneratorEff doesn't change the load of the main circuit, which gives the governor what
+// its generator takes from the shaft itself. AuxiliaryPower: of the 2100 KM the generator gets 1960 KM (b p. 109), the rest drives the auxiliaries. TurboTime (a), BoostRatio: the
+// air of 1.1 kG/cm2 of boost (b p. 27) against that of the atmosphere. CrankingRpm, CrankingTime, SmokeDelay: the main
+// generator turns the engine as a series motor from the battery, to the idling revolutions in 2.3 s (i).
+// FuelSFC: 173 g/KMh (b p. 27), FuelIdle (i). The thermostats: the water 92 and the oil 89 degrees take the engine to
+// idling (b p. 81, 70), the fan regulator works from 60 to 70 degrees and the fan turns 1230 rpm at 750 rpm of the engine
+// (b p. 82-86). The oil 2.3 kG/cm2 idling and 3.8 at 750 rpm (b p. 70). The Vapor heater between 35 and 45 degrees (b p. 95)
+
+Circuit: ImaxLo=1250 ImaxHi=1250
+// the overcurrent relays 54 of the motor groups (b p. 160), which the main circuit below trips itself
+
+Light: Light=Generator LGeneratorEngine=ElectricSeriesMotor LMaxVoltage=170 LMaxCurrent=440
+// the auxiliary generator GES 75/8: 170 V, 440 A (b p. 111)
+
+DieselFullLoad:
+100 18353 17113 1118
+200 19938 16919 1311
+300 21757 16698 1532
+350 22646 16578 1653
+400 23475 16450 1780
+450 24215 16316 1915
+500 24840 16175 2056
+550 25328 16026 2204
+600 25658 15871 2359
+650 25812 15710 2521
+700 25774 15541 2689
+750 25601 15365 2865
+800 25418 15183 3047
+885 25093 14857 3373
+END-DFL
+// rpm, the net moment at the stop of the rack with the boost settled, that the air burns without boost, the friction [N m]
+// (i: 2100 KM at 750 rpm with 173 g/KMh, the friction of 225 kW at 750 rpm). the overspeed trip is at 885 rpm (b p. 47)
+
+WWList: Size=24
+350 0 0 0
+350 38 210 619
+350 123 307 1177
+350 217 350 1622
+355 220 448 3624
+370 232 467 3642
+385 274 488 3660
+402 348 510 3678
+419 423 533 3695
+436 474 556 3711
+452 522 578 3725
+473 576 607 3741
+494 630 635 3757
+510 673 658 3768
+527 715 681 3779
+548 775 710 3791
+570 835 741 3803
+591 897 771 3814
+612 957 801 3824
+630 1013 827 3833
+648 1083 852 3840
+673 1166 888 3851
+698 1248 925 3860
+724 1306 963 3869
+750 1360 1001 3878
+END-WWL
+// the revolutions of each position (b fig. 2-34). with the main circuit below only they are read; the others are what the
+// model gives there: the most power of the generator [kW], its voltage with no load [V] and its current standing [A]
+
+LoadSchedule:
+0
+83.1
+116.9
+154.5
+203.7
+272.9
+342.0
+422.9
+503.1
+558.2
+612.7
+672.2
+731.8
+778.9
+825.2
+891.4
+957.6
+1026.0
+1093.7
+1159.9
+1226.1
+1317.3
+1407.7
+1476.1
+1544.5
+END-LSCH
+// the power of the engine on each position, 0 to 24 [kW] (b fig. 2-34: 277 KM on position 4, 2100 KM on 24)
+
+MainGenerator: RatedSpeed=1080 GearRatio=1.44 GearEff=0.985 EmfResidual=40.44 EmfSat=641.84 EmfKnee=9.4276 EmfSlope=9.4314 ShuntTurns=2.7336 SeriesTurns=0.006082 ArmatureRes=0.0085 ArmatureTemp=75 BrushDrop=2.0 FieldRes=5.3 FieldTemp=70 FieldTime=1.6 DampingRes=52 FixedRes=0.94 StartRes1=21 StartRes2=6 GroupOutRes=3.55 FieldVoltage=175 FieldVoltageSpeed=504 ShuntRes=266.76 ShuntTime=0.6 ConstLoss=42000 TempRise=55 RatedCurrent=2460 ThermalTime=2400
+// GCE 1100/10, driven 1.44 times faster than the engine: 1080 rpm (b p. 107). the magnetisation curve, the shunt and the
+// series winding (i fig. 3-7: 987 V with no load, the short circuit at 3880 A). ArmatureRes (a). the separate winding:
+// 5.3 ohm cold, 23.6 A the most when warm (b p. 109, table 13-8), its damping resistor 52 ohm; in its circuit 0.94 ohm for
+// good, 21 ohm more on position 1 and 6 ohm on positions 1 and 2 (the contactors 170.1, 170.2), 3.55 ohm with a group of
+// motors out (b cz. 2 p. 55, 172). the auxiliary network: 175 V from 504 rpm of the generators (b p. 165). FieldTime,
+// ShuntTime, TempRise (a). ConstLoss: the 1960 KM on its shaft give about 1350 kW at its terminals (b p. 109). the
+// continuous rating 2460 A (b table 3-1)
+
+FieldRegulator: TravelTime=6.0 RackBand=0.21 RackDeadBand=0.0084 SlipSpeed=1.6 FirstPosition=4
+// the rheostat of 40 contacts the servomotor of the governor turns (b p. 57-65). the first three positions leave it at the
+// least excitation with the engine idling (b p. 57). TravelTime, RackBand, RackDeadBand, SlipSpeed (a)
+
+FieldRheostat:
+0.0
+0.06
+0.12
+0.18
+0.25
+0.32
+0.39
+0.47
+0.55
+0.63
+0.71
+0.79
+0.90
+1.01
+1.12
+1.23
+1.37
+1.51
+1.65
+1.80
+1.95
+2.12
+2.31
+2.50
+2.71
+2.93
+3.16
+3.40
+3.68
+3.97
+4.29
+4.64
+5.00
+5.39
+5.80
+6.25
+6.73
+7.25
+7.82
+8.44
+END-FRH
+// the resistance at each of its 40 contacts [ohm] (b table 13-8)
+
+TractionMotor: FluxSat=3.74946 FluxKnee=393.501 FluxSlope=0.00144174 ArmatureReaction=0.053692 Resistance=0.028941 ResistanceTemp=135 FieldResShare=0.45 BrushDrop=2.0 IdleLoss=2000 IronLossShare=0.5 LoadLoss=2400 RatedSpeed=495 RatedCurrent=820 Inductance=0.006 TempRise=115 ThermalTime=3000
+// GDTM 533F: 200 kW, 275 V, 820 A at 495 rpm continuously (b table 3-2). the flux and the resistance (i fig. 3-11).
+// FieldResShare, IdleLoss, IronLossShare, LoadLoss, Inductance, TempRise, ThermalTime (a)
+
+MotorGroups: Groups=3 InSeries=2 Overcurrent=1250 SlipVoltage=45 FieldShare1=0.747 FieldShare2=0.569 FieldShare3=0.40
+// motors 1+4, 2+5 and 3+6 in series, the three groups in parallel (b cz. 2 p. 31). the overcurrent relay 54 of each group at
+// 1250 A (b p. 160), the wheel-slip relay 29 at 45 V (b p. 161). the field of a motor keeps 74.7, 56.9 and 40 % of the
+// current at the three stages of shunting (i fig. 1-10, 3-11)
+
+FieldWeakening: StagePlate1=5 StagePlate2=3 StagePlate3=1 BlockPlate=7 DropCurrent=2500 DropDelay=2.5 ReturnCurrent=2125
+// the microswitches on the cams of the rheostat (b fig. 2-36) and the relays 55, which take a stage out at 2500 A of the
+// generator, each next one 2.5 s later (b cz. 2 p. 51-53, from nr 313; 2 s before). ReturnCurrent, under which they let
+// a stage in again (a: 0.85 of the pick-up, that of a usual current relay; the book gives none)
+
+EmergencyContactor: Blowers=Yes Temperatures=Yes Security=Yes PipePressure=1.0
+// the contactor 76: no excitation and the engine idling until the controller is back at 0, when an overcurrent relay trips,
+// the water or the oil gets too hot, the vigilance device brakes or the brake pipe falls under 1 kG/cm2 (b p. 18, 236)

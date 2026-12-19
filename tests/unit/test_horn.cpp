@@ -55,67 +55,67 @@ int const allhorns{horn::low | horn::high | 4};
 
 TEST_CASE("horn: a pneumatic horn sounds on the air of the main reservoir only") {
 	auto vehicle{horn_vehicle(test::definition::load("wagon"))};
-	REQUIRE(vehicle->HornSupply == horn_supply::air); // the default
+	REQUIRE(vehicle->HornSupply() == horn_supply::air); // the default
 
-	vehicle->Compressor = 6.5;
+	vehicle->air.SetPressureForTest(6.5);
 	CHECK(vehicle->SoundingHorns(allhorns) == allhorns);
-	vehicle->Compressor = 0.0; // the reservoir is empty
+	vehicle->air.SetPressureForTest(0.0); // the reservoir is empty
 	CHECK(vehicle->SoundingHorns(allhorns) == 0);
 }
 
 TEST_CASE("horn: a vehicle without a main reservoir takes the horn air from the main pipe") {
 	test::vehicle vehicle{test::definition::load("wagon")};
-	REQUIRE(vehicle->VeselVolume == 0.0);
+	REQUIRE(vehicle->air.config.mainReservoirVolume == 0.0);
 
-	vehicle->ScndPipePress = 5.0;
+	vehicle->mainPipe.SetPressure(5.0);
 	CHECK(vehicle->SoundingHorns(horn::low) == horn::low);
-	vehicle->ScndPipePress = 0.0;
+	vehicle->mainPipe.SetPressure(0.0);
 	CHECK(vehicle->SoundingHorns(horn::low) == 0);
 }
 
 TEST_CASE("horn: an electric horn sounds on the low voltage, whatever the air") {
 	auto vehicle{horn_vehicle(test::definition::load("wagon").set("Cntrl", "HornType", "Electric"))};
-	REQUIRE(vehicle->HornSupply == horn_supply::electric);
+	REQUIRE(vehicle->HornSupply() == horn_supply::electric);
 	REQUIRE(vehicle->Horn3Supply == horn_supply::electric); // the third horn follows the others unless told otherwise
 
-	vehicle->Compressor = 0.0;
-	vehicle->Power24vIsAvailable = true;
+	vehicle->air.SetPressureForTest(0.0);
+	vehicle->lowVoltage.Set24vAvailableForTest(true);
 	CHECK(vehicle->SoundingHorns(allhorns) == allhorns);
-	vehicle->Power24vIsAvailable = false;
+	vehicle->lowVoltage.Set24vAvailableForTest(false);
 	CHECK(vehicle->SoundingHorns(allhorns) == 0);
 }
 
 TEST_CASE("horn: the third horn can have a supply of its own, an electric horn of a diesel say") {
 	auto vehicle{horn_vehicle(test::definition::load("wagon").set("Cntrl", "Horn3Type", "Electric"))};
-	REQUIRE(vehicle->HornSupply == horn_supply::air);
+	REQUIRE(vehicle->HornSupply() == horn_supply::air);
 	REQUIRE(vehicle->Horn3Supply == horn_supply::electric);
 
-	vehicle->Compressor = 0.0;
-	vehicle->Power24vIsAvailable = true;
+	vehicle->air.SetPressureForTest(0.0);
+	vehicle->lowVoltage.Set24vAvailableForTest(true);
 	CHECK(vehicle->SoundingHorns(allhorns) == 4);
-	vehicle->Compressor = 6.5;
-	vehicle->Power24vIsAvailable = false;
+	vehicle->air.SetPressureForTest(6.5);
+	vehicle->lowVoltage.Set24vAvailableForTest(false);
 	CHECK(vehicle->SoundingHorns(allhorns) == (horn::low | horn::high));
 }
 
 TEST_CASE("horn: a vehicle without any air, a road vehicle say, sounds its pneumatic horn as before") {
 	// no main reservoir and no main pipe connection at either end
 	test::vehicle vehicle{test::definition::load("wagon").set("BuffCoupl", "AllowedFlag", 3)};
-	REQUIRE(vehicle->VeselVolume == 0.0);
-	vehicle->ScndPipePress = 0.0;
+	REQUIRE(vehicle->air.config.mainReservoirVolume == 0.0);
+	vehicle->mainPipe.SetPressure(0.0);
 	CHECK(vehicle->SoundingHorns(allhorns) == allhorns);
 }
 
 TEST_CASE("horn: a pneumatic horn sounds from the threshold pressure up") {
 	auto vehicle{horn_vehicle(test::definition::load("wagon"))};
-	vehicle->Compressor = TMoverParameters::HornMinPressure;
+	vehicle->air.SetPressureForTest(physics::Vehicle::HornMinPressure);
 	CHECK(vehicle->SoundingHorns(horn::low) == horn::low);
-	vehicle->Compressor = TMoverParameters::HornMinPressure - 0.01;
+	vehicle->air.SetPressureForTest(physics::Vehicle::HornMinPressure - 0.01);
 	CHECK(vehicle->SoundingHorns(horn::low) == 0);
 }
 
 TEST_CASE("horn: an electric horn sounds on 110 V too") {
 	auto vehicle{horn_vehicle(test::definition::load("wagon").set("Cntrl", "HornType", "Electric"))};
-	vehicle->Power110vIsAvailable = true;
+	vehicle->lowVoltage.Set110vAvailableForTest(true);
 	CHECK(vehicle->SoundingHorns(horn::high) == horn::high);
 }

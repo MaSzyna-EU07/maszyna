@@ -25,10 +25,25 @@ constexpr unsigned diesel_pmax{1 << 9}; // startPMAXLIST
 constexpr unsigned field{1 << 10}; // startFFLIST
 constexpr unsigned field_brake{1 << 11}; // startFFEDLIST
 constexpr unsigned generator{1 << 12}; // startWWLIST
-constexpr unsigned wipers{1 << 13}; // startWiperList
-constexpr unsigned dimmer{1 << 14}; // startDimmerList
-constexpr unsigned lights{1 << 15}; // startLIGHTSLIST
-constexpr unsigned compressors{1 << 16}; // startCOMPRESSORLIST
+constexpr unsigned generator_ui{1 << 13}; // startDEGENUI
+constexpr unsigned wipers{1 << 14}; // startWiperList
+constexpr unsigned dimmer{1 << 15}; // startDimmerList
+constexpr unsigned lights{1 << 16}; // startLIGHTSLIST
+constexpr unsigned compressors{1 << 17}; // startCOMPRESSORLIST
+constexpr unsigned generator_emergency{1 << 18}; // startWWLISTEMERGENCY
+constexpr unsigned generator_ui_emergency{1 << 19}; // startDEGENUIEMERGENCY
+constexpr unsigned diesel_full_load{1 << 20}; // startDIESELFULLLOAD
+constexpr unsigned field_rheostat{1 << 21}; // startFIELDRHEOSTAT
+constexpr unsigned load_schedule{1 << 22}; // startLOADSCHEDULE
+constexpr unsigned alternator_limit{1 << 23}; // startALTERNATORLIMIT
+// the lists of the SM41's main circuit (startCIRCUITLIST) and the tables of its governor (governorTable), one read at a time
+constexpr unsigned exciter_magnetisation{1 << 24};
+constexpr unsigned tacho_generator{1 << 25};
+constexpr unsigned excitation_steps{1 << 26};
+constexpr unsigned generator_magnetisation{1 << 27};
+constexpr unsigned generator_iron_loss{1 << 28};
+constexpr unsigned diesel_part_load{1 << 29};
+constexpr unsigned diesel_fill_steps{1 << 30};
 
 // the issection() calls of LoadFIZ_Parse()
 std::array const sections{
@@ -36,6 +51,17 @@ std::array const sections{
     section{"Load", ':'},
     section{"Dimensions", ':'},
     section{"Wheels", ':'},
+    section{"Polach", ':'},
+    section{"MainGenerator", ':'},
+    section{"Alternator", ':'},
+    section{"TractionMotor", ':'},
+    section{"MotorGroups", ':'},
+    section{"FieldRegulator", ':'},
+    section{"FieldWeakening", ':'},
+    section{"EmergencyContactor", ':'},
+    section{"Exciter", ':'},
+    section{"PileRegulator", ':'},
+    section{"FieldShunting", ':'},
     section{"Brake", ':'},
     section{"Doors", ':'},
     section{"BuffCoupl", '.'},
@@ -68,6 +94,20 @@ std::array const sections{
     section{"ffList", ':', field, "endff"},
     section{"ffBrakeList", ':', field_brake, "endff"},
     section{"WWList", ':', generator, "END-WWL"},
+    section{"WWListEmergency", ':', generator_emergency, "END-WWLE"},
+    section{"DEGenUI", ':', generator_ui, "END-DGU"},
+    section{"DEGenUIEmergency", ':', generator_ui_emergency, "END-DGUE"},
+    section{"DieselFullLoad", ':', diesel_full_load, "END-DFL"},
+    section{"FieldRheostat", ':', field_rheostat, "END-FRH"},
+    section{"LoadSchedule", ':', load_schedule, "END-LSCH"},
+    section{"AlternatorLimit", ':', alternator_limit, "END-ALT"},
+    section{"ExciterMagnetisation", ':', exciter_magnetisation, "END-EXM"},
+    section{"TachoGenerator", ':', tacho_generator, "END-TG"},
+    section{"ExcitationSteps", ':', excitation_steps, "END-EXS"},
+    section{"GeneratorMagnetisation", ':', generator_magnetisation, "END-GM"},
+    section{"GeneratorIronLoss", ':', generator_iron_loss, "END-GIL"},
+    section{"DieselPartLoad", ':', diesel_part_load, "END-DPL"},
+    section{"DieselFillSteps", ':', diesel_fill_steps, "END-DFS"},
     section{"WiperList", ':', wipers, "endwl"},
     section{"DimmerList", ':', dimmer, "endDimmerList"},
     section{"LightsList", ':', lights, "endL"},
@@ -91,7 +131,21 @@ std::array const closings{
     closing{"endff", field | field_brake},
     closing{"endwl", wipers},
     closing{"endDimmerList", dimmer},
+    closing{"END-WWLE", generator_emergency}, // before END-WWL, which it begins with
     closing{"END-WWL", generator},
+    closing{"END-DGUE", generator_ui_emergency}, // before END-DGU, which it begins with
+    closing{"END-DGU", generator_ui},
+    closing{"END-DFL", diesel_full_load},
+    closing{"END-FRH", field_rheostat},
+    closing{"END-LSCH", load_schedule},
+    closing{"END-ALT", alternator_limit},
+    closing{"END-EXM", exciter_magnetisation},
+    closing{"END-TG", tacho_generator},
+    closing{"END-EXS", excitation_steps},
+    closing{"END-GM", generator_magnetisation},
+    closing{"END-GIL", generator_iron_loss},
+    closing{"END-DPL", diesel_part_load},
+    closing{"END-DFS", diesel_fill_steps},
     closing{"endL", lights},
     closing{"endCL", compressors},
 };

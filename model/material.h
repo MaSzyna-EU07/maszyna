@@ -12,7 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include "interfaces/IMaterial.h"
 #include "utilities/Classes.h"
 #include "model/Texture.h"
-#include "gl/shader.h"
+#include "rendering/common/shadersource.h"
 #include "gl/ubo.h"
 
 // a collection of parameters for the rendering setup.
@@ -26,9 +26,9 @@ struct opengl_material : public IMaterial {
     // NOTE: all variants share the remaining material properties, opacity and translucency included
     std::vector<texture_set> texture_variants;
     std::array<glm::vec4, gl::MAX_PARAMS> params;
-    std::vector<gl::shader::param_entry> params_state;
+    std::vector<gfx::shader_param_entry> params_state;
 
-    std::shared_ptr<gl::program> shader;
+    std::shared_ptr<gfx::shader_program> shader;
     std::optional<float> opacity;
     std::optional<float> selfillum;
     float glossiness { 10.f };
@@ -42,31 +42,31 @@ struct opengl_material : public IMaterial {
 
 // methods
     bool deserialize(cParser &Input, bool const Loadnow);
-	  virtual void finalize(bool Loadnow) override;
-	  virtual bool update() override;
-	  virtual float get_or_guess_opacity() const override;
-	  virtual bool is_translucent() const override;
-	  virtual glm::vec2 GetSize() const override
+	  void finalize(bool Loadnow) override;
+	  bool update() override;
+	  float get_or_guess_opacity() const override;
+	  bool is_translucent() const override;
+	  glm::vec2 GetSize() const override
 	  {
 		  return size;
 	  }
-	  virtual std::string GetName() const override
+	  std::string GetName() const override
 	  {
 		  return name;
 	  }
-	  virtual std::optional<float> GetSelfillum() const override
+	  std::optional<float> GetSelfillum() const override
 	  {
 		  return selfillum;
 	  }
-	  virtual int GetShadowRank() const override
+	  int GetShadowRank() const override
 	  {
 		  return shadow_rank;
 	  }
-	  virtual texture_handle GetTexture(int slot) const override
+	  texture_handle GetTexture(int slot) const override
 	  {
 		  return textures[slot];
 	  }
-	  virtual std::vector<texture_handle> GetAllTextures() const override
+	  std::vector<texture_handle> GetAllTextures() const override
 	  {
 		  std::vector<texture_handle> all(textures.begin(), textures.end());
 		  for (auto const &variant : texture_variants)
@@ -82,10 +82,11 @@ struct opengl_material : public IMaterial {
 				  texture_variants[Variant % texture_variants.size()]);
 	  }
 	// members
-    static struct path_data {
+    struct path_data {
         std::unordered_map<std::string, int> index_map;
         std::vector<std::string> data;
-    } paths;
+    };
+    static path_data paths;
     bool is_good { false }; // indicates material was compiled without failure
     int path{ -1 }; // index to material path
     bool update_on_weather_change{ false };
@@ -142,7 +143,7 @@ private:
 class material_manager {
 
 public:
-    material_manager() { m_materials.emplace_back( opengl_material() ); } // empty bindings for null material
+    material_manager() { m_materials.emplace_back(); } // empty bindings for null material
 
     material_handle
         create( std::string const &Filename, bool const Loadnow );
@@ -156,10 +157,22 @@ public:
     // the copy, made once per material and colour; the material itself when its shader can't tint it
     material_handle
         create_tinted( material_handle const Material, glm::vec3 const &Colour );
+    // the material of a track blending its texture with those of up to three others (null: none) by the weights in y, z and w of
+    // the user data of the vertices (mat_trackblend). returns: handle to it, made once, or the material itself where it can't be blended
+    material_handle
+        create_blend( material_handle const Material, std::array<material_handle, 3> const &Others );
+    // whether the material can be blended so: a diffuse texture lit as mat_default, or with a normal map (and a specgloss map)
+    // lit as normalmap, sunlessnormalmap or shadowlessnormalmap (and their _specgloss), or parallax; not tinted. the blending materials take the
+    // textures of another season or weather with the materials they blend
+    bool
+        blendable( material_handle const Material );
     opengl_material const &
         material( material_handle const Material ) const { return m_materials[ Material ]; }
     opengl_material &
         material( material_handle const Material ) { return m_materials[ Material ]; }
+    // the number of the materials, the null one included: a valid handle is below it
+    std::size_t
+        size() const { return m_materials.size(); }
     // material updates executed when environment changes
     // TODO: registerable callbacks in environment manager
     void
@@ -169,8 +182,15 @@ public:
 
 private:
 // types
-    typedef std::vector<opengl_material> material_sequence;
-    typedef std::unordered_map<std::string, std::size_t> index_map;
+    using material_sequence = std::vector<opengl_material>;
+    // transparent hasher, so the names can be looked up with any string type without a temporary std::string
+    struct name_hash {
+        using is_transparent = void;
+        std::size_t operator()( std::string_view const Text ) const noexcept { return std::hash<std::string_view>{}( Text ); }
+    };
+    using index_map = std::unordered_map<std::string, std::size_t, name_hash, std::equal_to<>>;
+    // a blending material: the material of the track, those it blends into at the ends
+    using blend_key = std::tuple<material_handle, material_handle, material_handle, material_handle>;
 // methods:
     // checks whether specified texture is in the texture bank. returns texture id, or npos.
     material_handle
@@ -178,6 +198,16 @@ private:
     // the matte and tinted copies of the materials changed with the weather or the season made again from them, under their handles
     void
         update_variants( bool const Weather );
+    // how the material is lit, of the materials a track blends: 0 as mat_default, 1 normalmap, 2 sunlessnormalmap,
+    // 3 shadowlessnormalmap, 4 more for their _specgloss, 9 parallax; -1 where it can't be blended
+    int
+        blend_lighting( material_handle const Material );
+    // the blending material made of the current textures of the materials. returns: false when they can't be blended
+    bool
+        build_blend( blend_key const &Key, opengl_material &Blend );
+    // the blending materials made again in their places, after the materials changed their textures
+    void
+        rebuild_blends();
     public:
     // checks whether specified file exists. returns name of the located file, or empty string.
     static std::pair<std::string, std::string>
@@ -189,6 +219,9 @@ private:
     index_map m_materialmappings;
     std::unordered_map<material_handle, material_handle> m_mattes;
     std::map<std::tuple<material_handle, float, float, float>, material_handle> m_tints;
+    std::map<blend_key, material_handle> m_blends;
+    std::vector<std::pair<material_handle, blend_key>> m_blendsources;
+    std::unordered_map<material_handle, int> m_blendables;
 };
 
 //---------------------------------------------------------------------------

@@ -9,6 +9,9 @@
 #include "utilities/utilities.h"
 #include "simulation/simulationtime.h"
 #include "application/application.h"
+#include "physics/vehicle.h"
+
+#include <format>
 
 const char* const uart_baudrates_list[] = {
     "300",
@@ -187,6 +190,48 @@ uart_input::~uart_input()
 
 namespace fs = std::filesystem;
 
+// takes the binding of an input pin from its line, if the line holds one, and puts it on the list
+void
+uart_input::add_binding( cParser &Entry, std::unordered_map<std::string, user_command, string_hash, std::equal_to<>> const &Commands, std::unordered_map<std::string, input_type_t, string_hash, std::equal_to<>> const &Types ) {
+
+    if( false == Entry.getTokens( 2, true, "\n\r\t " ) ) { return; }
+
+    std::size_t bindingpin {};
+    std::string bindingtypename {};
+    Entry
+        >> bindingpin
+        >> bindingtypename;
+
+    auto const typelookup = Types.find( bindingtypename );
+    if( typelookup == Types.end() ) {
+
+        WriteLog( std::format("Uart binding for input pin {} specified unknown control type, \"{}\"", bindingpin, bindingtypename) );
+        return;
+    }
+
+    auto const bindingtype { typelookup->second };
+    std::array<user_command, 2> bindingcommands { user_command::none, user_command::none };
+    auto const commandcount { ( bindingtype == input_type_t::toggle ? 2 : 1 ) };
+    for( int commandidx = 0; commandidx < commandcount; ++commandidx ) {
+        // grab command(s) associated with the input pin
+        auto const bindingcommandname { Entry.getToken<std::string>() };
+        if( true == bindingcommandname.empty() ) {
+            // no tokens left, may as well complain then call it a day
+            WriteLog( std::format("Uart binding for input pin {} didn't specify associated command(s)", bindingpin) );
+            break;
+        }
+        auto const commandlookup = Commands.find( bindingcommandname );
+        if( commandlookup == Commands.end() ) {
+            WriteLog( std::format("Uart binding for input pin {} specified unknown command, \"{}\"", bindingpin, bindingcommandname) );
+        }
+        else {
+            bindingcommands[ commandidx ] = commandlookup->second;
+        }
+    }
+    // push the binding on the list
+    m_inputbindings.emplace_back( bindingpin, bindingtype, bindingcommands[ 0 ], bindingcommands[ 1 ] );
+}
+
 bool
 uart_input::recall_bindings() {
 
@@ -202,7 +247,7 @@ uart_input::recall_bindings() {
     }
 
     // build helper translation tables
-    std::unordered_map<std::string, user_command> nametocommandmap;
+    std::unordered_map<std::string, user_command, string_hash, std::equal_to<>> nametocommandmap;
     std::size_t commandid = 0;
     for( auto const &description : simulation::Commands_descriptions ) {
         nametocommandmap.try_emplace(
@@ -210,7 +255,7 @@ uart_input::recall_bindings() {
             static_cast<user_command>( commandid ) );
         ++commandid;
     }
-    std::unordered_map<std::string, input_type_t> nametotypemap {
+    std::unordered_map<std::string, input_type_t, string_hash, std::equal_to<>> nametotypemap {
         { "impulse", input_type_t::impulse },
         { "toggle", input_type_t::toggle },
         { "value", input_type_t::value } };
@@ -222,44 +267,7 @@ uart_input::recall_bindings() {
         bindingparser >> bindingentry;
         cParser entryparser( bindingentry );
 
-        if( true == entryparser.getTokens( 2, true, "\n\r\t " ) ) {
-
-            std::size_t bindingpin {};
-            std::string bindingtypename {};
-            entryparser
-                >> bindingpin
-                >> bindingtypename;
-
-            auto const typelookup = nametotypemap.find( bindingtypename );
-            if( typelookup == nametotypemap.end() ) {
-
-                WriteLog( "Uart binding for input pin " + std::to_string( bindingpin ) + " specified unknown control type, \"" + bindingtypename + "\"" );
-            }
-            else {
-
-                auto const bindingtype { typelookup->second };
-                std::array<user_command, 2> bindingcommands { user_command::none, user_command::none };
-                auto const commandcount { ( bindingtype == input_type_t::toggle ? 2 : 1 ) };
-                for( int commandidx = 0; commandidx < commandcount; ++commandidx ) {
-                    // grab command(s) associated with the input pin
-                    auto const bindingcommandname { entryparser.getToken<std::string>() };
-                    if( true == bindingcommandname.empty() ) {
-                        // no tokens left, may as well complain then call it a day
-                        WriteLog( "Uart binding for input pin " + std::to_string( bindingpin ) + " didn't specify associated command(s)" );
-                        break;
-                    }
-                    auto const commandlookup = nametocommandmap.find( bindingcommandname );
-                    if( commandlookup == nametocommandmap.end() ) {
-                        WriteLog( "Uart binding for input pin " + std::to_string( bindingpin ) + " specified unknown command, \"" + bindingcommandname + "\"" );
-                    }
-                    else {
-                        bindingcommands[ commandidx ] = commandlookup->second;
-                    }
-                }
-                // push the binding on the list
-                m_inputbindings.emplace_back( bindingpin, bindingtype, bindingcommands[ 0 ], bindingcommands[ 1 ] );
-            }
-        }
+        add_binding( entryparser, nametocommandmap, nametotypemap );
     }
 
     return true;
@@ -312,7 +320,7 @@ void uart_input::poll()
     last_update = now;
 
 
-    /* if connection error occured, slow down reconnection tries */
+    /* if connection error occurred, slow down reconnection tries */
     if (!port && error_notified && std::chrono::duration<float>(now - last_setup).count() < 1.0) {
         return;
     }
@@ -327,7 +335,7 @@ void uart_input::poll()
 	if (!t)
 		return;
 
-    sp_return ret;
+    int ret; // a byte count or a negative sp_return
 
     if ((ret = sp_input_waiting(port)) >= 20)
     {
@@ -359,7 +367,7 @@ void uart_input::poll()
 			unsigned char sc = 0;
 			while ((ret = sp_blocking_read(port, &sc, 1, 10)) >= 0) {
 				if (conf.debug)
-					WriteLog("uart: read byte: " + std::to_string((int)sc));
+					WriteLog(std::format("uart: read byte: {}", (int)sc));
 				if (sc == 0xEF)
 					sync_cnt++;
 				else {
@@ -395,11 +403,10 @@ void uart_input::poll()
 
 		if (conf.debug)
 		{
-			char buf[buffer.size() * 3 + 1];
-			size_t pos = 0;
+			std::string text;
 			for (uint8_t b : buffer)
-				pos += snprintf(&buf[pos], sizeof(buf) - pos, "%02X ", b);
-			WriteLog("uart: rx: " + std::string(buf));
+				text += std::format("{:02X} ", b);
+			WriteLog("uart: rx: " + text);
 		}
 
 		data_pending = false;
@@ -451,7 +458,7 @@ void uart_input::poll()
 					GLFW_PRESS,
 					// TODO: pass correct entity id once the missing systems are in place
 					0);
-				simulation::Train->Occupied()->eimic_analog = desiredpercent;
+				simulation::Train->Occupied()->SetEimicAnalog(desiredpercent);
 			}
         }
         if( true == conf.scndenable ) {
@@ -529,7 +536,6 @@ void uart_input::poll()
 
 	if (!data_pending && sp_output_waiting(port) == 0)
 	{
-	    // TODO: ugly! move it into structure like input_bits
         auto const trainstate = t->get_state();
 
 		SYSTEMTIME time = simulation::Time.data();
@@ -542,7 +548,7 @@ void uart_input::poll()
 	    auto current1 = (uint16_t)std::min(conf.currentuart, trainstate.hv_current[0] / conf.currentmax * conf.currentuart);
 	    auto current2 = (uint16_t)std::min(conf.currentuart, trainstate.hv_current[1] / conf.currentmax * conf.currentuart);
 	    auto current3 = (uint16_t)std::min(conf.currentuart, trainstate.hv_current[2] / conf.currentmax * conf.currentuart);
-	    uint32_t odometer = static_cast<uint32_t>(trainstate.distance * 10000.0);
+	    auto odometer = static_cast<uint32_t>(trainstate.distance * 10000.0);
         auto lv_voltage = (uint16_t)std::min( conf.lvuart, trainstate.lv_voltage / conf.lvmax * conf.lvuart );
         if( trainstate.cab > 0 ) {
             // NOTE: moving from a cab to engine room doesn't change cab indicator
@@ -630,12 +636,10 @@ void uart_input::poll()
 
 		if (conf.debug)
 		{
-			char buf[buffer.size() * 3 + 1];
-            buf[ buffer.size() * 3 ] = 0;
-			size_t pos = 0;
+			std::string text;
 			for (uint8_t b : buffer)
-				pos += snprintf(&buf[pos], sizeof(buf) - pos, "%02X ", b);
-			WriteLog("uart: tx: " + std::string(buf));
+				text += std::format("{:02X} ", b);
+			WriteLog("uart: tx: " + text);
 		}
 
 	    ret = sp_blocking_write(port, (void*)buffer.data(), buffer.size(), 0);

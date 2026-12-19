@@ -124,6 +124,15 @@ char const *const kOtherPath{"On this side the signal would stand on the other p
 char const *const kKinds[] = {"main", "block", "warning", "shunt", "stop", "substitute", "repeater", "crossing"};
 char const *const kKindLabels[] = {"Semaphore", "Automatic block", "Warning signal", "Shunting signal", "Stop signal", "Substitute signal", "Repeater", "Level crossing disc"};
 int const kKindCount{8};
+std::array<char const *, kKindCount> const kKindTooltips{
+    "Semaphores and main light signals: the templates of this kind are shown below",
+    "Signals of an automatic line block: the templates of this kind are shown below",
+    "Warning signals, repeating ahead what the signal after them shows: the templates of this kind are shown below",
+    "Shunting signals: the templates of this kind are shown below",
+    "Stop signals and discs: the templates of this kind are shown below",
+    "Substitute signals: the templates of this kind are shown below",
+    "Repeaters: the templates of this kind are shown below",
+    "Level crossing discs: the templates of this kind are shown below"};
 
 int kind_index(std::string const &Kind)
 {
@@ -501,6 +510,26 @@ std::string listed(std::vector<std::string> const &Names)
 	return text;
 }
 
+// the plate textures of textures/tabl starting with what is typed in the plate field, a click puts one in it
+void plate_suggestions(char *Plate, std::size_t const Size)
+{
+	auto const &plates{plate_textures()};
+	auto const typed{ToLower(Plate)};
+	int shown{0};
+	for (auto const &plate : plates)
+	{
+		if (typed.empty() || plate.compare(0, typed.size(), typed) != 0 || plate == typed)
+			continue;
+		if (shown % 6 != 0)
+			ImGui::SameLine();
+		if (ImGui::SmallButton(plate.c_str()))
+			std::snprintf(Plate, Size, "%s", plate.c_str());
+		item_tooltip("A plate texture of textures/tabl starting with what is typed: a click puts it in the field");
+		if (++shown >= 18)
+			break;
+	}
+}
+
 } // namespace
 
 bool editor_mode::signal_scan(bool const Wait)
@@ -591,6 +620,13 @@ bool editor_mode::signal_scan(bool const Wait)
 		}
 		tool.chosen[i] = best;
 	}
+	// the first of a file, as the lookups took it going through the lists
+	tool.template_at.clear();
+	for (std::size_t i = 0; i < tool.templates.size(); ++i)
+		tool.template_at.try_emplace(tool.templates[i].file, i);
+	tool.indicator_at.clear();
+	for (std::size_t i = 0; i < tool.indicators.size(); ++i)
+		tool.indicator_at.try_emplace(tool.indicators[i].file, i);
 	return true;
 }
 
@@ -610,20 +646,14 @@ editor_mode::signal_template const *editor_mode::signal_armed() const
 
 editor_mode::signal_template const *editor_mode::signal_template_of(std::string const &File) const
 {
-	auto const file{ToLower(File)};
-	for (auto const &item : m_signal.templates)
-		if (item.file == file)
-			return &item;
-	return nullptr;
+	auto const found{m_signal.template_at.find(ToLower(File))};
+	return found != m_signal.template_at.end() ? &m_signal.templates[found->second] : nullptr;
 }
 
 editor_mode::indicator_template const *editor_mode::indicator_template_of(std::string const &File) const
 {
-	auto const file{ToLower(File)};
-	for (auto const &item : m_signal.indicators)
-		if (item.file == file)
-			return &item;
-	return nullptr;
+	auto const found{m_signal.indicator_at.find(ToLower(File))};
+	return found != m_signal.indicator_at.end() ? &m_signal.indicators[found->second] : nullptr;
 }
 
 editor_mode::signal_template const *editor_mode::signal_template_for(signal_order const &Order) const
@@ -952,6 +982,24 @@ std::vector<editor_mode::signal_standing> editor_mode::signal_standing_now() con
 	return standing;
 }
 
+standing_signal editor_mode::atp_signal(signal_standing const &Standing) const
+{
+	standing_signal signal;
+	signal.instance = Standing.include.instance;
+	signal.name = Standing.name;
+	signal.kind = Standing.kind >= 0 ? kKinds[Standing.kind] : "";
+	signal.position = Standing.include.location;
+	signal.yaw = Standing.include.yaw;
+	signal.file = Standing.include.file;
+	signal.track = Standing.track;
+	if (Standing.track != nullptr && Standing.list % 3 == 2)
+		signal.facing = 1;
+	else if (Standing.track != nullptr && Standing.list % 3 == 1)
+		signal.facing = -1;
+	signal.read = Standing.read;
+	return signal;
+}
+
 editor_mode::signal_standing const *editor_mode::signal_standing_of(scene::instance_handle const Instance) const
 {
 	auto const &standing{m_signal.standing};
@@ -1166,6 +1214,7 @@ bool editor_mode::signal_move_to(signal_standing const &Standing, signal_spot co
 	}
 	auto const name{Standing.name};
 	auto const node{Standing.include.file};
+	auto const signalled{atp_signal(Standing)};
 	auto const held{frame_of(include_models(instance, Standing.include.location))};
 	set_include_directive(instance, editor_includes::compose_directive(file, values));
 	gauge_tool::gauge_hit hit;
@@ -1207,6 +1256,9 @@ bool editor_mode::signal_move_to(signal_standing const &Standing, signal_spot co
 	signal_refresh(true);
 	signal_select(instance);
 	auto const *moved{signal_standing_of(instance)};
+	// the points of the train protection bound to it go with it, in the same step
+	if (moved != nullptr)
+		m_history.back().trackpoints = m_atp.FollowSignal(signalled, atp_signal(*moved));
 	tool.status = moved != nullptr && moved->track != nullptr ? format(Read, name.c_str(), editor_track::event_keyword(moved->list), moved->read.c_str(), name_of(*moved->track).c_str()) : format(Unread, name.c_str());
 	signal_gauge_note(tool.status, shift, hit, gantry);
 	return true;
@@ -1711,6 +1763,7 @@ bool editor_mode::render_signal_indicators(signal_standing const &Found)
 		}
 		ImGui::SameLine();
 		auto const drop{ImGui::SmallButton(STR_C("Remove"))};
+		item_tooltip("Takes this indicator off the signal. Ctrl+Z brings it back");
 		ImGui::PopID();
 		if (swap.has_value())
 			return signal_indicators_swap(Found, std::min(index, *swap), std::max(index, *swap));
@@ -1812,7 +1865,7 @@ void signal_looks(basic_event *First, double const At, std::vector<std::pair<dou
 {
 	for (auto *current{First}; current != nullptr; current = current->m_sibling)
 	{
-		if (current->m_ignored || false == Seen.insert(current).second || Seen.size() > 1024)
+		if (current->Ignored() || false == Seen.insert(current).second || Seen.size() > 1024)
 			continue;
 		auto const at{At + current->m_delay};
 		auto const *multiple{dynamic_cast<multi_event const *>(current)};
@@ -2874,6 +2927,7 @@ void editor_mode::render_signal_palette()
 	auto &tool{m_signal};
 	ImGui::SetNextItemWidth(-1.0f);
 	ImGui::InputTextWithHint("##signalfilter", STR_C("filter: name, w24, sbl..."), tool.filter, sizeof(tool.filter));
+	item_tooltip("Shows only the templates of the chosen kind whose name or description holds this text");
 	auto const filter{ToLower(tool.filter)};
 	auto const *current{signal_current()};
 	std::vector<std::vector<int>> groups;
@@ -3037,8 +3091,10 @@ void editor_mode::render_signal_palette()
 	{
 		if (ImGui::Button(STR_C("Stop placing (Esc)"), ImVec2(-1.0f, 0.0f)))
 			tool.armed = false;
+		item_tooltip("Ends the placing: a click by a track places no more signals");
+		return;
 	}
-	else if (main_button(STR_C("Place by a track"), ImVec2(-1.0f, 0.0f)))
+	if (main_button(STR_C("Place by a track"), ImVec2(-1.0f, 0.0f)))
 	{
 		tool.armed = true;
 		tool.picking_read = false;
@@ -3144,14 +3200,16 @@ void editor_mode::render_signal_selected()
 		item_tooltip("The distance of the mast from the axis of the track it stands by, in the plan: type another one and the signal moves across, as far along the track as it stands. Not nearer than the gauge lets it: the gauge chosen in the Gauge window pushes it out again. One step of undo");
 		field_row(gantry ? "Over the rails (m)" : "Raised (m)");
 		{
-			auto height{static_cast<float>(found->include.location.y - (shape != nullptr ? signal_default_height(*shape, metre.spot.axis, found->include.location) : metre.spot.axis.y + kRailTop))};
+			// a gantry head stands by default at the height over the rails set in More settings: shown and typed over the rail heads
+			auto const lift{gantry ? static_cast<double>(m_signal.height) : 0.0};
+			auto height{static_cast<float>(found->include.location.y - (shape != nullptr ? signal_default_height(*shape, metre.spot.axis, found->include.location) : metre.spot.axis.y + kRailTop) + lift)};
 			auto const before{height};
 			ImGui::SetNextItemWidth(-1.0f);
 			ImGui::InputFloat("##signalfoot", &height, 0.05f, 0.25f, "%.2f m");
 			if (ImGui::IsItemDeactivatedAfterEdit() && std::abs(height - before) > 0.005f)
 			{
 				ImGui::EndTable();
-				signal_set_across(*found, std::nullopt, std::clamp(static_cast<double>(height), -10.0, 20.0));
+				signal_set_across(*found, std::nullopt, std::clamp(static_cast<double>(height), -10.0, 20.0) - lift);
 				return;
 			}
 		}
@@ -3352,6 +3410,8 @@ void editor_mode::render_signal_ui()
 		}
 	if (false == kinds.empty() && std::none_of(kinds.begin(), kinds.end(), [&](segment_option const &Option) { return Option.value == tool.kind; }))
 		tool.kind = kinds.front().value;
+	for (auto &option : kinds)
+		option.tooltip = kKindTooltips[option.value];
 	choice_chips("signalkinds", tool.kind, kinds);
 	render_signal_palette();
 	auto const *armed{signal_current()};
@@ -3364,91 +3424,105 @@ void editor_mode::render_signal_ui()
 		ImGui::EndTable();
 	}
 	ImGui::PushID("signalmore");
-	if (ImGui::TreeNode(STR_C("More settings")))
+	auto const more{ImGui::TreeNode(STR_C("More settings"))};
+	item_tooltip("The plate and the linked signal of the signal placed next, and the settings every signal placed from now on takes");
+	if (more)
 	{
-		bool missing{false};
-		if (begin_fields("##signalplace", 0.45f))
-		{
-			if (armed != nullptr && armed->plate)
-			{
-				auto const look{std::clamp(EditorSettings.signal_plate_look(), 0, kPlateLookCount - 1)};
-				auto const plate{signal_plate(tool.name, set_plate_style(tool.plate_index.data(), tool.plate_m))};
-				auto const automatic{signal_plate_drawn(plate) ? format(STR_C("auto: drawn \"%s\""), plate_shown(tool.name, tool.plate_index.data(), tool.plate_m).c_str()) : format(STR_C("auto: %s"), plate.c_str())};
-				field_row("Plate");
-				ImGui::InputTextWithHint("##signalplate", automatic.c_str(), tool.plate, sizeof(tool.plate));
-				auto const typing{ImGui::IsItemActive()};
-				if (ImGui::IsItemHovered())
-					ImGui::SetTooltip("%s", STR_C("Texture of the plate from textures/tabl, e.g. a-12 or tob. Left empty: a plate with the name of the signal, drawn by python/local/signal_plate.py"));
-				auto const &plates{plate_textures()};
-				auto const typed{ToLower(tool.plate)};
-				auto const exists{typed.empty() || std::binary_search(plates.begin(), plates.end(), typed)};
-				if (false == exists)
-					ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.3f, 1.0f), "%s", STR_C("no such texture"));
-				missing = typing || (false == exists && false == typed.empty());
-				if (typed.empty())
-				{
-					field_row("Plate look");
-					plate_look_combo(look);
-					if (ImGui::IsItemHovered())
-						ImGui::SetTooltip("%s", STR_C("How the drawn plates look: plain is clean and bright, toned greyish and a little dusty, aged darker and dusty. The look is kept with the plate, a rename doesn't change it"));
-					field_row("Speed index");
-					// digits only, kept out of the field as they are typed: the decimal one lets in signs and dots too
-					auto const digits = [](ImGuiInputTextCallbackData *Data) { return Data->EventChar >= '0' && Data->EventChar <= '9' ? 0 : 1; };
-					ImGui::InputText("##signalplateindex", tool.plate_index.data(), tool.plate_index.size(), ImGuiInputTextFlags_CallbackCharFilter, digits);
-					if (ImGui::IsItemHovered())
-						ImGui::SetTooltip("%s", STR_C("The speed index after the name on the drawn plate: one digit, e.g. 4, or two drawn as a fraction, 12 for 1/2. Kept with the plate through a rename"));
-					field_row("Shunting (m)");
-					ImGui::Checkbox("##signalplatem", &tool.plate_m);
-					if (ImGui::IsItemHovered())
-						ImGui::SetTooltip("%s", STR_C("The signal gives shunting signals too (Ms2): the drawn plate gets an \"m\" on a strip under the name, as Ie-1 marks it"));
-				}
-			}
-			if (armed != nullptr && armed->linked)
-			{
-				field_row("Linked signal");
-				ImGui::InputText("##linked", tool.linked, sizeof(tool.linked));
-				item_tooltip("(p7) of the template: the warning signal a semaphore drives, the previous block signal, \"none\" for no link");
-			}
-			auto offset{static_cast<float>(EditorSettings.signal_offset())};
-			field_row("From the axis (m)");
-			if (ImGui::InputFloat("##signaloffset", &offset, 0.05f, 0.25f, "%.2f"))
-			{
-				EditorSettings.signal_offset(std::clamp(static_cast<double>(offset), 0.0, 10.0));
-				EditorSettings.save();
-			}
-			if (ImGui::IsItemHovered())
-				ImGui::SetTooltip("%s", STR_C("Distance of the mast from the axis of the track. 2.25 m is what the signals of the sceneries stand at"));
-			if (armed != nullptr && armed->mount == "gantry")
-			{
-				field_row("Over the rails (m)");
-				ImGui::InputFloat("##signalheight", &tool.height, 0.1f, 0.5f, "%.2f");
-				if (ImGui::IsItemHovered())
-					ImGui::SetTooltip("%s", STR_C("A head for a gantry hangs over the axis of the track this high over the rail heads"));
-			}
-			ImGui::EndTable();
-		}
-		if (missing)
-		{
-			auto const &plates{plate_textures()};
-			auto const typed{ToLower(tool.plate)};
-			int shown{0};
-			for (auto const &plate : plates)
-			{
-				if (typed.empty() || plate.compare(0, typed.size(), typed) != 0 || plate == typed)
-					continue;
-				if (shown % 6 != 0)
-					ImGui::SameLine();
-				if (ImGui::SmallButton(plate.c_str()))
-					std::snprintf(tool.plate, sizeof(tool.plate), "%s", plate.c_str());
-				if (++shown >= 18)
-					break;
-			}
-		}
+		render_signal_own_settings(armed);
+		render_signal_defaults(armed);
 		ImGui::TreePop();
 	}
 	ImGui::PopID();
 	if (false == tool.status.empty())
 		ImGui::TextWrapped("%s", tool.status.c_str());
+}
+
+void editor_mode::render_signal_own_settings(signal_template const *Armed)
+{
+	auto &tool{m_signal};
+	if (Armed == nullptr || (false == Armed->plate && false == Armed->linked))
+		return;
+	ImGui::SeparatorText(STR_C("This signal"));
+	item_tooltip("Of the signal placed next, the one named above. A signal already standing keeps its own, they are in its node properties");
+	bool missing{false};
+	if (begin_fields("##signalplace", 0.45f))
+	{
+		if (Armed->plate)
+			missing = render_signal_plate_fields();
+		if (Armed->linked)
+		{
+			field_row("Linked signal");
+			ImGui::InputText("##linked", tool.linked, sizeof(tool.linked));
+			item_tooltip("(p7) of the template: the warning signal a semaphore drives, the previous block signal, \"none\" for no link");
+		}
+		ImGui::EndTable();
+	}
+	if (missing)
+		plate_suggestions(tool.plate, sizeof(tool.plate));
+}
+
+bool editor_mode::render_signal_plate_fields()
+{
+	auto &tool{m_signal};
+	auto const plate{signal_plate(tool.name, set_plate_style(tool.plate_index.data(), tool.plate_m))};
+	auto const automatic{signal_plate_drawn(plate) ? format(STR_C("auto: drawn \"%s\""), plate_shown(tool.name, tool.plate_index.data(), tool.plate_m).c_str()) : format(STR_C("auto: %s"), plate.c_str())};
+	field_row("Plate");
+	ImGui::InputTextWithHint("##signalplate", automatic.c_str(), tool.plate, sizeof(tool.plate));
+	auto const typing{ImGui::IsItemActive()};
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("%s", STR_C("Texture of the plate from textures/tabl, e.g. a-12 or tob. Left empty: a plate with the name of the signal, drawn by python/local/signal_plate.py"));
+	auto const &plates{plate_textures()};
+	auto const typed{ToLower(tool.plate)};
+	auto const exists{typed.empty() || std::binary_search(plates.begin(), plates.end(), typed)};
+	if (false == exists)
+		ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.3f, 1.0f), "%s", STR_C("no such texture"));
+	if (typed.empty())
+	{
+		field_row("Speed index");
+		// digits only, kept out of the field as they are typed: the decimal one lets in signs and dots too
+		auto const digits = [](ImGuiInputTextCallbackData *Data) { return Data->EventChar >= '0' && Data->EventChar <= '9' ? 0 : 1; };
+		ImGui::InputText("##signalplateindex", tool.plate_index.data(), tool.plate_index.size(), ImGuiInputTextFlags_CallbackCharFilter, digits);
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip("%s", STR_C("The speed index after the name on the drawn plate: one digit, e.g. 4, or two drawn as a fraction, 12 for 1/2. Kept with the plate through a rename"));
+		field_row("Shunting \"m\"");
+		ImGui::Checkbox("##signalplatem", &tool.plate_m);
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip("%s", STR_C("The signal gives shunting signals too (Ms2): the drawn plate gets an \"m\" on a strip under the name, as Ie-1 marks it"));
+	}
+	return typing || (false == exists && false == typed.empty());
+}
+
+void editor_mode::render_signal_defaults(signal_template const *Armed)
+{
+	auto &tool{m_signal};
+	ImGui::SeparatorText(STR_C("Defaults"));
+	item_tooltip("Kept for every signal placed from now on, of any name; the signals already standing don't change");
+	if (false == begin_fields("##signaldefaults", 0.45f))
+		return;
+	if (Armed != nullptr && Armed->plate && tool.plate[0] == '\0')
+	{
+		field_row("Plate look");
+		plate_look_combo(std::clamp(EditorSettings.signal_plate_look(), 0, kPlateLookCount - 1));
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip("%s", STR_C("How the drawn plates look: plain is clean and bright, toned greyish and a little dusty, aged darker and dusty. The look is kept with the plate, a rename doesn't change it"));
+	}
+	auto offset{static_cast<float>(EditorSettings.signal_offset())};
+	field_row("From the axis (m)");
+	if (ImGui::InputFloat("##signaloffset", &offset, 0.05f, 0.25f, "%.2f"))
+	{
+		EditorSettings.signal_offset(std::clamp(static_cast<double>(offset), 0.0, 10.0));
+		EditorSettings.save();
+	}
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("%s", STR_C("Distance of the mast from the axis of the track. 2.25 m is what the signals of the sceneries stand at"));
+	if (Armed != nullptr && Armed->mount == "gantry")
+	{
+		field_row("Over the rails (m)");
+		ImGui::InputFloat("##signalheight", &tool.height, 0.1f, 0.5f, "%.2f");
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip("%s", STR_C("A head for a gantry hangs over the axis of the track this high over the rail heads"));
+	}
+	ImGui::EndTable();
 }
 
 void editor_mode::draw_signal_overlay() const

@@ -5,7 +5,7 @@
 #include <string>
 #include <vector>
 
-#include "McZapkie/MOVER.h"
+#include "physics/vehicle.h"
 #include "figures.h"
 #include "invariants.h"
 
@@ -14,7 +14,7 @@ namespace test {
 // one value of the vehicle a trace follows
 struct channel {
 	std::string name;
-	std::function<double(TMoverParameters const &)> value;
+	std::function<double(physics::Vehicle const &)> value;
 };
 
 // sets of channels for the usual subjects of a test, which can be put together
@@ -55,7 +55,7 @@ public:
 	trace(std::string Name, std::vector<channel> Channels, int Every = 10, bool Figures = true);
 
 	// called by the vehicle after every step
-	void sample(double Time, TMoverParameters const &Vehicle);
+	void sample(double Time, physics::Vehicle const &Vehicle);
 	// adds an event of the test to the trace, so a difference can be told apart from the moment of the action
 	void mark(std::string const &Event);
 

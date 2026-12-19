@@ -9,8 +9,11 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <optional>
 #include <unordered_map>
 #include "input/command.h"
+#include "input/knorrbrakedetent.h"
+#include "vehicle/universaldrag.h"
 
 // virtual slider; value determined by position of the mouse
 class mouse_slider {
@@ -21,9 +24,14 @@ public:
 // methods
     void
         bind( user_command const &Command );
+    // binds the slider to universal control Index, which the mouse drags in the Drag direction from its Position
+    // to any position between its ends (MaSzyna-EU07/maszyna#62)
+    void
+        bind_universal( int const Index, universal_drag::direction const Drag, float const Position );
     void
         release();
-    void
+    // returns whether the value changed
+    bool
         on_move( double const Mousex, double const Mousey );
     inline
     user_command
@@ -32,10 +40,20 @@ public:
     double
         value() const {
             return m_value; }
+    // the universal control the slider drags, if any, and whether letting it go now is a click rather than a drag
+    std::optional<int>
+        universal() const {
+            return m_universal; }
+    bool
+        is_click() const {
+            return m_universaldrag && m_universaldrag->is_click(); }
 
 private:
 // members
     user_command m_command { user_command::none };
+    std::optional<int> m_universal; // the universal control dragged, if any
+    std::optional<universal_drag::drag> m_universaldrag;
+    std::optional<knorr_brake::MouseDetent> knorrBrakeDetent;
     double m_value { 0.0 };
     double m_valuerange { 0.0 };
     bool m_analogue { false };
@@ -92,12 +110,21 @@ private:
     // potentially replaces supplied command with a more relevant one
     user_command
         adjust_command( user_command Command ) const;
+    // the universal control a command toggles, if it toggles one
+    static std::optional<int>
+        universal_index( user_command const Command );
+    // toggles universal control Index, as a click on it does
+    void
+        toggle_universal( int const Index ) const;
 
 // members
     command_relay m_relay;
     mouse_slider m_slider; // virtual control, when active translates intercepted mouse position to a value
     buttonbindings_map m_buttonbindings;
     wheel_bindings m_wheelbindings { user_command::mastercontrollerincrease, user_command::mastercontrollerdecrease }; // commands bound to the scroll wheel
+#ifdef __APPLE__
+    double scrollGathered { 0.0 }; // the scrolling of one direction not yet turned into a command (input::ScrollStep())
+#endif
     user_command m_mousecommandleft { user_command::none }; // last if any command issued with left mouse button
     user_command m_mousecommandright { user_command::none }; // last if any command issued with right mouse button
     double m_updaterate { 0.075 };

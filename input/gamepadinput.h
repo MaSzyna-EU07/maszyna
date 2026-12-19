@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <vector>
 #include "input/command.h"
+#include "utilities/stringhash.h"
 #include "utilities/parser.h"
 
 class gamepad_input {
@@ -28,32 +29,6 @@ public:
 
 private:
 // types
-/*
-    enum gamepad_button {
-        a,
-        b,
-        x,
-        y,
-        left_shoulder,
-        right_shoulder,
-        back,
-        start,
-        left_sticker,
-        right_sticker,
-        dpad_up,
-        dpad_right,
-        dpad_down,
-        dpad_left
-    };
-    enum gamepad_axes {
-        leftstick_x,
-        leftstick_y,
-        rightstick_x,
-        rightstick_y,
-        lefttrigger,
-        righttrigger
-    };
-*/
     enum class input_type {
         threestate, // two commands, mapped to positive and negative axis value respectively; press and release events on state change
         impulse, // one command; press event when set, release when cleared
@@ -77,7 +52,7 @@ private:
     using inputaxis_sequence = std::vector<input_axis>;
 // methods
     bool recall_bindings();
-    void bind( std::vector< std::reference_wrapper<user_command> > const &Targets, cParser &Input, std::unordered_map<std::string, user_command> const &Translator, std::string const &Point ) const;
+    void bind( std::vector< std::reference_wrapper<user_command> > const &Targets, cParser &Input, std::unordered_map<std::string, user_command, string_hash, std::equal_to<>> const &Translator, std::string const &Point ) const;
     void on_button( int const Button, int const Action );
     void process_axes();
 

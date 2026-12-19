@@ -245,8 +245,16 @@ void editor_mode::render_switch_ui()
 	}
 
 	ImGui::PushID("switchmore");
-	if (ImGui::TreeNode(STR_C("More settings")))
+	auto const more{ImGui::TreeNode(STR_C("More settings"))};
+	item_tooltip("The connections of tracks, the name and the drive of the next switch, the templates from the scenery, the timbers and the template editor");
+	if (more)
 	{
+		// what the next switch laid is given: the switches of a connection, its name and its drive
+		if (kind != switch_kind::crossing)
+		{
+			ImGui::SeparatorText(STR_C("The next switch"));
+			item_tooltip("Settings taken by the next switch or connection laid; a drive chosen here is also put on the switch selected");
+		}
 		if (kind == switch_kind::single || kind == switch_kind::connection)
 			render_connection_options();
 		// the name and the drive of the next switch; a crossing has no moving parts
@@ -255,7 +263,11 @@ void editor_mode::render_switch_ui()
 			if (begin_fields("##switchnamefields", 0.3f))
 			{
 				field_row("Name##switchname");
-				ImGui::InputTextWithHint("##switchname", switch_name_for_new().c_str(), tool.name, sizeof(tool.name));
+				// the names the editor gives are plain ASCII (editor_track::name_valid): a letter outside of it is dropped as it's typed
+				bool dropped{false};
+				ImGui::InputTextWithHint("##switchname", switch_name_for_new().c_str(), tool.name, sizeof(tool.name), ImGuiInputTextFlags_CallbackCharFilter, ascii_only_filter, &dropped);
+				if (dropped)
+					tool.status = refused(STR("The name can hold ASCII only: no Polish letters or other characters outside of it"));
 				item_tooltip("Name of the next switch, its drive events are named after it; empty: the next free z1, z2...; a number at the end goes up with each switch");
 				ImGui::EndTable();
 			}
@@ -263,6 +275,13 @@ void editor_mode::render_switch_ui()
 				if (auto *track{selected_track()}; track != nullptr && track->eType == tt_Switch && false == track->m_editorremoved)
 					apply_switch_drive_choice(*track);
 		}
+		// what's changed on all the switches of the scenery at once
+		ImGui::SeparatorText(STR_C("The whole scenery"));
+		item_tooltip("Changes all the switches and crossings already laid in the scenery at once, in one step of the undo");
+		render_switch_timbers();
+		// where the templates of the list come from
+		ImGui::SeparatorText(STR_C("Templates"));
+		item_tooltip("Where the templates on the list come from: the catalogue, the switches of the scenery and own templates");
 		if (ImGui::Button(STR_C("Collect from the scenery")))
 		{
 			tool.templates = editor_track::standard_switch_templates();
@@ -272,7 +291,6 @@ void editor_mode::render_switch_ui()
 			arm_switch();
 		}
 		item_tooltip("Looks for the switches of the scenery, to use their shapes as the templates");
-		render_switch_timbers();
 		ImGui::TreePop();
 	}
 	ImGui::PopID();
@@ -328,6 +346,7 @@ void editor_mode::render_rail_profile_hint(TTrack &Track)
 	ImGui::SameLine();
 	if (ImGui::SmallButton(STR_C("Set...##railprofile")))
 		ImGui::OpenPopup("##railprofileset");
+	item_tooltip("Sets a rail profile on this track and on all the tracks with the same rails and no profile");
 	if (false == ImGui::BeginPopup("##railprofileset"))
 		return;
 	auto const material{Track.m_material1};
@@ -342,7 +361,9 @@ void editor_mode::render_rail_profile_hint(TTrack &Track)
 	{
 		if (&label != &profiles[0].first)
 			ImGui::SameLine();
-		if (false == ImGui::Button(label))
+		auto const chosen{ImGui::Button(label)};
+		item_tooltip("Sets this rail profile on all the tracks listed, in one step of the undo");
+		if (false == chosen)
 			continue;
 		auto const changed{tracks_apply(tracks, [&](TTrack &Other) { Other.rail_profile(name); return true; }, true, "Rail profile")};
 		m_switch.status = format(STR_C("Rail profile %s set on %d tracks"), label, static_cast<int>(changed));

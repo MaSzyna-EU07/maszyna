@@ -28,8 +28,49 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # A pull request that changes only documentation or the scenario tests (cases and their runner, which aren't built)
+  # doesn't need the coverage build. The check is a job-level
+  # condition, not `paths-ignore` on the trigger: a workflow that doesn't start leaves a required check "pending"
+  # for ever, while a skipped job (its name is fixed) counts as passed. A push, and anything this step can't
+  # decide, runs the build.
+  changes:
+    name: Which files changed
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    outputs:
+      code: ${{ steps.files.outputs.code }}
+    steps:
+      - name: List the changed files
+        id: files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          if [ "$EVENT_NAME" != pull_request ]; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if ! files="$(gh api --paginate "repos/$REPO/pulls/$PR_NUMBER/files" --jq '.[] | .filename, (.previous_filename // empty)')" || [ -z "$files" ]; then
+            echo "The list of changed files is not available, building."
+            echo "code=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # what is not built: *.md, docs/, LICENSE and tests/scenarios/ (not *.txt: CMakeLists.txt is code)
+          if printf '%s\n' "$files" | grep -Evq '(\.md$|^docs/|^LICENSE|^tests/scenarios/)'; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Only documentation or scenario tests changed, the coverage build is skipped."
+            echo "code=false" >> "$GITHUB_OUTPUT"
+          fi
+
   coverage:
     name: Unit test coverage (GCC)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
@@ -47,14 +88,19 @@ jobs:
       # the same packages as the Build workflow: the game is configured as a whole,
       # though only the unit tests and the core library they link are built
       - name: Install build dependencies
+        timeout-minutes: 15
+        uses: ./.github/actions/apt-install
+        with:
+          packages: >-
+            build-essential pkg-config
+            libgl1-mesa-dev libglew-dev libglfw3-dev
+            libpng-dev libopenal-dev libluajit-5.1-dev
+            libserialport-dev libsndfile1-dev
+            libx11-dev libxcursor-dev libxext-dev libxi-dev libxinerama-dev libxrandr-dev
+            libxkbcommon-dev libwayland-dev wayland-protocols
+
+      - name: Install gcovr
         run: |
-          sudo apt-get update -y
-          sudo apt-get install -y \
-            build-essential \
-            libgl1-mesa-dev libglew-dev libglfw3-dev \
-            libpng-dev libopenal-dev libluajit-5.1-dev \
-            libserialport-dev libsndfile1-dev \
-            xorg-dev libxkbcommon-dev libwayland-dev wayland-protocols
           python3 -m pip install --no-cache-dir --only-binary :all: gcovr==8.3
 
       - name: Build current OpenAL Soft
@@ -78,7 +124,6 @@ jobs:
         run: |
           cmake -S . -B build \
             -DCMAKE_BUILD_TYPE=Debug \
-            -DWITH_BETTER_RENDERER=OFF \
             -DWITH_ZMQ=OFF -DWITH_OPENVR=OFF -DUSE_LTO=OFF \
             -DCMAKE_CXX_FLAGS="--coverage -O0 -Wno-attributes -fno-inline-functions-called-once" \
             -DPython3_EXECUTABLE="$(which python3)"
@@ -90,15 +135,14 @@ jobs:
       - name: Run the unit tests
         run: ./build/tests/unit/eu07_unit_tests
 
-      # the game's own sources only: no submodules, no vendored code, not the tests themselves.
-      # betterRenderer/ is left out for its thirdparty/yaml-cpp, which every target of the game links and so builds here
+      # the game's own sources only: no submodules, no vendored code, not the tests themselves
       - name: Coverage report
         run: |
           # a failure of gcovr fails the step, though its output goes through tee
           set -o pipefail
           mkdir -p coverage-report/html
           gcovr --root . build \
-            --exclude 'ref/' --exclude 'imgui/' --exclude 'stb/' --exclude 'betterRenderer/' \
+            --exclude 'ref/' --exclude 'imgui/' --exclude 'stb/' \
             --exclude 'tests/' --exclude 'build/' \
             --gcov-ignore-parse-errors=negative_hits.warn_once_per_file \
             --gcov-ignore-errors=no_working_dir_found \

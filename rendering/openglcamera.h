@@ -12,6 +12,8 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/frustum.h"
 #include "scene/scene.h"
 
+#include <algorithm>
+
 // simple camera object. paired with 'virtual camera' in the scene
 class opengl_camera {
 
@@ -53,20 +55,20 @@ public:
     inline
     std::vector<glm::vec4> &
         frustum_points() { return m_frustumpoints; }
+    inline
+    cFrustum const &
+        frustum() const { return m_frustum; }
     // transforms provided set of clip space points to world space
     template <class Iterator_>
     void
         transform_to_world( Iterator_ First, Iterator_ Last ) const {
-            std::for_each(
+            std::ranges::for_each(
                 First, Last,
                 [this]( glm::vec4 &point ) {
                     // transform each point using the cached matrix...
                     point = this->m_inversetransformation * point;
                     // ...and scale by transformed w
                     point = glm::vec4{ glm::vec3{ point } / point.w, 1.f }; } ); }
-    // debug helper, draws shape of frustum in world space
-    void
-        draw( glm::vec3 const &Offset ) const;
 
 private:
 // members:
