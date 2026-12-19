@@ -978,7 +978,7 @@ void opengl46_renderer::SwapBuffers()
                         counts.movedAhead ),
                     "" );
             }
-            char const *const kindnames[] = { "rail, within ", "rail, farther", "road, within ", "road, farther" };
+            std::array<char const *, 4> const kindnames{ "rail, within ", "rail, farther", "road, within ", "road, farther" };
             text += timeline( 3, "by kind (near: " + nearlimit + ")", " count  stand  forces  update" );
             for( std::size_t kind = 0; kind < 4; ++kind ) {
                 text += timeline(
@@ -1458,8 +1458,8 @@ void opengl46_renderer::draw_debug_ui()
     	    ImGui::Separator();
     	    m_localshadows.draw_debug_ui();
     	    ImGui::Separator();
-    	    char const *contactlevels[]{"no", "low (the sun)", "medium (the sun and 2 lamps)", "high (the sun and 4 lamps)"};
-    	    ImGui::Combo("contact shadows (gfx.contactshadows)", &Global.gfx_contactshadows, contactlevels, IM_ARRAYSIZE(contactlevels));
+    	    std::array<char const *, 4> const contactlevels{"no", "low (the sun)", "medium (the sun and 2 lamps)", "high (the sun and 4 lamps)"};
+    	    ImGui::Combo("contact shadows (gfx.contactshadows)", &Global.gfx_contactshadows, contactlevels.data(), static_cast<int>(contactlevels.size()));
     	    ImGui::SliderFloat("length of their rays, m (gfx.contactshadows.length)", &Global.gfx_contactshadows_length, 0.05f, 5.f, "%.2f", ImGuiSliderFlags_Logarithmic);
     	    ImGui::SliderFloat("distance they reach, m (gfx.contactshadows.range)", &Global.gfx_contactshadows_range, 1.f, 1000.f, "%.0f", ImGuiSliderFlags_Logarithmic);
     	}
@@ -1550,8 +1550,8 @@ void opengl46_renderer::draw_debug_ui()
     {
     	if (ImGui::Begin("Instance culling", &gfx::debug_window("Instance culling")))
     	{
-    	    char const *modes[]{"cpu", "gpu, drawn from its result", "cpu, compared with the gpu"};
-    	    ImGui::Combo("instance culling (gfx.gpucull)", &Global.gfx_gpucull, modes, IM_ARRAYSIZE(modes));
+    	    std::array<char const *, 3> const modes{"cpu", "gpu, drawn from its result", "cpu, compared with the gpu"};
+    	    ImGui::Combo("instance culling (gfx.gpucull)", &Global.gfx_gpucull, modes.data(), static_cast<int>(modes.size()));
     	    if (Global.gfx_gpucull == 1)
     	    {
     	        ImGui::Checkbox("leave out instances hidden behind the depth drawn before them (gfx.gpucull.occlusion)", &Global.gfx_gpucull_occlusion);
@@ -2360,7 +2360,7 @@ if (!Global.gfx_skippipeline)
         for( auto idx = 0; idx < m_shadowpass.size(); ++idx ) {
 
             // the pass is drawn for the main view only
-            static char const *const gpuparts[] = { "sun shadows 1", "sun shadows 2", "sun shadows 3" };
+            static constexpr std::array<char const *, 3> gpuparts{ "sun shadows 1", "sun shadows 2", "sun shadows 3" };
             static_assert( std::size( gpuparts ) == std::tuple_size_v<decltype( m_shadowpass )> );
             m_gputimeline.next( gpuparts[ idx ] );
             m_cputimeline.next( gpuparts[ idx ] );
@@ -2851,9 +2851,9 @@ void opengl46_renderer::setup_pass(viewport_config &Viewport, renderpass_config 
 		// the faces of the map are drawn over a few frames. each is drawn from the place the camera was at
 		// when the update began, so they fit together along the edges when the camera moves in the meantime
 		camera.position() = m_environmentupdatelocation;
-		glm::dvec3 const cubefacetargetvectors[6] = {{1.0, 0.0, 0.0}, {-1.0, 0.0, 0.0}, {0.0, 1.0, 0.0}, {0.0, -1.0, 0.0}, {0.0, 0.0, 1.0}, {0.0, 0.0, -1.0}};
-		glm::dvec3 const cubefaceupvectors[6] = {{0.0, -1.0, 0.0}, {0.0, -1.0, 0.0}, {0.0, 0.0, 1.0}, {0.0, 0.0, -1.0}, {0.0, -1.0, 0.0}, {0.0, -1.0, 0.0}};
-		auto const cubefaceindex = m_environmentcubetextureface;
+		std::array<glm::dvec3, 6> const cubefacetargetvectors{{{1.0, 0.0, 0.0}, {-1.0, 0.0, 0.0}, {0.0, 1.0, 0.0}, {0.0, -1.0, 0.0}, {0.0, 0.0, 1.0}, {0.0, 0.0, -1.0}}};
+		std::array<glm::dvec3, 6> const cubefaceupvectors{{{0.0, -1.0, 0.0}, {0.0, -1.0, 0.0}, {0.0, 0.0, 1.0}, {0.0, 0.0, -1.0}, {0.0, -1.0, 0.0}, {0.0, -1.0, 0.0}}};
+		auto const cubefaceindex = static_cast<std::size_t>(m_environmentcubetextureface);
 		viewmatrix *= glm::lookAt(camera.position(), camera.position() + cubefacetargetvectors[cubefaceindex], cubefaceupvectors[cubefaceindex]);
 		// projection
 		float znear = 0.1f * Global.ZoomFactor;

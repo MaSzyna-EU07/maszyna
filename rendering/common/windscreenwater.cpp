@@ -335,10 +335,10 @@ void windscreen_water::build(TModel3d &Cab)
 					}
 					for (int k = 0; k < 8; ++k)
 					{
-						static int const dx[]{1, -1, 0, 0, 1, 1, -1, -1};
-						static int const dy[]{0, 0, 1, -1, 1, -1, 1, -1};
-						auto const nx{x + dx[k]};
-						auto const ny{y + dy[k]};
+						static constexpr std::array<int, 8> dx{1, -1, 0, 0, 1, 1, -1, -1};
+						static constexpr std::array<int, 8> dy{0, 0, 1, -1, 1, -1, 1, -1};
+						auto const nx{x + dx[static_cast<std::size_t>(k)]};
+						auto const ny{y + dy[static_cast<std::size_t>(k)]};
 						if ((nx < 0) || (ny < 0) || (nx >= size) || (ny >= size))
 						{
 							continue;
