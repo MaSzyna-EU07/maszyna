@@ -286,8 +286,8 @@ bool scene_walk::Render_interior( bool const Alpha ) {
         dynamic = dynamic->Prev( Coupling::permanent );
     }
     if( Alpha ) {
-        std::sort(
-            std::begin( dynamics ), std::end( dynamics ),
+        std::ranges::sort(
+            dynamics,
             []( std::pair<float, TDynamicObject *> const &Left, std::pair<float, TDynamicObject *> const &Right ) {
                return ( Left.first ) > ( Right.first ); } );
     }
@@ -1446,7 +1446,7 @@ void scene_walk::Render_Instanced( TModel3d *Model, std::vector<queued_instance>
 		m_instance_lodpending.push_back( submodel->Next );
 	}
 	if( false == castsshadow ) { return; }
-	std::sort( m_instance_lodbounds.begin(), m_instance_lodbounds.end() );
+	std::ranges::sort( m_instance_lodbounds );
 	m_instance_lodbounds.erase(std::ranges::unique(m_instance_lodbounds).begin(), m_instance_lodbounds.end());
 	auto const bandcount { m_instance_lodbounds.size() + 1 };
 	// a tree of TreeGenX crossfades its levels before their bounds (treegenx.lodfade): the walks of its bands fade them out, and in
@@ -1553,7 +1553,7 @@ void scene_walk::Render_Instanced( TModel3d *Model, std::vector<queued_instance>
 			modelview[ 1 ][ 3 ] = 1.f;
 			modelview[ 2 ][ 3 ] = offset.y + record.rotationscale[ 2 ].w;
 		}
-		auto const band { static_cast<std::uint32_t>( std::upper_bound( m_instance_lodbounds.begin(), m_instance_lodbounds.end(), distance ) - m_instance_lodbounds.begin() ) };
+		auto const band { static_cast<std::uint32_t>( std::ranges::upper_bound( m_instance_lodbounds, distance ) - m_instance_lodbounds.begin() ) };
 		// how far the tree is through the crossfade before the bound of its band, where a tree has no rails (lod_fade.glsl)
 		auto const fade { ( fadesin && ( band < m_instance_lodbounds.size() ) ) ? trees::lod_fade( distance, m_instance_lodbounds[ band ] ) : 0.f };
 		if( fade > 0.f ) {
@@ -1725,7 +1725,7 @@ void scene_walk::Render_Sleepers( TTrack *Track )
 	// set of submodels -- i.e. the same LOD. Sorting turns each such LOD band
 	// into a contiguous run, letting the draw loop emit one instanced batch per
 	// band instead of one track-wide batch at a single distance.
-	std::sort( survivors.begin(), survivors.end(),
+	std::ranges::sort( survivors,
 		[]( std::pair<float, glm::mat4> const &Left, std::pair<float, glm::mat4> const &Right ) {
 			return Left.first < Right.first; } );
 
@@ -1757,7 +1757,7 @@ void scene_walk::Render_Sleepers( TTrack *Track )
 			if( submodel->Next  != nullptr ) { pending.push_back( submodel->Next ); }
 		}
 	}
-	std::sort( lodbounds.begin(), lodbounds.end() );
+	std::ranges::sort( lodbounds );
 	lodbounds.erase(std::ranges::unique(lodbounds).begin(), lodbounds.end());
 
 	// optional replacable skin: build a transient material_data so we can drive ReplacableSet
@@ -1780,8 +1780,8 @@ void scene_walk::Render_Sleepers( TTrack *Track )
 	while( band_start < total ) {
 		// the band ends at the first sleeper distance that reaches the next LOD
 		// bound above the band's starting distance.
-		auto const upperbound = std::upper_bound(
-			lodbounds.begin(), lodbounds.end(), survivors[ band_start ].first );
+		auto const upperbound = std::ranges::upper_bound(
+			lodbounds, survivors[ band_start ].first );
 		float const band_limit = ( upperbound == lodbounds.end()
 			? std::numeric_limits<float>::max()
 			: *upperbound );

@@ -4631,8 +4631,8 @@ void opengl46_renderer::Render_Scene_Prepass()
 	}
 	m_sceneflushed = end;
 	if( m_sceneprepassitems.empty() ) { return; }
-	std::sort(
-		std::begin( m_sceneprepassitems ), std::end( m_sceneprepassitems ),
+	std::ranges::sort(
+		m_sceneprepassitems,
 		[]( scene_prepass_item const &Left, scene_prepass_item const &Right ) { return Left.tie() < Right.tie(); } );
 
 	auto const multidraw { ( m_drawblockstream != nullptr ) && ( m_scenecommandstream != nullptr ) };
@@ -6956,8 +6956,8 @@ void opengl46_renderer::Update_Lights(light_array &Lights, bool const Headlights
 	auto const camera = m_colorpass.pass_camera.position();
 	if (Headlights)
 	{
-		std::sort(
-			std::begin(Lights.data), std::end(Lights.data),
+		std::ranges::sort(
+			Lights.data,
 			[&camera](light_array::light_record const &Left, light_array::light_record const &Right) {
 				// move lights which are off at the end...
 				if (Left.intensity  == 0.f) { return false; }
