@@ -448,7 +448,7 @@ double constexpr kColdest{-25.0};
 // m, the least height of a conductor over the ground when the catalogue has none (N SEP-E-003: 4.5 m and 0.5 m spare)
 double constexpr kGroundClearance{5.0};
 // m, the shortest span between two poles: closer they stand at the same place
-double constexpr leastSpan{0.5};
+double constexpr kLeastSpan{0.5};
 
 // a conductor of the span: between its fixing on the pole before and the one on the next pole, of the tension section of
 // those spans (the new one last)
@@ -621,13 +621,13 @@ power_editor::span_verdict power_editor::check_span(span_target const &Target) c
 	auto const ground_before{before.Definition().position.y};
 	verdict.length = glm::length(plan(Target.foot - before.Definition().position));
 	// two poles at the same place have no span between them to hang
-	if (verdict.length < leastSpan)
+	if (verdict.length < kLeastSpan)
 	{
 		verdict.problem = STR("This pole stands where the one before does: there is no span between them to hang");
 		return verdict;
 	}
 	auto const *chosen{chosen_conductor()};
-	if (Target.fixings.empty() || chosen == nullptr || verdict.length <= 0.0)
+	if (Target.fixings.empty() || chosen == nullptr)
 		return verdict;
 	// the conductors as run_to() hangs them: from each fixing of the first pole, or on from the end of each line of the run
 	std::vector<span_wire> wires;
@@ -1626,9 +1626,11 @@ void power_editor::render_pole_selection(powerpole_node &Pole)
 	ImGui::Text("%s %s", powerline::FamilyName(entry.spec.family).c_str(), entry.spec.code.c_str());
 	ImGui::Text(STR_C("Position: %.2f %.2f %.2f"), entry.position.x, entry.position.y, entry.position.z);
 	std::string reason;
-	auto const can{editable(Pole, reason)};
+	// turning or leaning moves the end fixings of the lines hung on the pole: as for deleting, a locked line locks the pole
+	auto const *locked{lockedOf(Pole, reason)};
+	auto const can{locked == nullptr};
 	if (false == can)
-		ImGui::TextDisabled(STR_C("Read only: %s"), reason.c_str());
+		ImGui::TextDisabled(STR_C("Read only: %s"), locked == &Pole ? reason.c_str() : format(STR_C("\"%s\" can't be edited: %s"), locked->name().c_str(), reason.c_str()).c_str());
 	ImGui::BeginDisabled(false == can);
 	auto yaw{static_cast<float>(entry.yaw)};
 	auto const turned{ImGui::DragFloat(STR_C("Turn (deg)##selectedyaw"), &yaw, 1.0f, -360.0f, 360.0f, "%.0f")};

@@ -725,7 +725,6 @@ void nearestInCell(modifier const &Modifier, std::vector<std::pair<std::uint64_t
 	}
 }
 
-// the height of the ground at the point once the formation under the axis and its slopes are cut into it
 // how far a slope has run at Out metres out of the edge of the formation, eased in over Rounding so the slope starts at the very
 // edge (a soft maximum of 0 and the distance)
 double slopeRun(double const Out, double const Rounding)
@@ -737,6 +736,7 @@ double slopeRun(double const Out, double const Rounding)
 	return Out < Rounding ? Out * Out / (2.0 * Rounding) : Out - 0.5 * Rounding;
 }
 
+// the height of the ground at the point once the formation under the axis and its slopes are cut into it
 double slopedHeight(modifier const &Modifier, double const X, double const Z, double const Ground, nearest_stretch const &Nearest)
 {
 	auto const formation{Nearest.formation};
@@ -772,28 +772,58 @@ double slopedHeight(modifier const &Modifier, double const X, double const Z, do
 	}
 	return target;
 }
-} // namespace
 
-double SlopeKeptTo(modifier const &Modifier, double const Formation, bool const Fill, double const Tolerance, int const Steps, double const Step,
-                   std::function<std::optional<double>(double)> const &Ground)
+// what the ground of a slope may be at a probe Run metres out of the edge: the drops from the shallowest to the steepest, and the
+// bumps of the face on top, as slopedHeight() shapes them. At a known place the noise of the natural shape is the very one the shape
+// has there; with no place, the worst of it
+struct SlopeBand
+{
+	double shallow{0.0}; // the least drop of the ground, with the gentlest slope
+	double steep{0.0}; // the most drop of it
+	double bumps{0.0}; // how far the roughness lifts or lowers it
+	double smooth{0.0}; // how far the natural shape has come in, 0..1
+};
+
+SlopeBand slopeBandAt(modifier const &Modifier, double const Run, std::optional<glm::dvec2> const &At)
 {
 	auto const slope{std::max(0.1, Modifier.slope)};
-	auto const rounding{std::max(0.0, Modifier.rounding)};
 	auto const &natural{Modifier.natural};
-	// the natural shape moves the foot in and out by the wander, makes the slope gentler by up to the factor and bumps its face
-	auto const wander{natural.any() ? std::max(0.0, natural.wander) : 0.0};
-	auto const gentlest{slope * (1.0 + (natural.any() ? std::max(0.0, natural.gentler) : 0.0))};
-	auto const tolerance{Tolerance + (natural.any() ? std::max(0.0, natural.roughness) : 0.0)};
+	auto const fade{natural.any() ? std::clamp(Run / 3.0, 0.0, 1.0) : 0.0};
+	if (fade <= 0.0)
+		return {Run / slope, Run / slope, 0.0, 0.0};
+	auto const smooth{fade * fade * (3.0 - 2.0 * fade)};
+	auto const gentler{std::max(0.0, natural.gentler)};
+	auto const roughness{std::max(0.0, natural.roughness)};
+	if (At.has_value())
+	{
+		auto const run{std::max(0.0, Run - natural.wander * natural_noise(At->x, At->y, natural.scale, 1) * smooth)};
+		auto const gentlest{slope * (1.0 + gentler * (0.5 + 0.5 * natural_noise(At->x, At->y, natural.scale * 0.7, 2)) * smooth)};
+		return {run / gentlest, run / gentlest, roughness * std::abs(natural_noise(At->x, At->y, 3.0, 3)) * fade, smooth};
+	}
+	auto const wander{std::max(0.0, natural.wander) * smooth};
+	return {std::max(0.0, Run - wander) / (slope * (1.0 + gentler * smooth)), (Run + wander) / slope, roughness * fade, smooth};
+}
+} // namespace
+
+double SlopeKeptAlong(modifier const &Modifier, double const Formation, bool const Fill, double const Tolerance, int const Steps, double const Step,
+                      std::function<std::optional<SlopeProbe>(double)> const &Probe)
+{
+	auto const rounding{std::max(0.0, Modifier.rounding)};
+	auto const soften{std::max(0.0, Modifier.natural.soften)};
 	double kept{0.0};
 	for (int step = 1; step <= Steps; ++step)
 	{
 		auto const offset{Step * step};
-		auto const ground{Ground(offset)};
-		if (false == ground.has_value())
+		auto const probe{Probe(offset)};
+		if (false == probe.has_value())
 			break;
-		auto const run{slopeRun(offset, rounding)};
-		auto const drop{Fill ? Formation - *ground : *ground - Formation};
-		if (drop < std::max(0.0, run - wander) / gentlest - tolerance || drop > (run + wander) / slope + tolerance)
+		auto const band{slopeBandAt(Modifier, slopeRun(offset, rounding), probe->at)};
+		auto const drop{Fill ? Formation - probe->ground : probe->ground - Formation};
+		// the soft foot widens the bend of the slope into the ground (slopedHeight()) by this many metres of height, and the ground
+		// rises above the slope by up to a quarter of the whole bend, at the foot
+		auto const bend{0.25 * soften * std::min(std::abs(drop), 6.0) * band.smooth};
+		auto const tolerance{Tolerance + band.bumps};
+		if (drop < band.shallow - (tolerance + bend) || drop > band.steep + tolerance)
 			break;
 		kept = offset;
 	}

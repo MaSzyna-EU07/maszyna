@@ -285,12 +285,6 @@ bool global_settings::ConfigParseAudio(cParser& Parser, const std::string& token
         return true;
     }
 
-    if (token == "models.asyncload")
-    {
-        ParseOne(Parser, modelsAsyncLoad);
-        return true;
-    }
-
     if (token == "fmradio.enabled")
     {
         ParseOne(Parser, fmradio_enabled);
@@ -1172,6 +1166,12 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, const std::string& 
     if (token == "convertmodels")
     {
         ParseOne(Parser, iConvertModels, 1, false);
+        return true;
+    }
+
+    if (token == "models.asyncload")
+    {
+        ParseOne(Parser, modelsAsyncLoad);
         return true;
     }
 
@@ -3236,7 +3236,6 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "sound.railsinging.decay", RailSingingDecay );
     export_as_text( Output, "sound.railsinging.nearboost", RailSingingNearBoost );
     export_as_text( Output, "sound.asyncload", AudioAsyncLoad );
-    export_as_text( Output, "models.asyncload", modelsAsyncLoad );
     export_as_text( Output, "fmradio.enabled", fmradio_enabled );
     export_as_text( Output, "fmradio.cleansound", fmradio_cleansound );
     export_as_text( Output, "fmradio.stations", fmradio_stations );
@@ -3414,6 +3413,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "gfx.reflex", std::string{ gfx_reflex == 2 ? "boost" : gfx_reflex == 1 ? "on" : "off" } );
     export_as_text( Output, "latitude", fLatitudeDeg );
     export_as_text( Output, "convertmodels", iConvertModels );
+    export_as_text( Output, "models.asyncload", modelsAsyncLoad );
     export_as_text( Output, "convertindexrange", iConvertIndexRange );
     export_as_text( Output, "file.binary.terrain", file_binary_terrain );
     export_as_text( Output, "world.binary", world_binary );

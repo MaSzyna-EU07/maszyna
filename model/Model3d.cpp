@@ -3155,22 +3155,24 @@ std::unique_ptr<ParsedTextModel> TModel3d::ParseAhead(std::string const &File, b
 	auto parsed{std::make_unique<ParsedTextModel>()};
 	parsed->model = std::make_unique<TModel3d>();
 	parsed->model->iFlags |= 0x0200;
-	RecordLogs(&parsed->logs);
-	parsed_ahead() = parsed.get();
-	cParser::ReadAhead(true);
 	auto failed{false};
-	try
 	{
-		cParser parser(File, cParser::buffer_FILE);
-		parsed->model->ParseText(parser, Dynamic);
+		// ends before a failed model is dropped with its lines
+		LogRecording const recording{&parsed->logs};
+		parsed_ahead() = parsed.get();
+		cParser::ReadAhead(true);
+		try
+		{
+			cParser parser(File, cParser::buffer_FILE);
+			parsed->model->ParseText(parser, Dynamic);
+		}
+		catch (std::exception const &)
+		{
+			failed = true;
+		}
+		cParser::ReadAhead(false);
+		parsed_ahead() = nullptr;
 	}
-	catch (std::exception const &)
-	{
-		failed = true;
-	}
-	cParser::ReadAhead(false);
-	parsed_ahead() = nullptr;
-	RecordLogs(nullptr);
 	if (failed)
 		parsed.reset();
 	return parsed;
@@ -3196,15 +3198,15 @@ void TModel3d::Adopt(ParsedTextModel &Parsed)
 	state_changed();
 }
 
-std::string TModel3d::TextFileParsed(std::string const &Name)
+std::string TModel3d::TextFileParsed(std::string const &Name, bool const TextFirst, bool const Ng3d)
 {
 	auto const textfile{FileCased(Name + ".t3d")};
-	if (textfile.empty() || Global.priorityLoadText3D)
+	if (textfile.empty() || TextFirst)
 		return textfile;
 	auto const binaryfile{FileCased(Name + ".e3d")};
 	if (false == binaryfile.empty())
 		return {};
-	if (auto const eu07mfile{Global.modelformat_eu07m ? FileCased(Name + ".ng3d") : std::string{}}; (false == eu07mfile.empty()) && eu07m_up_to_date(eu07mfile, {binaryfile, textfile}))
+	if (auto const eu07mfile{Ng3d ? FileCased(Name + ".ng3d") : std::string{}}; (false == eu07mfile.empty()) && eu07m_up_to_date(eu07mfile, {binaryfile, textfile}))
 		return {};
 	return textfile;
 }

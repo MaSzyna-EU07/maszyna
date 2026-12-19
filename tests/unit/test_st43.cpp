@@ -5,6 +5,7 @@
 #include <cmath>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -331,9 +332,10 @@ TEST_CASE("st43: the overcurrent relay of a group takes the engine to idling unt
 	CHECK(std::abs(circuit_of(loco).Current()) < 50.0);
 	CHECK_FALSE(circuit_of(loco).IsExcited());
 	// back at 0 the relays drop out, and the positions give their force again
-	while (loco->MainCtrlPowerPos() > 0) {
+	for (int i = 0; i < 60 && loco->MainCtrlPowerPos() > 0; ++i) {
 		loco->DecMainCtrl(1);
 	}
+	REQUIRE(loco->MainCtrlPowerPos() == 0);
 	test::HoldSpeed(driven, 3.0, 2.0);
 	CHECK_FALSE(circuit_of(loco).IsIdleForced());
 	CHECK_FALSE(loco->FuseFlag);
@@ -674,9 +676,10 @@ namespace {
 // the controller back at 0 for a few seconds: the overcurrent relays drop out, and take the fuse back if it is theirs
 void controllerToZero(vehicle &Loco) {
 	auto const driven{test::driving(Loco)};
-	while (Loco->MainCtrlPowerPos() > 0) {
+	for (int i = 0; i < 60 && Loco->MainCtrlPowerPos() > 0; ++i) {
 		Loco->DecMainCtrl(1);
 	}
+	REQUIRE(Loco->MainCtrlPowerPos() == 0);
 	test::HoldSpeed(driven, 3.0, 2.0);
 }
 
@@ -693,7 +696,8 @@ TEST_CASE("st43: a snapshot of an earlier build, without the outcome of the last
 		first->IncMainCtrl(1);
 		test::HoldSpeed(driven, 3.0, 0.5);
 	}
-	REQUIRE(circuit_of(first).IsIdleForced());
+	REQUIRE(first->DieselCircuit() != nullptr);
+	REQUIRE(first->DieselCircuit()->IsOvercurrentTripped());
 	REQUIRE(first->FuseFlag);
 	auto const saved{test::SnapshotOf(first.physics())};
 	auto const numbers{snapshot::text_numbers(saved.text("dieselcircuit"))};
@@ -711,6 +715,21 @@ TEST_CASE("st43: a snapshot of an earlier build, without the outcome of the last
 		CHECK_FALSE(circuit_of(second).IsIdleForced());
 		CHECK_FALSE(second->FuseFlag);
 	}
+}
+
+TEST_CASE("st43: a snapshot with a count of the circuit's numbers it doesn't have is refused and told of") {
+	namespace snapshot = simulation::snapshot;
+	vehicle first{definition::source(st43_fiz), 0.0, "st43", 1};
+	auto entry{test::SnapshotOf(first.physics())};
+	auto const numbers{snapshot::text_numbers(entry.text("dieselcircuit"))};
+	REQUIRE(numbers.size() > physics::st43::MainCircuit::stateSize + physics::st43::MainCircuit::outcomeSize + 2);
+	// a share of the wheelsets short
+	entry.set("dieselcircuit", snapshot::numbers_text(std::span{numbers}.first(numbers.size() - 2)));
+	vehicle second{definition::source(st43_fiz), 0.0, "st43", 1};
+	snapshot::take_refusals();
+	snapshot::apply_mover(second.physics(), entry);
+	auto const refusals{snapshot::take_refusals()};
+	CHECK(std::ranges::any_of(refusals, [](std::string_view const Line) { return Line.find("dieselcircuit") != std::string_view::npos; }));
 }
 
 TEST_CASE("st43: restored from a snapshot between 50 and 60 km/h on R, the second stage of the brake is still in") {

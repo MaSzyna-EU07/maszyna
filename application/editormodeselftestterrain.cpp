@@ -45,12 +45,26 @@ http://mozilla.org/MPL/2.0/.
 #include <cstdint>
 #include <cstring>
 #include <cstdlib>
+#include <format>
 #include <fstream>
 #include <iomanip>
 #include <map>
+#include <set>
 #include <sstream>
 #include "application/editormodeselftest.h"
 #include "application/editormodepower.h"
+
+namespace
+{
+// a piece known by its name and its outline: a piece cut again unchanged is the same one
+std::string pieceKey(heightmap::surface_patch const &Patch)
+{
+	std::string key{Patch.name};
+	for (auto const &point : Patch.outline)
+		key += std::format("|{:.3f},{:.3f}", point.x, point.y);
+	return key;
+}
+} // namespace
 
 editor_mode::selftest_result editor_mode::selftest_terrain(std::string const &command, std::istringstream &words)
 {
@@ -641,12 +655,21 @@ editor_mode::selftest_result editor_mode::selftest_terrain(std::string const &co
 	}
 	if (command == "trackbedcut")
 	{
+		std::multiset<std::string> before;
+		for (auto const &patch : m_streamer.patches())
+			before.insert(pieceKey(patch));
 		cut_track_bed();
-		// each slope piece with the extent of its outline, to see how far out its slope was found
+		// each piece the cut made or changed, with the extent of its outline, to see how far out its slope was found; the pieces
+		// of earlier cuts that it left as they were are not logged
 		for (auto const &patch : m_streamer.patches())
 		{
 			if (false == track_bed::CutAlongTracks(patch.name) || patch.outline.empty())
 				continue;
+			if (auto const old{before.find(pieceKey(patch))}; old != before.end())
+			{
+				before.erase(old);
+				continue;
+			}
 			auto low{patch.outline.front()};
 			auto high{low};
 			for (auto const &point : patch.outline)
