@@ -1003,7 +1003,7 @@ The points to settle, each a proposal with its check:
 The plan, one PR each, in this order. The terrain layers (T1–T5, section 8) are a track of their own.
 
 1. **(a), the logic cache without its text**, behind `world.binary.standalone` (#958).
-2. **The package stands for its map**, the first part of (b) (#PR2): with `world.source` and `world.binary.standalone`, a source
+2. **The package stands for its map**, the first part of (b) (#965): with `world.source` and `world.binary.standalone`, a source
    package of section 13 is read in place of the files of its map when none of them is there, whatever its stamps, as long as it
    was made with the settings of the load; the compiler doesn't write it anew from a load without them. Each run names the file of
    the map it was read from (`//$x <n> <file>`, and `layer <file>` lines in `package.eu07`, which a reader before them passes
