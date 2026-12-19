@@ -528,7 +528,7 @@ void timber_fastenings::single( hit const &rail ) {
 
     switch( rail.kind ) {
         case role::stock: {
-            m_result.push_back( { has( part_chair ) ? part_chair : part_plate, point( rail.at ), -rail.inward } );
+            m_result.emplace_back( has( part_chair ) ? part_chair : part_plate, point( rail.at ), -rail.inward );
             if( has( part_chair ) ) {
                 // the rail on a plate as wide as its foot, between the brace and the slide plate
                 auto const &plate { m_model.spans[ part_plate ] };
@@ -546,7 +546,7 @@ void timber_fastenings::single( hit const &rail ) {
             break;
         }
         case role::checked: {
-            m_result.push_back( { has( part_check ) ? part_check : part_plate, point( rail.at ), rail.inward, 1.f, has( part_check ) ? static_cast<float>( 0.5 * check_seats ) : 0.f } );
+            m_result.emplace_back( has( part_check ) ? part_check : part_plate, point( rail.at ), rail.inward, 1.f, has( part_check ) ? static_cast<float>( 0.5 * check_seats ) : 0.f );
             break;
         }
         default: {
