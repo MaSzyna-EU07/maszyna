@@ -107,9 +107,9 @@ void scene_walk::Begin_Pass_Cull(gfx::instance_cull *Cull, bool const Mainview)
 	m_sleeperspass = (Mainview && (m_passcull != nullptr) && Global.gfx_gpucull_sleepers);
 	if (m_sleeperspass && (false == m_passcull->drawing()))
 	{
-		for (auto &counts : m_sleeperbandcounts)
+		for (auto &[sleeperkey, sleepercounts] : m_sleeperbandcounts)
 		{
-			counts.second.clear();
+			sleepercounts.clear();
 		}
 	}
 	// the models drawn on their own go with the instances of every pass culled on the gpu
@@ -121,18 +121,18 @@ void scene_walk::Compare_Pass_Cull()
 	// the sleepers the cpu drew along the tracks, before the culling ran
 	if (m_sleeperspass)
 	{
-		for (auto const &counts : m_sleeperbandcounts)
+		for (auto const &[sleeperkey, sleepercounts] : m_sleeperbandcounts)
 		{
-			if (false == counts.second.empty())
+			if (false == sleepercounts.empty())
 			{
-				m_passcull->cpu_result(counts.first, counts.second, true);
+				m_passcull->cpu_result(sleeperkey, sleepercounts, true);
 			}
 		}
 	}
 	// and the models drawn on their own
-	for (auto const &model : m_modelcpudistances)
+	for (auto const &[modelkey, modeldistance] : m_modelcpudistances)
 	{
-		m_passcull->cpu_instance(model.first, model.second);
+		m_passcull->cpu_instance(modelkey, modeldistance);
 	}
 }
 
@@ -218,12 +218,12 @@ void scene_walk::walk_sleepers_drawn(TTrack const &Track, std::vector<float> con
 		{
 			counts.resize(bands, 0);
 		}
-		for (auto const &survivor : Drawn)
+		for (auto const &[survivordistance, survivormodelview] : Drawn)
 		{
 			std::size_t band{0};
 			for (auto const bound : Lodbounds)
 			{
-				if (counted(bound) && (bound <= survivor.first))
+				if (counted(bound) && (bound <= survivordistance))
 				{
 					++band;
 				}

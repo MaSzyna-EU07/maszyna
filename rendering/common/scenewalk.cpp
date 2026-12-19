@@ -291,8 +291,8 @@ bool scene_walk::Render_interior( bool const Alpha ) {
             []( std::pair<float, TDynamicObject *> const &Left, std::pair<float, TDynamicObject *> const &Right ) {
                return ( Left.first ) > ( Right.first ); } );
     }
-    for( auto &walked : dynamics ) {
-        Render_lowpoly( walked.second, walked.first, true, Alpha );
+    for( auto &[walkeddistance, walkedvehicle] : dynamics ) {
+        Render_lowpoly( walkedvehicle, walkeddistance, true, Alpha );
     }
 
     return true;
@@ -404,8 +404,8 @@ void scene_walk::Render(scene::basic_region *Region)
 	m_cellqueue.clear();
 	// discard last pass's accumulated instance buckets before this pass starts.
 	// the vectors themselves are kept, so their allocations get reused by the following passes
-	for( auto &bucket : m_frame_instance_buckets ) {
-		bucket.second.clear();
+	for( auto &[bucketkey, bucketinstances] : m_frame_instance_buckets ) {
+		bucketinstances.clear();
 	}
 	// the backend gets ready for the pass (the gpu culling of the opengl renderer)
 	walk_region_begin();
@@ -874,14 +874,14 @@ void scene_walk::Render(cell_sequence::iterator First, cell_sequence::iterator L
 	// (For pickscenery/pickcontrols modes the map stays empty, so this is a no-op.)
 	// what the backend draws of the instances itself (the gpu culling of the opengl renderer), and the comparison with it
 	auto const compare { walk_instances_begin() };
-	for( auto &bucket : m_frame_instance_buckets ) {
-		if( bucket.second.empty() ) { continue; }
+	for( auto &[bucketkey, bucketinstances] : m_frame_instance_buckets ) {
+		if( bucketinstances.empty() ) { continue; }
 		gfx::walk_sync::yield();
-		Render_Instanced( bucket.first.pModel, bucket.second, ( compare ? &m_instance_bandcounts : nullptr ) );
+		Render_Instanced( bucketkey.pModel, bucketinstances, ( compare ? &m_instance_bandcounts : nullptr ) );
 		if( compare ) {
-			walk_instances_compare( bucket.first, m_instance_bandcounts );
+			walk_instances_compare( bucketkey, m_instance_bandcounts );
 		}
-		bucket.second.clear();
+		bucketinstances.clear();
 	}
 	walk_instances_end();
 	m_modelcpudistances.clear();
@@ -1735,8 +1735,8 @@ void scene_walk::Render_Sleepers( TTrack *Track )
 	// Per-sleeper distances stay available as survivors[i].first, in lockstep.
 	std::vector<glm::mat4> instance_modelviews;
 	instance_modelviews.reserve( survivors.size() );
-	for( auto const &survivor : survivors ) {
-		instance_modelviews.emplace_back( survivor.second );
+	for( auto const &[survivorkey, survivormodelview] : survivors ) {
+		instance_modelviews.emplace_back( survivormodelview );
 	}
 
 	// collect the model's distinct LOD distance bounds. The sorted, de-duplicated
@@ -3001,9 +3001,9 @@ void scene_walk::Render(scene::basic_cell::path_sequence::const_iterator First, 
 				parts.emplace_back(tread.material, &tread.geometry);
 				parts.emplace_back(tread.matte, &tread.cuts);
 			}
-			for (auto const &cuts : parts)
+			for (auto const &[cutsmaterial, cutsgeometry] : parts)
 			{
-				if ((cuts.first == null_handle) || cuts.second->empty())
+				if ((cutsmaterial == null_handle) || cutsgeometry->empty())
 				{
 					continue;
 				}
@@ -3011,13 +3011,13 @@ void scene_walk::Render(scene::basic_cell::path_sequence::const_iterator First, 
 				{
 					flush_batch();
 					walk_environment(track_environment(track));
-					walk_material(cuts.first);
-					walk_draw(std::begin(*cuts.second), std::end(*cuts.second));
+					walk_material(cutsmaterial);
+					walk_draw(std::begin(*cutsgeometry), std::end(*cutsgeometry));
 					walk_environment();
 					continue;
 				}
-				begin_batch(cuts.first);
-				m_pathbatch.insert(std::end(m_pathbatch), std::begin(*cuts.second), std::end(*cuts.second));
+				begin_batch(cutsmaterial);
+				m_pathbatch.insert(std::end(m_pathbatch), std::begin(*cutsgeometry), std::end(*cutsgeometry));
 			}
 		}
 		flush_batch();
