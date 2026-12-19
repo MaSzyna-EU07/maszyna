@@ -452,3 +452,24 @@ TEST_CASE("br285: the protections of the engine act for the BR 285 alone among t
 		CHECK(run.force() > 100.0);
 	}
 }
+
+TEST_CASE("br285: the engine at full power stays at its revolutions for 20 minutes") {
+	// the circuit moves its target a little with each step (the fan of the cooling, the power of the force); the ramp of
+	// the revolutions set, 4.5 rpm a step of 0.01 s, used to go a whole step under the target coming down to it, and the
+	// next step took that back: the engine swung between 1773.4 and 1768.9 rpm for minutes
+	air_temperature const air{20.f};
+	rolling run;
+	full_effort(run.driven);
+	test::HoldSpeed(run.driven, 80.0, 120.0);
+	auto lowest{run.rpm()};
+	auto highest{run.rpm()};
+	auto furthestSet{0.0};
+	test::HoldSpeed(run.driven, 80.0, 1080.0, [&run, &lowest, &highest, &furthestSet](double) {
+		lowest = std::min(lowest, run.rpm());
+		highest = std::max(highest, run.rpm());
+		furthestSet = std::max(furthestSet, std::abs(60.0 * run.loco->Governor().SetRevolutions() - run.circuit().TargetRevolutions()));
+	});
+	MESSAGE(std::format("full power at 80 km/h from 2 to 20 min: {:.3f} to {:.3f} rpm, the revolutions set at most {:.4f} rpm off the target", lowest, highest, furthestSet));
+	CHECK(highest - lowest <= 1.0);
+	CHECK(furthestSet < 0.01);
+}

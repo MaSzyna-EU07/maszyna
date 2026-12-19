@@ -409,7 +409,13 @@ void physics::Vehicle::DieselElectricGovernedRevolutions(double const Target, do
 	// the revolutions set ramp from where they were: with a starter from 0 as it begins to turn the engine, else from the
 	// engine's own
 	auto const rampFrom{dieselGovernor.IsEngaged() || cranking ? dieselGovernor.SetRevolutions() : enrot};
-	auto const setRevolutions{RampEngineRevolutions(rampFrom, Target, dt)};
+	auto setRevolutions{RampEngineRevolutions(rampFrom, Target, dt)};
+	if (dieselCircuitTakesEffort() && rampFrom > Target && Target > 0.0)
+	{
+		// a circuit which takes the effort moves its target a little with each step: coming down, the ramp stops at it as
+		// it does going up, rather than a whole step of it under, which the next step would take back
+		setRevolutions = std::max(setRevolutions, Target);
+	}
 	if (Target <= 0.0)
 	{
 		crankingTime = 0.0;
