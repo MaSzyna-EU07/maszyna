@@ -471,7 +471,8 @@ public:
         bool shapes { false }; // the geometry of the shapes is made
         bool all { false }; // MakeGeometry() is through with the cell, whatever it held
         std::size_t paths { 0 }; // the paths whose geometry is made, the first of m_paths, while the cell is made in part
-    } made;
+    };
+    MadeState made;
 	unsigned int m_framestamp { 0 }; // id of last rendered gfx frame
     TTrack *tTrackAnim = nullptr; // obiekty do przeliczenia animacji
 	command_relay m_relay;
