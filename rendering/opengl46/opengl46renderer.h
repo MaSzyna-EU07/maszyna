@@ -168,9 +168,9 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
         Unload_Texture( texture_handle const Texture ) override;
     // utility methods
     void
-        Pick_Control_Callback( std::function<void( TSubModel const *, const glm::vec2 )> Callback ) override;
+        Pick_Control_Callback( std::function<void( TSubModel const *, const glm::vec2 )> const & Callback ) override;
     void
-        Pick_Node_Callback( std::function<void( scene::basic_node * )> Callback ) override;
+        Pick_Node_Callback( std::function<void( scene::basic_node * )> const & Callback ) override;
     TSubModel const *
         Pick_Control() const override { return m_pickcontrolitem; }
     scene::basic_node const *

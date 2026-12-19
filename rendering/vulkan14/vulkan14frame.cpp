@@ -5232,7 +5232,7 @@ void vulkan14_renderer::Update_Pick_Node()
 	}
 }
 
-void vulkan14_renderer::Pick_Control_Callback(std::function<void(TSubModel const *, glm::vec2 const)> Callback)
+void vulkan14_renderer::Pick_Control_Callback(std::function<void(TSubModel const *, glm::vec2 const)> const &Callback)
 {
 	if (!Global.render_cab)
 	{
@@ -5242,7 +5242,7 @@ void vulkan14_renderer::Pick_Control_Callback(std::function<void(TSubModel const
 	m_control_pick_requests.push_back(Callback);
 }
 
-void vulkan14_renderer::Pick_Node_Callback(std::function<void(scene::basic_node *)> Callback)
+void vulkan14_renderer::Pick_Node_Callback(std::function<void(scene::basic_node *)> const &Callback)
 {
 	m_node_pick_requests.push_back(Callback);
 }

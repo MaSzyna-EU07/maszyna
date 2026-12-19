@@ -6189,7 +6189,7 @@ void opengl46_renderer::Update_Pick_Node()
 	}
 }
 
-void opengl46_renderer::Pick_Control_Callback(std::function<void(TSubModel const *, const glm::vec2 pos)> callback)
+void opengl46_renderer::Pick_Control_Callback(std::function<void(TSubModel const *, const glm::vec2 pos)> const &callback)
 {
   if (!Global.render_cab) {
     callback(nullptr, glm::vec2());
@@ -6198,7 +6198,7 @@ void opengl46_renderer::Pick_Control_Callback(std::function<void(TSubModel const
 	m_control_pick_requests.push_back(callback);
 }
 
-void opengl46_renderer::Pick_Node_Callback(std::function<void(scene::basic_node *)> callback)
+void opengl46_renderer::Pick_Node_Callback(std::function<void(scene::basic_node *)> const &callback)
 {
 	m_node_pick_requests.push_back(callback);
 }

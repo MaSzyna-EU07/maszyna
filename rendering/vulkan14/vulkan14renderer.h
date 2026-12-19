@@ -149,8 +149,8 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	ITexture const &Texture(texture_handle const Texture) const override;
 	void Unload_Texture(texture_handle const Texture) override;
 	// picking
-	void Pick_Control_Callback(std::function<void(TSubModel const *, glm::vec2 const)> Callback) override;
-	void Pick_Node_Callback(std::function<void(scene::basic_node *)> Callback) override;
+	void Pick_Control_Callback(std::function<void(TSubModel const *, glm::vec2 const)> const &Callback) override;
+	void Pick_Node_Callback(std::function<void(scene::basic_node *)> const &Callback) override;
 	TSubModel const *Pick_Control() const override;
 	scene::basic_node const *Pick_Node() const override;
 	void Forget_Node(scene::basic_node const *Node) override;
