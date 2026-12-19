@@ -344,7 +344,7 @@ struct output_layer_search
 	scene::layer_handle by_name()
 	{
 		for (int attempt = 1; attempt <= 9; ++attempt)
-			if (auto const layer{included([&](std::string_view const Name, std::string const &) { return Name == name_of(attempt); })}; layer != null_handle)
+			if (auto const layer{included([this, attempt](std::string_view const Name, std::string const &) { return Name == name_of(attempt); })}; layer != null_handle)
 				return layer;
 		return null_handle;
 	}

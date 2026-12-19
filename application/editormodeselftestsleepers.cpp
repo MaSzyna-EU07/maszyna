@@ -294,7 +294,7 @@ void selftestFastenCheck(std::istringstream &words)
 }
 
 // selftest checkseats
-void selftestCheckSeats(std::istringstream &words)
+void selftestCheckSeats(std::istringstream &)
 {
 	// the check rails with timbers under them and no fastening seating them, along how much of them
 	auto const gaps{track_sleepers::check_rail_seats()};
@@ -311,7 +311,7 @@ void selftestCheckSeats(std::istringstream &words)
 }
 
 // selftest sleepercheck
-void selftestSleeperCheck(std::istringstream &words)
+void selftestSleeperCheck(std::istringstream &)
 {
 	auto const start{std::chrono::steady_clock::now()};
 	auto const result{track_sleepers::check()};

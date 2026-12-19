@@ -316,7 +316,7 @@ crossover_insert crossover_insert_from(TTrack *const First)
 		editor_track::point_ref at;
 		for (auto const &[other, ref] : editor_track::connected_points(*from, point))
 		{
-			if (other == nullptr || other == from || other->m_editorremoved || std::find(result.tracks.begin(), result.tracks.end(), other) != result.tracks.end())
+			if (other == nullptr || other == from || other->m_editorremoved || std::ranges::find(result.tracks, other) != result.tracks.end())
 				continue;
 			if (usable_switch(other) && other != First && ref.path == 1 && ref.kind == editor_track::point_kind::end)
 			{

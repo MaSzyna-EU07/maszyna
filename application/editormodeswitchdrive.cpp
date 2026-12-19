@@ -153,7 +153,7 @@ void collectDrive(Families &Drives, Entry const &entry)
 	}
 	family->files[hand * 2 + drive] = entry.file;
 	family->heights[hand * 2 + drive] = info.switch_height;
-	family->preferred |= info.switch_default;
+	family->preferred = family->preferred || info.switch_default;
 }
 
 bool noseIncluded(bool included, std::string const &file)
@@ -221,7 +221,7 @@ bool editor_mode::scan_switch_drives(bool const Wait)
 	}
 	std::ranges::sort(tool.drives, [](switch_tool::drive_family const &A, switch_tool::drive_family const &B) { return A.name < B.name; });
 	auto const preferred{std::ranges::find_if(tool.drives, [](switch_tool::drive_family const &Family) { return Family.preferred; })};
-	auto const kept{std::find_if(tool.drives.begin(), tool.drives.end(), [&](switch_tool::drive_family const &Family) { return chosen.has_value() && Family.name == *chosen; })};
+	auto const kept{std::ranges::find_if(tool.drives, [&](switch_tool::drive_family const &Family) { return chosen.has_value() && Family.name == *chosen; })};
 	if (tool.drives.empty() || none)
 		tool.drive = -1;
 	else if (kept != tool.drives.end())

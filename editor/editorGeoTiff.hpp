@@ -161,9 +161,7 @@ inline void read_strips(tiff_bytes const &Bytes, tag_table const &Tags, int cons
 			for (int column = 0; column < Width; ++column)
 			{
 				auto const bits{Bytes.u32(offset + ((row - first) * Width + column) * 4)};
-				float value;
-				std::memcpy(&value, &bits, sizeof(value));
-				Heights[static_cast<std::size_t>(row) * Width + column] = value;
+				Heights[static_cast<std::size_t>(row) * Width + column] = std::bit_cast<float>(bits);
 			}
 	}
 }
