@@ -10,8 +10,10 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "editor/editorTreeGenX.hpp"
 #include "editor/editorHttp.hpp"
+#include "editor/editorFormat.hpp"
 #include "editor/editorOrthophoto.hpp"
 #include "utilities/Logs.h"
+#include "utilities/translation.h"
 
 #include <algorithm>
 #include <cmath>
@@ -289,7 +291,7 @@ void survey::start(std::string Path, std::vector<glm::dvec2> Points, forest_map 
 	{
 		std::scoped_lock lock{m_mutex};
 		m_map = std::move(Known);
-		m_status.clear();
+		m_note = {};
 	}
 	m_thread = std::jthread(
 	    [this, Path = std::move(Path), Points = std::move(Points)]() mutable
@@ -309,8 +311,33 @@ void survey::stop()
 
 std::string survey::status() const
 {
-	std::scoped_lock lock{m_mutex};
-	return m_status;
+	Note note;
+	{
+		std::scoped_lock lock{m_mutex};
+		note = m_note;
+	}
+	using enum Note::Stage;
+	switch (note.stage)
+	{
+	case offline:
+		return STR_C("This build can't fetch anything over the network");
+	case allKnown:
+		return STR_C("Every cell of the area is known already");
+	case reading:
+		return STR_C("Reading what the services have");
+	case noLayers:
+		return format(STR_C("No layer of forests found in the services (%s; %s)"), note.bdotError.empty() ? STR_C("BDOT10k answered") : note.bdotError.c_str(),
+		              note.bdlError.empty() ? STR_C("the Forest Data Bank answered") : note.bdlError.c_str());
+	case asking:
+	{
+		auto text{format(STR_C("Asked %zu of %zu cells"), note.asked, note.total)};
+		if (note.failed > 0)
+			text += format(STR_C(", %zu questions failed"), note.failed);
+		return text;
+	}
+	default:
+		return {};
+	}
 }
 
 forest_map survey::result() const
@@ -319,10 +346,10 @@ forest_map survey::result() const
 	return m_map;
 }
 
-void survey::set_status(std::string Text)
+void survey::set_status(Note Now)
 {
 	std::scoped_lock lock{m_mutex};
-	m_status = std::move(Text);
+	m_note = std::move(Now);
 }
 
 // the cells still to be asked, each once
@@ -346,17 +373,17 @@ void survey::run(std::string Path, std::vector<glm::dvec2> Points)
 {
 	if (false == editor_http::available())
 	{
-		set_status("This build can't fetch anything over the network");
+		set_status({.stage = Note::Stage::offline});
 		return;
 	}
 	auto const wanted{cells_wanted(Points)};
 	if (wanted.empty())
 	{
-		set_status("Every cell of the area is known already");
+		set_status({.stage = Note::Stage::allKnown});
 		m_finished = true;
 		return;
 	}
-	set_status("Reading what the services have");
+	set_status({.stage = Note::Stage::reading});
 	editor_http::stop_check const stopping{[this]() { return m_stop.load(); }};
 	auto const bdot{editor_orthophoto::describe(bdot_service, stopping)};
 	auto const bdl{editor_orthophoto::describe(bdl_service, stopping)};
@@ -364,8 +391,7 @@ void survey::run(std::string Path, std::vector<glm::dvec2> Points)
 	WriteLog(std::format("TreeGenX: BDOT10k layers asked: {}; Forest Data Bank layers asked: {}", layers.bdot.empty() ? "none" : layers.bdot, layers.bdl.empty() ? "none" : layers.bdl));
 	if (layers.bdot.empty() && layers.bdl.empty())
 	{
-		set_status(
-		    std::format("No layer of forests found in the services ({}; {})", bdot.error.empty() ? "BDOT10k answered" : bdot.error, bdl.error.empty() ? "the Forest Data Bank answered" : bdl.error));
+		set_status({.stage = Note::Stage::noLayers, .bdotError = bdot.error, .bdlError = bdl.error});
 		return;
 	}
 	editor_http::client client;
@@ -389,7 +415,7 @@ void survey::run(std::string Path, std::vector<glm::dvec2> Points)
 				m_map.save(Path);
 		}
 		m_progress = static_cast<double>(asked) / static_cast<double>(wanted.size());
-		set_status(std::format("Asked {} of {} cells{}", asked, wanted.size(), failed > 0 ? std::format(", {} questions failed", failed) : std::string{}));
+		set_status({.stage = Note::Stage::asking, .asked = asked, .total = wanted.size(), .failed = failed});
 	}
 	{
 		std::scoped_lock lock{m_mutex};
