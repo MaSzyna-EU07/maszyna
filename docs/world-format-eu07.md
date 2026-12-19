@@ -392,16 +392,16 @@ knows nothing of the renderer. The cache is generated, depends on the version of
 | Version | changes only add fields; an old reader skips them | a hash of the engine version and a hash of the sources; a mismatch means a rebuild |
 
 The GPU data (the 28 B vertex with QTangent, indices ordered by meshoptimizer, `DRAW` records; section 8) are the design of the cache.
-They don't go into the source, and stage E3 ("the source format as the source", section 10) concerns the source, not the cache.
+They don't go into the source. Stage E3 (section 10) ships a binary package to the players, made of the text by the release tool.
 
 ### Packages and names
 
-**Two layouts.** What this section describes is the layout the source reaches at E3, when it becomes the source of truth (section
-10): a package as a unit of authorship with an id, a package file with an anchor, a mask, a priority and layers, positions as µm
+**Two layouts.** What this section describes is a layout of records the source may reach later (by the decision of 19.12.2026 the
+text stays the source in the SVN, and E3 ships a binary package made of it, section 10): a package as a unit of authorship with an id, a package file with an anchor, a mask, a priority and layers, positions as µm
 integers written as text. Until then, in E1 and E2, the source is the one of section 13, "The source in the syntax of `.scn`": a
 package stands for a run of includes of a scenario, its `package.eu07` holds the version, the body, the hash of the sources and the
 regions, and its numbers are the doubles of the files they were copied from. That one is implemented now (#696); the layout below
-comes with E3, not before.
+can come as a later version of the binary package of E3, not before.
 
 - A package is a unit of authorship (a scenery or a part of one) with an id of its own. The world is a body and an ordered list of
   packages. On shared tiles a package of a higher priority replaces the terrain within its mask, and the objects add up.
@@ -785,14 +785,15 @@ uses, and have a hard memory limit. `AGENTS.md` warns that a loop in a self-test
 
 ## 10. The editor: two formats, in the end one
 
-The editor saves two formats: `.scn` for the 26.11 release and Rainsted, and `.eu07` for the new engine. In the end the source
-format of `.eu07` (section 7) becomes the source, and `.scn` comes from an export on demand. The way goes through three stages.
+The editor saves two formats: `.scn` for the 26.11 release and Rainsted, and `.eu07` for the new engine. The text (`.scn`, `.scm`,
+`.inc`) stays the source in the SVN, and the players get a binary package built from it (E3, decided 19.12.2026; before that E3 made
+the source format of `.eu07` the source, with `.scn` only from an export). The way goes through three stages.
 
 | Stage | Source of truth | The editor saves | The game reads | Condition to go further |
 | --- | --- | --- | --- | --- |
 | E1 Compiler | `.scn` | `.scn`, as today | the cache when its source and engine hashes match; otherwise `.scn` and a compile in the background | the official sceneries work from `.eu07` |
 | E2 Double save | `.scn` | `.scn` (patching) and the source format from the region in memory | the cache | the source from the editor the same as from the compiler |
-| E3 The source format as the source | the source format | the source format; `.scn` through "Export to .scn" | the cache | — |
+| E3 The binary package for players | `.scn` in the SVN | by default the binary package; `.scn` with a text save, for the SVN | the binary package, with no text there | — |
 
 **E1: the compiler.**
 
@@ -811,7 +812,7 @@ compiled files by hand. EU07M, which goes in instead of #521, doesn't state that
 says nothing about the SVN or the release, and #545 leaves packing the converted models in the SVN as a separate step, not part of the
 PR. One rule and one build command for both formats, of these two:
 
-- **(a), chosen: the SVN keeps the sources** (`.scn`, `.t3d` / `.e3d`, and from E3 the source format of `.eu07`), and the release tool builds
+- **(a), chosen: the SVN keeps the sources** (`.scn`, `.t3d` / `.e3d`; the text of the sceneries also at E3, decided 19.12.2026), and the release tool builds
   the caches of `.eu07`, `.eu07m` and the family stores into the packages (Steam, GOG). The SVN stays diffable, and no compiled file
   goes out of date against its source. Those who work from the SVN (scenery makers) compile locally: the game does it in the
   background (E1), and the release tool does it on demand.
@@ -819,7 +820,8 @@ PR. One rule and one build command for both formats, of these two:
   compiled file committed again, and a stale one is detected only by its source hash.
 
 With (a) the game compiles locally only sceneries without `.eu07`, sceneries the player changed (the source hash doesn't match) and
-files of an older major version of the format, so `.scn` still ships in the package next to `.eu07` until E3.
+files of an older major version of the format, so `.scn` still ships in the package next to `.eu07` until E3, whose binary package
+loads without it (section 10).
 
 **E2: double save.**
 
@@ -921,21 +923,106 @@ files of an older major version of the format, so `.scn` still ships in the pack
   What is left of the compile after a save is the load with the tape recorded: about 41 of the 49 s of an incremental compile of
   calkowo_v2.
 
-**E3: the source format as the source.**
+**E3: the binary package for players** (decided 19.12.2026; until then E3 was "the source format as the source", with the source
+format replacing `.scn` in the SVN).
 
-- The editor loads the source format directly, with its editor data: layers, includes, comments and the parameters of `.inc`.
-- "Export to .scn" generates the text anew, split into files by layers. It is an export, so it doesn't guarantee being byte for byte
-  identical with the old file.
-- `.inc` templates with parameters stay in the source as template instances (name and parameters), expanded when the tiles are built.
-  The editor keeps that link.
-- The terrain files stay sources: `_ter.scm`, `.txtf` and `.tch` are compiled into the terrain layers, and `.btf` and `.sbt`, caches
-  of them, aren't read (section 8, "The terrain import").
-- When `.scn` changes outside the editor (Rainsted, a hand edit), the hash doesn't match. The editor then asks whether to load `.scn`
-  or `.eu07`. Nothing is overwritten silently.
-- At E3 the source format is the source, so it goes into the SVN from then on, as text split into regions (section 7).
+The SVN keeps the text: `.scn`, `.scm`, `.inc`, the catenary files and the timetables, edited with the editor (nobody has to edit
+them by hand). The release tool builds a binary package of each scenario from them, and the players get that package: the game on
+their machines loads it with no `.scn`, `.scm` or `.inc` there. Players have the editor too, so the package also carries what the
+editor needs, and the editor saves in two ways.
+
+Decided on 19.12.2026:
+
+- **Versioned.** The binary package has a version of its own; a newer exe reads the packages of the older ones, and a player's
+  machine never rebuilds anything from text. So the package can't be keyed to the engine hash, as the caches of E1 and E2 are. Two
+  parts: the package, versioned and stable, made by the release tool; and the caches derived from it (the logic tape, the cache of
+  the shapes, the height layer, the chunks), keyed to the engine hash as today, which a newer exe may make again on the player's
+  machine from the package, never from text.
+- **The scenario in the new format.** What the starter reads of a scenario (below) is written in the new format too, and StarterNG
+  (a repository of its own) will read it from there.
+- **Two saves in the editor.** The default save writes the binary package; a text save writes `.scn`, `.scm` and `.inc` for the SVN.
+  The package carries everything the editor keeps: the comments, the editor's marks of each layer (`//$c`, `//$o`, `//$z`, `//$h`,
+  `//$r`, `//$k`, `//$u`, `//$b`, `//$p`, `//$t`, `//$w`, `//$s`, `//$e`, `//$g` and the others), the layers and the includes,
+  the parameters of the templates, and the catenary files. The text save gives the SVN the smallest diffs: it patches by byte spans
+  as today where the original text is at hand (in the package or on the disk), and writes the text anew only where it isn't.
+- **Unknown tokens aren't kept.** A definition with tokens the loader doesn't know loses them on a binary save, and the log says so
+  once per file. The text save keeps the definitions it didn't change byte for byte by patching, so the rule of `AGENTS.md` on
+  `export_as_text` for the save of `.scn` holds as it is.
+
+The points to settle, each a proposal with its check:
+
+- **(a) A load from the binary caches alone.** Today a cache whose source or engine hash doesn't match falls back to the text, and a
+  stamp of a file that isn't there doesn't match, so without the text there is no load. Proposed: with `world.binary.standalone` in
+  `eu07.ini` (off by default), a file of the sources of the logic cache that isn't there counts as stamped, as the cache is its only
+  source; a file that is there still has to match. The first code step, as it needs no new format. Check: a unit test (a cache
+  read with an include removed, refused with the key off, read with it on, refused when the include is there and changed), and
+  `td.scn` loaded from its logic cache with `td/drogi.scm` removed, with the same physics log as from the files.
+- **(b) The versioned package.** Proposed: the package holds the text of the maps as the source packages of section 13 hold it, in
+  the syntax of `.scn`, which `AGENTS.md` already keeps readable by every later exe, packed with zstd, with the runs named by their
+  files of the map, the text after the last statement of each file (the marks a save adds there), the catenary files and the
+  template files it uses; and next to it the caches for the exe of the release, keyed to its engine hash. An exe whose engine hash
+  differs (a release after it, or the public beta, which players switch to on Steam) makes the caches again from the package on
+  the first load (`--build-caches` of `calkowo_v2` took 68 s, section 10, E2), and one that matches reads them at once. A layout of records
+  per object type (section 7) can replace the text later, as a new version of the package, with the old one still read. Check:
+  a package made by one build loads in a build with another engine hash, with the map files gone, with the same physics log.
+- **(c) The scenario for the starter.** The built-in launcher (`launcher/scenery_scanner.cpp`) reads from a scenario file its
+  trainsets (name, track, offset, speed, `reversed`, and each vehicle: name, folder, skin, `.mmd`, offset, driver, couplings and
+  parameters, load) and the lines `//$i` (image), `//$n` (name), `//$d` (description), `//$l` (category), `//$f` (links) and `//$o`
+  (the description of the trainset it stands in); StarterNG, a repository of its own, is to be checked for what it reads besides
+  (the time, the season, the weather). Proposed: the package holds the scenario files as text, and an index of them in a format
+  of its own with a version: for each scenario what the launcher reads above, and the lines of its trainsets in the file, which the
+  starter puts its own trainsets in place of. StarterNG isn't changed here; it reads `.scn` while the package ships with the
+  scenario files beside it, and the index when it is taught to. Check: the index of every scenario of pctga lists what
+  `scenery_scanner` reads from its file.
+- **(d) What the editor needs.** The package of (b) carries the comments, the marks, the layers, the includes with the parameters of
+  the templates, and the catenary files; the editor loads it with its layers (section 10, E3 plan, step 3). Check: the round trip
+  text → package → editor → text save, with nothing edited, gives the files byte for byte; with one node moved, only the lines of
+  that node change.
+- **(e) The size.** To be measured on the official sceneries: the package (text packed with zstd, plus the caches) against what the
+  datapack ships today (`.scn`, `.scm`, `.inc` as they are, and the `.sbt` files). Not measured yet.
+- **(f) The release pipeline.** The datapack is built by a ninja pipeline on a Linux VM (`make_recipe`, then `ninja`, which
+  converts only what changed: `.tga` → `.dds`, `.wav` → `.ogg`, and `.t3d` → `.e3d` through the Linux build of the game). The
+  packages fit the same way: a ninja rule per scenario, running the Linux exe with `--build-caches <scenario>` (null renderer, no
+  window), its inputs the files the load reads and its output the package. Needed: `--build-caches` in the Linux build; the list
+  of the files read as the dependencies of the rule (the converter of `.e3d` prints them on its output for ninja's `deps`, the
+  compiler can do the same); and the text of the scenery no longer copied into the datapack once the packages ship. The converter
+  exe is swapped by hand there, and after a swap every output is to be built again, as ninja doesn't see the change; the
+  versioned package makes that needed only for a new version of the package, not for every exe.
+
+The plan, one PR each, in this order. The terrain layers (T1–T5, section 8) are a track of their own.
+
+1. **(a), the logic cache without its text**, behind `world.binary.standalone`.
+2. **The package, (b)**: the release tool writes it, with the text of the maps and of the scenarios, the catenary and template
+   files and the caches; the game reads the caches from it, and makes them again from it on an engine mismatch. Of the earlier
+   work on the source packages, this takes the names of the files of the map on the runs, the text after the last statement of a
+   file and the catenary files among the files of the package (written on 19.12.2026 for the earlier plan, not proposed yet).
+3. **The catenary in the caches.** The logic cache lists the catenary files among its files (today a changed catenary file leaves it
+   current, see below), and a map read from a package names each run by its file of the map, so `catenary_file()` and the `skin` of
+   the catenary see the files as they do without it.
+4. **The editor loads the package and saves it by default**, its layers and marks as from the files; the text save patches or writes
+   the text for the SVN ("Export to `.scn`" of the earlier plan). Check: the round trip of (d).
+5. **The index of the scenarios, (c)**, and the pipeline rule of (f).
+
+What the review of `staging` found for these steps (19.12.2026):
+
+- The game reads a source package only in place of include directives whose files are there and current
+  (`world/worldsource.cpp:1185`), and the logic cache only while every file of its sources is there and current
+  (`world/worldlogiccache.cpp:811`, `sources_current()`): without the text there is no load.
+- The editor reads only the files (`simulation/simulationstateserializer.cpp:1193`), and the caches are built only from the files
+  (`simulation/simulationtestrules.cpp:316`).
+- The marks: a source package copies a statement with the comments ahead of it, so a mark ahead of a statement travels, into the
+  region file of that statement; the text after the last statement of a file doesn't, and a save adds new marks at the end of the
+  file (`scene/scenelayerssave.cpp:1218`).
+- The catenary (`catenary <file> endcatenary`, `simulation/simulationstateserializer.cpp:1506`): its file is read with a parser of
+  its own (`world/catenary_scene.cpp:10184`), past the tape, so neither the source package nor the logic cache lists it among its
+  files, and a changed catenary file leaves both current. The tape replays the directive, which reads the file again, so what it
+  says still comes through; what was made of it at the recording (the regions of its statements) isn't checked against it.
+  `catenary_file()` (`simulation/simulationstateserializer.cpp:178`) names the catenary of a node by the file it was read from,
+  so read from a source package every node of the package gets the name of the package, and the `skin` of one file of the map
+  reaches the catenary of the others.
 
 The editor data kept today in separate files (`profile_store`, `infra_store`, `switch_store`, the settings of the `//$c`, `//$o`, `//$z`
-lines) can move into the source in E3. It isn't a condition of any stage.
+lines) can move into the package in E3. It isn't a condition of any stage.
 
 ## 11. Includes and templates
 
@@ -1171,10 +1258,11 @@ applied to this project.
 - **The plane body gives today's numbers.** The vertical (0, 1, 0) everywhere and unit rotations of the tiles, so the physics, the
   editor and the renderer compute exactly what they compute today.
 - **No requirements on the SVN.** The source and the cache are made locally from `.scn`. The caches go only into the packages,
-  built by the release tool, never into the SVN (D3 (a), settled 07.12.2026, section 10). `.scn` stays next to them until E3.
+  built by the release tool, never into the SVN (D3 (a), settled 07.12.2026, section 10). `.scn` ships next to them until E3.
   Order: first a game release that reads `.eu07`, then any compiled files in the packages.
-- **The 26.11 release doesn't read `.eu07`.** In E1 and E2 `.scn` stays the format of exchange and release. E3 comes only when all
-  supported releases read `.eu07`, and the export to `.scn` stays for good.
+- **The 26.11 release doesn't read `.eu07`.** In E1 and E2 `.scn` stays the format of exchange and release. E3 ships packages
+  without the text only when all supported releases read them; the text stays the source in the SVN for good, and the editor's
+  text save writes it.
 - **Saving `.scn` unchanged.** Still patching by byte spans. `export_as_text` doesn't lose more of an edited node than today.
 - **The image unchanged.** Streaming draws the same meshes with the same visibility ranges. L1 and the HLOD appear only beyond
   today's draw range or behind a switch.
@@ -1280,7 +1368,10 @@ regions as text in µm) isn't written yet, nor the GPU data of section 8. The ne
    split of the source takes the unchanged packages over (section 10). Left for later: a load that doesn't record the whole
    scenery, which is now most of the compile after a save, the cache of the shapes in the compile (#770), and writing only the
    changed regions and tiles from the editor instead of compiling the saved files.
-4. L1 of `docs/scenery-lua.md` doesn't wait for any of these, and P1 of `docs/physics-country-scale.md` is done on `staging`; L2
+4. **E3, the binary package for players** (section 10, decided 19.12.2026): five PRs. The first, the logic cache read with its map
+   files gone (`world.binary.standalone`), is in #PR; then the versioned package with the text and the caches, the catenary in the
+   caches, the editor's two saves, and the index of the scenarios with the rule of the release pipeline.
+5. L1 of `docs/scenery-lua.md` doesn't wait for any of these, and P1 of `docs/physics-country-scale.md` is done on `staging`; L2
    follows the reader of the source format.
 
 **The source in the syntax of `.scn`** (settled 07.12.2026). The records of the source are written as `.scn` writes them, so the
@@ -1382,6 +1473,17 @@ Settled on 26.11.2026:
 | Full F0 physics | a radius of 5 km from the player; for a dispatcher, from the signal box |
 | Timetable motion F2 | yes, for trains far from players (`docs/physics-country-scale.md`) |
 | Tracks and traction on the GPU | a separate step after the GPU blocks of the cache |
+
+Settled on 19.12.2026 (section 10, E3):
+
+| Topic | Decision |
+| --- | --- |
+| The source in the SVN | the text (`.scn`, `.scm`, `.inc`), edited with the editor; it doesn't give way to the source format |
+| What the players get | a binary package of each scenario, built by the release tool, which loads with no text there |
+| Version of the package | a version of its own: a newer exe reads older packages, and nothing is rebuilt from text on a player's machine; the caches derived from it stay keyed to the engine |
+| The scenario for the starter | in the new format too; StarterNG reads it once it is taught to |
+| The editor of the players | two saves: the binary package by default, the text for the SVN; the package carries comments, the editor's marks, layers, includes, the parameters of templates and the catenary files |
+| Unknown tokens | not kept by the binary save (the log says so once per file); the text save keeps unchanged definitions byte for byte by patching |
 
 Proposed on 29.11.2026, after the first review of #516:
 

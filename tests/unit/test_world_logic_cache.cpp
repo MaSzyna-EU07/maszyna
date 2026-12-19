@@ -476,6 +476,45 @@ std::vector<std::string> replayed_tokens(std::vector<world_logic_cache::segment>
 
 } // namespace
 
+TEST_CASE("a split cache stands for its source files which aren't there only when asked to (world.binary.standalone)") {
+	test::scratch_folder const folder{"logic_standalone"};
+	std::string map;
+	for (int index = 0; index < 2000; ++index)
+		map += std::format("node {} 0 m{} model {} 0 0 none {} endmodel\n", index, index, index * 10, index);
+	folder.write("part.inc", map);
+	folder.write("a.scn", "node 1 0 a model 0 0 0 none 1 endmodel\ninclude part.inc end\n");
+	auto a{record_scenario(folder, "a.scn")};
+	std::vector<world_logic_cache::segment> segments;
+	REQUIRE(world_logic_cache::split_tape(a.tape, a.files, a.includes, a.table, segments).empty());
+	world_logic_cache::load_settings const settings{};
+	constexpr std::uint64_t engine{0x5678};
+	auto const scenery{folder.path()};
+	REQUIRE(world_logic_cache::write_split(folder.path("a.logic.eu07"), scenery, segments, a.files, engine, settings, a.table).empty());
+	std::vector<world_logic_cache::segment> back;
+	world_logic_cache::statement_table table;
+	REQUIRE(world_logic_cache::read_split(folder.path("a.logic.eu07"), scenery, engine, settings, back, table, true).empty());
+
+	REQUIRE(std::filesystem::remove(folder.path("part.inc")));
+	// as before: a file of the sources that isn't there makes the cache out of date
+	CHECK_FALSE(world_logic_cache::read_split(folder.path("a.logic.eu07"), scenery, engine, settings, back, table).empty());
+	// asked to, the cache stands for it, and gives the same statements
+	auto const reason{world_logic_cache::read_split(folder.path("a.logic.eu07"), scenery, engine, settings, back, table, true)};
+	INFO(reason);
+	REQUIRE(reason.empty());
+	CHECK(table == a.table);
+	for (std::size_t index = 0; index < table.statements.size(); ++index) {
+		int mainline{0};
+		CHECK(replayed_tokens(back, table, index, mainline) == a.tokens[index]);
+	}
+	// another engine, other settings, or a file that is there and changed: out of date all the same
+	CHECK_FALSE(world_logic_cache::read_split(folder.path("a.logic.eu07"), scenery, engine + 1, settings, back, table, true).empty());
+	auto other{settings};
+	other.load_traction = false;
+	CHECK_FALSE(world_logic_cache::read_split(folder.path("a.logic.eu07"), scenery, engine, other, back, table, true).empty());
+	folder.write("a.scn", "node 22 0 b model 0 0 0 none 22 endmodel\ninclude part.inc end\n");
+	CHECK_FALSE(world_logic_cache::read_split(folder.path("a.logic.eu07"), scenery, engine, settings, back, table, true).empty());
+}
+
 TEST_CASE("the tape splits into the segments of the map, shared by the scenarios, and those of each scenario") {
 	test::scratch_folder const folder{"logic_split"};
 	// the map, large enough for a file of its own (world_logic_cache::shared_segment_minimum)

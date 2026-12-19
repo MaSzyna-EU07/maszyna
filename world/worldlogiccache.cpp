@@ -35,6 +35,7 @@ http://mozilla.org/MPL/2.0/.
 #include <unordered_map>
 
 #include "scene/regionfile.h"
+#include "utilities/Logs.h"
 #include "utilities/mappedfile.h"
 #include "utilities/utilities.h"
 
@@ -808,16 +809,24 @@ std::uint64_t include_key(std::string_view const File, std::vector<std::string> 
 	return hash | 1u;
 }
 
-std::string sources_current(std::vector<std::string> const &Files, std::vector<file_stamp> const &Stamps, load_settings const &Settings, std::uint64_t const Source) {
+std::string sources_current(std::vector<std::string> const &Files, std::vector<file_stamp> const &Stamps, load_settings const &Settings, std::uint64_t const Source, bool const AbsentStamped) {
 	if (Stamps.size() != Files.size())
 		return "the files have no stamps";
 	if (Source != source_hash(Files, Stamps, Settings))
 		return "the sources or the settings changed";
 	std::string reason;
-	for (std::size_t index = 0; index < Files.size() && reason.empty(); ++index)
+	std::size_t absent{0};
+	for (std::size_t index = 0; index < Files.size() && reason.empty(); ++index) {
+		if (AbsentStamped && false == Files[index].empty() && file_state(source_path(Files[index])).first == missing) {
+			++absent;
+			continue;
+		}
 		if (!stamp_current(Files[index], Stamps[index]))
 			reason = std::format("the file \"{}\" changed", Files[index]);
+	}
 	save_stamp_memo();
+	if (reason.empty() && absent > 0)
+		WriteLog(std::format("World format: {} of the {} source files of the cache aren't there, the cache stands for them (world.binary.standalone)", absent, Files.size()));
 	return reason;
 }
 
@@ -1986,7 +1995,8 @@ std::string read_earlier(std::string const &Filename, std::string const &Scenery
 	return {};
 }
 
-std::string read_split(std::string const &Filename, std::string const &Sceneryfolder, std::uint64_t const Engine, load_settings const &Settings, std::vector<segment> &Segments, statement_table &Statements) {
+std::string read_split(std::string const &Filename, std::string const &Sceneryfolder, std::uint64_t const Engine, load_settings const &Settings, std::vector<segment> &Segments, statement_table &Statements,
+                       bool const AbsentStamped) {
 	std::map<std::uint32_t, std::string> blocks{{files_tag, {}}, {stamps_tag, {}}, {segments_tag, {}}, {tape_tag, {}}, {statements_tag, {}}};
 	std::uint64_t source{0};
 	if (auto const error{read_blocks(Filename, Engine, blocks, source)}; !error.empty())
@@ -1994,7 +2004,7 @@ std::string read_split(std::string const &Filename, std::string const &Sceneryfo
 	if (blocks[segments_tag].empty())
 		return "not a split cache";
 	auto const files{file_names(blocks[files_tag])};
-	if (auto const reason{sources_current(files, decode_stamps(blocks[stamps_tag]), Settings, source)}; !reason.empty())
+	if (auto const reason{sources_current(files, decode_stamps(blocks[stamps_tag]), Settings, source, AbsentStamped)}; !reason.empty())
 		return reason;
 	statement_table table;
 	if (!decode_statements(blocks[statements_tag], table))
