@@ -172,40 +172,51 @@ void vulkan14_renderer::fork_walk(std::function<void(vulkan14_renderer &)> Job, 
 	ctx.walks.add(
 	    [&walker, &stream, job = std::move(Job)]() {
 		    gfx::walk_sync::walk_scope scope;
-		    // the state of the thread of the main renderer at the moment it handed the pass over
-		    OpenGLMatrices = walker.m_forkmatrices;
-		    auto const &submodels{walker.m_forksubmodels};
-		    TSubModel::iInstance = submodels.instance;
-		    TSubModel::iVariantSeed = submodels.variantseed;
-		    TSubModel::ReplacableSkinId = submodels.skins;
-		    TSubModel::iAlpha = submodels.alpha;
-		    TSubModel::fSquareDist = submodels.squaredistance;
-		    TSubModel::pRoot = submodels.root;
-		    TSubModel::pasText = submodels.text;
-		    try
-		    {
-			    job(walker);
-		    }
-		    catch (std::exception const &Exception)
-		    {
-			    ErrorLog(std::string("vulkan: a walker failed to walk its pass, which is left out: ") + Exception.what());
-			    walker.m_walkfailed = true;
-		    }
-		    catch (...)
-		    {
-			    ErrorLog("vulkan: a walker failed to walk its pass, which is left out");
-			    walker.m_walkfailed = true;
-		    }
-		    if (walker.m_walkfailed)
-		    {
-			    // whatever it left half done (a rendering under way) goes
-			    stream.clear();
-		    }
-		    walker.m_commands = nullptr;
-		    walker.m_draw->commands = nullptr;
-		    stream.finish();
+		    walker.walk_forked(job, stream);
 	    },
 	    false);
+}
+
+// the pass of a walker on its thread, with the state of the thread of the main renderer at the moment it handed the pass over
+void vulkan14_renderer::walk_forked(std::function<void(vulkan14_renderer &)> const &Job, vk14::command_stream &Stream)
+{
+	adopt_fork_state();
+	try
+	{
+		Job(*this);
+	}
+	catch (std::exception const &Exception)
+	{
+		ErrorLog(std::string("vulkan: a walker failed to walk its pass, which is left out: ") + Exception.what());
+		m_walkfailed = true;
+	}
+	catch (...)
+	{
+		ErrorLog("vulkan: a walker failed to walk its pass, which is left out");
+		m_walkfailed = true;
+	}
+	if (m_walkfailed)
+	{
+		// whatever it left half done (a rendering under way) goes
+		Stream.clear();
+	}
+	m_commands = nullptr;
+	m_draw->commands = nullptr;
+	Stream.finish();
+}
+
+// the state of the thread of the main renderer, as it was when the pass was handed over
+void vulkan14_renderer::adopt_fork_state() const
+{
+	OpenGLMatrices = m_forkmatrices;
+	auto const &submodels{m_forksubmodels};
+	TSubModel::iInstance = submodels.instance;
+	TSubModel::iVariantSeed = submodels.variantseed;
+	TSubModel::ReplacableSkinId = submodels.skins;
+	TSubModel::iAlpha = submodels.alpha;
+	TSubModel::fSquareDist = submodels.squaredistance;
+	TSubModel::pRoot = submodels.root;
+	TSubModel::pasText = submodels.text;
 }
 
 void vulkan14_renderer::join_walks()
@@ -348,15 +359,7 @@ void vulkan14_renderer::walk_groups_run(std::size_t const Tasks, std::function<v
 				    // covered by the hold of the walk waiting for it
 				    gfx::walk_sync::borrowed_scope scope;
 				    auto &helper{*m_helpers[task]};
-				    OpenGLMatrices = helper.m_forkmatrices;
-				    auto const &submodels{helper.m_forksubmodels};
-				    TSubModel::iInstance = submodels.instance;
-				    TSubModel::iVariantSeed = submodels.variantseed;
-				    TSubModel::ReplacableSkinId = submodels.skins;
-				    TSubModel::iAlpha = submodels.alpha;
-				    TSubModel::fSquareDist = submodels.squaredistance;
-				    TSubModel::pRoot = submodels.root;
-				    TSubModel::pasText = submodels.text;
+				    helper.adopt_fork_state();
 				    try
 				    {
 					    Work(helper, task);

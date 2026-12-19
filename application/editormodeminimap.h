@@ -11,8 +11,10 @@ http://mozilla.org/MPL/2.0/.
 
 #include "application/editortool.h"
 
+#include <cstdint>
 #include <functional>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 struct ImDrawList;
@@ -84,6 +86,15 @@ class minimap_tool final : public editor_tool
 	void gather_stations();
 	void render_search();
 	void render_map(float const Height);
+	struct map_frame;
+	glm::dvec2 map_world(map_frame const &Frame, glm::vec2 const &Screen) const;
+	ImVec2 map_screen(map_frame const &Frame, glm::dvec2 const &World) const;
+	void map_input(map_frame const &Frame, bool Hovered, double Height);
+	void draw_map_tracks(map_frame const &Frame, bool &Full) const;
+	void draw_map_line(map_frame const &Frame, line const &Drawn, TTrack const *Ridden, std::unordered_set<std::uint64_t> &Dots, std::vector<ImVec2> &Points) const;
+	void draw_map_stations(map_frame const &Frame, bool &Full) const;
+	void draw_map_camera(map_frame const &Frame, glm::dvec3 const &Camera) const;
+	void draw_map_scale(map_frame const &Frame) const;
 	bool stale(std::size_t &Seen) const;
 
 	editor_view &m_view;

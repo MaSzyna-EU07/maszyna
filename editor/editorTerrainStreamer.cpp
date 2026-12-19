@@ -752,8 +752,8 @@ void terrain_streamer::upload(editor_terrain &Chunk, heightmap::mesh &Mesh, int 
 	auto &section{simulation::Region->section(piece.point(centre))};
 	// the section makes the geometry of its own shapes once, before it's drawn; done first, it leaves ours alone
 	section.create_geometry();
-	auto const low{Mesh.low};
-	auto const high{Mesh.high};
+	auto const &low{Mesh.low};
+	auto const &high{Mesh.high};
 	auto const [lowest, highest]{piece.box(low, high)};
 	std::vector<world_vertex> bounds(2);
 	bounds[0].position = lowest;

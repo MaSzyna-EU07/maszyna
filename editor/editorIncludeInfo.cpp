@@ -398,18 +398,51 @@ bool load(std::string const &File, include_info &Info, std::string &Error)
 	return read_template(File, text, Error) && parse(text, Info, Error);
 }
 
-bool save(std::string const &File, include_info const &Info, std::string &Error)
+namespace
 {
-	template_text text;
-	if (false == read_template(File, text, Error))
+// the entry of the description is set to the value, or taken out if the value is empty
+void setOrRemove(YAML::Node &Document, char const *Key, std::string const &Value)
+{
+	if (false == Value.empty())
 	{
-		return false;
+		Document[Key] = Value;
 	}
-	std::string yaml;
+	else
+	{
+		Document.remove(Key);
+	}
+}
+
+// the entry of a parameter, made from the one of the existing description with the same id, to keep the entries we don't know
+YAML::Node parameterEntry(YAML::Node &Document, include_parameter const &Parameter)
+{
+	YAML::Node entry{YAML::NodeType::Map};
+	if (auto const existing{Document["params"]}; existing.IsDefined() && existing.IsSequence())
+	{
+		for (auto const &candidate : existing)
+		{
+			if (candidate.IsMap() && candidate["id"].as<int>(0) == Parameter.id)
+			{
+				entry = YAML::Clone(candidate);
+				break;
+			}
+		}
+	}
+	entry["id"] = Parameter.id;
+	entry["role"] = Parameter.role.empty() ? std::string{"free"} : Parameter.role;
+	setOrRemove(entry, "label", Parameter.label);
+	setOrRemove(entry, "default", Parameter.value);
+	entry.SetStyle(YAML::EmitterStyle::Flow);
+	return entry;
+}
+
+// the description as yaml, from the existing one with the entries we don't know kept; false with Error if it can't be
+bool describe(std::string const &Existing, include_info const &Info, std::string &Yaml, std::string &Error)
+{
 	try
 	{
 		// start with the existing description, to keep the entries we don't know
-		auto document{YAML::Load(text.yaml)};
+		auto document{YAML::Load(Existing)};
 		if (false == document.IsNull() && false == document.IsMap())
 		{
 			Error = STR_C("the existing description isn't a list of named values");
@@ -419,55 +452,14 @@ bool save(std::string const &File, include_info const &Info, std::string &Error)
 		{
 			document["version"] = 1;
 		}
-		auto const set = [&](char const *Key, std::string const &Value) {
-			if (false == Value.empty())
-			{
-				document[Key] = Value;
-			}
-			else
-			{
-				document.remove(Key);
-			}
-		};
-		set("name", Info.name);
-		set("category", Info.category);
-		set("description", Info.description);
+		setOrRemove(document, "name", Info.name);
+		setOrRemove(document, "category", Info.category);
+		setOrRemove(document, "description", Info.description);
 
 		YAML::Node parameters{YAML::NodeType::Sequence};
 		for (auto const &parameter : Info.parameters)
 		{
-			YAML::Node entry{YAML::NodeType::Map};
-			if (auto const existing{document["params"]}; existing.IsDefined() && existing.IsSequence())
-			{
-				for (auto const &candidate : existing)
-				{
-					if (candidate.IsMap() && candidate["id"].as<int>(0) == parameter.id)
-					{
-						entry = YAML::Clone(candidate);
-						break;
-					}
-				}
-			}
-			entry["id"] = parameter.id;
-			entry["role"] = parameter.role.empty() ? std::string{"free"} : parameter.role;
-			if (false == parameter.label.empty())
-			{
-				entry["label"] = parameter.label;
-			}
-			else
-			{
-				entry.remove("label");
-			}
-			if (false == parameter.value.empty())
-			{
-				entry["default"] = parameter.value;
-			}
-			else
-			{
-				entry.remove("default");
-			}
-			entry.SetStyle(YAML::EmitterStyle::Flow);
-			parameters.push_back(entry);
+			parameters.push_back(parameterEntry(document, parameter));
 		}
 		if (parameters.size() > 0)
 		{
@@ -480,11 +472,27 @@ bool save(std::string const &File, include_info const &Info, std::string &Error)
 
 		YAML::Emitter emitter;
 		emitter << document;
-		yaml = emitter.c_str();
+		Yaml = emitter.c_str();
 	}
 	catch (YAML::Exception const &exception)
 	{
 		Error = format(STR_C("the existing description is malformed, fix or remove it first: %s"), exception.what());
+		return false;
+	}
+	return true;
+}
+} // namespace
+
+bool save(std::string const &File, include_info const &Info, std::string &Error)
+{
+	template_text text;
+	if (false == read_template(File, text, Error))
+	{
+		return false;
+	}
+	std::string yaml;
+	if (false == describe(text.yaml, Info, yaml, Error))
+	{
 		return false;
 	}
 	if (false == text.utf8)

@@ -1,0 +1,104 @@
+// characterisation of the formation and the slopes a corridor modifier cuts into the terrain (heightmap::modifier_shape::evaluate):
+// the nearest stretch of the axis, the open ends, the rounding of the slopes, the natural wander and roughness. The heights over
+// a grid of points are compared bit for bit through a hash, and a few points in full.
+
+#include <cmath>
+#include <cstdint>
+#include <format>
+#include <string>
+#include <vector>
+
+#include "stdafx.h"
+#include "doctest.h"
+
+#include "scene/heightmapterrain.h"
+
+namespace {
+
+heightmap::modifier makeModifier(int const Kind) {
+	heightmap::modifier modifier;
+	modifier.points = {{{0.0, 0.0}, 10.0, 3.5}, {{40.0, 5.0}, 12.0, 4.0}, {{80.0, 40.0}, 9.0, 5.0}, {{120.0, 45.0}, 9.5, 3.0}};
+	switch (Kind) {
+	case 1:
+		modifier.open_start = true;
+		modifier.open_end = true;
+		break;
+	case 2:
+		modifier.rounding = 0.0;
+		modifier.slope = 0.05;
+		break;
+	case 3:
+		modifier.rounding = 6.0;
+		modifier.slope = 2.5;
+		modifier.reach = 25.0;
+		break;
+	case 4:
+		modifier.natural = {.wander = 2.0, .scale = 12.0, .gentler = 0.3, .soften = 0.4, .roughness = 0.5};
+		break;
+	case 5:
+		modifier.natural = {.wander = 1.0, .scale = 20.0, .gentler = 0.0, .soften = 0.0, .roughness = 0.0};
+		modifier.open_start = true;
+		break;
+	case 6:
+		modifier.points = {{{0.0, 0.0}, 5.0, 2.0}, {{0.0, 0.0}, 5.0, 2.0}};
+		break;
+	default:
+		break;
+	}
+	return modifier;
+}
+
+void mix(std::uint64_t &Hash, double const Value) {
+	Hash ^= static_cast<std::uint64_t>(std::llround(Value * 1e5)); // rounded, so as not to depend on the last bit of a compiler
+	Hash *= 1099511628211ULL;
+}
+
+std::string sampled(int const Kind) {
+	auto const modifier{makeModifier(Kind)};
+	heightmap::modifier_shape const shape{modifier};
+	std::uint64_t hash{1469598103934665603ULL};
+	int found{0};
+	double x = -80.0;
+	for (int xi = 0; xi < 39; ++xi, x += 7.3) {
+		double z = -80.0;
+		for (int zi = 0; zi < 35; ++zi, z += 6.1) {
+			for (double ground : {2.0, 9.7, 10.0, 11.5, 30.0}) {
+				auto const result{shape.evaluate(x, z, ground)};
+				if (result) {
+					++found;
+					mix(hash, result->height);
+					mix(hash, result->outside);
+					mix(hash, result->distance);
+				}
+				float height{static_cast<float>(ground)};
+				mix(hash, shape.apply(x, z, height) ? static_cast<double>(height) : -1.0);
+			}
+		}
+	}
+	return std::format("found={} hash={}", found, hash);
+}
+
+} // namespace
+
+TEST_CASE("modifier shape: the heights over a grid") {
+	std::vector<std::string> const expected{"found=3435 hash=14401886570211564182", "found=2350 hash=8430318391988957180", "found=3435 hash=17819950502629873010",
+	                                        "found=1225 hash=13404065309219455510", "found=3435 hash=10396021175551178853", "found=2905 hash=5356186972202585410",
+	                                        "found=1370 hash=3547625243755838897"};
+	for (int kind = 0; kind <= 6; ++kind)
+		CHECK(sampled(kind) == expected[kind]);
+}
+
+TEST_CASE("modifier shape: single points") {
+	auto const plain{makeModifier(0)};
+	heightmap::modifier_shape const shape{plain};
+	auto const on{shape.evaluate(20.0, 2.5, 20.0)};
+	REQUIRE(on.has_value());
+	CHECK(std::format("{:.9f} {:.9f} {:.9f}", on->height, on->outside, on->distance) == "11.000000000 -3.750000000 0.000000000");
+	auto const beside{shape.evaluate(20.0, 12.0, 3.0)};
+	REQUIRE(beside.has_value());
+	CHECK(std::format("{:.9f} {:.9f} {:.9f}", beside->height, beside->outside, beside->distance) == "7.783778576 5.662024444 9.426639829");
+	CHECK_FALSE(shape.evaluate(20.0, 100.0, 3.0).has_value());
+	CHECK_FALSE(shape.evaluate(-100.0, 0.0, 3.0).has_value());
+	CHECK(shape.reaches({-10.0, -10.0}, {10.0, 10.0}));
+	CHECK_FALSE(shape.reaches({500.0, 500.0}, {510.0, 510.0}));
+}

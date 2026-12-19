@@ -284,76 +284,123 @@ std::vector<editor_mode::standing_template> editor_mode::standing_templates(std:
 	return result;
 }
 
-scene::layer_handle editor_mode::output_layer(std::string const &Part)
+namespace
 {
-	if (scene::Layers.empty())
-		return null_handle;
-	auto stem{scene::Layers.layer(scene::layer_handle{1}).name};
-	if (auto const slash{stem.find_last_of("/\\")}; slash != std::string::npos)
-		stem.erase(0, slash + 1);
-	if (auto const dot{stem.rfind('.')}; dot != std::string::npos)
-		stem.erase(dot);
-	stem.erase(0, stem.find_first_not_of('$'));
-	if (stem.empty())
-		stem = "scenery";
+
+// the search for the layer which takes the part made by the editor: one step of it per member, the steps in the order of the file
+struct output_layer_search
+{
+	std::string const &Part;
+	std::string stem;
 	std::string reason;
-	auto const take = [&](scene::layer_handle const Layer) {
+	// the first line of the files made here, which tells them from the files of the scenery named alike
+	std::string header;
+
+	explicit output_layer_search(std::string const &Part_) : Part(Part_)
+	{
+		stem = scene::Layers.layer(scene::layer_handle{1}).name;
+		if (auto const slash{stem.find_last_of("/\\")}; slash != std::string::npos)
+			stem.erase(0, slash + 1);
+		if (auto const dot{stem.rfind('.')}; dot != std::string::npos)
+			stem.erase(dot);
+		stem.erase(0, stem.find_first_not_of('$'));
+		if (stem.empty())
+			stem = "scenery";
+		header = "// scenery layer created in the editor for its " + Part + " part";
+	}
+
+	bool take(scene::layer_handle const Layer)
+	{
 		if (Layer == null_handle || false == scene::Layers.accepts(Layer, &reason))
 			return false;
 		scene::Layers.visible(Layer, true);
 		scene::Layers.locked(Layer, false);
 		return true;
-	};
-	// the first line of the files made here, which tells them from the files of the scenery named alike
-	auto const header{"// scenery layer created in the editor for its " + Part + " part"};
-	auto const headed = [&](std::string const &Name) {
+	}
+
+	bool headed(std::string const &Name) const
+	{
 		std::ifstream input{Global.asCurrentSceneryPath + Name, std::ios_base::binary};
 		std::string first;
 		std::getline(input, first);
 		if (false == first.empty() && first.back() == '\r')
 			first.pop_back();
 		return first == header;
-	};
+	}
+
 	// the layer included which the test takes, by its name in lower case and its name as given, if it can take more. returns:
 	// null_handle if none
-	auto const included = [&](auto const &Named) -> scene::layer_handle {
+	template <typename Test> scene::layer_handle included(Test const &Named)
+	{
 		for (std::size_t index = 1; index <= scene::Layers.size(); ++index)
 			if (auto const &existing{scene::Layers.layer(static_cast<scene::layer_handle>(index))}; false == existing.dead && false == existing.removed && Named(ToLower(existing.name), existing.name))
 				if (auto const layer{scene::Layers.resolve(static_cast<scene::layer_handle>(index))}; take(layer))
 					return layer;
 		return null_handle;
-	};
-	auto const name_of = [&](int const Attempt) { return ToLower(stem + "_" + Part + (Attempt > 1 ? std::to_string(Attempt) : std::string{}) + ".scm"); };
-	for (int attempt = 1; attempt <= 9; ++attempt)
-		if (auto const layer{included([&](std::string const &Name, std::string const &) { return Name == name_of(attempt); })}; layer != null_handle)
-			return layer;
+	}
+
+	std::string name_of(int const Attempt) const { return ToLower(stem + "_" + Part + (Attempt > 1 ? std::to_string(Attempt) : std::string{}) + ".scm"); }
+
+	scene::layer_handle by_name()
+	{
+		for (int attempt = 1; attempt <= 9; ++attempt)
+			if (auto const layer{included([&](std::string const &Name, std::string const &) { return Name == name_of(attempt); })}; layer != null_handle)
+				return layer;
+		return null_handle;
+	}
+
 	// the one made here for the scenery saved under another name before, the file it was copied from: what the part made stays
 	// in one file. a file of the scenery of a name alike, without the first line written here, is left as it is
-	auto const part{"_" + ToLower(Part)};
-	if (auto const layer{included([&](std::string const &Name, std::string const &Given) {
-		    if (false == Name.ends_with(".scm"))
-			    return false;
-		    auto base{Name.substr(0, Name.size() - 4)};
-		    if (false == base.empty() && std::isdigit(static_cast<unsigned char>(base.back())))
-			    base.pop_back();
-		    return base.size() > part.size() && base.ends_with(part) && headed(Given);
-	    })};
-	    layer != null_handle)
-		return layer;
-	// a file of that name the scenery doesn't include, or one which can't take more, gives way to the next number
-	for (int attempt = 1; attempt <= 9; ++attempt)
+	scene::layer_handle by_copy()
 	{
-		auto const name{name_of(attempt)};
-		auto known{false};
-		for (std::size_t index = 1; index <= scene::Layers.size() && false == known; ++index)
-			if (auto const &existing{scene::Layers.layer(static_cast<scene::layer_handle>(index))}; false == existing.dead && false == existing.removed && ToLower(existing.name) == name)
-				known = true;
-		if (known)
-			continue;
-		if (auto const layer{scene::Layers.create(name, scene::layer_handle{1}, reason, false, header)}; take(layer))
-			return layer;
+		auto const part{"_" + ToLower(Part)};
+		return included([this, &part](std::string const &Name, std::string const &Given) {
+			if (false == Name.ends_with(".scm"))
+				return false;
+			auto base{Name.substr(0, Name.size() - 4)};
+			if (false == base.empty() && std::isdigit(static_cast<unsigned char>(base.back())))
+				base.pop_back();
+			return base.size() > part.size() && base.ends_with(part) && headed(Given);
+		});
 	}
-	WriteLog("Editor: no layer for " + Part + ", the active one takes it: " + reason, logtype::generic);
+
+	static bool known(std::string const &Name)
+	{
+		for (std::size_t index = 1; index <= scene::Layers.size(); ++index)
+			if (auto const &existing{scene::Layers.layer(static_cast<scene::layer_handle>(index))}; false == existing.dead && false == existing.removed && ToLower(existing.name) == Name)
+				return true;
+		return false;
+	}
+
+	// a file of that name the scenery doesn't include, or one which can't take more, gives way to the next number
+	scene::layer_handle created()
+	{
+		for (int attempt = 1; attempt <= 9; ++attempt)
+		{
+			auto const name{name_of(attempt)};
+			if (known(name))
+				continue;
+			if (auto const layer{scene::Layers.create(name, scene::layer_handle{1}, reason, false, header)}; take(layer))
+				return layer;
+		}
+		return null_handle;
+	}
+};
+
+} // namespace
+
+scene::layer_handle editor_mode::output_layer(std::string const &Part)
+{
+	if (scene::Layers.empty())
+		return null_handle;
+	output_layer_search search{Part};
+	if (auto const layer{search.by_name()}; layer != null_handle)
+		return layer;
+	if (auto const layer{search.by_copy()}; layer != null_handle)
+		return layer;
+	if (auto const layer{search.created()}; layer != null_handle)
+		return layer;
+	WriteLog("Editor: no layer for " + Part + ", the active one takes it: " + search.reason, logtype::generic);
 	return null_handle;
 }
 
@@ -521,37 +568,11 @@ void hekto_tool::hekto_read_kilometrage()
 	tool.status = format(STR_C("Kilometrage read from %zu posts standing along the line"), found.size());
 }
 
-void hekto_tool::hekto_update()
+// the hectometre posts standing along the line, with the number they carry
+void hekto_tool::hekto_collect_found(double const Length)
 {
 	auto &tool{m_hekto};
-	if (false == tool.dirty && tool.history == m_history.history_revision())
-		return;
-	tool.dirty = false;
-	tool.history = m_history.history_revision();
-	tool.posts.clear();
-	tool.found.clear();
-	tool.error.clear();
-	tool.samples.clear();
-	if (tool.track == nullptr || tool.track->m_editorremoved)
-	{
-		tool.track = nullptr;
-		return;
-	}
-	tool.route = editor_track::run_route(*tool.track, tool.reach);
-	if (tool.route.spans.empty())
-	{
-		tool.error = STR_C("No line through this path");
-		return;
-	}
-	tool.samples = editor_track::sample_route(tool.route, kSampleStep);
-	if (tool.samples.size() < 2)
-	{
-		tool.error = STR_C("No line through this path");
-		return;
-	}
 	double distance;
-	tool.origin = project(tool.samples, tool.point, distance);
-	auto const length{tool.samples.back().chainage};
 	for (auto const &standing : m_templates.standing_templates([](std::string const &File) { return File.find("hekto") != std::string::npos; }))
 	{
 		hekto_found post;
@@ -559,67 +580,74 @@ void hekto_tool::hekto_update()
 		if (false == hectometres_of(standing.values, post.hectometres))
 			continue;
 		post.chainage = project(tool.samples, standing.location, distance);
-		if (distance > kLineCorridor || post.chainage <= 0.0 || post.chainage >= length)
+		if (distance > kLineCorridor || post.chainage <= 0.0 || post.chainage >= Length)
 			continue;
 		tool.found.push_back(post);
 	}
-	tool.line_set = kilometrage::line_at(tool.point);
-	tool.line = tool.own_km ? std::string{} : tool.line_set;
-	if (tool.line.empty() && false == tool.km_read)
+}
+
+// the place of a post of the line: beside the axis, alternately to the right and to the left
+void hekto_tool::hekto_place_post(hekto_post &Post)
+{
+	auto &tool{m_hekto};
+	auto const axis{editor_track::sampled_position(tool.samples, Post.chainage)};
+	auto const growing{sampled_direction(tool.samples, Post.chainage) * static_cast<double>(Post.growth)};
+	glm::dvec2 const left{-growing.y, growing.x};
+	// alternately: the even hectometres on the right, the odd ones on the left of the growing kilometrage
+	auto const side{tool.side != 0 ? tool.side : (Post.hectometres % 2 == 0 ? 1 : -1)};
+	auto const planar{plan_of(axis) + left * (side * tool.offset)};
+	Post.position = m_ground.placement_on_ground({planar.x, axis.y, planar.y});
+	Post.yaw = std::fmod(heading_of(growing) + tool.turn, 360.0);
+	tool.posts.push_back(Post);
+}
+
+// the posts by the kilometrage of the line: its hectometres, the jumps in it too
+void hekto_tool::hekto_posts_by_axis(kilometrage::axis const &Axis, double const Length)
+{
+	auto &tool{m_hekto};
+	double distance;
+	double km{0.0};
+	if (kilometrage::km_at(tool.line, tool.point, km))
+		tool.km = std::round(km * 1000.0) / 1000.0;
+	tool.growth = kilometrage::growth_at(tool.line, tool.point, sampled_direction(tool.samples, tool.origin)) < 0 ? -1 : 1;
+	for (auto const &hectometre : kilometrage::hectometres(Axis))
 	{
-		tool.km_read = true;
-		hekto_read_kilometrage();
+		hekto_post post;
+		post.hectometres = hectometre.number;
+		post.chainage = project(tool.samples, hectometre.at, distance);
+		if (distance > kLineCorridor || post.chainage <= 0.0 || post.chainage >= Length || hectometre.number < 0 || tool.posts.size() >= 5000)
+			continue;
+		post.growth = glm::dot(hectometre.rising, sampled_direction(tool.samples, post.chainage)) < 0.0 ? -1 : 1;
+		hekto_place_post(post);
 	}
-	auto const place = [&](hekto_post &Post) {
-		auto const axis{editor_track::sampled_position(tool.samples, Post.chainage)};
-		auto const growing{sampled_direction(tool.samples, Post.chainage) * static_cast<double>(Post.growth)};
-		glm::dvec2 const left{-growing.y, growing.x};
-		// alternately: the even hectometres on the right, the odd ones on the left of the growing kilometrage
-		auto const side{tool.side != 0 ? tool.side : (Post.hectometres % 2 == 0 ? 1 : -1)};
-		auto const planar{plan_of(axis) + left * (side * tool.offset)};
-		Post.position = m_ground.placement_on_ground({planar.x, axis.y, planar.y});
-		Post.yaw = std::fmod(heading_of(growing) + tool.turn, 360.0);
-		tool.posts.push_back(Post);
-	};
-	auto const *axis{tool.line.empty() ? nullptr : kilometrage::axis_of(tool.line)};
-	if (axis != nullptr)
+	std::ranges::sort(tool.posts, [](hekto_post const &A, hekto_post const &B) { return A.chainage < B.chainage; });
+}
+
+// the posts by the kilometrage given here: a post at each hectometre along the line
+void hekto_tool::hekto_posts_by_km(double const Length)
+{
+	auto &tool{m_hekto};
+	auto const km_at = [&](double const Chainage) { return tool.km + tool.growth * (Chainage - tool.origin) / 1000.0; };
+	auto const low{std::max(0, static_cast<int>(std::ceil(std::min(km_at(0.0), km_at(Length)) * 10.0 - 1e-6)))};
+	auto const high{static_cast<int>(std::floor(std::max(km_at(0.0), km_at(Length)) * 10.0 + 1e-6))};
+	for (int hectometres = low; hectometres <= high && tool.posts.size() < 5000; ++hectometres)
 	{
-		// the hectometres of the kilometrage of the line, the jumps in it too
-		double km{0.0};
-		if (kilometrage::km_at(tool.line, tool.point, km))
-			tool.km = std::round(km * 1000.0) / 1000.0;
-		tool.growth = kilometrage::growth_at(tool.line, tool.point, sampled_direction(tool.samples, tool.origin)) < 0 ? -1 : 1;
-		for (auto const &hectometre : kilometrage::hectometres(*axis))
-		{
-			hekto_post post;
-			post.hectometres = hectometre.number;
-			post.chainage = project(tool.samples, hectometre.at, distance);
-			if (distance > kLineCorridor || post.chainage <= 0.0 || post.chainage >= length || hectometre.number < 0 || tool.posts.size() >= 5000)
-				continue;
-			post.growth = glm::dot(hectometre.rising, sampled_direction(tool.samples, post.chainage)) < 0.0 ? -1 : 1;
-			place(post);
-		}
-		std::ranges::sort(tool.posts, [](hekto_post const &A, hekto_post const &B) { return A.chainage < B.chainage; });
+		hekto_post post;
+		post.hectometres = hectometres;
+		post.chainage = tool.origin + tool.growth * (hectometres / 10.0 - tool.km) * 1000.0;
+		post.growth = tool.growth;
+		if (post.chainage < 0.0 || post.chainage > Length)
+			continue;
+		hekto_place_post(post);
 	}
-	else
-	{
-		auto const km_at = [&](double const Chainage) { return tool.km + tool.growth * (Chainage - tool.origin) / 1000.0; };
-		auto const low{std::max(0, static_cast<int>(std::ceil(std::min(km_at(0.0), km_at(length)) * 10.0 - 1e-6)))};
-		auto const high{static_cast<int>(std::floor(std::max(km_at(0.0), km_at(length)) * 10.0 + 1e-6))};
-		for (int hectometres = low; hectometres <= high && tool.posts.size() < 5000; ++hectometres)
-		{
-			hekto_post post;
-			post.hectometres = hectometres;
-			post.chainage = tool.origin + tool.growth * (hectometres / 10.0 - tool.km) * 1000.0;
-			post.growth = tool.growth;
-			if (post.chainage < 0.0 || post.chainage > length)
-				continue;
-			place(post);
-		}
-	}
-	// each post standing goes with the place of its number nearest to it; of the posts going with a place the one nearest to it
-	// stands for it, the others are duplicates. it stands wrong when it's farther from the place than allowed: along the line,
-	// across it, or on the other side
+}
+
+// each post standing goes with the place of its number nearest to it; of the posts going with a place the one nearest to it
+// stands for it, the others are duplicates. it stands wrong when it's farther from the place than allowed: along the line,
+// across it, or on the other side
+void hekto_tool::hekto_match_found()
+{
+	auto &tool{m_hekto};
 	for (auto &found : tool.found)
 	{
 		found.outside = true;
@@ -655,6 +683,52 @@ void hekto_tool::hekto_update()
 		found.duplicate = found.place >= 0 && tool.posts[found.place].standing != i;
 		found.wrong = found.place >= 0 && false == found.duplicate && found.distance > tool.tolerance;
 	}
+}
+
+void hekto_tool::hekto_update()
+{
+	auto &tool{m_hekto};
+	if (false == tool.dirty && tool.history == m_history.history_revision())
+		return;
+	tool.dirty = false;
+	tool.history = m_history.history_revision();
+	tool.posts.clear();
+	tool.found.clear();
+	tool.error.clear();
+	tool.samples.clear();
+	if (tool.track == nullptr || tool.track->m_editorremoved)
+	{
+		tool.track = nullptr;
+		return;
+	}
+	tool.route = editor_track::run_route(*tool.track, tool.reach);
+	if (tool.route.spans.empty())
+	{
+		tool.error = STR_C("No line through this path");
+		return;
+	}
+	tool.samples = editor_track::sample_route(tool.route, kSampleStep);
+	if (tool.samples.size() < 2)
+	{
+		tool.error = STR_C("No line through this path");
+		return;
+	}
+	double distance;
+	tool.origin = project(tool.samples, tool.point, distance);
+	auto const length{tool.samples.back().chainage};
+	hekto_collect_found(length);
+	tool.line_set = kilometrage::line_at(tool.point);
+	tool.line = tool.own_km ? std::string{} : tool.line_set;
+	if (tool.line.empty() && false == tool.km_read)
+	{
+		tool.km_read = true;
+		hekto_read_kilometrage();
+	}
+	if (auto const *axis{tool.line.empty() ? nullptr : kilometrage::axis_of(tool.line)}; axis != nullptr)
+		hekto_posts_by_axis(*axis, length);
+	else
+		hekto_posts_by_km(length);
+	hekto_match_found();
 }
 
 void hekto_tool::hekto_remove_duplicates()
@@ -719,22 +793,100 @@ void hekto_tool::hekto_fix()
 	tool.dirty = true;
 }
 
-void hekto_tool::render_options()
+// the posts standing wrong or twice: the button moving the wrong ones, each one in a list flying the camera there
+void hekto_tool::render_hekto_wrong(std::ptrdiff_t const Wrong, std::ptrdiff_t const Duplicates)
 {
 	auto &tool{m_hekto};
-	auto *selected{m_selection.selected_track()};
-	auto const restart{tool.track == nullptr || (selected != nullptr && selected != tool.track && ImGui::SmallButton(STR_C("Along the line of the selected path")))};
-	if (tool.track != nullptr && selected != nullptr && selected != tool.track)
-		item_tooltip("The posts go along the line through the path selected now, not the one they were checked along");
-	if (restart)
+	if (Wrong > 0 || Duplicates > 0)
 	{
-		if (selected == nullptr)
+		if (Wrong > 0)
 		{
-			ImGui::TextDisabled("%s", STR_C("Select a path of the line, or RMB on it: Hectometre posts"));
-			return;
+			if (Duplicates > 0)
+				ImGui::SameLine();
+			if (ImGui::Button(format(STR_P("Move %d wrong post to its place", "Move %d wrong posts to their places", static_cast<long long>(Wrong)), static_cast<int>(Wrong)).c_str()))
+				hekto_fix();
+			item_tooltip("Moves each post standing farther from its place than the tolerance onto its place");
 		}
-		start(*selected, bezier{selected->m_paths.front()}.point(0.0));
+		ImGui::BeginChild("##hektowrong", ImVec2(0.0f, static_cast<float>(std::min(6, static_cast<int>(Wrong + Duplicates))) * ImGui::GetTextLineHeightWithSpacing() + 6.0f), true);
+		for (auto const &post : tool.found)
+		{
+			if (false == post.wrong && false == post.duplicate)
+				continue;
+			auto const label{post.duplicate ? format(STR_C("km %s duplicate##%u"), km_text(post.hectometres).c_str(), post.post.instance) : format(STR_C("km %s stands %.1f m from its place##%u"), km_text(post.hectometres).c_str(), post.distance, post.post.instance)};
+			if (ImGui::Selectable(label.c_str()))
+			{
+				m_view.fly_to(post.post.location, glm::normalize(glm::dvec3{-1.0, -0.8, -1.0}), 20.0);
+			}
+			item_tooltip("Flies the camera to this post");
+		}
+		ImGui::EndChild();
 	}
+}
+
+
+// the report of the check: how many posts are to place, wrong or duplicate, with the buttons mending them and the list of the wrong ones
+void hekto_tool::render_hekto_report()
+{
+	auto &tool{m_hekto};
+	auto const missing{std::ranges::count_if(tool.posts, [](hekto_post const &Post) { return Post.standing < 0; })};
+	auto const wrong{std::ranges::count_if(tool.found, [](hekto_found const &Post) { return Post.wrong; })};
+	auto const duplicates{std::ranges::count_if(tool.found, [](hekto_found const &Post) { return Post.duplicate; })};
+	ImGui::Text(STR_C("To place: %d"), static_cast<int>(missing));
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip(STR_C("Line %.0f m, km %s - %s. Standing: %zu, %d of them wrong"), tool.samples.empty() ? 0.0 : tool.samples.back().chainage, tool.posts.empty() ? "-" : km_text(std::min(tool.posts.front().hectometres, tool.posts.back().hectometres)).c_str(),
+		                  tool.posts.empty() ? "-" : km_text(std::max(tool.posts.front().hectometres, tool.posts.back().hectometres)).c_str(), tool.found.size(), static_cast<int>(wrong));
+	if (missing > 0)
+	{
+		if (main_button(format(STR_P("Place %d post", "Place %d posts", static_cast<long long>(missing)), static_cast<int>(missing)).c_str(), ImVec2(-1.0f, tall_button_height())))
+			hekto_place();
+		item_tooltip("Places a hectometre post at each hectometre of the line that has none standing by its place");
+	}
+	if (duplicates > 0)
+	{
+		if (ImGui::Button(format(STR_P("Remove %d duplicate post", "Remove %d duplicate posts", static_cast<long long>(duplicates)), static_cast<int>(duplicates)).c_str()))
+			hekto_remove_duplicates();
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip("%s", STR_C("Posts with a number another post nearer to its place already has"));
+	}
+	render_hekto_wrong(wrong, duplicates);
+	if (false == tool.status.empty())
+		ImGui::TextWrapped("%s", tool.status.c_str());
+}
+
+
+// the look of the posts, how they are turned, how far from the axis they stand and how far along the line they are checked
+void hekto_tool::render_hekto_more()
+{
+	auto &tool{m_hekto};
+	auto const changed = [&](bool const Changed) {
+		if (Changed)
+			tool.dirty = true;
+	};
+	ImGui::TextDisabled("%s", STR_C("Look"));
+	segmented("hektostyle", tool.style, {{0, STR_C("new"), "The models of new posts: przytorowe/slupek_hekto_nowy_*.inc"}, {1, STR_C("old"), "The models of old posts: przytorowe/slupek_hekto_stary_*.inc"}, {2, STR_C("rotten"), "The models of rotten posts: przytorowe/slupek_hekto_zgnity_*.inc"}, {3, STR_C("mixed"), "New, old and rotten ones at random, mostly new"}});
+	ImGui::TextDisabled("%s", STR_C("Turned by (deg)"));
+	if (segmented("hektoturn", tool.turn, {{0, "0", "No extra turn: the posts turned along the line, to the way the km grow"}, {90, "90", "Each post turned by 90 degrees more"}, {180, "180", "Each post turned round, by 180 degrees more"}, {270, "270", "Each post turned by 270 degrees more"}}))
+		tool.dirty = true;
+	if (begin_fields("##hektofields", 0.6f))
+	{
+		field_row("From the axis (m)");
+		changed(ImGui::InputDouble("##hektooffset", &tool.offset, 0.0, 0.0, "%.2f"));
+		item_tooltip("How far from the axis of the track the posts stand, 1.5 to 30 m");
+		field_row("Along the line each way (m)");
+		changed(ImGui::InputDouble("##hektoreach", &tool.reach, 0.0, 0.0, "%.0f"));
+		item_tooltip("How far along the line from the point the posts are checked and placed, each way, 100 m to 100 km");
+		field_row("Tolerance (m)");
+		changed(ImGui::InputDouble("##hektotolerance", &tool.tolerance, 0.0, 0.0, "%.1f"));
+		item_tooltip("A post standing farther than this from its place counts as wrong");
+		ImGui::EndTable();
+	}
+}
+
+
+// the km the posts go by: those of the line as the Kilometrage tool sets them, or the one given here
+void hekto_tool::render_hekto_km()
+{
+	auto &tool{m_hekto};
 	auto const changed = [&](bool const Changed) {
 		if (Changed)
 			tool.dirty = true;
@@ -786,30 +938,37 @@ void hekto_tool::render_options()
 		ImGui::TextDisabled("%s", STR_C("The kilometrage grows"));
 		changed(segmented("growth", tool.growth, {{1, STR_C("along the line"), "The km grow one way along the line, as the km of the posts drawn in the view show"}, {-1, STR_C("against it"), "The km grow the other way along the line"}}));
 	}
+}
+
+
+void hekto_tool::render_options()
+{
+	auto &tool{m_hekto};
+	auto *selected{m_selection.selected_track()};
+	auto const restart{tool.track == nullptr || (selected != nullptr && selected != tool.track && ImGui::SmallButton(STR_C("Along the line of the selected path")))};
+	if (tool.track != nullptr && selected != nullptr && selected != tool.track)
+		item_tooltip("The posts go along the line through the path selected now, not the one they were checked along");
+	if (restart)
+	{
+		if (selected == nullptr)
+		{
+			ImGui::TextDisabled("%s", STR_C("Select a path of the line, or RMB on it: Hectometre posts"));
+			return;
+		}
+		start(*selected, bezier{selected->m_paths.front()}.point(0.0));
+	}
+	auto const changed = [&](bool const Changed) {
+		if (Changed)
+			tool.dirty = true;
+	};
+	render_hekto_km();
 	ImGui::TextDisabled("%s", STR_C("Side, looking where it grows"));
 	changed(segmented("side", tool.side, {{1, STR_C("on the right"), "All the posts on the right of the line, looking the way the km grow"}, {-1, STR_C("on the left"), "All the posts on the left of the line, looking the way the km grow"}, {0, STR_C("alternately"), "The even hectometres on the right, the odd ones on the left"}}));
 	auto const more{ImGui::TreeNode(STR_C("More settings"))};
 	item_tooltip("The look of the posts, how they are turned, how far from the axis they stand and how far along the line they are checked");
 	if (more)
 	{
-		ImGui::TextDisabled("%s", STR_C("Look"));
-		segmented("hektostyle", tool.style, {{0, STR_C("new"), "The models of new posts: przytorowe/slupek_hekto_nowy_*.inc"}, {1, STR_C("old"), "The models of old posts: przytorowe/slupek_hekto_stary_*.inc"}, {2, STR_C("rotten"), "The models of rotten posts: przytorowe/slupek_hekto_zgnity_*.inc"}, {3, STR_C("mixed"), "New, old and rotten ones at random, mostly new"}});
-		ImGui::TextDisabled("%s", STR_C("Turned by (deg)"));
-		if (segmented("hektoturn", tool.turn, {{0, "0", "No extra turn: the posts turned along the line, to the way the km grow"}, {90, "90", "Each post turned by 90 degrees more"}, {180, "180", "Each post turned round, by 180 degrees more"}, {270, "270", "Each post turned by 270 degrees more"}}))
-			tool.dirty = true;
-		if (begin_fields("##hektofields", 0.6f))
-		{
-			field_row("From the axis (m)");
-			changed(ImGui::InputDouble("##hektooffset", &tool.offset, 0.0, 0.0, "%.2f"));
-			item_tooltip("How far from the axis of the track the posts stand, 1.5 to 30 m");
-			field_row("Along the line each way (m)");
-			changed(ImGui::InputDouble("##hektoreach", &tool.reach, 0.0, 0.0, "%.0f"));
-			item_tooltip("How far along the line from the point the posts are checked and placed, each way, 100 m to 100 km");
-			field_row("Tolerance (m)");
-			changed(ImGui::InputDouble("##hektotolerance", &tool.tolerance, 0.0, 0.0, "%.1f"));
-			item_tooltip("A post standing farther than this from its place counts as wrong");
-			ImGui::EndTable();
-		}
+		render_hekto_more();
 		ImGui::TreePop();
 	}
 	tool.offset = std::clamp(tool.offset, 1.5, 30.0);
@@ -821,52 +980,7 @@ void hekto_tool::render_options()
 		ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.3f, 1.0f), "%s", tool.error.c_str());
 		return;
 	}
-	auto const missing{std::ranges::count_if(tool.posts, [](hekto_post const &Post) { return Post.standing < 0; })};
-	auto const wrong{std::ranges::count_if(tool.found, [](hekto_found const &Post) { return Post.wrong; })};
-	auto const duplicates{std::ranges::count_if(tool.found, [](hekto_found const &Post) { return Post.duplicate; })};
-	ImGui::Text(STR_C("To place: %d"), static_cast<int>(missing));
-	if (ImGui::IsItemHovered())
-		ImGui::SetTooltip(STR_C("Line %.0f m, km %s - %s. Standing: %zu, %d of them wrong"), tool.samples.empty() ? 0.0 : tool.samples.back().chainage, tool.posts.empty() ? "-" : km_text(std::min(tool.posts.front().hectometres, tool.posts.back().hectometres)).c_str(),
-		                  tool.posts.empty() ? "-" : km_text(std::max(tool.posts.front().hectometres, tool.posts.back().hectometres)).c_str(), tool.found.size(), static_cast<int>(wrong));
-	if (missing > 0)
-	{
-		if (main_button(format(STR_P("Place %d post", "Place %d posts", static_cast<long long>(missing)), static_cast<int>(missing)).c_str(), ImVec2(-1.0f, tall_button_height())))
-			hekto_place();
-		item_tooltip("Places a hectometre post at each hectometre of the line that has none standing by its place");
-	}
-	if (duplicates > 0)
-	{
-		if (ImGui::Button(format(STR_P("Remove %d duplicate post", "Remove %d duplicate posts", static_cast<long long>(duplicates)), static_cast<int>(duplicates)).c_str()))
-			hekto_remove_duplicates();
-		if (ImGui::IsItemHovered())
-			ImGui::SetTooltip("%s", STR_C("Posts with a number another post nearer to its place already has"));
-	}
-	if (wrong > 0 || duplicates > 0)
-	{
-		if (wrong > 0)
-		{
-			if (duplicates > 0)
-				ImGui::SameLine();
-			if (ImGui::Button(format(STR_P("Move %d wrong post to its place", "Move %d wrong posts to their places", static_cast<long long>(wrong)), static_cast<int>(wrong)).c_str()))
-				hekto_fix();
-			item_tooltip("Moves each post standing farther from its place than the tolerance onto its place");
-		}
-		ImGui::BeginChild("##hektowrong", ImVec2(0.0f, static_cast<float>(std::min(6, static_cast<int>(wrong + duplicates))) * ImGui::GetTextLineHeightWithSpacing() + 6.0f), true);
-		for (auto const &post : tool.found)
-		{
-			if (false == post.wrong && false == post.duplicate)
-				continue;
-			auto const label{post.duplicate ? format(STR_C("km %s duplicate##%u"), km_text(post.hectometres).c_str(), post.post.instance) : format(STR_C("km %s stands %.1f m from its place##%u"), km_text(post.hectometres).c_str(), post.distance, post.post.instance)};
-			if (ImGui::Selectable(label.c_str()))
-			{
-				m_view.fly_to(post.post.location, glm::normalize(glm::dvec3{-1.0, -0.8, -1.0}), 20.0);
-			}
-			item_tooltip("Flies the camera to this post");
-		}
-		ImGui::EndChild();
-	}
-	if (false == tool.status.empty())
-		ImGui::TextWrapped("%s", tool.status.c_str());
+	render_hekto_report();
 }
 
 void hekto_tool::draw_overlay() const
@@ -887,39 +1001,34 @@ void hekto_tool::draw_overlay() const
 	}
 }
 
-void fouling_tool::fouling_update()
+// the switches the tool looks at: the selected one, or those around the camera or all of them. false (with the error set) if none can be picked
+bool fouling_tool::fouling_switches(TTrack *const Selected, std::vector<TTrack *> &Switches)
 {
 	auto &tool{m_fouling};
-	auto *selected{m_selection.selected_track()};
-	if (tool.scope == 0 && selected != tool.selected)
-		tool.dirty = true;
-	if (false == tool.dirty && tool.history == m_history.history_revision())
-		return;
-	tool.dirty = false;
-	tool.history = m_history.history_revision();
-	tool.selected = selected;
-	tool.points.clear();
-	tool.found.clear();
-	tool.error.clear();
-	std::vector<TTrack *> switches;
 	glm::dvec3 const camera{Global.pCamera.Pos};
 	if (tool.scope == 0)
 	{
-		if (selected == nullptr || selected->eType != tt_Switch)
+		if (Selected == nullptr || Selected->eType != tt_Switch)
 		{
 			tool.error = STR_C("Select a switch, or check around the camera");
-			return;
+			return false;
 		}
-		switches.push_back(selected);
+		Switches.push_back(Selected);
 	}
 	else
 	{
 		for (auto *track : simulation::Paths.sequence())
 			if (track != nullptr && track->eType == tt_Switch && false == track->m_editorremoved && (track->iCategoryFlag & 15) == kRailCategory && track->m_paths.size() >= 2 &&
 			    (tool.scope == 2 || glm::distance(track->location(), camera) <= tool.reach))
-				switches.push_back(track);
+				Switches.push_back(track);
 	}
-	for (auto *track : switches)
+	return true;
+}
+
+void fouling_tool::fouling_points_of(std::vector<TTrack *> const &Switches)
+{
+	auto &tool{m_fouling};
+	for (auto *track : Switches)
 	{
 		if (track->m_paths.size() < 2 || false == editor_track::is_supported(*track))
 			continue;
@@ -934,21 +1043,37 @@ void fouling_tool::fouling_update()
 		point.yaw = std::fmod(heading_of(found.back) + tool.turn, 360.0);
 		tool.points.push_back(point);
 	}
-	// markers standing: each goes to the nearest fouling point, the others are left alone
+}
+
+// the index of the fouling point nearest to the place, -1 if none, and how far it is
+static int nearest_fouling_point(std::vector<glm::dvec3> const &Positions, glm::dvec3 const &Location, double &Best)
+{
+	int nearest{-1};
+	Best = std::numeric_limits<double>::max();
+	for (int i = 0; i < static_cast<int>(Positions.size()); ++i)
+	{
+		auto const distance{plan_distance(Location, Positions[i])};
+		if (distance < Best)
+		{
+			Best = distance;
+			nearest = i;
+		}
+	}
+	return nearest;
+}
+
+// markers standing: each goes to the nearest fouling point, the others are left alone
+void fouling_tool::fouling_match_markers()
+{
+	auto &tool{m_fouling};
 	auto const markers{m_templates.standing_templates([](std::string const &File) { return File.find("w17") != std::string::npos || File.find("ukres") != std::string::npos; })};
+	std::vector<glm::dvec3> positions;
+	for (auto const &fouling : tool.points)
+		positions.push_back(fouling.position);
 	for (auto const &marker : markers)
 	{
-		int nearest{-1};
-		double best{std::numeric_limits<double>::max()};
-		for (int i = 0; i < static_cast<int>(tool.points.size()); ++i)
-		{
-			auto const distance{plan_distance(marker.location, tool.points[i].position)};
-			if (distance < best)
-			{
-				best = distance;
-				nearest = i;
-			}
-		}
+		double best;
+		auto const nearest{nearest_fouling_point(positions, marker.location, best)};
 		if (nearest < 0 || best > 40.0)
 			continue;
 		auto &point{tool.points[nearest]};
@@ -968,6 +1093,27 @@ void fouling_tool::fouling_update()
 			tool.found.push_back(found);
 		}
 	}
+}
+
+void fouling_tool::fouling_update()
+{
+	auto &tool{m_fouling};
+	auto *selected{m_selection.selected_track()};
+	if (tool.scope == 0 && selected != tool.selected)
+		tool.dirty = true;
+	if (false == tool.dirty && tool.history == m_history.history_revision())
+		return;
+	tool.dirty = false;
+	tool.history = m_history.history_revision();
+	tool.selected = selected;
+	tool.points.clear();
+	tool.found.clear();
+	tool.error.clear();
+	std::vector<TTrack *> switches;
+	if (false == fouling_switches(selected, switches))
+		return;
+	fouling_points_of(switches);
+	fouling_match_markers();
 	auto const missing{std::ranges::count_if(tool.points, [](fouling_point const &Point) { return Point.standing < 0; })};
 	auto const wrong{std::ranges::count_if(tool.found, [](fouling_found const &Found) { return Found.wrong; })};
 	tool.status = format(STR_C("%zu switches, %zu fouling points: %d without a marker, %d markers standing wrong"), switches.size(), tool.points.size(), static_cast<int>(missing), static_cast<int>(wrong));
@@ -1057,6 +1203,94 @@ std::optional<std::pair<int, bool>> fouling_tool::hit() const
 	return result;
 }
 
+// the spacing of the axes the markers stand at, the tolerances, the height, the model of the marker and how it is turned
+void fouling_tool::render_fouling_more()
+{
+	auto &tool{m_fouling};
+	auto const changed = [&](bool const Changed) {
+		if (Changed)
+			tool.dirty = true;
+	};
+	if (begin_fields("##foulingfields", 0.6f))
+	{
+		if (tool.scope == 1)
+		{
+			field_row("Around the camera (m)");
+			changed(ImGui::InputDouble("##foulingreach", &tool.reach, 0.0, 0.0, "%.0f"));
+			item_tooltip("The switches this near the camera are checked, 50 m to 50 km");
+		}
+		field_row("Spacing of the axes (m)");
+		changed(ImGui::InputDouble("##foulingspacing", &tool.spacing, 0.0, 0.0, "%.2f"));
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip("%s\n%s", STR_C("W17 where the axes of the tracks meeting at a switch are the spacing apart,\nhalf way between them"), STR_C("Nominally 3.50 m (Standardy techniczne PLK, tom II, 6.5). Where a track lies there in a curve under 250 m,\nthe widening of the gauge from its radius on the side of the other track is added by itself, of both tracks summed (6.6),\nand the leaning of the cars of a track on its cant towards the other one, taken 3.25 m up (Ie-1, bD)"));
+		field_row("Tolerance (m)");
+		changed(ImGui::InputDouble("##foulingtolerance", &tool.tolerance, 0.0, 0.0, "%.1f"));
+		item_tooltip("A marker standing farther than this from its place counts as wrong");
+		ImGui::EndTable();
+	}
+	changed(segmented("foulingheight", tool.height_mode, {{0, STR_C("On the ground"), "Each marker stands on the ground under its place"}, {1, STR_C("Over the rail heads"), "Each marker stands at the height of the rail heads of the two tracks, raised by the value below"}}));
+	if (tool.height_mode == 1 && begin_fields("##foulingheights", 0.6f))
+	{
+		field_row("by (m)");
+		changed(ImGui::InputDouble("##foulingby", &tool.height, 0.0, 0.0, "%.3f"));
+		item_tooltip("How much higher than the rail heads the marker stands, in m; below them when less than 0");
+		field_row("Height tolerance (m)");
+		changed(ImGui::InputDouble("##foulingheighttolerance", &tool.height_tolerance, 0.0, 0.0, "%.3f"));
+		item_tooltip("A marker higher or lower than its place by more than this counts as wrong");
+		tool.height_tolerance = std::clamp(tool.height_tolerance, 0.005, 1.0);
+		ImGui::EndTable();
+	}
+	ImGui::TextDisabled("%s", STR_C("Marker"));
+	segmented("foulingmodel", tool.model,
+	          {{0, "w17", "Round post (ip/pkp/w17.inc)"}, {1, "w17_new", "Round post, taller than w17 (ip/pkp/w17_new.inc)"}, {2, "w17_old", "Square post (ip/pkp/w17_old.inc)"}, {3, STR_C("I-beam"), "Post of an HEB I-beam (ip/pkp/w17_dwuteo.inc)"}});
+	ImGui::TextDisabled("%s", STR_C("Turned by (deg)"));
+	if (segmented("foulingturn", tool.turn, {{0, "0", "No extra turn: the markers turned along the tracks at the switch"}, {90, "90", "Each marker turned by 90 degrees more"}, {180, "180", "Each marker turned round, by 180 degrees more"}, {270, "270", "Each marker turned by 270 degrees more"}}))
+		tool.dirty = true;
+}
+
+
+// each marker to place or to mend: a click flies there, the button fixes it alone; in the view a click on its point does the same
+void fouling_tool::render_fouling_list(std::ptrdiff_t const Pending)
+{
+	auto &tool{m_fouling};
+	// each one: a click flies there, the button fixes it alone; in the view a click on its point does the same
+	ImGui::TextDisabled("%s", STR_C("Click the green or red point in the view: that one only"));
+	ImGui::BeginChild("##foulinglist", ImVec2(0.0f, static_cast<float>(std::min(8, static_cast<int>(Pending))) * ImGui::GetFrameHeightWithSpacing() + 6.0f), true);
+	auto const look{glm::normalize(glm::dvec3{-1.0, -0.8, -1.0})};
+	for (int i = 0; i < static_cast<int>(tool.points.size()); ++i)
+	{
+		auto const &point{tool.points[i]};
+		if (point.standing >= 0)
+			continue;
+		ImGui::PushID(i);
+		if (ImGui::SmallButton(STR_C("Place")))
+			place(i);
+		item_tooltip("Places the W17 marker of this fouling point alone");
+		ImGui::SameLine();
+		if (ImGui::Selectable(format(STR_C("%s: no W17"), point.track->name().c_str()).c_str()))
+			m_view.fly_to(point.position, look, 25.0);
+		item_tooltip("Flies the camera to this fouling point");
+		ImGui::PopID();
+	}
+	for (int i = 0; i < static_cast<int>(tool.found.size()); ++i)
+	{
+		auto const &found{tool.found[i]};
+		if (false == found.wrong)
+			continue;
+		ImGui::PushID(1000000 + i);
+		if (ImGui::SmallButton(STR_C("Fix")))
+			fix(i);
+		item_tooltip("Moves this marker alone onto its fouling point");
+		ImGui::SameLine();
+		if (ImGui::Selectable(format(STR_C("%s: W17 %.1f m off, %+.2f m high"), tool.points[found.point].track->name().c_str(), found.error, found.height_error).c_str()))
+			m_view.fly_to(found.marker.location, look, 25.0);
+		item_tooltip("Flies the camera to this marker");
+		ImGui::PopID();
+	}
+	ImGui::EndChild();
+}
+
+
 void fouling_tool::render_options()
 {
 	auto &tool{m_fouling};
@@ -1091,82 +1325,14 @@ void fouling_tool::render_options()
 		}
 		if (missing + wrong > 0)
 		{
-			// each one: a click flies there, the button fixes it alone; in the view a click on its point does the same
-			ImGui::TextDisabled("%s", STR_C("Click the green or red point in the view: that one only"));
-			ImGui::BeginChild("##foulinglist", ImVec2(0.0f, static_cast<float>(std::min(8, static_cast<int>(missing + wrong))) * ImGui::GetFrameHeightWithSpacing() + 6.0f), true);
-			auto const look{glm::normalize(glm::dvec3{-1.0, -0.8, -1.0})};
-			for (int i = 0; i < static_cast<int>(tool.points.size()); ++i)
-			{
-				auto const &point{tool.points[i]};
-				if (point.standing >= 0)
-					continue;
-				ImGui::PushID(i);
-				if (ImGui::SmallButton(STR_C("Place")))
-					place(i);
-				item_tooltip("Places the W17 marker of this fouling point alone");
-				ImGui::SameLine();
-				if (ImGui::Selectable(format(STR_C("%s: no W17"), point.track->name().c_str()).c_str()))
-					m_view.fly_to(point.position, look, 25.0);
-				item_tooltip("Flies the camera to this fouling point");
-				ImGui::PopID();
-			}
-			for (int i = 0; i < static_cast<int>(tool.found.size()); ++i)
-			{
-				auto const &found{tool.found[i]};
-				if (false == found.wrong)
-					continue;
-				ImGui::PushID(1000000 + i);
-				if (ImGui::SmallButton(STR_C("Fix")))
-					fix(i);
-				item_tooltip("Moves this marker alone onto its fouling point");
-				ImGui::SameLine();
-				if (ImGui::Selectable(format(STR_C("%s: W17 %.1f m off, %+.2f m high"), tool.points[found.point].track->name().c_str(), found.error, found.height_error).c_str()))
-					m_view.fly_to(found.marker.location, look, 25.0);
-				item_tooltip("Flies the camera to this marker");
-				ImGui::PopID();
-			}
-			ImGui::EndChild();
+			render_fouling_list(missing + wrong);
 		}
 	}
 	auto const more{ImGui::TreeNode(STR_C("More settings"))};
 	item_tooltip("The spacing of the axes the markers stand at, the tolerances, the height, the model of the marker and how it is turned");
 	if (more)
 	{
-		if (begin_fields("##foulingfields", 0.6f))
-		{
-			if (tool.scope == 1)
-			{
-				field_row("Around the camera (m)");
-				changed(ImGui::InputDouble("##foulingreach", &tool.reach, 0.0, 0.0, "%.0f"));
-				item_tooltip("The switches this near the camera are checked, 50 m to 50 km");
-			}
-			field_row("Spacing of the axes (m)");
-			changed(ImGui::InputDouble("##foulingspacing", &tool.spacing, 0.0, 0.0, "%.2f"));
-			if (ImGui::IsItemHovered())
-				ImGui::SetTooltip("%s\n%s", STR_C("W17 where the axes of the tracks meeting at a switch are the spacing apart,\nhalf way between them"), STR_C("Nominally 3.50 m (Standardy techniczne PLK, tom II, 6.5). Where a track lies there in a curve under 250 m,\nthe widening of the gauge from its radius on the side of the other track is added by itself, of both tracks summed (6.6),\nand the leaning of the cars of a track on its cant towards the other one, taken 3.25 m up (Ie-1, bD)"));
-			field_row("Tolerance (m)");
-			changed(ImGui::InputDouble("##foulingtolerance", &tool.tolerance, 0.0, 0.0, "%.1f"));
-			item_tooltip("A marker standing farther than this from its place counts as wrong");
-			ImGui::EndTable();
-		}
-		changed(segmented("foulingheight", tool.height_mode, {{0, STR_C("On the ground"), "Each marker stands on the ground under its place"}, {1, STR_C("Over the rail heads"), "Each marker stands at the height of the rail heads of the two tracks, raised by the value below"}}));
-		if (tool.height_mode == 1 && begin_fields("##foulingheights", 0.6f))
-		{
-			field_row("by (m)");
-			changed(ImGui::InputDouble("##foulingby", &tool.height, 0.0, 0.0, "%.3f"));
-			item_tooltip("How much higher than the rail heads the marker stands, in m; below them when less than 0");
-			field_row("Height tolerance (m)");
-			changed(ImGui::InputDouble("##foulingheighttolerance", &tool.height_tolerance, 0.0, 0.0, "%.3f"));
-			item_tooltip("A marker higher or lower than its place by more than this counts as wrong");
-			tool.height_tolerance = std::clamp(tool.height_tolerance, 0.005, 1.0);
-			ImGui::EndTable();
-		}
-		ImGui::TextDisabled("%s", STR_C("Marker"));
-		segmented("foulingmodel", tool.model,
-		          {{0, "w17", "Round post (ip/pkp/w17.inc)"}, {1, "w17_new", "Round post, taller than w17 (ip/pkp/w17_new.inc)"}, {2, "w17_old", "Square post (ip/pkp/w17_old.inc)"}, {3, STR_C("I-beam"), "Post of an HEB I-beam (ip/pkp/w17_dwuteo.inc)"}});
-		ImGui::TextDisabled("%s", STR_C("Turned by (deg)"));
-		if (segmented("foulingturn", tool.turn, {{0, "0", "No extra turn: the markers turned along the tracks at the switch"}, {90, "90", "Each marker turned by 90 degrees more"}, {180, "180", "Each marker turned round, by 180 degrees more"}, {270, "270", "Each marker turned by 270 degrees more"}}))
-			tool.dirty = true;
+		render_fouling_more();
 		ImGui::TreePop();
 	}
 	tool.reach = std::clamp(tool.reach, 50.0, 50000.0);

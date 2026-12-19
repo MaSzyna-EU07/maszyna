@@ -235,34 +235,36 @@ glm::dvec3 danger::at(double const Distance, std::pair<TTrack *, int> &Path) con
 	return glm::mix(line[i - 1], line[i], span > 1e-9 ? (Distance - along[i - 1]) / span : 1.0);
 }
 
-danger danger_ahead(TTrack &Track, int const Path, glm::dvec3 const &Point, bool const Forward, double const Limit, double const Behind, double const Spacing)
+namespace
+{
+// what danger_ahead() holds while it walks the track behind the point and ahead of it
+struct danger_scan
 {
 	danger result;
-	if (Track.m_paths.empty())
-		return result;
-	auto const path{std::clamp(Path, 0, static_cast<int>(Track.m_paths.size()) - 1)};
-	auto const from{parameter_of(Track, path, Point)};
-	// behind the point: a fouling point there puts it in the fouling zone
+	TTrack &track;
+	int path;
+	double spacing;
 	std::vector<glm::dvec3> back;
 	std::vector<double> backalong;
-	std::vector<std::pair<TTrack *, int>> backpaths;
-	walk(Track, path, from, false == Forward, Behind, back, backalong, backpaths, {});
-	for (auto i{back.size()}; i-- > 1;)
-	{
-		result.line.push_back(back[i]);
-		result.along.push_back(-backalong[i]);
-		result.paths.push_back(backpaths[i]);
-	}
-	for (auto &step : backalong)
-		step = -step;
 	std::vector<glm::dvec3> ahead;
 	std::vector<double> along;
 	std::vector<std::pair<TTrack *, int>> paths;
-	auto best{std::numeric_limits<double>::max()};
+	double best{std::numeric_limits<double>::max()};
+	// on a switch the train runs towards its start, its own fouling point, once the track ahead is known
+	bool own;
+	// a switch run onto from behind: its fouling point once its path is walked too, it may lie on it
+	std::pair<TTrack *, int> pending{nullptr, 0};
+
+	danger_scan(TTrack &Track, int const Path, double const Spacing, bool const Forward)
+	    : track(Track), path(Path), spacing(Spacing), own(Track.eType == tt_Switch && Track.m_paths.size() >= 2 && false == Forward)
+	{
+	}
+
 	// the fouling point of a switch run onto from the end of the path given, on that path, where it lies along the track so far
-	auto const trailing = [&](TTrack &Switch, int const SwitchPath) {
+	void trailing(TTrack &Switch, int const SwitchPath)
+	{
 		fouling found;
-		if (false == fouling_of(Switch, Spacing, kFoulingTrace, found))
+		if (false == fouling_of(Switch, spacing, kFoulingTrace, found))
 			return;
 		auto const point{SwitchPath == 0 ? found.main : found.branch};
 		double off;
@@ -278,19 +280,20 @@ danger danger_ahead(TTrack &Track, int const Path, glm::dvec3 const &Point, bool
 		result.distance = distance;
 		result.point = point;
 		result.spacing = found.spacing;
-	};
-	// on a switch the train runs towards its start, its own fouling point, once the track ahead is known
-	auto own{Track.eType == tt_Switch && Track.m_paths.size() >= 2 && false == Forward};
-	// a switch run onto from behind: its fouling point once its path is walked too, it may lie on it
-	std::pair<TTrack *, int> pending{nullptr, 0};
-	auto const settle = [&]() {
+	}
+
+	void settle()
+	{
 		if (pending.first != nullptr)
 			trailing(*pending.first, pending.second);
 		pending.first = nullptr;
-	};
-	walk(Track, path, from, Forward, Limit, ahead, along, paths, [&](TTrack &Next, int const NextPath, bool const Start, double const At) {
+	}
+
+	// the walk ahead runs onto a track; false stops it
+	bool enter(TTrack &Next, int const NextPath, bool const Start, double const At)
+	{
 		if (std::exchange(own, false))
-			trailing(Track, path);
+			trailing(track, path);
 		settle();
 		if (At > best + kFoulingReach)
 			return false;
@@ -311,13 +314,36 @@ danger danger_ahead(TTrack &Track, int const Path, glm::dvec3 const &Point, bool
 			result.point = ahead.back();
 		}
 		return false;
-	});
-	if (own)
-		trailing(Track, path);
-	settle();
-	result.line.insert(result.line.end(), ahead.begin(), ahead.end());
-	result.along.insert(result.along.end(), along.begin(), along.end());
-	result.paths.insert(result.paths.end(), paths.begin(), paths.end());
+	}
+};
+} // namespace
+
+danger danger_ahead(TTrack &Track, int const Path, glm::dvec3 const &Point, bool const Forward, double const Limit, double const Behind, double const Spacing)
+{
+	if (Track.m_paths.empty())
+		return danger{};
+	auto const path{std::clamp(Path, 0, static_cast<int>(Track.m_paths.size()) - 1)};
+	auto const from{parameter_of(Track, path, Point)};
+	danger_scan scan{Track, path, Spacing, Forward};
+	auto &result{scan.result};
+	// behind the point: a fouling point there puts it in the fouling zone
+	std::vector<std::pair<TTrack *, int>> backpaths;
+	walk(Track, path, from, false == Forward, Behind, scan.back, scan.backalong, backpaths, {});
+	for (auto i{scan.back.size()}; i-- > 1;)
+	{
+		result.line.push_back(scan.back[i]);
+		result.along.push_back(-scan.backalong[i]);
+		result.paths.push_back(backpaths[i]);
+	}
+	for (auto &step : scan.backalong)
+		step = -step;
+	walk(Track, path, from, Forward, Limit, scan.ahead, scan.along, scan.paths, [&scan](TTrack &Next, int const NextPath, bool const Start, double const At) { return scan.enter(Next, NextPath, Start, At); });
+	if (scan.own)
+		scan.trailing(Track, path);
+	scan.settle();
+	result.line.insert(result.line.end(), scan.ahead.begin(), scan.ahead.end());
+	result.along.insert(result.along.end(), scan.along.begin(), scan.along.end());
+	result.paths.insert(result.paths.end(), scan.paths.begin(), scan.paths.end());
 	return result;
 }
 
