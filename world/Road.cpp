@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/worldimport.h"
 
 #include "world/RoadOrder.h"
+#include "world/RoadRough.h"
 #include "world/Track.h"
 #include "vehicle/DynObj.h"
 #include "simulation/simulation.h"
@@ -1891,11 +1892,8 @@ std::vector<scene::shape_node> road_node::create_shapes() const
 	road_axis const axis{road.axis};
 	auto const length{axis.length()};
 	auto const step{axis.step()};
-	// an uneven road is made finer, along and across, so its surface, its sides and its markings follow its waves alike. with
-	// markings no point of one lies off the other by more than about a sixteenth of the height of the waves, less than the lift of
-	// the markings; without them a step twice as long is enough, at a quarter of the vertices (most dirt roads have no markings)
-	auto const roughdivisions{road.markings != marking_colour::none ? 8.0 : 4.0};
-	auto const roughstep{road.rough > 0.f ? std::max(0.25, rough_wave(road) / roughdivisions) : 0.0};
+	// an uneven road is made finer, along and across, so its surface, its sides and its markings follow its waves alike
+	auto const roughstep{RoadRoughStep(road.rough, rough_wave(road), road.markings != marking_colour::none)};
 	auto const finer = [roughstep](double const Step) { return roughstep > 0.0 ? std::min(Step, roughstep) : Step; };
 	auto const halfwidth{0.5 * road.width()};
 	double const texturelength{road.texturelength};
@@ -2315,12 +2313,9 @@ std::vector<scene::shape_node> road_node::create_shapes() const
 				auto const leftend{edge(station + stripe, 1.0)};
 				auto const rightstart{edge(station + slant, -1.0)};
 				auto const rightend{edge(station + slant + stripe, -1.0)};
-				lines.push_back({leftstart, upwards, {0.f, 0.f}});
-				lines.push_back({rightstart, upwards, {1.f, 0.f}});
-				lines.push_back({leftend, upwards, {0.f, 1.f}});
-				lines.push_back({rightstart, upwards, {1.f, 0.f}});
-				lines.push_back({rightend, upwards, {1.f, 1.f}});
-				lines.push_back({leftend, upwards, {0.f, 1.f}});
+				// on an uneven road in pieces as short as those of the surface, as only their corners are lifted with it
+				RoadHatchStripe(lines, {world_vertex{leftstart, upwards, {0.f, 0.f}}, world_vertex{leftend, upwards, {0.f, 1.f}}},
+				            {world_vertex{rightstart, upwards, {1.f, 0.f}}, world_vertex{rightend, upwards, {1.f, 1.f}}}, roughstep);
 			}
 		}
 	}

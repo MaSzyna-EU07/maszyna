@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -665,6 +666,50 @@ TEST_CASE("st43: restored from a snapshot under full power, it runs on as the on
 		CAPTURE(i);
 		CHECK(second->Ft() == doctest::Approx(first->Ft()).epsilon(1e-6));
 		CHECK(second->enrot == doctest::Approx(first->enrot).epsilon(1e-6));
+	}
+}
+
+namespace {
+
+// the controller back at 0 for a few seconds: the overcurrent relays drop out, and take the fuse back if it is theirs
+void controllerToZero(vehicle &Loco) {
+	auto const driven{test::driving(Loco)};
+	while (Loco->MainCtrlPowerPos() > 0) {
+		Loco->DecMainCtrl(1);
+	}
+	test::HoldSpeed(driven, 3.0, 2.0);
+}
+
+} // namespace
+
+// a snapshot of an earlier build of the ST43 has the state of the circuit only, or what its last step gave too but not
+// whether the fuse is the relays' own; restored, the fuse blown with a relay tripped is taken as theirs (the review of #787)
+TEST_CASE("st43: a snapshot of an earlier build, without the outcome of the last step or without the fuse, still restores") {
+	namespace snapshot = simulation::snapshot;
+	vehicle first{definition::source(st43_fiz), 0.0, "st43", 1};
+	auto const driven{test::driving(first)};
+	test::MakeReady(driven);
+	for (int i = 0; i < 60 && false == circuit_of(first).IsIdleForced(); ++i) {
+		first->IncMainCtrl(1);
+		test::HoldSpeed(driven, 3.0, 0.5);
+	}
+	REQUIRE(circuit_of(first).IsIdleForced());
+	REQUIRE(first->FuseFlag);
+	auto const saved{test::SnapshotOf(first.physics())};
+	auto const numbers{snapshot::text_numbers(saved.text("dieselcircuit"))};
+	auto const stateSize{physics::st43::MainCircuit::stateSize};
+	REQUIRE(numbers.size() > stateSize + 1);
+	for (auto const size : {stateSize, numbers.size() - 1, numbers.size()}) {
+		CAPTURE(size);
+		auto entry{saved};
+		entry.set("dieselcircuit", snapshot::numbers_text(std::span{numbers}.first(size)));
+		vehicle second{definition::source(st43_fiz), 0.0, "st43", 1};
+		snapshot::apply_mover(second.physics(), entry);
+		CHECK(circuit_of(second).IsIdleForced());
+		CHECK(second->FuseFlag);
+		controllerToZero(second);
+		CHECK_FALSE(circuit_of(second).IsIdleForced());
+		CHECK_FALSE(second->FuseFlag);
 	}
 }
 

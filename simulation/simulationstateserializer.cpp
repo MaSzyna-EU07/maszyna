@@ -1358,8 +1358,10 @@ state_serializer::deserialize_begin( std::string const &Scenariofile ) {
         true == Global.file_binary_terrain && false == Global.treegenx_classic && false == onplanet && Scenariofile != "$.scn" && Region->is_scene( Scenariofile ) };
     auto binaryterrain { false == terrainblocks && classicterrain };
 
-	// the text models the scenery names are parsed on the other processors while it loads
-	text_models_ahead::Start( Scenariofile );
+	// the text models the scenery names are parsed on the other processors while it loads (models.asyncload)
+	if( Global.modelsAsyncLoad ) {
+		text_models_ahead::Start( Scenariofile );
+	}
 	std::shared_ptr<deserializer_state> state { make_deserializer_state( Scenariofile, binaryterrain, terrainblocks, classicterrain ) };
     if( ( true == terrainblocks ) && ( false == state->input.taped() ) ) {
         // world.terrain needs the logic cache: where it's neither replayed nor recorded (a folder that can't be written), the load goes as

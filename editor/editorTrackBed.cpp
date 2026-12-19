@@ -50,7 +50,7 @@ void slopeRun(track_bed::Axis const &line, track_bed::SideProfile const &side, i
 			++end;
 		end = std::max(end, start + 1);
 		track_bed::Piece made;
-		made.name = std::format("{} {} {} {}", base, fill ? "nasyp" : "przekop", index == 0 ? "L" : "P", track_bed::Span(line, start, end));
+		made.name = std::format("{} {} {} {}", base, fill ? "nasyp" : "przekop", index == 0 ? "P" : "L", track_bed::Span(line, start, end));
 		for (auto n = start; n <= end; ++n)
 			made.outline.push_back(line.Aside(n, index, side.edge[n]));
 		for (auto n = end + 1; n-- > start;)
@@ -67,7 +67,7 @@ namespace track_bed
 
 glm::dvec2 Axis::Aside(std::size_t const k, int const side, double const offset) const
 {
-	return points[k] + left[k] * (side == 0 ? offset : -offset);
+	return points[k] + right[k] * (side == 0 ? offset : -offset);
 }
 
 Axis Resampled(std::vector<AxisPoint> const &points, double const step)
@@ -103,7 +103,7 @@ Axis Resampled(std::vector<AxisPoint> const &points, double const step)
 		auto direction{after - before};
 		auto const length{glm::length(direction)};
 		direction = length > 1e-9 ? direction / length : glm::dvec2{1.0, 0.0};
-		result.left.emplace_back(-direction.y, direction.x);
+		result.right.emplace_back(-direction.y, direction.x);
 	}
 	return result;
 }
@@ -295,7 +295,7 @@ void AxisGrid::limitsIn(std::int64_t const key, Query const &asked, std::array<d
 			continue;
 		// the point of the normal as far from both axes
 		for (int side = 0; side < 2; ++side)
-			if (auto const along{glm::dot(q, asked.line.left[asked.k] * (side == 0 ? 1.0 : -1.0))}; along > 1e-6)
+			if (auto const along{glm::dot(q, asked.line.right[asked.k] * (side == 0 ? 1.0 : -1.0))}; along > 1e-6)
 				limit[side] = std::min(limit[side], glm::dot(q, q) / (2.0 * along));
 	}
 }
