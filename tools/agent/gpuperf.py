@@ -88,8 +88,7 @@ def take_pass(values, found, mode, skipped):
 def views(path):
     """{view: {pass: median ms}} of the perf lines of a log; the lines of the views named settle or ending in _warm left out."""
     samples = {}
-    # Sonar S8707: a false positive, the log the user names, read by a tool they run
-    with open(path, encoding="utf-8", errors="replace") as log:  # NOSONAR
+    with open(path, encoding="utf-8", errors="replace") as log:  # NOSONAR: S8707, a log path given by the user to a tool they run
         for line in log:
             match = PERF.search(line)
             if match is None or match.group(1) == "settle" or match.group(1).endswith("_warm"):

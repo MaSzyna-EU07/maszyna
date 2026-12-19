@@ -802,7 +802,8 @@ vulkan14_renderer::indirect_counts vulkan14_renderer::draw_indirect_depth(vk14::
 		}
 		auto const textureOf = [&prepass_texture, prepassclass](std::size_t const Index, texture_handle &Texture) { return prepass_texture(Index, prepassclass, Texture); };
 		auto const sameKind = [this](std::size_t const Index, std::size_t const Other) { return sameDrawKind(m_indirectdraws, m_indirectcommands, Index, Other); };
-		auto const walk = [this](texture_handle const Texture) { walk_texture(0, Texture); };
+		// the texture of the alpha test of the prepass, which the record of the walk for the colour pass doesn't take (bindTexture())
+		auto const walk = [this](texture_handle const Texture) { bindTexture(0, Texture); };
 		auto const drawRun = [this, &Cull, Set, multidraw, &program, blend](std::size_t const Index, std::uint32_t const Drawcount) { return draw_indirect(Cull, Set, Index, Drawcount, runProgram(multidraw, program), blend); };
 		prepass_class_calls<decltype(textureOf), decltype(sameKind), decltype(walk), decltype(drawRun)> const calls{textureOf, sameKind, walk, drawRun};
 		drawPrepassClass(counts, prepass_class_draws{count, longest, multidraw != nullptr, prepassclass == 2}, calls);

@@ -636,6 +636,9 @@ existing data.
 - **The depth prepass draws without the alpha test what the test keeps whole** (#914): a texture every texel of which
   passes the alpha test of the shadow maps, on a material whose opacity tests no higher than that, has its depth drawn
   by the program without the test, in both renderers. The depth is the same. Notices: nothing but the time of the frame.
+- **Vulkan: the colour pass draws the walk of the scene its depth pass recorded** (#914), as the OpenGL renderer does:
+  `gfx.depthprepass.replay` (`yes` by default) now applies to both renderers; `no` walks the scene twice, as before. Notices:
+  nothing but the time of the frame.
 - **`gfx.shadow.smallcasters`** (#914, new, 0 by default, off): models smaller than this many texels of a cascade cast
   no sun shadow in it.
 

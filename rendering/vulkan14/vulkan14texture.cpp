@@ -417,7 +417,8 @@ uploader::HostCopyLimits uploader::probeHostCopy(VkFormat Format) const
 		return limits;
 	}
 	// without resizable bar the device memory the host sees is a window of a few hundred megabytes: the textures filled by the host
-	// fill it, and the ones after them go to the memory of the host, where every frame reads them across the bus
+	// fill it, and the ones after them go to the memory of the host, where every frame reads them across the bus. a discrete card
+	// goes to the staging buffers by the rule below anyway; this one keeps any other device with such a window (a virtual gpu)
 	VkPhysicalDeviceMemoryProperties const *memory{nullptr};
 	vmaGetMemoryProperties(m_allocator->handle(), &memory);
 	auto const heap{memory->memoryHeaps[memory->memoryTypes[memorytype].heapIndex].size};

@@ -2144,9 +2144,9 @@ void vulkan14_renderer::build_weather_pyramid(std::size_t const Index)
 	}
 }
 
-// the depth of the whole opaque scene of the colour pass, before its colour (opengl46_renderer::Render_Scene_Depth() without the
-// record of the walk, gfx.depthprepass.replay no): the same walk as the colour pass makes (the cab drawn early, then the region)
-// with the programs of the depth prepass, the depth a little farther than the surface, so the colour pass which tests and writes
+// the depth of the whole opaque scene of the colour pass, before its colour (opengl46_renderer::Render_Scene_Depth()): the same walk
+// as the colour pass makes (the cab drawn early, then the region; the walk of the region recorded for the colour pass with
+// gfx.depthprepass.replay, replayScene()) with the programs of the depth prepass, the depth a little farther than the surface, so the colour pass which tests and writes
 // its depth as usual passes where it's the same surface. the rendering of the colour is ended for it and begun again after it;
 // the depth is resolved or copied for the contact shadows
 void vulkan14_renderer::render_scene_depth(std::size_t const Index, glm::mat4 const &Future)
