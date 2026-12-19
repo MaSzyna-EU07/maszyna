@@ -715,7 +715,7 @@ bool editor_mode::nose_controls(std::vector<std::string> &Rootstatements)
 	auto const file{root + "_dzioby.scm"};
 	std::ostringstream text;
 	auto noses{0};
-	for (auto *track : simulation::Paths.sequence())
+	for (auto const *track : simulation::Paths.sequence())
 	{
 		if (track == nullptr || track->m_editorremoved || track->eType != tt_Switch || track->SwitchExtension == nullptr || false == track->SwitchExtension->m_movablenose || track->name().empty())
 			continue;

@@ -625,7 +625,7 @@ void hekto_tool::hekto_posts_by_axis(kilometrage::axis const &Axis, double const
 // the posts by the kilometrage given here: a post at each hectometre along the line
 void hekto_tool::hekto_posts_by_km(double const Length)
 {
-	auto &tool{m_hekto};
+	auto const &tool{m_hekto};
 	auto const km_at = [&](double const Chainage) { return tool.km + tool.growth * (Chainage - tool.origin) / 1000.0; };
 	auto const low{std::max(0, static_cast<int>(std::ceil(std::min(km_at(0.0), km_at(Length)) * 10.0 - 1e-6)))};
 	auto const high{static_cast<int>(std::floor(std::max(km_at(0.0), km_at(Length)) * 10.0 + 1e-6))};
@@ -795,7 +795,7 @@ void hekto_tool::hekto_fix()
 // the posts standing wrong or twice: the button moving the wrong ones, each one in a list flying the camera there
 void hekto_tool::render_hekto_wrong(std::ptrdiff_t const Wrong, std::ptrdiff_t const Duplicates)
 {
-	auto &tool{m_hekto};
+	auto const &tool{m_hekto};
 	if (Wrong > 0 || Duplicates > 0)
 	{
 		if (Wrong > 0)
@@ -1384,12 +1384,12 @@ editor_selftest_result hekto_tool::selftest(std::string const &Command, std::ist
 		}
 		start(*track, track->m_paths.front().points[segment_data::point::start]);
 		auto &tool{m_hekto};
-		if (values.count("reach"))
+		if (values.contains("reach"))
 			tool.reach = std::stod(values["reach"]);
 		tool.own_km = values["own"] == "1";
 		tool.dirty = true;
 		hekto_update();
-		if (values.count("km"))
+		if (values.contains("km"))
 		{
 			tool.km = std::stod(values["km"]);
 			tool.growth = values["growth"] == "-1" ? -1 : 1;
@@ -1440,9 +1440,9 @@ editor_selftest_result fouling_tool::selftest(std::string const &Command, std::i
 			m_view.show_track_tab(editor_track_tab::lineside);
 			m_tab.expand = true;
 		}
-		tool.scope = std::stoi(values.count("scope") ? values["scope"] : "2");
+		tool.scope = std::stoi(values.contains("scope") ? values["scope"] : "2");
 		tool.height_mode = values["mode"] == "ground" ? 0 : 1;
-		tool.height = std::stod(values.count("height") ? values["height"] : "0");
+		tool.height = std::stod(values.contains("height") ? values["height"] : "0");
 		tool.dirty = true;
 		fouling_update();
 		WriteLog("SELFTEST fouling: " + tool.status);

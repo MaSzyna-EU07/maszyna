@@ -142,7 +142,7 @@ void selftestSharedZones(std::istringstream &words)
 		auto const length{track->eType == tt_Switch ? track->SwitchExtension->Segments[path]->GetLength() : track->Segment->GetLength()};
 		WriteLog(format("SELFTEST sharedzones %s path %d (%.2f m):%s", name.c_str(), path, length, zones_text(*track, path).c_str()));
 		// the track going on from the end of the path, and how far past the end the shared timbers reach along it
-		auto *next{track->eType == tt_Switch ? track->SwitchExtension->pNexts[path] : track->trNext};
+		auto const *next{track->eType == tt_Switch ? track->SwitchExtension->pNexts[path] : track->trNext};
 		if (next == nullptr || next->eType != tt_Normal || next->Segment == nullptr)
 			continue;
 		glm::dvec3 end;
@@ -187,7 +187,7 @@ void selftestBeamsNear(std::istringstream &words)
 	double z{0.0};
 	double radius{3.0};
 	words >> x >> z >> radius;
-	for (auto *track : simulation::Paths.sequence())
+	for (auto const *track : simulation::Paths.sequence())
 	{
 		if (track == nullptr || track->m_editorremoved || false == track->m_sleepers3d.active)
 			continue;

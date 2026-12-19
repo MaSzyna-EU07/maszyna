@@ -233,7 +233,7 @@ void appendEscaped(char const c, std::istream &stream, std::string &out)
 			n2 -= 7;
 		if (n2 > 16)
 			n2 -= 32;
-		out += n1 << 4 | n2;
+		out += static_cast<char>(n1 << 4 | n2);
 	}
 }
 
@@ -248,7 +248,7 @@ std::string locale::parse_c_literal(const std::string &str)
 	bool escape = false;
 
 	char c;
-	while ((c = stream.get()) != std::char_traits<char>::eof()) {
+	while ((c = static_cast<char>(stream.get())) != std::char_traits<char>::eof()) {
 		if (!escape && c == '"')
 			active = !active;
 		else if (active && !escape && c == '\\')

@@ -192,7 +192,7 @@ bool slip_part(TTrack const &Switch)
 	return towards_switch(Switch, Switch.m_paths[0].points[segment_data::point::end]) && towards_switch(Switch, Switch.m_paths[1].points[segment_data::point::end]);
 }
 
-void recordMeasured(TTrack *track, editor_track::switch_template const &shape)
+void recordMeasured(TTrack const *track, editor_track::switch_template const &shape)
 {
 	switch_store::record entry;
 	entry.kind = "switch";
@@ -356,12 +356,12 @@ struct crossover_outcome
 // the crossover of two switches judged and, when writing, kept
 crossover_outcome crossover_record(bool const Write, TTrack *const First, crossover_insert const &Found, double const Spacing)
 {
-	auto *second{Found.second};
+	auto const *second{Found.second};
 	auto const &insert{Found.tracks};
 	auto const direct{Found.direct};
 	auto const length{Found.length};
 	auto const spacing{Spacing};
-	auto *first{First};
+	auto const *first{First};
 	auto const name = [](TTrack const *Track) { return name_of(*Track); };
 	auto const odd = [&](std::string const &Why) { return crossover_outcome{crossover_outcome::kind::odd, name(first) + " + " + name(second) + ": " + Why}; };
 	if (false == switch_store::connections(*first).empty())
@@ -405,7 +405,7 @@ void editor_mode::digitize_crossovers(digitize_report &Report, bool const Write)
 		auto *second{found.second};
 		if (second == nullptr || slip_part(*second))
 			continue;
-		if (seen.count({second, first}) > 0)
+		if (seen.contains({second, first}))
 			continue;
 		seen.insert({first, second});
 		// the two switches face each other from two tracks side by side

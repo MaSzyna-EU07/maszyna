@@ -356,7 +356,7 @@ void image_cache::work()
 		auto *pixels{file.empty() ? nullptr : stbi_load(file.c_str(), &width, &height, &components, 4)};
 		if (pixels != nullptr && width > 0 && height > 0)
 		{
-			scaleDown(pixels, width, height, m_size, image.width, image.height, image.rgba);
+			scaleDown(pixels, width, height, static_cast<float>(m_size), image.width, image.height, image.rgba);
 		}
 		if (pixels != nullptr)
 		{
