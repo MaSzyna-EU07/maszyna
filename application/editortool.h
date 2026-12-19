@@ -148,9 +148,9 @@ struct nmt_place
 	bool shapes{true}; // not a bridge nor a tunnel
 };
 
-inline std::map<std::string, std::string> selftest_values(std::istringstream &Words)
+inline std::map<std::string, std::string, std::less<>> selftest_values(std::istringstream &Words)
 {
-	std::map<std::string, std::string> values;
+	std::map<std::string, std::string, std::less<>> values;
 	std::string pair;
 	while (Words >> pair)
 	{
