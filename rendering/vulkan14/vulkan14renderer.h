@@ -328,9 +328,9 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	// through the cpu); the rendering of the map set up by the maps; the maps put in the layout the shading reads them in
 	void render_local_shadows();
 	void render_lamp_shadows();
-	void render_lamp_shadow(std::size_t const Slot, bool const Vehicles, TDynamicObject *Cab);
+	void render_lamp_shadow(std::size_t const Slot, bool const Vehicles, TDynamicObject const *Cab);
 	void render_headlight_shadows();
-	void render_headlight_shadow(std::size_t const Slot, light_array::light_record const &Light, TDynamicObject *Cab);
+	void render_headlight_shadow(std::size_t const Slot, light_array::light_record const &Light, TDynamicObject const *Cab);
 	vk14::instance_cull *light_shadow_cull(std::vector<std::unique_ptr<vk14::instance_cull>> &Culls, std::size_t const Index, bool const Enabled);
 	void begin_local_shadow_rendering();
 	void begin_local_shadow_target();
