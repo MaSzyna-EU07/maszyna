@@ -45,7 +45,7 @@ std::vector<double> unlimited(std::size_t const count)
 
 } // namespace
 
-TEST_CASE("track bed: the axis is resampled every step at most, the ends kept, the normals to the left")
+TEST_CASE("track bed: the axis is resampled every step at most, the ends kept, the normals to the right")
 {
 	auto const line{straight(100.0, 7.0)};
 	REQUIRE(line.Size() == 16); // 100 / 7 -> 15 steps of 6.67 m
@@ -53,8 +53,9 @@ TEST_CASE("track bed: the axis is resampled every step at most, the ends kept, t
 	CHECK(line.station.back() == doctest::Approx(100.0));
 	CHECK(line.points.back().x == doctest::Approx(100.0));
 	CHECK(line.station[1] == doctest::Approx(100.0 / 15.0));
-	CHECK(line.left[5].x == doctest::Approx(0.0));
-	CHECK(line.left[5].y == doctest::Approx(1.0));
+	// along x, to the west: the right is +z, the north
+	CHECK(line.right[5].x == doctest::Approx(0.0));
+	CHECK(line.right[5].y == doctest::Approx(1.0));
 	CHECK(line.Aside(5, 0, 2.0).y == doctest::Approx(2.0));
 	CHECK(line.Aside(5, 1, 2.0).y == doctest::Approx(-2.0));
 }
@@ -144,8 +145,8 @@ TEST_CASE("track bed: the slopes are pieces of each run, embankment or cutting, 
 	std::vector<track_bed::Piece> pieces;
 	track_bed::SlopePieces(line, sides, "L1", 100.0, pieces);
 	REQUIRE(pieces.size() == 2);
-	CHECK(pieces[0].name == "L1 nasyp L km 000.000-000.015");
-	CHECK(pieces[1].name == "L1 przekop P km 000.025-000.045");
+	CHECK(pieces[0].name == "L1 nasyp P km 000.000-000.015");
+	CHECK(pieces[1].name == "L1 przekop L km 000.025-000.045");
 	CHECK_FALSE(pieces[0].bed);
 	CHECK(pieces[0].outline.front().y == doctest::Approx(3.0));
 	CHECK(pieces[0].outline.back().y == doctest::Approx(7.0));
