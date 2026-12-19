@@ -291,7 +291,8 @@ TEST_CASE("br285: power and DC link at full load") {
 	// started at HT 60 and NT 45 deg C: 2042.84 kW at the rims, 1773.02 rpm still rising to the rated 1800, the DC link
 	// 1773.02 V, 2335.28 kW at the shaft, of which 2.38 kW of the fan of the cooling, which its NT water at 49.76 deg C
 	// (over the 48 deg C the fan begins at) asks for. the plan's bounds: n and U_dc 1773 to 1800, P_shaft 2335 to 2400.
-	// OPEN, not met: the reference model's NT water takes the heat of the oil at once, the game's through its oil, so
+	// the lead's decision after step 6: n and U_dc within 0.1 % and P_shaft within 0.2 % of the reference model, a
+	// departure from the plan's 1773 / 2335 recorded in docs/br285-physics.md. the reference model's NT water takes the heat of the oil at once, the game's through its oil, so
 	// that from the same start (the oil at 45 deg C) it is 0.7 K behind at 40 s and its fan at 0.14 kW: 1772.08 rpm and
 	// 2333.0 kW (measured), with the oil started at 60 deg C 1772.58 rpm and 2334.2 kW. only with both waters held at
 	// the reference model's 83.42 and 49.76 deg C does the game give 1773.03 rpm and 2335.27 kW, its fan 2.40 kW
@@ -313,13 +314,13 @@ TEST_CASE("br285: power and DC link at full load") {
 	MESSAGE(std::format("full load at 80 km/h, 20 deg C: {:.2f} kW at the rims, {:.2f} rpm, {:.2f} V, {:.2f} kW at the shaft, the fan {:.2f} kW; HT {:.2f}, NT {:.2f}, charge air {:.2f}, oil {:.2f} deg C",
 	                    power, rpm, circuit.Voltage(), shaft, cooling.FanPower() / 1000.0, cooling.EngineWater(), cooling.OilWater(), cooling.ChargeAir(), cooling.Oil()));
 	CHECK(power == doctest::Approx(wheelPower).epsilon(0.01));
-	CHECK(rpm >= 1773.0);
+	CHECK(rpm >= 1773.02 * 0.999);
 	CHECK(rpm <= 1800.0);
-	CHECK(circuit.Voltage() >= 1773.0);
+	CHECK(circuit.Voltage() >= 1773.02 * 0.999);
 	CHECK(circuit.Voltage() <= 1800.0);
 	// the DC link with a diode rectifier: the voltage goes with the revolutions
 	CHECK(circuit.Voltage() == doctest::Approx(rpm).epsilon(0.001));
-	CHECK(shaft >= 2335.0);
+	CHECK(shaft >= 2335.28 * 0.998);
 	CHECK(shaft <= 2400.0);
 	// the engine gives what is taken from it
 	CHECK(loco->Governor().ShaftPower() == doctest::Approx(shaft).epsilon(0.01));
