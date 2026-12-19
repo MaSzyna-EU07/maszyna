@@ -949,6 +949,14 @@ std::string format_bbox(double const MinX, double const MinY, double const MaxX,
 	return std::format("{:.3f},{:.3f},{:.3f},{:.3f}", MinX, MinY, MaxX, MaxY);
 }
 
+// the heights equal to the nodata of the source made unknown
+void blank_nodata(std::vector<float> &Heights, double const Nodata)
+{
+	for (auto &value : Heights)
+		if (std::abs(value - Nodata) < 1e-3)
+			value = std::numeric_limits<float>::quiet_NaN();
+}
+
 // a response which is a GeoTIFF, put into the raster by its own tags; none where it's an image to decode
 std::optional<fetched> read_georeferenced(std::vector<std::uint8_t> const &data, fs::path const &path, source const &Source, bool const terrain, raster &Out, std::string &Error)
 {
@@ -1047,6 +1055,83 @@ fetched fetch_service(editor_http::client &Client, source const &Source, target_
 	return fetched::data;
 }
 
+// the level of the tiles: imagery as fine as the target pixel (on the ground: the Mercator scale is 1/cos of the latitude), terrain as set
+int tile_zoom(source const &Source, target_grid const &Grid, double const MinX, double const MinY, double const MaxX, double const MaxY, double const World)
+{
+	if (Source.what == kind::terrain)
+		return Source.zoom;
+	double latitude;
+	double longitude;
+	to_geographic(Source.system, 0.5 * (MinX + MaxX), 0.5 * (MinY + MaxY), latitude, longitude);
+	auto const ground{Grid.pixel * Source.magnify / std::max(0.05, std::cos(latitude))}; // the target pixel in Mercator metres
+	return std::clamp(static_cast<int>(std::ceil(std::log2(World / 256.0 / ground))), 0, Source.zoom);
+}
+
+// the tiles of one level covering an area
+struct tile_span
+{
+	int zoom;
+	int first_x;
+	int last_x;
+	int first_y;
+	int last_y;
+};
+
+// the span of tiles over the area, no more than 8 x 8 of them in one go (the level lowered till they are)
+tile_span span_of_tiles(int Zoom, double const MinX, double const MinY, double const MaxX, double const MaxY, double const World)
+{
+	tile_span span{Zoom, 0, 0, 0, 0};
+	while (true)
+	{
+		auto const tiles{static_cast<double>(1 << span.zoom)};
+		auto const size{World / tiles};
+		span.first_x = static_cast<int>(std::floor((MinX + World / 2.0) / size));
+		span.last_x = static_cast<int>(std::floor((MaxX + World / 2.0) / size));
+		span.first_y = static_cast<int>(std::floor((World / 2.0 - MaxY) / size));
+		span.last_y = static_cast<int>(std::floor((World / 2.0 - MinY) / size));
+		if ((span.last_x - span.first_x + 1) * (span.last_y - span.first_y + 1) <= 64 || span.zoom == 0)
+			break;
+		--span.zoom;
+	}
+	auto const count{1 << span.zoom};
+	span.first_x = std::clamp(span.first_x, 0, count - 1);
+	span.last_x = std::clamp(span.last_x, 0, count - 1);
+	span.first_y = std::clamp(span.first_y, 0, count - 1);
+	span.last_y = std::clamp(span.last_y, 0, count - 1);
+	return span;
+}
+
+// a tile of Pixels square, its corner at Left, Top of the raster
+void paint_tile(source const &Source, bool const Terrain, std::vector<std::uint8_t> const &Pixels, int const TilePixels, int const Left, int const Top, raster &Out)
+{
+	for (int row = 0; row < TilePixels; ++row)
+		for (int column = 0; column < TilePixels; ++column)
+		{
+			auto const *pixel{&Pixels[(static_cast<std::size_t>(row) * TilePixels + column) * 4]};
+			auto const index{static_cast<std::size_t>(Top + row) * Out.width + Left + column};
+			if (false == Terrain)
+				std::memcpy(&Out.rgba[index * 4], pixel, 4);
+			else if (Source.terrarium)
+				Out.heights[index] = static_cast<float>(pixel[0] * 256.0 + pixel[1] + pixel[2] / 256.0 - 32768.0);
+		}
+}
+
+// the raster made when the first tile is in, at its size
+void start_raster(tile_span const &Span, int const TilePixels, bool const Terrain, double const World, raster &Out)
+{
+	auto const size{World / (1 << Span.zoom)};
+	Out.width = (Span.last_x - Span.first_x + 1) * TilePixels;
+	Out.height = (Span.last_y - Span.first_y + 1) * TilePixels;
+	Out.x = Span.first_x * size - World / 2.0;
+	Out.y = World / 2.0 - Span.first_y * size;
+	Out.step_y = size / TilePixels;
+	Out.step_x = Out.step_y;
+	if (Terrain)
+		Out.heights.assign(static_cast<std::size_t>(Out.width) * Out.height, std::numeric_limits<float>::quiet_NaN());
+	else
+		Out.rgba.assign(static_cast<std::size_t>(Out.width) * Out.height * 4, 0);
+}
+
 // the tiles of an XYZ service covering the target grid, put together into one raster of Web Mercator
 fetched fetch_tiles(editor_http::client &Client, source const &Source, target_grid const &Grid, fs::path const &Cache, raster &Out, std::string &Error,
                     editor_http::stop_check const &Stop)
@@ -1057,51 +1142,17 @@ fetched fetch_tiles(editor_http::client &Client, source const &Source, target_gr
 	double maxy;
 	native_bounds(Grid, Source.system, 0.0, minx, miny, maxx, maxy);
 	auto const world{2.0 * pi * mercator_radius};
-	// the level: imagery as fine as the target pixel (on the ground: the Mercator scale is 1/cos of the latitude), terrain as set
-	int zoom{Source.zoom};
-	if (Source.what != kind::terrain)
-	{
-		double latitude;
-		double longitude;
-		to_geographic(Source.system, 0.5 * (minx + maxx), 0.5 * (miny + maxy), latitude, longitude);
-		auto const ground{Grid.pixel * Source.magnify / std::max(0.05, std::cos(latitude))}; // the target pixel in Mercator metres
-		zoom = std::clamp(static_cast<int>(std::ceil(std::log2(world / 256.0 / ground))), 0, Source.zoom);
-	}
-	// no more than 8 x 8 tiles in one go
-	int first_x;
-	int last_x;
-	int first_y;
-	int last_y;
-	while (true)
-	{
-		auto const tiles{static_cast<double>(1 << zoom)};
-		auto const size{world / tiles};
-		first_x = static_cast<int>(std::floor((minx + world / 2.0) / size));
-		last_x = static_cast<int>(std::floor((maxx + world / 2.0) / size));
-		first_y = static_cast<int>(std::floor((world / 2.0 - maxy) / size));
-		last_y = static_cast<int>(std::floor((world / 2.0 - miny) / size));
-		if ((last_x - first_x + 1) * (last_y - first_y + 1) <= 64 || zoom == 0)
-			break;
-		--zoom;
-	}
-	auto const count{1 << zoom};
-	first_x = std::clamp(first_x, 0, count - 1);
-	last_x = std::clamp(last_x, 0, count - 1);
-	first_y = std::clamp(first_y, 0, count - 1);
-	last_y = std::clamp(last_y, 0, count - 1);
+	auto const span{span_of_tiles(tile_zoom(Source, Grid, minx, miny, maxx, maxy, world), minx, miny, maxx, maxy, world)};
 	auto const terrain{Source.what == kind::terrain};
 	int tile_pixels{256};
-	auto const across{last_x - first_x + 1};
-	auto const down{last_y - first_y + 1};
-	auto const size{world / count};
 	bool any{false};
-	for (int ty = first_y; ty <= last_y; ++ty)
-		for (int tx = first_x; tx <= last_x; ++tx)
+	for (int ty = span.first_y; ty <= span.last_y; ++ty)
+		for (int tx = span.first_x; tx <= span.last_x; ++tx)
 		{
-			auto url{replace_all(Source.url, "{z}", std::to_string(zoom))};
+			auto url{replace_all(Source.url, "{z}", std::to_string(span.zoom))};
 			url = replace_all(url, "{x}", std::to_string(tx));
 			url = replace_all(url, "{y}", std::to_string(ty));
-			auto const path{Cache / Source.name / std::to_string(zoom) / std::to_string(tx) / std::format("{}.img", ty)};
+			auto const path{Cache / Source.name / std::to_string(span.zoom) / std::to_string(tx) / std::format("{}.img", ty)};
 			std::vector<std::uint8_t> data;
 			auto const result{download(Client, url, path, false, data, Error, Stop)};
 			if (result == fetched::failed)
@@ -1120,37 +1171,13 @@ fetched fetch_tiles(editor_http::client &Client, source const &Source, target_gr
 			}
 			if (false == any)
 			{
-				// the raster made when the first tile is in, at its size
 				any = true;
 				tile_pixels = width;
-				Out.width = across * tile_pixels;
-				Out.height = down * tile_pixels;
-				Out.x = first_x * size - world / 2.0;
-				Out.y = world / 2.0 - first_y * size;
-				Out.step_y = size / tile_pixels;
-				Out.step_x = Out.step_y;
-				if (terrain)
-					Out.heights.assign(static_cast<std::size_t>(Out.width) * Out.height, std::numeric_limits<float>::quiet_NaN());
-				else
-					Out.rgba.assign(static_cast<std::size_t>(Out.width) * Out.height * 4, 0);
+				start_raster(span, tile_pixels, terrain, world, Out);
 			}
 			if (width != tile_pixels)
 				continue; // tiles of one service are all of a size
-			auto const left{(tx - first_x) * tile_pixels};
-			auto const top{(ty - first_y) * tile_pixels};
-			for (int row = 0; row < tile_pixels; ++row)
-				for (int column = 0; column < tile_pixels; ++column)
-				{
-					auto const *pixel{&pixels[(static_cast<std::size_t>(row) * tile_pixels + column) * 4]};
-					auto const index{static_cast<std::size_t>(top + row) * Out.width + left + column};
-					if (terrain)
-					{
-						if (Source.terrarium)
-							Out.heights[index] = static_cast<float>(pixel[0] * 256.0 + pixel[1] + pixel[2] / 256.0 - 32768.0);
-					}
-					else
-						std::memcpy(&Out.rgba[index * 4], pixel, 4);
-				}
+			paint_tile(Source, terrain, pixels, tile_pixels, (tx - span.first_x) * tile_pixels, (ty - span.first_y) * tile_pixels, Out);
 		}
 	return any ? fetched::data : fetched::nothing;
 }
