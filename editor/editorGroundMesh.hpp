@@ -102,27 +102,28 @@ class ground_mesh
 			m_query = 1;
 		}
 		for (int row = firstrow; row <= lastrow; ++row)
-		{
 			for (int column = firstcolumn; column <= lastcolumn; ++column)
-			{
-				auto const cell{static_cast<std::size_t>(row) * m_columns + column};
-				for (auto item = m_starts[cell]; item < m_starts[cell + 1]; ++item)
-				{
-					auto const index{m_items[item]};
-					if (m_seen[index] == m_query)
-						continue;
-					m_seen[index] = m_query;
-					auto const &entry{m_triangles[index]};
-					if (std::max({entry[0].x, entry[1].x, entry[2].x}) < low.x || std::min({entry[0].x, entry[1].x, entry[2].x}) > high.x || std::max({entry[0].z, entry[1].z, entry[2].z}) < low.y ||
-					    std::min({entry[0].z, entry[1].z, entry[2].z}) > high.y)
-						continue;
-					Out.push_back({m_origin + glm::dvec3{entry[0]}, m_origin + glm::dvec3{entry[1]}, m_origin + glm::dvec3{entry[2]}});
-				}
-			}
-		}
+				collect_cell(static_cast<std::size_t>(row) * m_columns + column, low, high, Out);
 	}
 
   private:
+	// appends the triangles listed in a cell which no earlier cell of the lookup reported and whose bounds overlap the rectangle
+	void collect_cell(std::size_t const Cell, glm::vec2 const &Low, glm::vec2 const &High, std::vector<world_triangle> &Out) const
+	{
+		for (auto item = m_starts[Cell]; item < m_starts[Cell + 1]; ++item)
+		{
+			auto const index{m_items[item]};
+			if (m_seen[index] == m_query)
+				continue;
+			m_seen[index] = m_query;
+			auto const &entry{m_triangles[index]};
+			if (std::max({entry[0].x, entry[1].x, entry[2].x}) < Low.x || std::min({entry[0].x, entry[1].x, entry[2].x}) > High.x || std::max({entry[0].z, entry[1].z, entry[2].z}) < Low.y ||
+			    std::min({entry[0].z, entry[1].z, entry[2].z}) > High.y)
+				continue;
+			Out.push_back({m_origin + glm::dvec3{entry[0]}, m_origin + glm::dvec3{entry[1]}, m_origin + glm::dvec3{entry[2]}});
+		}
+	}
+
 	// NOTE: clamped before the conversion: a rectangle asked about can reach far beyond the mesh (to infinity even),
 	// and a float out of the range of int doesn't turn into anything sensible
 	int column(float const X) const
