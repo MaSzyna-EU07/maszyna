@@ -150,6 +150,15 @@ class writer
 	std::vector<std::uint8_t> m_bytes;
 };
 
+// a value cast to a 32-bit integer as x86 does it: one out of the range (the holes of 1e31 and infinity) is INT32_MIN, which the
+// cast leaves undefined and arm64 makes INT32_MAX instead, so the files written differed from platform to platform
+std::int32_t truncated(double const Value)
+{
+	if (Value >= -2147483648.0 && Value < 2147483648.0)
+		return static_cast<std::int32_t>(Value);
+	return std::numeric_limits<std::int32_t>::min();
+}
+
 std::vector<std::uint8_t> pixel_bytes(tiff const &Tiff, double const Value, int const Column, int const Row)
 {
 	writer out{Tiff.little};
@@ -167,11 +176,11 @@ std::vector<std::uint8_t> pixel_bytes(tiff const &Tiff, double const Value, int 
 	else if (Tiff.format == 3)
 		out.u64(std::bit_cast<std::uint64_t>(Value));
 	else if (Tiff.bits == 16)
-		out.u16(static_cast<std::uint32_t>(static_cast<std::int32_t>(Value)) & 0xFFFFu);
+		out.u16(static_cast<std::uint32_t>(truncated(Value)) & 0xFFFFu);
 	else if (Tiff.bits == 32)
-		out.u32(static_cast<std::uint32_t>(static_cast<std::int32_t>(Value)));
+		out.u32(static_cast<std::uint32_t>(truncated(Value)));
 	else
-		out.u8(static_cast<std::uint8_t>(Value));
+		out.u8(static_cast<std::uint8_t>(static_cast<std::uint32_t>(truncated(Value)) & 0xFFu));
 	return out.bytes();
 }
 
