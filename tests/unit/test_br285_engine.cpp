@@ -1,0 +1,371 @@
+#include "stdafx.h"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <format>
+#include <numbers>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "doctest.h"
+#include "br285.h"
+#include "dieselelectric.h"
+#include "drive.h"
+#include "physics/components/br285/maincircuit.h"
+#include "physics/components/br285/tractioncontroller.h"
+#include "physics/components/dieselcooling.h"
+#include "scratch.h"
+
+// the engine of the BR 285 (Bombardier TRAXX F140 DE), an MTU 16V 4000 R43L: its fuel, its two circuits of the cooling
+// with the charge air, the power it may give by the air and the height, and its protections. docs/br285_v1/br285.fiz read
+// by the parser of the game, against the maker's papers (MTU, the operating manual 3EGK000001N0607) and the physics model
+// built from them (Python), whose numbers the tests name
+
+using test::definition;
+using test::vehicle;
+using namespace test::br285;
+
+namespace {
+
+std::string br285_changed(test::scratch_folder const &Folder, std::vector<std::pair<std::string, std::string>> const &Changes) {
+	return test::FizChanged(Folder, br285_fiz, "br285.fiz", Changes);
+}
+
+// the locomotive started on a rig, the controller at no effort
+struct rolling {
+	vehicle loco;
+	test::driven driven;
+	explicit rolling(std::string const &File = br285_fiz) : loco{definition::source(File), 0.0, "br285", 1}, driven{test::driving(loco)} {
+		rig(loco);
+		make_ready(driven);
+	}
+	physics::br285::MainCircuit const &circuit() { return circuit_of(loco); }
+	physics::br285::TractionController const &control() { return circuit().Controller(); }
+	// at the rims, in the direction driven in [kN]
+	double force() { return loco->Ft() / 1000.0; }
+	double rpm() { return 60.0 * loco->enrot; }
+	// what the engine burns [kg/h]
+	double fuel() { return loco->diesel.fuelConsumptionActual * DieselEngine::fuelDensity; }
+};
+
+// the reference model's fuel [kg/h] at the revolutions [rpm] and the power at the shaft [kW]: the friction going with
+// n^1.5 (30 kg/h unloaded at 1500 rpm) and the fuel for the work, b(P) between its points
+double reference_fuel(double const Rpm, double const Power) {
+	constexpr double friction{5.163977794943222e-4};
+	constexpr std::array<std::pair<double, double>, 4> work{{{0.0, 0.17708498}, {1000.0, 0.17708498}, {1500.0, 0.17748109}, {2400.0, 0.18856832}}};
+	auto b{work.back().second};
+	for (std::size_t i = 1; i < work.size(); ++i) {
+		if (Power <= work[i].first) {
+			b = std::lerp(work[i - 1].second, work[i].second, (Power - work[i - 1].first) / (work[i].first - work[i - 1].first));
+			break;
+		}
+	}
+	return friction * std::pow(Rpm, 1.5) + b * Power;
+}
+
+// the specific fuel the engine of the file burns at the power at the shaft [kW] on its load line [g/kWh]
+double specific_fuel(physics::DieselGovernor const &Governor, physics::br285::LoadLine const &Line, double const Power) {
+	auto const rpm{Line.Revolutions(Power / 2400.0)};
+	auto const moment{1000.0 * Power / (2.0 * std::numbers::pi * rpm / 60.0)};
+	return Governor.FuelRate(Governor.RackFor(moment, rpm), rpm) / Power * 1000.0;
+}
+
+} // namespace
+
+TEST_CASE("br285: fuel consumption on the load line") {
+	// L/A: 199, 196 and 205 g/kWh at 1000, 1500 and 2400 kW at the shaft on the load line; idling 7.6 kg/h for the engine
+	// unloaded, 11.2 kg/h for the locomotive with its auxiliaries (the reference model, 18.7 kW at 615.6 rpm)
+	vehicle loco{definition::source(br285_fiz), 0.0, "br285", 1};
+	auto const &governor{loco->Governor()};
+	REQUIRE(governor.HasFuelMap());
+	auto const &line{circuit_of(loco).Controller().config.loadLine};
+	constexpr std::array<std::pair<double, double>, 3> papers{{{1000.0, 199.0}, {1500.0, 196.0}, {2400.0, 205.0}}};
+	for (auto const &[power, sfc] : papers) {
+		auto const measured{specific_fuel(governor, line, power)};
+		MESSAGE(std::format("{} kW at {:.1f} rpm: {:.2f} g/kWh (papers {})", power, line.Revolutions(power / 2400.0), measured, sfc));
+		CHECK(measured == doctest::Approx(sfc).epsilon(0.03));
+	}
+	// between them the reference model's curve, within 2 % from 100 kW up (the papers have nothing under 500 kW)
+	for (auto const power : {100.0, 250.0, 500.0, 750.0, 1250.0, 1750.0, 2000.0, 2200.0}) {
+		auto const rpm{line.Revolutions(power / 2400.0)};
+		INFO(power, " kW");
+		CHECK(specific_fuel(governor, line, power) == doctest::Approx(reference_fuel(rpm, power) / power * 1000.0).epsilon(0.02));
+	}
+	// the engine unloaded at 600 rpm: the map holds the fuel under its least fill in proportion to the indicated moment
+	auto const unloaded{governor.FuelRate(governor.RackFor(0.0, 600.0), 600.0)};
+	MESSAGE(std::format("the engine unloaded at 600 rpm: {:.2f} kg/h (papers 7.6)", unloaded));
+	CHECK(unloaded == doctest::Approx(7.6).epsilon(0.05));
+
+	SUBCASE("the locomotive idling, its auxiliaries on the engine, the compressor standing") {
+		air_temperature const air{20.f};
+		rolling run;
+		test::HoldSpeed(run.driven, 0.0, 60.0);
+		REQUIRE_FALSE(run.loco->air.compressor.IsRunning());
+		MESSAGE(std::format("idling: {:.2f} kg/h at {:.1f} rpm, {:.2f} kW at the shaft", run.fuel(), run.rpm(), run.loco->Governor().ShaftPower()));
+		CHECK(run.fuel() == doctest::Approx(11.2).epsilon(0.05));
+	}
+	SUBCASE("the locomotive at full power: the fuel of the reference model at the revolutions and the power it has") {
+		air_temperature const air{20.f};
+		rolling run;
+		full_effort(run.driven);
+		test::HoldSpeed(run.driven, 80.0, 60.0);
+		auto const shaft{run.loco->Governor().ShaftPower()};
+		MESSAGE(std::format("full power: {:.2f} kg/h, {:.1f} g/kWh at {:.1f} rpm and {:.1f} kW", run.fuel(), run.fuel() / shaft * 1000.0, run.rpm(), shaft));
+		CHECK(run.fuel() == doctest::Approx(reference_fuel(run.rpm(), shaft)).epsilon(0.03));
+	}
+}
+
+TEST_CASE("br285: power derating with heat and altitude") {
+	// A (MTU): the whole power up to 1200 m in air of 30 deg C, up to 400 m in air of 40 deg C. Z: 1 % less for each 100
+	// m over that, no less than a half. the part of the control, with the numbers of the file
+	vehicle loco{definition::source(br285_fiz), 0.0, "br285", 1};
+	auto const &derating{circuit_of(loco).Controller().config.derating};
+	struct point {
+		double air;
+		double height;
+		double share; // the reference model
+	};
+	constexpr std::array<point, 10> reference{{
+	    {20.0, 200.0, 1.0},
+	    {30.0, 1200.0, 1.0},
+	    {30.0, 1300.0, 0.99},
+	    {40.0, 400.0, 1.0},
+	    {40.0, 800.0, 0.96},
+	    {40.0, 1200.0, 0.92},
+	    {45.0, 0.0, 1.0},
+	    {45.0, 400.0, 0.96},
+	    {30.0, 2000.0, 0.92},
+	    {40.0, 6000.0, 0.5},
+	}};
+	for (auto const &[air, height, share] : reference) {
+		INFO(air, " deg C, ", height, " m");
+		CHECK(derating.Share(air, height) == doctest::Approx(share).epsilon(0.01));
+	}
+	SUBCASE("without the keys the engine has its whole power anywhere") {
+		physics::br285::EngineDerating const none;
+		CHECK(none.Share(50.0, 3000.0) == 1.0);
+	}
+	SUBCASE("the locomotive in air of 50 deg C: the track at the sea gives no height, the heat alone takes 4 %") {
+		air_temperature const air{50.f};
+		rolling run;
+		full_effort(run.driven);
+		test::HoldSpeed(run.driven, 60.0, 60.0);
+		auto const shaft{run.circuit().ShaftPower() / 1000.0};
+		MESSAGE(std::format("50 deg C: the share {:.4f}, {:.2f} kW at the shaft, {:.2f} kN at 60 km/h", run.control().PowerShare(), shaft, run.force()));
+		CHECK(run.control().PowerShare() == doctest::Approx(0.96));
+		// what the engine is loaded with: 0.96 of the 2400 kW with the margin of the load line, 15 kW
+		CHECK(shaft == doctest::Approx(0.96 * 2400.0 + 15.0).epsilon(0.005));
+		CHECK(run.force() < 2042.8 * 3.6 / 60.0 * 0.99);
+	}
+}
+
+TEST_CASE("br285: cooling at +40 deg C full power") {
+	// A: at full power in air of 40 deg C the NT water no warmer than 53 deg C, the charge air under 81 deg C, the HT
+	// water under its warning of 97 deg C; the reference model after 30 min at 60 km/h: 53.0, 78.0, 94.95 deg C. the
+	// cooling started as the reference model's, HT 60 and NT 45 deg C
+	air_temperature const air{40.f};
+	rolling run;
+	auto &loco{run.loco};
+	loco->SetCoolingForTest(60.0, 45.0, 45.0);
+	full_effort(run.driven);
+	auto hottest{0.0};
+	auto warmestCharge{0.0};
+	auto warmestNT{0.0};
+	test::HoldSpeed(run.driven, 60.0, 1800.0, [&loco, &hottest, &warmestCharge, &warmestNT](double) {
+		auto const &cooling{loco->Cooling()};
+		hottest = std::max(hottest, cooling.EngineWater());
+		warmestCharge = std::max(warmestCharge, cooling.ChargeAir());
+		warmestNT = std::max(warmestNT, cooling.OilWater());
+	});
+	auto const &cooling{loco->Cooling()};
+	MESSAGE(std::format("40 deg C after 30 min: HT {:.2f} (at most {:.2f}), NT {:.2f} (at most {:.2f}), charge air {:.2f} (at most {:.2f}), oil {:.2f} deg C; the fan {:.2f} kW; {:.1f} rpm, {:.2f} kW at the shaft, {:.2f} kN",
+	                    cooling.EngineWater(), hottest, cooling.OilWater(), warmestNT, cooling.ChargeAir(), warmestCharge, cooling.Oil(), cooling.FanPower() / 1000.0, run.rpm(),
+	                    run.circuit().ShaftPower() / 1000.0, run.force()));
+	CHECK(cooling.OilWater() <= 53.0);
+	CHECK(warmestNT <= 53.0);
+	CHECK(warmestCharge < 81.0);
+	CHECK(hottest < 97.0);
+	// nothing took power away
+	CHECK_FALSE(run.control().IsChargeAirAlarm());
+	CHECK_FALSE(loco->LoadShed());
+	CHECK(run.control().PowerShare() == 1.0);
+	CHECK(run.force() == doctest::Approx(2042.8 * 3.6 / 60.0).epsilon(0.01));
+	// the oil of the engine within its 60 to 95 deg C
+	CHECK(cooling.Oil() > 60.0);
+	CHECK(cooling.Oil() < 95.0);
+}
+
+TEST_CASE("br285: charge air alarm and forced idle") {
+	// A: the charge air over 81 deg C leaves the engine 0.8 of its power, Z: until it is under 76 deg C; the HT water at
+	// 99 deg C idles the engine, Z: until it is under 95 deg C. the reference model at 60 km/h in air of 20 deg C: the NT
+	// water held at 60 deg C gives 98.584 kN at 1600 rpm (1935 kW at the shaft), the HT water at 99.5 deg C no force at
+	// 600 rpm
+	air_temperature const air{20.f};
+	SUBCASE("the charge air") {
+		rolling run;
+		auto &loco{run.loco};
+		full_effort(run.driven);
+		test::HoldSpeed(run.driven, 60.0, 40.0);
+		REQUIRE(run.control().PowerShare() == 1.0);
+		auto nt{60.0};
+		auto const held{[&loco, &nt](double) { loco->SetCoolingForTest(loco->Cooling().EngineWater(), loco->Cooling().Oil(), nt); }};
+		held(0.0);
+		test::HoldSpeed(run.driven, 60.0, 60.0, held);
+		MESSAGE(std::format("NT at 60 deg C: the charge air {:.2f} deg C, the share {:.3f}, {:.3f} kN, {:.1f} rpm, {:.1f} kW at the shaft, the fan {:.2f} kW", loco->Cooling().ChargeAir(),
+		                    run.control().PowerShare(), run.force(), run.rpm(), run.circuit().ShaftPower() / 1000.0, loco->Cooling().FanPower() / 1000.0));
+		CHECK(run.control().IsChargeAirAlarm());
+		CHECK(run.control().PowerShare() == 0.8);
+		CHECK(run.circuit().TargetRevolutions() == doctest::Approx(1600.0));
+		CHECK(run.rpm() == doctest::Approx(1600.0).epsilon(0.01));
+		CHECK(run.circuit().ShaftPower() / 1000.0 == doctest::Approx(1935.0).epsilon(0.005));
+		CHECK(run.force() == doctest::Approx(98.584).epsilon(0.01));
+		// the alarm holds between 76 and 81 deg C of the charge air (the reference model: 80.12 deg C at 0.8 of the power
+		// with the NT water at 60 deg C)
+		CHECK(loco->Cooling().ChargeAir() == doctest::Approx(80.12).epsilon(0.005));
+		nt = 57.0;
+		test::HoldSpeed(run.driven, 60.0, 5.0, held);
+		CHECK(loco->Cooling().ChargeAir() > 76.0);
+		CHECK(run.control().IsChargeAirAlarm());
+		nt = 50.0;
+		test::HoldSpeed(run.driven, 60.0, 30.0, held);
+		CHECK(loco->Cooling().ChargeAir() < 76.0);
+		CHECK_FALSE(run.control().IsChargeAirAlarm());
+		CHECK(run.control().PowerShare() == 1.0);
+		CHECK(run.force() == doctest::Approx(2042.8 * 3.6 / 60.0).epsilon(0.01));
+		SUBCASE("it goes through the numbers of a snapshot") {
+			nt = 60.0;
+			test::HoldSpeed(run.driven, 60.0, 10.0, held);
+			auto const numbers{run.circuit().SaveNumbers()};
+			REQUIRE(numbers.size() == physics::br285::MainCircuit::snapshotNumbers);
+			CHECK(numbers[12] == 1.0);
+			auto restored{run.circuit().Clone()};
+			REQUIRE(restored->NumbersOf(numbers).whole);
+			restored->RestoreNumbers(numbers);
+			CHECK(restored->SaveNumbers() == numbers);
+			auto wrong{numbers};
+			wrong[12] = 0.5;
+			CHECK(restored->NumbersOf(wrong).count == 0);
+		}
+	}
+	SUBCASE("the HT water idles the engine") {
+		rolling run;
+		auto &loco{run.loco};
+		full_effort(run.driven);
+		test::HoldSpeed(run.driven, 60.0, 40.0);
+		auto ht{99.5};
+		auto const held{[&loco, &ht](double) { loco->SetCoolingForTest(ht, loco->Cooling().Oil(), loco->Cooling().OilWater()); }};
+		held(0.0);
+		auto greatest{-1.0e9};
+		test::HoldSpeed(run.driven, 60.0, 60.0, [&held, &greatest, &run](double const time) {
+			held(time);
+			if (time > 5.0) {
+				greatest = std::max(greatest, run.force());
+			}
+		});
+		MESSAGE(std::format("HT at 99.5 deg C: the share {:.3f}, greatest force after 5 s {:.3f} kN, {:.1f} rpm, {:.2f} kW at the shaft", run.control().PowerShare(), greatest, run.rpm(),
+		                    run.circuit().ShaftPower() / 1000.0));
+		CHECK(loco->LoadShed());
+		CHECK(run.control().PowerShare() == 0.0);
+		CHECK(greatest <= 0.0);
+		CHECK(run.circuit().TargetRevolutions() == doctest::Approx(600.0));
+		CHECK(run.rpm() == doctest::Approx(600.0).epsilon(0.01));
+		// held until the water is under 95 deg C
+		ht = 95.5;
+		test::HoldSpeed(run.driven, 60.0, 5.0, held);
+		CHECK(loco->LoadShed());
+		CHECK(run.force() <= 0.0);
+		ht = 94.5;
+		test::HoldSpeed(run.driven, 60.0, 40.0, held);
+		CHECK_FALSE(loco->LoadShed());
+		CHECK(run.control().PowerShare() == 1.0);
+		CHECK(run.force() == doctest::Approx(2042.8 * 3.6 / 60.0).epsilon(0.01));
+	}
+	SUBCASE("the HT water idles the engine without the dynamic brake going") {
+		rolling run;
+		auto &loco{run.loco};
+		loco->SetCoolingForTest(99.5, loco->Cooling().Oil(), loco->Cooling().OilWater());
+		full_brake(run.driven);
+		test::HoldSpeed(run.driven, 60.0, 10.0, [&loco](double) { loco->SetCoolingForTest(99.5, loco->Cooling().Oil(), loco->Cooling().OilWater()); });
+		CHECK(loco->LoadShed());
+		CHECK(-run.force() == doctest::Approx(96.0).epsilon(0.01));
+	}
+}
+
+TEST_CASE("br285: the engine started with its water under 7 deg C is refused") {
+	// A: the engine starts from 7 deg C of its water (under 25 deg C an emergency start); colder it doesn't
+	SUBCASE("at 5 deg C") {
+		air_temperature const air{5.f};
+		vehicle loco{definition::source(br285_fiz), 0.0, "br285", 1};
+		auto const driven{test::driving(loco)};
+		loco->SetCoolingForTest(5.0, 5.0, 5.0);
+		CHECK_FALSE(test::start_up(driven, test::heldTrack, 60.0));
+		CHECK(loco->enrot == 0.0);
+	}
+	SUBCASE("at 10 deg C, held to the revolutions of a cold engine") {
+		air_temperature const air{10.f};
+		vehicle loco{definition::source(br285_fiz), 0.0, "br285", 1};
+		auto const driven{test::driving(loco)};
+		loco->SetCoolingForTest(10.0, 10.0, 10.0);
+		REQUIRE(test::start_up(driven, test::heldTrack, 60.0));
+		CHECK(loco->enrot > 0.0);
+		CHECK(circuit_of(loco).Controller().IsEngineCold());
+	}
+}
+
+TEST_CASE("br285: the second circuit of the cooling by its own water, and the charge air") {
+	// the part by itself: OilThermostat=Water puts the shutters and the fan of the second circuit on its water, and
+	// ChargeAirRise gives the charge air over it by the share of the rated power; without them the oil goes as before
+	auto const step{[](physics::DieselCooling &Cooling, double const Shaft) {
+		Cooling.Update({.fuel = 0.1, .shaftPower = Shaft, .engineRpm = 1800.0, .ambient = 20.0, .dt = 0.01, .ratedShaftPower = 2400.0e3});
+	}};
+	physics::DieselCooling oilKept;
+	oilKept.config.ratedRpm = 1800.0;
+	oilKept.config.oilShutterTemperature = 48.0;
+	oilKept.config.oilFanFullTemperature = 53.0;
+	auto byWater{oilKept};
+	byWater.config.oilWaterThermostat = true;
+	byWater.config.chargeAirRise = 25.0;
+	// the oil warm, the water of its circuit cold: the thermostat on the oil opens, the one on the water doesn't
+	for (auto *cooling : {&oilKept, &byWater}) {
+		cooling->Set(20.0);
+		auto state{cooling->Save()};
+		state.oil = 60.0;
+		state.oilWater = 40.0;
+		cooling->Restore(state);
+	}
+	step(oilKept, 1200.0e3);
+	step(byWater, 1200.0e3);
+	CHECK(oilKept.OilShutters());
+	CHECK_FALSE(byWater.OilShutters());
+	CHECK(oilKept.ChargeAir() == doctest::Approx(oilKept.OilWater()));
+	CHECK(byWater.ChargeAir() == doctest::Approx(byWater.OilWater() + 12.5));
+	// the water of the circuit over its temperature opens it whatever the oil
+	auto state{byWater.Save()};
+	state.oil = 30.0;
+	state.oilWater = 50.0;
+	byWater.Restore(state);
+	step(byWater, 0.0);
+	CHECK(byWater.OilShutters());
+	CHECK(byWater.ChargeAir() == doctest::Approx(byWater.OilWater()));
+}
+
+TEST_CASE("br285: the protections of the engine act for the BR 285 alone among the circuits without an emergency excitation") {
+	vehicle br285{definition::source(br285_fiz), 0.0, "br285", 1};
+	CHECK(br285->HasEngineGuard());
+	CHECK_FALSE(br285->HasEmergencyExcitation());
+	vehicle sp32{definition::source("docs/sp32_v1/sp32.fiz"), 0.0, "sp32", 1};
+	REQUIRE(sp32->DieselCircuit() != nullptr);
+	CHECK_FALSE(sp32->HasEngineGuard());
+	SUBCASE("without LoadSheddingWaterTemperature the water never idles the BR 285") {
+		test::scratch_folder const folder{"br285_guard"};
+		air_temperature const air{20.f};
+		rolling run{br285_changed(folder, {{" LoadSheddingWaterTemperature=99 LoadSheddingHysteresis=4", ""}})};
+		auto &loco{run.loco};
+		full_effort(run.driven);
+		test::HoldSpeed(run.driven, 60.0, 40.0, [&loco](double) { loco->SetCoolingForTest(99.5, loco->Cooling().Oil(), loco->Cooling().OilWater()); });
+		CHECK_FALSE(loco->LoadShed());
+		CHECK(run.force() > 100.0);
+	}
+}

@@ -599,7 +599,7 @@ TEST_CASE("br285: main reservoir 8.5 to 10 bar") {
 	CHECK_FALSE(loco->air.compressor.IsRunning());
 }
 
-TEST_CASE("br285: the compressor is carried by the engine beside the drive, which keeps its force") {
+TEST_CASE("br285: the compressor takes its power from the DC link beside the drive, which keeps its force") {
 	air_temperature const air{20.f};
 	struct load {
 		double force; // [kN]
@@ -622,19 +622,17 @@ TEST_CASE("br285: the compressor is carried by the engine beside the drive, whic
 	REQUIRE_FALSE(standing.compressor);
 	REQUIRE(working.compressor);
 	MESSAGE(std::format("the compressor standing {:.2f} kN at {:.1f} rpm, working {:.2f} kN at {:.1f} rpm", standing.force, standing.revolutions, working.force, working.revolutions));
-	// the engine has the power for both at 80 km/h: the force at the rims stays, the generator takes what it took
+	// the engine has the power for both at 80 km/h: the force at the rims stays, the generator takes the 26.1 kW of
+	// the compressor besides (A), through its efficiency
 	CHECK(working.force == doctest::Approx(standing.force).epsilon(0.001));
-	CHECK(working.shaft == doctest::Approx(standing.shaft).epsilon(0.001));
-	// and the engine is set faster along its load line by the 26.1 kW at the rated revolutions and against the full
-	// pressure, less against 9 bar: 1000 rpm for the whole 2400 kW there
-	CHECK(working.revolutions - standing.revolutions > 8.0);
-	CHECK(working.revolutions - standing.revolutions < 26.1 / 2400.0 * 1000.0 + 1.0);
+	CHECK(working.shaft - standing.shaft == doctest::Approx(26.1 / 0.9728).epsilon(0.01));
+	// and the engine is set faster along its load line by as much: 1000 rpm for the whole 2400 kW there
+	CHECK(working.revolutions - standing.revolutions == doctest::Approx(26.1 / 0.9728 / 2400.0 * 1000.0).epsilon(0.1));
 }
 
 TEST_CASE("br285: what the compressor takes of the engine idling") {
-	// the papers have 26.1 kW whenever the compressor runs. the game's CompressorShaftPower goes with the revolutions
-	// of the engine and with the pressure, so idling the engine carries a part of it only: a departure from the papers,
-	// held here to what was measured so that the fuel of the idling locomotive is counted with it
+	// the papers have 26.1 kW whenever the compressor runs, whatever the revolutions of the engine: the auxiliary
+	// converter takes it from the DC link (TraxxDrive: CompressorDraw)
 	auto const idling{[](double const reservoir) {
 		vehicle loco{definition::source(br285_fiz), 0.0, "br285", 1};
 		auto const driven{test::driving(loco)};
@@ -642,16 +640,18 @@ TEST_CASE("br285: what the compressor takes of the engine idling") {
 		make_ready(driven);
 		driven.run(60.0, test::heldTrack);
 		REQUIRE(loco->air.compressor.IsRunning() == (reservoir < 10.0));
+		REQUIRE(loco->Governor().config.compressorPower == 0.0);
 		return std::pair{loco->Governor().ShaftPower(), circuit_of(loco).ShaftPower() / 1000.0};
 	}};
 	auto const [standing, standingCircuit]{idling(10.05)};
 	auto const [working, workingCircuit]{idling(9.25)};
 	MESSAGE(std::format("idling: {:.2f} kW of the engine with the compressor standing, {:.2f} kW with it working against 9.25 bar", standing, working));
-	// the circuit's own part is the same: the compressor is counted once, by the governor
-	CHECK(workingCircuit == doctest::Approx(standingCircuit).epsilon(0.001));
+	// counted once: what the circuit takes from the shaft is what the engine gives, the compressor in it, the game's
+	// own CompressorShaftPower not in the file
+	CHECK(working == doctest::Approx(workingCircuit).epsilon(0.001));
+	CHECK(standing == doctest::Approx(standingCircuit).epsilon(0.001));
 	CHECK(standing == doctest::Approx(18.2 / 0.9728).epsilon(0.01));
-	CHECK(working - standing == doctest::Approx(9.36).epsilon(0.10));
-	CHECK(working - standing < 26.1);
+	CHECK(working - standing == doctest::Approx(26.1 / 0.9728).epsilon(0.01));
 }
 
 TEST_CASE("br285: without the new keys of the brake a vehicle has the brake it had") {

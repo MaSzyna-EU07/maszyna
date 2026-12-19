@@ -84,12 +84,13 @@ Clima: Heating=NotDefined
 // (3318 rpm) [1/s]. Z: AIM and RPMDecRate, the revolutions set change by 450 rpm a second; TurboTime, BoostRatio and
 // the gains of the governor, fitted to the engine reaching its power as the reference model does (the transient test
 // of tests/unit/test_br285.cpp); CrankingRpm, CrankingTime, SmokeDelay of two 24 V starters. AuxiliaryPower=0: the
-// auxiliaries are those of TraxxDrive:, counted once. A: the compressor takes 26.1 kW while it runs
-// (CompressorShaftPower [kW], at the rated revolutions and against the full pressure; nothing once it has stopped).
+// auxiliaries are those of TraxxDrive:, counted once, the compressor among them (CompressorDraw), and the fan of the
+// cooling those of Cooling:. with DieselPartLoad: the fuel goes by its map, not by FuelSFC and FuelIdle.
 // A: no tractive force with the brake pipe under 3.0 bar (the pressure switch of the vehicle, PressureSwitchOff [bar]);
 // the brake cylinders don't take it away (PressureSwitchBrakeCylinder=No: up to 3 km/h the locomotive may pull against
-// its applied brake, to start on a gradient)
-Engine: EngineType=DieselElectric Trans=22:115 TransEff=0.98 nmax=55.30 AIM=0.1333 RPMDecRate=1.0 DieselTorqueModel=Yes EngineInertia=95 GovernorGain=8.7 GovernorTi=0.7 RackTime=0.12 GeneratorEff=0.9728 AuxiliaryPower=0 TurboTime=0.44 BoostRatio=0.98 CrankingRpm=120 CrankingTime=1.0 SmokeDelay=1.0 CompressorShaftPower=26.1 CompressorIdleShare=0 FuelSFC=205 FuelIdle=7.6 OilMinPressure=0.12 OilMaxPressure=0.57 CoolingModel=HeatBalance LoadSheddingWaterTemperature=99 LoadSheddingHysteresis=4 PressureSwitchOff=3.0 PressureSwitchBrakeCylinder=No
+// its applied brake, to start on a gradient). A: the engine starts from 7 deg C of its water (WaterMinTemperature [deg C];
+// under 25 deg C an emergency start, which the control holds to 800 rpm as a cold engine)
+Engine: EngineType=DieselElectric Trans=22:115 TransEff=0.98 nmax=55.30 AIM=0.1333 RPMDecRate=1.0 DieselTorqueModel=Yes EngineInertia=95 GovernorGain=8.7 GovernorTi=0.7 RackTime=0.12 GeneratorEff=0.9728 AuxiliaryPower=0 TurboTime=0.44 BoostRatio=0.98 CrankingRpm=120 CrankingTime=1.0 SmokeDelay=1.0 FuelSFC=205 FuelIdle=7.6 OilMinPressure=0.12 OilMaxPressure=0.57 CoolingModel=HeatBalance LoadSheddingWaterTemperature=99 LoadSheddingHysteresis=4 PressureSwitchOff=3.0 PressureSwitchBrakeCylinder=No WaterMinTemperature=7
 
 // the full load of the engine: rpm, the moment at full fuel, the moment its air burns without boost, the moment of its
 // friction [N m]. L: the second column, the usual full-load curve of such an engine as shares 0.55, 0.80, 0.95, 1, 1 of
@@ -103,9 +104,41 @@ DieselFullLoad:
 1800 12732.4 6680.0 1019
 END-DFL
 
-// Z prelim, the cooling step sets this section. A: the thermostat of the engine's circuit 79 to 92 deg C, its radiator
-// 920 kW (16.7 kW/K at 95 deg C in air of 40 deg C), the hydrostatic fan 55 kW at 1800 rpm of the engine
-Cooling: EngineRadiator=16700 FanPower=55 RatedRpm=1800 WaterShutterTemperature=79 WaterFanFullTemperature=92
+// the map of the fuel: the fills of the rack, then the rows of the revolutions with the net moment at each fill [N m]
+// and the fuel for the work at each fill and at the full one [g/kWh]. the moments lie on the straight line from the
+// friction with no fuel to the full load of DieselFullLoad: (the governor works as without the map). L/A: 199, 196 and
+// 205 g/kWh at 1000, 1500 and 2400 kW on the load line (DSO, Bombardier's chart of the R43; MTU), the engine idling
+// unloaded 7.6 kg/h (L, 30 kg/h at 1500 rpm, as n^1.5). I: the fuel at each point of the map by the reference model's
+// a*n^1.5 + b(P)*P, the fills chosen so that the load line keeps within 1.6 % of it from 100 to 2400 kW
+DieselPartLoad: Fill1=0.114 Fill2=0.225 Fill3=0.375 Fill4=0.65
+600 277.4 1120.0 2258.6 4346.2 612.6 284.9 230.6 204.9 194.3
+700 359.3 1324.6 2629.0 5020.4 540.2 275.6 226.7 203.1 193.3
+800 441.3 1529.2 2999.4 5694.7 493.1 268.3 223.6 201.6 192.4
+900 523.3 1733.8 3369.8 6368.9 459.8 262.4 221.0 200.3 191.6
+1000 562.7 1848.1 3585.0 6769.5 454.2 261.5 220.6 200.1 191.6
+1100 602.2 1962.3 3800.3 7170.0 448.7 260.4 220.1 199.9 191.6
+1200 641.7 2076.6 4015.6 7570.6 443.3 259.3 219.6 199.6 191.8
+1300 648.8 2122.7 4114.5 7766.2 451.1 260.8 220.3 200.0 194.1
+1400 655.9 2168.8 4213.4 7961.8 458.4 262.2 220.9 200.4 196.5
+1500 629.1 2145.4 4194.5 7951.2 480.7 266.1 222.6 201.3 198.6
+1600 602.3 2122.0 4175.6 7940.6 504.6 270.0 224.3 202.2 200.8
+1700 575.5 2098.5 4156.7 7930.0 530.4 274.0 226.0 203.1 202.9
+1800 548.7 2075.1 4137.8 7919.4 558.4 277.9 227.6 203.9 205.0
+END-DPL
+
+// the two circuits of the MTU 16V 4000 R43L, the engine's (HT) and the low temperature one (NT), which cools the charge
+// air and the oil and whose water the thermostat of its shutters goes by (OilThermostat=Water), one hydrostatic fan for
+// both. A: 920 kW to the HT circuit and 540 kW to the NT one at 2400 kW (WaterShare, OilShare of the 3447 kW of the
+// fuel, 42.8 MJ/kg, not turned into work); the fan 55 kW (FanPower, the code takes 1/0.95 of it from the shaft). A: the
+// NT water out of the radiator no warmer than 53 deg C, the charge air no warmer than 81 deg C. Z: the fan begins with
+// the HT water at 88 and is full at 95 deg C, with the NT water at 48 and full at 53 deg C (the thermostats of the
+// shutters; the HT thermostat 79 to 92 deg C (A) has no valve of its own in the code); the charge air 25 K over the NT
+// water at the rated power (ChargeAirRise). Z: the capacities [J/K] of 380 kg of the HT water with the block, 450 kg of
+// the NT water with the charge air cooler, of glycol water of 3.6 kJ/(kg K), and of 350 kg of the oil; the radiators
+// [W/K] and the air of the fan [m3/s] fitted so that at full power in air of 40 deg C the HT water stays under 97 and
+// the NT water at 53 deg C (the reference model: 94.95 and 53.0); the losses of the engine 20 W/K. the pumps and the
+// exchanger of the oil as the code has them (no numbers in the papers); FanRpm too, which only the sound goes by
+Cooling: WaterShare=0.2669 OilShare=0.1567 FuelHeat=42.8e6 EngineCapacity=1.368e6 OilCapacity=0.7e6 OilWaterCapacity=1.62e6 EngineRadiator=24000 OilRadiator=250000 FanFlow=80 NaturalFlow=2 RamFlow=0 FanPower=52.25 FanTime=4 RatedRpm=1800 WaterShutterTemperature=88 WaterFanFullTemperature=95 OilThermostat=Water OilShutterTemperature=48 OilFanFullTemperature=53 ShutterHysteresis=2 EngineLoss=20 OilLoss=20 ChargeAirRise=25
 
 // the drive. I: the envelope of the tractive effort at the rims F0 [kN] + Fslope [kN per km/h] * v, then Pwheel [kW]
 // (they meet at 27.08 km/h). A: the converters 0.985; the DC link behind a diode rectifier, 1800 V at 1800 rpm and
@@ -124,8 +157,12 @@ Cooling: EngineRadiator=16700 FanPower=55 RatedRpm=1800 WaterShutterTemperature=
 // brake at B+ or SOS, nor with the train brake applied over 3 km/h (BrakedTractionSpeed [km/h]); the engine started
 // with its water under 40 deg C is held to 800 rpm (ColdEngineTemp [deg C], ColdEngineRpm [rpm]), Z: for as long as
 // the water is under it; the train protection vents the brake pipe from 145 km/h, and stops again under it
-// (OverspeedBrakeSpeed [km/h])
-TraxxDrive: F0=300.0912 Fslope=-1.053428 Pwheel=2042.836 ForceRate=150 EtaConv=0.985 EtaMotor=0.940057 Udc=1800 UdcMin=1409 AuxPower=12 ConverterPower=4 MotorFanHigh=14 MotorFanLow=2.2 MotorFanForce=120 LineMargin=15 Anticipation=30 DynBrakeForce=150 DynBrakePower=1600 DynBrakeFullSpeed=10 TrainBrakeForceR=130 TrainBrakeForcePG=100 TrainBrakeMinDrop=0.15 EmergencyBrakeForce=30 EmergencyPipePressure=2.5 MainReservoirOff=6.0 MainReservoirOn=7.5 BrakedTractionSpeed=3 ColdEngineTemp=40 ColdEngineRpm=800 OverspeedBrakeSpeed=145
+// (OverspeedBrakeSpeed [km/h]). A: the compressor takes 26.1 kW from the auxiliary converter while it runs
+// (CompressorDraw [kW]). A (MTU): the whole power up to 1200 m above the sea in air of 30 deg C (DerateAlt [m],
+// DerateTemp [deg C]) and up to 400 m in air of 40 deg C (DerateSlope [m/K]); Z: 1 % of the power less for each 100 m
+// over that (DeratePer100m), no less than half of it (DerateLeast). A: the charge air over 81 deg C leaves the engine
+// 0.8 of its power (ChargeAirLimit [deg C], ChargeAirDerate); Z: until it is under 76 deg C again (ChargeAirReset)
+TraxxDrive: F0=300.0912 Fslope=-1.053428 Pwheel=2042.836 ForceRate=150 EtaConv=0.985 EtaMotor=0.940057 Udc=1800 UdcMin=1409 AuxPower=12 ConverterPower=4 MotorFanHigh=14 MotorFanLow=2.2 MotorFanForce=120 LineMargin=15 Anticipation=30 DynBrakeForce=150 DynBrakePower=1600 DynBrakeFullSpeed=10 TrainBrakeForceR=130 TrainBrakeForcePG=100 TrainBrakeMinDrop=0.15 EmergencyBrakeForce=30 EmergencyPipePressure=2.5 MainReservoirOff=6.0 MainReservoirOn=7.5 BrakedTractionSpeed=3 ColdEngineTemp=40 ColdEngineRpm=800 OverspeedBrakeSpeed=145 CompressorDraw=26.1 DerateAlt=1200 DerateTemp=30 DerateSlope=80 DeratePer100m=0.01 DerateLeast=0.5 ChargeAirLimit=81 ChargeAirReset=76 ChargeAirDerate=0.8
 
 // the braking resistor. A: two branches of 800 kW, 2.77 ohm cold and 3.8 ohm warm, for -40 to +300 deg C, 545 kg
 // together, one fan of two speeds for both (3500 and 1750 rpm) taking about 16 and 2 kVA. Z: Alpha, the 3.8 ohm taken as that of

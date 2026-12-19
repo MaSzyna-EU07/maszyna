@@ -177,6 +177,7 @@ void physics::br285::MainCircuit::ReadSection(std::string const &line)
 	readThousands(config.motorFanHigh, "MotorFanHigh", line, false);
 	readThousands(config.motorFanLow, "MotorFanLow", line, false);
 	readThousands(config.motorFanForce, "MotorFanForce", line, false);
+	readThousands(config.compressorDraw, "CompressorDraw", line, false);
 	readThousands(drive.brakeForce, "DynBrakeForce", line, false);
 	readThousands(drive.brakePower, "DynBrakePower", line, false);
 	auto fullSpeed{drive.brakeFullSpeed / metresASecondAKilometreAnHour};
@@ -195,6 +196,15 @@ void physics::br285::MainCircuit::ReadSection(std::string const &line)
 	drive.brakedTractionSpeed = brakedSpeed < 0.0 ? -1.0 : brakedSpeed * metresASecondAKilometreAnHour;
 	extract_value(drive.coldWaterTemperature, "ColdEngineTemp", line, "");
 	ReadNotNegative(drive.coldRevolutions, "ColdEngineRpm", line);
+	auto &derating{drive.derating.config};
+	ReadNotNegative(derating.fullHeight, "DerateAlt", line);
+	extract_value(derating.fullTemperature, "DerateTemp", line, "");
+	ReadNotNegative(derating.heightForTemperature, "DerateSlope", line);
+	ReadShare(derating.lossPer100m, "DeratePer100m", line, false);
+	ReadShare(derating.leastShare, "DerateLeast", line, false);
+	extract_value(drive.chargeAirLimit, "ChargeAirLimit", line, "");
+	extract_value(drive.chargeAirReset, "ChargeAirReset", line, "");
+	ReadShare(drive.chargeAirShare, "ChargeAirDerate", line, false);
 	auto overspeed{config.overspeedBrakeSpeed / metresASecondAKilometreAnHour};
 	ReadNotNegative(overspeed, "OverspeedBrakeSpeed", line);
 	config.overspeedBrakeSpeed = overspeed * metresASecondAKilometreAnHour;
@@ -330,7 +340,7 @@ void physics::br285::MainCircuit::Update(Inputs const &in)
 	PowerChain const chain{
 	    .generatorEfficiency = in.governor != nullptr ? in.governor->config.generatorEfficiency : 1.0,
 	    .tractionEfficiency = config.converterEfficiency * config.motorEfficiency * gearEfficiency,
-	    .auxiliaryPower = AuxiliaryPower(controller.Force()) + resistor.FanDraw(),
+	    .auxiliaryPower = AuxiliaryPower(controller.Force()) + resistor.FanDraw() + (in.compressorWorking ? config.compressorDraw : 0.0),
 	    // the compressor with the fan of the cooling: the engine has that much less for the generator
 	    .fanPower = std::max(in.radiatorFanPower, 0.0) + compressor,
 	};
@@ -355,6 +365,10 @@ void physics::br285::MainCircuit::Update(Inputs const &in)
 	    .mainAirPressure = in.mainAirPressure,
 	    .brakeHandleApplying = in.brakeHandleApplying,
 	    .engineWaterTemperature = in.engineWaterTemperature,
+	    .ambient = in.ambient,
+	    .heightAboveSea = in.heightAboveSea,
+	    .chargeAirTemperature = in.chargeAirTemperature,
+	    .engineLoadOff = in.engineLoadOff,
 	});
 	overspeedBraking = config.overspeedBrakeSpeed > 0.0 && std::abs(in.speed) >= config.overspeedBrakeSpeed;
 	// without resistors the power given back isn't counted
@@ -416,7 +430,8 @@ std::vector<double> physics::br285::MainCircuit::SaveNumbers() const
 	        static_cast<double>(braking.fan),
 	        braking.warmed ? 1.0 : 0.0,
 	        control.blendedBrakeForce,
-	        control.mainAirLocked ? 1.0 : 0.0};
+	        control.mainAirLocked ? 1.0 : 0.0,
+	        control.chargeAirAlarm ? 1.0 : 0.0};
 }
 
 physics::DieselElectricMainCircuit::Numbers physics::br285::MainCircuit::NumbersOf(std::span<double const> const numbers) const
@@ -435,8 +450,8 @@ physics::DieselElectricMainCircuit::Numbers physics::br285::MainCircuit::Numbers
 	{
 		return {};
 	}
-	// the interlock of the main reservoir: a mark of 0 or 1
-	if (numbers[11] != 0.0 && numbers[11] != 1.0)
+	// the interlock of the main reservoir and the alarm of the charge air: marks of 0 or 1
+	if ((numbers[11] != 0.0 && numbers[11] != 1.0) || (numbers[12] != 0.0 && numbers[12] != 1.0))
 	{
 		return {};
 	}
@@ -449,7 +464,7 @@ void physics::br285::MainCircuit::RestoreNumbers(std::span<double const> const n
 	{
 		return;
 	}
-	controller.Restore({.force = numbers[0], .targetRevolutions = numbers[1], .blendedBrakeForce = numbers[10], .mainAirLocked = numbers[11] != 0.0});
+	controller.Restore({.force = numbers[0], .targetRevolutions = numbers[1], .blendedBrakeForce = numbers[10], .mainAirLocked = numbers[11] != 0.0, .chargeAirAlarm = numbers[12] != 0.0});
 	shaftPower = numbers[2];
 	link.Restore({.voltage = numbers[3], .current = numbers[4], .tractionCurrent = numbers[5]});
 	if (auto const *const fan{resistorFan(numbers[8])}; fan != nullptr)

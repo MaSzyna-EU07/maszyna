@@ -63,6 +63,26 @@ class LoadLine
 	double Rated() const { return points.empty() ? 0.0 : points.back().rpm; }
 };
 
+// the share of its rated power the engine may give in the air and at the height it works in: whole up to
+// fullHeight [m] in air up to fullTemperature [deg C], up to fullHeight less heightForTemperature [m] for each degree
+// warmer, and less by lossPer100m for each 100 m over that, no less than leastShare. without lossPer100m, whole
+class EngineDerating
+{
+  public:
+	struct Config
+	{
+		double fullHeight{0.0}; // DerateAlt [m]
+		double fullTemperature{0.0}; // DerateTemp [deg C]
+		double heightForTemperature{0.0}; // DerateSlope [m/K]
+		double lossPer100m{0.0}; // DeratePer100m, of the rated power
+		double leastShare{0.0}; // DerateLeast, of the rated power
+	};
+	Config config;
+
+	// the share of the rated power at the temperature of the air [deg C] and the height above the sea [m], 0 to 1
+	double Share(double ambient, double height) const;
+};
+
 class TractionController
 {
   public:
@@ -116,6 +136,12 @@ class TractionController
 		// 0, the key isn't there: no limit
 		double coldWaterTemperature{0.0}; // ColdEngineTemp
 		double coldRevolutions{0.0}; // ColdEngineRpm
+		EngineDerating derating; // DerateAlt, DerateTemp, DerateSlope, DeratePer100m, DerateLeast
+		// the charge air over chargeAirLimit [deg C] leaves the engine chargeAirShare of the power it may give, until
+		// it is under chargeAirReset again; 0, the key isn't there: no alarm
+		double chargeAirLimit{0.0}; // ChargeAirLimit
+		double chargeAirReset{0.0}; // ChargeAirReset
+		double chargeAirShare{1.0}; // ChargeAirDerate
 	};
 	Config config;
 
@@ -149,6 +175,12 @@ class TractionController
 		double mainAirPressure{0.0};
 		bool brakeHandleApplying{false};
 		double engineWaterTemperature{0.0};
+		// what the power the engine may give goes by: the air [deg C], the height above the sea [m], the charge air
+		// [deg C], and the engine unloaded by the protections of its temperatures, which idle it
+		double ambient{20.0};
+		double heightAboveSea{0.0};
+		double chargeAirTemperature{0.0};
+		bool engineLoadOff{false};
 	};
 	void Update(Inputs const &in);
 
@@ -182,6 +214,11 @@ class TractionController
 	bool IsMainAirLocked() const { return mainAirLocked; }
 	// the engine held to the revolutions of a cold one at the last step
 	bool IsEngineCold() const { return engineCold; }
+	// the share of its rated power the engine may give after the last step: by the air and the height, the alarm of
+	// the charge air, none unloaded by its temperatures
+	double PowerShare() const { return powerShare; }
+	// the charge air too warm: its alarm holds until it is under ChargeAirReset again
+	bool IsChargeAirAlarm() const { return chargeAirAlarm; }
 
 	struct State
 	{
@@ -189,8 +226,9 @@ class TractionController
 		double targetRevolutions{0.0};
 		double blendedBrakeForce{-1.0};
 		bool mainAirLocked{false};
+		bool chargeAirAlarm{false};
 	};
-	State Save() const { return {force, targetRevolutions, blendedBrakeForce, mainAirLocked}; }
+	State Save() const { return {force, targetRevolutions, blendedBrakeForce, mainAirLocked, chargeAirAlarm}; }
 	void Restore(State const &saved);
 
   private:
@@ -200,6 +238,8 @@ class TractionController
 	double targetForce(Inputs const &in) const;
 	// what BlendedBrakeForce() gives after the step, by the one before
 	double forceLeftToFriction(bool emergency, bool motorsAsked) const;
+	// the share of the rated power at the step, the alarm of the charge air set or let go by its temperature
+	double limitPower(Inputs const &in);
 
 	double force{0.0};
 	double wheelPower{0.0};
@@ -212,6 +252,8 @@ class TractionController
 	bool tractionLocked{false};
 	bool mainAirLocked{false};
 	bool engineCold{false};
+	double powerShare{1.0};
+	bool chargeAirAlarm{false};
 };
 
 } // namespace physics::br285

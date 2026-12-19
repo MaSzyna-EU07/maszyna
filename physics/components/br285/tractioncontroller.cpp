@@ -76,6 +76,36 @@ double physics::br285::LoadLine::Share(double const rpm) const
 	return std::lerp(previous.share, next->share, (rpm - previous.rpm) / (next->rpm - previous.rpm));
 }
 
+double physics::br285::EngineDerating::Share(double const ambient, double const height) const
+{
+	if (config.lossPer100m <= 0.0)
+	{
+		return 1.0;
+	}
+	auto const fullHeight{config.fullHeight - config.heightForTemperature * std::max(0.0, ambient - config.fullTemperature)};
+	return std::clamp(1.0 - config.lossPer100m * std::max(0.0, height - fullHeight) / 100.0, std::min(config.leastShare, 1.0), 1.0);
+}
+
+double physics::br285::TractionController::limitPower(Inputs const &in)
+{
+	if (config.chargeAirLimit > 0.0)
+	{
+		if (in.chargeAirTemperature > config.chargeAirLimit)
+		{
+			chargeAirAlarm = true;
+		}
+		else if (in.chargeAirTemperature < std::min(config.chargeAirReset, config.chargeAirLimit))
+		{
+			chargeAirAlarm = false;
+		}
+	}
+	if (in.engineLoadOff)
+	{
+		return 0.0;
+	}
+	return config.derating.Share(in.ambient, in.heightAboveSea) * (chargeAirAlarm ? config.chargeAirShare : 1.0);
+}
+
 double physics::br285::TractionController::Envelope(double const speed, double const power) const
 {
 	auto const forwards{std::max(speed, 0.0)};
@@ -113,7 +143,9 @@ double physics::br285::TractionController::targetForce(Inputs const &in) const
 	// the engine is loaded with what its load line gives at the revolutions it has, and a margin which speeds it up
 	// along the line: never with more than it can give at them
 	auto const linePower{config.loadLine.Share(in.engineRpm) * in.ratedPower + config.lineMargin};
-	auto const shaftAvailable{std::min({in.enginePower, linePower, in.ratedPower + config.lineMargin})};
+	// and no more than the share of its rated power it may give now, without the margin when it may give none
+	auto const allowed{powerShare > 0.0 ? powerShare * in.ratedPower + config.lineMargin : 0.0};
+	auto const shaftAvailable{std::min({in.enginePower, linePower, allowed})};
 	auto const wheelAvailable{std::min(config.wheelPower, in.chain.WheelFromShaft(shaftAvailable))};
 	auto const target{std::min(demand, Envelope(speed, wheelAvailable))};
 	if (in.speed < 0.0 && in.generatedLimit >= 0.0)
@@ -183,6 +215,7 @@ void physics::br285::TractionController::Update(Inputs const &in)
 {
 	auto const speed{std::max(in.speed, 0.0)};
 	auto const running{in.enginePower > 0.0 && in.ratedPower > 0.0};
+	powerShare = limitPower(in);
 	// what the dynamic brake can give at the speed
 	auto const brakeAvailable{BrakeEnvelope(in.speed) * std::clamp(in.resistorShare, 0.0, 1.0)};
 	// the train brake: the force of the share of the full application, of which the motors give what they can; in an
@@ -227,7 +260,8 @@ void physics::br285::TractionController::Update(Inputs const &in)
 	{
 		shaftDemand = std::max(shaftDemand, in.chain.ShaftFromWheel(std::min(config.wheelPower, demand * speed + config.anticipation)));
 	}
-	auto const share{in.ratedPower > 0.0 ? std::clamp(shaftDemand / in.ratedPower, 0.0, 1.0) : 0.0};
+	// on the load line no further than the share of the rated power the engine may give
+	auto const share{in.ratedPower > 0.0 ? std::clamp(shaftDemand / in.ratedPower, 0.0, powerShare) : 0.0};
 	targetRevolutions = config.loadLine.Revolutions(share);
 	// a cold engine is held to its revolutions, and so to the power its load line gives at them
 	engineCold = config.coldRevolutions > 0.0 && in.engineWaterTemperature < config.coldWaterTemperature;
@@ -243,4 +277,5 @@ void physics::br285::TractionController::Restore(State const &saved)
 	targetRevolutions = saved.targetRevolutions;
 	blendedBrakeForce = saved.blendedBrakeForce;
 	mainAirLocked = saved.mainAirLocked;
+	chargeAirAlarm = saved.chargeAirAlarm;
 }

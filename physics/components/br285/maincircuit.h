@@ -52,6 +52,9 @@ class MainCircuit final : public DieselElectricMainCircuit
 		double motorFanHigh{0.0};
 		double motorFanLow{0.0};
 		double motorFanForce{0.0};
+		// CompressorDraw: what the compressor of the main reservoir takes from the DC link through the auxiliary
+		// converter while it runs [W]
+		double compressorDraw{0.0};
 		// OverspeedBrakeSpeed: the speed over which the train protection vents the brake pipe, for as long as the
 		// vehicle stays over it [m/s]; 0, the key isn't there: it doesn't
 		double overspeedBrakeSpeed{0.0};
@@ -99,6 +102,8 @@ class MainCircuit final : public DieselElectricMainCircuit
 	int BrakingResistorFanStage() const override { return static_cast<int>(resistor.FanState()); }
 	double BlendedBrakeForce() const override { return controller.BlendedBrakeForce(); }
 	bool BrakesForOverspeed() const override { return overspeedBraking; }
+	// the water of the engine over LoadSheddingWaterTemperature idles it (A)
+	bool GuardsEngine() const override { return true; }
 
 	std::string_view RecordName() const override { return "dieselcircuit"; }
 	std::vector<double> SaveNumbers() const override;
@@ -110,7 +115,7 @@ class MainCircuit final : public DieselElectricMainCircuit
 	DcLink const &Link() const { return link; }
 	BrakingResistor const &Resistor() const { return resistor; }
 	// what the auxiliaries take from the DC link with the force at the rims given, without the fans of the braking
-	// resistor [W]
+	// resistor and the compressor [W]
 	double AuxiliaryPower(double force) const;
 
 	// the temperature of the branches of the braking resistor set [deg C], for a test
@@ -118,9 +123,9 @@ class MainCircuit final : public DieselElectricMainCircuit
 
 	// the numbers of its state in a snapshot: the force and the revolutions set of the control, the power taken from the
 	// shaft, the voltage and the two currents of the DC link, and of the braking resistor the temperature, the power,
-	// the fan and whether the temperature is its own yet, and of the control again the force left to the friction brake
-	// and the interlock of the main reservoir
-	static constexpr std::size_t snapshotNumbers{12};
+	// the fan and whether the temperature is its own yet, and of the control again the force left to the friction brake,
+	// the interlock of the main reservoir and the alarm of the charge air
+	static constexpr std::size_t snapshotNumbers{13};
 
   private:
 	void readResistor(std::string const &line);

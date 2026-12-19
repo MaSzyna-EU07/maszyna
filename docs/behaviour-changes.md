@@ -718,6 +718,38 @@ existing data.
   `br285: the train protection brakes at 145 km/h`, `br285: the independent brake is the air brake alone`, `br285: the
   controller table` and those beside them in `tests/unit/test_br285_controls.cpp`. Notices: nobody until `dynamic` in
   the SVN takes `docs/br285_v1/br285.fiz`.
+- **The BR 285's engine: its fuel by a map, its two circuits of the cooling with the charge air, the power it may give
+  by the air, the height and the charge air, its protections, and its compressor on the DC link** (no PR number yet).
+  `docs/br285_v1/br285.fiz` gets `DieselPartLoad:` (199 / 196 / 205 g/kWh at 1000 / 1500 / 2400 kW on its load line,
+  within 1.6 % of the physics model from 100 kW up, 11.25 kg/h idling with its auxiliaries; the moments of the map lie
+  on the line of the governor without it, so the engine runs as before), a `Cooling:` of two circuits (the HT one of
+  the engine, the NT one of the charge air and the oil, 920 / 540 kW at full power, one hydrostatic fan of 55 kW turned
+  by the thermostats from 88 / 48 deg C, full at 95 / 53 deg C; in air of 40 deg C at full power for 30 min: HT 96.4,
+  NT 52.9, charge air 77.9 deg C) and `WaterMinTemperature=7` (the engine doesn't start with its water under 7 deg C).
+  New optional keys of `Cooling:`, doing nothing without them: `OilThermostat=Water` (the shutters and the fan of the
+  second circuit go by its water, not by the oil) and `ChargeAirRise` [K] (the charge air that much over the water of
+  the second circuit at the rated power, in proportion to the power; without it the charge air is that water). New
+  optional keys of `TraxxDrive:`: `CompressorDraw` [kW] (the auxiliary converter takes it from the DC link while the
+  compressor runs, at any revolutions; the BR 285 26.1 kW, in place of `CompressorShaftPower=26.1
+  CompressorIdleShare=0`, which took a part of it idling and is gone from its file: idling the engine now gives 45.5 kW
+  with the compressor working, 18.7 kW without; at full power the engine runs 11.2 rpm faster with it, the force
+  stays), `DerateAlt` [m], `DerateTemp` [deg C], `DerateSlope` [m/K], `DeratePer100m`, `DerateLeast` (the whole power up
+  to 1200 m in air of 30 deg C, 80 m less for each degree over it, 1 % less for each 100 m over that, no less than
+  half: in air of 50 deg C the BR 285 has 0.96 of its power, 2319 kW at the shaft; the height of the track is taken
+  as 0 m, the game has none of its own), `ChargeAirLimit`, `ChargeAirReset` [deg C], `ChargeAirDerate` (0.8 of the
+  power from 81 deg C of the charge air until it is under 76; the state goes through the snapshot of the circuit,
+  which has 13 numbers now, a snapshot of 12 isn't taken). Shared code: the protections of the engine
+  (`LoadSheddingWaterTemperature` and the safety governor) worked only for a vehicle with an emergency excitation; now
+  also for one whose circuit asks for them (`DieselElectricMainCircuit::GuardsEngine()`, true only for the BR 285's),
+  so the BR 285 idles from 99 deg C of its HT water until it is under 95 (forced idle: no tractive force, 600 rpm; the
+  dynamic brake stays); every other vehicle as before. The circuit of a diesel-electric is given the charge air, the
+  height, whether the compressor runs and whether the load is shed (`DieselElectricMainCircuit::Inputs`, read only by
+  the BR 285's). Tests `br285: power and DC link at full load` (T2, the waters held at those of the physics model) in
+  `tests/unit/test_br285.cpp`; `br285: fuel consumption on the load line`, `br285: power derating with heat and
+  altitude`, `br285: cooling at +40 deg C full power`, `br285: charge air alarm and forced idle` and those beside them in
+  `tests/unit/test_br285_engine.cpp`; `br285: the compressor takes its power from the DC link ...`, `br285: what the
+  compressor takes of the engine idling` in `tests/unit/test_br285_pneumatic.cpp`. Notices: nobody until `dynamic` in
+  the SVN takes `docs/br285_v1/br285.fiz`.
 
 ## Sound
 
@@ -832,3 +864,4 @@ All optional; without the key everything is as before. The data files are in the
 | `.fiz` Dimensions `Ra` [N per kN of the weight with the load, without `Mred`], `Rb` [the same for each (km/h)^2] (each optional, at least 0; without it the part by the bearings and the driven axles as before) | The rolling part of the running resistance from the file, see Physics and scenery; the curve, the standing vehicle, a damaged bearing (all three by the weight with `Mred`, as before) and the drag (`Cx`) stay on top. | `docs/br285_v1/br285.fiz` (`Cx=0 Ra=4.5605 Rb=4.7763e-4`); wagons meant to match the maker's charts would take `Cx=0 Ra=2.5016 Rb=2.4999e-4`. | no PR number yet |
 | `.fiz` Brake `DiskMuV` [1/(km/h), at least 0, default 0], `KEFillG`, `KEReleaseG` [over 0, defaults 0.113, 0.139], `KEFillPR`, `KEReleasePR` [at least 0, defaults 0.636, 0.283]; Cntrl `LocalBrakeTraxxRate` [1/s, over 0, default 0.17] | The friction of the brake falling with the speed; the nozzles of the impulse chamber of a `KE` valve, which set the times of its cylinders; the pace of an independent brake with `LocalBrakeTraxx=Yes`. See Physics and scenery. | `docs/br285_v1/br285.fiz` (`DiskMuV=1.0483e-3 KEFillG=0.072 KEFillPR=0.45 KEReleaseG=0.110 KEReleasePR=0.225`, `LocalBrakeTraxxRate=0.20`). | no PR number yet |
 | `.fiz` `TraxxDrive:` `TrainBrakeForceR`, `TrainBrakeForcePG` [kN, default 0: the motors don't brake by the train brake], `TrainBrakeMinDrop` [bar, default 0], `EmergencyBrakeForce` [kN, default 0], `EmergencyPipePressure` [bar, default 0: no emergency application seen] | The BR 285 braking with its motors by the brake pipe, the friction brake for the rest, see Physics and scenery. Needs `DynBrakeForce` and `HiPP` over `LoPP` to do anything. | `docs/br285_v1/br285.fiz` (`TrainBrakeForceR=130 TrainBrakeForcePG=100 TrainBrakeMinDrop=0.15 EmergencyBrakeForce=30 EmergencyPipePressure=2.5`; also `Brake:` `CompressorPower=Converter CompressorSpeed=0.0489`, `Engine:` `CompressorShaftPower=26.1 CompressorIdleShare=0`, `Cntrl.` `LocalBrakeTraxx=Yes`). | no PR number yet |
+| `.fiz` `Cooling:` `OilThermostat=Water`, `ChargeAirRise` [K at the rated power, at least 0, default 0]; `TraxxDrive:` `CompressorDraw` [kW], `DerateAlt` [m], `DerateTemp` [deg C], `DerateSlope` [m/K], `DeratePer100m`, `DerateLeast` [0 to 1], `ChargeAirLimit`, `ChargeAirReset` [deg C], `ChargeAirDerate` [0 to 1] | The second circuit of the cooling by its own water and the charge air over it; the BR 285's compressor on the DC link, its power by the air and the height and by its charge air, see Physics and scenery. | `docs/br285_v1/br285.fiz`. | no PR number yet |
