@@ -270,7 +270,12 @@ class Store:
                 removed += 1
             # what an upload cut off by a crash of the server left
             for part in month.glob("*.part"):
-                if part.stat().st_mtime < time.time() - 3600:
+                try:
+                    stale = part.stat().st_mtime < time.time() - 3600
+                except FileNotFoundError:
+                    # put in its place by an upload since the listing: nothing left over
+                    continue
+                if stale:
                     part.unlink(missing_ok=True)
         return removed
 

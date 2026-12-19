@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import os
 import shutil
 import ssl
 import subprocess
@@ -14,6 +15,7 @@ import time
 import unittest
 import uuid
 import zipfile
+from unittest import mock
 from http.client import HTTPConnection, HTTPException, HTTPSConnection
 from pathlib import Path
 
@@ -236,6 +238,26 @@ class ServerTest(unittest.TestCase):
         note.write_text(json.dumps(data))
         self.assertEqual(self.store.remove_older_than(90), 1)
         self.assertTrue(outside.is_file())
+
+    def test_a_part_file_gone_since_the_listing_doesnt_stop_the_retention(self) -> None:
+        # an upload running beside the purge puts its .part in place between the listing and the look at it
+        crash_id = str(uuid.uuid4())
+        self.request("PUT", f"/v1/reports/{crash_id}", package(crash_id))
+        month = next((self.root / "reports").iterdir())
+        stale = month / "left.zip.part"
+        stale.write_bytes(b"x")
+        old = time.time() - 7200
+        os.utime(stale, (old, old))
+        glob = Path.glob
+
+        def listing(folder: Path, pattern: str):
+            if pattern == "*.part":
+                return iter([folder / "gone.zip.part", *glob(folder, pattern)])
+            return glob(folder, pattern)
+
+        with mock.patch.object(Path, "glob", listing):
+            self.assertEqual(self.store.remove_older_than(90), 0)
+        self.assertFalse(stale.exists())
 
     def test_a_note_that_cant_be_read_is_passed_over(self) -> None:
         crash_id = str(uuid.uuid4())

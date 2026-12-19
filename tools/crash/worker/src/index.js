@@ -136,9 +136,9 @@ async function putReport(request, env, crashId, now) {
   await env.CRASHES.put(`notes/${folder}/${crashId}.json`, JSON.stringify(note));
   await env.CRASHES.put(`ids/${crashId}`, folder);
   // the sender names the short id: the first report to name one keeps it, so a short id quoted in public can't be taken
-  // over by another upload
-  if (shortId && !(await env.CRASHES.head(`index/${shortId}`))) {
-    await env.CRASHES.put(`index/${shortId}`, crashId);
+  // over by another upload. R2 checks If-None-Match within the write, so of two uploads at once only one gets it
+  if (shortId) {
+    await env.CRASHES.put(`index/${shortId}`, crashId, { onlyIf: new Headers({ "If-None-Match": "*" }) });
   }
   return answer(201, { crash_id: crashId, short_id: shortId, received_unix: received, stored: true });
 }

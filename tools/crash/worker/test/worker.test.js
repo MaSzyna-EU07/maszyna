@@ -17,9 +17,14 @@ class MemoryBucket {
     // R2 lists at most 1000 objects a page; fewer here, so the tests see the pages
     this.pageSize = 1000;
   }
-  async put(key, value) {
+  // with onlyIf If-None-Match: * it writes only where there is nothing yet, and gives null where there is
+  async put(key, value, { onlyIf } = {}) {
+    if (onlyIf?.get("If-None-Match") === "*" && this.objects.has(key)) {
+      return null;
+    }
     const bytes = typeof value === "string" ? new TextEncoder().encode(value) : new Uint8Array(value);
     this.objects.set(key, { bytes, uploaded: new Date(this.now()) });
+    return { key };
   }
   async get(key) {
     this.reads += 1;
@@ -249,6 +254,35 @@ test("a short id stays with the first report naming it", async () => {
   const second = randomUUID();
   assert.equal((await call(env, "PUT", `/v1/reports/${first}`, { body: pack(first) })).status, 201);
   assert.equal((await call(env, "PUT", `/v1/reports/${second}`, { body: pack(second, { install: "two" }) })).status, 201);
+  const response = await call(env, "GET", "/v1/reports/MSZ-ABCDE-FGHJK", { token: "maintainer" });
+  assert.deepEqual(new Uint8Array(await response.arrayBuffer()), pack(first));
+});
+
+test("a short id stays with the first report naming it when two are uploaded at once", async () => {
+  const env = environment();
+  // both uploads look for the short id before either writes it, as two Workers at once can
+  const head = env.CRASHES.head.bind(env.CRASHES);
+  const waiting = [];
+  const bothLooked = () => new Promise((resolve) => {
+    waiting.push(resolve);
+    if (waiting.length === 2) {
+      waiting.forEach((release) => release());
+    }
+  });
+  env.CRASHES.head = async (key) => {
+    const found = await head(key);
+    if (key.startsWith("index/")) {
+      await bothLooked();
+    }
+    return found;
+  };
+  const first = randomUUID();
+  const second = randomUUID();
+  const uploads = await Promise.all([
+    call(env, "PUT", `/v1/reports/${first}`, { body: pack(first) }),
+    call(env, "PUT", `/v1/reports/${second}`, { body: pack(second, { install: "two" }) }),
+  ]);
+  assert.deepEqual(uploads.map((upload) => upload.status), [201, 201]);
   const response = await call(env, "GET", "/v1/reports/MSZ-ABCDE-FGHJK", { token: "maintainer" });
   assert.deepEqual(new Uint8Array(await response.arrayBuffer()), pack(first));
 });
