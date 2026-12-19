@@ -1214,6 +1214,30 @@ std::optional<sample_place> samples_at(raster const &Raster, placer const &Place
 	return sample_place{c0, r0, std::min(c0 + 1, Raster.width - 1), std::min(r0 + 1, Raster.height - 1), std::clamp(c - c0, 0.0, 1.0), std::clamp(r - r0, 0.0, 1.0)};
 }
 
+// a pixel of the target: the four pixels of the raster around the point put together, their colours weighted by their alpha
+// (so the transparent ones don't darken the edge); left as it is when there's no alpha at all
+void blend_rgba(raster const &Raster, sample_place const &Place, std::uint8_t *Pixel)
+{
+	auto const &[c0, r0, c1, r1, fc, fr]{Place};
+	auto const at = [&](int const C, int const R) { return &Raster.rgba[(static_cast<std::size_t>(R) * Raster.width + C) * 4]; };
+	std::array<std::uint8_t const *, 4> const corners{at(c0, r0), at(c1, r0), at(c0, r1), at(c1, r1)};
+	std::array<double, 4> const weights{(1.0 - fc) * (1.0 - fr), fc * (1.0 - fr), (1.0 - fc) * fr, fc * fr};
+	double alpha{0.0};
+	std::array<double, 3> colour{0.0, 0.0, 0.0};
+	for (int k = 0; k < 4; ++k)
+	{
+		auto const a{weights[k] * corners[k][3]};
+		alpha += a;
+		for (int ch = 0; ch < 3; ++ch)
+			colour[ch] += a * corners[k][ch];
+	}
+	if (alpha <= 0.0)
+		return;
+	for (int ch = 0; ch < 3; ++ch)
+		Pixel[ch] = static_cast<std::uint8_t>(std::clamp(colour[ch] / alpha + 0.5, 0.0, 255.0));
+	Pixel[3] = static_cast<std::uint8_t>(std::clamp(alpha + 0.5, 0.0, 255.0));
+}
+
 // the raster of a source sampled at the pixels of the target grid
 void sample_rgba(raster const &Raster, source const &Source, target_grid const &Grid, std::vector<std::uint8_t> &Out)
 {
@@ -1227,26 +1251,7 @@ void sample_rgba(raster const &Raster, source const &Source, target_grid const &
 			auto const found{samples_at(Raster, places, column, row)};
 			if (false == found.has_value())
 				continue;
-			auto const &[c0, r0, c1, r1, fc, fr]{*found};
-			auto const at = [&](int const C, int const R) { return &Raster.rgba[(static_cast<std::size_t>(R) * Raster.width + C) * 4]; };
-			std::array<std::uint8_t const *, 4> const corners{at(c0, r0), at(c1, r0), at(c0, r1), at(c1, r1)};
-			std::array<double, 4> const weights{(1.0 - fc) * (1.0 - fr), fc * (1.0 - fr), (1.0 - fc) * fr, fc * fr};
-			// with the colours weighted by their alpha, so the transparent ones don't darken the edge
-			double alpha{0.0};
-			std::array<double, 3> colour{0.0, 0.0, 0.0};
-			for (int k = 0; k < 4; ++k)
-			{
-				auto const a{weights[k] * corners[k][3]};
-				alpha += a;
-				for (int ch = 0; ch < 3; ++ch)
-					colour[ch] += a * corners[k][ch];
-			}
-			auto *pixel{&Out[(static_cast<std::size_t>(row) * Grid.width + column) * 4]};
-			if (alpha <= 0.0)
-				continue;
-			for (int ch = 0; ch < 3; ++ch)
-				pixel[ch] = static_cast<std::uint8_t>(std::clamp(colour[ch] / alpha + 0.5, 0.0, 255.0));
-			pixel[3] = static_cast<std::uint8_t>(std::clamp(alpha + 0.5, 0.0, 255.0));
+			blend_rgba(Raster, *found, &Out[(static_cast<std::size_t>(row) * Grid.width + column) * 4]);
 		}
 }
 
@@ -1638,6 +1643,143 @@ bool compose(editor_http::client &Client, std::vector<source> const &Sources, ar
 	return ok;
 }
 
+// the heights there are already, and which of them are next to a hole
+struct known_heights
+{
+	std::vector<float> const &heights;
+	std::vector<char> const &original;
+	std::vector<char> const &edge;
+	int width;
+	int height;
+};
+
+// the pixels of the data there is which are next to a hole; whether there are any
+bool mark_edge(std::vector<char> const &Original, int const Width, int const Height, std::vector<char> &Edge)
+{
+	bool any_edge{false};
+	for (int y = 0; y < Height; ++y)
+		for (int x = 0; x < Width; ++x)
+		{
+			auto const i{static_cast<std::size_t>(y) * Width + x};
+			if (false == Original[i])
+				continue;
+			auto const hole = [&](int const X, int const Y) { return X >= 0 && Y >= 0 && X < Width && Y < Height && false == Original[static_cast<std::size_t>(Y) * Width + X]; };
+			Edge[i] = hole(x - 1, y) || hole(x + 1, y) || hole(x, y - 1) || hole(x, y + 1);
+			any_edge = any_edge || Edge[i];
+		}
+	return any_edge;
+}
+
+// the mean of the heights there are around a pixel (and in it); none where there are none
+std::optional<double> mean_around(known_heights const &Known, int const X, int const Y)
+{
+	double around{0.0};
+	int next{0};
+	for (int dy = -1; dy <= 1; ++dy)
+		for (int dx = -1; dx <= 1; ++dx)
+		{
+			auto const nx{X + dx};
+			auto const ny{Y + dy};
+			if (nx < 0 || ny < 0 || nx >= Known.width || ny >= Known.height)
+				continue;
+			auto const j{static_cast<std::size_t>(ny) * Known.width + nx};
+			if (Known.original[j])
+			{
+				around += Known.heights[j];
+				++next;
+			}
+		}
+	if (next == 0)
+		return std::nullopt;
+	return around / next;
+}
+
+// how far a source is off the heights there are at a pixel; none where it has no heights or nothing to be compared to
+std::optional<float> difference_at(known_heights const &Known, std::vector<float> const &Layer, std::size_t const I, int const X, int const Y)
+{
+	if (false == std::isfinite(Layer[I]))
+		return std::nullopt;
+	if (Known.edge[I])
+		return Known.heights[I] - Layer[I]; // both there: the difference as it is
+	if (Known.original[I])
+		return std::nullopt;
+	// the data of most countries ends at the border, as does the Polish one: there they're only next to each other,
+	// so the heights of the pixel are set against those of the Polish pixels around it (an error of the slope over a
+	// metre, which evens out along the edge)
+	auto const mean{mean_around(Known, X, Y)};
+	if (false == mean.has_value())
+		return std::nullopt;
+	return static_cast<float>(*mean - Layer[I]);
+}
+
+// the differences of a source from the heights there are, at the edge of them
+struct seed_set
+{
+	std::vector<char> seeds;
+	std::vector<float> differences;
+	double sum{0.0};
+	std::size_t seen{0};
+};
+
+seed_set collect_seeds(known_heights const &Known, std::vector<float> const &Layer)
+{
+	auto const count{static_cast<std::size_t>(Known.width) * Known.height};
+	seed_set result{std::vector<char>(count, 0), std::vector<float>(count, 0.f)};
+	for (int y = 0; y < Known.height; ++y)
+		for (int x = 0; x < Known.width; ++x)
+		{
+			auto const i{static_cast<std::size_t>(y) * Known.width + x};
+			auto const difference{difference_at(Known, Layer, i, x, y)};
+			if (false == difference.has_value())
+				continue;
+			result.seeds[i] = 1;
+			result.differences[i] = *difference;
+			result.sum += result.differences[i];
+			++result.seen;
+		}
+	return result;
+}
+
+// the shift of the whole source: as set, or as seen at the edges so far
+double shift_of(source const &Source, double const Sum, std::size_t const Seen)
+{
+	double shift{Source.offset};
+	if (false == Source.automatic)
+		return shift;
+	auto &registry{sources_registry()};
+	std::scoped_lock lock{registry.mutex};
+	auto &tally{registry.shifts[Source.name]};
+	// a few hundred pixels of one edge count as much as one more edge
+	if (Seen > 0)
+	{
+		auto const weight{std::min<double>(1.0, Seen / 200.0)};
+		tally.first += weight * Sum / static_cast<double>(Seen);
+		tally.second += weight;
+	}
+	if (tally.second > 0.0)
+		shift = tally.first / tally.second;
+	return shift;
+}
+
+// the heights of a source into the pixels still to fill: near the edge pulled onto the heights there, further away the shift of the source
+void fill_from(std::vector<float> const &Layer, double const Shift, std::vector<float> const &Distance, std::vector<float> const &Carried, float const Limit, std::vector<char> &Filled,
+               std::vector<float> &Heights)
+{
+	for (std::size_t i = 0; i < Heights.size(); ++i)
+	{
+		if (Filled[i] || false == std::isfinite(Layer[i]))
+			continue;
+		auto correction{Shift};
+		if (false == Distance.empty() && Distance[i] <= Limit)
+		{
+			auto const t{Distance[i] / Limit};
+			correction = Carried[i] * (1.0 - t) + Shift * t;
+		}
+		Heights[i] = static_cast<float>(Layer[i] + correction);
+		Filled[i] = 1;
+	}
+}
+
 } // namespace
 
 bool terrain(editor_http::client &Client, double const West, double const North, double const Pixel, int const Width, int const Height, std::vector<float> &Heights,
@@ -1660,18 +1802,7 @@ bool terrain(editor_http::client &Client, double const West, double const North,
 	target_grid const grid{West, North, Pixel, Width, Height};
 	// the edge of the data there is: its pixels next to a hole
 	std::vector<char> edge(count, 0);
-	bool any_edge{false};
-	for (int y = 0; y < Height; ++y)
-		for (int x = 0; x < Width; ++x)
-		{
-			auto const i{static_cast<std::size_t>(y) * Width + x};
-			if (false == original[i])
-				continue;
-			auto const hole = [&](int const X, int const Y) { return X >= 0 && Y >= 0 && X < Width && Y < Height && false == original[static_cast<std::size_t>(Y) * Width + X]; };
-			edge[i] = hole(x - 1, y) || hole(x + 1, y) || hole(x, y - 1) || hole(x, y + 1);
-			any_edge = any_edge || edge[i];
-		}
-	auto &registry{sources_registry()};
+	auto const any_edge{mark_edge(original, Width, Height, edge)};
 	bool ok{true};
 	std::vector<char> filled(original);
 	for (auto const &item : sources_for(kind::terrain, where))
@@ -1690,89 +1821,17 @@ bool terrain(editor_http::client &Client, double const West, double const North,
 		std::vector<float> layer;
 		sample_heights(native, item, grid, layer);
 		// the differences at the edge of the data there is, where this source has its heights too
-		std::vector<char> seeds(count, 0);
-		std::vector differences(count, 0.f);
-		double sum{0.0};
-		std::size_t seen{0};
+		seed_set seeds{std::vector<char>(count, 0), std::vector<float>(count, 0.f)};
 		if (any_edge)
-			for (int y = 0; y < Height; ++y)
-				for (int x = 0; x < Width; ++x)
-				{
-					auto const i{static_cast<std::size_t>(y) * Width + x};
-					if (false == std::isfinite(layer[i]))
-						continue;
-					if (edge[i])
-					{
-						// both there: the difference as it is
-						seeds[i] = 1;
-						differences[i] = Heights[i] - layer[i];
-					}
-					else if (false == original[i])
-					{
-						// the data of most countries ends at the border, as does the Polish one: there they're only next to each other,
-						// so the heights of the pixel are set against those of the Polish pixels around it (an error of the slope over a
-						// metre, which evens out along the edge)
-						double around{0.0};
-						int next{0};
-						for (int dy = -1; dy <= 1; ++dy)
-							for (int dx = -1; dx <= 1; ++dx)
-							{
-								auto const nx{x + dx};
-								auto const ny{y + dy};
-								if (nx < 0 || ny < 0 || nx >= Width || ny >= Height)
-									continue;
-								auto const j{static_cast<std::size_t>(ny) * Width + nx};
-								if (original[j])
-								{
-									around += Heights[j];
-									++next;
-								}
-							}
-						if (next == 0)
-							continue;
-						seeds[i] = 1;
-						differences[i] = static_cast<float>(around / next - layer[i]);
-					}
-					else
-						continue;
-					sum += differences[i];
-					++seen;
-				}
-		// the shift of the whole source: as set, or as seen at the edges so far
-		double shift{item.offset};
-		if (item.automatic)
-		{
-			std::scoped_lock lock{registry.mutex};
-			auto &tally{registry.shifts[item.name]};
-			// a few hundred pixels of one edge count as much as one more edge
-			if (seen > 0)
-			{
-				auto const weight{std::min<double>(1.0, seen / 200.0)};
-				tally.first += weight * sum / static_cast<double>(seen);
-				tally.second += weight;
-			}
-			if (tally.second > 0.0)
-				shift = tally.first / tally.second;
-		}
+			seeds = collect_seeds({Heights, original, edge, Width, Height}, layer);
+		auto const shift{shift_of(item, seeds.sum, seeds.seen)};
 		// near the edge pulled onto the heights there, further away the shift of the source
 		std::vector<float> distance;
 		std::vector<float> carried;
 		auto const limit{static_cast<float>(item.blend / Pixel)};
-		if (seen > 0 && limit > 0.f)
-			spread(Width, Height, seeds, differences, limit, distance, carried);
-		for (std::size_t i = 0; i < count; ++i)
-		{
-			if (filled[i] || false == std::isfinite(layer[i]))
-				continue;
-			auto correction{shift};
-			if (false == distance.empty() && distance[i] <= limit)
-			{
-				auto const t{distance[i] / limit};
-				correction = carried[i] * (1.0 - t) + shift * t;
-			}
-			Heights[i] = static_cast<float>(layer[i] + correction);
-			filled[i] = 1;
-		}
+		if (seeds.seen > 0 && limit > 0.f)
+			spread(Width, Height, seeds.seeds, seeds.differences, limit, distance, carried);
+		fill_from(layer, shift, distance, carried, limit, filled, Heights);
 		if (std::find(filled.begin(), filled.end(), 0) == filled.end())
 			break;
 	}
