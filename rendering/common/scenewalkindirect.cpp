@@ -714,7 +714,7 @@ void scene_walk::Walk_Groups_Parallel(gfx::instance_cull const &Cull, bool const
 			material_handle const *skins{nullptr};
 			auto alpha{0x30300030};
 			auto prepared{false};
-			auto const prepare = [&]() {
+			auto const prepare = [this, &Helper, &group, &model, &prepared, &skins, &alpha]() {
 				prepared = true;
 				if (group.sleepers)
 				{
