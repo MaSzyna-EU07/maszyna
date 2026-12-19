@@ -655,88 +655,158 @@ bool decode(std::vector<std::uint8_t> const &Data, int &Width, int &Height, std:
 // the longest side of a raster taken, pixels
 constexpr int kMaxRasterSide{16384};
 
-bool read_geotiff(std::vector<std::uint8_t> const &Data, raster &Out)
+// one entry of the directory of a TIFF: where its values are
+struct tiff_entry
 {
-	if (false == is_tiff(Data))
-		return false;
-	bool const little{Data[0] == 'I'};
-	auto const u16 = [&](std::size_t const At) -> std::uint32_t {
-		if (At + 2 > Data.size())
+	std::uint32_t type{0};
+	std::uint32_t count{0};
+	std::size_t at{0};
+};
+
+// what a TIFF says about its pixels
+struct tiff_layout
+{
+	int width{0};
+	int height{0};
+	int bits{0};
+	std::uint32_t format{1}; // 1 unsigned, 2 signed, 3 float
+	std::uint32_t compression{1};
+	// samples per pixel: 1 for heights, 3 or 4 of 8 bits for imagery (RGB, RGBA), interleaved
+	int samples{1};
+	bool colour{false};
+	int size{0}; // bytes of a pixel
+};
+
+// a GeoTIFF taken apart, into the raster it holds
+class geotiff_reader
+{
+  public:
+	explicit geotiff_reader(std::vector<std::uint8_t> const &Data) : m_data(Data), m_little(Data[0] == 'I') {}
+	bool read(raster &Out);
+
+  private:
+	std::uint32_t u16(std::size_t const At) const
+	{
+		if (At + 2 > m_data.size())
 			return 0;
-		return little ? Data[At] | (Data[At + 1] << 8) : (Data[At] << 8) | Data[At + 1];
-	};
-	auto const u32 = [&](std::size_t const At) -> std::uint32_t {
-		if (At + 4 > Data.size())
+		return m_little ? m_data[At] | (m_data[At + 1] << 8) : (m_data[At] << 8) | m_data[At + 1];
+	}
+	std::uint32_t u32(std::size_t const At) const
+	{
+		if (At + 4 > m_data.size())
 			return 0;
-		return little ? Data[At] | (Data[At + 1] << 8) | (Data[At + 2] << 16) | (static_cast<std::uint32_t>(Data[At + 3]) << 24) :
-		                (static_cast<std::uint32_t>(Data[At]) << 24) | (Data[At + 1] << 16) | (Data[At + 2] << 8) | Data[At + 3];
-	};
-	auto const bytes_at = [&](std::uint8_t const *Bytes, int const Size, bool const Little) {
+		return m_little ? m_data[At] | (m_data[At + 1] << 8) | (m_data[At + 2] << 16) | (static_cast<std::uint32_t>(m_data[At + 3]) << 24) :
+		                  (static_cast<std::uint32_t>(m_data[At]) << 24) | (m_data[At + 1] << 16) | (m_data[At + 2] << 8) | m_data[At + 3];
+	}
+	static std::uint64_t bytes_at(std::uint8_t const *Bytes, int const Size, bool const Little)
+	{
 		std::uint64_t bits{0};
 		for (int i = 0; i < Size; ++i)
 			bits |= static_cast<std::uint64_t>(Bytes[Little ? i : Size - 1 - i]) << (8 * i);
 		return bits;
-	};
-	auto const f64 = [&](std::size_t const At) {
-		if (At + 8 > Data.size())
+	}
+	double f64(std::size_t const At) const
+	{
+		if (At + 8 > m_data.size())
 			return 0.0;
-		auto const bits{bytes_at(Data.data() + At, 8, little)};
+		auto const bits{bytes_at(m_data.data() + At, 8, m_little)};
 		auto const value{std::bit_cast<double>(bits)};
 		return value;
-	};
-	struct entry
+	}
+	std::uint32_t number(std::uint32_t const Tag, std::uint32_t const Index) const
 	{
-		std::uint32_t type{0};
-		std::uint32_t count{0};
-		std::size_t at{0};
-	};
-	std::map<std::uint32_t, entry> entries;
+		auto const found{m_entries.find(Tag)};
+		if (found == m_entries.end() || Index >= found->second.count)
+			return 0;
+		return found->second.type == 3 ? u16(found->second.at + Index * 2) : u32(found->second.at + Index * 4);
+	}
+	double real(std::uint32_t const Tag, std::uint32_t const Index) const
+	{
+		auto const found{m_entries.find(Tag)};
+		return found == m_entries.end() || Index >= found->second.count ? 0.0 : f64(found->second.at + Index * 8);
+	}
+	void read_entries();
+	bool supported_structure() const;
+	bool supported_pixels() const;
+	bool read_layout();
+	bool place(raster &Out) const;
+	double nodata_of() const;
+	float value_of(std::uint8_t const *Bytes) const;
+	void put(raster &Out, std::size_t Index, std::uint8_t const *Bytes) const;
+	std::uint8_t const *block(std::size_t Offset, std::size_t Length, std::size_t Expected, std::vector<std::uint8_t> &Buffer) const;
+	bool read_tiles(raster &Out);
+	bool read_strips(raster &Out);
+
+	std::vector<std::uint8_t> const &m_data;
+	bool m_little;
+	std::map<std::uint32_t, tiff_entry> m_entries;
+	tiff_layout m_layout;
+	double m_nodata{std::numeric_limits<double>::quiet_NaN()};
+};
+
+void geotiff_reader::read_entries()
+{
 	auto const ifd{static_cast<std::size_t>(u32(4))};
 	auto const count{u16(ifd)};
 	for (std::uint32_t i = 0; i < count; ++i)
 	{
 		auto const at{ifd + 2 + i * 12};
-		entry value{u16(at + 2), u32(at + 4), at + 8};
+		tiff_entry value{u16(at + 2), u32(at + 4), at + 8};
 		auto const unit{value.type == 3 || value.type == 8 ? 2u : value.type == 12 || value.type == 5 ? 8u : value.type == 1 || value.type == 2 || value.type == 7 ? 1u : 4u};
 		if (unit * value.count > 4)
 			value.at = u32(at + 8);
-		entries[u16(at)] = value;
+		m_entries[u16(at)] = value;
 	}
-	auto const number = [&](std::uint32_t const Tag, std::uint32_t const Index) -> std::uint32_t {
-		auto const found{entries.find(Tag)};
-		if (found == entries.end() || Index >= found->second.count)
-			return 0;
-		return found->second.type == 3 ? u16(found->second.at + Index * 2) : u32(found->second.at + Index * 4);
-	};
-	auto const real = [&](std::uint32_t const Tag, std::uint32_t const Index) {
-		auto const found{entries.find(Tag)};
-		return found == entries.end() || Index >= found->second.count ? 0.0 : f64(found->second.at + Index * 8);
-	};
-	auto const width{static_cast<int>(number(256, 0))};
-	auto const height{static_cast<int>(number(257, 0))};
-	auto const bits{static_cast<int>(number(258, 0))};
-	auto const format{std::max(1u, number(339, 0))}; // 1 unsigned, 2 signed, 3 float
-	auto const compression{std::max(1u, number(259, 0))};
-	// samples per pixel: 1 for heights, 3 or 4 of 8 bits for imagery (RGB, RGBA), interleaved
-	auto const samples{static_cast<int>(std::max(1u, number(277, 0)))};
-	bool const colour{samples == 3 || samples == 4};
-	if (width < 1 || height < 1 || (samples != 1 && false == colour) || std::max(1u, number(284, 0)) != 1 || (compression != 1 && compression != 8 && compression != 32946) ||
-	    std::max(1u, number(317, 0)) != 1)
+}
+
+// the size of the picture and how it is stored: what this can read
+bool geotiff_reader::supported_structure() const
+{
+	auto const &layout{m_layout};
+	return layout.width >= 1 && layout.height >= 1 && (layout.samples == 1 || layout.colour) && std::max(1u, number(284, 0)) == 1 &&
+	       (layout.compression == 1 || layout.compression == 8 || layout.compression == 32946) && std::max(1u, number(317, 0)) == 1;
+}
+
+// the pixels: heights of 16 or 32 bits, or 32 or 64 of floats, or colours of 8 bits
+bool geotiff_reader::supported_pixels() const
+{
+	auto const &layout{m_layout};
+	if (layout.colour)
+		return layout.bits == 8 && layout.format != 3;
+	return (layout.format == 3 && (layout.bits == 32 || layout.bits == 64)) || (layout.format != 3 && (layout.bits == 16 || layout.bits == 32));
+}
+
+bool geotiff_reader::read_layout()
+{
+	auto &layout{m_layout};
+	layout.width = static_cast<int>(number(256, 0));
+	layout.height = static_cast<int>(number(257, 0));
+	layout.bits = static_cast<int>(number(258, 0));
+	layout.format = std::max(1u, number(339, 0));
+	layout.compression = std::max(1u, number(259, 0));
+	layout.samples = static_cast<int>(std::max(1u, number(277, 0)));
+	layout.colour = layout.samples == 3 || layout.samples == 4;
+	if (false == supported_structure())
 		return false;
 	// a picture no service is asked for: the size comes from the answer, which may be anything
-	if (width > kMaxRasterSide || height > kMaxRasterSide)
+	if (layout.width > kMaxRasterSide || layout.height > kMaxRasterSide)
 		return false;
-	if (colour ? (bits != 8 || format == 3) : false == ((format == 3 && (bits == 32 || bits == 64)) || (format != 3 && (bits == 16 || bits == 32))))
+	if (false == supported_pixels())
 		return false;
-	// placement
-	if (entries.contains(33550) && entries.contains(33922))
+	layout.size = layout.colour ? layout.samples : layout.bits / 8;
+	return true;
+}
+
+bool geotiff_reader::place(raster &Out) const
+{
+	if (m_entries.contains(33550) && m_entries.contains(33922))
 	{
 		Out.step_x = real(33550, 0);
 		Out.step_y = real(33550, 1);
 		Out.x = real(33922, 3) - real(33922, 0) * Out.step_x;
 		Out.y = real(33922, 4) + real(33922, 1) * Out.step_y;
 	}
-	else if (entries.contains(34264))
+	else if (m_entries.contains(34264))
 	{
 		// no rotation is taken
 		Out.step_x = real(34264, 0);
@@ -746,118 +816,153 @@ bool read_geotiff(std::vector<std::uint8_t> const &Data, raster &Out)
 	}
 	else
 		return false;
-	if (Out.step_x <= 0.0 || Out.step_y <= 0.0)
-		return false;
-	// GDAL's nodata: the number as text
+	return Out.step_x > 0.0 && Out.step_y > 0.0;
+}
+
+// GDAL's nodata: the number as text
+double geotiff_reader::nodata_of() const
+{
 	double nodata{std::numeric_limits<double>::quiet_NaN()};
-	if (auto const found{entries.find(42113)}; found != entries.end() && found->second.at + found->second.count <= Data.size())
+	if (auto const found{m_entries.find(42113)}; found != m_entries.end() && found->second.at + found->second.count <= m_data.size())
 	{
-		std::string text(reinterpret_cast<char const *>(Data.data() + found->second.at), found->second.count);
+		std::string text(reinterpret_cast<char const *>(m_data.data() + found->second.at), found->second.count);
 		text.erase(std::ranges::find(text, '\0'), text.end());
 		nodata = std::strtod(text.c_str(), nullptr);
 	}
-	Out.width = width;
-	Out.height = height;
+	return nodata;
+}
+
+float geotiff_reader::value_of(std::uint8_t const *Bytes) const
+{
+	auto const &layout{m_layout};
 	auto const nan{std::numeric_limits<float>::quiet_NaN()};
-	if (colour)
+	auto const raw{bytes_at(Bytes, layout.size, m_little)};
+	double value;
+	if (layout.format == 3 && layout.size == 4)
+	{
+		auto const narrow{static_cast<std::uint32_t>(raw)};
+		auto const single{std::bit_cast<float>(narrow)};
+		value = single;
+	}
+	else if (layout.format == 3)
+		value = std::bit_cast<double>(raw);
+	else if (layout.format == 2)
+		value = layout.size == 2 ? static_cast<double>(static_cast<std::int16_t>(raw)) : static_cast<double>(static_cast<std::int32_t>(raw));
+	else
+		value = static_cast<double>(raw);
+	if (false == std::isfinite(value) || std::abs(value) > 1e30 || (std::isfinite(m_nodata) && std::abs(value - m_nodata) < 1e-6 * std::max(1.0, std::abs(m_nodata))))
+		return nan;
+	return static_cast<float>(value);
+}
+
+// a pixel into the raster: a height, or the colour (black with no alpha band is taken as there being nothing)
+void geotiff_reader::put(raster &Out, std::size_t const Index, std::uint8_t const *Bytes) const
+{
+	if (false == m_layout.colour)
+	{
+		Out.heights[Index] = value_of(Bytes);
+		return;
+	}
+	auto *pixel{&Out.rgba[Index * 4]};
+	pixel[0] = Bytes[0];
+	pixel[1] = Bytes[1];
+	pixel[2] = Bytes[2];
+	pixel[3] = m_layout.samples == 4 ? Bytes[3] : 255;
+}
+
+// a block (strip or tile) as its bytes, inflated when it has to be
+std::uint8_t const *geotiff_reader::block(std::size_t const Offset, std::size_t const Length, std::size_t const Expected, std::vector<std::uint8_t> &Buffer) const
+{
+	if (Offset + Length > m_data.size())
+		return nullptr;
+	if (m_layout.compression == 1)
+		return Length >= Expected ? m_data.data() + Offset : nullptr;
+	int length{0};
+	auto *inflated{stbi_zlib_decode_malloc_guesssize_headerflag(reinterpret_cast<char const *>(m_data.data() + Offset), static_cast<int>(Length), static_cast<int>(Expected), &length, 1)};
+	if (inflated == nullptr)
+		return nullptr;
+	Buffer.assign(inflated, inflated + length);
+	stbi_image_free(inflated);
+	return Buffer.size() >= Expected ? Buffer.data() : nullptr;
+}
+
+bool geotiff_reader::read_tiles(raster &Out)
+{
+	auto const &layout{m_layout};
+	auto const tile_width{static_cast<int>(number(322, 0))};
+	auto const tile_height{static_cast<int>(number(323, 0))};
+	if (tile_width < 1 || tile_height < 1)
+		return false;
+	auto const across{(layout.width + tile_width - 1) / tile_width};
+	auto const tiles{m_entries[324].count};
+	std::vector<std::uint8_t> buffer;
+	for (std::uint32_t tile = 0; tile < tiles; ++tile)
+	{
+		auto const expected{static_cast<std::size_t>(tile_width) * tile_height * layout.size};
+		auto const *bytes{block(number(324, tile), number(325, tile), expected, buffer)};
+		if (bytes == nullptr)
+			return false;
+		auto const left{static_cast<int>(tile % across) * tile_width};
+		auto const top{static_cast<int>(tile / across) * tile_height};
+		for (int row = 0; row < tile_height && top + row < layout.height; ++row)
+			for (int column = 0; column < tile_width && left + column < layout.width; ++column)
+				put(Out, static_cast<std::size_t>(top + row) * layout.width + left + column, bytes + (static_cast<std::size_t>(row) * tile_width + column) * layout.size);
+	}
+	return true;
+}
+
+bool geotiff_reader::read_strips(raster &Out)
+{
+	auto const &layout{m_layout};
+	auto const rows{std::max(1u, number(278, 0))};
+	auto const strips{m_entries[273].count};
+	std::vector<std::uint8_t> buffer;
+	for (std::uint32_t strip = 0; strip < strips; ++strip)
+	{
+		auto const first{strip * rows};
+		if (first >= static_cast<std::uint32_t>(layout.height))
+			break;
+		auto const in_strip{std::min<std::uint32_t>(rows, layout.height - first)};
+		auto const expected{static_cast<std::size_t>(in_strip) * layout.width * layout.size};
+		auto const length{m_entries.contains(279) ? number(279, strip) : static_cast<std::uint32_t>(expected)};
+		auto const *bytes{block(number(273, strip), length, expected, buffer)};
+		if (bytes == nullptr)
+			return false;
+		for (std::uint32_t row = 0; row < in_strip; ++row)
+			for (int column = 0; column < layout.width; ++column)
+				put(Out, static_cast<std::size_t>(first + row) * layout.width + column, bytes + (static_cast<std::size_t>(row) * layout.width + column) * layout.size);
+	}
+	return true;
+}
+
+bool geotiff_reader::read(raster &Out)
+{
+	read_entries();
+	if (false == read_layout() || false == place(Out))
+		return false;
+	m_nodata = nodata_of();
+	auto const &layout{m_layout};
+	Out.width = layout.width;
+	Out.height = layout.height;
+	if (layout.colour)
 	{
 		Out.heights.clear();
-		Out.rgba.assign(static_cast<std::size_t>(width) * height * 4, 255);
+		Out.rgba.assign(static_cast<std::size_t>(layout.width) * layout.height * 4, 255);
 	}
 	else
-		Out.heights.assign(static_cast<std::size_t>(width) * height, nan);
-	auto const size{colour ? samples : bits / 8}; // bytes of a pixel
-	auto const value_of = [&](std::uint8_t const *Bytes) {
-		auto const raw{bytes_at(Bytes, size, little)};
-		double value;
-		if (format == 3 && size == 4)
-		{
-			auto const narrow{static_cast<std::uint32_t>(raw)};
-			auto const single{std::bit_cast<float>(narrow)};
-			value = single;
-		}
-		else if (format == 3)
-			value = std::bit_cast<double>(raw);
-		else if (format == 2)
-			value = size == 2 ? static_cast<double>(static_cast<std::int16_t>(raw)) : static_cast<double>(static_cast<std::int32_t>(raw));
-		else
-			value = static_cast<double>(raw);
-		if (false == std::isfinite(value) || std::abs(value) > 1e30 || (std::isfinite(nodata) && std::abs(value - nodata) < 1e-6 * std::max(1.0, std::abs(nodata))))
-			return nan;
-		return static_cast<float>(value);
-	};
-	// a pixel into the raster: a height, or the colour (black with no alpha band is taken as there being nothing)
-	auto const put = [&](std::size_t const Index, std::uint8_t const *Bytes) {
-		if (false == colour)
-		{
-			Out.heights[Index] = value_of(Bytes);
-			return;
-		}
-		auto *pixel{&Out.rgba[Index * 4]};
-		pixel[0] = Bytes[0];
-		pixel[1] = Bytes[1];
-		pixel[2] = Bytes[2];
-		pixel[3] = samples == 4 ? Bytes[3] : 255;
-	};
-	// a block (strip or tile) as its bytes, inflated when it has to be
-	auto const block = [&](std::size_t const Offset, std::size_t const Length, std::size_t const Expected, std::vector<std::uint8_t> &Buffer) -> std::uint8_t const * {
-		if (Offset + Length > Data.size())
-			return nullptr;
-		if (compression == 1)
-			return Length >= Expected ? Data.data() + Offset : nullptr;
-		int length{0};
-		auto *inflated{stbi_zlib_decode_malloc_guesssize_headerflag(reinterpret_cast<char const *>(Data.data() + Offset), static_cast<int>(Length), static_cast<int>(Expected), &length, 1)};
-		if (inflated == nullptr)
-			return nullptr;
-		Buffer.assign(inflated, inflated + length);
-		stbi_image_free(inflated);
-		return Buffer.size() >= Expected ? Buffer.data() : nullptr;
-	};
-	std::vector<std::uint8_t> buffer;
-	if (entries.contains(322))
-	{
-		auto const tile_width{static_cast<int>(number(322, 0))};
-		auto const tile_height{static_cast<int>(number(323, 0))};
-		if (tile_width < 1 || tile_height < 1)
-			return false;
-		auto const across{(width + tile_width - 1) / tile_width};
-		auto const tiles{entries[324].count};
-		for (std::uint32_t tile = 0; tile < tiles; ++tile)
-		{
-			auto const expected{static_cast<std::size_t>(tile_width) * tile_height * size};
-			auto const *bytes{block(number(324, tile), number(325, tile), expected, buffer)};
-			if (bytes == nullptr)
-				return false;
-			auto const left{static_cast<int>(tile % across) * tile_width};
-			auto const top{static_cast<int>(tile / across) * tile_height};
-			for (int row = 0; row < tile_height && top + row < height; ++row)
-				for (int column = 0; column < tile_width && left + column < width; ++column)
-					put(static_cast<std::size_t>(top + row) * width + left + column, bytes + (static_cast<std::size_t>(row) * tile_width + column) * size);
-		}
-	}
-	else if (entries.contains(273))
-	{
-		auto const rows{std::max(1u, number(278, 0))};
-		auto const strips{entries[273].count};
-		for (std::uint32_t strip = 0; strip < strips; ++strip)
-		{
-			auto const first{strip * rows};
-			if (first >= static_cast<std::uint32_t>(height))
-				break;
-			auto const in_strip{std::min<std::uint32_t>(rows, height - first)};
-			auto const expected{static_cast<std::size_t>(in_strip) * width * size};
-			auto const length{entries.contains(279) ? number(279, strip) : static_cast<std::uint32_t>(expected)};
-			auto const *bytes{block(number(273, strip), length, expected, buffer)};
-			if (bytes == nullptr)
-				return false;
-			for (std::uint32_t row = 0; row < in_strip; ++row)
-				for (int column = 0; column < width; ++column)
-					put(static_cast<std::size_t>(first + row) * width + column, bytes + (static_cast<std::size_t>(row) * width + column) * size);
-		}
-	}
-	else
+		Out.heights.assign(static_cast<std::size_t>(layout.width) * layout.height, std::numeric_limits<float>::quiet_NaN());
+	if (m_entries.contains(322))
+		return read_tiles(Out);
+	if (m_entries.contains(273))
+		return read_strips(Out);
+	return false;
+}
+
+bool read_geotiff(std::vector<std::uint8_t> const &Data, raster &Out)
+{
+	if (false == is_tiff(Data))
 		return false;
-	return true;
+	return geotiff_reader{Data}.read(Out);
 }
 
 // the place of a pixel of the target grid in the system of a source: worked out exactly on a net of knots and between them
