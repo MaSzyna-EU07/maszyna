@@ -142,6 +142,11 @@ class DieselElectricMainCircuit
 		// what the compressor takes from the shaft of the engine, which the governor adds to the load of the circuit
 		// itself (Engine: CompressorShaftPower) [W]
 		double compressorShaftPower{0.0};
+		// the pressure of the main reservoir [bar], the temperature of the water of the engine [deg C], and the handle
+		// of the train brake at its full service application or further
+		double mainAirPressure{0.0};
+		double engineWaterTemperature{0.0};
+		bool brakeHandleApplying{false};
 	};
 	virtual void Update(Inputs const &in) = 0;
 
@@ -214,6 +219,9 @@ class DieselElectricMainCircuit
 	// the vehicle is left to give at the rims [N], which the vehicle holds the pressure of its distributor valve to;
 	// under 0, the circuit leaves the friction brake alone
 	virtual double BlendedBrakeForce() const { return -1.0; }
+	// of a circuit which takes the effort: after its last step the vehicle is over the speed at which its train
+	// protection vents the brake pipe, for as long as it stays over it
+	virtual bool BrakesForOverspeed() const { return false; }
 
 	// a snapshot
 

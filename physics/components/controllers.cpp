@@ -1117,7 +1117,9 @@ void physics::Vehicle::EIMICFromUniversalController(double dt, double const brak
 	}
 	if (brakes.distributor->GetEDBCP() > 0.3 && eimic < 0 && !uniCtrlIntegratedLocalBrakeCtrl) // when braking with pneumatic brake
 		eimic = 0; // shut off retarder
-	if (UniCtrlIntegratedBrakeCtrl == false && uniCtrlIntegratedLocalBrakeCtrl == false)
+	// with LocalBrakeED=No the handle of the independent brake is left to the air brake; a lever of the dynamic brake
+	// of its own (SplitEDPneumaticBrake) asks for it all the same
+	if (UniCtrlIntegratedBrakeCtrl == false && uniCtrlIntegratedLocalBrakeCtrl == false && (uniCtrlLocalBrakeED || brakes.electrodynamic.splitFromPneumatic))
 	{
 		// w trybie SplitEDPneumaticBrake hamowanie ED przychodzi z osobnego nastawnika,
 		// LocalBrake operuje wylacznie pneumatycznym hamulcem lokomotywy

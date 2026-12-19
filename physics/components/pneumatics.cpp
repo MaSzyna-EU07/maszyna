@@ -894,7 +894,9 @@ void physics::Vehicle::UpdateEmergencyValve(double dt)
 	// which a train parting sets too
 	auto const ownemergency{radioStopFlag || (eimCtrlEmergency && brakes.IndependentPosition() >= 1.0) || (IsMainCtrlEmergencyPos() && IsCabMaster()) || SecuritySystem.is_braking() || atp.Demand().emergencyBrake ||
 	                        (brakes.spring.driveEmergencySpeed >= 0 && Vel > brakes.spring.driveEmergencySpeed && brakes.spring.isActive) ||
-	                        (0 == CabActive && (InactiveCabFlag & activation::emergencybrake) != 0)};
+	                        (0 == CabActive && (InactiveCabFlag & activation::emergencybrake) != 0) ||
+	                        // the train protection of a main circuit which takes the effort, over the speed it brakes at
+	                        (DieselCircuitInCharge() && dieselMainCircuit->BrakesForOverspeed())};
 	if (brakes.alarmChain || (ownemergency && false == pulleeMode))
 	{
 		brakes.emergencyValve.flow = PF(0, brakePipe.Pressure(), 0.15) * dt;

@@ -1805,6 +1805,7 @@ void physics::Vehicle::LoadFIZ_UCList(std::string const &Input)
 	extract_value(UniCtrlIntegratedBrakeCtrl, "IntegratedBrake", Input, "");
 	extract_value(uniCtrlIntegratedLocalBrakeCtrl, "IntegratedLocBrake", Input, "");
 	extract_value(UniCtrlIntegratedBrakePNCtrl, "IntegratedBrakePN", Input, "");
+	extract_value(uniCtrlLocalBrakeED, "LocalBrakeED", Input, "");
 	extract_value(uniCtrlValStep, "CtrlValStep", Input, "");
 	uniCtrlValStep = std::max(uniCtrlValStep, 0.0);
 }

@@ -2240,6 +2240,9 @@ class Vehicle
 	int derailSide{0};
 	horn_supply hornSupply{horn_supply::air};
 	bool uniCtrlIntegratedLocalBrakeCtrl = false;
+	// UCList LocalBrakeED: the universal controller, without the brakes built in, takes the handle of the independent
+	// brake for its dynamic brake too; No, the independent brake is the air brake alone
+	bool uniCtrlLocalBrakeED = true;
 	double windingRes = 0.0;
 	// what the vehicle works out or is defined with, which the rest of the simulator only reads
 	double brakingForce = 0.0;

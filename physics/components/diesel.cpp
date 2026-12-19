@@ -870,6 +870,9 @@ void physics::Vehicle::DieselElectricCircuitStep(double const dt)
 	    .driveReady = lineBreaker.IsClosed() && DirAbsolute != 0,
 	    .rapidBrakeSetting = brakes.delaySetting == bdelay_R,
 	    .compressorShaftPower = 1000.0 * dieselCompressorLoad(),
+	    .mainAirPressure = air.MainReservoirPressure(),
+	    .engineWaterTemperature = dieselCooling.config.enabled ? dieselCooling.EngineWater() : diesel.heat.Twy,
+	    .brakeHandleApplying = brakes.HandlePosition() >= brakes.driverValve->GetPos(bh_FB),
 	};
 	dieselCircuitMotorSpeeds(inputs.motorOmega);
 	auto const wasTripped{circuit.IsOvercurrentTripped()};
