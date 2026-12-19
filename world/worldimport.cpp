@@ -148,6 +148,19 @@ glm::dvec3 scenery_point(glm::dvec3 const &Local) {
 	return (placement != nullptr ? placement->place(Local) : Local);
 }
 
+PlacementPause::PlacementPause() {
+	if (auto const *placement{current_scenery_placement()}; placement != nullptr) {
+		paused = *placement;
+		clear_scenery_placement();
+	}
+}
+
+PlacementPause::~PlacementPause() {
+	if (paused.has_value()) {
+		set_scenery_placement(*paused);
+	}
+}
+
 placement eu07_424_anchor() {
 	return {};
 }
