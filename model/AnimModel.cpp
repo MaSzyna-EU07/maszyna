@@ -33,19 +33,7 @@ http://mozilla.org/MPL/2.0/.
 
 std::list<std::weak_ptr<TAnimContainer>> TAnimModel::acAnimList;
 
-TAnimContainer::TAnimContainer()
-{
-	vRotateAngles = glm::vec3(0.0f, 0.0f, 0.0f); // aktualne kąty obrotu
-	vDesiredAngles = glm::vec3(0.0f, 0.0f, 0.0f); // docelowe kąty obrotu
-    fRotateSpeed = 0.0;
-	vTranslation = glm::dvec3(0.0, 0.0, 0.0); // aktualne przesunięcie
-    vTranslateTo = glm::dvec3(0.0, 0.0, 0.0); // docelowe przesunięcie
-    fTranslateSpeed = 0.0;
-    fAngleSpeed = 0.0;
-    pSubModel = nullptr;
-	iAnim = 0; // położenie początkowe
-	evDone = nullptr; // powiadamianie o zakończeniu animacji
-}
+TAnimContainer::TAnimContainer() = default;
 
 bool TAnimContainer::Init(TSubModel *pNewSubModel)
 {
