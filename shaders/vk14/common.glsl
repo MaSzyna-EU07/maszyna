@@ -377,6 +377,9 @@ layout(std140, set = PASS_SET, binding = SCENE_UBO) uniform scene_ubo
 	vec4 wind_gust;
 	// the grass and the plants of the scenery in shades by their place, see gl::scene_ubs and plant_shade.glsl
 	vec4 vegetation;
+	// the insects of the glasses at the front and the rear end of the vehicle of the wipers (mat_bugs_windscreen), see gl::scene_ubs
+	vec4 bugs_front;
+	vec4 bugs_middle;
 };
 
 #ifndef LAYOUT_COMPUTE
