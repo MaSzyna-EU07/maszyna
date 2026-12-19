@@ -681,14 +681,43 @@ existing data.
   revolutions against the full pressure (`CompressorShaftPower`, by the game's own mechanism: in proportion to the
   revolutions and less against a lower pressure), which the drive counts in what the engine has left. Idling that is
   9.4 kW, not the 26.1 kW an electric compressor takes at any revolutions: the fuel of the idling locomotive with its
-  compressor working comes out lower by that. Seen while testing, not changed: with the universal
-  controller of `UCList:` the handle of the independent brake also sets the dynamic brake of the controller, as for
-  every vehicle with `EIMCtrlType=3`. Tests `br285: dynamic brake from the train brake`, `br285: emergency braking
+  compressor working comes out lower by that. With the universal controller of `UCList:` the handle of the
+  independent brake also set the dynamic brake of the controller, as for every vehicle with `EIMCtrlType=3`; the
+  BR 285 no longer does (`LocalBrakeED=No`, the entry below). Tests `br285: dynamic brake from the train brake`, `br285: emergency braking
   adds 30 kN of dynamic brake`, `br285: emergency stopping distances`, `br285: brake cylinder fill and release times`,
   `br285: main reservoir 8.5 to 10 bar`, `br285: letting the train brake go never brings the friction brake back`,
   `br285: the spring brake holds with the force of its braked weight` and those beside them in
   `tests/unit/test_br285_pneumatic.cpp`. Notices: nobody
   until `dynamic` in the SVN takes `docs/br285_v1/br285.fiz`.
+- **The BR 285's interlocks of the traction, its engine held cold, its train protection over 145 km/h and an
+  independent brake of air alone** (no PR number yet). New keys of `TraxxDrive:`, each doing nothing when it isn't
+  there: `MainReservoirOff`, `MainReservoirOn` [bar] (no tractive force from the main reservoir under the first until it
+  is back at the second; the state goes through the snapshot of the circuit, which has 12 numbers now, a snapshot of 11
+  isn't taken), `BrakedTractionSpeed` [km/h] (no tractive force with the handle of the train brake at its full service
+  application or further, at any speed, nor with the train brake applied over that speed; up to it the locomotive pulls
+  against the train brake to start on a gradient, and the motors then leave the train brake to the friction brake),
+  `ColdEngineTemp` [deg C], `ColdEngineRpm` (the set revolutions held to the second while the water of the engine is
+  under the first; not latched), `OverspeedBrakeSpeed` [km/h] (the train protection vents the brake pipe from that speed
+  and stops under it, as the alerter does). The BR 285 has 6.0 / 7.5 bar, 3 km/h, 40 deg C / 800 rpm and 145 km/h
+  (papers: the operating manual 9-6, 9-7, 9-37 and the short description 1-68). The brake pipe under 3.0 bar takes the
+  tractive force away by the pressure switch of the game (`Engine: PressureSwitchOff=3.0
+  PressureSwitchBrakeCylinder=No`), which the circuit of the BR 285 honours as no tractive force while the brake still
+  works; the spring brake by the existing cut-off of the drive. Rolling against the reverser has no interlock: the
+  papers give none, and the motors give back only what the braking resistors take (assumed). Shared code: the circuit
+  of a diesel-electric is given the pressure of the main reservoir, the temperature of the water of the engine and
+  whether the handle of the train brake is at its full service application or further
+  (`DieselElectricMainCircuit::Inputs`, read only by the BR 285's), and may ask for the emergency application
+  (`DieselElectricMainCircuit::BrakesForOverspeed()`, false for every other circuit) as one more cause of
+  `ownemergency`. New key `LocalBrakeED` of `UCList:` (Yes when not given, as before): with `No` the handle of the
+  independent brake doesn't set the dynamic brake of the universal controller, unless `SplitFromPneumatic` asks for it.
+  Every other vehicle with `EIMCtrlType=3` keeps it. The BR 285 has `No`: its independent brake at 40 km/h is 3.6 bar
+  in the cylinders and no force of the motors, where it was 144 kN of them before; with the train brake applied too the
+  motors give the 100 kN of the train brake (P), not 144 kN. Notice for players: a BR 285 whose entry in the scenery gives
+  no temperature starts with the water of its engine at 50 deg C, warm; one set there to the temperature of the air,
+  when that is under 40 deg C, is held to 800 rpm until its water is at 40 deg C. Tests `br285: traction interlocks`, `br285: cold engine is held to 800 rpm`,
+  `br285: the train protection brakes at 145 km/h`, `br285: the independent brake is the air brake alone`, `br285: the
+  controller table` and those beside them in `tests/unit/test_br285_controls.cpp`. Notices: nobody until `dynamic` in
+  the SVN takes `docs/br285_v1/br285.fiz`.
 
 ## Sound
 

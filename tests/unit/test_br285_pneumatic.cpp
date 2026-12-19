@@ -284,11 +284,9 @@ TEST_CASE("br285: the motors brake by the train brake only with the drive ready,
 		// the whole 3.6 bar of the independent brake
 		CHECK(run.cylinders() == doctest::Approx(3.6).epsilon(0.02));
 		CHECK(run.friction() == doctest::Approx(friction_force(3.6, 40.0)).epsilon(0.03));
-		// the motors go on braking. not with the 100 kN of the train brake but with the 144 kN the dynamic brake has
-		// at 40 km/h: the universal controller of the game (EIMCtrlType=3) takes the handle of the independent brake
-		// for its own brake too. shared code this step leaves as it is, for the step of the controller to decide;
-		// the number is here so that the coupling shows
-		CHECK(run.dynamic_force() == doctest::Approx(144.0).epsilon(0.02));
+		// the motors go on braking with the 100 kN of the train brake, not with the 144 kN the dynamic brake has at
+		// 40 km/h: the handle of the independent brake is that of the air brake alone (UCList: LocalBrakeED=No)
+		CHECK(run.dynamic_force() == doctest::Approx(100.0).epsilon(0.02));
 	}
 }
 

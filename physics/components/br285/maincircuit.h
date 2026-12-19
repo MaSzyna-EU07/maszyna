@@ -52,6 +52,9 @@ class MainCircuit final : public DieselElectricMainCircuit
 		double motorFanHigh{0.0};
 		double motorFanLow{0.0};
 		double motorFanForce{0.0};
+		// OverspeedBrakeSpeed: the speed over which the train protection vents the brake pipe, for as long as the
+		// vehicle stays over it [m/s]; 0, the key isn't there: it doesn't
+		double overspeedBrakeSpeed{0.0};
 	};
 	Config config; // written only by the reader of the .fiz
 
@@ -95,6 +98,7 @@ class MainCircuit final : public DieselElectricMainCircuit
 	bool IsDynamicBraking() const override { return controller.IsBraking(); }
 	int BrakingResistorFanStage() const override { return static_cast<int>(resistor.FanState()); }
 	double BlendedBrakeForce() const override { return controller.BlendedBrakeForce(); }
+	bool BrakesForOverspeed() const override { return overspeedBraking; }
 
 	std::string_view RecordName() const override { return "dieselcircuit"; }
 	std::vector<double> SaveNumbers() const override;
@@ -115,7 +119,8 @@ class MainCircuit final : public DieselElectricMainCircuit
 	// the numbers of its state in a snapshot: the force and the revolutions set of the control, the power taken from the
 	// shaft, the voltage and the two currents of the DC link, and of the braking resistor the temperature, the power,
 	// the fan and whether the temperature is its own yet, and of the control again the force left to the friction brake
-	static constexpr std::size_t snapshotNumbers{11};
+	// and the interlock of the main reservoir
+	static constexpr std::size_t snapshotNumbers{12};
 
   private:
 	void readResistor(std::string const &line);
@@ -136,6 +141,7 @@ class MainCircuit final : public DieselElectricMainCircuit
 	// reverser
 	std::array<double, maxMotors> motorOmega{};
 	double shaftPower{0.0}; // taken from the crankshaft at the last step [W]
+	bool overspeedBraking{false}; // over the speed of overspeedBrakeSpeed at the last step
 };
 
 } // namespace physics::br285

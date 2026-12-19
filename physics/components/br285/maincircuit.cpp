@@ -128,7 +128,10 @@ bool physics::br285::MainCircuit::EndsList(std::string_view const line)
 // dynamic brake DynBrakeForce [kN], DynBrakePower [kW], DynBrakeFullSpeed [km/h]; the braking force of the locomotive by
 // the train brake at its full service application TrainBrakeForceR, TrainBrakeForcePG [kN] from a drop of the pressure
 // of the brake pipe over TrainBrakeMinDrop [bar], and what the motors give in an emergency application
-// EmergencyBrakeForce [kN], the pipe under EmergencyPipePressure [bar]
+// EmergencyBrakeForce [kN], the pipe under EmergencyPipePressure [bar]; the interlocks of the traction, by the main
+// reservoir under MainReservoirOff until it is back at MainReservoirOn [bar] and by the train brake over
+// BrakedTractionSpeed [km/h]; the engine with its water under ColdEngineTemp [deg C] held to ColdEngineRpm [rpm]; and
+// the brake pipe vented over OverspeedBrakeSpeed [km/h]
 void physics::br285::MainCircuit::ReadSection(std::string const &line)
 {
 	if (line.starts_with(loadLineTitle))
@@ -184,6 +187,17 @@ void physics::br285::MainCircuit::ReadSection(std::string const &line)
 	ReadNotNegative(drive.trainBrakeLeastDrop, "TrainBrakeMinDrop", line);
 	readThousands(drive.emergencyBrakeForce, "EmergencyBrakeForce", line, false);
 	ReadNotNegative(drive.emergencyPipePressure, "EmergencyPipePressure", line);
+	ReadNotNegative(drive.mainAirOff, "MainReservoirOff", line);
+	ReadNotNegative(drive.mainAirOn, "MainReservoirOn", line);
+	// under 0 without the key, kept so by a value under 0
+	auto brakedSpeed{drive.brakedTractionSpeed < 0.0 ? -1.0 : drive.brakedTractionSpeed / metresASecondAKilometreAnHour};
+	ReadNotNegative(brakedSpeed, "BrakedTractionSpeed", line);
+	drive.brakedTractionSpeed = brakedSpeed < 0.0 ? -1.0 : brakedSpeed * metresASecondAKilometreAnHour;
+	extract_value(drive.coldWaterTemperature, "ColdEngineTemp", line, "");
+	ReadNotNegative(drive.coldRevolutions, "ColdEngineRpm", line);
+	auto overspeed{config.overspeedBrakeSpeed / metresASecondAKilometreAnHour};
+	ReadNotNegative(overspeed, "OverspeedBrakeSpeed", line);
+	config.overspeedBrakeSpeed = overspeed * metresASecondAKilometreAnHour;
 }
 
 // TraxxBrakeResistor: Branches alike, each of R20 [ohm] at 20 deg C rising by Alpha [1/K], of Power [kW], which it may
@@ -337,7 +351,12 @@ void physics::br285::MainCircuit::Update(Inputs const &in)
 	    .brakePipePressure = in.brakePipePressure,
 	    .rapidBrakeSetting = in.rapidBrakeSetting,
 	    .driveReady = in.driveReady,
+	    .tractionHeld = in.excitationHeld,
+	    .mainAirPressure = in.mainAirPressure,
+	    .brakeHandleApplying = in.brakeHandleApplying,
+	    .engineWaterTemperature = in.engineWaterTemperature,
 	});
+	overspeedBraking = config.overspeedBrakeSpeed > 0.0 && std::abs(in.speed) >= config.overspeedBrakeSpeed;
 	// without resistors the power given back isn't counted
 	auto const countedPower{resistors ? controller.WheelPower() : std::max(0.0, controller.WheelPower())};
 	link.Update({
@@ -396,7 +415,8 @@ std::vector<double> physics::br285::MainCircuit::SaveNumbers() const
 	        braking.power,
 	        static_cast<double>(braking.fan),
 	        braking.warmed ? 1.0 : 0.0,
-	        control.blendedBrakeForce};
+	        control.blendedBrakeForce,
+	        control.mainAirLocked ? 1.0 : 0.0};
 }
 
 physics::DieselElectricMainCircuit::Numbers physics::br285::MainCircuit::NumbersOf(std::span<double const> const numbers) const
@@ -415,6 +435,11 @@ physics::DieselElectricMainCircuit::Numbers physics::br285::MainCircuit::Numbers
 	{
 		return {};
 	}
+	// the interlock of the main reservoir: a mark of 0 or 1
+	if (numbers[11] != 0.0 && numbers[11] != 1.0)
+	{
+		return {};
+	}
 	return {.count = snapshotNumbers, .whole = true};
 }
 
@@ -424,7 +449,7 @@ void physics::br285::MainCircuit::RestoreNumbers(std::span<double const> const n
 	{
 		return;
 	}
-	controller.Restore({.force = numbers[0], .targetRevolutions = numbers[1], .blendedBrakeForce = numbers[10]});
+	controller.Restore({.force = numbers[0], .targetRevolutions = numbers[1], .blendedBrakeForce = numbers[10], .mainAirLocked = numbers[11] != 0.0});
 	shaftPower = numbers[2];
 	link.Restore({.voltage = numbers[3], .current = numbers[4], .tractionCurrent = numbers[5]});
 	if (auto const *const fan{resistorFan(numbers[8])}; fan != nullptr)

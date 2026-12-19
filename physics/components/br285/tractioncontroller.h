@@ -104,6 +104,18 @@ class TractionController
 		// of the brake pipe released and at the full service application [bar], the vehicle's own (Brake: HiPP, LoPP)
 		double brakePipeHigh{0.0};
 		double brakePipeLow{0.0};
+		// the interlocks of the traction, besides those of the vehicle (Inputs::tractionHeld). the main reservoir: no
+		// tractive force from under mainAirOff until it is back at mainAirOn [bar]; 0, the key isn't there: none by it
+		double mainAirOff{0.0}; // MainReservoirOff
+		double mainAirOn{0.0}; // MainReservoirOn
+		// the train brake: no tractive force with its handle at the full service application or further, nor over
+		// brakedTractionSpeed [m/s] with the brake applied (the brake pipe under the share of none, TrainBrakeShare());
+		// under 0, the key isn't there: none by the train brake
+		double brakedTractionSpeed{-1.0}; // BrakedTractionSpeed
+		// the engine cold, its water under coldWaterTemperature [deg C], is set to no more than coldRevolutions [rpm];
+		// 0, the key isn't there: no limit
+		double coldWaterTemperature{0.0}; // ColdEngineTemp
+		double coldRevolutions{0.0}; // ColdEngineRpm
 	};
 	Config config;
 
@@ -130,6 +142,13 @@ class TractionController
 		double brakePipePressure{0.0};
 		bool rapidBrakeSetting{false};
 		bool driveReady{false};
+		// what the interlocks go by: the tractive force held off by the vehicle's own protections (its pressure switch
+		// of the brake pipe and the like), the pressure of the main reservoir [bar], the handle of the train brake at
+		// the full service application or further, the temperature of the water of the engine [deg C]
+		bool tractionHeld{false};
+		double mainAirPressure{0.0};
+		bool brakeHandleApplying{false};
+		double engineWaterTemperature{0.0};
 	};
 	void Update(Inputs const &in);
 
@@ -157,17 +176,26 @@ class TractionController
 	// the power the engine is asked for [W] and the revolutions it is set to for it [rpm]
 	double ShaftDemand() const { return shaftDemand; }
 	double TargetRevolutions() const { return targetRevolutions; }
+	// an interlock held the tractive force off at the last step, and of them that of the main reservoir, which holds
+	// until the reservoir is back at its pressure
+	bool IsTractionLocked() const { return tractionLocked; }
+	bool IsMainAirLocked() const { return mainAirLocked; }
+	// the engine held to the revolutions of a cold one at the last step
+	bool IsEngineCold() const { return engineCold; }
 
 	struct State
 	{
 		double force{0.0};
 		double targetRevolutions{0.0};
 		double blendedBrakeForce{-1.0};
+		bool mainAirLocked{false};
 	};
-	State Save() const { return {force, targetRevolutions, blendedBrakeForce}; }
+	State Save() const { return {force, targetRevolutions, blendedBrakeForce, mainAirLocked}; }
 	void Restore(State const &saved);
 
   private:
+	// the interlocks of the traction at the step, the one of the main reservoir set or let go by its pressure
+	bool lockTraction(Inputs const &in);
 	// the force the step goes towards with the engine running [N]
 	double targetForce(Inputs const &in) const;
 	// what BlendedBrakeForce() gives after the step, by the one before
@@ -181,6 +209,9 @@ class TractionController
 	double blendedBrakeForce{-1.0};
 	double shaftDemand{0.0};
 	double targetRevolutions{0.0};
+	bool tractionLocked{false};
+	bool mainAirLocked{false};
+	bool engineCold{false};
 };
 
 } // namespace physics::br285

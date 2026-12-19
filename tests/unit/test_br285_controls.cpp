@@ -1,0 +1,500 @@
+#include "stdafx.h"
+
+#include <algorithm>
+#include <cmath>
+#include <format>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "doctest.h"
+#include "br285.h"
+#include "dieselelectric.h"
+#include "drive.h"
+#include "physics/brakes.h"
+#include "physics/components/br285/maincircuit.h"
+#include "physics/components/br285/tractioncontroller.h"
+#include "scratch.h"
+
+// the controls of the BR 285 (Bombardier TRAXX F140 DE): its master controller, the interlocks of its traction, the
+// engine started cold, the train protection braking over 145 km/h and the independent brake. docs/br285_v1/br285.fiz
+// read by the parser of the game, against the maker's papers (the operating manual 3EGK000001N0607 and the short
+// description 3EGK000051N0607) and the physics model built from them (Python)
+
+using test::definition;
+using test::vehicle;
+using namespace test::br285;
+
+namespace {
+
+std::string br285_changed(test::scratch_folder const &Folder, std::vector<std::pair<std::string, std::string>> const &Changes) {
+	return test::FizChanged(Folder, br285_fiz, "br285.fiz", Changes);
+}
+
+// the locomotive started on a rig, the controller at no effort
+struct rolling {
+	vehicle loco;
+	test::driven driven;
+	explicit rolling(std::string const &File = br285_fiz) : loco{definition::source(File), 0.0, "br285", 1}, driven{test::driving(loco)} {
+		rig(loco);
+		make_ready(driven);
+	}
+	physics::br285::MainCircuit const &circuit() { return circuit_of(loco); }
+	// at the rims, in the direction driven in [kN]
+	double force() { return loco->Ft() / 1000.0; }
+	// the greatest force of a run at the speed held [kN]
+	double greatest_force(double const Speed, double const Seconds) {
+		auto greatest{-1.0e9};
+		test::HoldSpeed(driven, Speed, Seconds, [this, &greatest](double) { greatest = std::max(greatest, force()); });
+		return greatest;
+	}
+	double position(int const Of) { return loco->brakes.driverValve->GetPos(Of); }
+};
+
+// the controller at the position, moved there one position at a time with no step between
+void to_position(physics::Vehicle &Loco, int const Position) {
+	for (int i = 0; i < 10 && Loco.MainCtrlPos() < Position; ++i) {
+		Loco.IncMainCtrl(1);
+	}
+	for (int i = 0; i < 10 && Loco.MainCtrlPos() > Position; ++i) {
+		Loco.DecMainCtrl(1);
+	}
+	REQUIRE(Loco.MainCtrlPos() == Position);
+}
+
+// the control by itself with the numbers of the file, its train brake given the forces or not
+physics::br285::TractionController controller(bool const TrainBrake) {
+	physics::br285::TractionController control;
+	control.config.startingForce = 300.09e3;
+	control.config.forceSlope = -1.0534e3 * 3.6;
+	control.config.wheelPower = 2042.8e3;
+	control.config.forceRate = 150.0e3;
+	control.config.loadLine.points = {{0.0, 600.0}, {0.15, 900.0}, {0.40, 1200.0}, {0.70, 1500.0}, {1.0, 1800.0}};
+	control.config.brakeForce = 150.0e3;
+	control.config.brakePower = 1600.0e3;
+	control.config.brakeFullSpeed = 10.0 / 3.6;
+	control.config.trainBrakeForceRapid = TrainBrake ? 130.0e3 : 0.0;
+	control.config.trainBrakeForce = TrainBrake ? 100.0e3 : 0.0;
+	control.config.trainBrakeLeastDrop = 0.15;
+	control.config.emergencyBrakeForce = TrainBrake ? 30.0e3 : 0.0;
+	control.config.emergencyPipePressure = 2.5;
+	control.config.brakePipeHigh = 5.0;
+	control.config.brakePipeLow = 3.4;
+	control.config.mainAirOff = 6.0;
+	control.config.mainAirOn = 7.5;
+	control.config.brakedTractionSpeed = 3.0 / 3.6;
+	control.config.coldWaterTemperature = 40.0;
+	control.config.coldRevolutions = 800.0;
+	return control;
+}
+
+// what the control is given in a step: full effort, the engine at its rated revolutions, all released and warm
+struct state {
+	double effort{1.0};
+	double speed{10.0}; // [km/h]
+	double pipe{5.0};
+	double mainAir{10.0};
+	bool held{false};
+	bool handle{false};
+	double water{80.0};
+};
+void settle(physics::br285::TractionController &Control, state const &At, int const Steps = 300) {
+	physics::br285::PowerChain const chain{.generatorEfficiency = 0.9728, .tractionEfficiency = 0.985 * 0.940057 * 0.98, .auxiliaryPower = 18.2e3, .fanPower = 0.0};
+	for (int step = 0; step < Steps; ++step) {
+		Control.Update({.effort = At.effort,
+		                .speed = At.speed / 3.6,
+		                .engineRpm = 1800.0,
+		                .enginePower = 2.4e6,
+		                .ratedPower = 2.4e6,
+		                .chain = chain,
+		                .dt = 0.01,
+		                .resistorShare = 1.0,
+		                .generatedLimit = 1.8e6,
+		                .brakePipePressure = At.pipe,
+		                .rapidBrakeSetting = false,
+		                .driveReady = true,
+		                .tractionHeld = At.held,
+		                .mainAirPressure = At.mainAir,
+		                .brakeHandleApplying = At.handle,
+		                .engineWaterTemperature = At.water});
+	}
+}
+
+} // namespace
+
+TEST_CASE("br285: the controller table") {
+	// the integrated controller of the TRAXX (UCList:): EBmax, EBconst, EB-, 0, T-, Tconst, Tmax; the effort goes
+	// between none and the whole in 4 s (A), held where the controller is left at const
+	air_temperature const air{20.f};
+	rolling run;
+	auto &loco{run.loco};
+	REQUIRE(loco->MainCtrlPosNo == 6);
+	REQUIRE(loco->MainCtrlPos() == 3);
+	auto const effort_after{[&run, &loco](int const Position, double const Seconds) {
+		to_position(loco.physics(), Position);
+		test::HoldSpeed(run.driven, 30.0, Seconds);
+		return loco->EimicReal();
+	}};
+	CHECK(effort_after(3, 1.0) == 0.0);
+	// Tmax: up by a quarter a second, a step of 0.01 as the controller is moved there
+	CHECK(effort_after(6, 2.0) == doctest::Approx(0.51).epsilon(0.02));
+	CHECK(effort_after(6, 2.0) == 1.0);
+	// Tconst holds, T- down by a quarter a second, Tconst holds again
+	CHECK(effort_after(5, 2.0) == 1.0);
+	CHECK(effort_after(4, 2.0) == doctest::Approx(0.49).epsilon(0.02));
+	CHECK(effort_after(5, 2.0) == doctest::Approx(0.49).epsilon(0.02));
+	// 0 takes the effort away at once
+	to_position(loco.physics(), 3);
+	test::HoldSpeed(run.driven, 30.0, test::heldStep);
+	CHECK(loco->EimicReal() == 0.0);
+	// EBmax: down to the whole dynamic brake in 4 s; EBconst holds; EB- back up by a quarter a second
+	CHECK(effort_after(0, 2.0) == doctest::Approx(-0.51).epsilon(0.02));
+	CHECK(effort_after(0, 2.0) == -1.0);
+	CHECK(effort_after(1, 2.0) == -1.0);
+	CHECK(effort_after(2, 2.0) == doctest::Approx(-0.49).epsilon(0.02));
+	CHECK(effort_after(1, 2.0) == doctest::Approx(-0.49).epsilon(0.02));
+	CHECK(effort_after(3, 1.0) == 0.0);
+}
+
+TEST_CASE("br285: traction interlocks") {
+	// A (S1 9-7/9-8, S2 1-49, 1-68): no tractive force with the brake pipe under 3.0 bar, with the main reservoir under
+	// 6.0 bar until it is back at 7.5 bar, with the handle of the train brake at B+ or SOS, with the train brake applied
+	// over 3 km/h, nor with the spring brake applied. the force goes away at the pace of the control (150 kN/s)
+	air_temperature const air{20.f};
+	SUBCASE("the brake pipe under 3.0 bar, standing and at 10 km/h") {
+		rolling run;
+		full_effort(run.driven);
+		// standing with the train brake applied the locomotive pulls against it, to start on a gradient
+		run.loco.hold_brake_pipe(3.1);
+		test::HoldSpeed(run.driven, 0.0, 10.0);
+		CHECK(run.force() == doctest::Approx(300.09).epsilon(0.01));
+		CHECK_FALSE(run.circuit().Controller().IsTractionLocked());
+		run.loco.hold_brake_pipe(2.9);
+		test::HoldSpeed(run.driven, 0.0, 3.0);
+		CHECK(run.circuit().Controller().IsTractionLocked());
+		CHECK(run.greatest_force(0.0, 10.0) <= 0.0);
+		// the pressure switch lets go with the pipe back at 3.0 bar
+		run.loco.hold_brake_pipe(3.1);
+		test::HoldSpeed(run.driven, 0.0, 5.0);
+		CHECK(run.force() == doctest::Approx(300.09).epsilon(0.01));
+		run.loco.hold_brake_pipe(2.9);
+		test::HoldSpeed(run.driven, 10.0, 3.0);
+		CHECK(run.circuit().Controller().IsTractionLocked());
+		CHECK(run.greatest_force(10.0, 10.0) <= 0.0);
+	}
+	SUBCASE("the main reservoir under 6.0 bar, until it is back at 7.5 bar") {
+		for (auto const speed : {0.0, 10.0}) {
+			CAPTURE(speed);
+			rolling run;
+			full_effort(run.driven);
+			test::HoldSpeed(run.driven, speed, 10.0);
+			auto const full{run.force()};
+			CHECK(full == doctest::Approx(300.09 - 1.0534 * speed).epsilon(0.01));
+			run.loco.hold_main_reservoir(5.9);
+			test::HoldSpeed(run.driven, speed, 3.0);
+			CHECK(run.circuit().Controller().IsMainAirLocked());
+			CHECK(run.greatest_force(speed, 10.0) <= 0.0);
+			run.loco.hold_main_reservoir(7.45);
+			CHECK(run.greatest_force(speed, 10.0) <= 0.0);
+			CHECK(run.circuit().Controller().IsMainAirLocked());
+			run.loco.hold_main_reservoir(7.55);
+			test::HoldSpeed(run.driven, speed, 5.0);
+			CHECK_FALSE(run.circuit().Controller().IsMainAirLocked());
+			CHECK(run.force() == doctest::Approx(full).epsilon(0.001));
+		}
+	}
+	SUBCASE("the handle of the train brake at B+ at 10 km/h, and standing") {
+		for (auto const speed : {10.0, 0.0}) {
+			CAPTURE(speed);
+			rolling run;
+			full_effort(run.driven);
+			test::HoldSpeed(run.driven, speed, 10.0);
+			REQUIRE(run.force() > 280.0);
+			run.loco->BrakeLevelSet(run.position(bh_FB));
+			test::HoldSpeed(run.driven, speed, test::heldStep);
+			// at once: the pipe hasn't moved yet
+			CHECK(run.loco->brakePipe.Pressure() > 4.85);
+			CHECK(run.circuit().Controller().IsTractionLocked());
+			test::HoldSpeed(run.driven, speed, 3.0);
+			CHECK(run.greatest_force(speed, 10.0) <= 0.0);
+		}
+	}
+	SUBCASE("the train brake applied: pulling against it up to 3 km/h, none over it") {
+		for (auto const speed : {2.5, 3.5}) {
+			CAPTURE(speed);
+			rolling run;
+			run.loco->BrakeDelaySwitch(bdelay_P);
+			full_effort(run.driven);
+			// the handle to full service and back to holding: the brake stays applied
+			run.loco->BrakeLevelSet(run.position(bh_FB));
+			test::HoldSpeed(run.driven, speed, 10.0);
+			run.loco->BrakeLevelSet(run.position(bh_NP));
+			test::HoldSpeed(run.driven, speed, 10.0);
+			REQUIRE(run.loco->brakePipe.Pressure() < 3.6);
+			REQUIRE(run.loco->brakePipe.Pressure() > 3.0);
+			INFO("the cylinders at ", run.loco->brakes.cylinderPressure, " bar");
+			if (speed < 3.0) {
+				// the whole tractive force against the whole friction brake, which the motors leave alone
+				CHECK(run.force() == doctest::Approx(300.09 - 1.0534 * speed).epsilon(0.01));
+				CHECK(run.circuit().BlendedBrakeForce() < 0.0);
+				CHECK(run.loco->brakes.cylinderPressure == doctest::Approx(2.55).epsilon(0.02));
+			}
+			else {
+				CHECK(run.circuit().Controller().IsTractionLocked());
+				CHECK(run.greatest_force(speed, 5.0) <= 0.0);
+			}
+		}
+	}
+	SUBCASE("the spring brake applied") {
+		rolling run;
+		full_effort(run.driven);
+		test::HoldSpeed(run.driven, 0.0, 10.0);
+		REQUIRE(run.force() > 280.0);
+		run.loco->SpringBrakeActivate(true);
+		// the springs apply as their cylinders let the air go
+		test::HoldSpeed(run.driven, 0.0, 10.0);
+		REQUIRE(run.loco->brakes.spring.isActive);
+		CHECK(run.greatest_force(0.0, 10.0) <= 0.0);
+		run.loco->SpringBrakeActivate(false);
+		test::HoldSpeed(run.driven, 0.0, 10.0);
+		CHECK(run.force() == doctest::Approx(300.09).epsilon(0.01));
+	}
+	SUBCASE("without the keys of the interlocks only the vehicle's own ones hold") {
+		test::scratch_folder const folder{"br285_interlocks"};
+		auto const file{br285_changed(folder, {{" MainReservoirOff=6.0 MainReservoirOn=7.5 BrakedTractionSpeed=3", ""}})};
+		rolling run{file};
+		full_effort(run.driven);
+		run.loco.hold_main_reservoir(5.9);
+		run.loco->BrakeLevelSet(run.position(bh_FB));
+		test::HoldSpeed(run.driven, 0.0, 10.0);
+		CHECK_FALSE(run.circuit().Controller().IsTractionLocked());
+		// near the whole: the compressor, running for the main reservoir, takes its part of the engine idling
+		CHECK(run.force() > 280.0);
+		// the pressure switch of the vehicle does hold it
+		run.loco.hold_brake_pipe(2.9);
+		test::HoldSpeed(run.driven, 0.0, 3.0);
+		CHECK(run.greatest_force(0.0, 5.0) <= 0.0);
+	}
+}
+
+TEST_CASE("br285: the interlocks of the traction by themselves") {
+	SUBCASE("the main reservoir sets the interlock under 6.0 bar and lets it go at 7.5 bar") {
+		auto control{controller(false)};
+		settle(control, {});
+		CHECK(control.Force() > 280.0e3);
+		settle(control, {.mainAir = 6.0}, 1);
+		CHECK_FALSE(control.IsMainAirLocked());
+		settle(control, {.mainAir = 5.99}, 1);
+		CHECK(control.IsMainAirLocked());
+		CHECK(control.IsTractionLocked());
+		CHECK(control.Demand() == 0.0);
+		settle(control, {.mainAir = 7.49});
+		CHECK(control.IsMainAirLocked());
+		CHECK(control.Force() == 0.0);
+		settle(control, {.mainAir = 7.5}, 1);
+		CHECK_FALSE(control.IsMainAirLocked());
+		CHECK_FALSE(control.IsTractionLocked());
+		settle(control, {.mainAir = 6.5}, 1);
+		CHECK_FALSE(control.IsMainAirLocked());
+		// it goes through the state the control saves
+		settle(control, {.mainAir = 5.0}, 1);
+		auto const saved{control.Save()};
+		CHECK(saved.mainAirLocked);
+		auto other{controller(false)};
+		other.Restore(saved);
+		settle(other, {.mainAir = 7.0}, 1);
+		CHECK(other.IsMainAirLocked());
+	}
+	SUBCASE("the protections of the vehicle hold the tractive force off, not the brake") {
+		auto control{controller(false)};
+		settle(control, {.held = true});
+		CHECK(control.IsTractionLocked());
+		CHECK(control.Force() == 0.0);
+		settle(control, {.effort = -1.0, .speed = 60.0, .held = true});
+		CHECK(control.Force() == doctest::Approx(-96.0e3).epsilon(0.001));
+	}
+	SUBCASE("the handle at full service or further, at any speed") {
+		for (auto const speed : {0.0, 2.0, 10.0}) {
+			CAPTURE(speed);
+			auto control{controller(false)};
+			settle(control, {.speed = speed, .handle = true}, 1);
+			CHECK(control.IsTractionLocked());
+			CHECK(control.Demand() == 0.0);
+		}
+	}
+	SUBCASE("the train brake applied, over 3 km/h") {
+		auto control{controller(false)};
+		// the least drop of the pipe applies nothing
+		settle(control, {.speed = 10.0, .pipe = 4.86}, 1);
+		CHECK_FALSE(control.IsTractionLocked());
+		settle(control, {.speed = 2.99, .pipe = 4.8}, 1);
+		CHECK_FALSE(control.IsTractionLocked());
+		settle(control, {.speed = 3.01, .pipe = 4.8}, 1);
+		CHECK(control.IsTractionLocked());
+		settle(control, {.speed = -3.01, .pipe = 4.8}, 1);
+		CHECK(control.IsTractionLocked());
+	}
+	SUBCASE("up to 3 km/h the locomotive pulls against the train brake, which the motors leave to the friction brake") {
+		auto control{controller(true)};
+		settle(control, {.speed = 2.5, .pipe = 3.4});
+		CHECK(control.Force() == doctest::Approx(300.09e3 - 1.0534e3 * 2.5).epsilon(0.001));
+		CHECK(control.BlendedBrakeForce() < 0.0);
+		// with no effort the motors brake by it as before
+		settle(control, {.effort = 0.0, .speed = 2.5, .pipe = 3.4});
+		CHECK(control.Force() == doctest::Approx(-37.5e3).epsilon(0.001));
+		CHECK(control.BlendedBrakeForce() == doctest::Approx(62.5e3).epsilon(0.001));
+		// over it the motors brake, whatever the effort
+		settle(control, {.speed = 3.5, .pipe = 3.4});
+		CHECK(control.Force() == doctest::Approx(-52.5e3).epsilon(0.001));
+	}
+	SUBCASE("without the keys none of them") {
+		physics::br285::TractionController control{controller(false)};
+		control.config.mainAirOff = 0.0;
+		control.config.mainAirOn = 0.0;
+		control.config.brakedTractionSpeed = -1.0;
+		settle(control, {.speed = 10.0, .pipe = 3.4, .mainAir = 0.0, .handle = true});
+		CHECK_FALSE(control.IsTractionLocked());
+		CHECK(control.Force() > 280.0e3);
+	}
+	SUBCASE("the engine cold, its water under 40 deg C, is held to 800 rpm") {
+		auto control{controller(false)};
+		settle(control, {.speed = 60.0, .water = 39.9});
+		CHECK(control.IsEngineCold());
+		CHECK(control.TargetRevolutions() == 800.0);
+		settle(control, {.speed = 60.0, .water = 40.0});
+		CHECK_FALSE(control.IsEngineCold());
+		auto const warm{control.TargetRevolutions()};
+		CHECK(warm > 1700.0);
+		// idling it is neither raised to them nor held under its own
+		settle(control, {.effort = 0.0, .speed = 60.0, .water = 40.0});
+		auto const idling{control.TargetRevolutions()};
+		CHECK(idling < 800.0);
+		settle(control, {.effort = 0.0, .speed = 60.0, .water = 20.0});
+		CHECK(control.TargetRevolutions() == idling);
+		// without the key no limit
+		control.config.coldRevolutions = 0.0;
+		settle(control, {.speed = 60.0, .water = 20.0});
+		CHECK(control.TargetRevolutions() == warm);
+	}
+}
+
+TEST_CASE("br285: cold engine is held to 800 rpm") {
+	// A (S1 9-37): started with the water of its engine between 25 and 40 deg C the engine is held to 800 rpm; Z: for
+	// as long as the water is under 40 deg C. at 60 km/h with full effort, the water held at 30 deg C
+	air_temperature const air{20.f};
+	rolling run;
+	auto &loco{run.loco};
+	auto const cold{[&loco](double) { loco->SetCoolingForTest(30.0, loco->Cooling().Oil(), loco->Cooling().OilWater()); }};
+	loco->SetCoolingForTest(30.0, 30.0, 30.0);
+	full_effort(run.driven);
+	auto greatest{0.0};
+	test::HoldSpeed(run.driven, 60.0, 60.0, [&loco, &greatest, &cold](double const time) {
+		cold(time);
+		greatest = std::max(greatest, 60.0 * loco->enrot);
+	});
+	auto const &circuit{run.circuit()};
+	auto const force{run.force()};
+	MESSAGE(std::format("cold: the engine at most {:.2f} rpm, {:.2f} rpm at the end, {:.2f} kN at 60 km/h", greatest, 60.0 * loco->enrot, force));
+	CHECK(circuit.Controller().IsEngineCold());
+	// the control sets no more than 800 rpm, and the engine settles at them. on its way there from idling the
+	// governor overshoots them for a moment (measured: 818.4 rpm, 2.3 % over; T26 asks for 800 exactly, which the
+	// governor of the game doesn't give on a step of its set revolutions). the bound is the measured overshoot, so
+	// that a greater one shows
+	CHECK(circuit.TargetRevolutions() == 800.0);
+	CHECK(greatest <= 820.0);
+	CHECK(60.0 * loco->enrot == doctest::Approx(800.0).epsilon(0.005));
+	// the power of the load line at 800 rpm, a tenth of the rated one with its margin of 15 kW, at the rims
+	CHECK(force > 0.0);
+	CHECK(force < 0.12 * 2042.8 * 3.6 / 60.0);
+	// warm, the whole power
+	loco->SetCoolingForTest(40.0, 40.0, 40.0);
+	test::HoldSpeed(run.driven, 60.0, 40.0);
+	CHECK_FALSE(circuit.Controller().IsEngineCold());
+	CHECK(run.force() == doctest::Approx(2042.8 * 3.6 / 60.0).epsilon(0.01));
+	CHECK(60.0 * loco->enrot > 1700.0);
+}
+
+TEST_CASE("br285: the train protection brakes at 145 km/h") {
+	// A (S1 9-6): at 145 km/h the train protection (PZB) brakes by itself, and stops again under 145 km/h
+	air_temperature const air{20.f};
+	rolling run;
+	auto &loco{run.loco};
+	loco->BrakeDelaySwitch(bdelay_P);
+	test::HoldSpeed(run.driven, 144.0, 10.0);
+	CHECK_FALSE(loco->DieselCircuit()->BrakesForOverspeed());
+	CHECK(loco->brakes.emergencyValve.flow == 0.0);
+	CHECK(loco->brakePipe.Pressure() > 4.95);
+	test::HoldSpeed(run.driven, 145.5, 0.5);
+	CHECK(loco->DieselCircuit()->BrakesForOverspeed());
+	CHECK(loco->brakes.emergencyValve.flow > 0.0);
+	test::HoldSpeed(run.driven, 145.5, 5.0);
+	// an emergency application: the pipe under the pressure the control takes it for, the motors give their 30 kN
+	// beside the whole friction brake (2.55 bar in P)
+	MESSAGE(std::format("over 145 km/h for 5 s: the brake pipe at {:.2f} bar, the cylinders at {:.3f} bar", loco->brakePipe.Pressure(), loco->brakes.cylinderPressure));
+	CHECK(loco->brakePipe.Pressure() < 2.5);
+	CHECK(-run.force() == doctest::Approx(30.0).epsilon(0.02));
+	CHECK(loco->brakes.cylinderPressure == doctest::Approx(2.55).epsilon(0.02));
+	// under it the pipe is the handle's again
+	test::HoldSpeed(run.driven, 144.0, 0.5);
+	CHECK_FALSE(loco->DieselCircuit()->BrakesForOverspeed());
+	CHECK(loco->brakes.emergencyValve.flow == 0.0);
+	test::HoldSpeed(run.driven, 144.0, 60.0);
+	CHECK(loco->brakePipe.Pressure() > 4.9);
+	SUBCASE("without its key it never brakes") {
+		test::scratch_folder const folder{"br285_overspeed"};
+		rolling other{br285_changed(folder, {{" OverspeedBrakeSpeed=145", ""}})};
+		test::HoldSpeed(other.driven, 160.0, 5.0);
+		CHECK_FALSE(other.loco->DieselCircuit()->BrakesForOverspeed());
+		CHECK(other.loco->brakes.emergencyValve.flow == 0.0);
+		CHECK(other.loco->brakePipe.Pressure() > 4.95);
+	}
+}
+
+TEST_CASE("br285: the independent brake is the air brake alone") {
+	// S1: the independent brake of the TRAXX is a timed air brake; its handle gives the motors nothing to brake with
+	air_temperature const air{20.f};
+	SUBCASE("the file: the cylinders, and no force of the motors") {
+		rolling run;
+		test::HoldSpeed(run.driven, 40.0, 5.0);
+		run.loco->IncLocalBrakeLevel(LocalBrakePosNo);
+		test::HoldSpeed(run.driven, 40.0, 20.0);
+		CHECK(run.loco->brakes.cylinderPressure == doctest::Approx(3.6).epsilon(0.02));
+		CHECK(run.loco->EimicReal() == 0.0);
+		CHECK(run.force() == 0.0);
+		CHECK_FALSE(run.loco->brakes.electrodynamic.on);
+		// the controller's own dynamic brake still brakes beside it
+		full_brake(run.driven);
+		test::HoldSpeed(run.driven, 40.0, 10.0);
+		CHECK(-run.force() == doctest::Approx(1600.0 * 3.6 / 40.0).epsilon(0.02));
+	}
+	SUBCASE("without LocalBrakeED=No the universal controller takes the handle for its dynamic brake too, as before") {
+		test::scratch_folder const folder{"br285_localbrake"};
+		rolling run{br285_changed(folder, {{" LocalBrakeED=No", ""}})};
+		test::HoldSpeed(run.driven, 40.0, 5.0);
+		run.loco->IncLocalBrakeLevel(LocalBrakePosNo);
+		test::HoldSpeed(run.driven, 40.0, 20.0);
+		CHECK(run.loco->EimicReal() == -1.0);
+		CHECK(-run.force() == doctest::Approx(1600.0 * 3.6 / 40.0).epsilon(0.02));
+	}
+}
+
+TEST_CASE("br285: the interlock of the main reservoir goes through the numbers of a snapshot") {
+	air_temperature const air{20.f};
+	rolling run;
+	run.loco.hold_main_reservoir(5.9);
+	test::HoldSpeed(run.driven, 0.0, 1.0);
+	REQUIRE(run.circuit().Controller().IsMainAirLocked());
+	auto const numbers{run.circuit().SaveNumbers()};
+	REQUIRE(numbers.size() == physics::br285::MainCircuit::snapshotNumbers);
+	CHECK(numbers[11] == 1.0);
+	vehicle other{definition::source(br285_fiz), 0.0, "br285", 1};
+	auto *restored{dynamic_cast<physics::br285::MainCircuit *>(other->DieselCircuitForTest())};
+	REQUIRE(restored != nullptr);
+	REQUIRE(restored->NumbersOf(numbers).whole);
+	restored->RestoreNumbers(numbers);
+	CHECK(restored->Controller().IsMainAirLocked());
+	CHECK(restored->SaveNumbers() == numbers);
+	auto wrong{numbers};
+	wrong[11] = 0.5;
+	CHECK(restored->NumbersOf(wrong).count == 0);
+}

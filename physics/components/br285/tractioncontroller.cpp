@@ -152,6 +152,33 @@ double physics::br285::TractionController::forceLeftToFriction(bool const emerge
 	return blendedBrakeForce >= 0.0 ? 0.0 : -1.0;
 }
 
+// the vehicle's own protections and the main reservoir at any speed, and with the train brake: its handle at the full
+// service application or further at any speed, the brake applied over the speed under which the locomotive may pull
+// against it (to start on a gradient)
+bool physics::br285::TractionController::lockTraction(Inputs const &in)
+{
+	if (config.mainAirOff > 0.0)
+	{
+		if (in.mainAirPressure < config.mainAirOff)
+		{
+			mainAirLocked = true;
+		}
+		else if (in.mainAirPressure >= std::max(config.mainAirOn, config.mainAirOff))
+		{
+			mainAirLocked = false;
+		}
+	}
+	if (in.tractionHeld || mainAirLocked)
+	{
+		return true;
+	}
+	if (config.brakedTractionSpeed < 0.0)
+	{
+		return false;
+	}
+	return in.brakeHandleApplying || (TrainBrakeShare(in.brakePipePressure) > 0.0 && std::abs(in.speed) > config.brakedTractionSpeed);
+}
+
 void physics::br285::TractionController::Update(Inputs const &in)
 {
 	auto const speed{std::max(in.speed, 0.0)};
@@ -164,9 +191,13 @@ void physics::br285::TractionController::Update(Inputs const &in)
 	auto const fullForce{in.rapidBrakeSetting ? config.trainBrakeForceRapid : config.trainBrakeForce};
 	trainBrakeDemand = emergency ? 0.0 : TrainBrakeShare(in.brakePipePressure) * fullForce;
 	auto const asked{emergency ? config.emergencyBrakeForce : trainBrakeDemand};
-	auto const byTrainBrake{in.driveReady ? std::min(asked, brakeAvailable) : 0.0};
-	// no tractive force against the motors braking by the train brake
-	demand = in.effort > 0.0 && byTrainBrake <= 0.0 ? in.effort * Envelope(speed, config.wheelPower) : 0.0;
+	tractionLocked = lockTraction(in);
+	// up to the speed of the interlock the locomotive may pull against the train brake, to start on a gradient: the
+	// motors then leave it to the friction brake
+	auto const startingAgainstBrake{config.brakedTractionSpeed >= 0.0 && in.effort > 0.0 && false == tractionLocked && std::abs(in.speed) <= config.brakedTractionSpeed};
+	auto const byTrainBrake{in.driveReady && false == startingAgainstBrake ? std::min(asked, brakeAvailable) : 0.0};
+	// no tractive force against the motors braking by the train brake, nor with an interlock holding it off
+	demand = in.effort > 0.0 && byTrainBrake <= 0.0 && false == tractionLocked ? in.effort * Envelope(speed, config.wheelPower) : 0.0;
 	// the effort under 0 is the share of what the dynamic brake can give at the speed; the greater of it and of what
 	// the train brake asks of the motors holds
 	brakeDemand = std::max(in.effort < 0.0 ? -in.effort * brakeAvailable : 0.0, byTrainBrake);
@@ -198,6 +229,12 @@ void physics::br285::TractionController::Update(Inputs const &in)
 	}
 	auto const share{in.ratedPower > 0.0 ? std::clamp(shaftDemand / in.ratedPower, 0.0, 1.0) : 0.0};
 	targetRevolutions = config.loadLine.Revolutions(share);
+	// a cold engine is held to its revolutions, and so to the power its load line gives at them
+	engineCold = config.coldRevolutions > 0.0 && in.engineWaterTemperature < config.coldWaterTemperature;
+	if (engineCold)
+	{
+		targetRevolutions = std::min(targetRevolutions, config.coldRevolutions);
+	}
 }
 
 void physics::br285::TractionController::Restore(State const &saved)
@@ -205,4 +242,5 @@ void physics::br285::TractionController::Restore(State const &saved)
 	force = saved.force;
 	targetRevolutions = saved.targetRevolutions;
 	blendedBrakeForce = saved.blendedBrakeForce;
+	mainAirLocked = saved.mainAirLocked;
 }

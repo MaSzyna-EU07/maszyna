@@ -84,8 +84,11 @@ Clima: Heating=NotDefined
 // the gains of the governor, fitted to the engine reaching its power as the reference model does (the transient test
 // of tests/unit/test_br285.cpp); CrankingRpm, CrankingTime, SmokeDelay of two 24 V starters. AuxiliaryPower=0: the
 // auxiliaries are those of TraxxDrive:, counted once. A: the compressor takes 26.1 kW while it runs
-// (CompressorShaftPower [kW], at the rated revolutions and against the full pressure; nothing once it has stopped)
-Engine: EngineType=DieselElectric Trans=22:115 TransEff=0.98 nmax=55.30 AIM=0.1333 RPMDecRate=1.0 DieselTorqueModel=Yes EngineInertia=95 GovernorGain=8.7 GovernorTi=0.7 RackTime=0.12 GeneratorEff=0.9728 AuxiliaryPower=0 TurboTime=0.44 BoostRatio=0.98 CrankingRpm=120 CrankingTime=1.0 SmokeDelay=1.0 CompressorShaftPower=26.1 CompressorIdleShare=0 FuelSFC=205 FuelIdle=7.6 OilMinPressure=0.12 OilMaxPressure=0.57 CoolingModel=HeatBalance LoadSheddingWaterTemperature=99 LoadSheddingHysteresis=4
+// (CompressorShaftPower [kW], at the rated revolutions and against the full pressure; nothing once it has stopped).
+// A: no tractive force with the brake pipe under 3.0 bar (the pressure switch of the vehicle, PressureSwitchOff [bar]);
+// the brake cylinders don't take it away (PressureSwitchBrakeCylinder=No: up to 3 km/h the locomotive may pull against
+// its applied brake, to start on a gradient)
+Engine: EngineType=DieselElectric Trans=22:115 TransEff=0.98 nmax=55.30 AIM=0.1333 RPMDecRate=1.0 DieselTorqueModel=Yes EngineInertia=95 GovernorGain=8.7 GovernorTi=0.7 RackTime=0.12 GeneratorEff=0.9728 AuxiliaryPower=0 TurboTime=0.44 BoostRatio=0.98 CrankingRpm=120 CrankingTime=1.0 SmokeDelay=1.0 CompressorShaftPower=26.1 CompressorIdleShare=0 FuelSFC=205 FuelIdle=7.6 OilMinPressure=0.12 OilMaxPressure=0.57 CoolingModel=HeatBalance LoadSheddingWaterTemperature=99 LoadSheddingHysteresis=4 PressureSwitchOff=3.0 PressureSwitchBrakeCylinder=No
 
 // the full load of the engine: rpm, the moment at full fuel, the moment its air burns without boost, the moment of its
 // friction [N m]. L: the second column, the usual full-load curve of such an engine as shares 0.55, 0.80, 0.95, 1, 1 of
@@ -115,8 +118,13 @@ Cooling: EngineRadiator=16700 FanPower=55 RatedRpm=1800 WaterShutterTemperature=
 // brakes with 130 kN at the full service application in R and 100 kN in P and G (TrainBrakeForceR, TrainBrakeForcePG
 // [kN]), the motors first and the friction brake for the rest; Z: from a drop of the brake pipe over
 // TrainBrakeMinDrop [bar]. A: in an emergency application, I: the pipe under EmergencyPipePressure [bar], the motors
-// give 30 kN (EmergencyBrakeForce [kN]) beside the whole friction brake
-TraxxDrive: F0=300.0912 Fslope=-1.053428 Pwheel=2042.836 ForceRate=150 EtaConv=0.985 EtaMotor=0.940057 Udc=1800 UdcMin=1409 AuxPower=12 ConverterPower=4 MotorFanHigh=14 MotorFanLow=2.2 MotorFanForce=120 LineMargin=15 Anticipation=30 DynBrakeForce=150 DynBrakePower=1600 DynBrakeFullSpeed=10 TrainBrakeForceR=130 TrainBrakeForcePG=100 TrainBrakeMinDrop=0.15 EmergencyBrakeForce=30 EmergencyPipePressure=2.5
+// give 30 kN (EmergencyBrakeForce [kN]) beside the whole friction brake. A: no tractive force from the main reservoir
+// under 6.0 bar until it is back at 7.5 bar (MainReservoirOff, MainReservoirOn [bar]), nor with the handle of the train
+// brake at B+ or SOS, nor with the train brake applied over 3 km/h (BrakedTractionSpeed [km/h]); the engine started
+// with its water under 40 deg C is held to 800 rpm (ColdEngineTemp [deg C], ColdEngineRpm [rpm]), Z: for as long as
+// the water is under it; the train protection vents the brake pipe from 145 km/h, and stops again under it
+// (OverspeedBrakeSpeed [km/h])
+TraxxDrive: F0=300.0912 Fslope=-1.053428 Pwheel=2042.836 ForceRate=150 EtaConv=0.985 EtaMotor=0.940057 Udc=1800 UdcMin=1409 AuxPower=12 ConverterPower=4 MotorFanHigh=14 MotorFanLow=2.2 MotorFanForce=120 LineMargin=15 Anticipation=30 DynBrakeForce=150 DynBrakePower=1600 DynBrakeFullSpeed=10 TrainBrakeForceR=130 TrainBrakeForcePG=100 TrainBrakeMinDrop=0.15 EmergencyBrakeForce=30 EmergencyPipePressure=2.5 MainReservoirOff=6.0 MainReservoirOn=7.5 BrakedTractionSpeed=3 ColdEngineTemp=40 ColdEngineRpm=800 OverspeedBrakeSpeed=145
 
 // the braking resistor. A: two branches of 800 kW, 2.77 ohm cold and 3.8 ohm warm, for -40 to +300 deg C, 545 kg
 // together, one fan of two speeds for both (3500 and 1750 rpm) taking about 16 and 2 kVA. Z: Alpha, the 3.8 ohm taken as that of
@@ -138,8 +146,9 @@ END-TLL
 
 // the positions of the master controller: number, mode, the least and the greatest effort, the effort set, the pace up
 // and down [1/s], the position it springs back to, the next ones of a fast move. A: the effort goes from none to full
-// in 4 s (0.25 a second)
-UCList: Size=6 IntegratedBrakePN=no IntegratedLocBrake=no IntegratedBrake=no
+// in 4 s (0.25 a second). A: the handle of the independent brake is that of its air brake alone, not of the dynamic
+// brake of the controller (LocalBrakeED=No)
+UCList: Size=6 IntegratedBrakePN=no IntegratedLocBrake=no IntegratedBrake=no LocalBrakeED=No
 0 0 -1 0 -1 0.25 0.25 0 1 1
 1 0 -1 0 0 0.00 0.00 1 3 1
 2 0 -1 0 0 0.25 0.00 1 3 1
