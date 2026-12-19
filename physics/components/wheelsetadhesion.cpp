@@ -105,8 +105,14 @@ physics::polach::Parameters physics::WheelsetAdhesion::Rail(double const Frictio
 	};
 	if (Sand)
 	{
+		auto const without{rail.mu0};
 		// the sand helps a slippery rail up to a dry one, not a dry one further
 		rail.mu0 = std::max(rail.mu0, std::min(rail.mu0 + config.sandMu0Add, config.dry.mu0));
+		if (config.sandMu0Gain > 1.0)
+		{
+			// unless SandMu0Gain says by how much it helps any rail
+			rail.mu0 = std::max(rail.mu0, without * config.sandMu0Gain);
+		}
 	}
 	return rail;
 }

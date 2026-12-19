@@ -53,6 +53,9 @@ class WheelsetAdhesion
 		polach::Parameters dry{}; // DryMu0, DryKA, DryKS, DryA, DryB
 		polach::Parameters wet{0.30, 0.30, 0.10, 0.40, 0.20}; // WetMu0, WetKA, WetKS, WetA, WetB
 		double sandMu0Add{0.10}; // SandMu0Add, of mu0 with the sand
+		// SandMu0Gain: with the sand mu0 at least this many times what it is without, on a dry rail too; 1, the key isn't
+		// there: the sand helps a slippery rail up to a dry one only
+		double sandMu0Gain{1.0};
 		double referenceCreep{0.004}; // the creep the shape of the law goes by
 		double couplerHeight{1.06}; // CouplerHeight, over the rail [m]
 		double pivotHeight{0.0}; // PivotHeight, of the bogie pivots over the rail [m]; 0, the radius of the wheels

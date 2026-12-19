@@ -1430,6 +1430,7 @@ void physics::Vehicle::LoadFIZ_Polach(std::string const &line)
 	extract_value(config.wet.A, "WetA", line, "");
 	extract_value(config.wet.B, "WetB", line, "");
 	extract_value(config.sandMu0Add, "SandMu0Add", line, "");
+	ReadPositive(config.sandMu0Gain, "SandMu0Gain", line);
 	extract_value(config.couplerHeight, "CouplerHeight", line, "");
 	extract_value(config.pivotHeight, "PivotHeight", line, "");
 	extract_value(config.pivotBase, "PivotBase", line, "");

@@ -900,6 +900,11 @@ void physics::Vehicle::DieselElectricCircuitStep(double const dt)
 		brakes.electrodynamic.on = circuit.IsDynamicBraking();
 		auto const left{circuit.BlendedBrakeForce()};
 		brakes.distributor->SetOwnPressureLimit(left < 0.0 ? -1.0 : brakePressureForForce(left));
+		// and its control of the slip sands as the automatic sanding of the vehicle, where that is allowed
+		if (auto const sand{circuit.SandRequested() && SandDoseAutoAllow && Sand > 0}; sand != SandDoseAuto)
+		{
+			SandboxAuto(sand, range_t::unit);
+		}
 	}
 	// as the ST44's drive took it, by the current it gives the vehicle
 	EnginePower = circuit.InVehicleDrive() ? EngineVoltage * Im / 1000.0 : 0.001 * circuit.Voltage() * circuit.Current();
@@ -958,6 +963,10 @@ void physics::Vehicle::dieselCircuitWithoutDrive()
 	motorMoment = 0.0;
 	brakes.electrodynamic.on = false;
 	brakes.distributor->SetOwnPressureLimit(-1.0);
+	if (SandDoseAuto)
+	{
+		SandboxAuto(false, range_t::unit);
+	}
 }
 
 // the tractive force of a diesel-electric shunting, by the generator's table SST and the shunting controller anPos;

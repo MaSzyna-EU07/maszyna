@@ -233,6 +233,9 @@ class DieselElectricMainCircuit
 	// of a circuit which takes the effort: after its last step the vehicle is over the speed at which its train
 	// protection vents the brake pipe, for as long as it stays over it
 	virtual bool BrakesForOverspeed() const { return false; }
+	// of a circuit which takes the effort: after its last step its control of the slip asks for sand, which the vehicle
+	// then gives as its automatic sanding
+	virtual bool SandRequested() const { return false; }
 
 	// a snapshot
 
