@@ -681,7 +681,8 @@ existing data.
   revolutions against the full pressure (`CompressorShaftPower`, by the game's own mechanism: in proportion to the
   revolutions and less against a lower pressure), which the drive counts in what the engine has left. Idling that is
   9.4 kW, not the 26.1 kW an electric compressor takes at any revolutions: the fuel of the idling locomotive with its
-  compressor working comes out lower by that. With the universal controller of `UCList:` the handle of the
+  compressor working comes out lower by that (superseded by the entry of the BR 285's engine below: the compressor
+  takes its 26.1 kW from the DC link at any revolutions, `CompressorDraw`). With the universal controller of `UCList:` the handle of the
   independent brake also set the dynamic brake of the controller, as for every vehicle with `EIMCtrlType=3`; the
   BR 285 no longer does (`LocalBrakeED=No`, the entry below). Tests `br285: dynamic brake from the train brake`, `br285: emergency braking
   adds 30 kN of dynamic brake`, `br285: emergency stopping distances`, `br285: brake cylinder fill and release times`,
@@ -727,8 +728,12 @@ existing data.
   by the thermostats from 88 / 48 deg C, full at 95 / 53 deg C; in air of 40 deg C at full power for 30 min: HT 96.4,
   NT 52.9, charge air 77.9 deg C) and `WaterMinTemperature=7` (the engine doesn't start with its water under 7 deg C).
   New optional keys of `Cooling:`, doing nothing without them: `OilThermostat=Water` (the shutters and the fan of the
-  second circuit go by its water, not by the oil) and `ChargeAirRise` [K] (the charge air that much over the water of
-  the second circuit at the rated power, in proportion to the power; without it the charge air is that water). New
+  second circuit go by its water, not by the oil), `ChargeAirRise` [K] (the charge air that much over the water of
+  the second circuit at the rated power, in proportion to the power; without it the charge air is that water; with it
+  the `cooling` record of a snapshot has an eleventh number, the charge air, and one of ten numbers is read with the
+  charge air at that water) and `HydrostaticFan=Yes` (the fan gets the speed its thermostats ask for at any
+  revolutions of the running engine, not in proportion to them; the BR 285 has it, so idling with a hot engine its
+  fan takes up to its whole 55 kW, as the physics model's does). New
   optional keys of `TraxxDrive:`: `CompressorDraw` [kW] (the auxiliary converter takes it from the DC link while the
   compressor runs, at any revolutions; the BR 285 26.1 kW, in place of `CompressorShaftPower=26.1
   CompressorIdleShare=0`, which took a part of it idling and is gone from its file: idling the engine now gives 45.5 kW

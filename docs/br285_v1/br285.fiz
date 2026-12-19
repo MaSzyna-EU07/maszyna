@@ -128,17 +128,23 @@ END-DPL
 
 // the two circuits of the MTU 16V 4000 R43L, the engine's (HT) and the low temperature one (NT), which cools the charge
 // air and the oil and whose water the thermostat of its shutters goes by (OilThermostat=Water), one hydrostatic fan for
-// both. A: 920 kW to the HT circuit and 540 kW to the NT one at 2400 kW (WaterShare, OilShare of the 3447 kW of the
-// fuel, 42.8 MJ/kg, not turned into work); the fan 55 kW (FanPower, the code takes 1/0.95 of it from the shaft). A: the
+// both. A (the short description 3EGK000051N0607, 1-34/35): the fan's pump is driven by the engine, its piston motor
+// has a regulator and no steps; Z: the regulator gives the fan the speed the thermostats ask for at any revolutions of
+// the engine (HydrostaticFan=Yes). A: 920 kW to the HT circuit and 540 kW to the NT one at 2400 kW (WaterShare, OilShare of the 3447 kW of the
+// fuel, 42.8 MJ/kg, not turned into work; under full power the NT circuit gets more than the reference model gives it,
+// whose NT heat goes with the root of the power: 214 against 141 kW at 1000 kW, 18 against 1 kW idling); the fan 55 kW (FanPower, the code takes 1/0.95 of it from the shaft). A: the
 // NT water out of the radiator no warmer than 53 deg C, the charge air no warmer than 81 deg C. Z: the fan begins with
 // the HT water at 88 and is full at 95 deg C, with the NT water at 48 and full at 53 deg C (the thermostats of the
 // shutters; the HT thermostat 79 to 92 deg C (A) has no valve of its own in the code); the charge air 25 K over the NT
 // water at the rated power (ChargeAirRise). Z: the capacities [J/K] of 380 kg of the HT water with the block, 450 kg of
 // the NT water with the charge air cooler, of glycol water of 3.6 kJ/(kg K), and of 350 kg of the oil; the radiators
 // [W/K] and the air of the fan [m3/s] fitted so that at full power in air of 40 deg C the HT water stays under 97 and
-// the NT water at 53 deg C (the reference model: 94.95 and 53.0); the losses of the engine 20 W/K. the pumps and the
-// exchanger of the oil as the code has them (no numbers in the papers); FanRpm too, which only the sound goes by
-Cooling: WaterShare=0.2669 OilShare=0.1567 FuelHeat=42.8e6 EngineCapacity=1.368e6 OilCapacity=0.7e6 OilWaterCapacity=1.62e6 EngineRadiator=24000 OilRadiator=250000 FanFlow=80 NaturalFlow=2 RamFlow=0 FanPower=52.25 FanTime=4 RatedRpm=1800 WaterShutterTemperature=88 WaterFanFullTemperature=95 OilThermostat=Water OilShutterTemperature=48 OilFanFullTemperature=53 ShutterHysteresis=2 EngineLoss=20 OilLoss=20 ChargeAirRise=25
+// the NT water at 53 deg C (the reference model: 94.95 and 53.0); the losses of the engine 20 W/K. A (Bombardier):
+// the HT circuit's pump gives 2.9 kg/s, the NT circuit's 7.7 kg/s, but the code has one WaterFlow for the pumps of both
+// circuits, so neither is given: WaterFlow, OilFlow and Exchanger keep the code's defaults (20.8 and 13.6 kg/s and
+// 60 kW/K, the numbers it has from the ST44's book), Z, with which the radiators above were fitted; the papers have no
+// number for the oil and its exchanger. FanRpm keeps the code's too, which only the sound goes by
+Cooling: WaterShare=0.2669 OilShare=0.1567 FuelHeat=42.8e6 EngineCapacity=1.368e6 OilCapacity=0.7e6 OilWaterCapacity=1.62e6 EngineRadiator=24000 OilRadiator=250000 FanFlow=80 NaturalFlow=2 RamFlow=0 FanPower=52.25 FanTime=4 RatedRpm=1800 WaterShutterTemperature=88 WaterFanFullTemperature=95 OilThermostat=Water OilShutterTemperature=48 OilFanFullTemperature=53 HydrostaticFan=Yes ShutterHysteresis=2 EngineLoss=20 OilLoss=20 ChargeAirRise=25
 
 // the drive. I: the envelope of the tractive effort at the rims F0 [kN] + Fslope [kN per km/h] * v, then Pwheel [kW]
 // (they meet at 27.08 km/h). A: the converters 0.985; the DC link behind a diode rectifier, 1800 V at 1800 rpm and

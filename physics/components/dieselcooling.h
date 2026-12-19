@@ -66,6 +66,10 @@ class DieselCooling
 		// ChargeAirRise: how much warmer than the water of the second circuit the charge air is with the engine at its
 		// rated power [K], less in proportion with less power; 0, the charge air is that water's temperature
 		double chargeAirRise{0.0};
+		// HydrostaticFan=Yes: the fan is driven by a hydrostatic motor whose regulator gives it the speed the thermostats
+		// ask for whatever the revolutions of the engine, as long as the engine turns its pump; without it the fan turns
+		// with the engine through its coupling
+		bool hydrostaticFan{false};
 		// the losses of the engine and of the oil to the air of the engine room [W/K]
 		double engineLoss{150.0};
 		double oilLoss{50.0};

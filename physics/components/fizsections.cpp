@@ -1467,7 +1467,8 @@ void physics::Vehicle::LoadFIZ_Cooling(std::string const &line)
 	ReadNotNegative(config.oilShutterTemperature, "OilShutterTemperature", line);
 	ReadNotNegative(config.oilFanFullTemperature, "OilFanFullTemperature", line);
 	ReadNotNegative(config.shutterHysteresis, "ShutterHysteresis", line);
-	config.oilWaterThermostat = extract_value("OilThermostat", line) == "Water";
+	config.oilWaterThermostat = ToLower(extract_value("OilThermostat", line)) == "water";
+	config.hydrostaticFan = ToLower(extract_value("HydrostaticFan", line)) == "yes";
 	ReadNotNegative(config.chargeAirRise, "ChargeAirRise", line);
 	ReadNotNegative(config.engineLoss, "EngineLoss", line);
 	ReadNotNegative(config.oilLoss, "OilLoss", line);

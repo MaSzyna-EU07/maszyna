@@ -67,6 +67,15 @@ double DieselCooling::couplingPower(double const Rpm) const
 	return config.fanRpm > 0.0 ? 1000.0 * config.fanPower * std::pow(Rpm / config.fanRpm, 3.0) / 0.95 : 0.0;
 }
 
+double DieselCooling::fanDrive(double const SpeedRatio) const
+{
+	if (false == config.hydrostaticFan)
+	{
+		return SpeedRatio;
+	}
+	return SpeedRatio > 0.0 ? 1.0 : 0.0;
+}
+
 void DieselCooling::Set(double const Temperature)
 {
 	engineWater = Temperature;
@@ -113,7 +122,7 @@ void DieselCooling::Update(Inputs const &In)
 		fill = 0.0;
 	}
 	auto const speedRatio{c.ratedRpm > 0.0 ? std::max(In.engineRpm, 0.0) / c.ratedRpm : 0.0};
-	auto const target{fill * c.fanRpm * speedRatio};
+	auto const target{fill * c.fanRpm * fanDrive(speedRatio)};
 	fanRpm += (target - fanRpm) * std::min(1.0, In.dt / std::max(c.fanTime, In.dt));
 	fanPower = couplingPower(fanRpm);
 	// the air: half of it through each radiator; the water and the oil by the pumps driven from the engine
