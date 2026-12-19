@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <array>
+#include <cassert>
 #include <cmath>
 #include <cstddef>
 #include <initializer_list>
@@ -216,20 +217,20 @@ Entry EntryFrom( Layout const &layout, Member const track, Member const from, in
 
 // the place under the point Along of the Path of the Track, which may lie past one of its ends: a few tracks on at most, as a track can be
 // shorter than the distance of the axle from its follower. Before is the place the axle was at before, whose path it keeps on the same
-// track. No track where none is joined there
+// track. No track where none is joined there, nor where the place lies further on than the tracks walked
 template <typename Member, typename Layout>
 Place<Member> PlaceAt( Layout const &layout, Member const track, int const path, double const along, Place<Member> const &before ) {
 
-    int constexpr tracksOn { 3 };
+    int constexpr tracksOn { 8 };
     Place<Member> place { track, path, along };
-    for( auto passed { 0 }; passed < tracksOn; ++passed ) {
+    for( auto passed { 0 }; passed <= tracksOn; ++passed ) {
         auto const length { layout.length( place.track, place.path ) };
         if( place.along >= 0.0 && place.along <= length ) {
             return place;
         }
         auto const end { place.along < 0.0 ? 0 : 1 };
         auto const other { layout.neighbour( place.track, place.path, end ) };
-        if( other == Member {} ) {
+        if( other == Member {} || passed == tracksOn ) {
             return {};
         }
         auto const entry { EntryFrom( layout, other, place.track, before.track == other ? before.path : -1 ) };
@@ -239,7 +240,7 @@ Place<Member> PlaceAt( Layout const &layout, Member const track, int const path,
         auto const past { end == 0 ? -place.along : place.along - length };
         place = { other, entry.path, entry.end == 0 ? past : layout.length( other, entry.path ) - past };
     }
-    return place;
+    return {};
 }
 
 // a stretch of a path an axle ran over
@@ -251,14 +252,30 @@ struct Stretch {
     double to { 0.0 };
 };
 
-// the stretches an axle ran over on a step, three at most: kept in place, as every moving axle takes them in every frame
+// the tracks between the places of an axle on two steps that Route() walks through at most
+inline constexpr int routeTracksBetween { 3 };
+
+// the stretches an axle ran over on a step, on the tracks of its places and those between: kept in place, as every moving axle takes
+// them in every frame
 template <typename Member>
 class Stretches {
 public:
     Stretches() = default;
     Stretches( std::initializer_list<Stretch<Member>> const stretches ) :
         count { stretches.size() } {
+        assert( stretches.size() <= capacity );
         std::ranges::copy( stretches, items.begin() );
+    }
+    void Add( Stretch<Member> const &stretch ) {
+        assert( count < capacity );
+        items[ count ] = stretch;
+        ++count;
+    }
+    void RemoveLast() {
+        --count;
+    }
+    void Clear() {
+        count = 0;
     }
     auto begin() const { return items.begin(); }
     auto end() const { return items.begin() + static_cast<std::ptrdiff_t>( count ); }
@@ -267,55 +284,62 @@ public:
     Stretch<Member> const &operator[]( std::size_t const index ) const { return items[ index ]; }
 
 private:
-    std::array<Stretch<Member>, 3> items {};
+    static constexpr std::size_t capacity { routeTracksBetween + 2 };
+    std::array<Stretch<Member>, capacity> items {};
     std::size_t count { 0 };
 };
 
-// the stretches an axle ran over going from the place Last to the place Next, out of the End of the path of Last through one track between
-// them; none where Next isn't reached so
+// adds to Route the stretches from the Track, which the axle ran onto from the track From, to the place Next, through Left tracks between
+// at most; on a switch along whichever path is joined to From, however it is set. Whether Next was reached so
 template <typename Member, typename Layout>
-Stretches<Member> RouteThrough( Layout const &layout, Place<Member> const &last, Place<Member> const &next, int const end ) {
+bool RouteOn( Layout const &layout, Stretches<Member> &route, Member const from, Member const track, Place<Member> const &next, int const left ) {
 
-    auto const between { layout.neighbour( last.track, last.path, end ) };
-    if( between == Member {} ) {
-        return {};
+    if( track == Member {} ) {
+        return false;
     }
-    auto const entered { JoinedEnd( layout, next.track, next.path, between ) };
-    if( entered < 0 ) {
-        return {};
+    if( track == next.track ) {
+        auto const entered { JoinedEnd( layout, next.track, next.path, from ) };
+        if( entered < 0 ) {
+            return false;
+        }
+        route.Add( { next.track, next.path, EndAlong( layout, next.track, next.path, entered ), next.along } );
+        return true;
     }
-    // the path of the track between joined to both, whichever way it is set
-    for( auto path { 0 }; path < layout.paths( between ); ++path ) {
-        auto const in { JoinedEnd( layout, between, path, last.track ) };
-        if( in < 0 || layout.neighbour( between, path, 1 - in ) != next.track ) {
+    if( left == 0 ) {
+        return false;
+    }
+    for( auto path { 0 }; path < layout.paths( track ); ++path ) {
+        auto const in { JoinedEnd( layout, track, path, from ) };
+        if( in < 0 ) {
             continue;
         }
-        return {
-            { last.track, last.path, last.along, EndAlong( layout, last.track, last.path, end ) },
-            { between, path, EndAlong( layout, between, path, in ), EndAlong( layout, between, path, 1 - in ) },
-            { next.track, next.path, EndAlong( layout, next.track, next.path, entered ), next.along } };
+        route.Add( { track, path, EndAlong( layout, track, path, in ), EndAlong( layout, track, path, 1 - in ) } );
+        if( RouteOn( layout, route, track, layout.neighbour( track, path, 1 - in ), next, left - 1 ) ) {
+            return true;
+        }
+        route.RemoveLast();
     }
-    return {};
+    return false;
 }
 
 // the stretches an axle ran over going from the place Last to the place Next, in order: on one track, on two joined to each other, or on
-// three, as where the axle ran over a track shorter than its step. None where they aren't joined so: the vehicle was moved
+// those of a few tracks between, as where the axle ran over tracks shorter than its step. None where they aren't joined so: the vehicle
+// was moved
 template <typename Member, typename Layout>
 Stretches<Member> Route( Layout const &layout, Place<Member> const &last, Place<Member> const &next ) {
 
     if( last.track == next.track ) {
         return { { next.track, next.path, last.along, next.along } };
     }
-    auto const left { JoinedEnd( layout, last.track, last.path, next.track ) };
-    if( auto const entered { JoinedEnd( layout, next.track, next.path, last.track ) }; left >= 0 && entered >= 0 ) {
-        return {
-            { last.track, last.path, last.along, EndAlong( layout, last.track, last.path, left ) },
-            { next.track, next.path, EndAlong( layout, next.track, next.path, entered ), next.along } };
+    Stretches<Member> route;
+    for( auto const end : { 0, 1 } ) {
+        route.Clear();
+        route.Add( { last.track, last.path, last.along, EndAlong( layout, last.track, last.path, end ) } );
+        if( RouteOn( layout, route, last.track, layout.neighbour( last.track, last.path, end ), next, routeTracksBetween ) ) {
+            return route;
+        }
     }
-    if( auto route { RouteThrough( layout, last, next, 0 ) }; false == route.empty() ) {
-        return route;
-    }
-    return RouteThrough( layout, last, next, 1 );
+    return {};
 }
 
 } // namespace rail_clatter

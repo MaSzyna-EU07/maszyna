@@ -304,3 +304,56 @@ TEST_CASE("wheel clatter: an axle further from its follower than a short track i
 	// with the follower on the short track
 	CHECK( rail_clatter::PlaceAt( layout, shortOne, 0, 1.7, RailsPlace {} ).track == after );
 }
+
+namespace {
+
+// a row of tracks numbered from 1: the first and the last 100 m long, the ones between 0.48 m; 0 is no track
+struct ChainLayout {
+	int last { 12 };
+
+	int paths( int ) const { return 1; }
+	int setPath( int ) const { return 0; }
+	double length( int const track, int ) const { return track == 1 || track == last ? 100.0 : 0.48; }
+	int neighbour( int const track, int, int const end ) const {
+		auto const other { end == 0 ? track - 1 : track + 1 };
+		return other > last ? 0 : other;
+	}
+};
+
+using ChainPlace = rail_clatter::Place<int>;
+
+} // namespace
+
+TEST_CASE("wheel clatter: an axle is placed over a row of short tracks, and no place is given past the last one it can reach")
+{
+	ChainLayout const layout;
+	// 3 m past the end of the first track: over six 0.48 m tracks and 0.12 m into the seventh
+	auto const near { rail_clatter::PlaceAt( layout, 1, 0, 103.0, ChainPlace {} ) };
+	CHECK( near.track == 8 );
+	CHECK( near.along == doctest::Approx( 0.12 ) );
+	// 4 m past it would need more tracks than are walked: no place rather than one past the end of a track
+	CHECK( rail_clatter::PlaceAt( layout, 1, 0, 104.0, ChainPlace {} ).track == 0 );
+}
+
+TEST_CASE("wheel clatter: a step over several short tracks runs over each of them")
+{
+	ChainLayout const layout;
+	// over the three 0.48 m tracks 2, 3 and 4 in one step
+	auto const route { rail_clatter::Route( layout, ChainPlace { 1, 0, 99.9 }, ChainPlace { 5, 0, 0.1 } ) };
+	REQUIRE( route.size() == 5 );
+	CHECK( route[ 0 ].from == doctest::Approx( 99.9 ) );
+	CHECK( route[ 0 ].to == doctest::Approx( 100.0 ) );
+	CHECK( route[ 2 ].track == 3 );
+	CHECK( route[ 2 ].from == doctest::Approx( 0.0 ) );
+	CHECK( route[ 2 ].to == doctest::Approx( 0.48 ) );
+	CHECK( route[ 4 ].track == 5 );
+	CHECK( route[ 4 ].to == doctest::Approx( 0.1 ) );
+	// and backwards
+	auto const back { rail_clatter::Route( layout, ChainPlace { 5, 0, 0.1 }, ChainPlace { 1, 0, 99.9 } ) };
+	REQUIRE( back.size() == 5 );
+	CHECK( back[ 1 ].track == 4 );
+	CHECK( back[ 1 ].from == doctest::Approx( 0.48 ) );
+	CHECK( back[ 1 ].to == doctest::Approx( 0.0 ) );
+	// more tracks between than a step can run over: nothing
+	CHECK( rail_clatter::Route( layout, ChainPlace { 1, 0, 99.9 }, ChainPlace { 6, 0, 0.1 } ).empty() );
+}
