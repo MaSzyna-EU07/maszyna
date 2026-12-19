@@ -65,6 +65,7 @@ class shape_node;
 }
 
 class TModel3d;
+struct ParsedTextModel;
 namespace eu07m {
 struct model;
 }
@@ -272,13 +273,18 @@ public:
 	void WillBeAnimated() {
         iFlags |= 0x4000; };
 	void InitialRotate(bool doit);
-	void BinInit(TSubModel *s, float4x4 *m, std::vector<std::string> *t, std::vector<std::string> *n, bool dynamic);
+	// the indices the submodel read from its file are tied to the Count submodels from s and the MatrixCount transforms from m; one
+	// past them (a damaged file) ties to none
+	void BinInit(TSubModel *s, int Count, float4x4 *m, std::size_t MatrixCount, std::vector<std::string> *t, std::vector<std::string> *n, bool dynamic);
 	static void ReplacableSet(material_handle const *r, int a) {
 		ReplacableSkinId = r;
 		iAlpha = a; };
 	// returns id of texture variant to use for provided submodel of the currently rendered instance
 	static std::uint32_t VariantId(TSubModel const *Submodel);
 	void Name_Material( std::string const &Name );
+	// the material of the submodel fetched, with its self-illumination; noted only, while a worker thread parses the model ahead of
+	// the load (ParseAhead()), to be fetched by the thread which takes the model over
+	void FetchMaterial( std::string const &Name );
 	void Name( std::string const &Name );
 	// Ra: funkcje do budowania terenu z E3D
 	uint32_t Flags() const { return iFlags; };
@@ -337,6 +343,7 @@ public: // Ra: tymczasowo
     int m_indexcount { 0 };
     int m_vertexcount { 0 }; // ilość wierzchołków
 private:
+	void dropBinary();
 	std::vector<std::string> Textures; // nazwy tekstur
 	std::vector<std::string> Names; // nazwy submodeli
     std::vector<float4x4> Matrices; // submodel matrices
@@ -425,6 +432,17 @@ public:
     nameoffset_sequence const & find_smoke_sources();
 	void AddTo(TSubModel *tmp, TSubModel *SubModel);
 	void LoadFromTextFile(std::string const &FileName, bool dynamic);
+	// the submodels of a text model read from the parser, one after another
+	void ParseText(cParser &Parser, bool Dynamic);
+	// the text model of the file parsed by a worker thread ahead of the load (model/TextModelsAhead.cpp), with its materials and what it
+	// logs kept for LoadFromTextFile() of the thread which loads it; none if the parse failed, for that thread to parse it itself
+	static std::unique_ptr<ParsedTextModel> ParseAhead(std::string const &File, bool Dynamic);
+	// takes over the submodels of a model parsed ahead (ParseAhead()), logging what was logged and fetching the materials, in the
+	// order the parse came to them
+	void Adopt(ParsedTextModel &Parsed);
+	// the text file LoadFromFile() parses for the model of the name (without its extension): its .t3d where no .e3d (nor a current
+	// .ng3d) takes its place, none otherwise
+	static std::string TextFileParsed(std::string const &Name);
 	void LoadFromBinFile(std::string const &FileName, bool dynamic);
 	// the model from an EU07M file (model/eu07m/eu07m_load.cpp), as LoadFromBinFile builds it from E3D. returns false, with the reason
 	// in the log and nothing loaded, when the file can't be read or isn't valid

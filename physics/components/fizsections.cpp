@@ -219,6 +219,9 @@ void physics::Vehicle::LoadFIZ_Wheels(std::string const &line)
 		auto const k = 472.0; // arbitrary constant
 		AxleInertialMoment = k / 4.0 * std::pow(wheelDiameter, 4.0) * nAxles;
 		mred = k * std::pow(wheelDiameter, 2.0) * nAxles;
+		// no axles (AxleArangement) or no wheels: the moment the acceleration of the wheels is divided by isn't 0
+		if (AxleInertialMoment <= 0.0)
+			AxleInertialMoment = 1.0;
 	}
 }
 

@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdint>
 #include <format>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -101,4 +102,44 @@ TEST_CASE("modifier shape: single points") {
 	CHECK_FALSE(shape.evaluate(-100.0, 0.0, 3.0).has_value());
 	CHECK(shape.reaches({-10.0, -10.0}, {10.0, 10.0}));
 	CHECK_FALSE(shape.reaches({500.0, 500.0}, {510.0, 510.0}));
+}
+
+namespace {
+
+// how far out of the edge SlopeKeptTo() finds the slope of a straight modifier 3 m above (or below) flat ground at 0, sampled from
+// evaluate() along a ray square to the axis, every 0.5 m to 20 m
+double keptOnFlat(heightmap::modifier const &Modifier, bool const Fill) {
+	heightmap::modifier_shape const shape{Modifier};
+	auto const &point{Modifier.points.front()};
+	auto const ground = [&shape, &point](double const Offset) -> std::optional<double> {
+		if (auto const at{shape.evaluate(50.0, point.half_width + Offset, 0.0)}; at.has_value())
+			return at->height;
+		return std::nullopt;
+	};
+	return heightmap::SlopeKeptTo(Modifier, point.formation, Fill, 0.15, 40, 0.5, ground);
+}
+
+heightmap::modifier straightModifier(double const Formation) {
+	heightmap::modifier modifier;
+	modifier.points = {{{0.0, 0.0}, Formation, 3.5}, {{100.0, 0.0}, Formation, 3.5}};
+	return modifier;
+}
+
+} // namespace
+
+TEST_CASE("modifier shape: the slope is followed out to its foot, its rounding and its natural shape allowed for") {
+	// 3 m at 1:1.5 with the bend of 1.5 m eased in: the slope meets the ground 5.25 m out of the edge, its foot rounded off before
+	// that. Taking the slope as straight from the edge, the ground was off by 0.28 m at the first 0.5 m and the slope ended there
+	auto designed{straightModifier(3.0)};
+	CHECK(keptOnFlat(designed, true) >= 4.0);
+	CHECK(keptOnFlat(designed, true) <= 5.25);
+	auto cut{straightModifier(-3.0)};
+	CHECK(keptOnFlat(cut, false) == keptOnFlat(designed, true));
+	// the natural shape moves the foot and makes the slope gentler: still followed, as far as its foot goes
+	designed.natural = {.wander = 1.0, .scale = 12.0, .gentler = 0.3, .soften = 0.0, .roughness = 0.1};
+	CHECK(keptOnFlat(designed, true) >= 4.0);
+	// no rounding: straight from the edge
+	designed.natural = {};
+	designed.rounding = 0.0;
+	CHECK(keptOnFlat(designed, true) >= 4.0);
 }

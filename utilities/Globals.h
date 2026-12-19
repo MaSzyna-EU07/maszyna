@@ -472,7 +472,8 @@ struct global_settings {
     bool clatterInside{ true }; // inside a vehicle the clatter of its own wheels fades less with the distance; off, as heard from outside as before
     bool switchClatter{ true }; // the wheels clatter on the joints at the ends of a switch and on its frog; off, every 10 m along it as before
     std::string AudioRenderer;
-    bool AudioAsyncLoad{ false }; // sound files are decoded by worker threads
+    bool AudioAsyncLoad{ true }; // sound files are decoded by worker threads; no decodes them on the thread which loads the scenery
+    bool modelsAsyncLoad{ true }; // the text models a scenery names are parsed ahead by worker threads; no parses each as the load comes to it
     // broadcast radio receiver
     bool fmradio_enabled{ true }; // allows cab radio receivers to play internet radio streams
     bool fmradio_cleansound{ false }; // disables simulation of the receiver speaker

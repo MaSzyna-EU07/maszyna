@@ -21033,6 +21033,9 @@ msgstr "Przerwano; to, co doszło, zostało zapisane"
 msgid "Done: %zu counties under the area, %zu read now"
 msgstr "Gotowe: %zu powiatów pod zasięgiem, teraz wczytano %zu"
 
+msgid ". Not all came: %zu points not asked for their county, %zu counties not read to the end; read the trees of the area again for them"
+msgstr ". Nie wszystko doszło: %zu punktów bez odpowiedzi o powiat, %zu powiatów niewczytanych do końca; wczytaj drzewa obszaru jeszcze raz, by je uzupełnić"
+
 msgid "The mixes of the scenery can't be read (%s): the ones of the editor are used"
 msgstr "Nie da się odczytać mieszanek scenerii (%s): użyte są mieszanki edytora"
 
@@ -21212,6 +21215,57 @@ msgstr "Zapisane: %zu komórek (%zu las, %zu zadrzewienia i krzewy, %zu nic), co
 
 msgid "Stop asking##treegenx"
 msgstr "Przestań pytać##treegenx"
+
+msgid "This build can't fetch anything over the network"
+msgstr "Ta wersja symulatora nie pobiera niczego przez sieć"
+
+msgid "Every cell of the area is known already"
+msgstr "Każda komórka obszaru jest już znana"
+
+msgid "Reading what the services have"
+msgstr "Sprawdzanie, co mają usługi"
+
+msgid "No layer of forests found in the services (%s; %s)"
+msgstr "W usługach nie znaleziono żadnej warstwy lasów (%s; %s)"
+
+msgid "BDOT10k answered"
+msgstr "BDOT10k odpowiedział"
+
+msgid "the Forest Data Bank answered"
+msgstr "Bank Danych o Lasach odpowiedział"
+
+msgid "Asked %zu of %zu cells"
+msgstr "Zapytano o %zu z %zu komórek"
+
+msgid ", %zu questions failed"
+msgstr ", nieudanych zapytań: %zu"
+
+msgid "Coniferous forest"
+msgstr "Las iglasty"
+
+msgid "Broadleaved forest"
+msgstr "Las liściasty"
+
+msgid "Mixed forest"
+msgstr "Las mieszany"
+
+msgid "Wet forest (alder, riverside)"
+msgstr "Las wilgotny (olsy, łęgi)"
+
+msgid "Trees and bushes outside a forest"
+msgstr "Zadrzewienia i krzewy poza lasem"
+
+msgid "By the water"
+msgstr "Przy wodzie"
+
+msgid "By the tracks"
+msgstr "Przy torach"
+
+msgid "By a road"
+msgstr "Przy drodze"
+
+msgid "In the open"
+msgstr "W otwartym terenie"
 
 msgid "Ask the forest data of the area##treegenx"
 msgstr "Pobierz dane leśne obszaru##treegenx"
@@ -25331,6 +25385,9 @@ msgstr "Poprzedni słup zginałaby siła %.2f kN, a wytrzymuje %.2f kN: tam mocn
 
 msgid "As the end of the line this pole would be bent with %.2f kN, it bears %.2f kN: the line goes on from it, or the end needs a stronger pole"
 msgstr "Jako koniec linii ten słup zginałaby siła %.2f kN, a wytrzymuje %.2f kN: linia idzie od niego dalej albo na końcu potrzebny jest mocniejszy słup"
+
+msgid "This pole stands where the one before does: there is no span between them to hang"
+msgstr "Ten słup stoi tam, gdzie poprzedni: między nimi nie ma przęsła do zawieszenia"
 
 msgid "An overhead low voltage line doesn't cross the catenary (Iet-107, 2.4.2): under an electrified track it goes as a cable"
 msgstr "Napowietrzna linia nN nie może krzyżować się z siecią trakcyjną (Iet-107, pkt 2.4.2): pod torem zelektryfikowanym idzie kablem"

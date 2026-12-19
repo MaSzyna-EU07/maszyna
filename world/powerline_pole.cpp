@@ -199,6 +199,9 @@ std::string textOfBinary(std::string const &Model)
 		return {};
 	if (auto const madeTime{std::filesystem::last_write_time(made, error)}; !error && madeTime >= binaryTime)
 		return made;
+	// a test run writes nothing into the game folder: the luminaire is drawn as a box
+	if (Global.test.enabled)
+		return {};
 	static std::set<std::string, std::less<>> failed;
 	if (failed.contains(Model))
 		return {};
@@ -262,10 +265,13 @@ std::optional<powerline::LampModel> fitModel(powerline::Luminaire const &Lamp, s
 	if (false == fittedText.has_value())
 		return std::nullopt;
 	auto const file{std::string{paths::models} + std::string{fitFolder} + fileWordOf(Lamp.info.code) + ".t3d"};
-	std::error_code error;
-	std::filesystem::create_directories(std::filesystem::path{file}.parent_path(), error);
 	if (wholeFile(file) != *fittedText)
 	{
+		// a test run writes nothing into the game folder: the luminaire is drawn as a box
+		if (Global.test.enabled)
+			return std::nullopt;
+		std::error_code error;
+		std::filesystem::create_directories(std::filesystem::path{file}.parent_path(), error);
 		std::ofstream out{file, std::ios::binary | std::ios::trunc};
 		out << *fittedText;
 		if (false == out.good())
@@ -310,7 +316,8 @@ std::optional<powerline::LampModel> lampModelThere(powerline::Luminaire const &L
 void pointTexturesOf(std::string const &Model, std::string const &Text)
 {
 	std::ifstream file{Text, std::ios::binary};
-	if (false == file.good())
+	// a test run writes nothing into the game folder
+	if (Global.test.enabled || false == file.good())
 	{
 		return;
 	}

@@ -299,6 +299,12 @@ bool global_settings::ConfigParseAudio(cParser& Parser, const std::string& token
         return true;
     }
 
+    if (token == "models.asyncload")
+    {
+        ParseOne(Parser, modelsAsyncLoad);
+        return true;
+    }
+
     if (token == "fmradio.enabled")
     {
         ParseOne(Parser, fmradio_enabled);
@@ -3246,6 +3252,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "sound.asyncload", AudioAsyncLoad );
     export_as_text( Output, "sound.switchclatter", switchClatter );
     export_as_text( Output, "sound.clatterinside", clatterInside );
+    export_as_text( Output, "models.asyncload", modelsAsyncLoad );
     export_as_text( Output, "fmradio.enabled", fmradio_enabled );
     export_as_text( Output, "fmradio.cleansound", fmradio_cleansound );
     export_as_text( Output, "fmradio.stations", fmradio_stations );
