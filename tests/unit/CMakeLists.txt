@@ -43,6 +43,8 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/editor/editorSwitchCurve.cpp"
 	# the connections of the switches of a station (test_connection_plan_characterisation.cpp), with the switches they are made of
 	"${CMAKE_SOURCE_DIR}/editor/editorConnections.cpp"
+	# the sources of terrain and imagery beyond geoportal.gov.pl (test_foreign_geotiff_characterisation.cpp)
+	"${CMAKE_SOURCE_DIR}/editor/editorForeign.cpp"
 	"${CMAKE_SOURCE_DIR}/editor/editorSwitchDesign.cpp"
 	"${CMAKE_SOURCE_DIR}/editor/editorTrackShape.cpp"
 	# and the radius of a curve read from its plan
