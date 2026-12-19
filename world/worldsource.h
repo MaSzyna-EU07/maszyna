@@ -40,6 +40,11 @@ struct run {
 	// a run of the layer of the surroundings, the model instances nothing can refer to: its region is then the tile of level 13 of
 	// the plane body (1024 m) its first instance stands in, and it goes into the folder surroundings/ rather than logic/
 	bool surroundings{false};
+	// the file of the map the run was read from, as the tape names it: the file a plain include of the scenario opens, whose
+	// statements the run holds with those of the files it includes. empty for a run of what the scenario has itself (the directive of
+	// a template it includes) and for the rotation the map leaves after it. written after the number of the run on its mark line, so
+	// that "Export to .scn" can write the files of the map anew (ExportMap())
+	std::string layer;
 };
 
 // the package of a map
@@ -63,6 +68,13 @@ struct package {
 	std::uint64_t key{0};
 	// taken over from the package written before, whose files hold it already: the header alone, its runs not made again
 	bool taken{false};
+	// the files of the map its runs were read from (run::layer), in their order; the package file lists them, and write() takes them
+	// from the runs
+	std::vector<std::string> layers;
+	// the files of the suspensions of the catenary its directives read ("catenary <file> endcatenary"), as they name them, relative to
+	// the folder of the sceneries: read past the tape, they're added to files by whoever stamps the package, so that a change of one
+	// makes the package out of date
+	std::vector<std::string> catenaries;
 };
 
 // gives the bytes of the file of the name (as the tape names it); false if it can't be read
@@ -157,13 +169,20 @@ std::string ReadPackage(std::string const &folder, package &result);
 
 // the text the parser reads in place of the includes of a scenario from the include of the file on (cParser::substituteIncludes):
 // the package of the file in the folder of the sceneries, when it stands for that very text, was made with the rotation the scenario
-// has ahead of the include, and is current with the settings of the load. none otherwise, with the reason in the log
+// has ahead of the include, and is current with the settings of the load. none otherwise, with the reason in the log. AbsentMaps
+// (world.binary.standalone): a package which stands alone (Standalone()) is read whatever its stamps, made with the same settings
 std::optional<include_substitute> substitute(std::string const &Sceneryfolder, std::string const &File, std::string_view Text, std::array<float, 3> const &Rotation,
-                                             world_logic_cache::load_settings const &Settings);
+                                             world_logic_cache::load_settings const &Settings, bool AbsentMaps = false);
 
 // the text of the runs of one region (or of one tile of the surroundings), as its file holds them, and the runs back from such
 // texts, in their order
 std::string region_text(package const &Package, std::uint64_t Region, bool Surroundings = false);
 std::string join_regions(std::vector<std::string> const &Regiontexts, std::string &Text);
+
+// stage E3 of the world format (docs/world-format-eu07.md, section 10): the package as the source of its map. a package of the header
+// (read_header()) stands alone when none of the files of its map (package::layers) is there. with world.binary.standalone it is then
+// their only source, read in place of them whatever its stamps (substitute()), and the compiler doesn't write it anew from a load
+// without them
+bool Standalone(package const &header);
 
 } // namespace world_source

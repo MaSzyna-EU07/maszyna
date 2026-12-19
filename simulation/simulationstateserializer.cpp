@@ -1013,11 +1013,21 @@ write_world_source( deserializer_state &State, std::string_view const Tape, std:
             State.cachefiles.emplace_back( folder );
             continue;
         }
+        for( auto const &catenary : package.catenaries ) {
+            if( auto const name { Global.asCurrentSceneryPath + catenary }; std::ranges::find( package.files, name ) == package.files.end() ) {
+                package.files.push_back( name );
+            }
+        }
         package.stamps = world_logic_cache::stamp_files( package.files );
         package.source = world_logic_cache::source_hash( package.files, package.stamps, settings );
         auto const folder { world_source::folder_name( Global.asCurrentSceneryPath, package.file ) };
         if( true == folder.empty() ) {
             WriteLog( "World source: no package for the includes of " + package.file + ", which is outside the folder of the sceneries" );
+            continue;
+        }
+        if( world_source::package existing; true == Global.world_binary_standalone && true == world_source::read_header( FileOnDiskToWrite( folder ), existing ) && true == world_source::Standalone( existing ) ) {
+            // the package is the source of its map (stage E3), and a load without the files of the map can't make it anew
+            WriteLog( std::format( R"(World source: "{}" is the source of its map, whose files aren't there; it isn't made anew)", folder ) );
             continue;
         }
         world_source::write_counts written;
@@ -1195,7 +1205,7 @@ state_serializer::make_deserializer_state( std::string const &Scenariofile, bool
         auto state { std::make_shared<deserializer_state>( Scenariofile, cParser::buffer_FILE, Global.asCurrentSceneryPath, Global.bLoadTraction ) };
         // with the rotation the loader has at the include, which the package has to have been made with (the state holds the parser)
         state->input.substituteIncludes( [ settings = map_settings( current_load_settings( Binaryterrain ) ), location = &state->scratchpad.location ]( std::string const &File, std::string_view const Text ) {
-            return world_source::substitute( Global.asCurrentSceneryPath, File, Text, { location->rotation.x, location->rotation.y, location->rotation.z }, settings ); } );
+            return world_source::substitute( Global.asCurrentSceneryPath, File, Text, { location->rotation.x, location->rotation.y, location->rotation.z }, settings, Global.world_binary_standalone ); } );
         return state;
     }
     auto const cached { true == Global.world_binary && false == Global.editor_session && Scenariofile != "$.scn" };

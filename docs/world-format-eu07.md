@@ -997,9 +997,12 @@ The points to settle, each a proposal with its check:
 The plan, one PR each, in this order. The terrain layers (T1–T5, section 8) are a track of their own.
 
 1. **(a), the logic cache without its text**, behind `world.binary.standalone` (#958).
-2. **The package stands for its map**, the first part of (b): the source packages of section 13 read in place of the files of their
-   map when none of them is there, with the names of the files on the runs, the text after the last statement of each file and the
-   catenary files among the files of the package.
+2. **The package stands for its map**, the first part of (b) (#PR2): with `world.source` and `world.binary.standalone`, a source
+   package of section 13 is read in place of the files of its map when none of them is there, whatever its stamps, as long as it
+   was made with the settings of the load; the compiler doesn't write it anew from a load without them. Each run names the file of
+   the map it was read from (`//$x <n> <file>`, and `layer <file>` lines in `package.eu07`, which a reader before them passes
+   over), the text after the last statement of a file (the marks a save adds there) goes into the package with that file, and the
+   files the catenary directives read are among the files of the package, so a changed catenary file makes it out of date.
 3. **The scenario files and the catenary and template files in the package, and the version**: a load with no text there at all;
    older versions read.
 4. **The binary form of the package**, deterministic and in small files.
