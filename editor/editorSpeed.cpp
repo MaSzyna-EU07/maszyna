@@ -60,7 +60,7 @@ double jerk_limit(double const Curvature, double const Cant, double const Gauge,
 		if (rate(speed) > Jerk)
 		{
 			double high{speed};
-			for (int i = 0; i < 12; ++i)
+			for (int step = 0; step < 12; ++step)
 			{
 				auto const middle{(low + high) * 0.5};
 				(rate(middle) > Jerk ? high : low) = middle;
@@ -100,10 +100,9 @@ std::vector<editor_track::route_span> continuations(TTrack &Track, int const Pat
 		geometry::bezier const curve{candidate};
 		// direction of travel through the other path at the point
 		auto const along{atstart ? curve.first(0.0) : -curve.first(1.0)};
-		auto const travel{Arriving ? -along : along};
-		if (glm::dot(geometry::plan_of(travel), geometry::plan_of(Direction)) <= 0.0)
+		if (auto const travel{Arriving ? -along : along}; glm::dot(geometry::plan_of(travel), geometry::plan_of(Direction)) <= 0.0)
 			continue;
-		result.push_back({other, path, Arriving ? false == atstart : atstart});
+		result.emplace_back(other, path, Arriving ? false == atstart : atstart);
 	}
 	return result;
 }
@@ -244,7 +243,8 @@ verdict check(TTrack &Track, int const Path, options const &Options)
 	geometry::bezier const curve{own};
 	auto const before{continuations(Track, Path, false, curve.first(0.0), true)};
 	auto const after{continuations(Track, Path, true, curve.first(1.0), false)};
-	std::vector<editor_track::route_span const *> previous{nullptr}, next{nullptr};
+	std::vector<editor_track::route_span const *> previous{nullptr};
+	std::vector<editor_track::route_span const *> next{nullptr};
 	if (false == before.empty())
 		previous.clear();
 	for (auto const &span : before)
@@ -262,7 +262,7 @@ verdict check(TTrack &Track, int const Path, options const &Options)
 			editor_track::route route;
 			if (first != nullptr)
 				route.spans.push_back(*first);
-			route.spans.push_back({&Track, Path, true});
+			route.spans.emplace_back(&Track, Path, true);
 			if (last != nullptr)
 				route.spans.push_back(*last);
 			auto const own_span{first != nullptr ? std::size_t{1} : std::size_t{0}};
@@ -272,7 +272,7 @@ verdict check(TTrack &Track, int const Path, options const &Options)
 			for (auto const &entry : sampled)
 			{
 				auto const sign{entry.curvature < 0.0 ? -1.0 : 1.0};
-				samples.push_back({entry.chainage, entry.curvature, entry.cant * sign});
+				samples.emplace_back(entry.chainage, entry.curvature, entry.cant * sign);
 			}
 			auto const from{route.spans[own_span].from};
 			auto const to{route.spans[own_span].to};

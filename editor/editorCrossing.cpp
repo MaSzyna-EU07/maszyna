@@ -339,7 +339,7 @@ class maker
 		deck_half = std::max(1.6, f.c.half_width);
 		decks.clear();
 		auto axes{f.c.axes.empty() ? std::vector<double>{0.0} : f.c.axes};
-		std::sort(axes.begin(), axes.end());
+		std::ranges::sort(axes);
 		if (k == kind::through_girders || k == kind::truss)
 		{
 			// m from the axis of an outer track to the inner face of the girder beside it: the gauge and a walkway
@@ -375,8 +375,7 @@ class maker
 		auto clearance{std::max(1.5, o.clearance)};
 		if (out.room < clearance)
 		{
-			auto const least{o.fit ? kLeastClearance : clearance};
-			if (out.room < least)
+			if (auto const least{o.fit ? kLeastClearance : clearance}; out.room < least)
 			{
 				out.refused = refusal::too_low;
 				out.short_by = least - out.room;
@@ -474,7 +473,7 @@ class maker
 			auto const &w{wing_of[i / 2][i % 2]};
 			ends[i] = f.s_of(w.start + w.way * w.length);
 		}
-		out.length = *std::max_element(ends.begin(), ends.end()) - *std::min_element(ends.begin(), ends.end());
+		out.length = *std::ranges::max_element(ends) - *std::ranges::min_element(ends);
 	}
 
 	double wing_top(wing const &W, double const U) const
@@ -754,8 +753,7 @@ class maker
 		{
 			auto const a{span_start(i)};
 			std::vector<double> xs{a};
-			auto const haunch{k == kind::frame ? 0.6 : k == kind::box ? 0.25 : 0.0};
-			if (haunch > 0.0)
+			if (auto const haunch{k == kind::frame ? 0.6 : k == kind::box ? 0.25 : 0.0}; haunch > 0.0)
 				xs.insert(xs.end(), {a + haunch, a + clear - haunch});
 			else
 				for (int j = 1; j < parts; ++j)
@@ -1147,23 +1145,23 @@ class maker
 		auto const panel{through ? 5.0 : height * 0.95};
 		int const panels{std::max(4, 2 * static_cast<int>(std::lround(length / (2.0 * panel))))};
 		auto const low{soffit + 0.5 * size}; // the middle of the bottom chord, on the bearings
-		auto const high{low + height};
+		auto const highEnd{low + height};
 		auto const at = [&A, &B, &panels](int const I) { return A + (B - A) * I / panels; };
 		auto const sides{girder_lines(One)};
 		for (auto const d : sides)
 		{
 			Steel.member(f.node(A, d, low), f.node(B, d, low), size);
-			Steel.member(f.node(at(1), d, high), f.node(at(panels - 1), d, high), size);
+			Steel.member(f.node(at(1), d, highEnd), f.node(at(panels - 1), d, highEnd), size);
 			// the end posts leaning in to the top chord
-			Steel.member(f.node(A, d, low), f.node(at(1), d, high), size);
-			Steel.member(f.node(B, d, low), f.node(at(panels - 1), d, high), size);
+			Steel.member(f.node(A, d, low), f.node(at(1), d, highEnd), size);
+			Steel.member(f.node(B, d, low), f.node(at(panels - 1), d, highEnd), size);
 			for (int i = 1; i < panels; ++i)
-				Steel.member(f.node(at(i), d, low), f.node(at(i), d, high), 0.6 * size);
+				Steel.member(f.node(at(i), d, low), f.node(at(i), d, highEnd), 0.6 * size);
 			// the diagonals falling to the middle of the span
 			for (int i = 1; i + 1 < panels; ++i)
 			{
 				auto const falls{2 * i < panels};
-				Steel.member(f.node(at(i), d, falls ? high : low), f.node(at(i + 1), d, falls ? low : high), 0.6 * size);
+				Steel.member(f.node(at(i), d, falls ? highEnd : low), f.node(at(i + 1), d, falls ? low : highEnd), 0.6 * size);
 			}
 		}
 		// the cross beams at the nodes under the trough
@@ -1174,16 +1172,16 @@ class maker
 			// over the track: a strut at each node of the top chord, a cross between them, a portal at each end
 			for (int i = 1; i < panels; ++i)
 			{
-				Steel.member(f.node(at(i), sides[0], high), f.node(at(i), sides[1], high), 0.5 * size);
+				Steel.member(f.node(at(i), sides[0], highEnd), f.node(at(i), sides[1], highEnd), 0.5 * size);
 				if (i + 1 < panels)
 				{
-					Steel.member(f.node(at(i), sides[0], high), f.node(at(i + 1), sides[1], high), 0.3 * size);
-					Steel.member(f.node(at(i), sides[1], high), f.node(at(i + 1), sides[0], high), 0.3 * size);
+					Steel.member(f.node(at(i), sides[0], highEnd), f.node(at(i + 1), sides[1], highEnd), 0.3 * size);
+					Steel.member(f.node(at(i), sides[1], highEnd), f.node(at(i + 1), sides[0], highEnd), 0.3 * size);
 				}
 			}
 			for (int i : {1, panels - 1})
 				for (auto const sign : {-1.0, 1.0})
-					Steel.member(f.node(at(i), sides[sign < 0.0 ? 0 : 1], high - 1.2), f.node(at(i), One.centre + sign * 0.4 * (sides[1] - One.centre), high), 0.3 * size);
+					Steel.member(f.node(at(i), sides[sign < 0.0 ? 0 : 1], highEnd - 1.2), f.node(at(i), One.centre + sign * 0.4 * (sides[1] - One.centre), highEnd), 0.3 * size);
 			return;
 		}
 		// a low truss: a U-frame at each vertical, the knee from the vertical down to the cross beam inside
@@ -1202,13 +1200,17 @@ class maker
 		auto const edge = [this](wing const &W, double const U) { return W.start + W.way * U + W.out * (dim.wall - kInset); };
 		if (open_kind(k))
 		{
-			auto const &l0{wing_of[0][0]}, &r0{wing_of[0][1]}, &l1{wing_of[1][0]}, &r1{wing_of[1][1]};
+			auto const &l0{wing_of[0][0]};
+			auto const &r0{wing_of[0][1]};
+			auto const &l1{wing_of[1][0]};
+			auto const &r1{wing_of[1][1]};
 			out.holes.push_back({edge(l0, l0.length), edge(r0, r0.length), edge(r1, r1.length), edge(l1, l1.length)});
 			return;
 		}
 		for (int sign : {-1, 1})
 		{
-			auto const &l{wing_of[side_index(sign)][0]}, &r{wing_of[side_index(sign)][1]};
+			auto const &l{wing_of[side_index(sign)][0]};
+			auto const &r{wing_of[side_index(sign)][1]};
 			// from inside the headwall, where the line of the edge along each wing meets the line the hole starts at, out to the
 			// ends of the wings: four corners, never a notch
 			auto const d{sign * (reach_of(sign) - kInset)};
@@ -1232,7 +1234,8 @@ class maker
 		auto const radius{(height * height + half * half) / (2.0 * height)};
 		auto const centre{height - radius}; // over the floor
 		// the slope at each end: where the ground comes down to the crown and to the road, along the axis of the road
-		std::array<double, 2> crown_at{}, foot_at{};
+		std::array<double, 2> crown_at{};
+		std::array<double, 2> foot_at{};
 		auto const crown_top{soffit + 0.08};
 		for (int sign : {-1, 1})
 		{
@@ -1410,8 +1413,7 @@ std::vector<flat_polygon> outside_of(flat_polygon const &Polygon, flat_polygon c
 		auto const &b{Hole[(i + 1) % Hole.size()]};
 		if (glm::distance(a, b) < 1e-9)
 			continue;
-		auto outer{clipped(rest, a, b, -turn)};
-		if (outer.size() >= 3 && std::abs(area_of(outer)) > 1e-8)
+		if (auto outer{clipped(rest, a, b, -turn)}; outer.size() >= 3 && std::abs(area_of(outer)) > 1e-8)
 			pieces.push_back(std::move(outer));
 		rest = clipped(rest, a, b, turn);
 	}
@@ -1507,7 +1509,10 @@ std::vector<glm::dvec3> skirt(std::vector<skirt_line> const &Lines, std::functio
 		for (std::size_t i = 0; i + 1 < count; ++i)
 			for (int j = 0; j < rings; ++j)
 			{
-				auto const &a{rows[i][j]}, &b{rows[i + 1][j]}, &c{rows[i + 1][j + 1]}, &d{rows[i][j + 1]};
+				auto const &a{rows[i][j]};
+				auto const &b{rows[i + 1][j]};
+				auto const &c{rows[i + 1][j + 1]};
+				auto const &d{rows[i][j + 1]};
 				triangles.insert(triangles.end(), {a, b, c, a, c, d});
 			}
 	}
@@ -1538,7 +1543,8 @@ bool in_outline(std::vector<glm::dvec2> const &Outline, glm::dvec2 const &P)
 	bool inside{false};
 	for (std::size_t i = 0, j = Outline.size() - 1; i < Outline.size(); j = i++)
 	{
-		auto const &a{Outline[i]}, &b{Outline[j]};
+		auto const &a{Outline[i]};
+		auto const &b{Outline[j]};
 		if ((a.y > P.y) != (b.y > P.y) && P.x < (b.x - a.x) * (P.y - a.y) / (b.y - a.y) + a.x)
 			inside = !inside;
 	}
@@ -1572,10 +1578,12 @@ std::vector<shaded_triangle> preview(options const &Options)
 	if (false == made.built)
 		return out;
 	// the terrain: a grid of 2 m, the cells the holes reach into left out and laid again outside the holes
-	double constexpr reach{30.0}, cell{2.0};
+	double constexpr reach{30.0};
+	double constexpr cell{2.0};
 	int const count{static_cast<int>(2.0 * reach / cell)};
 	std::vector<ground_cell> cut;
-	glm::dvec3 const grass{0.36, 0.52, 0.24}, road{0.22, 0.22, 0.24};
+	glm::dvec3 const grass{0.36, 0.52, 0.24};
+	glm::dvec3 const road{0.22, 0.22, 0.24};
 	auto const raised = [&ground, &made](glm::dvec2 const &P) {
 		auto height{ground(P)};
 		for (auto const &area : made.raise)
@@ -1614,7 +1622,8 @@ std::vector<shaded_triangle> preview(options const &Options)
 	for (std::size_t i = 0; i + 2 < earth.size(); i += 3)
 		out.push_back({{earth[i], earth[i + 1], earth[i + 2]}, glm::dvec3{0.48, 0.40, 0.30}});
 	// the track's ballast on the formation
-	glm::dvec2 const t{place.track}, m{-t.y, t.x};
+	glm::dvec2 const t{place.track};
+	glm::dvec2 const m{-t.y, t.x};
 	for (int i = -12; i < 12; ++i)
 	{
 		auto const a{t * (i * 2.5)};

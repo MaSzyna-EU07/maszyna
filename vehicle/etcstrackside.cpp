@@ -92,7 +92,7 @@ bool stepOn(RoutePlace &At)
 	{
 		// run onto from the frog: the path it came off
 		auto const &nexts{extension->pNexts};
-		if (auto const *found{std::ranges::find(nexts, At.track)}; found != std::end(nexts))
+		if (auto const found{std::ranges::find(nexts, At.track)}; found != std::end(nexts))
 			path = static_cast<int>(found - std::begin(nexts));
 	}
 	auto const *previous{At.track};

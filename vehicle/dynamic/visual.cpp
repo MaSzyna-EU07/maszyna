@@ -396,7 +396,7 @@ void TDynamicObject::ABuLittleUpdate(double ObjSqrDist)
             for (int i = 0; i < 4; ++i)
                 if (smWahacze[i])
                     smWahacze[i]->SetRotate(float3(1, 0, 0),
-                                            fWahaczeAmp * cos(physics->eAngle()));
+                                            static_cast<float>( fWahaczeAmp * cos(physics->eAngle()) ));
 
         // cooling shutters
         // NOTE: shutters display _on state when they're closed, _off otherwise
@@ -670,7 +670,7 @@ TDynamicObject::update_shake( double const Timedelta ) {
         if( HuntingShake.fadein_begin > 0.f
          && true == physics->TruckHunting() ) {
             // hunting oscillation
-            HuntingAngle = clamp_circular( HuntingAngle + 4.0 * HuntingShake.frequency * Timedelta * physics->Vel, 360.0 );
+            HuntingAngle = static_cast<float>( clamp_circular( HuntingAngle + 4.0 * HuntingShake.frequency * Timedelta * physics->Vel, 360.0 ) );
             auto const huntingamount =
                 std::lerp(
                     0.0, 1.0,
@@ -848,14 +848,15 @@ std::size_t TDynamicObject::part_of( TSubModel const *Submodel ) const {
 }
 
 bool TDynamicObject::apply_held_parts() {
+    using enum part_hold;
     auto held { false };
     auto const &table { held_part_table() };
     for( std::size_t idx = 0; idx < table.size(); ++idx ) {
         auto &part { this->*( table[ idx ].part ) };
         switch( m_heldparts[ idx ] ) {
-            case part_hold::off: { part.TurnOff(); break; }
-            case part_hold::on: { part.TurnOn(); break; }
-            case part_hold::xon: { part.TurnxOn(); break; }
+            case off: { part.TurnOff(); break; }
+            case on: { part.TurnOn(); break; }
+            case xon: { part.TurnxOn(); break; }
             default: { continue; }
         }
         held = true;

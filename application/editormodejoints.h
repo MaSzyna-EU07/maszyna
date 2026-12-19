@@ -95,6 +95,6 @@ class joints_tool final : public editor_tool
 	// the paths lying off the terrain model by more than the threshold. returns: false while the model under them is coming
 	bool joints_model();
 	void joints_focus(int const Index);
-	bool joint_fix(joint_issue &Issue, std::vector<std::pair<TTrack *, editor_track::state>> &States, std::vector<TTrack *> &Changed);
+	bool joint_fix(joint_issue &Issue, std::vector<std::pair<TTrack *, editor_track::state>> &States, std::vector<TTrack *> &Changed) const;
 	void joints_fix(std::vector<int> const &Indices);
 };

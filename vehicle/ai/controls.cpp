@@ -56,20 +56,20 @@ TController::increase_train_brake() {
     // dodane dla towarowego
     float pos_corr = 0;
 
-    TDynamicObject *d;
+    TDynamicObject const *d;
     d = pVehicles[0]; // pojazd na czele składu
     while (d)
     { // przeliczanie dodatkowego potrzebnego spadku ciśnienia
         if( ( d->physics->brakes.distributor->GetBrakeStatus() & b_dmg ) == 0 ) {
-            pos_corr -= ( std::min( 5.0, d->physics->brakes.distributor->GetCRP() ) - 5.0 ) * d->physics->TotalMass();
+            pos_corr = static_cast<float>( pos_corr - ( ( std::min( 5.0, d->physics->brakes.distributor->GetCRP() ) - 5.0 ) * d->physics->TotalMass() ) );
         }
         d = d->Next(); // kolejny pojazd, podłączony od tyłu (licząc od czoła)
     }
-    pos_corr = pos_corr / fMass * 2.5;
+    pos_corr = static_cast<float>( pos_corr / fMass * 2.5 );
 
     if (occupied->brakes.config.driverValveType == TBrakeHandle::FV4a)
     {
-        pos_corr += occupied->brakes.driverValve->GetCP()*0.2;
+        pos_corr = static_cast<float>( pos_corr + ( occupied->brakes.driverValve->GetCP()*0.2 ) );
 
     }
     if( double const deltaAcc = -AccDesired*BrakeAccFactor() - (fBrake_a0[0] + 4.0 * (/*GBH occupied->BrakeCtrlPosR*/BrakeCtrlPosition - 1 - pos_corr)*fBrake_a1[0]);
@@ -197,7 +197,7 @@ bool TController::IncBrake()
                 OK = occupied->IncManualBrakeLevel( 1 + static_cast<int>( std::floor( 0.5 + std::fabs( AccDesired ) ) ) );
             }
             else {
-                OK = occupied->IncLocalBrakeLevel( std::floor( 1.5 + std::abs( AccDesired ) ) );
+                OK = occupied->IncLocalBrakeLevel( static_cast<float>( std::floor( 1.5 + std::abs( AccDesired ) ) ) );
             }
             break;
         }
@@ -215,8 +215,8 @@ bool TController::IncBrake()
                     OK = IncBrakeEIM();
                 }
                 else {
-                    OK = occupied->IncLocalBrakeLevel(
-                        1 + static_cast<int>( std::floor( 0.5 + std::fabs( AccDesired ) ) ) ); // hamowanie lokalnym bo luzem jedzie
+                    OK = occupied->IncLocalBrakeLevel( static_cast<float>(
+                        1 + static_cast<int>( std::floor( 0.5 + std::fabs( AccDesired ) ) ) ) ); // hamowanie lokalnym bo luzem jedzie
                 }
             }
             else {
@@ -495,6 +495,8 @@ bool TController::DecBrakeEIM()
                 occupied->SetMainCtrlPos(occupied->MainCtrlMaxDirChangePos());
             break;
         }
+        default:
+            break;
     }
 	return OK;
 }
@@ -688,9 +690,9 @@ bool TController::IncSpeed()
         if (!mvControlling->CabActive)
             mvControlling->CabActivisation();
         if (sin(mvControlling->eAngle()) > 0)
-            mvControlling->IncMainCtrl(3 + 3 * floor(0.5 + fabs(AccDesired)));
+            mvControlling->IncMainCtrl(static_cast<int>(3 + 3 * floor(0.5 + fabs(AccDesired))));
         else
-            mvControlling->DecMainCtrl(3 + 3 * floor(0.5 + fabs(AccDesired)));
+            mvControlling->DecMainCtrl(static_cast<int>(3 + 3 * floor(0.5 + fabs(AccDesired))));
         break;
     case TEngineType::DieselEngine:
         if (mvControlling->ShuntModeAllow)
@@ -784,9 +786,9 @@ bool TController::DecSpeed(bool force)
         if (!mvControlling->CabActive)
             mvControlling->CabActivisation();
         if (sin(mvControlling->eAngle()) < 0)
-            mvControlling->IncMainCtrl(3 + 3 * floor(0.5 + fabs(AccDesired)));
+            mvControlling->IncMainCtrl(static_cast<int>(3 + 3 * floor(0.5 + fabs(AccDesired))));
         else
-            mvControlling->DecMainCtrl(3 + 3 * floor(0.5 + fabs(AccDesired)));
+            mvControlling->DecMainCtrl(static_cast<int>(3 + 3 * floor(0.5 + fabs(AccDesired))));
         break;
     case TEngineType::DieselEngine:
 		if (mvControlling->EIMCtrlType > 0)
@@ -847,6 +849,8 @@ bool TController::IncSpeedEIM() {
             }
             break;
         }
+        default:
+            break;
     }
     return OK;
 }
@@ -1057,7 +1061,7 @@ void TController::SpeedCntrl(double DesiredSpeed)
 	}
 	else if (mvControlling->ScndCtrlPosNo() > 1 && !occupied->SpeedCtrlTypeTime())
 	{
-		int DesiredPos = 1 + mvControlling->ScndCtrlPosNo() * ((DesiredSpeed - 1.0) / mvControlling->Vmax());
+		int DesiredPos = static_cast<int>( 1 + mvControlling->ScndCtrlPosNo() * ((DesiredSpeed - 1.0) / mvControlling->Vmax()) );
         while( mvControlling->ScndCtrlPos() > DesiredPos && true == mvControlling->DecScndCtrl(1) ) { // all work is done in the condition loop
         }
         while( mvControlling->ScndCtrlPos() < DesiredPos && true == mvControlling->IncScndCtrl(1) ) { // all work is done in the condition loop
@@ -1165,7 +1169,7 @@ void TController::SetTimeControllers()
 				&& VelDesired - mvControlling->Vel < 10) {
 				DesiredPercentage = std::min(DesiredPercentage, 0.75);
 			}
-			DizelPercentage_Speed = std::round(DesiredPercentage * DizelPercentage);
+			DizelPercentage_Speed = static_cast<int>( std::round(DesiredPercentage * DizelPercentage) );
 		}
 		else //slow acceleration during shunting wth minimal velocity
 		{
@@ -1317,7 +1321,7 @@ void TController::CheckTimeControllers()
 	//5.1. Digital controller in DMUs with hydro
 	if (mvControlling->EngineType == TEngineType::DieselEngine && mvControlling->EIMCtrlType == 3)
 	{
-		int DizelActualPercentage = 100.4 * mvControlling->EimicReal();
+		int DizelActualPercentage = static_cast<int>( 100.4 * mvControlling->EimicReal() );
 		int NeutralPos = mvControlling->MainCtrlPosNo - 1; //przedostatnia powinna wstrzymywać - hipoteza robocza
 		for (int i = mvControlling->MainCtrlPosNo; i >= 0; i--)
 			if (mvControlling->UniCtrlList[i].SetCtrlVal <= 0 && mvControlling->UniCtrlList[i].SpeedDown < 0.01) //niby zero, ale nie zmniejsza procentów

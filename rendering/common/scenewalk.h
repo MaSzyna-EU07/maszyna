@@ -309,14 +309,14 @@ class scene_walk
 		return 0;
 	}
 	// the runs written to the instance buffer of the frame, each as the modelview of its origin times its transforms
-	virtual void walk_timbers_expand(std::vector<glm::mat4> const &Origins, std::vector<gl::timber_range> const &Ranges) {}
+	virtual void walk_timbers_expand(std::vector<glm::mat4> const &Origins, std::vector<gl::timber_range> const &Ranges) { /* nothing to do by default */ }
 	virtual void walk_cull_face(bool const Enabled) = 0;
 	// the draws of a submodel seen from both sides (TSubModel::two_sided()) between true and false: their faces aren't culled, in
 	// whatever way the pass culls them. at false the culling is as it was before
 	virtual void walk_two_sided(bool const Enabled) { /* nothing to change for a backend whose passes cull no faces */ }
 	// a decal (shapenode_data::decal) drawn pulled towards the camera in the depth buffer, over the surface it lies on; on top of the
 	// bias the pass draws everything with. not in the shadows, which it casts none of
-	virtual void walk_decal(bool const Enabled) {}
+	virtual void walk_decal(bool const Enabled) { /* nothing to do by default */ }
 	// the glare of a lamp: drawn without the depth test, added to what is there; drawn only where the point of the light was
 	// seen (walk_light_query() of the last frame, when the backend has it)
 	virtual void walk_glare(bool const Enabled) = 0;
@@ -326,9 +326,9 @@ class scene_walk
 	virtual void walk_light_query(TSubModel *Submodel, bool const Begin) = 0;
 	// what the backend may draw itself (the gpu culling of the opengl renderer); by default the walk draws everything
 	// the start of the walk of a region
-	virtual void walk_region_begin() {}
+	virtual void walk_region_begin() { /* nothing to do by default */ }
 	// the opaque ground of the colour pass is drawn, the editor takes the position of the cursor from the depth
-	virtual void walk_editor_cursor() {}
+	virtual void walk_editor_cursor() { /* nothing to do by default */ }
 	// the pass is the colour pass of the main view, the only one the far terrain is drawn in (renderFarTerrain())
 	virtual bool walkMainView() const
 	{
@@ -350,7 +350,7 @@ class scene_walk
 		return false;
 	}
 	void walk_instances_compare(scene::basic_cell::instance_bucket_key const &Key, std::vector<std::uint32_t> const &Bandcounts);
-	virtual void walk_instances_end() {}
+	virtual void walk_instances_end() { /* nothing to do by default */ }
 	// the geometry of the backend and whether it draws blended now, for the draws recorded for the gpu culling
 	virtual gfx::geometrybank_manager &walk_geometry() = 0;
 	// the walks of the groups of a culling split among several threads: whether the
@@ -361,7 +361,7 @@ class scene_walk
 	{
 		return false;
 	}
-	virtual void walk_groups_run(std::size_t const Tasks, std::function<void(scene_walk &Helper, std::size_t const Task)> const &Work) {}
+	virtual void walk_groups_run(std::size_t const Tasks, std::function<void(scene_walk &Helper, std::size_t const Task)> const &Work) { /* nothing to do by default */ }
 	// where the chunk is in its bank, for a draw recorded for the gpu culling (by default geometrybank_manager::indirect_source(), which
 	// marks the bank as used)
 	virtual bool walk_indirect_source(gfx::geometry_handle const &Geometry, gfx::indirect_source &Source)
@@ -459,7 +459,7 @@ class scene_walk
 	// whether the instances of the bucket are of a model with numbered lights
 	static bool bucket_has_lights(scene::basic_cell::instance_bucket const &Bucket);
 	// the light states of the instances of the bucket put in their records, for the culling of the gpu (once a frame)
-	void Refresh_Light_Records(scene::basic_cell::instance_bucket const &Bucket);
+	void Refresh_Light_Records(scene::basic_cell::instance_bucket const &Bucket) const;
 	std::uint32_t m_current_instance_base{0};
 	// the sleepers and timbers drawn by Render_Timbers, by the model and its part or its level of detail: their camera-space
 	// transforms, or with walk_timbers_gpu() the runs of their instances on the gpu; kept from frame to frame to reuse their allocations

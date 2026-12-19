@@ -291,8 +291,8 @@ bool scene_walk::Render_interior( bool const Alpha ) {
             []( std::pair<float, TDynamicObject *> const &Left, std::pair<float, TDynamicObject *> const &Right ) {
                return ( Left.first ) > ( Right.first ); } );
     }
-    for( auto &dynamic : dynamics ) {
-        Render_lowpoly( dynamic.second, dynamic.first, true, Alpha );
+    for( auto &walked : dynamics ) {
+        Render_lowpoly( walked.second, walked.first, true, Alpha );
     }
 
     return true;
@@ -376,7 +376,7 @@ bool scene_walk::Render_coupler_adapter( TDynamicObject *Dynamic, float const Sq
     if( Dynamic->m_coupleradapters[ End ] == nullptr ) { return false; }
     gfx::walk_sync::vehicle_hold hold;
 
-    auto const position { glm::dvec3 {
+    auto const placement { glm::dvec3 {
         0.f,
         Dynamic->CouplerAdapterHeight( End ),
         ( Dynamic->CouplerAdapterLength( End ) + Dynamic->Dimensions().L * 0.5 ) * ( End == VehicleEnd::front ? 1 : -1 ) } };
@@ -387,10 +387,10 @@ bool scene_walk::Render_coupler_adapter( TDynamicObject *Dynamic, float const Sq
         0 } };
 
     if( Alpha ) {
-        Render_Alpha( Dynamic->m_coupleradapters[ End ], Dynamic->Material(), Squaredistance, position, angle );
+        Render_Alpha( Dynamic->m_coupleradapters[ End ], Dynamic->Material(), Squaredistance, placement, angle );
     }
     else {
-        Render( Dynamic->m_coupleradapters[ End ], Dynamic->Material(), Squaredistance, position, angle );
+        Render( Dynamic->m_coupleradapters[ End ], Dynamic->Material(), Squaredistance, placement, angle );
     }
 
     return true;
@@ -447,7 +447,7 @@ void scene_walk::Render(scene::basic_region *Region)
 		// lets the GPU reject hidden fragments early, before the (expensive)
 		// lit fragment shader runs on them. Order is irrelevant to the final
 		// image for opaque geometry, so this is purely a fill-rate win.
-		std::sort( std::begin( m_cellqueue ), std::end( m_cellqueue ),
+		std::ranges::sort( m_cellqueue,
 			[]( distancecell_pair const &Left, distancecell_pair const &Right ) { return Left.first < Right.first; } );
 		Render(std::begin(m_cellqueue), std::end(m_cellqueue));
 		if (scene::FarTerrain.Active() && false == scene::sections_on_tiles() && walkMainView())
@@ -990,10 +990,10 @@ void scene_walk::renderFarTerrain(scene::basic_region const &Region, float const
 {
 	// the square of the sections queue_grid_sections() goes through, worked out as it does
 	glm::dvec3 const camera{m_renderpass.pass_camera.position()};
-	glm::vec3 const position{camera};
+	glm::vec3 const cameraPlace{camera};
 	auto const reach{static_cast<int>(std::ceil(Range / scene::EU07_SECTIONSIZE))};
-	auto const column{static_cast<int>(std::floor(position.x / scene::EU07_SECTIONSIZE + scene::EU07_REGIONSIDESECTIONCOUNT / 2)) - scene::EU07_REGIONSIDESECTIONCOUNT / 2};
-	auto const row{static_cast<int>(std::floor(position.z / scene::EU07_SECTIONSIZE + scene::EU07_REGIONSIDESECTIONCOUNT / 2)) - scene::EU07_REGIONSIDESECTIONCOUNT / 2};
+	auto const column{static_cast<int>(std::floor(cameraPlace.x / scene::EU07_SECTIONSIZE + scene::EU07_REGIONSIDESECTIONCOUNT / 2)) - scene::EU07_REGIONSIDESECTIONCOUNT / 2};
+	auto const row{static_cast<int>(std::floor(cameraPlace.z / scene::EU07_SECTIONSIZE + scene::EU07_REGIONSIDESECTIONCOUNT / 2)) - scene::EU07_REGIONSIDESECTIONCOUNT / 2};
 	// the side planes alone: the far plane of the view ends with the sections
 	auto const &planes{m_renderpass.pass_camera.frustum().planes()};
 	auto const visible = [&planes](glm::dvec3 const &Centre, double const Radius) {
@@ -1206,7 +1206,7 @@ bool scene_walk::bucket_has_lights( scene::basic_cell::instance_bucket const &Bu
 	return ( found != Bucket.instances.end() ) && ( *found )->has_lights();
 }
 
-void scene_walk::Refresh_Light_Records( scene::basic_cell::instance_bucket const &Bucket )
+void scene_walk::Refresh_Light_Records( scene::basic_cell::instance_bucket const &Bucket ) const
 {
 	// once a frame, by the first pass which gets to the bucket
 	auto &cache { *Bucket.cache };
@@ -1298,9 +1298,9 @@ void scene_walk::Update_Instance_Records( TModel3d const *Model, scene::basic_ce
 	for( auto const &record : cache.records ) {
 		if( ( record.flags & scene::basic_cell::instance_visible ) == 0 ) { continue; }
 		keepsmall = keepsmall || ( ( record.flags & scene::basic_cell::instance_keep_small ) != 0 );
-		glm::dvec3 const position { record.position };
-		low = glm::min( low, position );
-		high = glm::max( high, position );
+		glm::dvec3 const recordPlace { record.position };
+		low = glm::min( low, recordPlace );
+		high = glm::max( high, recordPlace );
 		radiusmax = std::max( radiusmax, record.radius );
 	}
 	cache.recordlocationradius = 0.f;
@@ -1468,7 +1468,7 @@ void scene_walk::Render_Instanced( TModel3d *Model, std::vector<queued_instance>
 	}
 	if( false == castsshadow ) { return; }
 	std::sort( m_instance_lodbounds.begin(), m_instance_lodbounds.end() );
-	m_instance_lodbounds.erase( std::unique( m_instance_lodbounds.begin(), m_instance_lodbounds.end() ), m_instance_lodbounds.end() );
+	m_instance_lodbounds.erase(std::ranges::unique(m_instance_lodbounds).begin(), m_instance_lodbounds.end());
 	auto const bandcount { m_instance_lodbounds.size() + 1 };
 	// a tree of TreeGenX crossfades its levels before their bounds (treegenx.lodfade): the walks of its bands fade them out, and in
 	// the colour pass the instances in a fade are drawn again, in the bands after these, by the levels they fade to (lod_fade.glsl)
@@ -1583,9 +1583,9 @@ void scene_walk::Render_Instanced( TModel3d *Model, std::vector<queued_instance>
 		if( fade > 0.f ) {
 			modelview[ 2 ][ 3 ] = fade;
 		}
-		m_instance_survivors.push_back( { modelview, distance, band } );
+		m_instance_survivors.emplace_back(modelview, distance, band);
 		if( fade > 0.f ) {
-			m_instance_survivors.push_back( { modelview, distance, static_cast<std::uint32_t>( bandcount + band ) } );
+			m_instance_survivors.emplace_back(modelview, distance, static_cast<std::uint32_t>( bandcount + band ));
 		}
 	}
 
@@ -1782,7 +1782,7 @@ void scene_walk::Render_Sleepers( TTrack *Track )
 		}
 	}
 	std::sort( lodbounds.begin(), lodbounds.end() );
-	lodbounds.erase( std::unique( lodbounds.begin(), lodbounds.end() ), lodbounds.end() );
+	lodbounds.erase(std::ranges::unique(lodbounds).begin(), lodbounds.end());
 
 	// optional replacable skin: build a transient material_data so we can drive ReplacableSet
 	// the same way Render_Instanced does. when no skin is set we fall back to the model defaults.
@@ -3095,8 +3095,8 @@ void scene_walk::Render(TMemCell *Memcell)
 {
 
 	::glPushMatrix();
-	auto const position = Memcell->location() - m_renderpass.pass_camera.position();
-	::glTranslated(position.x, position.y + 0.5, position.z);
+	auto const cellOffset = Memcell->location() - m_renderpass.pass_camera.position();
+	::glTranslated(cellOffset.x, cellOffset.y + 0.5, cellOffset.z);
 
 	using enum rendermode;
 	switch (m_renderpass.draw_mode)
@@ -3128,7 +3128,7 @@ void scene_walk::Render_Alpha(scene::basic_region *Region)
 {
 
 	// sort the nodes based on their distance to viewer
-	std::sort(std::begin(m_cellqueue), std::end(m_cellqueue), [](distancecell_pair const &Left, distancecell_pair const &Right) { return (Left.first) < (Right.first); });
+	std::ranges::sort(m_cellqueue, [](distancecell_pair const &Left, distancecell_pair const &Right) { return (Left.first) < (Right.first); });
 
 	Render_Alpha(std::rbegin(m_cellqueue), std::rend(m_cellqueue));
 }
@@ -3641,8 +3641,7 @@ void scene_walk::Render_arcs(TDynamicObject const *Dynamic)
 		// test, so the roof of the cab and a bridge hide it
 		auto const &view = OpenGLMatrices.data(GL_MODELVIEW);
 		auto center{view * glm::vec4(glm::vec3(pantograph->arc_position - camera), 1.f)};
-		auto const distance{glm::length(glm::vec3(center))};
-		if (distance > 0.5f)
+		if (auto const distance{glm::length(glm::vec3(center))}; distance > 0.5f)
 			center -= glm::vec4(glm::vec3(center) * (0.3f / distance), 0.f);
 		// the flicker of its light as well (gfx::local_lights)
 		auto const flicker{gfx::arc_flicker(reinterpret_cast<std::uintptr_t>(Dynamic), index, Timer::GetTime())};

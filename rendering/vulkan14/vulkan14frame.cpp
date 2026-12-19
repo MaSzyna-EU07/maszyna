@@ -406,7 +406,7 @@ bool make_targets(vk14::allocator const &Memory, vk14::deletion_queue &Deletions
 	// the ambient occlusion made once stays with the images made anew for another reason: it can be switched on again in the debug
 	// window only where its images are
 	auto const hadocclusion{bool(Targets.ssao)};
-	Deletions.push(Value, [old = std::move(Targets)]() {});
+	Deletions.push(Value, [old = std::move(Targets)]() { /* the captured objects are released here */ });
 	Targets = vk14::viewport_targets{};
 	Targets.extent = extent;
 	Targets.output_extent = outputextent;
@@ -562,7 +562,7 @@ bool make_targets(vk14::allocator const &Memory, vk14::deletion_queue &Deletions
 			vk14::log_error("the images of a viewport of " + std::to_string(extent.width) + "x" + std::to_string(extent.height) + " can't be made, trying again every second");
 		}
 		// what was made of them goes: the viewport isn't drawn without all of them
-		Deletions.push(Value, [partial = std::move(Targets)]() {});
+		Deletions.push(Value, [partial = std::move(Targets)]() { /* the captured objects are released here */ });
 		Targets = vk14::viewport_targets{};
 		Targets.extent = extent;
 		Targets.output_extent = outputextent;
@@ -865,14 +865,14 @@ bool vulkan14_renderer::Render()
 		std::vector<vk14::image_use> uses;
 		for (auto *image : standins)
 		{
-			VkImageSubresourceRange const range{image->aspect(), 0, image->desc().mips, 0, image->desc().layers};
+			VkImageSubresourceRange const subresourceRange{image->aspect(), 0, image->desc().mips, 0, image->desc().layers};
 			if (image->aspect() == VK_IMAGE_ASPECT_DEPTH_BIT)
 			{
-				m_commands->clear_depth_stencil_image(image->handle(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &farthest, 1, &range);
+				m_commands->clear_depth_stencil_image(image->handle(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &farthest, 1, &subresourceRange);
 			}
 			else
 			{
-				m_commands->clear_color_image(image->handle(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &black, 1, &range);
+				m_commands->clear_color_image(image->handle(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &black, 1, &subresourceRange);
 			}
 			uses.push_back(vk14::use_of(*image, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, sampled_stage, sampled_access));
 		}
@@ -1292,8 +1292,8 @@ void vulkan14_renderer::render_scene()
 			auto &image{*targets.ssr_history};
 			ctx.passes.begin_pass("reflection history", {vk14::use_of(image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_2_CLEAR_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT)});
 			VkClearColorValue const black{{0.f, 0.f, 0.f, 0.f}};
-			VkImageSubresourceRange const range{VK_IMAGE_ASPECT_COLOR_BIT, 0, image.desc().mips, 0, 1};
-			m_commands->clear_color_image(image.handle(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &black, 1, &range);
+			VkImageSubresourceRange const subresourceRange{VK_IMAGE_ASPECT_COLOR_BIT, 0, image.desc().mips, 0, 1};
+			m_commands->clear_color_image(image.handle(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &black, 1, &subresourceRange);
 			vk14::barriers(m_commands, {vk14::use_of(image, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, sampled_stage, sampled_access)});
 			ctx.passes.end_pass();
 		}
@@ -1621,13 +1621,13 @@ void vulkan14_renderer::setup_pass(viewport_config &Viewport, renderpass_config 
 		{
 			// the scenery for the ray traced reflections: around the camera of the colour pass in the axes of the world, the draws
 			// going to the world around the camera; a box of the range of the rays stands for the frustum
-			auto const range{Global.gfx_raytracing_range};
+			auto const raytracingRange{Global.gfx_raytracing_range};
 			camera.position() = m_colorpass.pass_camera.position();
 			// the frustum is tested in the world, the draws keep only the rotation of the view (none here)
 			viewmatrix = glm::translate(viewmatrix, -camera.position());
-			camera.projection() = ortho_projection(-range, range, -range, range, -range, range);
-			frustumtest_proj = ortho_frustumtest_projection(-range, range, -range, range, -range, range);
-			Config.draw_range = range;
+			camera.projection() = ortho_projection(-raytracingRange, raytracingRange, -raytracingRange, raytracingRange, -raytracingRange, raytracingRange);
+			frustumtest_proj = ortho_frustumtest_projection(-raytracingRange, raytracingRange, -raytracingRange, raytracingRange, -raytracingRange, raytracingRange);
+			Config.draw_range = raytracingRange;
 			break;
 		}
 		// the faces of the map are drawn over a few frames. each is drawn from the place the camera was at
@@ -2176,7 +2176,7 @@ void vulkan14_renderer::render_scene_depth(std::size_t const Index, glm::mat4 co
 		desc.usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
 		if (targets.scene_depth)
 		{
-			ctx.deletions.push(ctx.uploads.current_value(), [old = std::move(targets.scene_depth)]() {});
+			ctx.deletions.push(ctx.uploads.current_value(), [old = std::move(targets.scene_depth)]() { /* the captured objects are released here */ });
 		}
 		targets.scene_depth = std::make_shared<vk14::image>();
 		if (false == targets.scene_depth->create(ctx.memory, desc, "scene depth"))
@@ -2650,15 +2650,15 @@ void vulkan14_renderer::resolve_colour(std::size_t const Index)
 	{
 		return;
 	}
-	VkClearValue const none{};
+	VkClearValue const noClear{};
 	std::array<VkRenderingAttachmentInfo, 2> colours{};
-	colours[0] = attachment_info(targets.msaa_colour->view(), VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, false, none);
+	colours[0] = attachment_info(targets.msaa_colour->view(), VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, false, noClear);
 	colours[0].resolveMode = VK_RESOLVE_MODE_AVERAGE_BIT;
 	colours[0].resolveImageView = targets.colour->view();
 	colours[0].resolveImageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
 	if (targets.motion)
 	{
-		colours[1] = attachment_info(targets.msaa_motion->view(), VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, false, none);
+		colours[1] = attachment_info(targets.msaa_motion->view(), VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, false, noClear);
 		colours[1].resolveMode = VK_RESOLVE_MODE_AVERAGE_BIT;
 		colours[1].resolveImageView = targets.motion_image->view();
 		colours[1].resolveImageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
@@ -3283,7 +3283,7 @@ void vulkan14_renderer::render_grass(glm::mat4 const &Future)
 	{
 		return;
 	}
-	if (auto const &camera{m_renderpass.pass_camera}; false == grass.prepare(camera.position(), [&](scene::bounding_area const &Area) { return camera.visible(Area); }))
+	if (auto const &camera{m_renderpass.pass_camera}; false == grass.prepare(camera.position(), [&camera](scene::bounding_area const &Area) { return camera.visible(Area); }))
 	{
 		return;
 	}
@@ -3375,8 +3375,7 @@ void vulkan14_renderer::render_grass(glm::mat4 const &Future)
 	}
 	m_renderpass.draw_stats.triangles += static_cast<int>(grass.triangles());
 	// the butterflies and the flies over the grass drawn
-	auto const insects{gfx::FieldInsects::Now()};
-	if (insects.Any())
+	if (auto const insects{gfx::FieldInsects::Now()}; insects.Any())
 	{
 		renderInsects(insects);
 	}
@@ -3746,7 +3745,7 @@ bool vulkan14_renderer::setup_particles_depth(std::size_t const Index)
 		desc.usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
 		if (targets.scene_depth)
 		{
-			ctx.deletions.push(ctx.uploads.current_value(), [old = std::move(targets.scene_depth)]() {});
+			ctx.deletions.push(ctx.uploads.current_value(), [old = std::move(targets.scene_depth)]() { /* the captured objects are released here */ });
 		}
 		targets.scene_depth = std::make_shared<vk14::image>();
 		if (false == targets.scene_depth->create(ctx.memory, desc, "scene depth"))
@@ -4335,7 +4334,7 @@ bool vulkan14_renderer::prepare_generation(std::size_t const Index)
 		ok = make(fresh.outputs[i], VK_IMAGE_USAGE_TRANSFER_DST_BIT, "frame generated");
 	}
 	// what was made for the window before goes once the frames which use it are done
-	ctx.deletions.push(ctx.uploads.current_value(), [old = std::move(generation)]() {});
+	ctx.deletions.push(ctx.uploads.current_value(), [old = std::move(generation)]() { /* the captured objects are released here */ });
 	if (false == ok)
 	{
 		generation = vk14::generation_targets{};
@@ -4373,7 +4372,7 @@ void vulkan14_renderer::flip_generation_inputs(std::size_t const Index)
 			}
 			return true;
 		};
-		ctx.deletions.push(ctx.uploads.current_value(), [depth = std::move(generation.depth), motion = std::move(generation.motion)]() {});
+		ctx.deletions.push(ctx.uploads.current_value(), [depth = std::move(generation.depth), motion = std::move(generation.motion)]() { /* the captured objects are released here */ });
 		generation.depth.reset();
 		generation.motion.reset();
 		generation.render = {0, 0};
@@ -4899,7 +4898,7 @@ void vulkan14_renderer::update_lights(light_array &Lights, bool const Headlights
 	auto const camera = m_colorpass.pass_camera.position();
 	if (Headlights)
 	{
-		std::sort(std::begin(Lights.data), std::end(Lights.data), [&camera](light_array::light_record const &Left, light_array::light_record const &Right) {
+		std::ranges::sort(Lights.data, [&camera](light_array::light_record const &Left, light_array::light_record const &Right) {
 			if (Left.intensity == 0.f)
 			{
 				return false;
@@ -5282,8 +5281,7 @@ void vulkan14_renderer::render_picking(rendermode const Mode)
 	commands->end_rendering();
 	end_draws();
 
-	auto buffer{std::make_shared<vk14::buffer>()};
-	if (buffer->create(ctx.memory, 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT, vk14::memory_kind::readback, "pick colour"))
+	if (auto buffer{std::make_shared<vk14::buffer>()}; buffer->create(ctx.memory, 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT, vk14::memory_kind::readback, "pick colour"))
 	{
 		vk14::barriers(commands, {vk14::use_of(*scene.pick_colour, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT)});
 		VkBufferImageCopy2 region{};
@@ -5434,7 +5432,7 @@ void vulkan14_renderer::Forget_Node(scene::basic_node const *Node)
 	{
 		m_picksceneryitem = nullptr;
 	}
-	std::replace_if(m_picksceneryitems.begin(), m_picksceneryitems.end(), [Node](scene::basic_node const *Item) { return Item == Node; }, nullptr);
+	std::ranges::replace_if(m_picksceneryitems, [Node](scene::basic_node const *Item) { return Item == Node; }, nullptr);
 }
 
 glm::dvec3 vulkan14_renderer::Mouse_Position() const
@@ -5586,7 +5584,7 @@ void vulkan14_renderer::update_texture_release()
 		return;
 	}
 	auto &textures{*m_context->textures};
-	auto const range{static_cast<double>(Global.gfx_texture_releasedistance) * m_colorpass.draw_range};
+	auto const releaseRange{static_cast<double>(Global.gfx_texture_releasedistance) * m_colorpass.draw_range};
 	auto const camera{m_colorpass.pass_camera.position()};
 	textures.begin_release_scan();
 	for (auto *vehicle : simulation::Vehicles.sequence())
@@ -5595,7 +5593,7 @@ void vulkan14_renderer::update_texture_release()
 		{
 			continue;
 		}
-		bool const isnear{glm::length(vehicle->vPosition - camera) - vehicle->radius() <= range};
+		bool const isnear{glm::length(vehicle->vPosition - camera) - vehicle->radius() <= releaseRange};
 		auto const mark_model = [&](TModel3d *Model) {
 			if (Model == nullptr)
 			{
@@ -5803,8 +5801,8 @@ std::vector<texture_handle> const &vulkan14_renderer::Model_Textures(TModel3d *M
 			}
 		}
 	}
-	std::sort(std::begin(textures), std::end(textures));
-	textures.erase(std::unique(std::begin(textures), std::end(textures)), std::end(textures));
+	std::ranges::sort(textures);
+	textures.erase(std::ranges::unique(textures).begin(), textures.end());
 	return textures;
 }
 

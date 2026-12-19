@@ -303,7 +303,7 @@ class sky_occlusion
 	// the points along the tracks with the tunnel flag within the reach of the mask of the tunnels of a tile (gfx_skyvisibility_tunnels)
 	void gather_tunnels(scene::basic_region *Region, glm::ivec2 const &Tile, std::vector<glm::vec2> &Points) const;
 	// the points along the tracks and the roads over a tile and around it, which keep the snow down (raster_job::tracks)
-	void gather_tracks(scene::basic_region *Region, glm::ivec2 const &Tile, std::vector<glm::vec4> &Points, std::vector<track_ref> &Refs);
+	void gather_tracks(scene::basic_region *Region, glm::ivec2 const &Tile, std::vector<glm::vec4> &Points, std::vector<track_ref> &Refs) const;
 	// the heights the snow is kept below by the tracks and the roads of a job, into m_cap
 	void stamp_tracks(raster_job const &Job);
 	// what the scenery over a tile is made of, cheap to work out: a change of it means the tile is gathered again
@@ -376,7 +376,7 @@ class sky_occlusion
 	glm::ivec2 m_workercamera{0};
 	glm::vec3 m_workerkeylight{0.f, 1.f, 0.f};
 	bool m_workersun{true};
-	std::thread m_thread;
+	std::jthread m_thread;
 	// the maps of the thread: the top and the ceiling as rasterized, and opened
 	std::vector<float> m_rawtop;
 	std::vector<float> m_rawceiling;

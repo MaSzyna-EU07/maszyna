@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include "utilities/memorystats.h"
+#include "utilities/transparenthash.h"
 
 #include <cstdint>
 #include <string>
@@ -85,7 +86,7 @@ public:
 private:
 // types
     using buffer_sequence = std::vector<openal_buffer>;
-    using index_map = std::unordered_map<std::string, std::size_t>;
+    using index_map = std::unordered_map<std::string, std::size_t, transparent_string_hash, std::equal_to<>>;
     struct decoder; // background decoding of sound files, used with sound.asyncload
 // methods
     // places in the bank a buffer containing data stored in specified file. returns: handle to the buffer
@@ -106,7 +107,7 @@ private:
     // what find_file() found for each name, the file or none: every vehicle of a type looks for the same sounds in its own folder
     // first and then in the sounds folder. Kept while a scenario loads and runs, and forgotten when the next load starts, so a
     // file put in after a failed load is found
-    std::unordered_map<std::string, std::string> m_filelookups;
+    std::unordered_map<std::string, std::string, transparent_string_hash, std::equal_to<>> m_filelookups;
     mutable std::unique_ptr<decoder> m_decoder;
 };
 

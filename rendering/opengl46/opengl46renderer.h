@@ -218,7 +218,7 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	void Draw_Geometry(const gfx::geometrybank_handle &handle);
 	// material methods
     void Bind_Material_Shadow(material_handle const Material);
-	void Update_AnimModel(TAnimModel *model);
+	void Update_AnimModel(TAnimModel *model) const;
 
 	// members
     GLenum static const sunlight{0};
@@ -482,7 +482,7 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	// resolves the depth drawn by Render_Scene_Depth() for the contact shadows and sets them up for the colour pass
 	void Setup_Contact_Shadows( viewport_config &Viewport );
 	// makes the target of the resolved depth of the viewport if it isn't there yet; false if it can't be made
-	bool Resolved_Depth_Target( viewport_config &Viewport );
+	bool Resolved_Depth_Target( viewport_config &Viewport ) const;
 	// whether the colour pass of the viewport takes the ambient occlusion into the light of its surfaces (gfx.postfx.ao.lighting),
 	// which needs the depth pass of the scene
 	bool Ao_Lighting_Wanted( viewport_config const &Viewport ) const;
@@ -540,7 +540,7 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	// with Headlights and Clustered the cab lamp (first) and the lamps of models and vehicles (after the headlights) are written as well
 	void Update_Lights(light_array &Lights, bool const Headlights = true, bool const Clustered = false);
 	// writes a light of a model or a vehicle, or the cab lamp, to the slot of the light buffer, in the view space of the pass
-	void Write_Local_Light(gl::light_element &Light, gfx::local_lights::light const &Source, glm::dvec3 const &Camera, glm::mat4 const &View);
+	void Write_Local_Light(gl::light_element &Light, gfx::local_lights::light const &Source, glm::dvec3 const &Camera, glm::mat4 const &View) const;
 	// brings the light cluster grid of the viewport up to date with the projection of the color pass being drawn.
 	// Targetsize is the size in pixels of what the pass draws to, which gl_FragCoord of the shading counts in
 	void Update_Clusters(viewport_config &vp, glm::ivec2 const &Targetsize);
@@ -916,10 +916,10 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 
     double m_precipitationrotation;
 
-    glm::mat4 perspective_projection_raw(float fovy, float aspect, float znear, float zfar);
-	glm::mat4 perspective_projection(const viewport_proj_config &c, float n, float f, glm::mat4 &frustum);
-    glm::mat4 ortho_projection(float left, float right, float bottom, float top, float z_near, float z_far);
-    glm::mat4 ortho_frustumtest_projection(float left, float right, float bottom, float top, float z_near, float z_far);
+    glm::mat4 perspective_projection_raw(float fovy, float aspect, float znear, float zfar) const;
+	glm::mat4 perspective_projection(const viewport_proj_config &c, float n, float f, glm::mat4 &frustum) const;
+    glm::mat4 ortho_projection(float left, float right, float bottom, float top, float z_near, float z_far) const;
+    glm::mat4 ortho_frustumtest_projection(float left, float right, float bottom, float top, float z_near, float z_far) const;
 	void editor_ortho_projection(viewport_config const &Viewport, float const Zfar, glm::mat4 &Projection, glm::mat4 &Frustum);
 
     std::vector<std::function<void(TSubModel const *, glm::vec2)>> m_control_pick_requests;
@@ -1090,17 +1090,17 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 
 	class opengl46_imgui_renderer : public imgui_renderer
 	{
-		virtual bool Init() override;
-		virtual void Shutdown() override;
-		virtual void BeginFrame() override;
-		virtual void Render() override;
+		bool Init() override;
+		void Shutdown() override;
+		void BeginFrame() override;
+		void Render() override;
 		using imgui_renderer::Create_Image;
-		virtual std::uint64_t Create_Image(std::uint8_t const *Rgba, int const Width, int const Height, image_options const &Options) override;
-		virtual std::uint64_t Update_Image(std::uint64_t const Image, std::uint8_t const *Rgba, int const Width, int const Height, image_options const &Options) override;
-		virtual void Release_Image(std::uint64_t const Image) override;
+		std::uint64_t Create_Image(std::uint8_t const *Rgba, int const Width, int const Height, image_options const &Options) override;
+		std::uint64_t Update_Image(std::uint64_t const Image, std::uint8_t const *Rgba, int const Width, int const Height, image_options const &Options) override;
+		void Release_Image(std::uint64_t const Image) override;
 	} m_imgui_renderer;
 
-  virtual imgui_renderer* GetImguiRenderer() override {
+  imgui_renderer* GetImguiRenderer() override {
 	  return &m_imgui_renderer;
   }
 };

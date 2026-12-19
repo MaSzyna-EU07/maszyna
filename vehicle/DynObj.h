@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include <functional>
 
 #include "utilities/Classes.h"
+#include "utilities/transparenthash.h"
 #include "interfaces/IMaterial.h"
 #include "model/materialdata.h"
 #include "model/partposes.h"
@@ -70,7 +71,6 @@ int const ANIM_WIPERS = 9;
 int const ANIM_TYPES = 10; // Ra: ilość typów animacji
 
 class TAnim;
-//typedef void(__closure *TUpdate)(TAnim *pAnim); // typ funkcji aktualizującej położenie submodeli
 using TUpdate = std::function<void(TAnim *)>; // __closure is Borland-specific extension
 
 // McZapkie-250202
@@ -136,7 +136,7 @@ class TAnimPant
     bool ArcKnown { false }; // stan styku już znany (pierwszy krok po wczytaniu nie daje błysku dotknięcia)
     double ArcCurrent { 0.0 };
     float fWidthExtra; // dodatkowy rozmiar poziomy poza część roboczą (fWidth)
-    float fHeightExtra[5]; //łamana symulująca kształt nabieżnika
+    std::array<float, 5> fHeightExtra; //łamana symulująca kształt nabieżnika
     // the ice on the wire (physics.weather.pantographs): seconds left of a break of the contact, and a break having been there
     // since the contact last held (the contact coming back after it isn't the pantograph coming up to the wire)
     double contact_break{0.0};
@@ -145,7 +145,6 @@ class TAnimPant
     // the pantograph at the wire)
     float arc{0.f};
     glm::dvec3 arc_position{0.0};
-    // double fHorizontal; //Ra 2015-01: położenie drutu względem osi pantografu
 
     // factory ktore mozna nadpisac z fiza
 	float rd1rf{1.f}; // mnoznik obrotu ramienia dolnego 1
@@ -200,7 +199,6 @@ public:
         float *fFloatBase; // jakiś float w fizyce
         int *iIntBase; // jakiś int w fizyce
     };
-    // void _fastcall Update(); //wskaźnik do funkcji aktualizacji animacji
     int iFlags{ 0 }; // flagi animacji
     float fMaxDist; // do jakiej odległości wykonywana jest animacja NOTE: square of actual distance
     float fSpeed; // parametr szybkości animacji
@@ -248,18 +246,19 @@ class TDynamicObject { // klasa pojazdu
 public:
     static bool bDynamicRemove; // moved from ground
 
-//private: // położenie pojazdu w świecie oraz parametry ruchu
     glm::dvec3 vPosition; // Ra: pozycja pojazdu liczona zaraz po przesunięciu
 	ByEnd<glm::dvec3> vCoulpler; // współrzędne sprzęgów do liczenia zderzeń czołowych
-	glm::dvec3 vUp, vFront, vLeft; // wektory jednostkowe ustawienia pojazdu
-    int iDirection; // kierunek pojazdu względem czoła składu (1=zgodny,0=przeciwny)
+	glm::dvec3 vUp;
+	glm::dvec3 vFront;
+	glm::dvec3 vLeft; // wektory jednostkowe ustawienia pojazdu
+    int iDirection { 1 }; // kierunek pojazdu względem czoła składu (1=zgodny,0=przeciwny)
     TTrackShape ts; // parametry toru przekazywane do fizyki
     TTrackParam tp; // parametry toru przekazywane do fizyki
     TTrackFollower Axle0; // oś z przodu (od sprzęgu 0)
     TTrackFollower Axle1; // oś z tyłu (od sprzęgu 1)
-    int iAxleFirst; // numer pierwszej osi w kierunku ruchu (oś wiążąca pojazd z torem i wyzwalająca eventy)
+    int iAxleFirst { 0 }; // numer pierwszej osi w kierunku ruchu (oś wiążąca pojazd z torem i wyzwalająca eventy)
     float fAxleDist; // rozstaw wózków albo osi do liczenia proporcji zacienienia
-	glm::vec3 modelRot; // obrot pudła względem świata - do przeanalizowania, czy potrzebne!!!
+	glm::vec3 modelRot { 0.f, 0.f, 0.f }; // obrot pudła względem świata - do przeanalizowania, czy potrzebne!!!
     TDynamicObject * ABuFindNearestObject(glm::vec3 pos, TTrack *Track, TDynamicObject *MyPointer, int &CouplNr );
     
     glm::dvec3 m_future_movement;
@@ -268,9 +267,9 @@ public:
 public:
     // parametry położenia pojazdu dostępne publicznie
     std::string asTrack; // nazwa toru początkowego; wywalić?
-    std::string asDestination; // dokąd pojazd ma być kierowany "(stacja):(tor)"
+    std::string asDestination { "none" }; // dokąd pojazd ma być kierowany "(stacja):(tor)"
 	glm::dmat4 mMatrix; // macierz przekształcenia do renderowania modeli
-    physics::Vehicle *physics; // parametry fizyki ruchu oraz przeliczanie
+    physics::Vehicle *physics { nullptr }; // parametry fizyki ruchu oraz przeliczanie
     TDynamicObject *NextConnected(); // pojazd podłączony od strony sprzęgu 1 (kabina -1)
     TDynamicObject *PrevConnected(); // pojazd podłączony od strony sprzęgu 0 (kabina 1)
     TDynamicObject *NextConnected() const; // pojazd podłączony od strony sprzęgu 1 (kabina -1)
@@ -278,13 +277,12 @@ public:
     int NextConnectedNo() const;
     int PrevConnectedNo() const;
 
-	//    double fTrackBlock; // odległość do przeszkody do dalszego ruchu (wykrywanie kolizji z innym pojazdem)
 
     // modele składowe pojazdu
-    TModel3d *mdModel; // model pudła
-    TModel3d *mdLoad; // model zmiennego ładunku
-    TModel3d *mdKabina; // model kabiny dla użytkownika; McZapkie-030303: to z train.h
-    TModel3d *mdLowPolyInt; // ABu 010305: wnetrze lowpoly
+    TModel3d *mdModel { nullptr }; // model pudła
+    TModel3d *mdLoad { nullptr }; // model zmiennego ładunku
+    TModel3d *mdKabina { nullptr }; // model kabiny dla użytkownika; McZapkie-030303: to z train.h
+    TModel3d *mdLowPolyInt { nullptr }; // ABu 010305: wnetrze lowpoly
     std::array<TSubModel *, 3> LowPolyIntCabs {}; // pointers to low fidelity version of individual driver cabs
     bool JointCabs{ false }; // flag for vehicles with multiple virtual 'cabs' sharing location and 3d model(s)
     bool SingleDesk{ false }; // the joint cabs 1 and 2 are one desk: same model, same driver seat (driver figures, eu07/maszyna#535)
@@ -309,9 +307,9 @@ public:
     private:
         bool deserialize_mapping( cParser &Input );
     } DestinationSign;
-    float fShade; // zacienienie: 0:normalnie, -1:w ciemności, +1:dodatkowe światło (brak koloru?)
+    float fShade { 0.0 }; // zacienienie: 0:normalnie, -1:w ciemności, +1:dodatkowe światło (brak koloru?)
     float LoadOffset { 0.f };
-    std::unordered_map<std::string, std::string> LoadModelOverrides; // potential overrides of default load visualization models
+    std::unordered_map<std::string, std::string, transparent_string_hash, std::equal_to<>> LoadModelOverrides; // potential overrides of default load visualization models
     glm::vec3 InteriorLight { 0.9f * 255.f / 255.f, 0.9f * 216.f / 255.f, 0.9f * 176.f / 255.f }; // tungsten light. TODO: allow definition of light type?
     float InteriorLightLevel { 0.0f }; // current level of interior lighting
     struct vehicle_section {
@@ -336,17 +334,17 @@ public:
     // tymczasowo udostępnione do wyszukiwania drutu
     std::array<int, ANIM_TYPES> iAnimType{ 0 }; // 0-osie,1-drzwi,2-obracane,3-zderzaki,4-wózki,5-pantografy,6-tłoki
 private:
-    int iAnimations; // liczba obiektów animujących
+    int iAnimations { 0 }; // liczba obiektów animujących
     std::vector<TAnim> pAnimations;
-    TSubModel ** pAnimated; // lista animowanych submodeli (może być ich więcej niż obiektów animujących)
-    double dWheelAngle[3]; // kąty obrotu kół: 0=przednie toczne, 1=napędzające i wiązary, 2=tylne toczne
+    TSubModel ** pAnimated { nullptr }; // lista animowanych submodeli (może być ich więcej niż obiektów animujących)
+    std::array<double, 3> dWheelAngle; // kąty obrotu kół: 0=przednie toczne, 1=napędzające i wiązary, 2=tylne toczne
     void UpdateAxle(TAnim *pAnim); // animacja osi
-    void UpdateDoorTranslate(TAnim *pAnim); // animacja drzwi - przesuw
-    void UpdateDoorRotate(TAnim *pAnim); // animacja drzwi - obrót
-    void UpdateDoorFold(TAnim *pAnim); // animacja drzwi - składanie
-	void UpdateDoorPlug(TAnim *pAnim);      // animacja drzwi - odskokowo-przesuwne
+    void UpdateDoorTranslate(TAnim *pAnim) const; // animacja drzwi - przesuw
+    void UpdateDoorRotate(TAnim *pAnim) const; // animacja drzwi - obrót
+    void UpdateDoorFold(TAnim *pAnim) const; // animacja drzwi - składanie
+	void UpdateDoorPlug(TAnim *pAnim) const;      // animacja drzwi - odskokowo-przesuwne
     // a wing with its own kind of animation, given in the .mmd (animdoor:), in place of the one of the .fiz
-    void UpdateDoorWing( TAnim *pAnim, door_wings::wing_spec const &Spec );
+    void UpdateDoorWing( TAnim *pAnim, door_wings::wing_spec const &Spec ) const;
     // sets the update of a door wing animation, for its own kind if the .mmd gives one, otherwise for the .fiz
     void bind_door_animation( TAnim &Animation );
     // door wings animated in their own way, from the .mmd (eu07/maszyna#70)
@@ -354,21 +352,21 @@ private:
 	void UpdatePant(TAnim *pAnim); // animacja pantografu
     void UpdatePlatformTranslate(TAnim *pAnim); // doorstep animation, shift
     void UpdatePlatformRotate(TAnim *pAnim); // doorstep animation, rotate
-    void UpdateMirror(TAnim *pAnim); // mirror animation
-	void UpdateWiper(TAnim *pAnim); // wiper animation
+    void UpdateMirror(TAnim *pAnim) const; // mirror animation
+	void UpdateWiper(TAnim *pAnim) const; // wiper animation
     void toggle_lights(); // switch light levels for registered interior sections
   private: // Ra: ciąg dalszy animacji, dopiero do ogarnięcia
     // ABuWozki 060504
-    glm::vec3 bogieRot[2]; // Obroty wozkow w/m korpusu
-    TSubModel *smBogie[2]; // Wyszukiwanie max 2 wozkow
-    TSubModel *smWahacze[4]; // wahacze (np. nogi, dźwignia w drezynie)
-    TSubModel *smBrakeMode; // Ra 15-01: nastawa hamulca też
-    TSubModel *smLoadMode; // Ra 15-01: nastawa próżny/ładowny
+    std::array<glm::vec3, 2> bogieRot; // Obroty wozkow w/m korpusu
+    std::array<TSubModel *, 2> smBogie; // Wyszukiwanie max 2 wozkow
+    std::array<TSubModel *, 4> smWahacze; // wahacze (np. nogi, dźwignia w drezynie)
+    TSubModel *smBrakeMode { nullptr }; // Ra 15-01: nastawa hamulca też
+    TSubModel *smLoadMode { nullptr }; // Ra 15-01: nastawa próżny/ładowny
     TSubModel *sm_winter_variant {}; // submodel zimowego wariantu
     TSubModel *sm_spring_variant {}; // submodel wiosennego wariantu
     TSubModel *sm_summer_variant {}; // submodel letniego wariantu
     TSubModel *sm_autumn_variant {}; // submodel jesiennego wariantu
-    double fWahaczeAmp;
+    double fWahaczeAmp { 0 };
     // levers with a slot, turned by a pin on the coupling rod sliding in the slot (e.g. speedometer drive of 401Da)
     struct slottedlever_data {
         TSubModel *submodel { nullptr }; // lever, turned around its local X axis like the wheels
@@ -382,9 +380,9 @@ private:
     // Winger 160204 - pantografy
     double pantspeedfactor;
     // animacje typu przesuw
-    TSubModel *smBuforLewy[2];
-    TSubModel *smBuforPrawy[2];
-    TAnimValveGear *pValveGear;
+    std::array<TSubModel *, 2> smBuforLewy;
+    std::array<TSubModel *, 2> smBuforPrawy;
+    TAnimValveGear *pValveGear { nullptr };
 	glm::dvec3 vFloor; // podłoga dla ładunku
   public:
     TAnim *wipers; // wycieraczki
@@ -392,12 +390,12 @@ private:
 	// (0 parked .. 1 at the far end) and whether it goes back
 	std::vector<double> dWiperPos;
 	std::vector<bool> wiperDirection;
-    double NoVoltTime; // czas od utraty zasilania
+    double NoVoltTime { 0 }; // czas od utraty zasilania
     double dMirrorMoveL{ 0.0 };
     double dMirrorMoveR{ 0.0 };
-    TSubModel *smBrakeSet; // nastawa hamulca (wajcha)
-    TSubModel *smLoadSet; // nastawa ładunku (wajcha)
-    TSubModel *smWiper; // wycieraczka (poniekąd też wajcha)
+    TSubModel *smBrakeSet { nullptr }; // nastawa hamulca (wajcha)
+    TSubModel *smLoadSet { nullptr }; // nastawa ładunku (wajcha)
+    TSubModel *smWiper { nullptr }; // wycieraczka (poniekąd też wajcha)
     // Ra: koneic animacji do ogarnięcia
 
 //private:
@@ -584,7 +582,10 @@ private:
     TButton btCCtrl2;
     TButton btCPass1; // mostki przejsciowe
     TButton btCPass2;
-    char cp1, sp1, cp2, sp2; // ustawienia węży
+    char cp1;
+    char sp1;
+    char cp2;
+    char sp2; // ustawienia węży
 
     TButton m_endsignal12; // sygnalu konca pociagu
     TButton m_endsignal13;
@@ -700,15 +701,15 @@ private:
     bool renderme; // yB - czy renderowac
     float ModCamRot;
     ByEnd<int> iInventory { 0, 0 }; // flagi bitowe posiadanych submodeli (np. świateł)
-	bool btnOn; // ABu: czy byly uzywane buttony, jesli tak, to po renderingu wylacz
+	bool btnOn { false }; // ABu: czy byly uzywane buttony, jesli tak, to po renderingu wylacz
                 // bo ten sam model moze byc jeszcze wykorzystany przez inny obiekt!
 
   public:
-    int iHornWarning; // numer syreny do użycia po otrzymaniu sygnału do jazdy
-    bool bEnabled; // Ra: wyjechał na portal i ma być usunięty
+    int iHornWarning { 1 }; // numer syreny do użycia po otrzymaniu sygnału do jazdy
+    bool bEnabled { true }; // Ra: wyjechał na portal i ma być usunięty
     int contact_breaks{0}; // breaks of the contact of its pantographs by the ice on the wires (physics.weather.pantographs)
   protected:
-    int iNumAxles; // ilość osi
+    int iNumAxles { 0 }; // ilość osi
     std::string asModel;
 
   private:
@@ -776,9 +777,9 @@ private:
 	TDynamicObject * Prev(CouplingSet couplings = CouplingSet::All()) const; // the vehicle coupled with any of the couplings given
 	TDynamicObject * Next(CouplingSet couplings = CouplingSet::All()) const;
     void ResetdMoveLen();
-    double GetdMoveLen();
+    double GetdMoveLen() const;
 
-    int GetPneumatic(bool front, bool red);
+    int GetPneumatic(bool front, bool red) const;
     void SetPneumatic(bool front, bool red);
     std::string asName;
 	const std::string &name() const {
@@ -789,11 +790,6 @@ private:
         return m_variantseed; }
     std::string asBaseDir;
 
-    //    std::ofstream PneuLogFile; //zapis parametrow pneumatycznych
-    // youBy - dym
-    // TSmoke Smog;
-    // float EmR;
-    // vector3 smokeoffset;
 
 	TDynamicObject * ABuScanNearestObject(glm::vec3 pos, TTrack *Track, double ScanDir, double ScanDist,
 	                                                int &CouplNr);
@@ -803,14 +799,14 @@ private:
     // place in vehicle_table::m_items, set by its update for the groups of the physics steps on many threads
     std::uint32_t m_tableindex { 0 };
     // McZapkie-010302
-    TController *Mechanik;
-    TController *ctOwner; // wskażnik na obiekt zarządzający składem
-    bool MechInside;
+    TController *Mechanik { nullptr };
+    TController *ctOwner { nullptr }; // wskażnik na obiekt zarządzający składem
+    bool MechInside { false };
     // McZapkie-270202
     bool Controller;
-    bool bDisplayCab; // czy wyswietlac kabine w train.cpp
-    int iCabs; // maski bitowe modeli kabin
-    TTrack *MyTrack; // McZapkie-030303: tor na ktorym stoi, ABu
+    bool bDisplayCab { false }; // czy wyswietlac kabine w train.cpp
+    int iCabs { 0 }; // maski bitowe modeli kabin
+    TTrack *MyTrack { nullptr }; // McZapkie-030303: tor na ktorym stoi, ABu
     // what Update() reads of every vehicle in every frame, kept here with MyTrack and the drivers: each was alone on a line
     // of the cache between the sounds and the buttons of the model, which nothing else of the frame reads
     TAnim *pants; // indeks obiektu animującego dla pantografu 0
@@ -819,9 +815,9 @@ private:
     exchange_data m_exchange; // state of active load exchange procedure, if any
     std::vector<axle_sounds> m_axlesounds;
   public:
-    int iOverheadMask; // maska przydzielana przez AI pojazdom posiadającym pantograf, aby wymuszały jazdę bezprądową
+    int iOverheadMask { 0 }; // maska przydzielana przez AI pojazdom posiadającym pantograf, aby wymuszały jazdę bezprądową
     TTractionParam tmpTraction;
-    double fAdjustment; // korekcja - docelowo przenieść do TrkFoll.cpp wraz z odległością od poprzedniego
+    double fAdjustment { 0.0 }; // korekcja - docelowo przenieść do TrkFoll.cpp wraz z odległością od poprzedniego
 
 	// the track the vehicle was put on. the load reads the track itself; later only its name is used, as the track may be gone
 	// with its region of the logic (world.regions) and is found again by the name when the region is back
@@ -835,14 +831,14 @@ private:
 	void ReplaceAtpAntennas() { atpPlaced = false; }
     // zwraca długość pojazdu albo 0, jeśli błąd
     double Init(
-        std::string Name, std::string BaseDir, std::string asReplacableSkin, std::string Type_Name,
-        TTrack *Track, double fDist, std::string DriverType, double fVel, std::string TrainName,
-        float Load, std::string LoadType, bool Reversed, std::string);
+        std::string Name, std::string const &BaseDir, std::string asReplacableSkin, std::string const &Type_Name,
+        TTrack *Track, double fDist, std::string DriverType, double fVel, std::string const &TrainName,
+        float Load, std::string const &LoadType, bool Reversed, std::string);
     int init_sections( TModel3d const *Model, std::string const &Nameprefix, bool const Overrideselfillum );
     bool init_destination( TModel3d *Model );
     // pairs the animated door wings with their namesakes in the low poly interior
     void init_interior_doors();
-    void create_controller( std::string const Type, bool const Trainset );
+    void create_controller( std::string const &Type, bool const Trainset );
     void AttachNext(TDynamicObject *Object, int iType = 1);
     bool UpdateForce(double dt);
     // initiates load change by specified amounts, with a platform on specified side
@@ -1120,22 +1116,12 @@ public:
         return vCoulpler[iDirection]; };
     inline glm::dvec3 CouplerPosition( VehicleEnd const End ) const {
         return vCoulpler[ End ]; }
-    inline glm::dvec3 AxlePositionGet() {
+    inline glm::dvec3 AxlePositionGet() const {
         return iAxleFirst ?
             Axle1.pPosition :
             Axle0.pPosition; };
     inline double Roll() {
         return Axle1.GetRoll() + Axle0.GetRoll(); }
-/*
-    // TODO: check if scanning takes into account direction when selecting axle
-    // if it does, replace the version above
-    // if it doesn't, fix it so it does
-    inline glm::dvec3 AxlePositionGet() {
-        return (
-            iDirection ?
-                ( iAxleFirst ? Axle1.pPosition : Axle0.pPosition ) :
-                ( iAxleFirst ? Axle0.pPosition : Axle1.pPosition ) ); }
-*/
     inline glm::dvec3 VectorFront() const {
         return vFront; };
     inline glm::dvec3 VectorUp() const {
@@ -1334,15 +1320,15 @@ public:
     void DestinationSet(std::string const &to, std::string const &numer);
     // blanks electronic destination sign at the end of the service; physical signs stay until changed
     void DestinationClear();
-    material_handle DestinationFind( std::string Destination );
+    material_handle DestinationFind( std::string Destination ) const;
     // the name of a generated destination sign texture: the script, the timetable, the instancing and the parameters
     std::string destination_request( std::string const &Script, std::string const &Instancing, std::string const &Parameters ) const;
     // the script sign of the vehicle the game can run: the Lua one, else the WebAssembly one; nullptr for none
     script_screens::screen_config const *script_destination( script_language &Language ) const;
     // makes the destination sign a script screen, when the vehicle has one the game can run. returns true when it did
-    bool destination_set_script( std::string const &Numer );
+    bool destination_set_script( std::string_view Numer );
     // draws a texture named make:<script>.lua?<parameters> (or .wasm) once with its script; nullptr for other textures
-    std::shared_ptr<script_screen> draw_script_texture( std::string const &Name, material_handle Material );
+    std::shared_ptr<script_screen> draw_script_texture( std::string const &Name, material_handle Material ) const;
     void OverheadTrack(float o);
     glm::dvec3 get_future_movement() const;
     // the vehicle drawn Movement metres from where it was drawn in the frame before (physics.fixedstep, simulation/renderposes.h): the
@@ -1400,7 +1386,7 @@ public:
     shake_state shake_between( double const Fraction ) const;
     std::pair<double, double> shake_angles( shake_state const &State ) const;
 
-	glm::dvec3 modelShake;
+	glm::dvec3 modelShake { 0, 0, 0 };
 };
 
 

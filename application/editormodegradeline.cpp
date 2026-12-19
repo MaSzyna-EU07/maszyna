@@ -86,7 +86,9 @@ void editor_mode::grade_lines_load()
 		for (auto const &text : scene::Layers.marked(layer, kGradeLineMark))
 		{
 			std::istringstream line{text};
-			std::string keyword, name, hand;
+			std::string keyword;
+			std::string name;
+			std::string hand;
 			int number{0};
 			line >> keyword >> name >> number;
 			if (keyword == "gradeline" && false == line.fail())
@@ -134,7 +136,7 @@ bool editor_mode::on_route_grade_line(TTrack const &Track)
 	auto const found{lines.find(grade_line_key(Track))};
 	if (found == lines.end() || found->second < 0)
 		return false;
-	return std::any_of(m_profile.route.spans.begin(), m_profile.route.spans.end(), [&](auto const &Span) {
+	return std::ranges::any_of(m_profile.route.spans, [&](auto const &Span) {
 		auto const own{lines.find(grade_line_key(*Span.track))};
 		return own != lines.end() && own->second == found->second;
 	});
@@ -194,7 +196,7 @@ std::size_t editor_mode::grade_line_follow(std::vector<editor_track::route_sampl
 {
 	double constexpr kFollow{0.0}; // m
 	double constexpr kLeave{50.0}; // m
-	auto &state{m_profile};
+	auto const &state{m_profile};
 	auto const after{state.samples};
 	if (false == state.whole_grade_line || Before.size() < 2 || after.size() < 2)
 		return 0;
@@ -336,8 +338,7 @@ void editor_mode::grade_line_take_off(bool const Off)
 		auto const found{lines.find(grade_line_key(*span.track))};
 		if (found == lines.end())
 			continue;
-		auto &line{found->second};
-		if (Off && line >= 0)
+		if (auto &line{found->second}; Off && line >= 0)
 		{
 			line = nmt_state::grade_line_off_number - line;
 			m_nmt_state.grade_lines_hand.erase(found->first);
@@ -375,7 +376,7 @@ int editor_mode::route_grade_line()
 
 std::vector<TTrack *> editor_mode::grade_line_run(TTrack &Track, bool const Alone)
 {
-	std::vector<TTrack *> run{&Track};
+	std::vector run{&Track};
 	if (Alone || Track.eType != tt_Normal)
 		return run;
 	std::unordered_set<TTrack const *> seen{&Track};
@@ -606,7 +607,8 @@ void editor_mode::grade_lines_committed(std::vector<TTrack *> const &Tracks)
 				hand.insert(key);
 			state.grade_line_keys.try_emplace(track, key);
 			track = nullptr;
-			any = changed = true;
+			changed = true;
+			any = changed;
 		}
 		if (false == any)
 			break;
@@ -626,8 +628,7 @@ void editor_mode::grade_line_renamed(TTrack const &Track, std::string const &Old
 	auto &state{m_nmt_state};
 	auto const from{grade_line_key(Old, Track)};
 	auto const to{grade_line_key(Track)};
-	auto const found{state.grade_lines.find(from)};
-	if (found != state.grade_lines.end() && false == state.grade_lines.contains(to))
+	if (auto const found{state.grade_lines.find(from)}; found != state.grade_lines.end() && false == state.grade_lines.contains(to))
 	{
 		auto const line{found->second};
 		auto const byhand{state.grade_lines_hand.contains(from)};
@@ -663,8 +664,7 @@ std::vector<TTrack const *> const &editor_mode::grade_line_members(int const Num
 // click does with it
 void editor_mode::draw_grade_line_pick()
 {
-	auto const &state{m_profile};
-	if (false == state.open || false == state.picking || state.route.spans.empty())
+	if (auto const &state{m_profile}; false == state.open || false == state.picking || state.route.spans.empty())
 		return;
 	screen_projection const projection;
 	auto *drawlist{ImGui::GetBackgroundDrawList(ImGui::GetMainViewport())};
@@ -698,7 +698,8 @@ void editor_mode::render_profile_grade_line()
 	auto &state{m_profile};
 	grade_lines_load();
 	auto const &lines{m_nmt_state.grade_lines};
-	std::size_t shared{0}, off{0};
+	std::size_t shared{0};
+	std::size_t off{0};
 	for (auto const &span : state.route.spans)
 		if (auto const found{lines.find(grade_line_key(*span.track))}; found != lines.end())
 		{
