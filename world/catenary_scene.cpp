@@ -586,7 +586,8 @@ struct rail_search {
     double rail { 0.0 };
     bool found { false };
     void consider( double const *Point ) {
-        auto const dx { Point[ 0 ] - position.x }, dz { Point[ 2 ] - position.z };
+        auto const dx { Point[ 0 ] - position.x };
+        auto const dz { Point[ 2 ] - position.z };
         auto const distance { dx * dx + dz * dz };
         if( distance < best ) { best = distance; rail = Point[ 1 ]; found = true; }
     }
@@ -4464,7 +4465,9 @@ chain_neighbour_point( scene_chain const &Chain, std::size_t const Point, int co
     for( auto point { static_cast<long>( Point ) + Step }; point >= 0 && point < static_cast<long>( chain_points( Chain ) ); point += Step ) {
         std::array<double, 3> w;
         std::array<double, 3> r;
-        bool anchored, knownwire, knownrope;
+        bool anchored;
+        bool knownwire;
+        bool knownrope;
         if( false == raw_point( Chain, static_cast<std::size_t>( point ), w.data(), r.data(), anchored, knownwire, knownrope ) ) { return false; }
         if( ForWire ? false == knownwire : false == knownrope ) { continue; }
         Found = ForWire ? glm::dvec3 { w[ 0 ], w[ 1 ], w[ 2 ] } : glm::dvec3 { r[ 0 ], r[ 1 ], r[ 2 ] };
@@ -4476,7 +4479,8 @@ chain_neighbour_point( scene_chain const &Chain, std::size_t const Point, int co
 // punkt na prostej między sąsiadami punktu Point, w miejscu Near (rzut w planie); bez jednego z sąsiadów - bez zmiany
 bool
 chain_point_between( scene_chain const &Chain, std::size_t const Point, bool const ForWire, glm::dvec3 const &Near, double *Target ) {
-    glm::dvec3 a, b;
+    glm::dvec3 a;
+    glm::dvec3 b;
     if( false == chain_neighbour_point( Chain, Point, -1, ForWire, a ) || false == chain_neighbour_point( Chain, Point, 1, ForWire, b ) ) { return false; }
     auto const along { glm::dvec2 { b.x - a.x, b.z - a.z } };
     auto const t { std::clamp( glm::dot( glm::dvec2 { Near.x - a.x, Near.z - a.z }, along ) / std::max( glm::dot( along, along ), 1e-9 ), 0.0, 1.0 ) };
@@ -7474,9 +7478,10 @@ earthing_graph_overlaps( std::string const &File, std::unordered_map<std::string
 // słupy Previous i Standing połączone w grafie w obie strony, raz
 void
 earthing_graph_link( std::map<std::size_t, std::vector<std::size_t>> &Graph, std::size_t const Previous, std::size_t const Standing ) {
-    auto &a { Graph[ Previous ] }, &b { Graph[ Standing ] };
-    if( std::find( a.begin(), a.end(), Standing ) == a.end() ) { a.push_back( Standing ); }
-    if( std::find( b.begin(), b.end(), Previous ) == b.end() ) { b.push_back( Previous ); }
+    auto &a { Graph[ Previous ] };
+    auto &b { Graph[ Standing ] };
+    if( std::ranges::find( a, Standing ) == a.end() ) { a.push_back( Standing ); }
+    if( std::ranges::find( b, Previous ) == b.end() ) { b.push_back( Previous ); }
 }
 
 // słupy kolejnych podwieszeń łańcucha połączone w grafie; podwieszenie bez słupa przerywa ciąg
@@ -10749,7 +10754,8 @@ insulator_mark_on_wire( scene_chain const &Chain, catenary::chain::section_insul
     std::array<double, 3> wireb;
     std::array<double, 3> ropea;
     std::array<double, 3> ropeb;
-    bool anchoreda, anchoredb;
+    bool anchoreda;
+    bool anchoredb;
     section_layout layout;
     if( false == ( chain_point( Chain, Mark.span, wirea.data(), ropea.data(), anchoreda ) && chain_point( Chain, Mark.span + 1, wireb.data(), ropeb.data(), anchoredb )
                 && section_layout_of( Chain, Mark.span, Insulator, wirea.data(), wireb.data(), layout ) ) ) { return false; }
@@ -11415,12 +11421,11 @@ catenary_chain_of( std::size_t const Suspension, std::size_t &Position ) {
 // łańcuch, który ma przęsło, i numer przęsła w nim; Chains.size() jako łańcuch, gdy żaden go nie ma
 std::pair<std::size_t, std::size_t>
 chain_holding_span( TTraction const *Span ) {
-    std::size_t otherchain { Chains.size() }, otherspan { 0 };
-    for( std::size_t c = 0; c < Chains.size() && otherchain == Chains.size(); ++c ) {
-        auto const found { std::find( Chains[ c ].spans.begin(), Chains[ c ].spans.end(), Span ) };
-        if( found != Chains[ c ].spans.end() ) { otherchain = c; otherspan = static_cast<std::size_t>( found - Chains[ c ].spans.begin() ); }
+    for( std::size_t c = 0; c < Chains.size(); ++c ) {
+        auto const found { std::ranges::find( Chains[ c ].spans, Span ) };
+        if( found != Chains[ c ].spans.end() ) { return { c, static_cast<std::size_t>( found - Chains[ c ].spans.begin() ) }; }
     }
-    return { otherchain, otherspan };
+    return { Chains.size(), 0 };
 }
 
 // słupy części wspólnej każdego z zachodzeń: od początku pierwszego wspólnego przęsła do końca ostatniego; krzyżowe - wewnętrzne
@@ -11428,7 +11433,8 @@ template <typename Member_>
 void
 overlap_posts( std::vector<catenary_overlap> &Result, Member_ const &Member ) {
     for( auto &overlap : Result ) {
-        auto const first { overlap.spans.front() }, last { overlap.spans.back() };
+        auto const first { overlap.spans.front() };
+        auto const last { overlap.spans.back() };
         overlap.outer[ 0 ] = Member( first );
         overlap.outer[ 1 ] = Member( last + 1 );
         for( auto point { first + 1 }; point <= last; ++point ) {
@@ -11453,10 +11459,9 @@ catenary_chain_overlaps( std::size_t const Index ) {
         if( own == nullptr ) { continue; }
         auto const *other { overlap_span( own->pPoint1, own->pPoint2, Index ) };
         if( other == nullptr ) { continue; }
-        auto const place { chain_holding_span( other ) };
-        auto const otherchain { place.first }, otherspan { place.second };
+        auto const [ otherchain, otherspan ] { chain_holding_span( other ) };
         if( otherchain == Chains.size() ) { continue; }
-        auto entry { std::ranges::find_if( result, [ & ]( catenary_overlap const &O ) { return O.other == otherchain; } ) };
+        auto entry { std::ranges::find( result, otherchain, &catenary_overlap::other ) };
         if( entry == result.end() ) {
             result.emplace_back();
             entry = std::prev( result.end() );
