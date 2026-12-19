@@ -126,6 +126,8 @@ editor_mode::selftest_result editor_mode::selftest_dispatch(std::string const &c
 //   terrainprobe <x> <z>                 logs the height of the heightmap terrain and the materials of the chunk
 //   terrainconvert                       converts every material of the terrain files of the scenery
 //   terrainmodifier <name> <x0> <z0> <x1> <z1> <formation> <half width>   a straight modifier, as the vertical profile makes them
+//   trackbedcut                          the track bed cut along the modifiers near the camera, as the button of the modifiers panel
+//                                        does it; logs the extent of each piece
 //   terraintouchup <0|1>                 the brushes touch up over the modifiers, or shape the ground under them
 //   terrainrestore <x> <z> <radius>      a stroke of the restore brush
 //   terrainbake <name>                   the modifier baked into the ground

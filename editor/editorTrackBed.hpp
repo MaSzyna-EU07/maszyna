@@ -36,14 +36,15 @@ struct AxisPoint
 	double halfWidth{0.0};
 };
 
-// the axis of a modifier every few metres: the points, the formation, the half width, the stations and the normals to the left
+// the axis of a modifier every few metres: the points, the formation, the half width, the stations and the normals to the right
+// (x to the west, z to the north: (-dz, dx) of the direction is its right)
 struct Axis
 {
 	std::vector<glm::dvec2> points;
 	std::vector<double> formation;
 	std::vector<double> halfWidth;
 	std::vector<double> station; // m along the modifier from its first point
-	std::vector<glm::dvec2> left;
+	std::vector<glm::dvec2> right;
 	// the km of the line at the k-th point, NaN where it has no kilometrage there; none for a modifier along no line with one.
 	// asked only at the ends of the pieces, as it looks along the whole line
 	std::function<double(std::size_t)> km;
@@ -51,7 +52,7 @@ struct Axis
 	std::string label;
 
 	std::size_t Size() const { return points.size(); }
-	// the point offset metres to the side (0 left, 1 right) of the k-th point
+	// the point offset metres to the side (0 right, 1 left, looking the way the modifier was drawn) of the k-th point
 	glm::dvec2 Aside(std::size_t k, int side, double offset) const;
 };
 
