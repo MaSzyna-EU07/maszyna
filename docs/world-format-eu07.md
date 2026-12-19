@@ -990,9 +990,15 @@ The points to settle, each a proposal with its check:
   `--build-caches <scenario>`, with the files the load reads as the dependencies of the rule (the converter of `.e3d` prints them on
   its output for ninja's `deps`). The converter exe is swapped by hand there, and after a swap every output is to be built again,
   as ninja doesn't see the change; for the caches that is the same, for the packages, which don't depend on the exe, it isn't.
-- **(g) The migration.** Proposed: a command (`eu07 --migrate <scenario>`) writes the package of a scenario from its files, loads the
-  scenario from the package with the files moved away, and compares the physics logs; a run over all scenarios of pctga lists the
-  ones that don't match. The files are removed from the SVN only after that, by the user.
+- **(g) The migration.** `tools/testgame/Convert-WorldSources.ps1` (with step 2 of the plan) migrates the scenarios of a game folder
+  made by `New-TestGame.ps1` from the data, one at a time: `--build-caches` writes the packages of its maps into the scenery folder
+  of the test game, never into the data, and the gate loads the scenario in `--test` mode from its files and from its packages and
+  wants every package read and the physics logs the same, byte for byte. `summary.txt` lists each scenario as converted or failed
+  with the reason. A package is named by the first file of its map, so two scenarios which include the same map with other
+  directives (other parameters, other files around it) need two packages of one name, and the later one writes over the earlier;
+  the summary lists those scenarios as written over. Until step 3 the scenario files stay text beside the packages, and until step 5
+  the editor edits the text, so a migrated scenery can't be edited yet. The files are removed from the SVN only after that, by the
+  user.
 
 The plan, one PR each, in this order. The terrain layers (T1–T5, section 8) are a track of their own.
 
