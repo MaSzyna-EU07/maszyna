@@ -265,6 +265,38 @@ TEST_CASE("br285: traction interlocks") {
 		test::HoldSpeed(run.driven, 0.0, 10.0);
 		CHECK(run.force() == doctest::Approx(300.09).epsilon(0.01));
 	}
+	SUBCASE("the spring brake applied over 5 km/h brakes by itself") {
+		// A (S1 9-4, 9-6): driven with the spring brake applied over 5 km/h the locomotive brakes by itself
+		rolling run;
+		run.loco->SpringBrakeActivate(true);
+		test::HoldSpeed(run.driven, 0.0, 10.0);
+		REQUIRE(run.loco->brakes.spring.isActive);
+		CHECK(run.loco->brakes.emergencyValve.flow == 0.0);
+		test::HoldSpeed(run.driven, 4.5, 2.0);
+		CHECK(run.loco->brakes.emergencyValve.flow == 0.0);
+		CHECK(run.loco->brakePipe.Pressure() > 4.95);
+		test::HoldSpeed(run.driven, 5.5, 0.5);
+		CHECK(run.loco->brakes.emergencyValve.flow > 0.0);
+		test::HoldSpeed(run.driven, 5.5, 5.0);
+		MESSAGE(std::format("spring brake at 5.5 km/h: the pipe at {:.2f} bar after 5 s", run.loco->brakePipe.Pressure()));
+		CHECK(run.loco->brakePipe.Pressure() < 2.5);
+		// with the springs let go it brakes no more by itself
+		run.loco->SpringBrakeActivate(false);
+		test::HoldSpeed(run.driven, 5.5, 10.0);
+		CHECK_FALSE(run.loco->brakes.spring.isActive);
+		CHECK(run.loco->brakes.emergencyValve.flow == 0.0);
+	}
+	SUBCASE("the spring brake applied over 5 km/h: a file without the key doesn't brake by itself") {
+		test::scratch_folder const folder{"br285_spring_emergency"};
+		auto const file{br285_changed(folder, {{" SpringBrakeDriveEmergencyVel=5", ""}})};
+		rolling run{file};
+		run.loco->SpringBrakeActivate(true);
+		test::HoldSpeed(run.driven, 0.0, 10.0);
+		REQUIRE(run.loco->brakes.spring.isActive);
+		test::HoldSpeed(run.driven, 10.0, 2.0);
+		CHECK(run.loco->brakes.emergencyValve.flow == 0.0);
+		CHECK(run.loco->brakePipe.Pressure() > 4.95);
+	}
 	SUBCASE("without the keys of the interlocks only the vehicle's own ones hold") {
 		test::scratch_folder const folder{"br285_interlocks"};
 		auto const file{br285_changed(folder, {{" MainReservoirOff=6.0 MainReservoirOn=7.5 BrakedTractionSpeed=3", ""}})};

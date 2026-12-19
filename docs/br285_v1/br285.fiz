@@ -58,7 +58,8 @@ BuffCoupl. CType=Screw kB=10900 DmaxB=0.105 FmaxB=1000 kC=10000 DmaxC=0.06 FmaxC
 // with the time its handle is held (LocalBrakeTraxx), Z: all of it in 5 s (LocalBrakeTraxxRate, the share in a
 // second); the master controller is the integrated one of the TRAXX, here the universal controller of UCList: with
 // its 6 positions. the rows are those of the handle: running, the two of holding, full service, emergency
-Cntrl. BrakeSystem=Pneumatic BrakeOpModes=PN BCPN=4 BrakeDelays=GPR BrakeHandle=MHZ_6P LocBrakeHandle=FD1 LocalBrake=PneumaticBrake LocalBrakeTraxx=Yes LocalBrakeTraxxRate=0.20 ASB=Automatic MCPN=6 SCPN=1 AutoRelay=No IniCDelay=0.0 SCDelay=0.1 EIMCtrlType=3 DirChangeMaxPos=3 HAO=No HMO=No HGDP1=0.0 HGDP2=1 ConverterStart=Automatic FuelStart=Automatic OilStart=Automatic WaterStart=Automatic CompressorStart=Automatic
+// A (S1 9-4, 9-6): driven over 5 km/h with the spring brake applied the locomotive brakes by itself
+Cntrl. BrakeSystem=Pneumatic BrakeOpModes=PN BCPN=4 BrakeDelays=GPR BrakeHandle=MHZ_6P LocBrakeHandle=FD1 LocalBrake=PneumaticBrake LocalBrakeTraxx=Yes LocalBrakeTraxxRate=0.20 ASB=Automatic MCPN=6 SCPN=1 AutoRelay=No IniCDelay=0.0 SCDelay=0.1 EIMCtrlType=3 DirChangeMaxPos=3 HAO=No HMO=No HGDP1=0.0 HGDP2=1 ConverterStart=Automatic FuelStart=Automatic OilStart=Automatic WaterStart=Automatic CompressorStart=Automatic SpringBrakeDriveEmergencyVel=5
 -1 0.50 -1 20 Pneumatic
  0 0.50 -1 2 Pneumatic
  1 0.50 -1 2 Pneumatic
