@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 #include <ranges>
 
 namespace powerline
@@ -161,6 +162,53 @@ double EquivalentTopForce(std::span<Pull const> Pulls, double const ForceHeight)
 		momentZ += pull.towardZ * pull.tension * pull.height;
 	}
 	return std::hypot(momentX, momentZ) / ForceHeight;
+}
+
+std::vector<WireState> WireStates(Conductor const &Wire, double const Temperature)
+{
+	// C, the temperature the normal ice is taken at
+	double constexpr iced{-5.0};
+	std::vector<WireState> states;
+	states.emplace_back(Temperature, 1.0);
+	if (Wire.referenceLoad > 1.0)
+		states.emplace_back(iced, Wire.referenceLoad);
+	return states;
+}
+
+std::optional<double> ClearanceIn(Conductor const &Wire, double const Ruling, WireState const &State, double const Length, double const Rise, double const FromGround, double const ToGround)
+{
+	auto const stress{StressAt(Wire, Ruling, State.temperature, State.load)};
+	return LeastClearance(Length, Rise, CatenaryParameter(Wire, stress, State.load), FromGround, ToGround);
+}
+
+double GreatestTension(Conductor const &Wire, double const Ruling, double const Temperature)
+{
+	double tension{0.0};
+	for (auto const &state : WireStates(Wire, Temperature))
+		tension = std::max(tension, TensionOf(Wire, StressAt(Wire, Ruling, state.temperature, state.load)));
+	return tension;
+}
+
+std::optional<Bending> BendingOf(std::span<Pull const> Pulls, PoleStrength const &Strength, double const Yaw)
+{
+	if (Strength.height <= 0.0 || Strength.along <= 0.0 || Strength.across <= 0.0)
+		return std::nullopt;
+	double sumX{0.0};
+	double sumZ{0.0};
+	for (auto const &pull : Pulls)
+	{
+		sumX += pull.towardX * (pull.tension * pull.height / Strength.height);
+		sumZ += pull.towardZ * (pull.tension * pull.height / Strength.height);
+	}
+	if (Strength.round)
+		return Bending{std::sqrt(sumX * sumX + sumZ * sumZ), Strength.along};
+	// the axes of the pole turned by its yaw round +y: x along the line, z across it
+	auto const yaw{Yaw * std::numbers::pi / 180.0};
+	auto const along{std::abs(sumX * std::cos(yaw) - sumZ * std::sin(yaw))};
+	auto const across{std::abs(sumX * std::sin(yaw) + sumZ * std::cos(yaw))};
+	if (along / Strength.along >= across / Strength.across)
+		return Bending{along, Strength.along};
+	return Bending{across, Strength.across};
 }
 
 SpunPole const *PickSpun(Catalog const &Catalogue, double const Length, double const Force)
