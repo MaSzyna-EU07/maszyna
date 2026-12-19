@@ -4,12 +4,14 @@
 #include <array>
 #include <cstddef>
 #include <cmath>
+#include <format>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
 #include "doctest.h"
+#include "consist.h"
 #include "dieselelectric.h"
 #include "drive.h"
 #include "logcapture.h"
@@ -121,6 +123,116 @@ void hold_speed(vehicle &Loco, double const Speed, double const Seconds, double 
 // the copy
 std::string br285_changed(test::scratch_folder const &Folder, std::vector<std::pair<std::string, std::string>> const &Changes) {
 	return test::FizChanged(Folder, br285_fiz, "br285.fiz", Changes);
+}
+
+// the running resistance the maker drew the charts of the tractive effort with, identified from them: of the locomotive
+// [kN], with the speed in km/h, and of each tonne of the wagons [kN/t]
+constexpr double locoResistance{3.668564};
+constexpr double locoResistanceSquare{3.842153e-4};
+constexpr double wagonResistance{0.02454118};
+constexpr double wagonResistanceSquare{2.452361e-6};
+// the wagons' as the keys of a file have it: for each kN of the weight [N], and that for each (km/h)^2
+constexpr double wagonRa{wagonResistance * 1000.0 / 9.81};
+constexpr double wagonRb{wagonResistanceSquare * 1000.0 / 9.81};
+
+// a wagon of the mass [kg] with the running resistance of the charts, the air in it; Turning, the share of its mass
+// that the wheelsets are worth as they turn
+definition chart_wagon(double const Mass, double const Turning) {
+	return definition::load("wagon")
+	    .set("Param", "M", Mass)
+	    .set("Param", "Mred", Mass * Turning)
+	    .set("Wheels", "AIM", 400.0)
+	    .set("Dimensions", "Cx", 0)
+	    .set("Dimensions", "Ra", wagonRa)
+	    .set("Dimensions", "Rb", wagonRb);
+}
+
+// the BR 285 with wagons of the charts' resistance behind it, Tonnes of them in wagons of 80 t at most
+void make_train(test::consist &Train, double const Tonnes, double const Turning) {
+	Train.add(definition::source(br285_fiz), 1);
+	auto const wagons{static_cast<int>(std::ceil(Tonnes / 80.0))};
+	for (int i = 0; i < wagons; ++i) {
+		// the brake pipe of each held full, as that of a train long since charged
+		Train.add(chart_wagon(1000.0 * Tonnes / wagons, Turning)).hold_brake_pipe(5.0);
+	}
+}
+
+// the train started, its brakes off, forward; the main reservoir of the locomotive held full, so the compressor stays out
+void make_train_ready(test::consist &Train, test::driven const &Driven, test::track const &Track) {
+	Train[0].hold_main_reservoir(10.0);
+	REQUIRE(test::start_up(Driven, test::heldTrack));
+	test::release_brakes(Driven.cab);
+	for (int i = 0; i < 3 && Driven.controlling.DirActive <= 0; ++i) {
+		Driven.controlling.DirectionForward();
+	}
+	// held where it stands while the brakes of the wagons come off
+	for (int second = 0; second < 60; ++second) {
+		for (std::size_t i = 0; i < Train.size(); ++i) {
+			Train[i]->SetSpeedForTest(0.0);
+		}
+		test::drive(Driven, Track, 1.0);
+	}
+	for (std::size_t i = 0; i < Train.size(); ++i) {
+		INFO("vehicle ", i);
+		REQUIRE(Train[i]->brakes.cylinderPressure < 0.05);
+	}
+}
+
+// the speed of the train as a whole [km/h]: that of its momentum, which the forces between its vehicles don't change
+double train_speed(test::consist &Train) {
+	auto momentum{0.0};
+	auto mass{0.0};
+	for (std::size_t i = 0; i < Train.size(); ++i) {
+		momentum += Train[i]->TotalMass() * Train[i]->V();
+		mass += Train[i]->TotalMass();
+	}
+	return 3.6 * momentum / mass;
+}
+
+// how the train gathers speed when let go at the speed [km/h per s]: held at it for 25 s first, as on a roller rig, so
+// that the engine and the force have settled, then running by itself for 10 s
+double gathering_at(test::consist &Train, test::driven const &Driven, test::track const &Track, double const Speed) {
+	for (int step = 0; step < 2500; ++step) {
+		if (step % 100 == 0 && Driven.cab.SecuritySystem.is_blinking()) {
+			Driven.cab.SecuritySystemReset();
+		}
+		for (std::size_t i = 0; i < Train.size(); ++i) {
+			Train[i]->SetSpeedForTest(Speed);
+		}
+		Driven.run(test::heldStep, Track);
+	}
+	auto const before{train_speed(Train)};
+	test::drive(Driven, Track, 10.0);
+	return (train_speed(Train) - before) / 10.0;
+}
+
+// the speed the train keeps with the controller at full effort on the track [km/h]: looked for from 50 and 120 km/h by
+// where it neither gathers nor loses speed (the secant of the last two speeds tried), then seen: the train let go at
+// that speed for two minutes. Drift, how much the speed has changed in the second of them [km/h]
+struct balanced {
+	double speed;
+	double drift;
+};
+balanced balancing_speed(test::consist &Train, test::driven const &Driven, test::track const &Track) {
+	auto before{50.0};
+	auto speed{120.0};
+	auto gatheringBefore{gathering_at(Train, Driven, Track, before)};
+	auto gathering{gathering_at(Train, Driven, Track, speed)};
+	REQUIRE(gatheringBefore > 0.0);
+	REQUIRE(gathering < 0.0);
+	// until let go it changes its speed by less than 0.001 km/h in 10 s
+	for (int i = 0; i < 8 && std::abs(gathering) > 1.0e-4; ++i) {
+		auto const next{std::clamp(speed - gathering * (speed - before) / (gathering - gatheringBefore), 20.0, 140.0)};
+		before = speed;
+		gatheringBefore = gathering;
+		speed = next;
+		gathering = gathering_at(Train, Driven, Track, speed);
+	}
+	test::drive(Driven, Track, 50.0);
+	auto const middle{train_speed(Train)};
+	test::drive(Driven, Track, 60.0);
+	auto const last{train_speed(Train)};
+	return {last, last - middle};
 }
 
 } // namespace
@@ -511,5 +623,161 @@ TEST_CASE("br285: the circuit refuses an incomplete definition") {
 		CHECK(greatestForce == 0.0);
 		CHECK(circuit.Current() == 0.0);
 		CHECK(circuit.MotorMoment(0) == 0.0);
+	}
+}
+
+TEST_CASE("br285: the running resistance is the one of the file, for the locomotive and for wagons") {
+	// the locomotive: 3.669 kN + 3.842e-4 kN per (km/h)^2, whatever the code has for its bearings and its driven axles
+	vehicle loco{definition::source(br285_fiz), 0.0, "br285", 1};
+	for (auto const speed : {5.0, 50.0, 100.0, 140.0, -100.0}) {
+		loco->SetSpeedForTest(speed);
+		loco.begin_step();
+		INFO(speed, " km/h: ", loco->FrictionForce() / 1000.0, " kN");
+		CHECK(loco->FrictionForce() / 1000.0 == doctest::Approx(locoResistance + locoResistanceSquare * speed * speed).epsilon(0.0005));
+	}
+	// standing, the 0.5 N/kN more of every vehicle
+	loco->SetSpeedForTest(0.0);
+	loco.begin_step();
+	CHECK(loco->FrictionForce() / 1000.0 == doctest::Approx(locoResistance + 0.0005 * 82.0 * 9.81).epsilon(0.0005));
+
+	// a wagon of 80 t by the tonne, the masses turning with its wheels not counted as weight
+	vehicle wagon{chart_wagon(80000.0, 0.04)};
+	REQUIRE(wagon->TotalMass() == doctest::Approx(83200.0));
+	for (auto const speed : {5.0, 60.0, 120.0}) {
+		wagon->SetSpeedForTest(speed);
+		wagon.begin_step();
+		CHECK(wagon->FrictionForce() / 1000.0 == doctest::Approx(80.0 * (wagonResistance + wagonResistanceSquare * speed * speed)).epsilon(0.0005));
+	}
+	// in a curve of 300 m the 500 Tw / R of every vehicle on top [N/kN]
+	wagon->SetSpeedForTest(60.0);
+	test::track curve;
+	curve.radius = 300.0;
+	wagon.step(curve);
+	wagon->SetSpeedForTest(60.0);
+	wagon.begin_step();
+	CHECK(wagon->FrictionForce() / 1000.0 ==
+	      doctest::Approx(80.0 * (wagonResistance + wagonResistanceSquare * 3600.0) + 80.0 * 9.81 * 500.0 * 1.435 / 300.0 / 1000.0).epsilon(0.0005));
+}
+
+TEST_CASE("br285: without the keys of the running resistance a vehicle has the one it had, and each key changes its own part") {
+	// the test wagon: 42.2 t on roller bearings, no driven axle, Cx 0.15 on 2.88 m x 4.7 m; the masses turning as the
+	// code makes them up from the wheels, counted in its weight
+	constexpr double speed{90.0 / 3.6};
+	auto const force{[](definition const &Definition) {
+		vehicle wagon{Definition};
+		wagon->SetSpeedForTest(90.0);
+		wagon.begin_step();
+		return std::pair{wagon->FrictionForce(), wagon->TotalMass()};
+	}};
+	auto const [plain, mass]{force(definition::load("wagon"))};
+	auto const weight{mass * 9.81};
+	auto const drag{0.15 * 2.88 * 4.7 * speed * speed};
+	auto const turning{mass - 42200.0};
+	REQUIRE(turning > 1000.0);
+	CHECK(plain == doctest::Approx(weight * 2.0 / 1000.0 + weight * 0.015 / 10000.0 * speed * speed + drag).epsilon(1e-12));
+	// Ra alone: the constant part, by the weight without the masses turning
+	auto const [constant, sameMass]{force(definition::load("wagon").set("Dimensions", "Ra", 3.0))};
+	CHECK(sameMass == mass);
+	CHECK(constant == doctest::Approx(42200.0 * 9.81 * 3.0 / 1000.0 + weight * 0.015 / 10000.0 * speed * speed + drag).epsilon(1e-12));
+	// Rb alone: the part with the square of the speed, per (km/h)^2 in the file; the drag of the air stays
+	auto const [square, mass3]{force(definition::load("wagon").set("Dimensions", "Rb", 2.0e-4))};
+	CHECK(square == doctest::Approx(weight * 2.0 / 1000.0 + 42200.0 * 9.81 * 2.0e-4 * 8100.0 / 1000.0 + drag).epsilon(1e-12));
+	// 0 is a value: no rolling resistance at all, only the air
+	auto const [none, mass4]{force(definition::load("wagon").set("Dimensions", "Ra", 0).set("Dimensions", "Rb", 0))};
+	CHECK(none == doctest::Approx(drag).epsilon(1e-12));
+	// a value under 0 is told in the log and left out
+	test::log_capture const log;
+	auto const [refused, mass5]{force(definition::load("wagon").set("Dimensions", "Ra", -1.5).set("Dimensions", "Rb", -0.5))};
+	CHECK(refused == plain);
+	CHECK(test::Logged(log, "Ra=-1.5 ignored"));
+	CHECK(test::Logged(log, "Rb=-0.5 ignored"));
+}
+
+TEST_CASE("br285: balancing speeds") {
+	// the maker's charts of the tractive effort (ANDI-2011): where the curve of the resistance of a train of the mass
+	// on the gradient crosses the tractive effort [km/h]; Formula, where the identified envelope and resistances
+	// cross. the wagons here have the resistance of the charts and no masses turning: the game counts those as weight on
+	// a gradient, and the speed a train keeps doesn't depend on them
+	struct chart {
+		double tonnes;
+		double gradient; // [per mille], uphill
+		double speed;
+		double formula;
+	};
+	constexpr std::array<chart, 7> charts{{
+	    {1000.0, 0.0, 113.5, 113.53},
+	    {1000.0, 2.5, 92.9, 92.85},
+	    {1000.0, 7.5, 62.0, 61.96},
+	    {2000.0, 0.0, 82.6, 82.69},
+	    {2000.0, 2.5, 59.9, 59.89},
+	    {3000.0, 0.0, 66.1, 66.15},
+	    {4000.0, 0.0, 55.3, 55.29},
+	}};
+	air_temperature const air{20.f};
+	for (auto const &each : charts) {
+		test::consist train;
+		make_train(train, each.tonnes, 0.0);
+		auto const driven{test::driving(train)};
+		// a track going up has its gradient under 0
+		test::track const track{0.15, -each.gradient / 1000.0};
+		make_train_ready(train, driven, track);
+		full_effort(driven);
+		auto const found{balancing_speed(train, driven, track)};
+		MESSAGE(std::format("{:.0f} t on {:.1f} per mille: {:.2f} km/h (chart {:.1f}, formula {:.2f}), {:+.4f} km/h in the last minute, {:.2f} kN at the rims",
+		                    each.tonnes, each.gradient, found.speed, each.speed, each.formula, found.drift, driven.controlling.Ft() / 1000.0));
+		CAPTURE(each.tonnes);
+		CAPTURE(each.gradient);
+		CHECK(found.speed == doctest::Approx(each.speed).epsilon(0.02));
+		CHECK(std::abs(found.drift) < 0.02);
+	}
+}
+
+TEST_CASE("br285: start of 1000 t") {
+	// the reference model: 1000 t of wagons with 4 % of masses turning on a level track, the engine idling for 30 s,
+	// then the controller to full effort; from that moment 58 / 115 / 217 / 437 s to 40 / 60 / 80 / 100 km/h on a dry
+	// rail with sand, 56.9 / 113.6 / 215.3 / 435.6 s with nothing held back by the adhesion.
+	// the adhesion is taken out here: the dry rail, the sand and the control of the slip come with the step of the
+	// adhesion, which then starts this train on the rail
+	struct mark {
+		double speed; // [km/h]
+		double time; // [s]
+		double unlimited; // [s], the reference model without a limit of the adhesion
+	};
+	constexpr std::array<mark, 4> marks{{{40.0, 58.0, 56.9}, {60.0, 115.0, 113.6}, {80.0, 217.0, 215.3}, {100.0, 437.0, 435.55}}};
+	air_temperature const air{20.f};
+	test::consist train;
+	make_train(train, 1000.0, 0.04);
+	auto const driven{test::driving(train)};
+	train[0]->WheelsetsForTest().config.dry.mu0 = 5.0;
+	make_train_ready(train, driven, test::heldTrack);
+	// 30 s of idling are in the minute of getting ready
+	full_effort(driven);
+	auto &loco{driven.controlling};
+	std::array<double, 4> times{};
+	std::array<double, 4> distances{};
+	auto next{std::size_t{0}};
+	auto distance{0.0};
+	auto greatest{0.0};
+	for (int step = 1; step <= 5200 && next < marks.size(); ++step) {
+		if (step % 10 == 0 && driven.cab.SecuritySystem.is_blinking()) {
+			driven.cab.SecuritySystemReset();
+		}
+		driven.run(0.1, test::heldTrack);
+		distance += loco.V() * 0.1;
+		greatest = std::max(greatest, loco.Ft());
+		if (loco.V() * 3.6 >= marks[next].speed) {
+			times[next] = 0.1 * step;
+			distances[next] = distance;
+			++next;
+		}
+	}
+	REQUIRE(next == marks.size());
+	MESSAGE(std::format("to 40 / 60 / 80 / 100 km/h in {:.1f} / {:.1f} / {:.1f} / {:.1f} s, {:.0f} / {:.0f} / {:.0f} / {:.0f} m; the greatest force {:.1f} kN",
+	                    times[0], times[1], times[2], times[3], distances[0], distances[1], distances[2], distances[3], greatest / 1000.0));
+	for (std::size_t i = 0; i < marks.size(); ++i) {
+		CAPTURE(marks[i].speed);
+		CHECK(times[i] == doctest::Approx(marks[i].time).epsilon(0.05));
+		// and the reference model run the same way, without the limit of the adhesion
+		CHECK(times[i] == doctest::Approx(marks[i].unlimited).epsilon(0.05));
 	}
 }

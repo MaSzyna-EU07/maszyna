@@ -2142,6 +2142,12 @@ class Vehicle
 	weather_physics::brake_state brakeWeather; // the water and the ice on its brakes
 	double FrictConst2s = 0.0;
 	double FrictConst2d = 0.0;
+	// the running resistance of the vehicle as its file gives it (Dimensions: Ra, Rb) in place of the one by the kind of its
+	// bearings and its driven axles; under 0 for a key not given. for each kN of the weight of the vehicle with its load,
+	// the masses turning (Mred) not counted: the part which doesn't change with the speed [N], and the part which goes with
+	// the square of the speed [N per (m/s)^2] (the file gives this one per (km/h)^2)
+	double runningResistanceConstant = -1.0;
+	double runningResistanceSquare = -1.0;
 	int iProblem = 0; // flagi problemów z taborem, aby AI nie musiało porównywać; 0=może jechać
 	bool modernDimmerCanCycle{false};
 	plc::basic_controller m_plc;

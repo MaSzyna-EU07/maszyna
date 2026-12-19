@@ -173,6 +173,15 @@ void physics::Vehicle::LoadFIZ_Dimensions(std::string const &line)
 	extract_value(CentreOfGravity, "CoGH", line, "");
 
 	extract_value(Cx, "Cx", line, "0.3");
+	// the running resistance from the file, see runningResistanceConstant: Ra [N per kN of the weight], Rb [N per kN of the
+	// weight for each (km/h)^2], as the formulas of the railways w = a + b v^2 have them; kept per (m/s)^2
+	physics::fiz::ReadNotNegative(runningResistanceConstant, "Ra", line);
+	auto square{-1.0};
+	physics::fiz::ReadNotNegative(square, "Rb", line);
+	if (square >= 0.0)
+	{
+		runningResistanceSquare = square * 3.6 * 3.6;
+	}
 	if (Dim.H <= 2.0)
 	{
 		// gdyby nie było parametru, lepsze to niż zero

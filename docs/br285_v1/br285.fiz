@@ -16,8 +16,10 @@
 // Z: SandCap, four boxes of 60 l at about 1.5 kg/l
 Param. Category=train M=82000 Mred=6694 Vmax=140 PWR=2400 SandCap=360 Type=br285
 
-// A: length over buffers 18.9 m, height 4.264 m, width 2.978 m
-Dimensions: L=18.9 H=4.264 W=2.978
+// A: length over buffers 18.9 m, height 4.264 m, width 2.978 m. I: the running resistance the maker drew the charts of
+// the tractive effort with, 3.669 kN + 3.842e-4 kN per (km/h)^2, the air in it: Ra [N per kN of the weight of the 82 t],
+// Rb [the same for each (km/h)^2], and so no drag of its own (Cx)
+Dimensions: L=18.9 H=4.264 W=2.978 Cx=0 Ra=4.5605 Rb=4.7763e-4
 
 // A: wheels 1250 mm new, 1170 mm worn, the charts drawn for the mean 1210 mm; bogie wheelbase 2.6 m, pivots 10.39 m,
 // least curve 100 m. AIM, of all four wheelsets with what turns with them [kg m2]: Mred at the radius 0.605 m
