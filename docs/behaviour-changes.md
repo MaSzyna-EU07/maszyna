@@ -763,8 +763,10 @@ existing data.
   `WetMu0=0.2243` (0.70 of the 1.10 of a dry rail, Z-26), `SandMu0Gain=1.25`, `CouplerHeight=1.06`,
   `PivotHeight=0.30`; and a new section `TraxxSlipControl:` ... `END-TSC` with `SlipTarget=0.85 SlipGain=1.5
   SlipRecovery=0.10 SlipLeast=0.05 SandSlip=1.5 SandRelease=0.98 SandHold=3 SandMaxSpeed=60` and rows of the speed
-  [km/h] and the slip [km/h] at which the dry rail of the file gives the most by the shared law (0.27 at rest to 2.28 at
-  140 km/h). The control (`physics::br285::SlipController`, the converter of each bogie on its own): the slip of the
+  [km/h] and the slip [km/h] at which the rail gives the most, the reference model's own (Z-28): 0.6 (its dry rail) at
+  rest, 0.9 (its wet rail) from 10 km/h on, `0 0.6`, `10 0.9`, `140 0.9`. The control doesn't see the rail; the dry
+  rail of the file gives the most at 0.27 km/h at rest and 0.64 km/h at 10 km/h by the shared law, so at rest the
+  control aims past that. The control (`physics::br285::SlipController`, the converter of each bogie on its own): the slip of the
   bogie is that of its wheelset which slips the most in the direction of its force (braking: the one which slides the
   most); the share of the force of the bogie falls by `SlipGain` [1/s for each km/h] for each km/h of that slip over
   `SlipTarget` times the slip of the row for the speed, and rises again no faster than `SlipRecovery` [1/s], never under
@@ -778,10 +780,11 @@ existing data.
   Its state goes through the snapshot of the circuit, which has 18 numbers now (the shares of the two bogies, whether
   it sands, the time left and the effort it sands for); one of 13 isn't taken. With all this the BR 285 starts 1000 t
   on a dry rail with its sand to 40 / 60 / 80 / 100 km/h in 58.3 / 114.6 / 216.5 / 436.7 s (the reference model
-  58.25 / 115.0 / 216.7 / 436.9), its wheels slipping no more than 0.72 km/h, the sand on for 110.9 s; from rest it
-  gives 300.09 kN with the sand (the envelope), 270.0 kN without; on a wet rail at 10 km/h the control takes 0.849 of
-  what the rail can give (the reference model 0.883 with its own law of the slip; the plan asks 0.85), the slip 0.54
-  km/h on the mean. Shared code: `Polach:` `SandMu0Gain` (over 0, default 1): with the sand the rail gets at least
+  58.25 / 115.0 / 216.7 / 436.9), its wheels slipping no more than 0.81 km/h, the sand on for 110.9 s; from rest it
+  gives 300.09 kN with the sand (the envelope), 257.9 kN without (the reference model 270.53; 270.0 kN with rows of the
+  dry rail's own slips, which took only 0.849 of a wet rail), the wheels slipping up to 2.02 km/h on the way; on a wet
+  rail at 10 km/h the control takes 0.908 of what the rail can give (the reference model 0.883 with its own law of the
+  slip; the plan asks 0.85), the slip 0.765 km/h on the mean, 1.45 km/h at the most. Shared code: `Polach:` `SandMu0Gain` (over 0, default 1): with the sand the rail gets at least
   that many times its mu0, a dry one too; without the key the sand helps as before (`SandMu0Add`, never past a dry
   rail). `DieselElectricMainCircuit::SandRequested()` (false but for the BR 285's): a circuit which takes the effort
   and asks for the sand switches the automatic sanding of the vehicle on and off (`SandboxAuto`), and off when the

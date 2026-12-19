@@ -129,15 +129,20 @@ TEST_CASE("br285: the file reads its adhesion and its control of the slip") {
 	CHECK(slip.sandRelease == doctest::Approx(0.98));
 	CHECK(slip.sandHold == doctest::Approx(3.0));
 	CHECK(slip.sandSpeed == doctest::Approx(60.0 * kmh));
-	REQUIRE(slip.optimum.size() == 7);
+	// the rows: the reference model's own slips at which the rail gives the most (Z-28), 0.6 km/h of a dry rail at
+	// rest and 0.9 km/h of a wet one from 10 km/h on
+	REQUIRE(slip.optimum.size() == 3);
 	CHECK(slip.optimum.front().speed == 0.0);
+	CHECK(slip.optimum[1].speed == doctest::Approx(10.0 * kmh));
 	CHECK(slip.optimum.back().speed == doctest::Approx(140.0 * kmh));
-	CHECK(slip.Optimum(0.0) == doctest::Approx(0.27 * kmh));
-	CHECK(slip.Optimum(7.5 * kmh) == doctest::Approx(0.545 * kmh));
-	CHECK(slip.Optimum(200.0 * kmh) == doctest::Approx(2.28 * kmh));
-	// the rows: the slip at which the dry rail of the file gives the most, by the shared law, within 3 %
+	CHECK(slip.Optimum(0.0) == doctest::Approx(0.6 * kmh));
+	CHECK(slip.Optimum(5.0 * kmh) == doctest::Approx(0.75 * kmh));
+	CHECK(slip.Optimum(10.0 * kmh) == doctest::Approx(0.9 * kmh));
+	CHECK(slip.Optimum(200.0 * kmh) == doctest::Approx(0.9 * kmh));
+	// the dry rail of the file by the shared law gives the most at 0.27 km/h at rest and 0.64 km/h at 10 km/h: the
+	// control aims past that at rest (a departure recorded in docs/br285-physics.md)
 	auto const rail{loco->Wheelsets().Rail(0.15, false)};
-	for (auto const &[speed, optimum] : slip.optimum) {
+	for (auto const &[speed, dryOptimum] : std::to_array<std::pair<double, double>>({{0.0, 0.27}, {10.0 * kmh, 0.64}})) {
 		CAPTURE(speed * 3.6);
 		auto const peak{peak_coefficient(rail, speed, adhesion.referenceCreep)};
 		auto best{0.0};
@@ -149,7 +154,7 @@ TEST_CASE("br285: the file reads its adhesion and its control of the slip") {
 			}
 		}
 		CHECK(best == doctest::Approx(peak).epsilon(0.001));
-		CHECK(optimum == doctest::Approx(bestSlip).epsilon(0.03));
+		CHECK(bestSlip == doctest::Approx(dryOptimum * kmh).epsilon(0.03));
 	}
 	// the sand: on a dry rail 1.25 times its mu0, and as many times on a wet one
 	CHECK(loco->Wheelsets().Rail(0.15, true).mu0 == doctest::Approx(0.3525 * 1.25));
@@ -226,8 +231,11 @@ TEST_CASE("br285: starting force needs sand") {
 	CHECK(with.sanding);
 	CHECK(with.force >= 300.0);
 	CHECK(with.share == doctest::Approx(1.0));
-	// the wheels never spin: the slip held at its 0.27 km/h of the rail at rest and a little over
-	CHECK(without.greatestSlip < 1.5);
+	// the wheels never spin. without the sand the control aims at 0.85 of the reference model's 0.6 km/h, past the
+	// 0.27 km/h at which the dry rail gives the most at rest, and the slip goes up to 2.024 km/h on the way (1.019 km/h
+	// with the rows of the dry rail before): held under the 3 km/h of T17 at the most (a departure recorded in
+	// docs/br285-physics.md); with the sand 1.015 km/h
+	CHECK(without.greatestSlip < 3.0);
 	CHECK(with.greatestSlip < 1.5);
 }
 
@@ -352,7 +360,7 @@ TEST_CASE("br285: the control of the slip by itself") {
 	auto const &config{control.config};
 	constexpr double speed{5.0 * kmh};
 	auto const aim{0.85 * config.Optimum(speed)};
-	CHECK(aim == doctest::Approx(0.85 * 0.45 * kmh));
+	CHECK(aim == doctest::Approx(0.85 * 0.75 * kmh));
 	auto const step{[&control](std::array<double, 4> const &Slips, double const Speed, double const Force, double const Effort, double const Dt = 0.01) {
 		control.Update({.slip = Slips, .speed = Speed, .force = Force, .effort = Effort, .dt = Dt});
 	}};
@@ -544,7 +552,7 @@ TEST_CASE("br285: the control of the slip takes the dynamic brake back on a slip
 TEST_CASE("br285: the control of the slip is the file's to give") {
 	test::scratch_folder const folder{"br285_slip"};
 	SUBCASE("without the section the force isn't taken back and nothing sands") {
-		auto const file{br285_changed(folder, {{"\nTraxxSlipControl:", "\n//TraxxSlipControl:"}, {"\n0 0.27\n5 0.45\n10 0.64\n20 0.91\n40 1.29\n80 1.80\n140 2.28\nEND-TSC\n", "\n"}})};
+		auto const file{br285_changed(folder, {{"\nTraxxSlipControl:", "\n//TraxxSlipControl:"}, {"\n0 0.6\n10 0.9\n140 0.9\nEND-TSC\n", "\n"}})};
 		test::log_capture const log;
 		vehicle loco{definition::source(file), 0.0, "br285", 1};
 		CHECK_FALSE(test::Logged(log, "the main circuit of the BR 285 needs"));
@@ -559,8 +567,8 @@ TEST_CASE("br285: the control of the slip is the file's to give") {
 	auto const cases{std::to_array<incomplete>({
 	    {" SlipGain=1.5", ""},
 	    {" SlipLeast=0.05", " SlipLeast=0"},
-	    {"\n20 0.91\n", "\n2 0.91\n"},
-	    {"\n0 0.27\n", "\n0 -0.27\n"},
+	    {"\n140 0.9\n", "\n2 0.9\n"},
+	    {"\n0 0.6\n", "\n0 -0.6\n"},
 	})};
 	for (auto const &change : cases) {
 		CAPTURE(change.from);
