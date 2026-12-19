@@ -26,6 +26,7 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/shapeblocks.h"
 #include "scene/heightlayer.h"
 #include "scene/grassclumps.h"
+#include "world/TrackRails.h"
 #include "rendering/renderer.h"
 #include "rendering/geometrystreamer.h"
 #include "rendering/common/walksync.h"
@@ -875,11 +876,18 @@ basic_cell::MakeGeometry( gfx::geometrybank_handle const &Bank, gfx::geometryban
         for( auto &shape : m_shapestranslucent ) { shape.create_geometry( shapeBank ); }
     }
     // the paths in their order, each once; a path counts among those made from the moment it's begun (PathMade())
+    auto const paced { Deadline != std::chrono::steady_clock::time_point::max() };
     while( pathsMade < m_paths.size() ) {
         auto *path { m_paths[ pathsMade ] };
+        // made a little at a time: what the planning of its rails takes from the tracks around it first, a piece a call
+        while( paced && track_rails::PlanAheadStep( *path ) ) {
+            if( std::chrono::steady_clock::now() >= Deadline ) {
+                return false;
+            }
+        }
         ++pathsMade;
         path->create_geometry( Bank );
-        if( ( pathsMade < m_paths.size() ) && ( Deadline != std::chrono::steady_clock::time_point::max() ) && ( std::chrono::steady_clock::now() >= Deadline ) ) {
+        if( ( pathsMade < m_paths.size() ) && paced && ( std::chrono::steady_clock::now() >= Deadline ) ) {
             return false;
         }
     }
