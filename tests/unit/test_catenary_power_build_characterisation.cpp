@@ -37,89 +37,105 @@ struct draw {
 
 std::string const kNames[] { "A", "B", "C", "S", "Z" };
 
+constexpr double kXs[] { 0.0, 1.0, 2.0, 3.0, 50.0, 100.0, 101.5 };
+
+// a span drawn for a network of Count spans
+span_input make_span( draw &Draw, int const Count, bool const Chains ) {
+    span_input span;
+    span.power = kNames[ Draw.pick( 5 ) ];
+    for( auto &end : span.ends ) { end = { kXs[ Draw.pick( 7 ) ], static_cast<double>( Draw.pick( 3 ) ), static_cast<double>( Draw.pick( 2 ) ) * 4.0 }; }
+    for( int end = 0; end < 2; ++end ) {
+        span.next[ end ] = Draw.chance( 70 ) ? Draw.pick( Count + 1 ) : -1;
+        span.nextend[ end ] = Draw.pick( 2 );
+    }
+    if( Draw.chance( 35 ) ) {
+        for( auto other = Draw.pick( 3 ); other > 0; --other ) { span.parallel.push_back( Draw.pick( Count + 2 ) - 1 ); }
+    }
+    double const resistivity[] { 0.075e-3, 0.1e-3, 0.05e-3 };
+    span.resistivity = resistivity[ Draw.pick( 3 ) ];
+    if( Draw.chance( 25 ) ) { span.gap = { 0.3, 0.6 }; }
+    else if( Draw.chance( 8 ) ) { span.gap = { 0.6, 0.3 }; }
+    else if( Draw.chance( 5 ) ) { span.gap = { 0.0, 1.0 }; }
+    span.chain = Chains ? Draw.pick( 4 ) - 1 : -1;
+    return span;
+}
+
+// a source drawn for a network of Count spans
+source_input make_source( draw &Draw, int const Count ) {
+    source_input input;
+    auto const &name { kNames[ Draw.pick( 4 ) ] };
+    input.parameters.name = name;
+    input.parameters.voltage = 3000.0 + 100.0 * Draw.pick( 4 );
+    input.parameters.internal = 0.1 + 0.1 * Draw.pick( 3 );
+    input.section = ( name == "S" ) ? Draw.chance( 80 ) : Draw.chance( 10 );
+    input.location = { kXs[ Draw.pick( 7 ) ], 0.0, 0.0 };
+    for( auto feeds = Draw.chance( 50 ) ? Draw.pick( 3 ) : 0; feeds > 0; --feeds ) {
+        feed_input feed;
+        feed.span = Draw.pick( Count + 2 ) - 1;
+        feed.end = Draw.pick( 2 );
+        feed.state = Draw.pick( 3 );
+        feed.outlet = Draw.pick( 4 ) - 1;
+        input.feeds.push_back( feed );
+    }
+    for( auto outlets = Draw.chance( 50 ) ? Draw.pick( 3 ) : 0; outlets > 0; --outlets ) {
+        breaker outlet;
+        outlet.name = name + "." + std::to_string( input.outlets.size() + 1 );
+        outlet.trip_current = 100.0 * Draw.pick( 3 );
+        input.outlets.push_back( outlet );
+    }
+    for( auto partners = Draw.pick( 4 ); partners > 0; --partners ) {
+        std::string const partner[] { "", "A.1", "B.2", "S.1", "nowhere" };
+        input.partners.push_back( partner[ Draw.pick( 5 ) ] );
+    }
+    return input;
+}
+
+// a link drawn for a network of Count spans, Number counting down
+link_input make_link( draw &Draw, int const Count, int const Number ) {
+    link_input link;
+    link.name = "L" + std::to_string( Number );
+    link.a = Draw.pick( Count + 2 ) - 1;
+    link.b = Draw.pick( Count + 2 ) - 1;
+    link.a_end = Draw.pick( 2 );
+    link.b_end = Draw.pick( 2 );
+    link.state = Draw.pick( 3 );
+    return link;
+}
+
+// the state of a source kept from the earlier circuit
+source make_kept_source( draw &Draw ) {
+    source old;
+    old.name = kNames[ Draw.pick( 4 ) ];
+    old.tripped = Draw.chance( 50 );
+    old.locked = Draw.chance( 30 );
+    old.timer = Draw.pick( 5 );
+    old.trips = Draw.pick( 4 );
+    old.conducting = Draw.chance( 70 );
+    return old;
+}
+
+// the state of a breaker kept from the earlier circuit
+breaker make_kept_breaker( draw &Draw ) {
+    breaker old;
+    std::string const name[] { "A.1", "A.2", "B.1", "B.2", "S.1" };
+    old.name = name[ Draw.pick( 5 ) ];
+    old.tripped = Draw.chance( 50 );
+    old.locked = Draw.chance( 30 );
+    old.timer = Draw.pick( 5 );
+    old.trips = Draw.pick( 4 );
+    old.shorted = Draw.chance( 30 );
+    return old;
+}
+
 scenario make_scenario( draw &Draw ) {
     scenario result;
     auto const count { Draw.pick( 13 ) };
     auto const chains { Draw.chance( 50 ) };
-    double const xs[] { 0.0, 1.0, 2.0, 3.0, 50.0, 100.0, 101.5 };
-    for( int index = 0; index < count; ++index ) {
-        span_input span;
-        span.power = kNames[ Draw.pick( 5 ) ];
-        for( auto &end : span.ends ) { end = { xs[ Draw.pick( 7 ) ], static_cast<double>( Draw.pick( 3 ) ), static_cast<double>( Draw.pick( 2 ) ) * 4.0 }; }
-        for( int end = 0; end < 2; ++end ) {
-            span.next[ end ] = Draw.chance( 70 ) ? Draw.pick( count + 1 ) : -1;
-            span.nextend[ end ] = Draw.pick( 2 );
-        }
-        if( Draw.chance( 35 ) ) {
-            for( auto other = Draw.pick( 3 ); other > 0; --other ) { span.parallel.push_back( Draw.pick( count + 2 ) - 1 ); }
-        }
-        double const resistivity[] { 0.075e-3, 0.1e-3, 0.05e-3 };
-        span.resistivity = resistivity[ Draw.pick( 3 ) ];
-        if( Draw.chance( 25 ) ) { span.gap = { 0.3, 0.6 }; }
-        else if( Draw.chance( 8 ) ) { span.gap = { 0.6, 0.3 }; }
-        else if( Draw.chance( 5 ) ) { span.gap = { 0.0, 1.0 }; }
-        span.chain = chains ? Draw.pick( 4 ) - 1 : -1;
-        result.spans.push_back( span );
-    }
-    for( auto sources = Draw.pick( 5 ); sources > 0; --sources ) {
-        source_input input;
-        auto const &name { kNames[ Draw.pick( 4 ) ] };
-        input.parameters.name = name;
-        input.parameters.voltage = 3000.0 + 100.0 * Draw.pick( 4 );
-        input.parameters.internal = 0.1 + 0.1 * Draw.pick( 3 );
-        input.section = ( name == "S" ) ? Draw.chance( 80 ) : Draw.chance( 10 );
-        input.location = { xs[ Draw.pick( 7 ) ], 0.0, 0.0 };
-        for( auto feeds = Draw.chance( 50 ) ? Draw.pick( 3 ) : 0; feeds > 0; --feeds ) {
-            feed_input feed;
-            feed.span = Draw.pick( count + 2 ) - 1;
-            feed.end = Draw.pick( 2 );
-            feed.state = Draw.pick( 3 );
-            feed.outlet = Draw.pick( 4 ) - 1;
-            input.feeds.push_back( feed );
-        }
-        for( auto outlets = Draw.chance( 50 ) ? Draw.pick( 3 ) : 0; outlets > 0; --outlets ) {
-            breaker outlet;
-            outlet.name = name + "." + std::to_string( input.outlets.size() + 1 );
-            outlet.trip_current = 100.0 * Draw.pick( 3 );
-            input.outlets.push_back( outlet );
-        }
-        for( auto partners = Draw.pick( 4 ); partners > 0; --partners ) {
-            std::string const partner[] { "", "A.1", "B.2", "S.1", "nowhere" };
-            input.partners.push_back( partner[ Draw.pick( 5 ) ] );
-        }
-        result.sources.push_back( input );
-    }
-    for( auto links = Draw.pick( 4 ); links > 0; --links ) {
-        link_input link;
-        link.name = "L" + std::to_string( links );
-        link.a = Draw.pick( count + 2 ) - 1;
-        link.b = Draw.pick( count + 2 ) - 1;
-        link.a_end = Draw.pick( 2 );
-        link.b_end = Draw.pick( 2 );
-        link.state = Draw.pick( 3 );
-        result.links.push_back( link );
-    }
-    for( auto kept = Draw.pick( 4 ); kept > 0; --kept ) {
-        source old;
-        old.name = kNames[ Draw.pick( 4 ) ];
-        old.tripped = Draw.chance( 50 );
-        old.locked = Draw.chance( 30 );
-        old.timer = Draw.pick( 5 );
-        old.trips = Draw.pick( 4 );
-        old.conducting = Draw.chance( 70 );
-        result.previous.push_back( old );
-    }
-    for( auto kept = Draw.pick( 4 ); kept > 0; --kept ) {
-        breaker old;
-        std::string const name[] { "A.1", "A.2", "B.1", "B.2", "S.1" };
-        old.name = name[ Draw.pick( 5 ) ];
-        old.tripped = Draw.chance( 50 );
-        old.locked = Draw.chance( 30 );
-        old.timer = Draw.pick( 5 );
-        old.trips = Draw.pick( 4 );
-        old.shorted = Draw.chance( 30 );
-        result.previous_breakers.push_back( old );
-    }
+    for( int index = 0; index < count; ++index ) { result.spans.push_back( make_span( Draw, count, chains ) ); }
+    for( auto sources = Draw.pick( 5 ); sources > 0; --sources ) { result.sources.push_back( make_source( Draw, count ) ); }
+    for( auto links = Draw.pick( 4 ); links > 0; --links ) { result.links.push_back( make_link( Draw, count, links ) ); }
+    for( auto kept = Draw.pick( 4 ); kept > 0; --kept ) { result.previous.push_back( make_kept_source( Draw ) ); }
+    for( auto kept = Draw.pick( 4 ); kept > 0; --kept ) { result.previous_breakers.push_back( make_kept_breaker( Draw ) ); }
     return result;
 }
 

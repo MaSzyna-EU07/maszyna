@@ -70,6 +70,18 @@ void run_sequence(std::vector<std::size_t> const &Picks, fingerprint &Print, int
 	}
 }
 
+// the consists of the vehicles First, Second and Third, with the fourth one on (and no fourth one): Count meaning "none"
+void run_fourth(std::size_t const First, std::size_t const Second, std::size_t const Third, std::size_t const Count, fingerprint &Print, int &Cases) {
+	for (std::size_t fourth = 0; fourth <= Count; ++fourth) {
+		std::vector<std::size_t> picks{First};
+		for (auto const more : {Second, Third, fourth}) {
+			if (more < Count)
+				picks.push_back(more);
+		}
+		run_sequence(picks, Print, Cases);
+	}
+}
+
 } // namespace
 
 TEST_CASE("brake setting: choose over every short consist of the kinds of vehicles") {
@@ -80,16 +92,8 @@ TEST_CASE("brake setting: choose over every short consist of the kinds of vehicl
 	run_sequence(picks, print, cases);
 	for (std::size_t first = 0; first < count; ++first) {
 		for (std::size_t second = 0; second <= count; ++second) {
-			for (std::size_t third = 0; third <= count; ++third) {
-				for (std::size_t fourth = 0; fourth <= count; ++fourth) {
-					picks = {first};
-					for (auto const more : {second, third, fourth}) {
-						if (more < count)
-							picks.push_back(more);
-					}
-					run_sequence(picks, print, cases);
-				}
-			}
+			for (std::size_t third = 0; third <= count; ++third)
+				run_fourth(first, second, third, count, print, cases);
 		}
 	}
 	CHECK(cases > 0);
