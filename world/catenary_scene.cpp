@@ -7377,43 +7377,71 @@ double earthing_plan_distance( std::size_t A, std::size_t B );
 
 // przęsła naprężenia: łańcuch kończy się na słupie krzyżowym, a następny zaczyna na drugim (czterosłupowe - żaden słup nie jest
 // w obu łańcuchach), więc po samych łańcuchach trasa się urywała (Jan 2026-12-06: uszynienie wzdłuż szlaku znika przy przęśle
-// naprężenia). Krańcowe przęsła łańcucha biegnące przy przęśle innego łańcucha pliku łączą słupy obu przęseł, nie dalsze niż dłuższe
-// z nich
+// naprężenia). Pary kolejnych słupów przy końcach łańcucha (po kOverlapPairs od każdego końca) biegnące drutem przy parze innego
+// łańcucha pliku łączą słupy obu par, nie dalsze niż dłuższa z nich. Z punktów drutu wysięgników, nie z przęseł (Jan 2026-12-20:
+// przy wczytywaniu sekcje uszynienia składają się przed przęsłami, a krańcowe przęsło łańcucha z kotwieniem biegnie do kotwy,
+// więc z samych przęseł przęsło naprężenia się nie łapało)
+std::size_t constexpr kOverlapPairs { 3 };
+
+struct overlap_pair {
+    glm::dvec3 a;
+    glm::dvec3 b;
+    std::size_t pole_a;
+    std::size_t pole_b;
+    std::size_t chain;
+};
+
+// numer z mapy nazw; rozmiar Suspensions - nie ma
+std::size_t
+named_index( std::unordered_map<std::string, std::size_t> const &Map, std::string const &Name ) {
+    auto const found { Map.find( Name ) };
+    return found != Map.end() ? found->second : Suspensions.size();
+}
+
+// pary kolejnych podwieszeń przy końcach łańcucha, ze słupami i punktami drutu
 void
-earthing_graph_overlaps( std::string const &File, std::unordered_map<std::string, std::size_t> const &Standing, std::map<std::size_t, std::vector<std::size_t>> &Graph ) {
-    auto const pole_at = [ &Standing ]( scene_chain const &Chain, std::size_t const Point ) {
-        auto const offset { Chain.data.anchor_start.empty() ? 0u : 1u };
-        if( Point < offset || Point - offset >= Chain.data.suspensions.size() ) { return Suspensions.size(); }
-        auto const found { Standing.find( Chain.data.suspensions[ Point - offset ] ) };
-        return found != Standing.end() ? found->second : Suspensions.size();
-    };
-    auto const link = [ &Graph ]( std::size_t const A, std::size_t const B ) {
-        auto &a { Graph[ A ] };
-        auto &b { Graph[ B ] };
-        if( std::ranges::find( a, B ) == a.end() ) { a.push_back( B ); }
-        if( std::ranges::find( b, A ) == b.end() ) { b.push_back( A ); }
-    };
+overlap_pairs( catenary::chain const &Data, std::size_t const Chain, std::unordered_map<std::string, std::size_t> const &Standing,
+               std::unordered_map<std::string, std::size_t> const &Entries, std::vector<overlap_pair> &Pairs ) {
+    auto const &names { Data.suspensions };
+    if( names.size() < 2 ) { return; }
+    auto const count { names.size() - 1 };
+    for( std::size_t k = 0; k < count; ++k ) {
+        if( k >= kOverlapPairs && k + kOverlapPairs < count ) { continue; }
+        auto const ea { named_index( Entries, names[ k ] ) };
+        auto const eb { named_index( Entries, names[ k + 1 ] ) };
+        if( ea >= Suspensions.size() || eb >= Suspensions.size() || false == Suspensions[ ea ].data.has_at || false == Suspensions[ eb ].data.has_at ) { continue; }
+        auto const &at { Suspensions[ ea ].data.at };
+        auto const &bt { Suspensions[ eb ].data.at };
+        Pairs.emplace_back( glm::dvec3 { at[ 0 ], at[ 1 ], at[ 2 ] }, glm::dvec3 { bt[ 0 ], bt[ 1 ], bt[ 2 ] },
+                            named_index( Standing, names[ k ] ), named_index( Standing, names[ k + 1 ] ), Chain );
+    }
+}
+
+// słupy dwóch par biegnących przy sobie połączone w grafie, nie dalsze niż dłuższa z par
+void
+link_overlap( overlap_pair const &Mine, overlap_pair const &Theirs, std::map<std::size_t, std::vector<std::size_t>> &Graph ) {
+    auto const reach { std::max( glm::length( Mine.b - Mine.a ), glm::length( Theirs.b - Theirs.a ) ) + 1.0 };
+    for( auto const a : { Mine.pole_a, Mine.pole_b } ) {
+        for( auto const b : { Theirs.pole_a, Theirs.pole_b } ) {
+            if( a >= Suspensions.size() || b >= Suspensions.size() || a == b || earthing_plan_distance( a, b ) > reach ) { continue; }
+            auto &from { Graph[ a ] };
+            auto &to { Graph[ b ] };
+            if( std::ranges::find( from, b ) == from.end() ) { from.push_back( b ); }
+            if( std::ranges::find( to, a ) == to.end() ) { to.push_back( a ); }
+        }
+    }
+}
+
+void
+earthing_graph_overlaps( std::vector<catenary::chain const *> const &Chains, std::unordered_map<std::string, std::size_t> const &Standing,
+                         std::unordered_map<std::string, std::size_t> const &Entries, std::map<std::size_t, std::vector<std::size_t>> &Graph ) {
+    std::vector<overlap_pair> pairs;
     for( std::size_t chain = 0; chain < Chains.size(); ++chain ) {
-        auto const &own { Chains[ chain ] };
-        if( own.removed || own.file != File || own.spans.empty() ) { continue; }
-        for( auto const span : { std::size_t { 0 }, own.spans.size() - 1 } ) {
-            auto const *mine { own.spans[ span ] };
-            if( mine == nullptr ) { continue; }
-            auto const *other { overlap_span( mine->pPoint1, mine->pPoint2, chain ) };
-            if( other == nullptr ) { continue; }
-            for( auto const &theirs : Chains ) {
-                auto const found { std::ranges::find( theirs.spans, other ) };
-                if( theirs.removed || theirs.file != File || found == theirs.spans.end() ) { continue; }
-                auto const index { static_cast<std::size_t>( found - theirs.spans.begin() ) };
-                auto const reach { std::max( glm::length( mine->pPoint2 - mine->pPoint1 ), glm::length( other->pPoint2 - other->pPoint1 ) ) + 1.0 };
-                for( auto const a : { pole_at( own, span ), pole_at( own, span + 1 ) } ) {
-                    for( auto const b : { pole_at( theirs, index ), pole_at( theirs, index + 1 ) } ) {
-                        if( a >= Suspensions.size() || b >= Suspensions.size() || a == b || earthing_plan_distance( a, b ) > reach ) { continue; }
-                        link( a, b );
-                    }
-                }
-                break;
-            }
+        if( Chains[ chain ]->dismantled == 0 ) { overlap_pairs( *Chains[ chain ], chain, Standing, Entries, pairs ); }
+    }
+    for( std::size_t i = 0; i < pairs.size(); ++i ) {
+        for( std::size_t j = i + 1; j < pairs.size(); ++j ) {
+            if( pairs[ i ].chain != pairs[ j ].chain && overlap_ends( pairs[ i ].a, pairs[ i ].b, pairs[ j ].a, pairs[ j ].b ) ) { link_overlap( pairs[ i ], pairs[ j ], Graph ); }
         }
     }
 }
@@ -7439,7 +7467,12 @@ earthing_graph_build( std::string const &File ) {
             previous = standing;
         }
     }
-    earthing_graph_overlaps( File, standing_of, graph );
+    // wpis o nazwie (pierwszy, jak suspension_named): punkty drutu dla przęseł naprężenia
+    std::unordered_map<std::string, std::size_t> entries;
+    for( std::size_t index = 0; index < Suspensions.size(); ++index ) {
+        if( false == Suspensions[ index ].removed && Suspensions[ index ].file == File ) { entries.try_emplace( Suspensions[ index ].data.name, index ); }
+    }
+    earthing_graph_overlaps( chains, standing_of, entries, graph );
     return graph;
 }
 
