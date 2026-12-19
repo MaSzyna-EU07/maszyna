@@ -73,6 +73,7 @@ struct texture_request {
     std::optional<bool> alphakept;
     bool failed { false };
     std::string error; // why the data couldn't be read, when the reader knows
+    std::vector<RecordedLog> logs; // what the reading logged, logged when the data is taken (texture_source::complete_data())
     bool done { false }; // guarded by the mutex of the loader
 };
 
@@ -261,6 +262,7 @@ private:
     // a request whose reading throws (no memory for its data, a ktx2 its transcoder refuses) fails, rather than ending the game
     // from a worker thread, or leaving the request never done for those waiting for it
     static void read_or_fail( texture_request &Request, bool const Check ) noexcept {
+        RecordLogs( &Request.logs );
         try {
             read( Request, Check );
         }
@@ -268,7 +270,8 @@ private:
             Request.data = std::vector<unsigned char>();
             Request.alphakept.reset();
             Request.failed = true;
-        } }
+        }
+        RecordLogs( nullptr ); }
 
     // same as the reading part of texture_source::load_DDS(). Check: the alpha of the texels checked too (on a worker thread)
     static void read( texture_request &Request, bool const Check ) {
@@ -1718,6 +1721,8 @@ texture_source::complete_data() {
     prefetch();
     texture_loader::instance().wait( request );
     auto const completed { std::move( request ) };
+    // in the order the textures are made, not the order the workers read them in
+    LogRecorded( completed->logs );
 
     if( true == completed->failed ) {
         data_state = resource_state::failed;
