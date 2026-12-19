@@ -3911,7 +3911,16 @@ void vulkan14_renderer::post_pass(char const *Fragment, vk14::image &Target, std
 		// a depth as the opengl renderer reads its depth targets (filtered where the device can, the farthest depth past the edges)
 		auto const depth{input->desc().format == VK_FORMAT_D32_SFLOAT};
 		auto const repeated{(i < Inputs.size()) && ((Repeated & (1u << i)) != 0)};
-		descriptors[i] = vk14::image_descriptor(repeated ? ctx.sampling.repeat_nearest : depth ? ctx.sampling.depth : ctx.sampling.clamp_linear, input->view(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+		auto sampler{ctx.sampling.clamp_linear};
+		if (repeated)
+		{
+			sampler = ctx.sampling.repeat_nearest;
+		}
+		else if (depth)
+		{
+			sampler = ctx.sampling.depth;
+		}
+		descriptors[i] = vk14::image_descriptor(sampler, input->view(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 	}
 	descriptors[vk14::bindings::POST_EXPOSURE_SSBO] = vk14::buffer_descriptor(scene.exposure.data.handle(), 0, sizeof(gl::exposure_data));
 	scene.post_set.push(commands, scene.post_layout, descriptors.data());

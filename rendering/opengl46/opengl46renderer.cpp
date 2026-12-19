@@ -79,12 +79,12 @@ ErrorCallback( GLenum source, GLenum type, GLuint id, GLenum severity, GLsizei l
         type == GL_DEBUG_TYPE_OTHER ? "other" :
         "unknown" };
 */
-    auto const severitystring {
-        severity == GL_DEBUG_SEVERITY_HIGH ? "high severity" :
-        severity == GL_DEBUG_SEVERITY_MEDIUM ? "medium severity" :
-        severity == GL_DEBUG_SEVERITY_LOW ? "low severity" :
-        severity == GL_DEBUG_SEVERITY_NOTIFICATION ? "notification" :
-        "unknown" };
+    auto const severitystring { [ severity ]() -> char const * {
+        if( severity == GL_DEBUG_SEVERITY_HIGH ) { return "high severity"; }
+        if( severity == GL_DEBUG_SEVERITY_MEDIUM ) { return "medium severity"; }
+        if( severity == GL_DEBUG_SEVERITY_LOW ) { return "low severity"; }
+        if( severity == GL_DEBUG_SEVERITY_NOTIFICATION ) { return "notification"; }
+        return "unknown"; }() };
 
     ErrorLog(
         "bad gfx code: " + std::string( type == GL_DEBUG_TYPE_ERROR ? "** GL ERROR ** " : "" )
@@ -3926,7 +3926,15 @@ int opengl46_renderer::Prepass_Class( material_handle const Material )
 	auto prepassclass { 0 };
 	for( auto const &shader : m_shaders ) {
 		if( shader.second.get() != material.shader.get() ) { continue; }
-		prepassclass = ( alphatested.contains( shader.first ) ? 2 : solid.contains( shader.first ) ? 1 : 0 );
+		if( alphatested.contains( shader.first ) ) {
+			prepassclass = 2;
+		}
+		else if( solid.contains( shader.first ) ) {
+			prepassclass = 1;
+		}
+		else {
+			prepassclass = 0;
+		}
 		break;
 	}
 	m_prepassclasses.emplace( static_cast<gl::program const *>( material.shader.get() ), prepassclass );
@@ -7914,7 +7922,8 @@ std::uint64_t opengl46_renderer::opengl46_imgui_renderer::Update_Image(std::uint
 		glGenTextures(1, &image);
 	glBindTexture(GL_TEXTURE_2D, image);
 	auto const filter{Options.nearest ? GL_NEAREST : GL_LINEAR};
-	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, Options.mipmaps ? (Options.nearest ? GL_NEAREST_MIPMAP_NEAREST : GL_LINEAR_MIPMAP_LINEAR) : filter);
+	auto const mipmapfilter{Options.nearest ? GL_NEAREST_MIPMAP_NEAREST : GL_LINEAR_MIPMAP_LINEAR};
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, Options.mipmaps ? mipmapfilter : filter);
 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
