@@ -312,8 +312,6 @@ bool scene_walk::Render_lowpoly( TDynamicObject *Dynamic, float const Squaredist
 
         Dynamic->ABuLittleUpdate( Squaredistance ); // ustawianie zmiennych submodeli dla wspólnego modelu
 
-        glm::mat4 mv = OpenGLMatrices.data( GL_MODELVIEW );
-
         ::glPushMatrix();
         ::glTranslated( originoffset.x, originoffset.y, originoffset.z );
 		::glMultMatrixd( glm::value_ptr(Dynamic->mMatrix) );

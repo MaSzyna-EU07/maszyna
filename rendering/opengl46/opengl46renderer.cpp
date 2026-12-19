@@ -1624,7 +1624,6 @@ void opengl46_renderer::Render_pass(viewport_config &vp, rendermode const Mode)
 		glDebug("rendermode::color");
 
 		glDebug("context switch");
-		static bool was_made = false;
 
 		if (m_current_viewport != &vp)
 		{
@@ -5936,7 +5935,6 @@ void opengl46_renderer::Render_precipitation()
 		if (roll != 0.0)
 		{
 			auto const forward{simulation::Train->Dynamic()->VectorFront()};
-			auto const vehicledirection = simulation::Train->Dynamic()->DirectionGet();
 			::glRotated(roll, forward.x, 0.0, forward.z);
 		}
 	}

@@ -996,7 +996,7 @@ void scene_walk::Order_Indirect_Draws()
 	m_indirectstateorder.clear();
 	m_indirectqueues.clear();
 	// the queue waits for the state of its next draw, behind the queues waiting for it already
-	auto const enqueue = [this, noneIndex](std::uint32_t const Queue) {
+	auto const enqueue = [this](std::uint32_t const Queue) {
 		auto &queue{m_indirectqueues[Queue]};
 		auto &state{m_indirectstates[m_indirectdrawstates[queue.next]]};
 		queue.link = noneIndex;
