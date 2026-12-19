@@ -41,6 +41,9 @@ layout(location = 2) out vec2 f_coord;
 layout(location = 3) out vec4 f_pos;
 layout(location = 4) out vec4 f_clip_pos;
 layout(location = 5) out vec4 f_clip_future_pos;
+// read by light_common.glsl: a driver that checks the stages (NVIDIA) links no program whose fragment stage reads an input the
+// vertex stage doesn't write
+layout(location = 7) out vec4 UserData;
 // x: 0 a butterfly, 1 a fly; y: the tile of the atlas (butterflies: the kind + 16 x its row)
 layout(location = 18) flat out vec4 f_insect;
 
@@ -312,6 +315,7 @@ void fly(int index, float reach)
 
 void main()
 {
+	UserData = vec4(0.0);
 	if (false == INSECT_PLACE)
 		read_chunk();
 	float reach = INSECT_REACH;
