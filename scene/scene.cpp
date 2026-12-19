@@ -581,6 +581,11 @@ basic_cell::insert( TMemCell *Memorycell ) {
 void
 basic_cell::erase( TTrack *Path ) {
 
+    // a path made ahead of the rest of the cell made in part leaves the count of those made (MakeGeometry())
+    if( auto const found { std::ranges::find( m_paths, Path ) };
+        ( false == allMade ) && ( static_cast<std::size_t>( found - m_paths.begin() ) < pathsMade ) ) {
+        --pathsMade;
+    }
     m_paths.erase(
         std::remove( std::begin( m_paths ), std::end( m_paths ), Path ),
         std::end( m_paths ) );
@@ -848,14 +853,36 @@ basic_cell::center( glm::dvec3 Center ) {
 void
 basic_cell::create_geometry( gfx::geometrybank_handle const &Bank, gfx::geometrybank_handle const &shapeBank ) {
 
-    if( false == m_active ) { return; } // nothing to do here
+    MakeGeometry( Bank, shapeBank, std::chrono::steady_clock::time_point::max() );
+}
 
-    if( true == ClassicGrassClumps::Wanted() ) {
-        TakeGrassClumps();
+bool
+basic_cell::MakeGeometry( gfx::geometrybank_handle const &Bank, gfx::geometrybank_handle const &shapeBank, std::chrono::steady_clock::time_point const Deadline ) {
+
+    if( allMade ) { return true; }
+    if( false == m_active ) {
+        // nothing to do here; what comes to the cell later makes its own geometry
+        allMade = true;
+        return true;
     }
-    for( auto &shape : m_shapesopaque )      { shape.create_geometry( shapeBank ); }
-    for( auto &shape : m_shapestranslucent ) { shape.create_geometry( shapeBank ); }
-    for( auto *path : m_paths )              { path->create_geometry( Bank ); }
+
+    if( false == shapesMade ) {
+        shapesMade = true;
+        if( true == ClassicGrassClumps::Wanted() ) {
+            TakeGrassClumps();
+        }
+        for( auto &shape : m_shapesopaque )      { shape.create_geometry( shapeBank ); }
+        for( auto &shape : m_shapestranslucent ) { shape.create_geometry( shapeBank ); }
+    }
+    // the paths in their order, each once; a path counts among those made from the moment it's begun (PathMade())
+    while( pathsMade < m_paths.size() ) {
+        auto *path { m_paths[ pathsMade ] };
+        ++pathsMade;
+        path->create_geometry( Bank );
+        if( ( pathsMade < m_paths.size() ) && ( Deadline != std::chrono::steady_clock::time_point::max() ) && ( std::chrono::steady_clock::now() >= Deadline ) ) {
+            return false;
+        }
+    }
     for( auto *traction : m_traction )       { traction->create_geometry( Bank ); }
     for( auto &lines : m_lines )             { lines.create_geometry( Bank ); }
     // arrange content by assigned materials to minimize state switching
@@ -864,6 +891,17 @@ basic_cell::create_geometry( gfx::geometrybank_handle const &Bank, gfx::geometry
         TTrack::sort_by_material );
 
     m_geometrycreated = true; // helper for legacy animation code, get rid of it after refactoring
+    allMade = true;
+    return true;
+}
+
+bool
+basic_cell::PathMade( TTrack const &Path ) const {
+
+    if( allMade ) { return true; }
+    auto const found { std::ranges::find( m_paths, &Path ) };
+    // a path the cell doesn't hold goes by the cell, as GeometryMadeAt() does
+    return ( found == m_paths.end() ) || ( static_cast<std::size_t>( found - m_paths.begin() ) < pathsMade );
 }
 
 namespace {
@@ -1369,6 +1407,28 @@ basic_section::create_geometry() {
 bool
 basic_section::MakeGeometry( std::chrono::steady_clock::time_point const Deadline ) {
 
+    MakeShapeGeometry();
+    // the cells in their order, each once; a cell is left made in part when the Deadline passes in it (basic_cell::MakeGeometry()),
+    // and the next call goes on where this one stopped. a cell counts among those made from the moment it's begun (GeometryMadeAt())
+    if( ( cellsMade > 0 ) && ( false == m_cells[ cellsMade - 1 ].MakeGeometry( m_geometrybank, ShapeBank(), Deadline ) ) ) {
+        return false;
+    }
+    while( cellsMade < m_cells.size() ) {
+        auto &cell { m_cells[ cellsMade ] };
+        ++cellsMade;
+        if( false == cell.MakeGeometry( m_geometrybank, ShapeBank(), Deadline ) ) {
+            return false;
+        }
+        if( ( Deadline != std::chrono::steady_clock::time_point::max() ) && ( std::chrono::steady_clock::now() >= Deadline ) ) {
+            break;
+        }
+    }
+    return cellsMade == m_cells.size();
+}
+
+void
+basic_section::MakeShapeGeometry() {
+
     // this is the first thing done with a section about to be drawn or modified, which makes it the moment for the geometry kept in
     // the region file and in binary terrain files to arrive
     load_region_blocks();
@@ -1394,16 +1454,6 @@ basic_section::MakeGeometry( std::chrono::steady_clock::time_point const Deadlin
             shape.create_geometry( ShapeBank() );
         }
     }
-    // the cells in their order, each once; the next call goes on where this one stopped
-    while( cellsMade < m_cells.size() ) {
-        auto &cell { m_cells[ cellsMade ] };
-        ++cellsMade;
-        cell.create_geometry( m_geometrybank, ShapeBank() );
-        if( ( Deadline != std::chrono::steady_clock::time_point::max() ) && ( std::chrono::steady_clock::now() >= Deadline ) ) {
-            break;
-        }
-    }
-    return cellsMade == m_cells.size();
 }
 
 std::vector<shape_node *>
@@ -1813,6 +1863,12 @@ basic_section::GeometryMadeAt( glm::dvec3 const &Location ) {
     if( false == m_geometrycreated ) { return false; }
     auto const index { static_cast<std::size_t>( &cell( Location ) - m_cells.data() ) };
     return index < cellsMade;
+}
+
+bool
+basic_section::GeometryMadeFor( TTrack const &Path ) {
+
+    return GeometryMadeAt( Path.location() ) && cell( Path.location() ).PathMade( Path );
 }
 
 void
@@ -3452,6 +3508,28 @@ basic_region::PrefetchShapes( glm::dvec3 const &Point, std::vector<route_prefetc
         hit.section->PrefetchShapes( static_cast<float>( hit.distance ) );
     }
     makeGeometryAhead( geometry, deadline );
+}
+
+void
+basic_region::MakeCellsAhead( glm::dvec3 const &Point, std::chrono::steady_clock::duration const Budget ) {
+
+    auto const range { mainDrawRange().load( std::memory_order_relaxed ) };
+    if( range <= 0.f ) { return; }
+    auto const deadline { std::chrono::steady_clock::now() + Budget };
+    std::vector<basic_section *> inRing;
+    if( sections_on_tiles() ) {
+        sections( Point, range + static_cast<float>( EU07_SECTIONSIZE ), inRing );
+    }
+    else {
+        ringSquare( *this, Point, range, inRing );
+    }
+    std::vector<std::pair<double, basic_section *>> started;
+    for( auto *section : inRing ) {
+        if( section->m_geometrycreated && section->geometry_pending() ) {
+            started.emplace_back( glm::length( section->area().center - Point ), section );
+        }
+    }
+    makeGeometryAhead( started, deadline );
 }
 
 std::vector<route_prefetch::RoutePoint>

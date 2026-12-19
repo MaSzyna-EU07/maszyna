@@ -38,6 +38,8 @@ int constexpr worker_count{2};
 std::size_t constexpr max_loading{12}; // chunks asked from the workers at a time
 std::size_t constexpr max_meshing{12}; // meshes asked from the workers at a time
 double constexpr upload_budget{0.004}; // seconds of a frame for taking over finished work
+// of a frame for the tracks, the traction and the lines of the sections the chunks came to (at least a cell of 250 m a frame)
+std::chrono::milliseconds constexpr cells_budget{1};
 int constexpr materials_per_frame{6};
 double constexpr look_ahead{8.0}; // seconds; chunks are loaded around where the camera will be by then
 double constexpr look_ahead_limit{2000.0}; // metres
@@ -775,8 +777,12 @@ void terrain_streamer::upload(editor_terrain &Chunk, heightmap::mesh &Mesh, int 
 	auto const centre{chunk_centre(Chunk.key())};
 	auto const piece{piece_at(centre)};
 	auto &section{simulation::Region->section(piece.point(centre))};
-	// the section makes the geometry of its own shapes once, before it's drawn; done first, it leaves ours alone
-	section.create_geometry();
+	// the section makes the geometry of its own shapes once, before it's drawn; done first, it leaves ours alone. out of the editor
+	// its cells, a station's switches among them, are made a slice a frame (update()), or by the walk which reaches it first
+	if (EditorModeFlag)
+		section.create_geometry();
+	else
+		section.MakeShapeGeometry();
 	auto const low{Mesh.low};
 	auto const high{Mesh.high};
 	auto const [lowest, highest]{piece.box(low, high)};
@@ -947,6 +953,8 @@ void terrain_streamer::update(glm::dvec3 const &Eye)
 		m_patchloaded = true;
 		m_settled = false;
 	}
+	if (false == EditorModeFlag)
+		simulation::Region->MakeCellsAhead(Eye, cells_budget);
 
 	// the top view of the tracks wants the terrain as far as the corners of the screen, as fine as its pixels need, though no
 	// farther than the scenery reaches in the game: zoomed out, the tracks alone are drawn farther

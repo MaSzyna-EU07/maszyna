@@ -302,6 +302,13 @@ public:
 	// generates renderable version of held non-instanced geometry in specified geometry bank, the shapes in shapeBank
     void
         create_geometry( gfx::geometrybank_handle const &Bank, gfx::geometrybank_handle const &shapeBank );
+    // makes what create_geometry() makes, the paths one after another till the Deadline passes, at least one; the next call goes on
+    // where this one stopped, the traction and the lines are made with the last path. returns: whether it's all made
+    bool
+        MakeGeometry( gfx::geometrybank_handle const &Bank, gfx::geometrybank_handle const &shapeBank, std::chrono::steady_clock::time_point Deadline );
+    // whether the geometry of the Path is made, the cell made whole or in part (MakeGeometry())
+    bool
+        PathMade( TTrack const &Path ) const;
 	// the planes of the clumps of grass moved out of the shapes, to be drawn as the blades of the grass near (scene/grassclumps.h)
 	void
 	    TakeGrassClumps();
@@ -450,6 +457,9 @@ public:
     } m_directories;
     // animation of owned items (legacy code, clean up along with track refactoring)
     bool m_geometrycreated { false };
+    bool shapesMade { false }; // the geometry of the shapes is made (MakeGeometry())
+    bool allMade { false }; // MakeGeometry() is through with the cell, whatever it held
+    std::size_t pathsMade { 0 }; // the paths whose geometry is made, the first of m_paths, while the cell is made in part (MakeGeometry())
 	unsigned int m_framestamp { 0 }; // id of last rendered gfx frame
     TTrack *tTrackAnim = nullptr; // obiekty do przeliczenia animacji
 	command_relay m_relay;
@@ -568,10 +578,18 @@ public:
     // frame, so the walks don't
     bool
         MakeGeometry( std::chrono::steady_clock::time_point Deadline );
+    // makes what create_geometry() makes first, what the section holds itself (the geometry of the region file and of the binary
+    // terrain files, its shapes), not the geometry of its cells
+    void
+        MakeShapeGeometry();
     // whether the geometry of the cell of Location is made: what is added there makes its own then, what is added to a cell not made yet
     // is made with the cell (MakeGeometry() makes the cells one after another, so a section can be made only in part)
     bool
         GeometryMadeAt( glm::dvec3 const &Location );
+    // whether the geometry of the Path is made: GeometryMadeAt() its location, and in a cell made in part, the path among those made
+    // (basic_cell::MakeGeometry()). a path not made yet is made with the rest of its cell, it isn't to be made anew before that
+    bool
+        GeometryMadeFor( TTrack const &Path );
     // makes the geometry of the shapes from the block of the cache of the shapes of the section, if it has one that goes with the
     // shapes loaded; the shapes it doesn't make are made as always
     void
@@ -847,6 +865,11 @@ public:
     // shapes among them, the nearest first, while the Budget lasts (basic_section::ShapesMade(), basic_section::MakeGeometry())
     void
         PrefetchShapes( glm::dvec3 const &Point, std::vector<route_prefetch::RoutePoint> const &Route, std::chrono::steady_clock::duration Budget );
+    // the cells of the sections around Point (the ring of PrefetchShapes()) whose own shapes are made but not all of their cells
+    // (basic_section::MakeShapeGeometry()), made the nearest first while the Budget lasts. a walk which reaches such a section first
+    // makes the rest of it at once, as before
+    void
+        MakeCellsAhead( glm::dvec3 const &Point, std::chrono::steady_clock::duration Budget );
     // world.streaming: the route ahead of the Vehicle, the way it moved since it was asked last, as far as it gets within the horizon at
     // its speed (route_prefetch::Reach()), a point every route_prefetch::step metres; none while it stands or for none
     std::vector<route_prefetch::RoutePoint>
