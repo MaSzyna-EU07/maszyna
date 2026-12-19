@@ -563,20 +563,16 @@ TController::control_lights() {
             else if( m_lighthints[ front ] == ( light::redmarker_left | light::headlight_right | light::headlight_upper ) ) {
                 cue_action( driver_hint::headcodepc2 );
             }
-            else {
+            else if( aiControlled ) {
                 // custom light pattern
-                if( aiControlled ) {
-                    pVehicles[ front ]->RaLightsSet( m_lighthints[ front ], -1 );
-                }
+                pVehicles[ front ]->RaLightsSet( m_lighthints[ front ], -1 );
             }
             // tail lights
             if( m_lighthints[ rear ] == -1 ) {
                 cue_action( driver_hint::headcodepc5 );
             }
-            else {
-                if( aiControlled ) {
-                    pVehicles[ rear ]->RaLightsSet( -1, m_lighthints[ rear ] );
-                }
+            else if( aiControlled ) {
+                pVehicles[ rear ]->RaLightsSet( -1, m_lighthints[ rear ] );
             }
         }
         // for shunting mode

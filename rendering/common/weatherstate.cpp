@@ -76,6 +76,47 @@ glm::vec3 star_color(float const Temperature)
 	return glm::mix(color, glm::vec3{1.f}, 0.5f);
 }
 
+// the uniforms of a layer of the clouds, in the camera's place in the noise: how much light the layer lets through
+float fill_cloud_layer(gl::cloud_layer_ubs &Target, weather_conditions const &Conditions, std::size_t const Index, glm::dvec2 const &Cloudoffset, glm::dvec3 const &Camera, glm::dvec2 const &Wind, double const Time)
+{
+	auto const &layer{Conditions.clouds[Index]};
+	auto const &genus{cloud_genus_info(layer.type)};
+	Target.heights = glm::vec4{layer.base, layer.top, 1.f / std::max(layer.top - layer.base, 1.f), static_cast<float>(layer.type)};
+	auto const shapetile{static_cast<double>(genus.cell) * SHAPE_TILE_CELLS};
+	auto const coveragetile{static_cast<double>(genus.spread) * COVERAGE_TILE_SPREADS};
+	Target.shape = glm::vec4{layer.coverage, genus.extinction * layer.density, static_cast<float>(1.0 / shapetile), genus.erosion};
+	Target.profile = glm::vec4{genus.bottom, genus.top, genus.top_variation, genus.anvil};
+	// the higher, the faster the wind carries them
+	auto const offset{Cloudoffset * (1.0 + static_cast<double>(layer.base) / 8000.0)};
+	// the camera's place in the noise, in the space stretched along the wind as the shaders take it
+	auto const place{glm::dvec2{Camera.x, Camera.z} - offset};
+	auto const along{glm::dot(place, Wind)};
+	auto const stretched{(place - Wind * along) + Wind * (along / std::max(static_cast<double>(genus.stretch), 1.0))};
+	Target.motion = glm::vec4{static_cast<float>(wrap(stretched.x, shapetile)), static_cast<float>(wrap(stretched.y, shapetile)), static_cast<float>(1.0 / coveragetile), genus.stretch};
+	// the clouds change their shapes slowly; the seed moves the layers apart in the noise
+	auto const evolution{std::fmod(static_cast<double>(Conditions.seed) * 0.6180339887 + static_cast<double>(Index) * 0.37 + Time * 0.00002, 1.0)};
+	Target.extra = glm::vec4{genus.flat ? 1.f : 0.f, static_cast<float>(evolution), static_cast<float>(wrap(stretched.x, coveragetile)), static_cast<float>(wrap(stretched.y, coveragetile))};
+	return 1.f - std::clamp(layer.coverage * genus.opacity * std::min(layer.density, 1.5f), 0.f, 1.f);
+}
+// the snow cover and the state of the rails and of the surfaces in the open, for the shaders
+template <class Weather> void fill_surface_state(gl::weather_ubs &Block, Weather const &weather)
+{
+	auto const &snow{weather.snow()};
+	auto const drifting{snow.drift_wind()};
+	auto const driftspeed{glm::length(drifting)};
+	auto const driftdirection{driftspeed > 1e-3f ? drifting / driftspeed : glm::vec2{0.f, 1.f}};
+	auto const depth{Global.gfx_snow > 0 ? snow.depth() : 0.f};
+	Block.snow_cover = glm::vec4{depth, snow.fresh(), snow.wetness(), snow.falling()};
+	Block.snow_drift = glm::vec4{driftdirection.x, driftdirection.y, snow.drift(), driftspeed};
+	Block.snow_wind = glm::vec4{snow.wind().x, snow.wind().y, snow.blowing(), Global.gfx_snow > 0 ? snow.plaster() : 0.f};
+	// the rails and the surfaces in the open, as the physics of the vehicles has them; dry and clean to the shading without
+	// gfx.wetsurfaces (apply_wet() of light_common.glsl reads the water and the ice)
+	auto const &rails{weather.rails().state()};
+	auto const wet{Global.gfx_wetsurfaces};
+	// nothing of it goes to the shaders without its switch: the surfaces with gfx.wetsurfaces, the ice of the wires with the weather
+	// in the physics (gfx::wire_ice_now())
+	Block.surface_state = glm::vec4{wet ? rails.water : 0.f, wet ? rails.ice : 0.f, wet ? rails.leaves : 0.f, gfx::wire_ice_now().ice * 1000.f};
+}
 } // namespace
 
 namespace gfx
@@ -156,22 +197,8 @@ void weather_state::update(float const Atmosphereweight, bool const Skyview, glm
 	auto const speed{glm::length(velocity)};
 	auto const wind{speed > 1e-3f ? glm::dvec2{velocity / speed} : glm::dvec2{1.0, 0.0}};
 	m_weather.cloud_wind = glm::vec4{static_cast<float>(wind.x), static_cast<float>(wind.y), speed, m_cloud_detail_scale};
-	// the snow cover
-	auto const &snow{weather.snow()};
-	auto const drifting{snow.drift_wind()};
-	auto const driftspeed{glm::length(drifting)};
-	auto const driftdirection{driftspeed > 1e-3f ? drifting / driftspeed : glm::vec2{0.f, 1.f}};
-	auto const depth{Global.gfx_snow > 0 ? snow.depth() : 0.f};
-	m_weather.snow_cover = glm::vec4{depth, snow.fresh(), snow.wetness(), snow.falling()};
-	m_weather.snow_drift = glm::vec4{driftdirection.x, driftdirection.y, snow.drift(), driftspeed};
-	m_weather.snow_wind = glm::vec4{snow.wind().x, snow.wind().y, snow.blowing(), Global.gfx_snow > 0 ? snow.plaster() : 0.f};
-	// the rails and the surfaces in the open, as the physics of the vehicles has them; dry and clean to the shading without
-	// gfx.wetsurfaces (apply_wet() of light_common.glsl reads the water and the ice)
-	auto const &rails{weather.rails().state()};
-	auto const wet{Global.gfx_wetsurfaces};
-	// nothing of it goes to the shaders without its switch: the surfaces with gfx.wetsurfaces, the ice of the wires with the weather
-	// in the physics (gfx::wire_ice_now())
-	m_weather.surface_state = glm::vec4{wet ? rails.water : 0.f, wet ? rails.ice : 0.f, wet ? rails.leaves : 0.f, wire_ice_now().ice * 1000.f};
+	fill_surface_state(m_weather, weather);
+	auto const &cloudoffset{weather.cloud_offset()};
 	for (std::size_t i = 0; i < gl::MAX_CLOUD_LAYERS; ++i)
 	{
 		auto &target{m_weather.cloud_layers[i]};
@@ -180,24 +207,7 @@ void weather_state::update(float const Atmosphereweight, bool const Skyview, glm
 			target = gl::cloud_layer_ubs{};
 			continue;
 		}
-		auto const &layer{conditions.clouds[i]};
-		auto const &genus{cloud_genus_info(layer.type)};
-		target.heights = glm::vec4{layer.base, layer.top, 1.f / std::max(layer.top - layer.base, 1.f), static_cast<float>(layer.type)};
-		auto const shapetile{static_cast<double>(genus.cell) * SHAPE_TILE_CELLS};
-		auto const coveragetile{static_cast<double>(genus.spread) * COVERAGE_TILE_SPREADS};
-		target.shape = glm::vec4{layer.coverage, genus.extinction * layer.density, static_cast<float>(1.0 / shapetile), genus.erosion};
-		target.profile = glm::vec4{genus.bottom, genus.top, genus.top_variation, genus.anvil};
-		// the higher, the faster the wind carries them
-		auto const offset{glm::dvec2{weather.cloud_offset()} * (1.0 + static_cast<double>(layer.base) / 8000.0)};
-		// the camera's place in the noise, in the space stretched along the wind as the shaders take it
-		auto const place{glm::dvec2{Camera.x, Camera.z} - offset};
-		auto const along{glm::dot(place, wind)};
-		auto const stretched{(place - wind * along) + wind * (along / std::max(static_cast<double>(genus.stretch), 1.0))};
-		target.motion = glm::vec4{static_cast<float>(wrap(stretched.x, shapetile)), static_cast<float>(wrap(stretched.y, shapetile)), static_cast<float>(1.0 / coveragetile), genus.stretch};
-		// the clouds change their shapes slowly; the seed moves the layers apart in the noise
-		auto const evolution{std::fmod(static_cast<double>(conditions.seed) * 0.6180339887 + static_cast<double>(i) * 0.37 + time * 0.00002, 1.0)};
-		target.extra = glm::vec4{genus.flat ? 1.f : 0.f, static_cast<float>(evolution), static_cast<float>(wrap(stretched.x, coveragetile)), static_cast<float>(wrap(stretched.y, coveragetile))};
-		m_average_transmittance *= 1.f - std::clamp(layer.coverage * genus.opacity * std::min(layer.density, 1.5f), 0.f, 1.f);
+		m_average_transmittance *= fill_cloud_layer(target, conditions, i, cloudoffset, Camera, wind, time);
 	}
 	if (Global.gfx_clouds <= 0)
 		m_average_transmittance = 1.f;
