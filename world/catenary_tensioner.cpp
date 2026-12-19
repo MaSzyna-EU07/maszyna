@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include <numbers>
 #include <fstream>
 #include <sstream>
+#include <string_view>
 
 namespace catenary {
 
@@ -473,7 +474,7 @@ void device_beam( device_context &Context ) {
     if( false == number_of( words[ 2 ], device.beam_reach ) || false == number_of( words[ 4 ], device.beam_shackle.length ) ) { Context.reader.report( "bad beam fitting" ); }
 }
 
-tensioner_link &clamp_link_of( tensioner_device &Device, std::string const &Keyword ) {
+tensioner_link &clamp_link_of( tensioner_device &Device, std::string_view const Keyword ) {
     if( Keyword == "messenger_clamp" ) { return Device.messenger_clamp; }
     if( Keyword == "contact_clamp" ) { return Device.contact_clamp; }
     if( Keyword == "contact_clamp_old" ) { return Device.contact_clamp_old; }
