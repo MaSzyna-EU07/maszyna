@@ -197,12 +197,12 @@ static double const SpO = 0.5067; // przekroj przewodu 1" w l/m
 /// Brake handle position table for FV4a-family valves (range -2..6).
 /// Each row holds {flow speed, target brake pipe pressure [bar]} for the matching position index (offset by +2).
 /// </summary>
-static double const BPT[9][2] = {{0, 5.0}, {7, 5.0}, {2.0, 5.0}, {4.5, 4.6}, {4.5, 4.2}, {4.5, 3.8}, {4.5, 3.4}, {4.5, 2.8}, {8, 2.8}};
+static std::array<std::array<double, 2>, 9> const BPT = {{{0, 5.0}, {7, 5.0}, {2.0, 5.0}, {4.5, 4.6}, {4.5, 4.2}, {4.5, 3.8}, {4.5, 3.4}, {4.5, 2.8}, {8, 2.8}}};
 /// <summary>
 /// Brake handle position table for the Matrosow 394 valve (range -1..5).
 /// Each row holds {flow speed, target brake pipe pressure [bar]} for the matching position index (offset by +1).
 /// </summary>
-static double const BPT_394[7][2] = {{13, 10.0}, {5, 5.0}, {0, -1}, {5, -1}, {5, 0.0}, {5, 0.0}, {18, 0.0}};
+static std::array<std::array<double, 2>, 7> const BPT_394 = {{{13, 10.0}, {5, 5.0}, {0, -1}, {5, -1}, {5, 0.0}, {5, 0.0}, {18, 0.0}}};
 
 /// <summary>
 /// Bit flags for the universal brake button — actions that can be triggered
