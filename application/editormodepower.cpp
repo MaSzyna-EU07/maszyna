@@ -441,30 +441,14 @@ void power_editor::turn_along(std::size_t const Index)
 namespace
 {
 
-// the states a conductor is checked in, as the design of a line takes them: the most sag at +40 C, the most pull at -25 C,
-// and both at -5 C under the normal ice where the catalogue gives its load (more than the bare conductor's)
+// the temperatures a conductor is checked at, as the design of a line takes them: the most sag at +40 C, the most pull at
+// -25 C (and both under the ice, powerline::WireStates())
 double constexpr kWarmest{40.0};
 double constexpr kColdest{-25.0};
-double constexpr kIced{-5.0};
 // m, the least height of a conductor over the ground when the catalogue has none (N SEP-E-003: 4.5 m and 0.5 m spare)
 double constexpr kGroundClearance{5.0};
 // m, the shortest span between two poles: closer they stand at the same place
 double constexpr leastSpan{0.5};
-
-struct wire_state
-{
-	double temperature{0.0};
-	double load{1.0};
-};
-
-std::vector<wire_state> wire_states(powerline::Conductor const &Wire, double const Temperature)
-{
-	std::vector<wire_state> states;
-	states.emplace_back(Temperature, 1.0);
-	if (Wire.referenceLoad > 1.0)
-		states.emplace_back(kIced, Wire.referenceLoad);
-	return states;
-}
 
 // a conductor of the span: between its fixing on the pole before and the one on the next pole, of the tension section of
 // those spans (the new one last)
@@ -491,11 +475,9 @@ std::string sag_problem(span_wire const &Span, double const GroundFrom, double c
 	auto const length{glm::length(plan(Span.to - Span.from))};
 	if (false == ruling.has_value() || length <= 0.0)
 		return STR("The conductor can't hang in this span");
-	for (auto const &state : wire_states(Span.wire, kWarmest))
+	for (auto const &state : powerline::WireStates(Span.wire, kWarmest))
 	{
-		auto const stress{powerline::StressAt(Span.wire, *ruling, state.temperature, state.load)};
-		auto const parameter{powerline::CatenaryParameter(Span.wire, stress, state.load)};
-		auto const least{powerline::LeastClearance(length, Span.to.y - Span.from.y, parameter, GroundFrom - Span.from.y, GroundTo - Span.from.y)};
+		auto const least{powerline::ClearanceIn(Span.wire, *ruling, state, length, Span.to.y - Span.from.y, GroundFrom - Span.from.y, GroundTo - Span.from.y)};
 		if (false == least.has_value())
 			return STR("The conductor can't hang in this span");
 		if (*least >= Clearance)
@@ -513,10 +495,7 @@ double greatest_tension(span_wire const &Span)
 	auto const ruling{powerline::RulingSpan(Span.section)};
 	if (false == ruling.has_value())
 		return 0.0;
-	double tension{0.0};
-	for (auto const &state : wire_states(Span.wire, kColdest))
-		tension = std::max(tension, powerline::TensionOf(Span.wire, powerline::StressAt(Span.wire, *ruling, state.temperature, state.load)));
-	return tension;
+	return powerline::GreatestTension(Span.wire, *ruling, kColdest);
 }
 
 powerline::Pull pull_toward(glm::dvec3 const &Fixing, glm::dvec3 const &Toward, double const Tension, double const Ground)
@@ -537,17 +516,8 @@ bool crosses_catenary(glm::dvec3 const &From, glm::dvec3 const &To)
 	});
 }
 
-// what a pole bears at its top as its maker gives it: the same every way for a round one, along and across the line for a
-// ZN one; Height above the ground, where the force is given
-struct pole_strength
-{
-	double along{0.0}; // N
-	double across{0.0}; // N
-	double height{0.0}; // m
-	bool round{true};
-};
-
-std::optional<pole_strength> strength_of(powerline::PoleSpec const &Spec)
+// what a pole of the Spec bears at its top as its maker gives it, from the catalogue
+std::optional<powerline::PoleStrength> strength_of(powerline::PoleSpec const &Spec)
 {
 	auto const &catalogue{PowerlineCatalogue()};
 	auto const depth{Spec.depth.has_value() ? *Spec.depth : catalogue.EmbedmentDepth(Spec.family).value_or(0.0)};
@@ -556,50 +526,32 @@ std::optional<pole_strength> strength_of(powerline::PoleSpec const &Spec)
 	{
 	case spun:
 		if (auto const *pole{catalogue.FindSpun(Spec.code)}; pole != nullptr)
-			return pole_strength{pole->force, pole->force, pole->length - depth, true};
+			return powerline::PoleStrength{pole->force, pole->force, pole->length - depth, true};
 		break;
 	case zn:
 		if (auto const *pole{catalogue.FindZn(Spec.code)}; pole != nullptr)
-			return pole_strength{pole->forceAlong, pole->forceAcross, pole->length - depth, false};
+			return powerline::PoleStrength{pole->forceAlong, pole->forceAcross, pole->length - depth, false};
 		break;
 	case lighting:
 		if (auto const *pole{catalogue.FindLighting(Spec.code)}; pole != nullptr && pole->force > 0.0)
-			return pole_strength{pole->force, pole->force, pole->length - depth, true};
+			return powerline::PoleStrength{pole->force, pole->force, pole->length - depth, true};
 		break;
 	case steel:
 		// the moment it bears at the foot, as a force at its top
 		if (auto const *pole{catalogue.FindSteel(Spec.code)}; pole != nullptr && pole->moment > 0.0 && pole->height > 0.0)
-			return pole_strength{pole->moment / pole->height, pole->moment / pole->height, pole->height, true};
+			return powerline::PoleStrength{pole->moment / pole->height, pole->moment / pole->height, pole->height, true};
 		break;
 	}
 	return std::nullopt;
 }
 
-// the force (N) the pulls bend the pole with at the height of its strength, and the force it bears that way; nullopt when
-// its maker gives none
-struct bending
-{
-	double force{0.0};
-	double bears{0.0};
-};
-
-std::optional<bending> bending_of(std::vector<powerline::Pull> const &Pulls, powerline::PoleSpec const &Spec, double const Yaw)
+// how the pulls bend a pole of the Spec; nullopt when its maker gives no strength
+std::optional<powerline::Bending> bending_of(std::vector<powerline::Pull> const &Pulls, powerline::PoleSpec const &Spec, double const Yaw)
 {
 	auto const strength{strength_of(Spec)};
-	if (false == strength.has_value() || strength->height <= 0.0 || strength->along <= 0.0 || strength->across <= 0.0)
+	if (false == strength.has_value())
 		return std::nullopt;
-	glm::dvec2 sum{0.0};
-	for (auto const &pull : Pulls)
-		sum += glm::dvec2{pull.towardX, pull.towardZ} * (pull.tension * pull.height / strength->height);
-	if (strength->round)
-		return bending{glm::length(sum), strength->along};
-	// the axes of the pole turned by its yaw round +y: x along the line, z across it
-	auto const yaw{glm::radians(Yaw)};
-	auto const along{std::abs(glm::dot(sum, glm::dvec2{std::cos(yaw), -std::sin(yaw)}))};
-	auto const across{std::abs(glm::dot(sum, glm::dvec2{std::sin(yaw), std::cos(yaw)}))};
-	if (along / strength->along >= across / strength->across)
-		return bending{along, strength->along};
-	return bending{across, strength->across};
+	return powerline::BendingOf(Pulls, *strength, Yaw);
 }
 
 // m, the spans a line is checked in for its ends: from the shortest to the longest of a low voltage line, by a step
@@ -614,7 +566,7 @@ std::string end_problem(powerline::Conductor const &Wire, std::vector<glm::dvec3
 {
 	if (Fixings.empty())
 		return {};
-	std::optional<bending> least;
+	std::optional<powerline::Bending> least;
 	for (int span = kShortestSpan; span <= kLongestSpan; span += kSpanStep)
 	{
 		span_wire const wire{Wire, glm::dvec3{0.0}, glm::dvec3{0.0}, glm::dvec3{0.0}, false, std::vector{static_cast<double>(span)}};
