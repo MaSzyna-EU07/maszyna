@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 enum class logtype : unsigned int {
@@ -57,3 +58,5 @@ struct RecordedLog {
 void RecordLogs( std::vector<RecordedLog> *Lines );
 // logs the lines another thread recorded, as that thread would have logged them
 void LogRecorded( std::span<RecordedLog const> Lines );
+// the line goes into the lines this thread records, if it records (RecordLogs()); false when it doesn't, for the log
+bool RecordedLine( std::string_view Text, logtype Type, bool Error, bool ShownAsError );

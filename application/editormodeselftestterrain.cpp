@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "application/editormode.h"
+#include "editor/editorTrackBed.hpp"
 #include "editor/editorSettings.hpp"
 #include "editor/editorGeometry.hpp"
 #include "application/application.h"
@@ -636,6 +637,25 @@ editor_mode::selftest_result editor_mode::selftest_terrain(std::string const &co
 		m_streamer.modifier(std::move(modifier));
 		forget_ground();
 		WriteLog(format("SELFTEST terrainmodifier: %zu modifiers", m_streamer.modifiers().size()));
+		return selftest_result::handled;
+	}
+	if (command == "trackbedcut")
+	{
+		cut_track_bed();
+		// each slope piece with the extent of its outline, to see how far out its slope was found
+		for (auto const &patch : m_streamer.patches())
+		{
+			if (false == track_bed::CutAlongTracks(patch.name) || patch.outline.empty())
+				continue;
+			auto low{patch.outline.front()};
+			auto high{low};
+			for (auto const &point : patch.outline)
+			{
+				low = glm::min(low, point);
+				high = glm::max(high, point);
+			}
+			WriteLog(format("SELFTEST trackbedcut %s: x %.2f..%.2f z %.2f..%.2f", patch.name.c_str(), low.x, high.x, low.y, high.y));
+		}
 		return selftest_result::handled;
 	}
 	if (command == "terrainfill")
