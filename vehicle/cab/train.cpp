@@ -182,7 +182,7 @@ void insertTrainLights(dictionary_source &Dict, physics::Vehicle const &Occupied
 }
 
 // the electrodynamic brake pressure of the distributors which have one
-bool isElectroDynamicBrakeApplied(physics::Vehicle &Occupied)
+bool isElectroDynamicBrakeApplied(physics::Vehicle const &Occupied)
 {
 	bool bPN{false};
 	auto const &brakevalve{*Occupied.brakes.distributor};

@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "rendering/vulkan14/vulkan14context.h"
 #include "rendering/vulkan14/vulkan14commands.h"
+#include "rendering/vulkan14/vulkan14drawhelpers.h"
 #include "rendering/common/walksync.h"
 #include "rendering/common/shadersource.h"
 #include "model/AnimModel.h"
@@ -51,12 +52,6 @@ bool indirectDrawable(bool const Rendering, std::uint32_t const Count, vk14::sce
 	return !((false == Rendering) || (Count == 0) || (Program.vertices != vk14::vertex_kind::scene) || (Cull.command_buffer() == VK_NULL_HANDLE));
 }
 
-// draw_indirect(): the bank of the chunks isn't there
-template <class Banks, class Bank> bool bankMissing(Banks const &Store, Bank const Index)
-{
-	return (Index == 0) || (Index > Store.size()) || (Store[Index - 1] == nullptr);
-}
-
 // draw_indirect(): the blocks of Count recorded draws one after another in the window of the blocks; the multi draw picks them by the
 // number of the draw. ~0u: there is no room for them
 template <class State, class Recorded> std::uint32_t reserveDrawBlocks(State &Draw, vk14::window_ring const &Draws, Recorded const &Entries, std::size_t const First, std::uint32_t const Count)
@@ -84,26 +79,6 @@ template <class State, class Recorded> std::uint32_t reserveDrawBlocks(State &Dr
 		std::memcpy(slice.data + i * Draws.stride, &Entries[First + i].ubs, sizeof(gl::model_ubs));
 	}
 	return static_cast<std::uint32_t>((slice.offset - window.base) / Draws.stride);
-}
-
-// draw_indirect(): the number of the draw to the shaders, unless they have it
-template <class State> void pushDrawNumber(State &Draw, VkPipelineLayout const Layout, std::uint32_t const Block)
-{
-	if (Draw.pushed_draw == Block)
-	{
-		return;
-	}
-	vk14::draw_constants constants;
-	constants.draw = Block;
-	VkPushConstantsInfo info{};
-	info.sType = VK_STRUCTURE_TYPE_PUSH_CONSTANTS_INFO;
-	info.layout = Layout;
-	info.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
-	info.offset = 0;
-	info.size = sizeof(constants);
-	info.pValues = &constants;
-	Draw.commands->push_constants2(&info);
-	Draw.pushed_draw = Block;
 }
 
 // draw_indirect(): the indirect command, with the index buffer of the chunk bound unless it is
@@ -157,12 +132,33 @@ template <class Recorded, class Commands> bool sameDrawKind(Recorded const &Entr
 	       (Cmds[Other].indexed == Cmds[First].indexed);
 }
 
-// draw_indirect_depth(): the draws of one class of the prepass, one run after another. TextureOf(index, texture): the prepass draws it, with
-// the texture of the alpha test (class 2)
-template <class Counts, class TextureOf, class SameKind, class Walk, class Draw>
-void drawPrepassClass(Counts &Total, std::size_t const Count, std::size_t const Longest, bool const Merge, bool const Alpha, TextureOf const &textureOf, SameKind const &sameKind, Walk const &walk, Draw const &draw)
+// draw_indirect_depth(): the draws of one class of the prepass: how many there are, the longest run of them, whether the runs go
+// in one multi draw, and whether the class has the alpha test (class 2)
+struct prepass_class_draws
 {
-	for (std::size_t index = 0; index < Count;)
+	std::size_t count;
+	std::size_t longest;
+	bool merge;
+	bool alpha;
+};
+
+// draw_indirect_depth(): what the draws of a class of the prepass are made with. textureOf(index, texture): the prepass draws it,
+// with the texture of the alpha test (class 2); sameKind(index, other): the two can go in one multi draw; walk(texture): the
+// texture put in its unit; draw(index, drawcount): the run drawn, false when it was left out
+template <class TextureOf, class SameKind, class Walk, class Draw> struct prepass_class_calls
+{
+	TextureOf const &textureOf;
+	SameKind const &sameKind;
+	Walk const &walk;
+	Draw const &draw;
+};
+
+// draw_indirect_depth(): the draws of one class of the prepass, one run after another
+template <class Counts, class Callables> void drawPrepassClass(Counts &Total, prepass_class_draws const &Draws, Callables const &Calls)
+{
+	auto const &textureOf{Calls.textureOf};
+	auto const &sameKind{Calls.sameKind};
+	for (std::size_t index = 0; index < Draws.count;)
 	{
 		texture_handle texture;
 		if (false == textureOf(index, texture))
@@ -170,20 +166,20 @@ void drawPrepassClass(Counts &Total, std::size_t const Count, std::size_t const 
 			++index;
 			continue;
 		}
-		if (Alpha)
+		if (Draws.alpha)
 		{
-			walk(texture);
+			Calls.walk(texture);
 		}
 		auto last{index + 1};
-		if (Merge)
+		if (Draws.merge)
 		{
 			// the draws which follow in the same bank and of the same primitive, with the same texture for the alpha test. the
 			// material doesn't matter to the depth
 			texture_handle othertexture;
-			last = runEnd(index, Count, Longest, [&sameKind, &textureOf, &othertexture, &texture, index](std::size_t const Other) { return sameKind(index, Other) && textureOf(Other, othertexture) && (othertexture == texture); });
+			last = runEnd(index, Draws.count, Draws.longest, [&sameKind, &textureOf, &othertexture, &texture, index](std::size_t const Other) { return sameKind(index, Other) && textureOf(Other, othertexture) && (othertexture == texture); });
 		}
 		auto const drawcount{static_cast<std::uint32_t>(last - index)};
-		countRun(Total, draw(index, drawcount), drawcount);
+		countRun(Total, Calls.draw(index, drawcount), drawcount);
 		index = last;
 	}
 }
@@ -657,7 +653,7 @@ bool vulkan14_renderer::draw_indirect(vk14::instance_cull const &Cull, command_s
 		return false;
 	}
 	auto const &geometry{first.geometry};
-	if (bankMissing(m_banks, geometry.bank))
+	if (vk14::draw_helpers::bankMissing(m_banks, geometry.bank))
 	{
 		return false;
 	}
@@ -709,7 +705,7 @@ bool vulkan14_renderer::draw_indirect(vk14::instance_cull const &Cull, command_s
 	{
 		push_textures();
 	}
-	pushDrawNumber(draw, scene.scene_layout, block);
+	vk14::draw_helpers::pushDrawNumber(draw, scene.scene_layout, block);
 	bind_chunk_buffers(chunk);
 	issueIndirectCommand(draw, chunk, Cull, static_cast<VkDeviceSize>(Cull.draw_command_offset(Set, First)), Count);
 	draw.draws += Count;
@@ -818,7 +814,8 @@ vulkan14_renderer::indirect_counts vulkan14_renderer::draw_indirect_depth(vk14::
 		auto const sameKind = [this](std::size_t const Index, std::size_t const Other) { return sameDrawKind(m_indirectdraws, m_indirectcommands, Index, Other); };
 		auto const walk = [this](texture_handle const Texture) { walk_texture(0, Texture); };
 		auto const drawRun = [this, &Cull, Set, multidraw, &program, blend](std::size_t const Index, std::uint32_t const Drawcount) { return draw_indirect(Cull, Set, Index, Drawcount, runProgram(multidraw, program), blend); };
-		drawPrepassClass(counts, count, longest, multidraw != nullptr, prepassclass == 2, textureOf, sameKind, walk, drawRun);
+		prepass_class_calls<decltype(textureOf), decltype(sameKind), decltype(walk), decltype(drawRun)> const calls{textureOf, sameKind, walk, drawRun};
+		drawPrepassClass(counts, prepass_class_draws{count, longest, multidraw != nullptr, prepassclass == 2}, calls);
 	}
 	if (insidecolour)
 	{

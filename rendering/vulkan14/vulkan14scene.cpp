@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/common/memoryreport.h"
 #include "rendering/vulkan14/vulkan14context.h"
 #include "rendering/vulkan14/vulkan14commands.h"
+#include "rendering/vulkan14/vulkan14drawhelpers.h"
 #include "rendering/common/walksync.h"
 #include "rendering/nullrenderer.h"
 #include "model/Model3d.h"
@@ -2493,12 +2494,6 @@ template <class State> bool programReady(State const &Draw)
 	return (Draw.rendering) && (Draw.program != nullptr) && (Draw.program->vertices == vk14::vertex_kind::scene);
 }
 
-// the bank of the chunk isn't there
-template <class Banks, class Bank> bool bankMissing(Banks const &Store, Bank const Index)
-{
-	return (Index == 0) || (Index > Store.size()) || (Store[Index - 1] == nullptr);
-}
-
 // the depth pass of the scene and the probe of the cab draw triangles of what the programs of the prepass draw
 template <class State> bool depthPassSkips(State const &Draw, bool const Triangles)
 {
@@ -2513,26 +2508,6 @@ template <class State> vk14::blend_mode walkBlend(State const &Draw)
 		return vk14::blend_mode::scene_additive;
 	}
 	return Draw.blending ? vk14::blend_mode::scene_alpha : vk14::blend_mode::none;
-}
-
-// the number of the draw to the shaders, unless they have it
-template <class State> void pushDrawNumber(State &Draw, VkPipelineLayout const Layout)
-{
-	if (Draw.pushed_draw == Draw.block)
-	{
-		return;
-	}
-	vk14::draw_constants constants;
-	constants.draw = Draw.block;
-	VkPushConstantsInfo info{};
-	info.sType = VK_STRUCTURE_TYPE_PUSH_CONSTANTS_INFO;
-	info.layout = Layout;
-	info.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
-	info.offset = 0;
-	info.size = sizeof(constants);
-	info.pValues = &constants;
-	Draw.commands->push_constants2(&info);
-	Draw.pushed_draw = Draw.block;
 }
 
 // the draw call of the chunk, with the index buffer of the chunk bound unless it is
@@ -2560,7 +2535,7 @@ void vulkan14_renderer::draw_chunk(gfx::geometry_handle const &Geometry, bool co
 	{
 		return;
 	}
-	if (bankMissing(m_banks, Geometry.bank))
+	if (vk14::draw_helpers::bankMissing(m_banks, Geometry.bank))
 	{
 		return;
 	}
@@ -2620,7 +2595,7 @@ void vulkan14_renderer::draw_chunk(gfx::geometry_handle const &Geometry, bool co
 	{
 		push_textures();
 	}
-	pushDrawNumber(draw, scene.scene_layout);
+	vk14::draw_helpers::pushDrawNumber(draw, scene.scene_layout, draw.block);
 	bind_chunk_buffers(chunk);
 	auto const firstinstance{m_current_instance_count > 0 ? m_current_instance_base : 0u};
 	issueChunkDraw(draw, chunk, instances, firstinstance);

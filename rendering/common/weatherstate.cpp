@@ -101,7 +101,7 @@ float fill_cloud_layer(gl::cloud_layer_ubs &Target, weather_conditions const &Co
 // the snow cover and the state of the rails and of the surfaces in the open, for the shaders
 template <class Weather> void fill_surface_state(gl::weather_ubs &Block, Weather const &weather)
 {
-		auto const &snow{weather.snow()};
+	auto const &snow{weather.snow()};
 	auto const drifting{snow.drift_wind()};
 	auto const driftspeed{glm::length(drifting)};
 	auto const driftdirection{driftspeed > 1e-3f ? drifting / driftspeed : glm::vec2{0.f, 1.f}};
