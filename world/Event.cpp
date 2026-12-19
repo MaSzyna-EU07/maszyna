@@ -488,7 +488,7 @@ getvalues_event::init() {
     init_targets( simulation::Memory, "memory cell" );
     // custom target initialization code
     for( auto &target : m_targets ) {
-        auto const *targetcell { static_cast<TMemCell *>( std::get<scene::basic_node *>( target ) ) };
+        auto *targetcell { static_cast<TMemCell *>( std::get<scene::basic_node *>( target ) ) };
         if( targetcell == nullptr ) { continue; }
         if( targetcell->IsVelocity() ) {
             // jeśli odczyt komórki a komórka zawiera komendę SetVelocity albo ShuntVelocity
@@ -1170,7 +1170,7 @@ logvalues_event::run_() {
     else {
         // jeśli była podana nazwa komórki
         for( auto &target : m_targets ) {
-            auto const *targetcell { static_cast<TMemCell *>( std::get<scene::basic_node *>( target ) ) };
+            auto *targetcell { static_cast<TMemCell *>( std::get<scene::basic_node *>( target ) ) };
             if( targetcell == nullptr ) { continue; }
             targetcell->LogValues();
         }
@@ -2998,7 +2998,7 @@ event_manager::take_out( std::function<bool( basic_event const * )> const &Taken
 
     std::vector<basic_event *> out;
     auto constexpr gone { static_cast<std::size_t>( -1 ) };
-    std::vector<std::size_t> places( m_events.size(), gone );
+    std::vector places( m_events.size(), gone );
     event_sequence events;
     std::vector<std::uint64_t> births;
     for( std::size_t index = 0; index < m_events.size(); ++index ) {
@@ -3020,7 +3020,7 @@ event_manager::take_out( std::function<bool( basic_event const * )> const &Taken
     // the events of a name left stay in their order
     repeated_names<basic_event>::Relink( m_events, taken );
     // a name leads to the first event of the name, the later ones are appended to it (insert())
-    std::unordered_set<std::string> orphaned;
+    std::unordered_set<std::string, transparent_string_hash, std::equal_to<>> orphaned;
     for( auto entry { m_eventmap.begin() }; entry != m_eventmap.end(); ) {
         if( auto const place { places[ entry->second ] }; place != gone ) {
             entry->second = place;

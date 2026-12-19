@@ -845,7 +845,7 @@ void editor_road::apply(std::vector<std::pair<road_node *, road_node::state>> co
 		add_unique(roads, change.first);
 	if (roads.empty())
 		return;
-	refresh(roads, {}, [&]() {
+	refresh(roads, {}, [&Changes]() {
 		for (auto const &change : Changes)
 		{
 			change.first->define(change.second);
@@ -862,7 +862,7 @@ void editor_road::remove(std::vector<road_node *> const &Roads)
 			add_unique(roads, road);
 	if (roads.empty())
 		return;
-	refresh(roads, {}, [&]() {
+	refresh(roads, {}, [&roads]() {
 		for (auto *road : roads)
 		{
 			road->m_editorremoved = true;
@@ -879,7 +879,7 @@ void editor_road::revive(std::vector<road_node *> const &Roads)
 			add_unique(roads, road);
 	if (roads.empty())
 		return;
-	refresh(roads, {}, [&]() {
+	refresh(roads, {}, [&roads]() {
 		for (auto *road : roads)
 		{
 			road->m_editorremoved = false;
@@ -896,7 +896,7 @@ void editor_road::apply(std::vector<std::pair<junction_node *, junction_node::st
 		add_unique(junctions, change.first);
 	if (junctions.empty())
 		return;
-	refresh({}, junctions, [&]() {
+	refresh({}, junctions, [&Changes]() {
 		for (auto const &change : Changes)
 		{
 			if (change.first == nullptr)
@@ -942,7 +942,7 @@ void editor_road::remove(std::vector<junction_node *> const &Junctions)
 			add_unique(junctions, junction);
 	if (junctions.empty())
 		return;
-	refresh({}, junctions, [&]() {
+	refresh({}, junctions, [&junctions]() {
 		for (auto *junction : junctions)
 		{
 			junction->m_editorremoved = true;
@@ -959,7 +959,7 @@ void editor_road::revive(std::vector<junction_node *> const &Junctions)
 			add_unique(junctions, junction);
 	if (junctions.empty())
 		return;
-	refresh({}, junctions, [&]() {
+	refresh({}, junctions, [&junctions]() {
 		for (auto *junction : junctions)
 		{
 			junction->m_editorremoved = false;

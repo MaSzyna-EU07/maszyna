@@ -615,7 +615,7 @@ bool editor_mode::profile_restore_parts()
 		line.push_back(point);
 	}
 	if (line.empty() || line.front().chainage > 0.5)
-		line.insert(line.begin(), profile::pvi{0.0, start.value_or(samples.front().position.y)});
+		line.emplace(line.begin(), 0.0, start.value_or(samples.front().position.y));
 	else
 		line.front().chainage = 0.0;
 	if (line.back().chainage < length - 0.5)
@@ -797,8 +797,8 @@ std::pair<std::size_t, std::size_t> editor_mode::profile_refit_stored(std::unord
 			chainages.push_back(sample.chainage);
 			heights.push_back(sample.position.y);
 		}
-		std::vector<double> const tolerances(samples.size(), kTolerance * 0.5);
-		std::vector<double> const reaches(samples.size(), kReach);
+		std::vector const tolerances(samples.size(), kTolerance * 0.5);
+		std::vector const reaches(samples.size(), kReach);
 		profile::ground_fit options;
 		options.tolerance = kTolerance;
 		options.grade_max = kSteepest;
@@ -1048,7 +1048,7 @@ void editor_mode::profile_resample()
 		}
 		else if (span.track->eType != tt_Normal)
 		{
-			context.switches.push_back({span.from, span.to, span.track->name()});
+			context.switches.emplace_back(span.from, span.to, span.track->name());
 			open.reset();
 		}
 	}
@@ -1069,7 +1069,7 @@ void editor_mode::profile_resample()
 				// the stretches of a switch on the route are its own zone already
 				auto const inside{std::any_of(context.switches.begin(), context.switches.begin() + static_cast<std::ptrdiff_t>(before), [&](auto const &Zone) { return a >= Zone.from - 0.5 && b <= Zone.to + 0.5; })};
 				if (false == inside && b - a > 0.1)
-					context.switches.push_back({a, b, STR("shared timbers")});
+					context.switches.emplace_back(a, b, STR("shared timbers"));
 			}
 		}
 		std::ranges::sort(context.switches, [](auto const &Left, auto const &Right) { return Left.from < Right.from; });
@@ -1083,9 +1083,9 @@ void editor_mode::profile_resample()
 	auto const inherits = [&](bool const Joined, double const Elevation, double const Grade) {
 		if (false == Joined || adjoining == nullptr || adjoining->eType != tt_Switch)
 			return std::string{};
-		auto const found{switch_store::named(*adjoining)};
+		auto const switchRecord{switch_store::named(*adjoining)};
 		auto const point{entered ? "P1" : path == 0 ? "P2" : "P4"};
-		return format(STR_C("Grade line from the switch %s (%s): %.2f m, %+.2f per mille"), (found ? switch_store::label(*found) : adjoining->name()).c_str(), point, Elevation, Grade * 1000.0);
+		return format(STR_C("Grade line from the switch %s (%s): %.2f m, %+.2f per mille"), (switchRecord ? switch_store::label(*switchRecord) : adjoining->name()).c_str(), point, Elevation, Grade * 1000.0);
 	};
 	context.start_joined = editor_track::adjoining_grade(state.route, false, context.start_grade, &adjoining, &path, &entered);
 	state.start_inherits = inherits(context.start_joined, context.start_elevation, context.start_grade);
@@ -1290,7 +1290,7 @@ std::pair<int, int> editor_mode::profile_generate_ground(std::vector<std::pair<d
 				}
 				heights[iz * side + ix] = static_cast<float>(best < state.terrain.size() && std::isfinite(state.terrain[best]) ? state.terrain[best] : profile::elevation(state.line, samples[best].chainage) - Beds[best].first);
 			}
-		auto const added{m_streamer.add_chunk(key.first, key.second, m_terrain_spacing, [&](double const X, double const Z) {
+		auto const added{m_streamer.add_chunk(key.first, key.second, m_terrain_spacing, [&low, &cellsize, &cells, &heights, &side](double const X, double const Z) {
 			auto const ix{static_cast<std::size_t>(std::clamp<long>(std::lround((X - low.x) / cellsize), 0, cells))};
 			auto const iz{static_cast<std::size_t>(std::clamp<long>(std::lround((Z - low.y) / cellsize), 0, cells))};
 			return heights[iz * side + ix];
@@ -1340,7 +1340,7 @@ void editor_mode::profile_shape_ground()
 	std::vector<heightmap::corridor_point> points;
 	points.reserve(samples.size());
 	for (std::size_t i = 0; i < samples.size(); ++i)
-		points.push_back({{samples[i].position.x, samples[i].position.z}, profile::elevation(state.line, samples[i].chainage) - beds[i].first, beds[i].second});
+		points.emplace_back(heightmap::corridor_point{{samples[i].position.x, samples[i].position.z}, profile::elevation(state.line, samples[i].chainage) - beds[i].first, beds[i].second});
 	// the points the line between their neighbours passes within a few millimetres of are left out
 	double constexpr tolerance{0.005};
 	modifier.points.push_back(points.front());
@@ -1609,7 +1609,7 @@ void editor_mode::profile_check()
 	std::vector<mark> marks;
 	for (auto *index : {&state.selected, &state.dragging, &state.curve_grip})
 		if (*index >= 0 && *index < static_cast<int>(points.size()))
-			marks.push_back({index, points[*index].chainage, points[*index].joint});
+			marks.emplace_back(mark{index, points[*index].chainage, points[*index].joint});
 	profile::complete(state.line, state.context);
 	for (auto const &mark : marks)
 	{
@@ -1771,9 +1771,9 @@ void editor_mode::profile_apply(bool const Terrain, std::vector<profile::departu
 	// read from it is off it by, and isn't cut
 	bool const edit_only{state.changed && false == state.fitting};
 	auto const read_line{state.line_read};
-	auto const changed_at = [&](double const Chainage) { return profile::elevation(line, Chainage) - profile::elevation(read_line, Chainage); };
+	auto const changed_at = [&line, &read_line](double const Chainage) { return profile::elevation(line, Chainage) - profile::elevation(read_line, Chainage); };
 	if (edit_only)
-		std::erase_if(cuts, [&](double const Cut) {
+		std::erase_if(cuts, [&changed_at](double const Cut) {
 			double constexpr kCutNear{1.0}; // m
 			double constexpr kNoChange{0.001}; // m
 			return std::abs(changed_at(Cut - kCutNear)) < kNoChange && std::abs(changed_at(Cut + kCutNear)) < kNoChange;
@@ -2753,8 +2753,8 @@ void editor_mode::profile_fit_exaggeration(profile_view const &View)
 		low = 0.0;
 		high = 0.0;
 	}
-	auto const range{std::max(1.0, (high - low) * 1.3)};
-	state.exaggeration = static_cast<float>(std::clamp(View.across / (range / View.height), 1.0, 500.0));
+	auto const heightRange{std::max(1.0, (high - low) * 1.3)};
+	state.exaggeration = static_cast<float>(std::clamp(View.across / (heightRange / View.height), 1.0, 500.0));
 	state.view_centre = (low + high) * 0.5;
 }
 
@@ -3037,14 +3037,14 @@ void editor_mode::draw_profile_canvas(profile_view const &View, ImDrawList &Draw
 			lastx = x;
 			open = true;
 		}
-		polyline([&](std::size_t const I) { return state.terrain[I]; }, kTerrain, 1.5f);
+		polyline([&state](std::size_t const I) { return state.terrain[I]; }, kTerrain, 1.5f);
 		// the formation under the grade line, which is what meets the ground
 		polyline([&](std::size_t const I) { return profile::elevation(state.line, samples[I].chainage) - (I < state.beds.size() ? state.beds[I] : 0.0); }, kFormation, 1.0f);
 	}
 	if (state.show_model && state.model.size() == samples.size())
-		polyline([&](std::size_t const I) { return state.model[I]; }, kModel, 1.5f);
+		polyline([&state](std::size_t const I) { return state.model[I]; }, kModel, 1.5f);
 	if (state.show_track)
-		polyline([&](std::size_t const I) { return samples[I].position.y; }, kTrack, 1.5f);
+		polyline([&samples](std::size_t const I) { return samples[I].position.y; }, kTrack, 1.5f);
 
 	for (std::size_t i = 0; i + 1 < points.size(); ++i)
 		Draw.AddLine(ImVec2(View.x_of(points[i].chainage), View.y_of(points[i].elevation)), ImVec2(View.x_of(points[i + 1].chainage), View.y_of(points[i + 1].elevation)), kTangents, 1.0f);

@@ -83,7 +83,7 @@ double main_radius_of(TTrack const &Switch);
 void forget(std::string const &Name);
 // the records follow renamed switches: their parts and the records named after them; Bases renames the records of slips and
 // crossings, whose names aren't the names of their parts
-void rename(std::map<std::string, std::string> const &Parts, std::map<std::string, std::string> const &Bases);
+void rename(std::map<std::string, std::string, std::less<>> const &Parts, std::map<std::string, std::string, std::less<>> const &Bases);
 // the number of the switch, slip or crossing of the record of the name, as the lists of the switches give it
 void number(std::string const &Name, std::string const &Number);
 // on save: the records follow the renamed switches, the ones whose paths are gone are dropped

@@ -118,8 +118,8 @@ bool scenarioloader_mode::update() {
 	}
 
 	if (!state) {
-		WriteLog("using simulation seed: " + std::to_string(Global.random_seed), logtype::generic);
-        WriteLog("using simulation starting timestamp: " + std::to_string(Global.starting_timestamp), logtype::generic);
+		WriteLog(std::format("using simulation seed: {}", Global.random_seed), logtype::generic);
+        WriteLog(std::format("using simulation starting timestamp: {}", Global.starting_timestamp), logtype::generic);
 
 		// the command line gives the name lowercased, the file may be named in another case, as a scenery made on Windows;
 		// the scenery is saved back to its own file then
@@ -204,7 +204,7 @@ bool scenarioloader_mode::update() {
 	// sound files decoded in the background are all ready before the simulation starts
 	audio::renderer.complete_buffers();
 
-	WriteLog( "Scenario loading time: " + std::to_string( std::chrono::duration_cast<std::chrono::seconds>( std::chrono::system_clock::now() - timestart ).count() ) + " seconds" );
+	WriteLog( std::format( "Scenario loading time: {} seconds", std::chrono::duration_cast<std::chrono::seconds>( std::chrono::system_clock::now() - timestart ).count() ) );
 	// with debug.memorystats: where the memory of the scenery went
 	log_memory_report( "after loading the scenery" );
 	// TODO: implement and use next mode cue

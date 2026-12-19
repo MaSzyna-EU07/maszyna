@@ -80,7 +80,7 @@ TController::braking_distance_multiplier( float const Targetvelocity ) const {
     return std::lerp(3.f, 1.f, (Targetvelocity - 5.f) / 60.f) * frictionmultiplier;
 }
 
-double TController::ESMVelocity(bool Main)
+double TController::ESMVelocity(bool Main) const
 {
 	double fCurrentCoeff = 0.9;
 	double fFrictionCoeff = 0.85;

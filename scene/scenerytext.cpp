@@ -302,7 +302,7 @@ void ensure_newline(std::string &Text, std::string_view const Eol)
 	}
 }
 
-std::vector<source_span> node_definitions(std::string const &Text, std::set<std::string> const &Kinds)
+std::vector<source_span> node_definitions(std::string const &Text, std::set<std::string, std::less<>> const &Kinds)
 {
 	std::vector<source_span> result;
 	TokenScanner scanner{Text};

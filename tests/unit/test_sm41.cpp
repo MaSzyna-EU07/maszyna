@@ -350,7 +350,10 @@ TEST_CASE("sm41 circuit: the thermal relay takes the field shunting out, 1550 A 
 	shunting.Restore({.closed = {true, true}});
 	in.generatorCurrent = 1550.0;
 	auto tripped{0.0};
-	for (int i = 1; i <= 2000 && tripped == 0.0; ++i) {
+	for (int i = 1; i <= 2000; ++i) {
+		if (tripped != 0.0) {
+			break;
+		}
 		shunting.Update(in);
 		if (shunting.IsTripped()) {
 			tripped = i * step_time;
@@ -369,7 +372,10 @@ TEST_CASE("sm41 circuit: the thermal relay takes the field shunting out, 1550 A 
 	in.fieldCurrent = 5.0;
 	in.generatorCurrent = 900.0;
 	tripped = 0.0;
-	for (int i = 1; i <= 2000 && tripped == 0.0; ++i) {
+	for (int i = 1; i <= 2000; ++i) {
+		if (tripped != 0.0) {
+			break;
+		}
 		shunting.Update(in);
 		if (shunting.IsTripped()) {
 			tripped = i * step_time;
@@ -414,7 +420,10 @@ TEST_CASE("sm41 circuit: after the thermal relay lets the shunting in again, the
 	in.fieldCurrent = 17.0;
 	in.generatorCurrent = 1600.0;
 	auto tripped{false};
-	for (int i = 0; i < 4000 && false == tripped; ++i) {
+	for (int i = 0; i < 4000; ++i) {
+		if (tripped) {
+			break;
+		}
 		shunting.Update(in);
 		tripped = shunting.IsTripped();
 	}
@@ -424,7 +433,10 @@ TEST_CASE("sm41 circuit: after the thermal relay lets the shunting in again, the
 	in.generatorCurrent = 700.0;
 	auto reset{0.0};
 	auto first{0.0};
-	for (int i = 1; i <= 6000 && first == 0.0; ++i) {
+	for (int i = 1; i <= 6000; ++i) {
+		if (first != 0.0) {
+			break;
+		}
 		shunting.Update(in);
 		if (reset == 0.0 && false == shunting.IsTripped()) {
 			reset = i * step_time;

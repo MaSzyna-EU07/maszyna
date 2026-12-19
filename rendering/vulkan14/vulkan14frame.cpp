@@ -863,14 +863,14 @@ bool vulkan14_renderer::Render()
 		std::vector<vk14::image_use> uses;
 		for (auto *image : standins)
 		{
-			VkImageSubresourceRange const range{image->aspect(), 0, image->desc().mips, 0, image->desc().layers};
+			VkImageSubresourceRange const subresourceRange{image->aspect(), 0, image->desc().mips, 0, image->desc().layers};
 			if (image->aspect() == VK_IMAGE_ASPECT_DEPTH_BIT)
 			{
-				m_commands->clear_depth_stencil_image(image->handle(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &farthest, 1, &range);
+				m_commands->clear_depth_stencil_image(image->handle(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &farthest, 1, &subresourceRange);
 			}
 			else
 			{
-				m_commands->clear_color_image(image->handle(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &black, 1, &range);
+				m_commands->clear_color_image(image->handle(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &black, 1, &subresourceRange);
 			}
 			uses.push_back(vk14::use_of(*image, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, sampled_stage, sampled_access));
 		}
@@ -1290,8 +1290,8 @@ void vulkan14_renderer::render_scene()
 			auto &image{*targets.ssr_history};
 			ctx.passes.begin_pass("reflection history", {vk14::use_of(image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_2_CLEAR_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT)});
 			VkClearColorValue const black{{0.f, 0.f, 0.f, 0.f}};
-			VkImageSubresourceRange const range{VK_IMAGE_ASPECT_COLOR_BIT, 0, image.desc().mips, 0, 1};
-			m_commands->clear_color_image(image.handle(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &black, 1, &range);
+			VkImageSubresourceRange const subresourceRange{VK_IMAGE_ASPECT_COLOR_BIT, 0, image.desc().mips, 0, 1};
+			m_commands->clear_color_image(image.handle(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &black, 1, &subresourceRange);
 			vk14::barriers(m_commands, {vk14::use_of(image, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, sampled_stage, sampled_access)});
 			ctx.passes.end_pass();
 		}
@@ -1602,13 +1602,13 @@ void vulkan14_renderer::setup_pass(viewport_config &Viewport, renderpass_config 
 		{
 			// the scenery for the ray traced reflections: around the camera of the colour pass in the axes of the world, the draws
 			// going to the world around the camera; a box of the range of the rays stands for the frustum
-			auto const range{Global.gfx_raytracing_range};
+			auto const raytracingRange{Global.gfx_raytracing_range};
 			camera.position() = m_colorpass.pass_camera.position();
 			// the frustum is tested in the world, the draws keep only the rotation of the view (none here)
 			viewmatrix = glm::translate(viewmatrix, -camera.position());
-			camera.projection() = ortho_projection(-range, range, -range, range, -range, range);
-			frustumtest_proj = ortho_frustumtest_projection(-range, range, -range, range, -range, range);
-			Config.draw_range = range;
+			camera.projection() = ortho_projection(-raytracingRange, raytracingRange, -raytracingRange, raytracingRange, -raytracingRange, raytracingRange);
+			frustumtest_proj = ortho_frustumtest_projection(-raytracingRange, raytracingRange, -raytracingRange, raytracingRange, -raytracingRange, raytracingRange);
+			Config.draw_range = raytracingRange;
 			break;
 		}
 		// the faces of the map are drawn over a few frames. each is drawn from the place the camera was at
@@ -2496,15 +2496,15 @@ void vulkan14_renderer::resolve_colour(std::size_t const Index)
 	{
 		return;
 	}
-	VkClearValue const none{};
+	VkClearValue const noClear{};
 	std::array<VkRenderingAttachmentInfo, 2> colours{};
-	colours[0] = attachment_info(targets.msaa_colour->view(), VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, false, none);
+	colours[0] = attachment_info(targets.msaa_colour->view(), VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, false, noClear);
 	colours[0].resolveMode = VK_RESOLVE_MODE_AVERAGE_BIT;
 	colours[0].resolveImageView = targets.colour->view();
 	colours[0].resolveImageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
 	if (targets.motion)
 	{
-		colours[1] = attachment_info(targets.msaa_motion->view(), VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, false, none);
+		colours[1] = attachment_info(targets.msaa_motion->view(), VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, false, noClear);
 		colours[1].resolveMode = VK_RESOLVE_MODE_AVERAGE_BIT;
 		colours[1].resolveImageView = targets.motion_image->view();
 		colours[1].resolveImageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
@@ -3116,7 +3116,7 @@ void vulkan14_renderer::render_grass(glm::mat4 const &Future)
 	{
 		return;
 	}
-	if (auto const &camera{m_renderpass.pass_camera}; false == grass.prepare(camera.position(), [&](scene::bounding_area const &Area) { return camera.visible(Area); }))
+	if (auto const &camera{m_renderpass.pass_camera}; false == grass.prepare(camera.position(), [&camera](scene::bounding_area const &Area) { return camera.visible(Area); }))
 	{
 		return;
 	}
@@ -5417,7 +5417,7 @@ void vulkan14_renderer::update_texture_release()
 		return;
 	}
 	auto &textures{*m_context->textures};
-	auto const range{static_cast<double>(Global.gfx_texture_releasedistance) * m_colorpass.draw_range};
+	auto const releaseRange{static_cast<double>(Global.gfx_texture_releasedistance) * m_colorpass.draw_range};
 	auto const camera{m_colorpass.pass_camera.position()};
 	textures.begin_release_scan();
 	for (auto *vehicle : simulation::Vehicles.sequence())
@@ -5426,7 +5426,7 @@ void vulkan14_renderer::update_texture_release()
 		{
 			continue;
 		}
-		bool const isnear{glm::length(vehicle->vPosition - camera) - vehicle->radius() <= range};
+		bool const isnear{glm::length(vehicle->vPosition - camera) - vehicle->radius() <= releaseRange};
 		auto const mark_model = [&](TModel3d *Model) {
 			if (Model == nullptr)
 			{
