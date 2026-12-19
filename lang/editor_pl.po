@@ -25152,3 +25152,9 @@ msgstr "LPM przy torze wstawia zwis z wysięgnikiem na zaznaczonej bramce (na p�
 
 msgid "LMB only selects the gantries and the drops standing, a drag moves them; nothing new by a click"
 msgstr "LPM tylko zaznacza stojące bramki i zwisy, przeciągnięcie je przesuwa; kliknięcie nic nowego nie wstawia"
+
+msgid "Mast face from the track axis (m)##selectedsemi"
+msgstr "Lico słupa od osi toru (m)##selectedsemi"
+
+msgid "From the axis of the track to the face of the mast of this semi-gantry: drag or Ctrl+click and type, the semi-gantry moves square to the track"
+msgstr "Od osi toru do lica słupa tej półbramki: przeciągnij albo Ctrl+klik i wpisz, półbramka przesuwa się prostopadle do toru"

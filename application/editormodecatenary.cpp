@@ -2212,6 +2212,21 @@ int execution_contacts(catenary::structure_catalog const &Structures, catenary::
 	}
 	return 0;
 }
+
+// the numbers of contact wires the executions of a group hold (of its family Family only, when one is chosen); empty - not described
+std::set<int> group_contacts(catenary::structure_catalog const &Structures, catenary::cantilever_catalog const &Catalog, std::string_view const Group, std::string_view const Family)
+{
+	std::set<int> cards;
+	for (auto const &family : Structures.families())
+		if (family.group == Group && (Family.empty() || family.id == Family))
+			cards.insert(family.cards.begin(), family.cards.end());
+	std::set<int> result;
+	for (auto const &[key, scheme] : Catalog.schemes())
+		if (cards.contains(key.first))
+			if (auto const holds{Structures.contacts_of(scheme)}; holds > 0)
+				result.insert(holds);
+	return result;
+}
 } // namespace
 
 // the panel network to the one closest to it with this number of contact wires (it stays when it has as many)
@@ -10813,6 +10828,26 @@ bool catenary_editor::render_catenary_catalog_ui()
 		}
 		item_tooltip("Automatic: the card of the family whose band covers the distance A from the wires to the face of the pole; or this card whatever A is");
 	}
+	// a cantilever without a chain: a group (family) only for one contact wire, or only for two, sets the network of the panel, and the
+	// execution goes to one for as many wires (Jan 2026-12-19: 127x for one wire didn't go in with the two-wire network of the panel)
+	if (group != nullptr && catalog != nullptr && free_cantilever())
+		if (auto const holds{group_contacts(structures, *catalog, group->id, tool.catalog_family)}; false == holds.empty())
+		{
+			if (auto const now{network_contacts(panel_network())}; now > 0 && false == holds.contains(now))
+			{
+				network_for_contacts(*holds.begin());
+				changed = true;
+			}
+			auto const wanted{network_contacts(panel_network())};
+			if (auto const has{execution_contacts(structures, *catalog, group->id, tool.execution)}; group->execution_user && wanted > 0 && has > 0 && has != wanted)
+				for (auto const &execution : group->executions)
+					if (execution_contacts(structures, *catalog, group->id, execution.first) == wanted)
+					{
+						tool.execution = execution.first;
+						changed = true;
+						break;
+					}
+		}
 	// the execution: chosen, or from the band A
 	if (group != nullptr && group->execution_user)
 	{
@@ -13655,7 +13690,30 @@ void catenary_editor::render_catenary_gantry_selected(bool const Semi)
 		}
 	}
 	if (Semi)
+	{
 		render_catenary_semi_retype();
+		// the distance of its mast, changed here it moves the semi-gantry square to that track, as with the gantries (Jan 2026-12-06:
+		// the ones placed couldn't be moved off the track; 2026-12-19: here, not with the setting of the ones placed next)
+		double face{0.0};
+		glm::dvec2 away{0.0};
+		if (false == gantry->masts[0].empty() && catenary_mast_face(gantry->masts[0], glm::dvec3{gantry->points[0][0], gantry->points[0][1], gantry->points[0][2]}, face, away))
+		{
+			auto distance{static_cast<float>(face)};
+			ImGui::PushItemWidth(120.0f * Global.ui_scale);
+			if (ImGui::DragFloat(STR_C("Mast face from the track axis (m)##selectedsemi"), &distance, 0.01f, 0.5f, 20.0f, "%.2f") && std::abs(snapped(distance, 0.01f) - face) > 1e-4)
+			{
+				distance = snapped(distance, 0.01f);
+				auto const name{gantry->name};
+				catenary_gantry_shift(away * (static_cast<double>(distance) - face));
+				tool.status = format(STR_C("Gantry %s: mast %d %.2f m from the track axis"), name.c_str(), 1, distance);
+			}
+			if (ImGui::IsItemActivated())
+				tool.shift_group = 0;
+			ImGui::PopItemWidth();
+			if (ImGui::IsItemHovered())
+				ImGui::SetTooltip("%s", STR_C("From the axis of the track to the face of the mast of this semi-gantry: drag or Ctrl+click and type, the semi-gantry moves square to the track"));
+		}
+	}
 	// another beam: the first mast stays, the second goes as far as the beam spans (a semi-gantry has its beam in the model)
 	if (false == Semi)
 	{
@@ -14111,23 +14169,8 @@ void catenary_editor::render_catenary_semi_placing()
 	{
 		ImGui::SameLine();
 		ImGui::PushItemWidth(120.0f * Global.ui_scale);
-		// a semi-gantry selected: the distance of its mast, changed here it moves the semi-gantry square to that track, as with the
-		// gantries (Jan 2026-12-06: the ones placed couldn't be moved off the track)
-		auto const *selected{tool.gantry_selected >= 0 && false == tool.gantry_placing ? catenary_gantry_get(static_cast<std::size_t>(tool.gantry_selected)) : nullptr};
-		double face{0.0};
-		glm::dvec2 away{0.0};
-		auto const measured{selected != nullptr && false == selected->masts[0].empty()
-		                    && catenary_mast_face(selected->masts[0], glm::dvec3{selected->points[0][0], selected->points[0][1], selected->points[0][2]}, face, away)};
-		if (measured)
-			tool.gantry_face = static_cast<float>(face);
-		if (ImGui::DragFloat(STR_C("Face from the track axis (m)##semi"), &tool.gantry_face, 0.01f, 0.5f, 20.0f, "%.2f") && measured && std::abs(snapped(tool.gantry_face, 0.01f) - face) > 1e-4)
-		{
-			tool.gantry_face = snapped(tool.gantry_face, 0.01f);
-			catenary_gantry_shift(away * (static_cast<double>(tool.gantry_face) - face));
-			tool.status = format(STR_C("Gantry %s: mast %d %.2f m from the track axis"), selected->name.c_str(), 1, tool.gantry_face);
-		}
-		if (ImGui::IsItemActivated())
-			tool.shift_group = 0;
+		// for the semi-gantries placed next only; the selected one has its own below (Jan 2026-12-19)
+		ImGui::DragFloat(STR_C("Face from the track axis (m)##semi"), &tool.gantry_face, 0.01f, 0.5f, 20.0f, "%.2f");
 		tool.gantry_face = snapped(tool.gantry_face, 0.01f);
 		ImGui::PopItemWidth();
 	}
