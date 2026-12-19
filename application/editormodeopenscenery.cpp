@@ -317,8 +317,7 @@ void editor_mode::render_leave_popup()
 		m_leave_asked = true;
 	// the windows of the scenery (Save version, Open scenery and the questions over it) are answered first: the question opened at
 	// the root would close them, and what was typed there with them. it shows once they are closed. any other popup goes as before
-	auto const own_window{ImGui::IsPopupOpen(STR_C("Save version##saveversion")) || ImGui::IsPopupOpen(STR_C("Open scenery##restart"))};
-	if (m_leave_asked && false == own_window)
+	if (auto const own_window{ImGui::IsPopupOpen(STR_C("Save version##saveversion")) || ImGui::IsPopupOpen(STR_C("Open scenery##restart"))}; m_leave_asked && false == own_window)
 	{
 		m_leave_asked = false;
 		ImGui::OpenPopup(kLeavePopup);
@@ -354,7 +353,7 @@ void editor_mode::journal_saved(std::vector<std::string> const &Files, std::vect
 		return;
 	std::vector<scenery_journal::SavedFile> saved;
 	for (std::size_t index = 0; index < Files.size(); ++index)
-		saved.push_back({Files[index], index < Previous.size() ? Previous[index] : std::nullopt});
+		saved.emplace_back(Files[index], index < Previous.size() ? Previous[index] : std::nullopt);
 	scenery_journal::NoteSaved(scenario_path(current_scenery()), saved);
 }
 
@@ -484,8 +483,7 @@ void editor_mode::render_save_version_edit()
 		ImGui::TextColored(kWarning, "%s", state.error.c_str());
 	ImGui::Spacing();
 	// with no file changed the description can still be kept, without a version
-	auto const notes_changed{state.notes_read.has_value() && state.notes != *state.notes_read};
-	if (nothing && notes_changed)
+	if (auto const notes_changed{state.notes_read.has_value() && state.notes != *state.notes_read}; nothing && notes_changed)
 	{
 		auto const pressed{right_buttons({{STR_C("Cancel"), true}, {STR_C("Save the description"), true}})};
 		if (pressed == 1 && save_notes())
