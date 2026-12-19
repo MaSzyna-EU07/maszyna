@@ -635,9 +635,14 @@ existing data.
   them in P and R (the inshot under 0.5 bar stays as it is). `LocalBrakeTraxxRate` is the pace of an independent brake
   with `LocalBrakeTraxx=Yes`, the share of its whole it goes up or down by in a second. Without a key everything is as
   it was: no loss with the speed, the nozzles 0.113 / 0.636 / 0.139 / 0.283 the valve always had, the pace 0.17 a
-  second; a value which can't be (under 0, or 0 for a nozzle of G and for the pace) is told in the log and left out. A
-  `KE` valve now also keeps one number more in a snapshot (the limit described below); a snapshot taken before reads as
-  it did. `docs/br285_v1/br285.fiz` uses all of them; tests `br285: the brake of the file is the one of the papers`,
+  second; a value which can't be (under 0, or 0 for a nozzle of G and for the pace) is told in the log and left out.
+  `DiskMuV` counts where the vehicle itself takes the friction of its brake; the blending of the brakes of a multiple
+  unit (`ConsistBrakeBlending`) hands `TBrake::GetFC` the force on a block where the speed belongs, as it did before
+  the key, so a vehicle braked that way shouldn't be given `DiskMuV` until that is put right. The latches of a `KE`
+  valve in a snapshot are the five numbers they were; the limit described below is kept under a key of its own,
+  `brakeownlimit`, written only while a valve is held, so the entry of every other vehicle is the one it was and a
+  snapshot taken before reads as it did. `docs/br285_v1/br285.fiz` uses all of them; tests `br285: the brake of the
+  file is the one of the papers`,
   `br285: without the new keys of the brake a vehicle has the brake it had` in `tests/unit/test_br285_pneumatic.cpp`.
   Notices: nobody until a file has the keys.
 

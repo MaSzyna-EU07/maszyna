@@ -584,6 +584,8 @@ class TBrake
 	/// </summary>
 	/// <param name="Limit">The most pressure [bar]; under 0, not held.</param>
 	virtual void SetOwnPressureLimit(double const /*Limit*/) { /* no effect for this device type */ }
+	/// <summary>The most pressure the distributor gives the cylinders by the brake pipe (SetOwnPressureLimit()) [bar]; under 0, not held.</summary>
+	virtual double OwnPressureLimit() const { return -1.0; }
 	/// <summary>Sets the universal-button flags (see TUniversalBrake).</summary>
 	/// <param name="flag">Combined ub_* flags.</param>
 	virtual void SetUniversalFlag(int flag)
@@ -1108,7 +1110,7 @@ class TKE : public TBrake
 	/// <summary>Disc brakes rather than cast iron blocks, which keeps the rapid step on; set in Init from the friction material.</summary>
 	bool DiscFriction = false; // tarczowki, nie zeliwo
 	/// <summary>The most pressure the distributor gives the cylinders by the brake pipe (SetOwnPressureLimit()); under 0, not held.</summary>
-	double OwnPressureLimit{-1.0};
+	double OwnLimit{-1.0};
 
 	// the parts of GetPF() and CheckState()
 	double CylinderFlowKE(double IMP, double BCP, double BVP, double Vel, double dt);
@@ -1134,7 +1136,11 @@ class TKE : public TBrake
 	/// <summary>Holds the pressure the distributor gives the cylinders by the brake pipe to at most the given one [bar]; under 0, not held.</summary>
 	void SetOwnPressureLimit(double const Limit) override
 	{
-		OwnPressureLimit = Limit;
+		OwnLimit = Limit;
+	}
+	double OwnPressureLimit() const override
+	{
+		return OwnLimit;
 	}
 	/// <summary>What the valve keeps from one step to the next beside the air in its reservoirs (see TBrake::latches()).</summary>
 	std::vector<double> latches() const override;

@@ -623,7 +623,6 @@ std::vector<double> TKE::latches() const
 	state.emplace_back(RapidStatus ? 1.0 : 0.0);
 	state.emplace_back(LoadC);
 	state.emplace_back(LBP);
-	state.emplace_back(OwnPressureLimit);
 	return state;
 }
 
@@ -636,8 +635,6 @@ void TKE::latches(std::vector<double> const &State)
 	RapidStatus = State[first + 0] != 0.0;
 	LoadC = State[first + 1];
 	LBP = State[first + 2];
-	// a list of before the limit was kept has none of it: not held
-	OwnPressureLimit = State.size() > first + 3 ? State[first + 3] : -1.0;
 }
 
 std::vector<TReservoir *> TESt::reservoirs() const
@@ -2992,7 +2989,7 @@ double TKE::CylinderFlowKE(double IMP, double const BCP, double const BVP, doubl
 	auto const floor{std::max(LBP, ASBP * int((BrakeStatus & b_asb) == b_asb))};
 	// luzowanie CH
 	IMP = std::max(own, floor);
-	auto held{OwnPressureLimit >= 0.0 ? std::max(std::min(own, OwnPressureLimit), floor) : IMP};
+	auto held{OwnLimit >= 0.0 ? std::max(std::min(own, OwnLimit), floor) : IMP};
 	if (ASBP < 0.1 && (BrakeStatus & b_asb) == b_asb)
 	{
 		IMP = 0;

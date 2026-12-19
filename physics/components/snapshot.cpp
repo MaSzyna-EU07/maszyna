@@ -997,6 +997,10 @@ struct physics::Vehicle::snapshot_members
 			Entry.set("releaser", valve->Releaser());
 			// the latches of its inner valves, the step of its rapid relay
 			Entry.set("brakelatches", snap::numbers_text(valve->latches()));
+			// the pressure a dynamic brake holds its cylinders to, only while it does: an entry of a valve not held is
+			// the one it always was
+			if (auto const limit{valve->OwnPressureLimit()}; limit >= 0.0)
+				Entry.set("brakeownlimit", limit);
 			auto index{0};
 			for (auto const *reservoir : valve->reservoirs())
 			{
@@ -1051,6 +1055,8 @@ struct physics::Vehicle::snapshot_members
 		// of the same kind of valve only: another kind has other latches
 		if (auto const latches{snap::text_numbers(Entry.text("brakelatches"))}; latches.size() == Valve.latches().size())
 			Valve.latches(latches);
+		// not held without the key, as in every entry of before there was one
+		Valve.SetOwnPressureLimit(Entry.value("brakeownlimit", -1.0, 0.0, 100.0));
 		if (auto releaser{false}; Entry.get("releaser", releaser) && releaser != Valve.Releaser())
 			Valve.Releaser(releaser ? 1 : 0);
 	}

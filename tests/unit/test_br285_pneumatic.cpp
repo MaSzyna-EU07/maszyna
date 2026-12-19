@@ -97,6 +97,20 @@ char const *name_of(int const Mode) {
 	return Mode == bdelay_R ? "R" : Mode == bdelay_P ? "P" : "G";
 }
 
+// the entry of the vehicle in a snapshot, as a reader of the file gets it
+simulation::snapshot::record saved_state(vehicle &Loco) {
+	namespace snapshot = simulation::snapshot;
+	snapshot::record entry{"vehicle", Loco->Name};
+	snapshot::capture_mover(entry, Loco.physics());
+	snapshot::document document;
+	document.add("snapshot", "1");
+	document.records.emplace_back(entry);
+	auto const read{snapshot::parse(snapshot::to_text(document))};
+	REQUIRE(read.problems.empty());
+	REQUIRE(read.records.size() == 2);
+	return read.records[1];
+}
+
 } // namespace
 
 TEST_CASE("br285: the brake of the file is the one of the papers") {
@@ -214,11 +228,11 @@ TEST_CASE("br285: the motors brake by the train brake only with the drive ready,
 		run.loco->BrakeLevelSet(run.position(bh_FB));
 		test::HoldSpeed(run.driven, 80.0, 30.0);
 		REQUIRE(run.dynamic_force() == doctest::Approx(72.0).epsilon(0.02));
-		REQUIRE(run.loco->brakes.distributor->latches().back() == doctest::Approx(2.448).epsilon(0.05));
+		REQUIRE(run.loco->brakes.distributor->OwnPressureLimit() == doctest::Approx(2.448).epsilon(0.05));
 		run.release(80.0);
 		CHECK(run.dynamic_force() == 0.0);
 		CHECK(run.circuit().BlendedBrakeForce() < 0.0);
-		CHECK(run.loco->brakes.distributor->latches().back() == -1.0);
+		CHECK(run.loco->brakes.distributor->OwnPressureLimit() == -1.0);
 		CHECK_FALSE(run.loco->brakes.electrodynamic.on);
 	}
 	SUBCASE("the independent brake isn't held by the motors braking") {
@@ -604,7 +618,7 @@ TEST_CASE("br285: without the new keys of the brake a vehicle has the brake it h
 		test::HoldSpeed(run.driven, 80.0, 40.0);
 		CHECK(run.dynamic_force() == 0.0);
 		CHECK(run.circuit().BlendedBrakeForce() < 0.0);
-		CHECK(run.loco->brakes.distributor->latches().back() == -1.0);
+		CHECK(run.loco->brakes.distributor->OwnPressureLimit() == -1.0);
 		CHECK(run.cylinders() == doctest::Approx(3.6).epsilon(0.02));
 		run.loco->BrakeLevelSet(run.position(bh_EB));
 		test::HoldSpeed(run.driven, 80.0, 20.0);
@@ -612,19 +626,41 @@ TEST_CASE("br285: without the new keys of the brake a vehicle has the brake it h
 	}
 }
 
-TEST_CASE("br285: the limit of the distributor valve goes through the numbers of a snapshot") {
-	vehicle loco{definition::source(br285_fiz), 0.0, "br285", 1};
-	auto &valve{*loco->brakes.distributor};
-	auto const fresh{valve.latches()};
-	REQUIRE(fresh.size() >= 4);
-	CHECK(fresh.back() == -1.0);
+TEST_CASE("br285: the limit of the distributor valve goes through a snapshot, and the latches of a KE valve are those they were") {
+	namespace snapshot = simulation::snapshot;
+	vehicle first{definition::source(br285_fiz), 0.0, "br285", 1};
+	auto &valve{*first->brakes.distributor};
+	// a KE valve keeps the five numbers it kept before there was a limit: a snapshot holds its latches only for a
+	// valve with as many, so one number more would lose those of every file written before
+	REQUIRE(valve.latches().size() == 5);
+	CHECK(valve.OwnPressureLimit() == -1.0);
+	auto latches{valve.latches()};
+	for (auto &value : latches) {
+		value = (value == 0.0 ? 1.0 : 0.0);
+	}
+	valve.latches(latches);
+	// not held, the entry is the one of before: no key of the limit
+	auto const plain{saved_state(first)};
+	CHECK_FALSE(plain.has("brakeownlimit"));
+	CHECK(snapshot::text_numbers(plain.text("brakelatches")) == latches);
 	valve.SetOwnPressureLimit(1.25);
-	auto const held{valve.latches()};
-	CHECK(held.back() == 1.25);
-	vehicle other{definition::source(br285_fiz), 0.0, "br285", 1};
-	other->brakes.distributor->latches(held);
-	CHECK(other->brakes.distributor->latches() == held);
-	// the numbers of a snapshot taken before the limit was kept: not held
-	other->brakes.distributor->latches(std::vector<double>(held.begin(), held.end() - 1));
-	CHECK(other->brakes.distributor->latches().back() == -1.0);
+	auto const held{saved_state(first)};
+	CHECK(held.value("brakeownlimit", -1.0) == 1.25);
+	CHECK(snapshot::text_numbers(held.text("brakelatches")) == latches);
+
+	vehicle second{definition::source(br285_fiz), 0.0, "br285", 1};
+	REQUIRE(second->brakes.distributor->latches() != latches);
+	snapshot::apply_mover(second.physics(), held);
+	CHECK(second->brakes.distributor->latches() == latches);
+	CHECK(second->brakes.distributor->OwnPressureLimit() == 1.25);
+	// and an entry without the key, as every one written before: the latches come back, the valve isn't held
+	snapshot::apply_mover(second.physics(), plain);
+	CHECK(second->brakes.distributor->latches() == latches);
+	CHECK(second->brakes.distributor->OwnPressureLimit() == -1.0);
+	// a limit which can't be isn't taken
+	auto wrong{held};
+	wrong.set("brakeownlimit", -3.0);
+	snapshot::apply_mover(second.physics(), wrong);
+	CHECK(second->brakes.distributor->OwnPressureLimit() == -1.0);
+	static_cast<void>(snapshot::take_refusals());
 }
