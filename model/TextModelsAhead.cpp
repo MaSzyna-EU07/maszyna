@@ -80,17 +80,17 @@ ahead_state &ahead() {
 
 // the settings the reader reads the scenery with, taken on the thread which loads it before the load starts: a config block of the
 // scenery may change them on that thread while the reader reads
-struct read_settings {
+struct ReadSettings {
 	std::string path; // Global.asCurrentSceneryPath
 	bool traction; // Global.bLoadTraction
-	bool classic_trees; // Global.treegenx_classic
-	bool text_first; // Global.priorityLoadText3D
+	bool classicTrees; // Global.treegenx_classic
+	bool textFirst; // Global.priorityLoadText3D
 	bool ng3d; // Global.modelformat_eu07m
 };
 
 // the text file of the model a token of the scenery names, as TModelsManager::GetModel() and TModel3d::LoadFromFile() find it; none
 // for another token, a tree of TreeGenX or a model with a binary file
-std::string text_file_named(std::string const &Token, read_settings const &Settings) {
+std::string text_file_named(std::string const &Token, ReadSettings const &Settings) {
 	if( auto const extension { ToLower( Token.substr( Token.size() - std::min<std::size_t>( Token.size(), 4 ) ) ) };
 	    ( extension != ".t3d" ) && ( extension != ".e3d" ) ) {
 		return {};
@@ -102,7 +102,7 @@ std::string text_file_named(std::string const &Token, read_settings const &Setti
 		return {};
 	}
 	auto const file { TModelsManager::find_on_disk( name, Settings.ng3d ) };
-	return file.empty() ? std::string {} : TModel3d::TextFileParsed( file, Settings.text_first, Settings.ng3d );
+	return file.empty() ? std::string {} : TModel3d::TextFileParsed( file, Settings.textFirst, Settings.ng3d );
 }
 
 // queues the model of the text file for a worker, once a load
@@ -125,7 +125,7 @@ bool cab_model_key(std::string const &Token) {
 
 // queues the text models the .mmd file of a vehicle names: its body, its low poly interior, its attachments
 // (TDynamicObject::loadModelsSection()), from the folder of the vehicle; not its cabs
-void read_vehicle(std::string const &Name, std::string Folder, std::string Skin, std::string Type, read_settings const &Settings) {
+void read_vehicle(std::string const &Name, std::string Folder, std::string Skin, std::string Type, ReadSettings const &Settings) {
 	replace_slashes( Folder );
 	replace_slashes( Skin );
 	replace_slashes( Type );
@@ -152,15 +152,15 @@ void read_vehicle(std::string const &Name, std::string Folder, std::string Skin,
 }
 
 // reads the scenery as the load reads it, with no side effects, and queues the text models it names, and those of its vehicles
-void read(std::string const &Scenery, read_settings const &Settings) {
+void read(std::string const &Scenery, ReadSettings const &Settings) {
 	std::vector<RecordedLog> discarded; // what the load logs itself
-	log_recording const recording { &discarded };
+	LogRecording const recording { &discarded };
 	std::string unread; // why the scenery couldn't be read ahead
 	ReportFilesInAnotherCase( false );
 	cParser::ReadAhead( true );
 	try {
 		cParser parser { Scenery, cParser::buffer_FILE, Settings.path, Settings.traction };
-		if( Settings.classic_trees ) {
+		if( Settings.classicTrees ) {
 			parser.rewriteIncludes( []( std::string const &File, std::vector<std::string> const &Parameters ) {
 				return trees::classic_tree_text( File, Parameters, trees::pool_settings {} ); } );
 		}
@@ -235,7 +235,7 @@ void Start(std::string const &Scenery) {
 		state.stop = false;
 		state.reading = true;
 	}
-	read_settings settings { Global.asCurrentSceneryPath, Global.bLoadTraction, Global.treegenx_classic, Global.priorityLoadText3D,
+	ReadSettings settings { Global.asCurrentSceneryPath, Global.bLoadTraction, Global.treegenx_classic, Global.priorityLoadText3D,
 	                         Global.modelformat_eu07m };
 	state.threads.emplace_back( [ Scenery, Settings = std::move( settings ) ]() { read( Scenery, Settings ); } );
 	// the thread which loads the scenery has a processor of its own

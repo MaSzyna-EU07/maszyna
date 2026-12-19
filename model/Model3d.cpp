@@ -3158,7 +3158,7 @@ std::unique_ptr<ParsedTextModel> TModel3d::ParseAhead(std::string const &File, b
 	auto failed{false};
 	{
 		// ends before a failed model is dropped with its lines
-		log_recording const recording{&parsed->logs};
+		LogRecording const recording{&parsed->logs};
 		parsed_ahead() = parsed.get();
 		cParser::ReadAhead(true);
 		try
@@ -3196,11 +3196,6 @@ void TModel3d::Adopt(ParsedTextModel &Parsed)
 	m_vertexcount += model.m_vertexcount;
 	m_lodboundsfound = false;
 	state_changed();
-}
-
-std::string TModel3d::TextFileParsed(std::string const &Name)
-{
-	return TextFileParsed(Name, Global.priorityLoadText3D, Global.modelformat_eu07m);
 }
 
 std::string TModel3d::TextFileParsed(std::string const &Name, bool const TextFirst, bool const Ng3d)

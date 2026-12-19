@@ -57,12 +57,12 @@ struct RecordedLog {
 // what this thread logs goes into Lines rather than into the log while they're set; nullptr logs again. gives the lines set before
 std::vector<RecordedLog> *RecordLogs( std::vector<RecordedLog> *Lines );
 // records what this thread logs into Lines while it lives (RecordLogs()), then goes back to what the thread did before
-class log_recording {
+class LogRecording {
 public:
-    explicit log_recording( std::vector<RecordedLog> *Lines ) : m_previous { RecordLogs( Lines ) } {}
-    ~log_recording() { RecordLogs( m_previous ); }
-    log_recording( log_recording const & ) = delete;
-    log_recording &operator=( log_recording const & ) = delete;
+    explicit LogRecording( std::vector<RecordedLog> *Lines ) : m_previous { RecordLogs( Lines ) } {}
+    ~LogRecording() { RecordLogs( m_previous ); }
+    LogRecording( LogRecording const & ) = delete;
+    LogRecording &operator=( LogRecording const & ) = delete;
 
 private:
     std::vector<RecordedLog> *m_previous;

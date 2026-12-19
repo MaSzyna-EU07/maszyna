@@ -37,9 +37,9 @@ double RoadRoughStep(double const Rough, double const Wave, bool const Marked)
 void RoadHatchStripe(std::vector<world_vertex> &Lines, std::array<world_vertex, 2> const &Start, std::array<world_vertex, 2> const &End, double const Step)
 {
 	// pieces along the median and across the stripe's width: as many as the wider of the two opposite edges needs
-	auto const pieces_for = [Step](double const First, double const Second) { return Step > 0.0 ? std::max(1, static_cast<int>(std::ceil(std::max(First, Second) / Step))) : 1; };
-	auto const along{pieces_for(glm::length(End[0].position - Start[0].position), glm::length(End[1].position - Start[1].position))};
-	auto const wide{pieces_for(glm::length(Start[1].position - Start[0].position), glm::length(End[1].position - End[0].position))};
+	auto const piecesFor = [Step](double const First, double const Second) { return Step > 0.0 ? std::max(1, static_cast<int>(std::ceil(std::max(First, Second) / Step))) : 1; };
+	auto const along{piecesFor(glm::length(End[0].position - Start[0].position), glm::length(End[1].position - Start[1].position))};
+	auto const wide{piecesFor(glm::length(Start[1].position - Start[0].position), glm::length(End[1].position - End[0].position))};
 	// the point of the stripe at the share U of its length and V of its width
 	auto const corner = [&Start, &End](double const U, double const V) { return between(between(Start[0], End[0], U), between(Start[1], End[1], U), V); };
 	for (int piece = 0; piece < along; ++piece)

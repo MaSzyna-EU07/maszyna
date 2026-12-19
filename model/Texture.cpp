@@ -268,7 +268,7 @@ private:
     // a request whose reading throws (no memory for its data, a ktx2 its transcoder refuses) fails, rather than ending the game
     // from a worker thread, or leaving the request never done for those waiting for it
     static void read_or_fail( texture_request &Request, bool const Check ) noexcept {
-        log_recording const recording { &Request.logs };
+        LogRecording const recording { &Request.logs };
         try {
             read( Request, Check );
         }

@@ -138,10 +138,10 @@ class SlopeFinder
 		auto const fill{rise < 0.0};
 		auto const farthest{static_cast<int>(std::floor(std::min(m_options.reach, limit - halfWidth) / 0.5))};
 		// with the place of each probe, so a natural shape is judged by its own noise there
-		auto const probeAt = [this, k, side, halfWidth](double const Offset) -> std::optional<heightmap::slope_probe> {
+		auto const probeAt = [this, k, side, halfWidth](double const Offset) -> std::optional<heightmap::SlopeProbe> {
 			auto const at{m_line.Aside(k, side, halfWidth + Offset)};
 			if (double ground{0.0}; height(at, ground))
-				return heightmap::slope_probe{ground, at};
+				return heightmap::SlopeProbe{ground, at};
 			return std::nullopt;
 		};
 		auto end{heightmap::SlopeKeptAlong(m_modifier, form, fill, m_options.tolerance, farthest, 0.5, probeAt)};

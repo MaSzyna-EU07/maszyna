@@ -776,7 +776,7 @@ double slopedHeight(modifier const &Modifier, double const X, double const Z, do
 // what the ground of a slope may be at a probe Run metres out of the edge: the drops from the shallowest to the steepest, and the
 // bumps of the face on top, as slopedHeight() shapes them. At a known place the noise of the natural shape is the very one the shape
 // has there; with no place, the worst of it
-struct slope_band
+struct SlopeBand
 {
 	double shallow{0.0}; // the least drop of the ground, with the gentlest slope
 	double steep{0.0}; // the most drop of it
@@ -784,7 +784,7 @@ struct slope_band
 	double smooth{0.0}; // how far the natural shape has come in, 0..1
 };
 
-slope_band slopeBandAt(modifier const &Modifier, double const Run, std::optional<glm::dvec2> const &At)
+SlopeBand slopeBandAt(modifier const &Modifier, double const Run, std::optional<glm::dvec2> const &At)
 {
 	auto const slope{std::max(0.1, Modifier.slope)};
 	auto const &natural{Modifier.natural};
@@ -806,7 +806,7 @@ slope_band slopeBandAt(modifier const &Modifier, double const Run, std::optional
 } // namespace
 
 double SlopeKeptAlong(modifier const &Modifier, double const Formation, bool const Fill, double const Tolerance, int const Steps, double const Step,
-                      std::function<std::optional<slope_probe>(double)> const &Probe)
+                      std::function<std::optional<SlopeProbe>(double)> const &Probe)
 {
 	auto const rounding{std::max(0.0, Modifier.rounding)};
 	auto const soften{std::max(0.0, Modifier.natural.soften)};
@@ -828,17 +828,6 @@ double SlopeKeptAlong(modifier const &Modifier, double const Formation, bool con
 		kept = offset;
 	}
 	return kept;
-}
-
-double SlopeKeptTo(modifier const &Modifier, double const Formation, bool const Fill, double const Tolerance, int const Steps, double const Step,
-                   std::function<std::optional<double>(double)> const &Ground)
-{
-	auto const probe = [&Ground](double const Offset) -> std::optional<slope_probe> {
-		if (auto const ground{Ground(Offset)}; ground.has_value())
-			return slope_probe{*ground, std::nullopt};
-		return std::nullopt;
-	};
-	return SlopeKeptAlong(Modifier, Formation, Fill, Tolerance, Steps, Step, probe);
 }
 
 std::optional<modifier_shape::effect> modifier_shape::evaluate(double const X, double const Z, double const Ground) const

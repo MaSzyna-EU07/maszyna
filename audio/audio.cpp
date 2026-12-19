@@ -147,7 +147,7 @@ struct buffer_manager::decoder {
 	}
 
 	static void decode( job &Item ) {
-		log_recording const recording { &Item.logs };
+		LogRecording const recording { &Item.logs };
 		try {
 			Item.sound = decode_sound( Item.file );
 		}

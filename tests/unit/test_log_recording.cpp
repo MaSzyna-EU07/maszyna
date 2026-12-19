@@ -68,10 +68,10 @@ TEST_CASE("log recording: a recording inside another records into its own lines,
 	std::vector<RecordedLog> outer;
 	std::vector<RecordedLog> inner;
 	{
-		log_recording const recording{&outer};
+		LogRecording const recording{&outer};
 		RecordedLine("outer before", logtype::model, false, false);
 		{
-			log_recording const nested{&inner};
+			LogRecording const nested{&inner};
 			RecordedLine("inner", logtype::texture, false, false);
 		}
 		RecordedLine("outer after", logtype::model, false, false);
@@ -89,7 +89,7 @@ TEST_CASE("log recording: the lines a worker recorded are logged by the thread w
 {
 	std::vector<RecordedLog> lines;
 	std::jthread{[&lines]() {
-		log_recording const recording{&lines};
+		LogRecording const recording{&lines};
 		RecordedLine("parsed", logtype::model, false, false);
 		RecordedLine("bad model", logtype::model, true, false);
 		RecordedLine("shown as an error", logtype::texture, false, true);
@@ -111,7 +111,7 @@ TEST_CASE("log recording: WriteLog() and ErrorLog() record their lines as the ki
 	CHECK_FALSE(RecordedWriteLog("not recording", logtype::model, false));
 	CHECK_FALSE(RecordedErrorLog("not recording", logtype::model));
 	{
-		log_recording const recording{&lines};
+		LogRecording const recording{&lines};
 		CHECK(RecordedWriteLog("written", logtype::model, false));
 		CHECK(RecordedWriteLog("written as an error", logtype::texture, true));
 		CHECK(RecordedErrorLog("an error", logtype::sound));

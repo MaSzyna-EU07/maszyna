@@ -107,16 +107,16 @@ TEST_CASE("modifier shape: single points") {
 
 namespace {
 
-// how far out of the edge SlopeKeptTo() finds the slope of a straight modifier 3 m above (or below) flat ground at 0, sampled from
+// how far out of the edge SlopeKeptAlong() finds the slope of a straight modifier 3 m above (or below) flat ground at 0, sampled from
 // evaluate() along a ray square to the axis, every 0.5 m to 20 m. Placed: with the place of each probe, as the cut of the track bed
 // gives it, so the noise of the natural shape is the one there
 double keptOnFlat(heightmap::modifier const &Modifier, bool const Fill, bool const Placed = false) {
 	heightmap::modifier_shape const shape{Modifier};
 	auto const &point{Modifier.points.front()};
-	auto const probe = [&shape, &point, Placed](double const Offset) -> std::optional<heightmap::slope_probe> {
+	auto const probe = [&shape, &point, Placed](double const Offset) -> std::optional<heightmap::SlopeProbe> {
 		glm::dvec2 const at{50.0, point.half_width + Offset};
 		if (auto const found{shape.evaluate(at.x, at.y, 0.0)}; found.has_value())
-			return heightmap::slope_probe{found->height, Placed ? std::optional{at} : std::nullopt};
+			return heightmap::SlopeProbe{found->height, Placed ? std::optional{at} : std::nullopt};
 		return std::nullopt;
 	};
 	return heightmap::SlopeKeptAlong(Modifier, point.formation, Fill, 0.15, 40, 0.5, probe);
@@ -128,18 +128,15 @@ heightmap::modifier straightModifier(double const Formation) {
 	return modifier;
 }
 
-// the first probe out of the edge (the rounding of 1.5 m, the slope 1.5, the formation 3 m up) at which the slope with the noise of
-// the natural shape at that probe has gone below the flat ground by more than the tolerance of 0.15 m and the bumps of up to 0.1 m:
-// the ground, flat there, can't follow it any longer
-double pastFootOnFlat(heightmap::modifier const &Designed) {
-	auto const &natural{Designed.natural};
-	for (int step = 9; step < 40; ++step) {
-		auto const offset{0.5 * step};
-		auto const at{Designed.points.front().half_width + offset};
-		auto const run{std::max(0.0, offset - 0.75 - natural.wander * heightmap::natural_noise(50.0, at, natural.scale, 1))};
-		auto const drop{run / (1.5 * (1.0 + natural.gentler * (0.5 + 0.5 * heightmap::natural_noise(50.0, at, natural.scale * 0.7, 2))))};
-		if (drop > 3.0 + 0.15 + 0.1)
-			return offset;
+// the first probe out of the edge, every 0.5 m as keptOnFlat() samples, at which the shaped ground of a straight modifier over flat
+// ground at 0 is back at that ground within the tolerance of 0.15 m: the foot of its slope, as modifier_shape::evaluate() puts it
+double footOnFlat(heightmap::modifier const &Modifier) {
+	heightmap::modifier_shape const shape{Modifier};
+	auto const &point{Modifier.points.front()};
+	for (int step = 1; step <= 40; ++step) {
+		auto const found{shape.evaluate(50.0, point.half_width + 0.5 * step, 0.0)};
+		if (found.has_value() && std::abs(found->height) <= 0.15)
+			return 0.5 * step;
 	}
 	return 20.0;
 }
@@ -160,7 +157,8 @@ TEST_CASE("modifier shape: the slope is followed out to its foot, its rounding a
 	CHECK(keptOnFlat(designed, true) >= 4.0);
 	auto const placed{keptOnFlat(designed, true, true)};
 	CHECK(placed >= 4.0);
-	CHECK(placed < pastFootOnFlat(designed));
+	// at most the probe of the foot and the next one, which the tolerance may still take for the slope
+	CHECK(placed <= footOnFlat(designed) + 0.5);
 	CHECK(placed <= keptOnFlat(designed, true));
 	// no rounding: straight from the edge
 	designed.natural = {};
@@ -171,10 +169,11 @@ TEST_CASE("modifier shape: the slope is followed out to its foot, its rounding a
 TEST_CASE("modifier shape: a soft foot is allowed for") {
 	// 3 m at 1:1.5, the bend of 1.5 m and the soft foot of 0.5 m a metre of height (1.5 m more): the ground rises above the slope
 	// by up to a quarter of the whole bend of 2.5 m where the slope meets it, 5.25 m out of the edge. A slope taken as sharp ended
-	// at about 3.25 m, well short of it; with the bend allowed for it goes on to about the foot, and not past it
+	// at about 3.25 m, so the piece cut from it (half a metre and half the rounding further) stopped short of that; with the bend
+	// allowed for the slope is followed further, and never past the foot evaluate() gives, where the soft toe is back at the ground
 	auto designed{straightModifier(3.0)};
 	designed.natural = {.wander = 0.0, .scale = 12.0, .gentler = 0.0, .soften = 0.5, .roughness = 0.0};
 	auto const kept{keptOnFlat(designed, true)};
 	CHECK(kept >= 4.0);
-	CHECK(kept <= 6.0);
+	CHECK(kept <= footOnFlat(designed) + 0.5);
 }

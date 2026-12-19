@@ -18,7 +18,7 @@ std::array<world_vertex, 2> end(double const X, float const U) {
 
 } // namespace
 
-TEST_CASE("road rough: with markings the step is an eighth of the wave however short it is, without them none under 0.25 m") {
+TEST_CASE("road rough: with markings the step is an eighth of the wave and none under 0.125 m, without them none under 0.25 m") {
 	CHECK(RoadRoughStep(0.15, 6.0, true) == doctest::Approx(0.75));
 	// a 1 m wave was made in steps of 0.25 m, a quarter of it, and the markings dipped into the surface from rough 10 cm
 	CHECK(RoadRoughStep(0.15, 1.0, true) == doctest::Approx(0.125));
