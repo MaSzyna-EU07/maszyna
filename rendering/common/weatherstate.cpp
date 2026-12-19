@@ -284,8 +284,7 @@ weather_state::cloud_pixels weather_state::clouds_marched(bool const Continues, 
 	// half of the last view around its middle, much of the history is missing, and the image would be made of a quarter of its
 	// pixels for the frames it takes to get sharp again
 	auto const middle{previous_clouds.projection_view * glm::vec4{glm::vec3{Viewtoworld * glm::vec4{0.f, 0.f, -1.f, 0.f}}, 0.f}};
-	auto const turned{(middle.w <= 0.f) || (std::max(std::abs(middle.x), std::abs(middle.y)) > 0.5f * middle.w)};
-	if (Global.gfx_clouds_interleave && Continues && (false == turned))
+	if (auto const turned{(middle.w <= 0.f) || (std::max(std::abs(middle.x), std::abs(middle.y)) > 0.5f * middle.w)}; Global.gfx_clouds_interleave && Continues && (false == turned))
 	{
 		// each block in the order which leaves the pixels marched last the farthest apart
 		std::array<glm::ivec2, 4> const phases{glm::ivec2{0, 0}, glm::ivec2{1, 1}, glm::ivec2{1, 0}, glm::ivec2{0, 1}};

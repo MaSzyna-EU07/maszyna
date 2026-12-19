@@ -26,6 +26,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Logs.h"
 #include "utilities/Timer.h"
 #include "rendering/common/glarefade.h"
+#include "rendering/common/texturealpha.h"
 #include "utilities/color.h"
 #include "utilities/utilities.h"
 
@@ -1885,7 +1886,7 @@ void vulkan14_renderer::walk_material(material_handle const Material, TSubModel 
 			draw.depthskip = (draw.program == nullptr);
 			return;
 		}
-		if ((prepassclass == 2) && (false == texture_passes_alpha_test(materialtextures[0])))
+		if ((prepassclass == 2) && (false == (texture_passes_alpha_test(materialtextures[0]) && gfx::PrepassKeepsKeptAlpha(model_ubs.opacity))))
 		{
 			// a texture which isn't there (yet) would leave the one bound before to the alpha test
 			if (materialtextures[0] == null_handle)

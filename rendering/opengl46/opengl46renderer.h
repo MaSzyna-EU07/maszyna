@@ -692,6 +692,7 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	std::vector<glm::vec4> m_shadowreceivers;
 	float m_shadowsidemargin{ 0.f };
 	std::array<std::optional<unsigned int>, 3> m_shadowcascadeframes;
+	std::array<glm::dvec3, 3> shadowCascadeCameras{}; // the view the far cascades were drawn for last (keep_cascade())
 	// cpu time of the parts of the culling and the draws of the instances of the main view (Render_Instances_Indirect() and
 	// _Pending()), for the panel: the depth of the recorded walk of the scene drawn before the culling, the depth pyramids, the
 	// culling passes, the walks with putting the draws in order, the depth and the colour of the instances

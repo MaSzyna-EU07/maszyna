@@ -113,10 +113,14 @@ std::string vulkan14_renderer::cull_info()
 std::string vulkan14_renderer::scene_info()
 {
 	auto const &scene{m_context->scene};
+	// the cascades which kept the map of an earlier frame drew nothing in this one
 	debug_stats shadowstats;
-	for (auto const &shadowpass : m_shadowpass)
+	for (std::size_t cascade = 0; cascade < m_shadowpass.size(); ++cascade)
 	{
-		shadowstats += shadowpass.draw_stats;
+		if ((cascade >= m_shadowfitstate.kept.size()) || (false == m_shadowfitstate.kept[cascade]))
+		{
+			shadowstats += m_shadowpass[cascade].draw_stats;
+		}
 	}
 	auto const &colour{m_laststats};
 	auto const line = [](char const *Name, int const Colour, int const Shadows) {

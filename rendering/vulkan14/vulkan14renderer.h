@@ -368,6 +368,7 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	std::vector<glm::vec4> m_shadowreceivers;
 	float m_shadowsidemargin{0.f};
 	std::array<std::optional<unsigned int>, 3> m_shadowcascadeframes;
+	std::array<glm::dvec3, 3> shadowCascadeCameras{}; // the view the far cascades were drawn for last (keep_cascade())
 
 	// the passes of the sky and the weather of this frame go to the compute queue (the async compute, M6, gfx.vulkan.asynccompute): the
 	// frame is split before the first pass which reads what they make

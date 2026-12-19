@@ -742,7 +742,9 @@ auto python_taskqueue::fetch_renderer(std::string const &Renderer) -> PyObject *
 			Py_DECREF(rendererarguments);
 		}
 	}
-	// cache the failures as well so we don't try again on subsequent requests
+	// cache the failures as well so we don't try again on subsequent requests. the screen script run above may let go of the gil:
+	// with one worker (WORKERCOUNT) nothing else loads a class meanwhile; with more, two could load the same one, and the one which
+	// comes second here would be left out of the cache without its reference given back
 	m_renderers.try_emplace(Renderer, renderer);
 	return renderer;
 }

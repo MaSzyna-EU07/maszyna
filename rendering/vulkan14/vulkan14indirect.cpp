@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/vulkan14/vulkan14drawhelpers.h"
 #include "rendering/common/walksync.h"
 #include "rendering/common/shadersource.h"
+#include "rendering/common/texturealpha.h"
 #include "model/AnimModel.h"
 #include "model/Model3d.h"
 #include "utilities/Globals.h"
@@ -296,7 +297,8 @@ bool vulkan14_renderer::init_cull()
 			return false;
 		}
 	}
-	if (false == cull.hiz.init(device, ctx.pipelines, ctx.shaders, scene.pass_layout))
+	// the kernel of the pyramid may be there already, made for the clouds and the fog without the culling (build_weather_pyramid())
+	if ((false == cull.hiz.ready()) && (false == cull.hiz.init(device, ctx.pipelines, ctx.shaders, scene.pass_layout)))
 	{
 		return false;
 	}
@@ -331,6 +333,8 @@ void vulkan14_renderer::destroy_cull()
 	}
 	cull.main.destroy(device);
 	cull.hiz.destroy(device);
+	// the clouds and the fog may make it again for themselves
+	m_weatherpyramidtried = false;
 	cull.shadowfit.destroy(device);
 	cull.ready = false;
 }
@@ -811,7 +815,8 @@ vulkan14_renderer::indirect_counts vulkan14_renderer::draw_indirect_depth(vk14::
 }
 
 // the program of the depth prepass which draws a recorded draw (prepass_class()), 0 for none, with the diffuse texture of the alpha
-// test for class 2. a texture every texel of which passes the test goes to the program without it (texture_passes_alpha_test())
+// test for class 2. a texture every texel of which passes the test goes to the program without it (texture_passes_alpha_test()), where
+// the opacity of the material doesn't test above what that keeps (gfx::PrepassKeepsKeptAlpha())
 int vulkan14_renderer::prepass_draw_class(indirect_draw const &Entry, texture_handle &Texture)
 {
 	Texture = null_handle;
@@ -823,8 +828,7 @@ int vulkan14_renderer::prepass_draw_class(indirect_draw const &Entry, texture_ha
 	{
 		return 0;
 	}
-	auto const prepassclass{prepass_class(Entry.material)};
-	if (prepassclass != 2)
+	if (auto const prepassclass{prepass_class(Entry.material)}; prepassclass != 2)
 	{
 		return prepassclass;
 	}
@@ -835,7 +839,7 @@ int vulkan14_renderer::prepass_draw_class(indirect_draw const &Entry, texture_ha
 	{
 		return 0;
 	}
-	if (texture_passes_alpha_test(textures[0]))
+	if (texture_passes_alpha_test(textures[0]) && gfx::PrepassKeepsKeptAlpha(Entry.ubs.opacity))
 	{
 		return 1;
 	}

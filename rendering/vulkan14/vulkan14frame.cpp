@@ -2798,7 +2798,7 @@ void vulkan14_renderer::render_shadows(viewport_config &Viewport)
 		scene_ubs.cascade_end[idx] = csmstagezfar * csmstagezfar;
 		// a far cascade keeps the map of an earlier frame while it holds the slice of the view (gfx.shadow.cascade.interval): its
 		// pass stays the one it was drawn with, which setup_shadow_matrices() makes the matrix of its map of
-		if ((false == fitted) && gfx::shadow_fit::keep_cascade(idx, m_framestamp, m_shadowcascadeframes[idx], m_shadowpass[idx].pass_camera, m_shadowslice, m_shadowslicecamera) &&
+		if ((false == fitted) && gfx::shadow_fit::keep_cascade(idx, m_framestamp, m_shadowcascadeframes[idx], m_shadowpass[idx].pass_camera, m_shadowslice, m_shadowslicecamera, shadowCascadeCameras[idx]) &&
 		    gfx::SidesHold(m_shadowpass[idx].pass_camera.frustum().sides(), m_shadowreceivers, m_shadowslicecamera, 0.5f * m_shadowsidemargin))
 		{
 			m_renderpass = m_shadowpass[idx];
@@ -2811,6 +2811,7 @@ void vulkan14_renderer::render_shadows(viewport_config &Viewport)
 		m_shadowfitstate.drawn[idx] = m_shadowdrawnsize;
 		// a map of no shadows (the shadow colour white) isn't kept: the next frame with shadows draws it
 		m_shadowcascadeframes[idx] = (m_shadowcolor != colors::white ? std::optional<unsigned int>{m_framestamp} : std::nullopt);
+		shadowCascadeCameras[idx] = m_shadowslicecamera;
 		setup_matrices();
 		scene_ubs.projection = OpenGLMatrices.data(GL_PROJECTION);
 		if (walkers)

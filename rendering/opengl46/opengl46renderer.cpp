@@ -43,6 +43,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/common/skincache.h"
 #include "vehicle/DynObj.h"
 #include "rendering/common/snowwakeview.h"
+#include "rendering/common/texturealpha.h"
 #include "utilities/crashdump.h"
 #include "utilities/hardwareinfo.h"
 #include "world/trees/treeexport.h"
@@ -1128,9 +1129,12 @@ void opengl46_renderer::SwapBuffers()
         m_debugsections.push_back( { "GPU steps", std::move( text ), false } );
     }
 
+    // the cascades which kept the map of an earlier frame drew nothing in this one
     debug_stats shadowstats;
-    for( auto const &shadowpass : m_shadowpass ) {
-        shadowstats += shadowpass.draw_stats;
+    for( std::size_t cascade = 0; cascade < m_shadowpass.size(); ++cascade ) {
+        if( ( cascade >= m_shadowfitstate.kept.size() ) || ( false == m_shadowfitstate.kept[ cascade ] ) ) {
+            shadowstats += m_shadowpass[ cascade ].draw_stats;
+        }
     }
 
     // the cascades of the sun shadows: where they end and the size of a texel of their maps, fixed or fitted to the depth
@@ -2379,7 +2383,7 @@ if (!Global.gfx_skippipeline)
             scene_ubs.cascade_end[ idx ] = csmstagezfar * csmstagezfar; // store squared to allow semi-optimized length2 comparisons in the shader
             // a far cascade keeps the map of an earlier frame while it holds the slice of the view (gfx.shadow.cascade.interval):
             // its pass stays the one it was drawn with, which setup_shadow_bind_map() makes the matrix of its map of
-            if( ( false == fitted ) && gfx::shadow_fit::keep_cascade( static_cast<std::size_t>( idx ), m_framestamp, m_shadowcascadeframes[ idx ], m_shadowpass[ idx ].pass_camera, m_shadowslice, m_shadowslicecamera )
+            if( ( false == fitted ) && gfx::shadow_fit::keep_cascade( static_cast<std::size_t>( idx ), m_framestamp, m_shadowcascadeframes[ idx ], m_shadowpass[ idx ].pass_camera, m_shadowslice, m_shadowslicecamera, shadowCascadeCameras[ idx ] )
              && gfx::SidesHold( m_shadowpass[ idx ].pass_camera.frustum().sides(), m_shadowreceivers, m_shadowslicecamera, 0.5f * m_shadowsidemargin ) ) {
                 m_renderpass = m_shadowpass[ idx ];
                 m_shadowfitstate.kept[ idx ] = true;
@@ -2393,6 +2397,7 @@ if (!Global.gfx_skippipeline)
             m_shadowfitstate.drawn[ idx ] = m_shadowdrawnsize;
             // a map of no shadows (the shadow colour white) isn't kept: the next frame with shadows draws it
             m_shadowcascadeframes[ idx ] = ( m_shadowcolor != colors::white ? std::optional<unsigned int>{ m_framestamp } : std::nullopt );
+            shadowCascadeCameras[ idx ] = m_shadowslicecamera;
 
             setup_matrices();
             scene_ubs.projection = OpenGLMatrices.data( GL_PROJECTION );
@@ -3662,7 +3667,7 @@ void opengl46_renderer::Bind_Material( material_handle const Material, TSubModel
 				m_scenedepthskip = false;
 				return;
 			}
-			if ((prepassclass == 2) && (false == Texture_Passes_Alpha_Test(materialtextures[0])))
+			if ((prepassclass == 2) && (false == (Texture_Passes_Alpha_Test(materialtextures[0]) && gfx::PrepassKeepsKeptAlpha(model_ubs.opacity))))
 			{
 				// a texture which isn't there (yet) would leave the one bound before to the alpha test
 				if ((materialtextures[0] == null_handle) || (false == m_textures.mark_as_used(materialtextures[0]).bind(0)))
@@ -4174,14 +4179,14 @@ opengl46_renderer::indirect_counts opengl46_renderer::Render_Instances_Indirect_
 }
 
 // the class of the prepass program which draws a recorded draw (Prepass_Class()), 0 for none, with the diffuse texture of the alpha
-// test for class 2. a texture every texel of which passes the test goes to the program without it (Texture_Passes_Alpha_Test())
+// test for class 2. a texture every texel of which passes the test goes to the program without it (Texture_Passes_Alpha_Test()), where
+// the opacity of the material doesn't test above what that keeps (gfx::PrepassKeepsKeptAlpha())
 int opengl46_renderer::Prepass_Draw_Class( indirect_draw const &Draw, texture_handle &Texture )
 {
 	Texture = null_handle;
 	if( ( Draw.blending ) || ( Draw.ubs.opacity < 0.f ) ) { return 0; }
 	if( ( Draw.type != GL_TRIANGLES ) && ( Draw.type != GL_TRIANGLE_STRIP ) && ( Draw.type != GL_TRIANGLE_FAN ) ) { return 0; }
-	auto const prepassclass { Prepass_Class( Draw.material ) };
-	if( prepassclass != 2 ) { return prepassclass; }
+	if( auto const prepassclass { Prepass_Class( Draw.material ) }; prepassclass != 2 ) { return prepassclass; }
 	// the diffuse texture of the colour pass, the same choice as Bind_Material() makes
 	auto const &material { m_materials.material( Draw.material ) };
 	auto const &textures {
@@ -4189,7 +4194,7 @@ int opengl46_renderer::Prepass_Draw_Class( indirect_draw const &Draw, texture_ha
 			material.textures :
 			material.GetTextures( TSubModel::VariantId( Draw.submodel ) ) };
 	if( textures[ 0 ] == null_handle ) { return 0; }
-	if( Texture_Passes_Alpha_Test( textures[ 0 ] ) ) { return 1; }
+	if( Texture_Passes_Alpha_Test( textures[ 0 ] ) && gfx::PrepassKeepsKeptAlpha( Draw.ubs.opacity ) ) { return 1; }
 	Texture = textures[ 0 ];
 	return 2;
 }
@@ -4612,7 +4617,7 @@ void opengl46_renderer::Record_Scene_Draw( gfx::geometry_handle const *First, st
 			if( draw.prepasstexture == null_handle ) {
 				draw.prepassclass = 0;
 			}
-			else if( Texture_Passes_Alpha_Test( draw.prepasstexture ) ) {
+			else if( Texture_Passes_Alpha_Test( draw.prepasstexture ) && gfx::PrepassKeepsKeptAlpha( model_ubs.opacity ) ) {
 				// the same depth without the test (Prepass_Draw_Class())
 				draw.prepassclass = 1;
 				draw.prepasstexture = null_handle;
