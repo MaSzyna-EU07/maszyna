@@ -167,7 +167,10 @@ foreach ($name in $Scenario) {
     if ($segments -and -not ($segments.Attributes -band [System.IO.FileAttributes]::ReparsePoint)) { Remove-Item -Recurse -Force $segments.FullName }
     foreach ($folder in $folders | Where-Object { $_.Changed }) {
         foreach ($earlier in @($readers[$folder.Folder]) | Where-Object { $_ -and $_ -ne $name }) {
-            if ($converted.Remove($earlier)) { "written over`t$earlier`tits package $($folder.Folder) was written anew for $name" | Out-File -Append -Encoding utf8 $summary }
+            if ($converted.ContainsKey($earlier)) {
+                $converted.Remove($earlier)
+                "written over`t$earlier`tits package $($folder.Folder) was written anew for $name" | Out-File -Append -Encoding utf8 $summary
+            }
         }
     }
     if ($reason -eq '') {
