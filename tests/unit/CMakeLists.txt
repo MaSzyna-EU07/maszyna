@@ -22,6 +22,7 @@ add_executable(${UNIT_TESTS_NAME}
 	figures.cpp
 	engine_stubs.cpp
 	editor_stubs.cpp
+	world_stubs.cpp
 	# the geometry of the lines the track editor designs, standing on its own
 	"${CMAKE_SOURCE_DIR}/editor/editorAlignment.cpp"
 	# the structures under the tracks: one model of parts, and the crossing of a road with a track (test_structure.cpp, test_crossing.cpp)
@@ -46,6 +47,12 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/environment/railsurface.cpp"
 	# the answer of the live weather read into a report
 	"${CMAKE_SOURCE_DIR}/environment/liveweatherreport.cpp"
+	# the weather of the scenery: the report read into it (parse_metar), the section text; with the live weather client it holds
+	"${CMAKE_SOURCE_DIR}/environment/weather.cpp"
+	"${CMAKE_SOURCE_DIR}/environment/liveweather.cpp"
+	"${CMAKE_SOURCE_DIR}/environment/georeference.cpp"
+	"${CMAKE_SOURCE_DIR}/editor/editorSettings.cpp"
+	"${CMAKE_SOURCE_DIR}/world/Traction.cpp"
 	# and the fouling points of the switches (world/), widened in the curves as the gauge is (editor/)
 	"${CMAKE_SOURCE_DIR}/editor/editorGauge.cpp"
 	"${CMAKE_SOURCE_DIR}/world/Fouling.cpp"
