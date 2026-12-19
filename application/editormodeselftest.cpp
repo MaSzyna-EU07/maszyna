@@ -197,6 +197,7 @@ editor_mode::selftest_result editor_mode::selftest_dispatch(std::string const &c
 //   screenshot
 //   save
 //   layermerge <file> <file>             the layer of the first file merged into the layer of the second, as the layers panel does
+//   layer list | active <file> | lock <file> <0|1>   the layers logged, or one made active, locked or unlocked as the layers panel does
 //   log <text>
 //   perf <label>                         the frames drawn since the last perf and the time per frame logged, the longest frame and those over 33 ms,
 //                                        with the timings and counts of the renderer
