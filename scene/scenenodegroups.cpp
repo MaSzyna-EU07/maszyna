@@ -32,7 +32,7 @@ node_groups::create( bool const Separate ) {
     }
     // a handle no other group has, see make()
     auto group { std::max<group_handle>( 2, static_cast<group_handle>( m_groupmap.size() + 1 ) ) };
-    while( m_groupmap.find( group ) != m_groupmap.end() ) {
+    while( m_groupmap.contains( group ) ) {
         ++group;
     }
     // NOTE: registered before the nodes come, so that a group nested in this one doesn't get the same handle
@@ -75,7 +75,7 @@ bool node_groups::assign_cross_switch(map::track_switch& sw, std::string &sw_nam
     if (!sw.action[idx])
         return false;
 
-    multi_event *multi = dynamic_cast<multi_event*>(sw.action[idx]);
+    auto *multi = dynamic_cast<multi_event*>(sw.action[idx]);
 
     if (!multi)
         return false;
@@ -146,10 +146,10 @@ node_groups::update_map()
 						if (false == group.nodes[index]->name().empty())
 							if (dynamic_cast<TAnimModel*>(group.nodes[index]) != nullptr)
 								namedmodels.emplace_back(group.nodes[index]->name(), index);
-					std::sort(namedmodels.begin(), namedmodels.end());
+					std::ranges::sort(namedmodels);
 					for (std::size_t index = 0; index < group.events.size(); ++index)
 						eventsbyname.emplace_back(group.events[index]->name(), index);
-					std::sort(eventsbyname.begin(), eventsbyname.end());
+					std::ranges::sort(eventsbyname);
 					namedmodelscollected = true;
 				}
 
@@ -278,7 +278,7 @@ node_groups::insert( scene::group_handle const Group, scene::basic_node *Node ) 
     // a node which wasn't a member of the group can't be on its list, which saves the search through the list.
     // it matters as a group can be large, the root group of a scenery holds nearly all its nodes
     if( previousgroup != Group
-     || std::find( std::begin( nodesequence ), std::end( nodesequence ), Node ) == std::end( nodesequence ) ) {
+     || std::ranges::find( nodesequence, Node ) == std::end( nodesequence ) ) {
         // don't add the same node twice
         nodesequence.emplace_back( Node );
     }
@@ -297,7 +297,7 @@ node_groups::insert( scene::group_handle const Group, basic_event *Event ) {
     auto &eventsequence { m_groupmap[ Group ].events };
     // same as with the nodes, the list is searched only for an event which already was a member of the group
     if( previousgroup != Group
-     || std::find( std::begin( eventsequence ), std::end( eventsequence ), Event ) == std::end( eventsequence ) ) {
+     || std::ranges::find( eventsequence, Event ) == std::end( eventsequence ) ) {
         // don't add the same node twice
         eventsequence.emplace_back( Event );
     }
@@ -357,7 +357,7 @@ node_groups::make( std::vector<scene::basic_node *> const &Nodes ) {
 
     // a handle no other group has, past the first one, which the editor treats as no group at all
     auto handle { std::max<group_handle>( 2, static_cast<group_handle>( m_groupmap.size() + 1 ) ) };
-    while( m_groupmap.find( handle ) != m_groupmap.end() ) {
+    while( m_groupmap.contains( handle ) ) {
         ++handle;
     }
     for( auto *node : Nodes ) {
@@ -408,7 +408,7 @@ node_groups::leave( scene::basic_node *Node ) {
     auto const lookup { m_groupmap.find( group ) };
     if( lookup == m_groupmap.end() ) { return; }
     auto &nodes { lookup->second.nodes };
-    nodes.erase( std::remove( std::begin( nodes ), std::end( nodes ), Node ), std::end( nodes ) );
+    std::erase(nodes, Node );
     if( nodes.empty() && lookup->second.events.empty() ) {
         // a group made in the editor goes with its last node
         m_rewrite.erase( group );
@@ -419,7 +419,7 @@ node_groups::leave( scene::basic_node *Node ) {
 bool
 node_groups::relocating( scene::basic_node const *Node ) const {
 
-    return ( m_loose.count( Node ) != 0 ) || ( m_rewrite.count( Node->group() ) != 0 );
+    return ( m_loose.contains( Node ) ) || ( m_rewrite.contains( Node->group() ) );
 }
 
 std::vector<scene::group_handle>

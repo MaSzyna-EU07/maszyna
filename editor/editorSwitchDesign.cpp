@@ -36,7 +36,7 @@ double constexpr kTipStep{0.01};
 double constexpr kHalfGauge{0.7175};
 double constexpr kSecantAngle{25.0 / 60.0};
 double constexpr kSecantLead{0.6};
-double constexpr kCutTips[][2]{{190.0, 1.2483}, {300.0, 1.5}, {500.0, 2.165}, {760.0, 2.633}, {1200.0, 3.3347}};
+std::array<std::array<double, 2>, 5> constexpr kCutTips{{{190.0, 1.2483}, {300.0, 1.5}, {500.0, 2.165}, {760.0, 2.633}, {1200.0, 3.3347}}};
 
 glm::dvec2 heading_of(double const Angle)
 {
@@ -183,7 +183,7 @@ std::string word(std::string const &Text)
 	if (Text.empty())
 		return "-";
 	auto result{Text};
-	std::replace(result.begin(), result.end(), ' ', '_');
+	std::ranges::replace(result, ' ', '_');
 	return result;
 }
 
@@ -192,7 +192,7 @@ std::string unword(std::string const &Text)
 	if (Text == "-")
 		return {};
 	auto result{Text};
-	std::replace(result.begin(), result.end(), '_', ' ');
+	std::ranges::replace(result, '_', ' ');
 	return result;
 }
 
@@ -489,7 +489,13 @@ bool measure_clicks(std::vector<glm::dvec2> const &Clicks, measured &Result, std
 		for (std::size_t i = 4; i < Clicks.size(); ++i)
 			middle += Clicks[i];
 		middle /= static_cast<double>(Clicks.size() - 4);
-		double uu{0.0}, uv{0.0}, vv{0.0}, uuu{0.0}, vvv{0.0}, uvv{0.0}, vuu{0.0};
+		double uu{0.0};
+		double uv{0.0};
+		double vv{0.0};
+		double uuu{0.0};
+		double vvv{0.0};
+		double uvv{0.0};
+		double vuu{0.0};
 		for (std::size_t i = 4; i < Clicks.size(); ++i)
 		{
 			auto const point{Clicks[i] - middle};
@@ -624,7 +630,7 @@ bool fit_tangents(design &Design, double const Radius, double const Ratio, doubl
 		{
 			parts = {{length, 0.0, Radius}, arc};
 			if (straight > 0.01)
-				parts.push_back({straight, 0.0, 0.0});
+				parts.emplace_back(straight, 0.0, 0.0);
 		}
 		else
 		{
@@ -657,7 +663,7 @@ bool fit_tangents(design &Design, double const Radius, double const Ratio, doubl
 		}
 		parts = {{Radius * (angle - entry), Radius, Radius}};
 		if (b - arcend > 0.01)
-			parts.push_back({b - arcend, 0.0, 0.0});
+			parts.emplace_back(b - arcend, 0.0, 0.0);
 	}
 	Design.parts = std::move(parts);
 	Design.lead = lead;
@@ -888,10 +894,10 @@ std::vector<design> catalogue()
 		entry.a = a;
 		auto const arcend{across(entryangle) / std::sin(angle)};
 		entry.b = Ordinary.b > 0.0 ? Ordinary.b : arcend;
-		entry.parts.push_back({radius * (angle - entryangle), radius, radius});
+		entry.parts.emplace_back(radius * (angle - entryangle), radius, radius);
 		auto const rest{(Ordinary.diverging > 0.0 ? Ordinary.diverging : entry.b) - arcend};
 		if (rest > 0.05)
-			entry.parts.push_back({rest, 0.0, 0.0});
+			entry.parts.emplace_back(rest, 0.0, 0.0);
 		if (false == symmetric)
 			entry.main = a + entry.b;
 		if (Ordinary.a <= 0.0 || Ordinary.b <= 0.0)
@@ -953,7 +959,8 @@ std::vector<design> catalogue()
 	{
 		auto first{entry.first};
 		auto other{entry.second};
-		first.rail = other.rail = entry.rail;
+		other.rail = entry.rail;
+		first.rail = other.rail;
 		auto made{make(first)};
 		auto const second{make(other)};
 		made.name = entry.name;

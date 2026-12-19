@@ -59,20 +59,25 @@ struct texture_request {
     std::optional<ktx2::Description> ktx2image;
     std::size_t firstlevel { 0 };
     // of a tga file: decoded whole by the worker (texture_source::load_TGA()), with the traits of the texture
-    bool tga { false };
-    std::string traits;
-    int maxsize { 0 }; // maxtexturesize when the texture was described
+    struct tga_source {
+        bool decoded { false };
+        std::string traits;
+        int maxsize { 0 }; // maxtexturesize when the texture was described
+    } tga;
     // handed to the workers (texture_source::prefetch()), and when: the main thread only
-    bool submitted { false };
-    std::chrono::steady_clock::time_point submittime;
-    bool ahead { false }; // read ahead of the camera, which was at the origin then
-    glm::dvec3 origin { 0.0 };
+    struct submission {
+        bool submitted { false };
+        std::chrono::steady_clock::time_point time;
+        bool ahead { false }; // read ahead of the camera, which was at the origin then
+        glm::dvec3 origin { 0.0 };
+    } submit;
     // results, written by the thread reading the data
     std::vector<unsigned char> data;
     // every texel passes the alpha test of the shadow maps: checked by the worker threads, not by a thread waiting for the data
     std::optional<bool> alphakept;
     bool failed { false };
     std::string error; // why the data couldn't be read, when the reader knows
+    std::vector<RecordedLog> logs; // what the reading logged, logged when the data is taken (texture_source::complete_data())
     bool done { false }; // guarded by the mutex of the loader
 };
 
@@ -144,17 +149,17 @@ void read_ktx2( texture_request &Request, bool const Check ) {
 struct decoded_texture : texture_source {
     bool create( bool const ) override { return false; }
     size_t get_id() const override { return 0; }
-    void release() override {}
-    void update_from_memory( size_t const, size_t const, uint8_t const * ) override {}
+    void release() override { /* it has no gpu side to release */ }
+    void update_from_memory( size_t const, size_t const, uint8_t const * ) override { /* nor one to update */ }
     bool resident() const override { return false; }
-    void destroy() override {}
+    void destroy() override { /* nor one to destroy */ }
 };
 
 // decodes the tga file a request asks for
 void read_tga( texture_request &Request ) {
     decoded_texture texture;
-    texture.traits = Request.traits;
-    texture.maxsize = Request.maxsize;
+    texture.traits = Request.tga.traits;
+    texture.maxsize = Request.tga.maxsize;
     texture.load_TGA( Request.file );
     Request.data = std::move( texture.data );
     // the texture is described by the size its header gave (texture_source::describe_TGA()): data of another can't be used
@@ -198,12 +203,11 @@ public:
 
     // waits until data of the specified request is read. a request no worker has taken yet is carried out right away
     void wait( std::shared_ptr<texture_request> const &Request ) {
-        std::unique_lock<std::mutex> lock( m_mutex );
+        std::unique_lock lock( m_mutex );
         if( Request->done ) {
             return;
         }
-        auto const lookup { std::find( std::begin( m_queue ), std::end( m_queue ), Request ) };
-        if( lookup != std::end( m_queue ) ) {
+        if(auto const lookup { std::ranges::find( m_queue, Request ) }; lookup != std::end( m_queue ) ) {
             m_queue.erase( lookup );
             lock.unlock();
             // the thread waiting for the data doesn't check its alpha: the one which makes the texture does it, if it can wait
@@ -227,6 +231,8 @@ public:
         }
         Request.data = std::vector<unsigned char>();
         Request.alphakept.reset();
+        // read again, the request logs what that reading logs, not this one's lines too
+        Request.logs.clear();
         Request.done = false;
         Request.failed = false;
         return true; }
@@ -243,7 +249,7 @@ public:
 
 private:
     void work() {
-        std::unique_lock<std::mutex> lock( m_mutex );
+        std::unique_lock lock( m_mutex );
         while( true ) {
             m_queued.wait( lock, [ this ]() { return m_stop || ( false == m_queue.empty() ); } );
             if( m_stop ) {
@@ -261,6 +267,7 @@ private:
     // a request whose reading throws (no memory for its data, a ktx2 its transcoder refuses) fails, rather than ending the game
     // from a worker thread, or leaving the request never done for those waiting for it
     static void read_or_fail( texture_request &Request, bool const Check ) noexcept {
+        LogRecording const recording { &Request.logs };
         try {
             read( Request, Check );
         }
@@ -276,7 +283,7 @@ private:
             read_ktx2( Request, Check );
             return;
         }
-        if( Request.tga ) {
+        if( Request.tga.decoded ) {
             read_tga( Request );
             return;
         }
@@ -290,7 +297,7 @@ private:
         file.read( reinterpret_cast<char *>( Request.data.data() ), Request.size );
 
         if( Request.flip ) {
-            char *mipmap = (char *)&Request.data[ 0 ];
+            auto *mipmap = (char *)&Request.data[ 0 ];
             int mapcount = Request.mapcount,
                 width = Request.width,
                 height = Request.height;
@@ -317,7 +324,7 @@ private:
     std::condition_variable m_queued; // wakes workers when requests are added
     std::condition_variable m_read; // wakes the main thread waiting for a request
     std::deque<std::shared_ptr<texture_request>> m_queue;
-    std::vector<std::thread> m_workers;
+    std::vector<std::jthread> m_workers;
     bool m_stop { false };
 };
 
@@ -450,8 +457,7 @@ GLint ktx2_bc7_components( std::istream &File, ktx2::Description const &Image, s
         ++Level;
     }
     std::vector<std::uint8_t> probe;
-    std::string error;
-    if( false == ktx2::ReadLevels( File, Image, Level, 1, probe, error ) ) {
+    if(std::string error; false == ktx2::ReadLevels( File, Image, Level, 1, probe, error ) ) {
         // a broken file, erring on the side of translucency like DXT5 does
         return GL_RGBA;
     }
@@ -734,7 +740,9 @@ fail:
 
 void texture_source::load_STBI()
 {
-	int x, y, n;
+	int x;
+	int y;
+	int n;
 	stbi_set_flip_vertically_on_load(1);
 	uint8_t *image = stbi_load(FileOnDisk(name + type).c_str(), &x, &y, &n, 4);
 
@@ -762,7 +770,7 @@ texture_source::make_stub()
     data_width = 2;
     data_height = 2;
     data.resize( data_width * data_height * 3 );
-    std::fill( std::begin( data ), std::end( data ), static_cast<char>( 0xc0 ) );
+    std::ranges::fill( data, static_cast<char>( 0xc0 ) );
     data_mapcount = 1;
     data_format = GL_RGB;
     data_components = GL_RGB;
@@ -1025,7 +1033,7 @@ void
 texture_source::load_DDS() {
 
     std::ifstream file( FileOnDisk( name + type ), std::ios::binary | std::ios::ate ); file.unsetf( std::ios::skipws );
-    std::size_t filesize = static_cast<size_t>(file.tellg());   // ios::ate already positioned us at the end of the file
+    auto filesize = static_cast<size_t>(file.tellg());   // ios::ate already positioned us at the end of the file
     file.seekg( 0, std::ios::beg ); // rewind the caret afterwards
 
     char filecode[5];
@@ -1122,7 +1130,7 @@ texture_source::load_DDS() {
         data_height /= 2;
         --data_mapcount;
         WriteLog( "Texture pixelcount exceeds specified limits, skipping mipmap level" );
-    };
+    }
 
     if( data_mapcount <= 0 ) {
         // there's a chance we've discarded the provided mipmap(s) as too large
@@ -1184,7 +1192,7 @@ texture_source::load_DDS() {
 void
 texture_source::load_KTX() {
     std::ifstream file( FileOnDisk( name + type ), std::ios::binary | std::ios::ate ); file.unsetf( std::ios::skipws );
-    std::size_t filesize = static_cast<size_t>(file.tellg());   // ios::ate already positioned us at the end of the file
+    auto filesize = static_cast<size_t>(file.tellg());   // ios::ate already positioned us at the end of the file
     file.seekg( 0, std::ios::beg ); // rewind the caret afterwards
 
     std::vector<char> filecontent;
@@ -1326,7 +1334,7 @@ texture_source::load_TEX() {
         ErrorLog( "Bad texture: unrecognized TEX texture sub-format: " + std::string(head), logtype::texture );
         data_state = resource_state::failed;
         return;
-    };
+    }
 
     file.read( (char *)&data_width, sizeof( int ) );
     file.read( (char *)&data_height, sizeof( int ) );
@@ -1395,12 +1403,12 @@ texture_source::describe_TGA() {
     data_components = ( bytesperpixel == 4 ? GL_RGBA : GL_RGB );
 
     request = std::make_shared<texture_request>();
-    request->tga = true;
+    request->tga.decoded = true;
     request->file = path;
-    request->traits = traits;
+    request->tga.traits = traits;
     request->width = static_cast<int>( width );
     request->height = static_cast<int>( height );
-    request->maxsize = static_cast<int>( limit );
+    request->tga.maxsize = static_cast<int>( limit );
     data_state = resource_state::loading;
     prefetch();
 }
@@ -1450,8 +1458,8 @@ texture_source::load_TGA( std::string const &Path ) {
             // rgb or greyscale image, expand to bgra
             unsigned char buffer[ 4 ] = { 255, 255, 255, 255 }; // alpha channel will be white
 
-            unsigned int *datapointer = (unsigned int*)&data[0];
-            unsigned int *bufferpointer = (unsigned int*)&buffer[ 0 ];
+            auto *datapointer = (unsigned int*)&data[0];
+            auto *bufferpointer = (unsigned int*)&buffer[ 0 ];
 
             for( std::size_t i = 0; i < pixelcount; ++i ) {
 
@@ -1474,8 +1482,8 @@ texture_source::load_TGA( std::string const &Path ) {
 
         unsigned char buffer[ 4 ] = { 255, 255, 255, 255 };
 
-        unsigned int *datapointer = (unsigned int *)&data[0];
-        unsigned int *bufferpointer = (unsigned int *)&buffer[ 0 ];
+        auto *datapointer = (unsigned int *)&data[0];
+        auto *bufferpointer = (unsigned int *)&buffer[ 0 ];
 
         do {
             unsigned char chunkheader = 0;
@@ -1750,6 +1758,8 @@ texture_source::complete_data() {
     prefetch();
     texture_loader::instance().wait( request );
     auto const completed { std::move( request ) };
+    // in the order the textures are made, not the order the workers read them in
+    LogRecorded( completed->logs );
 
     if( true == completed->failed ) {
         data_state = resource_state::failed;
@@ -1780,13 +1790,13 @@ texture_source::prefetch( glm::dvec3 const *Origin ) {
         reload_on_use = false;
         load();
     }
-    if( ( request == nullptr ) || ( true == request->submitted ) ) { return; }
+    if( ( request == nullptr ) || ( true == request->submit.submitted ) ) { return; }
 
-    request->submitted = true;
-    request->submittime = std::chrono::steady_clock::now();
-    request->ahead = ( Origin != nullptr );
+    request->submit.submitted = true;
+    request->submit.time = std::chrono::steady_clock::now();
+    request->submit.ahead = ( Origin != nullptr );
     if( Origin != nullptr ) {
-        request->origin = *Origin;
+        request->submit.origin = *Origin;
     }
     texture_loader::instance().submit( request );
 }
@@ -1996,7 +2006,7 @@ texture_source::downsize( GLuint const Format ) {
         data_width /= 2;
         data_height /= 2;
         data.resize( data.size() / 4 ); // not strictly needed, but, eh
-    };
+    }
 }
 
 void
@@ -2054,8 +2064,7 @@ texture_bank::create( std::string Filename, bool const Loadnow, GLint Formathint
         // (filepath/)(#)filename.extension(:traits)
 
         // extract trait specifications
-        auto const traitpos = Filename.rfind( ':' );
-        if( traitpos != std::string::npos ) {
+        if(auto const traitpos = Filename.rfind( ':' ); traitpos != std::string::npos ) {
             // po dwukropku mogą być podane dodatkowe informacje niebędące nazwą tekstury
             if( Filename.size() > traitpos + 1 ) {
                 traits = Filename.substr( traitpos + 1 );
@@ -2074,8 +2083,7 @@ texture_bank::create( std::string Filename, bool const Loadnow, GLint Formathint
     }
     // try to locate requested texture in the databank
     // TBD, TODO: include trait specification in the resource id in the databank?
-    auto const lookup { find_in_databank( Filename ) };
-    if( lookup != npos ) {
+    if(auto const lookup { find_in_databank( Filename ) }; lookup != npos ) {
         return lookup;
     }
     // if the lookup fails...
@@ -2105,7 +2113,7 @@ texture_bank::create( std::string Filename, bool const Loadnow, GLint Formathint
     texture->components_hint = Formathint;
     auto const textureindex = (texture_handle)m_textures.size();
     m_textures.emplace_back( texture, std::chrono::steady_clock::time_point() );
-    m_texturemappings.emplace( locator.first, textureindex );
+    m_texturemappings.try_emplace( locator.first, textureindex );
 
     WriteLog( "Created texture object for \"" + locator.first + "\"", logtype::texture );
 
@@ -2267,8 +2275,7 @@ texture_bank::release_unneeded() {
 
     auto releasecount { 0 };
     for( std::size_t index = 1; index < m_neededtimes.size(); ++index ) {
-        auto const needed { m_neededtimes[ index ] };
-        if( ( needed == resource_timestamp() )
+        if(auto const needed { m_neededtimes[ index ] }; ( needed == resource_timestamp() )
          || ( m_releasescantime - needed < delay ) ) {
             continue;
         }
@@ -2333,7 +2340,7 @@ texture_bank::memory() const {
         }
         if( texture.first->request != nullptr ) {
             auto const &request { *texture.first->request };
-            if( false == request.submitted ) {
+            if( false == request.submit.submitted ) {
                 ++result.waiting;
             }
             else if( auto const size { texture_loader::instance().read_size( request ) }; size > 0 ) {
@@ -2372,15 +2379,15 @@ texture_bank::drop_read_ahead( std::chrono::steady_clock::duration const Age, gl
             continue;
         }
         auto &request { *texture.first->request };
-        if( false == request.submitted ) {
+        if( false == request.submit.submitted ) {
             continue;
         }
-        if( ( now - request.submittime < Age )
-         && ( ( false == request.ahead ) || ( glm::length2( Camera - request.origin ) <= Distance * Distance ) ) ) {
+        if( ( now - request.submit.time < Age )
+         && ( ( false == request.submit.ahead ) || ( glm::length2( Camera - request.submit.origin ) <= Distance * Distance ) ) ) {
             continue;
         }
         if( true == texture_loader::instance().drop( request ) ) {
-            request.submitted = false;
+            request.submit.submitted = false;
             ++count;
         }
     }

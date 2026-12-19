@@ -55,24 +55,6 @@ void physics::Vehicle::BrakeLevelSet(double b)
 		if (!DecBrakeLevelOld()) // physics::Vehicle::
 			break;
 	brakes.actualPressure = brakes.config.pressureTable[brakes.HandlePosition()]; // skopiowanie pozycji
-	/*
-	//youBy: obawiam sie, ze tutaj to nie dziala :P
-	//Ra 2014-03: było tak zrobione, że działało - po każdej zmianie pozycji była wywoływana ta
-	funkcja
-	// if (BrakeSystem==Pneumatic?BrakeSubsystem==Oerlikon:false) //tylko Oerlikon akceptuje ułamki
-	 if(false)
-	  if (fBrakeCtrlPos>0.0)
-	  {//wartości pośrednie wyliczamy tylko dla hamowania
-	   double u=fBrakeCtrlPos-double(x); //ułamek ponad wartość całkowitą
-	   if (u>0.0)
-	   {//wyliczamy wartości ważone
-	    BrakePressureActual.PipePressureVal+=-u*BrakePressureActual.PipePressureVal+u*BrakePressureTable[BrakeCtrlPos+1+2].PipePressureVal;
-	    //BrakePressureActual.BrakePressureVal+=-u*BrakePressureActual.BrakePressureVal+u*BrakePressureTable[BrakeCtrlPos+1].BrakePressureVal;
-	//to chyba nie będzie tak działać, zwłaszcza w EN57
-	    BrakePressureActual.FlowSpeedVal+=-u*BrakePressureActual.FlowSpeedVal+u*BrakePressureTable[BrakeCtrlPos+1+2].FlowSpeedVal;
-	   }
-	  }
-	*/
 };
 
 bool physics::Vehicle::BrakeLevelAdd(double b)
@@ -88,42 +70,42 @@ bool physics::Vehicle::IncBrakeLevel()
 };
 
 /* Ukrotnienie EN57:
-1 //układ szeregowy
-2 //układ równoległy
-3 //bocznik 1
-4 //bocznik 2
-5 //bocznik 3
-6 //do przodu
-7 //do tyłu
-8 //1 przyspieszenie
-9 //minus obw. 2 przyspieszenia
-10 //jazda na oporach
-11 //SHP
-12A //podnoszenie pantografu przedniego
-12B //podnoszenie pantografu tylnego
-13A //opuszczanie pantografu przedniego
-13B //opuszczanie wszystkich pantografów
-14 //załączenie WS
-15 //rozrząd (WS, PSR, wał kułakowy)
-16 //odblok PN
-18 //sygnalizacja przetwornicy głównej
-19 //luzowanie EP
-20 //hamowanie EP
-21 //rezerwa** (1900+: zamykanie drzwi prawych)
-22 //zał. przetwornicy głównej
-23 //wył. przetwornicy głównej
-24 //zał. przetw. oświetlenia
-25 //wył. przetwornicy oświetlenia
-26 //sygnalizacja WS
-28 //sprężarka
-29 //ogrzewanie
-30 //rezerwa* (1900+: zamykanie drzwi lewych)
-31 //otwieranie drzwi prawych
-32H //zadziałanie PN siln. trakcyjnych
-33 //sygnał odjazdu
-34 //rezerwa (sygnalizacja poślizgu)
-35 //otwieranie drzwi lewych
-ZN //masa
+1 układ szeregowy
+2 układ równoległy
+3 bocznik 1
+4 bocznik 2
+5 bocznik 3
+6 do przodu
+7 do tyłu
+8 1 przyspieszenie
+9 minus obw. 2 przyspieszenia
+10 jazda na oporach
+11 SHP
+12A podnoszenie pantografu przedniego
+12B podnoszenie pantografu tylnego
+13A opuszczanie pantografu przedniego
+13B opuszczanie wszystkich pantografów
+14 załączenie WS
+15 rozrząd (WS, PSR, wał kułakowy)
+16 odblok PN
+18 sygnalizacja przetwornicy głównej
+19 luzowanie EP
+20 hamowanie EP
+21 rezerwa** (1900+: zamykanie drzwi prawych)
+22 zał. przetwornicy głównej
+23 wył. przetwornicy głównej
+24 zał. przetw. oświetlenia
+25 wył. przetwornicy oświetlenia
+26 sygnalizacja WS
+28 sprężarka
+29 ogrzewanie
+30 rezerwa* (1900+: zamykanie drzwi lewych)
+31 otwieranie drzwi prawych
+32H zadziałanie PN siln. trakcyjnych
+33 sygnał odjazdu
+34 rezerwa (sygnalizacja poślizgu)
+35 otwieranie drzwi lewych
+ZN masa
 */
 
 // *****************************************************************************
@@ -145,8 +127,6 @@ double physics::Vehicle::LocalBrakeRatio(void) const
 		else
 			LBR = 0;
 	}
-	// if (TestFlag(BrakeStatus, b_antislip))
-	//   LBR = std::max(LBR, PipeRatio) + 0.4;
 	return LBR;
 }
 
@@ -178,8 +158,6 @@ bool physics::Vehicle::EpFuseSwitch(bool State)
 	}
 	else
 		return false;
-	// if (EpFuse == true) SendCtrlToNext(VehicleCommand::epFuseSwitch, 1, CabActive)
-	//  else SendCtrlToNext(VehicleCommand::epFuseSwitch, 0, CabActive);
 }
 
 // *************************************************************************************************
@@ -249,6 +227,7 @@ bool physics::Vehicle::AntiSlippingButton(void)
 // *************************************************************************************************
 bool physics::Vehicle::CompressorSwitch(bool State, range_t const Notify)
 {
+	using enum Coupling;
 
 	if (air.compressor.config.start != start_t::manual)
 	{
@@ -265,7 +244,7 @@ bool physics::Vehicle::CompressorSwitch(bool State, range_t const Notify)
 
 	if (Notify != range_t::local)
 	{
-		SendCtrlToNext(VehicleCommand::compressorSwitch, State ? 1 : 0, CabActive, Notify == range_t::unit ? Coupling::control | Coupling::permanent : Coupling::control);
+		SendCtrlToNext(VehicleCommand::compressorSwitch, State ? 1 : 0, CabActive, Notify == range_t::unit ? control | permanent : control);
 	}
 
 	return air.compressor.IsAllowed() != initialstate;
@@ -273,6 +252,7 @@ bool physics::Vehicle::CompressorSwitch(bool State, range_t const Notify)
 
 bool physics::Vehicle::ChangeCompressorPreset(int const State, range_t const Notify)
 {
+	using enum Coupling;
 
 	auto const initialstate{air.compressor.ListPosition()};
 
@@ -280,7 +260,7 @@ bool physics::Vehicle::ChangeCompressorPreset(int const State, range_t const Not
 
 	if (Notify != range_t::local)
 	{
-		SendCtrlToNext(VehicleCommand::compressorPreset, State, CabActive, Notify == range_t::unit ? Coupling::control | Coupling::permanent : Coupling::control);
+		SendCtrlToNext(VehicleCommand::compressorPreset, State, CabActive, Notify == range_t::unit ? control | permanent : control);
 	}
 
 	return air.compressor.ListPosition() != initialstate;
@@ -328,9 +308,6 @@ bool physics::Vehicle::DecBrakeLevelOld(void)
 			brakes.SetHandlePosition(brakes.HandlePosition() - 1);
 			// youBy: EP po nowemu
 			DBLO = true;
-			//            if ((BrakePressureTable[BrakeCtrlPos].PipePressureVal<0.0) &&
-			//                (BrakePressureTable[BrakeCtrlPos+1].PipePressureVal > 0))
-			//                LimPipePress=PipePress;
 		}
 		else
 			DBLO = false;
@@ -523,8 +500,6 @@ bool physics::Vehicle::SwitchEPBrake(int state)
 		brakes.distributor->SetEPS(EpForce);
 		SendCtrlToNext(VehicleCommand::brake, EpForce, CabActive);
 	}
-	//  OK:=SetFlag(BrakeStatus,((2*State-1)*b_epused));
-	//  SendCtrlToNext('Brake',(state*(2*BrakeCtrlPos-1)),CabActive);
 	return OK;
 }
 
@@ -608,8 +583,6 @@ bool physics::Vehicle::DecBrakeMult(void)
 // *************************************************************************************************
 void physics::Vehicle::UpdateBrakePressure(double dt)
 {
-	// const double LBDelay = 5.0; // stala czasowa hamulca
-	// double Rate, Speed, dp, sm;
 
 	brakes.independentValveFlow = 0;
 	brakes.brakeFlow = 0;
@@ -693,13 +666,9 @@ void physics::Vehicle::UpdatePipePressure(double dt)
 		brakePipe.reservoir->Act();
 	}
 
-	// double dV;
-	// physics::Vehicle *c; // physics::Vehicle
 	double temp;
-	// int b;
 
 	brakePipe.SetPressure(brakePipe.reservoir->P());
-	//  PPP:=PipePress;
 
 	brakes.driverValveFlow = 0;
 
@@ -723,7 +692,6 @@ void physics::Vehicle::UpdatePipePressure(double dt)
 
 	brakes.controlReservoirPressure = brakes.distributor->GetVRP(); // ciśnienie komory wstępnej rozdzielacza
 
-	//      if (Hamulec is typeid(TWest)) return 0;
 
 	UpdateDistributorSettings();
 
@@ -940,13 +908,6 @@ void physics::Vehicle::UpdateDistributorSettings()
 			if (et41or42(trainType) && couplerentry.Connected != nullptr && et41or42(couplerentry.Connected->trainType) && couplerentry.CouplingFlag.HasAll(Coupling::control | Coupling::mainHose))
 				brakes.independentCylinderPressure = std::max(couplerentry.Connected->brakes.independentValve->GetCP(), brakes.independentCylinderPressure);
 
-		// if ((DynamicBrakeFlag) && (EngineType == ElectricInductionMotor))
-		//{
-		//     //if (Vel > 10)
-		//     //    LocBrakePress = 0;
-		//     //else if (Vel > 5)
-		//     //    LocBrakePress = (10 - Vel) / 5 * LocBrakePress;
-		// }
 
 		//(Hamulec as TLSt).SetLBP(LocBrakePress);
 		brakes.distributor->SetLBP(brakes.independentCylinderPressure);
@@ -1135,10 +1096,9 @@ double neighbour_pipe_pressure(physics::Vehicle const &Neighbour, double const P
 // *************************************************************************************************
 double physics::Vehicle::GetDVc(double dt)
 {
-	// physics::Vehicle *c;
 	physics::Vehicle *c;
 	double dv1;
-	double dv2; // , dV;
+	double dv2;
 
 	dv1 = 0;
 	dv2 = 0;
@@ -1544,8 +1504,7 @@ void exchange_through_hoses(std::vector<physics::Vehicle *> const &Vehicles, tra
 {
 	physics::hose_trains_cache::pipe fresh;
 	hose_exchange const exchange{Vehicles, hose_layout(Vehicles, trainPipe, Cache, fresh), trainPipe, dt};
-	auto const &layout{exchange.layout};
-	if (Run != nullptr && *Run && layout.clusterfirsts.size() > 2)
+	if (auto const &layout{exchange.layout}; Run != nullptr && *Run && layout.clusterfirsts.size() > 2)
 	{
 		(*Run)(layout.clusterfirsts.size() - 1, layout.members.size(), [&exchange](std::size_t const Cluster) { exchange_cluster(exchange, Cluster); });
 	}

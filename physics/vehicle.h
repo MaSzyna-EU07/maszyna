@@ -104,7 +104,7 @@ zwiekszenie nacisku przy duzych predkosciach w hamulcach Oerlikona
 22. dodany model mechanicznego napedu recznego (drezyna)
 23. poprawiona szybkosc hamowania pomocniczego i przeciwposlizgowego, odlaczanie silnikow, odlaczanie bocznikow
 24. wprowadzone systemy zabezpieczenia: SHP, Czuwak, sygnalizacja kabinowa (nie dzialaja w DebugMode).
-25. poprawiona predkosc propagacji fali cisnienia (normalizacja przez kwadrat dlugosci) //to jest zdeka liniowe
+25. poprawiona predkosc propagacji fali cisnienia (normalizacja przez kwadrat dlugosci) to jest zdeka liniowe
 26. uwzgledniona masa ladunku, przesuniecie w/m toru ruchu
 27. lampy/sygnaly przednie/tylne
 28. wprowadzona pozycja odciecia hamulca (yB: tja, ale oerlikona....)
@@ -135,13 +135,6 @@ struct TGrateType
 	double IgnitionTemperature;
 	/// <summary>Maximum allowable grate temperature [°C].</summary>
 	double MaxTemperature;
-	// inline TGrateType() {
-	//     FuelType = Undefined;
-	//     GrateSurface = 0.0;
-	//     FuelTransportSpeed = 0.0;
-	//     IgnitionTemperature = 0.0;
-	//     MaxTemperature = 0.0;
-	// }
 };
 /// <summary>Steam-locomotive boiler parameters.</summary>
 struct TBoilerType
@@ -158,14 +151,6 @@ struct TBoilerType
 	double MinWaterVolume;
 	/// <summary>Maximum boiler pressure [bar].</summary>
 	double MaxPressure;
-	// inline TBoilerType() {
-	//     BoilerVolume = 0.0;
-	//     BoilerHeatSurface = 0.0;
-	//     SuperHeaterSurface = 0.0;
-	//     MaxWaterVolume = 0.0;
-	//     MinWaterVolume = 0.0;
-	//     MaxPressure = 0.0;
-	// }
 };
 /// <summary>Pantograph (current collector) model identifier.</summary>
 enum TPantType
@@ -208,11 +193,6 @@ struct TCurrentCollector
 	int PhysicalLayout;
 	/// <summary>Pantograph type (model).</summary>
 	TPantType PantographType;
-	// inline TCurrentCollector() {
-	//     CollectorsNo = 0;
-	//     MinH, MaxH, CSW, MinV, MaxV = 0.0;
-	//     OVP, InsetV, MinPress, MaxPress = 0.0;
-	// }
 };
 /// <summary>Power-source kind (where the vehicle gets electrical or mechanical energy from).</summary>
 enum class TPowerSource
@@ -257,10 +237,6 @@ struct TAccumulator
 	double MaxCapacity;
 	/// <summary>Source used to recharge the battery.</summary>
 	TPowerSource RechargeSource;
-	// inline _vehicle__1() {
-	//     MaxCapacity = 0.0;
-	//     RechargeSource = NotDefined;
-	// }
 };
 
 /// <summary>Permanent power cable (e.g. to a heater) carrying a specific power form.</summary>
@@ -270,10 +246,6 @@ struct TPowerCable
 	TPowerType PowerTrans;
 	/// <summary>Steam pressure (when SteamPower is transmitted) [bar].</summary>
 	double SteamPressure;
-	// inline _vehicle__2() {
-	//     SteamPressure = 0.0;
-	//     PowerTrans = NoPower;
-	// }
 };
 
 /// <summary>Steam locomotive boiler-and-grate combo.</summary>
@@ -786,10 +758,6 @@ class Vehicle
 		return MotorParam[Position];
 	}
 	TTransmision Transmision;
-	// record   {liczba zebow przekladni}
-	//  NToothM, NToothW : byte;
-	//  Ratio: real;  {NToothW/NToothM}
-	// end;
 	double NominalVoltage = 0.0; /*nominalne napiecie silnika*/
 	double const &WindingRes() const { return windingRes; }
 	double CircuitRes = 0.0; /*rezystancje silnika i obwodu*/
@@ -800,8 +768,8 @@ class Vehicle
 	bool const &MotorOverloadRelayHighThreshold() const { return motorOverloadRelayHighThreshold; }
 	double nmax = 0.0; /*maksymalna dop. ilosc obrotow /s*/
 	double const &InitialCtrlDelay() const { return initialCtrlDelay; }
-	double CtrlDelay = 0.0; /* -//-  -//- miedzy kolejnymi poz.*/
-	double CtrlDownDelay = 0.0; /* -//-  -//- przy schodzeniu z poz.*/ /*hunter-101012*/
+	double CtrlDelay = 0.0; /* --  -- miedzy kolejnymi poz.*/
+	double CtrlDownDelay = 0.0; /* --  -- przy schodzeniu z poz.*/ /*hunter-101012*/
 	int BackwardsBranchesAllowed = 1;
 	// the shunt field relays by the speed and the current of a motor, RelayType=3 (physics/components/shuntcurrentrelay.h)
 	ShuntCurrentRelay const &ShuntRelay() const { return shuntRelay; }
@@ -1076,7 +1044,6 @@ class Vehicle
 	void SetRadioStopFlag(bool const Value) { radioStopFlag = Value; }
 	int TUHEX_StageActual = 0; /*aktualny stopien tuhexa*/
 	bool TUHEX_Active = false; /*czy hamowanie ED wywołane z zewnątrz*/
-	//                NapUdWsp: integer;
 	double const &ActFlowSpeed() const { return actFlowSpeed; } /*szybkosc stabilizatora*/
 	void SetActFlowSpeed(double const Value) { actFlowSpeed = Value; }
 
@@ -1237,7 +1204,7 @@ class Vehicle
 
 	// the lights switched on at each end (light::), from which the current they draw is counted
 	ByEnd<int> const &LitLights() const { return litLights; }
-	void SetLitLights(VehicleEnd const End, int const Lights) { litLights[End] = Lights; }
+	void SetLitLights(VehicleEnd const End, int const Value) { litLights[End] = Value; }
 
 	// Status nowszego hebelka od przyciemniania swiatel/swiatel dlugich
 	// 0 - swiatla wylaczone (opcja dziala tylko gdy w fiz zdefiniowano OffState w sekcji Switches; w przeciwnym wypadku pstryk startuje z wartoscia == 1
@@ -1260,7 +1227,6 @@ class Vehicle
 	int const &DimmerPosition() const { return modernDimmerPosition; }
 	void SetDimmerPosition(int const Value) { modernDimmerPosition = Value; }
 	int modernDimmerDefaultPosition{0};
-	// bool modernContainOffPos{true};
 	bool const &enableModernDimmer() const { return enableModernDimmerValue; }
 	// the given dimmer position brought into the DimmerList, to its first or last entry; 0 for an empty list
 	int clampDimmerPosition(int Position) const;
@@ -1905,7 +1871,6 @@ class Vehicle
 	double ShowCurrentP(int AmpN) const; // pokazuje bezwgl. wartosc pradu w wybranym pojezdzie                                                             //Q 20160722
 
 	/*!o pokazuje bezwgl. wartosc obrotow na obrotomierzu jednego z 3 pojazdow*/
-	/*function ShowEngineRotation(VehN:int): integer; //Ra 2014-06: przeniesione do C++*/
 	/*funkcje uzalezniajace sile pociagowa od predkosci: v2n, n2r, current, momentum*/
 	double v2n(void);
 	double Current(double n, double U);
@@ -2014,7 +1979,7 @@ class Vehicle
 	bool ChangeOffsetH(double DeltaOffset);
 
 	/*funkcje ladujace pliki opisujace pojazd*/
-	bool LoadFIZ(std::string const &chkpath); // Q 20160717    bool LoadChkFile(std::string chkpath);
+	bool LoadFIZ(std::string const &chkpath); // Q 20160717
 	bool LoadFIZ_Text(std::string const &Text); // the same, from text in the .fiz format
 	bool CheckLocomotiveParameters(bool ReadyFlag, int Dir);
 	// the parts of CheckLocomotiveParameters()
@@ -2338,7 +2303,7 @@ class Vehicle
 	bool readMPTElectricSeries(std::string const &line);
 	bool readMPTDieselElectric(std::string const &line);
 	bool readMPTDieselEngine(std::string const &line);
-	bool readBPT(/*int const ln,*/ std::string const &line); // Q 20160721
+	bool readBPT(std::string const &line); // Q 20160721
 	bool readRList(std::string const &Input);
 	bool readUCList(std::string const &Input);
 	bool readDList(std::string const &line);

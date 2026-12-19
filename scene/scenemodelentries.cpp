@@ -123,6 +123,19 @@ class entry_reader
 	std::uint32_t m_recentappearance{0};
 };
 
+// the comment which starts at Position takes the rest of the line, along with the line break
+void skip_line_comment(std::string_view const Text, std::size_t &Position, std::size_t &Linebreaks)
+{
+	auto const end{Text.find('\n', Position + 2)};
+	if (end == std::string_view::npos)
+	{
+		Position = Text.size();
+		return;
+	}
+	Position = end + 1;
+	++Linebreaks;
+}
+
 bool entry_reader::skip(std::size_t &Position, std::size_t &Linebreaks) const
 {
 	auto const *const data{m_text.data()};
@@ -143,17 +156,7 @@ bool entry_reader::skip(std::size_t &Position, std::size_t &Linebreaks) const
 		{
 			if (data[Position + 1] == '/')
 			{
-				// the comment takes the rest of the line, along with the line break
-				auto const end{m_text.find('\n', Position + 2)};
-				if (end == std::string_view::npos)
-				{
-					Position = size;
-				}
-				else
-				{
-					Position = end + 1;
-					++Linebreaks;
-				}
+				skip_line_comment(m_text, Position, Linebreaks);
 				continue;
 			}
 			if (data[Position + 1] == '*')

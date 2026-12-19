@@ -85,17 +85,16 @@ class TSwitchExtension
     int iNextDirection[2]; // to te¿ z [2]+[2] przerobiæ na [4]
     int iPrevDirection[2];
     int CurrentIndex = 0; // dla zwrotnicy
-    float
-        fOffset{ 0.f },
-        fDesiredOffset{ 0.f }; // aktualne i docelowe położenie napędu iglic
+    float fOffset{ 0.f };
+    float fDesiredOffset{ 0.f }; // aktualne i docelowe położenie napędu iglic
     float fOffsetSpeed = 0.1f; // prędkość liniowa ruchu iglic
     float fOffsetDelay = 0.05f; // opóźnienie ruchu drugiej iglicy względem pierwszej // dodatkowy ruch drugiej iglicy po zablokowaniu pierwszej na opornicy
     union
     {
         struct
         { // zmienne potrzebne tylko dla zwrotnicy
-            float fOffset1,
-                  fOffset2; // przesunięcia iglic - 0=na wprost
+            float fOffset1;
+            float fOffset2; // przesunięcia iglic - 0=na wprost
             bool RightSwitch; // czy zwrotnica w prawo
         };
         struct
@@ -113,8 +112,8 @@ class TSwitchExtension
     bool bMovement = false; // czy w trakcie animacji
     scene::basic_cell *pOwner = nullptr; // TODO: convert this to observer pattern
     TTrack *pNextAnim = nullptr; // następny tor do animowania
-    basic_event *evPlus = nullptr,
-           *evMinus = nullptr; // zdarzenia sygnalizacji rozprucia
+    basic_event *evPlus = nullptr;
+    basic_event *evMinus = nullptr; // zdarzenia sygnalizacji rozprucia
     bool m_runthrough { false }; // run through by a vehicle: damaged for the rest of the run (world/switchfork.h)
     bool m_throwrefusaltold { false }; // the log told a throw of it was (or, monitor, would be) refused
     bool m_splittold { false }; // monitor: the log told a vehicle running onto it from its points would split on it
@@ -153,7 +152,7 @@ public:
         iAxles = Count; }
     inline
     bool
-        Busy() {
+        Busy() const {
             return iAxles > 0; };
     inline
     static TIsolated *
@@ -288,13 +287,12 @@ public:
     using event_sequence = std::vector<std::pair<std::string, basic_event *> >;
 
     dynamics_sequence Dynamics;
-    event_sequence
-        m_events0all,
-        m_events1all,
-        m_events2all,
-        m_events0,
-        m_events1,
-        m_events2;
+    event_sequence m_events0all;
+    event_sequence m_events1all;
+    event_sequence m_events2all;
+    event_sequence m_events0;
+    event_sequence m_events1;
+    event_sequence m_events2;
     bool m_events { false }; // Ra: flaga informująca o obecności eventów
     std::pair<std::string, TMemCell *> m_friction { "", nullptr };
 
@@ -321,7 +319,6 @@ private:
     double fVelocity = -1.0; // ograniczenie prędkości // prędkość dla AI (powyżej rośnie prawdopowobieństwo wykolejenia)
 public:
     // McZapkie-100502:
-//    double fTrackLength = 100.0; // długość z wpisu, nigdzie nie używana
     double fRadius = 0.0; // promień, dla zwrotnicy kopiowany z tabeli
     bool ScannedFlag = false; // McZapkie: do zaznaczania kolorem torów skanowanych przez AI
     TGroundNode *nFouling[ 2 ] = { nullptr, nullptr }; // współrzędne ukresu albo oporu kozła
@@ -332,7 +329,7 @@ public:
     void Init();
     static bool sort_by_material( TTrack const *Left, TTrack const *Right );
     TTrack * NullCreate(int dir);
-    inline bool IsEmpty() {
+    inline bool IsEmpty() const {
         return Dynamics.empty(); };
     void ConnectPrevPrev(TTrack *pNewPrev, int typ);
     void ConnectPrevNext(TTrack *pNewPrev, int typ);
@@ -370,7 +367,7 @@ public:
     // for the switch
     bool throw_refused( int State );
     int CrossSegment(int from, int into);
-    inline int GetSwitchState() {
+    inline int GetSwitchState() const {
         return SwitchExtension ? SwitchExtension->CurrentIndex : -1; };
     // returns number of different routes possible to take from given point
     // TODO: specify entry point, number of routes for switches can vary
@@ -396,8 +393,8 @@ public:
     void update_location();
     bool AssignEvents();
     bool AssignForcedEvents(basic_event *NewEventPlus, basic_event *NewEventMinus);
-    void QueueEvents( event_sequence const &Events, TDynamicObject const *Owner );
-    void QueueEvents( event_sequence const &Events, TDynamicObject const *Owner, double const Delaylimit );
+    void QueueEvents( event_sequence const &Events, TDynamicObject const *Owner ) const;
+    void QueueEvents( event_sequence const &Events, TDynamicObject const *Owner, double const Delaylimit ) const;
     // an axle over the track can set off an event of it: the track is marked with events (m_events), or one of its sequences
     // has an event bound
     bool has_events() const;
@@ -429,7 +426,7 @@ public:
 
     void RaOwnerSet( scene::basic_cell *o ) {
         if( SwitchExtension ) { SwitchExtension->pOwner = o; } };
-    bool InMovement(); // czy w trakcie animacji?
+    bool InMovement() const; // czy w trakcie animacji?
     void RaAssign( TAnimModel *am, basic_event *done, basic_event *joined );
     void RaAnimListAdd(TTrack *t);
     TTrack * RaAnimate();
@@ -438,15 +435,15 @@ public:
     void AxleCounter(int i, TDynamicObject *o) {
         for (TIsolated *iso : Isolated)
             iso->Modify(i, o); }; // dodanie lub odjęcie osi
-    std::string RemoteIsolatedName();
+    std::string RemoteIsolatedName() const;
     void AddIsolated(TIsolated *iso) {
         Isolated.push_back(iso);
     }
-    double WidthTotal();
+    double WidthTotal() const;
 	int TestPoint(const glm::dvec3 *Point);
     void MovedUp1(float const dh);
     void VelocitySet(float v);
-    double VelocityGet();
+    double VelocityGet() const;
     // the tightest radius of the curve of the track in the plan [m], as physics.trackcheck takes it; 0 for a straight one
     double TightestRadius() const;
     // the speed limit as the track keeps it, which VelocityGet() doesn't give for a damaged track, and setting it

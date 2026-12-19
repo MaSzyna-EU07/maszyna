@@ -441,8 +441,9 @@ public:
 	// order the parse came to them
 	void Adopt(ParsedTextModel &Parsed);
 	// the text file LoadFromFile() parses for the model of the name (without its extension): its .t3d where no .e3d (nor a current
-	// .ng3d) takes its place, none otherwise
-	static std::string TextFileParsed(std::string const &Name);
+	// .ng3d, with modelformat ng3d: Ng3d) takes its place, none otherwise; with priorityloadtext3d (TextFirst) the .t3d wherever
+	// there is one. The settings are given, not read, for a thread which mustn't read them while the load may change them
+	static std::string TextFileParsed(std::string const &Name, bool TextFirst, bool Ng3d);
 	void LoadFromBinFile(std::string const &FileName, bool dynamic);
 	// the model from an EU07M file (model/eu07m/eu07m_load.cpp), as LoadFromBinFile builds it from E3D. returns false, with the reason
 	// in the log and nothing loaded, when the file can't be read or isn't valid

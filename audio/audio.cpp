@@ -117,6 +117,7 @@ struct buffer_manager::decoder {
 		std::string file;
 		decoded_sound sound; // written by the thread decoding the file
 		std::string error;
+		std::vector<RecordedLog> logs; // what the decoding logged, logged when the buffer is made (finish())
 		bool done { false }; // guarded by the mutex
 	};
 
@@ -146,6 +147,7 @@ struct buffer_manager::decoder {
 	}
 
 	static void decode( job &Item ) {
+		LogRecording const recording { &Item.logs };
 		try {
 			Item.sound = decode_sound( Item.file );
 		}
@@ -195,6 +197,9 @@ struct buffer_manager::decoder {
 
 	// makes the AL buffer out of the decoded file
 	static void finish( job &Item, openal_buffer &Buffer ) {
+		// in the order the files were asked for, not the order the workers decoded them in
+		LogRecorded( Item.logs );
+		Item.logs = {};
 		if( false == Item.error.empty() ) {
 			ErrorLog( "Bad file: failed to load audio file \"" + Item.file + "\" (" + Item.error + ")", logtype::file );
 			return;

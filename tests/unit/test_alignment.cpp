@@ -183,7 +183,7 @@ TEST_CASE("alignment: a sharp bend between short straights is laid where clicked
 
 TEST_CASE("alignment: a curve going on at the radius of the curved track before it doesn't change the curvature abruptly") {
 	auto const adjoining = [](alignment::result const &Line) {
-		return std::any_of(Line.warnings.begin(), Line.warnings.end(), [](std::string const &Warning) { return Warning.find("adjoining track at the start") != std::string::npos; });
+		return std::ranges::any_of(Line.warnings, [](std::string const &Warning) { return Warning.find("adjoining track at the start") != std::string::npos; });
 	};
 	// R 300 with no transition from the very start, as a curve after the diverging track of a switch, R 301 there
 	auto const tangent{300.0 * std::tan(10.0 * pi / 180.0)};
@@ -213,7 +213,7 @@ TEST_CASE("alignment: a curve going on at the radius of the curved track before 
 
 TEST_CASE("alignment: a circular arc under the least of the norms is told, the transitions and the cant stay") {
 	auto const says = [](alignment::result const &Line, std::string const &Text) {
-		return std::any_of(Line.warnings.begin(), Line.warnings.end(), [&](std::string const &Warning) { return Warning.find(Text) != std::string::npos; });
+		return std::ranges::any_of(Line.warnings, [&](std::string const &Warning) { return Warning.find(Text) != std::string::npos; });
 	};
 	// R 500, 30 m of transitions on both sides in 6 degrees leave an arc of 22 m, the norms ask for 0.4 V = 32 m
 	auto design{straights({500.0, 500.0}, {6.0 * pi / 180.0}, 80.0)};
@@ -298,7 +298,10 @@ TEST_CASE("alignment: a curve, a straight and a curve the other way traced as tw
 	truth.vertices[0].radius = 1500.0;
 	truth.vertices[1].radius = 1000.0;
 	for (auto &vertex : truth.vertices)
-		vertex.transition_in = vertex.transition_out = 100.0;
+	{
+		vertex.transition_out = 100.0;
+		vertex.transition_in = vertex.transition_out;
+	}
 	auto const line{alignment::compute(truth)};
 	REQUIRE(line.valid);
 	REQUIRE(line.curves.size() == 2);
@@ -318,7 +321,10 @@ TEST_CASE("alignment: two curves turning the same way with a straight between th
 	truth.vertices[0].radius = 1200.0;
 	truth.vertices[1].radius = 900.0;
 	for (auto &vertex : truth.vertices)
-		vertex.transition_in = vertex.transition_out = 90.0;
+	{
+		vertex.transition_out = 90.0;
+		vertex.transition_in = vertex.transition_out;
+	}
 	auto const line{alignment::compute(truth)};
 	REQUIRE(line.valid);
 	REQUIRE(line.curves.size() == 2);
@@ -340,7 +346,8 @@ TEST_CASE("alignment: a compound curve traced is followed closely") {
 	vertex.compound = true;
 	vertex.share = 0.5;
 	vertex.arcs = {{700.0, 60.0, 0.5}};
-	vertex.transition_in = vertex.transition_out = 80.0;
+	vertex.transition_out = 80.0;
+	vertex.transition_in = vertex.transition_out;
 	auto const line{alignment::compute(truth)};
 	REQUIRE(line.valid);
 	auto const points{traced(line, 15.0, 0.02)};
@@ -366,7 +373,8 @@ TEST_CASE("alignment: each arc of a compound curve has a cant of its own, ramped
 	vertex.compound = true;
 	vertex.share = 0.5;
 	vertex.arcs = {{700.0, 60.0, 0.5}};
-	vertex.transition_in = vertex.transition_out = 80.0;
+	vertex.transition_out = 80.0;
+	vertex.transition_in = vertex.transition_out;
 	vertex.cant = 120.0;
 
 	// until they're set, the cants of the arcs go with their curvature, the cant of the curve on the sharpest one
@@ -412,7 +420,8 @@ TEST_CASE("alignment: an arc of a compound curve with no cant gets a longer tran
 	vertex.compound = true;
 	vertex.share = 0.5;
 	vertex.arcs = {{700.0, 0.0, 0.5}};
-	vertex.transition_in = vertex.transition_out = 80.0;
+	vertex.transition_out = 80.0;
+	vertex.transition_in = vertex.transition_out;
 	vertex.cant = 120.0;
 	alignment::recommend_between(vertex, design.speed, design.norms);
 	auto const line{alignment::compute(design)};
@@ -498,7 +507,8 @@ TEST_CASE("alignment: a cant ramp moved off the transition curve onto the straig
 	auto design{straights({300.0, 300.0}, {30.0 * pi / 180.0}, 80.0)};
 	auto &vertex{design.vertices.front()};
 	vertex.radius = 800.0;
-	vertex.transition_in = vertex.transition_out = 60.0;
+	vertex.transition_out = 60.0;
+	vertex.transition_in = vertex.transition_out;
 	vertex.cant = 60.0;
 	auto const along{alignment::compute(design)};
 	REQUIRE(along.valid);
@@ -529,19 +539,19 @@ TEST_CASE("alignment: a cant ramp moved off the transition curve onto the straig
 	auto const paths{alignment::pieces(moved, design, alignment::minimum_pieces(moved, design))};
 	auto const meets = [&](double const Chainage) {
 		auto const point{alignment::evaluate(moved, Chainage).position};
-		return std::any_of(paths.begin(), paths.end(), [&](segment_data const &Path) { return glm::distance(Path.points[segment_data::point::start], point) < 0.05; });
+		return std::ranges::any_of(paths, [&](segment_data const &Path) { return glm::distance(Path.points[segment_data::point::start], point) < 0.05; });
 	};
 	CHECK(meets(start - 40.0));
 	CHECK(meets(start));
 	for (std::size_t i = 1; i < paths.size(); ++i)
 		CHECK(paths[i].rolls[0] == doctest::Approx(paths[i - 1].rolls[1]).epsilon(1e-4));
-	auto const turned{std::max_element(paths.begin(), paths.end(), [](segment_data const &A, segment_data const &B) { return std::abs(A.rolls[1]) < std::abs(B.rolls[1]); })};
+	auto const turned{std::ranges::max_element(paths, [](segment_data const &A, segment_data const &B) { return std::abs(A.rolls[1]) < std::abs(B.rolls[1]); })};
 	CHECK(std::abs(turned->rolls[1]) == doctest::Approx(glm::degrees(std::asin(60.0 / design.norms.gauge))).epsilon(1e-3));
 }
 
 TEST_CASE("alignment: a curve laid on from the diverging track of a switch begins at its end with its curvature") {
 	auto const adjoining = [](alignment::result const &Line) {
-		return std::any_of(Line.warnings.begin(), Line.warnings.end(), [](std::string const &Warning) { return Warning.find("adjoining track at the start") != std::string::npos; });
+		return std::ranges::any_of(Line.warnings, [](std::string const &Warning) { return Warning.find("adjoining track at the start") != std::string::npos; });
 	};
 	// R 300 on for 100 m, then a transition of 40 m out to the straight, at 40 km/h
 	auto design{curved_from(300.0, {{1.0 / 300.0, 1.0 / 300.0, 100.0}, {1.0 / 300.0, 0.0, 40.0}}, 40.0)};
@@ -771,7 +781,8 @@ TEST_CASE("alignment: the pieces of a compound curve are never of no length, wha
 	std::mt19937 random{20261025}; // NOSONAR: seeded on purpose, so that the test draws the same curves each run; nothing secret is drawn
 	auto const uniform = [&](double const Low, double const High) { return std::uniform_real_distribution<double>(Low, High)(random); };
 	auto const pick = [&](int const Count) { return std::uniform_int_distribution<int>(0, Count - 1)(random); };
-	int bad{0}, valid{0};
+	int bad{0};
+	int valid{0};
 	for (int run = 0; run < 4000 && bad < 5; ++run) {
 		auto design{straights({600.0 + uniform(0.0, 800.0), 600.0 + uniform(0.0, 800.0)}, {uniform(20.0, 110.0) * pi / 180.0}, 100.0)};
 		design.transition_pieces = 1 + pick(2);
@@ -784,7 +795,7 @@ TEST_CASE("alignment: the pieces of a compound curve are never of no length, wha
 		vertex.compound = true;
 		vertex.share = pick(5) == 0 ? 0.0 : uniform(0.0, 1.5);
 		for (int i = 0, count = 1 + pick(2); i < count; ++i)
-			vertex.arcs.push_back({uniform(300.0, 1500.0), pick(3) == 0 ? 0.0 : uniform(0.0, 120.0), pick(5) == 0 ? 0.0 : uniform(0.0, 0.5)});
+			vertex.arcs.emplace_back(uniform(300.0, 1500.0), pick(3) == 0 ? 0.0 : uniform(0.0, 120.0), pick(5) == 0 ? 0.0 : uniform(0.0, 0.5));
 		auto const line{alignment::compute(design)};
 		if (false == line.valid)
 			continue;

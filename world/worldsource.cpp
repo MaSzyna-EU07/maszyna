@@ -738,7 +738,7 @@ void splitter::make_package(map_run &Run, std::set<std::string> &Folders, split_
 	result.runs = std::move(Run.runs);
 	if (Run.next_context.has_value()) {
 		// the rotation the map leaves to the scenario after it, as a rotation set in a file stays after the file
-		result.runs.push_back({0, run_opening(context_of(m_table, *Run.next_context))});
+		result.runs.emplace_back( 0, run_opening(context_of(m_table, *Run.next_context)) );
 	}
 	result.files.assign(Run.files.begin(), Run.files.end());
 	Result.packages.push_back(std::move(result));

@@ -54,6 +54,7 @@ http://mozilla.org/MPL/2.0/.
 #include <fstream>
 #include <map>
 #include <sstream>
+#include <string_view>
 #include "application/editormodeselftest.h"
 #include "physics/vehicle.h"
 
@@ -68,6 +69,15 @@ int selftest_key_code(std::string const &Key)
 	static std::map<std::string, int, std::less<>> const named{{"CTRL", GLFW_KEY_LEFT_CONTROL}, {"F10", GLFW_KEY_F10}, {"ESC", GLFW_KEY_ESCAPE}, {"DEL", GLFW_KEY_DELETE}, {"ENTER", GLFW_KEY_ENTER}};
 	auto const found{named.find(Key)};
 	return found == named.end() ? 0 : found->second;
+}
+
+// the layer of the file Name (relative to the scenery folder, as the layers panel lists it); null_handle for none
+scene::layer_handle selftest_layer(std::string_view const Name)
+{
+	for (std::size_t idx = 1; idx <= scene::Layers.size(); ++idx)
+		if (scene::Layers.layer(static_cast<scene::layer_handle>(idx)).name == Name)
+			return static_cast<scene::layer_handle>(idx);
+	return null_handle;
 }
 } // namespace
 
@@ -216,7 +226,7 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 		{
 			if (track == nullptr || track->m_editorremoved)
 				continue;
-			auto &section{simulation::Region->section(track->location())};
+			auto const &section{simulation::Region->section(track->location())};
 			if (false == section.m_geometrycreated)
 				continue;
 			track->rebuild_geometry(section.m_geometrybank);
@@ -255,7 +265,7 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 		double to{0.0};
 		double step{0.1};
 		words >> name >> from >> to >> step;
-		auto *sweep{simulation::Sweeps.find(name)};
+		auto const *sweep{simulation::Sweeps.find(name)};
 		if (sweep == nullptr)
 			return selftest_result::handled;
 		auto const side{sweep->definition().lateral >= 0.0 ? 1 : 0};
@@ -343,7 +353,7 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 			expanded.push_back(format("mouse %.1f %.1f", point.x, point.y));
 			expanded.push_back("wait " + std::to_string(std::max(1, every)));
 			if (shots == "shot")
-				expanded.push_back("screenshot");
+				expanded.emplace_back("screenshot");
 		}
 		test.lines.insert(test.lines.begin() + static_cast<std::ptrdiff_t>(test.next), expanded.begin(), expanded.end());
 		return selftest_result::handled;
@@ -372,19 +382,41 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 	if (command == "layermerge")
 	{
 		// the layer of the first file merged into the layer of the second, as the Merge button of the layers panel does
-		std::string source, target;
+		std::string source;
+		std::string target;
 		words >> source >> target;
-		auto const find = [](std::string const &Name) -> scene::layer_handle {
-			for (std::size_t idx = 1; idx <= scene::Layers.size(); ++idx)
-				if (scene::Layers.layer(static_cast<scene::layer_handle>(idx)).name == Name)
-					return static_cast<scene::layer_handle>(idx);
-			return null_handle;
-		};
-		auto const from{find(source)};
-		auto const into{find(target)};
+		auto const from{selftest_layer(source)};
+		auto const into{selftest_layer(target)};
 		std::string reason;
 		auto const merged{from != null_handle && into != null_handle && scene::Layers.can_merge(from, into, reason) && scene::Layers.merge(from, into)};
 		WriteLog("SELFTEST layermerge " + source + " " + target + ": " + (merged ? std::string{"merged"} : "not merged " + reason));
+		return selftest_result::handled;
+	}
+	if (command == "layer")
+	{
+		// layer list | active <file> | lock <file> <0|1>: the layers listed, one made active or (un)locked as the layers panel does
+		std::string what;
+		std::string name;
+		words >> what >> name;
+		if (what == "list")
+		{
+			for (std::size_t idx = 1; idx <= scene::Layers.size(); ++idx)
+			{
+				auto const &each{scene::Layers.layer(static_cast<scene::layer_handle>(idx))};
+				WriteLog(std::format("SELFTEST layer {}: \"{}\"{}{}", idx, each.name, each.locked ? " locked" : "", scene::Layers.active() == static_cast<scene::layer_handle>(idx) ? " active" : ""));
+			}
+			return selftest_result::handled;
+		}
+		auto const handle{selftest_layer(name)};
+		if (handle != null_handle && what == "active")
+			scene::Layers.active(handle);
+		else if (handle != null_handle && what == "lock")
+		{
+			int locked{1};
+			words >> locked;
+			scene::Layers.locked(handle, locked != 0);
+		}
+		WriteLog(std::format("SELFTEST layer {} {}: {}", what, name, handle != null_handle ? "done" : "no such layer"));
 		return selftest_result::handled;
 	}
 	if (command == "ortho")
@@ -931,7 +963,7 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 	}
 	if (command == "modelbox")
 	{
-		auto *model{dynamic_cast<TAnimModel *>(m_node)};
+		auto const *model{dynamic_cast<TAnimModel *>(m_node)};
 		bend_source source;
 		if (model == nullptr || false == bend_source_of_selection(source))
 		{
@@ -1094,7 +1126,7 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 	{
 		std::string name;
 		words >> name;
-		auto *cell{simulation::Memory.find(name)};
+		auto const *cell{simulation::Memory.find(name)};
 		WriteLog("SELFTEST memcell " + name + (cell != nullptr ? format(": %s %.1f %.1f", cell->Text().c_str(), cell->Value1(), cell->Value2()) : std::string{": none"}));
 		return selftest_result::handled;
 	}
@@ -1177,7 +1209,7 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 		if (false == name.empty())
 		{
 			auto const &records{switch_store::records()};
-			auto const known{std::find_if(records.begin(), records.end(), [&](switch_store::record const &Entry) { return Entry.name == name; })};
+			auto const known{std::ranges::find_if(records, [&](switch_store::record const &Entry) { return Entry.name == name; })};
 			what = known != records.end() ? format(": %s %s, %zu parts", known->kind.c_str(), switch_store::label(*known).c_str(), known->parts.size()) : ": no record " + name;
 		}
 		WriteLog("SELFTEST undo" + what);
