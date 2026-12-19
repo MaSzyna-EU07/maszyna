@@ -6433,11 +6433,11 @@ std::pair<std::size_t, std::size_t> opengl46_renderer::Prewarm_Shaders( double c
 	if( false == prewarm.started ) {
 		prewarm.started = true;
 		// the programs of the materials and their variants for the multi draws of the instances
-		for( auto const &[shadername, shaderprogram] : m_shaders ) {
-			if( shaderprogram != nullptr ) { prewarm.programs.emplace_back( shaderprogram.get() ); }
+		for( auto const &shader : m_shaders ) {
+			if( shader.second != nullptr ) { prewarm.programs.emplace_back( shader.second.get() ); }
 		}
-		for( auto const &[variantkey, variantprogram] : m_multidrawprograms ) {
-			if( variantprogram != nullptr ) { prewarm.programs.emplace_back( variantprogram.get() ); }
+		for( auto const &variant : m_multidrawprograms ) {
+			if( variant.second != nullptr ) { prewarm.programs.emplace_back( variant.second.get() ); }
 		}
 		// the formats and the samples of the colour pass (init_viewport()), 4 x 4 pixels
 		auto const samples { 1 << Global.iMultisampling };

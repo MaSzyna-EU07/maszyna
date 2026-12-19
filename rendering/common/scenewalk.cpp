@@ -872,14 +872,14 @@ void scene_walk::Render(cell_sequence::iterator First, cell_sequence::iterator L
 	// (For pickscenery/pickcontrols modes the map stays empty, so this is a no-op.)
 	// what the backend draws of the instances itself (the gpu culling of the opengl renderer), and the comparison with it
 	auto const compare { walk_instances_begin() };
-	for( auto &[bucketkey, bucketinstances] : m_frame_instance_buckets ) {
-		if( bucketinstances.empty() ) { continue; }
+	for( auto &bucket : m_frame_instance_buckets ) {
+		if( bucket.second.empty() ) { continue; }
 		gfx::walk_sync::yield();
-		Render_Instanced( bucketkey.pModel, bucketinstances, ( compare ? &m_instance_bandcounts : nullptr ) );
+		Render_Instanced( bucket.first.pModel, bucket.second, ( compare ? &m_instance_bandcounts : nullptr ) );
 		if( compare ) {
-			walk_instances_compare( bucketkey, m_instance_bandcounts );
+			walk_instances_compare( bucket.first, m_instance_bandcounts );
 		}
-		bucketinstances.clear();
+		bucket.second.clear();
 	}
 	walk_instances_end();
 	m_modelcpudistances.clear();
@@ -1630,7 +1630,7 @@ void scene_walk::Render_Instanced( TModel3d *Model, std::vector<queued_instance>
 		m_current_instance_base = baseinstance + static_cast<std::uint32_t>( band_start );
 
 		Model->Root->fSquareDist = m_instance_banddistances[ band ]; // shared global, used by submodel LOD
-		TSubModel::ReplacableSet( ( batch_material != nullptr ? batch_material->replacable_skins : nullptr ), alpha );
+		Model->Root->ReplacableSet( ( batch_material != nullptr ? batch_material->replacable_skins : nullptr ), alpha );
 		Model->Root->pRoot = Model;
 
 		// the crossfade sets the swaying of the draws, which the walk of the next band starts again from
@@ -1733,8 +1733,8 @@ void scene_walk::Render_Sleepers( TTrack *Track )
 	// Per-sleeper distances stay available as survivors[i].first, in lockstep.
 	std::vector<glm::mat4> instance_modelviews;
 	instance_modelviews.reserve( survivors.size() );
-	for( auto const &[survivorkey, survivormodelview] : survivors ) {
-		instance_modelviews.emplace_back( survivormodelview );
+	for( auto const &survivor : survivors ) {
+		instance_modelviews.emplace_back( survivor.second );
 	}
 
 	// collect the model's distinct LOD distance bounds. The sorted, de-duplicated
@@ -1802,7 +1802,7 @@ void scene_walk::Render_Sleepers( TTrack *Track )
 		Model->Root->fSquareDist = band_distancesquared;
 		auto alpha = ( has_skin ? sleeper_material.textures_alpha : 0x30300030 );
 		alpha ^= 0x0F0F000F;
-		TSubModel::ReplacableSet( ( has_skin ? sleeper_material.replacable_skins : nullptr ), alpha );
+		Model->Root->ReplacableSet( ( has_skin ? sleeper_material.replacable_skins : nullptr ), alpha );
 		Model->Root->pRoot = Model;
 
 		Render( Model->Root );
@@ -2021,7 +2021,7 @@ void scene_walk::Flush_Timbers()
 			m_current_instance_base = bucket.first;
 			// inside the range of the level of detail the beams are at
 			model->Root->fSquareDist = ( bucket.part >= 0 ? 0.f : bucket.band + 1.f );
-			TSubModel::ReplacableSet( ( beammodel.skin != null_handle ? skins.replacable_skins : nullptr ), alpha );
+			model->Root->ReplacableSet( ( beammodel.skin != null_handle ? skins.replacable_skins : nullptr ), alpha );
 			model->Root->pRoot = model;
 			Render( model->Root );
 			m_current_instance_count = 0;
@@ -2999,9 +2999,9 @@ void scene_walk::Render(scene::basic_cell::path_sequence::const_iterator First, 
 				parts.emplace_back(tread.material, &tread.geometry);
 				parts.emplace_back(tread.matte, &tread.cuts);
 			}
-			for (auto const &[cutsmaterial, cutsgeometry] : parts)
+			for (auto const &cuts : parts)
 			{
-				if ((cutsmaterial == null_handle) || cutsgeometry->empty())
+				if ((cuts.first == null_handle) || cuts.second->empty())
 				{
 					continue;
 				}
@@ -3009,13 +3009,13 @@ void scene_walk::Render(scene::basic_cell::path_sequence::const_iterator First, 
 				{
 					flush_batch();
 					walk_environment(track_environment(track));
-					walk_material(cutsmaterial);
-					walk_draw(std::begin(*cutsgeometry), std::end(*cutsgeometry));
+					walk_material(cuts.first);
+					walk_draw(std::begin(*cuts.second), std::end(*cuts.second));
 					walk_environment();
 					continue;
 				}
-				begin_batch(cutsmaterial);
-				m_pathbatch.insert(std::end(m_pathbatch), std::begin(*cutsgeometry), std::end(*cutsgeometry));
+				begin_batch(cuts.first);
+				m_pathbatch.insert(std::end(m_pathbatch), std::begin(*cuts.second), std::end(*cuts.second));
 			}
 		}
 		flush_batch();
