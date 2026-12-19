@@ -2083,8 +2083,7 @@ void editor_mode::render_track_set_ui()
 
 bool editor_mode::track_set_begin(bool const Rotate)
 {
-	std::string reason;
-	if (false == tracks_editable(m_track_set, reason))
+	if (std::string reason; false == tracks_editable(m_track_set, reason))
 	{
 		ui()->set_status(reason, true);
 		return false;

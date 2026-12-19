@@ -613,8 +613,7 @@ editor_mode::editor_mode() {
 			start_focus(Node);
 		if (power_pick_instance(Node))
 			return;
-		std::string reason;
-		if (Node->from_template() || false == scene::Layers.editable(Node, &reason))
+		if (std::string reason; Node->from_template() || false == scene::Layers.editable(Node, &reason))
 		{
 			ui()->set_status(format(STR_C("\"%s\" can't be edited: %s"), name_of(*Node).c_str(), reason.c_str()), true);
 			return;
@@ -3994,8 +3993,7 @@ void editor_mode::set_include_directive(scene::instance_handle const Instance, s
 {
     drives_changed();
     std::string file;
-    std::vector<std::string> values;
-    if (scene::Layers.tracked(Instance) && editor_includes::parse_directive(Directive, file, values) && scene::Layers.instance(Instance).file != nullptr &&
+    if (std::vector<std::string> values; scene::Layers.tracked(Instance) && editor_includes::parse_directive(Directive, file, values) && scene::Layers.instance(Instance).file != nullptr &&
         editor_includes::normalized(file) == editor_includes::normalized(*scene::Layers.instance(Instance).file))
         file.clear();
     if (false == scene::Layers.modify(Instance, Directive, file))
@@ -4196,8 +4194,7 @@ void editor_mode::terrain_brush_sync(bool const Store)
         if (m_terrain_brush_of != terrain_tool::none)
             EditorSettings.terrain_brush(index(m_terrain_brush_of), m_terrain_brush_radius, m_terrain_brush_strength);
         float radius;
-        float strength;
-        if (m_terrain_tool != terrain_tool::none && EditorSettings.terrain_brush_stored(index(m_terrain_tool), radius, strength))
+        if (float strength; m_terrain_tool != terrain_tool::none && EditorSettings.terrain_brush_stored(index(m_terrain_tool), radius, strength))
         {
             m_terrain_brush_radius = std::clamp(radius, 0.5f, 500.0f);
             m_terrain_brush_strength = std::clamp(strength, 0.05f, 50.0f);
@@ -9396,8 +9393,7 @@ void editor_mode::starter_trainset(std::vector<std::string> &Trailing)
         if (std::regex_search(content, trainset))
             return;
     }
-    std::error_code error;
-    if (false == std::filesystem::exists("dynamic/pkp/wmb10_v1/wmb10.mmd", error))
+    if (std::error_code error; false == std::filesystem::exists("dynamic/pkp/wmb10_v1/wmb10.mmd", error))
         return;
     for (auto const *track : simulation::Paths.sequence())
     {

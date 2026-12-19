@@ -478,8 +478,7 @@ void joints_tool::joints_focus(int const Index)
 		return;
 	state.selected = Index;
 	auto const &issue{state.issues[Index]};
-	auto const &paths{simulation::Paths.sequence()};
-	if (std::ranges::find(paths, issue.track) == paths.end() || issue.track->m_editorremoved)
+	if (auto const &paths{simulation::Paths.sequence()}; std::ranges::find(paths, issue.track) == paths.end() || issue.track->m_editorremoved)
 		return;
 	m_selection.set_current_node(issue.track);
 	m_selection.clear_track_point();

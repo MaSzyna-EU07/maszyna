@@ -345,8 +345,7 @@ glm::dvec3 editor_mode::cursor_ground() const
 	if (GfxRenderer->Mouse_Hit())
 		return ground;
 	screen_projection const projection;
-	glm::dvec3 level;
-	if (projection.on_level(ImGui::GetIO().MousePos, 0.0, level))
+	if (glm::dvec3 level; projection.on_level(ImGui::GetIO().MousePos, 0.0, level))
 		return level;
 	return {ground.x, 0.0, ground.z};
 }
@@ -461,8 +460,7 @@ void editor_mode::handle_drag_start(glm::dvec3 const &Anchor)
 	m_handle_drag.height = Anchor.y;
 	m_handle_drag.position = Anchor;
 	screen_projection const projection;
-	glm::dvec3 level;
-	if (projection.on_level(io.MousePos, Anchor.y, level))
+	if (glm::dvec3 level; projection.on_level(io.MousePos, Anchor.y, level))
 		m_handle_drag.offset = {Anchor.x - level.x, 0.0, Anchor.z - level.z};
 }
 
@@ -481,8 +479,7 @@ bool editor_mode::handle_drag_step(glm::dvec3 &Position, TTrack const *Ground)
 		return false;
 	drag.moved = true;
 	screen_projection const projection;
-	glm::dvec3 level;
-	if (projection.on_level(io.MousePos, drag.height, level) && (Global.editor_tracks || glm::distance(level, glm::dvec3{Global.pCamera.Pos}) <= static_cast<double>(kMaxPlacementDistance)))
+	if (glm::dvec3 level; projection.on_level(io.MousePos, drag.height, level) && (Global.editor_tracks || glm::distance(level, glm::dvec3{Global.pCamera.Pos}) <= static_cast<double>(kMaxPlacementDistance)))
 	{
 		drag.position = level + drag.offset;
 		if (Ground != nullptr && false == io.KeyShift)
@@ -1001,8 +998,7 @@ void editor_mode::extend_add(int const Side)
 
 void editor_mode::render_extend_ui()
 {
-	extend_tool tool;
-	if (false == chosen_free_end(tool))
+	if (extend_tool tool; false == chosen_free_end(tool))
 		return;
 	auto const open{ImGui::CollapsingHeader(STR_C("Continue from the free end"))};
 	item_tooltip("Adds a piece of track, a straight or a curve, to the free end of the selected track, of the length and the radius set here");

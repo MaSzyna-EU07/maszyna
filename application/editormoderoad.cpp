@@ -573,8 +573,7 @@ void editor_mode::roadpoint_place()
 void editor_mode::roadpoint_apply(roadpoint_node &Point, roadpoint_node::state const &State)
 {
 	auto &tool{m_roadtool};
-	std::string reason;
-	if (false == editor_road::can_edit(Point, &reason))
+	if (std::string reason; false == editor_road::can_edit(Point, &reason))
 	{
 		tool.status = cannot_change(Point.name(), reason);
 		return;
@@ -783,8 +782,7 @@ bool editor_mode::render_roadpoint_layout(roadpoint_node::state &State, roadpoin
 void editor_mode::junction_apply(junction_node &Junction, junction_node::state const &State)
 {
 	auto &tool{m_roadtool};
-	std::string reason;
-	if (false == editor_road::can_edit(Junction, &reason))
+	if (std::string reason; false == editor_road::can_edit(Junction, &reason))
 	{
 		tool.status = cannot_change(Junction.name(), reason);
 		// what the window shows goes back to what the junction is like
@@ -1662,8 +1660,7 @@ void editor_mode::road_apply()
 	tool.settings.barriers = before.barriers;
 	for (auto *road : pieces)
 	{
-		std::string reason;
-		if (false == editor_road::can_edit(*road, &reason))
+		if (std::string reason; false == editor_road::can_edit(*road, &reason))
 		{
 			// what the window shows goes back to what the road is like
 			road_select(tool.selected);
@@ -1752,8 +1749,7 @@ bool editor_mode::road_delete()
 void editor_mode::road_roundabout(glm::dvec3 const &Ground)
 {
 	auto &tool{m_roadtool};
-	std::string reason;
-	if (false == editor_road::available(&reason))
+	if (std::string reason; false == editor_road::available(&reason))
 	{
 		tool.status = STR(reason);
 		return;
@@ -1804,8 +1800,7 @@ std::pair<float, float> editor_mode::bank_reach(glm::dvec3 const &Edge, glm::dve
 	for (int step = 1; step <= steps; ++step)
 	{
 		auto const reach{step * kBankStep};
-		auto const height{ground[step - 1]};
-		if (rising ? height <= Edge.y + reach / grade : height >= Edge.y - reach / grade)
+		if (auto const height{ground[step - 1]}; rising ? height <= Edge.y + reach / grade : height >= Edge.y - reach / grade)
 		{
 			width = reach;
 			drop = Edge.y - height;
@@ -1936,8 +1931,7 @@ bool editor_mode::road_split()
 	if (false == tool.window || tool.selected == nullptr)
 		return false;
 	auto *road{tool.selected};
-	std::string reason;
-	if (false == editor_road::can_edit(*road, &reason))
+	if (std::string reason; false == editor_road::can_edit(*road, &reason))
 	{
 		tool.status = format(STR_C("Can't split: %s"), STR(reason).c_str());
 		return true;
@@ -2030,8 +2024,7 @@ void editor_mode::road_point_width(float const Width)
 {
 	// the pieces on both sides of a point get to that width there, and from there go back to their own along their length
 	auto const changes{point_changes(m_roadtool.points, [Width](road_node::state &State, bool const Atend, std::size_t const) {
-		auto const width{State.width(Atend ? 1 : 0)};
-		if (width > 0.0)
+		if (auto const width{State.width(Atend ? 1 : 0)}; width > 0.0)
 			State.taper[Atend ? 1 : 0] = std::clamp(static_cast<float>(Width / width), 0.25f, 4.f);
 	})};
 	road_points_apply(changes, {});

@@ -1021,8 +1021,7 @@ bool editor_mode::select_route_between(std::vector<TTrack *> const &Tracks)
 	if (from == nullptr || to == nullptr)
 		return false;
 	editor_track::route route;
-	std::string error;
-	if (false == editor_track::find_route(from, to, route, error))
+	if (std::string error; false == editor_track::find_route(from, to, route, error))
 	{
 		ui()->set_status(STR(error), true);
 		return false;

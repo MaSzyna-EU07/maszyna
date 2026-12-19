@@ -354,8 +354,7 @@ void parallel_tool::parallel_apply()
 		tool.error = STR_C("Two selected paths: set the scope to this path, so the other takes its shape at the spacing");
 		return;
 	}
-	std::string reason;
-	if (false == editor_track::can_edit_geometry(*target, reason))
+	if (std::string reason; false == editor_track::can_edit_geometry(*target, reason))
 	{
 		tool.error = reason;
 		return;

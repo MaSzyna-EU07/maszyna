@@ -1928,8 +1928,7 @@ void editor_mode::profile_after_undo()
 		state.from = state.picked_from;
 		state.to = state.picked_to;
 	}
-	std::string error;
-	if (removed(state.from) || removed(state.to) || false == editor_track::find_route(state.from, state.to, state.route, error))
+	if (std::string error; removed(state.from) || removed(state.to) || false == editor_track::find_route(state.from, state.to, state.route, error))
 	{
 		state.route = {};
 		state.samples.clear();

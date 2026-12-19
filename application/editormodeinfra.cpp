@@ -812,8 +812,7 @@ void editor_mode::infra_store()
 	for (auto const &binding : m_bindings)
 	{
 		std::vector<glm::dvec3> points;
-		std::optional<double> yaw;
-		if (binding.adopted || binding.anchors.empty() || false == object_points(binding, points, yaw))
+		if (std::optional<double> yaw; binding.adopted || binding.anchors.empty() || false == object_points(binding, points, yaw))
 			continue;
 		auto layer{scene::Layers.resolve(binding.anchors.front().at.track->layer())};
 		if (false == scene::Layers.valid(layer) || false == scene::Layers.accepts(layer))

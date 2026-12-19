@@ -464,8 +464,7 @@ bool editor_mode::tracks_editable(std::vector<TTrack *> const &Tracks, std::stri
 {
 	for (auto const *track : Tracks)
 	{
-		std::string reason;
-		if (track != nullptr && false == editor_track::can_edit_geometry(*track, reason))
+		if (std::string reason; track != nullptr && false == editor_track::can_edit_geometry(*track, reason))
 		{
 			Reason = name_of(*track) + ": " + reason;
 			return false;
@@ -2463,8 +2462,7 @@ void editor_mode::draw_empty_scenery_hint()
 {
 	if (m_terrain_open || (m_track_tab != track_tab::path && m_track_tab != track_tab::lay) || (m_lay.active && false == m_lay.points.empty()) || m_first_steps_open || ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel))
 		return;
-	auto const &paths{simulation::Paths.sequence()};
-	if (std::ranges::any_of(paths, [](TTrack const *Track) { return Track != nullptr && false == Track->m_editorremoved; }))
+	if (auto const &paths{simulation::Paths.sequence()}; std::ranges::any_of(paths, [](TTrack const *Track) { return Track != nullptr && false == Track->m_editorremoved; }))
 		return;
 	// a scenery of models alone, such as one put up to look at a model, isn't one to lay tracks in
 	if (std::ranges::any_of(simulation::Instances.sequence(), [](TAnimModel const *Instance) { return Instance != nullptr; }))
@@ -2629,8 +2627,7 @@ void editor_mode::draw_blade_tips() const
 		glm::dvec3 const across{-direction.y * 1.6, 0.0, direction.x * 1.6};
 		projection.line(drawlist, at - across, at + across, IM_COL32(0, 0, 0, 170), Width + 3.0f);
 		projection.line(drawlist, at - across, at + across, Colour, Width);
-		ImVec2 screen;
-		if (projection.project(at + across * static_cast<double>(Side), screen))
+		if (ImVec2 screen; projection.project(at + across * static_cast<double>(Side), screen))
 		{
 			auto const size{ImGui::CalcTextSize(Label)};
 			ImVec2 const corner{Side > 0 ? screen.x + 6.0f : screen.x - 6.0f - size.x, screen.y - 0.5f * size.y};

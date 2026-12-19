@@ -356,8 +356,7 @@ bool terrain_streamer::open(std::string const &Name)
 	auto const manifestpath{FileOnDisk(m_directory + "terrain.yaml")};
 	if (std::error_code ec; std::filesystem::exists(manifestpath, ec))
 	{
-		std::string error;
-		if (false == heightmap::load_manifest(manifestpath, m_manifest, &error))
+		if (std::string error; false == heightmap::load_manifest(manifestpath, m_manifest, &error))
 			ErrorLog("Bad file: heightmap terrain description \"" + manifestpath + "\": " + error, logtype::file);
 	}
 	else if (false == std::filesystem::exists(m_directory, ec))
