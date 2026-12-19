@@ -3195,7 +3195,7 @@ basic_region::defer_sections( std::ifstream &Input, std::string const &Filename,
         ++deferred;
         Input.seekg( static_cast<std::streamoff>( dataoffset + datasize ) );
     }
-    WriteLog( "Region file: \"" + Filename + "\" looked through, " + std::to_string( deferred ) + " sections load their geometry as they come into use" );
+    WriteLog( std::format( R"(Region file: "{}" looked through, {} sections load their geometry as they come into use)", Filename, deferred ) );
     return true;
 }
 

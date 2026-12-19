@@ -846,7 +846,7 @@ current_load_settings( bool const Binaryterrain ) {
     std::vector<std::pair<int, std::string>> overrides { Global.trainset_overrides.begin(), Global.trainset_overrides.end() };
     std::ranges::sort( overrides );
     for( auto const &[ line, text ] : overrides ) {
-        settings.trainset_overrides += std::to_string( line ) + "=" + text + ";";
+        settings.trainset_overrides += std::format( "{}={};", line, text );
     }
     return settings;
 }
