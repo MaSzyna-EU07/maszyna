@@ -2,15 +2,10 @@
 #include "doctest.h"
 
 #include <algorithm>
-#include <cmath>
 #include <cstdint>
-#include <format>
-#include <iomanip>
-#include <locale>
 #include <map>
 #include <optional>
 #include <random>
-#include <sstream>
 #include <string>
 #include <vector>
 
@@ -20,76 +15,8 @@
 // characterisation of to_metar (environment/weather.cpp): the report of the conditions of a weather in the METAR form. Weathers
 // are drawn round the limits the function decides by (the strength and the gusts of the wind, the visibility, the intensity of the
 // precipitation and the kind of it by the temperature of the air, the fog, the coverage of the layers of clouds, the sign and the
-// dew point of the temperature) and the report of each is compared with the one of a copy of the function, kept in the test as it
-// was before it was split into parts, then all of them are kept as a hash
-
-namespace legacy {
-
-float const FEET{0.3048f};
-float const KNOTS{0.514444f};
-
-std::string to_metar(weather_conditions const &Conditions)
-{
-	std::ostringstream report;
-	report.imbue(std::locale::classic());
-	// the wind at the ground: the described one, or the one the clouds go with, slowed down
-	auto const direction{Conditions.wind_described ? Conditions.wind_direction : Conditions.cloud_wind_direction};
-	auto const knots{static_cast<int>(std::round((Conditions.wind_described ? Conditions.wind_speed : Conditions.cloud_wind_speed / 1.5f) / KNOTS))};
-	auto const gust{static_cast<int>(std::round(Conditions.wind_gust / KNOTS))};
-	report << std::setfill('0') << std::setw(3) << static_cast<int>(std::round(direction / 10.f) * 10.f) % 360 << std::setw(2) << std::min(knots, 99);
-	if (Conditions.wind_described && (gust >= knots + 5))
-		report << 'G' << std::setw(2) << std::min(gust, 99);
-	report << "KT ";
-	auto const fogged{Conditions.groundfog_thickness > 0.f};
-	if (auto const visibility{fogged ? Conditions.groundfog_visibility : Conditions.visibility}; visibility >= 10000.f)
-		report << "9999";
-	else
-		report << std::setw(4) << static_cast<int>(std::round(visibility / 50.f) * 50.f);
-	if (Conditions.precipitation_intensity > 0.f && Conditions.precipitation != precipitation_type::none)
-	{
-		report << ' ' << (Conditions.precipitation_intensity < 0.4f ? "-" : Conditions.precipitation_intensity > 0.8f ? "+" : "");
-		std::optional<bool> rain;
-		if (Conditions.precipitation != precipitation_type::automatic)
-			rain = (Conditions.precipitation == precipitation_type::rain);
-		std::optional<float> wetbulb;
-		if (Conditions.dew_point)
-			wetbulb = psychrometry::wet_bulb(Global.AirTemperature, psychrometry::relative_humidity(Global.AirTemperature, *Conditions.dew_point));
-		auto const kind{psychrometry::falling_kind(Global.AirTemperature, wetbulb, rain)};
-		report << (kind == psychrometry::falling::freezing_rain ? "FZRA" : kind == psychrometry::falling::wet_snow ? "RASN" : psychrometry::is_snow(kind) ? "SN" : "RA");
-	}
-	if (fogged)
-		report << ' ' << (Conditions.groundfog_thickness < 30.f ? "MIFG" : Conditions.groundfog_visibility < 1000.f ? "FG" : "BR");
-	else if (Conditions.visibility < 5000.f)
-		report << " BR";
-	bool any{false};
-	for (auto const &layer : Conditions.clouds)
-	{
-		if (layer.coverage < 0.03f)
-			continue;
-		auto const amount{layer.coverage <= 0.25f ? "FEW" : layer.coverage <= 0.5f ? "SCT" : layer.coverage < 0.95f ? "BKN" : "OVC"};
-		report << ' ' << amount << std::setw(3) << std::clamp(static_cast<int>(std::round(layer.base / FEET / 100.f)), 0, 999);
-		if (layer.type == cloud_type::cumulonimbus)
-			report << "CB";
-		else if (layer.type == cloud_type::towering_cumulus)
-			report << "TCU";
-		any = true;
-	}
-	if (!any)
-		report << " NSC";
-	if (Conditions.temperature)
-	{
-		auto const temperature{static_cast<int>(std::round(*Conditions.temperature))};
-		report << ' ' << (temperature < 0 ? "M" : "") << std::setw(2) << std::abs(temperature) << '/';
-		if (Conditions.dew_point)
-		{
-			auto const dewpoint{static_cast<int>(std::round(std::min(*Conditions.dew_point, *Conditions.temperature)))};
-			report << (dewpoint < 0 ? "M" : "") << std::setw(2) << std::abs(dewpoint);
-		}
-	}
-	return report.str();
-}
-
-} // namespace legacy
+// dew point of the temperature) and the reports of all of them are kept as a hash, taken before the function was split into parts;
+// the groups of the reports are counted to see that every branch was reached
 
 namespace {
 
@@ -158,7 +85,6 @@ TEST_CASE( "weather: to_metar reports drawn conditions as it did" ) {
         auto const report { to_metar( weather ) };
         CAPTURE( round );
         CAPTURE( report );
-        REQUIRE( report == legacy::to_metar( weather ) );
         hash = fnv( report, hash );
         wind_gusts += report.find( 'G' ) != std::string::npos;
         precipitating += ( report.find( "RA" ) != std::string::npos ) || ( report.find( "SN" ) != std::string::npos );
@@ -181,4 +107,26 @@ TEST_CASE( "weather: to_metar reports drawn conditions as it did" ) {
     }
     CHECK( seen.size() == 19 );
     CHECK( hash == 16338724398367992840ULL );
+}
+
+TEST_CASE( "weather: to_metar of a few weathers" ) {
+    auto const saved { Global.AirTemperature };
+    Global.AirTemperature = 10.f;
+    weather_conditions weather;
+    // the default weather: the wind of the clouds slowed down, 8 m/s over 1.5 is 10 knots
+    CHECK( to_metar( weather ) == "27010KT 9999 NSC" );
+    weather.wind_described = true;
+    weather.wind_direction = 123.f;
+    weather.wind_speed = 5.f;
+    weather.wind_gust = 12.f;
+    weather.visibility = 4000.f;
+    weather.clouds.push_back( cloud_layer { cloud_type::cumulonimbus, 0.6f, 900.f, 5000.f, 1.f } );
+    weather.temperature = -2.f;
+    weather.dew_point = -3.f;
+    CHECK( to_metar( weather ) == "12010G23KT 4000 BR BKN030CB M02/M03" );
+    weather.precipitation_intensity = 0.9f;
+    weather.precipitation = precipitation_type::rain;
+    weather.groundfog_thickness = 10.f;
+    CHECK( to_metar( weather ) == "12010G23KT 0300 +RA MIFG BKN030CB M02/M03" );
+    Global.AirTemperature = saved;
 }
