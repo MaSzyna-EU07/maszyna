@@ -1380,8 +1380,8 @@ void sky_occlusion::filter(int const Slot)
 		}
 	}
 	// erosion then dilation of the top (the least of the largest), dilation then erosion of the ceiling
-	std::vector<float> top2(top.size(), NONE_TOP);
-	std::vector<float> ceiling2(top.size(), NONE_CEILING);
+	std::vector top2(top.size(), NONE_TOP);
+	std::vector ceiling2(top.size(), NONE_CEILING);
 	for (int z = 1; z < span - 1; ++z)
 	{
 		for (int x = 1; x < span - 1; ++x)
