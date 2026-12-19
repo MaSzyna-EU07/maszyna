@@ -140,13 +140,10 @@ void DieselCooling::Update(Inputs const &In)
 
 void DieselCooling::Restore(State const &Saved)
 {
-	// the power of the engine isn't saved: the charge air keeps its rise over the water of its circuit until the next
-	// step (none on a cooling which hasn't stepped yet)
-	auto const rise{chargeAir - oilWater};
 	engineWater = Saved.engineWater;
 	oil = Saved.oil;
 	oilWater = Saved.oilWater;
-	chargeAir = oilWater + rise;
+	chargeAir = Saved.chargeAir;
 	fanRpm = Saved.fanRpm;
 	// the fan's load on the engine, which the governor's next step goes by, as it was
 	fanPower = couplingPower(fanRpm);

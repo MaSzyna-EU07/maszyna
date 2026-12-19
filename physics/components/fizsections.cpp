@@ -1566,7 +1566,7 @@ void physics::Vehicle::LoadFIZ_EngineDieselElectric(std::string const &Input)
 	if (dieselCooling.config.enabled)
 	{
 		// warm and ready to start, as the heat model has it
-		dieselCooling.Restore({diesel.heat.Twy, diesel.heat.To, diesel.heat.Twy2, 0.0, false, false});
+		dieselCooling.Restore({diesel.heat.Twy, diesel.heat.To, diesel.heat.Twy2, 0.0, false, false, diesel.heat.Twy2});
 	}
 	extract_value(trainHeating.config.engineRpm, "HeatingRPM", Input, "");
 	extract_value(diesel.shaftInertia, "AIM", Input, "1.25");

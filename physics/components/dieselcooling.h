@@ -115,13 +115,16 @@ class DieselCooling
 		double fanRpm{0.0};
 		bool engineShutters{false};
 		bool oilShutters{false};
+		double chargeAir{20.0};
 	};
-	State Save() const { return {engineWater, oil, oilWater, fanRpm, engineShutters, oilShutters}; }
+	State Save() const { return {engineWater, oil, oilWater, fanRpm, engineShutters, oilShutters, chargeAir}; }
 	void Restore(State const &Saved);
 
   private:
 	// what the coupling of the fan takes from the shaft at the speed of the fan [W]
 	double couplingPower(double Rpm) const;
+	// the share of its full speed the drive lets the fan have, by the share of its rated revolutions the engine turns at
+	double fanDrive(double SpeedRatio) const;
 
 	double engineWater{20.0};
 	double oil{20.0};

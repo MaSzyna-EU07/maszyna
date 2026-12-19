@@ -627,9 +627,16 @@ struct physics::Vehicle::snapshot_members
 		{
 			auto const cooling{V.dieselCooling.Save()};
 			auto const &switches{V.coolingSwitches};
-			Entry.set("cooling", snap::numbers_text(std::vector<double>{cooling.engineWater, cooling.oil, cooling.oilWater, cooling.fanRpm, cooling.engineShutters ? 1.0 : 0.0,
-			                                                             cooling.oilShutters ? 1.0 : 0.0, switches.automatic ? 1.0 : 0.0, switches.waterShutters ? 1.0 : 0.0,
-			                                                             switches.oilShutters ? 1.0 : 0.0, switches.fan ? 1.0 : 0.0}));
+			std::vector<double> values{cooling.engineWater, cooling.oil, cooling.oilWater, cooling.fanRpm, cooling.engineShutters ? 1.0 : 0.0,
+			                           cooling.oilShutters ? 1.0 : 0.0, switches.automatic ? 1.0 : 0.0, switches.waterShutters ? 1.0 : 0.0,
+			                           switches.oilShutters ? 1.0 : 0.0, switches.fan ? 1.0 : 0.0};
+			if (V.dieselCooling.config.chargeAirRise > 0.0)
+			{
+				// the charge air, which goes by the power of the engine the snapshot doesn't keep; a cooling without
+				// ChargeAirRise has it at the water of its second circuit and keeps the ten numbers of before
+				values.emplace_back(cooling.chargeAir);
+			}
+			Entry.set("cooling", snap::numbers_text(values));
 		}
 		if (V.engineGuard.starterFluxA > 0.0 && V.engineGuard.crankingMoment > 0.0)
 		{
@@ -694,9 +701,10 @@ struct physics::Vehicle::snapshot_members
 		{
 			V.shuntResistanceRelay.Restore(values[0]);
 		}
-		if (auto const values{snap::text_numbers(Entry.text("cooling"))}; values.size() == 10 && V.dieselCooling.config.enabled)
+		if (auto const values{snap::text_numbers(Entry.text("cooling"))}; (values.size() == 10 || values.size() == 11) && V.dieselCooling.config.enabled)
 		{
-			V.dieselCooling.Restore({values[0], values[1], values[2], values[3], values[4] != 0.0, values[5] != 0.0});
+			// ten numbers, written without the charge air: at the water of the second circuit
+			V.dieselCooling.Restore({values[0], values[1], values[2], values[3], values[4] != 0.0, values[5] != 0.0, values.size() == 11 ? values[10] : values[2]});
 			V.coolingSwitches = {values[6] != 0.0, values[7] != 0.0, values[8] != 0.0, values[9] != 0.0};
 		}
 		if (auto const values{snap::text_numbers(Entry.text("cranking"))}; values.size() == 1 && V.engineGuard.starterFluxA > 0.0)

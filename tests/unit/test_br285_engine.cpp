@@ -16,7 +16,10 @@
 #include "physics/components/br285/maincircuit.h"
 #include "physics/components/br285/tractioncontroller.h"
 #include "physics/components/dieselcooling.h"
+#include "logcapture.h"
 #include "scratch.h"
+#include "simulation/simulationsnapshot.h"
+#include "simulation/simulationsnapshotmover.h"
 
 // the engine of the BR 285 (Bombardier TRAXX F140 DE), an MTU 16V 4000 R43L: its fuel, its two circuits of the cooling
 // with the charge air, the power it may give by the air and the height, and its protections. docs/br285_v1/br285.fiz read
@@ -291,6 +294,56 @@ TEST_CASE("br285: charge air alarm and forced idle") {
 		CHECK(loco->LoadShed());
 		CHECK(-run.force() == doctest::Approx(96.0).epsilon(0.01));
 	}
+}
+
+TEST_CASE("br285: the charge air alarm held between its limits goes through a snapshot of the vehicle") {
+	// the alarm latched with the charge air between ChargeAirReset and ChargeAirLimit (76 and 81 deg C): a vehicle
+	// restored from the snapshot keeps it, which it can only if it gets the charge air back with it, as its circuit
+	// steps before its cooling does
+	air_temperature const air{20.f};
+	rolling first;
+	full_effort(first.driven);
+	test::HoldSpeed(first.driven, 60.0, 40.0);
+	auto nt{60.0};
+	auto const holding{[&nt](vehicle &Loco) {
+		return [&Loco, &nt](double) { Loco->SetCoolingForTest(Loco->Cooling().EngineWater(), Loco->Cooling().Oil(), nt); };
+	}};
+	test::HoldSpeed(first.driven, 60.0, 30.0, holding(first.loco));
+	REQUIRE(first.control().IsChargeAirAlarm());
+	nt = 57.0;
+	test::HoldSpeed(first.driven, 60.0, 5.0, holding(first.loco));
+	REQUIRE(first.control().IsChargeAirAlarm());
+	auto const chargeAir{first.loco->Cooling().ChargeAir()};
+	REQUIRE(chargeAir > 76.0);
+	REQUIRE(chargeAir < 81.0);
+	auto const saved{test::SnapshotOf(first.loco.physics())};
+
+	rolling second;
+	full_effort(second.driven);
+	REQUIRE_FALSE(second.control().IsChargeAirAlarm());
+	simulation::snapshot::apply_mover(second.loco.physics(), saved);
+	CHECK(second.loco->Cooling().ChargeAir() == doctest::Approx(chargeAir));
+	CHECK(second.loco->Cooling().OilWater() == doctest::Approx(57.0));
+	test::HoldSpeed(second.driven, 60.0, test::heldStep, holding(second.loco));
+	CHECK(second.control().IsChargeAirAlarm());
+	CHECK(second.control().PowerShare() == 0.8);
+	// and runs on as the one it was taken of
+	test::HoldSpeed(first.driven, 60.0, 10.0, holding(first.loco));
+	test::HoldSpeed(second.driven, 60.0, 10.0 - test::heldStep, holding(second.loco));
+	MESSAGE(std::format("the charge air {:.2f} deg C saved; after 10 s: {:.3f} kN and {:.3f} kN restored", chargeAir, first.force(), second.force()));
+	CHECK(second.control().IsChargeAirAlarm());
+	CHECK(second.force() == doctest::Approx(first.force()).epsilon(0.005));
+	SUBCASE("a snapshot of the ten numbers of before has the charge air at the water of the second circuit") {
+		auto older{saved};
+		auto values{simulation::snapshot::text_numbers(saved.text("cooling"))};
+		REQUIRE(values.size() == 11);
+		values.pop_back();
+		older.set("cooling", simulation::snapshot::numbers_text(values));
+		rolling third;
+		simulation::snapshot::apply_mover(third.loco.physics(), older);
+		CHECK(third.loco->Cooling().ChargeAir() == doctest::Approx(57.0));
+	}
+	static_cast<void>(simulation::snapshot::take_refusals());
 }
 
 TEST_CASE("br285: the engine started with its water under 7 deg C is refused") {
