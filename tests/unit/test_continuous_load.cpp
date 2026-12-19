@@ -2,6 +2,7 @@
 #include "doctest.h"
 #include "vehicle/continuousload.h"
 
+#include <algorithm>
 #include <cmath>
 #include <numbers>
 #include <vector>
@@ -163,6 +164,57 @@ TEST_CASE("continuous load: bundles of a set length are cut along a long row") {
 	// between the bundles a gap, where the wagons of one end and those of the next begin
 	auto const gap{glm::length(pieces[perbundle].start - pieces[perbundle - 1].end)};
 	CHECK(gap == doctest::Approx(6 * rs_length - 100.0));
+}
+
+TEST_CASE("continuous load: each bundle knows its first and its last piece") {
+	continuous_load::settings settings;
+	settings.bundle_length = 100.0;
+	auto const pieces{continuous_load::lay_out(straight_row(20), settings)};
+	auto const perbundle{static_cast<std::size_t>(std::ceil(100.0 / settings.piece_length))};
+	CHECK(std::ranges::count_if(pieces, &continuous_load::piece::first) == 4);
+	CHECK(std::ranges::count_if(pieces, &continuous_load::piece::last) == 4);
+	CHECK(pieces.front().first);
+	CHECK(pieces[perbundle - 1].last);
+	CHECK(pieces[perbundle].first);
+	CHECK(pieces.back().last);
+	CHECK_FALSE(pieces[1].first);
+	CHECK_FALSE(pieces[1].last);
+}
+
+TEST_CASE("continuous load: in a curve a piece reaches across the joint, so its bundle shows no gap on the outside") {
+	double constexpr radius{300.0};
+	double constexpr reach{2.0};
+	auto const row{curved_row(10, radius)};
+	continuous_load::settings settings;
+	settings.bundle_length = 100.0;
+	auto const plain{continuous_load::lay_out(row, settings)};
+	settings.reach = reach;
+	auto const pieces{continuous_load::lay_out(row, settings)};
+	REQUIRE(pieces.size() == plain.size());
+	for (std::size_t k = 0; k < pieces.size(); ++k) {
+		// only the end moves, and only where another piece of the bundle follows
+		CHECK(glm::length(pieces[k].start - plain[k].start) < 1e-9);
+		if (pieces[k].last) {
+			CHECK(glm::length(pieces[k].end - plain[k].end) < 1e-9);
+			continue;
+		}
+		auto const here{glm::normalize(plain[k].end - plain[k].start)};
+		auto const next{glm::normalize(plain[k + 1].end - plain[k + 1].start)};
+		// the outside of the bend: aside, away from the way the next piece turns
+		auto const outside{glm::normalize(here * glm::dot(next, here) - next)};
+		// the corner of the end of the piece as far out as the load reaches gets to the end of the next piece
+		auto const corner{pieces[k].end + outside * reach};
+		CHECK(glm::dot(corner - pieces[k + 1].start, next) >= -1e-9);
+		// by no more than that
+		CHECK(glm::length(pieces[k].end - plain[k].end) < 1.01 * reach * 2.0 * settings.piece_length / radius);
+	}
+	// on straight track nothing to reach across
+	auto const straight{continuous_load::lay_out(straight_row(10), settings)};
+	settings.reach = 0.0;
+	auto const straightplain{continuous_load::lay_out(straight_row(10), settings)};
+	for (std::size_t k = 0; k < straight.size(); ++k) {
+		CHECK(glm::length(straight[k].end - straightplain[k].end) < 1e-9);
+	}
 }
 
 TEST_CASE("continuous load: a single wagon carries its own piece of rails") {

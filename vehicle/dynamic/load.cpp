@@ -367,6 +367,9 @@ TDynamicObject::update_continuous_load() {
     }
     continuous_load::settings settings;
     settings.bundle_length = continuous_load::bundle_length_of( physics->LoadType.name );
+    // the bundles of rails reach up to 1.8 m above the line the load is laid along (the wagon floor and three layers),
+    // a metre to either side
+    settings.reach = 2.0;
     auto const pieces { laid_out( row.front(), wagons, settings ) };
     auto const self { static_cast<std::size_t>( std::ranges::find( row, this ) - row.begin() ) };
     // the space of the load model: the vehicle's, raised by the load offset
@@ -382,8 +385,11 @@ TDynamicObject::update_continuous_load() {
             // the load model has too few pieces for the wagon
             break;
         }
-        auto const start { glm::dvec3 { tomodel * glm::dvec4 { piece.start, 1.0 } } };
-        auto const end { glm::dvec3 { tomodel * glm::dvec4 { piece.end, 1.0 } } };
+        // a piece shows the ends of its rails at its start only: the next piece covers its end. The last piece of a
+        // bundle is laid the other way round, its start at the end of the bundle
+        auto const reversed { piece.last && false == piece.first };
+        auto const start { glm::dvec3 { tomodel * glm::dvec4 { reversed ? piece.end : piece.start, 1.0 } } };
+        auto const end { glm::dvec3 { tomodel * glm::dvec4 { reversed ? piece.start : piece.end, 1.0 } } };
         auto const along { end - start };
         if( glm::length2( along ) < 1e-8 ) { continue; }
         auto const forward { glm::normalize( along ) };

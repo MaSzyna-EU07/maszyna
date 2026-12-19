@@ -213,6 +213,7 @@ std::vector<piece> lay_out(std::vector<wagon> const &Row, settings const &Settin
 		auto const start{anchordistance - (anchorstraight - startstraight)};
 		auto const end{start + bundle.length};
 		auto const piececount{static_cast<std::size_t>(std::ceil(bundle.length / Settings.piece_length - 1e-9))};
+		auto const firstpiece{pieces.size()};
 		for (std::size_t k = 0; k < piececount; ++k) {
 			auto const from{start + static_cast<double>(k) * Settings.piece_length};
 			auto const to{std::min(from + Settings.piece_length, end)};
@@ -226,7 +227,17 @@ std::vector<piece> lay_out(std::vector<wagon> const &Row, settings const &Settin
 			item.end = b.position;
 			item.up = unit_or(middle.up - direction * glm::dot(middle.up, direction), middle.up);
 			item.fraction = (to - from) / Settings.piece_length;
+			item.first = (k == 0);
+			item.last = (k + 1 == piececount);
 			pieces.push_back(item);
+		}
+		// the joints: two pieces bent by an angle meet on the line, a gap opens between them on the outside of the bend.
+		// The piece before reaches across it: at the distance d from the line the end of the next one is d tan(angle) on
+		for (auto k = firstpiece; Settings.reach > 0.0 && k + 1 < pieces.size(); ++k) {
+			auto const here{unit_or(pieces[k].end - pieces[k].start, glm::dvec3{0.0, 0.0, 1.0})};
+			auto const next{unit_or(pieces[k + 1].end - pieces[k + 1].start, here)};
+			auto const angle{std::acos(std::clamp(glm::dot(here, next), -1.0, 1.0))};
+			pieces[k].end += here * (Settings.reach * std::tan(angle));
 		}
 	}
 	return pieces;
