@@ -175,6 +175,10 @@ void read(std::string const &Scenery, read_settings const &Settings) {
 					read_vehicle( previous, std::move( folder ), std::move( skin ), std::move( type ) );
 				}
 			}
+			else if( token == "sky" ) {
+				// the model the sky section names isn't loaded (state_serializer::deserialize_sky(), environment/sky.cpp)
+				parser.getToken<std::string>();
+			}
 			else if( auto file { text_file_named( token ) }; false == file.empty() ) {
 				queue( std::move( file ), false );
 			}
