@@ -2227,9 +2227,22 @@ void vulkan14_renderer::render_scene_depth(std::size_t const Index, glm::mat4 co
 	// nothing the cab hides is shaded by the opaque pass (in a station seen from the cab: about a third of the time of the opaque pass)
 	if ((false == FreeFlyModeFlag) && Global.render_cab && simulation::Train)
 	{
+		// in the rain the colour pass draws the cab after the scene (render_viewport()): the walk recorded for it begins in the light
+		// of before the cab, not in the one the cab leaves (walk_sunlight(), walk_ambient_restore())
+		decltype(m_lightheaders)::value_type::first_type lightHeader;
+		std::memcpy(lightHeader.data(), &light_data, lightHeader.size());
+		auto const sunlight{m_sunlight};
+		auto const cabAmbient{m_cabambient};
 		model_ubs.future = m_cabfuture;
 		auto const *vehicle{simulation::Train->Dynamic()};
 		Render_cab(vehicle, vehicle->InteriorLightLevel, false);
+		if (Global.Overcast > 1.0f)
+		{
+			std::memcpy(&light_data, lightHeader.data(), lightHeader.size());
+			m_sunlight = sunlight;
+			m_cabambient = cabAmbient;
+			upload_light_header();
+		}
 	}
 	model_ubs.future = Future;
 	// the walk of the colour pass, recorded for it (replayScene())
