@@ -288,11 +288,13 @@ openal_source::sync_with( sound_properties const &State ) {
     auto const gain {
         State.gain
         * State.soundproofing
+        * State.rolloffTrim
         * ( State.category == sound_category::vehicle ? Global.VehicleVolume :
             State.category == sound_category::local ? Global.EnvironmentPositionalVolume :
             State.category == sound_category::ambient ? Global.EnvironmentAmbientVolume :
             1.f ) };
     if( State.gain != properties.gain
+     || State.rolloffTrim != properties.rolloffTrim
      || State.soundproofing_stamp != properties.soundproofing_stamp
      || audio::event_volume_change ) {
         // gain value has changed
@@ -302,6 +304,7 @@ openal_source::sync_with( sound_properties const &State ) {
                 sound_range :
                 5 ) }; // range of -1 means sound of unlimited range, positioned at the listener
         ::alSourcef( id, AL_REFERENCE_DISTANCE, range * ( 1.f / 16.f ) * State.soundproofing );
+        ::alSourcef( id, AL_ROLLOFF_FACTOR, State.rolloff );
         renderer.soundproofing_filter( id, State.soundproofing_hf );
     }
     if( sound_range != -1 ) {
@@ -345,7 +348,7 @@ openal_source::range( float const Range ) {
             Range :
             5 ) }; // range of -1 means sound of unlimited range, positioned at the listener
     ::alSourcef( id, AL_REFERENCE_DISTANCE, range * ( 1.f / 16.f ) );
-    ::alSourcef( id, AL_ROLLOFF_FACTOR, 1.75f );
+    ::alSourcef( id, AL_ROLLOFF_FACTOR, EU07_SOUND_ROLLOFF );
 }
 
 // sets modifier applied to the pitch of sounds emitted by the source

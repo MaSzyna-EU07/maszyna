@@ -56,6 +56,7 @@ http://mozilla.org/MPL/2.0/.
 #include "input/messaging.h"
 #include "application/application.h"
 #include "vehicle/dynamic/internal.h"
+#include "world/RailClatter.h"
 
 
 void TDynamicObject::ABuSetModelShake(glm::dvec3 mShake)
@@ -731,20 +732,146 @@ TDynamicObject::update_shake( double const Timedelta ) {
     }
 }
 
+namespace {
+
+bool railsPath( TTrack const *track ) {
+
+    return track != nullptr && ( track->eType == tt_Normal || track->eType == tt_Switch || track->eType == tt_Table );
+}
+
+// the tracks as the axles run over them (rail_clatter::Place): the paths of a switch, and the tracks with rails joined to their ends
+struct TrackLayout {
+    static int paths( TTrack const *track ) {
+        return track->path_count(); }
+    static int setPath( TTrack const *track ) {
+        return ( track->eType == tt_Switch && track->SwitchExtension != nullptr ) ? ( track->SwitchExtension->CurrentIndex & 1 ) : 0; }
+    static double length( TTrack const *track, int const path ) {
+        auto const *segment { track->path_segment( path ) };
+        return segment != nullptr ? segment->GetLength() : 0.0; }
+    static TTrack *neighbour( TTrack const *track, int const path, int const end ) {
+        auto *other { track->path_neighbour( path, end ) };
+        return railsPath( other ) ? other : nullptr; }
+};
+
+using AxlePlace = rail_clatter::Place<TTrack *>;
+
+// the path of the track the follower is on: on a switch the one it ran onto, whichever way the switch is thrown under it
+int followerPath( TTrackFollower const &follower ) {
+
+    if( follower.GetTrack()->eType != tt_Switch ) {
+        return 0;
+    }
+    auto const path { follower.GetPath() };
+    return path >= 0 ? path : TrackLayout::setPath( follower.GetTrack() );
+}
+
+// whether a boundary between the tracks has rail joints: where a switch or a double slip meets another track, none within a double slip nor
+// between plain tracks
+bool jointBetween( TTrack &last, TTrack &next ) {
+
+    auto const *ours { last.ClatterGroup() };
+    auto const *theirs { next.ClatterGroup() };
+    return ( ours != nullptr || theirs != nullptr ) && ours != theirs;
+}
+
+// whether an axle ran over a rail joint or a gap on the Stretches of the tracks it ran over on a step
+bool ranOverJointOrGap( rail_clatter::Stretches<TTrack *> const &stretches ) {
+
+    auto const joint { std::ranges::adjacent_find( stretches, []( auto const &last, auto const &next ) {
+        return jointBetween( *last.track, *next.track ); } ) };
+    return joint != stretches.end()
+        || std::ranges::any_of( stretches, []( auto const &stretch ) {
+            return rail_clatter::PassesAny( stretch.track->ClatterGaps( stretch.path ), stretch.from, stretch.to ); } );
+}
+
+// the length of the rails counted on the Track: 0 on a switch or a double slip, which have their joints where they are, and on a track
+// without clatter; Previous where there is no track
+double railLengthUnder( TTrack *track, double const previous ) {
+
+    if( track == nullptr ) {
+        return previous;
+    }
+    if( track->fSoundDistance == -1.f ) {
+        // no joints counted on a track without clatter, as with the centre of the vehicle on it
+        return 0.0;
+    }
+    if( track->ClatterGroup() != nullptr ) {
+        return 0.0;
+    }
+    return std::max( 0.0, static_cast<double>( track->fSoundDistance ) );
+}
+
+} // namespace
+
+bool
+TDynamicObject::passedSwitchFeature( axle_sounds &axle, TTrackFollower const &follower, double const offset ) {
+
+    auto *track { follower.GetTrack() };
+    AxlePlace const last { axle.under, axle.path, axle.along };
+    auto const place { railsPath( track ) ?
+        rail_clatter::PlaceAt( TrackLayout {}, track, followerPath( follower ), follower.GetTranslation() + follower.GetDirection() * offset, last ) :
+        AxlePlace {} };
+    axle.under = place.track;
+    axle.path = place.path;
+    axle.along = place.along;
+    if( place.track == nullptr || last.track == nullptr ) {
+        return false;
+    }
+    // the tracks run over on the step, along the paths the axle runs whichever way their switches are set
+    return ranOverJointOrGap( rail_clatter::Route( TrackLayout {}, last, place ) );
+}
+
+bool
+TDynamicObject::axlePassedRails( axle_sounds &axle, TTrackFollower const &follower, double const offset, double const move, int const direction ) {
+
+    auto *lastUnder { axle.under };
+    auto const atSwitch { passedSwitchFeature( axle, follower, offset ) };
+    if( axle.under == nullptr ) {
+        return false;
+    }
+    if( auto const railLength { railLengthUnder( axle.under, axle.railLength ) }; railLength != axle.railLength ) {
+        axle.railLength = railLength;
+        if( railLength > 0.0 ) {
+            // off a switch or a double slip the joints of the rails start at its end. Between plain tracks they run on as they were: where one
+            // track ends and the next one begins says nothing of where the joints are
+            axle.distance = clamp_circular( axle.distance, railLength );
+            if( lastUnder != nullptr && lastUnder->ClatterGroup() != nullptr ) {
+                axle.distance = ( move * direction >= 0.0 ? 0.0 : railLength );
+            }
+        }
+        return atSwitch;
+    }
+    if( axle.railLength <= 0.0 ) {
+        return atSwitch;
+    }
+    axle.distance += move * direction;
+    if( axle.distance >= 0.0 && axle.distance <= axle.railLength ) {
+        return atSwitch;
+    }
+    axle.distance = clamp_circular( axle.distance, axle.railLength );
+    return true;
+}
+
 bool
 TDynamicObject::axle_passed_joint( axle_sounds &Axle, double const Move, int const Direction ) const {
 
     // from the follower on its side of the vehicle, as the two can be on different tracks. They stand fAxleDist apart, at the bogie pivots, and
     // the offset of the axle is the place of its wheel set, so the two of a bogie come out half of ADist to either side of the pivot
     auto const &follower { Axle.offset >= 0.0 ? Axle0 : Axle1 };
-    if( auto const railphase { follower.RailPhase( Axle.offset - std::copysign( 0.5 * fAxleDist, Axle.offset ) ) }; railphase >= 0.0 ) {
+    auto const offset { Axle.offset - std::copysign( 0.5 * fAxleDist, Axle.offset ) };
+    if( auto const railphase { follower.RailPhase( offset ) }; railphase >= 0.0 ) {
         // the rails under the axle, which aren't always those under the track the vehicle is on
         auto const passed { Axle.atjoints && std::abs( railphase - Axle.distance ) > 0.5 * follower.GetTrack()->fSoundDistance };
         Axle.distance = railphase;
         Axle.atjoints = true;
-        return passed;
+        // the switches past the ends of such a track have joints of their own
+        auto const atswitch { Global.switchClatter && passedSwitchFeature( Axle, follower, offset ) };
+        return passed || atswitch;
     }
     Axle.atjoints = false;
+    if( Global.switchClatter ) {
+        return axlePassedRails( Axle, follower, offset, Move, Direction );
+    }
     Axle.distance += Move * Direction;
     if( Axle.distance >= 0 && Axle.distance <= dRailLength ) {
         return false;
