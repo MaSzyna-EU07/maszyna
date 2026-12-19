@@ -59,9 +59,9 @@ void TAnimContainer::SetRotateAnim(glm::vec3 vNewRotateAngles, double fNewRotate
     vDesiredAngles = vNewRotateAngles;
     fRotateSpeed = fNewRotateSpeed;
     iAnim |= 1;
-    /* //Ra 2014-07: jeśli model nie jest renderowany, to obliczyć czas animacji i dodać event
+    /* Ra 2014-07: jeśli model nie jest renderowany, to obliczyć czas animacji i dodać event
      wewnętrzny
-     //można by też ustawić czas początku animacji zamiast pobierać czas ramki i liczyć różnicę
+     można by też ustawić czas początku animacji zamiast pobierać czas ramki i liczyć różnicę
     */
     if (evDone)
     { // dołączyć model do listy aniomowania, żeby animacje były przeliczane również bez
@@ -79,9 +79,9 @@ void TAnimContainer::SetTranslateAnim(glm::dvec3 vNewTranslate, double fNewSpeed
     vTranslateTo = vNewTranslate;
     fTranslateSpeed = fNewSpeed;
     iAnim |= 2;
-    /* //Ra 2014-07: jeśli model nie jest renderowany, to obliczyć czas animacji i dodać event
+    /* Ra 2014-07: jeśli model nie jest renderowany, to obliczyć czas animacji i dodać event
      wewnętrzny
-     //można by też ustawić czas początku animacji zamiast pobierać czas ramki i liczyć różnicę
+     można by też ustawić czas początku animacji zamiast pobierać czas ramki i liczyć różnicę
     */
     if (evDone)
     { // dołączyć model do listy aniomowania, żeby animacje były przeliczane również bez
