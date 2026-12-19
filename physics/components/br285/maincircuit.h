@@ -1,0 +1,118 @@
+/*
+This Source Code Form is subject to the
+terms of the Mozilla Public License, v.
+2.0. If a copy of the MPL was not
+distributed with this file, You can
+obtain one at
+http://mozilla.org/MPL/2.0/.
+*/
+
+// the main circuit of the BR 285 (Bombardier TRAXX F140 DE) as physics::Vehicle takes it (dieselelectricmaincircuit.h):
+// a diesel engine with a synchronous generator on a diode rectifier, a DC link (dclink.h), two traction converters, one
+// for the two asynchronous motors of each bogie, and the control of the drive (TraxxDrive:, TraxxLoadLine: ... END-TLL,
+// tractioncontroller.h), which takes a tractive effort from the integrated controller and sets the revolutions of the
+// engine itself by the power it needs (TakesEffort()). there is no table of the positions (WWList) and no drive by it:
+// left undefined the circuit gives no force. the engine itself, its governor and its cooling stay the vehicle's
+
+#pragma once
+
+#include <cstddef>
+#include <memory>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "physics/components/br285/dclink.h"
+#include "physics/components/br285/tractioncontroller.h"
+#include "physics/components/dieselelectricmaincircuit.h"
+
+namespace physics::br285
+{
+
+class MainCircuit final : public DieselElectricMainCircuit
+{
+  public:
+	// what TraxxDrive: gives besides the definitions of the parts
+	struct Config
+	{
+		double converterEfficiency{0.985}; // EtaConv, of a traction converter
+		double motorEfficiency{0.94}; // EtaMotor, of a traction motor
+		// what the auxiliaries take from the DC link [W]: AuxPower all the time, ConverterPower the pumps and the fans of
+		// the converters, and the fans of the traction motors, MotorFanHigh with the force over MotorFanForce [N], else
+		// MotorFanLow
+		double auxiliaryPower{12.0e3};
+		double converterPower{4.0e3};
+		double motorFanHigh{14.0e3};
+		double motorFanLow{2.2e3};
+		double motorFanForce{120.0e3};
+	};
+
+	// the line of the .fiz begins a section of its own, which makes a vehicle's circuit this one
+	static bool Decides(std::string_view line);
+	// the section of this circuit the line begins
+	static Section SectionOf(std::string const &line);
+	// the end of a list of this circuit
+	static bool EndsList(std::string_view line);
+
+	std::unique_ptr<DieselElectricMainCircuit> Clone() const override { return std::make_unique<MainCircuit>(*this); }
+	Section FindSection(std::string const &line) const override { return SectionOf(line); }
+	void ReadSection(std::string const &line) override;
+	bool IsListEnd(std::string const &line) const override { return EndsList(line); }
+	void ReadListRow(std::string const &line) override;
+	void Complete(Definition const &vehicle) override;
+	bool IsDefined() const override { return defined; }
+
+	void Update(Inputs const &in) override;
+	// of the DC link: what the rectifier gives it
+	double Current() const override { return link.Current(); }
+	double Voltage() const override { return link.Voltage(); }
+	// of the DC link, the share of a motor in what the traction converters take
+	double GreatestMotorCurrent() const override;
+	// what the traction converter of a bogie takes from the DC link: 1, of the first one, 2, of the second
+	double AmmeterCurrent(int ammeter) const override;
+	std::size_t Motors() const override { return motorCount; }
+	double MotorMoment(std::size_t index) const override;
+	double ShaftPower() const override { return shaftPower; }
+	int Stage() const override { return 0; }
+	bool IsIdleForced() const override { return false; }
+	bool IsEngineHeldIdling() const override { return false; }
+	bool IsOvercurrentTripped() const override { return false; }
+
+	bool TakesEffort() const override { return true; }
+	double TargetRevolutions() const override;
+	double IdleRevolutions() const override { return controller.config.loadLine.Idle(); }
+	double RatedRevolutions() const override { return controller.config.loadLine.Rated(); }
+
+	std::string_view RecordName() const override { return "dieselcircuit"; }
+	std::vector<double> SaveNumbers() const override;
+	Numbers NumbersOf(std::span<double const> numbers) const override;
+	void RestoreNumbers(std::span<double const> numbers) override;
+
+	// the parts
+	TractionController const &Controller() const { return controller; }
+	DcLink const &Link() const { return link; }
+	Config const &Settings() const { return config; }
+	// what the auxiliaries take from the DC link with the tractive force given [W]
+	double AuxiliaryPower(double force) const;
+
+	// the numbers of its state in a snapshot: the force and the revolutions set of the control, the power taken from the
+	// shaft, and the voltage and the two currents of the DC link
+	static constexpr std::size_t snapshotNumbers{6};
+
+  private:
+	Config config;
+	TractionController controller;
+	DcLink link;
+	bool defined{false};
+	bool loadLineList{false}; // TraxxLoadLine: being read
+	int listLine{0};
+	std::size_t motorCount{0}; // of the powered wheelsets, each with its motor
+	// the moment at the shaft of a motor for a newton at the rim of its wheelset, without the losses of the gear [m], and
+	// the efficiency of the gear
+	double momentArm{0.0};
+	double gearEfficiency{1.0};
+	double shaftPower{0.0}; // taken from the crankshaft at the last step [W]
+};
+
+} // namespace physics::br285

@@ -1,0 +1,261 @@
+/*
+This Source Code Form is subject to the
+terms of the Mozilla Public License, v.
+2.0. If a copy of the MPL was not
+distributed with this file, You can
+obtain one at
+http://mozilla.org/MPL/2.0/.
+*/
+
+#include "stdafx.h"
+#include "physics/components/br285/maincircuit.h"
+
+#include <algorithm>
+#include <cmath>
+#include <format>
+#include <numbers>
+
+#include "physics/components/dieselgovernor.h"
+#include "physics/components/fizvalues.h"
+#include "utilities/Logs.h"
+#include "utilities/parser.h"
+#include "utilities/utilities.h"
+
+namespace
+{
+
+using physics::fiz::ReadNotNegative;
+using physics::fiz::ReadPositive;
+
+constexpr std::string_view driveTitle{"TraxxDrive:"};
+constexpr std::string_view loadLineTitle{"TraxxLoadLine:"};
+constexpr std::string_view loadLineEnd{"END-TLL"};
+
+constexpr double wattsAKilowatt{1000.0};
+constexpr double metresASecondAKilometreAnHour{1.0 / 3.6};
+
+// a key in kW or kN read into W or N: over 0 (strict), or not under 0
+void readThousands(double &value, std::string_view const key, std::string const &line, bool const strict)
+{
+	auto thousands{value / wattsAKilowatt};
+	physics::fiz::ReadLimited(thousands, key, line, strict);
+	value = thousands * wattsAKilowatt;
+}
+
+// what the engine can give its shaft at the revolutions it has [W]: its moment at full fuel, no more than its air burns
+// at the boost it has; none while it doesn't run by its governor
+double enginePower(physics::DieselGovernor const *const governor, double const revolutions)
+{
+	if (governor == nullptr || false == governor->IsEngaged() || revolutions <= 0.0)
+	{
+		return 0.0;
+	}
+	auto const rpm{60.0 * revolutions};
+	return std::max(0.0, std::min(governor->FuelMoment(rpm), governor->AirMoment(rpm, governor->Boost())) * 2.0 * std::numbers::pi * revolutions);
+}
+
+} // namespace
+
+bool physics::br285::MainCircuit::Decides(std::string_view const line)
+{
+	return line.starts_with(driveTitle) || line.starts_with(loadLineTitle);
+}
+
+physics::DieselElectricMainCircuit::Section physics::br285::MainCircuit::SectionOf(std::string const &line)
+{
+	using enum SectionKind;
+	if (line.starts_with(driveTitle))
+	{
+		return {.kind = values, .name = "TraxxDrive"};
+	}
+	if (line.starts_with(loadLineTitle))
+	{
+		return {.kind = list};
+	}
+	return {};
+}
+
+bool physics::br285::MainCircuit::EndsList(std::string_view const line)
+{
+	return line.starts_with(loadLineEnd);
+}
+
+// TraxxDrive: the envelope of the tractive force F0 [kN] + Fslope [kN per km/h] * v and Pwheel [kW] at the rims, the pace
+// of the force ForceRate [kN/s], the efficiencies EtaConv and EtaMotor, the DC link Udc and UdcMin [V], the margin over
+// the load line LineMargin and the power the revolutions are set ahead by Anticipation [kW], and the auxiliaries on the
+// DC link AuxPower, ConverterPower, MotorFanHigh, MotorFanLow [kW] with MotorFanForce [kN]
+void physics::br285::MainCircuit::ReadSection(std::string const &line)
+{
+	if (line.starts_with(loadLineTitle))
+	{
+		loadLineList = true;
+		listLine = 0;
+		return;
+	}
+	if (false == line.starts_with(driveTitle))
+	{
+		return;
+	}
+	auto &drive{controller.config};
+	drive.enabled = true;
+	readThousands(drive.startingForce, "F0", line, true);
+	if (auto slope{0.0}; extract_value(slope, "Fslope", line, ""))
+	{
+		drive.forceSlope = slope * wattsAKilowatt / metresASecondAKilometreAnHour;
+	}
+	readThousands(drive.wheelPower, "Pwheel", line, true);
+	readThousands(drive.forceRate, "ForceRate", line, true);
+	readThousands(drive.lineMargin, "LineMargin", line, false);
+	readThousands(drive.anticipation, "Anticipation", line, false);
+	ReadPositive(config.converterEfficiency, "EtaConv", line);
+	ReadPositive(config.motorEfficiency, "EtaMotor", line);
+	ReadPositive(link.config.ratedVoltage, "Udc", line);
+	ReadNotNegative(link.config.leastVoltage, "UdcMin", line);
+	readThousands(config.auxiliaryPower, "AuxPower", line, false);
+	readThousands(config.converterPower, "ConverterPower", line, false);
+	readThousands(config.motorFanHigh, "MotorFanHigh", line, false);
+	readThousands(config.motorFanLow, "MotorFanLow", line, false);
+	readThousands(config.motorFanForce, "MotorFanForce", line, false);
+}
+
+// a row of TraxxLoadLine: the share of the rated power of the engine and the revolutions it is given at [rpm]
+void physics::br285::MainCircuit::ReadListRow(std::string const &line)
+{
+	if (false == loadLineList)
+	{
+		return;
+	}
+	++listLine;
+	cParser parser(line);
+	if (false == parser.getTokens(2, false))
+	{
+		WriteLog(std::format("Read TraxxLoadLine: arguments missing in line {}", listLine));
+		return;
+	}
+	LoadLine::Point point;
+	parser >> point.share >> point.rpm;
+	controller.config.loadLine.points.push_back(point);
+}
+
+void physics::br285::MainCircuit::Complete(Definition const &vehicle)
+{
+	loadLineList = false;
+	motorCount = std::min(static_cast<std::size_t>(std::max(vehicle.poweredAxles, 0)), DieselElectricMainCircuit::maxMotors);
+	gearEfficiency = vehicle.transmissionEfficiency;
+	momentArm = vehicle.transmissionRatio > 0.0 ? 0.5 * vehicle.wheelDiameter / vehicle.transmissionRatio : 0.0;
+	std::string missing;
+	auto const need{[&missing](bool const has, std::string_view const what) {
+		if (false == has)
+		{
+			missing += missing.empty() ? std::string{what} : std::format(", {}", what);
+		}
+	}};
+	need(controller.config.enabled, "TraxxDrive:");
+	need(controller.config.loadLine.IsValid(), "TraxxLoadLine: of two rows or more with the shares of the power and the revolutions rising");
+	need(vehicle.dieselElectric, "EngineType=DieselElectric");
+	need(vehicle.governor, "DieselTorqueModel=Yes");
+	need(motorCount > 0 && momentArm > 0.0 && gearEfficiency > 0.0, "powered wheelsets with Wheels: D and Engine: Trans, TransEff");
+	defined = missing.empty();
+	if (false == defined)
+	{
+		WriteLog(std::format("TraxxDrive: the main circuit of the BR 285 needs {}, the vehicle has no drive without it", missing));
+	}
+}
+
+double physics::br285::MainCircuit::AuxiliaryPower(double const force) const
+{
+	return config.auxiliaryPower + config.converterPower + (std::abs(force) > config.motorFanForce ? config.motorFanHigh : config.motorFanLow);
+}
+
+void physics::br285::MainCircuit::Update(Inputs const &in)
+{
+	if (false == defined)
+	{
+		return;
+	}
+	auto const rated{RatedRevolutions()};
+	auto const available{enginePower(in.governor, in.engineRevolutions)};
+	auto const running{available > 0.0};
+	// the fans of the motors by the force of the step before
+	PowerChain const chain{
+	    .generatorEfficiency = in.governor != nullptr ? in.governor->config.generatorEfficiency : 1.0,
+	    .tractionEfficiency = config.converterEfficiency * config.motorEfficiency * gearEfficiency,
+	    .auxiliaryPower = AuxiliaryPower(controller.Force()),
+	    .fanPower = std::max(in.radiatorFanPower, 0.0),
+	};
+	controller.Update({
+	    .effort = in.effort,
+	    .speed = in.speed,
+	    .engineRpm = 60.0 * in.engineRevolutions,
+	    .enginePower = available,
+	    .ratedPower = in.governor != nullptr ? in.governor->FullLoadPower(rated) : 0.0,
+	    .chain = chain,
+	    .dt = in.dt,
+	});
+	link.Update({
+	    .revolutionsShare = running ? 60.0 * in.engineRevolutions / rated : 0.0,
+	    .tractionPower = controller.WheelPower() / chain.tractionEfficiency,
+	    .auxiliaryPower = chain.auxiliaryPower,
+	});
+	// the generator with the auxiliaries of the DC link, and the fan of the cooling
+	shaftPower = running ? chain.ShaftFromWheel(controller.WheelPower()) : 0.0;
+}
+
+double physics::br285::MainCircuit::TargetRevolutions() const
+{
+	// before the first step of the control, and left undefined: idling
+	return std::max(controller.TargetRevolutions(), IdleRevolutions());
+}
+
+double physics::br285::MainCircuit::GreatestMotorCurrent() const
+{
+	return motorCount > 0 ? link.TractionCurrent() / static_cast<double>(motorCount) : 0.0;
+}
+
+double physics::br285::MainCircuit::AmmeterCurrent(int /*ammeter*/) const
+{
+	// the two converters carry the force alike
+	return 0.5 * link.TractionCurrent();
+}
+
+double physics::br285::MainCircuit::MotorMoment(std::size_t const index) const
+{
+	if (index >= motorCount)
+	{
+		return 0.0;
+	}
+	// the vehicle puts the moment through the gear with its losses: the force at the rims is that of the control
+	return controller.Force() / static_cast<double>(motorCount) * momentArm / gearEfficiency;
+}
+
+std::vector<double> physics::br285::MainCircuit::SaveNumbers() const
+{
+	auto const control{controller.Save()};
+	auto const dc{link.Save()};
+	return {control.force, control.targetRevolutions, shaftPower, dc.voltage, dc.current, dc.tractionCurrent};
+}
+
+physics::DieselElectricMainCircuit::Numbers physics::br285::MainCircuit::NumbersOf(std::span<double const> const numbers) const
+{
+	if (numbers.size() < snapshotNumbers || false == std::ranges::all_of(numbers.first(snapshotNumbers), [](double const number) { return std::isfinite(number); }))
+	{
+		return {};
+	}
+	// revolutions, a power and a voltage are never under 0
+	if (numbers[1] < 0.0 || numbers[2] < 0.0 || numbers[3] < 0.0)
+	{
+		return {};
+	}
+	return {.count = snapshotNumbers, .whole = true};
+}
+
+void physics::br285::MainCircuit::RestoreNumbers(std::span<double const> const numbers)
+{
+	if (numbers.size() < snapshotNumbers)
+	{
+		return;
+	}
+	controller.Restore({.force = numbers[0], .targetRevolutions = numbers[1]});
+	shaftPower = numbers[2];
+	link.Restore({.voltage = numbers[3], .current = numbers[4], .tractionCurrent = numbers[5]});
+}

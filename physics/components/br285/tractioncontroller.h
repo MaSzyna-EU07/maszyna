@@ -1,0 +1,124 @@
+/*
+This Source Code Form is subject to the
+terms of the Mozilla Public License, v.
+2.0. If a copy of the MPL was not
+distributed with this file, You can
+obtain one at
+http://mozilla.org/MPL/2.0/.
+*/
+
+// the control of the drive of the BR 285 (TRAXX F140 DE), which sets a tractive force and not a position: the envelope of
+// the force by the speed, the power it asks the engine for and the revolutions that power is given at (the load line),
+// the power the engine can give now, and the pace the force changes at. the efficiencies between the shaft of the engine
+// and the rims of the wheels and what the auxiliaries take on the way are those of PowerChain. as the parts of the main
+// circuit (maincircuit.h): the definition in `config`, the state behind queries and operations
+
+#pragma once
+
+#include <vector>
+
+namespace physics::br285
+{
+
+// the power between the shaft of the engine and the rims of the wheels: the fan of the cooling on the shaft, the
+// generator, the auxiliaries on the DC link, then the converters, the motors and the gear
+struct PowerChain
+{
+	double generatorEfficiency{1.0};
+	double tractionEfficiency{1.0}; // of the converters, the motors and the gear together
+	double auxiliaryPower{0.0}; // taken from the DC link [W]
+	double fanPower{0.0}; // taken from the shaft [W]
+
+	// the power on the shaft which gives that at the rims [W]
+	double ShaftFromWheel(double wheelPower) const;
+	// the power at the rims the one on the shaft gives [W], none under what the auxiliaries take
+	double WheelFromShaft(double shaftPower) const;
+};
+
+// TraxxLoadLine: the revolutions of the engine by the share of its rated power it is asked for
+class LoadLine
+{
+  public:
+	struct Point
+	{
+		double share{0.0}; // of the rated power
+		double rpm{0.0};
+	};
+	std::vector<Point> points; // written only by the reader of the .fiz
+
+	// two rows or more, the shares and the revolutions rising
+	bool IsValid() const;
+	// the revolutions the share of the rated power is given at [rpm], and the share the engine may give at the
+	// revolutions; both held past the ends of the line
+	double Revolutions(double share) const;
+	double Share(double rpm) const;
+	// the revolutions of its first row and of its last one [rpm]; 0 without rows
+	double Idle() const { return points.empty() ? 0.0 : points.front().rpm; }
+	double Rated() const { return points.empty() ? 0.0 : points.back().rpm; }
+};
+
+class TractionController
+{
+  public:
+	struct Config
+	{
+		bool enabled{false}; // TraxxDrive: read
+		// the envelope of the tractive force at the rims: startingForce + forceSlope * speed, and no more than wheelPower
+		// gives at the speed
+		double startingForce{300.09e3}; // F0 [N]
+		double forceSlope{-1053.4 * 3.6}; // Fslope [N s/m], under 0
+		double wheelPower{2042.8e3}; // Pwheel [W]
+		double forceRate{150.0e3}; // ForceRate [N/s]
+		// LineMargin: how much more than the load line gives at its revolutions the engine may be loaded with [W], which
+		// lets it speed up along the line
+		double lineMargin{15.0e3};
+		// Anticipation: the revolutions are set for the power of the force asked for, this much over it [W], not only
+		// for the power of the force there is
+		double anticipation{30.0e3};
+		LoadLine loadLine; // TraxxLoadLine:
+	};
+	Config config;
+
+	// the speed under which the power is taken to give the force it gives at it [m/s]
+	static constexpr double leastPowerSpeed{0.5 / 3.6};
+
+	struct Inputs
+	{
+		double effort{0.0}; // of the controller, -1 to 1
+		double speed{0.0}; // [m/s], in the direction driven in
+		double engineRpm{0.0};
+		double enginePower{0.0}; // what the engine can give its shaft at its revolutions now [W]; 0, it doesn't run
+		double ratedPower{0.0}; // of the engine [W]
+		PowerChain chain;
+		double dt{0.0}; // [s]
+	};
+	void Update(Inputs const &in);
+
+	// the envelope of the tractive force at the speed [m/s] with the power at the rims given [W], [N]
+	double Envelope(double speed, double power) const;
+	// the tractive force at the rims after the last step [N], and the power of it [W]
+	double Force() const { return force; }
+	double WheelPower() const { return wheelPower; }
+	// the force asked for [N]
+	double Demand() const { return demand; }
+	// the power the engine is asked for [W] and the revolutions it is set to for it [rpm]
+	double ShaftDemand() const { return shaftDemand; }
+	double TargetRevolutions() const { return targetRevolutions; }
+
+	struct State
+	{
+		double force{0.0};
+		double targetRevolutions{0.0};
+	};
+	State Save() const { return {force, targetRevolutions}; }
+	void Restore(State const &saved);
+
+  private:
+	double force{0.0};
+	double wheelPower{0.0};
+	double demand{0.0};
+	double shaftDemand{0.0};
+	double targetRevolutions{0.0};
+};
+
+} // namespace physics::br285

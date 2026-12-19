@@ -1,0 +1,122 @@
+// BR 285 (Bombardier TRAXX F140 DE), diesel-electric, Bo'Bo', 2400 kW, 140 km/h
+// the vehicle by its own parts: the main circuit physics/components/br285 (TraxxDrive:, TraxxLoadLine:), the engine by
+// the balance of its moments (DieselTorqueModel, DieselFullLoad:), no table of the positions (WWList) and no
+// MotorParamTable. the control of the drive takes a tractive effort from the integrated controller (EIMCtrlType=3,
+// UCList:) and sets the revolutions of the engine itself
+//
+// where the numbers come from, each line's comment says by a letter:
+//   A  the maker's papers: the operating manual 3EGK000001N0607, the short description 3EGK000051N0607, MTU and VEM data
+//   I  identified from the maker's charts (the tractive effort charts ANDI-2011, the Bombardier presentations)
+//   L  literature
+//   Z  assumed, with the reason; the ones marked "prelim" are placeholders a later step of the model replaces
+//
+// every section is one line; a comment is a line of its own
+
+// A: mass in working order 82.0 t, 140 km/h, 2400 kW. I: Mred, the rotating masses as a mass at the rims, 6.69 t.
+// Z: SandCap, four boxes of 60 l at about 1.5 kg/l
+Param. Category=train M=82000 Mred=6694 Vmax=140 PWR=2400 SandCap=360 Type=br285
+
+// A: length over buffers 18.9 m, height 4.264 m, width 2.978 m
+Dimensions: L=18.9 H=4.264 W=2.978
+
+// A: wheels 1250 mm new, 1170 mm worn, the charts drawn for the mean 1210 mm; bogie wheelbase 2.6 m, pivots 10.39 m,
+// least curve 100 m. AIM, of all four wheelsets with what turns with them [kg m2]: Mred at the radius 0.605 m
+Wheels: D=1.21 AIM=2450 Tw=1.435 Axle=Bo'Bo' BearingType=Roll Ad=2.6 Bd=10.39 Rmin=100 AdhesionModel=Polach
+
+// Z prelim: DryMu0 for about 270 kN on a dry rail from rest; the shape is the one the code has without keys. the
+// adhesion step calibrates this line. A: the height of the couplers 1.06 m. Z: the height the bogie pulls the body at
+Polach: DryMu0=0.32 CouplerHeight=1.06 PivotHeight=0.30
+
+// A: Knorr KE-GPR-E mZ, discs on the wheels, cylinders 3.6 bar in R and 2.55 bar in P and G (RM is their ratio), brake
+// pipe 5.0 bar and 3.4 bar at full service, compressor between 8.5 and 10 bar, main reservoirs 800 l, 2 x 75 l for the
+// brake. I: the force 26.22 kN/bar over 0.338 bar, which BCN BCR BCM BRE BCS give with the 0.27 of the pads Disk2.
+// Z prelim: BCR, BCD (the size of a cylinder isn't in the papers), CompressorSpeed for 8.5 to 10 bar in 30 s. the brake
+// step sets the times and the speed term
+Brake: BrakeValve=KE NBpA=2 MaxBP=3.60 RM=1.412 BCN=8 BCR=0.1 BCD=0.02 BCM=4.067 BRE=0.95 BCS=1.062 BM=Disk2 HiPP=5.0 LoPP=3.4 Vv=0.8 BVV=150 MinCP=8.5 MaxCP=10.0 CompressorSpeed=0.037 CompressorPower=Main
+
+// A: spring brake, released from 4.8 bar, 46 t of braked weight. Z prelim: MBF per bar, the volume and the valves,
+// MaxSP, the pressure its cylinders are filled to (over the 4.8 bar, which they would never quite reach otherwise)
+SpringBrake: Volume=10 MBF=32.5 MaxSP=6.0 ResetP=4.8 MinFP=4.8 PressOff=4.8 PressOn=3.0 ValveOnArea=0.0002 ValveOffArea=0.0002
+
+// A: screw couplers and buffers of category A (EN 15551): 105 mm, 1000 kN at the end of the stroke, 30 kJ each, 0.70 of
+// the force given back. L: the 850 kN of a UIC screw coupler. Z: the draw gear 600 kN at 60 mm
+BuffCoupl. CType=Screw kB=10900 DmaxB=0.105 FmaxB=1000 kC=10000 DmaxC=0.06 FmaxC=850 beta=0.70 AllowedFlag=39
+
+// A: the driver's brake valve is a time handle (MHZ_6P), the independent brake an electric one; the master controller
+// is the integrated one of the TRAXX, here the universal controller of UCList: with its 6 positions. the rows are
+// those of the handle: running, the two of holding, full service, emergency
+Cntrl. BrakeSystem=Pneumatic BrakeOpModes=PN BCPN=4 BrakeDelays=GPR BrakeHandle=MHZ_6P LocBrakeHandle=FD1 LocalBrake=PneumaticBrake ASB=Automatic MCPN=6 SCPN=1 AutoRelay=No IniCDelay=0.0 SCDelay=0.1 EIMCtrlType=3 DirChangeMaxPos=3 HAO=No HMO=No HGDP1=0.0 HGDP2=1 ConverterStart=Automatic FuelStart=Automatic OilStart=Automatic WaterStart=Automatic CompressorStart=Automatic
+-1 0.50 -1 20 Pneumatic
+ 0 0.50 -1 2 Pneumatic
+ 1 0.50 -1 2 Pneumatic
+ 2 0.42 -1 2 Pneumatic
+ 3 0.34 -1 2 Pneumatic
+ 4 0.00 -1 40 Pneumatic
+
+// A: Sifa, time-time: held over 30 s a lamp, 2.5 s later the sound, 2.5 s later the brake; SHP with the sound after
+// 2.5 s; radio stop
+Security: AwareSystem=Active,CabSignal AwareDelay=30 SoundSignalDelay=2.5 EmergencyBrakeDelay=2.5 MaxHoldTime=30 RadioStop=Yes
+
+// A: the 110 V battery, charged from the auxiliary converter while the engine runs. Z: LMaxCurrent
+Light: Light=Generator LGeneratorEngine=Main LGeneratorMinVoltage=110 LGeneratorMaxVoltage=110 LGeneratorMinRPM=600 LGeneratorMaxRPM=1800 LMaxVoltage=110 LMaxCurrent=110
+
+// a freight locomotive: no train heating
+Clima: Heating=NotDefined
+
+// the engine MTU 16V 4000 R43L. A: 2400 kW at 1800 rpm, idling 600 rpm; the gear 22:115 of 0.98; the generator VEM
+// DREBZ4514-6A of 0.9728; 205 g/kWh at 2400 kW; oil 5.7 bar, 2.7 bar idling (the keys OilMinPressure, OilMaxPressure
+// are in MPa and of the model of the oil pump, as the note of the gaps has them); the alarm of the water at 99 deg C.
+// I: EngineInertia 95 kg m2 of the engine with the generator, FuelIdle. nmax, the greatest revolutions of a motor
+// (3318 rpm) [1/s]. Z: AIM and RPMDecRate, the revolutions set change by 450 rpm a second; TurboTime, BoostRatio and
+// the gains of the governor, fitted to the engine reaching its power as the reference model does (the transient test
+// of tests/unit/test_br285.cpp); CrankingRpm, CrankingTime, SmokeDelay of two 24 V starters. AuxiliaryPower=0: the
+// auxiliaries are those of TraxxDrive:, counted once
+Engine: EngineType=DieselElectric Trans=22:115 TransEff=0.98 nmax=55.30 AIM=0.1333 RPMDecRate=1.0 DieselTorqueModel=Yes EngineInertia=95 GovernorGain=8.7 GovernorTi=0.7 RackTime=0.12 GeneratorEff=0.9728 AuxiliaryPower=0 TurboTime=0.44 BoostRatio=0.98 CrankingRpm=120 CrankingTime=1.0 SmokeDelay=1.0 FuelSFC=205 FuelIdle=7.6 OilMinPressure=0.12 OilMaxPressure=0.57 CoolingModel=HeatBalance LoadSheddingWaterTemperature=99 LoadSheddingHysteresis=4
+
+// the full load of the engine: rpm, the moment at full fuel, the moment its air burns without boost, the moment of its
+// friction [N m]. L: the second column, the usual full-load curve of such an engine as shares 0.55, 0.80, 0.95, 1, 1 of
+// the rated 12732.4 N m. Z: the third (MTU gives no such curve; with TurboTime and BoostRatio it is fitted as above)
+// and the fourth, 0.08 of the rated moment at the rated revolutions, going with their square root
+DieselFullLoad:
+600 7003.0 6680.0 588
+900 10186.0 6680.0 720
+1200 12095.0 6680.0 832
+1400 12732.4 6680.0 898
+1800 12732.4 6680.0 1019
+END-DFL
+
+// Z prelim, the cooling step sets this section. A: the thermostat of the engine's circuit 79 to 92 deg C, its radiator
+// 920 kW (16.7 kW/K at 95 deg C in air of 40 deg C), the hydrostatic fan 55 kW at 1800 rpm of the engine
+Cooling: EngineRadiator=16700 FanPower=55 RatedRpm=1800 WaterShutterTemperature=79 WaterFanFullTemperature=92
+
+// the drive. I: the envelope of the tractive effort at the rims F0 [kN] + Fslope [kN per km/h] * v, then Pwheel [kW]
+// (they meet at 27.08 km/h). A: the converters 0.985; the DC link behind a diode rectifier, 1800 V at 1800 rpm and
+// not under 1409 V. I: EtaMotor, which with the gear, the converters and the generator gives Pwheel from the 2400 kW.
+// Z: ForceRate [kN/s]; AuxPower, ConverterPower [kW] taken from the DC link all the time, the fans of the motors
+// MotorFanHigh over MotorFanForce [kN], else MotorFanLow [kW] (4 x 3.5 and 4 x 0.55 kW in the papers);
+// LineMargin [kW], how much over its load line the engine is loaded, and Anticipation [kW], how far ahead of the
+// power of the force the revolutions are set
+TraxxDrive: F0=300.0912 Fslope=-1.053428 Pwheel=2042.836 ForceRate=150 EtaConv=0.985 EtaMotor=0.940057 Udc=1800 UdcMin=1409 AuxPower=12 ConverterPower=4 MotorFanHigh=14 MotorFanLow=2.2 MotorFanForce=120 LineMargin=15 Anticipation=30
+
+// the load line of the engine: the share of its rated power, the revolutions it is given at [rpm]. Z, the usual line
+// of such a set between the documented 600 and 1800 rpm
+TraxxLoadLine:
+0.00 600
+0.15 900
+0.40 1200
+0.70 1500
+1.00 1800
+END-TLL
+
+// the positions of the master controller: number, mode, the least and the greatest effort, the effort set, the pace up
+// and down [1/s], the position it springs back to, the next ones of a fast move. A: the effort goes from none to full
+// in 4 s (0.25 a second)
+UCList: Size=6 IntegratedBrakePN=no IntegratedLocBrake=no IntegratedBrake=no
+0 0 -1 0 -1 0.25 0.25 0 1 1
+1 0 -1 0 0 0.00 0.00 1 3 1
+2 0 -1 0 0 0.25 0.00 1 3 1
+3 0 0 0 0 0.00 0.00 1 5 3
+4 0 0 1 0 0.00 0.25 3 5 5
+5 0 0 1 0 0.00 0.00 3 6 5
+6 0 0 1 1 0.25 0.25 5 6 5
+END-UCL
