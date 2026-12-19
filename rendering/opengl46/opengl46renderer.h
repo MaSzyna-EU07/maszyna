@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "rendering/renderer.h"
 #include "rendering/openglcamera.h"
+#include "rendering/common/stringmap.h"
 #include "rendering/opengl46/opengl46light.h"
 #include "rendering/opengl46/opengl46particles.h"
 #include "rendering/opengl46/opengl46gpuparticles.h"
@@ -937,7 +938,7 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	double m_glasssteptime{-1.0}; // the time of the frame the glass last met the insects and the rain in
 	gl::light_data light_data;
 
-	std::unordered_map<std::string, std::shared_ptr<gl::program>> m_shaders;
+	gfx::string_map<std::shared_ptr<gl::program>> m_shaders;
 
 	std::unique_ptr<gl::program> m_line_shader;
 	gfx::geometrybank_handle m_editor_overlay_bank;
