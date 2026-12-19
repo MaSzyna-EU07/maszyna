@@ -1162,6 +1162,26 @@ state_serializer::logic_cache_engine() {
     return world_logic_cache::engine_hash( std::string { GIT_HASH } + " " + SRC_DATE );
 }
 
+std::uint64_t
+state_serializer::ShapeCacheEngine() {
+    return shapeCacheEngine( logic_cache_engine() );
+}
+
+std::uint64_t
+state_serializer::HeightLayerEngine() {
+    return scene::height_layer::EngineHash( logic_cache_engine() );
+}
+
+world_logic_cache::load_settings
+state_serializer::logic_cache_settings( bool const Binaryterrain, bool const Terrainblocks ) {
+
+    auto settings { current_load_settings( Binaryterrain ) };
+    settings.terrain = Terrainblocks;
+    settings.switchTrackbeds = Global.CreateSwitchTrackbeds;
+    settings.terrain_heights = heightLayerWanted();
+    return settings;
+}
+
 // the state of a scenery load: from the files, or with world.binary from the tape of the logic cache while it's current, recording
 // the tape anew when it isn't. not in the editor, which keeps track of the files of the nodes, nor for a Rainsted override
 std::shared_ptr<deserializer_state>
@@ -1181,10 +1201,7 @@ state_serializer::make_deserializer_state( std::string const &Scenariofile, bool
     if( false == cached ) {
         return std::make_shared<deserializer_state>( Scenariofile, cParser::buffer_FILE, Global.asCurrentSceneryPath, Global.bLoadTraction );
     }
-    auto settings { current_load_settings( Binaryterrain ) };
-    settings.terrain = Terrainblocks;
-    settings.switchTrackbeds = Global.CreateSwitchTrackbeds;
-    settings.terrain_heights = heightLayerWanted();
+    auto settings { logic_cache_settings( Binaryterrain, Terrainblocks ) };
     auto const cachefile { FileOnDisk( world_logic_cache::file_name( Global.asCurrentSceneryPath, Scenariofile, settings ) ) };
     std::vector<world_logic_cache::segment> segments;
     world_logic_cache::statement_table table;
@@ -1315,6 +1332,7 @@ state_serializer::deserialize_begin( std::string const &Scenariofile ) {
     catenary_arcing::clear();
     // the trees of TreeGenX the previous scenery asked for, and the time of the year they were made for
     treegenx::reset();
+    treegenx::Loading( Scenariofile );
 
     // TODO: move initialization to separate routine so we can reuse it
     SafeDelete( Region );
@@ -2257,6 +2275,8 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
 
     scene::Groups.close();
     scene::Layers.close();
+    // the trees planted from here on (the editor) are made one by one
+    treegenx::Loading( {} );
     // the free camera of a scenery which sets none starts at the zero of the scenery: at 0, 0, 0 of the world on the plane, as always,
     // and at the zero placed on the body otherwise, not at the middle of the body
     if( world_geometry::current_scenery_placement() != nullptr && Global.FreeCameraInit[ 0 ] == glm::dvec3 { 0.0 } ) {

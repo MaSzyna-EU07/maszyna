@@ -57,7 +57,7 @@ void screen_window_callback(ImGuiSizeCallbackData *data)
 	data->DesiredSize.y = data->DesiredSize.x * (float)config->size.y / (float)config->size.x;
 }
 
-void ui::vehicleparams_panel::draw_infobutton(const char *str, ImVec2 pos, const ImVec4 color)
+void ui::vehicleparams_panel::draw_infobutton(const char *str, ImVec2 pos, const ImVec4 color) const
 {
 	if (pos.x != -1.0f)
 	{
@@ -95,8 +95,8 @@ void ui::vehicleparams_panel::draw_mini(const physics::Vehicle &physics)
 	auto &tex = GfxRenderer->Texture(vehicle_mini);
 	tex.create();
 
-	ImVec2 size = ImGui::GetContentRegionAvail();
-	float x = size.x;
+	ImVec2 innerSize = ImGui::GetContentRegionAvail();
+	float x = innerSize.x;
 	if (float y = x * ((float)tex.get_height() / tex.get_width()); ImGui::BeginChild("mini", ImVec2(x, y)))
 	{
 		using enum VehicleEnd;
@@ -165,9 +165,9 @@ void ui::vehicleparams_panel::render_contents()
 					auto uv0 = glm::vec2(proj * glm::vec3(0.0f, 1.0f, 1.0f));
 					auto uv1 = glm::vec2(proj * glm::vec3(1.0f, 0.0f, 1.0f));
 
-					ImVec2 size = ImGui::GetContentRegionAvail();
+					ImVec2 innerSize = ImGui::GetContentRegionAvail();
 
-					ImGui::Image((ImTextureID)(intptr_t)(entry.rt->shared_tex), size, ImVec2(uv0.x, uv0.y), ImVec2(uv1.x, uv1.y));
+					ImGui::Image((ImTextureID)(intptr_t)(entry.rt->shared_tex), innerSize, ImVec2(uv0.x, uv0.y), ImVec2(uv1.x, uv1.y));
 				}
 				ImGui::End();
 			}

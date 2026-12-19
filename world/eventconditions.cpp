@@ -17,7 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include <format>
 
 bool
-basic_event::is_keyword( std::string const &Token ) {
+basic_event::is_keyword( std::string_view Token ) {
     // TODO: convert to array lookup if keyword list gets longer
     return Token == "endevent"
         || Token == "randomdelay"

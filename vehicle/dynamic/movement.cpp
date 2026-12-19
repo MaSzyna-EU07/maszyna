@@ -372,7 +372,7 @@ void TDynamicObject::place_by_axles()
 		vLeft = glm::normalize(glm::cross(body.up(vPosition), vFront)); // wektor poziomy w lewo,
         // normalizacja potrzebna z powodu pochylenia (vFront)
         vUp = glm::cross(vFront, vLeft); // wektor w górę, będzie jednostkowy
-        modelRot.z = atan2(-vFront.x, vFront.z); // kąt obrotu pojazdu [rad]; z ABuBogies()
+        modelRot.z = static_cast<float>(atan2(-vFront.x, vFront.z)); // kąt obrotu pojazdu [rad]; z ABuBogies()
         auto const roll { Roll() }; // suma przechyłek
         if (roll != 0.0)
         { // wyznaczanie przechylenia tylko jeśli jest przechyłka
@@ -406,8 +406,8 @@ void TDynamicObject::place_by_axles()
         // bCameraNear=
         // if (bCameraNear) //jeśli istotne są szczegóły (blisko kamery)
         { // przeliczenie cienia
-            TTrack *t0 = Axle0.GetTrack(); // już po przesunięciu
-            TTrack *t1 = Axle1.GetTrack();
+            TTrack const *t0 = Axle0.GetTrack(); // już po przesunięciu
+            TTrack const *t1 = Axle1.GetTrack();
             if (t0->eEnvironment == e_flat && t1->eEnvironment == e_flat) // może być e_bridge...
                 fShade = 0.0; // standardowe oświetlenie
             else
@@ -692,19 +692,14 @@ void TDynamicObject::split_at( TTrack &Switch ) {
      && false == Switch.SwitchExtension->m_splittold ) {
         // once for a switch, not for each vehicle of each train running onto it
         Switch.SwitchExtension->m_splittold = true;
-        WriteLog(
-            "derailment monitor: " + physics->Name + " ran onto switch \"" + switch_name( &Switch ) + "\" from its points, run through before:"
-            " physics.derailment new pushes its loose blades over to way " + std::to_string( switch_fork::pushed_over( set ) )
-            + " under it, its axles after the first one run forked" );
+        WriteLog( std::format( "derailment monitor: {} ran onto switch \"{}\" from its points, run through before: physics.derailment new pushes its loose blades over to way {} under it, its axles after the first one run forked", physics->Name, switch_name( &Switch ), switch_fork::pushed_over( set ) ) );
     }
     if( false == rules.splits ) {
         return;
     }
     // the flange of its leading wheel pushes the loose blades over: the axles after it take the other way, as at a switch
     // thrown under the vehicle, and running forked derails it (update_forks())
-    WriteLog(
-        "Switch \"" + switch_name( &Switch ) + "\", run through before, gave way under " + physics->Name
-        + " running onto it from its points: its blades pushed over to way " + std::to_string( switch_fork::pushed_over( set ) ) );
+    WriteLog( std::format( "Switch \"{}\", run through before, gave way under {} running onto it from its points: its blades pushed over to way {}", switch_name( &Switch ), physics->Name, switch_fork::pushed_over( set ) ) );
     Switch.Switch( switch_fork::pushed_over( set ) );
 }
 

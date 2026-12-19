@@ -187,8 +187,9 @@ TEST_CASE("e3d text: a root without a transform has its points turned back, the 
 	putVertex(vertices, {-1.f, 3.f, 3.f}, {0.f, 1.f, 0.f}, {0.f, 1.f});
 	putChunk(chunks, "VNT0", vertices);
 	Bytes indices;
-	for (std::uint16_t const index : {0, 1, 2, 0, 2, 3})
+	for (int const value : {0, 1, 2, 0, 2, 3})
 	{
+		auto const index = static_cast<std::uint16_t>(value);
 		indices.push_back(static_cast<std::byte>(index & 0xFF));
 		indices.push_back(static_cast<std::byte>(index >> 8));
 	}
@@ -239,8 +240,9 @@ TEST_CASE("e3d text: what isn't a binary model, or can't be written as text, is 
 		putVertex(vertices, {0.f, 0.f, static_cast<float>(i)}, {0.f, 1.f, 0.f}, {0.f, 0.f});
 	putChunk(chunks, "VNT0", vertices);
 	Bytes indices;
-	for (std::uint16_t const index : {0, 1, 7})
+	for (int const value : {0, 1, 7})
 	{
+		auto const index = static_cast<std::uint16_t>(value);
 		indices.push_back(static_cast<std::byte>(index & 0xFF));
 		indices.push_back(static_cast<std::byte>(index >> 8));
 	}

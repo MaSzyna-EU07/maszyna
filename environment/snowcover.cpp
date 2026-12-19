@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 #include "environment/snowcover.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 namespace
@@ -215,7 +216,7 @@ float snow_cover::wire_ice() const
 float snow_cover::wire_ice_density() const
 {
 	// the densities of the kinds, in the order of ice_kind
-	constexpr float densities[]{900.f, 450.f, 120.f, 550.f};
+	constexpr std::array densities{900.f, 450.f, 120.f, 550.f};
 	auto mass{0.f};
 	auto total{0.f};
 	for (int kind = 0; kind < static_cast<int>(ice_kind::count); ++kind)

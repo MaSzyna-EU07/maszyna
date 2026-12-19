@@ -222,7 +222,7 @@ void physicslog_writer::write() {
 		}
 		if (m_failed.insert(name).second)
 			ErrorLog("Bad physics log: " + problem + " " + shown(name) + ", its last lines are kept for the next try");
-		failed.emplace(name, std::move(lines));
+		failed.try_emplace(name, std::move(lines));
 	}
 	if (failed.empty())
 		return;

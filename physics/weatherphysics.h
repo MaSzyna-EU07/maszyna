@@ -252,7 +252,7 @@ inline bool wires_sway(settings const &Settings)
 // the one of the release
 inline double plain_friction(float const Track, float const Setting, float const Weather)
 {
-	return static_cast<float>(Track * Setting * Weather);
+	return Track * Setting * Weather;
 }
 
 } // namespace weather_physics

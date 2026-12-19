@@ -494,8 +494,7 @@ editor_selftest_result minimap_tool::selftest(std::string const &Command, std::i
 		std::getline(Words >> std::ws, text);
 		gather_stations();
 		auto const wanted{timetable::station_key(utf8_to_win1250(text))};
-		auto const found{std::ranges::find_if(m_stations, [&](station const &Station) { return Station.key.find(wanted) != std::string::npos; })};
-		if (found == m_stations.end())
+		if (auto const found{std::ranges::find_if(m_stations, [&](station const &Station) { return Station.key.find(wanted) != std::string::npos; })}; found == m_stations.end())
 			WriteLog("SELFTEST station " + text + ": none");
 		else
 		{

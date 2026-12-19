@@ -2978,6 +2978,7 @@ void opengl46_renderer::setup_tree_wind() {
     scene_ubs.tree_wind = glm::vec4{ wind, static_cast<float>( std::fmod( Timer::GetTime(), static_cast<double>( trees::sway_period ) ) ) };
     // no velocity of the sway until the colour pass of a view with the temporal anti-aliasing says otherwise (Render_pass())
     scene_ubs.tree_wind_past = scene_ubs.tree_wind;
+    scene_ubs.vegetation = glm::vec4{ Global.gfx_grass_light ? 1.f : 0.f, 0.f, 0.f, 0.f };
     scene_ubs.wind_gust = gl::WindGust( Global.gfxWindGusts, simulation::Environment.GustScroll() );
 }
 

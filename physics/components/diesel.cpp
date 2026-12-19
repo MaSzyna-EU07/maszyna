@@ -80,13 +80,14 @@ namespace
 // with the automatic fallback by either
 bool pumpDemanded(start_t const startType, bool const manualDemand, bool const automaticDemand)
 {
+	using enum start_t;
 	switch (startType)
 	{
-	case start_t::manual:
+	case manual:
 		return manualDemand;
-	case start_t::automatic:
+	case automatic:
 		return automaticDemand;
-	case start_t::manualwithautofallback:
+	case manualwithautofallback:
 		return manualDemand || automaticDemand;
 	default:
 		return false; // shouldn't ever get this far but, eh

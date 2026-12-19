@@ -653,9 +653,9 @@ modifier_shape::modifier_shape(modifier const &Modifier) : m_modifier(Modifier)
 {
 	for (auto const &point : Modifier.points)
 		m_widest = std::max(m_widest, point.half_width);
-	auto const bounds{Modifier.bounds()};
-	m_min = bounds.first;
-	m_max = bounds.second;
+	auto const [boundsmin, boundsmax]{Modifier.bounds()};
+	m_min = boundsmin;
+	m_max = boundsmax;
 	auto const &points{Modifier.points};
 	for (std::size_t i = 0; i + 1 < points.size(); ++i)
 	{
@@ -818,6 +818,31 @@ grass_archetype grass_archetype_of(std::string_view const Name)
 {
 	auto const found{std::ranges::find(archetype_names, Name)};
 	return found != archetype_names.end() ? static_cast<grass_archetype>(found - archetype_names.begin()) : grass_archetype::blade;
+}
+
+gfx::grass_kind GrassKind(grass_def const &kind)
+{
+	gfx::grass_kind entry;
+	// the palette holds the colours as they're seen, the renderer lights them in linear rgb
+	entry.base = glm::pow(glm::clamp(kind.base, glm::vec3{0.f}, glm::vec3{1.f}), glm::vec3{2.2f});
+	entry.tip = glm::pow(glm::clamp(kind.tip, glm::vec3{0.f}, glm::vec3{1.f}), glm::vec3{2.2f});
+	entry.height = kind.height;
+	entry.variation = kind.variation;
+	entry.width = kind.width;
+	entry.density = kind.density;
+	entry.bend = kind.bend;
+	entry.dry = glm::pow(glm::clamp(kind.dry, glm::vec3{0.f}, glm::vec3{1.f}), glm::vec3{2.2f});
+	entry.seasonal = kind.seasonal;
+	entry.archetype = static_cast<int>(kind.archetype);
+	entry.head = glm::pow(glm::clamp(kind.head, glm::vec3{0.f}, glm::vec3{1.f}), glm::vec3{2.2f});
+	entry.head_length = kind.head_length;
+	entry.head_width = kind.head_width;
+	entry.head_droop = kind.head_droop;
+	entry.awns = kind.awns;
+	entry.translucency = kind.translucency;
+	entry.sheen = kind.sheen;
+	entry.reach = kind.reach;
+	return entry;
 }
 
 std::vector<grass_def> const &grass_presets()
@@ -1948,8 +1973,7 @@ void build_mesh(chunk_data const &Chunk, int const Stride, glm::dvec3 const &Ori
 	auto const sample = [&](int const Ix, int const Iz) -> double {
 		if (Ix >= 0 && Ix <= cells && Iz >= 0 && Iz <= cells)
 			return Chunk.height(Ix, Iz);
-		double height;
-		if (Outside && Outside(low.x + Ix * spacing, low.y + Iz * spacing, height))
+		if (double height; Outside && Outside(low.x + Ix * spacing, low.y + Iz * spacing, height))
 			return height;
 		return Chunk.height(std::clamp(Ix, 0, cells), std::clamp(Iz, 0, cells));
 	};

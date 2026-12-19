@@ -273,9 +273,11 @@ namespace gl
         // has carried them in this frame, zw in the frame of tree_wind_past, m in x and z of the world wrapped to wind::gustPeriod;
         // x below 0 with gfx.wind.gusts off. the same in every pass of a frame
         glm::vec4 wind_gust{-1.f};
+        // x: 1 when the grass and the plants of the scenery are in shades by their place (gfx.grass.light, plant_shade.glsl)
+        glm::vec4 vegetation{0.f};
     };
 
-    static_assert(sizeof(scene_ubs) == 1392 + 16 * WIPER_PASS_BUCKETS + 80 * MAX_HEADLIGHT_SHADOWS + 96 * MAX_CAB_PROBE_LAMPS, "bad size of ubs");
+    static_assert(sizeof(scene_ubs) == 1408 + 16 * WIPER_PASS_BUCKETS + 80 * MAX_HEADLIGHT_SHADOWS + 96 * MAX_CAB_PROBE_LAMPS, "bad size of ubs");
 
     // the bucket of scene_ubs::wiper_rain_pass a place of a blade (dWiperPos, 0 .. 1) falls in
     inline std::size_t wiper_pass_bucket(double const Position)

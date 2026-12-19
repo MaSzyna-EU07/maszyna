@@ -629,12 +629,12 @@ void hekto_tool::hekto_update()
 			auto const &post{tool.posts[i]};
 			if (post.hectometres != found.hectometres)
 				continue;
-			auto const distance{plan_distance(found.post.location, post.position)};
-			if (found.place < 0 || distance < found.distance)
+			auto const innerDistance{plan_distance(found.post.location, post.position)};
+			if (found.place < 0 || innerDistance < found.distance)
 			{
 				found.outside = false;
 				found.place = i;
-				found.distance = distance;
+				found.distance = innerDistance;
 				found.expected = post.chainage;
 				found.error = found.chainage - post.chainage;
 			}

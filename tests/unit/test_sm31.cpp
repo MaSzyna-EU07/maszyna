@@ -634,7 +634,7 @@ TEST_CASE("sm31 driven: with a train of 1000 t at full power from rest") {
 	for (int i = 0; i < 20; ++i) {
 		train.add(definition::load("wagon").set("Param", "M", 50000));
 	}
-	auto &loco{train[0]};
+	auto const &loco{train[0]};
 	auto const driven{test::driving(train)};
 	get_going(driven);
 	notch_up(driven);
@@ -906,7 +906,7 @@ TEST_CASE("sm31 governor: at 1000 rpm a load of 600 kW at once, the dip and the 
 	double last_away{0.0}; // the last time the revolutions are more than 5 rpm off [s]
 	for (std::size_t i = 0; i < rpm.size(); ++i) {
 		if (std::abs(rpm[i] - 1000.0) > 5.0) {
-			last_away = (i + 1) * step_time;
+			last_away = static_cast<double>(i + 1) * step_time;
 		}
 	}
 	MESSAGE("the dip ", 1000.0 - lowest, " rpm, back within 5 rpm ", last_away - 1.0, " s after the step");

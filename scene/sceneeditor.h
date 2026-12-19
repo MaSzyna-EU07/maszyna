@@ -52,9 +52,9 @@ public:
 private:
 // methods
     void
-        translate_node( scene::basic_node *Node, glm::dvec3 const &Location );
+        translate_node( scene::basic_node *Node, glm::dvec3 const &Location ) const;
     void
-        translate_node( scene::basic_node *Node, float const Offset );
+        translate_node( scene::basic_node *Node, float const Offset ) const;
     static
     void
         translate_instance( TAnimModel *Instance, glm::dvec3 const &Location );
@@ -66,7 +66,7 @@ private:
     void
         translate_memorycell( TMemCell *Memorycell, float const Offset ) const;
     void
-        rotate_node( scene::basic_node *Node, glm::vec3 const &Angle );
+        rotate_node( scene::basic_node *Node, glm::vec3 const &Angle ) const;
     void
         rotate_instance( TAnimModel *Instance, glm::vec3 const &Angle ) const;
 };

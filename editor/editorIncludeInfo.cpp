@@ -8,6 +8,7 @@ http://mozilla.org/MPL/2.0/.
 */
 
 #include "stdafx.h"
+#include "utilities/stringhash.h"
 #include "editor/editorIncludeInfo.hpp"
 
 #include "utilities/Globals.h"
@@ -16,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/translation.h"
 #include "editor/editorFormat.hpp"
 
+#include <array>
 #include <yaml-cpp/yaml.h>
 
 #include <algorithm>
@@ -28,6 +30,7 @@ http://mozilla.org/MPL/2.0/.
 #include <set>
 #include <sstream>
 #include <string_view>
+#include <thread>
 #include <tuple>
 #include <unordered_map>
 
@@ -931,9 +934,9 @@ std::string directive(std::string const &File, include_info const &Info, int con
 		{
 			// names have to be unique in the scenery. the default value, or the name of the template, makes them recognizable
 			static std::mt19937 engine{std::random_device{}()}; // NOSONAR
-			char suffix[16];
-			*std::format_to_n(suffix, sizeof(suffix) - 1, "_{:08x}", static_cast<unsigned int>(engine())).out = '\0';
-			value = (value.empty() ? std::filesystem::path(File).stem().string() : value) + suffix;
+			std::array<char, 16> suffix;
+			*std::format_to_n(suffix.data(), sizeof(suffix) - 1, "_{:08x}", static_cast<unsigned int>(engine())).out = '\0';
+			value = (value.empty() ? std::filesystem::path(File).stem().string() : value) + suffix.data();
 		}
 		values.emplace_back(value);
 	}
@@ -1049,6 +1052,7 @@ struct editorIncludeBank::search
 {
 	std::atomic<bool> stop{false};
 	std::future<std::vector<found_template>> result;
+	std::jthread worker; // runs the search; declared after the result, so it is joined first
 	std::chrono::steady_clock::time_point started{std::chrono::steady_clock::now()};
 
 	~search()
@@ -1076,7 +1080,9 @@ void editorIncludeBank::rescan()
 		return;
 	}
 	m_search = std::make_shared<search>();
-	m_search->result = std::async(std::launch::async, find_templates, std::filesystem::path(Global.asCurrentSceneryPath), std::cref(m_search->stop));
+	std::packaged_task<std::vector<found_template>()> scan{[path = std::filesystem::path(Global.asCurrentSceneryPath), stop = &m_search->stop]() { return find_templates(path, *stop); }};
+	m_search->result = scan.get_future();
+	m_search->worker = std::jthread{std::move(scan)};
 }
 
 bool editorIncludeBank::poll()
@@ -1089,10 +1095,10 @@ bool editorIncludeBank::poll()
 	auto const seconds{std::chrono::duration<double>(std::chrono::steady_clock::now() - m_search->started).count()};
 	m_search.reset();
 	// the node bank may hold one of the templates selected, the statements stay in place across the scans
-	std::unordered_map<std::string, std::shared_ptr<std::string>> statements;
+	std::unordered_map<std::string, std::shared_ptr<std::string>, string_hash, std::equal_to<>> statements;
 	for (auto &entry : m_entries)
 	{
-		statements.emplace(entry.file, entry.statement);
+		statements.try_emplace(entry.file, entry.statement);
 	}
 	m_entries.clear();
 	m_scanned = true;

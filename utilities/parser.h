@@ -177,7 +177,7 @@ class cParser //: public std::stringstream
 	void startRecording( parser_tape::writer &Tape );
 	// puts the file into the list of files of the tape being recorded, if one is: a file the scenery depends on without a token from
 	// it, as the terrain files of a terrain directive
-	void recordFile( std::string const &Name );
+	void recordFile( std::string const &Name ) const;
 	// moves past the next token equal to Endmark, reading the tokens up to it as getToken() does. a tape being recorded gets only that
 	// last token: for a span the loader passes over whatever it holds (the geometry the binary terrain file stands in for), so that
 	// its replay passes over it in one read
@@ -248,7 +248,7 @@ class cParser //: public std::stringstream
     void readToken(std::string& out, bool ToLower = true, const char *Break = "\n\r\t ;");
 	// what readToken() does without a tape
 	void readTokenSource(std::string &out, bool ToLower, const char *Break);
-	void recordToken(std::string const &Token);
+	void recordToken(std::string const &Token) const;
 	// Name() without a copy: the tape gets it for every token it records
 	std::string const &fullName() const;
 	void replayToken(std::string &out);

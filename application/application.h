@@ -95,8 +95,12 @@ public:
 	// generate network sync verification number
 	double
 	    generate_sync();
+	// a quit the active mode holds back (hold_quit) doesn't happen: the mode asks the user and quits again once they confirm
 	void
         queue_quit(bool direct);
+	// the active mode keeps the application from closing, see application_mode::hold_quit
+	bool
+        hold_quit();
     bool
         is_client() const;
 

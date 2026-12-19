@@ -14,6 +14,8 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/utilities.h"
 #include "utilities/Logs.h"
 
+#include <format>
+
 namespace plc {
 
 int basic_element::blank = -1;
@@ -367,12 +369,12 @@ basic_controller::run() -> int {
 void
 basic_controller::log_error( std::string const &Error, int const Line ) const {
 
-    ErrorLog(
-        "Bad plc program: \"" + m_programfilename + "\" "
-        + Error
-        + ( Line > 0 ?
-            " (line " + std::to_string( Line ) + ")" :
-            "" ) );
+    if( Line > 0 ) {
+        ErrorLog( std::format( "Bad plc program: \"{}\" {} (line {})", m_programfilename, Error, Line ) );
+    }
+    else {
+        ErrorLog( std::format( "Bad plc program: \"{}\" {}", m_programfilename, Error ) );
+    }
 }
 
 auto

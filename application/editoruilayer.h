@@ -156,6 +156,14 @@ class editor_ui : public ui_layer
 		m_layerspanel.is_open = true;
 		m_layerspanel.focus = true;
 	}
+	// the plain question of the simulator about quitting (F10) closed, for the editor to ask its own: true if it was open
+	bool take_quit_question()
+	{
+		if (false == quit_asked())
+			return false;
+		toggle_quit();
+		return true;
+	}
 	// part of the main window between the docked windows, where the 3d view is seen; for the overlays placed in it
 	static glm::vec2 view_min()
 	{

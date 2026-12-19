@@ -11,6 +11,7 @@ MaSzyna EU07 - SPKS
 Brakes.
 Copyright (C) 2007-2014 Maciej Cierniak
 */
+#include <array>
 #include <charconv>
 #include <chrono>
 #include <mutex>
@@ -21,6 +22,7 @@ Copyright (C) 2007-2014 Maciej Cierniak
 #include <unordered_set>
 
 #include "utilities/utilities.h"
+#include "utilities/stringhash.h"
 #include "utilities/lazyrandom.h"
 #include "utilities/Globals.h"
 #include "utilities/parser.h"
@@ -389,7 +391,7 @@ std::string to_hex_str(int const Value, int const Width)
 	return std::format("0x{:0{}X}", static_cast<unsigned int>(Value), Width);
 };
 
-std::string const fractionlabels[] = {U8(" "), U8("¹"), U8("²"), U8("³"), U8("⁴"), U8("⁵"), U8("⁶"), U8("⁷"), U8("⁸"), U8("⁹")};
+std::array const fractionlabels{U8(" "), U8("¹"), U8("²"), U8("³"), U8("⁴"), U8("⁵"), U8("⁶"), U8("⁷"), U8("⁸"), U8("⁹")};
 
 std::string to_minutes_str(float const Minutes, bool const Leadingzero, int const Width)
 {
@@ -752,8 +754,8 @@ namespace {
 std::mutex lock;
 // read without the lock first: with the cache off (normal play) a file read or an existence check doesn't wait on it
 std::atomic<bool> active{false};
-std::unordered_map<std::string, std::shared_ptr<std::string const>> files;
-std::unordered_map<std::string, bool> existing;
+std::unordered_map<std::string, std::shared_ptr<std::string const>, string_hash, std::equal_to<>> files;
+std::unordered_map<std::string, bool, string_hash, std::equal_to<>> existing;
 } // namespace
 
 void enable(bool const Enable)
@@ -860,11 +862,11 @@ struct cased_folder
 	std::filesystem::file_time_type listed{};
 	// when the time of the change was last looked at
 	std::chrono::steady_clock::time_point checked{};
-	std::unordered_map<std::string, std::string> names;
+	std::unordered_map<std::string, std::string, string_hash, std::equal_to<>> names;
 };
 
 std::mutex cased_mutex;
-std::unordered_map<std::string, cased_folder> cased_folders;
+std::unordered_map<std::string, cased_folder, string_hash, std::equal_to<>> cased_folders;
 // a folder by the name it's given with (parts split by '/', a '/' at the end): as it's named on the disk, or missing in any case
 // since the time given
 struct cased_path
@@ -873,7 +875,7 @@ struct cased_path
 	bool missing{false};
 	std::chrono::steady_clock::time_point checked{};
 };
-std::unordered_map<std::string, cased_path> cased_paths;
+std::unordered_map<std::string, cased_path, string_hash, std::equal_to<>> cased_paths;
 // transparent hasher, so the names can be looked up with any string type without a temporary std::string
 struct cased_hash
 {
@@ -1106,6 +1108,25 @@ std::string FileOnDiskToWrite(std::string const &Filename)
 	return on_disk_to_write(utf8Path(Filename), true);
 #else
 	return on_disk_to_write(Filename, true);
+#endif
+}
+
+std::string FileOnDiskQuiet(std::string const &Filename)
+{
+#ifdef __APPLE__
+	auto cased{file_cased(std::filesystem::path{utf8Path(Filename)}, false)};
+#else
+	auto cased{file_cased(Filename, false)};
+#endif
+	return cased.empty() ? Filename : cased;
+}
+
+std::string FileOnDiskToWriteQuiet(std::string const &Filename)
+{
+#ifdef __APPLE__
+	return on_disk_to_write(utf8Path(Filename), false);
+#else
+	return on_disk_to_write(Filename, false);
 #endif
 }
 

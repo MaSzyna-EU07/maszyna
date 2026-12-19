@@ -36,8 +36,7 @@ void screenshot_manager::screenshot_save_thread( std::unique_ptr<char[]> img, in
 	// tells apart the screenshots of one second; set on every system (macOS defines no __unix__)
 	auto const perf{static_cast<uint64_t>(std::chrono::steady_clock::now().time_since_epoch().count())};
 
-	std::string filename = Global.screenshot_dir + "/" + std::string(datetime.data()) +
-	                       "_" + std::to_string(perf) + ".png";
+	std::string filename = std::format("{}/{}_{}.png", Global.screenshot_dir, std::string(datetime.data()), perf);
 
 	// written under another name and renamed, so whoever waits for the file never reads half of it
 	std::string const partial{std::format("{}.part", filename)};

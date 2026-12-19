@@ -44,9 +44,9 @@ class scripted_cull : public gfx::instance_cull
 
   protected:
 	std::int64_t record_buffer_size() const override { return 0; }
-	void resize_record_buffer(std::int64_t const) override {}
-	void send_records(std::uint32_t const, scene::basic_cell::instance_record const *, std::uint32_t const) override {}
-	void push_counts() override {}
+	void resize_record_buffer(std::int64_t const) override { /* the stub has no buffer */ }
+	void send_records(std::uint32_t const, scene::basic_cell::instance_record const *, std::uint32_t const) override { /* the stub sends nothing */ }
+	void push_counts() override { /* the stub has no counts to push */ }
 	bool pop_counts(std::uint32_t *Counts) override
 	{
 		if (!m_pending)

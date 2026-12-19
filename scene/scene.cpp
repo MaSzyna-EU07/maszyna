@@ -26,6 +26,7 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/shapeblocks.h"
 #include "scene/heightlayer.h"
 #include "scene/grassclumps.h"
+#include "scene/grassground.h"
 #include "rendering/renderer.h"
 #include "rendering/geometrystreamer.h"
 #include "rendering/common/walksync.h"
@@ -525,6 +526,10 @@ basic_cell::insert( TAnimModel *Instance ) {
     if( alpha & flags & 0x1F1F001F ) {
         // opaque pieces
         m_instancesopaque.emplace_back( Instance );
+        if( false == Instance->m_instanceable ) {
+            // one drawn on its own (gfx::scene_walk::Single_Instances())
+            ++m_instancechanges;
+        }
         // additionally route instanceable nodes into a per-(pModel, skins) bucket so
         // the renderer can amortise material/state setup across many instances of the
         // same TModel3d AND issue a single GPU-instanced draw call per submodel.
@@ -632,6 +637,9 @@ basic_cell::erase( TAnimModel *Instance ) {
     alpha ^= 0x0F0F000F; // odwrócenie flag tekstur, aby wyłapać nieprzezroczyste
     if( alpha & flags & 0x1F1F001F ) {
         // instance has opaque pieces
+        if( false == Instance->m_instanceable ) {
+            ++m_instancechanges;
+        }
         m_instancesopaque.erase(
             std::remove_if(
                 std::begin( m_instancesopaque ), std::end( m_instancesopaque ),
@@ -641,12 +649,12 @@ basic_cell::erase( TAnimModel *Instance ) {
         // also remove from the per-(pModel, skins) instance bucket if present.
         // NOTE: searched by pointer rather than by key: the instance may have lost its instanceable
         // status or changed its skins since it was inserted, which would leave a dangling pointer behind
+        // only the records of the bucket it was in are made again
         for( auto bucket = m_instancebuckets_opaque.begin(); bucket != m_instancebuckets_opaque.end(); ) {
             auto &instances { bucket->second.instances };
-            instances.erase(
-                std::remove( std::begin( instances ), std::end( instances ), Instance ),
-                std::end( instances ) );
-            bucket->second.cache->records.clear();
+            if( std::erase( instances, Instance ) > 0 ) {
+                bucket->second.cache->records.clear();
+            }
             if( instances.empty() ) {
                 bucket = m_instancebuckets_opaque.erase( bucket );
             }
@@ -2245,6 +2253,7 @@ basic_region::basic_region() = default;
 basic_region::~basic_region() {
 
     GrassClumps.Clear();
+    GrassGround.Clear();
 
     for( auto const &[ key, section ] : m_sections ) { delete section; }
     // no section waits on a damaged file any more, and the next start writes it anew

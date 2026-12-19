@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include "utilities/stringhash.h"
 #include <condition_variable>
 #include <cstdint>
 #include <deque>
@@ -39,7 +40,7 @@ std::string entry_preview_path(std::string const &Entry);
 bool entry_model(std::string_view Entry, std::string &Model, std::string &Skin);
 // name given to another entry with the same model and skin (other lights or angles): ~2, ~3... added in the order of the
 // node bank, after the names already Taken
-std::string variant(std::string const &Path, std::set<std::string> const &Taken);
+std::string variant(std::string const &Path, std::set<std::string, std::less<>> const &Taken);
 
 // images of the node bank as textures of the user interface, small and kept for a while: the files are read and scaled down
 // in a thread of their own, and uploaded in the main thread, a few in a frame
@@ -79,9 +80,9 @@ class image_cache
 		unsigned int generation{0};
 	};
 	void work();
-	void release(entry &Entry);
+	void release(entry &Entry) const;
 	// members
-	std::unordered_map<std::string, entry> m_entries;
+	std::unordered_map<std::string, entry, string_hash, std::equal_to<>> m_entries;
 	std::uint64_t m_frame{0};
 	int m_size{128}; // pixels of the longer side of the images
 	std::size_t m_limit{512};
@@ -92,7 +93,7 @@ class image_cache
 	std::vector<decoded> m_done;
 	unsigned int m_generation{0}; // images read before the last clear() are thrown away
 	bool m_quit{false};
-	std::thread m_thread;
+	std::jthread m_thread;
 };
 
 } // namespace editor_previews

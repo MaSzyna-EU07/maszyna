@@ -54,6 +54,7 @@ class terrain_materials
 		int index{0}; // in the arrays
 		bool normalmap{false};
 		bool specgloss{false};
+		bool orm{false}; // occlusion, roughness and metalness of a physically based material (shader: pbr), in place of specgloss
 		float reflection{0.f};
 		bool copied{false};
 		int attempts{0};
