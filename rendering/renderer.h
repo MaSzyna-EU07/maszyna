@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include <span>
 #include <utility>
 
+#include "rendering/common/stringmap.h"
 #include "rendering/geometrybank.h"
 #include "simulation/memoryreport.h"
 #include "interfaces/IMaterial.h"
@@ -334,7 +335,7 @@ public:
     static gfx_renderer_factory* get_instance();
 
 private:
-    std::unordered_map<std::string, gfx_backend_desc> backends;
+    gfx::string_map<gfx_backend_desc> backends;
     static gfx_renderer_factory *instance;
 };
 

@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Classes.h"
 #include "scene/scene.h"
 #include "vehicle/snowwake.h"
+#include "rendering/common/stringmap.h"
 
 #include <array>
 #include <optional>
@@ -324,7 +325,7 @@ public:
 
 private:
 // types
-    using source_map = std::unordered_map<std::string, smoke_source>;
+    using source_map = gfx::string_map<smoke_source>;
     // a vehicle which threw up snow: it stirs the haze while it's near enough, and its particles are thrown by a source of the
     // pool while it has one (snow_wake::SourcePool)
     struct snow_stirrer {
