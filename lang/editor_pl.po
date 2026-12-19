@@ -25080,3 +25080,12 @@ msgstr "Zostań"
 
 msgid "Gantries and semi-gantries: masts and beams, the cantilevers on their drops and masts"
 msgstr "Bramki i półbramki: słupy i dźwigary, wysięgniki na zwisach i słupach"
+
+msgid "Swap the networks"
+msgstr "Zamień sieci"
+
+msgid "Pole %s: the networks of the cantilever swapped"
+msgstr "Słup %s: sieci wysięgnika zamienione"
+
+msgid "This chain goes onto the first network of the cantilever (its first contact wire and messenger clamps) and the chain there onto the second one; the cantilever and its card stay as they are"
+msgstr "Ten łańcuch przechodzi na pierwszą sieć wysięgnika (pierwsze uchwyty przewodu jezdnego i liny nośnej), a łańcuch, który tam był, na drugą; wysięgnik i jego karta zostają bez zmian"

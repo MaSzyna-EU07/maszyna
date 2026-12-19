@@ -12933,6 +12933,8 @@ void catenary_editor::render_catenary_second_net(std::size_t const Chain)
 	}
 	ImGui::EndDisabled();
 	auto const hovered{ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)};
+	if (listed)
+		render_catenary_swap_nets(Chain, data->name);
 	// the second network without a messenger clamp on the cantilever (117x/118x, the insulating breaks): its messenger through a
 	// messenger only cantilever on this pole, that high above the messenger of the first network
 	if (listed && false == hasrope && data->has_pole && catenary::messenger_holder(*chain, data->name) == data->name)
@@ -12954,6 +12956,39 @@ void catenary_editor::render_catenary_second_net(std::size_t const Chain)
 		ImGui::SetTooltip("%s", false == listed && user >= 0 ? STR_C("Another chain is on the second network of this cantilever already")
 		                                                     : hasrope ? STR_C("This chain goes through the second contact wire clamp and the second messenger clamp of the cantilever (another chain has its first network)")
 		                                                               : STR_C("This chain goes through the second contact wire clamp of the cantilever; its messenger: from a messenger only cantilever on this pole, otherwise freely past it"));
+}
+
+// the cantilever with two networks (102x, 117x/118x, 0120, 120x): the chain on its first network goes to the second one and the other
+// way round, one step of the undo (the user 2026-12-19). Shown in the chain on the second network
+void catenary_editor::render_catenary_swap_nets(std::size_t const Chain, std::string const &Pole)
+{
+	auto &tool{m_catenary};
+	// the chain on the first network: the pole among its suspensions, not on its second network
+	auto first{catenary_chain_size()};
+	for (std::size_t other = 0; other < catenary_chain_size() && first == catenary_chain_size(); ++other)
+	{
+		auto const *data{other != Chain ? catenary_chain_get(other) : nullptr};
+		if (data != nullptr && std::ranges::find(data->suspensions, Pole) != data->suspensions.end() && std::ranges::find(data->second_net, Pole) == data->second_net.end())
+			first = other;
+	}
+	if (first == catenary_chain_size())
+		return;
+	ImGui::SameLine();
+	if (ImGui::SmallButton(STR_C("Swap the networks")))
+	{
+		auto second{*catenary_chain_get(Chain)};
+		auto one{*catenary_chain_get(first)};
+		std::erase(second.second_net, Pole);
+		one.second_net.push_back(Pole);
+		++tool.group;
+		tool.undo.emplace_back(tool.group, true, Chain, std::nullopt, *catenary_chain_get(Chain), false);
+		tool.undo.emplace_back(tool.group, true, first, std::nullopt, *catenary_chain_get(first), false);
+		catenary_chain_update(Chain, second);
+		catenary_chain_update(first, one);
+		tool.status = format(STR_C("Pole %s: the networks of the cantilever swapped"), Pole.c_str());
+	}
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("%s", STR_C("This chain goes onto the first network of the cantilever (its first contact wire and messenger clamps) and the chain there onto the second one; the cantilever and its card stay as they are"));
 }
 
 void catenary_editor::render_catenary_messenger_from(std::size_t const Chain)

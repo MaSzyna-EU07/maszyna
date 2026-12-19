@@ -728,6 +728,7 @@ struct catenary_editor
 	// the ground under the middle anchor rope left lying, from the ground of the scenery (entry middle_ground); false - none found
 	bool middle_rope_ground(std::size_t Chain, catenary::chain &Data);
 	void render_catenary_second_net(std::size_t Chain);
+	void render_catenary_swap_nets(std::size_t Chain, std::string const &Pole);
 	void catenary_choose_page(int const Page);
 	void draw_catenary_overlay() const;
 	std::string catenary_intent_label(catenary_spot const &Spot) const;
