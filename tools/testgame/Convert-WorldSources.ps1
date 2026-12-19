@@ -14,7 +14,9 @@ folder, or those of -Scenario):
 2. a run in --test mode of -TestSeconds from the files (world.source no, world.binary no);
 3. the same run from the packages (world.source yes, world.binary.standalone yes);
 4. the gate: every package the build wrote is read in place of its includes in run 3, no package is out of date or
-   refused, and the physics logs of the two runs (physicslog yes) are the same, byte for byte.
+   refused, and the physics logs of the two runs (physicslog yes) are the same, byte for byte. A scenario with no vehicle
+   the test mode drives has no physics log, so only the read of its packages is checked; the summary gives the number of
+   physics logs compared.
 
 -Output gets summary.txt, one line per scenario (converted, or failed with the reason), the logs of every run under
 logs\<scenario> (of a scenario converted only the lines of the world source and of the test, in world.txt), and at the end scenery\source of the game folder, moved there. A package is named by the first file of its
@@ -108,15 +110,16 @@ function Get-LogLines([string] $Folder, [string] $Pattern) {
 }
 
 # the gate of one scenario: the empty string when it passes, the reason otherwise
-function Test-Scenario([string] $Name, [string] $Logs, [ref] $Packages, [ref] $Folders) {
+function Test-Scenario([string] $Name, [string] $Logs, [ref] $Packages, [ref] $Folders, [ref] $Compared) {
     $built = Invoke-Run (Join-Path $Logs 'build') @() "--build-caches $Name"
     $written = @(Get-LogLines (Join-Path $Logs 'build') 'World source written: ') + @(Get-LogLines (Join-Path $Logs 'build') 'taken over from the package written before')
     $Packages.Value = $written.Count
     # the folders of the packages, and whether the build wrote any of their files
     $Folders.Value = @(foreach ($line in $written) {
             if ($line -match '"([^"]+)"') {
+                $folder = $Matches[1]
                 $changes = if ($line -match 'its files: (\d+) written, \d+ as they were, (\d+) removed') { [int]$Matches[1] + [int]$Matches[2] } else { 0 }
-                [pscustomobject]@{ Folder = $Matches[1]; Changed = $changes -gt 0 }
+                [pscustomobject]@{ Folder = $folder; Changed = $changes -gt 0 }
             }
         })
     if ($built -ne 0) { return "the build of the packages ended with $built" }
@@ -133,6 +136,7 @@ function Test-Scenario([string] $Name, [string] $Logs, [ref] $Packages, [ref] $F
     if ($refused.Count -gt 0) { return "a package was refused: $($refused[0])" }
     $left = Get-PhysicsLogs (Join-Path $Logs 'files')
     $right = Get-PhysicsLogs (Join-Path $Logs 'packages')
+    $Compared.Value = $left.Count
     if ($left.Count -ne $right.Count) { return "$($left.Count) physics logs from the files, $($right.Count) from the packages" }
     foreach ($vehicle in $left.Keys) {
         if ($left[$vehicle] -ne $right[$vehicle]) { return "the physics log $vehicle differs" }
@@ -154,7 +158,8 @@ foreach ($name in $Scenario) {
     $clock = [System.Diagnostics.Stopwatch]::StartNew()
     $packages = 0
     $folders = @()
-    $reason = Test-Scenario $name $logs ([ref] $packages) ([ref] $folders)
+    $compared = 0
+    $reason = Test-Scenario $name $logs ([ref] $packages) ([ref] $folders) ([ref] $compared)
     $seconds = [int]$clock.Elapsed.TotalSeconds
     # the caches of the run (the logic cache with its shared segments, the shapes, the heights) aren't a part of the migration
     Get-ChildItem $scenery -File -Filter *.eu07 | Where-Object { $_.LastWriteTime -gt $started } | Remove-Item -Force
@@ -178,7 +183,8 @@ foreach ($name in $Scenario) {
         }
         $converted[$name] = $true
         foreach ($folder in $folders) { $readers[$folder.Folder] = @($readers[$folder.Folder]) + $name }
-        "converted`t$name`t$packages packages`t$seconds s" | Out-File -Append -Encoding utf8 $summary
+        # a scenario with no vehicle the test mode drives has no physics log: only the read of its packages is checked
+        "converted`t$name`t$packages packages, $compared physics logs the same`t$seconds s" | Out-File -Append -Encoding utf8 $summary
     }
     else {
         "failed`t$name`t$reason`t$seconds s" | Out-File -Append -Encoding utf8 $summary
