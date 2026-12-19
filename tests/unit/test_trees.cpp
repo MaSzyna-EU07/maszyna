@@ -1032,6 +1032,22 @@ float highestVertex(trees::tree_mesh const &Mesh)
 	return height;
 }
 
+// no wind of the ones tried takes a vertex further than its bound, whatever the gust
+void checkWinds(glm::vec4 const &Userdata, float const Reach, std::size_t const Index, std::vector<glm::vec3> const &Winds)
+{
+	for (auto const &wind : Winds)
+	{
+		auto const time{static_cast<float>(Index % 613) * 1.027f};
+		glm::vec2 const place{static_cast<float>(Index % 97) * 13.7f - 600.f, static_cast<float>(Index % 89) * 9.1f};
+		for (auto const gust : {-1.f, 0.f, 0.37f, 1.f})
+		{
+			auto const shift{trees::sway_shift(Userdata, wind, time, place, gust)};
+			REQUIRE(finite(shift));
+			REQUIRE(glm::length(shift) <= Reach + 1e-4f);
+		}
+	}
+}
+
 // the largest bound of the sway of the vertices of the mesh, no wind taking a vertex past its bound
 float checkSway(trees::tree_mesh const &Mesh, trees::species const &Species, float const Height, std::vector<glm::vec3> const &Winds)
 {
@@ -1048,17 +1064,7 @@ float checkSway(trees::tree_mesh const &Mesh, trees::species const &Species, flo
 			reachMost = std::max(reachMost, reach);
 			if (++index % 7 != 0)
 				continue;
-			for (auto const &wind : Winds)
-			{
-				auto const time{static_cast<float>(index % 613) * 1.027f};
-				glm::vec2 const place{static_cast<float>(index % 97) * 13.7f - 600.f, static_cast<float>(index % 89) * 9.1f};
-				for (auto const gust : {-1.f, 0.f, 0.37f, 1.f})
-				{
-					auto const shift{trees::sway_shift(userdata, wind, time, place, gust)};
-					REQUIRE(finite(shift));
-					REQUIRE(glm::length(shift) <= reach + 1e-4f);
-				}
-			}
+			checkWinds(userdata, reach, index, Winds);
 		}
 	}
 	return reachMost;
