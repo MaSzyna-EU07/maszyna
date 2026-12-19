@@ -2086,8 +2086,8 @@ void editor_mode::signal_split(TTrack &Original, TTrack &Created)
 	// the bound reads went by the cells they read already, as the split took them; one not bound has no event to tell where it is read
 	auto const waiting = [](TTrack &Track) {
 		for (auto const index : {1, 2})
-			for (auto const &[eventFirst, eventSecond] : editor_track::events(Track, index))
-				if (false == eventFirst.empty() && eventSecond == nullptr)
+			for (auto const &event : editor_track::events(Track, index))
+				if (false == event.first.empty() && event.second == nullptr)
 					return true;
 		return false;
 	};
