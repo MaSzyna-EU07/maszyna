@@ -25,6 +25,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/brakereleaser.h"
 #include "vehicle/brakesetting.h"
 #include "vehicle/brakingcurve.h"
+#include "vehicle/carfollowing.h"
 #include "vehicle/fieldshunting.h"
 #include "vehicle/handover.h"
 #include "vehicle/signalpassing.h"
@@ -258,9 +259,10 @@ TController::pick_optimal_speed( double const Range ) {
 
     // last step sanity check, until the whole calculation is straightened out
     AccDesired = std::min( AccDesired, AccPreferred );
+    // a car brakes harder than its usual 2 m/s² only to keep off the one ahead (car_following::hardest_braking)
     AccDesired = std::clamp(
         AccDesired,
-            is_car() ? -2.0 : -0.9,
+            is_car() ? std::min( -2.0, AccPreferred ) : -0.9,
             is_car() ? 2.0 : 0.9 );
 
     // done last, so that none of the adjustments above, made for a train moving forward, can undo it
@@ -295,10 +297,19 @@ TController::adjust_desired_speed_for_obstacles() {
                 ActualProximityDist,
                 Obstacle.distance );
 
-            if( Obstacle.distance <= (
-                occupied->CategoryFlag & 2 ?
-                    100.0 : // cars
-                    250.0 ) ) { // others
+            if( occupied->CategoryFlag & 2 ) {
+                // a road vehicle keeps its distance to the one ahead as a driver does (car_following). the precaution
+                // below, made for trains, let a car go at 40 km/h within 100 m of a slower one and brake from 50 m short
+                // of it whatever the speeds: one at 70 km/h came into one at 27 km/h
+                auto const advice { car_following::follow( vel, k, Obstacle.distance ) };
+                VelDesired = min_speed( VelDesired, std::floor( advice.velocity ) );
+                if( advice.acceleration < 0.0 ) {
+                    AccPreferred = std::min( advice.acceleration, AccPreferred );
+                    // and it keeps an eye on the one ahead
+                    ReactionTime = std::min( ReactionTime, 0.1 );
+                }
+            }
+            else if( Obstacle.distance <= 250.0 ) {
                 // regardless of driving mode at close distance take precaution measures:
                 // match the other vehicle's speed or slow down if the other vehicle is stopped
                 VelDesired =
@@ -306,14 +317,11 @@ TController::adjust_desired_speed_for_obstacles() {
                         VelDesired,
                         std::max(
                             k,
-                            occupied->CategoryFlag & 2 ?
-                                40.0 : // cars
-                                20.0 ) ); // others
+                            20.0 ) );
                 if( vel > VelDesired + fVelPlus ) {
                     // if going too fast force some prompt braking
                     AccPreferred = std::min(
-                        occupied->CategoryFlag & 2 ? -0.65 : // cars
-					                                                       -0.30, // others
+                        -0.30,
                         AccPreferred );
                 }
             }

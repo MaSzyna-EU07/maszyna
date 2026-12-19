@@ -1082,6 +1082,7 @@ set(CORE_SOURCES
 "simulation/simulationsnapshot.cpp"
 "simulation/simulationsnapshotmover.cpp"
 "vehicle/aipower.cpp"
+"vehicle/carfollowing.cpp"
 "vehicle/aiwire.cpp"
 "vehicle/blackbox.cpp"
 "vehicle/blackboxfile.cpp"
