@@ -484,14 +484,14 @@ void editor_mode::draw_stray_drives()
 	if (stray.empty())
 		return;
 	// the ones far off would only crowd the view of the whole line
-	auto constexpr range{3000.0};
+	auto constexpr viewRange{3000.0};
 	screen_projection const projection;
 	auto *drawlist{ImGui::GetBackgroundDrawList(ImGui::GetMainViewport())};
 	glm::dvec3 const camera{Global.pCamera.Pos};
 	for (auto const &drive : stray)
 	{
 		ImVec2 at;
-		if (glm::length(drive.location - camera) > range || false == projection.project(drive.location, at))
+		if (glm::length(drive.location - camera) > viewRange || false == projection.project(drive.location, at))
 			continue;
 		auto const selected{m_instance == drive.instance};
 		drawlist->AddCircleFilled(at, 8.0f, IM_COL32(0, 0, 0, 170));
@@ -729,8 +729,8 @@ bool editor_mode::nose_controls(std::vector<std::string> &Rootstatements)
 		glm::dvec3 across;
 		segments[0]->plan_frame(frog.at[0], point, across);
 		auto const nose{point + across * (frog.side[0] * 0.5 * std::abs(track->fTrackWidth))};
-		auto const range{5.0 + track_rails::movable_nose_length(std::tan(frog.angle))};
-		text << "node -1 0 " << name << "_dziob eventlauncher " << format("%.3f %.3f %.3f %.1f", nose.x, nose.y, nose.z, range) << " t 0 " << name << "+ " << name << "- end\r\n";
+		auto const noseRange{5.0 + track_rails::movable_nose_length(std::tan(frog.angle))};
+		text << "node -1 0 " << name << "_dziob eventlauncher " << format("%.3f %.3f %.3f %.1f", nose.x, nose.y, nose.z, noseRange) << " t 0 " << name << "+ " << name << "- end\r\n";
 		++noses;
 	}
 	auto const path{Global.asCurrentSceneryPath + file};

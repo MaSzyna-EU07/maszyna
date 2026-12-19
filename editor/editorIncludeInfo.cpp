@@ -896,9 +896,9 @@ std::string directive(std::string const &File, include_info const &Info, int con
 		{
 			value = given->second;
 		}
-		else if (auto const given{Values.find(role)}; given != Values.end())
+		else if (auto const byRole{Values.find(role)}; byRole != Values.end())
 		{
-			value = given->second;
+			value = byRole->second;
 		}
 		else if (role == "pos.x")
 		{
