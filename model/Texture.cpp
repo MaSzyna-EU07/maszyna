@@ -266,7 +266,7 @@ private:
     // a request whose reading throws (no memory for its data, a ktx2 its transcoder refuses) fails, rather than ending the game
     // from a worker thread, or leaving the request never done for those waiting for it
     static void read_or_fail( texture_request &Request, bool const Check ) noexcept {
-        RecordLogs( &Request.logs );
+        log_recording const recording { &Request.logs };
         try {
             read( Request, Check );
         }
@@ -274,8 +274,7 @@ private:
             Request.data = std::vector<unsigned char>();
             Request.alphakept.reset();
             Request.failed = true;
-        }
-        RecordLogs( nullptr ); }
+        } }
 
     // same as the reading part of texture_source::load_DDS(). Check: the alpha of the texels checked too (on a worker thread)
     static void read( texture_request &Request, bool const Check ) {

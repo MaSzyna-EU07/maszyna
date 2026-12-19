@@ -97,6 +97,14 @@ void ErrorLog(const std::string &str, logtype const Type) {
 	WriteLog(str.c_str(), Type, true);
 }
 
+void WriteLog(std::string_view const str, logtype const Type, bool const isError) {
+	WriteLog(std::string{str}.c_str(), Type, isError);
+}
+
+void ErrorLog(std::string_view const str, logtype const Type) {
+	WriteLog(std::string{str}.c_str(), Type, true);
+}
+
 // scenery structure, which the parser reports include directives to --------------------------------
 // the declarations come from the engine's headers, the stubs can't change them (hence the NOSONARs)
 

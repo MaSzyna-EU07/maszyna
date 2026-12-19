@@ -7,11 +7,18 @@ obtain one at
 http://mozilla.org/MPL/2.0/.
 */
 
-// the lines a thread records rather than logs (RecordLogs()), apart from the log itself (Logs.cpp, which logs them again with
-// LogRecorded()) so that the unit tests link them
+// the lines a thread records rather than logs (RecordLogs()), and logs again on another thread (LogRecorded()), apart from the log
+// itself (Logs.cpp) so that the unit tests link them
 
 #include "stdafx.h"
 #include "utilities/Logs.h"
+
+#include <utility>
+
+// the log's own (Logs.cpp; stubs in the unit tests), not in Logs.h: there an ErrorLog() of a std::string_view makes ErrorLog( "...",
+// Type ) ambiguous
+void WriteLog(std::string_view str, logtype type, bool isError);
+void ErrorLog(std::string_view str, logtype type);
 
 namespace
 {
@@ -32,7 +39,18 @@ bool RecordedLine(std::string_view const Text, logtype const Type, bool const Er
 	return true;
 }
 
-void RecordLogs(std::vector<RecordedLog> *Lines)
+void LogRecorded(std::span<RecordedLog const> Lines)
 {
-	recorded_lines() = Lines;
+	for (auto const &line : Lines)
+	{
+		if (line.error)
+			ErrorLog(std::string_view{line.text}, line.type);
+		else
+			WriteLog(std::string_view{line.text}, line.type, line.shownAsError);
+	}
+}
+
+std::vector<RecordedLog> *RecordLogs(std::vector<RecordedLog> *Lines)
+{
+	return std::exchange(recorded_lines(), Lines);
 }

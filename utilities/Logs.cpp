@@ -249,17 +249,6 @@ void ErrorLog(std::string_view str, logtype type)
 	logged_lines().push_error(FormatLogMessage(str));
 }
 
-void LogRecorded(std::span<RecordedLog const> Lines)
-{
-	for (auto const &line : Lines)
-	{
-		if (line.error)
-			ErrorLog(std::string_view{line.text}, line.type);
-		else
-			WriteLog(std::string_view{line.text}, line.type, line.shownAsError);
-	}
-}
-
 void WriteLog(const char* str, logtype type, bool isError)
 {
 	if (str == nullptr || *str == '\0')

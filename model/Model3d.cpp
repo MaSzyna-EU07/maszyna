@@ -3155,22 +3155,24 @@ std::unique_ptr<ParsedTextModel> TModel3d::ParseAhead(std::string const &File, b
 	auto parsed{std::make_unique<ParsedTextModel>()};
 	parsed->model = std::make_unique<TModel3d>();
 	parsed->model->iFlags |= 0x0200;
-	RecordLogs(&parsed->logs);
-	parsed_ahead() = parsed.get();
-	cParser::ReadAhead(true);
 	auto failed{false};
-	try
 	{
-		cParser parser(File, cParser::buffer_FILE);
-		parsed->model->ParseText(parser, Dynamic);
+		// ends before a failed model is dropped with its lines
+		log_recording const recording{&parsed->logs};
+		parsed_ahead() = parsed.get();
+		cParser::ReadAhead(true);
+		try
+		{
+			cParser parser(File, cParser::buffer_FILE);
+			parsed->model->ParseText(parser, Dynamic);
+		}
+		catch (std::exception const &)
+		{
+			failed = true;
+		}
+		cParser::ReadAhead(false);
+		parsed_ahead() = nullptr;
 	}
-	catch (std::exception const &)
-	{
-		failed = true;
-	}
-	cParser::ReadAhead(false);
-	parsed_ahead() = nullptr;
-	RecordLogs(nullptr);
 	if (failed)
 		parsed.reset();
 	return parsed;

@@ -147,14 +147,13 @@ struct buffer_manager::decoder {
 	}
 
 	static void decode( job &Item ) {
-		RecordLogs( &Item.logs );
+		log_recording const recording { &Item.logs };
 		try {
 			Item.sound = decode_sound( Item.file );
 		}
 		catch( std::exception const &Error ) {
 			Item.error = Error.what();
 		}
-		RecordLogs( nullptr );
 	}
 
 	void work() {

@@ -8,8 +8,13 @@
 #include "utilities/Logs.h"
 
 #include <algorithm>
+#include <string>
 #include <thread>
 #include <vector>
+
+// the lines logged while the tests capture them (engine_stubs.cpp)
+void unit_tests_log_capture(bool Enabled);
+std::vector<std::string> unit_tests_logged_lines();
 
 TEST_CASE("log recording: a thread records what it logs while it records, and only that thread")
 {
@@ -55,4 +60,43 @@ TEST_CASE("log recording: each worker records into its own lines")
 	REQUIRE(second.size() == 100);
 	CHECK(std::ranges::all_of(first, [](RecordedLog const &Line) { return Line.text == "one"; }));
 	CHECK(std::ranges::all_of(second, [](RecordedLog const &Line) { return Line.text == "two"; }));
+}
+
+TEST_CASE("log recording: a recording inside another records into its own lines, then into the outer ones again")
+{
+	std::vector<RecordedLog> outer;
+	std::vector<RecordedLog> inner;
+	{
+		log_recording const recording{&outer};
+		RecordedLine("outer before", logtype::model, false, false);
+		{
+			log_recording const nested{&inner};
+			RecordedLine("inner", logtype::texture, false, false);
+		}
+		RecordedLine("outer after", logtype::model, false, false);
+	}
+	CHECK_FALSE(RecordedLine("after", logtype::model, false, false));
+
+	REQUIRE(outer.size() == 2);
+	CHECK(outer[0].text == "outer before");
+	CHECK(outer[1].text == "outer after");
+	REQUIRE(inner.size() == 1);
+	CHECK(inner[0].text == "inner");
+}
+
+TEST_CASE("log recording: the lines a worker recorded are logged by the thread which takes them, in the order recorded")
+{
+	std::vector<RecordedLog> lines;
+	std::jthread{[&lines]() {
+		log_recording const recording{&lines};
+		RecordedLine("parsed", logtype::model, false, false);
+		RecordedLine("bad model", logtype::model, true, false);
+		RecordedLine("shown as an error", logtype::texture, false, true);
+	}}.join();
+
+	unit_tests_log_capture(true);
+	LogRecorded(lines);
+	auto const logged{unit_tests_logged_lines()};
+	unit_tests_log_capture(false);
+	CHECK(logged == std::vector<std::string>{"parsed", "bad model", "shown as an error"});
 }
