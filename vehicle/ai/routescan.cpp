@@ -254,10 +254,10 @@ std::vector<basic_event *> TController::CheckTrackEvent( TTrack const *Track, do
 { // sprawdzanie eventów na podanym torze do podstawowego skanowania
     std::vector<basic_event *> events;
     auto const &eventsequence { ( fDirection > 0 ? Track->m_events2 : Track->m_events1 ) };
-    for( auto const &passingEvent : eventsequence ) {
-        if( passingEvent.second != nullptr
-         && passingEvent.second->m_passive ) {
-            events.emplace_back( passingEvent.second );
+    for( auto const &[ eventname, passingEvent ] : eventsequence ) {
+        if( passingEvent != nullptr
+         && passingEvent->m_passive ) {
+            events.emplace_back( passingEvent );
         }
     }
     return events;
