@@ -594,7 +594,8 @@ void hekto_tool::hekto_place_post(hekto_post &Post)
 	auto const growing{sampled_direction(tool.samples, Post.chainage) * static_cast<double>(Post.growth)};
 	glm::dvec2 const left{-growing.y, growing.x};
 	// alternately: the even hectometres on the right, the odd ones on the left of the growing kilometrage
-	auto const side{tool.side != 0 ? tool.side : (Post.hectometres % 2 == 0 ? 1 : -1)};
+	auto const evenSide{Post.hectometres % 2 == 0 ? 1 : -1};
+	auto const side{tool.side != 0 ? tool.side : evenSide};
 	auto const planar{plan_of(axis) + left * (side * tool.offset)};
 	Post.position = m_ground.placement_on_ground({planar.x, axis.y, planar.y});
 	Post.yaw = std::fmod(heading_of(growing) + tool.turn, 360.0);

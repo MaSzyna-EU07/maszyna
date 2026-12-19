@@ -53,7 +53,10 @@ class tiff_bytes
 	{
 		std::uint64_t bits{0};
 		for (int i = 0; i < 8; ++i)
-			bits |= static_cast<std::uint64_t>(At + i < m_data.size() ? m_data[At + (m_little ? i : 7 - i)] : 0) << (8 * i);
+		{
+			auto const index{m_little ? i : 7 - i};
+			bits |= static_cast<std::uint64_t>(At + i < m_data.size() ? m_data[At + index] : 0) << (8 * i);
+		}
 		auto const value{std::bit_cast<double>(bits)};
 		return value;
 	}

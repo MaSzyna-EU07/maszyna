@@ -1222,7 +1222,7 @@ bool power_editor::pick_instance(scene::basic_node const *Node)
 {
 	if (Node == nullptr || Node->m_generated == false)
 		return false;
-	auto const poles{simulation::PowerPoles.sequence()};
+	auto const &poles{simulation::PowerPoles.sequence()};
 	auto const found{std::ranges::find_if(poles, [Node](powerpole_node const *Pole) { return Pole->Model() == Node && false == Pole->editorRemoved; })};
 	if (found == poles.end())
 		return false;
