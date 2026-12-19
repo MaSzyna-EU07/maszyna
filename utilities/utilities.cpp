@@ -997,6 +997,21 @@ bool cased_folder_path(std::string const &Folder, std::string &Cased)
 
 namespace
 {
+// ReportFilesInAnotherCase()
+bool &cased_reported_here()
+{
+	thread_local bool report{true};
+	return report;
+}
+} // namespace
+
+void ReportFilesInAnotherCase(bool const Report)
+{
+	cased_reported_here() = Report;
+}
+
+namespace
+{
 
 // FileCased(), the file found only in another case counted, and written to the log on request, when Report
 std::string file_cased(std::filesystem::path const &Filename, [[maybe_unused]] bool const Report)
@@ -1054,7 +1069,7 @@ std::string file_cased(std::filesystem::path const &Filename, [[maybe_unused]] b
 	}
 	if (false == std::filesystem::exists(cased, error))
 		return {};
-	if (Report && (cased != asked))
+	if (Report && (cased != asked) && cased_reported_here())
 	{
 		// counted once it's known to be there, and written to the log outside of the lock
 		bool first{false};
@@ -1315,8 +1330,10 @@ std::string deserialize_random_set(cParser &Input, char const *Break)
 	}
 	if (false == tokens.empty())
 	{
-		// scenery random set: must replay from the shared run seed, not a security concern
-		std::shuffle(std::begin(tokens), std::end(tokens), Global.random_engine); // NOSONAR
+		// scenery random set: must replay from the shared run seed, not a security concern. a thread reading ahead of the load
+		// leaves the engine to the load, which draws the same sets
+		if (false == cParser::ReadingAhead())
+			std::shuffle(std::begin(tokens), std::end(tokens), Global.random_engine); // NOSONAR
 		return tokens.front();
 	}
 	else
