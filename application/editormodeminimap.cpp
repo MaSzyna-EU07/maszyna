@@ -210,13 +210,13 @@ void minimap_tool::render_search()
 	gather_stations();
 	ImGui::SetNextItemWidth(-1.0f);
 	// enter goes to the first one found
-	auto const entered{ImGui::InputTextWithHint("##stationsearch", STR_C("Find a station"), m_search, sizeof(m_search), ImGuiInputTextFlags_EnterReturnsTrue)};
+	auto const entered{ImGui::InputTextWithHint("##stationsearch", STR_C("Find a station"), m_search.data(), m_search.size(), ImGuiInputTextFlags_EnterReturnsTrue)};
 	if (m_stations.empty())
 	{
 		ImGui::TextDisabled("%s", STR_C("No W4 in the scenery"));
 		return;
 	}
-	auto const wanted{timetable::station_key(utf8_to_win1250(m_search))};
+	auto const wanted{timetable::station_key(utf8_to_win1250(m_search.data()))};
 	std::vector<int> shown;
 	for (int i = 0; i < static_cast<int>(m_stations.size()); ++i)
 		if (wanted.empty() || m_stations[i].key.find(wanted) != std::string::npos)
