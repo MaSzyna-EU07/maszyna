@@ -57,6 +57,7 @@ struct ahead_state {
 	std::size_t taken { 0 };
 	std::size_t waited { 0 };
 	std::size_t passed { 0 };
+	std::string unread; // why the reader couldn't read the scenery, logged at the end of the load (Stop())
 
 	ahead_state() = default;
 	ahead_state( ahead_state const & ) = delete;
@@ -104,15 +105,15 @@ void queue(std::string File, bool const Dynamic) {
 	}
 }
 
-// the key of the model of a cab (cab0model: ... cab2model:, the engine room as cab0): that model is loaded when the cab is entered, not
-// with the scenery
+// the key of the model of a cab (cab0model: ... cab2model:, the engine room as cab0): that model is loaded when the cab is entered
+// (TTrain::InitializeCab()), after the load, the cab of the player's vehicle too (driver_mode::enter()), not with the scenery
 bool cab_model_key(std::string const &Token) {
 	auto const key { ToLower( Token ) };
 	return key.starts_with( "cab" ) && key.ends_with( "model:" );
 }
 
 // queues the text models the .mmd file of a vehicle names: its body, its low poly interior, its attachments
-// (TDynamicObject::loadModelsSection()), from the folder of the vehicle; its cabs only for the vehicle the player starts in
+// (TDynamicObject::loadModelsSection()), from the folder of the vehicle; not its cabs
 void read_vehicle(std::string const &Name, std::string Folder, std::string Skin, std::string Type) {
 	replace_slashes( Folder );
 	replace_slashes( Skin );
@@ -121,9 +122,8 @@ void read_vehicle(std::string const &Name, std::string Folder, std::string Skin,
 	// opened as TDynamicObject::LoadMMediaFile() opens it, with the same parameters
 	cParser parser { "include " + Type + ".mmd " + Name + " " + Type + " " + Skin + " end", cParser::buffer_TEXT, basedir, true, std::vector<std::string> {}, true };
 	auto const &state { ahead() };
-	auto const cabs { ToLower( Name ) == ToLower( Global.local_start_vehicle ) };
 	for( auto token { parser.getToken<std::string>() }; ( false == token.empty() ) && ( false == state.stop ); token = parser.getToken<std::string>() ) {
-		if( ( false == cabs ) && cab_model_key( token ) ) {
+		if( cab_model_key( token ) ) {
 			// the model of the cab, which follows
 			parser.getToken<std::string>();
 			continue;
@@ -140,16 +140,24 @@ void read_vehicle(std::string const &Name, std::string Folder, std::string Skin,
 	}
 }
 
+// the settings the reader reads the scenery with, taken on the thread which loads it before the load starts: a config block of the
+// scenery may change them on that thread while the reader reads
+struct read_settings {
+	std::string path; // Global.asCurrentSceneryPath
+	bool traction; // Global.bLoadTraction
+	bool classic_trees; // Global.treegenx_classic
+};
+
 // reads the scenery as the load reads it, with no side effects, and queues the text models it names, and those of its vehicles
-void read(std::string const &Scenery) {
+void read(std::string const &Scenery, read_settings const &Settings) {
 	std::vector<RecordedLog> discarded; // what the load logs itself
+	log_recording const recording { &discarded };
 	std::string unread; // why the scenery couldn't be read ahead
-	RecordLogs( &discarded );
 	ReportFilesInAnotherCase( false );
 	cParser::ReadAhead( true );
 	try {
-		cParser parser { Scenery, cParser::buffer_FILE, Global.asCurrentSceneryPath, Global.bLoadTraction };
-		if( Global.treegenx_classic ) {
+		cParser parser { Scenery, cParser::buffer_FILE, Settings.path, Settings.traction };
+		if( Settings.classic_trees ) {
 			parser.rewriteIncludes( []( std::string const &File, std::vector<std::string> const &Parameters ) {
 				return trees::classic_tree_text( File, Parameters, trees::pool_settings {} ); } );
 		}
@@ -180,12 +188,10 @@ void read(std::string const &Scenery) {
 	}
 	cParser::ReadAhead( false );
 	ReportFilesInAnotherCase( true );
-	RecordLogs( nullptr );
-	if( false == unread.empty() ) {
-		WriteLog( std::format( "Text models: the scenery can't be read ahead, the load parses them itself: {}", unread ), logtype::model );
-	}
 	auto &state { ahead() };
 	std::scoped_lock lock { state.mutex };
+	// logged by the thread which loads the scenery, at the end of the load, not at whatever time this one gets to it
+	state.unread = std::move( unread );
 	state.reading = false;
 	state.queued.notify_all();
 }
@@ -222,7 +228,8 @@ void Start(std::string const &Scenery) {
 		state.stop = false;
 		state.reading = true;
 	}
-	state.threads.emplace_back( [ Scenery ]() { read( Scenery ); } );
+	state.threads.emplace_back( [ Scenery, Settings = read_settings { Global.asCurrentSceneryPath, Global.bLoadTraction, Global.treegenx_classic } ]() {
+		read( Scenery, Settings ); } );
 	// the thread which loads the scenery has a processor of its own
 	auto const workers { std::max( std::thread::hardware_concurrency(), 2u ) - 1 };
 	for( unsigned int idx = 0; idx < workers; ++idx ) {
@@ -240,6 +247,10 @@ void Stop() {
 	state.queued.notify_all();
 	state.threads.clear();
 	std::scoped_lock lock { state.mutex };
+	if( false == state.unread.empty() ) {
+		WriteLog( std::format( "Text models: the scenery can't be read ahead, the load parses them itself: {}", state.unread ), logtype::model );
+		state.unread.clear();
+	}
 	if( false == state.models.empty() ) {
 		WriteLog( std::format( "Text models parsed ahead: {} of {} named taken ({} waited for), {} parsed by the load itself", state.taken, state.models.size(), state.waited, state.passed ), logtype::model );
 	}
