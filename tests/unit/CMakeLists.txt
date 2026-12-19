@@ -22,6 +22,7 @@ add_executable(${UNIT_TESTS_NAME}
 	figures.cpp
 	engine_stubs.cpp
 	editor_stubs.cpp
+	world_stubs.cpp
 	# the messages of the network as they come from another machine (test_network_message.cpp)
 	"${CMAKE_SOURCE_DIR}/network/message.cpp"
 	# the geometry of the lines the track editor designs, standing on its own
@@ -43,11 +44,24 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/editor/editorTrackBed.cpp"
 	# and the switches laid into the curves
 	"${CMAKE_SOURCE_DIR}/editor/editorSwitchCurve.cpp"
+	# the connections of the switches of a station (test_connection_plan_characterisation.cpp), with the switches they are made of
+	"${CMAKE_SOURCE_DIR}/editor/editorConnections.cpp"
+	# the sources of terrain and imagery beyond geoportal.gov.pl (test_foreign_geotiff_characterisation.cpp)
+	"${CMAKE_SOURCE_DIR}/editor/editorForeign.cpp"
+	"${CMAKE_SOURCE_DIR}/editor/editorSwitchDesign.cpp"
+	"${CMAKE_SOURCE_DIR}/editor/editorTrackShape.cpp"
 	# and the radius of a curve read from its plan
 	"${CMAKE_SOURCE_DIR}/editor/editorArcReading.cpp"
 	"${CMAKE_SOURCE_DIR}/environment/railsurface.cpp"
 	# the answer of the live weather read into a report
 	"${CMAKE_SOURCE_DIR}/environment/liveweatherreport.cpp"
+	# the weather of the scenery: the report read into it (parse_metar), the section text; with the live weather client it holds
+	"${CMAKE_SOURCE_DIR}/environment/weather.cpp"
+	"${CMAKE_SOURCE_DIR}/environment/liveweather.cpp"
+	"${CMAKE_SOURCE_DIR}/environment/georeference.cpp"
+	"${CMAKE_SOURCE_DIR}/editor/editorSettings.cpp"
+	# the old catenary spans (ResistanceCalc); the simulation globals it names are stood in for by world_stubs.cpp
+	"${CMAKE_SOURCE_DIR}/world/Traction.cpp"
 	# and the fouling points of the switches (world/), widened in the curves as the gauge is (editor/)
 	"${CMAKE_SOURCE_DIR}/editor/editorGauge.cpp"
 	"${CMAKE_SOURCE_DIR}/world/Fouling.cpp"
