@@ -416,6 +416,18 @@ uploader::HostCopyLimits uploader::probeHostCopy(VkFormat Format) const
 		log_info(std::format("the textures of format {} are filled through staging buffers: images filled by the host go to the memory of the host", static_cast<int>(Format)));
 		return limits;
 	}
+	if ((memoryflags & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) != 0)
+	{
+		// on a graphics card of its own that is the part of its memory the host can write to (resizable bar): each new block of it the
+		// allocator takes while the game runs held up the next present for 60-90 ms (a geforce rtx 5060 laptop gpu)
+		VkPhysicalDeviceProperties physical{};
+		vkGetPhysicalDeviceProperties(m_physical, &physical);
+		if (physical.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU)
+		{
+			log_info(std::format("the textures of format {} are filled through staging buffers: images filled by the host go to the memory of the graphics card the host can write to", static_cast<int>(Format)));
+			return limits;
+		}
+	}
 #ifdef __APPLE__
 	// moltenvk copies the contents of mapped memory into the texture when an image is bound to it, with a row of the image's level
 	// size over its height in texels, which is too short for the rows of blocks of a compressed format (the AGX driver asserts
