@@ -1277,8 +1277,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool save_notes();
 	// what isn't saved: a count of the changes of the history, a step made, taken back or done again, which clearing the history
 	// doesn't touch, against the count at the last save. the serial of the last step at the save tells which steps came after it
-	mutable editor_unsaved::HistoryWatch m_history_seen; // the rule: editor_unsaved::IsChange()
-	mutable std::uint64_t m_edits{0};
+	mutable editor_unsaved::HistoryWatch m_history_seen; // the rule: editor_unsaved::IsChange() // NOSONAR: touched by the UI thread only (the fitter threads work on copies)
+	mutable std::uint64_t m_edits{0}; // NOSONAR: touched by the UI thread only (the fitter threads work on copies)
 	std::optional<std::uint64_t> m_saved_edits;
 	std::optional<std::pair<std::uint64_t, std::size_t>> m_saved_state;
 	std::pair<std::uint64_t, std::size_t> history_state() const;
@@ -2411,13 +2411,13 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	{
 		return [this](alignment::design const &Base, std::vector<glm::dvec2> const &Points) { return traced_stretch(Base, Points, 0, false, false); };
 	}
-	mutable std::vector<std::pair<std::vector<double>, alignment::trace_stretch>> m_stretch_cache;
+	mutable std::vector<std::pair<std::vector<double>, alignment::trace_stretch>> m_stretch_cache; // NOSONAR: touched by the UI thread only (the fitter threads work on copies)
 	// the stretch the cursor moves along is fitted on a thread, the frames drawn meanwhile with the fit done last
-	mutable alignment::stretch_fitter m_stretch_fitter;
+	mutable alignment::stretch_fitter m_stretch_fitter; // NOSONAR: touched by the UI thread only (the fitter threads work on copies)
 	// a fit the line asked the thread for isn't done yet: the line is one of the fits meanwhile
-	mutable bool m_fits_waiting{false};
+	mutable bool m_fits_waiting{false}; // NOSONAR: touched by the UI thread only (the fitter threads work on copies)
 	// how much more the curve at the cursor was turned last to reach it, the first one tried for the next line
-	mutable double m_turned_last{0.0};
+	mutable double m_turned_last{0.0}; // NOSONAR: touched by the UI thread only (the fitter threads work on copies)
 	void render_switch_ui();
 	void render_switch_timbers();
 	void render_rail_profile_hint(TTrack &Track);
@@ -2486,9 +2486,9 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		}
 	};
 	std::vector<double> switch_memo_key() const;
-	mutable frame_memo<std::vector<segment_data>> m_switch_memo;
-	mutable frame_memo<std::pair<bool, free_bend>> m_bend_memo;
-	mutable frame_memo<std::vector<segment_data>> m_extend_memo;
+	mutable frame_memo<std::vector<segment_data>> m_switch_memo; // NOSONAR: touched by the UI thread only (the fitter threads work on copies)
+	mutable frame_memo<std::pair<bool, free_bend>> m_bend_memo; // NOSONAR: touched by the UI thread only (the fitter threads work on copies)
+	mutable frame_memo<std::vector<segment_data>> m_extend_memo; // NOSONAR: touched by the UI thread only (the fitter threads work on copies)
 	void insert_switch(editor_track::straight const &Line, double const Along, int const Direction, int const Side);
 	void switch_placed(std::vector<TTrack *> const &Created);
 	static std::vector<curve_sample> sample_chain(editor_track::chain const &Chain);
@@ -2656,11 +2656,11 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	int m_join_variant{0};
 	TTrack const *m_join_track{nullptr};
 	editor_track::point_ref m_join_point;
-	mutable alignment::join_result m_join_last;
+	mutable alignment::join_result m_join_last; // NOSONAR: touched by the UI thread only (the fitter threads work on copies)
 	// the layout laid on from the end of From with the transition curves of the norms; none where it doesn't fit
 	std::optional<alignment::lay_result> eased_layout(TTrack const *From, glm::dvec3 const &Point, glm::dvec2 const &Direction, glm::dvec3 const &Target, double const Radius) const;
-	mutable std::optional<alignment::lay_result> m_eased_last;
-	mutable std::optional<std::pair<alignment::lay_request, std::optional<alignment::lay_result>>> m_eased_cache;
+	mutable std::optional<alignment::lay_result> m_eased_last; // NOSONAR: touched by the UI thread only (the fitter threads work on copies)
+	mutable std::optional<std::pair<alignment::lay_request, std::optional<alignment::lay_result>>> m_eased_cache; // NOSONAR: touched by the UI thread only (the fitter threads work on copies)
 	bool track_wheel(double const Offset);
 	// a touchpad sends fractions of a notch: a choice moves a step for each whole notch gathered, and only one in a gesture when
 	// Gesture; a pause, another key or the other way starts over
@@ -2923,7 +2923,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		double reach{0.0};
 		std::vector<glm::dvec3> points;
 	};
-	mutable free_end_cache m_free_end_cache;
+	mutable free_end_cache m_free_end_cache; // NOSONAR: touched by the UI thread only (the fitter threads work on copies)
 	std::vector<glm::dvec3> const &free_end_points(glm::dvec3 const &Centre, double const Reach) const;
 	struct point_drag
 	{
@@ -2963,8 +2963,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void follow_ground(std::vector<segment_data> &Pieces, double const Height0, double const Grade0, double const Height1, double const Grade1, TTrack const *Style) const;
 	ground_follow::grading laying_grading(TTrack const *Style) const;
 	// the grade lines of the tracks shown while they're laid are fitted on a thread of their own, not to hold up the frames
-	mutable ground_follow::fitter m_fitter;
-	mutable bool m_follow_preview{false};
+	mutable ground_follow::fitter m_fitter; // NOSONAR: touched by the UI thread only (the fitter threads work on copies)
+	mutable bool m_follow_preview{false}; // NOSONAR: touched by the UI thread only (the fitter threads work on copies)
 	glm::dvec3 lay_bed(glm::dvec3 const &Point) const;
 	std::optional<glm::dvec3> m_cursor_override;
 	// menu of the path a click of the right mouse button lands on
@@ -3070,7 +3070,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		std::vector<TTrack *> preview;
 		double length{0.0};
 	};
-	mutable track_spread m_spread;
+	mutable track_spread m_spread; // NOSONAR: touched by the UI thread only (the fitter threads work on copies)
 	std::vector<TTrack *> track_spread_from(TTrack &Start) const;
 	std::vector<TTrack *> const &track_spread_preview(TTrack &Start) const;
 	void track_spread_apply(TTrack &Start);
@@ -3467,7 +3467,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		signal_spot spot;
 		track_trace::danger danger;
 	};
-	mutable signal_metre m_signal_metre;
+	mutable signal_metre m_signal_metre; // NOSONAR: touched by the UI thread only (the fitter threads work on copies)
 	signal_metre const &signal_metre_of(signal_standing const &Standing) const;
 	bool signal_scan(bool Wait = true);
 	signal_template const *signal_current() const;
