@@ -33,11 +33,9 @@ struct smoke_particle {
     float rotation; // radians; local z axis angle
     glm::vec3 velocity; // meters per second, 3d space; current velocity
     float size; // multiplier, billboard size
-//    glm::vec4 color; // 0-1 range, rgba; geometry color and opacity
     float opacity; // 0-1 range
 //    glm::vec2 uv_offset; // 0-1 range, uv space; for texture animation
     float age; // seconds; time elapsed since creation
-//    double distance; // meters; distance between particle and camera
 };
 
 struct value_limit {
@@ -75,7 +73,6 @@ private:
 //types
 // methods
 // members
-//    Type_ m_intialvalue { Type_( 0 ) }; // meters per second; velocity applied to freshly spawned particles
     Type_ m_valuechange { Type_( 0 ) }; // meters per second; change applied to initial velocity
     Type_ m_valuelimits[ 2 ] { Type_( std::numeric_limits<Type_>::lowest() ), Type_( std::numeric_limits<Type_>::max() ) };
     Type_ const *m_valuechangemodifier{ nullptr }; // optional modifier applied to value change
