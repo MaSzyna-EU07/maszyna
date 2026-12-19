@@ -1369,7 +1369,7 @@ regions as text in µm) isn't written yet, nor the GPU data of section 8. The ne
    scenery, which is now most of the compile after a save, the cache of the shapes in the compile (#770), and writing only the
    changed regions and tiles from the editor instead of compiling the saved files.
 4. **E3, the binary package for players** (section 10, decided 19.12.2026): five PRs. The first, the logic cache read with its map
-   files gone (`world.binary.standalone`), is in #PR; then the versioned package with the text and the caches, the catenary in the
+   files gone (`world.binary.standalone`), is in #958; then the versioned package with the text and the caches, the catenary in the
    caches, the editor's two saves, and the index of the scenarios with the rule of the release pipeline.
 5. L1 of `docs/scenery-lua.md` doesn't wait for any of these, and P1 of `docs/physics-country-scale.md` is done on `staging`; L2
    follows the reader of the source format.
