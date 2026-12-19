@@ -1045,64 +1045,138 @@ bool parse_metar(std::string_view const Report, weather_conditions &Conditions)
 	return true;
 }
 
-std::string to_metar(weather_conditions const &Conditions)
+namespace
 {
-	std::ostringstream report;
-	report.imbue(std::locale::classic());
-	// the wind at the ground: the described one, or the one the clouds go with, slowed down
+
+// the group of the wind at the ground: the described one, or the one the clouds go with, slowed down
+void write_metar_wind(std::ostringstream &Report, weather_conditions const &Conditions)
+{
 	auto const direction{Conditions.wind_described ? Conditions.wind_direction : Conditions.cloud_wind_direction};
 	auto const knots{static_cast<int>(std::round((Conditions.wind_described ? Conditions.wind_speed : Conditions.cloud_wind_speed / 1.5f) / KNOTS))};
 	auto const gust{static_cast<int>(std::round(Conditions.wind_gust / KNOTS))};
-	report << std::setfill('0') << std::setw(3) << static_cast<int>(std::round(direction / 10.f) * 10.f) % 360 << std::setw(2) << std::min(knots, 99);
+	Report << std::setfill('0') << std::setw(3) << static_cast<int>(std::round(direction / 10.f) * 10.f) % 360 << std::setw(2) << std::min(knots, 99);
 	if (Conditions.wind_described && (gust >= knots + 5))
-		report << 'G' << std::setw(2) << std::min(gust, 99);
-	report << "KT ";
+		Report << 'G' << std::setw(2) << std::min(gust, 99);
+	Report << "KT ";
+}
+
+// the visibility, in the fog the one of the fog
+void write_metar_visibility(std::ostringstream &Report, weather_conditions const &Conditions)
+{
 	auto const fogged{Conditions.groundfog_thickness > 0.f};
 	if (auto const visibility{fogged ? Conditions.groundfog_visibility : Conditions.visibility}; visibility >= 10000.f)
-		report << "9999";
+		Report << "9999";
 	else
-		report << std::setw(4) << static_cast<int>(std::round(visibility / 50.f) * 50.f);
-	if (Conditions.precipitation_intensity > 0.f && Conditions.precipitation != precipitation_type::none)
-	{
-		report << ' ' << (Conditions.precipitation_intensity < 0.4f ? "-" : Conditions.precipitation_intensity > 0.8f ? "+" : "");
-		std::optional<bool> rain;
-		if (Conditions.precipitation != precipitation_type::automatic)
-			rain = (Conditions.precipitation == precipitation_type::rain);
-		std::optional<float> wetbulb;
-		if (Conditions.dew_point)
-			wetbulb = psychrometry::wet_bulb(Global.AirTemperature, psychrometry::relative_humidity(Global.AirTemperature, *Conditions.dew_point));
-		auto const kind{psychrometry::falling_kind(Global.AirTemperature, wetbulb, rain)};
-		report << (kind == psychrometry::falling::freezing_rain ? "FZRA" : kind == psychrometry::falling::wet_snow ? "RASN" : psychrometry::is_snow(kind) ? "SN" : "RA");
-	}
-	if (fogged)
-		report << ' ' << (Conditions.groundfog_thickness < 30.f ? "MIFG" : Conditions.groundfog_visibility < 1000.f ? "FG" : "BR");
-	else if (Conditions.visibility < 5000.f)
-		report << " BR";
+		Report << std::setw(4) << static_cast<int>(std::round(visibility / 50.f) * 50.f);
+}
+
+// the mark of the intensity of the precipitation: light, moderate (none) or heavy
+char const *metar_intensity(float const Intensity)
+{
+	if (Intensity < 0.4f)
+		return "-";
+	if (Intensity > 0.8f)
+		return "+";
+	return "";
+}
+
+// the kind of the precipitation, from what falls at the temperature of the air
+char const *metar_falling(psychrometry::falling const Kind)
+{
+	if (Kind == psychrometry::falling::freezing_rain)
+		return "FZRA";
+	if (Kind == psychrometry::falling::wet_snow)
+		return "RASN";
+	if (psychrometry::is_snow(Kind))
+		return "SN";
+	return "RA";
+}
+
+// the precipitation, when there is any
+void write_metar_precipitation(std::ostringstream &Report, weather_conditions const &Conditions)
+{
+	if (!(Conditions.precipitation_intensity > 0.f && Conditions.precipitation != precipitation_type::none))
+		return;
+	Report << ' ' << metar_intensity(Conditions.precipitation_intensity);
+	std::optional<bool> rain;
+	if (Conditions.precipitation != precipitation_type::automatic)
+		rain = (Conditions.precipitation == precipitation_type::rain);
+	std::optional<float> wetbulb;
+	if (Conditions.dew_point)
+		wetbulb = psychrometry::wet_bulb(Global.AirTemperature, psychrometry::relative_humidity(Global.AirTemperature, *Conditions.dew_point));
+	Report << metar_falling(psychrometry::falling_kind(Global.AirTemperature, wetbulb, rain));
+}
+
+// the kind of the fog lying on the ground
+char const *metar_fog(weather_conditions const &Conditions)
+{
+	if (Conditions.groundfog_thickness < 30.f)
+		return "MIFG";
+	if (Conditions.groundfog_visibility < 1000.f)
+		return "FG";
+	return "BR";
+}
+
+// the amount of the sky a layer of clouds holds back
+char const *metar_amount(float const Coverage)
+{
+	if (Coverage <= 0.25f)
+		return "FEW";
+	if (Coverage <= 0.5f)
+		return "SCT";
+	if (Coverage < 0.95f)
+		return "BKN";
+	return "OVC";
+}
+
+// the layers of the clouds, "no significant clouds" without them
+void write_metar_clouds(std::ostringstream &Report, weather_conditions const &Conditions)
+{
 	bool any{false};
 	for (auto const &layer : Conditions.clouds)
 	{
 		if (layer.coverage < 0.03f)
 			continue;
-		auto const amount{layer.coverage <= 0.25f ? "FEW" : layer.coverage <= 0.5f ? "SCT" : layer.coverage < 0.95f ? "BKN" : "OVC"};
-		report << ' ' << amount << std::setw(3) << std::clamp(static_cast<int>(std::round(layer.base / FEET / 100.f)), 0, 999);
+		Report << ' ' << metar_amount(layer.coverage) << std::setw(3) << std::clamp(static_cast<int>(std::round(layer.base / FEET / 100.f)), 0, 999);
 		if (layer.type == cloud_type::cumulonimbus)
-			report << "CB";
+			Report << "CB";
 		else if (layer.type == cloud_type::towering_cumulus)
-			report << "TCU";
+			Report << "TCU";
 		any = true;
 	}
 	if (!any)
-		report << " NSC";
-	if (Conditions.temperature)
+		Report << " NSC";
+}
+
+// the temperature and the dew point
+void write_metar_temperature(std::ostringstream &Report, weather_conditions const &Conditions)
+{
+	if (!Conditions.temperature)
+		return;
+	auto const temperature{static_cast<int>(std::round(*Conditions.temperature))};
+	Report << ' ' << (temperature < 0 ? "M" : "") << std::setw(2) << std::abs(temperature) << '/';
+	if (Conditions.dew_point)
 	{
-		auto const temperature{static_cast<int>(std::round(*Conditions.temperature))};
-		report << ' ' << (temperature < 0 ? "M" : "") << std::setw(2) << std::abs(temperature) << '/';
-		if (Conditions.dew_point)
-		{
-			auto const dewpoint{static_cast<int>(std::round(std::min(*Conditions.dew_point, *Conditions.temperature)))};
-			report << (dewpoint < 0 ? "M" : "") << std::setw(2) << std::abs(dewpoint);
-		}
+		auto const dewpoint{static_cast<int>(std::round(std::min(*Conditions.dew_point, *Conditions.temperature)))};
+		Report << (dewpoint < 0 ? "M" : "") << std::setw(2) << std::abs(dewpoint);
 	}
+}
+
+} // namespace
+
+std::string to_metar(weather_conditions const &Conditions)
+{
+	std::ostringstream report;
+	report.imbue(std::locale::classic());
+	write_metar_wind(report, Conditions);
+	write_metar_visibility(report, Conditions);
+	write_metar_precipitation(report, Conditions);
+	if (Conditions.groundfog_thickness > 0.f)
+		report << ' ' << metar_fog(Conditions);
+	else if (Conditions.visibility < 5000.f)
+		report << " BR";
+	write_metar_clouds(report, Conditions);
+	write_metar_temperature(report, Conditions);
 	return report.str();
 }
 
