@@ -555,6 +555,7 @@ void roadpoint_node::bind()
 {
 	unbind();
 	m_bound = true;
+	noLane.Reset();
 	if (m_editorremoved)
 	{
 		return;
@@ -932,7 +933,11 @@ void roadpoint_node::prepare()
 	}
 	if (m_lanes.empty())
 	{
-		ErrorLog("Bad road point: spawn \"" + m_name + "\" isn't on a lane of a road, there's nowhere to put its vehicles");
+		// each step of the simulation comes here again, and the point looks for a lane only when it's tied anew
+		if (noLane.Due())
+		{
+			ErrorLog("Bad road point: spawn \"" + m_name + "\" isn't on a lane of a road, there's nowhere to put its vehicles");
+		}
 		return;
 	}
 	m_prepared = true;
@@ -962,9 +967,9 @@ void roadpoint_node::prepare()
 		}
 		if (vehicle->mdModel != nullptr)
 		{
-			for (auto const &smokesource : vehicle->mdModel->smoke_sources())
+			for (auto const &[sourcename, offset] : vehicle->mdModel->smoke_sources())
 			{
-				simulation::Particles.insert(smokesource.first, vehicle, smokesource.second);
+				simulation::Particles.insert(sourcename, vehicle, offset);
 			}
 		}
 		if (false == simulation::Vehicles.insert(vehicle))

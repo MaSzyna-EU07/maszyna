@@ -567,43 +567,44 @@ VehicleEnd pantographValveEnd(physics::Vehicle const &Vehicle, double const CVal
 // RunCommand() for the line breaker, the relays and the pantographs; returns whether the command is one of them
 bool physics::Vehicle::RunPowerCommand(VehicleCommand const Command, double CValue1, double CValue2, CouplingSet const Couplertype, bool &OK)
 {
-	if (Command == VehicleCommand::mainSwitch)
+	using enum VehicleCommand;
+	if (Command == mainSwitch)
 	{
 		MainSwitch_(CValue1 > 0.0);
 		OK = SendCtrlToNext(Command, CValue1, CValue2, Couplertype);
 	}
-	else if (Command == VehicleCommand::relayReset)
+	else if (Command == relayReset)
 	{
 		RelayReset(static_cast<int>(CValue1), range_t::local);
 		OK = SendCtrlToNext(Command, CValue1, CValue2, Couplertype);
 	}
-	else if (Command == VehicleCommand::pantographValve) // Winger 160204
+	else if (Command == pantographValve) // Winger 160204
 	{ // Ra: uwzględnić trzeba jeszcze zgodność sprzęgów
 		auto const inputoperation{static_cast<int>(CValue1) & ~(0x80 | 0x40)};
 		OperatePantographValve(pantographValveEnd(*this, CValue1, CValue2), static_cast<operation_t>(inputoperation), range_t::local);
 		OK = SendCtrlToNext(Command, CValue1, CValue2, Couplertype);
 	}
-	else if (Command == VehicleCommand::pantographsValve)
+	else if (Command == pantographsValve)
 	{
 		OperatePantographsValve(static_cast<operation_t>(static_cast<int>(CValue1)), range_t::local);
 		OK = SendCtrlToNext(Command, CValue1, CValue2, Couplertype);
 	}
-	else if (Command == VehicleCommand::pantographsAllDown)
+	else if (Command == pantographsAllDown)
 	{
 		DropAllPantographs(CValue1 == 1, range_t::local);
 		OK = SendCtrlToNext(Command, CValue1, CValue2, Couplertype);
 	}
-	else if (Command == VehicleCommand::tractionMode)
+	else if (Command == tractionMode)
 	{
 		TractionModeSwitch(CValue1 > 0.5 ? traction_mode::genset : traction_mode::catenary, range_t::local);
 		OK = SendCtrlToNext(Command, CValue1, CValue2, Couplertype);
 	}
-	else if (Command == VehicleCommand::gensetSwitch)
+	else if (Command == gensetSwitch)
 	{
 		GensetSwitch(CValue1 > 0.5, range_t::local);
 		OK = SendCtrlToNext(Command, CValue1, CValue2, Couplertype);
 	}
-	else if (Command == VehicleCommand::gensetFuel)
+	else if (Command == gensetFuel)
 	{
 		// for this vehicle only, as a scenery refuels it
 		OK = GensetFuel(CValue1);

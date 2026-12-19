@@ -728,9 +728,9 @@ TEST_CASE("utilities: a file is told to be there, and looked for among names and
 	CHECK(FileExists(base));
 
 	// the first name which has a file with one of the extensions, the extensions tried in their order
-	auto const found{FileExists(std::vector<std::string>{base + "missing", base + "tex", base + "other"}, std::vector<std::string>{".dds", ".png"})};
-	CHECK(found.first == base + "tex");
-	CHECK(found.second == ".png");
+	auto const [foundfile, foundextension]{FileExists(std::vector<std::string>{base + "missing", base + "tex", base + "other"}, std::vector<std::string>{".dds", ".png"})};
+	CHECK(foundfile == base + "tex");
+	CHECK(foundextension == ".png");
 	auto const other{FileExists(std::vector<std::string>{base + "other", base + "tex"}, std::vector<std::string>{".png", ".dds"})};
 	CHECK(other.first == base + "other");
 	CHECK(other.second == ".dds");

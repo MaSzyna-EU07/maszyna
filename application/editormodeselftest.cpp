@@ -294,6 +294,8 @@ void editor_mode::selftest_step()
 				--test.next;
 				return;
 			}
+			// a script ends without the question about what isn't saved
+			m_leave_confirmed = true;
 			Application.queue_quit(true);
 			return;
 		}

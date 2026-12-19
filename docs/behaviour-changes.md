@@ -172,6 +172,12 @@ existing data.
   lights at 1.45 bar and goes out under 0.75 bar in the brake cylinder of the occupied vehicle; it went out by the
   cylinder of the controlled (motor) car before. Notices: EMU drivers, the lamp can go out a moment earlier or later.
   Needs: nothing.
+- **The Knorr independent brake handle has a detent at lap** (#897). On the ET21, EU04, EP01, SM03, SM04, 2Ls150,
+  SM40, SM41 and EL204 (`LocBrakeHandle=Knorr`), the normal keyboard and gamepad commands and mouse dragging stop at
+  lap from either direction; a held key stays there, and a new press passes it. The fast keyboard commands still go
+  straight to full application or release. Hardware levers that set the position directly are unchanged. None of
+  these vehicles has a joint controller; if one is added, its normal independent-brake steps get the detent too.
+  Needs: nothing.
 
 ## Physics and scenery
 
@@ -537,6 +543,15 @@ existing data.
   sun and the moon, the volume of the drops on the windscreen and the angles in the shaders now come from the exact value.
   In the physics the difference is in the 5th significant digit (the doors) or further. Notices: nobody by eye; anyone
   comparing physics logs or the results of scenario tests digit by digit with those of an older build. Needs: nothing.
+
+- **Every other deer is a herd of five wild boars** (#890). With the deer on (`deer yes`, the default since #573), each
+  time an animal is put ahead of the train it is, at random half the time, a herd of wild boars rooting on the track
+  instead of a deer. Frightened by the horn or the train coming near (the same `deer.*` keys), they gallop away along the
+  track ahead of the train and veer off it to the side with ground to run over, then root again where they stopped. Like
+  the deer, they are not part of the scenery (not saved, not edited). Notices: players, without changing anything;
+  `deer no` turns off the boars with the deer. The log has `Wild boars put at ...` and `Wild boars not put at ...: <reason>`
+  lines next to those of the deer. Needs: the models `models/animals/dzik_ryje`, `dzik_zryw`, `dzik_start`, `dzik_galop`,
+  `dzik_stop` with their `.mat` and VAT textures (in the SVN); without them only deer are put, quietly.
 
 ## Sound
 

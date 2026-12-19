@@ -598,7 +598,7 @@ std::string import_model(TModel3d &Source, std::string &Error) {
 		return {};
 	}
 	auto const output{stem + ".ng3d"};
-	auto const temporary{output + ".tmp"};
+	std::filesystem::path const temporary{output + ".tmp"};
 	auto const bytes{write(converted)};
 	std::ofstream stream{temporary, std::ios::binary | std::ios::trunc};
 	stream.write(reinterpret_cast<char const *>(bytes.data()), static_cast<std::streamsize>(bytes.size()));

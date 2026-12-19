@@ -182,7 +182,7 @@ void trainingcard_panel::render_contents()
 
 			if (save_thread.joinable())
 				save_thread.join();
-			save_thread = std::thread(&trainingcard_panel::save_thread_func, this);
+			save_thread = std::jthread(&trainingcard_panel::save_thread_func, this);
 			ImGui::OpenPopup("Zapisywanie danych");
 		}
 	}

@@ -165,4 +165,28 @@ TEST_CASE("locate() finds the point of the scenery placed at a point of the worl
 	CHECK(glm::length(placement.locate(above) - glm::dvec3{3'000.0, 55.0, 2'000.0}) < 1e-3);
 }
 
+TEST_CASE("a pause of the placement: a point of the world read in it isn't placed a second time, and the placement is back after it") {
+	// conditions: the scenery being read goes onto the fictional planet; a point of it placed there, as the axis of a road is
+	set_scenery_placement({body::fictional_planet(), eu07_424_anchor()});
+	glm::dvec3 const local{3'000.0, 90.0, 2'950.0};
+	auto const placed{scenery_point(local)};
+	{
+		// action: the point read again in the pause, as the lane a road makes of its axis is
+		PlacementPause const pause;
+		// outcome: it stays where it is. placed again, its 6400 km from the centre of the body would be taken for a distance from
+		// the zero of the scenery
+		CHECK(current_scenery_placement() == nullptr);
+		CHECK(scenery_point(placed) == placed);
+	}
+	// and the rest of the scenery goes onto the body as before
+	REQUIRE(current_scenery_placement() != nullptr);
+	CHECK(scenery_point(local) == placed);
+	clear_scenery_placement();
+	{
+		// with no placement set, a pause sets none after it
+		PlacementPause const pause;
+	}
+	CHECK(current_scenery_placement() == nullptr);
+}
+
 } // TEST_SUITE

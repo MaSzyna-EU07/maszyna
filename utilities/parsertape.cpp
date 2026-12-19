@@ -181,6 +181,10 @@ include_entry get_include(decoder &Input, std::size_t const Files) {
 	return result;
 }
 
+bool is_include_kind(std::uint8_t const Kind) {
+	return Kind == static_cast<std::uint8_t>(entry_kind::include) || Kind == static_cast<std::uint8_t>(entry_kind::include_end);
+}
+
 } // namespace
 
 void writer::begin(std::string_view const File, state const &Start) {
@@ -312,20 +316,9 @@ void reader::decode() {
 	}
 	while (!m_broken && m_position < m_bytes.size()) {
 		m_nextoffset = m_position;
-		decoder input{m_bytes, m_position};
-		auto const kind{input.byte()};
+		auto const kind{decoder{m_bytes, m_position}.byte()};
 		if (kind == static_cast<std::uint8_t>(entry_kind::file)) {
-			auto const name{input.text()};
-			if (m_fulltable == nullptr)
-				m_files.emplace_back(name);
-			if (!input.ok())
-				m_broken = true;
-			else if (m_fileentries) {
-				m_next = entry_kind::file;
-				m_nexttext = name;
-				return;
-			}
-			if (m_position >= m_end)
+			if (decode_file_entry())
 				return;
 			continue;
 		}
@@ -333,35 +326,59 @@ void reader::decode() {
 			m_broken = true;
 			return;
 		}
-		if (kind == static_cast<std::uint8_t>(entry_kind::include)) {
-			m_nextinclude = get_include(input, files().size());
-			if (!input.ok())
-				m_broken = true;
-		}
-		if (false == m_includes && (kind == static_cast<std::uint8_t>(entry_kind::include) || kind == static_cast<std::uint8_t>(entry_kind::include_end))) {
+		if (kind == static_cast<std::uint8_t>(entry_kind::include))
+			decode_include();
+		if (false == m_includes && is_include_kind(kind)) {
 			// passed over, as the file entries are
 			if (m_position >= m_end)
 				return;
 			continue;
 		}
-		m_next = static_cast<entry_kind>(kind);
-		if (m_next == entry_kind::end) {
-			// the end mark has to be the last byte
-			m_broken = m_position != m_bytes.size();
-			return;
-		}
-		if (m_next == entry_kind::token || m_next == entry_kind::text)
-			m_nexttext = input.text();
-		if (m_next == entry_kind::token)
-			m_nextstate = get_state(input, m_current, m_nexttext.size(), files().size());
-		if (!input.ok() || (m_next == entry_kind::token && m_nextstate.file >= files().size()) || m_broken) {
-			m_broken = true;
-			m_next = entry_kind::end;
-		}
+		decode_entry(kind);
 		return;
 	}
 	if (!m_broken)
 		m_broken = true; // the bytes ran out before the end mark
+}
+
+bool reader::decode_file_entry() {
+	decoder input{m_bytes, m_position};
+	auto const name{input.text()};
+	if (m_fulltable == nullptr)
+		m_files.emplace_back(name);
+	if (input.ok() && m_fileentries) {
+		m_next = entry_kind::file;
+		m_nexttext = name;
+		return true;
+	}
+	if (!input.ok())
+		m_broken = true;
+	return m_position >= m_end;
+}
+
+void reader::decode_include() {
+	decoder input{m_bytes, m_position};
+	m_nextinclude = get_include(input, files().size());
+	if (!input.ok())
+		m_broken = true;
+}
+
+void reader::decode_entry(std::uint8_t const Kind) {
+	decoder input{m_bytes, m_position};
+	m_next = static_cast<entry_kind>(Kind);
+	if (m_next == entry_kind::end) {
+		// the end mark has to be the last byte
+		m_broken = m_position != m_bytes.size();
+		return;
+	}
+	if (m_next == entry_kind::token || m_next == entry_kind::text)
+		m_nexttext = input.text();
+	if (m_next == entry_kind::token)
+		m_nextstate = get_state(input, m_current, m_nexttext.size(), files().size());
+	if (!input.ok() || (m_next == entry_kind::token && m_nextstate.file >= files().size()) || m_broken) {
+		m_broken = true;
+		m_next = entry_kind::end;
+	}
 }
 
 void reader::seek(std::size_t const Offset, std::size_t const End, state const &State, std::vector<std::string> const &Files) {

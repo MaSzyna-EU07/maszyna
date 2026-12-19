@@ -31,6 +31,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/editormodevehicle.h"
 #include "application/editortool.h"
 #include "application/editorsourcecompile.h"
+#include "application/editorhistorywatch.h"
 #include "scene/sceneeditor.h"
 #include "scene/scenenode.h"
 #include "editor/editorTerrain.hpp"
@@ -398,7 +399,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	std::vector<scene::basic_node *> selected_nodes() const; // m_node first
 	std::vector<scene::basic_node *> selection_with_groups() const; // and the other models of their groups
 	void select_node(scene::basic_node *Node, bool const Additive);
-	void draw_selection_overlay();
+	void draw_selection_overlay() const;
 	// the other models of the selection follow m_node moved or turned by the gizmo
 	void selection_snapshots(EditorSnapshot::Action const Action);
 	void selection_follow(glm::dvec3 const &Moved, glm::vec3 const &Turned, glm::dvec3 const &Pivot);
@@ -417,7 +418,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	glm::dvec3 cursor_ground(); // the point of the ground under the cursor
 	// groups (Ctrl+G, Ctrl+Shift+G), written to the scenery as group ... endgroup
 	void group_selection();
-	void ungroup_selection();
+	void ungroup_selection() const;
 	void drop_selection_to_ground();
 	// menu at the cursor, Ctrl+RMB
 	bool m_contextopen{false};
@@ -941,7 +942,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// the ground within Outline made wavy as m_waves says; returns true if it changed
 	bool apply_waves(std::vector<glm::dvec2> const &Outline);
 	// a combo of what's done with the grass; true if changed
-	bool grass_choice(char const *Label, int &Choice);
+	bool grass_choice(char const *Label, int &Choice) const;
 	// a field painted into the chunks, with its grass
 	bool paint_patch(heightmap::surface_patch const &Patch);
 	// the list of the fields set to All, the ones of Changed painted again with the ones over them they touch, the ground under the
@@ -1219,6 +1220,81 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	std::vector<std::string> m_openscenery_list;
 	std::string m_openscenery_choice;
 	void render_open_scenery_popup();
+	// File / Open scenery shows of the scenery chosen its description and the changelog of its versions, read only, with going back
+	// to a version and the deletion asked about. File / Save version saves and makes a version: a time stamp and a text of what
+	// changed, suggested from the files, confirmed before anything is written. both kept beside the scenery by the editor
+	// (editor/sceneryJournal.hpp); a plain save makes no version. editormodeopenscenery.cpp
+	struct open_scenery_line
+	{
+		int number{0};
+		std::string time;
+		std::string text;
+		std::string files;
+	};
+	struct open_scenery_state
+	{
+		std::string read; // the choice the description and the changelog were read for
+		std::string notes;
+		std::vector<open_scenery_line> journal;
+		int restore{0}; // the version to go back to, asked about
+		bool restore_asked{false}; // the question is to be opened
+		bool unsaved_asked{false}; // opening with what isn't saved, asked about
+		std::vector<std::string> doomed; // what goes to the recycle bin with the scenery, asked about
+		std::string error;
+	};
+	open_scenery_state m_openscenery;
+	void open_scenery_scan();
+	void open_scenery_read(std::string const &Name);
+	void open_scenery_chosen();
+	void render_open_scenery_list(std::string const &Search, float Height);
+	void render_open_scenery_details(float Height);
+	void render_open_scenery_buttons();
+	void render_open_scenery_unsaved();
+	void render_open_scenery_restore();
+	void render_open_scenery_delete();
+	bool open_scenery_is_current(std::string const &Name) const;
+	struct save_version_state
+	{
+		bool asked{false};
+		bool confirming{false}; // the second step: what is written, the last word before it is
+		std::string since; // the version the changes are counted from, or that this is the first one
+		std::string suggestion;
+		std::string text;
+		std::string notes;
+		std::optional<std::string> notes_read; // the description as the file had it, nothing if it couldn't be read
+		bool notes_open{false};
+		int number{0}; // of the version to be made
+		std::vector<std::string> files; // waiting for the version, saved already
+		std::string error;
+	};
+	save_version_state m_saveversion;
+	void render_save_version_popup();
+	void render_save_version_edit();
+	void render_save_version_confirm();
+	void save_version_prepare();
+	bool save_version();
+	// the description alone, when no file changed since the last version
+	bool save_notes();
+	// what isn't saved: a count of the changes of the history, a step made, taken back or done again, which clearing the history
+	// doesn't touch, against the count at the last save. the serial of the last step at the save tells which steps came after it
+	mutable editor_unsaved::HistoryWatch m_history_seen; // the rule: editor_unsaved::IsChange()
+	mutable std::uint64_t m_edits{0};
+	std::optional<std::uint64_t> m_saved_edits;
+	std::optional<std::pair<std::uint64_t, std::size_t>> m_saved_state;
+	std::pair<std::uint64_t, std::size_t> history_state() const;
+	void watch_history() const;
+	void mark_saved();
+	bool unsaved() const;
+	// for the self-test: which of the windows of the scenery are open, and the text of Save version
+	std::string scenery_windows_text() const;
+	// the editor closing with what isn't saved: asked about, then confirmed (also by Open, New scenery and going back to a version,
+	// which ask themselves)
+	bool m_leave_asked{false};
+	bool m_leave_confirmed{false};
+	bool hold_quit() override;
+	void render_leave_popup();
+	// a plain save wrote these files: they wait for the next version
+	void journal_saved(std::vector<std::string> const &Files, std::vector<std::optional<std::string>> const &Previous);
 	// the settings of the orthophoto: their window open, the frame they were last drawn in
 	bool m_orthophoto_window{false};
 	void render_orthophoto_window();
@@ -1750,8 +1826,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool route_load(TTrack &Track);
 	void route_read_stored(TTrack &Track);
 	void route_take_stored(int const Index);
-	void record_switch(TTrack &Track, editor_track::switch_template const &Shape);
-	void record_double(TTrack &First, TTrack &Second, editor_track::switch_template const &Shape);
+	void record_switch(TTrack &Track, editor_track::switch_template const &Shape) const;
+	void record_double(TTrack &First, TTrack &Second, editor_track::switch_template const &Shape) const;
 	// the two switches of a double switch and the plain track between them, found from any of the three
 	struct double_switch
 	{
@@ -1775,7 +1851,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	static std::array<segment_data, 2> slip_throughs(slip_set const &Slip);
 	// the slip taken out with its record, nothing of it put in the history yet; with Throughs its two tracks laid crossing in its
 	// place, given back
-	std::vector<TTrack *> slip_taken_out(slip_set const &Slip, bool const Throughs);
+	std::vector<TTrack *> slip_taken_out(slip_set const &Slip, bool const Throughs) const;
 	// the record of the crossing of two plain tracks the track is one of
 	std::optional<switch_store::record> crossing_record(TTrack const &Track) const;
 	// the paths of the set in the order editor_track::place_switch gives them
@@ -1784,7 +1860,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	std::vector<TTrack *> create_switch_set(editor_track::switch_template const &Shape, std::vector<segment_data> const &Paths, TTrack const &Style, std::string const &Name);
 	// with no Style, as the lay tool lays its tracks
 	std::vector<TTrack *> create_switch_set(editor_track::switch_template const &Shape, std::vector<segment_data> const &Paths, TTrack const *Style, std::string const &Name);
-	void record_slip(std::vector<TTrack *> const &Parts, std::string const &Kind, std::string const &Type, double const Radius, double const Angle, std::string const &Base, double const Middle = 0.0);
+	void record_slip(std::vector<TTrack *> const &Parts, std::string const &Kind, std::string const &Type, double const Radius, double const Angle, std::string const &Base, double const Middle = 0.0) const;
 	void render_switch_record(TTrack const &Track) const;
 	void route_store();
 	bool digitize_drawn(std::vector<TTrack *> const &Created, bool const Alone = true) override;
@@ -2080,7 +2156,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	std::string connection_readout(connection::result const &Plan) const;
 	editor_track::straight straight_near(glm::dvec3 const &Point, std::vector<TTrack const *> const &Exclude, double const Reach) const;
 	editor_track::straight straight_through(glm::dvec3 const &Point, glm::dvec2 const &Direction) const;
-	void record_connection(connection::kind const Kind, std::vector<TTrack *> const &Switches, connection::result const &Plan, editor_track::switch_template const &Shape);
+	void record_connection(connection::kind const Kind, std::vector<TTrack *> const &Switches, connection::result const &Plan, editor_track::switch_template const &Shape) const;
 	bool switch_room(TTrack &Track, double &Low, double &High, std::string &Reason);
 	bool switch_vacate(TTrack &Track, glm::dvec3 const &From, glm::dvec3 const &To, double const Shift, editor_track::straight const &Line, editor_track::edit &Edit, std::string &Status);
 	bool move_switch_paths(TTrack &Track, std::vector<segment_data> const &Paths, std::string &Status);
@@ -3173,10 +3249,10 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	};
 	std::optional<switch_drive> find_switch_drive(TTrack const &Switch, bool Wait = true);
 	// the drives standing in the scenery by the switch each is set to, read from the files once a frame for all the switches
-	std::map<std::string, switch_drive> const &switch_drives_standing(bool Wait = true);
+	std::map<std::string, switch_drive, std::less<>> const &switch_drives_standing(bool Wait = true);
 	struct drives_standing
 	{
-		std::map<std::string, switch_drive> by_switch;
+		std::map<std::string, switch_drive, std::less<>> by_switch;
 		int frame{-1};
 		int revision{-1}; // of the drives scanned
 		std::size_t instances{0};
@@ -3570,7 +3646,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void power_choose_page(int const Page);
 	int power_tool_index() const;
 	void power_choose_tool(int const Tool);
-	void power_leave(); // the field of work is left: the line being hung ends
+	void power_leave() const; // the field of work is left: the line being hung ends
 
 	// a model laid along the track: bent to follow it, or repeated along it
 	struct sweep_tool

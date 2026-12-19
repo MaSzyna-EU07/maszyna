@@ -694,8 +694,7 @@ void editor_mode::turntable_place(glm::dvec3 const &Centre, double const Yaw)
 	item.yaw = Yaw;
 	item.described = true;
 	item.track = table->name();
-	std::string error;
-	if (place_templates({item}, error) == 0)
+	if (std::string error; place_templates({item}, error) == 0)
 		tool.error = error;
 	tool.name[0] = '\0';
 	m_node = table;
@@ -738,8 +737,7 @@ void editor_mode::turntable_press(track_intent const &Intent)
 	}
 	case kind::turntable_fit:
 	{
-		turntable_fit fit;
-		if (turntable_fit_end(Intent.snap, fit))
+		if (turntable_fit fit; turntable_fit_end(Intent.snap, fit))
 			turntable_build({&fit});
 		else
 			tool.error = fit.issue;

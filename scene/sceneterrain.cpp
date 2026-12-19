@@ -103,13 +103,13 @@ struct file_header
 // adds value to the data in the byte order of the file
 template <typename Type_> void put(std::string &Output, Type_ Value)
 {
-	char bytes[sizeof(Type_)];
-	std::memcpy(bytes, &Value, sizeof(Type_));
+	std::array<char, sizeof(Type_)> bytes;
+	std::memcpy(bytes.data(), &Value, sizeof(Type_));
 	if (std::endian::native != std::endian::little)
 	{
 		std::ranges::reverse(bytes);
 	}
-	Output.append(bytes, sizeof(Type_));
+	Output.append(bytes.data(), sizeof(Type_));
 }
 
 // extracts values in the byte order of the file from a block of data, keeping track of its bounds
@@ -126,13 +126,13 @@ class data_reader
 			m_position = m_size;
 			return value;
 		}
-		char bytes[sizeof(Type_)];
-		std::memcpy(bytes, m_data + m_position, sizeof(Type_));
+		std::array<char, sizeof(Type_)> bytes;
+		std::memcpy(bytes.data(), m_data + m_position, sizeof(Type_));
 		if (std::endian::native != std::endian::little)
 		{
 			std::ranges::reverse(bytes);
 		}
-		std::memcpy(&value, bytes, sizeof(Type_));
+		std::memcpy(&value, bytes.data(), sizeof(Type_));
 		m_position += sizeof(Type_);
 		return value;
 	}
@@ -221,13 +221,13 @@ bool read_file(std::string const &Filename, std::string &Data)
 // loads the fixed part of binary terrain file header. returns: true if the file can be used, false otherwise
 bool read_header(std::istream &Input, file_header &Header)
 {
-	char bytes[60];
-	Input.read(bytes, sizeof(bytes));
-	if (Input.gcount() != static_cast<std::streamsize>(sizeof(bytes)))
+	std::array<char, 60> bytes;
+	Input.read(bytes.data(), bytes.size());
+	if (Input.gcount() != static_cast<std::streamsize>(bytes.size()))
 	{
 		return false;
 	}
-	data_reader data{bytes, sizeof(bytes)};
+	data_reader data{bytes.data(), bytes.size()};
 	if (data.get<std::uint32_t>() != EU07_FILEHEADER || data.get<std::uint32_t>() != EU07_FILEVERSION_TERRAIN)
 	{
 		// wrong file type
@@ -281,7 +281,7 @@ class conversion_renderer : public null_renderer
 		m_materials.emplace_back(std::make_unique<opengl_material>());
 		m_materials.back()->name = name;
 		m_names.emplace_back(name);
-		m_lookup.emplace(name, static_cast<material_handle>(m_materials.size()));
+		m_lookup.try_emplace(name, static_cast<material_handle>(m_materials.size()));
 		return static_cast<material_handle>(m_materials.size());
 	}
 	IMaterial const *Material(material_handle const Material) const override
@@ -849,7 +849,7 @@ bool read_text_triangles(std::string const &Text, terrain_reference const &Refer
 		}
 		token = input.getToken<std::string>();
 	}
-	Message = std::to_string(count) + " triangle(s)";
+	Message = std::format("{} triangle(s)", count);
 	return true;
 }
 
@@ -926,8 +926,8 @@ bool read_binary_triangles(std::string const &Binaryfile, terrain_file::triangle
 			std::array<glm::dvec3, 3> triangle;
 			for (std::uint32_t vertex{0}; vertex < vertexcount; ++vertex)
 			{
-				float values[8];
-				reader.get(values, 8);
+				std::array<float, 8> values;
+				reader.get(values.data(), 8);
 				triangle[vertex % 3] = centre + glm::dvec3{values[0], values[1], values[2]};
 				if (vertex % 3 == 2)
 				{
@@ -942,7 +942,7 @@ bool read_binary_triangles(std::string const &Binaryfile, terrain_file::triangle
 			return false;
 		}
 	}
-	Message = std::to_string(count) + " triangle(s)";
+	Message = std::format("{} triangle(s)", count);
 	return true;
 }
 
@@ -1121,8 +1121,8 @@ void terrain_file::load(basic_section &Section, terrain_block const &Block)
 		shapedata.vertices.resize(vertexcount);
 		for (auto &vertex : shapedata.vertices)
 		{
-			float values[8];
-			reader.get(values, 8);
+			std::array<float, 8> values;
+			reader.get(values.data(), 8);
 			vertex.position = Section.m_area.center + glm::dvec3{values[0], values[1], values[2]};
 			vertex.normal = glm::vec3{values[3], values[4], values[5]};
 			vertex.texture = glm::vec2{values[6], values[7]};

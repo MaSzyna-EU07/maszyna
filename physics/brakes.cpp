@@ -846,6 +846,28 @@ void TWest::Init(double const PP, double const HPP, double const LPP, double con
 	BrakeRes->CreatePress(PP / 2 + HPP / 2);
 }
 
+namespace
+{
+
+/// The b_on / b_hld state machine of the Westinghouse distributor: the auxiliary reservoir pressure (BVP) against the valve pre-chamber (VVP).
+int westStatusAfterPressures(int Status, double const VVP, double const BVP)
+{
+	if ((Status & b_hld) == b_hld)
+	{
+		if (VVP + 0.03 < BVP)
+			Status |= b_on;
+		else if (VVP > BVP + 0.1)
+			Status &= ~(b_on | b_hld);
+		else if (VVP > BVP)
+			Status &= ~b_on;
+	}
+	else if (VVP + 0.25 < BVP)
+		Status |= b_on | b_hld;
+	return Status;
+}
+
+} // namespace
+
 /// <summary>
 /// One-step Westinghouse distributor advance. Drives the b_on/b_hld state
 /// machine from the auxiliary-reservoir vs. valve-pre-chamber differential,
@@ -872,17 +894,7 @@ double TWest::GetPF(double const PP, double const dt, double const Vel)
 	CVP = BrakeCyl->P();
 	BCP = BrakeCyl->P();
 
-	if ((BrakeStatus & b_hld) == b_hld)
-	{
-		if (VVP + 0.03 < BVP)
-			BrakeStatus |= b_on;
-		else if (VVP > BVP + 0.1)
-			BrakeStatus &= ~(b_on | b_hld);
-		else if (VVP > BVP)
-			BrakeStatus &= ~b_on;
-	}
-	else if (VVP + 0.25 < BVP)
-		BrakeStatus |= b_on | b_hld;
+	BrakeStatus = westStatusAfterPressures(BrakeStatus, VVP, BVP);
 
 	if ((BrakeStatus & b_hld) == b_off && !DCV)
 		dv = PF(0, CVP, 0.0068 * SizeBC) * dt;
@@ -4432,6 +4444,145 @@ void TSt113::Init(double Press)
 {
 	Time = true;
 	TimeEP = true;
+}
+
+//---D2-- Knorr
+
+namespace
+{
+// the pressures of the positions are those of the D2 documentation of the ST43. It gives no flow sections,
+// time reservoir or overcharge, so these are the ones of the Knorr H14K1 and the FV4a/M
+constexpr double d2RunningPressure = 5.0;
+constexpr double d2FirstStepPressure = 4.6;
+constexpr double d2StepPressure = 0.15;
+constexpr int d2FirstStepPosition = 2;
+constexpr int d2NeutralPosition = 1;
+constexpr int d2RunningPosition = 0;
+constexpr int d2FillingPosition = -1;
+constexpr double d2FlowDelay = 100.0;
+constexpr double d2FillingSpeed = 10.0; // the filling stroke and the high pressure valve, from the main reservoir
+constexpr double d2RelaySpeed = 4.0;
+constexpr double d2EmergencySpeed = 15.0;
+constexpr double d2TimeFilling = 1.0; // [bar/s]
+constexpr double d2TimeLimit = 5.0;
+constexpr double d2TimeDischarge = 0.045; // [bar/s], the calibrated orifice of the time reservoir
+constexpr double d2OverchargePerTime = 0.08; // the overcharge of the pipe per bar in the time reservoir
+} // namespace
+
+double KnorrD2::RegulatorTarget(int const position, double const HP) const
+{
+	double target = 0.0; // emergency
+	if (position < d2FirstStepPosition)
+	{
+		target = d2RunningPressure + regulatorAdjustment + timePressure * d2OverchargePerTime;
+	}
+	else if (position < i_bcpno)
+	{
+		target = d2FirstStepPressure - d2StepPressure * (position - d2FirstStepPosition) + regulatorAdjustment;
+	}
+	return std::min(target, HP);
+}
+
+/// <summary>
+/// Computes brake-pipe flow for the Knorr D2 handle: the regulator drives the equalising reservoir to the
+/// pressure of the position, the relay valve drives the pipe to it, the filling stroke and the overcharging
+/// lever (in running) feed the pipe straight from the main reservoir and charge the time reservoir, neutral cuts the relay
+/// valve off, emergency vents the pipe.
+/// </summary>
+/// <param name="i_bcp">Continuous handle position.</param>
+/// <param name="PP">Brake pipe pressure [bar].</param>
+/// <param name="HP">High-pressure source [bar].</param>
+/// <param name="dt">Time step [s].</param>
+/// <returns>Brake pipe volume change for this step.</returns>
+double KnorrD2::GetPF(double const i_bcp, double const PP, double const HP, double const dt, double)
+{
+	std::ranges::fill(Sounds, 0.0);
+	auto const position{std::clamp(static_cast<int>(std::lround(i_bcp)), d2FillingPosition, i_bcpno)};
+	// the lever of valve F refills the pipe to release overcharged brakes: as on the MHZ handles, only in
+	// the filling stroke and running, so it neither releases a service step nor spoils the leak test of neutral
+	auto const overchargeLever{position <= d2RunningPosition && (UniversalFlag & TUniversalBrake::ub_Overload) != 0};
+	auto const highPressure{position == d2FillingPosition || overchargeLever};
+
+	if (highPressure)
+	{
+		timePressure = std::min(timePressure + d2TimeFilling * dt, d2TimeLimit);
+	}
+	if (timePressure > 0.0)
+	{
+		timePressure = std::max(timePressure - d2TimeDischarge * dt, 0.0);
+		Sounds[s_fv4a_t] = d2TimeDischarge;
+	}
+
+	if (position != d2NeutralPosition)
+	{
+		auto const target{RegulatorTarget(position, HP)};
+		auto const rate{target > equalisingPressure ? 300.0 : 13.0};
+		equalisingPressure += rate * std::min(std::abs(target - equalisingPressure), 0.05) * PR(equalisingPressure, target) * dt;
+	}
+
+	if (position == i_bcpno)
+	{
+		auto const flow{PF(0.0, PP, d2EmergencySpeed / d2FlowDelay)};
+		Sounds[s_fv4a_e] = flow;
+		return flow * dt;
+	}
+
+	double flow = 0.0;
+	if (highPressure)
+	{
+		flow = PF(HP, PP, d2FillingSpeed / d2FlowDelay);
+	}
+	else if (position != d2NeutralPosition)
+	{
+		auto const speed{d2RelaySpeed / d2FlowDelay};
+		flow = equalisingPressure > PP ? -PFVa(HP, PP, speed, equalisingPressure, 0.4) : PFVd(PP, 0.0, speed, equalisingPressure, 0.4);
+	}
+
+	if (flow > 0.0)
+	{
+		Sounds[s_fv4a_b] = flow;
+	}
+	else
+	{
+		Sounds[s_fv4a_u] = -flow;
+	}
+	return flow * dt;
+}
+
+void KnorrD2::Init(double Press)
+{
+	equalisingPressure = Press;
+	Time = true;
+}
+
+std::vector<double *> KnorrD2::pressures()
+{
+	return {&equalisingPressure, &timePressure, &regulatorAdjustment};
+}
+
+void KnorrD2::SetReductor(double nAdj)
+{
+	regulatorAdjustment = nAdj;
+}
+
+double KnorrD2::GetSound(int i)
+{
+	return i > 4 ? 0.0 : Sounds[i];
+}
+
+double KnorrD2::GetPos(int i)
+{
+	return positions[static_cast<std::size_t>(i)];
+}
+
+double KnorrD2::GetCP()
+{
+	return equalisingPressure;
+}
+
+double KnorrD2::GetRP()
+{
+	return d2RunningPressure + regulatorAdjustment + timePressure * d2OverchargePerTime;
 }
 
 //--- test ---

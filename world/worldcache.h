@@ -77,6 +77,10 @@ struct file_header {
 	friend bool operator==(file_header const &, file_header const &) = default;
 };
 
+// where the source hash lies in the file: after the magic, the type, the versions, the flags, the body (17 bytes), the package,
+// the layer, the tile level, the count of levels of detail and the engine hash. a little-endian uint64 no CRC covers
+inline constexpr std::size_t source_hash_offset{48};
+
 // a tagged chunk of a tile block, as in the .tch packs: a reader skips a tag it doesn't know
 struct chunk {
 	std::uint32_t tag{0};

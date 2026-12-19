@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include "application/editortool.h"
+#include "editor/editorKilometrage.hpp"
 
 #include <optional>
 #include <string>
@@ -85,6 +86,15 @@ class hekto_tool final : public editor_tool
 	};
 	hekto_state m_hekto;
 	void hekto_update();
+	void hekto_collect_found(double Length);
+	void hekto_place_post(hekto_post &Post);
+	void hekto_posts_by_axis(kilometrage::axis const &Axis, double Length);
+	void hekto_posts_by_km(double Length);
+	void hekto_match_found();
+	void render_hekto_report();
+	void render_hekto_wrong(std::ptrdiff_t Wrong, std::ptrdiff_t Duplicates);
+	void render_hekto_more();
+	void render_hekto_km();
 	void hekto_read_kilometrage();
 	void hekto_place();
 	void hekto_fix();
@@ -153,4 +163,9 @@ class fouling_tool final : public editor_tool
 	};
 	fouling_state m_fouling;
 	void fouling_update();
+	void render_fouling_more();
+	void render_fouling_list(std::ptrdiff_t Pending);
+	bool fouling_switches(TTrack *Selected, std::vector<TTrack *> &Switches);
+	void fouling_points_of(std::vector<TTrack *> const &Switches);
+	void fouling_match_markers();
 };

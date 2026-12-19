@@ -444,7 +444,7 @@ TEST_CASE("parser: many waiting tokens are taken in their order") {
 	// enough of them for the queue to drop the ones taken on the way
 	std::string text;
 	for (auto number{0}; number < 200; ++number) {
-		text += std::to_string(number) + ' ';
+		text += std::format("{} ", number);
 	}
 	cParser parser(text, cParser::buffer_TEXT);
 	parser.autoclear(false);

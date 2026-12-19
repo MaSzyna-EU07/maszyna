@@ -512,17 +512,22 @@ bool uploader::upload(std::shared_ptr<image> const &Image, void const *Data, VkD
 	return true;
 }
 
-bool uploader::prepare(std::shared_ptr<image> const &Image, void const *Data, VkDeviceSize Size, std::vector<level> const &Levels, bool const Mipmaps, prepared &Upload) // NOSONAR: bytes of any kind, copied as they are (memcpy) into the staging buffer
+bool uploader::prepare(std::shared_ptr<image> const &Image, void const *Data, VkDeviceSize Size, std::vector<level> const &Levels, bool const Mipmaps, prepared &Upload, // NOSONAR: bytes of any kind, copied as they are (memcpy) into the staging buffer
+                       std::shared_ptr<buffer> const &Staging)
 {
 	Upload.target = Image;
 	Upload.levels = Levels;
 	Upload.mipmaps = Mipmaps;
-	Upload.staging = std::make_shared<buffer>();
-	if ((false == Upload.staging->create(*m_allocator, Size, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, memory_kind::upload, "upload staging")) || (Upload.staging->mapped() == nullptr))
+	Upload.staging = Staging;
+	if ((Upload.staging == nullptr) || (Upload.staging->size() < Size))
 	{
-		log_error("no staging buffer of " + memory_size_string(Size) + " for an upload");
-		Upload = prepared{};
-		return false;
+		Upload.staging = std::make_shared<buffer>();
+		if ((false == Upload.staging->create(*m_allocator, Size, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, memory_kind::upload, "upload staging")) || (Upload.staging->mapped() == nullptr))
+		{
+			log_error("no staging buffer of " + memory_size_string(Size) + " for an upload");
+			Upload = prepared{};
+			return false;
+		}
 	}
 	std::memcpy(Upload.staging->mapped(), Data, static_cast<std::size_t>(Size));
 	Upload.staging->flush(0, Size);
@@ -1250,6 +1255,7 @@ void vulkan14_texture::release()
 	}
 	m_resources.images->remove(m_id, *m_resources.deletions, m_resources.uploads->current_value());
 	m_image.reset();
+	m_staging.reset();
 	m_id = 0;
 	m_made = false;
 	m_passesalphatest = false;
@@ -1277,6 +1283,7 @@ void vulkan14_texture::destroy()
 		m_resources.images->remove(m_id, *m_resources.deletions, m_resources.uploads->current_value());
 	}
 	m_image.reset();
+	m_staging.reset();
 	m_id = 0;
 	m_made = false;
 	m_passesalphatest = false;
@@ -1384,11 +1391,17 @@ void vulkan14_texture::upload_rgba(std::uint8_t const *Data, std::size_t Width, 
 			return;
 		}
 	}
-	// a new image goes to the table only once it has its content
-	if (false == m_resources.uploads->upload(target, Data, static_cast<VkDeviceSize>(width) * height * 4, {{0, {width, height, 1}}}, generate))
+	// a new image goes to the table only once it has its content. the image filled again keeps the staging buffer for the next time: the
+	// one of the last time is filled again once only this texture holds it (the uploads and the deletion queue let go of it when the
+	// gpu is done with the copy)
+	uploader::prepared upload;
+	if (auto const reusable{(m_staging != nullptr) && (m_staging.use_count() == 1)};
+	    false == m_resources.uploads->prepare(target, Data, static_cast<VkDeviceSize>(width) * height * 4, {{0, {width, height, 1}}}, generate, upload, reusable ? m_staging : nullptr))
 	{
 		return;
 	}
+	m_staging = (fresh ? nullptr : upload.staging);
+	m_resources.uploads->submit(std::move(upload));
 	if (fresh)
 	{
 		auto const sampler{m_resources.sampling->repeat_aniso};

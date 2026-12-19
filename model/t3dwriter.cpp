@@ -501,7 +501,7 @@ void Builder::Tube(std::vector<glm::dvec3> const &Axis, double const Radius, int
 	// the rings at the points, the frame of the circle carried round each bend so the pieces don't twist
 	auto across{glm::normalize(glm::cross(ways.front(), std::abs(ways.front().y) < 0.999 ? up : glm::dvec3{1.0, 0.0, 0.0}))};
 	std::vector<std::vector<glm::dvec3>> rings;
-	std::vector<double> along{0.0};
+	std::vector along{0.0};
 	for (std::size_t k = 0; k < count; ++k)
 	{
 		auto const &way{ways[std::min(k, count - 2)]};

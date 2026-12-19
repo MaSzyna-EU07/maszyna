@@ -364,6 +364,7 @@ set(SOURCES
 "editor/editorIncludeInfo.cpp"
 "editor/editorIslands.cpp"
 "editor/editorCommands.cpp"
+"editor/sceneryJournal.cpp"
 "editor/editorSwitchDrives.cpp"
 "editor/editorTerrain.cpp"
 "editor/editorTrack.cpp"
@@ -414,6 +415,7 @@ set(SOURCES
 "editor/editorClips.cpp"
 "application/editormode.cpp"
 "application/editorshortcuts.cpp"
+"application/editordirectcache.cpp"
 "application/editorsourcecompile.cpp"
 "application/selfprocess.cpp"
 "application/editormodecommands.cpp"
@@ -425,6 +427,7 @@ set(SOURCES
 "application/editormodeswitchplace.cpp"
 "application/editormodetrackgizmo.cpp"
 "application/editormoderecords.cpp"
+"application/editormodeopenscenery.cpp"
 "application/editormodeswitchdrive.cpp"
 "application/editormodeswitchtool.cpp"
 "application/editormodeswitchtemplate.cpp"
@@ -560,6 +563,7 @@ set(SOURCES
 "rendering/common/locallights.cpp"
 "rendering/common/moths.cpp"
 "rendering/common/fieldinsects.cpp"
+"scene/grassgroundscene.cpp"
 "rendering/common/skylight.cpp"
 "rendering/common/weatherstate.cpp"
 "rendering/common/exposure.cpp"
@@ -1057,6 +1061,8 @@ set(CORE_SOURCES
 "scene/sn_utils.cpp"
 "scene/regionfile.cpp"
 "scene/scenerytext.cpp"
+# the caches of the shapes and of the heights given the source hash of a logic cache patched after an editor save
+"scene/cachestamp.cpp"
 "utilities/inionlysettings.cpp"
 "utilities/crashsignals.cpp"
 "utilities/crashdump_format.cpp"
@@ -1124,6 +1130,7 @@ set(CORE_SOURCES
 # the geometry of the new world format: positions in micrometres, the bodies, the tiles of the cube grid and their frames
 "world/worldgeometry.cpp"
 "scene/grassclumps.cpp"
+"scene/grassground.cpp"
 "world/worldtiles.cpp"
 # and the import of a flat scenery onto a curved body
 "world/worldimport.cpp"
@@ -1133,8 +1140,12 @@ set(CORE_SOURCES
 "world/worldlogiccache.cpp"
 # and its tape patched after an edit which changed only numbers, in place of a recording anew
 "world/worldtapepatch.cpp"
+# and the whole logic cache patched after a save of the editor
+"world/worldlogicpatch.cpp"
 # and the source of the world format: a scenery split by the regions of its logic, in the syntax of .scn
 "world/worldsource.cpp"
+# and its packages patched after an edit which changed only numbers and comments, in place of a split anew
+"world/worldsourcepatch.cpp"
 "utilities/wholefile.cpp"
 # the EU07M model format: the files, their checks and the data they carry, which the unit tests read and write too
 "model/eu07m/eu07m_io.cpp"

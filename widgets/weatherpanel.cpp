@@ -15,6 +15,8 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulationtime.h"
 #include "utilities/Globals.h"
 
+#include <array>
+
 namespace
 {
 
@@ -89,19 +91,19 @@ bool air_controls(world_weather const &Weather, weather_conditions &Conditions)
 
 bool ui::weather_controls(world_weather &Weather)
 {
-	static char input[512]{};
+	static std::array<char, 512> input{};
 	static float transition{0.f};
 
 	auto changed{climate_controls(Weather)};
 	ImGui::Separator();
 	auto conditions{Weather.target()};
 	ImGui::TextWrapped("%s: %s", Weather.described() ? "described" : "made from the overcast", to_metar(conditions).c_str());
-	ImGui::InputText("##weatherinput", input, sizeof(input));
+	ImGui::InputText("##weatherinput", input.data(), sizeof(input));
 	if (ImGui::IsItemHovered())
 		ImGui::SetTooltip("a weather report (METAR), e.g. 24012KT 4000 -RA BR SCT008 BKN015 OVC040 08/06,\nor entries of the weather section, e.g. visibility 800 groundfog 60 300 clouds stratus ovc 150 400");
 	ImGui::SameLine();
 	if (ImGui::Button("apply##weatherapply"))
-		changed = Weather.apply_text(input, transition) || changed;
+		changed = Weather.apply_text(input.data(), transition) || changed;
 	ImGui::SliderFloat("change over, s##weathertransition", &transition, 0.f, 600.f, "%.0f");
 
 	auto edited{false};
@@ -110,8 +112,8 @@ bool ui::weather_controls(world_weather &Weather)
 	edited |= ImGui::SliderFloat("ground fog, m##weathergroundfog", &conditions.groundfog_thickness, 0.f, 500.f, "%.0f");
 	edited |= ImGui::SliderFloat("visibility in it, m##weathergroundfogvisibility", &conditions.groundfog_visibility, 20.f, 5000.f, "%.0f", ImGuiSliderFlags_Logarithmic);
 	edited |= ImGui::SliderFloat("patchiness##weathernoise", &conditions.fog_noise, 0.f, 1.f);
-	char const *precipitations[]{"by the temperature", "none", "rain", "snow"};
-	if (auto precipitation{static_cast<int>(conditions.precipitation)}; ImGui::Combo("precipitation##weatherprecipitation", &precipitation, precipitations, IM_ARRAYSIZE(precipitations)))
+	std::array precipitations{"by the temperature", "none", "rain", "snow"};
+	if (auto precipitation{static_cast<int>(conditions.precipitation)}; ImGui::Combo("precipitation##weatherprecipitation", &precipitation, precipitations.data(), static_cast<int>(precipitations.size())))
 	{
 		conditions.precipitation = static_cast<precipitation_type>(precipitation);
 		edited = true;

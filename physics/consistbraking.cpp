@@ -231,10 +231,7 @@ void physics::ConsistBrakeBlending::ComputeElectrodynamicDemand(Step &state, Veh
     {
         if (Lead.brakes.blending.edDelayTimer <= 0) {
             Lead.brakes.blending.edDelayTimer += dt1;
-            if (Lead.brakes.blending.edDelayTimer > 0) {
-
-            }
-            else {
+            if (Lead.brakes.blending.edDelayTimer <= 0) {
                 state.FzadED = std::min(state.FzadED, lastEdDemand);
             }
         }
@@ -271,7 +268,6 @@ void physics::ConsistBrakeBlending::DistributeForces(Step &state, Vehicle const 
     // 6. ustaw pojazdom sile hamowania ep
     //   - proporcjonalnie do masy, do liczby osi, rowne cisnienia - jak
     //   bedzie, tak bedzie dobrze
-    float Fpoj = 0; // Lead.CabOccupied() < 0
     ////ALGORYTM 2 - KAZDEMU PO ROWNO, ale nie wiecej niz eped * masa
     // 1. najpierw daj kazdemu tyle samo
     int i = 0;
@@ -338,7 +334,7 @@ void physics::ConsistBrakeBlending::SpreadOverLimits(Step &state, std::vector<Ve
         }
         i = 0;
         przek = przek / (state.np - state.nPrzekrF);
-        for (auto *vehicle : Consist)
+        for ([[maybe_unused]] auto const *vehicle : Consist)
         {
             if (!PrzekrF[i])
             {

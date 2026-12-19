@@ -34,6 +34,7 @@ http://mozilla.org/MPL/2.0/.
 #include <array>
 #include <cmath>
 #include <cstring>
+#include <format>
 #include <initializer_list>
 #include <numbers>
 #include <set>
@@ -171,8 +172,7 @@ glm::dvec3 pole_top(powerpole_node const &Pole)
 {
 	auto const &entry{Pole.Definition()};
 	auto height{kBarePole};
-	auto const fixings{Pole.Fixings()};
-	if (false == fixings.empty())
+	if (auto const fixings{Pole.Fixings()}; false == fixings.empty())
 		height = std::ranges::max(fixings, {}, [](glm::dvec3 const &Fixing) { return Fixing.y; }).y - entry.position.y + 0.5;
 	// up the pole as it leans
 	return entry.position + glm::dvec3{powerline::PoleTurn(entry.yaw, entry.lean) * glm::dvec4{0.0, height, 0.0, 0.0}};
@@ -213,8 +213,7 @@ std::optional<powerline::PoleSpec> power_editor::chosen_spec() const
 	powerline::PoleSpec spec;
 	spec.family = static_cast<powerline::PoleFamily>(m_choice.family);
 	spec.code = codes[std::clamp(m_choice.code, 0, static_cast<int>(codes.size()) - 1)];
-	auto const fitting{static_cast<powerline::Fitting>(m_choice.fitting)};
-	if (fitting == powerline::Fitting::clamp && false == catalogue.Clamps().empty())
+	if (auto const fitting{static_cast<powerline::Fitting>(m_choice.fitting)}; fitting == powerline::Fitting::clamp && false == catalogue.Clamps().empty())
 	{
 		spec.fitting = fitting;
 		spec.fittingCode = catalogue.Clamps()[std::clamp(m_choice.clamp, 0, static_cast<int>(catalogue.Clamps().size()) - 1)].info.code;
@@ -300,7 +299,7 @@ powerpole_node *power_editor::create_pole(powerline::PoleEntry const &Entry)
 	// the instance of the model of a pole takes its name: a model of that name would be found by the events instead
 	do
 	{
-		data.name = "powerpole_" + std::to_string(++counter);
+		data.name = std::format("powerpole_{}", ++counter);
 	} while (simulation::PowerPoles.find(data.name) != nullptr || simulation::Instances.find(data.name) != nullptr);
 	auto *pole{new powerpole_node(data)};
 	pole->Define(Entry);
@@ -320,7 +319,7 @@ powerline_node *power_editor::create_line(powerline::LineDefinition const &Line)
 	data.layer = scene::Layers.active();
 	do
 	{
-		data.name = "powerline_" + std::to_string(++counter);
+		data.name = std::format("powerline_{}", ++counter);
 	} while (simulation::PowerLines.find(data.name) != nullptr);
 	auto *line{new powerline_node(data)};
 	line->Define(Line);
@@ -594,7 +593,7 @@ std::string end_problem(powerline::Conductor const &Wire, std::vector<glm::dvec3
 		auto const tension{greatest_tension(wire)};
 		std::vector<powerline::Pull> pulls;
 		for (auto const &fixing : Fixings)
-			pulls.push_back(powerline::Pull{1.0, 0.0, tension, fixing.y});
+			pulls.emplace_back(1.0, 0.0, tension, fixing.y);
 		if (auto const bent{bending_of(pulls, Spec, 0.0)}; bent.has_value() && (false == least.has_value() || bent->force < least->force))
 			least = bent;
 	}
@@ -754,9 +753,8 @@ void power_editor::run_to(powerpole_node &Pole)
 			auto definition{line->Definition()};
 			// the pole before is no longer the end of the line, its tension section goes on
 			definition.points.back().anchor = false;
-			auto const next{Pole.NearestFixing(definition.points.back().position)};
-			if (next.has_value())
-				definition.points.push_back({*next, Pole.name(), true});
+			if (auto const next{Pole.NearestFixing(definition.points.back().position)}; next.has_value())
+				definition.points.emplace_back(*next, Pole.name(), true);
 			redefine_line(*line, definition);
 		}
 	}
@@ -1213,8 +1211,7 @@ bool power_editor::delete_at_hand(bool const WholeLines)
 		pole = m_run_placed.back();
 	if (pole == nullptr)
 		return false;
-	std::string reason;
-	if (false == editable(*pole, reason))
+	if (std::string reason; false == editable(*pole, reason))
 	{
 		status(format(STR_C("\"%s\" can't be edited: %s"), pole->name().c_str(), reason.c_str()), true);
 		return true;
@@ -1264,8 +1261,7 @@ bool power_editor::delete_selected(bool const WholeLines)
 	auto const *node{m_selected_pole != nullptr ? static_cast<scene::basic_node const *>(m_selected_pole) : static_cast<scene::basic_node const *>(m_selected_line)};
 	if (node == nullptr)
 		return delete_at_hand(WholeLines);
-	std::string reason;
-	if (false == editable(*node, reason))
+	if (std::string reason; false == editable(*node, reason))
 	{
 		status(format(STR_C("\"%s\" can't be edited: %s"), node->name().c_str(), reason.c_str()), true);
 		return true;
@@ -1293,7 +1289,7 @@ bool power_editor::undo()
 	if (m_undo.empty())
 		return false;
 	auto const group{m_undo.back().group};
-	std::set<std::string> poles;
+	std::set<std::string, std::less<>> poles;
 	while (false == m_undo.empty() && m_undo.back().group == group)
 	{
 		auto const step{m_undo.back()};
@@ -1483,8 +1479,7 @@ void power_editor::render_tool_options()
 
 void power_editor::render_low_page()
 {
-	auto const &catalogue{PowerlineCatalogue()};
-	if (catalogue.Conductors().empty() && catalogue.SpunPoles().empty() && catalogue.SteelPoles().empty())
+	if (auto const &catalogue{PowerlineCatalogue()}; catalogue.Conductors().empty() && catalogue.SpunPoles().empty() && catalogue.SteelPoles().empty())
 	{
 		ImGui::TextWrapped("%s", STR_C("The catalogue of the power lines isn't loaded: data/powerline_catalog.txt is needed"));
 		return;
@@ -1766,7 +1761,7 @@ bool power_editor::render_lamp(powerpole_node &Pole, int const Index)
 	return changed;
 }
 
-void power_editor::luminaire_choice(char const *Id, int &Chosen)
+void power_editor::luminaire_choice(char const *Id, int &Chosen) const
 {
 	auto const &luminaires{PowerlineCatalogue().Luminaires()};
 	std::vector<bool> listed;
@@ -1937,7 +1932,7 @@ bool power_editor::selftest_choice(std::string_view const Command, std::istrings
 		// the model of the pole Back from the newest (1: the newest) as a click elsewhere in the editor meets it
 		std::size_t back{1};
 		Words >> back;
-		auto const poles{simulation::PowerPoles.sequence()};
+		auto const &poles{simulation::PowerPoles.sequence()};
 		auto const *pole{back >= 1 && back <= poles.size() ? poles[poles.size() - back] : nullptr};
 		auto const picked{pole != nullptr && e.power_pick_instance(pole->Model())};
 		WriteLog(format("SELFTEST powerpick: %s, %s", pole != nullptr ? pole->name().c_str() : "none", picked ? "selected" : "not taken"));
@@ -2133,7 +2128,7 @@ void editor_mode::power_choose_tool(int const Tool)
 	power_tool().choose_tool(static_cast<power_editor::tool>(Tool));
 }
 
-void editor_mode::power_leave()
+void editor_mode::power_leave() const
 {
 	if (m_power_editor)
 		m_power_editor->leave();

@@ -27,6 +27,7 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/sceneeditor.h"
 #include "scene/farterrain.h"
 #include "scene/grassclumps.h"
+#include "scene/grassground.h"
 #include "rendering/renderer.h"
 #include "rendering/geometrystreamer.h"
 #include "rendering/common/modelprefetch.h"
@@ -193,6 +194,13 @@ void focus_callback(GLFWwindow *window, int focus)
 {
 	ui_layer::focus_callback(focus);
 	Application.on_focus_change(focus != 0);
+}
+
+// the close button of the window, Alt+F4: the mode may keep the window open to ask first
+void close_callback(GLFWwindow *window)
+{
+	if (Application.hold_quit())
+		glfwSetWindowShouldClose(window, GLFW_FALSE);
 }
 
 void cursor_enter_callback(GLFWwindow *window, int entered)
@@ -737,8 +745,24 @@ double eu07_application::generate_sync()
 	return sync;
 }
 
+bool eu07_application::hold_quit()
+{
+	if (m_modestack.empty())
+		return false;
+	auto const top{m_modestack.top()};
+	if (m_modes[top] != nullptr && m_modes[top]->hold_quit())
+		return true;
+	// the editor left for the driving keeps what it changed in the scenery: it comes back over the driving to ask about it
+	if (top != driver || m_modes[driver] == nullptr || m_modes[editor] == nullptr || false == m_modes[editor]->hold_quit())
+		return false;
+	static_cast<driver_mode &>(*m_modes[driver]).push_editor();
+	return true;
+}
+
 void eu07_application::queue_quit(bool direct)
 {
+	if (hold_quit())
+		return;
 	if (direct || !m_modes[m_modestack.top()]->is_command_processor())
 	{
 		glfwSetWindowShouldClose(m_windows[0], GLFW_TRUE);
@@ -924,12 +948,16 @@ int eu07_application::run()
 			// the spans of the power lines over the chunks just loaded hang as the air is now
 			simulation::PowerLines.Update();
 		}
-		else if (simulation::is_ready && scene::ClassicGrassClumps::Wanted() && (GfxRenderer != nullptr))
+		else if (simulation::is_ready && (scene::ClassicGrassClumps::Wanted() || scene::ClassicGrassGround::Wanted()) && (GfxRenderer != nullptr))
 		{
-			// the clumps of grass of the classic scenery (gfx.grass.classic), which the heightmap terrain hands over with its own
+			// the clumps of grass of the classic scenery (gfx.grass.classic) and the grass of its ground (gfx.grass.ground), which
+			// the heightmap terrain hands over with its own
 			std::vector<gfx::grass_kind> kinds;
 			std::vector<gfx::grass_chunk> chunks;
-			scene::GrassClumps.Publish(Global.pCamera.Pos, scene::ClassicGrassClumps::Reach(), kinds, chunks);
+			if (scene::ClassicGrassClumps::Wanted())
+				scene::GrassClumps.Publish(Global.pCamera.Pos, scene::ClassicGrassClumps::Reach(), kinds, chunks);
+			if (scene::ClassicGrassGround::Wanted())
+				scene::GrassGround.Publish(Global.pCamera.Pos, scene::ClassicGrassClumps::Reach(), kinds, chunks);
 			GfxRenderer->Terrain_Grass(kinds, chunks);
 		}
 		// the tiles of the far terrain the walk of the scene asked for (gfx.terrain.far)
@@ -2062,6 +2090,7 @@ void eu07_application::init_callbacks()
 	glfwSetFramebufferSizeCallback(window, framebuffer_resize_callback);
 	glfwSetWindowFocusCallback(window, focus_callback);
 	glfwSetCursorEnterCallback(window, cursor_enter_callback);
+	glfwSetWindowCloseCallback(window, close_callback);
 	if (Global.test.enabled)
 	{
 		// a test takes no input: keys and clicks sent to its hidden window would change the run

@@ -92,9 +92,9 @@ constexpr double coupler_physics_release { 500.0 };
 std::vector<TDynamicObject *>
 coupled_train( TDynamicObject *Vehicle ) {
 
-    std::vector<TDynamicObject *> train { Vehicle };
+    std::vector train { Vehicle };
     for (auto const direction : VehicleEnds) {
-        auto *vehicle { Vehicle };
+        auto const *vehicle { Vehicle };
         auto side { direction };
         // a train of more vehicles than are on the tracks would be one coupled into a ring
         while( train.size() < 10000 ) {
@@ -119,7 +119,7 @@ std::vector<TDynamicObject *>
 trains_closing_in( std::vector<TDynamicObject *> const &Train ) {
 
     std::vector<TDynamicObject *> trains;
-    for( auto *vehicle : Train ) {
+    for( auto const *vehicle : Train ) {
         for (auto const side : VehicleEnds) {
             auto const &physics { *vehicle->physics };
             auto const &neighbour { physics.Neighbours[ side ] };
@@ -432,6 +432,38 @@ kinematicMotion( TController const &Driver, physics::Vehicle const &Occupied, Ki
     return { next * direction, ( next - speed ) / Deltatime * direction };
 }
 
+// since when the consist stands by its forces with its driver not wanting to go: not at all (-1) while Going; else from the time it
+// has been standing since already (Since), or from Now when it has not
+double kinematicStandingSince( bool const Going, double const Since, double const Now ) {
+
+    if( Going ) {
+        return -1.0;
+    }
+    return Since < 0.0 ? Now : Since;
+}
+
+// whether the brakes are as they were: the driver hasn't touched them since the consist went kinematically standing (Held; the
+// kinematic step keeps them as they are), else settled
+bool kinematicSteady( bool const Held, physics::Vehicle const &Occupied, double const Handle, double const Independent, std::vector<TDynamicObject *> const &Train ) {
+
+    if( Held ) {
+        return ( Occupied.brakes.HandlePositionSmooth() == Handle ) && ( Occupied.brakes.IndependentPosition() == Independent );
+    }
+    return kinematicBrakesSettled( Train );
+}
+
+// the consist has no other driver, no vehicle unfit for it and nothing it would run up to; and it was not coupled or uncoupled
+// since the last tick (Changed), which would have it go by its forces again
+bool kinematicTrainFree( TDynamicObject const &Head, std::span<TDynamicObject *const> const Train, bool const Standing, bool const Late, bool const Changed ) {
+
+    auto const others = [ &Head ]( TDynamicObject const *Vehicle ) {
+        return ( Vehicle != &Head ) && ( kinematicDriver( Vehicle ) != nullptr ); };
+    return std::ranges::all_of( Train, kinematicVehicle )
+        && false == std::ranges::any_of( Train, others )
+        && kinematicClear( Train, Standing, Late ? kinematicLateMargin : kinematicClearance )
+        && false == Changed;
+}
+
 } // namespace
 
 namespace {
@@ -677,37 +709,26 @@ vehicle_table::decideKinematicConsist( TDynamicObject &Head, TController const &
     auto const radius { Global.physics_lod + ( state.active ? 0.0 : std::min( kinematicHysteresis, Global.physics_lod ) ) };
     auto const inreach = [ &Head, radius ]( glm::dvec3 const &Observer ) {
         return glm::length2( Head.GetPosition() - Observer ) <= radius * radius; };
-    auto const others = [ &Head ]( TDynamicObject const *Vehicle ) {
-        return ( Vehicle != &Head ) && ( kinematicDriver( Vehicle ) != nullptr ); };
     // the speed is set in the frame of the vehicle the driver sits in
     auto const occupied { std::ranges::find( train, Driver.Occupied(), []( TDynamicObject const *Vehicle ) -> physics::Vehicle const * { return Vehicle->physics; } ) };
     auto *physics { occupied != train.end() ? ( *occupied )->physics : Head.physics };
     decision.occupied = physics;
     auto const now { Timer::GetTime() };
-    decision.standingsince = state.standingsince;
-    if( state.active || ( false == kinematicWaiting( Driver, *physics ) ) ) {
-        decision.standingsince = -1.0;
-    }
-    else if( decision.standingsince < 0.0 ) {
-        decision.standingsince = now;
-    }
-    auto const steady { ( state.active && state.waiting ) ?
-        ( physics->brakes.HandlePositionSmooth() == state.handle ) && ( physics->brakes.IndependentPosition() == state.independent ) :
-        kinematicBrakesSettled( train ) };
+    decision.standingsince = kinematicStandingSince( state.active || ( false == kinematicWaiting( Driver, *physics ) ), state.standingsince, now );
+    auto const steady { kinematicSteady( state.active && state.waiting, *physics, state.handle, state.independent, train ) };
     decision.stopping = Enabled && state.active && kinematicStoppingLate( Driver, *physics, state.stopping );
     decision.stood = Enabled && state.active && ( state.stood || state.stopping ) && kinematicHolding( *physics );
     // braking late, or standing after it: only a vehicle right at the ends of the consist hands it back to its forces
     auto const late { decision.stopping || decision.stood };
+    // the consist standing (for what it would run up to), and coupled or uncoupled since the last tick
+    auto const standing { state.active ? ( state.waiting || decision.stood ) : ( physics->Vel < kinematicStandingSpeed ) };
+    auto const changed { state.active && ( train.size() != state.vehicles ) };
     auto const eligible {
         Enabled
         && ( late
           || ( kinematicSpeed( Driver, *physics, state.active, state.waiting, decision.standingsince >= 0.0 ? now - decision.standingsince : -1.0, steady )
             && false == std::ranges::any_of( Observers, inreach ) ) )
-        && std::ranges::all_of( train, kinematicVehicle )
-        && false == std::ranges::any_of( train, others )
-        && kinematicClear( train, state.active ? ( state.waiting || decision.stood ) : ( physics->Vel < kinematicStandingSpeed ), late ? kinematicLateMargin : kinematicClearance )
-        // a consist coupled or uncoupled since the last tick goes by its forces again
-        && ( ( false == state.active ) || ( train.size() == state.vehicles ) ) };
+        && kinematicTrainFree( Head, train, standing, late, changed ) };
     decision.eligible = eligible;
     if( ( false == eligible ) && ( false == state.active ) ) {
         return decision;
@@ -769,13 +790,13 @@ vehicle_table::updateKinematicConsist( KinematicDecision const &Decision ) {
 void
 vehicle_table::placeKinematicVehicles() {
 
-    std::size_t constexpr VEHICLES_PER_THREAD { 128 };
+    std::size_t constexpr vehiclesPerThread { 128 };
     m_forked.assign( m_placed.size(), 0 );
     auto const place = [ this ]( std::size_t const Index ) {
         auto const at { m_placed[ Index ] };
         m_forked[ Index ] = ( m_items[ at ]->PlaceKinematic() ? 1 : 0 );
         m_positions[ at ] = m_items[ at ]->GetPosition(); };
-    if( auto const threads { std::min( worker_pool::capacity(), m_placed.size() / VEHICLES_PER_THREAD ) }; threads > 1 ) {
+    if( auto const threads { std::min( worker_pool::capacity(), m_placed.size() / vehiclesPerThread ) }; threads > 1 ) {
         Workers().run( m_placed.size(), threads, place );
     }
     else {
@@ -926,7 +947,10 @@ vehicle_table::update( double Deltatime, int Iterationcount ) {
     ++m_drawframe;
     auto &counts { Timer::subsystem.vehicles };
     counts.all = static_cast<unsigned int>( m_items.size() );
-    counts.enabled = counts.road = counts.ai = counts.active = 0;
+    counts.active = 0;
+    counts.ai = 0;
+    counts.road = 0;
+    counts.enabled = 0;
     counts.kind = {};
     counts.standing = {};
     counts.awake = {};
@@ -965,7 +989,7 @@ vehicle_table::update( double Deltatime, int Iterationcount ) {
         }
         auto const *vehicle { m_items[ index ] };
         auto const road { ( vehicle->physics->CategoryFlag & 2 ) != 0 };
-        auto const distant { glm::length2( vehicle->GetPosition() - camera ) > Timer::subsystem.VEHICLE_NEAR * Timer::subsystem.VEHICLE_NEAR };
+        auto const distant { glm::length2( vehicle->GetPosition() - camera ) > Timer::subsystem_stopwatches::VEHICLE_NEAR * Timer::subsystem_stopwatches::VEHICLE_NEAR };
         kinds[ index ] = static_cast<std::uint8_t>( ( road ? 2 : 0 ) + ( distant ? 1 : 0 ) );
         coarse[ index ] = static_cast<std::uint8_t>( roadlod && road && distant && ( false == vehicle->MechInside ) && ( Iterationcount > 1 ) );
         if( false == counted ) { continue; }
@@ -1215,10 +1239,15 @@ derail_motion::footprint footprint_of( TDynamicObject const &Vehicle ) {
     }
     auto const &shape { physics.OffTrack.shape() };
     // off the track, the length of its shape: of a road vehicle with no buffers longer than its definition
-    return derail_motion::footprint_of(
-        pose, physics.OffTrack.active() ? shape.length : physics.Dim.L,
-        physics.OffTrack.active() ? shape.width : ( physics.Dim.W > 0.5 ? physics.Dim.W : 3.0 ),
-        physics.OffTrack.active() ? shape.height : ( physics.Dim.H > 2.0 ? physics.Dim.H : 4.0 ) );
+    double length { physics.Dim.L };
+    double width { physics.Dim.W > 0.5 ? physics.Dim.W : 3.0 };
+    double height { physics.Dim.H > 2.0 ? physics.Dim.H : 4.0 };
+    if( physics.OffTrack.active() ) {
+        length = shape.length;
+        width = shape.width;
+        height = shape.height;
+    }
+    return derail_motion::footprint_of( pose, length, width, height );
 }
 
 // the vehicle as a body in a contact
@@ -1866,8 +1895,8 @@ vehicle_table::update_steps_parallel( double const Deltatime, int const Iteratio
                 return m_facts[ Index ].loading; } ) };
         ( loading ? m_maingroups : m_threadgroups ).push_back( static_cast<std::uint32_t>( group ) );
     }
-    std::sort(
-        std::begin( m_threadgroups ), std::end( m_threadgroups ),
+    std::ranges::sort(
+        m_threadgroups,
         [ this ]( std::uint32_t const Left, std::uint32_t const Right ) {
             return m_groups[ Left ].size() > m_groups[ Right ].size(); } );
     auto &counts { Timer::subsystem.vehicles };
@@ -2166,6 +2195,75 @@ vehicle_table::move_ahead( std::vector<std::uint32_t> const &Members ) {
     }
 }
 
+namespace {
+
+// the wire over the pantograph, from the one it had: the next ones along the span are tried until one is in reach of it, or it
+// loses the wire (hvPowerWire left empty) for the search in the region
+void followPantographWire( TAnimPant &Pantograph, glm::dvec3 const &pant0, glm::dvec3 const &vFront, glm::dvec3 const &vUp, glm::dvec3 const &vLeft ) {
+
+    for( int attempts = 0; attempts < 30; ++attempts ) {
+        // sanity check. shouldn't happen in theory, but did happen in practice
+        if( Pantograph.hvPowerWire == nullptr ) { break; }
+
+        // powtarzane aż do znalezienia odpowiedniego odcinka na liście dwukierunkowej
+        if( Pantograph.hvPowerWire->iLast & 0x3 ) {
+            // dla ostatniego i przedostatniego przęsła wymuszamy szukanie innego
+            // nie to, że nie ma, ale trzeba sprawdzić inne
+            Pantograph.hvPowerWire = nullptr;
+            break;
+        }
+        if( Pantograph.hvPowerWire->hvParallel ) {
+            // jeśli przęsło tworzy bieżnię wspólną, to trzeba sprawdzić pozostałe
+            // nie to, że nie ma, ale trzeba sprawdzić inne
+            Pantograph.hvPowerWire = nullptr;
+            break;
+        }
+        // obliczamy wyraz wolny równania płaszczyzny (to miejsce nie jest odpowienie)
+        // podstawiamy równanie parametryczne drutu do równania płaszczyzny pantografu
+        // TODO: investigate this routine with reardriver/negative speed, does it picks the right wire?
+        auto const fRaParam =
+            -( glm::dot( Pantograph.hvPowerWire->pPoint1, vFront ) - glm::dot( pant0, vFront ) )
+             / glm::dot( Pantograph.hvPowerWire->vParametric, vFront );
+
+        if( fRaParam < -0.001 ) {
+            // histereza rzędu 7cm na 70m typowego przęsła daje 1 promil
+            Pantograph.hvPowerWire = Pantograph.hvPowerWire->hvNext[ 0 ];
+            continue;
+        }
+        if( fRaParam > 1.001 ) {
+            Pantograph.hvPowerWire = Pantograph.hvPowerWire->hvNext[ 1 ];
+            continue;
+        }
+        // jeśli t jest w przedziale, wyznaczyć odległość wzdłuż wektorów vUp i vLeft
+        // punkt styku płaszczyzny z drutem (dla generatora łuku el.)
+        // where the wind blows the wire to (TTraction::sway_at(), drawn so by traction.vert)
+        auto const vStyk { Pantograph.hvPowerWire->pPoint1 + fRaParam * Pantograph.hvPowerWire->vParametric + Pantograph.hvPowerWire->sway_at( fRaParam ) };
+        auto const vGdzie { vStyk - pant0 }; // wektor
+        // odległość w pionie musi być w zasięgu ruchu "pionowego" pantografu
+        // musi się mieścić w przedziale ruchu pantografu
+        auto const fVertical { glm::dot( vGdzie, vUp ) };
+        // odległość w bok powinna być mniejsza niż pół szerokości pantografu
+        // to się musi mieścić w przedziale zależnym od szerokości pantografu
+        auto const fHorizontal { std::abs( glm::dot( vGdzie, vLeft ) ) - Pantograph.fWidth };
+        // jeśli w pionie albo w bok jest za daleko, to dany drut jest nieużyteczny
+        if( fHorizontal <= 0.0 ) {
+            // koniec pętli, aktualny drut pasuje
+            Pantograph.PantTraction = fVertical;
+            break;
+        }
+        else {
+            // the wire is outside contact area and as of now we don't have good detection of parallel sections
+            // as such there's no guaratee there isn't parallel section present.
+            // therefore we don't bother checking if the wire is still within range of guide horns
+            // but simply force area search for potential better option
+            Pantograph.hvPowerWire = nullptr;
+            break;
+        }
+    }
+}
+
+} // namespace
+
 // legacy method, checks for presence and height of traction wire for specified vehicle
 void
 vehicle_table::update_traction( TDynamicObject *Vehicle ) {
@@ -2182,65 +2280,7 @@ vehicle_table::update_traction( TDynamicObject *Vehicle ) {
             auto const pant0 { position + vLeft * pantograph->vPos.z + vUp * pantograph->vPos.y + vFront * pantograph->vPos.x };
             if( pantograph->hvPowerWire != nullptr ) {
                 // jeżeli znamy drut z poprzedniego przebiegu
-                for( int attempts = 0; attempts < 30; ++attempts ) {
-                    // sanity check. shouldn't happen in theory, but did happen in practice
-                    if( pantograph->hvPowerWire == nullptr ) { break; }
-
-                    // powtarzane aż do znalezienia odpowiedniego odcinka na liście dwukierunkowej
-                    if( pantograph->hvPowerWire->iLast & 0x3 ) {
-                        // dla ostatniego i przedostatniego przęsła wymuszamy szukanie innego
-                        // nie to, że nie ma, ale trzeba sprawdzić inne
-                        pantograph->hvPowerWire = nullptr;
-                        break;
-                    }
-                    if( pantograph->hvPowerWire->hvParallel ) {
-                        // jeśli przęsło tworzy bieżnię wspólną, to trzeba sprawdzić pozostałe
-                        // nie to, że nie ma, ale trzeba sprawdzić inne
-                        pantograph->hvPowerWire = nullptr;
-                        break;
-                    }
-                    // obliczamy wyraz wolny równania płaszczyzny (to miejsce nie jest odpowienie)
-                    // podstawiamy równanie parametryczne drutu do równania płaszczyzny pantografu
-                    // TODO: investigate this routine with reardriver/negative speed, does it picks the right wire?
-                    auto const fRaParam =
-                        -( glm::dot( pantograph->hvPowerWire->pPoint1, vFront ) - glm::dot( pant0, vFront ) )
-                         / glm::dot( pantograph->hvPowerWire->vParametric, vFront );
-
-                    if( fRaParam < -0.001 ) {
-                        // histereza rzędu 7cm na 70m typowego przęsła daje 1 promil
-                        pantograph->hvPowerWire = pantograph->hvPowerWire->hvNext[ 0 ];
-                        continue;
-                    }
-                    if( fRaParam > 1.001 ) {
-                        pantograph->hvPowerWire = pantograph->hvPowerWire->hvNext[ 1 ];
-                        continue;
-                    }
-                    // jeśli t jest w przedziale, wyznaczyć odległość wzdłuż wektorów vUp i vLeft
-                    // punkt styku płaszczyzny z drutem (dla generatora łuku el.)
-                    // where the wind blows the wire to (TTraction::sway_at(), drawn so by traction.vert)
-                    auto const vStyk { pantograph->hvPowerWire->pPoint1 + fRaParam * pantograph->hvPowerWire->vParametric + pantograph->hvPowerWire->sway_at( fRaParam ) };
-                    auto const vGdzie { vStyk - pant0 }; // wektor
-                    // odległość w pionie musi być w zasięgu ruchu "pionowego" pantografu
-                    // musi się mieścić w przedziale ruchu pantografu
-                    auto const fVertical { glm::dot( vGdzie, vUp ) };
-                    // odległość w bok powinna być mniejsza niż pół szerokości pantografu
-                    // to się musi mieścić w przedziale zależnym od szerokości pantografu
-                    auto const fHorizontal { std::abs( glm::dot( vGdzie, vLeft ) ) - pantograph->fWidth };
-                    // jeśli w pionie albo w bok jest za daleko, to dany drut jest nieużyteczny
-                    if( fHorizontal <= 0.0 ) {
-                        // koniec pętli, aktualny drut pasuje
-                        pantograph->PantTraction = fVertical;
-                        break;
-                    }
-                    else {
-                        // the wire is outside contact area and as of now we don't have good detection of parallel sections
-                        // as such there's no guaratee there isn't parallel section present.
-                        // therefore we don't bother checking if the wire is still within range of guide horns
-                        // but simply force area search for potential better option
-                        pantograph->hvPowerWire = nullptr;
-                        break;
-                    }
-                }
+                followPantographWire( *pantograph, pant0, vFront, vUp, vLeft );
             }
 
             if( pantograph->hvPowerWire == nullptr ) {

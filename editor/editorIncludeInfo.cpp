@@ -8,6 +8,7 @@ http://mozilla.org/MPL/2.0/.
 */
 
 #include "stdafx.h"
+#include "utilities/stringhash.h"
 #include "editor/editorIncludeInfo.hpp"
 
 #include "utilities/Globals.h"
@@ -16,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/translation.h"
 #include "editor/editorFormat.hpp"
 
+#include <array>
 #include <yaml-cpp/yaml.h>
 
 #include <algorithm>
@@ -28,6 +30,7 @@ http://mozilla.org/MPL/2.0/.
 #include <set>
 #include <sstream>
 #include <string_view>
+#include <thread>
 #include <tuple>
 #include <unordered_map>
 
@@ -395,18 +398,51 @@ bool load(std::string const &File, include_info &Info, std::string &Error)
 	return read_template(File, text, Error) && parse(text, Info, Error);
 }
 
-bool save(std::string const &File, include_info const &Info, std::string &Error)
+namespace
 {
-	template_text text;
-	if (false == read_template(File, text, Error))
+// the entry of the description is set to the value, or taken out if the value is empty
+void setOrRemove(YAML::Node &Document, char const *Key, std::string const &Value)
+{
+	if (false == Value.empty())
 	{
-		return false;
+		Document[Key] = Value;
 	}
-	std::string yaml;
+	else
+	{
+		Document.remove(Key);
+	}
+}
+
+// the entry of a parameter, made from the one of the existing description with the same id, to keep the entries we don't know
+YAML::Node parameterEntry(YAML::Node &Document, include_parameter const &Parameter)
+{
+	YAML::Node entry{YAML::NodeType::Map};
+	if (auto const existing{Document["params"]}; existing.IsDefined() && existing.IsSequence())
+	{
+		for (auto const &candidate : existing)
+		{
+			if (candidate.IsMap() && candidate["id"].as<int>(0) == Parameter.id)
+			{
+				entry = YAML::Clone(candidate);
+				break;
+			}
+		}
+	}
+	entry["id"] = Parameter.id;
+	entry["role"] = Parameter.role.empty() ? std::string{"free"} : Parameter.role;
+	setOrRemove(entry, "label", Parameter.label);
+	setOrRemove(entry, "default", Parameter.value);
+	entry.SetStyle(YAML::EmitterStyle::Flow);
+	return entry;
+}
+
+// the description as yaml, from the existing one with the entries we don't know kept; false with Error if it can't be
+bool describe(std::string const &Existing, include_info const &Info, std::string &Yaml, std::string &Error)
+{
 	try
 	{
 		// start with the existing description, to keep the entries we don't know
-		auto document{YAML::Load(text.yaml)};
+		auto document{YAML::Load(Existing)};
 		if (false == document.IsNull() && false == document.IsMap())
 		{
 			Error = STR_C("the existing description isn't a list of named values");
@@ -416,55 +452,14 @@ bool save(std::string const &File, include_info const &Info, std::string &Error)
 		{
 			document["version"] = 1;
 		}
-		auto const set = [&](char const *Key, std::string const &Value) {
-			if (false == Value.empty())
-			{
-				document[Key] = Value;
-			}
-			else
-			{
-				document.remove(Key);
-			}
-		};
-		set("name", Info.name);
-		set("category", Info.category);
-		set("description", Info.description);
+		setOrRemove(document, "name", Info.name);
+		setOrRemove(document, "category", Info.category);
+		setOrRemove(document, "description", Info.description);
 
 		YAML::Node parameters{YAML::NodeType::Sequence};
 		for (auto const &parameter : Info.parameters)
 		{
-			YAML::Node entry{YAML::NodeType::Map};
-			if (auto const existing{document["params"]}; existing.IsDefined() && existing.IsSequence())
-			{
-				for (auto const &candidate : existing)
-				{
-					if (candidate.IsMap() && candidate["id"].as<int>(0) == parameter.id)
-					{
-						entry = YAML::Clone(candidate);
-						break;
-					}
-				}
-			}
-			entry["id"] = parameter.id;
-			entry["role"] = parameter.role.empty() ? std::string{"free"} : parameter.role;
-			if (false == parameter.label.empty())
-			{
-				entry["label"] = parameter.label;
-			}
-			else
-			{
-				entry.remove("label");
-			}
-			if (false == parameter.value.empty())
-			{
-				entry["default"] = parameter.value;
-			}
-			else
-			{
-				entry.remove("default");
-			}
-			entry.SetStyle(YAML::EmitterStyle::Flow);
-			parameters.push_back(entry);
+			parameters.push_back(parameterEntry(document, parameter));
 		}
 		if (parameters.size() > 0)
 		{
@@ -477,11 +472,27 @@ bool save(std::string const &File, include_info const &Info, std::string &Error)
 
 		YAML::Emitter emitter;
 		emitter << document;
-		yaml = emitter.c_str();
+		Yaml = emitter.c_str();
 	}
 	catch (YAML::Exception const &exception)
 	{
 		Error = format(STR_C("the existing description is malformed, fix or remove it first: %s"), exception.what());
+		return false;
+	}
+	return true;
+}
+} // namespace
+
+bool save(std::string const &File, include_info const &Info, std::string &Error)
+{
+	template_text text;
+	if (false == read_template(File, text, Error))
+	{
+		return false;
+	}
+	std::string yaml;
+	if (false == describe(text.yaml, Info, yaml, Error))
+	{
 		return false;
 	}
 	if (false == text.utf8)
@@ -931,9 +942,9 @@ std::string directive(std::string const &File, include_info const &Info, int con
 		{
 			// names have to be unique in the scenery. the default value, or the name of the template, makes them recognizable
 			static std::mt19937 engine{std::random_device{}()}; // NOSONAR
-			char suffix[16];
-			*std::format_to_n(suffix, sizeof(suffix) - 1, "_{:08x}", static_cast<unsigned int>(engine())).out = '\0';
-			value = (value.empty() ? std::filesystem::path(File).stem().string() : value) + suffix;
+			std::array<char, 16> suffix;
+			*std::format_to_n(suffix.data(), sizeof(suffix) - 1, "_{:08x}", static_cast<unsigned int>(engine())).out = '\0';
+			value = (value.empty() ? std::filesystem::path(File).stem().string() : value) + suffix.data();
 		}
 		values.emplace_back(value);
 	}
@@ -1049,6 +1060,7 @@ struct editorIncludeBank::search
 {
 	std::atomic<bool> stop{false};
 	std::future<std::vector<found_template>> result;
+	std::jthread worker; // runs the search; declared after the result, so it is joined first
 	std::chrono::steady_clock::time_point started{std::chrono::steady_clock::now()};
 
 	~search()
@@ -1076,7 +1088,9 @@ void editorIncludeBank::rescan()
 		return;
 	}
 	m_search = std::make_shared<search>();
-	m_search->result = std::async(std::launch::async, find_templates, std::filesystem::path(Global.asCurrentSceneryPath), std::cref(m_search->stop));
+	std::packaged_task<std::vector<found_template>()> scan{[path = std::filesystem::path(Global.asCurrentSceneryPath), stop = &m_search->stop]() { return find_templates(path, *stop); }};
+	m_search->result = scan.get_future();
+	m_search->worker = std::jthread{std::move(scan)};
 }
 
 bool editorIncludeBank::poll()
@@ -1089,10 +1103,10 @@ bool editorIncludeBank::poll()
 	auto const seconds{std::chrono::duration<double>(std::chrono::steady_clock::now() - m_search->started).count()};
 	m_search.reset();
 	// the node bank may hold one of the templates selected, the statements stay in place across the scans
-	std::unordered_map<std::string, std::shared_ptr<std::string>> statements;
+	std::unordered_map<std::string, std::shared_ptr<std::string>, string_hash, std::equal_to<>> statements;
 	for (auto &entry : m_entries)
 	{
-		statements.emplace(entry.file, entry.statement);
+		statements.try_emplace(entry.file, entry.statement);
 	}
 	m_entries.clear();
 	m_scanned = true;

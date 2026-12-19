@@ -152,10 +152,10 @@ public:
             std::scoped_lock lock( m_mutex );
             m_last = {};
             m_last.events = m_events;
-            for( auto const &owner : m_owners ) {
-                if( owner.second.events > m_last.busiestevents ) {
-                    m_last.busiestevents = owner.second.events;
-                    m_last.busiest = ( owner.second.type ? *owner.second.type : std::string{} ) + " " + ( owner.second.name ? *owner.second.name : std::string{} ); } }
+            for( auto const &[ownerkey, ownerinfo] : m_owners ) {
+                if( ownerinfo.events > m_last.busiestevents ) {
+                    m_last.busiestevents = ownerinfo.events;
+                    m_last.busiest = ( ownerinfo.type ? *ownerinfo.type : std::string{} ) + " " + ( ownerinfo.name ? *ownerinfo.name : std::string{} ); } }
             m_events = {};
             m_owners.clear();
             m_start = now; }

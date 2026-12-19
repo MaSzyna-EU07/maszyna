@@ -26,8 +26,6 @@ std::ofstream output; // standardowy "log.txt", można go wyłączyć
 std::ofstream errors; // lista błędów "errors.txt", zawsze działa
 std::ofstream comms; // lista komunikatow "comms.txt", można go wyłączyć
 
-char const endstring[10] = "\n";
-
 
 std::string filename_date() {
     ::SYSTEMTIME st;
@@ -204,9 +202,20 @@ void LogService()
 }
 
 
+namespace
+{
+// set on a thread which reads again what was logged once already (SetLogMuted())
+thread_local bool logMuted{false};
+} // namespace
+
+void SetLogMuted(bool const Muted)
+{
+	logMuted = Muted;
+}
+
 bool ShouldSkipLog(std::string_view str, logtype type)
 {
-	return str.empty() ||
+	return logMuted || str.empty() ||
 		   TestFlag(Global.DisabledLogTypes, static_cast<unsigned int>(type));
 }
 

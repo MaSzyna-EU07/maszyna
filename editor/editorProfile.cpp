@@ -147,7 +147,7 @@ std::optional<pvi> jointOf(line const &Line, context const &Context, pvi const &
 void complete(line &Line, context const &Context)
 {
 	auto &points{Line.points};
-	points.erase(std::ranges::remove_if(points, [](pvi const &Point) { return Point.joint; }).begin(), points.end());
+	std::erase_if(points, [](pvi const &Point) { return Point.joint; });
 	if (points.size() < 2)
 		return;
 	bool const start{Line.join_start && Context.start_joined};
@@ -1149,7 +1149,7 @@ void GroundFit::holdHeights()
 	for (std::size_t first = 0; first < bounds.size();)
 	{
 		auto last{first + 1};
-		while (last < bounds.size() && bounds[last].cell + bounds[last].part - bounds[first].cell - bounds[first].part <= 1.0)
+		while (last < bounds.size() && static_cast<double>(bounds[last].cell) + bounds[last].part - static_cast<double>(bounds[first].cell) - bounds[first].part <= 1.0)
 			++last;
 		auto low{-std::numeric_limits<double>::max()};
 		auto high{std::numeric_limits<double>::max()};

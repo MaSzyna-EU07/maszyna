@@ -65,7 +65,7 @@ class cParser //: public std::stringstream
         buffer_TEXT
     };
     // constructors:
-    cParser(std::string const &Stream, buffertype const Type = buffer_TEXT, std::string Path = "", bool const Loadtraction = true, std::vector<std::string> Parameters = std::vector<std::string>(), bool allowRandom = false );
+    explicit cParser(std::string const &Stream, buffertype const Type = buffer_TEXT, std::string Path = "", bool const Loadtraction = true, std::vector<std::string> Parameters = std::vector<std::string>(), bool allowRandom = false );
     // a parser which gives back what the tape recorded (utilities/parsertape.h), token by token, with the state the reader may ask
     // about and the side effects of the includes at the same places; the tape has to outlive the parser
     explicit cParser( parser_tape::reader &Tape );
@@ -182,7 +182,7 @@ class cParser //: public std::stringstream
 	void startRecording( parser_tape::writer &Tape );
 	// puts the file into the list of files of the tape being recorded, if one is: a file the scenery depends on without a token from
 	// it, as the terrain files of a terrain directive
-	void recordFile( std::string const &Name );
+	void recordFile( std::string const &Name ) const;
 	// moves past the next token equal to Endmark, reading the tokens up to it as getToken() does. a tape being recorded gets only that
 	// last token: for a span the loader passes over whatever it holds (the geometry the binary terrain file stands in for), so that
 	// its replay passes over it in one read
@@ -244,6 +244,10 @@ class cParser //: public std::stringstream
             head = 0; }
     };
 	void startIncludeFromParser(cParser &srcParser, bool ToLower, std::string includefile);
+	bool leaveTerrainOut(cParser &srcParser, std::string const &includefile, std::string const &layername);
+	bool takeIncludeTape(std::string const &includefile, std::vector<std::string> const &includeparameters);
+	void openIncludeFile(std::string const &includefile, std::vector<std::string> includeparameters);
+	void openIncludeLayer(std::string const &includefile, std::string const &layername);
 	scene::include_site include_site() const;
 	// opens the file the include directive the token starts names; true if it was one, and the next token is to be read in its place
 	bool handleIncludeIfPresent(std::string_view token, bool ToLower, const char *Break);
@@ -253,7 +257,7 @@ class cParser //: public std::stringstream
     void readToken(std::string& out, bool ToLower = true, const char *Break = "\n\r\t ;");
 	// what readToken() does without a tape
 	void readTokenSource(std::string &out, bool ToLower, const char *Break);
-	void recordToken(std::string const &Token);
+	void recordToken(std::string const &Token) const;
 	// Name() without a copy: the tape gets it for every token it records
 	std::string const &fullName() const;
 	void replayToken(std::string &out);

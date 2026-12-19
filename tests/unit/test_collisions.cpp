@@ -173,7 +173,14 @@ crash_outcome freight_crash(double const Speed, double const Radius, double cons
 	crash_outcome result;
 	for (std::size_t i = 0; i < train.size(); ++i) {
 		auto const &vehicle{train[i].physics()};
-		auto const name{i < standing ? std::format("standing {}", standing - 1 - i) : i == standing ? std::string{"locomotive"} : std::format("running {}", i - standing - 1)};
+		std::string name;
+		if (i < standing) {
+			name = std::format("standing {}", standing - 1 - i);
+		} else if (i == standing) {
+			name = "locomotive";
+		} else {
+			name = std::format("running {}", i - standing - 1);
+		}
 		for (auto const end : VehicleEnds) {
 			if (vehicle.Couplers[end].crush >= cl::crush_mark) {
 				++result.crushed;
@@ -1785,14 +1792,14 @@ std::vector<head_on_vehicle> szczekociny(double const Tlk = 98.0, double const I
 	for (int i = 4; i >= 0; --i) {
 		auto &physics{train[i].physics()};
 		auto const name{i == 4 ? std::string{"ET22"} : std::format("IR {}", 4 - i)};
-		result.push_back({name, derailed(physics), physics.Couplers[VehicleEnd::rear].crush, physics.Couplers[VehicleEnd::front].crush,
-		                  i > 0 && physics.Couplers[VehicleEnd::front].CouplingFlag != Coupling::none});
+		result.emplace_back(name, derailed(physics), physics.Couplers[VehicleEnd::rear].crush, physics.Couplers[VehicleEnd::front].crush,
+		                  i > 0 && physics.Couplers[VehicleEnd::front].CouplingFlag != Coupling::none);
 	}
 	for (std::size_t i = 5; i < train.size(); ++i) {
 		auto &physics{train[i].physics()};
 		auto const name{i == 5 ? std::string{"EP09"} : std::format("TLK {}", i - 5)};
-		result.push_back({name, derailed(physics), physics.Couplers[VehicleEnd::front].crush, physics.Couplers[VehicleEnd::rear].crush,
-		                  i + 1 < train.size() && physics.Couplers[VehicleEnd::rear].CouplingFlag != Coupling::none});
+		result.emplace_back(name, derailed(physics), physics.Couplers[VehicleEnd::front].crush, physics.Couplers[VehicleEnd::rear].crush,
+		                  i + 1 < train.size() && physics.Couplers[VehicleEnd::rear].CouplingFlag != Coupling::none);
 	}
 	return result;
 }

@@ -22,6 +22,7 @@ http://mozilla.org/MPL/2.0/.
 #include <optional>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <vector>
 
 #include <glm/glm.hpp>
@@ -84,6 +85,7 @@ private:
 	std::vector<place> m_found;
 	bool m_failed{false};
 	std::future<std::optional<std::vector<place>>> m_answer;
+	std::jthread m_worker; // runs the request; declared after the answer, so it is joined first
 	std::shared_ptr<std::atomic<bool>> m_stop{std::make_shared<std::atomic<bool>>(false)};
 };
 

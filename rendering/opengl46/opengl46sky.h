@@ -47,7 +47,7 @@ class opengl46_sky
 	// switched off
 	void init();
 	// binds the buffers the shaders read; bindings are context state, so done in every context
-	void bind();
+	void bind() const;
 	// works out the light of the sky for the frame and replaces with it the colours of Sunlight (diffuse, ambient) and
 	// Fogcolor, which come in as the simulation set them. runs the compute passes, so it is called in the main context,
 	// before the passes of the frame. Sundirection and Sunangle (degrees) are those of the sun, also when the moon is the key light

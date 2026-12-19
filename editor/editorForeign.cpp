@@ -315,7 +315,7 @@ bool parse_line(std::string const &Line, source &Out, std::string &Problem)
 			Out.terrarium = value == "terrarium";
 		else if (key == "area")
 		{
-			double values[4];
+			std::array<double, 4> values;
 			std::istringstream parts{value};
 			std::string part;
 			int count{0};
@@ -427,7 +427,7 @@ void load(registry &Registry)
 		}
 	}
 	std::ranges::stable_sort(Registry.sources, [](source const &Left, source const &Right) { return Left.priority < Right.priority; });
-	int counts[3]{0, 0, 0};
+	std::array<int, 3> counts{0, 0, 0};
 	for (auto const &item : Registry.sources)
 		++counts[static_cast<int>(item.what)];
 	Registry.status = std::format("{} imagery, {} terrain, {} map layers\n{}", counts[0], counts[1], counts[2], status.str());
@@ -1015,9 +1015,9 @@ fetched fetch_service(editor_http::client &Client, source const &Source, target_
 	auto url{replace_all(Source.url, "{bbox}", format_bbox(minx, miny, maxx, maxy, degrees))};
 	// the corners one by one, for WCS 2.0 (SUBSET=E({minx},{maxx})&SUBSET=N({miny},{maxy}))
 	auto const number = [&](double const Value) {
-		char buffer[48];
-		std::snprintf(buffer, sizeof(buffer), degrees ? "%.8f" : "%.3f", Value);
-		return std::string{buffer};
+		std::array<char, 48> buffer;
+		std::snprintf(buffer.data(), sizeof(buffer), degrees ? "%.8f" : "%.3f", Value);
+		return std::string{buffer.data()};
 	};
 	url = replace_all(url, "{minx}", number(minx));
 	url = replace_all(url, "{miny}", number(miny));

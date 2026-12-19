@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/translation.h"
 
 #include "imgui/imgui.h"
+#include <array>
 #include <algorithm>
 #include <cmath>
 #include <format>
@@ -121,7 +122,7 @@ bool add_parts(std::vector<switch_design::part> &Parts)
 bool edit_part(switch_design::part &part, int const i, bool const Editable, int &Pointing, int const Pointed, int &up, int &erase)
 {
 	bool changed{false};
-	char const *kinds[] = {STR_C("Straight"), STR_C("Arc"), STR_C("Transition")};
+	std::array kinds{STR_C("Straight"), STR_C("Arc"), STR_C("Transition")};
 	ImGui::PushID(i);
 	ImGui::AlignTextToFramePadding();
 	ImGui::Text("%d.", i + 1);
@@ -129,7 +130,7 @@ bool edit_part(switch_design::part &part, int const i, bool const Editable, int 
 	ImGui::SameLine();
 	auto kind{static_cast<int>(kind_of(part))};
 	ImGui::SetNextItemWidth(130.0f);
-	if (ImGui::Combo("##kind", &kind, kinds, 3))
+	if (ImGui::Combo("##kind", &kind, kinds.data(), 3))
 	{
 		set_kind(part, static_cast<part_kind>(kind));
 		changed = true;
@@ -741,20 +742,20 @@ void editor_mode::render_switch_designer()
 	};
 	if (begin_fields("##designfields", 0.5f))
 	{
-		char name[96];
-		*std::format_to_n(name, sizeof(name) - 1, "{}", entry.name).out = '\0';
+		std::array<char, 96> name;
+		*std::format_to_n(name.data(), sizeof(name) - 1, "{}", entry.name).out = '\0';
 		field_row("Name##designname");
-		if (ImGui::InputText("##designname", name, sizeof(name)))
+		if (ImGui::InputText("##designname", name.data(), sizeof(name)))
 		{
-			entry.name = name;
+			entry.name = name.data();
 			changed = true;
 		}
 		item_tooltip("The name of the template, as the switch tool lists it");
-		char const *types[] = {STR_C("Rz ordinary"), STR_C("Rpd double, to both sides"), STR_C("Rpj double, to one side"), STR_C("Rps double, symmetric")};
+		std::array types{STR_C("Rz ordinary"), STR_C("Rpd double, to both sides"), STR_C("Rpj double, to one side"), STR_C("Rps double, symmetric")};
 		std::array codes{"Rz", "Rpd", "Rpj", "Rps"};
 		int type{entry.type == "Rpd" ? 1 : entry.type == "Rpj" ? 2 : entry.type == "Rps" ? 3 : 0};
 		field_row("Type##designtype");
-		if (ImGui::Combo("##designtype", &type, types, 4))
+		if (ImGui::Combo("##designtype", &type, types.data(), 4))
 		{
 			entry.type = codes[type];
 			if (type > 0 && entry.stagger <= 0.0)
@@ -893,12 +894,12 @@ void editor_mode::render_switch_designer()
 		item_tooltip("The rail of the switch and its blades: where they start, at what angle, where they end and how far they move");
 		if (begin_fields("##designmorefields", 0.5f))
 		{
-			char rail[32];
-			std::snprintf(rail, sizeof(rail), "%s", entry.rail == "-" ? "" : entry.rail.c_str());
+			std::array<char, 32> rail;
+			std::snprintf(rail.data(), sizeof(rail), "%s", entry.rail == "-" ? "" : entry.rail.c_str());
 			field_row("Rail##designrail");
-			if (ImGui::InputText("##designrail", rail, sizeof(rail)))
+			if (ImGui::InputText("##designrail", rail.data(), sizeof(rail)))
 			{
-				entry.rail = rail[0] != '\0' ? std::string{rail} : std::string{"-"};
+				entry.rail = rail[0] != '\0' ? std::string{rail.data()} : std::string{"-"};
 				changed = true;
 			}
 			item_tooltip("Rail of the switch kept in its record: 60E1, 49E1...");

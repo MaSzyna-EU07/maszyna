@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include "utilities/stringhash.h"
 #include <unordered_map>
 #include <unordered_set>
 #include <string>
@@ -241,7 +242,7 @@ public:
             m_items = std::move( items );
             m_orders = std::move( orders );
             m_births = std::move( births );
-            std::unordered_set<std::string> orphaned;
+            std::unordered_set<std::string, string_hash, std::equal_to<>> orphaned;
             for( auto entry { m_itemmap.begin() }; entry != m_itemmap.end(); ) {
                 if( auto const place { places[ entry->second ] }; place != gone ) {
                     entry->second = place;

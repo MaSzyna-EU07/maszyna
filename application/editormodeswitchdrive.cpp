@@ -251,7 +251,7 @@ void editor_mode::switch_drives_committed(std::vector<TTrack *> const &Tracks)
 	if (m_infra_suspended)
 		return;
 	// a copy: each directive set below empties the drives kept
-	std::optional<std::map<std::string, switch_drive>> drives;
+	std::optional<std::map<std::string, switch_drive, std::less<>>> drives;
 	for (auto const *track : Tracks)
 	{
 		if (track == nullptr || track->m_editorremoved || track->eType != tt_Switch)
@@ -266,8 +266,7 @@ void editor_mode::switch_drives_committed(std::vector<TTrack *> const &Tracks)
 		auto const &drive{found->second.standing};
 		auto const &included{scene::Layers.instance(drive.instance)};
 		include_info info;
-		std::string error;
-		if (included.file == nullptr || false == editor_includes::load(*included.file, info, error))
+		if (std::string error; included.file == nullptr || false == editor_includes::load(*included.file, info, error))
 			continue;
 		auto const local{spot->location + glm::dvec3{0.0, m_switch.drives[found->second.family].heights[found->second.index], 0.0} - included.context.offset};
 		auto values{drive.values};
@@ -323,8 +322,7 @@ bool editor_mode::place_switch_drive(TTrack &Switch)
 		}
 		return replace_switch_drive(Switch, tool.drive, (present->index & 1) != (driveright ? 1 : 0));
 	}
-	std::string error;
-	if (place_templates({item}, error) == 0)
+	if (std::string error; place_templates({item}, error) == 0)
 	{
 		tool.status = refused(STR_C("The drive couldn't be placed: ") + error);
 		return false;
@@ -344,7 +342,7 @@ std::optional<editor_mode::switch_drive> editor_mode::find_switch_drive(TTrack c
 
 // each include is read from its scenery file, so the drives of all the switches are read at once: done for each switch, the start of a
 // scenery of a few hundred took a quarter of a minute. Kept for the frame, while no include comes or goes; the first drive of a switch counts
-std::map<std::string, editor_mode::switch_drive> const &editor_mode::switch_drives_standing(bool const Wait)
+std::map<std::string, editor_mode::switch_drive, std::less<>> const &editor_mode::switch_drives_standing(bool const Wait)
 {
 	auto const &tool{m_switch};
 	scan_switch_drives(Wait);
@@ -567,8 +565,7 @@ bool editor_mode::replace_switch_drive(TTrack &Switch, int const Family, bool co
 		tool.status = refused(STR_C("The drive of this switch can't be changed in its file"));
 		return false;
 	}
-	std::string error;
-	if (place_templates({item}, error) == 0)
+	if (std::string error; place_templates({item}, error) == 0)
 	{
 		scene::Layers.removed(found.instance, false);
 		m_history.pop_back();
