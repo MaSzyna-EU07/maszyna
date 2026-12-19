@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/common/fargrass.h"
 #include "scene/scene.h"
 #include "scene/grassclumps.h"
+#include "scene/grassground.h"
 #include "simulation/simulation.h"
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
@@ -276,31 +277,6 @@ bool holeKept(bool const Marked, bool const Cut, std::uint8_t const Sample, std:
 	return Cut ? Sample != 0 : Sample != Mark;
 }
 
-// a kind of the grass palette as the renderer takes it
-gfx::grass_kind grassKindOf(heightmap::grass_def const &kind)
-{
-	gfx::grass_kind entry;
-	// the palette holds the colours as they're seen, the renderer lights them in linear rgb
-	entry.base = glm::pow(glm::clamp(kind.base, glm::vec3{0.f}, glm::vec3{1.f}), glm::vec3{2.2f});
-	entry.tip = glm::pow(glm::clamp(kind.tip, glm::vec3{0.f}, glm::vec3{1.f}), glm::vec3{2.2f});
-	entry.height = kind.height;
-	entry.variation = kind.variation;
-	entry.width = kind.width;
-	entry.density = kind.density;
-	entry.bend = kind.bend;
-	entry.dry = glm::pow(glm::clamp(kind.dry, glm::vec3{0.f}, glm::vec3{1.f}), glm::vec3{2.2f});
-	entry.seasonal = kind.seasonal;
-	entry.archetype = static_cast<int>(kind.archetype);
-	entry.head = glm::pow(glm::clamp(kind.head, glm::vec3{0.f}, glm::vec3{1.f}), glm::vec3{2.2f});
-	entry.head_length = kind.head_length;
-	entry.head_width = kind.head_width;
-	entry.head_droop = kind.head_droop;
-	entry.awns = kind.awns;
-	entry.translucency = kind.translucency;
-	entry.sheen = kind.sheen;
-	entry.reach = kind.reach;
-	return entry;
-}
 
 } // namespace
 
@@ -675,7 +651,7 @@ void terrain_streamer::updateFarGrass(editor_terrain &Chunk) const
 	}
 	std::vector<gfx::grass_kind> palette;
 	for (auto const &kind : m_manifest.grass)
-		palette.push_back(grassKindOf(kind));
+		palette.push_back(heightmap::GrassKind(kind));
 	std::array<int, 4> kinds{-1, -1, -1, -1};
 	for (std::size_t slot = 0; slot < std::min<std::size_t>(count, kinds.size()); ++slot)
 		kinds[slot] = data.grass_kinds[slot];
@@ -1126,7 +1102,7 @@ void terrain_streamer::publish_grass(glm::dvec3 const &Camera) const
 	{
 		for (auto const &kind : m_manifest.grass)
 		{
-			kinds.push_back(grassKindOf(kind));
+			kinds.push_back(heightmap::GrassKind(kind));
 		}
 		// the crops can reach further than the grass
 		auto farthest{std::max(Global.gfx_grass_distance, Global.gfx_grass_fadedistance)};
@@ -1176,6 +1152,9 @@ void terrain_streamer::publish_grass(glm::dvec3 const &Camera) const
 	// and the clumps of grass of the classic scenery around (gfx.grass.classic)
 	if (scene::ClassicGrassClumps::Wanted())
 		scene::GrassClumps.Publish(Camera, scene::ClassicGrassClumps::Reach(), kinds, chunks);
+	// and the grass of its ground (gfx.grass.ground)
+	if (scene::ClassicGrassGround::Wanted())
+		scene::GrassGround.Publish(Camera, scene::ClassicGrassClumps::Reach(), kinds, chunks);
 	GfxRenderer->Terrain_Grass(kinds, chunks);
 }
 

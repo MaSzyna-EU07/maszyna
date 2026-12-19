@@ -99,7 +99,16 @@ bool TTrain::Init(TDynamicObject *NewDynamicObject, bool e3d)
 { // powiązanie ręcznego sterowania kabiną z pojazdem
 	if (NewDynamicObject->Mechanik == nullptr)
 	{
-		auto const activecab{(NewDynamicObject->physics->CabOccupied() > 0 ? "1" : NewDynamicObject->physics->CabOccupied() < 0 ? "2" : "p")};
+		auto const occupiedcab{NewDynamicObject->physics->CabOccupied()};
+		char const *activecab{"p"};
+		if (occupiedcab > 0)
+		{
+			activecab = "1";
+		}
+		else if (occupiedcab < 0)
+		{
+			activecab = "2";
+		}
 		NewDynamicObject->create_controller(activecab, NewDynamicObject->ctOwner != nullptr);
 	}
 
@@ -111,7 +120,15 @@ bool TTrain::Init(TDynamicObject *NewDynamicObject, bool e3d)
 
 	fMainRelayTimer = 0; // Hunter, do k...y nędzy, ustawiaj wartości początkowe zmiennych!
 
-	iCabn = occupied->CabOccupied() > 0 ? 1 : occupied->CabOccupied() < 0 ? 2 : 0;
+	iCabn = 0;
+	if (occupied->CabOccupied() > 0)
+	{
+		iCabn = 1;
+	}
+	else if (occupied->CabOccupied() < 0)
+	{
+		iCabn = 2;
+	}
 
 	{
 		Global.CurrentMaxTextureSize = Global.iMaxCabTextureSize;
@@ -706,6 +723,8 @@ void TTrain::DynamicSet(TDynamicObject *d)
 	}
 
 	controlled = DynamicObject->FindPowered()->physics;
+	// a converter found running has started before the player came: its compressor running doesn't overload it
+	fConverterTimer = controlled->converter.IsRunning() ? fConverterPrzekaznik : 0.0f;
 	secondUnit = nullptr; // gdyby się nic nie znalazło
 	if (occupied->Power > 1.0) // dwuczłonowe lub ukrotnienia, żeby nie szukać każdorazowo
 	{

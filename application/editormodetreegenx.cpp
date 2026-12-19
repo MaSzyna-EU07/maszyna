@@ -28,6 +28,9 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulation.h"
 #include "utilities/Logs.h"
 #include "utilities/translation.h"
+#include "editor/editorIncludeInfo.hpp"
+#include "scene/scenelayers.h"
+#include "world/trees/treeclassic.h"
 #include "world/trees/treemath.h"
 #include "world/trees/treepool.h"
 #include "imgui/imgui.h"
@@ -300,7 +303,8 @@ namespace
 // the trees of the data the sieve keeps, all the counties read; a tree of a sheet across a border, given by both, once. The ones
 // it doesn't keep are let go as they're read, not gathered first. A tree given twice goes to the sieve once, so its counts
 // count it once, as when the duplicates were taken out before the sieve
-std::vector<zielsko::tree> zielsko_trees(std::string const &Folder, std::function<bool(zielsko::tree const &)> const &Keep)
+template <typename Predicate>
+std::vector<zielsko::tree> zielsko_trees(std::string const &Folder, Predicate const &Keep)
 {
 	std::vector<zielsko::tree> data;
 	std::unordered_set<std::uint64_t> seen;
@@ -367,6 +371,31 @@ void renderMixTable(Entries &entries, std::vector<std::string> const &ids, std::
 	}
 }
 
+// whether the tree is dropped, counted in Count when it is
+bool countedIf(bool const Dropped, std::size_t &Count)
+{
+	if (Dropped)
+		++Count;
+	return Dropped;
+}
+
+// a tree of a forest or of young growth is placed as of a forest, the others in the open
+trees::form formOfCover(trees::cover const Kind)
+{
+	return Kind == trees::cover::forest || Kind == trees::cover::young ? trees::form::forest : trees::form::open;
+}
+
+// the candidates cut to the limit; how many were over it
+template <typename Candidates>
+std::size_t trimTo(Candidates &Result, std::size_t const Limit)
+{
+	if (Result.size() <= Limit)
+		return 0;
+	auto const over{Result.size() - Limit};
+	Result.resize(Limit);
+	return over;
+}
+
 } // namespace
 
 std::vector<editor_mode::treegenx_candidate> editor_mode::treegenx_candidates()
@@ -398,15 +427,7 @@ std::vector<editor_mode::treegenx_candidate> editor_mode::treegenx_candidates()
 	// the trees too low, outside the area or too far from the tracks let go as they're read
 	auto const keep = [this, &settings, &rails, east0, north0, farthest, &low, &outside, &too_far](zielsko::tree const &Tree) {
 		glm::dvec2 const at{east0 - Tree.east, Tree.north - north0};
-		if (Tree.height < settings.lowest)
-			++low;
-		else if (false == treegenx_in_scope(at))
-			++outside;
-		else if (rails.distance(at.x, at.y, farthest) > farthest)
-			++too_far;
-		else
-			return true;
-		return false;
+		return false == (countedIf(Tree.height < settings.lowest, low) || countedIf(false == treegenx_in_scope(at), outside) || countedIf(rails.distance(at.x, at.y, farthest) > farthest, too_far));
 	};
 	auto data{zielsko_trees(zielsko_folder(), keep)};
 	m_treegenx_sieve.clear();
@@ -454,17 +475,11 @@ std::vector<editor_mode::treegenx_candidate> editor_mode::treegenx_candidates()
 		auto species{trees::choose(place, m_treegenx_mixes, seed_of(at))};
 		if (species.empty())
 			continue;
-		auto const forested{place.forest.kind == trees::cover::forest || place.forest.kind == trees::cover::young};
-		result.emplace_back(at, tree.height, static_cast<float>(track), std::move(species), forested ? trees::form::forest : trees::form::open);
+		result.emplace_back(at, tree.height, static_cast<float>(track), std::move(species), formOfCover(place.forest.kind));
 	}
 	// the nearest to the tracks first, as far as the limit
 	std::ranges::sort(result, {}, &treegenx_candidate::track);
-	std::size_t over{0};
-	if (auto const limit{static_cast<std::size_t>(std::max(0, settings.limit))}; result.size() > limit)
-	{
-		over = result.size() - limit;
-		result.resize(limit);
-	}
+	auto const over{trimTo(result, static_cast<std::size_t>(std::max(0, settings.limit)))};
 	m_treegenx_sieve = format(STR_C("Of %zu trees of the data: %zu too low, %zu outside the area, %zu too far from the tracks, %zu too near them, %zu by a road, "
 	                                "%zu in water, %zu too close to another, %zu over the limit; %zu left"),
 	                          read, low, outside, too_far, too_near, by_road, wet, crowded, over, result.size());
@@ -558,6 +573,66 @@ std::size_t editor_mode::treegenx_remove(bool const Joined)
 	return found.size();
 }
 
+void editor_mode::treegenx_convert_classic()
+{
+	// each include of tree.inc, treesmall.inc or treebig.inc within the area goes, and the model node the include reads with
+	// treegenx.classic is planted at its place in the layer of the include, so a file shared by several scenarios keeps its trees: the
+	// scenery saved has the trees of TreeGenX whatever the switch
+	EditorSnapshot step;
+	step.action = EditorSnapshot::Action::Array;
+	step.joined = true; // with the removal of the includes, which goes into the history first
+	std::vector<scene::instance_handle> converted;
+	std::size_t skipped{0};
+	for (scene::instance_handle instance = 1; instance <= scene::Layers.instance_count(); ++instance)
+	{
+		auto const &included{scene::Layers.instance(instance)};
+		if (included.removed || included.dead)
+			continue;
+		std::string file;
+		std::vector<std::string> values;
+		if (false == editor_includes::parse_directive(scene::Layers.directive(instance), file, values))
+			continue;
+		auto const node{trees::classic_tree_node(file, values, trees::pool_settings{})};
+		if (false == node.has_value())
+			continue;
+		// with a turn or a scale in effect the place of the tree isn't the one its parameters give (see place_include())
+		if (included.context.rotation != glm::vec3{0.f} || included.context.scale != glm::vec3{1.f} || false == scene::Layers.removable(instance))
+		{
+			++skipped;
+			continue;
+		}
+		auto const at{included.context.offset + glm::dvec3{std::strtod(values[1].c_str(), nullptr), std::strtod(values[2].c_str(), nullptr), std::strtod(values[3].c_str(), nullptr)}};
+		if (false == treegenx_in_scope(glm::dvec2{at.x, at.z}))
+			continue;
+		auto const layer{included.layer};
+		auto *model{simulation::State.create_model(*node, std::string{}, at)};
+		if (model == nullptr)
+		{
+			++skipped;
+			continue;
+		}
+		scene::Layers.move(model, layer);
+		add_to_hierarchy(model);
+		converted.push_back(instance);
+		EditorSnapshot::array_copy copy;
+		copy.model = model;
+		copy.uuid = model->uuid;
+		copy.layer = model->layer();
+		step.layer = model->layer();
+		step.copies.push_back(std::move(copy));
+	}
+	remove_templates(converted);
+	if (false == step.copies.empty())
+	{
+		m_history.push_back(std::move(step));
+		g_redo.clear();
+	}
+	m_treegenx_status = format(STR_C("Classic trees turned into trees of TreeGenX: %zu; Ctrl+Z takes it all back"), converted.size());
+	if (skipped > 0)
+		m_treegenx_status += format(STR_C(". Left as they are: %zu in a turned or scaled origin, or which can't be removed"), skipped);
+	WriteLog("TreeGenX: " + m_treegenx_status);
+}
+
 void editor_mode::treegenx_plant()
 {
 	auto const candidates{treegenx_candidates()};
@@ -575,9 +650,8 @@ void editor_mode::treegenx_plant()
 	step.joined = removed > 0;
 	auto number{number_of(treegenx_next_name())};
 	std::size_t missed{0};
-	for (std::size_t index = 0; index < candidates.size(); ++index)
+	for (auto const &candidate : candidates)
 	{
-		auto const &candidate{candidates[index]};
 		auto *model{treegenx_put(candidate.at, candidate.height, candidate.species, candidate.grown, std::format("{}{}", treegenx_prefix, number))};
 		if (model == nullptr)
 		{
@@ -996,6 +1070,10 @@ void editor_mode::render_treegenx_actions()
 		auto const removed{treegenx_remove(false)};
 		m_treegenx_status = format(STR_C("Taken away: %zu trees of TreeGenX; Ctrl+Z brings them back"), removed);
 	}
+	if (ImGui::Button(STR_C("Classic trees into trees of TreeGenX##treegenx"), ImVec2(-FLT_MIN, 0.0f)))
+		treegenx_convert_classic();
+	item_tooltip(STR_C("The trees of tree.inc, treesmall.inc and treebig.inc within the area become the trees of TreeGenX that treegenx.classic shows in "
+	                   "their place, saved as model nodes in the layer of each include, one step of the history. A release without TreeGenX doesn't read them"));
 	ImGui::EndDisabled();
 	if (false == m_treegenx_status.empty())
 		ImGui::TextColored(ImVec4(1.0f, 0.82f, 0.24f, 1.0f), "%s", m_treegenx_status.c_str());

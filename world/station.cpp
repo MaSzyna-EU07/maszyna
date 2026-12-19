@@ -84,7 +84,7 @@ exchangeVehicleLoad( TDynamicObject &Vehicle, StopKind const &Stop ) {
 
 // exchanges load with consist attached to specified vehicle, operating on specified schedule
 double
-basic_station::update_load( TDynamicObject *First, Mtable::TTrainParameters &Schedule, int const Platform ) const {
+basic_station::update_load( TDynamicObject *First, Mtable::TTrainParameters const &Schedule, int const Platform ) const {
 
     // TODO: filter out maintenance stops when determining first and last stop
     auto const firststop { Schedule.StationIndex == 1 };

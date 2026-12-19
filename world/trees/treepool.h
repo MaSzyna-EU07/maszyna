@@ -91,8 +91,18 @@ season season_of(int YearDay);
 // spring, summer, autumn, winter: as the folders of the made models are named
 std::string_view season_name(season Season);
 
-// the models of the variants made for a time of the year and a share of the leaves: treegenx/summer_40_g2/
-std::string made_folder(season Season, float Share);
+// what the models of the variants are made as: for a time of the year, with a share of the leaves of a full tree, and with
+// treegenx.detail the trees near by in more detail (build_mesh())
+struct MadeAs
+{
+	season time{season::summer};
+	float share{1.f};
+	bool detailed{false};
+};
+
+// the models of the variants made for a time of the year and a share of the leaves: treegenx/summer_40_g2/; those made in more
+// detail in a folder of their own beside them, treegenx/summer_40_g2d/, so the models made without it stay as they are
+std::string made_folder(season Season, float Share, bool detailed = false);
 
 // how far each level of detail of a model of the pool is drawn, metres: the levels change as the leaves of a tree get smaller on
 // the screen, one by one till a leaf is a few pixels, clumps beyond, the far one as far as a tree can be told from the others; a
@@ -148,7 +158,7 @@ inline constexpr int occlusion_level{2};
 // the variant grown and written as a text model, the levels of detail drawn up to their distances. returns: false with Error set
 // for a species unknown (Profiles: a folder of profiles of species tried first, before those the game knows) and for a model which
 // can't be written. Warnings: what the profile of the species was read with (species_named())
-bool write_variant(variant const &Variant, season Season, float Share, std::string_view Profiles, std::string const &Path, std::string &Error, std::vector<std::string> *Warnings = nullptr);
+bool write_variant(variant const &Variant, MadeAs const &madeAs, std::string_view Profiles, std::string const &Path, std::string &Error, std::vector<std::string> *Warnings = nullptr);
 
 // the profile of a species: from the folder of profiles if it's there, else one the game knows. Warnings: the lines of the file
 // left out and the numbers brought into their bounds (parse_species()), and a file which is no profile at all, the species then

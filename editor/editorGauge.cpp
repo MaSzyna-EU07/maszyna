@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorGauge.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <fstream>
 #include <limits>
@@ -210,7 +211,7 @@ std::vector<profile> default_profiles()
 	std::vector<profile::point> const gpl1{{2.000, 3.050}, {1.900, 3.850}, {1.800, 4.250}, {1.600, 4.500}, {1.450, 4.632}};
 	std::vector<profile::point> const gpl2{{2.000, 3.625}, {1.920, 4.900}};
 	std::vector<profile::point> const pantograph{{1.450, 6.600}, {1.150, 6.900}, {0.0, 6.900}};
-	auto const make{[&](std::string const &Name, std::vector<std::vector<profile::point>> const &Parts) {
+	auto const make{[&lower](std::string const &Name, std::vector<std::vector<profile::point>> const &Parts) {
 		profile result{Name, kind::unified, lower};
 		for (auto const &part : Parts)
 			result.outline.insert(result.outline.end(), part.begin(), part.end());
@@ -296,8 +297,8 @@ void widen_side(kind const Kind, std::vector<double> const &Chainage, std::vecto
 		(inner ? lowerinner : lowerouter)[i] = inner ? lower.inner : lower.outer;
 		(inner ? cantinner : cantouter)[i] = Cant[i];
 	}
-	field const fields[]{{Chainage, std::move(upperinner)}, {Chainage, std::move(upperouter)}, {Chainage, std::move(lowerinner)},
-	                     {Chainage, std::move(lowerouter)}, {Chainage, std::move(cantinner)},  {Chainage, std::move(cantouter)}};
+	std::array<field, 6> const fields{field{Chainage, std::move(upperinner)}, field{Chainage, std::move(upperouter)}, field{Chainage, std::move(lowerinner)},
+	                                  field{Chainage, std::move(lowerouter)}, field{Chainage, std::move(cantinner)},  field{Chainage, std::move(cantouter)}};
 	for (std::size_t i = 0; i < count; ++i)
 	{
 		auto const inner{[&Chainage, i](field const &Field) { return Field.ahead(Chainage[i], 0.0, inner_lead); }};

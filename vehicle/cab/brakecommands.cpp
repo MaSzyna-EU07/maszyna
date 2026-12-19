@@ -70,6 +70,33 @@ void switchEpFuse(TTrain *train)
 
 } // namespace
 
+void TTrain::moveIndependentBrake(float steps, bool increase, bool pressed)
+{
+	auto &brakes{occupied->brakes};
+	if (brakes.config.independentValveType != TBrakeHandle::Knorr)
+	{
+		if (increase)
+		{
+			occupied->IncLocalBrakeLevel(steps);
+		}
+		else
+		{
+			occupied->DecLocalBrakeLevel(steps);
+		}
+		return;
+	}
+
+	auto const current{brakes.IndependentPosition()};
+	auto const delta{steps / LocalBrakePosNo};
+	auto const requested{std::clamp(current + (increase ? delta : -delta), 0.0, 1.0)};
+	auto const position{knorrBrakeKeyDetent.Move(current, requested, pressed)};
+	if (position != current)
+	{
+		brakes.SetIndependentPosition(position);
+		occupied->wake_for_brake();
+	}
+}
+
 void TTrain::OnCommand_independentbrakeincrease(TTrain *Train, command_data const &Command)
 {
 
@@ -90,7 +117,8 @@ void TTrain::OnCommand_independentbrakeincrease(TTrain *Train, command_data cons
 		}
 		else
 		{
-			Train->occupied->IncLocalBrakeLevel(useStepped ? 1 : static_cast<float>(Global.brake_speed * Command.time_delta * LocalBrakePosNo));
+			Train->moveIndependentBrake(useStepped ? 1 : static_cast<float>(Global.brake_speed * Command.time_delta * LocalBrakePosNo),
+			                            true, Command.action == GLFW_PRESS);
 			if (useStepped)
 			{
 				Train->m_mastercontrollerinuse = true;
@@ -147,7 +175,8 @@ void TTrain::OnCommand_independentbrakedecrease(TTrain *Train, command_data cons
 		}
 		else
 		{
-			Train->occupied->DecLocalBrakeLevel(useStepped ? 1 : static_cast<float>(Global.brake_speed * Command.time_delta * LocalBrakePosNo));
+			Train->moveIndependentBrake(useStepped ? 1 : static_cast<float>(Global.brake_speed * Command.time_delta * LocalBrakePosNo),
+			                            false, Command.action == GLFW_PRESS);
 			if (useStepped)
 			{
 				Train->m_mastercontrollerinuse = true;

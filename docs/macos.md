@@ -97,7 +97,40 @@ a second pair of submits of the frame, ordered by the same timeline semaphore. T
 frame and over the drawn one, and both are presented, the generated one first, spaced over the time of the frame by the render
 thread (`gfx.vulkan.renderthread`). The spacing counts from the submit, so where the GPU is the limit both images are ready at
 the same moment and go out together: with vsync on a 165 Hz display the generated frame was shown for one refresh and the drawn
-one for three or four. The motion blur is shortened by half. The price is latency: the drawn frame is shown up to about half a
+one for three or four; on a 120 Hz display, with frames of 33 ms, for one refresh and three.
+
+The same holds with headroom on the GPU. The generated frame is shown for one refresh, and the drawn one for the rest of the
+frame, so the two are even only while the drawn frames keep to half the refresh rate. Measured with
+`VK_GOOGLE_display_timing` on `l61+l144_lotos`, 120 Hz with vsync, over 400 frames. The GPU time is that of the frame's passes,
+the scaler and the interpolation, as the stats line gives them:
+
+| Settings | GPU time | Drawn frame | Generated shown | Drawn shown | Pairs even |
+|---|---|---|---|---|---|
+| 1280×720 window, 50 %, no clouds, lamp shadows, AO or volumetric fog | 8.5 ms | 16.7 ms | 8.3 ms | 8.4 ms | 99 % |
+| 1600×900 window, 50 %, no lamp shadows | 7.9 ms | 17.7 ms | 8.3 ms | 9.3 ms | 88 % |
+| 1600×900 window, 100 %, no lamp shadows | 9.9 ms | 20.1 ms | 8.3 ms | 11.8 ms | 59 % |
+| Retina, 50 %, no lamp shadows | 12.2 ms | 25.1 ms | 8.4 ms | 16.7 ms | 1 % |
+| Retina, 67 %, no lamp shadows | 13.8 ms | 25.1 ms | 8.4 ms | 16.7 ms | 0 % |
+| Retina, 67 % | 27.3 ms | 33.3 ms | 8.3 ms | 25.0 ms | 0 % |
+| Retina, 100 %, AO 8×16 | 37.2 ms | 40.7 ms | 8.4 ms | 32.3 ms | 0 % |
+
+A pair is even when both frames are shown for the same number of refreshes. The drawn frames fall under 60 a second while the
+GPU time is still well under 16.7 ms: at Retina 50 % the frame takes 11.1 ms without the generation and 25 ms with it.
+
+That can't be evened out as MoltenVK is now. A `CAMetalLayer` has at most 3 drawables, and a frame needs 2. For the drawn frame
+to stay on the screen for half a frame, its drawable is held for that time, so the next frame gets its second drawable only once
+that drawn frame is on the screen and the generated one before it is let go. MoltenVK takes the drawable when it encodes the
+submit that draws into it, so that submit waits for it (12 to 17 ms at 120 Hz), and the single queue keeps the next frame behind
+it. Measured on `l61+l144_lotos` at 120 Hz:
+
+- the scene and the interpolation submitted before the window images are acquired, and the drawn frame presented half a frame
+  after the GPU is done with both: 33 → 41 ms a frame (40.8 → 50 ms with a heavier one), and the generated frame shown for three
+  refreshes or more, the drawn one for one;
+- waiting for the GPU without that split: about 160 ms a frame;
+- the drawn frame presented at a time of its own (`VK_GOOGLE_display_timing`): off the grid of the refreshes.
+
+Drawing into the window images on a second queue (MoltenVK has four queue families of one queue each) might get around it; that
+isn't tried. The motion blur is shortened by half. The price is latency: the drawn frame is shown up to about half a
 frame later than without the generation, plus the time of the interpolation (about 4 ms at 3200×1800 on an M3 Max), and macOS
 has no Reflex to take some of it back. `x3` and `x4` are taken as `x2`, since MetalFX makes one
 frame between two.

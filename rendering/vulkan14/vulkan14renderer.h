@@ -446,6 +446,7 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	bool m_rtfoliage{true}; // the alpha tested geometry in the traced reflections, switched off in the debug window
 	// the wind of the trees of TreeGenX (gl::scene_ubs::tree_wind) of the last frame of the main view, for the velocities of the sway
 	glm::vec4 m_treewindlast{0.f};
+	glm::vec4 windGustLast{-1.f};
 	std::array<vk14::scene_program const *, 2> m_rtterrain{nullptr, nullptr}; // the programs of the heightmap terrain, the draws of it noted as such
 	double m_rtwalkms{0.0}; // the processor time of the walk and of the build of the ray tracing, averaged
 	double m_rtbuildms{0.0};

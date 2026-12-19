@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include <optional>
 #include <unordered_map>
 #include "input/command.h"
+#include "input/knorrbrakedetent.h"
 #include "vehicle/universaldrag.h"
 
 // virtual slider; value determined by position of the mouse
@@ -52,6 +53,7 @@ private:
     user_command m_command { user_command::none };
     std::optional<int> m_universal; // the universal control dragged, if any
     std::optional<universal_drag::drag> m_universaldrag;
+    std::optional<knorr_brake::MouseDetent> knorrBrakeDetent;
     double m_value { 0.0 };
     double m_valuerange { 0.0 };
     bool m_analogue { false };

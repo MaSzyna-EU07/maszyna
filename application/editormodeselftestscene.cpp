@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/editormode.h"
 #include "editor/editorSettings.hpp"
 #include "editor/editorGeometry.hpp"
+#include "editor/editorIncludeInfo.hpp"
 #include "application/application.h"
 #include "application/editoruilayer.h"
 #include "application/editorprojection.h"
@@ -39,6 +40,7 @@ http://mozilla.org/MPL/2.0/.
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
 #include <algorithm>
+#include <cmath>
 #include <format>
 #include "editor/editorFormat.hpp"
 #include "editor/editorAlignmentStore.hpp"
@@ -647,6 +649,10 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 		double seconds{0.0};
 		words >> seconds;
 		Timer::set_time(Timer::GetTime() + seconds);
+		// the wind blows on with it, in the steps of a frame (the trees and the grass sway in it)
+		auto const steps{static_cast<int>(std::ceil(seconds * 30.0))};
+		for (int step = 0; step < steps; ++step)
+			simulation::Environment.StepWind(static_cast<float>(seconds / steps));
 		WriteLog(format("SELFTEST simtime %.3f", Timer::GetTime()));
 		return selftest_result::handled;
 	}
@@ -885,6 +891,25 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 		WriteLog("SELFTEST selectinclude: " + (nearest != 0 ? *scene::Layers.instance(nearest).file : std::string{"none"}));
 		return selftest_result::handled;
 	}
+	if (command == "moveinclude" && m_instance != 0)
+	{
+		// the include selected moved on the plane by its parameters of the place (the second and the fourth), as its panel does
+		glm::dvec2 offset{0.0};
+		words >> offset.x >> offset.y;
+		std::string file;
+		std::vector<std::string> values;
+		if (false == editor_includes::parse_directive(scene::Layers.directive(m_instance), file, values) || values.size() < 4)
+		{
+			WriteLog("SELFTEST moveinclude: the directive of the include doesn't read");
+			return selftest_result::handled;
+		}
+		values[1] = format("%.3f", std::strtod(values[1].c_str(), nullptr) + offset.x);
+		values[3] = format("%.3f", std::strtod(values[3].c_str(), nullptr) + offset.y);
+		auto const directive{editor_includes::compose_directive(file, values)};
+		set_include_directive(m_instance, directive);
+		WriteLog("SELFTEST moveinclude: " + directive);
+		return selftest_result::handled;
+	}
 	if (command == "includeparam")
 	{
 		// a parameter of the selected include set, as its field in the panel sets it; logs the directive and its models shown
@@ -1084,6 +1109,57 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 		std::snprintf(m_openscenery_search, sizeof(m_openscenery_search), "%s", "zz_");
 		return selftest_result::handled;
 	}
+	// unsaved: whether the scenery has changes not saved, as the question before leaving tells it
+	if (command == "unsaved")
+	{
+		WriteLog(std::string{"SELFTEST unsaved: "} + (unsaved() ? "yes" : "no"));
+		return selftest_result::handled;
+	}
+	// saveversion: File > Save version opened
+	if (command == "saveversion")
+	{
+		m_saveversion.asked = true;
+		return selftest_result::handled;
+	}
+	// type <text>: the text typed into the field which has the focus of the interface
+	if (command == "type")
+	{
+		std::string text;
+		std::getline(words >> std::ws, text);
+		ImGui::GetIO().AddInputCharactersUTF8(text.c_str());
+		return selftest_result::handled;
+	}
+	// leaveask: the program asked to close with changes not saved, as hold_quit() does it outside of a script
+	if (command == "leaveask")
+	{
+		m_leave_asked = true;
+		return selftest_result::handled;
+	}
+	// escape press|release: the Escape key as the windows of the interface get it (the key command gives it to the editor)
+	if (command == "escape")
+	{
+		std::string action;
+		words >> action;
+		ImGui::GetIO().AddKeyEvent(ImGuiKey_Escape, action != "release");
+		return selftest_result::handled;
+	}
+	// popups: which of the windows of the scenery are open
+	if (command == "popups")
+	{
+		WriteLog("SELFTEST popups: " + scenery_windows_text());
+		return selftest_result::handled;
+	}
+	// array <count>: an array of the selected model, made, or its count changed while it follows the settings
+	if (command == "array")
+	{
+		int count{2};
+		words >> count;
+		m_array.settings.count = count;
+		if (false == array_live())
+			make_array();
+		WriteLog(std::format("SELFTEST array: {} live={} {}", count, array_live() ? 1 : 0, m_array.status));
+		return selftest_result::handled;
+	}
 	if (command == "openscenery")
 	{
 		std::string name;
@@ -1105,6 +1181,14 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 			what = known != records.end() ? format(": %s %s, %zu parts", known->kind.c_str(), switch_store::label(*known).c_str(), known->parts.size()) : ": no record " + name;
 		}
 		WriteLog("SELFTEST undo" + what);
+		return selftest_result::handled;
+	}
+	if (command == "treegenxclassic")
+	{
+		m_treegenx.scope = 1;
+		auto const start{std::chrono::steady_clock::now()};
+		treegenx_convert_classic();
+		WriteLog(std::format("SELFTEST treegenxclassic: {} in {:.2f} s", m_treegenx_status, std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count()));
 		return selftest_result::handled;
 	}
 	if (command == "redo")

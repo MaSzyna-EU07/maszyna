@@ -16,11 +16,11 @@ namespace {
 
 std::uint64_t fnv(std::string const &Text)
 {
-	std::uint64_t hash{14695981039346656037ull};
+	std::uint64_t hash{14695981039346656037ULL};
 	for (auto const c : Text)
 	{
 		hash ^= static_cast<unsigned char>(c);
-		hash *= 1099511628211ull;
+		hash *= 1099511628211ULL;
 	}
 	return hash;
 }

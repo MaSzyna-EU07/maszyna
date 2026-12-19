@@ -44,8 +44,7 @@ public:
             return m_stack.back(); }
     void
         push_matrix() {
-            glm::mat4 const top { m_stack.back() };
-            m_stack.emplace_back( top ); }
+            m_stack.emplace_back( m_stack.back() ); }
     void
         pop_matrix() {
             if( m_stack.size() > 1 ) {

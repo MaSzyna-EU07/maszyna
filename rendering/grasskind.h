@@ -14,6 +14,9 @@ http://mozilla.org/MPL/2.0/.
 namespace gfx
 {
 
+// gfx.grass.light: as many more blades of the grasses (not of the crops), so a meadow covers its ground
+float constexpr grassLightDensity{3.f};
+
 // kind of grass grown over the heightmap terrain (heightmap::grass_def), colours in linear rgb
 struct grass_kind
 {

@@ -35,6 +35,7 @@ mouse_slider::bind( user_command const &Command ) {
     m_command = Command;
     m_universal.reset();
     m_universaldrag.reset();
+    knorrBrakeDetent.reset();
 
     auto const *train { simulation::Train };
     physics::Vehicle const *vehicle { nullptr };
@@ -105,6 +106,9 @@ mouse_slider::bind( user_command const &Command ) {
         case user_command::independentbrakeset: {
             m_valuerange = 1.0;
             m_value = vehicle->brakes.IndependentPosition();
+            if (vehicle->brakes.config.independentValveType == TBrakeHandle::Knorr) {
+                knorrBrakeDetent.emplace(m_value);
+            }
             m_analogue = true;
             m_invertrange = true;
             break;
@@ -153,6 +157,7 @@ mouse_slider::release() {
     m_command = user_command::none;
     m_universal.reset();
     m_universaldrag.reset();
+    knorrBrakeDetent.reset();
     Application.set_cursor_pos( m_cursorposition.x, m_cursorposition.y );
     Application.set_cursor( GLFW_CURSOR_NORMAL );
 }
@@ -179,6 +184,9 @@ mouse_slider::on_move( double const Mousex, double const Mousey ) {
     m_value = m_analogue ? (controledge - mousey) / controlsize : std::floor((controledge - mousey) / stepsize);
     if( m_invertrange ) {
         m_value = ( m_analogue ? 1.0 : m_valuerange ) - m_value; }
+    if (knorrBrakeDetent) {
+        m_value = knorrBrakeDetent->Move(m_value);
+    }
     return true;
 }
 

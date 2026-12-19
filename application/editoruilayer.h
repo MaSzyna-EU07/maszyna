@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorCommands.hpp"
 
 #include <string>
+#include <unordered_map>
 
 namespace scene
 {
@@ -155,6 +156,14 @@ class editor_ui : public ui_layer
 		m_layerspanel.is_open = true;
 		m_layerspanel.focus = true;
 	}
+	// the plain question of the simulator about quitting (F10) closed, for the editor to ask its own: true if it was open
+	bool take_quit_question()
+	{
+		if (false == quit_asked())
+			return false;
+		toggle_quit();
+		return true;
+	}
 	// part of the main window between the docked windows, where the 3d view is seen; for the overlays placed in it
 	static glm::vec2 view_min()
 	{
@@ -220,6 +229,10 @@ class editor_ui : public ui_layer
 	static int island_flags();
 	// a soft shadow under the window being drawn
 	static void island_shadow();
+	// called before the floating window Name (its stable name, "###...") is begun: its title bar stays where it can be grabbed
+	// and its window closed. under the main menu and clear of the islands, and after the main window changed its size (windowed
+	// and full screen) the window goes back to the middle of the free view. while it is being dragged it is left alone
+	static void keep_title_reachable(char const *Name);
 	static drawer shown_drawer()
 	{
 		return m_drawer;
@@ -410,6 +423,8 @@ class editor_ui : public ui_layer
 	static inline float m_capsulewidth{0.0f}; // of the capsule in the frame before
 	static inline float m_capsuleheight{0.0f};
 	static inline editor_islands::layout m_islandlayout;
+	// the size of the main window each window kept by keep_title_reachable() was last seen at
+	static inline std::unordered_map<unsigned int, glm::vec2> m_reachabledisplay;
 	static inline bool m_islandsbefore{false}; // the frame before had the islands
 	static inline bool m_islandsteardown{false}; // the islands came in this frame: the docks are taken apart
 	// the layout of the docks as it was when the islands came, kept in imgui.ini until they go and it is put back

@@ -9,6 +9,8 @@ layout(location = 4) in vec4 f_clip_pos;
 layout(location = 5) in vec4 f_clip_future_pos;
 
 #include "common.glsl"
+// the bark of a tree of TreeGenX in more detail (treegenx.detail) crossfades its levels as the default material does
+#include "lod_fade.glsl"
 
 layout(location = 0) out vec4 out_color;
 layout(location = 1) out vec4 out_motion;
@@ -32,6 +34,7 @@ layout(binding = 1) uniform sampler2D normalmap;
 
 void main()
 {
+	lod_fade_test();
 	vec4 tex_color = surface_texture(diffuse, f_coord);
 
 	bool alphatestfail = ( opacity >= 0.0 ? (tex_color.a < opacity) : (tex_color.a >= -opacity) );

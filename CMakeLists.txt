@@ -222,6 +222,9 @@ set(SOURCES
 "vehicle/cab/update.cpp"
 "world/TrkFoll.cpp"
 "world/deer.cpp"
+"world/animals.cpp"
+"world/sparrows.cpp"
+"world/ravens.cpp"
 "vehicle/AirCoupler.cpp"
 "model/AnimModel.cpp"
 # the parts of a model the editor shows moving
@@ -360,6 +363,7 @@ set(SOURCES
 "editor/editorIncludeInfo.cpp"
 "editor/editorIslands.cpp"
 "editor/editorCommands.cpp"
+"editor/sceneryJournal.cpp"
 "editor/editorSwitchDrives.cpp"
 "editor/editorTerrain.cpp"
 "editor/editorTrack.cpp"
@@ -372,6 +376,8 @@ set(SOURCES
 "editor/editorRoadGrade.cpp"
 "editor/editorRoadLayout.cpp"
 "editor/editorAlignment.cpp"
+"editor/editorCrossing.cpp"
+"editor/editorStructure.cpp"
 "editor/editorRailData.cpp"
 "editor/editorRailDesign.cpp"
 "editor/editorTrackShape.cpp"
@@ -394,6 +400,7 @@ set(SOURCES
 "editor/editorGauge.cpp"
 "editor/editorInfra.cpp"
 "editor/editorTerrainStreamer.cpp"
+"editor/editorTerrainStreamerCells.cpp"
 "editor/editorScatter.cpp"
 "editor/editorTrackBed.cpp"
 "editor/editorOrthophoto.cpp"
@@ -407,6 +414,7 @@ set(SOURCES
 "editor/editorClips.cpp"
 "application/editormode.cpp"
 "application/editorshortcuts.cpp"
+"application/editordirectcache.cpp"
 "application/editorsourcecompile.cpp"
 "application/selfprocess.cpp"
 "application/editormodecommands.cpp"
@@ -418,6 +426,7 @@ set(SOURCES
 "application/editormodeswitchplace.cpp"
 "application/editormodetrackgizmo.cpp"
 "application/editormoderecords.cpp"
+"application/editormodeopenscenery.cpp"
 "application/editormodeswitchdrive.cpp"
 "application/editormodeswitchtool.cpp"
 "application/editormodeswitchtemplate.cpp"
@@ -430,6 +439,7 @@ set(SOURCES
 "application/editormodetrackprops.cpp"
 "application/editormoderoad.cpp"
 "application/editormoderoadprofile.cpp"
+"application/editormoderoadstructures.cpp"
 "application/editormodegoto.cpp"
 "application/editormodeprofile.cpp"
 "application/editormodetextures.cpp"
@@ -552,6 +562,7 @@ set(SOURCES
 "rendering/common/locallights.cpp"
 "rendering/common/moths.cpp"
 "rendering/common/fieldinsects.cpp"
+"scene/grassgroundscene.cpp"
 "rendering/common/skylight.cpp"
 "rendering/common/weatherstate.cpp"
 "rendering/common/exposure.cpp"
@@ -1049,6 +1060,8 @@ set(CORE_SOURCES
 "scene/sn_utils.cpp"
 "scene/regionfile.cpp"
 "scene/scenerytext.cpp"
+# the caches of the shapes and of the heights given the source hash of a logic cache patched after an editor save
+"scene/cachestamp.cpp"
 "utilities/inionlysettings.cpp"
 "utilities/crashsignals.cpp"
 "utilities/crashdump_format.cpp"
@@ -1116,6 +1129,7 @@ set(CORE_SOURCES
 # the geometry of the new world format: positions in micrometres, the bodies, the tiles of the cube grid and their frames
 "world/worldgeometry.cpp"
 "scene/grassclumps.cpp"
+"scene/grassground.cpp"
 "world/worldtiles.cpp"
 # and the import of a flat scenery onto a curved body
 "world/worldimport.cpp"
@@ -1125,8 +1139,12 @@ set(CORE_SOURCES
 "world/worldlogiccache.cpp"
 # and its tape patched after an edit which changed only numbers, in place of a recording anew
 "world/worldtapepatch.cpp"
+# and the whole logic cache patched after a save of the editor
+"world/worldlogicpatch.cpp"
 # and the source of the world format: a scenery split by the regions of its logic, in the syntax of .scn
 "world/worldsource.cpp"
+# and its packages patched after an edit which changed only numbers and comments, in place of a split anew
+"world/worldsourcepatch.cpp"
 "utilities/wholefile.cpp"
 # the EU07M model format: the files, their checks and the data they carry, which the unit tests read and write too
 "model/eu07m/eu07m_io.cpp"
@@ -1141,6 +1159,8 @@ set(CORE_SOURCES
 "scene/shapeblocks.cpp"
 # and the census of the prefabs the template instances among those shapes would make
 "scene/prefabcensus.cpp"
+# and the prefabs those template instances make in that cache (world.terrain.prefabs)
+"scene/prefabblocks.cpp"
 # and the spill the shapes wait in while the first load writes that cache (world.streaming)
 "scene/shapespill.cpp"
 # the heightmap terrain: its chunks and packs, which the height layer below is made of too

@@ -112,6 +112,11 @@ struct scratch_data {
         bool terrainBlocks{ false };
         // world.terrain.heights: with terrainBlocks, the height layer is made of the terrain while the tape is recorded
         bool terrain_heights{ false };
+        // world.terrain.prefabs: with terrainBlocks, while the tape is recorded, the shapes of template instances are noted as they're
+        // placed, for the prefabs of the cache of the shapes (scene/prefabblocks.h)
+        bool prefabs{ false };
+        // with prefabs, the shape being put in the region comes from a template instance
+        bool templateShape{ false };
         // the scenario has a usable binary terrain file of its own, which the load without world.terrain would read
         bool terrainClassic{ false };
         // world.terrain gave way to an included SBT file, and the load went on as without the key (include_binary_terrain())
@@ -426,12 +431,16 @@ public:
     instance_sequence m_instancesopaque;
     // the instances of m_instancesopaque drawn each on its own (TAnimModel::m_instanceable false), in the same order: the walks
     // go through these instead of reading every instance of the cell in each pass. made by the walks for the version of the
-    // instance records they go by and the count of the instances they were made from (gfx::scene_walk::Single_Instances())
+    // instance records they go by and the changes of the instances of the cell they were made after
+    // (gfx::scene_walk::Single_Instances())
     struct single_instances {
         instance_sequence instances;
         unsigned int version { 0 };
         std::size_t source { 0 };
     };
+    // instances drawn on their own put into the cell or taken out of it so far: one taken out and another put in keep the count of
+    // the instances, not this
+    std::size_t m_instancechanges { 0 };
     // the walks make the list through a const cell, under the walk lock held exclusive (gfx::walk_sync::change)
     detached_cache<single_instances> m_instancessingle;
     instance_sequence m_instancetranslucent;
@@ -964,6 +973,8 @@ public:
     bool storesGround { false }; // see StoresGround()
     std::unique_ptr<shape_spill::Spill> shapeSpill; // see SpillShapes()
     std::unique_ptr<shape_spill::TerrainSpill> terrainSpill; // see SpillShapes()
+    // world.terrain.prefabs: the geometries of the shapes of template instances placed while the tape is recorded, for StoreShapes()
+    prefab_blocks::Library prefabLibrary;
     // the way the vehicle RouteAhead() was asked for last moves
     route_prefetch::Heading<TDynamicObject> routeHeading;
 

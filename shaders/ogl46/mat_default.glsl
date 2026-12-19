@@ -32,6 +32,9 @@ void main()
 	bool alphatestfail = ( opacity >= 0.0 ? (tex_color.a < opacity) : (tex_color.a >= -opacity) );
 	if(alphatestfail)
 		discard;
+	// a leaf of a tree in more detail in the shade of its tree (tree_tint(), vertex.vert)
+	if ((swaying > 0.5) && (UserData.w < -0.5))
+		tex_color.rgb *= UserData.rgb;
 	snow_foliage_from(diffuse, f_coord);
 //	if (tex_color.a < opacity)
 //		discard;

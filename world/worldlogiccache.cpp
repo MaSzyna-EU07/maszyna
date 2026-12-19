@@ -1139,10 +1139,13 @@ std::string read_blocks(std::string const &Filename, std::uint64_t const Engine,
 	return {};
 }
 
-// the hash of the bytes of a shared segment; never 0, which stands for a segment of the scenario
+} // namespace
+
 std::uint64_t segment_hash(std::string_view const Tape) {
 	return fnv1a(Tape) | 1u;
 }
+
+namespace {
 
 // a number for a name of a temporary file of its own, as two games may write the same file at once
 std::size_t unique_number() {
@@ -1471,6 +1474,7 @@ bool take_earlier(earlier_cache const &Earlier, std::span<statement> const Run, 
 	}
 	Part.shared = found->second.shared;
 	Part.taken = found->second.size;
+	Part.files = found->second.files;
 	return found->second.whole;
 }
 
@@ -1792,10 +1796,74 @@ void remove_unlisted_segments(std::string const &Sceneryfolder, std::uint64_t co
 
 } // namespace
 
+namespace {
+
+// the files of each segment by their indices among the files of the whole tape (segment_files_tag): a name the whole tape has more than
+// once (those left empty, of a text the program made) by the first of them. returns the empty string on success, the reason of the
+// failure otherwise
+std::string encode_segment_files(std::vector<segment> const &Segments, std::vector<std::string> const &Files, std::string &Bytes) {
+	std::unordered_map<std::string_view, std::uint32_t> indices;
+	for (std::size_t index = 0; index < Files.size(); ++index)
+		indices.try_emplace(Files[index], static_cast<std::uint32_t>(index));
+	put_varint(Bytes, Segments.size());
+	for (auto const &part : Segments) {
+		put_varint(Bytes, part.files.size());
+		for (auto const &name : part.files) {
+			auto const found{indices.find(name)};
+			if (found == indices.end())
+				return std::format("the file \"{}\" of a segment isn't among the files of the tape", name);
+			put_varint(Bytes, found->second);
+		}
+	}
+	return {};
+}
+
+// the files of each of the Count segments, by their indices among the Files of the whole tape; none if the bytes don't read whole
+std::optional<std::vector<std::vector<std::uint32_t>>> decode_segment_files(std::string_view const Bytes, std::size_t const Count, std::size_t const Files) {
+	std::size_t position{0};
+	std::uint64_t count{0};
+	if (!get_varint(Bytes, position, count) || count != Count)
+		return std::nullopt;
+	std::vector<std::vector<std::uint32_t>> result(Count);
+	for (auto &files : result) {
+		if (!get_varint(Bytes, position, count) || count > Bytes.size())
+			return std::nullopt;
+		files.resize(static_cast<std::size_t>(count));
+		for (auto &file : files) {
+			std::uint64_t index{0};
+			if (!get_varint(Bytes, position, index) || index >= Files)
+				return std::nullopt;
+			file = static_cast<std::uint32_t>(index);
+		}
+	}
+	if (position != Bytes.size())
+		return std::nullopt;
+	return result;
+}
+
+// the names of the files of the FILE block, a line each
+std::vector<std::string> file_names(std::string const &Block) {
+	std::vector<std::string> files;
+	std::istringstream names{Block};
+	for (std::string name; std::getline(names, name);)
+		files.push_back(name);
+	return files;
+}
+
+} // namespace
+
 std::string write_split(std::string const &Filename, std::string const &Sceneryfolder, std::vector<segment> const &Segments, std::vector<std::string> const &Files, std::uint64_t const Engine, load_settings const &Settings, statement_table const &Statements) {
+	auto const stamps{stamp_files(Files)};
+	return write_split(Filename, Sceneryfolder, Segments, Files, stamps, Engine, Settings, Statements);
+}
+
+std::string write_split(std::string const &Filename, std::string const &Sceneryfolder, std::vector<segment> const &Segments, std::vector<std::string> const &Files, std::vector<file_stamp> const &Stamps, std::uint64_t const Engine, load_settings const &Settings, statement_table const &Statements) {
 	std::string list;
 	std::string keys;
 	std::string inline_tapes;
+	std::string segmentfiles;
+	if (auto const failure{encode_segment_files(Segments, Files, segmentfiles)}; !failure.empty())
+		return failure;
 	std::string includes;
 	put_varint(list, Segments.size());
 	put_varint(keys, Segments.size());
@@ -1842,12 +1910,12 @@ std::string write_split(std::string const &Filename, std::string const &Sceneryf
 		names += name;
 		names.push_back('\n');
 	}
-	auto const stamps{stamp_files(Files)};
-	auto contents{logic_contents(Engine, source_hash(Files, stamps, Settings))};
+	auto contents{logic_contents(Engine, source_hash(Files, Stamps, Settings))};
 	put_blocks(contents, files_tag, names);
-	put_blocks(contents, stamps_tag, encode_stamps(stamps));
+	put_blocks(contents, stamps_tag, encode_stamps(Stamps));
 	put_blocks(contents, segments_tag, list);
 	put_blocks(contents, keys_tag, keys);
+	put_blocks(contents, segment_files_tag, segmentfiles);
 	put_blocks(contents, includes_tag, includes);
 	refer_blocks(contents, tape_tag, inline_tapes);
 	put_blocks(contents, statements_tag, encode_statements(Statements));
@@ -1859,7 +1927,7 @@ std::string write_split(std::string const &Filename, std::string const &Sceneryf
 
 std::string read_earlier(std::string const &Filename, std::string const &Sceneryfolder, std::uint64_t const Engine, earlier_cache &Earlier) {
 	Earlier.segments.clear();
-	std::map<std::uint32_t, std::string> blocks{{segments_tag, {}}, {keys_tag, {}}, {includes_tag, {}}, {statements_tag, {}}};
+	std::map<std::uint32_t, std::string> blocks{{segments_tag, {}}, {keys_tag, {}}, {includes_tag, {}}, {statements_tag, {}}, {files_tag, {}}, {segment_files_tag, {}}};
 	std::uint64_t source{0};
 	if (auto const error{read_blocks(Filename, Engine, blocks, source)}; !error.empty())
 		return error;
@@ -1878,6 +1946,11 @@ std::string read_earlier(std::string const &Filename, std::string const &Scenery
 	statement_table table;
 	if (!decode_statements(blocks[statements_tag], table))
 		return "the statement table doesn't read";
+	// a segment taken over keeps the files of its tape, which the same key gives the same indices among the same files of the tape
+	auto const files{file_names(blocks[files_tag])};
+	auto const segmentfiles{decode_segment_files(blocks[segment_files_tag], static_cast<std::size_t>(count), files.size())};
+	if (!segmentfiles.has_value())
+		return "no files of the segments";
 	// the key of each segment which can be taken over, 0 for the others
 	std::vector<std::uint64_t> taken(static_cast<std::size_t>(count), 0);
 	std::unordered_map<std::uint64_t, earlier_segment> segments;
@@ -1890,12 +1963,20 @@ std::string read_earlier(std::string const &Filename, std::string const &Scenery
 		named = named && get_varint(includes, includeposition, include);
 		auto const whole{named && include != 0};
 		// a key met before stands for the same segment, whose statements that one gets. a segment of no bytes is a damaged list
-		if (shared == 0 || key == 0 || size == 0 || !segment_is_current(segment_file_name(Sceneryfolder, shared), Engine, shared) || !segments.try_emplace(key, earlier_segment{shared, static_cast<std::size_t>(size), {}, whole}).second)
+		if (shared == 0 || key == 0 || size == 0 || !segment_is_current(segment_file_name(Sceneryfolder, shared), Engine, shared) || !segments.try_emplace(key, earlier_segment{shared, static_cast<std::size_t>(size), {}, {}, whole}).second)
 			key = 0;
 	}
 	for (auto const &item : table.statements) {
 		if (item.segment < taken.size() && taken[item.segment] != 0)
 			segments[taken[item.segment]].statements.emplace_back(item.offset, item.start);
+	}
+	for (std::size_t index = 0; index < taken.size(); ++index) {
+		if (taken[index] == 0)
+			continue;
+		auto &names{segments[taken[index]].files};
+		names.clear();
+		for (auto const file : (*segmentfiles)[index])
+			names.push_back(files[file]);
 	}
 	// a statement past the end of its segment is a damaged table: that segment isn't taken over
 	std::erase_if(segments, [](std::pair<std::uint64_t const, earlier_segment> const &Item) {
@@ -1912,10 +1993,7 @@ std::string read_split(std::string const &Filename, std::string const &Sceneryfo
 		return error;
 	if (blocks[segments_tag].empty())
 		return "not a split cache";
-	std::vector<std::string> files;
-	std::istringstream names{blocks[files_tag]};
-	for (std::string name; std::getline(names, name);)
-		files.push_back(name);
+	auto const files{file_names(blocks[files_tag])};
 	if (auto const reason{sources_current(files, decode_stamps(blocks[stamps_tag]), Settings, source)}; !reason.empty())
 		return reason;
 	statement_table table;
@@ -1947,6 +2025,59 @@ std::string read_split(std::string const &Filename, std::string const &Sceneryfo
 			return "a statement lies outside the segments";
 	Segments = std::move(parts);
 	Statements = std::move(table);
+	return {};
+}
+
+std::string read_split_blocks(std::string const &Filename, std::uint64_t const Engine, split_blocks &Blocks) {
+	std::map<std::uint32_t, std::string> blocks{{files_tag, {}}, {stamps_tag, {}}, {segments_tag, {}}, {keys_tag, {}}, {includes_tag, {}}, {segment_files_tag, {}}, {tape_tag, {}}, {statements_tag, {}}};
+	split_blocks result;
+	if (auto const error{read_blocks(Filename, Engine, blocks, result.source)}; !error.empty())
+		return error;
+	result.files = file_names(blocks[files_tag]);
+	result.stamps = decode_stamps(blocks[stamps_tag]);
+	if (result.stamps.size() != result.files.size())
+		return "the files have no stamps";
+	std::string_view const list{blocks[segments_tag]};
+	std::string_view const keys{blocks[keys_tag]};
+	std::string_view const includes{blocks[includes_tag]};
+	std::size_t listposition{0};
+	std::size_t keyposition{0};
+	std::size_t includeposition{0};
+	std::uint64_t count{0};
+	if (std::uint64_t keycount{0}; !get_varint(list, listposition, count) || !get_varint(keys, keyposition, keycount) || count != keycount || count == 0 || count > list.size())
+		return "not a split cache with the keys of its segments";
+	// the hash of the settings ahead of the includes, which the write makes anew
+	if (std::uint64_t settings{0}; !get_varint(includes, includeposition, settings))
+		return "no includes of the segments";
+	auto const segmentfiles{decode_segment_files(blocks[segment_files_tag], static_cast<std::size_t>(count), result.files.size())};
+	if (!segmentfiles.has_value())
+		return "no files of the segments";
+	result.segments.resize(static_cast<std::size_t>(count));
+	for (std::size_t index = 0; index < result.segments.size(); ++index) {
+		auto &item{result.segments[index]};
+		if (!get_varint(list, listposition, item.shared) || !get_varint(list, listposition, item.size) || !get_varint(keys, keyposition, item.key) || !get_varint(includes, includeposition, item.include))
+			return "the list of segments doesn't read";
+		item.files = (*segmentfiles)[index];
+	}
+	if (listposition != list.size() || keyposition != keys.size() || includeposition != includes.size())
+		return "the list of segments doesn't read";
+	if (!decode_statements(blocks[statements_tag], result.statements))
+		return "the statement table doesn't read";
+	result.inline_tapes = std::move(blocks[tape_tag]);
+	Blocks = std::move(result);
+	return {};
+}
+
+std::string read_shared_segment(std::string const &Sceneryfolder, std::uint64_t const Engine, std::uint64_t const Shared, std::uint64_t const Size, std::string &Tape) {
+	auto const name{segment_file_name(Sceneryfolder, Shared)};
+	std::map<std::uint32_t, std::string> blocks{{tape_tag, {}}};
+	std::uint64_t hash{0};
+	if (auto const error{read_blocks(name, Engine, blocks, hash)}; !error.empty())
+		return std::format("a shared segment \"{}\": {}", name, error);
+	auto &tape{blocks[tape_tag]};
+	if (hash != Shared || tape.size() != Size || segment_hash(tape) != Shared)
+		return std::format("a shared segment \"{}\" differs from its name", name);
+	Tape = std::move(tape);
 	return {};
 }
 

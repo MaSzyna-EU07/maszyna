@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cctype>
 #include <cmath>
 #include <cstdlib>
+#include <memory>
 #include <numbers>
 #include <optional>
 #include <string>
@@ -360,7 +361,7 @@ std::string read_spec(Parser_ &Parser, wing_spec &Spec) {
 // the spec given for the wing with the given number, or null when the wing animates as the .fiz says
 inline wing_spec const *find(std::vector<wing_spec> const &Specs, int const Number) {
 	auto const lookup{std::ranges::find_if(Specs, [Number](wing_spec const &Spec) { return Spec.number == Number; })};
-	return lookup != Specs.end() ? &(*lookup) : nullptr;
+	return lookup != Specs.end() ? std::to_address(lookup) : nullptr;
 }
 
 // keeps the spec of a wing; a later entry for the same wing replaces the earlier one

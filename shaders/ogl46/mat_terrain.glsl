@@ -13,7 +13,8 @@ layout(location = 1) out vec4 out_motion;
 
 // heightmap terrain: up to 8 materials (layers) painted over a chunk, blended by their weights.
 // the textures of all layers of the terrain are kept in texture arrays; the table of the chunk tells which layers it has:
-//   row 0, per layer: index in the arrays, 1 / metres the textures repeat at, has normal map, has specular/gloss map
+//   row 0, per layer: index in the arrays, 1 / metres the textures repeat at, has normal map, its third map: 1 specular/gloss,
+//   2 occlusion/roughness/metalness (a material of shader: pbr)
 //   row 1, per layer: reflection, cosine and sine of the angle the textures are turned by
 // f_coord holds metres from the corner of the pack of chunks, along x and -z
 
@@ -164,7 +165,7 @@ void main()
 		vec3 coord = vec3(rotation * f_coord * info.y, info.x);
 		vec2 dx = rotation * coorddx * info.y;
 		vec2 dy = rotation * coorddy * info.y;
-		albedo += textureGrad(layerdiffuse, coord, dx, dy).rgb * weight;
+		vec3 layeralbedo = textureGrad(layerdiffuse, coord, dx, dy).rgb;
 		vec3 layernormal_ts = vec3(0.0, 0.0, 1.0);
 		float layerreflection = extra.x;
 		if (info.z > 0.5)
@@ -177,7 +178,17 @@ void main()
 			layerreflection *= normalmap.a;
 		}
 		normal += layernormal_ts * weight;
-		if (info.w > 0.5)
+		if (info.w > 1.5)
+		{
+			// a physically based material: a dielectric (0.5: 4% head on) of the roughness of its map, its occlusion darkens the
+			// colour, as the cavities of the ground hold the light back
+			vec4 orm = textureGrad(layerspecgloss, coord, dx, dy);
+			layeralbedo *= orm.r;
+			specularity += 0.5 * weight;
+			gloss += (1.0 - orm.g) * weight;
+			metal += orm.b * weight;
+		}
+		else if (info.w > 0.5)
 		{
 			vec4 specgloss = textureGrad(layerspecgloss, coord, dx, dy);
 			specularity += specgloss.r * weight;
@@ -190,6 +201,7 @@ void main()
 			specularity += 0.5 * weight;
 			gloss += (1.0 - phong_roughness(abs(param[1].w))) * weight;
 		}
+		albedo += layeralbedo * weight;
 		reflectivity += layerreflection * weight;
 		total += weight;
 	}

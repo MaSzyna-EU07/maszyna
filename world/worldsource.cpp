@@ -16,15 +16,16 @@ http://mozilla.org/MPL/2.0/.
 #include <filesystem>
 #include <format>
 #include <fstream>
-#include <iterator>
 #include <map>
 #include <optional>
 #include <set>
 #include <system_error>
+#include <thread>
 #include <vector>
 
 #include "utilities/Logs.h"
 #include "utilities/parsertape.h"
+#include "utilities/workerpool.h"
 #include "world/worldtiles.h"
 
 namespace world_source {
@@ -710,11 +711,17 @@ void splitter::finish(split_result &Result) {
 }
 
 bool read_file(std::filesystem::path const &Path, std::string &Bytes) {
-	std::ifstream file{Path, std::ios_base::binary};
+	std::ifstream file{Path, std::ios_base::binary | std::ios_base::ate};
 	if (false == file.is_open())
 		return false;
-	Bytes.assign(std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{});
-	return false == file.bad();
+	// with one read of its size: a package after an edit is read whole, tens of megabytes, which a read byte by byte takes long over
+	auto const size{static_cast<std::streamoff>(file.tellg())};
+	if (size < 0)
+		return false;
+	Bytes.resize(static_cast<std::size_t>(size));
+	file.seekg(0);
+	file.read(Bytes.data(), static_cast<std::streamsize>(size));
+	return file.gcount() == static_cast<std::streamsize>(size);
 }
 
 bool write_file(std::filesystem::path const &Path, std::string_view const Bytes) {
@@ -957,31 +964,76 @@ std::string region_text(package const &Package, std::uint64_t const Region, bool
 	return text;
 }
 
-std::string join_regions(std::vector<std::string> const &Regiontexts, std::string &Text) {
-	std::map<std::size_t, std::string_view> runs;
+namespace {
+
+// the runs of the text of a region file, by their places in the order of the package, added to runs. returns the empty string on
+// success, the reason why the text can't be read otherwise
+std::string regionRuns(std::string_view const text, std::map<std::size_t, std::string_view> &runs) {
 	auto const marked{std::format("\n{}", run_mark)};
 	// the start of the next mark line from the place on, at a start of a line
-	auto const next_mark{[&marked](std::string_view const Text, std::size_t const From) {
-		auto const found{Text.find(marked, From)};
+	auto const next_mark{[&marked, text](std::size_t const from) {
+		auto const found{text.find(marked, from)};
 		return found == std::string_view::npos ? found : found + 1;
 	}};
+	auto mark{text.starts_with(run_mark) ? 0 : next_mark(0)};
+	while (mark != std::string_view::npos) {
+		auto const numberstart{mark + run_mark.size()};
+		auto const lineend{text.find('\n', numberstart)};
+		if (lineend == std::string_view::npos)
+			return "a run mark ends its file";
+		std::size_t index{0};
+		if (std::from_chars(text.data() + numberstart, text.data() + lineend, index).ec != std::errc{})
+			return "a run mark without its number";
+		auto const next{next_mark(lineend)};
+		auto const runend{next == std::string_view::npos ? text.size() : next};
+		if (false == runs.try_emplace(index, text.substr(lineend + 1, runend - lineend - 1)).second)
+			return std::format("the run {} is in the package twice", index);
+		mark = next;
+	}
+	return {};
+}
+
+// the region of the region file by its name in the package (logic/package.scm, logic/<region>.scm, surroundings/<tile>.scm). false
+// if the name is none of these
+bool regionOfFile(std::string const &name, std::uint64_t &region) {
+	region = 0;
+	if (name == region_file_name(0))
+		return true;
+	auto const stem{std::string_view{name}.substr(name.find('/') + 1, 16)};
+	return std::from_chars(stem.data(), stem.data() + stem.size(), region, 16).ec == std::errc{}
+	       && name == (name.starts_with("surroundings/") ? surroundings_file_name(region) : region_file_name(region));
+}
+
+// the texts of the files of the package folder, read on threads of their own: hundreds of them after an edit, whose opening takes
+// longer than reading their bytes. returns the empty string on success, the reason of the failure otherwise
+std::string readFiles(std::string const &folder, std::vector<std::string> const &names, std::vector<std::string> &texts) {
+	texts.assign(names.size(), {});
+	// not a std::vector<bool>, whose elements the threads couldn't write at once
+	std::vector<char> read(names.size(), 0);
+	auto const threads{std::max<std::size_t>(1, std::min(worker_pool::capacity(), names.size()))};
+	auto const readSlice{[&folder, &names, &texts, &read, threads](std::size_t const first) {
+		for (auto file{first}; file < names.size(); file += threads)
+			read[file] = read_file(std::filesystem::path{folder} / names[file], texts[file]) ? 1 : 0;
+	}};
+	{
+		std::vector<std::jthread> workers;
+		workers.reserve(threads - 1);
+		for (std::size_t index = 1; index < threads; ++index)
+			workers.emplace_back(readSlice, index);
+		readSlice(0);
+	}
+	if (auto const failed{std::ranges::find(read, 0)}; failed != read.end())
+		return std::format("the region file \"{}\" can't be read", names[static_cast<std::size_t>(failed - read.begin())]);
+	return {};
+}
+
+} // namespace
+
+std::string join_regions(std::vector<std::string> const &Regiontexts, std::string &Text) {
+	std::map<std::size_t, std::string_view> runs;
 	for (auto const &region : Regiontexts) {
-		std::string_view const text{region};
-		auto mark{text.starts_with(run_mark) ? 0 : next_mark(text, 0)};
-		while (mark != std::string_view::npos) {
-			auto const numberstart{mark + run_mark.size()};
-			auto const lineend{text.find('\n', numberstart)};
-			if (lineend == std::string_view::npos)
-				return "a run mark ends its file";
-			std::size_t index{0};
-			if (std::from_chars(text.data() + numberstart, text.data() + lineend, index).ec != std::errc{})
-				return "a run mark without its number";
-			auto const next{next_mark(text, lineend)};
-			auto const runend{next == std::string_view::npos ? text.size() : next};
-			if (false == runs.try_emplace(index, text.substr(lineend + 1, runend - lineend - 1)).second)
-				return std::format("the run {} is in the package twice", index);
-			mark = next;
-		}
+		if (auto const failure{regionRuns(region, runs)}; false == failure.empty())
+			return failure;
 	}
 	Text.clear();
 	std::size_t expected{0};
@@ -994,7 +1046,7 @@ std::string join_regions(std::vector<std::string> const &Regiontexts, std::strin
 	return {};
 }
 
-std::string write(std::string const &Folder, package const &Package, write_counts *Counts) {
+std::string write(std::string const &Folder, package const &Package, write_counts *Counts, std::set<std::pair<bool, std::uint64_t>> const *onlyRegions) {
 	std::error_code error;
 	std::filesystem::path const folder{Folder};
 	write_counts counts;
@@ -1025,7 +1077,11 @@ std::string write(std::string const &Folder, package const &Package, write_count
 		text += std::format("file {}\n", file);
 	for (auto const &[surroundings, region] : regions) {
 		auto const name{surroundings ? surroundings_file_name(region) : region_file_name(region)};
-		if (false == put_file(folder / name, region_text(Package, region, surroundings), files, counts))
+		if (onlyRegions != nullptr && false == onlyRegions->contains({surroundings, region})) {
+			files.insert((folder / name).lexically_normal());
+			++counts.kept;
+		}
+		else if (false == put_file(folder / name, region_text(Package, region, surroundings), files, counts))
 			return std::format("the file \"{}\" can't be written", (folder / name).string());
 		text += std::format("region {}\n", name);
 	}
@@ -1071,6 +1127,44 @@ std::string read(std::string const &Folder, std::string &Text) {
 			return std::format("the region file \"{}\" can't be read", lines.regions[index]);
 	}
 	return join_regions(texts, Text);
+}
+
+std::string ReadPackage(std::string const &folder, package &result) {
+	package header;
+	package_lines lines;
+	if (false == read_header_lines(folder, header, lines))
+		return "no package file of this version";
+	auto const &names{lines.regions};
+	std::vector<std::uint64_t> regions(names.size(), 0);
+	for (std::size_t file = 0; file < names.size(); ++file) {
+		if (false == regionOfFile(names[file], regions[file]))
+			return std::format("the region file \"{}\" has no name of a region", names[file]);
+	}
+	std::vector<std::string> texts;
+	if (auto const failure{readFiles(folder, names, texts)}; false == failure.empty())
+		return failure;
+	std::map<std::size_t, run> places;
+	for (std::size_t file = 0; file < names.size(); ++file) {
+		auto const surroundings{names[file].starts_with("surroundings/")};
+		auto const region{regions[file]};
+		std::map<std::size_t, std::string_view> runs;
+		if (auto const failure{regionRuns(texts[file], runs)}; false == failure.empty())
+			return failure;
+		for (auto const &[number, runtext] : runs) {
+			auto const [place, added]{places.try_emplace(number)};
+			if (false == added)
+				return std::format("the run {} is in the package twice", number);
+			place->second = {region, std::string{runtext}, surroundings};
+		}
+	}
+	header.runs.reserve(places.size());
+	for (auto &[number, item] : places) {
+		if (number != header.runs.size())
+			return std::format("the run {} is missing", header.runs.size());
+		header.runs.push_back(std::move(item));
+	}
+	result = std::move(header);
+	return {};
 }
 
 std::optional<include_substitute> substitute(std::string const &Sceneryfolder, std::string const &File, std::string_view const Text, std::array<float, 3> const &Rotation,

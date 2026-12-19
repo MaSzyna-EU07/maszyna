@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "rendering/vulkan14/vulkan14renderer.h"
 #include "rendering/vulkan14/vulkan14common.h"
+#include "rendering/common/stringmap.h"
 #include "rendering/vulkan14/vulkan14instance.h"
 #include "rendering/vulkan14/vulkan14device.h"
 #include "rendering/vulkan14/vulkan14swapchain.h"
@@ -551,7 +552,7 @@ struct scene_state
 	target_formats pick_formats;
 	std::uint32_t formats_count{0};
 	// the programs: of the materials (by the name Fetch_Shader() is given), and the ones of the renderer
-	std::unordered_map<std::string, std::shared_ptr<scene_program>> materials;
+	gfx::string_map<std::shared_ptr<scene_program>> materials;
 	std::shared_ptr<scene_program> shadow;
 	std::shared_ptr<scene_program> alpha_shadow;
 	std::shared_ptr<scene_program> pick;
@@ -571,7 +572,7 @@ struct scene_state
 	// and people animated by textures): by the program of the material, without and with the alpha test; made with the program
 	std::unordered_map<gfx::shader_program const *, std::array<std::shared_ptr<scene_program>, 2>> own_shadows;
 	// the post-processing, by the fragment shader
-	std::unordered_map<std::string, std::shared_ptr<shader_code const>> post_fragments;
+	gfx::string_map<std::shared_ptr<shader_code const>> post_fragments;
 	std::shared_ptr<shader_code const> quad;
 	VkPipeline cluster_build{VK_NULL_HANDLE};
 	VkPipeline cluster_cull{VK_NULL_HANDLE};
@@ -697,7 +698,7 @@ struct vulkan14_renderer::context
 	// list of the last session were made ahead and how many weren't made in time for the draw which needed them
 	std::mutex warm_mutex;
 	std::vector<vk14::scene_pipeline_record> warm_records;
-	std::unordered_set<std::string> warm_lines;
+	gfx::string_set warm_lines;
 	std::atomic<std::size_t> warm_made{0};
 	// the pipelines of the list of the last session handed to the background threads, and those of them done with, made or not:
 	// the progress of the loading screen (vulkan14_renderer::Prewarm_Shaders())

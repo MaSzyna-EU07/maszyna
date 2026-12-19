@@ -285,13 +285,14 @@ bool TSpeedPos::IsProperSemaphor(DriverOrders order)
 
 bool TSpeedPos::Set(basic_event *sourceEvent, double dist, double length, DriverOrders order, bool const Standing)
 { // zapamiętanie zdarzenia
+    using enum SpeedPointFlag;
     fDist = dist;
     // an event already behind the head when found (under a train set across a signal) wasn't passed by it. a moving
     // train may be just passing it, and the distance is found in steps of a metre, so for a moving train an event a
     // little behind the head still counts as seen ahead. a standing train passes nothing: an event found behind its
     // head counts only once an update finds it ahead
     bSeenAhead = signal_passing::seen_ahead_when_found( dist, Standing );
-    flags = SpeedPointFlag::event;
+    flags = event;
     crossRoute = 0;
     evEvent = sourceEvent;
     vPos = sourceEvent->input_location(); // współrzędne eventu albo komórki pamięci (zrzutować na tor?)
@@ -300,18 +301,18 @@ bool TSpeedPos::Set(basic_event *sourceEvent, double dist, double length, Driver
      && sourceEvent->input_command() != TCommandType::cm_PassengerStopPoint ) {
         return false;
     }
-    flags |= SpeedPointFlag::enabled;
+    flags |= enabled;
     CommandCheck(); // sprawdzenie typu komendy w evencie i określenie prędkości
 	// zależnie od trybu sprawdzenie czy jest tutaj gdzieś semafor lub tarcza manewrowa
 	// jeśli wskazuje stop wtedy wystawiamy true jako koniec sprawdzania
 	if (false == order.HasAny(trainOrders)) // Wait_for_orders, Prepare_engine, Change_direction, Connect, Disconnect, Shunt
     {
-        if (flags & (SpeedPointFlag::signal | SpeedPointFlag::shuntSignal) && fVelNext == 0.0)
+        if (flags & (signal | shuntSignal) && fVelNext == 0.0)
             return true;
-        else if (flags & SpeedPointFlag::outsideStation)
+        else if (flags & outsideStation)
             return true;
     }
-    else if (order & DriverOrder::obeyTrain && flags & SpeedPointFlag::signal && fVelNext == 0.0)
+    else if (order & DriverOrder::obeyTrain && flags & signal && fVelNext == 0.0)
     {
 		return true;
 	}

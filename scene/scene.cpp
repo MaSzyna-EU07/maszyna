@@ -26,6 +26,7 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/shapeblocks.h"
 #include "scene/heightlayer.h"
 #include "scene/grassclumps.h"
+#include "scene/grassground.h"
 #include "rendering/renderer.h"
 #include "rendering/geometrystreamer.h"
 #include "rendering/common/walksync.h"
@@ -525,6 +526,10 @@ basic_cell::insert( TAnimModel *Instance ) {
     if( alpha & flags & 0x1F1F001F ) {
         // opaque pieces
         m_instancesopaque.emplace_back( Instance );
+        if( false == Instance->m_instanceable ) {
+            // one drawn on its own (gfx::scene_walk::Single_Instances())
+            ++m_instancechanges;
+        }
         // additionally route instanceable nodes into a per-(pModel, skins) bucket so
         // the renderer can amortise material/state setup across many instances of the
         // same TModel3d AND issue a single GPU-instanced draw call per submodel.
@@ -632,6 +637,9 @@ basic_cell::erase( TAnimModel *Instance ) {
     alpha ^= 0x0F0F000F; // odwrócenie flag tekstur, aby wyłapać nieprzezroczyste
     if( alpha & flags & 0x1F1F001F ) {
         // instance has opaque pieces
+        if( false == Instance->m_instanceable ) {
+            ++m_instancechanges;
+        }
         m_instancesopaque.erase(
             std::remove_if(
                 std::begin( m_instancesopaque ), std::end( m_instancesopaque ),
@@ -641,12 +649,12 @@ basic_cell::erase( TAnimModel *Instance ) {
         // also remove from the per-(pModel, skins) instance bucket if present.
         // NOTE: searched by pointer rather than by key: the instance may have lost its instanceable
         // status or changed its skins since it was inserted, which would leave a dangling pointer behind
+        // only the records of the bucket it was in are made again
         for( auto bucket = m_instancebuckets_opaque.begin(); bucket != m_instancebuckets_opaque.end(); ) {
             auto &instances { bucket->second.instances };
-            instances.erase(
-                std::remove( std::begin( instances ), std::end( instances ), Instance ),
-                std::end( instances ) );
-            bucket->second.cache->records.clear();
+            if( std::erase( instances, Instance ) > 0 ) {
+                bucket->second.cache->records.clear();
+            }
             if( instances.empty() ) {
                 bucket = m_instancebuckets_opaque.erase( bucket );
             }
@@ -2245,6 +2253,7 @@ basic_region::basic_region() = default;
 basic_region::~basic_region() {
 
     GrassClumps.Clear();
+    GrassGround.Clear();
 
     for( auto const &[ key, section ] : m_sections ) { delete section; }
     // no section waits on a damaged file any more, and the next start writes it anew
@@ -2600,6 +2609,27 @@ struct StoredCounts {
     std::size_t shapes { 0 };
     std::size_t welded { 0 };
     std::size_t refused { 0 };
+    std::size_t placed { 0 }; // the prefabs placed in the shapes (world.terrain.prefabs)
+};
+
+// world.terrain.prefabs: the prefabs of the cache of the shapes, made of the geometries of the library placed more than once, and the
+// prefab of each geometry of the library (Segment::own for none)
+struct PrefabNumbers {
+    prefab_blocks::Library const &library;
+    std::vector<std::uint32_t> byGeometry;
+    std::vector<gfx::CompactMesh> meshes;
+
+    explicit PrefabNumbers( prefab_blocks::Library const &Library ) :
+        library { Library },
+        byGeometry( Library.Size(), shape_blocks::Segment::own ) {
+        for( std::uint32_t geometry = 0; geometry < Library.Size(); ++geometry ) {
+            if( Library.Uses( geometry ) < 2 ) { continue; }
+            if( gfx::CompactMesh mesh; prefab_blocks::MakePrefab( Library.Vertices( geometry ), mesh ) ) {
+                byGeometry[ geometry ] = static_cast<std::uint32_t>( meshes.size() );
+                meshes.push_back( std::move( mesh ) );
+            }
+        }
+    }
 };
 
 // the numbers of the materials of the shapes held whole, by their handles. they're given on one thread in the order the blocks meet
@@ -2659,24 +2689,72 @@ wholeShapeMaterials( basic_section const &Section ) {
     return materials;
 }
 
-// adds the shape to the block which holds the shapes of its section whole: its record, its mesh and its node
+// adds the run of the shape's own triangles from its vertex First to its vertex Last to the parts of its mesh, welded as the shape's
+// would be (shape_node::MakeCompactMesh()). returns: false when they can't be made compact
+bool
+addRun( shape_node::shapenode_data const &Data, std::size_t const First, std::size_t const Last, std::vector<shape_blocks::MeshPart> &Parts ) {
+
+    gfx::vertex_array vertices;
+    vertices.reserve( Last - First );
+    for( auto index { First }; index < Last; ++index ) {
+        vertices.emplace_back( gfx::basic_vertex::convert( Data.vertices[ index ], Data.origin ) );
+    }
+    gfx::calculate_tangents( vertices, gfx::index_array(), GL_TRIANGLES );
+    return gfx::MakeCompactMesh( vertices, {}, Data.translucent, Parts.emplace_back().own );
+}
+
+// the parts of the mesh of the shape: the prefabs it holds, each where its vertices give what it gives placed, and the runs of its
+// own triangles between them. returns: false when it holds no such prefab, or a run can't be made compact: its mesh is made whole then
+bool
+meshParts( shape_node::shapenode_data const &Data, PrefabNumbers const &Prefabs, std::vector<shape_blocks::MeshPart> &Parts, std::size_t &Placed ) {
+
+    std::size_t next { 0 }; // the first vertex not in a part yet
+    std::size_t placed { 0 };
+    for( auto const &piece : Data.pieces ) {
+        if( ( piece.geometry >= Prefabs.byGeometry.size() ) || ( piece.first < next ) ) { continue; }
+        auto const prefab { Prefabs.byGeometry[ piece.geometry ] };
+        auto const &geometry { Prefabs.library.Vertices( piece.geometry ) };
+        if( ( prefab == shape_blocks::Segment::own ) || ( false == prefab_blocks::Matches( piece, geometry, Data.vertices ) ) ) { continue; }
+        if( ( piece.first > next ) && ( false == addRun( Data, next, piece.first, Parts ) ) ) { return false; }
+        auto &part { Parts.emplace_back() };
+        part.prefab = prefab;
+        part.rotation = piece.rotation;
+        part.offset = glm::vec3 { piece.offset - Data.origin };
+        next = piece.first + geometry.size();
+        ++placed;
+    }
+    if( placed == 0 ) { return false; }
+    if( ( next < Data.vertices.size() ) && ( false == addRun( Data, next, Data.vertices.size(), Parts ) ) ) { return false; }
+    Placed += placed;
+    return true;
+}
+
+// adds the shape to the block which holds the shapes of its section whole: its record, its mesh and its node. Prefabs: those of the
+// file (world.terrain.prefabs), none without them
 void
-addWholeShape( shape_node const &Shape, std::uint32_t const Cell, shape_blocks::SectionBlock &Block, MaterialNumbers const &Materials, StoredCounts &Counts ) {
+addWholeShape( shape_node const &Shape, std::uint32_t const Cell, shape_blocks::SectionBlock &Block, MaterialNumbers const &Materials, PrefabNumbers const *Prefabs, StoredCounts &Counts ) {
 
     auto const &data { Shape.data() };
     shape_blocks::ShapeRecord record;
     record.material = Materials.byHandle.at( data.material );
     record.sourceVertices = static_cast<std::uint32_t>( data.vertices.size() );
     record.translucent = data.translucent;
-    gfx::CompactMesh mesh;
-    if( false == Shape.MakeCompactMesh( mesh ) ) {
-        // no whole finite triangles: nothing the gpu can be given, left out
-        mesh = {};
-        ++Counts.refused;
-    }
     ++Counts.shapes;
-    Counts.welded += mesh.positions.size();
-    Block.Add( record, mesh );
+    std::vector<shape_blocks::MeshPart> parts;
+    if( ( Prefabs != nullptr ) && ( false == data.pieces.empty() ) && data.userdata.empty() && meshParts( data, *Prefabs, parts, Counts.placed ) ) {
+        Block.Add( record, parts, Prefabs->meshes );
+        Counts.welded += Block.shapes.back().vertexCount;
+    }
+    else {
+        gfx::CompactMesh mesh;
+        if( false == Shape.MakeCompactMesh( mesh ) ) {
+            // no whole finite triangles: nothing the gpu can be given, left out
+            mesh = {};
+            ++Counts.refused;
+        }
+        Counts.welded += mesh.positions.size();
+        Block.Add( record, mesh );
+    }
     shape_blocks::ShapeNode node;
     node.cell = Cell;
     node.name = Shape.Name();
@@ -2694,7 +2772,7 @@ addWholeShape( shape_node const &Shape, std::uint32_t const Cell, shape_blocks::
 
 // the block which holds the shapes of the section whole, in the order the section makes their geometry (ShapesInOrder())
 shape_blocks::SectionBlock
-wholeShapeBlock( basic_section &Section, MaterialNumbers const &Materials, StoredCounts &Counts ) {
+wholeShapeBlock( basic_section &Section, MaterialNumbers const &Materials, PrefabNumbers const *Prefabs, StoredCounts &Counts ) {
 
     shape_blocks::SectionBlock block;
     for( std::size_t index = 0; index < Section.m_cells.size(); ++index ) {
@@ -2702,9 +2780,9 @@ wholeShapeBlock( basic_section &Section, MaterialNumbers const &Materials, Store
             block.cells.emplace_back( static_cast<std::uint32_t>( index ), cell.m_area.radius );
         }
     }
-    forEachWholeShape( Section, [ &block, &Materials, &Counts ]( shape_node &Shape, std::uint32_t const Cell ) {
+    forEachWholeShape( Section, [ &block, &Materials, Prefabs, &Counts ]( shape_node &Shape, std::uint32_t const Cell ) {
         Shape.radius(); // the radius is worked out when it's first asked for
-        addWholeShape( Shape, Cell, block, Materials, Counts ); } );
+        addWholeShape( Shape, Cell, block, Materials, Prefabs, Counts ); } );
     return block;
 }
 
@@ -2757,9 +2835,10 @@ numberWholeShapeMaterials( std::vector<StoredSection> const &Sections, MaterialN
 
 // makes, encodes and packs the block of the section. the shapes of a section waiting in the spill of the first load (world.streaming)
 // are put into it for the block and let go of again, but by a section whose geometry is made already, which keeps them as it does
-// without the spill (basic_region::ReleaseStoredShapes()). Terrain: its terrain shapes are copied for the terrain of the spill
+// without the spill (basic_region::ReleaseStoredShapes()). Terrain: its terrain shapes are copied for the terrain of the spill.
+// Prefabs: those of the file (world.terrain.prefabs), none without them
 PackedSection
-packWholeShapeBlock( StoredSection const &Stored, MaterialNumbers const &Materials, shape_spill::Spill const *Spill, bool const Terrain ) {
+packWholeShapeBlock( StoredSection const &Stored, MaterialNumbers const &Materials, PrefabNumbers const *Prefabs, shape_spill::Spill const *Spill, bool const Terrain ) {
 
     PackedSection result;
     auto &section { *Stored.section };
@@ -2769,7 +2848,7 @@ packWholeShapeBlock( StoredSection const &Stored, MaterialNumbers const &Materia
         result.failure = std::format( "a shape of the spill \"{}\" can't be read back", Spill->Path().string() );
         return result;
     }
-    shape_blocks::PlacedBlock placed { Stored.tile, section.area().radius, shape_blocks::Encode( wholeShapeBlock( section, Materials, result.counts ) ) };
+    shape_blocks::PlacedBlock placed { Stored.tile, section.area().radius, shape_blocks::Encode( wholeShapeBlock( section, Materials, Prefabs, result.counts ) ) };
     result.failure = shape_blocks::Pack( std::move( placed ), result.packed );
     if( Terrain ) {
         forEachTerrainShape( section, [ &result ]( shape_node const &Shape ) {
@@ -2789,16 +2868,17 @@ class WholeShapeBlockPacker {
 public:
     // Spill: the spill of the first load the shapes of the sections wait in (world.streaming), or none. Terrain: the terrain of the
     // spill the terrain shapes of the sections go to, by the numbers of the sections, or none
-    WholeShapeBlockPacker( std::vector<StoredSection> const &Sections, std::vector<std::size_t> const &Order, MaterialNumbers const &Materials, shape_spill::Spill const *Spill, shape_spill::TerrainSpill *Terrain ) :
+    WholeShapeBlockPacker( std::vector<StoredSection> const &Sections, std::vector<std::size_t> const &Order, MaterialNumbers const &Materials, PrefabNumbers const *Prefabs, shape_spill::Spill const *Spill, shape_spill::TerrainSpill *Terrain ) :
         sections { Sections },
         materials { Materials },
+        prefabs { Prefabs },
         fileOrder { Order },
         spill { Spill },
         terrain { Terrain } {}
     // hands over the packed block of the section Index. returns: the empty string on success, the reason of the failure otherwise
     std::string Pack( std::size_t const Index, world_cache::PackedTile &Packed ) {
         if( false == packed.contains( Index ) ) { packBatch(); }
-        if( false == packed.contains( Index ) ) { packed.emplace( Index, packWholeShapeBlock( sections[ Index ], materials, spill, terrain != nullptr ) ); }
+        if( false == packed.contains( Index ) ) { packed.emplace( Index, packWholeShapeBlock( sections[ Index ], materials, prefabs, spill, terrain != nullptr ) ); }
         auto node { packed.extract( Index ) };
         auto &section { node.mapped() };
         if( terrain != nullptr ) {
@@ -2807,6 +2887,7 @@ public:
         counts.shapes += section.counts.shapes;
         counts.welded += section.counts.welded;
         counts.refused += section.counts.refused;
+        counts.placed += section.counts.placed;
         Packed = std::move( section.packed.tile );
         failure = std::move( section.failure );
         return failure;
@@ -2822,7 +2903,7 @@ private:
         auto const count { std::min( threads * batchPerThread, fileOrder.size() - nextInOrder ) };
         std::vector<PackedSection> batch( count );
         Workers().run( count, threads, [ this, &batch ]( std::size_t const Index ) {
-            batch[ Index ] = packWholeShapeBlock( sections[ fileOrder[ nextInOrder + Index ] ], materials, spill, terrain != nullptr ); } );
+            batch[ Index ] = packWholeShapeBlock( sections[ fileOrder[ nextInOrder + Index ] ], materials, prefabs, spill, terrain != nullptr ); } );
         for( std::size_t index = 0; index < count; ++index ) {
             packed.emplace( fileOrder[ nextInOrder + index ], std::move( batch[ index ] ) );
         }
@@ -2837,6 +2918,7 @@ private:
     static constexpr std::size_t packingThreads { 8 };
     std::vector<StoredSection> const &sections;
     MaterialNumbers const &materials;
+    PrefabNumbers const *prefabs;
     std::vector<std::size_t> const &fileOrder; // the sections in the order of the file (shape_blocks::FileOrder())
     shape_spill::Spill const *spill;
     shape_spill::TerrainSpill *terrain;
@@ -2876,11 +2958,19 @@ basic_region::StoreShapes( std::string const &Filename, std::uint64_t const Engi
     }
     MaterialNumbers materials;
     numberWholeShapeMaterials( sections, materials );
+    // world.terrain.prefabs: the library holds the shapes of template instances noted while the tape was recorded, none without it
+    std::optional<PrefabNumbers> prefabs;
+    if( prefabLibrary.Size() > 0 ) {
+        prefabs.emplace( prefabLibrary );
+    }
+    auto const *usedPrefabs { prefabs.has_value() ? &*prefabs : nullptr };
     auto const order { shape_blocks::FileOrder( table ) };
-    WholeShapeBlockPacker packer { sections, order, materials, shapeSpill.get(), terrainSpill.get() };
+    WholeShapeBlockPacker packer { sections, order, materials, usedPrefabs, shapeSpill.get(), terrainSpill.get() };
     auto const pack = [ &packer ]( std::size_t const Index, world_cache::PackedTile &Packed ) { return packer.Pack( Index, Packed ); };
-    auto const error { region_file::write_through_temporary( FileOnDiskToWrite( Filename ), [ &table, &order, &materials, &pack, Engine, Source ]( std::ostream &Output ) {
-        if( auto const failure { shape_blocks::Write( Output, table, order, materials.names.names, Engine, Source, pack ) }; false == failure.empty() ) {
+    std::vector<gfx::CompactMesh> const none;
+    shape_blocks::FileHead const head { materials.names.names, Engine, Source, ( usedPrefabs != nullptr ? usedPrefabs->meshes : none ) };
+    auto const error { region_file::write_through_temporary( FileOnDiskToWrite( Filename ), [ &table, &order, &head, &pack ]( std::ostream &Output ) {
+        if( auto const failure { shape_blocks::Write( Output, table, order, head, pack ) }; false == failure.empty() ) {
             throw std::runtime_error( failure );
         } } ) };
     if( false == packer.Failure().empty() ) {
@@ -2894,6 +2984,10 @@ basic_region::StoreShapes( std::string const &Filename, std::uint64_t const Engi
     WriteLog( std::format( "Shape cache written: \"{}\", {} sections, {} shapes welded into {} vertices, {} left out as not whole finite triangles, in {} ms",
         Filename, sections.size(), packer.Counts().shapes, packer.Counts().welded, packer.Counts().refused,
         std::chrono::duration_cast<std::chrono::milliseconds>( std::chrono::steady_clock::now() - start ).count() ) );
+    if( usedPrefabs != nullptr ) {
+        WriteLog( std::format( "Shape cache: {} prefabs of the {} geometries of template instances, placed {} times (world.terrain.prefabs)",
+            usedPrefabs->meshes.size(), prefabLibrary.Size(), packer.Counts().placed ) );
+    }
     if( shapeSpill != nullptr ) {
         std::size_t spilled { 0 };
         for( auto const &[ key, section ] : m_sections ) {
@@ -2908,6 +3002,7 @@ basic_region::StoreShapes( std::string const &Filename, std::uint64_t const Engi
 void
 basic_region::ReleaseStoredShapes() {
 
+    prefabLibrary.Clear();
     // the cache holds them now, and the sections make them of it as they're drawn; one drawn already wouldn't, so it keeps its own
     for( auto const &[ key, section ] : m_sections ) {
         if( shape_blocks::SectionTile( key.face, key.row, key.column ).has_value() && ( false == section->m_geometrycreated ) ) {
@@ -3203,27 +3298,15 @@ basic_region::insert( shape_node Shape, scratch_data &Scratchpad, bool const Tra
     // adjust input if necessary:
     if( true == Transform ) {
         // shapes generated from legacy terrain come with world space coordinates and don't need processing
-        if( Scratchpad.location.rotation != glm::vec3( 0, 0, 0 ) ) {
-            // rotate...
-            auto const rotation = glm::radians( Scratchpad.location.rotation );
-            for( auto &vertex : shape.m_data.vertices ) {
-                vertex.position = glm::rotateZ<double>( vertex.position, rotation.z );
-                vertex.position = glm::rotateX<double>( vertex.position, rotation.x );
-                vertex.position = glm::rotateY<double>( vertex.position, rotation.y );
-                vertex.normal = glm::rotateZ( vertex.normal, rotation.z );
-                vertex.normal = glm::rotateX( vertex.normal, rotation.x );
-                vertex.normal = glm::rotateY( vertex.normal, rotation.y );
-            }
+        // world.terrain.prefabs: the shape of a template instance in its own frame, for its prefab
+        auto const prefab { Scratchpad.binary.prefabs && Scratchpad.binary.templateShape && shape.m_data.userdata.empty() };
+        std::vector<world_vertex> local;
+        if( prefab ) {
+            local = shape.m_data.vertices;
         }
-        if( false == Scratchpad.location.offset.empty()
-         && Scratchpad.location.offset.top() != glm::dvec3(0, 0, 0) ) {
-            // ...and move
-            auto const& offset = Scratchpad.location.offset.top();
-            for( auto &vertex : shape.m_data.vertices ) {
-                vertex.position += offset;
-            }
-        }
-        place_on_body( shape.m_data.vertices );
+        auto const offset { Scratchpad.location.offset.empty() ? glm::dvec3 { 0.0 } : Scratchpad.location.offset.top() };
+        prefab_blocks::PlaceVertices( shape.m_data.vertices, Scratchpad.location.rotation, offset );
+        auto const moved { place_on_body( shape.m_data.vertices ) };
         // calculate bounding area
         for( auto const &vertex : shape.m_data.vertices ) {
             shape.m_data.area.center += vertex.position;
@@ -3234,6 +3317,10 @@ basic_region::insert( shape_node Shape, scratch_data &Scratchpad, bool const Tra
             while( true == RaTriangleDivider( shapes[ index ], shapes ) ) {
                 ; // all work is done during expression check
             }
+        }
+        if( prefab && ( false == moved ) && ( shapes.size() == 1 ) ) {
+            // placed whole, as its prefab placed would be
+            shape.m_data.pieces.assign( 1, { prefabLibrary.Add( local ), 0, Scratchpad.location.rotation, offset } );
         }
     }
     else if( place_on_body( shape.m_data.vertices ) ) {

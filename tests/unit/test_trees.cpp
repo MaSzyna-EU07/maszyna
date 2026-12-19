@@ -10,6 +10,9 @@
 #include "world/trees/treemodels.h"
 #include "world/trees/treepool.h"
 #include "world/trees/treetexture.h"
+#include "world/windgust.h"
+
+#include <glm/gtc/packing.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -368,7 +371,7 @@ TEST_CASE("treegenx: a variant is written as a text model for its time of the ye
 	shrub.height = 4;
 	shrub.index = 1;
 	std::string error;
-	REQUIRE(trees::write_variant(shrub, trees::season::spring, 0.4f, "", path, error));
+	REQUIRE(trees::write_variant(shrub, trees::MadeAs{trees::season::spring, 0.4f}, "", path, error));
 	std::ifstream file{path, std::ios::binary};
 	std::stringstream text;
 	text << file.rdbuf();
@@ -378,7 +381,7 @@ TEST_CASE("treegenx: a variant is written as a text model for its time of the ye
 	CHECK_FALSE(std::filesystem::exists(path + ".part"));
 	trees::variant unknown{shrub};
 	unknown.species = "baobab";
-	CHECK_FALSE(trees::write_variant(unknown, trees::season::summer, 0.4f, "", path, error));
+	CHECK_FALSE(trees::write_variant(unknown, trees::MadeAs{trees::season::summer, 0.4f}, "", path, error));
 	CHECK(error.find("baobab") != std::string::npos);
 	CHECK(trees::made_folder(trees::season::autumn, 0.4f) == std::format("treegenx/autumn_40_g{}/", trees::generator_version));
 	CHECK(trees::season_of(200) == trees::season::summer);
@@ -813,8 +816,8 @@ TEST_CASE("treegenx: a variant is looked at once a scenery, whether its model is
 	models.begin(trees::season::autumn, 0.4f);
 	int asked{0};
 	int told{0};
-	std::string made_as;
-	trees::session_models::maker const make{[&asked, &made_as](trees::variant const &Variant, std::string_view const Made, std::string &Error)
+	std::string MadeAs;
+	trees::session_models::maker const make{[&asked, &MadeAs](trees::variant const &Variant, std::string_view const Made, std::string &Error)
 	                                        {
 		                                        ++asked;
 		                                        if (Variant.species == "brak")
@@ -822,7 +825,7 @@ TEST_CASE("treegenx: a variant is looked at once a scenery, whether its model is
 			                                        Error = "no species brak";
 			                                        return false;
 		                                        }
-		                                        made_as = Made;
+		                                        MadeAs = Made;
 		                                        return true;
 	                                        }};
 	trees::session_models::reporter const failed{[&told](trees::variant const &, std::string const &Error)
@@ -840,7 +843,7 @@ TEST_CASE("treegenx: a variant is looked at once a scenery, whether its model is
 	CHECK(models.resolve("models/treegenx/dab_szypulkowy_h14_o_v2", make, failed) == expected);
 	CHECK(models.resolve(trees::made_folder(trees::season::winter, 1.f) + "dab_szypulkowy_h14_o_v2", make, failed) == expected);
 	CHECK(asked == 1);
-	CHECK(made_as == expected);
+	CHECK(MadeAs == expected);
 	// a tree which can't be made: tried once and told of once, the ten thousand of its kind in the scenery cost nothing more; the
 	// name goes back as it came, which the model manager finds nowhere, once
 	for (int instance = 0; instance < 10000; ++instance)
@@ -978,7 +981,7 @@ TEST_CASE("treegenx: the sky occlusion takes a level of a tree which isn't its n
 	auto const path{folder.path("dab_szypulkowy_h14_o_v1.t3d")};
 	auto const written{trees::variant_distances(14)};
 	std::string error;
-	REQUIRE_MESSAGE(trees::write_variant(*trees::parse_variant("dab_szypulkowy_h14_o_v1"), trees::season::summer, 1.f, "", path, error), error);
+	REQUIRE_MESSAGE(trees::write_variant(*trees::parse_variant("dab_szypulkowy_h14_o_v1"), trees::MadeAs{trees::season::summer, 1.f}, "", path, error), error);
 	std::ifstream file{path};
 	std::string line;
 	std::string name;
@@ -1049,9 +1052,12 @@ float checkSway(trees::tree_mesh const &Mesh, trees::species const &Species, flo
 			{
 				auto const time{static_cast<float>(index % 613) * 1.027f};
 				glm::vec2 const place{static_cast<float>(index % 97) * 13.7f - 600.f, static_cast<float>(index % 89) * 9.1f};
-				auto const shift{trees::sway_shift(userdata, wind, time, place)};
-				REQUIRE(finite(shift));
-				REQUIRE(glm::length(shift) <= reach + 1e-4f);
+				for (auto const gust : {-1.f, 0.f, 0.37f, 1.f})
+				{
+					auto const shift{trees::sway_shift(userdata, wind, time, place, gust)};
+					REQUIRE(finite(shift));
+					REQUIRE(glm::length(shift) <= reach + 1e-4f);
+				}
 			}
 		}
 	}
@@ -1120,6 +1126,262 @@ TEST_CASE("treegenx: the sway is the same wherever the camera is, begins anew wh
 	CHECK(std::ranges::adjacent_find(leans, [](float const One, float const Other) { return std::abs(One - Other) < 1e-5f; }) == leans.end());
 }
 
+TEST_CASE("treegenx: the leaves near by in the outline of their species with treegenx.detail, in a folder of their own")
+{
+	// the models made in more detail beside those made without it, which stay as they are
+	CHECK(trees::made_folder(trees::season::autumn, 0.4f, true) == std::format("treegenx/autumn_40_g{}d/", trees::generator_version));
+	CHECK(trees::made_folder(trees::season::autumn, 0.4f, false) == trees::made_folder(trees::season::autumn, 0.4f));
+	trees::session_models models;
+	models.begin(trees::season::summer, 1.f, true);
+	CHECK(models.Made().detailed);
+	auto const made{models.resolve("treegenx/dab_szypulkowy_h14_o_v2", [](trees::variant const &, std::string const &, std::string &) { return true; })};
+	CHECK(made == trees::made_folder(trees::season::summer, 1.f, true) + "dab_szypulkowy_h14_o_v2");
+
+	// an oak, a maple, a lime, a willow: the nearest level has its leaves in their outline too, at most three times the triangles of
+	// the diamonds, which it keeps as they were for beyond shaped_leaves_end; the levels further off and the needles as they were
+	for (auto const *id : {"dab_szypulkowy", "klon_zwyczajny", "lipa_drobnolistna", "wierzba_placzaca", "sosna_zwyczajna"})
+	{
+		CAPTURE(id);
+		auto const species{species_named(id)};
+		auto const tree{tree_of(species, 11, 1.f)};
+		auto const skeleton{trees::grow(species, tree)};
+		auto const plain{trees::build_mesh(skeleton, species, tree, 0, 1.f, false, false)};
+		auto const detailed{trees::build_mesh(skeleton, species, tree, 0, 1.f, false, true)};
+		auto const triangles{[](trees::tree_mesh const &Mesh, trees::part const Kind) {
+			auto const *found{Mesh.find(Kind)};
+			return found == nullptr ? std::size_t{0} : found->indices.size() / 3;
+		}};
+		CHECK(triangles(plain, trees::part::shapedLeaves) == 0u);
+		CHECK(detailed.find(trees::part::leaves)->indices == plain.find(trees::part::leaves)->indices);
+		auto const needled{species.leaves == trees::foliage::needle_tuft || species.leaves == trees::foliage::needle_brush || species.leaves == trees::foliage::needle_flat};
+		auto const outlined{triangles(detailed, trees::part::shapedLeaves)};
+		if (needled)
+			CHECK(outlined == 0u);
+		else
+		{
+			CHECK(outlined > triangles(plain, trees::part::leaves) * 3 / 2);
+			CHECK(outlined <= triangles(plain, trees::part::leaves) * 3);
+		}
+		CHECK(detailed.find(trees::part::bark)->indices == plain.find(trees::part::bark)->indices);
+		CHECK(triangles(trees::build_mesh(skeleton, species, tree, 1, 1.f, false, true), trees::part::shapedLeaves) == 0u);
+	}
+
+	// written as a band of their own up to shaped_leaves_end, the diamonds from there, seen from both sides as the leaves are
+	auto const oak{species_named("dab_szypulkowy")};
+	auto const tree{tree_of(oak, 11, 1.f)};
+	auto const skeleton{trees::grow(oak, tree)};
+	std::vector<trees::tree_mesh> levels;
+	for (int level = 0; level < trees::levels; ++level)
+		levels.push_back(trees::build_mesh(skeleton, oak, tree, level, 1.f, false, true));
+	std::ostringstream out;
+	trees::write_t3d(out, levels, oak, trees::export_settings{trees::season::summer, {300.f, 700.f, 1500.f, 3000.f}, true});
+	auto const text{out.str()};
+	auto const ranges{[&text](std::string_view const Name) {
+		auto const at{text.find(std::format("Name: {}\n", Name))};
+		REQUIRE(at != std::string::npos);
+		return text.substr(text.find("MaxDistance:", at), text.find("Transform:", at) - text.find("MaxDistance:", at));
+	}};
+	CHECK(ranges("lod0_leaves1_near") == std::format("MaxDistance: {}\nMinDistance: 0\n", trees::shaped_leaves_end));
+	CHECK(ranges("lod0_leaves1") == std::format("MaxDistance: 300\nMinDistance: {}\n", trees::shaped_leaves_end));
+	CHECK(ranges("lod0_bark") == "MaxDistance: 300\nMinDistance: 0\n");
+	CHECK(trees::seen_from_both_sides("lod0_leaves1_near"));
+}
+
+TEST_CASE("treegenx: the trees in more detail keep what each time of the year gives them")
+{
+	test::scratch_folder const folder{"treegenx_detail_seasons"};
+	auto const written{[&folder](std::string_view const Name, trees::season const Time) {
+		auto const path{folder.path(std::format("{}_{}.t3d", Name, trees::season_name(Time)))};
+		std::string error;
+		REQUIRE_MESSAGE(trees::write_variant(*trees::parse_variant(Name), trees::MadeAs{Time, 1.f, true}, "", path, error), error);
+		std::ifstream file{path, std::ios::binary};
+		std::stringstream text;
+		text << file.rdbuf();
+		return text.str();
+	}};
+	using enum trees::season;
+	for (auto const time : {spring, summer, autumn, winter})
+	{
+		CAPTURE(trees::season_name(time));
+		// the oak keeps its dry leaves over the winter, in their outline near by as the green ones
+		auto const oak{written("dab_szypulkowy_h14_o_v1", time)};
+		CHECK(oak.find("Name: lod0_leaves1_near\n") != std::string::npos);
+		// the birch is bare in winter: no leaves, in their outline or not
+		auto const birch{written("brzoza_brodawkowata_h14_o_v1", time)};
+		CHECK((birch.find("Name: lod0_leaves1_near\n") == std::string::npos) == (time == winter));
+		CHECK((birch.find("Name: lod0_leaves1\n") == std::string::npos) == (time == winter));
+	}
+	// the flowers of the spring stay
+	CHECK(written("mirabelka_h4_o_v1", spring).find("Name: lod0_flowers") != std::string::npos);
+
+	// each species as far on in the spring and the autumn as it is: the willow out before the oak, the birch bare before it
+	auto const look{[](std::string_view const Id, trees::season const Time, bool const Detailed) { return trees::look_of(species_named(Id), Time, Detailed); }};
+	CHECK(look("wierzba_placzaca", spring, true).leaves > 2.f * look("dab_szypulkowy", spring, true).leaves);
+	CHECK(look("dab_szypulkowy", autumn, true).leaves > look("brzoza_brodawkowata", autumn, true).leaves + 0.3f);
+	CHECK(look("klon_zwyczajny", autumn, true).last != look("dab_szypulkowy", autumn, true).last);
+	// the greens of the summer further apart: the willow lighter, the alder darker than they are without the detail
+	auto const green{[&look](std::string_view const Id, bool const Detailed) { return look(Id, trees::season::summer, Detailed).first.g; }};
+	CHECK(green("wierzba_placzaca", true) > green("wierzba_placzaca", false));
+	CHECK(green("olsza_czarna", true) < green("olsza_czarna", false));
+	// without the detail as before: every species alike
+	CHECK(look("wierzba_placzaca", spring, false).leaves == look("dab_szypulkowy", spring, false).leaves);
+	CHECK(look("dab_szypulkowy", autumn, false).leaves == look("brzoza_brodawkowata", autumn, false).leaves);
+}
+
+TEST_CASE("treegenx: the bark has its relief with treegenx.detail, a map of normals tiling as the bark does")
+{
+	auto const decode{[](trees::image const &Image, int const X, int const Y) {
+		auto const texel{static_cast<std::size_t>(Y * Image.width + X) * 3};
+		return glm::vec3{Image.rgb[texel], Image.rgb[texel + 1], Image.rgb[texel + 2]} / 127.5f - 1.f;
+	}};
+	auto const tilt{[&decode](trees::image const &Image) {
+		auto sum{0.f};
+		for (int y = 0; y < Image.height; y += 3)
+			for (int x = 0; x < Image.width; x += 3)
+				sum += 1.f - decode(Image, x, y).z;
+		return sum;
+	}};
+	auto const oak{trees::BarkNormals(species_named("dab_szypulkowy"), 64)};
+	auto const beech{trees::BarkNormals(species_named("buk_zwyczajny"), 64)};
+	REQUIRE(oak.width == 64);
+	REQUIRE(oak.rgb.size() == 64u * 64u * 3u);
+	for (int y = 0; y < oak.height; ++y)
+	{
+		for (int x = 0; x < oak.width; ++x)
+		{
+			auto const normal{decode(oak, x, y)};
+			// out of the bark, of unit length to the bytes it's kept in
+			REQUIRE(normal.z > 0.f);
+			REQUIRE(glm::length(normal) == doctest::Approx(1.f).epsilon(0.02));
+		}
+	}
+	// tiling: the first column follows on from the last as any column from the one before it
+	auto across{0.f};
+	auto seam{0.f};
+	for (int y = 0; y < oak.height; ++y)
+	{
+		seam += glm::distance(decode(oak, 0, y), decode(oak, oak.width - 1, y));
+		for (int x = 1; x < oak.width; ++x)
+			across += glm::distance(decode(oak, x, y), decode(oak, x - 1, y));
+	}
+	CHECK(seam < 2.f * across / static_cast<float>(oak.width - 1));
+	// the furrows of an oak deeper than the smooth bark of a beech
+	CHECK(tilt(oak) > tilt(beech) * 1.5f);
+}
+
+TEST_CASE("treegenx: the big branches swing each on its own with treegenx.detail, kept in the w of the userdata")
+{
+	// none on the trunk: w stays 2, and the vertex sways as it did
+	CHECK(trees::BranchSway(0.f, 5) == 0.f);
+	CHECK(trees::BranchOf(2.f) == glm::vec2{0.f});
+	// the swing in whole centimetres, 50 at most, and the phase of the branch, both read back from what a binary model keeps
+	for (auto const bone : {1, 7, 23, 47})
+	{
+		CAPTURE(bone);
+		auto const w{2.f + trees::BranchSway(0.137f, bone)};
+		auto const kept{glm::unpackHalf1x16(glm::packHalf1x16(w))};
+		CHECK(trees::BranchOf(kept).x == doctest::Approx(0.14f));
+		CHECK(std::abs(trees::BranchOf(kept).y - trees::BranchOf(w).y) < 1.f / 32.f);
+		CHECK(trees::BranchOf(2.f + trees::BranchSway(5.f, bone)).x == doctest::Approx(0.5f));
+	}
+	// the branches of an oak swing, its trunk doesn't; without treegenx.detail nothing does
+	auto const oak{species_named("dab_szypulkowy")};
+	auto const tree{tree_of(oak, 3, 1.f)};
+	auto const skeleton{trees::grow(oak, tree)};
+	auto const swinging{[](trees::tree_mesh const &Mesh) {
+		std::size_t count{0};
+		for (auto const &part : Mesh.parts)
+			count += static_cast<std::size_t>(std::ranges::count_if(part.vertices, [](trees::vertex const &Vertex) { return Vertex.swing > 0.f; }));
+		return count;
+	}};
+	auto const detailed{trees::build_mesh(skeleton, oak, tree, 1, 1.f, false, true)};
+	CHECK(swinging(detailed) > 0u);
+	CHECK(swinging(trees::build_mesh(skeleton, oak, tree, 1, 1.f, false, false)) == 0u);
+	for (auto const &point : detailed.find(trees::part::bark)->vertices)
+		if (false == skeleton.bones[point.bone].branch)
+			REQUIRE(point.swing == 0.f);
+	// a branch which grows from a swinging branch swings with it, by the pivot, the stiffness and the phase of the first branch on the
+	// way to the trunk, so both sides of a fork move alike
+	for (auto const &part : detailed.parts)
+		for (auto const &point : part.vertices)
+		{
+			if (point.swing <= 0.f)
+				continue;
+			auto const &bone{skeleton.bones[point.bone]};
+			REQUIRE(bone.branch);
+			REQUIRE((bone.parent < 0 || false == skeleton.bones[static_cast<std::size_t>(bone.parent)].branch));
+			CHECK(point.swing == doctest::Approx(0.03f * glm::distance(point.position, bone.pivot) / std::sqrt(std::max(bone.stiffness, 0.01f))));
+		}
+	CHECK(std::ranges::any_of(skeleton.bones, [&skeleton](trees::bone const &Bone) { return Bone.branch && Bone.parent >= 0 && skeleton.bones[static_cast<std::size_t>(Bone.parent)].branch; }));
+	// the reach the bounds are widened by takes the swing in
+	CHECK(trees::sway_reach(glm::vec4{0.1f, 0.f, 0.f, 2.f + trees::BranchSway(0.2f, 3)}) > trees::sway_reach(glm::vec4{0.1f, 0.f, 0.f, 2.f}) + 0.3f);
+}
+
+TEST_CASE("wind: the trees and the grass sway in one field of gusts, which the wind carries (gfx.wind.gusts)")
+{
+	// a lull somewhere and a gust somewhere, never out of 0..1, and the same field a whole period of it away, so a place less
+	// the whole periods of the camera's is the same place
+	auto lowest{1.f};
+	auto highest{0.f};
+	auto const period{static_cast<float>(wind::gustPeriod)};
+	for (int x = 0; x < 64; ++x)
+	{
+		for (int z = 0; z < 64; ++z)
+		{
+			glm::vec2 const place{static_cast<float>(x) * 4.03f, static_cast<float>(z) * 3.97f};
+			auto const gust{wind::Gust(place)};
+			REQUIRE(gust >= 0.f);
+			REQUIRE(gust <= 1.f);
+			lowest = std::min(lowest, gust);
+			highest = std::max(highest, gust);
+			CHECK(std::abs(wind::Gust(place + glm::vec2{period * 3.f, -period * 7.f}) - gust) < 2e-3f);
+			// smooth: a blade a few centimetres on has all but the same gust
+			CHECK(std::abs(wind::Gust(place + glm::vec2{0.05f, -0.04f}) - gust) < 0.01f);
+		}
+	}
+	CHECK(lowest < 0.05f);
+	CHECK(highest > 0.95f);
+	// the gusts are tens of metres across: a few metres on the field is much the same, fifty metres on it's another
+	auto nearby{0.f};
+	auto distant{0.f};
+	for (int step = 0; step < 100; ++step)
+	{
+		glm::vec2 const place{static_cast<float>(step) * 7.3f, static_cast<float>(step % 13) * 17.1f};
+		nearby += std::abs(wind::Gust(place + glm::vec2{3.f, 0.f}) - wind::Gust(place));
+		distant += std::abs(wind::Gust(place + glm::vec2{50.f, 0.f}) - wind::Gust(place));
+	}
+	CHECK(nearby < 10.f);
+	CHECK(distant > 20.f);
+	CHECK(distant > nearby * 3.f);
+
+	// carried by the wind, wrapped to the period without a jump: a place downwind later has the gust a place upwind had before
+	glm::vec3 const blowing{3.f, 0.f, -4.f};
+	glm::dvec2 scroll{250.0, 2.0};
+	glm::dvec2 const start{scroll};
+	for (int step = 0; step < 600; ++step)
+	{
+		scroll = wind::Carried(scroll, blowing, 1.0 / 60.0);
+		REQUIRE(scroll.x >= 0.0);
+		REQUIRE(scroll.x < wind::gustPeriod);
+		REQUIRE(scroll.y >= 0.0);
+		REQUIRE(scroll.y < wind::gustPeriod);
+	}
+	glm::vec2 const upwind{40.f, 60.f};
+	glm::vec2 const downwind{upwind + glm::vec2{blowing.x, blowing.z} * 10.f};
+	CHECK(wind::Gust(downwind - glm::vec2{scroll}) == doctest::Approx(wind::Gust(upwind - glm::vec2{start})).epsilon(0.01));
+	// no wind: the gusts stand
+	CHECK(wind::Carried(start, glm::vec3{0.f}, 10.0) == start);
+
+	// a tree and the grass beside it: a tree in a gust leans further than in a lull, the same tree, the same moment
+	glm::vec4 const leaf{0.4f, 0.05f, 0.37f, 2.f};
+	glm::vec3 const blow{6.f, 0.f, -8.f};
+	auto const lull{trees::sway_shift(leaf, blow, 12.f, glm::vec2{31.f, -7.f}, 0.f)};
+	auto const gusting{trees::sway_shift(leaf, blow, 12.f, glm::vec2{31.f, -7.f}, 1.f)};
+	CHECK(glm::dot(gusting, blow) > glm::dot(lull, blow) * 2.f);
+	// below 0: the tree's own gusts, as before
+	CHECK(trees::sway_shift(leaf, blow, 12.f, glm::vec2{31.f, -7.f}, -1.f) == trees::sway_shift(leaf, blow, 12.f, glm::vec2{31.f, -7.f}));
+}
+
 TEST_CASE("trees: the mixing of two numbers is the generator's own, the same on every compiler")
 {
 	// bit for bit what the sum gives: std::lerp, which the standard libraries work out each its own way, gave other last bits
@@ -1178,6 +1440,11 @@ TEST_CASE("treegenx: the include of a classic tree reads a model node of the poo
 	// the state after the template as the template leaves it
 	CHECK(text->ends_with("rotate 0 0 0\nendorigin\n"));
 	CHECK(trees::classic_tree_text("tree.inc", birch, settings) == text);
+	// the node the editor plants in place of the include (treegenx_convert_classic()) is the one the include reads
+	auto const node{trees::classic_tree_node("tree.inc", birch, settings)};
+	REQUIRE(node.has_value());
+	CHECK(*text == "origin 120.5 3.0 -40.25\nrotate 0 0 0\n" + *node + "\nrotate 0 0 0\nendorigin\n");
+	CHECK_FALSE(trees::classic_tree_node("grass.inc", birch, settings).has_value());
 	// the variant named is one the pool makes
 	auto const model{text->substr(text->find("treegenx/"), text->find(" none scale") - text->find("treegenx/"))};
 	auto const variant{trees::parse_variant(model)};

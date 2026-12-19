@@ -8,6 +8,7 @@ http://mozilla.org/MPL/2.0/.
 */
 
 #pragma once
+#include <array>
 #include "utilities/Globals.h"
 #include "application/application.h"
 //---------------------------------------------------------------------------
@@ -23,15 +24,15 @@ class Console
     static int iMode; // tryb pracy
     static int iConfig; // dodatkowa informacja o sprzęcie (np. numer LPT)
     static int iBits; // podstawowy zestaw lampek
-    static TPoKeys55 *PoKeys55[2]; // może ich być kilka
+    static std::array<TPoKeys55 *, 2> PoKeys55; // może ich być kilka
     static TLPT *LPT;
     static void BitsUpdate(int mask);
     // zmienne dla trybu "jednokabinowego", potrzebne do współpracy z pulpitem (PoKeys)
     // używając klawiatury, każdy pojazd powinien mieć własny stan przełączników
     // bazowym sterowaniem jest wirtualny strumień klawiatury
     // przy zmianie kabiny z PoKeys, do kabiny są wysyłane stany tych przycisków
-    static int iSwitch[8]; // bistabilne w kabinie, załączane z [Shift], wyłączane bez
-    static int iButton[8]; // monostabilne w kabinie, załączane podczas trzymania klawisza
+    static std::array<int, 8> iSwitch; // bistabilne w kabinie, załączane z [Shift], wyłączane bez
+    static std::array<int, 8> iButton; // monostabilne w kabinie, załączane podczas trzymania klawisza
   public:
     Console();
     ~Console();
