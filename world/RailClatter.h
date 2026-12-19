@@ -331,12 +331,15 @@ Stretches<Member> Route( Layout const &layout, Place<Member> const &last, Place<
     if( last.track == next.track ) {
         return { { next.track, next.path, last.along, next.along } };
     }
+    // the fewest tracks between first, out of either end: a way round through short tracks doesn't stand for a join
     Stretches<Member> route;
-    for( auto const end : { 0, 1 } ) {
-        route.Clear();
-        route.Add( { last.track, last.path, last.along, EndAlong( layout, last.track, last.path, end ) } );
-        if( RouteOn( layout, route, last.track, layout.neighbour( last.track, last.path, end ), next, routeTracksBetween ) ) {
-            return route;
+    for( auto between { 0 }; between <= routeTracksBetween; ++between ) {
+        for( auto const end : { 0, 1 } ) {
+            route.Clear();
+            route.Add( { last.track, last.path, last.along, EndAlong( layout, last.track, last.path, end ) } );
+            if( RouteOn( layout, route, last.track, layout.neighbour( last.track, last.path, end ), next, between ) ) {
+                return route;
+            }
         }
     }
     return {};

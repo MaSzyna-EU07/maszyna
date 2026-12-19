@@ -357,3 +357,22 @@ TEST_CASE("wheel clatter: a step over several short tracks runs over each of the
 	// more tracks between than a step can run over: nothing
 	CHECK( rail_clatter::Route( layout, ChainPlace { 1, 0, 99.9 }, ChainPlace { 6, 0, 0.1 } ).empty() );
 }
+
+TEST_CASE("wheel clatter: a step onto the track joined next takes that join, not a way round through other short tracks")
+{
+	// four short tracks in a ring, numbered from 1: track 2 is joined to the end of track 1, and through 4 and 3 to its start too
+	struct RingLayout {
+		int paths( int ) const { return 1; }
+		int setPath( int ) const { return 0; }
+		double length( int, int ) const { return 0.48; }
+		int neighbour( int const track, int, int const end ) const {
+			if( end == 0 ) { return track == 1 ? 4 : track - 1; }
+			return track == 4 ? 1 : track + 1;
+		}
+	};
+	RingLayout const layout;
+	auto const route { rail_clatter::Route( layout, ChainPlace { 1, 0, 0.4 }, ChainPlace { 2, 0, 0.1 } ) };
+	REQUIRE( route.size() == 2 );
+	CHECK( route[ 0 ].to == doctest::Approx( 0.48 ) );
+	CHECK( route[ 1 ].track == 2 );
+}
