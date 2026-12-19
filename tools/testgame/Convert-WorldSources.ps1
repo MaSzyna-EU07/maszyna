@@ -14,9 +14,9 @@ folder, or those of -Scenario):
 2. a run in --test mode of -TestSeconds from the files (world.source no, world.binary no);
 3. the same run from the packages (world.source yes, world.binary.standalone yes);
 4. the gate: every package the build wrote is read in place of its includes in run 3, no package is out of date or
-   refused, and the physics logs of the two runs (physicslog yes) are the same, byte for byte. A scenario with no vehicle
-   the test mode drives has no physics log, so only the read of its packages is checked; the summary gives the number of
-   physics logs compared.
+   refused, and the physics logs of the two runs (physicslog yes) are the same, byte for byte: those of the AI drivers
+   and the black box, which records every vehicle (the time of the run in its head left out). A scenario with no
+   vehicle has none, so only the read of its packages is checked; the summary gives the number of logs compared.
 
 -Output gets summary.txt, one line per scenario (converted, or failed with the reason), the logs of every run under
 logs\<scenario> (of a scenario converted only the lines of the world source and of the test, in world.txt), and at the end scenery\source of the game folder, moved there. A package is named by the first file of its
@@ -93,12 +93,20 @@ function Invoke-Run([string] $Folder, [string[]] $Lines, [string] $Arguments) {
     return $process.ExitCode
 }
 
-# the physics logs of the vehicles (*.dat), by name; the black box, named by the time, is left out
+# the physics logs of the run by name: those of the AI drivers (*.dat), and the black box, which records every vehicle of
+# the scenery, as 'blackbox' with the time of the run in its head left out (its name holds the time too)
 function Get-PhysicsLogs([string] $Folder) {
     $logs = @{}
     $path = Join-Path $Folder 'physicslog'
-    if (Test-Path $path) {
-        foreach ($file in Get-ChildItem $path -File -Filter *.dat) { $logs[$file.Name] = (Get-FileHash $file.FullName -Algorithm SHA256).Hash }
+    if (-not (Test-Path $path)) { return $logs }
+    foreach ($file in Get-ChildItem $path -File -Filter *.dat) { $logs[$file.Name] = (Get-FileHash $file.FullName -Algorithm SHA256).Hash }
+    foreach ($file in Get-ChildItem $path -File -Filter *.blackbox) {
+        $bytes = [System.IO.File]::ReadAllBytes($file.FullName)
+        $head = [System.Text.Encoding]::ASCII.GetString($bytes, 0, [Math]::Min(512, $bytes.Length))
+        $time = [regex]::Match($head, '\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}')
+        if ($time.Success) { for ($index = $time.Index; $index -lt $time.Index + $time.Length; ++$index) { $bytes[$index] = 0 } }
+        $sha = [System.Security.Cryptography.SHA256]::Create()
+        $logs['blackbox'] = [System.BitConverter]::ToString($sha.ComputeHash($bytes))
     }
     $logs
 }
@@ -130,8 +138,12 @@ function Test-Scenario([string] $Name, [string] $Logs, [ref] $Packages, [ref] $F
     $packed = Invoke-Run (Join-Path $Logs 'packages') @('world.source yes', 'world.binary.standalone yes', 'world.binary no') $test
     if ($packed -in 'timeout', 'memory') { return "the run from the packages: $packed" }
     if ($packed -ne $files) { return "the run from the packages ended with $packed, from the files with $files" }
+    # every package the build wrote or took over is read; a package written for an earlier scenario may be read too, when it is
+    # current and stands for includes of this one
     $read = @(Get-LogLines (Join-Path $Logs 'packages') 'are read from the package')
-    if ($read.Count -ne $written.Count) { return "$($read.Count) of the $($written.Count) packages were read" }
+    foreach ($folder in $Folders.Value) {
+        if (-not ($read | Where-Object { $_.Contains('"' + $folder.Folder + '"') })) { return "the package $($folder.Folder) wasn't read" }
+    }
     $refused = @(Get-LogLines (Join-Path $Logs 'packages') 'Bad world source') + @(Get-LogLines (Join-Path $Logs 'packages') 'is out of date (')
     if ($refused.Count -gt 0) { return "a package was refused: $($refused[0])" }
     $left = Get-PhysicsLogs (Join-Path $Logs 'files')
