@@ -664,3 +664,23 @@ TEST_CASE("br285: the limit of the distributor valve goes through a snapshot, an
 	CHECK(second->brakes.distributor->OwnPressureLimit() == -1.0);
 	static_cast<void>(snapshot::take_refusals());
 }
+
+TEST_CASE("br285: the spring brake holds with the force of its braked weight") {
+	// 46 t of braked weight against the 82 t of P, whose cylinders give 66.3 kN at rest: 37.2 kN at the rims
+	vehicle loco{definition::source(br285_fiz), 0.0, "br285", 1};
+	auto const driven{test::driving(loco)};
+	rig(loco);
+	make_ready(driven);
+	loco->BrakeLevelSet(loco->brakes.driverValve->GetPos(bh_RP));
+	driven.run(30.0, test::heldTrack);
+	REQUIRE(loco->brakes.cylinderPressure < 0.01);
+	REQUIRE(loco->Fb() == 0.0);
+	loco->SpringBrakeActivate(true);
+	driven.run(120.0, test::heldTrack);
+	REQUIRE(loco->brakes.spring.cylinder->P() < 0.01);
+	MESSAGE(std::format("the spring brake: {:.2f} kN at the rims", loco->Fb() / 1000.0));
+	CHECK(loco->Fb() / 1000.0 == doctest::Approx(46.0 / 82.0 * friction_force(2.55, 0.0)).epsilon(0.02));
+	// enough for the locomotive on 40 per mille, and well under its service brake
+	CHECK(loco->Fb() > 0.040 * 9.81 * loco->TotalMass());
+	CHECK(loco->Fb() / 1000.0 < friction_force(2.55, 0.0));
+}

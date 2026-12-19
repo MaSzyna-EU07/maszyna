@@ -42,12 +42,13 @@ Polach: DryMu0=0.32 CouplerHeight=1.06 PivotHeight=0.30
 // (CompressorPower=Converter), which runs at the same pace whatever the revolutions of the engine
 Brake: BrakeValve=KE NBpA=2 MaxBP=3.60 RM=1.412 BCN=8 BCR=0.1 BCD=0.02 BCM=4.42 BCS=1.0619 BM=Disk2 DiskMuV=1.0483e-3 KEFillG=0.072 KEFillPR=0.45 KEReleaseG=0.110 KEReleasePR=0.225 HiPP=5.0 LoPP=3.4 Vv=0.8 BVV=150 MinCP=8.5 MaxCP=10.0 CompressorSpeed=0.0489 CompressorPower=Converter
 
-// A: spring brake, released from 4.8 bar, 46 t of braked weight. Z, assumed, none of it in the papers: MBF [kN], the
-// force of the springs on the pads, which with their 0.27 gives 8.8 kN at the rims and holds the locomotive of 84 t
-// on some 10 per mille (the papers give no force, and the braked weight isn't one); the volume of its cylinders 10 l
-// and the areas of its valves; MaxSP, the pressure its cylinders are filled to (over the 4.8 bar, which they would
-// never quite reach otherwise)
-SpringBrake: Volume=10 MBF=32.5 MaxSP=6.0 ResetP=4.8 MinFP=4.8 PressOff=4.8 PressOn=3.0 ValveOnArea=0.0002 ValveOffArea=0.0002
+// A: spring brake, released from 4.8 bar, 46 t of braked weight. I: its force at the rims, 37.2 kN, the 66.3 kN of
+// the cylinders in P at rest by the braked weights, 46 t against the 82 t of P (the papers give no force). MBF is
+// what the springs press with for each bar their cylinders miss to MinFP [kN/bar], counted on a pad like the force of
+// a brake cylinder: empty, MinFP * MBF * 0.27 of the pads * 8 pads = 37.2 kN at the rims. Z, none of it in the
+// papers: the volume of its cylinders 10 l and the areas of its valves; MaxSP, the pressure its cylinders are filled
+// to (over the 4.8 bar, which they would never quite reach otherwise)
+SpringBrake: Volume=10 MBF=3.59 MaxSP=6.0 ResetP=4.8 MinFP=4.8 PressOff=4.8 PressOn=3.0 ValveOnArea=0.0002 ValveOffArea=0.0002
 
 // A: screw couplers and buffers of category A (EN 15551): 105 mm, 1000 kN at the end of the stroke, 30 kJ each, 0.70 of
 // the force given back. L: the 850 kN of a UIC screw coupler. Z: the draw gear 600 kN at 60 mm

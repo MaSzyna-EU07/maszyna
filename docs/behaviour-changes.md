@@ -664,7 +664,9 @@ existing data.
   friction brake itself: 29.99 kN/bar at the rims over 0.338 bar at rest, falling to 26.22 kN/bar at 120 km/h
   (`DiskMuV`), cylinders 3.6 bar in R and 2.55 bar in P and G; in an emergency application they reach 95 % in 2.95 s
   (P), 3.04 s (R), 17.7 s (G) (papers 3 s and 18 s) and from a full service application they are down to 0.4 bar in
-  16.4 s (P), 18.2 s (R), 50.0 s (G) (papers 17 s and 50 s). A full service application fills them in 7.1 s in P and
+  16.4 s (P), 18.2 s (R), 50.0 s (G) (papers 17 s and 50 s). The spring brake holds with 37.2 kN at the rims
+  (`SpringBrake: MBF=3.59`, kN for each bar its cylinders miss to `MinFP`, on a pad), the force of the cylinders in P at
+  rest by the braked weights, 46 t against 82 t. A full service application fills them in 7.1 s in P and
   R, because the driver's valve `MHZ_6P`, which this step doesn't change, takes 6.7 s to bring the pipe down to 3.4 bar.
   Emergency stops of the locomotive alone without the dynamic brake are within 5 % of the maker's (7 % for P from
   50 km/h): from 80 km/h 490 m in G, 354 m in P, 259 m in R; from 140 km/h 1276 / 1045 / 756 m. The independent brake
@@ -676,7 +678,8 @@ existing data.
   controller of `UCList:` the handle of the independent brake also sets the dynamic brake of the controller, as for
   every vehicle with `EIMCtrlType=3`. Tests `br285: dynamic brake from the train brake`, `br285: emergency braking
   adds 30 kN of dynamic brake`, `br285: emergency stopping distances`, `br285: brake cylinder fill and release times`,
-  `br285: main reservoir 8.5 to 10 bar` and those beside them in `tests/unit/test_br285_pneumatic.cpp`. Notices: nobody
+  `br285: main reservoir 8.5 to 10 bar`, `br285: the spring brake holds with the force of its braked weight` and
+  those beside them in `tests/unit/test_br285_pneumatic.cpp`. Notices: nobody
   until `dynamic` in the SVN takes `docs/br285_v1/br285.fiz`.
 
 ## Sound
