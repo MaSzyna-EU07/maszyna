@@ -160,6 +160,9 @@ bool curved_here();
 // body the tangent plane at an anchor, the zero of the scenery placed on it, in the local axes there. a point seen in a view is taken
 // back into the world first, so the meshes and the physics read the same field
 void set_plan_anchor(glm::dvec3 const &Anchor);
+// the plan at the anchor in the axes given, the rows of the frame the axes of the plan in the world: those of a scenery put onto the
+// body at its zero, so that the plan is the plane of the scenery there whatever its north
+void set_plan_anchor(glm::dvec3 const &Anchor, glm::dmat3 const &Frame);
 void clear_plan_anchor();
 glm::dvec3 plan_point(glm::dvec3 const &Point);
 // a vector of the world in the axes of the plan; as it is on the plane

@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulationsounds.h"
 #include "simulation/simulationenvironment.h"
 #include "environment/liveweather.h"
+#include "environment/georeference.h"
 #include "simulation/simulationtest.h"
 #include "simulation/includedsbt.h"
 #include "scene/scenenodegroups.h"
@@ -116,6 +117,29 @@ glm::dvec3 origin_transform( glm::dvec3 Location, scene::scratch_data const &Scr
     return Location;
 }
 
+// the key of the place of the scenery on the planet, for the caches made of it there (world_logic_cache::load_settings::planetPlacement):
+// set with the body, empty on the plane
+std::string &planetPlacementKey() {
+
+    static std::string key;
+    return key;
+}
+
+// what the log says of the placement the //$g line of the main scenery file gave
+std::string placementSource( world_geometry::SceneryGeoreference const &Georeference, world_geometry::scenery_placement const &Placement ) {
+
+    switch( Georeference.grid ) {
+        case world_geometry::SceneryGrid::puwg1992:
+            return std::format( "by its //$g PUWG 1992 line ({:.3f} km E, {:.3f} km N), the north of the grid {:.4f} degrees east of the true north",
+                Georeference.east / 1000.0, Georeference.north / 1000.0, glm::degrees( Placement.Placement.azimuth ) );
+        case world_geometry::SceneryGrid::eu07424:
+            return std::format( "by its //$g EU07-424 line ({:g} km E, {:g} km N), in the grid of the fictional sceneries", Georeference.east, Georeference.north );
+        case world_geometry::SceneryGrid::none:
+            break;
+    }
+    return "with no georeference, at the default place";
+}
+
 // sets the body of the scenery about to be read, and the placement on it: the fictional planet with world.planet (not in the
 // editor, which would save the scenery in the axes of the planet), the plane otherwise. returns whether it goes onto the planet
 bool place_on_planet( std::string_view const Scenariofile ) {
@@ -124,6 +148,7 @@ bool place_on_planet( std::string_view const Scenariofile ) {
     if( Global.world_planet && false == onplanet ) {
         WriteLog( "world.planet: the scenery stays on the plane in the editor" );
     }
+    planetPlacementKey().clear();
     if( false == onplanet ) {
         world_geometry::set_current_body( world_geometry::body::plane() );
         world_geometry::clear_scenery_placement();
@@ -140,15 +165,21 @@ bool place_on_planet( std::string_view const Scenariofile ) {
         // in is the tangent plane at latitude 0, longitude 0
         world_geometry::clear_scenery_placement();
         world_geometry::set_plan_anchor( planet.surface_along( glm::dvec3 { 1.0, 0.0, 0.0 } ) );
+        planetPlacementKey() = std::format( "ecef {:a} {:a}", planet.a, planet.b );
         WriteLog( std::format( "world.planet: the scenery is read in the coordinates of the fictional planet ({}), with no projection", shape ) );
         return true;
     }
-    world_geometry::set_scenery_placement( { planet, world_geometry::eu07_424_anchor() } );
-    // the fields over the scenery are read in the tangent plane at its zero
-    world_geometry::set_plan_anchor( world_geometry::scenery_point( glm::dvec3 { 0.0 } ) );
-    WriteLog( Global.world_planet_radius > 0.0 ?
-        std::format( "world.planet: the scenery goes onto the fictional planet ({}), its zero at latitude 0, longitude 0", shape ) :
-        std::string { "world.planet: the scenery goes onto the fictional planet, its zero at latitude 0, longitude 0" } );
+    // the //$g line of the main scenery file puts it at its place: PUWG 1992 where it lies, EU07-424 in the shared grid of the fictional
+    // sceneries, and a scenery without one at the default anchor, in the centre of Poland, where the sun of the plane is
+    auto const grid { georeference::MainFileGeoreference( std::string { Scenariofile } ) };
+    auto const placement { world_geometry::PlacementOf( planet, grid ) };
+    world_geometry::set_scenery_placement( placement );
+    planetPlacementKey() = world_geometry::PlacementKey( planet, grid );
+    // the fields over the scenery are read in the tangent plane at its zero, in the axes of the scenery there
+    world_geometry::set_plan_anchor( placement.place( glm::dvec3 { 0.0 } ), glm::transpose( placement.frame( glm::dvec3 { 0.0 } ) ) );
+    auto const zero { world_geometry::to_geodetic( planet, placement.place( glm::dvec3 { 0.0 } ) ) };
+    WriteLog( std::format( "world.planet: the scenery goes onto the fictional planet ({}) {}, its zero at latitude {:.5f}, longitude {:.5f}",
+        shape, placementSource( grid, placement ), glm::degrees( zero.latitude ), glm::degrees( zero.longitude ) ) );
     return true;
 }
 
@@ -841,6 +872,7 @@ current_load_settings( bool const Binaryterrain ) {
     settings.binary_terrain = Binaryterrain;
     settings.file_binary_terrain = Global.file_binary_terrain;
     settings.planet = Global.world_planet;
+    settings.planetPlacement = planetPlacementKey();
     settings.classicTrees = Global.treegenx_classic;
     settings.prepend = Global.prepend_scn;
     std::vector<std::pair<int, std::string>> overrides { Global.trainset_overrides.begin(), Global.trainset_overrides.end() };
@@ -891,6 +923,7 @@ directive_settings( deserializer_state const &Loading ) {
     settings.load_traction = Global.bLoadTraction;
     settings.file_binary_terrain = Global.file_binary_terrain;
     settings.planet = Global.world_planet;
+    settings.planetPlacement = planetPlacementKey();
     settings.switchTrackbeds = Global.CreateSwitchTrackbeds;
     return world_logic_cache::settings_hash( settings );
 }

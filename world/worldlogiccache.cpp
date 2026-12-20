@@ -773,6 +773,10 @@ std::uint64_t source_hash(std::vector<std::string> const &Files, std::vector<fil
 	hash = mix(hash, Settings.binary_terrain ? 1 : 0);
 	hash = mix(hash, Settings.file_binary_terrain ? 1 : 0);
 	hash = mix(hash, Settings.planet ? 1 : 0);
+	// mixed in only on the planet, so that the caches of the plane stay current; those of the planet made before its place was a part
+	// of the key, all at latitude 0, longitude 0, are made anew
+	if (Settings.planet && false == Settings.planetPlacement.empty())
+		hash = mix(fnv1a(Settings.planetPlacement, hash), Settings.planetPlacement.size());
 	// mixed in only when on, so that the caches made without it stay current
 	if (Settings.terrain)
 		hash = mix(hash, 1);
