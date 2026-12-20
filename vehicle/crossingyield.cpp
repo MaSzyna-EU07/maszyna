@@ -17,12 +17,12 @@ http://mozilla.org/MPL/2.0/.
 namespace crossing_yield {
 
 bool Closed(std::span<Train const> const Trains) {
-	return std::ranges::any_of(Trains, [](Train const &Train) {
-		if (Train.distance <= 0.0) {
+	return std::ranges::any_of(Trains, [](Train const &train) {
+		if (train.distance <= 0.0) {
 			// on the crossing
 			return true;
 		}
-		return Train.closing > standing && Train.distance / Train.closing < warningTime;
+		return train.closing > standing && train.distance / train.closing < warningTime;
 	});
 }
 
