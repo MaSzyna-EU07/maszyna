@@ -189,7 +189,8 @@ std::string DiagnosticChannel::answerTo(std::string_view const line)
 		return command(words);
 	if (name == "camera")
 	{
-		// the free camera moved there, as the map moves it; in the scenery's coordinates, y up
+		// the free camera moved there, as the map moves it; in the coordinates of the world, as `state` gives the camera: the
+		// scenery's on the plane (y up), the body's with world.planet (near 6378137 0 0 at the zero of a scenery)
 		glm::dvec3 location{0.0};
 		words >> location.x >> location.y >> location.z;
 		if (words.fail())
