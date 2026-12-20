@@ -1029,7 +1029,9 @@ set(CORE_SOURCES
 "physics/etcs/etcsconditions.cpp"
 # the signals by what they tell a train: the indication, and the signalling systems of the countries (docs/signalling.md)
 "signalling/signallingsystem.cpp"
+"signalling/shunting.cpp"
 "signalling/systems/plie1.cpp"
+"signalling/systems/plir9.cpp"
 "physics/components/snapshot.cpp"
 "physics/components/setup.cpp"
 "physics/components/traction.cpp"

@@ -498,3 +498,66 @@ TEST_CASE("Ie-1: the system is found by its name")
 	CHECK(Find("pl.ie1")->Id() == "pl.ie1");
 	CHECK(Find("xx.none") == nullptr);
 }
+
+TEST_CASE("Ie-1: the shaped shunting disc, the blocking disc and the hump disc")
+{
+	Intent shunt;
+	shunt.kind = IntentKind::shunting;
+	Intent const stop;
+	// mk1.inc: the shaped shunting disc, no lamps; one fixed at M1 can't let the shunting go
+	auto shaped{kindHead(SignalKind::shunting, "")};
+	shaped.arms = 1;
+	CHECK(composed(shunt, std::nullopt, shaped) == "M2");
+	CHECK(composed(stop, std::nullopt, shaped) == "M1");
+	CHECK(shown("M2", shaped).shunting == Shunting::permitted);
+	CHECK(shown("M2", shaped).train == Authority::none);
+	CHECK(shown("M1", shaped).shunting == Shunting::forbidden);
+	CHECK(shown("Ms2", shaped).shunting == Shunting::forbidden);
+	auto const fixedShunting{kindHead(SignalKind::shunting, "")};
+	CHECK(composed(shunt, std::nullopt, fixedShunting) == "none");
+	CHECK(composed(shunt, std::nullopt, kindHead(SignalKind::shunting, "nb")) == "Ms2");
+	CHECK(shown("M2", kindHead(SignalKind::shunting, "nb")).shunting == Shunting::forbidden);
+
+	// tzm.inc: the blocking disc stops trains and shunting at Z1; Z2 lets the shunting go and leaves the trains to the signal
+	auto blocking{kindHead(SignalKind::blocking, "")};
+	blocking.arms = 1;
+	CHECK(composed(shunt, std::nullopt, blocking) == "Z2");
+	CHECK(composed(stop, std::nullopt, blocking) == "Z1");
+	CHECK(shown("Z1", blocking).train == Authority::stop);
+	CHECK(shown("Z1", blocking).shunting == Shunting::forbidden);
+	CHECK(shown("Z2", blocking).train == Authority::none);
+	CHECK(shown("Z2", blocking).shunting == Shunting::permitted);
+	// z1_srk.inc: fixed at Z1 before a buffer stop
+	auto const bufferStop{kindHead(SignalKind::blocking, "")};
+	CHECK(composed(shunt, std::nullopt, bufferStop) == "none");
+	CHECK(shown("Z2", bufferStop).train == Authority::stop);
+	CHECK(ie1.Dark(blocking).train == Authority::stop);
+
+	// the hump disc with lights shows Rt1 to Rt5, the shaped one Rt1 to Rt3
+	auto const lit{kindHead(SignalKind::hump, "")};
+	auto armed{kindHead(SignalKind::hump, "")};
+	armed.arms = 1;
+	auto humping{shunt};
+	humping.hump = Hump::pushSlowly;
+	CHECK(composed(humping, std::nullopt, lit) == "Rt2");
+	CHECK(shown("Rt2", lit).hump == Hump::pushSlowly);
+	CHECK(shown("Rt2", lit).shuntingSpeed == 3);
+	humping.hump = Hump::pushModerately;
+	CHECK(composed(humping, std::nullopt, armed) == "Rt3");
+	CHECK(shown("Rt3", armed).shuntingSpeed == 5);
+	humping.hump = Hump::closeUp;
+	CHECK(composed(humping, std::nullopt, lit) == "Rt5");
+	CHECK(composed(humping, std::nullopt, armed) == "none");
+	CHECK(shown("Rt5", lit).shuntingSpeed == 15);
+	CHECK(shown("Rt5", lit).shunting == Shunting::permitted);
+	humping.hump = Hump::pullBack;
+	CHECK(composed(humping, std::nullopt, lit) == "Rt4");
+	CHECK_FALSE(shown("Rt4", lit).shuntingSpeed.has_value());
+	// Rt4 on a shaped disc is doubtful: no pushing
+	CHECK(shown("Rt4", armed).hump == Hump::pushForbidden);
+	CHECK(shown("Rt4", armed).shunting == Shunting::forbidden);
+	CHECK(composed(stop, std::nullopt, lit) == "Rt1");
+	CHECK(shown("Rt1", lit).hump == Hump::pushForbidden);
+	CHECK(ie1.Dark(lit).hump == Hump::pushForbidden);
+	CHECK(composed(shunt, std::nullopt, lit) == "none");
+}

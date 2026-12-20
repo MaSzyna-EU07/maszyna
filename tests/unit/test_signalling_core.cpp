@@ -4,6 +4,8 @@
 #include "signalling/systems/plie1.h"
 
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 // the core of the signals, which belongs to no country (signalling/indication.h): the restrictions of the speed and the
@@ -89,6 +91,34 @@ class KsSketch final : public SignallingSystem
 	}
 
 	Lamps LampsOf(Aspect const &, Head const &) const override { return {}; }
+
+	// the hand signals of the shunting Ra1 to Ra5: Wegfahren, Herkommen, Aufdrücken, Abstoßen, Halt; none to slow down
+	std::optional<ShuntOrder> HandSignal(std::string_view const Name) const override
+	{
+		for (auto const &[name, order] : ra())
+		{
+			if (name == Name)
+				return order;
+		}
+		return std::nullopt;
+	}
+
+	std::optional<std::string_view> HandSignalOf(ShuntOrder const Order) const override
+	{
+		for (auto const &[name, order] : ra())
+		{
+			if (order == Order)
+				return name;
+		}
+		return std::nullopt;
+	}
+
+  private:
+	static std::vector<std::pair<std::string_view, ShuntOrder>> const &ra()
+	{
+		static std::vector<std::pair<std::string_view, ShuntOrder>> const signals{{"Ra1", ShuntOrder::awayFromGiver}, {"Ra2", ShuntOrder::towardsGiver}, {"Ra3", ShuntOrder::pressUp}, {"Ra4", ShuntOrder::release}, {"Ra5", ShuntOrder::stop}};
+		return signals;
+	}
 };
 
 Intent proceed(SpeedLimit const Speed)
@@ -181,4 +211,20 @@ TEST_CASE("signalling: a signal of one system before a signal of another reads i
 	auto const aspect{ie1.Compose(proceed(SpeedLimit::Line()), german, polish)};
 	REQUIRE(aspect.has_value());
 	CHECK(aspect->name == "S4"); // the next signal at less than 100 km/h
+}
+
+TEST_CASE("signalling: the hand signals of the shunting of two systems give the same orders")
+{
+	KsSketch const ks;
+	PlIe1 const ie1;
+	// Rm1 "Do mnie" and Ra2 "Herkommen": move towards the one giving it
+	CHECK(ie1.HandSignal("Rm1") == ShuntOrder::towardsGiver);
+	CHECK(ks.HandSignal("Ra2") == ShuntOrder::towardsGiver);
+	CHECK(ks.HandSignalOf(*ie1.HandSignal("Rm2")) == "Ra1");
+	CHECK(ie1.HandSignalOf(*ks.HandSignal("Ra4")) == "Rm5");
+	CHECK(ie1.HandSignalOf(ShuntOrder::pressUp) == "Rm6");
+	// the DB has no hand signal to slow down: that order goes by radio
+	CHECK(ie1.HandSignalOf(ShuntOrder::slowDown) == "Rm3");
+	CHECK_FALSE(ks.HandSignalOf(ShuntOrder::slowDown).has_value());
+	CHECK_FALSE(ie1.HandSignal("Ra1").has_value());
 }

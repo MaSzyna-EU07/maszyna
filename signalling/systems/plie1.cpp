@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 #include "signalling/systems/plie1.h"
 
 #include <algorithm>
+#include <array>
 #include <memory>
 #include <string>
 #include <vector>
@@ -48,7 +49,9 @@ enum class Family
 	shuntingForbidden, // Ms1
 	distant, // Os1 to Os4, Od, Ot, On
 	repeater, // Sp1 to Sp4
-	crossing // Osp1, Osp2
+	crossing, // Osp1, Osp2
+	blocking, // Z1, Z2
+	hump // Rt1 to Rt5
 };
 
 // a lamp an aspect lights, by its colour and place in the head: the upper orange is the first one from the top, the lower
@@ -142,7 +145,19 @@ std::vector<AspectSpec> const &table()
 	    {"On", Family::distant, SpeedClass::line, Column::stop, {}},
 	    // Ie-1 § 7: the warning disc of a level crossing
 	    {"Osp1", Family::crossing, SpeedClass::line, Column::stop, {lit(Role::upperOrange), lit(Role::lowerOrange)}},
-	    {"Osp2", Family::crossing, SpeedClass::line, Column::line, {lit(Role::white), lit(Role::lowerWhite)}}};
+	    {"Osp2", Family::crossing, SpeedClass::line, Column::line, {lit(Role::white), lit(Role::lowerWhite)}},
+	    // Ie-1 § 8: the shaped shunting disc; its night lamps belong to its model
+	    {"M1", Family::shuntingForbidden, SpeedClass::line, Column::stop, {}},
+	    {"M2", Family::shuntingPermitted, SpeedClass::line, Column::line, {}, '\0', 1},
+	    // Ie-1 § 10: the blocking disc; Z2 lets the shunting go, and a train together with the signal at proceed
+	    {"Z1", Family::blocking, SpeedClass::line, Column::stop, {}},
+	    {"Z2", Family::blocking, SpeedClass::line, Column::line, {}, '\0', 1},
+	    // Ie-1 § 8 ust. 11: the hump disc; Rt4 and Rt5 only with lights. the rows of its lights belong to its model
+	    {"Rt1", Family::hump, SpeedClass::line, Column::stop, {}, '\0', 1},
+	    {"Rt2", Family::hump, SpeedClass::line, Column::line, {}, '\0', 1},
+	    {"Rt3", Family::hump, SpeedClass::line, Column::line, {}, '\0', 1},
+	    {"Rt4", Family::hump, SpeedClass::line, Column::line, {}},
+	    {"Rt5", Family::hump, SpeedClass::line, Column::line, {}}};
 	return aspects;
 }
 
@@ -232,15 +247,37 @@ bool showsFamily(Family const Kind, Head const &Signal)
 		return Signal.kind == SignalKind::block;
 	case Family::crossing:
 		return Signal.kind == SignalKind::crossing;
+	case Family::blocking:
+		return Signal.kind == SignalKind::blocking;
+	case Family::hump:
+		return Signal.kind == SignalKind::hump;
 	default:
 		return Signal.kind == SignalKind::main || Signal.kind == SignalKind::block;
 	}
+}
+
+// a shaped disc: a shunting one without lamps (M), a blocking one (Z), a hump one (Rt)
+bool isDisc(AspectSpec const &Spec)
+{
+	using enum Family;
+	return Spec.family == blocking || Spec.family == hump || ((Spec.family == shuntingForbidden || Spec.family == shuntingPermitted) && Spec.lamps.empty());
+}
+
+// a movable disc (arms 1) shows the aspects of its positions, a fixed one only its most restrictive; a hump disc with lights
+// shows all of its aspects, a shaped one Rt1 to Rt3
+bool discShows(AspectSpec const &Spec, Head const &Signal)
+{
+	if (Spec.family == Family::hump)
+		return Signal.arms == 0 || Spec.arms > 0;
+	return Signal.lamps.empty() && Spec.arms <= Signal.arms;
 }
 
 bool canShow(AspectSpec const &Spec, Head const &Signal)
 {
 	if (false == showsFamily(Spec.family, Signal))
 		return false;
+	if (isDisc(Spec))
+		return discShows(Spec, Signal);
 	// the substitute signal by its white lamp, on a head with lights, a stand-alone one or a semaphore with arms
 	if (Spec.family == Family::substitute)
 		return chamberOf(lampLetters(Signal), Role::white).has_value();
@@ -342,7 +379,11 @@ std::optional<int> speedIndicatorFor(SpeedLimit const &Route, SpeedClass const C
 Aspect stopAspect(Head const &Signal)
 {
 	if (Signal.kind == SignalKind::shunting)
-		return {"Ms1"};
+		return {Signal.lamps.empty() ? "M1" : "Ms1"};
+	if (Signal.kind == SignalKind::blocking)
+		return {"Z1"};
+	if (Signal.kind == SignalKind::hump)
+		return {"Rt1"};
 	if (Signal.arms > 0)
 		return {"Sr1"};
 	return {"S1"};
@@ -403,6 +444,11 @@ Indication stopIndication(Head const &Signal)
 		// Ie-1 § 7 ust. 5: dark until the head passes, as Osp1
 		result.train = Authority::proceed;
 		result.crossingSpeed = 20;
+		break;
+	case hump:
+		result.train = Authority::none;
+		result.shunting = Shunting::forbidden;
+		result.hump = Hump::pushForbidden;
 		break;
 	case block:
 		// Ie-1 § 4 ust. 16, Ir-1 § 32: stop, then on sight at 40 km/h until a signal at proceed
@@ -492,6 +538,78 @@ Indication substituteIndication(Aspect const &Shown, Head const &Signal)
 	return result;
 }
 
+// the hump disc: what it bids and the speed of the pushing (Ie-1 § 8 ust. 11)
+Indication humpIndication(std::string_view const Name, Head const &Signal)
+{
+	using enum Hump;
+	struct HumpAspect
+	{
+		std::string_view name;
+		Hump bids{pushForbidden};
+		std::optional<int> speed;
+	};
+	static std::array<HumpAspect, 4> const aspects{{{"Rt2", pushSlowly, 3}, {"Rt3", pushModerately, 5}, {"Rt4", pullBack, std::nullopt}, {"Rt5", closeUp, 15}}};
+	auto const found{std::ranges::find(aspects, Name, &HumpAspect::name)};
+	if (found == aspects.end())
+		return stopIndication(Signal);
+	Indication result;
+	result.train = Authority::none;
+	result.shunting = Shunting::permitted;
+	result.hump = found->bids;
+	result.shuntingSpeed = found->speed;
+	return result;
+}
+
+std::optional<Aspect> humpAspect(Hump const Bids, Head const &Signal)
+{
+	using enum Hump;
+	switch (Bids)
+	{
+	case pushSlowly:
+		return namedAspect("Rt2", Signal);
+	case pushModerately:
+		// pushing slowly is the safe one where the disc can't bid the moderate speed
+		if (auto aspect{namedAspect("Rt3", Signal)}; aspect.has_value())
+			return aspect;
+		return namedAspect("Rt2", Signal);
+	case pullBack:
+		return namedAspect("Rt4", Signal);
+	case closeUp:
+		return namedAspect("Rt5", Signal);
+	default:
+		return Aspect{"Rt1"};
+	}
+}
+
+// the aspect letting the shunting go, by the kind of the head
+std::optional<Aspect> shuntingAspect(Intent const &Asked, Head const &Signal)
+{
+	switch (Signal.kind)
+	{
+	case SignalKind::blocking:
+		return namedAspect("Z2", Signal);
+	case SignalKind::hump:
+		if (Asked.hump.has_value())
+			return humpAspect(*Asked.hump, Signal);
+		return std::nullopt;
+	case SignalKind::shunting:
+		if (Signal.lamps.empty())
+			return namedAspect("M2", Signal);
+		return namedAspect("Ms2", Signal);
+	default:
+		return namedAspect("Ms2", Signal);
+	}
+}
+
+// the hand signals of the shunting (Ie-1 § 12 ust. 7)
+struct HandSignalName
+{
+	std::string_view name;
+	ShuntOrder order{ShuntOrder::stop};
+};
+
+std::array<HandSignalName, 6> const handSignals{{{"Rm1", ShuntOrder::towardsGiver}, {"Rm2", ShuntOrder::awayFromGiver}, {"Rm3", ShuntOrder::slowDown}, {"Rm4", ShuntOrder::stop}, {"Rm5", ShuntOrder::release}, {"Rm6", ShuntOrder::pressUp}}};
+
 Indication crossingIndication(AspectSpec const &Spec)
 {
 	Indication result;
@@ -526,6 +644,17 @@ Indication PlIe1::Interpret(Aspect const &Shown, Head const &Signal) const
 		return substituteIndication(Shown, Signal);
 	case Family::crossing:
 		return crossingIndication(*spec);
+	case Family::hump:
+		return humpIndication(spec->name, Signal);
+	case Family::blocking: {
+		if (spec->column == Column::stop)
+			return stopIndication(Signal);
+		// Z2 speaks to the shunting; a train goes by the signal at proceed it is shown with (Ie-1 § 10 ust. 4)
+		Indication result;
+		result.train = Authority::none;
+		result.shunting = Shunting::permitted;
+		return result;
+	}
 	case Family::absoluteStop: {
 		// Ie-1 § 18: on only when the signal is off and the dispatcher lets the train in
 		Indication result;
@@ -565,7 +694,7 @@ std::optional<Aspect> PlIe1::Compose(Intent const &Asked, std::optional<Indicati
 		}
 		return std::nullopt;
 	case IntentKind::shunting:
-		return namedAspect("Ms2", Signal);
+		return shuntingAspect(Asked, Signal);
 	case IntentKind::proceed:
 		if (Signal.kind == SignalKind::shunting)
 			return std::nullopt;
@@ -625,6 +754,22 @@ Lamps PlIe1::LampsOf(Aspect const &Shown, Head const &Signal) const
 	if (auto const stripe{Signal.stripes.find(spec->stripe)}; spec->stripe != '\0' && stripe != std::string::npos)
 		result.stripes[stripe] = LampState::on;
 	return result;
+}
+
+std::optional<ShuntOrder> PlIe1::HandSignal(std::string_view const Name) const
+{
+	auto const found{std::ranges::find(handSignals, Name, &HandSignalName::name)};
+	if (found == handSignals.end())
+		return std::nullopt;
+	return found->order;
+}
+
+std::optional<std::string_view> PlIe1::HandSignalOf(ShuntOrder const Order) const
+{
+	auto const found{std::ranges::find(handSignals, Order, &HandSignalName::order)};
+	if (found == handSignals.end())
+		return std::nullopt;
+	return found->name;
 }
 
 } // namespace signalling

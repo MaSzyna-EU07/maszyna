@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include <string_view>
 
 #include "signalling/indication.h"
+#include "signalling/shunting.h"
 
 namespace signalling {
 
@@ -39,6 +40,10 @@ class SignallingSystem
 	virtual Indication Dark(Head const &Signal) const = 0;
 	// the lamps of the head showing the aspect
 	virtual Lamps LampsOf(Aspect const &Shown, Head const &Signal) const = 0;
+	// the order the hand signal of the name gives; none for a name the system doesn't know
+	virtual std::optional<ShuntOrder> HandSignal(std::string_view Name) const = 0;
+	// the hand signal giving the order; none where the system has none for it, and the order goes by radio
+	virtual std::optional<std::string_view> HandSignalOf(ShuntOrder Order) const = 0;
 };
 
 // the system of the name, none for a name the simulator doesn't know

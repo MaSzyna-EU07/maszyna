@@ -80,6 +80,16 @@ enum class Shunting
 	permitted
 };
 
+// what a hump disc bids the shunting movement pushing the wagons up the hump
+enum class Hump
+{
+	pushForbidden, // no pushing beyond the disc (Ie-1 Rt1)
+	pushSlowly, // Ie-1 Rt2
+	pushModerately, // Ie-1 Rt3
+	pullBack, // draw the wagons back off the hump (Ie-1 Rt4)
+	closeUp // close the next train up to the hump while another is pushed over it (Ie-1 Rt5)
+};
+
 struct Indication
 {
 	Authority train{Authority::stop};
@@ -97,6 +107,9 @@ struct Indication
 	bool shortBlockAfterNext{false}; // the block after the next signal is shorter than the braking distance (Ie-1 W19)
 	// [km/h] the speed over the level crossing ahead, until the head passes it (Ie-1 Osp1, and the dark crossing disc)
 	std::optional<int> crossingSpeed;
+	// of a hump disc: what it bids, and the highest speed [km/h] of the shunting movement the signal gives
+	std::optional<Hump> hump;
+	std::optional<int> shuntingSpeed;
 
 	friend bool operator==(Indication const &, Indication const &) = default;
 };
@@ -119,6 +132,7 @@ struct Intent
 	SpeedLimit speed; // of proceed: the speed of the route set
 	bool leftTrack{false}; // of proceed: the route leads onto the track of the other direction
 	bool absolute{false}; // of stop: no passing the signal at stop, not even on sight (Ie-1 S1a before a tunnel)
+	std::optional<Hump> hump; // of shunting at a hump disc: what it is to bid
 };
 
 // what a signal is
@@ -129,7 +143,9 @@ enum class SignalKind
 	distant, // a warning disc of a signal
 	repeater, // a repeater of a signal
 	shunting, // a shunting disc
-	crossing // a warning disc of a level crossing (Ie-1 Osp)
+	crossing, // a warning disc of a level crossing (Ie-1 Osp)
+	blocking, // a disc closing a track to trains and to shunting alike (Ie-1 Z)
+	hump // the disc at the crest of a hump (Ie-1 Rt)
 };
 
 // the state of a lamp
@@ -149,8 +165,9 @@ struct Head
 	std::string lamps;
 	// the colours of the light stripes under the lamps, as lamps (Ie-1: z green, p orange); empty without one
 	std::string stripes;
-	// of a semaphore with arms: 1 or 2; of a shaped warning disc: 1 for two positions (Ie-1 Od), 2 for three (Ot); 0 with
-	// lights, and for a fixed warning disc without lamps (On)
+	// of a semaphore with arms: 1 or 2; of a shaped warning disc: 1 for two positions (Ie-1 Od), 2 for three (Ot); of a
+	// shaped shunting, blocking or hump disc: 1; 0 with lights, and for a disc fixed at its most restrictive aspect (On, a
+	// blocking disc before a buffer stop)
 	int arms{0};
 	bool entry{false}; // an entry or a route signal
 	bool exit{false}; // an exit signal
