@@ -138,7 +138,7 @@ class MainCircuit final : public DieselElectricMainCircuit
 	// the temperature of the traction motors set [deg C], for a test
 	void SetMotorTemperatureForTest(double value) { motorHeat.SetTemperatureForTest(value); }
 	// the temperature of the converter of a bogie set [deg C], for a test: over its TripTemp it switches its bogie off
-	void SetInverterTemperatureForTest(std::size_t bogie, double value) { inverterHeat.SetTemperatureForTest(bogie, value); }
+	void SetInverterTemperatureForTest(std::size_t bogie, double value);
 	// the cooling of the converters working or not, for a test: the vehicle has nothing which stops it
 	void SetInverterCoolingForTest(bool value) { invertersCooled = value; }
 
@@ -158,6 +158,9 @@ class MainCircuit final : public DieselElectricMainCircuit
 	std::size_t drivingMotors() const;
 	// the bogie of a motor, whose converter feeds it
 	std::size_t bogieOf(std::size_t motor) const;
+	// a converter switched its bogie off since the share of the bogies was that given: the force at once that of the
+	// bogies left
+	void followBogies(double shareBefore);
 
 	TractionController controller;
 	DcLink link;

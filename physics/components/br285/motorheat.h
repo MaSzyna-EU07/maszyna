@@ -15,14 +15,16 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <limits>
+
 namespace physics::br285
 {
 
 class MotorHeat
 {
   public:
-	// TraxxMotors: the numbers are those of the file alone: 0, the key isn't there (CopperShare under 0); without
-	// LowFanCooling the fans take the heat away slow as fast
+	// TraxxMotors: the numbers are those of the file alone: 0, the key isn't there (CopperShare under 0, the
+	// temperatures not a number); without LowFanCooling the fans take the heat away slow as fast
 	struct Config
 	{
 		// ContinuousForce, at the rims, which the motors give for ever at ContinuousSpeed [m/s] with their fans fast,
@@ -41,8 +43,8 @@ class MotorHeat
 		double lowFanCooling{1.0};
 		// DerateFrom, DerateTo [deg C]: the force the control asks for taken back evenly between them, from the whole
 		// envelope to the continuous force at rest
-		double derateFrom{0.0};
-		double derateTo{0.0};
+		double derateFrom{std::numeric_limits<double>::quiet_NaN()};
+		double derateTo{std::numeric_limits<double>::quiet_NaN()};
 		// the force of the envelope at rest [N], the drive's own (TraxxDrive: F0)
 		double startingForce{0.0};
 

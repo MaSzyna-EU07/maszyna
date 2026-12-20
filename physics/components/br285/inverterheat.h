@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <array>
 #include <cstddef>
+#include <limits>
 
 namespace physics::br285
 {
@@ -26,7 +27,7 @@ class InverterHeat
   public:
 	static constexpr std::size_t bogies{2};
 
-	// TraxxInverters: the numbers are those of the file alone: 0, the key isn't there
+	// TraxxInverters: the numbers are those of the file alone: 0, the key isn't there (the temperatures not a number)
 	struct Config
 	{
 		// RatedPower, of a bogie [W], at which a converter is RatedRise [K] over the air in time, cooled; HeatTime [s],
@@ -38,8 +39,8 @@ class InverterHeat
 		double uncooledShare{0.0};
 		// TripTemp, at which a converter switches its bogie off, and ResetTemp, under which it switches it on again
 		// [deg C]
-		double tripTemperature{0.0};
-		double resetTemperature{0.0};
+		double tripTemperature{std::numeric_limits<double>::quiet_NaN()};
+		double resetTemperature{std::numeric_limits<double>::quiet_NaN()};
 		// of a converter, the drive's own (TraxxDrive: EtaConv): what it doesn't pass on warms it
 		double efficiency{0.0};
 

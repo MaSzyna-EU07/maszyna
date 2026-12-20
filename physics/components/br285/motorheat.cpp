@@ -24,7 +24,7 @@ constexpr double ironLoadShare{0.5};
 
 bool physics::br285::MotorHeat::Config::IsValid() const
 {
-	return continuousForce > 0.0 && continuousRise > 0.0 && continuousSpeed > 0.0 && copperShare >= 0.0 && copperShare <= 1.0 && lossSpeedMax > 0.0 && heatTime > 0.0 && lowFanCooling > 0.0 && derateTo > derateFrom;
+	return continuousForce > 0.0 && continuousRise > 0.0 && continuousSpeed > 0.0 && copperShare >= 0.0 && copperShare <= 1.0 && lossSpeedMax > 0.0 && heatTime > 0.0 && lowFanCooling > 0.0 && std::isfinite(derateFrom) && std::isfinite(derateTo) && derateTo > derateFrom;
 }
 
 double physics::br285::MotorHeat::SteadyRise(double const force, double const speed, bool const fansFast) const

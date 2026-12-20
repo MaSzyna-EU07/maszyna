@@ -554,7 +554,8 @@ existing data.
   `dzik_stop` with their `.mat` and VAT textures (in the SVN); without them only deer are put, quietly.
 
 - **BR 285 (TRAXX F140 DE): a main circuit driven by the effort set, not by positions** (no PR number yet): a
-  diesel-electric whose `.fiz` has `TraxxDrive:`, `TraxxLoadLine:` or `TraxxBrakeResistor:` gets the main circuit `physics::br285::MainCircuit`
+  diesel-electric whose `.fiz` has `TraxxDrive:`, `TraxxLoadLine:`, `TraxxBrakeResistor:`, `TraxxSlipControl:`,
+  `TraxxMotors:` or `TraxxInverters:` gets the main circuit `physics::br285::MainCircuit`
   (`physics/components/br285`): the integrated controller (`EIMCtrlType` over 0, here 3 with `UCList:`) sets a tractive
   effort, the circuit gives the force at the rims by the envelope `F0 + Fslope * v` and `Pwheel`, loads the engine
   along `TraxxLoadLine:` and sets its revolutions by the power asked for; the DC link has `Udc` at the rated
@@ -824,10 +825,14 @@ existing data.
   `BogieRise` [K] over the air at `BogiePower` [kW], comes to it in `HeatTime` [s], keeps `UncooledShare` of its cooling
   without it, switches its bogie off at `TripTemp` and on again under `ResetTemp` [deg C]. The BR 285: 1125 kW, 45 K,
   240 s, 0.1, 155 / 100 deg C: 85 deg C at 1125 kW in air of 40 deg C. With one bogie off the drive has half its
-  envelope (61.3 kN at 60 km/h, the engine not held to half its power, so that it can come up to give it) and half its
-  dynamic brake (48 kN at 60 km/h); the motors of the bogie off give nothing and the other two the whole force; of the
+  envelope of the power the engine may give (61.3 kN at 60 km/h; 49.3 kN with the alarm of the charge air, which leaves
+  it 0.8 of its power; half the power of its load line at 800 rpm cold), not of the power it gives at the moment, so
+  that it can come up to give it, and half its dynamic brake (48 kN at 60 km/h); as a converter switches off the force
+  is at once that of the bogie left; the motors of the bogie off give nothing and the other two the whole force; of the
   train brake the motors take what the bogie left gives and the friction brake the rest (R, full service, 60 km/h: 48 +
-  81.9 kN). A section without its keys leaves the circuit undefined, with one line in the log; without the sections
+  81.9 kN). In air of 40 deg C at full effort and 60 km/h the converters come to 80.8 deg C. A section without its keys
+  (`DerateFrom`, `DerateTo`, `TripTemp` and `ResetTemp` among them) leaves the circuit undefined, with one line in the
+  log; without the sections
   nothing warms and nothing is taken back. Not modelled: anything in the vehicle which stops the cooling of the
   converters (a test switches it off); the friction brake of the bogie off alone at its full pressure (the vehicle has
   one brake cylinder pressure; the reference model shares it too). The temperatures do not go through the snapshot

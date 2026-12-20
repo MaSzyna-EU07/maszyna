@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cmath>
 #include <format>
 #include <numbers>
+#include <ranges>
 #include <span>
 #include <string>
 #include <string_view>
@@ -429,9 +430,9 @@ void physics::br285::MainCircuit::Complete(Definition const &vehicle)
 	motorHeat.config.startingForce = controller.config.startingForce;
 	inverterHeat.config.efficiency = config.converterEfficiency;
 	need(false == motorsRead || motorHeat.config.IsValid(),
-	     "TraxxMotors: with ContinuousForce, ContinuousRise, ContinuousSpeed, CopperShare, LossSpeedMax, HeatTime, LowFanCooling over 0 and DerateTo over DerateFrom");
+	     "TraxxMotors: with ContinuousForce, ContinuousRise, ContinuousSpeed, CopperShare, LossSpeedMax, HeatTime, LowFanCooling over 0 and DerateFrom, DerateTo with DerateTo over DerateFrom");
 	need(false == invertersRead || inverterHeat.config.IsValid(),
-	     "TraxxInverters: with BogiePower, BogieRise, HeatTime, UncooledShare and TripTemp over ResetTemp, and EtaConv of TraxxDrive:");
+	     "TraxxInverters: with BogiePower, BogieRise, HeatTime, UncooledShare and TripTemp, ResetTemp with TripTemp over ResetTemp, and EtaConv of TraxxDrive:");
 	// the motors can't brake into nothing
 	need(resistorRead || controller.config.brakeForce <= 0.0, "TraxxBrakeResistor: for the dynamic brake of DynBrakeForce");
 	// nor with their whole force down to rest, where the force would turn round with each step
@@ -517,7 +518,9 @@ void physics::br285::MainCircuit::Update(Inputs const &in)
 	{
 		converters.power[bogie] = inverterHeat.IsOff(bogie) || drivingBogies <= 0.0 ? 0.0 : std::abs(controller.WheelPower()) * slipControl.Share(bogie) / drivingBogies;
 	}
+	auto const shareBefore{inverterHeat.Share()};
 	inverterHeat.Update(converters);
+	followBogies(shareBefore);
 	// the power of the force at the rims there is; without resistors the power given back isn't counted
 	auto const wheelPower{controller.WheelPower() * ForceShare()};
 	auto const countedPower{resistors ? wheelPower : std::max(0.0, wheelPower)};
@@ -546,15 +549,22 @@ std::size_t physics::br285::MainCircuit::bogieOf(std::size_t const motor) const
 
 std::size_t physics::br285::MainCircuit::drivingMotors() const
 {
-	std::size_t driving{0};
-	for (std::size_t k = 0; k < motorCount; ++k)
+	return static_cast<std::size_t>(std::ranges::count_if(std::views::iota(std::size_t{0}, motorCount), [this](std::size_t const k) { return false == inverterHeat.IsOff(bogieOf(k)); }));
+}
+
+void physics::br285::MainCircuit::followBogies(double const shareBefore)
+{
+	if (auto const share{inverterHeat.Share()}; share < shareBefore)
 	{
-		if (false == inverterHeat.IsOff(bogieOf(k)))
-		{
-			++driving;
-		}
+		controller.SwitchBogiesOff(share / shareBefore);
 	}
-	return driving;
+}
+
+void physics::br285::MainCircuit::SetInverterTemperatureForTest(std::size_t const bogie, double const value)
+{
+	auto const shareBefore{inverterHeat.Share()};
+	inverterHeat.SetTemperatureForTest(bogie, value);
+	followBogies(shareBefore);
 }
 
 double physics::br285::MainCircuit::ForceShare() const

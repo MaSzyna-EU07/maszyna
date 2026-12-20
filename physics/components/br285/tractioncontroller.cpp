@@ -149,9 +149,21 @@ double physics::br285::TractionController::targetForce(Inputs const &in) const
 	auto const allowed{powerShare > 0.0 ? powerShare * in.ratedPower + config.lineMargin : 0.0};
 	auto const shaftAvailable{std::min({in.enginePower, linePower, allowed})};
 	auto const wheelAvailable{std::min(config.wheelPower, in.chain.WheelFromShaft(shaftAvailable))};
-	// the bogies whose converters drive give their share of the envelope of the drive, no more than the engine gives
-	// now: the engine isn't held to their share, so that its load, and with it its boost, may rise to give it
-	auto const target{std::min({demand, Envelope(speed, config.wheelPower) * in.bogieShare, Envelope(speed, wheelAvailable)})};
+	// the bogies whose converters drive give their share of the envelope of the power the engine may give, by the
+	// share of its rated power and, cold, by its load line at the revolutions it is held to, and no more than it gives
+	// now: not their share of what it gives now, which its boost holds down at a part load, so that its load, and with
+	// it its boost, may rise to give it
+	auto bogiePower{config.wheelPower};
+	if (in.bogieShare < 1.0)
+	{
+		auto steady{allowed};
+		if (engineCold)
+		{
+			steady = std::min(steady, config.loadLine.Share(config.coldRevolutions) * in.ratedPower + config.lineMargin);
+		}
+		bogiePower = std::min(config.wheelPower, in.chain.WheelFromShaft(steady));
+	}
+	auto const target{std::min({demand, Envelope(speed, bogiePower) * in.bogieShare, Envelope(speed, wheelAvailable)})};
 	if (in.speed < 0.0 && in.generatedLimit >= 0.0)
 	{
 		// rolling against the reverser the motors give back the power of the force, and no more than the resistors take
@@ -274,6 +286,17 @@ void physics::br285::TractionController::Update(Inputs const &in)
 	if (engineCold)
 	{
 		targetRevolutions = std::min(targetRevolutions, config.coldRevolutions);
+	}
+}
+
+void physics::br285::TractionController::SwitchBogiesOff(double const kept)
+{
+	auto const share{std::clamp(kept, 0.0, 1.0)};
+	force *= share;
+	wheelPower *= share;
+	if (blendedBrakeForce >= 0.0 && trainBrakeDemand > 0.0)
+	{
+		blendedBrakeForce = std::max(0.0, trainBrakeDemand - std::abs(force));
 	}
 }
 

@@ -306,6 +306,105 @@ TEST_CASE("br285: inverter trips and resets") {
 		CHECK(run.loco->Ft() / 1000.0 == doctest::Approx(envelope(60.0)).epsilon(0.01));
 		CHECK(main.MotorMoment(0) == doctest::Approx(main.MotorMoment(2)));
 	}
+	SUBCASE("in the vehicle the converters warm by the power of their bogies, and without their cooling one switches its bogie off") {
+		// full effort at 60 km/h in air of 40 deg C: each converter has half the power at the rims, 1021.4 kW, and comes
+		// to 40 + 45 * 1021.4 / 1125 = 80.9 deg C in time. without its cooling it switches its bogie off at 155 deg C,
+		// and the force is at once half the envelope
+		air_temperature const air{40.f};
+		rolling run;
+		auto &circuit{run.circuit_for_test()};
+		auto const &main{run.circuit()};
+		auto const &converters{main.InvertersHeat()};
+		full_effort(run.driven);
+		test::HoldSpeed(run.driven, 60.0, 1500.0);
+		auto const bogiePower{std::abs(main.Controller().WheelPower()) / 2.0 / 1000.0};
+		MESSAGE(std::format("full effort at 60 km/h in air of 40 deg C: {:.1f} kW a bogie, the converters {:.2f} / {:.2f} deg C", bogiePower, converters.Temperature(0), converters.Temperature(1)));
+		CHECK(bogiePower == doctest::Approx(1021.4).epsilon(0.01));
+		for (std::size_t bogie = 0; bogie < physics::br285::InverterHeat::bogies; ++bogie) {
+			CAPTURE(bogie);
+			CHECK(converters.Temperature(bogie) == doctest::Approx(40.0 + 45.0 * bogiePower / 1125.0).epsilon(0.01));
+			CHECK(converters.Temperature(bogie) == doctest::Approx(80.86).epsilon(0.01));
+		}
+		REQUIRE(converters.Share() == 1.0);
+		auto const full{run.loco->Ft() / 1000.0};
+		REQUIRE(full == doctest::Approx(envelope(60.0)).epsilon(0.01));
+		// the converter of the second bogie a little cooler, so that the first switches off first
+		circuit.SetInverterCoolingForTest(false);
+		circuit.SetInverterTemperatureForTest(1, converters.Temperature(1) - 20.0);
+		auto steps{0};
+		for (; steps < 200000 && false == converters.IsOff(0); ++steps) {
+			test::HoldSpeed(run.driven, 60.0, test::heldStep);
+		}
+		auto const tripped{steps * test::heldStep};
+		auto const trippedAt{converters.Temperature(0)};
+		auto const atTrip{run.loco->Ft() / 1000.0};
+		auto const secondAt{converters.Temperature(1)};
+		REQUIRE(converters.IsOff(0));
+		REQUIRE_FALSE(converters.IsOff(1));
+		test::HoldSpeed(run.driven, 60.0, 5.0);
+		MESSAGE(std::format("uncooled, the first converter off after {:.1f} s at {:.2f} deg C: {:.3f} kN at once, {:.3f} kN after 5 s", tripped, trippedAt, atTrip, run.loco->Ft() / 1000.0));
+		CHECK(trippedAt >= 155.0);
+		CHECK(trippedAt == doctest::Approx(155.0).epsilon(0.01));
+		// the motors of the bogie left don't take the whole force of both for a moment
+		CHECK(atTrip == doctest::Approx(0.5 * full).epsilon(0.01));
+		CHECK(converters.IsOff(0));
+		CHECK_FALSE(converters.IsOff(1));
+		CHECK(run.loco->Ft() / 1000.0 == doctest::Approx(61.285).epsilon(0.01));
+		// the bogie left has the power the two had a bogie, and still warms
+		CHECK(std::abs(main.Controller().WheelPower()) / 1000.0 == doctest::Approx(bogiePower).epsilon(0.01));
+		CHECK(converters.Temperature(1) > secondAt);
+	}
+	SUBCASE("in the vehicle one bogie off with the engine derated gives half the envelope of the power it may give") {
+		// the alarm of the charge air leaves the engine 0.8 of its power: the reference model gives 98.58 kN at 60 km/h
+		// with the two bogies, and halves the envelope of the power the engine may give, 49.29 kN, with one
+		air_temperature const air{20.f};
+		rolling run;
+		auto &loco{run.loco};
+		auto &circuit{run.circuit_for_test()};
+		auto const &main{run.circuit()};
+		full_effort(run.driven);
+		test::HoldSpeed(run.driven, 60.0, 40.0);
+		auto nt{60.0};
+		auto const held{[&loco, &nt](double) { loco->SetCoolingForTest(loco->Cooling().EngineWater(), loco->Cooling().Oil(), nt); }};
+		held(0.0);
+		test::HoldSpeed(run.driven, 60.0, 60.0, held);
+		REQUIRE(main.Controller().PowerShare() == 0.8);
+		auto const both{loco->Ft() / 1000.0};
+		CHECK(both == doctest::Approx(98.584).epsilon(0.01));
+		// at half the load the charge air would cool under 76 deg C and let the alarm go: the NT water warmer holds it
+		// between 76 and 81 deg C
+		nt = 70.0;
+		circuit.SetInverterTemperatureForTest(0, 156.0);
+		test::HoldSpeed(run.driven, 60.0, 20.0, held);
+		MESSAGE(std::format("0.8 of the power at 60 km/h: {:.3f} kN with two bogies, {:.3f} kN with one, the charge air {:.2f} deg C, the fan {:.2f} kW", both, loco->Ft() / 1000.0,
+		                    loco->Cooling().ChargeAir(), loco->Cooling().FanPower() / 1000.0));
+		REQUIRE(main.InvertersHeat().IsOff(0));
+		CHECK(main.Controller().PowerShare() == 0.8);
+		CHECK(loco->Ft() / 1000.0 == doctest::Approx(0.5 * 98.584).epsilon(0.01));
+		CHECK(loco->Ft() / 1000.0 == doctest::Approx(0.5 * both).epsilon(0.01));
+	}
+	SUBCASE("in the vehicle one bogie off with the engine cold gives half the envelope of its power at 800 rpm") {
+		// the reference model: the power of the load line at 800 rpm with its margin, 18.773 kN at 40 km/h with the two
+		// bogies (the same power at 60 km/h), half of it with one
+		air_temperature const air{20.f};
+		rolling run;
+		auto &loco{run.loco};
+		auto &circuit{run.circuit_for_test()};
+		auto const &main{run.circuit()};
+		auto const cold{[&loco](double) { loco->SetCoolingForTest(30.0, loco->Cooling().Oil(), loco->Cooling().OilWater()); }};
+		loco->SetCoolingForTest(30.0, 30.0, 30.0);
+		full_effort(run.driven);
+		test::HoldSpeed(run.driven, 60.0, 60.0, cold);
+		REQUIRE(main.Controller().IsEngineCold());
+		auto const both{loco->Ft() / 1000.0};
+		CHECK(both * 60.0 == doctest::Approx(18.773 * 40.0).epsilon(0.02));
+		circuit.SetInverterTemperatureForTest(0, 156.0);
+		test::HoldSpeed(run.driven, 60.0, 20.0, cold);
+		MESSAGE(std::format("cold at 60 km/h: {:.3f} kN with two bogies, {:.3f} kN with one", both, loco->Ft() / 1000.0));
+		REQUIRE(main.InvertersHeat().IsOff(0));
+		CHECK(main.Controller().IsEngineCold());
+		CHECK(loco->Ft() / 1000.0 == doctest::Approx(0.5 * both).epsilon(0.01));
+	}
 	SUBCASE("in the vehicle one bogie off gives half the dynamic brake") {
 		air_temperature const air{20.f};
 		rolling run;
@@ -377,8 +476,12 @@ TEST_CASE("br285: the heat of the motors and of the converters is the file's to 
 	    {" ContinuousRise=150", "", "needs TraxxMotors: with"},
 	    {" CopperShare=0.7", "", "needs TraxxMotors: with"},
 	    {" DerateTo=190", " DerateTo=170", "needs TraxxMotors: with"},
+	    {" DerateFrom=180", "", "needs TraxxMotors: with"},
+	    {" DerateTo=190", "", "needs TraxxMotors: with"},
 	    {" BogieRise=45", "", "needs TraxxInverters: with"},
 	    {" ResetTemp=100", " ResetTemp=160", "needs TraxxInverters: with"},
+	    {" TripTemp=155", "", "needs TraxxInverters: with"},
+	    {" ResetTemp=100", "", "needs TraxxInverters: with"},
 	})};
 	for (auto const &change : cases) {
 		CAPTURE(change.from);

@@ -15,7 +15,7 @@ http://mozilla.org/MPL/2.0/.
 
 bool physics::br285::InverterHeat::Config::IsValid() const
 {
-	return ratedPower > 0.0 && ratedRise > 0.0 && heatTime > 0.0 && uncooledShare > 0.0 && uncooledShare <= 1.0 && tripTemperature > resetTemperature && efficiency > 0.0 && efficiency < 1.0;
+	return ratedPower > 0.0 && ratedRise > 0.0 && heatTime > 0.0 && uncooledShare > 0.0 && uncooledShare <= 1.0 && std::isfinite(tripTemperature) && std::isfinite(resetTemperature) && tripTemperature > resetTemperature && efficiency > 0.0 && efficiency < 1.0;
 }
 
 double physics::br285::InverterHeat::Config::Conductance() const

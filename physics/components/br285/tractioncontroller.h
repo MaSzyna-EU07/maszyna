@@ -188,6 +188,9 @@ class TractionController
 		double bogieShare{1.0};
 	};
 	void Update(Inputs const &in);
+	// the converters of some of the bogies switched off since the step: the force at once that of the bogies left, the
+	// share of it given, and the friction brake gives what it leaves of the train brake
+	void SwitchBogiesOff(double kept);
 
 	// the envelope of the tractive force at the speed [m/s] with the power at the rims given [W], [N]
 	double Envelope(double speed, double power) const;
