@@ -318,8 +318,12 @@ void script_screen_queue::implementation::run(std::stop_token const &Stop)
 	{
 		task next;
 		{
-			if (std::unique_lock lock{tasks_mutex}; false == tasks_condition.wait(lock, Stop, [this] { return false == tasks.empty(); }))
+			// held through taking the task, not only for the wait
+			std::unique_lock lock{tasks_mutex};
+			tasks_condition.wait(lock, Stop, [this] { return false == tasks.empty(); });
+			if (tasks.empty())
 			{
+				// the worker is to stop
 				break;
 			}
 			next = std::move(tasks.front());

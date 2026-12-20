@@ -305,6 +305,31 @@ TEST_CASE("test mode: --build-caches with world.terrain writes the packages of t
 	}
 }
 
+TEST_CASE("test mode: the pass writing the packages of the source keeps no shapes on the planet only")
+{
+	// read from its text on the planet, the terrain of Lk2 held in the sections ran the pass out of memory, while the packages are
+	// made of its tape and no binary terrain file is written there
+	auto const settings{std::make_unique<global_settings>()};
+	settings->test.build_caches = true;
+	settings->test.world_source_only = true;
+	CHECK(simulation::SourcePassLeavesShapesOut(*settings, true));
+	SUBCASE("on the plane the pass may write the binary terrain file of the scenery, made of its shapes")
+	{
+		CHECK_FALSE(simulation::SourcePassLeavesShapesOut(*settings, false));
+	}
+	SUBCASE("the run with world.terrain, which makes the cache of the shapes of them")
+	{
+		settings->test.world_source_only = false;
+		CHECK_FALSE(simulation::SourcePassLeavesShapesOut(*settings, true));
+	}
+	SUBCASE("a game start or a --test run")
+	{
+		settings->test.build_caches = false;
+		settings->test.world_source_only = false;
+		CHECK_FALSE(simulation::SourcePassLeavesShapesOut(*settings, true));
+	}
+}
+
 TEST_CASE("test mode: the command line of --build-caches the editor starts after a save")
 {
 	std::vector<std::string> const settings{"C:/Games/MaSzyna/extra.ini", "C:/Users/a/AppData/Local/MaSzyna/cache/eu07_source_compile.ini"};

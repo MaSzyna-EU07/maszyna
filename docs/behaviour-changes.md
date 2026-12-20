@@ -138,6 +138,14 @@ existing data.
   same from Lua) was also copied into the vehicle's command slot, where it overwrote a command still waiting there (a
   `Load=`/`UnLoad=` being worked off at a stop) and was run by the driver a second time. Notices: sceneries that send
   `SetSignal` to a train standing at a stop; the map's own `SetSignal` is not affected. Needs: nothing.
+- **Road vehicles of the AI keep their distance to the one ahead** (#963). The rules of the AI made for trains let a car go
+  at 40 km/h within 100 m of a slower one and brake from 50 m short of it whatever the speeds, and the driver of a car
+  standing behind one that set off looked around once in 2 s: cars ran into the ones ahead, which the road collisions of
+  #688 make wrecks of. Now a road vehicle keeps a gap of 2 m plus 1.5 s at the speed of the one ahead, comes down to that
+  speed braking at about 2 m/s², brakes up to 6 m/s² only to miss the one ahead, and looks around every 0.1 s within 50 m
+  of it while either moves. Rail vehicles are not affected. Notices: road traffic of every scenery keeps longer gaps and
+  queues differently, with or without `physics.collisions.road`; on the Tomaszewo traffic scenery the rear-ends of a
+  6000 s run went from 9 to none. Needs: nothing.
 
 ## Cab controls
 
@@ -298,6 +306,13 @@ existing data.
   km/h`) and nothing acts; `crashdamage no` and the debug mode leave only the log lines too. At the start the log says
   how many crossings the zones were made for (`road collisions: the crossing zones of ...`). Needs: nothing;
   `physics.collisions.road no` or `physics.collisions old` bring back the earlier behaviour.
+- **Cars of the AI wait short of a level crossing while a train is on it or comes** (#964, `physics.collisions.road.yield`,
+  default `yes`): with the road collisions acting (`physics.collisions new` and `physics.collisions.road yes`), a road
+  vehicle of the AI stops 2.5 m short of the room of the rails while a rail vehicle is on the crossing or would come to it
+  within 30 s, looked for 1.5 km along the rails to each side, also where the road of an older scenery tells it nothing of
+  the trains. One too near to stop (it would need more than 6 m/s²) goes on over it. Before, the traffic drove on under
+  the trains, which the road collisions make wrecks of. Notices: cars queue at the crossings before the trains; with
+  `monitor` they drive on as before. Needs: nothing; `physics.collisions.road.yield no` brings back the earlier behaviour.
 - **A switch run through from its frog end is told and kept** (#587): `switch <name> run through by <vehicle> at
   <v> km/h` in the log with any `physics.derailment`, the switch keeps it for the rest of the run (and in snapshots),
   and a scenery that declares the memory cell and event `__simulation.runthrough` is told. With `physics.derailment new`
