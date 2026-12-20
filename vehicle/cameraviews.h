@@ -17,8 +17,12 @@ http://mozilla.org/MPL/2.0/.
 // vehicle, the shunting view from above, the view beside a coupling and the trackside view of a railfan. Each one
 // is worked out here from the place of the vehicle and the keys of the user alone, so it can be tested without the
 // game; application/consistviews.cpp hands over the vehicles of the train and turns the results into the camera.
-// The world has y up; the rails are at the height of the place of a vehicle (TDynamicObject::GetPosition).
+// The rails are at the height of the place of a vehicle (TDynamicObject::GetPosition). The vertical is the one of the
+// body at the vehicle (world_geometry::body::up()): y on the plane, elsewhere on a curved body (world.planet).
 namespace cameraviews {
+
+// the vertical of the plane, which the views take when they're given none
+inline glm::dvec3 const plane_up{0.0, 1.0, 0.0};
 
 // a vehicle of the train, as the views see it
 struct vehicle_pose {
@@ -27,6 +31,7 @@ struct vehicle_pose {
 	double length{20.0};
 	double width{3.0};
 	double height{4.0};
+	glm::dvec3 up{plane_up}; // unit, the vertical of the body at the vehicle
 };
 
 // where the camera stands, the point it looks at and its up
@@ -40,22 +45,23 @@ struct placement {
 // (the up arrow gives a negative z), 1 for a key held, 5 with ctrl
 using move_keys = glm::dvec3;
 
-// the Front of a vehicle flattened on the ground, unit; a vehicle standing upright (no heading) faces -z
-glm::dvec3 flat_front(glm::dvec3 const &Front);
+// the Front of a vehicle flattened on the ground across the vertical Up, unit; a vehicle standing upright (no heading)
+// faces -z, flattened as well
+glm::dvec3 flat_front(glm::dvec3 const &Front, glm::dvec3 const &Up = plane_up);
 // to the left of the flat Front, unit
-glm::dvec3 flat_left(glm::dvec3 const &Flatfront);
+glm::dvec3 flat_left(glm::dvec3 const &Flatfront, glm::dvec3 const &Up = plane_up);
 
 // the index after Step vehicles (or couplings) from Index, among Count of them, held at the first and the last
 int step_index(int Index, int Count, int Step);
 
 // the two ends of a train whose vehicles stand at Positions, going in the Direction: the index of the vehicle
 // at its head (furthest along the Direction) and at its tail
-std::pair<int, int> train_ends(std::vector<glm::dvec3> const &Positions, glm::dvec3 const &Direction);
+std::pair<int, int> train_ends(std::vector<glm::dvec3> const &Positions, glm::dvec3 const &Direction, glm::dvec3 const &Up = plane_up);
 
 // +1 when the front of the vehicle the view goes with points the way the user drives, -1 when it points back:
 // the Front of that vehicle, the Front of the vehicle the user drives and its occupied cab (1 the front one,
 // -1 the rear one, 0 none)
-int driving_facing(glm::dvec3 const &Front, glm::dvec3 const &Drivenfront, int Cab);
+int driving_facing(glm::dvec3 const &Front, glm::dvec3 const &Drivenfront, int Cab, glm::dvec3 const &Up = plane_up);
 
 // orbit: around the middle of the vehicle, the left and right keys (and the mouse) turn the camera around it,
 // the up and down arrows bring it closer and further away, the page keys (and the mouse) raise and lower it
@@ -114,6 +120,7 @@ struct coupler {
 	glm::dvec3 position{}; // the coupler at the height of the rails (TDynamicObject::CouplerPosition)
 	glm::dvec3 outward{0.0, 0.0, -1.0}; // unit, from its vehicle out through the coupler
 	double width{3.0}; // of its vehicle
+	glm::dvec3 up{plane_up}; // unit, the vertical of the body at the coupler
 };
 
 struct coupler_view {
@@ -155,6 +162,7 @@ struct train_motion {
 	double speed{0.0}; // m/s
 	double curvature{0.0}; // 1/m of the line at the head, positive turning left
 	double width{3.0}; // of the vehicles
+	glm::dvec3 up{plane_up}; // unit, the vertical of the body at the head
 };
 
 inline constexpr double trackside_eye_height{1.7};
@@ -170,13 +178,13 @@ bool trackside_expired(trackside const &View, train_motion const &Train);
 // the next spot of the railfan, ahead of the Train along its line, on the other side than the View had
 trackside trackside_next(trackside const &View, train_motion const &Train);
 // the camera of the railfan at the View, looking at the Target
-placement trackside_placement(trackside const &View, glm::dvec3 const &Target);
+placement trackside_placement(trackside const &View, glm::dvec3 const &Target, glm::dvec3 const &Up = plane_up);
 
 // the point and the way Distance metres on from Start going in the (flat, unit) Direction along a line which
 // turns by Curvature (1/m, positive to the left)
-std::pair<glm::dvec3, glm::dvec3> along_arc(glm::dvec3 const &Start, glm::dvec3 const &Direction, double Curvature, double Distance);
+std::pair<glm::dvec3, glm::dvec3> along_arc(glm::dvec3 const &Start, glm::dvec3 const &Direction, double Curvature, double Distance, glm::dvec3 const &Up = plane_up);
 // the curvature of the line under two vehicles of a train going its way: A ahead of B, each at its Position with
 // its front (or rear) towards the way of the train; 0 when they stand too close to tell
-double line_curvature(glm::dvec3 const &Positiona, glm::dvec3 const &Directiona, glm::dvec3 const &Positionb, glm::dvec3 const &Directionb);
+double line_curvature(glm::dvec3 const &Positiona, glm::dvec3 const &Directiona, glm::dvec3 const &Positionb, glm::dvec3 const &Directionb, glm::dvec3 const &Up = plane_up);
 
 } // namespace cameraviews
