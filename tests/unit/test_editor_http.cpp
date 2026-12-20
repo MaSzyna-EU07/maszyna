@@ -8,7 +8,9 @@
 #include <chrono>
 #include <cstdint>
 #include <cstdlib>
+#include <algorithm>
 #include <format>
+#include <initializer_list>
 #include <string>
 #include <thread>
 #include <utility>
@@ -82,11 +84,10 @@ class local_server {
 
 // the requests to the local server would go to a proxy named in the environment, which can't reach it
 bool proxied() {
-	for (char const *variable : {"http_proxy", "HTTP_PROXY", "all_proxy", "ALL_PROXY"}) {
-		if (char const *value{std::getenv(variable)}; value != nullptr && *value != '\0')
-			return true;
-	}
-	return false;
+	return std::ranges::any_of(std::initializer_list<char const *>{"http_proxy", "HTTP_PROXY", "all_proxy", "ALL_PROXY"}, [](char const *variable) {
+		char const *value{std::getenv(variable)};
+		return value != nullptr && *value != '\0';
+	});
 }
 
 } // namespace

@@ -103,6 +103,12 @@ private:
     auto insert( std::string const &Name, basic_element Element ) -> element_handle;
     // runs one cycle of current program. returns: error code or 0 if there's no error
     auto run() -> int;
+    // parts of a program cycle: the start of a rung, the logic operations, the operations which store the result in an element
+    void begin_rung();
+    void combine( operation const &Operation, int const Line );
+    void run_out( operation const &Operation, int const Line );
+    void run_set( operation const &Operation, int const Line );
+    void run_rst( operation const &Operation, int const Line );
     void log_error( std::string const &Error, int const Line = -1 ) const;
     auto guess_element_type_from_name( std::string const &Name ) const->basic_element::type_e;
     inline

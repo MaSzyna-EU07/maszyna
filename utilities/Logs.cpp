@@ -26,8 +26,6 @@ std::ofstream output; // standardowy "log.txt", można go wyłączyć
 std::ofstream errors; // lista błędów "errors.txt", zawsze działa
 std::ofstream comms; // lista komunikatow "comms.txt", można go wyłączyć
 
-char const endstring[10] = "\n";
-
 
 std::string filename_date() {
     ::SYSTEMTIME st;
@@ -204,9 +202,20 @@ void LogService()
 }
 
 
+namespace
+{
+// set on a thread which reads again what was logged once already (SetLogMuted())
+thread_local bool logMuted{false};
+} // namespace
+
+void SetLogMuted(bool const Muted)
+{
+	logMuted = Muted;
+}
+
 bool ShouldSkipLog(std::string_view str, logtype type)
 {
-	return str.empty() ||
+	return logMuted || str.empty() ||
 		   TestFlag(Global.DisabledLogTypes, static_cast<unsigned int>(type));
 }
 
@@ -223,6 +232,8 @@ void WriteLog(std::string_view str, logtype type, bool isError)
 {
 	if (ShouldSkipLog(str, type))
 		return;
+	if (RecordedWriteLog(str, type, isError))
+		return;
 
 	// noted for a crash report at once, rather than by the log service, which may not get to it before a crash
 	logged_lines().push_log(FormatLogMessage(str), isError, crashdump_note_log);
@@ -231,6 +242,8 @@ void WriteLog(std::string_view str, logtype type, bool isError)
 void ErrorLog(std::string_view str, logtype type)
 {
 	if (ShouldSkipLog(str, type))
+		return;
+	if (RecordedErrorLog(str, type))
 		return;
 
 	logged_lines().push_error(FormatLogMessage(str));

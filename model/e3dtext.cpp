@@ -423,8 +423,7 @@ bool Model::triangles(Submodel const &Sub, std::vector<Vertex> &Points, std::str
 
 std::string Model::nameOf(std::size_t const Index) const
 {
-	auto const &sub{submodels[Index]};
-	if (sub.name >= 0 && static_cast<std::size_t>(sub.name) < names.size() && false == names[sub.name].empty())
+	if (auto const &sub{submodels[Index]}; sub.name >= 0 && static_cast<std::size_t>(sub.name) < names.size() && false == names[sub.name].empty())
 		return names[sub.name];
 	return std::format("e3d_{}", Index);
 }

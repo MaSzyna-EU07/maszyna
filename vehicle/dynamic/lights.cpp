@@ -116,42 +116,8 @@ void TDynamicObject::RaLightsSet(int head, int rear)
     if( head >= 0 ) {
         auto const vehicleend { iDirection > 0 ? VehicleEnd::front : VehicleEnd::rear };
         physics->SetLitLights( vehicleend, head & iInventory[vehicleend] );
-		bool tLeft = physics->LitLights()[vehicleend] & (light::auxiliary_left | light::headlight_left); // roboczo czy jakiekolwiek swiatlo z lewej jest zapalone
-		bool tRight = physics->LitLights()[vehicleend] & (light::auxiliary_right | light::headlight_right); // a tu z prawej
-        if (Controller == Humandriver) {
-
-			auto const dps{physics->currentDimPosition()};
-
-            // domyślnie
-			HighBeamLights = false;
-			DimHeadlights = false;
-
-            // obsługa OFF
-			if (dps.isOff)
-			{
-				HighBeamLights = false;
-				DimHeadlights = false;
-                // the headlights at the end of the active cab: A at the front, B at the rear
-                if( auto const cabend { CabEnd( physics->CabActive ) }; cabend.has_value() ) {
-                    ( *cabend == VehicleEnd::front ? HeadlightsAoff : HeadlightsBoff ) = true;
-                }
-			}
-            else
-            {
-				if( auto const cabend { CabEnd( physics->CabActive ) }; cabend.has_value() ) {
-					( *cabend == VehicleEnd::front ? HeadlightsAoff : HeadlightsBoff ) = false;
-				}
-            }
-
-			// obsługa przyciemnionych
-			DimHeadlights = dps.isDimmed;
-
-			// obsługa długich
-			if (dps.isHighBeam)
-			{
-				HighBeamLights = true;
-            }
-        }
+        // the dimming and the high beam switches of the driver, as SetLightDimmings() has them
+        SetLightDimmings();
 
     }
     if( rear >= 0 ) {

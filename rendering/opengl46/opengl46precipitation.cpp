@@ -39,6 +39,18 @@ void addIndices( std::vector<std::uint16_t> &Indices, std::uint16_t &Index, int 
     }
 }
 
+// the u of a point of a row: the first and the last row are shifted by half a step to deal with the limitation of mapping onto triangles
+float rowU( float const Longitude, int const I, int const Latitudes, float const Halfstep ) {
+
+    if( I == 0 ) {
+        return Longitude + Halfstep;
+    }
+    if( I == Latitudes ) {
+        return Longitude - Halfstep;
+    }
+    return Longitude;
+}
+
 } // namespace
 
 opengl46_precipitation::~opengl46_precipitation() = default;
@@ -78,13 +90,7 @@ opengl46_precipitation::create( int const Tesselation ) {
                 m_vertices.emplace_back( glm::vec3( -x * zr, -z * heightfactor, -y * zr ) * radius );
                 // uvs
                 // NOTE: first and last row receives modified u values to deal with limitation of mapping onto triangles
-                auto u = longitude;
-                if( i == 0 ) {
-                    u = longitude + longitudehalfstep;
-                }
-                else if( i == latitudes ) {
-                    u = longitude - longitudehalfstep;
-                }
+                auto const u = rowU( longitude, i, latitudes, longitudehalfstep );
                 m_uvs.emplace_back(
                     u / ( 2.0 * std::numbers::pi ) * radius,
                     1.f - (float)( i ) / latitudes * radius * heightfactor * 0.5f / verticaltexturestretchfactor );

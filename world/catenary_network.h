@@ -1,6 +1,7 @@
 // Sieć trakcyjna: katalog typów sieci czytany z plików danych oraz geometria przęsła liczona solverem.
 // Kod niezależny od reszty symulatora (C++17, tylko biblioteka standardowa), żeby dało się go testować osobno.
 #pragma once
+#include <array>
 #include <functional>
 #include <map>
 #include <memory>
@@ -90,9 +91,9 @@ struct span_points {
     vec3 messenger2_end;
     // rozstaw przewodów jezdnych w uchwytach na początku i końcu przęsła, inny niż w typie (ramiona 6207/6208: 0,10 m); przechodzi
     // w rozstaw typu do pierwszego wieszaka. 0 = jak w typie
-    double contact_spread[ 2 ] { 0.0, 0.0 };
+    std::array<double, 2> contact_spread { 0.0, 0.0 };
     // Ly przy podwieszeniu na początku i końcu przęsła (<0: z typu wg rozpiętości)
-    double y_length[ 2 ] { -1.0, -1.0 };
+    std::array<double, 2> y_length { -1.0, -1.0 };
 };
 
 // policzone przęsło

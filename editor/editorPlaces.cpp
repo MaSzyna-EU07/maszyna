@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <charconv>
 #include <chrono>
+#include <future>
 #include <cmath>
 #include <cstdint>
 #include <format>
@@ -190,8 +191,7 @@ std::optional<std::vector<place>> fetch(std::string const Query, std::shared_ptr
 		return std::nullopt;
 	editor_http::client client;
 	std::vector<std::uint8_t> body;
-	std::string error;
-	if (false == client.get(search_url(server, Query), body, error, [&Stop]() { return Stop->load(); }))
+	if (std::string error; false == client.get(search_url(server, Query), body, error, [&Stop]() { return Stop->load(); }))
 	{
 		WriteLog(std::format("Editor: the towns and villages couldn't be searched for: {}", error));
 		return std::nullopt;
@@ -271,8 +271,8 @@ std::optional<std::vector<place>> read_answer(std::string_view const Answer)
 	}
 	std::ranges::sort(numbered, {}, &std::pair<unsigned, place>::first);
 	result.reserve(numbered.size());
-	for (auto &entry : numbered)
-		result.push_back(std::move(entry.second));
+	for (auto &[number, found] : numbered)
+		result.push_back(std::move(found));
 	return result;
 }
 
@@ -316,7 +316,9 @@ void search::ask(std::string_view const Query)
 			return;
 		}
 	}
-	m_answer = std::async(std::launch::async, fetch, m_query, m_stop);
+	std::packaged_task<std::optional<std::vector<place>>()> request{[query = m_query, stop = m_stop]() { return fetch(query, stop); }};
+	m_answer = request.get_future();
+	m_worker = std::jthread{std::move(request)};
 }
 
 void search::update()

@@ -57,7 +57,7 @@ bool physics::Vehicle::CheckLocomotiveParameters(bool ReadyFlag, int /*Dir*/)
 	if ((EngineType == TEngineType::ElectricSeriesMotor || EngineType == TEngineType::DieselEngine || EngineType == TEngineType::DieselElectric) &&
 	    scndCtrlPosNo > MotorParametersArraySize)
 	{
-		WriteLog("SCPN=" + std::to_string(scndCtrlPosNo) + " exceeds motor parameter table size, limited to " + std::to_string(MotorParametersArraySize));
+		WriteLog(std::format("SCPN={} exceeds motor parameter table size, limited to {}", scndCtrlPosNo, MotorParametersArraySize));
 		scndCtrlPosNo = MotorParametersArraySize;
 	}
 
@@ -343,6 +343,9 @@ void physics::Vehicle::CreateBrakeHandles()
 		break;
 	case St113:
 		brakes.driverValve = std::make_shared<TSt113>();
+		break;
+	case D2:
+		brakes.driverValve = std::make_shared<KnorrD2>();
 		break;
 	case MHZ_K5P:
 		brakes.driverValve = std::make_shared<TMHZ_K5P>();

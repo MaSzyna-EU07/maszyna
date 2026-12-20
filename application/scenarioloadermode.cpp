@@ -29,6 +29,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/translation.h"
 #include "audio/audiorenderer.h"
 #include "model/materialdata.h"
+#include "model/TextModelsAhead.h"
 #include "scene/scene.h"
 #include "simulation/simulationtestrules.h"
 #include "utilities/utilities.h"
@@ -117,8 +118,8 @@ bool scenarioloader_mode::update() {
 	}
 
 	if (!state) {
-		WriteLog("using simulation seed: " + std::to_string(Global.random_seed), logtype::generic);
-        WriteLog("using simulation starting timestamp: " + std::to_string(Global.starting_timestamp), logtype::generic);
+		WriteLog(std::format("using simulation seed: {}", Global.random_seed), logtype::generic);
+        WriteLog(std::format("using simulation starting timestamp: {}", Global.starting_timestamp), logtype::generic);
 
 		// the command line gives the name lowercased, the file may be named in another case, as a scenery made on Windows;
 		// the scenery is saved back to its own file then
@@ -143,6 +144,8 @@ bool scenarioloader_mode::update() {
 		// what the file system throws
 		catch (std::runtime_error const &e) {
 			ErrorLog(std::format("Bad init: scenario \"{}\" couldn't be opened ({})", Global.SceneryFile, e.what()));
+			// the threads reading it ahead (deserialize_begin()) stop with it
+			text_models_ahead::Stop();
 			state.reset();
 			if (Global.test.enabled) {
 				simulation::test().finish(simulation::test_result::error, "scenario couldn't be opened");
@@ -162,6 +165,7 @@ bool scenarioloader_mode::update() {
 	catch (invalid_scenery_exception &e) {
 		// back to the launcher as when the scenario can't be opened, not on to the driver mode with the scenery half loaded
 		ErrorLog( "Bad init: scenario loading failed" );
+		text_models_ahead::Stop();
 		state.reset();
 		if( Global.test.enabled ) {
 			// there's nothing to test; the exit code says the run went wrong
@@ -200,7 +204,7 @@ bool scenarioloader_mode::update() {
 	// sound files decoded in the background are all ready before the simulation starts
 	audio::renderer.complete_buffers();
 
-	WriteLog( "Scenario loading time: " + std::to_string( std::chrono::duration_cast<std::chrono::seconds>( std::chrono::system_clock::now() - timestart ).count() ) + " seconds" );
+	WriteLog( std::format( "Scenario loading time: {} seconds", std::chrono::duration_cast<std::chrono::seconds>( std::chrono::system_clock::now() - timestart ).count() ) );
 	// with debug.memorystats: where the memory of the scenery went
 	log_memory_report( "after loading the scenery" );
 	// TODO: implement and use next mode cue

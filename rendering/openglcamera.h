@@ -12,6 +12,8 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/frustum.h"
 #include "scene/scene.h"
 
+#include <algorithm>
+
 // simple camera object. paired with 'virtual camera' in the scene
 class opengl_camera {
 
@@ -28,6 +30,10 @@ public:
             update_frustum(frustumtest_proj, m_modelview); }
     void
         update_frustum( glm::mat4 const &Projection, glm::mat4 const &Modelview );
+    // the planes along the light a cascade of the sun shadows leaves its casters out with (cFrustum::sides()), set after
+    // update_frustum(), which clears them
+    void
+        set_frustum_sides( std::span<glm::vec4 const> const Sides ) { m_frustum.set_sides( Sides ); }
     bool
         visible( scene::bounding_area const &Area ) const;
     bool
@@ -60,7 +66,7 @@ public:
     template <class Iterator_>
     void
         transform_to_world( Iterator_ First, Iterator_ Last ) const {
-            std::for_each(
+            std::ranges::for_each(
                 First, Last,
                 [this]( glm::vec4 &point ) {
                     // transform each point using the cached matrix...

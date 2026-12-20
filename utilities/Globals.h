@@ -154,6 +154,11 @@ struct global_settings {
     // reaches as far as the nodes do instead of ending at +-250 km from its zero, where the nodes beyond were left out (shapes, lines,
     // events) or put into the sections at the edge. on by default; world.binary no: nothing is written and nothing changes
     bool world_binary{ true };
+    // world.binary.standalone: with world.binary, a source file of the logic cache that isn't there counts as stamped, as the cache is
+    // its only source, so a scenery whose map files (.scm, .inc) aren't there loads from its cache (docs/world-format-eu07.md, section
+    // 10, E3 (a)); a file that is there still has to match its stamp. off by default: then a file that isn't there makes the cache out
+    // of date, as before
+    bool world_binary_standalone{ false };
     // world.terrain: with world.binary, the triangles of the scenery (the terrain files _ter.scm and .txtf, the 3d terrain and every other
     // shape) are kept welded in the cache of the shapes of the scenario (<scenario>.shapes.eu07, scene/shapeblocks.h) with what places
     // them, rather than on the tape of the logic or in the binary terrain files (.sbt, .btf), which are neither read nor written then;
@@ -470,7 +475,8 @@ struct global_settings {
     double RailSingingNearBoost{ 6.0 }; // sound.railsinging.nearboost: dB, the wheels of a train heard from 7.5 m louder by this than the rail by the listener a train in full gives
     int audio_max_sources = 30;
     std::string AudioRenderer;
-    bool AudioAsyncLoad{ false }; // sound files are decoded by worker threads
+    bool AudioAsyncLoad{ true }; // sound files are decoded by worker threads; no decodes them on the thread which loads the scenery
+    bool modelsAsyncLoad{ true }; // the text models a scenery names are parsed ahead by worker threads; no parses each as the load comes to it
     // broadcast radio receiver
     bool fmradio_enabled{ true }; // allows cab radio receivers to play internet radio streams
     bool fmradio_cleansound{ false }; // disables simulation of the receiver speaker
@@ -599,6 +605,10 @@ struct global_settings {
 	// roads too. no (the default, as the traffic of the sceneries doesn't give way at the junctions and would wreck there):
 	// they pass through each other there, as before
 	bool collisionsRoadJunctions = false;
+	// physics.collisions.road.yield: with physics.collisions new and physics.collisions.road, the AI of a road vehicle waits short
+	// of a level crossing while a rail vehicle is on it or comes within 30 s (vehicle/crossingyield.h). no: it drives on over the
+	// crossing whatever comes, as before
+	bool collisionsRoadYield = true;
 	// the buffer stops at the free ends of rail tracks (physics.bufferstops in eu07.ini, physics/bufferstop.h), with
 	// physics.collisions new: marked, the ends the scenery marks with the attribute bufferstop1 / bufferstop2 of the
 	// track; auto, those and the ends with a model of a stop placed at them; off, none. any other end keeps the
@@ -748,6 +758,10 @@ struct global_settings {
     // (opengl 4.6, vulkan 1.4) the clumps of grass of the classic sceneries (crossed planes, grass.inc and the like) drawn as the
     // blades of the grass within its reach, the planes beyond it (scene/grassclumps.h). false: the planes all the way, as before
     bool gfx_grass_classic = false;
+    // (opengl 4.6, vulkan 1.4) blades of grass on the ground of the classic sceneries, the nearly level scenery triangles of a
+    // grass material within the reach of the blades, away from the tracks and roads (scene/grassground.h). false: the bare
+    // ground textures, as before
+    bool grassGround = false;
     // (opengl 4.6, vulkan 1.4) the heightmap terrain takes the colour of the grass painted on it where the blades fade out and
     // beyond them, so the patch of the blades around the camera doesn't show. false: the ground as it's painted, as before
     bool gfx_grass_far = false;
@@ -844,6 +858,11 @@ struct global_settings {
     // with gfx_shadow_sdsm: how the distances between the nearest and the farthest pixel are split between the cascades,
     // 0: in equal lengths, 1: in equal ratios
     float gfx_shadow_sdsm_split { 0.9f };
+    // the far cascades of the sun shadows (all but the nearest) are drawn every this many frames at least, taking turns, and
+    // in between only when the map drawn last no longer holds the slice of the view of the cascade; 1: every cascade every frame
+    int gfx_shadow_cascade_interval { 2 };
+    // the models smaller than this many texels of the map of a cascade of the sun shadows (radius) cast no shadow in it; 0: all
+    float gfx_shadow_smallcasters { 0.f };
 
     // sky light and exposure of the opengl 4.6 renderer. the switches can also be changed at run time in the debug window
     // "Sky and exposure"; the scales are multipliers of the calibrated defaults (1 = as calibrated)
@@ -1067,7 +1086,7 @@ struct global_settings {
     float gfx_clouds_shadows_range { 16000.f };
     // the clouds and the cells of the fog volume the scenery hid in the last frame aren't worked out anew (the vulkan renderer)
     bool gfx_weather_occlusion { true };
-    // a quarter of the pixels of the clouds of the main view is marched a frame, the image made of the last ones (the vulkan renderer)
+    // a quarter of the pixels of the clouds of the main view is marched a frame, the image made of the last ones
     bool gfx_clouds_interleave { true };
     // stars from the catalogue, and their brightness
     bool gfx_stars { true };
@@ -1092,7 +1111,8 @@ struct global_settings {
 	struct extraviewport_config {
 		std::string monitor;
 
-		int width, height;
+		int width;
+		int height;
 		float draw_range;
 
         viewport_proj_config projection;
@@ -1166,6 +1186,7 @@ struct global_settings {
 	bool ConfigParse_gfx_sky( cParser &parser, std::string_view const Token );
 	bool ConfigParse_gfx_lamps( cParser &parser, std::string_view const Token );
 	bool ConfigParse_ravens( cParser &parser, std::string_view const Token );
+	bool ConfigParse_sparrows( cParser &parser, std::string_view const Token );
     // sends basic content of the class in legacy (text) format to provided stream
     void
         export_as_text( std::ostream &Output ) const;

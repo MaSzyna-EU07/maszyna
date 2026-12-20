@@ -117,7 +117,7 @@ std::string detect_eol(std::string const &Text, std::string const &Fallback);
 void ensure_newline(std::string &Text, std::string_view Eol);
 // locations of the node definitions of specified kinds in the text of a scenery file: from "node" to the closing "end<kind>",
 // tokens split as the parser does it, comments skipped
-std::vector<source_span> node_definitions(std::string const &Text, std::set<std::string> const &Kinds);
+std::vector<source_span> node_definitions(std::string const &Text, std::set<std::string, std::less<>> const &Kinds);
 
 // the new text of a file as the save puts it together, kept as the pieces it is made of: the ones carried over from the old text
 // and the ones the save wrote. the pieces written are the edits of the file. only the sizes are kept, the text is given to Edits()

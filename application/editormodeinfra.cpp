@@ -30,6 +30,8 @@ http://mozilla.org/MPL/2.0/.
 
 #include "imgui/imgui.h"
 #include "utilities/translation.h"
+#include "utilities/transparenthash.h"
+#include <format>
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -41,6 +43,8 @@ http://mozilla.org/MPL/2.0/.
 #include <optional>
 #include <sstream>
 #include <unordered_set>
+#include <array>
+#include <string_view>
 
 namespace
 {
@@ -60,7 +64,7 @@ double constexpr kBoundReach{30.0}; // m, of a point object bound by hand, as fa
 template <typename Type_>
 bool contains(std::vector<Type_> const &Items, Type_ const &Item)
 {
-	return std::find(Items.begin(), Items.end(), Item) != Items.end();
+	return std::ranges::find(Items, Item) != Items.end();
 }
 
 ImU32 colour(infra::category const Category, int const Alpha = 255)
@@ -91,18 +95,18 @@ class live_nodes
 		m_sizes = sizes;
 		m_valid = true;
 		m_nodes.clear();
-		for (auto *node : simulation::Instances.sequence())
+		for (auto const *node : simulation::Instances.sequence())
 			m_nodes.insert(node);
-		for (auto *node : simulation::Traction.sequence())
+		for (auto const *node : simulation::Traction.sequence())
 			m_nodes.insert(node);
-		for (auto *node : simulation::Memory.sequence())
+		for (auto const *node : simulation::Memory.sequence())
 			m_nodes.insert(node);
-		for (auto *node : simulation::Events.launchers())
+		for (auto const *node : simulation::Events.launchers())
 			m_nodes.insert(node);
 	}
 	bool alive(scene::basic_node const *Node) const
 	{
-		return Node != nullptr && m_nodes.count(Node) > 0;
+		return Node != nullptr && m_nodes.contains(Node);
 	}
 	void forget(scene::basic_node const *Node)
 	{
@@ -153,7 +157,7 @@ bool include_place_of(scene::instance_handle const Instance, include_place &Plac
 		return false;
 	if (false == editor_includes::parse_directive(scene::Layers.directive(Instance), Place.file, Place.values))
 		return false;
-	static std::map<std::string, include_info> descriptions;
+	static std::map<std::string, include_info, std::less<>> descriptions;
 	auto found{descriptions.find(*included.file)};
 	if (found == descriptions.end())
 	{
@@ -299,8 +303,7 @@ void move_traction(TTraction *Traction, std::array<glm::dvec3, 4> const &Points)
 	simulation::Region->insert_and_register(Traction);
 	GfxRenderer->Erase(Traction->m_geometry);
 	Traction->m_geometry = gfx::geometry_handle{};
-	auto &section{simulation::Region->section(Traction->location())};
-	if (section.m_geometrycreated)
+	if (auto &section{simulation::Region->section(Traction->location())}; section.m_geometrycreated)
 		Traction->create_geometry(section.m_geometrybank);
 	Traction->mark_dirty();
 }
@@ -444,7 +447,7 @@ class event_links
   public:
 	event_links()
 	{
-		std::unordered_map<std::string, TTrack *> named;
+		std::unordered_map<std::string, TTrack *, transparent_string_hash, std::equal_to<>> named;
 		for (auto *track : simulation::Paths.sequence())
 			if (track != nullptr && false == track->m_editorremoved && false == track->name().empty() && track->name() != "none")
 				named.emplace(track->name(), track);
@@ -456,7 +459,7 @@ class event_links
 				for (auto const &entry : *sequence)
 					read(track, entry.second != nullptr ? entry.second : simulation::Events.FindEvent(entry.first), entry.first.empty());
 		}
-		static std::set<std::string> const kinds{"event0", "event1", "event2", "eventall0", "eventall1", "eventall2"};
+		static std::set<std::string, std::less<>> const kinds{"event0", "event1", "event2", "eventall0", "eventall1", "eventall2"};
 		std::unordered_set<scene::basic_node const *> models(simulation::Instances.sequence().begin(), simulation::Instances.sequence().end());
 		std::unordered_set<scene::basic_node const *> cells(simulation::Memory.sequence().begin(), simulation::Memory.sequence().end());
 		for (auto *event : simulation::Events.sequence())
@@ -503,7 +506,7 @@ class event_links
 			if (false == cell->name().empty() && cell->name() != "none")
 				m_named.emplace_back(cell->name(), cell);
 		}
-		std::sort(m_named.begin(), m_named.end(), [](auto const &A, auto const &B) { return A.first < B.first; });
+		std::ranges::sort(m_named, [](auto const &A, auto const &B) { return A.first < B.first; });
 	}
 	std::vector<TMemCell *> cells_of(infra::binding const &Binding) const
 	{
@@ -513,15 +516,13 @@ class event_links
 		case infra::kind::memcell: result.push_back(static_cast<TMemCell *>(Binding.node)); break;
 		case infra::kind::include:
 		{
-			auto const found{m_included.find(Binding.include)};
-			if (found != m_included.end())
+			if (auto const found{m_included.find(Binding.include)}; found != m_included.end())
 				result = found->second;
 			break;
 		}
 		case infra::kind::model:
 		{
-			auto const found{m_cells.find(Binding.node)};
-			if (found != m_cells.end())
+			if (auto const found{m_cells.find(Binding.node)}; found != m_cells.end())
 				result = found->second;
 			auto const &name{Binding.node->name()};
 			if (result.empty() && name.size() >= 3 && name != "none")
@@ -544,7 +545,7 @@ class event_links
 			if (found == m_readers.end())
 				continue;
 			for (auto const &reader : found->second)
-				if (std::none_of(result.begin(), result.end(), [&](cell_reader const &Reader) { return Reader.track == reader.track; }))
+				if (std::ranges::none_of(result, [&](cell_reader const &Reader) { return Reader.track == reader.track; }))
 					result.push_back(reader);
 		}
 		return result;
@@ -554,28 +555,28 @@ class event_links
 	static constexpr double kCellReach{60.0};
 	void read(TTrack *Track, basic_event *Event, bool const Loose)
 	{
-		std::vector<basic_event *> pending{Event};
+		std::vector pending{Event};
 		std::unordered_set<basic_event *> seen;
 		while (false == pending.empty())
 		{
-			auto *event{pending.back()};
+			auto *pendingEvent{pending.back()};
 			pending.pop_back();
-			if (event == nullptr || false == seen.insert(event).second)
+			if (pendingEvent == nullptr || false == seen.insert(pendingEvent).second)
 				continue;
-			if (auto const *multi{dynamic_cast<multi_event const *>(event)})
+			if (auto const *multi{dynamic_cast<multi_event const *>(pendingEvent)})
 			{
 				auto const children{multi->children()};
 				pending.insert(pending.end(), children.begin(), children.end());
 				continue;
 			}
-			if (dynamic_cast<getvalues_event const *>(event) == nullptr)
+			if (dynamic_cast<getvalues_event const *>(pendingEvent) == nullptr)
 				continue;
-			auto const targets{event->target_nodes()};
+			auto const targets{pendingEvent->target_nodes()};
 			if (targets.empty())
 				continue;
 			auto &list{m_readers[targets.front()]};
-			if (std::none_of(list.begin(), list.end(), [&](cell_reader const &Reader) { return Reader.track == Track; }))
-				list.push_back({Track, Event->name(), targets.front()->name(), Loose});
+			if (std::ranges::none_of(list, [&](cell_reader const &Reader) { return Reader.track == Track; }))
+				list.emplace_back(cell_reader{Track, Event->name(), targets.front()->name(), Loose});
 		}
 	}
 	std::unordered_map<scene::basic_node const *, std::vector<cell_reader>> m_readers;
@@ -686,14 +687,14 @@ std::optional<infra::binding> read_binding(std::string const &Text, scene::layer
 	if (kindname == infra::name(infra::kind::model))
 	{
 		binding.type = infra::kind::model;
-		auto const model{Objects.models.find(location, tolerance, [&](TAnimModel *Model) { return Model->Model()->NameGet() == key; })};
+		auto const model{Objects.models.find(location, tolerance, [&key](TAnimModel *Model) { return Model->Model()->NameGet() == key; })};
 		if ((found = model.has_value()))
 			binding.node = *model;
 	}
 	else if (kindname == infra::name(infra::kind::include))
 	{
 		binding.type = infra::kind::include;
-		auto const handle{Objects.includes.find(location, tolerance, [&](scene::instance_handle Handle) { return *scene::Layers.instance(Handle).file == key; })};
+		auto const handle{Objects.includes.find(location, tolerance, [&key](scene::instance_handle Handle) { return *scene::Layers.instance(Handle).file == key; })};
 		if ((found = handle.has_value()))
 			binding.include = *handle;
 	}
@@ -707,7 +708,7 @@ std::optional<infra::binding> read_binding(std::string const &Text, scene::layer
 	else if (kindname == infra::name(infra::kind::memcell) || kindname == infra::name(infra::kind::launcher))
 	{
 		binding.type = (kindname == infra::name(infra::kind::memcell) ? infra::kind::memcell : infra::kind::launcher);
-		auto const node{Objects.logic.find(location, tolerance, [&](scene::basic_node *Node) {
+		auto const node{Objects.logic.find(location, tolerance, [&binding, &key](scene::basic_node *Node) {
 			auto const ismemcell{dynamic_cast<TMemCell *>(Node) != nullptr};
 			return ismemcell == (binding.type == infra::kind::memcell) && (key == "-" || Node->name() == key);
 		})};
@@ -726,7 +727,7 @@ std::optional<infra::binding> read_binding(std::string const &Text, scene::layer
 		line >> path >> start.x >> start.y >> start.z >> end.x >> end.y >> end.z;
 		start = Context.to_world(start);
 		end = Context.to_world(end);
-		auto const track{Objects.paths.find(start, tolerance, [&](TTrack *Track) {
+		auto const track{Objects.paths.find(start, tolerance, [&path, &start, &tolerance, &end](TTrack *Track) {
 			return path >= 0 && path < static_cast<int>(Track->m_paths.size()) &&
 			       glm::distance(Track->m_paths[path].points[segment_data::point::start], start) <= tolerance &&
 			       glm::distance(Track->m_paths[path].points[segment_data::point::end], end) <= tolerance;
@@ -779,7 +780,7 @@ void editor_mode::infra_load()
 		}
 	}
 	WriteLog("Editor: " + std::to_string(resolved) + " object(s) bound to the paths read from the scenery" +
-	             (m_bindings_unresolved.empty() ? std::string{} : ", " + std::to_string(m_bindings_unresolved.size()) + " binding(s) whose objects or paths weren't found are kept as they are"),
+	             (m_bindings_unresolved.empty() ? std::string{} : std::format(", {} binding(s) whose objects or paths weren't found are kept as they are", m_bindings_unresolved.size())),
 	         logtype::generic);
 }
 
@@ -787,8 +788,8 @@ void editor_mode::infra_forget(scene::basic_node const *Node)
 {
 	Live.forget(Node);
 	auto const held = [Node](infra::binding const &Binding) { return Binding.type != infra::kind::include && Binding.node == Node; };
-	m_bindings.erase(std::remove_if(m_bindings.begin(), m_bindings.end(), held), m_bindings.end());
-	m_infra_buffer.erase(std::remove_if(m_infra_buffer.begin(), m_infra_buffer.end(), [&](infra::object_state const &State) { return held(State.saved); }), m_infra_buffer.end());
+	std::erase_if(m_bindings, held);
+	std::erase_if(m_infra_buffer, [&](infra::object_state const &State) { return held(State.saved); });
 	for (auto &candidate : m_infra.candidates)
 		if (held(candidate.binding))
 			candidate.binding.node = nullptr;
@@ -801,18 +802,17 @@ void editor_mode::infra_store()
 	// the nodes of the scene are gathered only for bindings to check: in a big scenery that takes a tenth of a second
 	if (false == m_bindings.empty())
 		Live.refresh();
-	m_bindings.erase(std::remove_if(m_bindings.begin(), m_bindings.end(), [](infra::binding const &Binding) { return false == alive(Binding); }), m_bindings.end());
+	std::erase_if(m_bindings, [](infra::binding const &Binding) { return false == alive(Binding); });
 
 	std::map<scene::layer_handle, std::vector<std::string>> lines;
 	for (auto const layer : scene::Layers.marked_layers(kBindingMark))
 		lines[layer];
-	for (auto const &entry : m_bindings_unresolved)
-		lines[entry.first].push_back(entry.second);
+	for (auto const &[entryFirst, entrySecond] : m_bindings_unresolved)
+		lines[entryFirst].push_back(entrySecond);
 	for (auto const &binding : m_bindings)
 	{
 		std::vector<glm::dvec3> points;
-		std::optional<double> yaw;
-		if (binding.adopted || binding.anchors.empty() || false == object_points(binding, points, yaw))
+		if (std::optional<double> yaw; binding.adopted || binding.anchors.empty() || false == object_points(binding, points, yaw))
 			continue;
 		auto layer{scene::Layers.resolve(binding.anchors.front().at.track->layer())};
 		if (false == scene::Layers.valid(layer) || false == scene::Layers.accepts(layer))
@@ -829,15 +829,15 @@ void editor_mode::infra_store()
 		for (auto const &anchor : binding.anchors)
 		{
 			auto const &path{anchor.at.track->m_paths[anchor.at.path]};
-			text += ' ' + std::to_string(anchor.at.path) + ' ' + local(path.points[segment_data::point::start]) + ' ' + local(path.points[segment_data::point::end]);
+			text += std::format(" {} {} {}", anchor.at.path, local(path.points[segment_data::point::start]), local(path.points[segment_data::point::end]));
 		}
 		lines[layer].push_back(std::move(text));
 	}
-	for (auto &entry : lines)
+	for (auto &[entryFirst, entrySecond] : lines)
 	{
-		if (false == entry.second.empty())
-			entry.second.insert(entry.second.begin(), "# objects bound to the paths in the track editor, they follow changes of the track; the simulation skips these lines");
-		scene::Layers.mark(entry.first, kBindingMark, std::move(entry.second));
+		if (false == entrySecond.empty())
+			entrySecond.emplace(entrySecond.begin(), "# objects bound to the paths in the track editor, they follow changes of the track; the simulation skips these lines");
+		scene::Layers.mark(entryFirst, kBindingMark, std::move(entrySecond));
 	}
 }
 
@@ -888,7 +888,7 @@ std::string editor_mode::infra_carried_note()
 
 int editor_mode::infra_bound_count() const
 {
-	return static_cast<int>(std::count_if(m_bindings.begin(), m_bindings.end(), [](infra::binding const &Binding) { return false == Binding.adopted; }));
+	return static_cast<int>(std::ranges::count_if(m_bindings, [](infra::binding const &Binding) { return false == Binding.adopted; }));
 }
 
 void editor_mode::infra_recognize()
@@ -910,7 +910,7 @@ void editor_mode::infra_recognize()
 	state.unread = 0;
 	state.elsewhere = 0;
 	track_index index;
-	std::unordered_set<std::string> names;
+	std::unordered_set<std::string, transparent_string_hash, std::equal_to<>> names;
 	std::unordered_set<TTrack const *> const scope(state.tracks.begin(), state.tracks.end());
 	for (auto *track : state.tracks)
 	{
@@ -933,7 +933,7 @@ void editor_mode::infra_recognize()
 	};
 
 	auto const corridor{static_cast<double>(state.corridor)};
-	auto const add = [&](infra::binding Binding, std::string const &Reason, double const Reach) {
+	auto const add = [&](infra::binding Binding, std::string_view const Reason, double const Reach) {
 		std::vector<glm::dvec3> points;
 		std::optional<double> yaw;
 		if (false == object_points(Binding, points, yaw))
@@ -1068,7 +1068,7 @@ void editor_mode::infra_recognize()
 		binding.group = infra::category::logic;
 		add(binding, STR("nearby"), corridor);
 	}
-	std::stable_sort(state.candidates.begin(), state.candidates.end(), [](infra_candidate const &A, infra_candidate const &B) { return A.binding.group < B.binding.group; });
+	std::ranges::stable_sort(state.candidates, [](infra_candidate const &A, infra_candidate const &B) { return A.binding.group < B.binding.group; });
 	state.status = format(STR_C("%d object(s) found along %d path(s)"), static_cast<int>(state.candidates.size()), static_cast<int>(state.tracks.size()));
 	if (state.elsewhere > 0)
 		state.status += format(STR_C("; %d left out: they stand by the scope, but the paths which read them are elsewhere"), state.elsewhere);
@@ -1096,8 +1096,8 @@ void editor_mode::infra_bind_chosen()
 
 void editor_mode::infra_unbind(std::vector<std::size_t> Indices)
 {
-	std::sort(Indices.begin(), Indices.end());
-	Indices.erase(std::unique(Indices.begin(), Indices.end()), Indices.end());
+	std::ranges::sort(Indices);
+	Indices.erase(std::ranges::unique(Indices).begin(), Indices.end());
 	for (auto index{Indices.rbegin()}; index != Indices.rend(); ++index)
 	{
 		if (*index >= m_bindings.size())
@@ -1183,7 +1183,7 @@ void editor_mode::infra_adopt(TTrack &Track)
 		m_point_objects_revision = revision;
 		m_point_objects_count = scene::Layers.instance_count();
 		m_point_objects.clear();
-		std::unordered_map<std::string, TTrack *> readers;
+		std::unordered_map<std::string, TTrack *, transparent_string_hash, std::equal_to<>> readers;
 		for (auto *track : simulation::Paths.sequence())
 			if (track != nullptr && false == track->m_editorremoved)
 				for (int list = 0; list < 6; ++list)
@@ -1193,7 +1193,7 @@ void editor_mode::infra_adopt(TTrack &Track)
 		static auto const rules{infra::default_rules()};
 		// an indicator goes with its signal: by the path reading the signal named by its first parameter, not by the path nearest
 		// to it, which can be another one
-		std::unordered_map<std::string, std::string> signal_reads;
+		std::unordered_map<std::string, std::string, transparent_string_hash, std::equal_to<>> signal_reads;
 		std::vector<std::pair<point_object, std::string>> marks;
 		for (scene::instance_handle handle = 1; handle <= scene::Layers.instance_count(); ++handle)
 		{
@@ -1252,7 +1252,7 @@ void editor_mode::infra_adopt(TTrack &Track)
 		for (std::size_t i = 0; i < m_point_objects.size(); ++i)
 			if (m_point_objects[i].reader == nullptr)
 				cells[{key(m_point_objects[i].location.x), key(m_point_objects[i].location.z)}].push_back(i);
-		std::vector<double> nearest(m_point_objects.size(), kAdoptReach);
+		std::vector nearest(m_point_objects.size(), kAdoptReach);
 		for (auto *track : simulation::Paths.sequence())
 		{
 			if (cells.empty() || track == nullptr || track->m_editorremoved || false == editor_track::is_supported(*track))
@@ -1420,7 +1420,7 @@ void editor_mode::tracks_committed(std::vector<TTrack *> const &Tracks)
 	std::vector<scene::instance_handle> dropped;
 	for (auto &binding : m_bindings)
 	{
-		auto const affected{std::any_of(binding.anchors.begin(), binding.anchors.end(), [&](infra::anchor const &Anchor) {
+		auto const affected{std::ranges::any_of(binding.anchors, [&](infra::anchor const &Anchor) {
 			return Anchor.at.track != nullptr && (Anchor.at.track->m_editorremoved || contains(Tracks, Anchor.at.track));
 		})};
 		if (false == affected || false == alive(binding))
@@ -1576,8 +1576,7 @@ void editor_mode::infra_move(infra::binding &Binding)
 			place.values[place.position[axis]] = editor_includes::number(location[axis] - place.offset[axis]);
 		if (Binding.turns && place.yaw >= 0)
 			place.values[place.yaw] = editor_includes::number(facing());
-		auto const directive{editor_includes::compose_directive(place.file, place.values)};
-		if (directive != scene::Layers.directive(Binding.include))
+		if (auto const directive{editor_includes::compose_directive(place.file, place.values)}; directive != scene::Layers.directive(Binding.include))
 			set_include_directive(Binding.include, directive);
 		break;
 	}
@@ -1626,8 +1625,7 @@ void editor_mode::render_infra_body()
 	infra_load();
 	Live.refresh();
 
-	auto follow{state.follow};
-	if (ImGui::Checkbox(STR_C("Bound objects follow the changes of the track"), &follow))
+	if (auto follow{state.follow}; ImGui::Checkbox(STR_C("Bound objects follow the changes of the track"), &follow))
 	{
 		state.follow = follow;
 		if (follow)
@@ -1683,9 +1681,9 @@ void editor_mode::infra_rebase()
 void editor_mode::render_infra_search()
 {
 	auto &state{m_infra};
-	char const *const scopes[] = {STR_C("Selected path"), STR_C("Line through the selected path"), STR_C("Route of the vertical profile"), STR_C("Whole scenery")};
+	std::array const scopes = {STR_C("Selected path"), STR_C("Line through the selected path"), STR_C("Route of the vertical profile"), STR_C("Whole scenery")};
 	ImGui::SetNextItemWidth(260.f);
-	ImGui::Combo(STR_C("Look along"), &state.scope, scopes, IM_ARRAYSIZE(scopes));
+	ImGui::Combo(STR_C("Look along"), &state.scope, scopes.data(), static_cast<int>(scopes.size()));
 	item_tooltip("The paths along which the objects are looked for: the selected one, the line through it, the route of the vertical profile open, or all of them");
 	auto const more{ImGui::TreeNode(STR_C("More settings"))};
 	item_tooltip("How far along the line and how far from the axis the objects are looked for, and the rules sorting them into groups by their names");
@@ -1773,7 +1771,7 @@ void editor_mode::render_infra_candidates()
 
 	if (state.read > 0 || state.unread > 0)
 	{
-		std::string const labels[]{format("%s (%d)", STR_C("All"), static_cast<int>(candidates.size())), format("%s (%d)", STR_C("Read by a path"), state.read),
+		std::array const labels{format("%s (%d)", STR_C("All"), static_cast<int>(candidates.size())), format("%s (%d)", STR_C("Read by a path"), state.read),
 		                           format("%s (%d)", STR_C("Nearer to another path"), state.overruled), format("%s (%d)", STR_C("Not read"), state.unread)};
 		choice_chips("infrafilter", state.filter,
 		             {{0, labels[0].c_str(), "All the objects found"},

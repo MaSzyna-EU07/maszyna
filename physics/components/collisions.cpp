@@ -33,7 +33,6 @@ http://mozilla.org/MPL/2.0/.
 
 double ComputeCollision(double &v1, double &v2, double m1, double m2, double beta, bool vc)
 { // oblicza zmiane predkosci i przyrost pedu wskutek kolizji
-	assert(beta < 1.0);
 
 	if (v1 < v2 && vc == true)
 		return 0;
@@ -46,10 +45,12 @@ double ComputeCollision(double &v1, double &v2, double m1, double m2, double bet
 		// centre of mass only, the pair keeps its momentum. scaling the velocities themselves braked the vehicles
 		// down with every step their couplers spent stretched or pressed in all the way (eu07/maszyna#553)
 		auto const centre{(m1 * v1 + m2 * v2) / sum};
-		auto const restitution{std::sqrt(1.0 - beta)};
+		// beta comes from the .fiz: one past 1 takes all of the bounce, rather than the root of a negative number (NaN)
+		auto const loss{std::min(beta, 1.0)};
+		auto const restitution{std::sqrt(1.0 - loss)};
 		v1 = std::lerp(centre, w1, restitution);
 		v2 = std::lerp(centre, w2, restitution);
-		return m1 * (w2 - w1) * (1 - beta);
+		return m1 * (w2 - w1) * (1 - loss);
 	}
 }
 namespace
@@ -726,8 +727,7 @@ void physics::Vehicle::check_pushed_off(double const dt, double const Distance)
 	auto worstend{VehicleEnd::front};
 	for (auto const end : VehicleEnds)
 	{
-		auto const *other{Neighbours[end].vehicle};
-		if (other == nullptr)
+		if (auto const *other{Neighbours[end].vehicle}; other == nullptr)
 		{
 			continue;
 		}
@@ -867,8 +867,7 @@ void physics::Vehicle::check_derailment(TTrackShape const &Shape, TTrackParam co
 	auto vehicle{DerailmentState()};
 	for (auto const end : VehicleEnds)
 	{
-		auto const *other{Neighbours[end].vehicle};
-		if (other == nullptr)
+		if (auto const *other{Neighbours[end].vehicle}; other == nullptr)
 		{
 			continue;
 		}

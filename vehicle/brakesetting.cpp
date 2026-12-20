@@ -52,7 +52,7 @@ int pick(int const Delays, int const Wanted, int const Fallback) {
 // the train a freight or a passenger one (Cw-1 §18.3), nor is it one of the five wagons kept on G (Cw-1 §19.3b)
 struct wagon_counts {
 	int r{0}; // with R: passenger cars of fast trains
-	int g{0}; // with G but no R: freight wagons
+	int goods{0}; // with G but no R: freight wagons
 	int p{0}; // the rest: passenger cars with P only
 	int r_cut_out{0}; // of those with R, the ones with their brake cut out
 	double length{0.0}; // of the wagons and the dead locomotives [m]
@@ -76,7 +76,7 @@ struct wagon_counts {
 				}
 			}
 			else if (has(item.delays, bdelay_G)) {
-				++g;
+				++goods;
 			}
 			else {
 				++p;
@@ -85,12 +85,12 @@ struct wagon_counts {
 	}
 
 	int wagons() const {
-		return r + g + p;
+		return r + goods + p;
 	}
 	// a train is a passenger one unless it has at least as many freight wagons as there are others,
 	// or four of them (the inspector's rule of the earlier releases, Cw-1 doesn't tell)
 	bool passenger() const {
-		return g < std::min(4, r + p);
+		return goods < std::min(4, r + p);
 	}
 };
 
@@ -112,7 +112,7 @@ train_setting choose_train_setting(std::vector<vehicle> const &Consist) {
 	if (counts.passenger()) {
 		// wagons without R run on P, and a wagon with its brake cut out counts as one on P (Cw-1 §18.3). there may
 		// be no more than three of them, fewer than those on R
-		auto const pwagons{counts.g + counts.p + counts.r_cut_out};
+		auto const pwagons{counts.goods + counts.p + counts.r_cut_out};
 		auto const rwagons{counts.r - counts.r_cut_out};
 		return pwagons <= passenger_r_max_p_wagons && rwagons > pwagons ? passenger_r : passenger_p;
 	}
@@ -125,6 +125,55 @@ train_setting choose_train_setting(std::vector<vehicle> const &Consist) {
 	return freight_p;
 }
 
+namespace {
+
+// the setting of a freight vehicle in a train on G: G where it has it, else P for a vehicle the train needs a brake of, else
+// the brake cut out
+int freight_g_setting(vehicle const &Item, bool const Train) {
+	if (has(Item.delays, bdelay_G)) {
+		return bdelay_G;
+	}
+	if (Item.powered || Item.driven || Item.delays == 0 || false == Train) {
+		// a locomotive, or the vehicle the train is driven from, keeps a working brake: on P. a vehicle
+		// which tells no settings at all is left alone. a consist being shunted isn't a train (a bank
+		// engine's run is) and §19.9 doesn't apply to it: its wagons keep their brakes, on P
+		return pick(Item.delays, bdelay_P, bdelay_P);
+	}
+	// a wagon without G (a passenger car with P and R) has its brake cut out (Cw-1 §19.9)
+	return cut_out;
+}
+
+// the setting of a single vehicle; Wagonsfromhead is the count of the wagons since the head of the train, this one included
+int vehicle_setting(train_setting const Setting, vehicle const &Item, int const Wagonsfromhead, bool const Train) {
+	switch (Setting) {
+		case train_setting::light_engine: {
+			return pick(Item.delays, bdelay_R, bdelay_P);
+		}
+		case train_setting::passenger_r: {
+			return passenger_r_setting(Item);
+		}
+		case train_setting::passenger_p: {
+			return pick(Item.delays, bdelay_P, bdelay_P);
+		}
+		case train_setting::freight_p: {
+			return Item.powered ? pick(Item.delays, bdelay_G, bdelay_P) : pick(Item.delays, bdelay_P, bdelay_G);
+		}
+		case train_setting::freight_gp: {
+			// the wagons are counted from the head of the train, past any locomotive in the middle of it.
+			// the train runs on P (Cw-1 §19.3b), so §19.9 doesn't apply: a vehicle without G among the ones
+			// kept on G brakes on P like the rest of the train, rather than being cut out
+			auto const ong{Item.powered || Wagonsfromhead <= freight_gp_wagons_on_g};
+			return ong ? pick(Item.delays, bdelay_G, bdelay_P) : pick(Item.delays, bdelay_P, bdelay_G);
+		}
+		case train_setting::freight_g:
+		default: {
+			return freight_g_setting(Item, Train);
+		}
+	}
+}
+
+} // namespace
+
 std::vector<int> choose(std::vector<vehicle> const &Consist, bool const Train) {
 	auto const setting{choose_train_setting(Consist)};
 	std::vector<int> settings;
@@ -134,49 +183,7 @@ std::vector<int> choose(std::vector<vehicle> const &Consist, bool const Train) {
 		if (false == item.powered) {
 			++wagonsfromhead;
 		}
-		switch (setting) {
-			case train_setting::light_engine: {
-				settings.emplace_back(pick(item.delays, bdelay_R, bdelay_P));
-				break;
-			}
-			case train_setting::passenger_r: {
-				settings.emplace_back(passenger_r_setting(item));
-				break;
-			}
-			case train_setting::passenger_p: {
-				settings.emplace_back(pick(item.delays, bdelay_P, bdelay_P));
-				break;
-			}
-			case train_setting::freight_p: {
-				settings.emplace_back(item.powered ? pick(item.delays, bdelay_G, bdelay_P) : pick(item.delays, bdelay_P, bdelay_G));
-				break;
-			}
-			case train_setting::freight_gp: {
-				// the wagons are counted from the head of the train, past any locomotive in the middle of it.
-				// the train runs on P (Cw-1 §19.3b), so §19.9 doesn't apply: a vehicle without G among the ones
-				// kept on G brakes on P like the rest of the train, rather than being cut out
-				auto const ong{item.powered || wagonsfromhead <= freight_gp_wagons_on_g};
-				settings.emplace_back(ong ? pick(item.delays, bdelay_G, bdelay_P) : pick(item.delays, bdelay_P, bdelay_G));
-				break;
-			}
-			case train_setting::freight_g:
-			default: {
-				if (has(item.delays, bdelay_G)) {
-					settings.emplace_back(bdelay_G);
-				}
-				else if (item.powered || item.driven || item.delays == 0 || false == Train) {
-					// a locomotive, or the vehicle the train is driven from, keeps a working brake: on P. a vehicle
-					// which tells no settings at all is left alone. a consist being shunted isn't a train (a bank
-					// engine's run is) and §19.9 doesn't apply to it: its wagons keep their brakes, on P
-					settings.emplace_back(pick(item.delays, bdelay_P, bdelay_P));
-				}
-				else {
-					// a wagon without G (a passenger car with P and R) has its brake cut out (Cw-1 §19.9)
-					settings.emplace_back(cut_out);
-				}
-				break;
-			}
-		}
+		settings.emplace_back(vehicle_setting(setting, item, wagonsfromhead, Train));
 	}
 	return settings;
 }
@@ -201,7 +208,7 @@ train_setting choose_legacy_setting(wagon_counts const &Counts, double const Len
 		return train_setting::light_engine;
 	}
 	if (Counts.passenger()) {
-		return Counts.g && Counts.r < Counts.g + Counts.p ? train_setting::passenger_p : train_setting::passenger_r;
+		return Counts.goods && Counts.r < Counts.goods + Counts.p ? train_setting::passenger_p : train_setting::passenger_r;
 	}
 	if (Length < 300.0 && Mass < 600000.0) {
 		return train_setting::freight_p;

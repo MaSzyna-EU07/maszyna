@@ -115,7 +115,7 @@ char const *name(category const Category)
 std::optional<category> category_named(std::string const &Category)
 {
 	using enum category;
-	static std::map<std::string, category> const named{{"signal", signal}, {"sign", sign}, {"pole", pole}, {"catenary", catenary}, {"equipment", equipment}, {"environment", environment},
+	static std::map<std::string, category, std::less<>> const named{{"signal", signal}, {"sign", sign}, {"pole", pole}, {"catenary", catenary}, {"equipment", equipment}, {"environment", environment},
 	                                                   {"switch drive", equipment}, {"turntable", equipment}, {"logic", logic}};
 	auto const found{named.find(lower(Category))};
 	if (found == named.end())

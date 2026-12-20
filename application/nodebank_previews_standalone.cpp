@@ -312,7 +312,7 @@ bool render_in_a_season(TAnimModel &Instance, preview_settings const &Settings, 
 }
 
 // draws the preview of a single node bank entry. returns: true on success
-bool generate_preview(std::string const &Definition, preview_settings const &Settings, std::set<std::string> &Saved, std::string &Outcome)
+bool generate_preview(std::string const &Definition, preview_settings const &Settings, std::set<std::string, std::less<>> &Saved, std::string &Outcome)
 {
 	// a line of the node bank can be given as it is, with the label in front of the definition
 	auto const nodestart{Definition.find("node")};
@@ -486,7 +486,7 @@ int generate_nodebank_previews(int Argc, char *Argv[])
 		return finish(1);
 	}
 
-	std::set<std::string> saved;
+	std::set<std::string, std::less<>> saved;
 	auto failures{0};
 	for (std::size_t idx = 0; idx < entries.size(); ++idx)
 	{
@@ -507,7 +507,7 @@ int generate_nodebank_previews(int Argc, char *Argv[])
 		}
 		report(std::format("[{}/{}] {}{}{}", idx + 1, entries.size(), entries[idx], success ? " -> " : ": ", outcome), (false == success));
 	}
-	report(std::to_string(saved.size()) + " previews saved in " + editor_previews::folder + (failures > 0 ? ", " + std::to_string(failures) + " entries failed" : ""));
+	report(std::format("{} previews saved in {}{}", saved.size(), editor_previews::folder, failures > 0 ? std::format(", {} entries failed", failures) : std::string{}));
 
 	return finish(failures > 0 ? 1 : 0);
 }

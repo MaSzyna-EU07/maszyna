@@ -311,7 +311,7 @@ std::vector<double> speeds_of(plan const &Plan, std::vector<segment_data> const 
 	middles.reserve(Pieces.size());
 	for (auto const &piece : Pieces)
 		middles.push_back(0.5 * (plan_of(piece.points[segment_data::point::start]) + plan_of(piece.points[segment_data::point::end])));
-	std::vector<double> speeds(Pieces.size(), Speed);
+	std::vector speeds(Pieces.size(), Speed);
 	auto const projections{alignment::project(Plan.shape, middles)};
 	for (std::size_t i = 0; i < projections.size() && i < speeds.size(); ++i)
 		for (auto const &limit : Plan.limits)
@@ -341,8 +341,7 @@ std::vector<segment_data> beside(std::vector<segment_data> const &Pieces, double
 		piece.points[segment_data::point::control1] = source.points[segment_data::point::control1] * startscale;
 		piece.points[segment_data::point::control2] = source.points[segment_data::point::control2] * endscale;
 		piece.rolls = source.rolls;
-		auto const middle{0.5 * (startcurvature + endcurvature)};
-		if (source.radius != 0.0f && std::abs(middle) > 1e-7)
+		if (auto const middle{0.5 * (startcurvature + endcurvature)}; source.radius != 0.0f && std::abs(middle) > 1e-7)
 		{
 			// the track to the left of a curve to the left is on its inside, the one to the right on its outside, and the other way round
 			auto const radius{static_cast<double>(source.radius)};

@@ -196,7 +196,7 @@ class TSpeedPos
     void LimitCurve( double Limit );
     std::string TableText() const;
     std::string GetName() const;
-    bool IsProperSemaphor(DriverOrders order = DriverOrder::waitForOrders);
+    bool IsProperSemaphor(DriverOrders order = DriverOrder::waitForOrders) const;
 };
 
 //----------------------------------------------------------------------------
@@ -384,12 +384,12 @@ private:
     void SpeedCntrl( double DesiredSpeed );
     void SetTimeControllers(); /*setting state of time controllers depending of desired action*/
     void CheckTimeControllers(); /*checking state of time controllers to reset them to stable position*/
-    double ESMVelocity( bool Main );
+    double ESMVelocity( bool Main ) const;
     void PrepareDirection();
     bool PrepareHeating();
     // uaktualnia informacje o prędkości
     void SetVelocity( double NewVel, double NewVelNext, TStopReason r = stopNone );
-    int CheckDirection();
+    int CheckDirection() const;
     void WaitingSet( double Seconds );
     void DirectionForward( bool forward );
     void ZeroDirection();
@@ -656,7 +656,7 @@ private:
 // orders
 // methods
 public:
-    void PutCommand( std::string NewCommand, double NewValue1, double NewValue2, const TLocation &NewLocation, TStopReason reason = stopComm );
+    void PutCommand( std::string const &NewCommand, double NewValue1, double NewValue2, const TLocation &NewLocation, TStopReason reason = stopComm );
     bool PutCommand( std::string NewCommand, double NewValue1, double NewValue2, glm::dvec3 const *NewLocation, TStopReason reason = stopComm );
     // defines assignment data
     inline auto assignment() -> std::string & { return m_assignment; }
@@ -674,7 +674,7 @@ private:
     void OrderCheck();
     void OrdersInit( double fVel );
     void OrdersClear();
-    void OrdersDump( std::string const Neworder, bool const Verbose = true );
+    void OrdersDump( std::string const &Neworder, bool const Verbose = true ) const;
     std::string Order2Str( DriverOrders Order ) const;
     // the parts of PutCommand() and OrdersInit()
     void startTimetable( std::string &newCommand );
@@ -696,9 +696,9 @@ private:
 // members
     std::string m_assignment;
     glm::dvec3 vCommandLocation; // polozenie wskaznika, sygnalizatora lub innego obiektu do ktorego odnosi sie komenda // NOTE: not used
-    DriverOrders OrderList[ maxorders ]; // lista rozkazów
-    int OrderPos = 0,
-        OrderTop = 0; // rozkaz aktualny oraz wolne miejsce do wstawiania nowych
+    std::array<DriverOrders, maxorders> OrderList; // lista rozkazów
+    int OrderPos = 0;
+    int OrderTop = 0; // rozkaz aktualny oraz wolne miejsce do wstawiania nowych
 
 // scantable
 // methods
@@ -709,7 +709,7 @@ public:
     } //jak jedzie do tyłu to trzeba uwzględniać, że distance jest ujemna
 private:
     // Ra: metody obsługujące skanowanie toru
-    std::vector<basic_event *> CheckTrackEvent( TTrack *Track, double const fDirection ) const;
+    std::vector<basic_event *> CheckTrackEvent( TTrack const *Track, double const fDirection ) const;
     void TableAddNew();
     bool TableNotFound( basic_event const *Event, double const Distance ) const;
     void TableTraceRoute( double fDistance, TDynamicObject *pVehicle );
@@ -816,9 +816,9 @@ private:
     }
     std::size_t TableSize() const { return sSpeedTable.size(); }
     void TableClear();
-    int TableDirection() { return iTableDirection; }
+    int TableDirection() const { return iTableDirection; }
     // Ra: stare funkcje skanujące, używane do szukania sygnalizatora z tyłu
-    bool IsOccupiedByAnotherConsist( TTrack *Track, double const Distance = 0 );
+    bool IsOccupiedByAnotherConsist( TTrack const *Track, double const Distance = 0 ) const;
     bool isOtherConsistInTheWay( TDynamicObject const *dynamic, TTrack const *track, double const distance ) const;
     basic_event *CheckTrackEventBackward( double fDirection, TTrack *Track, TDynamicObject *Vehicle, int const Eventdirection = 1, VehicleEnd const End = VehicleEnd::rear );
     TTrack *BackwardTraceRoute( double &fDistance, double &fDirection, TDynamicObject *Vehicle, basic_event *&Event, int const Eventdirection = 1, VehicleEnd const End = VehicleEnd::rear, bool const Untiloccupied = true );
@@ -852,10 +852,12 @@ private:
     bool isPointLimitDone( point_limit const &limit, glm::dvec3 const &travel ) const;
     TDynamicObject const *m_pointlimitsvehicle { nullptr }; // the vehicle whose movement moves the points
     glm::dvec3 m_pointlimitsposition { 0.0 }; // where it was at the last update
-    TDynamicObject const *m_pointlimitsends[ 2 ] { nullptr, nullptr }; // the end vehicles of the consist at the last update
+    std::array<TDynamicObject const *, 2> m_pointlimitsends { nullptr, nullptr }; // the end vehicles of the consist at the last update
     double m_pointlimitslength { 0.0 }; // and its length
     basic_event *eSignNext = nullptr; // sygnał zmieniający prędkość, do pokazania na [F2]
     neighbour_data Obstacle; // nearest vehicle detected ahead on current route
+    // a road vehicle: how far its front is short of the nearest level crossing ahead a train keeps closed (crossing_yield)
+    std::optional<double> closedCrossing;
 
 // timetable
 // methods
@@ -935,7 +937,7 @@ private:
 // logs
 // methods
     // the line of the log, to PhysicsLogs (utilities/physicslog.h)
-    void PhysicsLog();
+    void PhysicsLog() const;
     // its log begun anew, its file emptied and given the header
     void begin_physicslog();
 // members: PhysicsLogBegun, LastUpdatedTime and ElapsedTime are kept with the other timers, above

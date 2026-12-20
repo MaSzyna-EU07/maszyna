@@ -161,7 +161,7 @@ void opengl46_weather::make_noise()
 	glGenerateTextureMipmap(m_coverage_noise);
 }
 
-void opengl46_weather::bind()
+void opengl46_weather::bind() const
 {
 	m_weather_ubo->bind_uniform();
 	if (m_shadow_map != 0)
@@ -331,7 +331,13 @@ void opengl46_weather::render_view(glm::mat4 const &Projection, glm::mat4 const 
 		glProgramUniform1i(*m_march_program, 4, m_state.frame());
 		glProgramUniform4f(*m_march_program, 5, static_cast<float>(level.steps), static_cast<float>(level.light_steps), Global.gfx_clouds_distance, level.detail ? 1.f : 0.f);
 		glProgramUniform2i(*m_march_program, 6, 0, m_view_size.y);
-		m_march_program->dispatch(groups(m_view_size.x), groups(m_view_size.y), 1);
+		// a part of the pixels a frame (gfx.clouds.interleave)
+		auto const cloudscontinue{gfx::weather_state::continuity(previousclouds, place)};
+		auto const marched{m_state.clouds_marched(cloudscontinue, viewtoworld)};
+		auto const stride{marched.stride};
+		glProgramUniform1i(*m_march_program, 7, stride);
+		glProgramUniform2i(*m_march_program, 8, marched.phase.x, marched.phase.y);
+		m_march_program->dispatch(groups((m_view_size.x + stride - 1) / stride), groups((m_view_size.y + stride - 1) / stride), 1);
 		glMemoryBarrier(GL_TEXTURE_FETCH_BARRIER_BIT | GL_SHADER_IMAGE_ACCESS_BARRIER_BIT);
 
 		auto const next{1 - m_clouds_current};
@@ -346,7 +352,9 @@ void opengl46_weather::render_view(glm::mat4 const &Projection, glm::mat4 const 
 		glProgramUniformMatrix4fv(*m_temporal_program, 4, 1, GL_FALSE, glm::value_ptr(previousclouds.projection_view));
 		auto const previous{glm::vec3{previousclouds.camera - place}};
 		glProgramUniform3f(*m_temporal_program, 5, previous.x, previous.y, previous.z);
-		glProgramUniform1f(*m_temporal_program, 6, gfx::weather_state::continuity(previousclouds, place) ? 0.15f : 1.f);
+		glProgramUniform1f(*m_temporal_program, 6, marched.blend);
+		glProgramUniform1i(*m_temporal_program, 7, stride);
+		glProgramUniform2i(*m_temporal_program, 8, marched.phase.x, marched.phase.y);
 		m_temporal_program->dispatch(groups(m_view_size.x), groups(m_view_size.y), 1);
 		glMemoryBarrier(GL_TEXTURE_FETCH_BARRIER_BIT | GL_SHADER_IMAGE_ACCESS_BARRIER_BIT);
 		glBindImageTexture(0, 0, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA16F);

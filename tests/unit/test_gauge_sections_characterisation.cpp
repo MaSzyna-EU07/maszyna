@@ -16,13 +16,45 @@ namespace {
 
 std::uint64_t fnv(std::string const &Text)
 {
-	std::uint64_t hash{14695981039346656037ull};
+	std::uint64_t hash{14695981039346656037ULL};
 	for (auto const c : Text)
 	{
 		hash ^= static_cast<unsigned char>(c);
-		hash *= 1099511628211ull;
+		hash *= 1099511628211ULL;
 	}
 	return hash;
+}
+
+double curvatureAt(int const Index)
+{
+	if (Index < 8)
+		return 0.0;
+	if (Index < 25)
+		return 1.0 / 180.0;
+	if (Index < 32)
+		return 0.0;
+	if (Index < 50)
+		return -1.0 / 320.0;
+	if (Index < 60)
+		return -1.0 / 120.0;
+	if (Index < 70)
+		return 5e-7;
+	return 1.0 / 900.0;
+}
+
+double cantAt(int const Index)
+{
+	if (Index < 8)
+		return 0.0;
+	if (Index < 25)
+		return 0.05 + 0.002 * Index;
+	if (Index < 32)
+		return 0.0;
+	if (Index < 50)
+		return 0.09;
+	if (Index < 60)
+		return 0.12;
+	return 0.0;
 }
 
 std::string dump(gauge::kind const Kind)
@@ -33,8 +65,8 @@ std::string dump(gauge::kind const Kind)
 	for (int i = 0; i < 80; ++i)
 	{
 		chainage.push_back(i * 4.0 + (i % 3) * 0.5);
-		curvature.push_back(i < 8 ? 0.0 : i < 25 ? 1.0 / 180.0 : i < 32 ? 0.0 : i < 50 ? -1.0 / 320.0 : i < 60 ? -1.0 / 120.0 : i < 70 ? 5e-7 : 1.0 / 900.0);
-		cant.push_back(i < 8 ? 0.0 : i < 25 ? 0.05 + 0.002 * i : i < 32 ? 0.0 : i < 50 ? 0.09 : i < 60 ? 0.12 : 0.0);
+		curvature.push_back(curvatureAt(i));
+		cant.push_back(cantAt(i));
 	}
 	auto const result{gauge::sections(Kind, chainage, curvature, cant)};
 	std::string out{std::to_string(result.size()) + "\n"};

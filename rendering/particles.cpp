@@ -108,11 +108,6 @@ smoke_source::deserialize_mapping( cParser &Input ) {
     else if( key == "initializer:" ) {
         m_emitter.deserialize( Input );
     }
-/*
-    else if( key == "velocity_change:" ) {
-        m_velocitymodifier.deserialize( Input );
-    }
-*/
     else if( key == "size_change:" ) {
         m_sizemodifier.deserialize( Input );
     }
@@ -397,7 +392,7 @@ smoke_source::location() const {
 
 // sets particle state to fresh values
 void
-smoke_source::initialize( smoke_particle &Particle ) {
+smoke_source::initialize( smoke_particle &Particle ) const {
 
     m_emitter.initialize( Particle );
 
@@ -497,7 +492,6 @@ smoke_source::update( smoke_particle &Particle, bounding_box &Boundingbox, doubl
         Particle.position += climb;
         Particle.position += drift;
     }
-//    m_velocitymodifier.update( Particle.velocity, Timedelta );
 
     Particle.age += static_cast<float>(Timedelta);
 

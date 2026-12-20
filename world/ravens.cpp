@@ -112,8 +112,12 @@ bool aheadOfTrain(TDynamicObject const &Vehicle, double const Distance, animals:
 	auto const front{animals::FrontOf(Vehicle)};
 	// nearer where the paths end before (a crossing of roads), down to Ahead0
 	auto distance{Distance};
-	for (int attempt = 0; (attempt < Tries) && (distance >= Ahead0); ++attempt)
+	for (int attempt = 0; attempt < Tries; ++attempt)
 	{
+		if (false == (distance >= Ahead0))
+		{
+			break;
+		}
 		if (animals::PathAhead(front.track, front.offset, front.direction, distance, Place))
 		{
 			return true;
@@ -185,8 +189,7 @@ void simulation::RavenFlocks::Update(double const Deltatime)
 	}
 	auto const now{Timer::GetTime()};
 	auto const camera{world_geometry::plan_point(glm::dvec3{Global.pCamera.Pos})};
-	auto const train{world_geometry::plan_point(vehicle->GetPosition())};
-	if ((now >= m_nextSpawn) && (m_flocks.size() < m_wanted) && animals::FlyingWeather() && (glm::length(camera - train) < Cameranear))
+	if (auto const train{world_geometry::plan_point(vehicle->GetPosition())}; (now >= m_nextSpawn) && (m_flocks.size() < m_wanted) && animals::FlyingWeather() && (glm::length(camera - train) < Cameranear))
 	{
 		// over the track when the front of the train is still Ahead0-Ahead1 metres from there; or now and then along it
 		auto const speed{LocalRandom(Speed0, Speed1)};
@@ -326,8 +329,7 @@ void simulation::RavenFlocks::Pace(Raven &Member, double const Now)
 
 bool simulation::RavenFlocks::Tend(Flock &Group, glm::dvec3 const &Camera, double const Deltatime, double const Now) const
 {
-	glm::dvec3 const apart{Group.leader.x - Camera.x, 0.0, Group.leader.z - Camera.z};
-	if ((Now - Group.born > Oldest) || ((glm::length(apart) > Gone) && (glm::dot(apart, Group.heading) > 0.0)))
+	if (glm::dvec3 const apart{Group.leader.x - Camera.x, 0.0, Group.leader.z - Camera.z}; (Now - Group.born > Oldest) || ((glm::length(apart) > Gone) && (glm::dot(apart, Group.heading) > 0.0)))
 	{
 		return true;
 	}

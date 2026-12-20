@@ -560,11 +560,11 @@ struct physics::Vehicle::snapshot_members
 		if (V.wheelsetAdhesion.config.enabled)
 		{
 			auto const slips{V.wheelsetAdhesion.SlipVelocities()};
-			Entry.set("wheelsetslip", snap::numbers_text(std::vector<double>(slips.begin(), slips.end())));
+			Entry.set("wheelsetslip", snap::numbers_text(slips));
 		}
 		if (V.dieselMainCircuit && V.dieselMainCircuit->IsDefined())
 		{
-			Entry.set(std::string{V.dieselMainCircuit->RecordName()}, snap::numbers_text(dieselcircuit_numbers(V)));
+			Entry.set(V.dieselMainCircuit->RecordName(), snap::numbers_text(dieselcircuit_numbers(V)));
 		}
 		capture_selective(Entry, V);
 	}
@@ -585,20 +585,26 @@ struct physics::Vehicle::snapshot_members
 
 	// the main circuit back from its numbers, if they are a state of it; a snapshot of an earlier build of the ST43 may have
 	// the state of the circuit only
-	static void restore_dieselcircuit(Vehicle &V, std::span<double const> const Numbers)
+	static void restore_dieselcircuit(Vehicle &V, snap::record const &Entry)
 	{
 		auto &circuit{*V.dieselMainCircuit.Get()};
-		auto const own{circuit.NumbersOf(Numbers)};
+		auto const key{circuit.RecordName()};
+		auto const numbers{snap::text_numbers(Entry.text(key))};
+		auto const own{circuit.NumbersOf(numbers)};
 		if (own.count == 0)
 		{
+			// no record at all is a snapshot of a vehicle without the circuit's numbers, not a damaged one
+			if (false == numbers.empty())
+				Entry.refuse(key, "its numbers aren't a state of the circuit");
 			return;
 		}
-		auto rest{Numbers.subspan(own.count)};
+		auto rest{std::span<double const>{numbers}.subspan(own.count)};
 		if (own.whole ? rest.size() != dieselcircuit_shares && rest.size() != dieselcircuit_shares + 1 : false == rest.empty())
 		{
+			Entry.refuse(key, "the count of its numbers isn't one the circuit has");
 			return;
 		}
-		circuit.RestoreNumbers(Numbers.first(own.count));
+		circuit.RestoreNumbers(std::span<double const>{numbers}.first(own.count));
 		if (own.whole)
 		{
 			V.wheelsetForceShared = rest[0] != 0.0;
@@ -677,7 +683,7 @@ struct physics::Vehicle::snapshot_members
 		}
 		if (V.dieselMainCircuit && V.dieselMainCircuit->IsDefined())
 		{
-			restore_dieselcircuit(V, snap::text_numbers(Entry.text(std::string{V.dieselMainCircuit->RecordName()})));
+			restore_dieselcircuit(V, Entry);
 		}
 		apply_selective(V, Entry);
 	}

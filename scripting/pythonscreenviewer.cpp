@@ -71,7 +71,7 @@ python_screen_viewer::python_screen_viewer(std::shared_ptr<python_rt> rt, std::s
 	}
 
 	if (!m_windows.empty())
-		m_renderthread = std::make_unique<std::thread>(&python_screen_viewer::threadfunc, this);
+		m_renderthread = std::make_unique<std::jthread>(&python_screen_viewer::threadfunc, this);
 }
 
 python_screen_viewer::~python_screen_viewer()

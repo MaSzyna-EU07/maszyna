@@ -151,7 +151,7 @@ double distance_along(TTrack const &Track, int const Path, glm::dvec3 const &Poi
 std::vector<std::string> trainset_text(std::string const &trackname, char const *timetable_text, double const offset, double const velocity, bool const against, std::string const &nodes)
 {
 	std::string timetable{timetable_text};
-	timetable.erase(std::ranges::remove_if(timetable, [](unsigned char const Character) { return std::isspace(Character) != 0; }).begin(), timetable.end());
+	std::erase_if(timetable, [](unsigned char const Character) { return std::isspace(Character) != 0; });
 	std::vector<std::string> lines;
 	lines.push_back("trainset " + (timetable.empty() ? std::string{"none"} : timetable) + " " + trackname + " " + to_string(offset, 2) + " " + to_string(velocity, 0));
 	if (against)
@@ -178,7 +178,7 @@ std::string unused_vehicle_name(std::string const &stem, std::vector<std::string
 	for (int index = 1; index < 10000; ++index)
 	{
 		name = ToLower(std::format("editor_{}_{}", stem, index));
-		if (simulation::Vehicles.find(name) == nullptr && std::find(names.begin(), names.end(), name) == names.end())
+		if (simulation::Vehicles.find(name) == nullptr && std::ranges::find(names, name) == names.end())
 			break;
 	}
 	return name;
@@ -194,7 +194,7 @@ void describe_placement(Tool &tool, std::string const &head, Vehicles const &veh
 		tool.status += ". " + std::string{STR_C("The track has no name, the trainset can't be written to the scenery")};
 	else if (tool.write)
 	{
-		typename Tool::trainset entry{head, tool.track->name(), trainset_text(tool.track->name(), tool.timetable, offset, tool.velocity, against, nodes)};
+		typename Tool::trainset entry{head, tool.track->name(), trainset_text(tool.track->name(), tool.timetable.data(), offset, tool.velocity, against, nodes)};
 		tool.trainsets.push_back(std::move(entry));
 		tool.status += ". " + std::string{STR_C("Written to the scenery as a trainset on save (Ctrl+S)")};
 	}
@@ -280,11 +280,11 @@ void vehicle_tool::render_options()
 		tool.bank->scan_textures();
 	}
 	ImGui::SetNextItemWidth(-1.0f);
-	ImGui::InputTextWithHint("##vehiclesearch", STR_C("search: name, series, skin"), tool.search, sizeof(tool.search));
+	ImGui::InputTextWithHint("##vehiclesearch", STR_C("search: name, series, skin"), tool.search.data(), tool.search.size());
 	item_tooltip("Lists only the vehicles whose name, series or skin holds this text");
 	ImGui::Checkbox(STR_C("Only the ones with a cab"), &tool.controllable_only);
 	item_tooltip("Lists only the vehicles that can be driven from a cab");
-	std::string const text{ToLower(tool.search)};
+	std::string const text{ToLower(tool.search.data())};
 	std::vector<std::pair<std::shared_ptr<ui::vehicle_desc>, std::shared_ptr<ui::skin_set>>> listed;
 	std::size_t total{0};
 	for (auto const &[path, vehicle] : tool.bank->vehicles)
@@ -444,7 +444,7 @@ void vehicle_tool::render_options()
 		if (begin_fields("##vehiclefields", 0.45f))
 		{
 			field_row("Timetable##trainset");
-			ImGui::InputText("##vehicletimetable", tool.timetable, sizeof(tool.timetable));
+			ImGui::InputText("##vehicletimetable", tool.timetable.data(), tool.timetable.size());
 			item_tooltip("The timetable the train runs by; none: no timetable, it waits for orders");
 			field_row("Speed at the start (km/h)");
 			ImGui::DragScalar("##vehiclevelocity", ImGuiDataType_Double, &tool.velocity, 1.0f, nullptr, nullptr, "%.0f");

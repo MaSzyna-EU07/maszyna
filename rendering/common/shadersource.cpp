@@ -66,13 +66,13 @@ std::string read_file(std::string const &Path)
 	return text;
 }
 
-std::unordered_map<std::string, shader_components> const components_mapping = {
+string_map<shader_components> const components_mapping = {
     {"R", shader_components::R}, {"RG", shader_components::RG}, {"RGB", shader_components::RGB}, {"RGBA", shader_components::RGBA}, {"sRGB", shader_components::sRGB}, {"sRGB_A", shader_components::sRGB_A}};
 
-std::unordered_map<std::string, shader_texture_default> const defaulttextures_mapping = {
+string_map<shader_texture_default> const defaulttextures_mapping = {
     {"black", shader_texture_default::black}, {"white", shader_texture_default::white}, {"red", shader_texture_default::red}, {"yellow", shader_texture_default::yellow}};
 
-std::unordered_map<std::string, shader_param_default> const defaultparams_mapping = {
+string_map<shader_param_default> const defaultparams_mapping = {
     {"required", shader_param_default::required}, {"nan", shader_param_default::nan},         {"zero", shader_param_default::zero},         {"one", shader_param_default::one},
     {"ambient", shader_param_default::ambient},   {"diffuse", shader_param_default::diffuse}, {"specular", shader_param_default::specular}, {"glossiness", shader_param_default::glossiness}};
 
@@ -155,7 +155,12 @@ void parse_texture_entries(std::string &Text, shader_source &Source)
 		{
 			conf.id = static_cast<std::size_t>(std::stoul(args[1]));
 		}
-		catch (std::logic_error const &)
+		catch (std::invalid_argument const &)
+		{
+			log_error(Source.name, "invalid texture binding: " + args[1]);
+			continue;
+		}
+		catch (std::out_of_range const &)
 		{
 			log_error(Source.name, "invalid texture binding: " + args[1]);
 			continue;
@@ -212,7 +217,12 @@ void parse_param_entries(std::string &Text, shader_source &Source)
 			conf.offset = static_cast<std::size_t>(std::stoul(args[2]));
 			conf.size = static_cast<std::size_t>(std::stoul(args[3]));
 		}
-		catch (std::logic_error const &)
+		catch (std::invalid_argument const &)
+		{
+			log_error(Source.name, "invalid param: " + args[0]);
+			continue;
+		}
+		catch (std::out_of_range const &)
 		{
 			log_error(Source.name, "invalid param: " + args[0]);
 			continue;
@@ -371,15 +381,15 @@ struct manifest_data
 {
 	std::filesystem::file_time_type time{};
 	bool found{false};
-	std::unordered_map<std::string, std::vector<std::pair<std::string, std::uint64_t>>> entries;
+	string_map<std::vector<std::pair<std::string, std::uint64_t>>> entries;
 };
 
-std::unordered_map<std::string, manifest_data> manifests;
+string_map<manifest_data> manifests;
 
 manifest_data const &manifest_of(std::string const &Directory)
 {
 	auto &manifest{manifests[Directory]};
-	auto const path{Directory + "manifest.txt"};
+	std::filesystem::path const path{Directory + "manifest.txt"};
 	std::error_code error;
 	auto const time{std::filesystem::last_write_time(path, error)};
 	if (error)
@@ -412,7 +422,11 @@ manifest_data const &manifest_of(std::string const &Directory)
 			{
 				manifest.entries[binary].emplace_back(source, std::stoull(hash, nullptr, 16));
 			}
-			catch (std::exception const &)
+			catch (std::invalid_argument const &)
+			{
+				// an entry without a valid hash is left out of the manifest
+			}
+			catch (std::out_of_range const &)
 			{
 				// an entry without a valid hash is left out of the manifest
 			}
@@ -757,9 +771,9 @@ std::vector<std::uint32_t> SpirvInputLocations(std::vector<std::uint32_t> const 
 	return result;
 }
 
-std::unordered_map<std::string, std::string> shader_file_defines(shader_api const Api, std::string const &Name, std::string const &Basedir)
+string_map<std::string> shader_file_defines(shader_api const Api, std::string const &Name, std::string const &Basedir)
 {
-	std::unordered_map<std::string, std::string> result;
+	string_map<std::string> result;
 	bool found{false};
 	auto const text{read_text((Basedir.empty() ? shader_source_dir(Api) : Basedir) + Name, found)};
 	std::istringstream stream(text);
@@ -805,9 +819,13 @@ bool shader_constants_match(shader_api const Api, std::string const &Name, std::
 				return std::to_string(number);
 			}
 		}
-		catch (std::exception const &)
+		catch (std::invalid_argument const &)
 		{
 			// not a number: the value stays as it was written
+		}
+		catch (std::out_of_range const &)
+		{
+			// too large for a double: the value stays as it was written
 		}
 		return Value;
 	};

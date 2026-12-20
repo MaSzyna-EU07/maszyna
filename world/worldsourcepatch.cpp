@@ -23,6 +23,8 @@ http://mozilla.org/MPL/2.0/.
 #include <span>
 #include <utility>
 
+#include "utilities/utilities.h"
+
 namespace world_source_patch {
 
 namespace {
@@ -287,16 +289,38 @@ std::string editedNeedle(std::string_view const needle, Span const &span, Edit c
 	return std::format("{}{}{}", needle.substr(0, lead), edit.text, needle.substr(needle.size() - tail));
 }
 
+// how many numbers follow the keyword of a transformation (simulation/simulationstateserializer.cpp): none for the ends of the blocks
+std::size_t transformationNumbers(std::string_view const word) {
+	return isKeyword(word, "origin") || isKeyword(word, "scale") || isKeyword(word, "rotate") ? 3 : 0;
+}
+
 // whether an edit of the scenario file touches a transformation: the keyword of one among the words of its lines before or after it, or
-// among the three words ahead of them, which its numbers may be of. true too where a comment of the parser's other kind (/*) is in the way
+// a number of one whose keyword is among the three words ahead of its lines. true too where a block comment of the parser's other kind is
+// in the way
 bool transformationEdit(std::string_view const text, Edit const &edit) {
 	auto const span{needleOf(text, edit)};
 	auto const needle{text.substr(span.begin, span.end - span.begin)};
 	auto const after{editedNeedle(needle, span, edit)};
-	std::vector<std::string_view> found;
-	if (false == wordsAhead(text, span.begin, 3, found) || false == words(needle, found) || false == words(after, found))
+	std::vector<std::string_view> old;
+	if (false == wordsAhead(text, span.begin, 3, old))
 		return true;
-	return std::ranges::any_of(found, transformation);
+	auto const ahead{old.size()};
+	std::vector<std::string_view> edited;
+	if (false == words(needle, old) || false == words(after, edited))
+		return true;
+	if (std::ranges::any_of(std::span{old}.subspan(ahead), transformation) || std::ranges::any_of(edited, transformation))
+		return true;
+	// the numbers of a transformation ahead which go on into the lines: the edit touches them when it begins up to the end of the last
+	// one, each word of the lines being a view of the text
+	for (std::size_t index = 0; index < ahead; ++index) {
+		auto const last{index + transformationNumbers(old[index])};
+		if (last < ahead)
+			continue;
+		auto const end{last < old.size() ? static_cast<std::size_t>(old[last].data() + old[last].size() - text.data()) : span.end};
+		if (static_cast<std::size_t>(edit.begin) <= end)
+			return true;
+	}
+	return false;
 }
 
 // the needle widened by whole lines around it, a line each way at a time, until it's once in the text: points of tracks joined to one
@@ -361,7 +385,8 @@ std::string fileTexts(world_source::package const &package, std::vector<EditedFi
 			result.emplace_back(name, edited->before);
 			continue;
 		}
-		std::ifstream input{std::filesystem::path{name}, std::ios_base::binary};
+		// in the case the file has on a case-sensitive file system, as the split reads it
+		std::ifstream input{FileOnDisk(name), std::ios_base::binary};
 		auto &read{result.emplace_back(name, std::string{std::istreambuf_iterator<char>{input}, std::istreambuf_iterator<char>{}})};
 		if (false == input.is_open() || input.bad())
 			return std::format("the file \"{}\" of the package can't be read", read.name);
@@ -403,7 +428,7 @@ std::string Patcher::elsewhere(std::string_view const file, std::string_view con
 	Needle const searched{found};
 	for (auto const &[name, text] : m_texts) {
 		if (name != file && searched.In(text) != std::string_view::npos)
-			return std::format("the text of an edit of \"{}\" is in \"{}\" of the package too", file, name);
+			return std::format(R"(the text of an edit of "{}" is in "{}" of the package too)", file, name);
 	}
 	return {};
 }

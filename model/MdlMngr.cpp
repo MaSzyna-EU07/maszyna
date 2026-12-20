@@ -186,8 +186,14 @@ TModelsManager::find_in_databank( std::string const &Name ) {
 std::string
 TModelsManager::find_on_disk( std::string const &Name ) {
 
+    return find_on_disk( Name, Global.modelformat_eu07m );
+}
+
+std::string
+TModelsManager::find_on_disk( std::string const &Name, bool const Ng3d ) {
+
     std::vector<std::string> extensions { { ".e3d" }, { ".t3d" } };
-    if( Global.modelformat_eu07m ) {
+    if( Ng3d ) {
         // a model may come as an .ng3d alone
         extensions.emplace_back( ".ng3d" );
     }

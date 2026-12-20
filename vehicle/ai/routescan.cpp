@@ -250,14 +250,14 @@ void TController::TableClear()
     eSignSkip = nullptr; // nic nie pomijamy
 };
 
-std::vector<basic_event *> TController::CheckTrackEvent( TTrack *Track, double const fDirection ) const
+std::vector<basic_event *> TController::CheckTrackEvent( TTrack const *Track, double const fDirection ) const
 { // sprawdzanie eventów na podanym torze do podstawowego skanowania
     std::vector<basic_event *> events;
     auto const &eventsequence { ( fDirection > 0 ? Track->m_events2 : Track->m_events1 ) };
-    for( auto const &passingEvent : eventsequence ) {
-        if( passingEvent.second != nullptr
-         && passingEvent.second->m_passive ) {
-            events.emplace_back( passingEvent.second );
+    for( auto const &[ eventname, passingEvent ] : eventsequence ) {
+        if( passingEvent != nullptr
+         && passingEvent->m_passive ) {
+            events.emplace_back( passingEvent );
         }
     }
     return events;
@@ -266,7 +266,7 @@ std::vector<basic_event *> TController::CheckTrackEvent( TTrack *Track, double c
 void TController::TableAddNew()
 { // zwiększenie użytej tabelki o jeden rekord
     sSpeedTable.emplace_back(); // add a new slot
-    iLast = sSpeedTable.size() - 1;
+    iLast = static_cast<int>(sSpeedTable.size() - 1);
 };
 
 bool TController::TableNotFound(basic_event const *Event, double const Distance ) const

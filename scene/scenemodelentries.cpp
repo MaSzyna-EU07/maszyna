@@ -25,27 +25,27 @@ namespace scene
 namespace
 {
 
-enum char_kind : unsigned char
+enum class char_kind : unsigned char
 {
-	char_regular,
-	char_separator, // one of the separators the scenery parser splits the text on
-	char_special // can make the parser treat the token in a way of its own: a quote, or a part of a comment mark
+	regular,
+	separator, // one of the separators the scenery parser splits the text on
+	special // can make the parser treat the token in a way of its own: a quote, or a part of a comment mark
 };
 
-constexpr std::array<unsigned char, 256> make_char_kinds()
+constexpr std::array<char_kind, 256> make_char_kinds()
 {
-	std::array<unsigned char, 256> kinds{};
-	kinds['\n'] = char_separator;
-	kinds['\r'] = char_separator;
-	kinds['\t'] = char_separator;
-	kinds[' '] = char_separator;
-	kinds[';'] = char_separator;
-	kinds['"'] = char_special;
-	kinds['/'] = char_special;
+	std::array<char_kind, 256> kinds{};
+	kinds['\n'] = char_kind::separator;
+	kinds['\r'] = char_kind::separator;
+	kinds['\t'] = char_kind::separator;
+	kinds[' '] = char_kind::separator;
+	kinds[';'] = char_kind::separator;
+	kinds['"'] = char_kind::special;
+	kinds['/'] = char_kind::special;
 	return kinds;
 }
 
-constexpr std::array<unsigned char, 256> char_kinds{make_char_kinds()};
+constexpr std::array<char_kind, 256> char_kinds{make_char_kinds()};
 
 char to_lower(char const Character)
 {
@@ -123,6 +123,19 @@ class entry_reader
 	std::uint32_t m_recentappearance{0};
 };
 
+// the comment which starts at Position takes the rest of the line, along with the line break
+void skip_line_comment(std::string_view const Text, std::size_t &Position, std::size_t &Linebreaks)
+{
+	auto const end{Text.find('\n', Position + 2)};
+	if (end == std::string_view::npos)
+	{
+		Position = Text.size();
+		return;
+	}
+	Position = end + 1;
+	++Linebreaks;
+}
+
 bool entry_reader::skip(std::size_t &Position, std::size_t &Linebreaks) const
 {
 	auto const *const data{m_text.data()};
@@ -130,7 +143,7 @@ bool entry_reader::skip(std::size_t &Position, std::size_t &Linebreaks) const
 	while (Position < size)
 	{
 		auto const character{data[Position]};
-		if (char_kinds[static_cast<unsigned char>(character)] == char_separator)
+		if (char_kinds[static_cast<unsigned char>(character)] == char_kind::separator)
 		{
 			if (character == '\n')
 			{
@@ -143,17 +156,7 @@ bool entry_reader::skip(std::size_t &Position, std::size_t &Linebreaks) const
 		{
 			if (data[Position + 1] == '/')
 			{
-				// the comment takes the rest of the line, along with the line break
-				auto const end{m_text.find('\n', Position + 2)};
-				if (end == std::string_view::npos)
-				{
-					Position = size;
-				}
-				else
-				{
-					Position = end + 1;
-					++Linebreaks;
-				}
+				skip_line_comment(m_text, Position, Linebreaks);
 				continue;
 			}
 			if (data[Position + 1] == '*')
@@ -174,11 +177,11 @@ bool entry_reader::token(std::size_t &Position, std::string_view &Token) const
 	while (Position < size)
 	{
 		auto const kind{char_kinds[static_cast<unsigned char>(data[Position])]};
-		if (kind == char_separator)
+		if (kind == char_kind::separator)
 		{
 			break;
 		}
-		if (kind == char_special && breaks_token(m_text, Position))
+		if (kind == char_kind::special && breaks_token(m_text, Position))
 		{
 			return false;
 		}
@@ -294,7 +297,7 @@ std::uint32_t entry_reader::appearance(std::string_view const Model, std::string
 		appearance.texture.assign(Texture);
 		std::ranges::replace(appearance.texture, '\\', '/');
 		block.appearances.emplace_back(std::move(appearance));
-		lookup = m_appearances.emplace(key, static_cast<std::uint32_t>(block.appearances.size() - 1)).first;
+		lookup = m_appearances.try_emplace(key, static_cast<std::uint32_t>(block.appearances.size() - 1)).first;
 	}
 	m_recentkey = key;
 	m_recentappearance = lookup->second;

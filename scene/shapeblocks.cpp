@@ -61,10 +61,10 @@ std::uint32_t readWord( std::vector<std::byte> const &Data, std::size_t const Of
 // a word into the hash of the source of a shape, the round of MurmurHash3 x64: the hash runs over every vertex of a section when
 // it's first drawn, so it takes them a word at a time rather than byte by byte
 std::uint64_t hashWord( std::uint64_t const Hash, std::uint64_t Word ) {
-    Word *= 0x87C3'7B91'1142'53D5ull;
+    Word *= 0x87C3'7B91'1142'53D5ULL;
     Word = std::rotl( Word, 31 );
-    Word *= 0x4CF5'AD43'2745'937Full;
-    return std::rotl( Hash ^ Word, 27 ) * 5 + 0x52DC'E729ull;
+    Word *= 0x4CF5'AD43'2745'937FULL;
+    return std::rotl( Hash ^ Word, 27 ) * 5 + 0x52DC'E729ULL;
 }
 
 std::uint64_t hashWord( std::uint64_t const Hash, double const Value ) {
@@ -498,9 +498,9 @@ std::uint64_t SourceHash( std::vector<world_vertex> const &Vertices, gfx::userda
     }
     // the final mix of MurmurHash3, so that every bit of the last words reaches the whole hash
     hash ^= hash >> 33;
-    hash *= 0xFF51'AFD7'ED55'8CCDull;
+    hash *= 0xFF51'AFD7'ED55'8CCDULL;
     hash ^= hash >> 33;
-    hash *= 0xC4CE'B9FE'1A85'EC53ull;
+    hash *= 0xC4CE'B9FE'1A85'EC53ULL;
     return hash ^ ( hash >> 33 );
 }
 

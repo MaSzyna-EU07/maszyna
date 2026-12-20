@@ -23,13 +23,13 @@ weather_physics::settings const defaults{};
 // physics.weather as a test sets it (off by default), given back as it was afterwards
 class weather_physics_setting {
 public:
-	explicit weather_physics_setting(bool const Enabled) : m_previous{Global.physics_weather} { Global.physics_weather.enabled = Enabled; }
+	explicit weather_physics_setting(bool const Enabled) { Global.physics_weather.enabled = Enabled; }
 	~weather_physics_setting() { Global.physics_weather = m_previous; }
 	weather_physics_setting(weather_physics_setting const &) = delete;
 	weather_physics_setting &operator=(weather_physics_setting const &) = delete;
 
 private:
-	weather_physics::settings m_previous;
+	weather_physics::settings m_previous{Global.physics_weather};
 };
 
 // Hours of the weather given, in steps of a minute

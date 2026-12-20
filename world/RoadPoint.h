@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include <span>
 #include <string>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 #include <glm/glm.hpp>
@@ -25,6 +26,25 @@ http://mozilla.org/MPL/2.0/.
 
 class TDynamicObject;
 class basic_event;
+
+// a fault of a point which each step of the simulation finds again, such as a spawn point with no lane under it: told once, and
+// again only after the point is tied to the lanes anew
+class FaultReport
+{
+  public:
+	// true the first time the fault is found since the last Reset()
+	bool Due()
+	{
+		return false == std::exchange(told, true);
+	}
+	void Reset()
+	{
+		told = false;
+	}
+
+  private:
+	bool told{false};
+};
 
 // a place on a road where something happens to the traffic, or is painted for it:
 // - a level crossing: vehicles are stopped ahead of the rails for as long as a train is near, or the scenery says so,
@@ -64,10 +84,7 @@ class roadpoint_node : public scene::basic_node
 		int load{0};
 		std::string loadtype;
 
-		bool operator==(vehicle_data const &Other) const
-		{
-			return folder == Other.folder && skin == Other.skin && type == Other.type && load == Other.load && loadtype == Other.loadtype;
-		}
+		bool operator==(vehicle_data const &Other) const = default;
 	};
 	struct state
 	{
@@ -222,6 +239,7 @@ class roadpoint_node : public scene::basic_node
 	double m_offset{0.0}; // spawn: distance of the point from the start of that lane
 	std::vector<pooled_vehicle> m_pool;
 	bool m_prepared{false};
+	FaultReport noLane; // spawn: none of the lanes is under it
 	int m_made{0}; // number of vehicles made so far, for their names
 	double m_timer{0.0}; // time left to the next vehicle
 	// pedestrian crossing: the road at the point

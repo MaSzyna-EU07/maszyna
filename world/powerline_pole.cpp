@@ -199,6 +199,9 @@ std::string textOfBinary(std::string const &Model)
 		return {};
 	if (auto const madeTime{std::filesystem::last_write_time(made, error)}; !error && madeTime >= binaryTime)
 		return made;
+	// a test run writes no luminaire file into the game folder: the luminaire is drawn as a box
+	if (Global.test.enabled)
+		return {};
 	static std::set<std::string, std::less<>> failed;
 	if (failed.contains(Model))
 		return {};
@@ -258,16 +261,19 @@ std::optional<powerline::LampModel> fitModel(powerline::Luminaire const &Lamp, s
 	auto const model{powerline::ReadModelText(*text, Why)};
 	if (false == model.has_value())
 		return std::nullopt;
-	auto const module{powerline::FittedText(*text, *model, *Lamp.fit, Why)};
-	if (false == module.has_value())
+	auto const fittedText{powerline::FittedText(*text, *model, *Lamp.fit, Why)};
+	if (false == fittedText.has_value())
 		return std::nullopt;
 	auto const file{std::string{paths::models} + std::string{fitFolder} + fileWordOf(Lamp.info.code) + ".t3d"};
-	std::error_code error;
-	std::filesystem::create_directories(std::filesystem::path{file}.parent_path(), error);
-	if (wholeFile(file) != *module)
+	if (wholeFile(file) != *fittedText)
 	{
+		// a test run writes no luminaire file into the game folder: the luminaire is drawn as a box
+		if (Global.test.enabled)
+			return std::nullopt;
+		std::error_code error;
+		std::filesystem::create_directories(std::filesystem::path{file}.parent_path(), error);
 		std::ofstream out{file, std::ios::binary | std::ios::trunc};
-		out << *module;
+		out << *fittedText;
 		if (false == out.good())
 		{
 			Why = "the module can't be written";
@@ -292,7 +298,7 @@ std::optional<powerline::LampModel> fittedThere(powerline::Luminaire const &Lamp
 	auto const fitted{fitModel(Lamp, why)};
 	if (false == fitted.has_value() && false == why.empty())
 		ErrorLog(std::format(R"(Bad model: the luminaire "{}" is drawn as a box: its model "{}" can't be hung: {})", Lamp.info.code, Lamp.model, why));
-	made.emplace(line, fitted);
+	made.try_emplace(line, fitted);
 	return fitted;
 }
 
@@ -310,7 +316,8 @@ std::optional<powerline::LampModel> lampModelThere(powerline::Luminaire const &L
 void pointTexturesOf(std::string const &Model, std::string const &Text)
 {
 	std::ifstream file{Text, std::ios::binary};
-	if (false == file.good())
+	// a test run writes no luminaire file into the game folder
+	if (Global.test.enabled || false == file.good())
 	{
 		return;
 	}
@@ -435,6 +442,7 @@ PoleModelFile PoleModel(powerline::PoleSpec const &Spec, std::string &Error)
 				pointTexturesOf(luminaire->model, taken->file);
 		}
 	}
+	// the file of the pole itself is written in a test run too: the pole has to be drawn, and the same pole gets the same file
 	PoleModelFile model{std::string{generatedFolder} + powerline::ModelName(Spec, pole), pole.attachments};
 	if (false == modelThere(model.file) && false == pole.model.Write(std::filesystem::path{paths::models} / model.file, glm::dvec3{0.0}))
 	{

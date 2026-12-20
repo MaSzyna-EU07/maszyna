@@ -129,21 +129,22 @@ std::optional<std::pair<double, double>> toPair(std::string_view Text, char cons
 
 std::optional<PoleFamily> familyOf(std::string_view Name)
 {
+	using enum PoleFamily;
 	if (Name == "spun")
 	{
-		return PoleFamily::spun;
+		return spun;
 	}
 	if (Name == "zn")
 	{
-		return PoleFamily::zn;
+		return zn;
 	}
 	if (Name == "lighting")
 	{
-		return PoleFamily::lighting;
+		return lighting;
 	}
 	if (Name == "steel")
 	{
-		return PoleFamily::steel;
+		return steel;
 	}
 	return std::nullopt;
 }
@@ -220,7 +221,8 @@ template <typename Read> void readTilt(Read &Entry, Luminaire &Into)
 // the axis a model of its own is hung by, as fit_axis= writes it
 std::optional<FitAxis> fitAxisOf(std::string_view const Text)
 {
-	for (auto const axis : {FitAxis::plus_x, FitAxis::minus_x, FitAxis::plus_y, FitAxis::minus_y})
+	using enum FitAxis;
+	for (auto const axis : {plus_x, minus_x, plus_y, minus_y})
 	{
 		if (Text == FitAxisText(axis))
 			return axis;
@@ -446,7 +448,7 @@ void Catalog::parseLine(std::string_view Text, std::size_t const Number)
 	std::vector<std::string> words;
 	if (false == splitWords(withoutComment(Text), words))
 	{
-		errorList.push_back({Number, "a quote is left open"});
+		errorList.emplace_back(Number, "a quote is left open");
 		return;
 	}
 	if (words.empty())
@@ -480,14 +482,14 @@ void Catalog::parseLine(std::string_view Text, std::size_t const Number)
 	                                                                    {"clamp", &Catalog::addClamp},     {"crossarm", &Catalog::addCrossarm},     {"photometry", &Catalog::addPhotometry}};
 	if (beside && entry.kind != "source" && entry.kind != "luminaire")
 	{
-		warningList.push_back({Number, std::format("a catalogue beside the models holds sources and luminaires only: \"{}\" is skipped", entry.kind)});
+		warningList.emplace_back(Number, std::format("a catalogue beside the models holds sources and luminaires only: \"{}\" is skipped", entry.kind));
 		return;
 	}
 	auto const found{adders.find(entry.kind)};
 	if (found == adders.end())
 	{
 		// a kind of a newer catalogue: left for the code which knows it
-		warningList.push_back({Number, std::format("an entry of an unknown kind \"{}\" is skipped", entry.kind)});
+		warningList.emplace_back(Number, std::format("an entry of an unknown kind \"{}\" is skipped", entry.kind));
 		return;
 	}
 	(this->*(found->second))(entry);
@@ -500,7 +502,7 @@ void Catalog::finish(Line &Entry)
 	{
 		if (false == Entry.taken.contains(key))
 		{
-			warningList.push_back({Entry.number, std::format("{} {}: \"{}\" isn't known, skipped", Entry.kind, Entry.code, key)});
+			warningList.emplace_back(Entry.number, std::format("{} {}: \"{}\" isn't known, skipped", Entry.kind, Entry.code, key));
 		}
 	}
 }
@@ -619,8 +621,7 @@ void Catalog::addSteel(Line &Entry)
 {
 	SteelPole pole;
 	pole.info = Entry.info();
-	auto const mount{Entry.text("mount")};
-	if (mount == "flange")
+	if (auto const mount{Entry.text("mount")}; mount == "flange")
 	{
 		pole.mount = SteelMount::flange;
 		pole.foundation = Entry.text("foundation");
@@ -937,7 +938,7 @@ void Catalog::checkSources()
 	{
 		if (FindSource(source) == nullptr)
 		{
-			errorList.push_back({line, std::format("the source {} isn't in the catalogue", source)});
+			errorList.emplace_back(line, std::format("the source {} isn't in the catalogue", source));
 		}
 	}
 	namedSources.clear();
@@ -991,7 +992,7 @@ Crossarm const *Catalog::FindCrossarm(std::string_view Code) const
 Source const *Catalog::FindSource(std::string_view Id) const
 {
 	auto const found{std::ranges::find(sourceList, Id, &Source::id)};
-	return found != sourceList.end() ? &*found : nullptr;
+	return found != sourceList.end() ? std::to_address(found) : nullptr;
 }
 
 std::optional<double> Catalog::EmbedmentDepth(PoleFamily const Family) const
@@ -1036,13 +1037,14 @@ long millimetres(double const Metres)
 
 std::string_view FitAxisText(FitAxis const Axis)
 {
+	using enum FitAxis;
 	switch (Axis)
 	{
-	case FitAxis::minus_x:
+	case minus_x:
 		return "-x";
-	case FitAxis::plus_y:
+	case plus_y:
 		return "+y";
-	case FitAxis::minus_y:
+	case minus_y:
 		return "-y";
 	default:
 		return "+x";

@@ -247,12 +247,13 @@ AfterPatch RestampAfterPatch( TiedCaches const &Caches, std::span<SaveEdit const
         result.stale = std::format( "the caches of the shapes and the heights aren't given the new source hash: {}", refusal );
         return result;
     }
-    auto const &files { result.files.emplace( RestampTied( Caches.files, Caches.oldSource, Caches.newSource ) ) };
-    if( ( files.shapes.outcome != Outcome::restamped ) || ( files.heights.outcome == Outcome::failed ) ) {
+    if( auto const &files { result.files.emplace( RestampTied( Caches.files, Caches.oldSource, Caches.newSource ) ) }; ( files.shapes.outcome != Outcome::restamped ) || ( files.heights.outcome == Outcome::failed ) ) {
         result.stale = "the cache of the shapes isn't current";
     }
-    else if( Caches.heights && ( files.heights.outcome != Outcome::restamped ) && ( Caches.terrain || ( files.heights.outcome != Outcome::absent ) ) ) {
-        // the far terrain isn't drawn until the height layer is made anew
+    else if( Caches.heights && Caches.terrain && ( files.heights.outcome != Outcome::restamped ) ) {
+        // the far terrain isn't drawn until the height layer is made anew. a scenery with no terrain has none made of it, so that a height
+        // layer left of it from before, foreign, counts as none: a load doesn't draw it (FarTerrainTiles::Open() takes only the current
+        // one), and a full build leaves it as it is
         result.stale = "the height layer isn't current";
     }
     return result;

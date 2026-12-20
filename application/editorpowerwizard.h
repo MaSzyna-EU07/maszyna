@@ -50,7 +50,7 @@ class power_luminaire_wizard
 	void render_fit();
 	void render_data();
 	void render_source();
-	bool render_add();
+	bool render_add() const;
 	void measure(std::string_view Model);
 	void refit();
 	std::optional<powerline::LampFit> fit() const;

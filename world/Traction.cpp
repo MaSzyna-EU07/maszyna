@@ -164,7 +164,8 @@ TTraction::Load( cParser *parser, glm::dvec3 const &pOrigin ) {
     m_tail = tail;
 
     Init(); // przeliczenie parametrów
-    catenary_span_assign( *this, tail.type, tail.tension[ 0 ], tail.tension[ 1 ], tail.rope2.data(), tail.rope2set.data(), tail.spread.data(), tail.pulled ? tail.pull.data() : nullptr );
+    catenary_span_assign( *this, tail.type, tail.tension[ 0 ], tail.tension[ 1 ],
+        { .rope2 = tail.rope2.data(), .rope2set = tail.rope2set.data(), .spread = tail.spread.data(), .pull = tail.pulled ? tail.pull.data() : nullptr } );
     catenary_span_gaps( *this, tail.gapped[ 0 ] ? tail.gap[ 0 ].data() : nullptr, tail.gapped[ 1 ] ? tail.gap[ 1 ].data() : nullptr );
     catenary_span_no_y( *this, tail.no_y[ 0 ], tail.no_y[ 1 ] );
 
@@ -233,7 +234,7 @@ void carrier_wire( TTraction const &Span, gfx::vertex_array &vertices, glm::dvec
             Span.pPoint3.z - Span.m_origin.z );
     for( int i = 0; i < Span.iNumSections - 1; ++i ) {
         glm::dvec3 const pt3 = Span.pPoint3 + v1 * f;
-        float const t = static_cast<float>(1 - std::fabs(f - mid) * 2);
+        auto const t = static_cast<float>(1 - std::fabs(f - mid) * 2);
         if( Span.Wires < 4
          || ( i != 0
            && i != Span.iNumSections - 2 ) ) {
@@ -271,7 +272,7 @@ void second_carrier_wire( TTraction const &Span, gfx::vertex_array &vertices, gl
             Span.pPoint3.z - Span.m_origin.z );
     for( int i = 0; i < Span.iNumSections - 1; ++i ) {
         glm::dvec3 const pt3 = Span.pPoint3 + v1 * f;
-        float const t = static_cast<float>(1 - std::fabs(f - mid) * 2);
+        auto const t = static_cast<float>(1 - std::fabs(f - mid) * 2);
         endvertex.position =
             glm::vec3(
                 pt3.x - Span.m_origin.x,
@@ -308,7 +309,7 @@ void droppers( TTraction const &Span, gfx::vertex_array &vertices, glm::dvec3 co
     for( int i = 0; i < Span.iNumSections - 1; ++i ) {
         glm::dvec3 const pt3 = Span.pPoint3 + v1 * f;
         glm::dvec3 const pt4 = Span.pPoint1 + v2 * f;
-        float const t = static_cast<float>(1 - std::fabs(f - mid) * 2);
+        auto const t = static_cast<float>(1 - std::fabs(f - mid) * 2);
         startvertex.position =
             glm::vec3(
                 pt3.x - Span.m_origin.x,
@@ -562,40 +563,50 @@ void TTraction::Init()
     vParametric = pPoint2 - pPoint1; // wektor mnożników parametru dla równania parametrycznego
 };
 
+namespace
+{
+
+// kolor przęsła zależny od strony, z której jest zasilanie; przęsła zasilającego nie modyfikować
+void mark_power_state(TTraction &Span, int const Side)
+{
+    if (Span.PowerState == 4)
+        return;
+    if (Span.psPowered != nullptr)
+        Span.PowerState = 4;
+    else
+        Span.PowerState |= Side ? 2 : 1;
+}
+
+// ustawienie zasilacza i policzenie rezystancji zastępczej kolejnych przęseł, dopóki jest jakiś kolejny i nie ma w nim ustalonego zasilacza
+void spread_power(TTraction *t, int d, double r, TTractionPowerSource *ps)
+{
+    while (t != nullptr && t->psPower[d] == nullptr)
+    {
+        mark_power_state(*t, d);
+        t->psPower[d] = ps; // skopiowanie wskaźnika zasilacza od danej strony
+        t->fResistance[d] = static_cast<float>(r); // wpisanie rezystancji w kierunku tego zasilacza
+        r += t->fResistivity * glm::length(t->vParametric); // doliczenie oporu kolejnego odcinka
+        TTraction const *p = t; // zapamiętanie dotychczasowego
+        t = p->hvNext[d ^ 1]; // podążanie w tę samą stronę
+        d = p->iNext[d ^ 1];
+        // w przypadku zapętlenia sieci może się zawiesić?
+    }
+}
+
+} // namespace
+
 void TTraction::ResistanceCalc(int d, double r, TTractionPowerSource *ps)
 { //(this) jest przęsłem zasilanym, o rezystancji (r), policzyć rezystancję zastępczą sąsiednich
     if (d >= 0)
     { // podążanie we wskazanym kierunku
         TTraction *t = hvNext[d];
-        TTraction const *p;
         if (ps)
             psPower[d ^ 1] = ps; // podłączenie podanego
         else
             ps = psPower[d ^ 1]; // zasilacz od przeciwnej strony niż idzie analiza
         d = iNext[d]; // kierunek
         PowerState = 4;
-        while( t != nullptr
-            && t->psPower[d] == nullptr ) // jeśli jest jakiś kolejny i nie ma ustalonego zasilacza
-        { // ustawienie zasilacza i policzenie rezystancji zastępczej
-            if( t->PowerState != 4 ) {
-                // przęsła zasilającego nie modyfikować
-                if( t->psPowered != nullptr ) {
-
-                    t->PowerState = 4;
-                }
-                else {
-                    // kolor zależny od strony, z której jest zasilanie
-                    t->PowerState |= d ? 2 : 1;
-                }
-            }
-            t->psPower[d] = ps; // skopiowanie wskaźnika zasilacza od danej strony
-            t->fResistance[d] = static_cast<float>(r); // wpisanie rezystancji w kierunku tego zasilacza
-            r += t->fResistivity * glm::length(t->vParametric); // doliczenie oporu kolejnego odcinka
-            p = t; // zapamiętanie dotychczasowego
-            t = p->hvNext[d ^ 1]; // podążanie w tę samą stronę
-            d = p->iNext[d ^ 1];
-            // w przypadku zapętlenia sieci może się zawiesić?
-        }
+        spread_power(t, d, r, ps);
     }
     else
     { // podążanie w obu kierunkach, można by rekurencją, ale szkoda zasobów
@@ -804,15 +815,15 @@ TTraction::export_as_text_( std::ostream &Output ) const {
     // header
     Output << "traction ";
     // basic attributes
+    char const *material { "cu" };
+    if( Material == 2 ) { material = "al"; }
+    else if( Material == 0 ) { material = "none"; }
     Output
         << asPowerSupplyName << ' '
         << NominalVoltage << ' '
         << MaxCurrent << ' '
         << ( fResistivity * 1000 ) << ' '
-        << (
-            Material == 2 ? "al" :
-            Material == 0 ? "none" :
-            "cu" ) << ' '
+        << material << ' '
         << WireThickness << ' '
         << DamageFlag << ' ';
     // path data

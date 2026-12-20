@@ -18385,8 +18385,8 @@ msgstr "Ustawienia edytora, np. kolory interfejsu, bank obiektów i sygnalizacja
 msgid "Closes this scenery and starts the editor again with the wizard of a new scenery, where you give its name and its place on the map. Save first with Ctrl+S what you want to keep."
 msgstr "Zamyka tę scenerię i uruchamia edytor od nowa z kreatorem nowej scenerii, w którym podajesz jej nazwę i miejsce na mapie. Najpierw zapisz Ctrl+S to, co chcesz zachować."
 
-msgid "Starts the editor again with another scenery, chosen from the scenery folder. Save first with Ctrl+S what you want to keep here."
-msgstr "Uruchamia edytor od nowa z inną scenerią, wybraną z folderu scenery. Najpierw zapisz Ctrl+S to, co chcesz tu zachować."
+msgid "Starts the editor again with another scenery, chosen from the scenery folder. Next to the list it shows the description of the scenery chosen and the changelog of its versions, opens one of the versions and deletes a scenery into the recycle bin. With anything here not saved it asks first. Esc closes it."
+msgstr "Uruchamia edytor od nowa z inną scenerią, wybraną z folderu scenery. Obok listy pokazuje opis wybranej scenerii i dziennik zmian jej wersji, otwiera jedną z wersji i usuwa scenerię do Kosza. Gdy coś tu nie jest zapisane, najpierw pyta. Esc zamyka okno."
 
 msgid "Writes the changes into the scenery files they came from. The definitions you didn't change stay in the files byte for byte, an edited object is written anew. It works when the scenery was loaded with -edit."
 msgstr "Zapisuje zmiany do plików scenerii, z których pochodzą. Definicje, których nie zmieniałeś, zostają w plikach bajt w bajt, a edytowany obiekt zapisuje się od nowa. Działa, gdy sceneria była wczytana z -edit."
@@ -21033,6 +21033,9 @@ msgstr "Przerwano; to, co doszło, zostało zapisane"
 msgid "Done: %zu counties under the area, %zu read now"
 msgstr "Gotowe: %zu powiatów pod zasięgiem, teraz wczytano %zu"
 
+msgid ". Not all came: %zu points not asked for their county, %zu counties not read to the end; read the trees of the area again for them"
+msgstr ". Nie wszystko doszło: %zu punktów bez odpowiedzi o powiat, %zu powiatów niewczytanych do końca; wczytaj drzewa obszaru jeszcze raz, by je uzupełnić"
+
 msgid "The mixes of the scenery can't be read (%s): the ones of the editor are used"
 msgstr "Nie da się odczytać mieszanek scenerii (%s): użyte są mieszanki edytora"
 
@@ -21212,6 +21215,57 @@ msgstr "Zapisane: %zu komórek (%zu las, %zu zadrzewienia i krzewy, %zu nic), co
 
 msgid "Stop asking##treegenx"
 msgstr "Przestań pytać##treegenx"
+
+msgid "This build can't fetch anything over the network"
+msgstr "Ta wersja symulatora nie pobiera niczego przez sieć"
+
+msgid "Every cell of the area is known already"
+msgstr "Każda komórka obszaru jest już znana"
+
+msgid "Reading what the services have"
+msgstr "Sprawdzanie, co mają usługi"
+
+msgid "No layer of forests found in the services (%s; %s)"
+msgstr "W usługach nie znaleziono żadnej warstwy lasów (%s; %s)"
+
+msgid "BDOT10k answered"
+msgstr "BDOT10k odpowiedział"
+
+msgid "the Forest Data Bank answered"
+msgstr "Bank Danych o Lasach odpowiedział"
+
+msgid "Asked %zu of %zu cells"
+msgstr "Zapytano o %zu z %zu komórek"
+
+msgid ", %zu questions failed"
+msgstr ", nieudanych zapytań: %zu"
+
+msgid "Coniferous forest"
+msgstr "Las iglasty"
+
+msgid "Broadleaved forest"
+msgstr "Las liściasty"
+
+msgid "Mixed forest"
+msgstr "Las mieszany"
+
+msgid "Wet forest (alder, riverside)"
+msgstr "Las wilgotny (olsy, łęgi)"
+
+msgid "Trees and bushes outside a forest"
+msgstr "Zadrzewienia i krzewy poza lasem"
+
+msgid "By the water"
+msgstr "Przy wodzie"
+
+msgid "By the tracks"
+msgstr "Przy torach"
+
+msgid "By a road"
+msgstr "Przy drodze"
+
+msgid "In the open"
+msgstr "W otwartym terenie"
 
 msgid "Ask the forest data of the area##treegenx"
 msgstr "Pobierz dane leśne obszaru##treegenx"
@@ -25332,6 +25386,9 @@ msgstr "Poprzedni słup zginałaby siła %.2f kN, a wytrzymuje %.2f kN: tam mocn
 msgid "As the end of the line this pole would be bent with %.2f kN, it bears %.2f kN: the line goes on from it, or the end needs a stronger pole"
 msgstr "Jako koniec linii ten słup zginałaby siła %.2f kN, a wytrzymuje %.2f kN: linia idzie od niego dalej albo na końcu potrzebny jest mocniejszy słup"
 
+msgid "This pole stands where the one before does: there is no span between them to hang"
+msgstr "Ten słup stoi tam, gdzie poprzedni: między nimi nie ma przęsła do zawieszenia"
+
 msgid "An overhead low voltage line doesn't cross the catenary (Iet-107, 2.4.2): under an electrified track it goes as a cable"
 msgstr "Napowietrzna linia nN nie może krzyżować się z siecią trakcyjną (Iet-107, pkt 2.4.2): pod torem zelektryfikowanym idzie kablem"
 
@@ -25778,3 +25835,287 @@ msgstr "Tryb debugowania"
 
 msgid "Dragged with LMB, it scatters the models chosen in the node bank over the ground, as the tool options set."
 msgstr "Przeciągany z LPM rozrzuca po gruncie modele wybrane w banku obiektów, tak jak ustawiają opcje narzędzia."
+
+# scenery editor: Open scenery, Save version and the question when the editor closes with what isn't saved
+
+msgid "moved"
+msgstr "przesunięte"
+
+msgid "turned"
+msgstr "obrócone"
+
+msgid "scaled"
+msgstr "przeskalowane"
+
+msgid "added"
+msgstr "dodane"
+
+msgid "deleted"
+msgstr "usunięte"
+
+msgid "changes of tracks"
+msgstr "zmiany torów"
+
+msgid "other changes"
+msgstr "inne zmiany"
+
+msgid "changes of roads"
+msgstr "zmiany dróg"
+
+msgid "arrays"
+msgstr "szyki"
+
+msgid "bends"
+msgstr "wygięcia"
+
+msgid "changes of the terrain"
+msgstr "zmiany terenu"
+
+msgid "changes of the kilometrage"
+msgstr "zmiany kilometrażu"
+
+msgid "changes of lamps"
+msgstr "zmiany lamp"
+
+msgid "changes of train protection points"
+msgstr "zmiany punktów SHP/ETCS"
+
+msgid "area fills"
+msgstr "wypełnienia obszarów"
+
+msgid "catenary"
+msgstr "sieć trakcyjna"
+
+msgid "catenary power"
+msgstr "zasilanie sieci"
+
+msgid "shapes and terrain"
+msgstr "kształty i teren"
+
+msgid "trainsets"
+msgstr "składy"
+
+msgid "includes"
+msgstr "include'y"
+
+msgid "other nodes"
+msgstr "inne węzły"
+
+msgid "changed {}"
+msgstr "zmienione: {}"
+
+msgid "{} has changes that aren't saved."
+msgstr "{} ma niezapisane zmiany."
+
+msgid "Closed without a save, the editor loses them."
+msgstr "Zamknięty bez zapisu edytor je straci."
+
+msgid "Save and close"
+msgstr "Zapisz i zamknij"
+
+msgid "Close without saving"
+msgstr "Zamknij bez zapisu"
+
+msgid "This is the first version of the scenery."
+msgstr "To pierwsza wersja tej scenerii."
+
+msgid "Changes since version #{} of {}"
+msgstr "Zmiany od wersji #{} z {}"
+
+msgid "not saved yet: {}"
+msgstr "jeszcze niezapisane: {}"
+
+msgid "The scenery couldn't be saved, the version isn't made. See the status line."
+msgstr "Nie udało się zapisać scenerii, wersja nie powstała. Szczegóły są w pasku stanu."
+
+msgid "Nothing changed since the last version."
+msgstr "Od ostatniej wersji nic się nie zmieniło."
+
+msgid "The version couldn't be made: {}"
+msgstr "Nie udało się utworzyć wersji: {}"
+
+msgid "Version #{} saved"
+msgstr "Zapisano wersję #{}"
+
+msgid "Save version##saveversion"
+msgstr "Zapisz wersję##saveversion"
+
+msgid "Time stamp: given at the save, now {}. It stays as it is."
+msgstr "Datownik: nadawany przy zapisie, teraz {}. Nie da się go zmienić."
+
+msgid "What changed"
+msgstr "Co się zmieniło"
+
+msgid "Suggestion again"
+msgstr "Przywróć sugestię"
+
+msgid "The text suggested from what changed in the files since the last version, in place of the one in the field"
+msgstr "Wstawia w miejsce tekstu z pola sugestię wyliczoną z tego, co zmieniło się w plikach od ostatniej wersji"
+
+msgid "Write what changed: a version needs it."
+msgstr "Napisz, co się zmieniło: bez tego wersja nie powstanie."
+
+msgid "Description of the scenery (for you; the simulator doesn't read it)"
+msgstr "Opis scenerii (dla ciebie; symulator go nie czyta)"
+
+msgid "The description couldn't be read: it is left as it is."
+msgstr "Opisu nie udało się odczytać: zostaje taki, jaki jest."
+
+msgid "Save the description"
+msgstr "Zapisz opis"
+
+msgid "The description couldn't be written."
+msgstr "Nie udało się zapisać opisu."
+
+msgid "Description of the scenery saved"
+msgstr "Opis scenerii zapisany"
+
+msgid "The files are at version #{} now, but the editor couldn't be started again: it still shows them as they were. Open the scenery again before saving."
+msgstr "Pliki są już w wersji #{}, ale edytora nie udało się uruchomić ponownie: wciąż pokazuje je takie, jakie były. Otwórz scenerię ponownie, zanim zapiszesz."
+
+msgid "Next..."
+msgstr "Dalej..."
+
+msgid "Save version #{} of {}?"
+msgstr "Zapisać wersję #{} scenerii {}?"
+
+msgid "Time stamp: {}"
+msgstr "Datownik: {}"
+
+msgid "and the files of the changes not saved yet"
+msgstr "oraz pliki z jeszcze niezapisanych zmian"
+
+msgid "Files: {}"
+msgstr "Pliki: {}"
+
+msgid "The version stays in the changelog: it can't be changed nor removed afterwards."
+msgstr "Wersja zostaje w dzienniku zmian: później nie da się jej zmienić ani usunąć."
+
+msgid "Save version"
+msgstr "Zapisz wersję"
+
+msgid "open now"
+msgstr "otwarta teraz"
+
+msgid "Choose a scenery: its description and the changelog of its versions show here."
+msgstr "Wybierz scenerię: tu pokaże się jej opis i dziennik zmian jej wersji."
+
+msgid "no version yet"
+msgstr "jeszcze bez wersji"
+
+msgid "{} versions"
+msgstr "wersje: {}"
+
+msgid "File / Save version... makes the first version: a time stamp and what changed."
+msgstr "Plik / Zapisz wersję... tworzy pierwszą wersję: datownik i opis zmian."
+
+msgid "Open this version..."
+msgstr "Otwórz tę wersję..."
+
+msgid "Delete..."
+msgstr "Usuń..."
+
+msgid "The scenery open in the editor can't be deleted. Open another one first."
+msgstr "Scenerii otwartej w edytorze nie można usunąć. Najpierw otwórz inną."
+
+msgid "Opening {} without a save loses them. To keep them, cancel and save first."
+msgstr "Otwarcie {} bez zapisu je porzuci. Żeby je zachować, anuluj i najpierw zapisz."
+
+msgid "Open without saving"
+msgstr "Otwórz bez zapisu"
+
+msgid "Open version #{} of {}?"
+msgstr "Otworzyć wersję #{} scenerii {}?"
+
+msgid "The files of the scenery go back to how this version left them, and the editor starts again with it. What they hold now becomes a version first, so this can be taken back the same way."
+msgstr "Pliki scenerii wrócą do stanu z tej wersji, a edytor uruchomi się z nią od nowa. To, co jest w nich teraz, najpierw zostanie zapisane jako wersja, więc ten krok da się cofnąć tak samo."
+
+msgid "The changes of {} that aren't saved are lost."
+msgstr "Niezapisane zmiany {} przepadną."
+
+msgid "Open this version"
+msgstr "Otwórz tę wersję"
+
+msgid "The version couldn't be opened: {}"
+msgstr "Nie udało się otworzyć wersji: {}"
+
+msgid "Delete {}?"
+msgstr "Usunąć {}?"
+
+msgid "These go to the recycle bin, from where they can be put back:"
+msgstr "Do Kosza, skąd można je przywrócić, trafią:"
+
+msgid "The files the scenery includes stay: other sceneries may use them."
+msgstr "Pliki dołączane przez scenerię zostają: mogą ich używać inne scenerie."
+
+msgid "{} moved to the recycle bin"
+msgstr "{} przeniesiona do Kosza"
+
+msgid "The scenery couldn't be moved to the recycle bin: {}"
+msgstr "Nie udało się przenieść scenerii do Kosza: {}"
+
+msgid "can't copy \"{}\" into the journal"
+msgstr "nie można skopiować \"{}\" do dziennika"
+
+msgid "can't keep the previous content of \"{}\" in the journal"
+msgstr "nie można zachować w dzienniku poprzedniej treści \"{}\""
+
+msgid "can't write the entry of the journal"
+msgstr "nie można zapisać wpisu dziennika"
+
+msgid "the journal has no entry #{}"
+msgstr "dziennik nie ma wersji #{}"
+
+msgid "the journal keeps no file of entry #{}"
+msgstr "dziennik nie trzyma żadnego pliku wersji #{}"
+
+msgid "the state before going back to #{}"
+msgstr "stan przed powrotem do wersji #{}"
+
+msgid "can't bring back \"{}\""
+msgstr "nie można przywrócić \"{}\""
+
+msgid "; these couldn't be put back as they were, entry #{} has them: {}"
+msgstr "; tych nie udało się przywrócić do stanu sprzed, wpis #{} je ma: {}"
+
+msgid "back to the state of #{}"
+msgstr "powrót do wersji #{}"
+
+msgid "Save version..."
+msgstr "Zapisz wersję..."
+
+msgid "Saves the scenery and makes a version of it in its changelog: a time stamp given at the save, which stays, and a text of what changed since the last version, suggested from the files. It is confirmed before anything is written. Open scenery shows the changelog and goes back to a version."
+msgstr "Zapisuje scenerię i tworzy jej wersję w dzienniku zmian: datownik nadany przy zapisie, którego nie da się zmienić, i opis zmian od ostatniej wersji, podpowiadany na podstawie plików. Przed zapisem trzeba go potwierdzić. Otwórz scenerię pokazuje dziennik zmian i wraca do wybranej wersji."
+
+msgid "Back to editing"
+msgstr "Wróć do edycji"
+
+msgid "Keep to the old track"
+msgstr "Trzymaj się starego toru"
+
+msgid "The paths as they were when the fragment was selected: a curve whose transitions or cants are changed gets its radii fitted to them again, so it moves the least from where the track was"
+msgstr "Tory takie, jakie były przy wybraniu fragmentu: łuk, któremu zmieni się przejściówki albo przechyłki, dostaje promienie dopasowane do nich od nowa, więc odsuwa się jak najmniej od miejsca, w którym leżał tor"
+
+msgid "Fit all to it"
+msgstr "Dopasuj wszystkie"
+
+msgid "The radii of every curve fitted again to the old track along it, the transitions and the cants as they are"
+msgstr "Promienie każdego łuku dopasowane od nowa do starego toru wzdłuż niego; przejściówki i przechyłki bez zmian"
+
+msgid "off the old track: %.0f cm on average, at most %.0f cm"
+msgstr "od starego toru: średnio %.0f cm, najwyżej %.0f cm"
+
+msgid "How far the curve is from the paths as they were when the fragment was selected"
+msgstr "Jak daleko łuk jest od torów takich, jakie były przy wybraniu fragmentu"
+
+msgid "Fit to it"
+msgstr "Dopasuj do niego"
+
+msgid "The radii of the curve and their shares fitted again to the old track, the transitions and the cants as they are"
+msgstr "Promienie łuku i ich udziały dopasowane od nowa do starego toru; przejściówki i przechyłki bez zmian"
+
+msgid ", the old cant ramp cleared from the straights beyond: %zu path"
+msgid_plural ", the old cant ramp cleared from the straights beyond: %zu paths"
+msgstr[0] ", stara rampa przechyłkowa usunięta z prostych za łukiem: %zu tor"
+msgstr[1] ", stara rampa przechyłkowa usunięta z prostych za łukiem: %zu tory"
+msgstr[2] ", stara rampa przechyłkowa usunięta z prostych za łukiem: %zu torów"

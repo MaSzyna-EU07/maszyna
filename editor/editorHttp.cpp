@@ -568,7 +568,7 @@ bool client::get(std::string const &Url, std::vector<std::uint8_t> &Out, std::st
 	Out.clear();
 	bool over{false};
 	std::uint64_t length{0};
-	auto const read{get_stream(
+	if (auto const read{get_stream(
 	    Url,
 	    [&Out, &over](std::uint8_t const *Data, std::size_t const Size) {
 		    if (Out.size() + Size > kLargest)
@@ -580,7 +580,7 @@ bool client::get(std::string const &Url, std::vector<std::uint8_t> &Out, std::st
 		    return true;
 	    },
 	    length, Error, Stop, stream_options{true, kLargest})};
-	if (read)
+	    read)
 		return true;
 	if (over)
 		Error = kTooLarge;

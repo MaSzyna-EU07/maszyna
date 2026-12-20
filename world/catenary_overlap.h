@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 // sieci (sieć A dochodzi do przęsła i kończy się kotwieniem, sieć B zaczyna się kotwieniem i idzie dalej).
 // Kod niezależny od reszty symulatora (C++17, tylko biblioteka standardowa).
 #pragma once
+#include <array>
 #include <string>
 #include <vector>
 
@@ -23,7 +24,7 @@ enum class overlap_role { none, anchor, work, lift };
 struct overlap_pole {
     std::string name;                   // K1, P1, A0... (z karty)
     double distance { 0.0 };            // m, od poprzedniego słupa wzdłuż toru
-    overlap_role net[ 2 ] { overlap_role::none, overlap_role::none };  // sieć A, sieć B
+    std::array<overlap_role, 2> net { overlap_role::none, overlap_role::none };  // sieć A, sieć B
     bool same { false };                // na tej samej konstrukcji co poprzedni (wysięgniki rozstawione na konsoli 4890)
 };
 

@@ -2,6 +2,7 @@
 #include "scenery_scanner.h"
 #include "utilities/Logs.h"
 
+#include <algorithm>
 #include <system_error>
 
 scenery_scanner::scenery_scanner(ui::vehicles_bank &bank)
@@ -31,7 +32,7 @@ void scenery_scanner::scan()
 			scan_scn(path);
 	}
 
-	std::sort(scenarios.begin(), scenarios.end(),
+	std::ranges::sort(scenarios,
 	          [](const scenery_desc &a, const scenery_desc &b) { return a.path < b.path; });
 
 	build_categories();
@@ -77,11 +78,11 @@ void scenery_scanner::scan_scn(std::filesystem::path path)
 			std::string file;
 			std::string label;
 
-			std::istringstream stream(line.substr(5));
-			stream >> lang >> file;
-			std::getline(stream, label);
+			std::istringstream fieldStream(line.substr(5));
+			fieldStream >> lang >> file;
+			std::getline(fieldStream, label);
 
-			desc.links.push_back(std::make_pair(file, data_text_to_utf8(label)));
+			desc.links.emplace_back(file, data_text_to_utf8(label));
 		}
 		else if (line[3] == 'o') {
 			for (auto &trainset : desc.trainsets) {
@@ -101,7 +102,7 @@ void scenery_scanner::parse_trainset(cParser &parser)
 	desc.trainsets.emplace_back();
 	auto &trainset = desc.trainsets.back();
 
-	trainset.file_bounds.first = parser.Line();
+	trainset.file_bounds.first = static_cast<int>(parser.Line());
 	parser.getTokens(4);
 	parser >> trainset.name >> trainset.track >> trainset.offset >> trainset.velocity;
 
@@ -114,7 +115,10 @@ void scenery_scanner::parse_trainset(cParser &parser)
 		trainset.vehicles.emplace_back();
 		dynamic_desc &dyn = trainset.vehicles.back();
 
-		std::string datafolder, skinfile, mmdfile, params;
+		std::string datafolder;
+		std::string skinfile;
+		std::string mmdfile;
+		std::string params;
 
 		parser.getTokens(2); // range_max, range_min
 		parser.getTokens(1, false); // name
@@ -126,8 +130,7 @@ void scenery_scanner::parse_trainset(cParser &parser)
 		parser.getTokens(7, false);
 		parser >> datafolder >> skinfile >> mmdfile >> dyn.offset >> dyn.drivertype >> params >> dyn.loadcount;
 
-		size_t params_pos = params.find('.');
-		if (params_pos != -1 && params_pos < params.size()) {
+		if (size_t params_pos = params.find('.'); params_pos != -1 && params_pos < params.size()) {
 			dyn.params = params.substr(params_pos + 1, -1);
 			params.erase(params_pos);
 		}
@@ -171,7 +174,7 @@ void scenery_scanner::parse_trainset(cParser &parser)
 		parser.getTokens();
 	}
 
-	trainset.file_bounds.second = parser.Line();
+	trainset.file_bounds.second = static_cast<int>(parser.Line());
 }
 
 void scenery_scanner::build_categories()

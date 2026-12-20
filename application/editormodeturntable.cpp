@@ -125,7 +125,7 @@ void addRimEnds(std::vector<rim_end> &result, TTrack const *Table, TTrack *other
 			if (std::abs(plan_distance(point, Centre) - Rim) > kRimTolerance || std::abs(point.y - Centre.y) > 0.5)
 				continue;
 			auto const heading{heading_of(plan_of(point - Centre))};
-			if (std::none_of(result.begin(), result.end(), [&](rim_end const &End) { return End.track == other && std::abs(circular(End.heading - heading)) < 0.01; }))
+			if (std::ranges::none_of(result, [&](rim_end const &End) { return End.track == other && std::abs(circular(End.heading - heading)) < 0.01; }))
 				result.push_back({heading, other});
 		}
 }
@@ -221,7 +221,7 @@ void readTurntableInclude(Tool &tool, TTrack const *Table, scene::instance_handl
 	if (kind->angles > 0)
 	{
 		for (int i = 0; i < kind->positions && kind->angles - 1 + i < static_cast<int>(values.size()); ++i)
-			if (double angle; numeric(values[kind->angles - 1 + i], angle) && std::none_of(tool.exits.begin(), tool.exits.end(), [&](double const Exit) { return std::abs(line_angle(Exit - angle)) < 0.01; }))
+			if (double angle; numeric(values[kind->angles - 1 + i], angle) && std::ranges::none_of(tool.exits, [&](double const Exit) { return std::abs(line_angle(Exit - angle)) < 0.01; }))
 				tool.exits.push_back(angle);
 	}
 	else
@@ -273,9 +273,14 @@ bool editor_mode::scan_turntables(bool const Wait)
 	{
 		collectTurntable(tool.templates, entry);
 	}
-	std::stable_sort(tool.templates.begin(), tool.templates.end(), [](turntable_template const &A, turntable_template const &B) { return (A.angles > 0) != (B.angles > 0) ? A.angles > 0 : A.name < B.name; });
+	std::ranges::stable_sort(tool.templates, [](turntable_template const &A, turntable_template const &B) { return (A.angles > 0) != (B.angles > 0) ? A.angles > 0 : A.name < B.name; });
 	auto const kept{std::ranges::find_if(tool.templates, [&](turntable_template const &Template) { return Template.file == chosen; })};
-	tool.chosen = tool.templates.empty() ? -1 : kept != tool.templates.end() ? static_cast<int>(kept - tool.templates.begin()) : 0;
+	if (tool.templates.empty())
+		tool.chosen = -1;
+	else if (kept != tool.templates.end())
+		tool.chosen = static_cast<int>(kept - tool.templates.begin());
+	else
+		tool.chosen = 0;
 	// the turntable read before points at the templates of before
 	tool.table = nullptr;
 	return true;
@@ -694,8 +699,7 @@ void editor_mode::turntable_place(glm::dvec3 const &Centre, double const Yaw)
 	item.yaw = Yaw;
 	item.described = true;
 	item.track = table->name();
-	std::string error;
-	if (place_templates({item}, error) == 0)
+	if (std::string error; place_templates({item}, error) == 0)
 		tool.error = error;
 	tool.name[0] = '\0';
 	m_node = table;
@@ -738,8 +742,7 @@ void editor_mode::turntable_press(track_intent const &Intent)
 	}
 	case kind::turntable_fit:
 	{
-		turntable_fit fit;
-		if (turntable_fit_end(Intent.snap, fit))
+		if (turntable_fit fit; turntable_fit_end(Intent.snap, fit))
 			turntable_build({&fit});
 		else
 			tool.error = fit.issue;
@@ -1264,11 +1267,11 @@ bool editor_mode::turntable_controls(std::vector<std::string> &Rootstatements)
 				text << "event " << name << step << positions[i] << " multiple 0 " << name << ' ' << name << "_tor" << target << " condition memcompare * " << positions[i] << " * endevent\r\n";
 			}
 		}
-		auto range{150.0};
+		auto reach{150.0};
 		for (auto const &other : centres)
 			if (auto const distance{glm::distance(other, centre)}; distance > 0.5)
-				range = std::min(range, distance * 0.5);
-		text << "node -1 0 " << name << "_key eventlauncher " << at << ' ' << format("%.1f", range) << " t 0 " << name << "_next " << name << "_prev end\r\n";
+				reach = std::min(reach, distance * 0.5);
+		text << "node -1 0 " << name << "_key eventlauncher " << at << ' ' << format("%.1f", reach) << " t 0 " << name << "_next " << name << "_prev end\r\n";
 	}
 	auto const path{Global.asCurrentSceneryPath + file};
 	std::error_code error;
