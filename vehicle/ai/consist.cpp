@@ -48,6 +48,23 @@ http://mozilla.org/MPL/2.0/.
 #include <ranges>
 #include "vehicle/ai/internal.h"
 
+namespace
+{
+// the idling revolutions of the engine of a vehicle [1/s]: of a diesel engine its own, of a diesel-electric those of its
+// first position, or those its main circuit sets where the circuit sets the revolutions itself
+double idleRevolutions(physics::Vehicle const &vehicle)
+{
+	if (vehicle.EngineType == TEngineType::DieselEngine)
+	{
+		return vehicle.diesel.minRevolutions;
+	}
+	if (auto const *circuit{vehicle.DieselCircuit()}; circuit != nullptr && circuit->TakesEffort())
+	{
+		return circuit->IdleRevolutions() / 60.0;
+	}
+	return vehicle.DElist[0].RPM / 60.0;
+}
+} // namespace
 
 void TController::Activation()
 { // umieszczenie obsady w odpowiednim członie, wykonywane wyłącznie gdy steruje AI
@@ -947,7 +964,7 @@ TController::determine_consist_state() {
 
             Ready = vehicle->Vel > EU07_AI_MOVEMENT // already moving
 			        || false == vehicle->lineBreaker.IsClosed() // deadweight vehicle
-			        || vehicle->enrot > 0.8 * (vehicle->EngineType == TEngineType::DieselEngine ? vehicle->diesel.minRevolutions : vehicle->DElist[0].RPM / 60.0);
+			        || vehicle->enrot > 0.8 * idleRevolutions(*vehicle);
         }
         p = p->Next(); // pojazd podłączony z tyłu (patrząc od czoła)
     }

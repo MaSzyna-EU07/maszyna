@@ -191,8 +191,10 @@ TraxxBrakeResistor: Branches=2 R20=2.77 Alpha=1.328e-3 Power=800 Tmax=300 Tderat
 // (LowFanCooling). L: 11 min to come to their temperature (HeatTime [s]), as the BR 232's motors. Z-30: from 180 deg C
 // the control takes the force it asks for back, evenly to the continuous 240 kN at rest at 190 deg C (DerateFrom,
 // DerateTo [deg C]), the whole envelope by the same share; the dynamic brake isn't taken back. the fans fast over
-// MotorFanForce of TraxxDrive:
-TraxxMotors: ContinuousForce=240 ContinuousRise=150 ContinuousSpeed=50 CopperShare=0.7 LossSpeedMax=140 HeatTime=660 LowFanCooling=0.6 DerateFrom=180 DerateTo=190
+// MotorFanForce of TraxxDrive:. the current of a phase of a motor shown in the cab goes with its moment: A: 7088 N m
+// (RatedMoment [N m]); W: 250 A at it (PhaseCurrent [A]), from the 520 kW of a motor at 1403 V and cos phi 0.91 (A) with
+// EtaMotor 0.94 of TraxxDrive: (520 / (1.732 * 1.403 * 0.91 * 0.94) = 250.2 A)
+TraxxMotors: ContinuousForce=240 ContinuousRise=150 ContinuousSpeed=50 CopperShare=0.7 LossSpeedMax=140 HeatTime=660 LowFanCooling=0.6 DerateFrom=180 DerateTo=190 RatedMoment=7088 PhaseCurrent=250
 
 // the heat of the traction converters, one for each bogie, IGBT cooled by water. A: the cooling circuit of the
 // converters takes 45 kW away. Z-31: a converter loses 1 - EtaConv of TraxxDrive: of the power of its bogie, and at

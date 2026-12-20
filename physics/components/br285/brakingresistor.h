@@ -73,6 +73,8 @@ class BrakingResistor
 		double power{0.0}; // what the chopper sends to all the branches together [W]
 		double ambient{20.0}; // [deg C]
 		double dt{0.0}; // [s]
+		// the DC link the fan takes its power from has a voltage: without it the fan stands
+		bool supplied{true};
 	};
 	void Update(Inputs const &in);
 

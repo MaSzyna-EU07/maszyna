@@ -84,6 +84,12 @@ physics::br285::BrakingResistor::Fan const *resistorFan(double const number)
 	return found != states.end() ? &*found : nullptr;
 }
 
+// a number of a snapshot which stands for a yes or a no
+bool isMark(double const number)
+{
+	return number == 0.0 || number == 1.0;
+}
+
 // what the engine can give its shaft at the revolutions it has [W]: its moment at full fuel, no more than its air burns
 // at the boost it has; none while it doesn't run by its governor
 double enginePower(physics::DieselGovernor const *const governor, double const revolutions)
@@ -294,6 +300,8 @@ void physics::br285::MainCircuit::readMotors(std::string const &line)
 	ReadShare(motors.lowFanCooling, "LowFanCooling", line, false);
 	extract_value(motors.derateFrom, "DerateFrom", line, "");
 	extract_value(motors.derateTo, "DerateTo", line, "");
+	ReadPositive(config.ratedMoment, "RatedMoment", line);
+	ReadPositive(config.phaseCurrent, "PhaseCurrent", line);
 }
 
 // TraxxInverters: the power of a bogie, BogiePower [kW], at which its converter is BogieRise [K] over the air in time,
@@ -431,6 +439,8 @@ void physics::br285::MainCircuit::Complete(Definition const &vehicle)
 	inverterHeat.config.efficiency = config.converterEfficiency;
 	need(false == motorsRead || motorHeat.config.IsValid(),
 	     "TraxxMotors: with ContinuousForce, ContinuousRise, ContinuousSpeed, CopperShare, LossSpeedMax, HeatTime, LowFanCooling over 0 and DerateFrom, DerateTo with DerateTo over DerateFrom");
+	// the current of a phase goes by both of its keys or by neither
+	need((config.ratedMoment > 0.0) == (config.phaseCurrent > 0.0), "RatedMoment and PhaseCurrent of TraxxMotors: together");
 	need(false == invertersRead || inverterHeat.config.IsValid(),
 	     "TraxxInverters: with BogiePower, BogieRise, HeatTime, UncooledShare and TripTemp, ResetTemp with TripTemp over ResetTemp, and EtaConv of TraxxDrive:");
 	// the motors can't brake into nothing
@@ -529,7 +539,8 @@ void physics::br285::MainCircuit::Update(Inputs const &in)
 	    .tractionPower = chain.LinkFromWheel(countedPower),
 	    .auxiliaryPower = chain.auxiliaryPower,
 	});
-	resistor.Update({.power = link.ResistorPower(), .ambient = in.ambient, .dt = in.dt});
+	// its fan takes its power from the DC link, which has none without the engine running by its governor
+	resistor.Update({.power = link.ResistorPower(), .ambient = in.ambient, .dt = in.dt, .supplied = running});
 	// the generator with the auxiliaries of the DC link, and the fan of the cooling
 	// the governor adds what the compressor takes itself
 	shaftPower = running ? chain.ShaftFromWheel(countedPower) - compressor : 0.0;
@@ -591,7 +602,21 @@ double physics::br285::MainCircuit::ForceShare() const
 
 double physics::br285::MainCircuit::GreatestMotorCurrent() const
 {
-	return motorCount > 0 ? link.TractionCurrent() / static_cast<double>(motorCount) : 0.0;
+	if (motorCount == 0)
+	{
+		return 0.0;
+	}
+	if (config.ratedMoment <= 0.0 || config.phaseCurrent <= 0.0)
+	{
+		return link.TractionCurrent() / static_cast<double>(motorCount);
+	}
+	auto greatest{0.0};
+	for (std::size_t k = 0; k < motorCount; ++k)
+	{
+		greatest = std::max(greatest, std::abs(MotorMoment(k)));
+	}
+	auto const current{greatest / config.ratedMoment * config.phaseCurrent};
+	return controller.WheelPower() < 0.0 ? -current : current;
 }
 
 double physics::br285::MainCircuit::AmmeterCurrent(int /*ammeter*/) const
@@ -613,12 +638,30 @@ double physics::br285::MainCircuit::MotorMoment(std::size_t const index) const
 	return moment * motorOmega[index] >= 0.0 ? moment / gearEfficiency : moment * gearEfficiency;
 }
 
+std::vector<physics::DieselElectricMainCircuit::Indication> physics::br285::MainCircuit::Indications() const
+{
+	constexpr double kilometresAnHourAMetreASecond{3.6};
+	return {
+	    {"engine_power_limit", controller.PowerShare()},
+	    {"t_motor", motorHeat.Temperature()},
+	    {"t_inverter1", inverterHeat.Temperature(0)},
+	    {"t_inverter2", inverterHeat.Temperature(1)},
+	    {"t_brake_resistor", resistor.Temperature()},
+	    {"brake_resistor_fan", static_cast<double>(BrakingResistorFanStage())},
+	    {"slip_bogie1", slipControl.Slip(0) * kilometresAnHourAMetreASecond},
+	    {"slip_bogie2", slipControl.Slip(1) * kilometresAnHourAMetreASecond},
+	};
+}
+
 std::vector<double> physics::br285::MainCircuit::SaveNumbers() const
 {
 	auto const control{controller.Save()};
 	auto const dc{link.Save()};
 	auto const braking{resistor.Save()};
 	auto const slip{slipControl.Save()};
+	auto const motors{motorHeat.Save()};
+	auto const converters{inverterHeat.Save()};
+	auto const mark{[](bool const value) { return value ? 1.0 : 0.0; }};
 	return {control.force,
 	        control.targetRevolutions,
 	        shaftPower,
@@ -636,7 +679,19 @@ std::vector<double> physics::br285::MainCircuit::SaveNumbers() const
 	        slip.share[1],
 	        slip.sanding ? 1.0 : 0.0,
 	        slip.sandLeft,
-	        slip.sandEffort};
+	        slip.sandEffort,
+	        motors.temperature,
+	        mark(motors.warmed),
+	        converters.temperature[0],
+	        converters.temperature[1],
+	        mark(converters.off[0]),
+	        mark(converters.off[1]),
+	        mark(converters.warmed),
+	        mark(control.engineCold),
+	        control.powerShare,
+	        mark(overspeedBraking),
+	        slip.slip[0],
+	        slip.slip[1]};
 }
 
 physics::DieselElectricMainCircuit::Numbers physics::br285::MainCircuit::NumbersOf(std::span<double const> const numbers) const
@@ -666,6 +721,12 @@ physics::DieselElectricMainCircuit::Numbers physics::br285::MainCircuit::Numbers
 	{
 		return {};
 	}
+	// the marks of the heat of the motors and of the converters, of the engine cold and of the train protection: 0 or
+	// 1; the share of the power the engine may give 0 to 1
+	if (false == std::ranges::all_of(std::array<std::size_t, 6>{19, 22, 23, 24, 25, 27}, [numbers](std::size_t const index) { return isMark(numbers[index]); }) || numbers[26] < 0.0 || numbers[26] > 1.0)
+	{
+		return {};
+	}
 	return {.count = snapshotNumbers, .whole = true};
 }
 
@@ -675,12 +736,21 @@ void physics::br285::MainCircuit::RestoreNumbers(std::span<double const> const n
 	{
 		return;
 	}
-	controller.Restore({.force = numbers[0], .targetRevolutions = numbers[1], .blendedBrakeForce = numbers[10], .mainAirLocked = numbers[11] != 0.0, .chargeAirAlarm = numbers[12] != 0.0});
+	controller.Restore({.force = numbers[0],
+	                    .targetRevolutions = numbers[1],
+	                    .blendedBrakeForce = numbers[10],
+	                    .mainAirLocked = numbers[11] != 0.0,
+	                    .chargeAirAlarm = numbers[12] != 0.0,
+	                    .engineCold = numbers[25] != 0.0,
+	                    .powerShare = numbers[26]});
 	shaftPower = numbers[2];
 	link.Restore({.voltage = numbers[3], .current = numbers[4], .tractionCurrent = numbers[5]});
 	if (auto const *const fan{resistorFan(numbers[8])}; fan != nullptr)
 	{
 		resistor.Restore({.temperature = numbers[6], .power = numbers[7], .fan = *fan, .warmed = numbers[9] != 0.0});
 	}
-	slipControl.Restore({.share = {numbers[13], numbers[14]}, .sanding = numbers[15] != 0.0, .sandLeft = numbers[16], .sandEffort = numbers[17]});
+	slipControl.Restore({.share = {numbers[13], numbers[14]}, .sanding = numbers[15] != 0.0, .sandLeft = numbers[16], .sandEffort = numbers[17], .slip = {numbers[28], numbers[29]}});
+	motorHeat.Restore({.temperature = numbers[18], .warmed = numbers[19] != 0.0});
+	inverterHeat.Restore({.temperature = {numbers[20], numbers[21]}, .off = {numbers[22] != 0.0, numbers[23] != 0.0}, .warmed = numbers[24] != 0.0});
+	overspeedBraking = numbers[27] != 0.0;
 }

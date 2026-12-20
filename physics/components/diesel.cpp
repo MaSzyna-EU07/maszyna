@@ -817,6 +817,26 @@ bool physics::Vehicle::DieselCircuitInCharge() const
 	return (EIMCtrlType == 0 || dieselCircuitTakesEffort()) && false == ShuntMode && dieselMainCircuit && dieselMainCircuit->IsDefined();
 }
 
+std::vector<physics::DieselElectricMainCircuit::Indication> physics::Vehicle::DieselCircuitIndications() const
+{
+	if (false == DieselCircuitInCharge())
+	{
+		return {};
+	}
+	auto indications{dieselMainCircuit->Indications()};
+	if (indications.empty())
+	{
+		return indications;
+	}
+	if (dieselCooling.config.enabled)
+	{
+		indications.push_back({.key = "t_nt", .value = dieselCooling.OilWater()});
+		indications.push_back({.key = "t_charge_air", .value = dieselCooling.ChargeAir()});
+	}
+	indications.push_back({.key = "fuel_rate_lh", .value = diesel.fuelConsumptionActual});
+	return indications;
+}
+
 bool physics::Vehicle::dieselCircuitTakesEffort() const
 {
 	return dieselMainCircuit && dieselMainCircuit->TakesEffort();

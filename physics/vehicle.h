@@ -820,6 +820,10 @@ class Vehicle
 	// controller (EIMCtrlType) takes them, unless the circuit is one driven by the effort that controller sets
 	// (DieselElectricMainCircuit::TakesEffort())
 	bool DieselCircuitInCharge() const;
+	// what the screens of the cab show of a main circuit in charge which has indications of its own
+	// (DieselElectricMainCircuit::Indications()): those, and with them its engine's NT water t_nt and charge air
+	// t_charge_air [deg C] by CoolingModel=HeatBalance, and the fuel it burns fuel_rate_lh [l/h]; none for any other
+	std::vector<DieselElectricMainCircuit::Indication> DieselCircuitIndications() const;
 	// the position of the master controller, counted from the highest one giving no power, on which the line contactors of
 	// a diesel-electric close: the first, or the one the main circuit of its own parts says (ExcitationSteps:), as the X of
 	// the SM41 after its S

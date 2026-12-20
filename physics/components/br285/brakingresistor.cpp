@@ -118,7 +118,7 @@ void physics::br285::BrakingResistor::Update(Inputs const &in)
 	}
 	power = std::max(in.power, 0.0);
 	auto const branchPower{power / config.branches};
-	fan = fanBy(branchPower);
+	fan = in.supplied ? fanBy(branchPower) : Fan::standing;
 	temperature += (branchPower - conductanceOf(fan) * (temperature - in.ambient)) / config.heatCapacity * in.dt;
 }
 

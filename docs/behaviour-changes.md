@@ -835,10 +835,37 @@ existing data.
   log; without the sections
   nothing warms and nothing is taken back. Not modelled: anything in the vehicle which stops the cooling of the
   converters (a test switches it off); the friction brake of the bogie off alone at its full pressure (the vehicle has
-  one brake cylinder pressure; the reference model shares it too). The temperatures do not go through the snapshot
-  yet. No shared code changes. Tests `br285: traction motors temperature`, `br285: overheated motors limit the force to
+  one brake cylinder pressure; the reference model shares it too). The temperatures go through the snapshot (the
+  entry below). No shared code changes. Tests `br285: traction motors temperature`, `br285: overheated motors limit the force to
   the continuous one`, `br285: inverter trips and resets` and those beside them in `tests/unit/test_br285_heat.cpp`.
   Notices: nobody until `dynamic` in the SVN takes `docs/br285_v1/br285.fiz`.
+- **The BR 285's whole state goes through a snapshot; the current of a phase of its motors, the screens of its cab, its
+  smoke and the AI's started engine** (no PR number yet). The record `dieselcircuit` of the BR 285's circuit has 30
+  numbers in place of 18: besides the control, the DC link, the braking resistor and the control of the slip it keeps
+  the temperature of the traction motors, those of the two converters and whether each has switched its bogie off,
+  the engine held cold and the share of the power it may give, the train protection braking over its speed, and the
+  slips of the two bogies the control of the slip went by. A vehicle restored from it runs on the same as the one
+  saved, step for step (1000 steps braking with the motors at 80 km/h with the resistor at about 250 deg C, and driving
+  with a converter switched off and the motors hot). A record of another length, or with a mark other than 0 or 1 or a
+  share of the power outside 0 to 1, restores nothing (no BR 285 record of 18 numbers was ever in a release). The
+  current of the vehicle's motors (`Im`, the dictionary's `im`, the lamps by it) is with `TraxxMotors:` `RatedMoment`
+  [N m] and `PhaseCurrent` [A] (both or neither) the current of a phase of the motor with the greatest moment, in
+  proportion to it, under 0 while they brake: the BR 285 250 A at 7088 N m, 250 A at 240 kN; without the keys the
+  share of a motor in the current the converters take from the DC link, as before. The fan of the braking resistor
+  stands while the DC link has no voltage (it takes its power from it): a hot resistor of a BR 285 whose main switch
+  opens cools by the air alone. New keys of the dictionary of the Python screens for a main circuit which has
+  indications of its own (`DieselElectricMainCircuit::Indications()`, none but for the BR 285's), only while it is in
+  charge: `engine_power_limit` (the share of its rated power the engine may give), `t_motor`, `t_inverter1`,
+  `t_inverter2`, `t_brake_resistor` [deg C], `brake_resistor_fan` (0 standing, 1 slow, 2 fast), `slip_bogie1`,
+  `slip_bogie2` [km/h], and of its engine `t_nt`, `t_charge_air` [deg C] (with `CoolingModel=HeatBalance`) and
+  `fuel_rate_lh` [l/h]; every other vehicle's dictionary is as it was. The smoke of a diesel-electric's engine goes up
+  to its rated revolutions (`EngineMaxRPM()`), which are those of its last position as before but for a circuit which
+  sets the revolutions itself (the BR 285's, 1800 rpm, with no `WWList`); the AI takes such a vehicle's engine as
+  started over 0.8 of the idling revolutions of its load line (600 rpm), where it took the empty first position's 0.
+  Not done (for later): a fuel tank and `fuel_level_*`, the `fEIMParams` row of the BR 285, `tractionacmotor:` and
+  `inverter:` sounds for a diesel-electric, a second fan sound of the resistor. Tests `br285: snapshot round trip` and
+  those beside it in `tests/unit/test_br285_snapshot.cpp`. Notices: nobody until `dynamic` in the SVN takes
+  `docs/br285_v1/br285.fiz`; the TRAXX screen script (SVN) may read the new keys.
 
 ## Sound
 
@@ -955,3 +982,4 @@ All optional; without the key everything is as before. The data files are in the
 | `.fiz` `TraxxDrive:` `TrainBrakeForceR`, `TrainBrakeForcePG` [kN, default 0: the motors don't brake by the train brake], `TrainBrakeMinDrop` [bar, default 0], `EmergencyBrakeForce` [kN, default 0], `EmergencyPipePressure` [bar, default 0: no emergency application seen] | The BR 285 braking with its motors by the brake pipe, the friction brake for the rest, see Physics and scenery. Needs `DynBrakeForce` and `HiPP` over `LoPP` to do anything. | `docs/br285_v1/br285.fiz` (`TrainBrakeForceR=130 TrainBrakeForcePG=100 TrainBrakeMinDrop=0.15 EmergencyBrakeForce=30 EmergencyPipePressure=2.5`; also `Brake:` `CompressorPower=Converter CompressorSpeed=0.0489`, `Engine:` `CompressorShaftPower=26.1 CompressorIdleShare=0`, `Cntrl.` `LocalBrakeTraxx=Yes`; its `Engine:` `CompressorShaftPower=26.1 CompressorIdleShare=0` were later replaced by `TraxxDrive:` `CompressorDraw=26.1`, the row below). | no PR number yet |
 | `.fiz` `Cooling:` `OilThermostat=Water` (any case), `ChargeAirRise` [K at the rated power, at least 0, default 0], `HydrostaticFan=Yes`; `TraxxDrive:` `CompressorDraw` [kW], `DerateAlt` [m], `DerateTemp` [deg C], `DerateSlope` [m/K], `DeratePer100m`, `DerateLeast` [0 to 1], `ChargeAirLimit`, `ChargeAirReset` [deg C], `ChargeAirDerate` [0 to 1] | The second circuit of the cooling by its own water and the charge air over it, a fan whose speed doesn't go with the revolutions of the engine; the BR 285's compressor on the DC link, its power by the air and the height and by its charge air, see Physics and scenery. `ChargeAirLimit` needs `ChargeAirReset`, and `DeratePer100m` needs `DerateAlt` and `DerateTemp` (each over 0): without them the circuit is left undefined, with one line in the log. | `docs/br285_v1/br285.fiz`. | no PR number yet |
 | `.fiz` `Polach:` `SandMu0Gain` [over 0, default 1]; `TraxxSlipControl:` with `SlipTarget` [over 0], `SlipGain` [1/s per km/h, over 0], `SlipRecovery` [1/s, over 0], `SlipLeast` [over 0 to 1] (all needed with the section), `SandSlip` [km/h, default 0: no sand], `SandRelease` [0 to 1, default 1], `SandHold` [s, default 0], `SandMaxSpeed` [km/h, default 0: no sand], rows of the speed [km/h, rising from 0] and the slip [km/h, over 0] ... `END-TSC` | The sand of any rail by a factor of its mu0; the BR 285's control of the slip and its sand, see Physics and scenery. | `docs/br285_v1/br285.fiz`. | no PR number yet |
+| `.fiz` `TraxxMotors:` with `ContinuousForce` [kN], `ContinuousRise` [K], `ContinuousSpeed` [km/h], `CopperShare` [0 to 1], `LossSpeedMax` [km/h], `HeatTime` [s], `LowFanCooling` [0 to 1], `DerateFrom`, `DerateTo` [deg C] (all needed with the section), `RatedMoment` [N m] and `PhaseCurrent` [A] (both or neither); `TraxxInverters:` with `BogiePower` [kW], `BogieRise` [K], `HeatTime` [s], `UncooledShare` [0 to 1], `TripTemp`, `ResetTemp` [deg C] (all needed with the section) | The heat of the BR 285's traction motors and converters and the current of a phase of its motors, see Physics and scenery. | `docs/br285_v1/br285.fiz`. | no PR number yet |

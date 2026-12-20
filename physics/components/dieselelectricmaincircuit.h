@@ -236,6 +236,16 @@ class DieselElectricMainCircuit
 	// of a circuit which takes the effort: after its last step its control of the slip asks for sand, which the vehicle
 	// then gives as its automatic sanding
 	virtual bool SandRequested() const { return false; }
+	// what a circuit shows the screens of the cab besides what every vehicle shows them: a key of the dictionary of the
+	// Python screens and its value
+	struct Indication
+	{
+		std::string_view key;
+		double value{0.0};
+	};
+	// after its last step; none by default, and then the vehicle adds none of the keys of the indications of its engine
+	// either (physics::Vehicle::DieselCircuitIndications())
+	virtual std::vector<Indication> Indications() const { return {}; }
 
 	// a snapshot
 

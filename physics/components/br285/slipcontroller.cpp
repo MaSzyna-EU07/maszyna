@@ -120,4 +120,5 @@ void physics::br285::SlipController::Restore(State const &saved)
 	sanding = saved.sanding;
 	sandLeft = saved.sandLeft;
 	sandEffort = saved.sandEffort;
+	slip = saved.slip;
 }

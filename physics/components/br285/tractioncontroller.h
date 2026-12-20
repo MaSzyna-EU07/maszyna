@@ -235,8 +235,12 @@ class TractionController
 		double blendedBrakeForce{-1.0};
 		bool mainAirLocked{false};
 		bool chargeAirAlarm{false};
+		// the engine held cold at the step before, which the force of a bogie switched off goes by, and the share of the
+		// power PowerShare() shows until the next step
+		bool engineCold{false};
+		double powerShare{1.0};
 	};
-	State Save() const { return {force, targetRevolutions, blendedBrakeForce, mainAirLocked, chargeAirAlarm}; }
+	State Save() const { return {force, targetRevolutions, blendedBrakeForce, mainAirLocked, chargeAirAlarm, engineCold, powerShare}; }
 	void Restore(State const &saved);
 
   private:

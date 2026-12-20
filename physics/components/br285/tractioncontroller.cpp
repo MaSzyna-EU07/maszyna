@@ -307,4 +307,6 @@ void physics::br285::TractionController::Restore(State const &saved)
 	blendedBrakeForce = saved.blendedBrakeForce;
 	mainAirLocked = saved.mainAirLocked;
 	chargeAirAlarm = saved.chargeAirAlarm;
+	engineCold = saved.engineCold;
+	powerShare = saved.powerShare;
 }

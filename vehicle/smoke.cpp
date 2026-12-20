@@ -26,7 +26,10 @@ double engine_load(physics::Vehicle const &Physics) {
 		// starting up, it puffs harder the faster it turns
 		return ((Physics.enrot / 4) * 0.01);
 	}
-	auto const rpmrise{(Physics.DElist[Physics.MainCtrlPosNo].RPM - Physics.enrot) / 60};
+	// up to the revolutions of the last position, or those its drive rates a diesel-electric's engine at: those of the
+	// last position too, unless its main circuit sets them itself
+	auto const maxRpm{Physics.EngineType == TEngineType::DieselElectric ? Physics.EngineMaxRPM() : Physics.DElist[Physics.MainCtrlPosNo].RPM};
+	auto const rpmrise{(maxRpm - Physics.enrot) / 60};
 	if (Physics.DirAbsolute == 0 || Physics.Im == 0) {
 		// idling: speeding up to the revolutions of the master controller
 		return ((rpmrise * 0.02) * (Physics.EnginePower * 0.005));

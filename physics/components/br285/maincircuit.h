@@ -64,6 +64,11 @@ class MainCircuit final : public DieselElectricMainCircuit
 		// OverspeedBrakeSpeed: the speed over which the train protection vents the brake pipe, for as long as the
 		// vehicle stays over it [m/s]; 0, the key isn't there: it doesn't
 		double overspeedBrakeSpeed{0.0};
+		// RatedMoment [N m] and PhaseCurrent [A] of TraxxMotors:, together: the current of a phase of a traction motor
+		// at that moment at its shaft, which it takes in proportion to its moment; 0, the keys aren't there: the current
+		// of a motor shown is its share of what the traction converters take from the DC link
+		double ratedMoment{0.0};
+		double phaseCurrent{0.0};
 	};
 	Config config; // written only by the reader of the .fiz
 
@@ -86,7 +91,8 @@ class MainCircuit final : public DieselElectricMainCircuit
 	// of the DC link: what the rectifier gives it
 	double Current() const override { return link.Current(); }
 	double Voltage() const override { return link.Voltage(); }
-	// of the DC link, the share of a motor in what the traction converters take
+	// of a phase of the motor with the greatest moment, by RatedMoment and PhaseCurrent, under 0 while the motors give
+	// the power back; without the keys, of the DC link, the share of a motor in what the traction converters take
 	double GreatestMotorCurrent() const override;
 	// what the traction converter of a bogie takes from the DC link: 1, of the first one, 2, of the second
 	double AmmeterCurrent(int ammeter) const override;
@@ -112,6 +118,11 @@ class MainCircuit final : public DieselElectricMainCircuit
 	bool GuardsEngine() const override { return true; }
 	// the control of the slip asks for sand
 	bool SandRequested() const override { return slipControl.IsSanding(); }
+	// for the screens of the cab: the share of its rated power the engine may give (engine_power_limit), the
+	// temperatures of the traction motors, of the converters of the two bogies and of the braking resistor (t_motor,
+	// t_inverter1, t_inverter2, t_brake_resistor [deg C]), the fan of the resistor (brake_resistor_fan: 0 standing, 1
+	// slow, 2 fast) and the slip of the two bogies the control of the slip went by (slip_bogie1, slip_bogie2 [km/h])
+	std::vector<Indication> Indications() const override;
 
 	std::string_view RecordName() const override { return "dieselcircuit"; }
 	std::vector<double> SaveNumbers() const override;
@@ -146,8 +157,12 @@ class MainCircuit final : public DieselElectricMainCircuit
 	// shaft, the voltage and the two currents of the DC link, and of the braking resistor the temperature, the power,
 	// the fan and whether the temperature is its own yet, and of the control again the force left to the friction brake,
 	// the interlock of the main reservoir and the alarm of the charge air, and of the control of the slip the shares of
-	// the two bogies, the sand, how long it is still held for and the effort it was asked for at
-	static constexpr std::size_t snapshotNumbers{18};
+	// the two bogies, the sand, how long it is still held for and the effort it was asked for at; then the temperature of
+	// the traction motors and whether it is their own yet, the temperatures of the two converters, whether each has its
+	// bogie switched off and whether their temperatures are their own yet, of the control the engine held cold and the
+	// share of the power the engine may give, the train protection braking for the speed, and the slips of the two
+	// bogies the control of the slip went by
+	static constexpr std::size_t snapshotNumbers{30};
 
   private:
 	void readResistor(std::string const &line);

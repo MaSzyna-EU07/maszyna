@@ -86,8 +86,9 @@ class SlipController
 		bool sanding{false};
 		double sandLeft{0.0};
 		double sandEffort{0.0};
+		std::array<double, bogies> slip{}; // what Slip() shows until the next step
 	};
-	State Save() const { return {share, sanding, sandLeft, sandEffort}; }
+	State Save() const { return {share, sanding, sandLeft, sandEffort, slip}; }
 	void Restore(State const &saved);
 
   private:
