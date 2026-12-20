@@ -354,8 +354,8 @@ TController::scan_obstacles( double const Range ) {
         }
     }
     // a car waits at a level crossing while a train comes, also where the road tells it nothing of the trains
-    ClosedCrossing = is_car() ?
-        frontvehicle->find_closed_crossing( routescandirection, obstaclescanrange ) :
+    closedCrossing = is_car() ?
+        frontvehicle->FindClosedCrossing( routescandirection, obstaclescanrange ) :
         std::nullopt;
 }
 

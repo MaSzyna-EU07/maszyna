@@ -283,15 +283,15 @@ TController::adjust_desired_speed_for_obstacles() {
         VelDesired = fVelMax; // bo VelDesired<0 oznacza prędkość maksymalną
 
     // a car stops short of a level crossing a train keeps closed as short of a vehicle standing there, unless it is too near to
-    if( ClosedCrossing.has_value() && crossing_yield::stops( vel, *ClosedCrossing ) ) {
-        auto const advice { crossing_yield::advise( vel, *ClosedCrossing ) };
+    if( closedCrossing.has_value() && crossing_yield::Stops( vel, *closedCrossing ) ) {
+        auto const advice { crossing_yield::Advise( vel, *closedCrossing ) };
         VelDesired = min_speed( VelDesired, std::floor( advice.velocity ) );
-        ActualProximityDist = std::min( ActualProximityDist, crossing_yield::stopping_gap( *ClosedCrossing ) );
+        ActualProximityDist = std::min( ActualProximityDist, crossing_yield::StoppingGap( *closedCrossing ) );
         if( advice.acceleration < 0.0 ) {
             AccPreferred = std::min( advice.acceleration, AccPreferred );
         }
         // and keeps an eye on it while braking for it or near it, standing too (crossing_yield::creep)
-        if( advice.acceleration < 0.0 || *ClosedCrossing < car_following::watch_distance ) {
+        if( advice.acceleration < 0.0 || *closedCrossing < car_following::watchDistance ) {
             ReactionTime = std::min( ReactionTime, 0.1 );
         }
     }

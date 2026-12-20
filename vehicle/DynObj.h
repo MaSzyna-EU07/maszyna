@@ -1307,9 +1307,9 @@ public:
     auto find_vehicle( int const Direction, double const Range, bool const InLine = false ) const -> std::tuple<TDynamicObject *, int, double, bool>;
     // the AI of a road vehicle at the level crossings of the road collisions (vehicle/crossingyield.h): how far [m] its end at
     // the coupler Direction is short of the room of the rails at the nearest crossing on its way within Range that a train keeps
-    // closed, less than 0 when it is already in it. none where there is no such crossing, or without the road collisions, which
-    // don't look for the crossings then
-    std::optional<double> find_closed_crossing( int const Direction, double const Range ) const;
+    // closed, less than 0 when it is already in it. none where there is no such crossing, or without the road collisions acting
+    // (physics.collisions new, physics.collisions.road) or with physics.collisions.road.yield no
+    std::optional<double> FindClosedCrossing( int const Direction, double const Range ) const;
     // a test run without the assets: own_draw_key() of the name, the part of the seeds of its engines which is the vehicle's own
     // (vehicle_table::update()), made at the first use
     mutable std::optional<std::uint32_t> m_drawkey;
@@ -1448,11 +1448,11 @@ public:
         tracks_changed();
     // the level crossings of the road collisions, none before the first update made them or without the road collisions
     RoadZones const *
-        road_zones() const;
-    // whether the rail vehicles near the level crossing keep it closed to the road traffic (crossing_yield::closed()): looked at
+        CrossingZones() const;
+    // whether the rail vehicles near the level crossing keep it closed to the road traffic (crossing_yield::Closed()): looked at
     // again at most once a second of the simulation, for the drivers of the cars, which are updated one after another
     bool
-        crossing_closed( LevelCrossing const &Crossing ) const;
+        CrossingClosed( LevelCrossing const &Crossing ) const;
     // a test run without the assets: the frames of the engines of the vehicles' draws count from the start of the test
     void
         restart_draws() { m_drawframe = 0; }

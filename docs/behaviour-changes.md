@@ -306,6 +306,13 @@ existing data.
   km/h`) and nothing acts; `crashdamage no` and the debug mode leave only the log lines too. At the start the log says
   how many crossings the zones were made for (`road collisions: the crossing zones of ...`). Needs: nothing;
   `physics.collisions.road no` or `physics.collisions old` bring back the earlier behaviour.
+- **Cars of the AI wait short of a level crossing while a train is on it or comes** (#964, `physics.collisions.road.yield`,
+  default `yes`): with the road collisions acting (`physics.collisions new` and `physics.collisions.road yes`), a road
+  vehicle of the AI stops 2.5 m short of the room of the rails while a rail vehicle is on the crossing or would come to it
+  within 30 s, looked for 1.5 km along the rails to each side, also where the road of an older scenery tells it nothing of
+  the trains. One too near to stop (it would need more than 6 m/s²) goes on over it. Before, the traffic drove on under
+  the trains, which the road collisions make wrecks of. Notices: cars queue at the crossings before the trains; with
+  `monitor` they drive on as before. Needs: nothing; `physics.collisions.road.yield no` brings back the earlier behaviour.
 - **A switch run through from its frog end is told and kept** (#587): `switch <name> run through by <vehicle> at
   <v> km/h` in the log with any `physics.derailment`, the switch keeps it for the rest of the run (and in snapshots),
   and a scenery that declares the memory cell and event `__simulation.runthrough` is told. With `physics.derailment new`

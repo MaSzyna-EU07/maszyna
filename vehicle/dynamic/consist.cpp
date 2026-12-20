@@ -56,6 +56,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/application.h"
 #include "vehicle/dynamic/internal.h"
 #include "vehicle/dynamic/roadzones.h"
+#include "vehicle/crossingyield.h"
 
 
 
@@ -428,12 +429,13 @@ nearestClosedCrossing( RoadZones const &Zones, TTrack const &Track, int const Di
     }
     std::optional<double> result;
     for( auto const *crossing : *crossings ) {
+        auto const edges { crossing_yield::EdgesOf( Direction, crossing->roadFrom, crossing->roadTo ) };
         // the end of the room of the rails on the way of the vehicle behind it: it is past this crossing
-        if( ahead( Track, Direction > 0 ? crossing->roadTo : crossing->roadFrom ) < 0.0
-         || false == simulation::Vehicles.crossing_closed( *crossing ) ) {
+        if( ahead( Track, edges.exit ) < 0.0
+         || false == simulation::Vehicles.CrossingClosed( *crossing ) ) {
             continue;
         }
-        auto const front { ahead( Track, Direction > 0 ? crossing->roadFrom : crossing->roadTo ) };
+        auto const front { ahead( Track, edges.entry ) };
         result = std::min( result.value_or( front ), front );
     }
     return result;
@@ -442,9 +444,16 @@ nearestClosedCrossing( RoadZones const &Zones, TTrack const &Track, int const Di
 } // namespace
 
 std::optional<double>
-TDynamicObject::find_closed_crossing( int const Direction, double const Range ) const {
+TDynamicObject::FindClosedCrossing( int const Direction, double const Range ) const {
 
-    auto const *zones { simulation::Vehicles.road_zones() };
+    // physics.collisions.road.yield, and the road collisions acting, not only watched (monitor), with which the vehicles are to
+    // behave as before
+    if( false == Global.collisionsRoadYield
+     || false == Global.collisionsRoad
+     || Global.collisions != global_settings::collision_model::physical ) {
+        return std::nullopt;
+    }
+    auto const *zones { simulation::Vehicles.CrossingZones() };
     auto const *track { RaTrackGet() };
     if( zones == nullptr || track == nullptr ) {
         return std::nullopt;
@@ -467,11 +476,11 @@ TDynamicObject::find_closed_crossing( int const Direction, double const Range ) 
         glm::dvec3 point;
         glm::vec3 rotation;
         Road.Segment->RaPositionGet( Along, point, rotation );
-        return ( point.x - end.x ) * heading.x + ( point.z - end.z ) * heading.z; };
+        return crossing_yield::Ahead( end, heading, point ); };
 
     // a road of a hundred tracks within the range is a road of pieces shorter than any car
     constexpr int mostTracks { 100 };
-    for( auto count { 0 }; count < mostTracks; ++count ) {
+    for( auto count { 0 }; track != nullptr && count < mostTracks; ++count ) {
         if( auto const result { nearestClosedCrossing( *zones, *track, direction, ahead ) }; result.has_value() ) {
             return result;
         }
@@ -479,10 +488,9 @@ TDynamicObject::find_closed_crossing( int const Direction, double const Range ) 
             break;
         }
         track = vehicle_dynamic::NextTrack( track, direction );
-        if( track == nullptr ) {
-            break;
+        if( track != nullptr ) {
+            covered += track->Length();
         }
-        covered += track->Length();
     }
     return std::nullopt;
 }

@@ -387,12 +387,12 @@ void vehicle_table::roadWreckContact(TDynamicObject &loose, derail_motion::footp
 	}
 }
 
-RoadZones const *vehicle_table::road_zones() const
+RoadZones const *vehicle_table::CrossingZones() const
 {
 	return roadZones != nullptr && roadZones->TrackCount() > 0 ? roadZones.get() : nullptr;
 }
 
-bool vehicle_table::crossing_closed(LevelCrossing const &crossing) const
+bool vehicle_table::CrossingClosed(LevelCrossing const &crossing) const
 {
 	// [s] of the simulation between two looks at the same crossing: a train at 160 km/h comes 44 m nearer meanwhile
 	constexpr double recheck{1.0};
@@ -405,18 +405,11 @@ bool vehicle_table::crossing_closed(LevelCrossing const &crossing) const
 	}
 	// the half width of the room of the road along the rails
 	auto const halfRoad{0.5 * std::abs(crossing.railTo - crossing.railFrom)};
-	std::vector<crossing_yield::train> trains;
+	std::vector<crossing_yield::Train> trains;
 	auto const gather = [&crossing, halfRoad, &trains](TTrack const &rail) {
 		for (auto const *vehicle : rail.Dynamics)
 		{
-			// in the plan, straight: never further than along the rails, so a train is found as near or nearer
-			glm::dvec3 apart{crossing.point - vehicle->GetPosition()};
-			apart.y = 0.0;
-			auto const distance{glm::length(apart)};
-			crossing_yield::train train;
-			train.distance = distance - 0.5 * vehicle->GetLength() - halfRoad;
-			train.closing = distance > 1e-3 ? glm::dot(guideOf(*vehicle) * vehicle->physics->V(), apart / distance) : 0.0;
-			trains.emplace_back(train);
+			trains.emplace_back(crossing_yield::TrainAt(crossing.point, halfRoad, vehicle->GetPosition(), vehicle->GetLength(), guideOf(*vehicle) * vehicle->physics->V()));
 		}
 	};
 	gather(*crossing.rail);
@@ -425,12 +418,8 @@ bool vehicle_table::crossing_closed(LevelCrossing const &crossing) const
 		auto direction{side};
 		auto const *rail{crossing.rail};
 		auto covered{side > 0 ? rail->Length() - crossing.railTo : crossing.railFrom};
-		for (auto count{0}; count < mostTracks; ++count)
+		for (auto count{0}; covered < crossing_yield::lookRange && count < mostTracks; ++count)
 		{
-			if (covered >= crossing_yield::look_range)
-			{
-				break;
-			}
 			rail = vehicle_dynamic::NextTrack(rail, direction);
 			if (rail == nullptr || rail == crossing.rail)
 			{
@@ -440,7 +429,7 @@ bool vehicle_table::crossing_closed(LevelCrossing const &crossing) const
 			covered += rail->Length();
 		}
 	}
-	auto const closed{crossing_yield::closed(trains)};
+	auto const closed{crossing_yield::Closed(trains)};
 	crossing.look.Store(now, closed);
 	return closed;
 }

@@ -23,18 +23,18 @@ http://mozilla.org/MPL/2.0/.
 class TTrack;
 class path_table;
 
-// what vehicle_table::crossing_closed() found last at a level crossing, and when. the only part of a crossing which changes after
+// what vehicle_table::CrossingClosed() found last at a level crossing, and when. the only part of a crossing which changes after
 // RoadZones made it, so guarded, for the drivers of the cars which might some day be updated at once
-class crossing_look
+class CrossingLook
 {
 public:
-	crossing_look() = default;
+	CrossingLook() = default;
 	// a copy of a crossing is looked at anew
-	crossing_look(crossing_look const &) {}
-	crossing_look(crossing_look &&) noexcept {}
-	crossing_look &operator=(crossing_look const &) { return *this; }
-	crossing_look &operator=(crossing_look &&) noexcept { return *this; }
-	~crossing_look() = default;
+	CrossingLook(CrossingLook const &) {}
+	CrossingLook(CrossingLook &&) noexcept {}
+	CrossingLook &operator=(CrossingLook const &) { return *this; }
+	CrossingLook &operator=(CrossingLook &&) noexcept { return *this; }
+	~CrossingLook() = default;
 	// what was found less than Within [s] before Now, if anything
 	std::optional<bool> Recent(double const Now, double const Within) const
 	{
@@ -69,7 +69,7 @@ struct LevelCrossing
 	double railFrom{0.0}; // [m] the same along the rail track
 	double railTo{0.0};
 	glm::dvec3 point{0.0}; // where the axes of the two come nearest to each other
-	crossing_look look;
+	CrossingLook look;
 };
 
 // the crossing zones of the road collisions of vehicle_table::updateRoadContacts() (vehicle/roadcontact.h): the tracks
