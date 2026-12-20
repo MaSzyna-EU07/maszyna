@@ -1851,6 +1851,26 @@ state_serializer::load_region_groups( std::vector<std::vector<std::uint64_t>> co
     }
 }
 
+void
+state_serializer::load_launched_regions() {
+
+    auto const &launches { simulation::Events.deferred_launches() };
+    std::vector<std::uint64_t> launched;
+    launched.reserve( launches.size() );
+    std::ranges::copy( std::views::keys( launches ), std::back_inserter( launched ) );
+    auto const waiting { world_logic_cache::LaunchRegions( m_regions.state->replaytable, std::move( launched ), m_regions.waiting ) };
+    if( waiting.empty() ) {
+        return;
+    }
+    WriteLog( std::format( "Logic regions: {} load for the events launched in them (world.regions)", waiting.size() ) );
+    load_regions( waiting );
+    // no vehicle may be near them: they stay as long as a region a vehicle left does
+    auto const now { Timer::GetTime() };
+    for( auto const region : waiting ) {
+        m_regionseen[ region ] = now;
+    }
+}
+
 std::vector<std::uint64_t>
 state_serializer::waiting_among( std::vector<std::uint64_t> const &Regions ) const {
 
@@ -1912,6 +1932,8 @@ state_serializer::update_regions( double const Deltatime ) {
     if( m_regions.state == nullptr ) {
         return;
     }
+    // the events launched in regions which wait run in the next frame, as in a scenery loaded whole, not once a vehicle comes near
+    load_launched_regions();
     m_regions.sincecheck += Deltatime;
     if( m_regions.sincecheck < 1.0 ) {
         return;
