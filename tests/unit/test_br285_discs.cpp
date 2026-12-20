@@ -148,8 +148,10 @@ TEST_CASE("br285: disc temperature after two stops from 140 km/h") {
 	// between them, in air of 20 deg C. the core stays under 400 deg C. the reference model gives 107.0 deg C of the
 	// core with its code's heat share of 0.742; with the 0.93 of the papers, which the file has, 61.3 MJ a stop, the
 	// faces 83.29 / 134.74 deg C and the core 76.57 / 128.95 deg C at the end of the stops, the faces 154.0 deg C at the
-	// most. measured: 61.23 / 61.26 MJ, the faces 83.33 / 134.14, the core 76.50 / 128.27, the faces 153.36 deg C at the
-	// most, the core 128.77
+	// most. the reference model starts each stop with the cylinders empty: so does the locomotive, which stands 60 s
+	// with the handle at running and its vigilance acknowledged (unacknowledged, it brakes again and the cylinders stay
+	// full). measured: 61.23 / 61.27 MJ, the faces 83.33 / 134.70, the core 76.50 / 128.81, the faces 154.01 deg C at
+	// the most, the core 129.32
 	air_temperature const air{20.f};
 	braking run;
 	auto core{0.0};
@@ -162,12 +164,18 @@ TEST_CASE("br285: disc temperature after two stops from 140 km/h") {
 		surface = std::max(surface, discs.SurfaceTemperature());
 		share = std::min(share, discs.FrictionShare());
 	}};
+	struct stopped {
+		double energy; // of the brake [J]
+		double surface; // at the end of the stop [deg C]
+		double core;
+	};
+	std::array<stopped, 2> stops{};
 	std::string measured;
+	// the discs at the air's temperature, the cylinders empty
+	run.release(0.0);
 	for (int stop = 1; stop <= 2; ++stop) {
-		// standing until the cylinders are empty, then at once at 140 km/h, as the reference model starts each stop: after
-		// the emergency application the brake pipe fills again in its own time, and the cylinders are still full after
-		// the 60 s (held at 140 km/h with them full, the discs would take heat no stop gives them)
-		run.release(0.0);
+		// at once at 140 km/h with the cylinders empty, as the reference model starts each stop (held at 140 km/h with
+		// them full, the discs would take heat no stop gives them)
 		test::HoldSpeed(run.driven, 140.0, 0.5);
 		run.loco->BrakeLevelSet(run.position(bh_EB));
 		auto distance{0.0};
@@ -182,16 +190,35 @@ TEST_CASE("br285: disc temperature after two stops from 140 km/h") {
 		}
 		REQUIRE(time < 200.0);
 		auto const &discs{run.circuit().DiscsHeat()};
+		stops[stop - 1] = {energy, discs.SurfaceTemperature(), discs.CoreTemperature()};
 		measured += std::format("stop {}: {:.1f} m in {:.2f} s, {:.2f} MJ of the brake, faces {:.2f} deg C, core {:.2f} deg C", stop, distance, time, energy / 1.0e6, discs.SurfaceTemperature(), discs.CoreTemperature());
+		// standing 60 s, on if the cylinders weren't empty yet (the time is printed), the vigilance acknowledged
 		run.loco->BrakeLevelSet(run.position(bh_RP));
-		for (int step = 0; step < 6000; ++step) {
+		auto standing{0.0};
+		while ((standing < 60.0 - 0.5 * test::heldStep || run.loco->brakes.cylinderPressure > 0.005) && standing < 300.0) {
+			if (run.driven.cab.SecuritySystem.is_blinking()) {
+				run.driven.cab.SecuritySystemReset();
+			}
 			follow();
+			standing += test::heldStep;
 		}
-		measured += std::format(", after 60 s standing faces {:.2f} deg C, core {:.2f} deg C; ", discs.SurfaceTemperature(), discs.CoreTemperature());
+		REQUIRE(run.loco->brakes.cylinderPressure <= 0.005);
+		CHECK(standing < 60.0 + 0.5 * test::heldStep);
+		measured += std::format(", after {:.1f} s standing faces {:.2f} deg C, core {:.2f} deg C; ", standing, discs.SurfaceTemperature(), discs.CoreTemperature());
 	}
 	MESSAGE(std::format("{}at the most: faces {:.2f} deg C, core {:.2f} deg C, the share of the friction kept {:.4f}", measured, surface, core, share));
 	CHECK(core < 400.0);
 	CHECK(share == 1.0);
+	// the vehicle hands its discs the heat of its brake: the reference model's within 1 %
+	CHECK(stops[0].core > 60.0);
+	for (auto const &each : stops) {
+		CHECK(each.energy == doctest::Approx(61.30e6).epsilon(0.01));
+	}
+	CHECK(stops[0].surface == doctest::Approx(83.29).epsilon(0.01));
+	CHECK(stops[0].core == doctest::Approx(76.57).epsilon(0.01));
+	CHECK(stops[1].surface == doctest::Approx(134.74).epsilon(0.01));
+	CHECK(stops[1].core == doctest::Approx(128.95).epsilon(0.01));
+	CHECK(surface == doctest::Approx(153.99).epsilon(0.01));
 }
 
 TEST_CASE("br285: the heat of the brake discs is the file's to give") {

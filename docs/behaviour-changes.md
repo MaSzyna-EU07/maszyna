@@ -886,12 +886,13 @@ existing data.
   (`DieselElectricMainCircuit::UpdateBrakeHeat()` and `BrakeHeatFactor()`, nothing and 1 but for the BR 285's). The BR
   285: 16 rings of 1040 by 660 by 25 mm of cast iron (92.59 kg each), 3 mm, 0.93, 10 + 3.5 * v ^ 0.8, 0.6, 300 to 450
   deg C, 0.15. Two emergency stops from 140 km/h in R on the friction brake alone with 60 s standing between them warm
-  the core to 128.8 deg C (the reference model with the same 0.93: 129.0), far under the 400 deg C the discs may have, and the faces to 153.4 deg C, so the brake loses no friction by its heat in
-  them. The ice on the discs is not this part's: it stays with the weather of the brakes
-  (`physics.weather.brakes`). The record `dieselcircuit` grows from 30 to 33 numbers (the temperatures of the faces and
-  of the core and whether they are the discs' own yet); a record of 30 restores nothing. Tests `br285: disc temperature
-  after two stops from 140 km/h` and those beside it in `tests/unit/test_br285_discs.cpp`. Notice: nobody until
-  `dynamic` in the SVN takes `docs/br285_v1/br285.fiz`.
+  the core to 128.8 deg C by the end of the second (the reference model with the same 0.93: 129.0), far under the 400
+  deg C the discs may have, and the faces to 154.0 deg C at the most (the reference model: 154.0), so the brake loses
+  no friction by its heat in them. `FadeFrom` and `FadeTo` are both needed with the section. The ice on the discs is
+  not this part's: it stays with the weather of the brakes (`physics.weather.brakes`). The record `dieselcircuit`
+  grows from 30 to 33 numbers (the temperatures of the faces and of the core and whether they are the discs' own yet);
+  a record of 30 restores nothing. Tests `br285: disc temperature after two stops from 140 km/h` and those beside it
+  in `tests/unit/test_br285_discs.cpp`. Notice: nobody until `dynamic` in the SVN takes `docs/br285_v1/br285.fiz`.
 
 ## Sound
 
