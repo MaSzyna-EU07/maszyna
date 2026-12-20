@@ -90,6 +90,12 @@ bool isMark(double const number)
 	return number == 0.0 || number == 1.0;
 }
 
+// a temperature of a snapshot [deg C]: not under the absolute zero, and not over what no part of the circuit survives
+bool isTemperature(double const number)
+{
+	return number >= -273.15 && number <= 1000.0;
+}
+
 // what the engine can give its shaft at the revolutions it has [W]: its moment at full fuel, no more than its air burns
 // at the boost it has; none while it doesn't run by its governor
 double enginePower(physics::DieselGovernor const *const governor, double const revolutions)
@@ -724,6 +730,11 @@ physics::DieselElectricMainCircuit::Numbers physics::br285::MainCircuit::Numbers
 	// the marks of the heat of the motors and of the converters, of the engine cold and of the train protection: 0 or
 	// 1; the share of the power the engine may give 0 to 1
 	if (false == std::ranges::all_of(std::array<std::size_t, 6>{19, 22, 23, 24, 25, 27}, [numbers](std::size_t const index) { return isMark(numbers[index]); }) || numbers[26] < 0.0 || numbers[26] > 1.0)
+	{
+		return {};
+	}
+	// the temperatures of the braking resistor, of the motors and of the two converters
+	if (false == std::ranges::all_of(std::array<std::size_t, 4>{6, 18, 20, 21}, [numbers](std::size_t const index) { return isTemperature(numbers[index]); }))
 	{
 		return {};
 	}

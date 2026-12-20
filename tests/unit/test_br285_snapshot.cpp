@@ -18,6 +18,7 @@
 #include "drive.h"
 #include "logcapture.h"
 #include "physics/components/br285/brakingresistor.h"
+#include "physics/components/drive.h"
 #include "physics/components/br285/maincircuit.h"
 #include "scratch.h"
 #include "simulation/simulationsnapshot.h"
@@ -218,6 +219,19 @@ TEST_CASE("br285: the numbers of the heat, of the cold engine and of the train p
 	wrong = numbers;
 	wrong[18] = std::nan("");
 	CHECK(taking->NumbersOf(wrong).count == 0);
+	// the temperatures of the resistor, of the motors and of the converters: from the absolute zero to 1000 deg C
+	for (std::size_t const index : std::array<std::size_t, 4>{6, 18, 20, 21}) {
+		CAPTURE(index);
+		wrong = numbers;
+		wrong[index] = 1.0e6;
+		CHECK(taking->NumbersOf(wrong).count == 0);
+		wrong[index] = -300.0;
+		CHECK(taking->NumbersOf(wrong).count == 0);
+		wrong[index] = -273.15;
+		CHECK(taking->NumbersOf(wrong).count == numbers.size());
+		wrong[index] = 1000.0;
+		CHECK(taking->NumbersOf(wrong).count == numbers.size());
+	}
 }
 
 TEST_CASE("br285: the current of a phase of a motor goes with its moment") {
@@ -374,24 +388,90 @@ TEST_CASE("br285: the fan of the braking resistor stands without the DC link") {
 	}
 }
 
-TEST_CASE("br285: the smoke of its engine and the AI's started engine go by the revolutions its circuit sets") {
-	// the BR 285 has no table of the positions (WWList): the rated and the idling revolutions are those of its load line
+TEST_CASE("br285: a whole record of the earlier layout of 18 numbers restores nothing") {
+	// the circuit's 18 numbers of before the heat went into the record, followed by the vehicle's shares of the force
+	// and its fuse, as a record of that build had them
+	air_temperature const air{20.f};
+	test::reseed_random();
+	rolling first;
+	full_brake(first.driven);
+	test::HoldSpeed(first.driven, 80.0, 60.0);
+	auto saved{test::SnapshotOf(first.loco.physics())};
+	auto const numbers{simulation::snapshot::text_numbers(saved.text("dieselcircuit"))};
+	REQUIRE(numbers.size() > physics::br285::MainCircuit::snapshotNumbers);
+	std::vector<double> older{numbers.begin(), numbers.begin() + 18};
+	older.insert(older.end(), numbers.begin() + physics::br285::MainCircuit::snapshotNumbers, numbers.end());
+	saved.set("dieselcircuit", simulation::snapshot::numbers_text(older));
+	vehicle fresh{definition::source(br285_fiz), 0.0, "br285", 1};
+	rig(fresh);
+	auto const before{fresh->DieselCircuit()->SaveNumbers()};
+	simulation::snapshot::apply_mover(fresh.physics(), saved);
+	CHECK(fresh->DieselCircuit()->SaveNumbers() == before);
+	CHECK(circuit_of(fresh).Resistor().Temperature() != first.circuit().Resistor().Temperature());
+	static_cast<void>(simulation::snapshot::take_refusals());
+}
+
+TEST_CASE("br285: the smoke of its engine goes by the revolutions its circuit sets, and on while its motors brake") {
+	// the BR 285 has no table of the positions (WWList): the rated revolutions are those of its load line
 	air_temperature const air{20.f};
 	rolling run;
 	auto const &loco{run.loco.physics()};
 	REQUIRE(loco.DElist[loco.MainCtrlPosNo].RPM == 0.0);
-	REQUIRE(loco.DElist[0].RPM == 0.0);
 	CHECK(loco.EngineMaxRPM() == 1800.0);
-	CHECK(run.circuit().IdleRevolutions() == 600.0);
-	// idling, the engine smokes over the steady rate of the source, as any other diesel does
+	CHECK(loco.Drive().SmokeRatedRpm(loco) == 1800.0);
 	smoke::spawn_rate const source{0.f, 20.f, 1.f, 100.f};
 	auto const steady{source.rate * 0.1};
-	REQUIRE(loco.enrot * 60.0 > 0.8 * 600.0);
-	REQUIRE(loco.EnginePower > 0.0);
-	CHECK(smoke::vehicle_spawn_count(loco, true, source, 0.1) > steady);
-	// the AI waits for 0.8 of the idling revolutions (TController::determine_consist_state()): of the load line's 600
-	// rpm, not of the empty first position's 0
-	auto const started{0.8 * run.circuit().IdleRevolutions() / 60.0};
-	CHECK(started == doctest::Approx(8.0));
-	CHECK(loco.enrot > started);
+	SUBCASE("idling: the engine smokes over the steady rate of the source, as any other diesel does") {
+		REQUIRE(loco.enrot * 60.0 > 0.8 * 600.0);
+		REQUIRE(loco.EnginePower > 0.0);
+		CHECK(smoke::vehicle_spawn_count(loco, true, source, 0.1) > steady);
+	}
+	SUBCASE("braking with the motors at 80 km/h, and after") {
+		full_brake(run.driven);
+		test::HoldSpeed(run.driven, 80.0, 10.0);
+		REQUIRE(loco.Im < 0.0);
+		REQUIRE(loco.DirAbsolute != 0);
+		auto const braking{smoke::vehicle_spawn_count(loco, true, source, 0.1)};
+		MESSAGE(std::format("braking with the motors at 80 km/h: Im {:.3f} A, the engine {:.1f} rpm and {:.3f} kW, {:.6f} to spawn", loco.Im, 60.0 * loco.enrot, loco.EnginePower, braking));
+		CHECK(std::isfinite(braking));
+		// not under the steady rate of the source; over it by as much as the engine works
+		CHECK(braking >= steady);
+		// carried over as what is pending, the next count is a number too
+		auto const next{smoke::vehicle_spawn_count(loco, true, smoke::spawn_rate{braking - static_cast<float>(std::floor(braking)), 20.f, 1.f, 100.f}, 0.1)};
+		CHECK(std::isfinite(next));
+		no_effort(run.driven.controlling);
+		test::HoldSpeed(run.driven, 80.0, 10.0);
+		CHECK(std::isfinite(smoke::vehicle_spawn_count(loco, true, source, 0.1)));
+	}
+}
+
+TEST_CASE("br285: the AI waits for the idling revolutions its circuit sets, every other engine for those it waited for") {
+	// TController::determine_consist_state() takes an engine as started over 0.8 of these
+	SUBCASE("the BR 285: those of its load line, 600 rpm, not those of its empty first position") {
+		air_temperature const air{20.f};
+		rolling run;
+		auto const &loco{run.loco.physics()};
+		REQUIRE(loco.DElist[0].RPM == 0.0);
+		CHECK(run.circuit().IdleRevolutions() == 600.0);
+		CHECK(loco.Drive().AiIdleRevolutions(loco) == doctest::Approx(10.0));
+		CHECK(loco.enrot > 0.8 * loco.Drive().AiIdleRevolutions(loco));
+	}
+	SUBCASE("a diesel-electric with a table of the positions: its first row") {
+		vehicle loco{definition::load("diesel_electric")};
+		REQUIRE(loco->EngineType == TEngineType::DieselElectric);
+		REQUIRE(loco->DElist[0].RPM == 696.0);
+		CHECK(loco->Drive().AiIdleRevolutions(loco.physics()) == loco->DElist[0].RPM / 60.0);
+		CHECK(loco->Drive().SmokeRatedRpm(loco.physics()) == loco->DElist[loco->MainCtrlPosNo].RPM);
+	}
+	SUBCASE("a diesel engine: its own idling revolutions") {
+		vehicle loco{definition::load("diesel_shunter")};
+		REQUIRE(loco->EngineType == TEngineType::DieselEngine);
+		CHECK(loco->Drive().AiIdleRevolutions(loco.physics()) == loco->diesel.minRevolutions);
+		CHECK(loco->diesel.minRevolutions == doctest::Approx(900.0 / 60.0));
+		CHECK(loco->Drive().SmokeRatedRpm(loco.physics()) == loco->DElist[loco->MainCtrlPosNo].RPM);
+	}
+	SUBCASE("a wagon: the first row of DElist, none") {
+		vehicle wagon{definition::load("wagon")};
+		CHECK(wagon->Drive().AiIdleRevolutions(wagon.physics()) == 0.0);
+	}
 }

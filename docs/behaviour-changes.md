@@ -846,8 +846,10 @@ existing data.
   the engine held cold and the share of the power it may give, the train protection braking over its speed, and the
   slips of the two bogies the control of the slip went by. A vehicle restored from it runs on the same as the one
   saved, step for step (1000 steps braking with the motors at 80 km/h with the resistor at about 250 deg C, and driving
-  with a converter switched off and the motors hot). A record of another length, or with a mark other than 0 or 1 or a
-  share of the power outside 0 to 1, restores nothing (no BR 285 record of 18 numbers was ever in a release). The
+  with a converter switched off and the motors hot). A record of another length (the vehicle's record takes the
+  circuit's 30 numbers and then exactly the shares of the force, with or without the fuse), or with a mark other than
+  0 or 1, a share of the power outside 0 to 1 or a temperature of the resistor, the motors or a converter under
+  -273.15 deg C or over 1000 deg C, restores nothing (no BR 285 record of 18 numbers was ever in a release). The
   current of the vehicle's motors (`Im`, the dictionary's `im`, the lamps by it) is with `TraxxMotors:` `RatedMoment`
   [N m] and `PhaseCurrent` [A] (both or neither) the current of a phase of the motor with the greatest moment, in
   proportion to it, under 0 while they brake: the BR 285 250 A at 7088 N m, 250 A at 240 kN; without the keys the
@@ -859,9 +861,15 @@ existing data.
   `t_inverter2`, `t_brake_resistor` [deg C], `brake_resistor_fan` (0 standing, 1 slow, 2 fast), `slip_bogie1`,
   `slip_bogie2` [km/h], and of its engine `t_nt`, `t_charge_air` [deg C] (with `CoolingModel=HeatBalance`) and
   `fuel_rate_lh` [l/h]; every other vehicle's dictionary is as it was. The smoke of a diesel-electric's engine goes up
-  to its rated revolutions (`EngineMaxRPM()`), which are those of its last position as before but for a circuit which
-  sets the revolutions itself (the BR 285's, 1800 rpm, with no `WWList`); the AI takes such a vehicle's engine as
-  started over 0.8 of the idling revolutions of its load line (600 rpm), where it took the empty first position's 0.
+  to the revolutions its drive rates it against (`TractionDrive::SmokeRatedRpm()`), which are those of its last
+  position as before but for a circuit which sets the revolutions itself (the BR 285's, 1800 rpm, with no `WWList`);
+  the AI takes such a vehicle's engine as started over 0.8 of the idling revolutions its drive gives
+  (`TractionDrive::AiIdleRevolutions()`): those of the load line (600 rpm), where it took the empty first position's 0;
+  every other vehicle's as before (a diesel engine its `nmin`, any other the first row of `DElist`). The smoke of an
+  engine under load goes with the square root of the size of the motors' current (`|Im|`), so it goes on while the
+  motors brake: with `Im` under 0 (the BR 285 braking with its motors, and any diesel-electric whose DC link feeds its
+  braking resistors) the root was not a number, and the engine of such a vehicle stopped smoking from the first step
+  of the braking until its source stopped. Where `Im` is 0 or over, the smoke is as it was, to the bit.
   Not done (for later): a fuel tank and `fuel_level_*`, the `fEIMParams` row of the BR 285, `tractionacmotor:` and
   `inverter:` sounds for a diesel-electric, a second fan sound of the resistor. Tests `br285: snapshot round trip` and
   those beside it in `tests/unit/test_br285_snapshot.cpp`. Notices: nobody until `dynamic` in the SVN takes

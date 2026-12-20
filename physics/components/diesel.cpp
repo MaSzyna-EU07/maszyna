@@ -830,10 +830,10 @@ std::vector<physics::DieselElectricMainCircuit::Indication> physics::Vehicle::Di
 	}
 	if (dieselCooling.config.enabled)
 	{
-		indications.push_back({.key = "t_nt", .value = dieselCooling.OilWater()});
-		indications.push_back({.key = "t_charge_air", .value = dieselCooling.ChargeAir()});
+		indications.emplace_back("t_nt", dieselCooling.OilWater());
+		indications.emplace_back("t_charge_air", dieselCooling.ChargeAir());
 	}
-	indications.push_back({.key = "fuel_rate_lh", .value = diesel.fuelConsumptionActual});
+	indications.emplace_back("fuel_rate_lh", diesel.fuelConsumptionActual);
 	return indications;
 }
 
