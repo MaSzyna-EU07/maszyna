@@ -87,7 +87,6 @@ struct power_editor
 	tool m_tool{tool::pole};
 	pole_choice m_choice;
 	bool m_carry{true}; // the pole tool hangs the conductor on from the pole put down before
-	mutable std::string m_status; // the last status told, for the self-test
 	int m_conductor{0}; // of the conductors of the catalogue
 	// the run being hung: the poles it went through, the lines of its conductors (one a fixing of its first pole)
 	std::vector<powerpole_node *> m_run_poles;
@@ -178,6 +177,7 @@ struct power_editor
 	bool selftest(std::string const &Command, std::istringstream &Words);
 
   private:
+	mutable std::string m_status; // the last status told, for the self-test. NOSONAR: told and read on the UI thread only
 	// the parts of selftest(): the commands choosing things (false when the command isn't one of them), powerchoose,
 	// the commands writing the state in the log (the same), and powerlamp <What> on the Pole (true when it's done)
 	bool selftest_choice(std::string_view Command, std::istringstream &Words);

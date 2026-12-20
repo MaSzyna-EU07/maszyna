@@ -139,11 +139,6 @@ static_assert(offsetof(inject_block, occlusion_projection_view) == 288, "the lay
 
 // the level of the depth pyramid of the clouds left out behind the scenery (clouds_march.comp: texels of 32 pixels of the scene)
 int const CLOUD_OCCLUSION_LEVEL{4};
-// gfx.clouds.interleave: one pixel of every block of this many by this many is marched a frame, and how much of the image a pixel
-// marched in the frame takes from it: less than with all of them marched (0.15), as there's a quarter of the samples a frame to
-// even out the grain of the far clouds with, whose steps are the longest
-int const CLOUD_INTERLEAVE{2};
-float const CLOUD_INTERLEAVE_BLEND{0.08f};
 struct integrate_constants
 {
 	glm::ivec3 grid;
@@ -565,19 +560,11 @@ template <class Context> void draw_clouds(Context &ctx, weather_frame const &Fra
 	// only with a history to keep where the clouds are left out
 	constants.occlusion = ((Frame.occlusion && cloudscontinue) ? std::min(CLOUD_OCCLUSION_LEVEL, Frame.hidden.levels - 1) + 1 : 0);
 	constants.occlusion_projection_view = Frame.pyramid.projection_view();
-	// a part of the pixels a frame, each block in the order which leaves the pixels marched last the farthest apart; all of them
-	// when there's no history to make the image of the frame with
-	// nor when the view turned by a good part of itself since the last frame (a view to the side of the cab, a jump of the free
-	// camera): the middle of the view was then outside the half of the last view around its middle, much of the history is
-	// missing, and the image would be made of a quarter of its pixels for the frames it takes to get sharp again
-	auto const middle{previousclouds.projection_view * glm::vec4{glm::vec3{viewtoworld * glm::vec4{0.f, 0.f, -1.f, 0.f}}, 0.f}};
-	auto const turned{(middle.w <= 0.f) || (std::max(std::abs(middle.x), std::abs(middle.y)) > 0.5f * middle.w)};
-	auto const interleaved{Global.gfx_clouds_interleave && cloudscontinue && (false == turned)};
-	auto const stride{interleaved ? CLOUD_INTERLEAVE : 1};
-	std::array<glm::ivec2, 4> const phases{glm::ivec2{0, 0}, glm::ivec2{1, 1}, glm::ivec2{1, 0}, glm::ivec2{0, 1}};
-	auto const phase{interleaved ? phases[static_cast<std::size_t>(Frame.state.frame()) % phases.size()] : glm::ivec2{0}};
+	// a part of the pixels a frame (gfx.clouds.interleave)
+	auto const marched{Frame.state.clouds_marched(cloudscontinue, viewtoworld)};
+	auto const stride{marched.stride};
 	constants.stride = stride;
-	constants.phase = phase;
+	constants.phase = marched.phase;
 	constants.size = weather.view_size;
 	constants.inverse_projection = inverseprojection;
 	constants.view_to_world = viewtoworld;
@@ -599,17 +586,9 @@ template <class Context> void draw_clouds(Context &ctx, weather_frame const &Fra
 	blend.view_to_world = viewtoworld;
 	blend.previous_projection_view = previousclouds.projection_view;
 	blend.previous_camera = glm::vec3{previousclouds.camera - place};
-	blend.blend = 1.f;
-	if (interleaved)
-	{
-		blend.blend = CLOUD_INTERLEAVE_BLEND;
-	}
-	else if (cloudscontinue)
-	{
-		blend.blend = 0.15f;
-	}
+	blend.blend = marched.blend;
 	blend.stride = stride;
-	blend.phase = phase;
+	blend.phase = marched.phase;
 	auto const &linear{ctx.sampling.clamp_linear};
 	auto const &nearest{ctx.sampling.clamp_nearest};
 	weather.temporal.dispatch(commands,
@@ -661,8 +640,7 @@ template <class Context> void draw_fog(Context &ctx, weather_frame const &Frame,
 		block.occlusion_projection_view = Frame.pyramid.projection_view();
 		block.occlusion = glm::vec4{static_cast<float>(fogLevel + 1), Projection[3][2], 0.f, 0.f};
 	}
-	auto const slice{ctx.ring.allocate(sizeof(block), ctx.device.caps().limits.minUniformBufferOffsetAlignment)};
-	if (slice)
+	if (auto const slice{ctx.ring.allocate(sizeof(block), ctx.device.caps().limits.minUniformBufferOffsetAlignment)}; slice)
 	{
 		std::memcpy(slice.data, &block, sizeof(block));
 		weather.inject.run(commands,

@@ -1952,7 +1952,7 @@ vehicle_table::update_steps_parallel( double const Deltatime, int const Iteratio
 
     Workers().run(
         m_threadgroups.size(), Threads,
-        [ & ]( std::size_t const Group ) {
+        [ this, &steps ]( std::size_t const Group ) {
             steps( m_threadgroups[ Group ] ); } );
     for( auto const group : m_maingroups ) {
         steps( group );

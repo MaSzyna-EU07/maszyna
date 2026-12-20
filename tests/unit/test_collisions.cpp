@@ -147,6 +147,41 @@ struct crash_outcome {
 	std::string list; // what happened to which vehicle, for the messages
 };
 
+// the name of the vehicle Index of the crash of freight_crash, for the messages
+std::string crash_vehicle_name(std::size_t const Index, std::size_t const Standing) {
+	if (Index < Standing) {
+		return std::format("standing {}", Standing - 1 - Index);
+	}
+	if (Index == Standing) {
+		return "locomotive";
+	}
+	return std::format("running {}", Index - Standing - 1);
+}
+
+// what became of a vehicle of the crash: counted into the outcome, and told in its list when it derailed or was crushed
+void tally_vehicle(crash_outcome &Result, physics::Vehicle const &Vehicle, std::string const &Name, bool const Locomotive) {
+	for (auto const end : VehicleEnds) {
+		if (Vehicle.Couplers[end].crush >= cl::crush_mark) {
+			++Result.crushed;
+		}
+	}
+	Result.crush = std::max(Result.crush, crush_of(Vehicle));
+	if (derailed(Vehicle)) {
+		++Result.derailed;
+		if (Vehicle.CollisionDerail() == COLLISION_OVERRIDE) {
+			++Result.overridden;
+		}
+		if (Vehicle.CollisionDerail() == COLLISION_PUSHED_OFF) {
+			++Result.pushed;
+		}
+		Result.locomotive = Result.locomotive || Locomotive;
+		Result.list += std::format("{} ({:.1f} t) {}; ", Name, Vehicle.TotalMass() / 1000.0, Vehicle.CollisionDerail() == COLLISION_OVERRIDE ? "overrode" : "pushed off");
+	}
+	else if (crush_of(Vehicle) >= cl::crush_mark) {
+		Result.list += std::format("{} crushed {:.2f} m; ", Name, crush_of(Vehicle));
+	}
+}
+
 // the PoC of G14: a locomotive (EU07, 80 t) with 12 mixed wagons running into the rear of 8 mixed wagons standing
 // braked, in emergency, on a straight track or in a curve
 crash_outcome freight_crash(double const Speed, double const Radius, double const Dt = 0.01) {
@@ -172,35 +207,7 @@ crash_outcome freight_crash(double const Speed, double const Radius, double cons
 
 	crash_outcome result;
 	for (std::size_t i = 0; i < train.size(); ++i) {
-		auto const &vehicle{train[i].physics()};
-		std::string name;
-		if (i < standing) {
-			name = std::format("standing {}", standing - 1 - i);
-		} else if (i == standing) {
-			name = "locomotive";
-		} else {
-			name = std::format("running {}", i - standing - 1);
-		}
-		for (auto const end : VehicleEnds) {
-			if (vehicle.Couplers[end].crush >= cl::crush_mark) {
-				++result.crushed;
-			}
-		}
-		result.crush = std::max(result.crush, crush_of(vehicle));
-		if (derailed(vehicle)) {
-			++result.derailed;
-			if (vehicle.CollisionDerail() == COLLISION_OVERRIDE) {
-				++result.overridden;
-			}
-			if (vehicle.CollisionDerail() == COLLISION_PUSHED_OFF) {
-				++result.pushed;
-			}
-			result.locomotive = result.locomotive || i == standing;
-			result.list += std::format("{} ({:.1f} t) {}; ", name, vehicle.TotalMass() / 1000.0, vehicle.CollisionDerail() == COLLISION_OVERRIDE ? "overrode" : "pushed off");
-		}
-		else if (crush_of(vehicle) >= cl::crush_mark) {
-			result.list += std::format("{} crushed {:.2f} m; ", name, crush_of(vehicle));
-		}
+		tally_vehicle(result, train[i].physics(), crash_vehicle_name(i, standing), i == standing);
 	}
 	for (std::size_t i = 0; i + 1 < train.size(); ++i) {
 		if (train[i]->Couplers[VehicleEnd::rear].broken) {

@@ -29,6 +29,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cctype>
 #include <cmath>
 #include <cstdlib>
+#include <format>
 #include <limits>
 
 namespace
@@ -476,7 +477,9 @@ bool post_fits(post const &From, post const &To, int const Sign)
 
 int run_sign(std::vector<post> const &Run)
 {
-	return Run.size() < 2 ? 0 : Run.back().hectometres > Run.front().hectometres ? 1 : -1;
+	if (Run.size() < 2)
+		return 0;
+	return Run.back().hectometres > Run.front().hectometres ? 1 : -1;
 }
 
 // runs of posts numbered by the distance between them, a post of the same number by the other track taken once (Twins counts them)
@@ -537,8 +540,9 @@ std::vector<std::vector<post>> post_runs_kept(std::vector<std::vector<post>> &Ru
 }
 
 // the points of the km at both ends of each run, with the jumps between the runs. Misplaced says whether a jump lies where Id-1 wants none
+template <typename Misplaced_>
 std::vector<kilometrage::mark> run_marks(std::vector<std::vector<post>> const &Kept, int const Growth, std::string const &Line, std::vector<editor_track::route_sample> const &Samples,
-                                         std::function<bool(glm::dvec3 const &)> const &Misplaced, std::size_t &Jumps, std::size_t &Wrong)
+                                         Misplaced_ const &Misplaced, std::size_t &Jumps, std::size_t &Wrong)
 {
 	auto const mark_at = [&](double const Chainage, double const Km, std::optional<double> const Beyond) {
 		kilometrage::mark entry;
@@ -606,7 +610,7 @@ void km_tool::read_posts()
 		return;
 	}
 	auto const length{samples.back().chainage};
-	auto posts{posts_along(m_templates.standing_templates([](std::string const &File) { return File.find("hekto") != std::string::npos; }), samples, length)};
+	auto posts{posts_along(m_templates.standing_templates([](std::string_view const File) { return File.find("hekto") != std::string_view::npos; }), samples, length)};
 	if (posts.size() < 2)
 	{
 		m_status = STR("Fewer than two hectometre posts stand along the line, nothing to read");
@@ -652,8 +656,7 @@ void km_tool::read_posts()
 // the table of the points of one line with the stretches between them in the scenery and by the km
 void km_tool::render_line_table(std::string const &Line, kilometrage::axis const &Axis, std::vector<kilometrage::mark> const &Marks)
 {
-	auto const rows{Axis.anchors.size() + Axis.astray.size()};
-	if (false == ImGui::BeginTable(("##kmmarks" + Line).c_str(), 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_ScrollY, ImVec2(0.0f, std::min(260.0f, ImGui::GetTextLineHeightWithSpacing() * (rows + 1.5f)))))
+	if (auto const rows{Axis.anchors.size() + Axis.astray.size()}; false == ImGui::BeginTable(("##kmmarks" + Line).c_str(), 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_ScrollY, ImVec2(0.0f, std::min(260.0f, ImGui::GetTextLineHeightWithSpacing() * (static_cast<float>(rows) + 1.5f)))))
 		return;
 	ImGui::TableSetupScrollFreeze(0, 1);
 	ImGui::TableSetupColumn(STR_C("Km"), ImGuiTableColumnFlags_WidthStretch, 0.4f);
@@ -668,7 +671,7 @@ void km_tool::render_line_table(std::string const &Line, kilometrage::axis const
 		auto const &mark{Marks[anchor.mark]};
 		ImGui::TableNextRow();
 		ImGui::TableNextColumn();
-		if (ImGui::Selectable((mark_text(mark) + "##kmmark" + std::to_string(anchor.mark)).c_str(), static_cast<int>(anchor.mark) == m_edited, ImGuiSelectableFlags_SpanAllColumns))
+		if (ImGui::Selectable(std::format("{}##kmmark{}", mark_text(mark), anchor.mark).c_str(), static_cast<int>(anchor.mark) == m_edited, ImGuiSelectableFlags_SpanAllColumns))
 			show(anchor.mark);
 		item_tooltip("Picks the point to change it and flies the camera to it");
 		if (i == 0)
@@ -696,7 +699,7 @@ void km_tool::render_line_table(std::string const &Line, kilometrage::axis const
 		ImGui::TableNextRow();
 		ImGui::TableNextColumn();
 		ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.45f, 0.4f, 1.0f));
-		if (ImGui::Selectable((mark_text(Marks[index]) + "##kmmark" + std::to_string(index)).c_str(), static_cast<int>(index) == m_edited, ImGuiSelectableFlags_SpanAllColumns))
+		if (ImGui::Selectable(std::format("{}##kmmark{}", mark_text(Marks[index]), index).c_str(), static_cast<int>(index) == m_edited, ImGuiSelectableFlags_SpanAllColumns))
 			show(index);
 		ImGui::PopStyleColor();
 		if (ImGui::IsItemHovered())
@@ -737,7 +740,7 @@ void km_tool::render_line_points(std::string const &Line, std::vector<kilometrag
 		auto const label{kilometrage::km_at(Line, vias[index].point, km, kReadoutReach) ? format(STR_C("Along the track chosen by km %s"), kilometrage::text(km).c_str()) : std::string{STR_C("Along the track chosen")}};
 		if (blocked)
 			ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.45f, 0.4f, 1.0f));
-		if (ImGui::Selectable((label + "##kmvia" + std::to_string(index)).c_str(), false))
+		if (ImGui::Selectable(std::format("{}##kmvia{}", label, index).c_str(), false))
 			show_via(index);
 		if (blocked)
 			ImGui::PopStyleColor();
@@ -757,7 +760,7 @@ void km_tool::render_route_step()
 		ImGui::TextDisabled("%s", STR_C("Put a point of the km of the line first"));
 	else if (auto const via{via_here()}; via >= 0)
 	{
-		if (std::find(line_axis->blocked.begin(), line_axis->blocked.end(), static_cast<std::size_t>(via)) != line_axis->blocked.end())
+		if (std::ranges::find(line_axis->blocked, static_cast<std::size_t>(via)) != line_axis->blocked.end())
 			ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.4f, 1.0f), "%s", STR_C("The line doesn't run along this track: another track chosen leads it elsewhere"));
 		else
 			ImGui::TextUnformatted(format(STR_C("Line %s runs along this track, as chosen"), m_line.c_str()).c_str());
@@ -918,8 +921,19 @@ void km_tool::draw_overlay_ticks(overlay_view const &View, drawn const &Entry) c
 			continue;
 		auto const centre{tick.at + View.lift};
 		auto const whole{tick.hectometres % 10 == 0};
-		auto const reach{tick.jump ? 3.5 : whole ? 2.6 : 1.4};
-		View.projection.line(View.drawlist, centre - tick.across * reach, centre + tick.across * reach, tick.jump ? kJump : whole ? kKm : kTick, tick.jump || whole ? 3.5f : 2.0f);
+		auto reach{1.4};
+		auto tickcolour{kTick};
+		if (tick.jump)
+		{
+			reach = 3.5;
+			tickcolour = kJump;
+		}
+		else if (whole)
+		{
+			reach = 2.6;
+			tickcolour = kKm;
+		}
+		View.projection.line(View.drawlist, centre - tick.across * reach, centre + tick.across * reach, tickcolour, tick.jump || whole ? 3.5f : 2.0f);
 		if (tick.jump)
 			continue;
 		draw_overlay_tick_label(View, tick, centre, reach, whole);
@@ -940,7 +954,11 @@ void km_tool::draw_overlay_marks(overlay_view const &View) const
 			if (entry.line == mark.line)
 				if (auto const *axis{kilometrage::axis_of(mark.line)}; axis != nullptr)
 					astray = std::ranges::find(axis->astray, index) != axis->astray.end();
-		auto const colour{astray ? kAstray : mark.beyond.has_value() ? kJump : kMark};
+		auto colour{kMark};
+		if (astray)
+			colour = kAstray;
+		else if (mark.beyond.has_value())
+			colour = kJump;
 		auto const foot{mark.point + View.lift};
 		auto const top{foot + glm::dvec3{0.0, 3.0, 0.0}};
 		View.projection.line(View.drawlist, foot, top, colour, static_cast<int>(index) == m_edited ? 4.0f : 2.5f);
@@ -991,8 +1009,7 @@ void km_tool::draw_overlay() const
 	if (m_pick.has_value() && m_edited < 0)
 	{
 		auto const foot{m_pick->point + lift};
-		ImVec2 screen;
-		if (projection.project(foot, screen))
+		if (ImVec2 screen; projection.project(foot, screen))
 			drawlist->AddCircle(screen, 9.0f, kKm, 20, 2.5f);
 		draw_arrow(projection, drawlist, foot, rising(), 8.0, kKm);
 	}

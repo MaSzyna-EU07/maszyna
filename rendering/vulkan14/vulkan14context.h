@@ -91,7 +91,7 @@ struct draw_constants
 	std::uint32_t flags{0};
 	std::uint32_t pad0{0};
 	std::uint32_t pad1{0};
-	glm::vec4 data[6]{};
+	std::array<glm::vec4, 6> data{};
 };
 static_assert(sizeof(draw_constants) == bindings::PUSH_CONSTANTS_SIZE, "the push constants don't match the shaders");
 
@@ -345,7 +345,7 @@ struct exposure_state
 	compute_kernel histogram;
 	compute_kernel average;
 	readback_ring readback;
-	float values[4]{1.f, 1.f, 1.f, 0.f};
+	std::array<float, 4> values{1.f, 1.f, 1.f, 0.f};
 	bool cleared{false};
 };
 
@@ -775,7 +775,7 @@ struct vulkan14_renderer::context
 		bool skipped{false};
 	};
 	// the render thread and the job it's given
-	std::thread render_thread;
+	std::jthread render_thread;
 	std::mutex render_mutex;
 	std::condition_variable render_wake;
 	std::condition_variable render_idle;

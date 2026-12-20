@@ -283,8 +283,8 @@ std::size_t PackThreads() {
 
 std::uint32_t crc32(std::span<std::byte const> const Data) {
 	std::uint32_t crc{0xFFFF'FFFFu};
-	for (std::size_t k = 0; k < Data.size(); ++k)
-		crc = crc_lookup[(crc ^ static_cast<std::uint32_t>(Data[k])) & 0xFFu] ^ (crc >> 8);
+	for (auto const octet : Data)
+		crc = crc_lookup[(crc ^ static_cast<std::uint32_t>(octet)) & 0xFFu] ^ (crc >> 8);
 	return crc ^ 0xFFFF'FFFFu;
 }
 

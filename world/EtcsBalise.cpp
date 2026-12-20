@@ -23,6 +23,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cstdlib>
 #include <format>
 #include <limits>
+#include <string_view>
 
 namespace
 {
@@ -86,14 +87,14 @@ bool commonKey(std::string_view const Name)
 }
 
 // the parts of a value, by the colons (or the Separator) between them
-std::vector<std::string> parts(std::string const &Value, char const Separator = ':')
+std::vector<std::string> parts(std::string_view const Value, char const Separator = ':')
 {
 	std::vector<std::string> result;
 	std::size_t from{0};
 	while (true)
 	{
 		auto const colon{Value.find(Separator, from)};
-		result.push_back(Value.substr(from, colon == std::string::npos ? std::string::npos : colon - from));
+		result.emplace_back(Value.substr(from, colon == std::string::npos ? std::string::npos : colon - from));
 		if (colon == std::string::npos)
 			return result;
 		from = colon + 1;

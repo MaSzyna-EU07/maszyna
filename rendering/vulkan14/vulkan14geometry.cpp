@@ -209,9 +209,9 @@ bool vulkan14_geometrybank::build()
 	{
 		return false;
 	}
-	auto const made{m_compact ? make_buffers(positions.data(), positions.size() * sizeof(glm::vec3), userdata, &attributes, indices)
-	                          : make_buffers(vertices.data(), vertices.size() * sizeof(gfx::basic_vertex), userdata, nullptr, indices)};
-	if (false == made)
+	if (auto const made{m_compact ? make_buffers(positions.data(), positions.size() * sizeof(glm::vec3), userdata, &attributes, indices)
+	                              : make_buffers(vertices.data(), vertices.size() * sizeof(gfx::basic_vertex), userdata, nullptr, indices)};
+	    false == made)
 	{
 		if (false == m_failed)
 		{

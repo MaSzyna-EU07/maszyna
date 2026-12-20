@@ -660,8 +660,7 @@ void plan_scissors(request const &Request, crossing_over const &One, glm::dvec2 
 	}
 	auto const fraction{cross(plan_of(q1) - plan_of(p1), second) / determinant};
 	auto const meeting{plan_of(p1) + first * fraction};
-	auto const half{std::min({glm::distance(meeting, plan_of(p1)), glm::distance(meeting, plan_of(p2)), glm::distance(meeting, plan_of(q1)), glm::distance(meeting, plan_of(q2))})};
-	if (half < kCrossingHalf)
+	if (auto const half{std::min({glm::distance(meeting, plan_of(p1)), glm::distance(meeting, plan_of(p2)), glm::distance(meeting, plan_of(q1)), glm::distance(meeting, plan_of(q2))})}; half < kCrossingHalf)
 	{
 		Out.error = format(STR_C("The tracks are too close for the crossing of a scissors crossover: %.2f m more spacing is needed"), std::max(0.01, shortfall));
 		return;

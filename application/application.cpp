@@ -2217,10 +2217,10 @@ bool eu07_application::init_network()
 		m_network.emplace();
 	}
 
-	for (auto const &pair : Global.network_servers)
+	for (auto const &[pairFirst, pairSecond] : Global.network_servers)
 	{
 		// create all servers
-		m_network->create_server(pair.first, pair.second);
+		m_network->create_server(pairFirst, pairSecond);
 	}
 
 	if (Global.network_client)

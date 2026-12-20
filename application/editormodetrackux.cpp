@@ -598,11 +598,11 @@ void editor_mode::draw_track_legend() const
 	drawlist->AddRectFilled(from, to, IM_COL32(0, 0, 0, 170), 4.0f);
 	ImVec2 at{from.x + pad, from.y + pad};
 	drawlist->AddText(at, IM_COL32(255, 255, 255, 235), title.c_str());
-	for (auto const &row : rows)
+	for (auto const &[rowFirst, rowSecond] : rows)
 	{
 		at.y += line;
-		drawlist->AddRectFilled(ImVec2(at.x, at.y + 2.0f), ImVec2(at.x + swatch, at.y + swatch - 2.0f), row.first, 2.0f);
-		drawlist->AddText(ImVec2(at.x + swatch + 6.0f, at.y), IM_COL32(235, 235, 235, 235), row.second.c_str());
+		drawlist->AddRectFilled(ImVec2(at.x, at.y + 2.0f), ImVec2(at.x + swatch, at.y + swatch - 2.0f), rowFirst, 2.0f);
+		drawlist->AddText(ImVec2(at.x + swatch + 6.0f, at.y), IM_COL32(235, 235, 235, 235), rowSecond.c_str());
 	}
 }
 
@@ -2083,8 +2083,7 @@ void editor_mode::render_track_set_ui()
 
 bool editor_mode::track_set_begin(bool const Rotate)
 {
-	std::string reason;
-	if (false == tracks_editable(m_track_set, reason))
+	if (std::string reason; false == tracks_editable(m_track_set, reason))
 	{
 		ui()->set_status(reason, true);
 		return false;
@@ -2121,17 +2120,17 @@ void editor_mode::track_set_turn(double const Angle)
 	drag.angle += step;
 	for (auto &entry : m_track_set_joints)
 		editor_track::rotate_y(*entry.first, m_track_set_pivot, step);
-	for (auto const &entry : m_track_set_joints)
-		editor_track::follow(*entry.first, entry.second);
+	for (auto const &[entryFirst, entrySecond] : m_track_set_joints)
+		editor_track::follow(*entryFirst, entrySecond);
 	m_track_dirty = true;
 }
 
 void editor_mode::track_set_move(glm::dvec3 const &Offset)
 {
-	for (auto &entry : m_track_set_joints)
+	for (auto &[entryFirst, entrySecond] : m_track_set_joints)
 	{
-		editor_track::translate(*entry.first, Offset);
-		editor_track::follow(*entry.first, entry.second);
+		editor_track::translate(*entryFirst, Offset);
+		editor_track::follow(*entryFirst, entrySecond);
 	}
 	m_track_dirty = true;
 }

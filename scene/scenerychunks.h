@@ -69,8 +69,8 @@ public:
     // as the cache of the logic does. returns: the empty string on success, the reason of the failure otherwise, and then the
     // tiles stay in memory
     std::string spill( std::filesystem::path const &File );
-    // the instances of the chunk
-    std::vector<chunk_instance> instances_of( std::size_t Chunk ) const;
+    // the instances of the chunk (reads the cache file, which moves its stream: not const)
+    std::vector<chunk_instance> instances_of( std::size_t Chunk );
     // what the camera at the point asks for. the ranges are multiplied by Scale (the zoom and the distance factor of the
     // renderer); a loaded chunk drops Margin metres beyond its reach. at most Budget chunks are given to load
     plan update( glm::dvec3 const &Camera, double Scale, double Margin, std::size_t Budget ) const;
@@ -106,7 +106,7 @@ private:
         std::size_t operator()(std::string_view const Text) const noexcept { return std::hash<std::string_view>{}(Text); }
     };
     std::unordered_map<std::string, std::uint32_t, StringHash, std::equal_to<>> m_nameindex;
-    mutable std::ifstream m_input;
+    std::ifstream m_input;
     world_cache::reader m_reader;
     std::size_t m_instances { 0 };
     std::size_t m_loaded { 0 };

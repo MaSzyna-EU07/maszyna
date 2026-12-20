@@ -2722,6 +2722,18 @@ global_settings::ConfigParse_gfx( cParser &Parser, std::string_view const Token 
         Parser.getTokens(1);
         Parser >> gfx_shadow_sdsm;
     }
+    else if (Token == "gfx.shadow.cascade.interval")
+    {
+        Parser.getTokens(1);
+        Parser >> gfx_shadow_cascade_interval;
+        gfx_shadow_cascade_interval = std::clamp(gfx_shadow_cascade_interval, 1, 8);
+    }
+    else if (Token == "gfx.shadow.smallcasters")
+    {
+        Parser.getTokens(1);
+        Parser >> gfx_shadow_smallcasters;
+        gfx_shadow_smallcasters = std::clamp(gfx_shadow_smallcasters, 0.f, 16.f);
+    }
     else if (Token == "gfx.shadow.sdsm.split")
     {
         Parser.getTokens(1);
@@ -3690,6 +3702,8 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "gfx.shadow.rank.cutoff", gfx_shadow_rank_cutoff );
     export_as_text( Output, "gfx.shadow.sdsm", gfx_shadow_sdsm );
     export_as_text( Output, "gfx.shadow.sdsm.split", gfx_shadow_sdsm_split );
+    export_as_text( Output, "gfx.shadow.cascade.interval", gfx_shadow_cascade_interval );
+    export_as_text( Output, "gfx.shadow.smallcasters", gfx_shadow_smallcasters );
     export_as_text( Output, "gfx.ambient.sh", gfx_ambient_sh );
     export_as_text( Output, "gfx.ambient.sh.strength", gfx_ambient_sh_strength );
     export_as_text( Output, "gfx.ambient.groundalbedo", gfx_ambient_groundalbedo );

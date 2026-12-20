@@ -165,12 +165,12 @@ class sweep_node : public scene::basic_node
 	state m_state;
 	std::vector<sample> m_samples;
 	std::vector<double> m_distances;
-	mutable bool m_boundsvalid{false};
-	mutable bool m_boundsfound{false};
-	mutable bool m_edgefar{false};
-	mutable glm::dvec3 m_low{0.0};
-	mutable glm::dvec3 m_high{0.0};
-	mutable glm::dvec3 m_shift{0.0};
+	mutable bool m_boundsvalid{false}; // NOSONAR: the editor reads the bounds on the UI thread only
+	mutable bool m_boundsfound{false}; // NOSONAR: the editor reads the bounds on the UI thread only
+	mutable bool m_edgefar{false}; // NOSONAR: the editor reads the bounds on the UI thread only
+	mutable glm::dvec3 m_low{0.0}; // NOSONAR: the editor reads the bounds on the UI thread only
+	mutable glm::dvec3 m_high{0.0}; // NOSONAR: the editor reads the bounds on the UI thread only
+	mutable glm::dvec3 m_shift{0.0}; // NOSONAR: the editor reads the bounds on the UI thread only
 	bool m_merged{false};
 	owned_shapes m_shapes;
 };

@@ -1523,7 +1523,7 @@ TTrack *TTrack::Next(TTrack *visitor) {
 	return nullptr;
 }
 
-double TTrack::ActiveLength() {
+double TTrack::ActiveLength() const {
 	if (eType == tt_Normal) {
 		return Segment->GetLength();
 	} else if (eType == tt_Switch) {
@@ -1535,7 +1535,7 @@ double TTrack::ActiveLength() {
 	return 1.0f;
 }
 
-void TTrack::get_map_active_paths(map_colored_paths &handles)
+void TTrack::get_map_active_paths(map_colored_paths &handles) const
 {
 	if (iCategoryFlag != 1)
 		return;
@@ -4403,7 +4403,7 @@ path_table::init_track( TTrack *track, std::unordered_set<TTrack const *> const 
 
     track->AssignEvents();
 
-    auto const trackname { track->name() };
+    auto const &trackname { track->name() };
 
     switch (track->eType) {
 
@@ -4490,7 +4490,7 @@ path_table::InitTracks() {
         for( auto const *other : track->join_switches() ) {
             ++switchjoints;
             auto const &location { track->location() };
-            WriteLog( std::format( "Switch \"{}\" at {:.1f} {:.1f} joined directly to switch \"{}\"", track->name(), location.x, location.z, other->name() ) );
+            WriteLog( std::format( R"(Switch "{}" at {:.1f} {:.1f} joined directly to switch "{}")", track->name(), location.x, location.z, other->name() ) );
         }
     }
     if( switchjoints > 0 ) {

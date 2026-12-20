@@ -131,7 +131,7 @@ TEST_CASE("prefab blocks: the loader's placement turns about Z, X and then Y, th
 	scene::prefab_blocks::PlaceVertices(vertices, glm::vec3{0.f}, glm::dvec3{0.0});
 	CHECK(std::ranges::equal(vertices, untouched, [](world_vertex const &A, world_vertex const &B) { return A.position == B.position && A.normal == B.normal; }));
 
-	std::vector<world_vertex> point{vertex({1.0, 0.0, 0.0}, {1.f, 0.f, 0.f}, {0.f, 0.f})};
+	std::vector point{vertex({1.0, 0.0, 0.0}, {1.f, 0.f, 0.f}, {0.f, 0.f})};
 	scene::prefab_blocks::PlaceVertices(point, glm::vec3{0.f, 90.f, 0.f}, glm::dvec3{10.0, 20.0, 30.0});
 	CHECK(point[0].position.x == doctest::Approx(10.0));
 	CHECK(point[0].position.y == doctest::Approx(20.0));
@@ -174,7 +174,7 @@ TEST_CASE("prefab blocks: a piece matches only the vertices its geometry gives p
 }
 
 TEST_CASE("prefab blocks: the table of the prefabs reads back as written; a changed byte or a cut table is refused") {
-	std::vector<gfx::CompactMesh> const prefabs{prefab(), welded(ground(0.0), true)};
+	std::vector const prefabs{prefab(), welded(ground(0.0), true)};
 	auto const table{scene::prefab_blocks::EncodeTable(prefabs)};
 	std::vector<gfx::CompactMesh> read;
 	REQUIRE(scene::prefab_blocks::DecodeTable(table, read));
@@ -224,7 +224,7 @@ TEST_CASE("prefab blocks: a prefab placed gives the triangles the loader's place
 }
 
 TEST_CASE("prefab blocks: a block of shapes of segments reads back as the block of their meshes whole") {
-	std::vector<gfx::CompactMesh> const prefabs{prefab()};
+	std::vector const prefabs{prefab()};
 	auto const block{segmented(prefabs)};
 	REQUIRE(block.segments.size() == 2);
 	CHECK(block.segments[0].size() == 3);
@@ -263,7 +263,7 @@ TEST_CASE("prefab blocks: a block of shapes of segments reads back as the block 
 }
 
 TEST_CASE("prefab blocks: the file holds the table of its prefabs only when there are some, and its blocks read put back together") {
-	std::vector<gfx::CompactMesh> const prefabs{prefab()};
+	std::vector const prefabs{prefab()};
 	std::vector<std::string> const names{"grass", "leaves"};
 	std::vector<std::pair<world_geometry::tile_id, float>> const sections{{*scene::shape_blocks::SectionTile(6, 250, 250), 700.f}};
 	auto const order{scene::shape_blocks::FileOrder(sections)};

@@ -246,7 +246,7 @@ TEST_CASE("cache stamp: after the patch of the logic cache, the caches tied to i
 	auto const heightsbefore{cacheBytes(oldSource, world_cache::layer_kind::terrain_heights)};
 	folder.write("td.shapes.eu07", shapesbefore);
 	folder.write("td.heights.eu07", heightsbefore);
-	std::vector<SaveEdit> edits{edit(SaveEditKind::node, "node 1000 0 dom model 10.5 0 -20 90 dom.t3d none endmodel")};
+	std::vector edits{edit(SaveEditKind::node, "node 1000 0 dom model 10.5 0 -20 90 dom.t3d none endmodel")};
 	auto const untouched{[&folder, &shapesbefore, &heightsbefore]() {
 		CHECK(read(folder.path("td.shapes.eu07")) == shapesbefore);
 		CHECK(read(folder.path("td.heights.eu07")) == heightsbefore);

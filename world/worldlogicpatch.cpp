@@ -109,7 +109,7 @@ struct Transformations {
 	static Transformations Of(context const &Context) {
 		Transformations result;
 		if (Context.has_offset)
-			result.offsets.push_back({Context.offset_x, Context.offset_y, Context.offset_z});
+			result.offsets.emplace_back(std::array<double, 3>{Context.offset_x, Context.offset_y, Context.offset_z});
 		result.offsetsBelow = Context.has_offset;
 		if (Context.has_scale)
 			result.scales.push_back({Context.scale_x, Context.scale_y, Context.scale_z});
@@ -177,7 +177,7 @@ private:
 
 	void origin(std::array<double, 3> const &Offset) {
 		auto const top{offsets.empty() ? std::array<double, 3>{0.0, 0.0, 0.0} : offsets.back()};
-		offsets.push_back({Offset[0] + top[0], Offset[1] + top[1], Offset[2] + top[2]});
+		offsets.emplace_back(std::array<double, 3>{Offset[0] + top[0], Offset[1] + top[1], Offset[2] + top[2]});
 	}
 
 	void scale(std::array<float, 3> Factor) {
@@ -224,8 +224,7 @@ std::string emulate(std::string_view const Tape, std::span<statement const> cons
 	Result.contexts.clear();
 	for (std::size_t index = 0; index < Statements.size(); ++index) {
 		if (state.unknown) {
-			auto const guarded{std::ranges::any_of(Base.guarded, [index](std::pair<std::size_t, std::size_t> const &Range) { return index >= Range.first && index <= Range.second; })};
-			if (guarded)
+			if (std::ranges::any_of(Base.guarded, [index](std::pair<std::size_t, std::size_t> const &Range) { return index >= Range.first && index <= Range.second; }))
 				return "an include edited ends an origin or a scale it didn't begin";
 			state = Transformations::Of(Base.contexts[Base.statements[index].context]);
 		}
@@ -528,8 +527,7 @@ std::string CachePatch::checkRegion(Edit const &Item, Placement const &Place) co
 	// where an include puts the nodes of its template depends on their kinds, on the parameters and on how far the template reaches,
 	// none of which the patch follows: the region of each of its statements would have to be worked out as the loader does. so an edit
 	// of an include holding a statement of a region (a node, a track, an event placed in one) is left to the compiler
-	auto const ofRegion{[&statements](std::size_t const Index) { return statements[Index].region != 0; }};
-	if (std::ranges::any_of(std::views::iota(Place.first, Place.last + 1), ofRegion))
+	if (auto const ofRegion{[&statements](std::size_t const Index) { return statements[Index].region != 0; }}; std::ranges::any_of(std::views::iota(Place.first, Place.last + 1), ofRegion))
 		return "an include edited holds statements of a region";
 	return {};
 }
@@ -546,8 +544,7 @@ std::string CachePatch::checkRegions() const {
 	}
 	// an include of a template which leaves a transformation open moves the statements after it, whose regions the patch doesn't work
 	// out again: a statement of a region whose transformation changed is left to the compiler
-	auto const &statements{blocks.statements.statements};
-	if (std::ranges::any_of(contexts, [&statements](auto const &Changed) { return statements[Changed.first].region != 0; }))
+	if (auto const &statements{blocks.statements.statements}; std::ranges::any_of(contexts,[&statements](auto const &Changed) { return statements[Changed.first].region != 0; }))
 		return "a transformation edited moves a statement of a region";
 	return {};
 }
@@ -647,8 +644,7 @@ std::string CheckBaseline(split_blocks const &Blocks, Request const &Request, st
 		if (found == Blocks.files.end())
 			return std::format(R"(the file "{}" isn't among the files of the cache)", file.file);
 		auto const index{static_cast<std::size_t>(found - Blocks.files.begin())};
-		auto const &stamp{Blocks.stamps[index]};
-		if (stamp.size != file.before.size() || stamp.content != world_logic_cache::fnv1a(file.before))
+		if (auto const &stamp{Blocks.stamps[index]}; stamp.size != file.before.size() || stamp.content != world_logic_cache::fnv1a(file.before))
 			return std::format(R"(the cache wasn't made of the text of "{}" the save started from)", file.file);
 		Indices.push_back(index);
 		written[index] = true;

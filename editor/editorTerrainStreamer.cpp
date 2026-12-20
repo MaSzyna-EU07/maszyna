@@ -41,6 +41,8 @@ int constexpr worker_count{2};
 std::size_t constexpr max_loading{12}; // chunks asked from the workers at a time
 std::size_t constexpr max_meshing{12}; // meshes asked from the workers at a time
 double constexpr upload_budget{0.004}; // seconds of a frame for taking over finished work
+// of a frame for the tracks, the traction and the lines of the sections the chunks came to (at least a cell of 250 m a frame)
+std::chrono::milliseconds constexpr cells_budget{1};
 int constexpr materials_per_frame{6};
 double constexpr look_ahead{8.0}; // seconds; chunks are loaded around where the camera will be by then
 double constexpr look_ahead_limit{2000.0}; // metres
@@ -356,8 +358,7 @@ bool terrain_streamer::open(std::string const &Name)
 	auto const manifestpath{FileOnDisk(m_directory + "terrain.yaml")};
 	if (std::error_code ec; std::filesystem::exists(manifestpath, ec))
 	{
-		std::string error;
-		if (false == heightmap::load_manifest(manifestpath, m_manifest, &error))
+		if (std::string error; false == heightmap::load_manifest(manifestpath, m_manifest, &error))
 			ErrorLog("Bad file: heightmap terrain description \"" + manifestpath + "\": " + error, logtype::file);
 	}
 	else if (false == std::filesystem::exists(m_directory, ec))
@@ -750,8 +751,12 @@ void terrain_streamer::upload(editor_terrain &Chunk, heightmap::mesh &Mesh, int 
 	auto const centre{chunk_centre(Chunk.key())};
 	auto const piece{piece_at(centre)};
 	auto &section{simulation::Region->section(piece.point(centre))};
-	// the section makes the geometry of its own shapes once, before it's drawn; done first, it leaves ours alone
-	section.create_geometry();
+	// the section makes the geometry of its own shapes once, before it's drawn; done first, it leaves ours alone. out of the editor
+	// its cells, a station's switches among them, are made a slice a frame (update()), or by the walk which reaches it first
+	if (EditorModeFlag)
+		section.create_geometry();
+	else
+		section.MakeShapeGeometry();
 	auto const &low{Mesh.low};
 	auto const &high{Mesh.high};
 	auto const [lowest, highest]{piece.box(low, high)};
@@ -814,9 +819,9 @@ heightmap::chunk_ptr terrain_streamer::neighbour(chunk_key const &Key) const
 
 void terrain_streamer::touch_neighbours(chunk_key const &Key)
 {
-	for (auto const &offset : {chunk_key{-1, 0}, chunk_key{1, 0}, chunk_key{0, -1}, chunk_key{0, 1}})
+	for (auto const &[offsetFirst, offsetSecond] : {chunk_key{-1, 0}, chunk_key{1, 0}, chunk_key{0, -1}, chunk_key{0, 1}})
 	{
-		auto const lookup{m_chunks.find({Key.first + offset.first, Key.second + offset.second})};
+		auto const lookup{m_chunks.find({Key.first + offsetFirst, Key.second + offsetSecond})};
 		if (lookup != m_chunks.end())
 			lookup->second->m_neighbours = true;
 	}
@@ -922,6 +927,8 @@ void terrain_streamer::update(glm::dvec3 const &Eye)
 		m_patchloaded = true;
 		m_settled = false;
 	}
+	if (false == EditorModeFlag)
+		simulation::Region->MakeCellsAhead(Eye, cells_budget);
 
 	// the top view of the tracks wants the terrain as far as the corners of the screen, as fine as its pixels need, though no
 	// farther than the scenery reaches in the game: zoomed out, the tracks alone are drawn farther
@@ -1806,9 +1813,9 @@ bool terrain_streamer::smooth(double X, double Z, double Radius, double Amount)
 	for (auto *chunk : chunks_in(low - glm::dvec2{6.0}, high + glm::dvec2{6.0}, false))
 		before.emplace_back(chunk, (chunk->data().base.empty() || m_touchup) ? chunk->heights() : chunk->data().base);
 	auto const ground = [&](double const Gx, double const Gz, double const Fallback) {
-		for (auto const &entry : before)
-			if (entry.first->contains(Gx, Gz))
-				return entry.first->height_in(entry.second, Gx, Gz);
+		for (auto const &[entryFirst, entrySecond] : before)
+			if (entryFirst->contains(Gx, Gz))
+				return entryFirst->height_in(entrySecond, Gx, Gz);
 		return Fallback;
 	};
 	auto const finest{std::accumulate(before.begin(), before.end(), heightmap::chunk_size, [](double Value, auto const &Entry) { return std::min(Value, Entry.first->data().spacing()); })};

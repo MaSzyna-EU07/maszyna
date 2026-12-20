@@ -961,7 +961,7 @@ bool physics::Vehicle::LoadFIZ_Parse(cParser &fizparser)
 		modernDimmerPosition = modernDimmerDefaultPosition;
 	}
 
-	WriteLog("CERROR: " + std::to_string(ConversionError) + ", SUCCES: " + std::to_string(result));
+	WriteLog(std::format("CERROR: {}, SUCCES: {:d}", ConversionError, result));
 	return result;
 }
 

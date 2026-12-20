@@ -861,8 +861,7 @@ void editor_mode::signal_move_update()
 			return;
 		tool.facing = along > 0.0 ? 1 : -1;
 		// from where it was pressed each time, so turning it this way and that doesn't walk it along the track
-		signal_spot spot;
-		if (signal_spot_at(*raw.track, raw.path, raw.axis, cursor, tool.facing, raw.side, *armed, spot))
+		if (signal_spot spot; signal_spot_at(*raw.track, raw.path, raw.axis, cursor, tool.facing, raw.side, *armed, spot))
 		{
 			signal_snap(spot, *armed);
 			tool.press = spot;
@@ -1594,8 +1593,7 @@ void editor_mode::signal_gizmo_end()
 
 bool editor_mode::signal_indicator_remove(scene::instance_handle const Indicator)
 {
-	std::string reason;
-	if (false == scene::Layers.tracked(Indicator) || false == scene::Layers.removable(Indicator, &reason))
+	if (std::string reason; false == scene::Layers.tracked(Indicator) || false == scene::Layers.removable(Indicator, &reason))
 	{
 		m_signal.status = refused(format(STR_C("The indicator can't be removed: %s"), reason.c_str()));
 		return false;
@@ -2009,8 +2007,7 @@ bool editor_mode::signal_place(signal_spot const &Spot, signal_template const &C
 		item.values["#6"] = tool.plate[0] != '\0' ? std::string{tool.plate} : signal_plate(name, set_plate_style(tool.plate_index.data(), tool.plate_m));
 	if (Template.linked)
 		item.values["#7"] = tool.linked[0] != '\0' ? std::string{tool.linked} : std::string{"none"};
-	std::string error;
-	if (place_templates({item}, error, output_layer("srk")) == 0)
+	if (std::string error; place_templates({item}, error, output_layer("srk")) == 0)
 	{
 		tool.status = refused(STR_C("The signal couldn't be placed: ") + error);
 		return false;
@@ -2041,8 +2038,7 @@ bool editor_mode::signal_place(signal_spot const &Spot, signal_template const &C
 	}
 	// out of the gauge of the tracks around at once, in the same step of the undo; a gantry spans the track, it is only measured
 	std::string included;
-	std::vector<std::string> values;
-	if (editor_includes::parse_directive(scene::Layers.directive(instance), included, values) && values.size() > 4)
+	if (std::vector<std::string> values; editor_includes::parse_directive(scene::Layers.directive(instance), included, values) && values.size() > 4)
 	{
 		gauge_tool::gauge_hit hit;
 		double shift{0.0};
@@ -2175,8 +2171,7 @@ bool editor_mode::signal_read_set(signal_standing const &Standing, std::vector<s
 	{
 		if (std::ranges::none_of(states, [&](auto const &State) { return State.first == track; }))
 			states.emplace_back(track, editor_track::capture(*track));
-		auto &events{editor_track::events(*track, list)};
-		if (std::ranges::none_of(events, [&](auto const &Event) { return ToLower(Event.first) == read; }))
+		if (auto &events{editor_track::events(*track, list)}; std::ranges::none_of(events, [&](auto const &Event) { return ToLower(Event.first) == read; }))
 			events.emplace_back(read, nullptr);
 		std::string missing;
 		editor_track::bind_events(*track, missing);
@@ -2490,8 +2485,7 @@ std::size_t editor_mode::signal_reattach(std::vector<scene::instance_handle> con
 			continue;
 		if (std::ranges::none_of(states, [&](auto const &State) { return State.first == spot.reader; }))
 			states.emplace_back(spot.reader, editor_track::capture(*spot.reader));
-		auto &events{editor_track::events(*spot.reader, spot.reader_list)};
-		if (std::ranges::none_of(events, [&](auto const &Event) { return ToLower(Event.first) == ToLower(standing->read); }))
+		if (auto &events{editor_track::events(*spot.reader, spot.reader_list)}; std::ranges::none_of(events, [&](auto const &Event) { return ToLower(Event.first) == ToLower(standing->read); }))
 			events.emplace_back(ToLower(standing->read), nullptr);
 		std::string missing;
 		editor_track::bind_events(*spot.reader, missing);

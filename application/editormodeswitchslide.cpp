@@ -571,8 +571,7 @@ std::string editor_mode::plan_switch_branches(TTrack const &Track, std::vector<e
 	for (auto branch{Branches.begin()}; branch != Branches.end();)
 	{
 		auto const &joint{Joints[branch->joint]};
-		std::string reason;
-		if (false == plan_switch_branch(Track.m_paths[joint.own.path], joint, *branch) || false == tracks_editable(branch->part.tracks, reason))
+		if (std::string reason; false == plan_switch_branch(Track.m_paths[joint.own.path], joint, *branch) || false == tracks_editable(branch->part.tracks, reason))
 		{
 			notes += (notes.empty() ? "" : "\n") + format(STR_C("The curve past the end of the switch can't keep to it, %s follows the switch on its own"), name_of(*joint.other).c_str());
 			branch = Branches.erase(branch);
@@ -778,8 +777,7 @@ bool editor_mode::slip_room(slip_set const &Slip, slip_slide &Slide, std::string
 bool editor_mode::slide_slip(slip_set const &Slip, double const Distance)
 {
 	slip_slide slide;
-	std::string reason;
-	if (false == slip_room(Slip, slide, reason))
+	if (std::string reason; false == slip_room(Slip, slide, reason))
 	{
 		m_switch.status = refused(reason);
 		ui()->set_status(m_switch.status, true);

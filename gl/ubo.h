@@ -171,7 +171,7 @@ namespace gl
         glm::vec4 env_params;
         // the water on the windscreens (mat_rain_windscreen): xyz the velocity of the air against the vehicle of the camera (the
         // share of the wind the particles of the rain drift with, less the velocity of the vehicle), world space, m/s; w the insects
-        // the vehicle met so far (mat_bugs_windscreen): seconds of driving at 100 km/h, none below 20 km/h, more the faster
+        // the vehicle met so far, at both its ends (bugs_ends.x + bugs_ends.y): what the glasses outside the occupied cab take
         glm::vec4 rain_wind;
         // the ambient occlusion in the light of the surfaces (gfx.postfx.ao.lighting), set only for the colour pass of the main view,
         // zero elsewhere: x 1 when SCENE_AO_TEX holds the occlusion of the depth in SCENE_DEPTH_TEX, y the power it's raised to
@@ -230,8 +230,9 @@ namespace gl
         glm::vec4 snow_params;
         // x, y, z: how much full snow takes of the gloss, the metal and the reflection; w: size of the regions of one wind, m
         glm::vec4 snow_params2;
-        // the insects the vehicle had met (rain_wind.w) when the blades were at the ends of their sweep, as wiper_timer_out and
-        // wiper_timer_return (mat_bugs_windscreen: what hit the glass since a blade went over it); -1 not known
+        // the insects the glasses at the front end had met (bugs_ends.x) when the blades were at the ends of their sweep, as
+        // wiper_timer_out and wiper_timer_return (mat_bugs_windscreen: what hit the glass since a blade went over it); -1 not known.
+        // those of the rear end in wiper_bugs_out_rear and wiper_bugs_return_rear
         glm::vec4 wiper_bugs_out;
         glm::vec4 wiper_bugs_return;
         // the place of the camera of the pass in the world, which the models are drawn relative to: xyz of camera_hi the place
@@ -275,9 +276,20 @@ namespace gl
         glm::vec4 wind_gust{-1.f};
         // x: 1 when the grass and the plants of the scenery are in shades by their place (gfx.grass.light, plant_shade.glsl)
         glm::vec4 vegetation{0.f};
+        // the insects the glasses of the occupied cab of the vehicle of the wipers meet (mat_bugs_windscreen), counted in seconds of
+        // driving at 100 km/h, none below 20 km/h, more the faster: those ahead of the camera along the vehicle only while it goes
+        // forward, those behind it only while it goes back, so the glass behind gets none and keeps what it had. xyz of bugs_axis the
+        // front of the vehicle (VectorFront()), world space, zero with no vehicle; w unused. x of bugs_ends the insects of the glasses
+        // ahead (the front end), y of those behind (the rear end), zw unused. A glass takes them as much as it faces along the vehicle
+        glm::vec4 bugs_axis{0.f};
+        glm::vec4 bugs_ends{0.f};
+        // the insects the glasses at the rear end had met (bugs_ends.y) when the blades were at the ends of their sweep, as
+        // wiper_bugs_out and wiper_bugs_return for the front end
+        glm::vec4 wiper_bugs_out_rear{-1.f};
+        glm::vec4 wiper_bugs_return_rear{-1.f};
     };
 
-    static_assert(sizeof(scene_ubs) == 1408 + 16 * WIPER_PASS_BUCKETS + 80 * MAX_HEADLIGHT_SHADOWS + 96 * MAX_CAB_PROBE_LAMPS, "bad size of ubs");
+    static_assert(sizeof(scene_ubs) == 1472 + 16 * WIPER_PASS_BUCKETS + 80 * MAX_HEADLIGHT_SHADOWS + 96 * MAX_CAB_PROBE_LAMPS, "bad size of ubs");
 
     // the bucket of scene_ubs::wiper_rain_pass a place of a blade (dWiperPos, 0 .. 1) falls in
     inline std::size_t wiper_pass_bucket(double const Position)
@@ -300,13 +312,14 @@ namespace gl
     }
 
     // the moments blade Wiper left its park and its far end (scene_ubs::wiper_timer_out, wiper_timer_return) and the insects met
-    // then (wiper_bugs_out, wiper_bugs_return), which give the glass under the blade its insects (mat_bugs_windscreen): taken in the
+    // then by the glasses at the front and the rear end (Bugs x, y: wiper_bugs_out, wiper_bugs_return and their _rear), which give
+    // the glass under the blade its insects (mat_bugs_windscreen): taken in the
     // frames the blade goes by an end, from it or to it, and kept while it rests at one (the moment made anew in every frame of the
     // rest gave a place which took it a new set of insects in every frame: they flickered where the blades go, until a blade moved).
     // A blade leaving an end in one step past its band (dWiperPos goes by dt / WiperSpeed a frame: past .025 at once below 50 fps
     // for 0.8 s) takes the moment in that step, as it came from the end. Last: the place of the blade in the frame before, -1 for
     // none yet. A blade at rest keeps its place exactly (the park 0, the far end 1); a change below a millionth counts as rest
-    inline void wiper_moments(scene_ubs &Scene, glm::length_t const Wiper, double const Position, double const Last, float const Bugs)
+    inline void wiper_moments(scene_ubs &Scene, glm::length_t const Wiper, double const Position, double const Last, glm::vec2 const Bugs)
     {
         if ((Last >= 0.0) && (std::abs(Position - Last) < 1e-6))
             return;
@@ -314,12 +327,14 @@ namespace gl
         if (std::min(Position, from) < .025)
         {
             Scene.wiper_timer_out[Wiper] = Scene.time;
-            Scene.wiper_bugs_out[Wiper] = Bugs;
+            Scene.wiper_bugs_out[Wiper] = Bugs.x;
+            Scene.wiper_bugs_out_rear[Wiper] = Bugs.y;
         }
         if (std::max(Position, from) > .975)
         {
             Scene.wiper_timer_return[Wiper] = Scene.time;
-            Scene.wiper_bugs_return[Wiper] = Bugs;
+            Scene.wiper_bugs_return[Wiper] = Bugs.x;
+            Scene.wiper_bugs_return_rear[Wiper] = Bugs.y;
         }
     }
 
@@ -327,7 +342,7 @@ namespace gl
     // frame before get the rain fallen now (wiper_pass_mark), its place goes to scene_ubs::wiper_pos (+1 on its way Back) and the
     // moments it left its ends are kept (wiper_moments). Position: dWiperPos; Last: its place in the frame before, -1 for none
     // yet. Gives back its place now, the Last of the next frame
-    inline double wiper_blade(scene_ubs &Scene, glm::length_t const Wiper, double const Position, bool const Back, double const Last, float const Rain, float const Bugs)
+    inline double wiper_blade(scene_ubs &Scene, glm::length_t const Wiper, double const Position, bool const Back, double const Last, float const Rain, glm::vec2 const Bugs)
     {
         auto const position{wiper_place(Position)};
         wiper_pass_mark(Scene, Wiper, (Last < 0.0) ? position : Last, position, Rain);
@@ -339,7 +354,7 @@ namespace gl
     // the blades of the vehicle the camera is in, for the glasses of this frame (wiper_blade), in the channels of the masks: the
     // Positions (dWiperPos) and the Directions (wiperDirection) of the vehicle, the other way round from its rear cab (Reversed).
     // Last: their places in the frame before, kept for the next one. a channel with no blade gets none: not wiped, no moments
-    inline void wiper_blades(scene_ubs &Scene, std::array<double, 4> &Last, std::vector<double> const &Positions, std::vector<bool> const &Directions, bool const Reversed, float const Rain, float const Bugs)
+    inline void wiper_blades(scene_ubs &Scene, std::array<double, 4> &Last, std::vector<double> const &Positions, std::vector<bool> const &Directions, bool const Reversed, float const Rain, glm::vec2 const Bugs)
     {
         auto const count{Positions.size()};
         for (std::size_t blade = 0; blade < Last.size(); ++blade)
@@ -356,9 +371,20 @@ namespace gl
             Scene.wiper_timer_return[wiper] = -1000.f;
             Scene.wiper_bugs_out[wiper] = -1.f;
             Scene.wiper_bugs_return[wiper] = -1.f;
+            Scene.wiper_bugs_out_rear[wiper] = -1.f;
+            Scene.wiper_bugs_return_rear[wiper] = -1.f;
             wiper_pass_mark(Scene, wiper, 0.0, 1.0, -1.f);
             Last[blade] = -1.0;
         }
+    }
+
+    // the insects the glasses at the two ends of a vehicle meet in Step seconds at Speed (m/s along the vehicle, signed: forward
+    // towards its front): none below 20 km/h, above it the more the faster, counted in seconds of driving at 100 km/h. Only the end
+    // the vehicle goes towards meets them, so the glass behind keeps what it had. Bugs: [0] the front end, [1] the rear end
+    inline void MeetInsects(std::array<double, 2> &Bugs, double const Speed, double const Step)
+    {
+        auto &end{(Speed < 0.0) ? Bugs[1] : Bugs[0]};
+        end += Step * std::max(std::abs(Speed) * 3.6 - 20.0, 0.0) / 80.0;
     }
 
     // the gusts of a frame for the scene block (scene_ubs::wind_gust): on with gfx.wind.gusts; scroll how far the wind has carried

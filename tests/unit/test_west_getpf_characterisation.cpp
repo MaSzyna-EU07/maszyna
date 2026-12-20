@@ -57,6 +57,18 @@ void run_case(start_state const &State, fingerprint &Print) {
 	}
 }
 
+// the start states of one cylinder pressure over the auxiliary pressures, the EP brake and the load weighing
+void run_cylinder(int const Status, double const Pipe, double const Supply, double const Cylinder, fingerprint &Print, int &Cases) {
+	for (auto const auxiliary : {0.0, 0.5, 2.0, 5.0}) {
+		for (auto const ep : {0.0, 0.5, 1.0}) {
+			for (auto const mass : {10.0, 40.0, 90.0}) {
+				run_case({Status, Pipe, Supply, Cylinder, auxiliary, ep, mass}, Print);
+				++Cases;
+			}
+		}
+	}
+}
+
 } // namespace
 
 TEST_CASE("brakes: the Westinghouse distributor step over a grid of start states") {
@@ -64,16 +76,8 @@ TEST_CASE("brakes: the Westinghouse distributor step over a grid of start states
 	int cases{0};
 	for (auto const status : {b_off, b_hld, b_hld | b_on, b_rls, b_hld | b_rls, b_on}) {
 		for (auto const [pipe, supply] : {std::pair{5.0, 5.4}, std::pair{4.0, 5.0}, std::pair{3.0, 5.4}, std::pair{5.4, 5.0}}) {
-			for (auto const cylinder : {0.0, 1.0, 3.0}) {
-				for (auto const auxiliary : {0.0, 0.5, 2.0, 5.0}) {
-					for (auto const ep : {0.0, 0.5, 1.0}) {
-						for (auto const mass : {10.0, 40.0, 90.0}) {
-							run_case({status, pipe, supply, cylinder, auxiliary, ep, mass}, print);
-							++cases;
-						}
-					}
-				}
-			}
+			for (auto const cylinder : {0.0, 1.0, 3.0})
+				run_cylinder(status, pipe, supply, cylinder, print, cases);
 		}
 	}
 	CHECK(cases == 2592);

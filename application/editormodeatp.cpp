@@ -2043,7 +2043,7 @@ namespace
 {
 
 // a value of a selftest command, empty if it isn't given
-std::string selftestValue(std::map<std::string, std::string> const &Values, std::string const &Key)
+std::string selftestValue(std::map<std::string, std::string, std::less<>> const &Values, std::string const &Key)
 {
 	auto const found{Values.find(Key)};
 	return found != Values.end() ? found->second : std::string{};
@@ -2061,7 +2061,7 @@ std::string pointText(TrackPoint const &Point)
 
 } // namespace
 
-void AtpTool::selftestPlace(std::map<std::string, std::string> const &Values)
+void AtpTool::selftestPlace(std::map<std::string, std::string, std::less<>> const &Values)
 {
 	// atpplace track=<name> at=<m from its start> [facing=both|along|against] [model=0] [bind=0]: a point placed there
 	auto const *track{simulation::Paths.find(selftestValue(Values, "track"))};
@@ -2082,7 +2082,7 @@ void AtpTool::selftestPlace(std::map<std::string, std::string> const &Values)
 		WriteLog("SELFTEST atpplace: not placed");
 }
 
-void AtpTool::selftestSystem(std::map<std::string, std::string> const &Values)
+void AtpTool::selftestSystem(std::map<std::string, std::string, std::less<>> const &Values)
 {
 	// system=shp|etcs [kind=signal|level|announcements|marker|infill|shuntingdisc|shuntingborder|shuntingarea|tsr|neutral|pantographs|horn]
 	// [level=0|1|2|shp] [distance=<m>] [rbc=<n>]: what is placed next
@@ -2097,7 +2097,7 @@ void AtpTool::selftestSystem(std::map<std::string, std::string> const &Values)
 		transitionRbc = std::atoi(rbc.c_str());
 }
 
-void AtpTool::selftestPick(std::map<std::string, std::string> const &Values)
+void AtpTool::selftestPick(std::map<std::string, std::string, std::less<>> const &Values)
 {
 	// atppick list=condition|tsr|mode|border index=<n> end=0|1 track=<name> at=<m along it>: the place of the content of the selected
 	// group picked there, as a click on the track does
@@ -2118,7 +2118,7 @@ void AtpTool::selftestPick(std::map<std::string, std::string> const &Values)
 	WriteLog("SELFTEST atppick: " + TrackPointText(selected->Definition()));
 }
 
-void AtpTool::selftestSet(std::map<std::string, std::string> const &Values)
+void AtpTool::selftestSet(std::map<std::string, std::string, std::less<>> const &Values)
 {
 	// atpset [at=<m>] [facing=<f>] [memcell=<name>] [signal=<name>] [kind=<kind>] [event=<name>] [eventalong=<name>] [eventagainst=<name>]
 	// [eventif=any|read] [variant=<name>] [routevia=<track>] [model=0|1] [offset=x,y,z]: the selected point changed, one step; the
@@ -2169,7 +2169,7 @@ void AtpTool::selftestSet(std::map<std::string, std::string> const &Values)
 	WriteLog("SELFTEST atpset: " + pointText(*selected));
 }
 
-void AtpTool::selftestMove(std::map<std::string, std::string> const &Values)
+void AtpTool::selftestMove(std::map<std::string, std::string, std::less<>> const &Values)
 {
 	// atpmove track=<name> at=<m from its start>: the selected point dragged there
 	auto const *track{simulation::Paths.find(selftestValue(Values, "track"))};
@@ -2246,14 +2246,14 @@ editor_selftest_result AtpTool::selftest(std::string const &Command, std::istrin
 	return editor_selftest_result::handled;
 }
 
-void AtpTool::selftestSelect(std::map<std::string, std::string> const &values)
+void AtpTool::selftestSelect(std::map<std::string, std::string, std::less<>> const &values)
 {
 // atpselect name=<point>
 select(simulation::TrackPoints.find(selftestValue(values, "name")));
 WriteLog("SELFTEST atpselect: " + (selected != nullptr ? pointText(*selected) : std::string{"none"}));
 }
 
-void AtpTool::selftestSignals(std::map<std::string, std::string> const &values)
+void AtpTool::selftestSignals(std::map<std::string, std::string, std::less<>> const &values)
 {
 // atpsignals [system=shp|etcs] [distance=<m>] [crossing=1]: the SHP points or the balise groups placed at the signals, at the
 // crossing warning discs too with crossing=1
@@ -2265,7 +2265,7 @@ placeAtSignals();
 WriteLog("SELFTEST atpsignals: " + status);
 }
 
-void AtpTool::selftestSignalNames(std::map<std::string, std::string> const &values) const
+void AtpTool::selftestSignalNames(std::map<std::string, std::string, std::less<>> const &values) const
 {
 // atpsignalnames [filter=<part>]: the first signals the selected point may be bound to by name, the nearest first
 auto const names{selected != nullptr ? signalsNamed(known, selected->Definition().position, selftestValue(values, "filter")) : std::vector<std::string>{}};

@@ -525,6 +525,13 @@ bool buffer::create(allocator const &Allocator, VkDeviceSize Size, VkBufferUsage
 		break;
 	case upload:
 		allocation.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
+		// a staging buffer, only copied from, goes to the memory of the host: without resizable bar the device memory the host sees
+		// is a window of a few hundred megabytes, which the buffers the gpu reads in every frame need. the allocator would put such a
+		// buffer there by itself only with an address (it has none, see below), but this doesn't leave it to its heuristics
+		if ((Usage & ~VkBufferUsageFlags{VK_BUFFER_USAGE_TRANSFER_SRC_BIT}) == 0)
+		{
+			allocation.usage = VMA_MEMORY_USAGE_AUTO_PREFER_HOST;
+		}
 		break;
 	case readback:
 		allocation.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
@@ -536,8 +543,7 @@ bool buffer::create(allocator const &Allocator, VkDeviceSize Size, VkBufferUsage
 	// a buffer only copied from and to (a staging buffer, a readback one) gets no address of its own: with one the allocator counts
 	// it as read by the shaders and puts it in the memory of the device the cpu can write to. its address in the registry is that of
 	// its memory, as an image's
-	auto const copied{(Usage & ~VkBufferUsageFlags{VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT}) == 0};
-	if (registered && (false == copied))
+	if (auto const copied{(Usage & ~VkBufferUsageFlags{VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT}) == 0}; registered && (false == copied))
 	{
 		// every other buffer has its address, so the report of a lost device can tell which one the gpu went wrong in
 		info.usage |= VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;

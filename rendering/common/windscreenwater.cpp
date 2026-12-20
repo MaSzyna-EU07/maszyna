@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <bit>
 #include <cmath>
+#include <format>
 
 #include "model/Model3d.h"
 #include "model/material.h"
@@ -287,7 +288,7 @@ void windscreen_water::build(TModel3d &Cab)
 	}
 	if (materials.size() > gl::WATER_SLOTS)
 	{
-		WriteLog("windscreen water: the cab has " + std::to_string(materials.size()) + " glasses, the water of the first " + std::to_string(gl::WATER_SLOTS) + " is simulated");
+		WriteLog(std::format("windscreen water: the cab has {} glasses, the water of the first {} is simulated", materials.size(), gl::WATER_SLOTS));
 		materials.resize(gl::WATER_SLOTS);
 	}
 	auto const inside{(lower + upper) * 0.5f};
@@ -335,10 +336,10 @@ void windscreen_water::build(TModel3d &Cab)
 					}
 					for (int k = 0; k < 8; ++k)
 					{
-						static int const dx[]{1, -1, 0, 0, 1, 1, -1, -1};
-						static int const dy[]{0, 0, 1, -1, 1, -1, 1, -1};
-						auto const nx{x + dx[k]};
-						auto const ny{y + dy[k]};
+						static constexpr std::array<int, 8> dx{1, -1, 0, 0, 1, 1, -1, -1};
+						static constexpr std::array<int, 8> dy{0, 0, 1, -1, 1, -1, 1, -1};
+						auto const nx{x + dx[static_cast<std::size_t>(k)]};
+						auto const ny{y + dy[static_cast<std::size_t>(k)]};
 						if ((nx < 0) || (ny < 0) || (nx >= size) || (ny >= size))
 						{
 							continue;
@@ -355,7 +356,7 @@ void windscreen_water::build(TModel3d &Cab)
 			}
 		}
 		gpu_setup(m_glasscount, axes);
-		WriteLog("windscreen water: glass " + std::to_string(m_glasscount + 1) + " of the cab, material " + opengl->GetName() + ", " + std::to_string(glass.area) + " m2");
+		WriteLog(std::format("windscreen water: glass {} of the cab, material {}, {:f} m2", m_glasscount + 1, opengl->GetName(), glass.area));
 		++m_glasscount;
 	}
 }
@@ -619,7 +620,7 @@ void windscreen_water::lay_snow(gl::water_ubs const &Block)
 			if (int const state{laid ? 1 : 0}; state != m_layerlogged)
 			{
 				m_layerlogged = state;
-				WriteLog("windscreen water: the layer of the snow of glass " + std::to_string(slot + 1) + (laid ? " laid" : " not laid (the atlas of the snow not loaded)"));
+				WriteLog(std::format("windscreen water: the layer of the snow of glass {}{}", slot + 1, laid ? " laid" : " not laid (the atlas of the snow not loaded)"));
 			}
 		}
 	}
@@ -631,7 +632,7 @@ std::string windscreen_water::info() const
 	{
 		return {};
 	}
-	return "windscreen water: " + std::to_string(m_glasscount) + " glasses, " + std::to_string(m_tries) + " drops landing tried in the frame\n";
+	return std::format("windscreen water: {} glasses, {} drops landing tried in the frame\n", m_glasscount, m_tries);
 }
 
 } // namespace gfx

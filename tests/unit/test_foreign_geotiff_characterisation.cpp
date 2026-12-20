@@ -150,6 +150,15 @@ class writer
 	std::vector<std::uint8_t> m_bytes;
 };
 
+// a value cast to a 32-bit integer as x86 does it: one out of the range (the holes of 1e31 and infinity) is INT32_MIN, which the
+// cast leaves undefined and arm64 makes INT32_MAX instead, so the files written differed from platform to platform
+std::int32_t truncated(double const Value)
+{
+	if (Value >= -2147483648.0 && Value < 2147483648.0)
+		return static_cast<std::int32_t>(Value);
+	return std::numeric_limits<std::int32_t>::min();
+}
+
 std::vector<std::uint8_t> pixel_bytes(tiff const &Tiff, double const Value, int const Column, int const Row)
 {
 	writer out{Tiff.little};
@@ -167,11 +176,11 @@ std::vector<std::uint8_t> pixel_bytes(tiff const &Tiff, double const Value, int 
 	else if (Tiff.format == 3)
 		out.u64(std::bit_cast<std::uint64_t>(Value));
 	else if (Tiff.bits == 16)
-		out.u16(static_cast<std::uint32_t>(static_cast<std::int32_t>(Value)) & 0xFFFFu);
+		out.u16(static_cast<std::uint32_t>(truncated(Value)) & 0xFFFFu);
 	else if (Tiff.bits == 32)
-		out.u32(static_cast<std::uint32_t>(static_cast<std::int32_t>(Value)));
+		out.u32(static_cast<std::uint32_t>(truncated(Value)));
 	else
-		out.u8(static_cast<std::uint8_t>(Value));
+		out.u8(static_cast<std::uint8_t>(static_cast<std::uint32_t>(truncated(Value)) & 0xFFu));
 	return out.bytes();
 }
 
@@ -773,58 +782,58 @@ std::vector<scenario> imagery_scenarios()
 	};
 	add("rgb strips", changed(rgb));
 	add("rgba strips", changed(rgba));
-	add("rgb big endian", changed([&](tiff &T) {
+	add("rgb big endian", changed([&rgb](tiff &T) {
 		rgb(T);
 		T.little = false;
 	}));
-	add("rgba tiles", changed([&](tiff &T) {
+	add("rgba tiles", changed([&rgba](tiff &T) {
 		rgba(T);
 		T.tiled = true;
 	}));
-	add("rgb deflated", changed([&](tiff &T) {
+	add("rgb deflated", changed([&rgb](tiff &T) {
 		rgb(T);
 		T.compression = 8;
 	}));
-	add("rgba deflated tiles", changed([&](tiff &T) {
+	add("rgba deflated tiles", changed([&rgba](tiff &T) {
 		rgba(T);
 		T.compression = 32946;
 		T.tiled = true;
 	}));
-	add("rgb with the matrix", changed([&](tiff &T) {
+	add("rgb with the matrix", changed([&rgb](tiff &T) {
 		rgb(T);
 		T.placed = tiff::placement::matrix;
 	}));
-	add("rgb not placed", changed([&](tiff &T) {
+	add("rgb not placed", changed([&rgb](tiff &T) {
 		rgb(T);
 		T.placed = tiff::placement::none;
 	}));
-	add("rgb cut short", changed([&](tiff &T) {
+	add("rgb cut short", changed([&rgb](tiff &T) {
 		rgb(T);
 		T.truncate = 60;
 	}));
-	add("rgb of 16 bits", changed([&](tiff &T) {
+	add("rgb of 16 bits", changed([&rgb](tiff &T) {
 		rgb(T);
 		T.bits = 16;
 	}));
-	add("rgba with transparent columns", changed([&](tiff &T) {
+	add("rgba with transparent columns", changed([&rgba](tiff &T) {
 		rgba(T);
 		T.clear_columns = 5;
 	}));
-	add("rgba all transparent", changed([&](tiff &T) {
+	add("rgba all transparent", changed([&rgba](tiff &T) {
 		rgba(T);
 		T.clear_columns = 99;
 	}));
-	add("rgb as floats", changed([&](tiff &T) {
+	add("rgb as floats", changed([&rgb](tiff &T) {
 		rgb(T);
 		T.format = 3;
 	}));
 	add("heights as imagery", tiff{});
-	add("a pixel beside the picture", changed([&](tiff &T) {
+	add("a pixel beside the picture", changed([&rgba](tiff &T) {
 		rgba(T);
 		T.x = 500003.0;
 		T.y = 400003.0;
 	}));
-	add("a coarse picture", changed([&](tiff &T) {
+	add("a coarse picture", changed([&rgba](tiff &T) {
 		rgba(T);
 		T.step = 2.0;
 		T.x = 499996.0;

@@ -411,8 +411,7 @@ void physics::Vehicle::DieselElectricGovernedRevolutions(double const Target, do
 		return;
 	}
 	crankingTime = 0.0;
-	auto const idleRevolutions{DElist[MainCtrlNoPowerPos()].RPM / 60.0};
-	if (false == cranking && false == dieselGovernor.IsEngaged() && setRevolutions < idleRevolutions)
+	if (auto const idleRevolutions{DElist[MainCtrlNoPowerPos()].RPM / 60.0}; false == cranking && false == dieselGovernor.IsEngaged() && setRevolutions < idleRevolutions)
 	{
 		enrot = setRevolutions;
 		return;

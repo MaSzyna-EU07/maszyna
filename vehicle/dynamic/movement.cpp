@@ -373,8 +373,7 @@ void TDynamicObject::place_by_axles()
         // normalizacja potrzebna z powodu pochylenia (vFront)
         vUp = glm::cross(vFront, vLeft); // wektor w górę, będzie jednostkowy
         modelRot.z = static_cast<float>(atan2(-vFront.x, vFront.z)); // kąt obrotu pojazdu [rad]; z ABuBogies()
-        auto const roll { Roll() }; // suma przechyłek
-        if (roll != 0.0)
+        if (auto const roll { Roll() }; roll != 0.0) // suma przechyłek
         { // wyznaczanie przechylenia tylko jeśli jest przechyłka
             // można by pobrać wektory normalne z toru...
 			mMatrix = glm::rotate(glm::dmat4(1.0), roll * 0.5, vFront); // ta macierz jest potrzebna głównie do wyświetlania // obrót wzdłuż osi o przechyłkę
@@ -434,7 +433,8 @@ void TDynamicObject::place_by_axles()
                         d = t0->Length() - d; // od drugiej strony liczona długość
                     d /= fAxleDist; // rozsataw osi procentowe znajdowanie się na torze
 
-                    float shadefrom = 1.0f, shadeto = 1.0f;
+                    float shadefrom = 1.0f;
+                    float shadeto = 1.0f;
                     // NOTE, TODO: calculating brightness level is used enough times to warrant encapsulation into a function
                     switch( t0->eEnvironment ) {
                         case e_canyon: { shadeto = 0.65f; break; }
@@ -508,7 +508,7 @@ bool TDynamicObject::FastUpdate(double dt)
         0.0,
         0.0,
         modelRot.z };
-    dDOMoveLen = physics->FastComputeMovement(dt, ts, tp, l, r); // ,ts,tp,tmpTraction);
+    dDOMoveLen = physics->FastComputeMovement(dt, ts, tp, l, r);
     FastMove(dDOMoveLen);
 
     if( physics->LoadStatus() ) {

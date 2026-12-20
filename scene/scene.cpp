@@ -27,6 +27,7 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/heightlayer.h"
 #include "scene/grassclumps.h"
 #include "scene/grassground.h"
+#include "world/TrackRails.h"
 #include "rendering/renderer.h"
 #include "rendering/geometrystreamer.h"
 #include "rendering/common/walksync.h"
@@ -297,7 +298,7 @@ basic_cell::radio_stop() const {
 bool
 basic_cell::RaTrackAnimAdd( TTrack *Track ) {
 
-    if( false == m_geometrycreated ) {
+    if( false == made.geometry ) {
         // nie ma animacji, gdy nie widać
         return true;
     }
@@ -586,6 +587,11 @@ basic_cell::insert( TMemCell *Memorycell ) {
 void
 basic_cell::erase( TTrack *Path ) {
 
+    // a path made ahead of the rest of the cell made in part leaves the count of those made (MakeGeometry())
+    if( auto const found { std::ranges::find( m_paths, Path ) };
+        ( false == made.all ) && ( static_cast<std::size_t>( found - m_paths.begin() ) < made.paths ) ) {
+        --made.paths;
+    }
     m_paths.erase(
         std::remove( std::begin( m_paths ), std::end( m_paths ), Path ),
         std::end( m_paths ) );
@@ -856,14 +862,43 @@ basic_cell::center( glm::dvec3 Center ) {
 void
 basic_cell::create_geometry( gfx::geometrybank_handle const &Bank, gfx::geometrybank_handle const &shapeBank ) {
 
-    if( false == m_active ) { return; } // nothing to do here
+    MakeGeometry( Bank, shapeBank, std::chrono::steady_clock::time_point::max() );
+}
 
-    if( true == ClassicGrassClumps::Wanted() ) {
-        TakeGrassClumps();
+bool
+basic_cell::MakeGeometry( gfx::geometrybank_handle const &Bank, gfx::geometrybank_handle const &shapeBank, std::chrono::steady_clock::time_point const Deadline ) {
+
+    if( made.all ) { return true; }
+    if( false == m_active ) {
+        // nothing to do here; what comes to the cell later makes its own geometry
+        made.all = true;
+        return true;
     }
-    for( auto &shape : m_shapesopaque )      { shape.create_geometry( shapeBank ); }
-    for( auto &shape : m_shapestranslucent ) { shape.create_geometry( shapeBank ); }
-    for( auto *path : m_paths )              { path->create_geometry( Bank ); }
+
+    if( false == made.shapes ) {
+        made.shapes = true;
+        if( true == ClassicGrassClumps::Wanted() ) {
+            TakeGrassClumps();
+        }
+        for( auto &shape : m_shapesopaque )      { shape.create_geometry( shapeBank ); }
+        for( auto &shape : m_shapestranslucent ) { shape.create_geometry( shapeBank ); }
+    }
+    // the paths in their order, each once; a path counts among those made from the moment it's begun (PathMade())
+    auto const paced { Deadline != std::chrono::steady_clock::time_point::max() };
+    while( made.paths < m_paths.size() ) {
+        auto *path { m_paths[ made.paths ] };
+        // made a little at a time: what the planning of its rails takes from the tracks around it first, a piece a call
+        while( paced && track_rails::PlanAheadStep( *path ) ) {
+            if( std::chrono::steady_clock::now() >= Deadline ) {
+                return false;
+            }
+        }
+        ++made.paths;
+        path->create_geometry( Bank );
+        if( ( made.paths < m_paths.size() ) && paced && ( std::chrono::steady_clock::now() >= Deadline ) ) {
+            return false;
+        }
+    }
     for( auto *traction : m_traction )       { traction->create_geometry( Bank ); }
     for( auto &lines : m_lines )             { lines.create_geometry( Bank ); }
     // arrange content by assigned materials to minimize state switching
@@ -871,7 +906,18 @@ basic_cell::create_geometry( gfx::geometrybank_handle const &Bank, gfx::geometry
         std::begin( m_paths ), std::end( m_paths ),
         TTrack::sort_by_material );
 
-    m_geometrycreated = true; // helper for legacy animation code, get rid of it after refactoring
+    made.geometry = true; // helper for legacy animation code, get rid of it after refactoring
+    made.all = true;
+    return true;
+}
+
+bool
+basic_cell::PathMade( TTrack const &Path ) const {
+
+    if( made.all ) { return true; }
+    auto const found { std::ranges::find( m_paths, &Path ) };
+    // a path the cell doesn't hold goes by the cell, as GeometryMadeAt() does
+    return ( found == m_paths.end() ) || ( static_cast<std::size_t>( found - m_paths.begin() ) < made.paths );
 }
 
 namespace {
@@ -1378,6 +1424,28 @@ basic_section::create_geometry() {
 bool
 basic_section::MakeGeometry( std::chrono::steady_clock::time_point const Deadline ) {
 
+    MakeShapeGeometry();
+    // the cells in their order, each once; a cell is left made in part when the Deadline passes in it (basic_cell::MakeGeometry()),
+    // and the next call goes on where this one stopped. a cell counts among those made from the moment it's begun (GeometryMadeAt())
+    if( ( cellsMade > 0 ) && ( false == m_cells[ cellsMade - 1 ].MakeGeometry( m_geometrybank, ShapeBank(), Deadline ) ) ) {
+        return false;
+    }
+    while( cellsMade < m_cells.size() ) {
+        auto &cell { m_cells[ cellsMade ] };
+        ++cellsMade;
+        if( false == cell.MakeGeometry( m_geometrybank, ShapeBank(), Deadline ) ) {
+            return false;
+        }
+        if( ( Deadline != std::chrono::steady_clock::time_point::max() ) && ( std::chrono::steady_clock::now() >= Deadline ) ) {
+            break;
+        }
+    }
+    return cellsMade == m_cells.size();
+}
+
+void
+basic_section::MakeShapeGeometry() {
+
     // this is the first thing done with a section about to be drawn or modified, which makes it the moment for the geometry kept in
     // the region file and in binary terrain files to arrive
     load_region_blocks();
@@ -1403,16 +1471,6 @@ basic_section::MakeGeometry( std::chrono::steady_clock::time_point const Deadlin
             shape.create_geometry( ShapeBank() );
         }
     }
-    // the cells in their order, each once; the next call goes on where this one stopped
-    while( cellsMade < m_cells.size() ) {
-        auto &cell { m_cells[ cellsMade ] };
-        ++cellsMade;
-        cell.create_geometry( m_geometrybank, ShapeBank() );
-        if( ( Deadline != std::chrono::steady_clock::time_point::max() ) && ( std::chrono::steady_clock::now() >= Deadline ) ) {
-            break;
-        }
-    }
-    return cellsMade == m_cells.size();
 }
 
 std::vector<shape_node *>
@@ -1792,7 +1850,7 @@ basic_section::StreamsShapes() {
 void
 basic_section::NoteDrawRange( float const Range ) {
 
-    mainDrawRange().store( Range, std::memory_order_relaxed );
+    mainDrawRange().store( Range );
 }
 
 bool
@@ -1822,18 +1880,24 @@ basic_section::GeometryMadeAt( glm::dvec3 const &Location ) {
     return index < cellsMade;
 }
 
+bool
+basic_section::GeometryMadeFor( TTrack const &Path ) {
+
+    return GeometryMadeAt( Path.location() ) && cell( Path.location() ).PathMade( Path );
+}
+
 void
 basic_section::NoteWaiting( std::size_t const Count ) {
 
     if( Count == 0 ) { return; }
-    waitingFrames().fetch_add( 1, std::memory_order_relaxed );
-    waitingSections().fetch_add( Count, std::memory_order_relaxed );
+    waitingFrames().fetch_add( 1 );
+    waitingSections().fetch_add( Count );
 }
 
 std::pair<std::uint64_t, std::uint64_t>
 basic_section::Waiting() {
 
-    return { waitingFrames().load( std::memory_order_relaxed ), waitingSections().load( std::memory_order_relaxed ) };
+    return { waitingFrames().load(), waitingSections().load() };
 }
 
 void
@@ -2045,17 +2109,17 @@ largest_section_radius() {
 float
 basic_section::largest_radius() {
 
-    return largest_section_radius().load( std::memory_order_relaxed );
+    return largest_section_radius().load();
 }
 
 void
 basic_section::note_radius( float const Radius ) {
 
     auto &largest { largest_section_radius() };
-    auto seen { largest.load( std::memory_order_relaxed ) };
+    auto seen { largest.load() };
     // another thread may have raised it meanwhile: compare_exchange_weak takes in seen what it holds now
     while( Radius > seen ) {
-        if( largest.compare_exchange_weak( seen, Radius, std::memory_order_relaxed ) ) {
+        if( largest.compare_exchange_weak( seen, Radius ) ) {
             break;
         }
     }
@@ -3083,7 +3147,7 @@ basic_region::StoreHeights( std::string const &Filename, std::uint64_t const Eng
         auto const whole { terrainSpill->Visit( [ &surfaces, &names ]( material_handle const Material, std::span<world_vertex const> const Vertices ) {
             surfaces.emplace_back( Vertices, names.of( materialName( Material ) ) ); } ) };
         if( false == whole ) {
-            ErrorLog( std::format( "Bad height layer: \"{}\" couldn't be written: the terrain of the spill \"{}\" can't be read back", Filename, terrainSpill->Path().string() ) );
+            ErrorLog( std::format( R"(Bad height layer: "{}" couldn't be written: the terrain of the spill "{}" can't be read back)", Filename, terrainSpill->Path().string() ) );
             return HeightsStored::failed;
         }
         WriteLog( std::format( "Shape spill: the height layer made of {} terrain shapes, {:.1f} MB, read back from \"{}\" (world.streaming)",
@@ -3195,7 +3259,7 @@ basic_region::defer_sections( std::ifstream &Input, std::string const &Filename,
         ++deferred;
         Input.seekg( static_cast<std::streamoff>( dataoffset + datasize ) );
     }
-    WriteLog( "Region file: \"" + Filename + "\" looked through, " + std::to_string( deferred ) + " sections load their geometry as they come into use" );
+    WriteLog( std::format( R"(Region file: "{}" looked through, {} sections load their geometry as they come into use)", Filename, deferred ) );
     return true;
 }
 
@@ -3496,7 +3560,7 @@ void
 basic_region::PrefetchShapes( glm::dvec3 const &Point, std::vector<route_prefetch::RoutePoint> const &Route, std::chrono::steady_clock::duration const Budget ) const {
 
     auto const deadline { std::chrono::steady_clock::now() + Budget };
-    auto drawRange { mainDrawRange().load( std::memory_order_relaxed ) };
+    auto drawRange { mainDrawRange().load() };
     if( drawRange <= 0.f ) {
         // the main view wasn't drawn yet (the loading screen): as far as it reaches without the fog
         drawRange = Global.BaseDrawRange * Global.fDistanceFactor * Global.fDistanceFactor;
@@ -3537,6 +3601,28 @@ basic_region::PrefetchShapes( glm::dvec3 const &Point, std::vector<route_prefetc
         hit.section->PrefetchShapes( static_cast<float>( hit.distance ) );
     }
     makeGeometryAhead( geometry, deadline );
+}
+
+void
+basic_region::MakeCellsAhead( glm::dvec3 const &Point, std::chrono::steady_clock::duration const Budget ) const {
+
+    auto const drawRange { mainDrawRange().load() };
+    if( drawRange <= 0.f ) { return; }
+    auto const deadline { std::chrono::steady_clock::now() + Budget };
+    std::vector<basic_section *> inRing;
+    if( sections_on_tiles() ) {
+        sections( Point, drawRange + static_cast<float>( EU07_SECTIONSIZE ), inRing );
+    }
+    else {
+        ringSquare( *this, Point, drawRange, inRing );
+    }
+    std::vector<std::pair<double, basic_section *>> started;
+    for( auto *section : inRing ) {
+        if( section->m_geometrycreated && section->geometry_pending() ) {
+            started.emplace_back( glm::length( section->area().center - Point ), section );
+        }
+    }
+    makeGeometryAhead( started, deadline );
 }
 
 std::vector<route_prefetch::RoutePoint>

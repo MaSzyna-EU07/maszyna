@@ -215,12 +215,12 @@ void insertInverterStates(dictionary_source &Dict, TDynamicObject *p, bool const
 		if (p->physics->inductionMotor.traction.maxPower > 1)
 		{
 			in++;
-			Dict.insert("eimp_c" + std::to_string(in) + "_invno", p->physics->inductionMotor.inverterCount);
+			Dict.insert(std::format("eimp_c{}_invno", in), p->physics->inductionMotor.inverterCount);
 			for (int j = 0; j < p->physics->inductionMotor.inverterCount; j++)
 			{
-				Dict.insert("eimp_c" + std::to_string(in) + "_inv" + std::to_string(j + 1) + "_act", p->physics->inductionMotor.inverters[j].IsActive);
-				Dict.insert("eimp_c" + std::to_string(in) + "_inv" + std::to_string(j + 1) + "_error", p->physics->inductionMotor.inverters[j].Error);
-				Dict.insert("eimp_c" + std::to_string(in) + "_inv" + std::to_string(j + 1) + "_allow", p->physics->inductionMotor.inverters[j].Activate);
+				Dict.insert(std::format("eimp_c{}_inv{}_act", in, j + 1), p->physics->inductionMotor.inverters[j].IsActive);
+				Dict.insert(std::format("eimp_c{}_inv{}_error", in, j + 1), p->physics->inductionMotor.inverters[j].Error);
+				Dict.insert(std::format("eimp_c{}_inv{}_allow", in, j + 1), p->physics->inductionMotor.inverters[j].Activate);
 			}
 		}
 		p = kier ? p->Next(Coupling::control) : p->Prev(Coupling::control);
@@ -235,11 +235,11 @@ void insertCarBrakeStates(dictionary_source &Dict, std::array<std::array<float, 
 	{
 		for (int j = 0; j < 7; ++j)
 		{
-			Dict.insert("eimp_pn" + std::to_string(i + 1) + "_" + TXTP[j], Press[i][j]);
+			Dict.insert(std::format("eimp_pn{}_{}", i + 1, TXTP[j]), Press[i][j]);
 		}
 		for (int j = 0; j < 2; ++j)
 		{
-			Dict.insert("brakes_" + std::to_string(i + 1) + "_" + TXTB[j], Brakes[i][j]);
+			Dict.insert(std::format("brakes_{}_{}", i + 1, TXTB[j]), Brakes[i][j]);
 		}
 	}
 }
@@ -947,7 +947,7 @@ uint16_t TTrain::id()
 	if (vid == 0)
 	{
 		vid = ++simulation::prev_train_id;
-		WriteLog("net: assigning id " + std::to_string(vid) + " to vehicle " + Dynamic()->name(), logtype::net);
+		WriteLog(std::format("net: assigning id {} to vehicle {}", vid, Dynamic()->name()), logtype::net);
 	}
 	return vid;
 }

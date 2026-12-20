@@ -389,7 +389,7 @@ string_map<manifest_data> manifests;
 manifest_data const &manifest_of(std::string const &Directory)
 {
 	auto &manifest{manifests[Directory]};
-	auto const path{Directory + "manifest.txt"};
+	std::filesystem::path const path{Directory + "manifest.txt"};
 	std::error_code error;
 	auto const time{std::filesystem::last_write_time(path, error)};
 	if (error)
