@@ -443,7 +443,7 @@ bool editor_mode::run_command(editor_commands::command const Id)
 		auto const under{split_spot()};
 		if (under.track == nullptr)
 			return false;
-		split_track_at(*under.track, under.point);
+		split_track_at(*under.track, under.point, false);
 		return true;
 	}
 	case tracks_take_properties:
@@ -514,7 +514,11 @@ bool editor_mode::command_key(int const Key, int const Mods)
 		return false;
 	// while the camera flies (the right button held) Ctrl and Shift speed it up: the letters held with them are its own then
 	auto const flying{m_input.mouse.button(GLFW_MOUSE_BUTTON_RIGHT) == GLFW_PRESS};
-	auto const *found{editor_commands::find({Key, *with}, command_scopes())};
+	editor_commands::chord key{Key, *with};
+	// a letter, a digit or End alone, the camera not flown nor a drag going on, stands for its Ctrl+Shift key, as before the table
+	if (auto const bare{editor_commands::from_bare(Key)}; bare.has_value() && *with == editor_commands::held::nothing && false == flying && m_input.mouse.button(GLFW_MOUSE_BUTTON_LEFT) != GLFW_PRESS)
+		key = *bare;
+	auto const *found{editor_commands::find(key, command_scopes())};
 	if (found == nullptr)
 		return false;
 	if (auto const letter{Key >= GLFW_KEY_A && Key <= GLFW_KEY_Z}; flying && letter && *with == editor_commands::held::ctrl_shift)

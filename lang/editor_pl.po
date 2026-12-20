@@ -1701,6 +1701,9 @@ msgstr "Sprawdź prędkość linii"
 msgid "Split here, a break of the grade"
 msgstr "Podziel tutaj, załamanie niwelety"
 
+msgid "The track split at the spot under the cursor, the point between the two at the height of the ground and the ballast there, each of them an even grade from its other end up to it"
+msgstr "Tor podzielony w miejscu pod kursorem, punkt między częściami na wysokości gruntu z podsypką w tym miejscu, każda z części równym pochyleniem od swojego drugiego końca do niego"
+
 msgid "Step (m)"
 msgstr "Uskok (m)"
 

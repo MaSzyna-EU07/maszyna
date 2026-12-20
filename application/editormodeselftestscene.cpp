@@ -218,7 +218,7 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 			return selftest_result::handled;
 		}
 		auto const tracks{simulation::Paths.sequence().size()};
-		split_track_at(*nearest, point);
+		split_track_at(*nearest, point, true);
 		auto const &path{nearest->m_paths.front()};
 		auto const joint{path.points[segment_data::point::end]};
 		std::vector<char> found;
