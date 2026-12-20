@@ -215,7 +215,7 @@ public: // chwilowo
 	std::string m_materialname; // robocza nazwa tekstury do zapisania w pliku binarnym
 	std::string pName; // robocza nazwa
 public:
-	int SeekFaceNormal( std::vector<unsigned int> const &Masks, int const Startface, unsigned int const Mask, glm::vec3 const &Position, gfx::vertex_array const &Vertices );
+	int SeekFaceNormal( std::vector<unsigned int> const &Masks, int const Startface, unsigned int const Mask, glm::vec3 const &Position, gfx::vertex_array const &Vertices ) const;
 	void RaAnimation(TAnimType a);
 	void RaAnimation(glm::mat4 &m, TAnimType a);
 	// the transform of the submodel from the root of the model, with the animations of the instance drawn (iInstance), in the order the
@@ -309,7 +309,7 @@ public:
 	void ParentMatrix(float4x4 *m) const;
     void ReplaceMatrix(const glm::mat4 &mat);
     void ReplaceMaterial(const std::string &name);
-	float MaxY( float4x4 const &m );
+	float MaxY( float4x4 const &m ) const;
     std::shared_ptr<std::vector<glm::vec2>> screen_touch_list; // for python screen touching
     glm::mat4 future_transform;
 
@@ -388,7 +388,7 @@ public:
     bool streamed() const {
         return m_streamed; }
     // the geometry of a streamed model loaded now and kept for good: the model is wanted by something which reads its vertices (a vehicle)
-    void pin_geometry();
+    void pin_geometry() const;
     float bounding_radius() const {
         return Root ? Root->m_boundingradius : 0.f; }
     // how far beyond its bounds the vertex shaders can take the model, metres in the world whatever the scale of its node: the
@@ -441,8 +441,9 @@ public:
 	// order the parse came to them
 	void Adopt(ParsedTextModel &Parsed);
 	// the text file LoadFromFile() parses for the model of the name (without its extension): its .t3d where no .e3d (nor a current
-	// .ng3d) takes its place, none otherwise
-	static std::string TextFileParsed(std::string const &Name);
+	// .ng3d, with modelformat ng3d: Ng3d) takes its place, none otherwise; with priorityloadtext3d (TextFirst) the .t3d wherever
+	// there is one. The settings are given, not read, for a thread which mustn't read them while the load may change them
+	static std::string TextFileParsed(std::string const &Name, bool TextFirst, bool Ng3d);
 	void LoadFromBinFile(std::string const &FileName, bool dynamic);
 	// the model from an EU07M file (model/eu07m/eu07m_load.cpp), as LoadFromBinFile builds it from E3D. returns false, with the reason
 	// in the log and nothing loaded, when the file can't be read or isn't valid
@@ -451,13 +452,13 @@ public:
 	static void ApplyEU07MLight(TSubModel &Submodel, eu07m::payload::light const &Light);
 	// for the editor, which shows a change of an EU07M file on the model at once. a new submodel of a light, the last child of
 	// Parent, placed by Local in its space and kept by the model
-	TSubModel &AddEditorLight(TSubModel &Parent, std::string const &Name, glm::mat4 const &Local, std::uint32_t Flags, eu07m::payload::light const &Light);
+	TSubModel &AddEditorLight(TSubModel &Parent, std::string_view const Name, glm::mat4 const &Local, std::uint32_t Flags, eu07m::payload::light const &Light);
 	// for the editor: a new empty submodel, a mesh with no vertices which the parts under it hang on, the last child of Parent, placed by
 	// Local in its space and kept by the model
-	TSubModel &AddEditorEmpty(TSubModel &Parent, std::string const &Name, glm::mat4 const &Local);
+	TSubModel &AddEditorEmpty(TSubModel &Parent, std::string_view const Name, glm::mat4 const &Local);
 	// for the editor: a new submodel made as Source is, with a copy of its geometry of its own, the last child of Parent, placed by Local
 	// in its space and kept by the model; what hangs on Source isn't copied with it
-	TSubModel &AddEditorCopy(TSubModel &Parent, TSubModel const &Source, std::string const &Name, glm::mat4 const &Local);
+	TSubModel &AddEditorCopy(TSubModel &Parent, TSubModel const &Source, std::string_view const Name, glm::mat4 const &Local);
 	// the transform of the submodel in the space of its parent; a submodel without one of its own gets one, kept by the model
 	void SetEditorTransform(TSubModel &Submodel, glm::mat4 const &Local);
 	// the squared distances from which and up to which the submodel is drawn; 0 as the upper one is the default of a submodel
@@ -467,7 +468,7 @@ public:
 	// one it has, which the loader found in the folder of the model
 	void SetEditorLook(TSubModel &Submodel, t3d_edit::Look const &Look, bool NewMap);
 	// for the editor: the name of the submodel, as the scenery, the .mmd and the lookups by name find it
-	void SetEditorName(TSubModel &Submodel, std::string const &Name);
+	void SetEditorName(TSubModel &Submodel, std::string_view const Name);
 	// for the editor, which moves the pivot of a part: the vertices of the submodel moved by Offset in its space, on the gpu and in
 	// the copy the model keeps. false when the renderer has none of them, or can't replace them
 	bool ShiftEditorVertices(TSubModel &Submodel, glm::vec3 const &Offset);

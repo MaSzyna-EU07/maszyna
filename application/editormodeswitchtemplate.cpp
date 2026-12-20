@@ -23,7 +23,9 @@ http://mozilla.org/MPL/2.0/.
 
 #include "imgui/imgui.h"
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <format>
 #include <map>
 #include <sstream>
 #include <string>
@@ -82,7 +84,23 @@ std::string skos_of(editor_track::switch_template const &Template)
 // the skos the speed is usually laid with
 double usual_ratio(double const Speed)
 {
-	return Speed <= 50.0 ? 9.0 : Speed <= 60.0 ? 12.0 : Speed <= 80.0 ? 14.0 : Speed <= 100.0 ? 18.5 : 26.5;
+	if (Speed <= 50.0)
+	{
+		return 9.0;
+	}
+	if (Speed <= 60.0)
+	{
+		return 12.0;
+	}
+	if (Speed <= 80.0)
+	{
+		return 14.0;
+	}
+	if (Speed <= 100.0)
+	{
+		return 18.5;
+	}
+	return 26.5;
 }
 
 // the name in a list of the templates of one rail and skos: the radius and the speed, the type where it isn't Rz, what tells it
@@ -90,7 +108,7 @@ double usual_ratio(double const Speed)
 std::string row_name(editor_track::switch_template const &Template)
 {
 	if (Template.source != nullptr)
-		return Template.title() + "  (" + std::to_string(Template.count) + "x)";
+		return std::format("{}  ({}x)", Template.title(), Template.count);
 	if (Template.own)
 		return Template.title() + (Template.radius > 0.0 ? format("  R %.0f, %.0f km/h", Template.radius, speed_of(Template)) : std::string{});
 	auto const words{words_of(Template)};
@@ -357,8 +375,8 @@ bool editor_mode::change_slip_template(TTrack &Part, int const Index)
 	};
 	if (throughs.size() != 2)
 		return undo(STR_C("The tracks of the slip can't be laid crossing in its place"));
-	glm::dvec2 directions[2];
-	glm::dvec3 starts[2];
+	std::array<glm::dvec2, 2> directions;
+	std::array<glm::dvec3, 2> starts;
 	for (int i = 0; i < 2; ++i)
 	{
 		auto const &path{throughs[i]->m_paths.front()};
@@ -368,7 +386,8 @@ bool editor_mode::change_slip_template(TTrack &Part, int const Index)
 			return undo(STR_C("The tracks of the slip can't be laid crossing in its place"));
 		directions[i] = glm::normalize(directions[i]);
 	}
-	double along{0.0}, alongother{0.0};
+	double along{0.0};
+	double alongother{0.0};
 	if (false == geometry::lines_cross(plan_of(starts[0]), directions[0], plan_of(starts[1]), directions[1], along, alongother))
 		return undo(STR_C("The tracks of the slip don't cross"));
 	auto const middle{plan_of(starts[0]) + directions[0] * along};
@@ -544,10 +563,10 @@ int editor_mode::render_template_picker(char const *Id, std::function<bool(edito
 		{
 			ImGui::TextDisabled("%s", STR_C("Rails"));
 			item_tooltip("The track doesn't tell its rail: the templates of the rail picked are listed, all of them under All templates");
-			int pick{static_cast<int>(std::find(rails.begin(), rails.end(), tool.rail_pick) - rails.begin())};
+			int pick{static_cast<int>(std::ranges::find(rails, tool.rail_pick) - rails.begin())};
 			std::vector<segment_option> options;
 			for (std::size_t i = 0; i < rails.size(); ++i)
-				options.push_back({static_cast<int>(i), rails[i].c_str(), "Lists the templates of the catalogue for this rail"});
+				options.emplace_back(static_cast<int>(i), rails[i].c_str(), "Lists the templates of the catalogue for this rail");
 			ImGui::SameLine();
 			if (choice_chips("##rails", pick, options))
 				tool.rail_pick = rails[pick];
@@ -589,7 +608,7 @@ int editor_mode::render_template_picker(char const *Id, std::function<bool(edito
 		std::vector<segment_option> options;
 		auto label{labels.begin()};
 		for (auto const &[value, index] : speeds)
-			options.push_back({value, (label++)->c_str(), "Picks the usual switch of the rail for this speed on the diverging track, in km/h"});
+			options.emplace_back(value, (label++)->c_str(), "Picks the usual switch of the rail for this speed on the diverging track, in km/h");
 		if (choice_chips("##speeds", speed, options))
 			picked = speeds[speed];
 	}
@@ -609,7 +628,7 @@ int editor_mode::render_template_picker(char const *Id, std::function<bool(edito
 	for (auto const index : shown)
 		if (auto const group{group_of(index)}; std::find(groups.begin(), groups.end(), group) == groups.end())
 			groups.push_back(group);
-	std::sort(groups.begin(), groups.end());
+	std::ranges::sort(groups);
 	if (Popup || ImGui::BeginChild("##short", ImVec2(0.0f, list_height(static_cast<int>(shown.size()), static_cast<int>(groups.size()))), ImGuiChildFlags_Borders))
 		for (auto const &group : groups)
 		{

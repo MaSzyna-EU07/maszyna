@@ -54,7 +54,7 @@ bool WriteLogFlag = false;
 
 //---------------------------------------------------------------------------
 
-TController::TController(bool AI, TDynamicObject *NewControll, bool InitPsyche, bool Primary) :// czy ma aktywnie prowadzić?
+TController::TController(bool AI, TDynamicObject *NewControll, bool /*InitPsyche*/, bool Primary) :// czy ma aktywnie prowadzić?
               aiControlled( AI ),     pVehicle( NewControll )
 {
     if( pVehicle != nullptr ) {
@@ -87,7 +87,15 @@ TController::TController(bool AI, TDynamicObject *NewControll, bool InitPsyche, 
 
         // fAccThreshold może podlegać uczeniu się - hamowanie powinno być rejestrowane, a potem analizowane
         // próg opóźnienia dla zadziałania hamulca
-        fAccThreshold = is_emu() ? -0.55 : is_dmu() ? -0.45 : -0.2;
+        if( is_emu() ) {
+            fAccThreshold = -0.55;
+        }
+        else if( is_dmu() ) {
+            fAccThreshold = -0.45;
+        }
+        else {
+            fAccThreshold = -0.2;
+        }
     }
     TrainParams = Mtable::TTrainParameters("none"); // rozkład jazdy
     OrdersClear();

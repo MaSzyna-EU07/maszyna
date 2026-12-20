@@ -344,6 +344,7 @@ void pass_list::collect(std::uint32_t Frame)
 		return;
 	}
 	double total{0.0};
+	++m_collected;
 	for (std::uint32_t i = 0; i < frame.used; ++i)
 	{
 		auto const ticks{((stamps[i * 2 + 1] & m_mask) - (stamps[i * 2] & m_mask)) & m_mask};
@@ -353,9 +354,11 @@ void pass_list::collect(std::uint32_t Frame)
 		if (lookup == m_times.end())
 		{
 			m_times.emplace_back(frame.names[i], 0.0);
+			m_timesseen.emplace_back(0);
 			lookup = std::prev(m_times.end());
 		}
 		blend(lookup->second, ms);
+		m_timesseen[static_cast<std::size_t>(std::distance(m_times.begin(), lookup))] = m_collected;
 	}
 	blend(m_framems, total);
 }
@@ -421,9 +424,17 @@ std::string pass_list::checkpoints(VkQueue const Queue) const
 
 std::string pass_list::info() const
 {
+	// a pass not measured for longer than this ran once or now and then: its time is that of the run, not of a frame
+	constexpr std::uint64_t staleframes{60};
 	std::string text;
-	for (auto const &[name, ms] : m_times)
+	for (std::size_t index = 0; index < m_times.size(); ++index)
 	{
+		auto const &[name, ms]{m_times[index]};
+		if (auto const age{m_collected - m_timesseen[index]}; age > staleframes)
+		{
+			text += std::format("  {:<14} {:7.3f} ms when it ran, {} frames ago\n", name, ms, age);
+			continue;
+		}
 		text += std::format("  {:<14} {:7.3f} ms\n", name, ms);
 	}
 	text += std::format("  {:<14} {:7.3f} ms\n", "total", m_framems);

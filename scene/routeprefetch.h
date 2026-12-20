@@ -85,7 +85,8 @@ std::vector<RoutePoint>
     auto *next { forward ? Track->CurrentNext() : Track->CurrentPrev() };
     auto sinceLast { distance };
     // a few thousand tracks at most, in case the route runs in a loop shorter than the reach
-    for( int count = 0; ( next != nullptr ) && ( distance < Reach ) && ( count < 10000 ); ++count ) {
+    for( int count = 0; count < 10000; ++count ) {
+        if( ( next == nullptr ) || ( false == ( distance < Reach ) ) ) { break; }
         auto const path { next->CurrentSegment() };
         auto const start { path->FastGetPoint( 0.0 ) };
         auto const end { path->FastGetPoint( 1.0 ) };

@@ -193,8 +193,8 @@ protected:
 	// submitted right after the start of the frame, before any window that may be docked in it
 	virtual void render_dockspace() {}
     // draws background quad with specified earlier texture
-    void render_background();
-    void render_tooltip();
+    void render_background() const;
+    void render_tooltip() const;
 	void render_panels();
 	void render_menu();
 	void render_quit_widget();

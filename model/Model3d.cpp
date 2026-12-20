@@ -218,7 +218,7 @@ void TSubModel::SetSelfIllum(float const Threshold, bool const Includechildren, 
 	}
 }
 
-int TSubModel::SeekFaceNormal(std::vector<unsigned int> const &Masks, int const Startface, unsigned int const Mask, glm::vec3 const &Position, gfx::vertex_array const &Vertices)
+int TSubModel::SeekFaceNormal(std::vector<unsigned int> const &Masks, int const Startface, unsigned int const Mask, glm::vec3 const &Position, gfx::vertex_array const &Vertices) const
 { // szukanie punktu stycznego do (pt), zwraca numer wierzchołka, a nie trójkąta
 	int facecount = m_geometry.vertex_count / 3;
 	for (int faceidx = Startface; faceidx < facecount; ++faceidx)
@@ -317,7 +317,7 @@ std::pair<int, int> TSubModel::Load(cParser &parser, bool dynamic)
 			eType = TP_TEXT; // wyświetlacz tekstowy (generator napisów)
 		else if (type == "stars")
 			eType = TP_STARS; // wiele punktów świetlnych
-	};
+	}
 	parser.ignoreToken();
 	parser.getTokens(1, false); // nazwa submodelu bez zmieny na małe
 	parser >> token;
@@ -372,7 +372,7 @@ std::pair<int, int> TSubModel::Load(cParser &parser, bool dynamic)
 			fLight = -1.0; // zawsze ciemy
 		else
 			fLight = static_cast<float>(data_number::read_from<double>(light, fLight, "SelfIllum", parser, logtype::model));
-	};
+	}
 	if (eType == TP_FREESPOTLIGHT)
 	{
 		if (!parser.expectToken("nearattenstart:"))
@@ -473,7 +473,7 @@ std::pair<int, int> TSubModel::Load(cParser &parser, bool dynamic)
 		if (!parser.expectToken("map:"))
 			Error("Model map parse failure!");
 		std::string material = parser.getToken<std::string>();
-		std::replace(material.begin(), material.end(), '\\', '/');
+		std::ranges::replace(material, '\\', '/');
 		if (material == "none")
 		{ // rysowanie podanym kolorem
 			Name_Material("colored");
@@ -512,7 +512,7 @@ std::pair<int, int> TSubModel::Load(cParser &parser, bool dynamic)
 			// renderowanie w cyklu przezroczystych tylko jeśli:
 			// 1. Opacity=0 (przejściowo <1, czy tam <100)
 			iFlags |= Opacity < 0.999f ? 0x20 : 0x10; // 0x20-przezroczysta, 0x10-nieprzezroczysta
-		};
+		}
 	}
 	else if (eType == TP_STARS)
 	{
@@ -758,9 +758,9 @@ std::pair<int, int> TSubModel::Load(cParser &parser, bool dynamic)
 	else if (eType == TP_STARS)
 	{ // punkty świecące dookólnie - składnia jak
 	  // dla smt_Mesh
-		std::string discard;
+		std::string skipped;
 		parser.getTokens(2, false);
-		parser >> discard >> m_geometry.vertex_count;
+		parser >> skipped >> m_geometry.vertex_count;
 		Vertices.resize(m_geometry.vertex_count);
 		int idx;
 		unsigned int color;
@@ -774,7 +774,7 @@ std::pair<int, int> TSubModel::Load(cParser &parser, bool dynamic)
 			auto vertex{vertices + idx};
 			parser.getTokens(5, false);
 			parser >> vertex->position.x >> vertex->position.y >> vertex->position.z >> color // zakodowany kolor
-			    >> discard;
+			    >> skipped;
 			vertex->normal = {(color & 0xff) / 255.0f, // R
 			                  (color >> 8 & 0xff) / 255.0f, // G
 			                  (color >> 16 & 0xff) / 255.0f}; // B
@@ -887,7 +887,9 @@ void TSubModel::InitialRotate(bool doit)
 						vertex.position = *mat * vertex.position;
 					}
 					// zerujemy przesunięcie przed obracaniem normalnych
-					(*mat)(3)[0] = (*mat)(3)[1] = (*mat)(3)[2] = 0.0;
+					(*mat)(3)[2] = 0.0;
+					(*mat)(3)[1] = (*mat)(3)[2];
+					(*mat)(3)[0] = (*mat)(3)[1];
 					if (eType != TP_STARS)
 					{
 						// gwiazdki mają kolory zamiast normalnych, to ich wtedy nie ruszamy
@@ -1213,10 +1215,10 @@ TSubModel *TSubModel::GetFromName(std::string const &search, bool i)
 	TSubModel *result;
 	std::string search_lc = search;
 	if (i)
-		std::transform(search_lc.begin(), search_lc.end(), search_lc.begin(), ::tolower);
+		std::ranges::transform(search_lc, search_lc.begin(), ::tolower);
 	std::string pName_lc = pName;
 	if (i)
-		std::transform(pName_lc.begin(), pName_lc.end(), pName_lc.begin(), ::tolower);
+		std::ranges::transform(pName_lc, pName_lc.begin(), ::tolower);
 	if (pName.size() && search.size())
 		if (pName_lc == search_lc)
 			return this;
@@ -1293,7 +1295,7 @@ void TSubModel::RaAnimation(glm::mat4 &m, TAnimType a)
 	case TAnimType::at_Billboard: // obrót w pionie do kamery
 	{
 		glm::mat4 mat = glm::make_mat4(OpenGLMatrices.data_array(GL_MODELVIEW));
-		float3 gdzie = float3(mat[3][0], mat[3][1], mat[3][2]); // początek układu współrzędnych submodelu względem kamery
+		auto gdzie = float3(mat[3][0], mat[3][1], mat[3][2]); // początek układu współrzędnych submodelu względem kamery
 		m = glm::mat4(1.0f);
 		m = glm::translate(m, glm::vec3(gdzie.x, gdzie.y, gdzie.z)); // początek układu zostaje bez zmian
 		m = glm::rotate(m, (float)atan2(gdzie.x, gdzie.z), glm::vec3(0.0f, 1.0f, 0.0f)); // jedynie obracamy w pionie o kąt
@@ -1626,7 +1628,7 @@ void TSubModel::ReplaceMaterial(const std::string &name)
 }
 
 // obliczenie maksymalnej wysokości, na początek ślizgu w pantografie
-float TSubModel::MaxY(float4x4 const &m)
+float TSubModel::MaxY(float4x4 const &m) const
 {
 	// tylko dla trójkątów liczymy
 	if (eType != GL_TRIANGLES)
@@ -1765,8 +1767,8 @@ std::vector<float> const &TModel3d::lod_bounds()
 			pending.push_back(submodel->Child);
 			pending.push_back(submodel->Next);
 		}
-		std::sort(m_lodbounds.begin(), m_lodbounds.end());
-		m_lodbounds.erase(std::unique(m_lodbounds.begin(), m_lodbounds.end()), m_lodbounds.end());
+		std::ranges::sort(m_lodbounds);
+		m_lodbounds.erase(std::ranges::unique(m_lodbounds).begin(), m_lodbounds.end());
 		m_lodboundsfound = true;
 	}
 	return m_lodbounds;
@@ -1900,7 +1902,7 @@ void assign_lod_ranges(TSubModel *Root, std::string const &Filename)
 			continue;
 		if (submodel->fSquareMinDist != 0.f || submodel->fSquareMaxDist < farthest * farthest * 0.99f)
 			continue;
-		phases.push_back({submodel, name.substr(0, mark), static_cast<std::size_t>(digit - '0')});
+		phases.emplace_back(submodel, name.substr(0, mark), static_cast<std::size_t>(digit - '0'));
 	}
 	for (auto const &phase : phases)
 	{
@@ -2033,7 +2035,7 @@ bool TModel3d::LoadFromFile(std::string const &FileName, bool dynamic)
 // m7todo: wymyślić lepszą nazwę
 template <typename L, typename T> size_t get_container_pos(L &list, T o)
 {
-	auto i = std::find(list.begin(), list.end(), o);
+	auto i = std::ranges::find(list, o);
 	if (i == list.end())
 	{
 		list.push_back(o);
@@ -2166,8 +2168,7 @@ bool TModel3d::SaveToBinFile(std::string const &FileName)
 	for (size_t i = 0; i < transforms.size(); i++)
 		transforms[i].serialize_float32(s);
 
-	auto const isindexed{m_indexcount > 0};
-	if (isindexed)
+	if (auto const isindexed{m_indexcount > 0}; isindexed)
 	{
 		auto const indexsize{Root->index_size()};
 		sn_utils::ls_uint32(s, MAKE_ID4('I', 'D', 'X', '0' + indexsize));
@@ -2364,7 +2365,7 @@ class e3d_memorybuffer : public std::streambuf
 // little endian values taken from memory the same way the sn_utils functions read them from a stream
 std::uint16_t e3d_uint16(unsigned char const *&Data)
 {
-	std::uint16_t const value = static_cast<std::uint16_t>(Data[1] << 8 | Data[0]);
+	auto const value = static_cast<std::uint16_t>(Data[1] << 8 | Data[0]);
 	Data += 2;
 	return value;
 }
@@ -2448,10 +2449,10 @@ void TModel3d::deserialize(std::istream &s, size_t size, bool dynamic)
 		auto const chunksize{sn_utils::ld_uint32(s)};
 		if (chunksize < 8)
 			throw std::runtime_error("e3d: a chunk shorter than its header");
-		uint32_t size = chunksize - 8;
+		uint32_t blockSize = chunksize - 8;
 		size_t pos = s.tellg();
-		std::streampos end = pos + (std::streampos)size;
-		if ((memory != nullptr) && (size > memory->available()) && ((type & 0x00FFFFFF) == MAKE_ID4('S', 'U', 'B', 0) || (type & 0x00FFFFFF) == MAKE_ID4('T', 'R', 'A', 0)))
+		std::streampos blockEnd = pos + (std::streampos)blockSize;
+		if ((memory != nullptr) && (blockSize > memory->available()) && ((type & 0x00FFFFFF) == MAKE_ID4('S', 'U', 'B', 0) || (type & 0x00FFFFFF) == MAKE_ID4('T', 'R', 'A', 0)))
 			// what these hold is made for the size they declare: none past the end of the file
 			throw std::runtime_error("e3d: a chunk of submodels or transforms past the end of the file");
 
@@ -2461,7 +2462,7 @@ void TModel3d::deserialize(std::istream &s, size_t size, bool dynamic)
 				throw std::runtime_error("e3d: duplicated SUB chunk");
 
 			size_t sm_size = 256 + 64 * (((type & 0xFF000000) >> 24) - '0');
-			size_t sm_cnt = size / sm_size;
+			size_t sm_cnt = blockSize / sm_size;
 			iSubModelsCount = (int)sm_cnt;
 			Root = new TSubModel[sm_cnt];
 			for (size_t i = 0; i < sm_cnt; ++i)
@@ -2491,7 +2492,7 @@ void TModel3d::deserialize(std::istream &s, size_t size, bool dynamic)
 				}
 				submodeloffsets.emplace_back(submodelgeometry.vertex_offset, submodelindex);
 			}
-			std::sort(std::begin(submodeloffsets), std::end(submodeloffsets), [](std::pair<int, int> const &Left, std::pair<int, int> const &Right) { return Left.first < Right.first; });
+			std::ranges::sort(submodeloffsets, [](std::pair<int, int> const &Left, std::pair<int, int> const &Right) { return Left.first < Right.first; });
 			// once sorted we can grab geometry as it comes, and assign it to the chunks it belongs to
 			size_t const vertextype{(((type & 0xFF000000) >> 24) - '0')};
 			hastangents = (vertextype & 3) > 0;
@@ -2524,7 +2525,7 @@ void TModel3d::deserialize(std::istream &s, size_t size, bool dynamic)
 				s.seekg(pos + submodeloffset.first * vertex_size * sizeof(float)); // Ensure that we start reading from the correct offset even if geometry is not encoded contiguously
 				auto &submodel{Root[submodeloffset.second]};
 				auto const &submodelgeometry{submodel.m_geometry};
-				if ((vertex_size > 0) && (static_cast<std::uint64_t>(std::max(submodelgeometry.vertex_offset, 0)) + submodelgeometry.vertex_count > size / (vertex_size * sizeof(float))))
+				if ((vertex_size > 0) && (static_cast<std::uint64_t>(std::max(submodelgeometry.vertex_offset, 0)) + submodelgeometry.vertex_count > blockSize / (vertex_size * sizeof(float))))
 					// the vertices are made before they're read: as many as the chunk can hold at most
 					throw std::runtime_error("e3d: vertices of a sub-model past the end of their chunk");
 				submodel.Vertices.resize(submodelgeometry.vertex_count);
@@ -2662,7 +2663,7 @@ void TModel3d::deserialize(std::istream &s, size_t size, bool dynamic)
 				}
 				submodeloffsets.emplace_back(submodelgeometry.index_offset, submodelindex);
 			}
-			std::sort(std::begin(submodeloffsets), std::end(submodeloffsets), [](std::pair<int, int> const &Left, std::pair<int, int> const &Right) { return Left.first < Right.first; });
+			std::ranges::sort(submodeloffsets, [](std::pair<int, int> const &Left, std::pair<int, int> const &Right) { return Left.first < Right.first; });
 			// once sorted we can grab indices in a continuous read, and assign them to the chunks they belong to
 			size_t const indexsize{(((type & 0xFF000000) >> 24) - '0')};
 			for (auto const &submodeloffset : submodeloffsets)
@@ -2670,7 +2671,7 @@ void TModel3d::deserialize(std::istream &s, size_t size, bool dynamic)
 				s.seekg(pos + submodeloffset.first * indexsize);
 				auto &submodel{Root[submodeloffset.second]};
 				auto const &submodelgeometry{submodel.m_geometry};
-				if ((indexsize > 0) && (static_cast<std::uint64_t>(std::max(submodelgeometry.index_offset, 0)) + submodelgeometry.index_count > size / indexsize))
+				if ((indexsize > 0) && (static_cast<std::uint64_t>(std::max(submodelgeometry.index_offset, 0)) + submodelgeometry.index_count > blockSize / indexsize))
 					throw std::runtime_error("e3d: indices of a sub-model past the end of their chunk");
 				submodel.Indices.resize(submodelgeometry.index_count);
 				m_indexcount += submodelgeometry.index_count;
@@ -2753,7 +2754,7 @@ void TModel3d::deserialize(std::istream &s, size_t size, bool dynamic)
 		{
 			if (false == Matrices.empty())
 				throw std::runtime_error("e3d: duplicated TRA chunk");
-			size_t t_cnt = size / 64;
+			size_t t_cnt = blockSize / 64;
 
 			Matrices.resize(t_cnt);
 			for (size_t i = 0; i < t_cnt; ++i)
@@ -2763,7 +2764,7 @@ void TModel3d::deserialize(std::istream &s, size_t size, bool dynamic)
 		{
 			if (false == Matrices.empty())
 				throw std::runtime_error("e3d: duplicated TRA chunk");
-			size_t t_cnt = size / 128;
+			size_t t_cnt = blockSize / 128;
 
 			Matrices.resize(t_cnt);
 			for (size_t i = 0; i < t_cnt; ++i)
@@ -2773,10 +2774,10 @@ void TModel3d::deserialize(std::istream &s, size_t size, bool dynamic)
 		{
 			if (Textures.size())
 				throw std::runtime_error("e3d: duplicated TEX chunk");
-			while (s && s.tellg() < end)
+			while (s && s.tellg() < blockEnd)
 			{
 				std::string str = sn_utils::d_str(s);
-				std::replace(str.begin(), str.end(), '\\', '/');
+				std::ranges::replace(str, '\\', '/');
 				Textures.push_back(str);
 			}
 		}
@@ -2784,11 +2785,11 @@ void TModel3d::deserialize(std::istream &s, size_t size, bool dynamic)
 		{
 			if (Names.size())
 				throw std::runtime_error("e3d: duplicated NAM chunk");
-			while (s && s.tellg() < end)
+			while (s && s.tellg() < blockEnd)
 				Names.push_back(sn_utils::d_str(s));
 		}
 
-		s.seekg(end);
+		s.seekg(blockEnd);
 	}
 
 	if (!s)
@@ -3094,7 +3095,7 @@ TSubModel *TModel3d::AppendChildFromGeometry(const std::string &name, const std:
 {
 	iFlags |= 0x0200;
 
-	TSubModel *sm = new TSubModel();
+	auto *sm = new TSubModel();
 	sm->Parent = AddToNamed(parent.c_str(), sm);
 	sm->m_geometry.vertex_count = vertices.size();
 	sm->m_geometry.index_count = indices.size();
@@ -3155,22 +3156,24 @@ std::unique_ptr<ParsedTextModel> TModel3d::ParseAhead(std::string const &File, b
 	auto parsed{std::make_unique<ParsedTextModel>()};
 	parsed->model = std::make_unique<TModel3d>();
 	parsed->model->iFlags |= 0x0200;
-	RecordLogs(&parsed->logs);
-	parsed_ahead() = parsed.get();
-	cParser::ReadAhead(true);
 	auto failed{false};
-	try
 	{
-		cParser parser(File, cParser::buffer_FILE);
-		parsed->model->ParseText(parser, Dynamic);
+		// ends before a failed model is dropped with its lines
+		LogRecording const recording{&parsed->logs};
+		parsed_ahead() = parsed.get();
+		cParser::ReadAhead(true);
+		try
+		{
+			cParser parser(File, cParser::buffer_FILE);
+			parsed->model->ParseText(parser, Dynamic);
+		}
+		catch (std::exception const &)
+		{
+			failed = true;
+		}
+		cParser::ReadAhead(false);
+		parsed_ahead() = nullptr;
 	}
-	catch (std::exception const &)
-	{
-		failed = true;
-	}
-	cParser::ReadAhead(false);
-	parsed_ahead() = nullptr;
-	RecordLogs(nullptr);
 	if (failed)
 		parsed.reset();
 	return parsed;
@@ -3196,15 +3199,15 @@ void TModel3d::Adopt(ParsedTextModel &Parsed)
 	state_changed();
 }
 
-std::string TModel3d::TextFileParsed(std::string const &Name)
+std::string TModel3d::TextFileParsed(std::string const &Name, bool const TextFirst, bool const Ng3d)
 {
 	auto const textfile{FileCased(Name + ".t3d")};
-	if (textfile.empty() || Global.priorityLoadText3D)
+	if (textfile.empty() || TextFirst)
 		return textfile;
 	auto const binaryfile{FileCased(Name + ".e3d")};
 	if (false == binaryfile.empty())
 		return {};
-	if (auto const eu07mfile{Global.modelformat_eu07m ? FileCased(Name + ".ng3d") : std::string{}}; (false == eu07mfile.empty()) && eu07m_up_to_date(eu07mfile, {binaryfile, textfile}))
+	if (auto const eu07mfile{Ng3d ? FileCased(Name + ".ng3d") : std::string{}}; (false == eu07mfile.empty()) && eu07m_up_to_date(eu07mfile, {binaryfile, textfile}))
 		return {};
 	return textfile;
 }
@@ -3405,7 +3408,7 @@ void TModel3d::bounds_from_nodes()
 }
 
 // the geometry of a streamed model loaded now and kept for good
-void TModel3d::pin_geometry()
+void TModel3d::pin_geometry() const
 {
 	if (m_streamed && (m_geometrybank != null_handle))
 	{

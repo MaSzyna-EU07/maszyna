@@ -525,6 +525,13 @@ bool buffer::create(allocator const &Allocator, VkDeviceSize Size, VkBufferUsage
 		break;
 	case upload:
 		allocation.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
+		// a staging buffer, only copied from, goes to the memory of the host: without resizable bar the device memory the host sees
+		// is a window of a few hundred megabytes, which the buffers the gpu reads in every frame need. the allocator would put such a
+		// buffer there by itself only with an address (it has none, see below), but this doesn't leave it to its heuristics
+		if ((Usage & ~VkBufferUsageFlags{VK_BUFFER_USAGE_TRANSFER_SRC_BIT}) == 0)
+		{
+			allocation.usage = VMA_MEMORY_USAGE_AUTO_PREFER_HOST;
+		}
 		break;
 	case readback:
 		allocation.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;

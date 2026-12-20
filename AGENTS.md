@@ -209,6 +209,8 @@ later (`python3` on Linux, `py -3` on Windows where `python` isn't found):
 - `gamelog.py <log or game folder>`: the errors and warnings of a game log grouped and counted, the last lines; `--grep`
   for the matching lines only.
 - `selftest.py --script <file> --scenery <file>`: an editor self-test run by the rules below, its outcome only.
+- `gpuperf.py <log> [<log> ...]`: the gpu time of the passes of a frame from the `perf` lines of self-test logs, one column
+  per log; the views are run with `selftest.py --script tools/agent/gpuviews.txt`, in a visible window.
 - `setup_worktree.py --target <worktree>`: the submodules and DLLs a new worktree needs before it builds.
 
 The paths of each machine are not written in them: they come from options, or from the variables `EU07_BUILD_DIR`,

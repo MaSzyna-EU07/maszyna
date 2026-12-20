@@ -174,8 +174,7 @@ std::vector<segment_data> editor_track::stretched(segment_data const &Path, bool
 		auto const arcradius{original / std::abs(turn)};
 		int const side{turn > 0.0 ? 1 : -1};
 		auto const arc{arc_pieces(start, direction, grade, arcradius, std::abs(turn), side)};
-		bool const circular{std::abs(turn) > 1e-4 && plan_distance(arc.back().points[segment_data::point::end], end) < 0.05 && plan_distance(arc.front().points[segment_data::point::start], start) < 1e-6};
-		if (false == circular)
+		if (bool const circular{std::abs(turn) > 1e-4 && plan_distance(arc.back().points[segment_data::point::end], end) < 0.05 && plan_distance(arc.front().points[segment_data::point::start], start) < 1e-6}; false == circular)
 			return scaled(path, Atend, Length, original);
 		pieces = arc_pieces(start, direction, grade, arcradius, std::min(Length / arcradius, glm::radians(330.0)), side);
 		radius = path.radius;
@@ -183,7 +182,7 @@ std::vector<segment_data> editor_track::stretched(segment_data const &Path, bool
 	spread_rolls(pieces, path, original, radius);
 	if (false == Atend)
 	{
-		std::reverse(pieces.begin(), pieces.end());
+		std::ranges::reverse(pieces);
 		for (auto &piece : pieces)
 			piece = reversed(piece);
 	}
@@ -635,7 +634,7 @@ editor_track::branch_link editor_track::link_branch(branch_end const &From, doub
 
 void editor_track::edit::capture(TTrack &Track)
 {
-	if (std::find(changed.begin(), changed.end(), &Track) != changed.end())
+	if (std::ranges::find(changed, &Track) != changed.end())
 		return;
 	states.emplace_back(&Track, editor_track::capture(Track));
 	changed.push_back(&Track);

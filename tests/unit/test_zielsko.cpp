@@ -54,7 +54,7 @@ namespace
 {
 // the local header of an entry of a zip with the sizes given, and its bytes: stored unless Method says otherwise
 template <typename Bytes>
-std::vector<std::uint8_t> zipEntry(std::string const &Name, Bytes const &Data, std::uint32_t const Packed, std::uint32_t const Unpacked, std::uint16_t const Flags = 0,
+std::vector<std::uint8_t> zipEntry(std::string_view const Name, Bytes const &Data, std::uint32_t const Packed, std::uint32_t const Unpacked, std::uint16_t const Flags = 0,
                                    std::uint16_t const Method = 0)
 {
 	std::vector<std::uint8_t> out;

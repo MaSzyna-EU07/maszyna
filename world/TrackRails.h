@@ -24,6 +24,10 @@ rail_size measure_rail( gfx::vertex_array const &Profile );
 void carve_plans( TTrack &Track, rail_layout &Layout );
 // the layout of the track designed already to carve the tracks around against, before carving
 rail_layout const *designed_layout( TTrack &Track );
+// a piece of what the planning of the rails of the track takes from the tracks around it, worked out ahead of the track itself (the
+// crossings, then the layout of each track its rails are carved against, its own among them); false when nothing is left. what's
+// worked out is kept as the planning keeps it, the rails come out the same whenever it's worked out
+bool PlanAheadStep( TTrack &Track );
 // how many parts carving left with nothing of the head somewhere along them, since the start
 int carve_faults();
 // how far a wing rail reaches past the crossing point of the rails

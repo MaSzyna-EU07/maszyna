@@ -69,6 +69,17 @@ class weather_state
 	void panorama_resized();
 	// a camera close enough to the one of the previous frame to blend with
 	static bool continuity(view_state const &Previous, glm::dvec3 const &Camera);
+	// the pixels of the clouds of the main view marched in this frame: those at phase in the blocks of stride x stride pixels, and
+	// the share of this frame in the image (1 without a history)
+	struct cloud_pixels
+	{
+		int stride{1};
+		glm::ivec2 phase{0};
+		float blend{1.f};
+	};
+	// a quarter of them with gfx.clouds.interleave, when the history is there (Continues: continuity() of previous_clouds) and the
+	// view didn't turn by a good part of itself since the last frame; Viewtoworld: the rotation of the view of this frame
+	cloud_pixels clouds_marched(bool const Continues, glm::mat4 const &Viewtoworld) const;
 	// the point the cells of the fog volume are sampled at in this frame (Temporal: it moves from frame to frame) and the slicing of
 	// the volume of Slices slices it makes
 	glm::vec3 fog_jitter(bool const Temporal) const;

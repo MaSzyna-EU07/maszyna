@@ -89,7 +89,7 @@ static bool is_valid_mpt_index(int const Index)
 	{
 		return true;
 	}
-	WriteLog("Read MPT: position " + std::to_string(Index) + " out of range 0-" + std::to_string(MotorParametersArraySize) + " in line " + std::to_string(LISTLINE));
+	WriteLog(std::format("Read MPT: position {} out of range 0-{} in line {}", Index, MotorParametersArraySize, LISTLINE));
 	return false;
 }
 
@@ -100,7 +100,7 @@ bool physics::Vehicle::readMPT0(std::string const &line)
 	cParser parser(line);
 	if (false == parser.getTokens(7, false))
 	{
-		WriteLog("Read MPT0: arguments missing in line " + std::to_string(LISTLINE));
+		WriteLog(std::format("Read MPT0: arguments missing in line {}", LISTLINE));
 		return false;
 	}
 	int idx = 0; // numer pozycji
@@ -163,7 +163,7 @@ bool physics::Vehicle::readMPTElectricSeries(std::string const &line)
 	cParser parser(line);
 	if (false == parser.getTokens(5, false))
 	{
-		WriteLog("Read MPT: arguments missing in line " + std::to_string(LISTLINE));
+		WriteLog(std::format("Read MPT: arguments missing in line {}", LISTLINE));
 		return false;
 	}
 	int idx = 0; // numer pozycji
@@ -192,7 +192,7 @@ bool physics::Vehicle::readMPTDieselElectric(std::string const &line)
 	cParser parser(line);
 	if (false == parser.getTokens(7, false))
 	{
-		WriteLog("Read MPT: arguments missing in line " + std::to_string(LISTLINE));
+		WriteLog(std::format("Read MPT: arguments missing in line {}", LISTLINE));
 		return false;
 	}
 	int idx = 0; // numer pozycji
@@ -212,7 +212,7 @@ bool physics::Vehicle::readMPTDieselEngine(std::string const &line)
 	cParser parser(line);
 	if (false == parser.getTokens(4, false))
 	{
-		WriteLog("Read MPT: arguments missing in line " + std::to_string(LISTLINE));
+		WriteLog(std::format("Read MPT: arguments missing in line {}", LISTLINE));
 		return false;
 	}
 	int idx = 0; // numer pozycji
@@ -242,7 +242,7 @@ bool physics::Vehicle::readBPT(std::string const &line)
 	if (false == parser.getTokens(5, false))
 	{
 
-		WriteLog("Read BPT: arguments missing in line " + std::to_string(LISTLINE + 1));
+		WriteLog(std::format("Read BPT: arguments missing in line {}", LISTLINE + 1));
 		return false;
 	}
 	++LISTLINE;
@@ -273,7 +273,7 @@ bool physics::Vehicle::readRList(std::string const &Input)
 	if (false == parser.getTokens(5, false))
 	{
 
-		WriteLog("Read RList: arguments missing in line " + std::to_string(LISTLINE + 1));
+		WriteLog(std::format("Read RList: arguments missing in line {}", LISTLINE + 1));
 		return false;
 	}
 	auto idx = LISTLINE++;
@@ -337,7 +337,7 @@ bool physics::Vehicle::readDMList(std::string const &line)
 	if (false == parser.getTokens(2, false))
 	{
 
-		WriteLog("Read DMList: arguments missing in line " + std::to_string(LISTLINE + 1));
+		WriteLog(std::format("Read DMList: arguments missing in line {}", LISTLINE + 1));
 		return false;
 	}
 	++LISTLINE;
@@ -357,7 +357,7 @@ bool physics::Vehicle::readV2NMAXList(std::string const &line)
 	if (false == parser.getTokens(2, false))
 	{
 
-		WriteLog("Read V2nmaxList: arguments missing in line " + std::to_string(LISTLINE + 1));
+		WriteLog(std::format("Read V2nmaxList: arguments missing in line {}", LISTLINE + 1));
 		return false;
 	}
 	++LISTLINE;
@@ -377,7 +377,7 @@ bool physics::Vehicle::readHTCList(std::string const &line)
 	if (false == parser.getTokens(2, false))
 	{
 
-		WriteLog("Read HTCList: arguments missing in line " + std::to_string(LISTLINE + 1));
+		WriteLog(std::format("Read HTCList: arguments missing in line {}", LISTLINE + 1));
 		return false;
 	}
 	++LISTLINE;
@@ -397,7 +397,7 @@ bool physics::Vehicle::readPmaxList(std::string const &line)
 	if (false == parser.getTokens(2, false))
 	{
 
-		WriteLog("Read PmaxList: arguments missing in line " + std::to_string(LISTLINE + 1));
+		WriteLog(std::format("Read PmaxList: arguments missing in line {}", LISTLINE + 1));
 		return false;
 	}
 	++LISTLINE;
@@ -416,7 +416,7 @@ bool physics::Vehicle::readFFList(std::string const &line)
 	cParser parser(line);
 	if (false == parser.getTokens(2, false))
 	{
-		WriteLog("Read FList: arguments missing in line " + std::to_string(LISTLINE + 1));
+		WriteLog(std::format("Read FList: arguments missing in line {}", LISTLINE + 1));
 		return false;
 	}
 	int idx = LISTLINE++;
@@ -436,7 +436,7 @@ bool physics::Vehicle::readFFEDList(std::string const &line)
 	cParser parser(line);
 	if (false == parser.getTokens(2, false))
 	{
-		WriteLog("Read FList: arguments missing in line " + std::to_string(LISTLINE + 1));
+		WriteLog(std::format("Read FList: arguments missing in line {}", LISTLINE + 1));
 		return false;
 	}
 	int idx = LISTLINE++;
@@ -456,7 +456,7 @@ bool physics::Vehicle::readWiperList(std::string const &line)
 	cParser parser(line);
 	if (false == parser.getTokens(4, false))
 	{
-		WriteLog("Read WiperList: arguments missing in line " + std::to_string(LISTLINE + 1));
+		WriteLog(std::format("Read WiperList: arguments missing in line {}", LISTLINE + 1));
 		return false;
 	}
 	int idx = LISTLINE++;
@@ -478,7 +478,7 @@ bool physics::Vehicle::readDimmerList(std::string const &line)
 	cParser parser(line);
 	if (false == parser.getTokens(3, false))
 	{
-		WriteLog("Read DimmerList: arguments missing in line " + std::to_string(LISTLINE + 1));
+		WriteLog(std::format("Read DimmerList: arguments missing in line {}", LISTLINE + 1));
 		return false;
 	}
 	++LISTLINE;
@@ -495,7 +495,7 @@ bool physics::Vehicle::readDEGenUI(std::string const &line)
 	cParser parser(line);
 	if (false == parser.getTokens(3, false))
 	{
-		WriteLog("Read DEGenUI: arguments missing in line " + std::to_string(LISTLINE + 1));
+		WriteLog(std::format("Read DEGenUI: arguments missing in line {}", LISTLINE + 1));
 		return false;
 	}
 	++LISTLINE;
@@ -504,7 +504,7 @@ bool physics::Vehicle::readDEGenUI(std::string const &line)
 	parser >> position >> point.current >> point.voltage;
 	if (position < 0 || position >= static_cast<int>(DieselGenerator::positions))
 	{
-		WriteLog("Read DEGenUI: position " + std::to_string(position) + " out of range in line " + std::to_string(LISTLINE));
+		WriteLog(std::format("Read DEGenUI: position {} out of range in line {}", position, LISTLINE));
 		return false;
 	}
 	dieselGenerator.AddPoint(position, point);
@@ -518,7 +518,7 @@ bool physics::Vehicle::readWWList(std::string const &line)
 	cParser parser(line);
 	if (false == parser.getTokens(4, false))
 	{
-		WriteLog("Read WWList: arguments missing in line " + std::to_string(LISTLINE + 1));
+		WriteLog(std::format("Read WWList: arguments missing in line {}", LISTLINE + 1));
 		return false;
 	}
 	int idx = LISTLINE++;
@@ -546,7 +546,7 @@ bool physics::Vehicle::readWWListEmergency(std::string const &line)
 	cParser parser(line);
 	if (false == parser.getTokens(4, false))
 	{
-		WriteLog("Read WWListEmergency: arguments missing in line " + std::to_string(LISTLINE + 1));
+		WriteLog(std::format("Read WWListEmergency: arguments missing in line {}", LISTLINE + 1));
 		return false;
 	}
 	auto const idx{LISTLINE++};
@@ -567,7 +567,7 @@ bool physics::Vehicle::readDEGenUIEmergency(std::string const &line)
 	cParser parser(line);
 	if (false == parser.getTokens(3, false))
 	{
-		WriteLog("Read DEGenUIEmergency: arguments missing in line " + std::to_string(LISTLINE + 1));
+		WriteLog(std::format("Read DEGenUIEmergency: arguments missing in line {}", LISTLINE + 1));
 		return false;
 	}
 	++LISTLINE;
@@ -576,7 +576,7 @@ bool physics::Vehicle::readDEGenUIEmergency(std::string const &line)
 	parser >> position >> point.current >> point.voltage;
 	if (position < 0 || position >= static_cast<int>(DieselGenerator::positions))
 	{
-		WriteLog("Read DEGenUIEmergency: position " + std::to_string(position) + " out of range in line " + std::to_string(LISTLINE));
+		WriteLog(std::format("Read DEGenUIEmergency: position {} out of range in line {}", position, LISTLINE));
 		return false;
 	}
 	dieselGenerator.AddEmergencyPoint(position, point);
@@ -590,7 +590,7 @@ bool physics::Vehicle::readDieselFullLoad(std::string const &line)
 	cParser parser(line);
 	if (false == parser.getTokens(3, false))
 	{
-		WriteLog("Read DieselFullLoad: arguments missing in line " + std::to_string(LISTLINE + 1));
+		WriteLog(std::format("Read DieselFullLoad: arguments missing in line {}", LISTLINE + 1));
 		return false;
 	}
 	++LISTLINE;
@@ -603,7 +603,7 @@ bool physics::Vehicle::readDieselFullLoad(std::string const &line)
 	}
 	if (point.rpm <= 0.0 || point.fuelMoment <= 0.0 || point.airMoment <= 0.0)
 	{
-		WriteLog("Read DieselFullLoad: revolutions and moments have to be over 0, line " + std::to_string(LISTLINE) + " left out");
+		WriteLog(std::format("Read DieselFullLoad: revolutions and moments have to be over 0, line {} left out", LISTLINE));
 		return false;
 	}
 	auto &table{dieselGovernor.config.fullLoad};
@@ -709,7 +709,7 @@ bool physics::Vehicle::readLightsList(std::string const &Input)
 	cParser parser(Input);
 	if (false == parser.getTokens(2, false))
 	{
-		WriteLog("Read LightsList: arguments missing in line " + std::to_string(LISTLINE + 1));
+		WriteLog(std::format("Read LightsList: arguments missing in line {}", LISTLINE + 1));
 		return false;
 	}
 	int idx = LISTLINE++;
@@ -743,7 +743,7 @@ bool physics::Vehicle::readCompressorList(std::string const &Input)
 	cParser parser(Input);
 	if (false == parser.getTokens(4, false))
 	{
-		WriteLog("Read CompressorList: arguments missing in line " + std::to_string(LISTLINE + 1));
+		WriteLog(std::format("Read CompressorList: arguments missing in line {}", LISTLINE + 1));
 		return false;
 	}
 	int idx = LISTLINE++;
@@ -1101,7 +1101,7 @@ bool physics::Vehicle::LoadFIZ_TableEnd(std::string const &inputline) const
 
 // a section of the main circuit of a diesel-electric by its own parts (physics/components/dieselelectricmaincircuit.h), of
 // any model: kept with the rows of its list until the definition is read. returns whether the line is one
-bool physics::Vehicle::loadFizCircuitSection(std::string const &inputline)
+bool physics::Vehicle::loadFizCircuitSection(std::string const &inputline) const
 {
 	auto const kind{DieselElectricCircuitSection(inputline).kind};
 	if (kind == DieselElectricMainCircuit::SectionKind::none)

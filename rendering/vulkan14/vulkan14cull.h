@@ -162,6 +162,11 @@ class hiz_pyramid
 	bool build(command_stream *Commands, VkDevice Device, allocator const &Memory, deletion_queue &Deletions, std::uint64_t Value, VkImageView Depth, VkSampler Sampler, int Width, int Height);
 	// the occlusion test of the pass
 	cull_occlusion occlusion(VkSampler Sampler, glm::mat4 const &Projection) const;
+	// init() made its kernel
+	bool ready() const
+	{
+		return bool(m_kernel);
+	}
 	// the frame the pyramid was made in last from the depth of the main view, and the matrix from the world axes around its camera
 	// to its clip space: the weather of the next frame leaves out what the scenery hid (gfx.weather.occlusion). a pyramid made
 	// from another depth is of no frame

@@ -209,7 +209,7 @@ TAnim::~TAnim()
         delete fParamPants;
 };
 
-int TDynamicObject::GetPneumatic(bool front, bool red)
+int TDynamicObject::GetPneumatic(bool front, bool red) const
 {
     // 1=prosty, 2=skośny
     int x;
@@ -401,7 +401,7 @@ void fold_wing( TSubModel *Wing, door_wings::fold_angles const &Angles ) {
 } // namespace
 
 // animacja drzwi - przesuw
-void TDynamicObject::UpdateDoorTranslate(TAnim *pAnim) {
+void TDynamicObject::UpdateDoorTranslate(TAnim *pAnim) const {
 
     if( pAnim->smAnimated == nullptr ) { return; }
 
@@ -414,7 +414,7 @@ void TDynamicObject::UpdateDoorTranslate(TAnim *pAnim) {
 };
 
 // animacja drzwi - obrót
-void TDynamicObject::UpdateDoorRotate(TAnim *pAnim) {
+void TDynamicObject::UpdateDoorRotate(TAnim *pAnim) const {
 
     if( pAnim->smAnimated == nullptr ) { return; }
 
@@ -427,7 +427,7 @@ void TDynamicObject::UpdateDoorRotate(TAnim *pAnim) {
 };
 
 // animacja drzwi - obrót
-void TDynamicObject::UpdateDoorFold(TAnim *pAnim) {
+void TDynamicObject::UpdateDoorFold(TAnim *pAnim) const {
 
     if( pAnim->smAnimated == nullptr ) { return; }
 
@@ -438,7 +438,7 @@ void TDynamicObject::UpdateDoorFold(TAnim *pAnim) {
 };
 
 // animacja drzwi - odskokprzesuw
-void TDynamicObject::UpdateDoorPlug(TAnim *pAnim) {
+void TDynamicObject::UpdateDoorPlug(TAnim *pAnim) const {
 
     if( pAnim->smAnimated == nullptr ) { return; }
 
@@ -451,7 +451,7 @@ void TDynamicObject::UpdateDoorPlug(TAnim *pAnim) {
 }
 
 // a wing animated in its own way (animdoor: of the .mmd): as far along its own range as the door of its side is
-void TDynamicObject::UpdateDoorWing( TAnim *pAnim, door_wings::wing_spec const &Spec ) {
+void TDynamicObject::UpdateDoorWing( TAnim *pAnim, door_wings::wing_spec const &Spec ) const {
 
     if( pAnim->smAnimated == nullptr ) { return; }
 
@@ -567,7 +567,7 @@ void TDynamicObject::UpdatePlatformRotate( TAnim *pAnim ) {
 }
 
 // mirror animation, rotate
-void TDynamicObject::UpdateMirror( TAnim *pAnim ) {
+void TDynamicObject::UpdateMirror( TAnim *pAnim ) const {
 
     if( pAnim->smAnimated == nullptr ) { return; }
 
@@ -587,7 +587,7 @@ void TDynamicObject::UpdateMirror( TAnim *pAnim ) {
 }
 
 // wipers
-void TDynamicObject::UpdateWiper(TAnim* pAnim)
+void TDynamicObject::UpdateWiper(TAnim* pAnim) const
 {
 	if (!pAnim || !pAnim->smElement)
 		return;
