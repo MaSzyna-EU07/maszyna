@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorIncludeInfo.hpp"
 #include "editor/editorPreviews.hpp"
 #include "editor/editorScatter.hpp"
+#include "utilities/transparenthash.h"
 
 #include <functional>
 
@@ -211,7 +212,7 @@ class nodebank_panel : public ui_panel
 	std::unique_ptr<editor_previews::image_cache> m_previews;
 	std::unique_ptr<editor_previews::image_cache> m_largepreviews; // a few, for the popup
 	bool m_previewfolder{false}; // the generator was run, there's the folder of the images
-	std::unordered_map<std::string, std::string> m_templatepreviews; // images of the node definitions by their text, for the model sets
+	std::unordered_map<std::string, std::string, transparent_string_hash, std::equal_to<>> m_templatepreviews; // images of the node definitions by their text, for the model sets
 	// the group of the node bank shown, by its place among the groups; scenery_templates for the scenery templates
 	static int constexpr scenery_templates{-1};
 	int m_category{0};

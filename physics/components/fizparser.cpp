@@ -1101,7 +1101,7 @@ bool physics::Vehicle::LoadFIZ_TableEnd(std::string const &inputline) const
 
 // a section of the main circuit of a diesel-electric by its own parts (physics/components/dieselelectricmaincircuit.h), of
 // any model: kept with the rows of its list until the definition is read. returns whether the line is one
-bool physics::Vehicle::loadFizCircuitSection(std::string const &inputline)
+bool physics::Vehicle::loadFizCircuitSection(std::string const &inputline) const
 {
 	auto const kind{DieselElectricCircuitSection(inputline).kind};
 	if (kind == DieselElectricMainCircuit::SectionKind::none)

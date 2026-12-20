@@ -2243,7 +2243,7 @@ assemble( scene_suspension &Suspension, catenary::cantilever_catalog const &Cata
                         auto const scene { catenary::cantilever_to_scene( At, heading ) };
                         return glm::dvec3 { Wire.x + scene.offset[ 0 ], Wire.y + scene.offset[ 1 ], Wire.z + scene.offset[ 2 ] };
                     };
-                    auto const lug { inscene( modelpoint( arm->wire ) ) };
+                    auto const lug { inscene( modelpoint( arm->wire.data() ) ) };
                     Suspension.arrester_lead[ 0 ] = lug;
                     Suspension.arrester_lead[ 1 ] = arm->has_wire_end ? inscene( modelpoint( arm->wire_end ) ) : lug + glm::dvec3 { 0.0, -0.1, 0.0 };
                     auto const *chaintype { carrying->data.type.empty() ? nullptr : catenary::types().find( carrying->data.type ) };
@@ -2256,7 +2256,7 @@ assemble( scene_suspension &Suspension, catenary::cantilever_catalog const &Cata
                     auto const angle { arm->turn * std::numbers::pi / 180.0 };
                     auto const c { std::cos( angle ) };
                     auto const sn { std::sin( angle ) };
-                    double const *ends[ 2 ] { arm->earth, arm->earth_end };
+                    double const *ends[ 2 ] { arm->earth.data(), arm->earth_end.data() };
                     for( int k = 0; k < 2; ++k ) {
                         auto const at { local( c * ends[ k ][ 0 ] - sn * ends[ k ][ 1 ], face + sn * ends[ k ][ 0 ] + c * ends[ k ][ 1 ], height + ends[ k ][ 2 ] ) };
                         auto const scene { catenary::cantilever_to_scene( at, heading ) };

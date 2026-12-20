@@ -143,7 +143,7 @@ bool ui_layer::scroll_callback(double xoffset, double yoffset)
 	{
 		logged = now;
 		auto const *hovered{ImGui::GetCurrentContext() != nullptr ? ImGui::GetCurrentContext()->HoveredWindow : nullptr};
-		WriteLog("scroll " + std::to_string(xoffset) + " " + std::to_string(yoffset) + ", taken by the ui: " + (m_imguiio->WantCaptureMouse ? "yes" : "no") + ", over: " + (hovered != nullptr ? hovered->Name : "the view"));
+		WriteLog(std::format("scroll {:f} {:f}, taken by the ui: {}, over: {}", xoffset, yoffset, m_imguiio->WantCaptureMouse ? "yes" : "no", hovered != nullptr ? hovered->Name : "the view"));
 	}
 	return m_imguiio->WantCaptureMouse;
 }

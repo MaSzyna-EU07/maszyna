@@ -185,6 +185,9 @@ class scene_walk
 	// whether the current pass draws an instance whose model has light points (Lightpoints) however small it is in the view,
 	// so that its lamps are seen from afar (Global.gfx_lights_freespot_far)
 	bool Keeps_Light_Points(bool const Lightpoints) const;
+	// the radius a model of a pass of the sun shadows casts no shadow under (gfx.shadow.smallcasters, texels of the map of the
+	// cascade, which the orthographic projection of the pass gives the size of); 0 in the other passes
+	float Shadow_Caster_Radius() const;
 	// the sphere around the locations of the visible instances of a bucket, with a margin for the precision of the records
 	static scene::bounding_area Bucket_Area(scene::basic_cell::instance_bucket const &Bucket);
 	bool Render(TDynamicObject *Dynamic);
@@ -456,7 +459,7 @@ class scene_walk
 	// whether the instances of the bucket are of a model with numbered lights
 	static bool bucket_has_lights(scene::basic_cell::instance_bucket const &Bucket);
 	// the light states of the instances of the bucket put in their records, for the culling of the gpu (once a frame)
-	void Refresh_Light_Records(scene::basic_cell::instance_bucket const &Bucket);
+	void Refresh_Light_Records(scene::basic_cell::instance_bucket const &Bucket) const;
 	std::uint32_t m_current_instance_base{0};
 	// the sleepers and timbers drawn by Render_Timbers, by the model and its part or its level of detail: their camera-space
 	// transforms, or with walk_timbers_gpu() the runs of their instances on the gpu; kept from frame to frame to reuse their allocations

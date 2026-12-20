@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <array>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -68,7 +69,7 @@ struct catenary_insulator_mark {
     std::size_t span { 0 };                 // przęsło (od punktu k do k+1, z kotwieniami)
     std::string after;                      // podwieszenie przed nim
     std::string kind;
-    double point[ 3 ] { 0.0, 0.0, 0.0 };     // środek części izolatora w scenerii
+    std::array<double, 3> point { 0.0, 0.0, 0.0 };     // środek części izolatora w scenerii
     std::string power_before;
     std::string power_after;
 };
@@ -167,7 +168,7 @@ struct catenary_overlap {
     std::vector<std::size_t> spans;         // wspólne przęsła tego łańcucha (numery od 0), po kolei
     std::vector<std::size_t> other_spans;   // odpowiadające im przęsła drugiego
     std::vector<std::size_t> crossing;      // podwieszenia tego łańcucha na słupach krzyżowych (numery podwieszeń w scenie)
-    std::size_t outer[ 2 ] { static_cast<std::size_t>( -1 ), static_cast<std::size_t>( -1 ) }; // skrajne podwieszenia części wspólnej
+    std::array<std::size_t, 2> outer { static_cast<std::size_t>( -1 ), static_cast<std::size_t>( -1 ) }; // skrajne podwieszenia części wspólnej
     bool connected { false };               // ten sam zasilacz: przęsło zwarte; inaczej izolowane
     int end { 0 };                          // koniec tego łańcucha (0 - początek, 1 - koniec), przy którym jest część wspólna
     int other_end { 0 };                    // to samo drugiego łańcucha

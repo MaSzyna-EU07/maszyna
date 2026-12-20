@@ -27,11 +27,15 @@ class TDynamicObject;
 class TTrack;
 class TModel3d;
 class TSubModel;
+class TAnimModel;
 
 namespace scene
 {
 class basic_region;
 class basic_cell;
+class basic_section;
+class shape_node;
+struct bounding_area;
 } // namespace scene
 
 namespace gfx
@@ -246,15 +250,60 @@ class sky_occlusion
 	glm::dmat4 map_transform() const;
 	// the slot of a world tile
 	int slot_of(glm::ivec2 const &Tile) const;
-	// the triangles of the scenery over a tile
-	void gather(scene::basic_region *Region, glm::ivec2 const &Tile, std::vector<triangle> &Triangles);
+	// the gather of the triangles of the scenery over a tile, which may go on over several frames (gather_slice()): the sections,
+	// and where in them it got to, by the indices (the streaming of the geometry may make the shapes of a section anew in between)
+	struct gather_cursor
+	{
+		bool active{false};
+		glm::ivec2 tile{0};
+		unsigned int version{0}; // scene::node_state_version when it began
+		std::vector<scene::basic_section *> sections;
+		std::size_t section{0};
+		std::size_t contents{0}; // what the section under way held when it was begun (section_contents())
+		bool cells{false}; // the shapes of the section done, the cells under way
+		std::size_t cell{0};
+		bool instances{false}; // the shapes of the cell done, its instances under way
+		std::size_t entry{0}; // the shape or the instance
+		std::size_t triangle{0}; // the first index of the shape not gathered yet
+		raster_job job;
+		double milliseconds{0.0};
+	};
+	// the tile of a gather, and the time it's to stop at
+	struct gather_bounds
+	{
+		glm::dvec2 corner{0.0};
+		glm::dvec2 opposite{0.0};
+		std::chrono::steady_clock::time_point deadline{std::chrono::steady_clock::time_point::max()};
+	};
+	enum class gather_state
+	{
+		done,
+		paused, // the deadline came first
+		changed // a section changed what it holds while the gather paused: it's begun again
+	};
+	gather_cursor m_cursor;
+	void begin_gather(scene::basic_region *Region, int const Slot);
+	gather_state step_gather(std::chrono::steady_clock::time_point const Deadline);
+	void end_gather(scene::basic_region *Region, std::vector<raster_job> &Jobs);
+	void gather_slice(scene::basic_region *Region, std::vector<std::pair<int, int>> const &Wanted, int const Queued, std::vector<raster_job> &Jobs);
+	bool gather_valid(scene::basic_region const *Region) const;
+	bool tile_shaded(glm::ivec2 const &Tile) const;
+	bool tile_awaited(int const Slot) const;
+	static std::size_t section_contents(scene::basic_section const &Section);
+	bool gather_cells(scene::basic_section &Section, gather_cursor &Cursor, gather_bounds const &Bounds);
+	bool gather_shapes(std::vector<scene::shape_node> &Shapes, gather_cursor &Cursor, gather_bounds const &Bounds) const;
+	// false: the deadline came first, Next is the index of the shape to go on from
+	bool gather_shape(scene::shape_node &Shape, gather_bounds const &Bounds, std::size_t &Next, std::vector<triangle> &Triangles) const;
+	void gather_instance(TAnimModel *Instance, gather_bounds const &Bounds, std::vector<triangle> &Triangles);
+	void gather_triangle(gather_bounds const &Bounds, glm::dvec3 const &A, glm::dvec3 const &B, glm::dvec3 const &C, glm::vec3 const &Normal, std::vector<triangle> &Triangles) const;
+	bool tile_overlaps(scene::bounding_area const &Area, double const Radius, gather_bounds const &Bounds) const;
 	void gather_model(TModel3d *Model, std::uint32_t const Alpha, glm::dmat4 const &Transform, glm::dvec2 const &Corner, glm::dvec2 const &Far, std::vector<triangle> &Triangles);
 	// SquareDistance: the level of detail taken is the one drawn this far away (squared metres), 0 the nearest
 	void gather_submodel(TSubModel *Submodel, std::uint32_t const Alpha, glm::dmat4 const &Transform, glm::dvec2 const &Corner, glm::dvec2 const &Far, std::vector<triangle> &Triangles, float SquareDistance = 0.f);
 	// the points along the tracks with the tunnel flag within the reach of the mask of the tunnels of a tile (gfx_skyvisibility_tunnels)
 	void gather_tunnels(scene::basic_region *Region, glm::ivec2 const &Tile, std::vector<glm::vec2> &Points) const;
 	// the points along the tracks and the roads over a tile and around it, which keep the snow down (raster_job::tracks)
-	void gather_tracks(scene::basic_region *Region, glm::ivec2 const &Tile, std::vector<glm::vec4> &Points, std::vector<track_ref> &Refs);
+	void gather_tracks(scene::basic_region *Region, glm::ivec2 const &Tile, std::vector<glm::vec4> &Points, std::vector<track_ref> &Refs) const;
 	// the heights the snow is kept below by the tracks and the roads of a job, into m_cap
 	void stamp_tracks(raster_job const &Job);
 	// what the scenery over a tile is made of, cheap to work out: a change of it means the tile is gathered again

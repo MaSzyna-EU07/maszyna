@@ -332,7 +332,7 @@ bool stepOn(Walker &At)
 		if (direction > 0.0 || next->SwitchExtension == nullptr)
 			return false;
 		auto const &nexts{next->SwitchExtension->pNexts};
-		auto const *found{std::ranges::find(nexts, At.track)};
+		auto const found{std::ranges::find(nexts, At.track)};
 		if (found == std::end(nexts))
 			return false;
 		path = static_cast<int>(found - std::begin(nexts));

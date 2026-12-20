@@ -808,7 +808,7 @@ std::vector<std::string> editor_mode::switch_exit_warnings(TTrack const *From, g
 			if (atend)
 				std::ranges::reverse(pieces);
 			for (auto const &piece : pieces)
-				back.push_back({bezier{piece}.plan_length(), atend ? curvature_at(piece, 1.0) : -curvature_at(piece, 0.0), atend ? curvature_at(piece, 0.0) : -curvature_at(piece, 1.0)});
+				back.emplace_back(std::array<double, 3>{bezier{piece}.plan_length(), atend ? curvature_at(piece, 1.0) : -curvature_at(piece, 0.0), atend ? curvature_at(piece, 0.0) : -curvature_at(piece, 1.0)});
 		}
 	// the curve the switch ends with, and the straight of a straight frog after it
 	double straight{0.0};
@@ -828,10 +828,10 @@ std::vector<std::string> editor_mode::switch_exit_warnings(TTrack const *From, g
 	std::vector<std::array<double, 3>> line;
 	if (switched == From)
 		for (auto const &piece : Pieces)
-			line.push_back({bezier{piece}.plan_length(), curvature_at(piece, 0.0), curvature_at(piece, 1.0)});
+			line.emplace_back(std::array<double, 3>{bezier{piece}.plan_length(), curvature_at(piece, 0.0), curvature_at(piece, 1.0)});
 	else
 		for (auto piece{Pieces.rbegin()}; piece != Pieces.rend(); ++piece)
-			line.push_back({bezier{*piece}.plan_length(), -curvature_at(*piece, 1.0), -curvature_at(*piece, 0.0)});
+			line.emplace_back(std::array<double, 3>{bezier{*piece}.plan_length(), -curvature_at(*piece, 1.0), -curvature_at(*piece, 0.0)});
 	// no faster than the diverging track of the switch lets
 	auto const speed{std::min(design_speed(From, To), editor_track::diverging_speed(1.0 / std::abs(*curvature)))};
 	return switch_curve::check_exit(*curvature, straight, line, speed, laying_norms().gauge).warnings;
@@ -877,7 +877,7 @@ std::vector<segment_data> editor_mode::join_pieces(TTrack const *From, editor_tr
 		if (m_join_radius > 0.0 || std::ranges::find(result.radius_warnings, warning) == result.radius_warnings.end())
 			notes.push_back(warning);
 	if (result.kind == alignment::join_kind::bezier)
-		notes.insert(notes.begin(), STR_C("No curve fits between the ends, they are joined with a free curve"));
+		notes.emplace(notes.begin(), STR_C("No curve fits between the ends, they are joined with a free curve"));
 	Error = lines_of(notes);
 	m_join_last = result;
 	return result.pieces;
@@ -1024,7 +1024,7 @@ void editor_mode::render_extend_ui()
 	auto const width{std::floor((ImGui::GetContentRegionAvail().x - 2.0f * gap) / 3.0f)};
 	auto const at = [](ImVec2 const Low, ImVec2 const High, float const X, float const Y) { return ImVec2(Low.x + (High.x - Low.x) * X, Low.y + (High.y - Low.y) * Y); };
 	auto const piece = [&](char const *Id, char const *Label, int const Bend) {
-		return sketch_tile(Id, Label, false, width, [&](ImDrawList &List, ImVec2 Low, ImVec2 High, ImU32 Line, ImU32) {
+		return sketch_tile(Id, Label, false, width, [&at, &Bend](ImDrawList &List, ImVec2 Low, ImVec2 High, ImU32 Line, ImU32) {
 			List.AddLine(at(Low, High, 0.0f, 0.5f), at(Low, High, 0.4f, 0.5f), Line, 2.0f);
 			List.AddCircleFilled(at(Low, High, 0.4f, 0.5f), 2.5f, IM_COL32(230, 90, 70, 255));
 			if (Bend == 0)
@@ -1376,7 +1376,7 @@ bool editor_mode::lay_line(std::vector<glm::dvec3> const &Points, std::vector<la
 			Point = onto(Point);
 			along.reset();
 		}
-		bends.push_back({Point, {}, true});
+		bends.emplace_back(bend{Point, {}, true});
 		anchor = Point;
 	};
 
@@ -1417,7 +1417,7 @@ bool editor_mode::lay_line(std::vector<glm::dvec3> const &Points, std::vector<la
 					alignment::vertex curve;
 					curve.radius = radius;
 					curve.cant = design.start_cant;
-					bends.push_back({lifted(from + *along * (radius * std::tan(0.5 * sweep)), anchor.y), curve, false});
+					bends.emplace_back(bend{lifted(from + *along * (radius * std::tan(0.5 * sweep)), anchor.y), curve, false});
 					anchor = lifted(centre + glm::normalize(outward) * radius, Points[1].y);
 					along = turned(*along, side * sweep);
 					i = last;
@@ -1492,7 +1492,7 @@ bool editor_mode::lay_line(std::vector<glm::dvec3> const &Points, std::vector<la
 		}
 		else
 		{
-			std::vector<glm::dvec2> chain{plan_of(entry)};
+			std::vector chain{plan_of(entry)};
 			chain.insert(chain.end(), traced.begin(), traced.end());
 			leaving = heading_at_end(chain);
 			if (false == apart(leaving))
@@ -1520,7 +1520,7 @@ bool editor_mode::lay_line(std::vector<glm::dvec3> const &Points, std::vector<la
 				base.start = in.end;
 				base.start_direction = in.direction;
 				easedstart = std::make_pair(in.end, in.direction);
-				std::erase_if(fitted_points, [&](glm::dvec2 const &Point) { return glm::distance(Point, plan_of(entry)) <= in.length; });
+				std::erase_if(fitted_points, [&entry, &in](glm::dvec2 const &Point) { return glm::distance(Point, plan_of(entry)) <= in.length; });
 			}
 		}
 		base.end_curved = reaching && design.end_curved && cross(entering, leaving) * design.end_turn > 1e-9;
@@ -1532,7 +1532,7 @@ bool editor_mode::lay_line(std::vector<glm::dvec3> const &Points, std::vector<la
 				base.end = out.end;
 				base.end_direction = -out.direction;
 				easedend = std::make_pair(out.end, -out.direction);
-				std::erase_if(fitted_points, [&](glm::dvec2 const &Point) { return glm::distance(Point, plan_of(exit)) <= out.length; });
+				std::erase_if(fitted_points, [&exit, &out](glm::dvec2 const &Point) { return glm::distance(Point, plan_of(exit)) <= out.length; });
 			}
 		}
 		{
@@ -1732,8 +1732,8 @@ bool editor_mode::lay_line(std::vector<glm::dvec3> const &Points, std::vector<la
 					{
 						// the circle through the last three points
 						auto const before{fitted_points[count - 2] - fitted_points[count - 3]};
-						auto const turn{std::abs(cross(before, chord))};
-						auto const circle{turn > 1e-12 ? glm::length(before) * glm::length(chord) * glm::length(before + chord) / (2.0 * turn) : std::numeric_limits<double>::max()};
+						auto const turnCross{std::abs(cross(before, chord))};
+						auto const circle{turnCross > 1e-12 ? glm::length(before) * glm::length(chord) * glm::length(before + chord) / (2.0 * turnCross) : std::numeric_limits<double>::max()};
 						if (circle < kFlatter * end_radius(fit->vertices.back()))
 							return std::nullopt;
 					}
@@ -1808,7 +1808,7 @@ bool editor_mode::lay_line(std::vector<glm::dvec3> const &Points, std::vector<la
 				return from_straight();
 			}
 			for (auto const &vertex : fit.vertices)
-				bends.push_back({lifted(vertex.position, entry.y), vertex, false});
+				bends.emplace_back(bend{lifted(vertex.position, entry.y), vertex, false});
 			if (fit.vertices.empty())
 			{
 				// a straight: the two lines are one
@@ -1837,7 +1837,7 @@ bool editor_mode::lay_line(std::vector<glm::dvec3> const &Points, std::vector<la
 			// from the straight out of a curve traced to the one of the free end: a bend where they meet
 			glm::dvec2 corner;
 			if (meeting(plan_of(anchor), *along, plan_of(end), -ending, corner))
-				bends.push_back({lifted(corner, anchor.y), {}, true});
+				bends.emplace_back(bend{lifted(corner, anchor.y), {}, true});
 		}
 	}
 	else if (along.has_value())
@@ -1947,7 +1947,7 @@ std::optional<alignment::trace_stretch> editor_mode::traced_stretch(alignment::d
 			return cache.front().second;
 		}
 	auto const keep = [&](alignment::trace_stretch const &Fit) {
-		cache.insert(cache.begin(), {key, Fit});
+		cache.emplace(cache.begin(), key, Fit);
 		if (cache.size() > 16)
 			cache.pop_back();
 	};

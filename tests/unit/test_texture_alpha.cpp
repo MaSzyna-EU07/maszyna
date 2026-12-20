@@ -99,3 +99,15 @@ TEST_CASE("texture alpha: bc7 is checked by its alpha endpoints")
 	// the reserved mode decodes to transparent black
 	CHECK_FALSE(passes(alpha_layout::bc7, std::vector<std::uint8_t>(16, 0)));
 }
+
+TEST_CASE("texture alpha: the depth prepass leaves its test out only up to the opacity the kept alpha passes")
+{
+	// the usual opacity of the alpha test, and none
+	CHECK(gfx::PrepassKeepsKeptAlpha(0.5f));
+	CHECK(gfx::PrepassKeepsKeptAlpha(0.f));
+	// the prepass tests the opacity and 1/255: just under 135/255 it still keeps every texel of 136/255 or more, at 136/255 it doesn't
+	CHECK(gfx::PrepassKeepsKeptAlpha(134.5f / 255.f));
+	CHECK_FALSE(gfx::PrepassKeepsKeptAlpha(136.f / 255.f));
+	// the opacity of many skins, whose texels between 136/255 and it the colour pass discards
+	CHECK_FALSE(gfx::PrepassKeepsKeptAlpha(0.92f));
+}

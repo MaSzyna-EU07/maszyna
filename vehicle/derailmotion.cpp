@@ -1090,7 +1090,7 @@ bool body::state(std::span<double const> const State) {
 	auto restored{*this};
 	std::size_t index{0};
 	auto valid{true};
-	members(restored, [&](auto &Value) {
+	members(restored, [&index, &State, &restored, &valid](auto &Value) {
 		using value_type = std::remove_cvref_t<decltype(Value)>;
 		constexpr std::size_t count{std::is_same_v<value_type, glm::dvec3> ? 3 : 1};
 		if (index == State.size() && static_cast<void const *>(&Value) == &restored.firm) {

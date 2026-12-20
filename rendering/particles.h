@@ -39,9 +39,11 @@ struct smoke_particle {
 //    double distance; // meters; distance between particle and camera
 };
 
-enum value_limit {
-    min = 0,
-    max = 1
+struct value_limit {
+    enum : int {
+        min = 0,
+        max = 1
+    };
 };
 
 // helper, adjusts provided variable by fixed amount, keeping resulting value between limits
@@ -65,7 +67,7 @@ public:
                     m_valuechange :
                     m_valuechange / *m_valuechangemodifier ); }
     Type_
-        limit( value_limit const Limit ) const {
+        limit( int const Limit ) const {
             return m_valuelimits[ Limit ]; }
 
 private:

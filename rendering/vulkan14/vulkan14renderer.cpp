@@ -256,15 +256,15 @@ bool vulkan14_renderer::context::record(frame &Frame, bool const Uploads, bool c
 		Frame.workers.emplace_back().pool = pool;
 	}
 	Frame.chunks.assign(chunks, VK_NULL_HANDLE);
-	workers.run(threads, threads, [&](std::size_t const Worker) {
-		auto &commands{Frame.workers[Worker]};
+	workers.run(threads, threads, [&Frame, &chunks, &threads, &handle, &begin](std::size_t const Worker) {
+		auto &workerCommands{Frame.workers[Worker]};
 		for (auto chunk = chunks * Worker / threads; chunk < chunks * (Worker + 1) / threads; ++chunk)
 		{
-			if (commands.used == commands.buffers.size())
+			if (workerCommands.used == workerCommands.buffers.size())
 			{
 				VkCommandBufferAllocateInfo bufferinfo{};
 				bufferinfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
-				bufferinfo.commandPool = commands.pool;
+				bufferinfo.commandPool = workerCommands.pool;
 				bufferinfo.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
 				bufferinfo.commandBufferCount = 1;
 				VkCommandBuffer buffer{VK_NULL_HANDLE};
@@ -272,9 +272,9 @@ bool vulkan14_renderer::context::record(frame &Frame, bool const Uploads, bool c
 				{
 					return;
 				}
-				commands.buffers.push_back(buffer);
+				workerCommands.buffers.push_back(buffer);
 			}
-			auto const buffer{commands.buffers[commands.used++]};
+			auto const buffer{workerCommands.buffers[workerCommands.used++]};
 			VK14_VERIFY(vkBeginCommandBuffer(buffer, &begin));
 			Frame.commands.replay(chunk, buffer);
 			VK14_VERIFY(vkEndCommandBuffer(buffer));
@@ -1176,9 +1176,11 @@ bool vulkan14_renderer::Init(GLFWwindow *Window)
 	// until the stages of the plan bring them, these parts of the simulator aren't there with vulkan
 	vk14::log_info("not available with vulkan yet: the map panel, python screens in their own windows (N5), panels in their own windows (R5b), VR (X4)");
 	// the settings of eu07.ini which only the opengl renderer takes; everything else of gfx.* is taken here as there
-	vk14::log_info("settings of the opengl renderer without effect with vulkan: compresstex (the textures go to the gpu as the files give them), gfx.depthprepass.replay (the scene "
-	               "is walked again for its depth), gfx.bufferstreaming, gfx.geometry.shared, gfx.format.color, gfx.format.depth, gfx.postfx.motionblur.format (the formats of the "
-	               "targets are fixed), gfx.gldebug (gfx.vulkan.validation instead)");
+	vk14::log_info("settings of the opengl renderer without effect with vulkan: compresstex (the textures go to the gpu as the files give them), gfx.bufferstreaming, "
+	               "gfx.geometry.shared, gfx.format.color, gfx.format.depth, gfx.postfx.motionblur.format (the formats of the targets are fixed), gfx.gldebug "
+	               "(gfx.vulkan.validation instead)");
+	// the colour pass draws the walk its depth pass recorded, as the opengl renderer does (replayScene()); the debug window switches it too
+	sceneReplay = Global.gfx_depthprepass_replay;
 	WriteLog("Gfx Renderer: setup complete");
 	update_info();
 	return true;
@@ -1449,8 +1451,8 @@ void vulkan14_renderer::Update(double const Deltatime)
 	if (Prefetches_Textures() && (true == simulation::is_ready) && (m_colorpass.draw_range > 0.f))
 	{
 		// the data read ahead for textures nothing drew since, or ahead of the camera which went far from there, let go of
-		auto const range{static_cast<double>(m_colorpass.draw_range) * Global.fDistanceFactor + 500.0};
-		m_context->textures->drop_read_ahead(std::chrono::minutes(5), m_colorpass.pass_camera.position(), 2.0 * range);
+		auto const cullRange{static_cast<double>(m_colorpass.draw_range) * Global.fDistanceFactor + 500.0};
+		m_context->textures->drop_read_ahead(std::chrono::minutes(5), m_colorpass.pass_camera.position(), 2.0 * cullRange);
 	}
 	save_pipeline_cache();
 	update_info();

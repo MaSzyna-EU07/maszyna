@@ -66,7 +66,7 @@ http://mozilla.org/MPL/2.0/.
 constexpr double two_pi { 2.0 * std::numbers::pi };
 
 TSubModel *
-GetSubmodelFromName( TModel3d * const Model, std::string const Name );
+GetSubmodelFromName( TModel3d * const Model, std::string const &Name );
 
 
 // the time spent off the track in a frame which makes it worth a warning [s]. the warnings go to log.txt, not to

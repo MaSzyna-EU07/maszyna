@@ -11,6 +11,9 @@ http://mozilla.org/MPL/2.0/.
 
 #include "utilities/Float3d.h"
 
+#include <array>
+#include <span>
+
 inline std::vector<glm::vec4> const ndcfrustumshapepoints //
     {
         {-1, -1, -1, 1}, //
@@ -71,6 +74,13 @@ public:
     inline
     auto const &
         planes() const { return m_frustum; }
+    // planes along the light of a cascade of the sun shadows, which leave out the casters whose shadows can't fall on the part of
+    // the view the cascade serves (in world coordinates, facing in). sphere_inside() tests them too; calculate() clears them
+    void
+        set_sides( std::span<glm::vec4 const> Sides );
+    std::span<glm::vec4 const>
+        sides() const { return { m_sides.data(), m_sidecount }; }
+    static constexpr std::size_t max_sides { 8 };
 
 private:
 // types:
@@ -85,4 +95,6 @@ private:
 
 // members:
 	float m_frustum[6][4]; // holds the A B C and D values (normal & distance) for each side of the frustum.
+    std::array<glm::vec4, max_sides> m_sides {};
+    std::size_t m_sidecount { 0 };
 };

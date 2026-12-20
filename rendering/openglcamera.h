@@ -30,6 +30,10 @@ public:
             update_frustum(frustumtest_proj, m_modelview); }
     void
         update_frustum( glm::mat4 const &Projection, glm::mat4 const &Modelview );
+    // the planes along the light a cascade of the sun shadows leaves its casters out with (cFrustum::sides()), set after
+    // update_frustum(), which clears them
+    void
+        set_frustum_sides( std::span<glm::vec4 const> const Sides ) { m_frustum.set_sides( Sides ); }
     bool
         visible( scene::bounding_area const &Area ) const;
     bool

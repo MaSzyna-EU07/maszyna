@@ -341,10 +341,10 @@ void forget(std::string const &Name)
 		mark(layer);
 }
 
-void rename(std::map<std::string, std::string> const &Parts, std::map<std::string, std::string> const &Bases)
+void rename(std::map<std::string, std::string, std::less<>> const &Parts, std::map<std::string, std::string, std::less<>> const &Bases)
 {
 	load();
-	auto const renamed = [](std::map<std::string, std::string> const &Names, std::string &Name) {
+	auto const renamed = [](std::map<std::string, std::string, std::less<>> const &Names, std::string &Name) {
 		auto const found{Names.find(Name)};
 		if (found == Names.end() || found->second == Name)
 			return false;
