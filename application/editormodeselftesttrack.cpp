@@ -40,14 +40,12 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/sceneterrain.h"
 #include "editor/editorSpeed.hpp"
 
-#include <array>
 #include <chrono>
 #include <cstdint>
 #include <cstdlib>
 #include <fstream>
 #include <map>
 #include <sstream>
-#include <string_view>
 #include "application/editormodeselftest.h"
 
 namespace
@@ -56,11 +54,10 @@ namespace
 // the events of each list of the path, the lists as the scenery names them
 std::string eventLists(TTrack &track)
 {
-	static constexpr std::array<std::string_view, 6> kinds{"event0", "event1", "event2", "eventall0", "eventall1", "eventall2"};
 	std::string text;
 	for (int list = 0; list < 6; ++list)
-		for (auto const &event : editor_track::events(track, list))
-			text += std::format(" {} {}", kinds[list], event.first);
+		for (auto const &[name, bound] : editor_track::events(track, list))
+			text += std::format(" {} {}", editor_track::event_keyword(list), name);
 	return text;
 }
 
