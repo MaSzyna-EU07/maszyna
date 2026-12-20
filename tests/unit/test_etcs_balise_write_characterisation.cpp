@@ -47,7 +47,7 @@ EtcsBaliseContent full_content() {
 
 std::vector<EtcsBaliseContent> contents() {
 	std::vector<EtcsBaliseContent> all;
-	all.push_back(EtcsBaliseContent{});
+	all.emplace_back();
 	all.push_back(full_content());
 	auto level1{full_content()};
 	level1.authority = false;

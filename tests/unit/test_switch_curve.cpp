@@ -39,7 +39,7 @@ std::pair<std::vector<switch_curve::track_point>, std::vector<switch_curve::trac
 }
 
 bool says(std::vector<std::string> const &Lines, char const *Text) {
-	return std::ranges::any_of(Lines, [&](std::string const &Line) { return Line.find(Text) != std::string::npos; });
+	return std::ranges::any_of(Lines, [&](std::string_view const Line) { return Line.find(Text) != std::string::npos; });
 }
 
 } // namespace

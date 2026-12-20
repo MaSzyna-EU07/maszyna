@@ -18,6 +18,8 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Globals.h"
 #include "world/trees/treepool.h"
 
+#include <format>
+
 opengl_material::path_data opengl_material::paths;
 
 opengl_material::opengl_material()
@@ -77,7 +79,7 @@ int opengl_material::texture_slot( std::string const &Key )
         if( num < gl::MAX_TEXTURES ) {
             return static_cast<int>( num );
         }
-        log_error( "invalid texture binding: " + std::to_string( num ) );
+        log_error( std::format( "invalid texture binding: {}", num ) );
         is_good = false;
         return -1;
     }
@@ -224,7 +226,7 @@ void opengl_material::finalize(bool Loadnow)
                         params[num] = value;
                     }
                     else {
-                        log_error("invalid param binding: " + std::to_string(num));
+                        log_error(std::format("invalid param binding: {}", num));
                         is_good = false;
                     }
                 }

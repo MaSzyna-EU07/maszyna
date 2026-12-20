@@ -3083,7 +3083,7 @@ basic_region::StoreHeights( std::string const &Filename, std::uint64_t const Eng
         auto const whole { terrainSpill->Visit( [ &surfaces, &names ]( material_handle const Material, std::span<world_vertex const> const Vertices ) {
             surfaces.emplace_back( Vertices, names.of( materialName( Material ) ) ); } ) };
         if( false == whole ) {
-            ErrorLog( std::format( "Bad height layer: \"{}\" couldn't be written: the terrain of the spill \"{}\" can't be read back", Filename, terrainSpill->Path().string() ) );
+            ErrorLog( std::format( R"(Bad height layer: "{}" couldn't be written: the terrain of the spill "{}" can't be read back)", Filename, terrainSpill->Path().string() ) );
             return HeightsStored::failed;
         }
         WriteLog( std::format( "Shape spill: the height layer made of {} terrain shapes, {:.1f} MB, read back from \"{}\" (world.streaming)",
@@ -3195,7 +3195,7 @@ basic_region::defer_sections( std::ifstream &Input, std::string const &Filename,
         ++deferred;
         Input.seekg( static_cast<std::streamoff>( dataoffset + datasize ) );
     }
-    WriteLog( "Region file: \"" + Filename + "\" looked through, " + std::to_string( deferred ) + " sections load their geometry as they come into use" );
+    WriteLog( std::format( R"(Region file: "{}" looked through, {} sections load their geometry as they come into use)", Filename, deferred ) );
     return true;
 }
 

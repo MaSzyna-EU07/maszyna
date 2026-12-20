@@ -773,58 +773,58 @@ std::vector<scenario> imagery_scenarios()
 	};
 	add("rgb strips", changed(rgb));
 	add("rgba strips", changed(rgba));
-	add("rgb big endian", changed([&](tiff &T) {
+	add("rgb big endian", changed([&rgb](tiff &T) {
 		rgb(T);
 		T.little = false;
 	}));
-	add("rgba tiles", changed([&](tiff &T) {
+	add("rgba tiles", changed([&rgba](tiff &T) {
 		rgba(T);
 		T.tiled = true;
 	}));
-	add("rgb deflated", changed([&](tiff &T) {
+	add("rgb deflated", changed([&rgb](tiff &T) {
 		rgb(T);
 		T.compression = 8;
 	}));
-	add("rgba deflated tiles", changed([&](tiff &T) {
+	add("rgba deflated tiles", changed([&rgba](tiff &T) {
 		rgba(T);
 		T.compression = 32946;
 		T.tiled = true;
 	}));
-	add("rgb with the matrix", changed([&](tiff &T) {
+	add("rgb with the matrix", changed([&rgb](tiff &T) {
 		rgb(T);
 		T.placed = tiff::placement::matrix;
 	}));
-	add("rgb not placed", changed([&](tiff &T) {
+	add("rgb not placed", changed([&rgb](tiff &T) {
 		rgb(T);
 		T.placed = tiff::placement::none;
 	}));
-	add("rgb cut short", changed([&](tiff &T) {
+	add("rgb cut short", changed([&rgb](tiff &T) {
 		rgb(T);
 		T.truncate = 60;
 	}));
-	add("rgb of 16 bits", changed([&](tiff &T) {
+	add("rgb of 16 bits", changed([&rgb](tiff &T) {
 		rgb(T);
 		T.bits = 16;
 	}));
-	add("rgba with transparent columns", changed([&](tiff &T) {
+	add("rgba with transparent columns", changed([&rgba](tiff &T) {
 		rgba(T);
 		T.clear_columns = 5;
 	}));
-	add("rgba all transparent", changed([&](tiff &T) {
+	add("rgba all transparent", changed([&rgba](tiff &T) {
 		rgba(T);
 		T.clear_columns = 99;
 	}));
-	add("rgb as floats", changed([&](tiff &T) {
+	add("rgb as floats", changed([&rgb](tiff &T) {
 		rgb(T);
 		T.format = 3;
 	}));
 	add("heights as imagery", tiff{});
-	add("a pixel beside the picture", changed([&](tiff &T) {
+	add("a pixel beside the picture", changed([&rgba](tiff &T) {
 		rgba(T);
 		T.x = 500003.0;
 		T.y = 400003.0;
 	}));
-	add("a coarse picture", changed([&](tiff &T) {
+	add("a coarse picture", changed([&rgba](tiff &T) {
 		rgba(T);
 		T.step = 2.0;
 		T.x = 499996.0;

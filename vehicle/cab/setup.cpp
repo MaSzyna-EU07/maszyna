@@ -1367,7 +1367,7 @@ bool TTrain::initialize_button(cParser &Parser, std::string const &Label, int co
 		int i = Parser.getToken<int>() - 1;
 		auto &button = Cabine[Cabindex].Button(-1); // pierwsza wolna lampka
 		button.Load(Parser, DynamicObject);
-		button.AssignBool(bDoors[0] + 3 * i);
+		button.AssignBool(bDoors[0].data() + 3 * i);
 	}
 	else
 	{
@@ -1762,28 +1762,28 @@ bool TTrain::initialize_gauge(cParser &Parser, std::string const &Label, int con
 		// 1szy amperomierz
 		auto &gauge = Cabine[Cabindex].Gauge(-1); // pierwsza wolna gałka
 		gauge.Load(Parser, DynamicObject);
-		gauge.AssignFloat(fHCurrent + 1);
+		gauge.AssignFloat(fHCurrent.data() + 1);
 	}
 	else if (Label == "hvcurrent2:" || Label == "hvcurrent2b:")
 	{
 		// 2gi amperomierz
 		auto &gauge = Cabine[Cabindex].Gauge(-1); // pierwsza wolna gałka
 		gauge.Load(Parser, DynamicObject);
-		gauge.AssignFloat(fHCurrent + 2);
+		gauge.AssignFloat(fHCurrent.data() + 2);
 	}
 	else if (Label == "hvcurrent3:" || Label == "hvcurrent3b:")
 	{
 		// 3ci amperomierz
 		auto &gauge = Cabine[Cabindex].Gauge(-1); // pierwsza wolna gałska
 		gauge.Load(Parser, DynamicObject);
-		gauge.AssignFloat(fHCurrent + 3);
+		gauge.AssignFloat(fHCurrent.data() + 3);
 	}
 	else if (Label == "hvcurrent:" || Label == "hvcurrentb:")
 	{
 		// amperomierz calkowitego pradu
 		auto &gauge = Cabine[Cabindex].Gauge(-1); // pierwsza wolna gałka
 		gauge.Load(Parser, DynamicObject);
-		gauge.AssignFloat(fHCurrent);
+		gauge.AssignFloat(fHCurrent.data());
 	}
 	else if (Label == "eimscreen:")
 	{
@@ -1965,20 +1965,20 @@ bool TTrain::initialize_gauge(cParser &Parser, std::string const &Label, int con
 		// obrotomierz
 		auto &gauge = Cabine[Cabindex].Gauge(-1); // pierwsza wolna gałka
 		gauge.Load(Parser, DynamicObject);
-		gauge.AssignFloat(fEngine + 1);
+		gauge.AssignFloat(fEngine.data() + 1);
 	}
 	else if (Label == "enrot2m:")
 	{
 		// obrotomierz
 		auto &gauge = Cabine[Cabindex].Gauge(-1); // pierwsza wolna gałka
 		gauge.Load(Parser, DynamicObject);
-		gauge.AssignFloat(fEngine + 2);
+		gauge.AssignFloat(fEngine.data() + 2);
 	}
 	else if (Label == "enrot3m:")
 	{ // obrotomierz
 		auto &gauge = Cabine[Cabindex].Gauge(-1); // pierwsza wolna gałka
 		gauge.Load(Parser, DynamicObject);
-		gauge.AssignFloat(fEngine + 3);
+		gauge.AssignFloat(fEngine.data() + 3);
 	}
 	else if (Label == "engageratio:")
 	{

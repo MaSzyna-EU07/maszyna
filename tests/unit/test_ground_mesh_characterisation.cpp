@@ -95,7 +95,7 @@ TEST_CASE("ground mesh: an empty mesh gives nothing and leaves what the caller h
 {
 	ground_mesh mesh;
 	CHECK(mesh.size() == 0);
-	std::vector<world_triangle> found{world_triangle{glm::dvec3{1.0}, glm::dvec3{2.0}, glm::dvec3{3.0}}};
+	std::vector found{world_triangle{glm::dvec3{1.0}, glm::dvec3{2.0}, glm::dvec3{3.0}}};
 	mesh.collect({-1e9, -1e9}, {1e9, 1e9}, found);
 	CHECK(found.size() == 1);
 	mesh.assign({}, glm::dvec3{5.0});
@@ -136,7 +136,7 @@ TEST_CASE("ground mesh: the answer is appended and has the triangles of the rect
 	auto const triangles{scatter(7, 50, 100.f, 10.f)};
 	ground_mesh mesh;
 	mesh.assign(triangles, glm::dvec3{0.0});
-	std::vector<world_triangle> found{world_triangle{glm::dvec3{9.0}, glm::dvec3{8.0}, glm::dvec3{7.0}}};
+	std::vector found{world_triangle{glm::dvec3{9.0}, glm::dvec3{8.0}, glm::dvec3{7.0}}};
 	mesh.collect({-1e9, -1e9}, {1e9, 1e9}, found);
 	CHECK(found.size() == 51);
 	CHECK(found.front()[0] == glm::dvec3{9.0});

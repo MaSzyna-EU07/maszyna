@@ -33,19 +33,7 @@ http://mozilla.org/MPL/2.0/.
 
 std::list<std::weak_ptr<TAnimContainer>> TAnimModel::acAnimList;
 
-TAnimContainer::TAnimContainer()
-{
-	vRotateAngles = glm::vec3(0.0f, 0.0f, 0.0f); // aktualne kąty obrotu
-	vDesiredAngles = glm::vec3(0.0f, 0.0f, 0.0f); // docelowe kąty obrotu
-    fRotateSpeed = 0.0;
-	vTranslation = glm::dvec3(0.0, 0.0, 0.0); // aktualne przesunięcie
-    vTranslateTo = glm::dvec3(0.0, 0.0, 0.0); // docelowe przesunięcie
-    fTranslateSpeed = 0.0;
-    fAngleSpeed = 0.0;
-    pSubModel = nullptr;
-	iAnim = 0; // położenie początkowe
-	evDone = nullptr; // powiadamianie o zakończeniu animacji
-}
+TAnimContainer::TAnimContainer() = default;
 
 bool TAnimContainer::Init(TSubModel *pNewSubModel)
 {
@@ -59,9 +47,9 @@ void TAnimContainer::SetRotateAnim(glm::vec3 vNewRotateAngles, double fNewRotate
     vDesiredAngles = vNewRotateAngles;
     fRotateSpeed = fNewRotateSpeed;
     iAnim |= 1;
-    /* //Ra 2014-07: jeśli model nie jest renderowany, to obliczyć czas animacji i dodać event
+    /* Ra 2014-07: jeśli model nie jest renderowany, to obliczyć czas animacji i dodać event
      wewnętrzny
-     //można by też ustawić czas początku animacji zamiast pobierać czas ramki i liczyć różnicę
+     można by też ustawić czas początku animacji zamiast pobierać czas ramki i liczyć różnicę
     */
     if (evDone)
     { // dołączyć model do listy aniomowania, żeby animacje były przeliczane również bez
@@ -79,9 +67,9 @@ void TAnimContainer::SetTranslateAnim(glm::dvec3 vNewTranslate, double fNewSpeed
     vTranslateTo = vNewTranslate;
     fTranslateSpeed = fNewSpeed;
     iAnim |= 2;
-    /* //Ra 2014-07: jeśli model nie jest renderowany, to obliczyć czas animacji i dodać event
+    /* Ra 2014-07: jeśli model nie jest renderowany, to obliczyć czas animacji i dodać event
      wewnętrzny
-     //można by też ustawić czas początku animacji zamiast pobierać czas ramki i liczyć różnicę
+     można by też ustawić czas początku animacji zamiast pobierać czas ramki i liczyć różnicę
     */
     if (evDone)
     { // dołączyć model do listy aniomowania, żeby animacje były przeliczane również bez

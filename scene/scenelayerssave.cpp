@@ -1836,7 +1836,7 @@ save_result node_layers::save(std::vector<std::string> const &Rootstatements, st
 	m_erased.clear();
 	m_renamed.clear();
 	// the shapes of the rewritten files are somewhere else in them now
-	std::erase_if(m_shapes, [&](shape_source const &Shape) { return std::ranges::find(composed, Shape.layer) != std::end(composed); });
+	std::erase_if(m_shapes, [&composed](shape_source const &Shape) { return std::ranges::find(composed, Shape.layer) != std::end(composed); });
 	for (auto *path : savedpaths)
 	{
 		path->m_dirty = false;
