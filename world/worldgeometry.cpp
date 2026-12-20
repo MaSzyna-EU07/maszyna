@@ -285,6 +285,13 @@ glm::dvec3 lift(glm::dvec3 const &Point, double const Height) {
 	return Height * current_body().up(Point);
 }
 
+glm::dvec3 level_vector(glm::dvec3 const &Point, glm::dvec3 const &Vector) {
+	if (!curved_here())
+		return {Vector.x, 0.0, Vector.z};
+	auto const up{current_body().up(Point)};
+	return Vector - glm::dot(Vector, up) * up;
+}
+
 glm::dmat3 local_frame(body const &Body, glm::dvec3 const &Point) {
 	if (!Body.curved())
 		return glm::dmat3{1.0};
