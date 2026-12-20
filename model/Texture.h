@@ -60,41 +60,34 @@ struct texture_source : public ITexture {
         load();
     void
         make_stub() override;
-    virtual void
+    void
         set_components_hint( GLint hint ) override;
-    virtual int
+    int
         get_width() const override {
             return data_width; }
-    virtual
     int
         get_height() const override {
             return data_height; }
-    virtual
     bool
         is_stub() const override {
             return is_texstub; }
-    virtual
     bool
         get_has_alpha() const override {
             return has_alpha; }
-    virtual
     bool
         get_is_ready() const override {
             return is_ready; }
-    virtual
     std::string_view
         get_traits() const override {
             return traits; }
-    virtual
     std::string_view
         get_name() const override {
             return name; }
-	virtual
 	    std::string_view
 	    get_type() const override {
 		return type; }
 
-    virtual void make_from_memory(size_t width, size_t height, const uint8_t *data) override;
+    void make_from_memory(size_t width, size_t height, const uint8_t *data) override;
 
     // whether the texture has its object made by the renderer (it may be the failed one, with the id 0)
     virtual bool
@@ -173,7 +166,7 @@ public:
 protected:
     // the data of the texture couldn't be read (load(), complete_data())
     virtual void
-        on_failed() {}
+        on_failed() { /* nothing to do by default */ }
 };
 
 // an image uploaded by another thread into a texture of its own, waiting for the drawing thread to put it in place
@@ -193,7 +186,7 @@ struct opengl_texture : public texture_source {
         bind( size_t unit );
     static void
         unbind( size_t unit );
-    virtual bool
+    bool
         create( bool const Static = false ) override;
     // releases resources allocated on the opengl end, storing local copy if requested
     void
@@ -212,11 +205,10 @@ struct opengl_texture : public texture_source {
     // with gfx.resource.move, copies the gl texture back into the data before it's released. requires the texture bound
     bool read_back_compressed();
     void read_back_uncompressed();
-    virtual
     size_t
         get_id() const override {
             return id; }
-	virtual void update_from_memory(size_t width, size_t height, const uint8_t *data) override;
+	void update_from_memory(size_t width, size_t height, const uint8_t *data) override;
 	// the image goes into a texture of its own, and the drawing thread swaps it in after the gpu has it (commit_thread_upload).
 	// the texture drawn from is never written by the uploading thread
 	void upload_from_thread(size_t width, size_t height, const uint8_t *data) override;
@@ -316,12 +308,12 @@ public:
     // gives back the data read for textures which nothing drew within the specified time since it was asked for, or read ahead of
     // the camera which went farther than the specified distance from there since
     std::size_t
-        drop_read_ahead( std::chrono::steady_clock::duration const Age, glm::dvec3 const &Camera, double const Distance );
+        drop_read_ahead( std::chrono::steady_clock::duration const Age, glm::dvec3 const &Camera, double const Distance ) const;
 
 protected:
     // objects of textures were released, the renderer can't trust what it knew of their names
     virtual void
-        released() {}
+        released() { /* nothing to do by default */ }
 
 private:
 // types:
@@ -370,7 +362,7 @@ public:
 
     // activates specified texture unit
     void
-        unit( GLint const Textureunit );
+        unit( GLint const Textureunit ) const;
     // binds specified texture to specified texture unit
     void
         bind( std::size_t const Unit, texture_handle const Texture );
@@ -392,10 +384,11 @@ template <typename Colortype_>
 void
 downsample( std::size_t const Width, std::size_t const Height, unsigned char *Imagedata ) {
 
-    Colortype_ *destination = reinterpret_cast<Colortype_*>( Imagedata );
-    Colortype_ *sampler = reinterpret_cast<Colortype_*>( Imagedata );
+    auto *destination = reinterpret_cast<Colortype_*>( Imagedata );
+    auto *sampler = reinterpret_cast<Colortype_*>( Imagedata );
 
-    Colortype_ accumulator, color;
+    Colortype_ accumulator;
+    Colortype_ color;
     for( std::size_t row = 0; row < Height; row += 2, sampler += Width ) { // column movement advances us down another row
         for( std::size_t column = 0; column < Width; column += 2, sampler += 2 ) {
             // summing the four texels before the division won't work with byte data, so each one is divided by 4 first;

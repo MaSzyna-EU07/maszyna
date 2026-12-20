@@ -476,6 +476,7 @@ struct global_settings {
     int audio_max_sources = 30;
     std::string AudioRenderer;
     bool AudioAsyncLoad{ true }; // sound files are decoded by worker threads; no decodes them on the thread which loads the scenery
+    bool modelsAsyncLoad{ true }; // the text models a scenery names are parsed ahead by worker threads; no parses each as the load comes to it
     // broadcast radio receiver
     bool fmradio_enabled{ true }; // allows cab radio receivers to play internet radio streams
     bool fmradio_cleansound{ false }; // disables simulation of the receiver speaker
@@ -853,6 +854,11 @@ struct global_settings {
     // with gfx_shadow_sdsm: how the distances between the nearest and the farthest pixel are split between the cascades,
     // 0: in equal lengths, 1: in equal ratios
     float gfx_shadow_sdsm_split { 0.9f };
+    // the far cascades of the sun shadows (all but the nearest) are drawn every this many frames at least, taking turns, and
+    // in between only when the map drawn last no longer holds the slice of the view of the cascade; 1: every cascade every frame
+    int gfx_shadow_cascade_interval { 2 };
+    // the models smaller than this many texels of the map of a cascade of the sun shadows (radius) cast no shadow in it; 0: all
+    float gfx_shadow_smallcasters { 0.f };
 
     // sky light and exposure of the opengl 4.6 renderer. the switches can also be changed at run time in the debug window
     // "Sky and exposure"; the scales are multipliers of the calibrated defaults (1 = as calibrated)
@@ -1076,7 +1082,7 @@ struct global_settings {
     float gfx_clouds_shadows_range { 16000.f };
     // the clouds and the cells of the fog volume the scenery hid in the last frame aren't worked out anew (the vulkan renderer)
     bool gfx_weather_occlusion { true };
-    // a quarter of the pixels of the clouds of the main view is marched a frame, the image made of the last ones (the vulkan renderer)
+    // a quarter of the pixels of the clouds of the main view is marched a frame, the image made of the last ones
     bool gfx_clouds_interleave { true };
     // stars from the catalogue, and their brightness
     bool gfx_stars { true };
@@ -1101,7 +1107,8 @@ struct global_settings {
 	struct extraviewport_config {
 		std::string monitor;
 
-		int width, height;
+		int width;
+		int height;
 		float draw_range;
 
         viewport_proj_config projection;

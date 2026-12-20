@@ -573,13 +573,9 @@ auto python_taskqueue::insert(task_request const &Task) -> bool
 		return false;
 	}
 
-	auto *renderer{fetch_renderer(Task.renderer)};
-	if (renderer == nullptr)
-	{
-		return false;
-	}
-
-	auto newtask = std::make_shared<render_task>(renderer, Task.input, Task.target);
+	// the renderer is found by the worker (fetch_renderer()): the script of one asked for the first time runs with the gil, which
+	// the drawing thread would wait for as long as the worker renders
+	auto newtask = std::make_shared<render_task>(Task.renderer, Task.input, Task.target);
 	bool newtaskinserted{false};
 	// acquire a lock on the task queue and add the new task
 	{
@@ -695,7 +691,6 @@ auto python_taskqueue::fetch_renderer(std::string const &Renderer) -> PyObject *
 	PyObject *rendererarguments{nullptr};
 	PyObject *renderername{nullptr};
 	PyObject *screenglobals{nullptr};
-	acquire_lock();
 	{
 		if (m_main == nullptr)
 		{
@@ -747,10 +742,33 @@ auto python_taskqueue::fetch_renderer(std::string const &Renderer) -> PyObject *
 			Py_DECREF(rendererarguments);
 		}
 	}
-	release_lock();
-	// cache the failures as well so we don't try again on subsequent requests
+	// cache the failures as well so we don't try again on subsequent requests. the screen script run above may let go of the gil:
+	// with one worker (WORKERCOUNT) nothing else loads a class meanwhile; with more, two could load the same one, and the one which
+	// comes second here would be left out of the cache without its reference given back
 	m_renderers.try_emplace(Renderer, renderer);
 	return renderer;
+}
+
+void python_taskqueue::executeTask(std::shared_ptr<render_task> const &Task, bool const Uploads, uploadtask_sequence &Upload_Tasks)
+{
+	// without a renderer (its script failed) the task is dropped
+	if (false == Task->use_renderer(fetch_renderer(Task->renderer_name())))
+	{
+		return;
+	}
+	// execute python code
+	Task->run();
+	if (Uploads)
+	{
+		Task->upload_from_thread();
+	}
+	{
+		// the drawing thread uploads the image, or puts in place the one uploaded here
+		std::scoped_lock lock(Upload_Tasks.mutex);
+		Upload_Tasks.data.push_back(Task);
+	}
+	if (PyErr_Occurred() != nullptr)
+		error();
 }
 
 void python_taskqueue::run(GLFWwindow *Context, rendertask_sequence &Tasks, uploadtask_sequence &Upload_Tasks, threading::condition_variable &Condition, std::atomic<bool> const &Exit)
@@ -788,21 +806,7 @@ void python_taskqueue::run(GLFWwindow *Context, rendertask_sequence &Tasks, uplo
 			{
 				// swap in my thread state
 				PyEval_RestoreThread(threadstate);
-				{
-					// execute python code
-					task->run();
-					if (Context)
-					{
-						task->upload_from_thread();
-					}
-					{
-						// the drawing thread uploads the image, or puts in place the one uploaded here
-						std::scoped_lock lock(Upload_Tasks.mutex);
-						Upload_Tasks.data.push_back(task);
-					}
-					if (PyErr_Occurred() != nullptr)
-						error();
-				}
+				executeTask(task, Context != nullptr, Upload_Tasks);
 				// clear the thread state
 				PyEval_SaveThread();
 			}

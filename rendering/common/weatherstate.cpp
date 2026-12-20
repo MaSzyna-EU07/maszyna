@@ -20,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #include "widgets/weatherpanel.h"
 
 #include <algorithm>
+#include <array>
 
 namespace
 {
@@ -270,6 +271,28 @@ bool weather_state::continuity(view_state const &Previous, glm::dvec3 const &Cam
 	return Previous.valid && glm::length(Previous.camera - Camera) < 50.0;
 }
 
+weather_state::cloud_pixels weather_state::clouds_marched(bool const Continues, glm::mat4 const &Viewtoworld) const
+{
+	// gfx.clouds.interleave: one pixel of every block of this many by this many is marched a frame, and how much of the image a pixel
+	// marched in the frame takes from it: less than with all of them marched (0.15), as there's a quarter of the samples a frame to
+	// even out the grain of the far clouds with, whose steps are the longest
+	constexpr int interleave{2};
+	constexpr float interleaveblend{0.08f};
+	constexpr float blend{0.15f};
+	// all of them when there's no history to make the image of the frame with, nor when the view turned by a good part of itself
+	// since the last frame (a view to the side of the cab, a jump of the free camera): the middle of the view was then outside the
+	// half of the last view around its middle, much of the history is missing, and the image would be made of a quarter of its
+	// pixels for the frames it takes to get sharp again
+	auto const middle{previous_clouds.projection_view * glm::vec4{glm::vec3{Viewtoworld * glm::vec4{0.f, 0.f, -1.f, 0.f}}, 0.f}};
+	if (auto const turned{(middle.w <= 0.f) || (std::max(std::abs(middle.x), std::abs(middle.y)) > 0.5f * middle.w)}; Global.gfx_clouds_interleave && Continues && (false == turned))
+	{
+		// each block in the order which leaves the pixels marched last the farthest apart
+		std::array<glm::ivec2, 4> const phases{glm::ivec2{0, 0}, glm::ivec2{1, 1}, glm::ivec2{1, 0}, glm::ivec2{0, 1}};
+		return {interleave, phases[static_cast<std::size_t>(m_frame) % phases.size()], interleaveblend};
+	}
+	return {1, glm::ivec2{0}, (Continues ? blend : 1.f)};
+}
+
 glm::vec3 weather_state::fog_jitter(bool const Temporal) const
 {
 	// the cells are sampled at another point in every frame: along the depth in the Halton sequence of 2, across the view in
@@ -369,7 +392,7 @@ void weather_state::draw_debug_ui()
 	ImGui::Checkbox("fog blended over frames (gfx.fog.temporal)", &Global.gfx_fog_temporal);
 	ImGui::SliderFloat("share of a new frame in the fog (gfx.fog.temporal.share)", &Global.gfx_fog_temporal_share, 0.02f, 1.f);
 	ImGui::Checkbox("clouds and fog hidden by the scenery left as they were, vulkan (gfx.weather.occlusion)", &Global.gfx_weather_occlusion);
-	ImGui::Checkbox("a quarter of the clouds marched a frame, vulkan (gfx.clouds.interleave)", &Global.gfx_clouds_interleave);
+	ImGui::Checkbox("a quarter of the clouds marched a frame (gfx.clouds.interleave)", &Global.gfx_clouds_interleave);
 	std::array<char const *, 5> const cloudlevels{"none", "low", "medium", "high", "ultra"};
 	ImGui::Combo("clouds (gfx.clouds)", &Global.gfx_clouds, cloudlevels.data(), static_cast<int>(cloudlevels.size()));
 	ImGui::SliderFloat("cloud distance, m (gfx.clouds.distance)", &Global.gfx_clouds_distance, 5000.f, 200000.f, "%.0f", ImGuiSliderFlags_Logarithmic);

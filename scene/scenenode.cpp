@@ -927,14 +927,14 @@ lines_node::compute_radius() {
 
 
 basic_node::basic_node( scene::node_data const &Nodedata ) :
+    node_type( Nodedata.type ),
+    m_rangesquaredmin( Nodedata.range_min * Nodedata.range_min ),
+    m_rangesquaredmax( Nodedata.range_max >= 0.0 ? Nodedata.range_max * Nodedata.range_max : std::numeric_limits<double>::max() ),
     m_name( Nodedata.name ),
     m_layer( Nodedata.layer ),
     m_instance( Nodedata.instance )
 {
     uuid = UID::random();
-    node_type = Nodedata.type;
-    m_rangesquaredmin = Nodedata.range_min * Nodedata.range_min;
-    m_rangesquaredmax = Nodedata.range_max >= 0.0 ? Nodedata.range_max * Nodedata.range_max : std::numeric_limits<double>::max();
 }
 
 // sends content of the class to provided stream

@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 // shaderowi w dolnym wierszu macierzy instancji (scene::basic_cell::instance_record, effective_modelview() w common.glsl).
 #pragma once
 
+#include <array>
 #include <glm/glm.hpp>
 
 namespace gl {
@@ -45,9 +46,9 @@ struct settings {
     float reflection { 0.8f };                  // o tyle zmniejsza odbicie otoczenia
     float no_rail { 2.f };                      // wysokość nad szyną przyjmowana dla modeli bez wysokości szyny, m
     // profil: wysokość nad główką szyny (m, rosnąco) i ilość pyłu; między punktami liniowo, poza nimi jak w skrajnym
-    glm::vec2 profile[ kProfilePoints ] {
+    std::array<glm::vec2, kProfilePoints> profile { {
         { -3.f, 1.f }, { 0.f, 1.f }, { 0.6f, 0.75f }, { 2.f, 0.4f },
-        { 4.f, 0.3f }, { 5.5f, 0.5f }, { 7.f, 0.55f }, { 10.f, 0.35f } };
+        { 4.f, 0.3f }, { 5.5f, 0.5f }, { 7.f, 0.55f }, { 10.f, 0.35f } } };
     // śnieg zimą (Jan 2026-12-01; pora roku "winter:" i "gfx.catenary.snow yes" w eu07.ini): plamy wg położenia w świecie, na
     // wierzchach i od strony nawietrznej; strona zawiania z bardzo wolnego szumu (jedna na obszar snow_region), bez narastania
     glm::vec3 snow_color { 0.84f, 0.87f, 0.92f }; // kolor śniegu, liniowy (w pliku sRGB; domyślny #EDF0F5)

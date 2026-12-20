@@ -89,7 +89,7 @@ private:
     group_handle
         create_handle();
     bool
-        assign_cross_switch(map::track_switch&sw, std::string &sw_name, const std::string &id, size_t idx);
+        assign_cross_switch(map::track_switch&sw, std::string &sw_name, const std::string &id, size_t idx) const;
     // the node leaves the group it's in
     void
         leave( scene::basic_node *Node );

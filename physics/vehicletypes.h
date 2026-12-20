@@ -38,8 +38,6 @@ const double Pirazy2 = 2.0 * std::numbers::pi;
 //-- var, const, procedure ---------------------------------------------------
 /// <summary>Truthy alias used by CheckLocomotiveParameters() to ignore a check failure.</summary>
 static bool const Go = true;
-/// <summary>Falsy alias used by CheckLocomotiveParameters() to abort on a check failure.</summary>
-static bool const Hold = false; /*dla CheckLocomotiveParameters*/
 /// <summary>Maximum number of resistor / scheme entries for electric motor traction.</summary>
 static int const ResArraySize = 64; /*dla silnikow elektrycznych*/
 /// <summary>Maximum number of motor-parameter table entries (gear stages).</summary>
@@ -387,7 +385,7 @@ struct lights_preset_cablight
 };
 
 /// <summary>Door operation method (who controls them and how) — mutually exclusive.</summary>
-enum control_t
+enum class control_t
 {
 	/// <summary>Local; passengers operate manually, doors open/close for the duration of loading.</summary>
 	passenger, // local, opened/closed for duration of loading
@@ -414,44 +412,47 @@ static int const dbrake_automatic = 8;
 
 /*dzwieki*/
 /// <summary>Bit flags identifying sound events emitted by a vehicle. Combinable.</summary>
-enum sound
+struct sound
 {
-	/// <summary>No sound event.</summary>
-	none,
-	/// <summary>Generic "loud" event flag (e.g. impact / forced action).</summary>
-	loud = 1 << 0,
-	/// <summary>Coupler stretching to its limit.</summary>
-	couplerstretch = 1 << 1,
-	/// <summary>Buffer clash (vehicles colliding).</summary>
-	bufferclash = 1 << 2,
-	/// <summary>Contactor / relay clicking.</summary>
-	relay = 1 << 3,
-	/// <summary>Series-parallel switch operating.</summary>
-	parallel = 1 << 4,
-	/// <summary>Field-shunt contactor operating.</summary>
-	shuntfield = 1 << 5,
-	/// <summary>Generic pneumatic event.</summary>
-	pneumatic = 1 << 6,
-	/// <summary>Coupling detached.</summary>
-	detach = 1 << 7,
-	/// <summary>Mechanical coupler attached.</summary>
-	attachcoupler = 1 << 8,
-	/// <summary>Brake hose attached.</summary>
-	attachbrakehose = 1 << 9,
-	/// <summary>Main air hose attached.</summary>
-	attachmainhose = 1 << 10,
-	/// <summary>Control cable attached.</summary>
-	attachcontrol = 1 << 11,
-	/// <summary>Gangway attached.</summary>
-	attachgangway = 1 << 12,
-	/// <summary>Heating cable attached.</summary>
-	attachheating = 1 << 13,
-	/// <summary>Adapter piece attached to coupler.</summary>
-	attachadapter = 1 << 14,
-	/// <summary>Adapter piece removed from coupler.</summary>
-	removeadapter = 1 << 15,
-	/// <summary>Door-open permission signalling.</summary>
-	doorpermit = 1 << 16,
+	enum : int
+	{
+		/// <summary>No sound event.</summary>
+		none,
+		/// <summary>Generic "loud" event flag (e.g. impact / forced action).</summary>
+		loud = 1 << 0,
+		/// <summary>Coupler stretching to its limit.</summary>
+		couplerstretch = 1 << 1,
+		/// <summary>Buffer clash (vehicles colliding).</summary>
+		bufferclash = 1 << 2,
+		/// <summary>Contactor / relay clicking.</summary>
+		relay = 1 << 3,
+		/// <summary>Series-parallel switch operating.</summary>
+		parallel = 1 << 4,
+		/// <summary>Field-shunt contactor operating.</summary>
+		shuntfield = 1 << 5,
+		/// <summary>Generic pneumatic event.</summary>
+		pneumatic = 1 << 6,
+		/// <summary>Coupling detached.</summary>
+		detach = 1 << 7,
+		/// <summary>Mechanical coupler attached.</summary>
+		attachcoupler = 1 << 8,
+		/// <summary>Brake hose attached.</summary>
+		attachbrakehose = 1 << 9,
+		/// <summary>Main air hose attached.</summary>
+		attachmainhose = 1 << 10,
+		/// <summary>Control cable attached.</summary>
+		attachcontrol = 1 << 11,
+		/// <summary>Gangway attached.</summary>
+		attachgangway = 1 << 12,
+		/// <summary>Heating cable attached.</summary>
+		attachheating = 1 << 13,
+		/// <summary>Adapter piece attached to coupler.</summary>
+		attachadapter = 1 << 14,
+		/// <summary>Adapter piece removed from coupler.</summary>
+		removeadapter = 1 << 15,
+		/// <summary>Door-open permission signalling.</summary>
+		doorpermit = 1 << 16,
+	};
 };
 
 /// <summary>Bit flags for the customizable reset button — which protective relay it resets. Combinable.</summary>
@@ -476,24 +477,27 @@ enum relay_t
 };
 
 /// <summary>Bit flags for actions triggered on cab activation / deactivation. Combinable.</summary>
-enum activation
+struct activation
 {
-	/// <summary>Engage the emergency brake.</summary>
-	emergencybrake = 1 << 0,
-	/// <summary>Operate cab mirrors.</summary>
-	mirrors = 1 << 1,
-	/// <summary>Raise the pantographs.</summary>
-	pantographsup = 1 << 2,
-	/// <summary>Switch on red end-of-train markers.</summary>
-	redmarkers = 1 << 3,
-	/// <summary>Set door-open permit.</summary>
-	doorpermition = 1 << 4,
-	/// <summary>Engage the spring brake.</summary>
-	springbrakeon = 1 << 5,
-	/// <summary>Release the spring brake.</summary>
-	springbrakeoff = 1 << 6,
-	/// <summary>Place the reverser in neutral.</summary>
-	neutraldirection = 1 << 7,
+	enum : int
+	{
+		/// <summary>Engage the emergency brake.</summary>
+		emergencybrake = 1 << 0,
+		/// <summary>Operate cab mirrors.</summary>
+		mirrors = 1 << 1,
+		/// <summary>Raise the pantographs.</summary>
+		pantographsup = 1 << 2,
+		/// <summary>Switch on red end-of-train markers.</summary>
+		redmarkers = 1 << 3,
+		/// <summary>Set door-open permit.</summary>
+		doorpermition = 1 << 4,
+		/// <summary>Engage the spring brake.</summary>
+		springbrakeon = 1 << 5,
+		/// <summary>Release the spring brake.</summary>
+		springbrakeoff = 1 << 6,
+		/// <summary>Place the reverser in neutral.</summary>
+		neutraldirection = 1 << 7,
+	};
 };
 
 /// <summary>The vehicles the code handles in a way of their own, by the Type of the Param section of the .fiz

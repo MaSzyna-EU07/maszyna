@@ -580,7 +580,7 @@ void state_manager::process_commands() {
 
 		if (commanddata.command == user_command::resetconsist) {
 			TDynamicObject *found_vehicle = simulation::Vehicles.find(commanddata.payload);
-			TDynamicObject *vehicle = found_vehicle;
+			TDynamicObject const *vehicle = found_vehicle;
 
 			while (vehicle) {
 				if (vehicle->Next())

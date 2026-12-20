@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/scenelayers.h"
 
 #include "imgui/imgui.h"
+#include "utilities/transparenthash.h"
 
 #include <map>
 #include <optional>
@@ -111,8 +112,8 @@ class srk_tool final : public editor_tool
 		std::string km; // of the axis of the station along the line, empty while unknown
 		bool reversed{false}; // the km rise to the left of the schematic, the switches numbered from there
 		int braking{0}; // m, the braking distance of the line set by hand, 0: after its speed
-		std::map<std::string, block_kind> blocks; // of the lines by their entry signals, as set by hand
-		std::map<std::string, bool> ways; // the automatic block of the lines by their entry signals both ways, as set by hand
+		std::map<std::string, block_kind, std::less<>> blocks; // of the lines by their entry signals, as set by hand
+		std::map<std::string, bool, std::less<>> ways; // the automatic block of the lines by their entry signals both ways, as set by hand
 		std::vector<glm::dvec3> joints_added; // the joints of the track circuits put by hand, on plain tracks
 		std::vector<glm::dvec3> joints_removed; // where the planned joints were taken away by hand
 	};
@@ -287,7 +288,7 @@ class srk_tool final : public editor_tool
 	};
 	std::vector<line_row> m_lines;
 	std::vector<station::line> m_line_ways; // of the lines listed
-	std::unordered_set<std::string> m_signal_names; // of the signals of the scenery, lowercase: a block signal drawn on one's number takes a letter
+	std::unordered_set<std::string, transparent_string_hash, std::equal_to<>> m_signal_names; // of the signals of the scenery, lowercase: a block signal drawn on one's number takes a letter
 	std::string m_lines_problem; // why the station has no lines listed
 	// what the check of the open station finds wrong: signals no track reads, lines broken off, tracks between the block sections of
 	// a line in none, block sections without a track

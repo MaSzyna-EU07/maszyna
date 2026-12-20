@@ -26,6 +26,7 @@ http://mozilla.org/MPL/2.0/.
 #include "imgui/imgui.h"
 
 #include <cstdio>
+#include <format>
 
 namespace
 {
@@ -112,10 +113,14 @@ std::string vulkan14_renderer::cull_info()
 std::string vulkan14_renderer::scene_info()
 {
 	auto const &scene{m_context->scene};
+	// the cascades which kept the map of an earlier frame drew nothing in this one
 	debug_stats shadowstats;
-	for (auto const &shadowpass : m_shadowpass)
+	for (std::size_t cascade = 0; cascade < m_shadowpass.size(); ++cascade)
 	{
-		shadowstats += shadowpass.draw_stats;
+		if ((cascade >= m_shadowfitstate.kept.size()) || (false == m_shadowfitstate.kept[cascade]))
+		{
+			shadowstats += m_shadowpass[cascade].draw_stats;
+		}
 	}
 	auto const &colour{m_laststats};
 	auto const line = [](char const *Name, int const Colour, int const Shadows) {
@@ -138,6 +143,10 @@ std::string vulkan14_renderer::scene_info()
 			cascades += " " + to_string(100.f * fit.drawn[cascade] / size, 1);
 		}
 		cascades += " cm";
+		if (Global.gfx_shadow_cascade_interval > 1)
+		{
+			cascades += std::format(", maps of an earlier frame {}{}{}", fit.kept[0] ? "1" : "-", fit.kept[1] ? "2" : "-", fit.kept[2] ? "3" : "-");
+		}
 		if (Global.gfx_shadow_sdsm)
 		{
 			if (fit.fitted)
@@ -257,7 +266,7 @@ void vulkan14_renderer::draw_debug_ui()
 		if (ImGui::Begin("Sun shadows", &gfx::debug_window("Sun shadows")))
 		{
 			ImGui::Checkbox("cascades fitted to the depth of the view (gfx.shadow.sdsm)", &Global.gfx_shadow_sdsm);
-			ImGui::Checkbox("the textures without translucent texels drawn without the alpha test", &m_shadowskipalphatest);
+			ImGui::Checkbox("the textures without translucent texels drawn without the alpha test (also in the depth prepass)", &m_shadowskipalphatest);
 			ImGui::SliderFloat("splits, 0 equal lengths .. 1 equal ratios (gfx.shadow.sdsm.split)", &Global.gfx_shadow_sdsm_split, 0.f, 1.f, "%.2f");
 			auto const &fit{m_shadowfitstate};
 			if (Global.gfx_shadow_sdsm)
@@ -420,6 +429,7 @@ void vulkan14_renderer::draw_debug_ui()
 			}
 			ImGui::Checkbox("draw the depth of the whole scene before its colour (gfx.depthprepass.scene)", &Global.gfx_depthprepass_scene);
 			ImGui::Checkbox("the colour pass leaves the depth of the alpha tested surfaces as the depth of the scene drew it", &m_keepprepassdepth);
+			ImGui::Checkbox("the colour pass draws the walk of the scene its depth pass recorded, without walking it again", &sceneReplay);
 			if (Global.gfx_contactshadows > 0)
 			{
 				ImGui::TextUnformatted("(drawn anyway for the contact shadows, gfx.contactshadows)");

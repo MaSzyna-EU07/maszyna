@@ -223,10 +223,15 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	// none for a texture made from a file of which every texel passes the alpha test (vk14::vulkan14_texture::passes_alpha_test()):
 	// the program without the test draws the same depth, without reading the texture and with the early depth test
 	texture_handle Indirect_Shadow_Texture(material_handle const Material) const override;
+	// a made texture of which every texel passes the alpha test: its shadows and its depth prepass go without the test
+	// (m_shadowskipalphatest)
+	bool texture_passes_alpha_test(texture_handle const Texture) const;
 	opengl_material const &walk_material_data(material_handle const Material) const override;
 	opengl_material const &walk_material_data(TSubModel const *Submodel) const override;
 	void walk_program(walk_shader const Program) override;
 	void walk_texture(std::size_t const Unit, texture_handle const Texture) override;
+	// the texture bound for the draws which follow, without what walk_texture() notes for the record of the walk
+	void bindTexture(std::size_t const Unit, texture_handle const Texture);
 	void walk_blending(bool const Alpha) override;
 	void walk_sunlight(float const Factor = 1.f) override;
 	void walk_environment(TEnvironmentType const Environment = e_flat) override;
@@ -354,6 +359,16 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	std::array<glm::vec3, 8> const *m_shadowfitarea{nullptr};
 	float m_shadowslicesize{0.f};
 	float m_shadowdrawnsize{0.f};
+	// the corners of the slice of the view of the last shadow pass (setup_pass(), around m_shadowslicecamera in world axes), and
+	// the frames the maps of the cascades were drawn in, none for a map which holds nothing to keep (gfx::shadow_fit::keep_cascade())
+	std::vector<glm::vec4> m_shadowslice;
+	glm::dvec3 m_shadowslicecamera{0.0};
+	// the corners of the view up to the far end of the cascade of the last shadow pass (around m_shadowslicecamera), and how far out
+	// of their outline the sides its casters are left out by lie (gfx::shadow_fit::caster_sides())
+	std::vector<glm::vec4> m_shadowreceivers;
+	float m_shadowsidemargin{0.f};
+	std::array<std::optional<unsigned int>, 3> m_shadowcascadeframes;
+	std::array<glm::dvec3, 3> shadowCascadeCameras{}; // the view the far cascades were drawn for last (keep_cascade())
 
 	// the passes of the sky and the weather of this frame go to the compute queue (the async compute, M6, gfx.vulkan.asynccompute): the
 	// frame is split before the first pass which reads what they make
@@ -372,7 +387,8 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	{
 		other,
 		lamp,
-		headlight
+		headlight,
+		raytracing
 	};
 	// a walker given the pass Job, with the state of the frame of this renderer, recorded to a stream spliced here
 	void fork_walk(std::function<void(vulkan14_renderer &)> Job, walk_kind const Kind = walk_kind::other);
@@ -440,7 +456,19 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	// acceleration structures of the frame; a draw noted, with the state of the walk
 	bool raytracing_wanted(viewport_config const &Viewport) const;
 	void render_ray_scene(viewport_config &Viewport);
+	// the walk of the scenery noted for the rays and the build of its structures, by the main renderer or by a walker
+	// (gfx.vulkan.parallelpasses) at the same time as the colour pass, recorded to the stream spliced where they'd have been; a build
+	// which doesn't reach the gpu (the walker failed, the frame didn't get to its end) is dropped
+	void walk_ray_scene();
+	void build_ray_scene(vk14::command_stream &Commands, std::uint64_t const Value);
+	void drop_ray_scene();
 	void gather_ray_draw(gfx::geometry_handle const &Geometry);
+	std::vector<std::unique_ptr<vk14::command_stream>> m_rtbuildstreams; // one for each of the frames in flight
+	vk14::command_stream *m_rtbuild{nullptr};
+	std::uint64_t m_rtbuildvalue{0};
+	// the time of the last walk and build, which the main renderer averages
+	double m_rtwalklast{0.0};
+	double m_rtbuildlast{0.0};
 	bool m_rtgather{false};
 	bool m_raytracingon{true}; // switched off in the debug window
 	bool m_rtfoliage{true}; // the alpha tested geometry in the traced reflections, switched off in the debug window
@@ -452,6 +480,9 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	double m_rtbuildms{0.0};
 	std::vector<vk14::ray_draw> m_rtdraws;
 	std::vector<glm::mat4> m_rtinstances; // the modelviews of the instanced draws noted (walk_instances())
+	// the diffuse colour of the material of the last draw noted and its linear value, worked out again only when it changes
+	glm::vec3 m_rtcolourof{-1.f};
+	glm::vec3 m_rtcolour{0.f};
 	void render_picking(rendermode const Mode);
 	// the sky dome and the sun and the moon
 	void render_environment(world_environment const *Environment);
@@ -506,17 +537,87 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	void update_clusters(glm::ivec2 const &Targetsize);
 	// which program of the depth prepass stands for the program of the material: 0 none, 1 without the alpha test, 2 with it
 	int prepass_class(material_handle const Material);
+	// the class of the prepass program which draws a recorded draw, with the texture of the alpha test (draw_indirect_depth())
+	int prepass_draw_class(indirect_draw const &Entry, texture_handle &Texture);
 	// the program of the sun shadows of a material with a vertex shader of its own (mat_<name>.vert), nullptr for the others
 	vk14::scene_program *own_shadow_program(material_handle const Material) const;
 	// the depth of the whole opaque scene of the colour pass of the main viewport before its colour, for the contact shadows
 	// (Contactonly: with them alone) or for itself (gfx.depthprepass.scene), and the contact shadows set up to read it
 	void render_scene_depth(std::size_t const Viewport, glm::mat4 const &Future);
+	// the walk of the opaque region made once: the depth pass of the scene records the colour draws its walk would make (the state of
+	// the colour pass, the model block, the chunks, the instances placed, the light), and the colour pass draws them in the order of the
+	// walk instead of walking the scene again (opengl46_renderer::Render_Scene_Colour())
+	struct RecordedState
+	{
+		// what the walk set since the record began (RecordedState::program...); the rest is left as the colour pass has it
+		std::uint32_t known{0};
+		vk14::scene_program *program{nullptr};
+		std::array<texture_handle, gl::MAX_TEXTURES> textures{};
+		// the prepass may have drawn the depth of the material with the alpha test of this texture (prepassed_alpha()): whether it
+		// found the texture loaded is known once its walk is done
+		bool prepassable{false};
+		texture_handle prepassTexture{null_handle};
+		bool decal{false};
+		static std::uint32_t constexpr knownProgram{1u};
+		static std::uint32_t constexpr knownMaterial{2u};
+		static std::uint32_t constexpr knownDecal{4u};
+		static std::uint32_t constexpr knownTextures{8u}; // << the unit
+	};
+	struct RecordedDraw
+	{
+		gl::model_ubs ubs;
+		std::uint32_t state{0};
+		std::uint32_t chunkFirst{0};
+		// none: the colour of the instances culled on the gpu goes here (render_instances_indirect_pending())
+		std::uint32_t chunkCount{0};
+		std::size_t instanceCount{0};
+		std::uint32_t instanceBase{0};
+		std::uint64_t instanceWindow{0};
+		bool instanceWindowOpen{false};
+		std::uint32_t lightOffset{0};
+		bool blending{false};
+		bool cullface{true};
+		bool twosided{false};
+		bool glare{false};
+		bool additive{false};
+	};
+	bool recordsScene() const
+	{
+		return sceneRecording && (false == m_indirectrecording);
+	}
+	void recordMaterial(material_handle const Material, std::array<texture_handle, gl::MAX_TEXTURES> const &Textures, vk14::scene_program *Program);
+	void recordDraw(gfx::geometry_handle const *First, std::size_t const Count);
+	void recordInstances();
+	void beginRecording();
+	void endRecording();
+	// the recorded draws drawn by the colour pass, with the state of the walk left as the walk left it
+	void replayScene();
+	void replayState(RecordedState const &State);
+	void replayFaces(RecordedDraw const &Entry);
+	void replayDraw(RecordedDraw const &Entry, float const ShadowTone);
+	void replayLight(std::uint32_t const Offset);
+	// the colour pass draws the walk recorded in its depth pass; off in the debug window, to compare
+	bool sceneReplay{true};
+	bool sceneRecording{false};
+	bool sceneRecorded{false};
+	RecordedState recordState;
+	bool recordStateDirty{true};
+	std::vector<RecordedState> recordStates;
+	std::vector<RecordedDraw> recordDraws;
+	std::vector<gfx::geometry_handle> recordChunks;
+	// what the walk counted (the colour pass counts it as its own), the state it left
+	debug_stats recordStats;
+	gl::model_ubs recordEndUbs;
+	RecordedDraw recordEnd;
+	void build_weather_pyramid(std::size_t const Viewport);
+	// the pyramid of build_weather_pyramid() was tried to be made ready once
+	bool m_weatherpyramidtried{false};
 	// the colour pass doesn't write the depth the prepass of the scene drew with the alpha test (draw_state::keepdepth); off in the debug
 	// window, to compare. what the prepass of the frame left out: a draw it had no pipeline or geometry for yet (the colour pass writes
 	// all of its depth then), the textures of the alpha test it found not loaded yet (their draws write it)
 	bool m_keepprepassdepth{true};
-	// the shadows of the textures which pass the alpha test everywhere drawn without it (Indirect_Shadow_Texture()), read from the
-	// main renderer by the walkers
+	// the shadows and the depth prepass of the textures which pass the alpha test everywhere drawn without it
+	// (texture_passes_alpha_test()), read from the main renderer by the walkers
 	bool m_shadowskipalphatest{true};
 	bool m_prepassincomplete{false};
 	std::vector<texture_handle> m_prepassunready;
@@ -529,7 +630,7 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	// scene drawn before the colour), the parameters of the pass set for them, the finished image of the frame (before the motion
 	// blur) copied to the history with its mipmaps; the matrices and the state, begun for the frame and set up for its colour pass
 	bool ssr_wanted(viewport_config const &Viewport) const;
-	void setup_screen_reflections(std::size_t const Viewport, bool const Temporal);
+	void setup_screen_reflections(std::size_t const Viewport, bool const Temporal, bool const Raytracing);
 	void store_ssr_history(std::size_t const Viewport, vk14::image &Source);
 	gfx::screen_reflections m_ssr;
 	bool m_ssrframe{false};
