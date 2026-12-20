@@ -26709,3 +26709,267 @@ msgstr "Lico słupa od osi toru (m)##selectedsemi"
 
 msgid "From the axis of the track to the face of the mast of this semi-gantry: drag or Ctrl+click and type, the semi-gantry moves square to the track"
 msgstr "Od osi toru do lica słupa tej półbramki: przeciągnij albo Ctrl+klik i wpisz, półbramka przesuwa się prostopadle do toru"
+
+msgid "The anchoring of the guy in the ground: 22 kN (card 1560) or 35 kN (cards 1540 / 1550)"
+msgstr "Zakotwienie odciągu w gruncie: 22 kN (karta 1560) albo 35 kN (karty 1540 / 1550)"
+
+msgid "Copy to: the type of the pole goes over too"
+msgstr "Kopiuj do: przechodzi też typ słupa"
+
+msgid "Copy to: the face of the pole, its distance A from the track axis, goes over too"
+msgstr "Kopiuj do: przechodzi też lico słupa, czyli jego odległość A od osi toru"
+
+msgid "Copy to: the cards of the cantilevers and their execution go over too"
+msgstr "Kopiuj do: przechodzą też karty wysięgników i ich wykonanie"
+
+msgid "Copy to: the heights of the contact wire and of the messenger go over too"
+msgstr "Kopiuj do: przechodzą też wysokości przewodu jezdnego i liny nośnej"
+
+msgid "Copy to: the insulators of the cantilevers go over too"
+msgstr "Kopiuj do: przechodzą też izolatory wysięgników"
+
+msgid "Copy to: how far the pole is up or down against the rail heads goes over too"
+msgstr "Kopiuj do: przechodzi też podniesienie lub opuszczenie słupa względem główek szyn"
+
+msgid "Copy to: the lean of the pole towards the track goes over too"
+msgstr "Kopiuj do: przechodzi też pochylenie słupa w stronę toru"
+
+msgid "Copy to: the texture of the pole goes over too"
+msgstr "Kopiuj do: przechodzi też tekstura słupa"
+
+msgid "The card of the overlap placed next; only the cards of this network type are on the list"
+msgstr "Karta przęsła naprężenia wstawianego jako następne; na liście są tylko karty tego typu sieci"
+
+msgid "The earthing this one is joined with at its nearer end; in brackets how far apart they are"
+msgstr "Uszynienie, z którym to jest połączone na bliższym końcu; w nawiasie odległość między nimi"
+
+msgid "Click the first and the last pole: the rope goes over the poles between them and is split into sections"
+msgstr "Kliknij pierwszy i ostatni słup: przewód idzie po słupach między nimi i dzieli się na sekcje"
+
+msgid "What goes over the poles: the group earthing or a reinforcing feeder from the list of the network"
+msgstr "Co idzie po słupach: uszynienie grupowe albo przewód wzmacniający z listy sieci"
+
+msgid "How the rope ends on the first and on the last pole of the run"
+msgstr "Jak przewód kończy się na pierwszym i na ostatnim słupie odcinka"
+
+msgid "Makes the earthing over the poles clicked"
+msgstr "Robi uszynienie po klikniętych słupach"
+
+msgid "The length of one section; the run is split into sections about this long (about 3 km for the group earthing)"
+msgstr "Długość jednej sekcji; odcinek dzieli się na sekcje mniej więcej tej długości (dla uszynienia grupowego ok. 3 km)"
+
+msgid "How two neighbouring sections meet on the pole between them"
+msgstr "Jak stykają się dwie sąsiednie sekcje na słupie między nimi"
+
+msgid "Makes the earthing in that many sections of about the length above"
+msgstr "Robi uszynienie w tylu sekcjach o długości mniej więcej takiej jak wyżej"
+
+msgid "Where on the beam of the gantry the holder of the rope is"
+msgstr "Gdzie na dźwigarze bramki jest uchwyt przewodu"
+
+msgid "The holder goes back to its place by the previous pole of the run"
+msgstr "Uchwyt wraca na swoje miejsce według poprzedniego słupu odcinka"
+
+msgid "A new insulator; off - an old, weathered one"
+msgstr "Nowy izolator; wyłączone - stary, zużyty"
+
+msgid "The rope on the arm 6132 on the beam; off - the holder right on the beam"
+msgstr "Przewód na wysięgniku 6132 na dźwigarze; wyłączone - uchwyt bezpośrednio na dźwigarze"
+
+msgid "The arm to the other side of the beam"
+msgstr "Wysięgnik na drugą stronę dźwigara"
+
+msgid "The arm on the side of the pole towards the track; off - away from it, on the top of the pole"
+msgstr "Wysięgnik po stronie słupa od toru; wyłączone - po drugiej stronie, na wierzchołku słupa"
+
+msgid "The height of the arm against its usual place on the pole"
+msgstr "Wysokość wysięgnika względem jego zwykłego miejsca na słupie"
+
+msgid "What holds the earthing rope on this pole: the holder 6120 right on the pole or the arm 6130"
+msgstr "Co trzyma przewód uszynienia na tym słupie: uchwyt 6120 bezpośrednio na słupie albo wysięgnik 6130"
+
+msgid "The long arm 6131 in place of 6130"
+msgstr "Długi wysięgnik 6131 zamiast 6130"
+
+msgid "The holder on the side of the pole away from the track"
+msgstr "Uchwyt po stronie słupa odwrotnej od toru"
+
+msgid "The height of the holder against its usual place on the pole"
+msgstr "Wysokość uchwytu względem jego zwykłego miejsca na słupie"
+
+msgid "The connection 13-0885 of the rope with the pole; off - none on this pole"
+msgstr "Przyłącze 13-0885 przewodu do słupa; wyłączone - na tym słupie go nie ma"
+
+msgid "The texture back to the default one, that of the cantilever"
+msgstr "Tekstura z powrotem domyślna, czyli ta z wysięgnika"
+
+msgid "How the section starts on its first pole: nothing, the anchoring 13-0491 (insulated), 13-0492 (not insulated) or the insulating point 13-0493"
+msgstr "Jak sekcja zaczyna się na pierwszym słupie: nic, zakotwienie 13-0491 (izolowane), 13-0492 (nieizolowane) albo punkt izolacyjny 13-0493"
+
+msgid "How the section ends on its last pole: nothing, the anchoring 13-0491 (insulated), 13-0492 (not insulated) or the insulating point 13-0493"
+msgstr "Jak sekcja kończy się na ostatnim słupie: nic, zakotwienie 13-0491 (izolowane), 13-0492 (nieizolowane) albo punkt izolacyjny 13-0493"
+
+msgid "The boundary with the next section one pole back"
+msgstr "Granica z następną sekcją o jeden słup wstecz"
+
+msgid "The boundary with the next section one pole on"
+msgstr "Granica z następną sekcją o jeden słup dalej"
+
+msgid "This section and the next one become one"
+msgstr "Ta sekcja i następna stają się jedną"
+
+msgid "Splits this section in two at the pole in the middle"
+msgstr "Dzieli tę sekcję na dwie na słupie w środku"
+
+msgid "Removes this section of the earthing"
+msgstr "Usuwa tę sekcję uszynienia"
+
+msgid "The chain at this end"
+msgstr "Łańcuch na tym końcu"
+
+msgid "The pole of the chain at this end"
+msgstr "Słup łańcucha na tym końcu"
+
+msgid "The voltage of the substation with no load"
+msgstr "Napięcie podstacji bez obciążenia"
+
+msgid "The resistance of the substation itself: the more current is drawn, the lower the voltage on its feeders"
+msgstr "Rezystancja samej podstacji: im większy pobór prądu, tym niższe napięcie na jej zasilaczach"
+
+msgid "The substation takes back the energy of trains braking with recuperation"
+msgstr "Podstacja przyjmuje energię z hamowania odzyskowego pociągów"
+
+msgid "A new feeder of this substation; its cable goes to the span nearest to the substation unless a disconnector is given"
+msgstr "Nowy zasilacz tej podstacji; jego kabel idzie do przęsła najbliższego podstacji, chyba że podano odłącznik"
+
+msgid "LMB on the map puts it where it stands; Esc stops"
+msgstr "LPM na mapie stawia ją w tym miejscu; Esc przerywa"
+
+msgid "A feeder disconnector: between a chain and the cable of a feeder"
+msgstr "Odłącznik zasilacza: między łańcuchem a kablem zasilacza"
+
+msgid "A disconnector between two chains (sections of the catenary)"
+msgstr "Odłącznik między dwoma łańcuchami (sekcjami sieci)"
+
+msgid "The card of the disconnector"
+msgstr "Karta odłącznika"
+
+msgid "The card of the connection: 0642 parallel, 0648 at a switch, 0650 / 0652 to the 3 kV line"
+msgstr "Karta połączenia: 0642 równoległe, 0648 przy rozjeździe, 0650 / 0652 do linii 3 kV"
+
+msgid "Where the connection is in the span, in metres past the pole"
+msgstr "Gdzie w przęśle jest połączenie, w metrach za słupem"
+
+msgid "Removes this connection"
+msgstr "Usuwa to połączenie"
+
+msgid "The card of the connection added next"
+msgstr "Karta połączenia dodawanego jako następne"
+
+msgid "Adds the connection of the card above at the span selected in the view"
+msgstr "Dodaje połączenie o karcie z góry w przęśle zaznaczonym w widoku"
+
+msgid "The plate turned to face the trains of the other way"
+msgstr "Tablica odwrócona w stronę pociągów jadących w drugą stronę"
+
+msgid "The indicator above the strut of the cantilever instead of under it"
+msgstr "Wskaźnik nad ukośnikiem wysięgnika zamiast pod nim"
+
+msgid "How far the dismantled cantilever is turned on its hinges"
+msgstr "O ile zdemontowany wysięgnik jest obrócony na zawiasach"
+
+msgid "Type the number of a line: its network types along it, by PKP PLK"
+msgstr "Wpisz numer linii: jakie typy sieci są wzdłuż niej według PKP PLK"
+
+msgid "The stagger of the wires from the track axis; the side by \"Wires towards the pole\". Ctrl+click types a value"
+msgstr "Odsuw przewodów od osi toru; strona według \"Odsuw do słupa\". Ctrl+klik pozwala wpisać wartość"
+
+msgid "This rule of Iet-107 gives its remarks again"
+msgstr "Ta reguła Iet-107 znów zgłasza swoje uwagi"
+
+msgid "The catenary files of this scenery to pick the target from"
+msgstr "Pliki sieci tej scenerii, z których można wybrać docelowy"
+
+msgid "The catenary file the chain goes to"
+msgstr "Plik sieci, do którego trafia łańcuch"
+
+msgid "How far the top mount is moved along the pole: + up, - down"
+msgstr "O ile górne mocowanie jest przesunięte wzdłuż słupa: + w górę, - w dół"
+
+msgid "How far the bottom mount is moved along the pole: + up, - down"
+msgstr "O ile dolne mocowanie jest przesunięte wzdłuż słupa: + w górę, - w dół"
+
+msgid "The band on the strut the cord goes to"
+msgstr "Opaska na ukośniku, do której idzie linka"
+
+msgid "Where the band is along the strut, from the head clamp"
+msgstr "Gdzie na ukośniku jest opaska, licząc od uchwytu głównego"
+
+msgid "How far the cantilever is turned by hand"
+msgstr "O ile wysięgnik jest obrócony ręcznie"
+
+msgid "The steady arm tied up as under construction, the contact wire not held by it yet"
+msgstr "Odciąg pomocniczy podwiązany jak w budowie, jeszcze nie trzyma przewodu jezdnego"
+
+msgid "How much lower on the pole the lightning arrester goes"
+msgstr "O ile niżej na słupie jest odgromnik"
+
+msgid "A section insulator of resin"
+msgstr "Izolator sekcyjny żywiczny"
+
+msgid "A ceramic section insulator"
+msgstr "Izolator sekcyjny ceramiczny"
+
+msgid "The section insulator in the middle of the span"
+msgstr "Izolator sekcyjny na środku przęsła"
+
+msgid "How high above the messenger of the first network the messenger of the second one goes on this pole"
+msgstr "Jak wysoko nad liną nośną pierwszej sieci idzie na tym słupie lina nośna drugiej"
+
+msgid "How much higher the messenger goes on this pole, over the other cantilever"
+msgstr "O ile wyżej idzie lina nośna na tym słupie, ponad drugim wysięgnikiem"
+
+msgid "The beam on the lower mounts of the masts"
+msgstr "Dźwigar na dolnych mocowaniach słupów"
+
+msgid "The beam on the upper mounts of the masts"
+msgstr "Dźwigar na górnych mocowaniach słupów"
+
+msgid "The type of the beam of this gantry, by its span"
+msgstr "Typ dźwigara tej bramki, według rozpiętości"
+
+msgid "The beam one size shorter"
+msgstr "Dźwigar o jeden rozmiar krótszy"
+
+msgid "The beam one size longer"
+msgstr "Dźwigar o jeden rozmiar dłuższy"
+
+msgid "Turns the gantry square to the track"
+msgstr "Ustawia bramkę prostopadle do toru"
+
+msgid "The height of both masts of the gantry together; each mast alone below"
+msgstr "Wysokość obu słupów bramki naraz; każdy słup osobno niżej"
+
+msgid "The texture chosen for placing goes to this gantry and its drops"
+msgstr "Tekstura wybrana do wstawiania trafia na tę bramkę i jej zwisy"
+
+msgid "The drop hung from the beam next; by default the shortest which fits"
+msgstr "Zwis wieszany jako następny na dźwigarze; domyślnie najkrótszy, który pasuje"
+
+msgid "The mast of the semi-gantry placed next"
+msgstr "Słup półbramki wstawianej jako następna"
+
+msgid "From the axis of the track to the face of the mast, for the semi-gantries placed next"
+msgstr "Od osi toru do lica słupa, dla półbramek wstawianych jako następne"
+
+msgid "The texture of the gantries placed next"
+msgstr "Tekstura bramek wstawianych jako następne"
+
+msgid "The numbers of the supports drawn in the view"
+msgstr "Numery konstrukcji wsporczych rysowane w widoku"
+
+msgid "The kilometre in the number of the support"
+msgstr "Kilometr w numerze konstrukcji wsporczej"
+
+msgid "The number of the support within its kilometre"
+msgstr "Numer konstrukcji wsporczej w obrębie kilometra"
