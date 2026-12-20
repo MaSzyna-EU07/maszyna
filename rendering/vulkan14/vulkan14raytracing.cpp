@@ -442,14 +442,24 @@ void ray_tracing::build(command_stream *Commands, std::uint32_t const Slot, std:
 	auto const scratchalignment{static_cast<VkDeviceSize>(m_scratchalignment)};
 	// the structure of each draw, looked up once (null: none, the draw is left out); the map keeps its entries in place
 	std::vector<bottom const *> found(Draws.size(), nullptr);
+	// the instances of a model come one after another with the same chunk: its structure is looked up once for the run of them
+	bottom const *last{nullptr};
+	std::uint64_t lastkey{0};
 	for (std::size_t drawindex = 0; drawindex < Draws.size(); ++drawindex)
 	{
 		auto const &draw{Draws[drawindex]};
+		if ((last != nullptr) && (draw.key == lastkey) && (last->generation == draw.source.generation))
+		{
+			found[drawindex] = last;
+			continue;
+		}
 		auto lookup{m_bottoms.find(draw.key)};
 		if ((lookup != m_bottoms.end()) && (lookup->second.generation == draw.source.generation))
 		{
 			lookup->second.used = Frame;
 			found[drawindex] = &lookup->second;
+			last = &lookup->second;
+			lastkey = draw.key;
 			continue;
 		}
 		if ((builds.size() + failed >= builds_per_frame) || (triangles >= triangles_per_frame) || (failed >= failures_per_frame))
@@ -551,6 +561,8 @@ void ray_tracing::build(command_stream *Commands, std::uint32_t const Slot, std:
 		entry.indices = std::move(generated);
 		m_bottombytes += entry.bytes;
 		found[drawindex] = &entry;
+		last = &entry;
+		lastkey = draw.key;
 		build.info.dstAccelerationStructure = structure;
 		build.scratch = scratchsize;
 		scratchsize += (sizes.buildScratchSize + scratchalignment - 1) / scratchalignment * scratchalignment;
@@ -632,6 +644,8 @@ void ray_tracing::build(command_stream *Commands, std::uint32_t const Slot, std:
 		return (layersentry != nullptr) && ((terrainlayers == 0) || (terrainlayers == Id));
 	};
 	std::uint32_t written{0};
+	std::uint64_t lasttextureid{0};
+	std::uint32_t lasttexture{0};
 	if ((records == nullptr) || (instances == nullptr))
 	{
 		instancecount = 0;
@@ -646,11 +660,18 @@ void ray_tracing::build(command_stream *Commands, std::uint32_t const Slot, std:
 		auto const &draw{Draws[drawindex]};
 		auto const &source{draw.source};
 		auto const terrain{draw.terrain_table != 0};
-		auto const texture{texture_index(terrain ? draw.terrain_weights[0] : draw.texture, Frame)};
-		if (texture != 0)
+		// the instances of a model come one after another with the same texture: it's looked up and noted once for the run of them (a
+		// texture which got no index is asked for again, an index may have come free since)
+		if (auto const textureid{terrain ? draw.terrain_weights[0] : draw.texture}; (textureid != lasttextureid) || ((lasttexture == 0) && (textureid != 0)))
 		{
-			usedtextures.push_back(texture);
+			lasttextureid = textureid;
+			lasttexture = texture_index(textureid, Frame);
+			if ((lasttexture != 0) && (usedtextures.empty() || (usedtextures.back() != lasttexture)))
+			{
+				usedtextures.push_back(lasttexture);
+			}
 		}
+		auto const texture{lasttexture};
 		// made here and copied whole: the buffers are write-combined memory of the upload heap, where setting the bit fields of
 		// an instance in place reads the memory back, which takes a few microseconds for each draw
 		record entry{};

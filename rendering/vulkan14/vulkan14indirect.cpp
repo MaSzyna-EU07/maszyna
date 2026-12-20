@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/vulkan14/vulkan14drawhelpers.h"
 #include "rendering/common/walksync.h"
 #include "rendering/common/shadersource.h"
+#include "rendering/common/texturealpha.h"
 #include "model/AnimModel.h"
 #include "model/Model3d.h"
 #include "utilities/Globals.h"
@@ -296,7 +297,8 @@ bool vulkan14_renderer::init_cull()
 			return false;
 		}
 	}
-	if (false == cull.hiz.init(device, ctx.pipelines, ctx.shaders, scene.pass_layout))
+	// the kernel of the pyramid may be there already, made for the clouds and the fog without the culling (build_weather_pyramid())
+	if ((false == cull.hiz.ready()) && (false == cull.hiz.init(device, ctx.pipelines, ctx.shaders, scene.pass_layout)))
 	{
 		return false;
 	}
@@ -331,6 +333,8 @@ void vulkan14_renderer::destroy_cull()
 	}
 	cull.main.destroy(device);
 	cull.hiz.destroy(device);
+	// the clouds and the fog may make it again for themselves
+	m_weatherpyramidtried = false;
 	cull.shadowfit.destroy(device);
 	cull.ready = false;
 }
@@ -772,21 +776,7 @@ vulkan14_renderer::indirect_counts vulkan14_renderer::draw_indirect_depth(vk14::
 	auto const longest{static_cast<std::size_t>(scene.draws.window / scene.draws.stride)};
 	// whether the prepass of the class draws the draw, and with which diffuse texture (class 2)
 	auto const prepass_texture = [this](std::size_t const Index, int const Prepassclass, texture_handle &Texture) {
-		auto const &entry{m_indirectdraws[Index]};
-		if ((entry.blending) || (entry.ubs.opacity < 0.f) || (false == isTrianglePrimitive(entry.type)) || (prepass_class(entry.material) != Prepassclass))
-		{
-			return false;
-		}
-		Texture = null_handle;
-		if (Prepassclass != 2)
-		{
-			return true;
-		}
-		// the diffuse texture of the colour pass, the same choice as walk_material() makes
-		auto const &material{m_materials.material(entry.material)};
-		auto const &textures{material.texture_variants.empty() ? material.textures : material.GetTextures(TSubModel::VariantId(entry.submodel))};
-		Texture = textures[0];
-		return Texture != null_handle;
+		return prepass_draw_class(m_indirectdraws[Index], Texture) == Prepassclass;
 	};
 	// inside the colour pass the depth goes a little farther than the surface, without the colour (the depth pass of the scene has
 	// its own state)
@@ -811,7 +801,8 @@ vulkan14_renderer::indirect_counts vulkan14_renderer::draw_indirect_depth(vk14::
 		}
 		auto const textureOf = [&prepass_texture, prepassclass](std::size_t const Index, texture_handle &Texture) { return prepass_texture(Index, prepassclass, Texture); };
 		auto const sameKind = [this](std::size_t const Index, std::size_t const Other) { return sameDrawKind(m_indirectdraws, m_indirectcommands, Index, Other); };
-		auto const walk = [this](texture_handle const Texture) { walk_texture(0, Texture); };
+		// the texture of the alpha test of the prepass, which the record of the walk for the colour pass doesn't take (bindTexture())
+		auto const walk = [this](texture_handle const Texture) { bindTexture(0, Texture); };
 		auto const drawRun = [this, &Cull, Set, multidraw, &program, blend](std::size_t const Index, std::uint32_t const Drawcount) { return draw_indirect(Cull, Set, Index, Drawcount, runProgram(multidraw, program), blend); };
 		prepass_class_calls<decltype(textureOf), decltype(sameKind), decltype(walk), decltype(drawRun)> const calls{textureOf, sameKind, walk, drawRun};
 		drawPrepassClass(counts, prepass_class_draws{count, longest, multidraw != nullptr, prepassclass == 2}, calls);
@@ -821,6 +812,39 @@ vulkan14_renderer::indirect_counts vulkan14_renderer::draw_indirect_depth(vk14::
 		releaseDepthBias(commands, draw);
 	}
 	return counts;
+}
+
+// the program of the depth prepass which draws a recorded draw (prepass_class()), 0 for none, with the diffuse texture of the alpha
+// test for class 2. a texture every texel of which passes the test goes to the program without it (texture_passes_alpha_test()), where
+// the opacity of the material doesn't test above what that keeps (gfx::PrepassKeepsKeptAlpha())
+int vulkan14_renderer::prepass_draw_class(indirect_draw const &Entry, texture_handle &Texture)
+{
+	Texture = null_handle;
+	if ((Entry.blending) || (Entry.ubs.opacity < 0.f))
+	{
+		return 0;
+	}
+	if (false == isTrianglePrimitive(Entry.type))
+	{
+		return 0;
+	}
+	if (auto const prepassclass{prepass_class(Entry.material)}; prepassclass != 2)
+	{
+		return prepassclass;
+	}
+	// the diffuse texture of the colour pass, the same choice as walk_material() makes
+	auto const &material{m_materials.material(Entry.material)};
+	auto const &textures{material.texture_variants.empty() ? material.textures : material.GetTextures(TSubModel::VariantId(Entry.submodel))};
+	if (textures[0] == null_handle)
+	{
+		return 0;
+	}
+	if (texture_passes_alpha_test(textures[0]) && gfx::PrepassKeepsKeptAlpha(Entry.ubs.opacity))
+	{
+		return 1;
+	}
+	Texture = textures[0];
+	return 2;
 }
 
 vulkan14_renderer::indirect_counts vulkan14_renderer::draw_indirect_shadow(vk14::instance_cull &Cull, command_set const Set)
@@ -975,7 +999,16 @@ void vulkan14_renderer::render_instances_indirect()
 		m_indirectcolourset = colourset;
 		m_indirectcoloursleepers = m_sleeperspass;
 		m_indirectcolourmodels = m_modelspass;
-		m_renderpass.draw_stats.drawcalls += static_cast<int>(prepasscounts.calls);
+		if (sceneRecording)
+		{
+			// where the colour pass drawing the record draws them, in the light the walk had here. what the walk counts is counted by
+			// the colour pass as its own, without the depth
+			recordInstances();
+		}
+		else
+		{
+			m_renderpass.draw_stats.drawcalls += static_cast<int>(prepasscounts.calls);
+		}
 		colourcounts.draws = static_cast<std::uint32_t>(m_indirectdraws.size());
 	}
 	else

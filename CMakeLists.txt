@@ -550,6 +550,7 @@ set(SOURCES
 "rendering/common/memoryreport.cpp"
 "rendering/common/instancecull.cpp"
 "rendering/common/shadowfit.cpp"
+"rendering/common/castersides.cpp"
 "rendering/common/localshadows.cpp"
 "rendering/common/cabprobe.cpp"
 "rendering/common/skyocclusion.cpp"
@@ -745,6 +746,7 @@ if (WITH_VULKAN)
 		"rendering/vulkan14/vulkan14dlss.cpp"
 		"rendering/vulkan14/vulkan14fsr.cpp"
 		"rendering/vulkan14/vulkan14tasks.cpp"
+		"rendering/vulkan14/vulkan14scenerecord.cpp"
 		"rendering/vulkan14/vulkan14walkers.cpp"
 		"ref/volk/volk.c")
 	set(DEFINITIONS ${DEFINITIONS} "WITH_VULKAN")

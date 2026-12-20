@@ -130,7 +130,7 @@ bool TTrack::buckle_now( track_buckle::declared const &Values, std::string const
     init_segments( false );
     auto const rebuild = []( TTrack &Track ) {
         auto &section { simulation::Region->section( Track.location() ) };
-        Track.rebuild_geometry( section.GeometryMadeAt( Track.location() ) ? section.m_geometrybank : gfx::geometrybank_handle {} ); };
+        Track.rebuild_geometry( section.GeometryMadeFor( Track ) ? section.m_geometrybank : gfx::geometrybank_handle {} ); };
     rebuild( *this );
     for( auto *crossing : m_crossings ) {
         if( crossing != nullptr && crossing != this ) {

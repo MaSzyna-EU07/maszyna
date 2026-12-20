@@ -4022,7 +4022,7 @@ void editor_track::rebuild_geometry(TTrack &Track)
 {
 	auto const rebuild = [](TTrack &Path) {
 		auto &section{simulation::Region->section(Path.location())};
-		Path.rebuild_geometry(section.m_geometrycreated ? section.m_geometrybank : gfx::geometrybank_handle{});
+		Path.rebuild_geometry(section.GeometryMadeFor(Path) ? section.m_geometrybank : gfx::geometrybank_handle{});
 	};
 	auto crossings{Track.m_crossings};
 	rebuild(Track);

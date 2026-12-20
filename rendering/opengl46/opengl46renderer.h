@@ -452,6 +452,14 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	gl::program *Material_Shadow_Program( material_handle const Material, bool const Alphatest );
 	// how the depth prepass treats the material: 0 left out, 1 drawn without alpha test, 2 with the alpha test of the diffuse texture
 	int Prepass_Class( material_handle const Material );
+	// a texture the worker thread which read it found every texel of passing the alpha test (texture_source::data_alphakept): the
+	// sun shadows and the depth prepass draw it with the programs without the test, which give the same depth with the early depth
+	// test and without reading the texture
+	bool Texture_Passes_Alpha_Test( texture_handle const Texture ) const;
+	// the texture of the alpha test of the sun shadows of a material, none when the test can go (Texture_Passes_Alpha_Test())
+	texture_handle Indirect_Shadow_Texture( material_handle const Material ) const override;
+	// the class of the prepass program which draws a recorded draw, with the texture of the alpha test (Render_Instances_Indirect_Depth())
+	int Prepass_Draw_Class( indirect_draw const &Draw, texture_handle &Texture );
 	// depth of the whole opaque scene of the colour pass, before its colour (Global.gfx_depthprepass_scene): the colour pass
 	// walks the scene a second time, Bind_Material() binds the programs of the depth prepass and draw() leaves out what they
 	// can't draw. with Global.gfx_depthprepass_replay the walk of the colour pass is made here, once: its opaque draws are
@@ -678,6 +686,16 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	// the sizes setup_pass() found for the last shadow pass: of the whole slice of the view and as drawn
 	float m_shadowslicesize { 0.f };
 	float m_shadowdrawnsize { 0.f };
+	// the corners of the slice of the view of the last shadow pass (setup_pass(), around m_shadowslicecamera in world axes), and
+	// the frames the maps of the cascades were drawn in, none for a map which holds nothing to keep (gfx::shadow_fit::keep_cascade())
+	std::vector<glm::vec4> m_shadowslice;
+	glm::dvec3 m_shadowslicecamera { 0.0 };
+	// the corners of the view up to the far end of the cascade of the last shadow pass (around m_shadowslicecamera), and how far out
+	// of their outline the sides its casters are left out by lie (gfx::shadow_fit::caster_sides())
+	std::vector<glm::vec4> m_shadowreceivers;
+	float m_shadowsidemargin{ 0.f };
+	std::array<std::optional<unsigned int>, 3> m_shadowcascadeframes;
+	std::array<glm::dvec3, 3> shadowCascadeCameras{}; // the view the far cascades were drawn for last (keep_cascade())
 	// cpu time of the parts of the culling and the draws of the instances of the main view (Render_Instances_Indirect() and
 	// _Pending()), for the panel: the depth of the recorded walk of the scene drawn before the culling, the depth pyramids, the
 	// culling passes, the walks with putting the draws in order, the depth and the colour of the instances
