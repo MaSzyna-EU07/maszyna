@@ -211,7 +211,7 @@ TEST_CASE("br285: the file reads, with the main circuit of its own parts and not
 	}
 	CHECK(loco->EngineType == TEngineType::DieselElectric);
 	CHECK(loco->EIMCtrlType == 3);
-	CHECK(loco->MainCtrlPosNo == 6);
+	CHECK(loco->MainCtrlPosNo == 7);
 	auto const &circuit{circuit_of(loco)};
 	CHECK(circuit.IsDefined());
 	CHECK(circuit.TakesEffort());

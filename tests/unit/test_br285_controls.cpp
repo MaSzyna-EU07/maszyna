@@ -14,6 +14,7 @@
 #include "physics/brakes.h"
 #include "physics/components/br285/maincircuit.h"
 #include "physics/components/br285/tractioncontroller.h"
+#include "physics/components/springreturn.h"
 #include "scratch.h"
 
 // the controls of the BR 285 (Bombardier TRAXX F140 DE): its master controller, the interlocks of its traction, the
@@ -123,37 +124,128 @@ void settle(physics::br285::TractionController &Control, state const &At, int co
 } // namespace
 
 TEST_CASE("br285: the controller table") {
-	// the integrated controller of the TRAXX (UCList:): EBmax, EBconst, EB-, 0, T-, Tconst, Tmax; the effort goes
-	// between none and the whole in 4 s (A), held where the controller is left at const
+	// the integrated controller of the TRAXX (UCList:), A (the operating manual of the E186 D-A-PL, table 3-10): EB+,
+	// EBconst, EB-, 0, T-, Tconst, T+, Tmax; the effort goes between none and the whole in 4 s (A), held where the
+	// controller is left at const
 	air_temperature const air{20.f};
 	rolling run;
 	auto &loco{run.loco};
-	REQUIRE(loco->MainCtrlPosNo == 6);
+	REQUIRE(loco->MainCtrlPosNo == 7);
 	REQUIRE(loco->MainCtrlPos() == 3);
+	CHECK(loco->MainCtrlNoPowerPos() == 3);
 	auto const effort_after{[&run, &loco](int const Position, double const Seconds) {
 		to_position(loco.physics(), Position);
 		test::HoldSpeed(run.driven, 30.0, Seconds);
 		return loco->EimicReal();
 	}};
 	CHECK(effort_after(3, 1.0) == 0.0);
-	// Tmax: up by a quarter a second, a step of 0.01 as the controller is moved there
+	// T+: up by a quarter a second, a step of 0.01 as the controller is moved there; Tconst holds
 	CHECK(effort_after(6, 2.0) == doctest::Approx(0.51).epsilon(0.02));
-	CHECK(effort_after(6, 2.0) == 1.0);
-	// Tconst holds, T- down by a quarter a second, Tconst holds again
-	CHECK(effort_after(5, 2.0) == 1.0);
+	CHECK(effort_after(5, 2.0) == doctest::Approx(0.51).epsilon(0.02));
+	// Tmax goes on to the whole
+	CHECK(effort_after(7, 3.0) == 1.0);
+	// T- down by a quarter a second, Tconst holds again
 	CHECK(effort_after(4, 2.0) == doctest::Approx(0.49).epsilon(0.02));
 	CHECK(effort_after(5, 2.0) == doctest::Approx(0.49).epsilon(0.02));
 	// 0 takes the effort away at once
 	to_position(loco.physics(), 3);
 	test::HoldSpeed(run.driven, 30.0, test::heldStep);
 	CHECK(loco->EimicReal() == 0.0);
-	// EBmax: down to the whole dynamic brake in 4 s; EBconst holds; EB- back up by a quarter a second
+	// EB+: down to the whole dynamic brake in 4 s; EBconst holds; EB- back up by a quarter a second
 	CHECK(effort_after(0, 2.0) == doctest::Approx(-0.51).epsilon(0.02));
 	CHECK(effort_after(0, 2.0) == -1.0);
 	CHECK(effort_after(1, 2.0) == -1.0);
 	CHECK(effort_after(2, 2.0) == doctest::Approx(-0.49).epsilon(0.02));
 	CHECK(effort_after(1, 2.0) == doctest::Approx(-0.49).epsilon(0.02));
 	CHECK(effort_after(3, 1.0) == 0.0);
+}
+
+TEST_CASE("br285: the positions of the controls which spring back") {
+	// A (the operating manual of the E186 D-A-PL, tables 3-10 and 3-11, Z/S): the positions marked S spring back when
+	// let go, the controller to its const, the handle of the train brake to 5 bar and to const, the handle of the
+	// independent brake to const
+	air_temperature const air{20.f};
+	rolling run;
+	auto &loco{run.loco};
+	SUBCASE("the master controller") {
+		// EB+, EBconst, EB-, 0, T-, Tconst, T+, Tmax
+		std::vector<int> const returns{1, 1, 1, 3, 5, 5, 5, 7};
+		for (int position = 0; position <= loco->MainCtrlPosNo; ++position) {
+			CAPTURE(position);
+			to_position(loco.physics(), position);
+			CHECK(loco->MainCtrlReturnPos() == returns[static_cast<std::size_t>(position)]);
+		}
+	}
+	SUBCASE("the handle of the train brake") {
+		REQUIRE(loco->brakes.config.driverValveSprings);
+		auto &valve{*loco->brakes.driverValve};
+		// >5 bar, 5 bar, B-, const, B+, SOS
+		std::vector<std::pair<double, double>> const positions{{-1.0, 0.0}, {0.0, 0.0}, {1.0, 2.0}, {2.0, 2.0}, {3.0, 2.0}, {4.0, 4.0}};
+		for (auto const &[at, to] : positions) {
+			CAPTURE(at);
+			CHECK(physics::springs::TrainBrakeHandle(valve, at) == to);
+		}
+	}
+	SUBCASE("the handle of the independent brake") {
+		REQUIRE(loco->brakes.config.independentSprings);
+		// released, less, const, more, applied, by the keys one at a time
+		std::vector<double> const steps{0.0, 0.25, 0.5, 0.75, 1.0};
+		auto position{0.0};
+		for (std::size_t i = 1; i < steps.size(); ++i) {
+			position = physics::springs::IndependentBrakeStep(position, true);
+			CHECK(position == steps[i]);
+		}
+		CHECK(physics::springs::IndependentBrakeStep(1.0, true) == 1.0);
+		CHECK(physics::springs::IndependentBrakeStep(0.6, false) == 0.5);
+		CHECK(physics::springs::IndependentBrakeStep(0.0, false) == 0.0);
+		for (auto const &[at, to] : std::vector<std::pair<double, double>>{{0.0, 0.0}, {0.25, 0.5}, {0.5, 0.5}, {0.75, 0.5}, {1.0, 1.0}, {0.1, 0.0}, {0.95, 1.0}}) {
+			CAPTURE(at);
+			CHECK(physics::springs::IndependentBrake(at) == to);
+		}
+	}
+	SUBCASE("the independent brake at its five positions") {
+		// released and less let the air go, const holds it, more and applied put it in
+		test::HoldSpeed(run.driven, 0.0, 1.0);
+		auto const cylinders_after{[&run, &loco](double const Position, double const Seconds) {
+			loco->brakes.SetIndependentPosition(Position);
+			test::HoldSpeed(run.driven, 0.0, Seconds);
+			return loco->brakes.cylinderPressure;
+		}};
+		auto const more{cylinders_after(0.75, 3.0)};
+		CHECK(more > 0.5);
+		// held, once the air has caught up with what the handle had asked for, it stays
+		auto const held{cylinders_after(0.5, 5.0)};
+		CHECK(held < 3.5);
+		CHECK(cylinders_after(0.5, 5.0) == doctest::Approx(held).epsilon(0.01));
+		CHECK(cylinders_after(1.0, 20.0) == doctest::Approx(3.6).epsilon(0.02));
+		auto const less{cylinders_after(0.25, 3.0)};
+		CHECK(less < 3.4);
+		CHECK(less > 0.1);
+		CHECK(cylinders_after(0.0, 30.0) < 0.05);
+	}
+	SUBCASE("a vehicle without the keys keeps its controls where they are let go") {
+		test::scratch_folder const folder{"br285_springs"};
+		rolling other{br285_changed(folder, {{" ReturnPositions=Yes", ""}, {" BrakeHandleSprings=Yes LocBrakeHandleSprings=Yes", ""}})};
+		to_position(other.loco.physics(), 6);
+		CHECK(other.loco->MainCtrlReturnPos() == 6);
+		CHECK_FALSE(other.loco->brakes.config.driverValveSprings);
+		CHECK_FALSE(other.loco->brakes.config.independentSprings);
+	}
+}
+
+TEST_CASE("springs: the time a control has been let go") {
+	physics::springs::Release release;
+	CHECK_FALSE(release.Due());
+	release.Update(true, 1.0);
+	CHECK_FALSE(release.Due());
+	release.Update(false, 0.3);
+	CHECK_FALSE(release.Due());
+	release.Update(false, 0.3);
+	CHECK(release.Due());
+	// held again it starts over
+	release.Update(true, 0.1);
+	release.Update(false, 0.4);
+	CHECK_FALSE(release.Due());
 }
 
 TEST_CASE("br285: traction interlocks") {

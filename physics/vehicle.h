@@ -1529,6 +1529,9 @@ class Vehicle
 	bool IsMainCtrlNoPowerPos() const; // whether the master controller is set to position which won't generate any extra power
 	bool IsMainCtrlMaxPowerPos() const;
 	int MainCtrlNoPowerPos() const; // highest setting of master controller which won't cause engine to generate extra power
+	// the position the universal controller springs back to when let go (UCList ReturnPositions=Yes); the one it is at
+	// without it
+	int MainCtrlReturnPos() const;
 	int MainCtrlPowerPos() const; // current setting of master controller, relative to the highest setting not generating extra power
 	// positions the master controller of the EIMCtrlType 2 (Elf) has below its own position 0, the emergency brake (0 or 1)
 	int EIMCtrlEmergencyPositions() const;
@@ -2253,6 +2256,9 @@ class Vehicle
 	// UCList LocalBrakeED: the universal controller, without the brakes built in, takes the handle of the independent
 	// brake for its dynamic brake too; No, the independent brake is the air brake alone
 	bool uniCtrlLocalBrakeED = true;
+	// UCList ReturnPositions: Yes, each position springs back in the cab to the one its line gives (ReturnPosition);
+	// No, as before, the column is read and nothing moves the controller by it
+	bool uniCtrlReturnPositions = false;
 	double windingRes = 0.0;
 	// what the vehicle works out or is defined with, which the rest of the simulator only reads
 	double brakingForce = 0.0;

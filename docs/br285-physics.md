@@ -49,9 +49,13 @@ Polach, the pneumatic brake and the compressor.
 
 ### The control of the drive (`TraxxDrive:`, `TraxxLoadLine:`, `br285/tractioncontroller.h`)
 
-The master controller is the universal controller of `UCList:` (`EIMCtrlType=3`), with the TRAXX's seven positions:
-EBmax, EBconst, EB-, 0, T-, Tconst and Tmax. The effort set goes up and down by 0.25 a second (none to full in 4 s,
-S1 4-7). Under 0 it is the dynamic brake.
+The master controller is the universal controller of `UCList:` (`EIMCtrlType=3`), with the TRAXX's eight positions
+(the operating manual of the E186 D-A-PL, table 3-10): EB+, EBconst, EB-, 0, T-, Tconst, T+ and Tmax. EB+, EB-, T- and
+T+ spring back to their const when let go (`ReturnPositions=Yes`, `physics/components/springreturn.h`). The effort set
+goes up and down by 0.25 a second (none to full in 4 s, S1 4-7). Under 0 it is the dynamic brake. The handle of the
+train brake springs back from >5 bar to 5 bar and from B- and B+ to const (`Cntrl. BrakeHandleSprings=Yes`), the handle
+of the independent brake has five positions, released, less, const, more and applied, less and more springing back to
+const (`LocBrakeHandleSprings=Yes`; table 3-11).
 
 - The force asked for is the effort times the envelope of the tractive effort at the rims, `F0 + Fslope v` up to
   27.08 km/h and `Pwheel` beyond (300.09 kN - 1.0534 kN per km/h, 2042.8 kW, identified from S3), changing by at most

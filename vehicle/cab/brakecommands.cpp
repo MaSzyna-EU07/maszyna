@@ -73,6 +73,16 @@ void switchEpFuse(TTrain *train)
 void TTrain::moveIndependentBrake(float steps, bool increase, bool pressed)
 {
 	auto &brakes{occupied->brakes};
+	if (brakes.config.independentSprings)
+	{
+		// the handle of five positions (springreturn.h): a press moves it to the next one, holding the key keeps it there
+		if (pressed)
+		{
+			brakes.SetIndependentPosition(physics::springs::IndependentBrakeStep(brakes.IndependentPosition(), increase));
+			occupied->wake_for_brake();
+		}
+		return;
+	}
 	if (brakes.config.independentValveType != TBrakeHandle::Knorr)
 	{
 		if (increase)

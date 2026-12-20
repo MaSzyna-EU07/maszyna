@@ -177,6 +177,10 @@ struct Braking
 		TBrakeHandle independentValveType = TBrakeHandle::NoHandle;
 		bool independentTraxx = false; // the independent brake of the Traxx kind
 		double independentTraxxRate{0.17}; // LocalBrakeTraxxRate: the share of its whole it goes up or down by in a second
+		// the handles which spring back when let go (physics/components/springreturn.h): BrakeHandleSprings of the
+		// driver's brake valve, LocBrakeHandleSprings of the independent brake of the Traxx kind
+		bool driverValveSprings{false};
+		bool independentSprings{false};
 		DriverValveSettings driverValveSettings;
 		TLocalBrake localKind = TLocalBrake::NoBrake; // the kind of the individual brake
 		TBrakePressureTable pressureTable; // the pressures in the pipe of the positions of the driver's valve

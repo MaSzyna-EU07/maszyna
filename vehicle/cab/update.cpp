@@ -409,6 +409,7 @@ bool TTrain::Update(double const Deltatime)
 	UpdateCab();
 
 	returnMasterController(Deltatime);
+	returnSprungControls(Deltatime);
 	updateTachometer(Deltatime);
 	updateVoltagesAndCurrents();
 	updateUnitStates();
@@ -611,6 +612,7 @@ void TTrain::processReceivedCommands()
 	while (simulation::Commands.pop(commanddata, static_cast<std::size_t>(command_target::vehicle) | id()))
 	{
 		simulation::Blackbox.command(DynamicObject, commanddata.command, commanddata.action, commanddata.param1, commanddata.param2);
+		noteHeldControls(commanddata);
 
 		auto lookup = m_commandhandlers.find(commanddata.command);
 		if (lookup != m_commandhandlers.end())
@@ -639,6 +641,83 @@ void TTrain::returnMasterController(double const Deltatime)
 		{
 			m_mastercontrollerreturndelay = EU07_CONTROLLER_BASERETURNDELAY;
 			stepMasterControllerBack(occupied);
+		}
+	}
+}
+
+// the controls held by their commands: pressed or repeated, until the command is let go
+void TTrain::noteHeldControls(command_data const &Command)
+{
+	auto const held{Command.action != GLFW_RELEASE};
+	switch (Command.command)
+	{
+		using enum user_command;
+	case mastercontrollerincrease:
+	case mastercontrollerincreasefast:
+	case mastercontrollerdecrease:
+	case mastercontrollerdecreasefast:
+	case mastercontrollerset:
+		m_mastercontrollerheld = held;
+		break;
+	case trainbrakeincrease:
+	case trainbrakedecrease:
+	case trainbrakeset:
+	case trainbrakecharging:
+	case trainbrakerelease:
+	case trainbrakefirstservice:
+	case trainbrakeservice:
+	case trainbrakefullservice:
+	case trainbrakehandleoff:
+	case trainbrakeemergency:
+		m_trainbrakeheld = held;
+		break;
+	case independentbrakeincrease:
+	case independentbrakeincreasefast:
+	case independentbrakedecrease:
+	case independentbrakedecreasefast:
+	case independentbrakeset:
+		m_independentbrakeheld = held;
+		break;
+	default:
+		break;
+	}
+}
+
+// the controls which spring back (the master controller by UCList ReturnPositions, the driver's brake valve by
+// BrakeHandleSprings, the independent brake by LocBrakeHandleSprings) go back once let go for a while; never while the
+// AI drives, which sets them as it needs
+void TTrain::returnSprungControls(double const Deltatime)
+{
+	m_mastercontrollerrelease.Update(m_mastercontrollerheld, Deltatime);
+	m_trainbrakerelease.Update(m_trainbrakeheld, Deltatime);
+	m_independentbrakerelease.Update(m_independentbrakeheld, Deltatime);
+	if (DynamicObject->Mechanik == nullptr || DynamicObject->Mechanik->AIControllFlag())
+	{
+		return;
+	}
+	if (m_mastercontrollerrelease.Due())
+	{
+		if (auto const position{controlled->MainCtrlReturnPos()}; position != controlled->MainCtrlPos())
+		{
+			set_master_controller(position);
+		}
+	}
+	auto &brakes{occupied->brakes};
+	if (brakes.config.driverValveSprings && brakes.driverValve && m_trainbrakerelease.Due())
+	{
+		auto const now{brakes.HandlePositionSmooth()};
+		if (auto const position{physics::springs::TrainBrakeHandle(*brakes.driverValve, now)}; position != now)
+		{
+			set_train_brake(position);
+		}
+	}
+	if (brakes.config.independentSprings && m_independentbrakerelease.Due())
+	{
+		auto const now{brakes.IndependentPosition()};
+		if (auto const position{physics::springs::IndependentBrake(now)}; position != now)
+		{
+			brakes.SetIndependentPosition(position);
+			occupied->wake_for_brake();
 		}
 	}
 }

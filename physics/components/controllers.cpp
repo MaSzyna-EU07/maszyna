@@ -282,6 +282,15 @@ int physics::Vehicle::MainCtrlNoPowerPos() const
 	}
 }
 
+int physics::Vehicle::MainCtrlReturnPos() const
+{
+	if (EIMCtrlType != 3 || false == uniCtrlReturnPositions || mainCtrlPos < 0 || mainCtrlPos > MainCtrlPosNo)
+	{
+		return mainCtrlPos;
+	}
+	return std::clamp(UniCtrlList[mainCtrlPos].ReturnPosition, 0, MainCtrlPosNo);
+}
+
 int physics::Vehicle::MainCtrlPowerPos() const
 {
 

@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/Button.h"
 #include "vehicle/Gauge.h"
 #include "physics/components/wipers.h"
+#include "physics/components/springreturn.h"
 #include "vehicle/enginestart.h"
 #include "vehicle/linebreaker.h"
 #include "audio/sound.h"
@@ -213,6 +214,10 @@ class TTrain {
     void updateDoorAndDirectionStates();
     void processReceivedCommands();
     void returnMasterController( double const Deltatime );
+    // the controls which spring back when let go (physics/components/springreturn.h): which a command holds, and
+    // moving those let go long enough back
+    void noteHeldControls( command_data const &Command );
+    void returnSprungControls( double const Deltatime );
     void updateTachometer( double const Deltatime );
     void updateVoltagesAndCurrents();
     void resetUnitStates();
@@ -1069,6 +1074,13 @@ private:
     float fNPress{0.0f};
     bool m_mastercontrollerinuse { false };
     float m_mastercontrollerreturndelay { 0.f };
+    // held by a command of their own: the master controller, the driver's brake valve, the independent brake
+    bool m_mastercontrollerheld { false };
+    bool m_trainbrakeheld { false };
+    bool m_independentbrakeheld { false };
+    physics::springs::Release m_mastercontrollerrelease;
+    physics::springs::Release m_trainbrakerelease;
+    physics::springs::Release m_independentbrakerelease;
 	screenentry_sequence m_screens;
 	std::vector<script_screen_entry> m_scriptscreens;
 	uint16_t vid { 0 }; // train network recipient id

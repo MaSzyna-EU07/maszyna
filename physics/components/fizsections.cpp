@@ -912,6 +912,9 @@ void physics::Vehicle::LoadFIZ_CntrlControllers(std::string const &line)
 	extract_value(brakes.config.independentTraxx, "LocalBrakeTraxx", line, "");
 	// the pace of the independent brake of the Traxx kind, the share of its whole in a second
 	physics::fiz::ReadPositive(brakes.config.independentTraxxRate, "LocalBrakeTraxxRate", line);
+	// the handles which spring back in the cab; no by default, as before
+	extract_value(brakes.config.driverValveSprings, "BrakeHandleSprings", line, "");
+	extract_value(brakes.config.independentSprings, "LocBrakeHandleSprings", line, "");
 	extract_value(EIMCtrlAdditionalZeros, "EIMCtrlAddZeros", line, "");
 	extract_value(eimCtrlEmergency, "EIMCtrlEmergency", line, "");
 	// Elf (EIMCtrlType 2): an emergency brake position below the controller's position 0, which shifts the other positions up by one
@@ -1810,6 +1813,7 @@ void physics::Vehicle::LoadFIZ_UCList(std::string const &Input)
 	extract_value(uniCtrlIntegratedLocalBrakeCtrl, "IntegratedLocBrake", Input, "");
 	extract_value(UniCtrlIntegratedBrakePNCtrl, "IntegratedBrakePN", Input, "");
 	extract_value(uniCtrlLocalBrakeED, "LocalBrakeED", Input, "");
+	extract_value(uniCtrlReturnPositions, "ReturnPositions", Input, "");
 	extract_value(uniCtrlValStep, "CtrlValStep", Input, "");
 	uniCtrlValStep = std::max(uniCtrlValStep, 0.0);
 }
