@@ -22,6 +22,7 @@ add_executable(${UNIT_TESTS_NAME}
 	figures.cpp
 	engine_stubs.cpp
 	editor_stubs.cpp
+	world_stubs.cpp
 	# the messages of the network as they come from another machine (test_network_message.cpp)
 	"${CMAKE_SOURCE_DIR}/network/message.cpp"
 	# the geometry of the lines the track editor designs, standing on its own
@@ -43,11 +44,24 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/editor/editorTrackBed.cpp"
 	# and the switches laid into the curves
 	"${CMAKE_SOURCE_DIR}/editor/editorSwitchCurve.cpp"
+	# the connections of the switches of a station (test_connection_plan_characterisation.cpp), with the switches they are made of
+	"${CMAKE_SOURCE_DIR}/editor/editorConnections.cpp"
+	# the sources of terrain and imagery beyond geoportal.gov.pl (test_foreign_geotiff_characterisation.cpp)
+	"${CMAKE_SOURCE_DIR}/editor/editorForeign.cpp"
+	"${CMAKE_SOURCE_DIR}/editor/editorSwitchDesign.cpp"
+	"${CMAKE_SOURCE_DIR}/editor/editorTrackShape.cpp"
 	# and the radius of a curve read from its plan
 	"${CMAKE_SOURCE_DIR}/editor/editorArcReading.cpp"
 	"${CMAKE_SOURCE_DIR}/environment/railsurface.cpp"
 	# the answer of the live weather read into a report
 	"${CMAKE_SOURCE_DIR}/environment/liveweatherreport.cpp"
+	# the weather of the scenery: the report read into it (parse_metar), the section text; with the live weather client it holds
+	"${CMAKE_SOURCE_DIR}/environment/weather.cpp"
+	"${CMAKE_SOURCE_DIR}/environment/liveweather.cpp"
+	"${CMAKE_SOURCE_DIR}/environment/georeference.cpp"
+	"${CMAKE_SOURCE_DIR}/editor/editorSettings.cpp"
+	# the old catenary spans (ResistanceCalc); the simulation globals it names are stood in for by world_stubs.cpp
+	"${CMAKE_SOURCE_DIR}/world/Traction.cpp"
 	# and the fouling points of the switches (world/), widened in the curves as the gauge is (editor/)
 	"${CMAKE_SOURCE_DIR}/editor/editorGauge.cpp"
 	"${CMAKE_SOURCE_DIR}/world/Fouling.cpp"
@@ -61,6 +75,8 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/editor/sceneryJournal.cpp"
 	# which textures the shadow maps draw without the alpha test
 	"${CMAKE_SOURCE_DIR}/rendering/common/texturealpha.cpp"
+	# and the sides the casters of a cascade of the sun shadows are left out by
+	"${CMAKE_SOURCE_DIR}/rendering/common/castersides.cpp"
 	# and the ktx2 texture files, with the zstd their levels are packed with
 	"${CMAKE_SOURCE_DIR}/model/ktx2.cpp"
 	"${DEPS_DIR}/zstd/zstd.c"
@@ -86,6 +102,8 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/environment/climate.cpp"
 	"${CMAKE_SOURCE_DIR}/environment/climatestations.cpp"
 	"${CMAKE_SOURCE_DIR}/utilities/asciiname.cpp"
+	# the lines a thread records rather than logs, for another thread to log in their place (test_log_recording.cpp)
+	"${CMAKE_SOURCE_DIR}/utilities/LogRecording.cpp"
 	# and what the switch tool tells of the drives of the switches
 	"${CMAKE_SOURCE_DIR}/editor/editorSwitchDrives.cpp"
 	# the camera, for the order of its rotations (test_camera.cpp)
@@ -119,6 +137,8 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/editor/editorRoadLayout.cpp"
 	# and the safety barriers along the roads
 	"${CMAKE_SOURCE_DIR}/world/RoadBarrier.cpp"
+	# and how finely an uneven road and the stripes of its median are put down
+	"${CMAKE_SOURCE_DIR}/world/RoadRough.cpp"
 	# the geometry banks whose data is streamed, and the streamer with its threads and the jobs it runs (world.streaming)
 	"${CMAKE_SOURCE_DIR}/rendering/geometrybank.cpp"
 	"${CMAKE_SOURCE_DIR}/rendering/geometrystreamer.cpp"

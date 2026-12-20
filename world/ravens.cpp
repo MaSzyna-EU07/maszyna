@@ -112,8 +112,12 @@ bool aheadOfTrain(TDynamicObject const &Vehicle, double const Distance, animals:
 	auto const front{animals::FrontOf(Vehicle)};
 	// nearer where the paths end before (a crossing of roads), down to Ahead0
 	auto distance{Distance};
-	for (int attempt = 0; (attempt < Tries) && (distance >= Ahead0); ++attempt)
+	for (int attempt = 0; attempt < Tries; ++attempt)
 	{
+		if (false == (distance >= Ahead0))
+		{
+			break;
+		}
 		if (animals::PathAhead(front.track, front.offset, front.direction, distance, Place))
 		{
 			return true;

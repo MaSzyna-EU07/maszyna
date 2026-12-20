@@ -110,7 +110,7 @@ editor_mode::selftest_result editor_mode::selftest_join(std::string const &comma
 		digitize_drawn(created);
 		if (false == created.empty())
 			push_track_snapshot({}, created);
-		char const *const kinds[]{"none", "straight", "arc", "curve", "reverse curve", "free curve"};
+		std::array const kinds{"none", "straight", "arc", "curve", "reverse curve", "free curve"};
 		auto const &join{m_join_last};
 		WriteLog(format("SELFTEST %s: %s, %zu paths, R %.1f m, cant %.0f mm, transitions %.1f m, V %.0f km/h, variants %d%s", command.c_str(), kinds[static_cast<int>(join.kind)], pieces.size(), join.radius, join.cant,
 		                join.transition, join.speed, join.variants, error.empty() ? "" : (", " + error).c_str()));
@@ -166,7 +166,10 @@ editor_mode::selftest_result editor_mode::selftest_join(std::string const &comma
 				High = std::max(High, Point.y - ground);
 			}
 		};
-		double track_low{1e9}, track_high{-1e9}, switch_low{1e9}, switch_high{-1e9};
+		double track_low{1e9};
+		double track_high{-1e9};
+		double switch_low{1e9};
+		double switch_high{-1e9};
 		int switches{0};
 		int faults{0};
 		for (auto const *track : simulation::Paths.sequence())
@@ -182,8 +185,8 @@ editor_mode::selftest_result editor_mode::selftest_join(std::string const &comma
 					auto const first{curve.first(T)};
 					return Sign * first.y / std::max(1e-6, std::hypot(first.x, first.z));
 				};
-				ends.push_back({track, index, curve.point(0.0), grade_at(0.0, 1.0)});
-				ends.push_back({track, index, curve.point(1.0), grade_at(1.0, -1.0)});
+				ends.emplace_back(joint_end{track, index, curve.point(0.0), grade_at(0.0, 1.0)});
+				ends.emplace_back(joint_end{track, index, curve.point(1.0), grade_at(1.0, -1.0)});
 				for (int tenth = 0; tenth < 10; ++tenth)
 					clearance(curve.point(0.05 + 0.1 * tenth), isswitch ? switch_low : track_low, isswitch ? switch_high : track_high);
 			}
@@ -234,11 +237,12 @@ editor_mode::selftest_result editor_mode::selftest_join(std::string const &comma
 					for (int i = 0; i < places; ++i)
 					{
 						auto const place{curve.point((i + 0.5) / places)};
-						beside[{static_cast<int>(std::floor(place.x / 10.0)), static_cast<int>(std::floor(place.z / 10.0))}].push_back({place, geometry::plan_of(curve.first((i + 0.5) / places)), track});
+						beside[{static_cast<int>(std::floor(place.x / 10.0)), static_cast<int>(std::floor(place.z / 10.0))}].emplace_back(place, geometry::plan_of(curve.first((i + 0.5) / places)), track);
 					}
 				}
 		double beside_worst{0.0};
-		std::size_t beside_pairs{0}, beside_off{0};
+		std::size_t beside_pairs{0};
+		std::size_t beside_off{0};
 		for (auto const &[cell, places] : beside)
 			for (auto const &[place, way, track] : places)
 				for (int dx = -1; dx <= 1; ++dx)
@@ -280,8 +284,8 @@ editor_mode::selftest_result editor_mode::selftest_join(std::string const &comma
 			if (track == nullptr || track->m_editorremoved || track->eType != tt_Normal || track->m_paths.empty())
 				continue;
 			auto const &path{track->m_paths.front()};
-			ends.push_back({track, path.points[segment_data::point::start], path.rolls[0]});
-			ends.push_back({track, path.points[segment_data::point::end], -path.rolls[1]});
+			ends.emplace_back(joint_end{track, path.points[segment_data::point::start], path.rolls[0]});
+			ends.emplace_back(joint_end{track, path.points[segment_data::point::end], -path.rolls[1]});
 			auto const length{std::max(0.01, geometry::chord_length(path))};
 			if (auto const ramp{std::abs(mm(path.rolls[1]) - mm(path.rolls[0])) / length}; ramp > steepest)
 			{
@@ -354,7 +358,7 @@ editor_mode::selftest_result editor_mode::selftest_join(std::string const &comma
 						continue;
 					auto const curvature{(first.x * second.z - first.z * second.x) / (speed * speed * speed)};
 					glm::dvec2 const along{first.x / speed, first.z / speed};
-					meetings.push_back({track, i, atend, atend ? -curvature : curvature, static_cast<double>(atend ? path.rolls[1] : path.rolls[0]), atend ? -along : along});
+					meetings.emplace_back(meeting{track, i, atend, atend ? -curvature : curvature, static_cast<double>(atend ? path.rolls[1] : path.rolls[0]), atend ? -along : along});
 				}
 		}
 		if (meetings.empty())
@@ -384,7 +388,7 @@ editor_mode::selftest_result editor_mode::selftest_join(std::string const &comma
 		for (double length{0.0}; words >> length;)
 		{
 			auto const ground = [](double const X) { return 130.0 + 4.0 * std::sin(X / 180.0) + 1.5 * std::sin(X / 37.0) + 0.2 * std::sin(X / 6.0); };
-			auto const bed = [&](std::vector<glm::dvec3> const &Points, std::vector<glm::dvec2> const &) {
+			auto const bed = [&ground](std::vector<glm::dvec3> const &Points, std::vector<glm::dvec2> const &) {
 				std::vector<double> heights;
 				for (auto const &point : Points)
 					heights.push_back(ground(point.x));
@@ -551,7 +555,7 @@ editor_mode::selftest_result editor_mode::selftest_join(std::string const &comma
 				{
 					auto const now{angle((i + 1) * step)};
 					along.push_back(position);
-					across.push_back({-std::sin(now), std::cos(now)});
+					across.emplace_back(glm::dvec2{-std::sin(now), std::cos(now)});
 					next += spacing;
 				}
 			}
@@ -650,9 +654,17 @@ editor_mode::selftest_result editor_mode::selftest_join(std::string const &comma
 	// last one and two on the straight after it, every Spacing metres, shifted across by up to Noise
 	if (command == "laysample")
 	{
-		double x{0.0}, z{0.0}, heading{0.0}, spacing{20.0}, noise{0.0}, deflection{30.0}, radius{1000.0};
+		double x{0.0};
+		double z{0.0};
+		double heading{0.0};
+		double spacing{20.0};
+		double noise{0.0};
+		double deflection{30.0};
+		double radius{1000.0};
 		words >> x >> z >> heading >> spacing >> noise >> deflection >> radius;
-		double apart{0.0}, second{0.0}, secondradius{0.0};
+		double apart{0.0};
+		double second{0.0};
+		double secondradius{0.0};
 		auto const two{static_cast<bool>(words >> apart >> second >> secondradius)};
 		alignment::design truth;
 		truth.norms = laying_norms();
@@ -677,7 +689,8 @@ editor_mode::selftest_result editor_mode::selftest_join(std::string const &comma
 			alignment::vertex vertex;
 			vertex.radius = Radius;
 			auto const recommended{alignment::recommend(std::min(truth.speed, alignment::speed_limit(Radius, truth.norms)), Radius, truth.norms)};
-			vertex.transition_in = vertex.transition_out = recommended.transition;
+			vertex.transition_out = recommended.transition;
+			vertex.transition_in = vertex.transition_out;
 			vertex.cant = recommended.cant;
 			vertex.offset = 400.0;
 			return vertex;
@@ -766,8 +779,18 @@ editor_mode::selftest_result editor_mode::selftest_join(std::string const &comma
 		if (false == drag.started)
 		{
 			drag = {};
-			int whole{1}, count{6}, moves{20}, holds{40}, legs{4};
-			double x{0.0}, z{0.0}, heading{0.0}, radius{600.0}, spacing{20.0}, step{0.5}, noise{0.0};
+			int whole{1};
+			int count{6};
+			int moves{20};
+			int holds{40};
+			int legs{4};
+			double x{0.0};
+			double z{0.0};
+			double heading{0.0};
+			double radius{600.0};
+			double spacing{20.0};
+			double step{0.5};
+			double noise{0.0};
 			words >> whole >> x >> z >> heading >> radius >> spacing >> count >> step >> moves >> holds >> legs >> noise;
 			choose_work_area(work_area::tracks);
 			show_track_tab(track_tab::lay);
@@ -840,7 +863,10 @@ editor_mode::selftest_result editor_mode::selftest_join(std::string const &comma
 				                drag.shown[3], m_lay.preview_error.c_str()));
 			}
 			drag.leg = leg;
-			drag.leg_changes = drag.leg_partial = drag.leg_frames = drag.leg_last = 0;
+			drag.leg_last = 0;
+			drag.leg_frames = drag.leg_last;
+			drag.leg_partial = drag.leg_frames;
+			drag.leg_changes = drag.leg_partial;
 		};
 		if (leg != drag.leg)
 			close_leg();
@@ -875,7 +901,7 @@ editor_mode::selftest_result editor_mode::selftest_join(std::string const &comma
 		for (auto const &mode : track_modes())
 		{
 			std::string name{mode.label};
-			std::replace(name.begin(), name.end(), ' ', '_');
+			std::ranges::replace(name, ' ', '_');
 			if ((mode.key != nullptr && key == mode.key) || key == name)
 				show_track_tab(mode.tab);
 		}
@@ -955,9 +981,9 @@ editor_mode::selftest_result editor_mode::selftest_join(std::string const &comma
 		auto const saved_start{m_lay.start};
 		auto const saved_radius{m_lay.radius};
 		auto const saved_layout{m_track_layout};
-		char const *kinds[]{"point-end", "point-points-end", "end-end", "end-points-end", "end-points-point", "point-points-beside"};
-		std::map<std::string, int> tally;
-		std::map<std::string, int> refused;
+		std::array kinds{"point-end", "point-points-end", "end-end", "end-points-end", "end-points-point", "point-points-beside"};
+		std::map<std::string, int, std::less<>> tally;
+		std::map<std::string, int, std::less<>> refused;
 		int failed_shown{0};
 		for (int index = 0; index < count; ++index)
 		{
@@ -966,7 +992,7 @@ editor_mode::selftest_result editor_mode::selftest_join(std::string const &comma
 			auto const &target{ends[pick(static_cast<int>(ends.size()))]};
 			auto const &other{ends[pick(static_cast<int>(ends.size()))]};
 			auto const layout{pick(4)};
-			double const radii[]{150.0, 300.0, 500.0, 1000.0, 2000.0};
+			std::array const radii{150.0, 300.0, 500.0, 1000.0, 2000.0};
 			auto const radius{radii[pick(5)]};
 			auto const distance{std::exp(uniform(std::log(10.0), std::log(400.0)))};
 			auto const bearing{std::clamp(uniform(-1.0, 1.0) * uniform(0.0, 1.0) * glm::pi<double>(), -2.97, 2.97)};
@@ -1021,7 +1047,7 @@ editor_mode::selftest_result editor_mode::selftest_join(std::string const &comma
 			if (kind == 1 || kind == 3 || kind == 4 || kind == 5)
 			{
 				std::vector<double> along(shares.begin(), shares.begin() + inner);
-				std::sort(along.begin(), along.end());
+				std::ranges::sort(along);
 				auto const chord{geometry::plan_of(last - first)};
 				glm::dvec2 const side{-chord.y, chord.x};
 				for (int k = 0; k < inner; ++k)
@@ -1187,7 +1213,7 @@ editor_mode::selftest_result editor_mode::selftest_join(std::string const &comma
 				points.push_back(m_lay.mouse_snap.track != nullptr ? m_lay.mouse_snap.position : m_lay.mouse);
 				m_lay.preview = lay_pieces(points, modes, m_lay.mouse_snap, m_lay.preview_length, m_lay.preview_error);
 				auto readout{track_readout()};
-				std::replace(readout.begin(), readout.end(), '\n', '|');
+				std::ranges::replace(readout, '\n', '|');
 				WriteLog("SELFTEST layclicks readout: " + readout);
 			}
 			lay_click();
@@ -1217,7 +1243,7 @@ editor_mode::selftest_result editor_mode::selftest_join(std::string const &comma
 		{
 			auto const origin{laid.front()->m_paths.front().points[segment_data::point::start]};
 			auto const along{glm::normalize(geometry::plan_of(laid.back()->m_paths.front().points[segment_data::point::end] - origin) + glm::dvec2{1e-9, 0.0})};
-			std::stable_sort(laid.begin(), laid.end(), [&](TTrack const *A, TTrack const *B) {
+			std::ranges::stable_sort(laid, [&](TTrack const *A, TTrack const *B) {
 				return glm::dot(geometry::plan_of(A->m_paths.front().points[segment_data::point::start] - origin), along) < glm::dot(geometry::plan_of(B->m_paths.front().points[segment_data::point::start] - origin), along);
 			});
 		}
@@ -1358,7 +1384,7 @@ editor_mode::selftest_result editor_mode::selftest_join(std::string const &comma
 			track_gizmo_end(*track);
 		else if (action == "show")
 		{
-			std::vector<TTrack *> shown{track};
+			std::vector shown{track};
 			for (auto *neighbour : editor_track::neighbours(*track))
 				shown.push_back(neighbour);
 			WriteLog(format("SELFTEST gizmo %s prev %s next %s", track->name().c_str(), track->trPrev != nullptr ? track->trPrev->name().c_str() : "-", track->trNext != nullptr ? track->trNext->name().c_str() : "-"));

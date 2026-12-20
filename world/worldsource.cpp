@@ -144,9 +144,9 @@ struct map_run {
 	std::int64_t end{0};
 	std::string file;
 	std::vector<item> items;
-	std::set<std::string> files;
+	std::set<std::string, std::less<>> files;
 	// the files the catenary directives of the map read (package::catenaries)
-	std::set<std::string> catenaries;
+	std::set<std::string, std::less<>> catenaries;
 	// a file of the map is read through it, not only templates the directives of the scenario bring anyway
 	bool content{false};
 	// the transformations of its first statement, and of the first statement read after it
@@ -227,7 +227,7 @@ private:
 	// the text of the file after what was copied of it, the comments after its last statement (the editor's marks among them), as an
 	// item of the layer, with the statements of the whole package
 	void add_tail(std::uint32_t File, std::string const &Layer);
-	void make_package(map_run &Run, std::set<std::string> &Folders, split_result &Result);
+	void make_package(map_run &Run, std::set<std::string, std::less<>> &Folders, split_result &Result);
 	source_file *source(std::uint32_t Index);
 	std::string gap(source_file const &File, std::int64_t Begin) const;
 	bool kept_open() const {
@@ -551,14 +551,15 @@ std::string splitter::statement(parser_tape::reader &Tape, std::size_t const Ind
 
 std::optional<run_end> splitter::find_run_end(parser_tape::reader &Tape, std::string_view const Bytes, std::size_t const From) const {
 	for (auto index{From}; index < m_table.statements.size(); ++index) {
+		using enum parser_tape::entry_kind;
 		seek_statement(Tape, Bytes, m_table, m_files, index);
-		while (Tape.next_kind() != parser_tape::entry_kind::token && Tape.next_kind() != parser_tape::entry_kind::end) {
+		while (Tape.next_kind() != token && Tape.next_kind() != end) {
 			// a terrain file left out ends a run at an include, without a statement of the scenario
-			if (Tape.next_kind() == parser_tape::entry_kind::terrain_skipped)
+			if (Tape.next_kind() == terrain_skipped)
 				return std::nullopt;
 			Tape.pop();
 		}
-		if (Tape.next_kind() != parser_tape::entry_kind::token)
+		if (Tape.next_kind() != token)
 			return std::nullopt;
 		auto const offset{Tape.next_offset()};
 		Tape.pop();
@@ -687,12 +688,11 @@ std::vector<run> make_runs(std::vector<item> &Items, world_logic_cache::statemen
 	world_logic_cache::context current;
 	// the line end after the text of the item before was added, as the statement copied ended at its last token
 	bool added{false};
-	for (auto &next : Items) {
+	for (auto const &next : Items) {
 		auto const context{next.anycontext ? current : context_of(Table, next.context)};
 		auto const surroundings{next.tile != 0};
-		auto const region{surroundings ? next.tile : next.region};
 		// a run holds the statements of one file of the map (run::layer)
-		if (runs.empty() || runs.back().region != region || runs.back().surroundings != surroundings || runs.back().layer != next.layer || false == (context == current)) {
+		if (auto const region{surroundings ? next.tile : next.region}; runs.empty() || runs.back().region != region || runs.back().surroundings != surroundings || runs.back().layer != next.layer || false == (context == current)) {
 			if (false == runs.empty())
 				runs.back().text += run_closing(current);
 			runs.emplace_back(region, run_opening(context), surroundings, next.layer);
@@ -717,7 +717,7 @@ bool moved(world_logic_cache::context const &Context) {
 	return Context.has_offset || Context.has_scale;
 }
 
-void splitter::make_package(map_run &Run, std::set<std::string> &Folders, split_result &Result) {
+void splitter::make_package(map_run &Run, std::set<std::string, std::less<>> &Folders, split_result &Result) {
 	auto const skip{[&Result, &Run](std::string_view const Reason) { Result.skipped.emplace_back(Run.file, Reason); }};
 	if (Run.earlier.has_value()) {
 		// made of the same run, the package passed what follows when it was written
@@ -752,7 +752,7 @@ void splitter::make_package(map_run &Run, std::set<std::string> &Folders, split_
 	result.runs = make_runs(Run.items, m_table);
 	if (Run.next_context.has_value()) {
 		// the rotation the map leaves to the scenario after it, as a rotation set in a file stays after the file
-		result.runs.push_back({0, run_opening(context_of(m_table, *Run.next_context))});
+		result.runs.emplace_back( 0, run_opening(context_of(m_table, *Run.next_context)) );
 	}
 	result.files.assign(Run.files.begin(), Run.files.end());
 	result.catenaries.assign(Run.catenaries.begin(), Run.catenaries.end());
@@ -763,7 +763,7 @@ void splitter::finish(split_result &Result) {
 	while (false == m_open.empty())
 		close();
 	end_run(m_table.statements.size());
-	std::set<std::string> folders;
+	std::set<std::string, std::less<>> folders;
 	for (auto &run : m_runs)
 		make_package(run, folders, Result);
 }

@@ -32,6 +32,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/Sweep.h"
 #include "input/keyboardinput.h"
 #include "launcher/textures_scanner.h"
+#include <format>
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
 #include <algorithm>
@@ -126,6 +127,8 @@ editor_mode::selftest_result editor_mode::selftest_dispatch(std::string const &c
 //   terrainprobe <x> <z>                 logs the height of the heightmap terrain and the materials of the chunk
 //   terrainconvert                       converts every material of the terrain files of the scenery
 //   terrainmodifier <name> <x0> <z0> <x1> <z1> <formation> <half width>   a straight modifier, as the vertical profile makes them
+//   trackbedcut                          the track bed cut along the modifiers near the camera, as the button of the modifiers panel
+//                                        does it; logs the extent of each piece the cut made or changed
 //   terraintouchup <0|1>                 the brushes touch up over the modifiers, or shape the ground under them
 //   terrainrestore <x> <z> <radius>      a stroke of the restore brush
 //   terrainbake <name>                   the modifier baked into the ground
@@ -195,6 +198,7 @@ editor_mode::selftest_result editor_mode::selftest_dispatch(std::string const &c
 //   screenshot
 //   save
 //   layermerge <file> <file>             the layer of the first file merged into the layer of the second, as the layers panel does
+//   layer list | active <file> | lock <file> <0|1>   the layers logged, or one made active, locked or unlocked as the layers panel does
 //   log <text>
 //   perf <label>                         the frames drawn since the last perf and the time per frame logged, the longest frame and those over 33 ms,
 //                                        with the timings and counts of the renderer
@@ -239,7 +243,7 @@ void editor_mode::selftest_step()
 		while (std::getline(stream, line))
 			if (false == line.empty() && line.front() != '#')
 				test.lines.push_back(line);
-		WriteLog("SELFTEST: " + std::to_string(test.lines.size()) + " steps from " + file);
+		WriteLog(std::format("SELFTEST: {} steps from {}", test.lines.size(), file));
 	}
 	++editor_selftest::frames();
 	// how long each frame took, for the longest one perf tells

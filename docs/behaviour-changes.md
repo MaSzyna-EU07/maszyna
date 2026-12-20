@@ -388,6 +388,12 @@ existing data.
   `modelstreaming.budget`. The log gets `Shape cache: the shapes of the sections are made and let go of by the geometry
   streamer (world.streaming)`. Notices: memory and frame times on large sceneries; a section appearing late after a
   jump of the camera. Needs: nothing; `world.streaming no` behaves as before.
+- **`world.binary.standalone yes`** (off by default; with `world.binary`): a source file of the logic cache of a scenario that
+  isn't there counts as stamped, as the cache is its only source, so a scenery whose map files (`.scm`, `.inc`) are gone loads
+  from its logic cache; a file that is there, even one that can't be read, still has to match its stamp, and the engine and the
+  settings still have to match (#958). The log gets `World format: N of the M source files of the cache aren't there, the cache
+  stands for them (world.binary.standalone)`. Needs: nothing; `world.binary.standalone no` behaves as before, a missing file
+  making the cache out of date.
 - **`world.binary` is on by default** (#735; `world.binary no` brings the old loading back): the logic of a scenery
   is kept in a cache file next to it, `<scenery>.logic.eu07` (the parts of the maps it shares with other scenarios in
   `logic/` beside it), and read back from it while its sources are unchanged. Notices:
@@ -620,6 +626,27 @@ existing data.
   scenery. Notices: players, without changing anything; the log has the first flock of a scenery (`Ravens put at ...`).
   Needs: the model `models/animals/kruk_lot` with its `.mat` and VAT textures (in the SVN); without it there are no
   ravens, with one line in the log.
+
+- **The far sun shadow cascades take turns while nothing moves** (#914, new, on by default). With
+  `gfx.shadow.cascade.interval 2` (the default) the second and the third cascade of the sun shadows are drawn every other
+  frame, and in between keep the map of the frame before, while it still holds the slice of the view and while neither
+  the view nor the vehicle of the player moved since it was drawn: in the editor and at a standstill. On a moving train
+  every cascade is drawn every frame, as before. `gfx.shadow.cascade.interval 1` draws every cascade every frame always.
+  Notices: a passing train seen from a still view casts its far shadows at half the frame rate. Needs: nothing.
+- **OpenGL: the clouds are marched in a quarter of their pixels a frame** (#914), as the Vulkan renderer already did
+  (`gfx.clouds.interleave`, now read by both renderers; `no` gives the old clouds). Notices: the same grain of the far
+  clouds as in Vulkan, settling over 4 frames after a jump of the camera. Needs: nothing.
+- **Vulkan: the clouds and the fog leave out what the scenery hides without the GPU culling too** (#914):
+  `gfx.weather.occlusion` (on by default) worked only with `gfx.gpucull yes` before. Notices: nothing but the time of the
+  frame. Needs: nothing.
+- **The depth prepass draws without the alpha test what the test keeps whole** (#914): a texture every texel of which
+  passes the alpha test of the shadow maps, on a material whose opacity tests no higher than that, has its depth drawn
+  by the program without the test, in both renderers. The depth is the same. Notices: nothing but the time of the frame.
+- **Vulkan: the colour pass draws the walk of the scene its depth pass recorded** (#914), as the OpenGL renderer does:
+  `gfx.depthprepass.replay` (`yes` by default) now applies to both renderers; `no` walks the scene twice, as before. Notices:
+  nothing but the time of the frame.
+- **`gfx.shadow.smallcasters`** (#914, new, 0 by default, off): models smaller than this many texels of a cascade cast
+  no sun shadow in it.
 
 ## Editor
 

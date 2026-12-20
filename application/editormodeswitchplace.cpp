@@ -31,6 +31,7 @@ http:
 
 #include "imgui/imgui.h"
 #include "imgui/ImGuizmo.h"
+#include <format>
 #include <glm/gtc/type_ptr.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <algorithm>
@@ -40,6 +41,7 @@ http:
 #include <functional>
 #include <iterator>
 #include <set>
+#include <array>
 #include "application/editormodetrackshared.h"
 
 using namespace track_mode;
@@ -69,8 +71,7 @@ std::vector<double> editor_mode::switch_memo_key() const
 
 std::vector<segment_data> editor_mode::switch_preview() const
 {
-	auto key{switch_memo_key()};
-	if (false == m_switch_memo.fresh(key))
+	if (auto key{switch_memo_key()}; false == m_switch_memo.fresh(key))
 		m_switch_memo.keep(std::move(key), switch_preview_now());
 	return m_switch_memo.result;
 }
@@ -615,7 +616,7 @@ void editor_mode::advance_switch_name()
 	while (digits > 0 && std::isdigit(static_cast<unsigned char>(name[digits - 1])))
 		--digits;
 	if (digits < name.size() && name.size() - digits < 9)
-		name = name.substr(0, digits) + std::to_string(std::stoi(name.substr(digits)) + 1);
+		name = std::format("{}{}", name.substr(0, digits), std::stoi(name.substr(digits)) + 1);
 	else
 		name.clear();
 	std::snprintf(m_switch.name, sizeof(m_switch.name), "%s", name.c_str());
@@ -629,7 +630,7 @@ std::string editor_mode::switch_name_for_new() const
 		return m_switch.name;
 	for (int i = 1;; ++i)
 	{
-		auto const name{"z" + std::to_string(i)};
+		auto const name{std::format("z{}", i)};
 		if (simulation::Paths.find(name) == nullptr && simulation::Events.FindEvent(name + "+") == nullptr)
 			return name;
 	}
@@ -714,9 +715,9 @@ bool editor_mode::cut_straight(editor_track::straight const &Line, double const 
 		auto const &path{Line.tracks[i]->m_paths[Line.paths[i]]};
 		auto const a{Line.along(path.points[segment_data::point::start])};
 		auto const b{Line.along(path.points[segment_data::point::end])};
-		spans.push_back({Line.tracks[i], Line.paths[i], std::min(a, b), std::max(a, b), a < b});
+		spans.emplace_back(Line.tracks[i], Line.paths[i], std::min(a, b), std::max(a, b), a < b);
 	}
-	std::sort(spans.begin(), spans.end(), [](span const &A, span const &B) { return A.from < B.from; });
+	std::ranges::sort(spans, [](span const &A, span const &B) { return A.from < B.from; });
 	int first{-1};
 	int last{-1};
 	for (int i = 0; i < static_cast<int>(spans.size()); ++i)
@@ -759,7 +760,7 @@ bool editor_mode::cut_straight(editor_track::straight const &Line, double const 
 	auto const count{std::max<std::size_t>(chain.tracks.size(), (hasbefore ? 1 : 0) + (hasafter ? 1 : 0))};
 	std::size_t countbefore{0};
 	if (hasbefore && hasafter)
-		countbefore = std::clamp<std::size_t>(static_cast<std::size_t>(std::round(count * before / (before + after))), 1, count - 1);
+		countbefore = std::clamp<std::size_t>(static_cast<std::size_t>(std::round(static_cast<double>(count) * before / (before + after))), 1, count - 1);
 	else if (hasbefore)
 		countbefore = count;
 	std::vector<segment_data> pieces;
@@ -767,8 +768,8 @@ bool editor_mode::cut_straight(editor_track::straight const &Line, double const 
 		for (std::size_t i = 0; i < Count; ++i)
 		{
 			segment_data path;
-			path.points[segment_data::point::start] = point(Start + (End - Start) * i / Count);
-			path.points[segment_data::point::end] = point(Start + (End - Start) * (i + 1) / Count);
+			path.points[segment_data::point::start] = point(Start + (End - Start) * static_cast<double>(i) / static_cast<double>(Count));
+			path.points[segment_data::point::end] = point(Start + (End - Start) * static_cast<double>(i + 1) / static_cast<double>(Count));
 			pieces.push_back(path);
 		}
 	};
@@ -931,7 +932,7 @@ bool editor_mode::plan_crossover(crossover_plan &Plan) const
 		auto &local{shape.local[i]};
 		local = path;
 		auto const tolocal = [&](glm::dvec3 const &Vector) { return glm::dvec3{glm::dot(plan_of(Vector), perpendicular) * side, Vector.y, glm::dot(plan_of(Vector), axis)}; };
-		local.transform([&](glm::dvec3 const &Point) { return tolocal(Point - origin); }, tolocal);
+		local.transform([&tolocal, &origin](glm::dvec3 const &Point) { return tolocal(Point - origin); }, tolocal);
 		if (side < 0.0)
 		{
 			local.rolls = {-local.rolls[0], -local.rolls[1]};
@@ -1099,7 +1100,7 @@ bool editor_mode::plan_branch_link(editor_track::branch_link &Link, std::string 
 	Reason.clear();
 	if (false == extend_snap(target) || tool.track == nullptr || tool.track->eType != tt_Switch || tool.track->m_paths.size() != 2 || tool.path != 1 || false == tool.atend)
 		return false;
-	if (std::find(tool.line.begin(), tool.line.end(), target.track) != tool.line.end())
+	if (std::ranges::find(tool.line, target.track) != tool.line.end())
 		return false;
 	auto const &diverging{tool.track->m_paths[1]};
 	auto const radius{editor_track::branch_radius(diverging)};
@@ -1230,7 +1231,7 @@ std::vector<TTrack *> editor_mode::build_double_slip(glm::dvec3 const &PointA, g
 	auto const laid = [&](segment_data const &Path) { return Bend ? Bend(Path) : Path; };
 	auto const back = [](segment_data const &Path) {
 		auto result{reversed(Path)};
-		std::reverse(result.pieces.begin(), result.pieces.end());
+		std::ranges::reverse(result.pieces);
 		for (auto &piece : result.pieces)
 			piece = reversed(piece);
 		return result;
@@ -1249,14 +1250,14 @@ std::vector<TTrack *> editor_mode::build_double_slip(glm::dvec3 const &PointA, g
 	if (false == base.empty() && taken(base))
 		base.clear();
 	for (int i = 1; base.empty() || taken(base); ++i)
-		base = prefix + std::to_string(i);
+		base = std::format("{}{}", prefix, i);
 	std::vector<TTrack *> parts;
 	if (Type == "Skrz")
 	{
 		// the two tracks just cross, their ends far from the crossing
 		parts.push_back(editor_track::create_path(Style, laid(straight_path(PointA, PointB))));
 		parts.push_back(editor_track::create_path(Style, laid(straight_path(PointC, PointD))));
-		parts.erase(std::remove(parts.begin(), parts.end(), nullptr), parts.end());
+		std::erase(parts, nullptr);
 		record_slip(parts, "crossing", Type, 0.0, Angle, base);
 		return parts;
 	}
@@ -1278,7 +1279,7 @@ std::vector<TTrack *> editor_mode::build_double_slip(glm::dvec3 const &PointA, g
 	parts.push_back(editor_track::create_path(Style, laid(arc(PointA, First, side, PointD, middle - split, middle + split))));
 	if (false == single)
 		parts.push_back(editor_track::create_path(Style, laid(arc(PointC, Second, -side, PointB, middle - split, middle + split))));
-	parts.erase(std::remove(parts.begin(), parts.end(), nullptr), parts.end());
+	std::erase(parts, nullptr);
 	record_slip(parts, "slip", Type, Curve.radius, Angle, base, Curve.middle);
 	return parts;
 }
@@ -1403,25 +1404,25 @@ bool editor_mode::plan_double_slip(editor_track::straight const &Line, glm::dvec
 		auto const first{Line.direction};
 		auto const direction{turned(first, static_cast<double>(Side) * angle)};
 		auto const alongfirst{std::clamp(glm::dot(plan_of(Point) - plan_of(Line.start), first), 0.0, Line.length)};
-		auto const crossing{plan_of(Line.start) + first * alongfirst};
+		auto const crossingPoint{plan_of(Line.start) + first * alongfirst};
 		if (false == shaped(angle, std::min(alongfirst, Line.length - alongfirst) - 0.5))
 			return false;
 		Plan.problem.clear();
 		auto const half{Plan.half};
 		auto const height = [&](double const Along) { return Line.start.y + Line.grade * Along; };
 		auto const at = [&](glm::dvec2 const &Planar, double const Height) { return glm::dvec3{Planar.x, Height, Planar.y}; };
-		Plan.crossing = crossing;
+		Plan.crossing = crossingPoint;
 		Plan.first = first;
 		Plan.direction = direction;
 		Plan.angle = angle;
 		Plan.alongfirst = alongfirst;
-		Plan.points = {at(crossing - first * half, height(alongfirst - half)), at(crossing + first * half, height(alongfirst + half)), at(crossing - direction * half, height(alongfirst - half * std::cos(angle))),
-		               at(crossing + direction * half, height(alongfirst + half * std::cos(angle)))};
+		Plan.points = {at(crossingPoint - first * half, height(alongfirst - half)), at(crossingPoint + first * half, height(alongfirst + half)), at(crossingPoint - direction * half, height(alongfirst - half * std::cos(angle))),
+		               at(crossingPoint + direction * half, height(alongfirst + half * std::cos(angle)))};
 		// the straights of both tracks out to the joints of the template, past the frogs of the diamond, as far as the line has room
 		auto const reach{std::max(half, std::min(Shape.a, std::min(alongfirst, Line.length - alongfirst) - 0.5))};
 		Plan.reach = reach;
-		Plan.ends = {at(crossing - first * reach, height(alongfirst - reach)), at(crossing + first * reach, height(alongfirst + reach)), at(crossing - direction * reach, height(alongfirst - reach * std::cos(angle))),
-		             at(crossing + direction * reach, height(alongfirst + reach * std::cos(angle)))};
+		Plan.ends = {at(crossingPoint - first * reach, height(alongfirst - reach)), at(crossingPoint + first * reach, height(alongfirst + reach)), at(crossingPoint - direction * reach, height(alongfirst - reach * std::cos(angle))),
+		             at(crossingPoint + direction * reach, height(alongfirst + reach * std::cos(angle)))};
 		return true;
 	}
 	if (nearest->eType != tt_Normal)
@@ -1634,7 +1635,7 @@ bool editor_mode::replace_double_slip(TTrack &Part, editor_track::switch_templat
 		if (straight == nullptr)
 			straight = &track->m_paths.front();
 		auto const start{straight->points[segment_data::point::start]};
-		ends.push_back({track, start, glm::normalize(plan_of(straight->points[segment_data::point::end] - start)), track->SwitchExtension->pPrevs[0]});
+		ends.emplace_back(end{track, start, glm::normalize(plan_of(straight->points[segment_data::point::end] - start)), track->SwitchExtension->pPrevs[0]});
 		for (int i = 0; i < 2; ++i)
 		{
 			auto *inner{track->SwitchExtension->pNexts[i]};
@@ -1900,8 +1901,7 @@ double editor_mode::curved_switch_start(int const Direction, std::string *What) 
 		what = STR("The switch drawn to the joint of the tracks");
 	}
 	// a start which would put the switch off the curve isn't one
-	auto const total{tool.frame.back().station};
-	if (Direction > 0 ? start < 0.0 || start > total - length : start < length || start > total)
+	if (auto const total{tool.frame.back().station}; Direction > 0 ? start < 0.0 || start > total - length : start < length || start > total)
 		return tool.pressed;
 	if (What != nullptr)
 		*What = what;
@@ -1941,8 +1941,7 @@ std::vector<segment_data> split_along(segment_data const &Path, double const Alo
 	for (auto const &piece : pieces)
 	{
 		auto const &start{piece.points[segment_data::point::start]};
-		auto const &end{piece.points[segment_data::point::end]};
-		if (start.z > Along - 1e-3 || end.z < Along + 1e-3)
+		if (auto const &end{piece.points[segment_data::point::end]}; start.z > Along - 1e-3 || end.z < Along + 1e-3)
 		{
 			result.push_back(piece);
 			continue;
@@ -2088,8 +2087,7 @@ std::vector<segment_data> editor_mode::curved_switch_paths(editor_track::switch_
 		auto const &local{locals[i]};
 		auto path{frame_path(local, Frame, Station, Direction, Side, frog)};
 		// the tracks of a switch bent up to the frog in pieces: the bent one and the straight one over the frog
-		auto const pieces{frog.has_value() && i < 2 ? split_along(local, *frog) : local.pieces};
-		if (pieces.size() >= 2 || false == local.pieces.empty())
+		if (auto const pieces{frog.has_value() && i < 2 ? split_along(local, *frog) : local.pieces}; pieces.size() >= 2 || false == local.pieces.empty())
 			for (auto const &piece : pieces)
 				path.pieces.push_back(frame_path(piece, Frame, Station, Direction, Side, frog));
 		// the main tracks follow the curve they are laid into
@@ -2193,7 +2191,7 @@ void editor_mode::insert_curved_switch(int const Direction, int const Side)
 	if (frogged)
 	{
 		auto const endsample{sample_at(tool.frame, station + Direction * shape.length)};
-		auto const ending{endsample.position};
+		auto const &ending{endsample.position};
 		auto const &main{paths.front()};
 		auto const &last{main.pieces.empty() ? main : main.pieces.back()};
 		auto const switchend{main.points[segment_data::point::end]};
@@ -2201,7 +2199,7 @@ void editor_mode::insert_curved_switch(int const Direction, int const Side)
 		for (auto *track : simulation::Paths.sequence())
 		{
 			if (track == nullptr || track->m_editorremoved || track->eType != tt_Normal || track->m_paths.empty() ||
-			    std::find(edit.removed.begin(), edit.removed.end(), track) != edit.removed.end())
+			    std::ranges::find(edit.removed, track) != edit.removed.end())
 				continue;
 			auto const &path{track->m_paths.front()};
 			auto const atend{plan_distance(path.points[segment_data::point::end], ending) < 0.05};
@@ -2256,15 +2254,14 @@ std::vector<std::string> editor_mode::free_switch_exits(std::vector<segment_data
 	// the main and the diverging track of this one, each going on from that switch
 	for (std::size_t i = 0; i < std::min<std::size_t>(2, Paths.size()); ++i)
 		for (auto const &warning : switch_exit_warnings(tool.free_end.track, tool.free_end.position, nullptr, {}, {Paths[i]}))
-			if (std::find(result.begin(), result.end(), warning) == result.end())
+			if (std::ranges::find(result, warning) == result.end())
 				result.push_back(warning);
 	return result;
 }
 
 bool editor_mode::free_switch_bend(free_bend &Bend) const
 {
-	auto key{switch_memo_key()};
-	if (false == m_bend_memo.fresh(key))
+	if (auto key{switch_memo_key()}; false == m_bend_memo.fresh(key))
 	{
 		free_bend bend;
 		auto const bent{free_switch_bend_now(bend)};
@@ -2339,7 +2336,7 @@ bool editor_mode::free_switch_bend_now(free_bend &Bend) const
 	else if (Bend.target.track == nullptr)
 	{
 		// to the radii a designer takes, the nearest one within 5 %, else to 10 m
-		constexpr double kRadii[]{10000.0, 8000.0, 6000.0, 5000.0, 4000.0, 3500.0, 3000.0, 2500.0, 2000.0, 1800.0, 1500.0, 1400.0, 1200.0, 1100.0, 1000.0, 900.0, 800.0, 700.0, 600.0, 500.0, 400.0, 300.0};
+		constexpr std::array kRadii{10000.0, 8000.0, 6000.0, 5000.0, 4000.0, 3500.0, 3000.0, 2500.0, 2000.0, 1800.0, 1500.0, 1400.0, 1200.0, 1100.0, 1000.0, 900.0, 800.0, 700.0, 600.0, 500.0, 400.0, 300.0};
 		auto const radius{1.0 / std::abs(curvature)};
 		auto chosen{std::round(radius / 10.0) * 10.0};
 		auto closest{0.05};
@@ -2482,7 +2479,7 @@ std::vector<segment_data> editor_mode::curved_slip_lines(curved_slip const &Plan
 	auto const &[a, b, c, d]{Plan.points};
 	auto const side{cross(Plan.first, Plan.second) > 0.0 ? 1.0 : -1.0};
 	auto const whole{Plan.curve.length()};
-	std::vector<segment_data> lines{bent_slip_path(Plan, straight_path(a, b)), bent_slip_path(Plan, slip_arc(Plan.curve, a, Plan.first, side, d, 0.0, whole)), bent_slip_path(Plan, straight_path(c, d))};
+	std::vector lines{bent_slip_path(Plan, straight_path(a, b)), bent_slip_path(Plan, slip_arc(Plan.curve, a, Plan.first, side, d, 0.0, whole)), bent_slip_path(Plan, straight_path(c, d))};
 	if (Type != "Rkp")
 		lines.push_back(bent_slip_path(Plan, slip_arc(Plan.curve, c, Plan.second, -side, b, 0.0, whole)));
 	return lines;
@@ -2511,7 +2508,7 @@ std::vector<std::string> editor_mode::slip_report_lines(switch_curve::slip_repor
 {
 	// a radius counted positive the way the line turns, the other way with a minus
 	auto const radius = [](double const Curvature) { return std::abs(Curvature) < 2e-5 ? std::string{STR_C("straight")} : format("%.0f m", 1.0 / Curvature); };
-	std::vector<std::string> lines{format(STR_C("tracks through the slip R %s and %s"), radius(Report.first).c_str(), radius(Report.second).c_str())};
+	std::vector lines{format(STR_C("tracks through the slip R %s and %s"), radius(Report.first).c_str(), radius(Report.second).c_str())};
 	std::string curves;
 	for (auto const curvature : Report.curves)
 		curves += (curves.empty() ? "" : ", ") + radius(curvature);
@@ -2541,7 +2538,7 @@ void editor_mode::insert_curved_slip(int const Direction, int const Side)
 	// the curve taken out up to the joints of the template, the straights of both tracks laid out there
 	cut_curve(candidates, tool.frame, sample_at(tool.frame, plan.middle - plan.reach).position, sample_at(tool.frame, plan.middle + plan.reach).position, states, created, removed);
 	auto const parts{build_double_slip(plan.points[0], plan.points[1], plan.points[2], plan.points[3], plan.crossing, 0.0, plan.first, plan.second, plan.angle, plan.curve, style, shape.type,
-	                                   [&](segment_data const &Path) { return bent_slip_path(plan, Path); })};
+	                                   [this, &plan](segment_data const &Path) { return bent_slip_path(plan, Path); })};
 	std::vector<TTrack *> made{parts};
 	for (auto const &path : curved_slip_reaches(plan))
 		if (auto *straight{editor_track::create_path(style, path)})

@@ -449,7 +449,7 @@ struct event_placer {
 		auto const before{table.bindings.size()};
 		bind_regions(table, First, Second);
 		if (table.bindings.size() != before)
-			result.bindings.push_back({Event, Children, First, Second});
+			result.bindings.emplace_back( Event, Children, First, Second );
 	}
 
 	// an event of the whole package goes into the first region of what it refers to, binding the others
@@ -809,6 +809,16 @@ std::uint64_t include_key(std::string_view const File, std::vector<std::string> 
 	return hash | 1u;
 }
 
+namespace {
+
+// whether the file isn't there at all: not one that is there and can't be read (access denied, a directory, a share gone)
+bool not_found(std::string const &Name) {
+	std::error_code error;
+	return std::filesystem::status(source_path(Name), error).type() == std::filesystem::file_type::not_found;
+}
+
+} // namespace
+
 std::string sources_current(std::vector<std::string> const &Files, std::vector<file_stamp> const &Stamps, load_settings const &Settings, std::uint64_t const Source, bool const AbsentStamped) {
 	if (Stamps.size() != Files.size())
 		return "the files have no stamps";
@@ -817,7 +827,7 @@ std::string sources_current(std::vector<std::string> const &Files, std::vector<f
 	std::string reason;
 	std::size_t absent{0};
 	for (std::size_t index = 0; index < Files.size() && reason.empty(); ++index) {
-		if (AbsentStamped && false == Files[index].empty() && file_state(source_path(Files[index])).first == missing) {
+		if (AbsentStamped && false == Files[index].empty() && not_found(Files[index])) {
 			++absent;
 			continue;
 		}
@@ -973,9 +983,10 @@ struct statement_origin {
 };
 
 statement_origin origin_of(parser_tape::reader &Reader) {
-	while (Reader.next_kind() != parser_tape::entry_kind::token && Reader.next_kind() != parser_tape::entry_kind::end)
+	using enum parser_tape::entry_kind;
+	while (Reader.next_kind() != token && Reader.next_kind() != end)
 		Reader.pop();
-	if (Reader.next_kind() == parser_tape::entry_kind::end)
+	if (Reader.next_kind() == end)
 		return {};
 	Reader.pop();
 	auto const &state{Reader.current()};
@@ -1036,15 +1047,16 @@ bool copy_entries(parser_tape::reader &Reader, parser_tape::writer &Writer, bool
 // a token of the scenario file, the first file of the tape, was among the entries of the statement, copied or left out
 bool copy_statement(parser_tape::reader &Reader, parser_tape::writer &Writer, statement &Item, std::uint32_t const Segment, std::optional<std::size_t> &Leftout) {
 	if (Item.cachedShapes) {
+		using enum parser_tape::entry_kind;
 		if (!Leftout.has_value())
 			Leftout = Writer.position();
 		auto scenario{false};
-		while (Reader.next_kind() != parser_tape::entry_kind::end) {
+		while (Reader.next_kind() != end) {
 			auto const kind{Reader.next_kind()};
-			if (kind != parser_tape::entry_kind::token && kind != parser_tape::entry_kind::text)
+			if (kind != token && kind != text)
 				copy_other(Reader, Writer);
 			Reader.pop();
-			scenario = scenario || (kind == parser_tape::entry_kind::token && Reader.current().file == 0);
+			scenario = scenario || (kind == token && Reader.current().file == 0);
 		}
 		return scenario;
 	}
@@ -1624,8 +1636,8 @@ std::string split_reused(std::string_view const Tape, std::vector<std::string> c
 	}
 	// the segments in the order of the statements: those recorded as their first statement comes, those taken over as their run does
 	constexpr auto none{static_cast<std::size_t>(-1)};
-	std::vector<std::size_t> placed(parts.size(), none);
-	std::vector<std::size_t> taken(Reused.size(), none);
+	std::vector placed(parts.size(), none);
+	std::vector taken(Reused.size(), none);
 	std::size_t next{0};
 	auto run{Runs.begin()};
 	for (std::size_t index = 0; index < statements.size();) {
@@ -1796,7 +1808,7 @@ void remove_unlisted_segments(std::string const &Sceneryfolder, std::uint64_t co
 		if (name.size() != 16 + std::string_view{".tape.eu07"}.size() || !name.ends_with(".tape.eu07"))
 			continue;
 		std::uint64_t hash{0};
-		if (auto const [end, failure]{std::from_chars(name.data(), name.data() + 16, hash, 16)}; failure != std::errc{} || end != name.data() + 16 || listed.contains(hash))
+		if (auto const [parsedend, failure]{std::from_chars(name.data(), name.data() + 16, hash, 16)}; failure != std::errc{} || parsedend != name.data() + 16 || listed.contains(hash))
 			continue;
 		std::error_code ignored;
 		std::filesystem::remove(entry->path(), ignored);
@@ -2208,9 +2220,11 @@ std::string includes_current(std::vector<std::string> const &Files, std::vector<
 	if (Files.empty() || Stamps.size() != Files.size())
 		return "the files have no stamps";
 	std::string reason;
-	for (std::size_t index = 1; index < Files.size() && reason.empty(); ++index)
-		if (!stamp_current(Files[index], Stamps[index]))
+	for (std::size_t index = 1; index < Files.size(); ++index)
+		if (!stamp_current(Files[index], Stamps[index])) {
 			reason = std::format("the file \"{}\" changed", Files[index]);
+			break;
+		}
 	save_stamp_memo();
 	return reason;
 }

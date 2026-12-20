@@ -881,7 +881,7 @@ class TEStED : public TLSt
 	/// <summary>Intermediate (virtual) reservoir used to refill ZP and ZS.</summary>
 	std::shared_ptr<TReservoir> Miedzypoj; // pojemnosc posrednia (urojona) do napelniania ZP i ZS
 	/// <summary>Effective cross-sections of the internal nozzles (squared diameters).</summary>
-	double Nozzles[11]; // dysze
+	std::array<double, 11> Nozzles; // dysze
 	/// <summary>Closing-valve memory latch.</summary>
 	bool Zamykajacy = false; // pamiec zaworka zamykajacego
 	/// <summary>Accelerator-block latch (prevents the accelerator from triggering twice).</summary>
@@ -1174,7 +1174,7 @@ class TDriverHandle
 	/// <summary>True if the handle has an EP-time chamber.</summary>
 	bool TimeEP = false;
 	/// <summary>Per-event sound flow magnitudes (indices defined by s_fv4a_*).</summary>
-	double Sounds[5]; // wielkosci przeplywow dla dzwiekow
+	std::array<double, 5> Sounds; // wielkosci przeplywow dla dzwiekow
 
 	/// <summary>
 	/// Computes the brake pipe flow produced by the handle in one simulation step.
@@ -1232,7 +1232,7 @@ class TDriverHandle
 	/// <summary>Default constructor — clears the Sounds[] array.</summary>
 	inline TDriverHandle()
 	{
-		memset(Sounds, 0, sizeof(Sounds));
+		Sounds.fill(0.0);
 	}
 	virtual ~TDriverHandle() = default;
 };

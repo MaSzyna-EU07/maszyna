@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/renderer.h"
 #include "utilities/translation.h"
 #include "application/uifonts.h"
+#include <format>
 #include <nlohmann/json.hpp>
 #include "utilities/Logs.h"
 #include <sstream>
@@ -25,8 +26,7 @@ size_t utf8_char_count(const std::string& str)
 	size_t count = 0;
 	for (size_t i = 0; i < str.length(); )
 	{
-		unsigned char c = static_cast<unsigned char>(str[i]);
-		if ((c & 0x80) == 0x00)
+		if (unsigned char c = static_cast<unsigned char>(str[i]); (c & 0x80) == 0x00)
 		{
 			// 1-byte character (ASCII)
 			i += 1;
@@ -69,7 +69,7 @@ scenarioloader_ui::scenarioloader_ui()
 std::vector<std::string> scenarioloader_ui::get_random_trivia()
 {
 	WriteLog("Loading random trivia...");
-	std::vector<std::string> trivia = std::vector<std::string>();
+	auto trivia = std::vector<std::string>();
 
 	if (!FileExists("lang/trivia_" + Global.asLang + ".json") 
 		&& !FileExists("lang/trivia_en.json"))
@@ -110,7 +110,7 @@ std::vector<std::string> scenarioloader_ui::get_random_trivia()
 		size_t current_chars = 0;
 		for (size_t i = 0; i < str.length() && current_chars < char_count; )
 		{
-			unsigned char c = static_cast<unsigned char>(str[i]);
+			auto c = static_cast<unsigned char>(str[i]);
 			if ((c & 0x80) == 0x00)
 			{
 				i += 1;
@@ -192,21 +192,21 @@ void scenarioloader_ui::render_()
 	// For some reason, ImGui windows have some padding. Offset it.
 	// TODO: Find out a way to exactly adjust the position.
 	constexpr int padding = 12;
-	ImVec2 screen_size(Global.window_size.x, Global.window_size.y);
+	ImVec2 screen_size(static_cast<float>(Global.window_size.x), static_cast<float>(Global.window_size.y));
 	ImGui::SetNextWindowPos(ImVec2(-padding, -padding));
-	ImGui::SetNextWindowSize(ImVec2(Global.window_size.x + padding * 2, Global.window_size.y + padding * 2));
+	ImGui::SetNextWindowSize(ImVec2(static_cast<float>(Global.window_size.x + padding * 2), static_cast<float>(Global.window_size.y + padding * 2)));
 	// it reaches past the edges of the main window, which would make it a window of its own with the panels able to leave the main one
 	ImGui::SetNextWindowViewport(ImGui::GetMainViewport()->ID);
 	ImGui::Begin("Neo Loading Screen", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoBackground);
 	ImDrawList* draw_list = ImGui::GetWindowDrawList();
 	ImGui::PushFont(font_loading);
 	ImGui::SetWindowFontScale(1);
-	const float scale = Global.window_size.x / 1920.f;
+	const float scale = static_cast<float>(Global.window_size.x) / 1920.f;
 	const float font_scale_mult = 48 / ImGui::GetFontSize() * scale;
 	
 	// Gradient at the lower half of the screen
-	const ImTextureID tex = (ImTextureID)(intptr_t)m_gradient_overlay_tex; // See https://github.com/ocornut/imgui/wiki/Image-Loading-and-Displaying-Examples#example-for-opengl-users
-	draw_list->AddImage(tex, ImVec2(0, Global.window_size.y / 2), ImVec2(Global.window_size.x, Global.window_size.y), ImVec2(0, 0), ImVec2(1, 1));
+	auto const tex = (ImTextureID)(intptr_t)m_gradient_overlay_tex; // See https://github.com/ocornut/imgui/wiki/Image-Loading-and-Displaying-Examples#example-for-opengl-users
+	draw_list->AddImage(tex, ImVec2(0, static_cast<float>(Global.window_size.y / 2)), ImVec2(static_cast<float>(Global.window_size.x), static_cast<float>(Global.window_size.y)), ImVec2(0, 0), ImVec2(1, 1));
 	
 	// [O] Loading...
 	const float margin_left_icon = 35.0f * scale;
@@ -274,8 +274,8 @@ void scenarioloader_ui::render_()
 		for (int i = 0; i < m_trivia.size(); i++)
 		{
 			const std::string &line = m_trivia[i];
-			ImVec2 text_size = ImGui::CalcTextSize(line.c_str());
-			ImVec2 text_pos(block_left + (max_width - text_size.x) * 0.5f, block_top + header_size.y + header_gap + i * line_spacing);
+			ImVec2 lineSize = ImGui::CalcTextSize(line.c_str());
+			ImVec2 text_pos(block_left + (max_width - lineSize.x) * 0.5f, block_top + header_size.y + header_gap + static_cast<float>(i) * line_spacing);
 			draw_list->AddText(text_pos, IM_COL32_WHITE, line.c_str());
 		}
 	}
@@ -284,16 +284,16 @@ void scenarioloader_ui::render_()
 	// Draw only if defined
 	if (!sceneryName.empty())
 	{
-		ImVec2 text_size = ImGui::CalcTextSize(sceneryName.c_str());
-		ImVec2 text_pos = ImVec2(screen_size.x - 16 * scale - text_size.x, 16 * scale);
+		ImVec2 nameSize = ImGui::CalcTextSize(sceneryName.c_str());
+		auto text_pos = ImVec2(screen_size.x - 16 * scale - nameSize.x, 16 * scale);
 		draw_list->AddText(text_pos, IM_COL32_WHITE, sceneryName.c_str());
 	}
 
 	render_notice(draw_list, scale, font_scale_mult);
 
 	// Progress bar at the bottom of the screen
-	const auto p1 = ImVec2(0, Global.window_size.y - 2);
-	const auto p2 = ImVec2(Global.window_size.x * m_progress, Global.window_size.y);
+	const auto p1 = ImVec2(0, static_cast<float>(Global.window_size.y - 2));
+	const auto p2 = ImVec2(static_cast<float>(Global.window_size.x) * m_progress, static_cast<float>(Global.window_size.y));
 	draw_list->AddRectFilled(p1, p2, ImColor(40, 210, 60, 255));
 	ImGui::PopFont();
 	ImGui::End();
@@ -329,7 +329,7 @@ void scenarioloader_ui::generate_gradient_tex()
 			image_data[(y * image_width + x) * 4] = 0;
 			image_data[(y * image_width + x) * 4 + 1] = 0;
 			image_data[(y * image_width + x) * 4 + 2] = 0;
-			image_data[(y * image_width + x) * 4 + 3] = std::clamp(static_cast<int>(pow(y / 1023.f, 0.7) * 255), 0, 255);
+			image_data[(y * image_width + x) * 4 + 3] = std::clamp(static_cast<int>(pow(static_cast<float>(y) / 1023.f, 0.7) * 255), 0, 255);
 		}
 
 	// an image of the user interface: the values as they are (not srgb), the nearest texel
@@ -348,5 +348,5 @@ void scenarioloader_ui::generate_gradient_tex()
 void scenarioloader_ui::load_wheel_frames()
 {
 	for (int i = 0; i < 60; i++)
-		m_loading_wheel_frames[i] = deferred_image("ui/loading_wheel/" + std::to_string(i + 1));
+		m_loading_wheel_frames[i] = deferred_image(std::format("ui/loading_wheel/{}", i + 1));
 }

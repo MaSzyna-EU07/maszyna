@@ -464,7 +464,7 @@ class stretch_fitter
 	std::optional<request> m_fitting;
 	std::vector<std::pair<std::vector<double>, trace_stretch>> m_results; // the last done first
 	bool m_stop{false};
-	std::thread m_thread;
+	std::jthread m_thread;
 };
 
 }

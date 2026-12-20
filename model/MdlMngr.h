@@ -34,6 +34,8 @@ public:
     static memory_data memory();
     // checks whether specified file exists. returns name of the located file, or empty string.
     static std::string find_on_disk( std::string const &Name );
+    // the same, with modelformat given (Ng3d), for a thread which mustn't read the settings while the load may change them
+    static std::string find_on_disk( std::string const &Name, bool Ng3d );
 
 private:
 // types:

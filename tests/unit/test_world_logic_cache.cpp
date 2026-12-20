@@ -513,6 +513,11 @@ TEST_CASE("a split cache stands for its source files which aren't there only whe
 	CHECK_FALSE(world_logic_cache::read_split(folder.path("a.logic.eu07"), scenery, engine, other, back, table, true).empty());
 	folder.write("a.scn", "node 22 0 b model 0 0 0 none 22 endmodel\ninclude part.inc end\n");
 	CHECK_FALSE(world_logic_cache::read_split(folder.path("a.logic.eu07"), scenery, engine, settings, back, table, true).empty());
+	// something there in place of the file which can't be read, a folder for one, isn't a file that isn't there
+	folder.write("a.scn", "node 1 0 a model 0 0 0 none 1 endmodel\ninclude part.inc end\n");
+	REQUIRE(world_logic_cache::read_split(folder.path("a.logic.eu07"), scenery, engine, settings, back, table, true).empty());
+	REQUIRE(std::filesystem::create_directory(folder.path("part.inc")));
+	CHECK_FALSE(world_logic_cache::read_split(folder.path("a.logic.eu07"), scenery, engine, settings, back, table, true).empty());
 }
 
 TEST_CASE("the tape splits into the segments of the map, shared by the scenarios, and those of each scenario") {

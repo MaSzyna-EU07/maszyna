@@ -940,13 +940,20 @@ Decided on 19.12.2026:
 - **Versioned.** The package has a version of its own; a newer exe reads the packages of the older versions, and nothing is
   rebuilt from text, anywhere. The caches derived from a package (the logic tape, the cache of the shapes, the height layer, the
   chunks) stay keyed to the engine hash, and a newer exe makes them again from the package on the first load.
-- **Lossless for the editor.** The package keeps the comments, the editor's marks of each layer (`//$c`, `//$o`, `//$z`, `//$h`,
-  `//$r`, `//$k`, `//$u`, `//$b`, `//$p`, `//$t`, `//$w`, `//$s`, `//$e`, `//$g` and the others), the layers, the includes with
-  the parameters of the templates, and the catenary files.
+- **Everything the editor uses is kept.** The package keeps the comments, the editor's marks of each layer (`//$c`, `//$o`,
+  `//$z`, `//$h`, `//$r`, `//$k`, `//$u`, `//$b`, `//$p`, `//$t`, `//$w`, `//$s`, `//$e`, `//$g` and the others), the layers,
+  the includes with the parameters of the templates, and the catenary files. Unknown tokens are dropped (below).
 - **Unknown tokens aren't kept.** A definition with tokens the loader doesn't know loses them on the migration and on a save, and
   the log says so once per file.
 - **The scenario in the new format.** What the starter reads of a scenario is written in the new format too, and StarterNG (a
   repository of its own) will read it from there.
+
+These decisions go against `AGENTS.md` as it stands, in its section "Game data and backward compatibility": "A code change must
+not need a change in the SVN to work" (the migration takes the text out of the SVN), "A scenery saved by the editor without using
+a new feature holds nothing the current release can't read" (the editor saves only into the package), and "Saving patches the
+scenery files by byte spans ... nor make `export_as_text` drop more of an edited node (comments, unknown tokens) than it did
+before" (unknown tokens are dropped). Those rules change in `AGENTS.md` together with the step of the migration (step 6 of the
+plan below), not before; until then every step keeps to them, behind its `eu07.ini` key.
 
 What follows from it:
 
@@ -1495,7 +1502,7 @@ Settled on 19.12.2026 (section 10, E3):
 | What the players get | the same packages, with the caches for the exe of the release |
 | Version of the package | a version of its own: a newer exe reads older packages, and nothing is rebuilt from text; the caches derived from it stay keyed to the engine |
 | The scenario for the starter | in the new format too; StarterNG reads it once it is taught to |
-| The editor | one save, into the package, lossless for the editor (comments, marks per layer, layers, includes, the parameters of templates, the catenary files), deterministic, in small files by region and layer; `.scn` only through "Export to .scn" |
+| The editor | one save, into the package, keeping everything the editor uses (comments, marks per layer, layers, includes, the parameters of templates, the catenary files; unknown tokens are dropped), deterministic, in small files by region and layer; `.scn` only through "Export to .scn" |
 | Binary files in the SVN | accepted; a text dump for `svn diff` may come later as an optional tool |
 | Unknown tokens | not kept (the log says so once per file) |
 | Old `.scn` | still read by the game for good; saved by patching by byte spans until migrated |
