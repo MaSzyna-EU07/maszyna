@@ -585,6 +585,12 @@ struct rail_search {
     double best { 3.0 * 3.0 };
     double rail { 0.0 };
     bool found { false };
+    // whether a point at Point in plan would beat the nearest one so far (consider() takes only such)
+    bool nearer( double const *Point ) const {
+        auto const dx { Point[ 0 ] - position.x };
+        auto const dz { Point[ 2 ] - position.z };
+        return dx * dx + dz * dz < best;
+    }
     void consider( double const *Point ) {
         auto const dx { Point[ 0 ] - position.x }, dz { Point[ 2 ] - position.z };
         auto const distance { dx * dx + dz * dz };
@@ -597,6 +603,9 @@ suspension_rails_near( std::string const &File, rail_search &Search ) {
     auto const *catalog { cantilevers() };
     for( auto const &suspension : Suspensions ) {
         if( suspension.removed || suspension.file != File || false == suspension.data.has_pole ) { continue; }
+        // the drop's point lies at the pole's in plan as well: a pole farther than the nearest so far is skipped before the
+        // search for its gantry, which scans all the gantries (once per part, it made loading O(N^2))
+        if( false == Search.nearer( suspension.data.pole ) ) { continue; }
         // zwis bramki: punkt słupa jest w spodzie dźwigara, nie na główce szyny (Jan 2026-12-05: zwisy całe w śniegu, choć bramka na tej
         // wysokości bez niego) - szyna z nóg bramki, na której wisi
         auto const *pole { catalog != nullptr ? catalog->pole( suspension.data.pole_type ) : nullptr };
