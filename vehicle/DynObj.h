@@ -1145,7 +1145,7 @@ public:
         return iAxleFirst ?
             Axle1.pPosition :
             Axle0.pPosition; };
-    inline double Roll() {
+    inline double Roll() const {
         return Axle1.GetRoll() + Axle0.GetRoll(); }
     inline glm::dvec3 VectorFront() const {
         return vFront; };
