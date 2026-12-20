@@ -81,12 +81,24 @@ class Wipers
 		WiperControl control{WiperControl::common}; // Control=Common|Single
 		double minPressure{0.0}; // MinPress: of the main reservoir a pneumatic wiper works above [bar]
 		double manualStrokeTime{1.0}; // ManualTime: of one stroke of a pneumatic wiper moved by its handle [s]
+		// CabWipers: how many wipers each cab of a vehicle with a cab at each end has at its glass, the first ones at the front
+		// cab, the next ones at the rear one; 0 (or all of them: one cab) not given. with it the channels of the masks of the
+		// glasses follow the wipers of the cab the crew is in, counted alike in both cabs, so the two cabs (one model) take one
+		// mask (MaskChannelWiper())
+		int cabWipers{0};
 	};
 	Config config;
 
 	// the arms of the model, as many as it animates
 	void Fit(int count);
 	int Count() const { return static_cast<int>(arms.size()); }
+	// the wiper a channel of the masks of the glasses follows (0 R .. 3 A), -1 none, of the count wipers of the vehicle, the
+	// masks read in the cab (1 the front one, -1 the rear one, 0 none). by default the wipers counted from the end of that cab:
+	// in the front cab the first one first, in the rear cab the last one first. with cabWipers (CabWipers, fewer than count)
+	// only the wipers of that cab: the first cabWipers of them in the front cab, the next ones in the rear one, in their order
+	static int MaskChannelWiper(int channel, int count, int cab, int cabWipers);
+	// CabWipers given for a vehicle of count wipers: the masks follow the wipers of a cab
+	static bool MaskByCab(int count, int cabWipers) { return cabWipers > 0 && cabWipers < count; }
 	// of the given wiper: 0 parked .. 1 at the far end, and whether it goes back
 	double const &Position(int wiper) const;
 	bool IsReturning(int wiper) const { return wiper >= 0 && wiper < Count() && arms[wiper].returning; }

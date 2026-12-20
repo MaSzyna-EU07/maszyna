@@ -391,6 +391,44 @@ TEST_CASE("wipers: a pneumatic wiper moving tells the vehicle its air works, an 
 	}
 }
 
+TEST_CASE("wipers: the channels of the masks follow the wipers from the end of the cab, by default") {
+	using W = physics::Wipers;
+	// front cab: R the first wiper, G the second ..; rear cab: R the last one, G the one before ..
+	CHECK(W::MaskChannelWiper(0, 4, 1, 0) == 0);
+	CHECK(W::MaskChannelWiper(1, 4, 1, 0) == 1);
+	CHECK(W::MaskChannelWiper(3, 4, 1, 0) == 3);
+	CHECK(W::MaskChannelWiper(0, 4, -1, 0) == 3);
+	CHECK(W::MaskChannelWiper(1, 4, -1, 0) == 2);
+	CHECK(W::MaskChannelWiper(2, 2, 1, 0) == -1); // a channel without a wiper
+	CHECK(W::MaskChannelWiper(0, 4, 0, 0) == -1); // no cab
+	// all the wipers at one cab (CabWipers=4 of 4) count as not given
+	CHECK(W::MaskChannelWiper(0, 4, -1, 4) == 3);
+	CHECK(W::MaskChannelWiper(1, 4, -1, 6) == 2);
+}
+
+TEST_CASE("wipers: with CabWipers the channels follow the wipers of the cab, alike in both cabs") {
+	using W = physics::Wipers;
+	// two at each cab, the first two at the front one: one mask for both cabs
+	CHECK(W::MaskChannelWiper(0, 4, 1, 2) == 0);
+	CHECK(W::MaskChannelWiper(1, 4, 1, 2) == 1);
+	CHECK(W::MaskChannelWiper(0, 4, -1, 2) == 2);
+	CHECK(W::MaskChannelWiper(1, 4, -1, 2) == 3);
+	CHECK(W::MaskChannelWiper(2, 4, 1, 2) == -1); // B and A follow nothing: the wipers of the other cab aren't at this glass
+	CHECK(W::MaskChannelWiper(3, 4, -1, 2) == -1);
+	CHECK(W::MaskChannelWiper(0, 4, 0, 2) == -1);
+	// one at each cab
+	CHECK(W::MaskChannelWiper(0, 2, 1, 1) == 0);
+	CHECK(W::MaskChannelWiper(0, 2, -1, 1) == 1);
+	CHECK(W::MaskChannelWiper(1, 2, -1, 1) == -1);
+	// the rear cab short of wipers: none
+	CHECK(W::MaskChannelWiper(1, 3, -1, 2) == -1);
+
+	vehicle cab{wiper_list(nlohmann::ordered_json::array({{"0", "1.0", "0.0", "0.5"}, {"3", "1.0", "0.0", "0.5"}})).set("WiperList", "CabWipers", 2)};
+	CHECK(cab->wipers.config.cabWipers == 2);
+	vehicle without{wiper_list(nlohmann::ordered_json::array({{"0", "1.0", "0.0", "0.5"}}))};
+	CHECK(without->wipers.config.cabWipers == 0);
+}
+
 TEST_CASE("wipers: a wiper the model doesn't have stands parked") {
 	auto wipers{wipersOf(physics::WiperDrive::electric)};
 	CHECK(wipers.Count() == 4);
