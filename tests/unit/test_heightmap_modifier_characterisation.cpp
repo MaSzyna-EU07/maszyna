@@ -142,7 +142,8 @@ double footOnFlat(heightmap::modifier const &Modifier) {
 }
 
 // as keptOnFlat() with the place of each probe, along the ray at X, but the ground read as the cut of the track bed reads it: from
-// a grid of 2 m (chunk_data::height_in), interpolated between its points, which can't follow the 3 m wave of the bumps
+// a grid of 2 m, each of its quads cut into two triangles as chunk_data::height_in() cuts it, which can't follow the 3 m wave of the
+// bumps
 double keptOnGrid(heightmap::modifier const &Modifier, double const X) {
 	heightmap::modifier_shape const shape{Modifier};
 	auto const &point{Modifier.points.front()};
@@ -154,11 +155,14 @@ double keptOnGrid(heightmap::modifier const &Modifier, double const X) {
 		glm::dvec2 const at{X, point.half_width + Offset};
 		auto const x0{2.0 * std::floor(at.x / 2.0)};
 		auto const z0{2.0 * std::floor(at.y / 2.0)};
-		auto const fx{(at.x - x0) / 2.0};
-		auto const fz{(at.y - z0) / 2.0};
-		auto const nearRow{std::lerp(ground(x0, z0), ground(x0 + 2.0, z0), fx)};
-		auto const farRow{std::lerp(ground(x0, z0 + 2.0), ground(x0 + 2.0, z0 + 2.0), fx)};
-		return heightmap::SlopeProbe{std::lerp(nearRow, farRow, fz), at};
+		auto const tx{(at.x - x0) / 2.0};
+		auto const tz{(at.y - z0) / 2.0};
+		if (tx + tz <= 1.0) {
+			auto const h00{ground(x0, z0)};
+			return heightmap::SlopeProbe{h00 + tx * (ground(x0 + 2.0, z0) - h00) + tz * (ground(x0, z0 + 2.0) - h00), at};
+		}
+		auto const h11{ground(x0 + 2.0, z0 + 2.0)};
+		return heightmap::SlopeProbe{h11 + (1.0 - tx) * (ground(x0, z0 + 2.0) - h11) + (1.0 - tz) * (ground(x0 + 2.0, z0) - h11), at};
 	};
 	return heightmap::SlopeKeptAlong(Modifier, point.formation, true, 0.15, 40, 0.5, probe);
 }
@@ -216,4 +220,3 @@ TEST_CASE("modifier shape: a soft foot is allowed for") {
 	CHECK(kept >= 4.0);
 	CHECK(kept <= footOnFlat(designed) + 0.5);
 }
-
