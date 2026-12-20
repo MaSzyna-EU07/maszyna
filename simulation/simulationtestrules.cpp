@@ -338,4 +338,9 @@ std::vector<std::string> source_pass_arguments(std::span<std::string const> cons
 	return arguments;
 }
 
+bool SourcePassLeavesShapesOut(global_settings const &Settings, bool const Onplanet)
+{
+	return Settings.test.build_caches && Settings.test.world_source_only && Onplanet;
+}
+
 } // namespace simulation

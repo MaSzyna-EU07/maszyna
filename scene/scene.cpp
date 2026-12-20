@@ -3396,6 +3396,10 @@ basic_region::insert( shape_node Shape, scratch_data &Scratchpad, bool const Tra
         note_insert( shape.m_data.area.center );
         if( point_inside( shape.m_data.area.center ) ) {
             // NOTE: nodes placed outside of region boundaries are discarded
+            if( shapesLeftOut ) {
+                // only where it went was wanted (LeaveShapesOut())
+                continue;
+            }
             if( shapeSpill == nullptr ) {
                 section( shape.m_data.area.center ).insert( shape );
             }
