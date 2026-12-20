@@ -107,9 +107,9 @@ void scene_walk::Begin_Pass_Cull(gfx::instance_cull *Cull, bool const Mainview)
 	m_sleeperspass = (Mainview && (m_passcull != nullptr) && Global.gfx_gpucull_sleepers);
 	if (m_sleeperspass && (false == m_passcull->drawing()))
 	{
-		for (auto &counts : m_sleeperbandcounts)
+		for (auto &[sleeperkey, sleepercounts] : m_sleeperbandcounts)
 		{
-			counts.second.clear();
+			sleepercounts.clear();
 		}
 	}
 	// the models drawn on their own go with the instances of every pass culled on the gpu
@@ -121,18 +121,18 @@ void scene_walk::Compare_Pass_Cull()
 	// the sleepers the cpu drew along the tracks, before the culling ran
 	if (m_sleeperspass)
 	{
-		for (auto const &counts : m_sleeperbandcounts)
+		for (auto const &[sleeperkey, sleepercounts] : m_sleeperbandcounts)
 		{
-			if (false == counts.second.empty())
+			if (false == sleepercounts.empty())
 			{
-				m_passcull->cpu_result(counts.first, counts.second, true);
+				m_passcull->cpu_result(sleeperkey, sleepercounts, true);
 			}
 		}
 	}
 	// and the models drawn on their own
-	for (auto const &model : m_modelcpudistances)
+	for (auto const &[modelkey, modeldistance] : m_modelcpudistances)
 	{
-		m_passcull->cpu_instance(model.first, model.second);
+		m_passcull->cpu_instance(modelkey, modeldistance);
 	}
 }
 
@@ -605,7 +605,7 @@ void scene_walk::Walk_Indirect_Draws(gfx::instance_cull const &Cull, bool const 
 				::glPushMatrix();
 				::glLoadIdentity();
 				model->Root->fSquareDist = bandmin;
-				model->Root->ReplacableSet(skins, alpha);
+				TSubModel::ReplacableSet(skins, alpha);
 				model->Root->pRoot = model;
 				m_lodfade = walk_lod_fade(group, lodbounds, band);
 				Render(model->Root);
@@ -714,7 +714,7 @@ void scene_walk::Walk_Groups_Parallel(gfx::instance_cull const &Cull, bool const
 			material_handle const *skins{nullptr};
 			auto alpha{0x30300030};
 			auto prepared{false};
-			auto const prepare = [&]() {
+			auto const prepare = [this, &Helper, &group, &model, &prepared, &skins, &alpha]() {
 				prepared = true;
 				if (group.sleepers)
 				{
@@ -777,7 +777,7 @@ void scene_walk::Walk_Groups_Parallel(gfx::instance_cull const &Cull, bool const
 					::glPushMatrix();
 					::glLoadIdentity();
 					model->Root->fSquareDist = bandmin;
-					model->Root->ReplacableSet(skins, alpha);
+					TSubModel::ReplacableSet(skins, alpha);
 					model->Root->pRoot = model;
 					Helper.m_lodfade = walk_lod_fade(group, lodbounds, band);
 					Helper.Render(model->Root);
@@ -996,7 +996,7 @@ void scene_walk::Order_Indirect_Draws()
 	m_indirectstateorder.clear();
 	m_indirectqueues.clear();
 	// the queue waits for the state of its next draw, behind the queues waiting for it already
-	auto const enqueue = [this, noneIndex](std::uint32_t const Queue) {
+	auto const enqueue = [this](std::uint32_t const Queue) {
 		auto &queue{m_indirectqueues[Queue]};
 		auto &state{m_indirectstates[m_indirectdrawstates[queue.next]]};
 		queue.link = noneIndex;

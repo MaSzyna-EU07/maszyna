@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <cstring>
+#include <format>
 
 namespace vk14
 {
@@ -173,7 +174,7 @@ bool ray_tracing::init(device const &Device, allocator &Memory, deletion_queue &
 	{
 		m_freetextures.push_back(index - 1);
 	}
-	log_info("ray traced reflections: up to " + std::to_string(m_texturecount) + " textures of the scenery, " + std::to_string(Frames) + " sets");
+	log_info(std::format("ray traced reflections: up to {} textures of the scenery, {} sets", m_texturecount, Frames));
 	return true;
 }
 
@@ -184,9 +185,9 @@ void ray_tracing::destroy()
 		return;
 	}
 	auto const handle{m_device->handle()};
-	for (auto &bottom : m_bottoms)
+	for (auto &[bottomkey, bottomstructure] : m_bottoms)
 	{
-		destroy_structure(handle, bottom.second.handle);
+		destroy_structure(handle, bottomstructure.handle);
 	}
 	m_bottoms.clear();
 	m_bottombytes = 0;
@@ -216,9 +217,9 @@ void ray_tracing::clear(std::uint64_t const Value)
 		return;
 	}
 	auto const handle{m_device->handle()};
-	for (auto &entry : m_bottoms)
+	for (auto &[bottomkey, bottomstructure] : m_bottoms)
 	{
-		m_deletions->push(Value, [handle, structure = entry.second.handle, storage = entry.second.storage, indices = entry.second.indices]() { destroy_structure(handle, structure); });
+		m_deletions->push(Value, [handle, structure = bottomstructure.handle, storage = bottomstructure.storage, indices = bottomstructure.indices]() { destroy_structure(handle, structure); });
 	}
 	m_bottoms.clear();
 	m_bottombytes = 0;

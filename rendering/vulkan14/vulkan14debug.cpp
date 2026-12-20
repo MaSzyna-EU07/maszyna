@@ -244,8 +244,8 @@ void vulkan14_renderer::draw_debug_ui()
 			ImGui::Separator();
 			scene.cabprobe.draw_debug_ui();
 			ImGui::Separator();
-			char const *contactlevels[]{"no", "low (the sun)", "medium (the sun and 2 lamps)", "high (the sun and 4 lamps)"};
-			ImGui::Combo("contact shadows (gfx.contactshadows)", &Global.gfx_contactshadows, contactlevels, IM_ARRAYSIZE(contactlevels));
+			std::array<char const *, 4> const contactlevels{"no", "low (the sun)", "medium (the sun and 2 lamps)", "high (the sun and 4 lamps)"};
+			ImGui::Combo("contact shadows (gfx.contactshadows)", &Global.gfx_contactshadows, contactlevels.data(), static_cast<int>(contactlevels.size()));
 			ImGui::SliderFloat("length of their rays, m (gfx.contactshadows.length)", &Global.gfx_contactshadows_length, 0.05f, 5.f, "%.2f", ImGuiSliderFlags_Logarithmic);
 			ImGui::SliderFloat("distance they reach, m (gfx.contactshadows.range)", &Global.gfx_contactshadows_range, 1.f, 1000.f, "%.0f", ImGuiSliderFlags_Logarithmic);
 		}
@@ -333,7 +333,7 @@ void vulkan14_renderer::draw_debug_ui()
 				ImGui::Text("moon: elevation %.1f, azimuth %.1f, lit %.0f%%, age %.1f d", moon.getAngle(), azimuth(moon.getDirection()), 100.f * moon.getIllumination(), moon.getPhase());
 			}
 			ImGui::Separator();
-			gfx::exposure_settings::draw_debug_ui(scene.exposure.values);
+			gfx::exposure_settings::draw_debug_ui(scene.exposure.values.data());
 			ImGui::Separator();
 			// dlss (gfx.antialiasing dlss), set at the start
 			if ((Global.gfx_dlss() || (m_dlssrender.x > 0)) && (Global.gfx_antialiasing != global_settings::antialiasing_mode::metalfx) && (Global.gfx_antialiasing != global_settings::antialiasing_mode::fsr))
@@ -354,8 +354,8 @@ void vulkan14_renderer::draw_debug_ui()
 			}
 			else
 			{
-				char const *modes[]{"off", "older ssao", "ground truth (gtao)"};
-				ImGui::Combo("ambient occlusion (gfx.postfx.ao)", &Global.gfx_postfx_ao, modes, IM_ARRAYSIZE(modes));
+				std::array<char const *, 3> const modes{"off", "older ssao", "ground truth (gtao)"};
+				ImGui::Combo("ambient occlusion (gfx.postfx.ao)", &Global.gfx_postfx_ao, modes.data(), static_cast<int>(modes.size()));
 				if (Global.gfx_postfx_ao == 2)
 				{
 					ImGui::SliderFloat("ao radius (m)", &Global.gfx_postfx_ao_radius, 0.1f, 10.f, "%.2f", ImGuiSliderFlags_Logarithmic);
@@ -396,8 +396,8 @@ void vulkan14_renderer::draw_debug_ui()
 	{
 		if (ImGui::Begin("Instance culling", &gfx::debug_window("Instance culling")))
 		{
-			char const *modes[]{"cpu", "gpu, drawn from its result", "cpu, compared with the gpu"};
-			ImGui::Combo("instance culling (gfx.gpucull)", &Global.gfx_gpucull, modes, IM_ARRAYSIZE(modes));
+			std::array<char const *, 3> const modes{"cpu", "gpu, drawn from its result", "cpu, compared with the gpu"};
+			ImGui::Combo("instance culling (gfx.gpucull)", &Global.gfx_gpucull, modes.data(), static_cast<int>(modes.size()));
 			if (Global.gfx_gpucull == 1)
 			{
 				ImGui::Checkbox("leave out instances hidden behind the depth drawn before them (gfx.gpucull.occlusion)", &Global.gfx_gpucull_occlusion);

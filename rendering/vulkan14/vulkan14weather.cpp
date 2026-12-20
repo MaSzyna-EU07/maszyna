@@ -661,8 +661,7 @@ template <class Context> void draw_fog(Context &ctx, weather_frame const &Frame,
 		block.occlusion_projection_view = Frame.pyramid.projection_view();
 		block.occlusion = glm::vec4{static_cast<float>(fogLevel + 1), Projection[3][2], 0.f, 0.f};
 	}
-	auto const slice{ctx.ring.allocate(sizeof(block), ctx.device.caps().limits.minUniformBufferOffsetAlignment)};
-	if (slice)
+	if (auto const slice{ctx.ring.allocate(sizeof(block), ctx.device.caps().limits.minUniformBufferOffsetAlignment)}; slice)
 	{
 		std::memcpy(slice.data, &block, sizeof(block));
 		weather.inject.run(commands,

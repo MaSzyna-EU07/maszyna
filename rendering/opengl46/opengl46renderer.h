@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "rendering/renderer.h"
 #include "rendering/openglcamera.h"
+#include "rendering/common/stringmap.h"
 #include "rendering/opengl46/opengl46light.h"
 #include "rendering/opengl46/opengl46particles.h"
 #include "rendering/opengl46/opengl46gpuparticles.h"
@@ -168,9 +169,9 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
         Unload_Texture( texture_handle const Texture ) override;
     // utility methods
     void
-        Pick_Control_Callback( std::function<void( TSubModel const *, const glm::vec2 )> Callback ) override;
+        Pick_Control_Callback( std::function<void( TSubModel const *, const glm::vec2 )> const & Callback ) override;
     void
-        Pick_Node_Callback( std::function<void( scene::basic_node * )> Callback ) override;
+        Pick_Node_Callback( std::function<void( scene::basic_node * )> const & Callback ) override;
     TSubModel const *
         Pick_Control() const override { return m_pickcontrolitem; }
     scene::basic_node const *
@@ -291,7 +292,8 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
             custom,
             vr_left,
             vr_right
-        } proj_type;
+        };
+        vp_type proj_type;
 		viewport_proj_config projection;
 
         // main msaa render target for pipeline mode
@@ -633,7 +635,8 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
     struct simulation_state {
         std::string weather;
         std::string season;
-    } m_simulationstate;
+    };
+    simulation_state m_simulationstate;
 
 	glm::vec4 m_baseambient{0.0f, 0.0f, 0.0f, 1.0f};
 	glm::vec4 m_shadowcolor{colors::shadow};
@@ -702,7 +705,7 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	std::unordered_map<gl::program const *, std::unique_ptr<gl::program>> m_multidrawprograms;
 	// the material programs with a vertex shader of their own (mat_<name>.vert), and their programs of the sun shadows
 	std::unordered_set<gl::program const *> m_ownvertexprograms;
-	std::unordered_map<gl::program const *, std::unique_ptr<gl::program>> m_materialshadowprograms[ 2 ];
+	std::array<std::unordered_map<gl::program const *, std::unique_ptr<gl::program>>, 2> m_materialshadowprograms;
 	// Prewarm_Shaders(): the programs to draw with, the next one, and a small target of the formats of the colour pass with a
 	// triangle of no area to draw
 	struct shader_prewarm
@@ -935,7 +938,7 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	double m_glasssteptime{-1.0}; // the time of the frame the glass last met the insects and the rain in
 	gl::light_data light_data;
 
-	std::unordered_map<std::string, std::shared_ptr<gl::program>> m_shaders;
+	gfx::string_map<std::shared_ptr<gl::program>> m_shaders;
 
 	std::unique_ptr<gl::program> m_line_shader;
 	gfx::geometrybank_handle m_editor_overlay_bank;
@@ -1006,7 +1009,7 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	std::unique_ptr<gl::postfx>      m_pfx_ssao;
 	std::unique_ptr<gl::postfx>      m_pfx_ssao_blur;
 	std::unique_ptr<opengl_texture> m_ssao_noise_tex;
-	glm::vec3                        m_ssao_kernel[32];
+	std::array<glm::vec3, 32>           m_ssao_kernel;
 
 	std::unique_ptr<gl::program> m_shadow_shader;
 	std::unique_ptr<gl::program> m_wire_shadow_shader; // the shadows of the wires blown aside by the wind (wireshadow.vert)
@@ -1066,7 +1069,8 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 		std::unique_ptr<gl::framebuffer> hdr_fb;
 		std::unique_ptr<opengl_texture> ldr_tex;
 		std::unique_ptr<gl::framebuffer> ldr_fb;
-	} m_preview;
+	};
+	preview_targets m_preview;
 
     static bool renderer_register;
 
@@ -1080,7 +1084,8 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 		std::uint64_t Create_Image(std::uint8_t const *Rgba, int const Width, int const Height, image_options const &Options) override;
 		std::uint64_t Update_Image(std::uint64_t const Image, std::uint8_t const *Rgba, int const Width, int const Height, image_options const &Options) override;
 		void Release_Image(std::uint64_t const Image) override;
-	} m_imgui_renderer;
+	};
+	opengl46_imgui_renderer m_imgui_renderer;
 
   imgui_renderer* GetImguiRenderer() override {
 	  return &m_imgui_renderer;

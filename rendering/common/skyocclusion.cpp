@@ -1363,7 +1363,7 @@ void sky_occlusion::filter(int const Slot)
 		for (int x = -margin; x < px + margin; ++x)
 		{
 			glm::ivec2 const world{tile.x * px + x, tile.y * px + z};
-			glm::ivec2 const worldtile{static_cast<int>(std::floor(static_cast<float>(world.x) / px)), static_cast<int>(std::floor(static_cast<float>(world.y) / px))};
+			glm::ivec2 const worldtile{static_cast<int>(std::floor(static_cast<float>(world.x) / static_cast<float>(px))), static_cast<int>(std::floor(static_cast<float>(world.y) / static_cast<float>(px)))};
 			auto const slot{slot_of(worldtile)};
 			auto const index{static_cast<std::size_t>(z + margin) * span + (x + margin)};
 			if (raster[slot] && (tiles[slot] == worldtile))
@@ -1380,8 +1380,8 @@ void sky_occlusion::filter(int const Slot)
 		}
 	}
 	// erosion then dilation of the top (the least of the largest), dilation then erosion of the ceiling
-	std::vector<float> top2(top.size(), NONE_TOP);
-	std::vector<float> ceiling2(top.size(), NONE_CEILING);
+	std::vector top2(top.size(), NONE_TOP);
+	std::vector ceiling2(top.size(), NONE_CEILING);
 	for (int z = 1; z < span - 1; ++z)
 	{
 		for (int x = 1; x < span - 1; ++x)
@@ -1455,7 +1455,7 @@ void sky_occlusion::occlude(int const Slot, tile_result &Result)
 		for (int x = -margin; x < px + margin; ++x)
 		{
 			glm::ivec2 const world{tile.x * px + x, tile.y * px + z};
-			glm::ivec2 const worldtile{static_cast<int>(std::floor(static_cast<float>(world.x) / px)), static_cast<int>(std::floor(static_cast<float>(world.y) / px))};
+			glm::ivec2 const worldtile{static_cast<int>(std::floor(static_cast<float>(world.x) / static_cast<float>(px))), static_cast<int>(std::floor(static_cast<float>(world.y) / static_cast<float>(px)))};
 			auto const slot{slot_of(worldtile)};
 			auto const index{static_cast<std::size_t>(z + margin) * span + (x + margin)};
 			if (raster[slot] && (tiles[slot] == worldtile))
@@ -1685,8 +1685,8 @@ std::string sky_occlusion::info() const
 
 void sky_occlusion::draw_debug_ui()
 {
-	char const *levels[]{"off (no occlusion)", "low (256 m, 1 m texels)", "medium (512 m, 1 m texels)", "high (512 m, 0.5 m texels)"};
-	ImGui::Combo("occlusion of the sky by the scenery (gfx.skyvisibility)", &Global.gfx_skyvisibility, levels, IM_ARRAYSIZE(levels));
+	std::array<char const *, 4> const levels{"off (no occlusion)", "low (256 m, 1 m texels)", "medium (512 m, 1 m texels)", "high (512 m, 0.5 m texels)"};
+	ImGui::Combo("occlusion of the sky by the scenery (gfx.skyvisibility)", &Global.gfx_skyvisibility, levels.data(), static_cast<int>(levels.size()));
 	ImGui::Checkbox("the sun held back too (gfx.skyvisibility.sun)", &Global.gfx_skyvisibility_sun);
 	ImGui::Checkbox("in the volumetric fog (gfx.skyvisibility.fog)", &Global.gfx_skyvisibility_fog);
 	ImGui::Checkbox("only around the tracks with the tunnel flag (gfx.skyvisibility.tunnels)", &Global.gfx_skyvisibility_tunnels);
@@ -1699,8 +1699,8 @@ void sky_occlusion::draw_debug_ui()
 	auto const light{sample(Global.pCamera.Pos)};
 	ImGui::Text("at the camera: sky %.2f, key light %.2f", light.x, light.y);
 	// a view of the square: the share of the sky, the key light or the top relative to the camera
-	char const *modes[]{"no view", "sky above the top", "sky under the ceilings", "key light on the top", "height of the top"};
-	ImGui::Combo("view", &m_previewmode, modes, IM_ARRAYSIZE(modes));
+	std::array<char const *, 5> const modes{"no view", "sky above the top", "sky under the ceilings", "key light on the top", "height of the top"};
+	ImGui::Combo("view", &m_previewmode, modes.data(), static_cast<int>(modes.size()));
 	if ((m_previewmode <= 0) || (GfxRenderer == nullptr) || (GfxRenderer->GetImguiRenderer() == nullptr))
 		return;
 	// the square as the camera sees it from above, the camera in the middle, north (+z) up

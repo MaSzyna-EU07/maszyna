@@ -286,13 +286,13 @@ bool scene_walk::Render_interior( bool const Alpha ) {
         dynamic = dynamic->Prev( Coupling::permanent );
     }
     if( Alpha ) {
-        std::sort(
-            std::begin( dynamics ), std::end( dynamics ),
+        std::ranges::sort(
+            dynamics,
             []( std::pair<float, TDynamicObject *> const &Left, std::pair<float, TDynamicObject *> const &Right ) {
                return ( Left.first ) > ( Right.first ); } );
     }
-    for( auto &walked : dynamics ) {
-        Render_lowpoly( walked.second, walked.first, true, Alpha );
+    for( auto &[walkeddistance, walkedvehicle] : dynamics ) {
+        Render_lowpoly( walkedvehicle, walkeddistance, true, Alpha );
     }
 
     return true;
@@ -311,8 +311,6 @@ bool scene_walk::Render_lowpoly( TDynamicObject *Dynamic, float const Squaredist
         glm::dvec3 const originoffset{ Dynamic->vPosition - m_renderpass.pass_camera.position() };
 
         Dynamic->ABuLittleUpdate( Squaredistance ); // ustawianie zmiennych submodeli dla wspólnego modelu
-
-        glm::mat4 mv = OpenGLMatrices.data( GL_MODELVIEW );
 
         ::glPushMatrix();
         ::glTranslated( originoffset.x, originoffset.y, originoffset.z );
@@ -404,8 +402,8 @@ void scene_walk::Render(scene::basic_region *Region)
 	m_cellqueue.clear();
 	// discard last pass's accumulated instance buckets before this pass starts.
 	// the vectors themselves are kept, so their allocations get reused by the following passes
-	for( auto &bucket : m_frame_instance_buckets ) {
-		bucket.second.clear();
+	for( auto &[bucketkey, bucketinstances] : m_frame_instance_buckets ) {
+		bucketinstances.clear();
 	}
 	// the backend gets ready for the pass (the gpu culling of the opengl renderer)
 	walk_region_begin();
@@ -1113,12 +1111,12 @@ void scene_walk::Render(TAnimModel *Instance)
 			if( Angle.x != 0.0 ) ::glRotated( Angle.x, 1.f, 0.f, 0.f );
 			if( Angle.z != 0.0 ) ::glRotated( Angle.z, 0.f, 0.f, 1.f );
 			::glScalef( scale.x, scale.y, scale.z );
-			Render( Instance->pModel, Instance->Material(), distancesquared );
+			Render( Instance->pModel, Instance->Material(), static_cast<float>( distancesquared ) );
 			::glPopMatrix();
 		}
 		else {
 			// fast path for unscaled (the common case): existing behaviour
-			Render(Instance->pModel, Instance->Material(), distancesquared, Instance->location() - m_renderpass.pass_camera.position(), Instance->vAngle);
+			Render(Instance->pModel, Instance->Material(), static_cast<float>(distancesquared), Instance->location() - m_renderpass.pass_camera.position(), Instance->vAngle);
 		}
 	    // debug data
 	    ++m_renderpass.draw_stats.models;
@@ -1448,7 +1446,7 @@ void scene_walk::Render_Instanced( TModel3d *Model, std::vector<queued_instance>
 		m_instance_lodpending.push_back( submodel->Next );
 	}
 	if( false == castsshadow ) { return; }
-	std::sort( m_instance_lodbounds.begin(), m_instance_lodbounds.end() );
+	std::ranges::sort( m_instance_lodbounds );
 	m_instance_lodbounds.erase(std::ranges::unique(m_instance_lodbounds).begin(), m_instance_lodbounds.end());
 	auto const bandcount { m_instance_lodbounds.size() + 1 };
 	// a tree of TreeGenX crossfades its levels before their bounds (treegenx.lodfade): the walks of its bands fade them out, and in
@@ -1555,7 +1553,7 @@ void scene_walk::Render_Instanced( TModel3d *Model, std::vector<queued_instance>
 			modelview[ 1 ][ 3 ] = 1.f;
 			modelview[ 2 ][ 3 ] = offset.y + record.rotationscale[ 2 ].w;
 		}
-		auto const band { static_cast<std::uint32_t>( std::upper_bound( m_instance_lodbounds.begin(), m_instance_lodbounds.end(), distance ) - m_instance_lodbounds.begin() ) };
+		auto const band { static_cast<std::uint32_t>( std::ranges::upper_bound( m_instance_lodbounds, distance ) - m_instance_lodbounds.begin() ) };
 		// how far the tree is through the crossfade before the bound of its band, where a tree has no rails (lod_fade.glsl)
 		auto const fade { ( fadesin && ( band < m_instance_lodbounds.size() ) ) ? trees::lod_fade( distance, m_instance_lodbounds[ band ] ) : 0.f };
 		if( fade > 0.f ) {
@@ -1727,7 +1725,7 @@ void scene_walk::Render_Sleepers( TTrack *Track )
 	// set of submodels -- i.e. the same LOD. Sorting turns each such LOD band
 	// into a contiguous run, letting the draw loop emit one instanced batch per
 	// band instead of one track-wide batch at a single distance.
-	std::sort( survivors.begin(), survivors.end(),
+	std::ranges::sort( survivors,
 		[]( std::pair<float, glm::mat4> const &Left, std::pair<float, glm::mat4> const &Right ) {
 			return Left.first < Right.first; } );
 
@@ -1759,7 +1757,7 @@ void scene_walk::Render_Sleepers( TTrack *Track )
 			if( submodel->Next  != nullptr ) { pending.push_back( submodel->Next ); }
 		}
 	}
-	std::sort( lodbounds.begin(), lodbounds.end() );
+	std::ranges::sort( lodbounds );
 	lodbounds.erase(std::ranges::unique(lodbounds).begin(), lodbounds.end());
 
 	// optional replacable skin: build a transient material_data so we can drive ReplacableSet
@@ -1782,8 +1780,8 @@ void scene_walk::Render_Sleepers( TTrack *Track )
 	while( band_start < total ) {
 		// the band ends at the first sleeper distance that reaches the next LOD
 		// bound above the band's starting distance.
-		auto const upperbound = std::upper_bound(
-			lodbounds.begin(), lodbounds.end(), survivors[ band_start ].first );
+		auto const upperbound = std::ranges::upper_bound(
+			lodbounds, survivors[ band_start ].first );
 		float const band_limit = ( upperbound == lodbounds.end()
 			? std::numeric_limits<float>::max()
 			: *upperbound );
@@ -2346,7 +2344,7 @@ bool scene_walk::Render(TModel3d *Model, material_data const *Material, float co
 	Model->Root->fSquareDist = Squaredistance; // zmienna globalna!
 
 	// setup
-	Model->Root->ReplacableSet((Material != nullptr ? Material->replacable_skins : nullptr), alpha);
+	TSubModel::ReplacableSet((Material != nullptr ? Material->replacable_skins : nullptr), alpha);
 
 	Model->Root->pRoot = Model;
 
@@ -2629,7 +2627,7 @@ void scene_walk::Render(TSubModel *Submodel)
 				    if (Submodel->screen_touch_list) {
                         // touch screen gradient
                         walk_program( walk_shader::pick_surface );
-                        model_ubs.param[0] = glm::vec4(1.0f - m_picksurfaceitems.size() / 255.0f, 0.0f, 0.0f, 1.0f);
+                        model_ubs.param[0] = glm::vec4(1.0f - static_cast<float>( m_picksurfaceitems.size() ) / 255.0f, 0.0f, 0.0f, 1.0f);
                         m_picksurfaceitems.emplace_back(Submodel);
                     }
                     else {
@@ -3263,11 +3261,11 @@ void scene_walk::Render_Alpha(TAnimModel *Instance)
 			if( Angle.x != 0.0 ) ::glRotated( Angle.x, 1.f, 0.f, 0.f );
 			if( Angle.z != 0.0 ) ::glRotated( Angle.z, 0.f, 0.f, 1.f );
 			::glScalef( scale.x, scale.y, scale.z );
-			Render_Alpha( Instance->pModel, Instance->Material(), distancesquared );
+			Render_Alpha( Instance->pModel, Instance->Material(), static_cast<float>( distancesquared ) );
 			::glPopMatrix();
 		}
 		else {
-			Render_Alpha(Instance->pModel, Instance->Material(), distancesquared, Instance->location() - m_renderpass.pass_camera.position(), Instance->vAngle);
+			Render_Alpha(Instance->pModel, Instance->Material(), static_cast<float>(distancesquared), Instance->location() - m_renderpass.pass_camera.position(), Instance->vAngle);
 		}
 	}
 }
@@ -3653,7 +3651,7 @@ bool scene_walk::Render_Alpha(TModel3d *Model, material_data const *Material, fl
 	Model->Root->fSquareDist = Squaredistance; // zmienna globalna!
 
 	// setup
-	Model->Root->ReplacableSet((Material != nullptr ? Material->replacable_skins : nullptr), alpha);
+	TSubModel::ReplacableSet((Material != nullptr ? Material->replacable_skins : nullptr), alpha);
 
 	Model->Root->pRoot = Model;
 
@@ -3809,7 +3807,7 @@ void scene_walk::Render_Alpha(TSubModel *Submodel)
 			{
 				// only bother if the viewer is inside the visibility cone
 				// luminosity at night is at level of ~0.1, so the overall resulting transparency in clear conditions is ~0.5 at full 'brightness'
-				auto glarelevel{std::clamp(std::max<float>(0.6f - Global.fLuminance, // reduce the glare in bright daylight
+				auto glarelevel{std::clamp(std::max<float>(static_cast<float>(0.6f - Global.fLuminance), // reduce the glare in bright daylight
 					                                  Global.Overcast - 1.f), // ensure some glare in rainy/foggy conditions
 					                  0.f, 1.f)};
 				// view angle attenuation
@@ -3872,7 +3870,7 @@ void scene_walk::Render_Alpha(TSubModel *Submodel)
 					// material configuration:
 					// limit impact of dense fog on the lights
 					auto const lightrange { std::max<float>( 500, m_fogrange * 2 ) }; // arbitrary, visibility at least 500m
-					model_ubs.fog_density = 1.0 / lightrange;
+					model_ubs.fog_density = static_cast<float>( 1.0 / lightrange );
 
 					// main draw call
 					model_ubs.emission = 1.0f;
