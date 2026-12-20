@@ -41,6 +41,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulationtest.h"
 #include "world/Track.h"
 #include "world/station.h"
+#include "world/worldgeometry.h"
 #include "input/keyboardinput.h"
 #include <algorithm>
 #include <format>
@@ -96,7 +97,7 @@ basic_event * TController::CheckTrackEventBackward(double fDirection, TTrack *Tr
             // since we're checking for events behind us discard the sources in front of the scanning vehicle
             auto const sl{ entry.second->input_location() }; // położenie komórki pamięci
             auto const sem{ sl - pos }; // wektor do komórki pamięci od końca składu
-            auto const isahead { dir.x * sem.x + dir.z * sem.z > 0 };
+            auto const isahead { world_geometry::plan_dot( dir, sem ) > 0 };
             if( End == VehicleEnd::front ? isahead : !isahead ) {
                 // iloczyn skalarny jest ujemny, gdy sygnał stoi z tyłu
                 return entry.second;
@@ -216,7 +217,7 @@ TCommandType TController::BackwardScan( double const Range )
         // najpierw sprawdzamy, czy semafor czy inny znak został przejechany
         auto const sl{e->input_location()}; // położenie komórki pamięci
         auto const pos{pVehicles[VehicleEnd::rear]->RearPosition()}; // pozycja tyłu
-        if (auto const sem{sl - pos}; dir.x * sem.x + dir.z * sem.z < 0) // wektor do komórki pamięci od końca składu
+        if (auto const sem{sl - pos}; world_geometry::plan_dot(dir, sem) < 0) // wektor do komórki pamięci od końca składu
         {
             // jeśli został minięty
             // iloczyn skalarny jest ujemny, gdy sygnał stoi z tyłu
