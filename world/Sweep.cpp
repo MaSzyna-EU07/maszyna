@@ -1132,9 +1132,9 @@ std::vector<scene::shape_node> sweep_node::create_shapes() const
 	if (false == lay_out(*this, laid))
 		return shapes;
 	auto &pieces{laid.models};
-	auto const low{laid.low};
-	auto const high{laid.high};
-	auto const anchor_shift{laid.shift};
+	auto const &low{laid.low};
+	auto const &high{laid.high};
+	auto const &anchor_shift{laid.shift};
 	auto const own{high.x - low.x};
 	auto const first{distance_at(start())};
 	auto const stretch{distance_at(end()) - first};
@@ -1159,7 +1159,7 @@ std::vector<scene::shape_node> sweep_node::create_shapes() const
 			percopy += part.vertices.size();
 	auto const limit{std::max<std::size_t>(1, vertex_limit / std::max<std::size_t>(1, percopy))};
 	if (static_cast<std::size_t>(copies) > limit)
-		ErrorLog(std::format("Bad sweep: \"{}\" would make {} copies of \"{}\", only {} are made", m_name, copies, definition.model, limit));
+		ErrorLog(std::format(R"(Bad sweep: "{}" would make {} copies of "{}", only {} are made)", m_name, copies, definition.model, limit));
 	auto const count{std::min<std::size_t>(copies, limit)};
 	struct batch
 	{

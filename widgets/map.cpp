@@ -904,17 +904,17 @@ void ui::obstacle_insert_window::render_content()
 	}
 
 	ImGui::TextUnformatted(STR_C("Insert obstacle:"));
-	for (auto const &entry : m_obstacles)
+	for (auto const &[entryFirst, entrySecond] : m_obstacles)
 	{
-		if (ImGui::Button(entry.first.c_str()))
+		if (ImGui::Button(entryFirst.c_str()))
 		{
 			std::string name(std::format("obstacle_{:f}", LocalRandom(0.0, 100000.0)));
 
-			std::string payload(name + ':' + entry.second);
+			std::string payload(name + ':' + entrySecond);
 			m_relay.post(user_command::insertmodel, 0.0, 0.0, GLFW_PRESS, 0, m_position, &payload);
 
 			auto obstacle = std::make_shared<map::obstacle>();
-			obstacle->name = entry.first;
+			obstacle->name = entryFirst;
 			obstacle->location = world_geometry::plan_point(m_position);
 			obstacle->model_name = name;
 

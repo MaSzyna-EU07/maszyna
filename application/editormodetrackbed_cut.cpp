@@ -166,16 +166,16 @@ track_bed::AxisGrid axesNear(std::vector<heightmap::modifier> const &modifiers, 
 	glm::dvec2 high{-std::numeric_limits<double>::max()};
 	for (auto const i : chosen)
 	{
-		auto const bounds{modifiers[i].bounds()};
-		low = glm::min(low, bounds.first);
-		high = glm::max(high, bounds.second);
+		auto const [boundsLow, boundsHigh]{modifiers[i].bounds()};
+		low = glm::min(low, boundsLow);
+		high = glm::max(high, boundsHigh);
 	}
 	track_bed::AxisGrid grid;
 	for (std::size_t i = 0; i < modifiers.size(); ++i)
 	{
-		auto const bounds{modifiers[i].bounds()};
-		if (modifiers[i].points.size() >= 2 && bounds.second.x >= low.x - reach && bounds.first.x <= high.x + reach && bounds.second.y >= low.y - reach &&
-		    bounds.first.y <= high.y + reach)
+		auto const [boundsLow, boundsHigh]{modifiers[i].bounds()};
+		if (modifiers[i].points.size() >= 2 && boundsHigh.x >= low.x - reach && boundsLow.x <= high.x + reach && boundsHigh.y >= low.y - reach &&
+		    boundsLow.y <= high.y + reach)
 			grid.Add(resampledModifier(modifiers[i], 1.0), i);
 	}
 	return grid;

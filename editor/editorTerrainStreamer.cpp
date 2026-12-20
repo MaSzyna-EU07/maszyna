@@ -358,8 +358,7 @@ bool terrain_streamer::open(std::string const &Name)
 	auto const manifestpath{FileOnDisk(m_directory + "terrain.yaml")};
 	if (std::error_code ec; std::filesystem::exists(manifestpath, ec))
 	{
-		std::string error;
-		if (false == heightmap::load_manifest(manifestpath, m_manifest, &error))
+		if (std::string error; false == heightmap::load_manifest(manifestpath, m_manifest, &error))
 			ErrorLog("Bad file: heightmap terrain description \"" + manifestpath + "\": " + error, logtype::file);
 	}
 	else if (false == std::filesystem::exists(m_directory, ec))
@@ -820,9 +819,9 @@ heightmap::chunk_ptr terrain_streamer::neighbour(chunk_key const &Key) const
 
 void terrain_streamer::touch_neighbours(chunk_key const &Key)
 {
-	for (auto const &offset : {chunk_key{-1, 0}, chunk_key{1, 0}, chunk_key{0, -1}, chunk_key{0, 1}})
+	for (auto const &[offsetFirst, offsetSecond] : {chunk_key{-1, 0}, chunk_key{1, 0}, chunk_key{0, -1}, chunk_key{0, 1}})
 	{
-		auto const lookup{m_chunks.find({Key.first + offset.first, Key.second + offset.second})};
+		auto const lookup{m_chunks.find({Key.first + offsetFirst, Key.second + offsetSecond})};
 		if (lookup != m_chunks.end())
 			lookup->second->m_neighbours = true;
 	}
@@ -1814,9 +1813,9 @@ bool terrain_streamer::smooth(double X, double Z, double Radius, double Amount)
 	for (auto *chunk : chunks_in(low - glm::dvec2{6.0}, high + glm::dvec2{6.0}, false))
 		before.emplace_back(chunk, (chunk->data().base.empty() || m_touchup) ? chunk->heights() : chunk->data().base);
 	auto const ground = [&](double const Gx, double const Gz, double const Fallback) {
-		for (auto const &entry : before)
-			if (entry.first->contains(Gx, Gz))
-				return entry.first->height_in(entry.second, Gx, Gz);
+		for (auto const &[entryFirst, entrySecond] : before)
+			if (entryFirst->contains(Gx, Gz))
+				return entryFirst->height_in(entrySecond, Gx, Gz);
 		return Fallback;
 	};
 	auto const finest{std::accumulate(before.begin(), before.end(), heightmap::chunk_size, [](double Value, auto const &Entry) { return std::min(Value, Entry.first->data().spacing()); })};

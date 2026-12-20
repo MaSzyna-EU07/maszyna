@@ -78,11 +78,6 @@ void CSkyDome::Generate() {
             auto const longitude = static_cast<float>(2.0 * std::numbers::pi * (float)j / longitudes);
             float const x = std::cos( longitude );
             float const y = std::sin( longitude );
-/*
-            m_vertices.emplace_back( float3( x * zr, y * zr - offset, z ) * radius );
-            // we aren't using normals, but the code is left here in case it's ever needed
-//            m_normals.emplace_back( float3( x * zr, -y * zr, -z ) );
-*/
             // cartesian to opengl swap: -x, -z, -y
             m_vertices.emplace_back( glm::vec3( -x * zr, -z - offset, -y * zr ) * radius );
             m_colours.emplace_back( glm::vec3( 0.75f, 0.75f, 0.75f ) ); // placeholder
@@ -303,7 +298,6 @@ void CSkyDome::RebuildColors() {
 
         color *= std::lerp( 1.0, horizonboost, horizonband );
 
-        //color *= ( 0.25f - vertex.y );
         m_colours[ i ] = color;
         averagecolor += color;
         if( m_vertices.size() - i <= m_tesselation * 10 + 10 ) {

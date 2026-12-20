@@ -428,7 +428,7 @@ std::string Patcher::elsewhere(std::string_view const file, std::string_view con
 	Needle const searched{found};
 	for (auto const &[name, text] : m_texts) {
 		if (name != file && searched.In(text) != std::string_view::npos)
-			return std::format("the text of an edit of \"{}\" is in \"{}\" of the package too", file, name);
+			return std::format(R"(the text of an edit of "{}" is in "{}" of the package too)", file, name);
 	}
 	return {};
 }

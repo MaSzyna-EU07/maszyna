@@ -67,7 +67,7 @@ basic_event::event_conditions::init( std::string_view const Eventname ) {
         if( tracks.back() == nullptr ) {
             // legacy compatibility behaviour, instead of disabling the event we disable the memory cell comparison test
 //            m_ignored = true; // deaktywacja
-            ErrorLog( std::format( "Bad event: \"{}\" can't test \"{}\" with {}, it isn't a track (an isolated section isn't one either), so this test passes every time", Eventname, std::get<std::string>( target ), testname ) );
+            ErrorLog( std::format( R"(Bad event: "{}" can't test "{}" with {}, it isn't a track (an isolated section isn't one either), so this test passes every time)", Eventname, std::get<std::string>( target ), testname ) );
             flags &= ~( flags::track_busy | flags::track_free ); // zerowanie flag
         }
     }
@@ -1788,7 +1788,7 @@ animation_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpad )
         if( is_keyword( Input.peek() ) ) {
             // no value: the channel is set to 0, and the keyword read is the next token of the event, not a number of it
             m_animationparams[ 0 ] = 0.0;
-            ErrorLog( std::format( "Bad event: \"{}\" (type: {}) gives no value for channel \"{}\", it's set to 0", m_name, type(), m_animationsubmodel ) );
+            ErrorLog( std::format( R"(Bad event: "{}" (type: {}) gives no value for channel "{}", it's set to 0)", m_name, type(), m_animationsubmodel ) );
             return;
         }
         Input >> m_animationparams[ 0 ];

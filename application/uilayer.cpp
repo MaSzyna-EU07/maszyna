@@ -518,7 +518,6 @@ bool ui_layer::init(GLFWwindow *Window)
 	editor_ui::register_settings();
 
 	m_imguiio->ConfigFlags |= ImGuiConfigFlags_NoMouseCursorChange;
-    // m_imguiio->ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
     // m_imguiio->ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;
 
     static const ImWchar ranges[] =
@@ -839,10 +838,10 @@ void ui_layer::render_hierarchy(){
 	ImGui::Text(STR_C("Registered nodes: %zu"), scene::Hierarchy.size());
     ImGui::BeginChild("hierarchy_list", ImVec2(500, 300), true);
 
-	for (auto &entry : scene::Hierarchy)
+	for (auto &[entryFirst, entrySecond] : scene::Hierarchy)
         {
-        	const std::string &uuid = entry.first;
-            scene::basic_node *node = entry.second;
+        	const std::string &uuid = entryFirst;
+            scene::basic_node *node = entrySecond;
 
             if (node)
             {

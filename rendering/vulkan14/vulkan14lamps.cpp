@@ -202,7 +202,7 @@ void vulkan14_renderer::render_lamp_shadows()
 	}
 }
 
-void vulkan14_renderer::render_lamp_shadow(std::size_t const Slot, bool const Vehicles, TDynamicObject *Cab)
+void vulkan14_renderer::render_lamp_shadow(std::size_t const Slot, bool const Vehicles, TDynamicObject const *Cab)
 {
 	auto &lamps{m_context->scene.lamps};
 	auto const &slot{lamps.slot(Slot)};
@@ -346,7 +346,7 @@ void vulkan14_renderer::render_headlight_shadows()
 	}
 }
 
-void vulkan14_renderer::render_headlight_shadow(std::size_t const Slot, light_array::light_record const &Light, TDynamicObject *Cab)
+void vulkan14_renderer::render_headlight_shadow(std::size_t const Slot, light_array::light_record const &Light, TDynamicObject const *Cab)
 {
 	auto &lamps{m_context->scene.lamps};
 	glm::dvec3 projector;

@@ -73,8 +73,6 @@ struct bounding_area {
         deserialize( std::istream &Input, bool const Preserveradius = true );
 };
 
-//using group_handle = std::size_t;
-
 struct node_data {
 
     double range_min { 0.0 };
@@ -377,51 +375,6 @@ lines_node::data() const {
     return m_data;
 }
 
-
-/*
-// holds geometry for specific piece of track/road/waterway
-class path_node {
-
-    friend class basic_region; // region might want to modify node content when it's being inserted
-
-public:
-// types
-    struct pathnode_data {
-        // placement and visibility
-        bounding_area area; // bounding area, in world coordinates
-        bool visible { true }; // visibility flag
-        // material data
-        material_handle material_1 { 0 };
-        material_handle material_2 { 0 };
-        lighting_data lighting;
-        TEnvironmentType environment { e_flat };
-        // geometry data
-        std::vector<world_vertex> vertices; // world space source data of the geometry
-        glm::dvec3 origin; // world position of the relative coordinate system origin
-        using geometryhandle_sequence = std::vector<geometry_handle>;
-        geometryhandle_sequence geometry_1; // geometry chunks textured with texture 1
-        geometryhandle_sequence geometry_2; // geometry chunks textured with texture 2
-    };
-// methods
-    // restores content of the node from provded input stream
-    path_node &
-        deserialize( cParser &Input, node_data const &Nodedata );
-    // binds specified track to the node
-    void
-        path( TTrack *Path ) {
-            m_path = Path; }
-    TTrack *
-        path() {
-            return m_path; }
-
-private:
-// members
-
-//    pathnode_data m_data;
-
-    TTrack * m_path;
-};
-*/
 
 
 

@@ -29,7 +29,7 @@ public:
 
 private:
 	bool parse_translation(std::istream &stream);
-	std::string parse_c_literal(const std::string &str);
+	std::string parse_c_literal(const std::string &str) const;
 	std::size_t plural_form(long long n) const;
 
 	std::unordered_map<std::string, std::string, string_hash, std::equal_to<>> lang_mapping;

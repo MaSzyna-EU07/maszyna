@@ -737,7 +737,10 @@ std::optional<old_state> old_line(std::string_view const Line, std::string &Name
 	double km{0.0};
 	try {
 		km = std::stod(number, &used);
-	} catch (std::logic_error const &) {
+	} catch (std::invalid_argument const &) {
+		// the invalid argument and the out of range errors which std::stod throws
+		return std::nullopt;
+	} catch (std::out_of_range const &) {
 		// the invalid argument and the out of range errors which std::stod throws
 		return std::nullopt;
 	}

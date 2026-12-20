@@ -340,7 +340,7 @@ void splitter::open(parser_tape::include_entry const &Entry, bool const Inner) {
 		return;
 	}
 	if (false == Entry.placed || Entry.end > static_cast<std::int64_t>(parent->bytes.size())) {
-		fail_run(std::format("the include of \"{}\" in \"{}\" has no place known in it", name(Entry.file), name(Entry.parent)));
+		fail_run(std::format(R"(the include of "{}" in "{}" has no place known in it)", name(Entry.file), name(Entry.parent)));
 		return;
 	}
 	auto ahead{parent->pending + gap(*parent, Entry.begin)};
@@ -400,7 +400,7 @@ void splitter::first_token(parser_tape::state const &State, std::size_t const In
 		return;
 	}
 	if (State.file != m_open.back().entry.file) {
-		fail_run(std::format("a token of \"{}\" where \"{}\" is read", name(State.file), name(m_open.back().entry.file)));
+		fail_run(std::format(R"(a token of "{}" where "{}" is read)", name(State.file), name(m_open.back().entry.file)));
 		return;
 	}
 	Read.member = false;

@@ -116,8 +116,6 @@ void TDynamicObject::RaLightsSet(int head, int rear)
     if( head >= 0 ) {
         auto const vehicleend { iDirection > 0 ? VehicleEnd::front : VehicleEnd::rear };
         physics->SetLitLights( vehicleend, head & iInventory[vehicleend] );
-		bool tLeft = physics->LitLights()[vehicleend] & (light::auxiliary_left | light::headlight_left); // roboczo czy jakiekolwiek swiatlo z lewej jest zapalone
-		bool tRight = physics->LitLights()[vehicleend] & (light::auxiliary_right | light::headlight_right); // a tu z prawej
         // the dimming and the high beam switches of the driver, as SetLightDimmings() has them
         SetLightDimmings();
 

@@ -288,7 +288,7 @@ private:
 
 	std::vector<gauge_line> const &m_lines;
 	double m_margin{0.0};
-	mutable std::vector<gauge::place> m_ring; // reused by the checks
+	mutable std::vector<gauge::place> m_ring; // reused by the checks // NOSONAR: the checks of a corridor run on the UI thread only
 	std::unordered_map<std::uint64_t, std::vector<entry>> m_cells;
 	std::unordered_set<std::uint64_t> m_regions;
 };

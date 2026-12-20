@@ -543,8 +543,7 @@ void editor_mode::digitize_all(int *Kept, int *Failed)
 		if (alignment_store::on_track(*track).has_value())
 			continue;
 		editor_track::chain chain;
-		std::string error;
-		if (false == editor_track::find_run(*track, kDrawnReach, chain, error) || chain.tracks.empty())
+		if (std::string error; false == editor_track::find_run(*track, kDrawnReach, chain, error) || chain.tracks.empty())
 		{
 			visited.insert(track);
 			continue;
@@ -593,8 +592,7 @@ int editor_mode::digitize_parts(editor_track::chain const &Chain, std::string *R
 	for (auto const &[first, last] : {std::pair<std::size_t, std::size_t>{0, split - 1}, std::pair<std::size_t, std::size_t>{split, count - 1}})
 	{
 		editor_track::chain part;
-		std::string error;
-		if (editor_track::find_chain(Chain.tracks[first], Chain.tracks[last], part, error) && part.tracks.size() == last - first + 1)
+		if (std::string error; editor_track::find_chain(Chain.tracks[first], Chain.tracks[last], part, error) && part.tracks.size() == last - first + 1)
 			parts += digitize_parts(part, Reason, Skipped);
 		else
 			Skipped += static_cast<int>(last - first + 1);

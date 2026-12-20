@@ -464,8 +464,7 @@ bool editor_mode::tracks_editable(std::vector<TTrack *> const &Tracks, std::stri
 {
 	for (auto const *track : Tracks)
 	{
-		std::string reason;
-		if (track != nullptr && false == editor_track::can_edit_geometry(*track, reason))
+		if (std::string reason; track != nullptr && false == editor_track::can_edit_geometry(*track, reason))
 		{
 			Reason = name_of(*track) + ": " + reason;
 			return false;
@@ -2463,8 +2462,7 @@ void editor_mode::draw_empty_scenery_hint()
 {
 	if (m_terrain_open || (m_track_tab != track_tab::path && m_track_tab != track_tab::lay) || (m_lay.active && false == m_lay.points.empty()) || m_first_steps_open || ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel))
 		return;
-	auto const &paths{simulation::Paths.sequence()};
-	if (std::ranges::any_of(paths, [](TTrack const *Track) { return Track != nullptr && false == Track->m_editorremoved; }))
+	if (auto const &paths{simulation::Paths.sequence()}; std::ranges::any_of(paths, [](TTrack const *Track) { return Track != nullptr && false == Track->m_editorremoved; }))
 		return;
 	// a scenery of models alone, such as one put up to look at a model, isn't one to lay tracks in
 	if (std::ranges::any_of(simulation::Instances.sequence(), [](TAnimModel const *Instance) { return Instance != nullptr; }))
@@ -2501,12 +2499,12 @@ void editor_mode::draw_empty_scenery_hint()
 	auto const big{font * 1.25f};
 	list->AddText(nullptr, big, ImVec2(top.x + pad + icon + pad * 0.6f, std::round(top.y + pad + (icon - big) * 0.5f)), ImGui::GetColorU32(ImGuiCol_Text), title);
 	auto y{top.y + pad + icon + pad * 0.5f};
-	for (auto const &row : rows)
+	for (auto const &[rowFirst, rowSecond] : rows)
 	{
-		auto const text{STR_C(row.second)};
+		auto const text{STR_C(rowSecond)};
 		auto const size{ImGui::CalcTextSize(text, nullptr, false, wrap)};
 		auto const line{std::max(picture, size.y)};
-		gesture_draw(*list, ImVec2(top.x + pad, std::round(y + (line - picture) * 0.5f)), picture, gesture_picture(row.first), ImGui::GetColorU32(ImGuiCol_Text));
+		gesture_draw(*list, ImVec2(top.x + pad, std::round(y + (line - picture) * 0.5f)), picture, gesture_picture(rowFirst), ImGui::GetColorU32(ImGuiCol_Text));
 		list->AddText(nullptr, 0.0f, ImVec2(top.x + pad + column, std::round(y + (line - size.y) * 0.5f)), ImGui::GetColorU32(ImGuiCol_Text, 0.85f), text, nullptr, wrap);
 		y += line + pad * 0.45f;
 	}
@@ -2629,8 +2627,7 @@ void editor_mode::draw_blade_tips() const
 		glm::dvec3 const across{-direction.y * 1.6, 0.0, direction.x * 1.6};
 		projection.line(drawlist, at - across, at + across, IM_COL32(0, 0, 0, 170), Width + 3.0f);
 		projection.line(drawlist, at - across, at + across, Colour, Width);
-		ImVec2 screen;
-		if (projection.project(at + across * static_cast<double>(Side), screen))
+		if (ImVec2 screen; projection.project(at + across * static_cast<double>(Side), screen))
 		{
 			auto const size{ImGui::CalcTextSize(Label)};
 			ImVec2 const corner{Side > 0 ? screen.x + 6.0f : screen.x - 6.0f - size.x, screen.y - 0.5f * size.y};

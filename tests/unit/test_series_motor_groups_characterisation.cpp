@@ -46,24 +46,36 @@ physics::SeriesMotor make_motor() {
 	return motor;
 }
 
-void run_case(int const Groups, bool const ByBogie, double const Overcurrent, double const SlipVoltage, unsigned const Closed, int const Stage, double const Speed, bool const Blowers, fingerprint &Print) {
+// one case of the grid: the set of groups, which of them are closed, the stage, the speed of the motors and the blowers
+struct grid_case {
+	int groups;
+	bool byBogie;
+	double overcurrent;
+	double slipVoltage;
+	unsigned closed;
+	int stage;
+	double speed;
+	bool blowers;
+};
+
+void run_case(grid_case const &Case, fingerprint &Print) {
 	LinearSource const source;
 	auto const motor{make_motor()};
 	physics::SeriesMotorGroups groups;
-	groups.config.groups = Groups;
+	groups.config.groups = Case.groups;
 	groups.config.inSeries = 2;
-	groups.config.byBogie = ByBogie;
+	groups.config.byBogie = Case.byBogie;
 	groups.config.fieldShares = {1.0, 0.6, 0.4};
-	groups.config.overcurrent = Overcurrent;
-	groups.config.slipVoltage = SlipVoltage;
+	groups.config.overcurrent = Case.overcurrent;
+	groups.config.slipVoltage = Case.slipVoltage;
 	REQUIRE(groups.IsDefined());
 	physics::SeriesMotorGroups::Inputs in;
 	for (std::size_t motorIndex = 0; motorIndex < groups.Motors(); ++motorIndex)
-		in.omega[motorIndex] = Speed * (1.0 + 0.04 * static_cast<double>(motorIndex % 3));
+		in.omega[motorIndex] = Case.speed * (1.0 + 0.04 * static_cast<double>(motorIndex % 3));
 	for (std::size_t group = 0; group < physics::SeriesMotorGroups::maxGroups; ++group)
-		in.closed[group] = ((Closed >> group) & 1U) != 0;
-	in.stage = Stage;
-	in.blowers = Blowers;
+		in.closed[group] = ((Case.closed >> group) & 1U) != 0;
+	in.stage = Case.stage;
+	in.blowers = Case.blowers;
 	in.dt = 0.1;
 	for (int step = 0; step < 8; ++step) {
 		in.ambient = 15.0 + step;
@@ -86,6 +98,33 @@ void run_case(int const Groups, bool const ByBogie, double const Overcurrent, do
 	}
 }
 
+// the speeds and the blowers of one stage of one set of closed groups; the number of the cases run
+int run_speeds(grid_case Case, fingerprint &Print) {
+	int cases{0};
+	for (auto const speed : {0.0, 60.0, 180.0}) {
+		for (auto const blowers : {false, true}) {
+			Case.speed = speed;
+			Case.blowers = blowers;
+			run_case(Case, Print);
+			++cases;
+		}
+	}
+	return cases;
+}
+
+// the closed groups and the stages of one set of groups
+int run_closed(grid_case Case, fingerprint &Print) {
+	int cases{0};
+	for (unsigned closed = 0; closed < (1U << Case.groups); ++closed) {
+		for (auto const stage : {0, 1, 2}) {
+			Case.closed = closed;
+			Case.stage = stage;
+			cases += run_speeds(Case, Print);
+		}
+	}
+	return cases;
+}
+
 } // namespace
 
 TEST_CASE("series motor groups: the step of groups with the fields behind the armatures over a grid") {
@@ -95,16 +134,7 @@ TEST_CASE("series motor groups: the step of groups with the fields behind the ar
 		for (auto const byBogie : {false, true}) {
 			for (auto const overcurrent : {0.0, 1500.0}) {
 				for (auto const slip : {0.0, 20.0}) {
-					for (unsigned closed = 0; closed < (1U << groups); ++closed) {
-						for (auto const stage : {0, 1, 2}) {
-							for (auto const speed : {0.0, 60.0, 180.0}) {
-								for (auto const blowers : {false, true}) {
-									run_case(groups, byBogie, overcurrent, slip, closed, stage, speed, blowers, print);
-									++cases;
-								}
-							}
-						}
-					}
+					cases += run_closed(grid_case{groups, byBogie, overcurrent, slip, 0U, 0, 0.0, false}, print);
 				}
 			}
 		}

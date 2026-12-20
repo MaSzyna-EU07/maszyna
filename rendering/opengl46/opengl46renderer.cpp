@@ -81,12 +81,12 @@ ErrorCallback( GLenum source, GLenum type, GLuint id, GLenum severity, GLsizei l
         type == GL_DEBUG_TYPE_OTHER ? "other" :
         "unknown" };
 */
-    auto const severitystring {
-        severity == GL_DEBUG_SEVERITY_HIGH ? "high severity" :
-        severity == GL_DEBUG_SEVERITY_MEDIUM ? "medium severity" :
-        severity == GL_DEBUG_SEVERITY_LOW ? "low severity" :
-        severity == GL_DEBUG_SEVERITY_NOTIFICATION ? "notification" :
-        "unknown" };
+    auto const severitystring { [ severity ]() -> char const * {
+        if( severity == GL_DEBUG_SEVERITY_HIGH ) { return "high severity"; }
+        if( severity == GL_DEBUG_SEVERITY_MEDIUM ) { return "medium severity"; }
+        if( severity == GL_DEBUG_SEVERITY_LOW ) { return "low severity"; }
+        if( severity == GL_DEBUG_SEVERITY_NOTIFICATION ) { return "notification"; }
+        return "unknown"; }() };
 
     ErrorLog(
         "bad gfx code: " + std::string( type == GL_DEBUG_TYPE_ERROR ? "** GL ERROR ** " : "" )
@@ -271,7 +271,7 @@ bool opengl46_renderer::Init(GLFWwindow *Window)
 		GLint alignment{256};
 		glGetIntegerv(GL_SHADER_STORAGE_BUFFER_OFFSET_ALIGNMENT, &alignment);
 		if ((alignment <= 0) || (sizeof(gl::model_ubs) % static_cast<std::size_t>(alignment) != 0))
-			throw gl::shader_exception("storage buffer offset alignment of " + std::to_string(alignment) + " bytes");
+			throw gl::shader_exception(std::format("storage buffer offset alignment of {} bytes", alignment));
 		std::string const defines{"#define MODEL_DRAWS 1\n"};
 		m_vertex_multidraw_shader = std::make_unique<gl::shader>("vertex.vert", defines);
 		gl::shader prepassvertex("depthprepass.vert", defines);
@@ -352,7 +352,7 @@ bool opengl46_renderer::Init(GLFWwindow *Window)
 		s = glm::normalize(s) * rnd(gen);
 		float scale = float(i) / 32.0f;
 		scale = glm::mix(0.1f, 1.0f, scale * scale); // accelerating interpolant
-		m_ssao_kernel[i] = s * scale;
+		m_ssao_kernel[static_cast<std::size_t>(i)] = s * scale;
 	}
 
 	// Generate 4x4 noise texture (random rotation vectors in XY)
@@ -419,13 +419,13 @@ bool opengl46_renderer::Init(GLFWwindow *Window)
 	{
 		m_shadow_fb = std::make_unique<gl::framebuffer>();
 		m_shadow_tex = std::make_unique<opengl_texture>();
-		m_shadow_tex->alloc_rendertarget(Global.gfx_format_depth, GL_DEPTH_COMPONENT, m_shadowbuffersize, m_shadowbuffersize, m_shadowpass.size());
+		m_shadow_tex->alloc_rendertarget(Global.gfx_format_depth, GL_DEPTH_COMPONENT, m_shadowbuffersize, m_shadowbuffersize, static_cast<int>(m_shadowpass.size()));
 		// only the shadow sampler reads through the depth comparison; depth targets read as plain values must not have it
 		glTextureParameteri(m_shadow_tex->id, GL_TEXTURE_COMPARE_MODE, GL_COMPARE_REF_TO_TEXTURE);
 		// stand-in for the shadow map, for the shaders which are drawn without one: a shadow sampler with no depth texture
 		// to read from is undefined. the stand-in is cleared to the far end, so it shadows nothing
 		m_shadow_empty_tex = std::make_unique<opengl_texture>();
-		m_shadow_empty_tex->alloc_rendertarget(Global.gfx_format_depth, GL_DEPTH_COMPONENT, 1, 1, m_shadowpass.size());
+		m_shadow_empty_tex->alloc_rendertarget(Global.gfx_format_depth, GL_DEPTH_COMPONENT, 1, 1, static_cast<int>(m_shadowpass.size()));
 		glTextureParameteri(m_shadow_empty_tex->id, GL_TEXTURE_COMPARE_MODE, GL_COMPARE_REF_TO_TEXTURE);
 		float const farthest{0.f};
 		glClearTexImage(m_shadow_empty_tex->id, 0, GL_DEPTH_COMPONENT, GL_FLOAT, &farthest);
@@ -567,7 +567,7 @@ bool opengl46_renderer::init_viewport(viewport_config &vp)
 
 	glfwMakeContextCurrent(vp.window);
 
-	WriteLog("init viewport: " + std::to_string(vp.width) + " x " + std::to_string(vp.height));
+	WriteLog(std::format("init viewport: {} x {}", vp.width, vp.height));
 
     if (vp.real_window)
         glfwSwapInterval( Global.VSync ? 1 : 0 );
@@ -753,7 +753,7 @@ bool opengl46_renderer::Render()
 	opengl_texture::reset_unit_cache();
 	Timer::subsystem.gfx_total.start();
 
-	if (std::optional<int64_t> result = m_timequery->result(); result) {
+	if (std::optional<int64_t> result = m_timequery->result(); result.has_value()) {
 		m_gllasttime = *result;
 		m_timequery->begin();
 	}
@@ -961,7 +961,7 @@ void opengl46_renderer::SwapBuffers()
             auto const count = []( unsigned int const Value ) {
                 auto text { std::to_string( Value ) };
                 return std::string( std::max<int>( 0, 6 - static_cast<int>( text.size() ) ), ' ' ) + text; };
-            auto const nearlimit { std::to_string( static_cast<int>( Timer::subsystem.VEHICLE_NEAR ) ) + " m" };
+            auto const nearlimit { std::to_string( static_cast<int>( Timer::subsystem_stopwatches::VEHICLE_NEAR ) ) + " m" };
             text += timeline(
                 3,
                 ( counts.threads > 1 ?
@@ -980,7 +980,7 @@ void opengl46_renderer::SwapBuffers()
                         counts.movedAhead ),
                     "" );
             }
-            char const *const kindnames[] = { "rail, within ", "rail, farther", "road, within ", "road, farther" };
+            std::array<char const *, 4> const kindnames{ "rail, within ", "rail, farther", "road, within ", "road, farther" };
             text += timeline( 3, "by kind (near: " + nearlimit + ")", " count  stand  forces  update" );
             for( std::size_t kind = 0; kind < 4; ++kind ) {
                 text += timeline(
@@ -1147,7 +1147,7 @@ void opengl46_renderer::SwapBuffers()
         }
         shadowcascadestext += " m, texels";
         for( std::size_t cascade = 0; cascade < gl::MAX_CASCADES; ++cascade ) {
-            shadowcascadestext += " " + to_string( 100.f * fit.drawn[ cascade ] / m_shadowbuffersize, 1 );
+            shadowcascadestext += " " + to_string( 100.f * fit.drawn[ cascade ] / static_cast<float>( m_shadowbuffersize ), 1 );
         }
         shadowcascadestext += " cm";
         if( Global.gfx_shadow_cascade_interval > 1 ) {
@@ -1157,7 +1157,7 @@ void opengl46_renderer::SwapBuffers()
             if( fit.fitted ) {
                 shadowcascadestext += " (whole slices";
                 for( std::size_t cascade = 0; cascade < gl::MAX_CASCADES; ++cascade ) {
-                    shadowcascadestext += " " + to_string( 100.f * fit.slice[ cascade ] / m_shadowbuffersize, 1 );
+                    shadowcascadestext += " " + to_string( 100.f * fit.slice[ cascade ] / static_cast<float>( m_shadowbuffersize ), 1 );
                 }
                 shadowcascadestext +=
                     "), fitted to pixels " + to_string( fit.depthmin, 2 ) + "-" + to_string( fit.depthmax, 1 ) + " m "
@@ -1466,8 +1466,8 @@ void opengl46_renderer::draw_debug_ui()
     	    ImGui::Separator();
     	    m_localshadows.draw_debug_ui();
     	    ImGui::Separator();
-    	    char const *contactlevels[]{"no", "low (the sun)", "medium (the sun and 2 lamps)", "high (the sun and 4 lamps)"};
-    	    ImGui::Combo("contact shadows (gfx.contactshadows)", &Global.gfx_contactshadows, contactlevels, IM_ARRAYSIZE(contactlevels));
+    	    std::array<char const *, 4> const contactlevels{"no", "low (the sun)", "medium (the sun and 2 lamps)", "high (the sun and 4 lamps)"};
+    	    ImGui::Combo("contact shadows (gfx.contactshadows)", &Global.gfx_contactshadows, contactlevels.data(), static_cast<int>(contactlevels.size()));
     	    ImGui::SliderFloat("length of their rays, m (gfx.contactshadows.length)", &Global.gfx_contactshadows_length, 0.05f, 5.f, "%.2f", ImGuiSliderFlags_Logarithmic);
     	    ImGui::SliderFloat("distance they reach, m (gfx.contactshadows.range)", &Global.gfx_contactshadows_range, 1.f, 1000.f, "%.0f", ImGuiSliderFlags_Logarithmic);
     	}
@@ -1492,7 +1492,7 @@ void opengl46_renderer::draw_debug_ui()
     	    {
     	        for (std::size_t cascade = 0; cascade < gl::MAX_CASCADES; ++cascade)
     	            ImGui::Text("cascade %d: to %.1f m, map %.1f m across (whole slice %.1f m), texel %.1f cm", static_cast<int>(cascade + 1), fit.splits[cascade + 1],
-    	                        fit.drawn[cascade], fit.slice[cascade], 100.f * fit.drawn[cascade] / m_shadowbuffersize);
+    	                        fit.drawn[cascade], fit.slice[cascade], 100.f * fit.drawn[cascade] / static_cast<float>( m_shadowbuffersize ));
     	    }
     	}
     	ImGui::End();
@@ -1558,8 +1558,8 @@ void opengl46_renderer::draw_debug_ui()
     {
     	if (ImGui::Begin("Instance culling", &gfx::debug_window("Instance culling")))
     	{
-    	    char const *modes[]{"cpu", "gpu, drawn from its result", "cpu, compared with the gpu"};
-    	    ImGui::Combo("instance culling (gfx.gpucull)", &Global.gfx_gpucull, modes, IM_ARRAYSIZE(modes));
+    	    std::array<char const *, 3> const modes{"cpu", "gpu, drawn from its result", "cpu, compared with the gpu"};
+    	    ImGui::Combo("instance culling (gfx.gpucull)", &Global.gfx_gpucull, modes.data(), static_cast<int>(modes.size()));
     	    if (Global.gfx_gpucull == 1)
     	    {
     	        ImGui::Checkbox("leave out instances hidden behind the depth drawn before them (gfx.gpucull.occlusion)", &Global.gfx_gpucull_occlusion);
@@ -1632,7 +1632,6 @@ void opengl46_renderer::Render_pass(viewport_config &vp, rendermode const Mode)
 		glDebug("rendermode::color");
 
 		glDebug("context switch");
-		static bool was_made = false;
 
 		if (m_current_viewport != &vp)
 		{
@@ -1695,11 +1694,11 @@ void opengl46_renderer::Render_pass(viewport_config &vp, rendermode const Mode)
 			}
 		};
 
-		scene_ubs.time = Timer::GetTime();
+		scene_ubs.time = static_cast<float>(Timer::GetTime());
 		{
-			float percipitation_intensity = glm::saturate(Global.Overcast - 1.);
+			float percipitation_intensity = static_cast<float>(glm::saturate(Global.Overcast - 1.));
 			scene_ubs.rain_params.x = percipitation_intensity; // % amount of droplets
-			scene_ubs.rain_params.y = glm::mix(15., 1., percipitation_intensity); // Regeneration time
+			scene_ubs.rain_params.y = static_cast<float>(glm::mix(15., 1., percipitation_intensity)); // Regeneration time
 			scene_ubs.rain_params.z = (Global.Weather == "snow:" ? 1.f : 0.f); // flakes on the glass in place of the drops
 			scene_ubs.rain_params.w = Global.AirTemperature; // how fast the flakes melt
 			{
@@ -2291,7 +2290,7 @@ if (!Global.gfx_skippipeline)
 
                 glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 
-                vp.backbuffer_tex->unbind(0);
+                opengl_texture::unbind(0);
             }
 
             opengl_texture::reset_unit_cache();
@@ -2352,7 +2351,7 @@ if (!Global.gfx_skippipeline)
         for( auto idx = 0; idx < m_shadowpass.size(); ++idx ) {
 
             // the pass is drawn for the main view only
-            static char const *const gpuparts[] = { "sun shadows 1", "sun shadows 2", "sun shadows 3" };
+            static constexpr std::array<char const *, 3> gpuparts{ "sun shadows 1", "sun shadows 2", "sun shadows 3" };
             static_assert( std::size( gpuparts ) == std::tuple_size_v<decltype( m_shadowpass )> );
             m_gputimeline.next( gpuparts[ idx ] );
             m_cputimeline.next( gpuparts[ idx ] );
@@ -2401,7 +2400,7 @@ if (!Global.gfx_skippipeline)
                 }
             }
         }
-		m_shadow_fb->unbind();
+		gl::framebuffer::unbind();
 		scene_ubs.inv_view = colorinvview;
 		scene_ubs.camera_hi = colorcamerahi;
 		scene_ubs.camera_lo = colorcameralo;
@@ -2449,7 +2448,7 @@ if (!Global.gfx_skippipeline)
 		// the passes after this one expect the state the opaque scenery left behind (depth writes on, no blending)
 		setup_drawing(false);
 
-		m_env_fb->unbind();
+		gl::framebuffer::unbind();
 
 		glDebug("rendermode::reflections end");
 
@@ -2480,7 +2479,7 @@ if (!Global.gfx_skippipeline)
 			Render(simulation::Train->Dynamic());
 		}
 
-		m_pick_fb->unbind();
+		gl::framebuffer::unbind();
 
 		glDebug("rendermode::pickcontrols end");
 		break;
@@ -2813,10 +2812,10 @@ void opengl46_renderer::setup_pass(viewport_config &Viewport, renderpass_config 
 		// get coordinates for a sample texel...
 		auto shadowmaptexel = glm::vec2{camera.projection() * glm::mat4{viewmatrix} * glm::vec4{0.f, 0.f, 0.f, 1.f}};
 		// ...convert result from clip space to texture coordinates, and calculate adjustment...
-		shadowmaptexel *= m_shadowbuffersize * 0.5f;
+		shadowmaptexel *= static_cast<float>(m_shadowbuffersize) * 0.5f;
 		auto shadowmapadjustment = glm::round(shadowmaptexel) - shadowmaptexel;
 		// ...transform coordinate change back to homogenous light space...
-		shadowmapadjustment /= m_shadowbuffersize * 0.5f;
+		shadowmapadjustment /= static_cast<float>(m_shadowbuffersize) * 0.5f;
 		// ... and bake the adjustment into the projection matrix
 		camera.projection() = glm::translate(glm::mat4{1.f}, glm::vec3{shadowmapadjustment, 0.f}) * camera.projection();
 		// the casters whose shadows can't fall on that view are left out, with the map of an earlier frame kept only while they hold it
@@ -2869,9 +2868,9 @@ void opengl46_renderer::setup_pass(viewport_config &Viewport, renderpass_config 
 		// the faces of the map are drawn over a few frames. each is drawn from the place the camera was at
 		// when the update began, so they fit together along the edges when the camera moves in the meantime
 		camera.position() = m_environmentupdatelocation;
-		glm::dvec3 const cubefacetargetvectors[6] = {{1.0, 0.0, 0.0}, {-1.0, 0.0, 0.0}, {0.0, 1.0, 0.0}, {0.0, -1.0, 0.0}, {0.0, 0.0, 1.0}, {0.0, 0.0, -1.0}};
-		glm::dvec3 const cubefaceupvectors[6] = {{0.0, -1.0, 0.0}, {0.0, -1.0, 0.0}, {0.0, 0.0, 1.0}, {0.0, 0.0, -1.0}, {0.0, -1.0, 0.0}, {0.0, -1.0, 0.0}};
-		auto const cubefaceindex = m_environmentcubetextureface;
+		std::array<glm::dvec3, 6> const cubefacetargetvectors{{{1.0, 0.0, 0.0}, {-1.0, 0.0, 0.0}, {0.0, 1.0, 0.0}, {0.0, -1.0, 0.0}, {0.0, 0.0, 1.0}, {0.0, 0.0, -1.0}}};
+		std::array<glm::dvec3, 6> const cubefaceupvectors{{{0.0, -1.0, 0.0}, {0.0, -1.0, 0.0}, {0.0, 0.0, 1.0}, {0.0, 0.0, -1.0}, {0.0, -1.0, 0.0}, {0.0, -1.0, 0.0}}};
+		auto const cubefaceindex = static_cast<std::size_t>(m_environmentcubetextureface);
 		viewmatrix *= glm::lookAt(camera.position(), camera.position() + cubefacetargetvectors[cubefaceindex], cubefaceupvectors[cubefaceindex]);
 		// projection
 		float znear = 0.1f * Global.ZoomFactor;
@@ -3211,7 +3210,7 @@ bool opengl46_renderer::Render(world_environment const *Environment)
 		Bind_Texture(0, m_moontexture);
     	glm::vec3 mooncolor(1.0f, 0.9490196f, 0.9058824f);
 		// fade the moon if it's near the sun in the sky, especially during the day
-		float visibility = std::max<float>(0.f, 1.0 - 0.5 * Global.fLuminance - 0.65 * std::max(0.f, glm::dot(Environment->m_sun.getDirection(), Environment->m_moon.getDirection()))) * overcastfactor;
+		float visibility = std::max<float>(0.f, static_cast<float>(1.0 - 0.5 * Global.fLuminance - 0.65 * std::max(0.f, glm::dot(Environment->m_sun.getDirection(), Environment->m_moon.getDirection())))) * overcastfactor;
 		if (mainview && (false == Global.gfx_skippipeline))
 		{
 			// in the image of the frame the moon is as bright as its surface in the sunlight: about the diffuse colour of the
@@ -3578,7 +3577,7 @@ void opengl46_renderer::Bind_Material( material_handle const Material, TSubModel
                 src = glm::vec4 { colors::RGBtoHSV( glm::vec3 { src } ).z };
             }
 			for (size_t j = 0; j < entry.size; j++)
-				model_ubs.param[entry.location][entry.offset + j] = src[j];
+				model_ubs.param[entry.location][static_cast<glm::length_t>(entry.offset + j)] = src[static_cast<glm::length_t>(j)];
 		}
         if( material.opacity ) {
             model_ubs.opacity = (
@@ -3677,7 +3676,7 @@ void opengl46_renderer::Bind_Material( material_handle const Material, TSubModel
 				if (opengl_texture::units[i] != tex.id)
 				{
 					opengl_texture::units[i] = tex.id;
-					lastdiff = i + 1;
+					lastdiff = static_cast<GLuint>(i + 1);
 				}
 			}
 			else
@@ -3935,18 +3934,26 @@ int opengl46_renderer::Prepass_Class( material_handle const Material )
 	if( auto const lookup { m_prepassclasses.find( static_cast<gl::program const *>( material.shader.get() ) ) }; lookup != m_prepassclasses.end() ) { return lookup->second; }
 
 	// names the programs are fetched by: mat_<name>.frag
-	static std::unordered_set<std::string> const alphatested {
+	static gfx::string_set const alphatested {
 		"default", "default_1", "default_2", "default_detail", "default_specgloss",
 		"detail_normalmap", "detail_normalmap_specgloss", "normalmap", "normalmap_specgloss",
 		"reflmap", "reflmap_specgloss", "shadowlessnormalmap", "shadowlessnormalmap_specgloss",
 		"sunlessnormalmap", "sunlessnormalmap_specgloss",
 		"trackblend", "trackblend_normalmap", "trackblend_specgloss",
 		"pbr", "pbr_detail", "pbr_coat", "leaves" };
-	static std::unordered_set<std::string> const solid { "colored", "default_0", "terrain", "water", "water_specgloss", "invalid" };
+	static gfx::string_set const solid { "colored", "default_0", "terrain", "water", "water_specgloss", "invalid" };
 	auto prepassclass { 0 };
-	for( auto const &shader : m_shaders ) {
-		if( shader.second.get() != material.shader.get() ) { continue; }
-		prepassclass = ( alphatested.contains( shader.first ) ? 2 : solid.contains( shader.first ) ? 1 : 0 );
+	for( auto const &[shadername, shaderprogram] : m_shaders ) {
+		if( shaderprogram.get() != material.shader.get() ) { continue; }
+		if( alphatested.contains( shadername ) ) {
+			prepassclass = 2;
+		}
+		else if( solid.contains( shadername ) ) {
+			prepassclass = 1;
+		}
+		else {
+			prepassclass = 0;
+		}
 		break;
 	}
 	m_prepassclasses.emplace( static_cast<gl::program const *>( material.shader.get() ), prepassclass );
@@ -4422,13 +4429,13 @@ gl::program *opengl46_renderer::Multidraw_Program( gl::program const *Program )
 
 	// the fragment shader of the program by its name, mat_<name>.frag (Fetch_Shader())
 	std::unique_ptr<gl::program> variant;
-	for( auto const &shader : m_shaders ) {
-		if( shader.second.get() != Program ) { continue; }
+	for( auto const &[shadername, shaderprogram] : m_shaders ) {
+		if( shaderprogram.get() != Program ) { continue; }
 		try {
-			gl::shader fragment( "mat_" + shader.first + ".frag", "#define MODEL_DRAWS 1\n" );
+			gl::shader fragment( "mat_" + shadername + ".frag", "#define MODEL_DRAWS 1\n" );
 			if( m_ownvertexprograms.contains( Program ) ) {
 				// the vertex shader of the material itself, in its variant of the multi draws
-				gl::shader vertex( "mat_" + shader.first + ".vert", "#define MODEL_DRAWS 1\n" );
+				gl::shader vertex( "mat_" + shadername + ".vert", "#define MODEL_DRAWS 1\n" );
 				variant = std::make_unique<gl::program>( std::vector<std::reference_wrapper<const gl::shader>>{ fragment, vertex } );
 			}
 			else {
@@ -4436,7 +4443,7 @@ gl::program *opengl46_renderer::Multidraw_Program( gl::program const *Program )
 			}
 		}
 		catch( gl::shader_exception const &e ) {
-			ErrorLog( "material " + shader.first + " drawn without multi draws: " + std::string( e.what() ) );
+			ErrorLog( "material " + shadername + " drawn without multi draws: " + std::string( e.what() ) );
 		}
 		break;
 	}
@@ -4456,15 +4463,15 @@ gl::program *opengl46_renderer::Material_Shadow_Program( material_handle const M
 	if( auto const lookup { programs.find( program ) }; lookup != programs.end() ) { return lookup->second.get(); }
 
 	std::unique_ptr<gl::program> shadow;
-	for( auto const &shader : m_shaders ) {
-		if( shader.second.get() != program ) { continue; }
+	for( auto const &[shadername, shaderprogram] : m_shaders ) {
+		if( shaderprogram.get() != program ) { continue; }
 		try {
-			gl::shader vertex( "mat_" + shader.first + ".vert", "#define MATERIAL_SHADOW 1\n" );
+			gl::shader vertex( "mat_" + shadername + ".vert", "#define MATERIAL_SHADOW 1\n" );
 			gl::shader fragment( Alphatest ? "alphashadowmap.frag" : "shadowmap.frag" );
 			shadow = std::make_unique<gl::program>( std::vector<std::reference_wrapper<const gl::shader>>{ vertex, fragment } );
 		}
 		catch( gl::shader_exception const &e ) {
-			ErrorLog( "material " + shader.first + " casts its shadow in the pose of the model: " + std::string( e.what() ) );
+			ErrorLog( "material " + shadername + " casts its shadow in the pose of the model: " + std::string( e.what() ) );
 		}
 		break;
 	}
@@ -4669,8 +4676,8 @@ void opengl46_renderer::Render_Scene_Prepass()
 	}
 	m_sceneflushed = end;
 	if( m_sceneprepassitems.empty() ) { return; }
-	std::sort(
-		std::begin( m_sceneprepassitems ), std::end( m_sceneprepassitems ),
+	std::ranges::sort(
+		m_sceneprepassitems,
 		[]( scene_prepass_item const &Left, scene_prepass_item const &Right ) { return Left.tie() < Right.tie(); } );
 
 	auto const multidraw { ( m_drawblockstream != nullptr ) && ( m_scenecommandstream != nullptr ) };
@@ -5879,7 +5886,7 @@ void opengl46_renderer::Render_particles()
 		return;
 	}
 	m_particlerenderer.update(m_renderpass.pass_camera);
-    m_renderpass.draw_stats.particles = m_particlerenderer.render();
+    m_renderpass.draw_stats.particles = static_cast<int>(m_particlerenderer.render());
 }
 
 opengl46_gpu_particles::view opengl46_renderer::Particles_View() const
@@ -5973,7 +5980,6 @@ void opengl46_renderer::Render_precipitation()
 		if (roll != 0.0)
 		{
 			auto const forward{simulation::Train->Dynamic()->VectorFront()};
-			auto const vehicledirection = simulation::Train->Dynamic()->DirectionGet();
 			::glRotated(roll, forward.x, 0.0, forward.z);
 		}
 	}
@@ -6135,7 +6141,7 @@ void opengl46_renderer::Render_catenary_arcing()
 bool opengl46_renderer::Debug_Ui_State(std::optional<bool> param)
 {
     // all the debug windows at once; each also has its own item in Windows > Renderer
-    if (param) {
+    if (param.has_value()) {
         gfx::debug_windows_all(*param);
     }
     debug_ui_active = gfx::debug_windows_any();
@@ -6170,7 +6176,7 @@ void opengl46_renderer::Update_Pick_Control()
 		if (!m_control_pick_requests.empty())
 		{
             glm::vec2 mousepos = Global.cursor_pos;
-            mousepos.y = Global.window_size.y - mousepos.y; // cursor coordinates are flipped compared to opengl
+            mousepos.y = static_cast<float>(Global.window_size.y) - mousepos.y; // cursor coordinates are flipped compared to opengl
 
 			glm::ivec2 pickbufferpos;
             pickbufferpos = glm::ivec2(mousepos * glm::vec2(EU07_PICKBUFFERSIZE) / glm::vec2(Global.window_size));
@@ -6182,7 +6188,7 @@ void opengl46_renderer::Update_Pick_Control()
 			Render_pass(*m_viewports.front().get(), rendermode::pickcontrols);
 			m_pick_fb->bind();
 			m_picking_pbo->request_read(pickbufferpos.x, pickbufferpos.y, 1, 1);
-			m_pick_fb->unbind();
+			gl::framebuffer::unbind();
 		}
 	}
 }
@@ -6220,7 +6226,7 @@ void opengl46_renderer::Update_Pick_Node()
 		{
 			// determine point to examine
             glm::vec2 mousepos = Global.cursor_pos;
-            mousepos.y = Global.window_size.y - mousepos.y; // cursor coordinates are flipped compared to opengl
+            mousepos.y = static_cast<float>(Global.window_size.y) - mousepos.y; // cursor coordinates are flipped compared to opengl
 
             glm::ivec2 pickbufferpos;
             pickbufferpos = glm::ivec2(mousepos * glm::vec2(EU07_PICKBUFFERSIZE) / glm::vec2(Global.window_size));
@@ -6229,12 +6235,12 @@ void opengl46_renderer::Update_Pick_Node()
 			Render_pass(*m_viewports.front().get(), rendermode::pickscenery);
 			m_pick_fb->bind();
 			m_picking_node_pbo->request_read(pickbufferpos.x, pickbufferpos.y, 1, 1);
-			m_pick_fb->unbind();
+			gl::framebuffer::unbind();
 		}
 	}
 }
 
-void opengl46_renderer::Pick_Control_Callback(std::function<void(TSubModel const *, const glm::vec2 pos)> callback)
+void opengl46_renderer::Pick_Control_Callback(std::function<void(TSubModel const *, const glm::vec2 pos)> const &callback)
 {
   if (!Global.render_cab) {
     callback(nullptr, glm::vec2());
@@ -6243,7 +6249,7 @@ void opengl46_renderer::Pick_Control_Callback(std::function<void(TSubModel const
 	m_control_pick_requests.push_back(callback);
 }
 
-void opengl46_renderer::Pick_Node_Callback(std::function<void(scene::basic_node *)> callback)
+void opengl46_renderer::Pick_Node_Callback(std::function<void(scene::basic_node *)> const &callback)
 {
 	m_node_pick_requests.push_back(callback);
 }
@@ -6301,7 +6307,7 @@ glm::dvec3 opengl46_renderer::Update_Mouse_Position()
 
 		// ask for the depths around where the cursor is now
 		glm::vec2 mousepos = Global.cursor_pos;
-		mousepos.y = Global.window_size.y - mousepos.y; // cursor coordinates are flipped compared to opengl
+		mousepos.y = static_cast<float>(Global.window_size.y) - mousepos.y; // cursor coordinates are flipped compared to opengl
 		glm::ivec2 const extent{Global.gfx_framebuffer_width, Global.gfx_framebuffer_height};
 		auto bufferpos{glm::ivec2(mousepos * glm::vec2(extent) / glm::max(glm::vec2(Global.window_size), glm::vec2(1.f)))};
 		bufferpos = glm::clamp(bufferpos, glm::ivec2(0, 0), extent - 1);
@@ -6319,7 +6325,7 @@ glm::dvec3 opengl46_renderer::Update_Mouse_Position()
 
 			m_depth_pointer_fb->bind();
 			m_depth_pointer_pbo->request_read(0, 0, blocksize.x, blocksize.y, 4, GL_DEPTH_COMPONENT, GL_FLOAT);
-			m_depth_pointer_fb->unbind();
+			gl::framebuffer::unbind();
 		}
 		else
 		{
@@ -6828,7 +6834,7 @@ bool opengl46_renderer::Render_Preview(TAnimModel *Instance, int const Size, int
 		glEnable(GL_DEPTH_TEST);
 		setup_drawing(false);
 		Preview_Model(Instance, squaredistance, false);
-		m_shadow_fb->unbind();
+		gl::framebuffer::unbind();
 		for (auto &pass : m_shadowpass)
 		{
 			pass = m_renderpass;
@@ -6997,8 +7003,8 @@ void opengl46_renderer::Update_Lights(light_array &Lights, bool const Headlights
 	auto const camera = m_colorpass.pass_camera.position();
 	if (Headlights)
 	{
-		std::sort(
-			std::begin(Lights.data), std::end(Lights.data),
+		std::ranges::sort(
+			Lights.data,
 			[&camera](light_array::light_record const &Left, light_array::light_record const &Right) {
 				// move lights which are off at the end...
 				if (Left.intensity  == 0.f) { return false; }
@@ -7312,7 +7318,7 @@ void opengl46_renderer::Render_lamp_shadows()
 	// vehicles near the camera cast the shadows of the lamps, and the occupied cab
 	m_localshadows.lamp_vehicles(Global.pCamera.Pos);
 	auto const vehiclesrange{static_cast<double>(Global.gfx_lights_shadows_vehicles_range)};
-	auto *cab{vehiclesrange > 0.0 ? m_localshadows.shadow_cab() : nullptr};
+	auto *cab{vehiclesrange > 0.0 ? opengl46_local_shadows::shadow_cab() : nullptr};
 
 	auto timing{false};
 	for (auto const idx : lamps)
@@ -7430,7 +7436,7 @@ void opengl46_renderer::Render_headlight_shadows()
 		return;
 
 	// the occupied cab, as in Render_lamp_shadows()
-	auto *cab{m_localshadows.shadow_cab()};
+	auto *cab{opengl46_local_shadows::shadow_cab()};
 	auto timing{false};
 	for (auto const idx : slots)
 	{
@@ -7817,7 +7823,7 @@ void opengl46_renderer::Render_cluster_heatmap(viewport_config &vp, gl::framebuf
 
 	if (!blending)
 		glDisable(GL_BLEND);
-	vp.clusters_depth_tex->unbind(0);
+	opengl_texture::unbind(0);
 }
 
 bool opengl46_renderer::Init_caps()
@@ -7961,7 +7967,8 @@ std::uint64_t opengl46_renderer::opengl46_imgui_renderer::Update_Image(std::uint
 		glGenTextures(1, &image);
 	glBindTexture(GL_TEXTURE_2D, image);
 	auto const filter{Options.nearest ? GL_NEAREST : GL_LINEAR};
-	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, Options.mipmaps ? (Options.nearest ? GL_NEAREST_MIPMAP_NEAREST : GL_LINEAR_MIPMAP_LINEAR) : filter);
+	auto const mipmapfilter{Options.nearest ? GL_NEAREST_MIPMAP_NEAREST : GL_LINEAR_MIPMAP_LINEAR};
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, Options.mipmaps ? mipmapfilter : filter);
 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);

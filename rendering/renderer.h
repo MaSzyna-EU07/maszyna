@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include <span>
 #include <utility>
 
+#include "rendering/common/stringmap.h"
 #include "rendering/geometrybank.h"
 #include "simulation/memoryreport.h"
 #include "interfaces/IMaterial.h"
@@ -240,8 +241,8 @@ public:
     // the same for all the textures of a material, those of its variants with them
     void Unload_Material( material_handle const Material );
     // utility methods
-    virtual void Pick_Control_Callback( std::function<void( TSubModel const *, const glm::vec2 )> Callback ) = 0;
-    virtual void Pick_Node_Callback( std::function<void( scene::basic_node * )> Callback ) = 0;
+    virtual void Pick_Control_Callback( std::function<void( TSubModel const *, const glm::vec2 )> const & Callback ) = 0;
+    virtual void Pick_Node_Callback( std::function<void( scene::basic_node * )> const & Callback ) = 0;
     virtual auto Pick_Control() const -> TSubModel const * = 0;
     virtual auto Pick_Node() const -> scene::basic_node const * = 0;
     // a node deleted from the scene is no longer given as picked
@@ -334,7 +335,7 @@ public:
     static gfx_renderer_factory* get_instance();
 
 private:
-    std::unordered_map<std::string, gfx_backend_desc> backends;
+    gfx::string_map<gfx_backend_desc> backends;
     static gfx_renderer_factory *instance;
 };
 
