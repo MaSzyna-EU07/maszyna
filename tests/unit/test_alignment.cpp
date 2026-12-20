@@ -1201,6 +1201,16 @@ TEST_CASE("alignment: the old cant ramp left on the straights beyond a line laid
 		CHECK(alignment::ClearOldRamp(ramp) == 1);
 		CHECK(ramp == rolls{{0.0, -5.0}, {-5.0, -5.0}});
 	}
+	SUBCASE("the cant kept over the whole short straight to the next curve stays at its far end") {
+		rolls ramp{{-6.0, -6.0}};
+		CHECK(alignment::ClearOldRamp(ramp) == 1);
+		CHECK(ramp == rolls{{0.0, -6.0}});
+	}
+	SUBCASE("the ramp running on past the last straight keeps its far end") {
+		rolls ramp{{-6.0, -3.0}};
+		CHECK(alignment::ClearOldRamp(ramp) == 1);
+		CHECK(ramp == rolls{{0.0, -3.0}});
+	}
 	SUBCASE("no step at the joint, nothing changes") {
 		rolls ramp{{0.0, -2.0}, {-2.0, 0.0}};
 		CHECK(alignment::ClearOldRamp(ramp) == 0);

@@ -323,7 +323,9 @@ std::size_t ClearOldRamp(std::vector<std::array<double, 2>> &Rolls)
 		falling = inner * outer > 0.0 && std::abs(outer) <= std::abs(inner) + none;
 		inner = 0.0;
 		++changed;
-		if (falling)
+		// the far end of the last path keeps its cant unless it's about none: the cant ramps up to it along that path, rather than
+		// stepping where the paths beyond end
+		if (falling && (changed < Rolls.size() || std::abs(outer) <= none))
 			outer = 0.0;
 	}
 	return changed;

@@ -51,50 +51,50 @@ namespace
 {
 
 // the paths beyond an end of the line, each with the flag of starting where the one before ends
-using beyond_run = std::vector<std::pair<TTrack *, bool>>;
+using BeyondRun = std::vector<std::pair<TTrack *, bool>>;
 
-// whether the edge of the chain at the end runs out of the joint without cant: its own roll at its start, of the other sign at its end
-bool ends_without_cant(editor_track::chain const &Chain, bool const Atend)
+// whether the edge of the line at the end runs out of the joint without cant: its own roll at its start, of the other sign at its end
+bool endsWithoutCant(editor_track::chain const &line, bool const atEnd)
 {
-	auto const *edge{Atend ? Chain.tracks.back() : Chain.tracks.front()};
-	auto const forward{Atend ? Chain.forward.back() : Chain.forward.front()};
+	auto const *edge{atEnd ? line.tracks.back() : line.tracks.front()};
+	auto const forward{atEnd ? line.forward.back() : line.forward.front()};
 	auto const &edgerolls{edge->m_paths.front().rolls};
-	auto const roll{Atend != forward ? edgerolls[0] : -edgerolls[1]};
+	auto const roll{atEnd != forward ? edgerolls[0] : -edgerolls[1]};
 	return false == (std::abs(roll) > 1e-3f);
 }
 
-bool taken_already(TTrack const *Track, editor_track::chain const &Chain, beyond_run const &Run)
+bool takenAlready(TTrack const *track, editor_track::chain const &line, BeyondRun const &run)
 {
-	return std::ranges::find(Chain.tracks, Track) != Chain.tracks.end() || std::ranges::any_of(Run, [Track](auto const &Entry) { return Entry.first == Track; });
+	return std::ranges::find(line.tracks, track) != line.tracks.end() || std::ranges::any_of(run, [track](auto const &entry) { return entry.first == track; });
 }
 
 // the first of the paths beyond not taken yet with an end at the joint, with the flag of starting there; nullptr when none
-std::pair<TTrack *, bool> next_beyond(std::vector<TTrack *> const &Beyond, glm::dvec3 const &Joint, editor_track::chain const &Chain, beyond_run const &Run)
+std::pair<TTrack *, bool> nextBeyond(std::vector<TTrack *> const &beyond, glm::dvec3 const &joint, editor_track::chain const &line, BeyondRun const &run)
 {
-	for (auto *track : Beyond)
+	for (auto *track : beyond)
 	{
-		if (track == nullptr || track->m_editorremoved || track->m_paths.empty() || taken_already(track, Chain, Run))
+		if (track == nullptr || track->m_editorremoved || track->m_paths.empty() || takenAlready(track, line, run))
 			continue;
 		auto const &path{track->m_paths.front()};
-		if (plan_distance(path.points[segment_data::point::start], Joint) < 0.01)
+		if (plan_distance(path.points[segment_data::point::start], joint) < 0.01)
 			return {track, true};
-		if (plan_distance(path.points[segment_data::point::end], Joint) < 0.01)
+		if (plan_distance(path.points[segment_data::point::end], joint) < 0.01)
 			return {track, false};
 	}
 	return {nullptr, false};
 }
 
-// the paths beyond followed out from the end of the chain by where their ends lie
-beyond_run follow_beyond(editor_track::chain const &Chain, bool const Atend, std::vector<TTrack *> const &Beyond)
+// the paths beyond followed out from the end of the line by where their ends lie
+BeyondRun followBeyond(editor_track::chain const &line, bool const atEnd, std::vector<TTrack *> const &beyond)
 {
-	beyond_run run;
-	auto joint{Atend ? Chain.end : Chain.start};
-	auto next{next_beyond(Beyond, joint, Chain, run)};
+	BeyondRun run;
+	auto joint{atEnd ? line.end : line.start};
+	auto next{nextBeyond(beyond, joint, line, run)};
 	while (next.first != nullptr)
 	{
 		run.push_back(next);
 		joint = next.first->m_paths.front().points[next.second ? segment_data::point::end : segment_data::point::start];
-		next = next_beyond(Beyond, joint, Chain, run);
+		next = nextBeyond(beyond, joint, line, run);
 	}
 	return run;
 }
@@ -102,12 +102,13 @@ beyond_run follow_beyond(editor_track::chain const &Chain, bool const Atend, std
 // the old cant ramp of the curve left on the straights beyond an end of the line laid again, where the line ends there without cant
 // (alignment::ClearOldRamp). Beyond are the straights which were there before the line was laid, and the parts cut off them: the
 // new paths aren't connected yet, so they're followed out from the end by where their ends lie. The paths changed are remembered in
-// States before they change. Returns how many changed
-std::size_t clear_old_ramp(editor_track::chain const &Chain, bool const Atend, std::vector<TTrack *> const &Beyond, std::vector<std::pair<TTrack *, editor_track::state>> &States)
+// states before they change, except the parts created by this step: the undo retires those, and a state of theirs would put them back
+// into the region. Returns how many changed
+std::size_t clearOldRamp(editor_track::chain const &line, bool const atEnd, std::vector<TTrack *> const &beyond, std::vector<TTrack *> const &created, std::vector<std::pair<TTrack *, editor_track::state>> &states)
 {
-	if (Chain.tracks.empty() || Chain.forward.size() != Chain.tracks.size() || false == ends_without_cant(Chain, Atend))
+	if (line.tracks.empty() || line.forward.size() != line.tracks.size() || false == endsWithoutCant(line, atEnd))
 		return 0;
-	auto const run{follow_beyond(Chain, Atend, Beyond)};
+	auto const run{followBeyond(line, atEnd, beyond)};
 	std::vector<std::array<double, 2>> rolls;
 	for (auto const &[track, outward] : run)
 	{
@@ -120,8 +121,8 @@ std::size_t clear_old_ramp(editor_track::chain const &Chain, bool const Atend, s
 	for (std::size_t i = 0; i < changed; ++i)
 	{
 		auto *track{run[i].first};
-		if (std::ranges::none_of(States, [track](auto const &Entry) { return Entry.first == track; }))
-			States.emplace_back(track, editor_track::capture(*track));
+		if (std::ranges::find(created, track) == created.end() && std::ranges::none_of(states, [track](auto const &entry) { return entry.first == track; }))
+			states.emplace_back(track, editor_track::capture(*track));
 		auto &own{track->m_paths.front().rolls};
 		if (run[i].second)
 			own = {static_cast<float>(rolls[i][0]), static_cast<float>(rolls[i][1])};
@@ -134,16 +135,16 @@ std::size_t clear_old_ramp(editor_track::chain const &Chain, bool const Atend, s
 	return changed;
 }
 
-// points along the paths of the chain, about Spacing apart, each part of a path made of parts on its own
-std::vector<glm::dvec3> line_points(editor_track::chain const &Chain, double const Spacing)
+// points along the paths of the line, about spacing apart, each part of a path made of parts on its own
+std::vector<glm::dvec3> linePoints(editor_track::chain const &line, double const spacing)
 {
 	std::vector<glm::dvec3> points;
-	for (auto const *track : Chain.tracks)
+	for (auto const *track : line.tracks)
 	{
 		auto const &path{track->m_paths.front()};
-		auto const add = [&points, Spacing](segment_data const &Part) {
-			bezier const curve{Part};
-			auto const steps{std::max(1, static_cast<int>(std::ceil(curve.plan_length() / Spacing)))};
+		auto const add = [&points, spacing](segment_data const &piece) {
+			bezier const curve{piece};
+			auto const steps{std::max(1, static_cast<int>(std::ceil(curve.plan_length() / spacing)))};
 			for (int step = 0; step <= steps; ++step)
 				points.push_back(curve.point(static_cast<double>(step) / steps));
 		};
@@ -373,7 +374,7 @@ bool editor_mode::route_load(TTrack &Track)
 	// the paths as they are now, for the curves to keep to when nothing clicked is kept
 	m_route.old_line.clear();
 	if (m_route.clicks.empty())
-		m_route.old_line = line_points(m_route.chain, 5.0);
+		m_route.old_line = linePoints(m_route.chain, 5.0);
 	m_route.measured = -1;
 	return true;
 }
@@ -963,8 +964,9 @@ void editor_mode::route_lay()
 			return;
 		}
 	}
+	// the parts cut off the straights by this step are left out: the undo retires them, a state of theirs would put them back
 	for (auto *track : chain.tracks)
-		if (std::none_of(states.begin(), states.end(), [&](auto const &Entry) { return Entry.first == track; }))
+		if (std::ranges::find(created, track) == created.end() && std::ranges::none_of(states, [track](auto const &Entry) { return Entry.first == track; }))
 			states.emplace_back(track, editor_track::capture(*track));
 	std::vector<TTrack *> relaid;
 	if (chain.switches.empty())
@@ -988,7 +990,7 @@ void editor_mode::route_lay()
 	std::string unread;
 	if (editor_track::chain laid; editor_track::find_chain(from, to, laid, unread, true))
 		for (auto const atend : {false, true})
-			cleared += clear_old_ramp(laid, atend, beyond, states);
+			cleared += clearOldRamp(laid, atend, beyond, created, states);
 	created.insert(created.end(), relaid.begin(), relaid.end());
 	push_track_snapshot(std::move(states), std::move(created));
 
@@ -1012,7 +1014,7 @@ void editor_mode::route_lay()
 	if (startextension > 0.0 || endextension > 0.0)
 		route.status += format(STR_C(", the curve took over %.2f / %.2f m of the adjoining straights"), startextension, endextension);
 	if (cleared > 0)
-		route.status += format(STR_C(", the old cant ramp cleared from the straights beyond: %zu paths"), cleared);
+		route.status += format(STR_P(", the old cant ramp cleared from the straights beyond: %zu path", ", the old cant ramp cleared from the straights beyond: %zu paths", cleared), cleared);
 	route.status += infra_carried_note();
 	// the crossovers taken out before which fit the lines now
 	if (false == route.relaying && false == route.crossovers_out.empty())

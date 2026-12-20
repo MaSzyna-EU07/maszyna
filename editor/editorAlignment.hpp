@@ -143,7 +143,8 @@ double unbalanced_acceleration(double const Speed, double const Radius, double c
 std::vector<double> compound_cants(vertex const &Vertex);
 // the old cant ramp of a curve left on the straights beyond the end of a line laid again without cant there: the rolls of the paths in
 // degrees, each as the cant runs on away from the line, the end at the line first. The cant falling from the joint towards zero on the
-// same side is cleared up to where it reaches zero; anything else loses only the step at the joint. Returns how many paths changed
+// same side is cleared up to where it reaches zero, though the far end of the last path keeps its cant; anything else loses only the
+// step at the joint. Returns how many paths changed
 std::size_t ClearOldRamp(std::vector<std::array<double, 2>> &Rolls);
 
 enum class element_kind
