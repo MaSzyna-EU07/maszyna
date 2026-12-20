@@ -159,8 +159,8 @@ std::string const kC{"Rz 49E1-190-1:9"};
 // the switches not usable, the crossovers on their own
 void crossover_cases(cases_list &List)
 {
-	auto const &a{kA};
-	auto const &b{kB};
+	std::string const a{kA};
+	std::string const b{kB};
 	auto const add = [&](std::string const &Name, request const &Request) { List.emplace_back(Name, Request); };
 	// the switches not usable, one by one
 	{
@@ -290,9 +290,9 @@ void crossover_cases(cases_list &List)
 // the double crossovers and the scissors
 void double_crossover_and_scissors_cases(cases_list &List)
 {
-	auto const &a{kA};
-	auto const &b{kB};
-	auto const &c{kC};
+	std::string const a{kA};
+	std::string const b{kB};
+	std::string const c{kC};
 	auto const add = [&](std::string const &Name, request const &Request) { List.emplace_back(Name, Request); };
 	for (auto const type : {kind::double_crossover, kind::scissors})
 	{
@@ -343,8 +343,8 @@ void double_crossover_and_scissors_cases(cases_list &List)
 // ladders onto a fan
 void fan_ladder_cases(cases_list &List)
 {
-	auto const &a{kA};
-	auto const &b{kB};
+	std::string const a{kA};
+	std::string const b{kB};
 	auto const add = [&](std::string const &Name, request const &Request) { List.emplace_back(Name, Request); };
 	// ladders onto a fan
 	for (auto const offset : {0.5, 1.0, 3.5, 4.5, 5.0, 6.0})
@@ -443,8 +443,8 @@ void fan_ladder_cases(cases_list &List)
 // ladders with no fan
 void spaced_ladder_cases(cases_list &List)
 {
-	auto const &a{kA};
-	auto const &b{kB};
+	std::string const a{kA};
+	std::string const b{kB};
 	auto const add = [&](std::string const &Name, request const &Request) { List.emplace_back(Name, Request); };
 	// ladders with no fan
 	for (auto const &spacings : std::vector<std::vector<double>>{{}, {0.5}, {1.0}, {5.0}, {5.0, 0.5}, {5.0, 5.0}, {4.5, 4.5, 4.5}, {3.0, 3.0}, {5.0, 1.0, 5.0}})

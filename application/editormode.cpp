@@ -123,11 +123,18 @@ namespace
             if (total < kSlow || m_start - told < std::chrono::milliseconds{500})
                 return;
             told = m_start;
-            auto text{std::format("Editor: slow frame, update {} ms:", static_cast<int>(total))};
-            for (auto const &[name, time] : m_steps)
-                if (time >= 3.0)
-                    text += std::format(" {} {}", name, static_cast<int>(time));
-            WriteLog(text, logtype::generic);
+            // a destructor must not throw: a log line lost to bad_alloc is better than std::terminate
+            try
+            {
+                auto text{std::format("Editor: slow frame, update {} ms:", static_cast<int>(total))};
+                for (auto const &[name, time] : m_steps)
+                    if (time >= 3.0)
+                        text += std::format(" {} {}", name, static_cast<int>(time));
+                WriteLog(text, logtype::generic);
+            }
+            catch (...)
+            {
+            }
         }
 
       private:
