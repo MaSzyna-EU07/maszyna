@@ -16,8 +16,10 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <cstdint>
 #include <deque>
+#include <iterator>
 #include <numeric>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <vector>
 
@@ -208,13 +210,22 @@ public:
 	}
 	void purge (Type_ *Item)
 	{
-		for (auto it = m_items.begin(); it != m_items.end(); it++) {
-			if (*it == Item) {
-				delete *it;
-				*it = nullptr;
-				return;
-			}
+		// an item is in the table once. The catenary deletes and makes anew the parts of a cantilever or an anchor while loading,
+		// among some 300 000 models, in the order they were made: the place after the one purged last is tried first, then
+		// the places from the end, where the items added lately are
+		auto place { m_items.size() };
+		if (m_purged + 1 < m_items.size() && m_items[m_purged + 1] == Item) {
+			place = m_purged + 1;
 		}
+		else if (auto const found { std::ranges::find(m_items | std::views::reverse, Item) }; found.base() != m_items.begin()) {
+			place = static_cast<std::size_t>(std::distance(m_items.begin(), found.base())) - 1;
+		}
+		if (place == m_items.size()) {
+			return;
+		}
+		delete m_items[place];
+		m_items[place] = nullptr;
+		m_purged = place;
 	}
     // takes the items Taken picks out of the table: the rest keep their order, and their names lead to them as before; a name
     // of an item taken out leads to the latest item of the name left, if any. the items taken out are the caller's to delete.
@@ -310,6 +321,8 @@ protected:
     // the birth of each item, and the latest one, see table_births
     std::vector<std::uint64_t> m_births;
     std::uint64_t m_lastbirth { 0 };
+    // the place of the item purged last, see purge()
+    std::size_t m_purged { 0 };
 
 public:
     // data access
