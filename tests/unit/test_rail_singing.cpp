@@ -21,7 +21,7 @@ namespace rs = audio::rail_singing;
 
 rs::tuning const tuning {};
 double constexpr rate { 44100.0 };
-double constexpr reference { 12.5 }; // m, the distance the audio plays the rail in full within: its range of 200 m over 16
+double constexpr railReference { 12.5 }; // m, the distance the audio plays the rail in full within: its range of 200 m over 16
 
 rs::path welded( double const Distance ) {
 	return { Distance, 0.0, 0 };
@@ -163,13 +163,13 @@ TEST_CASE("rail singing: every axle of a train adds to the sound as a sound powe
 TEST_CASE("rail singing: the distance takes the volume down as OpenAL does, clamped, with the rolloff of every source") {
 	CHECK(tuning.rolloff == doctest::Approx( 1.75 ));
 	// in full within the reference distance
-	CHECK(rs::InverseDistance( 0.5 * reference, reference, tuning.rolloff ) == doctest::Approx( 1.0 ));
-	CHECK(rs::InverseDistance( reference, reference, tuning.rolloff ) == doctest::Approx( 1.0 ));
+	CHECK(rs::InverseDistance( 0.5 * railReference, railReference, tuning.rolloff ) == doctest::Approx( 1.0 ));
+	CHECK(rs::InverseDistance( railReference, railReference, tuning.rolloff ) == doctest::Approx( 1.0 ));
 	// AL_INVERSE_DISTANCE_CLAMPED: reference / ( reference + rolloff * ( distance - reference ) )
-	CHECK(rs::InverseDistance( 2.0 * reference, reference, tuning.rolloff ) == doctest::Approx( 1.0 / 2.75 ));
-	CHECK(rs::InverseDistance( 4.0 * reference, reference, tuning.rolloff ) == doctest::Approx( 1.0 / 6.25 ));
+	CHECK(rs::InverseDistance( 2.0 * railReference, railReference, tuning.rolloff ) == doctest::Approx( 1.0 / 2.75 ));
+	CHECK(rs::InverseDistance( 4.0 * railReference, railReference, tuning.rolloff ) == doctest::Approx( 1.0 / 6.25 ));
 	// with a rolloff of 1 it is reference / distance
-	CHECK(rs::InverseDistance( 4.0 * reference, reference, 1.0 ) == doctest::Approx( 0.25 ));
+	CHECK(rs::InverseDistance( 4.0 * railReference, railReference, 1.0 ) == doctest::Approx( 0.25 ));
 }
 
 TEST_CASE("rail singing: a closed cab takes cabLoss of the singing, the soundproofing of the audio included") {
@@ -178,21 +178,21 @@ TEST_CASE("rail singing: a closed cab takes cabLoss of the singing, the soundpro
 	auto const total { std::pow( 10.0, -tuning.cabLoss / 20.0 ) };
 	// the audio takes the soundproofing as the gain and as the share of the reference distance it plays the source in full within
 	auto const applied { [ strong ]( double const Distance ) {
-		return strong * rs::InverseDistance( Distance, strong * reference, tuning.rolloff ) / rs::InverseDistance( Distance, reference, tuning.rolloff ); } };
-	for( auto const distance : { 0.25 * reference, 0.6 * reference, reference, 2.0 * reference, 100.0 * reference } ) {
+		return strong * rs::InverseDistance( Distance, strong * railReference, tuning.rolloff ) / rs::InverseDistance( Distance, railReference, tuning.rolloff ); } };
+	for( auto const distance : { 0.25 * railReference, 0.6 * railReference, railReference, 2.0 * railReference, 100.0 * railReference } ) {
 		CAPTURE(distance);
-		CHECK(rs::CabShare( strong, distance, reference, tuning ) * applied( distance ) == doctest::Approx( total ));
+		CHECK(rs::CabShare( strong, distance, railReference, tuning ) * applied( distance ) == doctest::Approx( total ));
 	}
 	// within the reference distance taken down by the soundproofing the audio takes it once, -7 dB, so the rest is -13 dB
-	CHECK(20.0 * std::log10( rs::CabShare( strong, 0.25 * reference, reference, tuning ) ) == doctest::Approx( -13.0 ).epsilon( 0.01 ));
+	CHECK(20.0 * std::log10( rs::CabShare( strong, 0.25 * railReference, railReference, tuning ) ) == doctest::Approx( -13.0 ).epsilon( 0.01 ));
 	// at the reference distance the rolloff takes the most, about -17 dB, so the rest is about -3 dB
-	CHECK(20.0 * std::log10( rs::CabShare( strong, reference, reference, tuning ) ) == doctest::Approx( -3.0 ).epsilon( 0.02 ));
+	CHECK(20.0 * std::log10( rs::CabShare( strong, railReference, railReference, tuning ) ) == doctest::Approx( -3.0 ).epsilon( 0.02 ));
 	// far away it is the soundproofing twice, -14 dB, so the rest is -6 dB
-	CHECK(20.0 * std::log10( rs::CabShare( strong, 1000.0 * reference, reference, tuning ) ) == doctest::Approx( -6.0 ).epsilon( 0.02 ));
+	CHECK(20.0 * std::log10( rs::CabShare( strong, 1000.0 * railReference, railReference, tuning ) ) == doctest::Approx( -6.0 ).epsilon( 0.02 ));
 	// never louder than the audio plays it, however weak the soundproofing a vehicle sets
-	CHECK(rs::CabShare( 0.01, 4.0 * reference, reference, tuning ) == doctest::Approx( 1.0 ));
+	CHECK(rs::CabShare( 0.01, 4.0 * railReference, railReference, tuning ) == doctest::Approx( 1.0 ));
 	// a sound the audio silences stays as it is
-	CHECK(rs::CabShare( 0.0, 4.0 * reference, reference, tuning ) == doctest::Approx( 1.0 ));
+	CHECK(rs::CabShare( 0.0, 4.0 * railReference, railReference, tuning ) == doctest::Approx( 1.0 ));
 }
 
 TEST_CASE("rail singing: the smacks grow with the load and the speed faster than the singing") {

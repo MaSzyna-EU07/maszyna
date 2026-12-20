@@ -328,10 +328,10 @@ bool global_settings::ConfigParseAudio(cParser& Parser, const std::string& token
     }
 
     // the tuning of the singing is no longer set here, but in the code: the values of these are read past
-    static constexpr std::array<std::string_view, 5> retiredRailSinging{
-        "sound.railsinging.volume", "sound.railsinging.range", "sound.railsinging.full", "sound.railsinging.decay",
-        "sound.railsinging.nearboost"};
-    if (std::ranges::find(retiredRailSinging, token) != retiredRailSinging.end())
+    if (constexpr std::array<std::string_view, 5> retiredRailSinging{
+            "sound.railsinging.volume", "sound.railsinging.range", "sound.railsinging.full", "sound.railsinging.decay",
+            "sound.railsinging.nearboost"};
+        std::ranges::find(retiredRailSinging, token) != retiredRailSinging.end())
     {
         Parser.getTokens();
         return true;
