@@ -38,6 +38,8 @@ constexpr std::string_view loadLineEnd{"END-TLL"};
 constexpr std::string_view resistorTitle{"TraxxBrakeResistor:"};
 constexpr std::string_view slipTitle{"TraxxSlipControl:"};
 constexpr std::string_view slipEnd{"END-TSC"};
+constexpr std::string_view motorsTitle{"TraxxMotors:"};
+constexpr std::string_view invertersTitle{"TraxxInverters:"};
 
 constexpr double wattsAKilowatt{1000.0};
 constexpr double metresASecondAKilometreAnHour{1.0 / 3.6};
@@ -97,7 +99,8 @@ double enginePower(physics::DieselGovernor const *const governor, double const r
 
 bool physics::br285::MainCircuit::Decides(std::string_view const line)
 {
-	return line.starts_with(driveTitle) || line.starts_with(loadLineTitle) || line.starts_with(resistorTitle) || line.starts_with(slipTitle);
+	return line.starts_with(driveTitle) || line.starts_with(loadLineTitle) || line.starts_with(resistorTitle) || line.starts_with(slipTitle) || line.starts_with(motorsTitle) ||
+	       line.starts_with(invertersTitle);
 }
 
 physics::DieselElectricMainCircuit::Section physics::br285::MainCircuit::SectionOf(std::string const &line)
@@ -114,6 +117,14 @@ physics::DieselElectricMainCircuit::Section physics::br285::MainCircuit::Section
 	if (line.starts_with(resistorTitle))
 	{
 		return {.kind = values, .name = "TraxxBrakeResistor"};
+	}
+	if (line.starts_with(motorsTitle))
+	{
+		return {.kind = values, .name = "TraxxMotors"};
+	}
+	if (line.starts_with(invertersTitle))
+	{
+		return {.kind = values, .name = "TraxxInverters"};
 	}
 	return {};
 }
@@ -151,6 +162,16 @@ void physics::br285::MainCircuit::ReadSection(std::string const &line)
 	if (line.starts_with(resistorTitle))
 	{
 		readResistor(line);
+		return;
+	}
+	if (line.starts_with(motorsTitle))
+	{
+		readMotors(line);
+		return;
+	}
+	if (line.starts_with(invertersTitle))
+	{
+		readInverters(line);
 		return;
 	}
 	if (false == line.starts_with(driveTitle))
@@ -248,6 +269,45 @@ void physics::br285::MainCircuit::readResistor(std::string const &line)
 	extract_value(branch.fanStopTemperature, "FanStopTemp", line, "");
 	readThousands(branch.fanHighDraw, "FanHighDraw", line, false);
 	readThousands(branch.fanLowDraw, "FanLowDraw", line, false);
+}
+
+// TraxxMotors: the force at the rims the motors give for ever, ContinuousForce [kN], at ContinuousSpeed [km/h] with
+// their fans fast, ContinuousRise [K] over the air then, of whose losses CopperShare is that of the copper, going with
+// the square of the force, and the rest that of the iron, going with the speed up to LossSpeedMax [km/h]; how long they
+// take to come to their temperature, HeatTime [s], and the share of the heat their fans take away slow, LowFanCooling;
+// the force asked for taken back between DerateFrom and DerateTo [deg C], to the continuous one at rest
+void physics::br285::MainCircuit::readMotors(std::string const &line)
+{
+	motorsRead = true;
+	auto &motors{motorHeat.config};
+	readThousands(motors.continuousForce, "ContinuousForce", line, true);
+	ReadPositive(motors.continuousRise, "ContinuousRise", line);
+	auto continuousSpeed{motors.continuousSpeed / metresASecondAKilometreAnHour};
+	ReadPositive(continuousSpeed, "ContinuousSpeed", line);
+	motors.continuousSpeed = continuousSpeed * metresASecondAKilometreAnHour;
+	ReadShare(motors.copperShare, "CopperShare", line, false);
+	auto lossSpeed{motors.lossSpeedMax / metresASecondAKilometreAnHour};
+	ReadPositive(lossSpeed, "LossSpeedMax", line);
+	motors.lossSpeedMax = lossSpeed * metresASecondAKilometreAnHour;
+	ReadPositive(motors.heatTime, "HeatTime", line);
+	ReadShare(motors.lowFanCooling, "LowFanCooling", line, false);
+	extract_value(motors.derateFrom, "DerateFrom", line, "");
+	extract_value(motors.derateTo, "DerateTo", line, "");
+}
+
+// TraxxInverters: the power of a bogie, BogiePower [kW], at which its converter is BogieRise [K] over the air in time,
+// cooled, and how long it takes to come to it, HeatTime [s]; of the heat its cooling takes away, what is left without
+// it, UncooledShare; the converter switches its bogie off at TripTemp and on again under ResetTemp [deg C]
+void physics::br285::MainCircuit::readInverters(std::string const &line)
+{
+	invertersRead = true;
+	auto &inverters{inverterHeat.config};
+	readThousands(inverters.ratedPower, "BogiePower", line, true);
+	ReadPositive(inverters.ratedRise, "BogieRise", line);
+	ReadPositive(inverters.heatTime, "HeatTime", line);
+	ReadShare(inverters.uncooledShare, "UncooledShare", line, false);
+	extract_value(inverters.tripTemperature, "TripTemp", line, "");
+	extract_value(inverters.resetTemperature, "ResetTemp", line, "");
 }
 
 // TraxxSlipControl: the slip held at SlipTarget of the one at which the rail gives the most, the share of the force of a
@@ -364,6 +424,14 @@ void physics::br285::MainCircuit::Complete(Definition const &vehicle)
 		auto const keys{missingKeys(needed)};
 		need(keys.empty(), std::format("{} of TraxxBrakeResistor:", keys));
 	}
+	// the heat of the motors and of the converters: their own keys, and the force of the envelope at rest and the
+	// efficiency of a converter of the drive's
+	motorHeat.config.startingForce = controller.config.startingForce;
+	inverterHeat.config.efficiency = config.converterEfficiency;
+	need(false == motorsRead || motorHeat.config.IsValid(),
+	     "TraxxMotors: with ContinuousForce, ContinuousRise, ContinuousSpeed, CopperShare, LossSpeedMax, HeatTime, LowFanCooling over 0 and DerateTo over DerateFrom");
+	need(false == invertersRead || inverterHeat.config.IsValid(),
+	     "TraxxInverters: with BogiePower, BogieRise, HeatTime, UncooledShare and TripTemp over ResetTemp, and EtaConv of TraxxDrive:");
 	// the motors can't brake into nothing
 	need(resistorRead || controller.config.brakeForce <= 0.0, "TraxxBrakeResistor: for the dynamic brake of DynBrakeForce");
 	// nor with their whole force down to rest, where the force would turn round with each step
@@ -402,6 +470,8 @@ void physics::br285::MainCircuit::Update(Inputs const &in)
 	    // the compressor with the fan of the cooling: the engine has that much less for the generator
 	    .fanPower = std::max(in.radiatorFanPower, 0.0) + compressor,
 	};
+	// the fans of the motors by the force of the step before, as what they take
+	auto const motorFansFast{std::abs(controller.Force()) > config.motorFanForce};
 	// braking, the chopper holds the DC link at its rated voltage
 	auto const brakingVoltage{link.config.ratedVoltage};
 	auto const resistors{resistor.config.IsValid()};
@@ -427,6 +497,8 @@ void physics::br285::MainCircuit::Update(Inputs const &in)
 	    .heightAboveSea = in.heightAboveSea,
 	    .chargeAirTemperature = in.chargeAirTemperature,
 	    .engineLoadOff = in.engineLoadOff,
+	    .forceLimit = motorHeat.ForceLimit(),
+	    .bogieShare = inverterHeat.Share(),
 	});
 	overspeedBraking = config.overspeedBrakeSpeed > 0.0 && std::abs(in.speed) >= config.overspeedBrakeSpeed;
 	// the slip of each wheelset by the speed of its motor, in the direction driven: the control of the slip takes the
@@ -437,6 +509,15 @@ void physics::br285::MainCircuit::Update(Inputs const &in)
 		slips[k] = motorOmega[k] * momentArm - in.speed;
 	}
 	slipControl.Update({.slip = std::span<double const>{slips}.first(motorCount), .speed = in.speed, .force = controller.Force(), .effort = in.effort, .dt = in.dt});
+	// the motors warm by the force they give, the converters by the power of their bogies
+	motorHeat.Update({.force = controller.Force() * ForceShare(), .speed = in.speed, .fansFast = motorFansFast, .ambient = in.ambient, .dt = in.dt});
+	auto const drivingBogies{static_cast<double>(InverterHeat::bogies) * inverterHeat.Share()};
+	InverterHeat::Inputs converters{.cooled = invertersCooled, .ambient = in.ambient, .dt = in.dt};
+	for (std::size_t bogie = 0; bogie < InverterHeat::bogies; ++bogie)
+	{
+		converters.power[bogie] = inverterHeat.IsOff(bogie) || drivingBogies <= 0.0 ? 0.0 : std::abs(controller.WheelPower()) * slipControl.Share(bogie) / drivingBogies;
+	}
+	inverterHeat.Update(converters);
 	// the power of the force at the rims there is; without resistors the power given back isn't counted
 	auto const wheelPower{controller.WheelPower() * ForceShare()};
 	auto const countedPower{resistors ? wheelPower : std::max(0.0, wheelPower)};
@@ -463,18 +544,39 @@ std::size_t physics::br285::MainCircuit::bogieOf(std::size_t const motor) const
 	return perBogie > 0 ? std::min(motor / perBogie, SlipController::bogies - 1) : 0;
 }
 
+std::size_t physics::br285::MainCircuit::drivingMotors() const
+{
+	std::size_t driving{0};
+	for (std::size_t k = 0; k < motorCount; ++k)
+	{
+		if (false == inverterHeat.IsOff(bogieOf(k)))
+		{
+			++driving;
+		}
+	}
+	return driving;
+}
+
 double physics::br285::MainCircuit::ForceShare() const
 {
 	if (motorCount == 0)
 	{
 		return 1.0;
 	}
+	auto const driving{drivingMotors()};
+	if (driving == 0)
+	{
+		return 0.0;
+	}
 	auto sum{0.0};
 	for (std::size_t k = 0; k < motorCount; ++k)
 	{
-		sum += slipControl.Share(bogieOf(k));
+		if (false == inverterHeat.IsOff(bogieOf(k)))
+		{
+			sum += slipControl.Share(bogieOf(k));
+		}
 	}
-	return sum / static_cast<double>(motorCount);
+	return sum / static_cast<double>(driving);
 }
 
 double physics::br285::MainCircuit::GreatestMotorCurrent() const
@@ -490,14 +592,14 @@ double physics::br285::MainCircuit::AmmeterCurrent(int /*ammeter*/) const
 
 double physics::br285::MainCircuit::MotorMoment(std::size_t const index) const
 {
-	if (index >= motorCount)
+	if (index >= motorCount || inverterHeat.IsOff(bogieOf(index)))
 	{
 		return 0.0;
 	}
 	// the vehicle puts the moment through the gear with its losses, taken off it where the motor drives its wheelset
 	// and added to it where the wheelset turns against the moment (rolling against the reverser): either way the force
 	// at the rims is that of the control
-	auto const moment{controller.Force() * slipControl.Share(bogieOf(index)) / static_cast<double>(motorCount) * momentArm};
+	auto const moment{controller.Force() * slipControl.Share(bogieOf(index)) / static_cast<double>(drivingMotors()) * momentArm};
 	return moment * motorOmega[index] >= 0.0 ? moment / gearEfficiency : moment * gearEfficiency;
 }
 

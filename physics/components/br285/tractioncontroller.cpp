@@ -137,7 +137,9 @@ double physics::br285::TractionController::targetForce(Inputs const &in) const
 		{
 			return 0.0;
 		}
-		return in.speed > 0.0 ? -brakeDemand : brakeDemand;
+		// no more than the bogies whose converters brake can give
+		auto const braking{std::min(brakeDemand, BrakeEnvelope(in.speed) * in.bogieShare)};
+		return in.speed > 0.0 ? -braking : braking;
 	}
 	auto const speed{std::max(in.speed, 0.0)};
 	// the engine is loaded with what its load line gives at the revolutions it has, and a margin which speeds it up
@@ -147,7 +149,9 @@ double physics::br285::TractionController::targetForce(Inputs const &in) const
 	auto const allowed{powerShare > 0.0 ? powerShare * in.ratedPower + config.lineMargin : 0.0};
 	auto const shaftAvailable{std::min({in.enginePower, linePower, allowed})};
 	auto const wheelAvailable{std::min(config.wheelPower, in.chain.WheelFromShaft(shaftAvailable))};
-	auto const target{std::min(demand, Envelope(speed, wheelAvailable))};
+	// the bogies whose converters drive give their share of the envelope of the drive, no more than the engine gives
+	// now: the engine isn't held to their share, so that its load, and with it its boost, may rise to give it
+	auto const target{std::min({demand, Envelope(speed, config.wheelPower) * in.bogieShare, Envelope(speed, wheelAvailable)})};
 	if (in.speed < 0.0 && in.generatedLimit >= 0.0)
 	{
 		// rolling against the reverser the motors give back the power of the force, and no more than the resistors take
@@ -228,9 +232,11 @@ void physics::br285::TractionController::Update(Inputs const &in)
 	// up to the speed of the interlock the locomotive may pull against the train brake, to start on a gradient: the
 	// motors then leave it to the friction brake
 	auto const startingAgainstBrake{config.brakedTractionSpeed >= 0.0 && in.effort > 0.0 && false == tractionLocked && std::abs(in.speed) <= config.brakedTractionSpeed};
-	auto const byTrainBrake{in.driveReady && false == startingAgainstBrake ? std::min(asked, brakeAvailable) : 0.0};
-	// no tractive force against the motors braking by the train brake, nor with an interlock holding it off
-	demand = in.effort > 0.0 && byTrainBrake <= 0.0 && false == tractionLocked ? in.effort * Envelope(speed, config.wheelPower) : 0.0;
+	// of the train brake the motors take what the bogies whose converters brake can give, the friction brake the rest
+	auto const byTrainBrake{in.driveReady && false == startingAgainstBrake ? std::min(asked, brakeAvailable * in.bogieShare) : 0.0};
+	// no tractive force against the motors braking by the train brake, nor with an interlock holding it off; the
+	// motors hot, the share of the envelope they may give
+	demand = in.effort > 0.0 && byTrainBrake <= 0.0 && false == tractionLocked ? in.effort * Envelope(speed, config.wheelPower) * in.forceLimit : 0.0;
 	// the effort under 0 is the share of what the dynamic brake can give at the speed; the greater of it and of what
 	// the train brake asks of the motors holds
 	brakeDemand = std::max(in.effort < 0.0 ? -in.effort * brakeAvailable : 0.0, byTrainBrake);

@@ -808,6 +808,33 @@ existing data.
   `tests/unit/test_br285.cpp`, `br285: the engine at full power stays at its revolutions for 20 minutes` in
   `tests/unit/test_br285_engine.cpp`. Notices: nobody until `dynamic` in the SVN takes `docs/br285_v1/br285.fiz`.
 
+- **The BR 285's traction motors and converters warm, hot motors take the force back, and a converter too hot switches
+  its bogie off** (no PR number yet). Two new sections of `docs/br285_v1/br285.fiz`, each making the circuit the BR
+  285's as the other `Traxx` sections do. `TraxxMotors:` (`physics::br285::MotorHeat`, the four motors as one body):
+  `ContinuousForce` [kN] at `ContinuousSpeed` [km/h] with the fans fast brings the motors `ContinuousRise` [K] over the
+  air, of whose losses `CopperShare` go with the square of the force and the rest with the speed (held from
+  `LossSpeedMax` [km/h], half of them with the force up to the continuous one); `HeatTime` [s] to come to their
+  temperature, `LowFanCooling` the share of the heat the fans take away slow (they run fast over `MotorFanForce` of
+  `TraxxDrive:`); between `DerateFrom` and `DerateTo` [deg C] the force asked for is taken back evenly to
+  `ContinuousForce` at rest, the whole envelope by the same share, the dynamic brake not. The BR 285: 240 kN, 150 K,
+  50 km/h, 0.7, 140 km/h, 660 s, 0.6, 180 / 190 deg C: at 240 kN and 30.64 km/h (the fastest it gives 240 kN at) in air
+  of 30 deg C the motors come to 162.6 deg C; at 300 kN and 10 km/h to 203 deg C, 180 deg C after 1330 s, and at 190
+  deg C the locomotive gives 0.8 of its envelope, 239.6 kN from rest and 98.0 kN at 60 km/h. `TraxxInverters:`
+  (`physics::br285::InverterHeat`, the converter of each bogie): it loses `1 - EtaConv` of the power of its bogie, is
+  `BogieRise` [K] over the air at `BogiePower` [kW], comes to it in `HeatTime` [s], keeps `UncooledShare` of its cooling
+  without it, switches its bogie off at `TripTemp` and on again under `ResetTemp` [deg C]. The BR 285: 1125 kW, 45 K,
+  240 s, 0.1, 155 / 100 deg C: 85 deg C at 1125 kW in air of 40 deg C. With one bogie off the drive has half its
+  envelope (61.3 kN at 60 km/h, the engine not held to half its power, so that it can come up to give it) and half its
+  dynamic brake (48 kN at 60 km/h); the motors of the bogie off give nothing and the other two the whole force; of the
+  train brake the motors take what the bogie left gives and the friction brake the rest (R, full service, 60 km/h: 48 +
+  81.9 kN). A section without its keys leaves the circuit undefined, with one line in the log; without the sections
+  nothing warms and nothing is taken back. Not modelled: anything in the vehicle which stops the cooling of the
+  converters (a test switches it off); the friction brake of the bogie off alone at its full pressure (the vehicle has
+  one brake cylinder pressure; the reference model shares it too). The temperatures do not go through the snapshot
+  yet. No shared code changes. Tests `br285: traction motors temperature`, `br285: overheated motors limit the force to
+  the continuous one`, `br285: inverter trips and resets` and those beside them in `tests/unit/test_br285_heat.cpp`.
+  Notices: nobody until `dynamic` in the SVN takes `docs/br285_v1/br285.fiz`.
+
 ## Sound
 
 - **The rails sing as a train comes and passes** (#584, #655, #661, #685, #786), on by default. A listener

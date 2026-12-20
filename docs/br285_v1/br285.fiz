@@ -1,6 +1,6 @@
 // BR 285 (Bombardier TRAXX F140 DE), diesel-electric, Bo'Bo', 2400 kW, 140 km/h
 // the vehicle by its own parts: the main circuit physics/components/br285 (TraxxDrive:, TraxxLoadLine:,
-// TraxxBrakeResistor:), the engine by the balance of its moments (DieselTorqueModel, DieselFullLoad:), no table of the
+// TraxxBrakeResistor:, TraxxSlipControl:, TraxxMotors:, TraxxInverters:), the engine by the balance of its moments (DieselTorqueModel, DieselFullLoad:), no table of the
 // positions (WWList) and no MotorParamTable. the control of the drive takes a tractive effort from the integrated
 // controller (EIMCtrlType=3, UCList:) and sets the revolutions of the engine itself; under 0 the effort is that of the
 // dynamic brake
@@ -182,6 +182,26 @@ TraxxDrive: F0=300.0912 Fslope=-1.053428 Pwheel=2042.836 ForceRate=150 EtaConv=0
 // Tderate, the power taken back evenly over the last 20 K; the fan fast over 400 kW a branch or 200 deg C, slow over
 // 20 kW or 80 deg C, stopping under 60 deg C; FanHighDraw, FanLowDraw [kW] of the one fan, the kVA taken as kW
 TraxxBrakeResistor: Branches=2 R20=2.77 Alpha=1.328e-3 Power=800 Tmax=300 Tderate=280 Capacity=81.75 UA=3.077 UALow=1.5385 UAStill=0.15385 FanHighPower=400 FanHighTemp=200 FanLowPower=20 FanLowTemp=80 FanStopTemp=60 FanHighDraw=16 FanLowDraw=2
+
+// the heat of the four traction motors 4FIA 6956 H as one body. A: their continuous moment 7088 N m, 240 kN at the
+// rims (ContinuousForce [kN]), insulation of class H, the fans 1.6 and 0.8 m3/s. Z-29: at 240 kN and 50 km/h
+// (ContinuousSpeed [km/h]) with the fans fast the motors are 150 K over air of 30 deg C (ContinuousRise [K]), at the
+// 180 deg C of class H; of the losses then 0.7 those of the copper with the square of the force (CopperShare), the rest
+// those of the iron with the speed, held from 140 km/h (LossSpeedMax [km/h]); the fans slow take 0.6 of the heat away
+// (LowFanCooling). L: 11 min to come to their temperature (HeatTime [s]), as the BR 232's motors. Z-30: from 180 deg C
+// the control takes the force it asks for back, evenly to the continuous 240 kN at rest at 190 deg C (DerateFrom,
+// DerateTo [deg C]), the whole envelope by the same share; the dynamic brake isn't taken back. the fans fast over
+// MotorFanForce of TraxxDrive:
+TraxxMotors: ContinuousForce=240 ContinuousRise=150 ContinuousSpeed=50 CopperShare=0.7 LossSpeedMax=140 HeatTime=660 LowFanCooling=0.6 DerateFrom=180 DerateTo=190
+
+// the heat of the traction converters, one for each bogie, IGBT cooled by water. A: the cooling circuit of the
+// converters takes 45 kW away. Z-31: a converter loses 1 - EtaConv of TraxxDrive: of the power of its bogie, and at
+// half the 2251 kW of the DC link (BogiePower [kW]) it is 45 K over the air (BogieRise [K]), 85 deg C in air of 40;
+// 4 min to come to it (HeatTime [s]); without its pump or fan its cooling takes 0.1 of the heat away (UncooledShare).
+// L (as the BR 245): it switches its bogie off at 155 deg C and on again under 100 deg C (TripTemp, ResetTemp
+// [deg C]); one bogie off, the drive has half its envelope and half its dynamic brake, and the friction brake gives
+// what the motors leave of the train brake
+TraxxInverters: BogiePower=1125 BogieRise=45 HeatTime=240 UncooledShare=0.1 TripTemp=155 ResetTemp=100
 
 // the control of the slip (KSR, A: one converter for the two motors of a bogie), Z-28: the slip held at 0.85 of the one
 // at which the rail gives the most (SlipTarget), the share of the force of a bogie falling by 1.5 1/s for each km/h of

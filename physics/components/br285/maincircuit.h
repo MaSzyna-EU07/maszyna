@@ -15,7 +15,8 @@ http://mozilla.org/MPL/2.0/.
 // DC link over the needs of the auxiliaries goes to the braking resistor (TraxxBrakeResistor:, brakingresistor.h); they
 // brake by the train brake too, and the friction brake of the vehicle then gives only what they leave. the control of
 // the slip (TraxxSlipControl:, slipcontroller.h) takes the force of a bogie back while its wheelsets slip, and asks for
-// sand. there
+// sand. the motors and the converters warm (TraxxMotors:, motorheat.h; TraxxInverters:, inverterheat.h): hot motors
+// have the force of the drive taken back, a converter too hot switches its bogie off until it has cooled. there
 // is no table of the positions (WWList) and no drive by it: left undefined the circuit gives no force. the engine itself,
 // its governor and its cooling stay the vehicle's
 
@@ -31,6 +32,8 @@ http://mozilla.org/MPL/2.0/.
 
 #include "physics/components/br285/brakingresistor.h"
 #include "physics/components/br285/dclink.h"
+#include "physics/components/br285/inverterheat.h"
+#include "physics/components/br285/motorheat.h"
 #include "physics/components/br285/slipcontroller.h"
 #include "physics/components/br285/tractioncontroller.h"
 #include "physics/components/dieselelectricmaincircuit.h"
@@ -120,8 +123,11 @@ class MainCircuit final : public DieselElectricMainCircuit
 	DcLink const &Link() const { return link; }
 	BrakingResistor const &Resistor() const { return resistor; }
 	SlipController const &SlipControl() const { return slipControl; }
+	MotorHeat const &MotorsHeat() const { return motorHeat; }
+	InverterHeat const &InvertersHeat() const { return inverterHeat; }
 	// the share of the force of the control the motors give at the rims, by what the control of the slip lets each
-	// bogie have, 0 to 1
+	// bogie have, 0 to 1. the motors of a bogie whose converter is off give nothing, and the others the whole force of
+	// the control, which their envelope holds to their share
 	double ForceShare() const;
 	// what the auxiliaries take from the DC link with the force at the rims given, without the fans of the braking
 	// resistor and the compressor [W]
@@ -129,6 +135,12 @@ class MainCircuit final : public DieselElectricMainCircuit
 
 	// the temperature of the branches of the braking resistor set [deg C], for a test
 	void SetResistorTemperatureForTest(double value) { resistor.SetTemperatureForTest(value); }
+	// the temperature of the traction motors set [deg C], for a test
+	void SetMotorTemperatureForTest(double value) { motorHeat.SetTemperatureForTest(value); }
+	// the temperature of the converter of a bogie set [deg C], for a test: over its TripTemp it switches its bogie off
+	void SetInverterTemperatureForTest(std::size_t bogie, double value) { inverterHeat.SetTemperatureForTest(bogie, value); }
+	// the cooling of the converters working or not, for a test: the vehicle has nothing which stops it
+	void SetInverterCoolingForTest(bool value) { invertersCooled = value; }
 
 	// the numbers of its state in a snapshot: the force and the revolutions set of the control, the power taken from the
 	// shaft, the voltage and the two currents of the DC link, and of the braking resistor the temperature, the power,
@@ -140,6 +152,10 @@ class MainCircuit final : public DieselElectricMainCircuit
   private:
 	void readResistor(std::string const &line);
 	void readSlipControl(std::string const &line);
+	void readMotors(std::string const &line);
+	void readInverters(std::string const &line);
+	// the motors of the bogies whose converters drive
+	std::size_t drivingMotors() const;
 	// the bogie of a motor, whose converter feeds it
 	std::size_t bogieOf(std::size_t motor) const;
 
@@ -147,7 +163,12 @@ class MainCircuit final : public DieselElectricMainCircuit
 	DcLink link;
 	BrakingResistor resistor;
 	SlipController slipControl;
+	MotorHeat motorHeat;
+	InverterHeat inverterHeat;
 	bool resistorRead{false}; // TraxxBrakeResistor: read
+	bool motorsRead{false}; // TraxxMotors: read
+	bool invertersRead{false}; // TraxxInverters: read
+	bool invertersCooled{true};
 	bool defined{false};
 	bool loadLineList{false}; // TraxxLoadLine: being read
 	bool slipList{false}; // TraxxSlipControl: being read

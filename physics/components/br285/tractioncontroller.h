@@ -181,6 +181,11 @@ class TractionController
 		double heightAboveSea{0.0};
 		double chargeAirTemperature{0.0};
 		bool engineLoadOff{false};
+		// the share of its envelope the tractive force may be asked for by the temperature of the motors, and the share
+		// of the bogies whose converters drive and brake: the envelopes of the force and of the dynamic brake the motors
+		// can give go with it, and the friction brake gives what they leave of the train brake
+		double forceLimit{1.0};
+		double bogieShare{1.0};
 	};
 	void Update(Inputs const &in);
 
