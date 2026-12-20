@@ -234,7 +234,10 @@ Spill::~Spill() {
     // the file is let go of before it's removed; nothing may leave a destructor
     try {
         mapped.reset();
-        input.close();
+        {
+            std::scoped_lock lock { readLock };
+            input.close();
+        }
         output.close();
     }
     catch( ... ) {
@@ -298,6 +301,7 @@ Spill::Finish() {
     mapped.emplace( path );
     if( mapped->IsMapped() ) { return; }
     mapped.reset();
+    std::scoped_lock lock { readLock };
     input.open( path, std::ios::binary );
 }
 

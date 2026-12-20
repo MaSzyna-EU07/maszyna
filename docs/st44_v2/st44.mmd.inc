@@ -1,10 +1,10 @@
 models: main/(p1).t3d#
 animations: 6 0 0 4 2 0 -1
 animwheelprefix: wheel0
-lowpolyinterior: main/lowpoly.t3d 
-attachments: { 
+lowpolyinterior: main/lowpoly.t3d
+attachments: {
 
-components/decals/(p2).t3d 
+components/decals/(p2).t3d
 
 }
 
@@ -15,10 +15,10 @@ locations:
  bogies: -4.3 4.3 end
 endlocations
 
-sounds: 
+sounds:
 curve: {
  amplitudefactor: 1.55
- amplitudeoffset: 1.35 
+ amplitudeoffset: 1.35
  range: 100
  crossfade: 75
  sound1: 20786_104e_curve_1.wav
@@ -53,7 +53,7 @@ tractionmotor: {
  sound1000: silence1.wav pitch1000: 1000 }
 brake: {
  amplitudefactor: 1.35
- amplitudeoffset: 0.85 
+ amplitudeoffset: 0.85
  range: 130
  crossfade: 85
  sound1: 26284_brake_v1.flac
@@ -62,7 +62,7 @@ brake: {
  sound16: silence1.wav }
   brakesound: {
  amplitudefactor: 1.7
- amplitudeoffset: 0.1 
+ amplitudeoffset: 0.1
  range: 130
  crossfade: 85
  placement: external
@@ -76,10 +76,10 @@ brake: {
  sound60: brake-60.wav
  sound80: brake-80.wav
  sound100: brake-100.wav
- sound130: brake-130.wav 
+ sound130: brake-130.wav
  sound200: brake-130.wav }
 derail: derail.wav 200
-horn2: { soundset: [ 14745_M62gwizdstart.wav|14745_M62gwizdtrwa.wav|14745_M62gwizdstop.wav ] range: 200 } 
+horn2: { soundset: [ 14745_M62gwizdstart.wav|14745_M62gwizdtrwa.wav|14745_M62gwizdstop.wav ] range: 200 }
 horn1: { soundset: [ !horn-st44-start-1|!horn-st44-1|!horn-st44-stop-1, !horn-st44-start-2|!horn-st44-2|!horn-st44-stop-2, 697_st44-horn1a|697_st44-horn1b|697_st44-horn1c, 697_st44-horn2a|697_st44-horn2b|697_st44-horn2c, 26284_st44_horn_low-1.wav|26284_st44_horn_low-2.wav|26284_st44_horn_low-3.wav ] range: 800 }
 sand: sand_1.wav sand_2.wav sand_3.wav 15
 releaser: releaser_1.wav releaser_2.wav releaser_3.wav 15
@@ -112,7 +112,7 @@ reverserkey: 14745_kierunkowy181.wav
  radiostop: [ 24150_radmor_rs_sygnal.wav 697_radiostop.wav ]
 
 brakesound: 697_brake.wav 0.2 0.0 1.5 0.2
-slipperysound: brake-slipp.wav 2.0 0.2  
+slipperysound: brake-slipp.wav 2.0 0.2
 airsound:  { soundmain: [ 697_fv4a_syk.wav 697_ep05-hiss.wav sm42-powietrze.wav 07]hiss.wav ] amplitudefactor: 0.7 amplitudeoffset: -0.01 }
 airsound2: [1007]fv4a_luz.wav 0.025 -0.01
 airsound3: [1007]fv4a_e.wav 0.15 -0.01
@@ -141,7 +141,7 @@ driver2sitpos:
 0.797 3.203 -6.934
 cab2model: st44_B.t3d
 
-mainctrl: { nastawnik rot -0.059 0.0 0.1 sound0: 20786_st44_001_control_dec_0.wav sound1: 20786_st44_001_control_inc_1.wav sound2: 20786_st44_001_control_inc_2.wav sound3: 20786_st44_001_control_inc_3.wav sound4: 20786_st44_001_control_inc_4.wav sound5: 20786_st44_001_control_inc_5.wav sound6: 20786_st44_001_control_inc_6.wav sound7: 20786_st44_001_control_inc_7.wav sound8: 20786_st44_001_control_inc_8.wav sound9: 20786_st44_001_control_inc_9.wav sound10: 20786_st44_001_control_inc_10.wav sound11: 20786_st44_001_control_inc_11.wav sound12: 20786_st44_001_control_inc_12.wav sound13: 20786_st44_001_control_inc_13.wav sound14: 20786_st44_001_control_inc_14.wav sound15: 20786_st44_001_control_inc_20.wav } 
+mainctrl: { nastawnik rot -0.059 0.0 0.1 sound0: 20786_st44_001_control_dec_0.wav sound1: 20786_st44_001_control_inc_1.wav sound2: 20786_st44_001_control_inc_2.wav sound3: 20786_st44_001_control_inc_3.wav sound4: 20786_st44_001_control_inc_4.wav sound5: 20786_st44_001_control_inc_5.wav sound6: 20786_st44_001_control_inc_6.wav sound7: 20786_st44_001_control_inc_7.wav sound8: 20786_st44_001_control_inc_8.wav sound9: 20786_st44_001_control_inc_9.wav sound10: 20786_st44_001_control_inc_10.wav sound11: 20786_st44_001_control_inc_11.wav sound12: 20786_st44_001_control_inc_12.wav sound13: 20786_st44_001_control_inc_13.wav sound14: 20786_st44_001_control_inc_14.wav sound15: 20786_st44_001_control_inc_20.wav }
 dirkey: { nawrotnik rot -0.1 0.01 0.1 soundinc: 697_st44-kier-2.wav sounddec: 697_st44-kier-2.wav sound0: 697_st44-kier-1.wav }
 brakectrl: { zasadniczy rot 0.073 0.0 0.1 sound-2: 20786_203E_nast_ham_odc_1.wav sound-1: 20786_203E_nast_ham_pop_1.wav sound0: 20786_203E_nast_ham_0_4.wav sound1: 20786_203E_nast_ham_1_1.wav sound4: 20786_203E_nast_ham_2_1.wav sound5: 20786_203E_nast_ham_3_1.wav sound6: 20786_203E_nast_ham_nag_1.wav }
 localbrake: { pomocniczy rot 0.05 0.0 0.1 soundinc: 20786_203e_additional_brake_1.wav sounddec: 20786_203e_additional_unbrake_1.wav sound0: 20786_203e_additional_strong_unbrake_1.wav sound10: 20786_203e_additional_strong_brake_1.wav }
@@ -154,13 +154,13 @@ rightend_sw: { reflektor_prawy_czerwony rot -0.1 0 0.1 soundinc: 20786_st44_001_
 battery_sw: { rozrzad rot -0.03 0 0.1 soundinc: 697_st44-switch-1.wav sounddec: 697_st44-switch-2.wav }
 fuelpump_sw: { pompa_paliwa rot -0.03 0 0.1 soundinc: 20786_st44_001_switch_6_on.wav sounddec: 20786_st44_001_switch_6_off.wav }
 pantfront_sw: { urzadzenia_sygnalowe rot -0.03 0 0.1 soundinc: 20786_st44_001_switch_7_on.wav sounddec: 20786_st44_001_switch_7_off.wav }
-trainheating_sw: { grzejnik rot -0.03 0 0.1 soundinc: 20786_st44_001_switch_8_on.wav sounddec: 20786_st44_001_switch_8_off.wav } 
-instrumentlight_sw: { oswietlenie_przyrzadow rot 0.1 0 0.0 soundinc: 20786_st44_001_switch_9_on.wav sounddec: 20786_st44_001_switch_9_off.wav } 
+trainheating_sw: { grzejnik rot -0.03 0 0.1 soundinc: 20786_st44_001_switch_8_on.wav sounddec: 20786_st44_001_switch_8_off.wav }
+instrumentlight_sw: { oswietlenie_przyrzadow rot 0.1 0 0.0 soundinc: 20786_st44_001_switch_9_on.wav sounddec: 20786_st44_001_switch_9_off.wav }
 main_on_bt: { start1 mov -0.002 0 0.1 soundinc: 20786_st44_001_button_shp_1_on.wav sounddec: 20786_st44_001_button_shp_1_off.wav }
-security_reset_bt: { czuwak_kasowanie mov -0.002 0 0.1 soundinc: 20786_st44_001_button_shp_2_on.wav sounddec: 20786_st44_001_button_shp_2_off.wav } 
+security_reset_bt: { czuwak_kasowanie mov -0.002 0 0.1 soundinc: 20786_st44_001_button_shp_2_on.wav sounddec: 20786_st44_001_button_shp_2_off.wav }
 releaser_bt: { odluzniacz mov -0.002 0 0.1 soundinc: 20786_st44_001_button_3_on.wav sounddec: 20786_st44_001_button_3_off.wav }
-horn_bt: { syrena_manipulator rot -0.05 0 0.1 soundinc: 20786_203E_switch_horn_pom_high_3_on.wav sounddec: 20786_203E_switch_horn_pom_high_3_of.wav } 
-sand_bt: { piasecznice mov -0.005 0 0.1 soundinc: 20786_203E_sandbox_pedal_3_on.wav sounddec: 20786_203E_sandbox_pedal_3_of.wav } 
+horn_bt: { syrena_manipulator rot -0.05 0 0.1 soundinc: 20786_203E_switch_horn_pom_high_3_on.wav sounddec: 20786_203E_switch_horn_pom_high_3_of.wav }
+sand_bt: { piasecznice mov -0.005 0 0.1 soundinc: 20786_203E_sandbox_pedal_3_on.wav sounddec: 20786_203E_sandbox_pedal_3_of.wav }
 cablight_sw: { oswietleniakabinacala rot -0.126 0 0.1 soundinc: 20786_203E_switch_lights_cabin_2_on.wav sounddec: 20786_203E_switch_lights_cabin_2_of.wav }
 // the control of the radiators on the desk (book ch. 7.9.3): automatic, or the water and oil shutters and the fan by hand.
 // the levers of the cab model sw-*, their throw as the other levers of the cab (to be checked on the model)
@@ -177,7 +177,7 @@ radio_sw: { swr-wl mov -0.004 0 0.002 soundinc: 20786_203e_button_radio_3_on.wav
 radiocall3_sw: { swr-wywolanie3 mov -0.004 0 0.002 soundinc: 20786_203e_button_radio_3_on.wav sounddec: 20786_203e_button_radio_3_of.wav }
 
 
-tachometer: speedknob rot 0.0055 0 0  
+tachometer: speedknob rot 0.0055 0 0
 universal2: okno_odchyl rot 0.20 0 0.3
 hVcurrent1: wskaznik00978 rot -0.000036136 0 0.4
 universal1: OKNO_MECHANIK mov 0.4 0.0 0.3
@@ -198,7 +198,7 @@ clock_seconds: {
  soundinc: { soundmain: 24014_haslerclocktick2.wav amplitudefactor: 0.65 range: 1.0 }
  sounddec: { soundmain: 24014_haslerclocktick2.wav amplitudefactor: 0.65 range: 1.0 }
 }
-clock: analog  
+clock: analog
 
 i-instrumentlight: podswietlenie
 // lamp 15 of the desk: steady with the load taken off by the temperatures, blinking with the slip relays picked up

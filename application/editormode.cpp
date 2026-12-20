@@ -123,11 +123,18 @@ namespace
             if (total < kSlow || m_start - told < std::chrono::milliseconds{500})
                 return;
             told = m_start;
-            std::string text{"Editor: slow frame, update " + std::to_string(static_cast<int>(total)) + " ms:"};
-            for (auto const &[name, time] : m_steps)
-                if (time >= 3.0)
-                    text += " " + std::string{name} + " " + std::to_string(static_cast<int>(time));
-            WriteLog(text, logtype::generic);
+            // a destructor must not throw: a log line lost to bad_alloc is better than std::terminate
+            try
+            {
+                auto text{std::format("Editor: slow frame, update {} ms:", static_cast<int>(total))};
+                for (auto const &[name, time] : m_steps)
+                    if (time >= 3.0)
+                        text += std::format(" {} {}", name, static_cast<int>(time));
+                WriteLog(text, logtype::generic);
+            }
+            catch (...)
+            {
+            }
         }
 
       private:
@@ -613,8 +620,7 @@ editor_mode::editor_mode() {
 			start_focus(Node);
 		if (power_pick_instance(Node))
 			return;
-		std::string reason;
-		if (Node->from_template() || false == scene::Layers.editable(Node, &reason))
+		if (std::string reason; Node->from_template() || false == scene::Layers.editable(Node, &reason))
 		{
 			ui()->set_status(format(STR_C("\"%s\" can't be edited: %s"), name_of(*Node).c_str(), reason.c_str()), true);
 			return;
@@ -3948,16 +3954,16 @@ void editor_mode::restore_includes(EditorSnapshot &Snapshot)
         scene::Layers.removed(instance, false == scene::Layers.instance(instance).removed);
     }
     drives_changed();
-    for (auto &entry : Snapshot.directives)
+    for (auto &[entryFirst, entrySecond] : Snapshot.directives)
     {
-        auto current = scene::Layers.directive(entry.first);
-        if (current.empty() || scene::Layers.instance(entry.first).dead)
+        auto current = scene::Layers.directive(entryFirst);
+        if (current.empty() || scene::Layers.instance(entryFirst).dead)
         {
             ++gone;
             continue;
         }
-        set_include_directive(entry.first, entry.second);
-        entry.second = std::move(current);
+        set_include_directive(entryFirst, entrySecond);
+        entrySecond = std::move(current);
     }
     select_include(0);
     ui()->set_status(gone > 0 ? format(STR_C("Includes gone from the saved scenery, they can't be taken back: %zu"), gone) : format(STR_C("Includes restored: %zu"), Snapshot.instances.size() + Snapshot.directives.size()), gone > 0);
@@ -3994,8 +4000,7 @@ void editor_mode::set_include_directive(scene::instance_handle const Instance, s
 {
     drives_changed();
     std::string file;
-    std::vector<std::string> values;
-    if (scene::Layers.tracked(Instance) && editor_includes::parse_directive(Directive, file, values) && scene::Layers.instance(Instance).file != nullptr &&
+    if (std::vector<std::string> values; scene::Layers.tracked(Instance) && editor_includes::parse_directive(Directive, file, values) && scene::Layers.instance(Instance).file != nullptr &&
         editor_includes::normalized(file) == editor_includes::normalized(*scene::Layers.instance(Instance).file))
         file.clear();
     if (false == scene::Layers.modify(Instance, Directive, file))
@@ -4196,8 +4201,7 @@ void editor_mode::terrain_brush_sync(bool const Store)
         if (m_terrain_brush_of != terrain_tool::none)
             EditorSettings.terrain_brush(index(m_terrain_brush_of), m_terrain_brush_radius, m_terrain_brush_strength);
         float radius;
-        float strength;
-        if (m_terrain_tool != terrain_tool::none && EditorSettings.terrain_brush_stored(index(m_terrain_tool), radius, strength))
+        if (float strength; m_terrain_tool != terrain_tool::none && EditorSettings.terrain_brush_stored(index(m_terrain_tool), radius, strength))
         {
             m_terrain_brush_radius = std::clamp(radius, 0.5f, 500.0f);
             m_terrain_brush_strength = std::clamp(strength, 0.05f, 50.0f);
@@ -4467,8 +4471,8 @@ void editor_mode::convert_selected_chunks()
     // with 0.5 m spacing the paint can be as fine, the other spacings keep a sample per metre
     auto const paint = m_terrain_convert_paint ? (m_terrain_convert_spacing < 0.75f ? heightmap::default_paint_samples * 2 : heightmap::default_paint_samples) : 0;
     std::size_t converted = 0;
-    for (auto const &key : m_terrain_selection)
-        if (m_streamer.spacing(key.first, key.second, m_terrain_convert_spacing, paint))
+    for (auto const &[keyFirst, keySecond] : m_terrain_selection)
+        if (m_streamer.spacing(keyFirst, keySecond, m_terrain_convert_spacing, paint))
             ++converted;
     if (converted > 0)
     {
@@ -9396,8 +9400,7 @@ void editor_mode::starter_trainset(std::vector<std::string> &Trailing)
         if (std::regex_search(content, trainset))
             return;
     }
-    std::error_code error;
-    if (false == std::filesystem::exists("dynamic/pkp/wmb10_v1/wmb10.mmd", error))
+    if (std::error_code error; false == std::filesystem::exists("dynamic/pkp/wmb10_v1/wmb10.mmd", error))
         return;
     for (auto const *track : simulation::Paths.sequence())
     {

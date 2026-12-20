@@ -361,8 +361,8 @@ TEST_CASE("utilities: the uuid of a scene node takes none of the random numbers 
 	CHECK(Global.random_engine == before);
 	CHECK(first != second);
 	// the version and the variant of a version 4 uuid
-	CHECK((first.bytes[6] >> 4) == 4);
-	CHECK((first.bytes[8] >> 6) == 2);
+	CHECK((std::to_integer<unsigned>(first.bytes[6]) >> 4) == 4);
+	CHECK((std::to_integer<unsigned>(first.bytes[8]) >> 6) == 2);
 	CHECK(first.to_string().size() == 36);
 }
 

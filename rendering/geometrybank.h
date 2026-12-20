@@ -51,13 +51,13 @@ struct vertex_userdata{
 };
 
 // data streams carried in a vertex
-enum stream {
-    none     = 0x0,
-    position = 0x1,
-    normal   = 0x2,
-    color    = 0x4, // currently normal and colour streams are stored in the same slot, and mutually exclusive
-    texture  = 0x8
-};
+namespace stream {
+unsigned int constexpr none     = 0x0;
+unsigned int constexpr position = 0x1;
+unsigned int constexpr normal   = 0x2;
+unsigned int constexpr color    = 0x4; // currently normal and colour streams are stored in the same slot, and mutually exclusive
+unsigned int constexpr texture  = 0x8;
+} // namespace stream
 
 unsigned int const basic_streams { stream::position | stream::normal | stream::texture };
 unsigned int const color_streams { stream::position | stream::color | stream::texture };

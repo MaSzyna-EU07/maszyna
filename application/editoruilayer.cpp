@@ -1436,11 +1436,11 @@ void editor_ui::scene_rebuild()
 {
 	m_sceneentries.clear();
 	m_sceneentries.reserve(scene::Hierarchy.size());
-	for (auto const &entry : scene::Hierarchy)
+	for (auto const &[entryFirst, entrySecond] : scene::Hierarchy)
 	{
-		if (entry.second == nullptr)
+		if (entrySecond == nullptr)
 			continue;
-		m_sceneentries.emplace_back(entry.first, entry.second->layer(), entry.second->group(), entry.second->name());
+		m_sceneentries.emplace_back(entryFirst, entrySecond->layer(), entrySecond->group(), entrySecond->name());
 	}
 	std::ranges::sort(m_sceneentries, [](scene_entry const &Left, scene_entry const &Right) {
 		if (Left.layer != Right.layer)

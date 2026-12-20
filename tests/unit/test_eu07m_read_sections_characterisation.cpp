@@ -71,7 +71,7 @@ void change_entry(std::vector<std::byte> &File, std::uint32_t const Id, std::uin
 } // namespace
 
 TEST_CASE("eu07m: the reader's treatment of the sections of a file") {
-	auto const intact = [](std::vector<std::byte> &) {};
+	auto const intact = [](std::vector<std::byte> &) { /* the file is read as it is */ };
 	auto const unknown = [](std::vector<std::byte> &File) { change_entry(File, eu07m::section::meshes, eu07m::fourcc("ZZZZ"), 0); };
 	auto const unknown_required = [](std::vector<std::byte> &File) { change_entry(File, eu07m::section::meshes, eu07m::fourcc("ZZZZ"), eu07m::section_flags::required); };
 	auto const unknown_meshopt = [](std::vector<std::byte> &File) { change_entry(File, eu07m::section::meshes, eu07m::fourcc("ZZZZ"), eu07m::section_flags::meshopt); };

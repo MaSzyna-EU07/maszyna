@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include <numbers>
 #include <fstream>
 #include <sstream>
+#include <string_view>
 
 namespace catenary {
 
@@ -38,7 +39,8 @@ bool number_of( std::string const &Word, double &Value ) {
         Value = std::stod( Word, &used );
         return used == Word.size();
     }
-    catch( std::logic_error const & ) { return false; }   // std::stod: std::invalid_argument, std::out_of_range
+    catch( std::invalid_argument const & ) { return false; }   // std::stod
+    catch( std::out_of_range const & ) { return false; }
 }
 
 // położenie z interpolacją liniową w tablicy rosnącej; Index i Fraction między Index a Index + 1. false poza zakresem
@@ -472,7 +474,7 @@ void device_beam( device_context &Context ) {
     if( false == number_of( words[ 2 ], device.beam_reach ) || false == number_of( words[ 4 ], device.beam_shackle.length ) ) { Context.reader.report( "bad beam fitting" ); }
 }
 
-tensioner_link &clamp_link_of( tensioner_device &Device, std::string const &Keyword ) {
+tensioner_link &clamp_link_of( tensioner_device &Device, std::string_view const Keyword ) {
     if( Keyword == "messenger_clamp" ) { return Device.messenger_clamp; }
     if( Keyword == "contact_clamp" ) { return Device.contact_clamp; }
     if( Keyword == "contact_clamp_old" ) { return Device.contact_clamp_old; }

@@ -914,7 +914,7 @@ TEST_CASE("sm31 governor: at 1000 rpm a load of 600 kW at once, the dip and the 
 	CHECK(last_away - 1.0 < 12.0);
 	// settled, within the book's 20 rpm (p. 141)
 	CHECK(std::abs(rpm.back() - 1000.0) < 2.0);
-	for (std::size_t i = static_cast<std::size_t>(10.0 / step_time); i < rpm.size(); ++i) {
+	for (auto i = static_cast<std::size_t>(10.0 / step_time); i < rpm.size(); ++i) {
 		REQUIRE(std::abs(rpm[i] - 1000.0) < 20.0);
 	}
 }

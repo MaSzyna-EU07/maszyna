@@ -668,8 +668,7 @@ bool vulkan14_renderer::draw_indirect(vk14::instance_cull const &Cull, command_s
 	{
 		return leaveOut(m_prepassincomplete, draw);
 	}
-	auto *program{program_for(Program, chunk)};
-	if ((program == nullptr) || (false == bind_scene_pipeline(*program, *draw.targets, Blend, static_cast<int>(chunk.topology))))
+	if (auto *program{program_for(Program, chunk)}; (program == nullptr) || (false == bind_scene_pipeline(*program, *draw.targets, Blend, static_cast<int>(chunk.topology))))
 	{
 		return leaveOut(m_prepassincomplete, draw);
 	}

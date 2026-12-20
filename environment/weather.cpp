@@ -1045,64 +1045,138 @@ bool parse_metar(std::string_view const Report, weather_conditions &Conditions)
 	return true;
 }
 
-std::string to_metar(weather_conditions const &Conditions)
+namespace
 {
-	std::ostringstream report;
-	report.imbue(std::locale::classic());
-	// the wind at the ground: the described one, or the one the clouds go with, slowed down
+
+// the group of the wind at the ground: the described one, or the one the clouds go with, slowed down
+void write_metar_wind(std::ostringstream &Report, weather_conditions const &Conditions)
+{
 	auto const direction{Conditions.wind_described ? Conditions.wind_direction : Conditions.cloud_wind_direction};
 	auto const knots{static_cast<int>(std::round((Conditions.wind_described ? Conditions.wind_speed : Conditions.cloud_wind_speed / 1.5f) / KNOTS))};
 	auto const gust{static_cast<int>(std::round(Conditions.wind_gust / KNOTS))};
-	report << std::setfill('0') << std::setw(3) << static_cast<int>(std::round(direction / 10.f) * 10.f) % 360 << std::setw(2) << std::min(knots, 99);
+	Report << std::setfill('0') << std::setw(3) << static_cast<int>(std::round(direction / 10.f) * 10.f) % 360 << std::setw(2) << std::min(knots, 99);
 	if (Conditions.wind_described && (gust >= knots + 5))
-		report << 'G' << std::setw(2) << std::min(gust, 99);
-	report << "KT ";
+		Report << 'G' << std::setw(2) << std::min(gust, 99);
+	Report << "KT ";
+}
+
+// the visibility, in the fog the one of the fog
+void write_metar_visibility(std::ostringstream &Report, weather_conditions const &Conditions)
+{
 	auto const fogged{Conditions.groundfog_thickness > 0.f};
 	if (auto const visibility{fogged ? Conditions.groundfog_visibility : Conditions.visibility}; visibility >= 10000.f)
-		report << "9999";
+		Report << "9999";
 	else
-		report << std::setw(4) << static_cast<int>(std::round(visibility / 50.f) * 50.f);
-	if (Conditions.precipitation_intensity > 0.f && Conditions.precipitation != precipitation_type::none)
-	{
-		report << ' ' << (Conditions.precipitation_intensity < 0.4f ? "-" : Conditions.precipitation_intensity > 0.8f ? "+" : "");
-		std::optional<bool> rain;
-		if (Conditions.precipitation != precipitation_type::automatic)
-			rain = (Conditions.precipitation == precipitation_type::rain);
-		std::optional<float> wetbulb;
-		if (Conditions.dew_point)
-			wetbulb = psychrometry::wet_bulb(Global.AirTemperature, psychrometry::relative_humidity(Global.AirTemperature, *Conditions.dew_point));
-		auto const kind{psychrometry::falling_kind(Global.AirTemperature, wetbulb, rain)};
-		report << (kind == psychrometry::falling::freezing_rain ? "FZRA" : kind == psychrometry::falling::wet_snow ? "RASN" : psychrometry::is_snow(kind) ? "SN" : "RA");
-	}
-	if (fogged)
-		report << ' ' << (Conditions.groundfog_thickness < 30.f ? "MIFG" : Conditions.groundfog_visibility < 1000.f ? "FG" : "BR");
-	else if (Conditions.visibility < 5000.f)
-		report << " BR";
+		Report << std::setw(4) << static_cast<int>(std::round(visibility / 50.f) * 50.f);
+}
+
+// the mark of the intensity of the precipitation: light, moderate (none) or heavy
+char const *metar_intensity(float const Intensity)
+{
+	if (Intensity < 0.4f)
+		return "-";
+	if (Intensity > 0.8f)
+		return "+";
+	return "";
+}
+
+// the kind of the precipitation, from what falls at the temperature of the air
+char const *metar_falling(psychrometry::falling const Kind)
+{
+	if (Kind == psychrometry::falling::freezing_rain)
+		return "FZRA";
+	if (Kind == psychrometry::falling::wet_snow)
+		return "RASN";
+	if (psychrometry::is_snow(Kind))
+		return "SN";
+	return "RA";
+}
+
+// the precipitation, when there is any
+void write_metar_precipitation(std::ostringstream &Report, weather_conditions const &Conditions)
+{
+	if (!(Conditions.precipitation_intensity > 0.f && Conditions.precipitation != precipitation_type::none))
+		return;
+	Report << ' ' << metar_intensity(Conditions.precipitation_intensity);
+	std::optional<bool> rain;
+	if (Conditions.precipitation != precipitation_type::automatic)
+		rain = (Conditions.precipitation == precipitation_type::rain);
+	std::optional<float> wetbulb;
+	if (Conditions.dew_point.has_value())
+		wetbulb = psychrometry::wet_bulb(Global.AirTemperature, psychrometry::relative_humidity(Global.AirTemperature, *Conditions.dew_point));
+	Report << metar_falling(psychrometry::falling_kind(Global.AirTemperature, wetbulb, rain));
+}
+
+// the kind of the fog lying on the ground
+char const *metar_fog(weather_conditions const &Conditions)
+{
+	if (Conditions.groundfog_thickness < 30.f)
+		return "MIFG";
+	if (Conditions.groundfog_visibility < 1000.f)
+		return "FG";
+	return "BR";
+}
+
+// the amount of the sky a layer of clouds holds back
+char const *metar_amount(float const Coverage)
+{
+	if (Coverage <= 0.25f)
+		return "FEW";
+	if (Coverage <= 0.5f)
+		return "SCT";
+	if (Coverage < 0.95f)
+		return "BKN";
+	return "OVC";
+}
+
+// the layers of the clouds, "no significant clouds" without them
+void write_metar_clouds(std::ostringstream &Report, weather_conditions const &Conditions)
+{
 	bool any{false};
 	for (auto const &layer : Conditions.clouds)
 	{
 		if (layer.coverage < 0.03f)
 			continue;
-		auto const amount{layer.coverage <= 0.25f ? "FEW" : layer.coverage <= 0.5f ? "SCT" : layer.coverage < 0.95f ? "BKN" : "OVC"};
-		report << ' ' << amount << std::setw(3) << std::clamp(static_cast<int>(std::round(layer.base / FEET / 100.f)), 0, 999);
+		Report << ' ' << metar_amount(layer.coverage) << std::setw(3) << std::clamp(static_cast<int>(std::round(layer.base / FEET / 100.f)), 0, 999);
 		if (layer.type == cloud_type::cumulonimbus)
-			report << "CB";
+			Report << "CB";
 		else if (layer.type == cloud_type::towering_cumulus)
-			report << "TCU";
+			Report << "TCU";
 		any = true;
 	}
 	if (!any)
-		report << " NSC";
-	if (Conditions.temperature)
+		Report << " NSC";
+}
+
+// the temperature and the dew point
+void write_metar_temperature(std::ostringstream &Report, weather_conditions const &Conditions)
+{
+	if (!Conditions.temperature.has_value())
+		return;
+	auto const temperature{static_cast<int>(std::round(*Conditions.temperature))};
+	Report << ' ' << (temperature < 0 ? "M" : "") << std::setw(2) << std::abs(temperature) << '/';
+	if (Conditions.dew_point.has_value())
 	{
-		auto const temperature{static_cast<int>(std::round(*Conditions.temperature))};
-		report << ' ' << (temperature < 0 ? "M" : "") << std::setw(2) << std::abs(temperature) << '/';
-		if (Conditions.dew_point)
-		{
-			auto const dewpoint{static_cast<int>(std::round(std::min(*Conditions.dew_point, *Conditions.temperature)))};
-			report << (dewpoint < 0 ? "M" : "") << std::setw(2) << std::abs(dewpoint);
-		}
+		auto const dewpoint{static_cast<int>(std::round(std::min(*Conditions.dew_point, *Conditions.temperature)))};
+		Report << (dewpoint < 0 ? "M" : "") << std::setw(2) << std::abs(dewpoint);
 	}
+}
+
+} // namespace
+
+std::string to_metar(weather_conditions const &Conditions)
+{
+	std::ostringstream report;
+	report.imbue(std::locale::classic());
+	write_metar_wind(report, Conditions);
+	write_metar_visibility(report, Conditions);
+	write_metar_precipitation(report, Conditions);
+	if (Conditions.groundfog_thickness > 0.f)
+		report << ' ' << metar_fog(Conditions);
+	else if (Conditions.visibility < 5000.f)
+		report << " BR";
+	write_metar_clouds(report, Conditions);
+	write_metar_temperature(report, Conditions);
 	return report.str();
 }
 
@@ -1336,6 +1410,105 @@ void world_weather::write_globals()
 	}
 }
 
+namespace
+{
+
+// a value on its way From to To, the share T of it
+float blend(float const From, float const To, float const T)
+{
+	return (To - From) * T + From;
+}
+
+// what falls: nothing where the precipitation is off
+float falling_intensity(weather_conditions const &Conditions)
+{
+	return Conditions.precipitation == precipitation_type::none ? 0.f : Conditions.precipitation_intensity;
+}
+
+// a direction on its way From to To the shorter way round, the share T of it
+float blend_direction(float const From, float const To, float const T)
+{
+	auto turn{To - From};
+	turn -= 360.f * std::round(turn / 360.f);
+	return From + turn * T;
+}
+
+// the wind of a change in progress: the one of the clouds, and the one at the ground when both sides describe it
+void mix_wind(weather_conditions &Mixed, weather_conditions const &From, weather_conditions const &Target, float const T)
+{
+	Mixed.cloud_wind_speed = blend(From.cloud_wind_speed, Target.cloud_wind_speed, T);
+	Mixed.cloud_wind_direction = blend_direction(From.cloud_wind_direction, Target.cloud_wind_direction, T);
+	if (From.wind_described && Target.wind_described)
+	{
+		Mixed.wind_speed = blend(From.wind_speed, Target.wind_speed, T);
+		Mixed.wind_gust = blend(From.wind_gust, Target.wind_gust, T);
+		Mixed.wind_direction = blend_direction(From.wind_direction, Target.wind_direction, T);
+	}
+}
+
+// the air of a change in progress: from what it was when the change began
+void mix_air(weather_conditions &Mixed, weather_conditions const &From, weather_conditions const &Target, float const T)
+{
+	if (Target.dew_point.has_value())
+		Mixed.dew_point = blend(From.dew_point.value_or(*Target.dew_point), *Target.dew_point, T);
+	if (Target.temperature_min.has_value() && Target.temperature_max.has_value())
+	{
+		Mixed.temperature_min = blend(From.temperature_min.value_or(From.temperature.value_or(*Target.temperature_min)), *Target.temperature_min, T);
+		Mixed.temperature_max = blend(From.temperature_max.value_or(From.temperature.value_or(*Target.temperature_max)), *Target.temperature_max, T);
+	}
+}
+
+// the clouds of a change in progress: the same layers change their sizes; different ones fade out and in
+void mix_clouds(weather_conditions &Mixed, weather_conditions const &From, weather_conditions const &Target, float const T)
+{
+	if (auto const same{(From.clouds.size() == Target.clouds.size()) &&
+	                    std::equal(From.clouds.begin(), From.clouds.end(), Target.clouds.begin(), [](cloud_layer const &Left, cloud_layer const &Right) { return Left.type == Right.type; })};
+	    same)
+	{
+		for (std::size_t i = 0; i < Mixed.clouds.size(); ++i)
+		{
+			auto &layer{Mixed.clouds[i]};
+			auto const &from{From.clouds[i]};
+			layer.coverage = blend(from.coverage, layer.coverage, T);
+			layer.base = blend(from.base, layer.base, T);
+			layer.top = blend(from.top, layer.top, T);
+			layer.density = blend(from.density, layer.density, T);
+		}
+	}
+	else if (T < 0.5f)
+	{
+		Mixed.clouds = From.clouds;
+		for (auto &layer : Mixed.clouds)
+			layer.coverage *= 1.f - 2.f * T;
+	}
+	else
+	{
+		for (auto &layer : Mixed.clouds)
+			layer.coverage *= 2.f * T - 1.f;
+	}
+	Mixed.clouds.erase(std::ranges::remove_if(Mixed.clouds, [](cloud_layer const &Layer) { return Layer.coverage <= 0.f; }).begin(), Mixed.clouds.end());
+}
+
+// the weather in the middle of a change from From to Target, the share T of it
+weather_conditions mix_conditions(weather_conditions const &From, weather_conditions const &Target, float const T)
+{
+	auto mixed{Target};
+	mixed.visibility = std::exp(blend(std::log(From.visibility), std::log(Target.visibility), T));
+	mixed.haze_height = blend(From.haze_height, Target.haze_height, T);
+	mixed.groundfog_thickness = blend(From.groundfog_thickness, Target.groundfog_thickness, T);
+	mixed.groundfog_visibility = std::exp(blend(std::log(From.groundfog_visibility), std::log(Target.groundfog_visibility), T));
+	mixed.fog_noise = blend(From.fog_noise, Target.fog_noise, T);
+	mixed.precipitation_intensity = blend(falling_intensity(From), falling_intensity(Target), T);
+	if (mixed.precipitation == precipitation_type::none && mixed.precipitation_intensity > 0.f)
+		mixed.precipitation = From.precipitation;
+	mix_wind(mixed, From, Target, T);
+	mix_air(mixed, From, Target, T);
+	mix_clouds(mixed, From, Target, T);
+	return mixed;
+}
+
+} // namespace
+
 void world_weather::update(double const Deltatime, glm::dvec3 const &Camera)
 {
 	update_live(Camera, Deltatime > 0.0);
@@ -1373,65 +1546,7 @@ void world_weather::update(double const Deltatime, glm::dvec3 const &Camera)
 	{
 		m_transition_time += Deltatime;
 		auto const t{static_cast<float>(std::clamp(m_transition_time / m_transition, 0.0, 1.0))};
-		auto mixed{m_target};
-		auto const mix = [t](float From, float To) { return From + (To - From) * t; };
-		mixed.visibility = std::exp(mix(std::log(m_from.visibility), std::log(m_target.visibility)));
-		mixed.haze_height = mix(m_from.haze_height, m_target.haze_height);
-		mixed.groundfog_thickness = mix(m_from.groundfog_thickness, m_target.groundfog_thickness);
-		mixed.groundfog_visibility = std::exp(mix(std::log(m_from.groundfog_visibility), std::log(m_target.groundfog_visibility)));
-		mixed.fog_noise = mix(m_from.fog_noise, m_target.fog_noise);
-		auto const falling = [](weather_conditions const &Conditions) { return Conditions.precipitation == precipitation_type::none ? 0.f : Conditions.precipitation_intensity; };
-		mixed.precipitation_intensity = mix(falling(m_from), falling(m_target));
-		if (mixed.precipitation == precipitation_type::none && mixed.precipitation_intensity > 0.f)
-			mixed.precipitation = m_from.precipitation;
-		mixed.cloud_wind_speed = mix(m_from.cloud_wind_speed, m_target.cloud_wind_speed);
-		auto turn{m_target.cloud_wind_direction - m_from.cloud_wind_direction};
-		turn -= 360.f * std::round(turn / 360.f);
-		mixed.cloud_wind_direction = m_from.cloud_wind_direction + turn * t;
-		if (m_from.wind_described && m_target.wind_described)
-		{
-			mixed.wind_speed = mix(m_from.wind_speed, m_target.wind_speed);
-			mixed.wind_gust = mix(m_from.wind_gust, m_target.wind_gust);
-			auto veer{m_target.wind_direction - m_from.wind_direction};
-			veer -= 360.f * std::round(veer / 360.f);
-			mixed.wind_direction = m_from.wind_direction + veer * t;
-		}
-		// the air: from what it was when the change began
-		if (m_target.dew_point)
-			mixed.dew_point = mix(m_from.dew_point.value_or(*m_target.dew_point), *m_target.dew_point);
-		if (m_target.temperature_min && m_target.temperature_max)
-		{
-			mixed.temperature_min = mix(m_from.temperature_min.value_or(m_from.temperature.value_or(*m_target.temperature_min)), *m_target.temperature_min);
-			mixed.temperature_max = mix(m_from.temperature_max.value_or(m_from.temperature.value_or(*m_target.temperature_max)), *m_target.temperature_max);
-		}
-		// the same layers change their sizes; different ones fade out and in
-		if (auto const same{(m_from.clouds.size() == m_target.clouds.size()) &&
-		                    std::equal(m_from.clouds.begin(), m_from.clouds.end(), m_target.clouds.begin(), [](cloud_layer const &Left, cloud_layer const &Right) { return Left.type == Right.type; })};
-		    same)
-		{
-			for (std::size_t i = 0; i < mixed.clouds.size(); ++i)
-			{
-				auto &layer{mixed.clouds[i]};
-				auto const &from{m_from.clouds[i]};
-				layer.coverage = mix(from.coverage, layer.coverage);
-				layer.base = mix(from.base, layer.base);
-				layer.top = mix(from.top, layer.top);
-				layer.density = mix(from.density, layer.density);
-			}
-		}
-		else if (t < 0.5f)
-		{
-			mixed.clouds = m_from.clouds;
-			for (auto &layer : mixed.clouds)
-				layer.coverage *= 1.f - 2.f * t;
-		}
-		else
-		{
-			for (auto &layer : mixed.clouds)
-				layer.coverage *= 2.f * t - 1.f;
-		}
-		mixed.clouds.erase(std::ranges::remove_if(mixed.clouds, [](cloud_layer const &Layer) { return Layer.coverage <= 0.f; }).begin(), mixed.clouds.end());
-		m_current = mixed;
+		m_current = mix_conditions(m_from, m_target, t);
 		if (t >= 1.f)
 		{
 			m_transition = 0.0;

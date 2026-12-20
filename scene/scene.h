@@ -920,6 +920,11 @@ public:
     // where the cache of the shapes wasn't written and read back, or a write to the spill failed. nothing without a spill
     void
         RestoreSpilledShapes();
+    // the shapes put into the region from now on go nowhere: where they'd go is noted (take_insert()), but no section keeps them. for
+    // a load nothing of which holds the shapes (simulation::SourcePassLeavesShapesOut())
+    void
+        LeaveShapesOut() {
+            shapesLeftOut = true; }
     // what became of the height layer StoreHeights() writes: written, nothing to write (no terrain), or it couldn't be written
     enum class HeightsStored { written, nothing, failed };
     // world.terrain: writes the height layer of the shapes of the terrain files and of the heightmap terrain into its cache file
@@ -998,6 +1003,7 @@ public:
     region_scratchpad m_scratchpad;
     std::optional<glm::dvec3> m_lastinsert;
     bool storesGround { false }; // see StoresGround()
+    bool shapesLeftOut { false }; // see LeaveShapesOut()
     std::unique_ptr<shape_spill::Spill> shapeSpill; // see SpillShapes()
     std::unique_ptr<shape_spill::TerrainSpill> terrainSpill; // see SpillShapes()
     // world.terrain.prefabs: the geometries of the shapes of template instances placed while the tape is recorded, for StoreShapes()

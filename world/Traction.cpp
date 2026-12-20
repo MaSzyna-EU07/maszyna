@@ -234,7 +234,7 @@ void carrier_wire( TTraction const &Span, gfx::vertex_array &vertices, glm::dvec
             Span.pPoint3.z - Span.m_origin.z );
     for( int i = 0; i < Span.iNumSections - 1; ++i ) {
         glm::dvec3 const pt3 = Span.pPoint3 + v1 * f;
-        float const t = static_cast<float>(1 - std::fabs(f - mid) * 2);
+        auto const t = static_cast<float>(1 - std::fabs(f - mid) * 2);
         if( Span.Wires < 4
          || ( i != 0
            && i != Span.iNumSections - 2 ) ) {
@@ -272,7 +272,7 @@ void second_carrier_wire( TTraction const &Span, gfx::vertex_array &vertices, gl
             Span.pPoint3.z - Span.m_origin.z );
     for( int i = 0; i < Span.iNumSections - 1; ++i ) {
         glm::dvec3 const pt3 = Span.pPoint3 + v1 * f;
-        float const t = static_cast<float>(1 - std::fabs(f - mid) * 2);
+        auto const t = static_cast<float>(1 - std::fabs(f - mid) * 2);
         endvertex.position =
             glm::vec3(
                 pt3.x - Span.m_origin.x,
@@ -309,7 +309,7 @@ void droppers( TTraction const &Span, gfx::vertex_array &vertices, glm::dvec3 co
     for( int i = 0; i < Span.iNumSections - 1; ++i ) {
         glm::dvec3 const pt3 = Span.pPoint3 + v1 * f;
         glm::dvec3 const pt4 = Span.pPoint1 + v2 * f;
-        float const t = static_cast<float>(1 - std::fabs(f - mid) * 2);
+        auto const t = static_cast<float>(1 - std::fabs(f - mid) * 2);
         startvertex.position =
             glm::vec3(
                 pt3.x - Span.m_origin.x,

@@ -117,7 +117,7 @@ class cParser //: public std::stringstream
             return mEofBit && ( mIncludeParser == nullptr || mIncludeParser->eof() ); };
     inline
     bool
-        ok() {
+        ok() const {
             return !mFailBit; };
     cParser &
         autoclear( bool const Autoclear );

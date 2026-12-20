@@ -411,8 +411,7 @@ void itemproperties_panel::render()
 	{
 		ImGui::SetNextWindowSizeConstraints(ImVec2S(size_min.x, size_min.y), ImVec2(size_max.x, size_max.y));
 	}
-	auto const panelname{(title.empty() ? std::string{STR_C(m_name.c_str())} : title) + "###" + m_name};
-	if (true == ImGui::Begin(panelname.c_str(), nullptr, flags))
+	if (auto const panelname{(title.empty() ? std::string{STR_C(m_name.c_str())} : title) + "###" + m_name}; true == ImGui::Begin(panelname.c_str(), nullptr, flags))
 	{
 		render_body();
 	}
@@ -563,8 +562,7 @@ void itemproperties_panel::render_transform_editor()
 
 	// Scale — per-axis float, 1.000 display. Clamped to a reasonable positive range.
 	{
-		glm::vec3 scale = picked->Scale();
-		if (ImGui::DragFloat3(STR_C("scale (x,y,z)"), &scale.x, 0.01f, 0.001f, 100.0f, "%.3f"))
+		if (glm::vec3 scale = picked->Scale(); ImGui::DragFloat3(STR_C("scale (x,y,z)"), &scale.x, 0.01f, 0.001f, 100.0f, "%.3f"))
 		{
 			// into its cell again, which then encloses it at the new size
 			scene::basic_editor::scale(picked, scale);
@@ -906,8 +904,7 @@ void nodebank_panel::preview_popup(std::pair<std::string, std::shared_ptr<std::s
 	{
 		ImGui::TextDisabled("%s%s%s", model.c_str(), (skin.empty() || skin == "none") ? "" : "  ", (skin.empty() || skin == "none") ? "" : skin.c_str());
 	}
-	auto const lookup{m_previewpaths.find(Entry.second.get())};
-	if (lookup != m_previewpaths.end())
+	if (auto const lookup{m_previewpaths.find(Entry.second.get())}; lookup != m_previewpaths.end())
 	{
 		auto const side{std::min(static_cast<float>(size), ImGui::GetMainViewport()->WorkSize.y * 0.6f)};
 		auto texture{m_largepreviews->image(lookup->second)};
@@ -959,8 +956,7 @@ void nodebank_panel::drag_entry(std::pair<std::string, std::shared_ptr<std::stri
 		return;
 	}
 	ImGui::SetDragDropPayload(template_payload, Entry.second->data(), Entry.second->size());
-	auto const lookup{m_previewpaths.find(Entry.second.get())};
-	if (lookup != m_previewpaths.end() && m_previews != nullptr)
+	if (auto const lookup{m_previewpaths.find(Entry.second.get())}; lookup != m_previewpaths.end() && m_previews != nullptr)
 	{
 		if (auto const texture{m_previews->image(lookup->second)}; texture != 0)
 		{
@@ -1028,8 +1024,7 @@ void nodebank_panel::render_list(std::vector<std::pair<std::string, std::shared_
 	for (auto const *entry : Entries)
 	{
 		ImGui::PushID(entry->second.get());
-		auto const label{" " + entry->first};
-		if (list_item(label.c_str(), entry->second == m_selectedtemplate))
+		if (auto const label{" " + entry->first}; list_item(label.c_str(), entry->second == m_selectedtemplate))
 		{
 			m_selectedtemplate = entry->second;
 		}
@@ -1062,8 +1057,7 @@ void nodebank_panel::render_templates_list(std::string const &Filter)
 			ImGui::TextDisabled(" %s", entry.category.c_str());
 		}
 		category = &entry.category;
-		auto const label{(entry.category.empty() ? " " : "   ") + entry.name + "  (" + data_name_to_utf8(entry.file) + ")##inc" + std::to_string(entryidx)};
-		if (list_item(label.c_str(), entry.statement == m_selectedtemplate))
+		if (auto const label{(entry.category.empty() ? " " : "   ") + entry.name + "  (" + data_name_to_utf8(entry.file) + ")##inc" + std::to_string(entryidx)}; list_item(label.c_str(), entry.statement == m_selectedtemplate))
 			m_selectedtemplate = entry.statement;
 		item_tooltip("Chooses this template for Insert: LMB in the view places it where the cursor points, with the rotation set for Insert");
 		++listed;
@@ -1367,8 +1361,7 @@ void nodebank_panel::render()
 bool nodebank_panel::set_combo(char const *Label, model_set_ref &Ref, char const *Manuallabel)
 {
 	auto changed{false};
-	auto const preview{set_name(Ref, Manuallabel)};
-	if (false == ImGui::BeginCombo(Label, preview.c_str()))
+	if (auto const preview{set_name(Ref, Manuallabel)}; false == ImGui::BeginCombo(Label, preview.c_str()))
 	{
 		if (Manuallabel != nullptr)
 			item_tooltip("Where each model is picked from at random: the list of your own below, one of the model sets (Model sets... in the node bank) or a whole node bank group");
@@ -1392,8 +1385,7 @@ bool nodebank_panel::set_combo(char const *Label, model_set_ref &Ref, char const
 	}
 	for (auto const &set : sets)
 	{
-		auto const label{"  " + set.name + " (" + std::to_string(set.templates.size()) + ")##userset" + std::to_string(set.id)};
-		if (ImGui::Selectable(label.c_str(), Ref.kind == model_set_ref::source::user && Ref.id == set.id))
+		if (auto const label{"  " + set.name + " (" + std::to_string(set.templates.size()) + ")##userset" + std::to_string(set.id)}; ImGui::Selectable(label.c_str(), Ref.kind == model_set_ref::source::user && Ref.id == set.id))
 		{
 			Ref = {model_set_ref::source::user, set.id};
 			changed = true;
@@ -1403,8 +1395,7 @@ bool nodebank_panel::set_combo(char const *Label, model_set_ref &Ref, char const
 	auto const groups{group_names()};
 	for (int idx = 0; idx < static_cast<int>(groups.size()); ++idx)
 	{
-		auto const label{"  " + groups[idx] + "##bankgroup" + std::to_string(idx)};
-		if (ImGui::Selectable(label.c_str(), Ref.kind == model_set_ref::source::nodebank && Ref.id == idx))
+		if (auto const label{"  " + groups[idx] + "##bankgroup" + std::to_string(idx)}; ImGui::Selectable(label.c_str(), Ref.kind == model_set_ref::source::nodebank && Ref.id == idx))
 		{
 			Ref = {model_set_ref::source::nodebank, idx};
 			changed = true;
@@ -1421,8 +1412,7 @@ void nodebank_panel::manual_list(char const *Id, std::vector<std::string> &List,
 	{
 		for (int idx = 0; idx < static_cast<int>(List.size()); ++idx)
 		{
-			auto const label{generate_node_label(List[idx]) + "##" + std::to_string(idx)};
-			if (list_item(label.c_str(), Selected == idx))
+			if (auto const label{generate_node_label(List[idx]) + "##" + std::to_string(idx)}; list_item(label.c_str(), Selected == idx))
 				Selected = idx;
 			item_tooltip("Click to choose the template; Remove takes the chosen one off the list");
 		}
@@ -1848,8 +1838,7 @@ void functions_panel::render()
 	{
 		ImGui::SetNextWindowSizeConstraints(ImVec2S(size_min.x, size_min.y), ImVec2(size_max.x, size_max.y));
 	}
-	auto const panelname{(title.empty() ? std::string{STR_C(m_name.c_str())} : title) + "###" + m_name};
-	if (true == ImGui::Begin(panelname.c_str(), nullptr, flags))
+	if (auto const panelname{(title.empty() ? std::string{STR_C(m_name.c_str())} : title) + "###" + m_name}; true == ImGui::Begin(panelname.c_str(), nullptr, flags))
 	{
 		// header section
 		render_controls();
@@ -1865,8 +1854,7 @@ void functions_panel::render_controls()
 {
 	// order matches rotation_mode
 	char const *const modes[] = {STR_C("Random"), STR_C("Fixed"), STR_C("Default (from template)")};
-	auto current{static_cast<int>(rot_mode)};
-	if (ImGui::Combo(STR_C("Rotation"), &current, modes, IM_ARRAYSIZE(modes)))
+	if (auto current{static_cast<int>(rot_mode)}; ImGui::Combo(STR_C("Rotation"), &current, modes, IM_ARRAYSIZE(modes)))
 	{
 		rot_mode = static_cast<rotation_mode>(current);
 	}
@@ -2719,8 +2707,7 @@ void includes_panel::render()
 	auto const windowsize{ImVec2S(600, 600)};
 	ImGui::SetNextWindowPos(position.x + windowsize.x <= ImGui::GetIO().DisplaySize.x ? position : ImVec2S(560, 110), ImGuiCond_FirstUseEver);
 	ImGui::SetNextWindowSize(windowsize, ImGuiCond_FirstUseEver);
-	auto const panelname{(title.empty() ? std::string{STR_C(m_name.c_str())} : title) + "###" + m_name};
-	if (ImGui::Begin(panelname.c_str(), &is_open, ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoCollapse))
+	if (auto const panelname{(title.empty() ? std::string{STR_C(m_name.c_str())} : title) + "###" + m_name}; ImGui::Begin(panelname.c_str(), &is_open, ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoCollapse))
 	{
 		ImGui::TextDisabled("%s", STR_C("Describe a template to add it to the node bank"));
 		if (ImGui::IsItemHovered())

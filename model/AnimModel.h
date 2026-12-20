@@ -57,29 +57,29 @@ class TAnimContainer : public std::enable_shared_from_this<TAnimContainer>
     friend TAnimModel;
 
   private:
-	glm::vec3 vRotateAngles; // dla obrotów Eulera
-	glm::vec3 vDesiredAngles;
-    double fRotateSpeed;
-	glm::dvec3 vTranslation;
-	glm::dvec3 vTranslateTo;
-    double fTranslateSpeed; // może tu dać wektor?
+	glm::vec3 vRotateAngles{0.0f, 0.0f, 0.0f}; // dla obrotów Eulera
+	glm::vec3 vDesiredAngles{0.0f, 0.0f, 0.0f};
+    double fRotateSpeed{0.0};
+	glm::dvec3 vTranslation{0.0, 0.0, 0.0};
+	glm::dvec3 vTranslateTo{0.0, 0.0, 0.0};
+    double fTranslateSpeed{0.0}; // może tu dać wektor?
     float4 qCurrent; // aktualny interpolowany
     float4 qStart; // pozycja początkowa (0 dla interpolacji)
     float4 qDesired; // pozycja końcowa (1 dla interpolacji)
     float fAngleCurrent; // parametr interpolacyjny: 0=start, 1=docelowy
-    float fAngleSpeed; // zmiana parametru interpolacji w sekundach
+    float fAngleSpeed{0.0f}; // zmiana parametru interpolacji w sekundach
   public:
-    TSubModel *pSubModel;
+    TSubModel *pSubModel{nullptr};
 
   private:
 	std::shared_ptr<float4x4> mAnim; // macierz do animacji kwaternionowych
     // dla kinematyki odwróconej używane są kwaterniony
     float fLength; // długość kości dla IK
-    int iAnim; // animacja: +1-obrót Eulera, +2-przesuw, +4-obrót kwaternionem, +8-IK
+    int iAnim{0}; // animacja: +1-obrót Eulera, +2-przesuw, +4-obrót kwaternionem, +8-IK
     //+0x80000000: animacja z eventem, wykonywana poza wyświetlaniem
     //+0x100: pierwszy stopień IK - obrócić w stronę pierwszego potomnego (dziecka)
     //+0x200: drugi stopień IK - dostosować do pozycji potomnego potomnego (wnuka)
-    basic_event *evDone; // ewent wykonywany po zakończeniu animacji, np. zapór, obrotnicy
+    basic_event *evDone{nullptr}; // ewent wykonywany po zakończeniu animacji, np. zapór, obrotnicy
   public:
     // wyświetlania
 	TAnimContainer();

@@ -152,7 +152,7 @@ std::vector<Growth> missingVariants(std::string const &Scenery, std::string cons
 			continue;
 		auto const path{Folder + variant->name()};
 		if (FileCased(path + ".e3d").empty() && FileCased(path + ".t3d").empty())
-			missing.push_back(Growth{*variant, path});
+			missing.emplace_back(Growth{*variant, path});
 	}
 	return missing;
 }

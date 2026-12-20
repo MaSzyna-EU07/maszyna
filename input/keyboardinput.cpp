@@ -139,6 +139,25 @@ std::string bindingsPath() {
 
 } // namespace
 
+// the key code after one word of an entry: a modifier is added, "none" clears it all, a key replaces the one before it and keeps
+// the modifiers, one the game doesn't know is logged
+int keyboard_input::key_word( std::string const &Word, int Keycode, key_names const &Keys ) {
+
+    if( Word == "shift" ) { return Keycode | keymodifier::shift; }
+    if( Word == "ctrl" )  { return Keycode | keymodifier::control; }
+    if( Word == "none" )  { return 0; }
+    // regular key, convert it to glfw key code
+    auto const keylookup = Keys.find( Word );
+    if( keylookup == Keys.end() ) {
+
+        WriteLog( "Keyboard binding included unrecognized key, \"" + Word + "\"" );
+        return Keycode;
+    }
+    // replace any existing binding, preserve modifiers
+    // (protection from cases where there's more than one key listed in the entry)
+    return keylookup->second | Keycode & 0xffff0000;
+}
+
 bool
 keyboard_input::recall_bindings() {
 
@@ -165,7 +184,7 @@ keyboard_input::recall_bindings( std::string_view const path ) {
             static_cast<user_command>( commandid ) );
         ++commandid;
     }
-	std::unordered_map<std::string, int, string_hash, std::equal_to<>> nametokeymap;
+	key_names nametokeymap;
 
 	for (const std::pair<int, std::string> &key : keytonamemap) {
 		nametokeymap.try_emplace(key.second, key.first);
@@ -189,54 +208,46 @@ keyboard_input::recall_bindings( std::string_view const path ) {
                 WriteLog( "Keyboard binding defined for unknown command, \"" + commandname + "\"" );
             }
             else {
-                int keycode = 0;
-                std::string description = "";
-                bool descriptionStarted = false;
-                while( entryparser.getTokens( 1, true, "\n\r\t " ) ) {
-
-                    std::string bindingkeyname;
-                    entryparser >> bindingkeyname;
-
-                    // Parse command description, starting with "//".
-                    // TODO: At some point, rewind this and add translation keys instead for multilingual support.
-                    // This can't be done now as by default this would destroy all command descriptions,
-                    // which are used by Starter.
-                    // Do this when szczawik's Starter becomes deprecated or implements command descriptions in some other way.
-                    if (descriptionStarted) {
-                        if (description.size() > 0) {
-                            description += " ";
-                        }
-                        description += bindingkeyname;
-                    } else if (bindingkeyname == "//") {
-                        descriptionStarted = true;
-                    } else {
-                            if( bindingkeyname == "shift" ) { keycode |= keymodifier::shift; }
-                        else if( bindingkeyname == "ctrl" )  { keycode |= keymodifier::control; }
-                        else if( bindingkeyname == "none" )  { keycode = 0; }
-                        else {
-                            // regular key, convert it to glfw key code
-                            auto const keylookup = nametokeymap.find( bindingkeyname );
-                            if( keylookup == nametokeymap.end() ) {
-
-                                WriteLog( "Keyboard binding included unrecognized key, \"" + bindingkeyname + "\"" );
-                            }
-                            else {
-                                // replace any existing binding, preserve modifiers
-                                // (protection from cases where there's more than one key listed in the entry)
-                                keycode = keylookup->second | keycode & 0xffff0000;
-                            }
-                        }
-                    }
-
-                    std::tuple<int, std::string> binding{keycode, description};
-                    m_bindingsetups.insert_or_assign(lookup->second, binding);
-                    m_recalled.insert( lookup->second );
-                }
+                recall_entry( entryparser, lookup->second, nametokeymap );
             }
         }
     }
 
     return true;
+}
+
+// the words of one entry after the name of its command: the modifiers and the key, then the description after "//"; the binding
+// is set after each word, with what the entry had until then
+void keyboard_input::recall_entry( cParser &Entry, user_command const Command, key_names const &Keys ) {
+
+    int keycode = 0;
+    std::string description = "";
+    bool descriptionStarted = false;
+    while( Entry.getTokens( 1, true, "\n\r\t " ) ) {
+
+        std::string bindingkeyname;
+        Entry >> bindingkeyname;
+
+        // Parse command description, starting with "//".
+        // TODO: At some point, rewind this and add translation keys instead for multilingual support.
+        // This can't be done now as by default this would destroy all command descriptions,
+        // which are used by Starter.
+        // Do this when szczawik's Starter becomes deprecated or implements command descriptions in some other way.
+        if (descriptionStarted) {
+            if (description.size() > 0) {
+                description += " ";
+            }
+            description += bindingkeyname;
+        } else if (bindingkeyname == "//") {
+            descriptionStarted = true;
+        } else {
+            keycode = key_word( bindingkeyname, keycode, Keys );
+        }
+
+        std::tuple<int, std::string> binding{keycode, description};
+        m_bindingsetups.insert_or_assign(Command, binding);
+        m_recalled.insert( Command );
+    }
 }
 
 void keyboard_input::yield_default( user_command const Command ) {

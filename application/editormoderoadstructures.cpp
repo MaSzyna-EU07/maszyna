@@ -678,12 +678,12 @@ void write_holes(std::string const &Path, std::vector<std::vector<glm::dvec2>> c
 std::string content_name(std::string const &Path)
 {
 	std::ifstream file{Path, std::ios::binary};
-	std::uint64_t hash{14695981039346656037ull};
+	std::uint64_t hash{14695981039346656037ULL};
 	char byte{0};
 	while (file.get(byte))
 	{
 		hash ^= static_cast<unsigned char>(byte);
-		hash *= 1099511628211ull;
+		hash *= 1099511628211ULL;
 	}
 	return std::format("{:016x}", hash);
 }
@@ -1261,7 +1261,7 @@ void editor_mode::render_structure_textures()
 
 void editor_mode::render_road_structure_options(road_node *Road)
 {
-	auto &tool{m_roadtool};
+	auto const &tool{m_roadtool};
 	ImGui::SeparatorText(STR_C("Structure under the track##roadprofile"));
 	ImGui::BeginGroup();
 	render_structure_kind();

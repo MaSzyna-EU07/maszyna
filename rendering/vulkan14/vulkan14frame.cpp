@@ -302,10 +302,10 @@ void vulkan14_renderer::init_frame_data()
 	Global.iMaxTextureSize = std::min(Global.iMaxTextureSize, texturesize);
 	Global.iMaxCabTextureSize = std::min(Global.iMaxCabTextureSize, texturesize);
 	Global.CurrentMaxTextureSize = Global.iMaxTextureSize;
-	WriteLog("texture sizes capped at " + std::to_string(Global.iMaxTextureSize) + "p (" + std::to_string(Global.iMaxCabTextureSize) + "p for cab textures)");
+	WriteLog(std::format("texture sizes capped at {}p ({}p for cab textures)", Global.iMaxTextureSize, Global.iMaxCabTextureSize));
 	if (Global.iMultisampling)
 	{
-		WriteLog("using multisampling x" + std::to_string(1 << Global.iMultisampling));
+		WriteLog(std::format("using multisampling x{}", 1 << Global.iMultisampling));
 	}
 	// the image of the main window: a part of the window (gfx.buffer.percent) stretched to it, or with dlss the size it planned,
 	// upscaled to the window
@@ -559,7 +559,7 @@ bool make_targets(vk14::allocator const &Memory, vk14::deletion_queue &Deletions
 	{
 		if (false == failedbefore)
 		{
-			vk14::log_error("the images of a viewport of " + std::to_string(extent.width) + "x" + std::to_string(extent.height) + " can't be made, trying again every second");
+			vk14::log_error(std::format("the images of a viewport of {}x{} can't be made, trying again every second", extent.width, extent.height));
 		}
 		// what was made of them goes: the viewport isn't drawn without all of them
 		Deletions.push(Value, [partial = std::move(Targets)]() { /* the captured objects are released here */ });
@@ -1633,9 +1633,9 @@ void vulkan14_renderer::setup_pass(viewport_config &Viewport, renderpass_config 
 		// the faces of the map are drawn over a few frames. each is drawn from the place the camera was at
 		// when the update began, so they fit together along the edges when the camera moves in the meantime
 		camera.position() = m_environmentupdatelocation;
-		glm::dvec3 const cubefacetargetvectors[6] = {{1.0, 0.0, 0.0}, {-1.0, 0.0, 0.0}, {0.0, 1.0, 0.0}, {0.0, -1.0, 0.0}, {0.0, 0.0, 1.0}, {0.0, 0.0, -1.0}};
-		glm::dvec3 const cubefaceupvectors[6] = {{0.0, -1.0, 0.0}, {0.0, -1.0, 0.0}, {0.0, 0.0, 1.0}, {0.0, 0.0, -1.0}, {0.0, -1.0, 0.0}, {0.0, -1.0, 0.0}};
-		auto const cubefaceindex = m_environmentcubetextureface;
+		std::array<glm::dvec3, 6> const cubefacetargetvectors{{{1.0, 0.0, 0.0}, {-1.0, 0.0, 0.0}, {0.0, 1.0, 0.0}, {0.0, -1.0, 0.0}, {0.0, 0.0, 1.0}, {0.0, 0.0, -1.0}}};
+		std::array<glm::dvec3, 6> const cubefaceupvectors{{{0.0, -1.0, 0.0}, {0.0, -1.0, 0.0}, {0.0, 0.0, 1.0}, {0.0, 0.0, -1.0}, {0.0, -1.0, 0.0}, {0.0, -1.0, 0.0}}};
+		auto const cubefaceindex = static_cast<std::size_t>(m_environmentcubetextureface);
 		viewmatrix *= glm::lookAt(camera.position(), camera.position() + cubefacetargetvectors[cubefaceindex], cubefaceupvectors[cubefaceindex]);
 		float znear = 0.1f * Global.ZoomFactor;
 		float zfar = Config.draw_range * Global.fDistanceFactor;
@@ -1706,7 +1706,7 @@ void vulkan14_renderer::render_viewport(std::size_t const Index)
 	}
 	m_colorpass = m_renderpass;
 
-	scene_ubs.time = Timer::GetTime();
+	scene_ubs.time = static_cast<float>(Timer::GetTime());
 	// the wind swaying the trees of TreeGenX, the same in every pass of the frame (tree_sway.glsl), as
 	// opengl46_renderer::setup_tree_wind() sets it: the time of the simulation wrapped where the sway begins anew
 	scene_ubs.tree_wind = glm::vec4{Global.treegenx_wind ? glm::vec3{simulation::Environment.wind()} : glm::vec3{0.f},
@@ -1723,9 +1723,9 @@ void vulkan14_renderer::render_viewport(std::size_t const Index)
 		windGustLast = scene_ubs.wind_gust;
 	}
 	{
-		float percipitation_intensity = glm::saturate(Global.Overcast - 1.);
+		float percipitation_intensity = static_cast<float>(glm::saturate(Global.Overcast - 1.));
 		scene_ubs.rain_params.x = percipitation_intensity;
-		scene_ubs.rain_params.y = glm::mix(15., 1., percipitation_intensity);
+		scene_ubs.rain_params.y = static_cast<float>(glm::mix(15., 1., percipitation_intensity));
 		scene_ubs.rain_params.z = (Global.Weather == "snow:" ? 1.f : 0.f); // flakes on the glass in place of the drops
 		scene_ubs.rain_params.w = Global.AirTemperature; // how fast the flakes melt
 		{
@@ -1747,14 +1747,7 @@ void vulkan14_renderer::render_viewport(std::size_t const Index)
 		if (owner != m_wipervehicle)
 		{
 			m_wipervehicle = owner;
-			scene_ubs.wiper_timer_out = glm::vec4{-1000.};
-			scene_ubs.wiper_timer_return = glm::vec4{-1000.};
-			scene_ubs.wiper_bugs_out = glm::vec4{-1.};
-			scene_ubs.wiper_bugs_return = glm::vec4{-1.};
-			for (auto &pass : scene_ubs.wiper_rain_pass)
-				pass = glm::vec4{-1.f};
-			m_wiperlastpos.fill(-1.0);
-			m_wiperbugs = 0.0;
+			m_glassinsects.Forget(scene_ubs);
 		}
 		// the insects the vehicle meets (mat_bugs_windscreen): none below 20 km/h, above it the more the faster, counted in seconds of
 		// driving at 100 km/h. none in winter, and the rain or the snow washes them off: once it stops (and out of winter) the glass
@@ -1762,18 +1755,8 @@ void vulkan14_renderer::render_viewport(std::size_t const Index)
 		// the glass meets the insects and the rain once a frame, not once a view (the views of a frame have its time)
 		auto const glassstep{(scene_ubs.time != m_glasssteptime) ? Timer::GetDeltaTime() : 0.0};
 		m_glasssteptime = scene_ubs.time;
-		if (auto const insects{(Global.Season != "winter:") && (Global.Weather != "rain:") && (Global.Weather != "snow:")}; false == insects)
-		{
-			if (m_wiperbugs > 0.0)
-			{
-				scene_ubs.wiper_bugs_out = glm::vec4{-1.};
-				scene_ubs.wiper_bugs_return = glm::vec4{-1.};
-			}
-			m_wiperbugs = 0.0;
-		}
-		else if (owner != nullptr)
-			m_wiperbugs += glassstep * std::max(std::abs(owner->Speed()) * 3.6 - 20.0, 0.0) / 80.0;
-		scene_ubs.rain_wind.w = static_cast<float>(m_wiperbugs);
+		auto const insects{(Global.Season != "winter:") && (Global.Weather != "rain:") && (Global.Weather != "snow:")};
+		m_glassinsects.Frame(scene_ubs, insects, (owner != nullptr) ? owner->Speed() : 0.0, (owner != nullptr) ? owner->VectorFront() : glm::dvec3{0.0}, glassstep);
 		// the rain the glass meets (mat_rain_windscreen): counted in seconds of the heaviest rain standing still, more at speed (the
 		// glass runs into it). the glass fills with it up to as many drops as it gets (a lighter rain only fills it more slowly) while
 		// it rains, and is clear at once when it doesn't (the rain stopped, or the glass holds snow)
@@ -1794,7 +1777,7 @@ void vulkan14_renderer::render_viewport(std::size_t const Index)
 		if (owner != nullptr)
 		{
 			// the blades for the glasses: the rain where they went, their places, the moments they left their ends
-			gl::wiper_blades(scene_ubs, m_wiperlastpos, owner->dWiperPos, owner->wiperDirection, owner->ActiveCab() < 0, static_cast<float>(m_wiperrain), static_cast<float>(m_wiperbugs));
+			m_glassinsects.Blades(scene_ubs, owner->dWiperPos, owner->wiperDirection, gfx::GlassInsects::Cab(owner->ActiveCab(), owner->OccupiedCab()), static_cast<float>(m_wiperrain));
 		}
 		else
 		{
@@ -2324,8 +2307,8 @@ void vulkan14_renderer::setup_contact_shadows(std::size_t const Index)
 		float lampsteps;
 		float lamps;
 	};
-	static contact_level const levels[]{{8.f, 0.f, 0.f}, {12.f, 8.f, 2.f}, {16.f, 12.f, 4.f}};
-	auto const &level{levels[std::clamp(Global.gfx_contactshadows, 1, 3) - 1]};
+	static constexpr std::array<contact_level, 3> levels{{{8.f, 0.f, 0.f}, {12.f, 8.f, 2.f}, {16.f, 12.f, 4.f}}};
+	auto const &level{levels[static_cast<std::size_t>(std::clamp(Global.gfx_contactshadows, 1, 3) - 1)]};
 	scene_ubs.contact_shadow_params = glm::vec4{Global.gfx_contactshadows_length, Global.gfx_contactshadows_range, level.sunsteps, level.lampsteps};
 	scene_ubs.contact_shadow_lamps = glm::vec4{level.lamps, 0.f, 0.f, 0.f};
 	upload_scene_block();
@@ -2735,7 +2718,7 @@ void vulkan14_renderer::walk_editor_cursor()
 	auto const commands{m_commands};
 	glm::vec2 mousepos = Global.cursor_pos;
 	// cursor coordinates are flipped compared to opengl, whose rows the images keep
-	mousepos.y = Global.window_size.y - mousepos.y;
+	mousepos.y = static_cast<float>(Global.window_size.y) - mousepos.y;
 	glm::ivec2 const extent{static_cast<int>(targets.extent.width), static_cast<int>(targets.extent.height)};
 	auto bufferpos{glm::ivec2(mousepos * glm::vec2(extent) / glm::max(glm::vec2(Global.window_size), glm::vec2(1.f)))};
 	bufferpos = glm::clamp(bufferpos, glm::ivec2(0, 0), extent - 1);
@@ -2796,7 +2779,7 @@ void vulkan14_renderer::render_shadows(viewport_config &Viewport)
 	{
 		ensure_cull();
 	}
-	static char const *const parts[] = {"sun shadows 1", "sun shadows 2", "sun shadows 3"};
+	static constexpr std::array<char const *, 3> parts{"sun shadows 1", "sun shadows 2", "sun shadows 3"};
 	// the camera of the view, given back to the scene block after the cascades (walk_cascade() puts the one of each in it)
 	auto const colorinvview{scene_ubs.inv_view};
 	auto const colorcamerahi{scene_ubs.camera_hi};
@@ -3100,9 +3083,9 @@ void vulkan14_renderer::render_environment(world_environment const *Environment)
 				vk14::draw_constants constants;
 				constants.draw = draw.block;
 				push_constants(&constants);
-				VkBuffer const buffers[2]{vertexslice.buffer, colourslice.buffer};
-				VkDeviceSize const offsets[2]{vertexslice.offset, colourslice.offset};
-				draw.commands->bind_vertex_buffers(0, 2, buffers, offsets);
+				std::array<VkBuffer, 2> const buffers{vertexslice.buffer, colourslice.buffer};
+				std::array<VkDeviceSize, 2> const offsets{vertexslice.offset, colourslice.offset};
+				draw.commands->bind_vertex_buffers(0, 2, buffers.data(), offsets.data());
 				draw.commands->bind_index_buffer(indexslice.buffer, indexslice.offset, VK_INDEX_TYPE_UINT16);
 				draw.commands->draw_indexed(static_cast<std::uint32_t>(indices.size()), 1, 0, 0, 0);
 				draw.vertices = VK_NULL_HANDLE;
@@ -3203,7 +3186,7 @@ void vulkan14_renderer::render_environment(world_environment const *Environment)
 		glm::vec3 const extinction{0.10f, 0.17f, 0.30f};
 		walk_texture(0, m_moontexture);
 		glm::vec3 mooncolor(1.0f, 0.9490196f, 0.9058824f);
-		float visibility = std::max<float>(0.f, 1.0 - 0.5 * Global.fLuminance - 0.65 * std::max(0.f, glm::dot(sun.getDirection(), moon.getDirection()))) * overcastfactor;
+		float visibility = std::max<float>(0.f, static_cast<float>(1.0 - 0.5 * Global.fLuminance - 0.65 * std::max(0.f, glm::dot(sun.getDirection(), moon.getDirection())))) * overcastfactor;
 		if (mainview)
 		{
 			visibility = 1.4f * overcastfactor;
@@ -3955,9 +3938,9 @@ void vulkan14_renderer::render_precipitation()
 			vk14::draw_constants constants;
 			constants.draw = draw.block;
 			push_constants(&constants);
-			VkBuffer const buffers[2]{vertexslice.buffer, uvslice.buffer};
-			VkDeviceSize const offsets[2]{vertexslice.offset, uvslice.offset};
-			draw.commands->bind_vertex_buffers(0, 2, buffers, offsets);
+			std::array<VkBuffer, 2> const buffers{vertexslice.buffer, uvslice.buffer};
+			std::array<VkDeviceSize, 2> const offsets{vertexslice.offset, uvslice.offset};
+			draw.commands->bind_vertex_buffers(0, 2, buffers.data(), offsets.data());
 			draw.commands->bind_index_buffer(indexslice.buffer, indexslice.offset, VK_INDEX_TYPE_UINT16);
 			draw.commands->draw_indexed(static_cast<std::uint32_t>(mesh.indices.size()), 1, 0, 0, 0);
 			draw.vertices = VK_NULL_HANDLE;
@@ -4078,7 +4061,16 @@ void vulkan14_renderer::post_pass(char const *Fragment, vk14::image &Target, std
 		// a depth as the opengl renderer reads its depth targets (filtered where the device can, the farthest depth past the edges)
 		auto const depth{input->desc().format == VK_FORMAT_D32_SFLOAT};
 		auto const repeated{(i < Inputs.size()) && ((Repeated & (1u << i)) != 0)};
-		descriptors[i] = vk14::image_descriptor(repeated ? ctx.sampling.repeat_nearest : depth ? ctx.sampling.depth : ctx.sampling.clamp_linear, input->view(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+		auto sampler{ctx.sampling.clamp_linear};
+		if (repeated)
+		{
+			sampler = ctx.sampling.repeat_nearest;
+		}
+		else if (depth)
+		{
+			sampler = ctx.sampling.depth;
+		}
+		descriptors[i] = vk14::image_descriptor(sampler, input->view(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 	}
 	descriptors[vk14::bindings::POST_EXPOSURE_SSBO] = vk14::buffer_descriptor(scene.exposure.data.handle(), 0, sizeof(gl::exposure_data));
 	scene.post_set.push(commands, scene.post_layout, descriptors.data());
@@ -5312,7 +5304,7 @@ namespace
 glm::ivec2 pick_position()
 {
 	glm::vec2 mousepos = Global.cursor_pos;
-	mousepos.y = Global.window_size.y - mousepos.y;
+	mousepos.y = static_cast<float>(Global.window_size.y) - mousepos.y;
 	auto pickbufferpos{glm::ivec2(mousepos * glm::vec2(pick_buffer_size) / glm::max(glm::vec2(Global.window_size), glm::vec2(1.f)))};
 	return glm::clamp(pickbufferpos, glm::ivec2(0, 0), glm::ivec2(pick_buffer_size - 1, pick_buffer_size - 1));
 }
@@ -5399,7 +5391,7 @@ void vulkan14_renderer::Update_Pick_Node()
 	}
 }
 
-void vulkan14_renderer::Pick_Control_Callback(std::function<void(TSubModel const *, glm::vec2 const)> Callback)
+void vulkan14_renderer::Pick_Control_Callback(std::function<void(TSubModel const *, glm::vec2 const)> const &Callback)
 {
 	if (!Global.render_cab)
 	{
@@ -5409,7 +5401,7 @@ void vulkan14_renderer::Pick_Control_Callback(std::function<void(TSubModel const
 	m_control_pick_requests.push_back(Callback);
 }
 
-void vulkan14_renderer::Pick_Node_Callback(std::function<void(scene::basic_node *)> Callback)
+void vulkan14_renderer::Pick_Node_Callback(std::function<void(scene::basic_node *)> const &Callback)
 {
 	m_node_pick_requests.push_back(Callback);
 }

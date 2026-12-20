@@ -155,8 +155,7 @@ void speed_tool::speed_focus(int const Index)
 		return;
 	state.selected = Index;
 	auto const &verdict{state.results[Index]};
-	auto const &paths{simulation::Paths.sequence()};
-	if (std::ranges::find(paths, verdict.track) == paths.end() || verdict.track->m_editorremoved)
+	if (auto const &paths{simulation::Paths.sequence()}; std::ranges::find(paths, verdict.track) == paths.end() || verdict.track->m_editorremoved)
 		return;
 	m_selection.set_current_node(verdict.track);
 	m_view.focus_track(*verdict.track, verdict.path, verdict.position);

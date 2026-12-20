@@ -57,9 +57,9 @@ glm::vec3 desaturate(glm::vec3 const &Color, float const Amount)
 glm::vec3 sky_shoulder(glm::vec3 const &Color)
 {
 	float const knee{0.25f};
-	float const range{0.95f - knee};
+	float const shoulder{0.95f - knee};
 	auto const excess{glm::max(Color - glm::vec3{knee}, glm::vec3{0.f})};
-	return glm::min(Color, glm::vec3{knee}) + range * (glm::vec3{1.f} - glm::exp(-excess / range));
+	return glm::min(Color, glm::vec3{knee}) + shoulder * (glm::vec3{1.f} - glm::exp(-excess / shoulder));
 }
 
 // the atmosphere is calibrated against the old sky: these scales make a sky of the atmosphere, with the sun 15 to 60 degrees
@@ -146,7 +146,7 @@ float const OZONE_REFERENCE_DU{318.f};
 float const SNOW_ALBEDO{0.6f};
 
 // the aerosols picked by gfx.atmosphere.aerosol; auto: rural, polar beyond the polar circles
-aerosol_kind const &aerosol_of(std::string const &Name, float const Latitude)
+aerosol_kind const &aerosol_of(std::string_view const Name, float const Latitude)
 {
 	for (auto const &kind : AEROSOLS)
 		if (Name == kind.name)

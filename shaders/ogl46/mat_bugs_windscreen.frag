@@ -14,8 +14,9 @@
 //
 // Insects splat on the glass one by one, only while the vehicle goes faster than 20 km/h and the more the faster, and the glass
 // gets dirtier until it is fully dirty after `bugs_fill_time` seconds of driving at 100 km/h (default 3600 = 1 h; at 160 km/h
-// about 35 minutes, at 50 km/h 2.7 hours). The engine counts the insects met (rain_wind.w) and keeps the count of the moments
-// the blades were at the ends of their sweep (wiper_bugs_out / wiper_bugs_return), next to their times.
+// about 35 minutes, at 50 km/h 2.7 hours). The engine counts the insects met by the glasses at each end of the vehicle (at the
+// end it goes towards only: bugs_ends) and keeps both counts at the moments the blades were at the ends of their sweep
+// (wiper_bugs_out / wiper_bugs_return and their _rear), next to their times.
 // No sliding, no rain: every bug is placed once (hash of its grid cell) and just
 // appears at its own random moment. Wipers (wipermask) wipe the bugs off in the area they
 // sweep; the glass there then gets dirty again, with new bugs, over the next bugs_fill_time.
@@ -139,6 +140,41 @@ vec2 tileOffset(float choice)
     return vec2(0.5, 0.5);
 }
 
+// The insects of this glass (gl::scene_ubs::bugs_axis, bugs_ends). A glass of the occupied cab (cab_interior 1) takes those met
+// by its end of the vehicle: the glasses ahead of the camera along the vehicle the front end, those behind it the rear end, which
+// meets them only while the vehicle goes towards it (so the glass behind keeps what it had); this holds for a cab off the middle of
+// the vehicle with windows both ways too. It takes them as much as it faces along the vehicle, as the area it shows to the way
+// (the cosine), and none when nearly parallel to it. Which way the normal of the mesh points doesn't matter. The other glasses
+// (of the other vehicles, with no vehicle) take the insects of the whole vehicle (rain_wind.w), as before
+float glass_met   = 0.0;     // the insects this glass met
+float glass_share = 1.0;     // the share of what its end meets this glass takes
+int   glass_end   = -1;      // the end of the vehicle the glass is at: 0 the front, 1 the rear, -1 not counted by end
+
+void glassInsects(vec3 normal)
+{
+    glass_met   = max(rain_wind.w, 0.0);
+    glass_share = 1.0;
+    glass_end   = -1;
+    vec3 axis = bugs_axis.xyz;
+    if ((abs(cab_interior - 1.0) > 0.5) || (dot(axis, axis) < 0.25))
+        return;
+    // the glass against the camera along the vehicle, world space (the view space has the camera at its origin)
+    glass_end    = (dot(mat3(inv_view) * f_pos.xyz, axis) < 0.0) ? 1 : 0;
+    float facing = abs(dot(normalize(mat3(inv_view) * normal), axis));
+    glass_share  = facing * smoothstep(0.05, 0.20, facing);
+    glass_met    = ((glass_end == 1) ? bugs_ends.y : bugs_ends.x) * glass_share;
+}
+
+// The insects this glass had met when a blade was at an end of its sweep, out of the counts of the two ends then (-1 not known)
+float bladeBugs(float front, float rear)
+{
+    if ((front < 0.0) || (rear < 0.0))
+        return -1.0;
+    if (glass_end < 0)
+        return front + rear;
+    return (glass_end == 1) ? rear : front;
+}
+
 // Simulation time at which a wiper blade last swept over `co`.
 //   WIPER_NONE    no blade covers this spot (it can never be wiped)
 //   WIPER_UNKNOWN a blade covers it, but the engine has lost its memory: while the camera is
@@ -169,7 +205,8 @@ float lastCleanTime(vec2 co, out float bugsAt)
         float t       = mix(wiper_timer_out[i], wiper_timer_return[i], sideV);
         if (!(t <= time))                                        // garbage or NaN: ignore
             continue;
-        float b       = mix(wiper_bugs_out[i], wiper_bugs_return[i], sideV);   // the insects met at that moment
+        float b       = (sideV > 0.5) ? bladeBugs(wiper_bugs_return[i], wiper_bugs_return_rear[i])
+                                      : bladeBugs(wiper_bugs_out[i], wiper_bugs_out_rear[i]);  // the insects met at that moment
         if ((t < -500.0) || (b < 0.0))                           // the -1000 "memory lost" marker
         {
             unknown = true;
@@ -195,7 +232,7 @@ void speckLayer(float gridSize, float density, float tcPix, float bugsPix, vec2 
     vec2  g    = f_coord * gridSize;
     vec2  cell = floor(g);
     float tBase, prog;
-    float met = max(rain_wind.w, 0.0);                     // the insects met so far
+    float met = glass_met;                         // the insects met so far
     if (tcPix < -1.5e9)
     {
         tBase = -1000.0;
@@ -209,7 +246,7 @@ void speckLayer(float gridSize, float density, float tcPix, float bugsPix, vec2 
     else
     {
         tBase = tcPix;
-        prog  = max(met - bugsPix, 0.0) / max(bugs_fill_time, 1.0);
+        prog  = max(met - bugsPix * glass_share, 0.0) / max(bugs_fill_time, 1.0);
     }
     if (prog <= 0.0)
         return;
@@ -280,7 +317,7 @@ void bugLayer(float gridSize, float density, uint layerSeed,
             float tc = (bugs_wiper_clean > 0.5) ? lastCleanTime((ncell + 0.5) / gridSize, bugsAt) : WIPER_NONE;
 
             // the insects met since the glass here was clean (they come only above 20 km/h, see the head of the file)
-            float met = max(rain_wind.w, 0.0);
+            float met = glass_met;
             float tBase;
             float prog;
             if (tc < -1.5e9)
@@ -299,7 +336,7 @@ void bugLayer(float gridSize, float density, uint layerSeed,
             else
             {
                 tBase = tc;
-                prog  = max(met - bugsAt, 0.0) / max(bugs_fill_time, 1.0);
+                prog  = max(met - bugsAt * glass_share, 0.0) / max(bugs_fill_time, 1.0);
             }
             if (prog <= 0.0)
                 continue;
@@ -388,6 +425,7 @@ void main()
     float invmax  = inversesqrt(max(max(dot(Tgl, Tgl), dot(Bgl, Bgl)), 1e-20));
     Tgl *= invmax;
     Bgl *= invmax;
+    glassInsects(Ngl);
 
     vec4 tex_color = surface_texture(diffuse, f_coord);
     // No discard on a (nearly) clear glass texture: clean glass between patches of faint dirt would
@@ -398,7 +436,7 @@ void main()
     vec2  aspect   = (bugs_uv_aspect >= 1.0) ? vec2(bugs_uv_aspect, 1.0) : vec2(1.0, 1.0 / max(bugs_uv_aspect, 0.01));
 
     // 0 = never dirty yet; the real per-cell progress is computed in bugLayer (wipers reset it)
-    float progress = clamp(max(rain_wind.w, 0.0) / max(bugs_fill_time, 1.0), 0.0, 1.0);
+    float progress = clamp(glass_met / max(bugs_fill_time, 1.0), 0.0, 1.0);
 
     vec3  bugRGB = vec3(0.0);    // premultiplied
     float bugA   = 0.0;

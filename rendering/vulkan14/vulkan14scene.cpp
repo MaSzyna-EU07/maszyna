@@ -1824,7 +1824,7 @@ void vulkan14_renderer::walk_material(material_handle const Material, TSubModel 
 		}
 		for (size_t j = 0; j < entry.size; j++)
 		{
-			model_ubs.param[entry.location][entry.offset + j] = src[static_cast<glm::vec4::length_type>(j)];
+			model_ubs.param[entry.location][static_cast<glm::vec4::length_type>(entry.offset + j)] = src[static_cast<glm::vec4::length_type>(j)];
 		}
 	}
 	if (material.opacity)
@@ -2619,8 +2619,7 @@ void vulkan14_renderer::draw_chunk(gfx::geometry_handle const &Geometry, bool co
 	auto &scene{ctx.scene};
 	// the pipeline for the state of the walk, of the variant of the program for the vertices of the chunk
 	auto const blend{walkBlend(draw)};
-	auto *program{program_for(*draw.program, chunk)};
-	if ((program == nullptr) || (false == bind_scene_pipeline(*program, *draw.targets, blend, static_cast<int>(chunk.topology))))
+	if (auto *program{program_for(*draw.program, chunk)}; (program == nullptr) || (false == bind_scene_pipeline(*program, *draw.targets, blend, static_cast<int>(chunk.topology))))
 	{
 		leaveOutOfPrepass(m_prepassincomplete, draw);
 		return;
@@ -2851,8 +2850,7 @@ bool has_scene_pipeline(vk14::scene_program &Program, std::uint64_t const Key)
 bool scene_pipeline_made(vk14::scene_program &Program, std::uint64_t const Key, VkPipeline &Pipeline, bool &Pending)
 {
 	std::scoped_lock lock(Program.mutex);
-	auto const lookup{Program.pipelines.find(Key)};
-	if (lookup != Program.pipelines.end())
+	if (auto const lookup{Program.pipelines.find(Key)}; lookup != Program.pipelines.end())
 	{
 		Pipeline = lookup->second;
 		return true;
@@ -2884,8 +2882,7 @@ bool vulkan14_renderer::bind_scene_pipeline(vk14::scene_program &Program, vk14::
 	else
 	{
 		auto pending{false};
-		auto const found{scene_pipeline_made(Program, key, pipeline, pending)};
-		if (false == found)
+		if (auto const found{scene_pipeline_made(Program, key, pipeline, pending)}; false == found)
 		{
 			// a shader writing the velocity without its target is reported by the validation layer
 			auto const single{(false == motion) && (Targets.colours > 0)};
