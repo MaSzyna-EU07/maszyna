@@ -38,7 +38,7 @@ The main circuit is a model of its own in `physics/components/br285/` (namespace
 of the main circuits of diesel-electrics (`physics/components/dieselelectricmaincircuit.h`): `maincircuit.*` reads
 `TraxxDrive:`, `TraxxLoadLine:`, `TraxxBrakeResistor:`, `TraxxSlipControl:`, `TraxxMotors:`, `TraxxInverters:` and
 `TraxxBrakeDiscs:`, any of which makes a vehicle's circuit this one, steps its parts and keeps them in the snapshot record
-`dieselcircuit` (34 numbers). It is the only circuit which takes the effort of the integrated controller
+`dieselcircuit` (36 numbers). It is the only circuit which takes the effort of the integrated controller
 (`TakesEffort()`), so it is in charge with `EIMCtrlType` over 0 too (`DieselCircuitInCharge()`), and it sets the
 revolutions of the engine (`TargetRevolutions()`, `IdleRevolutions()`, `RatedRevolutions()`). What is the engine's stays
 the vehicle's: the governor of `DieselTorqueModel=Yes` with `DieselFullLoad:` and `DieselPartLoad:`, the cooling of
@@ -55,7 +55,10 @@ T+ spring back to their const when let go (`ReturnPositions=Yes`, `physics/compo
 goes up and down by 0.25 a second (none to full in 4 s, S1 4-7). Under 0 it is the dynamic brake. The handle of the
 train brake springs back from >5 bar to 5 bar and from B- and B+ to const (`Cntrl. BrakeHandleSprings=Yes`), the handle
 of the independent brake has five positions, released, less, const, more and applied, less and more springing back to
-const (`LocBrakeHandleSprings=Yes`; table 3-11).
+const (`LocBrakeHandleSprings=Yes`; table 3-11). The button on the head of the controller, which the TRAXX needs
+pressed to go from 0 into traction and to raise the force, is taken as always pressed. The button on the head of the
+brake handle (`Brake: UBB1=32`, `ub_EDPriority`) turns the precedence of the dynamic brake over the train brake off,
+the controller at 0, and on again: off, the friction brake takes the whole train brake.
 
 - The force asked for is the effort times the envelope of the tractive effort at the rims, `F0 + Fslope v` up to
   27.08 km/h and `Pwheel` beyond (300.09 kN - 1.0534 kN per km/h, 2042.8 kW, identified from S3), changing by at most
@@ -192,11 +195,11 @@ stays with the weather of the brakes.
 
 ### The snapshot
 
-The record `dieselcircuit` keeps 34 numbers: the force and the revolutions set, the power taken from the shaft, the DC
+The record `dieselcircuit` keeps 36 numbers: the force and the revolutions set, the power taken from the shaft, the DC
 link, the braking resistor, the force left to the friction brake, the interlock of the main reservoir, the alarm of the
 charge air, the control of the slip with its sand, the temperatures of the motors and the converters with their latches,
-the engine held cold, the share of the power, the train protection, the temperatures of the discs and the interlock of the handle of the
-train brake. A record of any
+the engine held cold, the share of the power, the train protection, the temperatures of the discs, the interlock of the handle of the
+train brake and the precedence of the dynamic brake with its button. A record of any
 other length, or with a number out of its range, restores nothing; no earlier layout was ever released. A vehicle
 restored from it runs on step for step as the one saved.
 

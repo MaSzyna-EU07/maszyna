@@ -155,6 +155,8 @@ class DieselElectricMainCircuit
 		bool compressorWorking{false};
 		// the engine unloaded by its temperatures (LoadSheddingWaterTemperature and the like, GuardsEngine())
 		bool engineLoadOff{false};
+		// the button on the head of the handle of the train brake held: a universal brake button with ub_EDPriority
+		bool edPriorityButton{false};
 	};
 	virtual void Update(Inputs const &in) = 0;
 

@@ -556,6 +556,7 @@ void physics::br285::MainCircuit::Update(Inputs const &in)
 	    .heightAboveSea = in.heightAboveSea,
 	    .chargeAirTemperature = in.chargeAirTemperature,
 	    .engineLoadOff = in.engineLoadOff,
+	    .edPriorityButton = in.edPriorityButton,
 	    .forceLimit = motorHeat.ForceLimit(),
 	    .bogieShare = inverterHeat.Share(),
 	});
@@ -749,7 +750,9 @@ std::vector<double> physics::br285::MainCircuit::SaveNumbers() const
 	        discs.surface,
 	        discs.core,
 	        mark(discs.warmed),
-	        mark(control.handleLocked)};
+	        mark(control.handleLocked),
+	        mark(control.edPriorityOff),
+	        mark(control.edPriorityButton)};
 }
 
 physics::DieselElectricMainCircuit::Numbers physics::br285::MainCircuit::NumbersOf(std::span<double const> const numbers) const
@@ -780,9 +783,9 @@ physics::DieselElectricMainCircuit::Numbers physics::br285::MainCircuit::Numbers
 		return {};
 	}
 	// the marks of the heat of the motors and of the converters, of the engine cold, of the train protection and of the
-	// interlock of the handle of the train brake: 0 or
+	// interlock of the handle of the train brake and of the precedence of the dynamic brake with its button: 0 or
 	// 1; the share of the power the engine may give 0 to 1
-	if (false == std::ranges::all_of(std::array<std::size_t, 8>{19, 22, 23, 24, 25, 27, 32, 33}, [numbers](std::size_t const index) { return isMark(numbers[index]); }) || numbers[26] < 0.0 || numbers[26] > 1.0)
+	if (false == std::ranges::all_of(std::array<std::size_t, 10>{19, 22, 23, 24, 25, 27, 32, 33, 34, 35}, [numbers](std::size_t const index) { return isMark(numbers[index]); }) || numbers[26] < 0.0 || numbers[26] > 1.0)
 	{
 		return {};
 	}
@@ -806,6 +809,8 @@ void physics::br285::MainCircuit::RestoreNumbers(std::span<double const> const n
 	                    .blendedBrakeForce = numbers[10],
 	                    .mainAirLocked = numbers[11] != 0.0,
 	                    .handleLocked = numbers[33] != 0.0,
+	                    .edPriorityOff = numbers[34] != 0.0,
+	                    .edPriorityButton = numbers[35] != 0.0,
 	                    .chargeAirAlarm = numbers[12] != 0.0,
 	                    .engineCold = numbers[25] != 0.0,
 	                    .powerShare = numbers[26]});

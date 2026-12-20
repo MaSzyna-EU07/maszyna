@@ -181,6 +181,9 @@ class TractionController
 		double heightAboveSea{0.0};
 		double chargeAirTemperature{0.0};
 		bool engineLoadOff{false};
+		// the button on the head of the handle of the train brake held (UBB with ub_EDPriority): a press turns the
+		// precedence of the dynamic brake over the train brake off, the controller at 0, and on again
+		bool edPriorityButton{false};
 		// the share of its envelope the tractive force may be asked for by the temperature of the motors, and the share
 		// of the bogies whose converters drive and brake: the envelopes of the force and of the dynamic brake the motors
 		// can give go with it, and the friction brake gives what they leave of the train brake
@@ -223,6 +226,9 @@ class TractionController
 	// the interlock of the handle of the train brake, which holds from the handle set off running until it is back at
 	// running with the controller at 0
 	bool IsHandleLocked() const { return handleLocked; }
+	// the precedence of the dynamic brake turned off by the button on the head of the brake handle: the motors don't
+	// brake by the train brake, the friction brake takes the whole of it
+	bool IsEDPriorityOff() const { return edPriorityOff; }
 	// the engine held to the revolutions of a cold one at the last step
 	bool IsEngineCold() const { return engineCold; }
 	// the share of its rated power the engine may give after the last step: by the air and the height, the alarm of
@@ -238,13 +244,15 @@ class TractionController
 		double blendedBrakeForce{-1.0};
 		bool mainAirLocked{false};
 		bool handleLocked{false};
+		bool edPriorityOff{false};
+		bool edPriorityButton{false};
 		bool chargeAirAlarm{false};
 		// the engine held cold at the step before, which the force of a bogie switched off goes by, and the share of the
 		// power PowerShare() shows until the next step
 		bool engineCold{false};
 		double powerShare{1.0};
 	};
-	State Save() const { return {force, targetRevolutions, blendedBrakeForce, mainAirLocked, handleLocked, chargeAirAlarm, engineCold, powerShare}; }
+	State Save() const { return {force, targetRevolutions, blendedBrakeForce, mainAirLocked, handleLocked, edPriorityOff, edPriorityButton, chargeAirAlarm, engineCold, powerShare}; }
 	void Restore(State const &saved);
 
   private:
@@ -269,6 +277,8 @@ class TractionController
 	bool tractionLocked{false};
 	bool mainAirLocked{false};
 	bool handleLocked{false};
+	bool edPriorityOff{false};
+	bool edPriorityButton{false}; // the button held at the step before
 	bool engineCold{false};
 	double powerShare{1.0};
 	bool chargeAirAlarm{false};

@@ -220,6 +220,8 @@ enum TUniversalBrake // możliwe działania uniwersalnego przycisku hamulca
 	ub_Overload = 0x08, // przycisk asymilacji / kontrolowanego przeładowania - ZM
 	                    /// <summary>Anti-slip light braking button (ZR).</summary>
 	ub_AntiSlipBrake = 0x10, // przycisk przyhamowania przeciwposlizgowego - ZR
+	                         /// <summary>The button on the head of the TRAXX's brake handle: each press turns the precedence of the dynamic brake over the train brake off or on again (a circuit which takes it, the BR 285's).</summary>
+	ub_EDPriority = 0x20, // przycisk w główce dźwigni hamulca TRAXX: wyłączenie/włączenie pierwszeństwa hamulca ED
 	                         /// <summary>Reserved sentinel — last bit flag (highest bit).</summary>
 	ub_Ostatni = 0x80000000 // ostatnia flaga bitowa
 };

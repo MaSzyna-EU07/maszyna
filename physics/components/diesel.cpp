@@ -905,6 +905,9 @@ void physics::Vehicle::DieselElectricCircuitStep(double const dt)
 	    .heightAboveSea = 0.0,
 	    .compressorWorking = air.compressor.IsRunning(),
 	    .engineLoadOff = loadShed,
+	    .edPriorityButton = std::ranges::any_of(std::array<int, 3>{0, 1, 2}, [this](int const button) {
+		    return brakes.universalButtonPressed[button] && (brakes.config.universalButtonActions[button] & TUniversalBrake::ub_EDPriority) != 0 && (lowVoltage.Is24vAvailable() || lowVoltage.Is110vAvailable());
+	    }),
 	};
 	dieselCircuitMotorSpeeds(inputs.motorOmega);
 	auto const wasTripped{circuit.IsOvercurrentTripped()};

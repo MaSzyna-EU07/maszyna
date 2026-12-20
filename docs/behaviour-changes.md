@@ -193,8 +193,10 @@ existing data.
   their const, so the effort moves only while the driver holds them, and there is no EBmax, which the TRAXX doesn't
   have. Its handle of the train brake springs back from >5 bar to 5 bar and from B- and B+ to const; to reach 5 bar or
   SOS from const by the keyboard press twice quickly or use the keys of running and of the emergency application.
-  Not done: the button on the head of the master controller which the TRAXX needs pressed to go from 0 into traction,
-  and the one on the head of the brake handle which turns off the precedence of the dynamic brake. Notices: drivers
+  The button on the head of the master controller, which the TRAXX needs pressed to go from 0 into traction and to
+  raise the force, is taken as always pressed (no control of its own). The button on the head of the brake handle is
+  the first universal brake button of the BR 285 (`UBB1=32`, a new flag `ub_EDPriority`, see Physics and scenery).
+  Notices: drivers
   of the BR 285 hold the keys of the controller and of the brakes for as long as they want the effort or the pressure
   to change. The cab of the BR 285 in the SVN (`.mmd`) animates the master controller by its positions and needs an
   eighth; until it has, the lever shows the new positions on the old marks. Needs: the cab model of the BR 285.
@@ -714,6 +716,15 @@ existing data.
   `br285: the spring brake holds with the force of its braked weight` and those beside them in
   `tests/unit/test_br285_pneumatic.cpp`. Notices: nobody
   until `dynamic` in the SVN takes `docs/br285_v1/br285.fiz`.
+- **The BR 285's button of the precedence of the dynamic brake** (no PR number yet). A new action of the universal
+  brake buttons, `ub_EDPriority` (32 in `UBB1`..`UBB3` of `Brake:`): each press of the button, with the master
+  controller at 0, turns off the precedence of the dynamic brake over the train brake, and a press again turns it on
+  (the operating manual of the E186 D-A-PL, table 3-11 and 4.3). With it off the motors of the BR 285 don't brake by
+  the train brake and the friction brake takes the whole of it. Only the BR 285's circuit reads it; the state goes
+  through its snapshot, which has 36 numbers now. The BR 285 has it on its first button (`UBB1=32`), which has no key
+  by default: bind `universalbrakebutton1` or click `universalbrake1_bt:` in the cab. Notices: nothing changes until
+  the button is pressed. Tests `br285: the button on the head of the brake handle turns the precedence of the dynamic
+  brake off`.
 - **The BR 285's interlocks of the traction, its engine held cold, its train protection over 145 km/h and an
   independent brake of air alone** (no PR number yet). New keys of `TraxxDrive:`, each doing nothing when it isn't
   there: `MainReservoirOff`, `MainReservoirOn` [bar] (no tractive force from the main reservoir under the first until it

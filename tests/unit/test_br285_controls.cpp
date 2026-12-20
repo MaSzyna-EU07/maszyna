@@ -98,6 +98,7 @@ struct state {
 	bool held{false};
 	bool running{true}; // the handle of the train brake at running
 	double water{80.0};
+	bool edButton{false}; // the button on the head of the brake handle held
 };
 void settle(physics::br285::TractionController &Control, state const &At, int const Steps = 300) {
 	physics::br285::PowerChain const chain{.generatorEfficiency = 0.9728, .tractionEfficiency = 0.985 * 0.940057 * 0.98, .auxiliaryPower = 18.2e3, .fanPower = 0.0};
@@ -117,7 +118,8 @@ void settle(physics::br285::TractionController &Control, state const &At, int co
 		                .tractionHeld = At.held,
 		                .mainAirPressure = At.mainAir,
 		                .brakeHandleRunning = At.running,
-		                .engineWaterTemperature = At.water});
+		                .engineWaterTemperature = At.water,
+		                .edPriorityButton = At.edButton});
 	}
 }
 
@@ -230,6 +232,51 @@ TEST_CASE("br285: the positions of the controls which spring back") {
 		CHECK(other.loco->MainCtrlReturnPos() == 6);
 		CHECK_FALSE(other.loco->brakes.config.driverValveSprings);
 		CHECK_FALSE(other.loco->brakes.config.independentSprings);
+	}
+}
+
+TEST_CASE("br285: the button on the head of the brake handle turns the precedence of the dynamic brake off") {
+	// A (the operating manual of the E186 D-A-PL, table 3-11, 4.3): a press turns the precedence of the dynamic brake
+	// over the train brake off, the controller at 0; the friction brake then takes the whole train brake. a press again
+	// turns it on
+	SUBCASE("the control by itself") {
+		auto control{controller(true)};
+		settle(control, {.effort = 0.0, .speed = 60.0, .pipe = 3.4});
+		REQUIRE(control.Force() < -50.0e3);
+		REQUIRE(control.BlendedBrakeForce() >= 0.0);
+		// pressed with the controller off 0 it does nothing
+		settle(control, {.effort = -0.5, .speed = 60.0, .pipe = 3.4, .edButton = true}, 1);
+		settle(control, {.effort = -0.5, .speed = 60.0, .pipe = 3.4}, 1);
+		CHECK_FALSE(control.IsEDPriorityOff());
+		// at 0 a press turns it off, holding the button changes nothing more
+		settle(control, {.effort = 0.0, .speed = 60.0, .pipe = 3.4, .edButton = true}, 10);
+		CHECK(control.IsEDPriorityOff());
+		settle(control, {.effort = 0.0, .speed = 60.0, .pipe = 3.4});
+		CHECK(control.Force() == 0.0);
+		CHECK(control.BlendedBrakeForce() < 0.0);
+		// it goes through the state the control saves
+		auto other{controller(true)};
+		other.Restore(control.Save());
+		CHECK(other.IsEDPriorityOff());
+		// a press again turns it on, at any position of the controller
+		settle(control, {.effort = -0.5, .speed = 60.0, .pipe = 3.4, .edButton = true}, 1);
+		CHECK_FALSE(control.IsEDPriorityOff());
+	}
+	SUBCASE("the locomotive: the first universal brake button") {
+		air_temperature const air{20.f};
+		rolling run;
+		REQUIRE(run.loco->brakes.config.universalButtonActions[0] == TUniversalBrake::ub_EDPriority);
+		test::HoldSpeed(run.driven, 60.0, 1.0);
+		run.loco->UniversalBrakeButton(0, 1);
+		test::HoldSpeed(run.driven, 60.0, test::heldStep);
+		run.loco->UniversalBrakeButton(0, 0);
+		test::HoldSpeed(run.driven, 60.0, test::heldStep);
+		REQUIRE(run.circuit().Controller().IsEDPriorityOff());
+		run.loco->BrakeLevelSet(run.position(bh_FB));
+		test::HoldSpeed(run.driven, 60.0, 15.0);
+		// no force of the motors, the cylinders filled by the train brake
+		CHECK(std::abs(run.force()) < 0.5);
+		CHECK(run.loco->brakes.cylinderPressure > 2.0);
 	}
 }
 

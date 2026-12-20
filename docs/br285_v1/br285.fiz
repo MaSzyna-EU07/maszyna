@@ -51,7 +51,11 @@ Polach: DryMu0=0.3525 WetMu0=0.2243 SandMu0Add=0 SandMu0Gain=1.25 CouplerHeight=
 // and 50 s (G). Z: BCR, BCD (the size of a cylinder isn't in the papers). I: CompressorSpeed for 8.5 to 10 bar in 30 s;
 // the compressor is an electric one of the auxiliary converter (CompressorPower=Converter), which runs at the same pace
 // whatever the revolutions of the engine
-Brake: BrakeValve=KE NBpA=2 MaxBP=3.60 RM=1.412 BCN=8 BCR=0.1 BCD=0.02 BCM=4.42 BCS=1.0619 BM=Disk2 DiskMuV=1.0483e-3 KEFillG=0.072 KEFillPR=0.45 KEReleaseG=0.110 KEReleasePR=0.225 HiPP=5.0 LoPP=3.4 Vv=0.8 BVV=150 MinCP=8.5 MaxCP=10.0 CompressorSpeed=0.0489 CompressorPower=Converter
+// A (the operating manual of the E186 D-A-PL, table 3-11, 4.3): the button on the head of the brake handle turns the
+// precedence of the dynamic brake over the train brake off (the controller at 0) and on again: the first universal
+// brake button (UBB1=32, ub_EDPriority), which has no key of its own; the player binds universalbrakebutton1 or
+// clicks universalbrake1_bt: of the cab
+Brake: BrakeValve=KE NBpA=2 MaxBP=3.60 RM=1.412 BCN=8 BCR=0.1 BCD=0.02 BCM=4.42 BCS=1.0619 BM=Disk2 DiskMuV=1.0483e-3 KEFillG=0.072 KEFillPR=0.45 KEReleaseG=0.110 KEReleasePR=0.225 HiPP=5.0 LoPP=3.4 Vv=0.8 BVV=150 MinCP=8.5 MaxCP=10.0 CompressorSpeed=0.0489 CompressorPower=Converter UBB1=32
 
 // A: spring brake, released from 4.8 bar, 46 t of braked weight. I: its force at the rims, 37.2 kN, the 66.3 kN of
 // the cylinders in P at rest by the braked weights, 46 t against the 82 t of P (the papers give no force). MBF is
@@ -271,7 +275,9 @@ END-TLL
 // the positions of the master controller: number, mode, the least and the greatest effort, the effort set, the pace up
 // and down [1/s], the position it springs back to, the next ones of a fast move. A (the operating manual of the E186
 // D-A-PL, table 3-10, the same TRAXX cab): EB+ (S), EBconst (Z), EB- (S), 0 (Z), T- (S), Tconst (Z), T+ (S), Tmax (Z);
-// a position which springs back (S) goes to its const when let go (ReturnPositions=Yes). A: the effort goes from none
+// a position which springs back (S) goes to its const when let go (ReturnPositions=Yes). Z: the button on the head
+// of the controller, which the TRAXX needs pressed to go from 0 into traction and to raise the force (T+, Tmax), is
+// taken as always pressed: it has no control of its own in the game. A: the effort goes from none
 // to full in 4 s (0.25 a second). A: the handle of the independent brake is that of its air brake alone, not of the
 // dynamic brake of the controller (LocalBrakeED=No)
 UCList: Size=7 IntegratedBrakePN=no IntegratedLocBrake=no IntegratedBrake=no LocalBrakeED=No ReturnPositions=Yes

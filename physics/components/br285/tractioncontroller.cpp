@@ -253,11 +253,21 @@ void physics::br285::TractionController::Update(Inputs const &in)
 	trainBrakeDemand = emergency ? 0.0 : TrainBrakeShare(in.brakePipePressure) * fullForce;
 	auto const asked{emergency ? config.emergencyBrakeForce : trainBrakeDemand};
 	tractionLocked = lockTraction(in);
+	// A (the operating manual of the E186 D-A-PL, table 3-11 and 4.3): the button on the head of the brake handle
+	// turns the precedence of the dynamic brake off, the controller at 0, and a press again turns it on
+	if (in.edPriorityButton && false == edPriorityButton)
+	{
+		edPriorityOff = edPriorityOff ? false : in.effort == 0.0;
+	}
+	edPriorityButton = in.edPriorityButton;
 	// up to the speed of the interlock the locomotive may pull against the train brake, to start on a gradient: the
 	// motors then leave it to the friction brake
 	auto const startingAgainstBrake{config.brakedTractionSpeed >= 0.0 && in.effort > 0.0 && false == tractionLocked && std::abs(in.speed) <= config.brakedTractionSpeed};
 	// of the train brake the motors take what the bogies whose converters brake can give, the friction brake the rest
-	auto const byTrainBrake{in.driveReady && false == startingAgainstBrake ? std::min(asked, brakeAvailable * in.bogieShare) : 0.0};
+	auto const byTrainBrake{in.driveReady && false == startingAgainstBrake && false == edPriorityOff ? std::min(asked, brakeAvailable * in.bogieShare) : 0.0};
+	// Z: the button on the head of the controller, which the TRAXX needs pressed to go from 0 into traction and to raise
+	// the force (the operating manual of the E186 D-A-PL, table 3-10, 4.1.1), is taken as always pressed: the game has no
+	// control for it, and the effort is taken as the controller sets it.
 	// no tractive force against the motors braking by the train brake, nor with an interlock holding it off; the
 	// motors hot, the share of the envelope they may give
 	demand = in.effort > 0.0 && byTrainBrake <= 0.0 && false == tractionLocked ? in.effort * Envelope(speed, config.wheelPower) * in.forceLimit : 0.0;
@@ -319,6 +329,8 @@ void physics::br285::TractionController::Restore(State const &saved)
 	blendedBrakeForce = saved.blendedBrakeForce;
 	mainAirLocked = saved.mainAirLocked;
 	handleLocked = saved.handleLocked;
+	edPriorityOff = saved.edPriorityOff;
+	edPriorityButton = saved.edPriorityButton;
 	chargeAirAlarm = saved.chargeAirAlarm;
 	engineCold = saved.engineCold;
 	powerShare = saved.powerShare;
