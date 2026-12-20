@@ -207,8 +207,12 @@ TEST_CASE("Ie-1: the aspect composed from the speed of the route and the next si
 		CHECK(composed(proceed(SpeedLimit::Of(60)), next[column], head) == at60[column]);
 		CHECK(composed(proceed(SpeedLimit::Of(40)), next[column], head) == at40[column]);
 	}
-	// a next signal it doesn't depend on: the warning disc tells of it (S10 "if dependent")
-	CHECK(composed(proceed(SpeedLimit::Of(40)), std::nullopt, head) == "S10");
+	// the next signal not known: a head depending on it announces the stop; one not depending on it shows S10, and its
+	// warning disc tells of the next one (S10 "if dependent")
+	CHECK(composed(proceed(SpeedLimit::Of(40)), std::nullopt, head) == "S13");
+	auto independent{head};
+	independent.dependentOnNext = false;
+	CHECK(composed(proceed(SpeedLimit::Of(40)), std::nullopt, independent) == "S10");
 	// the next signal at the substitute signal or at the stop of the automatic block counts as stop
 	Indication substitute;
 	substitute.train = Authority::onSight;
@@ -479,6 +483,10 @@ TEST_CASE("Ie-1: the warning disc of a level crossing, the stand-alone substitut
 	CHECK_FALSE(ie1.Interpret(Aspect{"Osp2"}, disc).crossingSpeed.has_value());
 	// dark until the head passes: as Osp1 (Ie-1 § 7 ust. 5)
 	CHECK(ie1.Dark(disc).crossingSpeed == 20);
+	// the route over a crossing whose devices work: Osp2; else Osp1
+	CHECK(composed(proceed(SpeedLimit::Line()), std::nullopt, disc) == "Osp2");
+	CHECK(composed(Intent{}, std::nullopt, disc) == "Osp1");
+	CHECK(composed(proceed(SpeedLimit::Line()), std::nullopt, kindHead(SignalKind::crossing, "pp")) == "Osp1");
 	CHECK(ie1.Dark(disc).train == Authority::proceed);
 	// szi.inc: a white lamp alone
 	auto const substitute{mainHead("b")};
@@ -570,7 +578,7 @@ namespace {
 class DatedIe1 final : public SignallingSystem
 {
   public:
-	DatedIe1(std::chrono::year_month_day const From, std::chrono::year_month_day const To) : from{From}, to{To} {}
+	DatedIe1(std::chrono::year_month_day const From, std::optional<std::chrono::year_month_day> const To) : from{From}, to{To} {}
 	std::string_view Id() const override { return "pl.ie1"; }
 	std::chrono::year_month_day ValidFrom() const override { return from; }
 	std::optional<std::chrono::year_month_day> ValidTo() const override { return to; }
@@ -584,7 +592,7 @@ class DatedIe1 final : public SignallingSystem
 
   private:
 	std::chrono::year_month_day from;
-	std::chrono::year_month_day to;
+	std::optional<std::chrono::year_month_day> to;
 };
 
 } // namespace
@@ -592,7 +600,9 @@ class DatedIe1 final : public SignallingSystem
 TEST_CASE("Ie-1: the edition is chosen by the day of the scenery")
 {
 	using std::chrono::year;
+	using std::chrono::April;
 	using std::chrono::January;
+	using std::chrono::March;
 	auto const *current{Find("pl.ie1")};
 	REQUIRE(current != nullptr);
 	CHECK(current->ValidFrom() == year{2026} / January / 17);
@@ -609,4 +619,12 @@ TEST_CASE("Ie-1: the edition is chosen by the day of the scenery")
 	// before the oldest edition known, the oldest one
 	CHECK(EditionOn(editions, "pl.ie1", year{1995} / January / 1) == &older);
 	CHECK(EditionOn(editions, "xx.none", year{2026} / January / 17) == nullptr);
+	// an amendment for a while, ended with nothing after it: the edition still in force holds again
+	DatedIe1 const forAWhile{year{2026} / March / 1, year{2026} / March / 31};
+	std::array<SignallingSystem const *, 3> const amended{current, &older, &forAWhile};
+	CHECK(EditionOn(amended, "pl.ie1", year{2026} / March / 15) == &forAWhile);
+	CHECK(EditionOn(amended, "pl.ie1", year{2026} / April / 10) == current);
+	// every edition ended: the newest one begun
+	std::array<SignallingSystem const *, 1> const ended{&older};
+	CHECK(EditionOn(ended, "pl.ie1", year{2030} / January / 1) == &older);
 }

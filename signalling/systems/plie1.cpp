@@ -350,11 +350,13 @@ Column columnOf(Expectation const &Ahead)
 	}
 }
 
-// the column of the next signal for the head; a signal of the four aspect block shows S3 when the next one shows S5
+// the column of the next signal for the head; a signal of the four aspect block shows S3 when the next one shows S5. the
+// next signal not known (not loaded, the end of the data): a head depending on it announces the stop, one not depending on
+// it doesn't tell, its warning disc does
 Column columnOf(std::optional<Indication> const &Next, Head const &Signal)
 {
 	if (false == Next.has_value())
-		return Column::line;
+		return Signal.dependentOnNext ? Column::stop : Column::line;
 	auto const column{columnOf(ExpectationOf(*Next))};
 	if (column == Column::line && Signal.fourAspectBlock && twoBlocksMeaning(Signal) && Next->ahead.expect == Expect::stop)
 		return Column::v100;
@@ -384,6 +386,8 @@ Aspect stopAspect(Head const &Signal)
 		return {"Z1"};
 	if (Signal.kind == SignalKind::hump)
 		return {"Rt1"};
+	if (Signal.kind == SignalKind::crossing)
+		return {"Osp1"};
 	if (Signal.arms > 0)
 		return {"Sr1"};
 	return {"S1"};
@@ -394,6 +398,14 @@ std::optional<Aspect> namedAspect(std::string_view const Name, Head const &Signa
 	if (auto const *spec{specOf(Name)}; spec == nullptr || false == canShow(*spec, Signal))
 		return std::nullopt;
 	return Aspect{std::string{Name}};
+}
+
+// Ie-1 § 7: Osp2 when the route goes over a crossing whose devices work, else Osp1
+Aspect crossingAspect(Intent const &Asked, Head const &Signal)
+{
+	if (auto aspect{Asked.kind == IntentKind::proceed ? namedAspect("Osp2", Signal) : std::nullopt}; aspect.has_value())
+		return *aspect;
+	return stopAspect(Signal);
 }
 
 // the first aspect the head can show, from the speed and the column asked towards the more restrictive ones; a less
@@ -683,6 +695,8 @@ std::optional<Aspect> PlIe1::Compose(Intent const &Asked, std::optional<Indicati
 {
 	if (Signal.kind == SignalKind::distant || Signal.kind == SignalKind::repeater)
 		return Repeat(Next.value_or(Indication{}), Signal);
+	if (Signal.kind == SignalKind::crossing)
+		return crossingAspect(Asked, Signal);
 	switch (Asked.kind)
 	{
 	case IntentKind::substitute:

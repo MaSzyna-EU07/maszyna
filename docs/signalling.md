@@ -81,8 +81,8 @@ speed at the next signal (W21a, Zs3v) and the track of the other direction (W24)
 The instructions change: Ie-1, Ir-1 and Ir-9 are amended often, and a scenery may show the railway of another time. Each
 edition is a system of its own under the name of its family (`pl.ie1`), with `ValidFrom()`, the first day it is in force,
 and `ValidTo()`, the last one, none while it still is. `Find("pl.ie1", day)` gives the edition in force on the day of the
-scenery: the newest one begun by then, as an edition holds until the next one comes, and the oldest one known for a day
-before them all. `Find("pl.ie1")` gives the newest. The day belongs to the scenery (in the record of step 2), not to each
+scenery: the newest one begun by then and not ended before it. With none in force (a gap, every edition ended) it is the
+nearest one: the newest one begun, or the oldest one known for a day before them all. `Find("pl.ie1")` gives the newest. The day belongs to the scenery (in the record of step 2), not to each
 signal: an old signal still standing is a matter of its head, of the aspects it can show, not of the edition. The one
 edition written down so far is Ie-1 in force from 17 January 2026, so every day gets it until an older one is added.
 
@@ -108,7 +108,11 @@ edition written down so far is Ie-1 in force from 17 January 2026, so every day 
 | Z1 / Z2 | the blocking disc (`arms` 1; fixed at Z1 before a buffer stop with 0) | trains and shunting stop / | Z2: shunting permitted; a train goes by the signal at proceed shown with it (§ 10 ust. 4) |
 | Rt1 to Rt5 | the hump disc; Rt4 and Rt5 only with lights | | no pushing / pushing at 3 / at 5 / drawing back / closing up at 15 km/h (`Indication::hump`, `shuntingSpeed`) |
 
-"40 or 60" is announced as 40, the lower. The single orange lamp of S4 and S5 is the upper orange chamber, the lower orange
+"40 or 60" is announced as 40, the lower. A route slower than 40 km/h still gets the aspect of 40 (S10 to S13), as Ie-1
+has none lower, and the indication says 40: the lower speed comes from W8 or the timetable, so a reader of the indication
+alone doesn't know it. A head depending on the next signal whose next signal isn't known (not loaded, the end of the data)
+announces the stop; one not depending on it shows the aspect of the line column, and its warning disc tells of the next
+one. The warning disc of a level crossing shows Osp2 for a route over a crossing whose devices work, else Osp1. The single orange lamp of S4 and S5 is the upper orange chamber, the lower orange
 of S10 to S13 the lowest one; on a head with one orange lamp they are the same lamp, and S12 and S13 can't be shown. W21
 lets the route go faster than the class of the aspect: the lit one shows the highest speed it has within the speed of the
 route, the plate (`speedPlate`, § 17 pkt 23 lit. d) raises every aspect of a lower speed. The signals in the rear announce

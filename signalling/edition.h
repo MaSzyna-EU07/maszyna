@@ -18,22 +18,31 @@ http://mozilla.org/MPL/2.0/.
 
 namespace signalling {
 
-// of the editions given (pointers to them), the one of the name in force on the day: the newest one begun by then, and the
-// oldest one for a day before them all; none for a name none of them has
+// of the editions given (pointers to them), the one of the name in force on the day: the newest one begun by then and not
+// ended before it (ValidTo). with none in force, the nearest one: the newest one begun, or the oldest one for a day before
+// them all; none for a name none of them has
 template <std::ranges::input_range Editions>
 std::ranges::range_value_t<Editions> EditionOn(Editions const &All, std::string_view const Id, std::chrono::year_month_day const Day)
 {
 	std::ranges::range_value_t<Editions> oldest{nullptr};
 	std::ranges::range_value_t<Editions> begun{nullptr};
+	std::ranges::range_value_t<Editions> inForce{nullptr};
 	for (auto const edition : All)
 	{
 		if (edition->Id() != Id)
 			continue;
-		if (oldest == nullptr || edition->ValidFrom() < oldest->ValidFrom())
+		auto const from{edition->ValidFrom()};
+		if (oldest == nullptr || from < oldest->ValidFrom())
 			oldest = edition;
-		if (edition->ValidFrom() <= Day && (begun == nullptr || edition->ValidFrom() > begun->ValidFrom()))
+		if (from > Day)
+			continue;
+		if (begun == nullptr || from > begun->ValidFrom())
 			begun = edition;
+		if (auto const to{edition->ValidTo()}; (false == to.has_value() || Day <= *to) && (inForce == nullptr || from > inForce->ValidFrom()))
+			inForce = edition;
 	}
+	if (inForce != nullptr)
+		return inForce;
 	return begun != nullptr ? begun : oldest;
 }
 
