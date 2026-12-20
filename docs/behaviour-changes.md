@@ -620,6 +620,16 @@ existing data.
   scenery. Notices: players, without changing anything; the log has the first flock of a scenery (`Ravens put at ...`).
   Needs: the model `models/animals/kruk_lot` with its `.mat` and VAT textures (in the SVN); without it there are no
   ravens, with one line in the log.
+- **The insects on the glasses go by the end of the vehicle and the way the glass faces** (#941, fix of issue #938). The glasses
+  with `bugs_windscreen` of the occupied cab ahead of the camera along the vehicle meet insects only while it goes forward, those
+  behind it only while it goes back; what a glass has stays on it when the direction changes. This holds for a cab at each end as
+  for one cab off the middle with windows both ways (SP32, SM42). A glass takes them as much as it faces along the vehicle (as the
+  cosine of the angle): the windscreens as before, a slanted glass less, a side window nearly parallel to the way none (before they
+  all got as many as the windscreens, and the windscreen of the rear cab got new ones while the train went back). Each cab keeps
+  the memory of its own blades: going to the other cab and back finds the glass as its blades left it, for the insects and the
+  drops of the rain (before the blades of the cab gone to took over the memory of the other one). The cab is the one the crew is in,
+  or the driven one when no one is in a cab. The glasses of the other vehicles take the insects as before. Notices: players, on the
+  side windows, the rear cab and the cabs with windows both ways. Needs: nothing.
 
 - **The far sun shadow cascades take turns while nothing moves** (#914, new, on by default). With
   `gfx.shadow.cascade.interval 2` (the default) the second and the third cascade of the sun shadows are drawn every other

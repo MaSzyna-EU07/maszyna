@@ -1747,14 +1747,7 @@ void vulkan14_renderer::render_viewport(std::size_t const Index)
 		if (owner != m_wipervehicle)
 		{
 			m_wipervehicle = owner;
-			scene_ubs.wiper_timer_out = glm::vec4{-1000.};
-			scene_ubs.wiper_timer_return = glm::vec4{-1000.};
-			scene_ubs.wiper_bugs_out = glm::vec4{-1.};
-			scene_ubs.wiper_bugs_return = glm::vec4{-1.};
-			for (auto &pass : scene_ubs.wiper_rain_pass)
-				pass = glm::vec4{-1.f};
-			m_wiperlastpos.fill(-1.0);
-			m_wiperbugs = 0.0;
+			m_glassinsects.Forget(scene_ubs);
 		}
 		// the insects the vehicle meets (mat_bugs_windscreen): none below 20 km/h, above it the more the faster, counted in seconds of
 		// driving at 100 km/h. none in winter, and the rain or the snow washes them off: once it stops (and out of winter) the glass
@@ -1762,18 +1755,8 @@ void vulkan14_renderer::render_viewport(std::size_t const Index)
 		// the glass meets the insects and the rain once a frame, not once a view (the views of a frame have its time)
 		auto const glassstep{(scene_ubs.time != m_glasssteptime) ? Timer::GetDeltaTime() : 0.0};
 		m_glasssteptime = scene_ubs.time;
-		if (auto const insects{(Global.Season != "winter:") && (Global.Weather != "rain:") && (Global.Weather != "snow:")}; false == insects)
-		{
-			if (m_wiperbugs > 0.0)
-			{
-				scene_ubs.wiper_bugs_out = glm::vec4{-1.};
-				scene_ubs.wiper_bugs_return = glm::vec4{-1.};
-			}
-			m_wiperbugs = 0.0;
-		}
-		else if (owner != nullptr)
-			m_wiperbugs += glassstep * std::max(std::abs(owner->Speed()) * 3.6 - 20.0, 0.0) / 80.0;
-		scene_ubs.rain_wind.w = static_cast<float>(m_wiperbugs);
+		auto const insects{(Global.Season != "winter:") && (Global.Weather != "rain:") && (Global.Weather != "snow:")};
+		m_glassinsects.Frame(scene_ubs, insects, (owner != nullptr) ? owner->Speed() : 0.0, (owner != nullptr) ? owner->VectorFront() : glm::dvec3{0.0}, glassstep);
 		// the rain the glass meets (mat_rain_windscreen): counted in seconds of the heaviest rain standing still, more at speed (the
 		// glass runs into it). the glass fills with it up to as many drops as it gets (a lighter rain only fills it more slowly) while
 		// it rains, and is clear at once when it doesn't (the rain stopped, or the glass holds snow)
@@ -1794,7 +1777,7 @@ void vulkan14_renderer::render_viewport(std::size_t const Index)
 		if (owner != nullptr)
 		{
 			// the blades for the glasses: the rain where they went, their places, the moments they left their ends
-			gl::wiper_blades(scene_ubs, m_wiperlastpos, owner->dWiperPos, owner->wiperDirection, owner->ActiveCab() < 0, static_cast<float>(m_wiperrain), static_cast<float>(m_wiperbugs));
+			m_glassinsects.Blades(scene_ubs, owner->dWiperPos, owner->wiperDirection, gfx::GlassInsects::Cab(owner->ActiveCab(), owner->OccupiedCab()), static_cast<float>(m_wiperrain));
 		}
 		else
 		{
