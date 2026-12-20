@@ -1290,9 +1290,11 @@ std::optional<include_substitute> substitute(std::string const &Sceneryfolder, s
 
 namespace {
 
+// whether the file may be there: only a file that isn't there at all counts as absent, not one that can't be looked at (access
+// denied, a share gone)
 bool there(std::string const &File) {
 	std::error_code error;
-	return std::filesystem::exists(std::filesystem::path{File}, error);
+	return std::filesystem::status(std::filesystem::path{File}, error).type() != std::filesystem::file_type::not_found;
 }
 
 } // namespace

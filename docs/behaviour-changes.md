@@ -393,7 +393,9 @@ existing data.
   from its logic cache; a file that is there, even one that can't be read, still has to match its stamp, and the engine and the
   settings still have to match (#958). The log gets `World format: N of the M source files of the cache aren't there, the cache
   stands for them (world.binary.standalone)`. Needs: nothing; `world.binary.standalone no` behaves as before, a missing file
-  making the cache out of date.
+  making the cache out of date. With `world.source` too, a package of the world source none of whose map files is there is read
+  in place of them, as long as it was made with the settings of the load (#965); the log gets `World source: the files of the
+  map of the package "<folder>" aren't there, the package is their source`.
 - **`world.binary` is on by default** (#735; `world.binary no` brings the old loading back): the logic of a scenery
   is kept in a cache file next to it, `<scenery>.logic.eu07` (the parts of the maps it shares with other scenarios in
   `logic/` beside it), and read back from it while its sources are unchanged. Notices:
