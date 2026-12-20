@@ -412,7 +412,8 @@ void TBrake::Init(double const PP, double const HPP, double const LPP, double co
 // pobranie wspolczynnika tarcia materialu
 double TBrake::GetFC(double const Vel, double const N)
 {
-	auto const friction{FM->GetFC(N, Vel) * WeatherFactor};
+	// the weather and the heat of the discs each leave a share of it
+	auto const friction{FM->GetFC(N, Vel) * WeatherFactor * HeatFactor};
 	// the friction pair which loses a share of its friction with each km/h (Brake: DiskMuV)
 	return FrictionSpeedFade > 0.0 ? friction * std::max(0.0, 1.0 - FrictionSpeedFade * std::abs(Vel)) : friction;
 }

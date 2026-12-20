@@ -184,7 +184,7 @@ TEST_CASE("br285: the numbers of the heat, of the cold engine and of the train p
 	test::HoldSpeed(run.driven, 60.0, 1.0);
 	auto const numbers{run.circuit().SaveNumbers()};
 	REQUIRE(numbers.size() == physics::br285::MainCircuit::snapshotNumbers);
-	REQUIRE(numbers.size() == 30);
+	REQUIRE(numbers.size() == 33);
 	// the order of the numbers is that of the record from now on
 	CHECK(numbers[18] == run.circuit().MotorsHeat().Temperature());
 	CHECK(numbers[19] == 1.0);
@@ -198,6 +198,9 @@ TEST_CASE("br285: the numbers of the heat, of the cold engine and of the train p
 	CHECK(numbers[27] == 0.0);
 	CHECK(numbers[28] == run.circuit().SlipControl().Slip(0));
 	CHECK(numbers[29] == run.circuit().SlipControl().Slip(1));
+	CHECK(numbers[30] == run.circuit().DiscsHeat().SurfaceTemperature());
+	CHECK(numbers[31] == run.circuit().DiscsHeat().CoreTemperature());
+	CHECK(numbers[32] == 1.0);
 	vehicle other{definition::source(br285_fiz), 0.0, "br285", 1};
 	auto *taking{dynamic_cast<physics::br285::MainCircuit *>(other->DieselCircuitForTest())};
 	REQUIRE(taking != nullptr);
@@ -205,7 +208,9 @@ TEST_CASE("br285: the numbers of the heat, of the cold engine and of the train p
 	// the record of 18 numbers the circuit kept before its heat was in it is no state of it
 	CHECK(taking->NumbersOf(std::span{numbers}.first(18)).count == 0);
 	CHECK(taking->NumbersOf(std::span{numbers}.first(29)).count == 0);
-	for (std::size_t const index : std::array<std::size_t, 6>{19, 22, 23, 24, 25, 27}) {
+	// nor the record of 30 numbers before the brake discs were in it
+	CHECK(taking->NumbersOf(std::span{numbers}.first(30)).count == 0);
+	for (std::size_t const index : std::array<std::size_t, 7>{19, 22, 23, 24, 25, 27, 32}) {
 		CAPTURE(index);
 		auto wrong{numbers};
 		wrong[index] = 0.5;
@@ -219,8 +224,9 @@ TEST_CASE("br285: the numbers of the heat, of the cold engine and of the train p
 	wrong = numbers;
 	wrong[18] = std::nan("");
 	CHECK(taking->NumbersOf(wrong).count == 0);
-	// the temperatures of the resistor, of the motors and of the converters: from the absolute zero to 1000 deg C
-	for (std::size_t const index : std::array<std::size_t, 4>{6, 18, 20, 21}) {
+	// the temperatures of the resistor, of the motors, of the converters and of the brake discs: from the absolute zero
+	// to 1000 deg C
+	for (std::size_t const index : std::array<std::size_t, 6>{6, 18, 20, 21, 30, 31}) {
 		CAPTURE(index);
 		wrong = numbers;
 		wrong[index] = 1.0e6;

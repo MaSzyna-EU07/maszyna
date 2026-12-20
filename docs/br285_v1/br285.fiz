@@ -1,6 +1,6 @@
 // BR 285 (Bombardier TRAXX F140 DE), diesel-electric, Bo'Bo', 2400 kW, 140 km/h
 // the vehicle by its own parts: the main circuit physics/components/br285 (TraxxDrive:, TraxxLoadLine:,
-// TraxxBrakeResistor:, TraxxSlipControl:, TraxxMotors:, TraxxInverters:), the engine by the balance of its moments (DieselTorqueModel, DieselFullLoad:), no table of the
+// TraxxBrakeResistor:, TraxxSlipControl:, TraxxMotors:, TraxxInverters:, TraxxBrakeDiscs:), the engine by the balance of its moments (DieselTorqueModel, DieselFullLoad:), no table of the
 // positions (WWList) and no MotorParamTable. the control of the drive takes a tractive effort from the integrated
 // controller (EIMCtrlType=3, UCList:) and sets the revolutions of the engine itself; under 0 the effort is that of the
 // dynamic brake
@@ -205,6 +205,19 @@ TraxxMotors: ContinuousForce=240 ContinuousRise=150 ContinuousSpeed=50 CopperSha
 // [deg C]); one bogie off, the drive has half its envelope and half its dynamic brake, and the friction brake gives
 // what the motors leave of the train brake
 TraxxInverters: BogiePower=1125 BogieRise=45 HeatTime=240 UncooledShare=0.1 TripTemp=155 ResetTemp=100
+
+// the heat of the brake discs on the wheels, as two bodies: a layer under the faces the pads rub, which takes the heat
+// of the friction brake, and the core of the rings behind it. A: discs of cast iron on the wheels of 1040 mm, pads of
+// Becorit B36. Z-34: 16 rings (Rings), 1040 by 660 mm, 25 mm thick (OuterDiameter, InnerDiameter, Thickness [m]),
+// 92.59 kg each by that geometry (the register's 74 kg would be a ring 20 mm thick); the layer 3 mm deep (SurfaceLayer
+// [m]). L (Sawczuk, Szkoda): cast iron of 7300 kg/m3, 615 J/(kg K), 37.2 W/(m K) (Density, SpecificHeat,
+// Conductivity). L: of the heat of the braking the rings take e_disc / (e_disc + e_pad) by the effusivities of the
+// iron and of an organic pad, 0.93 (HeatShare). Z-34: the faces of both sides give the air 10 + 3.5 * v ^ 0.8 W/(m2 K)
+// with v in km/h (Convection, ConvectionSpeed, ConvectionExponent) and glow with an emissivity of 0.6 (Emissivity, L:
+// it counts from 300 deg C). Z-34 (L: UIC 541-3): the pads lose up to 15 % of their friction, evenly between 300 and
+// 450 deg C of the faces (FadeFrom, FadeTo [deg C], FadeLoss). the ice on the discs isn't theirs: the weather of the
+// brakes of the game has it
+TraxxBrakeDiscs: Rings=16 OuterDiameter=1.04 InnerDiameter=0.66 Thickness=0.025 Density=7300 SpecificHeat=615 Conductivity=37.2 SurfaceLayer=0.003 HeatShare=0.93 Convection=10 ConvectionSpeed=3.5 ConvectionExponent=0.8 Emissivity=0.6 FadeFrom=300 FadeTo=450 FadeLoss=0.15
 
 // the control of the slip (KSR, A: one converter for the two motors of a bogie), Z-28: the slip held at 0.85 of the one
 // at which the rail gives the most (SlipTarget), the share of the force of a bogie falling by 1.5 1/s for each km/h of

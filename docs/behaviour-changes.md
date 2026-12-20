@@ -874,6 +874,24 @@ existing data.
   `inverter:` sounds for a diesel-electric, a second fan sound of the resistor. Tests `br285: snapshot round trip` and
   those beside it in `tests/unit/test_br285_snapshot.cpp`. Notices: nobody until `dynamic` in the SVN takes
   `docs/br285_v1/br285.fiz`; the TRAXX screen script (SVN) may read the new keys.
+- **The BR 285's brake discs warm, and hot they take a share of the friction of its brake** (no PR number yet). With
+  `TraxxBrakeDiscs:` (the BR 285's circuit, `physics::br285::DiscHeat`) the rings of the discs are two bodies: a layer
+  `SurfaceLayer` deep under the faces, which takes `HeatShare` of the power of the friction brake of the step before
+  (the force of the brake at the rims times the speed, as the weather of the brakes takes it), and the core behind it,
+  which the layer passes its heat to; the faces give it the air by `Convection + ConvectionSpeed * v ^
+  ConvectionExponent` [W/(m2 K)], v in km/h, and by their glow (`Emissivity`). Between `FadeFrom` and `FadeTo` [deg C]
+  of the faces the pads lose evenly up to `FadeLoss` of their friction, by a second factor of the friction of the
+  distributor valve beside that of the weather (`TBrake::SetHeatFactor()`, 1 unless the vehicle's circuit has discs).
+  The vehicle hands its circuit the power of the brake every step, whatever the drive does
+  (`DieselElectricMainCircuit::UpdateBrakeHeat()` and `BrakeHeatFactor()`, nothing and 1 but for the BR 285's). The BR
+  285: 16 rings of 1040 by 660 by 25 mm of cast iron (92.59 kg each), 3 mm, 0.93, 10 + 3.5 * v ^ 0.8, 0.6, 300 to 450
+  deg C, 0.15. Two emergency stops from 140 km/h in R on the friction brake alone with 60 s standing between them warm
+  the core to 128.8 deg C (the reference model with the same 0.93: 129.0), far under the 400 deg C the discs may have, and the faces to 153.4 deg C, so the brake loses no friction by its heat in
+  them. The ice on the discs is not this part's: it stays with the weather of the brakes
+  (`physics.weather.brakes`). The record `dieselcircuit` grows from 30 to 33 numbers (the temperatures of the faces and
+  of the core and whether they are the discs' own yet); a record of 30 restores nothing. Tests `br285: disc temperature
+  after two stops from 140 km/h` and those beside it in `tests/unit/test_br285_discs.cpp`. Notice: nobody until
+  `dynamic` in the SVN takes `docs/br285_v1/br285.fiz`.
 
 ## Sound
 
@@ -991,3 +1009,4 @@ All optional; without the key everything is as before. The data files are in the
 | `.fiz` `Cooling:` `OilThermostat=Water` (any case), `ChargeAirRise` [K at the rated power, at least 0, default 0], `HydrostaticFan=Yes`; `TraxxDrive:` `CompressorDraw` [kW], `DerateAlt` [m], `DerateTemp` [deg C], `DerateSlope` [m/K], `DeratePer100m`, `DerateLeast` [0 to 1], `ChargeAirLimit`, `ChargeAirReset` [deg C], `ChargeAirDerate` [0 to 1] | The second circuit of the cooling by its own water and the charge air over it, a fan whose speed doesn't go with the revolutions of the engine; the BR 285's compressor on the DC link, its power by the air and the height and by its charge air, see Physics and scenery. `ChargeAirLimit` needs `ChargeAirReset`, and `DeratePer100m` needs `DerateAlt` and `DerateTemp` (each over 0): without them the circuit is left undefined, with one line in the log. | `docs/br285_v1/br285.fiz`. | no PR number yet |
 | `.fiz` `Polach:` `SandMu0Gain` [over 0, default 1]; `TraxxSlipControl:` with `SlipTarget` [over 0], `SlipGain` [1/s per km/h, over 0], `SlipRecovery` [1/s, over 0], `SlipLeast` [over 0 to 1] (all needed with the section), `SandSlip` [km/h, default 0: no sand], `SandRelease` [0 to 1, default 1], `SandHold` [s, default 0], `SandMaxSpeed` [km/h, default 0: no sand], rows of the speed [km/h, rising from 0] and the slip [km/h, over 0] ... `END-TSC` | The sand of any rail by a factor of its mu0; the BR 285's control of the slip and its sand, see Physics and scenery. | `docs/br285_v1/br285.fiz`. | no PR number yet |
 | `.fiz` `TraxxMotors:` with `ContinuousForce` [kN], `ContinuousRise` [K], `ContinuousSpeed` [km/h], `CopperShare` [0 to 1], `LossSpeedMax` [km/h], `HeatTime` [s], `LowFanCooling` [0 to 1], `DerateFrom`, `DerateTo` [deg C] (all needed with the section), `RatedMoment` [N m] and `PhaseCurrent` [A] (both or neither); `TraxxInverters:` with `BogiePower` [kW], `BogieRise` [K], `HeatTime` [s], `UncooledShare` [0 to 1], `TripTemp`, `ResetTemp` [deg C] (all needed with the section) | The heat of the BR 285's traction motors and converters and the current of a phase of its motors, see Physics and scenery. | `docs/br285_v1/br285.fiz`. | no PR number yet |
+| `.fiz` `TraxxBrakeDiscs:` with `Rings`, `OuterDiameter`, `Thickness`, `SurfaceLayer` [m], `Density` [kg/m3], `SpecificHeat` [J/(kg K)], `Conductivity` [W/(m K)], `HeatShare` [over 0 to 1], `FadeFrom`, `FadeTo` [deg C] (all needed with the section, `OuterDiameter` over `InnerDiameter`, `Thickness` over `SurfaceLayer`, `FadeTo` over `FadeFrom`), `InnerDiameter` [m, default 0], `Convection` [W/(m2 K)], `ConvectionSpeed` [W/(m2 K) per (km/h)^`ConvectionExponent`], `ConvectionExponent` [default 0], `Emissivity`, `FadeLoss` [0 to 1, default 0] | The heat of the BR 285's brake discs and the friction it takes, see Physics and scenery. | `docs/br285_v1/br285.fiz`. | no PR number yet |

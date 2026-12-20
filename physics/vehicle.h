@@ -1708,6 +1708,9 @@ class Vehicle
 	double WeatherDragForce() const;
 	// a step of the water and the ice on the brakes, and the friction of the brakes they leave (physics.weather.brakes)
 	void UpdateBrakeWeather(double dt);
+	// a step of the heat of the discs of the main circuit of a diesel-electric which has them, by the power of the friction brake of
+	// the step before, and the friction of the brakes it leaves; nothing for a vehicle without such a circuit
+	void UpdateBrakeHeat(double dt);
 	double BrakeForceR(double ratio, double velocity) const;
 	double BrakeForceP(double press, double velocity) const;
 	double BrakeForce(const TTrackParam &Track);

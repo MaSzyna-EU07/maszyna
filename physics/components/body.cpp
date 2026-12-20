@@ -975,6 +975,7 @@ void physics::Vehicle::ComputeTotalForce(double dt)
 	}
 
 	UpdateBrakeWeather(dt);
+	UpdateBrakeHeat(dt);
 	brakingForce = BrakeForce(RunningTrack);
 	// poslizg
 	if (wheelsetAdhesion.config.enabled && nAxles > 0)
@@ -1208,6 +1209,16 @@ void physics::Vehicle::UpdateBrakeWeather(double const dt)
 	weather_physics::brake_weather const weather{runningWeather.rain, runningWeather.snow, runningWeather.temperature};
 	weather_physics::update_brakes(brakeWeather, weather, travelSpeed, std::abs(brakingForce * travelSpeed), totalMass, dt);
 	brakes.distributor->weather_factor(weather_physics::brake_factor(settings, brakes.distributor->material(), brakeWeather));
+}
+
+void physics::Vehicle::UpdateBrakeHeat(double const dt)
+{
+	auto *const circuit{dieselMainCircuit.Get()};
+	if (brakes.distributor == nullptr || circuit == nullptr)
+		return;
+	// the heat of the braking of the previous step, as the weather of the brakes takes it
+	circuit->UpdateBrakeHeat({.power = std::abs(brakingForce * travelSpeed), .speed = travelSpeed, .ambient = Global.AirTemperature, .dt = dt});
+	brakes.distributor->SetHeatFactor(circuit->BrakeHeatFactor());
 }
 
 double physics::Vehicle::FrictionForce() const

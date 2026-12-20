@@ -16,7 +16,9 @@ http://mozilla.org/MPL/2.0/.
 // brake by the train brake too, and the friction brake of the vehicle then gives only what they leave. the control of
 // the slip (TraxxSlipControl:, slipcontroller.h) takes the force of a bogie back while its wheelsets slip, and asks for
 // sand. the motors and the converters warm (TraxxMotors:, motorheat.h; TraxxInverters:, inverterheat.h): hot motors
-// have the force of the drive taken back, a converter too hot switches its bogie off until it has cooled. there
+// have the force of the drive taken back, a converter too hot switches its bogie off until it has cooled. the discs of
+// the friction brake warm by the power it gives (TraxxBrakeDiscs:, discheat.h), and hot they take a share of its
+// friction. there
 // is no table of the positions (WWList) and no drive by it: left undefined the circuit gives no force. the engine itself,
 // its governor and its cooling stay the vehicle's
 
@@ -32,6 +34,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "physics/components/br285/brakingresistor.h"
 #include "physics/components/br285/dclink.h"
+#include "physics/components/br285/discheat.h"
 #include "physics/components/br285/inverterheat.h"
 #include "physics/components/br285/motorheat.h"
 #include "physics/components/br285/slipcontroller.h"
@@ -123,6 +126,9 @@ class MainCircuit final : public DieselElectricMainCircuit
 	// t_inverter1, t_inverter2, t_brake_resistor [deg C]), the fan of the resistor (brake_resistor_fan: 0 standing, 1
 	// slow, 2 fast) and the slip of the two bogies the control of the slip went by (slip_bogie1, slip_bogie2 [km/h])
 	std::vector<Indication> Indications() const override;
+	// the discs of the friction brake, with TraxxBrakeDiscs:, whatever the drive does
+	void UpdateBrakeHeat(BrakeHeatInputs const &in) override;
+	double BrakeHeatFactor() const override { return discHeat.FrictionShare(); }
 
 	std::string_view RecordName() const override { return "dieselcircuit"; }
 	std::vector<double> SaveNumbers() const override;
@@ -136,6 +142,7 @@ class MainCircuit final : public DieselElectricMainCircuit
 	SlipController const &SlipControl() const { return slipControl; }
 	MotorHeat const &MotorsHeat() const { return motorHeat; }
 	InverterHeat const &InvertersHeat() const { return inverterHeat; }
+	DiscHeat const &DiscsHeat() const { return discHeat; }
 	// the share of the force of the control the motors give at the rims, by what the control of the slip lets each
 	// bogie have, 0 to 1. the motors of a bogie whose converter is off give nothing, and the others the whole force of
 	// the control, which their envelope holds to their share
@@ -152,6 +159,8 @@ class MainCircuit final : public DieselElectricMainCircuit
 	void SetInverterTemperatureForTest(std::size_t bogie, double value);
 	// the cooling of the converters working or not, for a test: the vehicle has nothing which stops it
 	void SetInverterCoolingForTest(bool value) { invertersCooled = value; }
+	// the temperatures of the faces and of the core of the brake discs set [deg C], for a test
+	void SetDiscTemperatureForTest(double surface, double core) { discHeat.SetTemperatureForTest(surface, core); }
 
 	// the numbers of its state in a snapshot: the force and the revolutions set of the control, the power taken from the
 	// shaft, the voltage and the two currents of the DC link, and of the braking resistor the temperature, the power,
@@ -161,14 +170,16 @@ class MainCircuit final : public DieselElectricMainCircuit
 	// the traction motors and whether it is their own yet, the temperatures of the two converters, whether each has its
 	// bogie switched off and whether their temperatures are their own yet, of the control the engine held cold and the
 	// share of the power the engine may give, the train protection braking for the speed, and the slips of the two
-	// bogies the control of the slip went by
-	static constexpr std::size_t snapshotNumbers{30};
+	// bogies the control of the slip went by; then of the brake discs the temperatures of the faces and of the core, and
+	// whether they are their own yet
+	static constexpr std::size_t snapshotNumbers{33};
 
   private:
 	void readResistor(std::string const &line);
 	void readSlipControl(std::string const &line);
 	void readMotors(std::string const &line);
 	void readInverters(std::string const &line);
+	void readDiscs(std::string const &line);
 	// the motors of the bogies whose converters drive
 	std::size_t drivingMotors() const;
 	// the bogie of a motor, whose converter feeds it
@@ -183,9 +194,11 @@ class MainCircuit final : public DieselElectricMainCircuit
 	SlipController slipControl;
 	MotorHeat motorHeat;
 	InverterHeat inverterHeat;
+	DiscHeat discHeat;
 	bool resistorRead{false}; // TraxxBrakeResistor: read
 	bool motorsRead{false}; // TraxxMotors: read
 	bool invertersRead{false}; // TraxxInverters: read
+	bool discsRead{false}; // TraxxBrakeDiscs: read
 	bool invertersCooled{true};
 	bool defined{false};
 	bool loadLineList{false}; // TraxxLoadLine: being read

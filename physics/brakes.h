@@ -364,6 +364,8 @@ class TBrake
 	double WeatherFactor{1.0};
 	/// <summary>The share of its friction at rest the friction pair loses with each km/h (Brake: DiskMuV); 0, the friction is the material's alone.</summary>
 	double FrictionSpeedFade{0.0};
+	/// <summary>The share of the friction the heat of the discs leaves, set by the vehicle every step; 1, the heat takes none.</summary>
+	double HeatFactor{1.0};
 	/// <summary>Maximum brake cylinder pressure [bar] in service braking.</summary>
 	double MaxBP = 0.0; // najwyzsze cisnienie
 	/// <summary>Number of braked axles on the vehicle.</summary>
@@ -438,6 +440,11 @@ class TBrake
 	void SetFrictionSpeedFade(double const Fade)
 	{
 		FrictionSpeedFade = Fade;
+	}
+	/// <summary>Sets the share of the friction the heat of the discs leaves; 1, none taken.</summary>
+	void SetHeatFactor(double const Factor)
+	{
+		HeatFactor = Factor;
 	}
 	/// <summary>
 	/// Advances the brake distributor for one simulation step and returns the net

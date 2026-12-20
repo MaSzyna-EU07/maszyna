@@ -236,6 +236,22 @@ class DieselElectricMainCircuit
 	// of a circuit which takes the effort: after its last step its control of the slip asks for sand, which the vehicle
 	// then gives as its automatic sanding
 	virtual bool SandRequested() const { return false; }
+	// the discs of the friction brake of a vehicle whose circuit has them warm by the power that brake gave at the last
+	// step: the vehicle hands it every step, whatever the circuit does
+	struct BrakeHeatInputs
+	{
+		double power{0.0}; // of the friction brake, at the rims [W]
+		double speed{0.0}; // [m/s]
+		double ambient{20.0}; // [deg C]
+		double dt{0.0}; // [s]
+	};
+	virtual void UpdateBrakeHeat(BrakeHeatInputs const & /*in*/)
+	{
+		// a circuit without discs of its own has nothing to warm
+	}
+	// after UpdateBrakeHeat(): the share of their friction the pads keep by the heat of the discs, which the vehicle
+	// gives its distributor valve; 1, they lose none
+	virtual double BrakeHeatFactor() const { return 1.0; }
 	// what a circuit shows the screens of the cab besides what every vehicle shows them: a key of the dictionary of the
 	// Python screens and its value
 	struct Indication

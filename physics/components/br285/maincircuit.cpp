@@ -41,6 +41,7 @@ constexpr std::string_view slipTitle{"TraxxSlipControl:"};
 constexpr std::string_view slipEnd{"END-TSC"};
 constexpr std::string_view motorsTitle{"TraxxMotors:"};
 constexpr std::string_view invertersTitle{"TraxxInverters:"};
+constexpr std::string_view discsTitle{"TraxxBrakeDiscs:"};
 
 constexpr double wattsAKilowatt{1000.0};
 constexpr double metresASecondAKilometreAnHour{1.0 / 3.6};
@@ -113,7 +114,7 @@ double enginePower(physics::DieselGovernor const *const governor, double const r
 bool physics::br285::MainCircuit::Decides(std::string_view const line)
 {
 	return line.starts_with(driveTitle) || line.starts_with(loadLineTitle) || line.starts_with(resistorTitle) || line.starts_with(slipTitle) || line.starts_with(motorsTitle) ||
-	       line.starts_with(invertersTitle);
+	       line.starts_with(invertersTitle) || line.starts_with(discsTitle);
 }
 
 physics::DieselElectricMainCircuit::Section physics::br285::MainCircuit::SectionOf(std::string const &line)
@@ -138,6 +139,10 @@ physics::DieselElectricMainCircuit::Section physics::br285::MainCircuit::Section
 	if (line.starts_with(invertersTitle))
 	{
 		return {.kind = values, .name = "TraxxInverters"};
+	}
+	if (line.starts_with(discsTitle))
+	{
+		return {.kind = values, .name = "TraxxBrakeDiscs"};
 	}
 	return {};
 }
@@ -185,6 +190,11 @@ void physics::br285::MainCircuit::ReadSection(std::string const &line)
 	if (line.starts_with(invertersTitle))
 	{
 		readInverters(line);
+		return;
+	}
+	if (line.starts_with(discsTitle))
+	{
+		readDiscs(line);
 		return;
 	}
 	if (false == line.starts_with(driveTitle))
@@ -325,6 +335,36 @@ void physics::br285::MainCircuit::readInverters(std::string const &line)
 	extract_value(inverters.resetTemperature, "ResetTemp", line, "");
 }
 
+// TraxxBrakeDiscs: Rings alike, each OuterDiameter by InnerDiameter by Thickness [m], of a metal of Density [kg/m3],
+// SpecificHeat [J/(kg K)] and Conductivity [W/(m K)], whose layer SurfaceLayer [m] deep under the faces takes HeatShare
+// of the heat of the braking; the faces give the air Convection + ConvectionSpeed * v ^ ConvectionExponent [W/(m2 K)],
+// v in km/h, and glow with Emissivity; the pads lose up to FadeLoss of their friction between FadeFrom and FadeTo
+// [deg C] of the faces
+void physics::br285::MainCircuit::readDiscs(std::string const &line)
+{
+	discsRead = true;
+	auto &discs{discHeat.config};
+	if (auto rings{0}; extract_value(rings, "Rings", line, "") && rings > 0)
+	{
+		discs.rings = rings;
+	}
+	ReadPositive(discs.outerDiameter, "OuterDiameter", line);
+	ReadNotNegative(discs.innerDiameter, "InnerDiameter", line);
+	ReadPositive(discs.thickness, "Thickness", line);
+	ReadPositive(discs.density, "Density", line);
+	ReadPositive(discs.specificHeat, "SpecificHeat", line);
+	ReadPositive(discs.conductivity, "Conductivity", line);
+	ReadPositive(discs.surfaceLayer, "SurfaceLayer", line);
+	ReadShare(discs.heatShare, "HeatShare", line, false);
+	ReadNotNegative(discs.convection, "Convection", line);
+	ReadNotNegative(discs.convectionSpeed, "ConvectionSpeed", line);
+	ReadNotNegative(discs.convectionExponent, "ConvectionExponent", line);
+	ReadShare(discs.emissivity, "Emissivity", line, false);
+	extract_value(discs.fadeFrom, "FadeFrom", line, "");
+	extract_value(discs.fadeTo, "FadeTo", line, "");
+	ReadShare(discs.fadeLoss, "FadeLoss", line, false);
+}
+
 // TraxxSlipControl: the slip held at SlipTarget of the one at which the rail gives the most, the share of the force of a
 // bogie falling by SlipGain [1/s for each km/h of the slip over that] and rising again at SlipRecovery [1/s] at the
 // most, never under SlipLeast; the sand asked for with the slip over SandSlip [km/h] or the share of a bogie under
@@ -449,6 +489,8 @@ void physics::br285::MainCircuit::Complete(Definition const &vehicle)
 	need((config.ratedMoment > 0.0) == (config.phaseCurrent > 0.0), "RatedMoment and PhaseCurrent of TraxxMotors: together");
 	need(false == invertersRead || inverterHeat.config.IsValid(),
 	     "TraxxInverters: with BogiePower, BogieRise, HeatTime, UncooledShare and TripTemp, ResetTemp with TripTemp over ResetTemp, and EtaConv of TraxxDrive:");
+	need(false == discsRead || discHeat.config.IsValid(),
+	     "TraxxBrakeDiscs: with Rings, OuterDiameter over InnerDiameter, Thickness over SurfaceLayer, Density, SpecificHeat, Conductivity, HeatShare over 0 and FadeTo over FadeFrom");
 	// the motors can't brake into nothing
 	need(resistorRead || controller.config.brakeForce <= 0.0, "TraxxBrakeResistor: for the dynamic brake of DynBrakeForce");
 	// nor with their whole force down to rest, where the force would turn round with each step
@@ -550,6 +592,11 @@ void physics::br285::MainCircuit::Update(Inputs const &in)
 	// the generator with the auxiliaries of the DC link, and the fan of the cooling
 	// the governor adds what the compressor takes itself
 	shaftPower = running ? chain.ShaftFromWheel(countedPower) - compressor : 0.0;
+}
+
+void physics::br285::MainCircuit::UpdateBrakeHeat(BrakeHeatInputs const &in)
+{
+	discHeat.Update({.power = in.power, .speed = in.speed, .ambient = in.ambient, .dt = in.dt});
 }
 
 double physics::br285::MainCircuit::TargetRevolutions() const
@@ -667,6 +714,7 @@ std::vector<double> physics::br285::MainCircuit::SaveNumbers() const
 	auto const slip{slipControl.Save()};
 	auto const motors{motorHeat.Save()};
 	auto const converters{inverterHeat.Save()};
+	auto const discs{discHeat.Save()};
 	auto const mark{[](bool const value) { return value ? 1.0 : 0.0; }};
 	return {control.force,
 	        control.targetRevolutions,
@@ -697,7 +745,10 @@ std::vector<double> physics::br285::MainCircuit::SaveNumbers() const
 	        control.powerShare,
 	        mark(overspeedBraking),
 	        slip.slip[0],
-	        slip.slip[1]};
+	        slip.slip[1],
+	        discs.surface,
+	        discs.core,
+	        mark(discs.warmed)};
 }
 
 physics::DieselElectricMainCircuit::Numbers physics::br285::MainCircuit::NumbersOf(std::span<double const> const numbers) const
@@ -729,12 +780,13 @@ physics::DieselElectricMainCircuit::Numbers physics::br285::MainCircuit::Numbers
 	}
 	// the marks of the heat of the motors and of the converters, of the engine cold and of the train protection: 0 or
 	// 1; the share of the power the engine may give 0 to 1
-	if (false == std::ranges::all_of(std::array<std::size_t, 6>{19, 22, 23, 24, 25, 27}, [numbers](std::size_t const index) { return isMark(numbers[index]); }) || numbers[26] < 0.0 || numbers[26] > 1.0)
+	if (false == std::ranges::all_of(std::array<std::size_t, 7>{19, 22, 23, 24, 25, 27, 32}, [numbers](std::size_t const index) { return isMark(numbers[index]); }) || numbers[26] < 0.0 || numbers[26] > 1.0)
 	{
 		return {};
 	}
-	// the temperatures of the braking resistor, of the motors and of the two converters
-	if (false == std::ranges::all_of(std::array<std::size_t, 4>{6, 18, 20, 21}, [numbers](std::size_t const index) { return isTemperature(numbers[index]); }))
+	// the temperatures of the braking resistor, of the motors, of the two converters and of the faces and the core of
+	// the brake discs
+	if (false == std::ranges::all_of(std::array<std::size_t, 6>{6, 18, 20, 21, 30, 31}, [numbers](std::size_t const index) { return isTemperature(numbers[index]); }))
 	{
 		return {};
 	}
@@ -764,4 +816,5 @@ void physics::br285::MainCircuit::RestoreNumbers(std::span<double const> const n
 	motorHeat.Restore({.temperature = numbers[18], .warmed = numbers[19] != 0.0});
 	inverterHeat.Restore({.temperature = {numbers[20], numbers[21]}, .off = {numbers[22] != 0.0, numbers[23] != 0.0}, .warmed = numbers[24] != 0.0});
 	overspeedBraking = numbers[27] != 0.0;
+	discHeat.Restore({.surface = numbers[30], .core = numbers[31], .warmed = numbers[32] != 0.0});
 }
