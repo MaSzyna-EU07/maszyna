@@ -210,13 +210,13 @@ void minimap_tool::render_search()
 	gather_stations();
 	ImGui::SetNextItemWidth(-1.0f);
 	// enter goes to the first one found
-	auto const entered{ImGui::InputTextWithHint("##stationsearch", STR_C("Find a station"), m_search, sizeof(m_search), ImGuiInputTextFlags_EnterReturnsTrue)};
+	auto const entered{ImGui::InputTextWithHint("##stationsearch", STR_C("Find a station"), m_search.data(), m_search.size(), ImGuiInputTextFlags_EnterReturnsTrue)};
 	if (m_stations.empty())
 	{
 		ImGui::TextDisabled("%s", STR_C("No W4 in the scenery"));
 		return;
 	}
-	auto const wanted{timetable::station_key(utf8_to_win1250(m_search))};
+	auto const wanted{timetable::station_key(utf8_to_win1250(m_search.data()))};
 	std::vector<int> shown;
 	for (int i = 0; i < static_cast<int>(m_stations.size()); ++i)
 		if (wanted.empty() || m_stations[i].key.find(wanted) != std::string::npos)
@@ -312,13 +312,16 @@ void minimap_tool::map_input(map_frame const &Frame, bool const Hovered, double 
 void minimap_tool::draw_map_line(map_frame const &Frame, line const &Drawn, TTrack const *const Ridden, std::unordered_set<std::uint64_t> &Dots, std::vector<ImVec2> &Points) const
 {
 	auto *drawlist{Frame.drawlist};
-	auto const colour{Drawn.track == Ridden ? IM_COL32(255, 170, 40, 255) : Drawn.track->eType == tt_Switch ? IM_COL32(150, 200, 255, 230) : IM_COL32(200, 200, 200, 210)};
+	auto const colour{[&Drawn, Ridden] {
+		if (Drawn.track == Ridden)
+			return IM_COL32(255, 170, 40, 255);
+		return Drawn.track->eType == tt_Switch ? IM_COL32(150, 200, 255, 230) : IM_COL32(200, 200, 200, 210);
+	}()};
 	auto const extent{std::max(Drawn.high.x - Drawn.low.x, Drawn.high.y - Drawn.low.y) / m_scale}; // px
 	// a track a pixel long a dot, one dot a pixel
 	if (extent < 1.5)
 	{
-		auto const at{map_screen(Frame, Drawn.low)};
-		if (Dots.insert((static_cast<std::uint64_t>(static_cast<std::uint32_t>(static_cast<std::int32_t>(std::floor(at.x)))) << 32) | static_cast<std::uint32_t>(static_cast<std::int32_t>(std::floor(at.y)))).second)
+		if (auto const at{map_screen(Frame, Drawn.low)}; Dots.insert((static_cast<std::uint64_t>(static_cast<std::uint32_t>(static_cast<std::int32_t>(std::floor(at.x)))) << 32) | static_cast<std::uint32_t>(static_cast<std::int32_t>(std::floor(at.y)))).second)
 			drawlist->AddRectFilled(at, ImVec2(at.x + 1.0f, at.y + 1.0f), colour);
 		return;
 	}
@@ -332,8 +335,7 @@ void minimap_tool::draw_map_line(map_frame const &Frame, line const &Drawn, TTra
 	Points.clear();
 	for (auto const &point : Drawn.points)
 	{
-		auto const at{map_screen(Frame, point)};
-		if (Points.empty() || &point == &Drawn.points.back() || std::abs(at.x - Points.back().x) + std::abs(at.y - Points.back().y) > 4.0f)
+		if (auto const at{map_screen(Frame, point)}; Points.empty() || &point == &Drawn.points.back() || std::abs(at.x - Points.back().x) + std::abs(at.y - Points.back().y) > 4.0f)
 			Points.push_back(at);
 	}
 	drawlist->AddPolyline(Points.data(), static_cast<int>(Points.size()), colour, ImDrawFlags_None, width);
@@ -416,7 +418,12 @@ void minimap_tool::draw_map_scale(map_frame const &Frame) const
 	auto *drawlist{Frame.drawlist};
 	auto metres{100.0 * m_scale};
 	auto const magnitude{std::pow(10.0, std::floor(std::log10(metres)))};
-	metres = metres / magnitude >= 5.0 ? 5.0 * magnitude : metres / magnitude >= 2.0 ? 2.0 * magnitude : magnitude;
+	if (metres / magnitude >= 5.0)
+		metres = 5.0 * magnitude;
+	else if (metres / magnitude >= 2.0)
+		metres = 2.0 * magnitude;
+	else
+		metres = magnitude;
 	auto const pixels{static_cast<float>(metres / m_scale)};
 	ImVec2 const from{Frame.origin.x + 8.0f, Frame.corner.y - 10.0f};
 	drawlist->AddLine(from, ImVec2(from.x + pixels, from.y), IM_COL32(255, 255, 255, 220), 2.0f);

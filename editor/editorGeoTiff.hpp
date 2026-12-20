@@ -53,7 +53,10 @@ class tiff_bytes
 	{
 		std::uint64_t bits{0};
 		for (int i = 0; i < 8; ++i)
-			bits |= static_cast<std::uint64_t>(At + i < m_data.size() ? m_data[At + (m_little ? i : 7 - i)] : 0) << (8 * i);
+		{
+			auto const index{m_little ? i : 7 - i};
+			bits |= static_cast<std::uint64_t>(At + i < m_data.size() ? m_data[At + index] : 0) << (8 * i);
+		}
 		auto const value{std::bit_cast<double>(bits)};
 		return value;
 	}
@@ -158,9 +161,7 @@ inline void read_strips(tiff_bytes const &Bytes, tag_table const &Tags, int cons
 			for (int column = 0; column < Width; ++column)
 			{
 				auto const bits{Bytes.u32(offset + ((row - first) * Width + column) * 4)};
-				float value;
-				std::memcpy(&value, &bits, sizeof(value));
-				Heights[static_cast<std::size_t>(row) * Width + column] = value;
+				Heights[static_cast<std::size_t>(row) * Width + column] = std::bit_cast<float>(bits);
 			}
 	}
 }

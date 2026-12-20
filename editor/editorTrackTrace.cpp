@@ -49,16 +49,15 @@ struct next_track
 next_track next_of(TTrack const &Track, glm::dvec3 const &Exit)
 {
 	next_track next;
-	for (auto const &connection : editor_track::connected_points(Track, Exit))
+	for (auto const &[other, point] : editor_track::connected_points(Track, Exit))
 	{
-		auto *other{connection.first};
 		if (other == &Track || other->m_editorremoved || (other->iCategoryFlag & 15) != kRailCategory)
 			continue;
-		bool const start{connection.second.kind == editor_track::point_kind::start};
-		if (next.track == nullptr || (other == next.track && start && connection.second.path == 0))
+		bool const start{point.kind == editor_track::point_kind::start};
+		if (next.track == nullptr || (other == next.track && start && point.path == 0))
 		{
 			next.track = other;
-			next.path = connection.second.path;
+			next.path = point.path;
 			next.start = start;
 		}
 	}

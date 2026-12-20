@@ -227,9 +227,9 @@ void image_cache::update()
 	}
 	// over the limit, the images not asked for the longest are dropped
 	std::size_t textures{0};
-	for (auto const &entry : m_entries)
+	for (auto const &[path, image] : m_entries)
 	{
-		textures += (entry.second.texture != 0 ? 1 : 0);
+		textures += (image.texture != 0 ? 1 : 0);
 	}
 	if (textures <= m_limit)
 	{
@@ -237,11 +237,11 @@ void image_cache::update()
 	}
 	std::vector<std::pair<std::uint64_t, std::string const *>> loaded;
 	loaded.reserve(textures);
-	for (auto const &entry : m_entries)
+	for (auto const &[path, image] : m_entries)
 	{
-		if (entry.second.texture != 0)
+		if (image.texture != 0)
 		{
-			loaded.emplace_back(entry.second.used, &entry.first);
+			loaded.emplace_back(image.used, &path);
 		}
 	}
 	std::ranges::sort(loaded);
@@ -266,9 +266,9 @@ void image_cache::clear()
 		m_done.clear();
 		++m_generation;
 	}
-	for (auto &entry : m_entries)
+	for (auto &[path, image] : m_entries)
 	{
-		release(entry.second);
+		release(image);
 	}
 	m_entries.clear();
 }
@@ -356,7 +356,7 @@ void image_cache::work()
 		auto *pixels{file.empty() ? nullptr : stbi_load(file.c_str(), &width, &height, &components, 4)};
 		if (pixels != nullptr && width > 0 && height > 0)
 		{
-			scaleDown(pixels, width, height, m_size, image.width, image.height, image.rgba);
+			scaleDown(pixels, width, height, static_cast<float>(m_size), image.width, image.height, image.rgba);
 		}
 		if (pixels != nullptr)
 		{

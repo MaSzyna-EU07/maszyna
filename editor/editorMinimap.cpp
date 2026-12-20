@@ -184,9 +184,9 @@ void editor_minimap::let_go_unseen()
 	if (m_tiles.size() <= kept_tiles)
 		return;
 	std::vector<std::pair<std::uint64_t, key>> ages;
-	for (auto const &entry : m_tiles)
-		if (entry.second.used + 2 < m_frame)
-			ages.emplace_back(entry.second.used, entry.first);
+	for (auto const &[tileKey, tile] : m_tiles)
+		if (tile.used + 2 < m_frame)
+			ages.emplace_back(tile.used, tileKey);
 	std::ranges::sort(ages);
 	for (std::size_t i = 0; i < ages.size() && m_tiles.size() > kept_tiles; ++i)
 	{

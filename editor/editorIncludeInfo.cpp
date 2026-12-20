@@ -552,8 +552,7 @@ bool event_names(std::string const &File, std::vector<std::string> &Names)
 {
 	Names.clear();
 	template_text text;
-	std::string error;
-	if (false == read_template(File, text, error))
+	if (std::string error; false == read_template(File, text, error))
 	{
 		return false;
 	}
@@ -572,8 +571,7 @@ bool switched_tracks(std::string const &File, std::vector<std::string> &Suffixes
 {
 	Suffixes.clear();
 	template_text text;
-	std::string error;
-	if (false == read_template(File, text, error))
+	if (std::string error; false == read_template(File, text, error))
 	{
 		return false;
 	}
@@ -615,8 +613,7 @@ bool switched_tracks(std::string const &File, std::vector<std::string> &Suffixes
 bool switch_bed(std::string const &File)
 {
 	template_text text;
-	std::string error;
-	if (false == read_template(File, text, error))
+	if (std::string error; false == read_template(File, text, error))
 	{
 		return false;
 	}
@@ -637,8 +634,7 @@ bool signal_speeds(std::string const &File, std::vector<int> &Speeds)
 {
 	Speeds.clear();
 	template_text text;
-	std::string error;
-	if (false == read_template(File, text, error))
+	if (std::string error; false == read_template(File, text, error))
 	{
 		return false;
 	}
@@ -672,8 +668,7 @@ bool signal_speeds(std::string const &File, std::vector<int> &Speeds)
 int block_aspects(std::string const &File)
 {
 	template_text text;
-	std::string error;
-	if (false == read_template(File, text, error))
+	if (std::string error; false == read_template(File, text, error))
 	{
 		return 0;
 	}
@@ -691,8 +686,7 @@ int block_aspects(std::string const &File)
 void suggest(std::string const &File, include_info &Info)
 {
 	template_text text;
-	std::string error;
-	if (false == read_template(File, text, error))
+	if (std::string error; false == read_template(File, text, error))
 	{
 		return;
 	}
@@ -902,9 +896,9 @@ std::string directive(std::string const &File, include_info const &Info, int con
 		{
 			value = given->second;
 		}
-		else if (auto const given{Values.find(role)}; given != Values.end())
+		else if (auto const byRole{Values.find(role)}; byRole != Values.end())
 		{
-			value = given->second;
+			value = byRole->second;
 		}
 		else if (role == "pos.x")
 		{

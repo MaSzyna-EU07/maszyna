@@ -1337,10 +1337,10 @@ std::vector<std::pair<glm::dvec2, glm::dvec2>> editor_orthophoto::waiting() cons
 	std::vector<std::pair<glm::dvec2, glm::dvec2>> result;
 	if (false == m_enabled)
 		return result;
-	for (auto const &entry : m_tiles)
-		if (entry.second.level == 0 && entry.second.requested > 0 && false == entry.second.empty)
+	for (auto const &[entryFirst, entrySecond] : m_tiles)
+		if (entrySecond.level == 0 && entrySecond.requested > 0 && false == entrySecond.empty)
 		{
-			glm::dvec2 const corner = tile_corner(entry.first);
+			glm::dvec2 const corner = tile_corner(entryFirst);
 			result.emplace_back(corner - glm::dvec2{tile_size}, corner);
 		}
 	return result;
@@ -1723,16 +1723,16 @@ void editor_orthophoto::update_scene()
 	// vertices handed to the renderer per frame; at least one tile goes in every frame however large it is
 	std::size_t constexpr vertex_budget_scene{256u * 1024u};
 	std::size_t built{0};
-	for (auto &entry : m_tiles)
+	for (auto &[entryFirst, entrySecond] : m_tiles)
 	{
-		tile &t = entry.second;
+		tile &t = entrySecond;
 		if (t.section != nullptr && !t.scene_dirty)
 			continue;
 		if (t.level == 0 || t.empty)
 			continue;
 		if (m_config.drape && !t.grounded && m_ground)
 			continue; // wait for the ground fit; a shape already in place stays until then
-		build_shape(entry.first, t);
+		build_shape(entryFirst, t);
 		built += std::max<std::size_t>(t.capacity, 1);
 		if (built >= vertex_budget_scene)
 			break; // the rest next frame

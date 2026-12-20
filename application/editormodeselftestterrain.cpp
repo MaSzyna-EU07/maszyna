@@ -663,7 +663,7 @@ editor_mode::selftest_result editor_mode::selftest_terrain(std::string const &co
 	}
 	if (command == "trackbedcut")
 	{
-		std::multiset<std::string> before;
+		std::multiset<std::string, std::less<>> before;
 		for (auto const &patch : m_streamer.patches())
 			before.insert(pieceKey(patch));
 		cut_track_bed();

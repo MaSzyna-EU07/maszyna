@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "application/editortool.h"
 
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <string>
@@ -107,7 +108,7 @@ class minimap_tool final : public editor_tool
 	std::size_t m_lines_seen{~std::size_t{0}};
 	std::vector<station> m_stations;
 	std::size_t m_stations_seen{~std::size_t{0}};
-	char m_search[64]{};
+	std::array<char, 64> m_search{};
 	std::string m_marked; // the key of the station last gone to, drawn larger
 	// the map
 	glm::dvec2 m_centre{0.0}; // x, z

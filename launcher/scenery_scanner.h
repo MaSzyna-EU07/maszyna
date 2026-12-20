@@ -46,7 +46,7 @@ struct scenery_desc {
 	std::vector<std::pair<std::string, std::string>> links;
 	std::vector<trainset_desc> trainsets;
 
-	std::string title() {
+	std::string title() const {
 		if (!name.empty())
 			return name;
 		else

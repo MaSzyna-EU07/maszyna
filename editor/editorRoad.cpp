@@ -698,16 +698,16 @@ void editor_road::apply_look(std::vector<std::pair<road_node *, road_node::state
 	// the neighbours are gathered by where the pieces are, which the change doesn't touch
 	std::vector<road_node *> dependents{roads};
 	add_barrier_dependents(dependents, roads);
-	for (auto const &change : Changes)
+	for (auto const &[changeFirst, changeSecond] : Changes)
 	{
-		if (change.first->m_editorremoved)
+		if (changeFirst->m_editorremoved)
 			continue;
 		// the lanes were made for the lanes the piece has, and these stay
-		auto state{change.second};
-		auto const &present{change.first->definition()};
+		auto state{changeSecond};
+		auto const &present{changeFirst->definition()};
 		state.axis = present.axis;
-		change.first->define(state);
-		change.first->mark_dirty();
+		changeFirst->define(state);
+		changeFirst->mark_dirty();
 	}
 	reshow(dependents, {});
 }
@@ -846,10 +846,10 @@ void editor_road::apply(std::vector<std::pair<road_node *, road_node::state>> co
 	if (roads.empty())
 		return;
 	refresh(roads, {}, [&Changes]() {
-		for (auto const &change : Changes)
+		for (auto const &[changeFirst, changeSecond] : Changes)
 		{
-			change.first->define(change.second);
-			change.first->mark_dirty();
+			changeFirst->define(changeSecond);
+			changeFirst->mark_dirty();
 		}
 	});
 }
@@ -897,12 +897,12 @@ void editor_road::apply(std::vector<std::pair<junction_node *, junction_node::st
 	if (junctions.empty())
 		return;
 	refresh({}, junctions, [&Changes]() {
-		for (auto const &change : Changes)
+		for (auto const &[changeFirst, changeSecond] : Changes)
 		{
-			if (change.first == nullptr)
+			if (changeFirst == nullptr)
 				continue;
-			change.first->define(change.second);
-			change.first->mark_dirty();
+			changeFirst->define(changeSecond);
+			changeFirst->mark_dirty();
 		}
 	});
 }
@@ -1018,14 +1018,14 @@ std::vector<roadpoint_node *> editor_road::create(std::vector<roadpoint_node::st
 
 void editor_road::apply(std::vector<std::pair<roadpoint_node *, roadpoint_node::state>> const &Changes)
 {
-	for (auto const &change : Changes)
+	for (auto const &[changeFirst, changeSecond] : Changes)
 	{
-		auto *point{change.first};
+		auto *point{changeFirst};
 		if (point == nullptr)
 			continue;
 		point->hide();
 		point->unbind();
-		point->define(change.second);
+		point->define(changeSecond);
 		point->mark_dirty();
 		point->bind();
 		point->show();
