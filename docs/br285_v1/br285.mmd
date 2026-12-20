@@ -1,0 +1,34 @@
+// BR 285 (Bombardier TRAXX F140 DE): notes for the multimedia file of dynamic/pkp/br285_v1, to go with
+// docs/br285_v1/br285.fiz. this is not a whole .mmd: the models, the animations and the sound files of the SVN's file
+// stay as they are. it says which entries the physics of the new .fiz drives, and by what, so that whoever edits the
+// SVN's .mmd can check them; nothing here has to change for the new .fiz to load and drive. the physics is described
+// in docs/br285-physics.md
+//
+// engine:, dieselinc:, turbo: the revolutions of the MTU 16V 4000 R43L, set by the main circuit along its
+//   load line (TraxxLoadLine:): 600 rpm idling (615 rpm with the auxiliaries on the shaft), 1800 rpm at full power,
+//   800 rpm at the most while the engine is cold (water under 40 deg C). the old file's engine ran by the positions of
+//   WWList; the new one has no positions, so the pitches of engine: should cover 600 to 1800 rpm continuously
+// oilpump:, fuelpump:, waterpump:, waterheater: as for every diesel engine, unchanged
+// radiatorfan1:, radiatorfan2: the one hydrostatic fan of the cooling (Cooling:, HydrostaticFan=Yes), its speed by the
+//   thermostats of the HT and NT water, whatever the revolutions of the engine; standing below 88 deg C of the HT and
+//   48 deg C of the NT water. the game plays radiatorfan2: at the same speed as radiatorfan1:; one entry is enough
+// brakingresistorventilator: the fan of the braking resistor, played while it runs at either of its two speeds (fast
+//   over 400 kW a branch or 200 deg C, slow over 20 kW or 80 deg C, standing under 60 deg C and whenever the DC link
+//   has no voltage). a second sound for the fast speed (brakingresistorventilator2:) does not exist in the game yet
+// tractionmotor: the generic sound of the traction motors goes by the speed of the wheels as before
+// tractionacmotor:, inverter: the game drives these from the induction motors of an electric locomotive only
+//   (inductionMotor.inverterFrequency); for a diesel-electric they stay silent. that is a follow-up, not of this file
+// motorblower: the file has none of the keys of the vehicle's motor blowers; their power is counted in TraxxDrive:
+//   (MotorFanHigh and MotorFanLow, by the force), their sound isn't tied to it: a follow-up, as for tractionacmotor:
+// compressor:, compressoridle: the electric compressor VV270-T (CompressorPower=Converter): it runs between 8.5 and
+//   10 bar whatever the revolutions of the engine
+// converter: the auxiliary converter, started automatically (ConverterStart=Automatic)
+// sand:, internaldata: slipperysound: the sand is asked for by the control of the slip (TraxxSlipControl:) and given
+//   by the automatic sanding of the vehicle, where the cab allows it
+// brake:, brakeacc:, unbrake:, brakecylinderinc:, brakecylinderdec:, emergencybrake:, springbrake:, springbrakeoff:
+//   the KE distributor valve, the time handle MHZ_6P and the spring brake as before; the cylinders of the locomotive
+//   stay empty while its motors take the whole of the train brake (up to 40 km/h in R, 50 km/h in P), so the sounds of
+//   the cylinders are not heard then
+// the cab: the lamps i-dynamicbrake: and i-braking: are lit while the motors brake; the TRAXX screens may read the new
+//   keys of the Python dictionary (engine_power_limit, t_motor, t_inverter1, t_inverter2, t_brake_resistor,
+//   brake_resistor_fan, slip_bogie1, slip_bogie2, t_nt, t_charge_air, fuel_rate_lh), see docs/behaviour-changes.md
