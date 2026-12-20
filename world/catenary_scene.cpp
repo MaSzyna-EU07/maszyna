@@ -678,7 +678,12 @@ private:
     catenary::plan_grid<entry> points { kReach };
     std::vector<std::optional<beam_line>> beams;
 };
-pole_grid *Poles { nullptr };
+// the grid while there is one (pole_grid_scope), nullptr otherwise
+pole_grid *&
+current_poles() {
+    static pole_grid *current { nullptr };
+    return current;
+}
 
 // the grid of all the poles there are now, used by rail_near() and pole_group() until the scope ends
 class pole_grid_scope {
@@ -687,23 +692,23 @@ public:
         for( std::size_t index = 0; index < Suspensions.size(); ++index ) { grid.add_suspension( index ); }
         for( std::size_t index = 0; index < Anchors.size(); ++index ) { grid.add_anchor( index ); }
         for( std::size_t index = 0; index < Gantries.size(); ++index ) { grid.add_gantry( index ); }
-        Poles = &grid;
+        current_poles() = &grid;
     }
-    ~pole_grid_scope() { Poles = previous; }
+    ~pole_grid_scope() { current_poles() = previous; }
     pole_grid_scope( pole_grid_scope const & ) = delete;
     pole_grid_scope &operator=( pole_grid_scope const & ) = delete;
 
 private:
     pole_grid grid;
-    pole_grid *previous { Poles };
+    pole_grid *previous { current_poles() };
 };
 
 bool
 rail_near( std::string const &File, glm::dvec3 const &Position, double &Rail ) {
     rail_search search { Position };
     auto const *catalog { cantilevers() };
-    if( Poles != nullptr ) {
-        for( auto const &entry : Poles->around( Position ) ) {
+    if( current_poles() != nullptr ) {
+        for( auto const &entry : current_poles()->around( Position ) ) {
             switch( entry.kind ) {
                 case pole_grid::owner::suspension: { suspension_rail( Suspensions[ entry.index ], File, catalog, search ); break; }
                 case pole_grid::owner::anchor: { anchor_rail( Anchors[ entry.index ], File, search ); break; }
@@ -2347,7 +2352,7 @@ assemble( scene_suspension &Suspension, catenary::cantilever_catalog const &Cata
                     auto const angle { arm->turn * std::numbers::pi / 180.0 };
                     auto const c { std::cos( angle ) };
                     auto const sn { std::sin( angle ) };
-                    double const *ends[ 2 ] { arm->earth.data(), arm->earth_end.data() };
+                    std::array<double const *, 2> const ends { arm->earth.data(), arm->earth_end.data() };
                     for( int k = 0; k < 2; ++k ) {
                         auto const at { local( c * ends[ k ][ 0 ] - sn * ends[ k ][ 1 ], face + sn * ends[ k ][ 0 ] + c * ends[ k ][ 1 ], height + ends[ k ][ 2 ] ) };
                         auto const scene { catenary::cantilever_to_scene( at, heading ) };
@@ -2650,8 +2655,8 @@ pole_group( std::size_t const Index ) {
         auto const dz { Other.data.pole[ 2 ] - own.data.pole[ 2 ] };
         return dx * dx + dz * dz <= 0.05 * 0.05;
     };
-    if( Poles != nullptr ) {
-        for( auto const &entry : Poles->around( glm::dvec3 { own.data.pole[ 0 ], own.data.pole[ 1 ], own.data.pole[ 2 ] } ) ) {
+    if( current_poles() != nullptr ) {
+        for( auto const &entry : current_poles()->around( glm::dvec3 { own.data.pole[ 0 ], own.data.pole[ 1 ], own.data.pole[ 2 ] } ) ) {
             if( entry.kind == pole_grid::owner::suspension && same_pole( Suspensions[ entry.index ] ) ) { list.push_back( entry.index ); }
         }
         return list;
@@ -3000,8 +3005,8 @@ gantry_beam_line( catenary::gantry const &Data, catenary::cantilever_catalog con
 // the same, kept in the grid of the poles while there is one (the gantries don't change meanwhile)
 pole_grid::beam_line
 gantry_beam_line( std::size_t const Index, catenary::cantilever_catalog const &Catalog ) {
-    if( Poles == nullptr ) { return gantry_beam_line( Gantries[ Index ].data, Catalog ); }
-    auto &line { Poles->beam( Index ) };
+    if( current_poles() == nullptr ) { return gantry_beam_line( Gantries[ Index ].data, Catalog ); }
+    auto &line { current_poles()->beam( Index ) };
     if( false == line.has_value() ) { line = gantry_beam_line( Gantries[ Index ].data, Catalog ); }
     return *line;
 }
@@ -4531,17 +4536,21 @@ struct suspension_name_index {
     std::size_t counted { 0 };      // Suspensions [0, counted) are in files
     bool valid { false };
 };
-suspension_name_index SuspensionNames;
+suspension_name_index &
+named_suspensions() {
+    static suspension_name_index index;
+    return index;
+}
 
 void
 forget_suspension_names() {
-    SuspensionNames.valid = false;
+    named_suspensions().valid = false;
 }
 
 // numer podwieszenia o podanej nazwie z podanego pliku; Suspensions.size() gdy nie ma
 std::size_t
 suspension_named( std::string_view const File, std::string_view const Name ) {
-    auto &names { SuspensionNames };
+    auto &names { named_suspensions() };
     if( false == names.valid || names.counted > Suspensions.size() ) {
         names.files.clear();
         names.counted = 0;
@@ -10078,7 +10087,7 @@ add_content( catenary::suspension_file const &File, std::string const &Filename 
         gantry.data = line;
         gantry.file = Filename;
         Gantries.emplace_back( gantry );
-        Poles->add_gantry( Gantries.size() - 1 );
+        current_poles()->add_gantry( Gantries.size() - 1 );
         assemble_gantry( Gantries.back() );
     }
     // kotwienia przed łańcuchami: ostatnie przęsło łańcucha kończy się na ich urządzeniu (łańcuch wpisany wcześniej idzie za nim)
@@ -10088,7 +10097,7 @@ add_content( catenary::suspension_file const &File, std::string const &Filename 
         anchor.data = line;
         anchor.file = Filename;
         Anchors.emplace_back( anchor );
-        Poles->add_anchor( Anchors.size() - 1 );
+        current_poles()->add_anchor( Anchors.size() - 1 );
         assemble_anchor( Anchors.back() );
         follow_anchor( Anchors.back() );
     }
