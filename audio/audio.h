@@ -102,13 +102,13 @@ private:
     void
         complete( audio::buffer_handle const Buffer ) const;
 // members
-    mutable buffer_sequence m_buffers; // buffers decoded in the background are completed on first access
+    mutable buffer_sequence m_buffers; // buffers decoded in the background are completed on first access // NOSONAR: main thread only, the decoder workers touch their own jobs
     index_map m_buffermappings;
     // what find_file() found for each name, the file or none: every vehicle of a type looks for the same sounds in its own folder
     // first and then in the sounds folder. Kept while a scenario loads and runs, and forgotten when the next load starts, so a
     // file put in after a failed load is found
     std::unordered_map<std::string, std::string, transparent_string_hash, std::equal_to<>> m_filelookups;
-    mutable std::unique_ptr<decoder> m_decoder;
+    mutable std::unique_ptr<decoder> m_decoder; // NOSONAR: main thread only
 };
 
 } // audio
