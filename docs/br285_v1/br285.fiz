@@ -1,9 +1,9 @@
-// BR 285 (Bombardier TRAXX F140 DE), diesel-electric, Bo'Bo', 2400 kW, 140 km/h the vehicle by its own parts: the main
-// circuit physics/components/br285 (TraxxDrive:, TraxxLoadLine:, TraxxBrakeResistor:, TraxxSlipControl:, TraxxMotors:,
-// TraxxInverters:, TraxxBrakeDiscs:), the engine by the balance of its moments (DieselTorqueModel, DieselFullLoad:), no
-// table of the positions (WWList) and no MotorParamTable. the control of the drive takes a tractive effort from the
-// integrated controller (EIMCtrlType=3, UCList:) and sets the revolutions of the engine itself; under 0 the effort is
-// that of the dynamic brake
+// BR 285 (Bombardier TRAXX F140 DE), diesel-electric, Bo'Bo', 2400 kW, 140 km/h.
+// the vehicle by its own parts: the main circuit physics/components/br285 (TraxxDrive:, TraxxLoadLine:,
+// TraxxBrakeResistor:, TraxxSlipControl:, TraxxMotors:, TraxxInverters:, TraxxBrakeDiscs:), the engine by the balance
+// of its moments (DieselTorqueModel, DieselFullLoad:), no table of the positions (WWList) and no MotorParamTable. the
+// control of the drive takes a tractive effort from the integrated controller (EIMCtrlType=3, UCList:) and sets the
+// revolutions of the engine itself; under 0 the effort is that of the dynamic brake
 //
 // where the numbers come from, each line's comment says by a letter:
 //   A  the maker's papers: the operating manual 3EGK000001N0607, the short description 3EGK000051N0607, MTU and VEM data
@@ -70,10 +70,11 @@ BuffCoupl. CType=Screw kB=10900 DmaxB=0.105 FmaxB=1000 kC=10000 DmaxC=0.06 FmaxC
 // A: the driver's brake valve is a time handle (MHZ_6P), the independent brake an electric one which goes up and down
 // with the time its handle is held (LocalBrakeTraxx), Z: all of it in 5 s (LocalBrakeTraxxRate, the share in a second);
 // the master controller is the integrated one of the TRAXX, here the universal controller of UCList: with its 6
-// positions. the rows are those of the handle: running, the two of holding, full service, emergency A (S1 9-4, 9-6):
-// driven over 5 km/h with the spring brake applied the locomotive brakes by itself (SpringBrakeDriveEmergencyVel). Z:
-// IniCDelay 0, the effort starts to move as soon as the controller does, as the papers' 4 s from none to full and the
-// reference model have it. the other keys of the line are of the controls of the cab
+// positions. the rows are those of the handle: running, the two of holding, full service, emergency.
+// A (S1 9-4, 9-6): driven over 5 km/h with the spring brake applied the locomotive brakes by itself
+// (SpringBrakeDriveEmergencyVel). Z: IniCDelay 0, the effort starts to move as soon as the controller does, as the
+// papers' 4 s from none to full and the reference model have it. the other keys of the line are of the controls of the
+// cab
 Cntrl. BrakeSystem=Pneumatic BrakeOpModes=PN BCPN=4 BrakeDelays=GPR BrakeHandle=MHZ_6P LocBrakeHandle=FD1 LocalBrake=PneumaticBrake LocalBrakeTraxx=Yes LocalBrakeTraxxRate=0.20 ASB=Automatic MCPN=6 SCPN=1 AutoRelay=No IniCDelay=0.0 SCDelay=0.1 EIMCtrlType=3 DirChangeMaxPos=3 HAO=No HMO=No HGDP1=0.0 HGDP2=1 ConverterStart=Automatic FuelStart=Automatic OilStart=Automatic WaterStart=Automatic CompressorStart=Automatic SpringBrakeDriveEmergencyVel=5
 -1 0.50 -1 20 Pneumatic
  0 0.50 -1 2 Pneumatic

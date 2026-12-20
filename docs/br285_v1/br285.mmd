@@ -27,8 +27,11 @@
 //   by the automatic sanding of the vehicle, where the cab allows it
 // brake:, brakeacc:, unbrake:, brakecylinderinc:, brakecylinderdec:, emergencybrake:, springbrake:, springbrakeoff:
 //   the KE distributor valve, the time handle MHZ_6P and the spring brake as before; the cylinders of the locomotive
-//   stay empty while its motors take the whole of the train brake (up to 40 km/h in R, 50 km/h in P), so the sounds of
-//   the cylinders are not heard then
+//   stay empty while its motors take the whole of the train brake: at a full service application with the resistors
+//   cool from about 9 to 44 km/h in R and from about 7 to 58 km/h in P and G, so the sounds of the cylinders are not
+//   heard then. over that the cylinders take what the motors can't; under it the dynamic brake fades to none at rest
+//   and the cylinders fill as the locomotive stops (standing they have all of it). hot resistors or a partial
+//   application move the limits
 // the cab: the lamps i-dynamicbrake: and i-braking: are lit while the motors brake; the TRAXX screens may read the new
 //   keys of the Python dictionary (engine_power_limit, t_motor, t_inverter1, t_inverter2, t_brake_resistor,
 //   brake_resistor_fan, slip_bogie1, slip_bogie2, t_nt, t_charge_air, fuel_rate_lh), see docs/behaviour-changes.md

@@ -287,7 +287,8 @@ The physics model and its numbers:
   going up from idling.
 - The compressor's 26.1 kW are taken from the DC link while it runs, whatever the revolutions (the papers); the model
   counts it nowhere. T13 was run with it standing as the model's; with it running all the time the temperatures are
-  the same and the force at 60 km/h 121.13 kN instead of 122.57.
+  the same and the force at 60 km/h 121.13 kN instead of 122.57. The test holds that force within 0.03 % of the 26.1 kW
+  taken once at the DC link and carried through the converters, the motors and the gear (121.149 kN).
 - The auxiliaries during the dynamic brake are fed from the braking power, the rest goes to the resistors (the
   specification and S2 1-54 as the model cites it); the model's code sends all to the resistors. T22: 250.4 deg C
   against 255.9.
@@ -322,8 +323,35 @@ The physics model and its numbers:
 - Nothing in the game stops the cooling of the converters; a test switches it off.
 - T23: the specification's "107 deg C" is the model code's heat share 0.742; with the 0.93 of this file the model gives
   129.0 deg C, the game 129.3 at the most. Stefan-Boltzmann 5.670374419e-8 (the model 5.67e-8).
-- T24: the game has no speed of a wave in the brake pipe; the delay is what the shared hose exchange gives (2.59 s to
-  the last wagon's pipe 0.5 bar down). Only a bound of the physics is asserted (D14).
+- T24: the game has no speed of a wave in the brake pipe; the delay is what the shared hose exchange gives. Only a bound
+  of the physics is asserted (D14): the last wagon brakes after the first and within 10 s, and no wagon's pipe falls
+  before that of the one ahead. Measured: the last wagon's pipe 0.5 bar down after 2.59 s (the model's wave 2.45 s,
+  +5.7 %); the last wagon's cylinders over 0.1 bar after 2.03 s, -17 % of the 2.45 s and so outside the +/-10 % of
+  br285.md 9.2 (an ESt3 starts to fill on a smaller drop than 0.5 bar); the first wagon's cylinders after 0.66 s against
+  the model's 0.11 s (its pipe 0.5 bar down after 0.02 s). The emergency application is the locomotive's pipe forced to
+  0 bar by the test, not the `MHZ_6P` handle put to emergency.
+- The keys don't all have the names of the specification: `ForceRate` for `FlowRate`; no `EtaGear` (the gear is `Engine:
+  TransEff`); `AuxPower`, `ConverterPower`, `MotorFanHigh`, `MotorFanLow`, `MotorFanForce` for `PauxConst` and `PauxEl`;
+  `DynBrakeForce`, `DynBrakePower`, `DynBrakeFullSpeed` for `EDForce`, `EDPower`, `EDFadeSpeed` (those names are taken);
+  the slip control's keys prefixed (`SlipTarget`, `SlipGain`, ...) for the bare `Target`, `Gain`, and `SlipGain` in the
+  model's unit (1/s per km/h); `RatedMoment` for `Moment`. Not in the file, as nothing reads them: `MaxRpm` of
+  `TraxxMotors:` (the cut-off at 1.02 times the motors' revolutions is not modelled), `Count` and `Losses` of
+  `TraxxInverters:` (the count is the two bogies, the losses are `EtaConv`), `Brake: DiskThermal` (the discs are the
+  circuit's `TraxxBrakeDiscs:`). `ConvectionSpeed` of the discs is per km/h, as the source's correlation.
+- The sections `LightsList:`, `WiperList:`, `SpeedControl:`, `Switches:` and `Load:` of the specification are not written:
+  their cab data have no source at hand, and none is needed to load or drive.
+- The track has no height in the game: the circuit is given 0 m above the sea, so only the air's temperature derates the
+  engine in play (T12 tests the derating with the height on the part alone). The sky's `gfx.atmosphere.altitude` is not
+  used, as it would derate every engine of a scenery.
+- The demand of the dynamic brake from the controller is z times the envelope at that speed (`DynBrakeForce`, falling
+  under `DynBrakeFullSpeed`, at most `DynBrakePower` over v) times the share the hot resistors allow, as in the model,
+  not as the specification's text writes it.
+- The fans of the motors are counted by the force of the step before, as the power of the auxiliaries is (as in the model).
+- A dynamic brake without a valid braking resistor leaves the circuit undefined (one line in the log), rather than a
+  brake into nothing; a file with neither drives without a dynamic brake.
+- The wagons of T3 have no rotating mass; those of T4 have the model's 4 %.
+- The overspeed target "the pipe under 1 bar" isn't tested: 5 s after 145 km/h the pipe is at 1.94 bar, an emergency
+  application by the circuit's threshold (under 2.5 bar), with the cylinders full (2.559 bar in P).
 - `Ra`, `Rb` are over the file's 82.0 t (4.5605, 4.7763e-4), not the charts' 81.7 t; `Rb` is per (km/h)^2; `Cx=0` as the
   charts' resistance has the air in it, so the BR 285 has no wind and no shielding behind another vehicle; standing it
   has the 0.5 N/kN of the code on top.

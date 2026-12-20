@@ -657,8 +657,9 @@ existing data.
   the dynamic brake can at the speed and with the resistors as hot as they are; the friction brake gives the rest: the
   distributor valve is held to the cylinder pressure of that force (a new limit of the `KE` valve,
   `TBrake::SetOwnPressureLimit()`, which no other valve takes), never over what the valve would give by itself. So at
-  the full application the cylinders stay empty up to 40 km/h in R and 50 km/h in P, and have 2.45 bar (R) or 1.36 bar
-  (P, G) at 80 km/h. The limit is taken off as soon as the motors don't brake: standing, with the line breaker open or
+  the full application with cool resistors the cylinders stay empty from about 9 to 44 km/h in R and from about 7 to
+  58 km/h in P and G (under that the dynamic brake fades to none at rest), and have 2.45 bar (R) or 1.36 bar (P, G) at
+  80 km/h. The limit is taken off as soon as the motors don't brake: standing, with the line breaker open or
   the reverser in neutral, with the engine stopped, and in an emergency application (the pipe under 2.5 bar), where the
   motors give 30 kN beside the whole friction brake. The independent brake and the anti-slip brake are never held.
   While the train brake asks the motors to brake the controller gives no tractive force, and of the brake set by the
