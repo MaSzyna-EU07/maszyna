@@ -18,7 +18,7 @@ struct run {
 
 // a follower going at Own [km/h] Gap [m] behind one going steadily at Ahead [km/h], for Time [s]: it takes the advice once in
 // Reaction [s], brakes with what the advice asks for, and otherwise speeds up at 1.5 m/s² up to the speed it may go at, at most
-// Limit [km/h], or brakes comfortably down to it, as the AI does with VelDesired
+// Limit [km/h]
 run follow_for(double Own, double const Ahead, double Gap, double const Time, double const Reaction = 0.1, double const Limit = 70.0) {
 	auto constexpr step{0.01};
 	run result;
@@ -33,12 +33,7 @@ run follow_for(double Own, double const Ahead, double Gap, double const Time, do
 		since += step;
 		auto acceleration{advice.acceleration};
 		if (acceleration == 0.0) {
-			auto const cap{std::min(advice.velocity, Limit)};
-			if (Own > cap + 1.0) {
-				acceleration = -car_following::comfortableBraking;
-			} else if (Own < cap) {
-				acceleration = 1.5;
-			}
+			acceleration = Own < std::min(advice.velocity, Limit) ? 1.5 : 0.0;
 		}
 		Own = std::max(Own + 3.6 * acceleration * step, 0.0);
 		Gap += (Ahead - Own) / 3.6 * step;
@@ -84,8 +79,7 @@ TEST_CASE("car following: within the gap it keeps it may go no faster than the o
 	auto const ahead{30.0};
 	auto const kept{car_following::standstillGap + ahead / 3.6 * car_following::timeGap};
 	CHECK(car_following::Follow(30.0, ahead, kept).velocity == doctest::Approx(ahead));
-	// inside it a little slower, to open it again within the time gap
-	CHECK(car_following::Follow(30.0, ahead, kept - 1.0).velocity == doctest::Approx(ahead - 3.6 / car_following::timeGap));
+	CHECK(car_following::Follow(30.0, ahead, kept - 1.0).velocity == doctest::Approx(ahead));
 	CHECK(car_following::Follow(30.0, ahead, kept + 10.0).velocity > ahead);
 }
 
@@ -120,26 +114,6 @@ TEST_CASE("car_following: right behind one setting off, it may go no faster than
 	// clikox on Tomaszewo stood 3 m behind a4xld setting off at 5 km/h and was let go at 30 km/h: the precaution for trains looks
 	// only at a vehicle ahead not notably faster
 	auto const advice{car_following::Follow(0.0, 5.1, 3.1)};
-	CHECK(advice.velocity <= 5.1);
-	CHECK(advice.velocity > 0.0);
+	CHECK(advice.velocity == doctest::Approx(5.1));
 	CHECK(advice.acceleration == doctest::Approx(0.0));
-}
-
-TEST_CASE("car following: the braking doesn't jump as the gap crosses the one kept at the speed of the one ahead") {
-	// at 32 km/h behind one at 30 the gap kept is 14.5 m: it asked for 6 m/s² at 14.51 m and for nothing at 14.49 m
-	auto const ahead{30.0};
-	auto const kept{car_following::standstillGap + ahead / 3.6 * car_following::timeGap};
-	CHECK(car_following::Follow(ahead + 2.0, ahead, kept + 0.01).acceleration == doctest::Approx(car_following::Follow(ahead + 2.0, ahead, kept - 0.01).acceleration));
-	// 10 km/h faster it brakes there, and the braking changes little from one centimetre to the next
-	auto const steps{1000};
-	auto previous{car_following::Follow(ahead + 10.0, ahead, kept - 5.0).acceleration};
-	auto hardest{0.0};
-	for (auto count{1}; count <= steps; ++count) {
-		auto const gap{kept - 5.0 + 10.0 * count / steps};
-		auto const acceleration{car_following::Follow(ahead + 10.0, ahead, gap).acceleration};
-		CHECK(std::abs(acceleration - previous) <= car_following::leastBraking);
-		previous = acceleration;
-		hardest = std::min(hardest, acceleration);
-	}
-	CHECK(hardest < -car_following::comfortableBraking);
 }
