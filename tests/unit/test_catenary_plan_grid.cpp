@@ -4,9 +4,9 @@
 #include "world/catenary_plan_grid.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <limits>
-#include <random>
 #include <vector>
 
 // the grid of the poles in plan, which the catenary asks for the nearest pole of every part while loading: it has to give every
@@ -23,17 +23,20 @@ struct place {
 
 TEST_CASE("the grid in plan gives every point within its reach, in their order") {
     double constexpr reach { 3.0 };
-    std::mt19937 random { 20261220 };
-    std::uniform_real_distribution<double> coordinate { -40.0, 40.0 };
+    // points spread evenly over 80 x 80 m by the fractional parts of multiples of irrational numbers (no random numbers needed)
+    auto const spread = []( std::size_t const Index, double const Step ) {
+        auto const turn { static_cast<double>( Index ) * Step };
+        return -40.0 + 80.0 * ( turn - std::floor( turn ) );
+    };
     std::vector<place> places;
     catenary::plan_grid<std::size_t> grid { reach };
     for( std::size_t index = 0; index < 2000; ++index ) {
-        place const point { coordinate( random ), coordinate( random ) };
+        place const point { spread( index, 0.6180339887 ), spread( index, 0.7548776662 ) };
         places.push_back( point );
         grid.add( index, point.x, point.z );
     }
-    for( int query = 0; query < 500; ++query ) {
-        place const at { coordinate( random ), coordinate( random ) };
+    for( std::size_t query = 0; query < 500; ++query ) {
+        place const at { spread( query, 0.4142135624 ), spread( query, 0.7320508076 ) };
         auto const found { grid.around( at.x, at.z ) };
         CHECK( std::ranges::is_sorted( found ) );
         CHECK( std::ranges::adjacent_find( found ) == found.end() );

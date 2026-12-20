@@ -223,7 +223,7 @@ public:
 		if (place == m_items.size()) {
 			return;
 		}
-		delete m_items[place];
+		delete m_items[place]; // NOSONAR: owned by the table as a plain pointer, as everywhere in basic_table
 		m_items[place] = nullptr;
 		m_purged = place;
 	}

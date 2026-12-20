@@ -211,8 +211,7 @@ TEST_CASE("an item purged leaves an empty place, the other items keep theirs and
 	CHECK(table.sequence()[0] == nullptr);
 	CHECK(table.sequence()[3] == table.find("d"));
 	// an item which isn't in the table changes nothing
-	auto *stranger{made("e")};
-	table.purge(stranger);
+	auto const stranger{std::make_unique<named>(named{"e"})};
+	table.purge(stranger.get());
 	CHECK(table.sequence()[3] == table.find("d"));
-	delete stranger;
 }

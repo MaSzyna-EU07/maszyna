@@ -601,7 +601,7 @@ struct rail_search {
 };
 
 void
-suspension_rail( scene_suspension const &Suspension, std::string const &File, catenary::cantilever_catalog const *Catalog, rail_search &Search ) {
+suspension_rail( scene_suspension const &Suspension, std::string_view const File, catenary::cantilever_catalog const *Catalog, rail_search &Search ) {
     if( Suspension.removed || Suspension.file != File || false == Suspension.data.has_pole ) { return; }
     // the drop's point lies at the pole's in plan as well: a pole farther than the nearest so far is skipped before the
     // search for its gantry, which scans all the gantries (once per part, it made loading O(N^2))
@@ -620,14 +620,14 @@ suspension_rail( scene_suspension const &Suspension, std::string const &File, ca
 }
 
 void
-anchor_rail( scene_anchor const &Anchor, std::string const &File, rail_search &Search ) {
+anchor_rail( scene_anchor const &Anchor, std::string_view const File, rail_search &Search ) {
     // na słupie podwieszenia albo bramki: ten słup jest już wyżej
     if( Anchor.removed || Anchor.file != File || false == Anchor.data.on.empty() || false == Anchor.data.gantry.empty() ) { return; }
     Search.consider( Anchor.data.pole );
 }
 
 void
-gantry_rail( scene_gantry const &Gantry, int const Mast, std::string const &File, rail_search &Search ) {
+gantry_rail( scene_gantry const &Gantry, int const Mast, std::string_view const File, rail_search &Search ) {
     // pojedynczy wspornik: drugi punkt to koniec wspornika, nie słup
     if( Gantry.removed || Gantry.file != File || Gantry.data.masts[ Mast ].empty() ) { return; }
     Search.consider( Gantry.data.points[ Mast ] );
@@ -709,10 +709,11 @@ rail_near( std::string const &File, glm::dvec3 const &Position, double &Rail ) {
     auto const *catalog { cantilevers() };
     if( current_poles() != nullptr ) {
         for( auto const &entry : current_poles()->around( Position ) ) {
+            using enum pole_grid::owner;
             switch( entry.kind ) {
-                case pole_grid::owner::suspension: { suspension_rail( Suspensions[ entry.index ], File, catalog, search ); break; }
-                case pole_grid::owner::anchor: { anchor_rail( Anchors[ entry.index ], File, search ); break; }
-                case pole_grid::owner::gantry: { gantry_rail( Gantries[ entry.index ], entry.mast, File, search ); break; }
+                case suspension: { suspension_rail( Suspensions[ entry.index ], File, catalog, search ); break; }
+                case anchor: { anchor_rail( Anchors[ entry.index ], File, search ); break; }
+                case gantry: { gantry_rail( Gantries[ entry.index ], entry.mast, File, search ); break; }
             }
         }
     }
