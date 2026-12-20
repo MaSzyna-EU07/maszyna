@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "doctest.h"
+#include "scratch.h"
 
 #include "model/eu07m/eu07m_build.h"
 #include "model/vertex.h"
@@ -7,9 +8,13 @@
 #include "scene/placedblocks.h"
 #include "scene/shapeblocks.h"
 #include "world/worldimport.h"
+#include "world/worldlogiccache.h"
 
 #include <array>
 #include <cmath>
+#include <fstream>
+#include <string>
+#include <utility>
 #include <vector>
 
 // world.planet with the cache of the shapes (scene/placedblocks.h): a section of the plane of the scenery goes onto the body whole, by
@@ -214,6 +219,59 @@ TEST_CASE("without the planet nothing is placed: no placement of the session, an
 	clear_scenery_placement();
 	forget_scenery_placement();
 	CHECK(session_scenery_placement() == nullptr);
+}
+
+TEST_CASE("a scenery put at its //$g place is located back on its own plane: the shift of EU07-424, the turn of PUWG 1992") {
+	auto const sphere{body::fictional_planet(radius)};
+	std::array const placements{PlacementOf(sphere, {SceneryGrid::puwg1992, 488'000.0, 320'000.0}), PlacementOf(sphere, {SceneryGrid::eu07424, 512.0, 487.0}),
+	                            PlacementOf(sphere, {})};
+	CHECK(placements[0].Placement.azimuth != 0.0);
+	CHECK(glm::length(placements[1].shift) > 0.0);
+	for (auto const &placement : placements) {
+		for (auto const &point : {glm::dvec3{12'345.0, 3.0, -23'456.0}, glm::dvec3{-40'700.0, 120.0, 61'300.0}}) {
+			auto const world{placement.place(point)};
+			auto const located{placement.locate(world)};
+			CHECK(glm::length(located - point) < 1e-5);
+			// so the region of the logic of the point (simulation::LogicRegionOf()) and its tile of the surroundings are those of the plane
+			CHECK(world_logic_cache::statement_region(located.x, located.z) == world_logic_cache::statement_region(point.x, point.z));
+			// a section about the point goes where the placement puts its middle, and its corners come back to where they were
+			auto const block{placement.block(point)};
+			CHECK(block.placed == world);
+			glm::dvec3 const corner{point + glm::dvec3{half, 0.0, half}};
+			CHECK(glm::length(block.local(block.point(corner)) - corner) < 1e-8);
+			CHECK(glm::length(block.point(corner) - placement.place(corner)) < scene::placed_blocks::sectionBendLimit);
+		}
+	}
+}
+
+TEST_CASE("the cache of the shapes made on the planet is read only at the place it was made at: it's stamped with the source of the logic cache") {
+	// the source of the logic cache the caches kept on the planet are stamped with (the shapes, the height layer), and the regions of the
+	// logic held in it: on the planet of the place of the scenery too, on the plane as it was
+	auto const sphere{body::fictional_planet(radius)};
+	world_logic_cache::load_settings plane;
+	auto keyedplane{plane};
+	keyedplane.planetPlacement = PlacementKey(sphere, {SceneryGrid::puwg1992, 488'000.0, 320'000.0});
+	CHECK(world_logic_cache::source_hash({}, {}, keyedplane) == world_logic_cache::source_hash({}, {}, plane));
+	auto here{keyedplane};
+	here.planet = true;
+	auto there{here};
+	there.planetPlacement = PlacementKey(sphere, {SceneryGrid::puwg1992, 464'000.0, 368'000.0});
+	auto const herehash{world_logic_cache::source_hash({}, {}, here)};
+	auto const therehash{world_logic_cache::source_hash({}, {}, there)};
+	CHECK(herehash != therehash);
+
+	test::scratch_folder const folder{"placed_blocks_key"};
+	auto const path{folder.path("planet.shapes.eu07")};
+	std::vector<std::pair<tile_id, scene::shape_blocks::SectionBlock>> blocks;
+	blocks.emplace_back(*scene::shape_blocks::SectionTile(6, 250, 250), scene::shape_blocks::SectionBlock{});
+	blocks.back().second.Add({0, 6, false, false, 1}, flat_quad(120.f));
+	std::uint64_t const engine{0x1234'5678'9ABC'DEF0ULL};
+	{
+		std::ofstream output{path, std::ios::binary};
+		REQUIRE(scene::shape_blocks::Write(output, blocks, {"grass"}, engine, herehash).empty());
+	}
+	CHECK(scene::shape_blocks::Reader{}.Open(path, engine, herehash).empty());
+	CHECK_FALSE(scene::shape_blocks::Reader{}.Open(path, engine, therehash).empty());
 }
 
 } // TEST_SUITE
