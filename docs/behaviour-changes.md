@@ -138,6 +138,14 @@ existing data.
   same from Lua) was also copied into the vehicle's command slot, where it overwrote a command still waiting there (a
   `Load=`/`UnLoad=` being worked off at a stop) and was run by the driver a second time. Notices: sceneries that send
   `SetSignal` to a train standing at a stop; the map's own `SetSignal` is not affected. Needs: nothing.
+- **Road vehicles of the AI keep their distance to the one ahead** (#963). The rules of the AI made for trains let a car go
+  at 40 km/h within 100 m of a slower one and brake from 50 m short of it whatever the speeds, and the driver of a car
+  standing behind one that set off looked around once in 2 s: cars ran into the ones ahead, which the road collisions of
+  #688 make wrecks of. Now a road vehicle keeps a gap of 2 m plus 1.5 s at the speed of the one ahead, comes down to that
+  speed braking at about 2 m/s², brakes up to 6 m/s² only to miss the one ahead, and looks around every 0.1 s within 50 m
+  of it while either moves. Rail vehicles are not affected. Notices: road traffic of every scenery keeps longer gaps and
+  queues differently, with or without `physics.collisions.road`; on the Tomaszewo traffic scenery the rear-ends of a
+  6000 s run went from 9 to none. Needs: nothing.
 
 ## Cab controls
 
