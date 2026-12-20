@@ -230,6 +230,44 @@ TEST_CASE("br285: cooling at +40 deg C full power") {
 	CHECK(cooling.Oil() < 95.0);
 }
 
+TEST_CASE("br285: cooling at +40 deg C full power with the compressor running") {
+	// the case of T13 the reference model doesn't run: the compressor working all the 30 min (the main reservoir held
+	// under the 8.5 bar its governor cuts it in at, so it never cuts out), its 26.1 kW taken from the DC link (A). the
+	// engine is at its full power either way; the force at the rims gives way to the compressor, the heat of the engine
+	// stays that of its full power
+	air_temperature const air{40.f};
+	rolling run;
+	auto &loco{run.loco};
+	loco.hold_main_reservoir(8.4);
+	loco->SetCoolingForTest(60.0, 45.0, 45.0);
+	full_effort(run.driven);
+	auto hottest{0.0};
+	auto warmestCharge{0.0};
+	auto warmestNT{0.0};
+	auto running{true};
+	test::HoldSpeed(run.driven, 60.0, 1800.0, [&loco, &hottest, &warmestCharge, &warmestNT, &running](double const Time) {
+		auto const &cooling{loco->Cooling()};
+		hottest = std::max(hottest, cooling.EngineWater());
+		warmestCharge = std::max(warmestCharge, cooling.ChargeAir());
+		warmestNT = std::max(warmestNT, cooling.OilWater());
+		running = running && (Time < 5.0 || loco->air.compressor.IsRunning());
+	});
+	auto const &cooling{loco->Cooling()};
+	MESSAGE(std::format("40 deg C after 30 min, the compressor running: HT {:.2f} (at most {:.2f}), NT {:.2f} (at most {:.2f}), charge air {:.2f} (at most {:.2f}), oil {:.2f} deg C; the fan {:.2f} kW; {:.1f} rpm, {:.2f} kW at the shaft, {:.2f} kN",
+	                    cooling.EngineWater(), hottest, cooling.OilWater(), warmestNT, cooling.ChargeAir(), warmestCharge, cooling.Oil(), cooling.FanPower() / 1000.0, run.rpm(),
+	                    run.circuit().ShaftPower() / 1000.0, run.force()));
+	CHECK(running);
+	CHECK(cooling.OilWater() <= 53.0);
+	CHECK(warmestNT <= 53.0);
+	CHECK(warmestCharge < 81.0);
+	CHECK(hottest < 97.0);
+	CHECK_FALSE(run.control().IsChargeAirAlarm());
+	CHECK_FALSE(loco->LoadShed());
+	CHECK(run.control().PowerShare() == 1.0);
+	// the 26.1 kW of the compressor through the converters, the motors and the gear are no longer at the rims
+	CHECK(run.force() < 2042.8 * 3.6 / 60.0);
+}
+
 TEST_CASE("br285: charge air alarm and forced idle") {
 	// A: the charge air over 81 deg C leaves the engine 0.8 of its power, Z: until it is under 76 deg C; the HT water at
 	// 99 deg C idles the engine, Z: until it is under 95 deg C. the reference model at 60 km/h in air of 20 deg C: the NT

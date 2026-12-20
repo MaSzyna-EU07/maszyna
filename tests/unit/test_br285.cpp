@@ -264,6 +264,7 @@ TEST_CASE("br285: the file reads, with the main circuit of its own parts and not
 TEST_CASE("br285: tractive effort envelope at full power") {
 	// the reference model at these speeds gives the formula to 0.14 %
 	air_temperature const air{20.f};
+	std::string forces;
 	for (auto const &reference : fullEffort) {
 		auto const speed{reference.speed};
 		vehicle loco{definition::source(br285_fiz), 0.0, "br285", 1};
@@ -284,7 +285,9 @@ TEST_CASE("br285: tractive effort envelope at full power") {
 			CHECK(circuit.Voltage() == doctest::Approx(1409.0));
 		}
 		CHECK(circuit.Link().TractionCurrent() == doctest::Approx(reference.tractionCurrent).epsilon(0.01));
+		forces += std::format("{} km/h {:.3f} kN ({:+.3f} %); ", speed, loco->Ft() / 1000.0, 100.0 * (loco->Ft() / 1000.0 / envelope(speed) - 1.0));
 	}
+	MESSAGE(forces);
 }
 
 TEST_CASE("br285: power and DC link at full load") {
