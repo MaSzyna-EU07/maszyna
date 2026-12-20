@@ -2827,11 +2827,6 @@ void vulkan14_renderer::render_shadows(viewport_config &Viewport)
 		shadowCascadeCameras[idx] = m_shadowslicecamera;
 		setup_matrices();
 		scene_ubs.projection = OpenGLMatrices.data(GL_PROJECTION);
-<<<<<<< HEAD
-		auto const csmstagezfar{(csmstageboundaries[idx + 1]) + (m_shadowpass.size() - idx)};
-		scene_ubs.cascade_end[static_cast<glm::length_t>(idx)] = csmstagezfar * csmstagezfar;
-=======
->>>>>>> origin/staging
 		if (walkers)
 		{
 			fork_walk([idx](vulkan14_renderer &Walker) { Walker.walk_cascade(idx); });
