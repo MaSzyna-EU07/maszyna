@@ -431,8 +431,10 @@ void use_stamp_memo(std::filesystem::path File);
 // which a copy doesn't keep) and the settings. names left empty are skipped
 std::uint64_t source_hash(std::vector<std::string> const &Files, std::vector<file_stamp> const &Stamps, load_settings const &Settings);
 // whether the files and the settings are those of the source hash: the stamps make the hash with the settings, and each file is as
-// its stamp says. returns the empty string if so, the reason why not otherwise
-std::string sources_current(std::vector<std::string> const &Files, std::vector<file_stamp> const &Stamps, load_settings const &Settings, std::uint64_t Source);
+// its stamp says. returns the empty string if so, the reason why not otherwise. AbsentStamped: a file that isn't there counts as
+// stamped, as the cache is its only source (world.binary.standalone, docs/world-format-eu07.md, section 10, E3 (a)); a file that is
+// there is checked all the same
+std::string sources_current(std::vector<std::string> const &Files, std::vector<file_stamp> const &Stamps, load_settings const &Settings, std::uint64_t Source, bool AbsentStamped = false);
 
 // writes the cache of the tape (its bytes, and the names of the files it was recorded from), through a temporary file. returns the
 // empty string on success, the reason of the failure otherwise
@@ -515,8 +517,9 @@ struct StatementToReplay {
 std::optional<StatementToReplay> ToReplay(statement_table const &table, KeptStatements const &kept, std::vector<segment> const &segments, std::size_t index);
 // reads the split cache of a scenario with the files of its shared segments, if all are there and current. a shared segment larger
 // than mapped_segment_minimum is unpacked into a temporary file next to its own and mapped (segment::mapped). returns the empty
-// string when the statements can be replayed, the reason why not otherwise
-std::string read_split(std::string const &Filename, std::string const &Sceneryfolder, std::uint64_t Engine, load_settings const &Settings, std::vector<segment> &Segments, statement_table &Statements);
+// string when the statements can be replayed, the reason why not otherwise. AbsentStamped: as for sources_current()
+std::string read_split(std::string const &Filename, std::string const &Sceneryfolder, std::uint64_t Engine, load_settings const &Settings, std::vector<segment> &Segments, statement_table &Statements,
+                       bool AbsentStamped = false);
 
 // the includes of a split cache which a load of another version of its scenario file takes over: its segments (the tapes only of the
 // shared ones which hold an include whole, segment::include, mapped), the statements of its table (their places on the tapes of the

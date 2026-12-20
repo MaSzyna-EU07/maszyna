@@ -1213,14 +1213,14 @@ state_serializer::make_deserializer_state( std::string const &Scenariofile, bool
         WriteLog( "Logic cache built: the scenery is read from its files and recorded (--build-caches)" );
     }
     else {
-        reason = world_logic_cache::read_split( cachefile, cache_folder( cachefile ), logic_cache_engine(), settings, segments, table );
+        reason = world_logic_cache::read_split( cachefile, cache_folder( cachefile ), logic_cache_engine(), settings, segments, table, Global.world_binary_standalone );
         if( ( false == reason.empty() ) && ( true == Terrainblocks ) ) {
             // recorded where world.terrain gave way to an included SBT file (include_binary_terrain()): no cache of the shapes goes with it,
             // and the load went on as without the key, with the default binary terrain file where there is one
             auto sbtsettings { settings };
             sbtsettings.includedSbt = true;
             sbtsettings.binary_terrain = Classicterrain;
-            if( world_logic_cache::read_split( cachefile, cache_folder( cachefile ), logic_cache_engine(), sbtsettings, segments, table ).empty() ) {
+            if( world_logic_cache::read_split( cachefile, cache_folder( cachefile ), logic_cache_engine(), sbtsettings, segments, table, Global.world_binary_standalone ).empty() ) {
                 settings = std::move( sbtsettings );
                 reason.clear();
             }

@@ -403,6 +403,12 @@ existing data.
   `modelstreaming.budget`. The log gets `Shape cache: the shapes of the sections are made and let go of by the geometry
   streamer (world.streaming)`. Notices: memory and frame times on large sceneries; a section appearing late after a
   jump of the camera. Needs: nothing; `world.streaming no` behaves as before.
+- **`world.binary.standalone yes`** (off by default; with `world.binary`): a source file of the logic cache of a scenario that
+  isn't there counts as stamped, as the cache is its only source, so a scenery whose map files (`.scm`, `.inc`) are gone loads
+  from its logic cache; a file that is there, even one that can't be read, still has to match its stamp, and the engine and the
+  settings still have to match (#958). The log gets `World format: N of the M source files of the cache aren't there, the cache
+  stands for them (world.binary.standalone)`. Needs: nothing; `world.binary.standalone no` behaves as before, a missing file
+  making the cache out of date.
 - **`world.binary` is on by default** (#735; `world.binary no` brings the old loading back): the logic of a scenery
   is kept in a cache file next to it, `<scenery>.logic.eu07` (the parts of the maps it shares with other scenarios in
   `logic/` beside it), and read back from it while its sources are unchanged. Notices:
