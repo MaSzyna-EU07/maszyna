@@ -143,10 +143,10 @@ class DieselElectricMainCircuit
 		// itself (Engine: CompressorShaftPower) [W]
 		double compressorShaftPower{0.0};
 		// the pressure of the main reservoir [bar], the temperature of the water of the engine [deg C], and the handle
-		// of the train brake at its full service application or further
+		// of the train brake at running or at the filling stroke
 		double mainAirPressure{0.0};
 		double engineWaterTemperature{0.0};
-		bool brakeHandleApplying{false};
+		bool brakeHandleRunning{true};
 		// the charge air of the engine [deg C] (Cooling: ChargeAirRise); 0 without CoolingModel=HeatBalance
 		double chargeAirTemperature{0.0};
 		// the height of the track above the sea [m]; 0, as long as the sceneries give none

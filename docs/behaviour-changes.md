@@ -698,9 +698,14 @@ existing data.
   independent brake of air alone** (no PR number yet). New keys of `TraxxDrive:`, each doing nothing when it isn't
   there: `MainReservoirOff`, `MainReservoirOn` [bar] (no tractive force from the main reservoir under the first until it
   is back at the second; the state goes through the snapshot of the circuit, which has 12 numbers now, a snapshot of 11
-  isn't taken), `BrakedTractionSpeed` [km/h] (no tractive force with the handle of the train brake at its full service
-  application or further, at any speed, nor with the train brake applied over that speed; up to it the locomotive pulls
-  against the train brake to start on a gradient, and the motors then leave the train brake to the friction brake),
+  isn't taken), `BrakedTractionSpeed` [km/h] (no tractive force from the handle of the train brake set off running, at B-, the lap
+  (const), B+ or SOS, at any speed, until the handle is back at running (5 bar) or at the filling stroke with the
+  controller at 0 or on the side of the dynamic brake, which acknowledges it; nor with the train brake applied over that
+  speed; up to it, the handle at running, the locomotive pulls against the train brake still releasing to start on a
+  gradient, and the motors then leave the train brake to the friction brake. The interlock of the handle goes through
+  the snapshot. Before, only B+ and SOS held the traction, and with the handle at the lap the locomotive pulled against
+  an applied brake up to 3 km/h; the operating manual of the E186 D-A-PL 4.3 and 9.3.1, the same TRAXX cab and brake,
+  and the drivers have the traction held at B-, const, B+ and SOS),
   `ColdEngineTemp` [deg C], `ColdEngineRpm` (the set revolutions held to the second while the water of the engine is
   under the first; not latched), `OverspeedBrakeSpeed` [km/h] (the train protection vents the brake pipe from that speed
   and stops under it, as the alerter does). The BR 285 has 6.0 / 7.5 bar, 3 km/h, 40 deg C / 800 rpm and 145 km/h
@@ -710,7 +715,7 @@ existing data.
   works; the spring brake by the existing cut-off of the drive. Rolling against the reverser has no interlock: the
   papers give none, and the motors give back only what the braking resistors take (assumed). Shared code: the circuit
   of a diesel-electric is given the pressure of the main reservoir, the temperature of the water of the engine and
-  whether the handle of the train brake is at its full service application or further
+  whether the handle of the train brake is at running or at the filling stroke
   (`DieselElectricMainCircuit::Inputs`, read only by the BR 285's), and may ask for the emergency application
   (`DieselElectricMainCircuit::BrakesForOverspeed()`, false for every other circuit) as one more cause of
   `ownemergency`. New key `LocalBrakeED` of `UCList:` (Yes when not given, as before): with `No` the handle of the

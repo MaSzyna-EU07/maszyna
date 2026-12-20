@@ -184,7 +184,7 @@ TEST_CASE("br285: the numbers of the heat, of the cold engine and of the train p
 	test::HoldSpeed(run.driven, 60.0, 1.0);
 	auto const numbers{run.circuit().SaveNumbers()};
 	REQUIRE(numbers.size() == physics::br285::MainCircuit::snapshotNumbers);
-	REQUIRE(numbers.size() == 33);
+	REQUIRE(numbers.size() == 34);
 	// the order of the numbers is that of the record from now on
 	CHECK(numbers[18] == run.circuit().MotorsHeat().Temperature());
 	CHECK(numbers[19] == 1.0);
@@ -201,6 +201,7 @@ TEST_CASE("br285: the numbers of the heat, of the cold engine and of the train p
 	CHECK(numbers[30] == run.circuit().DiscsHeat().SurfaceTemperature());
 	CHECK(numbers[31] == run.circuit().DiscsHeat().CoreTemperature());
 	CHECK(numbers[32] == 1.0);
+	CHECK(numbers[33] == 0.0);
 	vehicle other{definition::source(br285_fiz), 0.0, "br285", 1};
 	auto *taking{dynamic_cast<physics::br285::MainCircuit *>(other->DieselCircuitForTest())};
 	REQUIRE(taking != nullptr);
@@ -210,7 +211,9 @@ TEST_CASE("br285: the numbers of the heat, of the cold engine and of the train p
 	CHECK(taking->NumbersOf(std::span{numbers}.first(29)).count == 0);
 	// nor the record of 30 numbers before the brake discs were in it
 	CHECK(taking->NumbersOf(std::span{numbers}.first(30)).count == 0);
-	for (std::size_t const index : std::array<std::size_t, 7>{19, 22, 23, 24, 25, 27, 32}) {
+	// nor the record of 33 numbers before the interlock of the handle was in it
+	CHECK(taking->NumbersOf(std::span{numbers}.first(33)).count == 0);
+	for (std::size_t const index : std::array<std::size_t, 8>{19, 22, 23, 24, 25, 27, 32, 33}) {
 		CAPTURE(index);
 		auto wrong{numbers};
 		wrong[index] = 0.5;

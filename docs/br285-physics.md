@@ -38,7 +38,7 @@ The main circuit is a model of its own in `physics/components/br285/` (namespace
 of the main circuits of diesel-electrics (`physics/components/dieselelectricmaincircuit.h`): `maincircuit.*` reads
 `TraxxDrive:`, `TraxxLoadLine:`, `TraxxBrakeResistor:`, `TraxxSlipControl:`, `TraxxMotors:`, `TraxxInverters:` and
 `TraxxBrakeDiscs:`, any of which makes a vehicle's circuit this one, steps its parts and keeps them in the snapshot record
-`dieselcircuit` (33 numbers). It is the only circuit which takes the effort of the integrated controller
+`dieselcircuit` (34 numbers). It is the only circuit which takes the effort of the integrated controller
 (`TakesEffort()`), so it is in charge with `EIMCtrlType` over 0 too (`DieselCircuitInCharge()`), and it sets the
 revolutions of the engine (`TargetRevolutions()`, `IdleRevolutions()`, `RatedRevolutions()`). What is the engine's stays
 the vehicle's: the governor of `DieselTorqueModel=Yes` with `DieselFullLoad:` and `DieselPartLoad:`, the cooling of
@@ -80,8 +80,10 @@ No tractive force (the dynamic brake stays):
 - with the brake pipe under 3.0 bar (the vehicle's pressure switch, `Engine: PressureSwitchOff=3.0
   PressureSwitchBrakeCylinder=No`);
 - from the main reservoir under 6.0 bar until it is back at 7.5 bar (`MainReservoirOff`, `MainReservoirOn`);
-- with the handle of the train brake at its full service application or further, and with the train brake applied over
-  3 km/h (`BrakedTractionSpeed`); up to it the locomotive may pull against its brake to start on a gradient;
+- from the handle of the train brake set off running (B-, const, B+, SOS) until it is back at running (5 bar) or at the
+  filling stroke with the controller at 0, which acknowledges it (the operating manual of the E186 D-A-PL 4.3, 9.3.1),
+  and with the train brake applied over 3 km/h (`BrakedTractionSpeed`); up to it, the handle at running, the
+  locomotive may pull against its brake still releasing to start on a gradient;
 - with the spring brake applied (the existing cut-off of the drive), and driven over 5 km/h with it applied the
   locomotive brakes by itself (`Cntrl. SpringBrakeDriveEmergencyVel=5`, S1 9-4).
 
@@ -186,10 +188,11 @@ stays with the weather of the brakes.
 
 ### The snapshot
 
-The record `dieselcircuit` keeps 33 numbers: the force and the revolutions set, the power taken from the shaft, the DC
+The record `dieselcircuit` keeps 34 numbers: the force and the revolutions set, the power taken from the shaft, the DC
 link, the braking resistor, the force left to the friction brake, the interlock of the main reservoir, the alarm of the
 charge air, the control of the slip with its sand, the temperatures of the motors and the converters with their latches,
-the engine held cold, the share of the power, the train protection and the temperatures of the discs. A record of any
+the engine held cold, the share of the power, the train protection, the temperatures of the discs and the interlock of the handle of the
+train brake. A record of any
 other length, or with a number out of its range, restores nothing; no earlier layout was ever released. A vehicle
 restored from it runs on step for step as the one saved.
 

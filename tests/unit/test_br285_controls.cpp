@@ -95,7 +95,7 @@ struct state {
 	double pipe{5.0};
 	double mainAir{10.0};
 	bool held{false};
-	bool handle{false};
+	bool running{true}; // the handle of the train brake at running
 	double water{80.0};
 };
 void settle(physics::br285::TractionController &Control, state const &At, int const Steps = 300) {
@@ -115,7 +115,7 @@ void settle(physics::br285::TractionController &Control, state const &At, int co
 		                .driveReady = true,
 		                .tractionHeld = At.held,
 		                .mainAirPressure = At.mainAir,
-		                .brakeHandleApplying = At.handle,
+		                .brakeHandleRunning = At.running,
 		                .engineWaterTemperature = At.water});
 	}
 }
@@ -157,9 +157,11 @@ TEST_CASE("br285: the controller table") {
 }
 
 TEST_CASE("br285: traction interlocks") {
-	// A (S1 9-7/9-8, S2 1-49, 1-68): no tractive force with the brake pipe under 3.0 bar, with the main reservoir under
-	// 6.0 bar until it is back at 7.5 bar, with the handle of the train brake at B+ or SOS, with the train brake applied
-	// over 3 km/h, nor with the spring brake applied. the force goes away at the pace of the control (150 kN/s)
+	// A (S1 9-7/9-8, S2 1-49, 1-68, the operating manual of the E186 D-A-PL 4.3 and 9.3.1): no tractive force with the
+	// brake pipe under 3.0 bar, with the main reservoir under 6.0 bar until it is back at 7.5 bar, from the handle of the
+	// train brake set off running (B-, const, B+, SOS) until it is back at running with the controller at 0, with the
+	// train brake applied over 3 km/h, nor with the spring brake applied. the force goes away at the pace of the control
+	// (150 kN/s)
 	air_temperature const air{20.f};
 	SUBCASE("the brake pipe under 3.0 bar, standing and at 10 km/h") {
 		rolling run;
@@ -223,18 +225,54 @@ TEST_CASE("br285: traction interlocks") {
 			CHECK(run.circuit().Controller().IsTractionLocked());
 			test::HoldSpeed(run.driven, speed, 3.0);
 			CHECK(run.greatest_force(speed, 10.0) <= 0.0);
+			// back at running the interlock holds, the controller still asking for the force
+			run.loco->BrakeLevelSet(run.position(bh_RP));
+			CHECK(run.greatest_force(speed, 20.0) <= 0.0);
+			CHECK(run.circuit().Controller().IsHandleLocked());
+			// the controller at 0 acknowledges it
+			to_position(run.loco.physics(), 3);
+			test::HoldSpeed(run.driven, speed, 1.0);
+			CHECK_FALSE(run.circuit().Controller().IsHandleLocked());
+			full_effort(run.driven);
+			CHECK(run.greatest_force(speed, 5.0) > 280.0);
 		}
+	}
+	SUBCASE("the handle at B- and at the lap hold the traction, at running and at the filling stroke not") {
+		for (auto const at : {bh_NP, bh_MIN}) {
+			CAPTURE(at);
+			rolling run;
+			full_effort(run.driven);
+			test::HoldSpeed(run.driven, 0.0, 10.0);
+			REQUIRE(run.force() > 280.0);
+			// B- is the position between running and the lap
+			run.loco->BrakeLevelSet(at == bh_NP ? run.position(bh_NP) : run.position(bh_RP) + 1.0);
+			test::HoldSpeed(run.driven, 0.0, test::heldStep);
+			CHECK(run.circuit().Controller().IsHandleLocked());
+			// the force goes away at the pace of the control
+			test::HoldSpeed(run.driven, 0.0, 3.0);
+			CHECK(run.greatest_force(0.0, 5.0) <= 0.0);
+		}
+		rolling run;
+		full_effort(run.driven);
+		run.loco->BrakeLevelSet(run.position(bh_FS));
+		test::HoldSpeed(run.driven, 0.0, 5.0);
+		CHECK_FALSE(run.circuit().Controller().IsHandleLocked());
+		CHECK(run.force() > 280.0);
 	}
 	SUBCASE("the train brake applied: pulling against it up to 3 km/h, none over it") {
 		for (auto const speed : {2.5, 3.5}) {
 			CAPTURE(speed);
 			rolling run;
 			run.loco->BrakeDelaySwitch(bdelay_P);
-			full_effort(run.driven);
-			// the handle to full service and back to holding: the brake stays applied
+			// the handle to full service and back to running with the controller at 0: the pipe held as that of a long
+			// train still releasing
 			run.loco->BrakeLevelSet(run.position(bh_FB));
 			test::HoldSpeed(run.driven, speed, 10.0);
-			run.loco->BrakeLevelSet(run.position(bh_NP));
+			run.loco.hold_brake_pipe(run.loco->brakePipe.Pressure());
+			run.loco->BrakeLevelSet(run.position(bh_RP));
+			test::HoldSpeed(run.driven, speed, 1.0);
+			REQUIRE_FALSE(run.circuit().Controller().IsHandleLocked());
+			full_effort(run.driven);
 			test::HoldSpeed(run.driven, speed, 10.0);
 			REQUIRE(run.loco->brakePipe.Pressure() < 3.6);
 			REQUIRE(run.loco->brakePipe.Pressure() > 3.0);
@@ -243,7 +281,8 @@ TEST_CASE("br285: traction interlocks") {
 				// the whole tractive force against the whole friction brake, which the motors leave alone
 				CHECK(run.force() == doctest::Approx(300.09 - 1.0534 * speed).epsilon(0.01));
 				CHECK(run.circuit().BlendedBrakeForce() < 0.0);
-				CHECK(run.loco->brakes.cylinderPressure == doctest::Approx(2.55).epsilon(0.02));
+				// the friction brake still applied, by the pipe held where the full service application left it
+				CHECK(run.loco->brakes.cylinderPressure > 2.3);
 			}
 			else {
 				CHECK(run.circuit().Controller().IsTractionLocked());
@@ -351,13 +390,28 @@ TEST_CASE("br285: the interlocks of the traction by themselves") {
 		settle(control, {.effort = -1.0, .speed = 60.0, .held = true});
 		CHECK(control.Force() == doctest::Approx(-96.0e3).epsilon(0.001));
 	}
-	SUBCASE("the handle at full service or further, at any speed") {
+	SUBCASE("the handle off running, at any speed, until it is back with the controller at 0") {
 		for (auto const speed : {0.0, 2.0, 10.0}) {
 			CAPTURE(speed);
 			auto control{controller(false)};
-			settle(control, {.speed = speed, .handle = true}, 1);
+			settle(control, {.speed = speed, .running = false}, 1);
+			CHECK(control.IsTractionLocked());
+			CHECK(control.IsHandleLocked());
+			CHECK(control.Demand() == 0.0);
+			// back at running with effort asked for it holds
+			settle(control, {.speed = speed}, 10);
 			CHECK(control.IsTractionLocked());
 			CHECK(control.Demand() == 0.0);
+			// it goes through the state the control saves
+			auto other{controller(false)};
+			other.Restore(control.Save());
+			CHECK(other.IsHandleLocked());
+			// the controller at 0, or on the side of the dynamic brake, lets it go
+			settle(control, {.effort = speed == 0.0 ? 0.0 : -0.5, .speed = speed}, 1);
+			CHECK_FALSE(control.IsHandleLocked());
+			settle(control, {.speed = speed}, 1);
+			CHECK_FALSE(control.IsTractionLocked());
+			CHECK(control.Demand() > 0.0);
 		}
 	}
 	SUBCASE("the train brake applied, over 3 km/h") {
@@ -390,7 +444,7 @@ TEST_CASE("br285: the interlocks of the traction by themselves") {
 		control.config.mainAirOff = 0.0;
 		control.config.mainAirOn = 0.0;
 		control.config.brakedTractionSpeed = -1.0;
-		settle(control, {.speed = 10.0, .pipe = 3.4, .mainAir = 0.0, .handle = true});
+		settle(control, {.speed = 10.0, .pipe = 3.4, .mainAir = 0.0, .running = false});
 		CHECK_FALSE(control.IsTractionLocked());
 		CHECK(control.Force() > 280.0e3);
 	}

@@ -200,11 +200,23 @@ double physics::br285::TractionController::forceLeftToFriction(bool const emerge
 	return blendedBrakeForce >= 0.0 ? 0.0 : -1.0;
 }
 
-// the vehicle's own protections and the main reservoir at any speed, and with the train brake: its handle at the full
-// service application or further at any speed, the brake applied over the speed under which the locomotive may pull
-// against it (to start on a gradient)
+// the vehicle's own protections and the main reservoir at any speed, and with the train brake: its handle set off
+// running at any speed, until it is back at running with the controller at 0 (A: E186 D-A-PL 4.3, the traction held
+// at B-, const, B+ and SOS, let go at 5 bar by the controller; 9.3.1 the controller at 0), and the brake applied over
+// the speed under which the locomotive may pull against it, the handle at running, to start on a gradient (S2 1-68)
 bool physics::br285::TractionController::lockTraction(Inputs const &in)
 {
+	if (config.brakedTractionSpeed >= 0.0)
+	{
+		if (false == in.brakeHandleRunning)
+		{
+			handleLocked = true;
+		}
+		else if (in.effort <= 0.0)
+		{
+			handleLocked = false;
+		}
+	}
 	if (config.mainAirOff > 0.0)
 	{
 		if (in.mainAirPressure < config.mainAirOff)
@@ -224,7 +236,7 @@ bool physics::br285::TractionController::lockTraction(Inputs const &in)
 	{
 		return false;
 	}
-	return in.brakeHandleApplying || (TrainBrakeShare(in.brakePipePressure) > 0.0 && std::abs(in.speed) > config.brakedTractionSpeed);
+	return handleLocked || (TrainBrakeShare(in.brakePipePressure) > 0.0 && std::abs(in.speed) > config.brakedTractionSpeed);
 }
 
 void physics::br285::TractionController::Update(Inputs const &in)
@@ -306,6 +318,7 @@ void physics::br285::TractionController::Restore(State const &saved)
 	targetRevolutions = saved.targetRevolutions;
 	blendedBrakeForce = saved.blendedBrakeForce;
 	mainAirLocked = saved.mainAirLocked;
+	handleLocked = saved.handleLocked;
 	chargeAirAlarm = saved.chargeAirAlarm;
 	engineCold = saved.engineCold;
 	powerShare = saved.powerShare;

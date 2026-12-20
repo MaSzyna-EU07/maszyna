@@ -172,7 +172,7 @@ class MainCircuit final : public DieselElectricMainCircuit
 	// share of the power the engine may give, the train protection braking for the speed, and the slips of the two
 	// bogies the control of the slip went by; then of the brake discs the temperatures of the faces and of the core, and
 	// whether they are their own yet
-	static constexpr std::size_t snapshotNumbers{33};
+	static constexpr std::size_t snapshotNumbers{34};
 
   private:
 	void readResistor(std::string const &line);

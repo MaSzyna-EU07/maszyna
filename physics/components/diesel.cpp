@@ -898,7 +898,7 @@ void physics::Vehicle::DieselElectricCircuitStep(double const dt)
 	    .compressorShaftPower = 1000.0 * dieselCompressorLoad(),
 	    .mainAirPressure = air.MainReservoirPressure(),
 	    .engineWaterTemperature = dieselCooling.config.enabled ? dieselCooling.EngineWater() : diesel.heat.Twy,
-	    .brakeHandleApplying = brakes.HandlePosition() >= brakes.driverValve->GetPos(bh_FB),
+	    .brakeHandleRunning = brakes.HandlePosition() < brakes.driverValve->GetPos(bh_RP) + 0.5,
 	    .chargeAirTemperature = dieselCooling.config.enabled ? dieselCooling.ChargeAir() : 0.0,
 	    // no height in the sceneries yet: the gfx.atmosphere.altitude of eu07.ini is for the sky and would derate every
 	    // engine of a scenery which sets it

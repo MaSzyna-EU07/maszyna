@@ -550,7 +550,7 @@ void physics::br285::MainCircuit::Update(Inputs const &in)
 	    .driveReady = in.driveReady,
 	    .tractionHeld = in.excitationHeld,
 	    .mainAirPressure = in.mainAirPressure,
-	    .brakeHandleApplying = in.brakeHandleApplying,
+	    .brakeHandleRunning = in.brakeHandleRunning,
 	    .engineWaterTemperature = in.engineWaterTemperature,
 	    .ambient = in.ambient,
 	    .heightAboveSea = in.heightAboveSea,
@@ -748,7 +748,8 @@ std::vector<double> physics::br285::MainCircuit::SaveNumbers() const
 	        slip.slip[1],
 	        discs.surface,
 	        discs.core,
-	        mark(discs.warmed)};
+	        mark(discs.warmed),
+	        mark(control.handleLocked)};
 }
 
 physics::DieselElectricMainCircuit::Numbers physics::br285::MainCircuit::NumbersOf(std::span<double const> const numbers) const
@@ -778,9 +779,10 @@ physics::DieselElectricMainCircuit::Numbers physics::br285::MainCircuit::Numbers
 	{
 		return {};
 	}
-	// the marks of the heat of the motors and of the converters, of the engine cold and of the train protection: 0 or
+	// the marks of the heat of the motors and of the converters, of the engine cold, of the train protection and of the
+	// interlock of the handle of the train brake: 0 or
 	// 1; the share of the power the engine may give 0 to 1
-	if (false == std::ranges::all_of(std::array<std::size_t, 7>{19, 22, 23, 24, 25, 27, 32}, [numbers](std::size_t const index) { return isMark(numbers[index]); }) || numbers[26] < 0.0 || numbers[26] > 1.0)
+	if (false == std::ranges::all_of(std::array<std::size_t, 8>{19, 22, 23, 24, 25, 27, 32, 33}, [numbers](std::size_t const index) { return isMark(numbers[index]); }) || numbers[26] < 0.0 || numbers[26] > 1.0)
 	{
 		return {};
 	}
@@ -803,6 +805,7 @@ void physics::br285::MainCircuit::RestoreNumbers(std::span<double const> const n
 	                    .targetRevolutions = numbers[1],
 	                    .blendedBrakeForce = numbers[10],
 	                    .mainAirLocked = numbers[11] != 0.0,
+	                    .handleLocked = numbers[33] != 0.0,
 	                    .chargeAirAlarm = numbers[12] != 0.0,
 	                    .engineCold = numbers[25] != 0.0,
 	                    .powerShare = numbers[26]});

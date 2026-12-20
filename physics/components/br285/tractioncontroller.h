@@ -128,9 +128,9 @@ class TractionController
 		// tractive force from under mainAirOff until it is back at mainAirOn [bar]; 0, the key isn't there: none by it
 		double mainAirOff{0.0}; // MainReservoirOff
 		double mainAirOn{0.0}; // MainReservoirOn
-		// the train brake: no tractive force with its handle at the full service application or further, nor over
-		// brakedTractionSpeed [m/s] with the brake applied (the brake pipe under the share of none, TrainBrakeShare());
-		// under 0, the key isn't there: none by the train brake
+		// the train brake: no tractive force from its handle set off running (B-, const, B+, SOS) until it is back at
+		// running with the controller at 0, nor over brakedTractionSpeed [m/s] with the brake applied (the brake pipe
+		// under the share of none, TrainBrakeShare()); under 0, the key isn't there: none by the train brake
 		double brakedTractionSpeed{-1.0}; // BrakedTractionSpeed
 		// the engine cold, its water under coldWaterTemperature [deg C], is set to no more than coldRevolutions [rpm];
 		// 0, the key isn't there: no limit
@@ -170,10 +170,10 @@ class TractionController
 		bool driveReady{false};
 		// what the interlocks go by: the tractive force held off by the vehicle's own protections (its pressure switch
 		// of the brake pipe and the like), the pressure of the main reservoir [bar], the handle of the train brake at
-		// the full service application or further, the temperature of the water of the engine [deg C]
+		// running (5 bar) or at the filling stroke, the temperature of the water of the engine [deg C]
 		bool tractionHeld{false};
 		double mainAirPressure{0.0};
-		bool brakeHandleApplying{false};
+		bool brakeHandleRunning{true};
 		double engineWaterTemperature{0.0};
 		// what the power the engine may give goes by: the air [deg C], the height above the sea [m], the charge air
 		// [deg C], and the engine unloaded by the protections of its temperatures, which idle it
@@ -220,6 +220,9 @@ class TractionController
 	// until the reservoir is back at its pressure
 	bool IsTractionLocked() const { return tractionLocked; }
 	bool IsMainAirLocked() const { return mainAirLocked; }
+	// the interlock of the handle of the train brake, which holds from the handle set off running until it is back at
+	// running with the controller at 0
+	bool IsHandleLocked() const { return handleLocked; }
 	// the engine held to the revolutions of a cold one at the last step
 	bool IsEngineCold() const { return engineCold; }
 	// the share of its rated power the engine may give after the last step: by the air and the height, the alarm of
@@ -234,17 +237,19 @@ class TractionController
 		double targetRevolutions{0.0};
 		double blendedBrakeForce{-1.0};
 		bool mainAirLocked{false};
+		bool handleLocked{false};
 		bool chargeAirAlarm{false};
 		// the engine held cold at the step before, which the force of a bogie switched off goes by, and the share of the
 		// power PowerShare() shows until the next step
 		bool engineCold{false};
 		double powerShare{1.0};
 	};
-	State Save() const { return {force, targetRevolutions, blendedBrakeForce, mainAirLocked, chargeAirAlarm, engineCold, powerShare}; }
+	State Save() const { return {force, targetRevolutions, blendedBrakeForce, mainAirLocked, handleLocked, chargeAirAlarm, engineCold, powerShare}; }
 	void Restore(State const &saved);
 
   private:
-	// the interlocks of the traction at the step, the one of the main reservoir set or let go by its pressure
+	// the interlocks of the traction at the step, the one of the main reservoir set or let go by its pressure, the one of
+	// the handle of the train brake by the handle and the controller
 	bool lockTraction(Inputs const &in);
 	// the force the step goes towards with the engine running [N]
 	double targetForce(Inputs const &in) const;
@@ -263,6 +268,7 @@ class TractionController
 	double targetRevolutions{0.0};
 	bool tractionLocked{false};
 	bool mainAirLocked{false};
+	bool handleLocked{false};
 	bool engineCold{false};
 	double powerShare{1.0};
 	bool chargeAirAlarm{false};
