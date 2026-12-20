@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <array>
 #include <string>
 #include <memory>
 #include <unordered_set>
@@ -33,10 +34,10 @@ class TTraction : public scene::basic_node
     friend gfx::scene_walk;
 
   public: // na razie
-    TTractionPowerSource *psPower[ 2 ] { nullptr, nullptr }; // najbliższe zasilacze z obu kierunków
+    std::array<TTractionPowerSource *, 2> psPower { nullptr, nullptr }; // najbliższe zasilacze z obu kierunków
     TTractionPowerSource *psPowered { nullptr }; // ustawione tylko dla bezpośrednio zasilanego przęsła
-    TTraction *hvNext[ 2 ] { nullptr, nullptr }; //łączenie drutów w sieć
-    int iNext[ 2 ] { 0, 0 }; // do którego końca się łączy
+    std::array<TTraction *, 2> hvNext { nullptr, nullptr }; //łączenie drutów w sieć
+    std::array<int, 2> iNext { 0, 0 }; // do którego końca się łączy
     int iLast { 0 }; //że niby ostatni drut // ustawiony bit 0, jeśli jest ostatnim drutem w sekcji; bit1 - przedostatni
     glm::dvec3 pPoint1;
     glm::dvec3 pPoint2;
@@ -57,7 +58,7 @@ class TTraction : public scene::basic_node
     TTractionPowerSource *psSection { nullptr }; // zasilacz (opcjonalnie może to być pulpit sterujący EL2 w hali!)
     std::string asParallel; // nazwa przęsła, z którym może być bieżnia wspólna
     TTraction *hvParallel { nullptr }; // jednokierunkowa i zapętlona lista przęseł ewentualnej bieżni wspólnej
-    float fResistance[ 2 ] { -1.0f, -1.0f }; // rezystancja zastępcza do punktu zasilania (0: przęsło zasilane, <0: do policzenia)
+    std::array<float, 2> fResistance { -1.0f, -1.0f }; // rezystancja zastępcza do punktu zasilania (0: przęsło zasilane, <0: do policzenia)
     int iTries { 1 }; // 0 is used later down the road to mark directly powered pieces
     int PowerState { 0 }; // type of incoming power, if any
     // visualization data

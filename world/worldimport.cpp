@@ -10,7 +10,9 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "world/worldimport.h"
 
+#include <array>
 #include <cmath>
+#include <format>
 
 namespace world_geometry {
 
@@ -93,11 +95,11 @@ glm::dmat3 placement_frame(body const &Body, placement const &Placement, glm::dv
 }
 
 glm::dvec3 scenery_placement::place(glm::dvec3 const &Local) const {
-	return to_metres(place_on_body(Body, Placement, Local));
+	return to_metres(place_on_body(Body, Placement, Local + shift));
 }
 
 glm::dmat3 scenery_placement::frame(glm::dvec3 const &Local) const {
-	return placement_frame(Body, Placement, Local);
+	return placement_frame(Body, Placement, Local + shift);
 }
 
 glm::dvec3 scenery_placement::locate(glm::dvec3 const &World) const {
@@ -179,8 +181,25 @@ glm::dvec3 scenery_point(glm::dvec3 const &Local) {
 	return (placement != nullptr ? placement->place(Local) : Local);
 }
 
+PlacementPause::PlacementPause() {
+	if (auto const *placement{current_scenery_placement()}; placement != nullptr) {
+		paused = *placement;
+		clear_scenery_placement();
+	}
+}
+
+PlacementPause::~PlacementPause() {
+	if (paused.has_value()) {
+		set_scenery_placement(*paused);
+	}
+}
+
+placement DefaultAnchor() {
+	return {defaultAnchorLatitude, defaultAnchorLongitude, 0.0, 0.0};
+}
+
 placement eu07_424_anchor() {
-	return {};
+	return DefaultAnchor();
 }
 
 glm::dvec3 eu07_424_grid_point(double const EastKm, double const NorthKm, glm::dvec3 const &Local) {
@@ -188,6 +207,108 @@ glm::dvec3 eu07_424_grid_point(double const EastKm, double const NorthKm, glm::d
 	auto const east{(EastKm - eu07_424_anchor_east) * 1000.0};
 	auto const north{(NorthKm - eu07_424_anchor_north) * 1000.0};
 	return {Local.x - east, Local.y, Local.z + north};
+}
+
+namespace {
+
+// the series of Krueger in the third flattening n, to n^4 (Karney, "Transverse Mercator with an accuracy of a few nanometers", 2011):
+// the radius of the rectifying sphere, alpha of the way to the grid, beta of the way back, delta from the conformal latitude
+struct kruger_series {
+	double radius{0.0};
+	std::array<double, 4> alpha{};
+	std::array<double, 4> beta{};
+	std::array<double, 4> delta{};
+	double eccentricity{0.0};
+};
+
+kruger_series series_of(TransverseMercator const &Projection) {
+	auto const n{Projection.f / (2.0 - Projection.f)};
+	auto const n2{n * n};
+	auto const n3{n2 * n};
+	auto const n4{n3 * n};
+	kruger_series series;
+	series.radius = Projection.a / (1.0 + n) * (1.0 + n2 / 4.0 + n4 / 64.0);
+	series.alpha = {n / 2.0 - 2.0 * n2 / 3.0 + 5.0 * n3 / 16.0 + 41.0 * n4 / 180.0, 13.0 * n2 / 48.0 - 3.0 * n3 / 5.0 + 557.0 * n4 / 1440.0,
+	                61.0 * n3 / 240.0 - 103.0 * n4 / 140.0, 49561.0 * n4 / 161280.0};
+	series.beta = {n / 2.0 - 2.0 * n2 / 3.0 + 37.0 * n3 / 96.0 - n4 / 360.0, n2 / 48.0 + n3 / 15.0 - 437.0 * n4 / 1440.0, 17.0 * n3 / 480.0 - 37.0 * n4 / 840.0,
+	               4397.0 * n4 / 161280.0};
+	series.delta = {2.0 * n - 2.0 * n2 / 3.0 - 2.0 * n3 + 116.0 * n4 / 45.0, 7.0 * n2 / 3.0 - 8.0 * n3 / 5.0 - 227.0 * n4 / 45.0, 56.0 * n3 / 15.0 - 136.0 * n4 / 35.0,
+	                4279.0 * n4 / 630.0};
+	series.eccentricity = std::sqrt(Projection.f * (2.0 - Projection.f));
+	return series;
+}
+
+} // namespace
+
+GridPlace GridToGeodetic(TransverseMercator const &Projection, double const East, double const North) {
+	auto const series{series_of(Projection)};
+	auto const xi{(North - Projection.falseNorthing) / (Projection.scale * series.radius)};
+	auto const eta{(East - Projection.falseEasting) / (Projection.scale * series.radius)};
+	// the grid taken back to the transverse Mercator of the conformal sphere, and the derivative of that step, which turns the north
+	// of the grid by its argument
+	auto xis{xi};
+	auto etas{eta};
+	auto p{1.0};
+	auto q{0.0};
+	for (std::size_t j = 0; j < series.beta.size(); ++j) {
+		auto const k{2.0 * static_cast<double>(j + 1)};
+		xis -= series.beta[j] * std::sin(k * xi) * std::cosh(k * eta);
+		etas -= series.beta[j] * std::cos(k * xi) * std::sinh(k * eta);
+		p -= k * series.beta[j] * std::cos(k * xi) * std::cosh(k * eta);
+		q += k * series.beta[j] * std::sin(k * xi) * std::sinh(k * eta);
+	}
+	auto const chi{std::asin(std::sin(xis) / std::cosh(etas))};
+	GridPlace place;
+	place.latitude = chi;
+	for (std::size_t j = 0; j < series.delta.size(); ++j) {
+		place.latitude += series.delta[j] * std::sin(2.0 * static_cast<double>(j + 1) * chi);
+	}
+	place.longitude = Projection.centralMeridian + std::atan2(std::sinh(etas), std::cos(xis));
+	// the convergence of the sphere, then the turn of the step from the ellipsoid
+	place.convergence = std::atan(std::tan(xis) * std::tanh(etas)) + std::atan2(q, p);
+	return place;
+}
+
+glm::dvec2 GeodeticToGrid(TransverseMercator const &Projection, double const Latitude, double const Longitude) {
+	auto const series{series_of(Projection)};
+	auto const e{series.eccentricity};
+	auto const sine{std::sin(Latitude)};
+	auto const t{std::sinh(std::atanh(sine) - e * std::atanh(e * sine))};
+	auto const lambda{Longitude - Projection.centralMeridian};
+	auto const xis{std::atan2(t, std::cos(lambda))};
+	auto const etas{std::atanh(std::sin(lambda) / std::sqrt(1.0 + t * t))};
+	auto xi{xis};
+	auto eta{etas};
+	for (std::size_t j = 0; j < series.alpha.size(); ++j) {
+		auto const k{2.0 * static_cast<double>(j + 1)};
+		xi += series.alpha[j] * std::sin(k * xis) * std::cosh(k * etas);
+		eta += series.alpha[j] * std::cos(k * xis) * std::sinh(k * etas);
+	}
+	return {Projection.falseEasting + Projection.scale * series.radius * eta, Projection.falseNorthing + Projection.scale * series.radius * xi};
+}
+
+scenery_placement PlacementOf(body const &Body, SceneryGeoreference const &Georeference) {
+	scenery_placement result{Body, DefaultAnchor()};
+	switch (Georeference.grid) {
+	case SceneryGrid::puwg1992: {
+		auto const place{GridToGeodetic(puwg1992, Georeference.east, Georeference.north)};
+		result.Placement = {place.latitude, place.longitude, place.convergence, 0.0};
+		break;
+	}
+	case SceneryGrid::eu07424:
+		result.Placement = eu07_424_anchor();
+		result.shift = eu07_424_grid_point(Georeference.east, Georeference.north, glm::dvec3{0.0});
+		break;
+	case SceneryGrid::none:
+		break;
+	}
+	return result;
+}
+
+std::string PlacementKey(body const &Body, SceneryGeoreference const &Georeference) {
+	// what the placement is made of, not its results: the same on every compiler, as the caches are shipped
+	return std::format("anchor 1 {} {:a} {:a} {:a} {:a} {} {:a} {:a}", static_cast<int>(Body.kind), Body.a, Body.b, defaultAnchorLatitude, defaultAnchorLongitude,
+	                   static_cast<int>(Georeference.grid), Georeference.east, Georeference.north);
 }
 
 } // namespace world_geometry

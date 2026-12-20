@@ -30,7 +30,9 @@ crossing::site embankment(double const Formation, double const Angle)
 bool in_triangle(glm::dvec2 const &P, glm::dvec2 const &A, glm::dvec2 const &B, glm::dvec2 const &C)
 {
 	auto const side = [](glm::dvec2 const &U, glm::dvec2 const &V, glm::dvec2 const &W) { return (V.x - U.x) * (W.y - U.y) - (W.x - U.x) * (V.y - U.y); };
-	auto const a{side(A, B, P)}, b{side(B, C, P)}, c{side(C, A, P)};
+	auto const a{side(A, B, P)};
+	auto const b{side(B, C, P)};
+	auto const c{side(C, A, P)};
 	return (a >= -1e-9 && b >= -1e-9 && c >= -1e-9) || (a <= 1e-9 && b <= 1e-9 && c <= 1e-9);
 }
 
@@ -39,44 +41,112 @@ bool in_outline(std::vector<glm::dvec2> const &Outline, glm::dvec2 const &P)
 	bool inside{false};
 	for (std::size_t i = 0, j = Outline.size() - 1; i < Outline.size(); j = i++)
 	{
-		auto const &a{Outline[i]}, &b{Outline[j]};
+		auto const &a{Outline[i]};
+		auto const &b{Outline[j]};
 		if ((a.y > P.y) != (b.y > P.y) && P.x < (b.x - a.x) * (P.y - a.y) / (b.y - a.y) + a.x)
 			inside = !inside;
 	}
 	return inside;
 }
 
-// every point of the holes, and half a metre round them, over a floor of the model (the pipe's own floor, or the opening's)
-bool floor_under_holes(crossing::result const &Made)
+// the triangles of the floor of the model: the pipe's own floor, or the opening's
+std::vector<std::array<glm::dvec2, 3>> floor_triangles(crossing::result const &Made)
 {
 	std::vector<std::array<glm::dvec2, 3>> floor;
 	for (auto const &part : Made.mesh.parts())
-		if (part.name == "dno")
-			for (std::size_t i = 0; i + 2 < part.points.size(); i += 3)
-				floor.push_back({glm::dvec2{part.points[i].x, part.points[i].z}, glm::dvec2{part.points[i + 1].x, part.points[i + 1].z}, glm::dvec2{part.points[i + 2].x, part.points[i + 2].z}});
-	for (auto const &hole : Made.holes)
 	{
-		glm::dvec2 low{hole.front()}, high{hole.front()};
-		for (auto const &p : hole)
+		if (part.name != "dno")
+			continue;
+		for (std::size_t i = 0; i + 2 < part.points.size(); i += 3)
 		{
-			low = glm::min(low, p);
-			high = glm::max(high, p);
+			std::array<glm::dvec2, 3> const triangle{glm::dvec2{part.points[i].x, part.points[i].z}, glm::dvec2{part.points[i + 1].x, part.points[i + 1].z}, glm::dvec2{part.points[i + 2].x, part.points[i + 2].z}};
+			floor.emplace_back(triangle);
 		}
-		for (int iz = 0; low.y + 0.25 * iz <= high.y; ++iz)
-			for (int ix = 0; low.x + 0.25 * ix <= high.x; ++ix)
-			{
-				auto const z{low.y + 0.25 * iz};
-				auto const x{low.x + 0.25 * ix};
-				glm::dvec2 const p{x, z};
-				if (false == in_outline(hole, p))
-					continue;
-				// the floor reaches a little past the hole, so no edge of it is seen at the edge of the ground laid round the hole
-				for (auto const &offset : {glm::dvec2{0.0}, glm::dvec2{0.25, 0.0}, glm::dvec2{-0.25, 0.0}, glm::dvec2{0.0, 0.25}, glm::dvec2{0.0, -0.25}})
-					if (std::none_of(floor.begin(), floor.end(), [&](auto const &T) { return in_triangle(p + offset, T[0], T[1], T[2]); }))
-						return false;
-			}
 	}
+	return floor;
+}
+
+// the point, and the points half a metre round it, over the floor
+bool floor_under_point(std::vector<std::array<glm::dvec2, 3>> const &Floor, glm::dvec2 const &P)
+{
+	// the floor reaches a little past the hole, so no edge of it is seen at the edge of the ground laid round the hole
+	for (auto const &offset : {glm::dvec2{0.0}, glm::dvec2{0.25, 0.0}, glm::dvec2{-0.25, 0.0}, glm::dvec2{0.0, 0.25}, glm::dvec2{0.0, -0.25}})
+		if (std::ranges::none_of(Floor, [&P, &offset](auto const &T) { return in_triangle(P + offset, T[0], T[1], T[2]); }))
+			return false;
 	return true;
+}
+
+// every point of a hole over a floor
+bool floor_under_hole(std::vector<std::array<glm::dvec2, 3>> const &Floor, std::vector<glm::dvec2> const &Hole)
+{
+	glm::dvec2 low{Hole.front()};
+	glm::dvec2 high{Hole.front()};
+	for (auto const &p : Hole)
+	{
+		low = glm::min(low, p);
+		high = glm::max(high, p);
+	}
+	for (int iz = 0; low.y + 0.25 * iz <= high.y; ++iz)
+		for (int ix = 0; low.x + 0.25 * ix <= high.x; ++ix)
+		{
+			auto const z{low.y + 0.25 * iz};
+			auto const x{low.x + 0.25 * ix};
+			glm::dvec2 const p{x, z};
+			if (in_outline(Hole, p) && false == floor_under_point(Floor, p))
+				return false;
+		}
+	return true;
+}
+
+// every point of the holes, and half a metre round them, over a floor of the model (the pipe's own floor, or the opening's)
+bool floor_under_holes(crossing::result const &Made)
+{
+	auto const floor{floor_triangles(Made)};
+	for (auto const &hole : Made.holes)
+		if (false == floor_under_hole(floor, hole))
+			return false;
+	return true;
+}
+
+// the girders of a structure over two tracks stand outside both of them
+void check_girders_outside_tracks(crossing::result const &Made, crossing::site const &Site)
+{
+	glm::dvec2 const m{-Site.track.y, Site.track.x};
+	for (auto const &part : Made.mesh.parts())
+	{
+		if (part.name != "dzwigary" && part.name != "kratownice" && part.name != "balustrady")
+			continue;
+		for (auto const &p : part.points)
+		{
+			if (p.y < Site.formation + 0.1)
+				continue; // under the trough: the cross beams go from one girder to the other
+			auto const d{glm::dot(glm::dvec2{p.x, p.z}, m)};
+			// over the formation steel stands only outside the tracks, 2 m off the outer axes at least
+			CHECK(std::abs(d) > 2.25 + 1.9);
+		}
+	}
+}
+
+// the hole turns the same way at every corner
+bool convex_outline(std::vector<glm::dvec2> const &Hole)
+{
+	int turn{0};
+	bool convex{true};
+	for (std::size_t i = 0; i < Hole.size(); ++i)
+	{
+		auto const &a{Hole[i]};
+		auto const &b{Hole[(i + 1) % Hole.size()]};
+		auto const &c{Hole[(i + 2) % Hole.size()]};
+		auto const cross{(b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x)};
+		if (std::abs(cross) < 1e-9)
+			continue;
+		int const sign{cross > 0.0 ? 1 : -1};
+		if (turn == 0)
+			turn = sign;
+		else if (sign != turn)
+			convex = false;
+	}
+	return convex;
 }
 
 } // namespace
@@ -139,20 +209,7 @@ TEST_CASE("crossing: two tracks get the girders outside both of them, never betw
 		options.clearance = 4.0;
 		auto const made{crossing::build(site, options)};
 		REQUIRE(made.built);
-		glm::dvec2 const m{-site.track.y, site.track.x};
-		for (auto const &part : made.mesh.parts())
-		{
-			if (part.name != "dzwigary" && part.name != "kratownice" && part.name != "balustrady")
-				continue;
-			for (auto const &p : part.points)
-			{
-				if (p.y < site.formation + 0.1)
-					continue; // under the trough: the cross beams go from one girder to the other
-				auto const d{glm::dot(glm::dvec2{p.x, p.z}, m)};
-				// over the formation steel stands only outside the tracks, 2 m off the outer axes at least
-				CHECK(std::abs(d) > 2.25 + 1.9);
-			}
-		}
+		check_girders_outside_tracks(made, site);
 	}
 }
 
@@ -166,7 +223,9 @@ TEST_CASE("crossing: the ground laid round a hole covers its cells outside it, o
 	double area{0.0};
 	for (std::size_t i = 0; i < triangles.size(); i += 3)
 	{
-		auto const &a{triangles[i]}, &b{triangles[i + 1]}, &c{triangles[i + 2]};
+		auto const &a{triangles[i]};
+		auto const &b{triangles[i + 1]};
+		auto const &c{triangles[i + 2]};
 		area += 0.5 * std::abs((b.x - a.x) * (c.z - a.z) - (c.x - a.x) * (b.z - a.z));
 		for (auto const *p : {&a, &b, &c})
 		{
@@ -197,21 +256,7 @@ TEST_CASE("crossing: the holes are convex, so the ground laid round them is cut 
 				for (auto const &hole : made.holes)
 				{
 					REQUIRE(hole.size() >= 3);
-					int turn{0};
-					bool convex{true};
-					for (std::size_t i = 0; i < hole.size(); ++i)
-					{
-						auto const &a{hole[i]}, &b{hole[(i + 1) % hole.size()]}, &c{hole[(i + 2) % hole.size()]};
-						auto const cross{(b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x)};
-						if (std::abs(cross) < 1e-9)
-							continue;
-						int const sign{cross > 0.0 ? 1 : -1};
-						if (turn == 0)
-							turn = sign;
-						else if (sign != turn)
-							convex = false;
-					}
-					CHECK(convex);
+					CHECK(convex_outline(hole));
 				}
 			}
 }
@@ -236,7 +281,7 @@ TEST_CASE("crossing: the earth heaped along a structure starts on it and ends in
 		if (false == made.built)
 			continue;
 		CHECK(false == made.skirts.empty());
-		auto const ground = [&](glm::dvec2 const &P) {
+		auto const ground = [&site](glm::dvec2 const &P) {
 			double h{0.0};
 			site.ground(P, h);
 			return h;

@@ -46,7 +46,7 @@ Where it was worth it, a test fits the missing parameter to a real vehicle or bu
   - The valves CV1, CV1_R, CV1_L_TR, the W, K and Hik variants, SW, NESt3 and M483 (`brake cycle: the valves the game knows…`).
   - An Oerlikon valve named with -ED or AL2 without ESt3 (its relays `TPrzekED` and `TPrzekCiagly`).
   - The brake materials FR513, FR510, P10yBg and P10yBgu (`brake cycle: every material…`).
-  - The handles test, D2, Westinghouse, MHZ_EN57 and St113 fitted to an EU07.
+  - The handles test, D2, Westinghouse, MHZ_EN57 and St113 fitted to an EU07; the positions of the D2 (`brake handles: the positions of the Knorr D2`).
   - A `CompressorList`, a `PmaxList` and a `Headlights` section.
   - The rear cab's compressor limits (`MinCP_B`, `MaxCP_B`).
   - The controller of the electrodynamic brake apart from the local brake (`SplitEDPneumaticBrake`).

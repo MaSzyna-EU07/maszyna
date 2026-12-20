@@ -31,13 +31,13 @@ constexpr double degree{std::numbers::pi / 180.0};
 // the given model of derailment for the test, restored after it
 class model_setting {
 public:
-	explicit model_setting(global_settings::derailment_model Model) : m_previous{Global.derailment} { Global.derailment = Model; }
+	explicit model_setting(global_settings::derailment_model Model) { Global.derailment = Model; }
 	~model_setting() { Global.derailment = m_previous; }
 	model_setting(model_setting const &) = delete;
 	model_setting &operator=(model_setting const &) = delete;
 
 private:
-	global_settings::derailment_model m_previous;
+	global_settings::derailment_model m_previous{Global.derailment};
 };
 
 // EU07 (4E of data/fiz): its dimensions and the centre of gravity of its body
@@ -394,9 +394,9 @@ TEST_CASE("derail motion: the ground of the scenery") {
 	SUBCASE("the triangles of the terrain") {
 		std::vector<dm::mesh_ground::triangle> triangles;
 		// a square 10 m wide at 2 m rising to 4 m along x, and a roof over half of it at 10 m
-		triangles.push_back({glm::dvec3{0.0, 2.0, 0.0}, glm::dvec3{10.0, 4.0, 0.0}, glm::dvec3{10.0, 4.0, 10.0}});
-		triangles.push_back({glm::dvec3{0.0, 2.0, 0.0}, glm::dvec3{10.0, 4.0, 10.0}, glm::dvec3{0.0, 2.0, 10.0}});
-		triangles.push_back({glm::dvec3{0.0, 10.0, 0.0}, glm::dvec3{5.0, 10.0, 0.0}, glm::dvec3{0.0, 10.0, 10.0}});
+		triangles.emplace_back(dm::mesh_ground::triangle{glm::dvec3{0.0, 2.0, 0.0}, glm::dvec3{10.0, 4.0, 0.0}, glm::dvec3{10.0, 4.0, 10.0}});
+		triangles.emplace_back(dm::mesh_ground::triangle{glm::dvec3{0.0, 2.0, 0.0}, glm::dvec3{10.0, 4.0, 10.0}, glm::dvec3{0.0, 2.0, 10.0}});
+		triangles.emplace_back(dm::mesh_ground::triangle{glm::dvec3{0.0, 10.0, 0.0}, glm::dvec3{5.0, 10.0, 0.0}, glm::dvec3{0.0, 10.0, 10.0}});
 		dm::mesh_ground const terrain{triangles, glm::dvec2{-5.0, -5.0}, glm::dvec2{15.0, 15.0}, 2.0};
 		CHECK(terrain.size() == 3);
 		CHECK(*terrain.height(5.0, 5.0, 8.0) == doctest::Approx(3.0));

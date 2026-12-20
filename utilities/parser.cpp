@@ -50,6 +50,13 @@ inline bool startsWithBOM(const std::string &s)
 }
 
 // reads the file in one go into the buffer. returns: false if it can't be read
+// the parsers of this thread read a scenery ahead of its load (cParser::ReadAhead())
+bool &reading_ahead()
+{
+	thread_local bool ahead{false};
+	return ahead;
+}
+
 bool readWholeFile(std::filesystem::path const &Name, std::string &Buffer)
 {
 	std::ifstream file(Name, std::ios_base::binary);
@@ -175,7 +182,7 @@ cParser::cParser(std::string const &Stream, buffertype const Type, std::string P
 		}
 		}
 		// content of *.inc files is potentially grouped together
-		if (Stream.size() >= 4 && ToLower(Stream.substr(Stream.size() - 4)) == ".inc")
+		if (Stream.size() >= 4 && ToLower(Stream.substr(Stream.size() - 4)) == ".inc" && false == reading_ahead())
 		{
 			mIncFile = true;
 			scene::Groups.create();
@@ -215,6 +222,16 @@ cParser::cParser(parser_tape::reader &Tape) : m_replay{&Tape}
 {
 	mSize = static_cast<std::streamoff>(Tape.size());
 	mLine = Tape.current().line;
+}
+
+void cParser::ReadAhead(bool const Ahead)
+{
+	reading_ahead() = Ahead;
+}
+
+bool cParser::ReadingAhead()
+{
+	return reading_ahead();
 }
 
 // destructor
@@ -570,26 +587,10 @@ void cParser::skipIncludeBlock() {
 	} while (t != "end" && !t.empty());
 }
 
-void cParser::startIncludeFromParser(cParser& srcParser, bool ToLower, std::string includefile) {
-	replace_slashes(includefile);
-
-	const bool allowTraction =
-		true == LoadTraction ||
-		(false == contains(includefile, "tr/") && false == contains(includefile, "tra/"));
-
-	if (!allowTraction) {
-		// skip include block until "end" (original behavior in token-mode include)
-		skipIncludeBlock();
-		return;
-	}
-
-	// layers are named by their files relative to the scenery folder; the terrain files (.txtf) come from includes made up by
-	// the loader, relative to the folder of the simulator
-	auto layername{mPath + includefile};
-	layername = (layername.starts_with(Global.asCurrentSceneryPath) ? layername.substr(Global.asCurrentSceneryPath.size()) : includefile);
-
-	const bool isTerrain = contains(includefile, "_ter.scm");
-	if (isTerrain && true == Global.file_binary_terrain_state) {
+// leaves the include of a terrain file out where the terrain comes from elsewhere; true if it did
+bool cParser::leaveTerrainOut(cParser &srcParser, std::string const &includefile, std::string const &layername) {
+	// the thread reading ahead doesn't look at the state of the binary terrain, which the load sets
+	if (false == reading_ahead() && true == Global.file_binary_terrain_state) {
 		WriteLog("SBT found, ignoring: " + includefile);
 		readParameters(srcParser); // preserve original side-effect: still consume parameters
 		++Global.file_binary_terrain_skipped;
@@ -600,25 +601,21 @@ void cParser::startIncludeFromParser(cParser& srcParser, bool ToLower, std::stri
 			scene::Layers.layer(scene::Layers.open(layername, include_site())).binary = true;
 			scene::Layers.close();
 		}
-		return;
+		return true;
 	}
 
-	if (isTerrain && Global.test.skip_assets()) {
+	if (Global.test.skip_assets()) {
 		// a test run without the assets (test.noassets) leaves the terrain files out unread, as the game does when the geometry
 		// comes from the binary terrain above. they hold the terrain and the decoration: triangles, lines, model instances
 		WriteLog("Terrain include: " + includefile + " left out (test.noassets)");
 		readParameters(srcParser); // the parameters of the include go with it
-		return;
+		return true;
 	}
+	return false;
+}
 
-	if (Global.ParserLogIncludes) {
-		if (isTerrain) WriteLog("including terrain: " + includefile);
-		else {
-			// WriteLog("including: " + includefile);
-		}
-	}
-
-	auto includeparameters{readParameters(srcParser)};
+// replays the tape of the include recorded before in place of the file, if there is one; true if it did
+bool cParser::takeIncludeTape(std::string const &includefile, std::vector<std::string> const &includeparameters) {
 	if (mTapes)
 	{
 		if (auto tape{mTapes(includefile, includeparameters)}; tape != nullptr)
@@ -627,14 +624,14 @@ void cParser::startIncludeFromParser(cParser& srcParser, bool ToLower, std::stri
 			mIncludeTape = std::move(tape);
 			mIncludeParser = std::make_shared<cParser>(*mIncludeTape);
 			mIncludeParser->autoclear(m_autoclear);
-			return;
+			return true;
 		}
 	}
-	if (m_recorder != nullptr)
-	{
-		// an include of the outermost file: where the runs of the map and of the scenario part on the tape (world_logic_cache::split_tape)
-		m_recorder->tape->mark_include();
-	}
+	return false;
+}
+
+// opens the file of the include with a parser of its own
+void cParser::openIncludeFile(std::string const &includefile, std::vector<std::string> includeparameters) {
 	auto const parentname{Name()};
 	mIncludeParser = std::make_shared<cParser>(
 		includefile, /*buffer_FILE*/ static_cast<buffertype>(/*buffer_FILE*/ 0), mPath, LoadTraction, std::move(includeparameters)
@@ -671,31 +668,77 @@ void cParser::startIncludeFromParser(cParser& srcParser, bool ToLower, std::stri
 	if (mIncludeParser->mSize <= 0) {
 		ErrorLog("Bad include: can't open file \"" + includefile + "\"");
 	}
+}
 
+// tells the scenery layers of the file of the include
+void cParser::openIncludeLayer(std::string const &includefile, std::string const &layername) {
+	mIncludeParser->sceneryLayers = true;
+	// content of an included scenery file forms a layer of its own. *.inc files are node templates
+	// reused all over the scenery, so their content stays in the layer of the file which includes them
+	if (mIncludeParser->mIncFile)
+	{
+		scene::Layers.template_used(includefile);
+		// include of a template made directly by a layer file is handled by the editor as a whole. templates
+		// included by that template are a part of it
+		auto const site{include_site()};
+		if (false == site.fixed && scene::Layers.instance() == 0 && mIncludeParser->mSize > 0)
+		{
+			scene::Layers.instance_begin(includefile, site.span);
+			mIncludeParser->mInstanceFile = true;
+		}
+	}
+	else if (mIncludeParser->mSize > 0)
+	{
+		auto site{include_site()};
+		site.parameters = false == mIncludeParser->parameters.empty();
+		scene::Layers.open(layername, site);
+		mIncludeParser->mLayerFile = true;
+	}
+}
+
+void cParser::startIncludeFromParser(cParser& srcParser, bool ToLower, std::string includefile) {
+	replace_slashes(includefile);
+
+	const bool allowTraction =
+		true == LoadTraction ||
+		(false == contains(includefile, "tr/") && false == contains(includefile, "tra/"));
+
+	if (!allowTraction) {
+		// skip include block until "end" (original behavior in token-mode include)
+		skipIncludeBlock();
+		return;
+	}
+
+	// layers are named by their files relative to the scenery folder; the terrain files (.txtf) come from includes made up by
+	// the loader, relative to the folder of the simulator
+	auto layername{mPath + includefile};
+	layername = (layername.starts_with(Global.asCurrentSceneryPath) ? layername.substr(Global.asCurrentSceneryPath.size()) : includefile);
+
+	const bool isTerrain = contains(includefile, "_ter.scm");
+	if (isTerrain && leaveTerrainOut(srcParser, includefile, layername)) {
+		return;
+	}
+
+	if (Global.ParserLogIncludes) {
+		if (isTerrain) WriteLog("including terrain: " + includefile);
+		else {
+			// WriteLog("including: " + includefile);
+		}
+	}
+
+	auto includeparameters{readParameters(srcParser)};
+	if (takeIncludeTape(includefile, includeparameters)) {
+		return;
+	}
+	if (m_recorder != nullptr)
+	{
+		// an include of the outermost file: where the runs of the map and of the scenario part on the tape (world_logic_cache::split_tape)
+		m_recorder->tape->mark_include();
+	}
+	openIncludeFile(includefile, std::move(includeparameters));
 	if (sceneryLayers)
 	{
-		mIncludeParser->sceneryLayers = true;
-		// content of an included scenery file forms a layer of its own. *.inc files are node templates
-		// reused all over the scenery, so their content stays in the layer of the file which includes them
-		if (mIncludeParser->mIncFile)
-		{
-			scene::Layers.template_used(includefile);
-			// include of a template made directly by a layer file is handled by the editor as a whole. templates
-			// included by that template are a part of it
-			auto const site{include_site()};
-			if (false == site.fixed && scene::Layers.instance() == 0 && mIncludeParser->mSize > 0)
-			{
-				scene::Layers.instance_begin(includefile, site.span);
-				mIncludeParser->mInstanceFile = true;
-			}
-		}
-		else if (mIncludeParser->mSize > 0)
-		{
-			auto site{include_site()};
-			site.parameters = false == mIncludeParser->parameters.empty();
-			scene::Layers.open(layername, site);
-			mIncludeParser->mLayerFile = true;
-		}
+		openIncludeLayer(includefile, layername);
 	}
 }
 
@@ -821,7 +864,7 @@ void cParser::startRecording(parser_tape::writer &Tape)
 	Tape.begin(Name(), parser_state(*this));
 }
 
-void cParser::recordFile(std::string const &Name)
+void cParser::recordFile(std::string const &Name) const
 {
 	if (m_recorder != nullptr && mIncludeTape == nullptr)
 	{
@@ -850,7 +893,7 @@ void cParser::SkipUntil(std::string_view const Endmark)
 	}
 }
 
-void cParser::recordToken(std::string const &Token)
+void cParser::recordToken(std::string const &Token) const
 {
 	if (Token.empty() || mIncludeTape != nullptr)
 	{
@@ -1132,7 +1175,7 @@ std::size_t cParser::count()
 void cParser::addCommentStyle(std::string const &Commentstart, std::string const &Commentend)
 {
 
-	mComments.insert(commentmap::value_type(Commentstart, Commentend));
+	mComments.try_emplace(Commentstart, Commentend);
 	// the character lookup depends on the comment marks
 	mCharClassesValid = false;
 }

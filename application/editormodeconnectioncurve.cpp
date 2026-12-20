@@ -275,8 +275,7 @@ bool editor_mode::curve_of(TTrack &Track, editor_track::straight_tolerance const
 		return false;
 	editor_track::curve curve;
 	editor_track::chain chain;
-	std::string error;
-	if (false == editor_track::find_curve(*base, Tolerance, Gauge, curve) || false == editor_track::find_chain(curve.from, curve.to, chain, error, true))
+	if (std::string error; false == editor_track::find_curve(*base, Tolerance, Gauge, curve) || false == editor_track::find_chain(curve.from, curve.to, chain, error, true))
 		return false;
 	for (auto const &part : editor_track::chain_parts(chain))
 		if (std::ranges::find(part.tracks, base) != part.tracks.end())
@@ -516,16 +515,16 @@ void editor_mode::insert_curved_connection()
 			return fail(STR("The outer track can't be followed"));
 		// the chainage of the point projected onto the line between the samples
 		auto const chainage_of = [&](glm::dvec3 const &Point) {
-			double best{std::numeric_limits<double>::max()};
+			double innerBest{std::numeric_limits<double>::max()};
 			double chainage{0.0};
 			for (std::size_t i = 0; i + 1 < samples.size(); ++i)
 			{
 				auto const a{plan_of(samples[i].position)};
 				auto const run{plan_of(samples[i + 1].position) - a};
 				auto const t{std::clamp(glm::dot(plan_of(Point) - a, run) / std::max(1e-12, glm::dot(run, run)), 0.0, 1.0)};
-				if (auto const distance{glm::length(plan_of(Point) - (a + run * t))}; distance < best)
+				if (auto const distance{glm::length(plan_of(Point) - (a + run * t))}; distance < innerBest)
 				{
-					best = distance;
+					innerBest = distance;
 					chainage = samples[i].chainage + (samples[i + 1].chainage - samples[i].chainage) * t;
 				}
 			}
@@ -947,6 +946,121 @@ bool editor_mode::slide_curved_connection(TTrack &Switch, double const Distance,
 	return true;
 }
 
+namespace
+{
+
+double constexpr kCrossoverFollow{25.0};
+double constexpr kCrossoverLeave{50.0};
+
+// how much the route went up at the point beside it, and how far the point is from it
+double crossover_change_at(std::vector<editor_track::route_sample> const &After, std::vector<editor_track::route_sample> const &Before, glm::dvec3 const &Point, double &Distance, double &Chainage)
+{
+	Distance = std::numeric_limits<double>::max();
+	Chainage = 0.0;
+	for (std::size_t i = 0; i + 1 < After.size(); ++i)
+	{
+		auto const a{plan_of(After[i].position)};
+		auto const run{plan_of(After[i + 1].position) - a};
+		auto const t{std::clamp(glm::dot(plan_of(Point) - a, run) / std::max(1e-12, glm::dot(run, run)), 0.0, 1.0)};
+		if (auto const distance{glm::length(plan_of(Point) - (a + run * t))}; distance < Distance)
+		{
+			Distance = distance;
+			Chainage = After[i].chainage + (After[i + 1].chainage - After[i].chainage) * t;
+		}
+	}
+	auto const weight{std::clamp((kCrossoverLeave - Distance) / (kCrossoverLeave - kCrossoverFollow), 0.0, 1.0)};
+	return weight * (editor_track::sampled_elevation(After, Chainage) - editor_track::sampled_elevation(Before, Chainage));
+}
+
+// the change of each point of the other line and how far it is from the route; false when none of them moved
+bool crossover_changes(std::vector<editor_track::route_sample> const &After, std::vector<editor_track::route_sample> const &Before, std::vector<editor_track::route_sample> const &Samples, std::vector<double> &Changes, std::vector<double> &Distances)
+{
+	Changes.assign(Samples.size(), 0.0);
+	Distances.assign(Samples.size(), 0.0);
+	bool any{false};
+	for (std::size_t i = 0; i < Samples.size(); ++i)
+	{
+		double chainage;
+		Changes[i] = crossover_change_at(After, Before, Samples[i].position, Distances[i], chainage);
+		any = any || std::abs(Changes[i]) > 0.001;
+	}
+	return any;
+}
+
+// where the grade line of the route breaks, the other line breaks too; and where it starts and stops running beside the route
+std::vector<double> crossover_breaks(std::vector<profile::pvi> const &Points, std::vector<editor_track::route_sample> const &After, std::vector<editor_track::route_sample> const &Samples, std::vector<double> const &Distances, double const Length)
+{
+	std::vector<double> breaks;
+	for (auto const &point : Points)
+	{
+		auto const at{editor_track::sampled_position(After, point.chainage)};
+		double best{std::numeric_limits<double>::max()};
+		double chainage{0.0};
+		for (auto const &sample : Samples)
+			if (auto const distance{plan_distance(sample.position, at)}; distance < best)
+			{
+				best = distance;
+				chainage = sample.chainage;
+			}
+		if (best < kCrossoverFollow && chainage > 0.5 && chainage < Length - 0.5)
+			breaks.push_back(chainage);
+	}
+	// and where it starts and stops running beside the route
+	for (std::size_t i = 1; i < Samples.size(); ++i)
+		for (auto const bound : {kCrossoverFollow, kCrossoverLeave})
+			if ((Distances[i - 1] < bound) != (Distances[i] < bound) && Samples[i].chainage > 0.5 && Samples[i].chainage < Length - 0.5)
+				breaks.push_back(Samples[i].chainage);
+	std::ranges::sort(breaks);
+	breaks.erase(std::ranges::unique(breaks, [](double const A, double const B) { return std::abs(A - B) < 1.0; }).begin(), breaks.end());
+	return breaks;
+}
+
+// the change of the other line at the chainage: between the changes of the two samples around it
+double crossover_change_along(std::vector<editor_track::route_sample> const &Samples, std::vector<double> const &Changes, double const Chainage)
+{
+	auto const at{std::clamp(Chainage, Samples.front().chainage, Samples.back().chainage)};
+	auto const next{std::ranges::lower_bound(Samples, at, std::less{}, [](auto const &Sample) { return Sample.chainage; })};
+	if (next == Samples.begin())
+		return Changes.front();
+	if (next == Samples.end())
+		return Changes.back();
+	auto const i{static_cast<std::size_t>(std::distance(Samples.begin(), next))};
+	auto const f{(at - Samples[i - 1].chainage) / std::max(1e-9, Samples[i].chainage - Samples[i - 1].chainage)};
+	return Changes[i - 1] + (Changes[i] - Changes[i - 1]) * f;
+}
+
+// the track is one of the spans of the route
+bool route_has_track(editor_track::route const &Route, TTrack const *const Track)
+{
+	return std::any_of(Route.spans.begin(), Route.spans.end(), [&](auto const &Span) { return Span.track == Track; });
+}
+
+// the design of the other line changed by as much, with a point at each break
+std::vector<profile::pvi> crossover_design(profile::line const &Designed, std::vector<double> const &Breaks, std::function<double(double)> const &Change)
+{
+	std::vector<profile::pvi> points;
+	for (auto point : Designed.points)
+	{
+		point.elevation += Change(point.chainage);
+		points.push_back(point);
+	}
+	for (auto const chainage : Breaks)
+	{
+		profile::pvi point;
+		point.chainage = chainage;
+		point.elevation = profile::elevation(Designed, chainage) + Change(chainage);
+		points.push_back(point);
+	}
+	std::ranges::sort(points, [](auto const &Left, auto const &Right) { return Left.chainage < Right.chainage; });
+	std::vector<profile::pvi> line;
+	for (auto const &point : points)
+		if (line.empty() || point.chainage - line.back().chainage >= 0.5)
+			line.push_back(point);
+	return line;
+}
+
+} // namespace
+
 std::size_t editor_mode::follow_crossovers(std::vector<editor_track::route_sample> const &Before)
 {
 	auto &state{m_profile};
@@ -957,26 +1071,6 @@ std::size_t editor_mode::follow_crossovers(std::vector<editor_track::route_sampl
 	auto const changedline{state.line};
 	if (Before.size() < 2 || after.size() < 2)
 		return 0;
-	double constexpr follow{25.0};
-	double constexpr leave{50.0};
-	// how much the route went up at the point beside it, and how far the point is from it
-	auto const change_at = [&](glm::dvec3 const &Point, double &Distance, double &Chainage) {
-		Distance = std::numeric_limits<double>::max();
-		Chainage = 0.0;
-		for (std::size_t i = 0; i + 1 < after.size(); ++i)
-		{
-			auto const a{plan_of(after[i].position)};
-			auto const run{plan_of(after[i + 1].position) - a};
-			auto const t{std::clamp(glm::dot(plan_of(Point) - a, run) / std::max(1e-12, glm::dot(run, run)), 0.0, 1.0)};
-			if (auto const distance{glm::length(plan_of(Point) - (a + run * t))}; distance < Distance)
-			{
-				Distance = distance;
-				Chainage = after[i].chainage + (after[i + 1].chainage - after[i].chainage) * t;
-			}
-		}
-		auto const weight{std::clamp((leave - Distance) / (leave - follow), 0.0, 1.0)};
-		return weight * (editor_track::sampled_elevation(after, Chainage) - editor_track::sampled_elevation(Before, Chainage));
-	};
 	std::vector<TTrack const *> done;
 	std::size_t followed{0};
 	for (auto const &span : changedroute.spans)
@@ -990,7 +1084,7 @@ std::size_t editor_mode::follow_crossovers(std::vector<editor_track::route_sampl
 		// on the same grade line it goes with the route anyway, grade_line_follow sees to it; what a fit to the terrain leaves as it is stays
 		if ((m_profile.whole_grade_line && false == m_profile.fitting && on_route_grade_line(*other)) || (m_profile.fitting && m_nmt_state.stayed.contains(other)))
 			continue;
-		if (std::any_of(changedroute.spans.begin(), changedroute.spans.end(), [&](auto const &Span) { return Span.track == other; }) || std::find(done.begin(), done.end(), other) != done.end())
+		if (route_has_track(changedroute, other) || std::find(done.begin(), done.end(), other) != done.end())
 			continue;
 		done.push_back(other);
 		auto route{editor_track::run_route(*other, 3000.0)};
@@ -998,51 +1092,12 @@ std::size_t editor_mode::follow_crossovers(std::vector<editor_track::route_sampl
 		if (samples.size() < 2)
 			continue;
 		// the change of each point of the other line
-		std::vector changes(samples.size(), 0.0);
-		std::vector distances(samples.size(), 0.0);
-		bool any{false};
-		for (std::size_t i = 0; i < samples.size(); ++i)
-		{
-			double chainage;
-			changes[i] = change_at(samples[i].position, distances[i], chainage);
-			any = any || std::abs(changes[i]) > 0.001;
-		}
-		if (false == any)
+		std::vector<double> changes;
+		std::vector<double> distances;
+		if (false == crossover_changes(after, Before, samples, changes, distances))
 			continue;
-		auto const change = [&](double const Chainage) {
-			auto const at{std::clamp(Chainage, samples.front().chainage, samples.back().chainage)};
-			auto const next{std::ranges::lower_bound(samples, at, std::less{}, [](auto const &Sample) { return Sample.chainage; })};
-			if (next == samples.begin())
-				return changes.front();
-			if (next == samples.end())
-				return changes.back();
-			auto const i{static_cast<std::size_t>(std::distance(samples.begin(), next))};
-			auto const f{(at - samples[i - 1].chainage) / std::max(1e-9, samples[i].chainage - samples[i - 1].chainage)};
-			return changes[i - 1] + (changes[i] - changes[i - 1]) * f;
-		};
-		// where the grade line of the route breaks, the other line breaks too
-		std::vector<double> breaks;
-		for (auto const &point : changedline.points)
-		{
-			auto const at{editor_track::sampled_position(after, point.chainage)};
-			double best{std::numeric_limits<double>::max()};
-			double chainage{0.0};
-			for (auto const &sample : samples)
-				if (auto const distance{plan_distance(sample.position, at)}; distance < best)
-				{
-					best = distance;
-					chainage = sample.chainage;
-				}
-			if (best < follow && chainage > 0.5 && chainage < route.length - 0.5)
-				breaks.push_back(chainage);
-		}
-		// and where it starts and stops running beside the route
-		for (std::size_t i = 1; i < samples.size(); ++i)
-			for (auto const bound : {follow, leave})
-				if ((distances[i - 1] < bound) != (distances[i] < bound) && samples[i].chainage > 0.5 && samples[i].chainage < route.length - 0.5)
-					breaks.push_back(samples[i].chainage);
-		std::ranges::sort(breaks);
-		breaks.erase(std::ranges::unique(breaks, [](double const A, double const B) { return std::abs(A - B) < 1.0; }).begin(), breaks.end());
+		auto const change = [&samples, &changes](double const Chainage) { return crossover_change_along(samples, changes, Chainage); };
+		auto const breaks{crossover_breaks(changedline.points, after, samples, distances, route.length)};
 		profile_take(route, route.spans.front().track, route.spans.back().track);
 		auto const designed{m_profile.line};
 		std::vector<std::pair<TTrack *, editor_track::state>> states;
@@ -1058,24 +1113,7 @@ std::size_t editor_mode::follow_crossovers(std::vector<editor_track::route_sampl
 		join_last_steps();
 		// its design changed by as much
 		profile_take(route, route.spans.front().track, route.spans.back().track);
-		std::vector<profile::pvi> points;
-		for (auto point : designed.points)
-		{
-			point.elevation += change(point.chainage);
-			points.push_back(point);
-		}
-		for (auto const chainage : breaks)
-		{
-			profile::pvi point;
-			point.chainage = chainage;
-			point.elevation = profile::elevation(designed, chainage) + change(chainage);
-			points.push_back(point);
-		}
-		std::ranges::sort(points, [](auto const &Left, auto const &Right) { return Left.chainage < Right.chainage; });
-		std::vector<profile::pvi> line;
-		for (auto const &point : points)
-			if (line.empty() || point.chainage - line.back().chainage >= 0.5)
-				line.push_back(point);
+		auto line{crossover_design(designed, breaks, change)};
 		if (line.size() >= 2)
 		{
 			m_profile.line = designed;

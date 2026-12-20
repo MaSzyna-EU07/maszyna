@@ -32,22 +32,30 @@ struct catenary_settings {
 };
 extern catenary_settings CatenarySettings;
 
+// dodatkowe dopiski przęsła dla catenary_span_assign (rope2, spread, pull - opisane niżej); nullptr = nie podane
+struct catenary_span_extras {
+    glm::dvec3 const *rope2 { nullptr };
+    bool const *rope2set { nullptr };
+    double const *spread { nullptr };
+    double const *pull { nullptr };
+};
+
 // przypisuje przęsłu typ sieci z dopisku "type" i dobiera rozstaw wieszaków; wołane po wczytaniu punktów przęsła.
 // pusty symbol albo wyłączone rysowanie wg typu zostawia przęsło rysowane po staremu
 // Messenger, Contact: naciąg liny nośnej i przewodów jezdnych w daN zamiast naciągu typu (dopisek "tension"); 0 = jak w typie
-// Rope2: końce drugiej liny nośnej podane w wpisie ("rope2 start|end x y z", kotwienie z dwiema liniami): [0] start, [1] koniec,
-// Rope2set - które podane
-// Spread: rozstaw przewodów jezdnych w uchwytach na początku i końcu (dopisek "spread start|end <m>", ramiona 6207/6208); 0 = jak w typie
+// Extra.rope2: końce drugiej liny nośnej podane w wpisie ("rope2 start|end x y z", kotwienie z dwiema liniami): [0] start, [1] koniec,
+// Extra.rope2set - które podane
+// Extra.spread: rozstaw przewodów jezdnych w uchwytach na początku i końcu (dopisek "spread start|end <m>", ramiona 6207/6208); 0 = jak w typie
 void catenary_span_assign( TTraction &Traction, std::string const &Symbol, double Messenger = 0.0, double Contact = 0.0,
-    glm::dvec3 const *Rope2 = nullptr, bool const *Rope2set = nullptr, double const *Spread = nullptr, double const *Pull = nullptr );
-// Pull (dopisek "pull <od> <całość>"): przęsło jest częścią rozpiętości między podwieszeniami przedzielonej odciągami sieci - zaczyna się
+    catenary_span_extras const &Extra = {} );
+// Extra.pull (dopisek "pull <od> <całość>"): przęsło jest częścią rozpiętości między podwieszeniami przedzielonej odciągami sieci - zaczyna się
 // <od> m od pierwszego podwieszenia rozpiętości o długości <całość>. Wieszaki z tablicy dla całej rozpiętości, przy odciągu bez linki Y
 // izolator sekcyjny w przęśle (dopisek "gap contact <od> <do>" / "gap messenger <od> <do>"): odcinki przewodów jezdnych i liny nośnej,
 // w których miejscu stoi izolator - nie rysowane, razem z wieszakami w nich. Odległości w planie od pierwszego końca przęsła (pPoint1),
 // wzdłuż kierunku przęsła; Contact / Messenger nullptr = bez przerwy
-void catenary_span_gaps( TTraction &Traction, double const *Contact, double const *Messenger );
+void catenary_span_gaps( TTraction const &Traction, double const *Contact, double const *Messenger );
 // słupy bez Y na początku i końcu przęsła (dopisek "noy start|end")
-void catenary_span_no_y( TTraction &Traction, bool Start, bool End );
+void catenary_span_no_y( TTraction const &Traction, bool Start, bool End );
 // przerwa w przewodach jezdnych (izolator sekcyjny), w planie od pPoint1; false - bez przerwy
 bool catenary_span_contact_gap( TTraction const &Traction, double &From, double &To );
 // punkt liny nośnej (Messenger) albo osi przewodów jezdnych w odległości Along w planie od pierwszego końca przęsła, z przęsła

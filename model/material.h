@@ -110,7 +110,7 @@ private:
     // fills the alternative texture sets from provided pools, one set per entry of the longest pool
     void
         build_texture_variants( std::vector<variant_binding> const &Bindings, bool const Loadnow );
-        void log_error(const std::string &str);
+        void log_error(const std::string &str) const;
 
 // members
     // priorities for textures, shader, opacity
@@ -143,7 +143,7 @@ private:
 class material_manager {
 
 public:
-    material_manager() { m_materials.emplace_back( opengl_material() ); } // empty bindings for null material
+    material_manager() { m_materials.emplace_back(); } // empty bindings for null material
 
     material_handle
         create( std::string const &Filename, bool const Loadnow );

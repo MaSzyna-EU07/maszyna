@@ -46,7 +46,7 @@ struct scenery_desc {
 	std::vector<std::pair<std::string, std::string>> links;
 	std::vector<trainset_desc> trainsets;
 
-	std::string title() {
+	std::string title() const {
 		if (!name.empty())
 			return name;
 		else
@@ -59,7 +59,7 @@ public:
 	explicit scenery_scanner(ui::vehicles_bank &bank);
 
 	std::vector<scenery_desc> scenarios;
-	std::map<std::string, std::vector<scenery_desc*>> categories;
+	std::map<std::string, std::vector<scenery_desc*>, std::less<>> categories;
 
 	void scan();
 

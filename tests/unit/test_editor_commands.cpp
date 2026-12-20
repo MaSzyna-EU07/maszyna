@@ -21,7 +21,11 @@ TEST_CASE("editor commands: every command has a name, a description, an icon and
 		// a description says more than the name
 		CHECK(std::strlen(item.description) > std::strlen(item.label));
 		CHECK(item.picture != editor_icons::icon::count);
-		CHECK(item.key.key != 0);
+		// the files of the scenery are opened and their versions saved from the File menu alone
+		if (item.id == command::open_scenery || item.id == command::save_version)
+			CHECK(item.key.key == 0);
+		else
+			CHECK(item.key.key != 0);
 		CHECK(item.where != 0);
 	}
 }
@@ -30,7 +34,9 @@ TEST_CASE("editor commands: the keys keep to the rules") {
 	for (auto const &item : all()) {
 		CAPTURE(item.label);
 		CAPTURE(editor_commands::text(item.key));
-		CHECK(editor_commands::allowed(item.key));
+		// a command of the menu alone has no key to keep to them
+		if (item.key.key != 0)
+			CHECK(editor_commands::allowed(item.key));
 	}
 	// the main functions alone on F1-F12
 	CHECK(editor_commands::text(editor_commands::of(command::help).key) == "F1");
@@ -51,7 +57,8 @@ TEST_CASE("editor commands: no two commands share a key where both work") {
 	auto const commands{all()};
 	for (std::size_t a = 0; a < commands.size(); ++a) {
 		for (std::size_t b = a + 1; b < commands.size(); ++b) {
-			if (false == (commands[a].key == commands[b].key) || (commands[a].where & commands[b].where) == 0)
+			// two commands of the menu alone share no key: they have none
+			if (commands[a].key.key == 0 || false == (commands[a].key == commands[b].key) || (commands[a].where & commands[b].where) == 0)
 				continue;
 			CAPTURE(commands[a].label);
 			CAPTURE(commands[b].label);

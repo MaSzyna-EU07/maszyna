@@ -68,7 +68,9 @@ void network::connection::catch_up()
 			continue;
 		}
 
-		messages.push_back(msg);
+		// a damaged record gives nothing to send
+		if (msg != nullptr)
+			messages.push_back(msg);
 	}
 
 	backbuffer_pos = backbuffer->tellg();
@@ -148,8 +150,8 @@ void network::server::handle_message(std::shared_ptr<connection> conn, const mes
 	else if (msg.type == message::REQUEST_COMMAND) {
 		const auto& cmd = dynamic_cast<const request_command&>(msg);
 
-		for (auto const &kv : cmd.commands)
-			client_commands_queue.try_emplace(kv.first, kv.second);
+		// a second message of the same frame for the same recipient adds to the first, rather than being lost (a key let go)
+		add_to_dequemap(client_commands_queue, cmd.commands);
 	}
 }
 

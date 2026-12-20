@@ -416,6 +416,30 @@ uploader::HostCopyLimits uploader::probeHostCopy(VkFormat Format) const
 		log_info(std::format("the textures of format {} are filled through staging buffers: images filled by the host go to the memory of the host", static_cast<int>(Format)));
 		return limits;
 	}
+	// without resizable bar the device memory the host sees is a window of a few hundred megabytes: the textures filled by the host
+	// fill it, and the ones after them go to the memory of the host, where every frame reads them across the bus. a discrete card
+	// goes to the staging buffers by the rule below anyway; this one keeps any other device with such a window (a virtual gpu)
+	VkPhysicalDeviceMemoryProperties const *memory{nullptr};
+	vmaGetMemoryProperties(m_allocator->handle(), &memory);
+	auto const heap{memory->memoryHeaps[memory->memoryTypes[memorytype].heapIndex].size};
+	if (auto const largest{std::ranges::max(std::span{memory->memoryHeaps, memory->memoryHeapCount}, {}, [](VkMemoryHeap const &Heap) { return ((Heap.flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) != 0) ? Heap.size : VkDeviceSize{0}; })};
+	    (largest.flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) != 0 && (heap < largest.size / 2))
+	{
+		log_info(std::format("the textures of format {} are filled through staging buffers: images filled by the host go to a window of the device memory of {} MiB", static_cast<int>(Format), heap >> 20));
+		return limits;
+	}
+	if ((memoryflags & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) != 0)
+	{
+		// on a graphics card of its own that is the part of its memory the host can write to (resizable bar): each new block of it the
+		// allocator takes while the game runs held up the next present for 60-90 ms (a geforce rtx 5060 laptop gpu)
+		VkPhysicalDeviceProperties physical{};
+		vkGetPhysicalDeviceProperties(m_physical, &physical);
+		if (physical.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU)
+		{
+			log_info(std::format("the textures of format {} are filled through staging buffers: images filled by the host go to the memory of the graphics card the host can write to", static_cast<int>(Format)));
+			return limits;
+		}
+	}
 #ifdef __APPLE__
 	// moltenvk copies the contents of mapped memory into the texture when an image is bound to it, with a row of the image's level
 	// size over its height in texels, which is too short for the rows of blocks of a compressed format (the AGX driver asserts
@@ -512,17 +536,22 @@ bool uploader::upload(std::shared_ptr<image> const &Image, void const *Data, VkD
 	return true;
 }
 
-bool uploader::prepare(std::shared_ptr<image> const &Image, void const *Data, VkDeviceSize Size, std::vector<level> const &Levels, bool const Mipmaps, prepared &Upload) // NOSONAR: bytes of any kind, copied as they are (memcpy) into the staging buffer
+bool uploader::prepare(std::shared_ptr<image> const &Image, void const *Data, VkDeviceSize Size, std::vector<level> const &Levels, bool const Mipmaps, prepared &Upload, // NOSONAR: bytes of any kind, copied as they are (memcpy) into the staging buffer
+                       std::shared_ptr<buffer> const &Staging)
 {
 	Upload.target = Image;
 	Upload.levels = Levels;
 	Upload.mipmaps = Mipmaps;
-	Upload.staging = std::make_shared<buffer>();
-	if ((false == Upload.staging->create(*m_allocator, Size, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, memory_kind::upload, "upload staging")) || (Upload.staging->mapped() == nullptr))
+	Upload.staging = Staging;
+	if ((Upload.staging == nullptr) || (Upload.staging->size() < Size))
 	{
-		log_error("no staging buffer of " + memory_size_string(Size) + " for an upload");
-		Upload = prepared{};
-		return false;
+		Upload.staging = std::make_shared<buffer>();
+		if ((false == Upload.staging->create(*m_allocator, Size, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, memory_kind::upload, "upload staging")) || (Upload.staging->mapped() == nullptr))
+		{
+			log_error("no staging buffer of " + memory_size_string(Size) + " for an upload");
+			Upload = prepared{};
+			return false;
+		}
 	}
 	std::memcpy(Upload.staging->mapped(), Data, static_cast<std::size_t>(Size));
 	Upload.staging->flush(0, Size);
@@ -1041,8 +1070,7 @@ void vulkan14_texture::make_job()
 
 void vulkan14_texture::publish(bool const Force)
 {
-	int expected{job_done};
-	if (false == m_job.compare_exchange_strong(expected, job_making))
+	if (int expected{job_done}; false == m_job.compare_exchange_strong(expected, job_making))
 	{
 		return;
 	}
@@ -1139,16 +1167,16 @@ vulkan14_texture::make_result vulkan14_texture::make_image(texture_format const 
 		return failed();
 	}
 	auto const &levels{texels.levels};
-	auto const size{texels.bytes};
+	auto const uploadSize{texels.bytes};
 	std::uint8_t const *source{texels.expanded.empty() ? data.data() : texels.expanded.data()};
-	if (auto const available{texels.expanded.empty() ? data.size() : texels.expanded.size()}; levels.empty() || (size > available) || (data_width == 0) || (data_height == 0))
+	if (auto const available{texels.expanded.empty() ? data.size() : texels.expanded.size()}; levels.empty() || (uploadSize > available) || (data_width == 0) || (data_height == 0))
 	{
 		ErrorLog("Bad texture: \"" + name + "\" holds less data than its size needs", logtype::texture);
 		return failed();
 	}
 
 	// published by m_made (made now, or by publish() of the thread of the renderer)
-	m_passesalphatest = texels_pass_alpha_test(format, alpha_source{source, size, data_alphakept, Background});
+	m_passesalphatest = texels_pass_alpha_test(format, alpha_source{source, uploadSize, data_alphakept, Background});
 
 	// a single level is made into the whole chain on the gpu, as glGenerateMipmap() does for the opengl renderer
 	auto const generate{(levels.size() == 1) && (false == format.compressed) && m_resources.uploads->can_blit(format.format)};
@@ -1179,14 +1207,14 @@ vulkan14_texture::make_result vulkan14_texture::make_image(texture_format const 
 	else if (Background)
 	{
 		// the staging buffer filled here, the copies recorded by the thread of the renderer
-		if (false == m_resources.uploads->prepare(image, source, size, levels, generate, m_madeupload))
+		if (false == m_resources.uploads->prepare(image, source, uploadSize, levels, generate, m_madeupload))
 		{
 			ErrorLog("Bad texture: \"" + name + "\" couldn't be uploaded", logtype::texture);
 			return failed();
 		}
 		staged = true;
 	}
-	else if (false == m_resources.uploads->upload(image, source, size, levels, generate))
+	else if (false == m_resources.uploads->upload(image, source, uploadSize, levels, generate))
 	{
 		// never filled, so never sampled
 		ErrorLog("Bad texture: \"" + name + "\" couldn't be uploaded", logtype::texture);
@@ -1250,6 +1278,7 @@ void vulkan14_texture::release()
 	}
 	m_resources.images->remove(m_id, *m_resources.deletions, m_resources.uploads->current_value());
 	m_image.reset();
+	m_staging.reset();
 	m_id = 0;
 	m_made = false;
 	m_passesalphatest = false;
@@ -1277,6 +1306,7 @@ void vulkan14_texture::destroy()
 		m_resources.images->remove(m_id, *m_resources.deletions, m_resources.uploads->current_value());
 	}
 	m_image.reset();
+	m_staging.reset();
 	m_id = 0;
 	m_made = false;
 	m_passesalphatest = false;
@@ -1308,7 +1338,7 @@ void vulkan14_texture::update_from_memory(size_t width, size_t height, const uin
 		{
 			std::scoped_lock listlock(m_resources.pending->mutex);
 			auto &list{m_resources.pending->textures};
-			if (std::find(list.begin(), list.end(), this) == list.end())
+			if (std::ranges::find(list, this) == list.end())
 			{
 				list.push_back(this);
 			}
@@ -1335,7 +1365,7 @@ void vulkan14_texture::apply_pending()
 	}
 }
 
-void vulkan14_texture::adopt(std::shared_ptr<image> const &Image, VkSampler const Sampler)
+void vulkan14_texture::adopt(std::shared_ptr<image> const &Image, VkSampler const Sampler, bool const PassesAlphaTest)
 {
 	if (m_id != 0)
 	{
@@ -1350,8 +1380,8 @@ void vulkan14_texture::adopt(std::shared_ptr<image> const &Image, VkSampler cons
 		m_id = m_resources.images->add(Image, Sampler);
 	}
 	m_image = Image;
-	// filled by the renderer, not from a file
-	m_passesalphatest = false;
+	// filled by the renderer, not from a file: what it holds is known only to the one who gave it
+	m_passesalphatest = PassesAlphaTest;
 	m_made = true;
 	if (Image)
 	{
@@ -1384,11 +1414,17 @@ void vulkan14_texture::upload_rgba(std::uint8_t const *Data, std::size_t Width, 
 			return;
 		}
 	}
-	// a new image goes to the table only once it has its content
-	if (false == m_resources.uploads->upload(target, Data, static_cast<VkDeviceSize>(width) * height * 4, {{0, {width, height, 1}}}, generate))
+	// a new image goes to the table only once it has its content. the image filled again keeps the staging buffer for the next time: the
+	// one of the last time is filled again once only this texture holds it (the uploads and the deletion queue let go of it when the
+	// gpu is done with the copy)
+	uploader::prepared upload;
+	if (auto const reusable{(m_staging != nullptr) && (m_staging.use_count() == 1)};
+	    false == m_resources.uploads->prepare(target, Data, static_cast<VkDeviceSize>(width) * height * 4, {{0, {width, height, 1}}}, generate, upload, reusable ? m_staging : nullptr))
 	{
 		return;
 	}
+	m_staging = (fresh ? nullptr : upload.staging);
+	m_resources.uploads->submit(std::move(upload));
 	if (fresh)
 	{
 		auto const sampler{m_resources.sampling->repeat_aniso};

@@ -207,8 +207,7 @@ bool wiresAhead(animals::TrainFront const &Front, double const Speed, WirePlace 
 	auto const steps{static_cast<int>(std::floor((Wirefar + Wirestep * 4.0 - nearest) / Wirestep + 1e-6))};
 	for (int step = 0; step <= steps; ++step)
 	{
-		auto const distance{nearest + Wirestep * static_cast<double>(step)};
-		if (false == animals::PathAhead(Front.track, Front.offset, Front.direction, distance, Track))
+		if (auto const distance{nearest + Wirestep * static_cast<double>(step)}; false == animals::PathAhead(Front.track, Front.offset, Front.direction, distance, Track))
 		{
 			return false;
 		}
@@ -378,7 +377,7 @@ bool simulation::SparrowFlocks::Cross(TDynamicObject const &Vehicle)
 void simulation::SparrowFlocks::Populate(Flock &Group, int const Count, bool const Takeoff, double const Now)
 {
 	auto const count{Count};
-	Group.history.push_back({Now, Group.leader, Group.leaderVelocity});
+	Group.history.emplace_back(Now, Group.leader, Group.leaderVelocity);
 	for (int index = 0; index < count; ++index)
 	{
 		Bird member;
@@ -414,13 +413,12 @@ void simulation::SparrowFlocks::Populate(Flock &Group, int const Count, bool con
 	}
 }
 
-bool simulation::SparrowFlocks::Tend(Flock &Group, glm::dvec3 const &Train, double const Deltatime, double const Now)
+bool simulation::SparrowFlocks::Tend(Flock &Group, glm::dvec3 const &TrainPosition, double const Deltatime, double const Now)
 {
-	auto const distance{glm::length(Group.leader - Train)};
+	auto const distance{glm::length(Group.leader - TrainPosition)};
 	Group.closest = std::min(Group.closest, distance);
 	auto const age{Now - Group.born};
-	auto const away{glm::dot(Group.leader - Group.origin, Group.across) > Goneaside};
-	if (Group.birds.empty() || away || (distance > Farthest) || (age > Oldest) || ((Group.closest < Passedclose) && (distance > Group.closest + Passedmargin) && (age > 5.0)))
+	if (auto const away{glm::dot(Group.leader - Group.origin, Group.across) > Goneaside}; Group.birds.empty() || away || (distance > Farthest) || (age > Oldest) || ((Group.closest < Passedclose) && (distance > Group.closest + Passedmargin) && (age > 5.0)))
 	{
 		for (auto const &member : Group.birds)
 		{
@@ -458,7 +456,7 @@ void simulation::SparrowFlocks::Fly(Flock &Group, double const Step, double cons
 	velocity.y = std::clamp((Group.ground + Group.altitude - Group.leader.y) * 1.2, -2.0, climb);
 	Group.leaderVelocity = velocity;
 	Group.leader += velocity * Step;
-	Group.history.push_back({Now, Group.leader, Group.leaderVelocity});
+	Group.history.emplace_back(Now, Group.leader, Group.leaderVelocity);
 	while ((Group.history.size() > 2) && (Group.history[1].time < Now - Delay - 0.05))
 	{
 		Group.history.pop_front();
@@ -530,8 +528,7 @@ void simulation::SparrowFlocks::Steer(Flock &Group, Bird &Member, double const S
 	}
 	Member.lateral = glm::dot(acceleration, animals::LeftOf(level(Member.velocity)));
 	Member.velocity += acceleration * Step;
-	auto const speed{glm::length(Member.velocity)};
-	if (speed > Speedmax)
+	if (auto const speed{glm::length(Member.velocity)}; speed > Speedmax)
 	{
 		Member.velocity *= Speedmax / speed;
 	}
@@ -552,8 +549,7 @@ void simulation::SparrowFlocks::Place(Flock &Group, double const Now) const
 		// the beats without a break in the take-off and in a sharp turn, the bounding flight otherwise; changed when the clip
 		// played came round to its start since the bird was placed last (both start with the wings up), at any frame rate
 		auto const wanted{((age < Takeofftime) || (std::abs(member.lateral) > Sharpturn)) ? Beating : Bounding};
-		auto const before{std::max(member.placed, member.time)};
-		if ((wanted != member.clip) && (clipRounds(member.frame, member.time, Now) > clipRounds(member.frame, member.time, before)))
+		if (auto const before{std::max(member.placed, member.time)}; (wanted != member.clip) && (clipRounds(member.frame, member.time, Now) > clipRounds(member.frame, member.time, before)))
 		{
 			member.clip = wanted;
 			member.frame = 0.02; // a little after the start, never the end of the clip before

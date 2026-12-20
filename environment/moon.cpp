@@ -62,7 +62,7 @@ cMoon::update( [[maybe_unused]] bool const Includephase ) {
 }
 
 void
-cMoon::render() {
+cMoon::render() const {
 
     //m7t
 }
@@ -156,9 +156,6 @@ void cMoon::move() {
         localtime.wHour
         + localtime.wMinute / 60.0 // too low resolution, noticeable skips
         + localtime.wSecond / 3600.0; // good enough in normal circumstances
-/*
-        + localtime.wMilliseconds / 3600000.0; // for really smooth movement
-*/
     double daynumber
         = 367 * localtime.wYear
         - 7 * ( localtime.wYear + ( localtime.wMonth + 9 ) / 12 ) / 4
@@ -300,7 +297,7 @@ void cMoon::move() {
 	cz = tdatsd * tdatsl + tdatcd * tdatcl * tdatch;
 
     // (watch out for the roundoff errors)
-	if( fabs (cz) > 1.0 ) {	cz >= 0.0 ? cz = 1.0 : cz = -1.0; }
+	if( fabs (cz) > 1.0 ) {	cz = cz >= 0.0 ? 1.0 : -1.0; }
 
 	m_body.zenetr = std::acos( cz ) * radtodeg;
 	m_body.elevetr = 90.0 - m_body.zenetr;

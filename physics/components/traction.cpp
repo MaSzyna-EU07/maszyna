@@ -1049,7 +1049,8 @@ void physics::Vehicle::InductionMotorTractionForce(double dt)
 			if (inv.IsActive)
 				ActiveInverters += 1.0;
 		}
-		inductionMotor.inverterRatio = ActiveInverters / (double)inductionMotor.inverterCount;
+		// a motor of no power has no inverters (InvNo): none of them active, rather than NaN, which 0 of the force doesn't stop
+		inductionMotor.inverterRatio = (inductionMotor.inverterCount > 0 ? ActiveInverters / (double)inductionMotor.inverterCount : 0.0);
 		if (inductionMotor.maxPowerTable.size() > 1)
 		{
 			inductionMotor.traction.maxPower = TableInterpolation(inductionMotor.maxPowerTable, Vel);
@@ -1643,7 +1644,7 @@ void physics::Vehicle::CompleteDieselElectricDefinition()
 		}
 		if (auto const taken{motorDisconnector.Complete(nPoweredAxles, normal, MainCtrlPosNo)}; taken > 0)
 		{
-			WriteLog("WWListEmergency: " + std::to_string(taken) + " rows missing up to position " + std::to_string(MainCtrlPosNo) + ", taken from WWList");
+			WriteLog(std::format("WWListEmergency: {} rows missing up to position {}, taken from WWList", taken, MainCtrlPosNo));
 		}
 	}
 	if (shuntRelay.config.currentBlock > 0.0 && shuntRelay.config.currentRelease <= 0.0)

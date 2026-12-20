@@ -10,12 +10,67 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include <array>
+#include <cmath>
 #include <cstddef>
+#include <deque>
+#include <mutex>
+#include <optional>
 #include <unordered_map>
 #include <vector>
 
+#include <glm/glm.hpp>
+
 class TTrack;
 class path_table;
+
+// what vehicle_table::CrossingClosed() found last at a level crossing, and when. the only part of a crossing which changes after
+// RoadZones made it, so guarded, for the drivers of the cars which might some day be updated at once
+class CrossingLook
+{
+public:
+	CrossingLook() = default;
+	// a copy of a crossing is looked at anew
+	CrossingLook(CrossingLook const &) {}
+	CrossingLook(CrossingLook &&) noexcept {}
+	CrossingLook &operator=(CrossingLook const &) { return *this; }
+	CrossingLook &operator=(CrossingLook &&) noexcept { return *this; }
+	~CrossingLook() = default;
+	// what was found less than Within [s] before Now, if anything
+	std::optional<bool> Recent(double const Now, double const Within) const
+	{
+		std::scoped_lock const guard{lock};
+		if (std::abs(Now - checkedAt) < Within)
+		{
+			return closed;
+		}
+		return std::nullopt;
+	}
+	void Store(double const Now, bool const Closed) const
+	{
+		std::scoped_lock const guard{lock};
+		checkedAt = Now;
+		closed = Closed;
+	}
+
+private:
+	mutable std::mutex lock;
+	mutable double checkedAt{-1.0e9};
+	mutable bool closed{false};
+};
+
+// a level crossing: where a road track goes over a rail track, as the ways of the two overlap in the plan (waycrossing::Overlap).
+// the AI of the road vehicles waits short of it while a train is on it or comes (crossing_yield)
+struct LevelCrossing
+{
+	TTrack const *road{nullptr};
+	TTrack const *rail{nullptr};
+	double roadFrom{0.0}; // [m] along the road track from its point 1, where it comes into the room of the rails
+	double roadTo{0.0}; // and where it leaves it
+	double railFrom{0.0}; // [m] the same along the rail track
+	double railTo{0.0};
+	glm::dvec3 point{0.0}; // where the axes of the two come nearest to each other
+	CrossingLook look;
+};
 
 // the crossing zones of the road collisions of vehicle_table::updateRoadContacts() (vehicle/roadcontact.h): the tracks
 // where a road crosses the rails (a level crossing, with a roadpoint of its own or a road of an older scenery laid across the
@@ -50,9 +105,14 @@ public:
 	std::size_t RoadCrossings() const { return roadCrossings; }
 	// the tracks in any zone
 	std::size_t TrackCount() const { return byTrack.size(); }
+	// the level crossings the road track goes over, none for one that goes over no rails. only a road track of one way has them:
+	// the ways of a crossroads track at a crossing aren't told apart
+	std::vector<LevelCrossing const *> const *CrossingsOf(TTrack const *road) const;
 
 private:
 	std::unordered_map<TTrack const *, std::vector<TTrack const *>> byTrack;
+	std::deque<LevelCrossing> crossings;
+	std::unordered_map<TTrack const *, std::vector<LevelCrossing const *>> crossingsByRoad;
 	struct Lookup
 	{
 		Tracks tracks{};

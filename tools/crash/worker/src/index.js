@@ -135,8 +135,10 @@ async function putReport(request, env, crashId, now) {
   const note = { crash_id: crashId, short_id: shortId, install_id: install || null, received_unix: received, bytes: body.length };
   await env.CRASHES.put(`notes/${folder}/${crashId}.json`, JSON.stringify(note));
   await env.CRASHES.put(`ids/${crashId}`, folder);
+  // the sender names the short id: the first report to name one keeps it, so a short id quoted in public can't be taken
+  // over by another upload. R2 checks If-None-Match within the write, so of two uploads at once only one gets it
   if (shortId) {
-    await env.CRASHES.put(`index/${shortId}`, crashId);
+    await env.CRASHES.put(`index/${shortId}`, crashId, { onlyIf: new Headers({ "If-None-Match": "*" }) });
   }
   return answer(201, { crash_id: crashId, short_id: shortId, received_unix: received, stored: true });
 }
@@ -256,9 +258,11 @@ export async function purge(env, days, now = Date.now()) {
   // by the time R2 took each note: only the notes past the retention are read, for their short ids
   const old = await notesOf(env.CRASHES, 0, now - days * 86400 * 1000);
   await Promise.all(
-    old.map(({ key, note }) => {
+    old.map(async ({ key, note }) => {
       const keys = [key, key.replace(/^notes\//, "reports/").replace(/\.json$/, ".zip"), `ids/${note.crash_id}`];
-      if (note.short_id) {
+      // only the entry of this report: a short id another report kept stays with it
+      const index = note.short_id ? await env.CRASHES.get(`index/${note.short_id}`) : null;
+      if (index && (await index.text()) === note.crash_id) {
         keys.push(`index/${note.short_id}`);
       }
       return env.CRASHES.delete(keys);

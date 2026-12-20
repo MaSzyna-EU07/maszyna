@@ -10,6 +10,8 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "rendering/frustum.h"
 
+#include <algorithm>
+
 void
 cFrustum::calculate() {
 
@@ -67,6 +69,15 @@ cFrustum::calculate( glm::mat4 const &Projection, glm::mat4 const &Modelview ) {
     m_frustum[ side_FRONT ][ plane_C ] = clip[ 11 ] + clip[ 10 ];
     m_frustum[ side_FRONT ][ plane_D ] = clip[ 15 ] + clip[ 14 ];
     normalize_plane( side_FRONT );
+
+    m_sidecount = 0;
+}
+
+void
+cFrustum::set_sides( std::span<glm::vec4 const> const Sides ) {
+
+    m_sidecount = std::min( Sides.size(), max_sides );
+    std::ranges::copy( Sides.first( m_sidecount ), m_sides.begin() );
 }
 
 bool
@@ -94,6 +105,9 @@ cFrustum::sphere_inside( float const X, float const Y, float const Z, float cons
         if( distance <= -Radius )
             return 0.0f;
     }
+    // the sides don't change the distance given back, the one from the front plane
+    if( std::ranges::any_of( sides(), [&]( glm::vec4 const &Side ) { return Side.x * X + Side.y * Y + Side.z * Z + Side.w <= -Radius; } ) )
+        return 0.0f;
     return distance + Radius;
 }
 
@@ -101,49 +115,20 @@ bool
 cFrustum::cube_inside( float const X, float const Y, float const Z, float const Size ) const {
 
     // the cube is inside unless all of its corners lie behind one of the frustum planes
+    auto const infront = [&]( auto const &frustumplane, float const Cornerx, float const Cornery, float const Cornerz ) {
+        return frustumplane[ plane_A ] * Cornerx
+            + frustumplane[ plane_B ] * Cornery
+            + frustumplane[ plane_C ] * Cornerz
+            + frustumplane[ plane_D ] > 0; };
     return std::ranges::all_of( m_frustum, [&]( auto const &frustumplane ) {
-        if( frustumplane[ plane_A ] * ( X - Size )
-            + frustumplane[ plane_B ] * ( Y - Size )
-            + frustumplane[ plane_C ] * ( Z - Size )
-            + frustumplane[ plane_D ] > 0 )
-            return true;
-        if( frustumplane[ plane_A ] * ( X + Size )
-            + frustumplane[ plane_B ] * ( Y - Size )
-            + frustumplane[ plane_C ] * ( Z - Size )
-            + frustumplane[ plane_D ] > 0 )
-            return true;
-        if( frustumplane[ plane_A ] * ( X - Size )
-            + frustumplane[ plane_B ] * ( Y + Size )
-            + frustumplane[ plane_C ] * ( Z - Size )
-            + frustumplane[ plane_D ] > 0 )
-            return true;
-        if( frustumplane[ plane_A ] * ( X + Size )
-            + frustumplane[ plane_B ] * ( Y + Size )
-            + frustumplane[ plane_C ] * ( Z - Size )
-            + frustumplane[ plane_D ] > 0 )
-            return true;
-        if( frustumplane[ plane_A ] * ( X - Size )
-            + frustumplane[ plane_B ] * ( Y - Size )
-            + frustumplane[ plane_C ] * ( Z + Size )
-            + frustumplane[ plane_D ] > 0 )
-            return true;
-        if( frustumplane[ plane_A ] * ( X + Size )
-            + frustumplane[ plane_B ] * ( Y - Size )
-            + frustumplane[ plane_C ] * ( Z + Size )
-            + frustumplane[ plane_D ] > 0 )
-            return true;
-        if( frustumplane[ plane_A ] * ( X - Size )
-            + frustumplane[ plane_B ] * ( Y + Size )
-            + frustumplane[ plane_C ] * ( Z + Size )
-            + frustumplane[ plane_D ] > 0 )
-            return true;
-        if( frustumplane[ plane_A ] * ( X + Size )
-            + frustumplane[ plane_B ] * ( Y + Size )
-            + frustumplane[ plane_C ] * ( Z + Size )
-            + frustumplane[ plane_D ] > 0 )
-            return true;
-
-        return false; } );
+        return infront( frustumplane, X - Size, Y - Size, Z - Size )
+            || infront( frustumplane, X + Size, Y - Size, Z - Size )
+            || infront( frustumplane, X - Size, Y + Size, Z - Size )
+            || infront( frustumplane, X + Size, Y + Size, Z - Size )
+            || infront( frustumplane, X - Size, Y - Size, Z + Size )
+            || infront( frustumplane, X + Size, Y - Size, Z + Size )
+            || infront( frustumplane, X - Size, Y + Size, Z + Size )
+            || infront( frustumplane, X + Size, Y + Size, Z + Size ); } );
 }
 
 void cFrustum::normalize_plane( cFrustum::side const Side ) {

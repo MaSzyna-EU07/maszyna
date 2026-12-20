@@ -29,7 +29,7 @@ namespace {
 
 template <typename Type_>
 void put( std::string &Output, Type_ const Value ) {
-    static_assert( std::is_arithmetic_v<Type_> );
+    static_assert( std::is_arithmetic_v<Type_> || std::is_same_v<Type_, std::byte> );
     std::array<char, sizeof( Type_ )> bytes;
     std::memcpy( bytes.data(), &Value, sizeof( Type_ ) );
     Output.append( bytes.data(), bytes.size() );
@@ -49,12 +49,12 @@ void put( std::string &Output, glm::vec4 const &Value ) {
 }
 
 // the flags of a shape, in a byte
-constexpr std::uint8_t visibleFlag { 1 };
-constexpr std::uint8_t translucentFlag { 2 };
-constexpr std::uint8_t decalFlag { 4 };
-constexpr std::uint8_t terrainFlag { 8 };
+constexpr std::byte visibleFlag { 1 };
+constexpr std::byte translucentFlag { 2 };
+constexpr std::byte decalFlag { 4 };
+constexpr std::byte terrainFlag { 8 };
 // the shape has notes of the shapes of template instances it holds (world.terrain.prefabs)
-constexpr std::uint8_t piecesFlag { 16 };
+constexpr std::byte piecesFlag { 16 };
 
 // the bytes of a shape read in order, each read refused once they run out
 class Cursor {
@@ -64,7 +64,7 @@ public:
 
     template <typename Type_>
     bool get( Type_ &Value ) {
-        static_assert( std::is_arithmetic_v<Type_> );
+        static_assert( std::is_arithmetic_v<Type_> || std::is_same_v<Type_, std::byte> );
         if( bytes.size() < sizeof( Type_ ) ) { return false; }
         std::memcpy( &Value, bytes.data(), sizeof( Type_ ) );
         bytes.remove_prefix( sizeof( Type_ ) );
@@ -133,7 +133,10 @@ MaterialsInBlockOrder( std::vector<Record> const &Records ) {
     // the lists of the block: the section's own (key -1), then each cell, opaque (2 * cell) before translucent (2 * cell + 1)
     std::map<std::int64_t, std::vector<material_handle>> lists;
     for( auto const &record : Records ) {
-        auto const key { record.cell == Record::sectionLevel ? std::int64_t { -1 } : 2 * std::int64_t { record.cell } + ( record.translucent ? 1 : 0 ) };
+        std::int64_t key { -1 };
+        if( record.cell != Record::sectionLevel ) {
+            key = 2 * std::int64_t { record.cell } + ( record.translucent ? 1 : 0 );
+        }
         lists[ key ].push_back( record.material );
     }
     std::vector<material_handle> materials;
@@ -156,7 +159,7 @@ Encode( std::string_view const Name, shape_node::shapenode_data const &Data, std
     put( Output, Data.area.radius );
     put( Output, Data.rangesquared_min );
     put( Output, Data.rangesquared_max );
-    std::uint8_t flags { 0 };
+    std::byte flags { 0 };
     if( Data.visible ) { flags |= visibleFlag; }
     if( Data.translucent ) { flags |= translucentFlag; }
     if( Data.decal ) { flags |= decalFlag; }
@@ -199,7 +202,7 @@ Decode( std::string_view const Bytes, std::string &Name, shape_node::shapenode_d
 
     Cursor input { Bytes };
     std::uint32_t namesize { 0 };
-    std::uint8_t flags { 0 };
+    std::byte flags { 0 };
     Data.pieces.clear();
     auto const whole {
         input.get( namesize ) && input.get( Name, namesize )
@@ -209,12 +212,12 @@ Decode( std::string_view const Bytes, std::string &Name, shape_node::shapenode_d
      && input.get( Data.lighting.diffuse ) && input.get( Data.lighting.ambient ) && input.get( Data.lighting.specular )
      && input.get( Data.origin ) && input.get( Data.terrainfile )
      && getVertices( input, Data.vertices ) && getUserdata( input, Data.userdata )
-     && ( ( ( flags & piecesFlag ) == 0 ) || getPieces( input, Data.pieces ) )
+     && ( ( ( flags & piecesFlag ) == std::byte { 0 } ) || getPieces( input, Data.pieces ) )
      && input.empty() };
-    Data.visible = ( ( flags & visibleFlag ) != 0 );
-    Data.translucent = ( ( flags & translucentFlag ) != 0 );
-    Data.decal = ( ( flags & decalFlag ) != 0 );
-    Data.terrain = ( ( flags & terrainFlag ) != 0 );
+    Data.visible = ( ( flags & visibleFlag ) != std::byte { 0 } );
+    Data.translucent = ( ( flags & translucentFlag ) != std::byte { 0 } );
+    Data.decal = ( ( flags & decalFlag ) != std::byte { 0 } );
+    Data.terrain = ( ( flags & terrainFlag ) != std::byte { 0 } );
     return whole;
 }
 
@@ -231,7 +234,10 @@ Spill::~Spill() {
     // the file is let go of before it's removed; nothing may leave a destructor
     try {
         mapped.reset();
-        input.close();
+        {
+            std::scoped_lock lock { readLock };
+            input.close();
+        }
         output.close();
     }
     catch( ... ) {
@@ -295,6 +301,7 @@ Spill::Finish() {
     mapped.emplace( path );
     if( mapped->IsMapped() ) { return; }
     mapped.reset();
+    std::scoped_lock lock { readLock };
     input.open( path, std::ios::binary );
 }
 
@@ -361,8 +368,7 @@ TerrainSpill::Visit( std::function<void( material_handle, std::span<world_vertex
         for( auto const &shape : section.shapes ) {
             Place const place { offset, static_cast<std::uint32_t>( shape.vertices * sizeof( world_vertex ) ) };
             offset += place.size;
-            auto const bytes { file.View( place ) };
-            if( bytes.has_value() && ( reinterpret_cast<std::uintptr_t>( bytes->data() ) % alignof( world_vertex ) == 0 ) ) {
+            if( auto const bytes { file.View( place ) }; bytes.has_value() && ( reinterpret_cast<std::uintptr_t>( bytes->data() ) % alignof( world_vertex ) == 0 ) ) {
                 // the bytes Add() appended, where they lie: the vertices it was given
                 Visitor( shape.material, { reinterpret_cast<world_vertex const *>( bytes->data() ), shape.vertices } );
                 continue;
@@ -381,7 +387,7 @@ namespace {
 
 // mixes the value into the hash
 void hashInto( std::size_t &Hash, std::uint64_t const Value ) {
-    Hash ^= static_cast<std::size_t>( Value + 0x9E37'79B9'7F4A'7C15ull + ( Hash << 6 ) + ( Hash >> 2 ) );
+    Hash ^= static_cast<std::size_t>( Value + 0x9E37'79B9'7F4A'7C15ULL + ( Hash << 6 ) + ( Hash >> 2 ) );
 }
 
 // the bits of a number, the same for the zeros which compare equal
@@ -462,8 +468,8 @@ MergeCandidates::BucketHash::operator()( Bucket const &Bucket ) const {
 std::optional<MergeCandidates::Bucket>
 MergeCandidates::bucketOf( std::size_t const Group, glm::dvec3 const &Center ) {
 
-    auto const within = []( double const Value ) { return std::abs( Value ) < bucketLimit; };
-    if( ( false == within( Center.x ) ) || ( false == within( Center.y ) ) || ( false == within( Center.z ) ) ) { return std::nullopt; }
+    if( auto const within = []( double const Value ) { return std::abs( Value ) < bucketLimit; };
+        ( false == within( Center.x ) ) || ( false == within( Center.y ) ) || ( false == within( Center.z ) ) ) { return std::nullopt; }
     auto const index = []( double const Value ) { return static_cast<std::int64_t>( std::floor( Value / bucketSide ) ); };
     return Bucket { Group, index( Center.x ), index( Center.y ), index( Center.z ) };
 }
@@ -548,8 +554,8 @@ MergeCandidates::First( MergeKey const &Key, glm::dvec3 const &Center ) const {
     firstOf( loose[ group->second ], Center, best );
     // the buckets the centres within the reach of a merge are in, with a margin for the rounding. a centre that far beyond the limit
     // of the buckets, or not a number, is within that reach only of loose ones
-    auto const inBuckets = []( double const Value ) { return std::abs( Value ) < 2.0 * bucketLimit; };
-    if( ( false == inBuckets( Center.x ) ) || ( false == inBuckets( Center.y ) ) || ( false == inBuckets( Center.z ) ) ) {
+    if( auto const inBuckets = []( double const Value ) { return std::abs( Value ) < 2.0 * bucketLimit; };
+        ( false == inBuckets( Center.x ) ) || ( false == inBuckets( Center.y ) ) || ( false == inBuckets( Center.z ) ) ) {
         return ( best == noGroup ? std::nullopt : std::optional<std::size_t> { best } );
     }
     auto const span = []( double const Value ) {

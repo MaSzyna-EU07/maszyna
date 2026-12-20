@@ -226,6 +226,37 @@ TEST_CASE("treegenx: the profiles of a folder are taken as they were")
 	CHECK(hashOf(text) == 1423977094649114996ULL);
 }
 
+// the flowers and the fruits of a mesh as text: their counts, and the vertices to a centimetre, as the growth is checked on every
+// compiler (test_trees.cpp)
+static void appendFlowersAndFruits(std::string &Text, auto const &Mesh)
+{
+	for (auto const kind : {trees::part::flowers, trees::part::fruits})
+	{
+		auto const *part{Mesh.find(kind)};
+		if (part == nullptr)
+		{
+			Text += "none\n";
+			continue;
+		}
+		Text += std::format("{} {} {}\n", static_cast<int>(kind), part->vertices.size(), part->indices.size());
+		for (auto const &point : part->vertices)
+			Text += std::format("{} {} {}\n", std::lround(point.position.x * 100.f), std::lround(point.position.y * 100.f), std::lround(point.position.z * 100.f));
+	}
+}
+
+// the text model of a species written for a time of the year, with the textures or without them
+static std::string textModelOf(auto const &Levels, trees::species const &Species, trees::season const Time, bool const Textured)
+{
+	trees::export_settings settings;
+	settings.time = Time;
+	settings.textured = Textured;
+	if (Textured)
+		settings.distances = {100.f};
+	std::ostringstream out;
+	trees::write_t3d(out, Levels, Species, settings);
+	return out.str();
+}
+
 TEST_CASE("trees: the flowers and the fruits of a mesh are where they were")
 {
 	std::string text;
@@ -242,19 +273,7 @@ TEST_CASE("trees: the flowers and the fruits of a mesh are where they were")
 			for (auto const share : {1.f, 0.3f, 0.05f})
 			{
 				auto const mesh{trees::build_mesh(skeleton, *species, tree, level, share)};
-				for (auto const kind : {trees::part::flowers, trees::part::fruits})
-				{
-					auto const *part{mesh.find(kind)};
-					if (part == nullptr)
-					{
-						text += "none\n";
-						continue;
-					}
-					// to a centimetre, as the growth is checked on every compiler (test_trees.cpp)
-					text += std::format("{} {} {}\n", static_cast<int>(kind), part->vertices.size(), part->indices.size());
-					for (auto const &point : part->vertices)
-						text += std::format("{} {} {}\n", std::lround(point.position.x * 100.f), std::lround(point.position.y * 100.f), std::lround(point.position.z * 100.f));
-				}
+				appendFlowersAndFruits(text, mesh);
 			}
 		}
 	}
@@ -282,14 +301,7 @@ TEST_CASE("trees: the text model is written as it was")
 		{
 			for (auto const textured : {false, true})
 			{
-				trees::export_settings settings;
-				settings.time = time;
-				settings.textured = textured;
-				if (textured)
-					settings.distances = {100.f};
-				std::ostringstream out;
-				trees::write_t3d(out, levels, *species, settings);
-				text += out.str();
+				text += textModelOf(levels, *species, time, textured);
 			}
 		}
 	}

@@ -92,7 +92,7 @@ void TAnimPant::WBL85()
 { // ustawienie wymiarów dla pantografu WBL88
     // mnozniki animacji ramion dla pantografu WBL88
 	rd1rf = 1.f;
-	rd2rf = 1.2;
+	rd2rf = 1.2f;
 	rg1rf = 0.875;
 	rg2rf = 1.0;
 	slizgrf = 1.f;
@@ -109,7 +109,7 @@ void TAnimPant::EC160_200()
 { // ustawienie wymiarów dla pantografow EC160 lub EC200
 	// mnozniki animacji ramion dla pantografow EC160 lub EC200
 	rd1rf = 1.f;
-	rd2rf = 0.85;
+	rd2rf = 0.85f;
 	rg1rf = 1.f;
 	rg2rf = 1.f; // 0.833
 	slizgrf = 1.f;
@@ -126,7 +126,7 @@ void TAnimPant::DSAx()
 { // ustawienie wymiarów dla pantografow z rodziny DSA
 	// mnozniki animacji ramion dla pantografow z rodziny DSA
 	rd1rf = 1.f;
-	rd2rf = 1.025;
+	rd2rf = 1.025f;
 	rg1rf = 0.875;
 	rg2rf = 1.f;
 	slizgrf = 1.f;
@@ -209,7 +209,7 @@ TAnim::~TAnim()
         delete fParamPants;
 };
 
-int TDynamicObject::GetPneumatic(bool front, bool red)
+int TDynamicObject::GetPneumatic(bool front, bool red) const
 {
     // 1=prosty, 2=skośny
     int x;
@@ -272,6 +272,8 @@ int shownPneumatic(int const ten, int const tamten, TCoupling const &coupler)
             else
                 x = 4;
             break;
+        default:
+            break;
         }
     else
     {
@@ -305,24 +307,24 @@ void TDynamicObject::SetPneumatic(bool front, bool red)
     if (front)
     {
         if (red)
-            cp1 = x;
+            cp1 = static_cast<char>(x);
         else
-            sp1 = x;
+            sp1 = static_cast<char>(x);
     } // który pokazywać z przodu
     else
     {
         if (red)
-            cp2 = x;
+            cp2 = static_cast<char>(x);
         else
-            sp2 = x;
+            sp2 = static_cast<char>(x);
     } // który pokazywać z tyłu
 }
 
 void TDynamicObject::UpdateAxle(TAnim *pAnim)
 { // animacja osi
     size_t wheel_id = pAnim->dWheelAngle;
-    pAnim->smAnimated->SetRotate(float3(1, 0, 0), dWheelAngle[wheel_id]);
-    pAnim->smAnimated->future_transform = glm::rotate((float)glm::radians(m_future_wheels_angle[wheel_id]), glm::vec3(1.0f, 0.0f, 0.0f));
+    pAnim->smAnimated->SetRotate(float3(1, 0, 0), static_cast<float>(dWheelAngle[wheel_id]));
+    pAnim->smAnimated->future_transform = glm::rotate((float)glm::radians(m_future_wheels_angle[static_cast<glm::length_t>(wheel_id)]), glm::vec3(1.0f, 0.0f, 0.0f));
 };
 
 // angle of a slotted lever for given angle of the wheel, which drives the coupling rod with the pin
@@ -347,7 +349,7 @@ void TDynamicObject::update_slottedlevers() {
                 1 ) }; // driving wheels and coupling rods by default
         auto const angle { slottedlever_angle( lever, dWheelAngle[ wheelid ] ) };
         auto const futureangle { slottedlever_angle( lever, dWheelAngle[ wheelid ] + m_future_wheels_angle[ wheelid ] ) };
-        lever.submodel->SetRotate( float3( 1, 0, 0 ), angle );
+        lever.submodel->SetRotate( float3( 1, 0, 0 ), static_cast<float>( angle ) );
         lever.submodel->future_transform = glm::rotate( (float)glm::radians( std::remainder( futureangle - angle, 360.0 ) ), glm::vec3( 1.0f, 0.0f, 0.0f ) );
     }
 }
@@ -399,7 +401,7 @@ void fold_wing( TSubModel *Wing, door_wings::fold_angles const &Angles ) {
 } // namespace
 
 // animacja drzwi - przesuw
-void TDynamicObject::UpdateDoorTranslate(TAnim *pAnim) {
+void TDynamicObject::UpdateDoorTranslate(TAnim *pAnim) const {
 
     if( pAnim->smAnimated == nullptr ) { return; }
 
@@ -412,7 +414,7 @@ void TDynamicObject::UpdateDoorTranslate(TAnim *pAnim) {
 };
 
 // animacja drzwi - obrót
-void TDynamicObject::UpdateDoorRotate(TAnim *pAnim) {
+void TDynamicObject::UpdateDoorRotate(TAnim *pAnim) const {
 
     if( pAnim->smAnimated == nullptr ) { return; }
 
@@ -425,7 +427,7 @@ void TDynamicObject::UpdateDoorRotate(TAnim *pAnim) {
 };
 
 // animacja drzwi - obrót
-void TDynamicObject::UpdateDoorFold(TAnim *pAnim) {
+void TDynamicObject::UpdateDoorFold(TAnim *pAnim) const {
 
     if( pAnim->smAnimated == nullptr ) { return; }
 
@@ -436,7 +438,7 @@ void TDynamicObject::UpdateDoorFold(TAnim *pAnim) {
 };
 
 // animacja drzwi - odskokprzesuw
-void TDynamicObject::UpdateDoorPlug(TAnim *pAnim) {
+void TDynamicObject::UpdateDoorPlug(TAnim *pAnim) const {
 
     if( pAnim->smAnimated == nullptr ) { return; }
 
@@ -449,7 +451,7 @@ void TDynamicObject::UpdateDoorPlug(TAnim *pAnim) {
 }
 
 // a wing animated in its own way (animdoor: of the .mmd): as far along its own range as the door of its side is
-void TDynamicObject::UpdateDoorWing( TAnim *pAnim, door_wings::wing_spec const &Spec ) {
+void TDynamicObject::UpdateDoorWing( TAnim *pAnim, door_wings::wing_spec const &Spec ) const {
 
     if( pAnim->smAnimated == nullptr ) { return; }
 
@@ -488,16 +490,16 @@ void TDynamicObject::bind_door_animation( TAnim &Animation ) {
     }
     switch( physics->Doors.type ) { // od razu zapinamy potrzebny typ animacji
         case 1:
-            Animation.yUpdate = std::bind( &TDynamicObject::UpdateDoorTranslate, this, std::placeholders::_1 );
+            Animation.yUpdate = std::bind_front( &TDynamicObject::UpdateDoorTranslate, this );
             break;
         case 2:
-            Animation.yUpdate = std::bind( &TDynamicObject::UpdateDoorRotate, this, std::placeholders::_1 );
+            Animation.yUpdate = std::bind_front( &TDynamicObject::UpdateDoorRotate, this );
             break;
         case 3:
-            Animation.yUpdate = std::bind( &TDynamicObject::UpdateDoorFold, this, std::placeholders::_1 );
+            Animation.yUpdate = std::bind_front( &TDynamicObject::UpdateDoorFold, this );
             break; // obrót 3 kolejnych submodeli
         case 4:
-            Animation.yUpdate = std::bind( &TDynamicObject::UpdateDoorPlug, this, std::placeholders::_1 );
+            Animation.yUpdate = std::bind_front( &TDynamicObject::UpdateDoorPlug, this );
             break;
         default:
             break;
@@ -517,8 +519,8 @@ void TDynamicObject::UpdatePant(TAnim *pAnim)
 	float a;
 	float b;
 	float c;
-	a = glm::degrees(pAnim->fParamPants->fAngleL - pAnim->fParamPants->fAngleL0);
-	b = glm::degrees(pAnim->fParamPants->fAngleU - pAnim->fParamPants->fAngleU0);
+	a = static_cast<float>(glm::degrees(pAnim->fParamPants->fAngleL - pAnim->fParamPants->fAngleL0));
+	b = static_cast<float>(glm::degrees(pAnim->fParamPants->fAngleU - pAnim->fParamPants->fAngleU0));
 	c = a + b;
 	if (pAnim->smElement[0])
 		pAnim->smElement[0]->SetRotate(float3(-1, 0, 0), a); // dolne ramie 1
@@ -565,28 +567,27 @@ void TDynamicObject::UpdatePlatformRotate( TAnim *pAnim ) {
 }
 
 // mirror animation, rotate
-void TDynamicObject::UpdateMirror( TAnim *pAnim ) {
+void TDynamicObject::UpdateMirror( TAnim *pAnim ) const {
 
     if( pAnim->smAnimated == nullptr ) { return; }
 
     // only animate the mirror if it's located on the same end of the vehicle as the active cab
-    auto const isactive { (
-        physics->CabOccupied() > 0 ? ( EndOf( pAnim->iNumber >> 4 ) == VehicleEnd::front ? 1.0 : 0.0 ) :
-        physics->CabOccupied() < 0 ? ( EndOf( pAnim->iNumber >> 4 ) == VehicleEnd::rear  ? 1.0 : 0.0 ) :
-        0.0 ) };
+    auto const cabdirection { physics->CabOccupied() };
+    auto const activeend { cabdirection > 0 ? VehicleEnd::front : VehicleEnd::rear };
+    auto const isactive { ( cabdirection != 0 && EndOf( pAnim->iNumber >> 4 ) == activeend ) ? 1.0 : 0.0 };
 
     if( pAnim->iNumber & 1 )
         pAnim->smAnimated->SetRotate(
             float3( 0, 1, 0 ),
-            std::lerp( 0.0, physics->MirrorMaxShift, dMirrorMoveR * isactive ) );
+            static_cast<float>( std::lerp( 0.0, physics->MirrorMaxShift, dMirrorMoveR * isactive ) ) );
     else
         pAnim->smAnimated->SetRotate(
             float3( 0, 1, 0 ),
-            std::lerp( 0.0, physics->MirrorMaxShift, dMirrorMoveL * isactive ) );
+            static_cast<float>( std::lerp( 0.0, physics->MirrorMaxShift, dMirrorMoveL * isactive ) ) );
 }
 
 // wipers
-void TDynamicObject::UpdateWiper(TAnim* pAnim)
+void TDynamicObject::UpdateWiper(TAnim* pAnim) const
 {
 	if (!pAnim || !pAnim->smElement)
 		return;
@@ -597,11 +598,11 @@ void TDynamicObject::UpdateWiper(TAnim* pAnim)
 	auto const position{physics->wipers.Position(i)};
 
 	if (pAnim->smElement[0]) // ramie 1
-		pAnim->smElement[0]->SetRotate(float3(0, 1, 0), smoothInterpolate(0.0, rotateAngle, position));
+		pAnim->smElement[0]->SetRotate(float3(0, 1, 0), static_cast<float>(smoothInterpolate(0.0, rotateAngle, position)));
 	if (pAnim->smElement[1]) // ramie 2
-		pAnim->smElement[1]->SetRotate(float3(0, 1, 0), smoothInterpolate(0.0, rotateAngle, position));
+		pAnim->smElement[1]->SetRotate(float3(0, 1, 0), static_cast<float>(smoothInterpolate(0.0, rotateAngle, position)));
 	if (pAnim->smElement[2]) // pioro
-		pAnim->smElement[2]->SetRotate(float3(0, 1, 0), smoothInterpolate(0.0, -rotateAngle, position));
+		pAnim->smElement[2]->SetRotate(float3(0, 1, 0), static_cast<float>(smoothInterpolate(0.0, -rotateAngle, position)));
 }
 
 // sets light levels for registered interior sections

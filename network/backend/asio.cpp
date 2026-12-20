@@ -59,11 +59,12 @@ void network::tcp::connection::handle_header(const asio::error_code &err, size_t
 	}
 
 	uint32_t len = sn_utils::ld_uint32(header);
-	m_body_buffer.resize(len);
+	// checked before the buffer is made: the length comes from the other machine
 	if (len > MAX_MSG_SIZE) {
 		disconnect();
 		return;
 	}
+	m_body_buffer.resize(len);
 
 	asio::async_read(m_socket, asio::buffer(m_body_buffer),
 	                 std::bind_front(&connection::handle_data, this));
@@ -83,6 +84,10 @@ void network::tcp::connection::handle_data(const asio::error_code &err, size_t b
 
 	std::istringstream stream(m_body_buffer);
 	std::shared_ptr<message> msg = deserialize_message(stream);
+	if (msg == nullptr) {
+		disconnect();
+		return;
+	}
 	if (message_handler)
 		message_handler(*msg);
 

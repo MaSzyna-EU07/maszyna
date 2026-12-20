@@ -15,6 +15,23 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/Driver.h"
 #include "world/mtable.h"
 
+namespace {
+
+// timetable pulled from (preferably) the owner/direct controller of specified vehicle
+void serializeTimetableOf( std::string const &Vehiclename, dictionary_source *Target ) {
+
+    auto const *vehicle { simulation::Vehicles.find( Vehiclename ) };
+    if( vehicle == nullptr ) {
+        return;
+    }
+    TController const *controller { vehicle->ctOwner == nullptr ? vehicle->Mechanik : vehicle->ctOwner };
+    if( controller != nullptr ) {
+        controller->TrainTimetable().serialize( Target );
+    }
+}
+
+} // namespace
+
 dictionary_source::dictionary_source( std::string const &Input ) {
 
     auto const keyvaluepairs { Split( Input, '&' ) };
@@ -34,15 +51,7 @@ dictionary_source::dictionary_source( std::string const &Input ) {
             auto const value { keyvaluepair.substr( valuepos + 1 ) };
 
             if( key == "$timetable" ) {
-                // timetable pulled from (preferably) the owner/direct controller of specified vehicle
-                auto const *vehicle { simulation::Vehicles.find( value ) };
-                TController const *controller { nullptr };
-                if( vehicle != nullptr ) {
-                    controller = ( vehicle->ctOwner == nullptr ? vehicle->Mechanik : vehicle->ctOwner );
-                }
-                if( controller != nullptr ) {
-                    controller->TrainTimetable().serialize( this );
-                }
+                serializeTimetableOf( value, this );
             }
         }
     }

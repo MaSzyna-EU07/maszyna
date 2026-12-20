@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include "imgui/imgui.h"
 #include "input/keyboardinput.h"
 
+#include <format>
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
@@ -31,11 +32,11 @@ namespace
 
 int key_named(std::string const &Name)
 {
-	static std::map<std::string, int> const names{{"ctrl", GLFW_KEY_LEFT_CONTROL}, {"shift", GLFW_KEY_LEFT_SHIFT}, {"alt", GLFW_KEY_LEFT_ALT}, {"esc", GLFW_KEY_ESCAPE}, {"enter", GLFW_KEY_ENTER}, {"backspace", GLFW_KEY_BACKSPACE},
+	static std::map<std::string, int, std::less<>> const names{{"ctrl", GLFW_KEY_LEFT_CONTROL}, {"shift", GLFW_KEY_LEFT_SHIFT}, {"alt", GLFW_KEY_LEFT_ALT}, {"esc", GLFW_KEY_ESCAPE}, {"enter", GLFW_KEY_ENTER}, {"backspace", GLFW_KEY_BACKSPACE},
 	                                              {"del", GLFW_KEY_DELETE}, {"space", GLFW_KEY_SPACE}, {"tab", GLFW_KEY_TAB}};
 	if (auto const found{names.find(Name)}; found != names.end())
 		return found->second;
-	static std::map<std::string, int> const more{{"insert", GLFW_KEY_INSERT}, {"home", GLFW_KEY_HOME}, {"end", GLFW_KEY_END}};
+	static std::map<std::string, int, std::less<>> const more{{"insert", GLFW_KEY_INSERT}, {"home", GLFW_KEY_HOME}, {"end", GLFW_KEY_END}};
 	if (auto const found{more.find(Name)}; found != more.end())
 		return found->second;
 	// the punctuation keys glfw numbers as their characters: ' , - . / ; = [ \ ] `
@@ -56,7 +57,19 @@ int key_named(std::string const &Name)
 
 int modifier_of(int const Key)
 {
-	return Key == GLFW_KEY_LEFT_CONTROL ? GLFW_MOD_CONTROL : Key == GLFW_KEY_LEFT_SHIFT ? GLFW_MOD_SHIFT : Key == GLFW_KEY_LEFT_ALT ? GLFW_MOD_ALT : 0;
+	if (Key == GLFW_KEY_LEFT_CONTROL)
+	{
+		return GLFW_MOD_CONTROL;
+	}
+	if (Key == GLFW_KEY_LEFT_SHIFT)
+	{
+		return GLFW_MOD_SHIFT;
+	}
+	if (Key == GLFW_KEY_LEFT_ALT)
+	{
+		return GLFW_MOD_ALT;
+	}
+	return 0;
 }
 
 void modifiers(int const Mods)
@@ -225,7 +238,7 @@ void input_script::step()
 		while (std::getline(stream, line))
 			if (false == line.empty() && line.front() != '#')
 				m_lines.push_back(line);
-		WriteLog("SELFTEST: " + std::to_string(m_lines.size()) + " steps from " + file);
+		WriteLog(std::format("SELFTEST: {} steps from {}", m_lines.size(), file));
 	}
 	if (m_wait > 0)
 	{

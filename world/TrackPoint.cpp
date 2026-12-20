@@ -278,7 +278,7 @@ bool TrackPoint::Shows(scene::basic_node const *Node) const
 	return Node != nullptr && std::ranges::find(models, Node) != models.end();
 }
 
-void TrackPoint::FollowCell()
+void TrackPoint::FollowCell() const
 {
 	if (memcell == nullptr)
 		return;
@@ -345,7 +345,7 @@ void TrackPointTable::CreateModels()
 			point->Show();
 }
 
-void TrackPointTable::FollowCells()
+void TrackPointTable::FollowCells() const
 {
 	for (auto *point : m_items)
 		if (point != nullptr)

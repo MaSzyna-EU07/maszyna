@@ -30,8 +30,7 @@ bool inside_outline(std::vector<glm::dvec2> const &Outline, double const X, doub
 	for (std::size_t i = 0; i < Outline.size(); ++i)
 	{
 		auto const &a{Outline[i]};
-		auto const &b{Outline[j]};
-		if ((a.y > Z) != (b.y > Z) && X < (b.x - a.x) * (Z - a.y) / (b.y - a.y) + a.x)
+		if (auto const &b{Outline[j]}; (a.y > Z) != (b.y > Z) && X < (b.x - a.x) * (Z - a.y) / (b.y - a.y) + a.x)
 			inside = !inside;
 		j = i;
 	}
@@ -171,7 +170,8 @@ bool terrain_streamer::cut_cells(std::vector<glm::dvec2> const &Outline, bool co
 			for (int ix = sx0; ix <= sx1; ++ix)
 			{
 				// the cells the sample belongs to: one inside a cell, two on a line of the grid, four at a grid point
-				int const cx{ix / ratio}, cz{iz / ratio};
+				int const cx{ix / ratio};
+				int const cz{iz / ratio};
 				std::array<int, 2> const xs{ix % ratio == 0 ? cx - 1 : cx, cx};
 				std::array<int, 2> const zs{iz % ratio == 0 ? cz - 1 : cz, cz};
 				int reached_count{0};

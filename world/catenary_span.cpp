@@ -59,14 +59,14 @@ struct catenary_span {
     std::array<std::vector<catenary::solid_vertex>, kAluStates> attached_alu;   // bryły dołączone aluminiowe (liny AFL, kable LPN) wg stanu
     std::vector<catenary::vec3> attached_lines;                 // linki dołączone jako odcinki (pary punktów) w liniach przęsła - z daleka
     std::shared_ptr<catenary::network_definition> own;          // kopia typu z naciągiem z dopisku "tension"
-    bool rope2set[ 2 ] { false, false };                        // końce drugiej liny nośnej z dopisku "rope2"
-    catenary::vec3 rope2[ 2 ];
-    double spread[ 2 ] { 0.0, 0.0 };                            // rozstaw przewodów w uchwytach na końcach z dopisku "spread"
+    std::array<bool, 2> rope2set { false, false };                        // końce drugiej liny nośnej z dopisku "rope2"
+    std::array<catenary::vec3, 2> rope2;
+    std::array<double, 2> spread { 0.0, 0.0 };                            // rozstaw przewodów w uchwytach na końcach z dopisku "spread"
     bool pulled { false };                                      // część rozpiętości przedzielonej odciągami sieci (dopisek "pull")
-    double pull[ 2 ] { 0.0, 0.0 };                              // początek przęsła od pierwszego podwieszenia rozpiętości i jej długość
-    bool gapped[ 2 ] { false, false };                          // przerwa na izolator sekcyjny: [0] przewody jezdne, [1] lina nośna
-    double gap[ 2 ][ 2 ] { { 0.0, 0.0 }, { 0.0, 0.0 } };          // od - do, w planie od pPoint1
-    bool no_y[ 2 ] { false, false };                            // słup bez Y na końcu przęsła (dopisek "noy")
+    std::array<double, 2> pull { 0.0, 0.0 };                              // początek przęsła od pierwszego podwieszenia rozpiętości i jej długość
+    std::array<bool, 2> gapped { false, false };                          // przerwa na izolator sekcyjny: [0] przewody jezdne, [1] lina nośna
+    std::array<std::array<double, 2>, 2> gap {};          // od - do, w planie od pPoint1
+    std::array<bool, 2> no_y { false, false };                            // słup bez Y na końcu przęsła (dopisek "noy")
 };
 
 namespace {
@@ -268,14 +268,15 @@ cut_gaps( TTraction const &Traction, catenary::span_geometry &Geometry ) {
     std::vector<catenary::span_element> kept;
     kept.reserve( Geometry.elements.size() );
     for( auto const &element : Geometry.elements ) {
+        using enum catenary::element_kind;
         int which { -1 };
-        if( element.kind == catenary::element_kind::contact ) { which = 0; }
-        else if( element.kind == catenary::element_kind::messenger ) { which = 1; }
+        if( element.kind == contact ) { which = 0; }
+        else if( element.kind == messenger ) { which = 1; }
         auto const a { plan_along( Traction, element.from ) };
         auto const b { plan_along( Traction, element.to ) };
         if( which < 0 ) {
             // wieszak z liny na przewód (albo inny łącznik) w przerwie którejkolwiek - bez niego
-            if( element.kind == catenary::element_kind::hanger && ( in_gap( span, 0, a ) || in_gap( span, 1, a ) ) ) { continue; }
+            if( element.kind == hanger && ( in_gap( span, 0, a ) || in_gap( span, 1, a ) ) ) { continue; }
             kept.push_back( element );
             continue;
         }
@@ -296,7 +297,7 @@ build( TTraction const &Traction, catenary::span_geometry &Geometry, bool const 
     if( false == solve_joined( Traction, solution ) ) { return false; }
     auto const spanpoints { points( Traction ) };
     // przebieg linek Y w planie, wspólny z sąsiednim przęsłem: na łuku linka przechodzi obok załomu liny przy podwieszeniu
-    catenary::y_plan plans[ 2 ];
+    std::array<catenary::y_plan, 2> plans;
     for( int end = 0; end < 2; ++end ) {
         if( false == y_at( Traction, end ) ) { continue; }
         auto &neighbour { *Traction.hvNext[ end ] };
@@ -415,7 +416,7 @@ bool MetalsLoaded { false };
 
 // numer słowa z tabeli; -1, gdy go w niej nie ma
 int
-word_index( std::map<std::string, int> const &Words, std::string const &Word ) {
+word_index( std::map<std::string, int, std::less<>> const &Words, std::string const &Word ) {
     auto const found { Words.find( Word ) };
     return ( found != Words.end() ? found->second : -1 );
 }
@@ -431,9 +432,9 @@ read_metal( std::string const &Line, int const Linenumber ) {
     if( !( stream >> metal ) ) { return; } // pusty wiersz
     catenary_metal value {};
     stream >> part >> state >> value.color[ 0 ] >> value.color[ 1 ] >> value.color[ 2 ] >> value.metalness >> value.gloss >> value.reflection;
-    static std::map<std::string, int> const metalindices { { "copper", 0 }, { "aluminium", 1 }, { "bronze", 2 } };
-    static std::map<std::string, int> const partindices { { "wire", 0 }, { "fitting", 1 } };
-    static std::map<std::string, int> const stateindices { { "new", 0 }, { "worn", 1 }, { "black", 2 }, { "tarnished", 3 } };
+    static std::map<std::string, int, std::less<>> const metalindices { { "copper", 0 }, { "aluminium", 1 }, { "bronze", 2 } };
+    static std::map<std::string, int, std::less<>> const partindices { { "wire", 0 }, { "fitting", 1 } };
+    static std::map<std::string, int, std::less<>> const stateindices { { "new", 0 }, { "worn", 1 }, { "black", 2 }, { "tarnished", 3 } };
     auto const metalindex { word_index( metalindices, metal ) };
     auto const partindex { word_index( partindices, part ) };
     auto const stateindex { word_index( stateindices, state ) };
@@ -528,7 +529,7 @@ hang_pulled( catenary_span &Span, double const *Pull, double const Length ) {
 
 // przypisuje przęsłu typ sieci z dopisku "type" i dobiera rozstaw wieszaków
 void
-catenary_span_assign( TTraction &Traction, std::string const &Symbol, double const Messenger, double const Contact, glm::dvec3 const *Rope2, bool const *Rope2set, double const *Spread, double const *Pull ) {
+catenary_span_assign( TTraction &Traction, std::string const &Symbol, double const Messenger, double const Contact, catenary_span_extras const &Extra ) {
 
     // przęsło wczytane od nowa (edytor, catenary_span_reload): bank brył przechodzi na nowy opis, bryły zrobią się od nowa
     solid_bank bank;
@@ -545,11 +546,11 @@ catenary_span_assign( TTraction &Traction, std::string const &Symbol, double con
     auto span { std::make_shared<catenary_span>() };
     span->symbol = Symbol;
     span->solidbank = bank;
-    for( int end = 0; end < 2 && Rope2 != nullptr && Rope2set != nullptr; ++end ) {
-        span->rope2set[ end ] = Rope2set[ end ];
-        span->rope2[ end ] = catenary::vec3 { Rope2[ end ].x, Rope2[ end ].y, Rope2[ end ].z };
+    for( int end = 0; end < 2 && Extra.rope2 != nullptr && Extra.rope2set != nullptr; ++end ) {
+        span->rope2set[ end ] = Extra.rope2set[ end ];
+        span->rope2[ end ] = catenary::vec3 { Extra.rope2[ end ].x, Extra.rope2[ end ].y, Extra.rope2[ end ].z };
     }
-    if( Spread != nullptr ) { span->spread[ 0 ] = Spread[ 0 ]; span->spread[ 1 ] = Spread[ 1 ]; }
+    if( Extra.spread != nullptr ) { span->spread[ 0 ] = Extra.spread[ 0 ]; span->spread[ 1 ] = Extra.spread[ 1 ]; }
     Traction.m_catenaryspan = span;
     if( false == Global.CatenaryProcedural ) { return; }
 
@@ -564,8 +565,8 @@ catenary_span_assign( TTraction &Traction, std::string const &Symbol, double con
     // rysowane są same liny i przewody w liczbie wg typu, a rozstaw wieszaków zostaje pusty
     if( Traction.iNumSections == 0 ) { return; }
     auto const length { std::hypot( Traction.pPoint2.x - Traction.pPoint1.x, Traction.pPoint2.z - Traction.pPoint1.z ) };
-    if( Pull != nullptr && Pull[ 1 ] > length + 0.01 ) {
-        hang_pulled( *span, Pull, length );
+    if( Extra.pull != nullptr && Extra.pull[ 1 ] > length + 0.01 ) {
+        hang_pulled( *span, Extra.pull, length );
         return;
     }
     span->hangergaps = registry.hanger_gaps( span->definition->hanger_table, length );
@@ -1127,8 +1128,8 @@ private:
     }
     // przęsła innych łańcuchów przy tym odcinku, z sąsiednimi
     void find_others() {
-        for( auto const &own : mine ) {
-            for( auto *other : CatenaryCrossingCandidates( *own.first ) ) {
+        for( auto const &[ ownspan, ownshape ] : mine ) {
+            for( auto *other : CatenaryCrossingCandidates( *ownspan ) ) {
                 add_other( other );
                 if( other != nullptr ) { add_other( other->hvNext[ 0 ] ); add_other( other->hvNext[ 1 ] ); }
             }
@@ -1137,7 +1138,7 @@ private:
     static bool joined( TTraction const *a, TTraction const *b ) { return a->hvNext[ 0 ] == b || a->hvNext[ 1 ] == b || b->hvNext[ 0 ] == a || b->hvNext[ 1 ] == a; }
     // numery przęseł połączonych z Start, które nie należą jeszcze do żadnego odcinka
     std::vector<std::size_t> connected( std::size_t const Start, std::vector<bool> &Used ) const {
-        std::vector<std::size_t> part { Start };
+        std::vector part { Start };
         Used[ Start ] = true;
         for( std::size_t k = 0; k < part.size(); ++k ) {
             for( std::size_t j = 0; j < others.size(); ++j ) {
@@ -1155,17 +1156,16 @@ private:
         for( auto const index : Part ) {
             catenary::span_geometry othergeometry;
             if( false == build( *others[ index ], othergeometry ) ) { continue; }
-            for( auto const &item : mine ) {
-                catenary::crossing_points( item.second, othergeometry, catenary::kCrossingLimiterGap, points );
-                owners.resize( points.size(), item.first );
+            for( auto const &[ ownspan, ownshape ] : mine ) {
+                catenary::crossing_points( ownshape, othergeometry, catenary::kCrossingLimiterGap, points );
+                owners.resize( points.size(), ownspan );
             }
         }
         if( points.empty() ) { return; }
         // dolne jest to przęsło, gdy drugi łańcuch idzie średnio wyżej (remis - rozstrzyga nazwa, żeby oba łańcuchy zgodziły się)
         auto sum { 0.0 };
         for( auto const &point : points ) { sum += point.gap; }
-        auto const lower { sum > 1e-6 || ( std::abs( sum ) <= 1e-6 && traction.m_name < others[ Part.front() ]->m_name ) };
-        if( false == lower ) { return; }
+        if( auto const lower { sum > 1e-6 || ( std::abs( sum ) <= 1e-6 && traction.m_name < others[ Part.front() ]->m_name ) }; false == lower ) { return; }
         std::vector<catenary::crossing_point> crossings;
         catenary::group_crossings( points, crossings );
         for( auto const &crossing : crossings ) {
@@ -1269,7 +1269,7 @@ catenary_span_solid( TTraction &Traction, glm::dvec3 const &Camera ) {
     auto const profiled { profile_wanted( span.solidprofiled, distance ) };
     // osprzęt z modeli (uchwyty wieszaków): LOD wg odległości; -1, gdy modeli nie ma (bryły zastępcze). Źródło modeli rejestruje się
     // przy pierwszej bryle (w exe world/catenary_fittings.cpp, w testach atrapa)
-    static bool const registered { ( catenary_fittings_register(), true ) };
+    static bool const registered { []() { catenary_fittings_register(); return true; }() };
     static_cast<void>( registered );
     auto const modelled { CatenaryFittings.build != nullptr && CatenaryFittings.material != nullptr && CatenaryFittings.material( Traction.DamageFlag ) > 0 };
     auto const lod { modelled ? fitting_lod( span.solidlod, distance ) : -1 };
@@ -1304,9 +1304,9 @@ catenary_span_solid( TTraction &Traction, glm::dvec3 const &Camera ) {
     span.solidlod = lod;
     // bez drutów (sieć rozebrana albo w budowie - nosiciel z przewodami w przerwie) zostają bryły dołączone: linki wysięgników z kauszami,
     // uszynienia, przewody wzmacniające (Jan 2026-12-06: w sieci w budowie linek z chomątami nie było wcale)
-    auto const attachments { false == steel.empty() || false == bronze.empty() || false == span.attached_copper.empty()
-                          || std::ranges::any_of( span.attached_alu, []( auto const &Bucket ) { return false == Bucket.empty(); } ) };
-    if( wires.empty() && false == attachments ) { return {}; }
+    if( auto const attachments { false == steel.empty() || false == bronze.empty() || false == span.attached_copper.empty()
+                              || std::ranges::any_of( span.attached_alu, []( auto const &Bucket ) { return false == Bucket.empty(); } ) };
+        wires.empty() && false == attachments ) { return {}; }
     if( CatenaryCrossingCandidates != nullptr ) { crossing_limiters( Traction, geometry, profile, lod, wires, fittings, clamps ).place(); }
     take_solid_bank( span );
     fetch_solid_material();
@@ -1387,10 +1387,10 @@ catenary_span_attach( TTraction &Traction, std::vector<catenary::solid_vertex> c
 
 // przerwy na izolator sekcyjny (dopisek "gap"); linie i bryły zrobią się od nowa przy tworzeniu geometrii
 void
-catenary_span_gaps( TTraction &Traction, double const *Contact, double const *Messenger ) {
+catenary_span_gaps( TTraction const &Traction, double const *Contact, double const *Messenger ) {
     if( false == static_cast<bool>( Traction.m_catenaryspan ) ) { return; }
     auto &span { *Traction.m_catenaryspan };
-    double const *given[ 2 ] { Contact, Messenger };
+    std::array<double const *, 2> given { Contact, Messenger };
     for( int which = 0; which < 2; ++which ) {
         span.gapped[ which ] = ( given[ which ] != nullptr && given[ which ][ 1 ] > given[ which ][ 0 ] );
         if( span.gapped[ which ] ) { span.gap[ which ][ 0 ] = given[ which ][ 0 ]; span.gap[ which ][ 1 ] = given[ which ][ 1 ]; }
@@ -1399,7 +1399,7 @@ catenary_span_gaps( TTraction &Traction, double const *Contact, double const *Me
 
 // słupy bez Y na końcach przęsła (dopisek "noy"); linie i bryły zrobią się od nowa przy tworzeniu geometrii
 void
-catenary_span_no_y( TTraction &Traction, bool const Start, bool const End ) {
+catenary_span_no_y( TTraction const &Traction, bool const Start, bool const End ) {
     if( false == static_cast<bool>( Traction.m_catenaryspan ) ) { return; }
     Traction.m_catenaryspan->no_y[ 0 ] = Start;
     Traction.m_catenaryspan->no_y[ 1 ] = End;
@@ -1461,7 +1461,7 @@ catenary_span_point( TTraction &Traction, double const Along, bool const Messeng
     catenary::span_geometry geometry;
     if( false == build( Traction, geometry, false ) ) { return false; }
     auto const kind { Messenger ? catenary::element_kind::messenger : catenary::element_kind::contact };
-    double sum[ 3 ] { 0.0, 0.0, 0.0 };
+    std::array<double, 3> sum { 0.0, 0.0, 0.0 };
     int count { 0 };
     int skip { std::max( 0, Index ) };  // przewody / liny w kolejności z przęsła (liny: górna, potem dolna)
     for( auto const &element : geometry.elements ) {

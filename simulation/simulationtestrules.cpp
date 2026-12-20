@@ -107,6 +107,32 @@ std::string combinationError(test_command_line const &Options)
 	return {};
 }
 
+// the seconds a timeout option takes; without a number the error is set, a typo would otherwise turn the limit off
+void readTimeout(test_command_line &Result, std::span<char const *const> const Arguments, std::size_t &Index, std::string_view const Option)
+{
+	auto const seconds{option_seconds(Arguments, Index)};
+	if (false == seconds.has_value())
+	{
+		if (Result.error.empty())
+			Result.error = std::format("{} needs a number of seconds", Option);
+		return;
+	}
+	if (Option == "--test-timeout")
+		Result.timeout = seconds;
+	else
+		Result.wall_timeout = seconds;
+}
+
+// a run of the test mode: no window, nothing drawn, and the exit code says how it went
+void readBuildCaches(test_command_line &Result, std::span<char const *const> const Arguments, std::size_t &Index)
+{
+	Result.enabled = true;
+	if (Index + 1 < Arguments.size())
+		Result.build_caches = Arguments[++Index];
+	if (Result.build_caches.empty() && Result.error.empty())
+		Result.error = "--build-caches needs a scenario file";
+}
+
 } // namespace
 
 test_command_line parse_test_command_line(std::span<char const *const> const Arguments)
@@ -125,18 +151,7 @@ test_command_line parse_test_command_line(std::span<char const *const> const Arg
 		}
 		else if (option == "--test-timeout" || option == "--test-wall-timeout")
 		{
-			auto const seconds{option_seconds(Arguments, i)};
-			if (false == seconds.has_value())
-			{
-				// a typo would otherwise turn the limit off
-				if (result.error.empty())
-					result.error = std::format("{} needs a number of seconds", option);
-				continue;
-			}
-			if (option == "--test-timeout")
-				result.timeout = seconds;
-			else
-				result.wall_timeout = seconds;
+			readTimeout(result, Arguments, i, option);
 		}
 		else if (option == "--keep-binary-terrain")
 		{
@@ -156,12 +171,7 @@ test_command_line parse_test_command_line(std::span<char const *const> const Arg
 		}
 		else if (option == "--build-caches")
 		{
-			// a run of the test mode: no window, nothing drawn, and the exit code says how it went
-			result.enabled = true;
-			if (i + 1 < Arguments.size())
-				result.build_caches = Arguments[++i];
-			if (result.build_caches.empty() && result.error.empty())
-				result.error = "--build-caches needs a scenario file";
+			readBuildCaches(result, Arguments, i);
 		}
 		else
 		{
@@ -201,9 +211,7 @@ double test_frame_step(double const Configured)
 
 double wall_clock_limit(std::optional<double> const Given, double const Simulationtimeout)
 {
-	if (Given.has_value())
-		return *Given;
-	return Simulationtimeout > 0.0 ? Simulationtimeout + wall_timeout_loading_allowance : 0.0;
+	return Given.value_or(Simulationtimeout > 0.0 ? Simulationtimeout + wall_timeout_loading_allowance : 0.0);
 }
 
 std::optional<test_verdict> evaluate_frame(test_progress &Progress, test_frame const &Frame, test_limits const &Limits)
@@ -328,6 +336,11 @@ std::vector<std::string> source_pass_arguments(std::span<std::string const> cons
 	std::vector<std::string> arguments{Arguments.begin(), Arguments.end()};
 	arguments.emplace_back("--world-source-only");
 	return arguments;
+}
+
+bool SourcePassLeavesShapesOut(global_settings const &Settings, bool const Onplanet)
+{
+	return Settings.test.build_caches && Settings.test.world_source_only && Onplanet;
 }
 
 } // namespace simulation

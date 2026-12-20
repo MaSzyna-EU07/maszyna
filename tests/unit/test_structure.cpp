@@ -25,7 +25,7 @@ int facing_inwards(structure::part const &Part, glm::dvec3 const &Inside)
 	return count;
 }
 
-std::size_t count_of(std::string const &Text, std::string const &What)
+std::size_t count_of(std::string_view const Text, std::string_view const What)
 {
 	std::size_t count{0};
 	for (auto at{Text.find(What)}; at != std::string::npos; at = Text.find(What, at + What.size()))

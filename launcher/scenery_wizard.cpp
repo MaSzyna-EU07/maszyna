@@ -31,13 +31,14 @@ http://mozilla.org/MPL/2.0/.
 #include <format>
 #include <fstream>
 #include <optional>
+#include <string_view>
 
 namespace
 {
 
-bool valid_name(std::string const &Name)
+bool valid_name(std::string_view const Name)
 {
-	return false == Name.empty() && std::all_of(Name.begin(), Name.end(), [](char const Character) { return (Character >= 'a' && Character <= 'z') || (Character >= '0' && Character <= '9') || Character == '_' || Character == '-'; });
+	return false == Name.empty() && std::ranges::all_of(Name, [](char const Character) { return (Character >= 'a' && Character <= 'z') || (Character >= '0' && Character <= '9') || Character == '_' || Character == '-'; });
 }
 
 // the sides of the square around the centre offered, km
@@ -66,7 +67,8 @@ void wrapped_disabled(std::string const &Text)
 
 void bounds(std::vector<glm::dvec2> const &Points, glm::dvec2 &Low, glm::dvec2 &High)
 {
-	Low = High = Points.front();
+	High = Points.front();
+	Low = High;
 	for (auto const &point : Points)
 	{
 		Low = glm::min(Low, point);
@@ -174,7 +176,8 @@ void ui::scenerywizard_panel::show_range()
 		m_map.show(m_map.point(), 8.0);
 		return;
 	}
-	glm::dvec2 low, high;
+	glm::dvec2 low;
+	glm::dvec2 high;
 	bounds(area, low, high);
 	m_map.fit(low, high);
 }
@@ -236,7 +239,7 @@ void ui::scenerywizard_panel::render_form()
 	ImGui::SetNextItemWidth(-1.f);
 	ImGui::InputTextWithHint("##name", STR_C("file name, e.g. my_line"), m_filename, sizeof(m_filename), ImGuiInputTextFlags_CharsNoBlank);
 	std::string name{m_filename};
-	std::transform(name.begin(), name.end(), name.begin(), [](unsigned char const Character) { return static_cast<char>(std::tolower(Character)); });
+	std::ranges::transform(name, name.begin(), [](unsigned char const Character) { return static_cast<char>(std::tolower(Character)); });
 	auto const path{Global.asCurrentSceneryPath + name + ".scn"};
 	auto const named{valid_name(name)};
 	auto const exists{named && std::filesystem::exists(path)};
@@ -350,15 +353,13 @@ void ui::scenerywizard_panel::render_town_list()
 	auto const &found{m_towns.found()};
 	if (found.empty())
 		return;
-	auto const rows{static_cast<float>(std::min(found.size(), town_rows))};
-	if (false == ImGui::BeginListBox("##towns", ImVec2(-1.f, rows * ImGui::GetTextLineHeightWithSpacing() + ImGui::GetStyle().FramePadding.y * 2.f)))
+	if (auto const rows{static_cast<float>(std::min(found.size(), town_rows))}; false == ImGui::BeginListBox("##towns", ImVec2(-1.f, rows * ImGui::GetTextLineHeightWithSpacing() + ImGui::GetStyle().FramePadding.y * 2.f)))
 		return;
 	std::optional<std::size_t> clicked;
 	for (std::size_t i = 0; i < found.size(); ++i)
 	{
 		auto const &place{found[i]};
-		auto const label{std::format("{}  {}##town{}", place.name, place.where, i)};
-		if (ImGui::Selectable(label.c_str(), false))
+		if (auto const label{std::format("{}  {}##town{}", place.name, place.where, i)}; ImGui::Selectable(label.c_str(), false))
 			clicked = i;
 		// where it is, as the centre will be put
 		if (auto const point{editor_places::position(place)}; point && ImGui::IsItemHovered())
@@ -482,7 +483,7 @@ void ui::scenerywizard_panel::render_range()
 bool ui::scenerywizard_panel::create_scenery()
 {
 	std::string name{m_filename};
-	std::transform(name.begin(), name.end(), name.begin(), [](unsigned char const Character) { return static_cast<char>(std::tolower(Character)); });
+	std::ranges::transform(name, name.begin(), [](unsigned char const Character) { return static_cast<char>(std::tolower(Character)); });
 	auto const file{name + ".scn"};
 	std::ofstream output(Global.asCurrentSceneryPath + file, std::ios::binary);
 	if (false == output.is_open())

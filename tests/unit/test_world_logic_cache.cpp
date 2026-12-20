@@ -3,6 +3,7 @@
 #include "scratch.h"
 #include "utilities/mappedfile.h"
 #include "utilities/parser.h"
+#include "world/worldimport.h"
 #include "world/worldlogiccache.h"
 
 #include <algorithm>
@@ -16,6 +17,7 @@
 #include <memory>
 #include <optional>
 #include <ranges>
+#include <set>
 #include <span>
 #include <sstream>
 #include <string>
@@ -475,6 +477,50 @@ std::vector<std::string> replayed_tokens(std::vector<world_logic_cache::segment>
 }
 
 } // namespace
+
+TEST_CASE("a split cache stands for its source files which aren't there only when asked to (world.binary.standalone)") {
+	test::scratch_folder const folder{"logic_standalone"};
+	std::string map;
+	for (int index = 0; index < 2000; ++index)
+		map += std::format("node {} 0 m{} model {} 0 0 none {} endmodel\n", index, index, index * 10, index);
+	folder.write("part.inc", map);
+	folder.write("a.scn", "node 1 0 a model 0 0 0 none 1 endmodel\ninclude part.inc end\n");
+	auto a{record_scenario(folder, "a.scn")};
+	std::vector<world_logic_cache::segment> segments;
+	REQUIRE(world_logic_cache::split_tape(a.tape, a.files, a.includes, a.table, segments).empty());
+	world_logic_cache::load_settings const settings{};
+	constexpr std::uint64_t engine{0x5678};
+	auto const scenery{folder.path()};
+	REQUIRE(world_logic_cache::write_split(folder.path("a.logic.eu07"), scenery, segments, a.files, engine, settings, a.table).empty());
+	std::vector<world_logic_cache::segment> back;
+	world_logic_cache::statement_table table;
+	REQUIRE(world_logic_cache::read_split(folder.path("a.logic.eu07"), scenery, engine, settings, back, table, true).empty());
+
+	REQUIRE(std::filesystem::remove(folder.path("part.inc")));
+	// as before: a file of the sources that isn't there makes the cache out of date
+	CHECK_FALSE(world_logic_cache::read_split(folder.path("a.logic.eu07"), scenery, engine, settings, back, table).empty());
+	// asked to, the cache stands for it, and gives the same statements
+	auto const reason{world_logic_cache::read_split(folder.path("a.logic.eu07"), scenery, engine, settings, back, table, true)};
+	INFO(reason);
+	REQUIRE(reason.empty());
+	CHECK(table == a.table);
+	for (std::size_t index = 0; index < table.statements.size(); ++index) {
+		int mainline{0};
+		CHECK(replayed_tokens(back, table, index, mainline) == a.tokens[index]);
+	}
+	// another engine, other settings, or a file that is there and changed: out of date all the same
+	CHECK_FALSE(world_logic_cache::read_split(folder.path("a.logic.eu07"), scenery, engine + 1, settings, back, table, true).empty());
+	auto other{settings};
+	other.load_traction = false;
+	CHECK_FALSE(world_logic_cache::read_split(folder.path("a.logic.eu07"), scenery, engine, other, back, table, true).empty());
+	folder.write("a.scn", "node 22 0 b model 0 0 0 none 22 endmodel\ninclude part.inc end\n");
+	CHECK_FALSE(world_logic_cache::read_split(folder.path("a.logic.eu07"), scenery, engine, settings, back, table, true).empty());
+	// something there in place of the file which can't be read, a folder for one, isn't a file that isn't there
+	folder.write("a.scn", "node 1 0 a model 0 0 0 none 1 endmodel\ninclude part.inc end\n");
+	REQUIRE(world_logic_cache::read_split(folder.path("a.logic.eu07"), scenery, engine, settings, back, table, true).empty());
+	REQUIRE(std::filesystem::create_directory(folder.path("part.inc")));
+	CHECK_FALSE(world_logic_cache::read_split(folder.path("a.logic.eu07"), scenery, engine, settings, back, table, true).empty());
+}
 
 TEST_CASE("the tape splits into the segments of the map, shared by the scenarios, and those of each scenario") {
 	test::scratch_folder const folder{"logic_split"};
@@ -2333,4 +2379,32 @@ TEST_CASE("the repeated events of a recording which takes over includes keep the
 		int mainline{0};
 		CHECK(replayed_tokens(back, backtable, static_cast<std::size_t>(event.second), mainline) == whole.recorded.tokens[static_cast<std::size_t>(event.second)]);
 	}
+}
+
+TEST_CASE("the place of the scenery on the planet is a part of the key of its caches, and only on the planet") {
+	using namespace world_geometry;
+	auto const planet{body::fictional_planet()};
+	// on the plane the key changes nothing, so the caches of the plane stay current
+	world_logic_cache::load_settings plane;
+	auto keyed{plane};
+	keyed.planetPlacement = PlacementKey(planet, {});
+	CHECK(world_logic_cache::source_hash({}, {}, plane) == world_logic_cache::source_hash({}, {}, keyed));
+	// on the planet a cache made before the place was a part of the key (latitude 0, longitude 0) isn't current, nor one of another
+	// //$g line, nor of another body
+	world_logic_cache::load_settings before;
+	before.planet = true;
+	auto centre{before};
+	centre.planetPlacement = PlacementKey(planet, {});
+	auto puwg{before};
+	puwg.planetPlacement = PlacementKey(planet, {SceneryGrid::puwg1992, 488'000.0, 320'000.0});
+	auto moved{before};
+	moved.planetPlacement = PlacementKey(planet, {SceneryGrid::puwg1992, 464'000.0, 368'000.0});
+	auto sphere{before};
+	sphere.planetPlacement = PlacementKey(body::fictional_planet(6'371'000.0), {});
+	std::set<std::uint64_t> const hashes{world_logic_cache::source_hash({}, {}, before), world_logic_cache::source_hash({}, {}, centre), world_logic_cache::source_hash({}, {}, puwg),
+	                                     world_logic_cache::source_hash({}, {}, moved), world_logic_cache::source_hash({}, {}, sphere)};
+	CHECK(hashes.size() == 5);
+	// and the includes, whose segments are shared between the sceneries, are keyed by it too
+	CHECK(world_logic_cache::settings_hash(puwg) != world_logic_cache::settings_hash(moved));
+	CHECK(world_logic_cache::settings_hash(puwg) == world_logic_cache::settings_hash(puwg));
 }

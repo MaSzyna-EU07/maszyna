@@ -305,7 +305,7 @@ std::vector<std::string> splitWords(std::string const &Text)
 	return words;
 }
 
-void addVehicle(vehicle_list &Result, std::vector<std::string> const &Tokens, std::size_t const First, std::string const &Load, std::string const &Loadtype)
+void addVehicle(vehicle_list &Result, std::vector<std::string> const &Tokens, std::size_t const First, std::string const &Load, std::string_view const Loadtype)
 {
 	roadpoint_node::vehicle_data vehicle;
 	vehicle.folder = Tokens[First];
@@ -366,8 +366,7 @@ vehicle_list parseVehicleLines(std::string const &Text)
 // reads vehicles out of a text
 std::vector<roadpoint_node::vehicle_data> roadpoint_node::parse_vehicles(std::string const &Text)
 {
-	auto const tokens{splitWords(Text)};
-	if (std::ranges::find(tokens, "dynamic") != tokens.end())
+	if (auto const tokens{splitWords(Text)}; std::ranges::find(tokens, "dynamic") != tokens.end())
 	{
 		return parseDynamicEntries(tokens);
 	}
@@ -555,6 +554,7 @@ void roadpoint_node::bind()
 {
 	unbind();
 	m_bound = true;
+	noLane.Reset();
 	if (m_editorremoved)
 	{
 		return;
@@ -932,7 +932,11 @@ void roadpoint_node::prepare()
 	}
 	if (m_lanes.empty())
 	{
-		ErrorLog("Bad road point: spawn \"" + m_name + "\" isn't on a lane of a road, there's nowhere to put its vehicles");
+		// each step of the simulation comes here again, and the point looks for a lane only when it's tied anew
+		if (noLane.Due())
+		{
+			ErrorLog("Bad road point: spawn \"" + m_name + "\" isn't on a lane of a road, there's nowhere to put its vehicles");
+		}
 		return;
 	}
 	m_prepared = true;
@@ -962,9 +966,9 @@ void roadpoint_node::prepare()
 		}
 		if (vehicle->mdModel != nullptr)
 		{
-			for (auto const &smokesource : vehicle->mdModel->smoke_sources())
+			for (auto const &[sourcename, offset] : vehicle->mdModel->smoke_sources())
 			{
-				simulation::Particles.insert(smokesource.first, vehicle, smokesource.second);
+				simulation::Particles.insert(sourcename, vehicle, offset);
 			}
 		}
 		if (false == simulation::Vehicles.insert(vehicle))

@@ -115,7 +115,7 @@ void editor_mode::select_node(scene::basic_node *Node, bool const Additive)
 		ui()->set_status(format(STR_C("%zu models selected; Shift+LMB adds or takes one out"), count));
 }
 
-void editor_mode::draw_selection_overlay()
+void editor_mode::draw_selection_overlay() const
 {
 	if (ui()->mode() != nodebank_panel::MODIFY || m_node == nullptr)
 		return;
@@ -250,9 +250,9 @@ void editor_mode::paste_clipboard(glm::dvec3 const &Location)
 		return;
 	m_history.push_back(std::move(snap));
 	g_redo.clear();
-	for (auto const &group : groups)
-		if (group.second.size() > 1)
-			scene::Groups.make(group.second);
+	for (auto const &[groupId, members] : groups)
+		if (members.size() > 1)
+			scene::Groups.make(members);
 	// the copies are the selection now
 	m_selection.assign(made.begin() + 1, made.end());
 	m_node = made.front();
@@ -289,7 +289,7 @@ void editor_mode::group_selection()
 	ui()->set_status(format(STR_C("%zu models grouped: a click on one selects them all; %s takes the group apart"), nodes.size(), editor_commands::key_text(editor_commands::command::ungroup_selection)));
 }
 
-void editor_mode::ungroup_selection()
+void editor_mode::ungroup_selection() const
 {
 	std::vector<scene::group_handle> groups;
 	for (auto const *node : selected_nodes())

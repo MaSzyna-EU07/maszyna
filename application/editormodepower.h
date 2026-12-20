@@ -177,6 +177,7 @@ struct power_editor
 	bool selftest(std::string const &Command, std::istringstream &Words);
 
   private:
+	mutable std::string m_status; // the last status told, for the self-test. NOSONAR: told and read on the UI thread only
 	// the parts of selftest(): the commands choosing things (false when the command isn't one of them), powerchoose,
 	// the commands writing the state in the log (the same), and powerlamp <What> on the Pole (true when it's done)
 	bool selftest_choice(std::string_view Command, std::istringstream &Words);
@@ -247,7 +248,7 @@ struct power_editor
 	void render_added_lamp(powerpole_node &Pole);
 	// the luminaire of the catalogue chosen in a combo, those with models listed when m_model_luminaires is set, and the
 	// switch of it beside it
-	void luminaire_choice(char const *Id, int &Chosen);
+	void luminaire_choice(char const *Id, int &Chosen) const;
 	// the luminaire of the code, just added to the catalogue, chosen for the next pole and the lamp added
 	void take_added_luminaire(std::string_view Code);
 	void render_line_selection(powerline_node &Line);

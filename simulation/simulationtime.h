@@ -55,7 +55,7 @@ public:
         restore( SYSTEMTIME const &Time, double const Milliseconds );
 
     /** Returns std::string in format: `"mm:ss"`. */
-    operator std::string();
+    explicit operator std::string();
 private:
     // converts provided time transition date to regular date
     void

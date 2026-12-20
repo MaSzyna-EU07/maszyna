@@ -27,6 +27,7 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/sceneeditor.h"
 #include "scene/farterrain.h"
 #include "scene/grassclumps.h"
+#include "scene/grassground.h"
 #include "rendering/renderer.h"
 #include "rendering/geometrystreamer.h"
 #include "rendering/common/modelprefetch.h"
@@ -48,6 +49,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/sessionstate.h"
 #include "utilities/gpupolicy.h"
 #include "utilities/hardwareinfo.h"
+#include <algorithm>
 #include <chrono>
 #include <filesystem>
 #include <format>
@@ -195,6 +197,13 @@ void focus_callback(GLFWwindow *window, int focus)
 	Application.on_focus_change(focus != 0);
 }
 
+// the close button of the window, Alt+F4: the mode may keep the window open to ask first
+void close_callback(GLFWwindow *window)
+{
+	if (Application.hold_quit())
+		glfwSetWindowShouldClose(window, GLFW_FALSE);
+}
+
 void cursor_enter_callback(GLFWwindow *window, int entered)
 {
 	if (scripted_input::HoldsMouse())
@@ -265,7 +274,7 @@ void glfw_error_callback(int const Code, char const *Description)
 	auto message{std::format("GLFW error 0x{:08X}: {}", static_cast<unsigned int>(Code), Description != nullptr ? Description : "(no description)")};
 
 	static std::mutex reportedmutex;
-	static std::set<std::string> reported;
+	static std::set<std::string, std::less<>> reported;
 	{
 		std::scoped_lock lock(reportedmutex);
 		if (false == reported.insert(message).second)
@@ -348,11 +357,12 @@ void eu07_application::queue_screenshot(bool const withInterface)
 int eu07_application::run_crashgui()
 {
 	bool autoup = false;
-	bool y{false}, n{false};
+	bool y{false};
+	bool n{false};
 
 	// the questions are the ui of the frames the renderer draws (render_ui()), whichever api it is: the window has no opengl
 	// context with vulkan
-	m_crashui = [&]() {
+	m_crashui = [&y, &autoup, &n]() {
 		ui_layer::begin_ui_frame_internal();
 
 		if (Global.asLang == "pl")
@@ -479,7 +489,7 @@ void eu07_application::DiscordRPCService()
 			rpcScnName.erase(rpcScnName.size() - 4, 4);
 			if (rpcScnName.find('_') != std::string::npos)
 			{
-				std::replace(rpcScnName.begin(), rpcScnName.end(), '_', ' ');
+				std::ranges::replace(rpcScnName, '_', ' ');
 			}
 
 			// realworld timestamp from datetime
@@ -512,17 +522,17 @@ void eu07_application::DiscordRPCService()
 				PlayerVehicle = simulation::Train->name();
 				// make to upper
 				for (auto &c : PlayerVehicle)
-					c = toupper(c);
+					c = static_cast<char>(toupper(c));
 
 				PlayerVehicle = Translations.lookup_s("Driving: ") + PlayerVehicle;
 				discord_rpc.details = PlayerVehicle.c_str();
 
-				uint16_t playerTrainVelocity = simulation::Train->Dynamic()->GetVelocity();
+				uint16_t playerTrainVelocity = static_cast<uint16_t>(simulation::Train->Dynamic()->GetVelocity());
 				if (playerTrainVelocity > 1)
 				{
 					// ikonka ze jedziemy i nie spimy
 					discord_rpc.smallImageKey = "driving";
-					std::string smallText = Translations.lookup_s("Speed: ") + std::to_string(playerTrainVelocity) + " km/h";
+					std::string smallText = std::format("{}{} km/h", Translations.lookup_s("Speed: "), playerTrainVelocity);
 					discord_rpc.smallImageText = smallText.c_str();
 				}
 				else
@@ -737,8 +747,24 @@ double eu07_application::generate_sync()
 	return sync;
 }
 
+bool eu07_application::hold_quit()
+{
+	if (m_modestack.empty())
+		return false;
+	auto const top{m_modestack.top()};
+	if (m_modes[top] != nullptr && m_modes[top]->hold_quit())
+		return true;
+	// the editor left for the driving keeps what it changed in the scenery: it comes back over the driving to ask about it
+	if (top != driver || m_modes[driver] == nullptr || m_modes[editor] == nullptr || false == m_modes[editor]->hold_quit())
+		return false;
+	static_cast<driver_mode &>(*m_modes[driver]).push_editor();
+	return true;
+}
+
 void eu07_application::queue_quit(bool direct)
 {
+	if (hold_quit())
+		return;
 	if (direct || !m_modes[m_modestack.top()]->is_command_processor())
 	{
 		glfwSetWindowShouldClose(m_windows[0], GLFW_TRUE);
@@ -876,7 +902,7 @@ int eu07_application::run()
 					// verify sync
 					if (sync != slave_sync) // NOSONAR slave_sync is initialised, the PR analysis keeps a stale report of the old declaration
 					{
-						WriteLog("net: desync! calculated: " + std::to_string(sync) + ", received: " + std::to_string(slave_sync), logtype::net);
+						WriteLog(std::format("net: desync! calculated: {:f}, received: {:f}", sync, slave_sync), logtype::net);
 
 						Global.desync = slave_sync - sync;
 					}
@@ -890,8 +916,8 @@ int eu07_application::run()
 			if (!loop_remaining)
 			{
 				// loop break forced by counter
-				float received = m_network->client->get_frame_counter();
-				float awaiting = m_network->client->get_awaiting_frames();
+				float received = static_cast<float>(m_network->client->get_frame_counter());
+				float awaiting = static_cast<float>(m_network->client->get_awaiting_frames());
 
 				// TODO: don't meddle with mode progresbar
 				m_modes[m_modestack.top()]->set_progress(100.0f * (received - awaiting) / received);
@@ -924,12 +950,16 @@ int eu07_application::run()
 			// the spans of the power lines over the chunks just loaded hang as the air is now
 			simulation::PowerLines.Update();
 		}
-		else if (simulation::is_ready && scene::ClassicGrassClumps::Wanted() && (GfxRenderer != nullptr))
+		else if (simulation::is_ready && (scene::ClassicGrassClumps::Wanted() || scene::ClassicGrassGround::Wanted()) && (GfxRenderer != nullptr))
 		{
-			// the clumps of grass of the classic scenery (gfx.grass.classic), which the heightmap terrain hands over with its own
+			// the clumps of grass of the classic scenery (gfx.grass.classic) and the grass of its ground (gfx.grass.ground), which
+			// the heightmap terrain hands over with its own
 			std::vector<gfx::grass_kind> kinds;
 			std::vector<gfx::grass_chunk> chunks;
-			scene::GrassClumps.Publish(Global.pCamera.Pos, scene::ClassicGrassClumps::Reach(), kinds, chunks);
+			if (scene::ClassicGrassClumps::Wanted())
+				scene::GrassClumps.Publish(Global.pCamera.Pos, scene::ClassicGrassClumps::Reach(), kinds, chunks);
+			if (scene::ClassicGrassGround::Wanted())
+				scene::GrassGround.Publish(Global.pCamera.Pos, scene::ClassicGrassClumps::Reach(), kinds, chunks);
 			GfxRenderer->Terrain_Grass(kinds, chunks);
 		}
 		// the tiles of the far terrain the walk of the scene asked for (gfx.terrain.far)
@@ -1363,12 +1393,13 @@ GLFWmonitor *eu07_application::find_monitor(const std::string &str) const
 std::string eu07_application::describe_monitor(GLFWmonitor *monitor) const
 {
 	std::string name(glfwGetMonitorName(monitor));
-	std::replace(std::begin(name), std::end(name), ' ', '_');
+	std::ranges::replace(name, ' ', '_');
 
-	int x, y;
+	int x;
+	int y;
 	glfwGetMonitorPos(monitor, &x, &y);
 
-	return name + ":" + std::to_string(x) + "," + std::to_string(y);
+	return std::format("{}:{},{}", name, x, y);
 }
 
 // private:
@@ -1895,7 +1926,7 @@ void eu07_application::apply_gpu_policy()
 
 void eu07_application::select_gfx_backend()
 {
-	auto *factory{gfx_renderer_factory::get_instance()};
+	auto const *factory{gfx_renderer_factory::get_instance()};
 	m_gfxbackend = nullptr;
 
 	// a build without the opengl renderer (macOS, which has no opengl 4.6) draws with vulkan whatever eu07.ini names
@@ -1908,8 +1939,7 @@ void eu07_application::select_gfx_backend()
 	{
 		// a renderer which can't run here falls back to opengl, so a setting in eu07.ini doesn't leave the user with a black screen
 		std::string reason;
-		auto const *vulkan{factory->backend("vulkan")};
-		if (vulkan == nullptr)
+		if (auto const *vulkan{factory->backend("vulkan")}; vulkan == nullptr)
 		{
 			reason = "this build of the simulator has no vulkan renderer";
 		}
@@ -2014,7 +2044,8 @@ int eu07_application::create_main_window()
 #endif
 
 	{
-		int width, height;
+		int width;
+		int height;
 
 		GetFramebufferSize(mainwindow, &width, &height);
 		framebuffer_resize_callback(mainwindow, width, height);
@@ -2062,6 +2093,7 @@ void eu07_application::init_callbacks()
 	glfwSetFramebufferSizeCallback(window, framebuffer_resize_callback);
 	glfwSetWindowFocusCallback(window, focus_callback);
 	glfwSetCursorEnterCallback(window, cursor_enter_callback);
+	glfwSetWindowCloseCallback(window, close_callback);
 	if (Global.test.enabled)
 	{
 		// a test takes no input: keys and clicks sent to its hidden window would change the run
@@ -2185,10 +2217,10 @@ bool eu07_application::init_network()
 		m_network.emplace();
 	}
 
-	for (auto const &pair : Global.network_servers)
+	for (auto const &[pairFirst, pairSecond] : Global.network_servers)
 	{
 		// create all servers
-		m_network->create_server(pair.first, pair.second);
+		m_network->create_server(pairFirst, pairSecond);
 	}
 
 	if (Global.network_client)

@@ -37,7 +37,7 @@ public:
     // switches between static and dynamic daylight calculation
     void on_daylight_change();
     // calculates current season of the year based on set simulation date
-	void compute_season( int const Yearday );
+	void compute_season( int const Yearday ) const;
     // calculates current weather
 	void compute_weather() const;
     // data access

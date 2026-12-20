@@ -7,6 +7,7 @@
 #include "utilities/Globals.h"
 
 #include <algorithm>
+#include <format>
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -47,7 +48,7 @@ scene::shape_blocks::SectionBlock heldSection() {
 	for (std::uint32_t cell = 0; cell < 3; ++cell) {
 		auto &node{block.nodes.emplace_back()};
 		node.cell = cell;
-		node.name = "shape" + std::to_string(cell);
+		node.name = std::format("shape{}", cell);
 		node.radius = 1.f;
 	}
 	block.cells = {{0, 1.f}, {1, 1.f}, {2, 1.f}};

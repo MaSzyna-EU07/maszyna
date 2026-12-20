@@ -101,8 +101,7 @@ void structure_preview(crossing::options const &Options)
 	static std::string made_for;
 	static float yaw{-0.85f};
 	static float pitch{0.42f};
-	auto const key{format("%d %.2f %.2f %d %d %d", static_cast<int>(Options.type), Options.clearance, Options.width, Options.spans, Options.parapet, Options.fit ? 1 : 0)};
-	if (key != made_for)
+	if (auto const key{format("%d %.2f %.2f %d %d %d", static_cast<int>(Options.type), Options.clearance, Options.width, Options.spans, Options.parapet, Options.fit ? 1 : 0)}; key != made_for)
 	{
 		triangles = crossing::preview(Options);
 		made_for = key;
@@ -170,7 +169,7 @@ void structure_preview(crossing::options const &Options)
 		one.depth = depth;
 		drawn.push_back(one);
 	}
-	std::sort(drawn.begin(), drawn.end(), [](shown const &A, shown const &B) { return A.depth > B.depth; });
+	std::ranges::sort(drawn, [](shown const &A, shown const &B) { return A.depth > B.depth; });
 	draw->PushClipRect(corner, ImVec2{corner.x + size.x, corner.y + size.y}, true);
 	for (auto const &one : drawn)
 		draw->AddTriangleFilled(one.points[0], one.points[1], one.points[2], one.colour);
@@ -312,7 +311,7 @@ struct modifier_parts
 		if (modifier.points.size() >= 2)
 		{
 			auto piece{modifier};
-			piece.name = part == 0 ? modifier.name : modifier.name + " #" + std::to_string(part);
+			piece.name = part == 0 ? modifier.name : std::format("{} #{}", modifier.name, part);
 			piece.open_end = Into;
 			out.push_back(std::move(piece));
 			++part;
@@ -475,7 +474,7 @@ std::vector<track_crossing> group_tracks(std::vector<track_crossing> const &Cros
 	{
 		if (taken[i])
 			continue;
-		std::vector<std::size_t> members{i};
+		std::vector members{i};
 		taken[i] = true;
 		// gathered one after another, each near one gathered already: three tracks side by side are one group too
 		for (std::size_t m = 0; m < members.size(); ++m)
@@ -679,12 +678,12 @@ void write_holes(std::string const &Path, std::vector<std::vector<glm::dvec2>> c
 std::string content_name(std::string const &Path)
 {
 	std::ifstream file{Path, std::ios::binary};
-	std::uint64_t hash{14695981039346656037ull};
+	std::uint64_t hash{14695981039346656037ULL};
 	char byte{0};
 	while (file.get(byte))
 	{
 		hash ^= static_cast<unsigned char>(byte);
-		hash *= 1099511628211ull;
+		hash *= 1099511628211ULL;
 	}
 	return std::format("{:016x}", hash);
 }
@@ -944,7 +943,7 @@ void editor_mode::road_structures(bool const Remove)
 	for (auto &one : made_ones)
 	{
 		ground_of_structure(one.made);
-		auto *model{structure_write(names.folder, names.models, names.clean + structureSeparator + std::to_string(one.number), one.at, one.made)};
+		auto *model{structure_write(names.folder, names.models, std::format("{}{}{}", names.clean, structureSeparator, one.number), one.at, one.made)};
 		if (model == nullptr)
 		{
 			refused.push_back(format(STR_C("%s: the model couldn't be written in %s"), one.name.c_str(), names.folder.c_str()));
@@ -979,8 +978,8 @@ void editor_mode::road_structures(bool const Remove)
 void editor_mode::ground_of_structure(crossing::result &Made)
 {
 	// the cells cut out under the holes, each once, by the material covering most of its chunk
-	std::map<std::string, std::vector<crossing::ground_cell>> by_material;
-	std::map<std::string, heightmap::layer_def> layer_of;
+	std::map<std::string, std::vector<crossing::ground_cell>, std::less<>> by_material;
+	std::map<std::string, heightmap::layer_def, std::less<>> layer_of;
 	std::set<std::tuple<int, int, long long, long long>> seen;
 	auto const &palette{m_streamer.manifest().layers};
 	for (auto const &outline : Made.holes)
@@ -1112,21 +1111,19 @@ void editor_mode::structure_textures_search(bool const Earth)
 			break;
 		if (false == it->is_regular_file(error))
 			continue;
-		auto const extension{it->path().extension().string()};
-		if (extension != ".dds" && extension != ".png" && extension != ".jpg" && extension != ".tga" && extension != ".ktx" && extension != ".mat")
+		if (auto const extension{it->path().extension().string()}; extension != ".dds" && extension != ".png" && extension != ".jpg" && extension != ".tga" && extension != ".ktx" && extension != ".mat")
 			continue;
 		auto name{it->path().stem().string()};
 		std::string lower{name};
-		std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char C) { return static_cast<char>(std::tolower(C)); });
-		if (std::none_of(words.begin(), words.end(), [&](char const *Word) { return lower.find(Word) != std::string::npos; }))
+		std::ranges::transform(lower, lower.begin(), [](unsigned char C) { return static_cast<char>(std::tolower(C)); });
+		if (std::ranges::none_of(words, [&](char const *Word) { return lower.find(Word) != std::string::npos; }))
 			continue;
-		auto relative{std::filesystem::relative(it->path(), "textures", error).replace_extension().generic_string()};
-		if (std::find(found.begin(), found.end(), relative) == found.end())
+		if (auto relative{std::filesystem::relative(it->path(), "textures", error).replace_extension().generic_string()}; std::ranges::find(found, relative) == found.end())
 			found.push_back(relative);
 		if (found.size() >= 400)
 			break;
 	}
-	std::sort(found.begin(), found.end());
+	std::ranges::sort(found);
 	tool.status = format(Earth ? STR_C("Textures of earth found: %zu") : STR_C("Textures of walls found: %zu"), found.size());
 }
 
@@ -1264,7 +1261,7 @@ void editor_mode::render_structure_textures()
 
 void editor_mode::render_road_structure_options(road_node *Road)
 {
-	auto &tool{m_roadtool};
+	auto const &tool{m_roadtool};
 	ImGui::SeparatorText(STR_C("Structure under the track##roadprofile"));
 	ImGui::BeginGroup();
 	render_structure_kind();

@@ -207,15 +207,16 @@ std::string number(double const Value)
 
 std::string FamilyName(PoleFamily const Family)
 {
+	using enum PoleFamily;
 	switch (Family)
 	{
-	case PoleFamily::zn:
+	case zn:
 		return "zn";
-	case PoleFamily::lighting:
+	case lighting:
 		return "lighting";
-	case PoleFamily::steel:
+	case steel:
 		return "steel";
-	case PoleFamily::spun:
+	case spun:
 		break;
 	}
 	return "spun";

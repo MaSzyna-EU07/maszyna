@@ -1,5 +1,6 @@
 #pragma once
 #include "vehicle/Camera.h"
+#include "utilities/stringhash.h"
 #include "model/Model3d.h"
 #include "model/Texture.h"
 
@@ -33,6 +34,6 @@ public:
     static vr_interface_factory* get_instance();
 
 private:
-    std::unordered_map<std::string, create_method> backends;
+    std::unordered_map<std::string, create_method, string_hash, std::equal_to<>> backends;
     static vr_interface_factory *instance;
 };
