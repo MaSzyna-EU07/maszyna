@@ -147,6 +147,9 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/input/languageguard.cpp"
 	# and the comparison of the culling on the gpu with the cpu (test_instance_cull_compare.cpp)
 	"${CMAKE_SOURCE_DIR}/rendering/common/instancecull.cpp"
+	# the planes of the view frustum far from the zero of the world (test_frustum.cpp), with the matrix stack they read
+	"${CMAKE_SOURCE_DIR}/rendering/frustum.cpp"
+	"${CMAKE_SOURCE_DIR}/rendering/openglmatrixstack.cpp"
 	# the keyboard bindings of the driver, with the names of the commands, for the presets of the keys
 	"${CMAKE_SOURCE_DIR}/input/keyboardinput.cpp"
 	"${CMAKE_SOURCE_DIR}/input/driverkeyboardinput.cpp"

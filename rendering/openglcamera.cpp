@@ -13,12 +13,12 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/DynObj.h"
 
 void
-opengl_camera::update_frustum( glm::mat4 const &Projection, glm::mat4 const &Modelview ) {
+opengl_camera::update_frustum( glm::mat4 const &Projection, glm::dmat4 const &Modelview ) {
 
-    m_frustum.calculate( Projection, Modelview );
+    m_frustum.calculate( glm::dmat4{ Projection }, Modelview );
     // cache inverse transformation matrix
     // NOTE: transformation is done only to camera-centric space
-    m_inversetransformation = glm::inverse( Projection * glm::mat4{ glm::mat3{ Modelview } } );
+    m_inversetransformation = glm::inverse( Projection * glm::mat4{ glm::mat3{ glm::mat4{ Modelview } } } );
     // calculate frustum corners
     m_frustumpoints = ndcfrustumshapepoints;
     transform_to_world(

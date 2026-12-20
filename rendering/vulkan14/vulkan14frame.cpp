@@ -1647,7 +1647,7 @@ void vulkan14_renderer::setup_pass(viewport_config &Viewport, renderpass_config 
 		break;
 	}
 	camera.modelview() = viewmatrix;
-	camera.update_frustum(frustumtest_proj);
+	camera.update_frustum(frustumtest_proj, viewmatrix);
 	camera.set_frustum_sides(castersides);
 }
 
