@@ -21,25 +21,25 @@ http://mozilla.org/MPL/2.0/.
 namespace car_following {
 
 // [m] the room left to the one ahead when both stand, bumper to bumper
-inline constexpr double standstill_gap{2.0};
+inline constexpr double standstillGap{2.0};
 // [s] the time behind the one ahead the driver keeps at its speed
-inline constexpr double time_gap{1.5};
+inline constexpr double timeGap{1.5};
 // [m/s²] the braking of an ordinary slowing down, which the speed it may go at is reckoned with
-inline constexpr double comfortable_braking{2.0};
+inline constexpr double comfortableBraking{2.0};
 // [m/s²] the hardest the driver brakes with to miss the one ahead, short of a full stop on dry asphalt (about 8 m/s²)
-inline constexpr double hardest_braking{6.0};
+inline constexpr double hardestBraking{6.0};
 // [m/s²] the driver doesn't brake for less than this, the car rolls
-inline constexpr double least_braking{0.3};
+inline constexpr double leastBraking{0.3};
 // [m] within this of the one ahead a driver keeps an eye on it while either moves (TController looks around every 0.1 s
 // instead of every 2 s)
-inline constexpr double watch_distance{50.0};
+inline constexpr double watchDistance{50.0};
 
-struct advice {
+struct Advice {
 	double velocity{0.0}; // [km/h] the most the car may go at now
 	double acceleration{0.0}; // [m/s²] the braking it needs, negative; 0 when it needs none
 };
 
 // a road vehicle going at Own [km/h], Gap [m] (between the ends facing each other) behind one going at Ahead [km/h] the same way
-advice follow(double Own, double Ahead, double Gap);
+Advice Follow(double Own, double Ahead, double Gap);
 
 } // namespace car_following

@@ -259,7 +259,7 @@ TController::pick_optimal_speed( double const Range ) {
 
     // last step sanity check, until the whole calculation is straightened out
     AccDesired = std::min( AccDesired, AccPreferred );
-    // a car brakes harder than its usual 2 m/s² only to keep off the one ahead (car_following::hardest_braking)
+    // a car brakes harder than its usual 2 m/s² only to keep off the one ahead (car_following::hardestBraking)
     AccDesired = std::clamp(
         AccDesired,
             is_car() ? std::min( -2.0, AccPreferred ) : -0.9,
@@ -291,7 +291,7 @@ TController::adjust_desired_speed_for_obstacles() {
             // below, made for trains, let a car go at 40 km/h within 100 m of a slower one and brake from 50 m short
             // of it whatever the speeds: one at 70 km/h came into one at 27 km/h. also behind one going away from it,
             // which the precaution leaves alone: a car standing 3 m behind one setting off at 5 km/h was let go at 30
-            auto const advice { car_following::follow( vel, k, Obstacle.distance ) };
+            auto const advice { car_following::Follow( vel, k, Obstacle.distance ) };
             VelDesired = min_speed( VelDesired, std::floor( advice.velocity ) );
             if( advice.acceleration < 0.0 ) {
                 AccPreferred = std::min( advice.acceleration, AccPreferred );
@@ -300,7 +300,7 @@ TController::adjust_desired_speed_for_obstacles() {
             // data speed up far faster than a car can (clio.fiz: Ftmax 82.4 kN for 990 kg), and one looking around once
             // in two seconds went from standing to 26 km/h into the one 4 m ahead
             if( advice.acceleration < 0.0
-             || ( Obstacle.distance < car_following::watch_distance && std::max( vel, k ) > EU07_AI_NOMOVEMENT ) ) {
+             || ( Obstacle.distance < car_following::watchDistance && std::max( vel, k ) > EU07_AI_NOMOVEMENT ) ) {
                 ReactionTime = std::min( ReactionTime, 0.1 );
             }
         }
@@ -364,26 +364,26 @@ TController::adjust_desired_speed_for_obstacles() {
                         }
                     }
                 }
-                else {
+                else if( ( occupied->CategoryFlag & 2 ) == 0 ) {
                     // jeśli oba jadą, to przyhamuj lekko i ogranicz prędkość
-                    if( Obstacle.distance < (
-                            occupied->CategoryFlag & 2 ?
-                                fMaxProximityDist + 0.5 * vel : // cars
-                                2.0 * fMaxProximityDist + 2.0 * vel ) ) { //others
+                    // a road vehicle follows the one ahead by car_following, above: braking at 0.9 m/s² here, inside the
+                    // gap it keeps, made it swing around that gap instead of settling at it
+                    if( Obstacle.distance < 2.0 * fMaxProximityDist + 2.0 * vel ) {
                         // jak tamten jedzie wolniej a jest w drodze hamowania
                         AccPreferred = std::min( -0.9, AccPreferred );
                         VelNext = min_speed( std::round( k ) - 5.0, VelDesired );
-                        if( Obstacle.distance <= (
-                            occupied->CategoryFlag & 2 ?
-                                fMaxProximityDist : // cars
-                                2.0 * fMaxProximityDist ) ) { //others
+                        if( Obstacle.distance <= 2.0 * fMaxProximityDist ) {
                             // try to force speed change if obstacle is really close
                             VelDesired = VelNext;
                         }
                     }
                 }
-                ReactionTime = occupied->Vel > EU07_AI_NOMOVEMENT ? 0.1 : // orientuj się, bo jest goraco
-				                                                      2.0; // we're already standing still, so take it easy
+                auto const reactionTime { occupied->Vel > EU07_AI_NOMOVEMENT ?
+                                              0.1 : // orientuj się, bo jest goraco
+                                              2.0 }; // we're already standing still, so take it easy
+                // a road vehicle standing behind one pulling away keeps the 0.1 s car_following set above: with 2 s it
+                // went blind for that long after setting off
+                ReactionTime = ( occupied->CategoryFlag & 2 ) ? std::min( ReactionTime, reactionTime ) : reactionTime;
             }
             else {
                 if( OrderCurrentGet() & DriverOrder::connect ) {
