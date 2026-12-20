@@ -305,7 +305,7 @@ std::vector<std::string> splitWords(std::string const &Text)
 	return words;
 }
 
-void addVehicle(vehicle_list &Result, std::vector<std::string> const &Tokens, std::size_t const First, std::string const &Load, std::string const &Loadtype)
+void addVehicle(vehicle_list &Result, std::vector<std::string> const &Tokens, std::size_t const First, std::string const &Load, std::string_view const Loadtype)
 {
 	roadpoint_node::vehicle_data vehicle;
 	vehicle.folder = Tokens[First];
@@ -366,8 +366,7 @@ vehicle_list parseVehicleLines(std::string const &Text)
 // reads vehicles out of a text
 std::vector<roadpoint_node::vehicle_data> roadpoint_node::parse_vehicles(std::string const &Text)
 {
-	auto const tokens{splitWords(Text)};
-	if (std::ranges::find(tokens, "dynamic") != tokens.end())
+	if (auto const tokens{splitWords(Text)}; std::ranges::find(tokens, "dynamic") != tokens.end())
 	{
 		return parseDynamicEntries(tokens);
 	}

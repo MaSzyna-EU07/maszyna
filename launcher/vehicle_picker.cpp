@@ -136,7 +136,7 @@ void ui::vehiclepicker_panel::render_contents()
 	ImGui::InputText("##search", search_query.data(), search_query.size());
 	auto query_info = parse_search_query(search_query.data());
 	if (!query_info.empty())
-		skinset_list.erase(std::ranges::remove_if(skinset_list, std::bind(&vehiclepicker_panel::skin_filter, this, std::placeholders::_1, query_info)).begin(),
+		skinset_list.erase(std::ranges::remove_if(skinset_list, [this, &query_info](skin_set const *Skin) { return skin_filter(Skin, query_info); }).begin(),
 		                   skinset_list.end());
 
 	if (ImGui::BeginChild("box3")) {
@@ -228,13 +228,10 @@ bool ui::vehiclepicker_panel::term_found(const skin_set *skin, const search_info
 		else if (skin->meta && skin->meta->search_lowered.find(term.text) != -1)
 			found = true;
 	} else if (skin->meta && skin->meta->rev_year != -1) {
-		if (term.mode == search_info::YEAR_MIN) {
-			if (skin->meta->rev_year >= term.number)
-				found = true;
-		} else if (term.mode == search_info::YEAR_MAX) {
-			if (skin->meta->rev_year <= term.number)
-				found = true;
-		}
+		if (term.mode == search_info::YEAR_MIN && skin->meta->rev_year >= term.number)
+			found = true;
+		else if (term.mode == search_info::YEAR_MAX && skin->meta->rev_year <= term.number)
+			found = true;
 	}
 
 	return found;

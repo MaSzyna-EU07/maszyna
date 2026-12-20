@@ -2,7 +2,7 @@
 #include "doctest.h"
 
 #include <cstdint>
-#include <cstdio>
+#include <format>
 #include <memory>
 #include <random>
 #include <string>
@@ -42,7 +42,7 @@ graph make_graph( std::mt19937 &Generator ) { // NOSONAR(cpp:S2245) seeded on pu
         }
         result.spans.push_back( std::move( span ) );
     }
-    for( auto &span : result.spans ) {
+    for( auto const &span : result.spans ) {
         for( int end = 0; end < 2; ++end ) {
             // a span of the list or none; the ones which have a source on an end are the minority
             auto const link { pick( count + 3 ) };
@@ -62,10 +62,8 @@ std::string describe( graph const &Graph ) {
         return "-";
     };
     std::string out;
-    char buffer[ 64 ];
     for( auto const &span : Graph.spans ) {
-        std::snprintf( buffer, sizeof buffer, " %.5g %.5g", static_cast<double>( span->fResistance[ 0 ] ), static_cast<double>( span->fResistance[ 1 ] ) );
-        out += "span " + source_of( span->psPower[ 0 ] ) + source_of( span->psPower[ 1 ] ) + " " + std::to_string( span->PowerState ) + buffer + "\n";
+        out += std::format( "span {}{} {} {:.5g} {:.5g}\n", source_of( span->psPower[ 0 ] ), source_of( span->psPower[ 1 ] ), span->PowerState, static_cast<double>( span->fResistance[ 0 ] ), static_cast<double>( span->fResistance[ 1 ] ) );
     }
     return out;
 }
@@ -76,6 +74,13 @@ std::uint64_t fnv( std::string const &Text, std::uint64_t Hash ) {
         Hash *= 1099511628211ULL;
     }
     return Hash;
+}
+
+// the ends of a span which have no source get the one of the call, as far as the walk would not go round a ring for ever
+void give_source( TTraction &Span, TTractionPowerSource *Source, int const Direction, bool const Sourced ) {
+    for( int end = 0; end < 2; ++end ) {
+        if( Span.psPower[ end ] == nullptr && ( Direction < 0 || ( Direction ^ 1 ) == end ) && false == ( Sourced && Direction >= 0 ) ) { Span.psPower[ end ] = Source; }
+    }
 }
 
 } // namespace
@@ -95,12 +100,7 @@ TEST_CASE( "traction: the resistance of the spans from the ones which are fed is
             // a walk with no source to give the spans would go round a ring for ever (the comment in the function says so): the end it
             // walks away from has one, or the call brings it
             auto const sourced { calls() % 2 == 0 };
-            {
-                auto &span { *now.spans[ which ] };
-                for( int end = 0; end < 2; ++end ) {
-                    if( span.psPower[ end ] == nullptr && ( direction < 0 || ( direction ^ 1 ) == end ) && false == ( sourced && direction >= 0 ) ) { span.psPower[ end ] = now.sources[ source ].get(); }
-                }
-            }
+            give_source( *now.spans[ which ], now.sources[ source ].get(), direction, sourced );
             now.spans[ which ]->ResistanceCalc( direction, resistance, sourced ? now.sources[ source ].get() : nullptr );
         }
         auto const text { describe( now ) };

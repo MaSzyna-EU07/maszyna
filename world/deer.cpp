@@ -1348,7 +1348,7 @@ bool simulation::deer_herd::tend(boar_herd &Herd, boar &Animal, glm::dvec3 const
 		return true;
 	}
 	// the place along the track Way metres on from where it rooted, and the lean with the track there
-	auto const along{[&](double const Way, glm::dvec3 &Position, glm::dvec3 &Forward, double &Slope) {
+	auto const along{[&Herd, &Animal](double const Way, glm::dvec3 &Position, glm::dvec3 &Forward, double &Slope) {
 		path_place at;
 		if (false == boar_place(Herd.track, Herd.offset, Herd.direction, Animal.along + Way, Animal.aside, at))
 		{
@@ -1356,7 +1356,8 @@ bool simulation::deer_herd::tend(boar_herd &Herd, boar &Animal, glm::dvec3 const
 		}
 		Position = at.position;
 		Forward = at.forward;
-		path_place ahead, behind;
+		path_place ahead;
+		path_place behind;
 		Slope = 0.0;
 		if (boar_place(Herd.track, Herd.offset, Herd.direction, Animal.along + Way + Boarhalf, Animal.aside, ahead) &&
 			boar_place(Herd.track, Herd.offset, Herd.direction, Animal.along + Way - Boarhalf, Animal.aside, behind))
@@ -1365,7 +1366,7 @@ bool simulation::deer_herd::tend(boar_herd &Herd, boar &Animal, glm::dvec3 const
 		}
 		return true;
 	}};
-	auto const lean{[&](double const Slope) {
+	auto const lean{[&Animal, Now](double const Slope) {
 		Animal.pitch = std::lerp(Animal.pitch, Slope, std::clamp((Now - Animal.moved) * Pitchrate, 0.0, 1.0));
 		Animal.moved = Now;
 		return static_cast<float>(Animal.pitch);
@@ -1392,7 +1393,8 @@ bool simulation::deer_herd::tend(boar_herd &Herd, boar &Animal, glm::dvec3 const
 	case boar_state::starting:
 	{
 		auto const elapsed{std::min(Now - Animal.time, Starttime)};
-		glm::dvec3 position, forward;
+		glm::dvec3 position;
+		glm::dvec3 forward;
 		double slope;
 		if (false == along(start_way(elapsed), position, forward, slope))
 		{
@@ -1417,7 +1419,8 @@ bool simulation::deer_herd::tend(boar_herd &Herd, boar &Animal, glm::dvec3 const
 	{
 		auto const gallop{Now - Animal.time};
 		auto const way{Animal.start + Boarspeed * gallop};
-		glm::dvec3 position, forward;
+		glm::dvec3 position;
+		glm::dvec3 forward;
 		double slope;
 		auto const onpath{along(way, position, forward, slope)};
 		if (onpath)
@@ -1466,7 +1469,7 @@ bool simulation::deer_herd::tend(boar_herd &Herd, boar &Animal, glm::dvec3 const
 		Animal.heading = glm::normalize(glm::mix(Animal.veerheading[index], Animal.veerheading[index + 1], part));
 		// the lean by the ground under its hooves, Boarhalf before and behind it along the way
 		auto const way{glm::mix(Animal.veerway[index], Animal.veerway[index + 1], part)};
-		auto const height{[&](double const Way) {
+		auto const height{[&Animal](double const Way) {
 			auto const found{std::ranges::upper_bound(Animal.veerway, Way)};
 			if (found == Animal.veerway.begin())
 			{
