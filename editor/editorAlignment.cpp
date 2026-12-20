@@ -315,17 +315,16 @@ std::size_t ClearOldRamp(std::vector<std::array<double, 2>> &Rolls)
 {
 	auto constexpr none{1e-3};
 	std::size_t changed{0};
-	for (auto &[inner, outer] : Rolls)
+	auto falling{true};
+	while (falling && changed < Rolls.size() && std::abs(Rolls[changed][0]) > none)
 	{
-		if (std::abs(inner) <= none)
-			break;
+		auto &[inner, outer] = Rolls[changed];
 		// the cant falling on the same side away from the line is the ramp of the old curve: cleared, on along the next path
-		auto const falling{inner * outer > 0.0 && std::abs(outer) <= std::abs(inner) + none};
+		falling = inner * outer > 0.0 && std::abs(outer) <= std::abs(inner) + none;
 		inner = 0.0;
 		++changed;
-		if (false == falling)
-			break;
-		outer = 0.0;
+		if (falling)
+			outer = 0.0;
 	}
 	return changed;
 }

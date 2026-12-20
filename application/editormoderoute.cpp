@@ -50,43 +50,64 @@ using namespace track_mode;
 namespace
 {
 
+// the paths beyond an end of the line, each with the flag of starting where the one before ends
+using beyond_run = std::vector<std::pair<TTrack *, bool>>;
+
+// whether the edge of the chain at the end runs out of the joint without cant: its own roll at its start, of the other sign at its end
+bool ends_without_cant(editor_track::chain const &Chain, bool const Atend)
+{
+	auto const *edge{Atend ? Chain.tracks.back() : Chain.tracks.front()};
+	auto const forward{Atend ? Chain.forward.back() : Chain.forward.front()};
+	auto const &edgerolls{edge->m_paths.front().rolls};
+	auto const roll{Atend != forward ? edgerolls[0] : -edgerolls[1]};
+	return false == (std::abs(roll) > 1e-3f);
+}
+
+bool taken_already(TTrack const *Track, editor_track::chain const &Chain, beyond_run const &Run)
+{
+	return std::ranges::find(Chain.tracks, Track) != Chain.tracks.end() || std::ranges::any_of(Run, [Track](auto const &Entry) { return Entry.first == Track; });
+}
+
+// the first of the paths beyond not taken yet with an end at the joint, with the flag of starting there; nullptr when none
+std::pair<TTrack *, bool> next_beyond(std::vector<TTrack *> const &Beyond, glm::dvec3 const &Joint, editor_track::chain const &Chain, beyond_run const &Run)
+{
+	for (auto *track : Beyond)
+	{
+		if (track == nullptr || track->m_editorremoved || track->m_paths.empty() || taken_already(track, Chain, Run))
+			continue;
+		auto const &path{track->m_paths.front()};
+		if (plan_distance(path.points[segment_data::point::start], Joint) < 0.01)
+			return {track, true};
+		if (plan_distance(path.points[segment_data::point::end], Joint) < 0.01)
+			return {track, false};
+	}
+	return {nullptr, false};
+}
+
+// the paths beyond followed out from the end of the chain by where their ends lie
+beyond_run follow_beyond(editor_track::chain const &Chain, bool const Atend, std::vector<TTrack *> const &Beyond)
+{
+	beyond_run run;
+	auto joint{Atend ? Chain.end : Chain.start};
+	auto next{next_beyond(Beyond, joint, Chain, run)};
+	while (next.first != nullptr)
+	{
+		run.push_back(next);
+		joint = next.first->m_paths.front().points[next.second ? segment_data::point::end : segment_data::point::start];
+		next = next_beyond(Beyond, joint, Chain, run);
+	}
+	return run;
+}
+
 // the old cant ramp of the curve left on the straights beyond an end of the line laid again, where the line ends there without cant
 // (alignment::ClearOldRamp). Beyond are the straights which were there before the line was laid, and the parts cut off them: the
 // new paths aren't connected yet, so they're followed out from the end by where their ends lie. The paths changed are remembered in
 // States before they change. Returns how many changed
 std::size_t clear_old_ramp(editor_track::chain const &Chain, bool const Atend, std::vector<TTrack *> const &Beyond, std::vector<std::pair<TTrack *, editor_track::state>> &States)
 {
-	if (Chain.tracks.empty() || Chain.forward.size() != Chain.tracks.size())
+	if (Chain.tracks.empty() || Chain.forward.size() != Chain.tracks.size() || false == ends_without_cant(Chain, Atend))
 		return 0;
-	auto const *edge{Atend ? Chain.tracks.back() : Chain.tracks.front()};
-	auto const forward{Atend ? Chain.forward.back() : Chain.forward.front()};
-	auto const &edgerolls{edge->m_paths.front().rolls};
-	// the roll of the edge as it runs out of the joint: its own at its start, of the other sign at its end
-	auto const atstart{Atend != forward};
-	if (std::abs(atstart ? edgerolls[0] : -edgerolls[1]) > 1e-3f)
-		return 0;
-	std::vector<std::pair<TTrack *, bool>> run; // with the flag of starting where the one before ends
-	auto joint{Atend ? Chain.end : Chain.start};
-	auto const taken = [&Chain, &run](TTrack const *Track) {
-		return std::ranges::find(Chain.tracks, Track) != Chain.tracks.end() || std::ranges::any_of(run, [Track](auto const &Entry) { return Entry.first == Track; });
-	};
-	for (auto found{true}; found;)
-	{
-		found = false;
-		for (auto *track : Beyond)
-		{
-			if (track == nullptr || track->m_editorremoved || track->m_paths.empty() || taken(track))
-				continue;
-			auto const &path{track->m_paths.front()};
-			auto const outward{plan_distance(path.points[segment_data::point::start], joint) < 0.01};
-			if (false == outward && plan_distance(path.points[segment_data::point::end], joint) >= 0.01)
-				continue;
-			run.emplace_back(track, outward);
-			joint = path.points[outward ? segment_data::point::end : segment_data::point::start];
-			found = true;
-			break;
-		}
-	}
+	auto const run{follow_beyond(Chain, Atend, Beyond)};
 	std::vector<std::array<double, 2>> rolls;
 	for (auto const &[track, outward] : run)
 	{
