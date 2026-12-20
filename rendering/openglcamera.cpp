@@ -26,6 +26,26 @@ opengl_camera::update_frustum( glm::mat4 const &Projection, glm::dmat4 const &Mo
         std::end( m_frustumpoints ) );
 }
 
+void
+opengl_camera::SetLampView( glm::dvec3 const &Position, float const Reach ) {
+
+    m_position = Position;
+    glm::dmat4 const view { glm::translate( glm::dmat4{ 1.0 }, -Position ) };
+    m_modelview = glm::mat4{ view };
+    m_projection = glm::ortho( -Reach, Reach, -Reach, Reach, -Reach, Reach );
+    update_frustum( m_projection, view );
+}
+
+void
+opengl_camera::SetProjectorView( glm::dvec3 const &Projector, glm::mat3 const &Rotation, glm::mat4 const &Projection, glm::mat4 const &CullingProjection ) {
+
+    m_position = Projector;
+    glm::dmat4 const view { glm::dmat4{ glm::dmat3{ Rotation } } * glm::translate( glm::dmat4{ 1.0 }, -Projector ) };
+    m_modelview = glm::mat4{ view };
+    m_projection = Projection;
+    update_frustum( CullingProjection, view );
+}
+
 // returns true if specified object is within camera frustum, false otherwise
 bool
 opengl_camera::visible( scene::bounding_area const &Area ) const {
