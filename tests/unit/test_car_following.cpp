@@ -89,6 +89,27 @@ TEST_CASE("car following: within the gap it keeps it may go no faster than the o
 	CHECK(car_following::Follow(30.0, ahead, kept + 10.0).velocity > ahead);
 }
 
+TEST_CASE("car following: at the edge of the gap it keeps the braking is reckoned over the room that is really left") {
+	// a 73a stopping and going 3.65 m behind a tractor at 3 km/h on Tomaszewo (tomaszewo_roj44212): reckoned over a floor of 1 m
+	// of room it braked at 1.58 m/s² there, didn't stop in time and ran into the tractor at 15 km/h
+	CHECK(car_following::Follow(9.4, 3.0, 3.65).acceleration < -3.5);
+	// at 32 km/h behind one at 30 it brakes hard just outside the 14.5 m kept, not at all just inside it
+	auto const ahead{30.0};
+	auto const kept{car_following::standstillGap + ahead / 3.6 * car_following::timeGap};
+	CHECK(car_following::Follow(ahead + 2.0, ahead, kept + 0.01).acceleration == doctest::Approx(-car_following::hardestBraking));
+	CHECK(car_following::Follow(ahead + 2.0, ahead, kept - 0.01).acceleration > -car_following::comfortableBraking / 2.0);
+}
+
+TEST_CASE("car following: a car that came into the gap a little faster opens it again") {
+	// 34 km/h right at the 14.5 m kept behind one at 30: going at the speed of the one ahead inside the gap, its gap ran down to
+	// 2.2 m in 120 s
+	auto const ahead{30.0};
+	auto const kept{car_following::standstillGap + ahead / 3.6 * car_following::timeGap};
+	auto const result{follow_for(34.0, ahead, kept, 120.0)};
+	CHECK(result.closest > car_following::standstillGap);
+	CHECK(result.gap == doctest::Approx(kept).epsilon(0.1));
+}
+
 TEST_CASE("car following: a little inside the gap it keeps and a little faster, it eases off rather than stamps on the brake") {
 	auto const ahead{30.0};
 	auto const kept{car_following::standstillGap + ahead / 3.6 * car_following::timeGap};
@@ -123,23 +144,4 @@ TEST_CASE("car_following: right behind one setting off, it may go no faster than
 	CHECK(advice.velocity <= 5.1);
 	CHECK(advice.velocity > 0.0);
 	CHECK(advice.acceleration == doctest::Approx(0.0));
-}
-
-TEST_CASE("car following: the braking doesn't jump as the gap crosses the one kept at the speed of the one ahead") {
-	// at 32 km/h behind one at 30 the gap kept is 14.5 m: it asked for 6 m/s² at 14.51 m and for nothing at 14.49 m
-	auto const ahead{30.0};
-	auto const kept{car_following::standstillGap + ahead / 3.6 * car_following::timeGap};
-	CHECK(car_following::Follow(ahead + 2.0, ahead, kept + 0.01).acceleration == doctest::Approx(car_following::Follow(ahead + 2.0, ahead, kept - 0.01).acceleration));
-	// 10 km/h faster it brakes there, and the braking changes little from one centimetre to the next
-	auto const steps{1000};
-	auto previous{car_following::Follow(ahead + 10.0, ahead, kept - 5.0).acceleration};
-	auto hardest{0.0};
-	for (auto count{1}; count <= steps; ++count) {
-		auto const gap{kept - 5.0 + 10.0 * count / steps};
-		auto const acceleration{car_following::Follow(ahead + 10.0, ahead, gap).acceleration};
-		CHECK(std::abs(acceleration - previous) <= car_following::leastBraking);
-		previous = acceleration;
-		hardest = std::min(hardest, acceleration);
-	}
-	CHECK(hardest < -car_following::comfortableBraking);
 }

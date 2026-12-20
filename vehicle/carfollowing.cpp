@@ -31,10 +31,12 @@ Advice Follow(double const Own, double const Ahead, double const Gap) {
 	}
 	auto const closing{own - ahead};
 	// within the gap kept at the speed of the one ahead, closing in a little: it is to shed that before the standstill gap,
-	// not at once. outside it the braking that sheds the closing speed in the room, at its edge over at least leastRoom, so
-	// the braking doesn't jump as the room runs out (at 32 km/h behind one at 30 it went from 6 m/s² just outside the kept
-	// gap to nothing just inside it), and deeper in over what is left above the standstill gap
-	auto const left{std::max(room, std::min(leastRoom, Gap - standstillGap))};
+	// not at once. outside it, the braking that brings it down to that speed by the edge of the room, as hard as that takes as
+	// the room runs out, so the braking jumps at the edge. that is meant: reckoned over a floor of the room instead, a car stopping
+	// and going 3 m behind a tractor at 3 km/h braked at 1.6 m/s² in the last decimetres instead of 4, and a 73a of the game's
+	// data (Ftmax 82.4 kN, its AI deciding every 0.5 s there) surged into the tractor (tomaszewo_roj44212: at 15 km/h with a
+	// floor of 1 m, at 17 km/h with one of 0.25 m)
+	auto const left{room > 0.0 ? room : Gap - standstillGap};
 	if (auto const needed{left > 0.0 ? closing * closing / (2.0 * left) : hardestBraking}; needed >= leastBraking) {
 		result.acceleration = -std::min(needed, hardestBraking);
 	}
