@@ -600,6 +600,10 @@ struct global_settings {
 	// roads too. no (the default, as the traffic of the sceneries doesn't give way at the junctions and would wreck there):
 	// they pass through each other there, as before
 	bool collisionsRoadJunctions = false;
+	// physics.collisions.road.yield: with physics.collisions new and physics.collisions.road, the AI of a road vehicle waits short
+	// of a level crossing while a rail vehicle is on it or comes within 30 s (vehicle/crossingyield.h). no: it drives on over the
+	// crossing whatever comes, as before
+	bool collisionsRoadYield = true;
 	// the buffer stops at the free ends of rail tracks (physics.bufferstops in eu07.ini, physics/bufferstop.h), with
 	// physics.collisions new: marked, the ends the scenery marks with the attribute bufferstop1 / bufferstop2 of the
 	// track; auto, those and the ends with a model of a stop placed at them; off, none. any other end keeps the
