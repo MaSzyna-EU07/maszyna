@@ -1173,3 +1173,47 @@ TEST_CASE("alignment: a curve traced on from a switch goes on at its radius, not
 	CHECK(two.vertices.front().arcs.front().radius == doctest::Approx(600.0).epsilon(0.1));
 	CHECK(two.rms < 0.1);
 }
+
+TEST_CASE("alignment: the old cant ramp left on the straights beyond a line laid again is cleared up to where it reaches zero") {
+	using rolls = std::vector<std::array<double, 2>>;
+	SUBCASE("the ramp on the one straight, cut short by the transition taking over its start") {
+		rolls ramp{{-3.25, 0.0}, {0.0, 0.0}};
+		CHECK(alignment::ClearOldRamp(ramp) == 1);
+		CHECK(ramp == rolls{{0.0, 0.0}, {0.0, 0.0}});
+	}
+	SUBCASE("the ramp over two straights") {
+		rolls ramp{{-6.0, -3.0}, {-3.0, 0.0}, {0.0, 0.0}};
+		CHECK(alignment::ClearOldRamp(ramp) == 2);
+		CHECK(ramp == rolls{{0.0, 0.0}, {0.0, 0.0}, {0.0, 0.0}});
+	}
+	SUBCASE("the ramp of the next curve beyond the zero stays") {
+		rolls ramp{{2.0, 0.0}, {0.0, 4.0}};
+		CHECK(alignment::ClearOldRamp(ramp) == 1);
+		CHECK(ramp == rolls{{0.0, 0.0}, {0.0, 4.0}});
+	}
+	SUBCASE("a ramp going over to the other side on one straight keeps its far end") {
+		rolls ramp{{-3.0, 3.0}};
+		CHECK(alignment::ClearOldRamp(ramp) == 1);
+		CHECK(ramp == rolls{{0.0, 3.0}});
+	}
+	SUBCASE("a cant growing away from the line isn't its ramp: only the step at the joint goes") {
+		rolls ramp{{-2.0, -5.0}, {-5.0, -5.0}};
+		CHECK(alignment::ClearOldRamp(ramp) == 1);
+		CHECK(ramp == rolls{{0.0, -5.0}, {-5.0, -5.0}});
+	}
+	SUBCASE("the cant kept over the whole short straight to the next curve stays at its far end") {
+		rolls ramp{{-6.0, -6.0}};
+		CHECK(alignment::ClearOldRamp(ramp) == 1);
+		CHECK(ramp == rolls{{0.0, -6.0}});
+	}
+	SUBCASE("the ramp running on past the last straight keeps its far end") {
+		rolls ramp{{-6.0, -3.0}};
+		CHECK(alignment::ClearOldRamp(ramp) == 1);
+		CHECK(ramp == rolls{{0.0, -3.0}});
+	}
+	SUBCASE("no step at the joint, nothing changes") {
+		rolls ramp{{0.0, -2.0}, {-2.0, 0.0}};
+		CHECK(alignment::ClearOldRamp(ramp) == 0);
+		CHECK(ramp == rolls{{0.0, -2.0}, {-2.0, 0.0}});
+	}
+}
