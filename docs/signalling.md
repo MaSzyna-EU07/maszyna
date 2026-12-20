@@ -58,7 +58,7 @@ way round, and the speed of the track stays the limit of its geometry.
 
 ## The system: `signalling/signallingsystem.h`
 
-`SignallingSystem` is one class for each country, found by its name (`Find("pl.ie1")`):
+`SignallingSystem` is one class for each country and edition, found by its name (`Find("pl.ie1")`):
 
 - `Interpret(aspect, head)`: what an aspect means. An aspect the head can't show is a doubtful one, read as the system
   reads a dark signal.
@@ -74,6 +74,16 @@ way round, and the speed of the track stays the limit of its geometry.
 
 An aspect is its name with the indicators lit with it: the speed indicator (W21, in Germany Zs3), the one announcing the
 speed at the next signal (W21a, Zs3v) and the track of the other direction (W24).
+
+### Editions
+
+The instructions change: Ie-1, Ir-1 and Ir-9 are amended often, and a scenery may show the railway of another time. Each
+edition is a system of its own under the name of its family (`pl.ie1`), with `ValidFrom()`, the first day it is in force,
+and `ValidTo()`, the last one, none while it still is. `Find("pl.ie1", day)` gives the edition in force on the day of the
+scenery: the newest one begun by then, as an edition holds until the next one comes, and the oldest one known for a day
+before them all. `Find("pl.ie1")` gives the newest. The day belongs to the scenery (in the record of step 2), not to each
+signal: an old signal still standing is a matter of its head, of the aspects it can show, not of the edition. The one
+edition written down so far is Ie-1 in force from 17 January 2026, so every day gets it until an older one is added.
 
 ### Ie-1: `signalling/systems/plie1.h`
 
@@ -144,7 +154,8 @@ indication of the next signal is enough, whatever system made it. A full German 
    `_uszk`) as aliases of an intent, so the AI, the ETCS track side, the map, `memcompare` of the scenarios and the Lua
    dispatcher go on unchanged. Restrictions, stop points (W4, W32), shunting limits (W5) and driver actions (W6, W28, We)
    are records of the logic too. The key `signalling.compose` in `eu07.ini` turns off the aspect worked out of the next
-   signal: off, a signal shows the aspect its alias asked for, as today.
+   signal: off, a signal shows the aspect its alias asked for, as today. The scenery names the day whose edition of the
+   signalling holds (see "Editions"); without it, the newest one does.
 3. The migration of the signals and signs of the game data, by the `//$e` headers of `scenery/pkp/semafory` and
    `scenery/pkp/wskazniki`, with a table of the old templates of `scenery/*.inc`, a check of each signal (the old memory cell
    and lamps against the new ones) and a report of what stays as it was (the MÁV library, signals written into a scenery

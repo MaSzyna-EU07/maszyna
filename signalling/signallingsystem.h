@@ -13,7 +13,9 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <chrono>
 #include <optional>
+#include <span>
 #include <string_view>
 
 #include "signalling/indication.h"
@@ -27,6 +29,10 @@ class SignallingSystem
 
 	// the name the scenery and the scripts give the system, pl.ie1
 	virtual std::string_view Id() const = 0;
+	// the first day the edition of the instruction it follows is in force. the editions of one system share its name
+	virtual std::chrono::year_month_day ValidFrom() const = 0;
+	// the last day that edition was in force, none while it still is
+	virtual std::optional<std::chrono::year_month_day> ValidTo() const { return std::nullopt; }
 	// what the aspect means shown by the head
 	virtual Indication Interpret(Aspect const &Shown, Head const &Signal) const = 0;
 	// the aspect the head shows for the intent, with the indication of the next signal on the route where the head depends
@@ -41,7 +47,12 @@ class SignallingSystem
 	virtual Lamps LampsOf(Aspect const &Shown, Head const &Signal) const = 0;
 };
 
-// the system of the name, none for a name the simulator doesn't know
+// the newest edition of the system of the name, none for a name the simulator doesn't know
 SignallingSystem const *Find(std::string_view Id);
+// the edition of the system of the name in force on the day of the scenery
+SignallingSystem const *Find(std::string_view Id, std::chrono::year_month_day Day);
+// of the editions given, the one of the name in force on the day: the newest one begun by then, as an edition holds until
+// the next one, and the oldest one for a day before them all
+SignallingSystem const *EditionOn(std::span<SignallingSystem const *const> Editions, std::string_view Id, std::chrono::year_month_day Day);
 
 } // namespace signalling
