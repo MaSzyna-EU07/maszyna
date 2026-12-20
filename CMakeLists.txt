@@ -995,6 +995,7 @@ add_library(eu07_settings INTERFACE)
 # the parts of the simulation the game shares with the unit tests: the vehicle physics, the vehicle
 # definition parser, the helpers they use and the rules of the test mode. built once, and tested as the game uses them
 set(CORE_SOURCES
+"audio/soundvariants.cpp"
 "world/TrackBlendWeigh.cpp"
 "audio/startsample.cpp"
 "audio/railsingingmodel.cpp"
@@ -1045,6 +1046,7 @@ set(CORE_SOURCES
 "world/TrackCheck.cpp"
 "world/SleeperPack.cpp"
 "world/switchfork.cpp"
+"world/switchside.cpp"
 "physics/oerlikonest.cpp"
 "physics/steam/properties.cpp"
 "physics/steam/valve_gear.cpp"

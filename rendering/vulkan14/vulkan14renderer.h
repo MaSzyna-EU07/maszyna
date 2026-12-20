@@ -487,6 +487,7 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	glm::vec3 m_rtcolourof{-1.f};
 	glm::vec3 m_rtcolour{0.f};
 	void render_picking(rendermode const Mode);
+	void want_hover_pick(double Deltatime);
 	// the sky dome and the sun and the moon
 	void render_environment(world_environment const *Environment);
 	void render_particles();
@@ -863,6 +864,12 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	unsigned int m_nodestateversion{0};
 	// picking
 	std::vector<std::function<void(TSubModel const *, glm::vec2)>> m_control_pick_requests;
+	// the requests the pick in flight answers: those made before it started, at the cursor as it was then
+	std::vector<std::function<void(TSubModel const *, glm::vec2)>> m_control_pick_answering;
+	// the control under the cursor for the tooltip of the cab, asked for apart from the requests so a click never takes its answer
+	bool m_pickhoverwanted{false};
+	glm::ivec2 m_pickhoverposition{-1};
+	double m_pickhoversince{0.0};
 	std::vector<std::function<void(scene::basic_node *)>> m_node_pick_requests;
 	TSubModel const *m_pickcontrolitem{nullptr};
 	scene::basic_node *m_picksceneryitem{nullptr};
