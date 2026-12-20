@@ -15,9 +15,9 @@ http://mozilla.org/MPL/2.0/.
 
 #include <chrono>
 #include <optional>
-#include <span>
 #include <string_view>
 
+#include "signalling/edition.h"
 #include "signalling/indication.h"
 #include "signalling/shunting.h"
 
@@ -56,8 +56,5 @@ class SignallingSystem
 SignallingSystem const *Find(std::string_view Id);
 // the edition of the system of the name in force on the day of the scenery
 SignallingSystem const *Find(std::string_view Id, std::chrono::year_month_day Day);
-// of the editions given, the one of the name in force on the day: the newest one begun by then, as an edition holds until
-// the next one, and the oldest one for a day before them all
-SignallingSystem const *EditionOn(std::span<SignallingSystem const *const> Editions, std::string_view Id, std::chrono::year_month_day Day);
 
 } // namespace signalling

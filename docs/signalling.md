@@ -178,8 +178,9 @@ Ie-1 gives the shunting signals, Ir-1 (§ 11 to § 13) the frame and Ir-9 (the i
 
 ### The rules: `signalling/shuntingrules.h`
 
-The rules of an infrastructure manager, one class each as the signalling systems, found by `FindShuntingRules("pl.ir9")`.
-`PlIr9` (`signalling/systems/plir9.h`):
+The rules of an infrastructure manager, one class for each edition as the signalling systems, found by
+`FindShuntingRules("pl.ir9")` and by the day of the scenery with the same choice of the edition (`signalling/edition.h`).
+`PlIr9` (`signalling/systems/plir9.h`), in force from 19 July 2026:
 
 | Rule | Ir-9 |
 | --- | --- |

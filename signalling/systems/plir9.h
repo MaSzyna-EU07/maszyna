@@ -21,6 +21,7 @@ class PlIr9 final : public ShuntingRules
 {
   public:
 	std::string_view Id() const override { return "pl.ir9"; }
+	std::chrono::year_month_day ValidFrom() const override { return std::chrono::year{2026} / std::chrono::July / 19; }
 	double Speed(Movement const &Moving) const override;
 	double CutArrival(bool TargetBraking) const override;
 	ReleaseVerdict MayRelease(std::vector<CutVehicle> const &Vehicles, ReleaseWay Way, ReleaseTarget const &Target) const override;

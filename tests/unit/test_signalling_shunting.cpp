@@ -3,6 +3,7 @@
 
 #include "signalling/systems/plir9.h"
 
+#include <chrono>
 #include <string_view>
 #include <vector>
 
@@ -47,6 +48,9 @@ TEST_CASE("shunting: a movement needs the permission of the signalman and the or
 	CHECK(broken.Done());
 	CHECK(FindShuntingRules("pl.ir9") != nullptr);
 	CHECK(FindShuntingRules("de.ril408") == nullptr);
+	CHECK(FindShuntingRules("pl.ir9")->ValidFrom() == std::chrono::year{2026} / std::chrono::July / 19);
+	// one edition known: every day gets it
+	CHECK(FindShuntingRules("pl.ir9", std::chrono::year{1995} / std::chrono::January / 1) == FindShuntingRules("pl.ir9"));
 }
 
 TEST_CASE("Ir-9: the speeds of shunting")

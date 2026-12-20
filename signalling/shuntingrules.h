@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <chrono>
 #include <optional>
 #include <string_view>
 #include <vector>
@@ -28,6 +29,10 @@ class ShuntingRules
 
 	// the name the scenery and the scripts give the rules, pl.ir9
 	virtual std::string_view Id() const = 0;
+	// the first day the edition of the instruction it follows is in force. the editions of one rules share their name
+	virtual std::chrono::year_month_day ValidFrom() const = 0;
+	// the last day that edition was in force, none while it still is
+	virtual std::optional<std::chrono::year_month_day> ValidTo() const { return std::nullopt; }
 	// [km/h] the highest speed of the movement
 	virtual double Speed(Movement const &Moving) const = 0;
 	// [km/h] the highest speed a cut rolling on its own may come up to standing vehicles at; at a hump braking the cuts to
@@ -47,7 +52,9 @@ class ShuntingRules
 	virtual std::optional<Cut> ReadCut(std::string_view Line) const = 0;
 };
 
-// the rules of the name, none for a name the simulator doesn't know
+// the newest edition of the rules of the name, none for a name the simulator doesn't know
 ShuntingRules const *FindShuntingRules(std::string_view Id);
+// the edition of the rules of the name in force on the day of the scenery
+ShuntingRules const *FindShuntingRules(std::string_view Id, std::chrono::year_month_day Day);
 
 } // namespace signalling

@@ -10,8 +10,10 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "signalling/shuntingrules.h"
 
+#include <array>
 #include <cmath>
 
+#include "signalling/edition.h"
 #include "signalling/systems/plir9.h"
 
 namespace signalling {
@@ -66,11 +68,16 @@ std::vector<ShuntStep> LegacyShunt(double const Vehicles, double const Couplings
 	return steps;
 }
 
+ShuntingRules const *FindShuntingRules(std::string_view const Id, std::chrono::year_month_day const Day)
+{
+	static PlIr9 const plIr9;
+	static std::array<ShuntingRules const *, 1> const editions{&plIr9};
+	return EditionOn(editions, Id, Day);
+}
+
 ShuntingRules const *FindShuntingRules(std::string_view const Id)
 {
-	if (static PlIr9 const plIr9; Id == plIr9.Id())
-		return &plIr9;
-	return nullptr;
+	return FindShuntingRules(Id, std::chrono::year::max() / std::chrono::December / 31);
 }
 
 } // namespace signalling

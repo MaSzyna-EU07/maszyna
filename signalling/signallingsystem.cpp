@@ -65,22 +65,6 @@ SpeedLimit InForce(SpeedLimit const &Track, std::vector<SpeedRestriction> const 
 	return result;
 }
 
-SignallingSystem const *EditionOn(std::span<SignallingSystem const *const> const Editions, std::string_view const Id, std::chrono::year_month_day const Day)
-{
-	SignallingSystem const *oldest{nullptr};
-	SignallingSystem const *begun{nullptr};
-	for (auto const *edition : Editions)
-	{
-		if (edition->Id() != Id)
-			continue;
-		if (oldest == nullptr || edition->ValidFrom() < oldest->ValidFrom())
-			oldest = edition;
-		if (edition->ValidFrom() <= Day && (begun == nullptr || edition->ValidFrom() > begun->ValidFrom()))
-			begun = edition;
-	}
-	return begun != nullptr ? begun : oldest;
-}
-
 SignallingSystem const *Find(std::string_view const Id, std::chrono::year_month_day const Day)
 {
 	static PlIe1 const plIe1;
