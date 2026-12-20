@@ -3,6 +3,8 @@
 
 #include "signalling/systems/plie1.h"
 
+#include <array>
+#include <chrono>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -560,4 +562,51 @@ TEST_CASE("Ie-1: the shaped shunting disc, the blocking disc and the hump disc")
 	CHECK(shown("Rt1", lit).hump == Hump::pushForbidden);
 	CHECK(ie1.Dark(lit).hump == Hump::pushForbidden);
 	CHECK(composed(shunt, std::nullopt, lit) == "none");
+}
+
+namespace {
+
+// an edition of Ie-1 for the choice of the edition only: it means nothing
+class DatedIe1 final : public SignallingSystem
+{
+  public:
+	DatedIe1(std::chrono::year_month_day const From, std::chrono::year_month_day const To) : from{From}, to{To} {}
+	std::string_view Id() const override { return "pl.ie1"; }
+	std::chrono::year_month_day ValidFrom() const override { return from; }
+	std::optional<std::chrono::year_month_day> ValidTo() const override { return to; }
+	Indication Interpret(Aspect const &, Head const &) const override { return {}; }
+	std::optional<Aspect> Compose(Intent const &, std::optional<Indication> const &, Head const &) const override { return std::nullopt; }
+	Aspect Repeat(Indication const &, Head const &) const override { return {}; }
+	Indication Dark(Head const &) const override { return {}; }
+	Lamps LampsOf(Aspect const &, Head const &) const override { return {}; }
+	std::optional<ShuntOrder> HandSignal(std::string_view) const override { return std::nullopt; }
+	std::optional<std::string_view> HandSignalOf(ShuntOrder) const override { return std::nullopt; }
+
+  private:
+	std::chrono::year_month_day from;
+	std::chrono::year_month_day to;
+};
+
+} // namespace
+
+TEST_CASE("Ie-1: the edition is chosen by the day of the scenery")
+{
+	using std::chrono::year;
+	using std::chrono::January;
+	auto const *current{Find("pl.ie1")};
+	REQUIRE(current != nullptr);
+	CHECK(current->ValidFrom() == year{2026} / January / 17);
+	CHECK_FALSE(current->ValidTo().has_value());
+	// one edition known: every day gets it
+	CHECK(Find("pl.ie1", year{1995} / January / 1) == current);
+	CHECK(Find("xx.none", year{2026} / January / 17) == nullptr);
+
+	DatedIe1 const older{year{2020} / January / 1, year{2026} / January / 16};
+	std::array<SignallingSystem const *, 2> const editions{current, &older};
+	CHECK(EditionOn(editions, "pl.ie1", year{2026} / January / 16) == &older);
+	CHECK(EditionOn(editions, "pl.ie1", year{2026} / January / 17) == current);
+	CHECK(EditionOn(editions, "pl.ie1", year{2040} / January / 1) == current);
+	// before the oldest edition known, the oldest one
+	CHECK(EditionOn(editions, "pl.ie1", year{1995} / January / 1) == &older);
+	CHECK(EditionOn(editions, "xx.none", year{2026} / January / 17) == nullptr);
 }

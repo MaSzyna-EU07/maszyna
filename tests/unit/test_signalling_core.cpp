@@ -22,6 +22,8 @@ class KsSketch final : public SignallingSystem
 {
   public:
 	std::string_view Id() const override { return "de.ds301.sketch"; }
+	// the sketch follows no edition of DS 301
+	std::chrono::year_month_day ValidFrom() const override { return std::chrono::year{2026} / std::chrono::January / 1; }
 
 	Indication Interpret(Aspect const &Shown, Head const &Signal) const override
 	{

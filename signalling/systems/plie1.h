@@ -23,6 +23,7 @@ class PlIe1 final : public SignallingSystem
 {
   public:
 	std::string_view Id() const override { return "pl.ie1"; }
+	std::chrono::year_month_day ValidFrom() const override { return std::chrono::year{2026} / std::chrono::January / 17; }
 	Indication Interpret(Aspect const &Shown, Head const &Signal) const override;
 	std::optional<Aspect> Compose(Intent const &Asked, std::optional<Indication> const &Next, Head const &Signal) const override;
 	Aspect Repeat(Indication const &Repeated, Head const &Signal) const override;
