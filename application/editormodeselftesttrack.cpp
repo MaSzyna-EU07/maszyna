@@ -295,6 +295,24 @@ editor_mode::selftest_result editor_mode::selftest_track(std::string const &comm
 		WriteLog(format("SELFTEST %s: valid %d, %zu elements, extension %.3f / %.3f", command.c_str(), m_route.result.valid ? 1 : 0, m_route.result.elements.size(), m_route.result.start_extension, m_route.result.end_extension) + errors);
 		return selftest_result::handled;
 	}
+	if (command == "routefit")
+	{
+		// as the button fitting every curve to the points clicked, or to the old track where none are kept
+		auto fitted{0};
+		for (int i = 0; i < static_cast<int>(m_route.design.vertices.size()); ++i)
+			fitted += route_hold_clicks(i) ? 1 : 0;
+		route_update();
+		route_measure_clicks();
+		auto worst{0.0};
+		for (auto const &state : m_route.click_states)
+			if (false == state.corner && std::abs(state.offset) <= 3.0)
+				worst = std::max(worst, std::abs(state.offset));
+		WriteLog(format("SELFTEST routefit: %d of %zu curves fitted to %zu points (%s), at most %.3f m off them, valid %d", fitted, m_route.design.vertices.size(), route_kept_points().size(), m_route.clicks.empty() ? "old track" : "clicked", worst,
+		                m_route.result.valid ? 1 : 0));
+		for (auto const &v : m_route.design.vertices)
+			WriteLog(format("SELFTEST routefit vertex: R %.3f L %.1f / %.1f cant %.1f", v.radius, v.transition_in, v.transition_out, v.cant));
+		return selftest_result::handled;
+	}
 	if (command == "routeplain")
 	{
 		int index{0};

@@ -26089,3 +26089,30 @@ msgstr "Zapisuje scenerię i tworzy jej wersję w dzienniku zmian: datownik nada
 
 msgid "Back to editing"
 msgstr "Wróć do edycji"
+
+msgid "Keep to the old track"
+msgstr "Trzymaj się starego toru"
+
+msgid "The paths as they were when the fragment was selected: a curve whose transitions or cants are changed gets its radii fitted to them again, so it moves the least from where the track was"
+msgstr "Tory takie, jakie były przy wybraniu fragmentu: łuk, któremu zmieni się przejściówki albo przechyłki, dostaje promienie dopasowane do nich od nowa, więc odsuwa się jak najmniej od miejsca, w którym leżał tor"
+
+msgid "Fit all to it"
+msgstr "Dopasuj wszystkie"
+
+msgid "The radii of every curve fitted again to the old track along it, the transitions and the cants as they are"
+msgstr "Promienie każdego łuku dopasowane od nowa do starego toru wzdłuż niego; przejściówki i przechyłki bez zmian"
+
+msgid "off the old track: %.0f cm on average, at most %.0f cm"
+msgstr "od starego toru: średnio %.0f cm, najwyżej %.0f cm"
+
+msgid "How far the curve is from the paths as they were when the fragment was selected"
+msgstr "Jak daleko łuk jest od torów takich, jakie były przy wybraniu fragmentu"
+
+msgid "Fit to it"
+msgstr "Dopasuj do niego"
+
+msgid "The radii of the curve and their shares fitted again to the old track, the transitions and the cants as they are"
+msgstr "Promienie łuku i ich udziały dopasowane od nowa do starego toru; przejściówki i przechyłki bez zmian"
+
+msgid ", the old cant ramp cleared from the straights beyond: %zu paths"
+msgstr ", stara rampa przechyłkowa usunięta z prostych za łukiem: torów %zu"

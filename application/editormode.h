@@ -1772,6 +1772,9 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		// the points clicked when the fragment was laid, kept with its design: the curves keep to them as their transitions and cants
 		// change, while hold is on
 		std::vector<glm::dvec3> clicks;
+		// with no points clicked kept, points along the paths of the fragment as they were when it was selected: the curves keep to the
+		// old track the same way, so new transitions and cants bring a curve the least away from where it was
+		std::vector<glm::dvec3> old_line;
 		bool hold{true};
 		struct click_state
 		{
@@ -1802,6 +1805,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void render_route_trace();
 	// the camera over the stretch of the line between the chainages, a curve seen whole
 	void route_show_curve(double const From, double const To);
+	// the points the curves keep to: the ones clicked when the line was laid, else the old track
+	std::vector<glm::dvec3> const &route_kept_points() const;
 	// the departures of the points clicked from the line and the curves they belong to, measured again when the line changed
 	void route_measure_clicks();
 	// the points clicked along the curve of the vertex, in the plan, the bends of straights left out

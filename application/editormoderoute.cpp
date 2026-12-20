@@ -47,6 +47,95 @@ http:
 
 using namespace track_mode;
 
+namespace
+{
+
+// the old cant ramp of the curve left on the straights beyond an end of the line laid again, where the line ends there without cant
+// (alignment::ClearOldRamp). Beyond are the straights which were there before the line was laid, and the parts cut off them: the
+// new paths aren't connected yet, so they're followed out from the end by where their ends lie. The paths changed are remembered in
+// States before they change. Returns how many changed
+std::size_t clear_old_ramp(editor_track::chain const &Chain, bool const Atend, std::vector<TTrack *> const &Beyond, std::vector<std::pair<TTrack *, editor_track::state>> &States)
+{
+	if (Chain.tracks.empty() || Chain.forward.size() != Chain.tracks.size())
+		return 0;
+	auto const *edge{Atend ? Chain.tracks.back() : Chain.tracks.front()};
+	auto const forward{Atend ? Chain.forward.back() : Chain.forward.front()};
+	auto const &edgerolls{edge->m_paths.front().rolls};
+	// the roll of the edge as it runs out of the joint: its own at its start, of the other sign at its end
+	auto const atstart{Atend != forward};
+	if (std::abs(atstart ? edgerolls[0] : -edgerolls[1]) > 1e-3f)
+		return 0;
+	std::vector<std::pair<TTrack *, bool>> run; // with the flag of starting where the one before ends
+	auto joint{Atend ? Chain.end : Chain.start};
+	auto const taken = [&Chain, &run](TTrack const *Track) {
+		return std::ranges::find(Chain.tracks, Track) != Chain.tracks.end() || std::ranges::any_of(run, [Track](auto const &Entry) { return Entry.first == Track; });
+	};
+	for (auto found{true}; found;)
+	{
+		found = false;
+		for (auto *track : Beyond)
+		{
+			if (track == nullptr || track->m_editorremoved || track->m_paths.empty() || taken(track))
+				continue;
+			auto const &path{track->m_paths.front()};
+			auto const outward{plan_distance(path.points[segment_data::point::start], joint) < 0.01};
+			if (false == outward && plan_distance(path.points[segment_data::point::end], joint) >= 0.01)
+				continue;
+			run.emplace_back(track, outward);
+			joint = path.points[outward ? segment_data::point::end : segment_data::point::start];
+			found = true;
+			break;
+		}
+	}
+	std::vector<std::array<double, 2>> rolls;
+	for (auto const &[track, outward] : run)
+	{
+		auto const &own{track->m_paths.front().rolls};
+		std::array<double, 2> const away{outward ? std::array<double, 2>{own[0], own[1]} : std::array<double, 2>{-own[1], -own[0]}};
+		rolls.push_back(away);
+	}
+	auto const changed{alignment::ClearOldRamp(rolls)};
+	std::vector<TTrack *> cleared;
+	for (std::size_t i = 0; i < changed; ++i)
+	{
+		auto *track{run[i].first};
+		if (std::ranges::none_of(States, [track](auto const &Entry) { return Entry.first == track; }))
+			States.emplace_back(track, editor_track::capture(*track));
+		auto &own{track->m_paths.front().rolls};
+		if (run[i].second)
+			own = {static_cast<float>(rolls[i][0]), static_cast<float>(rolls[i][1])};
+		else
+			own = {static_cast<float>(-rolls[i][1]), static_cast<float>(-rolls[i][0])};
+		cleared.push_back(track);
+	}
+	if (false == cleared.empty())
+		editor_track::commit(cleared);
+	return changed;
+}
+
+// points along the paths of the chain, about Spacing apart, each part of a path made of parts on its own
+std::vector<glm::dvec3> line_points(editor_track::chain const &Chain, double const Spacing)
+{
+	std::vector<glm::dvec3> points;
+	for (auto const *track : Chain.tracks)
+	{
+		auto const &path{track->m_paths.front()};
+		auto const add = [&points, Spacing](segment_data const &Part) {
+			bezier const curve{Part};
+			auto const steps{std::max(1, static_cast<int>(std::ceil(curve.plan_length() / Spacing)))};
+			for (int step = 0; step <= steps; ++step)
+				points.push_back(curve.point(static_cast<double>(step) / steps));
+		};
+		if (path.pieces.empty())
+			add(path);
+		else
+			std::ranges::for_each(path.pieces, add);
+	}
+	return points;
+}
+
+} // namespace
+
 bool editor_mode::route_active() const
 {
 	return ui()->mode() == nodebank_panel::TRACK && m_track_tab == track_tab::route && false == m_route.chain.tracks.empty();
@@ -98,6 +187,7 @@ void editor_mode::route_reset()
 	route.result = {};
 	route.trace = {};
 	route.clicks.clear();
+	route.old_line.clear();
 	route.click_states.clear();
 	route.measured = -1;
 	if (route.from == nullptr || route.to == nullptr)
@@ -259,6 +349,10 @@ bool editor_mode::route_load(TTrack &Track)
 	route_read_stored(Track);
 	// the points clicked along the line when it was laid, wherever they're kept
 	m_route.clicks = alignment_store::clicks_along(m_route.result, 3.0);
+	// the paths as they are now, for the curves to keep to when nothing clicked is kept
+	m_route.old_line.clear();
+	if (m_route.clicks.empty())
+		m_route.old_line = line_points(m_route.chain, 5.0);
 	m_route.measured = -1;
 	return true;
 }
@@ -815,6 +909,10 @@ void editor_mode::route_lay()
 	};
 	auto *from{route.from};
 	auto *to{route.to};
+	// the straights beyond the ends as they are before the line is laid, for the old cant ramp to be cleared off them afterwards
+	std::vector<TTrack *> beyond;
+	for (auto const atend : {false, true})
+		std::ranges::copy(editor_track::straight_beyond(chain, atend, m_straights.tolerance).tracks, std::back_inserter(beyond));
 	auto const startextension{route.result.start_extension};
 	auto const endextension{route.result.end_extension};
 	if (startextension > 0.0 || endextension > 0.0)
@@ -862,6 +960,14 @@ void editor_mode::route_lay()
 	}
 	// the straights were cut along their own direction, the curve ends where the design says: the ends are brought together
 	auto const added{relaid.size()};
+	// the cant ramp of the old curve on the straights beyond the line, now ending without cant there, would be a step at its ends: off
+	// the straights and the parts cut off them
+	beyond.insert(beyond.end(), created.begin(), created.end());
+	std::size_t cleared{0};
+	std::string unread;
+	if (editor_track::chain laid; editor_track::find_chain(from, to, laid, unread, true))
+		for (auto const atend : {false, true})
+			cleared += clear_old_ramp(laid, atend, beyond, states);
 	created.insert(created.end(), relaid.begin(), relaid.end());
 	push_track_snapshot(std::move(states), std::move(created));
 
@@ -884,6 +990,8 @@ void editor_mode::route_lay()
 	route.status = added > 0 ? format(STR_P("Re-laid %zu path, added %zu", "Re-laid %zu paths, added %zu", chain.tracks.size()), chain.tracks.size(), added) : format(STR_P("Re-laid %zu path", "Re-laid %zu paths", chain.tracks.size()), chain.tracks.size());
 	if (startextension > 0.0 || endextension > 0.0)
 		route.status += format(STR_C(", the curve took over %.2f / %.2f m of the adjoining straights"), startextension, endextension);
+	if (cleared > 0)
+		route.status += format(STR_C(", the old cant ramp cleared from the straights beyond: %zu paths"), cleared);
 	route.status += infra_carried_note();
 	// the crossovers taken out before which fit the lines now
 	if (false == route.relaying && false == route.crossovers_out.empty())
@@ -1190,6 +1298,11 @@ std::vector<std::size_t> editor_mode::route_focused() const
 	return found.empty() ? own : found;
 }
 
+std::vector<glm::dvec3> const &editor_mode::route_kept_points() const
+{
+	return m_route.clicks.empty() ? m_route.old_line : m_route.clicks;
+}
+
 void editor_mode::route_measure_clicks()
 {
 	auto &route{m_route};
@@ -1198,10 +1311,11 @@ void editor_mode::route_measure_clicks()
 	route.measured = route.revision;
 	route.click_states.clear();
 	auto const &result{route.result};
-	if (route.clicks.empty() || false == result.valid)
+	auto const &kept{route_kept_points()};
+	if (kept.empty() || false == result.valid)
 		return;
 	std::vector<glm::dvec2> plan;
-	for (auto const &click : route.clicks)
+	for (auto const &click : kept)
 		plan.push_back(plan_of(click));
 	auto const projections{alignment::project(result, plan)};
 	auto const count{static_cast<int>(route.design.vertices.size())};
@@ -1214,7 +1328,7 @@ void editor_mode::route_measure_clicks()
 			if (state.vertex < 0 || std::abs(result.vertex_chainages[k] - projections[i].chainage) < std::abs(result.vertex_chainages[state.vertex] - projections[i].chainage))
 				state.vertex = k;
 		for (int k = 0; k < count && false == state.corner; ++k)
-			state.corner = plan_distance(route.clicks[i], route_vertex_position(k)) < 0.05;
+			state.corner = plan_distance(kept[i], route_vertex_position(k)) < 0.05;
 		route.click_states.push_back(state);
 	}
 }
@@ -1222,13 +1336,14 @@ void editor_mode::route_measure_clicks()
 std::vector<glm::dvec2> editor_mode::route_clicks_of(int const Vertex) const
 {
 	auto const &route{m_route};
+	auto const &kept{route_kept_points()};
 	std::vector<glm::dvec2> points;
-	for (std::size_t i = 0; i < route.click_states.size() && i < route.clicks.size(); ++i)
+	for (std::size_t i = 0; i < route.click_states.size() && i < kept.size(); ++i)
 	{
 		auto const &state{route.click_states[i]};
 		// a point clicked far off the line belongs to none of its curves
 		if (state.vertex == Vertex && false == state.corner && std::abs(state.offset) <= 3.0)
-			points.push_back(plan_of(route.clicks[i]));
+			points.push_back(plan_of(kept[i]));
 	}
 	return points;
 }
@@ -1409,18 +1524,21 @@ void editor_mode::draw_route_overlay() const
 		}
 		drawlist->AddText(ImVec2(screen.x + 9.0f, screen.y - 18.0f), overlay_color::marked, format("W%d", i + 1).c_str());
 	}
-	// the points clicked when the line was laid, in the colours of their departure; how far each is, along the curve in focus
-	for (std::size_t i = 0; i < route.clicks.size() && i < route.click_states.size(); ++i)
+	// the points clicked when the line was laid, or the old track, in the colours of their departure; how far each clicked one is, along
+	// the curve in focus
+	auto const &kept{route_kept_points()};
+	auto const clicked{false == route.clicks.empty()};
+	for (std::size_t i = 0; i < kept.size() && i < route.click_states.size(); ++i)
 	{
 		auto const &state{route.click_states[i]};
 		ImVec2 screen;
-		if (state.corner || std::abs(state.offset) > 3.0 || false == projection.project(route.clicks[i], screen))
+		if (state.corner || std::abs(state.offset) > 3.0 || false == projection.project(kept[i], screen))
 			continue;
 		auto const departure{std::abs(state.offset)};
 		auto const colour{departure <= 0.1 ? IM_COL32(90, 220, 110, 255) : departure <= 0.3 ? IM_COL32(255, 200, 60, 255) : IM_COL32(255, 90, 70, 255)};
 		drawlist->AddCircleFilled(screen, 4.5f, IM_COL32(0, 0, 0, 200), 12);
 		drawlist->AddCircleFilled(screen, 3.0f, colour, 12);
-		if (state.vertex == route.focus.vertex)
+		if (clicked && state.vertex == route.focus.vertex)
 			drawlist->AddText(ImVec2(screen.x + 7.0f, screen.y - 7.0f), colour, format("%.0f cm", departure * 100.0).c_str());
 	}
 	if (route.trace.points.empty())
@@ -2083,6 +2201,18 @@ bool editor_mode::render_route_vertices()
 		}
 		item_tooltip("The radii of every curve fitted again to the points clicked along it, the transitions and the cants as they are");
 	}
+	else if (false == m_route.old_line.empty())
+	{
+		ImGui::Checkbox(STR_C("Keep to the old track"), &m_route.hold);
+		item_tooltip("The paths as they were when the fragment was selected: a curve whose transitions or cants are changed gets its radii fitted to them again, so it moves the least from where the track was");
+		ImGui::SameLine();
+		if (ImGui::SmallButton(STR_C("Fit all to it")))
+		{
+			for (int i = 0; i < count; ++i)
+				changed |= route_hold_clicks(i);
+		}
+		item_tooltip("The radii of every curve fitted again to the old track along it, the transitions and the cants as they are");
+	}
 	for (int i = 0; i < count; ++i)
 	{
 		ImGui::PushID(i);
@@ -2152,15 +2282,28 @@ bool editor_mode::render_route_vertex(int const Index)
 		{
 			ImGui::SameLine();
 			auto const colour{worst <= 0.1 ? ImVec4(0.35f, 0.86f, 0.43f, 1.0f) : worst <= 0.3 ? ImVec4(1.0f, 0.78f, 0.24f, 1.0f) : ImVec4(1.0f, 0.35f, 0.27f, 1.0f)};
-			ImGui::TextColored(colour, STR_C("points clicked %zu: %.0f cm on average, at most %.0f cm"), clicked, std::sqrt(sum / static_cast<double>(clicked)) * 100.0, worst * 100.0);
-			item_tooltip("The points clicked along the curve when it was laid, kept in the scenery, and how far the curve is from them now");
+			auto const average{std::sqrt(sum / static_cast<double>(clicked)) * 100.0};
+			// with no points clicked kept, the points are the ones of the old track
+			if (false == route.clicks.empty())
+			{
+				ImGui::TextColored(colour, STR_C("points clicked %zu: %.0f cm on average, at most %.0f cm"), clicked, average, worst * 100.0);
+				item_tooltip("The points clicked along the curve when it was laid, kept in the scenery, and how far the curve is from them now");
+			}
+			else
+			{
+				ImGui::TextColored(colour, STR_C("off the old track: %.0f cm on average, at most %.0f cm"), average, worst * 100.0);
+				item_tooltip("How far the curve is from the paths as they were when the fragment was selected");
+			}
 			mark(part::whole, 0);
 			if (clicked >= 3)
 			{
 				ImGui::SameLine();
-				if (ImGui::SmallButton(STR_C("Fit to them")))
+				if (ImGui::SmallButton(route.clicks.empty() ? STR_C("Fit to it") : STR_C("Fit to them")))
 					changed |= route_hold_clicks(Index);
-				item_tooltip("The radii of the curve and their shares fitted again to the points clicked, the transitions and the cants as they are");
+				if (route.clicks.empty())
+					item_tooltip("The radii of the curve and their shares fitted again to the old track, the transitions and the cants as they are");
+				else
+					item_tooltip("The radii of the curve and their shares fitted again to the points clicked, the transitions and the cants as they are");
 			}
 		}
 	}

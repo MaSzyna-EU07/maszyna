@@ -311,6 +311,25 @@ std::vector<double> compound_cants(vertex const &Vertex)
 	return arc_cants(arcs, Vertex.cant);
 }
 
+std::size_t ClearOldRamp(std::vector<std::array<double, 2>> &Rolls)
+{
+	auto constexpr none{1e-3};
+	std::size_t changed{0};
+	for (auto &[inner, outer] : Rolls)
+	{
+		if (std::abs(inner) <= none)
+			break;
+		// the cant falling on the same side away from the line is the ramp of the old curve: cleared, on along the next path
+		auto const falling{inner * outer > 0.0 && std::abs(outer) <= std::abs(inner) + none};
+		inner = 0.0;
+		++changed;
+		if (false == falling)
+			break;
+		outer = 0.0;
+	}
+	return changed;
+}
+
 double transition_length(double const Speed, double const Radius, double const Cant, limits const &Limits)
 {
 	double length{0.0};
