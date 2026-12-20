@@ -190,13 +190,17 @@ TraxxBrakeResistor: Branches=2 R20=2.77 Alpha=1.328e-3 Power=800 Tmax=300 Tderat
 // under SandRelease), then for as long as the effort set asks for as much (the KSR sands while the effort asks for
 // more than the rail gives without sand, which gives less with the speed), and for 3 s after (SandHold), under 60 km/h
 // (SandMaxSpeed). the rows: the speed [km/h] and the slip at which the rail gives the most [km/h], the reference
-// model's own (Z-28): 0.6 of a dry rail at rest, where the start on a dry rail is decided (W15), 0.9 of a wet one from
-// 10 km/h, the speed of its wet rail (W16), on. the control doesn't see the rail; the dry rail of the Polach: line
-// gives the most at 0.27 km/h at rest and at 0.64 km/h at 10 km/h
+// model's own (Z-28) up to 10 km/h: 0.6 of a dry rail at rest, where the start on a dry rail is decided (W15), 0.9 of a
+// wet one at 10 km/h, the speed of its wet rail (W16); from 20 km/h on that of the dry rail of the Polach: line, which
+// is more there (its peak moves with the speed, the creep being the slip over the speed). the control doesn't see the
+// rail; the dry rail of the Polach: line gives the most at 0.27 km/h at rest and at 0.64 km/h at 10 km/h
 TraxxSlipControl: SlipTarget=0.85 SlipGain=1.5 SlipRecovery=0.10 SlipLeast=0.05 SandSlip=1.5 SandRelease=0.98 SandHold=3 SandMaxSpeed=60
 0 0.6
 10 0.9
-140 0.9
+20 0.91
+40 1.29
+80 1.80
+140 2.28
 END-TSC
 
 // the load line of the engine: the share of its rated power, the revolutions it is given at [rpm]. Z, the usual line

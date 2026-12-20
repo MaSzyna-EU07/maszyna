@@ -866,6 +866,61 @@ TEST_CASE("br285: balancing speeds on a gradient with wagons whose wheelsets cou
 	}
 }
 
+namespace {
+
+// 1000 t of wagons with 4 % of masses turning on a level track started as the reference model starts them: the engine
+// idling for 30 s (in the minute of getting ready), then the controller to full effort; the times [s] and distances [m]
+// to 40 / 60 / 80 / 100 km/h, with the adhesion of the file, its control of the slip and its sand
+struct train_start {
+	std::array<double, 4> times{};
+	std::array<double, 4> distances{};
+	std::size_t reached{0};
+	double greatest{0.0}; // the force at the rims [N]
+	double greatestRail{0.0}; // at the rails [N]
+	double greatestSlip{0.0}; // [m/s]
+	double sanded{0.0}; // [s]
+};
+
+train_start start_train(test::track const &Track) {
+	constexpr std::array<double, 4> speeds{40.0, 60.0, 80.0, 100.0};
+	air_temperature const air{20.f};
+	test::consist train;
+	make_train(train, 1000.0, 0.04);
+	auto const driven{test::driving(train)};
+	make_train_ready(train, driven, Track);
+	full_effort(driven);
+	auto &loco{driven.controlling};
+	train_start run;
+	auto distance{0.0};
+	for (int step = 1; step <= 6000 && run.reached < speeds.size(); ++step) {
+		if (step % 10 == 0 && driven.cab.SecuritySystem.is_blinking()) {
+			driven.cab.SecuritySystemReset();
+		}
+		driven.run(0.1, Track);
+		distance += loco.V() * 0.1;
+		run.greatest = std::max(run.greatest, loco.Ft());
+		auto const creep{loco.Wheelsets().CreepForces()};
+		run.greatestRail = std::max(run.greatestRail, std::accumulate(creep.begin(), creep.end(), 0.0));
+		auto const slips{loco.Wheelsets().SlipVelocities()};
+		run.greatestSlip = std::max(run.greatestSlip, std::ranges::max(slips));
+		run.sanded += loco.SandDose() ? 0.1 : 0.0;
+		if (loco.V() * 3.6 >= speeds[run.reached]) {
+			run.times[run.reached] = 0.1 * step;
+			run.distances[run.reached] = distance;
+			++run.reached;
+		}
+	}
+	return run;
+}
+
+std::string start_message(train_start const &Run) {
+	return std::format("to 40 / 60 / 80 / 100 km/h in {:.1f} / {:.1f} / {:.1f} / {:.1f} s, {:.0f} / {:.0f} / {:.0f} / {:.0f} m; the greatest force {:.1f} kN, at the rails {:.1f} kN; the greatest slip {:.3f} km/h, sand for {:.1f} s",
+	                   Run.times[0], Run.times[1], Run.times[2], Run.times[3], Run.distances[0], Run.distances[1], Run.distances[2], Run.distances[3], Run.greatest / 1000.0, Run.greatestRail / 1000.0,
+	                   3.6 * Run.greatestSlip, Run.sanded);
+}
+
+} // namespace
+
 TEST_CASE("br285: start of 1000 t") {
 	// the reference model: 1000 t of wagons with 4 % of masses turning on a level track, the engine idling for 30 s,
 	// then the controller to full effort; from that moment 58 / 115 / 217 / 437 s to 40 / 60 / 80 / 100 km/h on a dry
@@ -877,49 +932,47 @@ TEST_CASE("br285: start of 1000 t") {
 		double reference; // [s], the reference model run on the dry rail with its sand
 	};
 	constexpr std::array<mark, 4> marks{{{40.0, 58.0, 58.25}, {60.0, 115.0, 115.0}, {80.0, 217.0, 216.7}, {100.0, 437.0, 436.9}}};
-	air_temperature const air{20.f};
-	test::consist train;
-	make_train(train, 1000.0, 0.04);
-	auto const driven{test::driving(train)};
-	make_train_ready(train, driven, test::heldTrack);
-	// 30 s of idling are in the minute of getting ready
-	full_effort(driven);
-	auto &loco{driven.controlling};
-	std::array<double, 4> times{};
-	std::array<double, 4> distances{};
-	auto next{std::size_t{0}};
-	auto distance{0.0};
-	auto greatest{0.0};
-	auto greatestRail{0.0};
-	auto greatestSlip{0.0};
-	auto sanded{0.0};
-	for (int step = 1; step <= 5200 && next < marks.size(); ++step) {
-		if (step % 10 == 0 && driven.cab.SecuritySystem.is_blinking()) {
-			driven.cab.SecuritySystemReset();
-		}
-		driven.run(0.1, test::heldTrack);
-		distance += loco.V() * 0.1;
-		greatest = std::max(greatest, loco.Ft());
-		auto const creep{loco.Wheelsets().CreepForces()};
-		greatestRail = std::max(greatestRail, std::accumulate(creep.begin(), creep.end(), 0.0));
-		auto const slips{loco.Wheelsets().SlipVelocities()};
-		greatestSlip = std::max(greatestSlip, std::ranges::max(slips));
-		sanded += loco.SandDose() ? 0.1 : 0.0;
-		if (loco.V() * 3.6 >= marks[next].speed) {
-			times[next] = 0.1 * step;
-			distances[next] = distance;
-			++next;
-		}
-	}
-	REQUIRE(next == marks.size());
-	MESSAGE(std::format("to 40 / 60 / 80 / 100 km/h in {:.1f} / {:.1f} / {:.1f} / {:.1f} s, {:.0f} / {:.0f} / {:.0f} / {:.0f} m; the greatest force {:.1f} kN, at the rails {:.1f} kN; the greatest slip {:.3f} km/h, sand for {:.1f} s",
-	                    times[0], times[1], times[2], times[3], distances[0], distances[1], distances[2], distances[3], greatest / 1000.0, greatestRail / 1000.0, 3.6 * greatestSlip, sanded));
+	auto const run{start_train(test::heldTrack)};
+	REQUIRE(run.reached == marks.size());
+	MESSAGE(start_message(run));
 	for (std::size_t i = 0; i < marks.size(); ++i) {
 		CAPTURE(marks[i].speed);
-		CHECK(times[i] == doctest::Approx(marks[i].time).epsilon(0.05));
+		CHECK(run.times[i] == doctest::Approx(marks[i].time).epsilon(0.05));
 		// and the reference model run the same way
-		CHECK(times[i] == doctest::Approx(marks[i].reference).epsilon(0.05));
+		CHECK(run.times[i] == doctest::Approx(marks[i].reference).epsilon(0.05));
 	}
 	// the wheels never spin
-	CHECK(3.6 * greatestSlip < 3.0);
+	CHECK(3.6 * run.greatestSlip < 3.0);
+}
+
+TEST_CASE("br285: start of 1000 t on a wet rail") {
+	// the train of T4 on the wet rail of the reference model (0.70 of the 1.10 of a dry one, Z-26) with its sand: the
+	// reference model 87.9 / 146.65 / 248.35 / 468.55 s to 40 / 60 / 80 / 100 km/h, sand for 144.3 s. the game's wet rail
+	// by the shared law gives less with the speed (its peak 0.193 of the load at 10 km/h, 0.167 at 40 km/h) than the
+	// reference model's, whose control also takes 0.88 of it where the file's takes 0.82 to 0.84 above 20 km/h: here
+	// 95.9 / 158.5 / 263.3 / 483.4 s, 9.1 / 8.1 / 6.0 / 3.2 % behind it (a departure to be recorded in
+	// docs/br285-physics.md). the times are held at what they are, and the reference model's printed beside them. with
+	// the reference model's 0.9 km/h kept beyond 10 km/h they were 99.0 / 168.4 / 302.6 / 544.0 s
+	struct mark {
+		double speed; // [km/h]
+		double time; // [s], measured
+		double reference; // [s], the reference model on its wet rail
+	};
+	constexpr std::array<mark, 4> marks{{{40.0, 95.9, 87.9}, {60.0, 158.5, 146.65}, {80.0, 263.3, 248.35}, {100.0, 483.4, 468.55}}};
+	test::track const wet{0.15 * 0.70 / 1.10, 0.0};
+	auto const run{start_train(wet)};
+	REQUIRE(run.reached == marks.size());
+	MESSAGE(start_message(run));
+	for (std::size_t i = 0; i < marks.size(); ++i) {
+		CAPTURE(marks[i].speed);
+		MESSAGE(std::format("{:.0f} km/h: {:+.1f} % against the reference model", marks[i].speed, 100.0 * (run.times[i] / marks[i].reference - 1.0)));
+		CHECK(run.times[i] == doctest::Approx(marks[i].time).epsilon(0.02));
+		// never ahead of the reference model, and within 10 % behind it
+		CHECK(run.times[i] >= marks[i].reference);
+		CHECK(run.times[i] <= 1.10 * marks[i].reference);
+	}
+	// the wheels never spin
+	CHECK(3.6 * run.greatestSlip < 3.0);
+	// it sands, under 60 km/h
+	CHECK(run.sanded > 100.0);
 }

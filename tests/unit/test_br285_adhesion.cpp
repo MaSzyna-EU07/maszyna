@@ -103,6 +103,71 @@ physics::br285::SlipController slip_control_of_file() {
 	return circuit_of(loco).SlipControl();
 }
 
+// a bogie of the file run for 40 s at a held speed on a rail: the control of the file with the shared law of Polach as
+// its rail, two wheelsets alike loaded with 168.49 kN each (the lighter one of the reference model at full force), as
+// heavy to turn as those of the file (AIM/4), the force asked of it rising at 75 kN/s to 150 kN, the sand as the file
+// has it; measured over the last 20 s
+struct bogie_run {
+	double utilisation; // the force at the rails over the least of the asked one and of what the rail can give
+	double meanSlip; // [km/h]
+	double greatestSlip; // [km/h], of all the 40 s
+	double share;
+	double lastForce; // [kN]
+	double sanded; // [s]
+	bool sanding;
+};
+
+bogie_run run_bogie(double const Speed, test::track const &Track) {
+	constexpr double dt{0.005};
+	constexpr double load{168490.0};
+	vehicle loco{definition::source(br285_fiz), 0.0, "br285", 1};
+	auto control{circuit_of(loco).SlipControl()};
+	physics::WheelsetAdhesion bogie;
+	bogie.config = loco->Wheelsets().config;
+	auto const inertia{2450.0 / 4.0};
+	auto const radius{0.605};
+	std::vector<double> forces;
+	std::vector<double> limits;
+	std::vector<double> slips;
+	auto greatestSlip{0.0};
+	auto sanded{0.0};
+	for (int i = 0; i < static_cast<int>(std::lround(40.0 / dt)); ++i) {
+		auto const asked{std::min(150000.0, 75000.0 * i * dt)};
+		auto const rail{bogie.Rail(Track.friction, control.IsSanding())};
+		physics::WheelsetAdhesion::Inputs const in{
+		    .speed = Speed,
+		    .radius = radius,
+		    .inertia = inertia,
+		    .weight = 2.0 * load,
+		    .wheelsets = 2,
+		    .powered = 2,
+		    .tractiveForce = asked * control.Share(0),
+		    .rail = rail,
+		    .dt = dt,
+		};
+		auto const force{bogie.Update(in)};
+		auto const slip{bogie.SlipVelocities()};
+		std::array const both{slip[0], slip[1], slip[0], slip[1]};
+		control.Update({.slip = both, .speed = Speed, .force = asked, .effort = asked / 150000.0, .dt = dt});
+		greatestSlip = std::max(greatestSlip, std::ranges::max(slip));
+		sanded += control.IsSanding() ? dt : 0.0;
+		if (i * dt >= 20.0) {
+			forces.push_back(force);
+			limits.push_back(std::min(asked, 2.0 * load * peak_coefficient(rail, Speed, bogie.config.referenceCreep)));
+			slips.push_back(std::ranges::max(slip));
+		}
+	}
+	return bogie_run{
+	    .utilisation = std::accumulate(forces.begin(), forces.end(), 0.0) / std::accumulate(limits.begin(), limits.end(), 0.0),
+	    .meanSlip = 3.6 * std::accumulate(slips.begin(), slips.end(), 0.0) / static_cast<double>(slips.size()),
+	    .greatestSlip = 3.6 * greatestSlip,
+	    .share = control.Share(0),
+	    .lastForce = forces.back() / 1000.0,
+	    .sanded = sanded,
+	    .sanding = control.IsSanding(),
+	};
+}
+
 } // namespace
 
 TEST_CASE("br285: the file reads its adhesion and its control of the slip") {
@@ -130,31 +195,43 @@ TEST_CASE("br285: the file reads its adhesion and its control of the slip") {
 	CHECK(slip.sandHold == doctest::Approx(3.0));
 	CHECK(slip.sandSpeed == doctest::Approx(60.0 * kmh));
 	// the rows: the reference model's own slips at which the rail gives the most (Z-28), 0.6 km/h of a dry rail at
-	// rest and 0.9 km/h of a wet one from 10 km/h on
-	REQUIRE(slip.optimum.size() == 3);
+	// rest and 0.9 km/h of a wet one at 10 km/h; from 20 km/h on the slip at which the dry rail of the file gives the
+	// most by the shared law, which is more there: the rail's own peak moves with the speed (the creep is the slip over
+	// the speed), so a constant 0.9 km/h would take less and less of a wet rail and of a dry one as the speed rises
+	REQUIRE(slip.optimum.size() == 6);
 	CHECK(slip.optimum.front().speed == 0.0);
 	CHECK(slip.optimum[1].speed == doctest::Approx(10.0 * kmh));
 	CHECK(slip.optimum.back().speed == doctest::Approx(140.0 * kmh));
 	CHECK(slip.Optimum(0.0) == doctest::Approx(0.6 * kmh));
 	CHECK(slip.Optimum(5.0 * kmh) == doctest::Approx(0.75 * kmh));
 	CHECK(slip.Optimum(10.0 * kmh) == doctest::Approx(0.9 * kmh));
-	CHECK(slip.Optimum(200.0 * kmh) == doctest::Approx(0.9 * kmh));
-	// the dry rail of the file by the shared law gives the most at 0.27 km/h at rest and 0.64 km/h at 10 km/h: the
-	// control aims past that at rest (a departure recorded in docs/br285-physics.md)
+	CHECK(slip.Optimum(200.0 * kmh) == doctest::Approx(2.28 * kmh));
+	// the dry rail of the file by the shared law gives the most at 0.27 km/h at rest and 0.64 km/h at 10 km/h, where
+	// the control aims past it (a departure to be recorded in docs/br285-physics.md); from 20 km/h on each row is that
+	// slip, and never under the reference model's 0.9 km/h
 	auto const rail{loco->Wheelsets().Rail(0.15, false)};
-	for (auto const &[speed, dryOptimum] : std::to_array<std::pair<double, double>>({{0.0, 0.27}, {10.0 * kmh, 0.64}})) {
-		CAPTURE(speed * 3.6);
-		auto const peak{peak_coefficient(rail, speed, adhesion.referenceCreep)};
+	struct row {
+		double speed; // [km/h]
+		double dryOptimum; // [km/h], of the shared law
+		bool isRow; // the row is the dry optimum
+	};
+	for (auto const &[speed, dryOptimum, isRow] : std::to_array<row>({{0.0, 0.27, false}, {10.0, 0.64, false}, {20.0, 0.91, true}, {40.0, 1.29, true}, {80.0, 1.80, true}, {140.0, 2.28, true}})) {
+		CAPTURE(speed);
+		auto const peak{peak_coefficient(rail, speed * kmh, adhesion.referenceCreep)};
 		auto best{0.0};
 		auto bestSlip{0.0};
 		for (auto each{1e-3}; each < 10.0; each *= 1.001) {
-			if (auto const value{physics::polach::Coefficient(rail, each / std::max(speed, physics::WheelsetAdhesion::minCreepSpeed), each, adhesion.referenceCreep)}; value > best) {
+			if (auto const value{physics::polach::Coefficient(rail, each / std::max(speed * kmh, physics::WheelsetAdhesion::minCreepSpeed), each, adhesion.referenceCreep)}; value > best) {
 				best = value;
 				bestSlip = each;
 			}
 		}
 		CHECK(best == doctest::Approx(peak).epsilon(0.001));
 		CHECK(bestSlip == doctest::Approx(dryOptimum * kmh).epsilon(0.03));
+		if (isRow) {
+			CHECK(slip.Optimum(speed * kmh) == doctest::Approx(bestSlip).epsilon(0.03));
+		}
+		CHECK(slip.Optimum(speed * kmh) >= std::min(bestSlip, 0.9 * kmh) - 1e-9);
 	}
 	// the sand: on a dry rail 1.25 times its mu0, and as many times on a wet one
 	CHECK(loco->Wheelsets().Rail(0.15, true).mu0 == doctest::Approx(0.3525 * 1.25));
@@ -200,6 +277,8 @@ TEST_CASE("br285: starting force needs sand") {
 		double greatestSlip; // [km/h]
 		double share;
 		bool sanding;
+		double lastLeast; // the least and the greatest slip of the last 5 s [km/h]
+		double lastGreatest;
 	};
 	auto const started{[](bool const Sand) {
 		standing run;
@@ -209,21 +288,26 @@ TEST_CASE("br285: starting force needs sand") {
 		auto sum{0.0};
 		auto count{0};
 		auto greatestSlip{0.0};
-		hold(run.driven, dryTrack, 0.0, 20.0, [&loco, &sum, &count, &greatestSlip](double const Time) {
+		auto lastLeast{1e9};
+		auto lastGreatest{0.0};
+		hold(run.driven, dryTrack, 0.0, 20.0, [&loco, &sum, &count, &greatestSlip, &lastLeast, &lastGreatest](double const Time) {
+			auto const slips{loco->Wheelsets().SlipVelocities()};
+			auto const slip{3.6 * std::ranges::max(slips)};
+			greatestSlip = std::max(greatestSlip, slip);
 			if (Time > 15.0) {
 				sum += rail_force(loco);
 				++count;
+				lastLeast = std::min(lastLeast, slip);
+				lastGreatest = std::max(lastGreatest, slip);
 			}
-			auto const slips{loco->Wheelsets().SlipVelocities()};
-			greatestSlip = std::max(greatestSlip, 3.6 * std::ranges::max(slips));
 		});
 		auto const &slip{run.circuit().SlipControl()};
-		return start{Sand, sum / count, greatestSlip, std::min(slip.Share(0), slip.Share(1)), loco->SandDose()};
+		return start{Sand, sum / count, greatestSlip, std::min(slip.Share(0), slip.Share(1)), loco->SandDose(), lastLeast, lastGreatest};
 	}};
 	auto const without{started(false)};
 	auto const with{started(true)};
-	MESSAGE(std::format("from rest on a dry rail: without sand {:.2f} kN (the least share of a bogie {:.3f}, the greatest slip {:.3f} km/h), with sand {:.2f} kN (share {:.3f}, slip {:.3f} km/h)", without.force,
-	                    without.share, without.greatestSlip, with.force, with.share, with.greatestSlip));
+	MESSAGE(std::format("from rest on a dry rail: without sand {:.2f} kN (the least share of a bogie {:.3f}, the greatest slip {:.3f} km/h, over the last 5 s {:.3f} to {:.3f} km/h), with sand {:.2f} kN (share {:.3f}, slip {:.3f} km/h)",
+	                    without.force, without.share, without.greatestSlip, without.lastLeast, without.lastGreatest, with.force, with.share, with.greatestSlip));
 	CHECK_FALSE(without.sanding);
 	CHECK(without.force == doctest::Approx(270.53).epsilon(0.05));
 	// the control holds the force back
@@ -233,9 +317,10 @@ TEST_CASE("br285: starting force needs sand") {
 	CHECK(with.share == doctest::Approx(1.0));
 	// the wheels never spin. without the sand the control aims at 0.85 of the reference model's 0.6 km/h, past the
 	// 0.27 km/h at which the dry rail gives the most at rest, and the slip goes up to 2.024 km/h on the way (1.019 km/h
-	// with the rows of the dry rail before): held under the 3 km/h of T17 at the most (a departure recorded in
-	// docs/br285-physics.md); with the sand 1.015 km/h
-	CHECK(without.greatestSlip < 3.0);
+	// with the rows of the dry rail before) and doesn't settle: over the last 5 s it swings between 0.055 and
+	// 1.212 km/h (a departure to be recorded in docs/br285-physics.md); with the sand 1.015 km/h
+	CHECK(without.greatestSlip < 2.2);
+	CHECK(without.lastGreatest < 1.4);
 	CHECK(with.greatestSlip < 1.5);
 }
 
@@ -243,8 +328,8 @@ TEST_CASE("br285: axle loads under 300 kN") {
 	// the shared law takes the loads of the wheelsets by the locomotive's own force (FTrain) with the weight of its
 	// turning masses (Mred), the body's couple over the height of the couplers less that of the pivots: at 300 kN
 	// 189.2 / 223.9 / 211.2 / 245.8 kN. the reference model, with the force at the couplers and its moment counting the
-	// height of the pivots twice and without Mred, gives 168.49 / 203.11 / 199.10 / 233.72 kN (a departure recorded in
-	// docs/br285-physics.md; the shared law isn't changed). from rest on a dry rail with the sand, at full effort
+	// height of the pivots twice and without Mred, gives 168.49 / 203.11 / 199.10 / 233.72 kN (a departure to be recorded
+	// in docs/br285-physics.md; the shared law isn't changed). from rest on a dry rail with the sand, at full effort
 	air_temperature const air{20.f};
 	standing run;
 	auto &loco{run.loco};
@@ -275,54 +360,13 @@ TEST_CASE("br285: slip control on wet rail") {
 	// of what the rail can give, the slip 0.765 km/h on the mean and 1.724 km/h at the most, the sand on for 38.98 s. here
 	// the control of the file with the shared law of Polach as its rail, two wheelsets of one bogie alike loaded with
 	// 168.49 kN each, as heavy to turn as those of the file (AIM/4), the sand on the wet rail as the file has it
-	constexpr double dt{0.005};
-	constexpr double speed{10.0 * kmh};
-	constexpr double load{168490.0};
-	vehicle loco{definition::source(br285_fiz), 0.0, "br285", 1};
-	auto control{circuit_of(loco).SlipControl()};
-	physics::WheelsetAdhesion bogie;
-	bogie.config = loco->Wheelsets().config;
-	auto const inertia{2450.0 / 4.0};
-	auto const radius{0.605};
-	std::vector<double> forces;
-	std::vector<double> limits;
-	std::vector<double> slips;
-	auto greatestSlip{0.0};
-	auto sanded{0.0};
-	for (int i = 0; i < static_cast<int>(std::lround(40.0 / dt)); ++i) {
-		auto const asked{std::min(150000.0, 75000.0 * i * dt)};
-		auto const rail{bogie.Rail(wetTrack.friction, control.IsSanding())};
-		physics::WheelsetAdhesion::Inputs const in{
-		    .speed = speed,
-		    .radius = radius,
-		    .inertia = inertia,
-		    .weight = 2.0 * load,
-		    .wheelsets = 2,
-		    .powered = 2,
-		    .tractiveForce = asked * control.Share(0),
-		    .rail = rail,
-		    .dt = dt,
-		};
-		auto const force{bogie.Update(in)};
-		auto const slip{bogie.SlipVelocities()};
-		std::array const both{slip[0], slip[1], slip[0], slip[1]};
-		control.Update({.slip = both, .speed = speed, .force = asked, .effort = asked / 150000.0, .dt = dt});
-		greatestSlip = std::max(greatestSlip, std::ranges::max(slip));
-		sanded += control.IsSanding() ? dt : 0.0;
-		if (i * dt >= 20.0) {
-			forces.push_back(force);
-			limits.push_back(std::min(asked, 2.0 * load * peak_coefficient(rail, speed, bogie.config.referenceCreep)));
-			slips.push_back(std::ranges::max(slip));
-		}
-	}
-	auto const utilisation{std::accumulate(forces.begin(), forces.end(), 0.0) / std::accumulate(limits.begin(), limits.end(), 0.0)};
-	auto const meanSlip{3.6 * std::accumulate(slips.begin(), slips.end(), 0.0) / static_cast<double>(slips.size())};
+	auto const wet{run_bogie(10.0 * kmh, wetTrack)};
 	MESSAGE(std::format("wet rail at 10 km/h, one bogie: utilisation {:.4f}, the slip {:.3f} km/h on the mean, {:.3f} km/h at the most, the share {:.4f}, {:.2f} kN at the rails, the sand on for {:.2f} s",
-	                    utilisation, meanSlip, 3.6 * greatestSlip, control.Share(0), forces.back() / 1000.0, sanded));
-	CHECK(utilisation >= 0.85);
-	CHECK(meanSlip < 1.05);
-	CHECK(3.6 * greatestSlip < 3.0);
-	CHECK(control.IsSanding());
+	                    wet.utilisation, wet.meanSlip, wet.greatestSlip, wet.share, wet.lastForce, wet.sanded));
+	CHECK(wet.utilisation >= 0.85);
+	CHECK(wet.meanSlip < 1.05);
+	CHECK(wet.greatestSlip < 3.0);
+	CHECK(wet.sanding);
 
 	// the locomotive at full effort at 10 km/h on the wet rail: the force of the envelope, 289.6 kN, asked at 150 kN/s
 	air_temperature const air{20.f};
@@ -353,6 +397,30 @@ TEST_CASE("br285: slip control on wet rail") {
 	CHECK(slipSum / count < 1.05);
 	CHECK(greatest < 3.0);
 	CHECK(whole->SandDose());
+}
+
+TEST_CASE("br285: slip control at speed") {
+	// the bogie of T17 at 20, 40 and 80 km/h on the wet rail and on a dry one. the reference model's slip at which the
+	// rail gives the most is constant, as its law is; the shared law's moves with the speed (2.36 km/h on the wet rail at
+	// 10 km/h, 4.79 km/h at 40 km/h). by the rows of the file (the dry rail's optimum from 20 km/h on) a dry rail gives
+	// 0.997 of what it can and a wet one 0.826 / 0.821 / 0.836: under the 0.85 asked of the control on a wet rail at
+	// 10 km/h (a departure to be recorded in docs/br285-physics.md). with the reference model's 0.9 km/h kept beyond
+	// 10 km/h the wet rail gave 0.824 / 0.764 / 0.663 and the dry one 0.998 / 0.973 / 0.928
+	struct mark {
+		double speed; // [km/h]
+		double wet; // the least utilisation of the wet rail
+	};
+	for (auto const &[speed, wetLeast] : std::to_array<mark>({{20.0, 0.82}, {40.0, 0.815}, {80.0, 0.83}})) {
+		CAPTURE(speed);
+		auto const wet{run_bogie(speed * kmh, wetTrack)};
+		auto const dry{run_bogie(speed * kmh, dryTrack)};
+		MESSAGE(std::format("{:.0f} km/h, one bogie: on the wet rail utilisation {:.4f}, the slip {:.3f} km/h on the mean, {:.3f} km/h at the most, sand {:.2f} s; on the dry one {:.4f}, {:.3f} / {:.3f} km/h, sand {:.2f} s",
+		                    speed, wet.utilisation, wet.meanSlip, wet.greatestSlip, wet.sanded, dry.utilisation, dry.meanSlip, dry.greatestSlip, dry.sanded));
+		CHECK(wet.utilisation >= wetLeast);
+		CHECK(dry.utilisation >= 0.99);
+		// the sand under 60 km/h only
+		CHECK(wet.sanding == (speed < 60.0));
+	}
 }
 
 TEST_CASE("br285: the control of the slip by itself") {
@@ -552,7 +620,7 @@ TEST_CASE("br285: the control of the slip takes the dynamic brake back on a slip
 TEST_CASE("br285: the control of the slip is the file's to give") {
 	test::scratch_folder const folder{"br285_slip"};
 	SUBCASE("without the section the force isn't taken back and nothing sands") {
-		auto const file{br285_changed(folder, {{"\nTraxxSlipControl:", "\n//TraxxSlipControl:"}, {"\n0 0.6\n10 0.9\n140 0.9\nEND-TSC\n", "\n"}})};
+		auto const file{br285_changed(folder, {{"\nTraxxSlipControl:", "\n//TraxxSlipControl:"}, {"\n0 0.6\n10 0.9\n20 0.91\n40 1.29\n80 1.80\n140 2.28\nEND-TSC\n", "\n"}})};
 		test::log_capture const log;
 		vehicle loco{definition::source(file), 0.0, "br285", 1};
 		CHECK_FALSE(test::Logged(log, "the main circuit of the BR 285 needs"));
@@ -567,7 +635,7 @@ TEST_CASE("br285: the control of the slip is the file's to give") {
 	auto const cases{std::to_array<incomplete>({
 	    {" SlipGain=1.5", ""},
 	    {" SlipLeast=0.05", " SlipLeast=0"},
-	    {"\n140 0.9\n", "\n2 0.9\n"},
+	    {"\n140 2.28\n", "\n2 2.28\n"},
 	    {"\n0 0.6\n", "\n0 -0.6\n"},
 	})};
 	for (auto const &change : cases) {
