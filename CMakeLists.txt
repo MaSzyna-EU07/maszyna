@@ -1046,6 +1046,7 @@ set(CORE_SOURCES
 "world/TrackCheck.cpp"
 "world/SleeperPack.cpp"
 "world/switchfork.cpp"
+"world/switchside.cpp"
 "physics/oerlikonest.cpp"
 "physics/steam/properties.cpp"
 "physics/steam/valve_gear.cpp"
