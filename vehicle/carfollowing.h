@@ -30,6 +30,8 @@ inline constexpr double comfortableBraking{2.0};
 inline constexpr double hardestBraking{6.0};
 // [m/s²] the driver doesn't brake for less than this, the car rolls
 inline constexpr double leastBraking{0.3};
+// [m] the least room the braking to the speed of the one ahead is reckoned over at the edge of the gap kept behind it
+inline constexpr double leastRoom{1.0};
 // [m] within this of the one ahead a driver keeps an eye on it while either moves (TController looks around every 0.1 s
 // instead of every 2 s)
 inline constexpr double watchDistance{50.0};
