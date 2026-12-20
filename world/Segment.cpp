@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "utilities/parser.h"
+#include <array>
 #include "utilities/utilities.h"
 #include "world/Track.h"
 #include "rendering/renderer.h"
@@ -68,15 +69,6 @@ bool TSegment::Init(glm::dvec3 NewPoint1, glm::dvec3 NewPoint2, double fNewStep,
 	glm::dvec3 dir;
 
     // NOTE: we're enforcing division also for straight track, to ensure dense enough mesh for per-vertex lighting
-/*
-    if (fNewRoll1 == fNewRoll2)
-    { // faktyczny prosty
-        dir = Normalize(NewPoint2 - NewPoint1); // wektor kierunku o długości 1
-        return TSegment::Init(NewPoint1, dir, -dir, NewPoint2, fNewStep, fNewRoll1, fNewRoll2,
-                              false);
-    }
-    else
-*/
     { // prosty ze zmienną przechyłką musi być segmentowany jak krzywe
         dir = (NewPoint2 - NewPoint1) / 3.0; // punkty kontrolne prostego są w 1/3 długości
         return TSegment::Init(
@@ -170,7 +162,6 @@ bool TSegment::Init(glm::dvec3 &NewPoint1, glm::dvec3 NewCPointOut, glm::dvec3 N
         // NOTE: a workaround for too short switches (less than 3 segments) messing up animation/generation of blades
         fStep = fLength / ( 3.0 * Global.SplineFidelity );
     }
-//    iSegCount = static_cast<int>( std::ceil( fLength / fStep ) ); // potrzebne do VBO
     iSegCount = pOwner->eType == tt_Switch ? static_cast<int>(6 * Global.SplineFidelity) : static_cast<int>(std::clamp(std::ceil(fLength / fStep), 1.0, 100000.0)); // potrzebne do VBO
 
     fStep = fLength / iSegCount; // update step to equalize size of individual pieces
@@ -259,7 +250,7 @@ double TSegment::RombergIntegral(double const fA, double const fB) const
 
     const int ms_iOrder = 5;
 
-    double ms_apfRom[2][ms_iOrder];
+    std::array<std::array<double, ms_iOrder>, 2> ms_apfRom;
 
     ms_apfRom[0][0] =
         0.5 * fH * (glm::length(GetFirstDerivative(fA)) + glm::length(GetFirstDerivative(fB)));
@@ -581,7 +572,6 @@ void TSegment::plan_frame( double const Distance, glm::dvec3 &Point, glm::dvec3 
 
 glm::dvec3 TSegment::FastGetPoint(double const t) const
 {
-    // return (bCurve?std::lerp(t,Point1,CPointOut,CPointIn,Point2):((1.0-t)*Point1+(t)*Point2));
     if( false == m_pieces.empty() ) {
         auto const distance { t * fLength };
         auto const index { piece_at( distance ) };
@@ -1498,14 +1488,14 @@ bool TSegment::RenderLoftSpan( gfx::vertex_array &Output, glm::dvec3 const &Orig
 void TSegment::render_lines(std::vector<gfx::basic_vertex> &out, float quality) const
 {
 	// the map is drawn in the plan: the world itself on the plane, the tangent plane at the zero of the scenery on a curved body
-	float step = 1.0f / iSegCount / quality;
+	float step = 1.0f / static_cast<float>( iSegCount ) / quality;
 	auto const stepcount = static_cast<int>(static_cast<float>(iSegCount) * quality);
 
 	glm::vec3 previous = world_geometry::plan_point(FastGetPoint(0.0));
 
 	for (int i = 1; i <= stepcount; ++i) {
 		float const x = std::min(1.0f, static_cast<float>(i) * step);
-		out.push_back(gfx::basic_vertex(previous, glm::vec3(0.0f), glm::vec2(0.0f)));
+		out.emplace_back(previous, glm::vec3(0.0f), glm::vec2(0.0f));
 
 		previous = glm::vec3(world_geometry::plan_point(FastGetPoint(x)));
 		out.emplace_back(previous, glm::vec3(0.0f), glm::vec2(0.0f));
@@ -1519,7 +1509,7 @@ void TSegment::render_lines(std::vector<gfx::basic_vertex> &out, float quality) 
 
 glm::vec3 TSegment::get_nearest_point(const glm::dvec3 &point, float quality) const
 {
-	float step = 1.0f / iSegCount / quality;
+	float step = 1.0f / static_cast<float>( iSegCount ) / quality;
 	auto const stepcount = static_cast<int>(static_cast<float>(iSegCount) * quality);
 
 	glm::vec3 nearest;

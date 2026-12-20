@@ -54,9 +54,24 @@ struct RecordedLog {
     bool error; // logged by ErrorLog(), into the file of the errors too
     bool shownAsError; // logged by WriteLog() as an error
 };
-// what this thread logs goes into Lines rather than into the log while they're set; nullptr logs again
-void RecordLogs( std::vector<RecordedLog> *Lines );
+// what this thread logs goes into Lines rather than into the log while they're set; nullptr logs again. gives the lines set before
+std::vector<RecordedLog> *RecordLogs( std::vector<RecordedLog> *Lines );
+// records what this thread logs into Lines while it lives (RecordLogs()), then goes back to what the thread did before
+class LogRecording {
+public:
+    explicit LogRecording( std::vector<RecordedLog> *Lines ) : m_previous { RecordLogs( Lines ) } {}
+    ~LogRecording() { RecordLogs( m_previous ); }
+    LogRecording( LogRecording const & ) = delete;
+    LogRecording &operator=( LogRecording const & ) = delete;
+
+private:
+    std::vector<RecordedLog> *m_previous;
+};
 // logs the lines another thread recorded, as that thread would have logged them
 void LogRecorded( std::span<RecordedLog const> Lines );
 // the line goes into the lines this thread records, if it records (RecordLogs()); false when it doesn't, for the log
 bool RecordedLine( std::string_view Text, logtype Type, bool Error, bool ShownAsError );
+// a line of WriteLog(), as an error (ShownAsError) or not, and one of ErrorLog(), into the lines this thread records: the kinds
+// LogRecorded() logs them again as. false when the thread doesn't record, for the log
+bool RecordedWriteLog( std::string_view Text, logtype Type, bool ShownAsError );
+bool RecordedErrorLog( std::string_view Text, logtype Type );

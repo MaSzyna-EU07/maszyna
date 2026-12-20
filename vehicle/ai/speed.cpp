@@ -72,7 +72,7 @@ TController::braking_distance_multiplier( float const Targetvelocity ) const {
         if( fBrake_a0[1] > 0.2
          && ( true == IsCargoTrain
            || fAccGravity > 0.025 ) ) {
-            return std::lerp(1.f, 2.f, std::clamp((fBrake_a0[1] - 0.2) / 0.2, 0.0, 1.0)) * frictionmultiplier;
+            return static_cast<float>( std::lerp(1.f, 2.f, std::clamp((fBrake_a0[1] - 0.2) / 0.2, 0.0, 1.0)) * frictionmultiplier );
         }
 
         return 1.f * frictionmultiplier;
@@ -81,7 +81,7 @@ TController::braking_distance_multiplier( float const Targetvelocity ) const {
     return std::lerp(3.f, 1.f, (Targetvelocity - 5.f) / 60.f) * frictionmultiplier;
 }
 
-double TController::ESMVelocity(bool Main)
+double TController::ESMVelocity(bool Main) const
 {
 	double fCurrentCoeff = 0.9;
 	double fFrictionCoeff = 0.85;
@@ -248,9 +248,10 @@ TController::pick_optimal_speed( double const Range ) {
 
     // Ra 2F1I: wyłączyć kiedyś to uśrednianie i przeanalizować skanowanie, czemu migocze
     if( AccDesired > EU07_AI_NOACCELERATION ) { // hamowania lepeiej nie uśredniać
-        AccDesired = fAccDesiredAv =
+        fAccDesiredAv =
             0.2 * AccDesired +
             0.8 * fAccDesiredAv; // uśrednione, żeby ograniczyć migotanie
+        AccDesired = fAccDesiredAv;
     }
     if( VelDesired == 0.0 ) {
         // Ra 2F1J: jeszcze jedna prowizoryczna łatka
@@ -489,7 +490,7 @@ TController::adjust_desired_speed_for_braking_curve( double const Vel ) {
         return;
     }
     // allow to coast at reasonably low speed
-    auto const brakingdistance { fBrakeDist * braking_distance_multiplier( VelNext ) };
+    auto const brakingdistance { fBrakeDist * braking_distance_multiplier( static_cast<float>( VelNext ) ) };
     if( auto const slowdowndistance { (
             occupied->CategoryFlag == 2 ? // cars can stop on a dime, for bigger vehicles we enforce some minimal braking distance
                 brakingdistance :

@@ -772,7 +772,7 @@ void TModel3d::ApplyEU07MLight(TSubModel &Submodel, eu07m::payload::light const 
 	submodel_builder::light(Light, Submodel);
 }
 
-TSubModel &TModel3d::AddEditorLight(TSubModel &Parent, std::string const &Name, glm::mat4 const &Local, std::uint32_t const Flags, eu07m::payload::light const &Light) {
+TSubModel &TModel3d::AddEditorLight(TSubModel &Parent, std::string_view const Name, glm::mat4 const &Local, std::uint32_t const Flags, eu07m::payload::light const &Light) {
 	auto &submodel{*m_editorsubmodels.emplace_back(std::make_unique<TSubModel>())};
 	submodel.eType = TP_FREESPOTLIGHT;
 	submodel.iFlags = Flags;
@@ -813,7 +813,7 @@ void link_last(TSubModel &Parent, TSubModel &Submodel) {
 
 } // namespace
 
-TSubModel &TModel3d::AddEditorEmpty(TSubModel &Parent, std::string const &Name, glm::mat4 const &Local) {
+TSubModel &TModel3d::AddEditorEmpty(TSubModel &Parent, std::string_view const Name, glm::mat4 const &Local) {
 	auto &submodel{*m_editorsubmodels.emplace_back(std::make_unique<TSubModel>())};
 	// a mesh as the text has it, with nothing to draw; the model keeps it, so it isn't freed with the submodel it hangs on (0x200)
 	submodel.eType = GL_TRIANGLES;
@@ -824,7 +824,7 @@ TSubModel &TModel3d::AddEditorEmpty(TSubModel &Parent, std::string const &Name, 
 	return submodel;
 }
 
-TSubModel &TModel3d::AddEditorCopy(TSubModel &Parent, TSubModel const &Source, std::string const &Name, glm::mat4 const &Local) {
+TSubModel &TModel3d::AddEditorCopy(TSubModel &Parent, TSubModel const &Source, std::string_view const Name, glm::mat4 const &Local) {
 	auto &submodel{*m_editorsubmodels.emplace_back(std::make_unique<TSubModel>(Source))};
 	// kept by the model: it doesn't free the submodels linked to it nor its matrix (0x200), and has its own place in the tree
 	submodel.iFlags &= ~0x0200u;
@@ -934,7 +934,7 @@ void TModel3d::SetEditorLook(TSubModel &Submodel, t3d_edit::Look const &Look, bo
 	submodels_changed();
 }
 
-void TModel3d::SetEditorName(TSubModel &Submodel, std::string const &Name) {
+void TModel3d::SetEditorName(TSubModel &Submodel, std::string_view const Name) {
 	Submodel.pName = Name;
 	submodels_changed();
 }

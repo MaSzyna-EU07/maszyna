@@ -63,7 +63,7 @@ void ui_panel::render()
 		flags |= ImGuiWindowFlags_NoTitleBar;
 
 	if (pos.x != -1 && pos.y != -1)
-		ImGui::SetNextWindowPos(ImVec2(pos.x, pos.y), ImGuiCond_Always);
+		ImGui::SetNextWindowPos(ImVec2(static_cast<float>(pos.x), static_cast<float>(pos.y)), ImGuiCond_Always);
 	if (size.x > 0)
 		ImGui::SetNextWindowSize(ImVec2S(size.x, size.y), ImGuiCond_Always);
 	else if (size_min.x == -1)
@@ -72,8 +72,7 @@ void ui_panel::render()
 	if (size_min.x > 0)
 		ImGui::SetNextWindowSizeConstraints(ImVec2S(size_min.x, size_min.y), ImVec2S(size_max.x, size_max.y));
 
-	auto const panelname{(title.empty() ? m_name : title) + "###" + m_name};
-	if (ImGui::Begin(panelname.c_str(), &is_open, flags))
+	if (auto const panelname{(title.empty() ? m_name : title) + "###" + m_name}; ImGui::Begin(panelname.c_str(), &is_open, flags))
 	{
 		render_contents();
 
@@ -144,7 +143,7 @@ bool ui_layer::scroll_callback(double xoffset, double yoffset)
 	{
 		logged = now;
 		auto const *hovered{ImGui::GetCurrentContext() != nullptr ? ImGui::GetCurrentContext()->HoveredWindow : nullptr};
-		WriteLog("scroll " + std::to_string(xoffset) + " " + std::to_string(yoffset) + ", taken by the ui: " + (m_imguiio->WantCaptureMouse ? "yes" : "no") + ", over: " + (hovered != nullptr ? hovered->Name : "the view"));
+		WriteLog(std::format("scroll {:f} {:f}, taken by the ui: {}, over: {}", xoffset, yoffset, m_imguiio->WantCaptureMouse ? "yes" : "no", hovered != nullptr ? hovered->Name : "the view"));
 	}
 	return m_imguiio->WantCaptureMouse;
 }
@@ -312,7 +311,16 @@ void rounded_colors(bool const Dark, int const Accent)
 {
 	struct tones
 	{
-		int text, muted, panel, popup, field, fieldhover, fieldactive, line, grab, grabhover;
+		int text;
+		int muted;
+		int panel;
+		int popup;
+		int field;
+		int fieldhover;
+		int fieldactive;
+		int line;
+		int grab;
+		int grabhover;
 	};
 	tones const light{0x15181e, 0x8a93a2, 0xffffff, 0xffffff, 0xeff1f5, 0xe5e8ee, 0xdde1e8, 0xe3e6eb, 0xc9ced6, 0xaeb4be};
 	tones const dark{0xeef0f4, 0x747d8b, 0x1a1d23, 0x1d2026, 0x2a2e36, 0x333842, 0x3b414c, 0x2c3038, 0x3b414c, 0x4a515e};
@@ -579,7 +587,8 @@ bool ui_layer::init(GLFWwindow *Window)
 
 	if (!font_default && !font_mono)
 	{
-		font_default = font_mono = m_imguiio->Fonts->AddFontDefault();
+		font_mono = m_imguiio->Fonts->AddFontDefault();
+		font_default = font_mono;
 		font_default->Scale = rasterScale; // the built-in font has a fixed size of 13 px: shown at that size through the global scale
 	}
 	else if (!font_default)
@@ -908,7 +917,7 @@ void ui_layer::clear_panels()
 
 void ui_layer::add_owned_panel(ui_panel *Panel)
 {
-	for (auto &panel : m_ownedpanels)
+	for (auto const &panel : m_ownedpanels)
 		if (panel->name() == Panel->name())
 		{
 			delete Panel;
@@ -923,14 +932,14 @@ void ui_layer::render_panels()
 {
 	for (auto *panel : m_panels)
 		panel->render();
-	for (auto &panel : m_ownedpanels)
+	for (auto const &panel : m_ownedpanels)
 		panel->render();
 
 	if (m_imgui_demo)
 		ImGui::ShowDemoWindow(&m_imgui_demo);
 }
 
-void ui_layer::render_tooltip()
+void ui_layer::render_tooltip() const
 {
 	if (!m_cursorvisible || m_imguiio->WantCaptureMouse || m_tooltip.empty())
 		return;
@@ -954,8 +963,7 @@ void ui_layer::render_menu_contents()
 {
 	if (ImGui::BeginMenu(STR_C("General")))
 	{
-		bool flag = DebugModeFlag;
-		if (ImGui::MenuItem(STR_C("Debug mode"), nullptr, &flag))
+		if (bool flag = DebugModeFlag; ImGui::MenuItem(STR_C("Debug mode"), nullptr, &flag))
 		{
 			command_relay relay;
 			relay.post(user_command::debugtoggle, 0.0, 0.0, GLFW_RELEASE, 0);
@@ -989,14 +997,12 @@ void ui_layer::render_menu_contents()
 		render_debug_windows_entries();
 		if(EditorModeFlag){
 			render_hierarchy_entry();
-			bool change_history_enabled = editor_mode::change_history();
-			if (ImGui::MenuItem(STR_C("Change History"), nullptr, &change_history_enabled))
+			if (bool change_history_enabled = editor_mode::change_history(); ImGui::MenuItem(STR_C("Change History"), nullptr, &change_history_enabled))
 			{
 				editor_mode::set_change_history(change_history_enabled);
 			}
 			ui::rest_description(STR_C("The window of the changes made in this session, the newest at the end, which Ctrl+Z takes back one by one. In it you set how many changes are kept and how far from the camera an object may be placed."));
-			bool settings_open = editor_mode::settings_open();
-			if (ImGui::MenuItem(STR_C("Editor Settings"), nullptr, &settings_open))
+			if (bool settings_open = editor_mode::settings_open(); ImGui::MenuItem(STR_C("Editor Settings"), nullptr, &settings_open))
 			{
 				editor_mode::set_settings_open(settings_open);
 			}
@@ -1041,7 +1047,7 @@ void ui_layer::render_menu()
 	}
 }
 
-void ui_layer::render_background()
+void ui_layer::render_background() const
 {
 	if (m_background == 0)
 		return;
@@ -1050,8 +1056,8 @@ void ui_layer::render_background()
 	ITexture &tex = GfxRenderer->Texture(m_background);
 	tex.create();
 
-	float tex_w = (float)tex.get_width();
-	float tex_h = (float)tex.get_height();
+	auto tex_w = (float)tex.get_width();
+	auto tex_h = (float)tex.get_height();
 
 	// skalowanie "cover" – wypełnia cały ekran, zachowując proporcje
 	float scale_factor = display_size.x / display_size.y > tex_w / tex_h ? display_size.x / tex_w : display_size.y / tex_h;

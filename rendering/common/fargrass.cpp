@@ -152,7 +152,7 @@ std::vector<float> FarGrassTable(std::vector<float> const &Layers, int const Col
 	Width = std::max(Columns, Paint.side);
 	Height = far_grass_rows + Paint.side;
 	auto const width{static_cast<std::size_t>(Width)};
-	std::vector<float> table(width * static_cast<std::size_t>(Height) * 4, 0.f);
+	std::vector table(width * static_cast<std::size_t>(Height) * 4, 0.f);
 	auto const texel = [&table, width](std::size_t const Column, std::size_t const Row) { return table.begin() + static_cast<std::ptrdiff_t>((Row * width + Column) * 4); };
 	auto const columns{static_cast<std::size_t>(Columns)};
 	for (std::size_t row = 0; row < 2; ++row)

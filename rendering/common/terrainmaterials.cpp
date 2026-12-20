@@ -136,6 +136,8 @@ bool terrain_materials::init()
 		return false;
 
 	m_white = make_texture("internal_src:terrain/white", texture_kind::white);
+	// its one texel is opaque: the shadows of the terrain, which take the first texture of its material, need no alpha test
+	m_textures.texture(m_white).data_alphakept = true;
 	gpu_white(m_textures.texture(m_white));
 	std::array const names{"internal_src:terrain/layers_diffuse", "internal_src:terrain/layers_normal", "internal_src:terrain/layers_specgloss"};
 	for (std::size_t i = 0; i < m_arrays.size(); ++i)
@@ -331,7 +333,7 @@ material_handle terrain_materials::make(material_handle const Reuse, std::vector
 void terrain_materials::write_table(slot const &Slot)
 {
 	// what the layers are: index in the arrays, repeat, which maps they have, reflection
-	std::vector<float> table(max_layers * 2 * 4, 0.f);
+	std::vector table(max_layers * 2 * 4, 0.f);
 	for (std::size_t i = 0; i < Slot.count; ++i)
 	{
 		auto const &layer{m_layers[Slot.layers[i]]};

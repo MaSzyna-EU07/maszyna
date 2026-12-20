@@ -40,7 +40,7 @@ std::vector<std::pair<command_data, std::uint32_t>> &sent_commands() {
 
 namespace simulation {
 command_queue Commands; // NOSONAR the engine's extern global, input/command.h
-std::unordered_map<std::string, user_command> const commandMap{{"cmdtest", user_command::aidriverenable}}; // NOSONAR the engine's extern global, input/command.h
+std::unordered_map<std::string, user_command, transparent_string_hash, std::equal_to<>> const commandMap{{"cmdtest", user_command::aidriverenable}}; // NOSONAR the engine's extern global, input/command.h
 } // namespace simulation
 
 void command_queue::push(command_data const &Command, uint32_t const Recipient) { // NOSONAR signature from input/command.h

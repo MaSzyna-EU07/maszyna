@@ -89,6 +89,6 @@ class live_weather
 	void join();
 
 	std::future<report> m_fetch;
-	std::thread m_thread; // of the fetch going on or finished and not joined yet
+	std::jthread m_thread; // of the fetch going on or finished and not joined yet
 	std::shared_ptr<std::atomic<bool>> m_stop;
 };

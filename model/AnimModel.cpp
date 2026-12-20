@@ -271,7 +271,7 @@ void TAnimContainer::SetPose(glm::vec3 const &Angles, glm::dvec3 const &Translat
 	}
 }
 
-bool TAnimContainer::InMovement()
+bool TAnimContainer::InMovement() const
 { // czy trwa animacja - informacja dla obrotnicy
     return fRotateSpeed != 0.0 || fTranslateSpeed != 0.0;
 }
@@ -311,7 +311,7 @@ bool TAnimModel::Init(std::string const &asName, std::string const &asReplacable
         else {
             m_materialdata.assign( asReplacableTexture );
             if( m_materialdata.replacable_skins[ 1 ] != null_handle ) {
-                skins.emplace( skinkey, m_materialdata );
+                skins.try_emplace( skinkey, m_materialdata );
             }
         }
     }
@@ -585,8 +585,7 @@ bool submodel_tree_blocks_instancing( TSubModel const *Sub ) {
     if( anim_type_unsafe_for_instancing( Sub->b_Anim ) ) { return true; }
     // a light point gets the flag at load for its glare, not for an animation of its own. it's drawn only in the translucent pass,
     // by each instance on its own (Render_Alpha()), so with the instanced lights (gfx.instancedlights) it doesn't keep the model out
-    auto const lightpoint { ( Sub->eType == TP_FREESPOTLIGHT ) && Global.gfx_instancedlights && ( Sub->b_Anim == TAnimType::at_None ) };
-    if( ( ( Sub->iFlags & 0x4000 ) != 0 ) && ( false == anim_type_shared_by_instances( Sub->b_Anim ) ) && ( false == lightpoint ) ) { return true; }
+    if(auto const lightpoint { ( Sub->eType == TP_FREESPOTLIGHT ) && Global.gfx_instancedlights && ( Sub->b_Anim == TAnimType::at_None ) }; ( ( Sub->iFlags & 0x4000 ) != 0 ) && ( false == anim_type_shared_by_instances( Sub->b_Anim ) ) && ( false == lightpoint ) ) { return true; }
     if( submodel_tree_blocks_instancing( Sub->Child ) ) { return true; }
     if( submodel_tree_blocks_instancing( Sub->Next ) ) { return true; }
     return false;
@@ -654,8 +653,7 @@ std::shared_ptr<TAnimContainer> TAnimModel::AddContainer(std::string const &Name
     }
     if (!pModel)
 		return nullptr;
-    TSubModel *tsb = pModel->GetFromName(Name);
-    if (tsb)
+    if (TSubModel *tsb = pModel->GetFromName(Name); tsb)
     {
 		auto tmp = std::make_shared<TAnimContainer>();
         tmp->Init(tsb);
@@ -896,7 +894,7 @@ bool TAnimModel::play_clip( std::string_view const Name, float const Speed, floa
     // started as long before now as From takes at the pace; a pace of 0 holds the clip at its start and a negative one runs it
     // backwards, as before, From counted only for a clip going forwards
     auto const ahead { Speed > 0.f ? static_cast<double>( From / Speed ) : 0.0 };
-    m_clips.push_back( { index, Timer::GetTime() - ahead, Speed } );
+    m_clips.emplace_back(index, Timer::GetTime() - ahead, Speed);
     m_autoplaystarted = true;
     return true;
 }
@@ -974,7 +972,7 @@ void TAnimModel::apply_clips() {
         m_autoplaystarted = true;
         for( std::size_t idx = 0; idx < clips.size(); ++idx ) {
             if( clips[ idx ].autoplay ) {
-                m_clips.push_back( { idx, now, 1.f } );
+                m_clips.emplace_back(idx, now, 1.f);
             }
         }
     }
@@ -1036,7 +1034,7 @@ glm::mat4 const &TAnimModel::rotation_scale() {
     return m_rotationscale;
 }
 
-int TAnimModel::Flags()
+int TAnimModel::Flags() const
 { // informacja dla TGround, czy ma być w Render, RenderAlpha, czy RenderMixed
     int i = pModel ? pModel->Flags() : 0; // pobranie flag całego modelu
     if( m_materialdata.replacable_skins[ 1 ] > 0 ) // jeśli ma wymienną teksturę 0
@@ -1046,7 +1044,7 @@ int TAnimModel::Flags()
 
 //---------------------------------------------------------------------------
 
-int TAnimModel::TerrainCount()
+int TAnimModel::TerrainCount() const
 { // zliczanie kwadratów kilometrowych (główna linia po Next) do tworznia tablicy
     return pModel ? pModel->TerrainCount() : 0;
 }
