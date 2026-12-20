@@ -490,7 +490,7 @@ void physics::br285::MainCircuit::Complete(Definition const &vehicle)
 	need(false == invertersRead || inverterHeat.config.IsValid(),
 	     "TraxxInverters: with BogiePower, BogieRise, HeatTime, UncooledShare and TripTemp, ResetTemp with TripTemp over ResetTemp, and EtaConv of TraxxDrive:");
 	need(false == discsRead || discHeat.config.IsValid(),
-	     "TraxxBrakeDiscs: with Rings, OuterDiameter over InnerDiameter, Thickness over SurfaceLayer, Density, SpecificHeat, Conductivity, HeatShare over 0 and FadeTo over FadeFrom");
+	     "TraxxBrakeDiscs: with Rings, OuterDiameter over InnerDiameter, Thickness over SurfaceLayer, Density, SpecificHeat, Conductivity, HeatShare over 0, FadeFrom and FadeTo over FadeFrom");
 	// the motors can't brake into nothing
 	need(resistorRead || controller.config.brakeForce <= 0.0, "TraxxBrakeResistor: for the dynamic brake of DynBrakeForce");
 	// nor with their whole force down to rest, where the force would turn round with each step

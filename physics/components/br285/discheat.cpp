@@ -27,7 +27,7 @@ bool physics::br285::DiscHeat::Config::IsValid() const
 {
 	return rings > 0 && outerDiameter > innerDiameter && innerDiameter >= 0.0 && thickness > 0.0 && density > 0.0 && specificHeat > 0.0 && conductivity > 0.0 && surfaceLayer > 0.0 &&
 	       surfaceLayer < thickness && heatShare > 0.0 && heatShare <= 1.0 && convection >= 0.0 && convectionSpeed >= 0.0 && convectionExponent >= 0.0 && emissivity >= 0.0 &&
-	       emissivity <= 1.0 && fadeTo > fadeFrom && fadeLoss >= 0.0 && fadeLoss <= 1.0;
+	       emissivity <= 1.0 && std::isfinite(fadeFrom) && std::isfinite(fadeTo) && fadeTo > fadeFrom && fadeLoss >= 0.0 && fadeLoss <= 1.0;
 }
 
 double physics::br285::DiscHeat::Config::FaceArea() const

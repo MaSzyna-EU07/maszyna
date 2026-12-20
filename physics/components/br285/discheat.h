@@ -16,13 +16,16 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <limits>
+
 namespace physics::br285
 {
 
 class DiscHeat
 {
   public:
-	// TraxxBrakeDiscs: the numbers are those of the file alone: 0, the key isn't there
+	// TraxxBrakeDiscs: the numbers are those of the file alone: 0, the key isn't there; not a number for the
+	// temperatures of the fade, which 0 would be one of
 	struct Config
 	{
 		// Rings, alike, each OuterDiameter by InnerDiameter by Thickness [m], of a metal of Density [kg/m3],
@@ -45,8 +48,8 @@ class DiscHeat
 		double convectionExponent{0.0};
 		double emissivity{0.0};
 		// the pads lose up to FadeLoss of their friction, evenly between FadeFrom and FadeTo [deg C] of the faces
-		double fadeFrom{0.0};
-		double fadeTo{0.0};
+		double fadeFrom{std::numeric_limits<double>::quiet_NaN()};
+		double fadeTo{std::numeric_limits<double>::quiet_NaN()};
 		double fadeLoss{0.0};
 
 		// the discs can warm

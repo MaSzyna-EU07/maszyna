@@ -217,11 +217,15 @@ TEST_CASE("br285: the heat of the brake discs is the file's to give") {
 	};
 	auto const cases{std::to_array<incomplete>({
 	    {" Rings=16", ""},
+	    {" OuterDiameter=1.04", ""},
 	    {" InnerDiameter=0.66", " InnerDiameter=1.10"},
 	    {" Thickness=0.025", ""},
+	    {" Density=7300", ""},
+	    {" SpecificHeat=615", ""},
 	    {" SurfaceLayer=0.003", " SurfaceLayer=0.03"},
 	    {" Conductivity=37.2", ""},
 	    {" HeatShare=0.93", ""},
+	    {" FadeFrom=300", ""},
 	    {" FadeTo=450", ""},
 	})};
 	for (auto const &change : cases) {
