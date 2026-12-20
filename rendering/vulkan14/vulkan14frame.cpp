@@ -5134,6 +5134,14 @@ void vulkan14_renderer::render_picking(rendermode const Mode)
 		readback.data = buffer;
 		readback.value = ctx.timelinevalue + 1;
 		readback.pending = true;
+		if (Mode == rendermode::pickcontrols)
+		{
+			m_control_pick_answering = std::move(m_control_pick_requests);
+			m_control_pick_requests.clear();
+			m_pickhoverwanted = false;
+			m_pickhoverposition = m_pickposition;
+			m_pickhoversince = 0.0;
+		}
 	}
 	ctx.passes.end_pass();
 	m_renderpass = m_colorpass;
@@ -5181,18 +5189,33 @@ void vulkan14_renderer::Update_Pick_Control()
 			position.y = data[2] / 255.0f;
 		}
 		m_pickcontrolitem = control;
-		for (auto const &callback : m_control_pick_requests)
+		for (auto const &callback : m_control_pick_answering)
 		{
 			callback(m_pickcontrolitem, position);
 		}
-		m_control_pick_requests.clear();
+		m_control_pick_answering.clear();
 		readback.data.reset();
 	}
-	if (false == m_control_pick_requests.empty())
+	if ((false == m_control_pick_requests.empty()) || m_pickhoverwanted)
 	{
 		m_pickposition = pick_position();
 		m_pickcontrolswanted = true;
 	}
+}
+
+// the control under the cursor, for the tooltip of the cab: once the cursor moved, at most every 0.1 s, and once a second anyway, as
+// the opengl renderer asks, since the view of the cab moves under a cursor at rest too. each pick draws the cab and its vehicle again
+void vulkan14_renderer::want_hover_pick(double const Deltatime)
+{
+	m_pickhoversince += Deltatime;
+	if ((false == Global.ControlPicking) || FreeFlyModeFlag || (false == Global.render_cab) || (simulation::Train == nullptr))
+	{
+		m_pickhoverwanted = false;
+		return;
+	}
+	auto const moved{pick_position() != m_pickhoverposition};
+	if (m_pickhoversince >= (moved ? 0.1 : 1.0))
+		m_pickhoverwanted = true;
 }
 
 void vulkan14_renderer::Update_Pick_Node()

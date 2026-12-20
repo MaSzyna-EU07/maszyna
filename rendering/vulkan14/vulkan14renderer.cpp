@@ -1371,11 +1371,7 @@ float vulkan14_renderer::Framerate()
 
 void vulkan14_renderer::Update(double const Deltatime)
 {
-	// the control under the cursor, for the tooltip of the cab: asked again once the last answer came, not only on a click
-	if ((true == Global.ControlPicking) && (false == FreeFlyModeFlag) && m_control_pick_requests.empty())
-	{
-		Pick_Control_Callback([](TSubModel const *, glm::vec2 const) { /* only m_pickcontrolitem is wanted */ });
-	}
+	want_hover_pick(Deltatime);
 	Update_Pick_Control();
 	Update_Pick_Node();
 	update_screenshot();
