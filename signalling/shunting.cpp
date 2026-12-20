@@ -42,16 +42,16 @@ std::vector<ShuntStep> LegacyShunt(double const Vehicles, double const Couplings
 		if (Vehicles >= 0.0)
 		{
 			// take the vehicles given: draw them, uncouple the rest behind
-			steps.push_back(ShuntStep{reverse});
+			steps.emplace_back(reverse);
 			ShuntStep uncoupling{uncouple};
 			uncoupling.keep = keep;
 			steps.push_back(uncoupling);
 			// Loose_shunt with positive couplings pushes on after it
 			if (Couplings > 0.0 && Loose)
-				steps.push_back(ShuntStep{reverse});
+				steps.emplace_back(reverse);
 		}
 		else if (Couplings < 0.0)
-			steps.push_back(ShuntStep{reverse});
+			steps.emplace_back(reverse);
 	}
 	else if (Vehicles >= 0.0)
 	{
@@ -60,9 +60,9 @@ std::vector<ShuntStep> LegacyShunt(double const Vehicles, double const Couplings
 		steps.push_back(uncoupling);
 	}
 	if (Vehicles < -1.5)
-		steps.push_back(ShuntStep{wait});
+		steps.emplace_back(wait);
 	if (Vehicles < -2.5)
-		steps.push_back(ShuntStep{becomeTrain});
+		steps.emplace_back(becomeTrain);
 	for (auto &step : steps)
 		step.loose = Loose;
 	return steps;

@@ -222,8 +222,12 @@ TEST_CASE("signalling: the hand signals of the shunting of two systems give the 
 	// Rm1 "Do mnie" and Ra2 "Herkommen": move towards the one giving it
 	CHECK(ie1.HandSignal("Rm1") == ShuntOrder::towardsGiver);
 	CHECK(ks.HandSignal("Ra2") == ShuntOrder::towardsGiver);
-	CHECK(ks.HandSignalOf(*ie1.HandSignal("Rm2")) == "Ra1");
-	CHECK(ie1.HandSignalOf(*ks.HandSignal("Ra4")) == "Rm5");
+	auto const rm2{ie1.HandSignal("Rm2")};
+	auto const ra4{ks.HandSignal("Ra4")};
+	REQUIRE(rm2.has_value());
+	REQUIRE(ra4.has_value());
+	CHECK(ks.HandSignalOf(*rm2) == "Ra1");
+	CHECK(ie1.HandSignalOf(*ra4) == "Rm5");
 	CHECK(ie1.HandSignalOf(ShuntOrder::pressUp) == "Rm6");
 	// the DB has no hand signal to slow down: that order goes by radio
 	CHECK(ie1.HandSignalOf(ShuntOrder::slowDown) == "Rm3");
