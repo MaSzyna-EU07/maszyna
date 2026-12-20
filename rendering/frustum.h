@@ -40,6 +40,9 @@ public:
         calculate();
 	void
         calculate(glm::mat4 const &Projection, glm::mat4 const &Modelview);
+	// the planes in double: a modelview of the world far from its zero (world.planet, 6400 km) keeps them to the millimetre
+	void
+        calculate(glm::dmat4 const &Projection, glm::dmat4 const &Modelview);
 	// returns true if specified point is inside of the frustum
     inline
     bool
@@ -50,9 +53,8 @@ public:
     bool
         point_inside( float const X, float const Y, float const Z ) const;
 	// tests if the sphere is in frustum, returns the distance between origin and sphere centre
-    inline
     float
-        sphere_inside( glm::dvec3 const &Center, float const Radius ) const { return sphere_inside( static_cast<float>( Center.x ), static_cast<float>( Center.y ), static_cast<float>( Center.z ), Radius ); }
+        sphere_inside( glm::dvec3 const &Center, float const Radius ) const;
     inline
     float
         sphere_inside( glm::vec3 const &Center, float const Radius ) const { return sphere_inside( Center.x, Center.y, Center.z, Radius ); }
@@ -70,7 +72,8 @@ public:
         cube_inside( float3 const &Center, float const Size ) const { return cube_inside( Center.x, Center.y, Center.z, Size ); }
     bool
         cube_inside( float const X, float const Y, float const Z, float const Size ) const;
-    // A, B, C and D of the planes, in world coordinates
+    // A, B, C and D of the planes, in world coordinates. in double: a world position of the planet (6400 km) in float is off by
+    // half a metre, and D of the far plane, worked out from such numbers, by kilometres
     inline
     auto const &
         planes() const { return m_frustum; }
@@ -94,7 +97,7 @@ private:
         normalize_plane( cFrustum::side const Side );	// normalizes a plane (A side) from the frustum
 
 // members:
-	float m_frustum[6][4]; // holds the A B C and D values (normal & distance) for each side of the frustum.
+	std::array<std::array<double, 4>, 6> m_frustum {}; // holds the A B C and D values (normal & distance) for each side of the frustum.
     std::array<glm::vec4, max_sides> m_sides {};
     std::size_t m_sidecount { 0 };
 };

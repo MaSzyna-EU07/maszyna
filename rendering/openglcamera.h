@@ -28,8 +28,20 @@ public:
     void
         update_frustum(glm::mat4 const &frustumtest_proj) {
             update_frustum(frustumtest_proj, m_modelview); }
+    inline
     void
-        update_frustum( glm::mat4 const &Projection, glm::mat4 const &Modelview );
+        update_frustum( glm::mat4 const &Projection, glm::mat4 const &Modelview ) {
+            update_frustum( Projection, glm::dmat4{ Modelview } ); }
+    // with the modelview the float one of the camera was made of: the planes of the frustum are worked out of it in double, so
+    // they hold to the millimetre far from the zero of the world (world.planet, 6400 km), where the float one is off by metres
+    void
+        update_frustum( glm::mat4 const &Projection, glm::dmat4 const &Modelview );
+    // the camera of the shadow pass of a lamp: at the lamp, in world axes, the box of its reach for the frustum
+    void
+        SetLampView( glm::dvec3 const &Position, float const Reach );
+    // the camera of the shadow pass of a headlight: at its projector, turned with it; the frustum ends at the reach of the shadows
+    void
+        SetProjectorView( glm::dvec3 const &Projector, glm::mat3 const &Rotation, glm::mat4 const &Projection, glm::mat4 const &CullingProjection );
     // the planes along the light a cascade of the sun shadows leaves its casters out with (cFrustum::sides()), set after
     // update_frustum(), which clears them
     void

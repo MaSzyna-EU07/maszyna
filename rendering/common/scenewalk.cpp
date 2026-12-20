@@ -1385,7 +1385,7 @@ bool scene_walk::Bucket_Culled( scene::basic_cell::instance_bucket const &Bucket
 	auto const &planes { m_renderpass.pass_camera.frustum().planes() };
 	auto const &center { cache.recordcenter };
 	auto const radius { slack * cache.recordradius + margin };
-	for( auto const *plane : planes ) {
+	for( auto const &plane : planes ) {
 		if( plane[ 0 ] * center.x + plane[ 1 ] * center.y + plane[ 2 ] * center.z + plane[ 3 ] <= -radius ) { return true; }
 	}
 	for( auto const &side : m_renderpass.pass_camera.frustum().sides() ) {
