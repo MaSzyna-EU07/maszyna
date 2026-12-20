@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 #include "doctest.h"
 #include "vehicle/snowwake.h"
 #include "rendering/common/snowwakefield.h"
+#include "world/worldgeometry.h"
 
 #include <algorithm>
 #include <cmath>
@@ -265,8 +266,10 @@ TEST_CASE("snow haze: stirred as far as it can be seen, and as far beyond as the
 namespace
 {
 
-// a train of Length m going at Speed m/s along x over the haze for Seconds, its head at Head at the end; 60 updates a second
-void runTrain(snow_wake::Haze &Into, double const Length, double const Speed, double const Seconds, double const Head, float const Strength = 1.f)
+// a train of Length m going at Speed m/s along x over the haze for Seconds, its head at Head at the end; 60 updates a second. or
+// along Along from Origin
+void runTrain(snow_wake::Haze &Into, double const Length, double const Speed, double const Seconds, double const Head, float const Strength = 1.f,
+              glm::dvec3 const &Origin = glm::dvec3{0.0}, glm::dvec3 const &Along = glm::dvec3{1.0, 0.0, 0.0})
 {
 	auto const step{1.0 / 60.0};
 	auto const steps{static_cast<int>(std::round(Seconds / step))};
@@ -274,7 +277,7 @@ void runTrain(snow_wake::Haze &Into, double const Length, double const Speed, do
 	{
 		auto const head{Head - Speed * step * (steps - 1 - update)};
 		snow_wake::Stir stir;
-		stir.velocity = glm::vec3{static_cast<float>(Speed), 0.f, 0.f};
+		stir.velocity = glm::vec3{Along * Speed};
 		stir.way = static_cast<float>(Speed * step);
 		stir.seconds = static_cast<float>(step);
 		stir.strength = Strength;
@@ -284,7 +287,7 @@ void runTrain(snow_wake::Haze &Into, double const Length, double const Speed, do
 		auto const places{static_cast<int>(Length / snow_wake::Haze::SPACING) + 1};
 		for (auto place = 0; place < places; ++place)
 		{
-			stir.place = glm::dvec3{head - snow_wake::Haze::SPACING * place, 0.0, 0.0};
+			stir.place = Origin + Along * (head - snow_wake::Haze::SPACING * place);
 			Into.Stir(stir);
 		}
 		Into.Update(step, snow_wake::GroundWind{0.f});
@@ -365,7 +368,7 @@ TEST_CASE("snow haze: the wind takes it along and thins it sooner")
 	runTrain(haze, 250.0, 40.0, 10.0, 1000.0);
 	auto const &passed{sliceAt(haze, 650.0)};
 	auto const calm{snow_wake::Haze::State(passed, 5.0, snow_wake::GroundWind{0.f})};
-	auto const windy{snow_wake::Haze::State(passed, 5.0, snow_wake::GroundWind{0.f, 8.f})};
+	auto const windy{snow_wake::Haze::State(passed, 5.0, snow_wake::GroundWind{0.f, 0.f, 8.f})};
 	CHECK(windy.centre.z > calm.centre.z + 20.0);
 	CHECK(windy.density < calm.density);
 	CHECK(windy.radius > calm.radius);
@@ -657,6 +660,34 @@ TEST_CASE("snow wake map: given to the gpu only while the haze changes, where it
 	// another level: another map
 	map.Update(haze, away, snow_wake::LEVEL_MAX, allAround);
 	CHECK(map.allocated == 512);
+}
+
+TEST_CASE("snow wake map: on a curved body laid out in the local axes of the body at the camera")
+{
+	// at 52 N, 19 E the y of the world is 78 degrees off the vertical: a train running north lies along z of the map, not across the
+	// x and z of the world
+	auto const earth{world_geometry::body::earth()};
+	world_geometry::set_current_body(earth);
+	auto const ground{world_geometry::to_cartesian(earth, {0.9075712110370514, 0.3316125578789226, 100.0})};
+	auto const north{world_geometry::from_local(ground, glm::dvec3{0.0, 0.0, 1.0})};
+	snow_wake::Haze haze;
+	runTrain(haze, 100.0, 40.0, 3.0, 50.0, 1.f, ground, north);
+	RecordedMap map;
+	auto const camera{ground + 2.0 * earth.up(ground)};
+	map.Update(haze, camera, snow_wake::LEVEL_MEDIUM, allAround);
+	REQUIRE(map.uploads.size() == 1);
+	CHECK(map.uploads.back().any);
+	CHECK(map.uploads.back().width < 20);
+	CHECK(map.uploads.back().height > 50);
+	CHECK(map.uploads.back().height < 100);
+	CHECK(map.Origin(camera).w == 1.f);
+	// the camera a little further along the north: the same map, its middle told from the new place in its axes
+	auto const before{map.Origin(camera)};
+	map.Update(haze, camera + 10.0 * north, snow_wake::LEVEL_MEDIUM, allAround);
+	CHECK(map.uploads.size() == 1);
+	CHECK(map.Origin(camera + 10.0 * north).y == doctest::Approx(before.y - 10.f).epsilon(1e-3));
+	CHECK(map.Origin(camera + 10.0 * north).x == doctest::Approx(before.x).epsilon(1e-3));
+	world_geometry::set_current_body(world_geometry::body::plane());
 }
 
 namespace

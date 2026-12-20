@@ -27,6 +27,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulation.h"
 #include "utilities/Globals.h"
 #include "utilities/Timer.h"
+#include "world/worldgeometry.h"
 
 namespace gfx
 {
@@ -360,6 +361,8 @@ InsectPlaces::ShapePoints const *InsectPlaces::pointsOf(scene::shape_node const 
 		return &entry;
 	}
 	auto const count{indices.empty() ? vertices.size() : indices.size()};
+	// level along the vertical of the body at the shape: (0, 1, 0) on the plane
+	auto const up{glm::vec3{world_geometry::from_local(data.origin, glm::dvec3{0.0, 1.0, 0.0})}};
 	for (std::size_t i = 0; (i + 2 < count) && (entry.points.size() < mostPointsOfShape); i += 3)
 	{
 		auto const ia{indices.empty() ? i : static_cast<std::size_t>(indices[i])};
@@ -379,11 +382,11 @@ InsectPlaces::ShapePoints const *InsectPlaces::pointsOf(scene::shape_node const 
 			continue;
 		}
 		auto triangleNormal{cross / doubled};
-		if (triangleNormal.y < 0.f)
+		if (glm::dot(triangleNormal, up) < 0.f)
 		{
 			triangleNormal = -triangleNormal;
 		}
-		if (triangleNormal.y < level)
+		if (glm::dot(triangleNormal, up) < level)
 		{
 			continue;
 		}
@@ -434,7 +437,10 @@ void InsectPlaces::searchShape(Search const &with, scene::shape_node const &shap
 	// the camera against the bounds of the points
 	glm::dvec3 const camera{with.camera - points->origin};
 	auto const nearby{with.nearby};
-	if ((camera.x < points->low.x - nearby) || (camera.x > points->high.x + nearby) || (camera.z < points->low.z - nearby) || (camera.z > points->high.z + nearby))
+	// the bounds are in the axes of the world: on a curved body a point near in the plan and in height is up to sqrt(2) times as far
+	// along them
+	auto const margin{world_geometry::current_body().curved() ? nearby * std::numbers::sqrt2 : nearby};
+	if ((camera.x < points->low.x - margin) || (camera.x > points->high.x + margin) || (camera.z < points->low.z - margin) || (camera.z > points->high.z + margin))
 	{
 		return;
 	}
@@ -444,7 +450,7 @@ void InsectPlaces::searchShape(Search const &with, scene::shape_node const &shap
 		{
 			return;
 		}
-		glm::dvec3 const offset{glm::dvec3{point.position} - camera};
+		auto const offset{world_geometry::to_local(with.camera, glm::dvec3{point.position} - camera)};
 		auto const distance2{offset.x * offset.x + offset.z * offset.z};
 		if ((distance2 > nearby * nearby) || (std::abs(offset.y) > nearby))
 		{
@@ -474,7 +480,7 @@ void InsectPlaces::searchModel(Search const &with, TAnimModel const *instance)
 		return;
 	}
 	auto const &location{instance->location()};
-	glm::dvec3 const offset{location - with.camera};
+	auto const offset{world_geometry::to_local(with.camera, location - with.camera)};
 	auto const distance2{offset.x * offset.x + offset.z * offset.z};
 	if ((distance2 > with.nearby * with.nearby) || (std::abs(offset.y) > with.nearby))
 	{
@@ -492,7 +498,7 @@ void InsectPlaces::searchModel(Search const &with, TAnimModel const *instance)
 	{
 		return;
 	}
-	found.emplace_back(location, static_cast<float>(number >> 8), glm::vec4{0.f, 1.f, 0.f, isWater ? 1.f : 0.f}, butterflies, flies);
+	found.emplace_back(location, static_cast<float>(number >> 8), glm::vec4{glm::vec3{world_geometry::from_local(location, glm::dvec3{0.0, 1.0, 0.0})}, isWater ? 1.f : 0.f}, butterflies, flies);
 }
 
 void InsectPlaces::forgetFarShapes()
@@ -547,8 +553,8 @@ void InsectPlaces::search(Search const &with)
 		// the nearest ones
 		auto const &camera{with.camera};
 		std::ranges::nth_element(found, found.begin() + mostPlaces, [camera](Found const &left, Found const &right) {
-			auto const l{left.position - camera};
-			auto const r{right.position - camera};
+			auto const l{world_geometry::to_local(camera, left.position - camera)};
+			auto const r{world_geometry::to_local(camera, right.position - camera)};
 			return l.x * l.x + l.z * l.z < r.x * r.x + r.z * r.z;
 		});
 		found.resize(mostPlaces);
@@ -587,11 +593,12 @@ std::vector<InsectPlace> const &InsectPlaces::Gather(glm::dvec3 const &camera, F
 		searchedFor = insects;
 		searchedButterflies = butterflies;
 	}
-	// relative to the camera now
+	// relative to the camera now, in the local axes of the body there (the renderers draw them so, gfx::LocalAxesView())
 	places.reserve(found.size());
 	for (auto const &place : found)
 	{
-		places.emplace_back(glm::vec4{glm::vec3{place.position - camera}, place.number}, place.ground, place.butterflies, place.flies);
+		auto const ground{glm::vec3{world_geometry::to_local(camera, glm::dvec3{place.ground})}};
+		places.emplace_back(glm::vec4{glm::vec3{world_geometry::to_local(camera, place.position - camera)}, place.number}, glm::vec4{ground, place.ground.w}, place.butterflies, place.flies);
 	}
 	return places;
 }

@@ -132,6 +132,10 @@ class SnowWakeField
 	void gather(snow_wake::Haze const &From, glm::dvec3 const &Camera);
 	// the rectangle of the map just worked out to the gpu, with what it held before and holds no more
 	void give(Rectangle const &Filled);
+	// the space the map is laid out in, which the fog takes the haze in (fog_inject.comp): the world on the plane; on a curved body the
+	// local axes of the body at an anchor near the camera, set anew when the camera gets far from it. a point of the world in it
+	void anchor(glm::dvec3 const &Camera);
+	glm::dvec3 toMap(glm::dvec3 const &World) const;
 
 	Layout m_layout;
 	bool m_allocated{false};
@@ -148,6 +152,9 @@ class SnowWakeField
 	std::vector<float> m_texels;
 	std::vector<std::uint16_t> m_halves;
 	std::size_t m_drawn{0}; // slices in the map
+	bool m_curved{false};
+	glm::dvec3 m_anchor{0.0};
+	glm::dmat3 m_frame{1.0};
 };
 
 } // namespace gfx
