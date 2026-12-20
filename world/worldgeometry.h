@@ -176,6 +176,10 @@ glm::dvec3 plan_world_vector(glm::dvec3 const &Plan);
 glm::dvec3 plan_on_body(glm::dvec3 const &Plan);
 // how high the point is above the surface of the body, along the vertical there; y on the plane
 double height_above_body(glm::dvec3 const &Point);
+// the axes of the plan at a point of the world, as scenery_placement::frame() gives the axes of a scenery read onto the body: the
+// columns are the world directions of x (west), y (the vertical there) and z (the north of the plan, made level there). for a model
+// made at a point of the world after the load, whose angles turn about them. exactly the identity on the plane
+glm::dmat3 PlanAxes(glm::dvec3 const &Point);
 
 // a point of the current body raised by a height along its vertical at the point: its y alone on the plane, as always, and in a view
 void raise(glm::dvec3 &Point, double Height);

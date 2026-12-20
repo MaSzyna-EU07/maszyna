@@ -176,7 +176,7 @@ node_groups::update_map()
                         auto map_launcher = std::make_shared<map::track_switch>();
                         map::Objects.entries.push_back(map_launcher);
 
-                        map_launcher->location = node->location();
+                        map_launcher->location = world_geometry::plan_point(node->location());
                         map_launcher->name = node->name();
                         map_launcher->action[0] = sw_p;
                         map_launcher->action[1] = sw_m;
@@ -240,7 +240,7 @@ node_groups::update_map()
                     auto map_launcher = std::make_shared<map::launcher>();
                     map::Objects.entries.push_back(map_launcher);
 
-                    map_launcher->location = node->location();
+                    map_launcher->location = world_geometry::plan_point(node->location());
                     map_launcher->name = node->name();
                     map_launcher->first_event = launcher->Event1;
                     map_launcher->second_event = launcher->Event2;

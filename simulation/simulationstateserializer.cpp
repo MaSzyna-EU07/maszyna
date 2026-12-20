@@ -4692,7 +4692,18 @@ TAnimModel *state_serializer::create_model(const std::string &src, const std::st
 		return nullptr;
 
 	cloned->mark_dirty();
-	cloned->location(position);
+	if (world_geometry::current_scenery_placement() != nullptr) {
+		// made of a point of the scenery being read onto a body (the parts of its catenary): put there, in its axes
+		place_instance(*cloned, position);
+	}
+	else {
+		cloned->location(position);
+		// made at a point of the world on a curved body after the load (an animal, a model put in by a command): its angles turn about
+		// the vertical there and the north of the plan, as those of the models read with the scenery
+		if (world_geometry::current_body().curved()) {
+			cloned->basis(world_geometry::PlanAxes(position));
+		}
+	}
 	simulation::Instances.insert(cloned);
 	simulation::Region->insert(cloned);
 	scene::Layers.count(cloned->layer(), scene::layer_item::model);
