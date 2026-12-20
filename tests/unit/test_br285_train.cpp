@@ -1,6 +1,5 @@
 #include "stdafx.h"
 
-#include <algorithm>
 #include <cstddef>
 #include <format>
 #include <string>
@@ -75,8 +74,8 @@ TEST_CASE("br285: brake pipe wave in a 600 m train") {
 	}
 	auto const first{came.cylinder[1]};
 	auto const last{came.cylinder.back()};
-	MESSAGE(std::format("40 wagons of 15 m, emergency: the pipe 0.5 bar down at the first wagon after {:.2f} s, at the 10th {:.2f} s, the 20th {:.2f} s, the 30th {:.2f} s, the last {:.2f} s; the "
-	                    "cylinders over 0.1 bar at the first after {:.2f} s, the last {:.2f} s (the reference model 0.11 and 2.45 s)",
+	MESSAGE(std::format("40 wagons of 15 m, emergency: the pipe 0.5 bar down at the first wagon after {:.2f} s, at the 10th {:.2f} s, the 20th {:.2f} s, the 30th {:.2f} s, the last {:.2f} s (the "
+	                    "pipe wave of the reference model at 250 m/s: the first 0.11 s, the last 2.45 s); the cylinders over 0.1 bar at the first after {:.2f} s, the last {:.2f} s",
 	                    came.pipe[1], came.pipe[10], came.pipe[20], came.pipe[30], came.pipe.back(), first, last));
 	REQUIRE(first > 0.0);
 	REQUIRE(last > 0.0);

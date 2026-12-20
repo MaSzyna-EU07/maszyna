@@ -264,8 +264,13 @@ TEST_CASE("br285: cooling at +40 deg C full power with the compressor running") 
 	CHECK_FALSE(run.control().IsChargeAirAlarm());
 	CHECK_FALSE(loco->LoadShed());
 	CHECK(run.control().PowerShare() == 1.0);
-	// the 26.1 kW of the compressor through the converters, the motors and the gear are no longer at the rims
-	CHECK(run.force() < 2042.8 * 3.6 / 60.0);
+	// the 26.1 kW of the compressor are taken once, from the DC link behind the generator: through the converters, the
+	// motors and the gear (0.985 * 0.940057 * 0.98) they are 23.68 kW, 1.42 kN at 60 km/h, no longer at the rims of the
+	// file's Pwheel 2042.836 kW. measured 121.13 kN (without the compressor 122.57); the 0.37 kW the engine is short of
+	// its 2400 kW at the shaft are the 0.02 kN left. 0.03 % (0.036 kN) tells this apart from the draw taken at the shaft
+	// (0.04 kN more), counted twice (1.42 kN more) or not at all
+	constexpr double chain{0.985 * 0.940057 * 0.98};
+	CHECK(run.force() == doctest::Approx((2042.836 - 26.1 * chain) * 3.6 / 60.0).epsilon(0.0003));
 }
 
 TEST_CASE("br285: charge air alarm and forced idle") {
