@@ -318,7 +318,8 @@ void script_screen_queue::implementation::run(std::stop_token const &Stop)
 	{
 		task next;
 		{
-			if (std::unique_lock lock{tasks_mutex}; false == tasks_condition.wait(lock, Stop, [this] { return false == tasks.empty(); }))
+			std::unique_lock lock{tasks_mutex}; // NOSONAR: held through taking the task below, not only for the wait
+			if (false == tasks_condition.wait(lock, Stop, [this] { return false == tasks.empty(); }))
 			{
 				break;
 			}
