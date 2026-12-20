@@ -88,3 +88,16 @@ TEST_CASE("pole number: an entry without it is written as before") {
 	CHECK_FALSE(file.entries[0].number.set());
 	CHECK(catenary::write_suspension(file.entries[0]).find("number") == std::string::npos);
 }
+
+TEST_CASE("gantry: a beam turned by 180 degrees is read and written, without the entry as before") {
+	std::vector<std::string> errors;
+	auto const file{parsed("node 800 5 g1 gantry beam 3017 level low side 1 reversed mast 1611 1 2 3 mast 1612 4 5 6 endgantry "
+	                       "node 800 5 g2 gantry beam 3017 level low side 1 mast 1611 4 5 6 mast 1612 7 8 9 endgantry",
+	                       errors)};
+	REQUIRE(errors.empty());
+	REQUIRE(file.gantries.size() == 2);
+	CHECK(file.gantries[0].reversed);
+	CHECK_FALSE(file.gantries[1].reversed);
+	CHECK(catenary::write_gantry(file.gantries[0]).find(" side 1 reversed mast 1611") != std::string::npos);
+	CHECK(catenary::write_gantry(file.gantries[1]).find("reversed") == std::string::npos);
+}

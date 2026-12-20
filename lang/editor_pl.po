@@ -26973,3 +26973,21 @@ msgstr "Kilometr w numerze konstrukcji wsporczej"
 
 msgid "The number of the support within its kilometre"
 msgstr "Numer konstrukcji wsporczej w obrębie kilometra"
+
+msgid "Turn##gantry"
+msgstr "Obrót##gantry"
+
+msgid "Mast %d face from the track axis (m)"
+msgstr "Lico słupa %d od osi toru (m)"
+
+msgid "From the axis of the track by this mast to its face: drag or Ctrl+click and type, the whole gantry moves square to that track"
+msgstr "Od osi toru przy tym słupie do jego lica: przeciągnij albo Ctrl+klik i wpisz, cała bramka przesuwa się prostopadle do tego toru"
+
+msgid "Beam turned by 180 deg"
+msgstr "Dźwigar obrócony o 180°"
+
+msgid "Beam %d turned by 180 deg"
+msgstr "Dźwigar %d obrócony o 180°"
+
+msgid "The beam of this span turned end for end about its middle; the masts stay as they are"
+msgstr "Dźwigar tego przęsła obrócony końcami na odwrót wokół swojego środka; słupy zostają jak są"

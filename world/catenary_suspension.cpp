@@ -348,6 +348,7 @@ bool gantry_key( gantry_reader &Gantry ) {
     if( auto const &key { Gantry.key }; key == "beam" ) { Gantry.line.beam = Gantry.one(); }
     else if( key == "level" ) { Gantry.line.high = ( Gantry.one() == "high" ); }
     else if( key == "side" ) { Gantry.line.side = ( Gantry.one() == "-1" ? -1 : 1 ); }
+    else if( key == "reversed" ) { Gantry.line.reversed = true; }
     else if( key == "skin" ) { Gantry.line.skin = Gantry.one(); }
     else if( key == "mast" ) { return gantry_mast( Gantry ); }
     else if( key == "tip" ) { return gantry_tip( Gantry ); }
@@ -1487,6 +1488,7 @@ std::string write_gantry( gantry const &Entry ) {
     };
     std::string text { "node " + number( Entry.range_max, 0 ) + " " + number( Entry.range_min, 0 ) + " " + ( Entry.name.empty() ? std::string( "none" ) : Entry.name ) + " gantry" };
     text += std::format( " beam {} level {} side {}", Entry.beam, Entry.high ? "high" : "low", Entry.side );
+    if( Entry.reversed ) { text += " reversed"; }
     if( false == Entry.skin.empty() ) { text += " skin " + Entry.skin; }
     for( int mast = 0; mast < 2; ++mast ) {
         // pojedynczy element dźwigara: zamiast drugiego słupa koniec wspornika

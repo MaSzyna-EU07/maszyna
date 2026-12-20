@@ -3321,7 +3321,9 @@ assemble_gantry( scene_gantry &Gantry ) {
     std::array<double, 3> from;
     std::array<double, 3> to;
     gantry_beam_ends( data, *first, second, beam->span, from.data(), to.data() );
-    std::array<glm::dvec3, 2> const ends { { { from[ 0 ], from[ 1 ], from[ 2 ] }, { to[ 0 ], to[ 1 ], to[ 2 ] } } };
+    std::array<glm::dvec3, 2> ends { { { from[ 0 ], from[ 1 ], from[ 2 ] }, { to[ 0 ], to[ 1 ], to[ 2 ] } } };
+    // dźwigar obrócony o 180 stopni: model od drugiego końca do pierwszego, ta sama linia między mocowaniami
+    if( data.reversed && false == single ) { std::swap( ends[ 0 ], ends[ 1 ] ); }
     auto const beamx { ends[ 1 ].x - ends[ 0 ].x };
     auto const beamz { ends[ 1 ].z - ends[ 0 ].z };
     auto const beamheading { std::atan2( beamx, beamz ) };

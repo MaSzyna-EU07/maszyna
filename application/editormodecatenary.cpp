@@ -14463,6 +14463,86 @@ void catenary_editor::render_catenary_semi_retype()
 	ImGui::PopItemWidth();
 }
 
+
+// the beams of the selected gantry turned by 180 degrees about their middles, each span by itself (Jan 2026-12-20); the spans in
+// the order along the gantry
+void catenary_editor::render_catenary_beam_reversal()
+{
+	auto &tool{m_catenary};
+	auto const *selected{catenary_gantry_get(static_cast<std::size_t>(tool.gantry_selected))};
+	auto const *catalog{catenary_scene_catalog()};
+	if (selected == nullptr || catalog == nullptr)
+		return;
+	glm::dvec2 const along{selected->points[1][0] - selected->points[0][0], selected->points[1][2] - selected->points[0][2]};
+	std::vector<std::pair<double, std::size_t>> spans;
+	for (auto const span : gantry_group(static_cast<std::size_t>(tool.gantry_selected)))
+	{
+		auto const *gantry{catenary_gantry_get(span)};
+		auto const *beam{gantry != nullptr ? catalog->beam(gantry->beam) : nullptr};
+		if (beam == nullptr || beam->model.empty() || gantry->masts[1].empty())
+			continue; // a single element or the beam in the model of a semi-gantry
+		glm::dvec2 const middle{0.5 * (gantry->points[0][0] + gantry->points[1][0]), 0.5 * (gantry->points[0][2] + gantry->points[1][2])};
+		spans.emplace_back(glm::dot(middle, along), span);
+	}
+	std::ranges::sort(spans);
+	for (std::size_t k = 0; k < spans.size(); ++k)
+	{
+		auto const index{spans[k].second};
+		auto const *gantry{catenary_gantry_get(index)};
+		auto reversed{gantry->reversed};
+		ImGui::PushID(static_cast<int>(index));
+		if (k % 3 != 0)
+			ImGui::SameLine();
+		auto const label{spans.size() == 1 ? std::string{STR("Beam turned by 180 deg")} : format(STR_C("Beam %d turned by 180 deg"), static_cast<int>(k + 1))};
+		if (ImGui::Checkbox(label.c_str(), &reversed))
+		{
+			catenary_change change;
+			change.group = ++tool.group;
+			change.gantry = true;
+			change.index = index;
+			change.gantry_before = *gantry;
+			tool.undo.push_back(change);
+			auto changed{*gantry};
+			changed.reversed = reversed;
+			catenary_gantry_update(index, changed);
+		}
+		item_tooltip("The beam of this span turned end for end about its middle; the masts stay as they are");
+		ImGui::PopID();
+	}
+}
+
+// the face of mast Mast of the selected gantry from the axis of its track, by a slider which moves the gantry square to that track
+void catenary_editor::render_catenary_mast_face(int const Mast, bool const Semi)
+{
+	auto &tool{m_catenary};
+	auto const *gantry{catenary_gantry_get(static_cast<std::size_t>(tool.gantry_selected))};
+	auto const index{static_cast<std::size_t>(Mast)};
+	if (gantry == nullptr || gantry->masts[index].empty())
+		return;
+	double face{0.0};
+	glm::dvec2 away{0.0};
+	if (false == catenary_mast_face(gantry->masts[index], glm::dvec3{gantry->points[index][0], gantry->points[index][1], gantry->points[index][2]}, face, away))
+		return;
+	auto distance{static_cast<float>(face)};
+	ImGui::PushID(Mast);
+	ImGui::PushItemWidth(120.0f * Global.ui_scale);
+	auto const label{Semi ? std::string{STR("Mast face from the track axis (m)##selectedsemi")} : format(STR_C("Mast %d face from the track axis (m)"), Mast + 1)};
+	if (ImGui::DragFloat(label.c_str(), &distance, 0.01f, 0.5f, 20.0f, "%.2f") && std::abs(snapped(distance, 0.01f) - face) > 1e-4)
+	{
+		distance = snapped(distance, 0.01f);
+		auto const name{gantry->name};
+		catenary_gantry_shift(away * (static_cast<double>(distance) - face));
+		tool.status = format(STR_C("Gantry %s: mast %d %.2f m from the track axis"), name.c_str(), Mast + 1, distance);
+	}
+	if (ImGui::IsItemActivated())
+		tool.shift_group = 0;
+	ImGui::PopItemWidth();
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("%s", Semi ? STR_C("From the axis of the track to the face of the mast of this semi-gantry: drag or Ctrl+click and type, the semi-gantry moves square to the track")
+		                             : STR_C("From the axis of the track by this mast to its face: drag or Ctrl+click and type, the whole gantry moves square to that track"));
+	ImGui::PopID();
+}
+
 void catenary_editor::render_catenary_gantry_selected(bool const Semi)
 {
 	auto &tool{m_catenary};
@@ -14510,30 +14590,12 @@ void catenary_editor::render_catenary_gantry_selected(bool const Semi)
 		}
 	}
 	if (Semi)
-	{
 		render_catenary_semi_retype();
-		// the distance of its mast, changed here it moves the semi-gantry square to that track, as with the gantries (Jan 2026-12-06:
-		// the ones placed couldn't be moved off the track; 2026-12-19: here, not with the setting of the ones placed next)
-		double face{0.0};
-		glm::dvec2 away{0.0};
-		if (false == gantry->masts[0].empty() && catenary_mast_face(gantry->masts[0], glm::dvec3{gantry->points[0][0], gantry->points[0][1], gantry->points[0][2]}, face, away))
-		{
-			auto distance{static_cast<float>(face)};
-			ImGui::PushItemWidth(120.0f * Global.ui_scale);
-			if (ImGui::DragFloat(STR_C("Mast face from the track axis (m)##selectedsemi"), &distance, 0.01f, 0.5f, 20.0f, "%.2f") && std::abs(snapped(distance, 0.01f) - face) > 1e-4)
-			{
-				distance = snapped(distance, 0.01f);
-				auto const name{gantry->name};
-				catenary_gantry_shift(away * (static_cast<double>(distance) - face));
-				tool.status = format(STR_C("Gantry %s: mast %d %.2f m from the track axis"), name.c_str(), 1, distance);
-			}
-			if (ImGui::IsItemActivated())
-				tool.shift_group = 0;
-			ImGui::PopItemWidth();
-			if (ImGui::IsItemHovered())
-				ImGui::SetTooltip("%s", STR_C("From the axis of the track to the face of the mast of this semi-gantry: drag or Ctrl+click and type, the semi-gantry moves square to the track"));
-		}
-	}
+	// the distance of a mast, changed here it moves the semi-gantry or the gantry square to that track (Jan 2026-12-06: the ones
+	// placed couldn't be moved off the track; 2026-12-19: here, not with the setting of the ones placed next; 2026-12-20: the
+	// gantries too, by either of their masts)
+	for (int mast = 0; mast < (Semi ? 1 : 2); ++mast)
+		render_catenary_mast_face(mast, Semi);
 	// another beam: the first mast stays, the second goes as far as the beam spans (a semi-gantry has its beam in the model)
 	if (false == Semi)
 	{
@@ -14643,12 +14705,13 @@ void catenary_editor::render_catenary_gantry_selected(bool const Semi)
 		if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
 			ImGui::SetTooltip("%s", STR_C("A single beam element (3017-3025, 1910) on the other side of this through mast, in line with this span"));
 	}
+	render_catenary_beam_reversal();
 	} // false == Semi
-	if (tool.expert)
 	{
+		// a turn by the drag only: the value is always back at 0, so none is shown (Jan 2026-12-20)
 		float turn{0.0f};
 		ImGui::PushItemWidth(120.0f * Global.ui_scale);
-		if (ImGui::DragFloat(STR_C("Turn (degrees)"), &turn, 0.1f, -10.0f, 10.0f, "%.1f") && turn != 0.0f)
+		if (ImGui::DragFloat(STR_C("Turn##gantry"), &turn, 0.1f, -10.0f, 10.0f, "< >") && turn != 0.0f)
 			catenary_gantry_reshape({}, turn, false);
 		ImGui::PopItemWidth();
 		if (ImGui::IsItemHovered())

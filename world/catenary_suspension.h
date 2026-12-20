@@ -412,6 +412,9 @@ struct gantry {
     double      range_min { 0.0 };
     std::string beam;
     bool        high { false };             // górne mocowanie dźwigara
+    // dźwigar obrócony o 180 stopni wokół pionu przez swój środek, słupy na miejscu (Jan 2026-12-20; wpis "reversed", tylko
+    // dźwigar między dwoma słupami); bez wpisu dźwigar jak dotąd
+    bool        reversed { false };
     int         side { 1 };
     std::array<std::string, 2> masts;
     double      points[ 2 ][ 3 ] { { 0.0, 0.0, 0.0 }, { 0.0, 0.0, 0.0 } };
