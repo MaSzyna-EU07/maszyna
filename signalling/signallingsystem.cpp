@@ -63,8 +63,7 @@ SpeedLimit InForce(SpeedLimit const &Track, std::vector<SpeedRestriction> const 
 
 SignallingSystem const *Find(std::string_view const Id)
 {
-	static PlIe1 const plIe1;
-	if (Id == plIe1.Id())
+	if (static PlIe1 const plIe1; Id == plIe1.Id())
 		return &plIe1;
 	return nullptr;
 }

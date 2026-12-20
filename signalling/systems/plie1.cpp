@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 #include "signalling/systems/plie1.h"
 
 #include <algorithm>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -83,6 +84,7 @@ Lit lit(Role const Lamp, LampState const State = LampState::on)
 
 std::vector<AspectSpec> const &table()
 {
+	using enum Role;
 	auto const blink{LampState::blink};
 	static std::vector<AspectSpec> const aspects{
 	    {"S1", Family::stop, SpeedClass::line, Column::stop, {lit(Role::red)}},
@@ -122,13 +124,13 @@ std::vector<AspectSpec> const &table()
 AspectSpec const *specOf(std::string_view const Name)
 {
 	auto const found{std::ranges::find(table(), Name, &AspectSpec::name)};
-	return found != table().end() ? &*found : nullptr;
+	return found != table().end() ? std::to_address(found) : nullptr;
 }
 
 AspectSpec const *specOf(Family const Kind, SpeedClass const Class, Column const Next)
 {
 	auto const found{std::ranges::find_if(table(), [Kind, Class, Next](AspectSpec const &Spec) { return Spec.family == Kind && Spec.speedClass == Class && Spec.column == Next; })};
-	return found != table().end() ? &*found : nullptr;
+	return found != table().end() ? std::to_address(found) : nullptr;
 }
 
 // the letters of the lamps of the head, the chambers without one left out
@@ -142,25 +144,26 @@ std::string lampLetters(Head const &Signal)
 // the index of the lamp lighting the role among the lamps of the head; none where the head has none
 std::optional<std::size_t> chamberOf(std::string_view const Letters, Role const Lamp)
 {
+	using enum Role;
 	auto index{std::string_view::npos};
 	switch (Lamp)
 	{
-	case Role::red:
+	case red:
 		index = Letters.find('c');
 		break;
-	case Role::green:
+	case green:
 		index = Letters.find('z');
 		break;
-	case Role::upperOrange:
+	case upperOrange:
 		index = Letters.find('p');
 		break;
-	case Role::lowerOrange:
+	case lowerOrange:
 		index = Letters.rfind('p');
 		break;
-	case Role::white:
+	case white:
 		index = Letters.find('b');
 		break;
-	case Role::blue:
+	case blue:
 		index = Letters.find('n');
 		break;
 	}
@@ -171,6 +174,7 @@ std::optional<std::size_t> chamberOf(std::string_view const Letters, Role const 
 
 bool hasLamps(AspectSpec const &Spec, Head const &Signal)
 {
+	using enum Role;
 	auto const letters{lampLetters(Signal)};
 	bool upper{false};
 	bool lower{false};
@@ -178,11 +182,11 @@ bool hasLamps(AspectSpec const &Spec, Head const &Signal)
 	{
 		if (false == chamberOf(letters, lamp.role).has_value())
 			return false;
-		upper = upper || lamp.role == Role::upperOrange;
-		lower = lower || lamp.role == Role::lowerOrange;
+		upper = upper || lamp.role == upperOrange;
+		lower = lower || lamp.role == lowerOrange;
 	}
 	// two orange lamps lit need two orange chambers
-	if (upper && lower && chamberOf(letters, Role::upperOrange) == chamberOf(letters, Role::lowerOrange))
+	if (upper && lower && chamberOf(letters, upperOrange) == chamberOf(letters, lowerOrange))
 		return false;
 	return Spec.stripe == '\0' || Spec.stripe == Signal.stripe;
 }
@@ -221,13 +225,14 @@ bool canShow(AspectSpec const &Spec, Head const &Signal)
 
 int classSpeed(SpeedClass const Class)
 {
+	using enum SpeedClass;
 	switch (Class)
 	{
-	case SpeedClass::v100:
+	case v100:
 		return 100;
-	case SpeedClass::v60:
+	case v60:
 		return 60;
-	case SpeedClass::v40:
+	case v40:
 		return 40;
 	default:
 		return 0;
@@ -236,13 +241,14 @@ int classSpeed(SpeedClass const Class)
 
 SpeedClass classOf(SpeedLimit const &Speed)
 {
+	using enum SpeedClass;
 	if (Speed.IsLine())
-		return SpeedClass::line;
+		return line;
 	if (*Speed.kmh >= 100)
-		return SpeedClass::v100;
+		return v100;
 	if (*Speed.kmh >= 60)
-		return SpeedClass::v60;
-	return SpeedClass::v40;
+		return v60;
+	return v40;
 }
 
 // S3 means the two blocks ahead are free, not a speed of 100 km/h at the next signal (Ie-1 § 4 ust. 13 pkt 3 lit. b)
@@ -301,8 +307,7 @@ Aspect stopAspect(Head const &Signal)
 
 std::optional<Aspect> namedAspect(std::string_view const Name, Head const &Signal)
 {
-	auto const *spec{specOf(Name)};
-	if (spec == nullptr || false == canShow(*spec, Signal))
+	if (auto const *spec{specOf(Name)}; spec == nullptr || false == canShow(*spec, Signal))
 		return std::nullopt;
 	return Aspect{std::string{Name}};
 }
@@ -339,19 +344,20 @@ Aspect proceedAspect(Intent const &Asked, std::optional<Indication> const &Next,
 
 Indication stopIndication(Head const &Signal)
 {
+	using enum SignalKind;
 	Indication result;
 	switch (Signal.kind)
 	{
-	case SignalKind::shunting:
+	case shunting:
 		result.train = Authority::none;
 		result.shunting = Shunting::forbidden;
 		break;
-	case SignalKind::distant:
-	case SignalKind::repeater:
+	case distant:
+	case repeater:
 		result.train = Authority::proceed;
 		result.ahead = {Expect::stop};
 		break;
-	case SignalKind::block:
+	case block:
 		// Ie-1 § 4 ust. 16, Ir-1 § 32: stop, then on sight at 40 km/h until a signal at proceed
 		result.train = Authority::stopThenOnSight;
 		result.speed = SpeedLimit::Of(40);
@@ -476,8 +482,7 @@ std::optional<Aspect> PlIe1::Compose(Intent const &Asked, std::optional<Indicati
 Aspect PlIe1::Repeat(Indication const &Repeated, Head const &Signal) const
 {
 	auto const family{Signal.kind == SignalKind::repeater ? Family::repeater : Family::distant};
-	auto const *spec{bestAspect(family, SpeedClass::line, columnOf(ExpectationOf(Repeated)), Signal)};
-	if (spec != nullptr)
+	if (auto const *spec{bestAspect(family, SpeedClass::line, columnOf(ExpectationOf(Repeated)), Signal)}; spec != nullptr)
 		return {std::string{spec->name}};
 	return {family == Family::repeater ? "Sp1" : "Os1"};
 }

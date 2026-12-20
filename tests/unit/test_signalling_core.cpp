@@ -52,21 +52,21 @@ class KsSketch final : public SignallingSystem
 
 	std::optional<Aspect> Compose(Intent const &Asked, std::optional<Indication> const &Next, Head const &) const override
 	{
+		using enum IntentKind;
 		switch (Asked.kind)
 		{
-		case IntentKind::stop:
+		case stop:
 			return Aspect{"Hp0"};
-		case IntentKind::shunting:
+		case shunting:
 			return Aspect{"Sh1"};
-		case IntentKind::substitute:
+		case substitute:
 			return Aspect{"Zs1"};
 		default:
 			break;
 		}
 		Aspect result{"Ks1"};
 		result.speedIndicator = Asked.speed.kmh;
-		auto const ahead{Next.has_value() ? ExpectationOf(*Next) : Expectation{}};
-		if (ahead.expect == Expect::stop)
+		if (auto const ahead{Next.has_value() ? ExpectationOf(*Next) : Expectation{}}; ahead.expect == Expect::stop)
 			result.name = "Ks2";
 		else if (ahead.expect == Expect::speed)
 		{

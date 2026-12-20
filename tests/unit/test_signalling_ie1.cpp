@@ -4,6 +4,7 @@
 #include "signalling/systems/plie1.h"
 
 #include <string>
+#include <string_view>
 #include <vector>
 
 // the signalling of Ie-1 (signalling/systems/plie1.h): what each aspect tells a train, which aspect a signal shows for the
@@ -17,19 +18,19 @@ using namespace signalling;
 PlIe1 const ie1;
 
 // a main signal with lights: the lamps from the top, and the colour of its stripe
-Head mainHead(std::string const &Lamps, char const Stripe = '\0')
+Head mainHead(std::string_view const Lamps, char const Stripe = '\0')
 {
 	Head head;
-	head.lamps = Lamps;
+	head.lamps = std::string{Lamps};
 	head.stripe = Stripe;
 	return head;
 }
 
-Head kindHead(SignalKind const Kind, std::string const &Lamps)
+Head kindHead(SignalKind const Kind, std::string_view const Lamps)
 {
 	Head head;
 	head.kind = Kind;
-	head.lamps = Lamps;
+	head.lamps = std::string{Lamps};
 	return head;
 }
 
