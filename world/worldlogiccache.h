@@ -264,9 +264,15 @@ struct segment {
 	// where on the tape recorded whole the include opened whose statements the shared segment holds, all of them and nothing else:
 	// split_tape() sets it, for the key to be given by the include noted there. npos for a segment which isn't such
 	std::size_t opening{static_cast<std::size_t>(-1)};
+	// a shared segment whose tape is left in its file until a statement of it is replayed (read_split(), ReadSegment()): the file, and
+	// the size of the tape. empty and 0 while the tape is held or mapped
+	std::string stored;
+	std::size_t unread{0};
 
 	// the bytes of the tape held in memory or mapped
 	std::string_view bytes() const;
+	// the size of the tape, read or not
+	std::size_t Size() const;
 };
 // a shared segment of more bytes than this is read from the cache into a temporary file and mapped, rather than held in memory
 inline constexpr std::size_t mapped_segment_minimum{64u * 1024u * 1024u};
@@ -376,6 +382,9 @@ struct load_settings {
 	bool includedSbt{false};
 	// treegenx.classic: the classic trees of tree.inc and the like are read as trees of TreeGenX (world/trees/treeclassic.h)
 	bool classicTrees{false};
+	// test.noassets: the geometry a test run without the assets passes over (the shapes, the lines, the 3d terrain, the decoration) is
+	// on the tape only by its end mark, so a load with the assets can't replay the tape: the cache has a name of its own (file_name())
+	bool noAssets{false};
 	std::string prepend;
 	std::string trainset_overrides;
 };
@@ -387,9 +396,10 @@ std::uint64_t settings_hash(load_settings const &Settings);
 // marks Rainsted puts ahead stay, as a scenario written with them holds other trainsets and another time than the one without.
 // Chosentrainsets: the trainsets chosen in the launcher stand in for those of the scenario (load_settings::trainset_overrides); the
 // cache is then .trainsets.logic.eu07, one file for any such choice, so that a choice doesn't write over the cache of the scenario
-// as it comes
-std::string file_name(std::string const &Sceneryfolder, std::string const &Scenariofile, bool Chosentrainsets = false);
-// the cache of the scenario file loaded with the settings: with the trainsets chosen in the launcher if the settings hold any
+// as it comes. Noassets: the cache of a test run without the assets (load_settings::noAssets), .noassets.logic.eu07
+std::string file_name(std::string const &Sceneryfolder, std::string const &Scenariofile, bool Chosentrainsets = false, bool Noassets = false);
+// the cache of the scenario file loaded with the settings: with the trainsets chosen in the launcher if the settings hold any, and of a
+// test run without the assets if the settings say so
 std::string file_name(std::string const &Sceneryfolder, std::string const &Scenariofile, load_settings const &Settings);
 
 // FNV-1a, 64 bits
@@ -517,11 +527,19 @@ struct StatementToReplay {
 // the statement of the index: from the statements kept for a load by regions once there are any (KeepStatements()), from the table
 // otherwise; nothing for an index neither holds
 std::optional<StatementToReplay> ToReplay(statement_table const &table, KeptStatements const &kept, std::vector<segment> const &segments, std::size_t index);
-// reads the split cache of a scenario with the files of its shared segments, if all are there and current. a shared segment larger
-// than mapped_segment_minimum is unpacked into a temporary file next to its own and mapped (segment::mapped). returns the empty
-// string when the statements can be replayed, the reason why not otherwise. AbsentStamped: as for sources_current()
+// reads the split cache of a scenario, if the files of all its shared segments are there and current. the tapes of the shared segments
+// stay in their files (segment::stored), each checked by its header and the CRC of its blocks, until ReadSegment() reads it; the names
+// of the files of their tapes come from the cache. returns the empty string when the statements can be replayed, the reason why not
+// otherwise. AbsentStamped: as for sources_current()
 std::string read_split(std::string const &Filename, std::string const &Sceneryfolder, std::uint64_t Engine, load_settings const &Settings, std::vector<segment> &Segments, statement_table &Statements,
                        bool AbsentStamped = false);
+// reads the tape of a shared segment read_split() left in its file (segment::stored), checked against its name and size. a tape larger
+// than mapped_segment_minimum, or any with Mapped, is unpacked into a temporary file next to its own and mapped (segment::mapped).
+// nothing for a segment whose tape is there. returns the empty string when the tape is there, the reason why not otherwise
+std::string ReadSegment(segment &part, std::uint64_t engine, bool mapped);
+// lets go of the tape of a shared segment, which stays in its file for ReadSegment() to read again; nothing for a segment of the
+// scenario, whose tape is in the cache of the scenario
+void LetGoOfSegment(segment &part);
 
 // the includes of a split cache which a load of another version of its scenario file takes over: its segments (the tapes only of the
 // shared ones which hold an include whole, segment::include, mapped), the statements of its table (their places on the tapes of the

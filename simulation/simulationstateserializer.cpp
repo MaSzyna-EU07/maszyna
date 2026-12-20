@@ -710,7 +710,7 @@ segments_text( std::vector<world_logic_cache::segment> const &Segments ) {
     for( auto const &part : Segments ) {
         // the tape of a segment written out to a file is there
         std::error_code ignored;
-        auto size { part.file.empty() ? part.bytes().size() : static_cast<std::size_t>( std::filesystem::file_size( std::filesystem::path { part.file }, ignored ) ) };
+        auto size { part.file.empty() ? part.Size() : static_cast<std::size_t>( std::filesystem::file_size( std::filesystem::path { part.file }, ignored ) ) };
         if( part.taken != 0 ) {
             // taken over from the cache written before, in its file
             size = part.taken;
@@ -969,16 +969,17 @@ count_reused( deserializer_state &Loading, bool const Reused, std::size_t const 
 }
 
 // the logic caches whose includes a recording of the scenario may take over: its own, out of date, the one of the scenario without the
-// trainsets chosen in the launcher, and that of the scenario the launcher wrote this one from ($ put ahead of its name)
+// trainsets chosen in the launcher, and that of the scenario the launcher wrote this one from ($ put ahead of its name). Noassets: those
+// of a test run without the assets (world_logic_cache::load_settings::noAssets)
 std::vector<std::string>
-reusable_caches( std::string const &Scenariofile, std::string const &Cachefile ) {
+reusable_caches( std::string const &Scenariofile, std::string const &Cachefile, bool const Noassets ) {
 
     std::vector<std::string> caches { Cachefile };
     auto base { Scenariofile };
     auto const name { base.find_last_of( "/\\" ) + 1 };
     base.erase( name, base.find_first_not_of( '$', name ) - name );
     for( auto const &scenario : { Scenariofile, base } ) {
-        if( auto const cache { FileOnDisk( world_logic_cache::file_name( Global.asCurrentSceneryPath, scenario, false ) ) }; std::ranges::find( caches, cache ) == caches.end() ) {
+        if( auto const cache { FileOnDisk( world_logic_cache::file_name( Global.asCurrentSceneryPath, scenario, false, Noassets ) ) }; std::ranges::find( caches, cache ) == caches.end() ) {
             caches.push_back( cache );
         }
     }
@@ -1183,6 +1184,20 @@ order_replay( deserializer_state &Loading, world_logic_cache::statement_table co
         Loading.order.resize( Table.statements.size() );
         std::iota( Loading.order.begin(), Loading.order.end(), std::size_t { 0 } );
     }
+    // a statement of the whole package is replayed once, at the start. a region loaded later replays only the statements of regions
+    Loading.lastReplayed.assign( Loading.segments.size(), std::string::npos );
+    for( std::size_t place = 0; place < Loading.order.size(); ++place ) {
+        if( auto const index { Loading.order[ place ] }; index < Table.statements.size() && Table.statements[ index ].segment < Loading.lastReplayed.size() ) {
+            Loading.lastReplayed[ Table.statements[ index ].segment ] = place;
+        }
+    }
+    if( true == Loading.partial ) {
+        for( auto const &item : Table.statements ) {
+            if( item.region != 0 && item.segment < Loading.lastReplayed.size() ) {
+                Loading.lastReplayed[ item.segment ] = std::string::npos;
+            }
+        }
+    }
 }
 
 } // namespace
@@ -1212,6 +1227,8 @@ state_serializer::logic_cache_settings( bool const Binaryterrain, bool const Ter
     settings.terrain = Terrainblocks;
     settings.switchTrackbeds = Global.CreateSwitchTrackbeds;
     settings.terrain_heights = heightLayerWanted();
+    // the source of the world format written from the tape (EU07_WORLD_SOURCE=write) needs all of it
+    settings.noAssets = Global.test.skip_assets() && false == world_source_write_asked();
     return settings;
 }
 
@@ -1296,6 +1313,7 @@ state_serializer::make_deserializer_state( std::string const &Scenariofile, bool
         return state;
     }
     state->input.startRecording( state->recorder );
+    state->input.skipUnrecorded = state->cachesettings.noAssets;
     state->recording = true;
     state->tapefile = std::move( tapefile );
     state->tapestream.emplace( std::move( tape ) );
@@ -1306,7 +1324,7 @@ state_serializer::make_deserializer_state( std::string const &Scenariofile, bool
     state->input.tapeIncludes( [ recorded = state.get() ]( std::string const &File, std::vector<std::string> const &Parameters ) {
         return tape_of_include( *recorded, File, Parameters ); } );
     if( ( false == Terrainblocks ) && ( false == world_source_write_asked() ) && ( false == Global.test.build_caches ) ) {
-        take_over_includes( *state, reusable_caches( Scenariofile, cachefile ), logic_cache_engine() );
+        take_over_includes( *state, reusable_caches( Scenariofile, cachefile, state->cachesettings.noAssets ), logic_cache_engine() );
     }
     return state;
 }
@@ -1558,13 +1576,36 @@ state_serializer::deserialize_statement( deserializer_state &Loading, std::strin
     }
 }
 
+namespace {
+
+// lets go of the tape of the segment of the statement just replayed at the start when it was the last of the segment to be replayed
+// (deserializer_state::lastReplayed): the tapes of a large scenery aren't held all at once
+void
+letGoOfReplayed( deserializer_state &loading, std::size_t const index ) {
+
+    if( index >= loading.replaytable.statements.size() ) { return; }
+    auto const segment { loading.replaytable.statements[ index ].segment };
+    if( segment >= loading.lastReplayed.size() || loading.lastReplayed[ segment ] != loading.ordercursor ) { return; }
+    world_logic_cache::LetGoOfSegment( loading.segments[ segment ] );
+    if( loading.replaysegment == segment ) {
+        // the reader read the bytes let go of: the next statement opens its segment anew
+        loading.replayer = parser_tape::reader {};
+        loading.replaysegment = static_cast<std::size_t>( -1 );
+    }
+}
+
+} // namespace
+
 // replays the statements of the tape in the order of the state, each from its own place on the tape with the transformations it was
 // read with. returns: true if it has to be called again, false once every statement was read
 bool
 state_serializer::deserialize_ordered( deserializer_state &Loading, std::chrono::steady_clock::time_point const Started ) {
 
     while( Loading.ordercursor < Loading.order.size() ) {
-        replay_statement( Loading, Loading.order[ Loading.ordercursor++ ] );
+        auto const index { Loading.order[ Loading.ordercursor ] };
+        replay_statement( Loading, index );
+        letGoOfReplayed( Loading, index );
+        ++Loading.ordercursor;
         if( std::chrono::duration_cast<std::chrono::milliseconds>( std::chrono::steady_clock::now() - Started ).count() >= 200 ) {
             Application.set_progress( static_cast<float>( 100 * Loading.ordercursor / Loading.order.size() ), static_cast<float>( 100 * Loading.ordercursor / Loading.order.size() ) );
             return true;
@@ -1671,7 +1712,13 @@ state_serializer::replay_statement( deserializer_state &Loading, std::size_t con
         return;
     }
     auto const &item { *replayed->item };
-    auto const &segment { Loading.segments[ item.segment ] };
+    auto &segment { Loading.segments[ item.segment ] };
+    // the tape of a shared segment is read once a statement of it is replayed, mapped once the start is loaded and only the statements
+    // kept for the regions are left (trimRegions())
+    if( auto const error { world_logic_cache::ReadSegment( segment, logic_cache_engine(), false == Loading.kept.indices.empty() ) }; false == error.empty() ) {
+        ErrorLog( std::format( "Bad logic cache: the statement {} can't be replayed, {}", Index, error ) );
+        return;
+    }
     if( Loading.replaysegment != item.segment ) {
         Loading.replayer = parser_tape::reader { segment.bytes() };
         Loading.replaysegment = item.segment;
@@ -1803,7 +1850,7 @@ state_serializer::trimRegions() {
     auto const used { world_logic_cache::SegmentsInUse( table, state.segments.size(), statements ) };
     std::vector<std::size_t> sizes;
     sizes.reserve( state.segments.size() );
-    std::ranges::transform( state.segments, std::back_inserter( sizes ), []( world_logic_cache::segment const &Segment ) { return Segment.bytes().size(); } );
+    std::ranges::transform( state.segments, std::back_inserter( sizes ), []( world_logic_cache::segment const &Segment ) { return Segment.Size(); } );
     state.kept = world_logic_cache::KeepStatements( table, std::move( statements ), sizes );
     std::vector<world_logic_cache::statement> {}.swap( table.statements );
     std::vector<world_logic_cache::context> {}.swap( table.contexts );
@@ -2864,13 +2911,14 @@ private:
 
 // moves the parser past the next token equal to Token straight in the text, the way skip_until() gets there token by token,
 // for the definitions a test run without the assets leaves out (the terrain, the decoration, the geometry of the switches in
-// the files included with parameters). returns: false, the parser left where it was, if the text can't be taken that way
-// (cParser::remainingText()), or a quote, a block comment, an include directive, a comment mark in the middle of a token, or a
-// parameter whose value could make up Token comes first: things the parser may take otherwise than as they're written
+// the files included with parameters). a tape being recorded for such a run gets only Token (cParser::skipUnrecorded). returns:
+// false, the parser left where it was, if the text can't be taken that way (cParser::remainingTextToSkip()), or a quote, a block
+// comment, an include directive, a comment mark in the middle of a token, or a parameter whose value could make up Token comes
+// first: things the parser may take otherwise than as they're written
 bool skip_text_until( cParser &Input, std::string_view const Token ) {
 
     std::vector<std::string const *> parameters;
-    auto const text { Input.remainingText( &parameters ) };
+    auto const text { Input.remainingTextToSkip( &parameters ) };
     // a token with a parameter in it becomes the value put in: it can be Token only if a value is a part of Token
     auto const parameterrisk { std::ranges::any_of( parameters, [ & ]( std::string const *Parameter ) {
         auto value { *Parameter };
@@ -2918,7 +2966,7 @@ bool skip_text_until( cParser &Input, std::string_view const Token ) {
          && std::equal( token.begin(), token.end(), Token.begin(), []( char const Left, char const Right ) {
                 // the parser gives the tokens in lower case, which goes only for the ascii letters
                 return ( ( Left >= 'A' && Left <= 'Z' ) ? static_cast<char>( Left - 'A' + 'a' ) : Left ) == Right; } ) ) {
-            Input.skipText( position, linebreaks, Token.size() );
+            Input.skipTextUnrecorded( position, linebreaks, Token );
             return true;
         }
     }
