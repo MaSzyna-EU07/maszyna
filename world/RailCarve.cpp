@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 
 #include <format>
+#include <optional>
 #include <span>
 
 #include "world/TrackRails.h"
@@ -68,6 +69,17 @@ double laid_from( TTrack const &Track, int const Path, int const Side ) {
     return ( Side == blade_side( Track, Path ) ? blade_length( Track, Path ) : 0.0 );
 }
 
+struct carved_lines {
+    knots::line offsets;
+    knots::line extents;
+    knots::line inner;
+    knots::line rolled;
+    knots::line worn;
+    double from { 0.0 };
+    double to { 0.0 };
+    material_handle wornby { null_handle };
+};
+
 // a part of a rail between two cuts, as designed
 struct carve_part {
     double from { -far_end }; // where the cuts put it
@@ -89,6 +101,7 @@ struct carve_part {
     knots::line lower;
     double trimfrom { 0.0 }; // where it's looked at for that, the lines say nothing past
     double trimto { -1.0 };
+    std::optional<carved_lines> lines; // as carved ahead of the track (PlanAheadStep())
 };
 
 struct carve_rail {
@@ -127,6 +140,7 @@ struct carve_track {
     rail_layout layout;
     bool aroundknown { false };
     std::vector<TTrack *> around;
+    std::size_t prepared { 0 }; // the pieces of PlanAheadStep() done
 };
 
 // the tracks as carved, kept as long as what's kept of the rails around holds
@@ -923,17 +937,6 @@ void settle( body_hit const &Hit, bool const Above, double &Upper, double &Lower
     }
 }
 
-struct carved_lines {
-    knots::line offsets;
-    knots::line extents;
-    knots::line inner;
-    knots::line rolled;
-    knots::line worn;
-    double from { 0.0 };
-    double to { 0.0 };
-    material_handle wornby { null_handle };
-};
-
 // the blades of a switch are in the way as they lie closed, the stock rails of their own switch aside
 // where the parts of theirs lie, as they bend out on to the stations around
 glm::dvec2 spread_of( carve_rail const &Theirs, double const Distance ) {
@@ -1478,7 +1481,7 @@ void carve_cuts( carve_rail &Rail, std::vector<rail_cut> &Cuts ) {
         if( false == part.carved ) {
             continue;
         }
-        auto const lines { carve( Rail, part ) };
+        auto const lines { part.lines.has_value() ? *part.lines : carve( Rail, part ) };
         auto *before { j > 0 && Cuts[ j - 1 ].carved ? &Cuts[ j - 1 ] : nullptr };
         auto *after { j < Cuts.size() && Cuts[ j ].carved ? &Cuts[ j ] : nullptr };
         if( before != nullptr ) {
@@ -1518,6 +1521,44 @@ rail_layout const *designed_layout( TTrack &Track ) {
 
     auto const &carved { track_of( Track ) };
     return ( carved.planned ? &carved.layout : nullptr );
+}
+
+bool PlanAheadStep( TTrack &Track ) {
+
+    if( false == cut_rails( Track ) ) {
+        return false;
+    }
+    auto &carved { track_of( Track ) };
+    if( carved.prepared == 0 ) {
+        // the crossings of the track and of the tracks going on from it, and the tracks around it
+        ++carved.prepared;
+        around_of( Track );
+        return true;
+    }
+    if( carved.size.grooved || ( ( Track.eType != tt_Switch ) && Track.rail_crossings().empty() ) ) {
+        // nothing of its rails is carved against the tracks around: no crossing, and no frog of its own
+        return false;
+    }
+    // the layouts its parts are carved against (carve()), its own among them, one at a time
+    auto const &around { around_of( Track ) };
+    while( carved.prepared <= around.size() ) {
+        auto *other { around[ carved.prepared - 1 ] };
+        ++carved.prepared;
+        if( false == track_of( *other ).designed ) {
+            design( *other, nullptr );
+            return true;
+        }
+    }
+    // then the parts of its own rails carved against them (carve_cuts()), one at a time
+    for( auto &rail : carved.rails ) {
+        for( auto &part : rail.parts ) {
+            if( part.carved && false == part.lines.has_value() ) {
+                part.lines = carve( rail, part );
+                return true;
+            }
+        }
+    }
+    return false;
 }
 
 int carve_faults() {

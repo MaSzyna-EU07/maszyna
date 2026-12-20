@@ -416,6 +416,18 @@ uploader::HostCopyLimits uploader::probeHostCopy(VkFormat Format) const
 		log_info(std::format("the textures of format {} are filled through staging buffers: images filled by the host go to the memory of the host", static_cast<int>(Format)));
 		return limits;
 	}
+	// without resizable bar the device memory the host sees is a window of a few hundred megabytes: the textures filled by the host
+	// fill it, and the ones after them go to the memory of the host, where every frame reads them across the bus. a discrete card
+	// goes to the staging buffers by the rule below anyway; this one keeps any other device with such a window (a virtual gpu)
+	VkPhysicalDeviceMemoryProperties const *memory{nullptr};
+	vmaGetMemoryProperties(m_allocator->handle(), &memory);
+	auto const heap{memory->memoryHeaps[memory->memoryTypes[memorytype].heapIndex].size};
+	if (auto const largest{std::ranges::max(std::span{memory->memoryHeaps, memory->memoryHeapCount}, {}, [](VkMemoryHeap const &Heap) { return ((Heap.flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) != 0) ? Heap.size : VkDeviceSize{0}; })};
+	    (largest.flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) != 0 && (heap < largest.size / 2))
+	{
+		log_info(std::format("the textures of format {} are filled through staging buffers: images filled by the host go to a window of the device memory of {} MiB", static_cast<int>(Format), heap >> 20));
+		return limits;
+	}
 	if ((memoryflags & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) != 0)
 	{
 		// on a graphics card of its own that is the part of its memory the host can write to (resizable bar): each new block of it the
@@ -1353,7 +1365,7 @@ void vulkan14_texture::apply_pending()
 	}
 }
 
-void vulkan14_texture::adopt(std::shared_ptr<image> const &Image, VkSampler const Sampler)
+void vulkan14_texture::adopt(std::shared_ptr<image> const &Image, VkSampler const Sampler, bool const PassesAlphaTest)
 {
 	if (m_id != 0)
 	{
@@ -1368,8 +1380,8 @@ void vulkan14_texture::adopt(std::shared_ptr<image> const &Image, VkSampler cons
 		m_id = m_resources.images->add(Image, Sampler);
 	}
 	m_image = Image;
-	// filled by the renderer, not from a file
-	m_passesalphatest = false;
+	// filled by the renderer, not from a file: what it holds is known only to the one who gave it
+	m_passesalphatest = PassesAlphaTest;
 	m_made = true;
 	if (Image)
 	{

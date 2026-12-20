@@ -426,7 +426,7 @@ void lay( TTrack &Track, bool const Fastened ) {
     // of the panel raises them otherwise, they're made again, with it. Made again, they keep that model, so this happens once
     if( std::abs( wing_rise( Track ) - rise ) > 1e-4 ) {
         auto &section { simulation::Region->section( Track.location() ) };
-        if( section.GeometryMadeAt( Track.location() ) ) {
+        if( section.GeometryMadeFor( Track ) ) {
             Track.rebuild_geometry( section.m_geometrybank );
         }
     }

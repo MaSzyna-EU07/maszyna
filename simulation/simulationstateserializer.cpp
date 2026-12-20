@@ -2007,7 +2007,8 @@ create_added_geometry( std::size_t const Firstpath, std::size_t const Firsttract
 
     auto const &paths { simulation::Paths.sequence() };
     for( auto index { Firstpath }; index < paths.size(); ++index ) {
-        if( auto &section { simulation::Region->section( paths[ index ]->location() ) }; section.GeometryMadeAt( paths[ index ]->location() ) ) {
+        // a path of a cell made in part is made by the cell (basic_section::GeometryMadeFor())
+        if( auto &section { simulation::Region->section( paths[ index ]->location() ) }; section.GeometryMadeFor( *paths[ index ] ) ) {
             paths[ index ]->create_geometry( section.m_geometrybank );
         }
     }
