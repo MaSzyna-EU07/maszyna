@@ -360,6 +360,8 @@ struct load_settings {
 	bool file_binary_terrain{false};
 	// world.planet: the scenery is placed on a planet, which puts its nodes, and so the regions of its statements, elsewhere
 	bool planet{false};
+	// and where on the planet (world_geometry::PlacementKey(), the body, the anchor and the //$g line of the scenery): empty on the plane
+	std::string planetPlacement;
 	// world.terrain: the shapes are left off the tape, as the cache of the shapes of the scenario holds them
 	bool terrain{false};
 	// the setting which leaves out the fixed trackbeds of the switches (CreateSwitchTrackbeds): with world.terrain the shapes it leaves

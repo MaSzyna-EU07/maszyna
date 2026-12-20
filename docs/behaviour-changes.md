@@ -585,6 +585,20 @@ existing data.
   the vehicle made the load coefficient of the distributor divide by 0: the brake never applied. Such a valve now
   weighs nothing and gives the whole of `MaxBP`. Notices: drivers of vehicles with such a `.fiz`, which brake now.
   Needs: nothing; other values give the same coefficient as before.
+- **`world.planet`: a scenery goes to its place on the planet, the sun of the planet is that of the place** (#981).
+  Before, every scenery went onto the fictional planet with its zero at latitude 0, longitude 0, so the sky over the
+  camera (`sky.cameraplace`) was that of the equator: days of 12 hours all year, a high sun, local time about 1 h 16 min
+  off. Now the `//$g` line of the main `.scn` (only that file, not its includes) decides: `PUWG1992 <E> <N>` puts the
+  zero of the scenery at its real latitude and longitude, turned so that its north lies along the north of the grid,
+  with the lengths of the file kept; `EU07-424` puts the fictional grid around 52° N 19° E (its point of 500/500 km
+  there), so its sceneries still join each other; a scenery with no line, or with a system the game doesn't know,
+  goes to 52° N 19° E, so its sun is the one of the plane (19° E 52° N). The log says which placement was used
+  (`world.planet: the scenery goes onto the fictional planet ... by its //$g ... line` or `with no georeference`).
+  Notices: players with `world.planet` on: the sun, the moon and the length of the day. The logic caches and the
+  world source packages made on the planet before are not read and are made again once, on the first load (the
+  place on the planet, or `world.planet.ecef` and the body, is now a part of their key; those of the plane are untouched).
+  `world.planet.ecef` places the scenery as it did.
+  Needs: nothing.
 
 ## Sound
 

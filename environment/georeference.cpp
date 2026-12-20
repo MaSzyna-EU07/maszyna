@@ -69,6 +69,9 @@ std::optional<std::string> included_name(std::string const &Line)
 	return name;
 }
 
+// how far into a file of the scenery its //$g line is looked for
+constexpr int marked_lines{200};
+
 // the //$g line of the scenery file, or of a file it includes near its top
 std::optional<glm::dvec2> origin_of_files()
 {
@@ -77,7 +80,7 @@ std::optional<glm::dvec2> origin_of_files()
 	for (std::size_t index = 0; index < files.size(); ++index)
 	{
 		std::ifstream stream(files[index]);
-		for (int count = 0; (count < 200) && std::getline(stream, line); ++count)
+		for (int count = 0; (count < marked_lines) && std::getline(stream, line); ++count)
 		{
 			if (auto const origin{georeference::parse_line(line)})
 				return origin;
@@ -93,19 +96,65 @@ std::optional<glm::dvec2> origin_of_files()
 
 } // namespace
 
-std::optional<glm::dvec2> georeference::parse_line(std::string const &Line)
+namespace
+{
+
+// the words of a //$g line: the system, the easting and the northing as written
+struct mark_words
+{
+	std::string system;
+	double east{0.0};
+	double north{0.0};
+};
+
+std::optional<mark_words> read_mark(std::string const &Line)
 {
 	auto const mark{Line.find("//$g")};
 	if (mark == std::string::npos)
 		return std::nullopt;
 	std::istringstream words(Line.substr(mark + 4));
-	std::string system;
-	double east{0.0};
-	double north{0.0};
-	if ((false == static_cast<bool>(words >> system >> east >> north)) || (system.find("1992") == std::string::npos))
+	mark_words result;
+	if (false == static_cast<bool>(words >> result.system >> result.east >> result.north))
 		return std::nullopt;
-	auto const scale{((east < 10000.0) && (north < 10000.0)) ? 1000.0 : 1.0};
-	return glm::dvec2{north * scale, east * scale};
+	return result;
+}
+
+} // namespace
+
+std::optional<glm::dvec2> georeference::parse_line(std::string const &Line)
+{
+	auto const mark{read_mark(Line)};
+	if ((false == mark.has_value()) || (mark->system.find("1992") == std::string::npos))
+		return std::nullopt;
+	auto const scale{((mark->east < 10000.0) && (mark->north < 10000.0)) ? 1000.0 : 1.0};
+	return glm::dvec2{mark->north * scale, mark->east * scale};
+}
+
+world_geometry::SceneryGeoreference georeference::ParseGeoreference(std::string const &Line)
+{
+	using enum world_geometry::SceneryGrid;
+	if (auto const origin{parse_line(Line)})
+		return {puwg1992, origin->y, origin->x};
+	if (auto const mark{read_mark(Line)}; mark.has_value() && (mark->system == "EU07-424"))
+		return {eu07424, mark->east, mark->north};
+	return {};
+}
+
+world_geometry::SceneryGeoreference georeference::MainFileGeoreference(std::string const &Scenariofile)
+{
+	std::ifstream stream(scenery_file(Scenariofile));
+	std::string line;
+	for (int count = 0; (count < marked_lines) && std::getline(stream, line); ++count)
+	{
+		auto const found{ParseGeoreference(line)};
+		if (found.grid == world_geometry::SceneryGrid::none)
+			continue;
+		// only a place in Poland: the PUWG 1992 doesn't reach further
+		if ((found.grid == world_geometry::SceneryGrid::puwg1992) && (false == editor_geo::in_poland(glm::dvec2{found.east, found.north})))
+			return {};
+		return found;
+	}
+	return {};
 }
 
 std::optional<glm::dvec2> georeference::scenery_origin()

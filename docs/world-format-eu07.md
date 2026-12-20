@@ -178,9 +178,11 @@ A fictional scenery has two places to choose from:
 1. **On the real Earth.** The package gives an anchor (latitude, longitude, azimuth) and a mask within which it replaces the base
    terrain. It joins real sceneries like any other.
 2. **On the shared fictional planet.** The `EU07-424` grid of the `//$g` lines (Całkowo, Zwierzyniec, Drawinowo) gets a fixed place
-   on that planet (proposed: the whole grid one projection around latitude 0, longitude 0, its grid point of 500 km east and 500 km
-   north there, the north of the grid the north of the planet), so fictional sceneries can be joined with each other. Here a loop around the equator can be built without any
-   geographic data.
+   on that planet: the whole grid is one projection around its anchor, 52° N 19° E, where its grid point of 500 km east and 500 km
+   north lies, with the north of the grid the north of the planet, so fictional sceneries join each other exactly. The anchor is in
+   the centre of Poland so that the sky over them (section "The sky" below) is the one the plane has always had, with the sun and the
+   moon of 19° E 52° N. A scenery with no `//$g` line, or with one of a system the game doesn't know, goes to the same anchor. A
+   loop can still be built without any geographic data, along any great circle of the planet, the equator included.
 
 The radius of the fictional planet is by default the Earth's. A smaller one would give a shorter loop, but it would change the
 horizon and the difference of the vertical per kilometre of track, so it is an option, not the default.
@@ -195,7 +197,11 @@ horizon and the difference of the vertical per kilometre of track, so it is an o
 - A scenery in PUWG 1992: two ways to choose from. "Faithful to geography" transforms every point through PROJ from EPSG:2180 to
   ECEF. Lengths come back to the real ones, so against the file they change by the scale of PUWG (about −0.7 to +0.8 m/km), and aerial
   photos and neighbouring sceneries fit as well as they were built. "Faithful to the file" works as for a fictional scenery: lengths
-  as in `.scn`, but the photos at the edges of a large scenery drift apart.
+  as in `.scn`, but the photos at the edges of a large scenery drift apart, and two sceneries holding the same land part by the scale
+  of the grid over the distance between their zeros (about 37 m for `linia61_osobowy1.scn` and `wielun.scm`, 54 km apart).
+  `world.planet` does "faithful to the file" now: the zero of the scenery goes to the place of the `//$g PUWG1992` line of its main
+  `.scn` (EPSG:2180 to latitude and longitude by the series of Krüger, no PROJ), and the scenery is turned by the convergence of the
+  meridians there, so that its north lies along the north of the grid.
 - Both conversions change the lengths of tracks, so the PR and the import log say so. An old `.scn` read directly works as today, on
   the plane body.
 

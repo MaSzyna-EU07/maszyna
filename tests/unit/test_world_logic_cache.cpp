@@ -3,6 +3,7 @@
 #include "scratch.h"
 #include "utilities/mappedfile.h"
 #include "utilities/parser.h"
+#include "world/worldimport.h"
 #include "world/worldlogiccache.h"
 
 #include <algorithm>
@@ -16,6 +17,7 @@
 #include <memory>
 #include <optional>
 #include <ranges>
+#include <set>
 #include <span>
 #include <sstream>
 #include <string>
@@ -2377,4 +2379,32 @@ TEST_CASE("the repeated events of a recording which takes over includes keep the
 		int mainline{0};
 		CHECK(replayed_tokens(back, backtable, static_cast<std::size_t>(event.second), mainline) == whole.recorded.tokens[static_cast<std::size_t>(event.second)]);
 	}
+}
+
+TEST_CASE("the place of the scenery on the planet is a part of the key of its caches, and only on the planet") {
+	using namespace world_geometry;
+	auto const planet{body::fictional_planet()};
+	// on the plane the key changes nothing, so the caches of the plane stay current
+	world_logic_cache::load_settings plane;
+	auto keyed{plane};
+	keyed.planetPlacement = PlacementKey(planet, {});
+	CHECK(world_logic_cache::source_hash({}, {}, plane) == world_logic_cache::source_hash({}, {}, keyed));
+	// on the planet a cache made before the place was a part of the key (latitude 0, longitude 0) isn't current, nor one of another
+	// //$g line, nor of another body
+	world_logic_cache::load_settings before;
+	before.planet = true;
+	auto centre{before};
+	centre.planetPlacement = PlacementKey(planet, {});
+	auto puwg{before};
+	puwg.planetPlacement = PlacementKey(planet, {SceneryGrid::puwg1992, 488'000.0, 320'000.0});
+	auto moved{before};
+	moved.planetPlacement = PlacementKey(planet, {SceneryGrid::puwg1992, 464'000.0, 368'000.0});
+	auto sphere{before};
+	sphere.planetPlacement = PlacementKey(body::fictional_planet(6'371'000.0), {});
+	std::set<std::uint64_t> const hashes{world_logic_cache::source_hash({}, {}, before), world_logic_cache::source_hash({}, {}, centre), world_logic_cache::source_hash({}, {}, puwg),
+	                                     world_logic_cache::source_hash({}, {}, moved), world_logic_cache::source_hash({}, {}, sphere)};
+	CHECK(hashes.size() == 5);
+	// and the includes, whose segments are shared between the sceneries, are keyed by it too
+	CHECK(world_logic_cache::settings_hash(puwg) != world_logic_cache::settings_hash(moved));
+	CHECK(world_logic_cache::settings_hash(puwg) == world_logic_cache::settings_hash(puwg));
 }

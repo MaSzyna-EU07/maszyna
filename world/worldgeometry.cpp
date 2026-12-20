@@ -208,9 +208,13 @@ plan_state &plan_storage() {
 } // namespace
 
 void set_plan_anchor(glm::dvec3 const &Anchor) {
+	set_plan_anchor(Anchor, local_frame(current_body(), Anchor));
+}
+
+void set_plan_anchor(glm::dvec3 const &Anchor, glm::dmat3 const &Frame) {
 	auto &plan{plan_storage()};
 	plan.anchor = Anchor;
-	plan.frame = local_frame(current_body(), Anchor);
+	plan.frame = Frame;
 	plan.active = current_body().curved();
 }
 
