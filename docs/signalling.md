@@ -39,11 +39,13 @@ written chains of the templates (`(p7)_os1`, `_sbls2`) aren't needed any more.
 
 ### Head
 
-What the signal is and what it can show: its kind (main, block, distant, repeater, shunting), its lamps from the top in the
-letters of the system (Ie-1: `z` green, `c` red, `p` orange, `b` white, `n` blue, `x` a chamber without a lamp, as the
-`lamps` key of `//$e signal`), its light stripe, its arms, the "m" plate, the speeds its W21 can show, W24, W22, W18, and
-whether it is an entry signal or an exit onto a line of the automatic block. What the head can show follows from its lamps:
-S12 and S13 need two orange lamps, S10a the orange stripe, Ms2 the plate and a white lamp, Sz a red and a white lamp.
+What the signal is and what it can show: its kind (main, block, distant, repeater, shunting, crossing), its lamps from the
+top in the letters of the system (Ie-1: `z` green, `c` red, `p` orange, `b` white, `n` blue, `x` a chamber without a lamp,
+as the `lamps` key of `//$e signal`), its light stripes (none, one or both), its arms or the positions of a shaped warning
+disc, the "m" plate, the speeds its W21 can show or its W21 plate, W24, W22, W18, W19, W20, W31, whether it is an entry, an
+exit or an exit onto a line of the automatic block, and whether it is interlocked with the next signal. What the head can
+show follows from its lamps: S12 and S13 need two orange lamps, S10a the orange stripe, Ms2 the plate and a white lamp, Sz
+a white lamp (with the red one lit too where the head has it, else a stand-alone substitute signal).
 
 ### Speed restrictions
 
@@ -68,7 +70,7 @@ way round, and the speed of the track stays the limit of its geometry.
 - `Dark(head)`: a dark signal. Ie-1 § 3: stop on a main signal, the stop of the automatic block on a block signal, the more
   restrictive reading on the others.
 - `LampsOf(aspect, head)`: the lamps lit, in the order and with the values of the `lights` events of the templates
-  (0 off, 1 on, 2 blinking), and the stripe.
+  (0 off, 1 on, 2 blinking), and the stripes.
 
 An aspect is its name with the indicators lit with it: the speed indicator (W21, in Germany Zs3), the one announcing the
 speed at the next signal (W21a, Zs3v) and the track of the other direction (W24).
@@ -85,14 +87,42 @@ speed at the next signal (W21a, Zs3v) and the track of the other direction (W24)
 | S6 / S7 / S8 / S9 | as S10 to S13, with the green stripe | 100 | line / 100 / 40 or 60 / stop |
 | S10 / S11 / S12 / S13 | green, green blinking, orange blinking or orange over the lower orange | 40 | line / 100 / 40 or 60 / stop |
 | S10a to S13a | as S10 to S13, with the orange stripe | 60 | as S10 to S13 |
-| Sz | red and white blinking | on sight, 40 | |
+| Sz | red and white blinking, or white blinking alone | on sight, 40 | |
 | Sr1 / Sr2 / Sr3 | arms | stop / line / 40 | |
 | Os1 to Os4, Sp1 to Sp4 | the disc or the repeater | | stop / line / 100 / 40 or 60 |
+| Od1 / Od2, Ot1 / Ot2 / Ot3, On | shaped discs of two and three positions, the fixed disc | | stop / 40 (Sr2 or Sr3 not told, Ir-1 § 64 ust. 7); stop / line / 40; stop |
+| Osp1 / Osp2 | two orange / two white | 20 km/h over the crossing until the head passes / nothing | |
 | Ms1 / Ms2 | blue / white | | shunting forbidden / permitted |
 
 "40 or 60" is announced as 40, the lower. The single orange lamp of S4 and S5 is the upper orange chamber, the lower orange
 of S10 to S13 the lowest one; on a head with one orange lamp they are the same lamp, and S12 and S13 can't be shown. W21
-lets the route go faster than the class of the aspect: the highest speed the indicator shows within the speed of the route.
+lets the route go faster than the class of the aspect: the lit one shows the highest speed it has within the speed of the
+route, the plate (`speedPlate`, § 17 pkt 23 lit. d) raises every aspect of a lower speed. The signals in the rear announce
+the aspect, not the indicator (`Indication::announced`): S10 with W21 "10" gets S4 and Os4 before it.
+S1a (§ 18), the flashing second red lamp of a block signal before a tunnel, is a stop with no passing on sight; it is
+composed from a stop asked as `absolute`, and a head with one red lamp shows S1. The old aspects § 19 allows until
+revoked are read and lit, never composed, as their meaning has an aspect of today: `S-odw1` (two green lamps, reduced
+speed, the next signal not told), `S-odw2` (green under orange, the next one at reduced speed), `Os-odw` (orange and
+green on a warning disc) and `Sp-odw` (orange, white and green on a repeater). § 19 gives no number for their reduced
+speed: 40 km/h is an assumption, as Sr3 gives (§ 4 ust. 5 pkt 3).
+
+A green lit alone is the lowest green lamp: a head of two (`zcz`) lights the upper one only with the old two greens. The
+substitute signal holds to the next signal from an entry or a route signal, to the end of the switches from an exit onto a
+line without the automatic block, and until a signal at proceed onto the automatic block (§ 4 ust. 13 pkt 18, Ir-1 § 63);
+W24 lights with it. S2, S6, S10 and S10a tell the next signal at the line speed only where the signal is interlocked with
+it; else nothing, and the warning disc tells. A dark last signal of the automatic block (W18) bids on sight to the entry
+signal without a stop at it; a signal with W31 doesn't apply. The signal in the rear of one that tells nothing of its speed
+announces the stop. Ie-1 has no light aspect under 40 km/h: a route slower than that shows the aspect of 40 km/h, and the
+lower speed comes from its restriction (W8, W9, D6), as `InForce()` takes the lowest. A route at the highest speed of its
+line is `SpeedLimit::Line()`, so annex 1, which applies above 100 km/h, isn't used below it.
+
+What the system doesn't know, as it belongs to the record of a signal in step 2: the track a signal applies to (W3, W15),
+the direction and the group of tracks lit with it (W2, W26a, W26b), restrictions of the diverging route only (W35, W36),
+the weighing speed (W30, W21wg), the end for the electric traction (We4), the ETCS marker that turns a dark signal into SE
+for a train under ETCS L2 (W ETCS 10, 11). A train stopped at S1a needs the dispatcher's permission even when S1a goes
+out (§ 18 ust. 1 pkt 1 lit. b): what the train remembers, for the AI. The templates of pctga light some of the lamps
+otherwise than the rule above (the single orange of `pcpzb` and of the discs of two orange lamps, `zcppbp`, `zxxpx`):
+the record of a migrated signal keeps the lamps of its template for each aspect.
 
 ### A second system: the German Ks signals
 

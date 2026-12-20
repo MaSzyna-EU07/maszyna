@@ -34,11 +34,14 @@ Expectation ExpectationOf(Indication const &Next)
 	case Authority::onSight:
 		return {Expect::stop};
 	case Authority::proceed:
-		if (false == Next.speed.has_value())
+	{
+		auto const &speed{Next.announced.has_value() ? Next.announced : Next.speed};
+		if (false == speed.has_value())
 			return {};
-		if (Next.speed->IsLine())
+		if (speed->IsLine())
 			return {Expect::lineSpeed};
-		return {Expect::speed, *Next.speed->kmh};
+		return {Expect::speed, *speed->kmh};
+	}
 	default:
 		return {};
 	}

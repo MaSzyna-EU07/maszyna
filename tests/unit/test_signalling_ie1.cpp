@@ -22,7 +22,8 @@ Head mainHead(std::string_view const Lamps, char const Stripe = '\0')
 {
 	Head head;
 	head.lamps = std::string{Lamps};
-	head.stripe = Stripe;
+	if (Stripe != '\0')
+		head.stripes = std::string(1, Stripe);
 	return head;
 }
 
@@ -131,10 +132,24 @@ TEST_CASE("Ie-1: S1, Sz, the dark signal and the automatic block at stop")
 	auto const substitute{shown("Sz", head)};
 	CHECK(substitute.train == Authority::onSight);
 	CHECK(substitute.speed == SpeedLimit::Of(40));
-	CHECK(substitute.scope == Scope::untilSwitchesCleared);
+	// an entry or a route signal: to the next signal (Ie-1 § 4 ust. 13 pkt 18 lit. a); an exit onto a line without the
+	// automatic block: to the end of the switches (lit. b); onto the automatic block: until a signal at proceed
+	CHECK(substitute.scope == Scope::untilNextSignal);
 	auto exit{head};
+	exit.exit = true;
+	CHECK(shown("Sz", exit).scope == Scope::untilSwitchesCleared);
 	exit.exitToAutomaticBlock = true;
 	CHECK(shown("Sz", exit).scope == Scope::untilSignalPassedAtProceed);
+	// W24 lights with Sz (Ie-1 § 17 ust. 15 pkt 27 lit. c)
+	auto leftTrack{head};
+	leftTrack.leftTrackIndicator = true;
+	Intent substituteLeft;
+	substituteLeft.kind = IntentKind::substitute;
+	substituteLeft.leftTrack = true;
+	auto const sz{ie1.Compose(substituteLeft, std::nullopt, leftTrack)};
+	REQUIRE(sz.has_value());
+	CHECK(sz->leftTrack);
+	CHECK(ie1.Interpret(*sz, leftTrack).leftTrack);
 
 	// a dark or doubtful main signal means stop (Ie-1 § 3 ust. 8)
 	CHECK(ie1.Dark(head).train == Authority::stop);
@@ -150,6 +165,16 @@ TEST_CASE("Ie-1: S1, Sz, the dark signal and the automatic block at stop")
 	block.freightMayPassAtStop = true; // W22
 	CHECK(shown("S1", block).freightMayPassAtStop);
 	CHECK(ie1.Dark(block).train == Authority::stopThenOnSight);
+	// the last one dark: on sight to the entry signal, no stop at it (Ie-1 § 17 ust. 15 pkt 20 lit. b)
+	block.lastAutomatic = true;
+	CHECK(ie1.Dark(block).train == Authority::onSight);
+	CHECK(ie1.Dark(block).ahead.expect == Expect::stop);
+	CHECK(shown("S1", block).train == Authority::stopThenOnSight);
+	// a cancelled signal doesn't apply (W31)
+	auto cancelled{head};
+	cancelled.cancelled = true;
+	CHECK(ie1.Dark(cancelled).train == Authority::none);
+	CHECK(shown("S2", cancelled).train == Authority::none);
 }
 
 TEST_CASE("Ie-1: S3 on the automatic block tells the two blocks ahead are free")
@@ -229,6 +254,33 @@ TEST_CASE("Ie-1: W21 lets the route go faster than the aspect, W24 shows the tra
 	CHECK(ie1.Compose(proceed(SpeedLimit::Of(85)), std::nullopt, head)->speedIndicator == 80);
 	// a route at the class speed lights none
 	CHECK_FALSE(ie1.Compose(proceed(SpeedLimit::Of(40)), std::nullopt, head)->speedIndicator.has_value());
+}
+
+TEST_CASE("Ie-1: W21 lit or as a plate raises the speed, the signal in the rear announces the aspect")
+{
+	// lit: a head without the stripe goes 100 km/h only as S10 with W21 "10"
+	auto lit{mainHead("zpcpb")};
+	lit.speedIndicators = {100};
+	auto const aspect{ie1.Compose(proceed(SpeedLimit::Of(100)), proceeding(SpeedLimit::Line()), lit)};
+	REQUIRE(aspect.has_value());
+	CHECK(aspect->name == "S10");
+	CHECK(aspect->speedIndicator == 100);
+	auto const raised{ie1.Interpret(*aspect, lit)};
+	CHECK(raised.speed == SpeedLimit::Of(100));
+	CHECK(raised.announced == SpeedLimit::Of(40));
+	// the signal and the distant disc in the rear announce S10, not 100 km/h (W21a only in pilot projects)
+	CHECK(composed(proceed(SpeedLimit::Line()), raised, mainHead("zpcpb")) == "S4");
+	CHECK(ie1.Repeat(raised, kindHead(SignalKind::distant, "zp")).name == "Os4");
+	// a plate: every aspect of a lower speed goes at its speed, the others as they are
+	auto plate{mainHead("zpcpb", 'p')};
+	plate.speedPlate = 50;
+	auto const s10{ie1.Interpret(Aspect{"S10"}, plate)};
+	CHECK(s10.speed == SpeedLimit::Of(50));
+	CHECK(s10.announced == SpeedLimit::Of(40));
+	auto const s10a{ie1.Interpret(Aspect{"S10a"}, plate)};
+	CHECK(s10a.speed == SpeedLimit::Of(60));
+	CHECK_FALSE(s10a.announced.has_value());
+	CHECK(ie1.Interpret(Aspect{"S2"}, plate).speed == SpeedLimit::Line());
 }
 
 TEST_CASE("Ie-1: a signal of the four aspect automatic block shows S3 when the next one shows S5")
@@ -326,11 +378,118 @@ TEST_CASE("Ie-1: the lamps lit are those the light events of the templates in th
 	striped.shunting = true;
 	auto const s6{ie1.LampsOf(Aspect{"S6"}, striped)};
 	CHECK(lampValues(s6) == std::vector<int>{1, 0, 0, 1, 0});
-	CHECK(s6.stripe == LampState::on);
-	CHECK(ie1.LampsOf(Aspect{"S10"}, striped).stripe == LampState::off);
+	CHECK(s6.stripes == std::vector{LampState::on});
+	CHECK(ie1.LampsOf(Aspect{"S10"}, striped).stripes == std::vector{LampState::off});
 	CHECK(lampValues(ie1.LampsOf(Aspect{"Ms2"}, striped)) == std::vector<int>{0, 0, 0, 0, 1});
 	// an aspect the head can't show lights nothing
 	CHECK(lampValues(ie1.LampsOf(Aspect{"S13"}, four)) == std::vector<int>{0, 0, 0, 0});
+}
+
+TEST_CASE("Ie-1: S1a stops before a tunnel without passing on sight")
+{
+	// sbl4_s1a.inc: zcpc, S1 the upper red lamp, S1a with the lower one flashing
+	auto const tunnel{kindHead(SignalKind::block, "zcpc")};
+	Intent absolute;
+	absolute.absolute = true;
+	CHECK(composed(absolute, std::nullopt, tunnel) == "S1a");
+	CHECK(composed(Intent{}, std::nullopt, tunnel) == "S1");
+	CHECK(lampValues(ie1.LampsOf(Aspect{"S1"}, tunnel)) == std::vector<int>{0, 1, 0, 0});
+	CHECK(lampValues(ie1.LampsOf(Aspect{"S1a"}, tunnel)) == std::vector<int>{0, 1, 0, 2});
+	auto const s1a{ie1.Interpret(Aspect{"S1a"}, tunnel)};
+	CHECK(s1a.train == Authority::stop);
+	CHECK_FALSE(s1a.freightMayPassAtStop);
+	CHECK(ie1.Interpret(Aspect{"S1"}, tunnel).train == Authority::stopThenOnSight);
+	// a head with one red lamp can't show it and stays at S1
+	CHECK(composed(absolute, std::nullopt, kindHead(SignalKind::block, "zcp")) == "S1");
+	CHECK_FALSE(ie1.CanShow("S1a", mainHead("zcpc")));
+}
+
+TEST_CASE("Ie-1: the old aspects of § 19 are read, never composed")
+{
+	// two green lamps: reduced speed, the next signal at proceed, its speed not told
+	auto const twoGreens{mainHead("zcz")};
+	auto const odw1{ie1.Interpret(Aspect{"S-odw1"}, twoGreens)};
+	CHECK(odw1.train == Authority::proceed);
+	CHECK(odw1.speed == SpeedLimit::Of(40));
+	CHECK(odw1.ahead.expect == Expect::proceed);
+	CHECK(lampValues(ie1.LampsOf(Aspect{"S-odw1"}, twoGreens)) == std::vector<int>{1, 0, 1});
+	CHECK_FALSE(ie1.CanShow("S-odw1", mainHead("zcp")));
+	// green under orange: line speed, the next one at reduced speed
+	auto const odw2{ie1.Interpret(Aspect{"S-odw2"}, mainHead("pcz"))};
+	CHECK(odw2.speed == SpeedLimit::Line());
+	CHECK(odw2.ahead.expect == Expect::speed);
+	CHECK(odw2.ahead.speed == 40);
+	CHECK(ie1.Interpret(Aspect{"Os-odw"}, kindHead(SignalKind::distant, "pz")).ahead.speed == 40);
+	CHECK(ie1.Interpret(Aspect{"Sp-odw"}, kindHead(SignalKind::repeater, "pbz")).ahead.speed == 40);
+	// the aspects of today come first
+	CHECK(composed(proceed(SpeedLimit::Line()), proceeding(SpeedLimit::Of(40)), mainHead("pcz")) == "S4");
+	CHECK(ie1.Repeat(proceeding(SpeedLimit::Of(40)), kindHead(SignalKind::repeater, "pbz")).name == "Sp4");
+}
+
+TEST_CASE("Ie-1: a signal not interlocked with the next one doesn't tell it, W19 and W20 warn of a short block")
+{
+	auto head{mainHead("zpcpb")};
+	CHECK(shown("S2", head).ahead.expect == Expect::lineSpeed);
+	CHECK(shown("S10", head).ahead.expect == Expect::lineSpeed);
+	head.dependentOnNext = false;
+	CHECK(shown("S2", head).ahead.expect == Expect::unknown);
+	CHECK(shown("S10", head).ahead.expect == Expect::unknown);
+	CHECK(shown("S5", head).ahead.expect == Expect::stop);
+	// the signal in the rear of one that tells nothing announces the stop
+	Indication shunting;
+	shunting.train = Authority::none;
+	CHECK(composed(proceed(SpeedLimit::Line()), shunting, mainHead("zpcpb")) == "S5");
+	head.shortBlock = true;
+	head.shortBlockAfterNext = true;
+	CHECK(shown("S5", head).shortBlock);
+	CHECK(shown("S5", head).shortBlockAfterNext);
+}
+
+TEST_CASE("Ie-1: the shaped and the fixed warning discs")
+{
+	auto twoPositions{kindHead(SignalKind::distant, "")};
+	twoPositions.arms = 1;
+	CHECK(ie1.Repeat(atStop(), twoPositions).name == "Od1");
+	// Od2 tells Sr2 or Sr3: reduced speed until the signal is seen (Ir-1 § 64 ust. 7)
+	CHECK(ie1.Repeat(proceeding(SpeedLimit::Line()), twoPositions).name == "Od2");
+	CHECK(ie1.Interpret(Aspect{"Od2"}, twoPositions).ahead == Expectation{Expect::speed, 40});
+	auto threePositions{kindHead(SignalKind::distant, "")};
+	threePositions.arms = 2;
+	CHECK(ie1.Repeat(atStop(), threePositions).name == "Ot1");
+	CHECK(ie1.Repeat(proceeding(SpeedLimit::Line()), threePositions).name == "Ot2");
+	CHECK(ie1.Repeat(proceeding(SpeedLimit::Of(40)), threePositions).name == "Ot3");
+	CHECK_FALSE(ie1.CanShow("Od1", threePositions));
+	CHECK_FALSE(ie1.CanShow("Os1", twoPositions));
+	// the fixed disc: always ready to stop
+	auto const fixed{kindHead(SignalKind::distant, "")};
+	CHECK(ie1.Repeat(proceeding(SpeedLimit::Line()), fixed).name == "On");
+	CHECK(ie1.Interpret(Aspect{"On"}, fixed).ahead.expect == Expect::stop);
+	CHECK_FALSE(ie1.CanShow("On", kindHead(SignalKind::distant, "zp")));
+}
+
+TEST_CASE("Ie-1: the warning disc of a level crossing, the stand-alone substitute signal, two stripes")
+{
+	// tsosp.inc: bbpp, Osp1 the two orange lamps, Osp2 the two white ones
+	auto const disc{kindHead(SignalKind::crossing, "bbpp")};
+	CHECK(lampValues(ie1.LampsOf(Aspect{"Osp1"}, disc)) == std::vector<int>{0, 0, 1, 1});
+	CHECK(lampValues(ie1.LampsOf(Aspect{"Osp2"}, disc)) == std::vector<int>{1, 1, 0, 0});
+	CHECK(ie1.Interpret(Aspect{"Osp1"}, disc).crossingSpeed == 20);
+	CHECK_FALSE(ie1.Interpret(Aspect{"Osp2"}, disc).crossingSpeed.has_value());
+	// dark until the head passes: as Osp1 (Ie-1 § 7 ust. 5)
+	CHECK(ie1.Dark(disc).crossingSpeed == 20);
+	CHECK(ie1.Dark(disc).train == Authority::proceed);
+	// szi.inc: a white lamp alone
+	auto const substitute{mainHead("b")};
+	REQUIRE(ie1.CanShow("Sz", substitute));
+	CHECK(lampValues(ie1.LampsOf(Aspect{"Sz"}, substitute)) == std::vector<int>{2});
+	// ss6zpcpb-zpy.inc: both stripes, each lit with its aspects
+	auto both{mainHead("zpcpb")};
+	both.stripes = "zp";
+	CHECK(ie1.LampsOf(Aspect{"S6"}, both).stripes == std::vector{LampState::on, LampState::off});
+	CHECK(ie1.LampsOf(Aspect{"S10a"}, both).stripes == std::vector{LampState::off, LampState::on});
+	CHECK(ie1.LampsOf(Aspect{"S10"}, both).stripes == std::vector{LampState::off, LampState::off});
+	// ss3zczi.inc: S2 by the lower green, the upper one only with the old two greens
+	CHECK(lampValues(ie1.LampsOf(Aspect{"S2"}, mainHead("zcz"))) == std::vector<int>{0, 0, 1});
 }
 
 TEST_CASE("Ie-1: the system is found by its name")

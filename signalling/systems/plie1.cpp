@@ -33,19 +33,22 @@ enum class Column
 	line,
 	v100,
 	v40or60,
-	stop
+	stop,
+	proceed // the next one at proceed, its speed not told (Ie-1 § 19); never asked for, so never composed
 };
 
 enum class Family
 {
 	stop, // S1, Sr1
+	absoluteStop, // S1a
 	main, // S2 to S13a
 	arm, // Sr2, Sr3
 	substitute, // Sz
 	shuntingPermitted, // Ms2
 	shuntingForbidden, // Ms1
-	distant, // Os1 to Os4
-	repeater // Sp1 to Sp4
+	distant, // Os1 to Os4, Od, Ot, On
+	repeater, // Sp1 to Sp4
+	crossing // Osp1, Osp2
 };
 
 // a lamp an aspect lights, by its colour and place in the head: the upper orange is the first one from the top, the lower
@@ -53,10 +56,13 @@ enum class Family
 enum class Role
 {
 	red,
-	green,
+	lowerRed, // the last red lamp, the same as red on a head with one
+	green, // the last green lamp: a green lit alone is the lowest one (the pctga heads zcz)
+	upperGreen, // the first green lamp, the same as green on a head with one
 	upperOrange,
 	lowerOrange,
 	white,
+	lowerWhite, // the last white lamp, the same as white on a head with one
 	blue
 };
 
@@ -74,7 +80,7 @@ struct AspectSpec
 	Column column{Column::line};
 	std::vector<Lit> lamps;
 	char stripe{'\0'}; // the stripe the aspect lights, z green or p orange
-	int arms{0}; // the arms the semaphore needs for it
+	int arms{0}; // the arms the semaphore needs for it, the positions of a shaped warning disc
 };
 
 Lit lit(Role const Lamp, LampState const State = LampState::on)
@@ -117,19 +123,32 @@ std::vector<AspectSpec> const &table()
 	    {"Sp1", Family::repeater, SpeedClass::line, Column::stop, {lit(Role::upperOrange), lit(Role::white)}},
 	    {"Sp2", Family::repeater, SpeedClass::line, Column::line, {lit(Role::green), lit(Role::white)}},
 	    {"Sp3", Family::repeater, SpeedClass::line, Column::v100, {lit(Role::green, blink), lit(Role::white)}},
-	    {"Sp4", Family::repeater, SpeedClass::line, Column::v40or60, {lit(Role::upperOrange, blink), lit(Role::white)}}};
+	    {"Sp4", Family::repeater, SpeedClass::line, Column::v40or60, {lit(Role::upperOrange, blink), lit(Role::white)}},
+	    // Ie-1 § 18: stop, no passing at stop before a tunnel
+	    {"S1a", Family::absoluteStop, SpeedClass::line, Column::stop, {lit(Role::red), lit(Role::lowerRed, blink)}},
+	    // Ie-1 § 19: the old aspects, still allowed until revoked; never composed: S-odw1 tells no column asked for, the others
+	    // need the lamps of the aspect of today of the same meaning and more
+	    {"S-odw1", Family::main, SpeedClass::v40, Column::proceed, {lit(Role::upperGreen), lit(Role::green)}},
+	    {"S-odw2", Family::main, SpeedClass::line, Column::v40or60, {lit(Role::upperOrange), lit(Role::green)}},
+	    {"Os-odw", Family::distant, SpeedClass::line, Column::v40or60, {lit(Role::upperOrange), lit(Role::green)}},
+	    {"Sp-odw", Family::repeater, SpeedClass::line, Column::v40or60, {lit(Role::upperOrange), lit(Role::white), lit(Role::green)}},
+	    // Ie-1 § 6: the shaped warning discs; Od2 tells Sr2 or Sr3, read as reduced speed (Ir-1 § 64 ust. 7)
+	    {"Od1", Family::distant, SpeedClass::line, Column::stop, {}, '\0', 1},
+	    {"Od2", Family::distant, SpeedClass::line, Column::v40or60, {}, '\0', 1},
+	    {"Ot1", Family::distant, SpeedClass::line, Column::stop, {}, '\0', 2},
+	    {"Ot2", Family::distant, SpeedClass::line, Column::line, {}, '\0', 2},
+	    {"Ot3", Family::distant, SpeedClass::line, Column::v40or60, {}, '\0', 2},
+	    // the fixed disc: be able to stop before the signal, whatever it shows (Ie-1 § 6 ust. 10)
+	    {"On", Family::distant, SpeedClass::line, Column::stop, {}},
+	    // Ie-1 § 7: the warning disc of a level crossing
+	    {"Osp1", Family::crossing, SpeedClass::line, Column::stop, {lit(Role::upperOrange), lit(Role::lowerOrange)}},
+	    {"Osp2", Family::crossing, SpeedClass::line, Column::line, {lit(Role::white), lit(Role::lowerWhite)}}};
 	return aspects;
 }
 
 AspectSpec const *specOf(std::string_view const Name)
 {
 	auto const found{std::ranges::find(table(), Name, &AspectSpec::name)};
-	return found != table().end() ? std::to_address(found) : nullptr;
-}
-
-AspectSpec const *specOf(Family const Kind, SpeedClass const Class, Column const Next)
-{
-	auto const found{std::ranges::find_if(table(), [Kind, Class, Next](AspectSpec const &Spec) { return Spec.family == Kind && Spec.speedClass == Class && Spec.column == Next; })};
 	return found != table().end() ? std::to_address(found) : nullptr;
 }
 
@@ -151,7 +170,13 @@ std::optional<std::size_t> chamberOf(std::string_view const Letters, Role const 
 	case red:
 		index = Letters.find('c');
 		break;
+	case lowerRed:
+		index = Letters.rfind('c');
+		break;
 	case green:
+		index = Letters.rfind('z');
+		break;
+	case upperGreen:
 		index = Letters.find('z');
 		break;
 	case upperOrange:
@@ -162,6 +187,9 @@ std::optional<std::size_t> chamberOf(std::string_view const Letters, Role const 
 		break;
 	case white:
 		index = Letters.find('b');
+		break;
+	case lowerWhite:
+		index = Letters.rfind('b');
 		break;
 	case blue:
 		index = Letters.find('n');
@@ -174,21 +202,17 @@ std::optional<std::size_t> chamberOf(std::string_view const Letters, Role const 
 
 bool hasLamps(AspectSpec const &Spec, Head const &Signal)
 {
-	using enum Role;
 	auto const letters{lampLetters(Signal)};
-	bool upper{false};
-	bool lower{false};
+	std::vector<std::size_t> chambers;
 	for (auto const &lamp : Spec.lamps)
 	{
-		if (false == chamberOf(letters, lamp.role).has_value())
+		auto const chamber{chamberOf(letters, lamp.role)};
+		// two lamps of a colour lit need two chambers of it
+		if (false == chamber.has_value() || std::ranges::find(chambers, *chamber) != chambers.end())
 			return false;
-		upper = upper || lamp.role == upperOrange;
-		lower = lower || lamp.role == lowerOrange;
+		chambers.push_back(*chamber);
 	}
-	// two orange lamps lit need two orange chambers
-	if (upper && lower && chamberOf(letters, upperOrange) == chamberOf(letters, lowerOrange))
-		return false;
-	return Spec.stripe == '\0' || Spec.stripe == Signal.stripe;
+	return Spec.stripe == '\0' || Signal.stripes.find(Spec.stripe) != std::string::npos;
 }
 
 // the head is of the kind which shows the aspects of the family
@@ -204,6 +228,10 @@ bool showsFamily(Family const Kind, Head const &Signal)
 		return Signal.kind == SignalKind::shunting;
 	case Family::shuntingPermitted:
 		return Signal.kind == SignalKind::shunting || (Signal.kind == SignalKind::main && Signal.shunting);
+	case Family::absoluteStop:
+		return Signal.kind == SignalKind::block;
+	case Family::crossing:
+		return Signal.kind == SignalKind::crossing;
 	default:
 		return Signal.kind == SignalKind::main || Signal.kind == SignalKind::block;
 	}
@@ -213,14 +241,26 @@ bool canShow(AspectSpec const &Spec, Head const &Signal)
 {
 	if (false == showsFamily(Spec.family, Signal))
 		return false;
-	// a semaphore with arms: the aspects of the arms, the stop of the arm and the substitute signal by its white lamp
+	// the substitute signal by its white lamp, on a head with lights, a stand-alone one or a semaphore with arms
+	if (Spec.family == Family::substitute)
+		return chamberOf(lampLetters(Signal), Role::white).has_value();
+	// a shaped warning disc shows the aspects of its positions only
+	if (Spec.family == Family::distant && (Spec.arms > 0 || Signal.arms > 0))
+		return Spec.arms == Signal.arms;
+	// a semaphore with arms: the aspects of the arms and the stop of the arm
 	if (Signal.arms > 0)
-	{
-		if (Spec.family == Family::substitute)
-			return chamberOf(lampLetters(Signal), Role::white).has_value();
 		return Spec.arms > 0 && Spec.arms <= Signal.arms;
-	}
+	// the fixed disc has no lamps, and a disc with lamps isn't one
+	if (Spec.lamps.empty())
+		return Signal.lamps.empty();
 	return Spec.arms == 0 && hasLamps(Spec, Signal);
+}
+
+// the first aspect of the family, the speed and the column that the head can show
+AspectSpec const *specOf(Family const Kind, SpeedClass const Class, Column const Next, Head const &Signal)
+{
+	auto const found{std::ranges::find_if(table(), [Kind, Class, Next, &Signal](AspectSpec const &Spec) { return Spec.family == Kind && Spec.speedClass == Class && Spec.column == Next && canShow(Spec, Signal); })};
+	return found != table().end() ? std::to_address(found) : nullptr;
 }
 
 int classSpeed(SpeedClass const Class)
@@ -265,8 +305,11 @@ Column columnOf(Expectation const &Ahead)
 		return Column::stop;
 	case Expect::speed:
 		return Ahead.speed < 100 ? Column::v40or60 : Column::v100;
-	default:
+	case Expect::lineSpeed:
 		return Column::line;
+	default:
+		// the next one says nothing of its speed (a shunting disc, a signal not interlocked): announce the stop
+		return Column::stop;
 	}
 }
 
@@ -320,8 +363,7 @@ AspectSpec const *bestAspect(Family const Kind, SpeedClass const Class, Column c
 	{
 		for (auto column{static_cast<int>(Next)}; column <= static_cast<int>(Column::stop); ++column)
 		{
-			auto const *spec{specOf(Kind, static_cast<SpeedClass>(speed), static_cast<Column>(column))};
-			if (spec != nullptr && canShow(*spec, Signal))
+			if (auto const *spec{specOf(Kind, static_cast<SpeedClass>(speed), static_cast<Column>(column), Signal)}; spec != nullptr)
 				return spec;
 		}
 	}
@@ -357,6 +399,11 @@ Indication stopIndication(Head const &Signal)
 		result.train = Authority::proceed;
 		result.ahead = {Expect::stop};
 		break;
+	case crossing:
+		// Ie-1 § 7 ust. 5: dark until the head passes, as Osp1
+		result.train = Authority::proceed;
+		result.crossingSpeed = 20;
+		break;
 	case block:
 		// Ie-1 § 4 ust. 16, Ir-1 § 32: stop, then on sight at 40 km/h until a signal at proceed
 		result.train = Authority::stopThenOnSight;
@@ -376,6 +423,9 @@ Expectation aheadOf(AspectSpec const &Spec, Aspect const &Shown, Head const &Sig
 {
 	if (Spec.family == Family::arm)
 		return {};
+	// a signal not interlocked with the next one doesn't tell it; its warning disc does (Ie-1 § 4 ust. 13 pkt 2)
+	if (Spec.column == Column::line && Spec.family == Family::main && false == Signal.dependentOnNext)
+		return {};
 	switch (Spec.column)
 	{
 	case Column::stop:
@@ -387,6 +437,8 @@ Expectation aheadOf(AspectSpec const &Spec, Aspect const &Shown, Head const &Sig
 	case Column::v40or60:
 		// 40 or 60 km/h: the lower one
 		return {Expect::speed, Shown.speedIndicatorAhead.value_or(40)};
+	case Column::proceed:
+		return {Expect::proceed};
 	default:
 		return {Expect::lineSpeed};
 	}
@@ -399,25 +451,53 @@ Indication proceedIndication(AspectSpec const &Spec, Aspect const &Shown, Head c
 	result.ahead = aheadOf(Spec, Shown, Signal);
 	result.shunting = Shunting::forbidden;
 	result.leftTrack = Shown.leftTrack;
+	result.shortBlock = Signal.shortBlock;
+	result.shortBlockAfterNext = Signal.shortBlockAfterNext;
 	if (Spec.speedClass == SpeedClass::line)
 	{
 		result.speed = SpeedLimit::Line();
 		return result;
 	}
-	result.speed = SpeedLimit::Of(Shown.speedIndicator.value_or(classSpeed(Spec.speedClass)));
+	// W21 lit with the aspect, or as a plate, lets the train go faster than the aspect; the signal in the rear still announces
+	// the aspect
+	auto const aspectSpeed{classSpeed(Spec.speedClass)};
+	auto const raised{std::max(Shown.speedIndicator.value_or(0), Signal.speedPlate.value_or(0))};
+	result.speed = SpeedLimit::Of(std::max(aspectSpeed, raised));
+	if (raised > aspectSpeed)
+		result.announced = SpeedLimit::Of(aspectSpeed);
 	// Sr3 at an entry or a route signal holds over the whole route (Ie-1 § 4 ust. 5 pkt 3)
 	result.scope = (Spec.family == Family::arm && Signal.entry) ? Scope::wholeRoute : Scope::untilSwitchesCleared;
 	return result;
 }
 
-Indication substituteIndication(Head const &Signal)
+// how far the substitute signal holds (Ie-1 § 4 ust. 13 pkt 18, Ir-1 § 63): onto the automatic block until a signal at
+// proceed, from an exit signal onto another line to the end of the switches, else to the next signal
+Scope substituteScope(Head const &Signal)
+{
+	if (Signal.exitToAutomaticBlock || Signal.kind == SignalKind::block)
+		return Scope::untilSignalPassedAtProceed;
+	if (Signal.exit)
+		return Scope::untilSwitchesCleared;
+	return Scope::untilNextSignal;
+}
+
+Indication substituteIndication(Aspect const &Shown, Head const &Signal)
 {
 	Indication result;
 	result.train = Authority::onSight;
 	result.speed = SpeedLimit::Of(40);
-	// Ie-1 § 4 ust. 13 pkt 18: on a line of the automatic block until a signal at proceed, else to the end of the switches
-	result.scope = Signal.exitToAutomaticBlock ? Scope::untilSignalPassedAtProceed : Scope::untilSwitchesCleared;
+	result.scope = substituteScope(Signal);
 	result.shunting = Shunting::forbidden;
+	result.leftTrack = Shown.leftTrack;
+	return result;
+}
+
+Indication crossingIndication(AspectSpec const &Spec)
+{
+	Indication result;
+	result.train = Authority::proceed;
+	if (Spec.column == Column::stop)
+		result.crossingSpeed = 20;
 	return result;
 }
 
@@ -433,6 +513,8 @@ Indication PlIe1::Interpret(Aspect const &Shown, Head const &Signal) const
 {
 	auto const *spec{specOf(Shown.name)};
 	// an aspect the head can't show is a doubtful one (Ie-1 § 3 ust. 7 to 9)
+	if (Signal.cancelled)
+		return Dark(Signal);
 	if (spec == nullptr || false == canShow(*spec, Signal))
 		return Dark(Signal);
 	switch (spec->family)
@@ -441,7 +523,15 @@ Indication PlIe1::Interpret(Aspect const &Shown, Head const &Signal) const
 	case Family::arm:
 		return proceedIndication(*spec, Shown, Signal);
 	case Family::substitute:
-		return substituteIndication(Signal);
+		return substituteIndication(Shown, Signal);
+	case Family::crossing:
+		return crossingIndication(*spec);
+	case Family::absoluteStop: {
+		// Ie-1 § 18: on only when the signal is off and the dispatcher lets the train in
+		Indication result;
+		result.shunting = Shunting::forbidden;
+		return result;
+	}
 	case Family::shuntingPermitted: {
 		Indication result;
 		result.train = Signal.kind == SignalKind::shunting ? Authority::none : Authority::stop;
@@ -467,7 +557,13 @@ std::optional<Aspect> PlIe1::Compose(Intent const &Asked, std::optional<Indicati
 	switch (Asked.kind)
 	{
 	case IntentKind::substitute:
-		return namedAspect("Sz", Signal);
+		if (auto aspect{namedAspect("Sz", Signal)}; aspect.has_value())
+		{
+			// W24 lights with Sz too (Ie-1 § 17 ust. 15 pkt 27 lit. c)
+			aspect->leftTrack = Asked.leftTrack && Signal.leftTrackIndicator;
+			return aspect;
+		}
+		return std::nullopt;
 	case IntentKind::shunting:
 		return namedAspect("Ms2", Signal);
 	case IntentKind::proceed:
@@ -475,6 +571,8 @@ std::optional<Aspect> PlIe1::Compose(Intent const &Asked, std::optional<Indicati
 			return std::nullopt;
 		return proceedAspect(Asked, Next, Signal);
 	default:
+		if (auto aspect{Asked.absolute ? namedAspect("S1a", Signal) : std::nullopt}; aspect.has_value())
+			return aspect;
 		return stopAspect(Signal);
 	}
 }
@@ -489,6 +587,23 @@ Aspect PlIe1::Repeat(Indication const &Repeated, Head const &Signal) const
 
 Indication PlIe1::Dark(Head const &Signal) const
 {
+	// a cancelled signal doesn't apply (Ie-1 § 3 ust. 11, W31)
+	if (Signal.cancelled)
+	{
+		Indication result;
+		result.train = Authority::none;
+		return result;
+	}
+	// the last block signal dark: W18 bids the speed to stop before an obstacle or the entry signal at stop, no stop at it
+	// (Ie-1 § 17 ust. 15 pkt 20 lit. b)
+	if (Signal.kind == SignalKind::block && Signal.lastAutomatic)
+	{
+		Indication result;
+		result.train = Authority::onSight;
+		result.ahead = {Expect::stop};
+		result.shunting = Shunting::forbidden;
+		return result;
+	}
 	return stopIndication(Signal);
 }
 
@@ -497,6 +612,7 @@ Lamps PlIe1::LampsOf(Aspect const &Shown, Head const &Signal) const
 	auto const letters{lampLetters(Signal)};
 	Lamps result;
 	result.lamps.assign(letters.size(), LampState::off);
+	result.stripes.assign(Signal.stripes.size(), LampState::off);
 	auto const *spec{specOf(Shown.name)};
 	if (spec == nullptr || false == canShow(*spec, Signal))
 		return result;
@@ -505,8 +621,9 @@ Lamps PlIe1::LampsOf(Aspect const &Shown, Head const &Signal) const
 		if (auto const chamber{chamberOf(letters, lamp.role)}; chamber.has_value())
 			result.lamps[*chamber] = lamp.state;
 	}
-	if (spec->stripe != '\0')
-		result.stripe = LampState::on;
+	result.stripes.assign(Signal.stripes.size(), LampState::off);
+	if (auto const stripe{Signal.stripes.find(spec->stripe)}; spec->stripe != '\0' && stripe != std::string::npos)
+		result.stripes[stripe] = LampState::on;
 	return result;
 }
 
