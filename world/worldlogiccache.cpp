@@ -809,6 +809,16 @@ std::uint64_t include_key(std::string_view const File, std::vector<std::string> 
 	return hash | 1u;
 }
 
+namespace {
+
+// whether the file isn't there at all: not one that is there and can't be read (access denied, a directory, a share gone)
+bool not_found(std::string const &Name) {
+	std::error_code error;
+	return std::filesystem::status(source_path(Name), error).type() == std::filesystem::file_type::not_found;
+}
+
+} // namespace
+
 std::string sources_current(std::vector<std::string> const &Files, std::vector<file_stamp> const &Stamps, load_settings const &Settings, std::uint64_t const Source, bool const AbsentStamped) {
 	if (Stamps.size() != Files.size())
 		return "the files have no stamps";
@@ -817,7 +827,7 @@ std::string sources_current(std::vector<std::string> const &Files, std::vector<f
 	std::string reason;
 	std::size_t absent{0};
 	for (std::size_t index = 0; index < Files.size() && reason.empty(); ++index) {
-		if (AbsentStamped && false == Files[index].empty() && file_state(source_path(Files[index])).first == missing) {
+		if (AbsentStamped && false == Files[index].empty() && not_found(Files[index])) {
 			++absent;
 			continue;
 		}
