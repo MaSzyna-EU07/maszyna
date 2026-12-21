@@ -6426,12 +6426,12 @@ void catenary_editor::catenary_span_remove(std::size_t const Chain, std::size_t 
 		if (false == has(result.middle))
 			result.middle.clear();
 		auto &pairs{result.messenger_from};
-		std::erase_if(pairs, [&](auto const &Pair) { return false == has(Pair.first); });
+		std::erase_if(pairs, [&has](auto const &Pair) { return false == has(Pair.first); });
 		auto &nets{result.second_net};
-		std::erase_if(nets, [&](std::string const &Name) { return false == has(Name); });
+		std::erase_if(nets, [&has](std::string const &Name) { return false == has(Name); });
 		// a section insulator stays in a span of this part (not after its last pole)
 		auto &insulators{result.insulators};
-		std::erase_if(insulators, [&](auto const &Insulator) { return false == has(Insulator.after) || Insulator.after == result.suspensions.back(); });
+		std::erase_if(insulators, [&has, &result](auto const &Insulator) { return false == has(Insulator.after) || Insulator.after == result.suspensions.back(); });
 		if (false == result.parallel.empty() && result.suspensions.size() < 2)
 			result.parallel.clear();
 		return result;
@@ -11903,7 +11903,7 @@ void catenary_editor::render_catenary_cantilever_ui()
 						{
 							auto pick = [&](std::string const &Part) {
 								auto revised{*data};
-								std::erase_if(revised.overrides, [&](std::pair<std::string, std::string> const &O) { return O.first == role; });
+								std::erase_if(revised.overrides, [&role](std::pair<std::string, std::string> const &O) { return O.first == role; });
 								if (false == Part.empty())
 									revised.overrides.emplace_back(role, Part);
 								apply(revised, false);
@@ -12319,7 +12319,7 @@ void catenary_editor::render_catenary_cantilever_ui()
 						{
 							auto pick = [&](std::string const &Part) {
 								auto revised{*data};
-								std::erase_if(revised.overrides, [&](std::pair<std::string, std::string> const &O) { return O.first == role; });
+								std::erase_if(revised.overrides, [&role](std::pair<std::string, std::string> const &O) { return O.first == role; });
 								if (false == Part.empty())
 									revised.overrides.emplace_back(role, Part);
 								tool.undo.emplace_back(++tool.group, false, index, *data, std::nullopt, false);
@@ -12472,7 +12472,7 @@ void catenary_editor::render_catenary_insulator(std::size_t const Chain)
 		if (has)
 			changed.insulators.push_back({data->name, "resin", {}});
 		else
-			std::erase_if(changed.insulators, [&](auto const &Insulator) { return Insulator.after == data->name; });
+			std::erase_if(changed.insulators, [data](auto const &Insulator) { return Insulator.after == data->name; });
 		update = true;
 	}
 	if (ImGui::IsItemHovered())
@@ -12595,7 +12595,7 @@ void catenary_editor::render_catenary_shared(std::size_t const Chain)
 		if (ImGui::Combo(format(STR_C("Shared running line: %s"), label.c_str()).c_str(), &chosen, items.data(), 3))
 		{
 			auto changed{*chain};
-			std::erase_if(changed.shared, [&](auto const &Shared) { return Shared.first == key; });
+			std::erase_if(changed.shared, [&key](auto const &Shared) { return Shared.first == key; });
 			if (chosen != 0)
 				changed.shared.emplace_back(key, chosen == 1);
 			tool.undo.emplace_back(++tool.group, true, Chain, std::nullopt, *chain, false);
@@ -12901,11 +12901,11 @@ void catenary_editor::render_catenary_gantry_placing()
 		{
 			grouped_items(
 			    tool.masts, Chosen,
-			    [&](std::string const &Name) {
+			    [catalog](std::string const &Name) {
 				    auto const *mast{catalog->mast(Name)};
 				    return mast == nullptr ? std::string{} : mast->through ? STR(" (through)") : STR(" (end)");
 			    },
-			    gantrymast, [&](std::string const &Name) { catenary_preview_image(Name, 160.0f); });
+			    gantrymast, [this](std::string const &Name) { catenary_preview_image(Name, 160.0f); });
 			ImGui::EndCombo();
 		}
 	};
