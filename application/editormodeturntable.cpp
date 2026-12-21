@@ -234,8 +234,7 @@ void collectTurntable(Templates &Out, Entry const &entry)
 	if (entry.category != "turntable")
 		return;
 	include_info info;
-	std::string error;
-	if (false == editor_includes::load(entry.file, info, error) || info.turntable_length <= 0.0)
+	if (std::string error; false == editor_includes::load(entry.file, info, error) || info.turntable_length <= 0.0)
 		return;
 	typename Templates::value_type item;
 	item.file = entry.file;

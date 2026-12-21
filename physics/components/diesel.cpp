@@ -425,7 +425,9 @@ void physics::Vehicle::DieselElectricGovernedRevolutions(double const Target, do
 	// what the compressor takes from the shaft, where the engine drives it itself (CompressorShaftPower); the governor divides
 	// the load by the efficiency of the generator, which the compressor isn't behind
 	load += dieselCompressorLoad() * dieselGovernor.config.generatorEfficiency;
-	auto const rackLimit{dieselGovernor.HasFillSteps() ? std::min(dieselGovernor.StepOf(dieselGovernorPosition()).rackStop, DieselCircuitInCharge() ? dieselMainCircuit->RackLimit() : 1.0) : 1.0};
+	auto rackLimit{1.0};
+	if (dieselGovernor.HasFillSteps())
+		rackLimit = std::min(dieselGovernor.StepOf(dieselGovernorPosition()).rackStop, DieselCircuitInCharge() ? dieselMainCircuit->RackLimit() : 1.0);
 	enrot = dieselGovernor.Update(DieselGovernor::Inputs{.setRevolutions = setRevolutions, .revolutions = enrot, .load = load, .dt = dt, .rackLimit = rackLimit});
 	// the smoke goes by the rack
 	diesel.fill = std::clamp(dieselGovernor.Rack(), 0.05, 1.0);

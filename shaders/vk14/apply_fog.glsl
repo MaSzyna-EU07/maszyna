@@ -44,7 +44,8 @@ vec3 apply_air(vec3 color, vec3 view)
 	float distance = length(view);
 	if (share <= 0.0 || distance <= 1.0)
 		return color;
-	vec3 direction = mat3(inv_view) * (view / distance);
+	// in the local axes of the body at the camera, which the fog and its colours are worked out in (gl::scene_ubs::world_frame)
+	vec3 direction = mat3(world_frame) * (mat3(inv_view) * (view / distance));
 	// the path through the air reduced to its density at the camera: the air thins upwards
 	float rise = direction.y * distance / AIR_SCALE_HEIGHT;
 	float path = distance * ((abs(rise) > 1e-3) ? (1.0 - exp(-rise)) / rise : 1.0 - 0.5 * rise);

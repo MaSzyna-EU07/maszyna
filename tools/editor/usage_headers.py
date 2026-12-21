@@ -69,7 +69,7 @@ def under(root, *parts):
 def described(template, beside):
     if os.path.exists(beside):
         # a description this script wrote may be written again
-        with open(beside, encoding='utf-8', errors='replace') as source:  # NOSONAR: under() kept the path in the data folder
+        with open(beside, encoding='utf-8', errors='replace') as source:  # NOSONAR under() kept the path in the data folder
             return 'usage: {' not in source.read()
     try:
         text, _ = decode(load(template))

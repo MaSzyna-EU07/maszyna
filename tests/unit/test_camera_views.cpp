@@ -455,3 +455,23 @@ TEST_CASE("camera views: on a body the views go about its vertical at the vehicl
 	CHECK(cameraviews::line_curvature(body.position, body.front, turned(glm::dvec3{120.0, 50.0, 230.0}), turned(behind), body.up) ==
 	      doctest::Approx(cameraviews::line_curvature(plane.position, plane.front, {120.0, 50.0, 230.0}, behind)));
 }
+
+// the drive-by view of Shift+F4 and the view beside the cab stand still where they're put (driver_mode::DistantView): on
+// the plane exactly where they always were, on a body moved along its vertical at the vehicle instead of y
+TEST_CASE("camera views: the drive-by view and the view beside the cab stand along the vertical of the body") {
+	glm::dvec3 const position{100.0, 50.0, 200.0};
+	glm::dvec3 const front{std::sin(0.3), 0.02, -std::cos(0.3)};
+	glm::dvec3 const left{-std::cos(0.3), 0.01, -std::sin(0.3)};
+	glm::dvec3 const camera{130.0, 70.0, 180.0};
+	auto const ahead{front * -1.0};
+	auto const width{3.1};
+
+	CHECK(cameraviews::driveby_eye(position, ahead, left) == position + ahead * 50.0 + glm::dvec3(-10.0 * left.x, 1.6, -10.0 * left.z));
+	CHECK(cameraviews::beside_eye(camera, position, left, width) ==
+	      glm::dvec3(camera.x, position.y, camera.z) + left * width + glm::dvec3(1.25 * left.x, 1.6, 1.25 * left.z));
+
+	auto const up{turned(cameraviews::plane_up)};
+	check_turned(cameraviews::driveby_eye(turned(position), turned(ahead), turned(left), up), cameraviews::driveby_eye(position, ahead, left));
+	check_turned(cameraviews::beside_eye(turned(camera), turned(position), turned(left), width, up),
+	             cameraviews::beside_eye(camera, position, left, width));
+}

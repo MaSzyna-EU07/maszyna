@@ -546,7 +546,7 @@ void editor_mode::cut_out_field()
 		if (m_waves.on && apply_waves(patch.outline))
 			forget_ground();
 		m_waves = panel;
-		auto const name{patch.name};
+		auto const &name{patch.name};
 		patches[index] = patch;
 		if (false == patch.paint)
 		{

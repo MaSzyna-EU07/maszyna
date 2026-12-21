@@ -57,6 +57,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/dynamic/internal.h"
 #include "vehicle/dynamic/roadzones.h"
 #include "vehicle/crossingyield.h"
+#include "world/worldgeometry.h"
 
 
 
@@ -466,8 +467,8 @@ TDynamicObject::FindClosedCrossing( int const Direction, double const Range ) co
     auto covered { direction > 0 ? track->Length() - RaTranslationGet() : RaTranslationGet() };
     // and the distances from the end of the vehicle in the plan, along its heading
     auto const end { CouplerPosition( EndOf( Direction ) ) };
-    glm::dvec3 heading { end - vPosition };
-    heading.y = 0.0;
+    // level at the end, across the vertical there, which isn't the y of the world on a curved body
+    auto heading { world_geometry::level_vector( end, end - vPosition ) };
     if( glm::length( heading ) < 1e-6 ) {
         return std::nullopt;
     }

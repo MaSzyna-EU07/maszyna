@@ -1704,7 +1704,7 @@ void opengl46_renderer::Render_pass(viewport_config &vp, rendermode const Mode)
 			{
 				// the air the drops on the glass are blown with: the wind as the particles drift with it, less the velocity of the
 				// vehicle (V is along the front of the vehicle)
-				glm::dvec3 air{glm::dvec3{simulation::Environment.wind()} * 0.5};
+				glm::dvec3 air{world_geometry::from_local(Global.pCamera.Pos, glm::dvec3{simulation::Environment.wind()} * 0.5)};
 				if (TDynamicObject const *owner = Global.pCamera.m_owner)
 					air -= owner->VectorFront() * owner->Speed();
 				scene_ubs.rain_wind = glm::vec4{glm::vec3{air}, 0.f};
@@ -2990,7 +2990,8 @@ void opengl46_renderer::setup_shadow_bind_map()
 
 void opengl46_renderer::setup_tree_wind() {
 
-    auto const wind { Global.treegenx_wind ? glm::vec3{ simulation::Environment.wind() } : glm::vec3{ 0.f } };
+    // the wind of the simulation is in the local axes of the body, the trees sway in the world's (tree_sway.glsl)
+    auto const wind { Global.treegenx_wind ? glm::vec3{ world_geometry::from_local( Global.pCamera.Pos, glm::dvec3{ simulation::Environment.wind() } ) } : glm::vec3{ 0.f } };
     // the time of the simulation (it stands while the game is paused), wrapped where the sway begins anew: after hours of a
     // session a float no longer tells the frames apart, and the leaves would flutter in steps
     scene_ubs.tree_wind = glm::vec4{ wind, static_cast<float>( std::fmod( Timer::GetTime(), static_cast<double>( trees::sway_period ) ) ) };
@@ -5838,7 +5839,8 @@ void opengl46_renderer::renderInsectPlaces(glm::mat4 const &future)
 	{
 		m_textures.bind(4, atlas);
 	}
-	glm::mat4 const view{OpenGLMatrices.data(GL_MODELVIEW)};
+	// in the local axes of the body at the camera, as the places are given (InsectPlaces::Gather())
+	auto const view{gfx::LocalAxesView(glm::mat4{OpenGLMatrices.data(GL_MODELVIEW)}, m_renderpass.pass_camera.position())};
 	auto const modelview{[this](glm::mat4 const &matrix) { modelviewOfDraws(matrix); }};
 	m_renderpass.draw_stats.triangles += static_cast<int>(m_grass.RenderInsectPlaces(view, modelview, places, insects));
 }
@@ -5857,7 +5859,10 @@ void opengl46_renderer::Render_snow(glm::mat4 const &Future)
 	model_ubs.alpha_mult = 1.f;
 	model_ubs.opacity = 0.5f;
 	model_ubs.cab_interior = 0.f;
-	glm::mat4 const view{OpenGLMatrices.data(GL_MODELVIEW)};
+	glm::mat4 view{OpenGLMatrices.data(GL_MODELVIEW)};
+	// the surface is laid out in the axes of the maps, which a curved body turns from the world's
+	if (world_geometry::current_body().curved())
+		view *= glm::mat4{glm::mat3{glm::transpose(m_skyocclusion.map_frame())}};
 	// the projection of the scene block, the one the surface is drawn with: the blocks out of the view are left out
 	auto const triangles{m_snow.render(view, scene_ubs.projection, [this](glm::mat4 const &Modelview) {
 		model_ubs.set_modelview(Modelview);
@@ -5960,10 +5965,14 @@ void opengl46_renderer::Render_precipitation()
 	}
 
 	::glPushMatrix();
+	// the cone falls along the vertical: on a curved body it is drawn in the local axes of the body at the camera, the vectors of the
+	// world taken into them
+	if (auto const &body{world_geometry::current_body()}; body.curved())
+		::glMultMatrixd(glm::value_ptr(glm::dmat4{glm::transpose(world_geometry::local_frame(body, Global.pCamera.Pos))}));
 	// tilt the precipitation cone against the velocity vector for crude motion blur
 	// include current wind vector while at it
 	if (auto const velocity {
-			simulation::Environment.m_precipitation.m_cameramove * -1.0
+			world_geometry::to_local(Global.pCamera.Pos, simulation::Environment.m_precipitation.m_cameramove * -1.0)
 			+ glm::dvec3{ simulation::Environment.wind() } * 0.5 };
 		glm::length2(velocity) > 0.0)
 	{
@@ -5979,7 +5988,7 @@ void opengl46_renderer::Render_precipitation()
 		auto const roll{0.5 * glm::degrees(simulation::Train->Dynamic()->Roll())};
 		if (roll != 0.0)
 		{
-			auto const forward{simulation::Train->Dynamic()->VectorFront()};
+			auto const forward{world_geometry::to_local(Global.pCamera.Pos, simulation::Train->Dynamic()->VectorFront())};
 			::glRotated(roll, forward.x, 0.0, forward.z);
 		}
 	}
@@ -7415,7 +7424,8 @@ void opengl46_renderer::Headlight_Projector(light_array::light_record const &Lig
 	Fieldofview = glm::radians(cone);
 	Projection = perspective_projection_raw(Fieldofview, 1.0, Near, 1000.0f);
 	glm::dmat4 viewmatrix{1.0};
-	viewmatrix *= glm::lookAt(Position, Position - up * 1.0 + glm::dvec3{Light.direction * 1000.f}, glm::dvec3{0.f, 1.f, 0.f});
+	// the roll of the map by the vertical of the body there: the y of the world is nearly along the beam on a curved body
+	viewmatrix *= glm::lookAt(Position, Position - up * 1.0 + glm::dvec3{Light.direction * 1000.f}, world_geometry::from_local(Position, glm::dvec3{0.0, 1.0, 0.0}));
 	Rotation = glm::mat3{glm::mat4{viewmatrix}};
 }
 

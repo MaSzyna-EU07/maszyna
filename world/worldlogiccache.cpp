@@ -28,6 +28,7 @@ http://mozilla.org/MPL/2.0/.
 #include <charconv>
 #include <chrono>
 #include <functional>
+#include <iterator>
 #include <mutex>
 #include <set>
 #include <system_error>
@@ -338,6 +339,14 @@ std::vector<std::uint64_t> with_bound_regions(statement_table const &Table, std:
 	return Regions;
 }
 
+std::vector<std::uint64_t> LaunchRegions(statement_table const &Table, std::vector<std::uint64_t> Launched, std::map<std::uint64_t, std::vector<std::size_t>> const &Waiting) {
+	if (Launched.empty())
+		return {};
+	auto regions{with_bound_regions(Table, std::move(Launched))};
+	std::erase_if(regions, [&Waiting](std::uint64_t const Region) { return false == Waiting.contains(Region); });
+	return regions;
+}
+
 std::uint64_t parked_vehicle_region(statement_table const &Table, std::string_view const Name) {
 	auto const lookup{std::ranges::lower_bound(Table.parked_vehicles, Name, std::less<>{}, [](auto const &Item) { return std::string_view{Item.first}; })};
 	return (lookup != Table.parked_vehicles.end() && lookup->first == Name ? lookup->second : 0);
@@ -595,16 +604,16 @@ bool decode_statements(std::string_view const Bytes, statement_table &Table) {
 	return true;
 }
 
-std::string file_name(std::string const &Sceneryfolder, std::string const &Scenariofile, bool const Chosentrainsets) {
+std::string file_name(std::string const &Sceneryfolder, std::string const &Scenariofile, bool const Chosentrainsets, bool const Noassets) {
 	// the Rainsted marks stay: a scenario written with them holds other trainsets and time than the one without
 	auto name{Scenariofile};
 	if (auto const dot{name.rfind('.')}; dot != std::string::npos && name.find_first_of("/\\", dot) == std::string::npos)
 		name.erase(dot);
-	return Sceneryfolder + name + (Chosentrainsets ? ".trainsets.logic.eu07" : ".logic.eu07");
+	return std::format("{}{}{}{}.logic.eu07", Sceneryfolder, name, Chosentrainsets ? ".trainsets" : "", Noassets ? ".noassets" : "");
 }
 
 std::string file_name(std::string const &Sceneryfolder, std::string const &Scenariofile, load_settings const &Settings) {
-	return file_name(Sceneryfolder, Scenariofile, !Settings.trainset_overrides.empty());
+	return file_name(Sceneryfolder, Scenariofile, !Settings.trainset_overrides.empty(), Settings.noAssets);
 }
 
 std::uint64_t fnv1a(std::string_view const Bytes, std::uint64_t Hash) {
@@ -789,6 +798,8 @@ std::uint64_t source_hash(std::vector<std::string> const &Files, std::vector<fil
 		hash = mix(hash, 4);
 	if (Settings.classicTrees)
 		hash = mix(hash, 5);
+	if (Settings.noAssets)
+		hash = mix(hash, 6);
 	hash = mix(fnv1a(Settings.prepend, hash), Settings.prepend.size());
 	hash = mix(fnv1a(Settings.trainset_overrides, hash), Settings.trainset_overrides.size());
 	return hash;
@@ -1256,7 +1267,62 @@ std::string read_segment(std::string const &Sceneryfolder, std::uint64_t const E
 	return {};
 }
 
+// the shared segment named in the list left in its file (segment::stored) for ReadSegment(), once the file is found whole: of this build,
+// named after its bytes in its header, its blocks of the size of the tape and each as its CRC says, which is read without unpacking it
+std::string leaveStored(std::string const &sceneryFolder, std::uint64_t const engine, std::size_t const size, segment &part) {
+	auto const name{segment_file_name(sceneryFolder, part.shared)};
+	std::ifstream input{std::filesystem::path{name}, std::ios::binary};
+	world_cache::reader cache;
+	if (auto const error{open_cache(input, engine, cache)}; !error.empty())
+		return std::format("a shared segment \"{}\": {}", name, error);
+	std::uint64_t blocks{0};
+	for (auto const &entry : cache.package()) {
+		if (entry.tag != tape_tag)
+			continue;
+		if (auto const error{cache.check_package_block(input, entry)}; !error.empty())
+			return std::format("a shared segment \"{}\": {}", name, error);
+		blocks += entry.raw_size;
+	}
+	if (cache.header().source_hash != part.shared || blocks != size)
+		return std::format("a shared segment \"{}\" differs from its name", name);
+	part.stored = name;
+	part.unread = size;
+	return {};
+}
+
 } // namespace
+
+std::string ReadSegment(segment &part, std::uint64_t const engine, bool const mapped) {
+	if (part.unread == 0)
+		return {};
+	std::uint64_t hash{0};
+	std::string error;
+	if (mapped || part.unread > mapped_segment_minimum) {
+		error = map_tape(part.stored, engine, part, hash);
+	}
+	else {
+		std::map<std::uint32_t, std::string> shared{{tape_tag, {}}};
+		error = read_blocks(part.stored, engine, shared, hash);
+		part.tape = std::move(shared[tape_tag]);
+	}
+	if (error.empty() && (hash != part.shared || part.bytes().size() != part.unread))
+		error = "differs from its name";
+	if (!error.empty()) {
+		std::string{}.swap(part.tape);
+		part.mapped.reset();
+		return std::format("a shared segment \"{}\": {}", part.stored, error);
+	}
+	part.unread = 0;
+	return {};
+}
+
+void LetGoOfSegment(segment &part) {
+	if (part.stored.empty() || part.unread != 0)
+		return;
+	part.unread = part.bytes().size();
+	std::string{}.swap(part.tape);
+	part.mapped.reset();
+}
 
 namespace {
 
@@ -1684,6 +1750,10 @@ std::string_view segment::bytes() const {
 	return mapped != nullptr ? mapped->Bytes() : std::string_view{tape};
 }
 
+std::size_t segment::Size() const {
+	return unread != 0 ? unread : bytes().size();
+}
+
 std::string TapeFileName(std::string const &Cachefile) {
 	return std::format("{}.{:x}.tape.tmp", Cachefile, unique_number());
 }
@@ -2013,7 +2083,7 @@ std::string read_earlier(std::string const &Filename, std::string const &Scenery
 
 std::string read_split(std::string const &Filename, std::string const &Sceneryfolder, std::uint64_t const Engine, load_settings const &Settings, std::vector<segment> &Segments, statement_table &Statements,
                        bool const AbsentStamped) {
-	std::map<std::uint32_t, std::string> blocks{{files_tag, {}}, {stamps_tag, {}}, {segments_tag, {}}, {tape_tag, {}}, {statements_tag, {}}};
+	std::map<std::uint32_t, std::string> blocks{{files_tag, {}}, {stamps_tag, {}}, {segments_tag, {}}, {segment_files_tag, {}}, {tape_tag, {}}, {statements_tag, {}}};
 	std::uint64_t source{0};
 	if (auto const error{read_blocks(Filename, Engine, blocks, source)}; !error.empty())
 		return error;
@@ -2030,14 +2100,24 @@ std::string read_split(std::string const &Filename, std::string const &Sceneryfo
 	std::uint64_t count{0};
 	if (!get_varint(list, position, count) || count > list.size())
 		return "the list of segments doesn't read";
+	auto const segmentfiles{decode_segment_files(blocks[segment_files_tag], static_cast<std::size_t>(count), files.size())};
+	if (!segmentfiles.has_value())
+		return "no files of the segments";
 	std::vector<segment> parts(static_cast<std::size_t>(count));
 	std::size_t inlineposition{0};
 	auto &inline_tapes{blocks[tape_tag]};
 	auto const inlinesize{inline_tapes.size()};
-	for (auto &part : parts) {
+	for (std::size_t index = 0; index < parts.size(); ++index) {
+		auto &part{parts[index]};
 		std::uint64_t size{0};
-		if (!get_varint(list, position, part.shared) || !get_varint(list, position, size))
+		if (!get_varint(list, position, part.shared) || !get_varint(list, position, size) || size == 0)
 			return "the list of segments doesn't read";
+		if (part.shared != 0) {
+			if (auto const error{leaveStored(Sceneryfolder, Engine, static_cast<std::size_t>(size), part)}; !error.empty())
+				return error;
+			std::ranges::transform((*segmentfiles)[index], std::back_inserter(part.files), [&files](std::uint32_t const file) { return files[file]; });
+			continue;
+		}
 		if (auto const error{read_segment(Sceneryfolder, Engine, size, inline_tapes, inlineposition, part)}; !error.empty())
 			return error;
 		std::size_t entries{0};
@@ -2047,7 +2127,7 @@ std::string read_split(std::string const &Filename, std::string const &Sceneryfo
 	if (position != list.size() || inlineposition != inlinesize)
 		return "the list of segments doesn't match the tapes";
 	for (auto const &item : table.statements)
-		if (item.segment >= parts.size() || item.offset >= parts[item.segment].bytes().size())
+		if (item.segment >= parts.size() || item.offset >= parts[item.segment].Size())
 			return "a statement lies outside the segments";
 	Segments = std::move(parts);
 	Statements = std::move(table);
@@ -2213,7 +2293,7 @@ std::optional<StatementToReplay> ToReplay(statement_table const &table, KeptStat
 	// the statement ends where the next one of its segment begins, the last one ahead of the end mark of the tape of the segment
 	auto const next{index + 1};
 	auto const end{(next < table.statements.size() && table.statements[next].segment == item.segment) ? static_cast<std::size_t>(table.statements[next].offset)
-	                                                                                                   : segments[item.segment].bytes().size() - 1};
+	                                                                                                   : segments[item.segment].Size() - 1};
 	return StatementToReplay{&item, end, &table.contexts[item.context]};
 }
 

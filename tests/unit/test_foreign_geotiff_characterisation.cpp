@@ -75,7 +75,7 @@ void write_bytes(fs::path const &Path, std::vector<std::uint8_t> const &Data)
 // the file of the cache the answer to a request for Url from the source Name is kept in
 fs::path cached(std::string const &Name, std::string const &Url, char const *const Suffix)
 {
-	return editor_foreign::terrain_cache() / Name / (std::format("{:016x}", fnv(Url)) + Suffix);
+	return editor_foreign::terrain_cache() / Name / std::format("{:016x}{}", fnv(Url), Suffix);
 }
 
 void write_sources(std::string const &Lines)
@@ -108,7 +108,8 @@ struct tiff
 		tie_point,
 		matrix,
 		none
-	} placed{placement::tie_point};
+	};
+	placement placed{placement::tie_point};
 	double x{499998.0}; // of the outer corner of the north-west pixel
 	double y{400002.0};
 	double step{1.0};
@@ -208,11 +209,37 @@ struct entry
 	std::uint32_t count;
 };
 
-std::vector<std::uint8_t> make_tiff(tiff const &Tiff)
+// the pixels of the tile at Tx, Ty, row by row
+std::vector<std::uint8_t> tile_pixels(tiff const &Tiff, int const Tx, int const Ty)
 {
-	bool const little{Tiff.little};
-	auto const size{Tiff.samples >= 3 ? Tiff.samples : Tiff.bits / 8};
-	// the blocks
+	std::vector<std::uint8_t> block;
+	for (int row = 0; row < Tiff.tile; ++row)
+		for (int column = 0; column < Tiff.tile; ++column)
+		{
+			auto const c{Tx * Tiff.tile + column};
+			auto const r{Ty * Tiff.tile + row};
+			auto const pixel{pixel_bytes(Tiff, Tiff.value(c, r), c, r)};
+			block.insert(block.end(), pixel.begin(), pixel.end());
+		}
+	return block;
+}
+
+// the pixels of the strip of the rows from First on
+std::vector<std::uint8_t> strip_pixels(tiff const &Tiff, int const First)
+{
+	std::vector<std::uint8_t> block;
+	for (int r = First; r < std::min(Tiff.height, First + Tiff.rows); ++r)
+		for (int c = 0; c < Tiff.width; ++c)
+		{
+			auto const pixel{pixel_bytes(Tiff, Tiff.value(c, r), c, r)};
+			block.insert(block.end(), pixel.begin(), pixel.end());
+		}
+	return block;
+}
+
+// the blocks of the picture: its tiles or its strips, and the extra ones after them
+std::vector<std::vector<std::uint8_t>> picture_blocks(tiff const &Tiff)
+{
 	std::vector<std::vector<std::uint8_t>> blocks;
 	if (Tiff.tiled && Tiff.tile > 0)
 	{
@@ -220,86 +247,88 @@ std::vector<std::uint8_t> make_tiff(tiff const &Tiff)
 		int const down{(Tiff.height + Tiff.tile - 1) / Tiff.tile};
 		for (int ty = 0; ty < down; ++ty)
 			for (int tx = 0; tx < across; ++tx)
-			{
-				std::vector<std::uint8_t> block;
-				for (int row = 0; row < Tiff.tile; ++row)
-					for (int column = 0; column < Tiff.tile; ++column)
-					{
-						auto const c{tx * Tiff.tile + column};
-						auto const r{ty * Tiff.tile + row};
-						auto const pixel{pixel_bytes(Tiff, Tiff.value(c, r), c, r)};
-						block.insert(block.end(), pixel.begin(), pixel.end());
-					}
-				blocks.push_back(deflated(Tiff, block));
-			}
+				blocks.push_back(deflated(Tiff, tile_pixels(Tiff, tx, ty)));
 	}
 	else if (false == Tiff.tiled)
 	{
 		for (int first = 0; first < Tiff.height; first += Tiff.rows)
-		{
-			std::vector<std::uint8_t> block;
-			for (int r = first; r < std::min(Tiff.height, first + Tiff.rows); ++r)
-				for (int c = 0; c < Tiff.width; ++c)
-				{
-					auto const pixel{pixel_bytes(Tiff, Tiff.value(c, r), c, r)};
-					block.insert(block.end(), pixel.begin(), pixel.end());
-				}
-			blocks.push_back(deflated(Tiff, block));
-		}
+			blocks.push_back(deflated(Tiff, strip_pixels(Tiff, first)));
 	}
 	for (int i = 0; i < Tiff.extra && false == blocks.empty(); ++i)
 		blocks.push_back(blocks.back());
-	(void)size;
-	// the entries: the long ones outside of the table go after the blocks
-	std::vector<entry> entries;
-	auto const number = [&](std::uint32_t const Tag, std::uint32_t const Type, std::vector<std::uint32_t> const &Values) {
-		writer out{little};
-		for (auto const value : Values)
-			Type == 3 ? out.u16(value) : out.u32(value);
-		entries.push_back({Tag, Type, out.bytes(), static_cast<std::uint32_t>(Values.size())});
-	};
-	auto const reals = [&](std::uint32_t const Tag, std::vector<double> const &Values) {
-		writer out{little};
-		for (auto const value : Values)
-			out.u64(std::bit_cast<std::uint64_t>(value));
-		entries.push_back({Tag, 12, out.bytes(), static_cast<std::uint32_t>(Values.size())});
-	};
-	number(256, 4, {static_cast<std::uint32_t>(Tiff.width)});
-	number(257, 3, {static_cast<std::uint32_t>(Tiff.height)});
-	number(258, 3, {static_cast<std::uint32_t>(Tiff.bits)});
-	number(259, 3, {static_cast<std::uint32_t>(Tiff.compression)});
-	number(277, 3, {static_cast<std::uint32_t>(Tiff.samples)});
-	number(284, 3, {static_cast<std::uint32_t>(Tiff.planar)});
+	return blocks;
+}
+
+void add_numbers(std::vector<entry> &Entries, bool const Little, std::uint32_t const Tag, std::uint32_t const Type, std::vector<std::uint32_t> const &Values)
+{
+	writer out{Little};
+	for (auto const value : Values)
+		Type == 3 ? out.u16(value) : out.u32(value);
+	Entries.emplace_back(Tag, Type, out.bytes(), static_cast<std::uint32_t>(Values.size()));
+}
+
+void add_reals(std::vector<entry> &Entries, bool const Little, std::uint32_t const Tag, std::vector<double> const &Values)
+{
+	writer out{Little};
+	for (auto const value : Values)
+		out.u64(std::bit_cast<std::uint64_t>(value));
+	Entries.emplace_back(Tag, 12u, out.bytes(), static_cast<std::uint32_t>(Values.size()));
+}
+
+// the size of the picture, its samples and how its blocks are made
+void add_picture_entries(std::vector<entry> &Entries, tiff const &Tiff)
+{
+	bool const little{Tiff.little};
+	add_numbers(Entries, little, 256, 4, {static_cast<std::uint32_t>(Tiff.width)});
+	add_numbers(Entries, little, 257, 3, {static_cast<std::uint32_t>(Tiff.height)});
+	add_numbers(Entries, little, 258, 3, {static_cast<std::uint32_t>(Tiff.bits)});
+	add_numbers(Entries, little, 259, 3, {static_cast<std::uint32_t>(Tiff.compression)});
+	add_numbers(Entries, little, 277, 3, {static_cast<std::uint32_t>(Tiff.samples)});
+	add_numbers(Entries, little, 284, 3, {static_cast<std::uint32_t>(Tiff.planar)});
 	if (Tiff.predictor != 1)
-		number(317, 3, {static_cast<std::uint32_t>(Tiff.predictor)});
+		add_numbers(Entries, little, 317, 3, {static_cast<std::uint32_t>(Tiff.predictor)});
 	if (Tiff.format != 1)
-		number(339, 3, {static_cast<std::uint32_t>(Tiff.format)});
+		add_numbers(Entries, little, 339, 3, {static_cast<std::uint32_t>(Tiff.format)});
 	if (Tiff.tiled)
 	{
-		number(322, 3, {static_cast<std::uint32_t>(Tiff.tile)});
-		number(323, 3, {static_cast<std::uint32_t>(Tiff.tile)});
+		add_numbers(Entries, little, 322, 3, {static_cast<std::uint32_t>(Tiff.tile)});
+		add_numbers(Entries, little, 323, 3, {static_cast<std::uint32_t>(Tiff.tile)});
 	}
 	else
-		number(278, 3, {static_cast<std::uint32_t>(Tiff.rows)});
+		add_numbers(Entries, little, 278, 3, {static_cast<std::uint32_t>(Tiff.rows)});
+}
+
+// where the picture is: a tie point with the scale of the pixels, or a matrix
+void add_placement_entries(std::vector<entry> &Entries, tiff const &Tiff)
+{
+	bool const little{Tiff.little};
 	switch (Tiff.placed)
 	{
 	case tiff::placement::tie_point:
-		reals(33550, {Tiff.step, Tiff.step, 0.0});
+		add_reals(Entries, little, 33550, {Tiff.step, Tiff.step, 0.0});
 		if (false == Tiff.scale_only)
-			reals(33922, {static_cast<double>(Tiff.tie_column), static_cast<double>(Tiff.tie_row), 0.0, Tiff.x, Tiff.y, 0.0});
+			add_reals(Entries, little, 33922, {static_cast<double>(Tiff.tie_column), static_cast<double>(Tiff.tie_row), 0.0, Tiff.x, Tiff.y, 0.0});
 		break;
 	case tiff::placement::matrix:
 		if (Tiff.short_matrix)
-			reals(34264, {Tiff.step, 0.0, 0.0, Tiff.x});
+			add_reals(Entries, little, 34264, {Tiff.step, 0.0, 0.0, Tiff.x});
 		else
-			reals(34264, {Tiff.step, 0.0, 0.0, Tiff.x, 0.0, Tiff.flipped ? Tiff.step : -Tiff.step, 0.0, Tiff.y, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0});
+			add_reals(Entries, little, 34264, {Tiff.step, 0.0, 0.0, Tiff.x, 0.0, Tiff.flipped ? Tiff.step : -Tiff.step, 0.0, Tiff.y, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0});
 		break;
 	case tiff::placement::none:
 		break;
 	}
+}
+
+// the entries of the table but the places and lengths of the blocks
+std::vector<entry> tiff_entries(tiff const &Tiff)
+{
+	std::vector<entry> entries;
+	add_picture_entries(entries, Tiff);
+	add_placement_entries(entries, Tiff);
 	if (Tiff.junk)
 	{
-		entries.push_back({305, 2, {'s', 'o', 'f', 't', 'w', 'a', 'r', 'e', 0}, 9});
+		entries.emplace_back(305u, 2u, std::vector<std::uint8_t>{'s', 'o', 'f', 't', 'w', 'a', 'r', 'e', 0}, 9u);
 		entries.push_back({50000, 1, {1, 2, 3, 4, 5, 6, 7, 8}, 8});
 		entries.push_back({50001, 7, {1, 2}, 2});
 		entries.push_back({50002, 8, {1, 2, 3, 4, 5, 6}, 3});
@@ -311,95 +340,143 @@ std::vector<std::uint8_t> make_tiff(tiff const &Tiff)
 	{
 		std::vector<std::uint8_t> text{Tiff.nodata->begin(), Tiff.nodata->end()};
 		text.push_back(0);
-		entries.push_back({42113, 2, text, static_cast<std::uint32_t>(text.size())});
+		entries.emplace_back(42113u, 2u, text, static_cast<std::uint32_t>(text.size()));
 	}
-	// the places and lengths of the blocks, known once the layout is: the header, the table, the entries' data, the blocks
-	auto const strips_tag{Tiff.tiled ? 324u : 273u};
-	auto const counts_tag{Tiff.tiled ? 325u : 279u};
-	auto const table_entries{entries.size() + 1 + (Tiff.counts ? 1 : 0)};
-	std::size_t data_at{8 + 2 + table_entries * 12 + 4};
-	std::vector<std::size_t> places(entries.size());
-	for (std::size_t i = 0; i < entries.size(); ++i)
-	{
-		places[i] = data_at;
-		if (entries[i].data.size() > 4)
-			data_at += entries[i].data.size() + (entries[i].data.size() & 1);
-	}
-	std::size_t const blocks_table{data_at};
-	data_at += blocks.size() * 4;
-	std::size_t const counts_table{data_at};
-	data_at += blocks.size() * 4;
+	return entries;
+}
+
+// the places of the parts of the file, known once the layout is: the header, the table, the entries' data, the blocks
+struct tiff_layout
+{
+	std::uint32_t strips_tag{0};
+	std::uint32_t counts_tag{0};
+	std::size_t table_entries{0};
+	std::vector<std::size_t> places; // of the data of the entries
+	std::size_t blocks_table{0};
+	std::size_t counts_table{0};
 	std::vector<std::size_t> block_at;
-	for (auto const &block : blocks)
+};
+
+tiff_layout lay_out(tiff const &Tiff, std::vector<entry> const &Entries, std::vector<std::vector<std::uint8_t>> const &Blocks)
+{
+	tiff_layout layout;
+	layout.strips_tag = Tiff.tiled ? 324u : 273u;
+	layout.counts_tag = Tiff.tiled ? 325u : 279u;
+	layout.table_entries = Entries.size() + 1 + (Tiff.counts ? 1 : 0);
+	std::size_t data_at{8 + 2 + layout.table_entries * 12 + 4};
+	layout.places.resize(Entries.size());
+	for (std::size_t i = 0; i < Entries.size(); ++i)
 	{
-		block_at.push_back(data_at);
+		layout.places[i] = data_at;
+		if (Entries[i].data.size() > 4)
+			data_at += Entries[i].data.size() + (Entries[i].data.size() & 1);
+	}
+	layout.blocks_table = data_at;
+	data_at += Blocks.size() * 4;
+	layout.counts_table = data_at;
+	data_at += Blocks.size() * 4;
+	for (auto const &block : Blocks)
+	{
+		layout.block_at.push_back(data_at);
 		data_at += block.size() + (block.size() & 1);
 	}
+	return layout;
+}
+
+struct table_row
+{
+	std::uint32_t tag;
+	std::uint32_t type;
+	std::uint32_t count;
+	std::vector<std::uint8_t> inline_data;
+	std::size_t at;
+};
+
+// the table by tag, as the format asks
+std::vector<table_row> table_rows(tiff const &Tiff, std::vector<entry> const &Entries, std::size_t const Blocks, tiff_layout const &Layout)
+{
+	std::vector<table_row> rows;
+	for (std::size_t i = 0; i < Entries.size(); ++i)
+		rows.push_back({Entries[i].tag, Entries[i].type, Entries[i].count, Entries[i].data, Layout.places[i]});
+	if (Tiff.strips)
+		rows.push_back({Layout.strips_tag, 4, static_cast<std::uint32_t>(Blocks), {}, Layout.blocks_table});
+	else
+		rows.push_back({999, 4, 1, {}, 0});
+	if (Tiff.counts)
+		rows.push_back({Layout.counts_tag, 4, static_cast<std::uint32_t>(Blocks), {}, Layout.counts_table});
+	std::ranges::sort(rows, {}, &table_row::tag);
+	return rows;
+}
+
+void write_row(writer &Out, table_row const &Item, tiff const &Tiff, std::vector<std::vector<std::uint8_t>> const &Blocks, tiff_layout const &Layout)
+{
+	Out.u16(Item.tag);
+	Out.u16(Item.type);
+	Out.u32(Item.count);
+	if (Item.inline_data.empty() || Item.inline_data.size() > 4)
+	{
+		if (Item.inline_data.empty() && Item.tag != Layout.strips_tag && Item.tag != Layout.counts_tag)
+			Out.u32(0);
+		else if (Item.inline_data.empty() && Blocks.size() == 1)
+			Out.u32(static_cast<std::uint32_t>(Item.tag == Layout.strips_tag ? Layout.block_at[0] : Blocks[0].size() - static_cast<std::size_t>(Tiff.declared_short)));
+		else
+			Out.u32(static_cast<std::uint32_t>(Item.at));
+	}
+	else
+	{
+		for (std::size_t i = 0; i < 4; ++i)
+			Out.u8(i < Item.inline_data.size() ? Item.inline_data[i] : 0);
+	}
+}
+
+// the data of the entries too long for the table
+void write_entry_data(writer &Out, std::vector<entry> const &Entries)
+{
+	for (auto const &item : Entries)
+	{
+		if (item.data.size() <= 4)
+			continue;
+		for (auto const byte : item.data)
+			Out.u8(byte);
+		if (item.data.size() & 1)
+			Out.u8(0);
+	}
+}
+
+// the places and the lengths of the blocks, and the blocks
+void write_blocks(writer &Out, tiff const &Tiff, std::vector<std::vector<std::uint8_t>> const &Blocks, tiff_layout const &Layout)
+{
+	for (std::size_t i = 0; i < Blocks.size(); ++i)
+		Out.u32(static_cast<std::uint32_t>(Layout.block_at[i]));
+	for (auto const &block : Blocks)
+		Out.u32(static_cast<std::uint32_t>(block.size() - static_cast<std::size_t>(Tiff.declared_short)));
+	for (auto const &block : Blocks)
+	{
+		for (auto const byte : block)
+			Out.u8(byte);
+		if (block.size() & 1)
+			Out.u8(0);
+	}
+}
+
+std::vector<std::uint8_t> make_tiff(tiff const &Tiff)
+{
+	bool const little{Tiff.little};
+	auto const blocks{picture_blocks(Tiff)};
+	// the entries: the long ones outside of the table go after the blocks
+	auto const entries{tiff_entries(Tiff)};
+	auto const layout{lay_out(Tiff, entries, blocks)};
 	writer out{little};
 	out.u8(little ? 'I' : 'M');
 	out.u8(little ? 'I' : 'M');
 	out.u16(42);
 	out.u32(8);
-	out.u16(static_cast<std::uint32_t>(table_entries));
-	// the table by tag, as the format asks
-	struct row
-	{
-		std::uint32_t tag;
-		std::uint32_t type;
-		std::uint32_t count;
-		std::vector<std::uint8_t> inline_data;
-		std::size_t at;
-	};
-	std::vector<row> rows;
-	for (std::size_t i = 0; i < entries.size(); ++i)
-		rows.push_back({entries[i].tag, entries[i].type, entries[i].count, entries[i].data, places[i]});
-	if (Tiff.strips)
-		rows.push_back({strips_tag, 4, static_cast<std::uint32_t>(blocks.size()), {}, blocks_table});
-	else
-		rows.push_back({999, 4, 1, {}, 0});
-	if (Tiff.counts)
-		rows.push_back({counts_tag, 4, static_cast<std::uint32_t>(blocks.size()), {}, counts_table});
-	std::ranges::sort(rows, {}, &row::tag);
-	for (auto const &item : rows)
-	{
-		out.u16(item.tag);
-		out.u16(item.type);
-		out.u32(item.count);
-		if (item.inline_data.empty() || item.inline_data.size() > 4)
-		{
-			if (item.inline_data.empty() && item.tag != strips_tag && item.tag != counts_tag)
-				out.u32(0);
-			else if (item.inline_data.empty() && blocks.size() == 1)
-				out.u32(static_cast<std::uint32_t>(item.tag == strips_tag ? block_at[0] : blocks[0].size() - static_cast<std::size_t>(Tiff.declared_short)));
-			else
-				out.u32(static_cast<std::uint32_t>(item.at));
-		}
-		else
-		{
-			for (std::size_t i = 0; i < 4; ++i)
-				out.u8(i < item.inline_data.size() ? item.inline_data[i] : 0);
-		}
-	}
+	out.u16(static_cast<std::uint32_t>(layout.table_entries));
+	for (auto const &item : table_rows(Tiff, entries, blocks.size(), layout))
+		write_row(out, item, Tiff, blocks, layout);
 	out.u32(0);
-	for (auto const &item : entries)
-		if (item.data.size() > 4)
-		{
-			for (auto const byte : item.data)
-				out.u8(byte);
-			if (item.data.size() & 1)
-				out.u8(0);
-		}
-	for (std::size_t i = 0; i < blocks.size(); ++i)
-		out.u32(static_cast<std::uint32_t>(block_at[i]));
-	for (auto const &block : blocks)
-		out.u32(static_cast<std::uint32_t>(block.size() - static_cast<std::size_t>(Tiff.declared_short)));
-	for (auto const &block : blocks)
-	{
-		for (auto const byte : block)
-			out.u8(byte);
-		if (block.size() & 1)
-			out.u8(0);
-	}
+	write_entry_data(out, entries);
+	write_blocks(out, Tiff, blocks, layout);
 	auto result{std::move(out.bytes())};
 	result.resize(result.size() - std::min<std::size_t>(result.size(), static_cast<std::size_t>(Tiff.truncate)));
 	if (Tiff.keep > 0 && Tiff.keep < result.size())
@@ -431,7 +508,7 @@ terrain_answer ask_terrain(std::string const &Options, std::vector<std::uint8_t>
 	write_sources("terrain case wcs crs=2180 offset=0 url=" + url + " " + Options + "\n");
 	write_bytes(cached("case", url, ".tif"), File);
 	editor_http::client client;
-	std::vector<float> heights(36, Start);
+	std::vector heights(36, Start);
 	std::string error;
 	auto const ok{editor_foreign::terrain(client, 500000.0, 400000.0, 1.0, 6, 6, heights, -100.f, error, [] { return false; })};
 	return {ok, error, rounded_values(heights)};
@@ -471,7 +548,7 @@ double with_holes(int const C, int const R)
 std::vector<scenario> terrain_scenarios()
 {
 	std::vector<scenario> list;
-	auto const add = [&list](std::string const &Name, tiff const &Tiff, std::string const &Options = {}) { list.push_back({Name, Options, make_tiff(Tiff)}); };
+	auto const add = [&list](std::string const &Name, tiff const &Tiff, std::string const &Options = {}) { list.emplace_back(Name, Options, make_tiff(Tiff)); };
 	add("float32 in strips", tiff{});
 	add("float32 big endian", changed([](tiff &T) { T.little = false; }));
 	add("float64", changed([](tiff &T) { T.bits = 64; }));
@@ -715,7 +792,7 @@ std::vector<std::uint8_t> png(int const Size, int const Seed, int const Width = 
 }
 
 // the tiles of a level of an XYZ service: every one of them, a picture of Size pixels each, the ones named in Odd made otherwise
-files_t tiles_of(std::string const &Name, int const Zoom, int const Size, std::vector<std::pair<std::pair<int, int>, std::vector<std::uint8_t>>> const &Odd = {})
+files_t tiles_of(fs::path const &Name, int const Zoom, int const Size, std::vector<std::pair<std::pair<int, int>, std::vector<std::uint8_t>>> const &Odd = {})
 {
 	files_t files;
 	// the ones around the place the grids of the tests are at (tile_corner)
@@ -769,7 +846,7 @@ struct source_files
 std::vector<scenario> imagery_scenarios()
 {
 	std::vector<scenario> list;
-	auto const add = [&list](std::string const &Name, tiff const &Tiff) { list.push_back({Name, "", make_tiff(Tiff)}); };
+	auto const add = [&list](std::string const &Name, tiff const &Tiff) { list.emplace_back(Name, "", make_tiff(Tiff)); };
 	auto const rgb = [](tiff &T) {
 		T.samples = 3;
 		T.format = 1;
@@ -891,15 +968,15 @@ std::vector<tile_case> tile_cases()
 	auto const [x0, y0] = corner(5, 0, 0);
 	auto const odd = [&](int const Dx, int const Dy, std::vector<std::uint8_t> const &Data) { return std::pair{std::pair{x0 + Dx, y0 + Dy}, Data}; };
 	std::string const line{"zoom=5 url=https://tiles.invalid/{z}/{x}/{y}.png"};
-	list.push_back({"all tiles", line, tiles_of("case", 5, 4)});
-	list.push_back({"a tile empty", line, tiles_of("case", 5, 4, {odd(-1, -1, {})})});
-	list.push_back({"every tile empty", line, tiles_of("case", 5, 4, {odd(-1, -1, {}), odd(0, -1, {}), odd(-1, 0, {}), odd(0, 0, {})})});
+	list.emplace_back("all tiles", line, tiles_of("case", 5, 4));
+	list.emplace_back("a tile empty", line, tiles_of("case", 5, 4, {odd(-1, -1, {})}));
+	list.emplace_back("every tile empty", line, tiles_of("case", 5, 4, {odd(-1, -1, {}), odd(0, -1, {}), odd(-1, 0, {}), odd(0, 0, {})}));
 	std::vector<std::uint8_t> garbage{0x89, 'P', 'N', 'G', 1, 2, 3, 4, 5, 6, 7, 8};
-	list.push_back({"a tile spoiled", line, tiles_of("case", 5, 4, {odd(0, -1, garbage)})});
-	list.push_back({"a tile not square", line, tiles_of("case", 5, 4, {odd(-1, 0, png(4, 1, 6))})});
-	list.push_back({"a tile of another size", line, tiles_of("case", 5, 4, {odd(0, 0, png(8, 2))})});
-	list.push_back({"the first tile bigger", line, tiles_of("case", 5, 4, {odd(-1, -1, png(8, 2))})});
-	list.push_back({"the tiles bigger than any", line, tiles_of("case", 5, 8)});
+	list.emplace_back("a tile spoiled", line, tiles_of("case", 5, 4, {odd(0, -1, garbage)}));
+	list.emplace_back("a tile not square", line, tiles_of("case", 5, 4, {odd(-1, 0, png(4, 1, 6))}));
+	list.emplace_back("a tile of another size", line, tiles_of("case", 5, 4, {odd(0, 0, png(8, 2))}));
+	list.emplace_back("the first tile bigger", line, tiles_of("case", 5, 4, {odd(-1, -1, png(8, 2))}));
+	list.emplace_back("the tiles bigger than any", line, tiles_of("case", 5, 8));
 	{
 		auto stop{tile_case{"a tile missing and the transfer given up", line, tiles_of("case", 5, 4, {})}};
 		stop.stop = true;
@@ -915,11 +992,11 @@ std::vector<tile_case> tile_cases()
 		list.push_back(big);
 	}
 	// terrain tiles
-	list.push_back({"terrarium", "encoding=terrarium zoom=5 url=https://tiles.invalid/{z}/{x}/{y}.png", tiles_of("case", 5, 4), true});
-	list.push_back({"terrarium, a tile empty", "encoding=terrarium zoom=5 url=https://tiles.invalid/{z}/{x}/{y}.png", tiles_of("case", 5, 4, {odd(-1, -1, {})}), true});
-	list.push_back({"terrain tiles not terrarium", "zoom=5 url=https://tiles.invalid/{z}/{x}/{y}.png", tiles_of("case", 5, 4), true});
-	list.push_back({"terrarium, a tile of another size", "encoding=terrarium zoom=5 url=https://tiles.invalid/{z}/{x}/{y}.png", tiles_of("case", 5, 4, {odd(0, 0, png(8, 2))}), true});
-	list.push_back({"terrarium, a tile spoiled", "encoding=terrarium zoom=5 url=https://tiles.invalid/{z}/{x}/{y}.png", tiles_of("case", 5, 4, {odd(0, 0, garbage)}), true});
+	list.emplace_back("terrarium", "encoding=terrarium zoom=5 url=https://tiles.invalid/{z}/{x}/{y}.png", tiles_of("case", 5, 4), true);
+	list.emplace_back("terrarium, a tile empty", "encoding=terrarium zoom=5 url=https://tiles.invalid/{z}/{x}/{y}.png", tiles_of("case", 5, 4, {odd(-1, -1, {})}), true);
+	list.emplace_back("terrain tiles not terrarium", "zoom=5 url=https://tiles.invalid/{z}/{x}/{y}.png", tiles_of("case", 5, 4), true);
+	list.emplace_back("terrarium, a tile of another size", "encoding=terrarium zoom=5 url=https://tiles.invalid/{z}/{x}/{y}.png", tiles_of("case", 5, 4, {odd(0, 0, png(8, 2))}), true);
+	list.emplace_back("terrarium, a tile spoiled", "encoding=terrarium zoom=5 url=https://tiles.invalid/{z}/{x}/{y}.png", tiles_of("case", 5, 4, {odd(0, 0, garbage)}), true);
 	return list;
 }
 
@@ -960,7 +1037,7 @@ tile_answer ask_tiles(tile_case const &Case)
 	std::string error;
 	if (Case.terrain)
 	{
-		std::vector<float> heights(static_cast<std::size_t>(Case.pixels) * Case.rows, -101.f);
+		std::vector heights(static_cast<std::size_t>(Case.pixels) * Case.rows, -101.f);
 		auto const ok{editor_foreign::terrain(client, west, north, Case.pixel, Case.pixels, Case.rows, heights, -100.f, error, stop)};
 		return {ok, error, rounded_values(heights)};
 	}
@@ -985,39 +1062,55 @@ enum class given
 	nothing_at_all // not even the grid
 };
 
+// the odd values: no number, the value of nothing, an infinite one and the ground, one after another
+float odd_value(int const Column, int const Row, float const Ground)
+{
+	switch ((Column + Row) % 4)
+	{
+	case 0:
+		return std::numeric_limits<float>::quiet_NaN();
+	case 1:
+		return -100.f;
+	case 2:
+		return std::numeric_limits<float>::infinity();
+	default:
+		return Ground;
+	}
+}
+
+// the height at Column and Row which is there already: the Ground, or -101 where there is none
+float given_value(given const Given, int const Column, int const Row, float const Ground)
+{
+	using enum given;
+	switch (Given)
+	{
+	case everything:
+		return Ground;
+	case left_half:
+		return Column < 3 ? Ground : -101.f;
+	case top:
+		return Row < 2 ? Ground : -101.f;
+	case corner:
+		return Column == 0 && Row == 0 ? Ground : -101.f;
+	case all_but_one:
+		return Column == 3 && Row == 3 ? -101.f : Ground;
+	case odd_values:
+		return odd_value(Column, Row, Ground);
+	default:
+		return -101.f;
+	}
+}
+
 std::vector<float> heights_given(given const Given)
 {
 	if (Given == given::nothing_at_all)
 		return {};
-	std::vector<float> heights(36, -101.f);
+	std::vector heights(36, -101.f);
 	for (int row = 0; row < 6; ++row)
 		for (int column = 0; column < 6; ++column)
 		{
-			auto &value{heights[static_cast<std::size_t>(row) * 6 + column]};
 			auto const ground{200.f + static_cast<float>(column) + 0.5f * static_cast<float>(row)};
-			switch (Given)
-			{
-			case given::everything:
-				value = ground;
-				break;
-			case given::left_half:
-				value = column < 3 ? ground : -101.f;
-				break;
-			case given::top:
-				value = row < 2 ? ground : -101.f;
-				break;
-			case given::corner:
-				value = column == 0 && row == 0 ? ground : -101.f;
-				break;
-			case given::all_but_one:
-				value = column == 3 && row == 3 ? -101.f : ground;
-				break;
-			case given::odd_values:
-				value = (column + row) % 4 == 0 ? std::numeric_limits<float>::quiet_NaN() : (column + row) % 4 == 1 ? -100.f : (column + row) % 4 == 2 ? std::numeric_limits<float>::infinity() : ground;
-				break;
-			default:
-				break;
-			}
+			heights[static_cast<std::size_t>(row) * 6 + column] = given_value(Given, column, row, ground);
 		}
 	return heights;
 }
@@ -1140,7 +1233,7 @@ template <typename Cases, typename Table, typename Run> void check_table(Cases c
 	}
 }
 
-expectation const terrain_golden[] = {
+auto const terrain_golden = std::to_array<expectation>({
 	{"float32 in strips", true, "", " 110.00 112.00 114.00 116.00 118.00 120.", 0x4e3ea283e876365cULL},
 	{"float32 big endian", true, "", " 110.00 112.00 114.00 116.00 118.00 120.", 0x4e3ea283e876365cULL},
 	{"float64", true, "", " 110.00 112.00 114.00 116.00 118.00 120.", 0x4e3ea283e876365cULL},
@@ -1218,9 +1311,9 @@ expectation const terrain_golden[] = {
 	{"colour of 8 bits as terrain", false, "case: the terrain of case isn't a GeoTIFF this can read", " -101.00 -101.00 -101.00 -101.00 -101.00", 0x56394a4d52870525ULL},
 	{"colour with alpha of 8 bits as terrain", false, "case: the terrain of case isn't a GeoTIFF this can read", " -101.00 -101.00 -101.00 -101.00 -101.00", 0x56394a4d52870525ULL},
 	{"colour in tiles as terrain", false, "case: the terrain of case isn't a GeoTIFF this can read", " -101.00 -101.00 -101.00 -101.00 -101.00", 0x56394a4d52870525ULL},
-};
+});
 
-expectation const imagery_golden[] = {
+auto const imagery_golden = std::to_array<expectation>({
 	{"rgb strips", true, "", " 110 20 20 255 112 30 20 255 114 40 20 2", 0x86f26c1fee4a2b62ULL},
 	{"rgba strips", true, "", " 110 20 20 253 112 30 20 252 114 40 20 2", 0x69a78900fd84ea2aULL},
 	{"rgb big endian", true, "", " 110 20 20 255 112 30 20 255 114 40 20 2", 0x86f26c1fee4a2b62ULL},
@@ -1237,9 +1330,9 @@ expectation const imagery_golden[] = {
 	{"heights as imagery", false, "case: the imagery of case is a TIFF this can't read (8-bit RGB/RGBA, not compressed or deflated)", " 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0", 0x5102f00da1e789a5ULL},
 	{"a pixel beside the picture", true, "", " 0 0 0 0 0 0 0 0 0 0 0 0 109 0 30 255 11", 0xcde80340b9c5f9c2ULL},
 	{"a coarse picture", true, "", " 109 17 18 253 110 22 18 253 111 27 18 2", 0x9d8bc037f8b8f831ULL},
-};
+});
 
-expectation const tiles_golden[] = {
+auto const tiles_golden = std::to_array<expectation>({
 	{"all tiles", true, "", " 112 92 146 223 112 92 146 223 112 92 14", 0xae780aac045984a1ULL},
 	{"a tile empty", true, "", " 151 75 140 159 151 75 140 159 151 75 14", 0x04a9a478bd24ddddULL},
 	{"every tile empty", true, "", " 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0", 0x5102f00da1e789a5ULL},
@@ -1255,9 +1348,9 @@ expectation const tiles_golden[] = {
 	{"terrain tiles not terrarium", true, "", " -101.00 -101.00 -101.00 -101.00 -101.00", 0x56394a4d52870525ULL},
 	{"terrarium, a tile of another size", true, "", " -28792.36 -28792.36 -28792.36 26759.53 ", 0x8540904cba94e0c3ULL},
 	{"terrarium, a tile spoiled", false, "case: a tile of case couldn't be decoded", " -101.00 -101.00 -101.00 -101.00 -101.00", 0x56394a4d52870525ULL},
-};
+});
 
-expectation const fills_golden[] = {
+auto const fills_golden = std::to_array<expectation>({
 	{"everything there already", true, "", " 200.00 201.00 202.00 203.00 204.00 205.", 0x6fa8555113d84ad7ULL},
 	{"no sources", true, "", " -101.00 -101.00 -101.00 -101.00 -101.00", 0x56394a4d52870525ULL},
 	{"the whole grid from one source", true, "", " 110.00 112.00 114.00 116.00 118.00 120.", 0x4e3ea283e876365cULL},
@@ -1285,6 +1378,117 @@ expectation const fills_golden[] = {
 	{"no source is a GeoTIFF", false, "b: the terrain of b isn't a GeoTIFF this can read", " -101.00 -101.00 -101.00 -101.00 -101.00", 0x56394a4d52870525ULL},
 	{"every source has nothing there", true, "", " -101.00 -101.00 -101.00 -101.00 -101.00", 0x56394a4d52870525ULL},
 	{"a source of another area", true, "", " -101.00 -101.00 -101.00 -101.00 -101.00", 0x56394a4d52870525ULL},
+});
+
+// ---------------------------------------------------------------------------------------------
+// several sources of imagery one under the other, under what was there before them (compose in editorForeign.cpp)
+
+struct compose_case
+{
+	std::string name;
+	std::string sources; // the lines of the sources file
+	files_t files;
+	std::vector<std::uint8_t> given; // what was there, empty: nothing
+	std::string layer; // a map layer asked for by its name, empty: the orthophoto
+};
+
+std::string const kComposeA{"https://source.invalid/a.tif"};
+std::string const kComposeB{"https://source.invalid/b.tif"};
+
+std::vector<std::uint8_t> imagery_of(int const ClearColumns, bool const Alpha, bool const Other = false, bool const Black = false)
+{
+	tiff picture;
+	picture.samples = Alpha ? 4 : 3;
+	picture.format = 1;
+	picture.bits = 8;
+	picture.clear_columns = ClearColumns;
+	if (Other)
+		picture.value = [](int const C, int const R) { return 30.0 + 5.0 * C + R; };
+	if (Black)
+		picture.value = [](int, int) { return 0.0; };
+	return make_tiff(picture);
+}
+
+std::vector<std::uint8_t> spoiled_imagery()
+{
+	tiff picture;
+	picture.samples = 3;
+	picture.format = 1;
+	picture.bits = 8;
+	picture.truncate = 60;
+	return make_tiff(picture);
+}
+
+// what was there: the columns left of Opaque whole, the one at Opaque half, the rest nothing
+std::vector<std::uint8_t> given_imagery(int const Opaque)
+{
+	std::vector<std::uint8_t> rgba;
+	for (int row = 0; row < 6; ++row)
+		for (int column = 0; column < 6; ++column)
+		{
+			rgba.push_back(static_cast<std::uint8_t>(200 - row * 10));
+			rgba.push_back(static_cast<std::uint8_t>(20 + column * 30));
+			rgba.push_back(90);
+			rgba.push_back(static_cast<std::uint8_t>(column < Opaque ? 255 : column == Opaque ? 128 : 0));
+		}
+	return rgba;
+}
+
+std::string two_sources(std::string const &Options = "")
+{
+	return "ortho a wcs crs=2180 priority=1 url=" + kComposeA + " " + Options + "\northo b wcs crs=2180 priority=2 url=" + kComposeB + " " + Options + "\n";
+}
+
+std::vector<compose_case> compose_cases()
+{
+	std::vector<compose_case> list;
+	auto const files = [](std::vector<std::uint8_t> const &A, std::vector<std::uint8_t> const &B) {
+		return files_t{{cached("a", kComposeA, ".img"), A}, {cached("b", kComposeB, ".img"), B}};
+	};
+	list.push_back({"the first source with clear columns, the second under it", two_sources(), files(imagery_of(3, true), imagery_of(0, false, true))});
+	list.push_back({"the first source opaque, the second not asked", two_sources(), files(imagery_of(0, false), spoiled_imagery())});
+	list.push_back({"the first source failing, the second fills", two_sources(), files(spoiled_imagery(), imagery_of(0, false, true))});
+	list.push_back({"the first source with nothing there, the second fills", two_sources(), files({}, imagery_of(0, false, true))});
+	list.push_back({"no source gives all of it", two_sources(), files(imagery_of(2, true), imagery_of(4, true, true))});
+	list.push_back({"under what was there, its edge faded", two_sources(), files(imagery_of(2, true), imagery_of(0, false, true)), given_imagery(3)});
+	list.push_back({"under what was there, no fading", two_sources("feather=0"), files(imagery_of(2, true), imagery_of(0, false, true)), given_imagery(3)});
+	list.push_back({"what was there over all of it", two_sources(), files(spoiled_imagery(), spoiled_imagery()), given_imagery(6)});
+	list.push_back({"a black picture of the orthophoto", two_sources(), files(imagery_of(0, false, false, true), imagery_of(0, false, true))});
+	{
+		compose_case map{"a black picture of a map layer", "map m wcs crs=2180 url=" + kComposeA + "\nmap n wcs crs=2180 url=" + kComposeB + "\n", {}, {}, "m"};
+		map.files = {{editor_foreign::terrain_cache() / "maps" / "m" / (std::format("{:016x}", fnv(kComposeA)) + ".img"), imagery_of(0, false, false, true)},
+		             {editor_foreign::terrain_cache() / "maps" / "n" / (std::format("{:016x}", fnv(kComposeB)) + ".img"), spoiled_imagery()}};
+		list.push_back(map);
+	}
+	return list;
+}
+
+imagery_answer ask_compose(compose_case const &Case)
+{
+	write_sources(Case.sources);
+	for (auto const &[path, data] : Case.files)
+		write_bytes(path, data);
+	editor_http::client client;
+	auto rgba{Case.given};
+	std::string error;
+	editor_foreign::area const area{500000.0, 400000.0 - 6.0, 500006.0, 400000.0};
+	auto const stop{[] { return false; }};
+	auto const ok{Case.layer.empty() ? editor_foreign::ortho(client, area, 6, rgba, editor_foreign::terrain_cache(), error, stop)
+	                                 : editor_foreign::layer(client, Case.layer, area, 6, rgba, editor_foreign::terrain_cache(), error, stop)};
+	return {ok, error, bytes_text(rgba)};
+}
+
+expectation const compose_golden[] = {
+	{"the first source with clear columns, the second under it", true, "", " 42 20 20 255 111 30 20 255 113 40 20 25", 0xf1c8710ab0ed4e02ULL},
+	{"the first source opaque, the second not asked", true, "", " 110 20 20 255 112 30 20 255 114 40 20 2", 0x86f26c1fee4a2b62ULL},
+	{"the first source failing, the second fills", false, "a: the imagery of a is a TIFF this can't read (8-bit RGB/RGBA, not compressed or deflated)", " 42 20 20 255 47 30 20 255 52 40 20 255 ", 0xee06a8803b034712ULL},
+	{"the first source with nothing there, the second fills", true, "", " 42 20 20 255 47 30 20 255 52 40 20 255 ", 0xee06a8803b034712ULL},
+	{"no source gives all of it", true, "", " 110 20 20 253 112 30 20 252 113 40 20 2", 0x122483e8768c7804ULL},
+	{"under what was there, its edge faded", true, "", " 136 20 41 255 129 34 34 255 122 44 27 2", 0x1d66bad919a39c7cULL},
+	{"under what was there, no fading", true, "", " 200 20 90 255 200 50 90 255 200 80 90 2", 0xe27457f08eccfda8ULL},
+	{"what was there over all of it", true, "", " 200 20 90 255 200 50 90 255 200 80 90 2", 0x3f9ad2005205bd35ULL},
+	{"a black picture of the orthophoto", true, "", " 0 20 20 255 0 30 20 255 0 40 20 255 0 5", 0xdc26e0ae49507139ULL},
+	{"a black picture of a map layer", true, "", " 0 20 20 255 0 30 20 255 0 40 20 255 0 5", 0xdc26e0ae49507139ULL},
 };
 
 } // namespace
@@ -1319,4 +1523,10 @@ TEST_CASE("foreign terrain: filling what is missing keeps its answers")
 {
 	auto const items{fill_cases()};
 	check_table(items, fills_golden, [](fill_case const &Item) { return run_fill(Item); });
+}
+
+TEST_CASE("foreign imagery: several sources one under the other keep their answers")
+{
+	auto const items{compose_cases()};
+	check_table(items, compose_golden, [](compose_case const &Item) { return ask_compose(Item); });
 }

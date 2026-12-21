@@ -1421,6 +1421,7 @@ std::vector<std::byte> write(model const &Model, write_options const &Options) {
 }
 
 std::vector<std::byte> write_model(model const &Model, write_options const &Options) {
+	using enum eu07m::stream_codec;
 	file_builder builder;
 	builder.add(section::strings, true, section_alignment, encode_strings(Model.strings));
 	builder.table(section::name_index, Model.name_index, false);
@@ -1446,15 +1447,15 @@ std::vector<std::byte> write_model(model const &Model, write_options const &Opti
 	builder.stream(section::key_times, Model.key_times, false);
 	builder.stream(section::key_vectors, Model.key_vectors, false);
 	builder.stream(section::key_rotations, Model.key_rotations, false);
-	builder.stream(section::positions, Model.positions, true, stream_codec::vertices);
-	builder.stream(section::attributes, Model.vertex_attributes, true, stream_codec::vertices);
-	builder.stream(section::skin_weights, Model.weights, false, stream_codec::vertices);
-	builder.stream(section::skin_weights_wide, Model.weights_wide, false, stream_codec::vertices);
-	builder.stream(section::userdata, Model.vertex_userdata, false, stream_codec::vertices);
+	builder.stream(section::positions, Model.positions, true, vertices);
+	builder.stream(section::attributes, Model.vertex_attributes, true, vertices);
+	builder.stream(section::skin_weights, Model.weights, false, vertices);
+	builder.stream(section::skin_weights_wide, Model.weights_wide, false, vertices);
+	builder.stream(section::userdata, Model.vertex_userdata, false, vertices);
 	// required once present: the primitives which follow it draw wrong without it
-	builder.stream(section::bindings, Model.bindings, false == Model.bindings.empty(), stream_codec::vertices);
-	builder.stream(section::indices16, Model.indices16, false, stream_codec::indices);
-	builder.stream(section::indices32, Model.indices32, false, stream_codec::indices);
+	builder.stream(section::bindings, Model.bindings, false == Model.bindings.empty(), vertices);
+	builder.stream(section::indices16, Model.indices16, false, indices);
+	builder.stream(section::indices32, Model.indices32, false, indices);
 	for (auto const &section : Model.unknown)
 		builder.raw(section.id, section.flags, section.data);
 	return builder.finish(Model, Options);

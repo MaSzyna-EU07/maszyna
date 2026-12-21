@@ -218,19 +218,23 @@ void gpu_particles::simulate_smoke(particle_manager &Particles, glm::dvec3 const
 		auto &record{m_sourcerecords[i]};
 		auto const spawns{(pool.size > 0) ? std::min(state.spawns, pool.size) : 0u};
 		record.pool = glm::uvec4{pool.first, pool.size, pool.head, spawns};
+		// the span of the vehicle and the velocity it carries the particles with are in the world's axes, the velocities of the
+		// particles in the local axes of the body at the emitter (axis_*): taken into those
+		auto const carried{glm::vec3{world_geometry::to_local(state.location, glm::dvec3{state.carried})}};
+		auto const span{glm::vec3{world_geometry::to_local(state.location, glm::dvec3{state.span})}};
 		// w of the location, the previous location and the motion: the velocity added to the particles born (smoke_source::gpu_state::carried)
-		record.location = glm::vec4{glm::vec3{state.location - m_origin}, state.carried.x};
-		record.previous = glm::vec4{glm::vec3{state.previous - m_origin}, state.carried.y};
+		record.location = glm::vec4{glm::vec3{state.location - m_origin}, carried.x};
+		record.previous = glm::vec4{glm::vec3{state.previous - m_origin}, carried.y};
 		record.launch = glm::vec4{state.inclination[0], state.inclination[1], state.velocity[0], state.velocity[1]};
 		record.initial = glm::vec4{state.size[0], state.size[1], state.opacity[0], state.opacity[1]};
 		record.sizechange = glm::vec4{state.sizechange[0], state.sizechange[1], state.sizechange[2], state.spread};
 		record.opacitychange = glm::vec4{state.opacitychange[0], state.opacitychange[1], state.opacitychange[2], 0.f};
-		record.motion = glm::vec4{state.rise, state.damping, state.risemin, state.carried.z};
+		record.motion = glm::vec4{state.rise, state.damping, state.risemin, carried.z};
 		record.settling = glm::vec4{state.settling, state.drag, state.settles ? 1.f : 0.f, state.fadein};
 		// w of the colour: what the light of the particles is multiplied by (smoke_source::gpu_state::brightness)
 		record.color = glm::vec4{glm::clamp(state.color, glm::vec3{0.f}, glm::vec3{1.f}), state.brightness};
 		record.oldcolor = glm::vec4{glm::clamp(state.color * oldlight * state.brightness, glm::vec3{0.f}, glm::vec3{1.f}), 0.f};
-		record.span = glm::vec4{state.span, state.across ? 1.f : 0.f};
+		record.span = glm::vec4{span, state.across ? 1.f : 0.f};
 		// the particles rise and the wind blows in the local axes of the body at the emitter, as on the cpu (smoke_source::update())
 		auto const toworld{local_axes(state.location)};
 		record.axis_x = glm::vec4{glm::vec3{toworld[0]}, 0.f};

@@ -752,6 +752,7 @@ bool vulkan14_renderer::Render()
 	scene.cabprobe.begin_frame(value);
 	scene.skyocclusion.begin_frame(value);
 	scene.snowwake.BeginFrame(value, slot);
+	scene.snowCells.BeginFrame(value);
 	if (scene.terrain)
 	{
 		// textures of new heightmap terrain layers go to the arrays the terrain shader reads them from
@@ -852,16 +853,18 @@ bool vulkan14_renderer::Render()
 		scene.images_ready = true;
 		std::vector const standins{scene.shadow_empty.get(),           scene.env_empty.get(),   scene.volume_empty.get(),   scene.cube_shadow_empty.get(),
 		                                          scene.headlight_shadow_empty.get(), scene.depth_empty.get(), scene.cabprobe_empty.get(), scene.skyocclusion_heights_empty.get(),
-		                                          scene.skyocclusion_empty.get(),     scene.snowwake_empty.get()};
+		                                          scene.skyocclusion_empty.get(),     scene.snowwake_empty.get(),  scene.snowCellsEmpty.get()};
 		std::vector<vk14::image_use> clears;
 		for (auto *image : standins)
 		{
 			clears.push_back(vk14::use_of(*image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_2_CLEAR_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT));
 		}
 		ctx.passes.begin_pass("frame setup", clears);
-		// the empty shadow maps hold the farthest depth, the empty images black
+		// the empty shadow maps hold the farthest depth, the empty images black, the empty cells of the snow a cell of nothing
+		// (no surface of the snow, no ceiling: snow.glsl)
 		VkClearDepthStencilValue const farthest{0.f, 0};
 		VkClearColorValue const black{{0.f, 0.f, 0.f, 0.f}};
+		VkClearColorValue const nocell{{-1.0e4f, 0.f, 1.0e4f, 0.f}};
 		std::vector<vk14::image_use> uses;
 		for (auto *image : standins)
 		{
@@ -872,7 +875,7 @@ bool vulkan14_renderer::Render()
 			}
 			else
 			{
-				m_commands->clear_color_image(image->handle(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &black, 1, &subresourceRange);
+				m_commands->clear_color_image(image->handle(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, (image == scene.snowCellsEmpty.get()) ? &nocell : &black, 1, &subresourceRange);
 			}
 			uses.push_back(vk14::use_of(*image, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, sampled_stage, sampled_access));
 		}
@@ -1002,6 +1005,11 @@ bool vulkan14_renderer::Render()
 	scene.skyocclusion.flush(m_commands);
 	// and the map of the haze of the snow, laid out with the weather block of the frame (update_weather())
 	scene.snowwake.Flush(m_commands);
+	// the drifts of the snow, from the maps as they are now and the weather block of the frame
+	if (simulation::is_ready && (false == Global.gfx_skiprendering))
+	{
+		updateSnow();
+	}
 	// the sleeper records of tracks out of sight for a while, and the records of the models drawn on their own
 	Expire_Indirect_Records();
 	// scenery lamps which get shadows in this frame. their maps hold the scenery as of the version of the instance records
@@ -1091,6 +1099,10 @@ bool vulkan14_renderer::Render()
 		if (drawscene && (viewport < scene.targets.size()) && scene.targets[viewport].output)
 		{
 			present_viewport(viewport);
+		}
+		if (auto const textureWindow{std::ranges::find(textureWindows, window, &TextureWindow::swapchain)}; textureWindow != textureWindows.end())
+		{
+			presentTextureWindow(*textureWindow);
 		}
 		if (ismain)
 		{
@@ -1709,7 +1721,8 @@ void vulkan14_renderer::render_viewport(std::size_t const Index)
 	scene_ubs.time = static_cast<float>(Timer::GetTime());
 	// the wind swaying the trees of TreeGenX, the same in every pass of the frame (tree_sway.glsl), as
 	// opengl46_renderer::setup_tree_wind() sets it: the time of the simulation wrapped where the sway begins anew
-	scene_ubs.tree_wind = glm::vec4{Global.treegenx_wind ? glm::vec3{simulation::Environment.wind()} : glm::vec3{0.f},
+	// the wind of the simulation is in the local axes of the body, the trees sway in the world's
+	scene_ubs.tree_wind = glm::vec4{Global.treegenx_wind ? glm::vec3{world_geometry::from_local(Global.pCamera.Pos, glm::dvec3{simulation::Environment.wind()})} : glm::vec3{0.f},
 	                                static_cast<float>(std::fmod(Timer::GetTime(), static_cast<double>(trees::sway_period)))};
 	// the velocities point to the last frame with the temporal anti-aliasing (temporalaa.h), where the trees swayed as its wind
 	// took them; without it, or without a last frame, the sway gives no velocity
@@ -1731,7 +1744,7 @@ void vulkan14_renderer::render_viewport(std::size_t const Index)
 		{
 			// the air the drops on the glass are blown with: the wind as the particles drift with it, less the velocity of the
 			// vehicle (V is along the front of the vehicle)
-			glm::dvec3 air{glm::dvec3{simulation::Environment.wind()} * 0.5};
+			glm::dvec3 air{world_geometry::from_local(Global.pCamera.Pos, glm::dvec3{simulation::Environment.wind()} * 0.5)};
 			if (TDynamicObject const *owner = Global.pCamera.m_owner)
 				air -= owner->VectorFront() * owner->Speed();
 			scene_ubs.rain_wind = glm::vec4{glm::vec3{air}, 0.f};
@@ -2025,6 +2038,8 @@ void vulkan14_renderer::render_viewport(std::size_t const Index)
 	{
 		ctx.passes.begin_pass("grass");
 		render_grass(future);
+		ctx.passes.begin_pass("snow");
+		renderSnow(future);
 		renderInsectPlaces(future);
 	}
 	// the moths at the lamps, in every view which draws the scenery (as the swarms were models of it)
@@ -3584,8 +3599,8 @@ void vulkan14_renderer::renderInsectPlaces(glm::mat4 const &future)
 	auto const cullface{draw.cullface};
 	draw.cullface = false;
 	apply_draw_state();
-	// the places are relative to the camera, at the origin of the view
-	model_ubs.set_modelview(glm::mat4{OpenGLMatrices.data(GL_MODELVIEW)});
+	// the places are relative to the camera, at the origin of the view, in the local axes of the body there (InsectPlaces::Gather())
+	model_ubs.set_modelview(gfx::LocalAxesView(glm::mat4{OpenGLMatrices.data(GL_MODELVIEW)}, m_renderpass.pass_camera.position()));
 	if (auto const block{push_draw_block()}; block != ~0u)
 	{
 		if (draw.set_dirty)
@@ -3663,7 +3678,8 @@ void vulkan14_renderer::renderMoths(glm::mat4 const &future)
 	auto const camera{m_renderpass.pass_camera.position()};
 	for (auto const &swarm : swarms)
 	{
-		model_ubs.set_modelview(glm::translate(view, glm::vec3{swarm.position - camera}));
+		// the moths fly in the local axes of the body at the lamp
+		model_ubs.set_modelview(gfx::LocalAxesView(glm::translate(view, glm::vec3{swarm.position - camera}), swarm.position));
 		auto const block{push_draw_block()};
 		if (block == ~0u)
 		{
@@ -3886,8 +3902,12 @@ void vulkan14_renderer::render_precipitation()
 		}
 	}
 	::glPushMatrix();
+	// the cone falls along the vertical: on a curved body it is drawn in the local axes of the body at the camera, the vectors of the
+	// world taken into them
+	if (auto const &body{world_geometry::current_body()}; body.curved())
+		::glMultMatrixd(glm::value_ptr(glm::dmat4{glm::transpose(world_geometry::local_frame(body, Global.pCamera.Pos))}));
 	// tilt the precipitation cone against the velocity vector for crude motion blur, include current wind vector while at it
-	if (auto const velocity{simulation::Environment.precipitation().m_cameramove * -1.0 + glm::dvec3{simulation::Environment.wind()} * 0.5}; glm::length2(velocity) > 0.0)
+	if (auto const velocity{world_geometry::to_local(Global.pCamera.Pos, simulation::Environment.precipitation().m_cameramove * -1.0) + glm::dvec3{simulation::Environment.wind()} * 0.5}; glm::length2(velocity) > 0.0)
 	{
 		auto const forward{glm::normalize(velocity)};
 		auto left{glm::cross(forward, {0.0, 1.0, 0.0})};
@@ -3900,7 +3920,7 @@ void vulkan14_renderer::render_precipitation()
 		auto const roll{0.5 * glm::degrees(simulation::Train->Dynamic()->Roll())};
 		if (roll != 0.0)
 		{
-			auto const forward{simulation::Train->Dynamic()->VectorFront()};
+			auto const forward{world_geometry::to_local(Global.pCamera.Pos, simulation::Train->Dynamic()->VectorFront())};
 			::glRotated(roll, forward.x, 0.0, forward.z);
 		}
 	}
@@ -4825,6 +4845,32 @@ void vulkan14_renderer::render_post(std::size_t const Index, bool const Motionbl
 	vk14::barriers(commands, {vk14::use_of(*targets.output, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, sampled_access)});
 }
 
+namespace
+{
+
+// the full screen quad of the post-processing (quad.vert) with Pipeline into the rendering begun, of the size Extent: Image at every
+// texture binding of the post set, the parameters in Constants
+void drawPostQuad(vk14::command_stream *Commands, vk14::scene_state const &Scene, void *Pipeline, VkExtent2D const &Extent, vk14::descriptor const &Image, vk14::draw_constants const &Constants)
+{
+	vk14::set_draw_state(Commands, Extent);
+	Commands->bind_pipeline(VK_PIPELINE_BIND_POINT_GRAPHICS, reinterpret_cast<VkPipeline>(Pipeline));
+	Commands->set_primitive_topology(VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP);
+	std::array<vk14::descriptor, vk14::bindings::POST_TEXTURES + 1> descriptors;
+	descriptors.fill(Image);
+	descriptors[vk14::bindings::POST_EXPOSURE_SSBO] = vk14::buffer_descriptor(Scene.exposure.data.handle(), 0, sizeof(gl::exposure_data));
+	Scene.post_set.push(Commands, Scene.post_layout, descriptors.data());
+	VkPushConstantsInfo info{};
+	info.sType = VK_STRUCTURE_TYPE_PUSH_CONSTANTS_INFO;
+	info.layout = Scene.post_layout;
+	info.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
+	info.size = sizeof(Constants);
+	info.pValues = &Constants;
+	Commands->push_constants2(&info);
+	Commands->draw(4, 1, 0, 0);
+}
+
+} // namespace
+
 // the output of a viewport drawn to its window turned upside down (decision K8), inside the rendering of the window; or to Target,
 // an image of the size of the window in the place of it (the frame generation, unorm)
 void vulkan14_renderer::present_viewport(std::size_t const Index, vk14::image const *Target, vk14::image const *Source)
@@ -4833,7 +4879,6 @@ void vulkan14_renderer::present_viewport(std::size_t const Index, vk14::image co
 	auto &scene{ctx.scene};
 	auto const &targets{scene.targets[Index]};
 	auto const &window{*ctx.windows[m_viewports[Index].window]};
-	auto const commands{m_commands};
 	auto const format{Target != nullptr ? Target->desc().format : window.format()};
 	auto const srgb{Target != nullptr ? false : window.srgb()};
 	VkExtent2D const extent{Target != nullptr ? VkExtent2D{Target->desc().extent.width, Target->desc().extent.height} : window.extent()};
@@ -4843,22 +4888,33 @@ void vulkan14_renderer::present_viewport(std::size_t const Index, vk14::image co
 	{
 		return;
 	}
-	vk14::set_draw_state(commands, extent);
-	commands->bind_pipeline(VK_PIPELINE_BIND_POINT_GRAPHICS, reinterpret_cast<VkPipeline>(pipeline));
-	commands->set_primitive_topology(VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP);
-	std::array<vk14::descriptor, vk14::bindings::POST_TEXTURES + 1> descriptors;
-	descriptors.fill(vk14::image_descriptor(ctx.sampling.clamp_linear, (Source != nullptr ? Source : targets.output.get())->view(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL));
-	descriptors[vk14::bindings::POST_EXPOSURE_SSBO] = vk14::buffer_descriptor(scene.exposure.data.handle(), 0, sizeof(gl::exposure_data));
-	scene.post_set.push(commands, scene.post_layout, descriptors.data());
+	drawPostQuad(m_commands, scene, pipeline, extent, vk14::image_descriptor(ctx.sampling.clamp_linear, (Source != nullptr ? Source : targets.output.get())->view(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL),
+	             vk14::draw_constants{});
+}
+
+// the texture of a window of python.displaywindows (texturewindow.frag), inside the rendering of the window: the part of it set by
+// python.viewport, turned upside down as the output of a viewport is
+void vulkan14_renderer::presentTextureWindow(TextureWindow const &Window)
+{
+	auto &ctx{*m_context};
+	// the window stays black till the texture has an image
+	auto const *entry{Window.texture != nullptr ? ctx.images.find(Window.texture->get_id()) : nullptr};
+	if (entry == nullptr)
+	{
+		return;
+	}
+	auto const &swapchain{*Window.swapchain};
+	// the colour encoded once on its way to the window, as the opengl renderer does it (GL_FRAMEBUFFER_SRGB, or FBOUT with
+	// gfx.shadergamma)
+	auto const pipeline{post_pipeline("texturewindow.frag", static_cast<int>(swapchain.format()), swapchain.srgb() ? 0 : 1)};
+	if (pipeline == nullptr)
+	{
+		return;
+	}
 	vk14::draw_constants constants;
-	VkPushConstantsInfo info{};
-	info.sType = VK_STRUCTURE_TYPE_PUSH_CONSTANTS_INFO;
-	info.layout = scene.post_layout;
-	info.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
-	info.size = sizeof(constants);
-	info.pValues = &constants;
-	commands->push_constants2(&info);
-	commands->draw(4, 1, 0, 0);
+	constants.data[0] = glm::vec4(Window.offset, Window.scale);
+	drawPostQuad(m_commands, ctx.scene, pipeline, swapchain.extent(),
+	             vk14::image_descriptor(entry->sampler != VK_NULL_HANDLE ? entry->sampler : ctx.sampling.clamp_linear, entry->target->view(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL), constants);
 }
 
 // a pipeline of the post-processing: quad.vert with the fragment shader, to an image of the format. the copy to a window has the
@@ -5152,7 +5208,8 @@ void vulkan14_renderer::headlight_projector(light_array::light_record const &Lig
 	Fieldofview = glm::radians(cone);
 	Projection = perspective_projection_raw(Fieldofview, 1.0, Near, 1000.0f);
 	glm::dmat4 viewmatrix{1.0};
-	viewmatrix *= glm::lookAt(Position, Position - up * 1.0 + glm::dvec3{Light.direction * 1000.f}, glm::dvec3{0.f, 1.f, 0.f});
+	// the roll of the map by the vertical of the body there: the y of the world is nearly along the beam on a curved body
+	viewmatrix *= glm::lookAt(Position, Position - up * 1.0 + glm::dvec3{Light.direction * 1000.f}, world_geometry::from_local(Position, glm::dvec3{0.0, 1.0, 0.0}));
 	Rotation = glm::mat3{glm::mat4{viewmatrix}};
 }
 

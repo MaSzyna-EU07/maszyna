@@ -68,7 +68,7 @@ struct LevelCrossing
 	double roadTo{0.0}; // and where it leaves it
 	double railFrom{0.0}; // [m] the same along the rail track
 	double railTo{0.0};
-	glm::dvec3 point{0.0}; // where the axes of the two come nearest to each other
+	glm::dvec3 point{0.0}; // where the axes of the two come nearest to each other, in the world
 	CrossingLook look;
 };
 

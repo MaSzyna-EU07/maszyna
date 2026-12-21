@@ -3615,6 +3615,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool catenary_dragging() const;
 	void catenary_drag_update();
 	void draw_catenary_overlay() const;
+	void catenary_saved(); // the scenery saved: what the conversion page knew of the files is out of date
 	void render_catenary_ui();
 	bool catenary_delete_selected();
 	bool catenary_undo(); // false: nothing of its own to take back

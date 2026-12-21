@@ -15,8 +15,8 @@ bool ui::keymapper_panel::key(int key)
 	if (!is_open || bind_active == user_command::none)
 		return false;
 
-	auto it = driverkeyboard_input::keytonamemap.find(key);
-	if (it == driverkeyboard_input::keytonamemap.end())
+	auto it = keyboard_input::keytonamemap.find(key);
+	if (it == keyboard_input::keytonamemap.end())
 		return false;
 
 	if (Global.shiftState)
@@ -66,7 +66,7 @@ void ui::keymapper_panel::render_contents()
 		if (keycode & keyboard_input::keymodifier::shift)
 			label += "shift + ";
 
-		if (auto it = driverkeyboard_input::keytonamemap.find(keycode & 0xFFFF); it != driverkeyboard_input::keytonamemap.end())
+		if (auto it = keyboard_input::keytonamemap.find(keycode & 0xFFFF); it != keyboard_input::keytonamemap.end())
 			label += it->second;
 
 		label = ToUpper(label);

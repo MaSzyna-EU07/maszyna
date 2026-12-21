@@ -206,7 +206,7 @@ TEST_CASE("cache stamp: a file not made with the logic cache replaced, or none, 
 	auto const text{folder.write("text.shapes.eu07", std::string(100, 'x'))};
 	CHECK(cache_stamp::Restamp(text, engine, oldSource, newSource).outcome == Outcome::foreign);
 	CHECK(read(text) == std::string(100, 'x'));
-	auto const cut{folder.write("cut.shapes.eu07", cacheBytes(oldSource, world_cache::layer_kind::surroundings).substr(0, 50))};
+	auto const cut{folder.write("cut.shapes.eu07", std::string_view(cacheBytes(oldSource, world_cache::layer_kind::surroundings)).substr(0, 50))};
 	CHECK(cache_stamp::Restamp(cut, engine, oldSource, newSource).outcome == Outcome::foreign);
 	CHECK(cache_stamp::Restamp(folder.path("none.shapes.eu07"), engine, oldSource, newSource).outcome == Outcome::absent);
 	CHECK_FALSE(std::filesystem::exists(folder.path("none.shapes.eu07")));
@@ -379,10 +379,10 @@ TEST_CASE("cache stamp: a read-only file is replaced by a copy re-stamped where 
 	test::scratch_folder folder{"cache_stamp_readonly"};
 	auto const before{cacheBytes(oldSource, world_cache::layer_kind::surroundings)};
 	auto const file{folder.write("td.shapes.eu07", before)};
-	using std::filesystem::perms;
-	std::filesystem::permissions(file, perms::owner_read | perms::group_read | perms::others_read, std::filesystem::perm_options::replace);
+	using enum std::filesystem::perms;
+	std::filesystem::permissions(file, owner_read | group_read | others_read, std::filesystem::perm_options::replace);
 	auto const result{cache_stamp::Restamp(file, engine, oldSource, newSource)};
-	std::filesystem::permissions(file, perms::owner_read | perms::owner_write, std::filesystem::perm_options::add);
+	std::filesystem::permissions(file, owner_read | owner_write, std::filesystem::perm_options::add);
 #ifdef _WIN32
 	CHECK(result.outcome == Outcome::failed);
 	CHECK(result.reason.ends_with("it's left as it was"));

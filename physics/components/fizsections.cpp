@@ -447,7 +447,8 @@ void physics::Vehicle::LoadFIZ_Doors(std::string const &line)
 	extract_value(Doors.has_lock, "DoorBlocked", line, "");
 	extract_value(Doors.doorLockSpeed, "DoorLockSpeed", line, "");
 	{
-		auto const remotedoorcontrol{Doors.open_control == control_t::driver || Doors.open_control == control_t::conductor || Doors.open_control == control_t::mixed};
+		using enum control_t;
+		auto const remotedoorcontrol{Doors.open_control == driver || Doors.open_control == conductor || Doors.open_control == mixed};
 
 		extract_value(Doors.voltage, "DoorVoltage", line, remotedoorcontrol ? "24" : "0");
 	}
@@ -1012,9 +1013,10 @@ void physics::Vehicle::LoadFIZ_CntrlStarts(std::string const &line)
 	}
 	// traction motor fans
 	{
+		using enum VehicleEnd;
 		auto lookup = starts.find(extract_value("MotorBlowersStart", line));
-		MotorBlowers[VehicleEnd::rear].start_type = lookup != starts.end() ? lookup->second : manual;
-		MotorBlowers[VehicleEnd::front].start_type = MotorBlowers[VehicleEnd::rear].start_type;
+		MotorBlowers[rear].start_type = lookup != starts.end() ? lookup->second : manual;
+		MotorBlowers[front].start_type = MotorBlowers[rear].start_type;
 	}
 	// what else the line contactors need to close
 	{
@@ -1121,13 +1123,6 @@ void physics::Vehicle::LoadFIZ_Power(std::string const &Line)
 
 	EnginePowerSource.SourceType = LoadFIZ_SourceDecode(extract_value("EnginePower", Line));
 	LoadFIZ_PowerParamsDecode(EnginePowerSource, "", Line);
-	/*
-	    if( ( EnginePowerSource.SourceType == TPowerSource::Generator )
-	     && ( EnginePowerSource.GeneratorEngine == TEngineType::WheelsDriven ) ) {
-	        // perpetuum mobile?
-	        ConversionError = 666;
-	    }
-	*/
 	if (Power == 0.0)
 	{
 		// jeśli nie ma mocy, np. rozrządcze EZT

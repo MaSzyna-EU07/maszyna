@@ -55,7 +55,7 @@ void save(fs::path const &folder, std::vector<std::pair<std::string, std::string
 		if (fs::exists(folder / name))
 			before = read(folder / name);
 		write(folder / name, text);
-		saved.push_back({name, before});
+		saved.emplace_back(scenery_journal::SavedFile{name, before});
 	}
 	scenery_journal::NoteSaved(folder / "test.scn", saved);
 }

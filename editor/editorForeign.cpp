@@ -248,6 +248,155 @@ bool read_number(std::string_view const Text, double &Out)
 	return parsed.ec == std::errc{} && parsed.ptr == Text.data() + Text.size();
 }
 
+// the first word of a line: what the source gives
+bool parse_kind(std::string const &What, source &Out, std::string &Problem)
+{
+	if (What == "ortho")
+		Out.what = kind::ortho;
+	else if (What == "terrain")
+		Out.what = kind::terrain;
+	else if (What == "map")
+		Out.what = kind::map;
+	else
+	{
+		Problem = "not ortho, terrain or map: " + What;
+		return false;
+	}
+	return true;
+}
+
+// the third word of a line: the service the source is
+bool parse_service(std::string const &Type, source &Out, std::string &Problem)
+{
+	if (Type == "wms")
+		Out.type = service::wms;
+	else if (Type == "wcs")
+		Out.type = service::wcs;
+	else if (Type == "xyz")
+		Out.type = service::xyz;
+	else
+	{
+		Problem = "not wms, wcs or xyz: " + Type;
+		return false;
+	}
+	return true;
+}
+
+// area=west,south,east,north
+bool parse_area(std::string const &Value, source &Out, std::string &Problem)
+{
+	std::array<double, 4> values;
+	std::istringstream parts{Value};
+	std::string part;
+	int count{0};
+	while (count < 4 && std::getline(parts, part, ',') && read_number(part, values[count]))
+		++count;
+	if (count != 4)
+	{
+		Problem = "area isn't west,south,east,north";
+		return false;
+	}
+	Out.bounded = true;
+	Out.west = values[0];
+	Out.south = values[1];
+	Out.east = values[2];
+	Out.north = values[3];
+	return true;
+}
+
+// the keys given as text (but the area); false if the key isn't one of them
+bool text_key(std::string const &Key, std::string const &Value, source &Out)
+{
+	if (Key == "url")
+		Out.url = Value;
+	else if (Key == "credit")
+	{
+		Out.credit = Value;
+		std::ranges::replace(Out.credit, '_', ' ');
+	}
+	else if (Key == "title")
+	{
+		Out.title = Value;
+		std::ranges::replace(Out.title, '_', ' ');
+	}
+	else if (Key == "encoding")
+		Out.terrarium = Value == "terrarium";
+	else if (Key == "offset" && Value == "auto")
+		Out.automatic = true;
+	else
+		return false;
+	return true;
+}
+
+// the keys given as numbers; false if the key isn't one of them
+bool number_key(std::string const &Key, double const Number, source &Out)
+{
+	if (Key == "crs")
+		Out.epsg = static_cast<int>(Number);
+	else if (Key == "resolution")
+		Out.resolution = Number;
+	else if (Key == "max")
+		Out.max_pixels = std::clamp(static_cast<int>(Number), 16, 8192);
+	else if (Key == "priority")
+		Out.priority = static_cast<int>(Number);
+	else if (Key == "zoom")
+		Out.zoom = std::clamp(static_cast<int>(Number), 0, 22);
+	else if (Key == "offset")
+	{
+		Out.automatic = false;
+		Out.offset = Number;
+	}
+	else if (Key == "blend")
+		Out.blend = std::max(0.0, Number);
+	else if (Key == "feather")
+		Out.feather = std::max(0.0, Number);
+	else if (Key == "nodata")
+	{
+		Out.has_nodata = true;
+		Out.nodata = Number;
+	}
+	else if (Key == "tile")
+		Out.tile = std::clamp(static_cast<int>(Number), 1, 16);
+	else if (Key == "magnify")
+	{
+		// a power of two, the levels of the tiles go by twos
+		Out.magnify = 1;
+		while (Out.magnify * 2 <= std::clamp(static_cast<int>(Number), 1, 64))
+			Out.magnify *= 2;
+	}
+	else
+		return false;
+	return true;
+}
+
+// one key=value word of a line
+bool parse_key(std::string const &Word, source &Out, std::string &Problem)
+{
+	auto const equals{Word.find('=')};
+	if (equals == std::string::npos)
+	{
+		Problem = "no = in " + Word;
+		return false;
+	}
+	auto const key{Word.substr(0, equals)};
+	auto const value{Word.substr(equals + 1)};
+	double number{0.0};
+	auto const numeric{read_number(value, number)};
+	if (text_key(key, value, Out))
+		return true;
+	if (key == "area")
+		return parse_area(value, Out, Problem);
+	if (false == numeric)
+	{
+		Problem = "not a number: " + Word;
+		return false;
+	}
+	if (number_key(key, number, Out))
+		return true;
+	Problem = "unknown key " + key;
+	return false;
+}
+
 bool parse_line(std::string const &Line, source &Out, std::string &Problem)
 {
 	std::istringstream words{Line};
@@ -259,125 +408,19 @@ bool parse_line(std::string const &Line, source &Out, std::string &Problem)
 		Problem = "too few words";
 		return false;
 	}
-	if (what == "ortho")
-		Out.what = kind::ortho;
-	else if (what == "terrain")
-		Out.what = kind::terrain;
-	else if (what == "map")
-		Out.what = kind::map;
-	else
-	{
-		Problem = "not ortho, terrain or map: " + what;
+	if (false == parse_kind(what, Out, Problem))
 		return false;
-	}
 	Out.name = name;
-	if (type == "wms")
-		Out.type = service::wms;
-	else if (type == "wcs")
-		Out.type = service::wcs;
-	else if (type == "xyz")
-		Out.type = service::xyz;
-	else
-	{
-		Problem = "not wms, wcs or xyz: " + type;
+	if (false == parse_service(type, Out, Problem))
 		return false;
-	}
 	if (Out.what == kind::terrain)
 		Out.blend = Out.type == service::xyz ? 150.0 : 30.0;
 	if (Out.type == service::xyz)
 		Out.epsg = 3857;
 	std::string word;
 	while (words >> word)
-	{
-		auto const equals{word.find('=')};
-		if (equals == std::string::npos)
-		{
-			Problem = "no = in " + word;
+		if (false == parse_key(word, Out, Problem))
 			return false;
-		}
-		auto const key{word.substr(0, equals)};
-		auto const value{word.substr(equals + 1)};
-		double number{0.0};
-		auto const numeric{read_number(value, number)};
-		if (key == "url")
-			Out.url = value;
-		else if (key == "credit")
-		{
-			Out.credit = value;
-			std::ranges::replace(Out.credit, '_', ' ');
-		}
-		else if (key == "title")
-		{
-			Out.title = value;
-			std::ranges::replace(Out.title, '_', ' ');
-		}
-		else if (key == "encoding")
-			Out.terrarium = value == "terrarium";
-		else if (key == "area")
-		{
-			std::array<double, 4> values;
-			std::istringstream parts{value};
-			std::string part;
-			int count{0};
-			while (count < 4 && std::getline(parts, part, ',') && read_number(part, values[count]))
-				++count;
-			if (count != 4)
-			{
-				Problem = "area isn't west,south,east,north";
-				return false;
-			}
-			Out.bounded = true;
-			Out.west = values[0];
-			Out.south = values[1];
-			Out.east = values[2];
-			Out.north = values[3];
-		}
-		else if (key == "offset" && value == "auto")
-			Out.automatic = true;
-		else if (false == numeric)
-		{
-			Problem = "not a number: " + word;
-			return false;
-		}
-		else if (key == "crs")
-			Out.epsg = static_cast<int>(number);
-		else if (key == "resolution")
-			Out.resolution = number;
-		else if (key == "max")
-			Out.max_pixels = std::clamp(static_cast<int>(number), 16, 8192);
-		else if (key == "priority")
-			Out.priority = static_cast<int>(number);
-		else if (key == "zoom")
-			Out.zoom = std::clamp(static_cast<int>(number), 0, 22);
-		else if (key == "offset")
-		{
-			Out.automatic = false;
-			Out.offset = number;
-		}
-		else if (key == "blend")
-			Out.blend = std::max(0.0, number);
-		else if (key == "feather")
-			Out.feather = std::max(0.0, number);
-		else if (key == "nodata")
-		{
-			Out.has_nodata = true;
-			Out.nodata = number;
-		}
-		else if (key == "tile")
-			Out.tile = std::clamp(static_cast<int>(number), 1, 16);
-		else if (key == "magnify")
-		{
-			// a power of two, the levels of the tiles go by twos
-			Out.magnify = 1;
-			while (Out.magnify * 2 <= std::clamp(static_cast<int>(number), 1, 64))
-				Out.magnify *= 2;
-		}
-		else
-		{
-			Problem = "unknown key " + key;
-			return false;
-		}
-	}
 	if (Out.url.empty())
 	{
 		Problem = "no url=";
@@ -744,6 +787,18 @@ class geotiff_reader
 	double m_nodata{std::numeric_limits<double>::quiet_NaN()};
 };
 
+// the bytes of one value of a field of a TIFF of the type
+std::uint32_t type_unit(std::uint32_t const Type)
+{
+	if (Type == 3 || Type == 8)
+		return 2u;
+	if (Type == 12 || Type == 5)
+		return 8u;
+	if (Type == 1 || Type == 2 || Type == 7)
+		return 1u;
+	return 4u;
+}
+
 void geotiff_reader::read_entries()
 {
 	auto const ifd{static_cast<std::size_t>(u32(4))};
@@ -752,8 +807,7 @@ void geotiff_reader::read_entries()
 	{
 		auto const at{ifd + 2 + i * 12};
 		tiff_entry value{u16(at + 2), u32(at + 4), at + 8};
-		auto const unit{value.type == 3 || value.type == 8 ? 2u : value.type == 12 || value.type == 5 ? 8u : value.type == 1 || value.type == 2 || value.type == 7 ? 1u : 4u};
-		if (unit * value.count > 4)
+		if (auto const unit{type_unit(value.type)}; unit * value.count > 4)
 			value.at = u32(at + 8);
 		m_entries[u16(at)] = value;
 	}
@@ -1139,8 +1193,7 @@ fetched fetch_service(editor_http::client &Client, source const &Source, target_
 	auto const terrain{Source.what == kind::terrain};
 	auto const path{Cache / Source.name / (hex(fnv(url)) + (terrain ? ".tif" : ".img"))};
 	std::vector<std::uint8_t> data;
-	auto const result{download(Client, url, path, terrain, data, Error, Stop)};
-	if (result != fetched::data)
+	if (auto const result{download(Client, url, path, terrain, data, Error, Stop)}; result != fetched::data)
 		return result;
 	if (auto const done{read_georeferenced(data, path, Source, terrain, Out, Error)}; done.has_value())
 		return *done;
@@ -1557,7 +1610,8 @@ double black_share(std::vector<std::uint8_t> const &Rgba)
 		return 0.0;
 	std::size_t black{0};
 	for (std::size_t i = 0; i + 3 < Rgba.size(); i += 4)
-		black += nearly_black(&Rgba[i], black_level);
+		if (nearly_black(&Rgba[i], black_level))
+			++black;
 	return static_cast<double>(black) / (static_cast<double>(Rgba.size()) / 4.0);
 }
 
@@ -1657,18 +1711,70 @@ bool layer(editor_http::client &Client, std::string const &Name, area const &Are
 
 namespace
 {
+bool opaque(std::vector<std::uint8_t> const &Image)
+{
+	for (std::size_t i = 3; i < Image.size(); i += 4)
+		if (Image[i] != 255)
+			return false;
+	return true;
+}
+
+// the pixels of the source Index put under what the sources before it left; which source is on top where it is the first
+void lay_under(std::vector<std::uint8_t> &Below, std::vector<std::uint8_t> const &Layer, std::vector<float> &Owner, std::size_t const Index, std::size_t const Count)
+{
+	for (std::size_t i = 0; i < Count; ++i)
+	{
+		auto *pixel{&Below[i * 4]};
+		auto const *add{&Layer[i * 4]};
+		if (pixel[3] == 255 || add[3] == 0)
+			continue;
+		if (Owner[i] < 0.f && add[3] >= 128)
+			Owner[i] = static_cast<float>(Index);
+		// what's there over what's added
+		double const top{pixel[3] / 255.0};
+		double const under{add[3] / 255.0 * (1.0 - top)};
+		auto const alpha{top + under};
+		for (int ch = 0; ch < 3; ++ch)
+			pixel[ch] = static_cast<std::uint8_t>(std::clamp((pixel[ch] * top + add[ch] * under) / alpha + 0.5, 0.0, 255.0));
+		pixel[3] = static_cast<std::uint8_t>(std::clamp(alpha * 255.0 + 0.5, 0.0, 255.0));
+	}
+}
+
+// the source on top at each pixel, and how far the holes of what was there spread from its edge
+struct feathering
+{
+	std::vector<float> const &owner;
+	std::vector<float> const &distance;
+	std::vector<float> const &nearest;
+	float limit;
+};
+
+// what was there over the sources, its edge faded into the source which fills the hole next to it
+void lay_over(std::vector<std::uint8_t> &Rgba, std::vector<std::uint8_t> const &Below, feathering const &Feather, std::size_t const Count)
+{
+	for (std::size_t i = 0; i < Count; ++i)
+	{
+		auto *pixel{&Rgba[i * 4]};
+		auto const *under{&Below[i * 4]};
+		double top{pixel[3] / 255.0};
+		if (top > 0.0 && Feather.limit > 0.f && under[3] == 255 && Feather.distance[i] <= Feather.limit && Feather.nearest[i] >= 0.f && Feather.nearest[i] == Feather.owner[i])
+			top *= std::clamp(Feather.distance[i] / Feather.limit, 0.f, 1.f);
+		double const rest{under[3] / 255.0 * (1.0 - top)};
+		auto const alpha{top + rest};
+		if (alpha <= 0.0)
+			continue;
+		for (int ch = 0; ch < 3; ++ch)
+			pixel[ch] = static_cast<std::uint8_t>(std::clamp((pixel[ch] * top + under[ch] * rest) / alpha + 0.5, 0.0, 255.0));
+		pixel[3] = static_cast<std::uint8_t>(std::clamp(alpha * 255.0 + 0.5, 0.0, 255.0));
+	}
+}
+
 bool compose(editor_http::client &Client, std::vector<source> const &Sources, area const &Area, int const Pixels, std::vector<std::uint8_t> &Rgba, fs::path const &Cache,
              std::string &Error, editor_http::stop_check const &Stop)
 {
 	auto const count{static_cast<std::size_t>(Pixels) * Pixels};
 	if (Rgba.size() != count * 4)
 		Rgba.assign(count * 4, 0);
-	auto const opaque = [&](std::vector<std::uint8_t> const &Image) {
-		for (std::size_t i = 3; i < Image.size(); i += 4)
-			if (Image[i] != 255)
-				return false;
-		return true;
-	};
 	if (opaque(Rgba))
 		return true;
 	target_grid const grid{Area.west, Area.north, (Area.east - Area.west) / Pixels, Pixels, Pixels};
@@ -1696,22 +1802,7 @@ bool compose(editor_http::client &Client, std::vector<source> const &Sources, ar
 		sample_rgba(native, item, grid, layer);
 		if (item.what != kind::map)
 			clear_black(layer, grid.width, grid.height);
-		for (std::size_t i = 0; i < count; ++i)
-		{
-			auto *pixel{&below[i * 4]};
-			auto const *add{&layer[i * 4]};
-			if (pixel[3] == 255 || add[3] == 0)
-				continue;
-			if (owner[i] < 0.f && add[3] >= 128)
-				owner[i] = static_cast<float>(index);
-			// what's there over what's added
-			double const top{pixel[3] / 255.0};
-			double const under{add[3] / 255.0 * (1.0 - top)};
-			auto const alpha{top + under};
-			for (int ch = 0; ch < 3; ++ch)
-				pixel[ch] = static_cast<std::uint8_t>(std::clamp((pixel[ch] * top + add[ch] * under) / alpha + 0.5, 0.0, 255.0));
-			pixel[3] = static_cast<std::uint8_t>(std::clamp(alpha * 255.0 + 0.5, 0.0, 255.0));
-		}
+		lay_under(below, layer, owner, index, count);
 		if (opaque(below))
 			break;
 	}
@@ -1728,21 +1819,7 @@ bool compose(editor_http::client &Client, std::vector<source> const &Sources, ar
 	std::vector<float> nearest;
 	if (limit > 0.f)
 		spread(Pixels, Pixels, holes, owner, limit, distance, nearest);
-	for (std::size_t i = 0; i < count; ++i)
-	{
-		auto *pixel{&Rgba[i * 4]};
-		auto const *under{&below[i * 4]};
-		double top{pixel[3] / 255.0};
-		if (top > 0.0 && limit > 0.f && under[3] == 255 && distance[i] <= limit && nearest[i] >= 0.f && nearest[i] == owner[i])
-			top *= std::clamp(distance[i] / limit, 0.f, 1.f);
-		double const rest{under[3] / 255.0 * (1.0 - top)};
-		auto const alpha{top + rest};
-		if (alpha <= 0.0)
-			continue;
-		for (int ch = 0; ch < 3; ++ch)
-			pixel[ch] = static_cast<std::uint8_t>(std::clamp((pixel[ch] * top + under[ch] * rest) / alpha + 0.5, 0.0, 255.0));
-		pixel[3] = static_cast<std::uint8_t>(std::clamp(alpha * 255.0 + 0.5, 0.0, 255.0));
-	}
+	lay_over(Rgba, below, {owner, distance, nearest, limit}, count);
 	return ok;
 }
 
@@ -1851,16 +1928,16 @@ double shift_of(source const &Source, double const Sum, std::size_t const Seen)
 		return shift;
 	auto &registry{sources_registry()};
 	std::scoped_lock lock{registry.mutex};
-	auto &tally{registry.shifts[Source.name]};
+	auto &[sum, weights] = registry.shifts[Source.name];
 	// a few hundred pixels of one edge count as much as one more edge
 	if (Seen > 0)
 	{
 		auto const weight{std::min<double>(1.0, Seen / 200.0)};
-		tally.first += weight * Sum / static_cast<double>(Seen);
-		tally.second += weight;
+		sum += weight * Sum / static_cast<double>(Seen);
+		weights += weight;
 	}
-	if (tally.second > 0.0)
-		shift = tally.first / tally.second;
+	if (weights > 0.0)
+		shift = sum / weights;
 	return shift;
 }
 
@@ -1935,7 +2012,7 @@ bool terrain(editor_http::client &Client, double const West, double const North,
 		if (seeds.seen > 0 && limit > 0.f)
 			spread(Width, Height, seeds.seeds, seeds.differences, limit, distance, carried);
 		fill_from(layer, shift, distance, carried, limit, filled, Heights);
-		if (std::find(filled.begin(), filled.end(), 0) == filled.end())
+		if (std::ranges::find(filled, 0) == filled.end())
 			break;
 	}
 	return ok;

@@ -505,8 +505,9 @@ void TSegment::RaPositionGet(double const fDistance, glm::dvec3 &position, glm::
         auto const tangent = GetFirstDerivative( t );
         // pochylenie krzywej (w pionie)
         rotation.y = static_cast<float>(std::atan( tangent.y ));
-        // kierunek krzywej w planie
-        rotation.z = static_cast<float>(-std::atan2( tangent.x, tangent.z ));
+        // kierunek krzywej w planie; on a curved body outside a view in the plan of the scenery, not in x and z of the world
+        auto const level { world_geometry::view_gate::open() && world_geometry::curved_here() ? world_geometry::plan_vector( tangent ) : tangent };
+        rotation.z = static_cast<float>(-std::atan2( level.x, level.z ));
     }
     else {
         // wyliczenie dla odcinka prostego jest prostsze
@@ -520,6 +521,11 @@ void TSegment::RaPositionGet(double const fDistance, glm::dvec3 &position, glm::
             // in a view the slope and the direction of the straight as it sees it
             auto const chord { world_geometry::view_vector( Point2 - Point1 ) };
             rotation.y = static_cast<float>( std::atan2( chord.y, std::hypot( chord.x, chord.z ) ) );
+            rotation.z = static_cast<float>( -std::atan2( chord.x, chord.z ) );
+        }
+        else if( world_geometry::view_gate::open() ) {
+            // on a curved body the direction in the plan of the scenery, not in x and z of the world
+            auto const chord { world_geometry::plan_vector( Point2 - Point1 ) };
             rotation.z = static_cast<float>( -std::atan2( chord.x, chord.z ) );
         }
     }

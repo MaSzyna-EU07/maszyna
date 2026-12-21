@@ -76,4 +76,8 @@ class moths
 // the swarms of the scenery, kept by the local lights (local_lights::gather(), reset())
 extern moths Moths;
 
+// the view turned so that what is drawn in it is in the local axes of the body at the point, up along +y, as the moths and the
+// insects are worked out (moths.vert, insects.vert): the view itself on the plane
+glm::mat4 LocalAxesView(glm::mat4 const &View, glm::dvec3 const &Point);
+
 } // namespace gfx

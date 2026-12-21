@@ -500,6 +500,7 @@ void TController::limitCurves() {
 
 // a track the scan gets to for the first time: its events, and the track itself where it matters for the driving
 void TController::traceRouteNewTrack( RouteTraceState &state ) {
+    using enum SpeedPointFlag;
     if( Global.iWriteLogEnabled & 8 ) {
         WriteLog( "Speed table for " + OwnerName() + " tracing through track " + state.track->name() );
     }
@@ -515,7 +516,7 @@ void TController::traceRouteNewTrack( RouteTraceState &state ) {
         TableAddNew();
         sSpeedTable[ iLast ].Set(
             state.track, state.currentDistance,
-            state.lastDirection < 0 ? SpeedPointFlag::enabled | SpeedPointFlag::reverse : SpeedPointFlag::enabled ); // dodanie odcinka do tabelki z flagą kierunku wejścia
+            state.lastDirection < 0 ? enabled | reverse : enabled ); // dodanie odcinka do tabelki z flagą kierunku wejścia
         sSpeedTable[ iLast ].LimitCurve( curvelimit );
         if (state.track->eType == tt_Cross) {
             traceRouteCrossing( state );
@@ -527,7 +528,7 @@ void TController::traceRouteNewTrack( RouteTraceState &state ) {
     { // albo dla liczenia odległości przy pomocy cięciw - te usuwać po przejechaniu
       // dodanie odcinka do tabelki
         TableAddNew();
-        sSpeedTable[iLast].Set(state.track, state.currentDistance, state.lastDirection < 0 ? SpeedPointFlag::enabled | SpeedPointFlag::curve | SpeedPointFlag::reverse : SpeedPointFlag::enabled | SpeedPointFlag::curve);
+        sSpeedTable[iLast].Set(state.track, state.currentDistance, state.lastDirection < 0 ? enabled | curve | reverse : enabled | curve);
         sSpeedTable[ iLast ].LimitCurve( curvelimit );
     }
 }
@@ -546,9 +547,10 @@ using enum SpeedPointFlag;
         {
             // otherwise add it
             TableAddNew();
+            auto const joinedDirection{state.lastDirection > 0 ? state.track->iPrevDirection : state.track->iNextDirection};
             sSpeedTable[iLast].Set(tLast,
                                    state.currentDistance - state.trackLength, // by now the current distance points to beginning of next track
-                                   (state.lastDirection > 0 ? state.track->iPrevDirection : state.track->iNextDirection) ? enabled : enabled | reverse);
+                                   joinedDirection ? enabled : enabled | reverse);
             sSpeedTable[ iLast ].LimitCurve( curveSpeedLimit( *tLast ) );
         }
     }
@@ -664,25 +666,26 @@ void TController::tableRescanFrom( int const index, double const scanDistance ) 
 
 // a track or an event of the speed table the train has run past stops counting
 void TController::tableCheckPassedPoint( int const index ) {
+    using enum SpeedPointFlag;
     auto const &point { sSpeedTable[ index ] };
-    if (sSpeedTable[index].flags & SpeedPointFlag::track) // jeśli odcinek
+    if (sSpeedTable[index].flags & track) // jeśli odcinek
     {
         if( sSpeedTable[ index ].fDist + sSpeedTable[ index ].trTrack->Length() < -fLength ) // a skład wyjechał całą długością poza
         { // degradacja pozycji
-            sSpeedTable[index].flags = sSpeedTable[index].flags.Without(SpeedPointFlag::enabled); // nie liczy się
+            sSpeedTable[index].flags = sSpeedTable[index].flags.Without(enabled); // nie liczy się
         }
-        else if( sSpeedTable[index].crossRoute == 0 && ( sSpeedTable[index].flags & ( SpeedPointFlag::elapsed | SpeedPointFlag::switchTrack ) ) == SpeedPointFlag::elapsed && sSpeedTable[index].fVelNext < 0 ) {
+        else if( sSpeedTable[index].crossRoute == 0 && ( sSpeedTable[index].flags & ( elapsed | switchTrack ) ) == elapsed && sSpeedTable[index].fVelNext < 0 ) {
             // jest z tyłu (najechany) i nie jest zwrotnicą ani skrzyżowaniem
             // a nie ma ograniczenia prędkości
             sSpeedTable[index].ResetFlags(); // to nie ma go po co trzymać (odtykacz usunie ze środka)
         }
     }
-    else if (sSpeedTable[index].flags & SpeedPointFlag::event && false == sSpeedTable[index].flags.HasAny(SpeedPointFlag::pointSpeed) && sSpeedTable[index].fDist < (typeid(*point.evEvent) == typeid(putvalues_event) ? -fLength : 0) && occupied->CategoryFlag == 2 &&
+    else if (sSpeedTable[index].flags & event && false == sSpeedTable[index].flags.HasAny(pointSpeed) && sSpeedTable[index].fDist < (typeid(*point.evEvent) == typeid(putvalues_event) ? -fLength : 0) && occupied->CategoryFlag == 2 &&
              sSpeedTable[index].fDist < -0.75) // jeśli event
     {
         // jeśli jest z tyłu
         // pociąg staje zawsze, a samochód tylko jeśli nie przejedzie całą długością (może być zaskoczony zmianą)
-        sSpeedTable[index].flags = sSpeedTable[index].flags.Without(SpeedPointFlag::enabled); // degradacja pozycji dla samochodu;
+        sSpeedTable[index].flags = sSpeedTable[index].flags.Without(enabled); // degradacja pozycji dla samochodu;
         // semafory usuwane tylko przy sprawdzaniu, bo wysyłają komendy
     }
 }

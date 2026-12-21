@@ -28,7 +28,7 @@ void prepare(test::driven const &Driven) {
 }
 
 // whole seconds of the simulation until Done or Limit seconds, returning the seconds it took
-double seconds_until(test::driven const &Driven, std::function<bool()> const &Done, double const Limit) {
+template <typename Done_> double seconds_until(test::driven const &Driven, Done_ const &Done, double const Limit) {
 	auto time{0.0};
 	while (false == Done() && time < Limit) {
 		test::drive(Driven, level, 1.0);

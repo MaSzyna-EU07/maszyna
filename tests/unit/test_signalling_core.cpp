@@ -118,7 +118,8 @@ class KsSketch final : public SignallingSystem
   private:
 	static std::vector<std::pair<std::string_view, ShuntOrder>> const &ra()
 	{
-		static std::vector<std::pair<std::string_view, ShuntOrder>> const signals{{"Ra1", ShuntOrder::awayFromGiver}, {"Ra2", ShuntOrder::towardsGiver}, {"Ra3", ShuntOrder::pressUp}, {"Ra4", ShuntOrder::release}, {"Ra5", ShuntOrder::stop}};
+		using enum signalling::ShuntOrder;
+		static std::vector<std::pair<std::string_view, ShuntOrder>> const signals{{"Ra1", awayFromGiver}, {"Ra2", towardsGiver}, {"Ra3", pressUp}, {"Ra4", release}, {"Ra5", stop}};
 		return signals;
 	}
 };

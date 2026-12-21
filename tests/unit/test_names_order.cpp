@@ -21,7 +21,7 @@ struct named {
 
 // an item for a table, which takes it over and deletes it
 named *made(std::string_view const Label) {
-	return std::make_unique<named>(named{std::string{Label}}).release();
+	return std::make_unique<named>(std::string{Label}).release();
 }
 
 } // namespace
@@ -211,7 +211,7 @@ TEST_CASE("an item purged leaves an empty place, the other items keep theirs and
 	CHECK(table.sequence()[0] == nullptr);
 	CHECK(table.sequence()[3] == table.find("d"));
 	// an item which isn't in the table changes nothing
-	auto const stranger{std::make_unique<named>(named{"e"})};
+	auto const stranger{std::make_unique<named>("e")};
 	table.purge(stranger.get());
 	CHECK(table.sequence()[3] == table.find("d"));
 }

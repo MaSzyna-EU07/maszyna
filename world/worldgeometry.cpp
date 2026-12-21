@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/worldgeometry.h"
 
 #include <cassert>
+#include <cstddef>
 #include <cmath>
 #include <istream>
 #include <ostream>
@@ -144,6 +145,44 @@ double track_gradient(body const &Body, glm::dvec3 const &Front, glm::dvec3 cons
 	return -glm::dot(Front, Body.up(Position));
 }
 
+double tightest_plan_radius(body const &Body, std::span<glm::dvec3 const> const Points) {
+	if (Points.size() < 3)
+		return 0.0;
+	auto const curved{Body.curved()};
+	auto const origin{Points[Points.size() / 2]};
+	auto const frame{local_frame(Body, origin)};
+	auto const plan = [curved, &frame, &origin](glm::dvec3 const &Point) {
+		if (!curved)
+			return glm::dvec2{Point.x, Point.z};
+		auto const local{frame * (Point - origin)};
+		return glm::dvec2{local.x, local.z};
+	};
+	auto tightest{0.0};
+	for (std::size_t index = 1; index + 1 < Points.size(); ++index) {
+		auto const a{plan(Points[index - 1])};
+		auto const b{plan(Points[index])};
+		auto const c{plan(Points[index + 1])};
+		auto const ab{b - a};
+		auto const ac{c - a};
+		auto const area2{std::abs(ab.x * ac.y - ab.y * ac.x)};
+		if (area2 < 1e-9)
+			continue;
+		auto const radius{glm::length(ab) * glm::length(c - b) * glm::length(ac) / (2.0 * area2)};
+		if (radius < 15000.0 && (tightest == 0.0 || radius < tightest))
+			tightest = radius;
+	}
+	return tightest;
+}
+
+glm::dvec3 quarter_turn(body const &Body, glm::dvec3 const &Point, glm::dvec3 const &Vector, int const Way) {
+	if (!Body.curved())
+		return Way > 0 ? glm::dvec3{-Vector.z, Vector.y, Vector.x} : glm::dvec3{Vector.z, Vector.y, -Vector.x};
+	// the share along the vertical stays, the level share turns: up x v is v turned as (z, y, -x) is on the plane
+	auto const up{Body.up(Point)};
+	auto const along{up * glm::dot(up, Vector)};
+	return Way > 0 ? along + glm::cross(Vector, up) : along + glm::cross(up, Vector);
+}
+
 namespace {
 
 thread_local view const *t_view{nullptr};
@@ -251,6 +290,12 @@ glm::dvec3 plan_world_vector(glm::dvec3 const &Plan) {
 	return glm::transpose(plan.frame) * Plan;
 }
 
+double plan_dot(glm::dvec3 const &A, glm::dvec3 const &B) {
+	auto const a{plan_vector(A)};
+	auto const b{plan_vector(B)};
+	return a.x * b.x + a.z * b.z;
+}
+
 glm::dvec3 plan_on_body(glm::dvec3 const &Plan) {
 	if (!plan_storage().active)
 		return Plan;
@@ -265,6 +310,16 @@ double height_above_body(glm::dvec3 const &Point) {
 		return Point.y;
 	auto const ground{body.surface_along(Point)};
 	return glm::dot(Point - ground, body.up(ground));
+}
+
+glm::dmat3 PlanAxes(glm::dvec3 const &Point) {
+	auto const &body{current_body()};
+	if (!body.curved())
+		return glm::dmat3{1.0};
+	auto const up{body.up(Point)};
+	auto const ahead{plan_world_vector(glm::dvec3{0.0, 0.0, 1.0})};
+	auto const north{glm::normalize(ahead - up * glm::dot(ahead, up))};
+	return glm::dmat3{glm::cross(up, north), up, north};
 }
 
 bool curved_here() {
@@ -285,6 +340,13 @@ glm::dvec3 lift(glm::dvec3 const &Point, double const Height) {
 	return Height * current_body().up(Point);
 }
 
+glm::dvec3 level_vector(glm::dvec3 const &Point, glm::dvec3 const &Vector) {
+	if (!curved_here())
+		return {Vector.x, 0.0, Vector.z};
+	auto const up{current_body().up(Point)};
+	return Vector - glm::dot(Vector, up) * up;
+}
+
 glm::dmat3 local_frame(body const &Body, glm::dvec3 const &Point) {
 	if (!Body.curved())
 		return glm::dmat3{1.0};
@@ -298,6 +360,20 @@ glm::dmat3 local_frame(body const &Body, glm::dvec3 const &Point) {
 	auto const north{glm::cross(up, east)};
 	// glm keeps the columns, so the rows of the frame go in through the transpose
 	return glm::transpose(glm::dmat3{-east, up, north});
+}
+
+glm::dvec3 to_local(glm::dvec3 const &Point, glm::dvec3 const &Vector) {
+	auto const &body{current_body()};
+	if (!body.curved())
+		return Vector;
+	return local_frame(body, Point) * Vector;
+}
+
+glm::dvec3 from_local(glm::dvec3 const &Point, glm::dvec3 const &Local) {
+	auto const &body{current_body()};
+	if (!body.curved())
+		return Local;
+	return glm::transpose(local_frame(body, Point)) * Local;
 }
 
 glm::dvec3 to_cartesian(body const &Body, geodetic const &Point) {

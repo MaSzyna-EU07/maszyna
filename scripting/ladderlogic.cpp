@@ -309,15 +309,10 @@ basic_controller::run_set( operation const &Operation, int const Line ) {
     auto &target { element( Operation.element ) };
     target.input() = m_accumulator.back();
     // additional operations for advanced element types
-    switch( (basic_element::type_e)target.data.index() ) {
-        case basic_element::type_e::counter: {
-            // NOTE: siemens counter behavior
-            // TODO: check whether this is true for mitsubishi
-            std::get<basic_element::counter>(target.data).count_limit = std::get<basic_element::counter>(target.data).count_value;
-            break;
-        }
-        default:
-            break;
+    if( static_cast<basic_element::type_e>( target.data.index() ) == basic_element::type_e::counter ) {
+        // NOTE: siemens counter behavior
+        // TODO: check whether this is true for mitsubishi
+        std::get<basic_element::counter>(target.data).count_limit = std::get<basic_element::counter>(target.data).count_value;
     }
     // accumulator was published at least once, next ld(i) operation will start a new rung
     m_popstack = true;
@@ -336,13 +331,8 @@ basic_controller::run_rst( operation const &Operation, int const Line ) {
     auto &target{ element( Operation.element ) };
     target.input() = 0;
     // additional operations for advanced element types
-    switch( (basic_element::type_e)target.data.index() ) {
-        case basic_element::type_e::counter: {
-            std::get<basic_element::counter>(target.data).count_value = 0;
-            break;
-        }
-        default:
-            break;
+    if( static_cast<basic_element::type_e>( target.data.index() ) == basic_element::type_e::counter ) {
+        std::get<basic_element::counter>(target.data).count_value = 0;
     }
     // accumulator was published at least once, next ld(i) operation will start a new rung
     m_popstack = true;

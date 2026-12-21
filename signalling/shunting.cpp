@@ -20,13 +20,14 @@ namespace signalling {
 
 bool MayMove(std::optional<ShuntPermission> const &Permission, std::optional<ShuntOrder> const &Order)
 {
+	using enum signalling::ShuntOrder;
 	if (false == Permission.has_value())
 		return false;
-	if (Order == ShuntOrder::stop || Order == ShuntOrder::release || Order == ShuntOrder::slowDown)
+	if (Order == stop || Order == release || Order == slowDown)
 		return false;
 	if (Permission->withoutCrew)
 		return true;
-	return Order == ShuntOrder::towardsGiver || Order == ShuntOrder::awayFromGiver || Order == ShuntOrder::pressUp;
+	return Order == towardsGiver || Order == awayFromGiver || Order == pressUp;
 }
 
 std::vector<ShuntStep> LegacyShunt(double const Vehicles, double const Couplings, bool const Loose)

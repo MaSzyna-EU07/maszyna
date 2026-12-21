@@ -56,7 +56,7 @@ source, compile the binaries again (or delete them): a binary older than its sou
 
 The shaders of `vk14/` are those of `ogl46/` made for the descriptor sets of the Vulkan renderer
 (`rendering/vulkan14/vulkan14bindings.h`), drawn with the same matrices and the same conventions as the OpenGL renderer
-(nothing is turned upside down but the picture shown in the window, `present.frag`).
+(nothing is turned upside down but the pictures shown in the windows, `present.frag` and `texturewindow.frag`).
 
 * A stage file includes `common.glsl` right after its stage define. The pipeline layout it is drawn with is picked by a
   define before that include: none for the passes of the scene, `LAYOUT_POST` for the post-processing (with `quad.vert`),

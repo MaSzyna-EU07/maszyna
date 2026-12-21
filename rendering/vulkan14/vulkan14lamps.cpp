@@ -177,7 +177,7 @@ void vulkan14_renderer::render_lamp_shadows()
 		}
 		// the vehicles by the lamp, within its reach
 		auto const &slotvehicles{lamps.slot_vehicles(slot)};
-		auto *slotcab{(cab != nullptr) && (glm::length(cab->GetPosition() - slot.position) <= slot.range + cab->radius()) ? cab : nullptr};
+		auto const *slotcab{(cab != nullptr) && (glm::length(cab->GetPosition() - slot.position) <= slot.range + cab->radius()) ? cab : nullptr};
 		if (slotvehicles.empty() && (slotcab == nullptr))
 		{
 			lamps.no_vehicles(idx);
@@ -298,7 +298,7 @@ void vulkan14_renderer::render_headlight_shadows()
 		return;
 	}
 	// the occupied cab, as in render_lamp_shadows()
-	auto *cab{vk14::local_shadow_maps::shadow_cab()};
+	auto const *cab{vk14::local_shadow_maps::shadow_cab()};
 	auto timing{false};
 	for (auto const idx : slots)
 	{

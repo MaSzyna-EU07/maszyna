@@ -285,7 +285,7 @@ std::string refusal_of_tracks(object_sets const &Sets, region_objects const &Obj
 			return refusal;
 		sharedsections.insert(track->Isolated.begin(), track->Isolated.end());
 	}
-	for (auto *track : Objects.tracks)
+	for (auto const *track : Objects.tracks)
 	{
 		if (auto refusal{refusal_of_inside_track(track, sharedsections)}; false == refusal.empty())
 			return refusal;
@@ -449,7 +449,7 @@ std::string refusal(region_objects const &Objects)
 region_state keep(region_objects const &Objects)
 {
 	region_state state;
-	for (auto *track : Objects.tracks)
+	for (auto const *track : Objects.tracks)
 	{
 		auto &kept{state.tracks.emplace_back()};
 		if (track->eType == tt_Switch)

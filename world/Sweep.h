@@ -163,8 +163,11 @@ class sweep_node : public scene::basic_node
 	static void gauge_along(std::vector<sample> &Samples);
 	void beside_switches(std::vector<sample> &Samples);
 	state m_state;
+	// the points of the samples: in the local axes at the first point of the curve on a curved body (world.planet, the view of
+	// rebuild_samples()), of the world on the plane
 	std::vector<sample> m_samples;
 	std::vector<double> m_distances;
+	glm::dvec3 m_vieworigin{0.0}; // the origin of that view: the first point of the curve, in the world
 	mutable bool m_boundsvalid{false}; // NOSONAR: the editor reads the bounds on the UI thread only
 	mutable bool m_boundsfound{false}; // NOSONAR: the editor reads the bounds on the UI thread only
 	mutable bool m_edgefar{false}; // NOSONAR: the editor reads the bounds on the UI thread only
