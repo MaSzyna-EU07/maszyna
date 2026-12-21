@@ -5231,8 +5231,8 @@ void catenary_editor::catenary_overlap_place(TTrack &Track, int const Path, glm:
 	// now into the scenery, one step of the undo
 	++tool.group;
 	auto const group_id{tool.group};
-	std::vector<std::string> members[2];
-	std::vector<std::string> second[2];
+	std::array<std::vector<std::string>, 2> members;
+	std::array<std::vector<std::string>, 2> second;
 	std::array<int, 2> anchorpole{-1, -1};
 	int lastindex{-1};
 	for (std::size_t k = 0; k < card.poles.size(); ++k)
@@ -5699,10 +5699,10 @@ bool chain_end(catenary::chain const *Chain, std::size_t const Position)
 // the second network of the cantilever, if it has one and no chain uses it
 bool catenary_editor::catenary_second_net_free(std::size_t const Index) const
 {
-	double wire[3];
-	double rope[3];
+	std::array<double, 3> wire;
+	std::array<double, 3> rope;
 	bool hasrope{false};
-	return catenary_scene_second_net(Index, wire, rope, hasrope) && catenary_scene_second_net_chain(Index) < 0;
+	return catenary_scene_second_net(Index, wire.data(), rope.data(), hasrope) && catenary_scene_second_net_chain(Index) < 0;
 }
 
 // a pole from before the editor had no name, a chain needs it
@@ -9926,7 +9926,7 @@ void catenary_editor::render_catenary_anchor_ui(std::size_t const Chain)
 		// a dismantled chain (the user 2026-11-24): what is left of the anchor
 		if (chain != nullptr && chain->dismantled > 0)
 		{
-			std::string const names[] = {STR("as the chain"), STR("whole, the wires cut off"), STR("cut, the weights on the ground"), STR("looted: the brackets only"), STR("nothing"),
+			std::array const names{STR("as the chain"), STR("whole, the wires cut off"), STR("cut, the weights on the ground"), STR("looted: the brackets only"), STR("nothing"),
 			                             STR("being built: no weights"), STR("working, with the weights")};
 			std::array const items{names[0].c_str(), names[1].c_str(), names[2].c_str(), names[3].c_str(), names[4].c_str(), names[5].c_str(), names[6].c_str()};
 			auto wreck{std::clamp(data.dismantled, -1, 5) + 1};
@@ -10083,7 +10083,7 @@ void catenary_editor::render_catenary_anchor_ui(std::size_t const Chain)
 			// a dismantled chain (the user 2026-11-24): what is left of the middle anchor
 			if (chain->dismantled > 0)
 			{
-				std::string const wrecknames[] = {STR("as the chain"), STR("the rope left, hanging and on the ground"), STR("the rope cut at the device"), STR("looted: the brackets only"),
+				std::array const wrecknames{STR("as the chain"), STR("the rope left, hanging and on the ground"), STR("the rope cut at the device"), STR("looted: the brackets only"),
 				                                  STR("nothing"), STR("being built: the devices only")};
 				std::array const wrecks{wrecknames[0].c_str(), wrecknames[1].c_str(), wrecknames[2].c_str(), wrecknames[3].c_str(), wrecknames[4].c_str(), wrecknames[5].c_str()};
 				auto wreck{std::clamp(chain->middle_dismantled, -1, 4) + 1};
@@ -12582,11 +12582,11 @@ void catenary_editor::render_catenary_second_net(std::size_t const Chain)
 	auto const *data{tool.selected >= 0 ? catenary_scene_get(static_cast<std::size_t>(tool.selected)) : nullptr};
 	if (chain == nullptr || data == nullptr || data->name.empty() || std::ranges::find(chain->suspensions, data->name) == chain->suspensions.end())
 		return;
-	double wire[3];
-	double rope[3];
+	std::array<double, 3> wire;
+	std::array<double, 3> rope;
 	bool hasrope{false};
 	auto const listed{std::ranges::find(chain->second_net, data->name) != chain->second_net.end()};
-	if (auto const offered{catenary_scene_second_net(static_cast<std::size_t>(tool.selected), wire, rope, hasrope)}; false == offered && false == listed)
+	if (auto const offered{catenary_scene_second_net(static_cast<std::size_t>(tool.selected), wire.data(), rope.data(), hasrope)}; false == offered && false == listed)
 		return;
 	auto const user{catenary_scene_second_net_chain(static_cast<std::size_t>(tool.selected))};
 	auto on{listed};
