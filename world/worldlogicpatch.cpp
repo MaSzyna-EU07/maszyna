@@ -242,7 +242,7 @@ std::string const &nameOf(split_blocks const &Blocks, std::size_t const Index) {
 
 // whether the segment of the scenario holds statements of the included files, as a run of them too small to be shared: what makes it
 // shared once it is larger
-bool includedRun(std::string_view const Tape, std::string const &Scenario) {
+bool includedRun(std::string_view const Tape, std::string_view const Scenario) {
 	parser_tape::reader input{Tape};
 	while (input.next_kind() != parser_tape::entry_kind::token && input.next_kind() != parser_tape::entry_kind::end)
 		input.pop();
