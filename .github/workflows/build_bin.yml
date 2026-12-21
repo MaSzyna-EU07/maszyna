@@ -399,10 +399,14 @@ jobs:
   publish:
     name: Publish public download
     needs: [windows, linux]
-    if: github.event_name != 'pull_request'
+    # only branches publish: a manual run on a tag has no release of its own
+    if: github.event_name != 'pull_request' && startsWith(github.ref, 'refs/heads/')
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+      # the provenance attestation of the downloads
+      id-token: write
+      attestations: write
     concurrency:
       group: publish-${{ github.ref }}
       cancel-in-progress: false
@@ -449,18 +453,62 @@ jobs:
           (cd maszyna-windows-x64-noavx2 && zip -qr9 ../maszyna-windows-x64-noavx2.zip .)
           tar -czf maszyna-linux-x64.tar.gz -C maszyna-linux-x64 .
           tar -czf maszyna-linux-x64-noavx2.tar.gz -C maszyna-linux-x64-noavx2 .
+          # the checksums of the downloads, published along with them
+          sha256sum -- maszyna-*.zip maszyna-*.tar.gz > SHA256SUMS
+          cat SHA256SUMS
           ls -la
+
+      # The release of a branch is the tag build-<branch>, each / of the name made a -. Only names the tag spells
+      # unchanged get one: any other character would be dropped, and the name would then reach the tag of another
+      # branch (master+ the tag build-master). The tags build-master and build-staging, the official downloads, are
+      # master's and staging's alone, and a release of another branch with the same tag (feat/x and feat-x) is left
+      # alone.
+      - name: Choose the release tag of the branch
+        id: tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          if ! printf '%s' "$BRANCH" | grep -Eq '^[A-Za-z0-9_][A-Za-z0-9._-]*(/[A-Za-z0-9._-]+)*$'; then
+            echo "::error::The branch name has characters a release tag can't spell, the build is not published."
+            exit 1
+          fi
+          slug="${BRANCH//\//-}"
+          # in any letter case, so no build-Master stands beside build-master
+          case "${slug,,}" in
+            master|staging)
+              if [ "$BRANCH" != "${slug,,}" ]; then
+                echo "::error::Only the branch ${slug,,} publishes the release build-${slug,,}."
+                exit 1
+              fi
+              ;;
+            *) ;;
+          esac
+          if existing="$(gh release view "build-$slug" --json name --jq .name 2>/dev/null)" \
+            && [ "$existing" != "Build: $BRANCH" ]; then
+            echo "::error::The release build-$slug is the build of another branch ($existing), not replaced."
+            exit 1
+          fi
+          echo "tag=build-$slug" >> "$GITHUB_OUTPUT"
+
+      # `gh attestation verify <download> --repo MaSzyna-EU07/maszyna` then shows the workflow, branch and commit the
+      # file was built from
+      - name: Attest the provenance of the downloads
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-checksums: dist/SHA256SUMS
 
       - name: Publish rolling release of the branch
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           BRANCH: ${{ github.ref_name }}
+          TAG: ${{ steps.tag.outputs.tag }}
           SHA: ${{ github.sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          slug="$(printf '%s' "$BRANCH" | tr '/ ' '--' | tr -cd '[:alnum:]._-')"
-          tag="build-$slug"
+          tag="$TAG"
           base="${{ github.server_url }}/${{ github.repository }}/releases/download/$tag"
 
           notes="$(printf '%s\n' \
@@ -472,7 +520,9 @@ jobs:
             "- Linux: $base/maszyna-linux-x64.tar.gz" \
             "- Linux, CPUs without AVX2: $base/maszyna-linux-x64-noavx2.tar.gz" \
             "" \
-            "Unpack over a MaSzyna installation (the game data isn't included). Build log: $RUN_URL")"
+            "Unpack over a MaSzyna installation (the game data isn't included). Build log: $RUN_URL" \
+            "" \
+            "SHA-256 checksums: $base/SHA256SUMS. Where a file was built: \`gh attestation verify <file> --repo ${{ github.repository }}\`")"
 
           gh release delete "$tag" --yes --cleanup-tag || true
           gh release create "$tag" \
@@ -480,6 +530,7 @@ jobs:
             dist/maszyna-windows-x64-noavx2.zip \
             dist/maszyna-linux-x64.tar.gz \
             dist/maszyna-linux-x64-noavx2.tar.gz \
+            dist/SHA256SUMS \
             --target "$SHA" \
             --prerelease \
             --latest=false \
