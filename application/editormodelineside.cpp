@@ -354,12 +354,12 @@ struct output_layer_search
 	scene::layer_handle by_copy()
 	{
 		auto const part{"_" + ToLower(Part)};
-		return included([this, &part](std::string const &Name, std::string const &Given) {
+		return included([this, &part](std::string_view const Name, std::string const &Given) {
 			if (false == Name.ends_with(".scm"))
 				return false;
 			auto base{Name.substr(0, Name.size() - 4)};
 			if (false == base.empty() && std::isdigit(static_cast<unsigned char>(base.back())))
-				base.pop_back();
+				base.remove_suffix(1);
 			return base.size() > part.size() && base.ends_with(part) && headed(Given);
 		});
 	}
