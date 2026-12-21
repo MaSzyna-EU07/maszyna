@@ -1123,13 +1123,6 @@ void physics::Vehicle::LoadFIZ_Power(std::string const &Line)
 
 	EnginePowerSource.SourceType = LoadFIZ_SourceDecode(extract_value("EnginePower", Line));
 	LoadFIZ_PowerParamsDecode(EnginePowerSource, "", Line);
-	/*
-	    if( ( EnginePowerSource.SourceType == TPowerSource::Generator )
-	     && ( EnginePowerSource.GeneratorEngine == TEngineType::WheelsDriven ) ) {
-	        // perpetuum mobile?
-	        ConversionError = 666;
-	    }
-	*/
 	if (Power == 0.0)
 	{
 		// jeśli nie ma mocy, np. rozrządcze EZT
