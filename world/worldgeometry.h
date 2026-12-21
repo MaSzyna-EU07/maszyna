@@ -190,6 +190,11 @@ glm::dvec3 level_vector(glm::dvec3 const &Point, glm::dvec3 const &Vector);
 // north). the renderer turns the world with it at the camera, so that its up is +y there (docs/world-format-eu07.md, step 4).
 // exactly the identity on the plane. at a pole, where the north isn't defined, the west is taken along -y of the body
 glm::dmat3 local_frame(body const &Body, glm::dvec3 const &Point);
+// a vector of the world in the local axes of the current body at the point (x to the west, y up, z to the north), and a vector of
+// those axes back in the world: the vector itself on the plane, not even multiplied, so what the plane gets stays bit for bit. for
+// what is given in the axes of .scn (the wind of the simulation) and meets the vectors of the world
+glm::dvec3 to_local(glm::dvec3 const &Point, glm::dvec3 const &Vector);
+glm::dvec3 from_local(glm::dvec3 const &Point, glm::dvec3 const &Local);
 
 // geodetic coordinates on an ellipsoid: latitude and longitude in radians, the height above the ellipsoid in metres. for import and
 // for the sky only

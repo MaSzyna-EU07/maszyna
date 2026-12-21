@@ -133,6 +133,13 @@ class sky_occlusion
 	{
 		return m_layout.tile * static_cast<float>(m_layout.tiles);
 	}
+	// a point of the world in the map space, which the maps and the snow of the maps are laid out in: the point itself on the plane;
+	// on a curved body the local axes of the body at an anchor near the camera, the frame of which turns the world into them
+	glm::dvec3 to_map(glm::dvec3 const &World) const;
+	glm::dmat3 const &map_frame() const
+	{
+		return m_frame;
+	}
 	// grows with every upload to the maps (a tile worked out or emptied, the snow on the tracks): what is worked out of them is
 	// worked out again only when it changed
 	std::uint32_t revision() const
@@ -243,7 +250,6 @@ class sky_occlusion
 	// anchor on a curved body), the anchor set at the camera, a point and a direction of the world in the map space
 	bool anchor_moved(glm::dvec3 const &Camera) const;
 	void set_anchor(glm::dvec3 const &Camera);
-	glm::dvec3 to_map(glm::dvec3 const &World) const;
 	glm::dvec3 to_map_direction(glm::dvec3 const &World) const;
 	glm::dvec3 from_map(glm::dvec3 const &Map) const;
 	// the world space to the map space, for the places of the models

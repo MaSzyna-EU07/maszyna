@@ -307,6 +307,20 @@ glm::dmat3 local_frame(body const &Body, glm::dvec3 const &Point) {
 	return glm::transpose(glm::dmat3{-east, up, north});
 }
 
+glm::dvec3 to_local(glm::dvec3 const &Point, glm::dvec3 const &Vector) {
+	auto const &body{current_body()};
+	if (!body.curved())
+		return Vector;
+	return local_frame(body, Point) * Vector;
+}
+
+glm::dvec3 from_local(glm::dvec3 const &Point, glm::dvec3 const &Local) {
+	auto const &body{current_body()};
+	if (!body.curved())
+		return Local;
+	return glm::transpose(local_frame(body, Point)) * Local;
+}
+
 glm::dvec3 to_cartesian(body const &Body, geodetic const &Point) {
 	if (!Body.curved())
 		return {};

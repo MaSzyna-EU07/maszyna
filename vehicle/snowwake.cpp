@@ -254,7 +254,7 @@ snow_wake::Cloud snow_wake::Haze::State(Slice const &Of, double const Age, Groun
 	// the air the train drags along takes the cloud some way after it, the wind takes it all the time
 	auto const speed{glm::length(Of.velocity)};
 	auto const dragged{0.3f * smoothstep(5.f, 25.f, speed) * (1.f - std::exp(-0.9f * age)) / 0.9f};
-	result.centre = Of.place + glm::dvec3{Of.velocity * dragged} + glm::dvec3{Wind.x, 0.f, Wind.y} * static_cast<double>(0.9f * age);
+	result.centre = Of.place + glm::dvec3{Of.velocity * dragged} + glm::dvec3{Wind} * static_cast<double>(0.9f * age);
 	result.radius = RADIUS_SHARE * spreadlater;
 	result.top = toplater;
 	result.thinned = spreadlater > THIN_WIDTH;
