@@ -73,9 +73,9 @@ struct Edges {
 };
 Edges EdgesOf(int Direction, double From, double To);
 
-// [m] how far Point is ahead of End along Heading, in the plan; Heading is of unit length and lies level at End (world_geometry::level_at,
-// no height on the plane). on a bend a point of the road is never further ahead this way than along the road, so a car brakes for a
-// crossing early rather than late
+// [m] how far Point is ahead of End along Heading, in the plan; Heading is of unit length and lies level at End
+// (world_geometry::level_vector, no height on the plane). on a bend a point of the road is never further ahead this way than along
+// the road, so a car brakes for a crossing early rather than late
 double Ahead(glm::dvec3 const &End, glm::dvec3 const &Heading, glm::dvec3 const &Point);
 
 } // namespace crossing_yield

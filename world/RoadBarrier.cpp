@@ -192,9 +192,9 @@ profile end_profile(ending const Style, double const Part, double const Length)
 // the direction away from the road, level: across the vertical at the axis, which is the y of the world on the plane only
 glm::dvec3 outwards(layout const &Layout, frame const &Frame)
 {
-	auto across{world_geometry::level_at(Frame.position, Frame.left)};
+	auto across{world_geometry::level_vector(Frame.position, Frame.left)};
 	if (glm::dot(across, across) < 1e-12)
-		across = world_geometry::level_at(Frame.position, glm::dvec3{1.0, 0.0, 0.0});
+		across = world_geometry::level_vector(Frame.position, glm::dvec3{1.0, 0.0, 0.0});
 	return glm::normalize(across) * (Layout.onleft ? 1.0 : -1.0);
 }
 
@@ -341,7 +341,7 @@ void add_post(std::vector<world_vertex> &Output, layout const &Layout, double co
 		return;
 	auto const frame{Layout.at(Station)};
 	auto const out{outwards(Layout, frame)};
-	auto along{world_geometry::level_at(frame.position, frame.tangent)};
+	auto along{world_geometry::level_vector(frame.position, frame.tangent)};
 	if (glm::dot(along, along) < 1e-12)
 		return;
 	along = glm::normalize(along);

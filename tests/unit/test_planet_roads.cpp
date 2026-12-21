@@ -13,8 +13,8 @@
 
 // the roads, their junctions and barriers, the level crossings and the cars yielding at them with the scenery on a curved body
 // (world.planet), where the y of the world is far from the vertical: on the plane each computes exactly what the code that took y
-// for up did, on the planet it goes along the vertical of the body (world/levelgeometry.h). world/Road.cpp and world/RoadPoint.cpp
-// aren't in the tests: they build on the same helpers, checked here on their own
+// for up did, on the planet it goes along the vertical of the body (world/levelgeometry.h, world_geometry::level_vector).
+// world/Road.cpp and world/RoadPoint.cpp aren't in the tests: they build on the same helpers, checked here on their own
 
 namespace {
 
@@ -55,7 +55,7 @@ TEST_CASE("planet roads: on the plane the vertical and the ground are those of t
 	glm::dvec3 const point{1234.5678, 0.125, -987.654321};
 	glm::dvec3 const vector{0.3, -0.7, 0.61};
 	CHECK(up_at(point) == glm::dvec3{0.0, 1.0, 0.0});
-	CHECK(level_at(point, vector) == glm::dvec3{vector.x, 0.0, vector.z});
+	CHECK(level_vector(point, vector) == glm::dvec3{vector.x, 0.0, vector.z});
 	CHECK(rise_at(point, vector) == vector.y);
 	CHECK(level_left(point, vector) == glm::dvec3{vector.z, 0.0, -vector.x});
 	CHECK(plan_xz(point) == glm::dvec2{point.x, point.z});
@@ -66,6 +66,10 @@ TEST_CASE("planet roads: on the plane the vertical and the ground are those of t
 	auto expected{point};
 	expected.y -= 0.375;
 	CHECK(raised == expected);
+	// a point raised along its own vertical: its y alone, as raise_at at the point itself had it
+	auto raisedhere{point};
+	world_geometry::raise(raisedhere, -0.375);
+	CHECK(raisedhere == expected);
 	// what the cars yielding at a crossing take, as the plane had it
 	glm::dvec3 const crossing{10.0, 2.0, 30.0};
 	glm::dvec3 const train{-40.0, 1.5, 70.0};
@@ -91,13 +95,19 @@ TEST_CASE("planet roads: on a curved body the vertical and the ground are those 
 	auto const frame{local_frame(current_body(), at)};
 	auto const west{glm::dvec3{frame[0][0], frame[1][0], frame[2][0]}};
 	auto const north{glm::dvec3{frame[0][2], frame[1][2], frame[2][2]}};
-	CHECK(glm::length(level_at(at, 3.0 * west + 5.0 * up) - 3.0 * west) < 1e-12);
+	CHECK(glm::length(level_vector(at, 3.0 * west + 5.0 * up) - 3.0 * west) < 1e-12);
 	CHECK(rise_at(at, 3.0 * west + 5.0 * up) == doctest::Approx(5.0));
 	// left of the way north is the west, as +x is left of +z in the axes of the scenery
 	CHECK(glm::length(level_left(at, north) - west) < 1e-12);
 	auto raised{at};
 	raise_at(raised, at, 2.0);
 	CHECK(height_above_body(raised) == doctest::Approx(5.0).epsilon(1e-9));
+	// bit for bit what the roads computed before: raise_at at the point itself, and the level share taken as level_at took it
+	auto raisedhere{at};
+	world_geometry::raise(raisedhere, 2.0);
+	CHECK(raisedhere == raised);
+	auto const slanted{3.0 * west + 5.0 * up};
+	CHECK(level_vector(at, slanted) == slanted - up * glm::dot(up, slanted));
 	// the north of the plan lies level here, so near the zero of the scenery it is the north there
 	auto const level{plan_level(at, glm::dvec2{0.0, 2.0})};
 	CHECK(std::abs(glm::dot(level, up)) < 1e-12);
@@ -117,7 +127,7 @@ TEST_CASE("planet roads: a car yielding at a crossing measures the train level, 
 	CHECK(result.closing == doctest::Approx(20.0).epsilon(1e-6));
 	// a point of the road 30 m ahead of the end of a car going north, 2 m up a hill
 	auto const end{planet.place({50.0, 0.0, 10.0})};
-	auto const heading{glm::normalize(world_geometry::level_at(end, planet.place({50.0, 0.0, 11.0}) - end))};
+	auto const heading{glm::normalize(world_geometry::level_vector(end, planet.place({50.0, 0.0, 11.0}) - end))};
 	auto const point{planet.place({50.0, 2.0, 40.0})};
 	CHECK(crossing_yield::Ahead(end, heading, point) == doctest::Approx(30.0).epsilon(1e-4));
 }
