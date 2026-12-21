@@ -3105,13 +3105,12 @@ int catenary_editor::catenary_span_hit(std::size_t *Span) const
 			if (a == nullptr || b == nullptr || glm::distance(wire_of(*a), camera) > kCatenaryRange)
 				continue;
 			auto const distance{mouse_to_segment(projection, wire_of(*a), wire_of(*b))};
-			if (distance < best)
-			{
-				best = distance;
-				result = static_cast<int>(chain);
-				if (Span != nullptr)
-					*Span = k;
-			}
+			if (distance >= best)
+				continue;
+			best = distance;
+			result = static_cast<int>(chain);
+			if (Span != nullptr)
+				*Span = k;
 		}
 	}
 	return result;
