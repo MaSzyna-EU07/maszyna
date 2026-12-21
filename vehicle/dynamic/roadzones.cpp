@@ -21,6 +21,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/Segment.h"
 #include "world/Track.h"
 #include "world/WayCrossing.h"
+#include "world/levelgeometry.h"
 
 namespace
 {
@@ -86,6 +87,8 @@ std::vector<TSegment const *> segmentsOf(TTrack const &track)
 	return result;
 }
 
+// the axis of the way in the plan of the scenery (world_geometry::plan_point), as world/WayCrossing.h takes it: x and z seen from above,
+// y the height. the world itself on the plane; on a curved body the y of the world isn't up
 std::vector<glm::dvec3> sample(TSegment const &segment)
 {
 	std::vector<glm::dvec3> points;
@@ -97,12 +100,12 @@ std::vector<glm::dvec3> sample(TSegment const &segment)
 		glm::dvec3 point;
 		glm::vec3 rotation;
 		segment.RaPositionGet(length * step / steps, point, rotation);
-		points.emplace_back(point);
+		points.emplace_back(world_geometry::plan_point(point));
 	}
 	return points;
 }
 
-// a rectangle in the plan (x, z)
+// a rectangle in the plan (x, z) of the scenery
 struct Box
 {
 	glm::dvec2 min{0.0};
@@ -117,8 +120,8 @@ Box boxOf(std::vector<TSegment const *> const &segments, double const margin)
 	Box box{glm::dvec2{std::numeric_limits<double>::max()}, glm::dvec2{std::numeric_limits<double>::lowest()}};
 	for (auto const *segment : segments)
 	{
-		glm::dvec2 const start{segment->FastGetPoint_0().x, segment->FastGetPoint_0().z};
-		glm::dvec2 const end{segment->FastGetPoint_1().x, segment->FastGetPoint_1().z};
+		auto const start{world_geometry::plan_xz(segment->FastGetPoint_0())};
+		auto const end{world_geometry::plan_xz(segment->FastGetPoint_1())};
 		auto const chord{glm::length(end - start)};
 		auto const major{0.5 * std::max(segment->GetLength(), chord)};
 		auto const minor{std::sqrt(std::max(0.0, major * major - 0.25 * chord * chord))};
@@ -343,7 +346,8 @@ std::optional<LevelCrossing> levelCrossingOf(TTrack const &rail, TTrack const &r
 		crossing.railTo = overlap.toFirst;
 		crossing.roadFrom = overlap.fromSecond;
 		crossing.roadTo = overlap.toSecond;
-		crossing.point = overlap.point;
+		// in the world, where the rail vehicles are
+		crossing.point = world_geometry::plan_world_point(overlap.point);
 		return crossing;
 	}
 	return std::nullopt;
