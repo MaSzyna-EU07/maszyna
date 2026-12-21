@@ -26119,3 +26119,117 @@ msgid_plural ", the old cant ramp cleared from the straights beyond: %zu paths"
 msgstr[0] ", stara rampa przechyłkowa usunięta z prostych za łukiem: %zu tor"
 msgstr[1] ", stara rampa przechyłkowa usunięta z prostych za łukiem: %zu tory"
 msgstr[2] ", stara rampa przechyłkowa usunięta z prostych za łukiem: %zu torów"
+
+msgid "cantilever"
+msgstr "wysięgnik"
+
+msgid "anchor"
+msgstr "kotwienie"
+
+msgid "chain"
+msgstr "łańcuch"
+
+msgid "substation"
+msgstr "podstacja"
+
+msgid "old include left"
+msgstr "stary include zostawiony"
+
+msgid "picked by A: %d / %d"
+msgstr "wybrana wg A: %d / %d"
+
+msgid "picked by A"
+msgstr "wybrana wg A"
+
+msgid "%d / %d   A %.2f - %.2f m%s"
+msgstr "%d / %d   A %.2f - %.2f m%s"
+
+msgid "   (fits)"
+msgstr "   (pasuje)"
+
+msgid "picked: %s"
+msgstr "wybrany: %s"
+
+msgid "picked"
+msgstr "wybrany"
+
+msgid "Selected place"
+msgstr "Wybrane miejsce"
+
+msgid "from %s"
+msgstr "z %s"
+
+msgid "%s, at byte %zu;  x %.1f  z %.1f"
+msgstr "%s, od bajtu %zu;  x %.1f  z %.1f"
+
+msgid "A %.2f m, %s, %s"
+msgstr "A %.2f m, %s, %s"
+
+msgid "short cantilever (towards the pole)"
+msgstr "krótki wysięgnik (do słupa)"
+
+msgid "long cantilever (away from the pole)"
+msgstr "długi wysięgnik (od słupa)"
+
+msgid "Keep the old include"
+msgstr "Zostaw stary include"
+
+msgid "The include stays as it is, and the wires hanging on it stay old traction"
+msgstr "Include zostaje taki, jaki jest, a przewody na nim wiszące zostają starą siecią"
+
+msgid "The cantilever can't be put together"
+msgstr "Wysięgnika nie da się złożyć"
+
+msgid "Doubts"
+msgstr "Wątpliwości"
+
+msgid "None: everything was converted as the table says"
+msgstr "Brak: wszystko przekonwertowane zgodnie z tabelą"
+
+msgid "Conversion of the old catenary"
+msgstr "Konwersja starej sieci"
+
+msgid "The old spans (traction) and the pole includes of tr/ and tra/ turned into the new catenary, as build/siec-konw/convert_catenary.py does it. The doubtful places are listed by kind: a click flies to one, and what is chosen for it counts from the next analysis. Nothing is written into the scenery yet."
+msgstr "Stare przęsła (traction) i include'y słupów z tr/ i tra/ zamienione na nową sieć tak, jak robi to build/siec-konw/convert_catenary.py. Wątpliwe miejsca są pogrupowane według rodzaju: kliknięcie przenosi do miejsca, a to, co się dla niego wybierze, liczy się od następnej analizy. Na razie nic nie jest zapisywane do scenerii."
+
+msgid "Analyse again"
+msgstr "Analizuj ponownie"
+
+msgid "Analyse the scenery"
+msgstr "Analizuj scenerię"
+
+msgid "analysing..."
+msgstr "analiza..."
+
+msgid "Reads the scenery files from the scenario on; a large scenery takes a while (Tomaszewo about 15 s)"
+msgstr "Czyta pliki scenerii od pliku scenariusza; duża sceneria trochę trwa (Tomaszewo około 15 s)"
+
+msgid "Forget the choices"
+msgstr "Zapomnij wybory"
+
+msgid "The choices changed: analyse again to see them"
+msgstr "Wybory się zmieniły: przeanalizuj ponownie, żeby je zobaczyć"
+
+msgid "%zu old spans, %zu pole includes in %zu files; %zu entries, %zu spans taken out"
+msgstr "%zu starych przęseł, %zu include'ów słupów w %zu plikach; %zu wpisów, %zu przęseł do usunięcia"
+
+msgid "%zu places chosen by hand"
+msgstr "%zu miejsc wybranych ręcznie"
+
+msgid "Places in the view"
+msgstr "Miejsca w widoku"
+
+msgid "Green: converted, yellow: converted with a doubt, red: left old, cyan: gantries, blue: chains, violet: substations"
+msgstr "Zielone: przekonwertowane, żółte: przekonwertowane z wątpliwością, czerwone: zostawione stare, turkusowe: bramki, niebieskie: łańcuchy, fioletowe: podstacje"
+
+msgid "Conversion"
+msgstr "Konwersja"
+
+msgid "The old catenary of the scenery (traction spans, tr/ pole includes) turned into the new one: the doubtful places listed, shown and chosen for"
+msgstr "Stara sieć scenerii (przęsła traction, include'y słupów tr/) zamieniona na nową: wątpliwe miejsca wypisane, pokazane i do wyboru"
+
+msgid "The analysis failed: %s"
+msgstr "Analiza się nie udała: %s"
+
+msgid "The analysis reads the scenery files: what was changed and not saved yet isn't in it. Saving the scenery forgets the analysis and the choices."
+msgstr "Analiza czyta pliki scenerii: zmian jeszcze niezapisanych w niej nie ma. Zapis scenerii kasuje analizę i wybory."

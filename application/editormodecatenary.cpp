@@ -6355,6 +6355,9 @@ void catenary_editor::catenary_press(track_intent const &Intent)
 		return;
 	if ((tool.page == 1 || tool.page == 4) && false == tool.gantry_hanging)
 		return;
+	// the conversion page only shows: a click there places nothing
+	if (tool.page == 7)
+		return;
 	without_pick const plain{tool};
 	if (m_target.track != Intent.track || false == catenary_spot_at(*Intent.track, Intent.path, m_target.point, m_target.cursor, 0, spot, true))
 		return;
@@ -13746,6 +13749,10 @@ void catenary_editor::render_catenary_ui()
 	{
 		render_catenary_power_ui();
 	}
+	else if (tool.page == 7)
+	{
+		render_catenary_conversion_ui();
+	}
 	else
 	{
 		render_catenary_cantilever_ui();
@@ -13768,6 +13775,8 @@ void catenary_editor::draw_catenary_overlay() const
 {
 	catenary_view_sync();
 	auto const &tool{m_catenary};
+	if (tool.page == 7)
+		draw_catenary_conversion_overlay();
 	screen_projection const projection;
 	auto *drawlist{ImGui::GetBackgroundDrawList(ImGui::GetMainViewport())};
 	glm::dvec3 const camera{Global.pCamera.Pos};
@@ -14960,8 +14969,9 @@ bool catenary_editor::catenary_intent(track_intent &Intent)
 		return true;
 	}
 	// the track a pole goes by: under the cursor or the nearest one to where the cursor points beside it
-	// the wires page, the earthing page, the anchors page and the power page place nothing by the tracks
-	auto const targeted{((m_catenary.page != 2 && m_catenary.page != 3 && m_catenary.page != 5 && m_catenary.page != 6) || m_catenary.anchor_cantilever >= 0) && catenary_find_target(m_target)};
+	// the wires page, the earthing page, the anchors page, the power page and the conversion page place nothing by the tracks
+	auto const targeted{((m_catenary.page != 2 && m_catenary.page != 3 && m_catenary.page != 5 && m_catenary.page != 6 && m_catenary.page != 7) || m_catenary.anchor_cantilever >= 0) &&
+	                    catenary_find_target(m_target)};
 	if (false == targeted)
 		m_target = place_target{};
 	// a cantilever on the pole of an anchor: by any track
@@ -15072,7 +15082,7 @@ std::string catenary_editor::catenary_mode_name() const
 void catenary_editor::catenary_key_hints(std::vector<key_hint> &Hints) const
 {
 	Hints.clear();
-	auto const placing{(m_catenary.page != 0 && m_catenary.page != 6) || m_catenary.pole_insert};
+	auto const placing{(m_catenary.page != 0 && m_catenary.page != 6 && m_catenary.page != 7) || m_catenary.pole_insert};
 	if (placing)
 		Hints.emplace_back("LMB by a track", "places a pole on that side, with the card for its distance");
 	Hints.emplace_back("LMB on a pole", "selects it: the settings then change it at once");
@@ -15378,6 +15388,11 @@ void editor_mode::draw_catenary_overlay() const
 		m_catenary_editor->draw_catenary_overlay();
 }
 void editor_mode::render_catenary_ui() { catenary_tool().render_catenary_ui(); }
+void editor_mode::catenary_saved()
+{
+	if (m_catenary_editor)
+		m_catenary_editor->catenary_conversion_forget();
+}
 bool editor_mode::catenary_delete_selected() { return catenary_tool().catenary_delete_selected(); }
 bool editor_mode::catenary_undo() { return catenary_tool().catenary_undo(); }
 int editor_mode::catenary_page() { return catenary_tool().m_catenary.page; }
