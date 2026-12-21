@@ -215,7 +215,7 @@ live_weather::report live_weather::read(std::string const &Answer, glm::dvec2 co
 	for (std::size_t index = 0; index < groups.size(); ++index)
 		metar << (index > 0 ? " " : "") << groups[index];
 	result.metar = metar.str();
-	if (auto const depth{number(block, "snow_depth")})
+	if (auto const depth{number(block, "snow_depth")}; depth.has_value())
 		result.snow_depth = static_cast<float>(within(*depth, 0.0, 10.0));
 	return result;
 }
