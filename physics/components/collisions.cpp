@@ -415,15 +415,16 @@ char const *end_name(VehicleEnd const End)
 
 char const *kind_name(collision::vehicle_kind const Kind)
 {
+	using enum collision::vehicle_kind;
 	switch (Kind)
 	{
-	case collision::vehicle_kind::locomotive:
+	case locomotive:
 		return "locomotive";
-	case collision::vehicle_kind::coach:
+	case coach:
 		return "coach";
-	case collision::vehicle_kind::crash_zone:
+	case crash_zone:
 		return "crash zone";
-	case collision::vehicle_kind::wagon:
+	case wagon:
 	default:
 		return "wagon";
 	}
