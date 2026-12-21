@@ -45,14 +45,14 @@ private:
 // every run whatever ran before
 class OwnDraws {
 public:
-	OwnDraws() : m_previous{thread_random_engine()} { set_thread_random_engine(&m_draws); }
+	OwnDraws() { set_thread_random_engine(&m_draws); }
 	~OwnDraws() { set_thread_random_engine(m_previous); }
 	OwnDraws(OwnDraws const &) = delete;
 	OwnDraws &operator=(OwnDraws const &) = delete;
 
 private:
 	std::mt19937 m_draws{20261221U}; // NOSONAR(cpp:S2245) seeded on purpose, the same draws in every run; nothing secret
-	std::mt19937 *m_previous;
+	std::mt19937 *m_previous{thread_random_engine()}; // NOSONAR(cpp:S2245) the engine to put back, not a draw of its own
 };
 
 double flag(bool const Value) {
