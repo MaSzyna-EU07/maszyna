@@ -464,6 +464,65 @@ double cross2(glm::dvec2 const &A, glm::dvec2 const &B)
 	return A.x * B.y - A.y * B.x;
 }
 
+// the crossings lying side by side with the first one not taken yet, it among them: gathered one after another, each near one
+// gathered already: three tracks side by side are one group too
+std::vector<std::size_t> side_by_side(std::vector<track_crossing> const &Crossings, std::size_t const First, std::vector<bool> &Taken)
+{
+	std::vector members{First};
+	Taken[First] = true;
+	for (std::size_t m = 0; m < members.size(); ++m)
+		for (std::size_t j = 0; j < Crossings.size(); ++j)
+		{
+			if (Taken[j])
+				continue;
+			auto const &a{Crossings[members[m]]};
+			auto const &b{Crossings[j]};
+			auto const parallel{std::abs(glm::dot(a.track, b.track)) > std::cos(glm::radians(12.0))};
+			auto const close{glm::distance(flat2(a.at), flat2(b.at)) < 14.0};
+			auto const level{std::abs(a.formation - b.formation) < 1.5};
+			if (parallel && close && level)
+			{
+				members.push_back(j);
+				Taken[j] = true;
+			}
+		}
+	return members;
+}
+
+// the crossing standing for the whole group, the first of it moved and widened over the others
+track_crossing merged_group(std::vector<track_crossing> const &Crossings, std::vector<std::size_t> const &Members)
+{
+	auto merged{Crossings[Members.front()]};
+	if (Members.size() < 2)
+		return merged;
+	auto const across{glm::dvec2{-merged.track.y, merged.track.x}};
+	auto const origin{flat2(merged.at)};
+	double low{0.0};
+	double high{0.0};
+	std::vector<double> distances;
+	for (auto const member : Members)
+	{
+		auto const d{glm::dot(flat2(Crossings[member].at) - origin, across)};
+		distances.push_back(d);
+		low = std::min(low, d);
+		high = std::max(high, d);
+		merged.formation = std::max(merged.formation, Crossings[member].formation);
+	}
+	// the middle on the road: the road crosses the line half way between the outer axes there
+	auto const middle{0.5 * (low + high)};
+	auto const way{glm::dot(merged.road, across)};
+	if (std::abs(way) > 1e-6)
+	{
+		auto const along{middle / way};
+		merged.at += glm::dvec3{merged.road.x, merged.grade, merged.road.y} * along;
+	}
+	merged.axes.clear();
+	for (auto const d : distances)
+		merged.axes.push_back(d - middle);
+	merged.half_width = 0.5 * (high - low) + Crossings[Members.front()].half_width;
+	return merged;
+}
+
 // the crossings of the road with tracks lying side by side on one embankment (a modifier each) made one: the structure
 // carries them all, its middle between the outer ones, the formation as wide as it is over all of them
 std::vector<track_crossing> group_tracks(std::vector<track_crossing> const &Crossings)
@@ -474,55 +533,7 @@ std::vector<track_crossing> group_tracks(std::vector<track_crossing> const &Cros
 	{
 		if (taken[i])
 			continue;
-		std::vector members{i};
-		taken[i] = true;
-		// gathered one after another, each near one gathered already: three tracks side by side are one group too
-		for (std::size_t m = 0; m < members.size(); ++m)
-			for (std::size_t j = 0; j < Crossings.size(); ++j)
-			{
-				if (taken[j])
-					continue;
-				auto const &a{Crossings[members[m]]};
-				auto const &b{Crossings[j]};
-				auto const parallel{std::abs(glm::dot(a.track, b.track)) > std::cos(glm::radians(12.0))};
-				auto const close{glm::distance(flat2(a.at), flat2(b.at)) < 14.0};
-				auto const level{std::abs(a.formation - b.formation) < 1.5};
-				if (parallel && close && level)
-				{
-					members.push_back(j);
-					taken[j] = true;
-				}
-			}
-		auto merged{Crossings[i]};
-		if (members.size() > 1)
-		{
-			auto const across{glm::dvec2{-merged.track.y, merged.track.x}};
-			auto const origin{flat2(merged.at)};
-			double low{0.0};
-			double high{0.0};
-			std::vector<double> distances;
-			for (auto const member : members)
-			{
-				auto const d{glm::dot(flat2(Crossings[member].at) - origin, across)};
-				distances.push_back(d);
-				low = std::min(low, d);
-				high = std::max(high, d);
-				merged.formation = std::max(merged.formation, Crossings[member].formation);
-			}
-			// the middle on the road: the road crosses the line half way between the outer axes there
-			auto const middle{0.5 * (low + high)};
-			auto const way{glm::dot(merged.road, across)};
-			if (std::abs(way) > 1e-6)
-			{
-				auto const along{middle / way};
-				merged.at += glm::dvec3{merged.road.x, merged.grade, merged.road.y} * along;
-			}
-			merged.axes.clear();
-			for (auto const d : distances)
-				merged.axes.push_back(d - middle);
-			merged.half_width = 0.5 * (high - low) + Crossings[i].half_width;
-		}
-		result.push_back(merged);
+		result.push_back(merged_group(Crossings, side_by_side(Crossings, i, taken)));
 	}
 	return result;
 }
