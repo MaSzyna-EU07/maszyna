@@ -88,13 +88,13 @@ TEST_CASE( "weather: to_metar reports drawn conditions as it did" ) {
         CAPTURE( round );
         CAPTURE( report );
         hash = fnv( report, hash );
-        wind_gusts += report.find( 'G' ) != std::string::npos;
-        precipitating += ( report.find( "RA" ) != std::string::npos ) || ( report.find( "SN" ) != std::string::npos );
-        fogs += ( report.find( "FG" ) != std::string::npos ) || ( report.find( "BR" ) != std::string::npos );
-        without_clouds += report.find( "NSC" ) != std::string::npos;
-        with_temperature += report.find( '/' ) != std::string::npos;
+        wind_gusts += static_cast<std::size_t>( report.find( 'G' ) != std::string::npos );
+        precipitating += static_cast<std::size_t>( ( report.find( "RA" ) != std::string::npos ) || ( report.find( "SN" ) != std::string::npos ) );
+        fogs += static_cast<std::size_t>( ( report.find( "FG" ) != std::string::npos ) || ( report.find( "BR" ) != std::string::npos ) );
+        without_clouds += static_cast<std::size_t>( report.find( "NSC" ) != std::string::npos );
+        with_temperature += static_cast<std::size_t>( report.find( '/' ) != std::string::npos );
         for( auto const *group : { "FZRA", "RASN", " SN", " RA", " -", " +", "MIFG", " FG", " BR", "FEW", "SCT", "BKN", "OVC", "CB", "TCU", "/M", " M0", " M2", "9999" } ) {
-            seen[ group ] += report.find( group ) != std::string::npos;
+            seen[ group ] += static_cast<std::size_t>( report.find( group ) != std::string::npos );
         }
     }
     Global.AirTemperature = saved;

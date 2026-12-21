@@ -142,9 +142,9 @@ TEST_CASE( "weather: update follows a change of the weather as it did" ) {
         CAPTURE( round );
         CAPTURE( text );
         hash = fnv( text, hash );
-        changes += weather.conditions() != start;
-        finished += weather.conditions() == weather.target();
-        same_layers += ( start.clouds.size() == target.clouds.size() ) && !start.clouds.empty();
+        changes += static_cast<std::size_t>( weather.conditions() != start );
+        finished += static_cast<std::size_t>( weather.conditions() == weather.target() );
+        same_layers += static_cast<std::size_t>( ( start.clouds.size() == target.clouds.size() ) && !start.clouds.empty() );
     }
     Global.AirTemperature = saved_air;
     Global.Overcast = saved_overcast;
