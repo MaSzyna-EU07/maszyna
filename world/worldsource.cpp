@@ -1037,7 +1037,7 @@ void read_rotation(std::string_view const Value, std::optional<std::array<float,
 		Rotation = rotation;
 }
 
-// a stamp line: the size, the time and the hash of the bytes of a file, hexadecimal
+// a stamp line: the size, the time and the hash of the text of a file (of its bytes before 21.12.2026), hexadecimal
 void read_stamp(std::string_view const Value, std::vector<world_logic_cache::file_stamp> &Stamps) {
 	world_logic_cache::file_stamp stamp;
 	auto const *const last{Value.data() + Value.size()};
@@ -1385,7 +1385,7 @@ std::string write(std::string const &Folder, package const &Package, write_count
 	// the files of the regions the package no longer has, and of writes cut short, so none of them is left to be read with the others
 	if (auto const failure{remove_others(folder, files, counts.removed)}; false == failure.empty())
 		return failure;
-	// the stamps of the files, in their order: the size, the time and the hash of the bytes
+	// the stamps of the files, in their order: the size, the time and the hash of the text
 	for (auto const &stamp : Package.stamps)
 		text += std::format("stamp {:x} {:x} {:x}\n", stamp.size, stamp.time, stamp.content);
 	// the package file last, so a package cut short has none and isn't read
@@ -1409,7 +1409,8 @@ std::optional<package> earlier_package(std::string const &Folder, world_logic_ca
 	std::error_code error;
 	if (false == std::ranges::all_of(lines.regions, [&Folder, &error](std::string const &Region) { return std::filesystem::is_regular_file(std::filesystem::path{Folder} / Region, error); }))
 		return std::nullopt;
-	if (world_logic_cache::stamp_files(header.files) != header.stamps || world_logic_cache::source_hash(header.files, header.stamps, Settings) != header.source)
+	// as a load checks it, so that a package stamped by the bytes of its files (before 21.12.2026) is taken over too
+	if (false == world_logic_cache::sources_current(header.files, header.stamps, Settings, header.source).empty())
 		return std::nullopt;
 	return header;
 }

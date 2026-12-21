@@ -767,6 +767,47 @@ TEST_CASE("a stamp line which isn't three hexadecimal numbers apart by one space
 	CHECK(header.stamps == std::vector<world_logic_cache::file_stamp>{{0x1a, 0x2b, 0x3c}, {4, 5, 0xffffffffffffffffu}});
 }
 
+TEST_CASE("a package is current with the files of its map of the other line ends, and one stamped by their bytes before still is") {
+	// the scenery files of the SVN are svn:eol-style native: a checkout on Linux has "\n" where the one on Windows has "\r\n"
+	test::scratch_folder const folder{"world_source_stamp_line_ends"};
+	std::string_view const crlf{"node 900 0 A1 model 1 2 3 none 3 endmodel\r\n"};
+	std::string_view const lf{"node 900 0 A1 model 1 2 3 none 3 endmodel\n"};
+	auto const file{folder.write("map/a.scm", crlf)};
+	world_logic_cache::load_settings const settings{};
+	world_source::package package;
+	package.file = file;
+	package.stands_for = "include map/a.scm end";
+	package.runs.emplace_back(0, std::string{crlf});
+	package.files.push_back(file);
+	package.key = 1;
+	package.stamps = world_logic_cache::stamp_files(package.files);
+	auto const packagefolder{world_source::folder_name(folder.path(), file)};
+	auto const current{[&folder, &file, &settings, &packagefolder] {
+		auto const read{world_source::substitute(folder.path(), file, "include map/a.scm end\n", {}, settings).has_value()};
+		CHECK(read == world_source::earlier_package(packagefolder, settings).has_value());
+		return read;
+	}};
+
+	SUBCASE("made of the files with \"\\r\\n\", read with them with \"\\n\"") {
+		package.source = world_logic_cache::source_hash(package.files, package.stamps, settings);
+		REQUIRE(world_source::write(packagefolder, package).empty());
+		CHECK(current());
+		folder.write("map/a.scm", lf);
+		CHECK(current());
+		folder.write("map/a.scm", "node 900 0 A2 model 1 2 3 none 3 endmodel\n");
+		CHECK_FALSE(current());
+	}
+	SUBCASE("stamped by the bytes of its files, as before: current at their size with another time, not with the other line ends") {
+		package.stamps.front().content = world_logic_cache::fnv1a(crlf);
+		package.source = world_logic_cache::source_hash(package.files, package.stamps, settings);
+		REQUIRE(world_source::write(packagefolder, package).empty());
+		std::filesystem::last_write_time(file, std::filesystem::last_write_time(file) + std::chrono::hours{1});
+		CHECK(current());
+		folder.write("map/a.scm", lf);
+		CHECK_FALSE(current());
+	}
+}
+
 namespace {
 
 // main.scn of the folder recorded and split with the packages written before in the folder source/ of the folder, those it can take

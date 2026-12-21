@@ -1426,7 +1426,17 @@ regions as text in µm) isn't written yet, nor the GPU data of section 8. The ne
    their files by size, then time, then the bytes when the times differ, as on an install from Steam or GOG they always do (about
    0.5 s for the 44 MB of Wrzosy). The hash of a file read so is remembered with its size and time in a memo of the player's own,
    `file_stamps.txt` in the folder of the per-user caches, so only the first load after an install or an update reads the files;
-   the caches themselves aren't rewritten, as a release may install them read-only. The railway geometry from `//$h` waits: the game doesn't read the records (only the editor does,
+   the caches themselves aren't rewritten, as a release may install them read-only. A stamp is of the text of its file, the bytes
+   with each `\r\n` as `\n` (`world_logic_cache::text_hash()`, as `LfLineEnds()` of the packages, 21.12.2026): the 679 scenery
+   files of pctga with `svn:eol-style native` have `\n` in a checkout on Linux, where the release builds its data, and `\r\n` on
+   Windows, and stamped by their bytes, 64 of the 143 packages made on Windows were out of date there and made anew or left out. A
+   stamp still holds the size of the bytes, so a file of that size and time is taken without reading it; a file of another size is
+   read too now, and its text decides. A stamp made before holds the hash of the bytes and is still taken at the size it holds, so no
+   cache or package made before goes out of date on the checkout that made it (the source hash keeps its version, and the editor's
+   compile takes such a package over as a load reads it); on a checkout of the other line ends it is out of date, as it was, until it
+   is made anew. The editor's patches after a save (E2) take a stamp of either kind of the bytes they replace, at its size. The memo
+   holds both hashes of each file (`eu07 file stamps 2`); one of version 1 is read as none, so the first check after the update reads
+   the files once. The railway geometry from `//$h` waits: the game doesn't read the records (only the editor does,
    by its layers), no scenery of the SVN has one, and the editor lays its tracks from them so that the Bézier is the same to a few
    millimetres, so the first use is the track meshes of the cache (section 8) or, later, the physics behind a switch.
 2. **The GPU data of the cache and the streaming of the image layers** (section 8), after EU07M (#596) with its compact vertex,
