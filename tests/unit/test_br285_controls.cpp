@@ -834,6 +834,25 @@ TEST_CASE("br285: the independent brake applied while running") {
 		CHECK(loco.brakePipe.Pressure() < 2.5);
 		CHECK(loco.brakes.cylinderPressure > 2.4);
 	}
+	SUBCASE("braked from 100 km/h to a stand with the train brake, it doesn't brake by itself") {
+		// how the AI brakes a light engine whose independent brake is watched (TController::brakesAsLightEngine())
+		test::HoldSpeed(run.driven, 100.0, 1.0);
+		run.loco->BrakeLevelSet(run.position(bh_FB));
+		auto lowest{loco.brakePipe.Pressure()};
+		auto seconds{0.0};
+		auto watched{false};
+		while (loco.Vel > 0.5 && seconds < 300.0) {
+			run.driven.run(test::heldStep, test::heldTrack);
+			seconds += test::heldStep;
+			lowest = std::min(lowest, loco.brakePipe.Pressure());
+			watched = watched || loco.brakes.independentWatch.IsBraking();
+		}
+		CHECK(loco.Vel <= 0.5);
+		CHECK_FALSE(watched);
+		// the full service application, not the emergency one
+		CHECK(lowest > 3.0);
+		MESSAGE(std::format("from 100 km/h to a stand in {:.1f} s, the brake pipe at least {:.2f} bar", seconds, lowest));
+	}
 	SUBCASE("the traction held, the controller from 0 lets it have it for 2 min") {
 		test::HoldSpeed(run.driven, 5.0, 1.0);
 		loco.brakes.SetIndependentPosition(1.0);

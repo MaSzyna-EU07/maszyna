@@ -797,7 +797,9 @@ existing data.
   holds until the vehicle stands (9.2.6: 4 s over 60 km/h, 700 m under, the warning after 500 m; a new part
   `physics/components/independentwatch.h`, its state in the snapshot of the brake). `LocalBrakeTraxxAck=<s>`: the
   traction the brake applied holds (as before) is let have for that long after the controller is moved from 0 into
-  traction (2 min). The BR 285 has them all. Notices: its full service application fills the cylinders in 5.8 s, not
+  traction (2 min). The BR 285 has them all. The AI brakes a light engine with the watch (`LocalBrakeTraxxSpeed` given)
+  with the train brake, not with its independent brake, except in loose shunting; without the key it brakes it as before
+  (test `br285: the independent brake applied while running`). Notices: its full service application fills the cylinders in 5.8 s, not
   7.15 s; a player who drives with its independent brake applied gets an emergency application, and has to move the
   controller to 0 and back to pull against it. The warning has no lamp of the cab yet. Tests `br285: the first stage of
   the train brake`, `independent brake watch: the brake computer of the TRAXX over its independent brake`, `br285: the
@@ -840,8 +842,9 @@ existing data.
   330 l (`OilCapacity=0.58e6`, it was 0.7e6), the losses of the engine 200 W/K (were 20), the pumps still with the
   engine stopped, the oil coupled to the block by 300 W/K. The Webasto brings the water from 10 to 40 deg C in 24 min
   and from -20 deg C in 60 min, and then holds it while the block and the oil warm behind it; the engine standing at
-  0 deg C from 80 deg C has its water at 75.2 / 59.0 / 39.6 deg C after 1 / 3 / 6 h. Notices: a BR 285 placed with no temperature has its water at 20 deg C and doesn't start
-  until the Webasto has warmed it to 25 deg C or the start is held 5 s; the AI warms it with the heater, as it does
+  0 deg C from 80 deg C has its water at 75.2 / 59.0 / 39.6 deg C after 1 / 3 / 6 h. Notices: a BR 285 placed with no temperature has its water, its oil and the metal of its
+  engine at 50 deg C, warm; one whose water is at 20 deg C doesn't start until the Webasto has warmed it to 25 deg C or
+  the start is held 5 s; the AI warms it with the heater, as it does
   any engine whose water is under its least temperature, and waits; the engine of the BR 285 warms up more slowly
   after the start. Tests `br285: the engine started cold`, `br285: the Webasto warms the standing engine`, `br285:
   the standing engine cools by the air`.

@@ -159,6 +159,11 @@ bool TController::brakesAsLightEngine() const
         // try to reduce train brake use in loose shunting mode
         return true;
     }
+    if( occupied->brakes.independentWatch.config.IsEnabled() ) {
+        // the independent brake of the Traxx kind held while running brakes by itself (LocalBrakeTraxxSpeed, ...Time,
+        // ...Distance): such a vehicle is braked with the train brake
+        return false;
+    }
     if( pVehicles[ front ] == pVehicles[ rear ] ) {
         // NOTE: can't perform just test whether connected vehicle == nullptr, due to virtual couplers formed with nearby vehicles
         return true;

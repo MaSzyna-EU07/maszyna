@@ -53,7 +53,11 @@ struct braking {
 		loco->MainSwitch(false);
 	}
 	double position(int const Of) { return loco->brakes.driverValve->GetPos(Of); }
-	physics::br285::MainCircuit &circuit() { return *dynamic_cast<physics::br285::MainCircuit *>(loco->DieselCircuitForTest()); }
+	physics::br285::MainCircuit &circuit() {
+		auto *const main{dynamic_cast<physics::br285::MainCircuit *>(loco->DieselCircuitForTest())};
+		REQUIRE(main != nullptr);
+		return *main;
+	}
 	// the handle of the train brake to running, held at the speed until the cylinders are empty
 	void release(double const Speed) {
 		loco->BrakeLevelSet(position(bh_RP));

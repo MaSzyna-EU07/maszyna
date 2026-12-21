@@ -450,8 +450,15 @@ void physics::br285::MainCircuit::Complete(Definition const &vehicle)
 	controller.config.brakePipeHigh = vehicle.brakePipeHigh;
 	if (cooling.config.enabled)
 	{
-		// warm and ready to start, as the heat model of the vehicle has it
-		cooling.Restore({vehicle.engineWater, vehicle.oil, vehicle.oilWater, 0.0, false, false, vehicle.oilWater});
+		// warm and ready to start, as the heat model of the vehicle has it; the metal of the engine as warm as its water
+		cooling.Restore({.engineWater = vehicle.engineWater,
+		                 .oil = vehicle.oil,
+		                 .oilWater = vehicle.oilWater,
+		                 .fanRpm = 0.0,
+		                 .engineShutters = false,
+		                 .oilShutters = false,
+		                 .chargeAir = vehicle.oilWater,
+		                 .block = vehicle.engineWater});
 	}
 	controller.config.brakePipeLow = vehicle.brakePipeLow;
 	momentArm = vehicle.transmissionRatio > 0.0 ? 0.5 * vehicle.wheelDiameter / vehicle.transmissionRatio : 0.0;

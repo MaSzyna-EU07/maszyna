@@ -2082,11 +2082,11 @@ void physics::Vehicle::DieselElectricFuel(double const dt)
 
 void physics::Vehicle::dizel_Heat(double const dt)
 {
-	if (CoolingInUse() != nullptr)
+	if (auto *const cooling{coolingInUse()}; cooling != nullptr)
 	{
 		// CoolingModel=HeatBalance, or the cooling of the circuit's own type: the temperatures by the heat balance of the
 		// engine and its two circuits
-		heatBalanceCooling(dt);
+		heatBalanceCooling(*cooling, dt);
 		updateTemperatureFlags(diesel.heat, lineBreaker.IsClosed());
 		return;
 	}

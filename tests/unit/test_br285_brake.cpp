@@ -290,7 +290,7 @@ TEST_CASE("br285: the control of the dynamic brake never gives a force which dri
 	control.config.brakePower = 1600.0e3;
 	control.config.brakeFullSpeed = 10.0 / 3.6;
 	// the engine idling with what it can give there, or at its rated revolutions with its whole power
-	auto const stepped{[&control, &chain](double const effort, double const speed, double const enginePower = 150.0e3) {
+	auto const stepped{[&control, chain](double const effort, double const speed, double const enginePower = 150.0e3) {
 		control.Update({.effort = effort,
 		                .speed = speed,
 		                .engineRpm = enginePower > 1.0e6 ? 1800.0 : 600.0,

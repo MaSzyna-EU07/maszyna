@@ -415,6 +415,22 @@ TEST_CASE("br285: the charge air alarm held between its limits goes through a sn
 	static_cast<void>(simulation::snapshot::take_refusals());
 }
 
+TEST_CASE("br285: placed with no temperature, the engine stays warm standing") {
+	// the scenery gives no temperature: the water, the oil and the metal of the engine start at the 50 deg C of the heat
+	// model, and half an hour standing with the engine off doesn't bring the water under the 40 deg C of a cold engine
+	air_temperature const air{20.f};
+	vehicle loco{definition::source(br285_fiz), 0.0, "br285", 1};
+	auto const driven{test::driving(loco)};
+	auto const &cooling{test::br285::cooling_of(loco)};
+	CHECK(cooling.EngineWater() == doctest::Approx(50.0));
+	CHECK(cooling.Block() == doctest::Approx(cooling.EngineWater()));
+	driven.run(1800.0, test::heldTrack);
+	CHECK(loco->enrot == 0.0);
+	CHECK(cooling.EngineWater() > 45.0);
+	CHECK(cooling.Block() > 45.0);
+	MESSAGE(std::format("after 30 min standing at 20 deg C: the water {:.1f}, the metal {:.1f}, the oil {:.1f} deg C", cooling.EngineWater(), cooling.Block(), cooling.Oil()));
+}
+
 TEST_CASE("br285: the engine started cold") {
 	// A (the operating manual of the BR 285, 7.10, 9.15): the engine starts from 25 deg C of its water, under 40 deg C
 	// held to 800 rpm; colder, down to 7 deg C, only by the emergency start, the start held 5 s
@@ -509,20 +525,26 @@ TEST_CASE("br285: the Webasto warms the standing engine") {
 }
 
 TEST_CASE("br285: the standing engine cools by the air") {
+	// the water of the engine standing from 80 deg C after 1, 3 and 6 h (at -20 deg C what the model gave when this was
+	// written, kept so that it doesn't change unnoticed); the steps of 0.1 s, the heat model being stable
+	// well past them
 	std::string measured;
-	for (auto const ambient : {0.0, -20.0}) {
+	for (auto const [ambient, after1, after3, after6] : {std::tuple{0.0, 75.2, 59.0, 39.6}, std::tuple{-20.0, 74.0, 53.7, 29.5}}) {
+		CAPTURE(ambient);
 		air_temperature const air{static_cast<float>(ambient)};
 		vehicle loco{definition::source(br285_fiz), 0.0, "br285", 1};
-		auto const driven{test::driving(loco)};
 		test::br285::set_cooling(loco, 80.0, 80.0, 50.0);
 		measured += std::format("at {:.0f} deg C:", ambient);
-		for (int hour = 1; hour <= 6; ++hour) {
-			driven.run(3600.0, test::heldTrack);
-			if (hour != 2 && hour != 4 && hour != 5) {
-				measured += std::format(" {} h {:.1f}", hour, test::br285::cooling_of(loco).EngineWater());
-			}
-		}
-		measured += "; ";
+		auto const water{[&loco]() { return test::br285::cooling_of(loco).EngineWater(); }};
+		loco.run(3600.0, test::heldTrack, 0.1);
+		CHECK(water() == doctest::Approx(after1).epsilon(0.01));
+		measured += std::format(" 1 h {:.1f}", water());
+		loco.run(2.0 * 3600.0, test::heldTrack, 0.1);
+		CHECK(water() == doctest::Approx(after3).epsilon(0.01));
+		measured += std::format(" 3 h {:.1f}", water());
+		loco.run(3.0 * 3600.0, test::heldTrack, 0.1);
+		CHECK(water() == doctest::Approx(after6).epsilon(0.01));
+		measured += std::format(" 6 h {:.1f}; ", water());
 	}
 	MESSAGE(measured);
 }

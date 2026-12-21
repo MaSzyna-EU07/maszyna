@@ -2202,7 +2202,7 @@ class Vehicle
 	// the protections of the engine of DEExcitation in the step
 	void selectiveEngineGuard();
 	// the cooling by the heat balance in the step
-	void heatBalanceCooling(double dt);
+	void heatBalanceCooling(EngineCooling &cooling, double dt);
 	EngineCooling *coolingInUse();
 	// the water heater runs its water by a pump of its own (EngineCooling::HeaterOwnPump())
 	bool heaterOwnPump() const;

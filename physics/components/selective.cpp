@@ -223,12 +223,11 @@ bool physics::Vehicle::heaterOwnPump() const
 
 // the cooling by the heat balance: the temperatures of the heat model taken from it, so the gauges, the thermostats and
 // the protections go by them
-void physics::Vehicle::heatBalanceCooling(double const dt)
+void physics::Vehicle::heatBalanceCooling(EngineCooling &cooling, double const dt)
 {
 	auto const running{lineBreaker.IsClosed() && dieselGovernor.IsEngaged()};
 	auto const shaft{running ? 1000.0 * dieselGovernor.ShaftPower() : 0.0};
 	auto const fuel{running ? diesel.fuelConsumptionActual * DieselEngine::fuelDensity / 3600.0 : 0.0};
-	auto *const cooling{coolingInUse()};
 	EngineCooling::Inputs const inputs{
 	    .fuel = fuel,
 	    .shaftPower = shaft,
@@ -242,23 +241,23 @@ void physics::Vehicle::heatBalanceCooling(double const dt)
 	    // the cylinders of the shutters and of the coupling work on the air of the main reservoir through a reducing valve
 	    // to 0.575 MPa (A); under 3 bar they don't (Z)
 	    .air = air.MainReservoirPressure() >= 3.0,
-	    .heater = WaterHeater.is_active && (WaterPump.is_active || cooling->HeaterOwnPump()),
+	    .heater = WaterHeater.is_active && (WaterPump.is_active || cooling.HeaterOwnPump()),
 	    .dt = dt,
-	    .ratedShaftPower = cooling != &dieselCooling ? dieselGovernor.FullLoadPower(EngineMaxRPM()) : 0.0,
+	    .ratedShaftPower = &cooling != &dieselCooling ? dieselGovernor.FullLoadPower(EngineMaxRPM()) : 0.0,
 	};
-	cooling->Update(inputs);
+	cooling.Update(inputs);
 	auto &heat{diesel.heat};
 	heat.Te = Global.AirTemperature;
-	heat.Ts = static_cast<float>(cooling->EngineWater());
-	heat.Twy = static_cast<float>(cooling->EngineWater());
-	heat.Tsr = static_cast<float>(cooling->EngineWater());
-	heat.To = static_cast<float>(cooling->Oil());
-	heat.Twy2 = static_cast<float>(cooling->OilWater());
-	heat.Tsr2 = static_cast<float>(cooling->OilWater());
+	heat.Ts = static_cast<float>(cooling.EngineWater());
+	heat.Twy = static_cast<float>(cooling.EngineWater());
+	heat.Tsr = static_cast<float>(cooling.EngineWater());
+	heat.To = static_cast<float>(cooling.Oil());
+	heat.Twy2 = static_cast<float>(cooling.OilWater());
+	heat.Tsr2 = static_cast<float>(cooling.OilWater());
 	heat.temperatura1 = heat.Twy;
 	heat.temperatura2 = heat.Twy2;
-	heat.rpmw = static_cast<float>(cooling->FanRpm());
+	heat.rpmw = static_cast<float>(cooling.FanRpm());
 	heat.rpmw2 = heat.rpmw;
-	heat.zaluzje1 = cooling->EngineShutters();
-	heat.zaluzje2 = cooling->OilShutters();
+	heat.zaluzje1 = cooling.EngineShutters();
+	heat.zaluzje2 = cooling.OilShutters();
 }
