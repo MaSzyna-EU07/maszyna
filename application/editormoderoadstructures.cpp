@@ -538,62 +538,76 @@ std::vector<track_crossing> group_tracks(std::vector<track_crossing> const &Cros
 	return result;
 }
 
+// how far beside its axis what goes with the road reaches, the kerbs and the sides
+double road_beside(road_node::state const &State)
+{
+	double beside{0.5};
+	for (int side = 0; side < 2; ++side)
+	{
+		auto const &data{State.sides[side]};
+		auto const extra{(State.kerbs[side] ? State.kerbwidth : 0.f) + (data.type != road_node::side_type::none ? data.width : 0.f)};
+		beside = std::max(beside, 0.5 + static_cast<double>(extra));
+	}
+	return beside;
+}
+
+// the crossings of the stretch of the road from T0 to T1 with the tracks, added to Result where not there yet
+void add_stretch_crossings(std::vector<track_crossing> &Result, road_node::state const &State, double const T0, double const T1, double const Beside,
+                           std::vector<heightmap::modifier> const &Modifiers)
+{
+	auto const a{State.point(T0)};
+	auto const b{State.point(T1)};
+	auto const ra{flat2(a)};
+	auto const rb{flat2(b)};
+	auto const rd{rb - ra};
+	if (glm::length(rd) < 1e-6)
+		return;
+	for (auto const &modifier : Modifiers)
+	{
+		if (modifier.name.rfind("road ", 0) == 0 || modifier.points.size() < 2)
+			continue;
+		for (std::size_t k = 0; k + 1 < modifier.points.size(); ++k)
+		{
+			auto const &p{modifier.points[k]};
+			auto const &q{modifier.points[k + 1]};
+			auto const td{q.position - p.position};
+			auto const denominator{cross2(rd, td)};
+			if (std::abs(denominator) < 1e-9)
+				continue;
+			auto const u{cross2(p.position - ra, td) / denominator}; // along the road
+			auto const v{cross2(p.position - ra, rd) / denominator}; // along the track
+			if (u < 0.0 || u > 1.0 || v < 0.0 || v > 1.0)
+				continue;
+			track_crossing crossing;
+			crossing.at = glm::mix(a, b, u);
+			crossing.road = glm::normalize(rd);
+			crossing.grade = (b.y - a.y) / glm::length(rd);
+			crossing.track = glm::normalize(td);
+			crossing.formation = p.formation + (q.formation - p.formation) * v;
+			crossing.half_width = p.half_width + (q.half_width - p.half_width) * v;
+			crossing.slope = std::max(0.5, modifier.slope);
+			crossing.width = State.span(glm::mix(T0, T1, u)) + 2.0 * Beside;
+			crossing.name = modifier.name;
+			// the same crossing seen from two pieces, or two segments meeting at it
+			if (std::none_of(Result.begin(), Result.end(), [&](track_crossing const &Other) { return glm::distance(flat2(Other.at), flat2(crossing.at)) < 1.0; }))
+				Result.push_back(crossing);
+		}
+	}
+}
+
 std::vector<track_crossing> crossings_of(std::vector<road_node *> const &Pieces, std::vector<heightmap::modifier> const &Modifiers)
 {
 	std::vector<track_crossing> result;
 	for (auto const *road : Pieces)
 	{
 		auto const &state{road->definition()};
-		double beside{0.5};
-		for (int side = 0; side < 2; ++side)
-		{
-			auto const &data{state.sides[side]};
-			auto const extra{(state.kerbs[side] ? state.kerbwidth : 0.f) + (data.type != road_node::side_type::none ? data.width : 0.f)};
-			beside = std::max(beside, 0.5 + static_cast<double>(extra));
-		}
+		auto const beside{road_beside(state)};
 		int constexpr steps{64};
 		for (int i = 0; i < steps; ++i)
 		{
 			auto const t0{i / static_cast<double>(steps)};
 			auto const t1{(i + 1) / static_cast<double>(steps)};
-			auto const a{state.point(t0)};
-			auto const b{state.point(t1)};
-			auto const ra{flat2(a)};
-			auto const rb{flat2(b)};
-			auto const rd{rb - ra};
-			if (glm::length(rd) < 1e-6)
-				continue;
-			for (auto const &modifier : Modifiers)
-			{
-				if (modifier.name.rfind("road ", 0) == 0 || modifier.points.size() < 2)
-					continue;
-				for (std::size_t k = 0; k + 1 < modifier.points.size(); ++k)
-				{
-					auto const &p{modifier.points[k]};
-					auto const &q{modifier.points[k + 1]};
-					auto const td{q.position - p.position};
-					auto const denominator{cross2(rd, td)};
-					if (std::abs(denominator) < 1e-9)
-						continue;
-					auto const u{cross2(p.position - ra, td) / denominator}; // along the road
-					auto const v{cross2(p.position - ra, rd) / denominator}; // along the track
-					if (u < 0.0 || u > 1.0 || v < 0.0 || v > 1.0)
-						continue;
-					track_crossing crossing;
-					crossing.at = glm::mix(a, b, u);
-					crossing.road = glm::normalize(rd);
-					crossing.grade = (b.y - a.y) / glm::length(rd);
-					crossing.track = glm::normalize(td);
-					crossing.formation = p.formation + (q.formation - p.formation) * v;
-					crossing.half_width = p.half_width + (q.half_width - p.half_width) * v;
-					crossing.slope = std::max(0.5, modifier.slope);
-					crossing.width = state.span(glm::mix(t0, t1, u)) + 2.0 * beside;
-					crossing.name = modifier.name;
-					// the same crossing seen from two pieces, or two segments meeting at it
-					if (std::none_of(result.begin(), result.end(), [&](track_crossing const &Other) { return glm::distance(flat2(Other.at), flat2(crossing.at)) < 1.0; }))
-						result.push_back(crossing);
-				}
-			}
+			add_stretch_crossings(result, state, t0, t1, beside, Modifiers);
 		}
 	}
 	return group_tracks(result);
