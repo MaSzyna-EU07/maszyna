@@ -5,6 +5,7 @@
 #include "utilities/parser.h"
 #include "utilities/parsertape.h"
 #include "world/worldsource.h"
+#include "world/worldsourcebinary.h"
 
 #include <algorithm>
 #include <array>
@@ -307,6 +308,8 @@ TEST_CASE("the maps of a scenario go into packages, which read in place of their
 	REQUIRE(result.skipped.size() == 1);
 	CHECK(result.skipped[0].first == folder.path() + "tpl/pole.inc");
 	CHECK(result.skipped[0].second.find("only templates") != std::string::npos);
+	// the templates the packages and the scenario keep as directives are read as files, the files of the maps aren't
+	CHECK(result.readAsFiles == std::vector<std::string>{folder.path() + "tpl/empty.inc", folder.path() + "tpl/pole.inc"});
 	auto const &map{result.packages[0]};
 	CHECK(map.file == folder.path() + "map/a.scm");
 	CHECK(world_source::folder_name(folder.path(), map.file) == folder.path() + "source/map/a.eu07");
@@ -378,6 +381,8 @@ TEST_CASE("a map with a comment like the mark of the runs gets no package") {
 	CHECK(result.packages.empty());
 	REQUIRE(result.skipped.size() == 1);
 	CHECK(result.skipped[0].second.find("//$x") != std::string::npos);
+	// with no package, the files of the map stay files
+	CHECK(result.readAsFiles == std::vector<std::string>{folder.path() + "map/e.scm"});
 }
 
 TEST_CASE("a file of a map is let go of as its include closes, and read again only where it is included again") {
@@ -1291,6 +1296,8 @@ TEST_CASE("a terrain directive of a map, whose text terrain file the loader incl
 	auto const &map{result.packages[0]};
 	CHECK(map.file == folder.path() + "map/t.scm");
 	CHECK(std::ranges::find(map.files, folder.path() + "map/water.txtf") != map.files.end());
+	// the text terrain files, of the maps and of the scenario, are read as files
+	CHECK(result.readAsFiles == std::vector<std::string>{folder.path() + "map/lake.txtf", folder.path() + "map/water.txtf"});
 	std::string text;
 	for (auto const &part : map.runs)
 		text += part.text;
@@ -1587,4 +1594,284 @@ TEST_CASE("a file included at two places of a scenario gets a package for each, 
 		CHECK(read_with_packages(folder, {}, absent, substituted).transcript == recorded.transcript);
 		CHECK(substituted == std::vector<std::string>(4, folder.path() + "map/a.scm"));
 	}
+}
+
+namespace {
+
+// the files of the folder and its folders, by their paths in it, with their bytes
+std::map<std::string, std::string, std::less<>> files_of(std::string const &Folder) {
+	std::map<std::string, std::string, std::less<>> result;
+	for (auto const &entry : std::filesystem::recursive_directory_iterator{std::filesystem::path{Folder}}) {
+		if (entry.is_regular_file())
+			REQUIRE(read_file(entry.path().string(), result[std::filesystem::relative(entry.path(), Folder).generic_string()]));
+	}
+	return result;
+}
+
+// a scenario of maps with the editor's marks, a template with parameters, a model of the surroundings, a rotation and an origin of the
+// scenario around a map, which goes into a package of version 4 in the text form
+void write_binary_scenery(test::scratch_folder const &Folder) {
+	Folder.write("main.scn",
+		"// the scenario\n"
+		"include map/a.scm end\n"
+		"include tpl/pole.inc Pole_1 12.5 endmodel end\n"
+		"origin 10 0 0\n"
+		"include map/b.scm end\n"
+		"endorigin\n"
+		"node 500 0 Last track 0 0 0 Rail none endtrack\n");
+	Folder.write("map/a.scm",
+		"//$c 1 2 3 0 0\n"
+		"// a tree\n"
+		"node 900 0 none model 10 0 10 tree.t3d 3 endmodel\n"
+		"node 900 0 Wire model 1 2 3 none 3 endmodel\n"
+		"rotate 0 33.3 0\n"
+		"node 900 0 Wire_2 model 1 2 3 none 3 endmodel\n"
+		"//$k 7 8 a mark the save added at the end\n");
+	Folder.write("map/b.scm", "node 900 0 B1 model 1 2 3 none 3 endmodel\n");
+	Folder.write("tpl/pole.inc", "node 300 0 (p1) model (p2) 0 0 Pole.dds 1 (p3)\n");
+}
+
+} // namespace
+
+TEST_CASE("a package of the binary form holds what the text form does, reads back to the same scenery, and is the same bytes written twice") {
+	test::scratch_folder const folder{"world_source_binary"};
+	write_binary_scenery(folder);
+	world_source::split_result result;
+	auto const recorded{record_and_split(folder, result, true)};
+	REQUIRE(result.packages.size() == 2);
+	CHECK(std::ranges::any_of(result.packages[0].runs, [](world_source::run const &Run) { return Run.surroundings; }));
+	CHECK(result.packages[1].origin.has_value());
+	for (std::size_t index = 0; index < result.packages.size(); ++index) {
+		auto package{result.packages[index]};
+		CAPTURE(package.file);
+		package.stamps = world_logic_cache::stamp_files(package.files);
+		package.source = world_logic_cache::source_hash(package.files, package.stamps, {});
+		auto const textfolder{folder.path(std::format("text/{}", index))};
+		REQUIRE(world_source::write(textfolder, package).empty());
+		package.binary = true;
+		auto const binaryfolder{folder.path(std::format("binary/{}", index))};
+		REQUIRE(world_source::write(binaryfolder, package).empty());
+		REQUIRE(world_source::write(folder.path(std::format("again/{}", index)), package).empty());
+		// deterministic: the same package gives the same bytes
+		auto const files{files_of(binaryfolder)};
+		CHECK(files == files_of(folder.path(std::format("again/{}", index))));
+		// its own files only: the package file, holding the text it stands for, and the files of the regions, none of the text
+		CHECK(files.contains("package.eu07"));
+		CHECK(files.size() == files_of(textfolder).size() - 1);
+		for (auto const &[name, bytes] : files) {
+			CHECK(name.ends_with(".eu07"));
+			CHECK(world_source_binary::IsBinary(bytes));
+		}
+
+		// the same header and runs as the text form, and the same text read in place of the includes
+		world_source::package fromtext;
+		world_source::package frombinary;
+		REQUIRE(world_source::ReadPackage(textfolder, fromtext).empty());
+		REQUIRE(world_source::ReadPackage(binaryfolder, frombinary).empty());
+		CHECK_FALSE(fromtext.binary);
+		CHECK(frombinary.binary);
+		CHECK(frombinary.runs == package.runs);
+		CHECK(frombinary.runs == fromtext.runs);
+		CHECK(frombinary.stands_for == fromtext.stands_for);
+		CHECK(frombinary.files == fromtext.files);
+		CHECK(frombinary.stamps == fromtext.stamps);
+		CHECK(frombinary.source == fromtext.source);
+		CHECK(frombinary.key == fromtext.key);
+		CHECK(frombinary.rotation == fromtext.rotation);
+		CHECK(frombinary.origin == fromtext.origin);
+		CHECK(frombinary.scale == fromtext.scale);
+		CHECK(frombinary.layers == fromtext.layers);
+		std::string textread;
+		std::string binaryread;
+		REQUIRE(world_source::read(textfolder, textread).empty());
+		REQUIRE(world_source::read(binaryfolder, binaryread).empty());
+		CHECK(binaryread == textread);
+		// the same tokens to the parser
+		cParser fromtextparser{textread};
+		cParser frombinaryparser{binaryread};
+		for (auto token{fromtextparser.getToken<std::string>(false)}; false == token.empty(); token = fromtextparser.getToken<std::string>(false))
+			CHECK(frombinaryparser.getToken<std::string>(false) == token);
+		CHECK(frombinaryparser.getToken<std::string>(false).empty());
+	}
+
+	// written in the folders of their names, read in place of their includes with the files of the maps gone: the same scenery
+	for (auto &package : result.packages)
+		package.binary = true;
+	write_named(folder, result);
+	remove_maps(folder, {"map/a.scm", "map/b.scm"});
+	std::vector<std::string> substituted;
+	CHECK(read_with_packages(folder, {}, true, substituted).transcript == recorded.transcript);
+	CHECK(substituted == std::vector<std::string>{folder.path() + "map/a.scm", folder.path() + "map/b.scm"});
+}
+
+TEST_CASE("a package of the text form written in the binary one in its folder leaves no text, and the other way round") {
+	test::scratch_folder const folder{"world_source_binary_convert"};
+	auto const packagefolder{folder.path() + "source/map/a.eu07"};
+	world_source::package package;
+	package.file = folder.path() + "map/a.scm";
+	package.stands_for = "include map/a.scm end\r\ninclude map/b.scm end";
+	package.runs.emplace_back(0, "node 900 0 A1 model 1 2 3 none 3 endmodel\n");
+	package.runs.emplace_back(7, "node 900 0 B1 model 1 2 3 none 3 endmodel\n");
+	package.runs.emplace_back(9, "node 900 0 none model 1 2 3 tree.t3d 3 endmodel\n", true);
+	package.key = 0x42;
+	REQUIRE(world_source::write(packagefolder, package).empty());
+	std::string text;
+	REQUIRE(world_source::read(packagefolder, text).empty());
+
+	package.binary = true;
+	// another scenario of the same includes with lines of "\n": the text it stands for keeps the line ends of the one which wrote it
+	auto other{package};
+	other.stands_for = world_source::LfLineEnds(package.stands_for);
+	REQUIRE(world_source::write(packagefolder, other).empty());
+	auto files{files_of(packagefolder)};
+	CHECK(files.size() == 4);
+	CHECK(files.contains("logic/package.eu07"));
+	CHECK(files.contains("logic/0000000000000007.eu07"));
+	CHECK(files.contains("surroundings/0000000000000009.eu07"));
+	world_source::package header;
+	REQUIRE(world_source::read_header(packagefolder, header));
+	CHECK(header.binary);
+	CHECK(header.stands_for == package.stands_for);
+	CHECK(header.key == 0x42);
+	std::string frombinary;
+	REQUIRE(world_source::read(packagefolder, frombinary).empty());
+	CHECK(frombinary == text);
+	world_source::package whole;
+	REQUIRE(world_source::ReadPackage(packagefolder, whole).empty());
+	CHECK(whole.runs == package.runs);
+
+	// written again, a file of the binary form which holds its bytes already is left as it is
+	world_source::write_counts counts;
+	REQUIRE(world_source::write(packagefolder, package, &counts).empty());
+	CHECK(counts.written == 0);
+	CHECK(counts.kept == 3);
+	CHECK(counts.removed == 0);
+
+	package.binary = false;
+	REQUIRE(world_source::write(packagefolder, package).empty());
+	files = files_of(packagefolder);
+	CHECK(files.size() == 5);
+	CHECK(files.contains("stands_for.scm"));
+	CHECK(files.contains("logic/0000000000000007.scm"));
+	CHECK_FALSE(files.contains("logic/0000000000000007.eu07"));
+	REQUIRE(world_source::read_header(packagefolder, header));
+	CHECK_FALSE(header.binary);
+}
+
+TEST_CASE("a package of the binary form of a newer version, or broken, isn't read") {
+	test::scratch_folder const folder{"world_source_binary_newer"};
+	auto const packagefolder{folder.path() + "source/map/a.eu07"};
+	world_source::package package;
+	package.file = folder.path() + "map/a.scm";
+	package.stands_for = "include map/a.scm end";
+	package.runs.emplace_back(0, "node 900 0 A1 model 1 2 3 none 3 endmodel\n");
+	package.binary = true;
+	REQUIRE(world_source::write(packagefolder, package).empty());
+	std::string bytes;
+	REQUIRE(read_file(packagefolder + "/package.eu07", bytes));
+	world_source::package header;
+	REQUIRE(world_source::read_header(packagefolder, header));
+
+	auto newer{bytes};
+	newer[8] = '\x06';
+	folder.write("source/map/a.eu07/package.eu07", newer);
+	CHECK_FALSE(world_source::read_header(packagefolder, header));
+	std::string text;
+	CHECK_FALSE(world_source::read(packagefolder, text).empty());
+
+	folder.write("source/map/a.eu07/package.eu07", bytes.substr(0, bytes.size() - 1));
+	CHECK_FALSE(world_source::read_header(packagefolder, header));
+
+	// a region file of another region than its name says
+	folder.write("source/map/a.eu07/package.eu07", bytes);
+	std::string region;
+	REQUIRE(read_file(packagefolder + "/logic/package.eu07", region));
+	world_source::package moved{package};
+	moved.runs.front().region = 5;
+	REQUIRE(world_source::write(folder.path("moved"), moved).empty());
+	std::string other;
+	REQUIRE(read_file(folder.path("moved/logic/0000000000000005.eu07"), other));
+	folder.write("source/map/a.eu07/logic/package.eu07", other);
+	world_source::package whole;
+	CHECK(world_source::ReadPackage(packagefolder, whole).find("holds another region") != std::string::npos);
+}
+
+namespace {
+
+// the folder of the sceneries whose stored files the parsers read in the test below (cParser::ReadStoredFiles() takes a function)
+std::string &stored_folder() {
+	static std::string folder;
+	return folder;
+}
+
+bool read_stored(std::string const &Name, std::string &Bytes) {
+	auto const stored{world_source::StoredFileName(stored_folder(), Name)};
+	return false == stored.empty() && world_source::ReadStoredFile(stored, Bytes);
+}
+
+// the stored files read by the parsers while it lives
+class stored_files_read {
+public:
+	explicit stored_files_read(std::string const &Folder) {
+		stored_folder() = Folder;
+		cParser::ReadStoredFiles(&read_stored);
+	}
+	~stored_files_read() { cParser::ReadStoredFiles(nullptr); }
+	stored_files_read(stored_files_read const &) = delete;
+	stored_files_read &operator=(stored_files_read const &) = delete;
+};
+
+} // namespace
+
+TEST_CASE("the files a scenery reads as files go into stored files, and with its packages it loads with no file but the scenario") {
+	test::scratch_folder const folder{"world_source_stored"};
+	write_binary_scenery(folder);
+	// a template which includes another, and a text terrain file of a map
+	folder.write("tpl/pole.inc", "node 300 0 (p1) model (p2) 0 0 Pole.dds 1 (p3)\ninclude tpl/base.inc (p1)_base end\n");
+	folder.write("tpl/base.inc", "node 300 0 (p1) model 0 0 0 Base.dds 1 endmodel\n");
+	folder.write("map/b.scm", "node 900 0 B1 model 1 2 3 none 3 endmodel\nterrain map/water.txtf endterrain\n");
+	folder.write("map/water.txtf", "node 900 0 W1 model 7 8 9 none 3 endmodel\r\n");
+	world_source::split_result result;
+	auto const recorded{record_and_split(folder, result, true)};
+	REQUIRE(result.packages.size() == 2);
+	CHECK(result.readAsFiles == std::vector<std::string>{folder.path() + "map/water.txtf", folder.path() + "tpl/base.inc", folder.path() + "tpl/pole.inc"});
+	for (auto &package : result.packages)
+		package.binary = true;
+	write_named(folder, result);
+
+	CHECK(world_source::StoredFileName(folder.path(), folder.path() + "tpl/pole.inc") == folder.path() + "source/files/tpl/pole.inc.eu07");
+	CHECK(world_source::StoredFileName(folder.path(), "elsewhere/pole.inc").empty());
+	CHECK(world_source::StoredFileName(folder.path(), folder.path() + "tpl/../pole.inc").empty());
+	std::map<std::string, std::string, std::less<>> texts;
+	world_source::write_counts counts;
+	for (auto const &file : result.readAsFiles) {
+		REQUIRE(read_file(file, texts[file]));
+		REQUIRE(world_source::StoreFile(world_source::StoredFileName(folder.path(), file), file.substr(folder.path().size()), texts[file], counts).empty());
+	}
+	CHECK(counts.written == 3);
+	// written again: the same bytes, left as they are
+	auto const before{files_of(folder.path("source/files"))};
+	world_source::write_counts again;
+	for (auto const &file : result.readAsFiles)
+		REQUIRE(world_source::StoreFile(world_source::StoredFileName(folder.path(), file), file.substr(folder.path().size()), texts[file], again).empty());
+	CHECK(again.kept == 3);
+	CHECK(again.written == 0);
+	CHECK(files_of(folder.path("source/files")) == before);
+	// a file the store holds reads back byte for byte, its line ends as they were
+	std::string water;
+	REQUIRE(world_source::ReadStoredFile(world_source::StoredFileName(folder.path(), folder.path() + "map/water.txtf"), water));
+	CHECK(water == "node 900 0 W1 model 7 8 9 none 3 endmodel\r\n");
+	CHECK_FALSE(world_source::ReadStoredFile(world_source::StoredFileName(folder.path(), folder.path() + "tpl/none.inc"), water));
+
+	// every file but the scenario gone: the maps from their packages, the templates and the terrain file from their stored files
+	remove_maps(folder, {"map/a.scm", "map/b.scm", "map/water.txtf", "tpl/pole.inc", "tpl/base.inc"});
+	{
+		stored_files_read const stored{folder.path()};
+		std::vector<std::string> substituted;
+		CHECK(read_with_packages(folder, {}, true, substituted).transcript == recorded.transcript);
+		CHECK(substituted == std::vector<std::string>{folder.path() + "map/a.scm", folder.path() + "map/b.scm"});
+	}
+	// without the stored files read, the templates are missing
+	std::vector<std::string> substituted;
+	CHECK(read_with_packages(folder, {}, true, substituted).transcript != recorded.transcript);
 }

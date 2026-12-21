@@ -945,6 +945,14 @@ read_scenery_file( std::string const &Name, std::string &Bytes ) {
     return false == file.bad();
 }
 
+// a file of the scenery that isn't on the disk, from its stored file of the world source (cParser::ReadStoredFiles())
+bool
+read_stored_file( std::string const &Name, std::string &Bytes ) {
+
+    auto const stored { world_source::StoredFileName( Global.asCurrentSceneryPath, Name ) };
+    return false == stored.empty() && world_source::ReadStoredFile( FileOnDisk( stored ), Bytes );
+}
+
 // the hash of the settings in force at an include directive which decide the tokens of its files: those of the load, with what the
 // scenario changed of them on the way (config)
 std::uint64_t
@@ -1079,6 +1087,35 @@ writeScenarioIndex( deserializer_state const &Loading, std::vector<world_source:
     WriteLog( std::format( R"(World source: the index of the scenario written: "{}", {} trainsets, the text of {} files)", file, index.trainsets.size(), index.texts.size() ) );
 }
 
+// with world.binary.standalone: the files the packages and the scenario read as files (the templates, the text terrain files, those of
+// the runs which got no package) and the files of the catenary go into their stored files, so that the scenery loads with none of its
+// files but the scenario file. a file that isn't there keeps the stored file it has
+void
+writeStoredFiles( std::vector<std::string> files ) {
+
+    for( auto const &catenary : catenary_scene_files() ) {
+        files.push_back( Global.asCurrentSceneryPath + catenary );
+    }
+    std::ranges::sort( files );
+    auto const repeated { std::ranges::unique( files ) };
+    files.erase( repeated.begin(), repeated.end() );
+    world_source::write_counts counts;
+    std::size_t absent { 0 };
+    for( auto const &file : files ) {
+        auto const stored { world_source::StoredFileName( Global.asCurrentSceneryPath, file ) };
+        if( true == stored.empty() ) { continue; }
+        std::string bytes;
+        if( false == read_scenery_file( file, bytes ) ) {
+            ++absent;
+            continue;
+        }
+        if( auto const failure { world_source::StoreFile( FileOnDiskToWrite( stored ), file.substr( Global.asCurrentSceneryPath.size() ), bytes, counts ) }; false == failure.empty() ) {
+            ErrorLog( std::format( "Bad world source: {}", failure ) );
+        }
+    }
+    WriteLog( std::format( "World source: the files read as files stored: {} written, {} as they were, {} not there, their stored files kept", counts.written, counts.kept, absent ) );
+}
+
 // writes the packages of the maps of the scenario recorded on the tape; the folders written and the failures go to the state. Includes:
 // where the outermost parser opened its includes on the tape; Engine: the hash of the build, which the packages written before have to
 // be made by to be taken over
@@ -1099,8 +1136,11 @@ write_world_source( deserializer_state &Loading, std::string_view const Tape, st
     earlier.engine = Engine;
     earlier.includes = Includes;
     if( true == reuse_asked() ) {
+        // of the form the packages are written in: one of the other form is made anew in this one
         earlier.read = [ &settings ]( std::string const &File ) {
-            return world_source::EarlierPackages( Global.asCurrentSceneryPath, File, settings );
+            auto found { world_source::EarlierPackages( Global.asCurrentSceneryPath, File, settings ) };
+            std::erase_if( found, []( world_source::package const &Package ) { return Package.binary != Global.world_binary_standalone; } );
+            return found;
         };
     }
     world_source::split_result result;
@@ -1140,6 +1180,8 @@ write_world_source( deserializer_state &Loading, std::string_view const Tape, st
             WriteLog( std::format( R"(World source: "{}" is the source of its map, whose files aren't there; it isn't made anew)", folder ) );
             continue;
         }
+        // in the binary form where the package is to stand for its map with the files of the map gone (stage E3), in the text one otherwise
+        package.binary = Global.world_binary_standalone;
         world_source::write_counts written;
         if( auto const failure { world_source::write( FileOnDiskToWrite( folder ), package, &written ) }; false == failure.empty() ) {
             ErrorLog( std::format( R"(Bad world source: "{}" couldn't be written: {})", folder, failure ) );
@@ -1154,6 +1196,9 @@ write_world_source( deserializer_state &Loading, std::string_view const Tape, st
         Loading.cachefiles.emplace_back( folder );
     }
     writeScenarioIndex( Loading, result.packages );
+    if( true == Global.world_binary_standalone ) {
+        writeStoredFiles( std::move( result.readAsFiles ) );
+    }
 }
 
 // places the statements of each trainset (world_logic_cache::PlaceTrainset()): those of a consist standing with no driver go into the
@@ -1322,6 +1367,8 @@ state_serializer::make_deserializer_state( std::string const &Scenariofile, bool
 
     // the caches installed with other times than their stamps are checked by the bytes of their files once, then by the memo
     world_logic_cache::use_stamp_memo( user_cache_path( "file_stamps.txt" ) );
+    // with the packages the source of their maps (stage E3), a file of the scenery that isn't there is read from its stored file
+    cParser::ReadStoredFiles( ( true == Global.world_source && true == Global.world_binary_standalone ) ? &read_stored_file : nullptr );
     if( true == world_source_load( Scenariofile ) ) {
         // the scenario from its file and its maps from their packages, where they're current; no logic cache then
         auto state { std::make_shared<deserializer_state>( Scenariofile, cParser::buffer_FILE, Global.asCurrentSceneryPath, Global.bLoadTraction ) };

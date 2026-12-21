@@ -85,6 +85,11 @@ class cParser //: public std::stringstream
     // files where the load takes the binary terrain file in their place
     static void ReadAhead( bool Ahead );
     static bool ReadingAhead();
+    // gives the bytes of a file the parsers can't read from the disk (the stored files of the world source, world/worldsource.h),
+    // false if it has none; the name as the parser names the file, its folder and its name
+    using stored_file_reader = bool ( * )( std::string const &Name, std::string &Bytes );
+    // the reader the parsers of all threads ask for a file that isn't on the disk; none (nullptr): such a file fails to open
+    static void ReadStoredFiles( stored_file_reader Reader );
     // destructor:
     virtual ~cParser();
     // methods:

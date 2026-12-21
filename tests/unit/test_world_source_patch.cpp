@@ -9,6 +9,7 @@
 #include "world/worldsourcepatch.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -646,4 +647,50 @@ TEST_CASE("the packages of a scenario patched in their folders after an edit are
 		REQUIRE(world_source::ReadPackage(packagefolder, after).empty());
 		CHECK(written(folder.path("aftercopy"), after) == before);
 	}
+}
+
+TEST_CASE("a package of the binary form is patched after an edit in its form, into the files a full build writes") {
+	test::scratch_folder const folder{"world_source_patch_binary"};
+	writeScenery(folder);
+	std::string scenario;
+	REQUIRE(readFile(folder.path() + "main.scn", scenario));
+	auto earlier{build(folder)};
+	REQUIRE(earlier.size() == 1);
+	earlier.front().binary = true;
+	auto const packagefolder{world_source::folder_name(folder.path(), earlier.front().file)};
+	REQUIRE(world_source::write(packagefolder, earlier.front()).empty());
+	// the times of the files put back, so a file written again is seen by its time whatever the resolution of the clock
+	std::map<std::string, std::filesystem::file_time_type> times;
+	for (auto const &entry : std::filesystem::recursive_directory_iterator{packagefolder}) {
+		if (false == entry.is_regular_file())
+			continue;
+		auto const old{entry.last_write_time() - std::chrono::hours{1}};
+		std::filesystem::last_write_time(entry.path(), old);
+		times[std::filesystem::relative(entry.path(), packagefolder).generic_string()] = old;
+	}
+
+	EditMaker edits{folder, {}};
+	edits.Replace("map/a.scm", "500.125 0.0 520.5", "502.75 0.5 521.125", glm::dvec2{502.75, 521.125});
+	world_source_patch::PatchCounts counts;
+	REQUIRE(world_source_patch::PatchPackages(folder.path(), folder.path() + "main.scn", scenario, edits.files, settings, &counts) == "");
+	CHECK(counts.patched == 1);
+	world_source::package patched;
+	REQUIRE(world_source::ReadPackage(packagefolder, patched).empty());
+	CHECK(patched.binary);
+	CHECK(patched.key == 0);
+	// the files of the regions not edited are left as they were, none of the text form is written
+	std::size_t changed{0};
+	for (auto const &entry : std::filesystem::recursive_directory_iterator{packagefolder}) {
+		if (false == entry.is_regular_file())
+			continue;
+		auto const name{std::filesystem::relative(entry.path(), packagefolder).generic_string()};
+		CHECK(name.ends_with(".eu07"));
+		if (name != "package.eu07" && entry.last_write_time() != times[name])
+			++changed;
+	}
+	CHECK(changed == 1);
+	auto full{build(folder).front()};
+	full.binary = true;
+	full.key = 0;
+	CHECK(written(folder.path("patchedcopy"), patched) == written(folder.path("fullcopy"), full));
 }

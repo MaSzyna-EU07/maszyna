@@ -83,6 +83,9 @@ struct package {
 	// the folder of the sceneries: read past the tape, they're added to files by whoever stamps the package, so that a change of one
 	// makes the package out of date
 	std::vector<std::string> catenaries;
+	// the form of its files: binary (version 5, world/worldsourcebinary.h), as written with world.binary.standalone, or the text of
+	// versions 3 and 4. read_header() and ReadPackage() set it, and write() writes the package in it
+	bool binary{false};
 };
 
 // gives the bytes of the file of the name (as the tape names it); false if it can't be read
@@ -94,6 +97,11 @@ using file_reader = std::function<bool(std::string const &Name, std::string &Byt
 struct split_result {
 	std::vector<package> packages;
 	std::vector<std::pair<std::string, std::string>> skipped;
+	// the files the packages and the scenario read as files, as the tape names them, in the order of their names: those of the
+	// templates and of the other includes whose directives the packages keep (given parameters, read inside a statement, the text
+	// terrain files), and the files of the runs which got no package; not a file whose statements a package holds wherever it is read.
+	// of the runs read, not of those taken over (earlier_packages), whose files the split which made their packages stored
+	std::vector<std::string> readAsFiles;
 };
 
 // what a statement of the scenery made, as the loader notes it for the layer of the surroundings (sections 9 and 11: instances and
@@ -160,10 +168,11 @@ std::vector<std::string> PackageFolders(std::string const &sceneryFolder, std::s
 // the headers of the packages written before of the maps whose first include opens the file, each in the folder of its name
 // (PackageFolder()), which split() can take over (earlier_package())
 std::vector<package> EarlierPackages(std::string const &sceneryFolder, std::string const &file, world_logic_cache::load_settings const &settings);
-// the file of a region in the folder of the package; region 0 is the file of the statements of the whole package
-std::string region_file_name(std::uint64_t Region);
+// the file of a region in the folder of the package; region 0 is the file of the statements of the whole package. .scm in the text
+// form, .eu07 in the binary one
+std::string region_file_name(std::uint64_t Region, bool Binary = false);
 // the file of a tile of the surroundings in the folder of the package
-std::string surroundings_file_name(std::uint64_t Tile);
+std::string surroundings_file_name(std::uint64_t Tile, bool Binary = false);
 
 // what write() did with the files of a package
 struct write_counts {
@@ -171,7 +180,8 @@ struct write_counts {
 	std::size_t kept{0}; // already there with the same bytes, left as they were
 	std::size_t removed{0}; // there, but no longer of the package
 };
-// writes the package into its folder: the package file, the text it stands for and the file of each region. a file which holds
+// writes the package into its folder in its form (package::binary): the package file, the text it stands for (in a file of its own in
+// the text form, in the package file in the binary one) and the file of each region. a file which holds
 // its bytes already is left as it is, the others are written through a file beside them renamed over them, and the files of the
 // regions the package no longer has are removed. onlyRegions: when given, only the files of these regions (of the surroundings or not,
 // and the region) are written, those of the others are taken as they are in the folder, unread. returns the empty string on success,
@@ -199,6 +209,18 @@ std::string ReadPackage(std::string const &folder, package &result);
 // read whatever its stamps, made with the same settings
 std::optional<include_substitute> substitute(std::string const &Sceneryfolder, std::string const &File, std::string_view Text, world_logic_cache::context const &Ahead,
                                              world_logic_cache::load_settings const &Settings, bool AbsentMaps = false);
+
+// the stored files (docs/world-format-eu07.md, section 13, "The stored files"): each file the packages and the scenario read as a
+// file (split_result::readAsFiles, the files of the catenary) in the binary form beside the packages, so that a scenery whose files are
+// gone but the scenario file loads. the parser reads a file from there when it isn't on the disk (cParser::ReadStoredFiles()).
+// StoredFileName: the stored file of the file, as the tape names it: in the folder source/files/ of the folder of the sceneries, the
+// file relative to that folder with .eu07 after it; empty for a file outside the folder of the sceneries
+std::string StoredFileName(std::string const &sceneryFolder, std::string const &file);
+// writes the bytes of the file (Name: relative to the folder of the sceneries) into its stored file (Path), unless that holds them
+// already; counted into Counts. returns the empty string on success, the reason of the failure otherwise
+std::string StoreFile(std::string const &path, std::string_view name, std::string_view bytes, write_counts &counts);
+// the bytes of the file its stored file (Path) holds; false if there's none, or it can't be read
+bool ReadStoredFile(std::string const &path, std::string &bytes);
 
 // the text of the runs of one region (or of one tile of the surroundings), as its file holds them, and the runs back from such
 // texts, in their order
