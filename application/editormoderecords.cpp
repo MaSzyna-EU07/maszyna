@@ -370,11 +370,12 @@ std::optional<switch_store::record> slip_record_of(TTrack const &Track)
 	};
 	// the record of the switch, or of a switch of the slip the track between them is joined to
 	auto known{record_of(Track)};
-	if (false == known.has_value() && Track.eType == tt_Normal && Track.m_paths.size() == 1)
-		for (auto const index : {segment_data::point::start, segment_data::point::end})
-			for (auto const &[other, point] : editor_track::connected_points(Track, Track.m_paths.front().points[index]))
-				if (false == known.has_value())
-					known = record_of(*other);
+	if (known.has_value() || Track.eType != tt_Normal || Track.m_paths.size() != 1)
+		return known;
+	for (auto const index : {segment_data::point::start, segment_data::point::end})
+		for (auto const &[other, point] : editor_track::connected_points(Track, Track.m_paths.front().points[index]))
+			if (false == known.has_value())
+				known = record_of(*other);
 	return known;
 }
 
