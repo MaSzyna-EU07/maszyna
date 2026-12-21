@@ -787,6 +787,18 @@ class geotiff_reader
 	double m_nodata{std::numeric_limits<double>::quiet_NaN()};
 };
 
+// the bytes of one value of a field of a TIFF of the type
+std::uint32_t type_unit(std::uint32_t const Type)
+{
+	if (Type == 3 || Type == 8)
+		return 2u;
+	if (Type == 12 || Type == 5)
+		return 8u;
+	if (Type == 1 || Type == 2 || Type == 7)
+		return 1u;
+	return 4u;
+}
+
 void geotiff_reader::read_entries()
 {
 	auto const ifd{static_cast<std::size_t>(u32(4))};
@@ -795,8 +807,7 @@ void geotiff_reader::read_entries()
 	{
 		auto const at{ifd + 2 + i * 12};
 		tiff_entry value{u16(at + 2), u32(at + 4), at + 8};
-		auto const unit{value.type == 3 || value.type == 8 ? 2u : value.type == 12 || value.type == 5 ? 8u : value.type == 1 || value.type == 2 || value.type == 7 ? 1u : 4u};
-		if (unit * value.count > 4)
+		if (auto const unit{type_unit(value.type)}; unit * value.count > 4)
 			value.at = u32(at + 8);
 		m_entries[u16(at)] = value;
 	}
