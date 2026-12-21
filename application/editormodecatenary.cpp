@@ -7440,12 +7440,28 @@ namespace
 // the kind of the end of a section in the list: none, anchoring with insulation, without, insulating point
 int earthing_kind_of(std::string const &Kind)
 {
-	return Kind == "anchor" ? 1 : Kind == "plain" ? 2 : Kind == "split" ? 3 : 0;
+	if (Kind == "anchor")
+		return 1;
+	if (Kind == "plain")
+		return 2;
+	if (Kind == "split")
+		return 3;
+	return 0;
 }
 
 std::string earthing_kind_name(int const Kind)
 {
-	return Kind == 1 ? std::string{"anchor"} : Kind == 2 ? std::string{"plain"} : Kind == 3 ? std::string{"split"} : std::string{};
+	switch (Kind)
+	{
+	case 1:
+		return "anchor";
+	case 2:
+		return "plain";
+	case 3:
+		return "split";
+	default:
+		return {};
+	}
 }
 } // namespace
 
