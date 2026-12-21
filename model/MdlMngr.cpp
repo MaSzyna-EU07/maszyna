@@ -197,12 +197,19 @@ TModelsManager::find_on_disk( std::string const &Name, bool const Ng3d ) {
         // a model may come as an .ng3d alone
         extensions.emplace_back( ".ng3d" );
     }
+    // the name comes from the data: a path leading out of the folder of the simulator isn't looked for. a name with a leading
+    // separator is found among the models only
+    auto const named { data_path_safe( Name ) };
+    auto const inmodels { DataPathAllowed( paths::models + Name ) };
+    if( ( false == named ) && ( false == inmodels ) ) {
+        return {};
+    }
     for( auto const &extension : extensions ) {
 
-        if( false == FileCased( Name + extension ).empty() ) {
+        if( named && ( false == FileCased( Name + extension ).empty() ) ) {
             return Name;
         }
-        if( false == FileCased( paths::models + Name + extension ).empty() ) {
+        if( inmodels && ( false == FileCased( paths::models + Name + extension ).empty() ) ) {
             return paths::models + Name;
         }
     }
