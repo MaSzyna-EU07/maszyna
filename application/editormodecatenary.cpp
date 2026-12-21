@@ -3879,12 +3879,27 @@ void catenary_editor::catenary_zigzag_chain(std::size_t const Chain, std::size_t
 		tool.status += ", " + format(STR_C("%zu couldn't take it (no card for their A or not by a track)"), failed);
 }
 
-catenary_editor::chain_report const &catenary_editor::catenary_chain_report(std::size_t const Chain) const
+namespace
+{
+// the name of a pole in a remark ("-" without one)
+std::string chain_report_name(std::size_t const Index)
+{
+	auto const *data{catenary_scene_get(Index)};
+	return data != nullptr && false == data->name.empty() ? data->name : std::string{"-"};
+}
+} // namespace
+
+// a remark of the check (the checks off: no remarks at all)
+void catenary_editor::catenary_report_add(chain_report &report, std::size_t const Pole, std::string const &Text, bool const Error) const
+{
+	if (m_catenary.checks)
+		report.issues.push_back({Pole, Text, Error});
+}
+
+// what the check depends on: the places of the wires, the chain and the settings
+std::size_t catenary_editor::chain_report_signature(catenary::chain const *chain, std::vector<std::size_t> const &members) const
 {
 	auto const &tool{m_catenary};
-	auto const *chain{catenary_chain_get(Chain)};
-	auto const members{catenary_chain_members(Chain)};
-	// what the check depends on: the places of the wires, the chain and the settings
 	std::size_t signature{members.size()};
 	auto const mix = [&](std::size_t const Value) { signature ^= Value + 0x9e3779b97f4a7c15ULL + (signature << 6) + (signature >> 2); };
 	auto const mix_length = [&](double const Value) { mix(static_cast<std::size_t>(std::llround(Value * 1000.0))); };
@@ -3909,50 +3924,126 @@ catenary_editor::chain_report const &catenary_editor::catenary_chain_report(std:
 	mix_length(tool.zigzag_curve);
 	mix_length(tool.zigzag_straight);
 	mix(std::hash<std::string>{}(panel_network()));
-	auto &report{(*m_chain_reports)[Chain]};
-	if (report.signature == signature && signature != 0)
-		return report;
-	report = chain_report{};
-	report.signature = signature;
-	if (chain == nullptr || members.size() < 2)
-		return report;
-	auto const network{chain->type.empty() ? panel_network() : chain->type};
-	// the checks off: no remarks at all
-	auto const add = [&](std::size_t const Pole, std::string const &Text, bool const Error) { if (tool.checks) report.issues.push_back({Pole, Text, Error}); };
-	auto const named = [](std::size_t const Index) {
-		auto const *data{catenary_scene_get(Index)};
-		return data != nullptr && false == data->name.empty() ? data->name : std::string{"-"};
-	};
-	// the poles: their staggers against the largest ones, on a curve to its outside
-	for (auto const member : members)
+	return signature;
+}
+
+// a pole: its stagger against the largest one, on a curve to its outside
+void catenary_editor::chain_report_pole(chain_report &report, std::size_t const member) const
+{
+	auto const &tool{m_catenary};
+	auto const *spot{catenary_scene_get(member) != nullptr ? catenary_spot_view(member) : nullptr};
+	double offset{0.0};
+	if (spot == nullptr || false == stagger_of(member, offset))
+		return;
+	report.staggers.emplace_back(member, offset);
+	if (false == tool.zigzag)
+		return;
+	// at a turnout the staggers are tuned by hand (Jan 2026-12-05): no remarks there
+	if (at_switch(*spot))
+		return;
+	auto const curve{track_curve(*spot) && spot->inward != 0};
+	auto const limit{zigzag_limit(curve)};
+	// the stagger measured back from the track can come out a centimetre over the set one (the axis found again by the wires, the
+	// cant): only past kStaggerSlack is it too much (Jan 2026-12-05: 0.30 showed as 0.31 and gave an error)
+	if (std::abs(offset) > limit + kStaggerSlack)
 	{
-		auto const *spot{catenary_scene_get(member) != nullptr ? catenary_spot_view(member) : nullptr};
-		double offset{0.0};
-		if (spot == nullptr || false == stagger_of(member, offset))
-			continue;
-		report.staggers.emplace_back(member, offset);
-		if (false == tool.zigzag)
-			continue;
-		// at a turnout the staggers are tuned by hand (Jan 2026-12-05): no remarks there
-		if (at_switch(*spot))
-			continue;
-		auto const curve{track_curve(*spot) && spot->inward != 0};
-		auto const limit{zigzag_limit(curve)};
-		// the stagger measured back from the track can come out a centimetre over the set one (the axis found again by the wires, the
-		// cant): only past kStaggerSlack is it too much (Jan 2026-12-05: 0.30 showed as 0.31 and gave an error)
-		if (std::abs(offset) > limit + kStaggerSlack)
-		{
-			auto const *source{"Iet-107 3.3.4.3"};
-			if (tool.speed_class == 1)
-				source = "Iet-107 7.4.2.1";
-			else if (curve)
-				source = "43-0008";
-			add(member, format(STR_C("%s: stagger %.2f m, more than the %.2f m allowed (%s)"), named(member).c_str(), std::abs(offset), limit, source), true);
-		}
-		if (curve && std::abs(offset) >= kZigzagEpsilon && (offset > 0.0) != (spot->side != spot->inward))
-			add(member, format(STR_C("%s: on a curve the wires go to its outside (Iet-107 3.3.4.4)"), named(member).c_str()), true);
+		auto const *source{"Iet-107 3.3.4.3"};
+		if (tool.speed_class == 1)
+			source = "Iet-107 7.4.2.1";
+		else if (curve)
+			source = "43-0008";
+		catenary_report_add(report, member, format(STR_C("%s: stagger %.2f m, more than the %.2f m allowed (%s)"), chain_report_name(member).c_str(), std::abs(offset), limit, source), true);
 	}
-	// the spans
+	if (curve && std::abs(offset) >= kZigzagEpsilon && (offset > 0.0) != (spot->side != spot->inward))
+		catenary_report_add(report, member, format(STR_C("%s: on a curve the wires go to its outside (Iet-107 3.3.4.4)"), chain_report_name(member).c_str()), true);
+}
+
+// the length of a span against the largest one allowed (Glowacki 15.2)
+void catenary_editor::chain_report_span_limit(chain_report &report, std::size_t const A, std::size_t const B, double const length, double const radius, std::string const &network) const
+{
+	auto const bent{radius > 0.0 && radius < kCurveRadius};
+	auto const kind{bent ? span_kind{} : span_kind_of(A, B)};
+	if (auto const limit{span_limit_at(network, bent ? radius : 0.0)}; limit > 0.0)
+	{
+		auto const allowed{limit * std::sqrt(kind.b / 3.24)};
+		if (length > allowed + 0.05)
+			catenary_report_add(report, B, kind.text != nullptr ? format(STR_C("Span %s - %s: %.1f m, longer than the %.1f m a span %s allows (Glowacki 15.2)"), chain_report_name(A).c_str(), chain_report_name(B).c_str(), length, allowed, kind.text)
+			                                         : format(STR_C("Span %s - %s: %.1f m, longer than the %.1f m allowed there"), chain_report_name(A).c_str(), chain_report_name(B).c_str(), length, limit), true);
+		else if (kind.b > 3.24 && length > limit + 0.05)
+			catenary_report_add(report, B, format(STR_C("Span %s - %s: %.1f m, over the normal %.1f m - only as a span %s (Glowacki 15.2)"), chain_report_name(A).c_str(), chain_report_name(B).c_str(), length, limit, kind.text), false);
+	}
+}
+
+// a span on a straight: 62 +-4 m from 160 km/h, the zigzag
+void catenary_editor::chain_report_span_straight(chain_report &report, std::size_t const A, std::size_t const B, glm::dvec2 const &chord, double const length) const
+{
+	auto const &tool{m_catenary};
+	if (tool.speed_class == 1 && std::abs(length - kFastSpan) > kFastSpanTolerance + 0.05)
+		catenary_report_add(report, B, format(STR_C("Span %s - %s: %.1f m, outside 62 +-4 m (Iet-107 7.4.3.1)"), chain_report_name(A).c_str(), chain_report_name(B).c_str(), length), false);
+	// the full cycle of the staggers in two spans: the wires at both ends on the two sides of the track axis
+	auto const right{right_of(chord / length)};
+	double za{0.0};
+	double zb{0.0};
+	if (lateral_of(A, right, za) && lateral_of(B, right, zb) && std::min(std::abs(za), std::abs(zb)) >= kZigzagEpsilon && (za > 0.0) == (zb > 0.0))
+		catenary_report_add(report, B, format(STR_C("Span %s - %s: no zigzag, the wires on the same side of the track axis at both poles (Iet-107 4.6.4.3)"), chain_report_name(A).c_str(), chain_report_name(B).c_str()), true);
+}
+
+// on a curve: in the middle of the span the wires no farther inside than the track axis (tangent to it, Iet-107 3.3.4.4)
+void catenary_editor::chain_report_span_curve(chain_report &report, std::size_t const A, std::size_t const B, catenary_spot const *sa, catenary_spot const *sb, glm::dvec3 const &wa, glm::dvec3 const &wb) const
+{
+	auto const &tool{m_catenary};
+	auto const middle{0.5 * (wa + wb)};
+	auto const *bend{track_curve(*sa) && sa->inward != 0 ? sa : sb};
+	glm::dvec3 axis{0.0};
+	auto found{false};
+	for (auto const *spot : {sa, sb})
+	{
+		if (spot->track == nullptr || spot->track->m_editorremoved || spot->path >= static_cast<int>(spot->track->m_paths.size()))
+			continue;
+		auto const parameter{nearest_parameter(*spot->track, spot->path, middle)};
+		if (parameter <= 1e-6 || parameter >= 1.0 - 1e-6)
+			continue; // the middle is past the end of this path
+		axis = bezier{spot->track->m_paths[spot->path]}.point(parameter);
+		found = true;
+		break;
+	}
+	if (false == found)
+		return;
+	auto const lean{0.5 * (catenary_cant_shift(*sa, wa.y - (sa->axis.y + kRailTop)) + catenary_cant_shift(*sb, wb.y - (sb->axis.y + kRailTop)))};
+	auto const outward{right_of(bend->forward) * static_cast<double>(-bend->inward)};
+	auto const inside{-glm::dot(plan_of(middle) - plan_of(axis + lean), outward)};
+	if (inside > kMidspanInside[std::clamp(tool.speed_class, 0, 1)] + kStaggerSlack)
+		catenary_report_add(report, B, format(STR_C("Span %s - %s: in its middle the wires are %.2f m inside the track axis of the curve, the span is too long for the stagger (Iet-107 3.3.4.4)"), chain_report_name(A).c_str(), chain_report_name(B).c_str(), inside), true);
+}
+
+// the remarks on a span (the wires at both its poles)
+void catenary_editor::chain_report_span(chain_report &report, std::size_t const A, std::size_t const B, glm::dvec3 const &wa, glm::dvec3 const &wb, std::string const &network) const
+{
+	auto const chord{plan_of(wb) - plan_of(wa)};
+	auto const length{glm::length(chord)};
+	auto const *sa{catenary_spot_view(A)};
+	auto const *sb{catenary_spot_view(B)};
+	if (sa == nullptr || sb == nullptr)
+		return;
+	// at a turnout no remarks on the span (Jan 2026-12-05)
+	if (at_switch(*sa) || at_switch(*sb))
+		return;
+	// the radius of the track itself at both poles, not from the directions of the cantilevers (the poles aren't always radial); on a
+	// compound curve or a transition the larger one, one end on a straight - a straight (Jan 2026-12-05: false remarks on curves)
+	auto const radius{span_track_radius(*sa, *sb)};
+	chain_report_span_limit(report, A, B, length, radius, network);
+	if (auto const curve{(track_curve(*sa) && sa->inward != 0) || (track_curve(*sb) && sb->inward != 0)}; false == curve)
+	{
+		chain_report_span_straight(report, A, B, chord, length);
+		return;
+	}
+	chain_report_span_curve(report, A, B, sa, sb, wa, wb);
+}
+
+// the spans: their lengths (0 where the wires aren't known) and the remarks on them
+std::vector<double> catenary_editor::chain_report_spans(chain_report &report, std::vector<std::size_t> const &members, std::string const &network) const
+{
+	auto const &tool{m_catenary};
 	std::vector<double> spans;
 	for (std::size_t k = 0; k + 1 < members.size(); ++k)
 	{
@@ -3973,65 +4064,15 @@ catenary_editor::chain_report const &catenary_editor::catenary_chain_report(std:
 		report.longest = std::max(report.longest, length);
 		if (false == tool.zigzag || length < 1.0)
 			continue;
-		auto const *sa{catenary_spot_view(members[k])};
-		auto const *sb{catenary_spot_view(members[k + 1])};
-		if (sa == nullptr || sb == nullptr)
-			continue;
-		// at a turnout no remarks on the span (Jan 2026-12-05)
-		if (at_switch(*sa) || at_switch(*sb))
-			continue;
-		// the radius of the track itself at both poles, not from the directions of the cantilevers (the poles aren't always radial); on a
-		// compound curve or a transition the larger one, one end on a straight - a straight (Jan 2026-12-05: false remarks on curves)
-		auto const radius{span_track_radius(*sa, *sb)};
-		auto const bent{radius > 0.0 && radius < kCurveRadius};
-		auto const kind{bent ? span_kind{} : span_kind_of(members[k], members[k + 1])};
-		if (auto const limit{span_limit_at(network, bent ? radius : 0.0)}; limit > 0.0)
-		{
-			auto const allowed{limit * std::sqrt(kind.b / 3.24)};
-			if (length > allowed + 0.05)
-				add(members[k + 1], kind.text != nullptr ? format(STR_C("Span %s - %s: %.1f m, longer than the %.1f m a span %s allows (Glowacki 15.2)"), named(members[k]).c_str(), named(members[k + 1]).c_str(), length, allowed, kind.text)
-				                                         : format(STR_C("Span %s - %s: %.1f m, longer than the %.1f m allowed there"), named(members[k]).c_str(), named(members[k + 1]).c_str(), length, limit), true);
-			else if (kind.b > 3.24 && length > limit + 0.05)
-				add(members[k + 1], format(STR_C("Span %s - %s: %.1f m, over the normal %.1f m - only as a span %s (Glowacki 15.2)"), named(members[k]).c_str(), named(members[k + 1]).c_str(), length, limit, kind.text), false);
-		}
-		if (auto const curve{(track_curve(*sa) && sa->inward != 0) || (track_curve(*sb) && sb->inward != 0)}; false == curve)
-		{
-			if (tool.speed_class == 1 && std::abs(length - kFastSpan) > kFastSpanTolerance + 0.05)
-				add(members[k + 1], format(STR_C("Span %s - %s: %.1f m, outside 62 +-4 m (Iet-107 7.4.3.1)"), named(members[k]).c_str(), named(members[k + 1]).c_str(), length), false);
-			// the full cycle of the staggers in two spans: the wires at both ends on the two sides of the track axis
-			auto const right{right_of(chord / length)};
-			double za{0.0};
-			double zb{0.0};
-			if (lateral_of(members[k], right, za) && lateral_of(members[k + 1], right, zb) && std::min(std::abs(za), std::abs(zb)) >= kZigzagEpsilon && (za > 0.0) == (zb > 0.0))
-				add(members[k + 1], format(STR_C("Span %s - %s: no zigzag, the wires on the same side of the track axis at both poles (Iet-107 4.6.4.3)"), named(members[k]).c_str(), named(members[k + 1]).c_str()), true);
-			continue;
-		}
-		// on a curve: in the middle of the span the wires no farther inside than the track axis (tangent to it, Iet-107 3.3.4.4)
-		auto const middle{0.5 * (wa + wb)};
-		auto const *bend{track_curve(*sa) && sa->inward != 0 ? sa : sb};
-		glm::dvec3 axis{0.0};
-		auto found{false};
-		for (auto const *spot : {sa, sb})
-		{
-			if (spot->track == nullptr || spot->track->m_editorremoved || spot->path >= static_cast<int>(spot->track->m_paths.size()))
-				continue;
-			auto const parameter{nearest_parameter(*spot->track, spot->path, middle)};
-			if (parameter <= 1e-6 || parameter >= 1.0 - 1e-6)
-				continue; // the middle is past the end of this path
-			axis = bezier{spot->track->m_paths[spot->path]}.point(parameter);
-			found = true;
-			break;
-		}
-		if (false == found)
-			continue;
-		auto const lean{0.5 * (catenary_cant_shift(*sa, wa.y - (sa->axis.y + kRailTop)) + catenary_cant_shift(*sb, wb.y - (sb->axis.y + kRailTop)))};
-		auto const outward{right_of(bend->forward) * static_cast<double>(-bend->inward)};
-		auto const inside{-glm::dot(plan_of(middle) - plan_of(axis + lean), outward)};
-		if (inside > kMidspanInside[std::clamp(tool.speed_class, 0, 1)] + kStaggerSlack)
-			add(members[k + 1], format(STR_C("Span %s - %s: in its middle the wires are %.2f m inside the track axis of the curve, the span is too long for the stagger (Iet-107 3.3.4.4)"), named(members[k]).c_str(), named(members[k + 1]).c_str(), inside), true);
+		chain_report_span(report, members[k], members[k + 1], wa, wb, network);
 	}
-	if (false == tool.zigzag)
-		return report;
+	return spans;
+}
+
+// neighbouring spans no more than 10 % apart; the middle anchor: the spans on both sides of its pole alike
+void catenary_editor::chain_report_neighbours(chain_report &report, catenary::chain const &chain, std::vector<std::size_t> const &members, std::vector<double> const &spans) const
+{
+	auto const &tool{m_catenary};
 	// neighbouring spans no more than 10 % apart: only from 160 km/h, the same clause as 62 +-4 m (Jan 2026-12-06: false remarks where
 	// a curve ends and the spans get longer)
 	for (std::size_t k = 1; tool.speed_class == 1 && k < spans.size(); ++k)
@@ -4039,31 +4080,57 @@ catenary_editor::chain_report const &catenary_editor::catenary_chain_report(std:
 		auto const longer{std::max(spans[k - 1], spans[k])};
 		auto const shorter{std::min(spans[k - 1], spans[k])};
 		if (shorter > 1.0 && (longer - shorter) / longer > kNeighbourSpans + 0.001)
-			add(members[k], format(STR_C("%s: the spans %.1f and %.1f m on both sides differ by %.0f %% (Iet-107 4.6.1.2: up to 10 %%)"), named(members[k]).c_str(), spans[k - 1], spans[k], 100.0 * (longer - shorter) / longer), false);
+			catenary_report_add(report, members[k], format(STR_C("%s: the spans %.1f and %.1f m on both sides differ by %.0f %% (Iet-107 4.6.1.2: up to 10 %%)"), chain_report_name(members[k]).c_str(), spans[k - 1], spans[k], 100.0 * (longer - shorter) / longer), false);
 	}
 	// the middle anchor: the spans on both sides of its pole alike
-	if (false == chain->middle.empty())
+	if (false == chain.middle.empty())
 	{
-		auto const where{static_cast<std::size_t>(std::ranges::find(chain->suspensions, chain->middle) - chain->suspensions.begin())};
+		auto const where{static_cast<std::size_t>(std::ranges::find(chain.suspensions, chain.middle) - chain.suspensions.begin())};
 		if (where > 0 && where < spans.size() && std::abs(spans[where - 1] - spans[where]) > kMiddleSpans)
-			add(members[where], format(STR_C("Middle anchor at %s: the spans %.1f and %.1f m on both sides of it, up to 2 m apart (Iet-107 4.6.3.3)"), chain->middle.c_str(), spans[where - 1], spans[where]), false);
+			catenary_report_add(report, members[where], format(STR_C("Middle anchor at %s: the spans %.1f and %.1f m on both sides of it, up to 2 m apart (Iet-107 4.6.3.3)"), chain.middle.c_str(), spans[where - 1], spans[where]), false);
 	}
+}
+
+// anchored with weights at the end of the chain
+bool catenary_editor::chain_report_weights(catenary::chain const &chain, std::string const &file, bool const Start) const
+{
+	auto const *devices{catenary_scene_tensioners()};
+	auto const index{catenary_anchor_of(chain, file, Start)};
+	auto const *anchor{index < catenary_anchor_size() ? catenary_anchor_get(index) : nullptr};
+	auto const *device{anchor != nullptr && devices != nullptr ? devices->device(anchor->device) : nullptr};
+	return device != nullptr && false == device->fixed;
+}
+
+catenary_editor::chain_report const &catenary_editor::catenary_chain_report(std::size_t const Chain) const
+{
+	auto const &tool{m_catenary};
+	auto const *chain{catenary_chain_get(Chain)};
+	auto const members{catenary_chain_members(Chain)};
+	auto const signature{chain_report_signature(chain, members)};
+	auto &report{(*m_chain_reports)[Chain]};
+	if (report.signature == signature && signature != 0)
+		return report;
+	report = chain_report{};
+	report.signature = signature;
+	if (chain == nullptr || members.size() < 2)
+		return report;
+	auto const network{chain->type.empty() ? panel_network() : chain->type};
+	// the poles: their staggers against the largest ones, on a curve to its outside
+	for (auto const member : members)
+		chain_report_pole(report, member);
+	auto const spans{chain_report_spans(report, members, network)};
+	if (false == tool.zigzag)
+		return report;
+	chain_report_neighbours(report, *chain, members, spans);
 	// the tension section
 	if (auto const section{kSectionLength[std::clamp(tool.speed_class, 0, 1)]}; report.length > section)
-		add(std::numeric_limits<std::size_t>::max(), format(STR_C("Tension section %.0f m, longer than %.0f m (Iet-107 %s)"), report.length, section, tool.speed_class == 1 ? "7.4.5.1" : "4.6.3.1"), false);
+		catenary_report_add(report, std::numeric_limits<std::size_t>::max(), format(STR_C("Tension section %.0f m, longer than %.0f m (Iet-107 %s)"), report.length, section, tool.speed_class == 1 ? "7.4.5.1" : "4.6.3.1"), false);
 	if (chain->middle.empty())
 	{
 		// tensioned at both ends with weights: a middle anchor is needed
 		auto const file{catenary_chain_file(Chain)};
-		auto const *devices{catenary_scene_tensioners()};
-		auto const weights = [&](bool const Start) {
-			auto const index{catenary_anchor_of(*chain, file, Start)};
-			auto const *anchor{index < catenary_anchor_size() ? catenary_anchor_get(index) : nullptr};
-			auto const *device{anchor != nullptr && devices != nullptr ? devices->device(anchor->device) : nullptr};
-			return device != nullptr && false == device->fixed;
-		};
-		if (weights(true) && weights(false))
-			add(std::numeric_limits<std::size_t>::max(), STR("Weight anchors at both ends and no middle anchor (Iet-107 3.3.6.1, 4.6.3.2)"), false);
+		if (chain_report_weights(*chain, file, true) && chain_report_weights(*chain, file, false))
+			catenary_report_add(report, std::numeric_limits<std::size_t>::max(), STR("Weight anchors at both ends and no middle anchor (Iet-107 3.3.6.1, 4.6.3.2)"), false);
 	}
 	return report;
 }

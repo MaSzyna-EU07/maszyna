@@ -456,6 +456,17 @@ struct catenary_editor
 	// interface gets to them
 	detached_cache<std::map<std::size_t, chain_report>> m_chain_reports;
 	chain_report const &catenary_chain_report(std::size_t const Chain) const;
+	// the pieces of catenary_chain_report
+	void catenary_report_add(chain_report &report, std::size_t const Pole, std::string const &Text, bool const Error) const;
+	std::size_t chain_report_signature(catenary::chain const *chain, std::vector<std::size_t> const &members) const;
+	void chain_report_pole(chain_report &report, std::size_t const member) const;
+	void chain_report_span_limit(chain_report &report, std::size_t const A, std::size_t const B, double const length, double const radius, std::string const &network) const;
+	void chain_report_span_straight(chain_report &report, std::size_t const A, std::size_t const B, glm::dvec2 const &chord, double const length) const;
+	void chain_report_span_curve(chain_report &report, std::size_t const A, std::size_t const B, catenary_spot const *sa, catenary_spot const *sb, glm::dvec3 const &wa, glm::dvec3 const &wb) const;
+	void chain_report_span(chain_report &report, std::size_t const A, std::size_t const B, glm::dvec3 const &wa, glm::dvec3 const &wb, std::string const &network) const;
+	std::vector<double> chain_report_spans(chain_report &report, std::vector<std::size_t> const &members, std::string const &network) const;
+	void chain_report_neighbours(chain_report &report, catenary::chain const &chain, std::vector<std::size_t> const &members, std::vector<double> const &spans) const;
+	bool chain_report_weights(catenary::chain const &chain, std::string const &file, bool const Start) const;
 	void render_catenary_zigzag_ui();
 	void render_catenary_overlaps(std::size_t const Chain);
 	void render_catenary_insulator(std::size_t const Chain);
