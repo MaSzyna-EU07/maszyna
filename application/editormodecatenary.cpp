@@ -1272,28 +1272,32 @@ std::string group_tags(catenary::catalog_polegroup const &Group)
 
 // the items of a combo of poles or masts, by the groups of the described catalogue (foundation, where they stand), the
 // rest at the end; Tag gives a word added to a name (e.g. through / end mast). Returns true when another one was chosen
+// one item of the grouped list: its tag, the choice (Changed when another one), the thumbnail under the cursor
+void grouped_item(std::vector<std::string> const &Names, int const Index, int &Chosen, bool &Changed, std::function<std::string(std::string const &)> const &Tag,
+                  std::function<void(std::string const &)> const &Hover)
+{
+	auto label{"  " + Names[Index]};
+	if (Tag)
+		label += Tag(Names[Index]);
+	if (ImGui::Selectable(label.c_str(), Index == Chosen))
+	{
+		Changed = Index != Chosen;
+		Chosen = Index;
+	}
+	// the thumbnail of the item under the cursor
+	if (Hover && ImGui::IsItemHovered())
+	{
+		ImGui::BeginTooltip();
+		Hover(Names[Index]);
+		ImGui::EndTooltip();
+	}
+}
+
 bool grouped_items(std::vector<std::string> const &Names, int &Chosen, std::function<std::string(std::string const &)> const &Tag = {}, std::function<bool(std::string const &)> const &Show = {},
                    std::function<void(std::string const &)> const &Hover = {})
 {
 	auto const &structures{catenary_scene_structures()};
 	auto changed{false};
-	auto const item = [&](int const Index) {
-		auto label{"  " + Names[Index]};
-		if (Tag)
-			label += Tag(Names[Index]);
-		if (ImGui::Selectable(label.c_str(), Index == Chosen))
-		{
-			changed = Index != Chosen;
-			Chosen = Index;
-		}
-		// the thumbnail of the item under the cursor
-		if (Hover && ImGui::IsItemHovered())
-		{
-			ImGui::BeginTooltip();
-			Hover(Names[Index]);
-			ImGui::EndTooltip();
-		}
-	};
 	// the names left out (Show) count as shown already
 	std::vector<bool> shown(Names.size(), false);
 	if (Show)
@@ -1310,7 +1314,7 @@ bool grouped_items(std::vector<std::string> const &Names, int &Chosen, std::func
 		for (auto const index : members)
 		{
 			shown[index] = true;
-			item(index);
+			grouped_item(Names, index, Chosen, changed, Tag, Hover);
 		}
 	}
 	if (std::find(shown.begin(), shown.end(), false) != shown.end())
@@ -1319,7 +1323,7 @@ bool grouped_items(std::vector<std::string> const &Names, int &Chosen, std::func
 			ImGui::TextDisabled("%s", STR_C("Other (not described in traction_catalog.txt)"));
 		for (int i = 0; i < static_cast<int>(Names.size()); ++i)
 			if (false == shown[i])
-				item(i);
+				grouped_item(Names, i, Chosen, changed, Tag, Hover);
 	}
 	return changed;
 }
