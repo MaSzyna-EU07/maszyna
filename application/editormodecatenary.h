@@ -417,7 +417,7 @@ struct catenary_editor
 	std::optional<std::size_t> catenary_drop_gantry(std::size_t Index) const;
 	std::vector<drop_place> catenary_drops_of(std::vector<std::size_t> const &Spans);
 	std::size_t catenary_drops_hang(std::vector<drop_place> const &Drops, int Group, bool Shortest);
-	bool catenary_drops_reach(std::vector<drop_place const *> const &Members, std::string const &Kind, glm::dvec3 const &Pole, std::vector<catenary_spot> &Spots);
+	bool catenary_drops_reach(std::vector<drop_place const *> const &Members, std::string_view Kind, glm::dvec3 const &Pole, std::vector<catenary_spot> &Spots);
 	void catenary_drops_apply(std::vector<drop_place const *> const &Members, std::vector<catenary_spot> const &Spots, int Group);
 	bool catenary_drop_beam(std::size_t const Index, glm::dvec3 &From, glm::dvec3 &To) const;
 	// the suspension on its drop moved to Along of the beam (0 its start, 1 its end), the wires staying by the track; false: no card
@@ -573,7 +573,7 @@ struct catenary_editor
 	void catenary_place_inserted(chain_insert const &Insert, std::string const &Name);
 	// the low voltage line a pole put with its wires at Wire would have a span of the catenary cross: the spans it splits
 	// the one of Insert into, or the one from the last pole of the chain going on (in File); nullptr when none
-	powerline_node const *catenary_span_crosses_low_voltage(glm::dvec3 const &Wire, chain_insert const *Insert, std::string const &File) const;
+	powerline_node const *catenary_span_crosses_low_voltage(glm::dvec3 const &Wire, chain_insert const *Insert, std::string_view File) const;
 	// the next pole placed starts a new chain
 	void catenary_chain_end();
 	// the next poles placed go on from this pole: at the end (or the start) of its chain, or a new chain from it;
@@ -605,7 +605,7 @@ struct catenary_editor
 	bool render_catenary_messenger_only(std::size_t Chain, catenary::chain const &Current, catenary::suspension const &Data);
 	bool render_catenary_messenger_lift(std::size_t Chain);
 	void render_catenary_messenger_holder(std::size_t Chain, catenary::chain const &Current, catenary::suspension const &Data, std::string const &File, std::string const &Holder);
-	std::vector<std::string> catenary_holder_names(catenary::suspension const &Data, std::string const &File) const;
+	std::vector<std::string> catenary_holder_names(catenary::suspension const &Data, std::string_view File) const;
 	void catenary_connect(std::size_t const To);
 	// the two ends of a span being hung, with the chains they are on
 	struct connect_ends
@@ -661,8 +661,8 @@ struct catenary_editor
 	void catenary_delete_free_anchors(std::size_t Index);
 	// the whole chain at once: its poles (those no other chain uses), its anchors and the chain itself, one step of the undo
 	void catenary_chain_delete_all(std::size_t Chain);
-	void catenary_anchor_remove_named(std::string const &Name, std::string const &File, int Group);
-	bool catenary_pole_remove_named(std::string const &Name, std::string const &File);
+	void catenary_anchor_remove_named(std::string_view Name, std::string_view File, int Group);
+	bool catenary_pole_remove_named(std::string_view Name, std::string_view File);
 	bool catenary_undo();
 	void catenary_undo_change(catenary_change const &Change);
 	void catenary_undo_gantry(catenary_change const &Change);
@@ -680,7 +680,7 @@ struct catenary_editor
 	std::size_t catenary_anchor_of(catenary::chain const &Chain, std::string_view File, bool Start, bool Contact = false) const;
 	// anchors the start or the end of the chain: on a new pole past the last one, or (On >= 0) on that existing pole
 	bool catenary_anchor_create(std::size_t Chain, bool Start, int On, bool Contact = false);
-	bool catenary_anchor_pole(catenary::anchor &Data, catenary::suspension const &Last, catenary::suspension const &Previous, int On, std::string const &File, std::size_t Lastindex);
+	bool catenary_anchor_pole(catenary::anchor &Data, catenary::suspension const &Last, catenary::suspension const &Previous, int On, std::string_view File, std::size_t Lastindex);
 	bool catenary_anchor_contact_device(catenary::anchor &Data, catenary::chain const &Chain, std::string const &File, bool Start);
 	// removes the anchor at the start or the end of the chain (one undo step with the chain)
 	void catenary_anchor_delete(std::size_t Chain, bool Start, bool Contact = false);

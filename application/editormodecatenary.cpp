@@ -1308,7 +1308,7 @@ bool grouped_items(std::vector<std::string> const &Names, int &Chosen, std::func
 // textures of the catenary (textures/siec_trakcyjna) whose name starts with Prefix: the variants of a skin (new, used, old...), as the
 // skin of an entry names them (folder/stem, without the extension); read once a second at most. Only the ones with a material (.mat):
 // the bare images beside them (siec_ao, copies) aren't skins (Jan 2026-11-24)
-std::vector<std::string> catenary_skins(std::string const &Prefix)
+std::vector<std::string> catenary_skins(std::string_view const Prefix)
 {
 	static std::vector<std::string> names;
 	static double read{-10.0};
@@ -1452,7 +1452,7 @@ std::string catenary_view_text(catenary_view_flags const &Views)
 	return text;
 }
 
-void catenary_view_read(std::string const &Text, catenary_view_flags &Views)
+void catenary_view_read(std::string_view const Text, catenary_view_flags &Views)
 {
 	std::size_t start{0};
 	while (start < Text.size())
@@ -1836,7 +1836,7 @@ bool catenary_editor::catenary_spot_on_beam(catenary_spot &Spot, std::optional<s
 			return true;
 		catenary::cantilever_result probe;
 		catenary_scene_probe(Spot.data, probe);
-		if (std::none_of(probe.warnings.begin(), probe.warnings.end(), [](std::string const &Warning) { return Warning.find("below the lowest mount") != std::string::npos; }))
+		if (std::none_of(probe.warnings.begin(), probe.warnings.end(), [](std::string_view const Warning) { return Warning.find("below the lowest mount") != std::string::npos; }))
 			return true;
 	}
 	take(drops.back().second);
@@ -3607,7 +3607,7 @@ std::vector<std::pair<double, std::string>> drop_kinds(catenary::cantilever_cata
 } // namespace
 
 // the spots of the members of a drop with the pole of that kind at the foot; true when the mounts of all of them fit
-bool catenary_editor::catenary_drops_reach(std::vector<drop_place const *> const &Members, std::string const &Kind, glm::dvec3 const &Pole, std::vector<catenary_spot> &Spots)
+bool catenary_editor::catenary_drops_reach(std::vector<drop_place const *> const &Members, std::string_view const Kind, glm::dvec3 const &Pole, std::vector<catenary_spot> &Spots)
 {
 	Spots.clear();
 	auto good{true};
@@ -3618,7 +3618,7 @@ bool catenary_editor::catenary_drops_reach(std::vector<drop_place const *> const
 		catenary_drop_reach(place, Pole, Spots.emplace_back()); // with no card for A the one it has stays
 		catenary::cantilever_result probe;
 		catenary_scene_probe(Spots.back().data, probe);
-		good = good && std::ranges::none_of(probe.warnings, [](std::string const &Warning) { return Warning.find("below the lowest mount") != std::string::npos; });
+		good = good && std::ranges::none_of(probe.warnings, [](std::string_view const Warning) { return Warning.find("below the lowest mount") != std::string::npos; });
 	}
 	return good;
 }
@@ -3740,7 +3740,7 @@ bool catenary_editor::catenary_drop_spot(std::size_t const Index, double const A
 			break;
 		catenary::cantilever_result probe;
 		catenary_scene_probe(Spot.data, probe);
-		if (std::ranges::none_of(probe.warnings, [](std::string const &Warning) { return Warning.find("below the lowest mount") != std::string::npos; }))
+		if (std::ranges::none_of(probe.warnings, [](std::string_view const Warning) { return Warning.find("below the lowest mount") != std::string::npos; }))
 		{
 			chosen = true;
 			break;
@@ -4293,7 +4293,7 @@ bool catenary_editor::catenary_chain_continue(std::size_t const Pole)
 	return true;
 }
 
-powerline_node const *catenary_editor::catenary_span_crosses_low_voltage(glm::dvec3 const &Wire, chain_insert const *Insert, std::string const &File) const
+powerline_node const *catenary_editor::catenary_span_crosses_low_voltage(glm::dvec3 const &Wire, chain_insert const *Insert, std::string_view const File) const
 {
 	auto const &tool{m_catenary};
 	// put into a span of a chain: the two spans it splits that one into
@@ -6486,7 +6486,7 @@ void catenary_editor::catenary_chain_apply(unsigned const Fields)
 namespace
 {
 // the pole of that name is in a chain of the file other than the one given
-bool pole_in_other_chain(std::string const &File, std::size_t const Chain, std::string const &Name)
+bool pole_in_other_chain(std::string_view const File, std::size_t const Chain, std::string const &Name)
 {
 	for (std::size_t other = 0; other < catenary_chain_size(); ++other)
 	{
@@ -6501,7 +6501,7 @@ bool pole_in_other_chain(std::string const &File, std::size_t const Chain, std::
 } // namespace
 
 // the anchor of that name in the file removed, with a step of the undo; the first one found only
-void catenary_editor::catenary_anchor_remove_named(std::string const &Name, std::string const &File, int const Group)
+void catenary_editor::catenary_anchor_remove_named(std::string_view const Name, std::string_view const File, int const Group)
 {
 	auto &tool{m_catenary};
 	for (std::size_t index = 0; index < catenary_anchor_size(); ++index)
@@ -6521,7 +6521,7 @@ void catenary_editor::catenary_anchor_remove_named(std::string const &Name, std:
 }
 
 // the first pole of that name in the file selected and deleted; true when it was
-bool catenary_editor::catenary_pole_remove_named(std::string const &Name, std::string const &File)
+bool catenary_editor::catenary_pole_remove_named(std::string_view const Name, std::string_view const File)
 {
 	auto &tool{m_catenary};
 	for (std::size_t index = 0; index < catenary_scene_size(); ++index)
@@ -6953,7 +6953,7 @@ void catenary_editor::catenary_earthing_make_manual()
 namespace
 {
 // the pole of a suspension of a file by its name (plan position of the pole), false: none
-bool earthing_pole_at(std::string const &File, std::string const &Name, glm::dvec3 &Point)
+bool earthing_pole_at(std::string_view const File, std::string_view const Name, glm::dvec3 &Point)
 {
 	for (std::size_t index = 0; index < catenary_scene_size(); ++index)
 		if (auto const *data{catenary_scene_get(index)}; data != nullptr && data->name == Name && catenary_scene_file_of(index) == File)
@@ -7521,7 +7521,7 @@ bool power_listed(TTractionPowerSource const *Source)
 }
 
 // a substation of the catenary files has this name (the simulator may have made a power source up for it as well)
-bool catenary_power_substation_named(std::string const &Name)
+bool catenary_power_substation_named(std::string_view const Name)
 {
 	for (std::size_t index = 0; index < catenary_substation_size(); ++index)
 	{
@@ -7676,7 +7676,7 @@ int disconnector_card_index(std::string_view const Card)
 }
 
 // łańcuch pliku File o nazwie Name; catenary_chain_size(), gdy nie ma
-std::size_t chain_named(std::string const &File, std::string_view const Name)
+std::size_t chain_named(std::string_view const File, std::string_view const Name)
 {
 	for (std::size_t k = 0; k < catenary_chain_size(); ++k)
 		if (auto const *chain{catenary_chain_get(k)}; chain != nullptr && chain->name == Name && catenary_chain_file(k) == File)
@@ -7685,7 +7685,7 @@ std::size_t chain_named(std::string const &File, std::string_view const Name)
 }
 
 // lista łańcuchów pliku File; po wyborze słup, którego nie ma w wybranym łańcuchu, zmienia się na pierwszy; true - zmiana
-bool chain_combo(std::string const &File, std::string &Chain, std::string &Point)
+bool chain_combo(std::string_view const File, std::string &Chain, std::string &Point)
 {
 	auto changed{false};
 	ImGui::SetNextItemWidth(180.0f);
@@ -7781,7 +7781,7 @@ struct substation_place
 };
 
 // odłącznik odpływu: lista z odłącznikami z kablem zasilacza pliku File; true - zmiana (w Changed)
-bool outlet_feed_combo(catenary::substation_outlet const &Outlet, std::string const &File, catenary::substation_outlet &Changed)
+bool outlet_feed_combo(catenary::substation_outlet const &Outlet, std::string_view const File, catenary::substation_outlet &Changed)
 {
 	auto changed{false};
 	ImGui::SetNextItemWidth(150.0f);
@@ -8178,7 +8178,7 @@ void catenary_editor::render_catenary_power_ui()
 			auto const *data{catenary_disconnector_get(index)};
 			if (data == nullptr)
 				continue;
-			auto const matches = [&filter](std::string const &Text) { return Text.find(filter) != std::string::npos; };
+			auto const matches = [&filter](std::string_view const Text) { return Text.find(filter) != std::string::npos; };
 			if (false == filter.empty() && false == matches(data->name) && false == matches(data->number) && false == matches(data->from_chain) && false == matches(data->to_chain))
 				continue;
 			shown.push_back(index);
@@ -8650,7 +8650,7 @@ void catenary_editor::render_catenary_connection_list(std::size_t const Index, c
 {
 	auto &tool{m_catenary};
 	std::array const cards{"0642", "0648", "0650", "0652"};
-	auto const card_label{[](std::string const &Card) {
+	auto const card_label{[](std::string_view const Card) {
 		if (Card == "0642")
 			return 0;
 		if (Card == "0650")
@@ -9416,7 +9416,7 @@ bool catenary_editor::catenary_anchor_contact_device(catenary::anchor &Data, cat
 }
 
 // the pole of the anchor: an existing one on the side of the chain, or a new one 24 m past the last pole of the chain
-bool catenary_editor::catenary_anchor_pole(catenary::anchor &Data, catenary::suspension const &Last, catenary::suspension const &Previous, int const On, std::string const &File, std::size_t const Lastindex)
+bool catenary_editor::catenary_anchor_pole(catenary::anchor &Data, catenary::suspension const &Last, catenary::suspension const &Previous, int const On, std::string_view const File, std::size_t const Lastindex)
 {
 	auto &tool{m_catenary};
 	if (On >= 0)
@@ -12627,7 +12627,7 @@ void catenary_editor::render_catenary_second_net(std::size_t const Chain)
 }
 
 // the cantilevers up to 3 m from this pole (in the plan), in the file of the chain, the pole itself first
-std::vector<std::string> catenary_editor::catenary_holder_names(catenary::suspension const &Data, std::string const &File) const
+std::vector<std::string> catenary_editor::catenary_holder_names(catenary::suspension const &Data, std::string_view const File) const
 {
 	auto const &tool{m_catenary};
 	constexpr double kHolderRange{3.0};
