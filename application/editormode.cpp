@@ -4799,7 +4799,6 @@ void editor_mode::render_orthophoto_window()
 {
     if (false == m_orthophoto_window)
         return;
-    ImGui::SetNextWindowPos(ImVec2(editor_ui::view_min().x + 60.0f, editor_ui::view_min().y + 50.0f), ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowSize(ImVec2(480.0f * Global.ui_scale, 640.0f * Global.ui_scale), ImGuiCond_FirstUseEver);
     if (ImGui::Begin((std::string(STR_C("Orthophoto settings...")) + "###orthophotosettings").c_str(), &m_orthophoto_window, ImGuiWindowFlags_NoDocking))
     {
@@ -7581,7 +7580,6 @@ void editor_mode::render_first_steps()
 	auto const &lessons{tutorial_lessons()};
 	auto const &lesson{lessons[m_tutorial_page]};
 	auto const scale{Global.ui_scale};
-	ImGui::SetNextWindowPos(ImVec2(ImGui::GetIO().DisplaySize.x * 0.5f, ImGui::GetIO().DisplaySize.y * 0.5f), ImGuiCond_FirstUseEver, ImVec2(0.5f, 0.5f));
 	ImGui::SetNextWindowBgAlpha(1.0f);
 	ImGui::SetNextWindowSizeConstraints(ImVec2(0.0f, 0.0f), ImVec2(FLT_MAX, ImGui::GetIO().DisplaySize.y - 60.0f));
 	editor_ui::keep_title_reachable("###tutorial");

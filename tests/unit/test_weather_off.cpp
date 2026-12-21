@@ -391,7 +391,8 @@ TEST_CASE("weather off: the renderers read the weather only through the places t
 	// a renderer reading the snow cover, the rails or the described weather on its own is how the ice of the wires came to be drawn
 	// with the weather off. the files below are the ones that may: each goes by a switch and is covered by a case above, or draws
 	// only with a switch of its own. a new reader is added here, where the review sees it
-	std::array<std::string_view, 3> const readers{
+	std::array<std::string_view, 4> const readers{
+	    "rendering/common/snowdrifts.cpp", // the drifts of the lying snow, shared by both renderers: only with gfx.snow
 	    "rendering/common/weatherstate.cpp", // the weather block of the shaders: gfx.snow, gfx.wetsurfaces
 	    "rendering/common/wireice.cpp", // the ice of the wires: physics.weather (gfx::wire_ice_now())
 	    "rendering/opengl46/opengl46snow.cpp"}; // the lying snow: drawn only with gfx.snow
