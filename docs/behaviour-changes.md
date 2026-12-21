@@ -719,6 +719,18 @@ existing data.
   `.bak`; a copy that failed (a full disk) was passed over and the file replaced anyway. The save now stops with the
   message the copy before the terrain already gave, and no file is replaced. Notices: authors saving on a full or
   read-only disk. Needs: nothing.
+- **The surface of a junction goes along its main road** (#994). Without `texangle` the image of a junction's surface
+  was laid along the axes of the world; now it goes the way it goes on the main road through the junction (of the two
+  arms nearest to one straight road, the pair with the right of way first, otherwise the widest arm), carried on from
+  the station where that road meets the junction, so the road meets it without a seam. Where the road at that arm has
+  a `texangle`, another surface or another `texlength` than the junction, the image starts at the arm instead. A
+  junction with `texangle` is laid out as before. Notices: everyone, in the junctions already in the sceneries (their
+  ruts and slabs are turned to follow the main road), and editor users, as the junction is drawn anew when that road
+  is edited. Needs: nothing.
+- **A road of another surface led out of a junction takes a short arm** (#994). In the road editor a road led out of
+  a road or junction of another surface (dirt from asphalt or the other way round) gets an arm of 0.5 m past the edge
+  rather than 4 m of the junction's surface. The surface of the junction is that of the road it was made on. Notices:
+  authors laying roads; only junctions made from now on, the ones in the sceneries keep their arms. Needs: nothing.
 
 ## Data keys that need new data
 

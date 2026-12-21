@@ -46,6 +46,8 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorNmt.hpp"
 #include "editor/editorGeoMap.hpp"
 #include "editor/editorPlaces.hpp"
+#include "editor/sceneryFiles.hpp"
+#include "editor/sceneryVcs.hpp"
 #include "editor/editorTrack.hpp"
 #include "editor/editorTrackTrace.hpp"
 #include "editor/editorConnections.hpp"
@@ -1295,6 +1297,61 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void render_leave_popup();
 	// a plain save wrote these files: they wait for the next version
 	void journal_saved(std::vector<std::string> const &Files, std::vector<std::optional<std::string>> const &Previous);
+	// the files the save writes by itself beside the layers, relative to the scenery folder: the catenary files kept apart from
+	// the scenery files, and the controls of the turntables and of the noses, named after the scenario file
+	std::vector<std::string> filesBesideLayers() const;
+	// what the version control of the scenery keeps of it: the files of its layers, those beside them which are there, and the
+	// folder of its heightmap terrain
+	scenery_files::Tracked trackedFiles() const;
+	// File / Repository: the files of the scenery committed to the repository the game folder is in, git or svn (scenery_vcs).
+	// git and svn run in the background, the window takes what they give back in the frame they are done
+	struct RepositoryChange
+	{
+		scenery_vcs::Change change;
+		bool chosen{true}; // goes into the commit
+	};
+	enum class RepositoryStep
+	{
+		read,
+		commit,
+		pull,
+		push
+	};
+	struct RepositoryWindow
+	{
+		bool asked{false};
+		bool read{false}; // a reply came since the window opened
+		std::optional<scenery_vcs::Repository> repository;
+		std::vector<RepositoryChange> changes;
+		std::string message;
+		std::string error;
+		std::string progress; // what runs in the background
+		std::string status; // how the last step went
+		std::future<scenery_vcs::Status> pending;
+		RepositoryStep step{RepositoryStep::read}; // of what is pending, or was the last
+		std::optional<int> unpushed;
+		// the files of the scenery a pull changed: until it is opened again the editor holds them as they were, and its save would
+		// undo what came in, so it isn't saved
+		std::vector<std::string> updated;
+		bool reloadNeeded{false};
+	};
+	RepositoryWindow repositoryWindow;
+	void renderRepositoryPopup();
+	void renderRepositoryContent();
+	void renderRepositoryChanges();
+	void repositoryTakeReply();
+	// the changes of the scenery read anew, or the chosen ones committed with the message first
+	void repositoryRead(std::vector<scenery_vcs::Change> Commit = {});
+	void repositoryCommit();
+	void repositoryPull();
+	void repositoryPush();
+	// the paths of the scenery, its files and the folders it has whole, as the repository is asked about them
+	std::vector<std::string> repositoryPaths() const;
+	void renderRepositoryButtons();
+	void renderRepositoryReload();
+	// git: the repository is the game folder, not one above it which holds more (pull and push work on all of it)
+	bool repositoryOwn() const;
+	std::string repositorySuggestion() const;
 	// the settings of the orthophoto: their window open, the frame they were last drawn in
 	bool m_orthophoto_window{false};
 	void render_orthophoto_window();
