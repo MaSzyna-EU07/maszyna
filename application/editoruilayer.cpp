@@ -339,6 +339,18 @@ float covered(ImGuiWindow const &Window, ImVec2 const Min, ImVec2 const Max)
 	return width > 0.0f && height > 0.0f ? width * height : 0.0f;
 }
 
+// area of the other floating windows a window placed from Min to Max would cover
+float cover_of(ImGuiWindow const &Placed, ImVec2 const Min, ImVec2 const Max)
+{
+	auto cover{0.0f};
+	for (auto const *other : ImGui::GetCurrentContext()->Windows)
+	{
+		if (other != nullptr && worth_keeping_clear(*other, Placed))
+			cover += covered(*other, Min, Max);
+	}
+	return cover;
+}
+
 // the place in the free part of the view, from Low to High, where a window of Size covers the least of the other floating windows;
 // of the places which cover as little, the one nearest the middle
 ImVec2 free_place(ImGuiWindow const &Placed, ImVec2 const Size, ImVec2 const Low, ImVec2 const High)
@@ -354,13 +366,7 @@ ImVec2 free_place(ImGuiWindow const &Placed, ImVec2 const Size, ImVec2 const Low
 		for (int column = 0; column <= steps; ++column)
 		{
 			ImVec2 const position{Low.x + span.x * static_cast<float>(column) / steps, Low.y + span.y * static_cast<float>(row) / steps};
-			ImVec2 const end{position.x + Size.x, position.y + Size.y};
-			auto cover{0.0f};
-			for (auto const *other : ImGui::GetCurrentContext()->Windows)
-			{
-				if (other != nullptr && worth_keeping_clear(*other, Placed))
-					cover += covered(*other, position, end);
-			}
+			auto const cover{cover_of(Placed, position, ImVec2(position.x + Size.x, position.y + Size.y))};
 			auto const distance{std::abs(position.x - middle.x) + std::abs(position.y - middle.y)};
 			// a little cover is taken for none, so a window doesn't go off to a corner for the sake of a few pixels
 			if (cover + 1.0f < bestcover || (cover <= bestcover + 1.0f && distance < bestdistance))
