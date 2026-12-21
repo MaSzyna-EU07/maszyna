@@ -415,6 +415,16 @@ existing data.
   packages in their binary form, version 5, which a build before it doesn't read (docs/world-format-eu07.md, section 13, "The
   binary form of a package"); the packages of the text form are read as before, and with `world.binary.standalone no` they are
   what it writes.
+- **The packages of the world source are read by default where a scenario has some** (`world.source.read`, on by default,
+  #PR): a scenario one of whose include directives opens a file with a package in `scenery/source/` is read as with
+  `world.source yes`: its maps from the packages which stand for its text and are current (the files of the maps out of date
+  against them are read instead, with the log line `World source: the package "<folder>" is out of date (...)`), and from a
+  package whose map files aren't there (stage E3, as with `world.binary.standalone`), and a template, catenary or other file it
+  reads as a file from its stored file in `scenery/source/files/` when that file isn't there. Such a load uses no logic cache and no
+  binary terrain file of the scenario (`.sbt`) and writes neither. The scenarios without packages, the editor and `--build-caches`
+  load as before. Notices: the scenarios whose packages come with the data (from the SVN), whose log gets `World source: the
+  includes from "<file>" on are read from the package "<folder>"`. Needs: the packages in `scenery/source/`; without them nothing
+  changes. `world.source.read no` brings the old loading back: packages only with `world.source yes`.
 - **`world.binary` is on by default** (#735; `world.binary no` brings the old loading back): the logic of a scenery
   is kept in a cache file next to it, `<scenery>.logic.eu07` (the parts of the maps it shares with other scenarios in
   `logic/` beside it), and read back from it while its sources are unchanged. Notices:

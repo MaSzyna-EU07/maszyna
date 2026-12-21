@@ -11,7 +11,7 @@ folder, or those of -Scenario):
 
 1. eu07 --build-caches <scenario> writes the packages of its maps in their binary form (and its caches, which are removed after the gate, so
    that only the packages take space);
-2. a run in --test mode of -TestSeconds from the files (world.source no, world.binary no);
+2. a run in --test mode of -TestSeconds from the files (world.source no, world.source.read no, world.binary no);
 3. the same run from the packages (world.source yes, world.binary.standalone yes);
 4. the gate: every package the build wrote is read in place of its includes in run 3, no package is out of date or
    refused, and the physics logs of the two runs (physicslog yes) are the same, byte for byte: those of the AI drivers
@@ -134,7 +134,7 @@ function Test-Scenario([string] $Name, [string] $Logs, [ref] $Packages, [ref] $F
     if ($built -ne 0) { return "the build of the packages ended with $built" }
     if ($written.Count -eq 0) { return 'no package was written' }
     $test = "--test -s $Name --test-timeout $TestSeconds"
-    $files = Invoke-Run (Join-Path $Logs 'files') @('world.source no', 'world.binary no') $test
+    $files = Invoke-Run (Join-Path $Logs 'files') @('world.source no', 'world.source.read no', 'world.binary no') $test
     if ($files -in 'timeout', 'memory') { return "the run from the files: $files" }
     $packed = Invoke-Run (Join-Path $Logs 'packages') @('world.source yes', 'world.binary.standalone yes', 'world.binary no') $test
     if ($packed -in 'timeout', 'memory') { return "the run from the packages: $packed" }

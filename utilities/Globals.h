@@ -190,6 +190,12 @@ struct global_settings {
     // as it is, and the logic cache (world.binary) isn't used. off by default, and without a package or with one out of date: then the
     // includes are read from their files, as always
     bool world_source{ false };
+    // world.source.read: without world.source, a scenario one of whose include directives opens a file with a package of the source
+    // (scenery/source/, world_source::IncludesPackages()) is read as with world.source: its maps from the packages which stand for its
+    // text and are current, or whose map files aren't there (stage E3, as with world.binary.standalone), and a file it reads as a file
+    // from its stored file when it isn't there. the scenarios without packages load as before. on by default; off: the packages are
+    // read only with world.source, as before
+    bool world_source_read{ true };
     // world.chunks: the chunks of the scenery (docs/world-format-eu07.md, section 13, step 3). the model instances nothing can refer to
     // (with no name, no group, no lights) go into the tiles of the layer of the surroundings, 1024 m each, written to the cache file
     // <scenery>.surroundings.eu07 next to the scenery, and are made only while the camera is within their range, so what is drawn

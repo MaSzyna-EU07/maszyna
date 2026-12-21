@@ -1875,3 +1875,24 @@ TEST_CASE("a file of a map with no line end after its last statement has that st
 		CHECK(substituted == std::vector<std::string>{folder.path() + "map/a.scm"});
 	}
 }
+
+TEST_CASE("a scenario is read from packages by default only where it includes a file which has one") {
+	test::scratch_folder const folder{"world_source_includes_packages"};
+	std::string const scenario{"// include commented.scm end\ninclude maps\\a.scm end\ninclude b.scm 1 2 end\nFirstInit\n"};
+	// no folder of the packages at all
+	CHECK_FALSE(world_source::IncludesPackages(folder.path(), scenario));
+	// a package of a file the scenario doesn't include, or only in a comment
+	std::filesystem::create_directories(folder.path("source/maps/c.0123abcd.eu07"));
+	std::filesystem::create_directories(folder.path("source/commented.0123abcd.eu07"));
+	CHECK_FALSE(world_source::IncludesPackages(folder.path(), scenario));
+	// a folder of another name beside it isn't a package
+	std::filesystem::create_directories(folder.path("source/maps/a.backup"));
+	CHECK_FALSE(world_source::IncludesPackages(folder.path(), scenario));
+	// a package of an included file, named by its tag, also of a file given parameters, and as packages were named before
+	std::filesystem::create_directories(folder.path("source/maps/a.0123abcd.eu07"));
+	CHECK(world_source::IncludesPackages(folder.path(), scenario));
+	std::filesystem::remove_all(folder.path("source/maps"));
+	CHECK_FALSE(world_source::IncludesPackages(folder.path(), scenario));
+	std::filesystem::create_directories(folder.path("source/b.eu07"));
+	CHECK(world_source::IncludesPackages(folder.path(), scenario));
+}

@@ -2045,4 +2045,20 @@ bool Standalone(package const &header) {
 	return false == header.layers.empty() && std::ranges::none_of(header.layers, there);
 }
 
+bool IncludesPackages(std::string const &sceneryFolder, std::string const &scenarioText) {
+	if (std::error_code error; false == std::filesystem::is_directory(std::filesystem::path{sceneryFolder + "source"}, error))
+		return false;
+	cParser scenario{scenarioText};
+	scenario.expandIncludes = false;
+	for (auto token{scenario.getToken<std::string>()}; false == token.empty(); token = scenario.getToken<std::string>()) {
+		if (token != "include")
+			continue;
+		auto file{scenario.getToken<std::string>()};
+		std::ranges::replace(file, '\\', '/');
+		if (false == PackageFolders(sceneryFolder, sceneryFolder + file).empty())
+			return true;
+	}
+	return false;
+}
+
 } // namespace world_source
