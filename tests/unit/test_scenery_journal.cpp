@@ -412,3 +412,26 @@ TEST_CASE("scenery journal: a description which can't be read is told apart from
 	fs::create_directories(scenery_journal::NotesFile(scenario));
 	CHECK_FALSE(scenery_journal::ReadNotes(scenario).has_value());
 }
+
+TEST_CASE("scenery journal: the files a save writes by itself are found by their content before and after it")
+{
+	ScratchFolder folder;
+	write(folder.path / "a.ctn", "a original");
+	write(folder.path / "c.scm", "c original");
+	auto const before{scenery_journal::Take(folder.path, std::vector<std::string>{"a.ctn", "inc/b.scm", "c.scm", "d.scm"})};
+	write(folder.path / "a.ctn", "a changed");
+	write(folder.path / "inc/b.scm", "b made");
+	// c.scm written with the same content, d.scm not made at all
+	write(folder.path / "c.scm", "c original");
+
+	auto const written{scenery_journal::Written(folder.path, before)};
+	REQUIRE(written.size() == 2);
+	CHECK(written[0].name == "a.ctn");
+	CHECK(written[0].before == std::optional<std::string>{"a original"});
+	CHECK(written[1].name == "inc/b.scm");
+	CHECK_FALSE(written[1].before.has_value());
+
+	// what they are goes to the journal as the files of a plain save do
+	scenery_journal::NoteSaved(folder.path / "test.scn", written);
+	CHECK(scenery_journal::Waiting(folder.path / "test.scn") == std::vector<std::string>{"a.ctn", "inc/b.scm"});
+}

@@ -1100,6 +1100,10 @@ bool vulkan14_renderer::Render()
 		{
 			present_viewport(viewport);
 		}
+		if (auto const textureWindow{std::ranges::find(textureWindows, window, &TextureWindow::swapchain)}; textureWindow != textureWindows.end())
+		{
+			presentTextureWindow(*textureWindow);
+		}
 		if (ismain)
 		{
 			ctx.imgui.record(m_commands, window->extent(), window->format(), window->srgb());
@@ -4841,6 +4845,32 @@ void vulkan14_renderer::render_post(std::size_t const Index, bool const Motionbl
 	vk14::barriers(commands, {vk14::use_of(*targets.output, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, sampled_access)});
 }
 
+namespace
+{
+
+// the full screen quad of the post-processing (quad.vert) with Pipeline into the rendering begun, of the size Extent: Image at every
+// texture binding of the post set, the parameters in Constants
+void drawPostQuad(vk14::command_stream *Commands, vk14::scene_state const &Scene, void *Pipeline, VkExtent2D const &Extent, vk14::descriptor const &Image, vk14::draw_constants const &Constants)
+{
+	vk14::set_draw_state(Commands, Extent);
+	Commands->bind_pipeline(VK_PIPELINE_BIND_POINT_GRAPHICS, reinterpret_cast<VkPipeline>(Pipeline));
+	Commands->set_primitive_topology(VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP);
+	std::array<vk14::descriptor, vk14::bindings::POST_TEXTURES + 1> descriptors;
+	descriptors.fill(Image);
+	descriptors[vk14::bindings::POST_EXPOSURE_SSBO] = vk14::buffer_descriptor(Scene.exposure.data.handle(), 0, sizeof(gl::exposure_data));
+	Scene.post_set.push(Commands, Scene.post_layout, descriptors.data());
+	VkPushConstantsInfo info{};
+	info.sType = VK_STRUCTURE_TYPE_PUSH_CONSTANTS_INFO;
+	info.layout = Scene.post_layout;
+	info.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
+	info.size = sizeof(Constants);
+	info.pValues = &Constants;
+	Commands->push_constants2(&info);
+	Commands->draw(4, 1, 0, 0);
+}
+
+} // namespace
+
 // the output of a viewport drawn to its window turned upside down (decision K8), inside the rendering of the window; or to Target,
 // an image of the size of the window in the place of it (the frame generation, unorm)
 void vulkan14_renderer::present_viewport(std::size_t const Index, vk14::image const *Target, vk14::image const *Source)
@@ -4849,7 +4879,6 @@ void vulkan14_renderer::present_viewport(std::size_t const Index, vk14::image co
 	auto &scene{ctx.scene};
 	auto const &targets{scene.targets[Index]};
 	auto const &window{*ctx.windows[m_viewports[Index].window]};
-	auto const commands{m_commands};
 	auto const format{Target != nullptr ? Target->desc().format : window.format()};
 	auto const srgb{Target != nullptr ? false : window.srgb()};
 	VkExtent2D const extent{Target != nullptr ? VkExtent2D{Target->desc().extent.width, Target->desc().extent.height} : window.extent()};
@@ -4859,22 +4888,33 @@ void vulkan14_renderer::present_viewport(std::size_t const Index, vk14::image co
 	{
 		return;
 	}
-	vk14::set_draw_state(commands, extent);
-	commands->bind_pipeline(VK_PIPELINE_BIND_POINT_GRAPHICS, reinterpret_cast<VkPipeline>(pipeline));
-	commands->set_primitive_topology(VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP);
-	std::array<vk14::descriptor, vk14::bindings::POST_TEXTURES + 1> descriptors;
-	descriptors.fill(vk14::image_descriptor(ctx.sampling.clamp_linear, (Source != nullptr ? Source : targets.output.get())->view(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL));
-	descriptors[vk14::bindings::POST_EXPOSURE_SSBO] = vk14::buffer_descriptor(scene.exposure.data.handle(), 0, sizeof(gl::exposure_data));
-	scene.post_set.push(commands, scene.post_layout, descriptors.data());
+	drawPostQuad(m_commands, scene, pipeline, extent, vk14::image_descriptor(ctx.sampling.clamp_linear, (Source != nullptr ? Source : targets.output.get())->view(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL),
+	             vk14::draw_constants{});
+}
+
+// the texture of a window of python.displaywindows (texturewindow.frag), inside the rendering of the window: the part of it set by
+// python.viewport, turned upside down as the output of a viewport is
+void vulkan14_renderer::presentTextureWindow(TextureWindow const &Window)
+{
+	auto &ctx{*m_context};
+	// the window stays black till the texture has an image
+	auto const *entry{Window.texture != nullptr ? ctx.images.find(Window.texture->get_id()) : nullptr};
+	if (entry == nullptr)
+	{
+		return;
+	}
+	auto const &swapchain{*Window.swapchain};
+	// the colour encoded once on its way to the window, as the opengl renderer does it (GL_FRAMEBUFFER_SRGB, or FBOUT with
+	// gfx.shadergamma)
+	auto const pipeline{post_pipeline("texturewindow.frag", static_cast<int>(swapchain.format()), swapchain.srgb() ? 0 : 1)};
+	if (pipeline == nullptr)
+	{
+		return;
+	}
 	vk14::draw_constants constants;
-	VkPushConstantsInfo info{};
-	info.sType = VK_STRUCTURE_TYPE_PUSH_CONSTANTS_INFO;
-	info.layout = scene.post_layout;
-	info.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
-	info.size = sizeof(constants);
-	info.pValues = &constants;
-	commands->push_constants2(&info);
-	commands->draw(4, 1, 0, 0);
+	constants.data[0] = glm::vec4(Window.offset, Window.scale);
+	drawPostQuad(m_commands, ctx.scene, pipeline, swapchain.extent(),
+	             vk14::image_descriptor(entry->sampler != VK_NULL_HANDLE ? entry->sampler : ctx.sampling.clamp_linear, entry->target->view(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL), constants);
 }
 
 // a pipeline of the post-processing: quad.vert with the fragment shader, to an image of the format. the copy to a window has the

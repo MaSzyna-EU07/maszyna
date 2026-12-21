@@ -610,6 +610,12 @@ TEST_CASE("the packages of a scenario patched in their folders after an edit are
 	auto const otherfolder{folder.path("source/other.eu07")};
 	REQUIRE(world_source::write(otherfolder, other).empty());
 	auto const othertext{written(folder.path("othercopy"), other)};
+	// the packages of the scenario, which its version control keeps with it: not the one of another scenario
+	std::string error;
+	auto const packages{world_source_patch::ScenarioPackages(folder.path(), scenario, error)};
+	CHECK(error.empty());
+	REQUIRE(packages.size() == 1);
+	CHECK(std::filesystem::equivalent(packages.front(), packagefolder));
 
 	EditMaker edits{folder, {}};
 	edits.Replace("map/a.scm", "500.125 0.0 520.5", "502.75 0.5 521.125", glm::dvec2{502.75, 521.125});

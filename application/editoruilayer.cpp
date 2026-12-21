@@ -315,6 +315,103 @@ void editor_ui::keep_title_reachable(char const *Name)
 	ImGui::SetNextWindowFocus();
 }
 
+namespace
+{
+// whether the window is to be placed by place_new_windows(): shown now for the first time, with no place from imgui.ini or from a
+// condition its code gave, and one the user moves, not a popup which ImGui puts where it was opened
+bool waits_for_place(ImGuiWindow const &Window)
+{
+	constexpr ImGuiWindowFlags placed_elsewhere{ImGuiWindowFlags_NoMove | ImGuiWindowFlags_Popup | ImGuiWindowFlags_Modal};
+	return floats_free(Window) && (Window.SetWindowPosAllowFlags & ImGuiCond_FirstUseEver) != 0 && (Window.Flags & placed_elsewhere) == 0;
+}
+
+// a floating window the user put somewhere, which a new one would rather not cover
+bool worth_keeping_clear(ImGuiWindow const &Window, ImGuiWindow const &Placed)
+{
+	return &Window != &Placed && floats_free(Window) && (Window.Flags & (ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoBackground)) == 0 && Window.RootWindow == &Window;
+}
+
+// area of the rectangle of the window covered by the rectangle Min to Max
+float covered(ImGuiWindow const &Window, ImVec2 const Min, ImVec2 const Max)
+{
+	auto const width{std::min(Max.x, Window.Pos.x + Window.Size.x) - std::max(Min.x, Window.Pos.x)};
+	auto const height{std::min(Max.y, Window.Pos.y + Window.Size.y) - std::max(Min.y, Window.Pos.y)};
+	return width > 0.0f && height > 0.0f ? width * height : 0.0f;
+}
+
+// area of the other floating windows a window placed from Min to Max would cover
+float cover_of(ImGuiWindow const &Placed, ImVec2 const Min, ImVec2 const Max)
+{
+	auto cover{0.0f};
+	for (auto const *other : ImGui::GetCurrentContext()->Windows)
+	{
+		if (other != nullptr && worth_keeping_clear(*other, Placed))
+			cover += covered(*other, Min, Max);
+	}
+	return cover;
+}
+
+// the place in the free part of the view, from Low to High, where a window of Size covers the least of the other floating windows;
+// of the places which cover as little, the one nearest the middle
+ImVec2 free_place(ImGuiWindow const &Placed, ImVec2 const Size, ImVec2 const Low, ImVec2 const High)
+{
+	ImVec2 const middle{(Low.x + High.x - Size.x) * 0.5f, (Low.y + High.y - Size.y) * 0.5f};
+	ImVec2 const span{std::max(0.0f, High.x - Low.x - Size.x), std::max(0.0f, High.y - Low.y - Size.y)};
+	constexpr int steps{8};
+	auto best{middle};
+	auto bestcover{FLT_MAX};
+	auto bestdistance{FLT_MAX};
+	for (int row = 0; row <= steps; ++row)
+	{
+		for (int column = 0; column <= steps; ++column)
+		{
+			ImVec2 const position{Low.x + span.x * static_cast<float>(column) / steps, Low.y + span.y * static_cast<float>(row) / steps};
+			auto const cover{cover_of(Placed, position, ImVec2(position.x + Size.x, position.y + Size.y))};
+			auto const distance{std::abs(position.x - middle.x) + std::abs(position.y - middle.y)};
+			// covers within one square pixel of each other count as the same, so rounding of the float sizes doesn't choose the place
+			if (cover + 1.0f < bestcover || (cover <= bestcover + 1.0f && distance < bestdistance))
+			{
+				best = position;
+				bestcover = cover;
+				bestdistance = distance;
+			}
+		}
+	}
+	return best;
+}
+} // namespace
+
+void editor_ui::place_new_windows()
+{
+	auto const free_min{islands() ? m_islandlayout.view.min : m_viewmin};
+	auto const free_max{islands() ? m_islandlayout.view.max : m_viewmax};
+	if (free_max.x - free_min.x < 1.0f || free_max.y - free_min.y < 1.0f)
+		return;
+	ImVec2 const freelow{free_min.x, free_min.y};
+	ImVec2 const freehigh{free_max.x, free_max.y};
+	auto const *viewport{ImGui::GetMainViewport()};
+	ImVec2 const worklow{viewport->WorkPos};
+	ImVec2 const workhigh{viewport->WorkPos.x + viewport->WorkSize.x, viewport->WorkPos.y + viewport->WorkSize.y};
+	for (auto *window : ImGui::GetCurrentContext()->Windows)
+	{
+		if (window == nullptr || false == waits_for_place(*window))
+			continue;
+		auto size{window->Size};
+		// a window larger than the free view goes over the docks at its own size, in the work area of the screen, as it did before
+		auto const fits{size.x <= freehigh.x - freelow.x && size.y <= freehigh.y - freelow.y};
+		auto const low{fits ? freelow : worklow};
+		auto const high{fits ? freehigh : workhigh};
+		// made smaller only when it doesn't fit even the screen
+		if ((window->Flags & ImGuiWindowFlags_AlwaysAutoResize) == 0 && high.x - low.x >= 1.0f && high.y - low.y >= 1.0f && (size.x > high.x - low.x || size.y > high.y - low.y))
+		{
+			size = ImVec2(std::min(size.x, high.x - low.x), std::min(size.y, high.y - low.y));
+			ImGui::SetWindowSize(window, size, ImGuiCond_Always);
+		}
+		// placed with the condition of the first use, which is then spent: the window stays wherever it's moved later
+		ImGui::SetWindowPos(window, free_place(*window, size, low, high), ImGuiCond_FirstUseEver);
+	}
+}
+
 void editor_ui::island_shadow()
 {
 	// a few rounded rectangles, wider and fainter, behind every window: the islands lift off the 3d view
@@ -1131,6 +1228,7 @@ void editor_ui::render_()
 		render_scene();
 		render_islands_status();
 		render_refusal();
+		place_new_windows();
 		return;
 	}
 	auto *viewport{ImGui::GetMainViewport()};
@@ -1193,6 +1291,7 @@ void editor_ui::render_()
 	autohide_strips();
 	autohide_pins();
 	render_refusal();
+	place_new_windows();
 	keep_windows_on_screen();
 }
 

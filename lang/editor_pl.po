@@ -26233,3 +26233,128 @@ msgstr "Analiza się nie udała: %s"
 
 msgid "The analysis reads the scenery files: what was changed and not saved yet isn't in it. Saving the scenery forgets the analysis and the choices."
 msgstr "Analiza czyta pliki scenerii: zmian jeszcze niezapisanych w niej nie ma. Zapis scenerii kasuje analizę i wybory."
+
+# scenery editor: File / Repository, the files of the scenery committed to git or svn
+
+msgid "Repository..."
+msgstr "Repozytorium..."
+
+msgid "Commits the files of this scenery to the repository the game folder is in, git or a working copy of svn: its scenery files, the catenary files, the files the editor makes for it and its heightmap terrain, never the rest of the simulator. The changes are listed with check boxes and the message is suggested from the changelog. git and svn run with your own settings and credentials."
+msgstr "Zatwierdza (commit) pliki tej scenerii w repozytorium, w którym jest folder gry, git albo kopii roboczej svn: jej pliki scenerii, pliki sieci trakcyjnej, pliki robione dla niej przez edytor i jej teren z mapy wysokości, nigdy resztę symulatora. Zmiany są na liście z polami wyboru, a opis podpowiada dziennik zmian. git i svn działają z twoimi ustawieniami i danymi logowania."
+
+msgid "Repository##repository"
+msgstr "Repozytorium##repository"
+
+msgid "Reading the repository..."
+msgstr "Odczyt repozytorium..."
+
+msgid "Committing..."
+msgstr "Zatwierdzanie..."
+
+msgid "The scenery couldn't be saved, nothing is committed. See the status line."
+msgstr "Nie udało się zapisać scenerii, nic nie zatwierdzono. Szczegóły na pasku stanu."
+
+msgid "The scenery is saved first: check the changes and commit."
+msgstr "Sceneria została najpierw zapisana: sprawdź zmiany i zatwierdź."
+
+msgid "Committed: {} files"
+msgstr "Zatwierdzono plików: {}"
+
+msgid "added file"
+msgstr "plik dodany"
+
+msgid "deleted file"
+msgstr "plik usunięty"
+
+msgid "new file"
+msgstr "nowy plik"
+
+msgid "file in conflict"
+msgstr "plik w konflikcie"
+
+msgid "changed file"
+msgstr "plik zmieniony"
+
+msgid "No changes in the files of the scenery."
+msgstr "Pliki scenerii nie mają zmian."
+
+msgid "A file in conflict can't be committed: resolve it outside the editor first."
+msgstr "Pliku w konflikcie nie można zatwierdzić: najpierw rozwiąż konflikt poza edytorem."
+
+msgid "The game folder isn't in a git repository nor in a working copy of svn."
+msgstr "Folder gry nie jest w repozytorium git ani w kopii roboczej svn."
+
+msgid "Make the game folder a git repository (git init) or a working copy of svn, then open this window again."
+msgstr "Zrób z folderu gry repozytorium git (git init) albo kopię roboczą svn, a potem otwórz to okno ponownie."
+
+msgid "git repository in {}: only the files of this scenery are committed"
+msgstr "Repozytorium git w {}: zatwierdzane są tylko pliki tej scenerii"
+
+msgid "svn working copy in {}: only the files of this scenery are committed"
+msgstr "Kopia robocza svn w {}: zatwierdzane są tylko pliki tej scenerii"
+
+msgid "Message of the commit"
+msgstr "Opis zmian (commit)"
+
+msgid "Write what changed: a commit needs it."
+msgstr "Opisz, co się zmieniło: commit tego wymaga."
+
+msgid "Commit"
+msgstr "Zatwierdź"
+
+msgid "Pull"
+msgstr "Pobierz (pull)"
+
+msgid "Update"
+msgstr "Aktualizuj (update)"
+
+msgid "Push"
+msgstr "Wyślij (push)"
+
+msgid "Pulling..."
+msgstr "Pobieranie zmian..."
+
+msgid "Updating..."
+msgstr "Aktualizacja..."
+
+msgid "Pushing..."
+msgstr "Wysyłanie..."
+
+msgid "Save the scenery before a pull: what isn't saved would be lost when it is opened again with the files pulled."
+msgstr "Zapisz scenerię przed pobraniem zmian: przy ponownym otwarciu z pobranymi plikami to, co niezapisane, przepadłoby."
+
+msgid "No file of the scenery changed."
+msgstr "Żaden plik scenerii się nie zmienił."
+
+msgid "The commits are pushed."
+msgstr "Commity zostały wysłane."
+
+msgid "Commits not pushed: {}"
+msgstr "Niewysłane commity: {}"
+
+msgid "A pull changed {} files of the scenery: open it again to go on editing. Until then it isn't saved."
+msgstr "Pobranie zmieniło pliki scenerii ({}): otwórz ją ponownie, żeby dalej edytować. Do tego czasu nie da się jej zapisać."
+
+msgid "Open the scenery again"
+msgstr "Otwórz scenerię ponownie"
+
+msgid "The scenery couldn't be opened again. See the status line."
+msgstr "Nie udało się ponownie otworzyć scenerii. Szczegóły na pasku stanu."
+
+msgid "A pull changed the files of the scenery: open it again before saving, or the save would undo what came in."
+msgstr "Pobranie zmieniło pliki scenerii: otwórz ją ponownie przed zapisem, inaczej zapis cofnąłby pobrane zmiany."
+
+msgid "A pull runs: wait for it to end before saving."
+msgstr "Trwa pobieranie zmian: zaczekaj, aż się skończy, zanim zapiszesz."
+
+msgid "The repository holds more than the game folder: pull and push it outside the editor."
+msgstr "Repozytorium obejmuje więcej niż folder gry: pobieraj i wysyłaj zmiany poza edytorem."
+
+msgid "A file of the scenery is in conflict after the pull: resolve it outside the editor, then open the scenery again."
+msgstr "Po pobraniu plik scenerii jest w konflikcie: rozwiąż go poza edytorem, a potem otwórz scenerię ponownie."
+
+msgid "What was changed since the pull isn't saved, and opening the scenery again drops it."
+msgstr "To, co zmieniono po pobraniu, nie jest zapisane, a ponowne otwarcie scenerii to porzuci."
+
+msgid "Drop the changes and open the scenery again"
+msgstr "Porzuć zmiany i otwórz scenerię ponownie"
