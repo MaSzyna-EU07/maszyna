@@ -184,8 +184,9 @@ struct write_counts {
 // the text form, in the package file in the binary one) and the file of each region. a file which holds
 // its bytes already is left as it is, the others are written through a file beside them renamed over them, and the files of the
 // regions the package no longer has are removed. onlyRegions: when given, only the files of these regions (of the surroundings or not,
-// and the region) are written, those of the others are taken as they are in the folder, unread. returns the empty string on success,
-// the reason of the failure otherwise
+// and the region) are written, those of the others are taken as they are in the folder, unread; the package file written before then
+// stays until the new one is renamed over it, if the package has the regions it lists, so a write cut short leaves a package that
+// reads. returns the empty string on success, the reason of the failure otherwise
 std::string write(std::string const &Folder, package const &Package, write_counts *Counts = nullptr, std::set<std::pair<bool, std::uint64_t>> const *onlyRegions = nullptr);
 // what the package file says of a package: the text it stands for, its files, their stamps, the hash of its sources and the key of
 // its run; false if there's no package of this version

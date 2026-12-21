@@ -1972,9 +1972,13 @@ TEST_CASE("the editor saves into the packages only the files of the regions it c
 		REQUIRE(maps.Write({{"map/a.scm", edited}, {"map/b.scm", b}}, written).empty());
 		CHECK(written.size() == 1);
 		auto const changed{changed_files(before, files_of(folder.path("source")))};
-		REQUIRE(changed.size() == 2);
+		// and the copy of the package file as the editor found it, beside it
+		REQUIRE(changed.size() == 3);
 		CHECK(std::ranges::count_if(changed, [](std::string_view const Name) { return Name.ends_with("/package.eu07"); }) == 1);
 		CHECK(std::ranges::count_if(changed, [](std::string_view const Name) { return Name.find("/logic/") != std::string::npos; }) == 1);
+		auto const copy{std::ranges::find_if(changed, [](std::string_view const Name) { return Name.ends_with("/package.eu07.bak"); })};
+		REQUIRE(copy != changed.end());
+		CHECK(files_of(folder.path("source")).at(*copy) == before.at(copy->substr(0, copy->size() - 4)));
 		CHECK(*maps.Text("map/a.scm") == edited);
 
 		auto expected{recorded.transcript};
@@ -1994,10 +1998,13 @@ TEST_CASE("the editor saves into the packages only the files of the regions it c
 		auto const added{a + "node 900 0 Added model 5 6 7 none 3 endmodel\n"};
 		std::vector<std::string> written;
 		REQUIRE(maps.Write({{"map/a.scm", added}}, written).empty());
-		// the text made anew differs only by the rotation the file leaves, after it: the places of what it holds stay
+		// read as saved, where the spans of the editor point; made anew it differs only by the rotation the file leaves, after it
 		auto const again{*maps.Text("map/a.scm")};
-		CHECK(again.starts_with(added));
-		CHECK(again.substr(added.size()).starts_with("rotate "));
+		CHECK(again == added);
+		world_source_editor::MapStore reopened;
+		reopened.Open(folder.path(), scenario_text(folder));
+		CHECK(reopened.Text("map/a.scm")->starts_with(added));
+		CHECK(reopened.Text("map/a.scm")->substr(added.size()).starts_with("rotate "));
 		// saved again as it reads now, nothing changes
 		auto const saved{files_of(folder.path("source"))};
 		written.clear();
@@ -2024,6 +2031,43 @@ TEST_CASE("the editor saves into the packages only the files of the regions it c
 		CHECK_FALSE(maps.Write({{"map/none.scm", a}}, written).empty());
 		CHECK(written.empty());
 		CHECK(files_of(folder.path("source")) == before);
+	}
+	SUBCASE("a write which fails half way puts back the bytes of every package it wrote, and the last write can be taken back") {
+		auto const editedA{replaced(a, "Wire_2 model 1 2 3", "Wire_2 model 4 2 3")};
+		auto const editedB{replaced(b, "B1 model 1 2 3", "B1 model 5 2 3")};
+		for (auto const *blocked : {"/a.", "/b."}) {
+			CAPTURE(blocked);
+			world_source_editor::MapStore store;
+			store.Open(folder.path(), scenario_text(folder));
+			// the package file of the one package can't be replaced: a folder in the way of its temporary file
+			std::string error;
+			auto const packages{world_source_patch::ScenarioPackages(folder.path(), scenario_text(folder), error)};
+			auto const package{std::ranges::find_if(packages, [blocked](std::string_view const Folder) { return Folder.find(blocked) != std::string::npos; })};
+			REQUIRE(package != packages.end());
+			std::filesystem::create_directories(std::filesystem::path{*package} / "package.eu07.tmp" / "in the way");
+			std::vector<std::string> written;
+			CHECK_FALSE(store.Write({{"map/a.scm", editedA}, {"map/b.scm", editedB}}, written).empty());
+			std::filesystem::remove_all(std::filesystem::path{*package} / "package.eu07.tmp");
+			auto after{files_of(folder.path("source"))};
+			std::erase_if(after, [](auto const &File) { return File.first.ends_with(".bak"); });
+			CHECK(after == before);
+			CHECK(*store.Text("map/a.scm") == a);
+			CHECK(*store.Text("map/b.scm") == b);
+			// the scenery reads as it did
+			std::vector<std::string> substituted;
+			CHECK(read_with_packages(folder, world_source::MapSettings(), true, substituted).transcript == recorded.transcript);
+		}
+		std::vector<std::string> written;
+		REQUIRE(maps.Write({{"map/a.scm", editedA}, {"map/b.scm", editedB}}, written).empty());
+		CHECK(written.size() == 2);
+		CHECK(maps.TakeBack().empty());
+		auto after{files_of(folder.path("source"))};
+		std::erase_if(after, [](auto const &File) { return File.first.ends_with(".bak"); });
+		CHECK(after == before);
+		CHECK(*maps.Text("map/a.scm") == a);
+		// nothing more to take back
+		CHECK(maps.TakeBack().empty());
+		CHECK(files_of(folder.path("source")).size() == before.size() + 2);
 	}
 	SUBCASE("the scenario file can't be saved with the includes a package stands for changed") {
 		auto const scenario{scenario_text(folder)};
@@ -2106,4 +2150,51 @@ TEST_CASE("the stored files no index of a scenario lists are those no scenario r
 		CHECK(removed == 0);
 		CHECK(std::filesystem::exists(world_source::StoredFileName(folder.path(), folder.path() + "tpl/gone.inc")));
 	}
+}
+
+TEST_CASE("what the editor adds at the end of a file of a map goes into the last run of its logic, not into the surroundings") {
+	world_source::package package;
+	package.runs.push_back(world_source::run{1, "rotate 0 0 0\nnode 1 0 Track track\n", false, "map/c.scm"});
+	package.runs.push_back(world_source::run{2, "rotate 0 0 0\nnode 1 0 none model\n", true, "map/c.scm"});
+	package.runs.push_back(world_source::run{3, "rotate 0 45 0\n", false, ""});
+	package.layers = {"map/c.scm"};
+	auto const text{world_source_editor::LayerText(package, "map/c.scm")};
+	REQUIRE(text.ends_with("node 1 0 none model\nrotate 0 45 0\n"));
+	std::set<std::pair<bool, std::uint64_t>> changed;
+	REQUIRE(world_source_editor::SetLayerText(package, "map/c.scm", text + "node 2 0 Added track\n", changed).empty());
+	CHECK(package.runs[0].text == "rotate 0 0 0\nnode 1 0 Track track\nrotate 0 45 0\nnode 2 0 Added track\n");
+	CHECK(package.runs[1].text == "rotate 0 0 0\nnode 1 0 none model\n");
+	CHECK(changed == std::set<std::pair<bool, std::uint64_t>>{{false, 1}});
+	// the file of the surroundings alone keeps it in its last run
+	world_source::package surroundings;
+	surroundings.runs = {package.runs[1], package.runs[2]};
+	surroundings.layers = {"map/c.scm"};
+	changed.clear();
+	REQUIRE(world_source_editor::SetLayerText(surroundings, "map/c.scm", world_source_editor::LayerText(surroundings, "map/c.scm") + "node 2 0 Added track\n", changed).empty());
+	CHECK(surroundings.runs[0].text == "rotate 0 0 0\nnode 1 0 none model\nrotate 0 45 0\nnode 2 0 Added track\n");
+}
+
+TEST_CASE("the stored files aren't pruned while a package holds files of maps no index of a scenario lists") {
+	test::scratch_folder const folder{"world_source_editor_prune_unlisted"};
+	migrate(folder);
+	world_source::write_counts counts;
+	REQUIRE(world_source::StoreFile(world_source::StoredFileName(folder.path(), folder.path() + "tpl/pole.inc"), "tpl/pole.inc", "node\n", counts).empty());
+	scenario_index::Index index;
+	index.scenario = "main.scn";
+	index.stored = std::vector<std::string>{"tpl/pole.inc"};
+	REQUIRE(scenario_index::Write(scenario_index::FileName(folder.path(), "main.scn"), index).empty());
+	std::vector<std::filesystem::path> unread;
+	CHECK_FALSE(world_source_editor::UnreadStoredFiles(folder.path(), unread).empty());
+	// the files the packages hold, as the compile lists them
+	std::string error;
+	for (auto const &packagefolder : world_source_patch::ScenarioPackages(folder.path(), scenario_text(folder), error)) {
+		world_source::package header;
+		REQUIRE(world_source::read_header(packagefolder, header));
+		for (auto const &file : header.files)
+			index.held.push_back(file.substr(folder.path().size()));
+	}
+	REQUIRE(index.held.size() >= 2);
+	REQUIRE(scenario_index::Write(scenario_index::FileName(folder.path(), "main.scn"), index).empty());
+	CHECK(world_source_editor::UnreadStoredFiles(folder.path(), unread).empty());
+	CHECK(unread.empty());
 }

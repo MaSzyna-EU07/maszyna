@@ -107,21 +107,30 @@ std::string writeText(std::filesystem::path const &path, std::string_view const 
 	return {};
 }
 
-// the stored files the index lists, folded (folded()), into listed. returns the empty string on success, the reason otherwise
-std::string readListed(std::filesystem::path const &file, std::set<std::string, std::less<>> &listed) {
+// what the indexes of the scenarios of the folder of the sceneries list, folded (folded()), and the folders of the packages beside them
+struct Listing {
+	std::set<std::string, std::less<>> stored;
+	std::set<std::string, std::less<>> held;
+	std::vector<std::filesystem::path> packages;
+};
+
+// the stored files and the files of the maps the index lists, into listing. returns the empty string on success, the reason otherwise
+std::string readListed(std::filesystem::path const &file, Listing &listing) {
 	scenario_index::Index index;
 	if (auto const failure{scenario_index::Read(file, index)}; false == failure.empty())
 		return std::format("the index of a scenario can't be read: {}", failure);
 	if (false == index.stored.has_value())
 		return std::format(R"(the index "{}" was written before the indexes listed the stored files their scenarios read; compile the scenario again)", file.generic_string());
 	for (auto const &name : *index.stored)
-		listed.insert(folded(name));
+		listing.stored.insert(folded(name));
+	for (auto const &name : index.held)
+		listing.held.insert(folded(name));
 	return {};
 }
 
-// the stored files the indexes of the scenarios in the folder (source/ of the folder of the sceneries) list, folded, into listed.
-// returns the empty string on success, the reason otherwise
-std::string listedStoredFiles(std::filesystem::path const &source, std::set<std::string, std::less<>> &listed) {
+// the indexes of the scenarios in the folder (source/ of the folder of the sceneries) and its packages, into listing. returns the
+// empty string on success, the reason otherwise
+std::string listStoredFiles(std::filesystem::path const &source, Listing &listing) {
 	std::error_code error;
 	std::filesystem::recursive_directory_iterator entry{source, error};
 	std::string failure;
@@ -129,11 +138,13 @@ std::string listedStoredFiles(std::filesystem::path const &source, std::set<std:
 		auto const name{entry->path().filename().string()};
 		if (entry->is_directory(error)) {
 			// the packages and the stored files hold no index
+			if (name.ends_with(".eu07"))
+				listing.packages.push_back(entry->path());
 			if (name.ends_with(".eu07") || entry->path() == source / "files")
 				entry.disable_recursion_pending();
 		}
 		else if (name.ends_with(".scenario.eu07"))
-			failure = readListed(entry->path(), listed);
+			failure = readListed(entry->path(), listing);
 		entry.increment(error);
 	}
 	if (false == failure.empty())
@@ -141,6 +152,81 @@ std::string listedStoredFiles(std::filesystem::path const &source, std::set<std:
 	if (error && error != std::errc::no_such_file_or_directory)
 		return std::format(R"(the folder "{}" can't be read: {})", source.generic_string(), error.message());
 	return {};
+}
+
+// why the stored files can't be told by the indexes: a package whose files of the maps no index holds (its scenario compiled, but its
+// index not written), whose stored files would be taken for unread. empty if they can
+std::string unlistedPackage(std::string const &sceneryFolder, Listing const &listing) {
+	for (auto const &folder : listing.packages) {
+		world_source::package header;
+		if (false == world_source::read_header(folder.string(), header))
+			continue;
+		for (auto const &file : header.files) {
+			if (false == listing.held.contains(folded(relative(sceneryFolder, file))))
+				return std::format(R"(no index of a scenario holds the file "{}" of the package "{}"; compile its scenario again)", file, folder.generic_string());
+		}
+	}
+	return {};
+}
+
+constexpr std::string_view packageFile{"package.eu07"};
+
+// the bytes of the file; none if it isn't there
+std::optional<std::string> readBytes(std::filesystem::path const &path) {
+	std::ifstream input{path, std::ios_base::binary};
+	if (false == input.is_open())
+		return std::nullopt;
+	std::string bytes{std::istreambuf_iterator<char>{input}, std::istreambuf_iterator<char>{}};
+	if (input.bad())
+		return std::nullopt;
+	return bytes;
+}
+
+// the file back with the bytes it had (readBytes()), through a file beside it renamed over it; removed if it wasn't there. returns
+// the empty string on success, the reason of the failure otherwise
+std::string putBytes(std::filesystem::path const &path, std::optional<std::string> const &bytes) {
+	std::error_code error;
+	if (false == bytes.has_value()) {
+		std::filesystem::remove(path, error);
+	}
+	else {
+		auto temporary{path};
+		temporary += ".tmp";
+		if (WriteFileWhole(temporary, *bytes))
+			std::filesystem::rename(temporary, path, error);
+		else
+			error = std::make_error_code(std::errc::io_error);
+	}
+	if (error)
+		return std::format(R"("{}": {})", path.generic_string(), error.message());
+	return {};
+}
+
+// the texts of the runs of the group as the editor saved them (texts) with the rotation the file leaves (tailOf()) taken out of the last
+// one, where it ends the text the run had (the first line of it after the first one: a run turns only at its start). what the editor
+// added after it, which it placed with that rotation, goes with the rotation ahead of it to the end of the last run of the logic of the
+// file: the surroundings hold only the models nothing refers to. a file whose runs are all of the surroundings keeps it in its last run
+void placeAdded(world_source::package const &package, Group const &group, std::vector<std::string> &texts) {
+	auto const tail{tailOf(package, group)};
+	auto &last{texts.back()};
+	auto const firstLine{last.find('\n')};
+	if (tail.empty() || firstLine == std::string::npos)
+		return;
+	auto const at{last.find(std::format("\n{}", tail), firstLine)};
+	if (at == std::string::npos)
+		return;
+	auto const added{last.substr(at + 1 + tail.size())};
+	if (added.empty()) {
+		last.resize(at + 1);
+		return;
+	}
+	auto logic{group.last + 1};
+	while (logic > group.first && package.runs[logic - 1].surroundings)
+		--logic;
+	if (logic == group.first || logic == group.last + 1)
+		return;
+	last.resize(at + 1);
+	texts[logic - 1 - group.first] += std::format("{}{}", tail, added);
 }
 
 } // namespace
@@ -170,15 +256,15 @@ std::string SetLayerText(world_source::package &package, std::string_view const 
 		if (parts[index].first != group->first + index)
 			return "the text of the file doesn't hold the runs of the package in their order";
 	}
-	// the rotation the file leaves goes, if it's at the end; what the editor added after it stays with it, at the end of the last run, read
-	// with the rotation the editor placed it with
-	if (auto const tail{tailOf(package, *group)}; parts.back().second.ends_with(tail))
-		parts.back().second.remove_suffix(tail.size());
+	std::vector<std::string> texts;
+	for (auto const &part : parts)
+		texts.emplace_back(part.second);
+	placeAdded(package, *group, texts);
 	for (std::size_t index = 0; index < runs; ++index) {
 		auto &run{package.runs[group->first + index]};
-		if (run.text == parts[index].second)
+		if (run.text == texts[index])
 			continue;
-		run.text = parts[index].second;
+		run.text = std::move(texts[index]);
 		changed.emplace(run.surroundings, run.region);
 	}
 	return {};
@@ -209,9 +295,12 @@ std::string MapStore::Open(std::string const &sceneryFolder, std::string_view co
 	m_packages.clear();
 	m_layers.clear();
 	m_repeated.clear();
+	m_backedUp.clear();
+	m_lastWrite.clear();
 	{
 		std::scoped_lock const lock{m_textsLock};
 		m_texts.clear();
+		m_textsBefore.clear();
 	}
 	std::string error;
 	auto const folders{world_source_patch::ScenarioPackages(sceneryFolder, scenarioText, error)};
@@ -253,46 +342,109 @@ std::shared_ptr<std::string const> MapStore::Text(std::string const &name) const
 }
 
 std::string MapStore::Write(std::vector<std::pair<std::string, std::string>> const &texts, std::vector<std::string> &written) {
+	m_lastWrite.clear();
+	m_textsBefore.clear();
 	// the packages with the texts taken, checked whole before any is written
 	std::map<std::size_t, std::pair<world_source::package, std::set<std::pair<bool, std::uint64_t>>>> edited;
+	std::vector<std::pair<std::string, std::string const *>> saved;
 	for (auto const &[name, text] : texts) {
 		auto const place{holder(name)};
 		if (place >= m_packages.size())
 			return std::format(R"(no package holds "{}")", name);
 		if (m_repeated.contains(name))
 			return std::format(R"("{}": the file is held by the packages at more than one place)", name);
-		auto const layer{m_sceneryFolder + name};
-		if (text == LayerText(m_packages[place].package, layer))
+		if (text == *Text(name))
 			continue;
 		auto [entry, added]{edited.try_emplace(place)};
 		if (added)
 			entry->second.first = m_packages[place].package;
 		auto &[package, changed]{entry->second};
+		auto const layer{m_sceneryFolder + name};
 		if (auto const failure{SetLayerText(package, layer, text, changed)}; false == failure.empty())
 			return std::format(R"("{}": {})", name, failure);
 		// the stamp of the file is now that of its text as the editor saved it: the files the package was made of, should they come back,
 		// aren't taken for its source
 		if (auto const file{std::ranges::find(package.files, layer)}; file != package.files.end() && package.stamps.size() == package.files.size())
 			package.stamps[static_cast<std::size_t>(file - package.files.begin())] = {text.size(), 0, world_logic_cache::text_hash(text)};
+		saved.emplace_back(name, &text);
 	}
+	std::vector<Snapshot> snapshots;
 	for (auto &[place, entry] : edited) {
 		auto &[package, changed]{entry};
 		if (changed.empty())
 			continue;
-		package.source = world_logic_cache::source_hash(package.files, package.stamps, world_source::MapSettings());
-		// made of no run of a tape: never taken over by a split (earlier_package())
-		package.key = 0;
-		package.taken = false;
-		auto const &folder{m_packages[place].folder};
-		if (auto const failure{world_source::write(folder, package, nullptr, &changed)}; false == failure.empty())
-			return std::format(R"(the package "{}" can't be written: {})", folder, failure);
-		m_packages[place].package = std::move(package);
-		written.push_back(folder);
+		if (auto const failure{writePackage(place, std::move(package), changed, snapshots)}; false == failure.empty()) {
+			// what this call wrote goes back as it was, byte for byte, so no package is left with a part of the save
+			if (auto const restored{restore(snapshots)}; false == restored.empty())
+				return std::format("{}; {}", failure, restored);
+			return failure;
+		}
+		written.push_back(m_packages[place].folder);
 	}
-	// the texts made anew from the packages as they are now
+	if (snapshots.empty())
+		return {};
 	std::scoped_lock const lock{m_textsLock};
-	m_texts.clear();
+	m_lastWrite = std::move(snapshots);
+	m_textsBefore = m_texts;
+	// the texts as the editor saved them, where its spans point, rather than made anew (placeAdded() may move what it added)
+	for (auto const &[name, text] : saved)
+		m_texts[name] = std::make_shared<std::string const>(*text);
 	return {};
+}
+
+std::string MapStore::TakeBack() {
+	auto snapshots{std::move(m_lastWrite)};
+	m_lastWrite.clear();
+	if (snapshots.empty())
+		return {};
+	auto const failure{restore(snapshots)};
+	std::scoped_lock const lock{m_textsLock};
+	m_texts = std::move(m_textsBefore);
+	m_textsBefore.clear();
+	return failure;
+}
+
+std::string MapStore::writePackage(std::size_t const place, world_source::package package, std::set<std::pair<bool, std::uint64_t>> const &changed, std::vector<Snapshot> &snapshots) {
+	auto const &folder{m_packages[place].folder};
+	std::filesystem::path const root{folder};
+	// the bytes of the files the write replaces, and a copy of the package file as the editor found it, beside it
+	Snapshot snapshot{place, m_packages[place].package, {}};
+	snapshot.files.emplace_back(root / packageFile, readBytes(root / packageFile));
+	for (auto const &[surroundings, region] : changed) {
+		auto const name{surroundings ? world_source::surroundings_file_name(region, package.binary) : world_source::region_file_name(region, package.binary)};
+		snapshot.files.emplace_back(root / name, readBytes(root / name));
+	}
+	if (false == m_backedUp.contains(place)) {
+		if (auto const &[path, bytes]{snapshot.files.front()}; false == bytes.has_value() || false == WriteFileWhole(std::filesystem::path{path} += ".bak", *bytes))
+			return std::format(R"(the copy of the package file of "{}" can't be made)", folder);
+		m_backedUp.insert(place);
+	}
+	package.source = world_logic_cache::source_hash(package.files, package.stamps, world_source::MapSettings());
+	// made of no run of a tape: never taken over by a split (earlier_package())
+	package.key = 0;
+	package.taken = false;
+	snapshots.push_back(std::move(snapshot));
+	if (auto const failure{world_source::write(folder, package, nullptr, &changed)}; false == failure.empty())
+		return std::format(R"(the package "{}" can't be written: {})", folder, failure);
+	m_packages[place].package = std::move(package);
+	return {};
+}
+
+std::string MapStore::restore(std::vector<Snapshot> &snapshots) {
+	std::string failures;
+	for (auto &[place, package, files] : snapshots) {
+		// the package file last, over the files of its regions as they were
+		for (auto file{files.rbegin()}; file != files.rend(); ++file) {
+			if (auto const failure{putBytes(file->first, file->second)}; false == failure.empty())
+				failures += failure + "; ";
+		}
+		m_packages[place].package = std::move(package);
+	}
+	snapshots.clear();
+	if (failures.empty())
+		return {};
+	failures.resize(failures.size() - 2);
+	return std::format("the files written can't all be taken back: {}", failures);
 }
 
 std::string MapStore::CheckScenario(std::string_view const text) const {
@@ -346,15 +498,17 @@ std::string MapStore::Export(std::string const &scenario, std::filesystem::path 
 std::string UnreadStoredFiles(std::string const &sceneryFolder, std::vector<std::filesystem::path> &unread) {
 	unread.clear();
 	std::filesystem::path const source{sceneryFolder + "source"};
-	std::set<std::string, std::less<>> listed;
-	if (auto const failure{listedStoredFiles(source, listed)}; false == failure.empty())
+	Listing listing;
+	if (auto const failure{listStoredFiles(source, listing)}; false == failure.empty())
+		return failure;
+	if (auto const failure{unlistedPackage(sceneryFolder, listing)}; false == failure.empty())
 		return failure;
 	auto const files{source / "files"};
 	constexpr std::string_view extension{".eu07"};
 	std::error_code error;
 	std::filesystem::recursive_directory_iterator entry{files, error};
 	while (false == static_cast<bool>(error) && entry != std::filesystem::recursive_directory_iterator{}) {
-		if (auto const name{entry->path().lexically_relative(files).generic_string()}; name.ends_with(extension) && entry->is_regular_file(error) && false == listed.contains(folded(std::string_view{name}.substr(0, name.size() - extension.size()))))
+		if (auto const name{entry->path().lexically_relative(files).generic_string()}; name.ends_with(extension) && entry->is_regular_file(error) && false == listing.stored.contains(folded(std::string_view{name}.substr(0, name.size() - extension.size()))))
 			unread.push_back(entry->path());
 		entry.increment(error);
 	}

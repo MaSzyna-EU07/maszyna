@@ -102,11 +102,10 @@ bool read_file(std::string const &Path, std::string &Content)
 	return true;
 }
 
-// the files of the layers the store holds get back the texts they had before the save
-void restorePackages(LayerStore &Store, std::vector<std::pair<std::string, std::string>> const &Before)
+// the files of the layers the store holds get back the bytes they had before the save
+void restorePackages(LayerStore &Store)
 {
-	std::vector<std::string> restored;
-	if (auto const failure{Store.Write(Before, restored)}; false == failure.empty())
+	if (auto const failure{Store.TakeBack()}; false == failure.empty())
 	{
 		ErrorLog("Scenery save: the packages couldn't be taken back: " + failure);
 	}
@@ -1747,7 +1746,7 @@ save_result node_layers::save(std::vector<std::string> const &Rootstatements, st
 			auto const cause{error.message()};
 			if (false == storebefore.empty())
 			{
-				restorePackages(*m_store, storebefore);
+				restorePackages(*m_store);
 				result.packages.clear();
 			}
 			for (auto const restored : replaced)

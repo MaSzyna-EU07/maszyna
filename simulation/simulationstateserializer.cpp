@@ -1637,6 +1637,11 @@ state_serializer::deserialize_begin( std::string const &Scenariofile ) {
         && Region->is_scene( Scenariofile ) };
     auto binaryterrain { false == terrainblocks && classicterrain };
 
+    scene::Layers.clear();
+    if( true == Global.editor_session ) {
+        // the maps the packages hold before the read-ahead of the text models, which reads them on its thread (read_stored_file())
+        openMapStore( Scenariofile );
+    }
 	// the text models the scenery names are parsed on the other processors while it loads (models.asyncload)
 	if( Global.modelsAsyncLoad ) {
 		text_models_ahead::Start( Scenariofile );
@@ -1715,12 +1720,10 @@ state_serializer::deserialize_begin( std::string const &Scenariofile ) {
     }
     scene::Groups.create();
 
-    scene::Layers.clear();
     if( true == Global.editor_session ) {
         // scenery opened for editing: keep track of which scenery file defines each node.
         // the scenario file itself is the root layer, and the default target for nodes created in the editor
         state->input.sceneryLayers = true;
-        openMapStore( Scenariofile );
         scene::Layers.active( scene::Layers.open( Scenariofile ) );
     }
 

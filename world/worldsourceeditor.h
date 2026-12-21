@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <set>
 #include <string>
 #include <string_view>
@@ -36,9 +37,9 @@ namespace world_source_editor {
 // same text: the first one. empty if the package has no run of the file
 std::string LayerText(world_source::package const &package, std::string_view layer);
 // the runs of the file of the map back from its text (LayerText()) as the editor saved it: each run gets the text between its mark line
-// and the next one, the last one without the rotation at its end. what the editor added at the end of the file stays in the last run
-// with the rotation ahead of it, so that the text of the file made anew differs from the one saved only by the rotation added at its
-// end, and the places of what it holds stay. changed: the files of the package (surroundings or not, and the region) whose runs
+// and the next one, the last one without the rotation at its end. what the editor added at the end of the file goes with the rotation
+// ahead of it to the end of the last run of the logic of the file (the last run, when all are of the surroundings), read with the
+// rotation the editor placed it with. changed: the files of the package (surroundings or not, and the region) whose runs
 // changed. returns the empty string on success, the reason why the text can't be taken otherwise, the package then as it was
 std::string SetLayerText(world_source::package &package, std::string_view layer, std::string_view text, std::set<std::pair<bool, std::uint64_t>> &changed);
 // the files of the map as "Export to .scn" writes them: each file of the map (as the package names it) and its text, the runs without
@@ -59,8 +60,12 @@ public:
 
 	bool Holds(std::string const &name) const override { return m_layers.contains(name); }
 	std::shared_ptr<std::string const> Text(std::string const &name) const override;
-	// saved only where the package holds the file once, as the editor saves a file included at one place only
+	// saved only where the package holds the file once, as the editor saves a file included at one place only. a package is written
+	// through world_source::write() of the regions changed, its package file kept until the new one is renamed over it; a write that
+	// fails puts back the bytes of the files it replaced, in all the packages of the call. the first save into a package in a session
+	// copies its package file beside it (package.eu07.bak) first
 	std::string Write(std::vector<std::pair<std::string, std::string>> const &texts, std::vector<std::string> &written) override;
+	std::string TakeBack() override;
 	std::string CheckScenario(std::string_view text) const override;
 
 	// a file the load read from its stored file (cParser::ReadStoredFiles()), as the parser names it; the export writes it as a text.
@@ -76,8 +81,20 @@ private:
 		std::string folder;
 		world_source::package package;
 	};
+	// a package before a write into it: the package, and the bytes of the files the write replaces (none: not there)
+	struct Snapshot {
+		std::size_t place{0};
+		world_source::package package;
+		std::vector<std::pair<std::filesystem::path, std::optional<std::string>>> files;
+	};
 	// the place in m_packages of the package which holds the file, by its name relative to the folder of the sceneries; none
 	std::size_t holder(std::string_view name) const;
+	// writes the package at the place with its runs changed (the regions: changed), its snapshot into snapshots first. returns the empty
+	// string on success, the reason of the failure otherwise
+	std::string writePackage(std::size_t place, world_source::package package, std::set<std::pair<bool, std::uint64_t>> const &changed, std::vector<Snapshot> &snapshots);
+	// the files and the packages of the snapshots back as they were, the last first. returns the empty string on success, the files
+	// which couldn't be put back otherwise
+	std::string restore(std::vector<Snapshot> &snapshots);
 
 	std::string m_sceneryFolder;
 	std::vector<Held> m_packages;
@@ -88,6 +105,11 @@ private:
 	// the texts of the files made (LayerText()), until they are saved; asked for by the parsers of all threads
 	mutable std::mutex m_textsLock;
 	mutable std::map<std::string, std::shared_ptr<std::string const>, std::less<>> m_texts;
+	// the texts before the last write, and what it replaced, for TakeBack()
+	std::map<std::string, std::shared_ptr<std::string const>, std::less<>> m_textsBefore;
+	std::vector<Snapshot> m_lastWrite;
+	// the packages whose package file was copied in this session
+	std::set<std::size_t> m_backedUp;
 	mutable std::mutex m_storedLock;
 	std::set<std::string, std::less<>> m_stored;
 };

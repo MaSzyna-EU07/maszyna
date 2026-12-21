@@ -1642,11 +1642,13 @@ text but the scenario file, which stays text (step 3).
   those of a package taken over too, as its header lists them. A stored file no index lists is read by no scenario, and
   `eu07 -prune-stored-files <scenery folder>` removes those (`world_source_editor::PruneStoredFiles()`), a step of the converter
   (`tools/testgame/Convert-WorldSources.ps1` runs it at its end). It refuses while any index has no list, one written before the
-  indexes listed them, as a scenario not compiled since may read any of them.
+  indexes listed them, as a scenario not compiled since may read any of them, and while a package holds a file of a map no index
+  lists among its `held` files (a scenario compiled whose index couldn't be written), whose stored files would be taken for unread.
 - **Read past the parser** (step 5): the comments at the head of a catenary file the editor keeps for its save, a template the editor
   reads for its panel and its patch of the caches, and a text terrain file looked for before it is opened (the terrain directive,
   `terrain_file::prepare()`, `terrain_file::read_triangles()`) are read from the stored file when the file isn't there
-  (`cParser::ReadStored()`). The editor saves a catenary file that isn't there but has a stored file into the stored file. The random
+  (`cParser::ReadStored()`). With `world.source` and `world.binary.standalone`, the switches the game reads the stored files with, the
+  editor saves a catenary file that isn't there but has a stored file into the stored file. The random
   sets of `deserialize_random_set` are still looked for on the disk only.
 
 Check: unit tests (`test_world_source.cpp`): the files a split reads as files are the templates, the text terrain files and the files
@@ -1667,12 +1669,18 @@ on the files alone, as before.
   the editor's marks (copied with the statements, those at the end of the file with its last run) are what the editor has of a file
   on the disk. A file the scenario includes at two places is read as the first, and can't be saved.
 - **Saved.** The layers write a file of a map into its package (`MapStore::Write()`): its text split back at the mark lines into
-  its runs, the rotation at its end left out; what the editor added at the end of the file stays in the last run, after that
-  rotation, and the text read again differs from the one saved only by the rotation added after it, so the places of what it holds
-  stay. Only the files of the regions whose runs changed are written, and the package file, whose stamp of the file is now that of
-  the text saved and whose source hash is made anew; a package with nothing changed isn't touched, so a scenery opened and saved
-  with nothing edited is byte for byte the same. The packages are written before the files of the disk are replaced; should a
-  replace fail, the packages get their texts back. After a save into a package the editor starts the compiler (the patch of the
+  its runs, the rotation at its end left out; what the editor added at the end of the file goes, with that rotation ahead of it, to
+  the end of the last run of the logic of the file (`placeAdded()`), so that the surroundings keep only the models nothing refers to,
+  and stays in the last run only when all the runs of the file are of the surroundings. In the session the editor reads the file as it
+  saved it, where its places of the nodes point; opened again, the text is made from the runs. Only the files of the regions whose
+  runs changed are written, and the package file, whose stamp of the file is now that of the text saved and whose source hash is made
+  anew; a package with nothing changed isn't touched, so a scenery opened and saved with nothing edited is byte for byte the same.
+- **A save cut short loses no map.** The package file stays while the files of the regions are written, and the new one is renamed
+  over it last (`world_source::write()` keeps it when only some regions are written and the package has the regions it lists), so a
+  write cut off leaves a package that reads, the old one over the regions written so far. The first save into a package in a
+  session copies its package file beside it (`package.eu07.bak`). A write that fails puts back the bytes of the files it replaced,
+  in every package of the save. The packages are written before the files of the disk are replaced; should a replace fail, the
+  packages get their bytes back too (`LayerStore::TakeBack()`). After a save into a package the editor starts the compiler (the patch of the
   caches reads the files of the disk). The scenario file isn't saved if the includes a package stands for changed in it, and a layer
   a package holds can't be removed or merged into another, as its include stands in that text.
 - **Export to `.scn`** (the File menu, and `exportscn` in the self-test): the scenario file, the files of the maps of its packages
@@ -1681,18 +1689,23 @@ on the files alone, as before.
   everything the package holds (the comments, the marks, the directives of the templates), but the transformations are those the
   runs open with, not those of the files the package was made of, and a file the map included plainly is a part of the file which
   included it; read in place of the packages it gives the same scenery.
-- **Left for later.** A node added to a file of a map goes into its last run, in the region of that run whatever its place, and a
-  node moved stays in the file of its region, as the compile doesn't write a package anew from a load of the packages (step 2). A
-  new layer of a migrated scenery is a text file beside it. The journal of the saves keeps the texts of the files of the maps, and its
-  restore writes them as files, which then stand in place of the package.
+- **Left for later.** A node added to a file of a map goes into the last run of its logic, in the region of that run whatever its
+  place, and a node moved stays in the file of its region, as the compile doesn't write a package anew from a load of the packages
+  (step 2). A new layer of a migrated scenery is a text file beside it. The journal of the saves doesn't cover the files of the maps a
+  package holds: its restore writes files to the disk, and one file there would stand in place of the whole package, so they stay out
+  of it, each with a line in the log (`Editor: the journal of the saves doesn't keep ...`); the scenario file and the files on the
+  disk are in it as before.
 
 Check: unit tests (`test_world_source.cpp`): the editor reads the files of the maps of a migrated scenery (packages of the binary
 form, no files of the maps) to the same scenery as from the files, the marks of the layers with them; saved with nothing edited the
 packages are byte for byte the same, and each file taken back from its text gives its runs; a node moved changes the file of its
 region and the package file alone, and the scenery loads with it moved, as the game reads the packages and as the editor reads them
-again; a node added goes into the last run with the rotation the file leaves; a text without the runs of the package, and a
+again; a node added goes into the last run with the rotation the file leaves, into the last run of the logic when the file ends with
+the surroundings; a write that fails at the package file of either of two packages leaves both byte for byte as they were, and the last
+write is taken back byte for byte, the copy of the package file made on the first save; a text without the runs of the package, and a
 scenario file without the includes a package stands for, are refused; the export loads from its text alone to the same scenery;
-the stored files no index lists are those pruned, whatever the case of their names, and an index without the list keeps them all.
+the stored files no index lists are those pruned, whatever the case of their names, and an index without the list, or a package
+whose files no index holds, keeps them all.
 The editor self-test on a copy of a migrated scenery in a test game, and the physics logs of the export against the packages:
 see the PR of step 5.
 
