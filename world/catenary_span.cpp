@@ -80,10 +80,10 @@ definition( TTraction const &Traction ) {
 catenary::span_points
 points( TTraction const &Traction ) {
     catenary::span_points result {
-        { Traction.pPoint1.x, Traction.pPoint1.y, Traction.pPoint1.z },
-        { Traction.pPoint2.x, Traction.pPoint2.y, Traction.pPoint2.z },
-        { Traction.pPoint3.x, Traction.pPoint3.y, Traction.pPoint3.z },
-        { Traction.pPoint4.x, Traction.pPoint4.y, Traction.pPoint4.z } };
+        { Traction.SceneryPoint( 0 ).x, Traction.SceneryPoint( 0 ).y, Traction.SceneryPoint( 0 ).z },
+        { Traction.SceneryPoint( 1 ).x, Traction.SceneryPoint( 1 ).y, Traction.SceneryPoint( 1 ).z },
+        { Traction.SceneryPoint( 2 ).x, Traction.SceneryPoint( 2 ).y, Traction.SceneryPoint( 2 ).z },
+        { Traction.SceneryPoint( 3 ).x, Traction.SceneryPoint( 3 ).y, Traction.SceneryPoint( 3 ).z } };
     if( Traction.m_catenaryspan ) {
         auto const &span { *Traction.m_catenaryspan };
         result.messenger2_start_set = span.rope2set[ 0 ];
@@ -106,10 +106,10 @@ y_length( TTraction const &Traction, int const End ) {
     if( Traction.m_catenaryspan->hangergaps.empty() ) { return 0.0; } // odcinek bez wieszaków
     if( type->type.y_tension <= 0.0 ) { return 0.0; }
     if( Traction.m_catenaryspan->no_y[ End ] ) { return 0.0; }
-    auto const length { std::hypot( Traction.pPoint2.x - Traction.pPoint1.x, Traction.pPoint2.z - Traction.pPoint1.z ) };
+    auto const length { std::hypot( Traction.SceneryPoint( 1 ).x - Traction.SceneryPoint( 0 ).x, Traction.SceneryPoint( 1 ).z - Traction.SceneryPoint( 0 ).z ) };
     // przęsło przedzielone odciągiem: linka Y wg całej rozpiętości między podwieszeniami
     auto const span { Traction.m_catenaryspan->pulled ? Traction.m_catenaryspan->pull[ 1 ] : length };
-    auto const height { End == 0 ? Traction.pPoint3.y - Traction.pPoint1.y : Traction.pPoint4.y - Traction.pPoint2.y };
+    auto const height { End == 0 ? Traction.SceneryPoint( 2 ).y - Traction.SceneryPoint( 0 ).y : Traction.SceneryPoint( 3 ).y - Traction.SceneryPoint( 1 ).y };
     auto const ylength { type->type.y_length( span, height ) };
     return ( ylength < length ? ylength : 0.0 );
 }
@@ -119,7 +119,7 @@ bool
 pull_end( TTraction const &Traction, int const End ) {
     if( !Traction.m_catenaryspan || false == Traction.m_catenaryspan->pulled ) { return false; }
     auto const &pull { Traction.m_catenaryspan->pull };
-    auto const length { std::hypot( Traction.pPoint2.x - Traction.pPoint1.x, Traction.pPoint2.z - Traction.pPoint1.z ) };
+    auto const length { std::hypot( Traction.SceneryPoint( 1 ).x - Traction.SceneryPoint( 0 ).x, Traction.SceneryPoint( 1 ).z - Traction.SceneryPoint( 0 ).z ) };
     return ( End == 0 ? pull[ 0 ] > 0.01 : pull[ 0 ] + length < pull[ 1 ] - 0.01 );
 }
 
@@ -128,7 +128,7 @@ bool
 gap_within( TTraction const &Traction, int const End, double const Reach ) {
     if( false == static_cast<bool>( Traction.m_catenaryspan ) ) { return false; }
     auto const &span { *Traction.m_catenaryspan };
-    auto const length { std::hypot( Traction.pPoint2.x - Traction.pPoint1.x, Traction.pPoint2.z - Traction.pPoint1.z ) };
+    auto const length { std::hypot( Traction.SceneryPoint( 1 ).x - Traction.SceneryPoint( 0 ).x, Traction.SceneryPoint( 1 ).z - Traction.SceneryPoint( 0 ).z ) };
     for( int which = 0; which < 2; ++which ) {
         if( false == span.gapped[ which ] ) { continue; }
         auto const closest { End == 0 ? span.gap[ which ][ 0 ] : length - span.gap[ which ][ 1 ] };
@@ -164,8 +164,8 @@ y_at( TTraction const &Traction, int const End ) {
     // izolator sekcyjny (albo izolatory przęsła izolowanego) bliżej podwieszenia niż sięga Y, po którejkolwiek stronie: Y przy tym
     // podwieszeniu nie ma - linka zwierałaby izolator (użytkownik 2026-11-22: „tak jest na gruncie”)
     if( gap_within( Traction, End, 0.5 * ylength ) || gap_within( *neighbour, neighbourend, 0.5 * ylength ) ) { return false; }
-    auto const &rope { End == 0 ? Traction.pPoint3 : Traction.pPoint4 };
-    auto const &neighbourrope { neighbourend == 0 ? neighbour->pPoint3 : neighbour->pPoint4 };
+    auto const &rope { End == 0 ? Traction.SceneryPoint( 2 ) : Traction.SceneryPoint( 3 ) };
+    auto const &neighbourrope { neighbourend == 0 ? neighbour->SceneryPoint( 2 ) : neighbour->SceneryPoint( 3 ) };
     return ( glm::length( rope - neighbourrope ) < 0.05 );
 }
 
@@ -180,7 +180,7 @@ solve( TTraction const &Traction, catenary::span_solution &Solution ) {
     for( int end = 0; end < 2; ++end ) { spanpoints.y_length[ end ] = y_length( Traction, end ); }
     if( std::string error; false == catenary::solve_span_points( *type, Traction.m_catenaryspan->hangergaps, spanpoints, y_at( Traction, 0 ), y_at( Traction, 1 ), Solution, error ) ) {
         ErrorLog(
-            "Bad scenario: traction piece \"" + Traction.name() + "\" of type \"" + Traction.m_catenaryspan->symbol + "\" at location " + to_string( Traction.pPoint1 )
+            "Bad scenario: traction piece \"" + Traction.name() + "\" of type \"" + Traction.m_catenaryspan->symbol + "\" at location " + to_string( Traction.SceneryPoint( 0 ) )
             + " can't be calculated, " + error + "; legacy geometry used instead" );
         Traction.m_catenaryspan->definition = nullptr;
         return false;
@@ -223,11 +223,11 @@ solve_joined( TTraction const &Traction, catenary::span_solution &Solution ) {
 // odległość punktu w planie od pierwszego końca przęsła, wzdłuż przęsła
 double
 plan_along( TTraction const &Traction, catenary::vec3 const &Point ) {
-    auto const dx { Traction.pPoint2.x - Traction.pPoint1.x };
-    auto const dz { Traction.pPoint2.z - Traction.pPoint1.z };
+    auto const dx { Traction.SceneryPoint( 1 ).x - Traction.SceneryPoint( 0 ).x };
+    auto const dz { Traction.SceneryPoint( 1 ).z - Traction.SceneryPoint( 0 ).z };
     auto const length { std::hypot( dx, dz ) };
     if( length < 1e-6 ) { return 0.0; }
-    return ( ( Point.x - Traction.pPoint1.x ) * dx + ( Point.z - Traction.pPoint1.z ) * dz ) / length;
+    return ( ( Point.x - Traction.SceneryPoint( 0 ).x ) * dx + ( Point.z - Traction.SceneryPoint( 0 ).z ) * dz ) / length;
 }
 
 // czy miejsce leży w przerwie na izolator sekcyjny: Which 0 - przewodów jezdnych, 1 - liny nośnej
@@ -314,14 +314,19 @@ build( TTraction const &Traction, catenary::span_geometry &Geometry, bool const 
     return true;
 }
 
+// a point of the span (SceneryPoint()) as a vertex about the origin of the span: on a span put onto a body (world.planet) from the axes
+// of the scenery through the world into the view of the thread, where its lines are made (world_geometry::insert_in_world() turns them
+// back); as it is otherwise
 gfx::basic_vertex
 vertex( TTraction const &Traction, catenary::vec3 const &Point ) {
+    glm::dvec3 at { Point.x, Point.y, Point.z };
+    if( Traction.HasSceneryAxes() ) { at = world_geometry::view_point( Traction.SceneryToWorld( at ) ); }
     gfx::basic_vertex result;
     result.position =
         glm::vec3(
-            Point.x - Traction.m_origin.x,
-            Point.y - Traction.m_origin.y,
-            Point.z - Traction.m_origin.z );
+            at.x - Traction.m_origin.x,
+            at.y - Traction.m_origin.y,
+            at.z - Traction.m_origin.z );
     return result;
 }
 
@@ -564,7 +569,7 @@ catenary_span_assign( TTraction &Traction, std::string const &Symbol, double con
     // odstęp wieszaków 0 w scenerii oznacza odcinek bez wieszaków (do kotwienia albo urządzenia naprężającego):
     // rysowane są same liny i przewody w liczbie wg typu, a rozstaw wieszaków zostaje pusty
     if( Traction.iNumSections == 0 ) { return; }
-    auto const length { std::hypot( Traction.pPoint2.x - Traction.pPoint1.x, Traction.pPoint2.z - Traction.pPoint1.z ) };
+    auto const length { std::hypot( Traction.SceneryPoint( 1 ).x - Traction.SceneryPoint( 0 ).x, Traction.SceneryPoint( 1 ).z - Traction.SceneryPoint( 0 ).z ) };
     if( Extra.pull != nullptr && Extra.pull[ 1 ] > length + 0.01 ) {
         hang_pulled( *span, Extra.pull, length );
         return;

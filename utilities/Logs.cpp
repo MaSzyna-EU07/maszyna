@@ -232,6 +232,8 @@ void WriteLog(std::string_view str, logtype type, bool isError)
 {
 	if (ShouldSkipLog(str, type))
 		return;
+	if (RecordedWriteLog(str, type, isError))
+		return;
 
 	// noted for a crash report at once, rather than by the log service, which may not get to it before a crash
 	logged_lines().push_log(FormatLogMessage(str), isError, crashdump_note_log);
@@ -240,6 +242,8 @@ void WriteLog(std::string_view str, logtype type, bool isError)
 void ErrorLog(std::string_view str, logtype type)
 {
 	if (ShouldSkipLog(str, type))
+		return;
+	if (RecordedErrorLog(str, type))
 		return;
 
 	logged_lines().push_error(FormatLogMessage(str));

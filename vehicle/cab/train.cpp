@@ -160,24 +160,25 @@ namespace
 // the lights of the train as the controller sees it; without the controller, the ones of the occupied vehicle
 void insertTrainLights(dictionary_source &Dict, physics::Vehicle const &Occupied, TController const *const controller, VehicleEnd const CabEnd)
 {
+	using enum VehicleEnd;
 	if (controller)
 	{
-		auto const cabmodifier{CabEnd == VehicleEnd::front ? 1 : -1};
+		auto const cabmodifier{CabEnd == front ? 1 : -1};
 		auto const traindirection{controller->Direction() * cabmodifier};
-		auto const *frontvehicle{controller->Vehicle(traindirection >= 0 ? VehicleEnd::front : VehicleEnd::rear)};
-		auto const *rearvehicle{controller->Vehicle(traindirection >= 0 ? VehicleEnd::rear : VehicleEnd::front)};
+		auto const *frontvehicle{controller->Vehicle(traindirection >= 0 ? front : rear)};
+		auto const *rearvehicle{controller->Vehicle(traindirection >= 0 ? rear : front)};
 		auto const frontvehicledirection{(frontvehicle->DirectionGet() == controller->Vehicle()->DirectionGet() ? 1 : -1)};
 		auto const rearvehicledirection{(rearvehicle->DirectionGet() == controller->Vehicle()->DirectionGet() ? 1 : -1)};
-		auto const fronttrainlights{frontvehicle->physics->LitLights()[frontvehicledirection * cabmodifier >= 0 ? VehicleEnd::front : VehicleEnd::rear]};
-		auto const reartrainlights{rearvehicle->physics->LitLights()[rearvehicledirection * cabmodifier >= 0 ? VehicleEnd::rear : VehicleEnd::front]};
+		auto const fronttrainlights{frontvehicle->physics->LitLights()[frontvehicledirection * cabmodifier >= 0 ? front : rear]};
+		auto const reartrainlights{rearvehicle->physics->LitLights()[rearvehicledirection * cabmodifier >= 0 ? rear : front]};
 		Dict.insert("lights_train_front", fronttrainlights);
 		Dict.insert("lights_train_rear", reartrainlights);
 	}
 	else
 	{
 		// fallback, in the unlikely case we lose the controller
-		Dict.insert("lights_train_front", Occupied.LitLights()[VehicleEnd::front]);
-		Dict.insert("lights_train_rear", Occupied.LitLights()[VehicleEnd::rear]);
+		Dict.insert("lights_train_front", Occupied.LitLights()[front]);
+		Dict.insert("lights_train_rear", Occupied.LitLights()[rear]);
 	}
 }
 
@@ -201,7 +202,7 @@ void insertUniversals(dictionary_source &Dict, std::array<TGauge, 30> const &Uni
 	{
 		if (idx != 3)
 		{
-			Dict.insert("universal" + std::to_string(idx), Universals[idx].GetValue() > 0.5);
+			Dict.insert(std::format("universal{}", idx), Universals[idx].GetValue() > 0.5);
 		}
 	}
 }
@@ -215,19 +216,19 @@ void insertInverterStates(dictionary_source &Dict, TDynamicObject *p, bool const
 		if (p->physics->inductionMotor.traction.maxPower > 1)
 		{
 			in++;
-			Dict.insert("eimp_c" + std::to_string(in) + "_invno", p->physics->inductionMotor.inverterCount);
+			Dict.insert(std::format("eimp_c{}_invno", in), p->physics->inductionMotor.inverterCount);
 			for (int j = 0; j < p->physics->inductionMotor.inverterCount; j++)
 			{
-				Dict.insert("eimp_c" + std::to_string(in) + "_inv" + std::to_string(j + 1) + "_act", p->physics->inductionMotor.inverters[j].IsActive);
-				Dict.insert("eimp_c" + std::to_string(in) + "_inv" + std::to_string(j + 1) + "_error", p->physics->inductionMotor.inverters[j].Error);
-				Dict.insert("eimp_c" + std::to_string(in) + "_inv" + std::to_string(j + 1) + "_allow", p->physics->inductionMotor.inverters[j].Activate);
+				Dict.insert(std::format("eimp_c{}_inv{}_act", in, j + 1), p->physics->inductionMotor.inverters[j].IsActive);
+				Dict.insert(std::format("eimp_c{}_inv{}_error", in, j + 1), p->physics->inductionMotor.inverters[j].Error);
+				Dict.insert(std::format("eimp_c{}_inv{}_allow", in, j + 1), p->physics->inductionMotor.inverters[j].Activate);
 			}
 		}
 		p = kier ? p->Next(Coupling::control) : p->Prev(Coupling::control);
 	}
 }
 
-void insertCarBrakeStates(dictionary_source &Dict, float const (&Press)[20][7], bool const (&Brakes)[20][2])
+void insertCarBrakeStates(dictionary_source &Dict, std::array<std::array<float, 7>, 20> const &Press, std::array<std::array<bool, 2>, 20> const &Brakes)
 {
 	std::array<char const *, 7> const TXTP{"bc", "bp", "sp", "cp", "rp", "mass", "spring"};
 	std::array<char const *, 2> const TXTB{"spring_active", "spring_shutoff"};
@@ -235,11 +236,11 @@ void insertCarBrakeStates(dictionary_source &Dict, float const (&Press)[20][7], 
 	{
 		for (int j = 0; j < 7; ++j)
 		{
-			Dict.insert("eimp_pn" + std::to_string(i + 1) + "_" + TXTP[j], Press[i][j]);
+			Dict.insert(std::format("eimp_pn{}_{}", i + 1, TXTP[j]), Press[i][j]);
 		}
 		for (int j = 0; j < 2; ++j)
 		{
-			Dict.insert("brakes_" + std::to_string(i + 1) + "_" + TXTB[j], Brakes[i][j]);
+			Dict.insert(std::format("brakes_{}_{}", i + 1, TXTB[j]), Brakes[i][j]);
 		}
 	}
 }
@@ -411,7 +412,7 @@ std::shared_ptr<dictionary_source> TTrain::GetTrainState(dictionary_source const
 		dict->insert("doorstep_l_" + caridx, bDoors[i][3]);
 		dict->insert("doorstep_r_" + caridx, bDoors[i][4]);
 		dict->insert("doors_no_" + caridx, iDoorNo[i]);
-		dict->insert("code_" + caridx, std::to_string(iUnits[i]) + cCode[i]);
+		dict->insert(std::format("code_{}", caridx), std::format("{}{}", iUnits[i], cCode[i]));
 		dict->insert("car_name" + caridx, asCarName[i]);
 		dict->insert("slip_" + caridx, bSlip[i]);
 	}
@@ -452,6 +453,7 @@ void TTrain::SetRadioChannel(int const Channel)
 
 TTrain::state_t TTrain::get_state() const
 {
+	using enum VehicleSide;
 
 	return {
 	    btLampkaSHP.GetValue(),
@@ -488,10 +490,10 @@ TTrain::state_t TTrain::get_state() const
 	    btLampkaNapNastHam.GetValue(),
 	    occupied->DirActive > 0,
 	    occupied->DirActive < 0,
-	    occupied->Doors.instances[occupied->CabOccupied() < 0 ? VehicleSide::right : VehicleSide::left].open_permit,
-	    occupied->Doors.instances[occupied->CabOccupied() < 0 ? VehicleSide::right : VehicleSide::left].is_open,
-	    occupied->Doors.instances[occupied->CabOccupied() < 0 ? VehicleSide::left : VehicleSide::right].open_permit,
-	    occupied->Doors.instances[occupied->CabOccupied() < 0 ? VehicleSide::left : VehicleSide::right].is_open,
+	    occupied->Doors.instances[occupied->CabOccupied() < 0 ? right : left].open_permit,
+	    occupied->Doors.instances[occupied->CabOccupied() < 0 ? right : left].is_open,
+	    occupied->Doors.instances[occupied->CabOccupied() < 0 ? left : right].open_permit,
+	    occupied->Doors.instances[occupied->CabOccupied() < 0 ? left : right].is_open,
 	    occupied->Doors.step_enabled,
 	    occupied->lowVoltage.Is24vAvailable(),
 	    0,
@@ -581,15 +583,16 @@ void TTrain::set_paired_open_motor_connectors_button(bool const State)
 
 	if (controlled->TrainType() == train_type::et41 || controlled->TrainType() == train_type::et42)
 	{
+		using enum VehicleEnd;
 		// crude implementation of the button affecting entire unit for multi-unit engines
 		// TODO: rework it into part of standard command propagation system
-		if (controlled->Couplers[VehicleEnd::front].Connected != nullptr && true == controlled->Couplers[VehicleEnd::front].CouplingFlag.HasAll(Coupling::permanent))
+		if (controlled->Couplers[front].Connected != nullptr && true == controlled->Couplers[front].CouplingFlag.HasAll(Coupling::permanent))
 		{
-			controlled->Couplers[VehicleEnd::front].Connected->lineContactors.ForceOpen(State);
+			controlled->Couplers[front].Connected->lineContactors.ForceOpen(State);
 		}
-		if (controlled->Couplers[VehicleEnd::rear].Connected != nullptr && true == controlled->Couplers[VehicleEnd::rear].CouplingFlag.HasAll(Coupling::permanent))
+		if (controlled->Couplers[rear].Connected != nullptr && true == controlled->Couplers[rear].CouplingFlag.HasAll(Coupling::permanent))
 		{
-			controlled->Couplers[VehicleEnd::rear].Connected->lineContactors.ForceOpen(State);
+			controlled->Couplers[rear].Connected->lineContactors.ForceOpen(State);
 		}
 	}
 }
@@ -774,11 +777,10 @@ void TTrain::DynamicSet(TDynamicObject *d)
 			if (occupied->Couplers[1].Connected->Power > 1.0) // ten drugi ma moc
 				secondUnit = occupied->Couplers[1].Connected; // wskaźnik na drugiego
 		}
-		else if (occupied->Couplers[0].Connected != nullptr && occupied->Couplers[0].AllowedFlag.HasAny(Coupling::control))
-		{ // gdy jest człon od sprzęgu 0, a sprzęg łączony
+		else if (occupied->Couplers[0].Connected != nullptr && occupied->Couplers[0].AllowedFlag.HasAny(Coupling::control) && occupied->Couplers[0].Connected->Power > 1.0)
+		{ // gdy jest człon od sprzęgu 0, a sprzęg łączony, ale ten drugi ma moc
 			// warsztatowo (powiedzmy)
-			if (occupied->Couplers[0].Connected->Power > 1.0) // ale ten drugi ma moc
-				secondUnit = occupied->Couplers[0].Connected; // wskaźnik na drugiego
+			secondUnit = occupied->Couplers[0].Connected; // wskaźnik na drugiego
 		}
 	}
 	// cache nearest unit equipped with pantographs
@@ -957,7 +959,7 @@ uint16_t TTrain::id()
 	if (vid == 0)
 	{
 		vid = ++simulation::prev_train_id;
-		WriteLog("net: assigning id " + std::to_string(vid) + " to vehicle " + Dynamic()->name(), logtype::net);
+		WriteLog(std::format("net: assigning id {} to vehicle {}", vid, Dynamic()->name()), logtype::net);
 	}
 	return vid;
 }

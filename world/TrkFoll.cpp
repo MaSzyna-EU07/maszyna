@@ -52,9 +52,7 @@ bool cross_start( TTrack const &Cross, int const Code, glm::dvec3 &Point, glm::d
 
 } // namespace
 
-TTrackFollower::~TTrackFollower()
-{
-}
+TTrackFollower::~TTrackFollower() = default;
 
 bool TTrackFollower::Init(TTrack *pTrack, TDynamicObject *NewOwner, double fDir)
 {
@@ -331,7 +329,6 @@ bool TTrackFollower::Move(double fDistance, bool bPrimary)
         }
         if (!pCurrentSegment) // jeżeli nie ma powiązanego segmentu toru?
             return false;
-        // if (fDistance==0.0) return true; //Ra: jak stoi, to chyba dalej nie ma co kombinować?
         s = fCurrentDistance + fDistance; // doliczenie przesunięcia
         if( passages != nullptr ) {
             passages->push_back( { pCurrentTrack, fCurrentDistance, std::clamp( s, 0.0, pCurrentSegment->GetLength() ) } );

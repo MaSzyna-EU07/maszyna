@@ -552,7 +552,8 @@ void holder_number( earthing_reader &Earthing, earthing_holder const &Holder, st
         if( Clamped ) { Value = std::clamp( std::stod( reader.tokens[ reader.index + 1 ] ), -1.0, 1.0 ); }
         else { Value = std::stod( reader.tokens[ reader.index + 1 ] ); }
     }
-    catch( std::logic_error const & ) { Earthing.fail( "bad \"" + Flag + "\" value \"" + reader.tokens[ reader.index + 1 ] + "\" of holder " + Holder.pole ); }
+    catch( std::invalid_argument const & ) { Earthing.fail( "bad \"" + Flag + "\" value \"" + reader.tokens[ reader.index + 1 ] + "\" of holder " + Holder.pole ); }
+    catch( std::out_of_range const & ) { Earthing.fail( "bad \"" + Flag + "\" value \"" + reader.tokens[ reader.index + 1 ] + "\" of holder " + Holder.pole ); }
     reader.index += 2;
 }
 

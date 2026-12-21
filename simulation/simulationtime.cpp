@@ -29,7 +29,7 @@ scenario_time::init(std::time_t timestamp) {
     std::array<std::array<char, 13>, 2> const monthdaycounts { {
         { 0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 },
         { 0, 31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 } } };
-    ::memcpy( m_monthdaycounts, monthdaycounts.data(), sizeof( monthdaycounts ) );
+    m_monthdaycounts = monthdaycounts;
 
     // potentially adjust scenario clock
     auto const requestedtime { clamp_circular<int>( static_cast<int>(m_time.wHour * 60 + m_time.wMinute + Global.ScenarioTimeOffset * 60), 24 * 60 ) };

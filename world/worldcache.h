@@ -208,6 +208,9 @@ public:
 	std::string read_block(std::istream &Input, directory_entry const &Entry, std::vector<chunk> &Chunks) const;
 	// reads a package block, checks its CRC and unpacks it. returns the empty string on success, the reason of the failure otherwise
 	std::string read_package_block(std::istream &Input, package_entry const &Entry, std::vector<std::byte> &Data) const;
+	// reads a package block and checks its CRC only, without unpacking it: whether the block is whole, at a fraction of the cost of
+	// reading it. returns the empty string when it is, the reason why not otherwise
+	std::string check_package_block(std::istream &Input, package_entry const &Entry) const;
 
 private:
 	file_header m_header;

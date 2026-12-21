@@ -86,7 +86,7 @@ void save(std::filesystem::path const &Path, std::span<std::byte const> Data) {
 
 
 
-std::string scratch_pack(std::string const &Name, std::function<void(std::filesystem::path const &)> const &Prepare) {
+template <typename Prepare_> std::string scratch_pack(std::string const &Name, Prepare_ const &Prepare) {
 	auto const folder{std::filesystem::path{EU07_UNIT_TESTS_SCRATCH} / Name};
 	std::filesystem::remove_all(folder);
 	std::filesystem::create_directories(folder);
@@ -99,8 +99,12 @@ std::string scratch_pack(std::string const &Name, std::function<void(std::filesy
 	auto text{std::format("ok {} models {} blocks {} references {} before {} after {} log [{}]", result.ok, result.models, result.blocks, result.references, result.bytes_before, result.bytes_after, log.str())};
 	std::filesystem::remove_all(folder);
 	auto const named{folder.string()};
-	for (auto at{text.find(named)}; at != std::string::npos; at = text.find(named, at))
+	auto at{text.find(named)};
+	while (at != std::string::npos)
+	{
 		text.replace(at, named.size(), "<folder>");
+		at = text.find(named, at);
+	}
 	for( auto &c : text ) { if( c == '\\' ) { c = '/'; } }
 	return text;
 }

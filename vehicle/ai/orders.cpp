@@ -41,6 +41,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulationtest.h"
 #include "world/Track.h"
 #include "world/station.h"
+#include "world/worldgeometry.h"
 #include "input/keyboardinput.h"
 #include <algorithm>
 #include <array>
@@ -77,8 +78,6 @@ std::string TController::Order2Str(DriverOrders Order) const {
     }
 }
 
-std::array<char, 64> orderbuffer;
-
 std::string TController::OrderCurrent() const
 { // pobranie aktualnego rozkazu celem wyświetlenia
     using enum DriverOrder;
@@ -102,6 +101,7 @@ std::string TController::OrderCurrent() const
             }
             // try to provide some task details
             auto const count { iVehicleCount };
+            std::array<char, 64> orderbuffer {};
 
             if( iVehicleCount > 1 ) {
                 std::snprintf(
@@ -154,7 +154,7 @@ void TController::RecognizeCommand()
     c->Text = ""; // usunięcie obsłużonej komendy
 }
 
-void TController::PutCommand(std::string NewCommand, double NewValue1, double NewValue2, const TLocation &NewLocation, TStopReason reason)
+void TController::PutCommand(std::string const &NewCommand, double NewValue1, double NewValue2, const TLocation &NewLocation, TStopReason reason)
 { // wysłanie komendy przez event PutValues, jak pojazd ma obsadę, to wysyła tutaj, a nie do pojazdu bezpośrednio
     // zamiana na współrzędne scenerii
     glm::dvec3 sl { -NewLocation.X, NewLocation.Z, NewLocation.Y };
@@ -250,7 +250,7 @@ void TController::putCommandTimetable( std::string &newCommand, double const new
     {
         auto v = *newLocation - pVehicle->GetPosition(); // wektor do punktu sterującego
         auto d = pVehicle->VectorFront(); // wektor wskazujący przód
-        iDirectionOrder = (v.x * d.x + v.z * d.z) * newValue1 > 0 ?
+        iDirectionOrder = world_geometry::plan_dot(v, d) * newValue1 > 0 ?
                               1 :
                               -1; // do przodu, gdy iloczyn skalarny i prędkość dodatnie
         if (aiControlled) // jeśli prowadzi komputer
@@ -336,7 +336,7 @@ void TController::putCommandChangeDirection( double const newValue1, glm::dvec3 
     {
         auto v = *newLocation - pVehicle->GetPosition(); // wektor do punktu sterującego
         auto d = pVehicle->VectorFront(); // wektor wskazujący przód
-        iDirectionOrder = (v.x * d.x + v.z * d.z) * newValue1 > 0 ?
+        iDirectionOrder = world_geometry::plan_dot(v, d) * newValue1 > 0 ?
                               1 :
                               -1; // do przodu, gdy iloczyn skalarny i prędkość dodatnie
     }
@@ -771,7 +771,7 @@ void TController::OrderPush(DriverOrders NewOrder)
 #endif
 }
 
-void TController::OrdersDump( std::string const Neworder, bool const Verbose )
+void TController::OrdersDump( std::string const &Neworder, bool const Verbose ) const
 { // wypisanie kolejnych rozkazów do logu
     WriteLog( "New order for [" + pVehicle->asName + "]: " + Neworder );
     if( false == Verbose ) { return; }
@@ -907,7 +907,7 @@ bool TController::isOtherConsistInTheWay( TDynamicObject const *dynamic, TTrack 
     return false;
 }
 
-bool TController::IsOccupiedByAnotherConsist( TTrack *Track, double const Distance )
+bool TController::IsOccupiedByAnotherConsist( TTrack const *Track, double const Distance ) const
 { // najpierw sprawdzamy, czy na danym torze są pojazdy z innego składu
     if( false == Track->Dynamics.empty() ) {
         for( auto dynamic : Track->Dynamics ) {

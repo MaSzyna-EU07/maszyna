@@ -367,167 +367,326 @@ facing face(glm::dvec3 const &End, glm::dvec2 const &Heading, line const &To, in
 	return result;
 }
 
-result plan(request const &Request)
+namespace
+{
+
+// the starting track and the others, as the overlap of the switches is looked for along them
+std::vector<line> lines_of(request const &Request)
+{
+	std::vector<line> lines{Request.from};
+	lines.insert(lines.end(), Request.to.begin(), Request.to.end());
+	return lines;
+}
+
+// where the tracks of a fan lie: their distances from the starting track, the nearest first, and the side they are on. False with
+// the reason in Out
+bool fan_offsets(request const &Request, glm::dvec2 const &Travel, glm::dvec3 const &Origin, int &Side, std::vector<double> &Offsets, result &Out)
+{
+	auto const &first{Request.to.front()};
+	Side = cross(Travel, plan_of(first.point(first.along(Origin))) - plan_of(Origin)) > 0.0 ? 1 : -1;
+	for (auto const &fan : Request.to)
+	{
+		auto const offset{Side * cross(Travel, plan_of(fan.point(fan.along(Origin))) - plan_of(Origin))};
+		if (offset < 1.0 || (false == Offsets.empty() && offset < Offsets.back() + 1.0) || std::abs(cross(fan.direction, Request.from.direction)) > 1e-3)
+		{
+			Out.error = STR_C("The tracks of a fan have to be parallel, on one side and at least 1 m apart");
+			return false;
+		}
+		Offsets.push_back(offset);
+	}
+	return true;
+}
+
+// the same for a fan of the tracks which don't exist yet, from the spacings between them. False with the reason in Out
+bool spacing_offsets(request const &Request, std::vector<double> &Offsets, result &Out)
+{
+	double sum{0.0};
+	for (auto const spacing : Request.spacings)
+	{
+		if (spacing < 1.0)
+		{
+			Out.error = STR_C("The spacings of the tracks of a ladder have to be at least 1 m");
+			return false;
+		}
+		sum += spacing;
+		Offsets.push_back(sum);
+	}
+	if (Offsets.empty())
+	{
+		Out.error = STR_C("Give the spacings of the tracks of the ladder");
+		return false;
+	}
+	return true;
+}
+
+// the ladder as it climbs from its first switch towards the fan: one rung of it, a switch with the curve turning its diverging
+// track back along the starting one, and the track leading from it onto a track of the fan, after another
+class ladder_layout
+{
+  public:
+	ladder_layout(request const &Request, glm::dvec2 const &Travel, glm::dvec3 const &Origin, int const Side, branch const &Climbing, double const Climb, std::vector<double> const &Offsets) :
+	    m_request{Request}, m_travel{Travel}, m_origin{Origin}, m_side{Side}, m_ladder{Climbing}, m_climb{Climb}, m_offsets{Offsets}
+	{
+	}
+
+	// the rung of the number Index, its switch and curve and the track onto the fan put into Out. False with the reason in Out
+	bool lay_rung(result &Out, std::size_t const Index)
+	{
+		bool const last{Index + 1 == m_offsets.size()};
+		auto shape{shape_of(last)};
+		auto const along{(m_offsets[Index] - lateral(shape.landing)) / m_climb};
+		if (along < m_reached - 1e-3)
+		{
+			Out.error = format(STR_C("Track %d of the fan is %.2f m too close to the previous one for these switches"), static_cast<int>(Index + 1), (m_reached - along) * m_climb);
+			return false;
+		}
+		auto const shift{m_step * along};
+		if (along - m_reached >= 0.01)
+		{
+			Out.inserts.push_back(straight(rung(m_reached), rung(along)));
+			Out.straights.push_back(along - m_reached);
+		}
+		for (auto &path : shape.paths)
+			path.translate(shift);
+		for (auto &piece : shape.bend)
+			piece.translate(shift);
+		if (false == last)
+		{
+			placed rungswitch;
+			rungswitch.line = -1;
+			rungswitch.along = along;
+			rungswitch.side = m_back;
+			rungswitch.second = true;
+			rungswitch.paths = shape.paths;
+			Out.switches.push_back(rungswitch);
+			m_reached = along + m_request.second.length;
+		}
+		if (false == shape.bend.empty())
+			Out.radius = m_radius;
+		Out.inserts.insert(Out.inserts.end(), shape.bend.begin(), shape.bend.end());
+		return lead_to_fan(Out, Index, shape.landing + shift);
+	}
+
+  private:
+	struct rung_shape
+	{
+		std::vector<segment_data> paths;
+		std::vector<segment_data> bend;
+		glm::dvec3 landing{0.0};
+	};
+
+	glm::dvec3 rung(double const Along) const
+	{
+		return m_ladder.end + m_step * Along;
+	}
+
+	double lateral(glm::dvec3 const &Point) const
+	{
+		return m_side * cross(m_travel, plan_of(Point) - plan_of(m_origin));
+	}
+
+	// the curve turning a track at Heading back along the starting one, none when it goes that way already
+	std::vector<segment_data> settle(glm::dvec3 const &Point, glm::dvec2 const &Heading, double const Grade) const
+	{
+		// written so that a turn which is NaN (a switch with no diverging track) gives no curve
+		if (auto const turn{signed_angle(Heading, m_travel)}; std::abs(turn) > kStraightTolerance)
+		{
+			auto const side{turn > 0.0 ? 1 : -1};
+			return geometry::arc_pieces(Point, Heading, Grade, m_radius, std::abs(turn), side);
+		}
+		return {};
+	}
+
+	// the switch of a rung with the curve after its diverging track, the last rung having the curve only
+	rung_shape shape_of(bool const Last) const
+	{
+		rung_shape result;
+		if (Last)
+		{
+			result.bend = settle(rung(0.0), m_ladder.heading, m_ladder.grade);
+			result.landing = result.bend.empty() ? rung(0.0) : result.bend.back().points[segment_data::point::end];
+			return result;
+		}
+		result.paths = editor_track::place_switch(m_request.second, rung(0.0), m_ladder.heading, m_back, m_ladder.grade);
+		auto const diverging{branch_of(result.paths)};
+		result.bend = settle(diverging.end, diverging.heading, diverging.grade);
+		result.landing = result.bend.empty() ? diverging.end : result.bend.back().points[segment_data::point::end];
+		return result;
+	}
+
+	// the track from Fanstart to the nearer end of the track of the fan of the rung, or a stub of a new one. False with the reason in Out
+	bool lead_to_fan(result &Out, std::size_t const Index, glm::dvec3 const &Fanstart) const
+	{
+		if (Index >= m_request.to.size())
+		{
+			Out.inserts.push_back(straight(Fanstart, Fanstart + glm::dvec3{m_travel.x, m_request.from.grade * m_request.forward, m_travel.y} * std::max(1.0, m_request.stub)));
+			return true;
+		}
+		auto const &fan{m_request.to[Index]};
+		auto end{fan.start};
+		auto ahead{glm::dot(m_travel, plan_of(fan.start) - plan_of(Fanstart))};
+		auto const other{fan.point(fan.length)};
+		if (auto const further{glm::dot(m_travel, plan_of(other) - plan_of(Fanstart))}; further < ahead)
+		{
+			end = other;
+			ahead = further;
+		}
+		if (ahead < -0.01)
+		{
+			Out.error = format(STR_C("Track %d of the fan reaches into the ladder, it has to start %.2f m further on"), static_cast<int>(Index + 1), -ahead);
+			return false;
+		}
+		if (ahead >= 0.01)
+			Out.inserts.push_back(straight(Fanstart, end));
+		return true;
+	}
+
+	request const &m_request;
+	glm::dvec2 m_travel;
+	glm::dvec3 m_origin;
+	int m_side;
+	branch m_ladder;
+	double m_climb;
+	std::vector<double> const &m_offsets;
+	glm::dvec3 m_step{m_ladder.heading.x, m_ladder.grade, m_ladder.heading.y};
+	int m_back{cross(m_ladder.heading, m_travel) > 0.0 ? 1 : -1};
+	double m_radius{m_request.radius > 0.0 ? m_request.radius : sharper(m_request.second, m_request.second)};
+	double m_reached{0.0};
+};
+
+// a ladder of switches leading onto a fan of tracks
+result plan_ladder(request const &Request, glm::dvec2 const &Travel, glm::dvec3 const &Origin)
 {
 	result out;
-	auto const usable = [](editor_track::switch_template const &Shape) { return false == Shape.double_slip && false == Shape.twofold() && Shape.length > 0.5; };
-	if (false == usable(Request.first) || false == usable(Request.second))
+	auto side{Request.side >= 0 ? 1 : -1};
+	std::vector<double> offsets;
+	if (Request.to.empty() ? false == spacing_offsets(Request, offsets, out) : false == fan_offsets(Request, Travel, Origin, side, offsets, out))
+		return out;
+	if (false == fits(Request.from, Request.along, Request.forward, Request.first.length))
 	{
-		out.error = STR_C("A connection is made of ordinary switches, not of slips, crossings or double switches");
+		out.error = STR_C("A switch of the connection runs off the end of its straight");
 		return out;
 	}
+	auto const start{put(Request.from, 0, Request.along, Request.forward, side, Request.first, false)};
+	auto const ladder{branch_of(start.paths)};
+	auto const climb{side * cross(Travel, ladder.heading)};
+	if (climb < 1e-4)
+	{
+		out.error = STR_C("The switch template has no diverging track");
+		return out;
+	}
+	out.switches.push_back(start);
+	ladder_layout layout{Request, Travel, Origin, side, ladder, climb, offsets};
+	for (std::size_t i = 0; i < offsets.size(); ++i)
+		if (false == layout.lay_rung(out, i))
+			return out;
+	out.fan = offsets;
+	out.spacing = offsets.front();
+	out.valid = true;
+	return out;
+}
+
+// a double crossover: the first crossover and a second one after it on the other track or before it on the starting one
+void plan_double_crossover(request const &Request, crossing_over const &One, glm::dvec2 const &Travel, result &Out)
+{
 	auto const &from{Request.from};
-	glm::dvec2 const travel{from.direction * static_cast<double>(Request.forward)};
-	auto const origin{from.point(Request.along)};
-	std::vector<line> lines{from};
-	lines.insert(lines.end(), Request.to.begin(), Request.to.end());
-
-	if (Request.type == kind::ladder)
+	auto const &to{Request.to.front()};
+	auto const towards{glm::dot(to.direction, Travel) > 0.0 ? 1 : -1};
+	auto const span{glm::dot(Travel, plan_of(start_of(One.two)) - plan_of(start_of(One.one)))};
+	crossing_over two;
+	if (false == Request.together)
 	{
-		auto side{Request.side >= 0 ? 1 : -1};
-		std::vector<double> offsets;
-		if (false == Request.to.empty())
-		{
-			auto const &first{Request.to.front()};
-			side = cross(travel, plan_of(first.point(first.along(origin))) - plan_of(origin)) > 0.0 ? 1 : -1;
-			for (auto const &fan : Request.to)
-			{
-				auto const offset{side * cross(travel, plan_of(fan.point(fan.along(origin))) - plan_of(origin))};
-				if (offset < 1.0 || (false == offsets.empty() && offset < offsets.back() + 1.0) || std::abs(cross(fan.direction, from.direction)) > 1e-3)
-				{
-					out.error = STR_C("The tracks of a fan have to be parallel, on one side and at least 1 m apart");
-					return out;
-				}
-				offsets.push_back(offset);
-			}
-		}
-		else
-		{
-			double sum{0.0};
-			for (auto const spacing : Request.spacings)
-			{
-				if (spacing < 1.0)
-				{
-					out.error = STR_C("The spacings of the tracks of a ladder have to be at least 1 m");
-					return out;
-				}
-				sum += spacing;
-				offsets.push_back(sum);
-			}
-			if (offsets.empty())
-			{
-				out.error = STR_C("Give the spacings of the tracks of the ladder");
-				return out;
-			}
-		}
-		if (false == fits(from, Request.along, Request.forward, Request.first.length))
-		{
-			out.error = STR_C("A switch of the connection runs off the end of its straight");
-			return out;
-		}
-		auto const start{put(from, 0, Request.along, Request.forward, side, Request.first, false)};
-		auto const ladder{branch_of(start.paths)};
-		auto const climb{side * cross(travel, ladder.heading)};
-		if (climb < 1e-4)
-		{
-			out.error = STR_C("The switch template has no diverging track");
-			return out;
-		}
-		out.switches.push_back(start);
-		auto const lateral = [&](glm::dvec3 const &Point) { return side * cross(travel, plan_of(Point) - plan_of(origin)); };
-		glm::dvec3 const step{ladder.heading.x, ladder.grade, ladder.heading.y};
-		auto const rung = [&](double const Along) { return ladder.end + step * Along; };
-		auto const back{cross(ladder.heading, travel) > 0.0 ? 1 : -1};
-		auto const radius{Request.radius > 0.0 ? Request.radius : sharper(Request.second, Request.second)};
-		auto const settle = [&](glm::dvec3 const &Point, glm::dvec2 const &Heading, double const Grade) {
-			auto const turn{signed_angle(Heading, travel)};
-			return std::abs(turn) > kStraightTolerance ? geometry::arc_pieces(Point, Heading, Grade, radius, std::abs(turn), turn > 0.0 ? 1 : -1) : std::vector<segment_data>{};
-		};
-		double reached{0.0};
-		for (std::size_t i = 0; i < offsets.size(); ++i)
-		{
-			bool const last{i + 1 == offsets.size()};
-			std::vector<segment_data> paths;
-			std::vector<segment_data> bend;
-			glm::dvec3 landing{0.0};
-			if (false == last)
-			{
-				paths = editor_track::place_switch(Request.second, rung(0.0), ladder.heading, back, ladder.grade);
-				auto const diverging{branch_of(paths)};
-				bend = settle(diverging.end, diverging.heading, diverging.grade);
-				landing = bend.empty() ? diverging.end : bend.back().points[segment_data::point::end];
-			}
-			else
-			{
-				bend = settle(rung(0.0), ladder.heading, ladder.grade);
-				landing = bend.empty() ? rung(0.0) : bend.back().points[segment_data::point::end];
-			}
-			auto const along{(offsets[i] - lateral(landing)) / climb};
-			if (along < reached - 1e-3)
-			{
-				out.error = format(STR_C("Track %d of the fan is %.2f m too close to the previous one for these switches"), static_cast<int>(i + 1), (reached - along) * climb);
-				return out;
-			}
-			auto const shift{step * along};
-			if (along - reached >= 0.01)
-			{
-				out.inserts.push_back(straight(rung(reached), rung(along)));
-				out.straights.push_back(along - reached);
-			}
-			for (auto &path : paths)
-				path.translate(shift);
-			for (auto &piece : bend)
-				piece.translate(shift);
-			if (false == last)
-			{
-				placed rungswitch;
-				rungswitch.line = -1;
-				rungswitch.along = along;
-				rungswitch.side = back;
-				rungswitch.second = true;
-				rungswitch.paths = paths;
-				out.switches.push_back(rungswitch);
-				reached = along + Request.second.length;
-			}
-			if (false == bend.empty())
-				out.radius = radius;
-			out.inserts.insert(out.inserts.end(), bend.begin(), bend.end());
-			auto const fanstart{landing + shift};
-			if (i < Request.to.size())
-			{
-				auto const &fan{Request.to[i]};
-				auto end{fan.start};
-				auto ahead{glm::dot(travel, plan_of(fan.start) - plan_of(fanstart))};
-				auto const other{fan.point(fan.length)};
-				if (auto const further{glm::dot(travel, plan_of(other) - plan_of(fanstart))}; further < ahead)
-				{
-					end = other;
-					ahead = further;
-				}
-				if (ahead < -0.01)
-				{
-					out.error = format(STR_C("Track %d of the fan reaches into the ladder, it has to start %.2f m further on"), static_cast<int>(i + 1), -ahead);
-					return out;
-				}
-				if (ahead >= 0.01)
-					out.inserts.push_back(straight(fanstart, end));
-			}
-			else
-				out.inserts.push_back(straight(fanstart, fanstart + glm::dvec3{travel.x, from.grade * Request.forward, travel.y} * std::max(1.0, Request.stub)));
-		}
-		out.fan = offsets;
-		out.spacing = offsets.front();
-		out.valid = true;
-		return out;
+		auto const along{One.two.along + towards * std::max(0.0, Request.gap)};
+		two = cross_over(to, 1, along, towards, Request.second, true, from, 0, Request.first, false, from.along(to.point(along)) + Request.forward * span, Request);
 	}
+	else
+	{
+		auto const along{Request.along - Request.forward * std::max(0.0, Request.gap)};
+		two = cross_over(from, 0, along, -Request.forward, Request.first, false, to, 1, Request.second, true, to.along(from.point(along)) - towards * span, Request);
+	}
+	if (false == two.valid)
+	{
+		Out.error = two.error;
+		return;
+	}
+	take(Out, One, true);
+	take(Out, two, true);
+	if (overlapping(Out.switches, lines_of(Request)))
+	{
+		Out.error = STR_C("The switches of the two crossovers overlap, the gap between them has to be longer");
+		return;
+	}
+	Out.valid = true;
+}
 
+// a scissors crossover: two crossovers around one centre, and a crossing between their inserts
+void plan_scissors(request const &Request, crossing_over const &One, glm::dvec2 const &Travel, result &Out)
+{
+	auto const &from{Request.from};
+	auto const &to{Request.to.front()};
+	if (false == One.straight || std::abs(cross(from.direction, to.direction)) > 1e-4)
+	{
+		Out.error = STR_C("A scissors crossover needs parallel tracks and switches of the same angle");
+		return;
+	}
+	auto const p1{branch_of(One.one.paths).end};
+	auto const p2{branch_of(One.two.paths).end};
+	auto const middle{(p1 + p2) * 0.5};
+	auto const two{cross_over(from, 0, 2.0 * from.along(middle) - Request.along, -Request.forward, Request.first, false, to, 1, Request.second, true, 0.0, Request)};
+	if (false == two.valid || false == two.straight)
+	{
+		Out.error = two.valid ? std::string{STR_C("A scissors crossover needs parallel tracks and switches of the same angle")} : two.error;
+		return;
+	}
+	take(Out, One, false);
+	take(Out, two, false);
+	if (overlapping(Out.switches, lines_of(Request)))
+	{
+		Out.error = STR_C("The tracks are too close for a scissors crossover with these switches, its switches overlap");
+		return;
+	}
+	auto const q1{branch_of(two.one.paths).end};
+	auto const q2{branch_of(two.two.paths).end};
+	auto const first{plan_of(p2 - p1)};
+	auto const second{plan_of(q2 - q1)};
+	auto const determinant{cross(first, second)};
+	auto const sine{std::abs(cross(glm::normalize(Travel), glm::length(first) > 1e-9 ? glm::normalize(first) : Travel))};
+	auto const shortfall{(2.0 * kCrossingHalf - One.straights.front()) * sine};
+	if (std::abs(determinant) < 1e-9 || glm::length(first) < 2.0 * kCrossingHalf || glm::length(second) < 2.0 * kCrossingHalf)
+	{
+		Out.error = format(STR_C("The tracks are too close for the crossing of a scissors crossover: %.2f m more spacing is needed"), std::max(0.01, shortfall));
+		return;
+	}
+	auto const fraction{cross(plan_of(q1) - plan_of(p1), second) / determinant};
+	auto const meeting{plan_of(p1) + first * fraction};
+	if (auto const half{std::min({glm::distance(meeting, plan_of(p1)), glm::distance(meeting, plan_of(p2)), glm::distance(meeting, plan_of(q1)), glm::distance(meeting, plan_of(q2))})}; half < kCrossingHalf)
+	{
+		Out.error = format(STR_C("The tracks are too close for the crossing of a scissors crossover: %.2f m more spacing is needed"), std::max(0.01, shortfall));
+		return;
+	}
+	Out.crossing = true;
+	Out.ends = {p1, p2, q1, q2};
+	Out.centre = {meeting.x, p1.y + (p2.y - p1.y) * fraction, meeting.y};
+	auto const unitone{glm::normalize(first)};
+	auto unittwo{glm::normalize(second)};
+	if (glm::dot(unitone, unittwo) < 0.0)
+		unittwo = -unittwo;
+	Out.angle = std::atan2(std::abs(cross(unitone, unittwo)), glm::dot(unitone, unittwo));
+	Out.valid = true;
+}
+
+// a crossover, a double crossover or a scissors crossover between the starting track and the other one
+result plan_crossing(request const &Request, glm::dvec2 const &Travel, glm::dvec3 const &Origin)
+{
+	result out;
 	if (Request.to.empty())
 	{
 		out.error = STR_C("Drag onto the other track");
 		return out;
 	}
+	auto const &from{Request.from};
 	auto const &to{Request.to.front()};
-	out.spacing = std::abs(to.lateral(origin));
+	out.spacing = std::abs(to.lateral(Origin));
 	auto const one{cross_over(from, 0, Request.along, Request.forward, Request.first, false, to, 1, Request.second, true, Request.target, Request)};
 	if (false == one.valid)
 	{
@@ -539,89 +698,28 @@ result plan(request const &Request)
 	{
 		take(out, one, true);
 		out.valid = true;
-		return out;
 	}
-	auto const towards{glm::dot(to.direction, travel) > 0.0 ? 1 : -1};
-	auto const span{glm::dot(travel, plan_of(start_of(one.two)) - plan_of(start_of(one.one)))};
-	if (Request.type == kind::double_crossover)
-	{
-		crossing_over two;
-		if (false == Request.together)
-		{
-			auto const along{one.two.along + towards * std::max(0.0, Request.gap)};
-			two = cross_over(to, 1, along, towards, Request.second, true, from, 0, Request.first, false, from.along(to.point(along)) + Request.forward * span, Request);
-		}
-		else
-		{
-			auto const along{Request.along - Request.forward * std::max(0.0, Request.gap)};
-			two = cross_over(from, 0, along, -Request.forward, Request.first, false, to, 1, Request.second, true, to.along(from.point(along)) - towards * span, Request);
-		}
-		if (false == two.valid)
-		{
-			out.error = two.error;
-			return out;
-		}
-		take(out, one, true);
-		take(out, two, true);
-		if (overlapping(out.switches, lines))
-		{
-			out.error = STR_C("The switches of the two crossovers overlap, the gap between them has to be longer");
-			return out;
-		}
-		out.valid = true;
-		return out;
-	}
-	if (false == one.straight || std::abs(cross(from.direction, to.direction)) > 1e-4)
-	{
-		out.error = STR_C("A scissors crossover needs parallel tracks and switches of the same angle");
-		return out;
-	}
-	auto const p1{branch_of(one.one.paths).end};
-	auto const p2{branch_of(one.two.paths).end};
-	auto const middle{(p1 + p2) * 0.5};
-	auto const two{cross_over(from, 0, 2.0 * from.along(middle) - Request.along, -Request.forward, Request.first, false, to, 1, Request.second, true, 0.0, Request)};
-	if (false == two.valid || false == two.straight)
-	{
-		out.error = two.valid ? std::string{STR_C("A scissors crossover needs parallel tracks and switches of the same angle")} : two.error;
-		return out;
-	}
-	take(out, one, false);
-	take(out, two, false);
-	if (overlapping(out.switches, lines))
-	{
-		out.error = STR_C("The tracks are too close for a scissors crossover with these switches, its switches overlap");
-		return out;
-	}
-	auto const q1{branch_of(two.one.paths).end};
-	auto const q2{branch_of(two.two.paths).end};
-	auto const first{plan_of(p2 - p1)};
-	auto const second{plan_of(q2 - q1)};
-	auto const determinant{cross(first, second)};
-	auto const sine{std::abs(cross(glm::normalize(travel), glm::length(first) > 1e-9 ? glm::normalize(first) : travel))};
-	auto const shortfall{(2.0 * kCrossingHalf - one.straights.front()) * sine};
-	if (std::abs(determinant) < 1e-9 || glm::length(first) < 2.0 * kCrossingHalf || glm::length(second) < 2.0 * kCrossingHalf)
-	{
-		out.error = format(STR_C("The tracks are too close for the crossing of a scissors crossover: %.2f m more spacing is needed"), std::max(0.01, shortfall));
-		return out;
-	}
-	auto const fraction{cross(plan_of(q1) - plan_of(p1), second) / determinant};
-	auto const meeting{plan_of(p1) + first * fraction};
-	auto const half{std::min({glm::distance(meeting, plan_of(p1)), glm::distance(meeting, plan_of(p2)), glm::distance(meeting, plan_of(q1)), glm::distance(meeting, plan_of(q2))})};
-	if (half < kCrossingHalf)
-	{
-		out.error = format(STR_C("The tracks are too close for the crossing of a scissors crossover: %.2f m more spacing is needed"), std::max(0.01, shortfall));
-		return out;
-	}
-	out.crossing = true;
-	out.ends = {p1, p2, q1, q2};
-	out.centre = {meeting.x, p1.y + (p2.y - p1.y) * fraction, meeting.y};
-	auto const unitone{glm::normalize(first)};
-	auto unittwo{glm::normalize(second)};
-	if (glm::dot(unitone, unittwo) < 0.0)
-		unittwo = -unittwo;
-	out.angle = std::atan2(std::abs(cross(unitone, unittwo)), glm::dot(unitone, unittwo));
-	out.valid = true;
+	else if (Request.type == kind::double_crossover)
+		plan_double_crossover(Request, one, Travel, out);
+	else
+		plan_scissors(Request, one, Travel, out);
 	return out;
+}
+
+} // namespace
+
+result plan(request const &Request)
+{
+	result out;
+	if (auto const usable = [](editor_track::switch_template const &Shape) { return false == Shape.double_slip && false == Shape.twofold() && Shape.length > 0.5; };
+	    false == usable(Request.first) || false == usable(Request.second))
+	{
+		out.error = STR_C("A connection is made of ordinary switches, not of slips, crossings or double switches");
+		return out;
+	}
+	glm::dvec2 const travel{Request.from.direction * static_cast<double>(Request.forward)};
+	auto const origin{Request.from.point(Request.along)};
+	return Request.type == kind::ladder ? plan_ladder(Request, travel, origin) : plan_crossing(Request, travel, origin);
 }
 
 } // namespace connection

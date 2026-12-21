@@ -28,7 +28,13 @@ struct decoded_sound {
 	bool mixed { false }; // the file had more than one channel
 };
 
-// reads and decodes whole sound file. throws std::runtime_error on failure
+// a sound file which can't be read; a std::runtime_error, which is what the callers catch
+class sound_decode_error : public std::runtime_error {
+public:
+	using std::runtime_error::runtime_error;
+};
+
+// reads and decodes whole sound file. throws sound_decode_error on failure
 // NOTE: uses no simulator state, it's also run by the background decoder threads
 decoded_sound decode_sound( std::string const &File ) {
 
@@ -39,14 +45,14 @@ decoded_sound decode_sound( std::string const &File ) {
 	SNDFILE *sf = sf_open(FileOnDisk(File).c_str(), SFM_READ, &si);
 
 	if (sf == nullptr)
-		throw std::runtime_error("sound: sf_open failed");
+		throw sound_decode_error("sound: sf_open failed");
 
 	sf_command(sf, SFC_SET_NORM_FLOAT, nullptr, SF_TRUE);
 
 	std::vector<float> fbuf( static_cast<std::size_t>( si.frames * si.channels ) );
 	if (sf_readf_float(sf, fbuf.data(), si.frames) != si.frames) {
 		sf_close(sf);
-		throw std::runtime_error("sound: incomplete file");
+		throw sound_decode_error("sound: incomplete file");
 	}
 
 	sf_close(sf);
@@ -117,6 +123,7 @@ struct buffer_manager::decoder {
 		std::string file;
 		decoded_sound sound; // written by the thread decoding the file
 		std::string error;
+		std::vector<RecordedLog> logs; // what the decoding logged, logged when the buffer is made (finish())
 		bool done { false }; // guarded by the mutex
 	};
 
@@ -146,6 +153,7 @@ struct buffer_manager::decoder {
 	}
 
 	static void decode( job &Item ) {
+		LogRecording const recording { &Item.logs };
 		try {
 			Item.sound = decode_sound( Item.file );
 		}
@@ -195,6 +203,9 @@ struct buffer_manager::decoder {
 
 	// makes the AL buffer out of the decoded file
 	static void finish( job &Item, openal_buffer &Buffer ) {
+		// in the order the files were asked for, not the order the workers decoded them in
+		LogRecorded( Item.logs );
+		Item.logs = {};
 		if( false == Item.error.empty() ) {
 			ErrorLog( "Bad file: failed to load audio file \"" + Item.file + "\" (" + Item.error + ")", logtype::file );
 			return;

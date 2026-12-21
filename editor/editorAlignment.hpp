@@ -9,6 +9,7 @@ http:
 
 #pragma once
 
+#include <array>
 #include <condition_variable>
 #include <functional>
 #include <mutex>
@@ -140,6 +141,11 @@ double transition_between(double const Speed, double const Curvature0, double co
 double unbalanced_acceleration(double const Speed, double const Radius, double const Cant, limits const &Limits);
 // the cants of the arcs of a compound curve, the first one's first: each its own, or the one in proportion to its curvature
 std::vector<double> compound_cants(vertex const &Vertex);
+// the old cant ramp of a curve left on the straights beyond the end of a line laid again without cant there: the rolls of the paths in
+// degrees, each as the cant runs on away from the line, the end at the line first. The cant falling from the joint towards zero on the
+// same side is cleared up to where it reaches zero, though the far end of the last path keeps its cant; anything else loses only the
+// step at the joint. Returns how many paths changed
+std::size_t ClearOldRamp(std::vector<std::array<double, 2>> &Rolls);
 
 enum class element_kind
 {
@@ -464,7 +470,7 @@ class stretch_fitter
 	std::optional<request> m_fitting;
 	std::vector<std::pair<std::vector<double>, trace_stretch>> m_results; // the last done first
 	bool m_stop{false};
-	std::thread m_thread;
+	std::jthread m_thread;
 };
 
 }

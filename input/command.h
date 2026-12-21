@@ -13,6 +13,8 @@ http://mozilla.org/MPL/2.0/.
 #include <queue>
 #include <unordered_set>
 
+#include "utilities/transparenthash.h"
+
 enum class user_command
 {
 
@@ -602,7 +604,7 @@ extern command_queue Commands;
 // TODO: add name to command map, and wrap these two into helper object
 extern commanddescription_sequence const Commands_descriptions;
 
-extern std::unordered_map<std::string, user_command> const commandMap;
+extern std::unordered_map<std::string, user_command, transparent_string_hash, std::equal_to<>> const commandMap;
 }
 
 // command_relay: composite class component, passes specified command to appropriate command stack

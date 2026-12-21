@@ -293,10 +293,17 @@ std::string FileOnDiskToWrite(std::string const &Filename);
 // files the editor keeps for itself (the journal of a scenery), which aren't the data the game loads
 std::string FileOnDiskQuiet(std::string const &Filename);
 std::string FileOnDiskToWriteQuiet(std::string const &Filename);
+// the file written beside its old content and put in its place once whole: a write that fails on the way (the disk full, the game
+// stopped) leaves the file as it was rather than cut short. Mode: std::ios::binary, or std::ios::out for the line ends of the system.
+// false if it couldn't be written
+bool WriteFileWhole(std::filesystem::path const &Path, std::string_view Content, std::ios::openmode Mode = std::ios::binary);
 // how many names asked for so far were found on the disk only in another case; none on Windows
 std::size_t FilesInAnotherCase();
 // one line with that count in the log, none when it's 0
 void LogFilesInAnotherCase();
+// the files this thread finds in another case go unreported while set: a thread whose log is thrown away (the scenery read
+// ahead of its load) would count one, and the load wouldn't report it again
+void ReportFilesInAnotherCase(bool Report);
 // the name (relative to the folder, without extension) as it's named on the disk with the first of the extensions it has a file with,
 // found in any case; the name given when there's none
 std::string FileStemOnDisk(std::string const &Folder, std::string const &Name, std::vector<std::string> const &Extensions);

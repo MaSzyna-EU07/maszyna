@@ -49,19 +49,21 @@ int process_id() {
 }
 
 // number making up all of the text, surrounding whitespace aside
-std::optional<double> parse_number(std::string const &Text) {
+std::optional<double> parse_number(std::string_view const Text) {
 	auto const first{Text.find_first_not_of(" \t\r\n")};
-	if (first == std::string::npos)
+	if (first == std::string_view::npos)
 		return std::nullopt;
 	auto const last{Text.find_last_not_of(" \t\r\n")};
-	auto const number{Text.substr(first, last - first + 1)};
+	std::string const number{Text.substr(first, last - first + 1)};
 	try {
 		std::size_t used{0};
 		auto const value{std::stod(number, &used)};
 		if (used != number.size() || false == valid(value))
 			return std::nullopt;
 		return value;
-	} catch (std::logic_error const &) {
+	} catch (std::invalid_argument const &) {
+		return std::nullopt;
+	} catch (std::out_of_range const &) {
 		return std::nullopt;
 	}
 }
@@ -292,8 +294,7 @@ std::optional<double> read_legacy(std::istream &Input) {
 namespace {
 
 std::optional<double> read_legacy_file(std::filesystem::path const &Path) {
-	std::error_code error;
-	if (false == std::filesystem::is_regular_file(Path, error))
+	if (std::error_code error; false == std::filesystem::is_regular_file(Path, error))
 		return std::nullopt;
 	std::ifstream input{Path, std::ios::binary};
 	if (false == input.is_open())
@@ -374,8 +375,7 @@ store &states() {
 	}
 	static store odometers = [] {
 		store result;
-		std::ifstream input{file(), std::ios::binary};
-		if (input.is_open()) {
+		if (std::ifstream input{file(), std::ios::binary}; input.is_open()) {
 			auto const count{result.read(input)};
 			WriteLog(std::format("Odometer states of {} vehicles read from \"{}\"", count, file().string()));
 		}

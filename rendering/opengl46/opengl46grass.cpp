@@ -319,7 +319,8 @@ std::size_t opengl46_grass::RenderMoths(glm::mat4 const &View, glm::dvec3 const 
 	::glUniform1f(clockLocation, gfx::InsectPlaces::Time());
 	for (auto const &swarm : Swarms)
 	{
-		Modelview(glm::translate(View, glm::vec3{swarm.position - Camera}));
+		// the moths fly in the local axes of the body at the lamp
+		Modelview(gfx::LocalAxesView(glm::translate(View, glm::vec3{swarm.position - Camera}), swarm.position));
 		::glUniform1ui(seed, swarm.seed);
 		::glDrawArrays(GL_TRIANGLES, 0, vertices);
 		triangles += vertices / 3;

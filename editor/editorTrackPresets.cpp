@@ -37,7 +37,7 @@ fs::path presets_path()
 	return p.empty() ? fs::path("eu07_editor_track_presets.txt") : p;
 }
 
-std::string trimmed(std::string Text)
+std::string trimmed(std::string const &Text)
 {
 	auto const first = Text.find_first_not_of(" \t");
 	if (first == std::string::npos)
@@ -129,13 +129,7 @@ bool editorTrackPresets::save() const
 	std::error_code ec;
 	fs::create_directories(path.parent_path(), ec);
 
-	std::ofstream stream(path, std::ios_base::out | std::ios_base::trunc | std::ios_base::binary);
-	if (!stream.is_open())
-	{
-		ErrorLog("failed to save editor track presets");
-		return false;
-	}
-
+	std::ostringstream stream;
 	stream << "// MaSzyna editor: user-defined presets of the track properties\n";
 	for (auto const &preset : m_presets)
 	{
@@ -149,6 +143,12 @@ bool editorTrackPresets::save() const
 		for (auto const &[key, value] : preset.values)
 			stream << "value " << key << ' ' << single_line(value) << "\n";
 		stream << "endpreset\n";
+	}
+	// written whole, or the presets stay as they were
+	if (false == WriteFileWhole(path, stream.view()))
+	{
+		ErrorLog("failed to save editor track presets");
+		return false;
 	}
 	return true;
 }
@@ -227,7 +227,11 @@ std::string editorTrackPresets::unique_name(std::string const &Base, int const I
 		return std::ranges::any_of(m_presets, [&](auto const &Preset) { return Preset.id != IgnoreId && Preset.name == Name; });
 	};
 	auto name = base;
-	for (int suffix = 2; taken(name); ++suffix)
+	int suffix{2};
+	while (taken(name))
+	{
 		name = std::format("{} {}", base, suffix);
+		++suffix;
+	}
 	return name;
 }

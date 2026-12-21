@@ -50,6 +50,13 @@ inline bool startsWithBOM(const std::string &s)
 }
 
 // reads the file in one go into the buffer. returns: false if it can't be read
+// the parsers of this thread read a scenery ahead of its load (cParser::ReadAhead())
+bool &reading_ahead()
+{
+	thread_local bool ahead{false};
+	return ahead;
+}
+
 bool readWholeFile(std::filesystem::path const &Name, std::string &Buffer)
 {
 	std::ifstream file(Name, std::ios_base::binary);
@@ -175,7 +182,7 @@ cParser::cParser(std::string const &Stream, buffertype const Type, std::string P
 		}
 		}
 		// content of *.inc files is potentially grouped together
-		if (Stream.size() >= 4 && ToLower(Stream.substr(Stream.size() - 4)) == ".inc")
+		if (Stream.size() >= 4 && ToLower(Stream.substr(Stream.size() - 4)) == ".inc" && false == reading_ahead())
 		{
 			mIncFile = true;
 			scene::Groups.create();
@@ -215,6 +222,16 @@ cParser::cParser(parser_tape::reader &Tape) : m_replay{&Tape}
 {
 	mSize = static_cast<std::streamoff>(Tape.size());
 	mLine = Tape.current().line;
+}
+
+void cParser::ReadAhead(bool const Ahead)
+{
+	reading_ahead() = Ahead;
+}
+
+bool cParser::ReadingAhead()
+{
+	return reading_ahead();
 }
 
 // destructor
@@ -572,7 +589,8 @@ void cParser::skipIncludeBlock() {
 
 // leaves the include of a terrain file out where the terrain comes from elsewhere; true if it did
 bool cParser::leaveTerrainOut(cParser &srcParser, std::string const &includefile, std::string const &layername) {
-	if (true == Global.file_binary_terrain_state) {
+	// the thread reading ahead doesn't look at the state of the binary terrain, which the load sets
+	if (false == reading_ahead() && true == Global.file_binary_terrain_state) {
 		WriteLog("SBT found, ignoring: " + includefile);
 		readParameters(srcParser); // preserve original side-effect: still consume parameters
 		++Global.file_binary_terrain_skipped;
@@ -1295,6 +1313,24 @@ std::string_view cParser::remainingTextSource(std::vector<std::string const *> *
 		return {};
 	}
 	return std::string_view{source->mBuffer}.substr(static_cast<std::size_t>(source->mPosition));
+}
+
+std::string_view cParser::remainingTextToSkip(std::vector<std::string const *> *Parameters) const
+{
+	if (m_replay != nullptr || (m_recorder != nullptr && (false == skipUnrecorded || m_recordDepth != 0)))
+	{
+		return {};
+	}
+	return remainingTextSource(Parameters);
+}
+
+void cParser::skipTextUnrecorded(std::size_t const Count, std::size_t const Lines, std::string_view const Endmark)
+{
+	skipText(Count, Lines, Endmark.size());
+	if (m_recorder != nullptr && m_recordDepth == 0)
+	{
+		recordToken(std::string{Endmark});
+	}
 }
 
 void cParser::skipText(std::size_t const Count, std::size_t const Lines, std::size_t const Tokenlength)

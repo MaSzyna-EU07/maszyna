@@ -21,7 +21,7 @@ struct named {
 
 // an item for a table, which takes it over and deletes it
 named *made(std::string_view const Label) {
-	return std::make_unique<named>(named{std::string{Label}}).release();
+	return std::make_unique<named>(std::string{Label}).release();
 }
 
 } // namespace
@@ -192,4 +192,26 @@ TEST_CASE("a track made on the run takes no birth, so what comes in after it is 
 	// the made track comes after the things of the scenery in both, as the places of a snapshot's references have it
 	CHECK(late.birth(2) == 4);
 	CHECK(late.birth(2) == whole.birth(3));
+}
+
+TEST_CASE("an item purged leaves an empty place, the other items keep theirs and their names") {
+	basic_table<named> table;
+	for (auto const *label : {"a", "b", "c", "d"})
+		table.insert(made(label));
+	table.purge(table.find("b"));
+	REQUIRE(table.sequence().size() == 4);
+	CHECK(table.sequence()[0] == table.find("a"));
+	CHECK(table.sequence()[1] == nullptr);
+	CHECK(table.sequence()[2] == table.find("c"));
+	// the next one after the one purged last, then one before it
+	table.purge(table.find("c"));
+	CHECK(table.sequence()[2] == nullptr);
+	CHECK(table.sequence()[3] == table.find("d"));
+	table.purge(table.find("a"));
+	CHECK(table.sequence()[0] == nullptr);
+	CHECK(table.sequence()[3] == table.find("d"));
+	// an item which isn't in the table changes nothing
+	auto const stranger{std::make_unique<named>("e")};
+	table.purge(stranger.get());
+	CHECK(table.sequence()[3] == table.find("d"));
 }

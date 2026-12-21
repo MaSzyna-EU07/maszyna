@@ -1029,7 +1029,7 @@ template <typename Body_, typename Visit_> void body::members(Body_ &Body, Visit
 
 std::vector<double> body::state() const {
 	std::vector<double> numbers;
-	members(*this, [&numbers](auto const &Value) {
+	members(*this, [&numbers]<typename Value_>(Value_ const &Value) {
 		using value_type = std::remove_cvref_t<decltype(Value)>;
 		if constexpr (std::is_same_v<value_type, glm::dvec3>) {
 			numbers.insert(numbers.end(), {Value.x, Value.y, Value.z});
@@ -1090,7 +1090,7 @@ bool body::state(std::span<double const> const State) {
 	auto restored{*this};
 	std::size_t index{0};
 	auto valid{true};
-	members(restored, [&](auto &Value) {
+	members(restored, [&index, &State, &restored, &valid]<typename Value_>(Value_ &Value) {
 		using value_type = std::remove_cvref_t<decltype(Value)>;
 		constexpr std::size_t count{std::is_same_v<value_type, glm::dvec3> ? 3 : 1};
 		if (index == State.size() && static_cast<void const *>(&Value) == &restored.firm) {

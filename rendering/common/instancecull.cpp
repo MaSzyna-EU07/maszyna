@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Globals.h"
 #include "utilities/utilities.h"
 
+#include <algorithm>
 #include <format>
 #include <string_view>
 
@@ -269,10 +270,18 @@ void instance_cull::frustum_planes(std::array<glm::vec4, 6> &Planes) const
 	auto const &frustumplanes{m_setup.frustum->planes()};
 	for (int plane = 0; plane < 6; ++plane)
 	{
-		auto const *source{frustumplanes[plane]};
-		Planes[plane] = glm::vec4{source[0], source[1], source[2],
+		auto const &source{frustumplanes[plane]};
+		Planes[plane] = glm::vec4{static_cast<float>(source[0]), static_cast<float>(source[1]), static_cast<float>(source[2]),
 		                          static_cast<float>(source[0] * m_setup.camera.x + source[1] * m_setup.camera.y + source[2] * m_setup.camera.z + source[3])};
 	}
+}
+
+void instance_cull::frustum_sides(std::array<glm::vec4, cFrustum::max_sides> &Sides) const
+{
+	Sides.fill(glm::vec4{0.f, 0.f, 0.f, 1.f});
+	std::ranges::transform(m_setup.frustum->sides(), Sides.begin(), [this](glm::vec4 const &Side) {
+		return glm::vec4{Side.x, Side.y, Side.z, static_cast<float>(Side.x * m_setup.camera.x + Side.y * m_setup.camera.y + Side.z * m_setup.camera.z + Side.w)};
+	});
 }
 
 void instance_cull::dispatch_end()

@@ -183,7 +183,7 @@ TEST_CASE("alignment: a sharp bend between short straights is laid where clicked
 
 TEST_CASE("alignment: a curve going on at the radius of the curved track before it doesn't change the curvature abruptly") {
 	auto const adjoining = [](alignment::result const &Line) {
-		return std::any_of(Line.warnings.begin(), Line.warnings.end(), [](std::string const &Warning) { return Warning.find("adjoining track at the start") != std::string::npos; });
+		return std::ranges::any_of(Line.warnings, [](std::string_view const Warning) { return Warning.find("adjoining track at the start") != std::string::npos; });
 	};
 	// R 300 with no transition from the very start, as a curve after the diverging track of a switch, R 301 there
 	auto const tangent{300.0 * std::tan(10.0 * pi / 180.0)};
@@ -213,7 +213,7 @@ TEST_CASE("alignment: a curve going on at the radius of the curved track before 
 
 TEST_CASE("alignment: a circular arc under the least of the norms is told, the transitions and the cant stay") {
 	auto const says = [](alignment::result const &Line, std::string const &Text) {
-		return std::any_of(Line.warnings.begin(), Line.warnings.end(), [&](std::string const &Warning) { return Warning.find(Text) != std::string::npos; });
+		return std::ranges::any_of(Line.warnings, [&](std::string_view const Warning) { return Warning.find(Text) != std::string::npos; });
 	};
 	// R 500, 30 m of transitions on both sides in 6 degrees leave an arc of 22 m, the norms ask for 0.4 V = 32 m
 	auto design{straights({500.0, 500.0}, {6.0 * pi / 180.0}, 80.0)};
@@ -298,7 +298,10 @@ TEST_CASE("alignment: a curve, a straight and a curve the other way traced as tw
 	truth.vertices[0].radius = 1500.0;
 	truth.vertices[1].radius = 1000.0;
 	for (auto &vertex : truth.vertices)
-		vertex.transition_in = vertex.transition_out = 100.0;
+	{
+		vertex.transition_out = 100.0;
+		vertex.transition_in = vertex.transition_out;
+	}
 	auto const line{alignment::compute(truth)};
 	REQUIRE(line.valid);
 	REQUIRE(line.curves.size() == 2);
@@ -318,7 +321,10 @@ TEST_CASE("alignment: two curves turning the same way with a straight between th
 	truth.vertices[0].radius = 1200.0;
 	truth.vertices[1].radius = 900.0;
 	for (auto &vertex : truth.vertices)
-		vertex.transition_in = vertex.transition_out = 90.0;
+	{
+		vertex.transition_out = 90.0;
+		vertex.transition_in = vertex.transition_out;
+	}
 	auto const line{alignment::compute(truth)};
 	REQUIRE(line.valid);
 	REQUIRE(line.curves.size() == 2);
@@ -340,7 +346,8 @@ TEST_CASE("alignment: a compound curve traced is followed closely") {
 	vertex.compound = true;
 	vertex.share = 0.5;
 	vertex.arcs = {{700.0, 60.0, 0.5}};
-	vertex.transition_in = vertex.transition_out = 80.0;
+	vertex.transition_out = 80.0;
+	vertex.transition_in = vertex.transition_out;
 	auto const line{alignment::compute(truth)};
 	REQUIRE(line.valid);
 	auto const points{traced(line, 15.0, 0.02)};
@@ -366,7 +373,8 @@ TEST_CASE("alignment: each arc of a compound curve has a cant of its own, ramped
 	vertex.compound = true;
 	vertex.share = 0.5;
 	vertex.arcs = {{700.0, 60.0, 0.5}};
-	vertex.transition_in = vertex.transition_out = 80.0;
+	vertex.transition_out = 80.0;
+	vertex.transition_in = vertex.transition_out;
 	vertex.cant = 120.0;
 
 	// until they're set, the cants of the arcs go with their curvature, the cant of the curve on the sharpest one
@@ -412,7 +420,8 @@ TEST_CASE("alignment: an arc of a compound curve with no cant gets a longer tran
 	vertex.compound = true;
 	vertex.share = 0.5;
 	vertex.arcs = {{700.0, 0.0, 0.5}};
-	vertex.transition_in = vertex.transition_out = 80.0;
+	vertex.transition_out = 80.0;
+	vertex.transition_in = vertex.transition_out;
 	vertex.cant = 120.0;
 	alignment::recommend_between(vertex, design.speed, design.norms);
 	auto const line{alignment::compute(design)};
@@ -498,7 +507,8 @@ TEST_CASE("alignment: a cant ramp moved off the transition curve onto the straig
 	auto design{straights({300.0, 300.0}, {30.0 * pi / 180.0}, 80.0)};
 	auto &vertex{design.vertices.front()};
 	vertex.radius = 800.0;
-	vertex.transition_in = vertex.transition_out = 60.0;
+	vertex.transition_out = 60.0;
+	vertex.transition_in = vertex.transition_out;
 	vertex.cant = 60.0;
 	auto const along{alignment::compute(design)};
 	REQUIRE(along.valid);
@@ -523,25 +533,25 @@ TEST_CASE("alignment: a cant ramp moved off the transition curve onto the straig
 	// on the straight the cant leans the way the curve turns
 	CHECK(alignment::evaluate(moved, start - 20.0).turn == alignment::evaluate(moved, start + 100.0).turn);
 	// 40 m are too short to raise 60 mm at 80 km/h
-	CHECK(std::any_of(moved.warnings.begin(), moved.warnings.end(), [](std::string const &Warning) { return Warning.find("cant ramp of") != std::string::npos; }));
+	CHECK(std::any_of(moved.warnings.begin(), moved.warnings.end(), [](std::string_view const Warning) { return Warning.find("cant ramp of") != std::string::npos; }));
 
 	// the paths end where the ramp starts and ends, their rolls going along it
 	auto const paths{alignment::pieces(moved, design, alignment::minimum_pieces(moved, design))};
 	auto const meets = [&](double const Chainage) {
 		auto const point{alignment::evaluate(moved, Chainage).position};
-		return std::any_of(paths.begin(), paths.end(), [&](segment_data const &Path) { return glm::distance(Path.points[segment_data::point::start], point) < 0.05; });
+		return std::ranges::any_of(paths, [&](segment_data const &Path) { return glm::distance(Path.points[segment_data::point::start], point) < 0.05; });
 	};
 	CHECK(meets(start - 40.0));
 	CHECK(meets(start));
 	for (std::size_t i = 1; i < paths.size(); ++i)
 		CHECK(paths[i].rolls[0] == doctest::Approx(paths[i - 1].rolls[1]).epsilon(1e-4));
-	auto const turned{std::max_element(paths.begin(), paths.end(), [](segment_data const &A, segment_data const &B) { return std::abs(A.rolls[1]) < std::abs(B.rolls[1]); })};
+	auto const turned{std::ranges::max_element(paths, [](segment_data const &A, segment_data const &B) { return std::abs(A.rolls[1]) < std::abs(B.rolls[1]); })};
 	CHECK(std::abs(turned->rolls[1]) == doctest::Approx(glm::degrees(std::asin(60.0 / design.norms.gauge))).epsilon(1e-3));
 }
 
 TEST_CASE("alignment: a curve laid on from the diverging track of a switch begins at its end with its curvature") {
 	auto const adjoining = [](alignment::result const &Line) {
-		return std::any_of(Line.warnings.begin(), Line.warnings.end(), [](std::string const &Warning) { return Warning.find("adjoining track at the start") != std::string::npos; });
+		return std::ranges::any_of(Line.warnings, [](std::string_view const Warning) { return Warning.find("adjoining track at the start") != std::string::npos; });
 	};
 	// R 300 on for 100 m, then a transition of 40 m out to the straight, at 40 km/h
 	auto design{curved_from(300.0, {{1.0 / 300.0, 1.0 / 300.0, 100.0}, {1.0 / 300.0, 0.0, 40.0}}, 40.0)};
@@ -764,14 +774,15 @@ TEST_CASE("alignment: a curve laid into a curved free end ends at it with its cu
 	CHECK(curvature_of(line, line.length - 0.25) == doctest::Approx(-1.0 / 400.0).epsilon(0.01));
 	auto const last{alignment::evaluate(line, line.length)};
 	CHECK(glm::distance(glm::dvec2{last.position.x, last.position.z}, end.position) < 1e-3);
-	CHECK(std::none_of(line.warnings.begin(), line.warnings.end(), [](std::string const &Warning) { return Warning.find("adjoining track at the end") != std::string::npos; }));
+	CHECK(std::none_of(line.warnings.begin(), line.warnings.end(), [](std::string_view const Warning) { return Warning.find("adjoining track at the end") != std::string::npos; }));
 }
 
 TEST_CASE("alignment: the pieces of a compound curve are never of no length, whatever its arcs and transitions") {
 	std::mt19937 random{20261025}; // NOSONAR: seeded on purpose, so that the test draws the same curves each run; nothing secret is drawn
 	auto const uniform = [&](double const Low, double const High) { return std::uniform_real_distribution<double>(Low, High)(random); };
 	auto const pick = [&](int const Count) { return std::uniform_int_distribution<int>(0, Count - 1)(random); };
-	int bad{0}, valid{0};
+	int bad{0};
+	int valid{0};
 	for (int run = 0; run < 4000 && bad < 5; ++run) {
 		auto design{straights({600.0 + uniform(0.0, 800.0), 600.0 + uniform(0.0, 800.0)}, {uniform(20.0, 110.0) * pi / 180.0}, 100.0)};
 		design.transition_pieces = 1 + pick(2);
@@ -784,7 +795,7 @@ TEST_CASE("alignment: the pieces of a compound curve are never of no length, wha
 		vertex.compound = true;
 		vertex.share = pick(5) == 0 ? 0.0 : uniform(0.0, 1.5);
 		for (int i = 0, count = 1 + pick(2); i < count; ++i)
-			vertex.arcs.push_back({uniform(300.0, 1500.0), pick(3) == 0 ? 0.0 : uniform(0.0, 120.0), pick(5) == 0 ? 0.0 : uniform(0.0, 0.5)});
+			vertex.arcs.emplace_back(uniform(300.0, 1500.0), pick(3) == 0 ? 0.0 : uniform(0.0, 120.0), pick(5) == 0 ? 0.0 : uniform(0.0, 0.5));
 		auto const line{alignment::compute(design)};
 		if (false == line.valid)
 			continue;
@@ -1161,4 +1172,48 @@ TEST_CASE("alignment: a curve traced on from a switch goes on at its radius, not
 	CHECK(two.vertices.front().transition_in == doctest::Approx(0.0));
 	CHECK(two.vertices.front().arcs.front().radius == doctest::Approx(600.0).epsilon(0.1));
 	CHECK(two.rms < 0.1);
+}
+
+TEST_CASE("alignment: the old cant ramp left on the straights beyond a line laid again is cleared up to where it reaches zero") {
+	using rolls = std::vector<std::array<double, 2>>;
+	SUBCASE("the ramp on the one straight, cut short by the transition taking over its start") {
+		rolls ramp{{-3.25, 0.0}, {0.0, 0.0}};
+		CHECK(alignment::ClearOldRamp(ramp) == 1);
+		CHECK(ramp == rolls{{0.0, 0.0}, {0.0, 0.0}});
+	}
+	SUBCASE("the ramp over two straights") {
+		rolls ramp{{-6.0, -3.0}, {-3.0, 0.0}, {0.0, 0.0}};
+		CHECK(alignment::ClearOldRamp(ramp) == 2);
+		CHECK(ramp == rolls{{0.0, 0.0}, {0.0, 0.0}, {0.0, 0.0}});
+	}
+	SUBCASE("the ramp of the next curve beyond the zero stays") {
+		rolls ramp{{2.0, 0.0}, {0.0, 4.0}};
+		CHECK(alignment::ClearOldRamp(ramp) == 1);
+		CHECK(ramp == rolls{{0.0, 0.0}, {0.0, 4.0}});
+	}
+	SUBCASE("a ramp going over to the other side on one straight keeps its far end") {
+		rolls ramp{{-3.0, 3.0}};
+		CHECK(alignment::ClearOldRamp(ramp) == 1);
+		CHECK(ramp == rolls{{0.0, 3.0}});
+	}
+	SUBCASE("a cant growing away from the line isn't its ramp: only the step at the joint goes") {
+		rolls ramp{{-2.0, -5.0}, {-5.0, -5.0}};
+		CHECK(alignment::ClearOldRamp(ramp) == 1);
+		CHECK(ramp == rolls{{0.0, -5.0}, {-5.0, -5.0}});
+	}
+	SUBCASE("the cant kept over the whole short straight to the next curve stays at its far end") {
+		rolls ramp{{-6.0, -6.0}};
+		CHECK(alignment::ClearOldRamp(ramp) == 1);
+		CHECK(ramp == rolls{{0.0, -6.0}});
+	}
+	SUBCASE("the ramp running on past the last straight keeps its far end") {
+		rolls ramp{{-6.0, -3.0}};
+		CHECK(alignment::ClearOldRamp(ramp) == 1);
+		CHECK(ramp == rolls{{0.0, -3.0}});
+	}
+	SUBCASE("no step at the joint, nothing changes") {
+		rolls ramp{{0.0, -2.0}, {-2.0, 0.0}};
+		CHECK(alignment::ClearOldRamp(ramp) == 0);
+		CHECK(ramp == rolls{{0.0, -2.0}, {-2.0, 0.0}});
+	}
 }

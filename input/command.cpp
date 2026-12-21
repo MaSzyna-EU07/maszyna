@@ -15,12 +15,13 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Timer.h"
 #include "simulation/simulation.h"
 #include "vehicle/Train.h"
+#include "utilities/transparenthash.h"
 
 namespace simulation {
 
 command_queue Commands;
 // Maps of command and coresponding strings
-std::unordered_map<std::string, user_command> const commandMap = {
+std::unordered_map<std::string, user_command, transparent_string_hash, std::equal_to<>> const commandMap = {
 	{"aidriverdisable", user_command::aidriverdisable},
 	{"jointcontrollerset", user_command::jointcontrollerset},
 	{"mastercontrollerincrease", user_command::mastercontrollerincrease},

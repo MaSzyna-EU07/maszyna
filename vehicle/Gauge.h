@@ -39,6 +39,12 @@ public:
 // methods
     TGauge() = default;
     explicit TGauge( sound_source const &Soundtemplate );
+    // sound_source declares its destructor, so it has no move of its own and is copied: say the move can't throw
+    TGauge( TGauge const & ) = default;
+    TGauge &operator=( TGauge const & ) = default;
+    TGauge( TGauge && ) noexcept = default;
+    TGauge &operator=( TGauge && ) noexcept = default;
+    ~TGauge() = default;
 
     inline
     void Clear() {

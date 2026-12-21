@@ -23,9 +23,9 @@ struct node_snapshot {
         node( Node ) {
         if( Node != nullptr ) {
             Node->export_as_text( data ); } };
-};
 
-inline bool operator==( node_snapshot const &Left, node_snapshot const &Right ) { return Left.node == Right.node && Left.data == Right.data; }
+    friend bool operator==( node_snapshot const &Left, node_snapshot const &Right ) = default;
+};
 
 class basic_editor {
 

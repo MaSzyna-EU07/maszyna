@@ -165,20 +165,6 @@ bool holdsRunMark(std::string_view const text) {
 	return text.starts_with(runMark) || text.find(std::format("\n{}", runMark)) != std::string_view::npos;
 }
 
-// whether the text holds no token: separators and comments to the end of their lines
-bool tokenless(std::string_view const text) {
-	std::size_t at{0};
-	while (at < text.size()) {
-		if (separator(text[at]))
-			++at;
-		else if (text.substr(at).starts_with("//"))
-			at = text.find('\n', at);
-		else
-			return false;
-	}
-	return true;
-}
-
 // a text looked for in others, many megabytes of a package among them: with a searcher which skips ahead by what it holds
 class Needle {
 public:
@@ -347,10 +333,21 @@ Span widened(std::string_view const text, Span const &needle) {
 	return result;
 }
 
-// an edit in the text of its file after the last token: the package holds none of it
-bool trailing(std::string_view const text, Edit const &edit) {
+bool blank(std::string_view const text) {
+	return text.find_first_not_of(" \t\r\n") == std::string_view::npos;
+}
+
+// an edit of spaces and line ends in a file whose text after its last token is all spaces and line ends, before the edit and after it:
+// the package holds the text after the last statement of a file only where it isn't blank (world_source::split())
+bool blankTrailing(std::string_view const text, Edit const &edit) {
 	auto const begin{static_cast<std::size_t>(edit.begin)};
-	return (begin == 0 || separator(text[begin - 1])) && tokenless(text.substr(begin)) && tokenless(edit.text);
+	if ((begin > 0 && false == separator(text[begin - 1])) || false == blank(text.substr(begin)) || false == blank(edit.text))
+		return false;
+	std::vector<std::string_view> tokens;
+	if (false == words(text.substr(0, begin), tokens))
+		return false;
+	auto const last{tokens.empty() ? std::size_t{0} : static_cast<std::size_t>(tokens.back().data() + tokens.back().size() - text.data())};
+	return blank(text.substr(last, begin - last));
 }
 
 // whether an edit of the scenario concerns the package: it does inside the text the package stands for. error: an edit across its edge
@@ -428,7 +425,7 @@ std::string Patcher::elsewhere(std::string_view const file, std::string_view con
 	Needle const searched{found};
 	for (auto const &[name, text] : m_texts) {
 		if (name != file && searched.In(text) != std::string_view::npos)
-			return std::format("the text of an edit of \"{}\" is in \"{}\" of the package too", file, name);
+			return std::format(R"(the text of an edit of "{}" is in "{}" of the package too)", file, name);
 	}
 	return {};
 }
@@ -437,9 +434,15 @@ std::string Patcher::Add(EditedFile const &file, Edit const &edit) {
 	std::string_view const before{file.before};
 	if (edit.begin < 0 || edit.end < edit.begin || static_cast<std::size_t>(edit.end) > before.size())
 		return std::format("an edit of \"{}\" reaches past its text", file.file);
-	if (trailing(before, edit))
+	if (blankTrailing(before, edit))
 		return {};
-	auto const span{needleOf(before, edit)};
+	auto span{needleOf(before, edit)};
+	if (span.begin == span.end) {
+		// text put in at the start of an empty line, the end of the file among them: found by the line ahead (the package holds the text of
+		// a file after its last statement too, world_source::split())
+		while (span.begin > 0 && (span.begin == span.end || before[span.begin - 1] != '\n'))
+			--span.begin;
+	}
 	auto const needle{before.substr(span.begin, span.end - span.begin)};
 	if (needle.find_first_not_of(separators) == std::string_view::npos)
 		return std::format("an edit of \"{}\" has nothing around it to be found by", file.file);

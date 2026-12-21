@@ -311,7 +311,7 @@ struct modifier_parts
 		if (modifier.points.size() >= 2)
 		{
 			auto piece{modifier};
-			piece.name = part == 0 ? modifier.name : modifier.name + " #" + std::to_string(part);
+			piece.name = part == 0 ? modifier.name : std::format("{} #{}", modifier.name, part);
 			piece.open_end = Into;
 			out.push_back(std::move(piece));
 			++part;
@@ -678,12 +678,12 @@ void write_holes(std::string const &Path, std::vector<std::vector<glm::dvec2>> c
 std::string content_name(std::string const &Path)
 {
 	std::ifstream file{Path, std::ios::binary};
-	std::uint64_t hash{14695981039346656037ull};
+	std::uint64_t hash{14695981039346656037ULL};
 	char byte{0};
 	while (file.get(byte))
 	{
 		hash ^= static_cast<unsigned char>(byte);
-		hash *= 1099511628211ull;
+		hash *= 1099511628211ULL;
 	}
 	return std::format("{:016x}", hash);
 }
@@ -943,7 +943,7 @@ void editor_mode::road_structures(bool const Remove)
 	for (auto &one : made_ones)
 	{
 		ground_of_structure(one.made);
-		auto *model{structure_write(names.folder, names.models, names.clean + structureSeparator + std::to_string(one.number), one.at, one.made)};
+		auto *model{structure_write(names.folder, names.models, std::format("{}{}{}", names.clean, structureSeparator, one.number), one.at, one.made)};
 		if (model == nullptr)
 		{
 			refused.push_back(format(STR_C("%s: the model couldn't be written in %s"), one.name.c_str(), names.folder.c_str()));
@@ -978,8 +978,8 @@ void editor_mode::road_structures(bool const Remove)
 void editor_mode::ground_of_structure(crossing::result &Made)
 {
 	// the cells cut out under the holes, each once, by the material covering most of its chunk
-	std::map<std::string, std::vector<crossing::ground_cell>> by_material;
-	std::map<std::string, heightmap::layer_def> layer_of;
+	std::map<std::string, std::vector<crossing::ground_cell>, std::less<>> by_material;
+	std::map<std::string, heightmap::layer_def, std::less<>> layer_of;
 	std::set<std::tuple<int, int, long long, long long>> seen;
 	auto const &palette{m_streamer.manifest().layers};
 	for (auto const &outline : Made.holes)
@@ -1261,7 +1261,7 @@ void editor_mode::render_structure_textures()
 
 void editor_mode::render_road_structure_options(road_node *Road)
 {
-	auto &tool{m_roadtool};
+	auto const &tool{m_roadtool};
 	ImGui::SeparatorText(STR_C("Structure under the track##roadprofile"));
 	ImGui::BeginGroup();
 	render_structure_kind();

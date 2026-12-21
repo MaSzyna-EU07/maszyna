@@ -124,7 +124,7 @@ void selftestSharedZones(std::istringstream &words)
 	// how far the timbers shared with other tracks reach along the paths of the track and of the tracks joined to its ends
 	std::string name;
 	words >> name;
-	auto *track{simulation::Paths.find(name)};
+	auto const *track{simulation::Paths.find(name)};
 	if (track == nullptr)
 	{
 		WriteLog("SELFTEST sharedzones: no track " + name);
@@ -132,8 +132,8 @@ void selftestSharedZones(std::istringstream &words)
 	}
 	auto const zones_text = [](TTrack const &Track, int const Path) {
 		std::string text;
-		for (auto const &zone : track_sleepers::shared_zones(Track, Path))
-			text += format(" %.2f..%.2f", zone.first, zone.second);
+		for (auto const &[zoneFrom, zoneTo] : track_sleepers::shared_zones(Track, Path))
+			text += format(" %.2f..%.2f", zoneFrom, zoneTo);
 		return text.empty() ? std::string{" none"} : text;
 	};
 	auto const paths{track->eType == tt_Switch ? 2 : 1};
@@ -142,7 +142,7 @@ void selftestSharedZones(std::istringstream &words)
 		auto const length{track->eType == tt_Switch ? track->SwitchExtension->Segments[path]->GetLength() : track->Segment->GetLength()};
 		WriteLog(format("SELFTEST sharedzones %s path %d (%.2f m):%s", name.c_str(), path, length, zones_text(*track, path).c_str()));
 		// the track going on from the end of the path, and how far past the end the shared timbers reach along it
-		auto *next{track->eType == tt_Switch ? track->SwitchExtension->pNexts[path] : track->trNext};
+		auto const *next{track->eType == tt_Switch ? track->SwitchExtension->pNexts[path] : track->trNext};
 		if (next == nullptr || next->eType != tt_Normal || next->Segment == nullptr)
 			continue;
 		glm::dvec3 end;
@@ -153,12 +153,12 @@ void selftestSharedZones(std::istringstream &words)
 		next->Segment->RaPositionGet(0.0, start, angles);
 		auto const fromstart{glm::length(start - end) < 0.1};
 		auto past{0.0};
-		for (auto const &zone : track_sleepers::shared_zones(*next, 0))
+		for (auto const &[zoneFrom, zoneTo] : track_sleepers::shared_zones(*next, 0))
 		{
-			if (fromstart && zone.first < 0.05)
-				past = zone.second;
-			else if (false == fromstart && zone.second > next->Segment->GetLength() - 0.05)
-				past = next->Segment->GetLength() - zone.first;
+			if (fromstart && zoneFrom < 0.05)
+				past = zoneTo;
+			else if (false == fromstart && zoneTo > next->Segment->GetLength() - 0.05)
+				past = next->Segment->GetLength() - zoneFrom;
 		}
 		WriteLog(format("SELFTEST sharedzones %s path %d goes on into %s:%s; shared timbers reach %.2f m past the end", name.c_str(), path, next->name().c_str(), zones_text(*next, 0).c_str(), past));
 	}
@@ -187,14 +187,13 @@ void selftestBeamsNear(std::istringstream &words)
 	double z{0.0};
 	double radius{3.0};
 	words >> x >> z >> radius;
-	for (auto *track : simulation::Paths.sequence())
+	for (auto const *track : simulation::Paths.sequence())
 	{
 		if (track == nullptr || track->m_editorremoved || false == track->m_sleepers3d.active)
 			continue;
 		for (auto const &beam : track_sleepers::place(*track))
 		{
-			auto const middle{0.5 * (beam.from + beam.to)};
-			if (glm::length(glm::dvec2{middle.x - x, middle.z - z}) > radius)
+			if (auto const middle{0.5 * (beam.from + beam.to)}; glm::length(glm::dvec2{middle.x - x, middle.z - z}) > radius)
 				continue;
 			WriteLog(format("SELFTEST beam %s: %.2f %.2f -> %.2f %.2f, %.2f m, along %.1f deg%s", track->name().c_str(), beam.from.x, beam.from.z, beam.to.x, beam.to.z, glm::length(beam.to - beam.from), glm::degrees(std::atan2(beam.along.x, beam.along.z)), beam.plain ? " plain" : ""));
 		}
@@ -295,7 +294,7 @@ void selftestFastenCheck(std::istringstream &words)
 }
 
 // selftest checkseats
-void selftestCheckSeats(std::istringstream &words)
+void selftestCheckSeats(std::istringstream &)
 {
 	// the check rails with timbers under them and no fastening seating them, along how much of them
 	auto const gaps{track_sleepers::check_rail_seats()};
@@ -312,7 +311,7 @@ void selftestCheckSeats(std::istringstream &words)
 }
 
 // selftest sleepercheck
-void selftestSleeperCheck(std::istringstream &words)
+void selftestSleeperCheck(std::istringstream &)
 {
 	auto const start{std::chrono::steady_clock::now()};
 	auto const result{track_sleepers::check()};
@@ -346,16 +345,17 @@ std::array<sleepers_command, 8> const sleepers_commands{{
 
 editor_mode::selftest_result editor_mode::selftest_sleepers(std::string const &command, std::istringstream &words)
 {
+	using enum editor_selftest_result;
 	if (command == "fastentour")
 	{
 		auto const [steps, report]{selftestFastenTour(words)};
 		m_selftest.lines.insert(m_selftest.lines.begin() + static_cast<std::ptrdiff_t>(m_selftest.next), steps.begin(), steps.end());
 		WriteLog(report);
-		return selftest_result::handled;
+		return handled;
 	}
 	auto const found{std::ranges::find(sleepers_commands, command, &sleepers_command::name)};
 	if (found == sleepers_commands.end())
-		return selftest_result::unhandled;
+		return unhandled;
 	found->run(words);
-	return selftest_result::handled;
+	return handled;
 }

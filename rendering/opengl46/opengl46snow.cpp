@@ -252,7 +252,8 @@ void opengl46_snow::update(opengl46_sky_occlusion const &Maps, glm::dvec3 const 
 	m_texel = Maps.map_texel();
 	auto const texel{static_cast<double>(m_texel)};
 	auto const size{static_cast<double>(Maps.map_size())};
-	glm::ivec2 const camera{static_cast<int>(std::floor(wrap(Camera.x, size) / texel)), static_cast<int>(std::floor(wrap(Camera.z, size) / texel))};
+	auto const place{Maps.to_map(Camera)};
+	glm::ivec2 const camera{static_cast<int>(std::floor(wrap(place.x, size) / texel)), static_cast<int>(std::floor(wrap(place.z, size) / texel))};
 	auto const &snow{simulation::Environment.weather().snow()};
 	snow_key const key{snow.depth(), snow.drift(), snow.drift_wind()};
 	auto const revision{Maps.revision()};

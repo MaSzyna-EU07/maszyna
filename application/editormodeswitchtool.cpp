@@ -151,7 +151,7 @@ editor_mode::switch_kind editor_mode::current_switch_kind() const
 bool editor_mode::switch_kind_offered(switch_kind const Kind) const
 {
 	auto const &templates{m_switch.templates};
-	return std::any_of(templates.begin(), templates.end(), [&](editor_track::switch_template const &Template) { return of_kind(Template, static_cast<int>(Kind)); });
+	return std::ranges::any_of(templates, [&](editor_track::switch_template const &Template) { return of_kind(Template, static_cast<int>(Kind)); });
 }
 
 void editor_mode::choose_switch_kind(switch_kind const Kind)
@@ -333,7 +333,7 @@ std::size_t editor_mode::set_switch_timbers(std::string const &Model)
 		if (track != nullptr && false == track->m_editorremoved && (track->iCategoryFlag & 15) == 1 && (track->eType == tt_Switch || false == track->m_crossings.empty())
 		    && track->m_timber_model_name != Model)
 			tracks.push_back(track);
-	return tracks_apply(tracks, [&](TTrack &Track) { Track.m_timber_model_name = Model; return true; }, true, "Timber model");
+	return tracks_apply(tracks, [&Model](TTrack &Track) { Track.m_timber_model_name = Model; return true; }, true, "Timber model");
 }
 
 // a track with no rail profile, as the sceneries of the older editors have them: the templates of all the rails are offered.
@@ -365,7 +365,7 @@ void editor_mode::render_rail_profile_hint(TTrack &Track)
 		item_tooltip("Sets this rail profile on all the tracks listed, in one step of the undo");
 		if (false == chosen)
 			continue;
-		auto const changed{tracks_apply(tracks, [&](TTrack &Other) { Other.rail_profile(name); return true; }, true, "Rail profile")};
+		auto const changed{tracks_apply(tracks, [&name](TTrack &Other) { Other.rail_profile(name); return true; }, true, "Rail profile")};
 		m_switch.status = format(STR_C("Rail profile %s set on %d tracks"), label, static_cast<int>(changed));
 		ImGui::CloseCurrentPopup();
 	}

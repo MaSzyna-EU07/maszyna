@@ -40,6 +40,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/sparrows.h"
 #include "world/ravens.h"
 #include "world/TrackPoint.h"
+#include "world/worldgeometry.h"
 #include "input/messaging.h"
 #include "utilities/Timer.h"
 #include "rendering/renderer.h"
@@ -144,17 +145,18 @@ std::unordered_map<user_command, std::pair<user_command, user_command>> const co
 
 std::pair<user_command, user_command> driver_mode::drivermode_input::command_fallback(user_command const Command) const
 {
+	using enum user_command;
 
-	if (Command == user_command::none)
+	if (Command == none)
 	{
-		return {user_command::none, user_command::none};
+		return {none, none};
 	}
 
 	auto const lookup{commandfallbacks.find(Command)};
 
 	if (lookup == commandfallbacks.end())
 	{
-		return {user_command::none, user_command::none};
+		return {none, none};
 	}
 
 	return lookup->second;
@@ -1200,9 +1202,8 @@ void driver_mode::OnKeyDown(int cKey)
 					Global.FreeCameraInit[i] = Camera.Pos;
 					Global.FreeCameraInitAngle[i] = Camera.Angle;
 					// logowanie, żeby można było do scenerii przepisać
-					WriteLog("camera " + std::to_string(Global.FreeCameraInit[i].x) + " " + std::to_string(Global.FreeCameraInit[i].y) + " " + std::to_string(Global.FreeCameraInit[i].z) + " " +
-					         std::to_string(glm::degrees(Global.FreeCameraInitAngle[i].x)) + " " + std::to_string(glm::degrees(Global.FreeCameraInitAngle[i].y)) + " " +
-					         std::to_string(glm::degrees(Global.FreeCameraInitAngle[i].z)) + " " + std::to_string(i) + " endcamera");
+					WriteLog(std::format("camera {:f} {:f} {:f} {:f} {:f} {:f} {} endcamera", Global.FreeCameraInit[i].x, Global.FreeCameraInit[i].y, Global.FreeCameraInit[i].z,
+					                 glm::degrees(Global.FreeCameraInitAngle[i].x), glm::degrees(Global.FreeCameraInitAngle[i].y), glm::degrees(Global.FreeCameraInitAngle[i].z), i));
 				}
 				else // również przeskakiwanie
 				{ // Ra: to z tą kamerą (Camera.Pos i Global.pCameraPosition) jest trochę bez sensu
@@ -1354,16 +1355,18 @@ void driver_mode::DistantView(bool const Near)
 
 	auto const cab = vehicle->physics->CabOccupied() == 0 ? 1 : vehicle->physics->CabOccupied();
 	auto const left = vehicle->VectorLeft() * (double)cab;
+	// up along the vertical of the body at the vehicle: y on the plane
+	auto const up{world_geometry::current_body().up(vehicle->GetPosition())};
 
 	if (true == Near)
 	{
 
-		Camera.Pos = glm::dvec3(Camera.Pos.x, vehicle->GetPosition().y, Camera.Pos.z) + left * vehicle->GetWidth() + glm::dvec3(1.25 * left.x, 1.6, 1.25 * left.z);
+		Camera.Pos = cameraviews::beside_eye(Camera.Pos, vehicle->GetPosition(), left, vehicle->GetWidth(), up);
 	}
 	else
 	{
 
-		Camera.Pos = vehicle->GetPosition() + vehicle->VectorFront() * (double)vehicle->physics->CabOccupied() * 50.0 + glm::dvec3(-10.0 * left.x, 1.6, -10.0 * left.z);
+		Camera.Pos = cameraviews::driveby_eye(vehicle->GetPosition(), vehicle->VectorFront() * (double)vehicle->physics->CabOccupied(), left, up);
 	}
 
 	Camera.m_owner = nullptr;

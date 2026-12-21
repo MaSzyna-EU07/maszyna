@@ -21,6 +21,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/MemCell.h"
 #include "world/Segment.h"
 #include "world/Track.h"
+#include "world/worldgeometry.h"
 
 #include <algorithm>
 #include <cmath>
@@ -92,7 +93,7 @@ bool stepOn(RoutePlace &At)
 	{
 		// run onto from the frog: the path it came off
 		auto const &nexts{extension->pNexts};
-		if (auto const *found{std::ranges::find(nexts, At.track)}; found != std::end(nexts))
+		if (auto const found{std::ranges::find(nexts, At.track)}; found != std::end(nexts))
 			path = static_cast<int>(found - std::begin(nexts));
 	}
 	auto const *previous{At.track};
@@ -271,8 +272,9 @@ void alongTrack(RouteFacts &Facts, RoutePlace const &At, double const To, double
 	auto const &segment{segmentOf(*track, At.path)};
 	if (auto const run{std::abs(To - At.offset)}; run > 1.0)
 	{
-		// in whole per mille, as the track tells it: a new gradient only where it changes
-		auto const rise{pointOn(segment, To).y - pointOn(segment, At.offset).y};
+		// in whole per mille, as the track tells it: a new gradient only where it changes. the rise along the vertical of the body, which y
+		// of the world is only on the plane
+		auto const rise{world_geometry::height_above_body(pointOn(segment, To)) - world_geometry::height_above_body(pointOn(segment, At.offset))};
 		auto const gradient{std::round(rise / run * 1000.0)};
 		if (Facts.gradients.empty() || Facts.gradients.back().gradient != gradient)
 			Facts.gradients.push_back({Walked, gradient});

@@ -301,7 +301,10 @@ bool track_ride::enter(TTrack *Track, int const Path, glm::dvec3 const &Near, gl
 	m_direction = look_direction(Look);
 	m_speed = 0.0;
 	m_choice = 0;
-	m_forward = m_back = m_up = m_down = false;
+	m_forward = false;
+	m_back = false;
+	m_up = false;
+	m_down = false;
 	m_glide_pending = true;
 	m_orient_pending = Orient;
 	m_km.clear();
@@ -315,7 +318,10 @@ void track_ride::leave()
 	m_place = {};
 	m_speed = 0.0;
 	m_switch = nullptr;
-	m_forward = m_back = m_up = m_down = false;
+	m_forward = false;
+	m_back = false;
+	m_up = false;
+	m_down = false;
 }
 
 int track_ride::look_direction(glm::dvec3 const &Look) const
@@ -413,7 +419,12 @@ void track_ride::advance(TCamera &Camera, double const Deltatime, bool const Dri
 	// the window takes the keys, their releases among them, and the right button let go leaves them to the editor: none is held
 	// for the ride then
 	if (ImGui::GetIO().WantCaptureKeyboard || false == Driving)
-		m_forward = m_back = m_up = m_down = false;
+	{
+		m_forward = false;
+		m_back = false;
+		m_up = false;
+		m_down = false;
+	}
 	// the path may have got shorter, an undo or a change of the track under the ride
 	m_place.s = std::clamp(m_place.s, 0.0, track_ride_walk::segment(m_place)->GetLength());
 	glm::dvec3 const look{-std::sin(Camera.Angle.y), 0.0, -std::cos(Camera.Angle.y)};
@@ -445,7 +456,11 @@ void track_ride::advance(TCamera &Camera, double const Deltatime, bool const Dri
 // the speed taken to what the keys ask for, the place moved by it along the track
 void track_ride::advance_place(double const dt)
 {
-	auto const top{m_ctrl ? 250.0 : m_shift ? 60.0 : 20.0};
+	auto top{20.0};
+	if (m_ctrl)
+		top = 250.0;
+	else if (m_shift)
+		top = 60.0;
 	auto const wanted{static_cast<double>((m_forward ? 1 : 0) - (m_back ? 1 : 0)) * top};
 	auto const rate{(wanted == 0.0 || wanted * m_speed < 0.0 ? 2.5 : 1.2) * std::max(top, std::abs(m_speed))};
 	m_speed = m_speed < wanted ? std::min(wanted, m_speed + rate * dt) : std::max(wanted, m_speed - rate * dt);
@@ -540,9 +555,8 @@ bool track_ride::jump_side(int const Side, glm::dvec3 const &Look)
 			track_ride_walk::frame(candidate, point, along);
 			auto const offset{point - here};
 			auto const across{(offset.x * right.x + offset.z * right.z) * Side};
-			auto const lengthwise{offset.x * ahead.x + offset.z * ahead.z};
 			// alongside on that side, about across from the camera, running the same way
-			if (across < 1.5 || across >= nearest || std::abs(lengthwise) > 2.0 + 0.25 * across || std::abs(along.x * ahead.x + along.z * ahead.z) < parallel)
+			if (auto const lengthwise{offset.x * ahead.x + offset.z * ahead.z}; across < 1.5 || across >= nearest || std::abs(lengthwise) > 2.0 + 0.25 * across || std::abs(along.x * ahead.x + along.z * ahead.z) < parallel)
 				continue;
 			nearest = across;
 			best = candidate;

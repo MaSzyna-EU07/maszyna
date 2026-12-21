@@ -138,8 +138,7 @@ void collectDrive(Families &Drives, Entry const &entry)
 	if (entry.category != "switch drive")
 		return;
 	include_info info;
-	std::string error;
-	if (false == editor_includes::load(entry.file, info, error) || editor_includes::parameter_with_role(info, "track") == 0)
+	if (std::string error; false == editor_includes::load(entry.file, info, error) || editor_includes::parameter_with_role(info, "track") == 0)
 		return;
 	auto const hand{drive_side(info.switch_hand)};
 	auto const drive{drive_side(info.switch_drive)};
@@ -154,16 +153,18 @@ void collectDrive(Families &Drives, Entry const &entry)
 	}
 	family->files[hand * 2 + drive] = entry.file;
 	family->heights[hand * 2 + drive] = info.switch_height;
-	family->preferred |= info.switch_default;
+	family->preferred = family->preferred || info.switch_default;
 }
 
 bool noseIncluded(bool included, std::string const &file)
 {
-	for (std::size_t handle = 1; handle <= scene::Layers.size() && false == included; ++handle)
+	std::size_t handle{1};
+	while (handle <= scene::Layers.size() && false == included)
 	{
 		auto name{scene::Layers.layer(static_cast<scene::layer_handle>(handle)).name};
 		std::ranges::replace(name, '\\', '/');
 		included = ToLower(name) == ToLower(file) || ToLower(name).ends_with("/" + ToLower(file));
+		++handle;
 	}
 	return included;
 }
@@ -179,8 +180,7 @@ void leaveOtherNoseFiles(std::string const &file)
 			continue;
 		auto name{scene::Layers.layer(layer).name};
 		std::ranges::replace(name, '\\', '/');
-		auto const lower{ToLower(name)};
-		if (lower == ToLower(file) || lower.ends_with("/" + ToLower(file)) || false == lower.ends_with("_dzioby.scm"))
+		if (auto const lower{ToLower(name)}; lower == ToLower(file) || lower.ends_with("/" + ToLower(file)) || false == lower.ends_with("_dzioby.scm"))
 			continue;
 		if (nose_file(Global.asCurrentSceneryPath + scene::Layers.layer(layer).name) && scene::Layers.remove(layer))
 			WriteLog("Editor: " + name + " left out of the scenery, the keys by the movable noses are in " + file + " now");
@@ -223,7 +223,7 @@ bool editor_mode::scan_switch_drives(bool const Wait)
 	}
 	std::ranges::sort(tool.drives, [](switch_tool::drive_family const &A, switch_tool::drive_family const &B) { return A.name < B.name; });
 	auto const preferred{std::ranges::find_if(tool.drives, [](switch_tool::drive_family const &Family) { return Family.preferred; })};
-	auto const kept{std::find_if(tool.drives.begin(), tool.drives.end(), [&](switch_tool::drive_family const &Family) { return chosen.has_value() && Family.name == *chosen; })};
+	auto const kept{std::ranges::find_if(tool.drives, [&](switch_tool::drive_family const &Family) { return chosen.has_value() && Family.name == *chosen; })};
 	if (tool.drives.empty() || none)
 		tool.drive = -1;
 	else if (kept != tool.drives.end())
@@ -367,7 +367,7 @@ std::map<std::string, editor_mode::switch_drive, std::less<>> const &editor_mode
 		for (auto const &suffix : drive_switches(standing.file, variants))
 		{
 			// a drive described for the editor goes before one of Rainsted set to the same switch, which the editor kept beside it
-			auto const [entry, fresh]{kept->by_switch.try_emplace(drive_file(standing.values[0] + suffix), switch_drive{standing, family, index})};
+			auto const [entry, fresh]{kept->by_switch.try_emplace(drive_file(standing.values[0] + suffix), standing, family, index)};
 			if (false == fresh && entry->second.family < 0 && family >= 0)
 				entry->second = switch_drive{standing, family, index};
 		}
@@ -486,14 +486,14 @@ void editor_mode::draw_stray_drives()
 	if (stray.empty())
 		return;
 	// the ones far off would only crowd the view of the whole line
-	auto constexpr range{3000.0};
+	auto constexpr viewRange{3000.0};
 	screen_projection const projection;
 	auto *drawlist{ImGui::GetBackgroundDrawList(ImGui::GetMainViewport())};
 	glm::dvec3 const camera{Global.pCamera.Pos};
 	for (auto const &drive : stray)
 	{
 		ImVec2 at;
-		if (glm::length(drive.location - camera) > range || false == projection.project(drive.location, at))
+		if (glm::length(drive.location - camera) > viewRange || false == projection.project(drive.location, at))
 			continue;
 		auto const selected{m_instance == drive.instance};
 		drawlist->AddCircleFilled(at, 8.0f, IM_COL32(0, 0, 0, 170));
@@ -633,9 +633,8 @@ void editor_mode::drives_deleted(std::vector<TTrack *> const &Switches)
 	std::map<std::string, bool, std::less<>> beds;
 	for (auto const &standing : standing_templates([](std::string const &) { return true; }))
 	{
-		auto const &name{standing.values[0]};
 		// named by a single switch, it's this switch's alone; a switch named <name>a beside it may be another single one
-		if (named(name))
+		if (auto const &name{standing.values[0]}; named(name))
 		{
 			if (stands(name))
 				continue;
@@ -717,7 +716,7 @@ bool editor_mode::nose_controls(std::vector<std::string> &Rootstatements)
 	auto const file{root + "_dzioby.scm"};
 	std::ostringstream text;
 	auto noses{0};
-	for (auto *track : simulation::Paths.sequence())
+	for (auto const *track : simulation::Paths.sequence())
 	{
 		if (track == nullptr || track->m_editorremoved || track->eType != tt_Switch || track->SwitchExtension == nullptr || false == track->SwitchExtension->m_movablenose || track->name().empty())
 			continue;
@@ -731,20 +730,18 @@ bool editor_mode::nose_controls(std::vector<std::string> &Rootstatements)
 		glm::dvec3 across;
 		segments[0]->plan_frame(frog.at[0], point, across);
 		auto const nose{point + across * (frog.side[0] * 0.5 * std::abs(track->fTrackWidth))};
-		auto const range{5.0 + track_rails::movable_nose_length(std::tan(frog.angle))};
-		text << "node -1 0 " << name << "_dziob eventlauncher " << format("%.3f %.3f %.3f %.1f", nose.x, nose.y, nose.z, range) << " t 0 " << name << "+ " << name << "- end\r\n";
+		auto const noseRange{5.0 + track_rails::movable_nose_length(std::tan(frog.angle))};
+		text << "node -1 0 " << name << "_dziob eventlauncher " << format("%.3f %.3f %.3f %.1f", nose.x, nose.y, nose.z, noseRange) << " t 0 " << name << "+ " << name << "- end\r\n";
 		++noses;
 	}
 	auto const path{Global.asCurrentSceneryPath + file};
 	std::error_code error;
-	auto const exists{std::filesystem::exists(path, error)};
-	if (noses == 0 && false == exists)
+	if (auto const exists{std::filesystem::exists(path, error)}; noses == 0 && false == exists)
 		return false;
 	auto const content{std::string{kNoseHeader} + "\r\n" + text.str()};
 	writeNoseFile(path, content);
 	leaveOtherNoseFiles(file);
-	auto const included{noseIncluded(m_nose_included, file)};
-	if (included)
+	if (auto const included{noseIncluded(m_nose_included, file)}; included)
 		return false;
 	Rootstatements.push_back("include " + file + " end");
 	return true;

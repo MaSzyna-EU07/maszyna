@@ -197,12 +197,12 @@ static double const SpO = 0.5067; // przekroj przewodu 1" w l/m
 /// Brake handle position table for FV4a-family valves (range -2..6).
 /// Each row holds {flow speed, target brake pipe pressure [bar]} for the matching position index (offset by +2).
 /// </summary>
-static double const BPT[9][2] = {{0, 5.0}, {7, 5.0}, {2.0, 5.0}, {4.5, 4.6}, {4.5, 4.2}, {4.5, 3.8}, {4.5, 3.4}, {4.5, 2.8}, {8, 2.8}};
+static std::array<std::array<double, 2>, 9> const BPT = {{{0, 5.0}, {7, 5.0}, {2.0, 5.0}, {4.5, 4.6}, {4.5, 4.2}, {4.5, 3.8}, {4.5, 3.4}, {4.5, 2.8}, {8, 2.8}}};
 /// <summary>
 /// Brake handle position table for the Matrosow 394 valve (range -1..5).
 /// Each row holds {flow speed, target brake pipe pressure [bar]} for the matching position index (offset by +1).
 /// </summary>
-static double const BPT_394[7][2] = {{13, 10.0}, {5, 5.0}, {0, -1}, {5, -1}, {5, 0.0}, {5, 0.0}, {18, 0.0}};
+static std::array<std::array<double, 2>, 7> const BPT_394 = {{{13, 10.0}, {5, 5.0}, {0, -1}, {5, -1}, {5, 0.0}, {5, 0.0}, {18, 0.0}}};
 
 /// <summary>
 /// Bit flags for the universal brake button — actions that can be triggered
@@ -333,6 +333,13 @@ class TBrakeCyl : public TReservoir
 };
 
 /// <summary>
+/// The load-weighing coefficient of a distributor: the share of MaxBP its cylinder gets at the mass given, from TareBP at the tare
+/// mass to all of it at the loaded mass and above. A loaded mass not above the tare one (a .fiz with MaxBPMass at the empty
+/// mass), or no MaxBP, weighs nothing: the whole of MaxBP, rather than NaN or minus infinity.
+/// </summary>
+double BrakeLoadCoefficient(double Mass, double TareMass, double LoadMass, double TareBP, double MaxBP);
+
+/// <summary>
 /// Base class for the complete pneumatic brake system of a single vehicle.
 /// Holds the brake cylinder, auxiliary reservoir, valve pre-chamber and the
 /// generic logic shared by every distributor type. Concrete distributor
@@ -424,7 +431,7 @@ class TBrake
 	/// <param name="Vel">Current vehicle velocity [m/s or km/h depending on FM].</param>
 	/// <param name="N">Normal force on the block [N].</param>
 	/// <returns>Friction coefficient.</returns>
-	double GetFC(double const Vel, double const N); // wspolczynnik tarcia - hamulec wie lepiej
+	double GetFC(double const Vel, double const N) const; // wspolczynnik tarcia - hamulec wie lepiej
 	/// <summary>What the blocks or the pads are made of, and the share of their friction the weather leaves (physics/weatherphysics.h).</summary>
 	weather_physics::brake_material material() const
 	{
@@ -899,7 +906,7 @@ class TEStED : public TLSt
 	/// <summary>Intermediate (virtual) reservoir used to refill ZP and ZS.</summary>
 	std::shared_ptr<TReservoir> Miedzypoj; // pojemnosc posrednia (urojona) do napelniania ZP i ZS
 	/// <summary>Effective cross-sections of the internal nozzles (squared diameters).</summary>
-	double Nozzles[11]; // dysze
+	std::array<double, 11> Nozzles; // dysze
 	/// <summary>Closing-valve memory latch.</summary>
 	bool Zamykajacy = false; // pamiec zaworka zamykajacego
 	/// <summary>Accelerator-block latch (prevents the accelerator from triggering twice).</summary>
@@ -1222,7 +1229,7 @@ class TDriverHandle
 	/// <summary>True if the handle has an EP-time chamber.</summary>
 	bool TimeEP = false;
 	/// <summary>Per-event sound flow magnitudes (indices defined by s_fv4a_*).</summary>
-	double Sounds[5]; // wielkosci przeplywow dla dzwiekow
+	std::array<double, 5> Sounds; // wielkosci przeplywow dla dzwiekow
 
 	/// <summary>
 	/// Computes the brake pipe flow produced by the handle in one simulation step.
@@ -1283,7 +1290,7 @@ class TDriverHandle
 	/// <summary>Default constructor — clears the Sounds[] array.</summary>
 	inline TDriverHandle()
 	{
-		memset(Sounds, 0, sizeof(Sounds));
+		Sounds.fill(0.0);
 	}
 	virtual ~TDriverHandle() = default;
 };
@@ -1335,7 +1342,7 @@ class TFV4aM : public TDriverHandle
 	/// <summary>True while the release pressure wave is active.</summary>
 	bool Fala = false;
 	/// <summary>Lookup of bh_* function codes to handle position values.</summary>
-	static double const pos_table[11]; // = { -2, 6, -1, 0, -2, 1, 4, 6, 0, 0, 0 };
+	static std::array<double, 11> const pos_table; // = { -2, 6, -1, 0, -2, 1, 4, 6, 0, 0, 0 };
 
 	/// <summary>
 	/// Returns the brake pipe pressure target interpolated from BPT[] for the given handle position.
@@ -1393,7 +1400,7 @@ class TMHZ_EN57 : public TDriverHandle
 	/// <summary>Decay rate of the overcharge pressure.</summary>
 	double OverloadPressureDecrease = 0.045; // predkosc spadku cisnienia przy asymilacji
 	/// <summary>Lookup of bh_* function codes to handle position values.</summary>
-	static double const pos_table[11]; //= { -2, 10, -1, 0, 0, 2, 9, 10, 0, 0, 0 };
+	static std::array<double, 11> const pos_table; //= { -2, 10, -1, 0, 0, 2, 9, 10, 0, 0, 0 };
 
 	/// <summary>Returns the brake pipe pressure target for the given handle position (piecewise).</summary>
 	double LPP_RP(double pos) const;
@@ -1452,7 +1459,7 @@ class TMHZ_K5P : public TDriverHandle
 	/// <summary>Filling-stroke valve opening multiplier when no wave is active.</summary>
 	double FillingStrokeFactor = 1.0; // mnożnik otwarcia zaworu przy uderzeniowym (bez fali)
 	/// <summary>Lookup of bh_* function codes to handle position values.</summary>
-	static double const pos_table[11]; //= { -2, 10, -1, 0, 0, 2, 9, 10, 0, 0, 0 };
+	static std::array<double, 11> const pos_table; //= { -2, 10, -1, 0, 0, 2, 9, 10, 0, 0, 0 };
 
 	/// <summary>Returns true if pos is within ±0.5 of i_pos.</summary>
 	bool EQ(double pos, double i_pos) const;
@@ -1506,7 +1513,7 @@ class TMHZ_6P : public TDriverHandle
 	/// <summary>The drop of the first stage of the service brake under the working pressure [bar]; 0, none.</summary>
 	double FirstStage = 0.0;
 	/// <summary>Lookup of bh_* function codes to handle position values.</summary>
-	static double const pos_table[11]; //= { -2, 10, -1, 0, 0, 2, 9, 10, 0, 0, 0 };
+	static std::array<double, 11> const pos_table; //= { -2, 10, -1, 0, 0, 2, 9, 10, 0, 0, 0 };
 
 	/// <summary>Returns true if pos is within ±0.5 of i_pos.</summary>
 	bool EQ(double pos, double i_pos) const;
@@ -1546,7 +1553,7 @@ class TM394 : public TDriverHandle
 	/// <summary>Reductor adjustment offset.</summary>
 	double RedAdj = 0.0; // dostosowanie reduktora cisnienia (krecenie kapturkiem)
 	/// <summary>Lookup of bh_* function codes to handle position values.</summary>
-	static double const pos_table[11]; // = { -1, 5, -1, 0, 1, 2, 4, 5, 0, 0, 0 };
+	static std::array<double, 11> const pos_table; // = { -1, 5, -1, 0, 1, 2, 4, 5, 0, 0, 0 };
 
   public:
 	/// <summary>Computes brake pipe flow for the M394 handle (uses BPT_394).</summary>
@@ -1578,9 +1585,9 @@ class TH14K1 : public TDriverHandle
 
   private:
 	/// <summary>Position table for the H14K1 (range -1..4): {flow speed, target multiplier}.</summary>
-	static double const BPT_K[/*?*/ /*-1..4*/ 4 - -1 + 1][2];
+	static std::array<std::array<double, 2>, 6> const BPT_K; // index -1..4
 	/// <summary>Lookup of bh_* function codes to handle position values.</summary>
-	static double const pos_table[11]; // = {-1, 4, -1, 0, 1, 2, 3, 4, 0, 0, 0};
+	static std::array<double, 11> const pos_table; // = {-1, 4, -1, 0, 1, 2, 3, 4, 0, 0, 0};
 
   protected:
 	/// <summary>Control reservoir pressure [bar].</summary>
@@ -1620,11 +1627,11 @@ class TSt113 : public TH14K1
 	/// <summary>Current EP intensity reported by the handle.</summary>
 	double EPS = 0.0;
 	/// <summary>Position table (override of H14K1's, with adjusted parameters).</summary>
-	static double const BPT_K[/*?*/ /*-1..4*/ 4 - -1 + 1][2];
+	static std::array<std::array<double, 2>, 6> const BPT_K; // index -1..4
 	/// <summary>EP table — EP intensity per handle position (range -1..5).</summary>
-	static double const BEP_K[/*?*/ /*-1..5*/ 5 - -1 + 1];
+	static std::array<double, 7> const BEP_K; // index -1..5
 	/// <summary>Lookup of bh_* function codes to handle position values.</summary>
-	static double const pos_table[11]; // = {-1, 5, -1, 0, 2, 3, 4, 5, 0, 0, 1};
+	static std::array<double, 11> const pos_table; // = {-1, 5, -1, 0, 2, 3, 4, 5, 0, 0, 1};
 
   public:
 	/// <summary>Computes brake pipe flow for the St113 handle (with EP).</summary>
@@ -1774,7 +1781,7 @@ class TFVel6 : public TDriverHandle
 	/// <summary>Current EP intensity reported by the handle.</summary>
 	double EPS = 0.0;
 	/// <summary>Lookup of bh_* function codes to handle position values.</summary>
-	static double const pos_table[11]; // = {-1, 6, -1, 0, 6, 4, 4.7, 5, -1, 0, 1};
+	static std::array<double, 11> const pos_table; // = {-1, 6, -1, 0, 6, 4, 4.7, 5, -1, 0, 1};
 	/// <summary>Local control pressure (mirrors PP).</summary>
 	double CP = 0.0;
 
@@ -1809,7 +1816,7 @@ class TFVE408 : public TDriverHandle
 	/// <summary>Current EP intensity reported by the handle.</summary>
 	double EPS = 0.0;
 	/// <summary>Lookup of bh_* function codes to handle position values.</summary>
-	static double const pos_table[11]; // = {-1, 6, -1, 0, 6, 4, 4.7, 5, -1, 0, 1};
+	static std::array<double, 11> const pos_table; // = {-1, 6, -1, 0, 6, 4, 4.7, 5, -1, 0, 1};
 	/// <summary>Local control pressure (mirrors PP).</summary>
 	double CP = 0.0;
 

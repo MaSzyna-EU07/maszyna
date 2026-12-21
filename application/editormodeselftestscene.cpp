@@ -54,8 +54,12 @@ http://mozilla.org/MPL/2.0/.
 #include <fstream>
 #include <map>
 #include <sstream>
+#include <string_view>
 #include "application/editormodeselftest.h"
 #include "physics/vehicle.h"
+#include "application/editormodecatenary.h"
+#include "world/catenary_conversion.h"
+#include "world/catenary_scene.h"
 
 
 namespace
@@ -69,11 +73,56 @@ int selftest_key_code(std::string const &Key)
 	auto const found{named.find(Key)};
 	return found == named.end() ? 0 : found->second;
 }
+
+// the layer of the file Name (relative to the scenery folder, as the layers panel lists it); null_handle for none
+scene::layer_handle selftest_layer(std::string_view const Name)
+{
+	for (std::size_t idx = 1; idx <= scene::Layers.size(); ++idx)
+		if (scene::Layers.layer(static_cast<scene::layer_handle>(idx)).name == Name)
+			return static_cast<scene::layer_handle>(idx);
+	return null_handle;
+}
+
+// the old catenary of the scenery (the scenario file named, else the loaded one) turned into the entries of the new one, written into
+// Output with the problems after them
+void selftest_convert_catenary(std::string const &Output, std::string Scenery, std::string Prefix)
+{
+	auto const *catalog{catenary_scene_catalog()};
+	if (catalog == nullptr)
+	{
+		WriteLog("SELFTEST catconvert: no catalogue of the cantilevers");
+		return;
+	}
+	if (Scenery.empty() || Scenery == "-")
+		Scenery = Global.SceneryFile;
+	if (Prefix.empty())
+		Prefix = catenary::conversion::PrefixOf(Scenery);
+	auto const result{catenary::conversion::Convert(Scenery, catenary::conversion::CatalogueOf(*catalog), catenary::conversion::FolderReader(Global.asCurrentSceneryPath), {Prefix, std::nullopt, {}})};
+	std::ofstream file{Output, std::ios::binary | std::ios::trunc};
+	for (auto const &line : result.lines)
+		file << line << "\r\n";
+	file << "\r\n";
+	for (auto const &line : catenary::conversion::ProblemLines(result))
+		file << line << "\r\n";
+	WriteLog(std::format("SELFTEST catconvert: {} files read, {} spans, {} pole includes; {} entries, {} spans taken out, {} definitions to take out, {} kinds of problems",
+	    result.files, result.spans, result.poles, result.lines.size(), result.convertedSpans, result.removed.size(), result.problems.size()));
+}
 } // namespace
 
 editor_mode::selftest_result editor_mode::selftest_scene(std::string const &command, std::istringstream &words)
 {
 	auto &test{m_selftest};
+	if (command.starts_with("catreview") && catenary_tool().catenary_conversion_selftest(command, words))
+		return selftest_result::handled;
+	if (command == "catconvert")
+	{
+		std::string output;
+		std::string scenery;
+		std::string prefix;
+		words >> output >> scenery >> prefix;
+		selftest_convert_catenary(output, scenery, prefix);
+		return selftest_result::handled;
+	}
 	if (command == "camera")
 	{
 		glm::dvec3 from;
@@ -216,7 +265,7 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 		{
 			if (track == nullptr || track->m_editorremoved)
 				continue;
-			auto &section{simulation::Region->section(track->location())};
+			auto const &section{simulation::Region->section(track->location())};
 			if (false == section.m_geometrycreated)
 				continue;
 			track->rebuild_geometry(section.m_geometrybank);
@@ -255,7 +304,7 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 		double to{0.0};
 		double step{0.1};
 		words >> name >> from >> to >> step;
-		auto *sweep{simulation::Sweeps.find(name)};
+		auto const *sweep{simulation::Sweeps.find(name)};
 		if (sweep == nullptr)
 			return selftest_result::handled;
 		auto const side{sweep->definition().lateral >= 0.0 ? 1 : 0};
@@ -301,8 +350,8 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 			auto const head{vehicle->HeadPosition()};
 			auto const front{vehicle->VectorFront()};
 			auto const coupler = [&](int const End) {
-				auto const &coupler{vehicle->physics->Couplers[End]};
-				return coupler.Connected != nullptr ? coupler.Connected->Name + "/" + std::to_string(coupler.CouplingFlag.Bits()) : std::string{"-"};
+				auto const &endCoupler{vehicle->physics->Couplers[End]};
+				return endCoupler.Connected != nullptr ? endCoupler.Connected->Name + "/" + std::to_string(endCoupler.CouplingFlag.Bits()) : std::string{"-"};
 			};
 			WriteLog(format("SELFTEST vehicle %s head %.2f %.2f front %.2f %.2f dir %d coupler0 %s coupler1 %s", vehicle->name().c_str(), head.x, head.z, front.x, front.z, vehicle->iDirection, coupler(0).c_str(), coupler(1).c_str()));
 		}
@@ -341,9 +390,9 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 			auto const eased{t * t * (3.0 - 2.0 * t)};
 			auto const point{glm::mix(from, to, eased)};
 			expanded.push_back(format("mouse %.1f %.1f", point.x, point.y));
-			expanded.push_back("wait " + std::to_string(std::max(1, every)));
+			expanded.push_back(std::format("wait {}", std::max(1, every)));
 			if (shots == "shot")
-				expanded.push_back("screenshot");
+				expanded.emplace_back("screenshot");
 		}
 		test.lines.insert(test.lines.begin() + static_cast<std::ptrdiff_t>(test.next), expanded.begin(), expanded.end());
 		return selftest_result::handled;
@@ -372,19 +421,41 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 	if (command == "layermerge")
 	{
 		// the layer of the first file merged into the layer of the second, as the Merge button of the layers panel does
-		std::string source, target;
+		std::string source;
+		std::string target;
 		words >> source >> target;
-		auto const find = [](std::string const &Name) -> scene::layer_handle {
-			for (std::size_t idx = 1; idx <= scene::Layers.size(); ++idx)
-				if (scene::Layers.layer(static_cast<scene::layer_handle>(idx)).name == Name)
-					return static_cast<scene::layer_handle>(idx);
-			return null_handle;
-		};
-		auto const from{find(source)};
-		auto const into{find(target)};
+		auto const from{selftest_layer(source)};
+		auto const into{selftest_layer(target)};
 		std::string reason;
 		auto const merged{from != null_handle && into != null_handle && scene::Layers.can_merge(from, into, reason) && scene::Layers.merge(from, into)};
 		WriteLog("SELFTEST layermerge " + source + " " + target + ": " + (merged ? std::string{"merged"} : "not merged " + reason));
+		return selftest_result::handled;
+	}
+	if (command == "layer")
+	{
+		// layer list | active <file> | lock <file> <0|1>: the layers listed, one made active or (un)locked as the layers panel does
+		std::string what;
+		std::string name;
+		words >> what >> name;
+		if (what == "list")
+		{
+			for (std::size_t idx = 1; idx <= scene::Layers.size(); ++idx)
+			{
+				auto const &each{scene::Layers.layer(static_cast<scene::layer_handle>(idx))};
+				WriteLog(std::format("SELFTEST layer {}: \"{}\"{}{}", idx, each.name, each.locked ? " locked" : "", scene::Layers.active() == static_cast<scene::layer_handle>(idx) ? " active" : ""));
+			}
+			return selftest_result::handled;
+		}
+		auto const handle{selftest_layer(name)};
+		if (handle != null_handle && what == "active")
+			scene::Layers.active(handle);
+		else if (handle != null_handle && what == "lock")
+		{
+			int locked{1};
+			words >> locked;
+			scene::Layers.locked(handle, locked != 0);
+		}
+		WriteLog(std::format("SELFTEST layer {} {}: {}", what, name, handle != null_handle ? "done" : "no such layer"));
 		return selftest_result::handled;
 	}
 	if (command == "ortho")
@@ -931,7 +1002,7 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 	}
 	if (command == "modelbox")
 	{
-		auto *model{dynamic_cast<TAnimModel *>(m_node)};
+		auto const *model{dynamic_cast<TAnimModel *>(m_node)};
 		bend_source source;
 		if (model == nullptr || false == bend_source_of_selection(source))
 		{
@@ -950,7 +1021,7 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 		for (auto const &item : probe.items())
 		{
 			auto const transform{source.transform * glm::scale(glm::dmat4(1.0), source.scale) * item.transform};
-			std::vector<TSubModel *> pending{item.model->GetSMRoot()};
+			std::vector pending{item.model->GetSMRoot()};
 			while (false == pending.empty())
 			{
 				auto *submodel{pending.back()};
@@ -1002,23 +1073,23 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 	{
 		std::string name;
 		words >> name;
-		auto *event{simulation::Events.FindEvent(name)};
-		if (event != nullptr)
-			simulation::Events.AddToQuery(event, nullptr);
-		WriteLog("SELFTEST event " + name + (event != nullptr ? " queued" : ": no such event"));
+		auto *namedEvent{simulation::Events.FindEvent(name)};
+		if (namedEvent != nullptr)
+			simulation::Events.AddToQuery(namedEvent, nullptr);
+		WriteLog("SELFTEST event " + name + (namedEvent != nullptr ? " queued" : ": no such event"));
 		return selftest_result::handled;
 	}
 	if (command == "eventrun")
 	{
 		std::string name;
 		words >> name;
-		auto *event{simulation::Events.FindEvent(name)};
-		if (event != nullptr)
+		auto *foundEvent{simulation::Events.FindEvent(name)};
+		if (foundEvent != nullptr)
 		{
-			event->init();
-			event->run();
+			foundEvent->init();
+			foundEvent->run();
 		}
-		WriteLog("SELFTEST eventrun " + name + (event != nullptr ? " run" : ": no such event"));
+		WriteLog("SELFTEST eventrun " + name + (foundEvent != nullptr ? " run" : ": no such event"));
 		return selftest_result::handled;
 	}
 	if (command == "channel")
@@ -1094,7 +1165,7 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 	{
 		std::string name;
 		words >> name;
-		auto *cell{simulation::Memory.find(name)};
+		auto const *cell{simulation::Memory.find(name)};
 		WriteLog("SELFTEST memcell " + name + (cell != nullptr ? format(": %s %.1f %.1f", cell->Text().c_str(), cell->Value1(), cell->Value2()) : std::string{": none"}));
 		return selftest_result::handled;
 	}
@@ -1177,7 +1248,7 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 		if (false == name.empty())
 		{
 			auto const &records{switch_store::records()};
-			auto const known{std::find_if(records.begin(), records.end(), [&](switch_store::record const &Entry) { return Entry.name == name; })};
+			auto const known{std::ranges::find_if(records, [&](switch_store::record const &Entry) { return Entry.name == name; })};
 			what = known != records.end() ? format(": %s %s, %zu parts", known->kind.c_str(), switch_store::label(*known).c_str(), known->parts.size()) : ": no record " + name;
 		}
 		WriteLog("SELFTEST undo" + what);

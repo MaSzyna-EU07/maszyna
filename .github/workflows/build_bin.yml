@@ -118,6 +118,7 @@ jobs:
             push|merge_group)
               case "$REF" in
                 refs/heads/staging|refs/heads/master) build "A push to staging or master, building." ;;
+                *) ;; # another branch: told by the files it changes, below
               esac
               # a new branch (before = zeros) or a merge group against staging, then master; a later push against the commit
               # before it

@@ -22,18 +22,25 @@ Copyright (C) 2007-2014 Maciej Cierniak
 //---FUNKCJE OGOLNE---
 
 static double const DPL = 0.25;
-double const TFV4aM::pos_table[11] = {-2, 6, -1, 0, -2, 1, 4, 6, 0, 0, 0};
-double const TMHZ_EN57::pos_table[11] = {-1, 10, -1, 0, 0, 2, 9, 10, 0, 0, 0};
-double const TMHZ_K5P::pos_table[11] = {-1, 3, -1, 0, 1, 1, 2, 3, 0, 0, 0};
-double const TMHZ_6P::pos_table[11] = {-1, 4, -1, 0, 2, 2, 3, 4, 0, 0, 0};
-double const TM394::pos_table[11] = {-1, 5, -1, 0, 1, 2, 4, 5, 0, 0, 0};
-double const TH14K1::BPT_K[6][2] = {{10, 0}, {4, 1}, {0, 1}, {4, 0}, {4, -1}, {15, -1}};
-double const TH14K1::pos_table[11] = {-1, 4, -1, 0, 1, 2, 3, 4, 0, 0, 0};
-double const TSt113::BPT_K[6][2] = {{10, 0}, {4, 1}, {0, 1}, {4, 0}, {4, -1}, {15, -1}};
-double const TSt113::BEP_K[7] = {0, -1, 1, 0, 0, 0, 0};
-double const TSt113::pos_table[11] = {-1, 5, -1, 0, 2, 3, 4, 5, 0, 0, 1};
-double const TFVel6::pos_table[11] = {-1, 6, -1, 0, 6, 4, 4.7, 5, -1, 0, 1};
-double const TFVE408::pos_table[11] = {0, 10, 0, 0, 10, 7, 8, 9, 0, 1, 5};
+
+double BrakeLoadCoefficient(double const Mass, double const TareMass, double const LoadMass, double const TareBP, double const MaxBP)
+{
+	if ((Mass >= LoadMass) || (LoadMass <= TareMass) || (MaxBP == 0.0))
+		return 1.0;
+	return 1 + ((TareBP + (MaxBP - TareBP) * (Mass - TareMass) / (LoadMass - TareMass)) / MaxBP - 1);
+}
+std::array<double, 11> const TFV4aM::pos_table = {-2, 6, -1, 0, -2, 1, 4, 6, 0, 0, 0};
+std::array<double, 11> const TMHZ_EN57::pos_table = {-1, 10, -1, 0, 0, 2, 9, 10, 0, 0, 0};
+std::array<double, 11> const TMHZ_K5P::pos_table = {-1, 3, -1, 0, 1, 1, 2, 3, 0, 0, 0};
+std::array<double, 11> const TMHZ_6P::pos_table = {-1, 4, -1, 0, 2, 2, 3, 4, 0, 0, 0};
+std::array<double, 11> const TM394::pos_table = {-1, 5, -1, 0, 1, 2, 4, 5, 0, 0, 0};
+std::array<std::array<double, 2>, 6> const TH14K1::BPT_K = {{{10, 0}, {4, 1}, {0, 1}, {4, 0}, {4, -1}, {15, -1}}};
+std::array<double, 11> const TH14K1::pos_table = {-1, 4, -1, 0, 1, 2, 3, 4, 0, 0, 0};
+std::array<std::array<double, 2>, 6> const TSt113::BPT_K = {{{10, 0}, {4, 1}, {0, 1}, {4, 0}, {4, -1}, {15, -1}}};
+std::array<double, 7> const TSt113::BEP_K = {0, -1, 1, 0, 0, 0, 0};
+std::array<double, 11> const TSt113::pos_table = {-1, 5, -1, 0, 2, 3, 4, 5, 0, 0, 1};
+std::array<double, 11> const TFVel6::pos_table = {-1, 6, -1, 0, 6, 4, 4.7, 5, -1, 0, 1};
+std::array<double, 11> const TFVE408::pos_table = {0, 10, 0, 0, 10, 7, 8, 9, 0, 1, 5};
 
 /// <summary>
 /// Pressure-ratio helper used by reservoir filling/emptying integrators.
@@ -410,7 +417,7 @@ void TBrake::Init(double const PP, double const HPP, double const LPP, double co
 /// <param name="N">Normal force on the block.</param>
 /// <returns>Friction coefficient.</returns>
 // pobranie wspolczynnika tarcia materialu
-double TBrake::GetFC(double const Vel, double const N)
+double TBrake::GetFC(double const Vel, double const N) const
 {
 	// the weather and the heat of the discs each leave a share of it
 	auto const friction{FM->GetFC(N, Vel) * WeatherFactor * HeatFactor};
@@ -1011,7 +1018,7 @@ void TWest::SetEPS(double const nEPS)
 /// <param name="mass">Current vehicle mass.</param>
 void TWest::PLC(double const mass)
 {
-	LoadC = 1 + int(mass < LoadM) * ((TareBP + (MaxBP - TareBP) * (mass - TareM) / (LoadM - TareM)) / MaxBP - 1);
+	LoadC = BrakeLoadCoefficient(mass, TareM, LoadM, TareBP, MaxBP);
 }
 
 /// <summary>
@@ -1487,7 +1494,7 @@ void TEStEP2::UpdateStatusEP2(double const BCP, double const VVP, double const C
 /// <param name="mass">Current vehicle mass.</param>
 void TEStEP2::PLC(double const mass)
 {
-	LoadC = 1 + int(mass < LoadM) * ((TareBP + (MaxBP - TareBP) * (mass - TareM) / (LoadM - TareM)) / MaxBP - 1);
+	LoadC = BrakeLoadCoefficient(mass, TareM, LoadM, TareBP, MaxBP);
 }
 
 /// <summary>
@@ -1832,7 +1839,7 @@ double TESt3AL2::GetPF(double const PP, double const dt, double const Vel)
 /// <param name="mass">Current vehicle mass.</param>
 void TESt3AL2::PLC(double const mass)
 {
-	LoadC = 1 + int(mass < LoadM) * ((TareBP + (MaxBP - TareBP) * (mass - TareM) / (LoadM - TareM)) / MaxBP - 1);
+	LoadC = BrakeLoadCoefficient(mass, TareM, LoadM, TareBP, MaxBP);
 }
 
 /// <summary>Stores the load-weighing parameters (TareM, LoadM, TareBP).</summary>
@@ -2373,7 +2380,7 @@ double TEStED::GetEDBCP()
 /// <param name="mass">Current vehicle mass.</param>
 void TEStED::PLC(double const mass)
 {
-	LoadC = 1 + int(mass < LoadM) * ((TareBP + (MaxBP - TareBP) * (mass - TareM) / (LoadM - TareM)) / MaxBP - 1);
+	LoadC = BrakeLoadCoefficient(mass, TareM, LoadM, TareBP, MaxBP);
 }
 
 /// <summary>Stores the load-weighing parameters.</summary>
@@ -3073,7 +3080,7 @@ double TKE::GetHPFlow(double const HP, double const dt)
 /// <param name="mass">Current vehicle mass.</param>
 void TKE::PLC(double const mass)
 {
-	LoadC = 1 + int(mass < LoadM) * ((TareBP + (MaxBP - TareBP) * (mass - TareM) / (LoadM - TareM)) / MaxBP - 1);
+	LoadC = BrakeLoadCoefficient(mass, TareM, LoadM, TareBP, MaxBP);
 }
 
 /// <summary>Stores the load-weighing parameters.</summary>

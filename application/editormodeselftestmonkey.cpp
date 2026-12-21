@@ -127,7 +127,7 @@ editor_mode::selftest_result editor_mode::selftest_monkey(std::string const &com
 				auto const to{ImVec2(from.x + within(-200.0f, 200.0f), from.y + within(-150.0f, 150.0f))};
 				for (int part = 1; part <= 4; ++part)
 				{
-					mouse(ImVec2(from.x + (to.x - from.x) * part / 4.0f, from.y + (to.y - from.y) * part / 4.0f));
+					mouse(ImVec2(from.x + (to.x - from.x) * static_cast<float>(part) / 4.0f, from.y + (to.y - from.y) * static_cast<float>(part) / 4.0f));
 					lines.emplace_back("wait 1");
 				}
 				lines.emplace_back("button left release");
@@ -300,10 +300,10 @@ editor_mode::selftest_result editor_mode::selftest_monkey(std::string const &com
 			entries.push_back(std::move(entry));
 		}
 		std::ranges::sort(entries);
-		std::uint64_t hash{1469598103934665603ull};
+		std::uint64_t hash{1469598103934665603ULL};
 		for (auto const &entry : entries)
 			for (auto const character : entry)
-				hash = (hash ^ static_cast<unsigned char>(character)) * 1099511628211ull;
+				hash = (hash ^ static_cast<unsigned char>(character)) * 1099511628211ULL;
 		WriteLog(format("SELFTEST trackhash %zu tracks %016llx", entries.size(), static_cast<unsigned long long>(hash)));
 		return selftest_result::handled;
 	}

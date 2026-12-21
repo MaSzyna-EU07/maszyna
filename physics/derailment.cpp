@@ -148,8 +148,8 @@ track_condition condition_of(track_state const &Track) {
 	// the flags make the ride rougher: the sway of the vehicles and the short waves of the track grow, the curve and
 	// the cant stay what they are. sceneries set them for the jolts of a worn track (damage 31 on all of line 107),
 	// not for broken rails. a loose rail sways the vehicles 1.4 times as much, as the legacy criterion had it
-	condition.lateral = 1.0 + 0.4 * has(Track.damage, track_damage::freerail) + 0.5 * has(Track.damage, track_damage::railbend) + 0.1 * has(Track.damage, track_damage::railwear) +
-	                    0.1 * has(Track.damage, track_damage::thinrail);
+	condition.lateral = 1.0 + 0.4 * static_cast<double>(has(Track.damage, track_damage::freerail)) + 0.5 * static_cast<double>(has(Track.damage, track_damage::railbend)) +
+	                    0.1 * static_cast<double>(has(Track.damage, track_damage::railwear)) + 0.1 * static_cast<double>(has(Track.damage, track_damage::thinrail));
 	// the twist of the track lifts a wheel: 1 % of its load for each mm of cross level, up to the 0.6 the twist test
 	// of EN 14363 lets the load drop by
 	condition.unloading = std::min(0.6, 0.01 * std::max(0.0, Track.uneven_cross));

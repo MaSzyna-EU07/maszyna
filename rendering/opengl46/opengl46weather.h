@@ -103,7 +103,7 @@ class opengl46_weather
 	// the textures of the clouds of the main view and of the fog volume, for the size and quality
 	void prepare_view(glm::ivec2 const &Size, quality_level const &Level);
 	void bind_noise() const;
-	void upload_header();
+	void upload_header() const;
 
 	// programs
 	std::unique_ptr<gl::program> m_noise_program;

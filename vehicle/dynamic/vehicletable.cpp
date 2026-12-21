@@ -204,7 +204,8 @@ kinematicTrainForces( std::span<TDynamicObject *const> const Train ) {
         resistance += physics.FrictionForce();
         // the force of the grade along the axis of the vehicle, as its physics has it (TTrackShape::dHtrack), turned to its way
         auto const way { physics.V() == 0.0 ? 0.0 : std::copysign( 1.0, physics.V() ) };
-        gravity -= physics.TotalMass() * ::g * vehicle->VectorFront().y * way;
+        // against the vertical at the vehicle: -front.y on the plane, as always; on a curved body the y of the world isn't up
+        gravity += physics.TotalMass() * ::g * world_geometry::track_gradient( world_geometry::current_body(), vehicle->VectorFront(), vehicle->GetPosition() ) * way;
         braking += physics.BrakeForceR( 1.0, physics.Vel );
     }
     if( mass <= 0.0 ) {
@@ -1952,7 +1953,7 @@ vehicle_table::update_steps_parallel( double const Deltatime, int const Iteratio
 
     Workers().run(
         m_threadgroups.size(), Threads,
-        [ & ]( std::size_t const Group ) {
+        [ this, &steps ]( std::size_t const Group ) {
             steps( m_threadgroups[ Group ] ); } );
     for( auto const group : m_maingroups ) {
         steps( group );

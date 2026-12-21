@@ -4,7 +4,7 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <cstring>
+#include <bit>
 #include <vector>
 
 namespace {
@@ -57,8 +57,7 @@ class stream {
 			m_out.push_back(static_cast<std::uint8_t>(Value >> (8 * (m_little ? i : 3 - i))));
 	}
 	void put64(double const Value) {
-		std::uint64_t bits;
-		std::memcpy(&bits, &Value, sizeof(bits));
+		auto const bits{std::bit_cast<std::uint64_t>(Value)};
 		for (int i = 0; i < 8; ++i)
 			m_out.push_back(static_cast<std::uint8_t>(bits >> (8 * (m_little ? i : 7 - i))));
 	}
@@ -134,8 +133,7 @@ std::vector<std::uint8_t> geotiff(spec const &Spec) {
 	for (int row = 0; row < Spec.height; ++row)
 		for (int column = 0; column < Spec.width; ++column) {
 			float const height{static_cast<float>(row * 10 + column)};
-			std::uint32_t bits;
-			std::memcpy(&bits, &height, sizeof(bits));
+			auto const bits{std::bit_cast<std::uint32_t>(height)};
 			out.put32(bits);
 		}
 	return std::move(out.bytes());

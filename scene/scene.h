@@ -36,6 +36,7 @@ http://mozilla.org/MPL/2.0/.
 #include "input/command.h"
 #include "utilities/utilities.h"
 #include "utilities/detachedcache.h"
+#include "world/worldimport.h"
 
 class opengl46_renderer;
 
@@ -208,10 +209,10 @@ public:
         update_events();
     // legacy method, updates sounds within radius around specified point
     void
-        update_sounds();
+        update_sounds() const;
     // legacy method, triggers radio-stop procedure for all vehicles located on paths in the cell
     void
-        radio_stop();
+        radio_stop() const;
     // legacy method, adds specified path to the list of pieces undergoing state change
     bool
         RaTrackAnimAdd( TTrack *Track );
@@ -307,14 +308,21 @@ public:
 	// generates renderable version of held non-instanced geometry in specified geometry bank, the shapes in shapeBank
     void
         create_geometry( gfx::geometrybank_handle const &Bank, gfx::geometrybank_handle const &shapeBank );
+    // makes what create_geometry() makes, the paths one after another till the Deadline passes, at least one; the next call goes on
+    // where this one stopped, the traction and the lines are made with the last path. returns: whether it's all made
+    bool
+        MakeGeometry( gfx::geometrybank_handle const &Bank, gfx::geometrybank_handle const &shapeBank, std::chrono::steady_clock::time_point Deadline );
+    // whether the geometry of the Path is made, the cell made whole or in part (MakeGeometry())
+    bool
+        PathMade( TTrack const &Path ) const;
 	// the planes of the clumps of grass moved out of the shapes, to be drawn as the blades of the grass near (scene/grassclumps.h)
 	void
 	    TakeGrassClumps();
 	void
-	    create_map_geometry(std::vector<gfx::basic_vertex> &Bank, const gfx::geometrybank_handle Extra);
+	    create_map_geometry(std::vector<gfx::basic_vertex> &Bank, const gfx::geometrybank_handle Extra) const;
 	void
-	    get_map_active_paths(map_colored_paths &handles);
-	glm::vec3 find_nearest_track_point(const glm::dvec3 &pos);
+	    get_map_active_paths(map_colored_paths &handles) const;
+	glm::vec3 find_nearest_track_point(const glm::dvec3 &pos) const;
     // provides access to bounding area data
     bounding_area const &
         area() const {
@@ -418,7 +426,7 @@ public:
     using memorycell_sequence = std::vector<TMemCell *>;
 // methods
     void
-	    launch_event(TEventLauncher *Launcher, bool local_only);
+	    launch_event(TEventLauncher *Launcher, bool local_only) const;
     void
         enclose_area( scene::basic_node *Node );
 // members
@@ -457,8 +465,15 @@ public:
         path_sequence paths;
         traction_sequence traction;
     } m_directories;
-    // animation of owned items (legacy code, clean up along with track refactoring)
-    bool m_geometrycreated { false };
+    // how far the geometry of the cell is made (MakeGeometry())
+    struct MadeState {
+        // animation of owned items (legacy code, clean up along with track refactoring)
+        bool geometry { false };
+        bool shapes { false }; // the geometry of the shapes is made
+        bool all { false }; // MakeGeometry() is through with the cell, whatever it held
+        std::size_t paths { 0 }; // the paths whose geometry is made, the first of m_paths, while the cell is made in part
+    };
+    MadeState made;
 	unsigned int m_framestamp { 0 }; // id of last rendered gfx frame
     TTrack *tTrackAnim = nullptr; // obiekty do przeliczenia animacji
 	command_relay m_relay;
@@ -556,7 +571,7 @@ public:
             cell( Point ).unregister_end( Node ); }
     // find a vehicle located nearest to specified point, within specified radius. reurns: located vehicle and distance
     std::tuple<TDynamicObject *, float>
-        find( glm::dvec3 const &Point, float const Radius, bool const Onlycontrolled, bool const Findbycoupler );
+        find( glm::dvec3 const &Point, float const Radius, bool const Onlycontrolled, bool const Findbycoupler ) const;
     // finds a path with one of its ends located in specified point. returns: located path and id of the matching endpoint
     std::tuple<TTrack *, int>
         find( glm::dvec3 const &Point, TTrack const *Exclude );
@@ -565,10 +580,27 @@ public:
         find( glm::dvec3 const &Point, TTraction const *Exclude );
     // finds a traction piece located nearest to specified point, sharing section with specified other piece and powered in specified direction. returns: located traction piece
     std::tuple<TTraction *, int, float>
-        find( glm::dvec3 const &Point, TTraction const *Other, int const Currentdirection );
+        find( glm::dvec3 const &Point, TTraction const *Other, int const Currentdirection ) const;
     // sets center point of the section
     void
         center( glm::dvec3 Center );
+    // on a curved body, a section of the plane of the scenery (world.planet with world.terrain, scene/placedblocks.h): its cells are laid
+    // out in the axes of the scenery as on the plane, and it holds the shapes for the cache of the shapes as they are there, until it goes
+    // onto the body (PlaceOnBody()). before its center() is set
+    void
+        KeepFlat() {
+            flatOnBody = true; }
+    bool
+        Flat() const {
+            return flatOnBody; }
+    // the section of the plane put onto the body whole by the frame: its area and its cells moved, turned with the frame. what it holds
+    // goes with it by its owner (basic_region::placeFlatSection())
+    void
+        PlaceOnBody( world_geometry::block_frame const &Frame );
+    // the frame the section of the plane went onto the body with, none before and for any other section
+    std::optional<world_geometry::block_frame> const &
+        BodyFrame() const {
+            return bodyFrame; }
 	// generates renderable version of held non-instanced geometry
     void
         create_geometry();
@@ -577,10 +609,18 @@ public:
     // frame, so the walks don't
     bool
         MakeGeometry( std::chrono::steady_clock::time_point Deadline );
+    // makes what create_geometry() makes first, what the section holds itself (the geometry of the region file and of the binary
+    // terrain files, its shapes), not the geometry of its cells
+    void
+        MakeShapeGeometry();
     // whether the geometry of the cell of Location is made: what is added there makes its own then, what is added to a cell not made yet
     // is made with the cell (MakeGeometry() makes the cells one after another, so a section can be made only in part)
     bool
         GeometryMadeAt( glm::dvec3 const &Location );
+    // whether the geometry of the Path is made: GeometryMadeAt() its location, and in a cell made in part, the path among those made
+    // (basic_cell::MakeGeometry()). a path not made yet is made with the rest of its cell, it isn't to be made anew before that
+    bool
+        GeometryMadeFor( TTrack const &Path );
     // makes the geometry of the shapes from the block of the cache of the shapes of the section, if it has one that goes with the
     // shapes loaded; the shapes it doesn't make are made as always
     void
@@ -600,6 +640,8 @@ public:
         world_geometry::tile_id tile;
         // the block holds the shapes of the section whole, which the scenery didn't load (world.terrain)
         bool whole { false };
+        // world.planet: the frame of the section of the plane the block goes onto the body with as it's read (scene/placedblocks.h)
+        std::optional<world_geometry::block_frame> frame;
     };
     std::optional<ShapeBlockSource> shapeBlock;
     // world.terrain: makes the shapes of the section, with their geometry, of the block which holds them whole, ahead of the shapes
@@ -621,7 +663,7 @@ public:
     // Priority (the distance), and the section is drawn whole once it's all there. a bank whose load failed leaves the section drawn
     // without its shapes till a load gives them; a section outside the ring has its geometry made by the walk which draws it. any walk
     bool
-        ShapesReady( float Priority );
+        ShapesReady( float Priority ) const;
     // the main view left out Count sections in view as they weren't there yet (ShapesReady()): counted for the log at the end
     static
     void
@@ -633,7 +675,7 @@ public:
     // the streaming shapes asked for ahead of their drawing (the ring around the camera, basic_region::PrefetchShapes()), the sooner the
     // lower Priority
     void
-        PrefetchShapes( float Priority );
+        PrefetchShapes( float Priority ) const;
     // whether the section has its shapes to make its geometry with: always when its shapes don't stream (no block of the cache holds
     // them, or the section was drawn before the cache was attached), else once the geometry streamer made them
     bool
@@ -703,7 +745,7 @@ public:
     void
         note_radius( float Radius );
 
-    const gfx::geometrybank_handle get_map_geometry()
+    const gfx::geometrybank_handle get_map_geometry() const
 	    { return m_map_geometryhandle;}
 	glm::vec3 find_nearest_track_point(const glm::dvec3 &point);
 
@@ -715,6 +757,10 @@ public:
     // provides access to section enclosing specified point
     basic_cell &
 	    cell(glm::dvec3 const &Location, const glm::ivec2 &offset = glm::ivec2(0));
+    // the point in the axes the cells are laid out in: the point itself on the plane and in a flat section, the local axes of the body at
+    // the middle of a section of a tile, the axes of the scenery in a section of the plane put onto the body
+    glm::dvec3
+        cellLocal( glm::dvec3 const &Location ) const;
 // members
     // placement and visibility
 
@@ -732,6 +778,8 @@ public:
     bool m_geometrycreated { false };
     std::size_t cellsMade { 0 }; // the cells whose geometry is made (MakeGeometry())
     std::optional<std::vector<shape_blocks::GroundShape>> storedGround; // see StoredGround()
+    bool flatOnBody { false }; // see KeepFlat()
+    std::optional<world_geometry::block_frame> bodyFrame; // see BodyFrame()
 
     gfx::geometrybank_handle m_map_geometryhandle;
 };
@@ -855,7 +903,12 @@ public:
     // (route_prefetch::Requests()). the geometry of the sections of the ring whose shapes are made is made too, those without streaming
     // shapes among them, the nearest first, while the Budget lasts (basic_section::ShapesMade(), basic_section::MakeGeometry())
     void
-        PrefetchShapes( glm::dvec3 const &Point, std::vector<route_prefetch::RoutePoint> const &Route, std::chrono::steady_clock::duration Budget );
+        PrefetchShapes( glm::dvec3 const &Point, std::vector<route_prefetch::RoutePoint> const &Route, std::chrono::steady_clock::duration Budget ) const;
+    // the cells of the sections around Point (the ring of PrefetchShapes()) whose own shapes are made but not all of their cells
+    // (basic_section::MakeShapeGeometry()), made the nearest first while the Budget lasts. a walk which reaches such a section first
+    // makes the rest of it at once, as before
+    void
+        MakeCellsAhead( glm::dvec3 const &Point, std::chrono::steady_clock::duration Budget ) const;
     // world.streaming: the route ahead of the Vehicle, the way it moved since it was asked last, as far as it gets within the horizon at
     // its speed (route_prefetch::Reach()), a point every route_prefetch::step metres; none while it stands or for none
     std::vector<route_prefetch::RoutePoint>
@@ -866,13 +919,13 @@ public:
 	    update_poi_geometry();
     // loads all geometry kept in binary terrain files which wasn't needed so far
     void
-        load_terrain();
+        load_terrain() const;
     // the blocks of the cache of the shapes (gfx.geometry.compact with world.binary, scene/shapeblocks.h): read from the file if it's
     // current, otherwise made of the shapes of all the sections (those waiting in the region and terrain files loaded for it) and
     // written first. the sections whose geometry isn't made yet get their blocks. Source: the source hash of the logic cache the
     // scenery was loaded with
     void
-        AttachShapeBlocks( std::string const &Filename, std::uint64_t Engine, std::uint64_t Source );
+        AttachShapeBlocks( std::string const &Filename, std::uint64_t Engine, std::uint64_t Source ) const;
     // world.terrain: writes the shapes of all the sections, with what places them, into the cache of the shapes of the scenario; the
     // sections keep them until ReleaseStoredShapes(). returns: whether it was written; when not, the sections keep their shapes and
     // make them as always
@@ -893,6 +946,11 @@ public:
     // where the cache of the shapes wasn't written and read back, or a write to the spill failed. nothing without a spill
     void
         RestoreSpilledShapes();
+    // the shapes put into the region from now on go nowhere: where they'd go is noted (take_insert()), but no section keeps them. for
+    // a load nothing of which holds the shapes (simulation::SourcePassLeavesShapesOut())
+    void
+        LeaveShapesOut() {
+            shapesLeftOut = true; }
     // what became of the height layer StoreHeights() writes: written, nothing to write (no terrain), or it couldn't be written
     enum class HeightsStored { written, nothing, failed };
     // world.terrain: writes the height layer of the shapes of the terrain files and of the heightmap terrain into its cache file
@@ -909,6 +967,16 @@ public:
     bool
         StoresGround() const {
             return storesGround; }
+    // world.planet with world.terrain: the shapes read for the cache of the shapes stay in the axes of the scenery, in the sections of its
+    // plane, as they are on the plane (scene/placedblocks.h), so the cache holds the same blocks either way. they go onto the body with
+    // their sections, AttachStoredShapes() and PlaceFlatSections()
+    void
+        KeepShapesFlat() {
+            shapesFlat = true; }
+    // world.planet: the sections of the plane of the scenery not put onto the body yet go there whole, with the shapes they hold (those
+    // the cache of the shapes couldn't take), and the shapes read from then on go onto the body one vertex at a time
+    void
+        PlaceFlatSections();
     // looks through the region file, the sections loading their geometry as they come into use (world.binary)
     bool
         defer_sections( std::ifstream &Input, std::string const &Filename, std::uint32_t const Sectionlimit, bool const Ownfile );
@@ -926,7 +994,7 @@ public:
         all_sections() const {
             return m_sections; }
 	gfx::geometrybank_handle
-	    get_map_poi_geometry() { return m_map_poipoints; }
+	    get_map_poi_geometry() const { return m_map_poipoints; }
 	glm::vec3 find_nearest_track_point(const glm::dvec3 &pos)
 	    { return section(pos).find_nearest_track_point(pos); }
 
@@ -945,17 +1013,26 @@ public:
 // methods
     // checks whether specified point is within boundaries of the region
     bool
-        point_inside( glm::dvec3 const &Location );
+        point_inside( glm::dvec3 const &Location ) const;
     // legacy method, trims provided shape to fit into a section. adds trimmed part at the end of provided list, returns true if changes were made
+    // the triangles cut by the squares of the plane: on the plane, and in the axes of the scenery (Plane) on a curved body
     static
     bool
-        RaTriangleDivider( shape_node &Shape, std::deque<shape_node> &Shapes );
+        RaTriangleDivider( shape_node &Shape, std::deque<shape_node> &Shapes, bool Plane );
 	// provides access to section enclosing specified point
 	basic_section &
 	    section( glm::dvec3 const &Location );
+    // on a curved body, the section of the plane of the scenery enclosing the point of the scenery, for the shapes kept flat
+    // (KeepShapesFlat()); made flat where there is none
+    basic_section &
+        flatSection( glm::dvec3 const &Location );
+    // on a curved body: the section of the plane of the scenery put onto the body whole, where the placement of the session puts its
+    // middle, with the shapes it holds, and found by its place from then on. a section put there already stays as it is
+    void
+        placeFlatSection( section_key const &Key, basic_section &Section );
     // puts the shape into the spill through its section (SpillShapes()); a write that failed puts the shapes back
     void
-        SpillShape( shape_node &Shape );
+        SpillShape( shape_node &Shape, basic_section &Section );
     // takes a section made on the tiles of a curved body into the cubes of space sections() looks in
     void
         index_section( section_key const &Key, basic_section *Section );
@@ -971,6 +1048,8 @@ public:
     region_scratchpad m_scratchpad;
     std::optional<glm::dvec3> m_lastinsert;
     bool storesGround { false }; // see StoresGround()
+    bool shapesFlat { false }; // see KeepShapesFlat()
+    bool shapesLeftOut { false }; // see LeaveShapesOut()
     std::unique_ptr<shape_spill::Spill> shapeSpill; // see SpillShapes()
     std::unique_ptr<shape_spill::TerrainSpill> terrainSpill; // see SpillShapes()
     // world.terrain.prefabs: the geometries of the shapes of template instances placed while the tape is recorded, for StoreShapes()

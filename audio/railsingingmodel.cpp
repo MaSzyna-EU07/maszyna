@@ -114,12 +114,6 @@ struct spacing {
 };
 spacing constexpr near_plums { 1.0, 2.0 };
 spacing constexpr far_plums { 3.0, 5.0 };
-
-// the voice of a near train: steady high tones of the rail, as in a recording under a train, each against the level of the
-// band around it in dB, slowly breathing
-std::array<std::pair<double, double>, 3> constexpr voice_tones { { { 4955.0, 0.0 }, { 5360.0, -3.0 }, { 6215.0, 1.0 } } };
-double constexpr voice_level { -9.0 }; // dB
-wandering constexpr voice_wander { 0.3, 4.0, 0.5, 3.0 };
 double constexpr peak_level { 0.7079 * 32767.0 }; // -3 dB of the full scale
 
 // 0 below the edge, 1 above the other one, smooth in between
@@ -300,21 +294,18 @@ public:
         equalise( singing, gains );
         equalise( nearby, gains );
         equalise( distant, gains );
-        // the levels the plums and the voice are set against, all from one spectrum of the singing
-        auto const singing_spectrum { to_spectrum( singing ) };
-        auto const plum_reference { level_in( singing_spectrum, plum_band ) };
+        // the level the plums are set against
+        auto const plum_reference { level_in( to_spectrum( singing ), plum_band ) };
         auto const near_plum_signal { plums( plum_reference, near_plums ) };
         auto const far_plum_signal { plums( plum_reference, far_plums ) };
-        auto const voice_signal { voice( singing_spectrum ) };
         // the scale puts the peak of what a near train gives at peak_level
-        auto const factor { peak_scale( { &singing, &nearby, &near_plum_signal, &voice_signal } ) };
+        auto const factor { peak_scale( { &singing, &nearby, &near_plum_signal } ) };
         loops made;
         made[ index( part::singing ) ] = to_samples( singing, factor );
         made[ index( part::smacks_near ) ] = to_samples( nearby, factor );
         made[ index( part::smacks_far ) ] = to_samples( distant, factor );
         made[ index( part::plums_near ) ] = to_samples( near_plum_signal, factor );
         made[ index( part::plums_far ) ] = to_samples( far_plum_signal, factor );
-        made[ index( part::voice ) ] = to_samples( voice_signal, factor );
         return made;
     }
 
@@ -457,26 +448,6 @@ private:
         while( time < length - plum_longest ) {
             add_plum( output, static_cast<std::size_t>( time * m_rate ), level * m_random.uniform( 0.6, 1.0 ) );
             time += m_random.uniform( Spacing.least, Spacing.most );
-        }
-        return output;
-    }
-
-    // the voice of a near train: the steady high tones, each of a whole number of periods in the loop, against the level of the
-    // band of the singing around it
-    signal voice( spectrum const &Singing ) {
-
-        signal output( loop_length, 0.0 );
-        auto const resolution { m_rate / static_cast<double>( loop_length ) };
-        for( auto const &[ frequency, offset ] : voice_tones ) {
-            auto const around { level_in( Singing, { 0.9 * frequency, 1.1 * frequency } ) };
-            auto const amplitude { around * std::sqrt( 2.0 ) * decibels( voice_level + offset ) };
-            auto const periods { std::round( frequency / resolution ) };
-            auto const phase { m_random.uniform( 0.0, 2.0 * std::numbers::pi ) };
-            auto const level { wander( voice_wander ) };
-            for( std::size_t idx = 0; idx < loop_length; ++idx ) {
-                auto const turn { 2.0 * std::numbers::pi * periods * static_cast<double>( idx ) / static_cast<double>( loop_length ) };
-                output[ idx ] += amplitude * decibels( voice_wander.depth * level[ idx ] ) * std::sin( turn + phase );
-            }
         }
         return output;
     }
@@ -739,7 +710,7 @@ double fade_in( double const Distance, tuning const &Tuning ) {
 }
 
 // what a source of the train gives the listener at the far end of the way: the volume of the source, the given share of the
-// loss along the rails, the giving way to the wheels near the train
+// loss along the rails, the falling silent near the train
 double heard_level( path const &Way, train const &Train, double const LossShare, tuning const &Tuning ) {
 
     if( Way.distance > Tuning.search_distance ) {
@@ -758,6 +729,13 @@ double heard_level( path const &Way, train const &Train, double const LossShare,
         * ( 1.0 - closeness( Way.distance, Tuning ) ) };
 
     return ( result < Tuning.audible ? 0.0 : result );
+}
+
+// the sound power of all the parts of a sound together
+double soundPower( heard const &sound ) {
+
+    return std::accumulate(
+        std::begin( sound ), std::end( sound ), 0.0, []( double const sum, double const volume ) { return sum + volume * volume; } );
 }
 
 } // namespace
@@ -809,18 +787,6 @@ heard hear( path const &Way, train const &Train, tuning const &Tuning ) {
     return result;
 }
 
-heard HearWheels( train const &heardTrain, tuning const &settings ) {
-
-    auto const singing { settings.volume * sourceLevel( heardTrain, settings ) * decibels( settings.near_boost ) };
-    auto const smacks { singing * smack_share( heardTrain, settings ) };
-    heard result {};
-    result[ index( part::singing ) ] = singing;
-    result[ index( part::smacks_near ) ] = smacks;
-    result[ index( part::plums_near ) ] = smacks;
-    result[ index( part::voice ) ] = singing;
-    return result;
-}
-
 double EffectiveAxles( std::span<AxleGroup const> groups, double const lossPerMetre ) {
 
     return std::accumulate(
@@ -850,19 +816,6 @@ double InverseDistance( double const distance, double const reference, double co
     return reference / ( reference + rolloff * ( std::max( distance, reference ) - reference ) );
 }
 
-double PointShare( std::span<AxleGroup const> groups, double const pointDistance, tuning const &settings ) {
-
-    // what the audio leaves of the point, and of every group were it played from where it is
-    auto const point { InverseDistance( pointDistance, settings.pointReference, settings.rolloff ) };
-    auto const power {
-        std::accumulate(
-            std::begin( groups ), std::end( groups ), 0.0,
-            [ point, &settings ]( double const sum, AxleGroup const &group ) {
-                auto const ratio { InverseDistance( group.distance, settings.pointReference, settings.rolloff ) / point };
-                return sum + group.axles * ratio * ratio; } ) };
-    return std::min( settings.axlesCap, std::sqrt( power / settings.axlesReference ) );
-}
-
 heard combine( heard const &First, heard const &Second ) {
 
     heard result {};
@@ -870,6 +823,18 @@ heard combine( heard const &First, heard const &Second ) {
         result[ idx ] = std::sqrt( First[ idx ] * First[ idx ] + Second[ idx ] * Second[ idx ] );
     }
     return result;
+}
+
+double ListenerPitch( double const speedAhead, heard const &ahead, heard const &behind, double const dopplerFactor, tuning const &settings ) {
+
+    auto const fromAhead { soundPower( ahead ) };
+    auto const fromBehind { soundPower( behind ) };
+    if( fromAhead + fromBehind <= 0.0 || settings.speedOfSound <= 0.0 ) {
+        return 1.0;
+    }
+    // the speed towards where the sound comes from: towards the way ahead for its share, away from it for that of the way behind
+    auto const towards { speedAhead * ( fromAhead - fromBehind ) / ( fromAhead + fromBehind ) };
+    return 1.0 + dopplerFactor * towards / settings.speedOfSound;
 }
 
 loops make_sound( unsigned const Rate, std::uint32_t const Seed ) {

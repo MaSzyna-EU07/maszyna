@@ -61,6 +61,8 @@ file(GLOB HEADERS "*.h"
 "physics/components/*/*.h"
 "physics/etcs/*.h"
 "physics/steam/*.h"
+"signalling/*.h"
+"signalling/systems/*.h"
 "gl/*.h"
 "network/*.h"
 "vr/*.h"
@@ -175,6 +177,7 @@ set(SOURCES
 "world/TrackBuckle.cpp"
 "world/Road.cpp"
 "world/RoadBarrier.cpp"
+"world/RoadRough.cpp"
 "world/Sweep.cpp"
 "world/Fouling.cpp"
 "world/WayCrossing.cpp"
@@ -195,6 +198,7 @@ set(SOURCES
 "world/catenary_cantilever.cpp"
 "world/catenary_layout.cpp"
 "world/catenary_overlap.cpp"
+"world/catenary_conversion.cpp"
 "world/catenary_catalog.cpp"
 "world/catenary_scene_objects.cpp"
 "world/catenary_fittings.cpp"
@@ -280,12 +284,14 @@ set(SOURCES
 "vehicle/Gauge.cpp"
 "utilities/Globals.cpp"
 "utilities/Logs.cpp"
+"utilities/LogRecording.cpp"
 "utilities/crashdump.cpp"
 "utilities/crashdump_writer.cpp"
 "model/MdlMngr.cpp"
 "model/TreeGenXModels.cpp"
 "world/MemCell.cpp"
 "model/Model3d.cpp"
+"model/TextModelsAhead.cpp"
 "world/mtable.cpp"
 "rendering/nullrenderer.cpp"
 "rendering/renderer.cpp"
@@ -468,6 +474,7 @@ set(SOURCES
 "application/editormodetreegenx.cpp"
 "application/editormodesignal.cpp"
 "application/editormodecatenary.cpp"
+"application/editormodecatenaryconversion.cpp"
 "application/editormodepower.cpp"
 "application/editorpowerwizard.cpp"
 "application/editormodesweep.cpp"
@@ -547,6 +554,7 @@ set(SOURCES
 "rendering/common/memoryreport.cpp"
 "rendering/common/instancecull.cpp"
 "rendering/common/shadowfit.cpp"
+"rendering/common/castersides.cpp"
 "rendering/common/localshadows.cpp"
 "rendering/common/cabprobe.cpp"
 "rendering/common/skyocclusion.cpp"
@@ -742,6 +750,7 @@ if (WITH_VULKAN)
 		"rendering/vulkan14/vulkan14dlss.cpp"
 		"rendering/vulkan14/vulkan14fsr.cpp"
 		"rendering/vulkan14/vulkan14tasks.cpp"
+		"rendering/vulkan14/vulkan14scenerecord.cpp"
 		"rendering/vulkan14/vulkan14walkers.cpp"
 		"ref/volk/volk.c")
 	set(DEFINITIONS ${DEFINITIONS} "WITH_VULKAN")
@@ -990,6 +999,7 @@ add_library(eu07_settings INTERFACE)
 # the parts of the simulation the game shares with the unit tests: the vehicle physics, the vehicle
 # definition parser, the helpers they use and the rules of the test mode. built once, and tested as the game uses them
 set(CORE_SOURCES
+"audio/soundvariants.cpp"
 "world/TrackBlendWeigh.cpp"
 "audio/startsample.cpp"
 "audio/railsingingmodel.cpp"
@@ -1022,6 +1032,11 @@ set(CORE_SOURCES
 "physics/etcs/etcscurves.cpp"
 "physics/etcs/etcsonboard.cpp"
 "physics/etcs/etcsconditions.cpp"
+# the signals by what they tell a train: the indication, and the signalling systems of the countries (docs/signalling.md)
+"signalling/signallingsystem.cpp"
+"signalling/shunting.cpp"
+"signalling/systems/plie1.cpp"
+"signalling/systems/plir9.cpp"
 "physics/components/snapshot.cpp"
 "physics/components/setup.cpp"
 "physics/components/traction.cpp"
@@ -1042,6 +1057,7 @@ set(CORE_SOURCES
 "world/TrackCheck.cpp"
 "world/SleeperPack.cpp"
 "world/switchfork.cpp"
+"world/switchside.cpp"
 "physics/oerlikonest.cpp"
 "physics/steam/properties.cpp"
 "physics/steam/valve_gear.cpp"
@@ -1064,6 +1080,8 @@ set(CORE_SOURCES
 "scene/scenerytext.cpp"
 # the caches of the shapes and of the heights given the source hash of a logic cache patched after an editor save
 "scene/cachestamp.cpp"
+# the caches of the shapes and of the heights shared by the scenarios which make the same ones
+"scene/sharedcache.cpp"
 "utilities/inionlysettings.cpp"
 "utilities/crashsignals.cpp"
 "utilities/crashdump_format.cpp"
@@ -1081,6 +1099,8 @@ set(CORE_SOURCES
 "simulation/simulationsnapshot.cpp"
 "simulation/simulationsnapshotmover.cpp"
 "vehicle/aipower.cpp"
+"vehicle/carfollowing.cpp"
+"vehicle/crossingyield.cpp"
 "vehicle/aiwire.cpp"
 "vehicle/blackbox.cpp"
 "vehicle/blackboxfile.cpp"
@@ -1159,6 +1179,8 @@ set(CORE_SOURCES
 "rendering/compactmesh.cpp"
 # and its blocks in the cache of the shapes of a scenario (world.binary)
 "scene/shapeblocks.cpp"
+# and those blocks put onto a curved body whole, with the sections of the plane of the scenery (world.planet)
+"scene/placedblocks.cpp"
 # and the census of the prefabs the template instances among those shapes would make
 "scene/prefabcensus.cpp"
 # and the prefabs those template instances make in that cache (world.terrain.prefabs)

@@ -145,7 +145,7 @@ struct PoEntry {
 			last = 'c';
 	}
 
-	void appendLiteral(std::string const &text)
+	void appendLiteral(std::string_view const text)
 	{
 		if (last == 'i')
 			msgid += text;
@@ -223,8 +223,8 @@ void appendEscaped(char const c, std::istream &stream, std::string &out)
 	else if (c == '"')
 		out += '"';
 	else if (c == 'x') {
-		char n1 = static_cast<char>(stream.get() - 48);
-		char n2 = static_cast<char>(stream.get() - 48);
+		auto n1 = static_cast<char>(stream.get() - 48);
+		auto n2 = static_cast<char>(stream.get() - 48);
 		if (n1 > 9)
 			n1 -= 7;
 		if (n1 > 16)
@@ -233,13 +233,13 @@ void appendEscaped(char const c, std::istream &stream, std::string &out)
 			n2 -= 7;
 		if (n2 > 16)
 			n2 -= 32;
-		out += n1 << 4 | n2;
+		out += static_cast<char>(n1 << 4 | n2);
 	}
 }
 
 } // namespace
 
-std::string locale::parse_c_literal(const std::string &str)
+std::string locale::parse_c_literal(const std::string &str) const
 {
 	std::istringstream stream(str);
 	std::string out;
@@ -248,7 +248,7 @@ std::string locale::parse_c_literal(const std::string &str)
 	bool escape = false;
 
 	char c;
-	while ((c = stream.get()) != std::char_traits<char>::eof()) {
+	while ((c = static_cast<char>(stream.get())) != std::char_traits<char>::eof()) {
 		if (!escape && c == '"')
 			active = !active;
 		else if (active && !escape && c == '\\')

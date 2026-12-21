@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include <numbers>
 #include <fstream>
 #include <sstream>
+#include <string_view>
 
 namespace catenary {
 
@@ -38,7 +39,8 @@ bool number_of( std::string const &Word, double &Value ) {
         Value = std::stod( Word, &used );
         return used == Word.size();
     }
-    catch( std::logic_error const & ) { return false; }   // std::stod: std::invalid_argument, std::out_of_range
+    catch( std::invalid_argument const & ) { return false; }   // std::stod
+    catch( std::out_of_range const & ) { return false; }
 }
 
 // położenie z interpolacją liniową w tablicy rosnącej; Index i Fraction między Index a Index + 1. false poza zakresem
@@ -302,9 +304,11 @@ void device_messenger_equalizer( device_context &Context ) {
     // messenger_equalizer <część> <długość> [spread <rozstaw lin>] [z]
     device.messenger_equalizer.name = words[ 1 ];
     if( false == number_of( words[ 2 ], device.messenger_equalizer.length ) ) { Context.reader.report( "bad length \"" + words[ 2 ] + "\"" ); }
-    for( std::size_t k = 3; k < words.size(); ++k ) {
+    std::size_t k { 3 };
+    while( k < words.size() ) {
         if( words[ k ] == "spread" && k + 1 < words.size() ) { number_of( words[ ++k ], device.messenger_spread ); }
         else if( words[ k ] == "z" ) { device.messenger_equalizer_z = true; }
+        ++k;
     }
 }
 
@@ -472,7 +476,7 @@ void device_beam( device_context &Context ) {
     if( false == number_of( words[ 2 ], device.beam_reach ) || false == number_of( words[ 4 ], device.beam_shackle.length ) ) { Context.reader.report( "bad beam fitting" ); }
 }
 
-tensioner_link &clamp_link_of( tensioner_device &Device, std::string const &Keyword ) {
+tensioner_link &clamp_link_of( tensioner_device &Device, std::string_view const Keyword ) {
     if( Keyword == "messenger_clamp" ) { return Device.messenger_clamp; }
     if( Keyword == "contact_clamp" ) { return Device.contact_clamp; }
     if( Keyword == "contact_clamp_old" ) { return Device.contact_clamp_old; }
@@ -622,7 +626,8 @@ void device_kind( catalog_reader const &Reader, tensioner_device &Device, std::s
 }
 
 void device_header( catalog_reader const &Reader, std::vector<std::string> const &Words, tensioner_device &Device ) {
-    for( std::size_t k = 2; k + 1 < Words.size(); k += 2 ) {
+    std::size_t k { 2 };
+    while( k + 1 < Words.size() ) {
         auto const &key { Words[ k ] };
         auto const &value { Words[ k + 1 ] };
         if( key == "table" ) { Device.table = value; }
@@ -636,6 +641,7 @@ void device_header( catalog_reader const &Reader, std::vector<std::string> const
         else if( key == "rope_eye" && k + 2 < Words.size() ) { Device.rope_eye = value; number_of( Words[ k + 2 ], Device.rope_eye_length ); ++k; }
         else if( key == "rope_spacer" && k + 2 < Words.size() ) { Device.rope_spacer = value; number_of( Words[ k + 2 ], Device.rope_spacer_length ); ++k; }
         else { Reader.report( "device " + Device.name + ": unknown keyword \"" + key + "\"" ); }
+        k += 2;
     }
 }
 
@@ -676,7 +682,8 @@ bool catalog_table( catalog_reader const &Reader, std::vector<std::string> const
     double shiftb { 0.0 };
     double shifts { 0.0 };
     auto derived { false };
-    for( std::size_t k = 2; k + 1 < Words.size(); k += 2 ) {
+    std::size_t k { 2 };
+    while( k + 1 < Words.size() ) {
         auto const &key { Words[ k ] };
         if( key == "height" ) { number_of( Words[ k + 1 ], Entry.height ); }
         else if( key == "rod" ) { number_of( Words[ k + 1 ], Entry.rod ); }
@@ -691,6 +698,7 @@ bool catalog_table( catalog_reader const &Reader, std::vector<std::string> const
             table_base( Reader, Words, k, Catalog, Entry );
         }
         else { Reader.report( "table " + Entry.name + ": unknown keyword \"" + key + "\"" ); }
+        k += 2;
     }
     if( derived ) { table_shift( Entry, shiftb, shifts ); }
     return derived;
@@ -1482,8 +1490,7 @@ private:
         if( m_input.aimed ) {
             for( int pass = 0; pass < 6; ++pass ) {
                 auto const previous { m_pull };
-                if( false == pull_levers() ) { break; }
-                if( length( m_pull - previous ) < 1e-6 && pass > 0 ) { break; }
+                if( false == pull_levers() || ( length( m_pull - previous ) < 1e-6 && pass > 0 ) ) { break; }
             }
         }
         if( m_input.messenger_only ) { tilt_lever(); }

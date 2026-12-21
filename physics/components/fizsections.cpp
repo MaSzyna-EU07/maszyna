@@ -221,13 +221,13 @@ void physics::Vehicle::LoadFIZ_Wheels(std::string const &line)
 
 	if (AxleInertialMoment <= 0.0)
 	{
-		/*
-		        AxleInertialMoment = 1.0;
-		*/
 		// approximation formula by youby
 		auto const k = 472.0; // arbitrary constant
 		AxleInertialMoment = k / 4.0 * std::pow(wheelDiameter, 4.0) * nAxles;
 		mred = k * std::pow(wheelDiameter, 2.0) * nAxles;
+		// no axles (AxleArangement) or no wheels: the moment the acceleration of the wheels is divided by isn't 0
+		if (AxleInertialMoment <= 0.0)
+			AxleInertialMoment = 1.0;
 	}
 }
 
@@ -359,17 +359,16 @@ void physics::Vehicle::LoadFIZ_Brake(std::string const &line)
 	extract_value(brakes.pipeLock.unlockHandlePosition, "HandlePipeUnlockPos", line, "-3");
 	extract_value(brakes.config.emergencyCutsOffDriverValve, "EmergencyCutsOffHandle", line, "");
 	{
-		using enum CompressorSupply;
 		std::map<std::string, CompressorSupply, std::less<>> compressorpowers{
-		    {"Main", mainCircuit},
+		    {"Main", CompressorSupply::mainCircuit},
 		    // the default: powered by the converter, switched by hand
-		    {"Converter", converter},
-		    {"Engine", engine}, // equivalent of Main, TODO: separate 'main' and 'engine' in the code
-		    {"Coupler1", frontUnitConverter}, // włączana w silnikowym EZT z przodu
-		    {"Coupler2", rearUnitConverter} // włączana w silnikowym EZT z tyłu
+		    {"Converter", CompressorSupply::converter},
+		    {"Engine", CompressorSupply::engine}, // equivalent of Main, TODO: separate 'main' and 'engine' in the code
+		    {"Coupler1", CompressorSupply::frontUnitConverter}, // włączana w silnikowym EZT z przodu
+		    {"Coupler2", CompressorSupply::rearUnitConverter} // włączana w silnikowym EZT z tyłu
 		};
 		auto lookup = compressorpowers.find(extract_value("CompressorPower", line));
-		air.compressor.config.supply = lookup != compressorpowers.end() ? lookup->second : converterManual;
+		air.compressor.config.supply = lookup != compressorpowers.end() ? lookup->second : CompressorSupply::converterManual;
 	}
 	extract_value(air.compressor.config.startDelay, "CompressorStartDelay", line, "");
 
@@ -465,7 +464,8 @@ void physics::Vehicle::LoadFIZ_Doors(std::string const &line)
 	extract_value(Doors.has_lock, "DoorBlocked", line, "");
 	extract_value(Doors.doorLockSpeed, "DoorLockSpeed", line, "");
 	{
-		auto const remotedoorcontrol{Doors.open_control == control_t::driver || Doors.open_control == control_t::conductor || Doors.open_control == control_t::mixed};
+		using enum control_t;
+		auto const remotedoorcontrol{Doors.open_control == driver || Doors.open_control == conductor || Doors.open_control == mixed};
 
 		extract_value(Doors.voltage, "DoorVoltage", line, remotedoorcontrol ? "24" : "0");
 	}
@@ -670,15 +670,6 @@ void physics::Vehicle::LoadFIZ_BuffCoupl(std::string const &line, int const Inde
 	}
 	else if (thiscoupler->CouplerType == TCouplerType::Articulated)
 	{
-		/*
-		        coupler->SpringKC = 60.0 * emptyMass + 1000;
-		        coupler->DmaxC = 0.05;
-		        coupler->FmaxC = 20000000.0 + 2.0 * Ftmax;
-		        coupler->SpringKB = 70.0 * emptyMass + 1000;
-		        coupler->DmaxB = 0.05;
-		        coupler->FmaxB = 4000000.0 + 2.0 * Ftmax;
-		        coupler->beta = 0.55;
-		*/
 		thiscoupler->SpringKC = 4500 * 1000;
 		thiscoupler->FmaxC = 850 * 1000;
 		thiscoupler->SpringKB = 9200 * 1000;
@@ -856,10 +847,9 @@ void physics::Vehicle::LoadFIZ_CntrlControllers(std::string const &line)
 
 	// horns
 	{
-		using enum horn_supply;
-		std::map<std::string, horn_supply, std::less<>> const hornsupplies{{"Pneumatic", air}, {"Electric", electric}};
+		std::map<std::string, horn_supply, std::less<>> const hornsupplies{{"Pneumatic", horn_supply::air}, {"Electric", horn_supply::electric}};
 		auto lookup = hornsupplies.find(extract_value("HornType", line));
-		hornSupply = lookup != hornsupplies.end() ? lookup->second : air;
+		hornSupply = lookup != hornsupplies.end() ? lookup->second : horn_supply::air;
 		lookup = hornsupplies.find(extract_value("Horn3Type", line));
 		Horn3Supply = lookup != hornsupplies.end() ? lookup->second : hornSupply;
 	}
@@ -1051,9 +1041,10 @@ void physics::Vehicle::LoadFIZ_CntrlStarts(std::string const &line)
 	}
 	// traction motor fans
 	{
+		using enum VehicleEnd;
 		auto lookup = starts.find(extract_value("MotorBlowersStart", line));
-		MotorBlowers[VehicleEnd::rear].start_type = lookup != starts.end() ? lookup->second : manual;
-		MotorBlowers[VehicleEnd::front].start_type = MotorBlowers[VehicleEnd::rear].start_type;
+		MotorBlowers[rear].start_type = lookup != starts.end() ? lookup->second : manual;
+		MotorBlowers[front].start_type = MotorBlowers[rear].start_type;
 	}
 	// what else the line contactors need to close
 	{
@@ -1160,13 +1151,6 @@ void physics::Vehicle::LoadFIZ_Power(std::string const &Line)
 
 	EnginePowerSource.SourceType = LoadFIZ_SourceDecode(extract_value("EnginePower", Line));
 	LoadFIZ_PowerParamsDecode(EnginePowerSource, "", Line);
-	/*
-	    if( ( EnginePowerSource.SourceType == TPowerSource::Generator )
-	     && ( EnginePowerSource.GeneratorEngine == TEngineType::WheelsDriven ) ) {
-	        // perpetuum mobile?
-	        ConversionError = 666;
-	    }
-	*/
 	if (Power == 0.0)
 	{
 		// jeśli nie ma mocy, np. rozrządcze EZT
@@ -1886,7 +1870,6 @@ void physics::Vehicle::LoadFIZ_WiperList(std::string const &Input)
 
 void physics::Vehicle::LoadFIZ_DimmerList(std::string const &Input)
 {
-	// extract_value(modernWpierListSize, "Size", Input, "");
 	extract_value(modernDimmerCanCycle, "Cycle", Input, "");
 	extract_value(modernDimmerDefaultPosition, "DefaultPos", Input, "");
 }

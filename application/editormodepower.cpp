@@ -198,6 +198,31 @@ bool editable(scene::basic_node const &Node, std::string &Reason)
 	return scene::Layers.editable(&Node, &Reason);
 }
 
+// the lines hung on a pole
+std::vector<powerline_node *> hungOn(powerpole_node const &Pole)
+{
+	std::vector<powerline_node *> hung;
+	for (auto *line : simulation::PowerLines.sequence())
+	{
+		if (shown(line) && std::ranges::any_of(line->Definition().points, [&Pole](powerline::LinePoint const &Point) { return Point.pole == Pole.name(); }))
+			hung.push_back(line);
+	}
+	return hung;
+}
+
+// of a pole and the lines hung on it, which deleting the pole changes, the first that can't be edited; nullptr if all can
+scene::basic_node const *lockedOf(powerpole_node const &Pole, std::string &Reason)
+{
+	if (false == editable(Pole, Reason))
+		return &Pole;
+	for (auto const *line : hungOn(Pole))
+	{
+		if (false == editable(*line, Reason))
+			return line;
+	}
+	return nullptr;
+}
+
 std::string end_problem(powerline::Conductor const &Wire, std::vector<glm::dvec3> const &Fixings, powerline::PoleSpec const &Spec);
 
 } // namespace
@@ -252,8 +277,7 @@ void power_editor::check_choice()
 		m_problem = STR("The catalogue has no poles of this kind");
 		return;
 	}
-	auto const text{powerline::PoleText(powerline::PoleEntry{.spec = powerline::Normalized(*spec)}, glm::dvec3{0.0})};
-	if (text != m_checked)
+	if (auto const text{powerline::PoleText(powerline::PoleEntry{.spec = powerline::Normalized(*spec)}, glm::dvec3{0.0})}; text != m_checked)
 	{
 		m_checked = text;
 		auto const built{powerline::BuildPole(PowerlineCatalogue(), *spec)};
@@ -416,28 +440,14 @@ void power_editor::turn_along(std::size_t const Index)
 namespace
 {
 
-// the states a conductor is checked in, as the design of a line takes them: the most sag at +40 C, the most pull at -25 C,
-// and both at -5 C under the normal ice where the catalogue gives its load (more than the bare conductor's)
+// the temperatures a conductor is checked at, as the design of a line takes them: the most sag at +40 C, the most pull at
+// -25 C (and both under the ice, powerline::WireStates())
 double constexpr kWarmest{40.0};
 double constexpr kColdest{-25.0};
-double constexpr kIced{-5.0};
 // m, the least height of a conductor over the ground when the catalogue has none (N SEP-E-003: 4.5 m and 0.5 m spare)
 double constexpr kGroundClearance{5.0};
-
-struct wire_state
-{
-	double temperature{0.0};
-	double load{1.0};
-};
-
-std::vector<wire_state> wire_states(powerline::Conductor const &Wire, double const Temperature)
-{
-	std::vector<wire_state> states;
-	states.emplace_back(Temperature, 1.0);
-	if (Wire.referenceLoad > 1.0)
-		states.emplace_back(kIced, Wire.referenceLoad);
-	return states;
-}
+// m, the shortest span between two poles: closer they stand at the same place
+double constexpr kLeastSpan{0.5};
 
 // a conductor of the span: between its fixing on the pole before and the one on the next pole, of the tension section of
 // those spans (the new one last)
@@ -464,11 +474,9 @@ std::string sag_problem(span_wire const &Span, double const GroundFrom, double c
 	auto const length{glm::length(plan(Span.to - Span.from))};
 	if (false == ruling.has_value() || length <= 0.0)
 		return STR("The conductor can't hang in this span");
-	for (auto const &state : wire_states(Span.wire, kWarmest))
+	for (auto const &state : powerline::WireStates(Span.wire, kWarmest))
 	{
-		auto const stress{powerline::StressAt(Span.wire, *ruling, state.temperature, state.load)};
-		auto const parameter{powerline::CatenaryParameter(Span.wire, stress, state.load)};
-		auto const least{powerline::LeastClearance(length, Span.to.y - Span.from.y, parameter, GroundFrom - Span.from.y, GroundTo - Span.from.y)};
+		auto const least{powerline::ClearanceIn(Span.wire, *ruling, state, length, Span.to.y - Span.from.y, GroundFrom - Span.from.y, GroundTo - Span.from.y)};
 		if (false == least.has_value())
 			return STR("The conductor can't hang in this span");
 		if (*least >= Clearance)
@@ -486,10 +494,7 @@ double greatest_tension(span_wire const &Span)
 	auto const ruling{powerline::RulingSpan(Span.section)};
 	if (false == ruling.has_value())
 		return 0.0;
-	double tension{0.0};
-	for (auto const &state : wire_states(Span.wire, kColdest))
-		tension = std::max(tension, powerline::TensionOf(Span.wire, powerline::StressAt(Span.wire, *ruling, state.temperature, state.load)));
-	return tension;
+	return powerline::GreatestTension(Span.wire, *ruling, kColdest);
 }
 
 powerline::Pull pull_toward(glm::dvec3 const &Fixing, glm::dvec3 const &Toward, double const Tension, double const Ground)
@@ -501,25 +506,17 @@ powerline::Pull pull_toward(glm::dvec3 const &Fixing, glm::dvec3 const &Toward, 
 }
 
 // an overhead low voltage line doesn't cross the wires of the catenary (PKP PLK Iet-107, 2.4.2): under an electrified
-// track it goes as a cable. Whether the span From-To crosses a contact wire of the scenery in plan
+// track it goes as a cable. Whether the span From-To crosses a contact wire of the scenery in plan, one placed from a template
+// (.inc) as well: its points are those of the scenery too
 bool crosses_catenary(glm::dvec3 const &From, glm::dvec3 const &To)
 {
 	return std::ranges::any_of(simulation::Traction.sequence(), [&From, &To](TTraction const *Piece) {
-		return Piece != nullptr && false == Piece->from_template() && Piece->visible() && powerline::CrossInPlan(From, To, Piece->pPoint1, Piece->pPoint2);
+		return Piece != nullptr && Piece->visible() && powerline::CrossInPlan(From, To, Piece->pPoint1, Piece->pPoint2);
 	});
 }
 
-// what a pole bears at its top as its maker gives it: the same every way for a round one, along and across the line for a
-// ZN one; Height above the ground, where the force is given
-struct pole_strength
-{
-	double along{0.0}; // N
-	double across{0.0}; // N
-	double height{0.0}; // m
-	bool round{true};
-};
-
-std::optional<pole_strength> strength_of(powerline::PoleSpec const &Spec)
+// what a pole of the Spec bears at its top as its maker gives it, from the catalogue
+std::optional<powerline::PoleStrength> strength_of(powerline::PoleSpec const &Spec)
 {
 	auto const &catalogue{PowerlineCatalogue()};
 	auto const depth{Spec.depth.has_value() ? *Spec.depth : catalogue.EmbedmentDepth(Spec.family).value_or(0.0)};
@@ -528,50 +525,32 @@ std::optional<pole_strength> strength_of(powerline::PoleSpec const &Spec)
 	{
 	case spun:
 		if (auto const *pole{catalogue.FindSpun(Spec.code)}; pole != nullptr)
-			return pole_strength{pole->force, pole->force, pole->length - depth, true};
+			return powerline::PoleStrength{pole->force, pole->force, pole->length - depth, true};
 		break;
 	case zn:
 		if (auto const *pole{catalogue.FindZn(Spec.code)}; pole != nullptr)
-			return pole_strength{pole->forceAlong, pole->forceAcross, pole->length - depth, false};
+			return powerline::PoleStrength{pole->forceAlong, pole->forceAcross, pole->length - depth, false};
 		break;
 	case lighting:
 		if (auto const *pole{catalogue.FindLighting(Spec.code)}; pole != nullptr && pole->force > 0.0)
-			return pole_strength{pole->force, pole->force, pole->length - depth, true};
+			return powerline::PoleStrength{pole->force, pole->force, pole->length - depth, true};
 		break;
 	case steel:
 		// the moment it bears at the foot, as a force at its top
 		if (auto const *pole{catalogue.FindSteel(Spec.code)}; pole != nullptr && pole->moment > 0.0 && pole->height > 0.0)
-			return pole_strength{pole->moment / pole->height, pole->moment / pole->height, pole->height, true};
+			return powerline::PoleStrength{pole->moment / pole->height, pole->moment / pole->height, pole->height, true};
 		break;
 	}
 	return std::nullopt;
 }
 
-// the force (N) the pulls bend the pole with at the height of its strength, and the force it bears that way; nullopt when
-// its maker gives none
-struct bending
-{
-	double force{0.0};
-	double bears{0.0};
-};
-
-std::optional<bending> bending_of(std::vector<powerline::Pull> const &Pulls, powerline::PoleSpec const &Spec, double const Yaw)
+// how the pulls bend a pole of the Spec; nullopt when its maker gives no strength
+std::optional<powerline::Bending> bending_of(std::vector<powerline::Pull> const &Pulls, powerline::PoleSpec const &Spec, double const Yaw)
 {
 	auto const strength{strength_of(Spec)};
-	if (false == strength.has_value() || strength->height <= 0.0 || strength->along <= 0.0 || strength->across <= 0.0)
+	if (false == strength.has_value())
 		return std::nullopt;
-	glm::dvec2 sum{0.0};
-	for (auto const &pull : Pulls)
-		sum += glm::dvec2{pull.towardX, pull.towardZ} * (pull.tension * pull.height / strength->height);
-	if (strength->round)
-		return bending{glm::length(sum), strength->along};
-	// the axes of the pole turned by its yaw round +y: x along the line, z across it
-	auto const yaw{glm::radians(Yaw)};
-	auto const along{std::abs(glm::dot(sum, glm::dvec2{std::cos(yaw), -std::sin(yaw)}))};
-	auto const across{std::abs(glm::dot(sum, glm::dvec2{std::sin(yaw), std::cos(yaw)}))};
-	if (along / strength->along >= across / strength->across)
-		return bending{along, strength->along};
-	return bending{across, strength->across};
+	return powerline::BendingOf(Pulls, *strength, Yaw);
 }
 
 // m, the spans a line is checked in for its ends: from the shortest to the longest of a low voltage line, by a step
@@ -586,7 +565,7 @@ std::string end_problem(powerline::Conductor const &Wire, std::vector<glm::dvec3
 {
 	if (Fixings.empty())
 		return {};
-	std::optional<bending> least;
+	std::optional<powerline::Bending> least;
 	for (int span = kShortestSpan; span <= kLongestSpan; span += kSpanStep)
 	{
 		span_wire const wire{Wire, glm::dvec3{0.0}, glm::dvec3{0.0}, glm::dvec3{0.0}, false, std::vector{static_cast<double>(span)}};
@@ -640,8 +619,14 @@ power_editor::span_verdict power_editor::check_span(span_target const &Target) c
 	auto const &before{*m_run_poles.back()};
 	auto const ground_before{before.Definition().position.y};
 	verdict.length = glm::length(plan(Target.foot - before.Definition().position));
+	// two poles at the same place have no span between them to hang
+	if (verdict.length < kLeastSpan)
+	{
+		verdict.problem = STR("This pole stands where the one before does: there is no span between them to hang");
+		return verdict;
+	}
 	auto const *chosen{chosen_conductor()};
-	if (Target.fixings.empty() || chosen == nullptr || verdict.length <= 0.0)
+	if (Target.fixings.empty() || chosen == nullptr)
 		return verdict;
 	// the conductors as run_to() hangs them: from each fixing of the first pole, or on from the end of each line of the run
 	std::vector<span_wire> wires;
@@ -1175,14 +1160,8 @@ void power_editor::remove_pole(powerpole_node &Pole, bool const WholeLines)
 	Pole.editorRemoved = true;
 	Pole.Hide();
 	// the lines hung on it lose their spans to it: a line through it parts in two, one ending on it gets shorter, one left
-	// without a span goes. WholeLines: the lines hung on it go as a whole
-	std::vector<powerline_node *> hung;
-	for (auto *line : simulation::PowerLines.sequence())
-	{
-		if (shown(line) && std::ranges::any_of(line->Definition().points, [&Pole](powerline::LinePoint const &Point) { return Point.pole == Pole.name(); }))
-			hung.push_back(line);
-	}
-	for (auto *line : hung)
+	// without a span goes, a part split off staying in the layer of its line. WholeLines: the lines hung on it go as a whole
+	for (auto *line : hungOn(Pole))
 	{
 		auto definition{line->Definition()};
 		auto parts{WholeLines ? std::vector<std::vector<powerline::LinePoint>>{} : parts_without(definition.points, Pole.name())};
@@ -1195,7 +1174,7 @@ void power_editor::remove_pole(powerpole_node &Pole, bool const WholeLines)
 		{
 			auto other{definition};
 			other.points = std::move(parts[part]);
-			create_line(other);
+			create_line(other)->layer(line->layer());
 		}
 		definition.points = std::move(parts.front());
 		redefine_line(*line, definition);
@@ -1211,9 +1190,9 @@ bool power_editor::delete_at_hand(bool const WholeLines)
 		pole = m_run_placed.back();
 	if (pole == nullptr)
 		return false;
-	if (std::string reason; false == editable(*pole, reason))
+	if (std::string reason; auto const *locked{lockedOf(*pole, reason)})
 	{
-		status(format(STR_C("\"%s\" can't be edited: %s"), pole->name().c_str(), reason.c_str()), true);
+		status(format(STR_C("\"%s\" can't be edited: %s"), locked->name().c_str(), reason.c_str()), true);
 		return true;
 	}
 	++m_group;
@@ -1243,7 +1222,7 @@ bool power_editor::pick_instance(scene::basic_node const *Node)
 {
 	if (Node == nullptr || Node->m_generated == false)
 		return false;
-	auto const poles{simulation::PowerPoles.sequence()};
+	auto const &poles{simulation::PowerPoles.sequence()};
 	auto const found{std::ranges::find_if(poles, [Node](powerpole_node const *Pole) { return Pole->Model() == Node && false == Pole->editorRemoved; })};
 	if (found == poles.end())
 		return false;
@@ -1261,9 +1240,14 @@ bool power_editor::delete_selected(bool const WholeLines)
 	auto const *node{m_selected_pole != nullptr ? static_cast<scene::basic_node const *>(m_selected_pole) : static_cast<scene::basic_node const *>(m_selected_line)};
 	if (node == nullptr)
 		return delete_at_hand(WholeLines);
-	if (std::string reason; false == editable(*node, reason))
+	// deleting a pole changes the lines hung on it too
+	std::string reason;
+	auto const *locked{m_selected_pole != nullptr ? lockedOf(*m_selected_pole, reason) : nullptr};
+	if (m_selected_pole == nullptr && false == editable(*node, reason))
+		locked = node;
+	if (locked != nullptr)
 	{
-		status(format(STR_C("\"%s\" can't be edited: %s"), node->name().c_str(), reason.c_str()), true);
+		status(format(STR_C("\"%s\" can't be edited: %s"), locked->name().c_str(), reason.c_str()), true);
 		return true;
 	}
 	++m_group;
@@ -1331,6 +1315,7 @@ bool power_editor::undo()
 
 void power_editor::status(std::string const &Text, bool const Error) const
 {
+	m_status = Text;
 	e.ui()->set_status(Text, Error);
 }
 
@@ -1461,16 +1446,17 @@ void power_editor::render_tool_options()
 {
 	if (auto const added{m_wizard.render()}; false == added.empty())
 		take_added_luminaire(added);
+	using enum page;
 	switch (m_page)
 	{
-	case page::low:
+	case low:
 		render_low_page();
 		return;
-	case page::medium:
+	case medium:
 		ImGui::SeparatorText(STR_C("SN: medium voltage"));
 		ImGui::TextWrapped("%s", STR_C("The medium voltage lines (15 to 30 kV) have no tools yet. The poles and the conductors of the catalogue are on the nN page."));
 		return;
-	case page::high:
+	case high:
 		ImGui::SeparatorText(STR_C("WN: high voltage"));
 		ImGui::TextWrapped("%s", STR_C("The high voltage lines (110 kV and over) have no tools yet. The poles and the conductors of the catalogue are on the nN page."));
 		return;
@@ -1508,8 +1494,7 @@ void power_editor::render_pole_options()
 	if (begin_fields("##powerpole", 0.40f))
 	{
 		field_row("Kind##powerfamily");
-		std::array<char const *, 4> const families{STR_C("Spun concrete (E)"), STR_C("Reinforced concrete (ZN)"), STR_C("Concrete lighting (EOP)"), STR_C("Steel lighting")};
-		if (ImGui::Combo("##powerfamily", &m_choice.family, families.data(), static_cast<int>(families.size())))
+		if (std::array<char const *, 4> const families{STR_C("Spun concrete (E)"), STR_C("Reinforced concrete (ZN)"), STR_C("Concrete lighting (EOP)"), STR_C("Steel lighting")}; ImGui::Combo("##powerfamily", &m_choice.family, families.data(), static_cast<int>(families.size())))
 		{
 			// a lighting pole carries a lamp and no conductor, a pole of the line its clamp
 			m_choice.code = 0;
@@ -1640,9 +1625,11 @@ void power_editor::render_pole_selection(powerpole_node &Pole)
 	ImGui::Text("%s %s", powerline::FamilyName(entry.spec.family).c_str(), entry.spec.code.c_str());
 	ImGui::Text(STR_C("Position: %.2f %.2f %.2f"), entry.position.x, entry.position.y, entry.position.z);
 	std::string reason;
-	auto const can{editable(Pole, reason)};
+	// turning or leaning moves the end fixings of the lines hung on the pole: as for deleting, a locked line locks the pole
+	auto const *locked{lockedOf(Pole, reason)};
+	auto const can{locked == nullptr};
 	if (false == can)
-		ImGui::TextDisabled(STR_C("Read only: %s"), reason.c_str());
+		ImGui::TextDisabled(STR_C("Read only: %s"), locked == &Pole ? reason.c_str() : format(STR_C("\"%s\" can't be edited: %s"), locked->name().c_str(), reason.c_str()).c_str());
 	ImGui::BeginDisabled(false == can);
 	auto yaw{static_cast<float>(entry.yaw)};
 	auto const turned{ImGui::DragFloat(STR_C("Turn (deg)##selectedyaw"), &yaw, 1.0f, -360.0f, 360.0f, "%.0f")};
@@ -1974,10 +1961,26 @@ bool power_editor::selftest_state(std::string_view const Command) const
 		auto const index{static_cast<std::size_t>(std::max(m_conductor, 0))};
 		WriteLog(format("SELFTEST powerstate: end problem [%s], weak poles %zu of %zu", index < m_end_problems.size() ? m_end_problems[index].c_str() : "-",
 		                static_cast<std::size_t>(std::ranges::count(m_weak_poles, true)), m_weak_poles.size()));
+		WriteLog(format("SELFTEST powerstate: status [%s]", m_status.c_str()));
 		WriteLog(format("SELFTEST powerstate: tool %d, run %zu poles, %zu placed, hover %s, selected %s, poles %zu, lines %zu", static_cast<int>(m_tool), m_run_poles.size(), m_run_placed.size(),
 		                m_hover_pole != nullptr ? m_hover_pole->name().c_str() : "none", m_selected_pole != nullptr ? m_selected_pole->name().c_str() : "none",
 		                static_cast<std::size_t>(std::ranges::count_if(simulation::PowerPoles.sequence(), [](powerpole_node const *Pole) { return false == Pole->editorRemoved; })),
 		                static_cast<std::size_t>(std::ranges::count_if(simulation::PowerLines.sequence(), [](powerline_node const *Line) { return shown(Line); }))));
+		return true;
+	}
+	if (Command == "powerlayers")
+	{
+		// the lines shown, with their poles and the files of their layers
+		for (auto const *line : simulation::PowerLines.sequence())
+		{
+			if (false == shown(line))
+				continue;
+			std::string poles;
+			for (auto const &point : line->Definition().points)
+				poles += format(" %s(%.0f,%.0f)", point.pole.c_str(), point.position.x, point.position.z);
+			auto const layer{scene::Layers.resolve(line->layer())};
+			WriteLog(format("SELFTEST powerlayers: %s [%s ] in \"%s\"", line->name().c_str(), poles.c_str(), scene::Layers.valid(layer) ? scene::Layers.layer(layer).name.c_str() : "-"));
+		}
 		return true;
 	}
 	if (Command == "powerdump")

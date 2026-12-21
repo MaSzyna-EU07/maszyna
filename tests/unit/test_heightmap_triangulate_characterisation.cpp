@@ -20,7 +20,12 @@ std::string dump(outline const &Outline) {
 	std::string out;
 	auto const indices{heightmap::triangulate(Outline)};
 	for (std::size_t i = 0; i < indices.size(); ++i)
-		out += std::format("{}{}", i > 0 ? (i % 3 == 0 ? "," : " ") : "", indices[i]);
+	{
+		char const *separator{""};
+		if (i > 0)
+			separator = (i % 3 == 0) ? "," : " ";
+		out += std::format("{}{}", separator, indices[i]);
+	}
 	return out;
 }
 
@@ -28,7 +33,13 @@ std::string dump(outline const &Outline) {
 outline randomOutline(std::mt19937 &Random, std::size_t const Count) { // NOSONAR: seeded, deterministic test data
 	outline result;
 	for (std::size_t i = 0; i < Count; ++i)
-		result.emplace_back(static_cast<double>(Random() % 9) - 4.0, static_cast<double>(Random() % 9) - 4.0);
+	{
+		// drawn in the order GCC and MSVC evaluated the arguments in, the second first, so the hash below stays; Clang evaluates them
+		// the other way round
+		auto const second{static_cast<double>(Random() % 9) - 4.0};
+		auto const first{static_cast<double>(Random() % 9) - 4.0};
+		result.emplace_back(first, second);
+	}
 	return result;
 }
 

@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include "utilities/parser.h"
+#include "utilities/transparenthash.h"
 #include "world/worldlogiccache.h"
 #include "world/worldsource.h"
 #include "simulation/regionrelease.h"
@@ -45,7 +46,7 @@ struct deserializer_state {
 	// what each of those statements made of the surroundings, for the source of the world format (world/worldsource.h)
 	std::vector<world_source::statement_surroundings> surroundings;
 	// the statement of each event recorded, by its name; npos for a name more than one statement gives
-	std::unordered_map<std::string, std::size_t> eventstatements;
+	std::unordered_map<std::string, std::size_t, transparent_string_hash, std::equal_to<>> eventstatements;
 	// the trainsets recorded
 	world_logic_cache::TrainsetRecording trainsets;
 	// what bound each pair of regions, for the log of the recording: the reason, the name of what bound it, the two regions
@@ -81,6 +82,9 @@ struct deserializer_state {
 	world_logic_cache::KeptStatements kept;
 	std::vector<world_logic_cache::segment> segments;
 	std::vector<std::size_t> order;
+	// for each segment, the place in the order of the last statement replayed from it, after which its tape goes; npos for a segment
+	// with a statement of a region, which a region loaded later may replay
+	std::vector<std::size_t> lastReplayed;
 	std::size_t ordercursor { 0 };
 	std::size_t replaysegment { static_cast<std::size_t>( -1 ) };
 	parser_tape::reader replayer;
@@ -145,7 +149,7 @@ public:
 	// the model goes to the layer given, or to the active one with none given
 	TAnimModel * create_model(std::string const &src, std::string const &name, const glm::dvec3 &position, scene::layer_handle Layer = null_handle);
 	// places the vehicles, given as their node statements, as a trainset on the path, while the simulation runs. returns: the vehicles made
-	std::vector<TDynamicObject *> insert_trainset(std::string const &Name, TTrack *Path, double const Offset, std::string const &Vehicles, bool const Reversed = false);
+	std::vector<TDynamicObject *> insert_trainset(std::string const &Name, TTrack *Path, double const Offset, std::string const &Consist, bool const Reversed = false);
 	// places the trainsets of the definition, written as in a scenery file (trainset ... endtrainset), while the simulation runs.
 	// nothing is placed if the definition holds anything else, or names a track which doesn't exist or a vehicle name in use.
 	// returns: the vehicles made
@@ -157,7 +161,8 @@ public:
 	// Context: placement in effect at the location of the directive. returns: number of created models and of skipped statements
 	std::pair<int, int> preview_include(std::string const &Directive, scene::layer_context const &Context, scene::layer_handle Layer, scene::instance_handle Instance);
 	// with world.regions: loads from the logic cache the regions around the vehicles which aren't loaded yet, looking once a second of
-	// the simulation time, so every run looks at the same moments. nothing once all are loaded, nor for a scenery loaded whole
+	// the simulation time, so every run looks at the same moments, and in every frame the regions which wait with launches of their
+	// events kept. nothing once all are loaded, nor for a scenery loaded whole
 	void update_regions( double Deltatime );
 	// with world.regions: the regions loaded after the start of a scenery loaded by regions, in groups each loaded at once, in the order
 	// they were loaded in; nullopt for a scenery loaded whole. a snapshot keeps them, as the tables of the scenery fill in that order
@@ -226,6 +231,9 @@ private:
     // loads the region of the vehicle the player starts in (-v, humanctrlvehicle, the snapshot), with the regions bound to it, if
     // it's a parked vehicle of a region which waits
     void load_start_vehicle_region();
+    // loads the regions which wait with the launches of their events kept (event_manager::launch_deferred()), with the regions bound
+    // to them, so the launches run in the next frame rather than when a vehicle comes near
+    void load_launched_regions();
     // the regions given which still wait, in their order
     std::vector<std::uint64_t> waiting_among( std::vector<std::uint64_t> const &Regions ) const;
     // restores class data from provided stream
@@ -265,7 +273,8 @@ private:
     TTractionPowerSource * deserialize_tractionpowersource( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data const &Nodedata );
     TMemCell * deserialize_memorycell( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data const &Nodedata );
     TEventLauncher * deserialize_eventlauncher( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data const &Nodedata );
-	TAnimModel * deserialize_model( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data const &Nodedata );
+	// Local, when given: where the instance is in the axes of the scenery, which on the plane is its location
+	TAnimModel * deserialize_model( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data const &Nodedata, glm::dvec3 *Local = nullptr );
 	// the 3d terrain model of the node: imported as shapes of the region, or passed over where its shapes come from elsewhere (the binary
 	// terrain, the cache of the shapes). returns: false when the model couldn't be loaded
 	bool readTerrainModel( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data const &Nodedata );
@@ -273,15 +282,15 @@ private:
 	bool importTerrainModel( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data const &Nodedata );
 	// loads a run of model instances straight from the text. returns: true if any were loaded, false if the definition at hand is left to the parser
 	bool deserialize_models( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data &Nodedata, std::size_t Line, std::streamoff Sourcebegin );
-	// makes model instance defined by a scenery file a part of the simulation
-	bool insert_model( TAnimModel *Instance, cParser const &Input, std::size_t Line, scene::source_span const &Span );
+	// makes model instance defined by a scenery file a part of the simulation; Local: where it is in the axes of the scenery
+	bool insert_model( TAnimModel *Instance, glm::dvec3 const &Local, cParser const &Input, std::size_t Line, scene::source_span const &Span );
 	// what the statement just read made of the surroundings, while the tape is recorded
-	world_source::statement_surroundings made_surroundings( std::string const &Token, std::optional<glm::dvec3> const &Location, world_logic_cache::context const &Context ) const;
+	world_source::statement_surroundings made_surroundings( std::string_view Token, std::optional<glm::dvec3> const &Location, world_logic_cache::context const &Context ) const;
     TDynamicObject * deserialize_dynamic( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data const &Nodedata );
     sound_source * deserialize_sound( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data const &Nodedata );
     void init_time();
     // skips content of stream until specified token
-    void skip_until( cParser &Input, std::string const &Token );
+    void skip_until( cParser &Input, std::string_view Token );
     // transforms provided location by specifed rotation and offset
     glm::dvec3 transform( glm::dvec3 Location, scene::scratch_data const &Scratchpad );
     void export_nodes_to_stream( std::ostream &, bool Dirty ) const;

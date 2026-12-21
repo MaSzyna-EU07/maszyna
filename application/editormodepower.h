@@ -177,6 +177,7 @@ struct power_editor
 	bool selftest(std::string const &Command, std::istringstream &Words);
 
   private:
+	mutable std::string m_status; // the last status told, for the self-test. NOSONAR: told and read on the UI thread only
 	// the parts of selftest(): the commands choosing things (false when the command isn't one of them), powerchoose,
 	// the commands writing the state in the log (the same), and powerlamp <What> on the Pole (true when it's done)
 	bool selftest_choice(std::string_view Command, std::istringstream &Words);

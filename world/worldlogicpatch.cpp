@@ -109,7 +109,7 @@ struct Transformations {
 	static Transformations Of(context const &Context) {
 		Transformations result;
 		if (Context.has_offset)
-			result.offsets.push_back({Context.offset_x, Context.offset_y, Context.offset_z});
+			result.offsets.emplace_back(std::array<double, 3>{Context.offset_x, Context.offset_y, Context.offset_z});
 		result.offsetsBelow = Context.has_offset;
 		if (Context.has_scale)
 			result.scales.push_back({Context.scale_x, Context.scale_y, Context.scale_z});
@@ -177,7 +177,7 @@ private:
 
 	void origin(std::array<double, 3> const &Offset) {
 		auto const top{offsets.empty() ? std::array<double, 3>{0.0, 0.0, 0.0} : offsets.back()};
-		offsets.push_back({Offset[0] + top[0], Offset[1] + top[1], Offset[2] + top[2]});
+		offsets.emplace_back(std::array<double, 3>{Offset[0] + top[0], Offset[1] + top[1], Offset[2] + top[2]});
 	}
 
 	void scale(std::array<float, 3> Factor) {
@@ -224,8 +224,7 @@ std::string emulate(std::string_view const Tape, std::span<statement const> cons
 	Result.contexts.clear();
 	for (std::size_t index = 0; index < Statements.size(); ++index) {
 		if (state.unknown) {
-			auto const guarded{std::ranges::any_of(Base.guarded, [index](std::pair<std::size_t, std::size_t> const &Range) { return index >= Range.first && index <= Range.second; })};
-			if (guarded)
+			if (std::ranges::any_of(Base.guarded, [index](std::pair<std::size_t, std::size_t> const &Range) { return index >= Range.first && index <= Range.second; }))
 				return "an include edited ends an origin or a scale it didn't begin";
 			state = Transformations::Of(Base.contexts[Base.statements[index].context]);
 		}
@@ -243,11 +242,12 @@ std::string const &nameOf(split_blocks const &Blocks, std::size_t const Index) {
 
 // whether the segment of the scenario holds statements of the included files, as a run of them too small to be shared: what makes it
 // shared once it is larger
-bool includedRun(std::string_view const Tape, std::string const &Scenario) {
+bool includedRun(std::string_view const Tape, std::string_view const Scenario) {
+	using enum parser_tape::entry_kind;
 	parser_tape::reader input{Tape};
-	while (input.next_kind() != parser_tape::entry_kind::token && input.next_kind() != parser_tape::entry_kind::end)
+	while (input.next_kind() != token && input.next_kind() != end)
 		input.pop();
-	if (input.next_kind() != parser_tape::entry_kind::token)
+	if (input.next_kind() != token)
 		return false;
 	input.pop();
 	auto const &name{input.file_name(input.current().file)};
@@ -376,7 +376,7 @@ std::string CachePatch::prepare() {
 		item.file = file.file;
 		item.before = file.before;
 		for (auto const &edit : file.edits)
-			item.edits.push_back({edit.begin, edit.end, edit.text});
+			item.edits.emplace_back(world_tape_patch::SpanEdit{edit.begin, edit.end, edit.text});
 	}
 	if (auto const failure{world_tape_patch::PrepareEdits(edits, request.sceneryFolder, request.loadTraction, prepared)}; !failure.empty())
 		return failure;
@@ -411,8 +411,7 @@ std::string CachePatch::wholeIncludes() const {
 }
 
 void CachePatch::patchOne(PatchedPart &Part) const {
-	auto const &listed{blocks.segments[Part.segment]};
-	if (listed.shared == 0)
+	if (auto const &listed{blocks.segments[Part.segment]}; listed.shared == 0)
 		Part.before = blocks.inline_tapes.substr(inlineOffsets[Part.segment], static_cast<std::size_t>(listed.size));
 	else if (auto const failure{world_logic_cache::read_shared_segment(segmentFolder, request.engine, listed.shared, listed.size, Part.before)}; !failure.empty()) {
 		Part.failure = failure;
@@ -528,8 +527,7 @@ std::string CachePatch::checkRegion(Edit const &Item, Placement const &Place) co
 	// where an include puts the nodes of its template depends on their kinds, on the parameters and on how far the template reaches,
 	// none of which the patch follows: the region of each of its statements would have to be worked out as the loader does. so an edit
 	// of an include holding a statement of a region (a node, a track, an event placed in one) is left to the compiler
-	auto const ofRegion{[&statements](std::size_t const Index) { return statements[Index].region != 0; }};
-	if (std::ranges::any_of(std::views::iota(Place.first, Place.last + 1), ofRegion))
+	if (auto const ofRegion{[&statements](std::size_t const Index) { return statements[Index].region != 0; }}; std::ranges::any_of(std::views::iota(Place.first, Place.last + 1), ofRegion))
 		return "an include edited holds statements of a region";
 	return {};
 }
@@ -546,8 +544,7 @@ std::string CachePatch::checkRegions() const {
 	}
 	// an include of a template which leaves a transformation open moves the statements after it, whose regions the patch doesn't work
 	// out again: a statement of a region whose transformation changed is left to the compiler
-	auto const &statements{blocks.statements.statements};
-	if (std::ranges::any_of(contexts, [&statements](auto const &Changed) { return statements[Changed.first].region != 0; }))
+	if (auto const &statements{blocks.statements.statements}; std::ranges::any_of(contexts,[&statements](auto const &Changed) { return statements[Changed.first].region != 0; }))
 		return "a transformation edited moves a statement of a region";
 	return {};
 }
@@ -625,14 +622,15 @@ std::string CachePatch::write(std::vector<world_logic_cache::segment> const &Seg
 } // namespace
 
 std::string KindRefusal(std::vector<FileEdits> const &Files) {
+	using enum world_logic_patch::EditKind;
 	for (auto const &file : Files) {
 		for (auto const &edit : file.edits) {
 			auto const replaced{edit.begin < edit.end && !edit.text.empty()};
-			if (edit.kind == EditKind::other)
+			if (edit.kind == other)
 				return std::format(R"("{}": text added or a shape)", file.file);
-			if (edit.kind == EditKind::node && !replaced)
+			if (edit.kind == node && !replaced)
 				return std::format(R"("{}": a node added or removed)", file.file);
-			if (edit.kind == EditKind::include && !replaced)
+			if (edit.kind == include && !replaced)
 				return std::format(R"("{}": an include added or removed)", file.file);
 		}
 	}
@@ -647,8 +645,7 @@ std::string CheckBaseline(split_blocks const &Blocks, Request const &Request, st
 		if (found == Blocks.files.end())
 			return std::format(R"(the file "{}" isn't among the files of the cache)", file.file);
 		auto const index{static_cast<std::size_t>(found - Blocks.files.begin())};
-		auto const &stamp{Blocks.stamps[index]};
-		if (stamp.size != file.before.size() || stamp.content != world_logic_cache::fnv1a(file.before))
+		if (auto const &stamp{Blocks.stamps[index]}; stamp.size != file.before.size() || stamp.content != world_logic_cache::fnv1a(file.before))
 			return std::format(R"(the cache wasn't made of the text of "{}" the save started from)", file.file);
 		Indices.push_back(index);
 		written[index] = true;
