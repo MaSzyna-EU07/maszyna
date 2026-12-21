@@ -7,8 +7,7 @@ obtain one at
 http://mozilla.org/MPL/2.0/.
 */
 
-#ifndef PYINT_H
-#define PYINT_H
+#pragma once
 
 #ifdef _POSIX_C_SOURCE
 #undef _POSIX_C_SOURCE
@@ -31,6 +30,7 @@ http://mozilla.org/MPL/2.0/.
 #ifdef _DEBUG
 #undef _DEBUG // bez tego macra Py_DECREF powoduja problemy przy linkowaniu
 #include "Python.h"
+#include "utilities/stringhash.h"
 #define _DEBUG
 #else
 #include "Python.h"
@@ -50,7 +50,9 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Classes.h"
 #include "utilities/utilities.h"
 #include "model/Texture.h"
+#include <string_view>
 #include <thread>
+#include <vector>
 
 #define PyGetFloat(param) PyFloat_FromDouble(param)
 #define PyGetBool(param) param ? Py_True : Py_False
@@ -80,8 +82,18 @@ class render_task
 
   public:
 	// constructors
-	render_task(PyObject *Renderer, std::shared_ptr<dictionary_source> Input, std::shared_ptr<python_rt> Target) : m_renderer(Renderer), m_input(Input), m_target(Target) {}
+	render_task(std::string_view Renderer, std::shared_ptr<dictionary_source> Input, std::shared_ptr<python_rt> Target) : m_renderername(Renderer), m_input(Input), m_target(Target) {}
 	// methods
+	auto renderer_name() const -> std::string const &
+	{
+		return m_renderername;
+	}
+	// the renderer of the task, found by the worker before run(). returns: whether there is one
+	auto use_renderer(PyObject *Renderer) -> bool
+	{
+		m_renderer = Renderer;
+		return m_renderer != nullptr;
+	}
 	void run();
 	// uploads the image on the drawing thread
 	void upload() const;
@@ -98,6 +110,7 @@ class render_task
 
   private:
 	// members
+	std::string m_renderername;
 	PyObject *m_renderer{nullptr};
 	std::shared_ptr<dictionary_source> m_input{nullptr};
 	std::shared_ptr<python_rt> m_target{nullptr};
@@ -142,18 +155,32 @@ class python_taskqueue
 	using rendertask_sequence = threading::lockable<std::deque<std::shared_ptr<render_task>>>;
 	using uploadtask_sequence = threading::lockable<std::deque<std::shared_ptr<render_task>>>;
 	// methods
+	// the renderer of that name, loaded the first time it's asked for. called by a worker, which holds the gil
 	auto fetch_renderer(std::string const &Renderer) -> PyObject *;
+	// runs the script of a screen in globals of its own, which start as a copy of those of abstractscreenrenderer. returns
+	// them (a new reference), nullptr on failure
+	auto run_screen_file(std::string_view File, std::string_view Path) -> PyObject *;
 	void run(GLFWwindow *Context, rendertask_sequence &Tasks, uploadtask_sequence &Upload_Tasks, threading::condition_variable &Condition, std::atomic<bool> const &Exit);
 	void error();
+	// a task taken from the queue run with the gil held: its python code, the image uploaded by the worker with a context of its
+	// own (Uploads), then handed to the drawing thread; dropped without a renderer (its script failed)
+	void executeTask(std::shared_ptr<render_task> const &Task, bool const Uploads, uploadtask_sequence &Upload_Tasks);
 
 	// members
 	PyObject *m_main{nullptr};
+	// the builtins of the screens: python's own, and the names defined by the screens loaded so far, the last one's when
+	// several define a name. a screen finds there a name it reads but doesn't define itself, as it did when all the screens
+	// ran in __main__ and one could rebind the names of another. python's own builtins are not overwritten by them. a name is
+	// shared by reference as it is once its screen has loaded: a screen rebinding it later (global in a method) changes it
+	// for itself only, while a change to a shared object (a dict, a list) is seen by all. made with the first screen
+	PyObject *m_screenbuiltins{nullptr};
+	std::vector<PyObject *> m_screenglobals; // the globals of each screen file, kept as long as its classes are
 	PyObject *m_stderr{nullptr};
 	PyThreadState *m_mainthread{nullptr};
 	worker_array m_workers;
 	threading::condition_variable m_condition; // wakes up the workers
 	std::atomic<bool> m_exit{false}; // signals the workers to quit
-	std::unordered_map<std::string, PyObject *> m_renderers; // cache of python classes
+	std::unordered_map<std::string, PyObject *, string_hash, std::equal_to<>> m_renderers; // cache of python classes, used by the workers with the gil
 	rendertask_sequence m_tasks;
 	uploadtask_sequence m_uploadtasks;
 	bool m_initialized{false};
@@ -164,5 +191,3 @@ class python_external_utils
   public:
 	static std::vector<std::string> PyObjectToStringArray(PyObject *pyList);
 };
-
-#endif

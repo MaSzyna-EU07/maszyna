@@ -34,6 +34,9 @@ std::string station_key(std::string_view Name);
 bool same_station(std::string_view Left, std::string_view Right);
 // whether the W4 text, as an event or a memory cell holds it, is for the station of given name, in any spelling of the two
 bool stop_point_is_for(std::string_view Text, std::string_view Station);
+// the station of a W4 text, as written: what follows the prefix, cut at the '#' which only makes the text unique, without the
+// spaces at its end. empty for a text which isn't a W4 one
+std::string stop_point_station(std::string_view Text);
 // the name for the player: utf-8, with its letters, underscores as spaces
 std::string station_caption(std::string const &Name);
 

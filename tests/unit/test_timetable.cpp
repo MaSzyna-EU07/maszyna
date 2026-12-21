@@ -2,7 +2,7 @@
 #include "doctest.h"
 #include "vehicle.h"
 
-#include "McZapkie/MOVER.h"
+#include "physics/vehicle.h"
 #include "utilities/utilities.h"
 #include "vehicle/timetableservice.h"
 #include "world/timetablereader.h"
@@ -12,6 +12,7 @@
 #include <format>
 #include <fstream>
 #include <sstream>
+#include <string_view>
 
 // the timetables of the trains (<train>.txt next to the scenery, world/timetablereader.cpp) and the service flags they
 // give the AI driver (eu07/maszyna#95): the reader as it was, the flags of the header and of the stations, and what
@@ -46,9 +47,11 @@ std::string const timetable_text{
     "[       |     | %WARE3%                          2    |    |        ]\n"
     "[_______|_____|__________________________________2_________|________]\n"};
 
-std::string replaced(std::string Text, std::string const &Key, std::string const &Value) {
-	for (auto at{Text.find(Key)}; at != std::string::npos; at = Text.find(Key, at + Value.size())) {
+std::string replaced(std::string Text, std::string_view const Key, std::string_view const Value) {
+	auto at{Text.find(Key)};
+	while (at != std::string::npos) {
 		Text.replace(at, Key.size(), Value);
+		at = Text.find(Key, at + Value.size());
 	}
 	return Text;
 }
@@ -91,7 +94,11 @@ std::string contents(Mtable::timetable_data const &Data) {
 }
 
 std::string flags_text(service_flags const &Flags) {
-	auto const one{[](tristate const Flag) { return Flag == tristate::unset ? '-' : Flag == tristate::yes ? 'y' : 'n'; }};
+	auto const one{[](tristate const Flag) {
+		if (Flag == tristate::unset)
+			return '-';
+		return Flag == tristate::yes ? 'y' : 'n';
+	}};
 	return {one(Flags.central_doors), one(Flags.doorstep), one(Flags.conductor), one(Flags.brake_test)};
 }
 
@@ -264,25 +271,26 @@ TEST_CASE("timetable: the entry whose flags hold at the stop and on the way") {
 }
 
 TEST_CASE("timetable: the AI opens the doors from the cab as the vehicle and the timetable say") {
+	using enum control_t;
 	test::vehicle unit{test::definition::load("wagon")};
 	auto const central{flags(yes, unset, unset, unset)};
 	auto const notcentral{flags(no, unset, unset, unset)};
 
-	unit->Doors.open_control = control_t::driver;
-	CHECK(timetable::opens_doors(unit.mover(), {}));
-	CHECK(timetable::opens_doors(unit.mover(), notcentral)); // the driver's doors open only from the cab
-	unit->Doors.open_control = control_t::conductor;
-	CHECK(timetable::opens_doors(unit.mover(), {}));
+	unit->Doors.open_control = driver;
+	CHECK(timetable::opens_doors(unit.physics(), {}));
+	CHECK(timetable::opens_doors(unit.physics(), notcentral)); // the driver's doors open only from the cab
+	unit->Doors.open_control = conductor;
+	CHECK(timetable::opens_doors(unit.physics(), {}));
 	// doors of mixed control are left to the passengers, unless the timetable has the driver open them all
-	unit->Doors.open_control = control_t::mixed;
-	CHECK_FALSE(timetable::opens_doors(unit.mover(), {}));
-	CHECK_FALSE(timetable::opens_doors(unit.mover(), notcentral));
-	CHECK(timetable::opens_doors(unit.mover(), central));
+	unit->Doors.open_control = mixed;
+	CHECK_FALSE(timetable::opens_doors(unit.physics(), {}));
+	CHECK_FALSE(timetable::opens_doors(unit.physics(), notcentral));
+	CHECK(timetable::opens_doors(unit.physics(), central));
 	// the passengers' own doors and the automatic ones can't be opened from the cab
-	unit->Doors.open_control = control_t::passenger;
-	CHECK_FALSE(timetable::opens_doors(unit.mover(), central));
-	unit->Doors.open_control = control_t::autonomous;
-	CHECK_FALSE(timetable::opens_doors(unit.mover(), central));
+	unit->Doors.open_control = passenger;
+	CHECK_FALSE(timetable::opens_doors(unit.physics(), central));
+	unit->Doors.open_control = autonomous;
+	CHECK_FALSE(timetable::opens_doors(unit.physics(), central));
 }
 
 TEST_CASE("timetable: the doorsteps, the conductor and the brake test as the timetable says") {
@@ -330,7 +338,7 @@ TEST_CASE("timetable: the timetables of the game, when asked for") {
 		for (auto i{0}; i <= data.StationCount; ++i) {
 			CHECK(data.TimeTable[i].flags.empty());
 		}
-		dump += std::format("== {} error {}\n", name, error) + contents(data);
+		dump += std::format("== {} error {}\n{}", name, error, contents(data));
 	}
 	MESSAGE(std::format("{} files, {} read as timetables", files.size(), timetables));
 	if (auto const *output{std::getenv("EU07_UNIT_TESTS_TIMETABLES_DUMP")}; output != nullptr) {

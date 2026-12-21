@@ -98,8 +98,8 @@ class pass_list
 
 	VkDevice m_device{VK_NULL_HANDLE};
 	float m_period{1.f}; // ns per tick
-	std::uint64_t m_mask{~0ull}; // the valid bits of the timestamps
-	std::uint64_t m_asyncmask{~0ull}; // those of the compute queue
+	std::uint64_t m_mask{~0ULL}; // the valid bits of the timestamps
+	std::uint64_t m_asyncmask{~0ULL}; // those of the compute queue
 	std::vector<frame_queries> m_frames;
 	command_stream *m_commands{nullptr};
 	command_stream *m_graphics{nullptr}; // the stream of the graphics queue, while the passes go to the compute one
@@ -112,6 +112,10 @@ class pass_list
 	std::string describe_checkpoint(std::uint64_t Marker) const;
 	// averaged times of the parts, ms
 	std::vector<std::pair<std::string, double>> m_times;
+	// the number of the collected frame each of m_times was last measured in: a pass which doesn't run every frame (the noise of
+	// the clouds, the environment map) keeps its last time, which info() says is old
+	std::vector<std::uint64_t> m_timesseen;
+	std::uint64_t m_collected{0};
 	std::vector<std::pair<std::string, double>> m_asynctimes; // of the compute queue
 	double m_framems{0.0};
 };

@@ -39,6 +39,12 @@ public:
 // methods
     TGauge() = default;
     explicit TGauge( sound_source const &Soundtemplate );
+    // sound_source declares its destructor, so it has no move of its own and is copied: say the move can't throw
+    TGauge( TGauge const & ) = default;
+    TGauge &operator=( TGauge const & ) = default;
+    TGauge( TGauge && ) noexcept = default;
+    TGauge &operator=( TGauge && ) noexcept = default;
+    ~TGauge() = default;
 
     inline
     void Clear() {
@@ -55,10 +61,10 @@ public:
     float GetValue() const;
     float GetDesiredValue() const;
     void Update( bool const Power = true );
-    void AssignFloat(float *fValue);
-    void AssignDouble(double *dValue);
-    void AssignInt(int *iValue);
-    void AssignBool(bool *bValue);
+    void AssignFloat(float const *fValue);
+    void AssignDouble(double const *dValue);
+    void AssignInt(int const *iValue);
+    void AssignBool(bool const *bValue);
     void UpdateValue();
     void AssignState( bool const *State );
     // copies of the control animated along with it, from its definitions marked duplicate: yes
@@ -142,10 +148,10 @@ private:
     char m_datatype { '\0' }; // typ zmiennej parametru: f-float, d-double, i-int, b-bool; none until one is assigned
     union {
         // wskaźnik na parametr pokazywany przez animację
-        float *fData;
-        double *dData { nullptr };
-        int *iData;
-        bool *bData;
+        float const *fData;
+        double const *dData { nullptr };
+        int const *iData;
+        bool const *bData;
     };
     bool m_state { false }; // visibility of the control's submodel(s); false : default, true: active
     bool const *m_stateinput { nullptr }; // bound variable determining visibility of the control's submodel(s)

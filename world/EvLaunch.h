@@ -25,8 +25,6 @@ class TEventLauncher : public scene::basic_node {
 public:
 // constructor
     explicit TEventLauncher( scene::node_data const &Nodedata ) : basic_node( Nodedata ) {}
-    // legacy constructor
-    TEventLauncher() = default;
 
 // methods
     bool Load( cParser *parser );
@@ -39,6 +37,11 @@ public:
         return iKey; }
     bool IsGlobal() const;
     bool IsRadioActivated() const;
+    // what check_activation() counts the time with, kept and put back by a simulation snapshot
+    double timer() const {
+        return UpdatedTime; }
+    void timer( double const Time ) {
+        UpdatedTime = Time; }
 // members
     std::string asEvent1Name;
     std::string asEvent2Name;

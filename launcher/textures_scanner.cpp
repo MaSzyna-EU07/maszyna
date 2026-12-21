@@ -144,13 +144,6 @@ void ui::vehicles_bank::parse_texture_info(const std::string &target, const std:
 
 	set.skin = ToLower(target);
 	erase_extension(set.skin);
-	/*
-	std::istringstream tex_stream(target);
-	std::string texture;
-	while (std::getline(tex_stream, texture, '|')) {
-		set.skins.push_back(ctx_path / ToLower(texture));
-	}
-	*/
 
 	group_map[set.group].insert(vehicle);
 	vehicle->matching_skinsets.push_back(std::make_shared<skin_set>(std::move(set)));
@@ -172,13 +165,13 @@ std::shared_ptr<ui::skin_meta> ui::vehicles_bank::parse_meta(const std::string &
 	std::getline(stream, meta->texture_author, ',');
 	std::getline(stream, meta->photo_author, ',');
 
-	meta->name = win1250_to_utf8(meta->name);
-	meta->short_id = win1250_to_utf8(meta->short_id);
-	meta->location = win1250_to_utf8(meta->location);
-	meta->rev_date = win1250_to_utf8(meta->rev_date);
-	meta->rev_company = win1250_to_utf8(meta->rev_company);
-	meta->texture_author = win1250_to_utf8(meta->texture_author);
-	meta->photo_author = win1250_to_utf8(meta->photo_author);
+	meta->name = data_text_to_utf8(meta->name);
+	meta->short_id = data_text_to_utf8(meta->short_id);
+	meta->location = data_text_to_utf8(meta->location);
+	meta->rev_date = data_text_to_utf8(meta->rev_date);
+	meta->rev_company = data_text_to_utf8(meta->rev_company);
+	meta->texture_author = data_text_to_utf8(meta->texture_author);
+	meta->photo_author = data_text_to_utf8(meta->photo_author);
 
 	meta->search_lowered +=
 	        ToLower("n:" + meta->name + ":i:" + meta->short_id + ":d:" + meta->location +

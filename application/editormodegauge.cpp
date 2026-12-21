@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/editormodegauge.h"
 #include "editor/editorTrack.hpp"
 #include "application/editoruilayer.h"
+#include "application/editormodeshared.h"
 #include "editor/editorFormat.hpp"
 #include "editor/editorGauge.hpp"
 #include "editor/editorGeometry.hpp"
@@ -24,6 +25,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/Track.h"
 #include "imgui/imgui.h"
 #include "utilities/translation.h"
+#include <format>
 #include <glm/gtc/type_ptr.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <algorithm>
@@ -34,6 +36,7 @@ http://mozilla.org/MPL/2.0/.
 #include <optional>
 #include <unordered_map>
 #include <unordered_set>
+#include <array>
 
 using geometry::plan_of;
 
@@ -78,7 +81,9 @@ gauge_line make_line(editor_track::route &Route, gauge::profile const &Profile)
 	line.samples = editor_track::sample_route(Route, 1.0);
 	line.route = Route;
 	bool const road{Profile.kind == gauge::kind::road};
-	std::vector<double> chainage, curvature, cant;
+	std::vector<double> chainage;
+	std::vector<double> curvature;
+	std::vector<double> cant;
 	for (auto &sample : line.samples)
 	{
 		if (false == road)
@@ -103,7 +108,7 @@ gauge::profile const *outline_of(gauge::choice const &Choice, TTrack const &Trac
 	if (profile == Choice.road)
 	{
 		auto name{editor_track::material_name(Track.m_material1)};
-		std::transform(name.begin(), name.end(), name.begin(), [](unsigned char const C) { return static_cast<char>(std::tolower(C)); });
+		std::ranges::transform(name, name.begin(), [](unsigned char const C) { return static_cast<char>(std::tolower(C)); });
 		if (name.find("chodnik") != std::string::npos)
 			return nullptr;
 	}
@@ -127,11 +132,11 @@ std::vector<gauge_line> scenery_lines(gauge::choice const &Choice)
 {
 	std::vector<gauge_line> lines;
 	std::unordered_set<TTrack const *> visited;
-	auto const seen{[&](editor_track::route_span const &Span) { return visited.count(Span.track) > 0; }};
-	auto const checked{[&](TTrack const *Track) { return Track != nullptr && editor_track::is_supported(*Track) && outline_of(Choice, *Track) != nullptr; }};
+	auto const seen{[&](editor_track::route_span const &Span) { return visited.contains(Span.track); }};
+	auto const checked{[&Choice](TTrack const *Track) { return Track != nullptr && editor_track::is_supported(*Track) && outline_of(Choice, *Track) != nullptr; }};
 	for (auto *track : simulation::Paths.sequence())
 	{
-		if (false == checked(track) || visited.count(track) > 0)
+		if (false == checked(track) || visited.contains(track))
 			continue;
 		auto route{editor_track::run_route(*track, 1e7)};
 		// the line may run on over the paths already covered, one of them is enough for the widening ahead of a curve
@@ -149,7 +154,7 @@ std::vector<gauge_line> scenery_lines(gauge::choice const &Choice)
 		if (checked(track) && track->eType == tt_Switch)
 		{
 			editor_track::route route;
-			route.spans.push_back({track, 1, true});
+			route.spans.emplace_back(track, 1, true);
 			lines.push_back(make_line(route, *outline_of(Choice, *track)));
 		}
 	return lines;
@@ -167,7 +172,7 @@ public:
 				// with the room for the widening in the sharpest curves on the largest cant
 				m_margin = std::max(m_margin, gauge::widest(*Lines[line].profile) + Lines[line].sections[i].base + 1.2);
 				auto const point{plan_of(Lines[line].samples[i].position)};
-				m_cells[key(point, cell)].push_back({line, i});
+				m_cells[key(point, cell)].emplace_back(entry{line, i});
 				m_regions.insert(key(point, region));
 			}
 	}
@@ -186,7 +191,7 @@ public:
 		auto const to{index(center + reach, cell)};
 		for (auto x = from.x; x <= to.x; ++x)
 			for (auto y = from.y; y <= to.y; ++y)
-				if (m_cells.count(key(x, y)) > 0)
+				if (m_cells.contains(key(x, y)))
 					return true;
 		return false;
 	}
@@ -200,7 +205,7 @@ public:
 		auto const to{index(center + reach, region)};
 		for (auto x = from.x; x <= to.x; ++x)
 			for (auto y = from.y; y <= to.y; ++y)
-				if (m_regions.count(key(x, y)) > 0)
+				if (m_regions.contains(key(x, y)))
 					return true;
 		return false;
 	}
@@ -229,9 +234,9 @@ public:
 					auto const distance{glm::length2(plan_of(sample(candidate).position) - point)};
 					if (distance > m_margin * m_margin)
 						continue;
-					auto const same{std::find_if(nearest.begin(), nearest.end(), [&](auto const &Other) { return Other.first.line == candidate.line; })};
+					auto const same{std::ranges::find_if(nearest, [&](auto const &Other) { return Other.first.line == candidate.line; })};
 					if (same == nearest.end())
-						nearest.push_back({candidate, distance});
+						nearest.emplace_back(std::pair<entry, double>{candidate, distance});
 					else if (distance < same->second)
 						*same = {candidate, distance};
 				}
@@ -273,8 +278,8 @@ private:
 	}
 	static std::uint64_t key(glm::dvec2 const &Point, double const Size)
 	{
-		auto const cell{index(Point, Size)};
-		return key(cell.x, cell.y);
+		auto const gridCell{index(Point, Size)};
+		return key(gridCell.x, gridCell.y);
 	}
 	editor_track::route_sample const &sample(entry const &Entry) const
 	{
@@ -283,7 +288,7 @@ private:
 
 	std::vector<gauge_line> const &m_lines;
 	double m_margin{0.0};
-	mutable std::vector<gauge::place> m_ring; // reused by the checks
+	mutable std::vector<gauge::place> m_ring; // reused by the checks // NOSONAR: the checks of a corridor run on the UI thread only
 	std::unordered_map<std::uint64_t, std::vector<entry>> m_cells;
 	std::unordered_set<std::uint64_t> m_regions;
 };
@@ -312,7 +317,7 @@ template <typename Visitor> void visit_triangles(TSubModel *Submodel, glm::dmat4
 		{
 			auto const &vertices{GfxRenderer->Vertices(submodel->m_geometry.handle)};
 			auto const &indices{GfxRenderer->Indices(submodel->m_geometry.handle)};
-			auto const corner{[&](std::size_t const Index) { return glm::dvec3(matrix * glm::dvec4(glm::dvec3(vertices[Index].position), 1.0)); }};
+			auto const corner{[&matrix, &vertices](std::size_t const Index) { return glm::dvec3(matrix * glm::dvec4(glm::dvec3(vertices[Index].position), 1.0)); }};
 			auto const count{indices.empty() ? vertices.size() : indices.size()};
 			for (std::size_t i = 0; i + 2 < count; i += 3)
 			{
@@ -329,8 +334,7 @@ template <typename Visitor> void visit_triangles(TSubModel *Submodel, glm::dmat4
 // the triangle enters the gauge when any point of a grid spread over it does; the deepest such point goes to the hit
 void scan_triangle(corridor const &Space, glm::dvec3 const &A, glm::dvec3 const &B, glm::dvec3 const &C, gauge_tool::gauge_hit &Hit)
 {
-	auto const middle{(A + B + C) / 3.0};
-	if (false == Space.close(middle, std::max({glm::distance(middle, A), glm::distance(middle, B), glm::distance(middle, C)})))
+	if (auto const middle{(A + B + C) / 3.0}; false == Space.close(middle, std::max({glm::distance(middle, A), glm::distance(middle, B), glm::distance(middle, C)})))
 		return;
 	auto const edge{std::max({glm::distance(A, B), glm::distance(B, C), glm::distance(C, A)})};
 	auto const steps{std::clamp(static_cast<int>(std::ceil(edge / 0.5)), 1, 24)};
@@ -361,7 +365,7 @@ void scan_model(corridor const &Space, TAnimModel &Instance, std::vector<gauge_t
 	if (false == Space.nearby(Instance.location(), Instance.radius()))
 		return;
 	gauge_tool::gauge_hit hit{Instance.name(), Instance.location()};
-	visit_triangles(Instance.Model()->GetSMRoot(), placement(Instance), [&](glm::dvec3 const &A, glm::dvec3 const &B, glm::dvec3 const &C) { scan_triangle(Space, A, B, C, hit); });
+	visit_triangles(Instance.Model()->GetSMRoot(), placement(Instance), [&Space, &hit](glm::dvec3 const &A, glm::dvec3 const &B, glm::dvec3 const &C) { scan_triangle(Space, A, B, C, hit); });
 	if (hit.depth > 0.0)
 		Hits.push_back(std::move(hit));
 }
@@ -384,7 +388,7 @@ void scan_sweep(corridor const &Space, sweep_node &Sweep, std::vector<gauge_tool
 
 void sort_hits(std::vector<gauge_tool::gauge_hit> &Hits)
 {
-	std::sort(Hits.begin(), Hits.end(), [](auto const &Left, auto const &Right) { return Left.depth > Right.depth; });
+	std::ranges::sort(Hits, [](auto const &Left, auto const &Right) { return Left.depth > Right.depth; });
 }
 
 // the models entering the gauge, the deepest first
@@ -403,7 +407,7 @@ void scan_models(corridor const &Space, std::vector<gauge_tool::gauge_hit> &Hits
 void build_tunnel(gauge_line const &Line, std::vector<glm::dvec3> &Surface, std::vector<glm::dvec3> &Edges)
 {
 	std::vector<gauge::place> places;
-	auto const ring{[&](std::size_t const Index) {
+	auto const ring{[&Line, &places](std::size_t const Index) {
 		gauge::ring(*Line.profile, Line.sections[Index], places);
 		auto const &sample{Line.samples[Index]};
 		auto const normal{corridor::normal(sample)};
@@ -442,9 +446,9 @@ bool edit_points(std::vector<gauge::profile::point> &Points)
 	ImGui::Columns(3, "gaugeoutline", false);
 	ImGui::SetColumnWidth(0, 110.0f);
 	ImGui::SetColumnWidth(1, 110.0f);
-	ImGui::TextDisabled(STR_C("Half-width"));
+	ImGui::TextDisabled("%s", STR_C("Half-width"));
 	ImGui::NextColumn();
-	ImGui::TextDisabled(STR_C("Height"));
+	ImGui::TextDisabled("%s", STR_C("Height"));
 	ImGui::NextColumn();
 	ImGui::NextColumn();
 	for (int i = 0; i < static_cast<int>(Points.size()); ++i)
@@ -454,22 +458,27 @@ bool edit_points(std::vector<gauge::profile::point> &Points)
 		ImGui::SetNextItemWidth(-1.0f);
 		ImGui::InputDouble("##width", &point.half_width, 0.0, 0.0, "%.3f");
 		edited |= ImGui::IsItemDeactivatedAfterEdit();
+		item_tooltip("How far the point of the outline is from the track axis (a road: from the edge of the carriageway), in m");
 		ImGui::NextColumn();
 		ImGui::SetNextItemWidth(-1.0f);
 		ImGui::InputDouble("##height", &point.height, 0.0, 0.0, "%.3f");
 		edited |= ImGui::IsItemDeactivatedAfterEdit();
+		item_tooltip("How high the point of the outline is above the rail top (a road: above the road), in m");
 		ImGui::NextColumn();
 		if (ImGui::SmallButton("+"))
 		{
 			auto const &next{Points[std::min<std::size_t>(i + 1, Points.size() - 1)]};
 			Points.insert(Points.begin() + i + 1, {0.5 * (point.half_width + next.half_width), 0.5 * (point.height + next.height)});
-			inserted = edited = true;
+			edited = true;
+			inserted = edited;
 		}
 		if (ImGui::IsItemHovered())
-			ImGui::SetTooltip(STR_C("Insert a point after this one"));
+			ImGui::SetTooltip("%s", STR_C("Insert a point after this one"));
 		ImGui::SameLine();
 		if (Points.size() > 2 && ImGui::SmallButton("x"))
 			remove = i;
+		if (Points.size() > 2)
+			item_tooltip("Removes this point from the outline");
 		ImGui::NextColumn();
 		ImGui::PopID();
 		if (inserted)
@@ -509,8 +518,8 @@ void gauge_sketch(gauge::profile const &Profile)
 	auto *draw{ImGui::GetWindowDrawList()};
 	draw->AddRectFilled(low, ImVec2(low.x + width, low.y + height), ImGui::GetColorU32(ImGuiCol_FrameBg), 4.0f);
 	// ballast, a sleeper and the two rails
-	ImVec2 const ballast[]{at(-2.1, -0.6), at(2.1, -0.6), at(1.55, -0.2), at(-1.55, -0.2)};
-	draw->AddConvexPolyFilled(ballast, 4, IM_COL32(110, 100, 90, 255));
+	std::array const ballast{at(-2.1, -0.6), at(2.1, -0.6), at(1.55, -0.2), at(-1.55, -0.2)};
+	draw->AddConvexPolyFilled(ballast.data(), 4, IM_COL32(110, 100, 90, 255));
 	draw->AddRectFilled(at(-1.3, -0.2), at(1.3, -0.13), IM_COL32(150, 150, 150, 255));
 	for (double const side : {-0.7175, 0.7175})
 		draw->AddRectFilled(at(side - 0.04, -0.13), at(side + 0.04, 0.0), IM_COL32(210, 210, 215, 255));
@@ -527,7 +536,7 @@ void gauge_sketch(gauge::profile const &Profile)
 	draw->Flags = flags;
 	draw->AddPolyline(points.data(), static_cast<int>(points.size()), accent, ImDrawFlags_Closed, 2.0f);
 	// the height over the top and the widest half at its height
-	auto const widest{std::max_element(Profile.outline.begin(), Profile.outline.end(), [](auto const &A, auto const &B) { return A.half_width < B.half_width; })};
+	auto const widest{std::ranges::max_element(Profile.outline, [](auto const &A, auto const &B) { return A.half_width < B.half_width; })};
 	auto const tall{format("%.2f m", top)};
 	auto const size{ImGui::CalcTextSize(tall.c_str())};
 	draw->AddText(ImVec2(std::round(base.x - size.x * 0.5f), std::round(at(0.0, top).y - size.y - 2.0f)), accent, tall.c_str());
@@ -556,7 +565,7 @@ void gauge_tool::gauge_load()
 	if (m_gauge.profiles.empty())
 		m_gauge.profiles = gauge::load_profiles(gauge_file);
 	// the chosen railway and road outlines, the first ones of the kind when there's none
-	auto const fits{[&](int const Index, bool const Road) {
+	auto const fits{[this](int const Index, bool const Road) {
 		return Index >= 0 && Index < static_cast<int>(m_gauge.profiles.size()) && (m_gauge.profiles[Index].kind == gauge::kind::road) == Road;
 	}};
 	for (auto [index, road] : {std::pair<int *, bool>{&m_gauge.profile, false}, std::pair<int *, bool>{&m_gauge.road, true}})
@@ -571,7 +580,7 @@ void gauge_tool::gauge_load()
 
 gauge::choice gauge_tool::gauge_choice() const
 {
-	auto const pick{[&](int const Index) { return Index >= 0 ? &m_gauge.profiles[Index] : nullptr; }};
+	auto const pick{[this](int const Index) { return Index >= 0 ? &m_gauge.profiles[Index] : nullptr; }};
 	return {pick(m_gauge.profile), pick(m_gauge.road)};
 }
 
@@ -591,7 +600,7 @@ gauge_tool::gauge_hit gauge_tool::gauge_models(std::vector<TAnimModel *> const &
 	{
 		if (track == nullptr || track->m_editorremoved)
 			continue;
-		auto const close{std::any_of(Models.begin(), Models.end(), [&](TAnimModel const *Model) {
+		auto const close{std::ranges::any_of(Models, [&](TAnimModel const *Model) {
 			return Model != nullptr && geometry::plan_distance(Model->location(), track->location()) <= static_cast<double>(Model->radius() + track->radius()) + 6.0;
 		})};
 		if (false == close || false == editor_track::is_supported(*track) || outline_of(choice, *track) == nullptr)
@@ -599,7 +608,7 @@ gauge_tool::gauge_hit gauge_tool::gauge_models(std::vector<TAnimModel *> const &
 		for (int path = 0; path < static_cast<int>(track->m_paths.size()); ++path)
 		{
 			editor_track::route route;
-			route.spans.push_back({track, path, true});
+			route.spans.emplace_back(track, path, true);
 			if (auto line{track_line(choice, *track, route)})
 				lines.push_back(std::move(*line));
 		}
@@ -719,9 +728,9 @@ void gauge_tool::finish_gauge_map()
 	auto const chosen{m_gauge.current >= 0 && m_gauge.current < static_cast<int>(hits.size()) ? std::optional<glm::dvec3>{hits[m_gauge.current].point} : std::nullopt};
 	sort_hits(hits);
 	if (chosen)
-		m_gauge.current = static_cast<int>(std::find_if(hits.begin(), hits.end(), [&](auto const &Hit) { return Hit.point == *chosen; }) - hits.begin());
-	WriteLog("Structure gauge (" + m_gauge.map.profile + "): " + std::to_string(hits.size()) + " models enter it along " + std::to_string(scan->lines.size()) + " lines, scanned in " +
-	         std::to_string(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - scan->started).count()) + " ms");
+		m_gauge.current = static_cast<int>(std::ranges::find_if(hits, [&](auto const &Hit) { return Hit.point == *chosen; }) - hits.begin());
+	WriteLog(std::format("Structure gauge ({}): {} models enter it along {} lines, scanned in {} ms", m_gauge.map.profile, hits.size(), scan->lines.size(),
+	                     std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - scan->started).count()));
 	if (false == chosen.has_value() && false == hits.empty())
 		gauge_focus(0);
 }
@@ -739,8 +748,7 @@ void gauge_tool::gauge_publish()
 		return result;
 	}};
 	std::vector<glm::dvec3> marker;
-	auto const &hits{gauge_hits()};
-	if (m_gauge.current >= 0 && m_gauge.current < static_cast<int>(hits.size()))
+	if (auto const &hits{gauge_hits()}; m_gauge.current >= 0 && m_gauge.current < static_cast<int>(hits.size()))
 	{
 		auto const point{hits[m_gauge.current].point};
 		marker = {point - glm::dvec3(0.0, 3.0, 0.0), point + glm::dvec3(0.0, 3.0, 0.0), point - glm::dvec3(1.0, 0.0, 0.0), point + glm::dvec3(1.0, 0.0, 0.0),
@@ -775,14 +783,14 @@ void gauge_tool::gauge_spot(gauge_hit const &Hit)
 	m_gauge.spot = {};
 	auto const &paths{simulation::Paths.sequence()};
 	// the hit outlives the scan, the path may be gone since
-	if (Hit.track == nullptr || std::find(paths.begin(), paths.end(), Hit.track) == paths.end())
+	if (Hit.track == nullptr || std::ranges::find(paths, Hit.track) == paths.end())
 		return;
 	auto *track{const_cast<TTrack *>(Hit.track)};
 	editor_track::route route;
 	if (Hit.path == 0)
 		route = editor_track::run_route(*track, gauge_spot_reach);
 	else
-		route.spans.push_back({track, Hit.path, true});
+		route.spans.emplace_back(track, Hit.path, true);
 	if (auto const line{track_line(gauge_choice(), *track, route)})
 		build_tunnel(*line, m_gauge.spot.surface, m_gauge.spot.edges);
 }
@@ -797,20 +805,36 @@ void gauge_tool::render_windows()
 		ImGui::End();
 		return;
 	}
+	gauge_load();
+	ImGui::SeparatorText(STR_C("View"));
+	item_tooltip("The gauge shown in the 3d view along the selected path");
 	if (ImGui::Checkbox(STR_C("Show along the selected path"), &m_gauge.enabled))
 		m_gauge.pending = true;
 	if (ImGui::IsItemHovered())
-		ImGui::SetTooltip(STR_C("Translucent tunnel of the gauge 500 m each way along the line of the selected path.\nWidened in the curves under 250 m and tilted on the cant, from 20 m (inner side)\nand 26 m (outer side) ahead of the curve, as in the PKP PLK standard, volume II."));
-	gauge_load();
+		ImGui::SetTooltip("%s", STR_C("Translucent tunnel of the gauge 500 m each way along the line of the selected path.\nWidened in the curves under 250 m and tilted on the cant, from 20 m (inner side)\nand 26 m (outer side) ahead of the curve, as in the PKP PLK standard, volume II."));
+	ImGui::SeparatorText(STR_C("Scan"));
+	item_tooltip("The models entering the gauge: along the selected path, or in the whole scenery once it is scanned");
+	render_gauge_scan();
+	render_gauge_hits();
+	ImGui::SeparatorText(STR_C("Outlines"));
+	item_tooltip("The gauges checked against, of the railway tracks and of the roads, and their outlines to be changed");
 	bool changed{render_gauge_choice("Railway", m_gauge.profile, false)};
 	if (ImGui::IsItemHovered())
-		ImGui::SetTooltip(STR_C("GPL: unified structure gauge, widened only in the curves under 250 m.\nG1, G2, GA, GB, GC: limit (GSZ) and nominal (NSZ) installation gauges, widened by 3750/R in all curves."));
+		ImGui::SetTooltip("%s", STR_C("GPL: unified structure gauge, above 1170 mm widened only in the curves under 250 m.\nG1, G2, GA, GB, GC: limit (GSZ) and nominal (NSZ) installation gauges.\nBelow 1170 mm, and the installation gauges all the way up, widened by 3750/R mm in the curves from 250 m\nand by the table of the standard under 250 m."));
 	if (m_gauge.profile >= 0)
 		gauge_sketch(m_gauge.profiles[m_gauge.profile]);
 	changed |= render_gauge_choice("Road", m_gauge.road, true);
 	if (ImGui::IsItemHovered())
-		ImGui::SetTooltip(STR_C("Clearance over the roads, from 0.5 m beyond the edges of the carriageway"));
+		ImGui::SetTooltip("%s", STR_C("Clearance over the roads, from 0.5 m beyond the edges of the carriageway"));
+	changed |= render_gauge_outline(m_gauge.profile);
+	changed |= render_gauge_outline(m_gauge.road);
+	if (changed)
+		m_gauge.pending = true;
+	ImGui::End();
+}
 
+void gauge_tool::render_gauge_scan()
+{
 	if (m_gauge.scan)
 	{
 		auto const label{format(STR_C("Scanning the scenery %.0f%%, %zu found"), m_gauge.scan->progress * 100.f, m_gauge.map.hits.size())};
@@ -819,30 +843,25 @@ void gauge_tool::render_windows()
 		if (ImGui::SmallButton(STR_C("Cancel")))
 			finish_gauge_map();
 		if (ImGui::IsItemHovered())
-			ImGui::SetTooltip(STR_C("Stops the scan and keeps the models found so far"));
+			ImGui::SetTooltip("%s", STR_C("Stops the scan and keeps the models found so far"));
 	}
 	else if (ImGui::Button(STR_C("Find the violations in the whole scenery")))
 		scan_gauge_map();
 	else if (ImGui::IsItemHovered())
-		ImGui::SetTooltip(STR_C("Checks the models along all tracks of the scenery against the chosen gauge\nand lists them, the deepest first.\nRuns in the background, the list fills up as it goes"));
-	if (m_gauge.map.scanned && false == static_cast<bool>(m_gauge.scan))
+		ImGui::SetTooltip("%s", STR_C("Checks the models along all tracks of the scenery against the chosen gauge\nand lists them, the deepest first.\nRuns in the background, the list fills up as it goes"));
+	if (false == m_gauge.map.scanned || static_cast<bool>(m_gauge.scan))
+		return;
+	ImGui::SameLine();
+	auto const cleared{ImGui::SmallButton(STR_C("Clear"))};
+	item_tooltip("Forgets the models the scan of the whole scenery found");
+	if (cleared)
 	{
-		ImGui::SameLine();
-		if (ImGui::SmallButton(STR_C("Clear")))
-		{
-			m_gauge.map = {};
-			m_gauge.current = -1;
-			m_gauge.published = false;
-		}
-		else if (m_gauge.map.history != m_history.history_revision())
-			ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), STR_C("The scenery changed since the scan (%s)"), m_gauge.map.profile.c_str());
+		m_gauge.map = {};
+		m_gauge.current = -1;
+		m_gauge.published = false;
 	}
-	render_gauge_hits();
-	changed |= render_gauge_outline(m_gauge.profile);
-	changed |= render_gauge_outline(m_gauge.road);
-	if (changed)
-		m_gauge.pending = true;
-	ImGui::End();
+	else if (m_gauge.map.history != m_history.history_revision())
+		ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), STR_C("The scenery changed since the scan (%s)"), m_gauge.map.profile.c_str());
 }
 
 void gauge_tool::render_gauge_hits()
@@ -858,9 +877,11 @@ void gauge_tool::render_gauge_hits()
 	ImGui::TextColored(ImVec4(1.0f, 0.35f, 0.3f, 1.0f), STR_C("%zu models enter the gauge%s"), hits.size(), m_gauge.map.scanned ? STR_C(" in the whole scenery") : "");
 	if (ImGui::ArrowButton("##gaugeprevious", ImGuiDir_Left))
 		gauge_focus(m_gauge.current - 1);
+	item_tooltip("Shows the previous model of the list in the view");
 	ImGui::SameLine();
 	if (ImGui::ArrowButton("##gaugenext", ImGuiDir_Right))
 		gauge_focus(m_gauge.current + 1);
+	item_tooltip("Shows the next model of the list in the view");
 	ImGui::SameLine();
 	ImGui::Text("%d / %zu", m_gauge.current + 1, hits.size());
 	ImGui::BeginChild("gaugehits", ImVec2(0.0f, std::min(160.0f, ImGui::GetTextLineHeightWithSpacing() * hits.size() + 8.0f)), true);
@@ -870,9 +891,9 @@ void gauge_tool::render_gauge_hits()
 		for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; ++i)
 		{
 			auto const &hit{hits[i]};
-			auto const label{(hit.model.empty() ? STR("(no name)") : hit.model) + "  " + std::to_string(static_cast<int>(std::lround(hit.depth * 100.0))) + " cm##" + std::to_string(i)};
-			if (ImGui::Selectable(label.c_str(), m_gauge.current == i))
+			if (auto const label{(hit.model.empty() ? STR("(no name)") : hit.model) + "  " + std::to_string(static_cast<int>(std::lround(hit.depth * 100.0))) + " cm##" + std::to_string(i)}; ImGui::Selectable(label.c_str(), m_gauge.current == i))
 				gauge_focus(i);
+			item_tooltip("A model entering the gauge, by how deep in cm: a click shows it in the view");
 		}
 	ImGui::EndChild();
 }
@@ -904,12 +925,16 @@ bool gauge_tool::render_gauge_outline(int const Index)
 	if (Index < 0)
 		return false;
 	auto &profile{m_gauge.profiles[Index]};
-	if (false == ImGui::TreeNode(&profile, STR_C("Outline of %s (right half)"), profile.name.c_str()))
+	auto const open{ImGui::TreeNode(&profile, STR_C("Outline of %s (right half)"), profile.name.c_str())};
+	item_tooltip("The points of the outline of the gauge, to be changed: the left half is the mirror of it");
+	if (false == open)
 		return false;
-	ImGui::TextDisabled(profile.kind == gauge::kind::road ? STR_C("Metres from the edge of the carriageway and above the road, bottom up.")
+	ImGui::TextDisabled("%s", profile.kind == gauge::kind::road ? STR_C("Metres from the edge of the carriageway and above the road, bottom up.")
 	                                                      : STR_C("PKP PLK standard, volume II; below 1170 mm the limit installation gauge.\nMetres from the track axis and above the rail top, bottom up."));
 	bool edited{edit_points(profile.outline)};
-	if (ImGui::SmallButton(STR_C("Restore the starting outlines")))
+	auto const restored{ImGui::SmallButton(STR_C("Restore the starting outlines"))};
+	item_tooltip("All the outlines of the gauges back as the editor gives them, the changes to any of them lost");
+	if (restored)
 	{
 		m_gauge.profiles = gauge::default_profiles();
 		gauge_load();

@@ -17,7 +17,9 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/common/terrainmaterials.h"
 #include "rendering/vulkan14/vulkan14texture.h"
 
+#include <cstddef>
 #include <functional>
+#include <span>
 
 namespace vk14
 {
@@ -29,8 +31,10 @@ class terrain_materials : public gfx::terrain_materials
 	// image Source sampled with Sampler
 	using copy_draw = std::function<void(command_stream *Commands, VkImageView Target, VkFormat Format, VkExtent2D Extent, VkImageView Source, VkSampler Sampler)>;
 
-	terrain_materials(material_manager &Materials, texture_bank &Textures) : gfx::terrain_materials(Materials, Textures) {}
+	using gfx::terrain_materials::terrain_materials;
 	~terrain_materials() override;
+	terrain_materials(terrain_materials const &) = delete;
+	terrain_materials &operator=(terrain_materials const &) = delete;
 
 	// called once, before anything is made
 	void init(resources const &Resources, copy_draw Draw);
@@ -47,12 +51,12 @@ class terrain_materials : public gfx::terrain_materials
 
   protected:
 	bool gpu_init() override;
-	void gpu_texture(texture_source &Texture, texture_kind const Kind) override {}
+	void gpu_texture(texture_source &Texture, texture_kind const Kind) override { /* nothing to make before the content: the image comes with the upload */ }
 	void gpu_white(texture_source &Texture) override;
 	void gpu_storage(texture_array const &Array, int const Layers, bool const Fresh) override;
 	void gpu_blank(slot const &Slot) override;
 	void gpu_weights(texture_handle const Texture, int const Side, std::uint8_t const *Texels) override;
-	void gpu_table(texture_handle const Texture, float const *Table) override;
+	void gpu_table(texture_handle const Texture, float const *Table, int const Width, int const Height) override;
 	void gpu_holes(texture_handle const Texture, int const Side, std::uint8_t const *Samples) override;
 	void gpu_begin_copies() override;
 	void gpu_copy(texture_array const &Array, int const Layer, texture_source *Source, std::array<float, 4> const &Default) override;
@@ -69,10 +73,10 @@ class terrain_materials : public gfx::terrain_materials
 
 	vulkan14_texture &texture(texture_handle const Handle);
 	// an image of Format, Width x Height, a single layer, with Mips levels, sampled and uploaded to
-	std::shared_ptr<image> make_image(VkFormat const Format, std::uint32_t const Width, std::uint32_t const Height, std::uint32_t const Mips, char const *Name);
+	std::shared_ptr<image> make_image(VkFormat const Format, std::uint32_t const Width, std::uint32_t const Height, std::uint32_t const Mips, char const *Name) const;
 	// Data into the image of the texture, made anew of Format when there is none of the size; mipmaps made of the first level when Mips
-	void upload(texture_handle const Texture, VkFormat const Format, std::uint32_t const Width, std::uint32_t const Height, void const *Data, VkDeviceSize const Size, bool const Mips, VkSampler const Sampler);
-	void let_go(array_images &Images);
+	void upload(texture_handle const Texture, VkFormat const Format, std::uint32_t const Width, std::uint32_t const Height, std::span<std::byte const> Data, bool const Mips, VkSampler const Sampler);
+	void let_go(array_images &Images) const;
 	void make_mipmaps(image &Map);
 
 	resources const *m_resources{nullptr};

@@ -1,6 +1,6 @@
 # Coverage of the simulation core by the unit tests
 
-These tests characterise the physics of the vehicles (`McZapkie/Mover.cpp`, `hamulce.cpp`, `Oerlikon_ESt.cpp`, `friction.cpp`). They exist to show that refactors of those files, such as splitting `TractionForce` or `RunCommand`, leave the behaviour as it was. This page lists:
+These tests characterise the physics of the vehicles (`physics/components/*.cpp`, once `Mover.cpp`; `physics/brakes.cpp`, `oerlikonest.cpp`, `friction.cpp`). They exist to show that refactors of those files, such as splitting `TractionForce` or `RunCommand`, leave the behaviour as it was. This page lists:
 
 - what the tests reach;
 - what nothing in the game ever runs;
@@ -14,9 +14,9 @@ Coverage was measured on Windows with MSVC's SanitizerCoverage (`/fsanitize-cove
 
 | File | Blocks run, at the start | Now |
 |---|---|---|
-| `Mover.cpp` | 8.9% | 80.7% (3323 of 4118) |
-| `hamulce.cpp` | 30% | 76.3% (649 of 851) |
-| `Oerlikon_ESt.cpp` | 58% | 87.4% (118 of 135) |
+| `Mover.cpp` (now `physics/components/*.cpp`) | 8.9% | 80.7% (3323 of 4118) |
+| `brakes.cpp` | 30% | 76.3% (649 of 851) |
+| `oerlikonest.cpp` | 58% | 87.4% (118 of 135) |
 | `friction.cpp` | 9% | 90.9% (10 of 11) |
 
 The aim is branch coverage with the rest explained below, not 100%.
@@ -34,8 +34,8 @@ Nothing creates these objects or calls these functions anywhere in the game, whi
 - **`TFV4a`** (`GetPF`, `Init`): the FV4a handle of the vehicle definitions creates `TFV4aM`.
 - **Base implementations always overridden:** `TFricMat::GetFC` (every material, the default P10 too, has its own) and `TPrzekladnik::Update` (every relay has its own).
 - **Functions without callers:**
-  - In `hamulce.cpp`: `PF_old`, `TBrake::GetBCF`, `TDriverHandle::OvrldButton`, `TReservoir::pa` and `TBrakeCyl::pa`.
-  - In `Mover.cpp`: `BrakeVP`, `PipeRatio`, `RealPipeRatio`, `IncBrakeLevel`, `DecBrakeLevel`, `IncBrakePress`, `DecBrakePress`, `MainCtrlActualPowerPos` and `GetExternalCommand`.
+  - In `brakes.cpp`: `PF_old`, `TBrake::GetBCF`, `TDriverHandle::OvrldButton`, `TReservoir::pa` and `TBrakeCyl::pa`.
+  - In `physics/components/pneumatics.cpp`: `IncBrakeLevel`. (`GetExternalCommand`, `BrakeVP`, `PipeRatio`, `RealPipeRatio`, `DecBrakeLevel`, `IncBrakePress`, `DecBrakePress` and `MainCtrlActualPowerPos` were removed.)
 - **Inverter failures** of the induction motor drives (`inverter::Failure_Drive`, `Failure_Const`, `Activate`): nothing ever sets them. The cab only shows them. The branches reading them in `TractionForce` can't be reached.
 
 ## Code only data no game vehicle has would run
@@ -46,7 +46,7 @@ Where it was worth it, a test fits the missing parameter to a real vehicle or bu
   - The valves CV1, CV1_R, CV1_L_TR, the W, K and Hik variants, SW, NESt3 and M483 (`brake cycle: the valves the game knows…`).
   - An Oerlikon valve named with -ED or AL2 without ESt3 (its relays `TPrzekED` and `TPrzekCiagly`).
   - The brake materials FR513, FR510, P10yBg and P10yBgu (`brake cycle: every material…`).
-  - The handles test, D2, Westinghouse, MHZ_EN57 and St113 fitted to an EU07.
+  - The handles test, D2, Westinghouse, MHZ_EN57 and St113 fitted to an EU07; the positions of the D2 (`brake handles: the positions of the Knorr D2`).
   - A `CompressorList`, a `PmaxList` and a `Headlights` section.
   - The rear cab's compressor limits (`MinCP_B`, `MaxCP_B`).
   - The controller of the electrodynamic brake apart from the local brake (`SplitEDPneumaticBrake`).
@@ -60,7 +60,7 @@ Where it was worth it, a test fits the missing parameter to a real vehicle or bu
 These are run by the game, by vehicles it has or by the cab, the AI or the scenery, but no test reaches them yet. Most of them are the far sides of conditions inside functions the tests do run.
 
 - **Entry points from outside the core:**
-  - `TBrake::ForceEmptiness` and its overrides: a scenario's vehicle set up with empty brakes (`DynObj.cpp`).
+  - `TBrake::ForceEmptiness` and its overrides: a scenario's vehicle set up with empty brakes (`vehicle/dynamic/lifecycle.cpp`).
   - `TBrake::GetSoundFlag`: the sounds of the brakes.
   - `LoadFIZ` and `reload_FIZ`: the file loading around `LoadFIZ_Text`, which the tests call directly.
   - `TSecuritySystem::set_cabsignal_lock`.
@@ -95,7 +95,7 @@ The per-file table further down is from the run before the tests of the parser, 
 
 | File | Lines run | Functions run |
 |---|---|---|
-| `McZapkie/couplerphysics.cpp` | 93.6% (147 of 157) | 20 of 21 |
+| `physics/couplerphysics.cpp` | 93.6% (147 of 157) | 20 of 21 |
 | `scripting/ladderlogic.cpp` | 4.1% (9 of 217) | 2 of 11 |
 | `scripting/ladderlogic.h` | 0% (0 of 25) | 0 of 4 |
 | `scripting/luaprogram.cpp` | 74.7% (334 of 447) | 50 of 66 |
@@ -153,7 +153,7 @@ The tests are written for the first two columns, and for what the game doesn't c
 
 **Code nothing in the game runs** (checked against the whole source tree):
 
-- **The PLC as a whole.** A vehicle has one (`TMoverParameters::m_plc`) and runs it in every step (`m_plc.update()`), but nothing calls `load()`, so its program is always empty; nothing calls `find_or_insert()`, `input()` or `output()` either, so no file of the game data can be a program for it. Of `ladderlogic.cpp` the game runs the 9 lines of an update without timers and without operations. The tests run the rest with programs made up for them.
+- **The PLC as a whole.** A vehicle has one (`physics::Vehicle::m_plc`) and runs it in every step (`m_plc.update()`), but nothing calls `load()`, so its program is always empty; nothing calls `find_or_insert()`, `input()` or `output()` either, so no file of the game data can be a program for it. Of `ladderlogic.cpp` the game runs the 9 lines of an update without timers and without operations. The tests run the rest with programs made up for them.
 - **In `parser.cpp`:** `countTokens()` with its `count()`, and `addCommentStyle()`. No caller gives the separators as a null pointer either, which `updateCharClasses()` allows for.
 - **In `utilities.cpp`:** `generate_uuid_v4()`, `FuzzyLogicAI()` and `last_modified()`. In `utilities.h`: `BorlandTime()`.
 
@@ -163,13 +163,13 @@ The tests are written for the first two columns, and for what the game doesn't c
 
 The tests record the behaviour as it is. The following points may deserve a look by someone who knows how the real vehicles behave.
 
-- **`Random(10) - Random(10)` (`Mover.cpp`, the noise of the control pipe pressure `CntrlPipePress`):** the order the two calls were evaluated in isn't specified. MSVC Release, MSVC Debug and GCC gave different traces, a control pipe pressure mirrored around 5 bar, which failed 32 tests on the Linux CI. Fixed: the draws are sequenced in the order of MSVC Release, which the golden traces were recorded with.
+- **`Random(10) - Random(10)` (`physics/components/fizsections.cpp`, the noise of the control pipe pressure `brakes.controlReservoirPressure`, `CntrlPipePress` before):** the order the two calls were evaluated in isn't specified. MSVC Release, MSVC Debug and GCC gave different traces, a control pipe pressure mirrored around 5 bar, which failed 32 tests on the Linux CI. Fixed: the draws are sequenced in the order of MSVC Release, which the golden traces were recorded with.
 - **`TCommand::Location` isn't initialised** in a new vehicle. The game always sets it through `PutCommand()`, but a test calling `RunCommand()` directly got different results run to run.
-- **`CompressorList` is `int[4][9]`** (`MOVER.h`), though its factors are fractions: 0.9 is read as 0. No game vehicle has the list yet.
-- **A train whose pipe leaks under 2.75 bar before its start-up can't be released:**
-  - Where this happens: an FV4a handle and an LSt valve, for example 4 minutes standing with wagons, waiting for a hot engine.
-  - The cause: the pipe gets cut off the main reservoir (`lock_old` in `UpdatePipePressure`). The AI presses its unlock button only for the lock set by `LPOn` and `LPOff` (`control_main_pipe`).
-  - The same after every emergency stop of such a train, by the alarm chain or the radio-stop: reset, it stays with its pipe empty until the releaser is held (`b_rls`), which the test of the emergency stops does.
+- **The `CompressorList` table (`air.compressor.list`) held `int`s** (`physics/components/airsupply.h`), though its factors are fractions: 0.9 was read as 0. No game vehicle has the list yet. Fixed: the table holds `double`s.
+- **The tests' own driver can't charge a pipe that fell under 2.75 bar:**
+  - Where this happens: an FV4a handle and an LSt valve, for example 4 minutes standing with wagons, waiting for a hot engine, and after every emergency stop by the alarm chain or the radio-stop.
+  - The cause: the handle gets cut off the main reservoir (`lock_old` in `MainValveSupply`, `physics/components/pneumatics.cpp`) until the releaser is held (`b_rls`) or the unlock button pressed (`ub_UnlockPipe`). The driver of the tests (`tests/unit/drive.cpp`) only moves the handle, so the test of the emergency stops holds the releaser itself.
+  - The game's AI isn't stuck there: it works the releaser while the pipe is under 3 bar, as it wants to start or charges standing (`brake_releaser::decide`, `vehicle/brakereleaser.cpp`). The scenario cases `eu07_td_leaked_pipe_start` and `sm42_td_leaked_pipe_start` have such a train charge its pipe and leave on time.
 - **EW58:**
   - Its electrodynamic brake comes in only by the stages of the ep brake (TUHEX), never by the brake pipe alone.
   - It needs 110 V, from the converter of the middle car only.
@@ -192,7 +192,7 @@ The tests record the behaviour as it is. The following points may deserve a look
   - An EN57AKL alone doesn't charge its pipe.
   - The TEM2 barely moves, and the SM31 crawls at 0.3 km/h at full power, its motors taking 444 A.
   - The draisine can't start from rest (the pump's force is under the resistance of a standing draisine).
-  - The Elf and the Impuls, their doors opened with the steps permitted, close the doors as they start off but keep the steps out, which keeps them from moving.
+  - The Elf and the Impuls don't move off while the door permit the test gave stays on. Where doors need a permit, a permit counts as an open door: it keeps the flag of the electrodynamic brake on (`InductionMotorDynamicBrakeFlag`, `physics/components/traction.cpp`) and the holding brake of the consist applied (`UpdateShuntMode` and `ComputeDemand`, `physics/consistbraking.cpp`). The steps aren't what holds them: folded, with the doors closed and the permit kept, the train still stands; with the permit taken back it leaves. Their steps staying out under the permit is meant so (`StepFolding`, `physics/components/doors.cpp`; `test_door_closure.cpp` pins it).
   - The ED72 holds an ep application with its handle at running, and with the ep brake switched off too; only the ep release position lets it off. The EW58 releases at running.
   - The road vehicle (MAN) is only slowed down by a minute of full service.
 - **A train run with five physics steps in a frame:** an EU07 with wagons takes no current, its controller at full power, and rolls at a few km/h. The test steps the vehicles the way `TDynamicObject` does (`FastComputeMovement` for the steps before the last one), so the game may do the same.
@@ -211,13 +211,13 @@ The tests record the behaviour as it is. The following points may deserve a look
   - The separators given as a null pointer are taken as none by the tokenizer, but passed on to `strcmp` for a token of 7 characters or more starting with `i`, which crashes (tried by hand, not kept as a test). No caller gives a null pointer.
 - **The helpers (`utilities.cpp`, `utilities.h`):**
   - `Bezogonkow()`, which takes the marks off the letters for the file names, the scripts and the multiplayer texts: its table had a `±` written as the character in the source, a UTF-8 file. MSVC made one byte of it, GCC and Clang two, which moved every entry from 0xB2 on by one: with GCC the 18 polish letters came out as `ALELDNSZZ,le,dnszl`. Fixed with MaSzyna-EU07/maszyna#94: the entry is written as the byte `±`, and the test checks the one table in every build.
-  - `to_minutes_str()` reads past its table of raised digits for minutes with a fraction of 0.99 or more, and before it for negative minutes, which `CompareTime()` can give it for a timetable whose times go back. Tried by hand, both ended in `std::bad_alloc`, the text read from outside of the table being no text; not kept as a test. A width under 2 throws `std::length_error`.
+  - `to_minutes_str()` read past its table of raised digits for minutes with a fraction of 0.99 or more, and before it for negative minutes, which `CompareTime()` can give it for a timetable whose times go back. Tried by hand, both ended in `std::bad_alloc`. Fixed: the time is counted in whole tenths, so 3.995 is written as 4, and a negative time (or not a number) as 0. A width under 2 throws `std::length_error`.
   - `stol_def()` gives its default only for an empty text. A text which isn't a number gives 0 (the flags of an event, the log setting).
   - `split_string_and_number()` throws for a name with a hyphen which no digit follows (`a-b`), and for a number too big. The gamepad bindings and the PLC use it on names from files.
-  - `extract_value()` throws `std::out_of_range` when the key is the last thing in the text with nothing after its `=`. With a space after the `=`, the next `key=value` is taken for the value.
+  - `extract_value()` threw `std::out_of_range` when the key is the last thing in the text with nothing after its `=`, out of every `.fiz` section loader. Fixed: that key has no value, so the default applies as for a key which isn't there. With a space after the `=`, the next `key=value` is taken for the value.
   - `seed_of()` took a word starting with digits for the number in front (`12abc` was 12), so different words could stand for the same seed, and a seed of 0 stood for none. Fixed: the whole text has to be the number, anything else is a word, and whether a seed was given is kept apart (`random_seed_given`).
-  - `erase_extension()` cuts at the dot of a folder when the file has none (`dir.d/file` becomes `dir`).
-  - `Round()` adds a half and cuts the fraction, which rounds the negative numbers up: -1.6 becomes -1.
+  - `erase_extension()` cut at the dot of a folder when the file has none (`dir.d/file` became `dir`). Fixed: only the dots of the file name count, and one the name starts with (`dir/.hidden`) isn't an extension either.
+  - `Round()` adds a half and cuts the fraction, which rounds the negative numbers up: -1.6 becomes -1. No caller gives it a negative number (the cruise control set point is taken from `Vel`, the modulus of the speed; the releaser gets 0 or 1; the ED blending ratio is clamped to 0..1), so it's kept.
 - **The PLC (`ladderlogic.cpp`):**
   - Nothing loads a program into it, see above.
   - `and` and `or` combine the states bit by bit, and `out` passes a number on as it is: two elements which are both on, with the states 2 and 1, give 0.

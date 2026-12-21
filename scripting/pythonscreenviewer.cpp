@@ -1,8 +1,6 @@
 #include "stdafx.h"
 #include "scripting/pythonscreenviewer.h"
 #include "application/application.h"
-#include "gl/shader.h"
-#include "gl/vao.h"
 #include "utilities/Logs.h"
 
 void texture_window_resize(GLFWwindow *win, int w, int h)
@@ -73,7 +71,7 @@ python_screen_viewer::python_screen_viewer(std::shared_ptr<python_rt> rt, std::s
 	}
 
 	if (!m_windows.empty())
-		m_renderthread = std::make_unique<std::thread>(&python_screen_viewer::threadfunc, this);
+		m_renderthread = std::make_unique<std::jthread>(&python_screen_viewer::threadfunc, this);
 }
 
 python_screen_viewer::~python_screen_viewer()

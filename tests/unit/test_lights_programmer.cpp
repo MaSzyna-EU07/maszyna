@@ -11,18 +11,18 @@ namespace {
 
 int const pc1{light::headlight_left | light::headlight_upper | light::headlight_right};
 int const tailmarkers{light::redmarker_left | light::redmarker_right};
-std::array<int, 2> const cablights{pc1, tailmarkers}; // Lights[end::front], Lights[end::rear]
+ByEnd<int> const cablights{pc1, tailmarkers}; // Lights[VehicleEnd::front], Lights[VehicleEnd::rear]
 
 // the lights at the vehicle's own end, placed the way TDynamicObject::RaLightsSet() places them
-int lights_at(lights_programmer::consist_lights const &Lights, int const Direction, end const Side) {
-	auto const headend{Direction > 0 ? end::front : end::rear};
+int lights_at(lights_programmer::consist_lights const &Lights, int const Direction, VehicleEnd const Side) {
+	auto const headend{Direction > 0 ? VehicleEnd::front : VehicleEnd::rear};
 	return Side == headend ? Lights.head : Lights.rear;
 }
 
 struct setup {
 	int cab; // CabOccupied of the vehicle with the programmer
 	int direction; // its iDirection
-	std::array<bool, 2> coupled; // vehicle coupled at its end::front / end::rear
+	ByEnd<bool> coupled; // vehicle coupled at its VehicleEnd::front / VehicleEnd::rear
 };
 
 lights_programmer::consist_lights lights_for(setup const &Setup) {
@@ -36,14 +36,14 @@ lights_programmer::consist_lights lights_for(setup const &Setup) {
 TEST_CASE("lights programmer: a lone vehicle gets the cab's front lights ahead of the cab and its back lights behind it") {
 	for (auto const direction : {0, 1}) {
 		CAPTURE(direction);
-		// cab 1 faces end::front
+		// cab 1 faces VehicleEnd::front
 		auto const fromcab1{lights_for({1, direction, {false, false}})};
-		CHECK(lights_at(fromcab1, direction, end::front) == pc1);
-		CHECK(lights_at(fromcab1, direction, end::rear) == tailmarkers);
-		// cab -1 faces end::rear
+		CHECK(lights_at(fromcab1, direction, VehicleEnd::front) == pc1);
+		CHECK(lights_at(fromcab1, direction, VehicleEnd::rear) == tailmarkers);
+		// cab -1 faces VehicleEnd::rear
 		auto const fromcab2{lights_for({-1, direction, {false, false}})};
-		CHECK(lights_at(fromcab2, direction, end::rear) == pc1);
-		CHECK(lights_at(fromcab2, direction, end::front) == tailmarkers);
+		CHECK(lights_at(fromcab2, direction, VehicleEnd::rear) == pc1);
+		CHECK(lights_at(fromcab2, direction, VehicleEnd::front) == tailmarkers);
 	}
 }
 
@@ -52,14 +52,14 @@ TEST_CASE("lights programmer: the end with the train coupled goes dark, not the 
 	// the end with the train goes dark, the free end shows the lights meant for it
 	for (auto const direction : {0, 1}) {
 		for (auto const cab : {1, -1}) {
-			for (auto const trainend : {end::front, end::rear}) {
+			for (auto const trainend : VehicleEnds) {
 				CAPTURE(direction);
 				CAPTURE(cab);
 				CAPTURE(trainend);
-				std::array<bool, 2> coupled{false, false};
+				ByEnd<bool> coupled{false, false};
 				coupled[trainend] = true;
-				auto const freeend{trainend == end::front ? end::rear : end::front};
-				auto const cabfront{cab > 0 ? end::front : end::rear};
+				auto const freeend{trainend == VehicleEnd::front ? VehicleEnd::rear : VehicleEnd::front};
+				auto const cabfront{cab > 0 ? VehicleEnd::front : VehicleEnd::rear};
 
 				auto const lights{lights_for({cab, direction, coupled})};
 
@@ -71,13 +71,13 @@ TEST_CASE("lights programmer: the end with the train coupled goes dark, not the 
 }
 
 TEST_CASE("lights programmer: 6Dg driven backwards from its second cab position pulls the train with its head lights lit (eu07/maszyna#395)") {
-	// the reported case: the train coupled behind the driver (end::front, which cab -1 has at its back), the
-	// locomotive running towards end::rear, the train in tow. the head lights stay lit, the end with the train goes dark;
+	// the reported case: the train coupled behind the driver (VehicleEnd::front, which cab -1 has at its back), the
+	// locomotive running towards VehicleEnd::rear, the train in tow. the head lights stay lit, the end with the train goes dark;
 	// before the fix the couplings were looked up at the swapped ends and it was the other way round
 	auto const lights{lights_for({-1, 1, {true, false}})};
 
-	CHECK(lights_at(lights, 1, end::rear) == pc1);
-	CHECK(lights_at(lights, 1, end::front) == 0);
+	CHECK(lights_at(lights, 1, VehicleEnd::rear) == pc1);
+	CHECK(lights_at(lights, 1, VehicleEnd::front) == 0);
 }
 
 TEST_CASE("lights programmer: a vehicle coupled at both ends stays dark") {

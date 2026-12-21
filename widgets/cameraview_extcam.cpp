@@ -10,6 +10,8 @@
 #include "extras/piped_proc.h"
 #include "rendering/renderer.h"
 
+#include <array>
+
 ui::cameraview_panel::cameraview_panel()
     : ui_panel(STR_C("Camera preview"), false)
 {
@@ -50,12 +52,12 @@ void ui::cameraview_panel::render()
 
 	if (capture_state == STOPPED) {
 		capture_state = STARTING;
-		capture_workthread = std::thread(&cameraview_panel::capture_func, this);
+		capture_workthread = std::jthread(&cameraview_panel::capture_func, this);
 	}
 
 	if (recording && !(record_state == RUNNING || record_state == STARTING)) {
 		record_state = STARTING;
-		record_workthread = std::thread(&cameraview_panel::record_func, this);
+		record_workthread = std::jthread(&cameraview_panel::record_func, this);
 	}
 	if (!recording && !(record_state == STOPPED || record_state == STOPPING_DONE)) {
 		record_state = STOPPING;
@@ -90,8 +92,8 @@ void ui::cameraview_panel::render_contents()
 	options.mipmaps = Global.python_mipmaps;
 	if ((m_image == 0) && (renderer != nullptr)) {
 		// grey until the first frame comes
-		std::uint8_t const stub[2 * 2 * 4] = {0xc0, 0xc0, 0xc0, 0xff, 0xc0, 0xc0, 0xc0, 0xff, 0xc0, 0xc0, 0xc0, 0xff, 0xc0, 0xc0, 0xc0, 0xff};
-		m_image = renderer->Create_Image(stub, 2, 2, options);
+		std::array<std::uint8_t, 2 * 2 * 4> const stub = {0xc0, 0xc0, 0xc0, 0xff, 0xc0, 0xc0, 0xc0, 0xff, 0xc0, 0xc0, 0xc0, 0xff, 0xc0, 0xc0, 0xc0, 0xff};
+		m_image = renderer->Create_Image(stub.data(), 2, 2, options);
 	}
 
 	{
@@ -122,15 +124,15 @@ void ui::cameraview_panel::capture_func()
 	piped_proc proc(cmdline);
 
 	size_t frame_size = Global.extcam_res.x * Global.extcam_res.y * 3;
-	auto read_buffer = new uint8_t[frame_size];
-	auto active_buffer = new uint8_t[frame_size];
+	std::vector<uint8_t> read_buffer(frame_size);
+	std::vector<uint8_t> active_buffer(frame_size);
 
 	size_t bufpos = 0;
 
 	capture_state = RUNNING;
 	while (capture_state == RUNNING) {
 		size_t read = 0;
-		read = proc.read(read_buffer + bufpos, frame_size - bufpos);
+		read = proc.read(read_buffer.data() + bufpos, frame_size - bufpos);
 
 		if (!read)
 			break;
@@ -142,9 +144,9 @@ void ui::cameraview_panel::capture_func()
 		bufpos = 0;
 
 		std::scoped_lock lock(mutex);
-		image_ptr = read_buffer;
-		read_buffer = active_buffer;
-		active_buffer = image_ptr;
+		// the frame read is shown, the one shown so far is read into next
+		image_ptr = read_buffer.data();
+		std::swap(read_buffer, active_buffer);
 
 		frame_cnt++;
 		notify_var.notify_one();
@@ -152,8 +154,6 @@ void ui::cameraview_panel::capture_func()
 
 	std::scoped_lock lock(mutex);
 	image_ptr = nullptr;
-	delete[] read_buffer;
-	delete[] active_buffer;
 
 	capture_state = STOPPING_DONE;
 }
@@ -172,7 +172,7 @@ void ui::cameraview_panel::record_func()
 	piped_proc proc(cmdline, true);
 
 	size_t frame_size = Global.extcam_res.x * Global.extcam_res.y * 3;
-	auto read_buffer = new uint8_t[frame_size];
+	std::vector<uint8_t> read_buffer(frame_size);
 	uint32_t last_cnt = 0;
 	size_t bufpos = frame_size;
 
@@ -187,12 +187,10 @@ void ui::cameraview_panel::record_func()
 				continue;
 
 			bufpos = 0;
-			memcpy(read_buffer, image_ptr, frame_size);
+			memcpy(read_buffer.data(), image_ptr, frame_size);
 		}
-		bufpos += proc.write(read_buffer + bufpos, frame_size - bufpos);
+		bufpos += proc.write(read_buffer.data() + bufpos, frame_size - bufpos);
 	}
-
-	delete[] read_buffer;
 
 	record_state = STOPPING_DONE;
 }

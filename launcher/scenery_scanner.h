@@ -1,7 +1,7 @@
 #pragma once
 
 #include <filesystem>
-#include "model/Texture.h"
+#include "interfaces/ITexture.h"
 #include "utilities/parser.h"
 #include "textures_scanner.h"
 
@@ -46,7 +46,7 @@ struct scenery_desc {
 	std::vector<std::pair<std::string, std::string>> links;
 	std::vector<trainset_desc> trainsets;
 
-	std::string title() {
+	std::string title() const {
 		if (!name.empty())
 			return name;
 		else
@@ -56,10 +56,10 @@ struct scenery_desc {
 
 class scenery_scanner {
 public:
-	scenery_scanner(ui::vehicles_bank &bank);
+	explicit scenery_scanner(ui::vehicles_bank &bank);
 
 	std::vector<scenery_desc> scenarios;
-	std::map<std::string, std::vector<scenery_desc*>> categories;
+	std::map<std::string, std::vector<scenery_desc*>, std::less<>> categories;
 
 	void scan();
 

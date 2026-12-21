@@ -3,6 +3,8 @@
 // the processor features the simulator is built to use (ENABLE_AVX2), checked before any code built with them runs.
 // header only and free of the C runtime: the simulator checks them from its entry point, before the runtime starts
 
+#include <array>
+
 #if defined(_M_X64) || defined(__x86_64__)
 #define EU07_CPU_FEATURES_X64 1
 #ifdef _MSC_VER
@@ -39,12 +41,15 @@ constexpr unsigned int required_for_avx2{avx2 | os_avx};
 
 #ifdef EU07_CPU_FEATURES_X64
 
-inline void cpuid(int const Leaf, int const Subleaf, int Registers[4])
+inline void cpuid(int const Leaf, int const Subleaf, std::array<int, 4> &Registers)
 {
 #ifdef _MSC_VER
-	__cpuidex(Registers, Leaf, Subleaf);
+	__cpuidex(Registers.data(), Leaf, Subleaf);
 #else
-	unsigned int a, b, c, d;
+	unsigned int a;
+	unsigned int b;
+	unsigned int c;
+	unsigned int d;
 	__cpuid_count(Leaf, Subleaf, a, b, c, d);
 	Registers[0] = static_cast<int>(a);
 	Registers[1] = static_cast<int>(b);
@@ -59,7 +64,8 @@ inline unsigned long long xcr0()
 #ifdef _MSC_VER
 	return _xgetbv(0);
 #else
-	unsigned int low, high;
+	unsigned int low;
+	unsigned int high;
 	__asm__ volatile("xgetbv" : "=a"(low), "=d"(high) : "c"(0));
 	return (static_cast<unsigned long long>(high) << 32) | low;
 #endif
@@ -68,7 +74,7 @@ inline unsigned long long xcr0()
 // the features of the processor, a mask of the feature values
 inline unsigned int present()
 {
-	int registers[4];
+	std::array<int, 4> registers;
 	cpuid(0, 0, registers);
 	int const maxleaf{registers[0]};
 	cpuid(0x80000000, 0, registers);
@@ -117,7 +123,7 @@ inline unsigned int present()
 // the name of the processor, up to 48 characters
 inline void brand(char Output[49])
 {
-	int registers[4];
+	std::array<int, 4> registers;
 	cpuid(0x80000000, 0, registers);
 	if (static_cast<unsigned int>(registers[0]) < 0x80000004)
 	{
@@ -129,7 +135,7 @@ inline void brand(char Output[49])
 		cpuid(0x80000002 + leaf, 0, registers);
 		for (int index = 0; index < 16; ++index)
 		{
-			Output[leaf * 16 + index] = reinterpret_cast<char const *>(registers)[index];
+			Output[leaf * 16 + index] = reinterpret_cast<char const *>(registers.data())[index];
 		}
 	}
 	Output[48] = '\0';

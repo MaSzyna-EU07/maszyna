@@ -19,13 +19,16 @@ namespace gl
 		~ssbo();
 
 		void bind_base() const;
+		// the same buffer as the uniform block of Index, for data a compute pass writes and the shading reads uniformly
+		// (std140 and std430 lay it out alike, e.g. vec4 arrays). glBindBuffersBase, like bind_base()
+		void bind_uniform(GLuint Index) const;
 		void resize(GLsizeiptr size);
 		GLsizeiptr size() const
 		{
 			return m_size;
 		}
 
-		void update(const void *data, GLintptr offset, GLsizeiptr size);
+		void update(const void *data, GLintptr offset, GLsizeiptr size) const;
 		template <typename T> void update(const T &data, GLintptr offset = 0)
 		{
 			static_assert(std::is_trivially_copyable_v<T>, "ssbo data must be trivially copyable");

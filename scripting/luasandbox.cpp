@@ -11,10 +11,12 @@ http://mozilla.org/MPL/2.0/.
 #include "scripting/luasandbox.h"
 
 #include "scripting/scriptscreenrules.h"
+#include "utilities/utilities.h"
 
 #include <algorithm>
 #include <array>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <iterator>
 #include <utility>
@@ -134,7 +136,12 @@ std::optional<std::string> read_file(std::filesystem::path const &Folder, std::s
 	}
 	// a folder or a device (CON, NUL, COM1...) isn't a regular file. in the code page of the system, as the game opens
 	// its files
-	auto const path{Folder / with_forward_slashes(Path)};
+	auto path{Folder / with_forward_slashes(Path)};
+#ifndef _WIN32
+	// named in another case on the disk, as the game finds its other files (on Windows the name is found as it is, and
+	// the folder of the player's files may be named outside of the code page)
+	path = FileOnDisk(path.string());
+#endif
 	std::error_code error;
 	if (false == std::filesystem::is_regular_file(path, error))
 	{
@@ -168,8 +175,7 @@ std::optional<std::string> run_script_file(lua_State *L, std::string const &Fold
 	auto const code{read_script_file(Folder, Path)};
 	if (false == code.has_value())
 	{
-		return name + ": not found, not a file, larger than " + std::to_string(max_script_file) +
-		       " bytes, or outside the folder (an absolute path, a drive or '..')";
+		return std::format("{}: not found, not a file, larger than {} bytes, or outside the folder (an absolute path, a drive or '..')", name, max_script_file);
 	}
 	if (false == load_text_chunk(L, *code, name) || 0 != lua_pcall(L, 0, 0, 0))
 	{
@@ -229,7 +235,7 @@ bool is_portable_name(std::string_view const Name)
 // true when Path, a canonical path, is Folder, a canonical path, or inside it
 bool is_inside(std::filesystem::path const &Path, std::filesystem::path const &Folder)
 {
-	return std::mismatch(Folder.begin(), Folder.end(), Path.begin(), Path.end()).first == Folder.end();
+	return std::ranges::mismatch(Folder, Path).in1 == Folder.end();
 }
 
 file_folders const &folders_of(lua_State *L)
@@ -313,6 +319,32 @@ bool is_safe_write_path(std::string_view const Path)
 	return names <= max_data_depth + 1;
 }
 
+// adds up the bytes and the number of the files the data folder holds, none when there is no folder yet.
+// false when the folder can't be read; the error is left as the reading left it
+bool measureDataFolder(std::filesystem::path const &folder, std::error_code &error, std::uintmax_t &held, std::size_t &files)
+{
+	namespace fs = std::filesystem;
+	if (false == fs::is_directory(folder, error))
+	{
+		return true;
+	}
+	for (fs::recursive_directory_iterator entry{folder, error}, end; !error && entry != end; entry.increment(error))
+	{
+		std::error_code entryerror;
+		if (entry->symlink_status(entryerror).type() == fs::file_type::regular)
+		{
+			auto const size{entry->file_size(entryerror)};
+			held += entryerror ? 0 : size;
+			++files;
+		}
+	}
+	if (error)
+	{
+		return false;
+	}
+	return true;
+}
+
 std::optional<std::string> write_data_file(std::filesystem::path const &Folder, std::string_view const Path, std::string_view const Contents)
 {
 	namespace fs = std::filesystem;
@@ -323,12 +355,11 @@ std::optional<std::string> write_data_file(std::filesystem::path const &Folder, 
 	}
 	if (false == is_safe_write_path(Path))
 	{
-		return name + ": not a path to write to (a relative path of portable names, at most " + std::to_string(max_data_path) +
-		       " bytes and " + std::to_string(max_data_depth) + " folders deep, without '..')";
+		return std::format("{}: not a path to write to (a relative path of portable names, at most {} bytes and {} folders deep, without '..')", name, max_data_path, max_data_depth);
 	}
 	if (Contents.size() > max_data_file)
 	{
-		return name + ": larger than " + std::to_string(max_data_file) + " bytes";
+		return std::format("{}: larger than {} bytes", name, max_data_file);
 	}
 	auto const target{Folder / with_forward_slashes(Path)};
 	std::error_code error;
@@ -351,30 +382,17 @@ std::optional<std::string> write_data_file(std::filesystem::path const &Folder, 
 	// what the folder holds, and will hold with the file in place of what was there
 	std::uintmax_t held{0};
 	std::size_t files{0};
-	if (fs::is_directory(Folder, error))
+	if (false == measureDataFolder(Folder, error, held, files))
 	{
-		for (fs::recursive_directory_iterator entry{Folder, error}, end; !error && entry != end; entry.increment(error))
-		{
-			std::error_code entryerror;
-			if (entry->symlink_status(entryerror).type() == fs::file_type::regular)
-			{
-				auto const size{entry->file_size(entryerror)};
-				held += entryerror ? 0 : size;
-				++files;
-			}
-		}
-		if (error)
-		{
-			return name + ": the data folder can't be read";
-		}
+		return name + ": the data folder can't be read";
 	}
 	if (files + (exists ? 0 : 1) > max_data_files)
 	{
-		return name + ": the data folder holds " + std::to_string(max_data_files) + " files already";
+		return std::format("{}: the data folder holds {} files already", name, max_data_files);
 	}
 	if (held - std::min(replaced, held) + Contents.size() > max_data_folder)
 	{
-		return name + ": the data folder would hold more than " + std::to_string(max_data_folder) + " bytes";
+		return std::format("{}: the data folder would hold more than {} bytes", name, max_data_folder);
 	}
 	fs::create_directories(target.parent_path(), error);
 	if (error)

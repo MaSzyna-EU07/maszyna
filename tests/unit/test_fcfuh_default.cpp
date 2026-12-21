@@ -3,11 +3,11 @@
 #include "vehicle.h"
 #include "utilities/utilities.h"
 
+#include <bit>
 #include <cmath>
 #include <cstdint>
-#include <cstdio>
 #include <cstdlib>
-#include <cstring>
+#include <format>
 #include <string>
 
 using test::definition;
@@ -19,7 +19,7 @@ using test::vehicle;
 
 namespace {
 
-// a figure read from a line the way TMoverParameters::LoadFIZ_EngineInductionMotor() reads fcfu
+// a figure read from a line the way physics::Vehicle::LoadFIZ_EngineInductionMotor() reads fcfu
 double read_fcfu(std::string const &Text) {
 	double fcfu{0.0};
 	extract_value(fcfu, "fcfu", "fcfu=" + Text, "");
@@ -36,25 +36,22 @@ double fcfuh_before(double const Fcfu) {
 
 // the bits of the value, which tell -0.0 from 0.0 too
 std::uint64_t bits(double const Value) {
-	std::uint64_t result;
-	std::memcpy(&result, &Value, sizeof(result));
-	return result;
+	return std::bit_cast<std::uint64_t>(Value);
 }
 
 // the value with all its digits, for the message
 std::string exact(double const Value) {
-	char text[64];
-	std::snprintf(text, sizeof(text), "%.17g", Value);
-	return text;
+	return std::format("{:.17g}", Value);
 }
 
 // a generator of its own (splitmix64), for the same numbers on every platform
 struct numbers {
-	std::uint64_t state{0x2545f4914f6cdd1dull};
+	std::uint64_t state{0x2545f4914f6cdd1dULL};
 	std::uint64_t next() {
-		auto value{state += 0x9e3779b97f4a7c15ull};
-		value = (value ^ (value >> 30)) * 0xbf58476d1ce4e5b9ull;
-		value = (value ^ (value >> 27)) * 0x94d049bb133111ebull;
+		state += 0x9e3779b97f4a7c15ULL;
+		auto value{state};
+		value = (value ^ (value >> 30)) * 0xbf58476d1ce4e5b9ULL;
+		value = (value ^ (value >> 27)) * 0x94d049bb133111ebULL;
 		return value ^ (value >> 31);
 	}
 };
@@ -79,10 +76,9 @@ TEST_CASE("fcfuH: the figure of the traction is the same, assigned or written ou
 	// figures the game's definitions use (33.5 to 81.5) and the ones around them, and over many others, of up
 	// to six decimals and up to 18 digits, of either sign
 	auto compared{0};
-	auto const check{[&](std::string const &Text) {
+	auto const check{[&compared](std::string const &Text) {
 		auto const fcfu{read_fcfu(Text)};
-		auto const before{fcfuh_before(fcfu)};
-		if (bits(before) != bits(fcfu)) {
+		if (auto const before{fcfuh_before(fcfu)}; bits(before) != bits(fcfu)) {
 			FAIL_CHECK("fcfu=" << Text << " was " << exact(before) << " as fcfuH, now " << exact(fcfu));
 		}
 		++compared;
@@ -142,12 +138,12 @@ TEST_CASE("fcfuH: the loader gives the dynamic brake the traction's figure when 
 		CAPTURE(fcfu);
 		// the EU47's definition has fcfu only
 		vehicle eu47{definition::fiz("e186_v2/eu47").set("Engine", "fcfu", fcfu)};
-		CHECK(eu47->eimc[eimc_f_cfu] == read_fcfu(fcfu));
-		CHECK(bits(eu47->eimc[eimc_f_cfuH]) == bits(eu47->eimc[eimc_f_cfu]));
-		CHECK(bits(eu47->eimc[eimc_f_cfuH]) == bits(fcfuh_before(read_fcfu(fcfu))));
+		CHECK(eu47->inductionMotor.converter.voltsPerHertz == read_fcfu(fcfu));
+		CHECK(bits(eu47->inductionMotor.converter.brakingVoltsPerHertz) == bits(eu47->inductionMotor.converter.voltsPerHertz));
+		CHECK(bits(eu47->inductionMotor.converter.brakingVoltsPerHertz) == bits(fcfuh_before(read_fcfu(fcfu))));
 		// its own figure is kept
 		vehicle own{definition::fiz("e186_v2/eu47").set("Engine", "fcfu", fcfu).set("Engine", "fcfuH", "40.1")};
-		CHECK(own->eimc[eimc_f_cfu] == read_fcfu(fcfu));
-		CHECK(own->eimc[eimc_f_cfuH] == read_fcfu("40.1"));
+		CHECK(own->inductionMotor.converter.voltsPerHertz == read_fcfu(fcfu));
+		CHECK(own->inductionMotor.converter.brakingVoltsPerHertz == read_fcfu("40.1"));
 	}
 }

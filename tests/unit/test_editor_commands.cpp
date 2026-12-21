@@ -1,0 +1,102 @@
+#include "stdafx.h"
+#include "doctest.h"
+#include "editor/editorCommands.hpp"
+
+#include <cstring>
+#include <map>
+#include <string>
+
+using editor_commands::all;
+using editor_commands::command;
+using editor_commands::entry;
+using editor_commands::held;
+
+TEST_CASE("editor commands: every command has a name, a description, an icon and a key") {
+	for (auto const &item : all()) {
+		CAPTURE(static_cast<int>(item.id));
+		REQUIRE(item.label != nullptr);
+		CAPTURE(item.label);
+		CHECK(std::strlen(item.label) > 0);
+		REQUIRE(item.description != nullptr);
+		// a description says more than the name
+		CHECK(std::strlen(item.description) > std::strlen(item.label));
+		CHECK(item.picture != editor_icons::icon::count);
+		// the files of the scenery are opened and their versions saved from the File menu alone
+		if (item.id == command::open_scenery || item.id == command::save_version)
+			CHECK(item.key.key == 0);
+		else
+			CHECK(item.key.key != 0);
+		CHECK(item.where != 0);
+	}
+}
+
+TEST_CASE("editor commands: the keys keep to the rules") {
+	for (auto const &item : all()) {
+		CAPTURE(item.label);
+		CAPTURE(editor_commands::text(item.key));
+		// a command of the menu alone has no key to keep to them
+		if (item.key.key != 0)
+			CHECK(editor_commands::allowed(item.key));
+	}
+	// the main functions alone on F1-F12
+	CHECK(editor_commands::text(editor_commands::of(command::help).key) == "F1");
+	CHECK(editor_commands::text(editor_commands::of(command::minimap).key) == "F12");
+	// F7 is the models, the power lines took Ctrl+Shift+F7, the top view Ctrl+Shift+A and the tracks drawn in it Ctrl+Shift+=
+	CHECK(editor_commands::text(editor_commands::of(command::area_models).key) == "F7");
+	CHECK(editor_commands::text(editor_commands::of(command::area_power).key) == "Ctrl+Shift+F7");
+	CHECK(editor_commands::text(editor_commands::of(command::top_view).key) == "Ctrl+Shift+A");
+	CHECK(editor_commands::text(editor_commands::of(command::top_view_tracks).key) == "Ctrl+Shift+=");
+	CHECK(editor_commands::text(editor_commands::of(command::tracks_lay).key) == "Ctrl+Shift+L");
+	CHECK(editor_commands::text(editor_commands::of(command::save).key) == "Ctrl+S");
+	CHECK_FALSE(editor_commands::allowed({editor_commands::keys::letter('L'), held::nothing}));
+	CHECK_FALSE(editor_commands::allowed({editor_commands::keys::letter('L'), held::ctrl}));
+	CHECK(editor_commands::allowed({editor_commands::keys::letter('L'), held::ctrl_shift}));
+}
+
+TEST_CASE("editor commands: no two commands share a key where both work") {
+	auto const commands{all()};
+	for (std::size_t a = 0; a < commands.size(); ++a) {
+		for (std::size_t b = a + 1; b < commands.size(); ++b) {
+			// two commands of the menu alone share no key: they have none
+			if (commands[a].key.key == 0 || false == (commands[a].key == commands[b].key) || (commands[a].where & commands[b].where) == 0)
+				continue;
+			CAPTURE(commands[a].label);
+			CAPTURE(commands[b].label);
+			CAPTURE(editor_commands::text(commands[a].key));
+			FAIL_CHECK("two commands with one key in one field of work");
+		}
+	}
+}
+
+TEST_CASE("editor commands: no icon stands for two commands") {
+	// the first audit: every icon of the table once
+	std::map<editor_icons::icon, char const *> used;
+	for (auto const &item : all()) {
+		CAPTURE(item.label);
+		auto const [place, fresh]{used.try_emplace(item.picture, item.label)};
+		if (false == fresh)
+			CAPTURE(place->second);
+		CHECK(fresh);
+	}
+	// the second audit, the other way round: every icon of the commands is a different one of the atlas
+	CHECK(used.size() == all().size());
+}
+
+TEST_CASE("editor commands: a key finds its command only where it works") {
+	using namespace editor_commands;
+	auto const *lay{find(of(command::tracks_lay).key, tracks)};
+	REQUIRE(lay != nullptr);
+	CHECK(lay->id == command::tracks_lay);
+	CHECK(find(of(command::tracks_lay).key, surroundings) == nullptr);
+	// the same key does different things in different fields of work
+	CHECK(find({keys::letter('P'), held::ctrl_shift}, tracks)->id == command::tracks_profile);
+	CHECK(find({keys::letter('P'), held::ctrl_shift}, roads)->id == command::roads_profile);
+	CHECK(find({keys::letter('C'), held::ctrl_shift}, catenary)->id == command::catenary_continue);
+	CHECK(find({keys::letter('P'), held::ctrl_shift}, power)->id == command::power_wire);
+	CHECK(find({keys::letter('S'), held::ctrl_shift}, power)->id == command::power_pole);
+	CHECK(find(of(command::power_pole).key, tracks)->id == command::tracks_speed);
+	// a ride going on adds its keys to the field of work
+	CHECK(find(of(command::ride_way).key, tracks) == nullptr);
+	CHECK(find(of(command::ride_way).key, tracks | ride)->id == command::ride_way);
+	CHECK(find({}, everywhere) == nullptr);
+}

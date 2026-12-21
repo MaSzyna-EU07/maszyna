@@ -15,7 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include <limits>
 #include <mutex>
 #include <optional>
-#include "winheaders.h"
+#include "utilities/winheaders.h"
 #include "utilities/memorystats.h"
 #include <string>
 #include <functional>
@@ -31,11 +31,19 @@ http://mozilla.org/MPL/2.0/.
 #ifndef GL_COMPRESSED_SRGB_ALPHA_BPTC_UNORM
 #define GL_COMPRESSED_SRGB_ALPHA_BPTC_UNORM 0x8E8D
 #endif
+// BC6H, of the same extension: data_format of BC6H ktx2 files
+#ifndef GL_COMPRESSED_RGB_BPTC_SIGNED_FLOAT
+#define GL_COMPRESSED_RGB_BPTC_SIGNED_FLOAT 0x8E8E
+#endif
+#ifndef GL_COMPRESSED_RGB_BPTC_UNSIGNED_FLOAT
+#define GL_COMPRESSED_RGB_BPTC_UNSIGNED_FLOAT 0x8E8F
+#endif
 
 struct texture_request; // texture data read by a worker thread, with gfx.textures.streaming
 
-// a texture as its file gives it, whichever api draws it: read and decoded (dds, tga, png, bmp, jpg, ktx, tex), with the mipmaps
-// the file has, kept within maxtexturesize; with gfx.textures.streaming the data of a dds file is read by worker threads. the
+// a texture as its file gives it, whichever api draws it: read and decoded (dds, ktx2, tga, png, bmp, jpg, ktx, tex), with the
+// mipmaps the file has, kept within maxtexturesize; with gfx.textures.streaming the data of a dds or ktx2 file is read (and the
+// levels of a ktx2 file packed with zstd unpacked) by worker threads. the
 // data is laid out as opengl takes it (the bottom row first) and its formats are the values of opengl (GL_RGBA,
 // GL_COMPRESSED_RGBA_S3TC_DXT1_EXT ...), which the renderers take as they are. a renderer makes its own object of the texture
 // from the data (create())
@@ -52,41 +60,34 @@ struct texture_source : public ITexture {
         load();
     void
         make_stub() override;
-    virtual void
+    void
         set_components_hint( GLint hint ) override;
-    virtual int
+    int
         get_width() const override {
             return data_width; }
-    virtual
     int
         get_height() const override {
             return data_height; }
-    virtual
     bool
         is_stub() const override {
             return is_texstub; }
-    virtual
     bool
         get_has_alpha() const override {
             return has_alpha; }
-    virtual
     bool
         get_is_ready() const override {
             return is_ready; }
-    virtual
     std::string_view
         get_traits() const override {
             return traits; }
-    virtual
     std::string_view
         get_name() const override {
             return name; }
-	virtual
 	    std::string_view
 	    get_type() const override {
 		return type; }
 
-    virtual void make_from_memory(size_t width, size_t height, const uint8_t *data) override;
+    void make_from_memory(size_t width, size_t height, const uint8_t *data) override;
 
     // whether the texture has its object made by the renderer (it may be the failed one, with the id 0)
     virtual bool
@@ -113,16 +114,21 @@ struct texture_source : public ITexture {
     std::string type; // type of the texture source file
     std::size_t size{ 0 }; // size of the texture data, in kb
     GLint components_hint = 0; // components that material wants
+    // the size downsize() and load_TGA() keep to; 0 for maxtexturesize as it is when they run. A worker thread decoding a
+    // texture gets the limit of the main thread when it asked, as the cab changes it for the length of its own load
+    int maxsize { 0 };
+    int max_size() const;
 
 public:
 // methods
     void make_request();
-    void load_PNG();
     void load_DDS();
     void load_KTX();
+    void load_KTX2();
     void load_TEX();
     void load_STBI();
-    void load_TGA();
+    void describe_TGA();
+    void load_TGA( std::string const &Path );
     void downsize( GLuint const Format );
     void flip_vertical();
 
@@ -140,6 +146,9 @@ public:
     bool is_static = false; // is excluded from garbage collection
     bool is_rendertarget = false; // is used as postfx rendertarget, without loaded data
     bool is_texstub = false; // for make_from_memory internal_src: functionality
+    // only what the file says of the texture is read (its size, format and alpha), not its data: the null renderer makes no texture.
+    // done for the dds and ktx2 files, whose headers say it; the other files are read whole
+    bool describedOnly = false;
     std::vector<unsigned char> data; // texture data (stored GL-style, bottom-left origin)
     // whether every texel of the data passes the alpha test of the shadow maps (gfx::texels_pass_alpha_test()), when the worker
     // thread which read it checked that; unknown otherwise
@@ -151,17 +160,13 @@ public:
     GLint data_format{ 0 },
         data_components{ 0 };
     GLint data_type = GL_UNSIGNED_BYTE;
-/*
-    std::atomic<bool> is_loaded{ false }; // indicates the texture data was loaded and can be processed
-    std::atomic<bool> is_good{ false }; // indicates the texture data was retrieved without errors
-*/
     // the compressed formats the files give, with the bytes of their blocks of 4x4 texels
     static std::unordered_map<GLint, int> precompressed_formats;
 
 protected:
     // the data of the texture couldn't be read (load(), complete_data())
     virtual void
-        on_failed() {}
+        on_failed() { /* nothing to do by default */ }
 };
 
 // an image uploaded by another thread into a texture of its own, waiting for the drawing thread to put it in place
@@ -181,7 +186,7 @@ struct opengl_texture : public texture_source {
         bind( size_t unit );
     static void
         unbind( size_t unit );
-    virtual bool
+    bool
         create( bool const Static = false ) override;
     // releases resources allocated on the opengl end, storing local copy if requested
     void
@@ -200,11 +205,10 @@ struct opengl_texture : public texture_source {
     // with gfx.resource.move, copies the gl texture back into the data before it's released. requires the texture bound
     bool read_back_compressed();
     void read_back_uncompressed();
-    virtual
     size_t
         get_id() const override {
             return id; }
-	virtual void update_from_memory(size_t width, size_t height, const uint8_t *data) override;
+	void update_from_memory(size_t width, size_t height, const uint8_t *data) override;
 	// the image goes into a texture of its own, and the drawing thread swaps it in after the gpu has it (commit_thread_upload).
 	// the texture drawn from is never written by the uploading thread
 	void upload_from_thread(size_t width, size_t height, const uint8_t *data) override;
@@ -304,22 +308,27 @@ public:
     // gives back the data read for textures which nothing drew within the specified time since it was asked for, or read ahead of
     // the camera which went farther than the specified distance from there since
     std::size_t
-        drop_read_ahead( std::chrono::steady_clock::duration const Age, glm::dvec3 const &Camera, double const Distance );
+        drop_read_ahead( std::chrono::steady_clock::duration const Age, glm::dvec3 const &Camera, double const Distance ) const;
 
 protected:
     // objects of textures were released, the renderer can't trust what it knew of their names
     virtual void
-        released() {}
+        released() { /* nothing to do by default */ }
 
 private:
 // types:
-    typedef std::pair<
+    using texturetimepoint_pair = std::pair<
         texture_source *,
-        resource_timestamp > texturetimepoint_pair;
+        resource_timestamp >;
 
-    typedef std::vector< texturetimepoint_pair > texturetimepointpair_sequence;
+    using texturetimepointpair_sequence = std::vector< texturetimepoint_pair >;
 
-    typedef std::unordered_map<std::string, std::size_t> index_map;
+    // transparent hasher, so the names can be looked up with any string type without a temporary std::string
+    struct name_hash {
+        using is_transparent = void;
+        std::size_t operator()( std::string_view const Text ) const noexcept { return std::hash<std::string_view>{}( Text ); }
+    };
+    using index_map = std::unordered_map<std::string, std::size_t, name_hash, std::equal_to<>>;
 
 // methods:
     // checks whether specified texture is in the texture bank. returns texture id, or npos.
@@ -353,7 +362,7 @@ public:
 
     // activates specified texture unit
     void
-        unit( GLint const Textureunit );
+        unit( GLint const Textureunit ) const;
     // binds specified texture to specified texture unit
     void
         bind( std::size_t const Unit, texture_handle const Texture );
@@ -375,26 +384,15 @@ template <typename Colortype_>
 void
 downsample( std::size_t const Width, std::size_t const Height, unsigned char *Imagedata ) {
 
-    Colortype_ *destination = reinterpret_cast<Colortype_*>( Imagedata );
-    Colortype_ *sampler = reinterpret_cast<Colortype_*>( Imagedata );
+    auto *destination = reinterpret_cast<Colortype_*>( Imagedata );
+    auto *sampler = reinterpret_cast<Colortype_*>( Imagedata );
 
-    Colortype_ accumulator, color;
-/*
-    _Colortype color;
-    float component;
-*/
+    Colortype_ accumulator;
+    Colortype_ color;
     for( std::size_t row = 0; row < Height; row += 2, sampler += Width ) { // column movement advances us down another row
         for( std::size_t column = 0; column < Width; column += 2, sampler += 2 ) {
-/*
-            // straightforward, but won't work with byte data
-            auto color = (
-                *sampler
-                + *( sampler + 1 )
-                + *( sampler + Width )
-                + *( sampler + Width + 1 ) );
-            color /= 4;
-*/
-            // manual version of the above, but drops colour resolution to 6 bits
+            // summing the four texels before the division won't work with byte data, so each one is divided by 4 first;
+            // this drops colour resolution to 6 bits, a per-component sum would keep the full 8 bits
             accumulator = *sampler;
             accumulator /= 4;
             color = accumulator;
@@ -409,20 +407,6 @@ downsample( std::size_t const Width, std::size_t const Height, unsigned char *Im
             color += accumulator;
 
             *destination++ = color;
-/*
-            // "full" 8bit resolution
-            color = Colortype_(); component = 0;
-            for( int idx = 0; idx < sizeof( Colortype_ ); ++idx ) {
-
-                component = (
-                    (*sampler)[idx]
-                    + ( *( sampler + 1 ) )[idx]
-                    + ( *( sampler + Width ) )[idx]
-                    + ( *( sampler + Width + 1 ))[idx] );
-                color[ idx ] = component /= 4;
-            }
-            *destination++ = color;
-*/
         }
     }
 }

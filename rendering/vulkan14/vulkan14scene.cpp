@@ -13,8 +13,10 @@ http://mozilla.org/MPL/2.0/.
 // recorded into the pass under way. the passes are in vulkan14frame.cpp
 
 #include "stdafx.h"
+#include "rendering/common/memoryreport.h"
 #include "rendering/vulkan14/vulkan14context.h"
 #include "rendering/vulkan14/vulkan14commands.h"
+#include "rendering/vulkan14/vulkan14drawhelpers.h"
 #include "rendering/common/walksync.h"
 #include "rendering/nullrenderer.h"
 #include "model/Model3d.h"
@@ -22,6 +24,9 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulation.h"
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
+#include "utilities/Timer.h"
+#include "rendering/common/glarefade.h"
+#include "rendering/common/texturealpha.h"
 #include "utilities/color.h"
 #include "utilities/utilities.h"
 
@@ -29,6 +34,8 @@ http://mozilla.org/MPL/2.0/.
 #include <bit>
 #include <chrono>
 #include <filesystem>
+#include <format>
+#include <memory>
 #include <fstream>
 #include <iterator>
 #include <mutex>
@@ -81,6 +88,7 @@ std::uint32_t drawn_instances(std::size_t const Count, std::uint32_t const First
 vk14::vertex_layout layout_of(vk14::vertex_kind const Kind)
 {
 	vk14::vertex_layout layout;
+	using enum vk14::vertex_kind;
 	switch (Kind)
 	{
 	case vk14::vertex_kind::scene:
@@ -90,6 +98,17 @@ vk14::vertex_layout layout_of(vk14::vertex_kind const Kind)
 		                     {2, 0, VK_FORMAT_R32G32_SFLOAT, static_cast<std::uint32_t>(offsetof(gfx::basic_vertex, texture))},
 		                     {3, 0, VK_FORMAT_R32G32B32A32_SFLOAT, static_cast<std::uint32_t>(offsetof(gfx::basic_vertex, tangent))},
 		                     {4, 1, VK_FORMAT_R32G32B32A32_SFLOAT, static_cast<std::uint32_t>(offsetof(gfx::vertex_userdata, data))}};
+		break;
+	case vk14::vertex_kind::scene_compact:
+		// the positions, the user data, the attributes (gfx::compact_attributes): the texture coordinates where basic_vertex has them,
+		// the tangent frame as a quaternion at a location of its own (5), which the COMPACT_VERTEX variants of the shaders read
+		layout.bindings = {{0, sizeof(glm::vec3), VK_VERTEX_INPUT_RATE_VERTEX},
+		                   {1, sizeof(gfx::vertex_userdata), VK_VERTEX_INPUT_RATE_VERTEX},
+		                   {2, sizeof(gfx::compact_attributes), VK_VERTEX_INPUT_RATE_VERTEX}};
+		layout.attributes = {{0, 0, VK_FORMAT_R32G32B32_SFLOAT, 0},
+		                     {2, 2, VK_FORMAT_R32G32_SFLOAT, static_cast<std::uint32_t>(offsetof(gfx::compact_attributes, texture))},
+		                     {4, 1, VK_FORMAT_R32G32B32A32_SFLOAT, static_cast<std::uint32_t>(offsetof(gfx::vertex_userdata, data))},
+		                     {5, 2, VK_FORMAT_R16G16B16A16_SNORM, static_cast<std::uint32_t>(offsetof(gfx::compact_attributes, qtangent))}};
 		break;
 	case vk14::vertex_kind::colour:
 		layout.bindings = {{0, sizeof(glm::vec3), VK_VERTEX_INPUT_RATE_VERTEX}, {1, sizeof(glm::vec3), VK_VERTEX_INPUT_RATE_VERTEX}};
@@ -101,9 +120,11 @@ vk14::vertex_layout layout_of(vk14::vertex_kind const Kind)
 		layout.attributes = {{0, 0, VK_FORMAT_R32G32B32A32_SFLOAT, 0}, {1, 0, VK_FORMAT_R32G32B32A32_SFLOAT, sizeof(glm::vec4)}};
 		break;
 	case vk14::vertex_kind::particle:
-		// position, colour, texture coordinates (opengl46_particles::particle_vertex)
-		layout.bindings = {{0, 36, VK_VERTEX_INPUT_RATE_VERTEX}};
-		layout.attributes = {{0, 0, VK_FORMAT_R32G32B32_SFLOAT, 0}, {1, 0, VK_FORMAT_R32G32B32A32_SFLOAT, 12}, {2, 0, VK_FORMAT_R32G32_SFLOAT, 28}};
+		// position, colour, texture coordinates
+		layout.bindings = {{0, sizeof(vk14::particle_vertex), VK_VERTEX_INPUT_RATE_VERTEX}};
+		layout.attributes = {{0, 0, VK_FORMAT_R32G32B32_SFLOAT, static_cast<std::uint32_t>(offsetof(vk14::particle_vertex, position))},
+		                     {1, 0, VK_FORMAT_R32G32B32A32_SFLOAT, static_cast<std::uint32_t>(offsetof(vk14::particle_vertex, color))},
+		                     {2, 0, VK_FORMAT_R32G32_SFLOAT, static_cast<std::uint32_t>(offsetof(vk14::particle_vertex, texture))}};
 		break;
 	case vk14::vertex_kind::position_uv:
 		layout.bindings = {{0, sizeof(glm::vec3), VK_VERTEX_INPUT_RATE_VERTEX}, {1, sizeof(glm::vec2), VK_VERTEX_INPUT_RATE_VERTEX}};
@@ -179,7 +200,9 @@ VkDescriptorType pass_binding_type(std::uint32_t const Binding)
 	case CLUSTER_INDEX_SSBO:
 	case SKY_SSBO:
 	case WATER_SSBO:
+	case RAIN_CELLS_SSBO:
 	case CAB_PROBE_SSBO:
+	case EXPOSURE_SSBO:
 		return VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
 	case ATMOSPHERE_UBO:
 	case WEATHER_HORIZON_UBO:
@@ -189,55 +212,89 @@ VkDescriptorType pass_binding_type(std::uint32_t const Binding)
 	}
 }
 
-// the views of the images each pass set holds, by the binding (the buffers and the beams of the headlights aside): the real
-// images where the set reads them, the stand-ins elsewhere
-std::array<std::array<VkImageView, vk14::bindings::PASS_BINDING_COUNT>, 3> pass_set_images(vk14::scene_state const &scene)
+using PassViews = std::array<VkImageView, vk14::bindings::PASS_BINDING_COUNT>;
+
+// the shadow map, the environment and the sky of a pass set: the real images where the set reads them, the stand-ins elsewhere
+void fill_environment_views(vk14::scene_state const &scene, PassViews &views, bool const colour, bool const plain)
 {
 	using namespace vk14::bindings;
-	std::array<std::array<VkImageView, PASS_BINDING_COUNT>, 3> result{};
+	views[SHADOW_TEX] = ((false == plain) && scene.shadow_map ? scene.shadow_map->view() : scene.shadow_empty->view());
+	views[ENV_TEX] = (colour && scene.env_map ? scene.env_map->view() : scene.env_empty->view());
+	views[SKY_VIEW_TEX] = scene.sky.skyview->view();
+	views[ENV_GGX_TEX] = (colour && scene.sky.ggx ? scene.sky.ggx->view() : scene.env_empty->view());
+}
+
+// the fog volume and the clouds of a pass set
+void fill_weather_views(vk14::scene_state const &scene, PassViews &views, bool const colour)
+{
+	using namespace vk14::bindings;
+	auto const volume{scene.volume_empty->view()};
+	views[FOG_VOLUME_TEX] = (colour && scene.weather.fog_integrated ? scene.weather.fog_integrated->view() : volume);
+	views[CLOUD_SHADOW_TEX] = (scene.weather.shadow_map ? scene.weather.shadow_map->view() : scene.white->view());
+	views[CLOUD_SHAPE_TEX] = (scene.weather.shape_noise ? scene.weather.shape_noise->view() : volume);
+	views[CLOUD_DETAIL_TEX] = (scene.weather.detail_noise ? scene.weather.detail_noise->view() : volume);
+	views[CLOUD_COVERAGE_TEX] = (scene.weather.coverage_noise ? scene.weather.coverage_noise->view() : scene.white->view());
+}
+
+// the shadow maps of the lamps and the headlights, which the light buffers of the colour passes read, and the images of the main view
+// the shading reads
+void fill_light_views(vk14::scene_state const &scene, PassViews &views, bool const colour)
+{
+	using namespace vk14::bindings;
+	auto const *cab{scene.lamps.cab_map()};
+	auto const *lamps{scene.lamps.lamp_maps()};
+	auto const *headlights{scene.lamps.headlight_maps()};
+	views[LOCAL_SHADOW_TEX] = (cab != nullptr ? cab->view() : scene.cube_shadow_empty->view());
+	views[LOCAL_SHADOW_LAMPS_TEX] = (lamps != nullptr ? lamps->view() : scene.cube_shadow_empty->view());
+	views[HEADLIGHT_SHADOW_TEX] = (headlights != nullptr ? headlights->view() : scene.headlight_shadow_empty->view());
+	// the depth of the scene of the main view drawn before its colour, which the contact shadows read
+	views[SCENE_DEPTH_TEX] = (colour && (false == scene.targets.empty()) && scene.targets.front().scene_depth ? scene.targets.front().scene_depth->view() : scene.depth_empty->view());
+	// the image of the last frame of the main view, which the screen space reflections take their colour from
+	views[SSR_HISTORY_TEX] = (colour && (false == scene.targets.empty()) && scene.targets.front().ssr_history ? scene.targets.front().ssr_history->view() : scene.white->view());
+	// the ambient occlusion of the main view the shading takes into the ambient light (the stage A3)
+	views[SCENE_AO_TEX] = (colour && (false == scene.targets.empty()) && scene.targets.front().ssao_blur ? scene.targets.front().ssao_blur->view() : scene.white->view());
+}
+
+// the probe of the cab, the occlusion of the sky, the haze of the snow and the snow lying
+void fill_probe_views(vk14::scene_state const &scene, PassViews &views, bool const colour)
+{
+	using namespace vk14::bindings;
+	// the probe of the cab, once it was drawn (the stage A4)
+	auto const *probelight{scene.cabprobe.light_map()};
+	auto const *probealbedo{scene.cabprobe.albedo_map()};
+	auto const probeempty{scene.cabprobe_empty ? scene.cabprobe_empty->view() : scene.env_empty->view()};
+	views[CAB_PROBE_TEX] = (colour && (probelight != nullptr) ? probelight->view() : probeempty);
+	views[CAB_PROBE_ALBEDO_TEX] = (colour && (probealbedo != nullptr) ? probealbedo->view() : probeempty);
+	// the probe drawn last, which the drawing of the probe (the plain set) reads to tell where the windows are
+	auto const *probemask{scene.cabprobe.mask_map()};
+	views[CAB_PROBE_MASK_TEX] = (probemask != nullptr ? probemask->view() : probeempty);
+	// the occlusion of the sky by the scenery (the track T), for every pass which shades
+	auto const *occlusionheights{scene.skyocclusion.heights()};
+	auto const *occlusion{scene.skyocclusion.occlusion()};
+	views[SKY_OCCLUSION_HEIGHT_TEX] = (occlusionheights != nullptr ? occlusionheights->view() : scene.skyocclusion_heights_empty->view());
+	views[SKY_OCCLUSION_TEX] = (occlusion != nullptr ? occlusion->view() : scene.skyocclusion_empty->view());
+	// the haze of the snow the vehicles throw up, which the fog volume of the main view takes in
+	auto const *snowwake{scene.snowwake.Map()};
+	views[SNOW_WAKE_TEX] = (snowwake != nullptr ? snowwake->view() : scene.snowwake_empty->view());
+	// the cells of the drifts of the snow, which the shading lays the snow by
+	auto const *snowcells{scene.snowCells.Cells()};
+	views[SNOW_CELLS_TEX] = (snowcells != nullptr ? snowcells->view() : scene.snowCellsEmpty->view());
+}
+
+// the views of the images each pass set holds, by the binding (the buffers and the beams of the headlights aside): the real
+// images where the set reads them, the stand-ins elsewhere
+std::array<PassViews, 3> pass_set_images(vk14::scene_state const &scene)
+{
+	std::array<PassViews, 3> result{};
 	static_assert(vk14::scene_state::set_count == 3, "the pass sets");
 	for (std::size_t set = 0; set < result.size(); ++set)
 	{
-		auto &views{result[set]};
 		auto const colour{set == vk14::scene_state::set_colour};
 		auto const plain{set == vk14::scene_state::set_plain};
-		views[SHADOW_TEX] = ((false == plain) && scene.shadow_map ? scene.shadow_map->view() : scene.shadow_empty->view());
-		views[ENV_TEX] = (colour && scene.env_map ? scene.env_map->view() : scene.env_empty->view());
-		views[SKY_VIEW_TEX] = scene.sky.skyview->view();
-		views[ENV_GGX_TEX] = (colour && scene.sky.ggx ? scene.sky.ggx->view() : scene.env_empty->view());
-		auto const volume{scene.volume_empty->view()};
-		views[FOG_VOLUME_TEX] = (colour && scene.weather.fog_integrated ? scene.weather.fog_integrated->view() : volume);
-		views[CLOUD_SHADOW_TEX] = (scene.weather.shadow_map ? scene.weather.shadow_map->view() : scene.white->view());
-		views[CLOUD_SHAPE_TEX] = (scene.weather.shape_noise ? scene.weather.shape_noise->view() : volume);
-		views[CLOUD_DETAIL_TEX] = (scene.weather.detail_noise ? scene.weather.detail_noise->view() : volume);
-		views[CLOUD_COVERAGE_TEX] = (scene.weather.coverage_noise ? scene.weather.coverage_noise->view() : scene.white->view());
-		// the shadow maps of the lamps and the headlights, which the light buffers of the colour passes read
-		auto const *cab{scene.lamps.cab_map()};
-		auto const *lamps{scene.lamps.lamp_maps()};
-		auto const *headlights{scene.lamps.headlight_maps()};
-		views[LOCAL_SHADOW_TEX] = (cab != nullptr ? cab->view() : scene.cube_shadow_empty->view());
-		views[LOCAL_SHADOW_LAMPS_TEX] = (lamps != nullptr ? lamps->view() : scene.cube_shadow_empty->view());
-		views[HEADLIGHT_SHADOW_TEX] = (headlights != nullptr ? headlights->view() : scene.headlight_shadow_empty->view());
-		// the depth of the scene of the main view drawn before its colour, which the contact shadows read
-		views[SCENE_DEPTH_TEX] = (colour && (false == scene.targets.empty()) && scene.targets.front().scene_depth ? scene.targets.front().scene_depth->view() : scene.depth_empty->view());
-		// the image of the last frame of the main view, which the screen space reflections take their colour from
-		views[SSR_HISTORY_TEX] = (colour && (false == scene.targets.empty()) && scene.targets.front().ssr_history ? scene.targets.front().ssr_history->view() : scene.white->view());
-		// the ambient occlusion of the main view the shading takes into the ambient light (the stage A3)
-		views[SCENE_AO_TEX] = (colour && (false == scene.targets.empty()) && scene.targets.front().ssao_blur ? scene.targets.front().ssao_blur->view() : scene.white->view());
-		// the probe of the cab, once it was drawn (the stage A4)
-		auto const *probelight{scene.cabprobe.light_map()};
-		auto const *probealbedo{scene.cabprobe.albedo_map()};
-		auto const probeempty{scene.cabprobe_empty ? scene.cabprobe_empty->view() : scene.env_empty->view()};
-		views[CAB_PROBE_TEX] = (colour && (probelight != nullptr) ? probelight->view() : probeempty);
-		views[CAB_PROBE_ALBEDO_TEX] = (colour && (probealbedo != nullptr) ? probealbedo->view() : probeempty);
-		// the probe drawn last, which the drawing of the probe (the plain set) reads to tell where the windows are
-		auto const *probemask{scene.cabprobe.mask_map()};
-		views[CAB_PROBE_MASK_TEX] = (probemask != nullptr ? probemask->view() : probeempty);
-		// the occlusion of the sky by the scenery (the track T), for every pass which shades
-		auto const *occlusionheights{scene.skyocclusion.heights()};
-		auto const *occlusion{scene.skyocclusion.occlusion()};
-		views[SKY_OCCLUSION_HEIGHT_TEX] = (occlusionheights != nullptr ? occlusionheights->view() : scene.skyocclusion_heights_empty->view());
-		views[SKY_OCCLUSION_TEX] = (occlusion != nullptr ? occlusion->view() : scene.skyocclusion_empty->view());
+		fill_environment_views(scene, result[set], colour, plain);
+		fill_weather_views(scene, result[set], colour);
+		fill_light_views(scene, result[set], colour);
+		fill_probe_views(scene, result[set], colour);
 	}
 	return result;
 }
@@ -273,7 +330,7 @@ VkDescriptorPool make_pass_pool(VkDevice const Device, VkDescriptorSetLayout con
 	{
 		return VK_NULL_HANDLE;
 	}
-	std::vector<VkDescriptorSetLayout> layouts(Count, Layout);
+	std::vector layouts(Count, Layout);
 	VkDescriptorSetAllocateInfo allocation{};
 	allocation.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
 	allocation.descriptorPool = pool;
@@ -305,6 +362,46 @@ VkImageView layer_view(VkDevice Device, vk14::image const &Image, std::uint32_t 
 	return view;
 }
 
+// the biases of the depth, constant and slope. the depth is reversed (VK_COMPARE_OP_GREATER_OR_EQUAL): a positive bias comes nearer
+// the camera. the depth pass of the scene draws everything a little farther than it lies (render_scene_depth())
+struct DepthBias
+{
+	float constant{0.f};
+	float slope{0.f};
+};
+constexpr DepthBias prepassBias{-1.f, -1.f};
+// a decal goes as much nearer as glPolygonOffset(2, 8) of the opengl renderer takes it (slope 2, constant 8)
+constexpr DepthBias decalBias{8.f, 2.f};
+// a draw whose depth the prepass kept (draw_state::keepdepth) doesn't write it, and passes wherever its own depth is as near as the
+// one there. tested without a bias, it passed on a surface lying up to the whole bias of the prepass behind the one the prepass found
+// in front (a pixel's worth of the slope: at a grazing angle a few millimetres some metres away), and the draw made last covered the
+// other one: a sticker a millimetre off the body of a vehicle, drawn before the body, was lost. so it tests its depth moved as the
+// prepass moved it, nearer by two units and a sixteenth of the slope for what the two programs may still work out apart (the
+// position is invariant in both)
+constexpr DepthBias keptBias{prepassBias.constant + 2.f, prepassBias.slope + 1.f / 16.f};
+
+// the bias of a draw of the colour pass of the kind colourDepthKind() gives
+DepthBias colourDepthBias(int const Kind)
+{
+	DepthBias bias;
+	if ((Kind & 2) != 0)
+	{
+		bias = keptBias;
+	}
+	if ((Kind & 1) != 0)
+	{
+		bias.constant += decalBias.constant;
+		bias.slope += decalBias.slope;
+	}
+	return bias;
+}
+
+// which bias a draw of the colour pass tests its depth with: 0 none, 1 a decal, 2 its depth kept from the prepass, 3 both
+int colourDepthKind(bool const Kept, bool const Decal)
+{
+	return (Kept ? 2 : 0) | (Decal ? 1 : 0);
+}
+
 } // namespace
 
 // the resources of the scene
@@ -324,7 +421,7 @@ bool vulkan14_renderer::init_scene(std::string &Reason)
 		std::vector<VkDescriptorSetLayoutBinding> bindings;
 		for (std::uint32_t binding = 0; binding < PASS_BINDING_COUNT; ++binding)
 		{
-			bindings.push_back({binding, pass_binding_type(binding), 1, stages, nullptr});
+			bindings.emplace_back(binding, pass_binding_type(binding), 1, stages, nullptr);
 		}
 		VkDescriptorSetLayoutCreateInfo info{};
 		info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
@@ -342,7 +439,7 @@ bool vulkan14_renderer::init_scene(std::string &Reason)
 		std::vector<VkDescriptorSetLayoutBinding> bindings;
 		for (std::uint32_t unit = 0; unit < gl::MAX_TEXTURES; ++unit)
 		{
-			bindings.push_back({MATERIAL_TEXTURE_FIRST + unit, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, nullptr});
+			bindings.emplace_back(MATERIAL_TEXTURE_FIRST + unit, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, nullptr);
 		}
 		if (false == scene.material_set.create(device, bindings, MATERIAL_SET, VK_PIPELINE_BIND_POINT_GRAPHICS, sizeof(VkDescriptorImageInfo), "material textures"))
 		{
@@ -353,7 +450,7 @@ bool vulkan14_renderer::init_scene(std::string &Reason)
 	VkPushConstantRange const graphicsconstants{VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, PUSH_CONSTANTS_SIZE};
 	// the ray traced reflections: the scenery around the camera, set RT_SET of the scene, which the shaders of the scene read when they
 	// were made with REFLECTION_RAYS (vk14::binding_preamble())
-	std::vector<VkDescriptorSetLayout> scenesets{scene.pass_layout, scene.material_set.layout};
+	std::vector scenesets{scene.pass_layout, scene.material_set.layout};
 	if (ctx.device.raytracing_enabled())
 	{
 		scene.raytracing = std::make_unique<vk14::ray_tracing>();
@@ -375,10 +472,10 @@ bool vulkan14_renderer::init_scene(std::string &Reason)
 		std::vector<VkDescriptorSetLayoutBinding> bindings;
 		for (std::uint32_t image = 0; image < POST_TEXTURES; ++image)
 		{
-			bindings.push_back({POST_TEXTURE_FIRST + image, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr});
+			bindings.emplace_back(POST_TEXTURE_FIRST + image, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr);
 		}
 		static_assert(POST_EXPOSURE_SSBO == POST_TEXTURE_FIRST + POST_TEXTURES, "the exposure follows the images of the template");
-		bindings.push_back({POST_EXPOSURE_SSBO, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr});
+		bindings.emplace_back(POST_EXPOSURE_SSBO, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr);
 		if (false == scene.post_set.create(device, bindings, POST_SET, VK_PIPELINE_BIND_POINT_GRAPHICS, sizeof(VkDescriptorImageInfo), "post-processing images"))
 		{
 			Reason = "no layout of the post-processing";
@@ -473,9 +570,9 @@ bool vulkan14_renderer::init_scene(std::string &Reason)
 			}
 			for (std::uint32_t layer = 0; layer < gl::MAX_CASCADES; ++layer)
 			{
-				scene.shadow_layers.push_back(layer_view(device, *scene.shadow_map, layer, "shadow cascade " + std::to_string(layer)));
+				scene.shadow_layers.push_back(layer_view(device, *scene.shadow_map, layer, std::format("shadow cascade {}", layer)));
 			}
-			vk14::log_info("shadow map " + std::to_string(scene.shadow_size) + "p");
+			vk14::log_info(std::format("shadow map {}p", scene.shadow_size));
 		}
 	}
 	{
@@ -502,7 +599,7 @@ bool vulkan14_renderer::init_scene(std::string &Reason)
 			}
 			for (std::uint32_t face = 0; face < 6; ++face)
 			{
-				scene.env_faces[face] = layer_view(device, *scene.env_map, face, "environment face " + std::to_string(face));
+				scene.env_faces[face] = layer_view(device, *scene.env_map, face, std::format("environment face {}", face));
 			}
 			vk14::image_desc depthdesc;
 			depthdesc.format = VK_FORMAT_D32_SFLOAT;
@@ -578,8 +675,7 @@ bool vulkan14_renderer::init_scene(std::string &Reason)
 	{
 		VkFormatProperties properties{};
 		vkGetPhysicalDeviceFormatProperties(ctx.device.physical(), scene.bloom_format, &properties);
-		auto const needed{VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT};
-		if ((properties.optimalTilingFeatures & needed) != needed)
+		if (auto const needed{VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT}; (properties.optimalTilingFeatures & needed) != needed)
 		{
 			scene.bloom_format = VK_FORMAT_R16G16B16A16_SFLOAT;
 		}
@@ -667,20 +763,22 @@ bool vulkan14_renderer::init_scene(std::string &Reason)
 		scene.prepass_alpha = program("depthprepass.vert", "depthprepass_alpha.frag", vk14::vertex_kind::scene);
 		scene.cube_shadow = program("shadowcube.vert", "shadowmap.frag", vk14::vertex_kind::scene);
 		scene.cube_alpha_shadow = program("shadowcube.vert", "alphashadowmap.frag", vk14::vertex_kind::scene);
+		scene.wire_shadow = program("wireshadow.vert", "shadowmap.frag", vk14::vertex_kind::scene);
+		scene.cube_wire_shadow = program("wireshadowcube.vert", "shadowmap.frag", vk14::vertex_kind::scene);
 		scene.quad = ctx.shaders.get("quad.vert");
 		for (auto const *name : {"copy.frag", "present.frag", "postfx_tonemapping.frag", "postfx_motionblur.frag", "postfx_chromaticaberration.frag"})
 		{
-			scene.post_fragments.emplace(name, ctx.shaders.get(name));
+			scene.post_fragments.try_emplace(name, ctx.shaders.get(name));
 		}
 		if (Global.gfx_taa())
 		{
-			scene.post_fragments.emplace("postfx_taa.frag", ctx.shaders.get("postfx_taa.frag"));
+			scene.post_fragments.try_emplace("postfx_taa.frag", ctx.shaders.get("postfx_taa.frag"));
 		}
-		if (Global.gfx_dlss())
+		if (Global.gfx_dlss() || Global.GfxMetalfx() || Global.GfxFsr())
 		{
 			for (auto const *name : {"postfx_dlss_motion.frag", "postfx_dlss_exposure.frag", "postfx_fg_flip.frag"})
 			{
-				scene.post_fragments.emplace(name, ctx.shaders.get(name));
+				scene.post_fragments.try_emplace(name, ctx.shaders.get(name));
 			}
 		}
 		auto const build{ctx.shaders.get("cluster_build.comp")};
@@ -699,6 +797,7 @@ bool vulkan14_renderer::init_scene(std::string &Reason)
 	{
 		return false;
 	}
+	initSnow();
 	// the occlusion of the sky by the scenery: the stand-ins of its maps of one texel, cleared with the other stand-ins in the first
 	// frame (nothing reads them: the block of the scene tells there are no maps)
 	{
@@ -721,6 +820,20 @@ bool vulkan14_renderer::init_scene(std::string &Reason)
 			return false;
 		}
 		scene.skyocclusion.init(ctx.memory, ctx.deletions);
+		// and of the map of the haze of the snow the vehicles throw up
+		if (false == standin(scene.snowwake_empty, VK_FORMAT_R16G16B16A16_SFLOAT, "empty snow wake"))
+		{
+			Reason = "no stand-in of the map of the snow wake";
+			return false;
+		}
+		scene.snowwake.Init(ctx.memory, ctx.deletions);
+		// and of the cells of the snow, cleared to a cell of nothing (snow.glsl) with the other stand-ins
+		if (false == standin(scene.snowCellsEmpty, VK_FORMAT_R32G32B32A32_SFLOAT, "empty snow cells"))
+		{
+			Reason = "no stand-in of the cells of the snow";
+			return false;
+		}
+		scene.snowCells.Init(ctx.memory, ctx.deletions);
 	}
 
 	scene.lamps.init(device, ctx.memory, ctx.deletions);
@@ -745,8 +858,7 @@ bool vulkan14_renderer::init_scene(std::string &Reason)
 			auto const cullface{draw.cullface};
 			draw.cullface = false;
 			apply_draw_state();
-			auto const block{push_draw_block()};
-			if (block != ~0u)
+			if (auto const block{push_draw_block()}; block != ~0u)
 			{
 				// after the block, which may have opened a new window of the blocks the pass set is bound with
 				if (draw.set_dirty)
@@ -934,9 +1046,13 @@ void vulkan14_renderer::destroy_scene()
 	destroy_weather();
 	destroy_ao();
 	destroy_cab_probe();
+	destroy_skinning();
 	scene.skyocclusion.destroy();
 	scene.skyocclusion_heights_empty.reset();
 	scene.skyocclusion_empty.reset();
+	scene.snowwake.Destroy();
+	scene.snowwake_empty.reset();
+	destroySnow();
 	for (auto *pool : scene.occlusion_pools)
 	{
 		vkDestroyQueryPool(device, pool, nullptr);
@@ -1049,7 +1165,7 @@ void vulkan14_renderer::update_pass_sets()
 		return;
 	}
 	// the walkers write the pass sets of their cullings from the same state (use_cull_pass_sets())
-	std::lock_guard<std::mutex> lock(ctx.passsets_mutex);
+	std::scoped_lock lock(ctx.passsets_mutex);
 	scene.pass_sets_stale = false;
 	scene.headlights_view = headlights;
 	scene.pass_images = pass_images;
@@ -1090,7 +1206,9 @@ void vulkan14_renderer::write_pass_sets(vk14::instance_cull *Cull)
 	VkDescriptorBufferInfo const weatherblock{ctx.ring.handle(), 0, offsetof(gl::weather_ubs, fog_horizon)};
 	VkDescriptorBufferInfo const horizonblock{scene.weather_horizon.handle(), 0, sizeof(glm::vec4) * gl::FOG_HORIZON_SAMPLES};
 	VkDescriptorBufferInfo const water{scene.water.storage(), 0, VK_WHOLE_SIZE};
+	VkDescriptorBufferInfo const raincells{scene.water.rain_cells(), 0, VK_WHOLE_SIZE};
 	VkDescriptorBufferInfo const cabprobe{scene.cabprobe_bounce.handle(), 0, sizeof(gl::cab_probe_data)};
+	VkDescriptorBufferInfo const exposure{scene.exposure.data.handle(), 0, sizeof(gl::exposure_data)};
 	VkDescriptorImageInfo const headlightsinfo{scene.headlights_sampler, scene.headlights_view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
 	std::vector<VkWriteDescriptorSet> writes;
 	std::vector<std::unique_ptr<VkDescriptorImageInfo>> images;
@@ -1106,7 +1224,7 @@ void vulkan14_renderer::write_pass_sets(vk14::instance_cull *Cull)
 		writes.push_back(entry);
 	};
 	auto image = [&](VkSampler Sampler, VkImageView View) {
-		images.push_back(std::make_unique<VkDescriptorImageInfo>(VkDescriptorImageInfo{Sampler, View, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}));
+		images.push_back(std::make_unique<VkDescriptorImageInfo>(Sampler, View, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL));
 		return images.back().get();
 	};
 	for (std::uint32_t set = 0; set < count; ++set)
@@ -1125,6 +1243,7 @@ void vulkan14_renderer::write_pass_sets(vk14::instance_cull *Cull)
 		write(handle, WEATHER_UBO, &weatherblock, nullptr);
 		write(handle, WEATHER_HORIZON_UBO, &horizonblock, nullptr);
 		write(handle, WATER_SSBO, &water, nullptr);
+		write(handle, RAIN_CELLS_SSBO, &raincells, nullptr);
 		write(handle, HEADLIGHT_TEX, nullptr, &headlightsinfo);
 		write(handle, SHADOW_TEX, nullptr, image(ctx.sampling.shadow, views[SHADOW_TEX]));
 		write(handle, ENV_TEX, nullptr, image(ctx.sampling.clamp_linear, views[ENV_TEX]));
@@ -1147,6 +1266,9 @@ void vulkan14_renderer::write_pass_sets(vk14::instance_cull *Cull)
 		write(handle, CAB_PROBE_MASK_TEX, nullptr, image(ctx.sampling.clamp_linear, views[CAB_PROBE_MASK_TEX]));
 		write(handle, SKY_OCCLUSION_HEIGHT_TEX, nullptr, image(ctx.sampling.repeat_nearest, views[SKY_OCCLUSION_HEIGHT_TEX]));
 		write(handle, SKY_OCCLUSION_TEX, nullptr, image(ctx.sampling.repeat_nearest, views[SKY_OCCLUSION_TEX]));
+		write(handle, SNOW_WAKE_TEX, nullptr, image(ctx.sampling.clamp_linear, views[SNOW_WAKE_TEX]));
+		write(handle, SNOW_CELLS_TEX, nullptr, image(ctx.sampling.clamp_nearest, views[SNOW_CELLS_TEX]));
+		write(handle, EXPOSURE_SSBO, &exposure, nullptr);
 	}
 	vkUpdateDescriptorSets(device, static_cast<std::uint32_t>(writes.size()), writes.data(), 0, nullptr);
 }
@@ -1166,15 +1288,15 @@ void vulkan14_renderer::use_cull_pass_sets(vk14::instance_cull *Cull)
 	auto &ctx{*m_context};
 	auto &scene{ctx.scene};
 	update_pass_sets();
-	auto const stale = [&]() {
-		std::lock_guard<std::mutex> lock(ctx.passsets_mutex);
-		return (Cull->set_pool == VK_NULL_HANDLE) || (Cull->sets_generation != scene.pass_generation) || (Cull->sets_output != Cull->output_buffer());
-	};
-	if (stale())
+	if (auto const stale = [&]() {
+			std::scoped_lock lock(ctx.passsets_mutex);
+			return (Cull->set_pool == VK_NULL_HANDLE) || (Cull->sets_generation != scene.pass_generation) || (Cull->sets_output != Cull->output_buffer());
+		};
+		stale())
 	{
 		// written by a walker while the main thread doesn't change what they hold (gfx::walk_sync)
 		gfx::walk_sync::change change{m_main != nullptr};
-		std::lock_guard<std::mutex> lock(ctx.passsets_mutex);
+		std::scoped_lock lock(ctx.passsets_mutex);
 		auto const device{ctx.device.handle()};
 		if (Cull->set_pool != VK_NULL_HANDLE)
 		{
@@ -1213,7 +1335,18 @@ void vulkan14_renderer::bind_pass_set()
 	info.layout = scene.scene_layout;
 	info.firstSet = vk14::bindings::PASS_SET;
 	info.descriptorSetCount = 1;
-	info.pDescriptorSets = (draw.cull_sets != nullptr ? &draw.cull_sets[draw.set] : (m_main != nullptr ? &draw.pass_sets[draw.set] : &scene.pass_sets[draw.set]));
+	if (draw.cull_sets != nullptr)
+	{
+		info.pDescriptorSets = &draw.cull_sets[draw.set];
+	}
+	else if (m_main != nullptr)
+	{
+		info.pDescriptorSets = &draw.pass_sets[draw.set];
+	}
+	else
+	{
+		info.pDescriptorSets = &scene.pass_sets[draw.set];
+	}
 	info.dynamicOffsetCount = static_cast<std::uint32_t>(offsets.size());
 	info.pDynamicOffsets = offsets.data();
 	draw.commands->bind_descriptor_sets2(&info);
@@ -1238,7 +1371,7 @@ void vulkan14_renderer::bind_pass_set()
 void vulkan14_renderer::bind_compute_set(vk14::compute_kernel const &Kernel)
 {
 	auto &scene{m_context->scene};
-	auto &draw{*m_draw};
+	auto const &draw{*m_draw};
 	update_pass_sets();
 	std::array<std::uint32_t, vk14::bindings::PASS_DYNAMIC_OFFSETS> const offsets{draw.scene_offset, static_cast<std::uint32_t>(draw.draws_window.base), static_cast<std::uint32_t>(draw.instances_window.base), draw.light_offset, draw.cluster_offset, draw.weather_offset};
 	VkBindDescriptorSetsInfo info{};
@@ -1257,13 +1390,23 @@ void vulkan14_renderer::bind_compute_set(vk14::compute_kernel const &Kernel)
 
 gfx::geometrybank_handle vulkan14_renderer::Create_Bank()
 {
+	return makeBank(false);
+}
+
+gfx::geometrybank_handle vulkan14_renderer::Create_Skinning_Bank()
+{
+	return makeBank(true);
+}
+
+gfx::geometrybank_handle vulkan14_renderer::makeBank(bool const Skinned)
+{
 	// made while no walk of the passes draws (gfx::walk_sync)
 	gfx::walk_sync::change change;
 	if (!m_context)
 	{
 		return m_geometry.register_bank(std::make_unique<null_geometrybank>());
 	}
-	auto bank{std::make_unique<vk14::vulkan14_geometrybank>(m_context->resources)};
+	auto bank{std::make_unique<vk14::vulkan14_geometrybank>(m_context->resources, Skinned)};
 	auto *raw{bank.get()};
 	auto const handle{m_geometry.register_bank(std::move(bank))};
 	if (m_banks.size() < handle.bank)
@@ -1280,6 +1423,69 @@ gfx::geometry_handle vulkan14_renderer::Insert(gfx::index_array &Indices, gfx::v
 	gfx::walk_sync::change change;
 	// NOTE: we expect indexed geometry to come with calculated tangents
 	return m_geometry.create_chunk(Indices, Vertices, Userdata, Geometry, Type);
+}
+
+gfx::geometry_handle vulkan14_renderer::Insert_Compact(gfx::index_array &Indices, gfx::position_array &Positions, gfx::compact_array &Attributes, gfx::userdata_array &Userdata, gfx::geometrybank_handle const &Geometry,
+                                                       int const Type)
+{
+	// made while no walk of the passes draws (gfx::walk_sync)
+	gfx::walk_sync::change change;
+	return m_geometry.create_chunk_compact(Indices, Positions, Attributes, Userdata, Geometry, Type);
+}
+
+bool vulkan14_renderer::Keeps_Compact() const
+{
+	return vk14::compact_layout_usable();
+}
+
+std::vector<std::string> vulkan14_renderer::Memory_Lines()
+{
+	return gfx::memory_report(m_context ? m_context->textures.get() : nullptr, m_geometry);
+}
+
+bool vulkan14_renderer::Streams_Geometry() const
+{
+	// only the models of the .ng3d files are streamed: with modelformat legacy there's nothing to stream
+	return Global.modelformat_eu07m && Global.modelstreaming && m_context;
+}
+
+void vulkan14_renderer::Stream_Bank(gfx::geometrybank_handle const &Bank, std::shared_ptr<gfx::geometry_source const> Source)
+{
+	// made while no walk of the passes draws (gfx::walk_sync)
+	gfx::walk_sync::change change;
+	m_geometry.stream(Bank, std::move(Source));
+}
+
+gfx::geometry_handle vulkan14_renderer::Insert_Streamed(gfx::geometrybank_handle const &Bank, int const Type)
+{
+	// made while no walk of the passes draws (gfx::walk_sync)
+	gfx::walk_sync::change change;
+	return m_geometry.create_chunk_streamed(Bank, Type);
+}
+
+void vulkan14_renderer::Pin_Bank(gfx::geometrybank_handle const &Bank)
+{
+	m_geometry.pin(Bank);
+}
+
+void vulkan14_renderer::Touch_Bank(gfx::geometrybank_handle const &Bank, float const Priority)
+{
+	m_geometry.touch(Bank, Priority);
+}
+
+bool vulkan14_renderer::Streams_Banks() const
+{
+	return m_context != nullptr;
+}
+
+bool vulkan14_renderer::Bank_Settled(gfx::geometrybank_handle const &Bank, float const Priority)
+{
+	return m_geometry.settled(Bank, Priority);
+}
+
+bool vulkan14_renderer::Supply_Bank(gfx::geometrybank_handle const &Bank, gfx::bank_data &Data)
+{
+	return m_geometry.supply(Bank, Data);
 }
 
 gfx::geometry_handle vulkan14_renderer::Insert(gfx::vertex_array &Vertices, gfx::userdata_array &Userdata, gfx::geometrybank_handle const &Geometry, int const Type)
@@ -1321,6 +1527,13 @@ void vulkan14_renderer::Erase(gfx::geometry_handle const &Geometry)
 	m_geometry.erase(Geometry);
 }
 
+void vulkan14_renderer::ClearBank(gfx::geometrybank_handle const &Bank)
+{
+	// made while no walk of the passes draws (gfx::walk_sync)
+	gfx::walk_sync::change change;
+	m_geometry.clear(Bank);
+}
+
 gfx::index_array const &vulkan14_renderer::Indices(gfx::geometry_handle const &Geometry) const
 {
 	return m_geometry.indices(Geometry);
@@ -1329,6 +1542,11 @@ gfx::index_array const &vulkan14_renderer::Indices(gfx::geometry_handle const &G
 gfx::vertex_array const &vulkan14_renderer::Vertices(gfx::geometry_handle const &Geometry) const
 {
 	return m_geometry.vertices(Geometry);
+}
+
+gfx::position_array vulkan14_renderer::Positions(gfx::geometry_handle const &Geometry) const
+{
+	return m_geometry.positions(Geometry);
 }
 
 gfx::userdata_array const &vulkan14_renderer::UserData(gfx::geometry_handle const &Geometry) const
@@ -1412,6 +1630,16 @@ void vulkan14_renderer::Terrain_Release(material_handle const Material)
 	}
 }
 
+void vulkan14_renderer::Terrain_Material_Grass(material_handle const Material, gfx::far_grass_paint const &Paint)
+{
+	// made while no walk of the passes draws (gfx::walk_sync)
+	gfx::walk_sync::change change;
+	if (m_context && m_context->scene.terrain)
+	{
+		m_context->scene.terrain->SetGrass(Material, Paint);
+	}
+}
+
 void vulkan14_renderer::Terrain_Grass(std::vector<gfx::grass_kind> const &Kinds, std::vector<gfx::grass_chunk> const &Chunks)
 {
 	// made while no walk of the passes draws (gfx::walk_sync)
@@ -1431,17 +1659,20 @@ std::shared_ptr<gfx::shader_program> vulkan14_renderer::Fetch_Shader(std::string
 		return nullptr;
 	}
 	auto &materials{m_context->scene.materials};
-	auto const lookup{materials.find(name)};
-	if (lookup != materials.end())
+	if (auto const lookup{materials.find(name)}; lookup != materials.end())
 	{
 		return lookup->second;
 	}
 	// throws gfx::shader_exception, which the materials catch
 	auto program{std::make_shared<vk14::scene_program>()};
-	program->vertex = m_context->shaders.get("vertex.vert");
-	program->fragment = m_context->shaders.get("mat_" + name + ".frag");
-	program->fragment_name = "mat_" + name + ".frag";
-	program->vertex_name = "vertex.vert";
+	// a material can move its vertices in a vertex shader of its own, mat_<name>.vert (animals and people animated by textures,
+	// mat_vat.vert), the others take the common one. the null renderer reads the same files (gfx::MaterialShaderDirectives())
+	auto const [vertexname, fragmentname]{gfx::MaterialShaderFiles(gfx::shader_api::vulkan14, name)};
+	auto const ownvertex{vertexname != "vertex.vert"};
+	program->vertex = m_context->shaders.get(vertexname);
+	program->fragment = m_context->shaders.get(fragmentname);
+	program->fragment_name = fragmentname;
+	program->vertex_name = vertexname;
 	program->vertices = vk14::vertex_kind::scene;
 	program->name = "mat_" + name;
 	// the directives of the material, of both stages as the opengl program has them
@@ -1450,19 +1681,60 @@ std::shared_ptr<gfx::shader_program> vulkan14_renderer::Fetch_Shader(std::string
 		program->texture_conf.insert(stage->source.texture_conf.begin(), stage->source.texture_conf.end());
 		program->param_conf.insert(stage->source.param_conf.begin(), stage->source.param_conf.end());
 	}
-	materials.emplace(name, program);
+	if (ownvertex)
+	{
+		// its sun shadows go through the same vertex shader (MATERIAL_SHADOW), so they are cast by where the vertices are
+		std::array<std::shared_ptr<vk14::scene_program>, 2> shadows;
+		for (auto alpha = 0; alpha < 2; ++alpha)
+		{
+			auto shadow{std::make_shared<vk14::scene_program>()};
+			char const *fragment{alpha ? "alphashadowmap.frag" : "shadowmap.frag"};
+			shadow->defines = "#define MATERIAL_SHADOW 1\n";
+			shadow->vertex = m_context->shaders.get(vertexname, shadow->defines);
+			shadow->fragment = m_context->shaders.get(fragment, shadow->defines);
+			shadow->vertex_name = vertexname;
+			shadow->fragment_name = fragment;
+			shadow->vertices = vk14::vertex_kind::scene;
+			shadow->name = vertexname + " (shadow) + " + fragment;
+			shadows[alpha] = std::move(shadow);
+		}
+		m_context->scene.own_shadows.try_emplace(program.get(), std::move(shadows));
+	}
+	materials.try_emplace(name, program);
 	return program;
+}
+
+// the program of the sun shadows of a material with a vertex shader of its own, nullptr for the others (and in the cube maps of
+// the lamps, which keep their own programs)
+vk14::scene_program *vulkan14_renderer::own_shadow_program(material_handle const Material) const
+{
+	if ((Material == null_handle) || m_cubeshadows || (false == bool(m_context)))
+	{
+		return nullptr;
+	}
+	auto const &material{m_materials.material(Material)};
+	if ((false == material.is_good) || (material.shader == nullptr))
+	{
+		return nullptr;
+	}
+	auto const &shadows{m_context->scene.own_shadows};
+	auto const lookup{shadows.find(material.shader.get())};
+	if (lookup == shadows.end())
+	{
+		return nullptr;
+	}
+	return lookup->second[material.textures[0] != null_handle ? 1 : 0].get();
 }
 
 std::string vulkan14_renderer::Shader_Name(std::shared_ptr<gfx::shader_program> const &Program) const
 {
 	if (m_context)
 	{
-		for (auto const &program : m_context->scene.materials)
+		for (auto const &[materialName, material] : m_context->scene.materials)
 		{
-			if (program.second == Program)
+			if (material == Program)
 			{
-				return program.first;
+				return materialName;
 			}
 		}
 	}
@@ -1482,6 +1754,12 @@ void vulkan14_renderer::walk_material(material_handle const Material, TSubModel 
 		return;
 	}
 	m_draw->prepassed = false;
+	if (recordsScene())
+	{
+		recordState.prepassable = false;
+		recordState.known |= RecordedState::knownMaterial;
+		recordStateDirty = true;
+	}
 	if (Material == null_handle)
 	{
 		if (Material != m_invalid_material)
@@ -1509,6 +1787,7 @@ void vulkan14_renderer::walk_material(material_handle const Material, TSubModel 
 		// submodel-based parameters
 		if (walked)
 		{
+			using enum gfx::shader_param_default;
 			switch (entry.defaultparam)
 			{
 			case gfx::shader_param_default::ambient:
@@ -1526,6 +1805,7 @@ void vulkan14_renderer::walk_material(material_handle const Material, TSubModel 
 		}
 		if (Lighting)
 		{
+			using enum gfx::shader_param_default;
 			switch (entry.defaultparam)
 			{
 			case gfx::shader_param_default::ambient:
@@ -1557,7 +1837,7 @@ void vulkan14_renderer::walk_material(material_handle const Material, TSubModel 
 		}
 		for (size_t j = 0; j < entry.size; j++)
 		{
-			model_ubs.param[entry.location][entry.offset + j] = src[j];
+			model_ubs.param[entry.location][static_cast<glm::vec4::length_type>(entry.offset + j)] = src[static_cast<glm::vec4::length_type>(j)];
 		}
 	}
 	if (material.opacity)
@@ -1580,6 +1860,10 @@ void vulkan14_renderer::walk_material(material_handle const Material, TSubModel 
 	// materials which declare texture variants provide a different texture set per model instance
 	auto const &materialtextures{material.texture_variants.empty() ? material.textures : material.GetTextures(TSubModel::VariantId(Submodel))};
 	auto &draw{*m_draw};
+	if (recordsScene())
+	{
+		recordMaterial(Material, materialtextures, static_cast<vk14::scene_program *>(material.shader.get()));
+	}
 	if (draw.depthpass || draw.probepass)
 	{
 		// the depth of the whole scene: the programs of the depth prepass. what they can't draw (blended, materials of other programs)
@@ -1594,7 +1878,7 @@ void vulkan14_renderer::walk_material(material_handle const Material, TSubModel 
 		{
 			return;
 		}
-		auto &scene{m_context->scene};
+		auto const &scene{m_context->scene};
 		if (draw.probepass)
 		{
 			// the probe of the cab: the programs of the probe, of the same materials, the albedo from the diffuse texture (the white
@@ -1611,20 +1895,19 @@ void vulkan14_renderer::walk_material(material_handle const Material, TSubModel 
 					return;
 				}
 			}
-			walk_texture(0, materialtextures[0]);
+			bindTexture(0, materialtextures[0]);
 			draw.program = (prepassclass == 2 ? scene.cabprobe_alpha_program.get() : scene.cabprobe_program.get());
 			draw.depthskip = (draw.program == nullptr);
 			return;
 		}
-		if (prepassclass == 2)
+		if ((prepassclass == 2) && (false == (texture_passes_alpha_test(materialtextures[0]) && gfx::PrepassKeepsKeptAlpha(model_ubs.opacity))))
 		{
 			// a texture which isn't there (yet) would leave the one bound before to the alpha test
 			if (materialtextures[0] == null_handle)
 			{
 				return;
 			}
-			auto &texture{m_context->textures->mark_as_used(materialtextures[0])};
-			if ((false == texture_ready(texture)) || (m_context->images.find(texture.get_id()) == nullptr))
+			if (auto &texture{m_context->textures->mark_as_used(materialtextures[0])}; (false == texture_ready(texture)) || (m_context->images.find(texture.get_id()) == nullptr))
 			{
 				// the colour pass writes the depth of the draws of the texture itself (prepassed_alpha())
 				if (std::ranges::find(m_prepassunready, materialtextures[0]) == m_prepassunready.end())
@@ -1633,7 +1916,7 @@ void vulkan14_renderer::walk_material(material_handle const Material, TSubModel 
 				}
 				return;
 			}
-			walk_texture(0, materialtextures[0]);
+			bindTexture(0, materialtextures[0]);
 			draw.program = scene.prepass_alpha.get();
 		}
 		else
@@ -1657,6 +1940,12 @@ void vulkan14_renderer::walk_material(material_handle const Material, TSubModel 
 
 void vulkan14_renderer::walk_shadow_material(material_handle const Material)
 {
+	// a material which moves its vertices itself reads its params in the vertex shader of its shadow too
+	auto *own{own_shadow_program(Material)};
+	if (own != nullptr)
+	{
+		std::memcpy(&model_ubs.param[0], &m_materials.material(Material).params[0], sizeof(model_ubs.param));
+	}
 	if (m_indirectrecording)
 	{
 		// the walk of the groups of the gpu culling of a shadow pass only notes the material
@@ -1664,8 +1953,27 @@ void vulkan14_renderer::walk_shadow_material(material_handle const Material)
 		m_indirectsubmodel = nullptr;
 		return;
 	}
+	if (false == bool(m_context))
+	{
+		// no device yet (own_shadow_program() checks it too): nothing to bind
+		return;
+	}
 	auto &draw{*m_draw};
-	auto &scene{m_context->scene};
+	auto const &scene{m_context->scene};
+	if (own != nullptr)
+	{
+		// its textures (the alpha test and the ones its vertex shader reads) and its program
+		auto const &textures{m_materials.material(Material).textures};
+		for (std::size_t unit = 0; unit < gl::MAX_TEXTURES; ++unit)
+		{
+			if (textures[unit] != null_handle)
+			{
+				walk_texture(unit, textures[unit]);
+			}
+		}
+		draw.program = own;
+		return;
+	}
 	// the cube maps of the lamps with programs of their own (the faces drawn by multiview)
 	if (auto const texture{Indirect_Shadow_Texture(Material)}; texture != null_handle)
 	{
@@ -1681,14 +1989,18 @@ void vulkan14_renderer::walk_shadow_material(material_handle const Material)
 texture_handle vulkan14_renderer::Indirect_Shadow_Texture(material_handle const Material) const
 {
 	auto const texture{gfx::scene_walk::Indirect_Shadow_Texture(Material)};
-	auto const &main{m_main != nullptr ? *m_main : *this};
-	if ((texture == null_handle) || (false == main.m_shadowskipalphatest))
+	return (texture_passes_alpha_test(texture) ? null_handle : texture);
+}
+
+bool vulkan14_renderer::texture_passes_alpha_test(texture_handle const Texture) const
+{
+	if (auto const &main{m_main != nullptr ? *m_main : *this}; (Texture == null_handle) || (false == main.m_shadowskipalphatest))
 	{
-		return texture;
+		return false;
 	}
 	// a texture not made yet keeps the test: what it holds isn't known
-	auto const &source{static_cast<vk14::vulkan14_texture const &>(m_context->textures->texture(texture))};
-	return ((source.resident() && source.passes_alpha_test()) ? null_handle : texture);
+	auto const &source{static_cast<vk14::vulkan14_texture const &>(m_context->textures->texture(Texture))};
+	return (source.resident() && source.passes_alpha_test());
 }
 
 opengl_material const &vulkan14_renderer::walk_material_data(material_handle const Material) const
@@ -1703,28 +2015,49 @@ opengl_material const &vulkan14_renderer::walk_material_data(TSubModel const *Su
 
 void vulkan14_renderer::walk_program(walk_shader const Program)
 {
-	auto &scene{m_context->scene};
+	auto const &scene{m_context->scene};
+	using enum walk_shader;
 	switch (Program)
 	{
-	case walk_shader::pick:
+	case pick:
 		m_draw->program = scene.pick.get();
 		break;
-	case walk_shader::pick_surface:
+	case pick_surface:
 		m_draw->program = scene.pick_surface.get();
 		break;
-	case walk_shader::line:
+	case line:
 		m_draw->program = scene.line.get();
 		break;
-	case walk_shader::billboard:
+	case line_shadow:
+		m_draw->program = (m_cubeshadows ? scene.cube_wire_shadow.get() : scene.wire_shadow.get());
+		break;
+	case billboard:
 		m_draw->program = scene.billboard.get();
 		break;
-	case walk_shader::freespot:
+	case freespot:
 		m_draw->program = scene.freespot.get();
 		break;
+	}
+	if (recordsScene())
+	{
+		recordState.program = m_draw->program;
+		recordState.known |= RecordedState::knownProgram;
+		recordStateDirty = true;
 	}
 }
 
 void vulkan14_renderer::walk_texture(std::size_t const Unit, texture_handle const Texture)
+{
+	if (recordsScene() && (Unit < gl::MAX_TEXTURES))
+	{
+		recordState.textures[Unit] = Texture;
+		recordState.known |= (RecordedState::knownTextures << Unit);
+		recordStateDirty = true;
+	}
+	bindTexture(Unit, Texture);
+}
+
+void vulkan14_renderer::bindTexture(std::size_t const Unit, texture_handle const Texture)
 {
 	if ((Unit < gl::MAX_TEXTURES) && (m_draw->textures[Unit] != Texture))
 	{
@@ -1793,6 +2126,11 @@ void vulkan14_renderer::walk_cull_face(bool const Enabled)
 	m_draw->cullface = Enabled;
 }
 
+void vulkan14_renderer::walk_two_sided(bool const Enabled)
+{
+	m_draw->twosided = Enabled;
+}
+
 void vulkan14_renderer::walk_decal(bool const Enabled)
 {
 	auto &draw{*m_draw};
@@ -1800,22 +2138,23 @@ void vulkan14_renderer::walk_decal(bool const Enabled)
 	{
 		return;
 	}
-	// the depth is reversed (VK_COMPARE_OP_GREATER_OR_EQUAL): a positive bias comes nearer the camera, as glPolygonOffset(2, 8) of
-	// the opengl renderer (slope 2, constant 8). the depth pass of the scene draws everything a little farther (-1, -1,
-	// render_scene_depth()), the decal goes as much nearer from there
+	if (recordsScene())
+	{
+		recordState.decal = Enabled;
+		recordState.known |= RecordedState::knownDecal;
+		recordStateDirty = true;
+	}
+	// the depth pass of the scene draws everything a little farther (render_scene_depth()), the decal goes as much nearer from there
 	if (draw.depthpass)
 	{
 		if (Enabled)
-			draw.commands->set_depth_bias(-1.f + 8.f, 0.f, -1.f + 2.f);
+			draw.commands->set_depth_bias(prepassBias.constant + decalBias.constant, 0.f, prepassBias.slope + decalBias.slope);
 		else
-			draw.commands->set_depth_bias(-1.f, 0.f, -1.f);
+			draw.commands->set_depth_bias(prepassBias.constant, 0.f, prepassBias.slope);
 		return;
 	}
-	draw.commands->set_depth_bias_enable(Enabled ? VK_TRUE : VK_FALSE);
-	if (Enabled)
-	{
-		draw.commands->set_depth_bias(8.f, 0.f, 2.f);
-	}
+	// the colour pass sets it with the draws (apply_draw_state())
+	draw.decal = Enabled;
 }
 
 void vulkan14_renderer::walk_glare(bool const Enabled)
@@ -1824,16 +2163,86 @@ void vulkan14_renderer::walk_glare(bool const Enabled)
 	m_draw->glare = Enabled;
 }
 
+void vulkan14_renderer::walk_additive(bool const Enabled)
+{
+	// added to what is there, with the depth test
+	m_draw->additive = Enabled;
+}
+
 void vulkan14_renderer::walk_glare_draw(TSubModel *Submodel, gfx::geometry_handle const &Geometry)
 {
-	// the point of the light wasn't seen by the occlusion query of the last frame done by the gpu
-	auto const &visible{m_context->scene.glare_visible};
+	auto const &scene{m_context->scene};
+	auto const &visible{scene.glare_visible};
 	auto const lookup{visible.find(vk14::glare_point{Submodel, TSubModel::iInstance})};
-	if ((lookup != visible.end()) && (false == lookup->second))
+	if (false == Global.gfx_lights_glare_fade)
+	{
+		// all of it, or none where the point of the light wasn't seen by the occlusion query of the last frame done by the gpu
+		if ((lookup != visible.end()) && (false == lookup->second.seen))
+		{
+			return;
+		}
+		walk_draw(Geometry);
+		return;
+	}
+	// as much of it as the point being seen or not has brought by now (read_glare_results()); none for a point with no result
+	// lately, which may have something else in front of it by now
+	if (auto const fresh{vk14::scene_state::glare_result_frames + static_cast<unsigned int>(scene.occlusion_pools.size())};
+	    (lookup == visible.end()) || (scene.glare_frame - lookup->second.frame > fresh) || (lookup->second.shown <= 0.f))
 	{
 		return;
 	}
+	auto const opacity{model_ubs.param[0].w};
+	model_ubs.param[0].w = opacity * lookup->second.shown;
 	walk_draw(Geometry);
+	model_ubs.param[0].w = opacity;
+}
+
+// the results of the occlusion queries of a frame the gpu is done with, of the points of light they were made for: whether each
+// was seen, and with gfx.lights.glare.fade how much of its glare is drawn by that (once a frame for a point drawn in every frame)
+void vulkan14_renderer::read_glare_results(std::vector<vk14::glare_point> const &Points, std::vector<std::uint32_t> const &Results)
+{
+	auto &scene{m_context->scene};
+	auto const fresh{vk14::scene_state::glare_result_frames + static_cast<unsigned int>(scene.occlusion_pools.size())};
+	auto const seconds{static_cast<float>(Timer::GetDeltaRenderTime())};
+	for (std::size_t i = 0; i < Points.size(); ++i)
+	{
+		auto &state{scene.glare_visible[Points[i]]};
+		if (scene.glare_frame - state.frame > fresh)
+		{
+			// no results lately: it starts over unseen
+			state.shown = 0.f;
+		}
+		state.seen = (Results[i] > 0);
+		state.frame = scene.glare_frame;
+		state.shown = gfx::glare_fade(state.shown, state.seen ? 1.f : 0.f, seconds);
+	}
+}
+
+void vulkan14_renderer::settle_glares()
+{
+	auto &scene{m_context->scene};
+	if (false == Global.gfx_lights_glare_fade)
+	{
+		// without the fade a point keeps what its last query told for as long as the scenery is there, a point left without a
+		// query in a frame too: nothing is settled and nothing is dropped
+		scene.glare_unasked.clear();
+		return;
+	}
+	for (auto const &point : scene.glare_unasked)
+	{
+		auto &state{scene.glare_visible[point]};
+		state.seen = true;
+		state.shown = 1.f;
+		state.frame = scene.glare_frame;
+	}
+	scene.glare_unasked.clear();
+	if (scene.glare_frame - scene.glare_pruned > vk14::scene_state::glare_keep_frames)
+	{
+		scene.glare_pruned = scene.glare_frame;
+		auto const framestamp{scene.glare_frame};
+		auto const keep{vk14::scene_state::glare_keep_frames};
+		std::erase_if(scene.glare_visible, [framestamp](auto const &Entry) { return framestamp - Entry.second.frame > keep; });
+	}
 }
 
 void vulkan14_renderer::walk_light_query(TSubModel *Submodel, bool const Begin)
@@ -1851,6 +2260,8 @@ void vulkan14_renderer::walk_light_query(TSubModel *Submodel, bool const Begin)
 	{
 		if (submodels.size() >= vk14::scene_state::occlusion_queries)
 		{
+			// no query left for the point: its glare is drawn whole (settle_glares())
+			scene.glare_unasked.push_back(vk14::glare_point{Submodel, TSubModel::iInstance});
 			draw.query = ~0u;
 			return;
 		}
@@ -1961,6 +2372,14 @@ std::uint32_t vulkan14_renderer::walk_instances(glm::mat4 const *Modelviews, std
 		// noted for the ray tracing: the base is the index of the first of them among those noted
 		auto const base{static_cast<std::uint32_t>(m_rtinstances.size())};
 		m_rtinstances.insert(m_rtinstances.end(), Modelviews, Modelviews + Count);
+		// the light state an instance of a model with lights carries in the element [0][3] (gfx.instancedlights) and the rails of
+		// the dust in [1][3] and [2][3] aren't a part of its transform
+		for (auto idx = m_rtinstances.size() - Count; idx < m_rtinstances.size(); ++idx)
+		{
+			m_rtinstances[idx][0][3] = 0.f;
+			m_rtinstances[idx][1][3] = 0.f;
+			m_rtinstances[idx][2][3] = 0.f;
+		}
 		return base;
 	}
 	auto &instances{m_context->scene.instances};
@@ -2010,7 +2429,7 @@ std::uint32_t vulkan14_renderer::walk_instances(glm::mat4 const *Modelviews, std
 // a new window of the instance ring, which begins with the identity of the draws which aren't instanced
 void vulkan14_renderer::open_instance_window()
 {
-	auto &instances{m_context->scene.instances};
+	auto const &instances{m_context->scene.instances};
 	auto &draw{*m_draw};
 	auto &window{draw.instances_window};
 	auto const alignment{m_context->device.caps().limits.minStorageBufferOffsetAlignment};
@@ -2054,6 +2473,10 @@ void vulkan14_renderer::walk_draw(gfx::geometry_handle const &Geometry)
 		Record_Indirect_Draw(Geometry);
 		return;
 	}
+	if (sceneRecording)
+	{
+		recordDraw(&Geometry, 1);
+	}
 	draw_chunk(Geometry, true);
 }
 
@@ -2068,6 +2491,10 @@ void vulkan14_renderer::walk_draw(std::vector<gfx::geometrybank_handle>::iterato
 		}
 		return;
 	}
+	if (recordsScene() && (First != Last))
+	{
+		recordDraw(std::to_address(First), static_cast<std::size_t>(std::distance(First, Last)));
+	}
 	// the chunks drawn together share the block of the draw
 	auto newblock{true};
 	for (; First != Last; ++First)
@@ -2077,14 +2504,99 @@ void vulkan14_renderer::walk_draw(std::vector<gfx::geometrybank_handle>::iterato
 	}
 }
 
-void vulkan14_renderer::draw_chunk(gfx::geometry_handle const &Geometry, bool const Newblock)
+vk14::scene_program *vulkan14_renderer::program_for(vk14::scene_program &Program, vk14::chunk_source const &Chunk)
+{
+	if (false == Chunk.compact)
+	{
+		return &Program;
+	}
+	if (Program.vertices == vk14::vertex_kind::scene_compact)
+	{
+		return &Program;
+	}
+	// the compact variant: compiled the first time a chunk of the compact layout is drawn with the program, in the background
+	// with gfx.vulkan.asyncresources (the chunk is left out till it's there, as a draw without its pipeline is)
+	bool pending{false};
+	return compact_program(Program, pending);
+}
+
+void vulkan14_renderer::bind_chunk_buffers(vk14::chunk_source const &Chunk)
 {
 	auto &draw{*m_draw};
-	if ((false == draw.rendering) || (Geometry == null_handle) || (draw.program == nullptr) || (draw.program->vertices != vk14::vertex_kind::scene))
+	if ((Chunk.vertices == draw.vertices) && (Chunk.userdata == draw.userdata) && ((false == Chunk.compact) || (Chunk.attributes == draw.attributes)))
 	{
 		return;
 	}
-	if ((Geometry.bank == 0) || (Geometry.bank > m_banks.size()) || (m_banks[Geometry.bank - 1] == nullptr))
+	// the compact layout takes a third binding, the attributes; basic_vertex leaves it as it was, its pipelines don't read it
+	std::array<VkBuffer, 3> const buffers{Chunk.vertices, Chunk.userdata, Chunk.attributes};
+	std::array<VkDeviceSize, 3> const offsets{0, 0, 0};
+	draw.commands->bind_vertex_buffers(0, Chunk.compact ? 3 : 2, buffers.data(), offsets.data());
+	draw.vertices = Chunk.vertices;
+	draw.userdata = Chunk.userdata;
+	if (Chunk.compact)
+	{
+		draw.attributes = Chunk.attributes;
+	}
+}
+
+namespace
+{
+
+// the walks of the chunks (draw_chunk()): the draw can't be made now, what the prepass of the scene leaves out has its depth written
+// by the colour pass (keepdepth)
+template <class State> void leaveOutOfPrepass(bool &Incomplete, State const &Draw)
+{
+	Incomplete = (Incomplete || Draw.depthpass);
+}
+
+// the program of the walk draws the vertices of the scene
+template <class State> bool programReady(State const &Draw)
+{
+	return (Draw.rendering) && (Draw.program != nullptr) && (Draw.program->vertices == vk14::vertex_kind::scene);
+}
+
+// the depth pass of the scene and the probe of the cab draw triangles of what the programs of the prepass draw
+template <class State> bool depthPassSkips(State const &Draw, bool const Triangles)
+{
+	return (Draw.depthpass || Draw.probepass) && (Draw.depthskip || (false == Triangles));
+}
+
+// the blending the state of the walk asks for
+template <class State> vk14::blend_mode walkBlend(State const &Draw)
+{
+	if (Draw.glare || Draw.additive)
+	{
+		return vk14::blend_mode::scene_additive;
+	}
+	return Draw.blending ? vk14::blend_mode::scene_alpha : vk14::blend_mode::none;
+}
+
+// the draw call of the chunk, with the index buffer of the chunk bound unless it is
+template <class State, class Count> void issueChunkDraw(State &Draw, vk14::chunk_source const &Chunk, Count const Instances, Count const FirstInstance)
+{
+	auto const commands{Draw.commands};
+	if (Chunk.indices == VK_NULL_HANDLE)
+	{
+		commands->draw(Chunk.count, Instances, Chunk.first, FirstInstance);
+		return;
+	}
+	if (Chunk.indices != Draw.indices)
+	{
+		commands->bind_index_buffer(Chunk.indices, 0, VK_INDEX_TYPE_UINT32);
+		Draw.indices = Chunk.indices;
+	}
+	commands->draw_indexed(Chunk.count, Instances, Chunk.first, Chunk.basevertex, FirstInstance);
+}
+} // namespace
+
+void vulkan14_renderer::draw_chunk(gfx::geometry_handle const &Geometry, bool const Newblock)
+{
+	auto &draw{*m_draw};
+	if ((Geometry == null_handle) || (false == programReady(draw)))
+	{
+		return;
+	}
+	if (vk14::draw_helpers::bankMissing(m_banks, Geometry.bank))
 	{
 		return;
 	}
@@ -2093,12 +2605,12 @@ void vulkan14_renderer::draw_chunk(gfx::geometry_handle const &Geometry, bool co
 	if (false == chunk_of(Geometry, chunk))
 	{
 		// what the prepass of the scene leaves out has its depth written by the colour pass (keepdepth)
-		m_prepassincomplete = (m_prepassincomplete || draw.depthpass);
+		leaveOutOfPrepass(m_prepassincomplete, draw);
 		return;
 	}
 
 	auto const triangles{topology_class(chunk.topology) == VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST};
-	if ((draw.depthpass || draw.probepass) && (draw.depthskip || (false == triangles)))
+	if (depthPassSkips(draw, triangles))
 	{
 		// the depth of the scene: what the programs of the prepass don't draw, and no points or lines
 		return;
@@ -2106,24 +2618,23 @@ void vulkan14_renderer::draw_chunk(gfx::geometry_handle const &Geometry, bool co
 	if ((m_current_instance_count > 0) && draw.instances_lost)
 	{
 		// the matrices of the instances aren't in their ring (walk_instances())
-		m_prepassincomplete = (m_prepassincomplete || draw.depthpass);
+		leaveOutOfPrepass(m_prepassincomplete, draw);
 		return;
 	}
 	auto const instances{drawn_instances(m_current_instance_count, m_current_instance_base, m_context->scene.instances.window / m_context->scene.instances.stride, draw.cull_sets != nullptr)};
 	if (instances == 0)
 	{
 		// all of them past the window of their ring (walk_instances() places at most a window of them)
-		m_prepassincomplete = (m_prepassincomplete || draw.depthpass);
+		leaveOutOfPrepass(m_prepassincomplete, draw);
 		return;
 	}
 	auto &ctx{*m_context};
 	auto &scene{ctx.scene};
-	auto const commands{draw.commands};
-	// the pipeline for the state of the walk
-	auto const blend{draw.glare ? vk14::blend_mode::scene_additive : (draw.blending ? vk14::blend_mode::scene_alpha : vk14::blend_mode::none)};
-	if (false == bind_scene_pipeline(*draw.program, *draw.targets, blend, static_cast<int>(chunk.topology)))
+	// the pipeline for the state of the walk, of the variant of the program for the vertices of the chunk
+	auto const blend{walkBlend(draw)};
+	if (auto *program{program_for(*draw.program, chunk)}; (program == nullptr) || (false == bind_scene_pipeline(*program, *draw.targets, blend, static_cast<int>(chunk.topology))))
 	{
-		m_prepassincomplete = (m_prepassincomplete || draw.depthpass);
+		leaveOutOfPrepass(m_prepassincomplete, draw);
 		return;
 	}
 	apply_draw_state(triangles);
@@ -2132,7 +2643,7 @@ void vulkan14_renderer::draw_chunk(gfx::geometry_handle const &Geometry, bool co
 		draw.block = push_draw_block();
 		if (draw.block == ~0u)
 		{
-			m_prepassincomplete = (m_prepassincomplete || draw.depthpass);
+			leaveOutOfPrepass(m_prepassincomplete, draw);
 			return;
 		}
 	}
@@ -2144,42 +2655,10 @@ void vulkan14_renderer::draw_chunk(gfx::geometry_handle const &Geometry, bool co
 	{
 		push_textures();
 	}
-	if (draw.pushed_draw != draw.block)
-	{
-		vk14::draw_constants constants;
-		constants.draw = draw.block;
-		VkPushConstantsInfo info{};
-		info.sType = VK_STRUCTURE_TYPE_PUSH_CONSTANTS_INFO;
-		info.layout = scene.scene_layout;
-		info.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
-		info.offset = 0;
-		info.size = sizeof(constants);
-		info.pValues = &constants;
-		commands->push_constants2(&info);
-		draw.pushed_draw = draw.block;
-	}
-	if ((chunk.vertices != draw.vertices) || (chunk.userdata != draw.userdata))
-	{
-		VkBuffer const buffers[2]{chunk.vertices, chunk.userdata};
-		VkDeviceSize const offsets[2]{0, 0};
-		commands->bind_vertex_buffers(0, 2, buffers, offsets);
-		draw.vertices = chunk.vertices;
-		draw.userdata = chunk.userdata;
-	}
+	vk14::draw_helpers::pushDrawNumber(draw, scene.scene_layout, draw.block);
+	bind_chunk_buffers(chunk);
 	auto const firstinstance{m_current_instance_count > 0 ? m_current_instance_base : 0u};
-	if (chunk.indices != VK_NULL_HANDLE)
-	{
-		if (chunk.indices != draw.indices)
-		{
-			commands->bind_index_buffer(chunk.indices, 0, VK_INDEX_TYPE_UINT32);
-			draw.indices = chunk.indices;
-		}
-		commands->draw_indexed(chunk.count, instances, chunk.first, chunk.basevertex, firstinstance);
-	}
-	else
-	{
-		commands->draw(chunk.count, instances, chunk.first, firstinstance);
-	}
+	issueChunkDraw(draw, chunk, instances, firstinstance);
 	++draw.draws;
 }
 
@@ -2200,8 +2679,7 @@ vk14::pipeline_desc scene_pipeline_desc(std::shared_ptr<vk14::shader_code const>
 	{
 		auto const read{vertex_input_locations(Vertex->spirv)};
 		auto &attributes{desc.vertices.attributes};
-		attributes.erase(std::remove_if(attributes.begin(), attributes.end(), [&](VkVertexInputAttributeDescription const &Attribute) { return std::find(read.begin(), read.end(), Attribute.location) == read.end(); }),
-		                 attributes.end());
+		std::erase_if(attributes, [&read](VkVertexInputAttributeDescription const &Attribute) { return std::ranges::find(read, Attribute.location) == read.end(); });
 	}
 	desc.topology = Primitiveclass;
 	desc.blending = Blend;
@@ -2239,19 +2717,30 @@ std::string list_field(std::string const &Value)
 	return result;
 }
 
-std::string list_value(std::string const &Field)
+std::string list_value(std::string_view const Field)
 {
 	std::string result;
-	for (std::size_t i = 0; i < Field.size(); ++i)
+	std::size_t i{0};
+	while (i < Field.size())
 	{
 		if ((Field[i] == '%') && (i + 2 < Field.size()))
 		{
 			auto const code{Field.substr(i + 1, 2)};
-			result += (code == "0a" ? '\n' : code == "7c" ? '|' : '%');
-			i += 2;
+			char decoded{'%'};
+			if (code == "0a")
+			{
+				decoded = '\n';
+			}
+			else if (code == "7c")
+			{
+				decoded = '|';
+			}
+			result += decoded;
+			i += 3;
 			continue;
 		}
 		result += Field[i];
+		++i;
 	}
 	return result;
 }
@@ -2270,7 +2759,7 @@ bool pipeline_record_valid(vk14::scene_pipeline_record const &Record, std::uint3
 		// the formats of the core, which the targets of the passes are of
 		return static_cast<std::uint32_t>(Format) <= static_cast<std::uint32_t>(VK_FORMAT_ASTC_12x12_SRGB_BLOCK);
 	};
-	return (Vertices <= static_cast<std::uint32_t>(vk14::vertex_kind::particle_instance)) && (Topology <= static_cast<std::uint32_t>(VK_PRIMITIVE_TOPOLOGY_TRIANGLE_FAN)) &&
+	return (Vertices <= static_cast<std::uint32_t>(vk14::vertex_kind::scene_compact)) && (Topology <= static_cast<std::uint32_t>(VK_PRIMITIVE_TOPOLOGY_TRIANGLE_FAN)) &&
 	       (Record.blending <= static_cast<std::uint32_t>(vk14::blend_mode::no_colour)) && format(Record.colour[0]) && format(Record.colour[1]) && format(Record.depth) &&
 	       std::has_single_bit(Record.samples) && (Record.samples <= 8) && (Record.view_mask <= 0x3fu) && (Record.settings < 64u);
 }
@@ -2290,7 +2779,7 @@ std::string vk14::scene_pipeline_record::line() const
 	for (auto const value : {static_cast<std::uint32_t>(vertices), static_cast<std::uint32_t>(topology), blending, static_cast<std::uint32_t>(colour[0]), static_cast<std::uint32_t>(colour[1]), colours,
 	                         static_cast<std::uint32_t>(depth), samples, view_mask, settings})
 	{
-		result += "|" + std::to_string(value);
+		result += std::format("|{}", value);
 	}
 	return result;
 }
@@ -2369,6 +2858,20 @@ bool has_scene_pipeline(vk14::scene_program &Program, std::uint64_t const Key)
 	return Program.pipelines.contains(Key);
 }
 
+// the pipeline the program holds for the key: taken to Pipeline when it's there; Pending says whether the background threads are
+// making it otherwise
+bool scene_pipeline_made(vk14::scene_program &Program, std::uint64_t const Key, VkPipeline &Pipeline, bool &Pending)
+{
+	std::scoped_lock lock(Program.mutex);
+	if (auto const lookup{Program.pipelines.find(Key)}; lookup != Program.pipelines.end())
+	{
+		Pipeline = lookup->second;
+		return true;
+	}
+	Pending = Program.pending.contains(Key);
+	return false;
+}
+
 } // namespace
 
 // the pipeline of the program for the targets of the pass, the blending and the class of the primitive, made the first time it's
@@ -2391,44 +2894,28 @@ bool vulkan14_renderer::bind_scene_pipeline(vk14::scene_program &Program, vk14::
 	}
 	else
 	{
-		auto found{false};
 		auto pending{false};
-		{
-			std::lock_guard<std::mutex> lock(Program.mutex);
-			auto const lookup{Program.pipelines.find(key)};
-			if (lookup != Program.pipelines.end())
-			{
-				pipeline = lookup->second;
-				found = true;
-			}
-			else
-			{
-				pending = Program.pending.contains(key);
-			}
-		}
-		if (false == found)
+		if (auto const found{scene_pipeline_made(Program, key, pipeline, pending)}; false == found)
 		{
 			// a shader writing the velocity without its target is reported by the validation layer
 			auto const single{(false == motion) && (Targets.colours > 0)};
-			if ((draw.async || (m_main != nullptr)) && Global.gfx_vulkan_asyncresources && ctx.background.running())
+			auto const asynchronous{(draw.async || (m_main != nullptr)) && Global.gfx_vulkan_asyncresources && ctx.background.running()};
+			if (asynchronous && pending)
 			{
-				if (pending)
-				{
-					// being made by the background threads: the draws go without it till it's there, none of them asks for it again
-					return false;
-				}
-				// made ahead (the list of the last session), or made for another program of the same shaders: taken at once
-				if (false == ctx.find_scene_pipeline(Program, Targets, Blend, primitiveclass, settings, single, pipeline))
-				{
-					ctx.queue_scene_pipeline(Program, Targets, Blend, primitiveclass, settings, single, key);
-					return false;
-				}
+				// being made by the background threads: the draws go without it till it's there, none of them asks for it again
+				return false;
 			}
-			else
+			// made ahead (the list of the last session), or made for another program of the same shaders: taken at once
+			if (asynchronous && (false == ctx.find_scene_pipeline(Program, Targets, Blend, primitiveclass, settings, single, pipeline)))
+			{
+				ctx.queue_scene_pipeline(Program, Targets, Blend, primitiveclass, settings, single, key);
+				return false;
+			}
+			if (false == asynchronous)
 			{
 				pipeline = ctx.make_scene_pipeline(Program, Targets, Blend, primitiveclass, settings, single);
 			}
-			std::lock_guard<std::mutex> lock(Program.mutex);
+			std::scoped_lock lock(Program.mutex);
 			Program.pipelines.emplace(key, pipeline);
 		}
 		draw.lastprogram = &Program;
@@ -2462,7 +2949,7 @@ std::shared_ptr<vk14::shader_code const> vulkan14_renderer::context::scene_fragm
 		return Program.fragment;
 	}
 	{
-		std::lock_guard<std::mutex> lock(Program.mutex);
+		std::scoped_lock lock(Program.mutex);
 		if (Program.fragment_single)
 		{
 			return Program.fragment_single;
@@ -2485,7 +2972,7 @@ std::shared_ptr<vk14::shader_code const> vulkan14_renderer::context::scene_fragm
 	}
 	if (fragment != nullptr)
 	{
-		std::lock_guard<std::mutex> lock(Program.mutex);
+		std::scoped_lock lock(Program.mutex);
 		if (!Program.fragment_single)
 		{
 			Program.fragment_single = fragment;
@@ -2525,7 +3012,7 @@ VkPipeline vulkan14_renderer::context::make_scene_pipeline(vk14::scene_program &
 		record.settings = Settings;
 		record.name = Program.name;
 		auto line{record.line()};
-		std::lock_guard<std::mutex> lock(ctx.warm_mutex);
+		std::scoped_lock lock(ctx.warm_mutex);
 		if (ctx.warm_lines.insert(line).second)
 		{
 			ctx.warm_records.push_back(std::move(record));
@@ -2553,7 +3040,7 @@ void vulkan14_renderer::context::queue_scene_pipeline(vk14::scene_program &Progr
 {
 	auto &ctx{*this};
 	{
-		std::lock_guard<std::mutex> lock(Program.mutex);
+		std::scoped_lock lock(Program.mutex);
 		if (false == Program.pending.insert(Key).second)
 		{
 			// being made already
@@ -2567,7 +3054,7 @@ void vulkan14_renderer::context::queue_scene_pipeline(vk14::scene_program &Progr
 	// the program and the renderer outlive the background threads (stopped first when the scene goes)
 	ctx.background.add([this, program = &Program, targets = Targets, Blend, Primitiveclass, Settings, Single, Key]() {
 		auto const pipeline{make_scene_pipeline(*program, targets, Blend, Primitiveclass, Settings, Single)};
-		std::lock_guard<std::mutex> lock(program->mutex);
+		std::scoped_lock lock(program->mutex);
 		program->pipelines.emplace(Key, pipeline);
 		program->pending.erase(Key);
 	});
@@ -2597,14 +3084,13 @@ void vulkan14_renderer::list_prewarm_pipelines()
 		ctx.prewarm.push_back(std::move(pipeline));
 	};
 	auto const main{std::ranges::find_if(m_viewports, [](viewport_config const &Viewport) { return Viewport.main; })};
-	auto const index{static_cast<std::size_t>(std::distance(m_viewports.begin(), main))};
-	if ((main != m_viewports.end()) && make_viewport_targets(index))
+	if (auto const index{static_cast<std::size_t>(std::distance(m_viewports.begin(), main))}; (main != m_viewports.end()) && make_viewport_targets(index))
 	{
 		auto const &targets{scene.targets[index].formats};
-		for (auto const &material : scene.materials)
+		for (auto const &[materialName, program] : scene.materials)
 		{
-			add(material.second, targets, vk14::blend_mode::none);
-			add(material.second, targets, vk14::blend_mode::scene_alpha);
+			add(program, targets, vk14::blend_mode::none);
+			add(program, targets, vk14::blend_mode::scene_alpha);
 		}
 	}
 	if (Global.gfx_shadowmap_enabled)
@@ -2612,7 +3098,7 @@ void vulkan14_renderer::list_prewarm_pipelines()
 		add(scene.shadow, scene.shadow_formats, vk14::blend_mode::none);
 		add(scene.alpha_shadow, scene.shadow_formats, vk14::blend_mode::none);
 	}
-	vk14::log_info("pipelines made behind the loading screen: " + std::to_string(ctx.prewarm.size()));
+	vk14::log_info(std::format("pipelines made behind the loading screen: {}", ctx.prewarm.size()));
 }
 
 // the pipelines the scene loaded will draw with, made while the loading screen is shown: by the background threads where they run,
@@ -2702,7 +3188,7 @@ void vulkan14_renderer::context::warm_scene_pipelines()
 	}
 	{
 		// the list of this session keeps them, in their order, even when nothing asks for them now
-		std::lock_guard<std::mutex> lock(ctx.warm_mutex);
+		std::scoped_lock lock(ctx.warm_mutex);
 		for (auto const &record : records)
 		{
 			if (ctx.warm_lines.insert(record.line()).second)
@@ -2711,7 +3197,7 @@ void vulkan14_renderer::context::warm_scene_pipelines()
 			}
 		}
 	}
-	vk14::log_info("pipelines of the last session made ahead: " + std::to_string(records.size()));
+	vk14::log_info(std::format("pipelines of the last session made ahead: {}", records.size()));
 	auto const layout{ctx.scene.scene_layout};
 	ctx.warm_queued += records.size();
 	for (auto const &record : records)
@@ -2744,7 +3230,7 @@ void vulkan14_renderer::context::save_scene_pipelines()
 	auto &ctx{*this};
 	std::vector<vk14::scene_pipeline_record> records;
 	{
-		std::lock_guard<std::mutex> lock(ctx.warm_mutex);
+		std::scoped_lock lock(ctx.warm_mutex);
 		records = ctx.warm_records;
 	}
 	if (records.empty())
@@ -2785,25 +3271,43 @@ void vulkan14_renderer::context::save_scene_pipelines()
 void vulkan14_renderer::apply_draw_state(bool const Triangles)
 {
 	auto &draw{*m_draw};
-	auto const cull{draw.cullface ? (draw.shadows ? VK_CULL_MODE_FRONT_BIT : VK_CULL_MODE_BACK_BIT) : VK_CULL_MODE_NONE};
+	VkCullModeFlags cull{VK_CULL_MODE_NONE};
+	if (draw.cullface && (false == draw.twosided))
+	{
+		cull = draw.shadows ? VK_CULL_MODE_FRONT_BIT : VK_CULL_MODE_BACK_BIT;
+	}
 	if (cull != draw.cull)
 	{
 		draw.commands->set_cull_mode(cull);
 		draw.cull = cull;
 	}
-	auto const depthtest{draw.glare ? 0 : 1};
-	if (depthtest != draw.depthtest)
+	if (auto const depthtest{draw.glare ? 0 : 1}; depthtest != draw.depthtest)
 	{
 		draw.commands->set_depth_test_enable(depthtest ? VK_TRUE : VK_FALSE);
 		draw.depthtest = depthtest;
 	}
 	// the depth the prepass of the scene drew already isn't written again (draw_state::keepdepth)
 	auto const kept{draw.keepdepth && draw.prepassed && Triangles};
-	auto const depthwrite{(draw.blending || draw.depthmask_off || kept) ? 0 : 1};
-	if (depthwrite != draw.depthwrite)
+	if (auto const depthwrite{(draw.blending || draw.depthmask_off || kept) ? 0 : 1}; depthwrite != draw.depthwrite)
 	{
 		draw.commands->set_depth_write_enable(depthwrite ? VK_TRUE : VK_FALSE);
 		draw.depthwrite = depthwrite;
+	}
+	// the bias of the colour pass; the depth pass of the scene, the depth drawn inside the colour pass and the shadows set theirs
+	if (draw.shadows || draw.depthpass || draw.biasHeld)
+	{
+		return;
+	}
+	auto const biasKind{colourDepthKind(kept, draw.decal)};
+	if (biasKind != draw.depthBias)
+	{
+		draw.commands->set_depth_bias_enable(biasKind != 0 ? VK_TRUE : VK_FALSE);
+		if (biasKind != 0)
+		{
+			auto const bias{colourDepthBias(biasKind)};
+			draw.commands->set_depth_bias(bias.constant, 0.f, bias.slope);
+		}
+		draw.depthBias = biasKind;
 	}
 }
 
@@ -2861,25 +3365,36 @@ int vulkan14_renderer::prepass_class(material_handle const Material)
 		return 0;
 	}
 	auto &scene{m_context->scene};
-	auto const lookup{scene.prepass_classes.find(material.shader.get())};
-	if (lookup != scene.prepass_classes.end())
+	if (auto const lookup{scene.prepass_classes.find(material.shader.get())}; lookup != scene.prepass_classes.end())
 	{
 		return lookup->second;
 	}
 	// names the programs are fetched by: mat_<name>.frag
-	static std::unordered_set<std::string> const alphatested{"default",           "default_1",           "default_2",    "default_detail",        "default_specgloss",
+	static gfx::string_set const alphatested{"default",           "default_1",           "default_2",    "default_detail",        "default_specgloss",
 	                                                         "detail_normalmap",  "detail_normalmap_specgloss", "normalmap", "normalmap_specgloss", "reflmap",
 	                                                         "reflmap_specgloss", "shadowlessnormalmap", "shadowlessnormalmap_specgloss", "sunlessnormalmap", "sunlessnormalmap_specgloss",
-	                                                         "trackblend",        "trackblend_normalmap", "trackblend_specgloss", "pbr", "pbr_detail", "pbr_coat"};
-	static std::unordered_set<std::string> const solid{"colored", "default_0", "terrain", "water", "water_specgloss", "invalid"};
+	                                                         "trackblend",        "trackblend_normalmap", "trackblend_specgloss", "pbr", "pbr_detail", "pbr_coat",
+	                                                         "leaves"};
+	static gfx::string_set const solid{"colored", "default_0", "terrain", "water", "water_specgloss", "invalid"};
 	auto prepassclass{0};
-	for (auto const &program : scene.materials)
+	for (auto const &[programName, program] : scene.materials)
 	{
-		if (program.second.get() != material.shader.get())
+		if (program.get() != material.shader.get())
 		{
 			continue;
 		}
-		prepassclass = (alphatested.count(program.first) > 0 ? 2 : solid.count(program.first) > 0 ? 1 : 0);
+		if (alphatested.contains(programName))
+		{
+			prepassclass = 2;
+		}
+		else if (solid.contains(programName))
+		{
+			prepassclass = 1;
+		}
+		else
+		{
+			prepassclass = 0;
+		}
 		break;
 	}
 	scene.prepass_classes.emplace(material.shader.get(), prepassclass);

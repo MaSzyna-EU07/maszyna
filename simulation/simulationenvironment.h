@@ -18,6 +18,8 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/precipitation.h"
 #include "audio/sound.h"
 
+#include <array>
+
 class opengl46_renderer;
 
 // wrapper for environment elements -- sky, sun, stars, clouds etc
@@ -35,7 +37,7 @@ public:
     // switches between static and dynamic daylight calculation
     void on_daylight_change();
     // calculates current season of the year based on set simulation date
-	void compute_season( int const Yearday );
+	void compute_season( int const Yearday ) const;
     // calculates current weather
 	void compute_weather() const;
     // data access
@@ -60,9 +62,22 @@ public:
     inline auto const &
         wind() const {
             return m_wind.vector; }
+    // the wind and its gusts moved on by so many seconds of the simulation: by update() each frame, and by the self-test of the
+    // editor (simtime), where the simulation time stands
+    void StepWind( float seconds );
+    // how far the wind has carried the gusts the trees and the grass sway in (wind::Carried(), gfx.wind.gusts)
+    inline auto const &
+        GustScroll() const {
+            return gustScroll; }
     inline auto const &
         wind_azimuth() const {
             return m_wind.azimuth; }
+    // the wind as it blows and as it is about to change, for a snapshot of the simulation, which puts it back:
+    // azimuth and its change, velocity and its change, the time to the next change, the vector
+    std::array<float, 8>
+        wind_state() const;
+    void
+        wind_state( std::array<float, 8> const &State );
     // clouds, fog and precipitation of the scenery, see environment/weather.h
     inline auto const &
         weather() const {
@@ -84,17 +99,21 @@ private:
         glm::vec3 vector;
     };
 // methods
-    void update_wind();
+    void update_wind( float timedelta );
+    void update_described_wind( float const Timedelta );
 // members
     CSkyDome m_skydome;
     cStars m_stars;
     cSun m_sun;
     cMoon m_moon;
+    // the sun and the moon are worked out for the place of the camera on a curved body (sky.cameraplace)
+    bool m_observer_at_camera { false };
     float m_lightintensity { 1.f };
     TSky m_clouds;
     basic_precipitation m_precipitation;
     sound_source m_rainsound { sound_placement::external, -1 };
     basic_wind m_wind;
+    glm::dvec2 gustScroll { 0.0 };
     world_weather m_weather;
 };
 

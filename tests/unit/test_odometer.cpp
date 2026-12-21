@@ -8,11 +8,13 @@
 #include <chrono>
 #include <cmath>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <map>
 #include <memory>
 #include <optional>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -68,8 +70,8 @@ TEST_CASE("odometer: a vehicle counts the distance it runs either way, as the se
 		test::vehicle vehicle{test::definition::load("wagon"), velocity};
 		vehicle->Odometer.begin(123456.0, odometer::origin::saved);
 		vehicle.run(10.0);
-		CHECK(vehicle->DistCounter > 0.05);
-		CHECK(vehicle->Odometer.km - 123456.0 == doctest::Approx(vehicle->DistCounter));
+		CHECK(vehicle->DistCounter() > 0.05);
+		CHECK(vehicle->Odometer.km - 123456.0 == doctest::Approx(vehicle->DistCounter()));
 		CHECK(vehicle->Odometer.start == 123456.0);
 		CHECK(vehicle->Odometer.moved());
 	}
@@ -519,7 +521,8 @@ TEST_CASE("odometer: a test run neither reads nor saves the player's store") {
 		test_mode(test_mode const &) = delete;
 		test_mode &operator=(test_mode const &) = delete;
 		~test_mode() { Global.test.enabled = was; }
-	} const testmode;
+	};
+	test_mode const testmode;
 	// stops before the player's file is touched, if the gate is gone
 	REQUIRE_FALSE(odometer::persistent());
 
@@ -722,11 +725,11 @@ struct old_state {
 	bool guessed;
 };
 
-std::optional<old_state> old_line(std::string const &Line, std::string &Name) {
+std::optional<old_state> old_line(std::string_view const Line, std::string &Name) {
 	auto const separator{Line.find_first_of(" \t")};
 	if (separator == std::string::npos)
 		return std::nullopt;
-	auto number{Line.substr(0, separator)};
+	std::string number{Line.substr(0, separator)};
 	auto const guessed{false == number.empty() && number.front() == '~'};
 	if (guessed)
 		number.erase(0, 1);
@@ -734,7 +737,11 @@ std::optional<old_state> old_line(std::string const &Line, std::string &Name) {
 	double km{0.0};
 	try {
 		km = std::stod(number, &used);
-	} catch (std::exception const &) {
+	} catch (std::invalid_argument const &) {
+		// the invalid argument and the out of range errors which std::stod throws
+		return std::nullopt;
+	} catch (std::out_of_range const &) {
+		// the invalid argument and the out of range errors which std::stod throws
 		return std::nullopt;
 	}
 	Name = Line.substr(separator + 1);
@@ -743,8 +750,8 @@ std::optional<old_state> old_line(std::string const &Line, std::string &Name) {
 	return old_state{km, guessed};
 }
 
-std::map<std::string, old_state> old_read(std::string const &Text) {
-	std::map<std::string, old_state> states;
+std::map<std::string, old_state, std::less<>> old_read(std::string const &Text) {
+	std::map<std::string, old_state, std::less<>> states;
 	std::stringstream input{Text};
 	std::string line;
 	while (std::getline(input, line)) {
@@ -994,7 +1001,7 @@ public:
 
 	std::size_t count(std::string_view const Text) const {
 		auto const lines{unit_tests_logged_lines()};
-		return static_cast<std::size_t>(std::ranges::count_if(lines, [Text](std::string const &Line) { return Line.find(Text) != std::string::npos; }));
+		return static_cast<std::size_t>(std::ranges::count_if(lines, [Text](std::string_view const Line) { return Line.find(Text) != std::string::npos; }));
 	}
 };
 
@@ -1128,11 +1135,15 @@ TEST_CASE("odometer: the states dropped are logged once, by the save that writes
 
 	// the file aside can't be written: each save fails, none logs the states dropped
 	auto temporary{path};
-	temporary += "." + std::to_string(process_id()) + ".tmp";
+	temporary += std::format(".{}.tmp", process_id());
 	std::filesystem::create_directories(temporary / "blocked");
 	CHECK_FALSE(odometer::save(store, path, today, std::chrono::days{365}));
 	CHECK_FALSE(odometer::save(store, path, today, std::chrono::days{365}));
 	CHECK(log.count(dropped) == 0);
+	// the error names the file of the states, not the file aside: its name holds the number of the process, and the error
+	// would differ from run to run
+	CHECK(log.count("Failed to save the odometer states to \"" + path.string() + "\": ") == 2);
+	CHECK(log.count(temporary.filename().string()) == 0);
 	CHECK(read_text(read_file(path)).find("long ago").has_value());
 
 	std::filesystem::remove_all(temporary);

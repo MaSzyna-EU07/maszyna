@@ -4,8 +4,9 @@
 #include "utilities/Logs.h"
 #include "vehicle/Train.h"
 #include "utilities/Timer.h"
-#include "vehicle/Driver.h"
 #include "simulation/simulation.h"
+#include "physics/vehicle.h"
+#include "world/worldgeometry.h"
 
 #ifdef _WIN32
 #include <winsock2.h>
@@ -25,7 +26,7 @@ motiontelemetry::motiontelemetry()
 #ifdef _WIN32
 	WSADATA wsd;
 	if (WSAStartup(MAKEWORD(2, 2), &wsd))
-		throw std::runtime_error("failed to init winsock");
+		throw motiontelemetry_error("failed to init winsock");
 #endif
 
 	struct addrinfo hints;
@@ -36,15 +37,15 @@ motiontelemetry::motiontelemetry()
 	hints.ai_socktype = conf.proto == "tcp" ? SOCK_STREAM : SOCK_DGRAM;
 
 	if (getaddrinfo(conf.address.c_str(), conf.port.c_str(), &hints, &res))
-		throw std::runtime_error("motiontelemetry: getaddrinfo failed");
+		throw motiontelemetry_error("motiontelemetry: getaddrinfo failed");
 
 	sock = socket(res->ai_family, res->ai_socktype, res->ai_protocol);
 
 	if (sock == -1)
-		throw std::runtime_error("motiontelemetry: failed to create socket");
+		throw motiontelemetry_error("motiontelemetry: failed to create socket");
 
 	if (connect(sock, res->ai_addr, res->ai_addrlen) == -1)
-		throw std::runtime_error("motiontelemetry: failed to connect socket");
+		throw motiontelemetry_error("motiontelemetry: failed to connect socket");
 
 	WriteLog("motiontelemetry: socket connected");
 }
@@ -80,9 +81,18 @@ void motiontelemetry::update()
 	glm::dvec3 pos = t->Dynamic()->GetPosition();
 	glm::dvec3 vel = (pos - last_pos) / dt;
 	glm::dvec3 acc = (vel - last_vel) / dt;
-	
+	if (auto const &body{world_geometry::current_body()}; body.curved())
+	{
+		// on a curved body (world.planet) the motion is told in the local axes at the vehicle, y up there, as the world has it on the plane
+		auto const frame{world_geometry::local_frame(body, pos)};
+		frontvector = frame * frontvector;
+		up = frame * up;
+		leftvector = frame * leftvector;
+		acc = frame * acc;
+	}
+
 	glm::dvec3 local_acc;
-	
+
 	if (conf.includegravity)
 	{
 		glm::dvec3 gravity(0.0, 9.81, 0.0);
@@ -92,14 +102,14 @@ void motiontelemetry::update()
 	if (conf.latposbased)
 		local_acc.x -= glm::dot(acc, leftvector);
 	else
-		local_acc.x -= t->Occupied()->AccN;
+		local_acc.x -= t->Occupied()->AccN();
 
-	local_acc.y += glm::dot(acc, up) + t->Occupied()->AccVert * conf.axlebumpscale;
+	local_acc.y += glm::dot(acc, up) + t->Occupied()->AccVert() * conf.axlebumpscale;
 
 	if (conf.fwdposbased)
 		local_acc.z += glm::dot(acc, frontvector);
 	else
-		local_acc.z += t->Occupied()->AccSVBased;
+		local_acc.z += t->Occupied()->AccSVBased();
 
 	local_acc /= 9.81;
 
@@ -129,7 +139,7 @@ void motiontelemetry::update()
 
 	glm::dvec3 rot(asin(-frontvector.y), atan2(frontvector.x, frontvector.z), asin(sinroll));
 
-	double velocity = t->Occupied()->V;
+	double velocity = t->Occupied()->V();
 	double yaw_vel = (rot.y - last_yaw) / dt;
 
 	last_yaw = rot.y;

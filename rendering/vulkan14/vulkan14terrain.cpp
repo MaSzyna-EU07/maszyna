@@ -13,15 +13,58 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/vulkan14/vulkan14device.h"
 #include "utilities/Logs.h"
 
+#include <algorithm>
+#include <array>
+#include <span>
+#include <string_view>
+
 namespace vk14
 {
 
 namespace
 {
 
+// the use the memory of the maps of the terrain counts to: they are named after the textures they're made for
+constexpr std::string_view terrainMemoryUse{"terrain maps"};
+
 std::uint32_t mip_count(std::uint32_t const Size)
 {
 	return static_cast<std::uint32_t>(std::floor(std::log2(std::max(Size, 1u)))) + 1;
+}
+
+// a transition of a range of the levels of the layers of a map: the layouts, and the stages and accesses of the commands before and
+// after it
+struct level_transition
+{
+	std::uint32_t level;
+	std::uint32_t count;
+	VkImageLayout from;
+	VkImageLayout to;
+	VkPipelineStageFlags2 srcstage;
+	VkAccessFlags2 srcaccess;
+	VkPipelineStageFlags2 dststage;
+	VkAccessFlags2 dstaccess;
+};
+
+void transition_levels(command_stream *Commands, image const &Map, std::uint32_t const Layers, level_transition const &Step)
+{
+	VkImageMemoryBarrier2 entry{};
+	entry.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2;
+	entry.srcStageMask = Step.srcstage;
+	entry.srcAccessMask = Step.srcaccess;
+	entry.dstStageMask = Step.dststage;
+	entry.dstAccessMask = Step.dstaccess;
+	entry.oldLayout = Step.from;
+	entry.newLayout = Step.to;
+	entry.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+	entry.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+	entry.image = Map.handle();
+	entry.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, Step.level, Step.count, 0, Layers};
+	VkDependencyInfo dependency{};
+	dependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+	dependency.imageMemoryBarrierCount = 1;
+	dependency.pImageMemoryBarriers = &entry;
+	Commands->pipeline_barrier2(&dependency);
 }
 
 } // namespace
@@ -65,7 +108,7 @@ vulkan14_texture &terrain_materials::texture(texture_handle const Handle)
 	return static_cast<vulkan14_texture &>(m_textures.texture(Handle));
 }
 
-std::shared_ptr<image> terrain_materials::make_image(VkFormat const Format, std::uint32_t const Width, std::uint32_t const Height, std::uint32_t const Mips, char const *Name)
+std::shared_ptr<image> terrain_materials::make_image(VkFormat const Format, std::uint32_t const Width, std::uint32_t const Height, std::uint32_t const Mips, char const *Name) const
 {
 	image_desc desc;
 	desc.format = Format;
@@ -73,7 +116,7 @@ std::shared_ptr<image> terrain_materials::make_image(VkFormat const Format, std:
 	desc.mips = Mips;
 	desc.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
 	auto result{std::make_shared<image>()};
-	if (false == result->create(*m_resources->memory, desc, Name))
+	if (false == result->create(*m_resources->memory, desc, Name, terrainMemoryUse))
 	{
 		ErrorLog(std::string("heightmap terrain: no gpu image for ") + Name);
 		return nullptr;
@@ -81,13 +124,12 @@ std::shared_ptr<image> terrain_materials::make_image(VkFormat const Format, std:
 	return result;
 }
 
-void terrain_materials::upload(texture_handle const Texture, VkFormat const Format, std::uint32_t const Width, std::uint32_t const Height, void const *Data, VkDeviceSize const Size, bool const Mips, VkSampler const Sampler)
+void terrain_materials::upload(texture_handle const Texture, VkFormat const Format, std::uint32_t const Width, std::uint32_t const Height, std::span<std::byte const> const Data, bool const Mips, VkSampler const Sampler)
 {
 	auto &target{texture(Texture)};
 	auto map{target.adopted()};
 	auto const generate{Mips && m_resources->uploads->can_blit(Format)};
-	auto const mips{generate ? mip_count(std::max(Width, Height)) : 1u};
-	if ((map == nullptr) || (map->desc().format != Format) || (map->desc().extent.width != Width) || (map->desc().extent.height != Height) || (map->desc().mips != mips))
+	if (auto const mips{generate ? mip_count(std::max(Width, Height)) : 1u}; (map == nullptr) || (map->desc().format != Format) || (map->desc().extent.width != Width) || (map->desc().extent.height != Height) || (map->desc().mips != mips))
 	{
 		map = make_image(Format, Width, Height, mips, target.name.c_str());
 		if (map == nullptr)
@@ -96,7 +138,7 @@ void terrain_materials::upload(texture_handle const Texture, VkFormat const Form
 		}
 	}
 	// the frames sent before are done with the content the upload replaces before it's written (the barrier of the upload)
-	if (m_resources->uploads->upload(map, Data, Size, {{0, {Width, Height, 1}}}, generate))
+	if (m_resources->uploads->upload(map, Data.data(), Data.size(), {{0, {Width, Height, 1}}}, generate))
 	{
 		target.adopt(map, Sampler);
 	}
@@ -104,12 +146,12 @@ void terrain_materials::upload(texture_handle const Texture, VkFormat const Form
 
 void terrain_materials::gpu_white(texture_source &Texture)
 {
-	std::uint8_t const texel[4]{255, 255, 255, 255};
+	std::array<std::uint8_t, 4> const texel{255, 255, 255, 255};
 	auto &target{static_cast<vulkan14_texture &>(Texture)};
 	auto map{make_image(VK_FORMAT_R8G8B8A8_UNORM, 1, 1, 1, target.name.c_str())};
-	if ((map != nullptr) && m_resources->uploads->upload(map, texel, sizeof(texel), {{0, {1, 1, 1}}}, false))
+	if ((map != nullptr) && m_resources->uploads->upload(map, texel.data(), sizeof(texel), {{0, {1, 1, 1}}}, false))
 	{
-		target.adopt(map, m_resources->sampling->repeat_nearest);
+		target.adopt(map, m_resources->sampling->repeat_nearest, Texture.data_alphakept.value_or(false));
 	}
 }
 
@@ -127,7 +169,7 @@ void terrain_materials::gpu_storage(texture_array const &Array, int const Layers
 	desc.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
 	auto &target{texture(Array.handle)};
 	auto map{std::make_shared<image>()};
-	if (false == map->create(*m_resources->memory, desc, target.name))
+	if (false == map->create(*m_resources->memory, desc, target.name, terrainMemoryUse))
 	{
 		ErrorLog("heightmap terrain: no gpu image for the layers of \"" + target.name + "\"");
 		return;
@@ -161,7 +203,7 @@ void terrain_materials::gpu_storage(texture_array const &Array, int const Layers
 	target.adopt(map, m_resources->sampling->repeat_aniso);
 }
 
-void terrain_materials::let_go(array_images &Images)
+void terrain_materials::let_go(array_images &Images) const
 {
 	if (Images.layers.empty() && (Images.map == nullptr))
 	{
@@ -179,33 +221,35 @@ void terrain_materials::let_go(array_images &Images)
 
 void terrain_materials::gpu_blank(slot const &Slot)
 {
-	std::uint8_t const blank[4]{0, 0, 0, 0};
+	std::array<std::uint8_t, 4> const blank{0, 0, 0, 0};
 	for (auto const handle : Slot.weights)
 	{
-		upload(handle, VK_FORMAT_R8G8B8A8_UNORM, 1, 1, blank, sizeof(blank), true, m_resources->sampling->clamp_linear);
+		upload(handle, VK_FORMAT_R8G8B8A8_UNORM, 1, 1, std::as_bytes(std::span{blank}), true, m_resources->sampling->clamp_linear);
 	}
 	std::array<float, max_layers * 2 * 4> const zeros{};
-	upload(Slot.table, VK_FORMAT_R32G32B32A32_SFLOAT, static_cast<std::uint32_t>(max_layers), 2, zeros.data(), sizeof(zeros), false, m_resources->sampling->clamp_nearest);
+	upload(Slot.table, VK_FORMAT_R32G32B32A32_SFLOAT, static_cast<std::uint32_t>(max_layers), 2, std::as_bytes(std::span{zeros}), false, m_resources->sampling->clamp_nearest);
 	// led between the samples, so the edges of the holes run smoothly across the cells
 	std::uint8_t const none{0};
-	upload(Slot.holes, VK_FORMAT_R8_UNORM, 1, 1, &none, 1, false, m_resources->sampling->clamp_linear);
+	upload(Slot.holes, VK_FORMAT_R8_UNORM, 1, 1, std::as_bytes(std::span{&none, 1}), false, m_resources->sampling->clamp_linear);
 }
 
 void terrain_materials::gpu_weights(texture_handle const Texture, int const Side, std::uint8_t const *Texels)
 {
 	auto const side{static_cast<std::uint32_t>(Side)};
-	upload(Texture, VK_FORMAT_R8G8B8A8_UNORM, side, side, Texels, static_cast<VkDeviceSize>(side) * side * 4, true, m_resources->sampling->clamp_linear);
+	upload(Texture, VK_FORMAT_R8G8B8A8_UNORM, side, side, std::as_bytes(std::span{Texels, static_cast<std::size_t>(side) * side * 4}), true, m_resources->sampling->clamp_linear);
 }
 
-void terrain_materials::gpu_table(texture_handle const Texture, float const *Table)
+void terrain_materials::gpu_table(texture_handle const Texture, float const *Table, int const Width, int const Height)
 {
-	upload(Texture, VK_FORMAT_R32G32B32A32_SFLOAT, static_cast<std::uint32_t>(max_layers), 2, Table, max_layers * 2 * 4 * sizeof(float), false, m_resources->sampling->clamp_nearest);
+	auto const width{static_cast<std::uint32_t>(Width)};
+	auto const height{static_cast<std::uint32_t>(Height)};
+	upload(Texture, VK_FORMAT_R32G32B32A32_SFLOAT, width, height, std::as_bytes(std::span{Table, static_cast<std::size_t>(width) * height * 4}), false, m_resources->sampling->clamp_nearest);
 }
 
 void terrain_materials::gpu_holes(texture_handle const Texture, int const Side, std::uint8_t const *Samples)
 {
 	auto const side{static_cast<std::uint32_t>(Side)};
-	upload(Texture, VK_FORMAT_R8_UNORM, side, side, Samples, static_cast<VkDeviceSize>(side) * side, false, m_resources->sampling->clamp_linear);
+	upload(Texture, VK_FORMAT_R8_UNORM, side, side, std::as_bytes(std::span{Samples, static_cast<std::size_t>(side) * side}), false, m_resources->sampling->clamp_linear);
 }
 
 void terrain_materials::begin_frame(command_stream *const Commands, std::uint64_t const Value)
@@ -270,7 +314,7 @@ void terrain_materials::gpu_copy(texture_array const &Array, int const Layer, te
 	attachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
 	if (Source == nullptr)
 	{
-		std::copy(Default.begin(), Default.end(), attachment.clearValue.color.float32);
+		std::ranges::copy(Default, attachment.clearValue.color.float32);
 	}
 	else
 	{
@@ -313,33 +357,14 @@ void terrain_materials::make_mipmaps(image &Map)
 	auto const layers{Map.desc().layers};
 	auto const mips{Map.desc().mips};
 	auto const extent{Map.desc().extent};
-	auto barrier = [&](std::uint32_t Level, std::uint32_t Count, VkImageLayout From, VkImageLayout To, VkPipelineStageFlags2 SrcStage, VkAccessFlags2 SrcAccess, VkPipelineStageFlags2 DstStage, VkAccessFlags2 DstAccess) {
-		VkImageMemoryBarrier2 entry{};
-		entry.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2;
-		entry.srcStageMask = SrcStage;
-		entry.srcAccessMask = SrcAccess;
-		entry.dstStageMask = DstStage;
-		entry.dstAccessMask = DstAccess;
-		entry.oldLayout = From;
-		entry.newLayout = To;
-		entry.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-		entry.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-		entry.image = Map.handle();
-		entry.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, Level, Count, 0, layers};
-		VkDependencyInfo dependency{};
-		dependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
-		dependency.imageMemoryBarrierCount = 1;
-		dependency.pImageMemoryBarriers = &entry;
-		commands->pipeline_barrier2(&dependency);
-	};
 	// the first level drawn, the others written by the blits
-	barrier(0, 1, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_2_BLIT_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
-	barrier(1, mips - 1, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_NONE, VK_PIPELINE_STAGE_2_BLIT_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
+	transition_levels(commands, Map, layers, {0, 1, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_2_BLIT_BIT, VK_ACCESS_2_TRANSFER_READ_BIT});
+	transition_levels(commands, Map, layers, {1, mips - 1, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_NONE, VK_PIPELINE_STAGE_2_BLIT_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT});
 	for (std::uint32_t level = 1; level < mips; ++level)
 	{
 		if (level > 1)
 		{
-			barrier(level - 1, 1, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_PIPELINE_STAGE_2_BLIT_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_BLIT_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
+			transition_levels(commands, Map, layers, {level - 1, 1, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_PIPELINE_STAGE_2_BLIT_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_BLIT_BIT, VK_ACCESS_2_TRANSFER_READ_BIT});
 		}
 		VkImageBlit2 blit{};
 		blit.sType = VK_STRUCTURE_TYPE_IMAGE_BLIT_2;
@@ -358,8 +383,8 @@ void terrain_materials::make_mipmaps(image &Map)
 		info.filter = VK_FILTER_LINEAR;
 		commands->blit_image2(&info);
 	}
-	barrier(0, mips - 1, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_BLIT_BIT, VK_ACCESS_2_NONE, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
-	barrier(mips - 1, 1, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_BLIT_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+	transition_levels(commands, Map, layers, {0, mips - 1, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_BLIT_BIT, VK_ACCESS_2_NONE, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT});
+	transition_levels(commands, Map, layers, {mips - 1, 1, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_BLIT_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT});
 	Map.state = image_state{VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT};
 }
 

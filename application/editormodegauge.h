@@ -78,7 +78,8 @@ class gauge_tool final : public editor_tool
 		int current{-1}; // hit the camera went to
 		bool published{false}; // overlay up to date
 		std::shared_ptr<struct gauge_scan> scan; // of the whole scenery, done in slices over the frames
-	} m_gauge;
+	};
+	gauge_state m_gauge;
 	void gauge_load();
 	// the chosen railway and road outlines
 	gauge::choice gauge_choice() const;
@@ -90,6 +91,7 @@ class gauge_tool final : public editor_tool
 	void gauge_publish();
 	void gauge_focus(int Index);
 	void gauge_spot(gauge_hit const &Hit);
+	void render_gauge_scan();
 	void render_gauge_hits();
 	bool render_gauge_choice(char const *Label, int &Index, bool Road);
 	bool render_gauge_outline(int Index);

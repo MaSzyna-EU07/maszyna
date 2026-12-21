@@ -1,0 +1,33 @@
+{
+  "description": "The twin of eu07_td_catenary_entries with the scenery put onto the planet (world.planet): the catenary entries make their wires there too, where the pantographs find them.",
+  "base_scenery": "td.scn",
+  "fragment": "td_catenary_entries.scn",
+  "vars": {
+    "consist": "node -1 0 {{vehicle}} dynamic pkp/4e_v1 4e-004 4e 0 headdriver 0 0 enddynamic"
+  },
+  "duration": 150,
+  "timeout": 600,
+  "checks": [
+    {
+      "type": "log_contains",
+      "pattern": "Catenary: 21 of 21 suspension\\(s\\) linked to supports and traction pieces"
+    },
+    {
+      "type": "log_lacks",
+      "pattern": "no overhead wire above its raised pantographs"
+    },
+    {
+      "type": "starts",
+      "min_speed": 10,
+      "within": 120
+    },
+    {
+      "type": "traction_power",
+      "max_kw": 3000,
+      "min_peak_kw": 100
+    }
+  ],
+  "ini": [
+    "world.planet yes"
+  ]
+}

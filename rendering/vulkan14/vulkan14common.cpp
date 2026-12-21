@@ -12,6 +12,8 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/vulkan14/vulkan14commands.h"
 #include "utilities/Logs.h"
 
+#include <format>
+
 namespace vk14
 {
 
@@ -87,23 +89,18 @@ char const *result_string(VkResult Result)
 
 std::string version_string(std::uint32_t Version)
 {
-	return std::to_string(VK_API_VERSION_MAJOR(Version)) + "." + std::to_string(VK_API_VERSION_MINOR(Version)) + "." + std::to_string(VK_API_VERSION_PATCH(Version));
+	return std::format("{}.{}.{}", VK_API_VERSION_MAJOR(Version), VK_API_VERSION_MINOR(Version), VK_API_VERSION_PATCH(Version));
 }
 
 std::string memory_size_string(VkDeviceSize Bytes)
 {
 	auto const mib{static_cast<double>(Bytes) / (1024.0 * 1024.0)};
 
-	char buffer[64] = {};
 	if (mib >= 1024.0)
 	{
-		std::snprintf(buffer, sizeof(buffer), "%.2f GiB", mib / 1024.0);
+		return std::format("{:.2f} GiB", mib / 1024.0);
 	}
-	else
-	{
-		std::snprintf(buffer, sizeof(buffer), "%.0f MiB", mib);
-	}
-	return std::string(buffer);
+	return std::format("{:.0f} MiB", mib);
 }
 
 bool verify_result(VkResult Result, char const *Call, char const *File, int Line)
@@ -123,7 +120,7 @@ bool verify_result(VkResult Result, char const *Call, char const *File, int Line
 		}
 	}
 
-	log_error(std::string(Call) + " failed with " + result_string(Result) + " (" + name + ":" + std::to_string(Line) + ")");
+	log_error(std::format("{} failed with {} ({}:{})", Call, result_string(Result), name, Line));
 
 	return false;
 }

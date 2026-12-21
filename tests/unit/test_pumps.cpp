@@ -12,11 +12,12 @@ test::vehicle pumps_vehicle(std::string const &Fuelstart, std::string const &Oil
 
 // what the two-state joint switch does when pressed, as TTrain::OnCommand_oilfuelpumptoggle()
 void press_joint_switch(test::vehicle &Vehicle) {
+	using enum range_t;
 	auto const enable{false == Vehicle->OilFuelPumpsEnabled()};
-	Vehicle->FuelPumpSwitch(enable, range_t::local);
-	Vehicle->FuelPumpSwitchOff(false == enable, range_t::local);
-	Vehicle->OilPumpSwitch(enable, range_t::local);
-	Vehicle->OilPumpSwitchOff(false == enable, range_t::local);
+	Vehicle->FuelPumpSwitch(enable, local);
+	Vehicle->FuelPumpSwitchOff(false == enable, local);
+	Vehicle->OilPumpSwitch(enable, local);
+	Vehicle->OilPumpSwitchOff(false == enable, local);
 }
 
 } // namespace

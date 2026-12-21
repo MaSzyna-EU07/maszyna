@@ -56,7 +56,13 @@ set(CMAKE_CXX_STANDARD 20)
 
 file(GLOB HEADERS "*.h"
 "Console/*.h"
-"McZapkie/*.h"
+"physics/*.h"
+"physics/components/*.h"
+"physics/components/*/*.h"
+"physics/etcs/*.h"
+"physics/steam/*.h"
+"signalling/*.h"
+"signalling/systems/*.h"
 "gl/*.h"
 "network/*.h"
 "vr/*.h"
@@ -79,7 +85,10 @@ file(GLOB HEADERS "*.h"
 "model/*.h"
 "utilities/*.h"
 "world/*.h"
-"vehicle/*.h")
+"vehicle/*.h"
+"vehicle/ai/*.h"
+"vehicle/dynamic/*.h"
+"vehicle/cab/*.h")
 
 set(GLOBAL_ROOT_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
 set(GLOBAL_INCLUDE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/global_include")
@@ -89,7 +98,12 @@ if (APPLE)
 	set (CMAKE_FIND_FRAMEWORK LAST)
 endif()
 
-option(WITH_OPENGL_MODERN "Compile with OpenGL modern renderer" ON)
+# macOS has no OpenGL 4.6: the game draws there with the Vulkan renderer, through MoltenVK
+if (APPLE)
+	option(WITH_OPENGL_MODERN "Compile with OpenGL modern renderer" OFF)
+else()
+	option(WITH_OPENGL_MODERN "Compile with OpenGL modern renderer" ON)
+endif()
 option(WITH_VULKAN "Compile with the Vulkan 1.4 renderer (gfxrenderer vulkan); needs the submodules ref/volk and ref/Vulkan-Headers" ON)
 option(WITH_DLSS "Compile the Vulkan renderer with NVIDIA DLSS (gfx.antialiasing dlss); needs the DLSS SDK in DLSS_SDK_ROOT, cmake -P tools/fetch_dlss_sdk.cmake" OFF)
 # the development libraries of dlss (the indicator and the debug keys, gfx.dlss.developer) next to the program, in ngx_dev/. the license
@@ -97,6 +111,10 @@ option(WITH_DLSS "Compile the Vulkan renderer with NVIDIA DLSS (gfx.antialiasing
 option(DLSS_DEVELOPMENT_LIBRARIES "With WITH_DLSS, copy the development libraries of DLSS to ngx_dev/ next to the program (not to be distributed)" OFF)
 if (WITH_DLSS AND NOT WITH_VULKAN)
 	message(WARNING "WITH_DLSS=ON is for the Vulkan renderer, which WITH_VULKAN=OFF leaves out: the build has no DLSS")
+endif()
+option(WITH_FSR "Compile the Vulkan renderer with AMD FSR 3.1 (gfx.antialiasing fsr); needs the FidelityFX SDK in FSR_SDK_ROOT, cmake -P tools/fetch_fsr_sdk.cmake" OFF)
+if (WITH_FSR AND NOT WITH_VULKAN)
+	message(WARNING "WITH_FSR=ON is for the Vulkan renderer, which WITH_VULKAN=OFF leaves out: the build has no FSR")
 endif()
 option(WITH_PYTHON "Python 3.14 embedded scripting" ON)
 option(WITH_UART "Compile with libserialport" ON)
@@ -106,8 +124,16 @@ option(WITH_OPENVR "Compile with OpenVR" OFF)
 option(WITH_ZMQ "Compile with cppzmq" OFF)
 option(WITH_CRASHPAD "Compile with crashpad" OFF)
 option(WITH_DISCORD_RPC "Compile with DISCORD RICH PRESENCE" ON)
-option(USE_LTO "Use link-time optimization" OFF)
+# link-time optimization of the Release build, on by default with MSVC (/GL, /LTCG): MSVC doesn't inline the small getters
+# and the brake valves' virtuals across files without it; the link of the game takes some 3.5 minutes longer
+if(MSVC)
+	set(USE_LTO_DEFAULT ON)
+else()
+	set(USE_LTO_DEFAULT OFF)
+endif()
+option(USE_LTO "Use link-time optimization (Release)" ${USE_LTO_DEFAULT})
 option(WITH_TESTS "Build and run the unit tests with the game, a failing test fails the build" ON)
+option(EU07_WARNINGS_AS_ERRORS "Fail the build on a warning of the project's own code (not of the libraries in ref/); meant for CI, where a new warning should stop the change" OFF)
 option(WITH_EDITOR_SELFTESTS "Run the scripts of the editor and launcher self-tests named by the EU07_EDITOR_SELFTEST and EU07_LAUNCHER_SELFTEST variables" OFF)
 option(GENERATE_PDB "Generate executable with program debugging symbols" ON)
 option(ENABLE_MCC "Enable multicore compilation" ON)
@@ -126,8 +152,9 @@ list(APPEND CMAKE_MODULE_PATH "${VCPKG_INSTALLED_PATH}/share")
 
 set(SOURCES
 "model/Texture.cpp"
+"model/ktx2.cpp"
 "utilities/Timer.cpp"
-"utilities/workerpool.cpp"
+"utilities/asciiname.cpp"
 "utilities/memorystats.cpp"
 "world/Track.cpp"
 "world/TrackSleepers.cpp"
@@ -149,8 +176,16 @@ set(SOURCES
 "world/TrackUneven.cpp"
 "world/TrackBuckle.cpp"
 "world/Road.cpp"
+"world/RoadBarrier.cpp"
+"world/RoadRough.cpp"
 "world/Sweep.cpp"
+"world/Fouling.cpp"
+"world/WayCrossing.cpp"
 "world/RoadPoint.cpp"
+"world/TrackPoint.cpp"
+"vehicle/etcstrackside.cpp"
+"world/powerline_node.cpp"
+"world/powerline_pole.cpp"
 "world/Traction.cpp"
 "world/catenary_solver.cpp"
 "world/catenary_network.cpp"
@@ -158,35 +193,104 @@ set(SOURCES
 "world/catenary_tensioner.cpp"
 "world/catenary_suspension.cpp"
 "world/catenary_scene.cpp"
+"world/catenary_arcing.cpp"
+"world/catenary_dust.cpp"
 "world/catenary_cantilever.cpp"
 "world/catenary_layout.cpp"
+"world/catenary_overlap.cpp"
+"world/catenary_conversion.cpp"
 "world/catenary_catalog.cpp"
 "world/catenary_scene_objects.cpp"
+"world/catenary_fittings.cpp"
+"world/catenary_power.cpp"
+"world/catenary_power_scene.cpp"
 "world/TractionPower.cpp"
-"vehicle/Train.cpp"
+"vehicle/cab/auxiliarycommands.cpp"
+"vehicle/cab/etcsstate.cpp"
+"vehicle/cab/brakecommands.cpp"
+"vehicle/cab/cab.cpp"
+"vehicle/cab/cabcommands.cpp"
+"vehicle/cab/commandtable.cpp"
+"vehicle/cab/controllercommands.cpp"
+"vehicle/cab/couplingcommands.cpp"
+"vehicle/cab/doorcommands.cpp"
+"vehicle/cab/equipmentcommands.cpp"
+"vehicle/cab/lightcommands.cpp"
+"vehicle/cab/pantographcommands.cpp"
+"vehicle/cab/powercommands.cpp"
+"vehicle/cab/screens.cpp"
+"vehicle/cab/setup.cpp"
+"vehicle/cab/signalcommands.cpp"
+"vehicle/cab/sounds.cpp"
+"vehicle/cab/train.cpp"
+"vehicle/cab/update.cpp"
 "world/TrkFoll.cpp"
+"world/deer.cpp"
+"world/animals.cpp"
+"world/sparrows.cpp"
+"world/ravens.cpp"
 "vehicle/AirCoupler.cpp"
 "model/AnimModel.cpp"
+# the parts of a model the editor shows moving
+"model/partposes.cpp"
 "vehicle/Button.cpp"
 "vehicle/Camera.cpp"
-"vehicle/Driver.cpp"
+"vehicle/ai/consist.cpp"
+"vehicle/ai/controls.cpp"
+"vehicle/ai/doors.cpp"
+"vehicle/ai/driver.cpp"
+"vehicle/ai/engine.cpp"
+"vehicle/ai/force.cpp"
+"vehicle/ai/obstacles.cpp"
+"vehicle/ai/orders.cpp"
+"vehicle/ai/physicslog.cpp"
+"vehicle/ai/routescan.cpp"
+"vehicle/ai/situation.cpp"
+"vehicle/ai/speed.cpp"
+"vehicle/ai/speedpos.cpp"
+"vehicle/ai/speedtable.cpp"
 "vehicle/crewchange.cpp"
 "application/driverhints.cpp"
-"vehicle/DynObj.cpp"
+"vehicle/dynamic/animations.cpp"
+"vehicle/dynamic/consist.cpp"
+"vehicle/dynamic/flankzones.cpp"
+"vehicle/dynamic/roadzones.cpp"
+"vehicle/dynamic/roadcontacts.cpp"
+"vehicle/dynamic/bufferstop.cpp"
+"world/bufferstops.cpp"
+"vehicle/dynamic/couplers.cpp"
+"vehicle/dynamic/destinations.cpp"
+"vehicle/dynamic/lifecycle.cpp"
+"vehicle/dynamic/lights.cpp"
+"vehicle/dynamic/load.cpp"
+"vehicle/dynamic/mmd.cpp"
+"vehicle/dynamic/movement.cpp"
+"vehicle/dynamic/neighbours.cpp"
+"vehicle/dynamic/offtrack.cpp"
+"vehicle/dynamic/sounds.cpp"
+"vehicle/dynamic/update.cpp"
+"vehicle/dynamic/vehicletable.cpp"
+"vehicle/dynamic/visual.cpp"
+"vehicle/dynamic/weather.cpp"
 "EU07.cpp"
-"export_e3d_standalone.cpp"
-"export_btf_standalone.cpp"
-"nodebank_previews_standalone.cpp"
+"application/export_e3d_standalone.cpp"
+"model/eu07m/eu07m_convert.cpp"
+"model/eu07m/eu07m_load.cpp"
+"application/export_btf_standalone.cpp"
+"application/nodebank_previews_standalone.cpp"
 "world/Event.cpp"
 "world/EvLaunch.cpp"
 "vehicle/Gauge.cpp"
 "utilities/Globals.cpp"
 "utilities/Logs.cpp"
+"utilities/LogRecording.cpp"
 "utilities/crashdump.cpp"
 "utilities/crashdump_writer.cpp"
 "model/MdlMngr.cpp"
+"model/TreeGenXModels.cpp"
 "world/MemCell.cpp"
 "model/Model3d.cpp"
+"model/TextModelsAhead.cpp"
 "world/mtable.cpp"
 "rendering/nullrenderer.cpp"
 "rendering/renderer.cpp"
@@ -197,6 +301,13 @@ set(SOURCES
 "environment/stars.cpp"
 "environment/starcatalog.cpp"
 "environment/weather.cpp"
+"environment/snowcover.cpp"
+"environment/railsurface.cpp"
+"environment/georeference.cpp"
+"environment/liveweather.cpp"
+"environment/liveweatherreport.cpp"
+"environment/climate.cpp"
+"environment/climatestations.cpp"
 "rendering/lightarray.cpp"
 "environment/skydome.cpp"
 "audio/sound.cpp"
@@ -206,20 +317,26 @@ set(SOURCES
 "rendering/openglmatrixstack.cpp"
 "environment/moon.cpp"
 "input/command.cpp"
+"input/commanddescriptions.cpp"
 "input/keyboardinput.cpp"
+"input/languageguard.cpp"
 "input/gamepadinput.cpp"
 "input/drivermouseinput.cpp"
 "utilities/translation.cpp"
 "model/material.cpp"
+"model/materialdata.cpp"
 "stdafx.cpp"
 "input/messaging.cpp"
 "scene/scene.cpp"
 "scene/scenenode.cpp"
+"scene/farterrain.cpp"
 "simulation/simulation.cpp"
+"simulation/scenerystations.cpp"
 "simulation/blackboxrecorder.cpp"
 "model/vertex.cpp"
 "audio/audio.cpp"
 "audio/audiorenderer.cpp"
+"audio/railsinging.cpp"
 "audio/radiostream.cpp"
 "audio/fmradio.cpp"
 "utilities/motiontelemetry.cpp"
@@ -227,37 +344,60 @@ set(SOURCES
 "world/station.cpp"
 "application/application.cpp"
 "simulation/simulationtime.cpp"
+"simulation/memoryreport.cpp"
+"simulation/scenerychunks.cpp"
+"simulation/logicregions.cpp"
 "simulation/simulationtest.cpp"
+"simulation/simulationsnapshotworld.cpp"
+"simulation/regionrelease.cpp"
+"simulation/simulationsnapshotvehicle.cpp"
+"simulation/simulationsnapshotdriver.cpp"
 "scene/sceneeditor.cpp"
 "rendering/screenshot.cpp"
 "input/driverkeyboardinput.cpp"
 "application/drivermode.cpp"
+"simulation/renderposes.cpp"
 "application/consistviews.cpp"
 "application/driveruilayer.cpp"
 "application/driveruipanels.cpp"
+"application/timetablecardview.cpp"
 "input/editorkeyboardinput.cpp"
 "editor/editorSettings.cpp"
 "editor/editorModelSets.cpp"
 "editor/editorTrackPresets.cpp"
 "editor/editorIncludeInfo.cpp"
+"editor/editorIslands.cpp"
+"editor/editorCommands.cpp"
+"editor/sceneryJournal.cpp"
 "editor/editorSwitchDrives.cpp"
 "editor/editorTerrain.cpp"
 "editor/editorTrack.cpp"
 "editor/editorTrackTrace.cpp"
-"editor/editorFouling.cpp"
 "editor/editorRoad.cpp"
+"editor/editorParcel.cpp"
+"editor/editorZielsko.cpp"
+"editor/editorTreeGenX.cpp"
+"editor/editorPlaces.cpp"
+"editor/editorRoadGrade.cpp"
+"editor/editorRoadLayout.cpp"
 "editor/editorAlignment.cpp"
+"editor/editorCrossing.cpp"
+"editor/editorStructure.cpp"
+"editor/editorRailData.cpp"
+"editor/editorRailDesign.cpp"
 "editor/editorTrackShape.cpp"
 "editor/editorGroundFollow.cpp"
 "editor/editorAlignmentStore.cpp"
 "editor/editorSwitchStore.cpp"
 "editor/editorFillStore.cpp"
 "editor/editorSwitchCurve.cpp"
+"editor/editorArcReading.cpp"
 "editor/editorKilometrage.cpp"
 "editor/editorStation.cpp"
 "editor/editorSwitchDesign.cpp"
 "editor/editorConnections.cpp"
 "application/editormodeconnection.cpp"
+"application/editormoderails.cpp"
 "application/editormodeconnectioncurve.cpp"
 "application/editormodedigitize.cpp"
 "editor/editorSpeed.cpp"
@@ -265,14 +405,25 @@ set(SOURCES
 "editor/editorGauge.cpp"
 "editor/editorInfra.cpp"
 "editor/editorTerrainStreamer.cpp"
+"editor/editorTerrainStreamerCells.cpp"
+"editor/editorScatter.cpp"
+"editor/editorTrackBed.cpp"
 "editor/editorOrthophoto.cpp"
 "editor/editorHttp.cpp"
 "editor/editorNmt.cpp"
 "editor/editorGeoMap.cpp"
+"editor/editorForeign.cpp"
+"editor/editorMinimap.cpp"
 "editor/editorPreviews.cpp"
 "editor/editorIcons.cpp"
 "editor/editorClips.cpp"
 "application/editormode.cpp"
+"application/editorshortcuts.cpp"
+"application/editordirectcache.cpp"
+"application/editorsourcecompile.cpp"
+"application/selfprocess.cpp"
+"application/editormodecommands.cpp"
+"application/editorcommandmenu.cpp"
 "application/editormodetrack.cpp"
 "application/editormoderoute.cpp"
 "application/editormodestraights.cpp"
@@ -280,6 +431,7 @@ set(SOURCES
 "application/editormodeswitchplace.cpp"
 "application/editormodetrackgizmo.cpp"
 "application/editormoderecords.cpp"
+"application/editormodeopenscenery.cpp"
 "application/editormodeswitchdrive.cpp"
 "application/editormodeswitchtool.cpp"
 "application/editormodeswitchtemplate.cpp"
@@ -291,6 +443,9 @@ set(SOURCES
 "application/editormodetrackux.cpp"
 "application/editormodetrackprops.cpp"
 "application/editormoderoad.cpp"
+"application/editormoderoadprofile.cpp"
+"application/editormoderoadstructures.cpp"
+"application/editormodegoto.cpp"
 "application/editormodeprofile.cpp"
 "application/editormodetextures.cpp"
 "application/editormodegauge.cpp"
@@ -300,16 +455,27 @@ set(SOURCES
 "application/editormodespeed.cpp"
 "application/editormodesrk.cpp"
 "application/editormodekm.cpp"
+"application/editormodeatp.cpp"
+"application/editormodeatpetcs.cpp"
+"application/editormodeatpcheck.cpp"
 "application/editormodejoints.cpp"
 "application/editormodeparallel.cpp"
 "application/editormodelineside.cpp"
 "application/editormodevehicle.cpp"
 "application/editormodeselection.cpp"
+"application/editormodebrush.cpp"
+"application/editormodetracknames.cpp"
 "application/editormodeviewport.cpp"
 "application/editormodefields.cpp"
+"application/editormodetrackbed_cut.cpp"
 "application/editormodeterrainchunks.cpp"
+"application/editormodegrasspath.cpp"
+"application/editormodetreegenx.cpp"
 "application/editormodesignal.cpp"
 "application/editormodecatenary.cpp"
+"application/editormodecatenaryconversion.cpp"
+"application/editormodepower.cpp"
+"application/editorpowerwizard.cpp"
 "application/editormodesweep.cpp"
 "application/editormodeturntable.cpp"
 "application/editormodeselftest.cpp"
@@ -324,8 +490,11 @@ set(SOURCES
 "application/editormodeselftestrails.cpp"
 "application/editormodeselftestmonkey.cpp"
 "application/scriptedinput.cpp"
+"application/diagnosticchannel.cpp"
+"application/diagnosticserver.cpp"
 "input/editormouseinput.cpp"
 "application/editoruilayer.cpp"
+"application/editoruimodel.cpp"
 "application/editoruipanels.cpp"
 "application/scenarioloadermode.cpp"
 "application/scenarioloaderuilayer.cpp"
@@ -333,8 +502,8 @@ set(SOURCES
 "scene/scenelayers.cpp"
 "scene/scenelayerssave.cpp"
 "scene/sceneterrain.cpp"
-"scene/heightmapterrain.cpp"
 "scene/scenemodelentries.cpp"
+"scene/scenerychunks.cpp"
 "simulation/simulationenvironment.cpp"
 "simulation/simulationstateserializer.cpp"
 "rendering/precipitation.cpp"
@@ -344,6 +513,7 @@ set(SOURCES
 "utilities/headtrack.cpp"
 "utilities/hardwareprobe.cpp"
 "rendering/geometrybank.cpp"
+"rendering/geometrystreamer.cpp"
 "simulation/simulationsounds.cpp"
 "rendering/openglcamera.cpp"
 
@@ -357,6 +527,7 @@ set(SOURCES
 "widgets/map_objects.cpp"
 "widgets/popup.cpp"
 "widgets/time.cpp"
+"widgets/weatherphysics.cpp"
 "widgets/weatherpanel.cpp"
 "widgets/vehicleparams.cpp"
 "widgets/trainingcard.cpp"
@@ -364,7 +535,6 @@ set(SOURCES
 
 "${DEPS_DIR}/glad/src/glad.c"
 "${DEPS_DIR}/dds-ktx/src/dds-ktx.c"
-"${DEPS_DIR}/zstd/zstd.c"
 
 "gl/shader.cpp"
 "gl/vao.cpp"
@@ -376,24 +546,37 @@ set(SOURCES
 "gl/glsl_common.cpp"
 "rendering/common/shadersource.cpp"
 "rendering/common/scenewalk.cpp"
+"rendering/common/wireice.cpp"
 "rendering/common/scenewalkindirect.cpp"
 "rendering/common/walksync.cpp"
+"rendering/common/modelprefetch.cpp"
+"rendering/common/memoryreport.cpp"
 "rendering/common/instancecull.cpp"
 "rendering/common/shadowfit.cpp"
+"rendering/common/castersides.cpp"
 "rendering/common/localshadows.cpp"
 "rendering/common/cabprobe.cpp"
 "rendering/common/skyocclusion.cpp"
+"rendering/common/skincache.cpp"
+"rendering/common/snowwakefield.cpp"
+"rendering/common/snowdrifts.cpp"
+"rendering/common/snowwakeview.cpp"
 "rendering/common/texturealpha.cpp"
 "rendering/common/terrainmaterials.cpp"
+"rendering/common/fargrass.cpp"
 "rendering/common/grassfield.cpp"
 "rendering/common/gpuparticles.cpp"
 "rendering/common/windscreenwater.cpp"
 "rendering/common/locallights.cpp"
+"rendering/common/moths.cpp"
+"rendering/common/fieldinsects.cpp"
+"scene/grassgroundscene.cpp"
 "rendering/common/skylight.cpp"
 "rendering/common/weatherstate.cpp"
 "rendering/common/exposure.cpp"
 "rendering/common/temporalaa.cpp"
 "rendering/common/freecameramotion.cpp"
+"rendering/common/drivercrashguard.cpp"
 "rendering/common/screenreflections.cpp"
 "gl/buffer.cpp"
 "gl/fence.cpp"
@@ -419,6 +602,7 @@ set(SOURCES
 "launcher/launcheruilayer.cpp"
 "launcher/vehicle_picker.cpp"
 "launcher/keymapper.cpp"
+"launcher/editor_shortcuts_panel.cpp"
 "launcher/textures_scanner.cpp"
 "launcher/scenery_scanner.cpp"
 "launcher/scenery_wizard.cpp"
@@ -494,6 +678,7 @@ if (WITH_OPENGL_MODERN)
             "rendering/opengl46/opengl46localshadows.cpp"
             "rendering/opengl46/opengl46cabprobe.cpp"
             "rendering/opengl46/opengl46skyocclusion.cpp"
+            "rendering/opengl46/opengl46snowwake.cpp"
             "rendering/opengl46/opengl46instancecull.cpp"
             "rendering/opengl46/opengl46hiz.cpp"
             "rendering/opengl46/opengl46timbers.cpp"
@@ -504,9 +689,16 @@ if (WITH_OPENGL_MODERN)
             "rendering/opengl46/opengl46water.cpp"
             "rendering/opengl46/opengl46terrain.cpp"
             "rendering/opengl46/opengl46grass.cpp"
+            "rendering/opengl46/opengl46snow.cpp"
             "rendering/opengl46/opengl46backend.cpp"
             "rendering/opengl46/opengl46renderer.cpp")
 		set(DEFINITIONS ${DEFINITIONS} "WITH_OPENGL_MODERN")
+endif()
+
+# the main window on macOS (application/macoswindow.h): the system's full screen and the scale of its layers, whichever renderer draws
+if (APPLE)
+	set(SOURCES ${SOURCES} "application/macoswindow.mm")
+	set_source_files_properties("application/macoswindow.mm" PROPERTIES LANGUAGE CXX COMPILE_OPTIONS "-xobjective-c++;-fobjc-arc" SKIP_PRECOMPILE_HEADERS ON)
 endif()
 
 if (WITH_VULKAN)
@@ -545,7 +737,10 @@ if (WITH_VULKAN)
 		"rendering/vulkan14/vulkan14shadows.cpp"
 		"rendering/vulkan14/vulkan14lamps.cpp"
 		"rendering/vulkan14/vulkan14cabprobe.cpp"
+		"rendering/vulkan14/vulkan14skinning.cpp"
 		"rendering/vulkan14/vulkan14skyocclusion.cpp"
+		"rendering/vulkan14/vulkan14snowwake.cpp"
+		"rendering/vulkan14/vulkan14snow.cpp"
 		"rendering/vulkan14/vulkan14terrain.cpp"
 		"rendering/vulkan14/vulkan14grass.cpp"
 		"rendering/vulkan14/vulkan14particles.cpp"
@@ -554,10 +749,18 @@ if (WITH_VULKAN)
 		"rendering/vulkan14/vulkan14commands.cpp"
 		"rendering/vulkan14/vulkan14raytracing.cpp"
 		"rendering/vulkan14/vulkan14dlss.cpp"
+		"rendering/vulkan14/vulkan14fsr.cpp"
 		"rendering/vulkan14/vulkan14tasks.cpp"
+		"rendering/vulkan14/vulkan14scenerecord.cpp"
 		"rendering/vulkan14/vulkan14walkers.cpp"
 		"ref/volk/volk.c")
 	set(DEFINITIONS ${DEFINITIONS} "WITH_VULKAN")
+	# apple metalfx of the vulkan renderer (gfx.antialiasing metalfx): objective-c++ with automatic reference counting, on macOS only.
+	# compiled as c++ told the language, as enable_language(OBJCXX) would take the .m files of glfw for objective-c++ too
+	if (APPLE)
+		set(SOURCES ${SOURCES} "rendering/vulkan14/vulkan14metalfx.mm")
+		set_source_files_properties("rendering/vulkan14/vulkan14metalfx.mm" PROPERTIES LANGUAGE CXX COMPILE_OPTIONS "-xobjective-c++;-fobjc-arc" SKIP_PRECOMPILE_HEADERS ON)
+	endif()
 
 	# nvidia dlss of the vulkan renderer, from the dlss sdk (github.com/NVIDIA/DLSS) outside the repository: the headers and the
 	# static library of ngx to build with, the dlss library next to the program to run with (rendering/vulkan14/vulkan14dlss.h), and the
@@ -614,6 +817,24 @@ if (WITH_VULKAN)
 		set_source_files_properties("rendering/vulkan14/vulkan14dlss.cpp" PROPERTIES COMPILE_DEFINITIONS "WITH_DLSS" SKIP_PRECOMPILE_HEADERS ON)
 	endif()
 
+	# amd fsr 3.1 of the vulkan renderer, from the fidelityfx sdk (github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK) outside the
+	# repository: the headers of its api to build with, its signed library next to the program, loaded when the renderer starts
+	# (rendering/vulkan14/vulkan14fsr.h). the sdk has the library for windows only
+	if (WITH_FSR AND NOT WIN32)
+		message(WARNING "WITH_FSR=ON: the FidelityFX SDK has its library for Windows only, the build has no FSR")
+	elseif (WITH_FSR)
+		set(FSR_SDK_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/ref/FidelityFX" CACHE PATH "The AMD FidelityFX SDK, with ffx-api/include/ and PrebuiltSignedDLL/ (cmake -P tools/fetch_fsr_sdk.cmake)")
+		if (NOT EXISTS "${FSR_SDK_ROOT}/ffx-api/include/ffx_api/ffx_upscale.h")
+			message(FATAL_ERROR "WITH_FSR=ON needs the FidelityFX SDK in FSR_SDK_ROOT (${FSR_SDK_ROOT}): cmake -P tools/fetch_fsr_sdk.cmake")
+		endif()
+		set(FSR_RUNTIME "${FSR_SDK_ROOT}/PrebuiltSignedDLL/amd_fidelityfx_vk.dll")
+		if (NOT EXISTS "${FSR_RUNTIME}")
+			message(WARNING "WITH_FSR=ON: no ${FSR_RUNTIME}, it has to be put next to the program by hand")
+		endif()
+		# the sdk is seen by vulkan14fsr.cpp only; the rest of the renderer asks vk14::Fsr::Compiled()
+		set_source_files_properties("rendering/vulkan14/vulkan14fsr.cpp" PROPERTIES COMPILE_DEFINITIONS "WITH_FSR" SKIP_PRECOMPILE_HEADERS ON)
+	endif()
+
 	# glslang compiles the shaders of shaders/vk14 when the program runs (no spirv-tools, no hlsl, no programs of its own)
 	set(GLSLANG_TESTS OFF CACHE BOOL "" FORCE)
 	set(GLSLANG_ENABLE_INSTALL OFF CACHE BOOL "" FORCE)
@@ -623,6 +844,12 @@ if (WITH_VULKAN)
 	set(ENABLE_SPVREMAPPER OFF CACHE BOOL "" FORCE)
 	set(BUILD_EXTERNAL OFF CACHE BOOL "" FORCE)
 	add_subdirectory("${GLSLANG_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/glslang" EXCLUDE_FROM_ALL)
+	# glslang is not ours to fix: its warnings (GCC's -Wmaybe-uninitialized in Types.h) only bury ours in the build log
+	foreach (glslang_target glslang MachineIndependent GenericCodeGen OSDependent SPIRV glslang-default-resource-limits)
+		if (TARGET ${glslang_target})
+			target_compile_options(${glslang_target} PRIVATE $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-w>)
+		endif()
+	endforeach()
 endif()
 
 add_subdirectory("${DEPS_DIR}/glfw/" EXCLUDE_FROM_ALL)
@@ -646,6 +873,21 @@ if (GIT_FOUND AND EXISTS "${CMAKE_SOURCE_DIR}/.git")
 	  OUTPUT_STRIP_TRAILING_WHITESPACE
 	)
 
+	# the whole commit and the branch, for the crash reports (crash.json) to say exactly which build crashed
+	execute_process(
+	  COMMAND ${GIT_EXECUTABLE} rev-parse HEAD
+	  WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+	  OUTPUT_VARIABLE GIT_SHA
+	  OUTPUT_STRIP_TRAILING_WHITESPACE
+	)
+
+	execute_process(
+	  COMMAND ${GIT_EXECUTABLE} rev-parse --abbrev-ref HEAD
+	  WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+	  OUTPUT_VARIABLE GIT_BRANCH
+	  OUTPUT_STRIP_TRAILING_WHITESPACE
+	)
+
     execute_process(
 	  COMMAND ${GIT_EXECUTABLE} show -s --format=%cs
 	  WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
@@ -656,6 +898,26 @@ else()
 	string(TIMESTAMP SRC_SHORT_DATE %Y-%m-%d UTC)
 	string(TIMESTAMP SRC_DATE UTC)
 	set(GIT_HASH "(unknown)")
+	set(GIT_SHA "(unknown)")
+	set(GIT_BRANCH "(unknown)")
+endif()
+
+# the run of the CI that built it and the channel it goes out on (release, rc, staging, branch), from the CI; a build made
+# anywhere else is "local", and its crash reports are told apart from those of the builds people got
+if (DEFINED ENV{GITHUB_HEAD_REF} AND NOT "$ENV{GITHUB_HEAD_REF}" STREQUAL "")
+	set(GIT_BRANCH "$ENV{GITHUB_HEAD_REF}")
+elseif (DEFINED ENV{GITHUB_REF_NAME} AND NOT "$ENV{GITHUB_REF_NAME}" STREQUAL "")
+	set(GIT_BRANCH "$ENV{GITHUB_REF_NAME}")
+endif()
+if (DEFINED ENV{GITHUB_RUN_ID})
+	set(BUILD_RUN "$ENV{GITHUB_RUN_ID}")
+else()
+	set(BUILD_RUN "")
+endif()
+if (DEFINED ENV{EU07_BUILD_CHANNEL} AND NOT "$ENV{EU07_BUILD_CHANNEL}" STREQUAL "")
+	set(BUILD_CHANNEL "$ENV{EU07_BUILD_CHANNEL}")
+else()
+	set(BUILD_CHANNEL "local")
 endif()
 
 configure_file("${CMAKE_SOURCE_DIR}/version_info.h.in" "${CMAKE_BINARY_DIR}/geninc/version_info.h")
@@ -687,7 +949,7 @@ if (WIN32)
 	set(DEFINITIONS ${DEFINITIONS} "HAVE_ROUND") # to make pymath to not redefine round
 	# set(DEFINITIONS ${DEFINITIONS} "GLFW_DLL")
 
-	set(SOURCES ${SOURCES} "windows.cpp" "Console.cpp" "Console/LPT.cpp" "Console/PoKeys55.cpp")
+	set(SOURCES ${SOURCES} "application/windows.cpp" "Console/Console.cpp" "Console/LPT.cpp" "Console/PoKeys55.cpp")
 	#set(GLFW3_INCLUDE_DIR ${GLFW3_INCLUDE_DIR} "${DEPS_DIR}/glfw/include/")
 	set(PNG_INCLUDE_DIRS ${PNG_INCLUDE_DIRS} "${DEPS_DIR}/libpng/include/")
 	#set(ZLIB_INCLUDE_DIR ${ZLIB_INCLUDE_DIR} "${DEPS_DIR}/zlib/")
@@ -738,33 +1000,109 @@ add_library(eu07_settings INTERFACE)
 # the parts of the simulation the game shares with the unit tests: the vehicle physics, the vehicle
 # definition parser, the helpers they use and the rules of the test mode. built once, and tested as the game uses them
 set(CORE_SOURCES
+"audio/soundvariants.cpp"
+"world/TrackBlendWeigh.cpp"
 "audio/startsample.cpp"
-"McZapkie/friction.cpp"
-"McZapkie/hamulce.cpp"
-"McZapkie/Mover.cpp"
-"McZapkie/couplerphysics.cpp"
-"McZapkie/derailment.cpp"
-"McZapkie/collision.cpp"
+"audio/railsingingmodel.cpp"
+"physics/friction.cpp"
+"physics/weatherphysics.cpp"
+"physics/brakes.cpp"
+"physics/vehiclecommand.cpp"
+"simulation/fixedstep.cpp"
+"physics/components/body.cpp"
+"physics/components/drive.cpp"
+"physics/components/cab.cpp"
+"physics/components/collisions.cpp"
+"physics/components/commands.cpp"
+"physics/components/controllers.cpp"
+"physics/components/couplers.cpp"
+"physics/components/diesel.cpp"
+"physics/components/dieselgenerator.cpp"
+"physics/components/dieselgovernor.cpp"
+"physics/components/dieselelectriccircuits.cpp"
+"physics/components/dieselcooling.cpp"
+"physics/components/selective.cpp"
+"physics/components/doors.cpp"
+"physics/components/electrics.cpp"
+"physics/components/fizparser.cpp"
+"physics/components/fizsections.cpp"
+"physics/components/pneumatics.cpp"
+"physics/components/securitysystem.cpp"
+"physics/components/atp.cpp"
+"physics/etcs/etcstypes.cpp"
+"physics/etcs/etcscurves.cpp"
+"physics/etcs/etcsonboard.cpp"
+"physics/etcs/etcsconditions.cpp"
+# the signals by what they tell a train: the indication, and the signalling systems of the countries (docs/signalling.md)
+"signalling/signallingsystem.cpp"
+"signalling/shunting.cpp"
+"signalling/systems/plie1.cpp"
+"signalling/systems/plir9.cpp"
+"physics/components/snapshot.cpp"
+"physics/components/setup.cpp"
+"physics/components/traction.cpp"
+"physics/components/wheelsetadhesion.cpp"
+"physics/components/wipers.cpp"
+"physics/couplerphysics.cpp"
+"physics/consistbraking.cpp"
+"physics/derailment.cpp"
+"physics/collision.cpp"
+"physics/bufferstop.cpp"
+"physics/components/bufferstops.cpp"
+"physics/jointjolt.cpp"
 "vehicle/derailmotion.cpp"
+"vehicle/flankcontact.cpp"
+"vehicle/roadcontact.cpp"
 "world/TrackCheck.cpp"
 "world/SleeperPack.cpp"
-"McZapkie/Oerlikon_ESt.cpp"
+"world/switchfork.cpp"
+"world/switchside.cpp"
+"physics/oerlikonest.cpp"
+"physics/steam/properties.cpp"
+"physics/steam/valve_gear.cpp"
+"physics/steam/engine.cpp"
+"physics/steam/boiler.cpp"
+"physics/steam/locomotive.cpp"
 "utilities/logfiles.cpp"
+# the lines logged by every thread, queued for the log service
+"utilities/logqueue.cpp"
 "utilities/parser.cpp"
+# the tape a scenery parser records and replays, for the cache of the world format
+"utilities/parsertape.cpp"
+# a file mapped into memory, for a tape too large to be held whole while it is split
+"utilities/mappedfile.cpp"
 "utilities/utilities.cpp"
+"utilities/workerpool.cpp"
 "utilities/hardwareinfo.cpp"
 "scene/sn_utils.cpp"
 "scene/regionfile.cpp"
+"scene/scenerytext.cpp"
+# the caches of the shapes and of the heights given the source hash of a logic cache patched after an editor save
+"scene/cachestamp.cpp"
+# the caches of the shapes and of the heights shared by the scenarios which make the same ones
+"scene/sharedcache.cpp"
 "utilities/inionlysettings.cpp"
 "utilities/crashsignals.cpp"
+"utilities/crashdump_format.cpp"
+"utilities/sessionstate.cpp"
+"utilities/gpupolicy.cpp"
+# which glyphs the fonts of the interface get with the language
+"application/uifonts.cpp"
 "scripting/ladderlogic.cpp"
 "scripting/scriptscreenrules.cpp"
 "scripting/scriptscreenkernels.cpp"
 "scripting/scriptscreendrawing.cpp"
 "simulation/simulationtestrules.cpp"
+# which binary terrain file named by a scenery the load takes, and whether world.terrain gives way to it
+"simulation/includedsbt.cpp"
+"simulation/simulationsnapshot.cpp"
+"simulation/simulationsnapshotmover.cpp"
 "vehicle/aipower.cpp"
+"vehicle/carfollowing.cpp"
+"vehicle/crossingyield.cpp"
 "vehicle/aiwire.cpp"
 "vehicle/blackbox.cpp"
+"vehicle/blackboxfile.cpp"
 "utilities/physicslog.cpp"
 "vehicle/enginestart.cpp"
 "vehicle/brakesetting.cpp"
@@ -781,18 +1119,108 @@ set(CORE_SOURCES
 "vehicle/horn.cpp"
 "vehicle/cameraviews.cpp"
 "vehicle/linebreaker.cpp"
+"vehicle/pantographarms.cpp"
+"vehicle/pantographclip.cpp"
 "vehicle/smoke.cpp"
+"vehicle/snowwake.cpp"
+"vehicle/genset.cpp"
 "vehicle/odometer.cpp"
+"vehicle/cabdefinitions.cpp"
 "world/timetablestart.cpp"
 "vehicle/timetableservice.cpp"
 "world/timetableflags.cpp"
 "world/timetablereader.cpp"
+"world/timetablejson.cpp"
+"world/timetablecard.cpp"
 "world/stationnames.cpp"
+# the catalogue, the poles and the spans of the power lines of the editor, which the unit tests check against the catalogues
+"world/powerline_catalog.cpp"
+"world/powerline_profile.cpp"
+"world/powerline_span.cpp"
+"world/powerline_reader.cpp"
+"world/powerline_line.cpp"
+"world/powerline_model.cpp"
+"world/powerline_fit.cpp"
+"world/powerline_poleentry.cpp"
 "world/eventconditions.cpp"
+"world/TrackPointDefinition.cpp"
+"world/EtcsBalise.cpp"
+# the movement authority the track side of the ETCS makes of the route ahead, which the unit tests check
+"vehicle/etcsroute.cpp"
+# the geometry of the new world format: positions in micrometres, the bodies, the tiles of the cube grid and their frames
+"world/worldgeometry.cpp"
+"scene/grassclumps.cpp"
+"scene/grassground.cpp"
+"world/worldtiles.cpp"
+# and the import of a flat scenery onto a curved body
+"world/worldimport.cpp"
+# and its cache files: the header, the name table, the directory of tiles and the tile blocks
+"world/worldcache.cpp"
+# and the cache of the logic of a scenery: the tape of its parser, replayed while it is current
+"world/worldlogiccache.cpp"
+# and its tape patched after an edit which changed only numbers, in place of a recording anew
+"world/worldtapepatch.cpp"
+# and the whole logic cache patched after a save of the editor
+"world/worldlogicpatch.cpp"
+# and the source of the world format: a scenery split by the regions of its logic, in the syntax of .scn
+"world/worldsource.cpp"
+# and its packages patched after an edit which changed only numbers and comments, in place of a split anew
+"world/worldsourcepatch.cpp"
 "utilities/wholefile.cpp"
+# the EU07M model format: the files, their checks and the data they carry, which the unit tests read and write too
+"model/eu07m/eu07m_io.cpp"
+"model/eu07m/eu07m_build.cpp"
+"model/eu07m/eu07m_dump.cpp"
+"model/eu07m/eu07m_store.cpp"
+"model/eu07m/eu07m_pack.cpp"
+"model/eu07m/eu07m_geometry.cpp"
+# the static geometry of the scenery in the compact layout of EU07M, welded
+"rendering/compactmesh.cpp"
+# and its blocks in the cache of the shapes of a scenario (world.binary)
+"scene/shapeblocks.cpp"
+# and those blocks put onto a curved body whole, with the sections of the plane of the scenery (world.planet)
+"scene/placedblocks.cpp"
+# and the census of the prefabs the template instances among those shapes would make
+"scene/prefabcensus.cpp"
+# and the prefabs those template instances make in that cache (world.terrain.prefabs)
+"scene/prefabblocks.cpp"
+# and the spill the shapes wait in while the first load writes that cache (world.streaming)
+"scene/shapespill.cpp"
+# the heightmap terrain: its chunks and packs, which the height layer below is made of too
+"scene/heightmapterrain.cpp"
+# the height layer of the terrain made of the terrain files and the heightmap with them (world.terrain)
+"scene/heightlayer.cpp"
+"model/skinning.cpp"
+"model/clip.cpp"
+# the text of the T3D models as the editor of the models changes it
+"model/t3dedit.cpp"
+# which T3D files include which, for the editor to say how many models a change of a file included changes
+"model/t3dusers.cpp"
+"model/t3dwriter.cpp"
+# the skin the editor gives a model it puts in by itself, which takes one from the scenery
+"model/defaultskin.cpp"
+"model/e3dtext.cpp"
+"${DEPS_DIR}/zstd/zstd.c"
+# the codecs of the vertex and index streams of EU07M
+"${DEPS_DIR}/meshoptimizer/src/vertexcodec.cpp"
+"${DEPS_DIR}/meshoptimizer/src/indexcodec.cpp"
+# the welding and the ordering of the compact meshes of the scenery (rendering/compactmesh.cpp)
+"${DEPS_DIR}/meshoptimizer/src/indexgenerator.cpp"
+"${DEPS_DIR}/meshoptimizer/src/vcacheoptimizer.cpp"
+"${DEPS_DIR}/meshoptimizer/src/vfetchoptimizer.cpp"
 )
+# the parts of each model of a vehicle which has its own (the main circuit of a diesel-electric, physics/components/st43/
+# and so on): a directory of its own, picked up on its own, so that a new model touches no list another one is in
+file(GLOB MODEL_SOURCES CONFIGURE_DEPENDS "physics/components/*/*.cpp")
+set(CORE_SOURCES ${CORE_SOURCES} ${MODEL_SOURCES})
 add_library(eu07_core STATIC ${CORE_SOURCES})
-target_link_libraries(eu07_core PUBLIC eu07_settings)
+target_link_libraries(eu07_core PUBLIC eu07_settings eu07_trees)
+if (CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+	# the floating-point results as MSVC gives them: no multiply and add fused into one where the target has FMA, which GNU C++
+	# allows by default (docs/world-format-eu07.md, section 6). eu07_core passes eu07_settings on to what links it, so
+	# this reaches the whole game and the tests, not only eu07_core
+	target_compile_options(eu07_settings INTERFACE -ffp-contract=off)
+endif()
 set_target_properties(eu07_core PROPERTIES
 	ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib"
 	FOLDER "libraries")
@@ -801,8 +1229,14 @@ add_executable(${PROJECT_NAME} ${SOURCES} ${HEADERS})
 target_link_libraries(${PROJECT_NAME} eu07_core)
 if (WITH_VULKAN)
 	# the vulkan headers are seen by the files of rendering/vulkan14 only, they include them
-	target_include_directories(${PROJECT_NAME} PRIVATE "${VULKAN_HEADERS_DIR}" "${VOLK_DIR}" "${VMA_DIR}")
+	target_include_directories(${PROJECT_NAME} PRIVATE "${VULKAN_HEADERS_DIR}" "${VOLK_DIR}")
+	# a system include: clang reports every pointer of vk_mem_alloc.h without a nullability specifier (-Wnullability-completeness,
+	# some 800 lines for vulkan14vma.cpp alone), which is the library's to settle
+	target_include_directories(${PROJECT_NAME} SYSTEM PRIVATE "${VMA_DIR}")
 	target_link_libraries(${PROJECT_NAME} ${CMAKE_DL_LIBS} glslang glslang-default-resource-limits)
+	if (APPLE)
+		target_link_libraries(${PROJECT_NAME} "-framework Metal" "-framework MetalFX")
+	endif()
 	if (WITH_DLSS)
 		target_include_directories(${PROJECT_NAME} PRIVATE "${DLSS_SDK_ROOT}/include")
 		target_link_libraries(${PROJECT_NAME} "${DLSS_NGX_LIBRARY}" ${CMAKE_DL_LIBS})
@@ -817,6 +1251,18 @@ if (WITH_VULKAN)
 				COMMAND ${CMAKE_COMMAND} -E copy_if_different ${DLSS_RUNTIME_DEVELOPMENT} "$<TARGET_FILE_DIR:${PROJECT_NAME}>/ngx_dev")
 		endif()
 	endif()
+	if (WITH_FSR AND WIN32)
+		target_include_directories(${PROJECT_NAME} PRIVATE "${FSR_SDK_ROOT}/ffx-api/include")
+		# the library of fsr next to the program, with the licence of the sdk (mit) it has to go with
+		if (EXISTS "${FSR_RUNTIME}")
+			add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
+				COMMAND ${CMAKE_COMMAND} -E copy_if_different "${FSR_RUNTIME}" "$<TARGET_FILE_DIR:${PROJECT_NAME}>")
+		endif()
+		if (EXISTS "${FSR_SDK_ROOT}/LICENSE.txt")
+			add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
+				COMMAND ${CMAKE_COMMAND} -E copy_if_different "${FSR_SDK_ROOT}/LICENSE.txt" "$<TARGET_FILE_DIR:${PROJECT_NAME}>/amd_fidelityfx_LICENSE.txt")
+		endif()
+	endif()
 endif()
 
 target_compile_definitions(eu07_settings INTERFACE ${DEFINITIONS})
@@ -824,11 +1270,11 @@ target_compile_definitions(eu07_settings INTERFACE ${DEFINITIONS})
 target_include_directories(eu07_settings INTERFACE
 	"."
 	"Console"
-	"McZapkie"
 	"gl"
 	"${DEPS_DIR}/glad/include"
 	"${DEPS_DIR}/dds-ktx/include"
 	"${DEPS_DIR}/zstd"
+	"${DEPS_DIR}/meshoptimizer/src"
 	"${CMAKE_BINARY_DIR}/geninc"
 	"${GLOBAL_INCLUDE_DIR}")
 
@@ -837,12 +1283,21 @@ if (${CMAKE_CXX_COMPILER_ID} STREQUAL MSVC)
 	set(CMAKE_CXX_FLAGS_RELWITHDEBINFO " /MD /Zi /O2 /DNDEBUG")
 	set(CMAKE_EXE_LINKER_FLAGS_RELWITHDEBINFO " /DEBUG /INCREMENTAL:NO /OPT:REF /OPT:ICF")
 
-	target_link_options(${PROJECT_NAME} PRIVATE "/MAP")
+	# the debug record of the executable names its PDB by the file name alone, not the folder it was built in (a user's
+	# folder, on a player's own build), which a crash dump would carry along: symbols are found by name and debug id
+	# (the name is given by CMake: the linker's %_PDB% didn't come through the generator whole)
+	target_link_options(${PROJECT_NAME} PRIVATE "/MAP" "/PDBALTPATH:$<TARGET_PDB_FILE_NAME:${PROJECT_NAME}>")
 
 	# /wd4996: disable "deprecation" warnings
 	# /wd4244: disable warnings for conversion with possible loss of data
 	# /wd5033: disable because it is all over Python headers
-	target_compile_options(eu07_settings INTERFACE /wd4996 /wd4244 /wd5033)
+	# the sources are UTF-8, and so are the texts the game shows: without it the literals of the files with a BOM came out in the code page of the build machine
+	target_compile_options(eu07_settings INTERFACE /utf-8 /wd4996 /wd4244 /wd5033)
+	# Increase number of sections in the .obj file to avoid:
+	# error C1128: number of sections exceeded object file format limit
+	set_source_files_properties("application/editormode.cpp"
+	  PROPERTIES COMPILE_OPTIONS /bigobj
+	)
 	set_target_properties(${PROJECT_NAME} PROPERTIES LINK_FLAGS "/LARGEADDRESSAWARE")
 endif()
 
@@ -861,6 +1316,23 @@ if (COMPILER_HAVE_GNUC)
 	target_compile_options(eu07_settings INTERFACE -fvisibility=hidden)
 endif()
 
+# only the targets of the project link eu07_settings: the libraries of ref/ keep building with their own settings. the sources of
+# others compiled into our targets take it too, so their warnings are made no errors again, one by one. not WARNINGS_AS_ERRORS:
+# discord-rpc has an option of that name, which would go on with ours
+set(EU07_THIRD_PARTY_SOURCES
+	"${DEPS_DIR}/glad/src/glad.c" "${DEPS_DIR}/dds-ktx/src/dds-ktx.c" "${DEPS_DIR}/zstd/zstd.c" "${DEPS_DIR}/volk/volk.c"
+	"${DEPS_DIR}/meshoptimizer/src/vertexcodec.cpp" "${DEPS_DIR}/meshoptimizer/src/indexcodec.cpp"
+	"${DEPS_DIR}/meshoptimizer/src/indexgenerator.cpp" "${DEPS_DIR}/meshoptimizer/src/vcacheoptimizer.cpp"
+	"${DEPS_DIR}/meshoptimizer/src/vfetchoptimizer.cpp"
+	"${CMAKE_SOURCE_DIR}/stb/stb_image.c"
+	"${CMAKE_SOURCE_DIR}/imgui/imgui.cpp" "${CMAKE_SOURCE_DIR}/imgui/imgui_demo.cpp" "${CMAKE_SOURCE_DIR}/imgui/imgui_draw.cpp"
+	"${CMAKE_SOURCE_DIR}/imgui/imgui_widgets.cpp" "${CMAKE_SOURCE_DIR}/imgui/imgui_tables.cpp"
+	"${CMAKE_SOURCE_DIR}/imgui/imgui_impl_glfw.cpp" "${CMAKE_SOURCE_DIR}/imgui/imgui_impl_opengl3.cpp" "${CMAKE_SOURCE_DIR}/imgui/ImGuizmo.cpp")
+if (EU07_WARNINGS_AS_ERRORS)
+	target_compile_options(eu07_settings INTERFACE $<IF:$<CXX_COMPILER_ID:MSVC>,/WX,-Werror>)
+	set_source_files_properties(${EU07_THIRD_PARTY_SOURCES} PROPERTIES COMPILE_OPTIONS "$<IF:$<CXX_COMPILER_ID:MSVC>,/WX-,-Wno-error>")
+endif()
+
 if(NOT ${CMAKE_VERSION} VERSION_LESS "3.16.0")
 	option(USE_PCH "Use precompiled header" ON)
 
@@ -869,17 +1341,32 @@ if(NOT ${CMAKE_VERSION} VERSION_LESS "3.16.0")
 		target_precompile_headers(eu07_core PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:${CMAKE_CURRENT_SOURCE_DIR}/stdafx.h>")
 		set_source_files_properties("/glad/src/glad.c" "ref/dds-ktx/src/dds-ktx.c" "ref/zstd/zstd.c" "stb/stb_image.c"
 			"imgui/imgui.cpp" "imgui/imgui_demo.cpp" "imgui/imgui_draw.cpp" "imgui/imgui_widgets.cpp" "imgui/imgui_tables.cpp" "imgui/imgui_impl_glfw.cpp" "imgui/ImGuizmo.cpp"
+			"ref/meshoptimizer/src/vertexcodec.cpp" "ref/meshoptimizer/src/indexcodec.cpp"
+			"ref/meshoptimizer/src/indexgenerator.cpp" "ref/meshoptimizer/src/vcacheoptimizer.cpp" "ref/meshoptimizer/src/vfetchoptimizer.cpp"
 			PROPERTIES SKIP_PRECOMPILE_HEADERS TRUE)
 	endif()
 endif()
 
 if (USE_LTO)
-	set_property(TARGET ${PROJECT_NAME} eu07_core PROPERTY INTERPROCEDURAL_OPTIMIZATION TRUE)
+	set_property(TARGET ${PROJECT_NAME} eu07_core PROPERTY INTERPROCEDURAL_OPTIMIZATION_RELEASE TRUE)
 endif()
 
 if (WITH_OPENVR)
 	target_include_directories(eu07_settings INTERFACE ${OPENVR_INCLUDE_DIR})
 	target_link_libraries(eu07_settings INTERFACE ${OPENVR_LIBRARY})
+	if(WIN32)
+		set(OPENVR_RUNTIME_DLL "${DEPS_DIR}/openvr/bin/win64/openvr_api.dll")
+		file(SHA256 "${OPENVR_RUNTIME_DLL}" OPENVR_RUNTIME_SHA256)
+		if(NOT OPENVR_RUNTIME_SHA256 STREQUAL "71db78e77e577db6d0666c25437695d42ceafb9c7f8da94fbe765525b8e2f5f2")
+			message(FATAL_ERROR "Unexpected SHA-256 for the OpenVR SDK v1.14.15 x64 runtime")
+		endif()
+		add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
+			COMMAND ${CMAKE_COMMAND} -E copy_if_different "${OPENVR_RUNTIME_DLL}" "$<TARGET_FILE_DIR:${PROJECT_NAME}>"
+			COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:${PROJECT_NAME}>/licenses"
+			COMMAND ${CMAKE_COMMAND} -E copy_if_different "${DEPS_DIR}/openvr/LICENSE" "$<TARGET_FILE_DIR:${PROJECT_NAME}>/licenses/openvr-LICENSE.txt"
+			COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/openvrconfig" "$<TARGET_FILE_DIR:${PROJECT_NAME}>/openvrconfig"
+			VERBATIM)
+	endif()
 endif()
 
 if (WITH_CRASHPAD)
@@ -943,6 +1430,21 @@ target_link_libraries(eu07_settings INTERFACE nlohmann_json::nlohmann_json)
 if (WITH_DISCORD_RPC)
 	add_subdirectory(ref/discord-rpc)
 	set_target_properties(discord-rpc PROPERTIES FOLDER "libraries")
+	# discord-rpc builds itself with /Wall (MSVC) or -Wall -Wextra -Wpedantic, which the rapidjson it includes doesn't stand:
+	# some 80 lines of the build log on Windows and the rest. It is built with the compiler's default level instead, as the project sets none
+	get_target_property(EU07_DISCORD_OPTIONS discord-rpc COMPILE_OPTIONS)
+	if (EU07_DISCORD_OPTIONS)
+		list(REMOVE_ITEM EU07_DISCORD_OPTIONS /Wall -Wall -Wextra -Wpedantic)
+		set_target_properties(discord-rpc PROPERTIES COMPILE_OPTIONS "${EU07_DISCORD_OPTIONS}")
+	endif()
+	# discord-rpc adds /include to the folder of rapidjson it finds, right for its submodule thirdparty/rapidjson, but one of the
+	# system is found first, and is <prefix>/include/rapidjson. Homebrew's prefix isn't where the compiler looks by itself
+	if (APPLE)
+		find_path(EU07_RAPIDJSON_INCLUDE_DIR rapidjson/document.h HINTS "${CMAKE_CURRENT_SOURCE_DIR}/ref/discord-rpc/thirdparty/rapidjson/include")
+		if (EU07_RAPIDJSON_INCLUDE_DIR)
+			target_include_directories(discord-rpc PRIVATE "${EU07_RAPIDJSON_INCLUDE_DIR}")
+		endif()
+	endif()
 	target_link_libraries(eu07_settings INTERFACE discord-rpc)
 
 	# Add the include directory so the compiler can find discord_rpc.h
@@ -1014,6 +1516,11 @@ if (WITH_ZMQ)
 	target_link_libraries(eu07_settings INTERFACE ${cppzmq_LIBRARY})
 endif()
 
+# the data the code ships itself (the catalogue of the power lines) next to the program, where the game reads it
+add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
+	COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/data" "$<TARGET_FILE_DIR:${PROJECT_NAME}>/data"
+	VERBATIM)
+
 if (WIN32)
 	add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
 			COMMAND ${CMAKE_COMMAND} -E copy -t $<TARGET_FILE_DIR:${PROJECT_NAME}> $<TARGET_RUNTIME_DLLS:${PROJECT_NAME}>
@@ -1053,6 +1560,35 @@ if (UNIX AND NOT APPLE AND BUNDLE_RUNTIME_LIBS)
 			-DCMAKE_OBJDUMP=${CMAKE_OBJDUMP}
 			-P "${CMAKE_CURRENT_SOURCE_DIR}/CMake_modules/bundle_runtime_libs.cmake"
 		COMMENT "Copying the shared libraries next to the game"
+		VERBATIM)
+endif()
+
+# macOS: cmake --build <build> --target macos_package makes <build>/package-macos, MaSzyna.app with the libraries it needs
+# and what goes with it into the game folder (CMake_modules/package_macos.cmake)
+if (APPLE)
+	find_library(EU07_MOLTENVK_LIBRARY MoltenVK)
+	find_library(EU07_VULKAN_LOADER_LIBRARY NAMES vulkan.1 vulkan)
+	if (NOT EU07_MOLTENVK_LIBRARY OR NOT EU07_VULKAN_LOADER_LIBRARY)
+		message(WARNING "macos_package: MoltenVK or the Vulkan loader not found (brew install molten-vk vulkan-loader)")
+	endif()
+	set(EU07_PACKAGE_PYTHON "")
+	if (WITH_PYTHON)
+		if (NOT Python3_EXECUTABLE)
+			message(WARNING "macos_package: no Python3_EXECUTABLE, so the package would have no macpython64")
+		endif()
+		set(EU07_PACKAGE_PYTHON "${Python3_EXECUTABLE}")
+	endif()
+	add_custom_target(macos_package
+		COMMAND ${CMAKE_COMMAND}
+			-DGAME=$<TARGET_FILE:${PROJECT_NAME}>
+			-DPACKAGE=${CMAKE_BINARY_DIR}/package-macos
+			-DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}
+			-DMOLTENVK=${EU07_MOLTENVK_LIBRARY}
+			-DVULKAN_LOADER=${EU07_VULKAN_LOADER_LIBRARY}
+			-DPYTHON_EXECUTABLE=${EU07_PACKAGE_PYTHON}
+			-P "${CMAKE_CURRENT_SOURCE_DIR}/CMake_modules/package_macos.cmake"
+		DEPENDS ${PROJECT_NAME}
+		COMMENT "Making the macOS package"
 		VERBATIM)
 endif()
 
@@ -1107,6 +1643,10 @@ if (NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/ref/yaml-cpp/CMakeLists.txt")
 	message(FATAL_ERROR "the submodule ref/yaml-cpp is empty: git submodule sync && git submodule update --init --recursive")
 endif()
 add_subdirectory("ref/yaml-cpp" "${CMAKE_CURRENT_BINARY_DIR}/yaml-cpp" EXCLUDE_FROM_ALL)
+# the dragonbox of yaml-cpp narrows size_t to int on purpose (MSVC C4267, 12 lines of the build log)
+if (MSVC AND TARGET yaml-cpp)
+	target_compile_options(yaml-cpp PRIVATE /wd4267)
+endif()
 target_link_libraries(eu07_settings INTERFACE yaml-cpp)
 
 
@@ -1122,8 +1662,10 @@ if(GENERATE_PDB)
         add_link_options(/DEBUG /MAP)
 
         # Ensure that the PCH is built with the correct runtime library for each configuration
-        set_target_properties(${PROJECT_NAME} eu07_core PROPERTIES
-            COMPILE_OPTIONS "$<$<CONFIG:Debug>:/MDd>$<$<CONFIG:Release>:/MD>")
+        # added to the options the targets have, not put in their place: setting COMPILE_OPTIONS dropped /utf-8 and the rest
+        foreach(target ${PROJECT_NAME} eu07_core)
+            target_compile_options(${target} PRIVATE "$<$<CONFIG:Debug>:/MDd>$<$<CONFIG:Release>:/MD>")
+        endforeach()
     else()
         # GCC/Clang (ensure -g is set for all configurations)
         add_compile_options(-g)
@@ -1134,6 +1676,8 @@ if(ENABLE_MCC AND MSVC)
     message(STATUS "Enabling multi-processor compilation for MSVC.")
 	add_compile_options(/MP)
 endif()
+
+add_compile_options(/Od)
 
 set(EU07_AVX2_TARGET OFF)
 if(ENABLE_AVX2)
@@ -1193,6 +1737,64 @@ if (MSVC)
 	target_compile_options(eu07_starter PRIVATE $<IF:$<CONFIG:Debug>,/MTd,/MT>)
 	target_link_libraries(eu07_starter PRIVATE dbghelp version shell32 user32)
 	add_dependencies(${PROJECT_NAME} eu07_starter)
+endif()
+
+# eu07_wer.dll, the runtime exception helper module of Windows Error Reporting: writes the crash report of a fail fast, which
+# ends the simulator past its own handler (utilities/crashdump_wer.h). beside the executable, where the simulator looks for it
+if (MSVC AND WITHDUMPGEN)
+	add_library(eu07_wer SHARED "utilities/crashdump_wer.cpp" "utilities/crashdump_writer.cpp" "utilities/crashdump_format.cpp")
+	target_include_directories(eu07_wer PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+	target_compile_definitions(eu07_wer PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
+	# WER loads it into its own process, where no Visual C++ runtime of the game's folder is looked for
+	set_target_properties(eu07_wer PROPERTIES
+		MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>"
+		RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
+		PDB_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/pdb"
+		FOLDER "tools")
+	target_compile_options(eu07_wer PRIVATE $<IF:$<CONFIG:Debug>,/MTd,/MT>)
+	target_link_libraries(eu07_wer PRIVATE dbghelp psapi)
+	# its PDB by the file name alone, as the simulator's
+	target_link_options(eu07_wer PRIVATE "/PDBALTPATH:$<TARGET_PDB_FILE_NAME:eu07_wer>")
+	add_dependencies(${PROJECT_NAME} eu07_wer)
+endif()
+
+# the tree generator (world/trees): engine-free, so the unit tests and eu07_treegen use it as it is. a seed gives the same tree on
+# every compiler only if a*b+c is never contracted into one instruction, which GCC and Clang do by default where there's FMA.
+# its headers are read by the game as well, so it's built with the switches of GLM the game has (utilities/glmconfig.h) and for the
+# same instruction set, which GLM takes its own switches from: built otherwise it would bring a second body of each inline function
+# of GLM into the game
+add_library(eu07_trees STATIC
+	"world/trees/treespecies.cpp"
+	"world/trees/treespeciesbuiltin.cpp"
+	"world/trees/treeskeleton.cpp"
+	"world/trees/treemesh.cpp"
+	"world/trees/treeexport.cpp"
+	"world/trees/treepool.cpp"
+	"world/trees/treeclassic.cpp"
+	"world/trees/treemodels.cpp"
+	"world/trees/treehabitat.cpp"
+	"world/trees/treetexture.cpp")
+target_include_directories(eu07_trees PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}" ${GLM_INCLUDE_DIR})
+if (MSVC)
+	target_compile_options(eu07_trees PRIVATE /utf-8 /fp:precise)
+else()
+	target_compile_options(eu07_trees PRIVATE -ffp-contract=off)
+endif()
+if(EU07_AVX2_TARGET)
+	if (MSVC)
+		target_compile_options(eu07_trees PUBLIC /arch:AVX2)
+	else()
+		target_compile_options(eu07_trees PUBLIC -mavx2)
+	endif()
+endif()
+set_target_properties(eu07_trees PROPERTIES FOLDER "trees")
+
+# a tool of those who tune the species, not a part of the game: built where asked for (the builds of the CI ask)
+option(WITH_TREEGEN "Build eu07_treegen, which writes trees of the generator as .t3d models" OFF)
+if(WITH_TREEGEN)
+	add_executable(eu07_treegen "tools/treegen/treegen.cpp")
+	target_link_libraries(eu07_treegen PRIVATE eu07_trees)
+	set_target_properties(eu07_treegen PROPERTIES FOLDER "tools")
 endif()
 
 if(WITH_TESTS)

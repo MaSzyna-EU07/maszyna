@@ -11,7 +11,28 @@ name: SonarQube Cloud
 on:
   workflow_run:
     workflows: [ "Build" ]
-    types: [ requested, completed ]
+    # Only "completed". A run for "requested" too (a pending status parked on the commit while it builds) shared
+    # the push group with the analysis: GitHub keeps one pending run per group, so the next push's "requested" run
+    # replaced the analysis of staging that was waiting for a runner, and on 2026-12-14 none of ten pushes to
+    # staging got analysed. No check is required on staging or master, so that status protected nothing.
+    types: [ completed ]
+
+# One analysis per pull request at a time: a newer commit's Build, once done, cancels the analysis of the older
+# commit, which would otherwise hold a runner for about an hour for a result nobody reads.
+# workflow_run.pull_requests is empty for a pull request from a fork, so the fork and its branch name the group then.
+# A successful push build gets a group of its branch and is never cancelled: one analysis of staging runs, and of
+# the pushes made meanwhile only the newest waits for it (GitHub keeps one pending run per group). Each analysis of
+# the main branch leaves the cache the next one and the pull requests into staging start from, so none is cut short.
+# A push build that failed has nothing to analyse and gets a group of its own run, so it never takes the place of
+# an analysis waiting in the group of its branch.
+concurrency:
+  group: >-
+    ${{ github.workflow }}-${{ github.event.workflow_run.event == 'pull_request'
+    && format('pr-{0}', github.event.workflow_run.pull_requests[0].number
+    || format('{0}:{1}', github.event.workflow_run.head_repository.full_name, github.event.workflow_run.head_branch))
+    || github.event.workflow_run.conclusion == 'success' && format('push-{0}', github.event.workflow_run.head_branch)
+    || format('run-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event.workflow_run.event == 'pull_request' }}
 
 # Default to nothing; each job opts in to exactly what it needs.
 permissions: {}
@@ -20,49 +41,23 @@ env:
   SHA: ${{ github.event.workflow_run.head_sha }}
   RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
 
+# The main branch of the SonarQube Cloud project is staging: every pull request goes there, and a pull request
+# analysis reads the cache of its target branch, so only the files it changes are analysed again. The Free plan
+# analyses no branch but the main one, so a push is analysed only when it is a push to staging. A push to master
+# (the Build workflow of master still runs on it) gets no job here at all: master is the release of staging, and
+# its pull request (staging into master) is analysed as a pull request.
+#
+# A Build that failed or was cancelled gets no job: no pending status was parked on its commit, so there is nothing
+# to clear, and its own check already shows the failure. The analysis posts its pending status when it starts.
 jobs:
-  # Build has just started. Park a pending status on the commit so branch
-  # protection blocks the merge until the analysis reports back.
-  pending:
-    name: Mark pending
-    if: github.event.action == 'requested'
-    runs-on: ubuntu-24.04
-    permissions:
-      statuses: write
-    steps:
-      - name: Post pending status
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          gh api -X POST "repos/${{ github.repository }}/statuses/$SHA" \
-            -f state=pending \
-            -f context="SonarQube Cloud" \
-            -f description="Waiting for build to finish" \
-            -f target_url="$RUN_URL"
-
-  # Build failed or was cancelled, so no analysis will happen. Clear the
-  # pending status, otherwise the PR stays unmergeable forever.
-  aborted:
-    name: Build did not succeed
-    if: github.event.action == 'completed' && github.event.workflow_run.conclusion != 'success'
-    runs-on: ubuntu-24.04
-    permissions:
-      statuses: write
-    steps:
-      - name: Post error status
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          gh api -X POST "repos/${{ github.repository }}/statuses/$SHA" \
-            -f state=error \
-            -f context="SonarQube Cloud" \
-            -f description="Build ${{ github.event.workflow_run.conclusion }}, analysis skipped" \
-            -f target_url="$RUN_URL"
-
   sonar:
     name: Analyze
-    if: github.event.action == 'completed' && github.event.workflow_run.conclusion == 'success'
+    if: github.event.workflow_run.conclusion == 'success' && (github.event.workflow_run.event == 'pull_request' || github.event.workflow_run.head_branch == 'staging')
     runs-on: ubuntu-24.04
+    # a full analysis (no cache: the first of staging, or a change to a header most files include) took 85-155
+    # minutes on 2026-12-13; one stuck in the scan or in the wait for the quality gate is stopped rather than
+    # holding the runner for the default 6 hours
+    timeout-minutes: 180
     permissions:
       contents: read      # fetch trusted config
       actions: read       # download artifact from the Build run
@@ -130,6 +125,9 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
+          RUN_EVENT: ${{ github.event.workflow_run.event }}
+          RUN_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
+          RUN_BRANCH: ${{ github.event.workflow_run.head_branch }}
         run: |
           set -euo pipefail
           cd "$GITHUB_WORKSPACE"
@@ -137,7 +135,18 @@ jobs:
           echo "event=$event" >> "$GITHUB_OUTPUT"
 
           if [ "$event" != "pull_request" ]; then
-            echo "Branch build, no PR parameters."
+            # A push: the branch comes from the trusted event, not from the artifact. Only
+            # staging, the main branch of the project, is analysed (the jobs' conditions); anything
+            # else is refused rather than analysed as a branch of its own.
+            if [ "$RUN_EVENT" != "push" ] || [ "$RUN_REPO" != "$REPO" ]; then
+              echo "::error::branch build that isn't a push to this repository ($RUN_EVENT, $RUN_REPO)"
+              exit 1
+            fi
+            case "$RUN_BRANCH" in
+              staging) echo "branch=$RUN_BRANCH" >> "$GITHUB_OUTPUT" ;;
+              *) echo "::error::no analysis for a push to $RUN_BRANCH"; exit 1 ;;
+            esac
+            echo "Branch build of $RUN_BRANCH, no PR parameters."
             exit 0
           fi
 
@@ -164,6 +173,130 @@ jobs:
             echo "head=$head"
           } >> "$GITHUB_OUTPUT"
 
+      # A pull request is judged by its new code only, so its scan gets the compile commands of the sources it
+      # changes, and for each header it changes of one source that includes it: the analyzer sees a header only
+      # through a source. All the sources that include a changed header would be hundreds of files in most pull
+      # requests. The other files stay in the scan (duplications are still looked for in all of them), they are
+      # only not analysed; what a change breaks in them shows in the analysis of staging, which is always full.
+      #
+      # The workspace and the list of files come from the pull request. They are read as data: the script is this
+      # one, python runs isolated (-I: nothing is imported from the workspace), and the result is written outside
+      # the workspace. If anything fails, the scan gets all the compile commands.
+      - name: Limit the scan to the files of the pull request
+        id: scope
+        if: steps.meta.outputs.event == 'pull_request'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR: ${{ steps.meta.outputs.pr }}
+        run: |
+          set -euo pipefail
+          compile_commands="$GITHUB_WORKSPACE/$BUILD_WRAPPER_OUT_DIR/compile_commands.json"
+          if gh api --paginate "repos/$REPO/pulls/$PR/files?per_page=100" \
+              --jq '.[] | [.status, .filename] | @json' > /tmp/changed-files.jsonl \
+              && timeout 300 python3 -I - "$compile_commands" /tmp/changed-files.jsonl /tmp/compile_commands.json <<'PY'
+          import json, os, re, shlex, sys
+          from os.path import dirname, getsize, isfile, join, normpath, relpath, splitext, basename
+
+          database, changes, result = sys.argv[1:]
+          root = normpath(os.environ["GITHUB_WORKSPACE"])
+          excluded = tuple(pattern[:-2] for pattern in os.environ["SONAR_EXCLUSIONS"].split(","))
+          source_types = (".c", ".cc", ".cpp", ".cxx")
+          header_types = (".h", ".hh", ".hpp", ".hxx", ".inl")
+
+          def analysed(path):
+              return not relpath(path, root).replace(os.sep, "/").startswith(("../",) + excluded)
+
+          with open(changes, encoding="utf-8") as file:
+              files = [json.loads(line) for line in file]
+          if not files or len(files) >= 3000:
+              sys.exit("the list of changed files is empty, or cut at the limit of the API")
+          changed = {normpath(join(root, name)) for status, name in files if status != "removed"}
+          changed = {path for path in changed if path.endswith(source_types + header_types) and analysed(path)}
+
+          # the sources with the headers their command includes (the precompiled one), and the include directories
+          with open(database, encoding="utf-8") as file:
+              commands = json.load(file)
+          sources, folders = {}, {}
+          for command in commands:
+              folder = command["directory"]
+              command["file"] = path = normpath(join(folder, command["file"]))
+              arguments = command.get("arguments") or shlex.split(command["command"])
+              forced = set()
+              for argument, value in zip(arguments, arguments[1:] + [""]):
+                  if argument == "-include":
+                      forced.add(normpath(join(folder, value)))
+                  elif argument in ("-I", "-isystem"):
+                      folders[normpath(join(folder, value))] = True
+                  elif argument.startswith("-I"):
+                      folders[normpath(join(folder, argument[2:]))] = True
+              if analysed(path) and isfile(path):
+                  sources.setdefault(path, set()).update(forced)
+          folders = [folder for folder in folders if analysed(folder)]
+
+          directive = re.compile(rb'^[ \t]*#[ \t]*include[ \t]*["<]([^">\r\n]+)[">]', re.MULTILINE)
+          direct = {}
+
+          def includes(path):
+              if path not in direct:
+                  direct[path] = set()
+                  with open(path, "rb") as file:
+                      names = {os.fsdecode(name) for name in directive.findall(file.read())}
+                  for name in names:
+                      for folder in [dirname(path)] + folders:
+                          candidate = normpath(join(folder, name))
+                          if isfile(candidate):
+                              if analysed(candidate):
+                                  direct[path].add(candidate)
+                              break
+              return direct[path]
+
+          def headers_of(source):
+              seen, queue = set(), [source] + [path for path in sources[source] if isfile(path)]
+              while queue:
+                  for path in includes(queue.pop()) - seen:
+                      seen.add(path)
+                      queue.append(path)
+              return seen
+
+          def name_of(path):
+              return splitext(basename(path))[0].lower()
+
+          chosen = changed & sources.keys()
+          left = {path for path in changed if path.endswith(header_types)}
+          for source in chosen:
+              left -= headers_of(source)
+          if left:
+              # the source that covers most of the headers left; of equal ones the header's own, then the smallest
+              covers = {source: headers_of(source) & left for source in sources}
+              while left:
+                  best = max(covers, key=lambda source: (
+                      len(covers[source] & left),
+                      any(name_of(source) == name_of(header) for header in covers[source] & left),
+                      -getsize(source), source))
+                  if not covers[best] & left:
+                      break
+                  chosen.add(best)
+                  left -= covers[best]
+          missed = left | {path for path in changed - sources.keys() if path.endswith(source_types)}
+          # nothing to analyse in C++: one small source, as a database without commands may be refused
+          chosen = chosen or {min(sources, key=lambda source: (getsize(source), source))}
+
+          with open(result, "w", encoding="utf-8") as file:
+              json.dump([command for command in commands if command["file"] in chosen], file)
+          print(f"{len(changed)} C/C++ files changed, {len(chosen)} of {len(sources)} sources analysed:")
+          for path in sorted(chosen):
+              print("-", ascii(relpath(path, root)), "" if path in changed else "(not changed itself)")
+          for path in sorted(missed):
+              print("- not compiled in this build, not analysed:", ascii(relpath(path, root)))
+          PY
+          then
+            compile_commands=/tmp/compile_commands.json
+          else
+            echo "::warning::could not limit the scan to the files of the pull request, every file is analysed"
+          fi
+          echo "compile_commands=$compile_commands" >> "$GITHUB_OUTPUT"
+
       # sonar.cfamily.taintAnalysis=false
       # it's a deliberate choice, due to memory exhausting of a Github-hosted runner.
       #
@@ -180,7 +313,7 @@ jobs:
           SONAR_HOST_URL: https://sonarcloud.io
         with:
           args: >
-            --define sonar.cfamily.compile-commands=${{ env.BUILD_WRAPPER_OUT_DIR }}/compile_commands.json
+            --define sonar.cfamily.compile-commands=${{ steps.scope.outputs.compile_commands }}
             --define sonar.cfamily.taintAnalysis=false
             --define sonar.exclusions=${{ env.SONAR_EXCLUSIONS }}
             --define sonar.qualitygate.wait=true
@@ -189,11 +322,12 @@ jobs:
             --define sonar.pullrequest.branch=${{ steps.meta.outputs.head }}
             --define sonar.pullrequest.base=${{ steps.meta.outputs.base }}
 
-      # No sonar.branch.name here on purpose: branch analysis is a paid feature,
-      # and passing it would push the scanner onto that code path. Omitting it
-      # means this is a plain main-branch analysis, which the Free plan allows.
+      # staging is the main branch of the SonarQube Cloud project, and the analysis names it. Left out, the scanner
+      # takes the branch from GITHUB_REF, which in a workflow_run is the default branch: it reported "Branch name:
+      # master, type: short", and the Free plan refused it ("not allowed to access data from non main branches"),
+      # so the analysis of staging stayed that of 2026-12-01 (run 49443277171).
       - name: SonarQube Cloud scan (main branch)
-        if: steps.meta.outputs.event != 'pull_request'
+        if: steps.meta.outputs.event != 'pull_request' && steps.meta.outputs.branch == 'staging'
         uses: SonarSource/sonarqube-scan-action@fd88b7d7ccbaefd23d8f36f73b59db7a3d246602 # v6.0.0
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
@@ -205,6 +339,7 @@ jobs:
             --define sonar.exclusions=${{ env.SONAR_EXCLUSIONS }}
             --define sonar.qualitygate.wait=true
             --define sonar.scm.revision=${{ github.event.workflow_run.head_sha }}
+            --define sonar.branch.name=${{ steps.meta.outputs.branch }}
 
       - name: Report success
         if: success()
@@ -226,4 +361,17 @@ jobs:
             -f state=failure \
             -f context="SonarQube Cloud" \
             -f description="Quality gate failed or analysis errored" \
+            -f target_url="$RUN_URL"
+
+      # cancelled by a newer commit of the pull request (concurrency above), or stopped by timeout-minutes:
+      # without this the commit would keep "Analysis in progress" for good
+      - name: Report cancellation
+        if: cancelled()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh api -X POST "repos/${{ github.repository }}/statuses/$SHA" \
+            -f state=error \
+            -f context="SonarQube Cloud" \
+            -f description="Analysis cancelled: a newer commit, or over the time limit" \
             -f target_url="$RUN_URL"

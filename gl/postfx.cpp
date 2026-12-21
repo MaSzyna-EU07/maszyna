@@ -26,7 +26,7 @@ void gl::postfx::apply(opengl_texture &src, framebuffer *dst)
     apply({&src}, dst);
 }
 
-void gl::postfx::apply(std::vector<opengl_texture *> src, framebuffer *dst)
+void gl::postfx::apply(std::vector<opengl_texture *> const &src, framebuffer *dst)
 {
     if (dst)
     {

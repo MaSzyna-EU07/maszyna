@@ -59,13 +59,27 @@ class grass_field
 		glm::dvec3 offset{0.0}; // of the corner from the camera, the heights as they are
 		glm::vec4 chunk{0.f}; // grass_chunk
 		glm::vec4 camera{0.f}; // grass_camera
-		std::array<glm::vec4, 4> base{}, tip{}, shape{}, dry{};
+		std::array<glm::vec4, 4> base{};
+		std::array<glm::vec4, 4> tip{};
+		std::array<glm::vec4, 4> shape{};
+		std::array<glm::vec4, 4> dry{};
+		// the plants of the kinds: the colour of the head and the archetype; the length, width, droop and awns of the head; the
+		// translucency and the sheen; the distances of the kind (as frame_draw::lod) and how much wider its blades grow as they thin out
+		std::array<glm::vec4, 4> head{};
+		std::array<glm::vec4, 4> headshape{};
+		std::array<glm::vec4, 4> light{};
+		std::array<glm::vec4, 4> lods{};
 		glm::vec4 share{0.f};
 		std::size_t first{0}; // tiles drawn, in tile_draws()
 		std::size_t count{0};
 		float nearest{0.f}; // distance to the nearest of its tiles; the chunks are drawn from the nearest one
+		bool placed{false}; // of a scenery put onto a body: turned by its frame
+		glm::mat4 turn{1.f};
+		// the modelview of the chunk under View: moved to its corner, and turned into the world when it's placed
+		glm::mat4 modelview(glm::mat4 const &View) const;
 	};
-	// a tile drawn: Count instances of a strip of 2 * Segments + 1 vertices
+	// a tile drawn: Count instances of a strip of Vertices vertices, the plant with the most of them of the kinds of the tile (see
+	// plant_vertices()); the plants of the others repeat their last vertex
 	struct tile_draw
 	{
 		glm::vec4 tile{0.f}; // grass_tile
@@ -73,7 +87,11 @@ class grass_field
 		int count{0};
 		int segments{0};
 		float distance{0.f}; // to the box of the tile; the tiles of a chunk are drawn from the nearest one
+		int vertices{0};
 	};
+	// the vertices of the strip of a plant of the archetype (heightmap::grass_archetype) made of Segments segments of its stalk; the
+	// same as plant_vertices() of grass.vert
+	static int plant_vertices(int const Archetype, int const Segments);
 	// the draws of the grass seen from Camera: false when there is nothing to draw (grass off, no chunks or kinds), the draws of
 	// the last call are left then. Visible: whether the bounds of a tile are seen
 	bool prepare(glm::dvec3 const &Camera, std::function<bool(scene::bounding_area const &)> const &Visible);
@@ -105,7 +123,9 @@ class grass_field
   private:
 	struct tile
 	{
-		float low{0.f}, high{0.f}; // of the ground
+		// of the ground
+		float low{0.f};
+		float high{0.f};
 		std::array<float, 4> most{}; // the highest density of each kind of the chunk within the tile, 0..1
 	};
 	struct chunk
@@ -119,8 +139,23 @@ class grass_field
 		std::array<tile, tiles * tiles> parts;
 		bool uploaded{false}; // has its textures
 		bool listed{false}; // in the last list given
+		bool placed{false}; // see gfx::grass_chunk
+		glm::dvec3 origin{0.0};
+		glm::dmat3 frame{1.0};
+		// a point of the world in the axes of the chunk (the scenery's), and back: the same point unless the chunk is placed
+		glm::dvec3 to_chunk(glm::dvec3 const &World) const;
+		glm::dvec3 to_world(glm::dvec3 const &Point) const;
 	};
 
+	// what prepare() works out the draws of every chunk of a frame with
+	struct prepare_pass
+	{
+		glm::dvec3 camera{0.0};
+		float reach{0.f}; // where the grass of the frame ends
+		float multiplier{0.f}; // of the density
+	};
+	// the draws of the tiles of a chunk seen, added to those of prepare()
+	void prepare_chunk(std::uint64_t const Id, chunk const &Chunk, prepare_pass const &Pass, std::function<bool(scene::bounding_area const &)> const &Visible);
 	void upload(std::uint64_t const Id, chunk &Chunk, gfx::grass_chunk const &Source);
 	void release(std::uint64_t const Id, chunk &Chunk);
 

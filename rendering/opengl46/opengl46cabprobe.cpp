@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Logs.h"
 #include "utilities/utilities.h"
 
+#include <array>
 #include <format>
 
 namespace
@@ -44,7 +45,7 @@ GLuint make_cube(GLenum const Format, int const Size, bool const Mipmaps)
 
 opengl46_cab_probe::~opengl46_cab_probe()
 {
-	gpu_release();
+	opengl46_cab_probe::gpu_release();
 	if (m_empty != 0)
 		glDeleteTextures(1, &m_empty);
 	if (m_white != 0)
@@ -58,12 +59,12 @@ void opengl46_cab_probe::init()
 
 	// a sampler with no texture to read from is undefined, also where the shading doesn't read it
 	m_empty = make_cube(GL_RGBA8, 1, false);
-	std::uint8_t const nothing[4]{0, 0, 0, 0};
-	glClearTexImage(m_empty, 0, GL_RGBA, GL_UNSIGNED_BYTE, nothing);
+	std::array<std::uint8_t, 4> const nothing{0, 0, 0, 0};
+	glClearTexImage(m_empty, 0, GL_RGBA, GL_UNSIGNED_BYTE, nothing.data());
 	glCreateTextures(GL_TEXTURE_2D, 1, &m_white);
 	glTextureStorage2D(m_white, 1, GL_RGBA8, 1, 1);
-	std::uint8_t const white[4]{255, 255, 255, 255};
-	glClearTexImage(m_white, 0, GL_RGBA, GL_UNSIGNED_BYTE, white);
+	std::array<std::uint8_t, 4> const white{255, 255, 255, 255};
+	glClearTexImage(m_white, 0, GL_RGBA, GL_UNSIGNED_BYTE, white.data());
 
 	try
 	{
@@ -91,13 +92,13 @@ void opengl46_cab_probe::init()
 	}
 }
 
-void opengl46_cab_probe::bind()
+void opengl46_cab_probe::bind() const
 {
 	glBindTextureUnit(gl::CAB_PROBE_TEX, (m_light != 0) ? m_light : m_empty);
 	glBindTextureUnit(gl::CAB_PROBE_ALBEDO_TEX, (m_albedo != 0) ? m_albedo : m_empty);
 	glBindTextureUnit(gl::CAB_PROBE_MASK_TEX, (m_mask != 0) ? m_mask : m_empty);
 	if (m_sh)
-		m_sh->bind_base();
+		m_sh->bind_uniform(gl::CAB_PROBE_UBO_BINDING);
 }
 
 bool opengl46_cab_probe::gpu_allocate(int const Size)
@@ -119,8 +120,8 @@ bool opengl46_cab_probe::gpu_allocate(int const Size)
 	glNamedFramebufferTexture(m_framebuffer, GL_COLOR_ATTACHMENT0, m_light, 0);
 	glNamedFramebufferTexture(m_framebuffer, GL_COLOR_ATTACHMENT1, m_albedo, 0);
 	glNamedFramebufferTexture(m_framebuffer, GL_DEPTH_ATTACHMENT, m_depth, 0);
-	GLenum const buffers[2]{GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1};
-	glNamedFramebufferDrawBuffers(m_framebuffer, 2, buffers);
+	std::array<GLenum, 2> const buffers{GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1};
+	glNamedFramebufferDrawBuffers(m_framebuffer, 2, buffers.data());
 	glNamedFramebufferReadBuffer(m_framebuffer, GL_NONE);
 	return (glCheckNamedFramebufferStatus(m_framebuffer, GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE);
 }
@@ -147,9 +148,9 @@ void opengl46_cab_probe::gpu_begin()
 	gl::framebuffer::unbind();
 	glBindFramebuffer(GL_FRAMEBUFFER, m_framebuffer);
 	glViewport(0, 0, m_size, m_size);
-	float const nothing[4]{0.f, 0.f, 0.f, 0.f};
-	glClearNamedFramebufferfv(m_framebuffer, GL_COLOR, 0, nothing);
-	glClearNamedFramebufferfv(m_framebuffer, GL_COLOR, 1, nothing);
+	std::array<float, 4> const nothing{0.f, 0.f, 0.f, 0.f};
+	glClearNamedFramebufferfv(m_framebuffer, GL_COLOR, 0, nothing.data());
+	glClearNamedFramebufferfv(m_framebuffer, GL_COLOR, 1, nothing.data());
 	float const farthest{0.f};
 	glClearNamedFramebufferfv(m_framebuffer, GL_DEPTH, 0, &farthest);
 	glDisable(GL_BLEND);
@@ -174,7 +175,8 @@ void opengl46_cab_probe::gpu_end()
 	glProgramUniform2i(*m_sh_program, SH_LEVEL_LOCATION, sh_level(), sh_size());
 	m_sh->bind_base();
 	m_sh_program->dispatch(1);
-	glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT);
+	// the shading reads it as a uniform block
+	glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT | GL_UNIFORM_BARRIER_BIT);
 	opengl_texture::reset_unit_cache();
 	m_timer.end();
 }
@@ -182,7 +184,7 @@ void opengl46_cab_probe::gpu_end()
 std::string opengl46_cab_probe::info_times()
 {
 	std::string text;
-	if (auto const time = m_timer.result())
+	if (auto const time = m_timer.result(); time.has_value())
 		text += " cab probe: " + to_string(static_cast<double>(*time) / 1000000.0, 3) + " ms\n";
 	return text;
 }

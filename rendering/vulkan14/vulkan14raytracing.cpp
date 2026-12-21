@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <cstring>
+#include <format>
 
 namespace vk14
 {
@@ -52,6 +53,11 @@ std::uint64_t constexpr bottom_lifetime{1800};
 std::uint64_t constexpr texture_lifetime{600};
 // the size of the vertices of the banks (gfx::basic_vertex)
 VkDeviceSize constexpr vertex_stride{48};
+// a bank of the compact layout (the EU07M models): the positions apart (12 bytes), the attributes (gfx::compact_attributes, 16 bytes)
+VkDeviceSize constexpr compact_position_stride{sizeof(glm::vec3)};
+VkDeviceSize constexpr compact_attribute_stride{sizeof(gfx::compact_attributes)};
+// the vertices of the record are the attributes of the compact layout (rt_reflections.glsl, RT_FLAG_COMPACT)
+std::uint32_t constexpr record_compact{4};
 
 VkDeviceSize grow(VkDeviceSize const Needed, VkDeviceSize const Current)
 {
@@ -137,7 +143,7 @@ bool ray_tracing::init(device const &Device, allocator &Memory, deletion_queue &
 		return false;
 	}
 	m_frames.resize(Frames);
-	std::vector<VkDescriptorSetLayout> const layouts(Frames, m_layout);
+	std::vector const layouts(Frames, m_layout);
 	std::vector<std::uint32_t> const counts(Frames, m_texturecount);
 	std::vector<VkDescriptorSet> sets(Frames, VK_NULL_HANDLE);
 	VkDescriptorSetVariableDescriptorCountAllocateInfo variable{};
@@ -168,7 +174,7 @@ bool ray_tracing::init(device const &Device, allocator &Memory, deletion_queue &
 	{
 		m_freetextures.push_back(index - 1);
 	}
-	log_info("ray traced reflections: up to " + std::to_string(m_texturecount) + " textures of the scenery, " + std::to_string(Frames) + " sets");
+	log_info(std::format("ray traced reflections: up to {} textures of the scenery, {} sets", m_texturecount, Frames));
 	return true;
 }
 
@@ -179,9 +185,9 @@ void ray_tracing::destroy()
 		return;
 	}
 	auto const handle{m_device->handle()};
-	for (auto &bottom : m_bottoms)
+	for (auto &[bottomkey, bottomstructure] : m_bottoms)
 	{
-		destroy_structure(handle, bottom.second.handle);
+		destroy_structure(handle, bottomstructure.handle);
 	}
 	m_bottoms.clear();
 	m_bottombytes = 0;
@@ -211,9 +217,9 @@ void ray_tracing::clear(std::uint64_t const Value)
 		return;
 	}
 	auto const handle{m_device->handle()};
-	for (auto &entry : m_bottoms)
+	for (auto &[bottomkey, bottomstructure] : m_bottoms)
 	{
-		m_deletions->push(Value, [handle, structure = entry.second.handle, storage = entry.second.storage, indices = entry.second.indices]() { destroy_structure(handle, structure); });
+		m_deletions->push(Value, [handle, structure = bottomstructure.handle, storage = bottomstructure.storage, indices = bottomstructure.indices]() { destroy_structure(handle, structure); });
 	}
 	m_bottoms.clear();
 	m_bottombytes = 0;
@@ -233,7 +239,7 @@ bool ray_tracing::ensure(std::shared_ptr<buffer> &Buffer, VkDeviceSize const Siz
 	}
 	if (Buffer)
 	{
-		m_deletions->push(Value, [old = std::move(Buffer)]() {});
+		m_deletions->push(Value, [old = std::move(Buffer)]() { /* the captured objects are released here */ });
 	}
 	Buffer = std::move(made);
 	return true;
@@ -299,8 +305,7 @@ bool ray_tracing::build_top(command_stream *Commands, frame_data &Frame, std::ui
 {
 	auto const handle{m_device->handle()};
 	// the instances: room for the count, kept from frame to frame
-	auto const capacity{std::max<std::uint32_t>(Count, 1)};
-	if (false == ensure(Frame.instances, sizeof(VkAccelerationStructureInstanceKHR) * capacity, VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT | VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR,
+	if (auto const capacity{std::max<std::uint32_t>(Count, 1)}; false == ensure(Frame.instances, sizeof(VkAccelerationStructureInstanceKHR) * capacity, VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT | VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR,
 	                    memory_kind::upload, "ray tracing instances", Value))
 	{
 		return false;
@@ -380,8 +385,7 @@ std::uint32_t ray_tracing::texture_index(std::uint64_t const Id, std::uint64_t c
 	{
 		return 0;
 	}
-	auto const lookup{m_textureindices.find(Id)};
-	if (lookup != m_textureindices.end())
+	if (auto const lookup{m_textureindices.find(Id)}; lookup != m_textureindices.end())
 	{
 		m_textureused[lookup->second] = Frame;
 		return lookup->second;
@@ -438,14 +442,24 @@ void ray_tracing::build(command_stream *Commands, std::uint32_t const Slot, std:
 	auto const scratchalignment{static_cast<VkDeviceSize>(m_scratchalignment)};
 	// the structure of each draw, looked up once (null: none, the draw is left out); the map keeps its entries in place
 	std::vector<bottom const *> found(Draws.size(), nullptr);
+	// the instances of a model come one after another with the same chunk: its structure is looked up once for the run of them
+	bottom const *last{nullptr};
+	std::uint64_t lastkey{0};
 	for (std::size_t drawindex = 0; drawindex < Draws.size(); ++drawindex)
 	{
 		auto const &draw{Draws[drawindex]};
+		if ((last != nullptr) && (draw.key == lastkey) && (last->generation == draw.source.generation))
+		{
+			found[drawindex] = last;
+			continue;
+		}
 		auto lookup{m_bottoms.find(draw.key)};
 		if ((lookup != m_bottoms.end()) && (lookup->second.generation == draw.source.generation))
 		{
 			lookup->second.used = Frame;
 			found[drawindex] = &lookup->second;
+			last = &lookup->second;
+			lastkey = draw.key;
 			continue;
 		}
 		if ((builds.size() + failed >= builds_per_frame) || (triangles >= triangles_per_frame) || (failed >= failures_per_frame))
@@ -493,8 +507,9 @@ void ray_tracing::build(command_stream *Commands, std::uint32_t const Slot, std:
 		auto &triangles_data{build.geometry.geometry.triangles};
 		triangles_data.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR;
 		triangles_data.vertexFormat = VK_FORMAT_R32G32B32_SFLOAT;
-		triangles_data.vertexData.deviceAddress = source.vertex_address + vertex_stride * source.vertexfirst;
-		triangles_data.vertexStride = vertex_stride;
+		auto const stride{source.compact ? compact_position_stride : vertex_stride};
+		triangles_data.vertexData.deviceAddress = source.vertex_address + stride * source.vertexfirst;
+		triangles_data.vertexStride = stride;
 		triangles_data.maxVertex = source.vertexcount - 1;
 		triangles_data.indexType = ((indexed || generated) ? VK_INDEX_TYPE_UINT32 : VK_INDEX_TYPE_NONE_KHR);
 		triangles_data.indexData.deviceAddress = (generated ? generated->address() : indexed ? source.index_address + sizeof(std::uint32_t) * source.first : 0);
@@ -546,6 +561,8 @@ void ray_tracing::build(command_stream *Commands, std::uint32_t const Slot, std:
 		entry.indices = std::move(generated);
 		m_bottombytes += entry.bytes;
 		found[drawindex] = &entry;
+		last = &entry;
+		lastkey = draw.key;
 		build.info.dstAccelerationStructure = structure;
 		build.scratch = scratchsize;
 		scratchsize += (sizes.buildScratchSize + scratchalignment - 1) / scratchalignment * scratchalignment;
@@ -627,6 +644,8 @@ void ray_tracing::build(command_stream *Commands, std::uint32_t const Slot, std:
 		return (layersentry != nullptr) && ((terrainlayers == 0) || (terrainlayers == Id));
 	};
 	std::uint32_t written{0};
+	std::uint64_t lasttextureid{0};
+	std::uint32_t lasttexture{0};
 	if ((records == nullptr) || (instances == nullptr))
 	{
 		instancecount = 0;
@@ -641,19 +660,27 @@ void ray_tracing::build(command_stream *Commands, std::uint32_t const Slot, std:
 		auto const &draw{Draws[drawindex]};
 		auto const &source{draw.source};
 		auto const terrain{draw.terrain_table != 0};
-		auto const texture{texture_index(terrain ? draw.terrain_weights[0] : draw.texture, Frame)};
-		if (texture != 0)
+		// the instances of a model come one after another with the same texture: it's looked up and noted once for the run of them (a
+		// texture which got no index is asked for again, an index may have come free since)
+		if (auto const textureid{terrain ? draw.terrain_weights[0] : draw.texture}; (textureid != lasttextureid) || ((lasttexture == 0) && (textureid != 0)))
 		{
-			usedtextures.push_back(texture);
+			lasttextureid = textureid;
+			lasttexture = texture_index(textureid, Frame);
+			if ((lasttexture != 0) && (usedtextures.empty() || (usedtextures.back() != lasttexture)))
+			{
+				usedtextures.push_back(lasttexture);
+			}
 		}
+		auto const texture{lasttexture};
 		// made here and copied whole: the buffers are write-combined memory of the upload heap, where setting the bit fields of
 		// an instance in place reads the memory back, which takes a few microseconds for each draw
 		record entry{};
-		entry.vertices = source.vertex_address + vertex_stride * source.vertexfirst;
+		// the shading reads the normals and the texture coordinates: basic_vertex, or the attributes of the compact layout
+		entry.vertices = (source.compact ? source.attribute_address + compact_attribute_stride * source.vertexfirst : source.vertex_address + vertex_stride * source.vertexfirst);
 		entry.indices = (built->index_address != 0 ? built->index_address : source.indices != VK_NULL_HANDLE ? source.index_address + sizeof(std::uint32_t) * source.first : 0);
 		entry.texture = texture;
 		auto const alpha{(false == terrain) && (texture != 0) && (draw.cutoff > 0.f)};
-		entry.flags = (alpha ? record_alpha : 0);
+		entry.flags = (alpha ? record_alpha : 0) | (source.compact ? record_compact : 0);
 		entry.cutoff = draw.cutoff;
 		entry.glow = draw.glow;
 		entry.colour = glm::vec4{draw.colour, 1.f};
@@ -746,8 +773,8 @@ void ray_tracing::build(command_stream *Commands, std::uint32_t const Slot, std:
 		writes.push_back(write);
 		frame.written_records = frame.records->handle();
 	}
-	std::sort(usedtextures.begin(), usedtextures.end());
-	usedtextures.erase(std::unique(usedtextures.begin(), usedtextures.end()), usedtextures.end());
+	std::ranges::sort(usedtextures);
+	usedtextures.erase(std::ranges::unique(usedtextures).begin(), usedtextures.end());
 	for (auto const index : usedtextures)
 	{
 		// the texture as its material samples it; a texture which isn't a plain 2d image (or is gone) reads as white
@@ -769,7 +796,7 @@ void ray_tracing::build(command_stream *Commands, std::uint32_t const Slot, std:
 			continue;
 		}
 		cached = {view, sampler, source};
-		images.push_back({sampler, view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL});
+		images.emplace_back(sampler, view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 		VkWriteDescriptorSet write{};
 		write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
 		write.dstSet = frame.set;

@@ -13,7 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include <string_view>
 
 // the pullee mode ("jazda ciągniona", MaSzyna-EU07/maszyna#64): a vehicle prepared for being hauled dead in a train,
-// TMoverParameters::PulleeModeSwitch(). a scenery asks for it with the parameter H among the ones written after the
+// physics::Vehicle::PulleeModeSwitch(). a scenery asks for it with the parameter H among the ones written after the
 // coupling of the vehicle, split by dots: "3.H", or with others, "3.BG.H"
 //   node -1 0 EU160-001 dynamic pkp/vectron_v1 1293-107 wariant_7w 0 nobody 3.H 0 enddynamic
 namespace pullee_mode {

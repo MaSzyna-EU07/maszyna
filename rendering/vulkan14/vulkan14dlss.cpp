@@ -296,20 +296,7 @@ struct dlss::state
 		{
 			return;
 		}
-		VkClearColorValue const black{{0.f, 0.f, 0.f, 0.f}};
-		VkImageSubresourceRange const range{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
-		vkCmdClearColorImage(Buffer, output.image, VK_IMAGE_LAYOUT_GENERAL, &black, 1, &range);
-		VkMemoryBarrier2 barrier{};
-		barrier.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
-		barrier.srcStageMask = VK_PIPELINE_STAGE_2_CLEAR_BIT;
-		barrier.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
-		barrier.dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
-		barrier.dstAccessMask = VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT | VK_ACCESS_2_TRANSFER_READ_BIT;
-		VkDependencyInfo dependency{};
-		dependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
-		dependency.memoryBarrierCount = 1;
-		dependency.pMemoryBarriers = &barrier;
-		vkCmdPipelineBarrier2(Buffer, &dependency);
+		ClearUpscalerOutput(Buffer, output.image);
 	}
 
 	static NVSDK_NGX_Resource_VK wrap(resource const &Resource, bool const Write)
@@ -1104,9 +1091,9 @@ bool dlss::compiled()
 	return false;
 }
 
-void dlss::instance_extensions(std::vector<std::string> &) {}
+void dlss::instance_extensions(std::vector<std::string> &) { /* no extensions without the sdk */ }
 
-void dlss::device_extensions(VkInstance, VkPhysicalDevice, std::vector<std::string> &) {}
+void dlss::device_extensions(VkInstance, VkPhysicalDevice, std::vector<std::string> &) { /* no extensions without the sdk */ }
 
 bool dlss::init(VkInstance, VkPhysicalDevice, VkDevice, std::string &Reason)
 {
@@ -1114,7 +1101,7 @@ bool dlss::init(VkInstance, VkPhysicalDevice, VkDevice, std::string &Reason)
 	return false;
 }
 
-void dlss::shutdown() {}
+void dlss::shutdown() { /* nothing was made without the sdk */ }
 
 bool dlss::available() const
 {
@@ -1136,7 +1123,7 @@ std::uint32_t dlss::jitter_phases() const
 	return 8;
 }
 
-void dlss::evaluate(command_stream &, frame_inputs const &, deletion_queue &, std::uint64_t) {}
+void dlss::evaluate(command_stream &, frame_inputs const &, deletion_queue &, std::uint64_t) { /* no upscaling without the sdk */ }
 
 std::uint32_t dlss::generation_max() const
 {
@@ -1148,7 +1135,7 @@ bool dlss::generation_failed() const
 	return false;
 }
 
-void dlss::generate(command_stream &, generation_inputs const &, deletion_queue &, std::uint64_t) {}
+void dlss::generate(command_stream &, generation_inputs const &, deletion_queue &, std::uint64_t) { /* no frame generation without the sdk */ }
 
 std::string dlss::sync()
 {

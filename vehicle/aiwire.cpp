@@ -29,8 +29,21 @@ contact span_contact(glm::dvec3 const &Point1, glm::dvec3 const &Parametric, glm
 	auto const crossing = Point1 + parameter * Parametric;
 	auto const offset = crossing - Point;
 	result.within = true;
+	result.parameter = parameter;
+	result.offset = offset;
 	result.vertical = glm::dot(offset, Up);
 	result.horizontal = std::abs(glm::dot(offset, Left)) - Halfwidth;
+	return result;
+}
+
+contact moved(contact const &Contact, glm::dvec3 const &Shift, glm::dvec3 const &Up, glm::dvec3 const &Left, double const Halfwidth) {
+	if ((false == Contact.within) || (Shift == glm::dvec3{0.0})) {
+		return Contact;
+	}
+	auto result{Contact};
+	result.offset = Contact.offset + Shift;
+	result.vertical = glm::dot(result.offset, Up);
+	result.horizontal = std::abs(glm::dot(result.offset, Left)) - Halfwidth;
 	return result;
 }
 
@@ -43,7 +56,7 @@ double wire_shortfall(std::function<bool(double)> const &Covered, double const P
 	if (!Covered || Step <= 0.0) {
 		return 0.0;
 	}
-	auto const fine{[&](double const Place) { return Covered(Place) && Covered(Place + Margin); }};
+	auto const fine{[&Covered, &Margin](double const Place) { return Covered(Place) && Covered(Place + Margin); }};
 	// the pantograph at the target of the head
 	auto const target{Stop - Pantograph};
 	if (fine(target)) {
@@ -64,12 +77,13 @@ bool stops_under_wire(bool const Collector, bool const Livetraction, bool const 
 	if (!Collector || !Livetraction || Overheadrestricted) {
 		return false;
 	}
+	using enum stop_kind;
 	switch (Kind) {
-	case stop_kind::track_end:
-	case stop_kind::timetable_stop:
+	case track_end:
+	case timetable_stop:
 		return true;
-	case stop_kind::signal:
-	case stop_kind::coupling:
+	case signal:
+	case coupling:
 	default:
 		return false;
 	}

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "winheaders.h"
+#include "utilities/winheaders.h"
 
 // TODO: sun and moon share code as celestial bodies, we could make a base class out of it
 
@@ -12,7 +12,7 @@ public:
 // methods:
     void init();
     void update( bool const Includephase = false );
-	void render();
+	void render() const;
 	// returns vector pointing at the sun
 	glm::vec3 getDirection() const;
 	// returns current elevation above horizon
@@ -33,6 +33,8 @@ public:
     void setTime( int const Hour, int const Minute, int const Second );
 	// sets current geographic location
 	void setLocation( float const Longitude, float const Latitude );
+    // the place of the observer in decimal degrees, east and north (setLocation takes degrees and minutes after the point)
+    void set_observer( double const Longitude, double const Latitude );
     // sets ambient temperature in degrees C.
     void setTemperature( float const Temperature );
     // sets surface pressure in milibars

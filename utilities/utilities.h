@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "utilities/parser.h"
 
+#include <chrono>
 #include <optional>
 
 /*rozne takie duperele do operacji na stringach w paszczalu, pewnie w delfi sa lepsze*/
@@ -19,7 +20,11 @@ http://mozilla.org/MPL/2.0/.
 
 template <typename T> T sign(T x)
 {
-	return x < static_cast<T>(0) ? static_cast<T>(-1) : x > static_cast<T>(0) ? static_cast<T>(1) : static_cast<T>(0);
+	if (x < static_cast<T>(0))
+		return static_cast<T>(-1);
+	if (x > static_cast<T>(0))
+		return static_cast<T>(1);
+	return static_cast<T>(0);
 }
 
 template <typename T> constexpr T sq(T v)
@@ -71,7 +76,6 @@ inline double Sign(double x)
 inline long Round(double const f)
 {
 	return (long)(f + 0.5);
-	// return lround(f);
 }
 
 double Random(double a, double b);
@@ -86,6 +90,11 @@ int RandomInt(int min, int max);
 void set_thread_random_engine(std::mt19937 *Engine); // NOSONAR: randomness of the simulation, not of anything security-relevant
 // the engine set for the calling thread by set_thread_random_engine(), or none
 std::mt19937 *thread_random_engine(); // NOSONAR: randomness of the simulation, not of anything security-relevant
+// a test run without the assets (test.noassets) has the vehicles and the events draw from engines of their own, so that what one
+// draws doesn't depend on what else the scenery has (the road vehicles). the seeds are made of the run's seed, the frame and the
+// part of the frame drawn in (Phase), and of the name of the one drawing
+std::uint32_t own_draw_seed(std::uint64_t Frame, std::uint32_t Phase);
+std::uint32_t own_draw_key(std::string_view Name);
 
 /// @author lxvia
 /// @brief Returns a random seed from the system's entropy source, if available. Otherwise, falls back to a clock-based seed.
@@ -127,13 +136,8 @@ inline double LocalRandom(double b)
 
 inline double BorlandTime()
 {
-	auto timesinceepoch = std::time(nullptr);
-	return static_cast<double>(timesinceepoch) / (24.0 * 60 * 60);
-	/*
-	    // std alternative
-	    auto timesinceepoch = std::chrono::system_clock::now().time_since_epoch();
-	    return std::chrono::duration_cast<std::chrono::seconds>( timesinceepoch ).count() / (24.0 * 60 * 60);
-	*/
+	auto const secondsSinceEpoch{std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count()};
+	return static_cast<double>(secondsSinceEpoch) / (24.0 * 60 * 60);
 }
 
 std::string Now();
@@ -193,16 +197,18 @@ void win1250_to_ascii(std::string &Input);
 // TODO: unify with win1250_to_ascii()
 std::string Bezogonkow(std::string Input, bool const Underscorestospaces = false);
 
+// windows-1250 (ansi) text as utf-8: every character of the code page, the five bytes it has none for as question marks
 std::string win1250_to_utf8(const std::string &input);
-// counterpart of win1250_to_utf8(): the polish letters, the other characters outside of ascii as question marks
+// counterpart of win1250_to_utf8(): utf-8 text as windows-1250. a character the code page doesn't have, or a malformed
+// sequence (skipped by the length its first byte tells), becomes a question mark
 std::string utf8_to_win1250(std::string const &Text);
 // decodes utf-8 encoded text into unicode code points. returns false if the text isn't valid utf-8
 bool utf8_to_utf32(std::string const &Text, std::u32string &Output);
 // decodes windows-1250 (ansi) encoded text into unicode code points
 void win1250_to_utf32(std::string const &Text, std::u32string &Output);
 // a text of the data files as utf-8, for the user interface. the files are in windows-1250, some of the newer ones in
-// utf-8: a text which is valid utf-8 stays as it is, any other is read as windows-1250, every letter of the code page
-// (not only the polish ones win1250_to_utf8() knows) turned into utf-8
+// utf-8: a text which is valid utf-8 stays as it is, any other is read as windows-1250 and turned into utf-8 with
+// win1250_to_utf8()
 std::string data_text_to_utf8(std::string const &Text);
 // the same for a name (of a station, a train, an event, a node, a file) shown in a line of the user interface: what
 // Bezogonkow() is for, but the letters keep their marks. control characters become spaces and, when asked, underscores too
@@ -216,18 +222,19 @@ inline std::string extract_value(std::string const &Key, std::string const &Inpu
 {
 	// NOTE, HACK: the leading space allows to uniformly look for " variable=" substring
 	std::string const input{" " + Input};
-	std::string value;
-	if (auto lookup = input.find(" " + Key + "="); lookup != std::string::npos)
+	auto const lookup{input.find(" " + Key + "=")};
+	if (lookup == std::string::npos)
 	{
-		value = input.substr(input.find_first_not_of(' ', lookup + Key.size() + 2));
-		lookup = value.find(' ');
-		if (lookup != std::string::npos)
-		{
-			// trim everything past the value
-			value.erase(lookup);
-		}
+		return {};
 	}
-	return value;
+	// a key last in the text with nothing but spaces after its equals sign has no value, as if it wasn't given
+	auto const valuestart{input.find_first_not_of(' ', lookup + Key.size() + 2)};
+	if (valuestart == std::string::npos)
+	{
+		return {};
+	}
+	// the value ends at the next space
+	return input.substr(valuestart, input.find(' ', valuestart) - valuestart);
 }
 
 template <typename Type_> bool extract_value(Type_ &Variable, std::string const &Key, std::string const &Input, std::string const &Default)
@@ -258,11 +265,45 @@ template <typename Type_> bool extract_value(Type_ &Variable, std::string const 
 template <> bool extract_value(bool &Variable, std::string const &Key, std::string const &Input, std::string const &Default);
 
 bool FileExists(std::string const &Filename);
+// what the scenery loading of a test run reads of the disk, kept until the loading ends: the files the parser reads (the
+// templates, the .fiz and .mmd files of the vehicles, read again for each use) and whether the files looked for exist (the sounds
+// of each vehicle looked for in its folder, then among the common ones, in five formats). nothing writes the files a test run
+// reads while it loads, and opening a file took ~1 ms here; outside a test run the editor and the conversion of the models do
+namespace load_cache {
+// starts keeping (true) or forgets all and stops (false)
+void enable(bool Enable);
+bool enabled();
+// the content of the file, if it was read
+std::shared_ptr<std::string const> file(std::string const &Name);
+void keep_file(std::string const &Name, std::shared_ptr<std::string const> Content);
+// whether the file exists, if it was looked for
+std::optional<bool> exists(std::string const &Name);
+void keep_exists(std::string const &Name, bool Exists);
+} // namespace load_cache
 // the file as it's named on the disk when only the case of its name or of its folders differs, as in the sceneries made on Windows;
-// empty when there's none. on Windows, finding the names in any case itself, the file given or none
+// empty when there's none. on Windows, finding the names in any case itself, the file given or none. a file found only in another
+// case is counted, and written to the log once with logs.filecase in eu07.ini
 std::string FileCased(std::filesystem::path const &Filename);
 // the file to open: as it's named on the disk, the name given when there's none
 std::string FileOnDisk(std::string const &Filename);
+// the file to write: as it's named on the disk when it's there in any case, otherwise a new file of the name given in the folders
+// as they're named on the disk, those missing in any case named as given, to be made
+std::string FileOnDiskToWrite(std::string const &Filename);
+// as FileOnDisk() and FileOnDiskToWrite(), with a file found in another case neither counted nor written to the log: for the
+// files the editor keeps for itself (the journal of a scenery), which aren't the data the game loads
+std::string FileOnDiskQuiet(std::string const &Filename);
+std::string FileOnDiskToWriteQuiet(std::string const &Filename);
+// the file written beside its old content and put in its place once whole: a write that fails on the way (the disk full, the game
+// stopped) leaves the file as it was rather than cut short. Mode: std::ios::binary, or std::ios::out for the line ends of the system.
+// false if it couldn't be written
+bool WriteFileWhole(std::filesystem::path const &Path, std::string_view Content, std::ios::openmode Mode = std::ios::binary);
+// how many names asked for so far were found on the disk only in another case; none on Windows
+std::size_t FilesInAnotherCase();
+// one line with that count in the log, none when it's 0
+void LogFilesInAnotherCase();
+// the files this thread finds in another case go unreported while set: a thread whose log is thrown away (the scenery read
+// ahead of its load) would count one, and the load wouldn't report it again
+void ReportFilesInAnotherCase(bool Report);
 // the name (relative to the folder, without extension) as it's named on the disk with the first of the extensions it has a file with,
 // found in any case; the name given when there's none
 std::string FileStemOnDisk(std::string const &Folder, std::string const &Name, std::vector<std::string> const &Extensions);
@@ -277,6 +318,9 @@ std::time_t last_modified(std::string const &Filename);
 // thread-safe replacements for std::localtime and std::gmtime, which hand out a pointer to shared static storage
 std::tm local_tm(std::time_t Time);
 std::tm utc_tm(std::time_t Time);
+// how many seconds the local clock is ahead of UTC (negative west of Greenwich), from the two readings of one moment.
+// the dates count too: in the hours around midnight the two clocks show different days
+std::int64_t clock_offset(std::tm const &Local, std::tm const &Utc);
 
 // potentially erases file extension from provided file name. returns: true if extension was removed, false otherwise
 bool erase_extension(std::string &Filename);
@@ -371,10 +415,10 @@ template <typename Type_> Type_ quantize(Type_ const Value, Type_ const Step)
 
 template <typename T> T min_speed(T const Left, T const Right)
 {
-	constexpr T none = T(-1);
-	if (Left == none)
+	constexpr T unset = T(-1);
+	if (Left == unset)
 		return Right;
-	if (Right == none)
+	if (Right == unset)
 		return Left;
 
 	return std::min(Left, Right);

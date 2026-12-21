@@ -9,18 +9,24 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "input/drivermouseinput.h"
+#ifdef __APPLE__
+#include "input/scrollstep.h"
+#endif
 
 #include "utilities/Globals.h"
 #include "application/application.h"
-#include "utilities/Globals.h"
 #include "utilities/Timer.h"
 #include "simulation/simulation.h"
 #include "vehicle/Train.h"
 #include "model/AnimModel.h"
+#include "world/catenary_scene.h"
 #include "rendering/renderer.h"
 #include "application/uilayer.h"
 #include "utilities/Logs.h"
 #include "utilities/utilities.h"
+#include "physics/vehicle.h"
+#include "vehicle/DynObj.h"
+#include "utilities/transparenthash.h"
 
 auto const EU07_CONTROLLER_MOUSESLIDERSIZE{ 0.6 };
 
@@ -30,9 +36,10 @@ mouse_slider::bind( user_command const &Command ) {
     m_command = Command;
     m_universal.reset();
     m_universaldrag.reset();
+    knorrBrakeDetent.reset();
 
     auto const *train { simulation::Train };
-    TMoverParameters const *vehicle { nullptr };
+    physics::Vehicle const *vehicle { nullptr };
     switch( m_command ) {
         using enum user_command;
         case jointcontrollerset:
@@ -61,7 +68,7 @@ mouse_slider::bind( user_command const &Command ) {
 
             auto const powerrange { static_cast<double>(
                 vehicle->CoupledCtrl ?
-                    vehicle->MainCtrlPosNo + vehicle->ScndCtrlPosNo :
+                    vehicle->MainCtrlPosNo + vehicle->ScndCtrlPosNo() :
                     vehicle->MainCtrlPosNo ) };
             // for simplicity upper half of the range controls power, lower controls brakes
 
@@ -69,37 +76,40 @@ mouse_slider::bind( user_command const &Command ) {
             m_value =
                 0.5
                 + 0.5 * ( vehicle->CoupledCtrl ?
-                        vehicle->MainCtrlPos + vehicle->ScndCtrlPos :
-                        vehicle->MainCtrlPos ) / powerrange
-                - 0.5 * occupied->LocalBrakePosA;
+                        vehicle->MainCtrlPos() + vehicle->ScndCtrlPos() :
+                        vehicle->MainCtrlPos() ) / powerrange
+                - 0.5 * occupied->brakes.IndependentPosition();
             m_analogue = true;
             m_invertrange = false;
             break;
         }
         case user_command::mastercontrollerset: {
-            m_valuerange = vehicle->CoupledCtrl ? vehicle->MainCtrlPosNo + vehicle->ScndCtrlPosNo : vehicle->MainCtrlPosNo;
-            m_value = vehicle->CoupledCtrl ? vehicle->MainCtrlPos + vehicle->ScndCtrlPos : vehicle->MainCtrlPos;
+            m_valuerange = vehicle->CoupledCtrl ? vehicle->MainCtrlPosNo + vehicle->ScndCtrlPosNo() : vehicle->MainCtrlPosNo;
+            m_value = vehicle->CoupledCtrl ? vehicle->MainCtrlPos() + vehicle->ScndCtrlPos() : vehicle->MainCtrlPos();
             m_analogue = false;
             m_invertrange = false;
             break;
         }
         case user_command::secondcontrollerset: {
-            m_valuerange = vehicle->ScndCtrlPosNo;
-            m_value = vehicle->ScndCtrlPos;
+            m_valuerange = vehicle->ScndCtrlPosNo();
+            m_value = vehicle->ScndCtrlPos();
             m_analogue = false;
             m_invertrange = true;
             break;
         }
         case user_command::trainbrakeset: {
             m_valuerange = 1.0;
-            m_value = ( vehicle->fBrakeCtrlPos - vehicle->Handle->GetPos( bh_MIN ) ) / ( vehicle->Handle->GetPos( bh_MAX ) - vehicle->Handle->GetPos( bh_MIN ) );
+            m_value = ( vehicle->brakes.HandlePositionSmooth() - vehicle->brakes.driverValve->GetPos( bh_MIN ) ) / ( vehicle->brakes.driverValve->GetPos( bh_MAX ) - vehicle->brakes.driverValve->GetPos( bh_MIN ) );
             m_analogue = true;
             m_invertrange = true;
             break;
         }
         case user_command::independentbrakeset: {
             m_valuerange = 1.0;
-            m_value = vehicle->LocalBrakePosA;
+            m_value = vehicle->brakes.IndependentPosition();
+            if (vehicle->brakes.config.independentValveType == TBrakeHandle::Knorr) {
+                knorrBrakeDetent.emplace(m_value);
+            }
             m_analogue = true;
             m_invertrange = true;
             break;
@@ -148,6 +158,7 @@ mouse_slider::release() {
     m_command = user_command::none;
     m_universal.reset();
     m_universaldrag.reset();
+    knorrBrakeDetent.reset();
     Application.set_cursor_pos( m_cursorposition.x, m_cursorposition.y );
     Application.set_cursor( GLFW_CURSOR_NORMAL );
 }
@@ -174,6 +185,9 @@ mouse_slider::on_move( double const Mousex, double const Mousey ) {
     m_value = m_analogue ? (controledge - mousey) / controlsize : std::floor((controledge - mousey) / stepsize);
     if( m_invertrange ) {
         m_value = ( m_analogue ? 1.0 : m_valuerange ) - m_value; }
+    if (knorrBrakeDetent) {
+        m_value = knorrBrakeDetent->Move(m_value);
+    }
     return true;
 }
 
@@ -213,7 +227,7 @@ drivermouse_input::recall_bindings() {
     }
 
     // build helper translation tables
-    std::unordered_map<std::string, user_command> nametocommandmap;
+    std::unordered_map<std::string, user_command, transparent_string_hash, std::equal_to<>> nametocommandmap;
     std::size_t commandid = 0;
     for( auto const &description : simulation::Commands_descriptions ) {
         nametocommandmap.try_emplace(
@@ -309,16 +323,26 @@ drivermouse_input::move( double Mousex, double Mousey ) {
 void
 drivermouse_input::scroll( double const /*Xoffset*/, double const Yoffset ) {
 
+#ifdef __APPLE__
+    // a trackpad scrolls by many small steps (GLFW gives a tenth of its precise deltas, ref/glfw/src/cocoa_window.m): one
+    // command per whole notch of them, 0 until then
+    auto const step { input::ScrollStep( scrollGathered, Yoffset, Global.ctrlState ) };
+#else
+    auto const step { Yoffset > 0.0 ? 1 : -1 };
+#endif
     if( Global.ctrlState ) {
         // ctrl + scroll wheel adjusts fov
 		Global.FieldOfView = std::clamp( static_cast<float>( Global.FieldOfView - Yoffset * 20.0 / Timer::subsystem.mainloop_total.average() ), 15.0f, 75.0f );
     }
     else {
+        if( step == 0 ) {
+            return;
+        }
         // scroll adjusts master controller
         // TODO: allow configurable scroll commands
         auto command {
             adjust_command(
-                Yoffset > 0.0 ?
+                step > 0 ?
                     m_wheelbindings.up :
                     m_wheelbindings.down ) };
 
@@ -351,6 +375,8 @@ drivermouse_input::button( int const Button, int const Action ) {
                     if( node == nullptr
                      || typeid(*node) != typeid(TAnimModel) )
                         return;
+                    // odłącznik sieci trakcyjnej (części z danych sieci): przełączenie do następnego stanu, inaczej event modelu
+                    if( catenary_disconnector_click( static_cast<TAnimModel const *>( node ) ) ) { return; }
                     simulation::Region->on_click( static_cast<TAnimModel const *>( node ) ); } );
         }
         // right button controls panning
@@ -528,7 +554,10 @@ drivermouse_input::poll() {
 user_command
 drivermouse_input::command() const {
 
-    return m_slider.command() != user_command::none ? m_slider.command() : m_mousecommandleft != user_command::none ? m_mousecommandleft : m_mousecommandright;
+    if( m_slider.command() != user_command::none ) {
+        return m_slider.command();
+    }
+    return m_mousecommandleft != user_command::none ? m_mousecommandleft : m_mousecommandright;
 }
 
 // returns pair of bindings associated with specified cab control
@@ -616,6 +645,24 @@ drivermouse_input::default_bindings() {
         { "maxcurrent_sw:", {
             motoroverloadrelaythresholdtoggle,
             none } },
+        { "emergencymotors_sw:", {
+            emergencymotorstoggle,
+            none } },
+        { "emergencyexcitation_sw:", {
+            emergencyexcitationtoggle,
+            none } },
+        { "coolingauto_sw:", {
+            coolingautomatictoggle,
+            none } },
+        { "watershutters_sw:", {
+            watershutterstoggle,
+            none } },
+        { "oilshutters_sw:", {
+            oilshutterstoggle,
+            none } },
+        { "radiatorfan_sw:", {
+            radiatorfantoggle,
+            none } },
         { "autorelay_sw:", {
             notchingrelaytoggle,
             none } },
@@ -645,6 +692,12 @@ drivermouse_input::default_bindings() {
             none } },
         { "genset_sw:", {
             gensettoggle,
+            none } },
+        { "genset_on_bt:", {
+            gensetenable,
+            none } },
+        { "genset_off_bt:", {
+            gensetdisable,
             none } },
         { "motorblowersfront_sw:", {
             motorblowerstogglefront,
@@ -1214,6 +1267,42 @@ drivermouse_input::default_bindings() {
 			wiperswitchincrease,
 			wiperswitchdecrease
          } },
+        { "wiper1_sw:",{
+			wiper1switchincrease,
+			wiper1switchdecrease } },
+        { "wiper1cutoff_sw:",{
+			wiper1cutofftoggle,
+			none } },
+        { "wiper1drive:",{
+			wiper1handle,
+			none } },
+        { "wiper2_sw:",{
+			wiper2switchincrease,
+			wiper2switchdecrease } },
+        { "wiper2cutoff_sw:",{
+			wiper2cutofftoggle,
+			none } },
+        { "wiper2drive:",{
+			wiper2handle,
+			none } },
+        { "wiper3_sw:",{
+			wiper3switchincrease,
+			wiper3switchdecrease } },
+        { "wiper3cutoff_sw:",{
+			wiper3cutofftoggle,
+			none } },
+        { "wiper3drive:",{
+			wiper3handle,
+			none } },
+        { "wiper4_sw:",{
+			wiper4switchincrease,
+			wiper4switchdecrease } },
+        { "wiper4cutoff_sw:",{
+			wiper4cutofftoggle,
+			none } },
+        { "wiper4drive:",{
+			wiper4handle,
+			none } },
 
     };
 }
@@ -1240,10 +1329,11 @@ drivermouse_input::adjust_command( user_command Command ) const {
 
 std::optional<int>
 drivermouse_input::universal_index( user_command const Command ) {
+    using enum user_command;
 
-    auto const index { static_cast<int>( Command ) - static_cast<int>( user_command::generictoggle0 ) };
+    auto const index { static_cast<int>( Command ) - static_cast<int>( generictoggle0 ) };
     if( index < 0
-     || index > static_cast<int>( user_command::generictoggle29 ) - static_cast<int>( user_command::generictoggle0 ) ) {
+     || index > static_cast<int>( generictoggle29 ) - static_cast<int>( generictoggle0 ) ) {
         return std::nullopt;
     }
     return index;

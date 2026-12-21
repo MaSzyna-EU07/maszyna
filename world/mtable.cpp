@@ -9,12 +9,20 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "world/mtable.h"
+#include "world/timetablejson.h"
 #include "world/timetablestart.h"
 #include "utilities/Globals.h"
 #include "simulation/simulationtime.h"
 #include "utilities/dictionary.h"
+#include "utilities/Logs.h"
 #include "utilities/utilities.h"
 #include "world/stationnames.h"
+
+#include <format>
+#include <fstream>
+#include <iterator>
+
+using namespace Mtable;
 
 double TTrainParameters::CheckTrainLatency() const
 {
@@ -22,17 +30,6 @@ double TTrainParameters::CheckTrainLatency() const
         return LastStationLatency; /*spoznienie + lub do przodu - z tolerancja 1 min*/
     else
         return 0;
-}
-
-double TTrainParameters::WatchMTable(double DistCounter) const
-{ // zwraca odleglość do najblizszej stacji z zatrzymaniem
-    double dist;
-
-    if (Direction == 1)
-        dist = TimeTable[StationIndex].km - TimeTable[0].km - DistCounter;
-    else
-        dist = TimeTable[0].km - TimeTable[StationIndex].km - DistCounter;
-    return dist;
 }
 
 std::string TTrainParameters::NextStop() const
@@ -72,11 +69,6 @@ bool TTrainParameters::IsStop() const
         return TimeTable[StationIndex].Ah >= 0; //-1 to brak postoju
     else
         return true; // na ostatnim się zatrzymać zawsze
-}
-
-bool TTrainParameters::IsLastStop() const {
-
-    return StationIndex >= StationCount;
 }
 
 TMTableLine const &TTrainParameters::TimeTableEntryAhead( int Offset ) const
@@ -160,7 +152,7 @@ bool TTrainParameters::UpdateMTable(double hh, double mm, std::string_view NewNa
     return OK; /*czy jest nastepna stacja*/
 }
 
-bool Mtable::TTrainParameters::RewindTimeTable(std::string actualStationName) {
+bool Mtable::TTrainParameters::RewindTimeTable(std::string const &actualStationName) {
 
     // the text of a W4 or a plain name, spelled the way its file has it: with or without the polish letters, in any case
     auto const isstoppoint { actualStationName.starts_with( timetable::stop_point_prefix ) };
@@ -273,6 +265,7 @@ void TTrainParameters::NewName(std::string_view NewTrainName)
     BrakeRatio = 0;
     LocSeries = "";
     LocLoad = 0;
+    card.reset();
 }
 
 void TTrainParameters::UpdateVelocity(int /*Stationcount*/, double vActual)
@@ -280,7 +273,6 @@ void TTrainParameters::UpdateVelocity(int /*Stationcount*/, double vActual)
 // wywoływane z numerem ostatniego przetworzonego przystanku
 {
     int i = StationCount;
-    // TTVmax:=vActual;  {PROWIZORKA!!!}
     while (i >= 0 && TimeTable[i].vmax == -1)
     {
         TimeTable[i].vmax = static_cast<float>(vActual); // prędkość dojazdu do przystanku i
@@ -288,17 +280,112 @@ void TTrainParameters::UpdateVelocity(int /*Stationcount*/, double vActual)
     }
 }
 
-// bool TTrainParameters::LoadTTfile(std::string scnpath, int iPlus, double vmax)
-//{
-//	return false;
-//}
+namespace {
+
+// what a timetable file holds, taken over by the timetable of the train
+void takeTimetable(TTrainParameters &train, timetable_data const &data)
+{
+    train.TrainName = data.TrainName;
+    train.TrainCategory = data.TrainCategory;
+    train.TrainLabel = data.TrainLabel;
+    train.Relation1 = data.Relation1;
+    train.Relation2 = data.Relation2;
+    train.RelationLabel1 = data.RelationLabel1;
+    train.RelationLabel2 = data.RelationLabel2;
+    train.BrakeRatio = data.BrakeRatio;
+    train.LocSeries = data.LocSeries;
+    train.LocLoad = data.LocLoad;
+    train.StationCount = data.StationCount;
+    for( auto i = 0; i <= MaxTTableSize; ++i ) {
+        static_cast<TMTableEntry &>( train.TimeTable[ i ] ) = data.TimeTable[ i ];
+    }
+    train.card = data.card;
+}
+
+// the timetable of the train read from the file the SKSRJ generator exports, <train>.json next to the scenery. returns
+// false when there is none, or none which can be read: the text timetable is read then
+bool loadTimetableJson(TTrainParameters &train, std::string const &scnpath)
+{
+    auto filename{scnpath + train.TrainName + ".json"};
+    replace_slashes(filename);
+    if (false == FileExists(filename))
+    {
+        // the name of the train comes in lowercase, the file can be named in another case
+        filename = FileCased(filename);
+        if (filename.empty())
+            return false;
+    }
+    std::ifstream file{filename, std::ios::binary};
+    std::string const text{std::istreambuf_iterator<char>{file}, {}};
+    timetable_data data;
+    data.TrainName = train.TrainName;
+    auto const error{read_timetable_json(text, data)};
+    if (error == timetable_foreign)
+        return false;
+    if (error != 0)
+    {
+        ErrorLog(std::format("Bad timetable: cannot read {}, error {}", filename, error));
+        return false;
+    }
+    takeTimetable(train, data);
+    return true;
+}
+
+// the timetable of the train read from its file next to the scenery, or the speed which a number in place of the name
+// of the timetable gives. returns the conversion error, 0 when there is none
+int loadTimetable(TTrainParameters &train, std::string const &scnpath, double vmax)
+{
+    if (loadTimetableJson(train, scnpath))
+        return 0;
+
+    std::string s;
+    std::ifstream fin;
+
+    int conversionerror = 0;
+    s = scnpath + train.TrainName + ".txt";
+	replace_slashes(s);
+    // Ra 2014-09: ustalić zasady wyznaczenia pierwotnego pliku przy przesuniętych rozkładach
+    // (kolejny pociąg dostaje numer +2)
+    fin.open(s.c_str()); // otwieranie pliku
+    if (false == fin.is_open())
+    {
+        // the name of the train comes in lowercase, the file can be named in another case
+        if (auto const cased{FileCased(s)}; false == cased.empty())
+        {
+            fin.clear();
+            fin.open(cased);
+        }
+    }
+	replace_slashes(s);
+
+    if (!fin.is_open())
+    { // jeśli nie ma pliku
+        vmax = atoi(train.TrainName.c_str()); // nie ma pliku ale jest liczba
+        if (vmax > 10 && vmax < 200)
+        {
+            train.TTVmax = vmax; // Ra 2014-07: zamiast rozkładu można podać Vmax
+            train.UpdateVelocity(train.StationCount, vmax); // ograniczenie do prędkości startowej
+            conversionerror = 0;
+        }
+        else
+            conversionerror = -8; /*Ra: ten błąd jest niepotrzebny*/
+    }
+    else
+    { /*analiza rozkładu jazdy*/
+        timetable_data data;
+        data.TrainName = train.TrainName;
+        conversionerror = read_timetable( fin, data );
+        fin.close();
+        takeTimetable( train, data );
+    }
+    return conversionerror;
+}
+
+} // namespace
 
 bool TTrainParameters::LoadTTfile(std::string const &scnpath, int iPlus, double vmax)
 // wczytanie pliku-tabeli z rozkładem przesuniętym o (fPlus); (vMax) nie ma znaczenia
 {
-    std::string s;
-    std::ifstream fin;
-
     int conversionerror = 0;
     if (TrainName == "")
     { // jeśli pusty rozkład
@@ -306,55 +393,7 @@ bool TTrainParameters::LoadTTfile(std::string const &scnpath, int iPlus, double 
     }
     else
     {
-        s = scnpath + TrainName + ".txt";
-		replace_slashes(s);
-        // Ra 2014-09: ustalić zasady wyznaczenia pierwotnego pliku przy przesuniętych rozkładach
-        // (kolejny pociąg dostaje numer +2)
-        fin.open(s.c_str()); // otwieranie pliku
-        if (false == fin.is_open())
-        {
-            // the name of the train comes in lowercase, the file can be named in another case
-            if (auto const cased{FileCased(s)}; false == cased.empty())
-            {
-                fin.clear();
-                fin.open(cased);
-            }
-        }
-		replace_slashes(s);
-
-        if (!fin.is_open())
-        { // jeśli nie ma pliku
-            vmax = atoi(TrainName.c_str()); // nie ma pliku ale jest liczba
-            if (vmax > 10 && vmax < 200)
-            {
-                TTVmax = vmax; // Ra 2014-07: zamiast rozkładu można podać Vmax
-                UpdateVelocity(StationCount, vmax); // ograniczenie do prędkości startowej
-                conversionerror = 0;
-            }
-            else
-                conversionerror = -8; /*Ra: ten błąd jest niepotrzebny*/
-        }
-        else
-        { /*analiza rozkładu jazdy*/
-            timetable_data data;
-            data.TrainName = TrainName;
-            conversionerror = read_timetable( fin, data );
-            fin.close();
-            TrainName = data.TrainName;
-            TrainCategory = data.TrainCategory;
-            TrainLabel = data.TrainLabel;
-            Relation1 = data.Relation1;
-            Relation2 = data.Relation2;
-            RelationLabel1 = data.RelationLabel1;
-            RelationLabel2 = data.RelationLabel2;
-            BrakeRatio = data.BrakeRatio;
-            LocSeries = data.LocSeries;
-            LocLoad = data.LocLoad;
-            StationCount = data.StationCount;
-            for( auto i = 0; i <= MaxTTableSize; ++i ) {
-                static_cast<TMTableEntry &>( TimeTable[ i ] ) = data.TimeTable[ i ];
-            }
-        }
+        conversionerror = loadTimetable( *this, scnpath, vmax );
     }
     // jeśli nazwa pierwszego zgodna z relacją (bez względu na wielkość liter)
     if (conversionerror == 0 && timetable::starts_at( TimeTable[1].StationName, Relation1 ) && TimeTable[1].Ah < 0) // a nie podany czas przyjazdu
@@ -367,6 +406,9 @@ bool TTrainParameters::LoadTTfile(std::string const &scnpath, int iPlus, double 
     // potentially offset table times
     if( auto const timeoffset { static_cast<int>( Global.ScenarioTimeOffset * 60 ) + iPlus }; timeoffset != 0 ) // jeżeli jest przesunięcie rozkładu
     {
+        if( card ) {
+            card = timetable::MovedInTime( *card, timeoffset );
+        }
         long i_end = StationCount + 1;
         float adjustedtime; // do zwiększania czasu
         for (auto i = 1; i < i_end; ++i) // bez with, bo ciężko się przenosi na C++
@@ -454,26 +496,5 @@ void TTrainParameters::serialize( dictionary_source *Output ) const {
             Output->insert( stationlabel + "dm", timetableline.Dm );
             Output->insert( stationlabel + "tracks", timetableline.TrackNo );
         }
-    }
-}
-
-void TMTableTime::UpdateMTableTime(double deltaT)
-// dodanie czasu (deltaT) w sekundach, z przeliczeniem godziny
-{
-    mr += deltaT; // dodawanie sekund
-    while (mr >= 60.0) // przeliczenie sekund do właściwego przedziału
-    {
-        mr -= 60.0;
-        ++mm;
-    }
-    while (mm > 59) // przeliczenie minut do właściwego przedziału
-    {
-        mm -= 60;
-        ++hh;
-    }
-    while (hh > 23) // przeliczenie godzin do właściwego przedziału
-    {
-        hh -= 24;
-        ++dd; // zwiększenie numeru dnia
     }
 }

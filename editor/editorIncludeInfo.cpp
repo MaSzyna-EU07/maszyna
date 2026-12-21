@@ -8,6 +8,7 @@ http://mozilla.org/MPL/2.0/.
 */
 
 #include "stdafx.h"
+#include "utilities/stringhash.h"
 #include "editor/editorIncludeInfo.hpp"
 
 #include "utilities/Globals.h"
@@ -16,15 +17,20 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/translation.h"
 #include "editor/editorFormat.hpp"
 
+#include <array>
 #include <yaml-cpp/yaml.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <filesystem>
+#include <format>
 #include <future>
 #include <random>
 #include <set>
 #include <sstream>
+#include <string_view>
+#include <thread>
 #include <tuple>
 #include <unordered_map>
 
@@ -57,7 +63,13 @@ bool is_utf8(std::string const &Text, bool &HasExtended)
 			continue;
 		}
 		HasExtended = true;
-		auto const length{(lead & 0xE0) == 0xC0 ? 2 : (lead & 0xF0) == 0xE0 ? 3 : (lead & 0xF8) == 0xF0 ? 4 : 0};
+		auto const length{[lead] {
+			if ((lead & 0xE0) == 0xC0)
+				return 2;
+			if ((lead & 0xF0) == 0xE0)
+				return 3;
+			return (lead & 0xF8) == 0xF0 ? 4 : 0;
+		}()};
 		if (length == 0 || idx + length > Text.size())
 		{
 			return false;
@@ -194,26 +206,20 @@ std::vector<std::string> tokenize(std::string const &Text)
 			token.clear();
 		}
 	};
-	for (std::size_t idx = 0; idx < Text.size(); ++idx)
+	std::size_t idx{0};
+	while (idx < Text.size())
 	{
 		if (Text.compare(idx, 2, "//") == 0)
 		{
 			flush();
-			idx = Text.find('\n', idx);
-			if (idx == std::string::npos)
-			{
-				break;
-			}
+			// to the end of the line, or past the end of the text when it has none
+			idx = std::min(Text.find('\n', idx), Text.size());
 		}
 		else if (Text.compare(idx, 2, "/*") == 0)
 		{
 			flush();
-			idx = Text.find("*/", idx + 2);
-			if (idx == std::string::npos)
-			{
-				break;
-			}
-			++idx;
+			auto const end{Text.find("*/", idx + 2)};
+			idx = end == std::string::npos ? Text.size() : end + 1;
 		}
 		else if (Text[idx] == ' ' || Text[idx] == '\t' || Text[idx] == '\n' || Text[idx] == '\r' || Text[idx] == ';')
 		{
@@ -223,6 +229,7 @@ std::vector<std::string> tokenize(std::string const &Text)
 		{
 			token += Text[idx];
 		}
+		++idx;
 	}
 	flush();
 	return tokens;
@@ -366,7 +373,7 @@ int count_parameters(template_text const &Text)
 
 include_parameter &include_info::parameter(int const Id)
 {
-	auto lookup{std::find_if(std::begin(parameters), std::end(parameters), [=](include_parameter const &Parameter) { return Parameter.id >= Id; })};
+	auto lookup{std::ranges::find_if(parameters, [=](include_parameter const &Parameter) { return Parameter.id >= Id; })};
 	if (lookup == std::end(parameters) || lookup->id != Id)
 	{
 		lookup = parameters.emplace(lookup);
@@ -386,18 +393,51 @@ bool load(std::string const &File, include_info &Info, std::string &Error)
 	return read_template(File, text, Error) && parse(text, Info, Error);
 }
 
-bool save(std::string const &File, include_info const &Info, std::string &Error)
+namespace
 {
-	template_text text;
-	if (false == read_template(File, text, Error))
+// the entry of the description is set to the value, or taken out if the value is empty
+void setOrRemove(YAML::Node &Document, char const *Key, std::string const &Value)
+{
+	if (false == Value.empty())
 	{
-		return false;
+		Document[Key] = Value;
 	}
-	std::string yaml;
+	else
+	{
+		Document.remove(Key);
+	}
+}
+
+// the entry of a parameter, made from the one of the existing description with the same id, to keep the entries we don't know
+YAML::Node parameterEntry(YAML::Node &Document, include_parameter const &Parameter)
+{
+	YAML::Node entry{YAML::NodeType::Map};
+	if (auto const existing{Document["params"]}; existing.IsDefined() && existing.IsSequence())
+	{
+		for (auto const &candidate : existing)
+		{
+			if (candidate.IsMap() && candidate["id"].as<int>(0) == Parameter.id)
+			{
+				entry = YAML::Clone(candidate);
+				break;
+			}
+		}
+	}
+	entry["id"] = Parameter.id;
+	entry["role"] = Parameter.role.empty() ? std::string{"free"} : Parameter.role;
+	setOrRemove(entry, "label", Parameter.label);
+	setOrRemove(entry, "default", Parameter.value);
+	entry.SetStyle(YAML::EmitterStyle::Flow);
+	return entry;
+}
+
+// the description as yaml, from the existing one with the entries we don't know kept; false with Error if it can't be
+bool describe(std::string const &Existing, include_info const &Info, std::string &Yaml, std::string &Error)
+{
 	try
 	{
 		// start with the existing description, to keep the entries we don't know
-		auto document{YAML::Load(text.yaml)};
+		auto document{YAML::Load(Existing)};
 		if (false == document.IsNull() && false == document.IsMap())
 		{
 			Error = STR_C("the existing description isn't a list of named values");
@@ -407,55 +447,14 @@ bool save(std::string const &File, include_info const &Info, std::string &Error)
 		{
 			document["version"] = 1;
 		}
-		auto const set = [&](char const *Key, std::string const &Value) {
-			if (false == Value.empty())
-			{
-				document[Key] = Value;
-			}
-			else
-			{
-				document.remove(Key);
-			}
-		};
-		set("name", Info.name);
-		set("category", Info.category);
-		set("description", Info.description);
+		setOrRemove(document, "name", Info.name);
+		setOrRemove(document, "category", Info.category);
+		setOrRemove(document, "description", Info.description);
 
 		YAML::Node parameters{YAML::NodeType::Sequence};
 		for (auto const &parameter : Info.parameters)
 		{
-			YAML::Node entry{YAML::NodeType::Map};
-			if (auto const existing{document["params"]}; existing.IsDefined() && existing.IsSequence())
-			{
-				for (auto const &candidate : existing)
-				{
-					if (candidate.IsMap() && candidate["id"].as<int>(0) == parameter.id)
-					{
-						entry = YAML::Clone(candidate);
-						break;
-					}
-				}
-			}
-			entry["id"] = parameter.id;
-			entry["role"] = parameter.role.empty() ? std::string{"free"} : parameter.role;
-			if (false == parameter.label.empty())
-			{
-				entry["label"] = parameter.label;
-			}
-			else
-			{
-				entry.remove("label");
-			}
-			if (false == parameter.value.empty())
-			{
-				entry["default"] = parameter.value;
-			}
-			else
-			{
-				entry.remove("default");
-			}
-			entry.SetStyle(YAML::EmitterStyle::Flow);
-			parameters.push_back(entry);
+			parameters.push_back(parameterEntry(document, parameter));
 		}
 		if (parameters.size() > 0)
 		{
@@ -468,11 +467,27 @@ bool save(std::string const &File, include_info const &Info, std::string &Error)
 
 		YAML::Emitter emitter;
 		emitter << document;
-		yaml = emitter.c_str();
+		Yaml = emitter.c_str();
 	}
 	catch (YAML::Exception const &exception)
 	{
 		Error = format(STR_C("the existing description is malformed, fix or remove it first: %s"), exception.what());
+		return false;
+	}
+	return true;
+}
+} // namespace
+
+bool save(std::string const &File, include_info const &Info, std::string &Error)
+{
+	template_text text;
+	if (false == read_template(File, text, Error))
+	{
+		return false;
+	}
+	std::string yaml;
+	if (false == describe(text.yaml, Info, yaml, Error))
+	{
 		return false;
 	}
 	if (false == text.utf8)
@@ -532,15 +547,14 @@ bool event_names(std::string const &File, std::vector<std::string> &Names)
 {
 	Names.clear();
 	template_text text;
-	std::string error;
-	if (false == read_template(File, text, error))
+	if (std::string error; false == read_template(File, text, error))
 	{
 		return false;
 	}
 	auto const tokens{tokenize(text.content)};
 	for (std::size_t idx = 0; idx + 1 < tokens.size(); ++idx)
 	{
-		if (tokens[idx] == "event" && std::find(Names.begin(), Names.end(), tokens[idx + 1]) == Names.end())
+		if (tokens[idx] == "event" && std::ranges::find(Names, tokens[idx + 1]) == Names.end())
 		{
 			Names.push_back(tokens[idx + 1]);
 		}
@@ -552,8 +566,7 @@ bool switched_tracks(std::string const &File, std::vector<std::string> &Suffixes
 {
 	Suffixes.clear();
 	template_text text;
-	std::string error;
-	if (false == read_template(File, text, error))
+	if (std::string error; false == read_template(File, text, error))
 	{
 		return false;
 	}
@@ -563,7 +576,7 @@ bool switched_tracks(std::string const &File, std::vector<std::string> &Suffixes
 	// a drive has the events thrown by the keys and the map, (p1)+ and (p1)-, or moves a model, lights its lamps or throws a double switch at
 	// once; the sleepers or the ballast of a switch may throw it on their own events too, with nothing else, but they don't drive it
 	bool driven{false};
-	for (std::size_t idx = 0; idx + 2 < tokens.size() && false == driven; ++idx)
+	for (std::size_t idx = 0; idx + 2 < tokens.size(); ++idx)
 	{
 		if (tokens[idx] != "event")
 		{
@@ -572,6 +585,10 @@ bool switched_tracks(std::string const &File, std::vector<std::string> &Suffixes
 		auto const &name{tokens[idx + 1]};
 		auto const &kind{tokens[idx + 2]};
 		driven = (name.size() > first.size() && name.compare(0, first.size(), first) == 0 && (name.back() == '+' || name.back() == '-')) || (kind != "switch" && kind != "trackvel");
+		if (driven)
+		{
+			break;
+		}
 	}
 	if (false == driven)
 	{
@@ -584,7 +601,7 @@ bool switched_tracks(std::string const &File, std::vector<std::string> &Suffixes
 			continue;
 		}
 		auto suffix{tokens[idx + 4].substr(first.size())};
-		if (std::find(Suffixes.begin(), Suffixes.end(), suffix) == Suffixes.end())
+		if (std::ranges::find(Suffixes, suffix) == Suffixes.end())
 		{
 			Suffixes.push_back(std::move(suffix));
 		}
@@ -595,8 +612,7 @@ bool switched_tracks(std::string const &File, std::vector<std::string> &Suffixes
 bool switch_bed(std::string const &File)
 {
 	template_text text;
-	std::string error;
-	if (false == read_template(File, text, error))
+	if (std::string error; false == read_template(File, text, error))
 	{
 		return false;
 	}
@@ -617,8 +633,7 @@ bool signal_speeds(std::string const &File, std::vector<int> &Speeds)
 {
 	Speeds.clear();
 	template_text text;
-	std::string error;
-	if (false == read_template(File, text, error))
+	if (std::string error; false == read_template(File, text, error))
 	{
 		return false;
 	}
@@ -640,20 +655,19 @@ bool signal_speeds(std::string const &File, std::vector<int> &Speeds)
 			continue;
 		}
 		int own{0};
-		if (speed(tokens[idx + 1], own) && own != 0 && std::find(Speeds.begin(), Speeds.end(), own) == Speeds.end())
+		if (speed(tokens[idx + 1], own) && own != 0 && std::ranges::find(Speeds, own) == Speeds.end())
 		{
 			Speeds.push_back(own);
 		}
 	}
-	std::sort(Speeds.begin(), Speeds.end());
+	std::ranges::sort(Speeds);
 	return true;
 }
 
 int block_aspects(std::string const &File)
 {
 	template_text text;
-	std::string error;
-	if (false == read_template(File, text, error))
+	if (std::string error; false == read_template(File, text, error))
 	{
 		return 0;
 	}
@@ -671,8 +685,7 @@ int block_aspects(std::string const &File)
 void suggest(std::string const &File, include_info &Info)
 {
 	template_text text;
-	std::string error;
-	if (false == read_template(File, text, error))
+	if (std::string error; false == read_template(File, text, error))
 	{
 		return;
 	}
@@ -730,7 +743,7 @@ void suggest(std::string const &File, include_info &Info)
 
 std::string const directive_mark{"include "};
 
-bool automatic(std::string const &Role)
+bool automatic(std::string_view const Role)
 {
 	return Role == "name" || Role.starts_with("pos.") || Role.starts_with("rot.");
 }
@@ -742,13 +755,15 @@ bool complete(include_info const &Info, int const Parameters, std::string *Issue
 	{
 		issue = STR_C("the template needs a name");
 	}
-	for (auto id = 1; id <= Parameters && issue.empty(); ++id)
+	auto id{1};
+	while (id <= Parameters && issue.empty())
 	{
-		auto const lookup{std::find_if(std::begin(Info.parameters), std::end(Info.parameters), [=](include_parameter const &Parameter) { return Parameter.id == id; })};
+		auto const lookup{std::ranges::find_if(Info.parameters, [=](include_parameter const &Parameter) { return Parameter.id == id; })};
 		if (lookup == std::end(Info.parameters) || (false == automatic(lookup->role) && lookup->value.empty()))
 		{
 			issue = format(STR_C("(p%d) needs a default value, or a role filled in by the editor (name, pos.*, rot.*)"), id);
 		}
+		++id;
 	}
 	if (false == issue.empty() && Issue != nullptr)
 	{
@@ -759,21 +774,18 @@ bool complete(include_info const &Info, int const Parameters, std::string *Issue
 
 std::string normalized(std::string File)
 {
-	std::replace(File.begin(), File.end(), '\\', '/');
+	std::ranges::replace(File, '\\', '/');
 	return ToLower(File);
 }
 
 std::string number(double const Value)
 {
-	std::ostringstream converter;
-	converter.imbue(std::locale::classic());
-	converter << std::fixed << std::setprecision(3) << Value;
-	return converter.str();
+	return std::format("{:.3f}", Value);
 }
 
 int parameter_with_role(include_info const &Info, std::string const &Role)
 {
-	auto const lookup{std::find_if(std::begin(Info.parameters), std::end(Info.parameters), [&](include_parameter const &Parameter) { return Parameter.role == Role; })};
+	auto const lookup{std::ranges::find_if(Info.parameters, [&](include_parameter const &Parameter) { return Parameter.role == Role; })};
 	return lookup != std::end(Info.parameters) ? lookup->id : 0;
 }
 
@@ -789,7 +801,8 @@ bool parse_directive(std::string const &Directive, std::string &File, std::vecto
 			token.clear();
 		}
 	};
-	for (std::size_t idx = 0; idx < Directive.size(); ++idx)
+	std::size_t idx{0};
+	while (idx < Directive.size())
 	{
 		auto const character{Directive[idx]};
 		if (character == '\"')
@@ -806,21 +819,14 @@ bool parse_directive(std::string const &Directive, std::string &File, std::vecto
 		else if (Directive.compare(idx, 2, "//") == 0)
 		{
 			flush();
-			idx = Directive.find('\n', idx);
-			if (idx == std::string::npos)
-			{
-				break;
-			}
+			// to the end of the line, or past the end of the text when it has none
+			idx = std::min(Directive.find('\n', idx), Directive.size());
 		}
 		else if (Directive.compare(idx, 2, "/*") == 0)
 		{
 			flush();
-			idx = Directive.find("*/", idx + 2);
-			if (idx == std::string::npos)
-			{
-				break;
-			}
-			++idx;
+			auto const end{Directive.find("*/", idx + 2)};
+			idx = end == std::string::npos ? Directive.size() : end + 1;
 		}
 		else if (character == ' ' || character == '\t' || character == '\n' || character == '\r' || character == ';')
 		{
@@ -830,6 +836,7 @@ bool parse_directive(std::string const &Directive, std::string &File, std::vecto
 		{
 			token += character;
 		}
+		++idx;
 	}
 	flush();
 	if (tokens.size() < 3 || ToLower(tokens.front()) != "include" || tokens.back() != "end")
@@ -878,16 +885,16 @@ std::string directive(std::string const &File, include_info const &Info, int con
 	std::vector<std::string> values;
 	for (auto id = 1; id <= Parameters; ++id)
 	{
-		auto const lookup{std::find_if(std::begin(Info.parameters), std::end(Info.parameters), [=](include_parameter const &Parameter) { return Parameter.id == id; })};
+		auto const lookup{std::ranges::find_if(Info.parameters, [=](include_parameter const &Parameter) { return Parameter.id == id; })};
 		auto const role{lookup != std::end(Info.parameters) ? lookup->role : std::string{"free"}};
 		auto value{lookup != std::end(Info.parameters) ? lookup->value : std::string{}};
-		if (auto const given{Values.find("#" + std::to_string(id))}; given != Values.end())
+		if (auto const given{Values.find(std::format("#{}", id))}; given != Values.end())
 		{
 			value = given->second;
 		}
-		else if (auto const given{Values.find(role)}; given != Values.end())
+		else if (auto const byRole{Values.find(role)}; byRole != Values.end())
 		{
-			value = given->second;
+			value = byRole->second;
 		}
 		else if (role == "pos.x")
 		{
@@ -901,7 +908,7 @@ std::string directive(std::string const &File, include_info const &Info, int con
 		{
 			value = number(Location.z);
 		}
-		else if (role == "rot.y" && Yaw)
+		else if (role == "rot.y" && Yaw.has_value())
 		{
 			value = number(*Yaw);
 		}
@@ -925,9 +932,9 @@ std::string directive(std::string const &File, include_info const &Info, int con
 		{
 			// names have to be unique in the scenery. the default value, or the name of the template, makes them recognizable
 			static std::mt19937 engine{std::random_device{}()}; // NOSONAR
-			char suffix[16];
-			std::snprintf(suffix, sizeof(suffix), "_%08x", static_cast<unsigned int>(engine()));
-			value = (value.empty() ? std::filesystem::path(File).stem().string() : value) + suffix;
+			std::array<char, 16> suffix;
+			*std::format_to_n(suffix.data(), sizeof(suffix) - 1, "_{:08x}", static_cast<unsigned int>(engine())).out = '\0';
+			value = (value.empty() ? std::filesystem::path(File).stem().string() : value) + suffix.data();
 		}
 		values.emplace_back(value);
 	}
@@ -992,7 +999,7 @@ std::vector<found_template> find_templates(std::filesystem::path const &Root, st
 	std::vector<found_template> found;
 	std::error_code error;
 	// a folder linked into one of its own subfolders would lead the walk in circles
-	std::set<std::filesystem::path> folders{std::filesystem::canonical(Root, error)};
+	std::set folders{std::filesystem::canonical(Root, error)};
 	// NOTE: on an error the iterator turns into the end one. Folders linked into the scenery folder are a part of it
 	auto const options{std::filesystem::directory_options::skip_permission_denied | std::filesystem::directory_options::follow_directory_symlink};
 	for (std::filesystem::recursive_directory_iterator file{Root, options, error}, end; file != end && false == Stop; file.increment(error))
@@ -1043,6 +1050,7 @@ struct editorIncludeBank::search
 {
 	std::atomic<bool> stop{false};
 	std::future<std::vector<found_template>> result;
+	std::jthread worker; // runs the search; declared after the result, so it is joined first
 	std::chrono::steady_clock::time_point started{std::chrono::steady_clock::now()};
 
 	~search()
@@ -1070,7 +1078,9 @@ void editorIncludeBank::rescan()
 		return;
 	}
 	m_search = std::make_shared<search>();
-	m_search->result = std::async(std::launch::async, find_templates, std::filesystem::path(Global.asCurrentSceneryPath), std::cref(m_search->stop));
+	std::packaged_task<std::vector<found_template>()> scan{[path = std::filesystem::path(Global.asCurrentSceneryPath), stop = &m_search->stop]() { return find_templates(path, *stop); }};
+	m_search->result = scan.get_future();
+	m_search->worker = std::jthread{std::move(scan)};
 }
 
 bool editorIncludeBank::poll()
@@ -1083,10 +1093,10 @@ bool editorIncludeBank::poll()
 	auto const seconds{std::chrono::duration<double>(std::chrono::steady_clock::now() - m_search->started).count()};
 	m_search.reset();
 	// the node bank may hold one of the templates selected, the statements stay in place across the scans
-	std::unordered_map<std::string, std::shared_ptr<std::string>> statements;
+	std::unordered_map<std::string, std::shared_ptr<std::string>, string_hash, std::equal_to<>> statements;
 	for (auto &entry : m_entries)
 	{
-		statements.emplace(entry.file, entry.statement);
+		statements.try_emplace(entry.file, entry.statement);
 	}
 	m_entries.clear();
 	m_scanned = true;
@@ -1098,10 +1108,10 @@ bool editorIncludeBank::poll()
 			m_entries.back().statement = lookup->second;
 		}
 	}
-	std::sort(std::begin(m_entries), std::end(m_entries), [](include_entry const &Left, include_entry const &Right) { return Left.file < Right.file; });
+	std::ranges::sort(m_entries, [](include_entry const &Left, include_entry const &Right) { return Left.file < Right.file; });
 	index();
 	WriteLog(format("Editor: %zu templates found in the scenery directory in %.1f s, %zu of them described for the editor", m_entries.size(), seconds,
-	                static_cast<std::size_t>(std::count_if(std::begin(m_entries), std::end(m_entries), [](include_entry const &Entry) { return Entry.described; }))));
+	                static_cast<std::size_t>(std::ranges::count_if(m_entries, [](include_entry const &Entry) { return Entry.described; }))));
 	return true;
 }
 
@@ -1125,7 +1135,7 @@ void editorIncludeBank::index()
 			m_ready.emplace_back(idx);
 		}
 	}
-	std::sort(std::begin(m_ready), std::end(m_ready), [this](std::size_t const Left, std::size_t const Right) {
+	std::ranges::sort(m_ready, [this](std::size_t const Left, std::size_t const Right) {
 		auto const &left{m_entries[Left]};
 		auto const &right{m_entries[Right]};
 		return std::tie(left.category, left.name, left.file) < std::tie(right.category, right.name, right.file);
@@ -1135,10 +1145,9 @@ void editorIncludeBank::index()
 
 void editorIncludeBank::update(std::string const &File)
 {
-	auto const lookup{std::find_if(std::begin(m_entries), std::end(m_entries), [&](include_entry const &Entry) { return Entry.file == File; })};
-	if (lookup == std::end(m_entries))
+	if (auto const lookup{std::ranges::find_if(m_entries, [&](include_entry const &Entry) { return Entry.file == File; })}; lookup == std::end(m_entries))
 	{
-		m_entries.insert(std::upper_bound(std::begin(m_entries), std::end(m_entries), File, [](std::string const &Name, include_entry const &Entry) { return Name < Entry.file; }), examine(File));
+		m_entries.insert(std::ranges::upper_bound(m_entries, File, std::less{}, &include_entry::file), examine(File));
 	}
 	else
 	{

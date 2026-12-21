@@ -57,4 +57,11 @@ bool brake_acting(double Trainbrakeposition, double Localbrakeposition);
 // zero, as in shunting) it is the constant deceleration over the distance left
 double demand(approach const &Approach, brake_table const *Pneumatictable);
 
+// whether a train in the final approach to a stop, down a gradient, stops where it is rather than creeps on to the
+// point it aims at: down to walking pace (Velocity [km/h]) within the last metres short of that point, or past it
+// (Room [m], negative past it), on a descent (Gravity [m/s2], positive downhill). there the demand of the curve is
+// next to nothing; the pneumatic brake let off for it lets the gradient take the train again, and it crept on and
+// braked again, a release and an application at a time, for many seconds
+bool stops_where_it_is(double Velocity, double Room, double Gravity);
+
 } // namespace braking_curve

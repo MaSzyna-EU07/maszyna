@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/vulkan14/vulkan14passes.h"
 
 #include <algorithm>
+#include <optional>
 
 namespace vk14
 {
@@ -61,15 +62,13 @@ class swapchain
 	bool latency_sleep(VkSemaphore Semaphore, std::uint64_t Value) const;
 	// reflex: the point Marker of the frame with the id PresentId reached
 	void latency_marker(std::uint64_t PresentId, VkLatencyMarkerNV Marker) const;
-	void destroy();
+	void destroy() noexcept;
 
 	// the image of the frame Frame (index of the frame in flight), and Generated more for the frames generated from it, which are
 	// shown before it (as many of them as there is room for, generated_count())
 	acquire_result acquire(std::uint32_t const Frame, std::uint32_t const Generated = 0);
 	// the window has no size to draw into (minimized); the main thread only, as glfw wants
 	bool minimized() const;
-	// the image acquired, from undefined to cleared with Colour (linear) and ready to be shown
-	void record_clear(command_stream *Commands, glm::vec4 const &Colour) const;
 	// the image acquired and its view
 	VkImage image() const
 	{
@@ -113,7 +112,7 @@ class swapchain
 	// the most images of the generated frames it can acquire with an image (as made, within what the program may hold at once)
 	std::uint32_t generated_room() const
 	{
-		return std::min(m_generatedcapacity, m_acquirable - 1);
+		return std::min(m_generatedcapacity, generatedLimit() - 1);
 	}
 	// the images acquired for the generated frames of the frame, in the order they are shown
 	std::uint32_t generated_count() const
@@ -165,6 +164,11 @@ class swapchain
 	{
 		return m_srgb;
 	}
+	// the images can be copied from (a screenshot of the window as shown)
+	bool Readable() const
+	{
+		return readableImages;
+	}
 
   private:
 	// false: no swapchain, Reason says why (m_devicelost: the device is gone, anything else may be tried again); a minimized window
@@ -181,6 +185,10 @@ class swapchain
 	void destroy_retired(bool Now);
 	// whether the swapchain has to be made anew before the next image
 	bool outdated() const;
+	// the outdated swapchain made anew for acquire(): what acquire() ends with when it can't be had now, nothing when it goes on
+	std::optional<acquire_result> rebuildForAcquire();
+	// the images of the generated frames of the frame, acquired after the one drawn
+	void acquireGenerated(std::uint32_t Frame, std::uint32_t Generated);
 
 	instance const *m_instance{nullptr};
 	device const *m_device{nullptr};
@@ -197,6 +205,7 @@ class swapchain
 	// the settings the swapchain was made for
 	bool m_vsync{false};
 	bool m_srgb{false};
+	bool readableImages{false};
 	bool m_rebuild{false};
 	// the surface was lost and is made anew with the swapchain; the device is gone; the swapchain couldn't be had with the last frame
 	// (said in the log once)
@@ -221,6 +230,18 @@ class swapchain
 	// the generated frames: room for them, the images acquired for them in this frame
 	std::uint32_t m_generatedcapacity{0};
 	std::uint32_t m_acquirable{1};
+	// the images a frame may hold with the generated ones: past m_acquirable (moltenvk has 3 images, 2 of them the least it keeps) an
+	// acquire may wait without end, so those are acquired with a timeout, and one image is always left to the presentation
+	std::uint32_t generatedLimit() const
+	{
+		return std::max(m_acquirable, m_images.size() > 1 ? static_cast<std::uint32_t>(m_images.size()) - 1 : 1u);
+	}
+	// the acquires past m_acquirable which timed out in a row; from extra_patience on they are tried once in extra_retry frames
+	// (acquireGenerated())
+	static constexpr std::uint32_t extra_patience{8};
+	static constexpr std::uint32_t extra_retry{120};
+	std::uint32_t m_extratimeouts{0};
+	std::uint32_t m_extraskipped{0};
 	std::vector<std::uint32_t> m_generated;
 	// reflex: asked for, and on for the swapchain made
 	int m_lowlatency{0};

@@ -34,7 +34,7 @@ bool narrow_name(std::filesystem::path const &Path) {
 
 TEST_CASE("sleeper models: a file named outside of the code page is left out, the rest is listed") {
 	test::scratch_folder const folder{"sleeper_models"};
-	auto const root{folder.root()};
+	auto const &root{folder.root()};
 	write_model(root / "pkp" / "podklad_a.t3d", "Name: podklad\n");
 	write_model(root / "pkp" / "podrozjazd_b.t3d", "Name: begin\nName: main\nName: end\n");
 	auto const odd{root / "pkp" / std::filesystem::path{u8"podklad_\u4e2d.t3d"}};

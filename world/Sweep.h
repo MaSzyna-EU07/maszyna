@@ -20,7 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/scenenode.h"
 #include "world/Road.h"
 #include "world/Segment.h"
-#include "vehicle/DynObj.h"
+#include "model/materialdata.h"
 
 namespace scene
 {
@@ -163,12 +163,17 @@ class sweep_node : public scene::basic_node
 	static void gauge_along(std::vector<sample> &Samples);
 	void beside_switches(std::vector<sample> &Samples);
 	state m_state;
+	// the points of the samples: in the local axes at the first point of the curve on a curved body (world.planet, the view of
+	// rebuild_samples()), of the world on the plane
 	std::vector<sample> m_samples;
 	std::vector<double> m_distances;
-	mutable bool m_boundsvalid{false};
-	mutable bool m_boundsfound{false};
-	mutable bool m_edgefar{false};
-	mutable glm::dvec3 m_low{0.0}, m_high{0.0}, m_shift{0.0};
+	glm::dvec3 m_vieworigin{0.0}; // the origin of that view: the first point of the curve, in the world
+	mutable bool m_boundsvalid{false}; // NOSONAR: the editor reads the bounds on the UI thread only
+	mutable bool m_boundsfound{false}; // NOSONAR: the editor reads the bounds on the UI thread only
+	mutable bool m_edgefar{false}; // NOSONAR: the editor reads the bounds on the UI thread only
+	mutable glm::dvec3 m_low{0.0}; // NOSONAR: the editor reads the bounds on the UI thread only
+	mutable glm::dvec3 m_high{0.0}; // NOSONAR: the editor reads the bounds on the UI thread only
+	mutable glm::dvec3 m_shift{0.0}; // NOSONAR: the editor reads the bounds on the UI thread only
 	bool m_merged{false};
 	owned_shapes m_shapes;
 };
@@ -179,5 +184,5 @@ class sweep_table : public basic_table<sweep_node>
 
   public:
 	// generates geometry of the copies and puts it in the scene
-	void create_geometry(scene::scratch_data &Scratchpad);
+	void create_geometry(scene::scratch_data &Scratchpad) const;
 };

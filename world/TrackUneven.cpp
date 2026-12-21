@@ -21,6 +21,10 @@ double const switch_end_reach { 0.3 }; // how near an end of a path counts as be
 double const joint_reach { 0.2 }; // ends of joined paths further apart than this stay as they are, m
 double const joint_alike { 0.9 }; // ends of joined paths less alike in direction than this stay as they are, cosine
 
+// TTrack::read_only_scope of the thread: on, and a lazy value found unsettled in it
+thread_local bool t_readonly { false }; // NOSONAR(cpp:S5421) set by the scope, each thread has its own
+thread_local bool t_unsettled { false }; // NOSONAR(cpp:S5421) set by left_unsettled(), each thread has its own
+
 bool is_switch( TTrack const *Track ) {
 
     return Track != nullptr && Track->eType == tt_Switch && Track->SwitchExtension;
@@ -202,9 +206,34 @@ track_uneven::amounts TTrack::uneven_met( TTrack *Other, glm::dvec3 const &Point
     return Other->eType == tt_Switch ? Other->switch_uneven_at( Point ) : track_uneven::least( uneven_declared(), Other->uneven_declared() );
 }
 
+TTrack::read_only_scope::read_only_scope() {
+
+    t_readonly = true;
+    t_unsettled = false;
+}
+
+TTrack::read_only_scope::~read_only_scope() {
+
+    t_readonly = false;
+}
+
+bool TTrack::read_only_scope::unsettled() const {
+
+    return t_unsettled;
+}
+
+bool TTrack::left_unsettled() {
+
+    if( false == t_readonly ) {
+        return false;
+    }
+    t_unsettled = true;
+    return true;
+}
+
 TTrack::switch_stray const &TTrack::switch_uneven() {
 
-    if( m_switchstray.stamp != s_layoutstamp ) {
+    if( m_switchstray.stamp != s_layoutstamp && false == left_unsettled() ) {
         settle_switch_stray();
     }
     return m_switchstray;
@@ -279,7 +308,7 @@ double TTrack::rail_phase( double const Distance ) {
     if( joint_depth() <= 0.0 || fSoundDistance <= 2.0 * track_uneven::dip_reach ) {
         return -1.0;
     }
-    if( m_railrun.stamp != s_layoutstamp ) {
+    if( m_railrun.stamp != s_layoutstamp && false == left_unsettled() ) {
         settle_rail_run();
     }
     return track_uneven::rail_phase( m_railrun.origin + m_railrun.way * Distance, fSoundDistance );
@@ -386,7 +415,8 @@ void TTrack::share_joints() {
     if( eType == tt_Switch && SwitchExtension ) {
         // the profiles of the switch are made at the mean of the rolls of its paths as they meet the tracks joined, and turned from it
         // along each path (init_segments() bakes the mean of the rolls as designed)
-        float mean1, mean2;
+        float mean1;
+        float mean2;
         profile_rolls( mean1, mean2 );
         for( int path = 0; path < 2; ++path ) {
             SwitchExtension->Segments[ path ]->set_baked_roll( mean1 );

@@ -22,7 +22,7 @@ http://mozilla.org/MPL/2.0/.
 // the black box: a binary recording of a whole session, from which another program can replay it on the
 // map of the scenery. the player's train in detail (with what the AI would have done at the time, every
 // command, the autopilot, the signals passed), the other vehicles sparingly, the tracks and the signals
-// with the changes of the switches and the aspects. the layout of the file is described in blackbox_doc.md;
+// with the changes of the switches and the aspects. the layout of the file is described in docs/blackbox_doc.md;
 // this is only the writer, which doesn't know the simulation, so the tests can check what it writes
 namespace blackbox {
 
@@ -337,6 +337,7 @@ inline constexpr std::uint8_t collision{5};
 namespace derailment_phases {
 inline constexpr std::uint8_t left_track{0}; // it left the track
 inline constexpr std::uint8_t at_rest{1}; // it came to rest off the track
+inline constexpr std::uint8_t derailed{2}; // it derailed, by any model: written as it happens
 } // namespace derailment_phases
 
 // a vehicle off the track (physics.derailment new): as it leaves it, and where it comes to rest
@@ -352,6 +353,8 @@ struct derailment_state {
 	float roll{0.0f}; // [rad] of its body against the level, to the left positive; 90 degrees on its side
 	float travelled{0.0f}; // [m] on the ground since it left the rails
 	bool lying{false}; // on its side
+	std::uint8_t reason{0}; // what derailed it, finer: the code of derailment::reason (physics/derailment.h), 0 not known
+	std::string track; // name of the track it derailed on, empty for a track without one
 };
 
 struct vehicle_state {

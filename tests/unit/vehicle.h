@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -9,7 +10,7 @@
 
 #include <nlohmann/json.hpp>
 
-#include "McZapkie/MOVER.h"
+#include "physics/vehicle.h"
 
 namespace test {
 
@@ -36,9 +37,16 @@ public:
 	static definition load(std::string const &Name);
 	// tests/unit/data/fiz/<Path>.json
 	static definition fiz(std::string const &Path);
+	// a .fiz file of the repository, read as it is (<Path> from the root of the repository, docs/sm31_v1/411d.fiz say):
+	// what a branch proposes for the game's data, tested without a conversion. it can't be changed by set() or remove()
+	static definition source(std::string const &Path);
 
 	// sets the key of the section, adding either one when it's missing
 	definition &set(std::string const &Section, std::string const &Key, nlohmann::ordered_json const &Value);
+	// a set of couplings, as the number the definition writes
+	definition &set(std::string const &Section, std::string const &Key, CouplingSet const Value) {
+		return set(Section, Key, Value.Bits());
+	}
 	// drops the whole section, with its rows, or one key of it
 	definition &remove(std::string const &Section);
 	definition &remove(std::string const &Section, std::string const &Key);
@@ -52,6 +60,7 @@ public:
 private:
 	nlohmann::ordered_json m_sections = nlohmann::ordered_json::object();
 	std::string m_typename;
+	std::string m_source; // the text of a definition of source(); empty for the others
 };
 
 // conditions the vehicle runs in: straight track of the given friction and gradient (rise/run), under a
@@ -68,6 +77,7 @@ struct track {
 	double width{1.435};
 	double radius{0.0}; // of a curve [m], 0 straight
 	double cant{0.0}; // [rad]
+	double velocity{-1.0}; // the speed limit [km/h], negative without one
 	std::string name; // for the log
 };
 
@@ -83,8 +93,8 @@ class vehicle {
 public:
 	explicit vehicle(definition const &Definition, double Velocity = 0.0, std::string const &Name = "test", int Cab = 0);
 
-	TMoverParameters &mover() { return *m_mover; }
-	TMoverParameters *operator->() { return m_mover.get(); }
+	physics::Vehicle &physics() { return *m_physics; }
+	physics::Vehicle *operator->() { return m_physics.get(); }
 
 	// keeps the brake pipe at the given pressure [bar], as a locomotive coupled to the vehicle would;
 	// a negative value leaves the pipe alone
@@ -112,10 +122,10 @@ public:
 	double move(track const &Track, double Dt, TLocation const &Location, double Trainpipe);
 
 	// vehicle speed in kilometres per hour, negative when moving backwards
-	double speed() const { return m_mover->V * 3.6; }
+	double speed() const { return m_physics->V() * 3.6; }
 
 private:
-	std::unique_ptr<TMoverParameters> m_mover;
+	std::unique_ptr<physics::Vehicle> m_physics;
 	int m_cab{0};
 	double m_pipepressure{-1.0};
 	double m_reservoirpressure{-1.0};
@@ -129,12 +139,12 @@ private:
 // vehicles of a scene (vehicle_table::update()): each one finds its neighbour, then both take the forces, the
 // coupler and buffer ones among them (CouplerForce()), then both move and handle the collisions (CollisionDetect()).
 // they couple and part on their own, as the couplers let them; the speed of each runs along its own axis
-//   test::pair pair{moving, end::front, standing, end::rear, 1.0}; // 1 m apart
+//   test::pair pair{moving, VehicleEnd::front, standing, VehicleEnd::rear, 1.0}; // 1 m apart
 //   pair.run(5.0); // for 5 s
 //   CHECK(pair.coupled());
 class pair {
 public:
-	pair(vehicle &First, int FirstEnd, vehicle &Second, int SecondEnd, double Gap);
+	pair(vehicle &First, VehicleEnd FirstEnd, vehicle &Second, VehicleEnd SecondEnd, double Gap);
 	~pair();
 	pair(pair const &) = delete;
 	pair &operator=(pair const &) = delete;
@@ -148,14 +158,18 @@ public:
 	void run(double Seconds, track const &Track = {}, double Dt = 0.01);
 	// distance between the facing couplers [m], negative while the buffers are pressed in
 	double gap() const;
-	// type of the coupling between the vehicles, coupling::faux when they aren't coupled
-	int coupling() const;
-	bool coupled() const { return coupling() != coupling::faux; }
+	// type of the coupling between the vehicles, Coupling::none when they aren't coupled
+	CouplingSet coupling() const;
+	bool coupled() const { return false == coupling().Empty(); }
+
+	// called after each finding of the neighbours, which it may change: stands in for the ends of vehicles off the track
+	// meeting where they are (TDynamicObject::update_neighbours() with physics.derailment new), not along the track
+	std::function<void()> neighbours_found;
 
 private:
 	struct placement {
 		vehicle *owner{nullptr};
-		int end{0}; // the end facing the other vehicle
+		VehicleEnd end{VehicleEnd::front}; // the end facing the other vehicle
 		double position{0.0}; // of the middle of the vehicle along the track [m]
 		double heading{1.0}; // +1 when the vehicle runs forwards towards the growing position, -1 otherwise
 		std::vector<std::byte> standin; // what the other vehicle sees as this one, see vehicle.cpp

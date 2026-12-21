@@ -86,7 +86,18 @@ constexpr std::uint32_t SKY_OCCLUSION_HEIGHT_TEX = 31;
 constexpr std::uint32_t SKY_OCCLUSION_TEX = 32;
 // the probe of the cab drawn last, a small level of its albedo, which the drawing of the probe reads to tell where the windows are
 constexpr std::uint32_t CAB_PROBE_MASK_TEX = 33;
-constexpr std::uint32_t PASS_BINDING_COUNT = 34;
+// the drops and the rivulets of the cells of the glasses with rain (mat_rain_windscreen, rain_cells.comp): worked out once a frame
+// for every cell, so a glass only reads them
+constexpr std::uint32_t RAIN_CELLS_SSBO = 34;
+// the haze of the snow the vehicles throw up, a map around the camera the fog volume takes into its density (gfx.snow.wake,
+// gfx::SnowWakeField, gl::weather_ubs::snow_wake_*)
+constexpr std::uint32_t SNOW_WAKE_TEX = 35;
+// the exposure worked out on the gpu (gl::exposure_data), which the script screens drawn as displays undo
+constexpr std::uint32_t EXPOSURE_SSBO = 36;
+// the snow lying around the camera (gfx.snow, gfx::SnowDrifts): the cells of its drifts, worked out from the maps of the occlusion of
+// the sky (snow_drift.comp, snow_settle.comp), which the shading lays the snow by and the surface of the drifts is drawn with
+constexpr std::uint32_t SNOW_CELLS_TEX = 37;
+constexpr std::uint32_t PASS_BINDING_COUNT = 38;
 // the offsets of the bindings above with dynamic offsets, in the order of the bindings
 constexpr std::uint32_t PASS_DYNAMIC_OFFSETS = 6;
 // the textures of a material take the bindings of their units (#pragma texture(name, unit, ...)), 0 .. MAX_TEXTURES - 1

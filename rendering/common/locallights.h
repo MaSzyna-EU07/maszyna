@@ -19,6 +19,7 @@ namespace scene
 {
 class basic_region;
 class basic_cell;
+class basic_section;
 class basic_node;
 } // namespace scene
 namespace gfx
@@ -116,7 +117,7 @@ class local_lights
 	// line for the statistics of the debug panel
 	std::string info() const;
 	// controls and counters for the debug window
-	void draw_debug_ui();
+	void draw_debug_ui() const;
 
   private:
 	struct section_data
@@ -124,6 +125,13 @@ class local_lights
 		glm::vec3 center{0.f}; // middle of the bounds, model space
 		glm::vec3 extent{0.f}; // half the size of the bounds
 		bool has_light_points{false}; // the section holds light points, which light it in place of the one made for it
+		std::uint32_t version{0}; // of a whole model: its state the bounds are of (TModel3d::state_version())
+	};
+	// whether a model has light points, at a state of the model: the editor adds them and takes them away
+	struct model_lights
+	{
+		std::uint32_t version{0}; // TModel3d::state_version()
+		bool found{false};
 	};
 	struct cell_data
 	{
@@ -143,14 +151,18 @@ class local_lights
 	void add_light_point(TSubModel const &Submodel, glm::mat4 const &Transform, glm::dmat4 const &Placement, float Brightness);
 	// lights of the glowing points of a smt_Stars submodel of a scenery lamp (gfx_lights_stars), each one shining downwards
 	void add_lamp_points(TSubModel const &Submodel, glm::mat4 const &Transform, glm::dmat4 const &Placement, float Brightness);
+	void gather_scenery(glm::dvec3 const &Camera, scene::basic_region &Region, float const Range, float const Brightness, bool const Rebuild, unsigned int const Framestamp);
+	void gather_section(scene::basic_section &Section, glm::dvec3 const &Camera, float const Range, float const Brightness, bool const Rebuild, unsigned int const Framestamp);
 	void gather_instance(TAnimModel *Instance, glm::dvec3 const &Camera, float const Brightness, unsigned int const Framestamp);
 	void gather_vehicle(TDynamicObject *Vehicle, glm::dvec3 const &Camera, gfx::geometrybank_manager const &Geometry, float const Freespotbrightness, float const Compartmentbrightness);
 	void gather_cab_lights(gfx::geometrybank_manager const &Geometry);
+	// the flashlight of the player, when it's on (Global.flashlight), added by gather()
+	void add_flashlight();
 	bool has_light_points(TModel3d *Model);
 	cell_data const &cell_instances(scene::basic_cell &Cell, bool const Rebuild);
 	// the instances of the list with light points not yet in Added, appended to Lit
 	void add_lit_instances(std::vector<TAnimModel *> const &Instances, std::unordered_set<TAnimModel const *> &Added, std::vector<TAnimModel *> &Lit);
-	section_data const &section(TModel3d *Model, TSubModel *Section, gfx::geometrybank_manager const &Geometry);
+	section_data const &section(TModel3d const *Model, TSubModel *Section, gfx::geometrybank_manager const &Geometry);
 	section_data const &model_bounds(TModel3d *Model, gfx::geometrybank_manager const &Geometry);
 
 	std::vector<light> m_lights;
@@ -159,10 +171,10 @@ class local_lights
 	TDynamicObject const *m_cablampvehicle{nullptr};
 	// walk() goes through the cab model: its light points shine while they're visible, whatever the self-illumination threshold
 	bool m_walkcab{false};
-	std::unordered_map<TModel3d const *, bool> m_modellights; // whether the model has light points
+	std::unordered_map<TModel3d const *, model_lights> m_modellights; // whether the model has light points
 	std::unordered_map<scene::basic_cell const *, cell_data> m_cells;
 	std::unordered_map<TSubModel const *, section_data> m_sections; // compartments, by their submodel
-	std::unordered_map<TModel3d const *, section_data> m_models; // bounds of cab models
+	std::unordered_map<TModel3d const *, section_data> m_models; // bounds of cab models, at the state of the model
 	TAnimModel const *m_walkowner{nullptr}; // scenery instance whose light points walk() goes through; nullptr for vehicles
 	gfx::geometrybank_manager const *m_walkgeometry{nullptr}; // geometry of the models, for the glowing points of the lamps
 	bool m_editorseen{false}; // the editor was on in the last frame: the instance lists of the cells may have changed

@@ -10,11 +10,15 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include "scene/scenenode.h"
+#include "scene/scenerytext.h"
+#include "utilities/detachedcache.h"
 
 #include <filesystem>
 #include <limits>
 #include <map>
+#include <optional>
 #include <set>
+#include <unordered_map>
 
 namespace scene
 {
@@ -48,18 +52,6 @@ struct layer_context
 	// reverse of to_local()
 	glm::dvec3 to_world(glm::dvec3 Location) const;
 	bool matches(layer_context const &Other) const;
-};
-
-// location of a piece of text in a scenery file, as byte offsets
-struct source_span
-{
-	std::streamoff begin{-1};
-	std::streamoff end{-1};
-
-	bool valid() const
-	{
-		return begin >= 0 && end > begin;
-	}
 };
 
 // include directive bringing a scenery file into another one
@@ -149,7 +141,7 @@ struct shape_source
 // of these kinds are taken out of the files of the given layers and the given lines go into them instead, like the new definitions
 struct node_blocks
 {
-	std::set<std::string> kinds; // node types, lower case
+	std::set<std::string, std::less<>> kinds; // node types, lower case
 	std::map<layer_handle, std::vector<std::string>> lines;
 };
 
@@ -158,7 +150,15 @@ struct save_result
 	bool success{false};
 	std::vector<std::string> files; // names of saved files
 	std::vector<std::string> backups; // copies of the files made before they lost their ground
+	// the text each of files had before the save, in the order of files; none for a file the save made. for the journal of the
+	// saves the editor keeps beside the scenery
+	std::vector<std::optional<std::string>> previous;
 	std::string message; // summary, or cause of the failure
+	// what the save changed in the saved files, file by file in the order of files: the edits of a file made to its text as it was
+	// give its text as saved (ApplyEdits). empty if they couldn't be worked out
+	std::vector<SaveEdit> edits;
+	// the text of each of the saved files as it was before, in the order of files, empty for a file the save made; empty with edits
+	std::vector<std::string> before;
 };
 
 // holds scenery layers, established during load of scenery opened for editing (-edit)
@@ -381,6 +381,10 @@ class node_layers
 	void stat(layer_handle const Layer);
 	// finds the marked lines in the layer file
 	void scan(layer_handle const Layer);
+	// finds them in the text the layer file holds, as the save wrote it
+	void scan(layer_handle const Layer, std::string_view const content);
+	// drops the directives read of the includes in the layer files, which are read again when asked for
+	void forgetDirectives(std::vector<layer_handle> const &layers);
 	bool compose(save_state &State, layer_handle const Layer, composition &Output, int const Depth) const;
 	// members
 	std::vector<basic_layer> m_layers; // layer handle is index in the vector + 1
@@ -394,6 +398,10 @@ class node_layers
 	bool m_shapeserased{false}; // the binary terrain file holds shapes which the save drops
 	std::set<std::string> m_templates; // *.inc templates used by the scenery
 	std::vector<include_instance> m_instances; // includes of the templates; instance handle is index in the vector + 1
+	// the directives as read from the scenery files, by the include: the tools of the editor read them over and over, the files change
+	// only when saved
+	// directive() keeps the texts read from the files through a const node_layers; only the thread of the editor gets to them
+	detached_cache<std::unordered_map<instance_handle, std::string>> m_directives;
 	instance_handle m_instance{0}; // helper, include whose template is being loaded
 	bool m_initialized{false}; // helper, the scenario initialization was performed already
 	bool m_terraindirective{false};

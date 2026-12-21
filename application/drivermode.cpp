@@ -15,32 +15,43 @@ http://mozilla.org/MPL/2.0/.
 #include "application/application.h"
 #include "utilities/translation.h"
 #include "simulation/simulation.h"
+#include "simulation/scenerychunks.h"
 #include "simulation/simulationtime.h"
 #include "simulation/simulationenvironment.h"
 #include "simulation/simulationtest.h"
+#include "simulation/simulationsnapshotworld.h"
 #include "simulation/blackboxrecorder.h"
 #include "scene/scene.h"
 #include "rendering/lightarray.h"
 #include "rendering/particles.h"
+#include "environment/snowcover.h"
+#include "physics/weatherphysics.h"
+#include "world/catenary_arcing.h"
+#include "world/catenary_scene.h"
+#include <format>
+#include <typeinfo>
+#include "model/AnimModel.h"
 #include "vehicle/Train.h"
 #include "vehicle/Driver.h"
 #include "vehicle/DynObj.h"
 #include "model/Model3d.h"
 #include "world/Event.h"
+#include "world/deer.h"
+#include "world/sparrows.h"
+#include "world/ravens.h"
+#include "world/TrackPoint.h"
+#include "world/worldgeometry.h"
 #include "input/messaging.h"
 #include "utilities/Timer.h"
 #include "rendering/renderer.h"
 #include "utilities/Logs.h"
+#include "utilities/crashdump.h"
+#include "physics/vehicle.h"
+#include "simulation/fixedstep.h"
+#include "simulation/renderposes.h"
 
 #include <algorithm>
 
-/*
-namespace input {
-
-user_command command; // currently issued control command, if any
-
-}
-*/
 void driver_mode::drivermode_input::poll()
 {
 	if (telemetry)
@@ -66,13 +77,6 @@ void driver_mode::drivermode_input::poll()
 		zmq->poll();
 	}
 #endif
-	/*
-	    // TBD, TODO: wrap current command in object, include other input sources?
-	    input::command = (
-	        mouse.command() != user_command::none ?
-	            mouse.command() :
-	            keyboard.command() );
-	*/
 }
 
 bool driver_mode::drivermode_input::init()
@@ -112,12 +116,19 @@ std::string driver_mode::drivermode_input::binding_hints(std::pair<user_command,
 
 	auto const inputhintleft{keyboard.binding_hint(Commands.first)};
 	auto const inputhintright{keyboard.binding_hint(Commands.second)};
-	std::string inputhints = inputhintleft + (inputhintright.empty() ? "" : inputhintleft.empty() ? inputhintright : "] [" + inputhintright);
+	std::string inputhints = inputhintleft;
+	if (!inputhintright.empty())
+	{
+		if (inputhintleft.empty())
+			inputhints += inputhintright;
+		else
+			inputhints += "] [" + inputhintright;
+	}
 
 	return inputhints;
 }
 
-std::unordered_map<user_command, std::pair<user_command, user_command>> commandfallbacks = {
+std::unordered_map<user_command, std::pair<user_command, user_command>> const commandfallbacks = {
     {user_command::mastercontrollerset, {user_command::mastercontrollerincrease, user_command::mastercontrollerdecrease}},
     {user_command::secondcontrollerset, {user_command::secondcontrollerincrease, user_command::secondcontrollerdecrease}},
     {user_command::trainbrakeset, {user_command::trainbrakeincrease, user_command::trainbrakedecrease}},
@@ -134,17 +145,18 @@ std::unordered_map<user_command, std::pair<user_command, user_command>> commandf
 
 std::pair<user_command, user_command> driver_mode::drivermode_input::command_fallback(user_command const Command) const
 {
+	using enum user_command;
 
-	if (Command == user_command::none)
+	if (Command == none)
 	{
-		return {user_command::none, user_command::none};
+		return {none, none};
 	}
 
 	auto const lookup{commandfallbacks.find(Command)};
 
 	if (lookup == commandfallbacks.end())
 	{
-		return {user_command::none, user_command::none};
+		return {none, none};
 	}
 
 	return lookup->second;
@@ -166,6 +178,42 @@ bool driver_mode::init()
 // mode-specific update of simulation data. returns: false on error, true otherwise
 namespace {
 
+// lód na drutach dla iskrzenia pantografów (catenary_arcing::wire_ice): ile go zrywa styk; -1 bez pogody w fizyce (physics.weather)
+double arcing_wire_ice()
+{
+	auto const &settings{Global.physics_weather};
+	if (false == settings.enabled)
+		return -1.0;
+	auto const &snow{simulation::Environment.weather().snow()};
+	using enum snow_cover::ice_kind;
+	return weather_physics::contact_ice(settings, snow.wire_ice(glaze), snow.wire_ice(rime_hard), snow.wire_ice(rime_soft), snow.wire_ice(wet_snow));
+}
+
+// the state name of a disconnector of the catenary (0 closed, 1 open, 2 earthed), translated
+std::string disconnector_state_text(int const State)
+{
+	if (State == 2)
+		return STR("earthed");
+	return State == 1 ? STR("open") : STR("closed");
+}
+
+// a disconnector of the catenary under the cursor in the free camera (the user 2026-11-29): name, card, its state and the state a click
+// switches it to; empty for any other node
+std::string disconnector_tooltip(scene::basic_node const *Node)
+{
+	if (Node == nullptr || typeid(*Node) != typeid(TAnimModel))
+		return {};
+	std::string name;
+	std::string card;
+	int state{0};
+	int next{0};
+	if (false == catenary_disconnector_info(static_cast<TAnimModel const *>(Node), name, card, state, next))
+		return {};
+	auto const now{disconnector_state_text(state)};
+	auto const then{disconnector_state_text(next)};
+	return std::vformat(STR("Disconnector {} ({}): {} - LMB: {}"), std::make_format_args(name, card, now, then));
+}
+
 // the camera as the black box tells it: where it is and where it looks, as the heading of a vehicle
 blackbox::camera_state blackbox_camera(TCamera const &Camera, std::uint8_t const Mode, int const View) {
 	blackbox::camera_state state;
@@ -180,7 +228,7 @@ blackbox::camera_state blackbox_camera(TCamera const &Camera, std::uint8_t const
 	}
 	else {
 		// the yaw alone: 0 looks towards -z
-		state.heading = static_cast<float>(std::atan2(-std::sin(Camera.Angle.y), -std::cos(Camera.Angle.y)));
+		state.heading = std::atan2(-std::sin(Camera.Angle.y), -std::cos(Camera.Angle.y));
 	}
 	state.heading = std::remainder(state.heading, 2.0f * glm::pi<float>());
 	return state;
@@ -191,6 +239,8 @@ blackbox::camera_state blackbox_camera(TCamera const &Camera, std::uint8_t const
 bool driver_mode::update()
 {
 
+	// with physics.fixedstep the time of the simulation goes by its frames, not by the frames drawn
+	Timer::set_simulation_frames(fixed_step_on());
 	Timer::UpdateTimers(Global.iPause != 0);
 	Timer::subsystem.sim_total.start();
 
@@ -204,164 +254,25 @@ bool driver_mode::update()
 	simulation::Environment.update();
 	Timer::subsystem.sim_environment.stop();
 
-	if (deltatime != 0.0 || false == simulation::is_ready)
+	if (fixed_step_on())
 	{
-		// jak pauza, to nie ma po co tego przeliczać
-		simulation::Time.update(deltatime);
-
-		// fixed step, simulation time based updates
-		//  m_primaryupdateaccumulator += dt; // unused for the time being
-		m_secondaryupdateaccumulator += deltatime;
-		/*
-		    // NOTE: until we have no physics state interpolation during render, we need to rely on the old code,
-		    // as doing fixed step calculations but flexible step render results in ugly mini jitter
-		    // core routines (physics)
-		    int updatecount = 0;
-		    while( ( m_primaryupdateaccumulator >= m_primaryupdaterate )
-		         &&( updatecount < 20 ) ) {
-		        // no more than 20 updates per single pass, to keep physics from hogging up all run time
-		        Ground.Update( m_primaryupdaterate, 1 );
-		        ++updatecount;
-		        m_primaryupdateaccumulator -= m_primaryupdaterate;
-		    }
-		*/
-		int updatecount = 1;
-		if (deltatime > m_primaryupdaterate) // normalnie 0.01s
+		// the simulation in frames of its own, of fixed length, whatever the frames drawn. before it's ready it goes through once in
+		// each drawn frame without time passing, so that where it starts doesn't depend on how long the first drawn frames were
+		if (simulation::is_ready)
 		{
-			/*
-			        // NOTE: experimentally disabled physics update cap
-			        auto const iterations = std::ceil(dt / m_primaryupdaterate);
-			        updatecount = std::min( 20, static_cast<int>( iterations ) );
-			*/
-			updatecount = std::ceil(deltatime / m_primaryupdaterate);
-			/*
-			        // NOTE: changing dt wrecks things further down the code. re-acquire proper value later or cleanup here
-			        dt = dt / iterations; // Ra: fizykę lepiej by było przeliczać ze stałym krokiem
-			*/
-		}
-		auto const stepdeltatime{deltatime / updatecount};
-		// NOTE: updates are limited to 20, but dt is distributed over potentially many more iterations
-		// this means at count > 20 simulation and render are going to desync. is that right?
-		// NOTE: experimentally changing this to prevent the desync.
-		// TODO: test what happens if we hit more than 20 * 0.01 sec slices, i.e. less than 5 fps
-		Timer::subsystem.sim_dynamics.start();
-		if (true == Global.FullPhysics)
-		{
-			// mixed calculation mode, steps calculated in ~0.05s chunks
-			while (updatecount >= 5)
-			{
-				simulation::State.update(stepdeltatime, 5);
-				updatecount -= 5;
-			}
-			if (updatecount)
-			{
-				simulation::State.update(stepdeltatime, updatecount);
-			}
+			update_simulation_fixed(deltatime);
 		}
 		else
 		{
-			// simplified calculation mode; faster but can lead to errors
-			simulation::State.update(stepdeltatime, updatecount);
+			m_fixedstepaccumulator = 0.0;
+			update_simulation(0.0);
 		}
-		Timer::subsystem.sim_dynamics.stop();
-
-		// secondary fixed step simulation time routines
-		Timer::subsystem.sim_secondary.start();
-		while (m_secondaryupdateaccumulator >= m_secondaryupdaterate)
-		{
-
-			// awaria PoKeys mogła włączyć pauzę - przekazać informację
-			if (Global.iMultiplayer) // dajemy znać do serwera o wykonaniu
-				if (iPause != Global.iPause)
-				{ // przesłanie informacji o pauzie do programu nadzorującego
-					multiplayer::WyslijParam(5, 3); // ramka 5 z czasem i stanem zapauzowania
-					iPause = Global.iPause;
-				}
-
-			// TODO: generic shake update pass for vehicles within view range
-			if (Camera.m_owner != nullptr)
-			{
-				Camera.m_owner->update_shake(m_secondaryupdaterate);
-			}
-
-			m_secondaryupdateaccumulator -= m_secondaryupdaterate; // these should be inexpensive enough we have no cap
-		}
-		Timer::subsystem.sim_secondary.stop();
-
-		// variable step simulation time routines
-
-		if (false == Global.editor_enter_vehicle.empty())
-		{
-			auto const name{std::move(Global.editor_enter_vehicle)};
-			Global.editor_enter_vehicle.clear();
-			if (auto *dynamic{simulation::Vehicles.find(name)})
-			{
-				if (false == FreeFlyModeFlag)
-					InOutKey();
-				m_relay.post(user_command::entervehicle, 0.0, simulation::Train ? simulation::Train->id() : 0, GLFW_PRESS, 0, dynamic->GetPosition(), &dynamic->name());
-				change_train = dynamic->name();
-			}
-		}
-
-		if (!change_train.empty())
-		{
-			TTrain *train = simulation::Trains.find(change_train);
-			if (train)
-			{
-				Global.local_start_vehicle = change_train;
-				simulation::Train = train;
-				InOutKey();
-				m_relay.post(user_command::aidriverdisable, 0.0, 0.0, GLFW_PRESS, 0);
-				change_train.clear();
-			}
-		}
-
-		if (simulation::Train == nullptr && false == FreeFlyModeFlag)
-		{
-			// intercept cases when the driven train got removed after entering portal
-			InOutKey();
-		}
-
-		if (!FreeFlyModeFlag && simulation::Train->Dynamic() != Camera.m_owner)
-		{
-			// fixup camera after vehicle switch
-			CabView();
-		}
-
-		if (simulation::Train != nullptr)
-			TSubModel::iInstance = reinterpret_cast<std::uintptr_t>(simulation::Train->Dynamic());
-		else
-			TSubModel::iInstance = 0;
-
-		Timer::subsystem.sim_trains.start();
-		if (Global.trainThreads > 0)
-			simulation::Trains.updateAsync(deltatime);
-		else
-			simulation::Trains.update(deltatime);
-		Timer::subsystem.sim_trains.stop();
-		Timer::subsystem.sim_events.start();
-		simulation::Events.update();
-		simulation::Region->update_events();
-		Timer::subsystem.sim_events.stop();
-		Timer::subsystem.sim_lights.start();
-		simulation::Lights.update();
-		Timer::subsystem.sim_lights.stop();
-		{
-			// where the user looks from, for the black box
-			auto const &camera{DebugCameraFlag ? DebugCamera : Camera};
-			auto const mode{DebugCameraFlag      ? blackbox::camera_modes::debug :
-			                false == FreeFlyModeFlag ? blackbox::camera_modes::cab :
-			                m_externalview       ? blackbox::camera_modes::external :
-			                                       blackbox::camera_modes::free};
-			simulation::Blackbox.camera(blackbox_camera(camera, mode, mode == blackbox::camera_modes::external ? m_externalviewmode : 0),
-			    DebugCameraFlag ? nullptr : camera.m_owner);
-		}
-		simulation::Blackbox.update(deltatime);
-
-		if (Global.test.enabled && simulation::is_ready)
-		{
-			simulation::test().update(deltatime);
-		}
+	}
+	else if (deltatime != 0.0 || false == simulation::is_ready)
+	{
+		// nothing of a drawn frame is left over without fixed step, also after a snapshot taken with it was loaded
+		simulation::snapshot::frame_leftover_now(0.0);
+		update_simulation(deltatime);
 	}
 
 	// render time routines follow:
@@ -454,11 +365,16 @@ bool driver_mode::update()
 					set_tooltip(cabcontrol ? cabcontrol->pName : "");
 				}
 			}
-			if (Global.ControlPicking && FreeFlyModeFlag && DebugModeFlag)
+			if (Global.ControlPicking && FreeFlyModeFlag)
 			{
+				// a disconnector of the catenary under the cursor (the user 2026-11-29): its state and what a click does, also outside the debug
+				// mode; otherwise, in the debug mode, the name of the node
 				const auto sceneryNode = GfxRenderer->Pick_Node();
-				const std::string content = sceneryNode ? sceneryNode->tooltip() : "";
-				set_tooltip(content);
+				const auto tip{disconnector_tooltip(sceneryNode)};
+				if (false == tip.empty())
+					set_tooltip(tip);
+				else if (DebugModeFlag)
+					set_tooltip(sceneryNode ? sceneryNode->tooltip() : "");
 			}
 
 			runonce = true;
@@ -469,6 +385,10 @@ bool driver_mode::update()
 	Timer::subsystem.sim_ui.stop();
 
 	// variable step render time routines
+
+	// the frame is drawn as of now, the frames of the simulation it ran taken into account: the camera shakes and the vehicles are
+	// drawn by it
+	m_drawnleftover = simulation::fixed_step::drawn_leftover(m_fixedstepaccumulator, Timer::GetSinceUpdate(), Global.iPause != 0 ? 0.0 : Global.fTimeSpeed);
 
 	Timer::subsystem.sim_camera.start();
 	update_camera(deltarealtime);
@@ -484,14 +404,29 @@ bool driver_mode::update()
 	Timer::subsystem.switching.update();
 
 	Timer::subsystem.loop_audio.start();
-	simulation::Region->update_sounds();
+	// the test mode has no sound: the sounds of the scenery and of the vehicles aren't gone through. they draw from the local
+	// engine of Random() only (LocalRandom()), and clear the sound flags of the vehicles, which nothing else reads. nor do the rails sing
+	if (false == Global.test.enabled)
+	{
+		simulation::Region->update_sounds();
+		if (Global.RailSinging)
+		{
+			m_railsinging.update(deltarealtime);
+		}
+	}
+	// with world.chunks: the instances of the tiles of the surroundings around the camera. the test mode draws nothing, so its tiles
+	// stay unmade
+	if (false == Global.test.enabled)
+		simulation::update_chunks();
 	audio::renderer.update(Global.iPause ? 0.0 : deltarealtime);
 	Timer::subsystem.loop_audio.stop();
 
-	// NOTE: particle system runs on simulation time, but needs actual camera position to determine how to update each particle source
-	Timer::subsystem.loop_particles.start();
-	simulation::Particles.update();
-	Timer::subsystem.loop_particles.stop();
+	// with physics.fixedstep the smoke comes from where the vehicles are drawn, around Render()
+	if (false == fixed_step_on())
+		update_particles();
+	// iskrzenie pantografów: łuki gasną, iskry lecą (czas symulacji, 0 przy pauzie); lód na drutach z pogody w fizyce, gdy jest włączona
+	catenary_arcing::wire_ice(arcing_wire_ice());
+	catenary_arcing::update(Timer::GetDeltaTime());
 
 	Timer::subsystem.loop_renderer_update.start();
 	GfxRenderer->Update(deltarealtime);
@@ -504,7 +439,7 @@ bool driver_mode::update()
 		// edit session starts in the editor. the switch is made after the initial update on purpose, so the
 		// simulation state is set up the same way as when the editor is entered by hand right after the load
 		m_editorpending = false;
-		Application.push_mode(eu07_application::mode::editor);
+		push_editor();
 	}
 
 	return true;
@@ -513,12 +448,22 @@ bool driver_mode::update()
 // maintenance method, called when the mode is activated
 void driver_mode::enter()
 {
+	// the frames of the simulation are to come; the first one drawn ends the start (eu07_application::run)
+	crashdump::SetPhase(crashdump::Phase::firstFrame);
+	crashdump::SetVehicle(Global.local_start_vehicle);
 
-	TDynamicObject *nPlayerTrain{(Global.local_start_vehicle != "ghostview" ? simulation::Vehicles.find(Global.local_start_vehicle) : nullptr)};
+	TDynamicObject const *nPlayerTrain{(Global.local_start_vehicle != "ghostview" ? simulation::Vehicles.find(Global.local_start_vehicle) : nullptr)};
 
 	Camera.Init(Global.FreeCameraInit[0], Global.FreeCameraInitAngle[0], nullptr);
 	Global.pCamera = Camera;
 	Global.pDebugCamera = DebugCamera;
+
+	// the test mode has no sound, so the sound of the singing isn't made either
+	if (Global.RailSinging && Global.bSoundEnabled && false == Global.test.enabled)
+	{
+		// the sound of the singing rails takes a while to make: on a thread of its own, from now on
+		m_railsinging.begin();
+	}
 
 	FreeFlyModeFlag = true;
 	DebugCamera = Camera;
@@ -536,7 +481,6 @@ void driver_mode::enter()
 		Error("Bad scenario: failed to locate player train, \"" + Global.local_start_vehicle + "\"");
 	}
 
-	// if (!Global.bMultiplayer) //na razie włączone
 	{ // eventy aktywowane z klawiatury tylko dla jednego użytkownika
 		KeyEvents[0] = simulation::Events.FindEvent("keyctrl00");
 		KeyEvents[1] = simulation::Events.FindEvent("keyctrl01");
@@ -552,10 +496,13 @@ void driver_mode::enter()
 
 	Timer::ResetTimers();
 
+	// the scenery is loaded and nothing runs yet: the state saved in a snapshot goes over it (--load-snapshot)
+	simulation::snapshot::start();
+
 	if (Global.test.enabled)
 	{
 		// the test runs as fast as it can compute, in steps of fixed length, so that runs on different machines agree
-		Timer::set_fixed_step(simulation::test_manager::frame_step);
+		Timer::set_fixed_step(simulation::test_frame_step(Global.test.step));
 		simulation::test().start();
 	}
 
@@ -565,7 +512,19 @@ void driver_mode::enter()
 }
 
 // maintenance method, called when the mode is deactivated
-void driver_mode::exit() {}
+void driver_mode::exit()
+{
+	// the scenery may change in the other mode (the editor), so the singing lets go of the tracks it follows
+	m_railsinging.stop();
+	// the other modes keep the time of the simulation by the frames drawn
+	Timer::set_simulation_frames(false);
+}
+
+void driver_mode::push_editor()
+{
+	m_railsinging.stop();
+	Application.push_mode(eu07_application::mode::editor);
+}
 
 void driver_mode::on_key(int const Key, int const Scancode, int const Action, int const Mods)
 {
@@ -576,10 +535,8 @@ void driver_mode::on_key(int const Key, int const Scancode, int const Action, in
 	Global.altState = Mods & GLFW_MOD_ALT ? true : false;
 #endif
 
-	bool anyModifier = Mods & (GLFW_MOD_SHIFT | GLFW_MOD_CONTROL | GLFW_MOD_ALT);
-
 	// give the ui first shot at the input processing...
-	if (!anyModifier && true == m_userinterface->on_key(Key, Action))
+	if (bool const anyModifier = Mods & (GLFW_MOD_SHIFT | GLFW_MOD_CONTROL | GLFW_MOD_ALT); !anyModifier && true == m_userinterface->on_key(Key, Action))
 	{
 		return;
 	}
@@ -594,14 +551,11 @@ void driver_mode::on_key(int const Key, int const Scancode, int const Action, in
 		return;
 	}
 
-	if (true == Global.InputMouse && (Key == GLFW_KEY_LEFT_ALT || Key == GLFW_KEY_RIGHT_ALT))
+	// if the alt key was pressed toggle control picking mode and set matching cursor behaviour
+	if (true == Global.InputMouse && (Key == GLFW_KEY_LEFT_ALT || Key == GLFW_KEY_RIGHT_ALT) && Action == GLFW_PRESS)
 	{
-		// if the alt key was pressed toggle control picking mode and set matching cursor behaviour
-		if (Action == GLFW_PRESS)
-		{
-			// toggle picking mode
-			set_picking(Global.shiftState ? true : Global.ctrlState ? false : !Global.ControlPicking);
-		}
+		// toggle picking mode
+		set_picking(Global.shiftState || (!Global.ctrlState && !Global.ControlPicking));
 	}
 
 	if (Action != GLFW_RELEASE)
@@ -659,14 +613,243 @@ bool driver_mode::is_command_processor() const
 	return true;
 }
 
+// the simulation of a frame of Deltatime seconds: the physics in steps of 10 ms, the cabs, the events, the lights and the rest of
+// what runs in simulation time
+void driver_mode::update_simulation(double const deltatime)
+{
+	// jak pauza, to nie ma po co tego przeliczać
+	simulation::Time.update(deltatime);
+	// with world.regions: the regions of the logic the vehicles came near load ahead of the step which may take them there
+	simulation::State.update_regions(deltatime);
+
+	// fixed step, simulation time based updates
+	//  m_primaryupdateaccumulator += dt; // unused for the time being
+	m_secondaryupdateaccumulator += deltatime;
+	int updatecount = 1;
+	if (deltatime > m_primaryupdaterate) // normalnie 0.01s
+	{
+		updatecount = static_cast<int>(std::ceil(deltatime / m_primaryupdaterate));
+	}
+	auto const stepdeltatime{deltatime / updatecount};
+	// NOTE: updates are limited to 20, but dt is distributed over potentially many more iterations
+	// this means at count > 20 simulation and render are going to desync. is that right?
+	// NOTE: experimentally changing this to prevent the desync.
+	// TODO: test what happens if we hit more than 20 * 0.01 sec slices, i.e. less than 5 fps
+	Timer::subsystem.sim_dynamics.start();
+	if (true == Global.FullPhysics)
+	{
+		// mixed calculation mode, steps calculated in ~0.05s chunks
+		while (updatecount >= 5)
+		{
+			simulation::State.update(stepdeltatime, 5);
+			updatecount -= 5;
+		}
+		if (updatecount)
+		{
+			simulation::State.update(stepdeltatime, updatecount);
+		}
+	}
+	else
+	{
+		// simplified calculation mode; faster but can lead to errors
+		simulation::State.update(stepdeltatime, updatecount);
+	}
+	Timer::subsystem.sim_dynamics.stop();
+
+	// secondary fixed step simulation time routines
+	Timer::subsystem.sim_secondary.start();
+	while (m_secondaryupdateaccumulator >= m_secondaryupdaterate)
+	{
+
+		// awaria PoKeys mogła włączyć pauzę - przekazać informację
+		if (Global.iMultiplayer) // dajemy znać do serwera o wykonaniu
+			if (iPause != Global.iPause)
+			{ // przesłanie informacji o pauzie do programu nadzorującego
+				multiplayer::WyslijParam(5, 3); // ramka 5 z czasem i stanem zapauzowania
+				iPause = Global.iPause;
+			}
+
+		// TODO: generic shake update pass for vehicles within view range
+		if (Camera.m_owner != nullptr)
+		{
+			Camera.m_owner->update_shake(m_secondaryupdaterate);
+		}
+
+		m_secondaryupdateaccumulator -= m_secondaryupdaterate; // these should be inexpensive enough we have no cap
+	}
+	Timer::subsystem.sim_secondary.stop();
+
+	// variable step simulation time routines
+
+	if (false == Global.editor_enter_vehicle.empty())
+	{
+		auto const name{std::move(Global.editor_enter_vehicle)};
+		Global.editor_enter_vehicle.clear();
+		if (auto *dynamic{simulation::Vehicles.find(name)})
+		{
+			if (false == FreeFlyModeFlag)
+				InOutKey();
+			m_relay.post(user_command::entervehicle, 0.0, simulation::Train ? simulation::Train->id() : 0, GLFW_PRESS, 0, dynamic->GetPosition(), &dynamic->name());
+			change_train = dynamic->name();
+		}
+	}
+
+	if (!change_train.empty())
+	{
+		TTrain *train = simulation::Trains.find(change_train);
+		if (train)
+		{
+			Global.local_start_vehicle = change_train;
+			simulation::Train = train;
+			InOutKey();
+			m_relay.post(user_command::aidriverdisable, 0.0, 0.0, GLFW_PRESS, 0);
+			change_train.clear();
+		}
+	}
+
+	if (simulation::Train == nullptr && false == FreeFlyModeFlag)
+	{
+		// intercept cases when the driven train got removed after entering portal
+		InOutKey();
+	}
+
+	if (!FreeFlyModeFlag && simulation::Train->Dynamic() != Camera.m_owner)
+	{
+		// fixup camera after vehicle switch
+		CabView();
+	}
+
+	if (simulation::Train != nullptr)
+		TSubModel::iInstance = reinterpret_cast<std::uintptr_t>(simulation::Train->Dynamic());
+	else
+		TSubModel::iInstance = 0;
+
+	Timer::subsystem.sim_trains.start();
+	if (Global.trainThreads > 0)
+		simulation::Trains.updateAsync(deltatime);
+	else
+		simulation::Trains.update(deltatime);
+	Timer::subsystem.sim_trains.stop();
+	Timer::subsystem.sim_events.start();
+	simulation::Events.update();
+	simulation::Region->update_events();
+	simulation::TrackPoints.FollowCells();
+	Timer::subsystem.sim_events.stop();
+	Timer::subsystem.sim_lights.start();
+	simulation::Lights.update();
+	Timer::subsystem.sim_lights.stop();
+	simulation::Deer.update(deltatime);
+	simulation::Sparrows.Update(deltatime);
+	simulation::Ravens.Update(deltatime);
+	{
+		// where the user looks from, for the black box
+		auto const &camera{DebugCameraFlag ? DebugCamera : Camera};
+		auto const mode{DebugCameraFlag      ? blackbox::camera_modes::debug :
+		                false == FreeFlyModeFlag ? blackbox::camera_modes::cab :
+		                m_externalview       ? blackbox::camera_modes::external :
+		                                       blackbox::camera_modes::free};
+		simulation::Blackbox.camera(blackbox_camera(camera, mode, mode == blackbox::camera_modes::external ? m_externalviewmode : 0),
+		    DebugCameraFlag ? nullptr : camera.m_owner);
+	}
+	simulation::Blackbox.update(deltatime);
+
+	if (Global.test.enabled && simulation::is_ready)
+	{
+		simulation::test().update(deltatime);
+	}
+	// the frame is complete: the snapshots asked for at this time are taken (--snapshot-at)
+	simulation::snapshot::update();
+}
+
+// with physics.fixedstep: the frames of the simulation, each simulation::fixed_step::frame long, the time of the drawn frame gives,
+// with what the frames before left. the clocks go by these frames while they run. the poses of the vehicles before the last of them
+// are kept, for the vehicles to be drawn between them and the poses after it. not in the test mode, which draws nothing: without them
+// the vehicles are drawn where they are (render_poses::apply())
+void driver_mode::update_simulation_fixed(double const Deltatime)
+{
+	// a run loaded from a snapshot goes on with the time the run it was taken in hadn't yet run in frames of the simulation
+	if (auto const loaded{simulation::snapshot::take_loaded_frame_leftover()}; loaded.has_value())
+		m_fixedstepaccumulator = *loaded;
+	auto const plan{simulation::fixed_step::plan_frames(m_fixedstepaccumulator, Deltatime, Global.fTimeSpeed)};
+	m_fixedstepaccumulator = plan.leftover;
+	// the snapshots due are taken once the drawn frame has run all its frames of the simulation, not between them: a run loaded
+	// from one starts with a drawn frame of its own, which would do once more what a drawn frame does once (the weather, the
+	// number drawn for the sync of the network), and would run its frames at other times of the drawn frames
+	simulation::snapshot::hold(true);
+	for (int frame = 0; frame < plan.frames; ++frame)
+	{
+		auto const last{frame + 1 == plan.frames && false == Global.test.enabled};
+		if (last)
+		{
+			Timer::subsystem.sim_poses.start();
+			simulation::RenderPoses().before_frame();
+			Timer::subsystem.sim_poses.stop();
+		}
+		Timer::begin_simulation_frame(simulation::fixed_step::frame);
+		update_simulation(simulation::fixed_step::frame);
+		Timer::end_simulation_frame();
+		if (last)
+			simulation::RenderPoses().after_frame();
+	}
+	simulation::snapshot::hold(false);
+	simulation::snapshot::frame_leftover_now(m_fixedstepaccumulator);
+	simulation::snapshot::update();
+}
+
+// with physics.fixedstep: not in a network session, whose machines would step the same time in different ways when only some of them
+// have it on in their eu07.ini
+bool driver_mode::fixed_step_on()
+{
+	return Global.physics_fixedstep && Global.network_servers.empty() && (false == Global.network_client.has_value());
+}
+
+void driver_mode::update_particles()
+{
+	// NOTE: particle system runs on simulation time, but needs actual camera position to determine how to update each particle source
+	// nor smoke in the test mode, which draws nothing: the particles draw from the local engine of Random() only
+	Timer::subsystem.loop_particles.start();
+	if (false == Global.test.enabled)
+		simulation::Particles.update();
+	Timer::subsystem.loop_particles.stop();
+}
+
+void driver_mode::begin_render()
+{
+	if (false == fixed_step_on())
+		return;
+	if (simulation::is_ready)
+	{
+		// the eye of the trackside view stands by the track: only where it looks goes with the vehicle
+		auto const rides{false == (consist_view_active() && m_externalviewmode == view::trackside)};
+		simulation::RenderPoses().apply(m_drawnleftover, Global.pCamera, rides);
+	}
+	update_particles();
+}
+
+void driver_mode::end_render()
+{
+	simulation::RenderPoses().restore(Global.pCamera);
+}
+
 double driver_mode::shake_fraction() const
 {
+	// with physics.fixedstep the steps of the shake come with the frames of the simulation, each of which leaves its accumulator
+	// empty: the shake goes between them as the vehicles do
+	if (fixed_step_on())
+		return simulation::fixed_step::drawn_fraction(m_drawnleftover);
 	// how far the simulation time has got from the last step of the shake towards the next one
 	return std::clamp(m_secondaryupdateaccumulator / m_secondaryupdaterate, 0.0, 1.0);
 }
 
 void driver_mode::update_camera(double const Deltatime)
 {
+
+	if (Global.CameraTeleport)
+	{
+		auto const location{*Global.CameraTeleport};
+		Global.CameraTeleport.reset();
+		teleport_camera(location);
+	}
 
 	auto *controlled = simulation::Train ? simulation::Train->Dynamic() : nullptr;
 
@@ -681,7 +864,7 @@ void driver_mode::update_camera(double const Deltatime)
 				if (controlled && glm::length2(controlled->GetPosition() - Camera.Pos) < sq(1500)) // length2 is better than length for comparing because it does not require sqrt function
 				{
 					// gdy bliżej niż 1.5km
-					Camera.LookAt = controlled->GetPosition() + 0.4 * controlled->VectorUp() * controlled->MoverParameters->Dim.H;
+					Camera.LookAt = controlled->GetPosition() + 0.4 * controlled->VectorUp() * controlled->physics->Dim.H;
 				}
 				else
 				{
@@ -701,7 +884,7 @@ void driver_mode::update_camera(double const Deltatime)
 					if (d)
 						pDynamicNearest = d; // zmiana na nowy, jeśli coś znaleziony niepusty
 					if (pDynamicNearest)
-						Camera.LookAt = pDynamicNearest->GetPosition() + 0.4 * pDynamicNearest->VectorUp() * pDynamicNearest->MoverParameters->Dim.H;
+						Camera.LookAt = pDynamicNearest->GetPosition() + 0.4 * pDynamicNearest->VectorUp() * pDynamicNearest->physics->Dim.H;
 				}
 				Camera.RaLook(); // jednorazowe przestawienie kamery
 			}
@@ -785,10 +968,6 @@ void driver_mode::update_camera(double const Deltatime)
 	else if (simulation::Train != nullptr && controlled != nullptr && Camera.m_owner != nullptr && false == DebugCameraFlag)
 	{
 		// jeśli jazda w kabinie, przeliczyć trzeba parametry kamery
-		/*
-		        auto tempangle = controlled->VectorFront() * ( controlled->MoverParameters->CabOccupied == -1 ? -1 : 1 );
-		        double modelrotate = atan2( -tempangle.x, tempangle.z );
-		*/
 		if (false == FreeFlyModeFlag && true == Global.ctrlState && (m_input.keyboard.key(GLFW_KEY_LEFT) != GLFW_RELEASE || m_input.keyboard.key(GLFW_KEY_RIGHT) != GLFW_RELEASE))
 		{
 			// jeśli lusterko lewe albo prawe (bez rzucania na razie)
@@ -798,7 +977,7 @@ void driver_mode::update_camera(double const Deltatime)
 			// Camera.Yaw powinno być wyzerowane, aby po powrocie patrzeć do przodu
 			Camera.Pos = controlled->GetPosition() + simulation::Train->MirrorPosition(lr); // pozycja lusterka // NOSONAR
 			Camera.Angle.y = 0; // odchylenie na bok od Camera.LookAt
-			if (simulation::Train->Occupied()->CabOccupied == 0)
+			if (simulation::Train->Occupied()->CabOccupied() == 0)
 			{
 				// gdy w korytarzu
 				Camera.LookAt = Camera.Pos - simulation::Train->GetDirection();
@@ -806,21 +985,17 @@ void driver_mode::update_camera(double const Deltatime)
 			else if (Global.shiftState)
 			{
 				// patrzenie w bok przez szybę
-				Camera.LookAt = Camera.Pos - (lr ? -1.0 : 1.0) * controlled->VectorLeft() * (double)simulation::Train->Occupied()->CabOccupied;
+				Camera.LookAt = Camera.Pos - (lr ? -1.0 : 1.0) * controlled->VectorLeft() * (double)simulation::Train->Occupied()->CabOccupied();
 			}
 			else
 			{ // patrzenie w kierunku osi pojazdu, z uwzględnieniem kabiny - jakby z lusterka,
 				// ale bez odbicia
-				Camera.LookAt = Camera.Pos - simulation::Train->GetDirection() * (double)simulation::Train->Occupied()->CabOccupied; //-1 albo 1
+				Camera.LookAt = Camera.Pos - simulation::Train->GetDirection() * (double)simulation::Train->Occupied()->CabOccupied(); //-1 albo 1
 			}
 			auto const *dynamic{simulation::Train->Dynamic()};
-			auto const shakeangles{dynamic->shake_angles(dynamic->shake_between(shake_fraction()))};
-			Camera.Angle.x = 0.5 * shakeangles.second; // hustanie kamery przod tyl
-			Camera.Angle.z = shakeangles.first; // hustanie kamery na boki
-			/*
-			            Camera.Roll = std::atan( simulation::Train->pMechShake.x * simulation::Train->BaseShake.angle_scale.x ); // hustanie kamery na boki
-			            Camera.Pitch = 0.5 * std::atan( simulation::Train->vMechVelocity.z * simulation::Train->BaseShake.angle_scale.z ); // hustanie kamery przod tyl
-			*/
+			auto const [shakeroll, shakepitch]{dynamic->shake_angles(dynamic->shake_between(shake_fraction()))};
+			Camera.Angle.x = static_cast<float>(0.5 * shakepitch); // hustanie kamery przod tyl
+			Camera.Angle.z = static_cast<float>(shakeroll); // hustanie kamery na boki
 			Camera.vUp = controlled->VectorUp();
 		}
 		else
@@ -845,28 +1020,11 @@ void driver_mode::update_camera(double const Deltatime)
 			if (!Global.iPause)
 			{
 				// podczas pauzy nie przeliczać kątów przypadkowymi wartościami
-				auto const shakeangles{Camera.m_owner->shake_angles(shake)};
-				Camera.Angle.x -= 0.5 * shakeangles.second; // hustanie kamery przod tyl
-				Camera.Angle.z = shakeangles.first; // hustanie kamery na boki
-				/*
-				                Camera.Roll = std::atan( simulation::Train->vMechVelocity.x * simulation::Train->BaseShake.angle_scale.x ); // hustanie kamery na boki
-				                Camera.Pitch -= 0.5 * atan( simulation::Train->vMechVelocity.z * simulation::Train->BaseShake.angle_scale.z ); // hustanie kamery przod tyl
-				*/
+				auto const [shakeroll, shakepitch]{Camera.m_owner->shake_angles(shake)};
+				Camera.Angle.x = static_cast<float>(Camera.Angle.x - 0.5 * shakepitch); // hustanie kamery przod tyl
+				Camera.Angle.z = static_cast<float>(shakeroll); // hustanie kamery na boki
 			}
-			/*
-			            // ABu011104: rzucanie pudlem
-			            vector3 temp;
-			            if( abs( Train->pMechShake.y ) < 0.25 )
-			                temp = vector3( 0, 0, 6 * Train->pMechShake.y );
-			            else if( ( Train->pMechShake.y ) > 0 )
-			                temp = vector3( 0, 0, 6 * 0.25 );
-			            else
-			                temp = vector3( 0, 0, -6 * 0.25 );
-			            if( Controlled )
-			                Controlled->ABuSetModelShake( temp );
-			            // ABu: koniec rzucania
-			*/
-			if (simulation::Train->Occupied()->CabOccupied == 0)
+			if (simulation::Train->Occupied()->CabOccupied() == 0)
 			{
 				// gdy w korytarzu
 				Camera.LookAt = Camera.m_owner->GetWorldPosition(Camera.m_owneroffset) + Camera.m_owner->VectorFront() * 5.0;
@@ -874,7 +1032,7 @@ void driver_mode::update_camera(double const Deltatime)
 			else
 			{
 				// patrzenie w kierunku osi pojazdu, z uwzględnieniem kabiny
-				Camera.LookAt = Camera.m_owner->GetWorldPosition(Camera.m_owneroffset) + Camera.m_owner->VectorFront() * 5.0 * (double)simulation::Train->Occupied()->CabOccupied; //-1 albo 1
+				Camera.LookAt = Camera.m_owner->GetWorldPosition(Camera.m_owneroffset) + Camera.m_owner->VectorFront() * 5.0 * (double)simulation::Train->Occupied()->CabOccupied(); //-1 albo 1
 			}
 			Camera.vUp = simulation::Train->GetUp();
 		}
@@ -1044,9 +1202,8 @@ void driver_mode::OnKeyDown(int cKey)
 					Global.FreeCameraInit[i] = Camera.Pos;
 					Global.FreeCameraInitAngle[i] = Camera.Angle;
 					// logowanie, żeby można było do scenerii przepisać
-					WriteLog("camera " + std::to_string(Global.FreeCameraInit[i].x) + " " + std::to_string(Global.FreeCameraInit[i].y) + " " + std::to_string(Global.FreeCameraInit[i].z) + " " +
-					         std::to_string(glm::degrees(Global.FreeCameraInitAngle[i].x)) + " " + std::to_string(glm::degrees(Global.FreeCameraInitAngle[i].y)) + " " +
-					         std::to_string(glm::degrees(Global.FreeCameraInitAngle[i].z)) + " " + std::to_string(i) + " endcamera");
+					WriteLog(std::format("camera {:f} {:f} {:f} {:f} {:f} {:f} {} endcamera", Global.FreeCameraInit[i].x, Global.FreeCameraInit[i].y, Global.FreeCameraInit[i].z,
+					                 glm::degrees(Global.FreeCameraInitAngle[i].x), glm::degrees(Global.FreeCameraInitAngle[i].y), glm::degrees(Global.FreeCameraInitAngle[i].z), i));
 				}
 				else // również przeskakiwanie
 				{ // Ra: to z tą kamerą (Camera.Pos i Global.pCameraPosition) jest trochę bez sensu
@@ -1080,7 +1237,7 @@ void driver_mode::OnKeyDown(int cKey)
 			// only available in free fly mode
 			break;
 
-		TDynamicObject *dynamic = std::get<TDynamicObject *>(simulation::Region->find_vehicle(Global.pCamera.Pos, 50, false, false));
+		TDynamicObject const *dynamic = std::get<TDynamicObject *>(simulation::Region->find_vehicle(Global.pCamera.Pos, 50, false, false));
 		if (dynamic)
 		{
 			m_relay.post(user_command::entervehicle, Global.ctrlState ? GLFW_MOD_CONTROL : 0, simulation::Train ? simulation::Train->id() : 0, GLFW_PRESS, 0, dynamic->GetPosition(),
@@ -1094,7 +1251,12 @@ void driver_mode::OnKeyDown(int cKey)
 	case GLFW_KEY_F6:
 	{
 		// przyspieszenie symulacji do testowania scenerii... uwaga na FPS!
-		if (DebugModeFlag)
+		if (DebugModeFlag && Global.ClockLocked)
+		{
+			// the live weather keeps the clock of the system (weather.live.locktime)
+			ui::Transcripts.AddLine(STR("The time can't go faster with the live weather (weather.live.locktime)"), 0.0, 5.0, false);
+		}
+		else if (DebugModeFlag)
 		{
 
 			if (Global.ctrlState)
@@ -1143,7 +1305,7 @@ void driver_mode::OnKeyDown(int cKey)
 		// editor mode
 		if (false == Global.ctrlState && false == Global.shiftState)
 		{
-			Application.push_mode(eu07_application::mode::editor);
+			push_editor();
 		}
 		break;
 	}
@@ -1191,18 +1353,20 @@ void driver_mode::DistantView(bool const Near)
 		return;
 	}
 
-	auto const cab = vehicle->MoverParameters->CabOccupied == 0 ? 1 : vehicle->MoverParameters->CabOccupied;
+	auto const cab = vehicle->physics->CabOccupied() == 0 ? 1 : vehicle->physics->CabOccupied();
 	auto const left = vehicle->VectorLeft() * (double)cab;
+	// up along the vertical of the body at the vehicle: y on the plane
+	auto const up{world_geometry::current_body().up(vehicle->GetPosition())};
 
 	if (true == Near)
 	{
 
-		Camera.Pos = glm::dvec3(Camera.Pos.x, vehicle->GetPosition().y, Camera.Pos.z) + left * vehicle->GetWidth() + glm::dvec3(1.25 * left.x, 1.6, 1.25 * left.z);
+		Camera.Pos = cameraviews::beside_eye(Camera.Pos, vehicle->GetPosition(), left, vehicle->GetWidth(), up);
 	}
 	else
 	{
 
-		Camera.Pos = vehicle->GetPosition() + vehicle->VectorFront() * (double)vehicle->MoverParameters->CabOccupied * 50.0 + glm::dvec3(-10.0 * left.x, 1.6, -10.0 * left.z);
+		Camera.Pos = cameraviews::driveby_eye(vehicle->GetPosition(), vehicle->VectorFront() * (double)vehicle->physics->CabOccupied(), left, up);
 	}
 
 	Camera.m_owner = nullptr;
@@ -1241,7 +1405,7 @@ void driver_mode::ExternalView()
 	case view::consistfront:
 	{
 		// bind camera with the vehicle
-		auto *owner{vehicle->Mechanik->Vehicle(end::front)};
+		auto *owner{vehicle->Mechanik->Vehicle(VehicleEnd::front)};
 
 		Camera.m_owner = owner;
 
@@ -1255,23 +1419,23 @@ void driver_mode::ExternalView()
 		else
 		{
 			// default view setup
-			auto const offsetflip{(vehicle->MoverParameters->CabOccupied == 0 ? 1 : vehicle->MoverParameters->CabOccupied) *
-			                      (vehicle->MoverParameters->DirActive == 0 ? 1 : vehicle->MoverParameters->DirActive)};
+			auto const offsetflip{(vehicle->physics->CabOccupied() == 0 ? 1 : vehicle->physics->CabOccupied()) *
+			                      (vehicle->physics->DirActive == 0 ? 1 : vehicle->physics->DirActive)};
 
-			Camera.m_owneroffset = {1.5 * owner->MoverParameters->Dim.W * offsetflip, std::max(5.0, 1.25 * owner->MoverParameters->Dim.H), -0.4 * owner->MoverParameters->Dim.L * offsetflip};
+			Camera.m_owneroffset = {1.5 * owner->physics->Dim.W * offsetflip, std::max(5.0, 1.25 * owner->physics->Dim.H), -0.4 * owner->physics->Dim.L * offsetflip};
 
-			Camera.Angle.y = glm::radians(vehicle->MoverParameters->DirActive < 0 ? 180.0 : 0.0);
+			Camera.Angle.y = glm::radians(vehicle->physics->DirActive < 0 ? 180.0 : 0.0);
 		}
-		auto const shakeangles{owner->shake_angles()};
-		Camera.Angle.x -= 0.5 * shakeangles.second; // hustanie kamery przod tyl
-		Camera.Angle.z = shakeangles.first; // hustanie kamery na boki
+		auto const [shakeroll, shakepitch]{owner->shake_angles()};
+		Camera.Angle.x = static_cast<float>(Camera.Angle.x - 0.5 * shakepitch); // hustanie kamery przod tyl
+		Camera.Angle.z = static_cast<float>(shakeroll); // hustanie kamery na boki
 
 		break;
 	}
 	case view::consistrear:
 	{
 		// bind camera with the vehicle
-		auto *owner{vehicle->Mechanik->Vehicle(end::rear)};
+		auto *owner{vehicle->Mechanik->Vehicle(VehicleEnd::rear)};
 
 		Camera.m_owner = owner;
 
@@ -1285,21 +1449,21 @@ void driver_mode::ExternalView()
 		else
 		{
 			// default view setup
-			auto const offsetflip{(vehicle->MoverParameters->CabOccupied == 0 ? 1 : vehicle->MoverParameters->CabOccupied) *
-			                      (vehicle->MoverParameters->DirActive == 0 ? 1 : vehicle->MoverParameters->DirActive) * -1};
+			auto const offsetflip{(vehicle->physics->CabOccupied() == 0 ? 1 : vehicle->physics->CabOccupied()) *
+			                      (vehicle->physics->DirActive == 0 ? 1 : vehicle->physics->DirActive) * -1};
 
-			Camera.m_owneroffset = {1.5 * owner->MoverParameters->Dim.W * offsetflip, std::max(5.0, 1.25 * owner->MoverParameters->Dim.H), 0.2 * owner->MoverParameters->Dim.L * offsetflip};
+			Camera.m_owneroffset = {1.5 * owner->physics->Dim.W * offsetflip, std::max(5.0, 1.25 * owner->physics->Dim.H), 0.2 * owner->physics->Dim.L * offsetflip};
 
-			Camera.Angle.y = glm::radians(vehicle->MoverParameters->DirActive < 0 ? 0.0 : 180.0);
+			Camera.Angle.y = glm::radians(vehicle->physics->DirActive < 0 ? 0.0 : 180.0);
 		}
-		auto const shakeangles{owner->shake_angles()};
-		Camera.Angle.x -= 0.5 * shakeangles.second; // hustanie kamery przod tyl
-		Camera.Angle.z = shakeangles.first; // hustanie kamery na boki
+		auto const [shakeroll, shakepitch]{owner->shake_angles()};
+		Camera.Angle.x = static_cast<float>(Camera.Angle.x - 0.5 * shakepitch); // hustanie kamery przod tyl
+		Camera.Angle.z = static_cast<float>(shakeroll); // hustanie kamery na boki
 		break;
 	}
 	case view::bogie:
 	{
-		auto *owner{vehicle->Mechanik->Vehicle(end::front)};
+		auto *owner{vehicle->Mechanik->Vehicle(VehicleEnd::front)};
 
 		Camera.m_owner = owner;
 
@@ -1313,16 +1477,16 @@ void driver_mode::ExternalView()
 		else
 		{
 			// default view setup
-			auto const offsetflip{(vehicle->MoverParameters->CabOccupied == 0 ? 1 : vehicle->MoverParameters->CabOccupied) *
-			                      (vehicle->MoverParameters->DirActive == 0 ? 1 : vehicle->MoverParameters->DirActive)};
+			auto const offsetflip{(vehicle->physics->CabOccupied() == 0 ? 1 : vehicle->physics->CabOccupied()) *
+			                      (vehicle->physics->DirActive == 0 ? 1 : vehicle->physics->DirActive)};
 
-			Camera.m_owneroffset = {-0.65 * owner->MoverParameters->Dim.W * offsetflip, 0.90, 0.15 * owner->MoverParameters->Dim.L * offsetflip};
+			Camera.m_owneroffset = {-0.65 * owner->physics->Dim.W * offsetflip, 0.90, 0.15 * owner->physics->Dim.L * offsetflip};
 
-			Camera.Angle.y = glm::radians(vehicle->MoverParameters->DirActive < 0 ? 180.0 : 0.0);
+			Camera.Angle.y = glm::radians(vehicle->physics->DirActive < 0 ? 180.0 : 0.0);
 		}
-		auto const shakeangles{owner->shake_angles()};
-		Camera.Angle.x -= 0.5 * shakeangles.second; // hustanie kamery przod tyl
-		Camera.Angle.z = shakeangles.first; // hustanie kamery na boki
+		auto const [shakeroll, shakepitch]{owner->shake_angles()};
+		Camera.Angle.x = static_cast<float>(Camera.Angle.x - 0.5 * shakepitch); // hustanie kamery przod tyl
+		Camera.Angle.z = static_cast<float>(shakeroll); // hustanie kamery na boki
 
 		break;
 	}
@@ -1377,18 +1541,18 @@ void driver_mode::CabView()
 	Camera.Angle.x = train->pMechViewAngle.x;
 	Camera.Angle.y = train->pMechViewAngle.y;
 
-	auto const shakeangles{Camera.m_owner->shake_angles()};
-	Camera.Angle.x -= 0.5 * shakeangles.second; // hustanie kamery przod tyl
-	Camera.Angle.z = shakeangles.first; // hustanie kamery na boki
+	auto const [shakeroll, shakepitch]{Camera.m_owner->shake_angles()};
+	Camera.Angle.x = static_cast<float>(Camera.Angle.x - 0.5 * shakepitch); // hustanie kamery przod tyl
+	Camera.Angle.z = static_cast<float>(shakeroll); // hustanie kamery na boki
 
-	if (train->Occupied()->CabOccupied == 0)
+	if (train->Occupied()->CabOccupied() == 0)
 	{
 		Camera.LookAt = Camera.m_owner->GetWorldPosition(Camera.m_owneroffset) + Camera.m_owner->VectorFront() * 5.0;
 	}
 	else
 	{
 		// patrz w strone wlasciwej kabiny
-		Camera.LookAt = Camera.m_owner->GetWorldPosition(Camera.m_owneroffset) + Camera.m_owner->VectorFront() * 5.0 * (double)Camera.m_owner->MoverParameters->CabOccupied;
+		Camera.LookAt = Camera.m_owner->GetWorldPosition(Camera.m_owneroffset) + Camera.m_owner->VectorFront() * 5.0 * (double)Camera.m_owner->physics->CabOccupied();
 	}
 	train->pMechOffset = Camera.m_owneroffset;
 }
@@ -1429,6 +1593,24 @@ void driver_mode::InOutKey()
 	}
 	// update window title to reflect the situation
 	Application.set_title(Global.AppName + " (" + (train != nullptr ? train->Occupied()->Name : "") + " @ " + Global.SceneryFile + ")");
+}
+
+void driver_mode::teleport_camera(glm::dvec3 const &Location)
+{
+	if (false == FreeFlyModeFlag)
+	{
+		InOutKey(); // out of the cab first
+	}
+	// detached from the vehicle, so neither the external views nor the consist views take it back
+	Camera.Init(Location, Camera.Angle, nullptr);
+	Global.pCamera = Camera;
+	if (DebugCameraFlag)
+	{
+		// the view is of the debug camera then, so it goes too
+		DebugCamera.Init(Location, DebugCamera.Angle, nullptr);
+		Global.pDebugCamera = DebugCamera;
+	}
+	WriteLog(std::format("camera moved from the map to {:.1f} {:.1f} {:.1f}", Location.x, Location.y, Location.z));
 }
 
 void driver_mode::set_picking(bool const Picking)

@@ -9,7 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
-// the odometer of a vehicle (eu07/maszyna#72), the part the vehicle physics (TMoverParameters::Odometer) keeps: plain
+// the odometer of a vehicle (eu07/maszyna#72), the part the vehicle physics (physics::Vehicle::Odometer) keeps: plain
 // data, without the store and its files, which are in vehicle/odometer.h
 namespace odometer {
 

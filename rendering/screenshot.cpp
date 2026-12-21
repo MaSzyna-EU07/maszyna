@@ -5,7 +5,20 @@
 #include "utilities/utilities.h"
 #include <png.h>
 
-void screenshot_manager::screenshot_save_thread( char *img, int w, int h )
+#include <chrono>
+#include <filesystem>
+#include <format>
+#include <system_error>
+
+namespace {
+ScreenshotWriters &writers()
+{
+	static ScreenshotWriters instance;
+	return instance;
+}
+}
+
+void screenshot_manager::screenshot_save_thread( std::unique_ptr<char[]> img, int w, int h )
 {
 	png_image png;
 	memset(&png, 0, sizeof(png_image));
@@ -20,29 +33,50 @@ void screenshot_manager::screenshot_save_thread( char *img, int w, int h )
 	std::tm const tm_info = local_tm(std::time(nullptr));
 	strftime(datetime.data(), datetime.size(), "%Y-%m-%d_%H-%M-%S", &tm_info);
 
-	uint64_t perf;
-#ifdef _WIN32
-	QueryPerformanceCounter((LARGE_INTEGER*)&perf);
-#elif __unix__
-	timespec ts;
-	clock_gettime(CLOCK_REALTIME, &ts);
-	perf = ts.tv_nsec;
-#endif
+	// tells apart the screenshots of one second; set on every system (macOS defines no __unix__)
+	auto const perf{static_cast<uint64_t>(std::chrono::steady_clock::now().time_since_epoch().count())};
 
-	std::string filename = Global.screenshot_dir + "/" + std::string(datetime.data()) +
-	                       "_" + std::to_string(perf) + ".png";
+	std::string filename = std::format("{}/{}_{}.png", Global.screenshot_dir, std::string(datetime.data()), perf);
 
-    if (png_image_write_to_file(&png, filename.c_str(), 0, img, stride, nullptr) == 1)
+	// written under another name and renamed, so whoever waits for the file never reads half of it
+	std::string const partial{std::format("{}.part", filename)};
+	bool saved{png_image_write_to_file(&png, partial.c_str(), 0, img.get(), stride, nullptr) == 1};
+	if (saved)
+	{
+		std::error_code renamed;
+		std::filesystem::rename(partial, filename, renamed);
+		saved = false == static_cast<bool>(renamed);
+	}
+	if (saved)
 		WriteLog("saved " + filename);
 	else
+	{
+		std::error_code ignored;
+		std::filesystem::remove(partial, ignored);
 		WriteLog("failed to save " + filename);
+	}
 
-	delete[] img;
+	writers().End();
 }
 
-void screenshot_manager::save(char *Image, int Width, int Height)
+void screenshot_manager::save(std::unique_ptr<char[]> Image, int Width, int Height)
 {
-    std::thread t(screenshot_save_thread, Image, Width, Height);
-	t.detach();
+	writers().Begin();
+	try
+	{
+		std::jthread t(screenshot_save_thread, std::move(Image), Width, Height);
+		t.detach();
+	}
+	catch (...)
+	{
+		// a thread that couldn't be started never ends its writer
+		writers().End();
+		throw;
+	}
+}
+
+void screenshot_manager::WaitForWriters()
+{
+	writers().Wait();
 }
 

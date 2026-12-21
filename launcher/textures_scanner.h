@@ -44,7 +44,6 @@ struct skin_set {
 
 	std::shared_ptr<skin_meta> meta;
 	std::string skin;
-	//std::vector<std::filesystem::path> skins;
 	deferred_image mini;
 	std::string group;
 };
@@ -73,10 +72,10 @@ struct vehicle_desc {
 class vehicles_bank {
 public:
 	std::unordered_map<vehicle_type, deferred_image> category_icons;
-	std::map<std::string, deferred_image> group_icons;
+	std::map<std::string, deferred_image, std::less<>> group_icons;
 
 	std::map<std::filesystem::path, std::shared_ptr<vehicle_desc>> vehicles;
-	std::map<std::string, std::set<std::shared_ptr<vehicle_desc>>> group_map;
+	std::map<std::string, std::set<std::shared_ptr<vehicle_desc>>, std::less<>> group_map;
 	void scan_textures();
 
 private:

@@ -14,13 +14,16 @@ http://mozilla.org/MPL/2.0/.
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <set>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 #include <glm/glm.hpp>
 
 #include "editor/editorTerrain.hpp"
+#include "world/worldimport.h"
 
 struct world_vertex;
 namespace scene { class basic_section; class basic_cell; }
@@ -50,8 +53,8 @@ class terrain_streamer
 	// the folder of the terrain, with a trailing slash
 	std::string const &directory() const { return m_directory; }
 
-	// loads and unloads the chunks around the camera, and puts finished meshes on the gpu
-	void update(glm::dvec3 const &Camera);
+	// loads and unloads the chunks around the camera (Eye, in the world), and puts finished meshes on the gpu
+	void update(glm::dvec3 const &Eye);
 	// hard reset used when a new scenery loads: drops everything WITHOUT touching scene sections
 	// (the old region is being torn down, so its section pointers are already dangling)
 	void reset();
@@ -69,10 +72,18 @@ class terrain_streamer
 	editor_terrain *terrain_at(double X, double Z) const;
 	// height of the terrain at (X,Z); false where there's no chunk in memory
 	bool height_at(double X, double Z, double &Height) const;
+	// the same, the chunk read from its file first if it isn't in memory
+	bool height_at(double X, double Z, double &Height, bool Load);
 	// the first point of the ground along the ray from the origin, within the reach; false if it meets none
 	bool raycast(glm::dvec3 const &Origin, glm::dvec3 const &Direction, double Reach, glm::dvec3 &Hit) const;
 	// triangles of the full grid of the chunks in memory overlapping the rectangle (x, z)
 	void gather_triangles(glm::dvec2 const &Min, glm::dvec2 const &Max, std::vector<std::array<glm::dvec3, 3>> &Out) const;
+	// the same for a rectangle (x, z) of the plan of the world (world_geometry::plan_point), the triangles in the plan: on the plane
+	// gather_triangles(); on a scenery put onto a body the cells under the rectangle, turned as their chunks are drawn
+	void gather_plan_triangles(glm::dvec2 const &Min, glm::dvec2 const &Max, std::vector<std::array<glm::dvec3, 3>> &Out) const;
+	// reads the chunks under a rectangle (x, z) of the plan from their packs, those not in memory yet, so that gather_plan_triangles()
+	// gives the ground there whatever the camera loaded
+	void LoadPlanChunks(glm::dvec2 const &Min, glm::dvec2 const &Max);
 	// true if the geometry belongs to the terrain (or its water)
 	bool owns(gfx::geometry_handle const &Geometry) const;
 	std::size_t resident() const { return m_chunks.size(); }
@@ -86,7 +97,7 @@ class terrain_streamer
 	// headers of the files, so it's for a list made now and then, not for every frame
 	std::vector<std::pair<chunk_key, int>> stored_chunks();
 	// removed in the editor, still in the files until saved
-	bool removed(chunk_key const &Key) const { return m_removed.count(Key) > 0; }
+	bool removed(chunk_key const &Key) const { return m_removed.contains(Key); }
 	// the chunk in memory, or nullptr; Load: read from its pack file if it isn't in memory yet
 	editor_terrain *chunk(chunk_key const &Key, bool const Load = false);
 	// true while a chunk over an XZ rectangle (Low/High are x,z) is still to come at this distance of the camera: being loaded, or
@@ -139,6 +150,22 @@ class terrain_streamer
 	bool cut(double X, double Z, double Radius, bool Cut);
 	// the same within Outline (x, z); the chunks are loaded where needed
 	bool cut(std::vector<glm::dvec2> const &Outline, bool Cut);
+	// a square cell of the grid of a chunk, the heights of its corners as the mesh has them: (x0, z0) (x1, z0) (x0, z1) (x1, z1);
+	// the mesh cuts it along the diagonal from (x0, z1) to (x1, z0)
+	struct grid_cell
+	{
+		glm::dvec2 low{0.0};
+		double size{2.0};
+		std::array<double, 4> heights{};
+		chunk_key chunk{0, 0};
+	};
+	// the cells of the grids of the chunks the outline (x, z) reaches into, the chunks loaded where needed
+	std::vector<grid_cell> cells_under(std::vector<glm::dvec2> const &Outline);
+	// holes of whole cells: every cell the outline reaches into cut (Cut true) or closed, the cut ending right at the lines of
+	// the grid, so whatever fills the rest of those cells (the ground of a structure, made of cells_under) meets the terrain
+	// edge to edge. The samples of the mask on the edge of the cut are a little under the half, the rest of the cells cut fully;
+	// a mask with fewer than two samples a cell is made finer first, so every cell has one inside it
+	bool cut_cells(std::vector<glm::dvec2> const &Outline, bool Cut);
 	// the hole of a field of its own surface cut (Cut true) or closed: marked as the field's, so closing it leaves the holes
 	// cut otherwise (the Holes tool) there as they are; a hole of a field cut before the mark is closed whole
 	bool cut_field(std::vector<glm::dvec2> const &Outline, bool Cut);
@@ -147,6 +174,18 @@ class terrain_streamer
 	bool grass(double X, double Z, double Radius, double Strength, std::uint16_t Kind, bool Erase);
 	// the same within Outline (x, z), fully; the chunks are loaded where needed
 	bool grass(std::vector<glm::dvec2> const &Outline, std::uint16_t Kind, bool Erase);
+	// the grass of the kind Kind grown (or all grass taken away, Erase) within the rectangle as Amount gives it for its place;
+	// the chunks are loaded where needed
+	bool grass_where(glm::dvec2 const &Min, glm::dvec2 const &Max, std::uint16_t Kind, bool Erase, std::function<double(double X, double Z)> const &Amount)
+	{
+		return grass_area(Min, Max, Kind, Erase, true, Amount);
+	}
+	// the material of the palette entry Layer painted within the rectangle, Amount (0..1) of the way at each paint sample as
+	// Amount gives it for its place; the chunks are loaded where needed
+	bool paint_where(glm::dvec2 const &Min, glm::dvec2 const &Max, std::uint16_t Layer, std::function<double(double X, double Z)> const &Amount)
+	{
+		return paint_area(Min, Max, Layer, true, Amount);
+	}
 	// the grass palette
 	std::vector<heightmap::grass_def> const &grass_kinds() const { return m_manifest.grass; }
 	// adds a kind to the grass palette; returns: its index
@@ -212,6 +251,20 @@ class terrain_streamer
 	bool save(std::string *Error = nullptr);
 
   private:
+	// where a piece of the terrain made in the axes of the scenery goes into the world: as it is on the plane; on a scenery put onto a
+	// body (world.planet), turned by the frame of the placement at the middle of the piece and moved to where the middle is placed
+	struct piece_place
+	{
+		glm::dvec3 centre{0.0}; // in the scenery
+		glm::dvec3 world{0.0}; // the centre placed
+		glm::dmat3 frame{1.0};
+		bool turned{false};
+
+		glm::dvec3 point(glm::dvec3 const &Scenery) const;
+		glm::vec3 direction(glm::vec3 const &Direction) const;
+		// the box along the axes of the world around the box Low..High of the scenery
+		std::pair<glm::dvec3, glm::dvec3> box(glm::dvec3 const &Low, glm::dvec3 const &High) const;
+	};
 	struct pack_state
 	{
 		enum class state
@@ -220,7 +273,8 @@ class terrain_streamer
 			loading,
 			ready,
 			missing
-		} status{state::unknown};
+		};
+		state status{state::unknown};
 		std::shared_ptr<heightmap::pack_file const> file;
 		std::uint32_t generation{0};
 	};
@@ -231,7 +285,8 @@ class terrain_streamer
 			pack,
 			chunk,
 			mesh
-		} type{kind::pack};
+		};
+		kind type{kind::pack};
 		heightmap::pack_key pack{0, 0};
 		chunk_key chunk{0, 0};
 		std::shared_ptr<heightmap::pack_file const> file;
@@ -239,7 +294,9 @@ class terrain_streamer
 		heightmap::chunk_ptr data;
 		std::array<heightmap::chunk_ptr, 4> neighbours; // -x, +x, -z, +z
 		int stride{1};
-		glm::dvec3 origin{0.0};
+		glm::dvec3 origin{0.0}; // of the vertices as the mesh is made
+		piece_place place; // turned: the mesh is made around the centre of the chunk and turned into the world
+		glm::dvec3 drawn{0.0}; // what the vertices of a turned mesh are relative to
 		std::uint64_t version{0};
 		double priority{0.0};
 	};
@@ -281,13 +338,19 @@ class terrain_streamer
 	void start_workers();
 	void stop_workers();
 	void worker();
+	// the pack file of a job opened by a worker, when it is there
+	void readPack(job const &Task, result &Done);
 	void submit(job Job);
 	void process(result &Result);
 	// the chunk is drawn: its shape put in the scene, or put back with a new mesh
 	void upload(editor_terrain &Chunk, heightmap::mesh &Mesh, int const Stride);
 	void update_material(editor_terrain &Chunk);
+	// the grass of the chunk for the ground beyond the reach of the blades (gfx.grass.far), handed to its material
+	void updateFarGrass(editor_terrain &Chunk) const;
+	// the far grass of every chunk is given anew: the grass palette changed, or the far grass was turned on or off
+	void forgetFarGrass();
 	// puts the current material of the chunk in its shape
-	void upload_shape_material(editor_terrain &Chunk);
+	void upload_shape_material(editor_terrain &Chunk) const;
 	// takes the chunk out of the scene, its geometry slot and material given back
 	void undraw(editor_terrain &Chunk);
 	void request_mesh(editor_terrain &Chunk, int const Stride, double const Priority);
@@ -306,11 +369,21 @@ class terrain_streamer
 	bool cut_area(glm::dvec2 const &Min, glm::dvec2 const &Max, bool Cut, bool Load, std::function<bool(double X, double Z)> const &Inside,
 	              std::uint8_t Mark = 255);
 	static std::uint8_t constexpr kFieldHole{254};
+	// the hole samples of a chunk cut or closed as cut_area() does it; true when it changed
+	bool cutChunk(editor_terrain &Chunk, glm::dvec2 const &Min, glm::dvec2 const &Max, bool Cut, std::function<bool(double X, double Z)> const &Inside, std::uint8_t Mark);
 	// grows the kind Kind of the grass palette (or takes all grass away, Erase) over the grass samples within the rectangle,
 	// Amount (0..1) of the way at each
 	bool grass_area(glm::dvec2 const &Min, glm::dvec2 const &Max, std::uint16_t Kind, bool Erase, bool Load, std::function<double(double X, double Z)> const &Amount);
 	// hands the renderer the grass of the chunks near the camera
-	void publish_grass(glm::dvec3 const &Camera);
+	void publish_grass(glm::dvec3 const &Camera) const;
+	// the place in the world of the piece of the terrain around Centre (in the scenery)
+	piece_place piece_at(glm::dvec3 const &Centre) const;
+	// the triangles of the cells within the rectangle of the scenery; Plan: each turned as its chunk is drawn, taken into the plan
+	void gather_cells(glm::dvec2 const &Min, glm::dvec2 const &Max, bool Plan, std::vector<std::array<glm::dvec3, 3>> &Out) const;
+	// the rectangle (x, z) of the scenery under a rectangle of the plan, on a scenery put onto a body
+	std::pair<glm::dvec2, glm::dvec2> sceneryRectangle(glm::dvec2 const &Min, glm::dvec2 const &Max) const;
+	// the camera in the axes of the scenery
+	glm::dvec3 scenery_camera(glm::dvec3 const &Eye) const;
 	// chunk loaded right away from its pack file, for editing far from the camera
 	editor_terrain *load_now(chunk_key const &Key);
 	// chunks in memory or in the files overlapping the rectangle, loaded if needed
@@ -347,6 +420,9 @@ class terrain_streamer
 	std::set<chunk_key> m_removed; // removed in the editor, still in the files until saved
 	std::vector<geometry_slot> m_slots;
 	bool m_nocut{false}; // the renderer can't change the indices of the chunks: the holes are cut by the materials alone
+	bool m_fargrass{false}; // whether the far grass was drawn (gfx.grass and gfx.grass.far) when the chunks gave theirs
+	// the placement of a scenery put onto a body (world.planet), kept from open(): the terrain is drawn long after the scenery is read
+	std::optional<world_geometry::scenery_placement> m_placement;
 	std::map<std::uint64_t, int> m_slotofgeometry; // geometry key -> slot
 	std::map<std::uint16_t, material_handle> m_palette;
 	std::vector<water_shape> m_watershapes;
@@ -395,7 +471,7 @@ class terrain_streamer
 	std::deque<result> m_results;
 	std::size_t m_busy{0}; // jobs taken by the workers and not finished yet
 	bool m_stop{false};
-	std::vector<std::thread> m_workers;
+	std::vector<std::jthread> m_workers;
 	// the pack files are read by the workers and written by save()
 	std::mutex m_filemutex;
 };

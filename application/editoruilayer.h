@@ -11,6 +11,12 @@ http://mozilla.org/MPL/2.0/.
 
 #include "application/uilayer.h"
 #include "application/editoruipanels.h"
+#include "application/editoruimodel.h"
+#include "editor/editorIslands.hpp"
+#include "editor/editorCommands.hpp"
+
+#include <string>
+#include <unordered_map>
 
 namespace scene
 {
@@ -39,13 +45,14 @@ class editor_ui : public ui_layer
 	// include of a scenery template to show in the node properties in place of a node; nullptr if there's none
 	void set_include(include_selection *Include);
 	void add_node_template(const std::string &desc);
-	float rot_val();
-	bool rot_from_last();
-	functions_panel::rotation_mode rot_mode();
+	float rot_val() const;
+	bool rot_from_last() const;
+	functions_panel::rotation_mode rot_mode() const;
 	const std::string *get_active_node_template(bool bypassRandom = false);
-	nodebank_panel::edit_mode mode();
+	nodebank_panel::edit_mode mode() const;
 	void set_mode(nodebank_panel::edit_mode const Mode);
-	float getSpacing();
+	// the settings of the brush of models
+	brush_object_list const &brush() const;
 	// node bank and model set access (set selection widgets, set contents)
 	nodebank_panel &nodebank()
 	{
@@ -87,7 +94,22 @@ class editor_ui : public ui_layer
 	{
 		m_toolsmenu = std::move(Renderer);
 	}
+	// draws the entry of a menu for a command of the table and runs it when clicked (editor_mode::command_menu_item)
+	void set_command_item(std::function<void(editor_commands::command)> Renderer)
+	{
+		m_commanditem = std::move(Renderer);
+	}
 	// draws the fields of work of the editor mode in a row above the toolbar
+	// colour of the work mode as 0xRRGGBB, for the accents of the rounded palettes
+	void set_accent_source(std::function<int()> Source)
+	{
+		m_accentsource = std::move(Source);
+	}
+	// the capsule of the islands: the plate of the work mode, its tools, undo and redo
+	void set_capsule(std::function<void()> Renderer)
+	{
+		m_capsule = std::move(Renderer);
+	}
 	void set_workspace_bar(std::function<void()> Renderer)
 	{
 		m_workspacebar = std::move(Renderer);
@@ -112,15 +134,35 @@ class editor_ui : public ui_layer
 	}
 	// actions of the file menu, performed by the editor mode
 	void set_file_actions(std::function<void()> Save, std::function<void()> Export);
+	// "Drive the nearest vehicle" of the File menu (Shift+F11)
+	void set_drive_action(std::function<void()> Drive) { m_drive = std::move(Drive); }
 	void set_new_scenery(std::function<void()> New) { m_newscenery = std::move(New); }
 	void set_open_scenery(std::function<void()> Open) { m_openscenery = std::move(Open); }
 	void set_memcell_focus(std::function<void(scene::basic_node *)> Focus) { m_memcellspanel.focus = std::move(Focus); }
+	void set_model_focus(std::function<void(glm::dvec3 const &, double)> Focus) { m_modelpanel.focus = std::move(Focus); }
+	// the window of an EU07M model shows its own gizmo, of the node picked in it, in place of the one of the editor
+	bool model_gizmo_shown() const { return m_modelpanel.gizmo_shown(); }
+	// the last press in the 3d view went to that gizmo or to a mark of a light of the model, not to picking a node
+	bool model_took_press() const { return m_modelpanel.took_press(); }
+	bool select_model_node(std::string_view Name) { return m_modelpanel.select_node(Name); }
+	// the field of work of the models: the model shown and edited there
+	eu07m_model_panel &model_panel() { return m_modelpanel; }
+	// the inspector offers to edit the model selected in the field of work of the models
+	void set_edit_model(std::function<void()> Edit) { m_editmodel = std::move(Edit); }
 	// draws the base layers under the scenery at the bottom of the layers window (they live in the editor mode)
 	void set_base_layers(std::function<void()> Renderer) { m_layerspanel.base_layers = std::move(Renderer); }
 	void show_layers()
 	{
 		m_layerspanel.is_open = true;
 		m_layerspanel.focus = true;
+	}
+	// the plain question of the simulator about quitting (F10) closed, for the editor to ask its own: true if it was open
+	bool take_quit_question()
+	{
+		if (false == quit_asked())
+			return false;
+		toggle_quit();
+		return true;
 	}
 	// part of the main window between the docked windows, where the 3d view is seen; for the overlays placed in it
 	static glm::vec2 view_min()
@@ -130,6 +172,86 @@ class editor_ui : public ui_layer
 	static glm::vec2 view_max()
 	{
 		return m_viewmax;
+	}
+	// the strip of the hints of the tool lies at the bottom of the view from this height up: the caption of the status goes above it
+	static void bottom_taken(float const Top)
+	{
+		m_bottomtaken = Top;
+		m_bottomframe = ImGui::GetFrameCount();
+	}
+	// part of the main window where the 3d view is seen, under the floating islands as well; what's drawn over the view is clipped
+	// to it. without the islands it is the part between the docked windows, as view_min() and view_max()
+	static glm::vec2 view_clip_min()
+	{
+		return m_viewclipmin;
+	}
+	static glm::vec2 view_clip_max()
+	{
+		return m_viewclipmax;
+	}
+	// in the light and the dark palettes the windows of the editor float over the 3d view at fixed places, as islands:
+	// the capsule of the work mode and its tools at the top left, the rail of the scene windows under it, the tool and the
+	// selection on the right, the scene or the layers as a drawer by the rail, the node bank as a tray at the bottom
+	enum class island
+	{
+		capsule,
+		rail,
+		tool,
+		inspector,
+		drawer,
+		bank,
+		sets
+	};
+	enum class drawer
+	{
+		none,
+		scene,
+		layers
+	};
+	// how the windows of the editor are laid out: docked around the 3d view, or floating over it as islands
+	enum class layout_mode
+	{
+		docks,
+		islands
+	};
+	// the layout that goes with the colours: the flat palettes dock, the rounded ones lay out the islands
+	static layout_mode layout_of(int const Palette)
+	{
+		return rounded_palette(Palette) ? layout_mode::islands : layout_mode::docks;
+	}
+	// the windows are islands, not docked
+	static bool islands();
+	// for the self-tests: the layout in use, the kept layout of the docks, the dock of each window of the editor and the free view
+	static std::string docks_report();
+	// places the window begun next as the island. returns: false if the windows are docked (the flat palettes)
+	static bool place_island(island const Which);
+	// flags of a window kept at its place
+	static int island_flags();
+	// a soft shadow under the window being drawn
+	static void island_shadow();
+	// called before the floating window Name (its stable name, "###...") is begun: its title bar stays where it can be grabbed
+	// and its window closed. under the main menu and clear of the islands, and after the main window changed its size (windowed
+	// and full screen) the window goes back to the middle of the free view. while it is being dragged it is left alone
+	static void keep_title_reachable(char const *Name);
+	static drawer shown_drawer()
+	{
+		return m_drawer;
+	}
+	// an Esc pressed now puts the open drawer of the rail away, and so isn't the editor's to act on
+	static bool drawer_takes_escape();
+	static void show_drawer(drawer const Which)
+	{
+		m_drawer = Which;
+	}
+	// the node bank is in the tray: for the modes which insert models, or brought there from the rail
+	static bool tray_shown()
+	{
+		return m_trayshown;
+	}
+	// the model sets window shares the tray with the node bank
+	static void sets_shown(bool const Shown)
+	{
+		m_setsshown = Shown;
 	}
 	// tools of the track mode in the tool options window, the selected path in the inspector
 	void set_track_options(std::function<void()> Tools, std::function<void()> Selection)
@@ -144,6 +266,8 @@ class editor_ui : public ui_layer
 		none,
 		roads,
 		terrain,
+		models,
+		power,
 		count_
 	};
 	void set_workspace(workspace const Workspace)
@@ -171,10 +295,17 @@ class editor_ui : public ui_layer
 	// when their tab in the strip is pointed at or clicked. the shortcut unpins all docks, or pins them back
 	void toggle_docks()
 	{
-		m_dockstoggle = true;
+		// the islands have no docks to unpin (Ctrl+Space would only take apart the layout of the flat palettes, kept for them)
+		if (false == islands())
+			m_dockstoggle = true;
 	}
 	// the unpinned docks are kept in imgui.ini along with the layout; the handler has to be there before the file is read
 	static void register_settings();
+	// the commands of the windows of the editor (editor/editorCommands.hpp): run one, whether its window is open, whether it can be
+	// run in the layout in use. returns: false if it isn't a command of the windows, or can't be run now
+	bool window_command(editor_commands::command const Id);
+	bool window_command_on(editor_commands::command const Id) const;
+	bool window_command_enabled(editor_commands::command const Id) const;
 	// shows outcome of an operation in the layers window
 	void set_status(std::string const &Status, bool const Error = false);
 	// a warning after an operation done: added to its status, shown by the cursor for a while
@@ -184,7 +315,7 @@ class editor_ui : public ui_layer
 
   private:
 	// methods
-	void render_refusal();
+	void render_refusal() const;
 	void render_mode_options(nodebank_panel::edit_mode const Mode);
 	// windows of the editor drawn by the user interface itself
 	void render_tool_options();
@@ -193,13 +324,17 @@ class editor_ui : public ui_layer
 	void scene_rebuild();
 	void scene_row(std::size_t const Entry);
 	void render_menu_contents() override;
-	void render_windows_menu() override;
-	void render_tools_menu() override;
+	// the entry of a menu for a command of the table, drawn and run by the editor mode
+	void command_item(editor_commands::command const Id) const;
+	void render_windows_entries();
 	int palette() const override;
+	int accent() const override;
+	// the docks and the islands change places before the frame, while imgui is between frames
+	void before_frame() override;
 	void render_dockspace() override;
 	void render_() override;
 	// docks the windows of the editor in their default places
-	void build_default_layout(unsigned int const Dockspace);
+	void build_default_layout(unsigned int const Dockspace) const;
 	// unpinned docks: at the start of the frame the windows are hidden, docked back or placed over the view, at its end the strips and pins are drawn
 	void autohide_begin();
 	void autohide_place();
@@ -219,6 +354,7 @@ class editor_ui : public ui_layer
 	memcells_panel m_memcellspanel{"Memory cells", false};
 	std::function<void()> m_save;
 	std::function<void()> m_export;
+	std::function<void()> m_drive;
 	std::function<void()> m_newscenery;
 	std::function<void()> m_openscenery;
 	brush_object_list m_brushobjects;
@@ -228,14 +364,17 @@ class editor_ui : public ui_layer
 	std::function<void()> m_menuoptions;
 	std::function<void()> m_toolbaroptions;
 	std::function<void()> m_workspacebar;
+	std::function<int()> m_accentsource;
 	std::function<void()> m_editmenu;
 	std::function<void()> m_toolsmenu;
+	std::function<void(editor_commands::command)> m_commanditem;
 	bool m_layoutreset{false}; // the default layout is to be built again on the next frame
 	std::string m_refusal;
 	double m_refusaltime{-100.0};
 	bool m_refusalnotice{false}; // a warning rather than a refusal
 	double m_statustime{-100.0};
 	int m_savequeued{0}; // the frame of a save asked for from a field being typed in
+	bool m_escapetaken{false}; // the Esc of this frame closed an open list or menu
 	bool m_tooloptionsopen{true};
 	bool m_inspectoropen{true};
 	bool m_sceneopen{true};
@@ -263,11 +402,41 @@ class editor_ui : public ui_layer
 	std::vector<std::size_t> m_scenematches;
 	static glm::vec2 m_viewmin;
 	static glm::vec2 m_viewmax;
+	static inline float m_bottomtaken{0.0f};
+	static inline int m_bottomframe{-1};
+	static glm::vec2 m_viewclipmin;
+	static glm::vec2 m_viewclipmax;
+	// the islands of the light and the dark palettes, laid out once a frame by editor_islands::compute()
+	static editor_islands::rect const &island_rect(island const Which);
+	void lay_islands() const;
+	void render_islands_status() const;
+	// the entry of the model sets of the windows menu, with its description
+	static void island_heading(char const *Kind, char const *Name);
+	void render_islands_dockspace(unsigned int const Dockspace);
+	void render_rail() const;
+	void render_capsule();
+	static inline drawer m_drawer{drawer::none};
+	static inline bool m_trayforced{false}; // brought to the tray from the rail
+	static inline bool m_trayshown{false};
+	static inline bool m_setsshown{false};
+	static inline float m_toolheight{0.0f}; // of the content of the tool window in the frame before
+	static inline float m_capsulewidth{0.0f}; // of the capsule in the frame before
+	static inline float m_capsuleheight{0.0f};
+	static inline editor_islands::layout m_islandlayout;
+	// the size of the main window each window kept by keep_title_reachable() was last seen at
+	static inline std::unordered_map<unsigned int, glm::vec2> m_reachabledisplay;
+	static inline bool m_islandsbefore{false}; // the frame before had the islands
+	static inline bool m_islandsteardown{false}; // the islands came in this frame: the docks are taken apart
+	// the layout of the docks as it was when the islands came, kept in imgui.ini until they go and it is put back
+	static inline std::string m_docksnapshot;
+	std::function<void()> m_capsule;
 	std::function<void()> m_gizmooptions;
 	std::function<void()> m_arrayoptions;
 	std::function<void()> m_bendoptions;
 	bool m_bendexpand{false};
 	scene::basic_node *m_node{nullptr}; // currently bound scene node, if any
+	eu07m_model_panel m_modelpanel; // the EU07M model of the selected instance or of a vehicle, in the field of work of the models
+	std::function<void()> m_editmodel;
 	bool m_track{false};
 	// windows of an unpinned dock, and the edge they're hidden at
 	struct autohide_group

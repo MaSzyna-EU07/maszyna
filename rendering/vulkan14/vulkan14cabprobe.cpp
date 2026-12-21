@@ -34,36 +34,52 @@ VkAccessFlags2 const sampled_access{VK_ACCESS_2_SHADER_SAMPLED_READ_BIT};
 VkFormat const LIGHT_FORMAT{VK_FORMAT_R16G16B16A16_SFLOAT};
 VkFormat const ALBEDO_FORMAT{VK_FORMAT_R8G8B8A8_UNORM};
 
+// a transition of a range of the levels of the six faces of a cube map: the layouts, and the stages and accesses of the commands
+// before and after it
+struct level_transition
+{
+	std::uint32_t level;
+	std::uint32_t count;
+	VkImageLayout from;
+	VkImageLayout to;
+	VkPipelineStageFlags2 srcstage;
+	VkAccessFlags2 srcaccess;
+	VkPipelineStageFlags2 dststage;
+	VkAccessFlags2 dstaccess;
+};
+
+void transition_levels(vk14::command_stream *Commands, vk14::image const &Image, level_transition const &Step)
+{
+	VkImageMemoryBarrier2 entry{};
+	entry.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2;
+	entry.srcStageMask = Step.srcstage;
+	entry.srcAccessMask = Step.srcaccess;
+	entry.dstStageMask = Step.dststage;
+	entry.dstAccessMask = Step.dstaccess;
+	entry.oldLayout = Step.from;
+	entry.newLayout = Step.to;
+	entry.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+	entry.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+	entry.image = Image.handle();
+	entry.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, Step.level, Step.count, 0, 6};
+	VkDependencyInfo dependency{};
+	dependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+	dependency.imageMemoryBarrierCount = 1;
+	dependency.pImageMemoryBarriers = &entry;
+	Commands->pipeline_barrier2(&dependency);
+}
+
 // the mipmaps of a cube map whose first level was drawn: each level from the one before it, all of them left in the layout the
 // shading reads them in (the environment map makes its own the same way, render_reflections())
 void make_cube_mipmaps(vk14::command_stream *Commands, vk14::image &Image)
 {
 	auto const mips{Image.desc().mips};
 	auto const size{static_cast<std::int32_t>(Image.desc().extent.width)};
-	auto barrier = [&](std::uint32_t Level, std::uint32_t Count, VkImageLayout From, VkImageLayout To, VkPipelineStageFlags2 SrcStage, VkAccessFlags2 SrcAccess, VkPipelineStageFlags2 DstStage, VkAccessFlags2 DstAccess) {
-		VkImageMemoryBarrier2 entry{};
-		entry.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2;
-		entry.srcStageMask = SrcStage;
-		entry.srcAccessMask = SrcAccess;
-		entry.dstStageMask = DstStage;
-		entry.dstAccessMask = DstAccess;
-		entry.oldLayout = From;
-		entry.newLayout = To;
-		entry.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-		entry.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-		entry.image = Image.handle();
-		entry.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, Level, Count, 0, 6};
-		VkDependencyInfo dependency{};
-		dependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
-		dependency.imageMemoryBarrierCount = 1;
-		dependency.pImageMemoryBarriers = &entry;
-		Commands->pipeline_barrier2(&dependency);
-	};
 	// the first level was drawn, the others are undefined
-	barrier(0, 1, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, colour_stage, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_2_BLIT_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
+	transition_levels(Commands, Image, {0, 1, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, colour_stage, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_2_BLIT_BIT, VK_ACCESS_2_TRANSFER_READ_BIT});
 	if (mips > 1)
 	{
-		barrier(1, mips - 1, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE, VK_PIPELINE_STAGE_2_BLIT_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
+		transition_levels(Commands, Image, {1, mips - 1, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE, VK_PIPELINE_STAGE_2_BLIT_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT});
 	}
 	for (std::uint32_t level = 1; level < mips; ++level)
 	{
@@ -83,9 +99,9 @@ void make_cube_mipmaps(vk14::command_stream *Commands, vk14::image &Image)
 		info.pRegions = &blit;
 		info.filter = VK_FILTER_LINEAR;
 		Commands->blit_image2(&info);
-		barrier(level, 1, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_PIPELINE_STAGE_2_BLIT_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_BLIT_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
+		transition_levels(Commands, Image, {level, 1, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_PIPELINE_STAGE_2_BLIT_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_BLIT_BIT, VK_ACCESS_2_TRANSFER_READ_BIT});
 	}
-	barrier(0, mips, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_BLIT_BIT, VK_ACCESS_2_TRANSFER_READ_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT, sampled_stage, sampled_access);
+	transition_levels(Commands, Image, {0, mips, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_BLIT_BIT, VK_ACCESS_2_TRANSFER_READ_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT, sampled_stage, sampled_access});
 	Image.state = vk14::image_state{VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, sampled_stage, sampled_access};
 }
 
@@ -385,7 +401,7 @@ void vulkan14_renderer::render_cab_probe()
 	OpenGLMatrices.mode(GL_MODELVIEW);
 	OpenGLMatrices.load_matrix(glm::mat4{probe.model_to_probe() * glm::inverse(vehicle->mMatrix)});
 	probe.begin();
-	std::vector<vk14::image_use> const uses{vk14::use_of(*target.light, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, colour_stage, colour_access),
+	std::vector const uses{vk14::use_of(*target.light, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, colour_stage, colour_access),
 	                                        vk14::use_of(*target.albedo, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, colour_stage, colour_access),
 	                                        vk14::use_of(*target.depth, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL, depth_stage, depth_access)};
 	vk14::barriers(commands, uses);

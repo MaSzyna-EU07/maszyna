@@ -228,3 +228,19 @@ TEST_CASE("braking curve: a train gets the demand it got before the curve moved 
 
 	CHECK(braking_curve::demand(approach, &table) == doctest::Approx(expected).epsilon(1e-7));
 }
+
+TEST_CASE("braking curve: down a gradient a train at walking pace in the last metres before its stop stops there") {
+	// EU07 alone down 20 per mille to the signal gr_sem (eu07_td_downgrade_w4_signal): 3.5 km/h 1.3 m short of the
+	// middle of the stopping window, the curve asked for next to no braking; the independent brake let off for it, the
+	// gradient took the locomotive again, and it crept on and braked again three times, for some 12 s
+	auto constexpr descent{0.196}; // [m/s2] 20 per mille
+	CHECK(braking_curve::stops_where_it_is(3.5, 1.3, descent));
+	// past the point it aims at, it doesn't creep on half a metre at a time either
+	CHECK(braking_curve::stops_where_it_is(0.2, -1.2, descent));
+	// faster, or further out, it follows the curve down to the point
+	CHECK_FALSE(braking_curve::stops_where_it_is(5.8, 2.6, descent));
+	CHECK_FALSE(braking_curve::stops_where_it_is(3.5, 10.0, descent));
+	// on the flat and uphill the gradient doesn't take the train when the brake lets off
+	CHECK_FALSE(braking_curve::stops_where_it_is(3.5, 1.3, 0.0));
+	CHECK_FALSE(braking_curve::stops_where_it_is(3.5, 1.3, -0.196));
+}

@@ -68,17 +68,18 @@ struct noise_constants
 struct horizon_constants
 {
 	std::int32_t offset;
-	std::int32_t pad[3];
+	std::array<std::int32_t, 3> pad;
 	glm::vec4 params;
 	glm::vec3 white_balance;
 	float pad1;
 	glm::vec3 old_color;
 	float pad2;
+	glm::vec4 overcast_fog;
 };
 struct shadow_constants
 {
 	std::int32_t size;
-	std::int32_t pad[3];
+	std::array<std::int32_t, 3> pad;
 	glm::vec3 placement;
 	std::int32_t steps;
 };
@@ -138,11 +139,6 @@ static_assert(offsetof(inject_block, occlusion_projection_view) == 288, "the lay
 
 // the level of the depth pyramid of the clouds left out behind the scenery (clouds_march.comp: texels of 32 pixels of the scene)
 int const CLOUD_OCCLUSION_LEVEL{4};
-// gfx.clouds.interleave: one pixel of every block of this many by this many is marched a frame, and how much of the image a pixel
-// marched in the frame takes from it: less than with all of them marched (0.15), as there's a quarter of the samples a frame to
-// even out the grain of the far clouds with, whose steps are the longest
-int const CLOUD_INTERLEAVE{2};
-float const CLOUD_INTERLEAVE_BLEND{0.08f};
 struct integrate_constants
 {
 	glm::ivec3 grid;
@@ -251,12 +247,12 @@ namespace
 
 // an image of the weather made anew: the old one goes once the gpu is done with the frames which used it (Value). Shared: made by the
 // passes of the weather on the compute queue (the async compute of M6)
-std::shared_ptr<vk14::image> weather_image(vk14::allocator &Memory, vk14::deletion_queue &Deletions, std::uint64_t const Value, std::shared_ptr<vk14::image> &Image, VkImageType const Type, VkFormat const Format, glm::ivec3 const &Size, char const *Name,
+std::shared_ptr<vk14::image> weather_image(vk14::allocator const &Memory, vk14::deletion_queue &Deletions, std::uint64_t const Value, std::shared_ptr<vk14::image> &Image, VkImageType const Type, VkFormat const Format, glm::ivec3 const &Size, char const *Name,
                                            bool const Shared = false)
 {
 	if (Image)
 	{
-		Deletions.push(Value, [old = std::move(Image)]() {});
+		Deletions.push(Value, [old = std::move(Image)]() { /* keeps the image alive until the deletion queue runs it */ });
 	}
 	vk14::image_desc desc;
 	desc.type = Type;
@@ -390,6 +386,9 @@ void vulkan14_renderer::upload_weather_block()
 // shadows of the clouds, a band of the panorama. before the passes of the frame
 void vulkan14_renderer::update_weather()
 {
+	// in the local axes of the body at the camera, as the weather is worked out
+	m_weatherstate.follow(Global.pCamera.Pos);
+	auto const place{m_weatherstate.place(Global.pCamera.Pos)};
 	auto &ctx{*m_context};
 	auto &scene{ctx.scene};
 	auto &weather{scene.weather};
@@ -398,7 +397,7 @@ void vulkan14_renderer::update_weather()
 	{
 		make_cloud_noise();
 	}
-	m_weatherstate.update(m_skylight.atmosphere_weight(), true, -m_sunlight.direction, glm::vec3{m_sunlight.diffuse} * simulation::Environment.light_intensity(), glm::vec3{m_sunlight.ambient}, m_fogcolor, Global.pCamera.Pos);
+	m_weatherstate.update(m_skylight.atmosphere_weight(), true, -m_sunlight.direction, glm::vec3{m_sunlight.diffuse} * simulation::Environment.light_intensity(), glm::vec3{m_sunlight.ambient}, m_fogcolor, place);
 	auto const shadows{m_weatherstate.shadows_wanted()};
 	if (shadows)
 	{
@@ -412,7 +411,7 @@ void vulkan14_renderer::update_weather()
 				vk14::barriers(commands, {vk14::use_of(*weather.shadow_map, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, sampled_stage, sampled_access)});
 			}
 		}
-		m_weatherstate.place_shadows(weather.shadow_size, Global.pCamera.Pos);
+		m_weatherstate.place_shadows(weather.shadow_size, place);
 	}
 	upload_weather_block();
 
@@ -422,9 +421,10 @@ void vulkan14_renderer::update_weather()
 	if (m_weatherstate.horizon_on_gpu())
 	{
 		horizon_constants constants{};
-		constants.params = glm::vec4{m_skylight.atmosphere_weight(), m_skylight.sky_scale(), 0.5f * m_skylight.overcast(), 64.f};
+		constants.params = glm::vec4{m_skylight.atmosphere_weight(), m_skylight.sky_scale(), m_skylight.greyness(), 64.f};
 		constants.white_balance = m_skylight.white_balance();
 		constants.old_color = m_fogcolor;
+		constants.overcast_fog = m_skylight.overcast_fog();
 		vk14::memory_barrier(commands, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_UNIFORM_READ_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT, compute_stage, storage_write);
 		weather.horizon.dispatch(commands, {vk14::buffer_descriptor(scene.weather_horizon.handle(), 0, sizeof(glm::vec4) * gl::FOG_HORIZON_SAMPLES)}, constants, 1);
 		vk14::memory_barrier(commands, compute_stage, storage_write, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_UNIFORM_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
@@ -464,7 +464,8 @@ void vulkan14_renderer::update_weather()
 		}
 		if (weather.panorama)
 		{
-			int first, rows;
+			int first;
+			int rows;
 			m_weatherstate.panorama_band(weather.panorama_size, first, rows);
 			vk14::barriers(commands, {vk14::use_of(*weather.panorama, VK_IMAGE_LAYOUT_GENERAL, compute_stage, storage_write), vk14::use_of(*weather.depth_dummy, VK_IMAGE_LAYOUT_GENERAL, compute_stage, storage_write)});
 			march_constants constants{};
@@ -486,18 +487,30 @@ void vulkan14_renderer::update_weather()
 	ctx.passes.end_pass();
 }
 
-// the clouds and the fog volume of the colour pass of the main view (opengl46_weather::render_view()): Projection and View
-// (rotation, world axes to the view) of its camera, Size of the target, Cablamps the number of the lights of the cab, from the light 1 on. the lights, the
-// clusters and the block of the scene of the pass are written, the shadow map drawn. outside a rendering
-void vulkan14_renderer::render_weather_view(glm::mat4 const &Projection, glm::mat4 const &View, glm::dvec3 const &Camera, glm::ivec2 const &Size, int const Cablamps)
+namespace
 {
-	auto &ctx{*m_context};
-	auto &weather{ctx.scene.weather};
-	auto const commands{m_commands};
-	auto const level{gfx::weather_state::quality(Global.gfx_clouds, Global.gfx_fog_quality)};
-	// the images of the clouds of the main view and of the fog volume, for the size and the quality
-	auto const cloudsize{glm::max((Size + level.divisor - 1) / level.divisor, glm::ivec2{1})};
-	if (m_weatherstate.clouds_drawn() && ((cloudsize != weather.view_size) || (false == bool(weather.clouds_color))))
+
+// what the passes of the clouds and of the fog volume of a view work from (vulkan14_renderer::render_weather_view())
+struct weather_frame
+{
+	vk14::weather_resources &weather;
+	gfx::weather_state &state;
+	vk14::command_stream *commands;
+	gfx::weather_state::quality_level const &level;
+	vk14::hiz_pyramid const &pyramid;
+	vk14::cull_occlusion const &hidden;
+	vk14::descriptor const &pyramiddescriptor; // something has to be bound in its place when the scenery didn't hide anything
+	glm::mat4 const &inverseprojection;
+	glm::mat4 const &viewtoworld;
+	glm::mat4 const &projectionview;
+	glm::dvec3 const &place;
+	bool occlusion; // the scenery hid a part of the view in the last frame
+};
+
+// the images of the clouds of the main view, for the size and the quality
+template <class Context> void ensure_cloud_images(Context &ctx, vk14::weather_resources &weather, gfx::weather_state &state, glm::ivec2 const &cloudsize)
+{
+	if (state.clouds_drawn() && ((cloudsize != weather.view_size) || (false == bool(weather.clouds_color))))
 	{
 		weather.view_size = cloudsize;
 		weather_image(ctx.memory, ctx.deletions, ctx.uploads.current_value(), weather.clouds_color, VK_IMAGE_TYPE_2D, VK_FORMAT_R16G16B16A16_SFLOAT, glm::ivec3{cloudsize, 1}, "clouds colour");
@@ -506,8 +519,13 @@ void vulkan14_renderer::render_weather_view(glm::mat4 const &Projection, glm::ma
 		{
 			weather_image(ctx.memory, ctx.deletions, ctx.uploads.current_value(), history, VK_IMAGE_TYPE_2D, VK_FORMAT_R16G16B16A16_SFLOAT, glm::ivec3{cloudsize, 1}, "clouds history");
 		}
-		m_weatherstate.previous_clouds.valid = false;
+		state.previous_clouds.valid = false;
 	}
+}
+
+// the images of the fog volume, for the quality
+template <class Context> void ensure_fog_images(Context &ctx, vk14::weather_resources &weather, gfx::weather_state &state, vk14::command_stream *commands, gfx::weather_state::quality_level const &level)
+{
 	if ((Global.gfx_fog == 1) && ((level.fog_grid != weather.fog_grid) || (false == bool(weather.fog_integrated))))
 	{
 		weather.fog_grid = level.fog_grid;
@@ -522,9 +540,146 @@ void vulkan14_renderer::render_weather_view(glm::mat4 const &Projection, glm::ma
 			// the pass sets hold it
 			vk14::barriers(commands, {vk14::use_of(*weather.fog_integrated, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, sampled_stage, sampled_access)});
 		}
-		m_weatherstate.previous_fog.valid = false;
+		state.previous_fog.valid = false;
 	}
-	auto const rotation{glm::mat4{glm::mat3{View}}};
+}
+
+// the clouds of the main view marched, and blended with the history (inside the pass "clouds", its kernel bound)
+template <class Context> void draw_clouds(Context &ctx, weather_frame const &Frame)
+{
+	auto &weather{Frame.weather};
+	auto &previousclouds{Frame.state.previous_clouds};
+	auto const commands{Frame.commands};
+	auto const &level{Frame.level};
+	auto const &inverseprojection{Frame.inverseprojection};
+	auto const &viewtoworld{Frame.viewtoworld};
+	auto const &place{Frame.place};
+	auto const cloudscontinue{gfx::weather_state::continuity(previousclouds, place)};
+	march_constants constants{};
+	constants.mode = 0;
+	// only with a history to keep where the clouds are left out
+	constants.occlusion = ((Frame.occlusion && cloudscontinue) ? std::min(CLOUD_OCCLUSION_LEVEL, Frame.hidden.levels - 1) + 1 : 0);
+	constants.occlusion_projection_view = Frame.pyramid.projection_view();
+	// a part of the pixels a frame (gfx.clouds.interleave)
+	auto const marched{Frame.state.clouds_marched(cloudscontinue, viewtoworld)};
+	auto const stride{marched.stride};
+	constants.stride = stride;
+	constants.phase = marched.phase;
+	constants.size = weather.view_size;
+	constants.inverse_projection = inverseprojection;
+	constants.view_to_world = viewtoworld;
+	constants.frame = Frame.state.frame();
+	constants.quality = glm::vec4{static_cast<float>(level.steps), static_cast<float>(level.light_steps), Global.gfx_clouds_distance, level.detail ? 1.f : 0.f};
+	constants.rows = glm::ivec2{0, weather.view_size.y};
+	weather.march.dispatch(commands, {vk14::storage_image(weather.clouds_color->view()), vk14::storage_image(weather.clouds_depth->view()), Frame.pyramiddescriptor}, constants,
+	                       groups((weather.view_size.x + stride - 1) / stride), groups((weather.view_size.y + stride - 1) / stride), 1);
+
+	auto const next{1 - weather.clouds_current};
+	auto &history{*weather.clouds_history[weather.clouds_current]};
+	auto &result{*weather.clouds_history[next]};
+	vk14::barriers(commands, {vk14::use_of(*weather.clouds_color, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, sampled_stage, sampled_access),
+	                          vk14::use_of(*weather.clouds_depth, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, sampled_stage, sampled_access), vk14::use_of(history, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, sampled_stage, sampled_access),
+	                          vk14::use_of(result, VK_IMAGE_LAYOUT_GENERAL, compute_stage, storage_write)});
+	temporal_constants blend{};
+	blend.size = weather.view_size;
+	blend.inverse_projection = inverseprojection;
+	blend.view_to_world = viewtoworld;
+	blend.previous_projection_view = previousclouds.projection_view;
+	blend.previous_camera = glm::vec3{previousclouds.camera - place};
+	blend.blend = marched.blend;
+	blend.stride = stride;
+	blend.phase = marched.phase;
+	auto const &linear{ctx.sampling.clamp_linear};
+	auto const &nearest{ctx.sampling.clamp_nearest};
+	weather.temporal.dispatch(commands,
+	                          {vk14::image_descriptor(linear, weather.clouds_color->view(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL), vk14::image_descriptor(nearest, weather.clouds_depth->view(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL),
+	                           vk14::image_descriptor(linear, history.view(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL), vk14::storage_image(result.view())},
+	                          blend, groups(weather.view_size.x), groups(weather.view_size.y), 1);
+	vk14::barriers(commands, {vk14::use_of(result, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, sampled_stage, sampled_access)});
+	weather.clouds_current = next;
+	previousclouds = {Frame.projectionview, place, {}, true};
+	Frame.state.clouds_made();
+}
+
+// the fog volume injected with the lights and integrated (inside the pass "fog volume", its kernel bound)
+template <class Context> void draw_fog(Context &ctx, weather_frame const &Frame, glm::mat4 const &Projection, glm::ivec2 const &Size, int const Cablamps)
+{
+	auto &weather{Frame.weather};
+	auto &previousfog{Frame.state.previous_fog};
+	auto const commands{Frame.commands};
+	auto const &inverseprojection{Frame.inverseprojection};
+	auto const &viewtoworld{Frame.viewtoworld};
+	auto const &place{Frame.place};
+	auto const fogcontinues{gfx::weather_state::continuity(previousfog, place)};
+	auto const temporal{Global.gfx_fog_temporal && fogcontinues};
+	auto const jitter{Frame.state.fog_jitter(temporal)};
+	auto const slicing{gfx::weather_state::fog_slicing(weather.fog_grid.z, jitter)};
+	auto const next{1 - weather.fog_current};
+	auto &history{*weather.fog_scattering[weather.fog_current]};
+	auto &result{*weather.fog_scattering[next]};
+	vk14::barriers(commands, {vk14::use_of(result, VK_IMAGE_LAYOUT_GENERAL, compute_stage, storage_write), vk14::use_of(history, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, sampled_stage, sampled_access)});
+	inject_block block{};
+	block.grid = weather.fog_grid;
+	block.inverse_projection = inverseprojection;
+	block.view_to_world = viewtoworld;
+	block.slicing = slicing;
+	block.previous_projection_view = previousfog.projection_view;
+	block.previous_camera = glm::vec3{previousfog.camera - place};
+	auto const sunshadows{Global.gfx_fog_shadows && Global.gfx_shadowmap_enabled};
+	auto const share{temporal ? std::clamp(Global.gfx_fog_temporal_share, 0.02f, 1.f) : 1.f};
+	block.options = glm::vec4{share, Global.gfx_fog_lights, sunshadows ? 1.f : 0.f, Global.gfx_fog_shadows ? 1.f : 0.f};
+	block.cablamps = Cablamps;
+	block.previous_slicing = glm::vec2{previousfog.slicing.x, previousfog.slicing.z};
+	block.jitter = glm::vec2{jitter.x, jitter.y};
+	if (Frame.occlusion && fogcontinues)
+	{
+		// the texels of the pyramid looked at reach as far as the cells a pixel takes its fog from: three and a half cells, each some
+		// pixels of the scene wide (fog_inject.comp); a texel of the level n is 2^(n + 1) pixels
+		auto const reach{3.5f * static_cast<float>(Size.x) / static_cast<float>(std::max(weather.fog_grid.x, 1))};
+		auto const fogLevel{std::clamp(static_cast<int>(std::ceil(std::log2(std::max(reach, 2.f)))) - 1, 0, Frame.hidden.levels - 1)};
+		block.occlusion_projection_view = Frame.pyramid.projection_view();
+		block.occlusion = glm::vec4{static_cast<float>(fogLevel + 1), Projection[3][2], 0.f, 0.f};
+	}
+	if (auto const slice{ctx.ring.allocate(sizeof(block), ctx.device.caps().limits.minUniformBufferOffsetAlignment)}; slice)
+	{
+		std::memcpy(slice.data, &block, sizeof(block));
+		weather.inject.run(commands,
+		                   {vk14::storage_image(result.view()), vk14::image_descriptor(ctx.sampling.clamp_linear, history.view(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL), vk14::buffer_descriptor(slice.buffer, slice.offset, sizeof(block)),
+		                    Frame.pyramiddescriptor},
+		                   groups(weather.fog_grid.x), groups(weather.fog_grid.y), static_cast<std::uint32_t>(weather.fog_grid.z));
+	}
+	vk14::barriers(commands, {vk14::use_of(result, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, sampled_stage, sampled_access), vk14::use_of(*weather.fog_integrated, VK_IMAGE_LAYOUT_GENERAL, compute_stage, storage_write)});
+	integrate_constants integrate{};
+	integrate.grid = weather.fog_grid;
+	integrate.inverse_projection = inverseprojection;
+	integrate.view_to_world = viewtoworld;
+	integrate.slicing = slicing;
+	weather.integrate.dispatch(commands, {vk14::image_descriptor(ctx.sampling.clamp_linear, result.view(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL), vk14::storage_image(weather.fog_integrated->view())}, integrate,
+	                           groups(weather.fog_grid.x), groups(weather.fog_grid.y), 1);
+	vk14::barriers(commands, {vk14::use_of(*weather.fog_integrated, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, sampled_stage, sampled_access)});
+	weather.fog_current = next;
+	previousfog = {Frame.projectionview, place, slicing, true};
+	Frame.state.fog_made(slicing, weather.fog_grid);
+}
+
+} // namespace
+
+// the clouds and the fog volume of the colour pass of the main view (opengl46_weather::render_view()): Projection and View
+// (rotation, world axes to the view) of its camera, Size of the target, Cablamps the number of the lights of the cab, from the light 1 on. the lights, the
+// clusters and the block of the scene of the pass are written, the shadow map drawn. outside a rendering
+void vulkan14_renderer::render_weather_view(glm::mat4 const &Projection, glm::mat4 const &View, glm::dvec3 const &Camera, glm::ivec2 const &Size, int const Cablamps)
+{
+	auto &ctx{*m_context};
+	auto &weather{ctx.scene.weather};
+	auto const commands{m_commands};
+	auto const level{gfx::weather_state::quality(Global.gfx_clouds, Global.gfx_fog_quality)};
+	// the images of the clouds of the main view and of the fog volume, for the size and the quality
+	auto const cloudsize{glm::max((Size + level.divisor - 1) / level.divisor, glm::ivec2{1})};
+	ensure_cloud_images(ctx, weather, m_weatherstate, cloudsize);
+	ensure_fog_images(ctx, weather, m_weatherstate, commands, level);
+	// in the local axes of the body at the camera, as the weather is worked out
+	auto const rotation{gfx::weather_rotation(View, Camera)};
+	auto const place{m_weatherstate.place(Camera)};
 	auto const inverseprojection{glm::inverse(Projection)};
 	auto const viewtoworld{glm::transpose(rotation)};
 	auto const projectionview{Projection * rotation};
@@ -540,72 +695,13 @@ void vulkan14_renderer::render_weather_view(glm::mat4 const &Projection, glm::ma
 	// something has to be bound in its place otherwise
 	auto const pyramiddescriptor{occlusion ? vk14::image_descriptor(hidden.sampler, hidden.pyramid, VK_IMAGE_LAYOUT_GENERAL)
 	                                       : vk14::image_descriptor(ctx.sampling.clamp_nearest, weather.coverage_noise->view(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)};
+	weather_frame const frame{weather, m_weatherstate, commands, level, pyramid, hidden, pyramiddescriptor, inverseprojection, viewtoworld, projectionview, place, occlusion};
 
 	if (m_weatherstate.clouds_drawn() && weather.clouds_color && weather.clouds_depth && weather.clouds_history[0] && weather.clouds_history[1])
 	{
 		ctx.passes.begin_pass("clouds", {vk14::use_of(*weather.clouds_color, VK_IMAGE_LAYOUT_GENERAL, compute_stage, storage_write), vk14::use_of(*weather.clouds_depth, VK_IMAGE_LAYOUT_GENERAL, compute_stage, storage_write)});
 		bind_compute_set(weather.march);
-		auto const cloudscontinue{gfx::weather_state::continuity(previousclouds, Camera)};
-		march_constants constants{};
-		constants.mode = 0;
-		// only with a history to keep where the clouds are left out
-		constants.occlusion = ((occlusion && cloudscontinue) ? std::min(CLOUD_OCCLUSION_LEVEL, hidden.levels - 1) + 1 : 0);
-		constants.occlusion_projection_view = pyramid.projection_view();
-		// a part of the pixels a frame, each block in the order which leaves the pixels marched last the farthest apart; all of them
-		// when there's no history to make the image of the frame with
-		// nor when the view turned by a good part of itself since the last frame (a view to the side of the cab, a jump of the free
-		// camera): the middle of the view was then outside the half of the last view around its middle, much of the history is
-		// missing, and the image would be made of a quarter of its pixels for the frames it takes to get sharp again
-		auto const middle{previousclouds.projection_view * glm::vec4{glm::vec3{viewtoworld * glm::vec4{0.f, 0.f, -1.f, 0.f}}, 0.f}};
-		auto const turned{(middle.w <= 0.f) || (std::max(std::abs(middle.x), std::abs(middle.y)) > 0.5f * middle.w)};
-		auto const interleaved{Global.gfx_clouds_interleave && cloudscontinue && (false == turned)};
-		auto const stride{interleaved ? CLOUD_INTERLEAVE : 1};
-		std::array<glm::ivec2, 4> const phases{glm::ivec2{0, 0}, glm::ivec2{1, 1}, glm::ivec2{1, 0}, glm::ivec2{0, 1}};
-		auto const phase{interleaved ? phases[static_cast<std::size_t>(m_weatherstate.frame()) % phases.size()] : glm::ivec2{0}};
-		constants.stride = stride;
-		constants.phase = phase;
-		constants.size = weather.view_size;
-		constants.inverse_projection = inverseprojection;
-		constants.view_to_world = viewtoworld;
-		constants.frame = m_weatherstate.frame();
-		constants.quality = glm::vec4{static_cast<float>(level.steps), static_cast<float>(level.light_steps), Global.gfx_clouds_distance, level.detail ? 1.f : 0.f};
-		constants.rows = glm::ivec2{0, weather.view_size.y};
-		weather.march.dispatch(commands, {vk14::storage_image(weather.clouds_color->view()), vk14::storage_image(weather.clouds_depth->view()), pyramiddescriptor}, constants,
-		                       groups((weather.view_size.x + stride - 1) / stride), groups((weather.view_size.y + stride - 1) / stride), 1);
-
-		auto const next{1 - weather.clouds_current};
-		auto &history{*weather.clouds_history[weather.clouds_current]};
-		auto &result{*weather.clouds_history[next]};
-		vk14::barriers(commands, {vk14::use_of(*weather.clouds_color, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, sampled_stage, sampled_access),
-		                          vk14::use_of(*weather.clouds_depth, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, sampled_stage, sampled_access), vk14::use_of(history, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, sampled_stage, sampled_access),
-		                          vk14::use_of(result, VK_IMAGE_LAYOUT_GENERAL, compute_stage, storage_write)});
-		temporal_constants blend{};
-		blend.size = weather.view_size;
-		blend.inverse_projection = inverseprojection;
-		blend.view_to_world = viewtoworld;
-		blend.previous_projection_view = previousclouds.projection_view;
-		blend.previous_camera = glm::vec3{previousclouds.camera - Camera};
-		blend.blend = 1.f;
-		if (interleaved)
-		{
-			blend.blend = CLOUD_INTERLEAVE_BLEND;
-		}
-		else if (cloudscontinue)
-		{
-			blend.blend = 0.15f;
-		}
-		blend.stride = stride;
-		blend.phase = phase;
-		auto const &linear{ctx.sampling.clamp_linear};
-		auto const &nearest{ctx.sampling.clamp_nearest};
-		weather.temporal.dispatch(commands,
-		                          {vk14::image_descriptor(linear, weather.clouds_color->view(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL), vk14::image_descriptor(nearest, weather.clouds_depth->view(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL),
-		                           vk14::image_descriptor(linear, history.view(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL), vk14::storage_image(result.view())},
-		                          blend, groups(weather.view_size.x), groups(weather.view_size.y), 1);
-		vk14::barriers(commands, {vk14::use_of(result, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, sampled_stage, sampled_access)});
-		weather.clouds_current = next;
-		previousclouds = {projectionview, Camera, {}, true};
-		m_weatherstate.clouds_made();
+		draw_clouds(ctx, frame);
 	}
 	else
 	{
@@ -616,57 +712,7 @@ void vulkan14_renderer::render_weather_view(glm::mat4 const &Projection, glm::ma
 	{
 		ctx.passes.begin_pass("fog volume");
 		bind_compute_set(weather.inject);
-		auto const fogcontinues{gfx::weather_state::continuity(previousfog, Camera)};
-		auto const temporal{Global.gfx_fog_temporal && fogcontinues};
-		auto const jitter{m_weatherstate.fog_jitter(temporal)};
-		auto const slicing{gfx::weather_state::fog_slicing(weather.fog_grid.z, jitter)};
-		auto const next{1 - weather.fog_current};
-		auto &history{*weather.fog_scattering[weather.fog_current]};
-		auto &result{*weather.fog_scattering[next]};
-		vk14::barriers(commands, {vk14::use_of(result, VK_IMAGE_LAYOUT_GENERAL, compute_stage, storage_write), vk14::use_of(history, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, sampled_stage, sampled_access)});
-		inject_block block{};
-		block.grid = weather.fog_grid;
-		block.inverse_projection = inverseprojection;
-		block.view_to_world = viewtoworld;
-		block.slicing = slicing;
-		block.previous_projection_view = previousfog.projection_view;
-		block.previous_camera = glm::vec3{previousfog.camera - Camera};
-		auto const sunshadows{Global.gfx_fog_shadows && Global.gfx_shadowmap_enabled};
-		auto const share{temporal ? std::clamp(Global.gfx_fog_temporal_share, 0.02f, 1.f) : 1.f};
-		block.options = glm::vec4{share, Global.gfx_fog_lights, sunshadows ? 1.f : 0.f, Global.gfx_fog_shadows ? 1.f : 0.f};
-		block.cablamps = Cablamps;
-		block.previous_slicing = glm::vec2{previousfog.slicing.x, previousfog.slicing.z};
-		block.jitter = glm::vec2{jitter.x, jitter.y};
-		if (occlusion && fogcontinues)
-		{
-			// the texels of the pyramid looked at reach as far as the cells a pixel takes its fog from: three and a half cells, each some
-			// pixels of the scene wide (fog_inject.comp); a texel of the level n is 2^(n + 1) pixels
-			auto const reach{3.5f * static_cast<float>(Size.x) / static_cast<float>(std::max(weather.fog_grid.x, 1))};
-			auto const level{std::clamp(static_cast<int>(std::ceil(std::log2(std::max(reach, 2.f)))) - 1, 0, hidden.levels - 1)};
-			block.occlusion_projection_view = pyramid.projection_view();
-			block.occlusion = glm::vec4{static_cast<float>(level + 1), Projection[3][2], 0.f, 0.f};
-		}
-		auto const slice{ctx.ring.allocate(sizeof(block), ctx.device.caps().limits.minUniformBufferOffsetAlignment)};
-		if (slice)
-		{
-			std::memcpy(slice.data, &block, sizeof(block));
-			weather.inject.run(commands,
-			                   {vk14::storage_image(result.view()), vk14::image_descriptor(ctx.sampling.clamp_linear, history.view(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL), vk14::buffer_descriptor(slice.buffer, slice.offset, sizeof(block)),
-			                    pyramiddescriptor},
-			                   groups(weather.fog_grid.x), groups(weather.fog_grid.y), static_cast<std::uint32_t>(weather.fog_grid.z));
-		}
-		vk14::barriers(commands, {vk14::use_of(result, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, sampled_stage, sampled_access), vk14::use_of(*weather.fog_integrated, VK_IMAGE_LAYOUT_GENERAL, compute_stage, storage_write)});
-		integrate_constants integrate{};
-		integrate.grid = weather.fog_grid;
-		integrate.inverse_projection = inverseprojection;
-		integrate.view_to_world = viewtoworld;
-		integrate.slicing = slicing;
-		weather.integrate.dispatch(commands, {vk14::image_descriptor(ctx.sampling.clamp_linear, result.view(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL), vk14::storage_image(weather.fog_integrated->view())}, integrate,
-		                           groups(weather.fog_grid.x), groups(weather.fog_grid.y), 1);
-		vk14::barriers(commands, {vk14::use_of(*weather.fog_integrated, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, sampled_stage, sampled_access)});
-		weather.fog_current = next;
-		previousfog = {projectionview, Camera, slicing, true};
-		m_weatherstate.fog_made(slicing, weather.fog_grid);
+		draw_fog(ctx, frame, Projection, Size, Cablamps);
 	}
 	else
 	{
@@ -687,7 +733,7 @@ void vulkan14_renderer::render_sky_weather(glm::mat4 const &Projection, bool con
 		return;
 	}
 	int mode{0};
-	vk14::image *image{nullptr};
+	vk14::image const *image{nullptr};
 	if (m_weatherstate.clouds_drawn())
 	{
 		if (Mainview && m_weatherstate.clouds_view_valid() && weather.clouds_history[weather.clouds_current])

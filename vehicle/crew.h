@@ -12,7 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include <string>
 #include <string_view>
 
-class TMoverParameters;
+namespace physics { class Vehicle; }
 
 // a driver put in a vehicle, or taken off it, while the scenario runs (eu07/maszyna#510): the command of a
 // putvalues event
@@ -76,7 +76,7 @@ std::string_view describe(action Action);
 // hands over to a user, see handover.h), the power is off, the driver's brake valve is in the emergency position,
 // so a train on the move stops and stays braked, and the cab is neither active nor occupied. the engine, the
 // pantographs and the lights stay as they were. Occupied is the vehicle of the driver, Controlling the one whose
-// motors it drove (the AI's mvOccupied and mvControlling; the same one in a locomotive)
-void secure(TMoverParameters &Occupied, TMoverParameters &Controlling);
+// motors it drove (the AI's occupied and mvControlling; the same one in a locomotive)
+void secure(physics::Vehicle &Occupied, physics::Vehicle &Controlling);
 
 } // namespace crew

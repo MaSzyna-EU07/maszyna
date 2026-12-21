@@ -73,8 +73,10 @@ class uploader
 	// copies Data into Image (the levels given, the others made by blits of the first one when Mipmaps), the image left ready to be
 	// sampled. Data is copied away. false: no staging memory, nothing will be copied
 	bool upload(std::shared_ptr<image> const &Image, void const *Data, VkDeviceSize Size, std::vector<level> const &Levels, bool const Mipmaps);
-	// the same in two steps: the staging buffer made and filled (Upload), and the copies recorded. false: no staging memory
-	bool prepare(std::shared_ptr<image> const &Image, void const *Data, VkDeviceSize Size, std::vector<level> const &Levels, bool const Mipmaps, prepared &Upload);
+	// the same in two steps: the staging buffer made and filled (Upload), and the copies recorded. Staging: a buffer the gpu is done
+	// with, filled instead of a new one when it's large enough. false: no staging memory
+	bool prepare(std::shared_ptr<image> const &Image, void const *Data, VkDeviceSize Size, std::vector<level> const &Levels, bool const Mipmaps, prepared &Upload,
+	             std::shared_ptr<buffer> const &Staging = nullptr);
 	void submit(prepared &&Upload);
 	// copies Data into Target, done before the draws of the frame read it (and after the frames sent before did). Data holds the
 	// pieces of Parts (offset in Target, size) one after another; all of Data goes to the start of Target when there are none.
@@ -87,13 +89,18 @@ class uploader
 	}
 	// whether the format can be filtered by blits (the mipmaps made on the gpu)
 	bool can_blit(VkFormat Format) const;
-	// whether images of the format are filled by the host (hostImageCopy) straight to the layout they're sampled in, without a loss of
-	// speed for the gpu. Copyable: the device does that for the layout (decided when the device is made)
+	// whether images are filled by the host (hostImageCopy) straight to the layout they're sampled in, without a loss of speed for the
+	// gpu. Copyable: the device does that for the layout (decided when the device is made)
 	void enable_host_copy(bool Copyable)
 	{
 		m_hostcopy = Copyable;
 	}
-	bool can_host_copy(VkFormat Format) const;
+	// whether an image of the format, of Extent and Mips levels is: the format allows it, the device has memory of its own for such
+	// images (asked once a format) and the image is within the limits of the format for that use
+	bool can_host_copy(VkFormat Format, VkExtent3D const &Extent, std::uint32_t Mips) const;
+	// an image of the format which can_host_copy() allowed couldn't be made, and the same one without the host transfer could: the
+	// images of the format are filled through staging buffers from now on
+	void RefuseHostCopy(VkFormat Format);
 
   private:
 	struct job
@@ -106,7 +113,16 @@ class uploader
 		std::shared_ptr<buffer> buffertarget;
 		std::vector<std::pair<VkDeviceSize, VkDeviceSize>> parts;
 	};
+	// what hostImageCopy can do with the images of a format
+	struct HostCopyLimits
+	{
+		bool usable{false};
+		VkExtent3D maxExtent{0, 0, 0};
+		std::uint32_t maxMips{0};
+	};
 	void record(job &Job);
+	HostCopyLimits hostCopyLimits(VkFormat Format) const;
+	HostCopyLimits probeHostCopy(VkFormat Format) const;
 
 	mutable std::mutex m_mutex;
 	allocator const *m_allocator{nullptr};
@@ -121,7 +137,7 @@ class uploader
 	std::atomic<std::uint64_t> m_uploaded{0};
 	mutable std::unordered_map<VkFormat, bool> m_blittable;
 	bool m_hostcopy{false};
-	mutable std::unordered_map<VkFormat, bool> m_hostcopyable;
+	mutable std::unordered_map<VkFormat, HostCopyLimits> m_hostcopyable;
 };
 
 // the images the shaders can be given by an id. added to by any thread drawing (a texture made when a draw needs it), removed from
@@ -143,7 +159,7 @@ class image_table
 	void clear();
 	std::size_t size() const
 	{
-		std::lock_guard<std::mutex> lock(m_mutex);
+		std::scoped_lock lock(m_mutex);
 		return m_entries.size() - m_free.size();
 	}
 
@@ -209,8 +225,13 @@ struct vulkan14_texture : public texture_source
 
 	bool create(bool const Static = false) override;
 	// the texture for a draw of the walks: true when it's made, otherwise it's made by the background threads (or made now, without
-	// them) and the draw goes without it
-	bool request_background();
+	// them) and the draw goes without it. Draw false: asked for ahead of the draws (the loading screen), not counted as a draw without it
+	bool request_background(bool const Draw = true);
+	// the image is made and taken over by the thread of the renderer
+	bool made() const
+	{
+		return m_made;
+	}
 	// the thread of the renderer takes over what a background thread made of the texture. unless Force, one with a copy to the gpu
 	// to make is left for a later frame when the copies of the frame reached their budget (pending_textures::upload_budget)
 	void publish(bool Force = false);
@@ -247,7 +268,8 @@ struct vulkan14_texture : public texture_source
 	void apply_pending();
 	// the image of a texture the renderer fills itself (the textures of the heightmap terrain): sampled with Sampler from now on,
 	// the image it had before goes once the gpu is done with it
-	void adopt(std::shared_ptr<image> const &Image, VkSampler Sampler);
+	// PassesAlphaTest: every texel of the image passes the alpha test of the shadow maps (passes_alpha_test())
+	void adopt(std::shared_ptr<image> const &Image, VkSampler Sampler, bool PassesAlphaTest = false);
 	std::shared_ptr<image> const &adopted() const
 	{
 		return m_image;
@@ -268,6 +290,10 @@ struct vulkan14_texture : public texture_source
 		done
 	};
 	make_result make(bool const Background);
+	// the image of make(), of the data in a format the gpu samples
+	make_result make_image(texture_format const &format, bool const Background);
+	// make() by a background thread: the texture waits for publish() by the thread of the renderer
+	void make_job();
 	// waits for the thread making the texture, if there's one
 	void wait_job() const;
 	// the making of the texture taken by the calling thread (create()), after another thread making it is done; false when it was made by
@@ -300,6 +326,11 @@ struct vulkan14_texture : public texture_source
 	std::vector<std::uint8_t> m_pending;
 	std::size_t m_pendingwidth{0};
 	std::size_t m_pendingheight{0};
+	// the staging buffer of the last upload_rgba() into the image it had already (a python screen, filled anew every update): filled
+	// again by the next one once nothing else holds it, that is once the gpu is done with the copy. a new buffer for every update made
+	// the allocator take a block of memory from the driver and give it back a few frames later, which held up the present and the
+	// window's messages for tens of milliseconds at each update. the thread of the renderer only
+	std::shared_ptr<buffer> m_staging;
 	std::atomic<bool> m_passesalphatest{false};
 };
 

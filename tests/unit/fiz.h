@@ -6,7 +6,7 @@
 
 class cParser;
 
-// what the game's vehicle loader (TMoverParameters::LoadFIZ_Parse) makes of the lines of a vehicle definition,
+// what the game's vehicle loader (physics::Vehicle::LoadFIZ_Parse) makes of the lines of a vehicle definition,
 // for the test definitions to give it the same and for checking they do
 namespace test::fiz {
 

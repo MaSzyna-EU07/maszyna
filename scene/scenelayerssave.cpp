@@ -9,10 +9,13 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "scene/scenelayers.h"
+#include "scene/scenerytext.h"
 #include "world/Track.h"
 #include "world/Road.h"
 #include "world/Sweep.h"
 #include "world/RoadPoint.h"
+#include "world/TrackPoint.h"
+#include "world/powerline_entry.h"
 
 #include "simulation/simulation.h"
 #include "model/AnimModel.h"
@@ -27,10 +30,13 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/translation.h"
 #include "editor/editorFormat.hpp"
 
+#include <algorithm>
 #include <format>
+#include <iterator>
 #include <map>
 #include <optional>
 #include <set>
+#include <string_view>
 
 // scenery save for sceneries opened for editing.
 // the scenery files are patched rather than generated: text of a file is carried over as it is, except for the
@@ -43,216 +49,7 @@ namespace scene
 namespace
 {
 
-struct text_token
-{
-	std::size_t begin;
-	std::size_t end;
-	std::string text; // lower case
-};
-
-struct text_change
-{
-	std::size_t begin;
-	std::size_t end;
-	std::string text;
-};
-
-bool is_separator(char const Char)
-{
-	return Char == ' ' || Char == '\t' || Char == '\n' || Char == '\r' || Char == ';';
-}
-
-// splits scenery text into tokens the same way the scenery parser does: comments are skipped, quoted text is kept together
-std::vector<text_token> tokenize(std::string const &Text)
-{
-	std::vector<text_token> tokens;
-	auto const size{Text.size()};
-	std::size_t idx{0};
-	auto const starts = [&](char const *Mark) { return Text.compare(idx, 2, Mark) == 0; };
-	while (idx < size)
-	{
-		if (is_separator(Text[idx]))
-		{
-			++idx;
-			continue;
-		}
-		if (starts("//"))
-		{
-			idx = Text.find('\n', idx);
-			idx = (idx == std::string::npos ? size : idx + 1);
-			continue;
-		}
-		if (starts("/*"))
-		{
-			idx = Text.find("*/", idx + 2);
-			idx = (idx == std::string::npos ? size : idx + 2);
-			continue;
-		}
-		auto const begin{idx};
-		while (idx < size && false == is_separator(Text[idx]) && false == starts("//") && false == starts("/*"))
-		{
-			if (Text[idx] == '\"')
-			{
-				// quoted part runs up to the closing quote, whatever is inside
-				++idx;
-				while (idx < size && Text[idx] != '\"')
-				{
-					idx += (Text[idx] == '\\' ? 2 : 1);
-				}
-			}
-			++idx;
-		}
-		idx = std::min(idx, size);
-		tokens.push_back({begin, idx, ToLower(Text.substr(begin, idx - begin))});
-	}
-	return tokens;
-}
-
-std::string number(double const Value)
-{
-	std::ostringstream converter;
-	converter.imbue(std::locale::classic());
-	converter << std::fixed << std::setprecision(3) << Value;
-	auto text{converter.str()};
-	return text == "-0.000" ? "0.000" : text;
-}
-
-std::string numbers(glm::dvec3 const &Values)
-{
-	return number(Values.x) + ' ' + number(Values.y) + ' ' + number(Values.z);
-}
-
-void apply(std::string &Text, std::vector<text_change> Changes)
-{
-	// from the end, so the locations of pending changes stay valid
-	std::sort(std::begin(Changes), std::end(Changes), [](text_change const &Left, text_change const &Right) { return Left.begin > Right.begin; });
-	for (auto const &change : Changes)
-	{
-		Text.replace(change.begin, change.end - change.begin, change.text);
-	}
-}
-
-// placement to write into definition of a model instance. empty parts are left as they are
-struct model_placement
-{
-	std::optional<glm::dvec3> location; // in the coordinates used by the definition
-	std::optional<glm::vec3> angles; // complete rotation of the instance
-	glm::vec3 rotation{0.f}; // rotation the loader adds to the angle specified in the definition
-	std::optional<glm::vec3> scale; // scale factor to put in the definition
-	std::optional<std::string> name; // name of the node
-};
-
-bool about_equal(float const Left, float const Right)
-{
-	return std::abs(Left - Right) < 1e-3f;
-}
-
-// definition layout: node <max> <min> <name> model <x> <y> <z> <angle> <model file> <texture> [options] endmodel
-bool patch_model(std::string &Text, model_placement const &Placement, std::string &Error)
-{
-	auto const tokens{tokenize(Text)};
-	if (tokens.size() < 12 || tokens[0].text != "node" || tokens[4].text != "model" || tokens.back().text != "endmodel")
-	{
-		Error = "unexpected layout of model definition";
-		return false;
-	}
-	std::vector<text_change> changes;
-	auto const replace = [&](std::size_t const Index, std::string const &Value) { changes.push_back({tokens[Index].begin, tokens[Index].end, Value}); };
-	// optional blocks of three values, located past the texture
-	auto const last{tokens.size() - 1};
-	auto const find_block = [&](char const *Keyword) {
-		for (std::size_t idx = 11; idx + 3 < last; ++idx)
-		{
-			if (tokens[idx].text == Keyword)
-			{
-				return idx;
-			}
-		}
-		return std::size_t{0};
-	};
-	std::string additions; // blocks to insert ahead of the closing keyword
-
-	if (Placement.name)
-	{
-		replace(3, *Placement.name);
-	}
-	if (Placement.location)
-	{
-		replace(5, number(Placement.location->x));
-		replace(6, number(Placement.location->y));
-		replace(7, number(Placement.location->z));
-	}
-	if (Placement.angles)
-	{
-		auto const &angles{*Placement.angles};
-		auto const block{find_block("angles")};
-		if (block != 0)
-		{
-			// the block specifies complete rotation of the instance, regardless of anything else
-			replace(block + 1, number(angles.x));
-			replace(block + 2, number(angles.y));
-			replace(block + 3, number(angles.z));
-		}
-		else if (about_equal(angles.x, Placement.rotation.x) && about_equal(angles.z, Placement.rotation.z))
-		{
-			// rotation around the vertical axis alone fits in the basic angle parameter
-			replace(8, number(angles.y - Placement.rotation.y));
-		}
-		else
-		{
-			additions += "angles " + numbers(angles) + ' ';
-		}
-	}
-	if (Placement.scale)
-	{
-		auto const &scale{*Placement.scale};
-		auto const unit{about_equal(scale.x, 1.f) && about_equal(scale.y, 1.f) && about_equal(scale.z, 1.f)};
-		auto const block{find_block("scale")};
-		if (block != 0)
-		{
-			if (unit)
-			{
-				// drop the block along with the whitespace separating it from the next token
-				changes.push_back({tokens[block].begin, tokens[block + 4].begin, ""});
-			}
-			else
-			{
-				replace(block + 1, number(scale.x));
-				replace(block + 2, number(scale.y));
-				replace(block + 3, number(scale.z));
-			}
-		}
-		else if (false == unit)
-		{
-			additions += "scale " + numbers(scale) + ' ';
-		}
-	}
-	if (false == additions.empty())
-	{
-		changes.push_back({tokens[last].begin, tokens[last].begin, additions});
-	}
-	apply(Text, changes);
-	return true;
-}
-
-// definition layout: node <max> <min> <name> memcell <x> <y> <z> <text> <value 1> <value 2> <track> endmemcell
-bool patch_memcell(std::string &Text, std::optional<glm::dvec3> const &Location, std::string const &Track, std::string &Error)
-{
-	auto const tokens{tokenize(Text)};
-	if (tokens.size() < 13 || tokens[0].text != "node" || tokens[4].text != "memcell" || tokens.back().text != "endmemcell")
-	{
-		Error = "unexpected layout of memory cell definition";
-		return false;
-	}
-	std::vector<text_change> changes;
-	if (Location)
-		changes.insert(changes.end(), {{tokens[5].begin, tokens[5].end, number(Location->x)}, {tokens[6].begin, tokens[6].end, number(Location->y)}, {tokens[7].begin, tokens[7].end, number(Location->z)}});
-	auto const &track{tokens[tokens.size() - 2]};
-	if (false == Track.empty() && track.text != Track)
-		changes.push_back({track.begin, track.end, Track});
-	apply(Text, changes);
-	return true;
-}
+using namespace scenery_text;
 
 // definition layout: node <max> <min> <name> traction <supply> <voltage> <current> <resistivity> <material> <thickness> <damage>
 //   <point 1> <point 2> <point 3> <point 4> <minimal height> <segment length> <wires> <offset> <vis> [parallel <name>] endtraction
@@ -271,7 +68,7 @@ bool patch_traction(std::string &Text, TTraction const &Traction, glm::dvec3 con
 		auto const local{point - Offset};
 		for (auto const value : {local.x, local.y, local.z})
 		{
-			changes.push_back({tokens[index].begin, tokens[index].end, number(value)});
+			changes.emplace_back(tokens[index].begin, tokens[index].end, number(value));
 			++index;
 		}
 	}
@@ -279,55 +76,29 @@ bool patch_traction(std::string &Text, TTraction const &Traction, glm::dvec3 con
 	auto const &p2{Traction.pPoint2};
 	auto const &p3{Traction.pPoint3};
 	auto const &p4{Traction.pPoint4};
-	changes.push_back({tokens[24].begin, tokens[24].end, number((p3.y - p1.y + p4.y - p2.y) * 0.5 - Traction.fHeightDifference)});
+	changes.emplace_back(tokens[24].begin, tokens[24].end, number((p3.y - p1.y + p4.y - p2.y) * 0.5 - Traction.fHeightDifference));
 	if (Traction.iNumSections > 0)
 	{
 		// the load truncates length / segment length, the margin keeps the rounding of the number from losing a section
-		changes.push_back({tokens[25].begin, tokens[25].end, number(glm::length(p1 - p2) / (Traction.iNumSections + 0.001))});
+		changes.emplace_back(tokens[25].begin, tokens[25].end, number(glm::length(p1 - p2) / (Traction.iNumSections + 0.001)));
 	}
 	apply(Text, changes);
 	return true;
 }
 
-// definition layout: node <max> <min> <name> eventlauncher <x> <y> <z> <radius> ... end
-bool patch_launcher(std::string &Text, glm::dvec3 const &Location, std::string &Error)
-{
-	auto const tokens{tokenize(Text)};
-	if (tokens.size() < 9 || tokens[0].text != "node" || tokens[4].text != "eventlauncher")
-	{
-		Error = "unexpected layout of event launcher definition";
-		return false;
-	}
-	apply(Text, {{tokens[5].begin, tokens[5].end, number(Location.x)}, {tokens[6].begin, tokens[6].end, number(Location.y)}, {tokens[7].begin, tokens[7].end, number(Location.z)}});
-	return true;
-}
-
-std::string detect_eol(std::string const &Text, std::string const &Fallback)
-{
-	auto const linebreak{Text.find('\n')};
-	if (linebreak == std::string::npos)
-	{
-		return Fallback;
-	}
-	return (linebreak > 0 && Text[linebreak - 1] == '\r') ? "\r\n" : "\n";
-}
-
-void ensure_newline(std::string &Text, std::string const &Eol)
-{
-	if (false == Text.empty() && Text.back() != '\n')
-	{
-		Text += Eol;
-	}
-}
-
 bool read_file(std::string const &Path, std::string &Content)
 {
-	std::ifstream input{Path, std::ios_base::binary};
+	std::ifstream input{Path, std::ios_base::binary | std::ios_base::ate};
 	if (false == input.is_open())
 	{
 		return false;
 	}
-	Content.assign(std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>());
+	// in one read: through the stream a character at a time, a big file took about four times as long
+	auto const size{std::max(std::streamoff{0}, static_cast<std::streamoff>(input.tellg()))};
+	input.seekg(0);
+	Content.resize(static_cast<std::size_t>(size));
+	input.read(Content.data(), size);
+	Content.resize(static_cast<std::size_t>(input.gcount()));
 	return true;
 }
 
@@ -347,6 +118,7 @@ struct node_layers::file_patch
 		layer_handle site{null_handle}; // layer included by the directive in the replacement
 		instance_handle instance{0}; // include of a template made by the directive in the replacement
 		layer_handle inlined{null_handle}; // layer whose content replaces the range
+		SaveEditKind kind{SaveEditKind::node}; // what the change concerns, for save_result::edits
 	};
 	std::vector<edit> edits;
 };
@@ -375,6 +147,33 @@ struct node_layers::composition
 	std::vector<site_place> sites;
 	std::vector<instance_place> instances;
 	source_span init; // location of what performs the scenario initialization, see basic_layer::init
+	EditTrail trail; // what of the text was carried over from the file and what was written, for save_result::edits
+
+	// text of the original file, from Begin up to End, follows
+	void copy(std::string const &Base, std::streamoff const Begin, std::streamoff const End)
+	{
+		text.append(Base, static_cast<std::size_t>(Begin), static_cast<std::size_t>(End - Begin));
+		trail.Copy(Begin, static_cast<std::size_t>(End - Begin));
+	}
+	// text written by the save follows
+	void add(std::string_view const Text, SaveEditKind const Kind, basic_node const *Node = nullptr, instance_handle const Instance = 0)
+	{
+		text += Text;
+		trail.Write(Text.size(), Kind, Node, Instance);
+	}
+	// a line break at the end, unless there's one already
+	void newline(std::string_view const Eol)
+	{
+		auto const size{text.size()};
+		ensure_newline(text, Eol);
+		trail.Pad(text.size() - size);
+	}
+	// the whole text counts as written by the save, in place of specified range of the file it goes to
+	void written(SaveEditKind const Kind, source_span const Replaced = {})
+	{
+		trail = {};
+		trail.Write(text.size(), Kind, Replaced);
+	}
 
 	// adds another piece of text at the end
 	void append(composition const &Other)
@@ -413,6 +212,7 @@ struct node_layers::composition
 			init = {Other.init.begin + Location, Other.init.end + Location};
 		}
 		text.insert(static_cast<std::size_t>(Location), Other.text);
+		trail.Insert(static_cast<std::size_t>(Location), Other.trail);
 		for (auto place : Other.nodes)
 		{
 			place.span.begin += Location;
@@ -487,11 +287,12 @@ bool node_layers::compose(save_state &State, layer_handle const Layer, compositi
 	{
 		if (edit.begin < 0)
 		{
-			edit.begin = edit.end = addition;
+			edit.end = addition;
+			edit.begin = edit.end;
 		}
 		initedited |= hasinit && edit.begin == init.begin && edit.end == init.end;
 	}
-	std::stable_sort(std::begin(edits), std::end(edits), [](file_patch::edit const &Left, file_patch::edit const &Right) { return Left.begin < Right.begin; });
+	std::ranges::stable_sort(edits, [](file_patch::edit const &Left, file_patch::edit const &Right) { return Left.begin < Right.begin; });
 	std::streamoff cursor{0};
 	for (auto const &edit : edits)
 	{
@@ -543,7 +344,7 @@ bool node_layers::compose(save_state &State, layer_handle const Layer, compositi
 				end = lineend;
 			}
 		}
-		Output.text.append(base, static_cast<std::size_t>(cursor), static_cast<std::size_t>(begin - cursor));
+		Output.copy(base, cursor, begin);
 		if (edit.inlined != null_handle)
 		{
 			// content of the included file takes place of the include directive
@@ -568,6 +369,7 @@ bool node_layers::compose(save_state &State, layer_handle const Layer, compositi
 			{
 				ensure_newline(included.text, eol);
 			}
+			included.written(SaveEditKind::include, {begin, end});
 			Output.append(included);
 		}
 		else
@@ -578,22 +380,23 @@ bool node_layers::compose(save_state &State, layer_handle const Layer, compositi
 			auto const span{source_span{offset, offset + static_cast<std::streamoff>(edit.length)}};
 			if (edit.node != nullptr)
 			{
-				Output.nodes.push_back({edit.node, span, true});
+				Output.nodes.emplace_back(edit.node, span, true);
 			}
 			if (edit.site != null_handle)
 			{
-				Output.sites.push_back({edit.site, span});
+				Output.sites.emplace_back(edit.site, span);
 			}
 			if (edit.instance != 0)
 			{
-				Output.instances.push_back({edit.instance, span});
+				Output.instances.emplace_back(edit.instance, span);
 			}
 			Output.text.append(edit.text, edit.lead - lead, std::string::npos);
+			Output.trail.Write(edit.text.size() - (edit.lead - lead), edit.kind, {begin, end}, edit.node, edit.instance);
 		}
 		cursor = end;
 		shifts.emplace_back(end, static_cast<std::streamoff>(Output.text.size()) - end);
 	}
-	Output.text.append(base, static_cast<std::size_t>(cursor), std::string::npos);
+	Output.copy(base, cursor, basesize);
 
 	// what the changes didn't touch only moves along with the text around it
 	auto const shift = [&](source_span Span) {
@@ -608,21 +411,21 @@ bool node_layers::compose(save_state &State, layer_handle const Layer, compositi
 	{
 		for (auto const *node : lookup->second)
 		{
-			Output.nodes.push_back({node, shift(m_sources.at(node).span), false});
+			Output.nodes.emplace_back(node, shift(m_sources.at(node).span), false);
 		}
 	}
 	if (auto const lookup{State.includes.find(Layer)}; lookup != State.includes.end())
 	{
 		for (auto const included : lookup->second)
 		{
-			Output.sites.push_back({included, shift(layer(included).sites.front().span)});
+			Output.sites.emplace_back(included, shift(layer(included).sites.front().span));
 		}
 	}
 	if (auto const lookup{State.instances.find(Layer)}; lookup != State.instances.end())
 	{
 		for (auto const included : lookup->second)
 		{
-			Output.instances.push_back({included, shift(instance(included).span)});
+			Output.instances.emplace_back(included, shift(instance(included).span));
 		}
 	}
 	// NOTE: with the file holding the initialization inlined, its own mark was carried over along with its text
@@ -634,74 +437,6 @@ bool node_layers::compose(save_state &State, layer_handle const Layer, compositi
 }
 
 // writes changes made in the editor to the scenery files
-namespace
-{
-
-// locations of the node definitions of specified kinds in the text of a scenery file: from "node" to the closing "end<kind>",
-// tokens split as the parser does it, comments skipped
-std::vector<source_span> node_definitions(std::string const &Text, std::set<std::string> const &Kinds)
-{
-	std::vector<source_span> result;
-	std::size_t position{0};
-	auto const size{Text.size()};
-	auto const separator = [&](std::size_t const At) { return Text[At] == ' ' || Text[At] == '\t' || Text[At] == '\n' || Text[At] == '\r' || Text[At] == ';'; };
-	auto const comment = [&](std::size_t const At) { return At + 1 < size && Text[At] == '/' && (Text[At + 1] == '/' || Text[At + 1] == '*'); };
-	// the next token: its range, false at the end of the text
-	auto const next = [&](std::size_t &Begin, std::size_t &End) {
-		while (position < size)
-		{
-			if (separator(position))
-				++position;
-			else if (comment(position))
-			{
-				auto const block{Text[position + 1] == '*'};
-				auto const close{block ? Text.find("*/", position + 2) : Text.find('\n', position + 2)};
-				position = close == std::string::npos ? size : close + (block ? 2 : 1);
-			}
-			else
-				break;
-		}
-		if (position >= size)
-			return false;
-		Begin = position;
-		while (position < size && false == separator(position) && false == comment(position))
-			++position;
-		End = position;
-		return true;
-	};
-	auto const word = [&](std::size_t const Begin, std::size_t const End) {
-		auto text{Text.substr(Begin, End - Begin)};
-		std::transform(text.begin(), text.end(), text.begin(), [](unsigned char const C) { return static_cast<char>(std::tolower(C)); });
-		return text;
-	};
-	std::size_t begin{0}, end{0};
-	while (next(begin, end))
-	{
-		if (word(begin, end) != "node")
-			continue;
-		auto const start{begin};
-		// range max, range min, name, type
-		auto complete{true};
-		for (int k = 0; k < 4 && complete; ++k)
-			complete = next(begin, end);
-		if (false == complete)
-			break;
-		auto const kind{word(begin, end)};
-		if (Kinds.count(kind) == 0)
-			continue;
-		auto const closing{"end" + kind};
-		while (next(begin, end))
-			if (word(begin, end) == closing)
-			{
-				result.push_back({static_cast<std::streamoff>(start), static_cast<std::streamoff>(end)});
-				break;
-			}
-	}
-	return result;
-}
-
-} // namespace
-
 save_result node_layers::save(std::vector<std::string> const &Rootstatements, std::vector<std::string> const &Trailingstatements, std::map<layer_handle, std::vector<std::string>> const &Layerstatements, node_blocks const *Blocks)
 {
 	save_result result;
@@ -739,7 +474,7 @@ save_result node_layers::save(std::vector<std::string> const &Rootstatements, st
 			state.error = "file \"" + layer(Layer).name + "\" was changed outside of the editor since the scenery was loaded";
 			return false;
 		}
-		state.content.emplace(Layer, std::move(content));
+		state.content.try_emplace(Layer, std::move(content));
 		return true;
 	};
 	// a layer is saved if it's still a part of the scenery, as a file of its own
@@ -964,13 +699,14 @@ save_result node_layers::save(std::vector<std::string> const &Rootstatements, st
 		}
 		output.emplace_back(nullptr, "endgroup");
 	}
-	auto const push_edit = [&](layer_handle const Layer, source_span const &Span, std::string Text, basic_node const *Node) {
+	auto const push_edit = [&](layer_handle const Layer, source_span const &Span, std::string Text, basic_node const *Node, SaveEditKind const Kind = SaveEditKind::node) {
 		file_patch::edit edit;
 		edit.begin = Span.begin;
 		edit.end = Span.end;
 		edit.length = Text.size();
 		edit.text = std::move(Text);
 		edit.node = Node;
+		edit.kind = Kind;
 		state.patches[Layer].edits.emplace_back(std::move(edit));
 	};
 	// changes which can't be written, as their definition stands for more than one node
@@ -1018,7 +754,7 @@ save_result node_layers::save(std::vector<std::string> const &Rootstatements, st
 	for (auto *traction : simulation::Traction.sequence())
 	{
 		if (traction != nullptr &&
-		    false == patch_node(traction, [&](std::string &Text, node_source const &Source, std::string &Error) { return patch_traction(Text, *traction, Source.context.offset, Error); }))
+		    false == patch_node(traction, [traction](std::string &Text, node_source const &Source, std::string &Error) { return patch_traction(Text, *traction, Source.context.offset, Error); }))
 		{
 			return fail(state.error);
 		}
@@ -1026,7 +762,7 @@ save_result node_layers::save(std::vector<std::string> const &Rootstatements, st
 	for (auto *launcher : simulation::Events.launchers())
 	{
 		if (launcher != nullptr &&
-		    false == patch_node(launcher, [&](std::string &Text, node_source const &Source, std::string &Error) { return patch_launcher(Text, Source.context.to_local(launcher->location()), Error); }))
+		    false == patch_node(launcher, [launcher](std::string &Text, node_source const &Source, std::string &Error) { return patch_launcher(Text, Source.context.to_local(launcher->location()), Error); }))
 		{
 			return fail(state.error);
 		}
@@ -1350,11 +1086,133 @@ save_result node_layers::save(std::vector<std::string> const &Rootstatements, st
 		state.patches[source.layer].edits.emplace_back(std::move(edit));
 		rewritten.emplace(point);
 	}
+	// the points of the train protection on the tracks
+	std::vector<TrackPoint *> savedtrackpoints;
+	std::vector<TrackPoint const *> droppedtrackpoints;
+	auto const trackpoint_text = [](TrackPoint &Point, glm::dvec3 const &Offset) {
+		auto const definition{Point.Definition()};
+		auto local{definition};
+		local.position -= Offset;
+		Point.Define(local);
+		std::string text;
+		Point.export_as_text(text);
+		Point.Define(definition);
+		text.erase(text.find_last_not_of(" \t\r\n") + 1);
+		return text;
+	};
+	for (auto *point : simulation::TrackPoints.sequence())
+	{
+		if (point == nullptr || point->from_template())
+		{
+			continue;
+		}
+		auto const nodelayer{resolve(point->layer())};
+		if (false == is_output(nodelayer))
+		{
+			continue;
+		}
+		auto const lookup{m_sources.find(point)};
+		if (lookup == m_sources.end())
+		{
+			if (point->m_editorremoved || false == point->dirty())
+			{
+				continue;
+			}
+			created[nodelayer].emplace_back(point, trackpoint_text(*point, layer(nodelayer).context_insert().offset));
+			savedtrackpoints.push_back(point);
+			continue;
+		}
+		auto const &source{lookup->second};
+		if ((false == point->m_editorremoved && false == point->dirty()) || false == writable(source.layer))
+		{
+			continue;
+		}
+		if (false == load(source.layer))
+		{
+			return fail(state.error);
+		}
+		file_patch::edit edit;
+		edit.begin = source.span.begin;
+		edit.end = source.span.end;
+		if (point->m_editorremoved)
+		{
+			droppedtrackpoints.push_back(point);
+		}
+		else
+		{
+			edit.text = trackpoint_text(*point, source.context.offset);
+			edit.length = edit.text.size();
+			edit.node = point;
+			savedtrackpoints.push_back(point);
+		}
+		state.patches[source.layer].edits.emplace_back(std::move(edit));
+		rewritten.emplace(point);
+	}
+	// the conductors of the power lines and their poles
+	std::vector<powerline_entry *> savedlines;
+	std::vector<powerline_entry const *> droppedlines;
+	for (auto *line : PowerlineEntries())
+	{
+		if (line == nullptr || line->from_template())
+		{
+			continue;
+		}
+		auto const nodelayer{resolve(line->layer())};
+		if (false == is_output(nodelayer))
+		{
+			continue;
+		}
+		auto const lookup{m_sources.find(line)};
+		if (lookup == m_sources.end())
+		{
+			if (line->editorRemoved || false == line->dirty())
+			{
+				continue;
+			}
+			created[nodelayer].emplace_back(line, line->TextAt(layer(nodelayer).context_insert().offset));
+			savedlines.push_back(line);
+			continue;
+		}
+		auto const &source{lookup->second};
+		if ((false == line->editorRemoved && false == line->dirty()) || false == writable(source.layer))
+		{
+			continue;
+		}
+		if (false == load(source.layer))
+		{
+			return fail(state.error);
+		}
+		file_patch::edit edit;
+		edit.begin = source.span.begin;
+		edit.end = source.span.end;
+		if (line->editorRemoved)
+		{
+			droppedlines.push_back(line);
+		}
+		else
+		{
+			edit.text = line->TextAt(source.context.offset);
+			edit.length = edit.text.size();
+			edit.node = line;
+			savedlines.push_back(line);
+		}
+		state.patches[source.layer].edits.emplace_back(std::move(edit));
+		rewritten.emplace(line);
+	}
+	std::set<std::pair<layer_handle, std::streamoff>> erasedshapes;
+	for (auto const &shape : m_shapes)
+	{
+		if (shape.erased)
+		{
+			erasedshapes.emplace(shape.layer, shape.span.begin);
+		}
+	}
 	for (auto const &erased : m_erased)
 	{
 		file_patch::edit edit;
 		edit.begin = erased.second.begin;
 		edit.end = erased.second.end;
+		edit.kind = (erasedshapes.contains({erased.first, erased.second.begin}) ? SaveEditKind::shape : SaveEditKind::node);
 		state.patches[erased.first].edits.emplace_back(std::move(edit));
 	}
 
@@ -1370,7 +1228,7 @@ save_result node_layers::save(std::vector<std::string> const &Rootstatements, st
 			{
 				if (line.mark == mark)
 				{
-					push_edit(markedlayer, line.span, {}, nullptr);
+					push_edit(markedlayer, line.span, {}, nullptr, SaveEditKind::mark);
 				}
 			}
 		}
@@ -1397,7 +1255,7 @@ save_result node_layers::save(std::vector<std::string> const &Rootstatements, st
 		{
 			if (line.moved && m_marking.count({markedlayer, line.mark}) == 0)
 			{
-				push_edit(markedlayer, line.span, {}, nullptr);
+				push_edit(markedlayer, line.span, {}, nullptr, SaveEditKind::mark);
 				markedtext[target].push_back(line.mark + ' ' + line.text);
 			}
 		}
@@ -1443,6 +1301,7 @@ save_result node_layers::save(std::vector<std::string> const &Rootstatements, st
 				file_patch::edit edit;
 				edit.begin = included.span.begin;
 				edit.end = included.span.end;
+				edit.kind = SaveEditKind::include;
 				state.patches[included.layer].edits.emplace_back(std::move(edit));
 			}
 			else if (false == included.directive.empty())
@@ -1454,6 +1313,7 @@ save_result node_layers::save(std::vector<std::string> const &Rootstatements, st
 				edit.length = included.directive.size();
 				edit.text = included.directive;
 				edit.instance = static_cast<instance_handle>(idx + 1);
+				edit.kind = SaveEditKind::include;
 				state.patches[included.layer].edits.emplace_back(std::move(edit));
 			}
 		}
@@ -1495,6 +1355,7 @@ save_result node_layers::save(std::vector<std::string> const &Rootstatements, st
 				file_patch::edit edit;
 				edit.begin = source.sites.front().span.begin;
 				edit.end = source.sites.front().span.end;
+				edit.kind = SaveEditKind::include;
 				if (resolve(source.sites.front().parent) == target)
 				{
 					edit.inlined = candidate;
@@ -1518,6 +1379,7 @@ save_result node_layers::save(std::vector<std::string> const &Rootstatements, st
 				file_patch::edit edit;
 				edit.begin = source.sites.front().span.begin;
 				edit.end = source.sites.front().span.end;
+				edit.kind = SaveEditKind::include;
 				state.patches[source.sites.front().parent].edits.emplace_back(std::move(edit));
 				detached.emplace(candidate);
 			}
@@ -1529,17 +1391,20 @@ save_result node_layers::save(std::vector<std::string> const &Rootstatements, st
 			auto const directive{"include " + source.name + " end"};
 			file_patch::edit edit;
 			edit.site = candidate;
+			edit.kind = SaveEditKind::include;
 			edit.length = directive.size();
 			if (valid(source.anchor) && layer(source.anchor).sites.size() == 1 && layer(source.anchor).sites.front().parent == parent && layer(source.anchor).sites.front().span.valid())
 			{
-				edit.begin = edit.end = layer(source.anchor).sites.front().span.end;
+				edit.end = layer(source.anchor).sites.front().span.end;
+				edit.begin = edit.end;
 				edit.text = state.eol + directive;
 				edit.lead = state.eol.size();
 			}
 			else
 			{
 				// NOTE: negative location stands for the place the file receives additions at
-				edit.begin = edit.end = -1;
+				edit.end = -1;
+				edit.begin = edit.end;
 				if (false == layer(parent).created)
 				{
 					if (false == load(parent))
@@ -1565,9 +1430,9 @@ save_result node_layers::save(std::vector<std::string> const &Rootstatements, st
 		{
 			continue;
 		}
-		if (layer(candidate).created || state.patches.count(candidate) != 0 || appended.count(candidate) != 0 || created.count(candidate) != 0 || placed.count(candidate) != 0 ||
-		    markedtext.count(candidate) != 0 || (candidate == root && (false == Rootstatements.empty() || false == Trailingstatements.empty())) || Layerstatements.count(candidate) != 0 ||
-		    blocktext.count(candidate) != 0)
+		if (layer(candidate).created || state.patches.contains(candidate) || appended.contains(candidate) || created.contains(candidate) || placed.contains(candidate) ||
+		    markedtext.contains(candidate) || (candidate == root && (false == Rootstatements.empty() || false == Trailingstatements.empty())) || Layerstatements.contains(candidate) ||
+		    blocktext.contains(candidate))
 		{
 			outputs.emplace_back(candidate);
 		}
@@ -1617,7 +1482,7 @@ save_result node_layers::save(std::vector<std::string> const &Rootstatements, st
 		if (layer(output).created)
 		{
 			// NOTE: the parser treats an empty file as a missing one
-			text.text = (layer(output).header.empty() ? std::string{"// scenery layer created in the editor"} : layer(output).header) + eol;
+			text.add((layer(output).header.empty() ? std::string{"// scenery layer created in the editor"} : layer(output).header) + eol, SaveEditKind::addition);
 		}
 		composition body;
 		if (false == compose(state, output, body, 0))
@@ -1636,7 +1501,8 @@ save_result node_layers::save(std::vector<std::string> const &Rootstatements, st
 				{
 					return fail(state.error);
 				}
-				ensure_newline(added.text, eol);
+				added.newline(eol);
+				mergedtext.written(SaveEditKind::include);
 				added.append(mergedtext);
 			}
 		}
@@ -1644,13 +1510,13 @@ save_result node_layers::save(std::vector<std::string> const &Rootstatements, st
 		{
 			for (auto const &definition : lookup->second)
 			{
-				ensure_newline(added.text, eol);
+				added.newline(eol);
 				auto const offset{static_cast<std::streamoff>(added.text.size())};
 				if (definition.first != nullptr)
 				{
 					added.nodes.push_back({definition.first, {offset, offset + static_cast<std::streamoff>(definition.second.size())}, true});
 				}
-				added.text += definition.second + eol;
+				added.add(definition.second + eol, SaveEditKind::node, definition.first);
 			}
 		}
 		if (auto const lookup{placed.find(output)}; lookup != placed.end())
@@ -1658,50 +1524,50 @@ save_result node_layers::save(std::vector<std::string> const &Rootstatements, st
 			for (auto const included : lookup->second)
 			{
 				auto const &directive{instance(included).directive};
-				ensure_newline(added.text, eol);
+				added.newline(eol);
 				auto const offset{static_cast<std::streamoff>(added.text.size())};
 				added.instances.push_back({included, {offset, offset + static_cast<std::streamoff>(directive.size())}});
-				added.text += directive + eol;
+				added.add(directive + eol, SaveEditKind::include, nullptr, included);
 			}
 		}
 		if (auto const lookup{markedtext.find(output)}; lookup != markedtext.end())
 		{
 			for (auto const &line : lookup->second)
 			{
-				ensure_newline(added.text, eol);
-				added.text += line + eol;
+				added.newline(eol);
+				added.add(line + eol, SaveEditKind::mark);
 			}
 		}
 		if (output == root)
 		{
 			for (auto const &statement : Rootstatements)
 			{
-				ensure_newline(added.text, eol);
-				added.text += statement + eol;
+				added.newline(eol);
+				added.add(statement + eol, SaveEditKind::addition);
 			}
 		}
 		if (auto const lookup{Layerstatements.find(output)}; lookup != Layerstatements.end())
 		{
 			for (auto const &statement : lookup->second)
 			{
-				ensure_newline(added.text, eol);
-				added.text += statement + eol;
+				added.newline(eol);
+				added.add(statement + eol, SaveEditKind::addition);
 			}
 		}
 		if (auto const lookup{blocktext.find(output)}; lookup != blocktext.end())
 		{
 			for (auto const &line : lookup->second)
 			{
-				ensure_newline(added.text, eol);
-				added.text += line + eol;
+				added.newline(eol);
+				added.add(line + eol, SaveEditKind::node);
 			}
 		}
 		if (output == root && false == Trailingstatements.empty())
 		{
 			composition trailing;
 			for (auto const &statement : Trailingstatements)
-				trailing.text += statement + eol;
-			ensure_newline(text.text, eol);
+				trailing.add(statement + eol, SaveEditKind::addition);
+			text.newline(eol);
 			text.append(trailing);
 		}
 		if (added.text.empty())
@@ -1710,13 +1576,13 @@ save_result node_layers::save(std::vector<std::string> const &Rootstatements, st
 		}
 		if (false == text.init.valid())
 		{
-			ensure_newline(text.text, eol);
+			text.newline(eol);
 			text.append(added);
 			continue;
 		}
 		// the scenario initialization is meant to be followed by nothing but the vehicles, so the additions go ahead
 		// of it. they take whole lines, with the initialization left at the start of a line the way it was
-		ensure_newline(added.text, eol);
+		added.newline(eol);
 		auto location{text.init.begin};
 		while (location > 0 && (text.text[location - 1] == ' ' || text.text[location - 1] == '\t'))
 		{
@@ -1730,11 +1596,15 @@ save_result node_layers::save(std::vector<std::string> const &Rootstatements, st
 		{
 			composition separated;
 			separated.text = eol;
+			separated.trail.Pad(eol.size());
 			separated.append(added);
 			text.insert(text.init.begin, separated);
 		}
 	}
 
+	// the directives of the includes are read again from the files this may write, also those left half way by a failed save.
+	// those of the other files are kept: they stay where they are, and in a big scenery reading them all again takes seconds
+	forgetDirectives(composed);
 	// with everything worked out it's safe to touch the files. new content goes to temporary files first,
 	// so a failure half way through doesn't leave the scenery with only a part of the changes
 	std::error_code error;
@@ -1793,15 +1663,29 @@ save_result node_layers::save(std::vector<std::string> const &Rootstatements, st
 			result.backups.emplace_back(backup);
 		}
 	}
+	// the first save of a file leaves its original content next to it. made before any file is replaced: without the copy
+	// (the disk full) nothing is
+	for (auto const output : written)
+	{
+		auto const filepath{path(output)};
+		if (layer(output).editormade || false == std::filesystem::exists(filepath, error) || std::filesystem::exists(filepath + ".bak", error))
+		{
+			continue;
+		}
+		if (std::error_code copyerror; false == std::filesystem::copy_file(filepath, filepath + ".bak", copyerror))
+		{
+			std::filesystem::remove(filepath + ".bak", error);
+			for (auto const leftover : written)
+			{
+				std::filesystem::remove(path(leftover) + ".tmp", error);
+			}
+			return fail(format(STR_C("can't make a backup of file \"%s\": %s"), layer(output).name.c_str(), copyerror.message().c_str()));
+		}
+	}
 	std::vector<layer_handle> replaced;
 	for (auto const output : written)
 	{
 		auto const filepath{path(output)};
-		// the first save of a file leaves its original content next to it
-		if (false == layer(output).editormade && std::filesystem::exists(filepath, error) && false == std::filesystem::exists(filepath + ".bak", error))
-		{
-			std::filesystem::copy_file(filepath, filepath + ".bak", error);
-		}
 		std::filesystem::rename(filepath + ".tmp", filepath, error);
 		if (error)
 		{
@@ -1826,14 +1710,35 @@ save_result node_layers::save(std::vector<std::string> const &Rootstatements, st
 				std::filesystem::remove(path(leftover) + ".tmp", error);
 			}
 			result.files.clear();
+			result.previous.clear();
 			return fail(format(STR_C("can't replace file \"%s\": %s"), layer(output).name.c_str(), cause.c_str()));
 		}
 		replaced.emplace_back(output);
 		result.files.emplace_back(layer(output).name);
+		if (auto const before{state.content.find(output)}; before != state.content.end())
+			result.previous.emplace_back(before->second);
+		else
+			result.previous.emplace_back(std::nullopt);
 	}
 	for (auto const &file : result.files)
 	{
 		WriteLog("Scenery save: file \"" + file + "\" updated");
+	}
+	// what was changed in the files, for what follows them up without reading them again
+	for (auto const output : written)
+	{
+		auto const lookup{state.content.find(output)};
+		auto const &newtext{texts[output].text};
+		auto edits{texts[output].trail.Edits(layer(output).name, newtext)};
+		if (ApplyEdits(lookup != state.content.end() ? std::string_view{lookup->second} : std::string_view{}, edits) != newtext)
+		{
+			ErrorLog(std::format("Scenery save: the edits worked out for file \"{}\" don't make its new text, none are given", layer(output).name));
+			result.edits.clear();
+			result.before.clear();
+			break;
+		}
+		result.edits.insert(result.edits.end(), std::make_move_iterator(edits.begin()), std::make_move_iterator(edits.end()));
+		result.before.emplace_back(lookup != state.content.end() ? std::move(lookup->second) : std::string{});
 	}
 
 	// the scenery files now match the scene, update the bookkeeping to reflect it
@@ -1913,7 +1818,8 @@ save_result node_layers::save(std::vector<std::string> const &Rootstatements, st
 	for (auto const output : written)
 	{
 		stat(output);
-		scan(output);
+		// from the text written, not read back from the disk
+		scan(output, texts[output].text);
 	}
 	// the lines of the merged layers are now in the files of their targets, read again with them: all of them, the ones the
 	// editor didn't change too, or the next save would write the lines moved off the letters of the starters twice
@@ -1930,7 +1836,7 @@ save_result node_layers::save(std::vector<std::string> const &Rootstatements, st
 	m_erased.clear();
 	m_renamed.clear();
 	// the shapes of the rewritten files are somewhere else in them now
-	m_shapes.erase(std::remove_if(std::begin(m_shapes), std::end(m_shapes), [&](shape_source const &Shape) { return std::find(std::begin(composed), std::end(composed), Shape.layer) != std::end(composed); }), std::end(m_shapes));
+	std::erase_if(m_shapes, [&composed](shape_source const &Shape) { return std::ranges::find(composed, Shape.layer) != std::end(composed); });
 	for (auto *path : savedpaths)
 	{
 		path->m_dirty = false;
@@ -1975,6 +1881,22 @@ save_result node_layers::save(std::vector<std::string> const &Rootstatements, st
 	{
 		m_sources.erase(point);
 	}
+	for (auto *point : savedtrackpoints)
+	{
+		point->m_dirty = false;
+	}
+	for (auto const *point : droppedtrackpoints)
+	{
+		m_sources.erase(point);
+	}
+	for (auto *line : savedlines)
+	{
+		line->m_dirty = false;
+	}
+	for (auto const *line : droppedlines)
+	{
+		m_sources.erase(line);
+	}
 	removedterrain |= m_shapeserased;
 	m_shapeserased = false;
 	if (removedterrain)
@@ -1986,7 +1908,7 @@ save_result node_layers::save(std::vector<std::string> const &Rootstatements, st
 			terrainfile.erase(0, 1);
 		}
 		erase_extension(terrainfile);
-		if (std::filesystem::remove(Global.asCurrentSceneryPath + terrainfile + ".sbt", error))
+		if (std::filesystem::remove(FileOnDisk(Global.asCurrentSceneryPath + terrainfile + ".sbt"), error))
 		{
 			WriteLog("Scenery save: binary terrain file removed, it'll be generated again on the next load");
 		}
@@ -2021,7 +1943,7 @@ save_result node_layers::save(std::vector<std::string> const &Rootstatements, st
 		{
 			names += ", ...";
 		}
-		WriteLog("Scenery save: " + std::to_string(unwritten.size()) + " changed nodes not saved, their files are included with parameters or more than once: " + names, logtype::generic);
+		WriteLog(std::format("Scenery save: {} changed nodes not saved, their files are included with parameters or more than once: {}", unwritten.size(), names), logtype::generic);
 		auto const warning{format(STR_C("Changed nodes left unsaved (their files are included with parameters or more than once): %zu, %s"), unwritten.size(), names.c_str())};
 		result.message = result.files.empty() ? warning : result.message + ". " + warning;
 	}

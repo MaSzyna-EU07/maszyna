@@ -1,0 +1,38 @@
+{
+  "description": "eu07_td_buckle_derails with test.fail_on_derailment yes: the EU07 under test leaves the rails on the buckled curve tdo_n222 at the 46 km/h it has there, and the derailment ends the test at once with its own result (exit code 15) instead of the timeout, the verdict telling the vehicle, the cause (buckle), the track and the speed.",
+  "base_scenery": "td.scn",
+  "time": "10:34",
+  "fragment": "td_buckle_event.scn",
+  "vars": {
+    "consist": "node -1 0 {{vehicle}} dynamic pkp\\4e_v1 4e-004 4e 0 headdriver 0 0 enddynamic",
+    "amplitude": "600 8"
+  },
+  "ini": [
+    "gfxrenderer null",
+    "physics.derailment new"
+  ],
+  "test_config": [
+    "test.fail_on_derailment yes"
+  ],
+  "expect": "derailment",
+  "timeout": 600,
+  "checks": [
+    {
+      "type": "log_contains",
+      "pattern": "Bad driving: autotest_\\S+ derailed on buckled track"
+    },
+    {
+      "type": "log_contains",
+      "pattern": "test: derailment \\(exit code 15\\) after [0-9.]+ s of simulation time: autotest_\\S+ derailed \\(buckle\\) on track tdo_n222 at [0-9]+ km/h"
+    },
+    {
+      "type": "starts",
+      "min_speed": 20,
+      "within": 150
+    },
+    {
+      "type": "distance",
+      "max": 1100
+    }
+  ]
+}

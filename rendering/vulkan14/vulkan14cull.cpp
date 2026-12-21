@@ -15,6 +15,8 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/frustum.h"
 #include "utilities/Globals.h"
 
+#include <cstddef>
+
 namespace vk14
 {
 
@@ -29,15 +31,16 @@ constexpr VkDeviceSize READBACK_SIZE{(gl::INSTANCE_COUNTER_HEADER + 16384) * siz
 struct cull_block
 {
 	glm::mat4 view;
-	glm::vec4 planes[6];
+	std::array<glm::vec4, 6> planes;
 	glm::vec4 distance_params;
 	glm::vec4 size_params;
 	glm::mat4 hiz_projection;
 	glm::ivec4 hiz_params;
 	glm::vec4 hiz_screen;
 	glm::uvec4 phases;
+	std::array<glm::vec4, cFrustum::max_sides> sides;
 };
-static_assert(sizeof(cull_block) == 304, "the block of the culling doesn't match the shader");
+static_assert(sizeof(cull_block) == 432, "the block of the culling doesn't match the shader");
 
 // the parameters of hiz_build.comp
 struct hiz_constants
@@ -122,7 +125,7 @@ void instance_cull::destroy(VkDevice Device)
 	sets = {};
 }
 
-void instance_cull::begin_frame(std::uint32_t const Slot, std::uint64_t const Value, std::uint64_t const Completed)
+void instance_cull::begin_frame(std::uint32_t const Slot, std::uint64_t const Value, std::uint64_t const Completed) const
 {
 	if (!m_shared)
 	{
@@ -134,7 +137,7 @@ void instance_cull::begin_frame(std::uint32_t const Slot, std::uint64_t const Va
 	environment.completed = Completed;
 }
 
-bool instance_cull::reserve(std::shared_ptr<buffer> &Buffer, VkDeviceSize const Size, VkBufferUsageFlags const Usage, char const *Name)
+bool instance_cull::reserve(std::shared_ptr<buffer> &Buffer, VkDeviceSize const Size, VkBufferUsageFlags const Usage, char const *Name) const
 {
 	if (Buffer && (Size <= Buffer->size()))
 	{
@@ -150,7 +153,7 @@ bool instance_cull::reserve(std::shared_ptr<buffer> &Buffer, VkDeviceSize const 
 	if (Buffer)
 	{
 		// the frames in flight may still read it
-		environment.deletions->push(environment.uploads->current_value(), [old = std::move(Buffer)]() {});
+		environment.deletions->push(environment.uploads->current_value(), [old = std::move(Buffer)]() { /* destroyed with the capture once the frames in flight are done */ });
 	}
 	Buffer = std::move(replacement);
 	return true;
@@ -172,7 +175,7 @@ void instance_cull::resize_record_buffer(std::int64_t const Size)
 		return;
 	}
 	// the passes culled before in the frame keep the old buffer, with its records
-	environment.deletions->push(environment.uploads->current_value(), [old = std::move(shared.records)]() {});
+	environment.deletions->push(environment.uploads->current_value(), [old = std::move(shared.records)]() { /* destroyed with the capture once the frames in flight are done */ });
 	shared.records = std::move(replacement);
 	shared.pending.clear();
 	shared.parts.clear();
@@ -197,7 +200,7 @@ void instance_cull::send_records(std::uint32_t const First, scene::basic_cell::i
 	shared.parts.emplace_back(First * RECORD_SIZE, Count * RECORD_SIZE);
 }
 
-void instance_cull::flush_records()
+void instance_cull::flush_records() const
 {
 	auto &shared{*m_shared};
 	if (shared.pending.empty())
@@ -252,7 +255,7 @@ void instance_cull::dispatch(command_stream *Commands, glm::mat4 const &View, cu
 	{
 		return;
 	}
-	auto &shared{*m_shared};
+	auto const &shared{*m_shared};
 	auto const &environment{shared.environment};
 	{
 		// the places of the records of the pass, the records the passes sent and the buffer they're in, together: another pass may start
@@ -265,7 +268,7 @@ void instance_cull::dispatch(command_stream *Commands, glm::mat4 const &View, cu
 
 	m_countersize = (gl::INSTANCE_COUNTER_HEADER + 3 * m_entries) * sizeof(std::uint32_t);
 	if ((false == reserve(m_counters, std::max(m_countersize, READBACK_SIZE), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT, "instance counters")) ||
-	    (false == reserve(m_output, static_cast<VkDeviceSize>(std::max<std::uint32_t>(m_candidates, 1)) * sizeof(glm::mat4), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, "instance output")))
+	    (false == reserve(m_output, static_cast<VkDeviceSize>(std::max<std::uint32_t>(m_outputs, 1)) * sizeof(glm::mat4), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, "instance output")))
 	{
 		return;
 	}
@@ -281,8 +284,9 @@ void instance_cull::dispatch(command_stream *Commands, glm::mat4 const &View, cu
 	cull_block block{};
 	block.view = View;
 	frustum_planes(block.planes);
+	frustum_sides(block.sides);
 	block.distance_params = glm::vec4{m_setup.distancescale, m_setup.distanceoffset, m_setup.distancerange, m_setup.drawrange};
-	block.size_params = glm::vec4{m_setup.zoom, 0.f, 0.f, 0.f};
+	block.size_params = glm::vec4{m_setup.zoom, (m_setup.lightpoints ? 1.f : 0.f), m_setup.castersize, 0.f};
 	// the occlusion test only when the instances are drawn from the result, the cpu doesn't make it
 	m_occlusion = (m_setup.drawing && (Occlusion != nullptr) && (Occlusion->pyramid != VK_NULL_HANDLE));
 	if (m_occlusion)
@@ -305,8 +309,8 @@ void instance_cull::dispatch(command_stream *Commands, glm::mat4 const &View, cu
 
 	// counts and cursors start at zero
 	before_writes(Commands);
-	std::uint32_t const header[gl::INSTANCE_COUNTER_HEADER]{m_setup.frame, 0, m_entries, 0, 0, 0, 0, 0};
-	Commands->update_buffer(m_counters->handle(), 0, sizeof(header), header);
+	std::array<std::uint32_t, gl::INSTANCE_COUNTER_HEADER> const header{m_setup.frame, 0, m_entries, 0, 0, 0, 0, 0};
+	Commands->update_buffer(m_counters->handle(), 0, sizeof(header), header.data());
 	Commands->fill_buffer(m_counters->handle(), sizeof(header), m_countersize - sizeof(header), 0);
 	memory_barrier(Commands, VK_PIPELINE_STAGE_2_CLEAR_BIT | VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
 	               VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
@@ -337,7 +341,7 @@ void instance_cull::dispatch_second(command_stream *Commands, cull_occlusion con
 	{
 		return;
 	}
-	auto &shared{*m_shared};
+	auto const &shared{*m_shared};
 	// the draws of the first phase read the output and the commands the second phase writes (other slots of them)
 	memory_barrier(Commands, VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT,
 	               VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
@@ -363,7 +367,7 @@ void instance_cull::fill_commands(command_stream *Commands, std::vector<gl::inst
 	{
 		return;
 	}
-	auto &shared{*m_shared};
+	auto const &shared{*m_shared};
 	auto const &environment{shared.environment};
 	// the first copy is sent, the others are made from it on the gpu
 	auto const size{static_cast<VkDeviceSize>(Commands_.size() * sizeof(gl::instance_draw_command))};
@@ -373,8 +377,7 @@ void instance_cull::fill_commands(command_stream *Commands, std::vector<gl::inst
 		return;
 	}
 	before_writes(Commands);
-	auto const slice{environment.ring->allocate(size, 16)};
-	if (slice)
+	if (auto const slice{environment.ring->allocate(size, 16)}; slice)
 	{
 		std::memcpy(slice.data, Commands_.data(), static_cast<std::size_t>(size));
 		VkBufferCopy2 region{};
@@ -393,13 +396,13 @@ void instance_cull::fill_commands(command_stream *Commands, std::vector<gl::inst
 	else
 	{
 		// the ring of the frame is full: the commands written in pieces with the commands of the frame
-		auto const *data{reinterpret_cast<std::uint8_t const *>(Commands_.data())};
+		auto const *data{reinterpret_cast<std::byte const *>(Commands_.data())};
 		for (VkDeviceSize offset = 0; offset < size; offset += 65536)
 		{
 			Commands->update_buffer(m_commands->handle(), offset, std::min<VkDeviceSize>(65536, size - offset), data + offset);
 		}
 	}
-	memory_barrier(Commands, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+	memory_barrier(Commands, VK_PIPELINE_STAGE_2_COPY_BIT | VK_PIPELINE_STAGE_2_CLEAR_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
 	shared.commands.dispatch(Commands, {buffer_descriptor(m_counters->handle(), 0, VK_WHOLE_SIZE), buffer_descriptor(m_commands->handle(), 0, VK_WHOLE_SIZE)}, glm::uvec4{m_commandcount, m_entries, 0u, 0u},
 	                         (m_commandcount + gl::INSTANCE_COMMAND_GROUP_SIZE - 1) / gl::INSTANCE_COMMAND_GROUP_SIZE);
 	// the commands go to indirect draws, the matrices to the vertex shaders
@@ -448,7 +451,7 @@ void hiz_pyramid::destroy(VkDevice Device, deletion_queue *Deletions, std::uint6
 	m_size = glm::ivec2{0};
 }
 
-bool hiz_pyramid::build(command_stream *Commands, VkDevice Device, allocator &Memory, deletion_queue &Deletions, std::uint64_t const Value, VkImageView const Depth, VkSampler const Sampler, int const Width, int const Height)
+bool hiz_pyramid::build(command_stream *Commands, VkDevice Device, allocator const &Memory, deletion_queue &Deletions, std::uint64_t const Value, VkImageView const Depth, VkSampler const Sampler, int const Width, int const Height)
 {
 	if ((Width <= 0) || (Height <= 0) || (false == bool(m_kernel)))
 	{
@@ -597,7 +600,7 @@ void shadow_fitter::measure(command_stream *Commands, VkImageView const Depth, V
 	auto const viewtolight{glm::mat4{View.light * glm::inverse(View.rotation)}};
 	auto const groupsx{(static_cast<std::uint32_t>(Width) + gl::SHADOW_FIT_GROUP_SIZE - 1) / gl::SHADOW_FIT_GROUP_SIZE};
 	auto const groupsy{(static_cast<std::uint32_t>(Height) + gl::SHADOW_FIT_GROUP_SIZE - 1) / gl::SHADOW_FIT_GROUP_SIZE};
-	std::vector<descriptor> const descriptors{image_descriptor(Sampler, Depth, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL), buffer_descriptor(m_buffer.handle(), 0, VK_WHOLE_SIZE)};
+	std::vector const descriptors{image_descriptor(Sampler, Depth, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL), buffer_descriptor(m_buffer.handle(), 0, VK_WHOLE_SIZE)};
 	m_depthkernel.dispatch(Commands, descriptors, fit_depth_constants{inverseprojection}, groupsx, groupsy);
 	compute_barrier(Commands);
 	m_boundskernel.dispatch(Commands, descriptors, fit_bounds_constants{inverseprojection, viewtolight, bounds_params(View), margin_params()}, groupsx, groupsy);
@@ -607,8 +610,7 @@ void shadow_fitter::measure(command_stream *Commands, VkImageView const Depth, V
 
 shadow_fitter::result const *shadow_fitter::latest(std::uint64_t const Completed)
 {
-	gl::shadow_fit_data data;
-	if (m_readback.pop(Completed, &data, sizeof(data)))
+	if (gl::shadow_fit_data data; m_readback.pop(Completed, &data, sizeof(data)))
 	{
 		arrived(data);
 	}

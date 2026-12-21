@@ -7,8 +7,9 @@ obtain one at
 http://mozilla.org/MPL/2.0/.
 */
 
-#ifndef ClassesH
-#define ClassesH
+#pragma once
+
+#include "interfaces/ITexture.h" // null_handle, for the handles below
 //---------------------------------------------------------------------------
 // Ra: zestaw klas do robienia wskaźników, aby uporządkować nagłówki
 //---------------------------------------------------------------------------
@@ -30,7 +31,7 @@ class TTraction; // drut
 class TTractionPowerSource; // zasilanie drutów
 class TCamera;
 class scenario_time;
-class TMoverParameters;
+namespace physics { class Vehicle; }
 class ui_layer;
 class editor_ui;
 class itemproperties_panel;
@@ -50,6 +51,12 @@ class junction_node;
 class junction_table;
 class roadpoint_node; // przejazd kolejowy albo miejsce, w którym pojazdy drogowe się pojawiają lub znikają
 class roadpoint_table;
+class TrackPoint; // a point of the train protection on a track: an SHP resonator, a balise
+class TrackPointTable;
+class powerline_node; // a conductor of a power line hung from point to point (world/powerline_node.h)
+class powerline_table;
+class powerpole_node; // a pole of a power line, showing the model the editor made of it (world/powerline_pole.h)
+class powerpole_table;
 struct dictionary_source;
 class trainset_desc;
 class scenery_desc;
@@ -70,7 +77,6 @@ using instance_handle = std::uint32_t;
 namespace Mtable
 {
 class TTrainParameters; // rozkład jazdy
-class TMtableTime; // czas dla danego posterunku
 };
 
 class TController; // obiekt sterujący pociągiem (AI)
@@ -101,5 +107,3 @@ using texture_handle = int;
 struct invalid_scenery_exception : std::runtime_error {
 	invalid_scenery_exception() : std::runtime_error("cannot load scenery") {}
 };
-
-#endif

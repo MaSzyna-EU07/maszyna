@@ -10,11 +10,11 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include "vehicle/blackbox.h"
+#include "vehicle/blackboxfile.h"
 
 #include <array>
 #include <chrono>
 #include <cstdint>
-#include <fstream>
 #include <memory>
 #include <mutex>
 #include <set>
@@ -24,6 +24,9 @@ http://mozilla.org/MPL/2.0/.
 #include <vector>
 
 class TDynamicObject;
+namespace derailment {
+struct notice;
+}
 class TTrack;
 class TMemCell;
 class basic_event;
@@ -31,7 +34,7 @@ enum class user_command;
 
 namespace simulation {
 
-// the black box of the session (see blackbox_doc.md): written along with the physics logs, in driver mode,
+// the black box of the session (see docs/blackbox_doc.md): written along with the physics logs, in driver mode,
 // from the moment the scenario is loaded until the simulator closes or the editor is entered. the tapes of the user's
 // vehicles, with the physics logs off, go on after the editor until the simulator closes
 class blackbox_recorder {
@@ -49,6 +52,8 @@ public:
 	// Event: the one telling the aspect of the signal
 	void signal_passed(TDynamicObject const *Vehicle, basic_event const &Event, double Speed1, double Speed2, double Trainspeed, double Overrun, std::uint8_t Flags);
 	void vehicle_removed(TDynamicObject const *Vehicle);
+	// the vehicle derailed, by any model: the derailment record as it happens
+	void derailed(TDynamicObject const *Vehicle, derailment::notice const &Notice);
 	// a train at a station of its timetable; the time and the vehicle are filled in here
 	void station(TDynamicObject const *Vehicle, blackbox::station_event Station);
 	// a train told to sound the horn (W6), at Position
@@ -71,6 +76,8 @@ private:
 		bool couplers_known{false};
 		// off the track: 0 not, 1 written as leaving it, 2 written as at rest
 		int derailment{0};
+		// its derailment written (phase 2), while it's off the rails
+		bool derailed{false};
 	};
 	struct switch_entry {
 		TTrack *track{nullptr};
@@ -88,6 +95,9 @@ private:
 
 	void open();
 	void write_map();
+	void write_tracks();
+	void write_signals();
+	void write_stop_points();
 	static std::vector<std::pair<glm::dvec3, float>> stop_point_headings();
 	void write_cab();
 	// with the physics logs off, the line of the log of the driver the user is with, to its log, physicslog/<vehicle>.dat,
@@ -101,11 +111,16 @@ private:
 	void look_at_signals();
 	// the couplers of every vehicle against the last look: those coupled at the first look, then the changes
 	void look_at_couplers();
+	void look_at_coupler(TDynamicObject const &Vehicle, vehicle_entry &Entry, int Side);
 	// the vehicles leaving the track and coming to rest off it (physics.derailment new)
 	void look_at_derailments();
+	// the derailment record of the vehicle as it derailed (phase 2), once
+	void write_derailed(TDynamicObject const *Vehicle, derailment::notice const &Notice);
 	void write_camera();
 	// the timetable of the train the user is in, written again when it is another one; none isn't written
 	void look_at_timetable(TDynamicObject const &Vehicle, std::uint32_t Id);
+	// what is known of the vehicle, its number given (and the vehicle written) on first sight
+	vehicle_entry &entry_of(TDynamicObject const *Vehicle);
 	// number of the vehicle, given (and the vehicle written) on first sight
 	std::uint32_t vehicle_id(TDynamicObject const *Vehicle);
 	// the number of a vehicle still on the scenery, no_vehicle for none or one taken off it
@@ -114,8 +129,7 @@ private:
 	std::uint32_t signal_of(TMemCell const *Cell) const;
 
 	std::mutex m_mutex;
-	std::array<char, 256 * 1024> m_filebuffer{};
-	std::ofstream m_file;
+	blackbox::file_output m_output;
 	std::unique_ptr<blackbox::writer> m_writer;
 	bool m_started{false}; // tried to start, made or not
 	bool m_taping{false}; // the recording was to be made: its tapes are kept from then on, the file made or not, closed or not
@@ -123,10 +137,13 @@ private:
 	double m_cabdue{0.0};
 	double m_tapedue{0.0};
 	// the names of the logs begun by the recording
-	std::set<std::string> m_tapes;
+	std::set<std::string, std::less<>> m_tapes;
 	double m_lookdue{0.0};
 	double m_keyframedue{0.0};
 	std::unordered_map<TDynamicObject const *, vehicle_entry> m_vehicles;
+	// the vehicles of the current look, in their order, with their entries: each looked up once in a look, and emptied
+	// when the look ends
+	std::vector<std::pair<TDynamicObject *, vehicle_entry *>> m_looked;
 	std::uint32_t m_nextvehicle{1};
 	std::vector<switch_entry> m_switches;
 	std::vector<signal_entry> m_signals;

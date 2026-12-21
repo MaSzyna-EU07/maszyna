@@ -1,0 +1,68 @@
+{
+  "description": "As eu07_td_switch_run_through_backs, with physics.derailment new and physics.derailment.runthrough no (the default). An EU07 on its own leaves track 1 of Stacja1 through zwr02 from its frog end, the switch thrown back to track 2 as it starts: it runs through it, which the log tells and the switch keeps. It stops on the line before a signal at stop (a memory cell at z 1500), changes direction and backs over zwr02 from its points onto track 1: without physics.derailment.runthrough nothing comes of the damage, its blades are not pushed over, it backs over the switch on the rails as before and the log tells nothing of what the damage would do; the test passes back on tdo_n1744, at once (test.no_movement_before_pass no): the AI keeps backing after it and runs through zwr01 at about 100 km/h, which with new overturns it on tor1p, a curve of R 139 m without a speed limit, and isn't what this case checks.",
+  "base_scenery": "td.scn",
+  "time": "10:34",
+  "fragment": "td_switch_run_through.scn",
+  "vars": {
+    "trainsets": [
+      "trainset none tdo_n1734 50.0 0.0",
+      "node -1 0 {{vehicle}} dynamic pkp\\4e_v1 4e-004 4e 0 headdriver 0 0 enddynamic",
+      "endtrainset"
+    ],
+    "route": "node -1 0 autotest_route_launcher eventlauncher 0 0 0 -1 none 1034 keyctrl04 end",
+    "throw": "zwr02_0",
+    "throw_after": "zwr02_0",
+    "order": "Obey_train 0 0"
+  },
+  "track_events": {
+    "tdo_n1734": [
+      "event0 autotest_wake",
+      "event2 autotest_throw"
+    ],
+    "tdo_n145": [
+      "event2 autotest_stop_info",
+      "event0 autotest_reverse"
+    ],
+    "tdo_n1744": [
+      "event1 autotest_back",
+      "event2 autotest_back"
+    ]
+  },
+  "ini": [
+    "gfxrenderer null",
+    "physics.derailment new"
+  ],
+  "test_config": [
+    "test.timeout 500",
+    "test.standstill 120",
+    "test.no_movement_before_pass no"
+  ],
+  "timeout": 700,
+  "checks": [
+    {
+      "type": "log_contains",
+      "pattern": "\\sswitch zwr02 run through by autotest_\\S+ at [0-9]+ km/h$"
+    },
+    {
+      "type": "log_contains",
+      "pattern": "EVENT LAUNCHED.*: autotest_reverse_done$"
+    },
+    {
+      "type": "log_lacks",
+      "pattern": "run through before, gave way under"
+    },
+    {
+      "type": "log_lacks",
+      "pattern": "derailment monitor: .*zwr02"
+    },
+    {
+      "type": "on_track",
+      "vehicles": "{{vehicle}}",
+      "max_offset": 0.6
+    },
+    {
+      "type": "log_lacks",
+      "pattern": "Bad driving"
+    }
+  ]
+}

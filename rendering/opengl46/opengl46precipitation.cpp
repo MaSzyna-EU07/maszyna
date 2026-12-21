@@ -14,9 +14,46 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/renderer.h"
 #include "simulation/simulationenvironment.h"
 
-opengl46_precipitation::~opengl46_precipitation() {
-    // TODO: release allocated resources
+namespace {
+
+// the triangles of the quad which ends at the point of the index, the index moved on to the next point
+void addIndices( std::vector<std::uint16_t> &Indices, std::uint16_t &Index, int const I, int const J, int const Latitudes, int const Longitudes ) {
+
+    if( ( I == 0 ) || ( J == 0 ) ) {
+        // initial edge of the dome, don't start indices yet
+        ++Index;
+    }
+    else {
+        // the end cones are built from one triangle of each quad, the middle rows use both
+        if( I < Latitudes ) {
+            Indices.emplace_back( Index - 1 - ( Longitudes + 1 ) );
+            Indices.emplace_back( Index - 1 );
+            Indices.emplace_back( Index );
+        }
+        if( I > 1 ) {
+            Indices.emplace_back( Index );
+            Indices.emplace_back( Index - ( Longitudes + 1 ) );
+            Indices.emplace_back( Index - 1 - ( Longitudes + 1 ) );
+        }
+        ++Index;
+    }
 }
+
+// the u of a point of a row: the first and the last row are shifted by half a step to deal with the limitation of mapping onto triangles
+float rowU( float const Longitude, int const I, int const Latitudes, float const Halfstep ) {
+
+    if( I == 0 ) {
+        return Longitude + Halfstep;
+    }
+    if( I == Latitudes ) {
+        return Longitude - Halfstep;
+    }
+    return Longitude;
+}
+
+} // namespace
+
+opengl46_precipitation::~opengl46_precipitation() = default;
 
 void
 opengl46_precipitation::create( int const Tesselation ) {
@@ -31,55 +68,34 @@ opengl46_precipitation::create( int const Tesselation ) {
 	// create geometry chunk
     auto const latitudes { 3 }; // just a cylinder with end cones
     auto const longitudes { Tesselation };
-    auto const longitudehalfstep { 0.5f * static_cast<float>( 2.0 * M_PI * 1.f / longitudes ) }; // for crude uv correction
+    auto const longitudehalfstep { 0.5f * static_cast<float>( 2.0 * std::numbers::pi * 1.f / longitudes ) }; // for crude uv correction
 
     std::uint16_t index = 0;
 
-//    auto const radius { 25.f }; // cylinder radius
     std::vector radii { 25.f, 10.f, 5.f, 1.f };
     for( auto radius : radii ) {
 
         for( int i = 0; i <= latitudes; ++i ) {
 
-            auto const latitude{ static_cast<float>( M_PI * ( -0.5f + (float)( i ) / latitudes ) ) };
+            auto const latitude{ static_cast<float>( std::numbers::pi * ( -0.5f + (float)( i ) / latitudes ) ) };
             auto const z{ std::sin( latitude ) };
             auto const zr{ std::cos( latitude ) };
 
             for( int j = 0; j <= longitudes; ++j ) {
                 // NOTE: for the first and last row half of the points we create end up unused but, eh
-                auto const longitude{ static_cast<float>( 2.0 * M_PI * (float)( j ) / longitudes ) };
+                auto const longitude{ static_cast<float>( 2.0 * std::numbers::pi * (float)( j ) / longitudes ) };
                 auto const x{ std::cos( longitude ) };
                 auto const y{ std::sin( longitude ) };
                 // NOTE: cartesian to opengl swap would be: -x, -z, -y
                 m_vertices.emplace_back( glm::vec3( -x * zr, -z * heightfactor, -y * zr ) * radius );
                 // uvs
                 // NOTE: first and last row receives modified u values to deal with limitation of mapping onto triangles
-                auto u = (
-                    i == 0 ? longitude + longitudehalfstep :
-                    i == latitudes ? longitude - longitudehalfstep :
-                    longitude );
+                auto const u = rowU( longitude, i, latitudes, longitudehalfstep );
                 m_uvs.emplace_back(
-                    u / ( 2.0 * M_PI ) * radius,
+                    u / ( 2.0 * std::numbers::pi ) * radius,
                     1.f - (float)( i ) / latitudes * radius * heightfactor * 0.5f / verticaltexturestretchfactor );
 
-                if( ( i == 0 ) || ( j == 0 ) ) {
-                    // initial edge of the dome, don't start indices yet
-                    ++index;
-                }
-                else {
-                    // the end cones are built from one triangle of each quad, the middle rows use both
-                    if( i < latitudes ) {
-                        m_indices.emplace_back( index - 1 - ( longitudes + 1 ) );
-                        m_indices.emplace_back( index - 1 );
-                        m_indices.emplace_back( index );
-                    }
-                    if( i > 1 ) {
-                        m_indices.emplace_back( index );
-                        m_indices.emplace_back( index - ( longitudes + 1 ) );
-                        m_indices.emplace_back( index - 1 - ( longitudes + 1 ) );
-                    }
-                    ++index;
-                }
+                addIndices( m_indices, index, i, j, latitudes, longitudes );
             } // longitude
         } // latitude
     } // radius
