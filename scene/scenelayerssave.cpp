@@ -102,6 +102,16 @@ bool read_file(std::string const &Path, std::string &Content)
 	return true;
 }
 
+// the files of the layers the store holds get back the texts they had before the save
+void restorePackages(LayerStore &Store, std::vector<std::pair<std::string, std::string>> const &Before)
+{
+	std::vector<std::string> restored;
+	if (auto const failure{Store.Write(Before, restored)}; false == failure.empty())
+	{
+		ErrorLog("Scenery save: the packages couldn't be taken back: " + failure);
+	}
+}
+
 } // namespace
 
 // changes to make in the text of a single scenery file
@@ -1737,11 +1747,7 @@ save_result node_layers::save(std::vector<std::string> const &Rootstatements, st
 			auto const cause{error.message()};
 			if (false == storebefore.empty())
 			{
-				std::vector<std::string> restoredpackages;
-				if (auto const failure{m_store->Write(storebefore, restoredpackages)}; false == failure.empty())
-				{
-					ErrorLog("Scenery save: the packages couldn't be taken back: " + failure);
-				}
+				restorePackages(*m_store, storebefore);
 				result.packages.clear();
 			}
 			for (auto const restored : replaced)

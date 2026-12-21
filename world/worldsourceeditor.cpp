@@ -209,15 +209,17 @@ std::string MapStore::Open(std::string const &sceneryFolder, std::string_view co
 	m_packages.clear();
 	m_layers.clear();
 	m_repeated.clear();
-	m_texts.clear();
+	{
+		std::scoped_lock const lock{m_textsLock};
+		m_texts.clear();
+	}
 	std::string error;
 	auto const folders{world_source_patch::ScenarioPackages(sceneryFolder, scenarioText, error)};
 	std::string report;
 	if (false == error.empty())
 		report = std::format("the packages of the scenario can't all be listed: {}; ", error);
 	for (auto const &folder : folders) {
-		world_source::package header;
-		if (false == world_source::read_header(folder, header) || false == world_source::Standalone(header))
+		if (world_source::package header; false == world_source::read_header(folder, header) || false == world_source::Standalone(header))
 			continue;
 		Held held{folder, {}};
 		if (auto const failure{world_source::ReadPackage(folder, held.package)}; false == failure.empty()) {
@@ -352,8 +354,7 @@ std::string UnreadStoredFiles(std::string const &sceneryFolder, std::vector<std:
 	std::error_code error;
 	std::filesystem::recursive_directory_iterator entry{files, error};
 	while (false == static_cast<bool>(error) && entry != std::filesystem::recursive_directory_iterator{}) {
-		auto const name{entry->path().lexically_relative(files).generic_string()};
-		if (name.ends_with(extension) && entry->is_regular_file(error) && false == listed.contains(folded(std::string_view{name}.substr(0, name.size() - extension.size()))))
+		if (auto const name{entry->path().lexically_relative(files).generic_string()}; name.ends_with(extension) && entry->is_regular_file(error) && false == listed.contains(folded(std::string_view{name}.substr(0, name.size() - extension.size()))))
 			unread.push_back(entry->path());
 		entry.increment(error);
 	}
@@ -368,8 +369,7 @@ std::string PruneStoredFiles(std::string const &sceneryFolder, std::size_t &remo
 	if (auto const failure{UnreadStoredFiles(sceneryFolder, unread)}; false == failure.empty())
 		return failure;
 	for (auto const &file : unread) {
-		std::error_code error;
-		if (false == std::filesystem::remove(file, error) && error)
+		if (std::error_code error; false == std::filesystem::remove(file, error) && error)
 			return std::format(R"(the stored file "{}" can't be removed: {})", file.generic_string(), error.message());
 		++removed;
 	}

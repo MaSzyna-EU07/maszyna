@@ -959,8 +959,7 @@ read_stored_file( std::string const &Name, std::string &Bytes ) {
             return true;
         }
     }
-    auto const stored { world_source::StoredFileName( Global.asCurrentSceneryPath, Name ) };
-    if( stored.empty() || false == world_source::ReadStoredFile( FileOnDisk( stored ), Bytes ) ) {
+    if( auto const stored { world_source::StoredFileName( Global.asCurrentSceneryPath, Name ) }; stored.empty() || false == world_source::ReadStoredFile( FileOnDisk( stored ), Bytes ) ) {
         return false;
     }
     if( maps != nullptr && false == relative.empty() ) {

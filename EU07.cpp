@@ -206,6 +206,20 @@ void enterFolderOfBundle()
 }
 #endif
 
+// the stored files of the world source no index of a scenario lists removed from the folder of the sceneries; the exit code
+int pruneStoredFiles(std::string_view const sceneryFolder)
+{
+	std::size_t removed{0};
+	auto const failure{world_source_editor::PruneStoredFiles(std::format("{}/", sceneryFolder), removed)};
+	if (failure.empty())
+		std::printf("%s\n", std::format("{} stored files removed", removed).c_str());
+	else
+		std::fprintf(stderr, "%s\n", std::format("the stored files can't be pruned: {}", failure).c_str());
+	fflush(stdout);
+	fflush(stderr);
+	return failure.empty() ? 0 : 1;
+}
+
 } // namespace
 
 int main(int argc, char *argv[])
@@ -274,15 +288,7 @@ int main(int argc, char *argv[])
 	// the stored files of the world source no index of a scenario lists removed, a step of the converter: -prune-stored-files <scenery folder>
 	else if (argc == 3 && std::string_view{argv[1]} == "-prune-stored-files")
 	{
-		std::size_t removed{0};
-		auto const failure{world_source_editor::PruneStoredFiles(std::format("{}/", std::string_view{argv[2]}), removed)};
-		if (failure.empty())
-			std::printf("%s\n", std::format("{} stored files removed", removed).c_str());
-		else
-			std::fprintf(stderr, "%s\n", std::format("the stored files can't be pruned: {}", failure).c_str());
-		fflush(stdout);
-		fflush(stderr);
-		std::_Exit(failure.empty() ? 0 : 1);
+		std::_Exit(pruneStoredFiles(argv[2]));
 	}
 	// unattended test run of a scenery, which says its result in the exit code (eu07/maszyna#541)
 	else if (simulation::parse_test_command_line(std::vector<char const *>(argv, argv + argc)).enabled)

@@ -224,7 +224,8 @@ std::string TextReader::readLine(std::string_view const line) {
 		result.held.emplace_back(fields(line, 2).back());
 		return {};
 	}
-	if (key == "storedfiles" || key == "stored")
+	// storedfiles and stored
+	if (key.starts_with("stored"))
 		return readStored(key, line);
 	if (key == "description") {
 		if (result.trainsets.empty())

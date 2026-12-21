@@ -1973,12 +1973,12 @@ TEST_CASE("the editor saves into the packages only the files of the regions it c
 		CHECK(written.size() == 1);
 		auto const changed{changed_files(before, files_of(folder.path("source")))};
 		REQUIRE(changed.size() == 2);
-		CHECK(std::ranges::count_if(changed, [](std::string const &Name) { return Name.ends_with("/package.eu07"); }) == 1);
-		CHECK(std::ranges::count_if(changed, [](std::string const &Name) { return Name.find("/logic/") != std::string::npos; }) == 1);
+		CHECK(std::ranges::count_if(changed, [](std::string_view const Name) { return Name.ends_with("/package.eu07"); }) == 1);
+		CHECK(std::ranges::count_if(changed, [](std::string_view const Name) { return Name.find("/logic/") != std::string::npos; }) == 1);
 		CHECK(*maps.Text("map/a.scm") == edited);
 
 		auto expected{recorded.transcript};
-		auto const moved{std::ranges::find_if(expected, [](std::string const &Line) { return Line.find("Wire_2") != std::string::npos; })};
+		auto const moved{std::ranges::find_if(expected, [](std::string_view const Line) { return Line.find("Wire_2") != std::string::npos; })};
 		REQUIRE(moved != expected.end());
 		*moved = replaced(*moved, "model 1 2 3", "model 4 2 3");
 		// as the game reads the packages, and as the editor reads them again
@@ -2007,11 +2007,11 @@ TEST_CASE("the editor saves into the packages only the files of the regions it c
 
 		std::vector<std::string> substituted;
 		auto transcript{read_with_packages(folder, world_source::MapSettings(), true, substituted).transcript};
-		auto const node{std::ranges::find_if(transcript, [](std::string const &Line) { return Line.find("Added") != std::string::npos; })};
+		auto const node{std::ranges::find_if(transcript, [](std::string_view const Line) { return Line.find("Added") != std::string::npos; })};
 		REQUIRE(node != transcript.end());
-		auto const wire{std::ranges::find_if(recorded.transcript, [](std::string const &Line) { return Line.find("Wire_2") != std::string::npos; })};
+		auto const wire{std::ranges::find_if(recorded.transcript, [](std::string_view const Line) { return Line.find("Wire_2") != std::string::npos; })};
 		REQUIRE(wire != recorded.transcript.end());
-		auto const turned = [](std::string const &Line) { return Line.substr(Line.find(" turned "), Line.find(" | main") - Line.find(" turned ")); };
+		auto const turned = [](std::string_view const Line) { return Line.substr(Line.find(" turned "), Line.find(" | main") - Line.find(" turned ")); };
 		CHECK(turned(*node) == turned(*wire));
 		transcript.erase(node);
 		CHECK(transcript == recorded.transcript);
@@ -2019,8 +2019,7 @@ TEST_CASE("the editor saves into the packages only the files of the regions it c
 	SUBCASE("a text which doesn't hold the runs of the package is refused, the package left as it was") {
 		std::vector<std::string> written;
 		CHECK_FALSE(maps.Write({{"map/a.scm", "node 900 0 X model 1 2 3 none 3 endmodel\n"}}, written).empty());
-		auto const marks{a.find("\n//$x ")};
-		if (marks != std::string::npos)
+		if (auto const marks{a.find("\n//$x ")}; marks != std::string::npos)
 			CHECK_FALSE(maps.Write({{"map/a.scm", a.substr(0, marks + 1)}}, written).empty());
 		CHECK_FALSE(maps.Write({{"map/none.scm", a}}, written).empty());
 		CHECK(written.empty());

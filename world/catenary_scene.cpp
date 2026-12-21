@@ -10058,6 +10058,21 @@ refresh_earthings( std::string_view const File, bool const Force ) {
     }
 }
 
+// the bytes of a catenary file: from the disk, or, when the file isn't there, from its stored file of the world source
+// (cParser::ReadStoredFiles())
+std::string
+catenaryFileText( std::string const &Path ) {
+
+    std::string bytes;
+    if( std::ifstream input { Path, std::ios::binary }; input.is_open() ) {
+        bytes.assign( std::istreambuf_iterator<char> { input }, std::istreambuf_iterator<char> {} );
+    }
+    else {
+        cParser::ReadStored( Path, bytes );
+    }
+    return bytes;
+}
+
 } // namespace
 
 namespace {
@@ -10378,15 +10393,7 @@ catenary_scene_load( cParser &Input, double const *Offset ) {
         known.name = filename;
         known.skin = file.skin;
         if( Offset != nullptr ) { std::copy( Offset, Offset + 3, known.origin.begin() ); }
-        // from the disk, or, when the file isn't there, from its stored file of the world source (cParser::ReadStoredFiles())
-        std::string bytes;
-        if( std::ifstream file { Global.asCurrentSceneryPath + filename, std::ios::binary }; file.is_open() ) {
-            bytes.assign( std::istreambuf_iterator<char> { file }, std::istreambuf_iterator<char> {} );
-        }
-        else {
-            cParser::ReadStored( Global.asCurrentSceneryPath + filename, bytes );
-        }
-        std::istringstream source { bytes };
+        std::istringstream source { catenaryFileText( Global.asCurrentSceneryPath + filename ) };
         std::string line;
         while( std::getline( source, line ) ) {
             if( false == line.empty() && line.back() == '\r' ) { line.pop_back(); }
