@@ -568,6 +568,70 @@ void editor_mode::switch_designer_finish()
 		designer.status += "\n" + designer.measured_text;
 }
 
+namespace
+{
+
+// the template laid where it was clicked: the main track along the first two points, the diverging one to the side of the third
+void draw_laid_template(screen_projection const &Projection, ImDrawList *Drawlist, std::vector<glm::dvec3> const &Clicks, switch_design::shape const &Shape)
+{
+	auto const way{geometry::plan_of(Clicks[1] - Clicks[0])};
+	if (Shape.paths.empty() || false == (glm::dot(way, way) > 1e-6))
+		return;
+	auto const main{glm::normalize(way)};
+	auto const beside{geometry::plan_of(Clicks[2] - Clicks[0])};
+	auto const side{main.x * beside.y - main.y * beside.x < 0.0 ? -1.0 : 1.0};
+	glm::dvec2 const across{-main.y * side, main.x * side};
+	auto const placed = [&](glm::dvec3 const &Point) {
+		auto const at{geometry::plan_of(Clicks[0]) + main * Point.z + across * Point.x};
+		return glm::dvec3{at.x, Clicks[0].y + 0.2, at.y};
+	};
+	std::array const colours{IM_COL32(255, 255, 255, 240), IM_COL32(255, 90, 200, 255), IM_COL32(255, 255, 255, 240), IM_COL32(255, 170, 60, 255)};
+	for (std::size_t i = 0; i < Shape.paths.size(); ++i)
+	{
+		std::vector<segment_data> pieces{Shape.paths[i].pieces};
+		if (pieces.empty())
+			pieces.push_back(Shape.paths[i]);
+		for (auto const &piece : pieces)
+		{
+			geometry::bezier const curve{piece};
+			auto previous{placed(curve.point(0.0))};
+			for (int j = 1; j <= 16; ++j)
+			{
+				auto const next{placed(curve.point(j / 16.0))};
+				Projection.line(Drawlist, previous, next, colours[i % 4], 2.0f);
+				previous = next;
+			}
+		}
+	}
+	auto const mark_at = [&](double const Along, std::string const &Text) {
+		ImVec2 at;
+		if (Projection.project(placed({0.0, 0.0, Along}), at))
+		{
+			Drawlist->AddCircle(at, 5.0f, IM_COL32(255, 255, 255, 240), 0, 1.5f);
+			if (false == Text.empty())
+				Drawlist->AddText({at.x + 7.0f, at.y + 4.0f}, IM_COL32(255, 255, 255, 240), Text.c_str());
+		}
+	};
+	if (Shape.a > 0.0)
+		mark_at(Shape.a, format("a %.2f", Shape.a));
+	mark_at(Shape.length, format(STR_C("length %.2f m"), Shape.length));
+}
+
+// the points clicked, numbered: the first four for the tracks, the rest for the template
+void draw_click_marks(screen_projection const &Projection, ImDrawList *Drawlist, std::vector<glm::dvec3> const &Clicks)
+{
+	for (std::size_t i = 0; i < Clicks.size(); ++i)
+	{
+		ImVec2 at;
+		if (false == Projection.project(Clicks[i], at))
+			continue;
+		Drawlist->AddCircleFilled(at, 4.0f, i < 4 ? IM_COL32(255, 225, 60, 255) : IM_COL32(120, 255, 120, 255));
+		Drawlist->AddText({at.x + 6.0f, at.y - 16.0f}, IM_COL32(255, 255, 255, 255), std::to_string(i + 1).c_str());
+	}
+}
+
+} // namespace
+
 void editor_mode::draw_switch_designer_clicks() const
 {
 	auto const &designer{m_switch_designer};
@@ -603,57 +667,9 @@ void editor_mode::draw_switch_designer_clicks() const
 			}
 		}
 		auto const shape{ready ? switch_design::build(*shown, problem) : switch_design::shape{}};
-		auto const way{geometry::plan_of(clicks[1] - clicks[0])};
-		if (false == shape.paths.empty() && glm::dot(way, way) > 1e-6)
-		{
-			auto const main{glm::normalize(way)};
-			auto const beside{geometry::plan_of(clicks[2] - clicks[0])};
-			auto const side{main.x * beside.y - main.y * beside.x < 0.0 ? -1.0 : 1.0};
-			glm::dvec2 const across{-main.y * side, main.x * side};
-			auto const placed = [&](glm::dvec3 const &Point) {
-				auto const at{geometry::plan_of(clicks[0]) + main * Point.z + across * Point.x};
-				return glm::dvec3{at.x, clicks[0].y + 0.2, at.y};
-			};
-			std::array const colours{IM_COL32(255, 255, 255, 240), IM_COL32(255, 90, 200, 255), IM_COL32(255, 255, 255, 240), IM_COL32(255, 170, 60, 255)};
-			for (std::size_t i = 0; i < shape.paths.size(); ++i)
-			{
-				std::vector<segment_data> pieces{shape.paths[i].pieces};
-				if (pieces.empty())
-					pieces.push_back(shape.paths[i]);
-				for (auto const &piece : pieces)
-				{
-					geometry::bezier const curve{piece};
-					auto previous{placed(curve.point(0.0))};
-					for (int j = 1; j <= 16; ++j)
-					{
-						auto const next{placed(curve.point(j / 16.0))};
-						projection.line(drawlist, previous, next, colours[i % 4], 2.0f);
-						previous = next;
-					}
-				}
-			}
-			auto const mark_at = [&](double const Along, std::string const &Text) {
-				ImVec2 at;
-				if (projection.project(placed({0.0, 0.0, Along}), at))
-				{
-					drawlist->AddCircle(at, 5.0f, IM_COL32(255, 255, 255, 240), 0, 1.5f);
-					if (false == Text.empty())
-						drawlist->AddText({at.x + 7.0f, at.y + 4.0f}, IM_COL32(255, 255, 255, 240), Text.c_str());
-				}
-			};
-			if (shape.a > 0.0)
-				mark_at(shape.a, format("a %.2f", shape.a));
-			mark_at(shape.length, format(STR_C("length %.2f m"), shape.length));
-		}
+		draw_laid_template(projection, drawlist, clicks, shape);
 	}
-	for (std::size_t i = 0; i < clicks.size(); ++i)
-	{
-		ImVec2 at;
-		if (false == projection.project(clicks[i], at))
-			continue;
-		drawlist->AddCircleFilled(at, 4.0f, i < 4 ? IM_COL32(255, 225, 60, 255) : IM_COL32(120, 255, 120, 255));
-		drawlist->AddText({at.x + 6.0f, at.y - 16.0f}, IM_COL32(255, 255, 255, 255), std::to_string(i + 1).c_str());
-	}
+	draw_click_marks(projection, drawlist, clicks);
 }
 
 void editor_mode::render_switch_designer()
