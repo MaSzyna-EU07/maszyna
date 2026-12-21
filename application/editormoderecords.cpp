@@ -420,9 +420,8 @@ bool slip_ends_of(std::vector<TTrack *> const &Parts, glm::dvec2 const &Crossing
 {
 	for (auto const *part : Parts)
 		for (auto const &path : part->m_paths)
-			for (auto const atend : {false, true})
-				if (false == slip_end_added(path, atend, Crossing, Inside, Ends))
-					return false;
+			if (false == slip_end_added(path, false, Crossing, Inside, Ends) || false == slip_end_added(path, true, Crossing, Inside, Ends))
+				return false;
 	return true;
 }
 
