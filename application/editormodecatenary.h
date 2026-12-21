@@ -32,6 +32,7 @@ namespace catenary
 {
 class line_tables;
 struct overlap_card;
+struct tensioner_result;
 }
 namespace editor_previews
 {
@@ -679,6 +680,32 @@ struct catenary_editor
 	void catenary_line_find();
 	// the anchors at both ends of the selected chain: add, settings, remove
 	void render_catenary_anchor_ui(std::size_t Chain);
+	// the pieces of the anchors page (render_catenary_anchor_ui)
+	void render_catenary_anchor_end(std::size_t const Chain, int const slot, catenary::chain const *chain, std::string const &file, std::vector<std::size_t> const &members);
+	void render_anchor_contact_apart(std::size_t const Chain, catenary::chain const *chain, std::string const &file, bool const start);
+	void render_anchor_create(std::size_t const Chain, bool const start);
+	void render_anchor_title(std::size_t const index, catenary::anchor const *anchor, bool const start, bool const contact, bool const separate);
+	void render_anchor_kind(catenary::anchor &data, bool const contact, bool const separate, bool &fixed, bool &edited);
+	void render_anchor_place(std::size_t const index, catenary::anchor &data, glm::dvec2 const &along, glm::dvec2 const &base, catenary::suspension const *last, bool &edited);
+	void render_anchor_move(std::size_t const index);
+	void render_anchor_axis_offset(catenary::anchor &data, catenary::suspension const *last, bool &edited);
+	void render_anchor_cantilever_button(std::size_t const index);
+	void render_anchor_pole(catenary::anchor &data, catenary::chain const *chain, bool const fixed, bool &edited);
+	void render_anchor_colours(catenary::anchor &data, bool const fixed, bool &edited);
+	void render_anchor_insulators(catenary::anchor &data, bool &edited);
+	void render_anchor_weights(std::size_t const index, catenary::anchor &data, bool const fixed, bool &edited);
+	void render_anchor_slack(catenary::anchor &data, bool &edited);
+	void render_anchor_rope_height(catenary::tensioner_result const *solved, catenary::anchor &data, bool &edited);
+	void render_anchor_dismantled(std::size_t const index, catenary::chain const *chain, catenary::anchor &data, bool const fixed, bool &edited);
+	void render_anchor_fallen(std::size_t const index, catenary::anchor &data, bool &edited);
+	void render_anchor_guys(catenary::anchor &data, glm::dvec2 const &along, bool &edited);
+	void catenary_anchor_store(std::size_t const index, catenary::anchor const *anchor, catenary::anchor const &data);
+	void render_anchor_result(std::size_t const index);
+	void render_catenary_middle_anchor(std::size_t const Chain, catenary::chain const *&chain);
+	void render_middle_anchor_choice(catenary::chain const *chain, catenary::chain &changed, bool &edited);
+	void render_middle_anchor_details(std::size_t const Chain, catenary::chain const *chain, catenary::chain &changed, bool &edited);
+	void render_middle_anchor_wreck(std::size_t const Chain, catenary::chain const *chain, catenary::chain &changed, bool &edited);
+	void render_middle_anchor_heights(std::size_t const Chain, catenary::chain const *chain, catenary::chain &changed, bool &edited);
 	// the anchor of the chain at its start (Start) or end; catenary_anchor_size() when none
 	std::size_t catenary_anchor_of(catenary::chain const &Chain, std::string_view File, bool Start, bool Contact = false) const;
 	// anchors the start or the end of the chain: on a new pole past the last one, or (On >= 0) on that existing pole

@@ -9655,9 +9655,686 @@ bool catenary_editor::middle_rope_ground(std::size_t const Chain, catenary::chai
 	return found;
 }
 
-void catenary_editor::render_catenary_anchor_ui(std::size_t const Chain)
+namespace
+{
+// the text of a tensioning device in the list of kinds, by what it is
+char const *device_kind(catenary_anchor_card const &Device)
+{
+	if (Device.fixed)
+		return STR_C("fixed (card %s)");
+	if (Device.split)
+		return STR_C("weights, messenger and contact wires separately (card %s)");
+	if (Device.series)
+		return STR_C("weights, pulleys in series (card %s)");
+	return STR_C("weight tensioning (card %s)");
+}
+} // namespace
+
+// the contact wires apart from the messenger (0405 + 0404, or the two halves of a split one): on another pole
+void catenary_editor::render_anchor_contact_apart(std::size_t const Chain, catenary::chain const *chain, std::string const &file, bool const start)
 {
 	auto &tool{m_catenary};
+	if (catenary_anchor_of(*chain, file, start) < catenary_anchor_size())
+	{
+		if (auto const picking{tool.anchor_pick == static_cast<int>(Chain) && tool.anchor_pick_start == start && tool.anchor_pick_contact}; ImGui::SmallButton(picking ? STR_C("Stop picking the pole") : STR_C("Contact wires anchored apart: on another pole")))
+		{
+			tool.anchor_pick = picking ? -1 : static_cast<int>(Chain);
+			tool.anchor_pick_start = start;
+			tool.anchor_pick_contact = false == picking;
+			tool.connect_from = -1;
+			tool.status = picking ? std::string{} : STR("LMB on the pole the anchor of the contact wires goes on");
+		}
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip("%s", STR_C("The messenger stays on the anchor above (it becomes one of the messenger only: 0405 or the messenger of a split one), the contact wires go to an anchor of their own on the pole picked (0404 or the wires of a split one)"));
+	}
+}
+
+// no anchor at this end yet: a new anchor pole or an existing pole
+void catenary_editor::render_anchor_create(std::size_t const Chain, bool const start)
+{
+	auto &tool{m_catenary};
+	if (ImGui::Button(start ? STR_C("Anchor the start of the chain") : STR_C("Anchor the end of the chain")))
+		catenary_anchor_create(Chain, start, -1);
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("%s", STR_C("An anchor pole 24 m past the last pole, in line with it, with the weight tensioning device; the last span hangs without droppers"));
+	ImGui::SameLine();
+	if (auto const picking{tool.anchor_pick == static_cast<int>(Chain) && tool.anchor_pick_start == start}; ImGui::Button(picking ? STR_C("Stop picking the pole") : STR_C("to an existing pole")))
+	{
+		tool.anchor_pick = picking ? -1 : static_cast<int>(Chain);
+		tool.anchor_pick_start = start;
+		tool.anchor_pick_contact = false;
+		tool.connect_from = -1;
+		tool.status = picking ? std::string{} : STR("LMB on the pole the tensioning device goes on");
+	}
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("%s", STR_C("The tensioning device goes on a pole already standing (with its cantilever); the pole stays as it is"));
+}
+
+// the title of the anchor at this end; picked in the view just now: the panel goes to its settings
+void catenary_editor::render_anchor_title(std::size_t const index, catenary::anchor const *anchor, bool const start, bool const contact, bool const separate)
+{
+	auto &tool{m_catenary};
+	auto const picked{tool.anchor_selected == static_cast<int>(index)};
+	ImGui::TextColored(picked ? ImVec4(1.0f, 0.85f, 0.2f, 1.0f) : ImVec4(0.3f, 0.85f, 1.0f, 1.0f), "%s",
+	                   (format(start ? STR_C("Start: anchor %s") : STR_C("End: anchor %s"), anchor->name.c_str()) + (contact ? " - " + STR("contact wires") : separate ? " - " + STR("messenger") : std::string{})
+	                    + (picked ? "  " + STR("(selected in the view)") : std::string{})).c_str());
+	if (picked && tool.anchor_scroll)
+	{
+		// picked in the view just now: the panel goes to its settings
+		ImGui::SetScrollHereY(0.2f);
+		tool.anchor_scroll = false;
+	}
+}
+
+// kind of the anchor: the card of the device (weight tensioning 0461, fixed 0403); variants for network types go by themselves
+void catenary_editor::render_anchor_kind(catenary::anchor &data, bool const contact, bool const separate, bool &fixed, bool &edited)
+{
+	auto const devices{catenary_anchor_devices(contact ? "contact" : separate ? "messenger" : "")};
+	auto card{data.device.substr(0, data.device.find('-'))};
+	for (auto const &item : devices)
+		if (item.card == data.device)
+			card = data.device; // a variant listed by itself (0461-2x2)
+	std::vector<std::string> labels;
+	int chosen{-1};
+	for (std::size_t k = 0; k < devices.size(); ++k)
+	{
+		if (false == devices[k].title.empty())
+			labels.push_back(devices[k].title + " (" + devices[k].card + ")");
+		else
+			labels.push_back(format(device_kind(devices[k]), devices[k].card.c_str()));
+	if (devices[k].card == card)
+	{
+		chosen = static_cast<int>(k);
+		fixed = devices[k].fixed;
+	}
+}
+if (ImGui::BeginCombo(STR_C("Kind"), chosen >= 0 ? labels[chosen].c_str() : data.device.c_str()))
+{
+	for (std::size_t k = 0; k < devices.size(); ++k)
+		if (ImGui::Selectable(labels[k].c_str(), static_cast<int>(k) == chosen))
+		{
+			data.device = devices[k].card;
+			data.height = 0.0;
+			data.rope_height = 0.0;
+			fixed = devices[k].fixed;
+			edited = true;
+		}
+	ImGui::EndCombo();
+}
+if (ImGui::IsItemHovered())
+	ImGui::SetTooltip("%s", STR_C("Weight tensioning keeps the tension with the air temperature; a fixed anchor holds the wires straight on the pole (the other end of the half-section has the weights)"));
+}
+
+// where the anchor stands: on the pole of a suspension, on a gantry leg or on a pole of its own
+void catenary_editor::render_anchor_place(std::size_t const index, catenary::anchor &data, glm::dvec2 const &along, glm::dvec2 const &base, catenary::suspension const *last, bool &edited)
+{
+	if (false == data.on.empty())
+		ImGui::TextDisabled("%s", format(STR_C("On the pole of %s"), data.on.c_str()).c_str());
+	else if (false == data.gantry.empty())
+		ImGui::TextDisabled("%s", format(STR_C("On leg %d of gantry %s"), data.mast + 1, data.gantry.c_str()).c_str());
+	else
+	{
+		// onto a pole already standing (the one of the catalogue next to it, say), the own pole goes
+		render_anchor_move(index);
+		// the anchor pole along the line of the last two poles; how far it's to the side of that line stays
+		glm::dvec2 const pole{data.pole[0], data.pole[2]};
+		glm::dvec2 const aside{-along.y, along.x};
+		auto distance{static_cast<float>(glm::dot(pole - base, along))};
+		auto const offset{glm::dot(pole - base, aside)};
+		if (ImGui::SliderFloat(STR_C("Anchor pole from the last pole (m)"), &distance, 10.0f, 40.0f, "%.1f"))
+		{
+			distance = snapped(distance, 0.1f);
+			auto const at{base + along * static_cast<double>(distance) + aside * offset};
+			data.pole[0] = at.x;
+			data.pole[2] = at.y;
+			edited = true;
+		}
+		item_tooltip("Along the line of the last two poles of the chain, from the last pole to the anchor pole, in m; how far it stands to the side of that line stays. Ctrl+click to type");
+		// away from the track or towards it, across it too (Jan 2026-11-06: -30 to +30 m, on the axis as well): square to the track
+		// the chain ends over, at the same place along it; + on the side of the last pole, - on the other side
+		render_anchor_axis_offset(data, last, edited);
+		// moved: the foot at the rail heads of the track there (on a grade the height changes along it)
+		if (edited)
+		{
+			double axisoffset{0.0};
+			double rail{0.0};
+			glm::dvec2 across{0.0};
+			if (track_offset(glm::dvec3{last->at[0], last->at[1], last->at[2]}, glm::dvec3{data.pole[0], data.pole[1], data.pole[2]}, axisoffset, across, &rail))
+				data.pole[1] = rail;
+		}
+		// a cantilever on the anchor pole (a pole which anchors one section and carries the wires of another one)
+		render_anchor_cantilever_button(index);
+	}
+}
+
+// onto a pole already standing (the one of the catalogue next to it, say), the own pole goes
+void catenary_editor::render_anchor_move(std::size_t const index)
+{
+	auto &tool{m_catenary};
+	auto const moving{tool.anchor_move == static_cast<int>(index)};
+	if (ImGui::SmallButton(moving ? STR_C("Stop picking the pole") : STR_C("Move onto an existing pole")))
+	{
+		tool.anchor_move = moving ? -1 : static_cast<int>(index);
+		tool.anchor_pick = -1;
+		tool.connect_from = -1;
+		tool.status = moving ? std::string{} : STR("LMB on the pole the tensioning device goes on");
+	}
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("%s", STR_C("The tensioning device leaves its own pole and goes on the pole clicked (one already standing, with its cantilever), or on the leg of the gantry clicked (the one nearer to the device)"));
+}
+
+// the anchor pole away from the track or towards it, across it too
+void catenary_editor::render_anchor_axis_offset(catenary::anchor &data, catenary::suspension const *last, bool &edited)
+{
+	double axisoffset{0.0};
+	glm::dvec2 right{0.0};
+	glm::dvec3 const over{last->at[0], last->at[1], last->at[2]};
+	if (track_offset(over, glm::dvec3{data.pole[0], data.pole[1], data.pole[2]}, axisoffset, right))
+	{
+		double lastoffset{0.0};
+		glm::dvec2 lastright{0.0};
+		auto side{1.0};
+		if (last->has_pole && track_offset(over, glm::dvec3{last->pole[0], last->pole[1], last->pole[2]}, lastoffset, lastright) && lastoffset < 0.0)
+			side = -1.0;
+		auto const shown{axisoffset * side};
+		auto wanted{static_cast<float>(shown)};
+		if (ImGui::DragFloat(STR_C("Anchor pole from the track axis (m)"), &wanted, 0.01f, -30.0f, 30.0f, "%.2f") && std::abs(snapped(wanted, 0.01f) - shown) > 1e-4)
+		{
+			auto const move{(std::clamp(static_cast<double>(snapped(wanted, 0.01f)), -30.0, 30.0) - shown) * side};
+			data.pole[0] += right.x * move;
+			data.pole[2] += right.y * move;
+			edited = true;
+		}
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip("%s", STR_C("From the axis of the track the chain ends over to the axis of the anchor pole, -30 to +30 m: + on the side of the last pole, - across the track, 0 on its axis. It moves square to the track; the tensioning device turns after the wires. Drag or Ctrl+click to type"));
+	}
+}
+
+// a cantilever on the anchor pole (a pole which anchors one section and carries the wires of another one)
+void catenary_editor::render_anchor_cantilever_button(std::size_t const index)
+{
+	auto &tool{m_catenary};
+	if (auto const placing{tool.anchor_cantilever == static_cast<int>(index)}; ImGui::Button(placing ? STR_C("Stop placing the cantilever") : STR_C("A cantilever on the anchor pole")))
+	{
+		tool.anchor_cantilever = placing ? -1 : static_cast<int>(index);
+		tool.connect_from = -1;
+		tool.umbrella_from = -1;
+		tool.anchor_pick = -1;
+		tool.status = placing ? std::string{} : STR("LMB by the track the cantilever reaches to: it goes on the anchor pole, with the settings of the Poles page");
+	}
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("%s", STR_C("The anchor pole gets a cantilever to a track by it (the same or the neighbouring one); the pole is then stood by that cantilever and the anchor stays on it. The cantilever can start or go on with a chain like any other pole"));
+}
+
+// the anchor pole and the distance from the middle anchor
+void catenary_editor::render_anchor_pole(catenary::anchor &data, catenary::chain const *chain, bool const fixed, bool &edited)
+{
+	auto &tool{m_catenary};
+	if (data.on.empty() && data.gantry.empty() && ImGui::BeginCombo(STR_C("Anchor pole"), data.pole_type.c_str()))
+	{
+		if (auto chosen{static_cast<int>(std::find(tool.poles.begin(), tool.poles.end(), data.pole_type) - tool.poles.begin())}; grouped_items(tool.poles, chosen) && chosen >= 0 && chosen < static_cast<int>(tool.poles.size()))
+		{
+			data.pole_type = tool.poles[chosen];
+			edited = true;
+		}
+		ImGui::EndCombo();
+	}
+	if (data.on.empty())
+		item_tooltip("The type of the anchor pole; it stands where it is");
+	if (false == fixed && false == chain->middle.empty())
+		ImGui::TextDisabled("%s", STR_C("Distance from the middle anchor: along the chain"));
+	else if (false == fixed)
+	{
+		if (auto distance{static_cast<float>(data.distance)}; ImGui::SliderFloat(STR_C("From the middle anchor (m)"), &distance, 50.0f, 900.0f, "%.0f"))
+		{
+			data.distance = snapped(distance, 1.0f);
+			edited = true;
+		}
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip("%s", STR_C("Half-section length (from the middle or fixed anchor): the weights and the pulley move with the air temperature this much more"));
+	}
+}
+
+// the colours of the weights
+void catenary_editor::render_anchor_colours(catenary::anchor &data, bool const fixed, bool &edited)
+{
+	std::array const colornames = {STR(kWeightColorNames[0]), STR(kWeightColorNames[1]), STR(kWeightColorNames[2]), STR(kWeightColorNames[3])};
+	std::array const colors{colornames[0].c_str(), colornames[1].c_str(), colornames[2].c_str(), colornames[3].c_str()};
+	if (false == fixed)
+	{
+		auto color{weight_color_index(data.color)};
+		if (ImGui::Combo(STR_C("Colour of the weights##Weights"), &color, colors.data(), 4))
+		{
+			data.color = kWeightColors[color];
+			edited = true;
+		}
+		item_tooltip("The colour the weights of the stack are painted");
+		auto top{data.top_color.empty() ? color : weight_color_index(data.top_color)};
+		if (ImGui::Combo(STR_C("Colour of the top weight##Top weight"), &top, colors.data(), 4))
+		{
+			data.top_color = kWeightColors[top];
+			edited = true;
+		}
+		item_tooltip("The colour of the top weight of the stack; until set, as the rest");
+	}
+}
+
+// the insulators of the chains to the wires and the weight guide
+void catenary_editor::render_anchor_insulators(catenary::anchor &data, bool &edited)
+{
+	// the insulators of the chains to the wires: resin 7150 or the old roller ESN-2025
+	static std::array<char const *, 5> const values = {"", "new", "old", "messenger", "contact"};
+	std::array const names = {STR("by the wires (roller ones when tarnished)"), STR("resin 7150"), STR("roller ESN-2025 on both"), STR("roller on the messenger only"), STR("roller on the contact wires only")};
+	std::array const items{names[0].c_str(), names[1].c_str(), names[2].c_str(), names[3].c_str(), names[4].c_str()};
+	int chosen{0};
+	for (int i = 0; i < 5; ++i)
+		if (data.insulators == values[i])
+			chosen = i;
+	if (ImGui::Combo(STR_C("Insulators"), &chosen, items.data(), 5))
+	{
+		data.insulators = values[chosen];
+		edited = true;
+	}
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("%s", STR_C("Old assemblies have the roller insulator ESN-2025 straight in the lever hole, then the turnbuckle and the clamp; by default the roller ones come with tarnished wires, as the 5110 clamps do"));
+	// the weight guide: the tube 5070 with a ring on the stack, or the old one of card 0454 (two fixed rings 5060 with rods 5050)
+	std::array const guidenames{STR("tube 5070"), STR("old 0454 (rings and rods)")};
+	std::array const guides{guidenames[0].c_str(), guidenames[1].c_str()};
+	int guide{data.old_guide ? 1 : 0};
+	if (ImGui::Combo(STR_C("Weight guide"), &guide, guides.data(), 2))
+	{
+		data.old_guide = (guide == 1);
+		edited = true;
+	}
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("%s", STR_C("Old assemblies (card 0454): the stack goes through two fixed rings on brackets, each with four flat rods; only on structures with the brackets (gantry legs, space masts), otherwise the tube stays. The Ø400 weights don't fit through"));
+}
+
+// the weights missing and the wires stretched, the heights of the device
+void catenary_editor::render_anchor_weights(std::size_t const index, catenary::anchor &data, bool const fixed, bool &edited)
+{
+	if (false == fixed)
+		render_anchor_slack(data, edited);
+	auto const *solved{catenary_anchor_result(index)};
+	if (auto height{static_cast<float>(data.height > 0.0 ? data.height : (solved != nullptr && solved->height > 0.0 ? solved->height : 6.70))}; ImGui::SliderFloat(fixed ? STR_C("Contact wire anchor above the rail heads (m)") : STR_C("Pulleys above the rail heads (m)"), &height, 4.5f, 9.0f, "%.2f"))
+	{
+		data.height = snapped(height, 0.01f);
+		edited = true;
+	}
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("%s", fixed ? STR_C("Height of the anchor of the contact wires on the mast (the messenger one goes as much higher as at the last pole); by default at the height of the wires at the last pole. Drag or Ctrl+click to type")
+		                              : STR_C("Height of the pulley axles on the mast; the weights move up or down with them. The mounting table gives 6.70 m. Drag or Ctrl+click to type"));
+	if (fixed)
+		render_anchor_rope_height(solved, data, edited);
+}
+
+// the weights missing, the wires stretched
+void catenary_editor::render_anchor_slack(catenary::anchor &data, bool &edited)
+{
+	if (auto missing{data.missing}; ImGui::SliderInt(STR_C("Weights missing"), &missing, 0, 10))
+	{
+		data.missing = missing;
+		edited = true;
+	}
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("%s", STR_C("Stolen from the top of the stack: about 100 daN less tension each"));
+	if (auto elongation{static_cast<float>(data.elongation * 100.0)}; ImGui::SliderFloat(STR_C("Wires stretched since regulated (cm)"), &elongation, 0.0f, 60.0f, "%.0f"))
+	{
+		data.elongation = snapped(elongation, 1.0f) / 100.0;
+		edited = true;
+	}
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("%s", STR_C("Creep and wear of an old network: the weights hang 4 times this much lower; on the ground the network loses its tension"));
+}
+
+// a fixed anchor: the height of the messenger anchor
+void catenary_editor::render_anchor_rope_height(catenary::tensioner_result const *solved, catenary::anchor &data, bool &edited)
+{
+	if (auto rope{static_cast<float>(data.rope_height > 0.0 ? data.rope_height : (solved != nullptr && solved->rope_height > 0.0 ? solved->rope_height : 7.40))}; ImGui::SliderFloat(STR_C("Messenger anchor above the rail heads (m)"), &rope, 5.0f, 10.0f, "%.2f"))
+	{
+		data.rope_height = snapped(rope, 0.01f);
+		edited = true;
+	}
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("%s", STR_C("Height of the anchor of the messenger on the mast; by default as at the last pole. Drag or Ctrl+click to type"));
+	if ((data.height > 0.0 || data.rope_height > 0.0) && ImGui::Button(STR_C("Heights as at the last pole")))
+	{
+		data.height = 0.0;
+		data.rope_height = 0.0;
+		edited = true;
+	}
+	if (data.height > 0.0 || data.rope_height > 0.0)
+		item_tooltip("The anchors of the contact wires and of the messenger go back to the heights of the wires at the last pole");
+}
+
+// a dismantled chain (the user 2026-11-24): what is left of the anchor
+void catenary_editor::render_anchor_dismantled(std::size_t const index, catenary::chain const *chain, catenary::anchor &data, bool const fixed, bool &edited)
+{
+	if (chain != nullptr && chain->dismantled > 0)
+	{
+		std::array const names{STR("as the chain"), STR("whole, the wires cut off"), STR("cut, the weights on the ground"), STR("looted: the brackets only"), STR("nothing"),
+		                             STR("being built: no weights"), STR("working, with the weights")};
+		std::array const items{names[0].c_str(), names[1].c_str(), names[2].c_str(), names[3].c_str(), names[4].c_str(), names[5].c_str(), names[6].c_str()};
+		auto wreck{std::clamp(data.dismantled, -1, 5) + 1};
+		if (ImGui::Combo(STR_C("Anchor left"), &wreck, items.data(), 7))
+		{
+			data.dismantled = wreck - 1;
+			edited = true;
+		}
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip("%s", STR_C("As the chain: wires taken - whole or cut at random, looted - the brackets bolted to the pole only, poles taken - nothing, being built - no weights and no links to the wires"));
+		if (false == fixed && data.dismantled == 1)
+		{
+			render_anchor_fallen(index, data, edited);
+		}
+	}
+}
+
+// the fallen weights: how, on the ground of the scenery, up / down
+void catenary_editor::render_anchor_fallen(std::size_t const index, catenary::anchor &data, bool &edited)
+{
+	std::array const fallen{STR("slid down the guide"), STR("scattered by the pole"), STR("scattered, the steel taken for scrap")};
+	std::array const ways{fallen[0].c_str(), fallen[1].c_str(), fallen[2].c_str()};
+	auto way{std::clamp(data.dismantled_weights, 0, 2)};
+	if (ImGui::Combo(STR_C("Fallen weights"), &way, ways.data(), 3))
+	{
+		data.dismantled_weights = way;
+		edited = true;
+	}
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("%s", STR_C("Slid down: the stack rests at the bottom of the guide (the ring at its end), without a guide on the ground. Scattered: on the ground by the pole. The steel taken for scrap: the weights and the brackets bolted to the pole only"));
+	// the weights on the ground of the scenery (the user 2026-11-25): the ground under the stack, over the rail heads
+	double shape[4][3];
+	auto const *solved{catenary_anchor_result(index)};
+	if (data.dismantled_weights >= 1 && solved != nullptr && catenary_anchor_shape(index, shape) && ImGui::Button(STR_C("Weights on the ground")))
+	{
+		auto const rails{shape[0][1] - solved->height};
+		auto const ground{e.ground_at({shape[3][0], rails, shape[3][2]}).y};
+		if (std::isfinite(ground) && std::abs(ground - rails) < 10.0)
+		{
+			data.ground = ground - rails;
+			edited = true;
+		}
+	}
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("%s", STR_C("Puts the fallen weights on the ground of the scenery under the stack (the ground entry of the anchor, over the rail heads)"));
+	if (data.dismantled_weights >= 1)
+	{
+		auto lift{static_cast<float>(data.dismantled_lift)};
+		if (ImGui::SliderFloat(STR_C("Weights up / down (m)"), &lift, -1.0f, 1.0f, "%.2f"))
+		{
+			data.dismantled_lift = std::round(static_cast<double>(lift) * 100.0) / 100.0;
+			edited = true;
+		}
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip("%s", STR_C("Moves the scattered weights up or down from the ground: down where on a slope of an embankment some of them stick out, up onto a platform or another model the editor doesn't take for the ground. Drag or Ctrl+click to type"));
+	}
+}
+
+// its own pole: higher / lower and the guys to the ground (Jan 2026-12-01; on another pole - with the suspension that puts it)
+void catenary_editor::render_anchor_guys(catenary::anchor &data, glm::dvec2 const &along, bool &edited)
+{
+	auto &tool{m_catenary};
+	if (data.on.empty() && data.gantry.empty())
+	{
+		auto const *catalog{catenary_scene_catalog()};
+		auto const *pole{catalog != nullptr ? catalog->pole(data.pole_type) : nullptr};
+		auto const points{pole != nullptr ? static_cast<int>(pole->guys.size()) : 0};
+		if (render_pole_guys_ui(data.guys, data.pole_lift, along, points, tool.expert))
+			edited = true;
+		if (pole != nullptr && false == pole->foundation_skin.empty() && render_foundation_ui(data.foundation_variant, data.foundation_skin))
+			edited = true;
+	}
+}
+
+// the anchor changed: one undo step for one drag of a slider
+void catenary_editor::catenary_anchor_store(std::size_t const index, catenary::anchor const *anchor, catenary::anchor const &data)
+{
+	auto &tool{m_catenary};
+	if (auto const &lastchange{tool.undo.empty() ? catenary_change{} : tool.undo.back()}; tool.undo.empty() || false == lastchange.anchor || lastchange.index != index || false == ImGui::IsMouseDragging(0))
+	{
+		catenary_change change;
+		change.group = ++tool.group;
+		change.anchor = true;
+		change.index = index;
+		change.anchor_before = *anchor;
+		tool.undo.push_back(change);
+	}
+	catenary_anchor_update(index, data);
+}
+
+// what the solver says of the anchor
+void catenary_editor::render_anchor_result(std::size_t const index)
+{
+	if (auto const *result{catenary_anchor_result(index)}; result != nullptr)
+	{
+		if (result->fixed)
+			ImGui::TextDisabled("%s", format(STR_C("Fixed anchor: messenger %.2f m, contact wires %.2f m over the rails"), result->rope_height, result->height).c_str());
+		else
+			ImGui::TextDisabled("%s", format(STR_C("%.1f deg C: pulley %.2f m from the pole, weights %.2f m over the rails; %d weights, messenger %.0f daN, contact wires %.0f daN"),
+			                                   Global.AirTemperature, result->b, result->s, result->weights, result->messenger_tension, result->contact_tension).c_str());
+		for (auto const &warning : result->warnings)
+			ImGui::TextColored(ImVec4(1.0f, 0.6f, 0.2f, 1.0f), "%s", warning.c_str());
+	}
+}
+
+// one end of the chain: the anchor of the network (or of the messenger only), or the one of the contact wires when they're anchored apart
+void catenary_editor::render_catenary_anchor_end(std::size_t const Chain, int const slot, catenary::chain const *chain, std::string const &file, std::vector<std::size_t> const &members)
+{
+	auto &tool{m_catenary};
+	auto const end{slot / 2};
+	auto const contact{slot % 2 == 1};
+	auto const start{end == 0};
+	auto const separate{false == (start ? chain->anchor_start_contact : chain->anchor_end_contact).empty()};
+	// the last two poles at this end: the wires come along them to the anchor
+	auto const *last{catenary_scene_get(start ? members.front() : members.back())};
+	auto const *previous{catenary_scene_get(start ? members[1] : members[members.size() - 2])};
+	auto const index{catenary_anchor_of(*chain, file, start, contact)};
+	auto const *anchor{index < catenary_anchor_size() ? catenary_anchor_get(index) : nullptr};
+	if (contact && anchor == nullptr)
+	{
+		render_anchor_contact_apart(Chain, chain, file, start);
+		return;
+	}
+	if (last == nullptr || previous == nullptr || false == last->has_at || false == previous->has_at)
+		return;
+	// along the wires, away from the chain
+	glm::dvec2 along{last->at[0] - previous->at[0], last->at[2] - previous->at[2]};
+	if (glm::length(along) < 0.1)
+		return;
+	along = glm::normalize(along);
+	auto const base{last->has_pole ? glm::dvec2{last->pole[0], last->pole[2]} : glm::dvec2{last->at[0], last->at[2]}};
+	auto const baseheight{last->has_pole ? last->pole[1] : last->at[1] - static_cast<double>(tool.height)};
+	if (anchor == nullptr)
+	{
+		render_anchor_create(Chain, start);
+		return;
+	}
+	render_anchor_title(index, anchor, start, contact, separate);
+	auto data{*anchor};
+	auto edited{false};
+	ImGui::PushItemWidth(180.0f);
+	// kind of the anchor: the card of the device (weight tensioning 0461, fixed 0403); variants for network types go by themselves
+	auto fixed{false};
+	render_anchor_kind(data, contact, separate, fixed, edited);
+	render_anchor_place(index, data, along, base, last, edited);
+	render_anchor_pole(data, chain, fixed, edited);
+	render_anchor_colours(data, fixed, edited);
+	if (false == fixed)
+	{
+		render_anchor_insulators(data, edited);
+	}
+	render_anchor_weights(index, data, fixed, edited);
+	{
+		std::string chosen;
+		if (fitting_skin_combo(STR_C("Anchor skin"), data.skin, chosen))
+		{
+			data.skin = chosen;
+			edited = true;
+		}
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip("%s", STR_C("All the parts of the anchor device take this one texture (textures/siec_trakcyjna/siec*); the pole keeps its own"));
+	}
+	render_anchor_dismantled(index, chain, data, fixed, edited);
+	render_anchor_guys(data, along, edited);
+	ImGui::PopItemWidth();
+	if (edited)
+	{
+		catenary_anchor_store(index, anchor, data);
+	}
+	render_anchor_result(index);
+	if (ImGui::Button(STR_C("Remove the anchor")))
+	{
+		catenary_anchor_delete(Chain, start, contact);
+		if (tool.anchor_selected == static_cast<int>(index))
+			tool.anchor_selected = -1;
+	}
+	item_tooltip("Removes this anchor of the chain; Take back brings it back");
+}
+
+// the middle anchor: its pole, its kind, what is left of it and the heights of its rope
+void catenary_editor::render_catenary_middle_anchor(std::size_t const Chain, catenary::chain const *&chain)
+{
+	auto &tool{m_catenary};
+	auto changed{*chain};
+	ImGui::PushItemWidth(180.0f);
+	auto edited{false};
+	render_middle_anchor_choice(chain, changed, edited);
+	if (false == chain->middle.empty())
+	{
+		render_middle_anchor_details(Chain, chain, changed, edited);
+	}
+	ImGui::PopItemWidth();
+	if (edited)
+	{
+		// one undo step for one drag of a slider
+		if (auto const &last{tool.undo.empty() ? catenary_change{} : tool.undo.back()}; tool.undo.empty() || false == last.chain || last.index != Chain || false == ImGui::IsMouseDragging(0))
+			tool.undo.emplace_back(++tool.group, true, Chain, std::nullopt, *chain, false);
+		catenary_chain_update(Chain, changed);
+		chain = catenary_chain_get(Chain);
+		if (chain == nullptr)
+			return;
+	}
+}
+
+// which pole of the chain the middle anchor is at
+void catenary_editor::render_middle_anchor_choice(catenary::chain const *chain, catenary::chain &changed, bool &edited)
+{
+	std::vector<std::string> labels{STR("none")};
+	int chosen{0};
+	for (std::size_t k = 1; k + 1 < chain->suspensions.size(); ++k)
+	{
+		labels.push_back(format(STR_C("pole %d (%s)"), static_cast<int>(k + 1), chain->suspensions[k].c_str()));
+		if (chain->suspensions[k] == chain->middle)
+			chosen = static_cast<int>(labels.size()) - 1;
+	}
+	// the same text as the header above: told apart by the id after ##, or ImGui takes them for one item
+	if (ImGui::BeginCombo((std::string(STR_C("Middle anchor")) + "##middlepole").c_str(), labels[chosen].c_str()))
+	{
+		for (std::size_t k = 0; k < labels.size(); ++k)
+			if (ImGui::Selectable(labels[k].c_str(), static_cast<int>(k) == chosen))
+			{
+				changed.middle = k == 0 ? std::string{} : chain->suspensions[k];
+				changed.middle_heights[0] = 0.0;
+				changed.middle_heights[1] = 0.0;
+				edited = true;
+			}
+		ImGui::EndCombo();
+	}
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("%s", STR_C("The anchor rope is clamped on the messenger 1 m on each side of this pole and goes to the poles next to it; in the middle of both spans a V ties it to the contact wire. The weight anchors measure their distance from it"));
+}
+
+// the middle anchor: its kind, skin, what is left of it, the heights of its rope
+void catenary_editor::render_middle_anchor_details(std::size_t const Chain, catenary::chain const *chain, catenary::chain &changed, bool &edited)
+{
+	std::array<char const *, 4> const cards = {"0406", "0408", "0418", "0416"};
+	int insulated{0};
+	for (int k = 0; k < 4; ++k)
+		if (chain->middle_device == cards[k])
+			insulated = k;
+	std::array const kinds = {STR("with insulation (card 0406)"), STR("without insulation (card 0408)"), STR("insulated on one side (card 0418)"), STR("to the beam of a gantry (card 0416)")};
+	if (char const *const items[] = {kinds[0].c_str(), kinds[1].c_str(), kinds[2].c_str(), kinds[3].c_str()}; ImGui::Combo(STR_C("Middle anchor kind"), &insulated, items, 4))
+	{
+		changed.middle_device = cards[std::clamp(insulated, 0, 3)];
+		edited = true;
+	}
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("%s", STR_C("0416: the middle pole is a drop of a gantry; the anchor ropes go from the beam above the messenger to clamps on it about 3 m on both sides, the poles next to it carry nothing"));
+	{
+		std::string innerChosen;
+		if (fitting_skin_combo(STR_C("Middle anchor skin"), chain->middle_skin, innerChosen))
+		{
+			changed.middle_skin = innerChosen;
+			edited = true;
+		}
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip("%s", STR_C("The devices of the middle anchor on the poles next to it take this one texture (textures/siec_trakcyjna/siec*)"));
+	}
+	// a dismantled chain (the user 2026-11-24): what is left of the middle anchor
+	render_middle_anchor_wreck(Chain, chain, changed, edited);
+	// heights of the anchor rope on the poles before and after (when the cantilever is in the way)
+	render_middle_anchor_heights(Chain, chain, changed, edited);
+	if ((chain->middle_heights[0] > 0.0 || chain->middle_heights[1] > 0.0) && ImGui::Button(STR_C("Anchor rope at the messenger")))
+	{
+		changed.middle_heights[0] = 0.0;
+		changed.middle_heights[1] = 0.0;
+		edited = true;
+	}
+	item_tooltip("The anchor rope on both poles next to the middle anchor goes back to the height of their messenger");
+}
+
+// a dismantled chain: what is left of the middle anchor
+void catenary_editor::render_middle_anchor_wreck(std::size_t const Chain, catenary::chain const *chain, catenary::chain &changed, bool &edited)
+{
+	if (chain->dismantled > 0)
+	{
+		std::array const wrecknames{STR("as the chain"), STR("the rope left, hanging and on the ground"), STR("the rope cut at the device"), STR("looted: the brackets only"),
+		                                  STR("nothing"), STR("being built: the devices only")};
+		std::array const wrecks{wrecknames[0].c_str(), wrecknames[1].c_str(), wrecknames[2].c_str(), wrecknames[3].c_str(), wrecknames[4].c_str(), wrecknames[5].c_str()};
+		auto wreck{std::clamp(chain->middle_dismantled, -1, 4) + 1};
+		if (ImGui::Combo(STR_C("Middle anchor left"), &wreck, wrecks.data(), 6))
+		{
+			changed.middle_dismantled = wreck - 1;
+			edited = true;
+		}
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip("%s", STR_C("As the chain: wires taken - the rope left or cut at random, looted - the brackets bolted to the poles only, poles taken - nothing, being built - the devices without the rope"));
+		// the rope left lies on the ground of the scenery (Jan 2026-12-03): under the device and at the end of the lying rope
+		if (changed.middle_dismantled <= 0 && ImGui::Button(STR_C("Middle anchor rope on the ground")) && middle_rope_ground(Chain, changed))
+			edited = true;
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip("%s", STR_C("The rope left lying takes the ground of the scenery every 4 m from the pole next to the middle one to where its end lies; without it 0.50 m under the rail heads"));
+	}
+}
+
+// the heights of the anchor rope on the poles before and after
+void catenary_editor::render_middle_anchor_heights(std::size_t const Chain, catenary::chain const *chain, catenary::chain &changed, bool &edited)
+{
+	auto const where{std::ranges::find(chain->suspensions, chain->middle) - chain->suspensions.begin()};
+	auto const innerMembers{catenary_chain_members(Chain)};
+	for (int side = 0; side < 2 && chain->middle_device != "0416"; ++side)
+	{
+		auto const k{static_cast<std::size_t>(where) + (side == 0 ? -1 : 1)};
+		auto const *neighbour{k < innerMembers.size() ? catenary_scene_get(innerMembers[k]) : nullptr};
+		if (neighbour == nullptr || false == neighbour->has_pole)
+			continue;
+		auto const automatic{(neighbour->has_rope ? neighbour->rope[1] : neighbour->at[1] + 1.70) - neighbour->pole[1]};
+		auto height{static_cast<float>(chain->middle_heights[side] > 0.0 ? chain->middle_heights[side] : automatic)};
+		ImGui::PushID(side);
+		if (ImGui::SliderFloat(side == 0 ? STR_C("Anchor rope on the pole before (m)") : STR_C("Anchor rope on the pole after (m)"), &height, 4.0f, 10.0f, "%.2f"))
+		{
+			changed.middle_heights[side] = snapped(height, 0.01f);
+			edited = true;
+		}
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip("%s", STR_C("Height of the anchor of the middle anchor rope on that pole above the rail heads; by default at the messenger. Move it when it hits the cantilever"));
+		ImGui::PopID();
+	}
+}
+
+void catenary_editor::render_catenary_anchor_ui(std::size_t const Chain)
+{
 	auto const *chain{catenary_chain_get(Chain)};
 	if (chain == nullptr)
 		return;
@@ -9671,423 +10348,8 @@ void catenary_editor::render_catenary_anchor_ui(std::size_t const Chain)
 	// each end: the anchor of the network (or of the messenger only), then the one of the contact wires when they're anchored apart
 	for (int slot = 0; slot < 4; ++slot)
 	{
-		auto const end{slot / 2};
-		auto const contact{slot % 2 == 1};
-		auto const start{end == 0};
-		auto const separate{false == (start ? chain->anchor_start_contact : chain->anchor_end_contact).empty()};
 		ImGui::PushID(slot);
-		// the last two poles at this end: the wires come along them to the anchor
-		auto const *last{catenary_scene_get(start ? members.front() : members.back())};
-		auto const *previous{catenary_scene_get(start ? members[1] : members[members.size() - 2])};
-		auto const index{catenary_anchor_of(*chain, file, start, contact)};
-		auto const *anchor{index < catenary_anchor_size() ? catenary_anchor_get(index) : nullptr};
-		if (contact && anchor == nullptr)
-		{
-			// the contact wires apart from the messenger (0405 + 0404, or the two halves of a split one): on another pole
-			if (catenary_anchor_of(*chain, file, start) < catenary_anchor_size())
-			{
-				if (auto const picking{tool.anchor_pick == static_cast<int>(Chain) && tool.anchor_pick_start == start && tool.anchor_pick_contact}; ImGui::SmallButton(picking ? STR_C("Stop picking the pole") : STR_C("Contact wires anchored apart: on another pole")))
-				{
-					tool.anchor_pick = picking ? -1 : static_cast<int>(Chain);
-					tool.anchor_pick_start = start;
-					tool.anchor_pick_contact = false == picking;
-					tool.connect_from = -1;
-					tool.status = picking ? std::string{} : STR("LMB on the pole the anchor of the contact wires goes on");
-				}
-				if (ImGui::IsItemHovered())
-					ImGui::SetTooltip("%s", STR_C("The messenger stays on the anchor above (it becomes one of the messenger only: 0405 or the messenger of a split one), the contact wires go to an anchor of their own on the pole picked (0404 or the wires of a split one)"));
-			}
-			ImGui::PopID();
-			continue;
-		}
-		if (last == nullptr || previous == nullptr || false == last->has_at || false == previous->has_at)
-		{
-			ImGui::PopID();
-			continue;
-		}
-		// along the wires, away from the chain
-		glm::dvec2 along{last->at[0] - previous->at[0], last->at[2] - previous->at[2]};
-		if (glm::length(along) < 0.1)
-		{
-			ImGui::PopID();
-			continue;
-		}
-		along = glm::normalize(along);
-		auto const base{last->has_pole ? glm::dvec2{last->pole[0], last->pole[2]} : glm::dvec2{last->at[0], last->at[2]}};
-		auto const baseheight{last->has_pole ? last->pole[1] : last->at[1] - static_cast<double>(tool.height)};
-		if (anchor == nullptr)
-		{
-			if (ImGui::Button(start ? STR_C("Anchor the start of the chain") : STR_C("Anchor the end of the chain")))
-				catenary_anchor_create(Chain, start, -1);
-			if (ImGui::IsItemHovered())
-				ImGui::SetTooltip("%s", STR_C("An anchor pole 24 m past the last pole, in line with it, with the weight tensioning device; the last span hangs without droppers"));
-			ImGui::SameLine();
-			if (auto const picking{tool.anchor_pick == static_cast<int>(Chain) && tool.anchor_pick_start == start}; ImGui::Button(picking ? STR_C("Stop picking the pole") : STR_C("to an existing pole")))
-			{
-				tool.anchor_pick = picking ? -1 : static_cast<int>(Chain);
-				tool.anchor_pick_start = start;
-				tool.anchor_pick_contact = false;
-				tool.connect_from = -1;
-				tool.status = picking ? std::string{} : STR("LMB on the pole the tensioning device goes on");
-			}
-			if (ImGui::IsItemHovered())
-				ImGui::SetTooltip("%s", STR_C("The tensioning device goes on a pole already standing (with its cantilever); the pole stays as it is"));
-			ImGui::PopID();
-			continue;
-		}
-		auto const picked{tool.anchor_selected == static_cast<int>(index)};
-		ImGui::TextColored(picked ? ImVec4(1.0f, 0.85f, 0.2f, 1.0f) : ImVec4(0.3f, 0.85f, 1.0f, 1.0f), "%s",
-		                   (format(start ? STR_C("Start: anchor %s") : STR_C("End: anchor %s"), anchor->name.c_str()) + (contact ? " - " + STR("contact wires") : separate ? " - " + STR("messenger") : std::string{})
-		                    + (picked ? "  " + STR("(selected in the view)") : std::string{})).c_str());
-		if (picked && tool.anchor_scroll)
-		{
-			// picked in the view just now: the panel goes to its settings
-			ImGui::SetScrollHereY(0.2f);
-			tool.anchor_scroll = false;
-		}
-		auto data{*anchor};
-		auto edited{false};
-		ImGui::PushItemWidth(180.0f);
-		// kind of the anchor: the card of the device (weight tensioning 0461, fixed 0403); variants for network types go by themselves
-		auto fixed{false};
-		{
-			auto const devices{catenary_anchor_devices(contact ? "contact" : separate ? "messenger" : "")};
-			auto card{data.device.substr(0, data.device.find('-'))};
-			for (auto const &item : devices)
-				if (item.card == data.device)
-					card = data.device; // a variant listed by itself (0461-2x2)
-			std::vector<std::string> labels;
-			int chosen{-1};
-			for (std::size_t k = 0; k < devices.size(); ++k)
-			{
-				if (false == devices[k].title.empty())
-					labels.push_back(devices[k].title + " (" + devices[k].card + ")");
-				else
-				labels.push_back(format(devices[k].fixed ? STR_C("fixed (card %s)") : devices[k].split ? STR_C("weights, messenger and contact wires separately (card %s)") : devices[k].series ? STR_C("weights, pulleys in series (card %s)") : STR_C("weight tensioning (card %s)"), devices[k].card.c_str()));
-				if (devices[k].card == card)
-				{
-					chosen = static_cast<int>(k);
-					fixed = devices[k].fixed;
-				}
-			}
-			if (ImGui::BeginCombo(STR_C("Kind"), chosen >= 0 ? labels[chosen].c_str() : data.device.c_str()))
-			{
-				for (std::size_t k = 0; k < devices.size(); ++k)
-					if (ImGui::Selectable(labels[k].c_str(), static_cast<int>(k) == chosen))
-					{
-						data.device = devices[k].card;
-						data.height = 0.0;
-						data.rope_height = 0.0;
-						fixed = devices[k].fixed;
-						edited = true;
-					}
-				ImGui::EndCombo();
-			}
-			if (ImGui::IsItemHovered())
-				ImGui::SetTooltip("%s", STR_C("Weight tensioning keeps the tension with the air temperature; a fixed anchor holds the wires straight on the pole (the other end of the half-section has the weights)"));
-		}
-		if (false == data.on.empty())
-			ImGui::TextDisabled("%s", format(STR_C("On the pole of %s"), data.on.c_str()).c_str());
-		else if (false == data.gantry.empty())
-			ImGui::TextDisabled("%s", format(STR_C("On leg %d of gantry %s"), data.mast + 1, data.gantry.c_str()).c_str());
-		else
-		{
-			// onto a pole already standing (the one of the catalogue next to it, say), the own pole goes
-			{
-				auto const moving{tool.anchor_move == static_cast<int>(index)};
-				if (ImGui::SmallButton(moving ? STR_C("Stop picking the pole") : STR_C("Move onto an existing pole")))
-				{
-					tool.anchor_move = moving ? -1 : static_cast<int>(index);
-					tool.anchor_pick = -1;
-					tool.connect_from = -1;
-					tool.status = moving ? std::string{} : STR("LMB on the pole the tensioning device goes on");
-				}
-				if (ImGui::IsItemHovered())
-					ImGui::SetTooltip("%s", STR_C("The tensioning device leaves its own pole and goes on the pole clicked (one already standing, with its cantilever), or on the leg of the gantry clicked (the one nearer to the device)"));
-			}
-			// the anchor pole along the line of the last two poles; how far it's to the side of that line stays
-			glm::dvec2 const pole{data.pole[0], data.pole[2]};
-			glm::dvec2 const aside{-along.y, along.x};
-			auto distance{static_cast<float>(glm::dot(pole - base, along))};
-			auto const offset{glm::dot(pole - base, aside)};
-			if (ImGui::SliderFloat(STR_C("Anchor pole from the last pole (m)"), &distance, 10.0f, 40.0f, "%.1f"))
-			{
-				distance = snapped(distance, 0.1f);
-				auto const at{base + along * static_cast<double>(distance) + aside * offset};
-				data.pole[0] = at.x;
-				data.pole[2] = at.y;
-				edited = true;
-			}
-			item_tooltip("Along the line of the last two poles of the chain, from the last pole to the anchor pole, in m; how far it stands to the side of that line stays. Ctrl+click to type");
-			// away from the track or towards it, across it too (Jan 2026-11-06: -30 to +30 m, on the axis as well): square to the track
-			// the chain ends over, at the same place along it; + on the side of the last pole, - on the other side
-			double axisoffset{0.0};
-			glm::dvec2 right{0.0};
-			glm::dvec3 const over{last->at[0], last->at[1], last->at[2]};
-			if (track_offset(over, glm::dvec3{data.pole[0], data.pole[1], data.pole[2]}, axisoffset, right))
-			{
-				double lastoffset{0.0};
-				glm::dvec2 lastright{0.0};
-				auto side{1.0};
-				if (last->has_pole && track_offset(over, glm::dvec3{last->pole[0], last->pole[1], last->pole[2]}, lastoffset, lastright) && lastoffset < 0.0)
-					side = -1.0;
-				auto const shown{axisoffset * side};
-				auto wanted{static_cast<float>(shown)};
-				if (ImGui::DragFloat(STR_C("Anchor pole from the track axis (m)"), &wanted, 0.01f, -30.0f, 30.0f, "%.2f") && std::abs(snapped(wanted, 0.01f) - shown) > 1e-4)
-				{
-					auto const move{(std::clamp(static_cast<double>(snapped(wanted, 0.01f)), -30.0, 30.0) - shown) * side};
-					data.pole[0] += right.x * move;
-					data.pole[2] += right.y * move;
-					edited = true;
-				}
-				if (ImGui::IsItemHovered())
-					ImGui::SetTooltip("%s", STR_C("From the axis of the track the chain ends over to the axis of the anchor pole, -30 to +30 m: + on the side of the last pole, - across the track, 0 on its axis. It moves square to the track; the tensioning device turns after the wires. Drag or Ctrl+click to type"));
-			}
-			// moved: the foot at the rail heads of the track there (on a grade the height changes along it)
-			if (edited)
-			{
-				double axisoffset{0.0};
-				double rail{0.0};
-				glm::dvec2 across{0.0};
-				if (track_offset(glm::dvec3{last->at[0], last->at[1], last->at[2]}, glm::dvec3{data.pole[0], data.pole[1], data.pole[2]}, axisoffset, across, &rail))
-					data.pole[1] = rail;
-			}
-			// a cantilever on the anchor pole (a pole which anchors one section and carries the wires of another one)
-			if (auto const placing{tool.anchor_cantilever == static_cast<int>(index)}; ImGui::Button(placing ? STR_C("Stop placing the cantilever") : STR_C("A cantilever on the anchor pole")))
-			{
-				tool.anchor_cantilever = placing ? -1 : static_cast<int>(index);
-				tool.connect_from = -1;
-				tool.umbrella_from = -1;
-				tool.anchor_pick = -1;
-				tool.status = placing ? std::string{} : STR("LMB by the track the cantilever reaches to: it goes on the anchor pole, with the settings of the Poles page");
-			}
-			if (ImGui::IsItemHovered())
-				ImGui::SetTooltip("%s", STR_C("The anchor pole gets a cantilever to a track by it (the same or the neighbouring one); the pole is then stood by that cantilever and the anchor stays on it. The cantilever can start or go on with a chain like any other pole"));
-		}
-		if (data.on.empty() && data.gantry.empty() && ImGui::BeginCombo(STR_C("Anchor pole"), data.pole_type.c_str()))
-		{
-			if (auto chosen{static_cast<int>(std::find(tool.poles.begin(), tool.poles.end(), data.pole_type) - tool.poles.begin())}; grouped_items(tool.poles, chosen) && chosen >= 0 && chosen < static_cast<int>(tool.poles.size()))
-			{
-				data.pole_type = tool.poles[chosen];
-				edited = true;
-			}
-			ImGui::EndCombo();
-		}
-		if (data.on.empty())
-			item_tooltip("The type of the anchor pole; it stands where it is");
-		if (false == fixed && false == chain->middle.empty())
-			ImGui::TextDisabled("%s", STR_C("Distance from the middle anchor: along the chain"));
-		else if (false == fixed)
-		{
-			if (auto distance{static_cast<float>(data.distance)}; ImGui::SliderFloat(STR_C("From the middle anchor (m)"), &distance, 50.0f, 900.0f, "%.0f"))
-			{
-				data.distance = snapped(distance, 1.0f);
-				edited = true;
-			}
-			if (ImGui::IsItemHovered())
-				ImGui::SetTooltip("%s", STR_C("Half-section length (from the middle or fixed anchor): the weights and the pulley move with the air temperature this much more"));
-		}
-		std::array const colornames = {STR(kWeightColorNames[0]), STR(kWeightColorNames[1]), STR(kWeightColorNames[2]), STR(kWeightColorNames[3])};
-		std::array const colors{colornames[0].c_str(), colornames[1].c_str(), colornames[2].c_str(), colornames[3].c_str()};
-		if (false == fixed)
-		{
-			auto color{weight_color_index(data.color)};
-			if (ImGui::Combo(STR_C("Colour of the weights##Weights"), &color, colors.data(), 4))
-			{
-				data.color = kWeightColors[color];
-				edited = true;
-			}
-			item_tooltip("The colour the weights of the stack are painted");
-			auto top{data.top_color.empty() ? color : weight_color_index(data.top_color)};
-			if (ImGui::Combo(STR_C("Colour of the top weight##Top weight"), &top, colors.data(), 4))
-			{
-				data.top_color = kWeightColors[top];
-				edited = true;
-			}
-			item_tooltip("The colour of the top weight of the stack; until set, as the rest");
-		}
-		if (false == fixed)
-		{
-			// the insulators of the chains to the wires: resin 7150 or the old roller ESN-2025
-			static std::array<char const *, 5> const values = {"", "new", "old", "messenger", "contact"};
-			std::array const names = {STR("by the wires (roller ones when tarnished)"), STR("resin 7150"), STR("roller ESN-2025 on both"), STR("roller on the messenger only"), STR("roller on the contact wires only")};
-			std::array const items{names[0].c_str(), names[1].c_str(), names[2].c_str(), names[3].c_str(), names[4].c_str()};
-			int chosen{0};
-			for (int i = 0; i < 5; ++i)
-				if (data.insulators == values[i])
-					chosen = i;
-			if (ImGui::Combo(STR_C("Insulators"), &chosen, items.data(), 5))
-			{
-				data.insulators = values[chosen];
-				edited = true;
-			}
-			if (ImGui::IsItemHovered())
-				ImGui::SetTooltip("%s", STR_C("Old assemblies have the roller insulator ESN-2025 straight in the lever hole, then the turnbuckle and the clamp; by default the roller ones come with tarnished wires, as the 5110 clamps do"));
-			// the weight guide: the tube 5070 with a ring on the stack, or the old one of card 0454 (two fixed rings 5060 with rods 5050)
-			std::array const guidenames{STR("tube 5070"), STR("old 0454 (rings and rods)")};
-			std::array const guides{guidenames[0].c_str(), guidenames[1].c_str()};
-			int guide{data.old_guide ? 1 : 0};
-			if (ImGui::Combo(STR_C("Weight guide"), &guide, guides.data(), 2))
-			{
-				data.old_guide = (guide == 1);
-				edited = true;
-			}
-			if (ImGui::IsItemHovered())
-				ImGui::SetTooltip("%s", STR_C("Old assemblies (card 0454): the stack goes through two fixed rings on brackets, each with four flat rods; only on structures with the brackets (gantry legs, space masts), otherwise the tube stays. The Ø400 weights don't fit through"));
-		}
-		{
-			if (false == fixed)
-			{
-				if (auto missing{data.missing}; ImGui::SliderInt(STR_C("Weights missing"), &missing, 0, 10))
-				{
-					data.missing = missing;
-					edited = true;
-				}
-				if (ImGui::IsItemHovered())
-					ImGui::SetTooltip("%s", STR_C("Stolen from the top of the stack: about 100 daN less tension each"));
-				if (auto elongation{static_cast<float>(data.elongation * 100.0)}; ImGui::SliderFloat(STR_C("Wires stretched since regulated (cm)"), &elongation, 0.0f, 60.0f, "%.0f"))
-				{
-					data.elongation = snapped(elongation, 1.0f) / 100.0;
-					edited = true;
-				}
-				if (ImGui::IsItemHovered())
-					ImGui::SetTooltip("%s", STR_C("Creep and wear of an old network: the weights hang 4 times this much lower; on the ground the network loses its tension"));
-			}
-			auto const *solved{catenary_anchor_result(index)};
-			if (auto height{static_cast<float>(data.height > 0.0 ? data.height : (solved != nullptr && solved->height > 0.0 ? solved->height : 6.70))}; ImGui::SliderFloat(fixed ? STR_C("Contact wire anchor above the rail heads (m)") : STR_C("Pulleys above the rail heads (m)"), &height, 4.5f, 9.0f, "%.2f"))
-			{
-				data.height = snapped(height, 0.01f);
-				edited = true;
-			}
-			if (ImGui::IsItemHovered())
-				ImGui::SetTooltip("%s", fixed ? STR_C("Height of the anchor of the contact wires on the mast (the messenger one goes as much higher as at the last pole); by default at the height of the wires at the last pole. Drag or Ctrl+click to type")
-				                              : STR_C("Height of the pulley axles on the mast; the weights move up or down with them. The mounting table gives 6.70 m. Drag or Ctrl+click to type"));
-			if (fixed)
-			{
-				if (auto rope{static_cast<float>(data.rope_height > 0.0 ? data.rope_height : (solved != nullptr && solved->rope_height > 0.0 ? solved->rope_height : 7.40))}; ImGui::SliderFloat(STR_C("Messenger anchor above the rail heads (m)"), &rope, 5.0f, 10.0f, "%.2f"))
-				{
-					data.rope_height = snapped(rope, 0.01f);
-					edited = true;
-				}
-				if (ImGui::IsItemHovered())
-					ImGui::SetTooltip("%s", STR_C("Height of the anchor of the messenger on the mast; by default as at the last pole. Drag or Ctrl+click to type"));
-				if ((data.height > 0.0 || data.rope_height > 0.0) && ImGui::Button(STR_C("Heights as at the last pole")))
-				{
-					data.height = 0.0;
-					data.rope_height = 0.0;
-					edited = true;
-				}
-				if (data.height > 0.0 || data.rope_height > 0.0)
-					item_tooltip("The anchors of the contact wires and of the messenger go back to the heights of the wires at the last pole");
-			}
-		}
-		{
-			std::string chosen;
-			if (fitting_skin_combo(STR_C("Anchor skin"), data.skin, chosen))
-			{
-				data.skin = chosen;
-				edited = true;
-			}
-			if (ImGui::IsItemHovered())
-				ImGui::SetTooltip("%s", STR_C("All the parts of the anchor device take this one texture (textures/siec_trakcyjna/siec*); the pole keeps its own"));
-		}
-		// a dismantled chain (the user 2026-11-24): what is left of the anchor
-		if (chain != nullptr && chain->dismantled > 0)
-		{
-			std::array const names{STR("as the chain"), STR("whole, the wires cut off"), STR("cut, the weights on the ground"), STR("looted: the brackets only"), STR("nothing"),
-			                             STR("being built: no weights"), STR("working, with the weights")};
-			std::array const items{names[0].c_str(), names[1].c_str(), names[2].c_str(), names[3].c_str(), names[4].c_str(), names[5].c_str(), names[6].c_str()};
-			auto wreck{std::clamp(data.dismantled, -1, 5) + 1};
-			if (ImGui::Combo(STR_C("Anchor left"), &wreck, items.data(), 7))
-			{
-				data.dismantled = wreck - 1;
-				edited = true;
-			}
-			if (ImGui::IsItemHovered())
-				ImGui::SetTooltip("%s", STR_C("As the chain: wires taken - whole or cut at random, looted - the brackets bolted to the pole only, poles taken - nothing, being built - no weights and no links to the wires"));
-			if (false == fixed && data.dismantled == 1)
-			{
-				std::array const fallen{STR("slid down the guide"), STR("scattered by the pole"), STR("scattered, the steel taken for scrap")};
-				std::array const ways{fallen[0].c_str(), fallen[1].c_str(), fallen[2].c_str()};
-				auto way{std::clamp(data.dismantled_weights, 0, 2)};
-				if (ImGui::Combo(STR_C("Fallen weights"), &way, ways.data(), 3))
-				{
-					data.dismantled_weights = way;
-					edited = true;
-				}
-				if (ImGui::IsItemHovered())
-					ImGui::SetTooltip("%s", STR_C("Slid down: the stack rests at the bottom of the guide (the ring at its end), without a guide on the ground. Scattered: on the ground by the pole. The steel taken for scrap: the weights and the brackets bolted to the pole only"));
-				// the weights on the ground of the scenery (the user 2026-11-25): the ground under the stack, over the rail heads
-				double shape[4][3];
-				auto const *solved{catenary_anchor_result(index)};
-				if (data.dismantled_weights >= 1 && solved != nullptr && catenary_anchor_shape(index, shape) && ImGui::Button(STR_C("Weights on the ground")))
-				{
-					auto const rails{shape[0][1] - solved->height};
-					auto const ground{e.ground_at({shape[3][0], rails, shape[3][2]}).y};
-					if (std::isfinite(ground) && std::abs(ground - rails) < 10.0)
-					{
-						data.ground = ground - rails;
-						edited = true;
-					}
-				}
-				if (ImGui::IsItemHovered())
-					ImGui::SetTooltip("%s", STR_C("Puts the fallen weights on the ground of the scenery under the stack (the ground entry of the anchor, over the rail heads)"));
-				if (data.dismantled_weights >= 1)
-				{
-					auto lift{static_cast<float>(data.dismantled_lift)};
-					if (ImGui::SliderFloat(STR_C("Weights up / down (m)"), &lift, -1.0f, 1.0f, "%.2f"))
-					{
-						data.dismantled_lift = std::round(static_cast<double>(lift) * 100.0) / 100.0;
-						edited = true;
-					}
-					if (ImGui::IsItemHovered())
-						ImGui::SetTooltip("%s", STR_C("Moves the scattered weights up or down from the ground: down where on a slope of an embankment some of them stick out, up onto a platform or another model the editor doesn't take for the ground. Drag or Ctrl+click to type"));
-				}
-			}
-		}
-		// its own pole: higher / lower and the guys to the ground (Jan 2026-12-01; on another pole - with the suspension that puts it)
-		if (data.on.empty() && data.gantry.empty())
-		{
-			auto const *catalog{catenary_scene_catalog()};
-			auto const *pole{catalog != nullptr ? catalog->pole(data.pole_type) : nullptr};
-			auto const points{pole != nullptr ? static_cast<int>(pole->guys.size()) : 0};
-			if (render_pole_guys_ui(data.guys, data.pole_lift, along, points, tool.expert))
-				edited = true;
-			if (pole != nullptr && false == pole->foundation_skin.empty() && render_foundation_ui(data.foundation_variant, data.foundation_skin))
-				edited = true;
-		}
-		ImGui::PopItemWidth();
-		if (edited)
-		{
-			// one undo step for one drag of a slider
-			if (auto const &lastchange{tool.undo.empty() ? catenary_change{} : tool.undo.back()}; tool.undo.empty() || false == lastchange.anchor || lastchange.index != index || false == ImGui::IsMouseDragging(0))
-			{
-				catenary_change change;
-				change.group = ++tool.group;
-				change.anchor = true;
-				change.index = index;
-				change.anchor_before = *anchor;
-				tool.undo.push_back(change);
-			}
-			catenary_anchor_update(index, data);
-		}
-		if (auto const *result{catenary_anchor_result(index)}; result != nullptr)
-		{
-			if (result->fixed)
-				ImGui::TextDisabled("%s", format(STR_C("Fixed anchor: messenger %.2f m, contact wires %.2f m over the rails"), result->rope_height, result->height).c_str());
-			else
-				ImGui::TextDisabled("%s", format(STR_C("%.1f deg C: pulley %.2f m from the pole, weights %.2f m over the rails; %d weights, messenger %.0f daN, contact wires %.0f daN"),
-				                                   Global.AirTemperature, result->b, result->s, result->weights, result->messenger_tension, result->contact_tension).c_str());
-			for (auto const &warning : result->warnings)
-				ImGui::TextColored(ImVec4(1.0f, 0.6f, 0.2f, 1.0f), "%s", warning.c_str());
-		}
-		if (ImGui::Button(STR_C("Remove the anchor")))
-		{
-			catenary_anchor_delete(Chain, start, contact);
-			if (tool.anchor_selected == static_cast<int>(index))
-				tool.anchor_selected = -1;
-		}
-		item_tooltip("Removes this anchor of the chain; Take back brings it back");
+		render_catenary_anchor_end(Chain, slot, chain, file, members);
 		ImGui::PopID();
 	}
 	// the end anchors may have changed the chain
@@ -10096,119 +10358,7 @@ void catenary_editor::render_catenary_anchor_ui(std::size_t const Chain)
 		return;
 	// middle anchor (cards 63-0406 / 0408): at one of the inner poles of the chain, the anchor rope goes to the poles on both sides
 	if (ImGui::CollapsingHeader(STR_C("Middle anchor"), ImGuiTreeNodeFlags_DefaultOpen))
-	{
-		auto changed{*chain};
-		std::vector<std::string> labels{STR("none")};
-		int chosen{0};
-		for (std::size_t k = 1; k + 1 < chain->suspensions.size(); ++k)
-		{
-			labels.push_back(format(STR_C("pole %d (%s)"), static_cast<int>(k + 1), chain->suspensions[k].c_str()));
-			if (chain->suspensions[k] == chain->middle)
-				chosen = static_cast<int>(labels.size()) - 1;
-		}
-		ImGui::PushItemWidth(180.0f);
-		auto edited{false};
-		// the same text as the header above: told apart by the id after ##, or ImGui takes them for one item
-		if (ImGui::BeginCombo((std::string(STR_C("Middle anchor")) + "##middlepole").c_str(), labels[chosen].c_str()))
-		{
-			for (std::size_t k = 0; k < labels.size(); ++k)
-				if (ImGui::Selectable(labels[k].c_str(), static_cast<int>(k) == chosen))
-				{
-					changed.middle = k == 0 ? std::string{} : chain->suspensions[k];
-					changed.middle_heights[0] = 0.0;
-					changed.middle_heights[1] = 0.0;
-					edited = true;
-				}
-			ImGui::EndCombo();
-		}
-		if (ImGui::IsItemHovered())
-			ImGui::SetTooltip("%s", STR_C("The anchor rope is clamped on the messenger 1 m on each side of this pole and goes to the poles next to it; in the middle of both spans a V ties it to the contact wire. The weight anchors measure their distance from it"));
-		if (false == chain->middle.empty())
-		{
-			std::array<char const *, 4> const cards = {"0406", "0408", "0418", "0416"};
-			int insulated{0};
-			for (int k = 0; k < 4; ++k)
-				if (chain->middle_device == cards[k])
-					insulated = k;
-			std::array const kinds = {STR("with insulation (card 0406)"), STR("without insulation (card 0408)"), STR("insulated on one side (card 0418)"), STR("to the beam of a gantry (card 0416)")};
-			if (char const *const items[] = {kinds[0].c_str(), kinds[1].c_str(), kinds[2].c_str(), kinds[3].c_str()}; ImGui::Combo(STR_C("Middle anchor kind"), &insulated, items, 4))
-			{
-				changed.middle_device = cards[std::clamp(insulated, 0, 3)];
-				edited = true;
-			}
-			if (ImGui::IsItemHovered())
-				ImGui::SetTooltip("%s", STR_C("0416: the middle pole is a drop of a gantry; the anchor ropes go from the beam above the messenger to clamps on it about 3 m on both sides, the poles next to it carry nothing"));
-			{
-				std::string innerChosen;
-				if (fitting_skin_combo(STR_C("Middle anchor skin"), chain->middle_skin, innerChosen))
-				{
-					changed.middle_skin = innerChosen;
-					edited = true;
-				}
-				if (ImGui::IsItemHovered())
-					ImGui::SetTooltip("%s", STR_C("The devices of the middle anchor on the poles next to it take this one texture (textures/siec_trakcyjna/siec*)"));
-			}
-			// a dismantled chain (the user 2026-11-24): what is left of the middle anchor
-			if (chain->dismantled > 0)
-			{
-				std::array const wrecknames{STR("as the chain"), STR("the rope left, hanging and on the ground"), STR("the rope cut at the device"), STR("looted: the brackets only"),
-				                                  STR("nothing"), STR("being built: the devices only")};
-				std::array const wrecks{wrecknames[0].c_str(), wrecknames[1].c_str(), wrecknames[2].c_str(), wrecknames[3].c_str(), wrecknames[4].c_str(), wrecknames[5].c_str()};
-				auto wreck{std::clamp(chain->middle_dismantled, -1, 4) + 1};
-				if (ImGui::Combo(STR_C("Middle anchor left"), &wreck, wrecks.data(), 6))
-				{
-					changed.middle_dismantled = wreck - 1;
-					edited = true;
-				}
-				if (ImGui::IsItemHovered())
-					ImGui::SetTooltip("%s", STR_C("As the chain: wires taken - the rope left or cut at random, looted - the brackets bolted to the poles only, poles taken - nothing, being built - the devices without the rope"));
-				// the rope left lies on the ground of the scenery (Jan 2026-12-03): under the device and at the end of the lying rope
-				if (changed.middle_dismantled <= 0 && ImGui::Button(STR_C("Middle anchor rope on the ground")) && middle_rope_ground(Chain, changed))
-					edited = true;
-				if (ImGui::IsItemHovered())
-					ImGui::SetTooltip("%s", STR_C("The rope left lying takes the ground of the scenery every 4 m from the pole next to the middle one to where its end lies; without it 0.50 m under the rail heads"));
-			}
-			// heights of the anchor rope on the poles before and after (when the cantilever is in the way)
-			auto const where{std::ranges::find(chain->suspensions, chain->middle) - chain->suspensions.begin()};
-			auto const innerMembers{catenary_chain_members(Chain)};
-			for (int side = 0; side < 2 && chain->middle_device != "0416"; ++side)
-			{
-				auto const k{static_cast<std::size_t>(where) + (side == 0 ? -1 : 1)};
-				auto const *neighbour{k < innerMembers.size() ? catenary_scene_get(innerMembers[k]) : nullptr};
-				if (neighbour == nullptr || false == neighbour->has_pole)
-					continue;
-				auto const automatic{(neighbour->has_rope ? neighbour->rope[1] : neighbour->at[1] + 1.70) - neighbour->pole[1]};
-				auto height{static_cast<float>(chain->middle_heights[side] > 0.0 ? chain->middle_heights[side] : automatic)};
-				ImGui::PushID(side);
-				if (ImGui::SliderFloat(side == 0 ? STR_C("Anchor rope on the pole before (m)") : STR_C("Anchor rope on the pole after (m)"), &height, 4.0f, 10.0f, "%.2f"))
-				{
-					changed.middle_heights[side] = snapped(height, 0.01f);
-					edited = true;
-				}
-				if (ImGui::IsItemHovered())
-					ImGui::SetTooltip("%s", STR_C("Height of the anchor of the middle anchor rope on that pole above the rail heads; by default at the messenger. Move it when it hits the cantilever"));
-				ImGui::PopID();
-			}
-			if ((chain->middle_heights[0] > 0.0 || chain->middle_heights[1] > 0.0) && ImGui::Button(STR_C("Anchor rope at the messenger")))
-			{
-				changed.middle_heights[0] = 0.0;
-				changed.middle_heights[1] = 0.0;
-				edited = true;
-			}
-			item_tooltip("The anchor rope on both poles next to the middle anchor goes back to the height of their messenger");
-		}
-		ImGui::PopItemWidth();
-		if (edited)
-		{
-			// one undo step for one drag of a slider
-			if (auto const &last{tool.undo.empty() ? catenary_change{} : tool.undo.back()}; tool.undo.empty() || false == last.chain || last.index != Chain || false == ImGui::IsMouseDragging(0))
-				tool.undo.emplace_back(++tool.group, true, Chain, std::nullopt, *chain, false);
-			catenary_chain_update(Chain, changed);
-			chain = catenary_chain_get(Chain);
-			if (chain == nullptr)
-				return;
-		}
-	}
+		render_catenary_middle_anchor(Chain, chain);
 }
 
 // the anchor of the messenger takes the contact wires again: the whole network on it
