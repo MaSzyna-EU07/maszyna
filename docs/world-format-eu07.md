@@ -1652,8 +1652,9 @@ files to the same scenery, and without the stored files read it doesn't.
 
 **Prefabs in the packages** (version 6 of the package, step 4 of E3, 21.12.2026). As the migration goes on, the prefabs take the
 place of the include directives of the templates in the packages: a template use in a run is an instance record, and the template
-is kept once, as a definition, in the store of the prefabs. With `world.source` and `world.binary.standalone`, as for version 5,
-the compiler writes them; without the switches nothing changes, and a package without a template use is of version 5, byte for
+is kept once, as a definition, in the store of the prefabs. The compiler writes them where it writes a package in the binary form
+(`world.binary.standalone`, as for version 5: a `--build-caches` load); they are read with `world.source` and
+`world.binary.standalone`; without the switches nothing changes, and a package without a template use is of version 5, byte for
 byte as before. `world/worldsourceprefab.h`.
 
 - **The instance record.** In a region file of version 6 a run is its number, its file of the map and its pieces, each text as it is

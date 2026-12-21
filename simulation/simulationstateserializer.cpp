@@ -1416,8 +1416,9 @@ state_serializer::make_deserializer_state( std::string const &Scenariofile, bool
     world_logic_cache::use_stamp_memo( user_cache_path( "file_stamps.txt" ) );
     // with the packages the source of their maps (stage E3), a file of the scenery that isn't there is read from its stored file
     cParser::ReadStoredFiles( ( true == Global.world_source && true == Global.world_binary_standalone ) ? &read_stored_file : nullptr );
-    // and the packages written then keep the directives of the templates as instance records of their prefabs (version 6)
-    world_source_prefab::MakeDefinitions( ( true == Global.world_source && true == Global.world_binary_standalone ) ? &make_prefab_definition : nullptr );
+    // the packages written in the binary form (a --build-caches load, which has world.source off) keep the directives of the
+    // templates as instance records of their prefabs (version 6)
+    world_source_prefab::MakeDefinitions( true == Global.world_binary_standalone ? &make_prefab_definition : nullptr );
     world_source_prefab::Forget();
     if( true == world_source_load( Scenariofile ) ) {
         // the scenario from its file and its maps from their packages, where they're current; no logic cache then
