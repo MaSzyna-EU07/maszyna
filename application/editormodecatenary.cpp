@@ -1045,7 +1045,8 @@ std::vector<std::pair<std::size_t, std::size_t>> loose_span_pairs(std::vector<st
 }
 
 // Limit: the longest span of a network (its symbol) on a curve of a radius (0: straight)
-std::vector<span_check> spans_around(glm::dvec3 const &Camera, std::string const &Network, std::function<double(std::string const &, double)> const &Limit)
+template <typename SpanLimit>
+std::vector<span_check> spans_around(glm::dvec3 const &Camera, std::string const &Network, SpanLimit const &Limit)
 {
 	std::vector<span_check> result;
 	auto const add = [&](std::size_t const From, std::size_t const To, std::string const &Symbol, int const Chain, std::size_t const Member = 0) {
