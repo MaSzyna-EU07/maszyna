@@ -97,6 +97,11 @@ using file_reader = std::function<bool(std::string const &Name, std::string &Byt
 struct split_result {
 	std::vector<package> packages;
 	std::vector<std::pair<std::string, std::string>> skipped;
+	// the files the packages and the scenario read as files, as the tape names them, in the order of their names: those of the
+	// templates and of the other includes whose directives the packages keep (given parameters, read inside a statement, the text
+	// terrain files), and the files of the runs which got no package; not a file whose statements a package holds wherever it is read.
+	// of the runs read, not of those taken over (earlier_packages), whose files the split which made their packages stored
+	std::vector<std::string> readAsFiles;
 };
 
 // what a statement of the scenery made, as the loader notes it for the layer of the surroundings (sections 9 and 11: instances and
@@ -204,6 +209,18 @@ std::string ReadPackage(std::string const &folder, package &result);
 // read whatever its stamps, made with the same settings
 std::optional<include_substitute> substitute(std::string const &Sceneryfolder, std::string const &File, std::string_view Text, world_logic_cache::context const &Ahead,
                                              world_logic_cache::load_settings const &Settings, bool AbsentMaps = false);
+
+// the stored files (docs/world-format-eu07.md, section 13, "The stored files"): each file the packages and the scenario read as a
+// file (split_result::readAsFiles, the files of the catenary) in the binary form beside the packages, so that a scenery whose files are
+// gone but the scenario file loads. the parser reads a file from there when it isn't on the disk (cParser::ReadStoredFiles()).
+// StoredFileName: the stored file of the file, as the tape names it: in the folder source/files/ of the folder of the sceneries, the
+// file relative to that folder with .eu07 after it; empty for a file outside the folder of the sceneries
+std::string StoredFileName(std::string const &sceneryFolder, std::string const &file);
+// writes the bytes of the file (Name: relative to the folder of the sceneries) into its stored file (Path), unless that holds them
+// already; counted into Counts. returns the empty string on success, the reason of the failure otherwise
+std::string StoreFile(std::string const &path, std::string_view name, std::string_view bytes, write_counts &counts);
+// the bytes of the file its stored file (Path) holds; false if there's none, or it can't be read
+bool ReadStoredFile(std::string const &path, std::string &bytes);
 
 // the text of the runs of one region (or of one tile of the surroundings), as its file holds them, and the runs back from such
 // texts, in their order

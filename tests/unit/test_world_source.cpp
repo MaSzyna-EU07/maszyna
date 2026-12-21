@@ -308,6 +308,8 @@ TEST_CASE("the maps of a scenario go into packages, which read in place of their
 	REQUIRE(result.skipped.size() == 1);
 	CHECK(result.skipped[0].first == folder.path() + "tpl/pole.inc");
 	CHECK(result.skipped[0].second.find("only templates") != std::string::npos);
+	// the templates the packages and the scenario keep as directives are read as files, the files of the maps aren't
+	CHECK(result.readAsFiles == std::vector<std::string>{folder.path() + "tpl/empty.inc", folder.path() + "tpl/pole.inc"});
 	auto const &map{result.packages[0]};
 	CHECK(map.file == folder.path() + "map/a.scm");
 	CHECK(world_source::folder_name(folder.path(), map.file) == folder.path() + "source/map/a.eu07");
@@ -379,6 +381,8 @@ TEST_CASE("a map with a comment like the mark of the runs gets no package") {
 	CHECK(result.packages.empty());
 	REQUIRE(result.skipped.size() == 1);
 	CHECK(result.skipped[0].second.find("//$x") != std::string::npos);
+	// with no package, the files of the map stay files
+	CHECK(result.readAsFiles == std::vector<std::string>{folder.path() + "map/e.scm"});
 }
 
 TEST_CASE("a file of a map is let go of as its include closes, and read again only where it is included again") {
@@ -1252,6 +1256,8 @@ TEST_CASE("a terrain directive of a map, whose text terrain file the loader incl
 	auto const &map{result.packages[0]};
 	CHECK(map.file == folder.path() + "map/t.scm");
 	CHECK(std::ranges::find(map.files, folder.path() + "map/water.txtf") != map.files.end());
+	// the text terrain files, of the maps and of the scenario, are read as files
+	CHECK(result.readAsFiles == std::vector<std::string>{folder.path() + "map/lake.txtf", folder.path() + "map/water.txtf"});
 	std::string text;
 	for (auto const &part : map.runs)
 		text += part.text;
@@ -1748,4 +1754,84 @@ TEST_CASE("a package of the binary form of a newer version, or broken, isn't rea
 	folder.write("source/map/a.eu07/logic/package.eu07", other);
 	world_source::package whole;
 	CHECK(world_source::ReadPackage(packagefolder, whole).find("holds another region") != std::string::npos);
+}
+
+namespace {
+
+// the folder of the sceneries whose stored files the parsers read in the test below (cParser::ReadStoredFiles() takes a function)
+std::string &stored_folder() {
+	static std::string folder;
+	return folder;
+}
+
+bool read_stored(std::string const &Name, std::string &Bytes) {
+	auto const stored{world_source::StoredFileName(stored_folder(), Name)};
+	return false == stored.empty() && world_source::ReadStoredFile(stored, Bytes);
+}
+
+// the stored files read by the parsers while it lives
+class stored_files_read {
+public:
+	explicit stored_files_read(std::string const &Folder) {
+		stored_folder() = Folder;
+		cParser::ReadStoredFiles(&read_stored);
+	}
+	~stored_files_read() { cParser::ReadStoredFiles(nullptr); }
+	stored_files_read(stored_files_read const &) = delete;
+	stored_files_read &operator=(stored_files_read const &) = delete;
+};
+
+} // namespace
+
+TEST_CASE("the files a scenery reads as files go into stored files, and with its packages it loads with no file but the scenario") {
+	test::scratch_folder const folder{"world_source_stored"};
+	write_binary_scenery(folder);
+	// a template which includes another, and a text terrain file of a map
+	folder.write("tpl/pole.inc", "node 300 0 (p1) model (p2) 0 0 Pole.dds 1 (p3)\ninclude tpl/base.inc (p1)_base end\n");
+	folder.write("tpl/base.inc", "node 300 0 (p1) model 0 0 0 Base.dds 1 endmodel\n");
+	folder.write("map/b.scm", "node 900 0 B1 model 1 2 3 none 3 endmodel\nterrain map/water.txtf endterrain\n");
+	folder.write("map/water.txtf", "node 900 0 W1 model 7 8 9 none 3 endmodel\r\n");
+	world_source::split_result result;
+	auto const recorded{record_and_split(folder, result, true)};
+	REQUIRE(result.packages.size() == 2);
+	CHECK(result.readAsFiles == std::vector<std::string>{folder.path() + "map/water.txtf", folder.path() + "tpl/base.inc", folder.path() + "tpl/pole.inc"});
+	for (auto &package : result.packages)
+		package.binary = true;
+	write_named(folder, result);
+
+	CHECK(world_source::StoredFileName(folder.path(), folder.path() + "tpl/pole.inc") == folder.path() + "source/files/tpl/pole.inc.eu07");
+	CHECK(world_source::StoredFileName(folder.path(), "elsewhere/pole.inc").empty());
+	CHECK(world_source::StoredFileName(folder.path(), folder.path() + "tpl/../pole.inc").empty());
+	std::map<std::string, std::string, std::less<>> texts;
+	world_source::write_counts counts;
+	for (auto const &file : result.readAsFiles) {
+		REQUIRE(read_file(file, texts[file]));
+		REQUIRE(world_source::StoreFile(world_source::StoredFileName(folder.path(), file), file.substr(folder.path().size()), texts[file], counts).empty());
+	}
+	CHECK(counts.written == 3);
+	// written again: the same bytes, left as they are
+	auto const before{files_of(folder.path("source/files"))};
+	world_source::write_counts again;
+	for (auto const &file : result.readAsFiles)
+		REQUIRE(world_source::StoreFile(world_source::StoredFileName(folder.path(), file), file.substr(folder.path().size()), texts[file], again).empty());
+	CHECK(again.kept == 3);
+	CHECK(again.written == 0);
+	CHECK(files_of(folder.path("source/files")) == before);
+	// a file the store holds reads back byte for byte, its line ends as they were
+	std::string water;
+	REQUIRE(world_source::ReadStoredFile(world_source::StoredFileName(folder.path(), folder.path() + "map/water.txtf"), water));
+	CHECK(water == "node 900 0 W1 model 7 8 9 none 3 endmodel\r\n");
+	CHECK_FALSE(world_source::ReadStoredFile(world_source::StoredFileName(folder.path(), folder.path() + "tpl/none.inc"), water));
+
+	// every file but the scenario gone: the maps from their packages, the templates and the terrain file from their stored files
+	remove_maps(folder, {"map/a.scm", "map/b.scm", "map/water.txtf", "tpl/pole.inc", "tpl/base.inc"});
+	{
+		stored_files_read const stored{folder.path()};
+		std::vector<std::string> substituted;
+		CHECK(read_with_packages(folder, {}, true, substituted).transcript == recorded.transcript);
+		CHECK(substituted == std::vector<std::string>{folder.path() + "map/a.scm", folder.path() + "map/b.scm"});
+	}
+	// without the stored files read, the templates are missing
+	std::vector<std::string> substituted;
+	CHECK(read_with_packages(folder, {}, true, substituted).transcript != recorded.transcript);
 }
