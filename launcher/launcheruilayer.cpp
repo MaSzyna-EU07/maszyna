@@ -81,7 +81,7 @@ void launcher_ui::open_panel(ui_panel* panel)
 	close_panels();
 	const float topbar_height = 50 * Global.ui_scale;
 	panel->pos = glm::vec2(0, topbar_height);
-	panel->size = glm::vec2(static_cast<float>(Global.window_size.x), Global.window_size.y - topbar_height);
+	panel->size = glm::vec2(static_cast<float>(Global.window_size.x), static_cast<float>(Global.window_size.y) - topbar_height);
 	panel->no_title_bar = true;
 	panel->is_open = true;
 
