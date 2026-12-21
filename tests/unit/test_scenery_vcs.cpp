@@ -73,6 +73,37 @@ std::vector<Change> sorted(std::vector<Change> changes)
 // the paths of a scenery as the editor gives them: its scenery file and the folder of its terrain
 std::vector<std::string> const kScenery{"scenery/a.scn", "terrain/t/"};
 
+std::string read(fs::path const &path)
+{
+	std::ifstream input{path, std::ios::binary};
+	return {std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
+}
+
+// a clone of the bare repository Remote in Folder/Name, with the settings of the tests
+fs::path cloneOf(fs::path const &folder, char const *remote, char const *name)
+{
+	REQUIRE(run(folder, "git", {"clone", "--quiet", remote, name}));
+	auto const copy{folder / name};
+	REQUIRE(run(copy, "git", {"config", "user.name", "test"}));
+	REQUIRE(run(copy, "git", {"config", "user.email", "test@example.invalid"}));
+	REQUIRE(run(copy, "git", {"config", "commit.gpgsign", "false"}));
+	REQUIRE(run(copy, "git", {"config", "core.autocrlf", "false"}));
+	REQUIRE(run(copy, "git", {"config", "core.hooksPath", "no-hooks"}));
+	return copy;
+}
+
+// the changes of the scenery in Game committed with Message, as the window of the editor commits them
+void commitAll(fs::path const &game, char const *message)
+{
+	auto const found{scenery_vcs::Read(game, kScenery)};
+	REQUIRE(found.repository.has_value());
+	REQUIRE(false == found.changes.empty());
+	auto const committed{scenery_vcs::Read(game, kScenery, found.changes, message)};
+	REQUIRE(committed.error.empty());
+	REQUIRE(committed.committed == found.changes.size());
+}
+
+
 // the changes of the scenery, made and committed as the editor does it, the rest of the game folder left alone
 void commitScenery(scenery_vcs::Repository const &repository, fs::path const &game)
 {
@@ -246,4 +277,83 @@ TEST_CASE("scenery vcs: svn, a working copy of the game folder, the files of the
 	CHECK(log.output.find("revision=\"3\"") != std::string::npos);
 	auto const other{RunChildProcess("svn", std::vector<std::string>{"status", "data"}, game)};
 	CHECK(other.output.starts_with("?"));
+}
+
+TEST_CASE("scenery vcs: git, a commit pushed, the commits of another clone pulled, a pull git can't fast-forward refused")
+{
+	if (false == available("git"))
+		return;
+	ScratchFolder folder{"scenery_vcs_git_remote"};
+	REQUIRE(run(folder.path, "git", {"init", "--quiet", "--bare", "remote.git"}));
+	auto const game{cloneOf(folder.path, "remote.git", "game")};
+
+	// the first commit of the game folder goes to the remote, the branch gets its upstream
+	write(game / "scenery/a.scn", "node a\n");
+	commitAll(game, "the first version");
+	std::string error;
+	auto const repository{scenery_vcs::Repository::Find(game, error)};
+	REQUIRE(repository.has_value());
+	CHECK_FALSE(repository->Unpushed().has_value());
+	auto const pushed{scenery_vcs::Push(game, kScenery)};
+	CHECK(pushed.error.empty());
+	CHECK(pushed.unpushed == std::optional<int>{0});
+
+	// another clone changes the scenery and pushes it: the pull brings it in, and tells which files of the scenery it changed
+	auto const other{cloneOf(folder.path, "remote.git", "other")};
+	write(other / "scenery/a.scn", "node a\nnode b\n");
+	REQUIRE(run(other, "git", {"commit", "--quiet", "-am", "from the other clone"}));
+	REQUIRE(run(other, "git", {"push", "--quiet"}));
+	auto const pulled{scenery_vcs::Pull(game, kScenery)};
+	CHECK(pulled.error.empty());
+	CHECK(pulled.updated == std::vector<std::string>{"scenery/a.scn"});
+	CHECK(read(game / "scenery/a.scn") == "node a\nnode b\n");
+	CHECK(pulled.changes.empty());
+
+	// both commit: the branches part, git doesn't merge them on its own, and the game folder stays as it was
+	write(other / "scenery/a.scn", "node a\nnode c\n");
+	REQUIRE(run(other, "git", {"commit", "--quiet", "-am", "the other one again"}));
+	REQUIRE(run(other, "git", {"push", "--quiet"}));
+	write(game / "scenery/a.scn", "node a\nnode d\n");
+	commitAll(game, "the game folder again");
+	auto const refused{scenery_vcs::Pull(game, kScenery)};
+	CHECK_FALSE(refused.error.empty());
+	CHECK(refused.updated.empty());
+	CHECK(read(game / "scenery/a.scn") == "node a\nnode d\n");
+	CHECK(refused.unpushed == std::optional<int>{1});
+}
+
+TEST_CASE("scenery vcs: svn, the commits of another working copy updated, a change of both in conflict")
+{
+	if (false == available("svn") || false == available("svnadmin"))
+		return;
+	ScratchFolder folder{"scenery_vcs_svn_remote"};
+	REQUIRE(run(folder.path, "svnadmin", {"create", "repository"}));
+	auto const absolute{fs::absolute(folder.path / "repository").generic_string()};
+	auto const url{std::string{"file://"} + (absolute.starts_with('/') ? "" : "/") + absolute};
+	REQUIRE(run(folder.path, "svn", {"checkout", "--quiet", url, "game"}));
+	auto const game{folder.path / "game"};
+	fs::create_directories(game / "scenery");
+	fs::create_directories(game / "terrain");
+	REQUIRE(run(game, "svn", {"add", "--quiet", "scenery", "terrain"}));
+	REQUIRE(run(game, "svn", {"commit", "--quiet", "-m", "the folders"}));
+	write(game / "scenery/a.scn", "node a\n");
+	commitAll(game, "the first version");
+	REQUIRE(run(folder.path, "svn", {"checkout", "--quiet", url, "other"}));
+	auto const other{folder.path / "other"};
+
+	write(other / "scenery/a.scn", "node a\nnode b\n");
+	REQUIRE(run(other, "svn", {"commit", "--quiet", "-m", "from the other copy"}));
+	auto const pulled{scenery_vcs::Pull(game, kScenery)};
+	CHECK(pulled.error.empty());
+	CHECK(pulled.updated == std::vector<std::string>{"scenery/a.scn"});
+	CHECK(read(game / "scenery/a.scn") == "node a\nnode b\n");
+	CHECK_FALSE(pulled.unpushed.has_value());
+
+	// the same line changed in both: the update leaves the file in conflict, which the window shows and won't commit
+	write(other / "scenery/a.scn", "node a\nnode c\n");
+	REQUIRE(run(other, "svn", {"commit", "--quiet", "-m", "the other one again"}));
+	write(game / "scenery/a.scn", "node a\nnode d\n");
+	auto const conflict{scenery_vcs::Pull(game, kScenery)};
+	CHECK(conflict.error.empty());
+	CHECK(conflict.changes == std::vector<Change>{{"scenery/a.scn", ChangeKind::conflicted}});
 }

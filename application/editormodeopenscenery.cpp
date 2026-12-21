@@ -917,13 +917,49 @@ void editor_mode::repositoryRead(std::vector<scenery_vcs::Change> Commit)
 	auto &state{repositoryWindow};
 	if (state.pending.valid())
 		return;
+	state.step = Commit.empty() ? RepositoryStep::read : RepositoryStep::commit;
+	state.progress = Commit.empty() ? STR("Reading the repository...") : STR("Committing...");
+	state.pending = std::async(std::launch::async, [game = fs::current_path(), paths = repositoryPaths(), commit = std::move(Commit), message = state.message]() {
+		return scenery_vcs::Read(game, paths, commit, message);
+	});
+}
+
+std::vector<std::string> editor_mode::repositoryPaths() const
+{
 	auto const tracked{trackedFiles()};
 	std::vector<std::string> paths{tracked.files};
 	paths.insert(paths.end(), tracked.folders.begin(), tracked.folders.end());
-	state.progress = Commit.empty() ? STR("Reading the repository...") : STR("Committing...");
-	state.pending = std::async(std::launch::async, [game = fs::current_path(), paths = std::move(paths), commit = std::move(Commit), message = state.message]() {
-		return scenery_vcs::Read(game, paths, commit, message);
-	});
+	return paths;
+}
+
+void editor_mode::repositoryPull()
+{
+	auto &state{repositoryWindow};
+	if (state.pending.valid() || false == state.repository.has_value())
+		return;
+	// the scenery is opened again with the files pulled: what isn't saved would be lost then
+	if (unsaved())
+	{
+		state.error = STR("Save the scenery before a pull: what isn't saved would be lost when it is opened again with the files pulled.");
+		return;
+	}
+	state.error.clear();
+	state.status.clear();
+	state.step = RepositoryStep::pull;
+	state.progress = state.repository->Tool() == scenery_vcs::VcsTool::git ? STR("Pulling...") : STR("Updating...");
+	state.pending = std::async(std::launch::async, [game = fs::current_path(), paths = repositoryPaths()]() { return scenery_vcs::Pull(game, paths); });
+}
+
+void editor_mode::repositoryPush()
+{
+	auto &state{repositoryWindow};
+	if (state.pending.valid() || false == state.repository.has_value())
+		return;
+	state.error.clear();
+	state.status.clear();
+	state.step = RepositoryStep::push;
+	state.progress = STR("Pushing...");
+	state.pending = std::async(std::launch::async, [game = fs::current_path(), paths = repositoryPaths()]() { return scenery_vcs::Push(game, paths); });
 }
 
 void editor_mode::repositoryCommit()
@@ -965,6 +1001,17 @@ void editor_mode::repositoryTakeReply()
 	state.read = true;
 	state.repository = std::move(reply.repository);
 	state.error = std::move(reply.error);
+	state.unpushed = reply.unpushed;
+	if (false == reply.updated.empty())
+	{
+		WriteLog(std::format("Editor: a pull changed {} files of {}, the scenery is to be opened again", reply.updated.size(), current_scenery()));
+		state.reloadNeeded = true;
+		state.updated = std::move(reply.updated);
+	}
+	if (state.step == RepositoryStep::pull && state.error.empty() && false == state.reloadNeeded)
+		state.status = STR("No file of the scenery changed.");
+	if (state.step == RepositoryStep::push && state.error.empty())
+		state.status = STR("The commits are pushed.");
 	if (reply.committed > 0)
 	{
 		WriteLog(std::format("Editor: {} files of {} committed to the repository of the game folder", reply.committed, current_scenery()));
@@ -1044,7 +1091,6 @@ void editor_mode::renderRepositoryChanges()
 void editor_mode::renderRepositoryContent()
 {
 	auto &state{repositoryWindow};
-	auto const busy{state.pending.valid()};
 	ImGui::TextUnformatted(current_scenery().c_str());
 	if (false == state.read)
 		ImGui::TextDisabled("%s", STR_C("Reading the repository..."));
@@ -1064,22 +1110,52 @@ void editor_mode::renderRepositoryContent()
 		input_multiline("##repositorymessage", state.message, ImVec2(660.0f, ImGui::GetTextLineHeight() * 6.0f));
 		if (false == state.changes.empty() && blank(state.message.c_str()))
 			ImGui::TextColored(kWarning, "%s", STR_C("Write what changed: a commit needs it."));
+		if (state.unpushed.value_or(0) > 0)
+			ImGui::TextDisabled("%s", say("Commits not pushed: {}", *state.unpushed).c_str());
 		if (state.repository.has_value() && false == state.error.empty())
 			ImGui::TextColored(kWarning, "%s", state.error.c_str());
+	}
+	if (state.reloadNeeded)
+	{
+		ImGui::TextColored(kWarning, "%s", say("A pull changed {} files of the scenery: open it again to go on editing. Until then it isn't saved.", state.updated.size()).c_str());
+		if (ImGui::Button(STR_C("Open the scenery again")) && false == restart_editor(current_scenery()))
+			state.error = STR("The scenery couldn't be opened again. See the status line.");
 	}
 	if (false == state.progress.empty())
 		ImGui::TextDisabled("%s", state.progress.c_str());
 	else if (false == state.status.empty())
 		ImGui::TextDisabled("%s", state.status.c_str());
 	ImGui::Spacing();
+	renderRepositoryButtons();
+}
+
+void editor_mode::renderRepositoryButtons()
+{
+	auto &state{repositoryWindow};
+	auto const busy{state.pending.valid()};
+	auto const found{state.repository.has_value()};
 	auto const chosen{std::ranges::any_of(state.changes, [](RepositoryChange const &entry) { return entry.chosen; })};
-	auto const pressed{right_buttons({{STR_C("Close"), true}, {STR_C("Refresh"), false == busy}, {STR_C("Commit"), false == busy && state.repository.has_value() && chosen && false == blank(state.message.c_str())}})};
+	auto const committable{false == busy && found && chosen && false == blank(state.message.c_str())};
+	int pressed{-1};
+	// svn has nothing to push: its commit goes to the server, and its pull is an update
+	if (found && state.repository->Tool() == scenery_vcs::VcsTool::git)
+		pressed = right_buttons({{STR_C("Close"), true}, {STR_C("Refresh"), false == busy}, {STR_C("Pull"), false == busy}, {STR_C("Push"), false == busy && state.unpushed != 0}, {STR_C("Commit"), committable}});
+	else
+	{
+		pressed = right_buttons({{STR_C("Close"), true}, {STR_C("Refresh"), false == busy}, {STR_C("Update"), false == busy && found}, {STR_C("Commit"), committable}});
+		if (pressed == 3)
+			pressed = 4;
+	}
 	if (pressed == 1)
 	{
 		state.status.clear();
 		repositoryRead();
 	}
 	if (pressed == 2)
+		repositoryPull();
+	if (pressed == 3)
+		repositoryPush();
+	if (pressed == 4)
 		repositoryCommit();
 	if (pressed == 0 || (pressed < 0 && ImGui::IsKeyPressed(ImGuiKey_Escape, false)))
 		ImGui::CloseCurrentPopup();

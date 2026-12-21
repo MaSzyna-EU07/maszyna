@@ -26301,3 +26301,45 @@ msgstr "Opisz, co się zmieniło: commit tego wymaga."
 
 msgid "Commit"
 msgstr "Zatwierdź"
+
+msgid "Pull"
+msgstr "Pobierz (pull)"
+
+msgid "Update"
+msgstr "Aktualizuj (update)"
+
+msgid "Push"
+msgstr "Wyślij (push)"
+
+msgid "Pulling..."
+msgstr "Pobieranie zmian..."
+
+msgid "Updating..."
+msgstr "Aktualizacja..."
+
+msgid "Pushing..."
+msgstr "Wysyłanie..."
+
+msgid "Save the scenery before a pull: what isn't saved would be lost when it is opened again with the files pulled."
+msgstr "Zapisz scenerię przed pobraniem zmian: przy ponownym otwarciu z pobranymi plikami to, co niezapisane, przepadłoby."
+
+msgid "No file of the scenery changed."
+msgstr "Żaden plik scenerii się nie zmienił."
+
+msgid "The commits are pushed."
+msgstr "Commity zostały wysłane."
+
+msgid "Commits not pushed: {}"
+msgstr "Niewysłane commity: {}"
+
+msgid "A pull changed {} files of the scenery: open it again to go on editing. Until then it isn't saved."
+msgstr "Pobranie zmieniło pliki scenerii ({}): otwórz ją ponownie, żeby dalej edytować. Do tego czasu nie da się jej zapisać."
+
+msgid "Open the scenery again"
+msgstr "Otwórz scenerię ponownie"
+
+msgid "The scenery couldn't be opened again. See the status line."
+msgstr "Nie udało się ponownie otworzyć scenerii. Szczegóły na pasku stanu."
+
+msgid "A pull changed the files of the scenery: open it again before saving, or the save would undo what came in."
+msgstr "Pobranie zmieniło pliki scenerii: otwórz ją ponownie przed zapisem, inaczej zapis cofnąłby pobrane zmiany."

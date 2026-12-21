@@ -1310,6 +1310,13 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		scenery_vcs::Change change;
 		bool chosen{true}; // goes into the commit
 	};
+	enum class RepositoryStep
+	{
+		read,
+		commit,
+		pull,
+		push
+	};
 	struct RepositoryWindow
 	{
 		bool asked{false};
@@ -1321,6 +1328,12 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		std::string progress; // what runs in the background
 		std::string status; // how the last step went
 		std::future<scenery_vcs::Status> pending;
+		RepositoryStep step{RepositoryStep::read}; // of what is pending, or was the last
+		std::optional<int> unpushed;
+		// the files of the scenery a pull changed: until it is opened again the editor holds them as they were, and its save would
+		// undo what came in, so it isn't saved
+		std::vector<std::string> updated;
+		bool reloadNeeded{false};
 	};
 	RepositoryWindow repositoryWindow;
 	void renderRepositoryPopup();
@@ -1330,6 +1343,11 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// the changes of the scenery read anew, or the chosen ones committed with the message first
 	void repositoryRead(std::vector<scenery_vcs::Change> Commit = {});
 	void repositoryCommit();
+	void repositoryPull();
+	void repositoryPush();
+	// the paths of the scenery, its files and the folders it has whole, as the repository is asked about them
+	std::vector<std::string> repositoryPaths() const;
+	void renderRepositoryButtons();
 	std::string repositorySuggestion() const;
 	// the settings of the orthophoto: their window open, the frame they were last drawn in
 	bool m_orthophoto_window{false};

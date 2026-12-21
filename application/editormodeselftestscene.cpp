@@ -1223,9 +1223,21 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 		std::string tool{"none"};
 		if (state.repository.has_value())
 			tool = state.repository->Tool() == scenery_vcs::VcsTool::git ? "git" : "svn";
-		WriteLog(std::format("SELFTEST repository: {}, {} changes, error \"{}\", status \"{}\"", tool, state.changes.size(), state.error, state.status));
+		WriteLog(std::format("SELFTEST repository: {}, {} changes, {} not pushed, {} updated{}, error \"{}\", status \"{}\"", tool, state.changes.size(), state.unpushed.value_or(-1), state.updated.size(),
+		                     state.reloadNeeded ? " (to be opened again)" : "", state.error, state.status));
 		for (auto const &entry : state.changes)
 			WriteLog(std::format("SELFTEST repository change: {} {} {}", entry.chosen ? '+' : '-', static_cast<int>(entry.change.kind), entry.change.path));
+		return selftest_result::handled;
+	}
+	// repositorypull, repositorypush: the buttons Pull (Update) and Push of the window
+	if (command == "repositorypull")
+	{
+		repositoryPull();
+		return selftest_result::handled;
+	}
+	if (command == "repositorypush")
+	{
+		repositoryPush();
 		return selftest_result::handled;
 	}
 	// repositorycommit <message>: the changes chosen in the window committed with the message

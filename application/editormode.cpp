@@ -3735,6 +3735,13 @@ bool editor_mode::save()
         ui()->set_status(STR("The scenery wasn't opened for editing. Start the simulator with: -edit <scenery file>"), true);
         return false;
     }
+    // the files a pull changed are read only by opening the scenery again: saved now, it would write over them as it holds them
+    if (repositoryWindow.reloadNeeded)
+    {
+        ui()->set_status(STR("A pull changed the files of the scenery: open it again before saving, or the save would undo what came in."), true);
+        WriteLog("Editor: not saved, a pull changed the files of the scenery and it wasn't opened again", logtype::generic);
+        return false;
+    }
     first_step_done(first_step::save);
     auto const started{std::chrono::steady_clock::now()};
 

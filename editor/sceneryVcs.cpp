@@ -15,7 +15,9 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <charconv>
 #include <format>
+#include <map>
 #include <set>
 #include <utility>
 
@@ -179,6 +181,69 @@ std::vector<std::string> parentsOf(std::span<std::string const> const paths)
 	return {parents.begin(), parents.end()};
 }
 
+// the files of the paths as the disk has them, by their size and the time they were written: what a pull changed
+using Fingerprint = std::map<std::string, std::pair<std::uintmax_t, fs::file_time_type>, std::less<>>;
+
+void addStamp(Fingerprint &fingerprint, fs::path const &folder, fs::path const &file)
+{
+	std::error_code error;
+	auto const size{fs::file_size(file, error)};
+	auto const time{fs::last_write_time(file, error)};
+	fingerprint.try_emplace(file.lexically_relative(folder).generic_string(), size, time);
+}
+
+Fingerprint fingerprintOf(fs::path const &folder, std::span<std::string const> const paths)
+{
+	Fingerprint result;
+	for (auto const &path : paths)
+	{
+		auto const full{folder / withoutSlash(path)};
+		std::error_code error;
+		if (fs::is_regular_file(full, error))
+			addStamp(result, folder, full);
+		if (false == fs::is_directory(full, error))
+			continue;
+		for (fs::recursive_directory_iterator item{full, error}, end; item != end; item.increment(error))
+		{
+			if (std::error_code kind; item->is_regular_file(kind))
+				addStamp(result, folder, item->path());
+		}
+	}
+	return result;
+}
+
+std::vector<std::string> differences(Fingerprint const &before, Fingerprint const &after)
+{
+	std::set<std::string, std::less<>> names;
+	for (auto const &[name, stamp] : before)
+	{
+		if (auto const now{after.find(name)}; now == after.end() || now->second != stamp)
+			names.insert(name);
+	}
+	for (auto const &[name, stamp] : after)
+	{
+		if (false == before.contains(name))
+			names.insert(name);
+	}
+	return {names.begin(), names.end()};
+}
+
+// the repository of the game folder, or none with what was found of it
+Status opened(fs::path const &game)
+{
+	Status status;
+	status.repository = Repository::Find(game, status.error);
+	return status;
+}
+
+// the changes of the paths and the commits not pushed, as a step leaves them
+void readChanges(Status &status, std::span<std::string const> const paths)
+{
+	if (auto changes{status.repository->Changes(paths, status.error)}; changes.has_value())
+		status.changes = std::move(*changes);
+	status.unpushed = status.repository->Unpushed();
+}
+
 std::vector<std::string> pathsOf(std::span<Change const> const changes, ChangeKind const kind)
 {
 	std::vector<std::string> paths;
@@ -319,10 +384,41 @@ bool Repository::Commit(std::span<Change const> const Selected, std::string_view
 	return succeeded(runTool(tool, folder, withPaths({"commit", "--quiet", "--non-interactive", "-m", std::string{Message}}, paths)), "svn commit", Error);
 }
 
+bool Repository::Pull(std::span<std::string const> const Paths, std::string &Error) const
+{
+	if (tool == VcsTool::git)
+		return succeeded(runTool(tool, folder, {"pull", "--ff-only", "--quiet"}), "git pull", Error);
+	std::vector<std::string> paths;
+	for (auto const &path : Paths)
+		paths.emplace_back(withoutSlash(path));
+	return succeeded(runTool(tool, folder, withPaths({"update", "--quiet", "--non-interactive", "--accept", "postpone"}, paths)), "svn update", Error);
+}
+
+bool Repository::Push(std::string &Error) const
+{
+	if (tool == VcsTool::svn)
+		return true;
+	std::vector<std::string> arguments{"push", "--quiet"};
+	if (false == Unpushed().has_value())
+		arguments.insert(arguments.end(), {"--set-upstream", "origin", "HEAD"});
+	return succeeded(runTool(tool, folder, arguments), "git push", Error);
+}
+
+std::optional<int> Repository::Unpushed() const
+{
+	if (tool != VcsTool::git)
+		return std::nullopt;
+	auto const run{runTool(tool, folder, {"rev-list", "--count", "@{upstream}..HEAD"})};
+	auto const text{trimmed(run.output)};
+	int count{0};
+	if (false == run.started || run.exitCode != 0 || std::from_chars(text.data(), text.data() + text.size(), count).ec != std::errc{})
+		return std::nullopt;
+	return count;
+}
+
 Status Read(std::filesystem::path const &GameFolder, std::span<std::string const> const Paths, std::span<Change const> const Commit, std::string_view const Message)
 {
-	Status status;
-	status.repository = Repository::Find(GameFolder, status.error);
+	auto status{opened(GameFolder)};
 	if (false == status.repository.has_value())
 		return status;
 	if (false == Commit.empty())
@@ -331,8 +427,35 @@ Status Read(std::filesystem::path const &GameFolder, std::span<std::string const
 			return status;
 		status.committed = Commit.size();
 	}
-	if (auto changes{status.repository->Changes(Paths, status.error)}; changes.has_value())
-		status.changes = std::move(*changes);
+	readChanges(status, Paths);
+	return status;
+}
+
+Status Pull(std::filesystem::path const &GameFolder, std::span<std::string const> const Paths)
+{
+	auto status{opened(GameFolder)};
+	if (false == status.repository.has_value())
+		return status;
+	auto const before{fingerprintOf(GameFolder, Paths)};
+	std::string error;
+	status.repository->Pull(Paths, error);
+	status.updated = differences(before, fingerprintOf(GameFolder, Paths));
+	readChanges(status, Paths);
+	if (false == error.empty())
+		status.error = std::move(error);
+	return status;
+}
+
+Status Push(std::filesystem::path const &GameFolder, std::span<std::string const> const Paths)
+{
+	auto status{opened(GameFolder)};
+	if (false == status.repository.has_value())
+		return status;
+	std::string error;
+	status.repository->Push(error);
+	readChanges(status, Paths);
+	if (false == error.empty())
+		status.error = std::move(error);
 	return status;
 }
 
