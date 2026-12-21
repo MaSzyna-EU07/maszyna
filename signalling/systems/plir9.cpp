@@ -28,15 +28,16 @@ std::optional<double> humpSpeed(std::optional<Hump> const Bids)
 {
 	if (false == Bids.has_value())
 		return std::nullopt;
+	using enum signalling::Hump;
 	switch (*Bids)
 	{
-	case Hump::pushForbidden:
+	case pushForbidden:
 		return 0.0;
-	case Hump::pushSlowly:
+	case pushSlowly:
 		return 3.0;
-	case Hump::pushModerately:
+	case pushModerately:
 		return 5.0;
-	case Hump::closeUp:
+	case closeUp:
 		return 10.0;
 	default:
 		return std::nullopt;
@@ -229,12 +230,13 @@ double PlIr9::CutArrival(bool const TargetBraking) const
 
 ReleaseVerdict PlIr9::MayRelease(std::vector<CutVehicle> const &Vehicles, ReleaseWay, ReleaseTarget const &Target) const
 {
+	using enum signalling::ReleaseVerdict;
 	if (false == targetAllows(Target) || std::ranges::any_of(Vehicles, neverReleased))
-		return ReleaseVerdict::forbidden;
+		return forbidden;
 	// the mark "shunt with care": braked by a hand brake, or else by two skids (§ 11 ust. 9)
 	if (std::ranges::any_of(Vehicles, &CutVehicle::cautionMark))
-		return ReleaseVerdict::braked;
-	return ReleaseVerdict::allowed;
+		return braked;
+	return allowed;
 }
 
 int PlIr9::UnbrakedCut(ReleaseWay) const
