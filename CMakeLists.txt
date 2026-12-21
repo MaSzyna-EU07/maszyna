@@ -370,6 +370,8 @@ set(SOURCES
 "editor/editorCommands.cpp"
 "editor/sceneryJournal.cpp"
 "editor/sceneryFiles.cpp"
+"editor/sceneryVcs.cpp"
+"utilities/childprocess.cpp"
 "editor/editorSwitchDrives.cpp"
 "editor/editorTerrain.cpp"
 "editor/editorTrack.cpp"
