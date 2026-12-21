@@ -439,8 +439,8 @@ void InsectPlaces::searchShape(Search const &with, scene::shape_node const &shap
 	auto const nearby{with.nearby};
 	// the bounds are in the axes of the world: on a curved body a point near in the plan and in height is up to sqrt(2) times as far
 	// along them
-	auto const margin{world_geometry::current_body().curved() ? nearby * std::numbers::sqrt2 : nearby};
-	if ((camera.x < points->low.x - margin) || (camera.x > points->high.x + margin) || (camera.z < points->low.z - margin) || (camera.z > points->high.z + margin))
+	if (auto const margin{world_geometry::current_body().curved() ? nearby * std::numbers::sqrt2 : nearby};
+	    (camera.x < points->low.x - margin) || (camera.x > points->high.x + margin) || (camera.z < points->low.z - margin) || (camera.z > points->high.z + margin))
 	{
 		return;
 	}

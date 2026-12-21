@@ -266,10 +266,17 @@ TEST_CASE("snow haze: stirred as far as it can be seen, and as far beyond as the
 namespace
 {
 
-// a train of Length m going at Speed m/s along x over the haze for Seconds, its head at Head at the end; 60 updates a second. or
-// along Along from Origin
+// the line a train runs along: from origin, along along
+struct TrainLine
+{
+	glm::dvec3 origin{0.0};
+	glm::dvec3 along{1.0, 0.0, 0.0};
+};
+
+// a train of Length m going at Speed m/s along x (or Line) over the haze for Seconds, its head at Head at the end; 60 updates a
+// second
 void runTrain(snow_wake::Haze &Into, double const Length, double const Speed, double const Seconds, double const Head, float const Strength = 1.f,
-              glm::dvec3 const &Origin = glm::dvec3{0.0}, glm::dvec3 const &Along = glm::dvec3{1.0, 0.0, 0.0})
+              TrainLine const &Line = TrainLine{})
 {
 	auto const step{1.0 / 60.0};
 	auto const steps{static_cast<int>(std::round(Seconds / step))};
@@ -277,7 +284,7 @@ void runTrain(snow_wake::Haze &Into, double const Length, double const Speed, do
 	{
 		auto const head{Head - Speed * step * (steps - 1 - update)};
 		snow_wake::Stir stir;
-		stir.velocity = glm::vec3{Along * Speed};
+		stir.velocity = glm::vec3{Line.along * Speed};
 		stir.way = static_cast<float>(Speed * step);
 		stir.seconds = static_cast<float>(step);
 		stir.strength = Strength;
@@ -287,7 +294,7 @@ void runTrain(snow_wake::Haze &Into, double const Length, double const Speed, do
 		auto const places{static_cast<int>(Length / snow_wake::Haze::SPACING) + 1};
 		for (auto place = 0; place < places; ++place)
 		{
-			stir.place = Origin + Along * (head - snow_wake::Haze::SPACING * place);
+			stir.place = Line.origin + Line.along * (head - snow_wake::Haze::SPACING * place);
 			Into.Stir(stir);
 		}
 		Into.Update(step, snow_wake::GroundWind{0.f});
@@ -671,7 +678,7 @@ TEST_CASE("snow wake map: on a curved body laid out in the local axes of the bod
 	auto const ground{world_geometry::to_cartesian(earth, {0.9075712110370514, 0.3316125578789226, 100.0})};
 	auto const north{world_geometry::from_local(ground, glm::dvec3{0.0, 0.0, 1.0})};
 	snow_wake::Haze haze;
-	runTrain(haze, 100.0, 40.0, 3.0, 50.0, 1.f, ground, north);
+	runTrain(haze, 100.0, 40.0, 3.0, 50.0, 1.f, TrainLine{ground, north});
 	RecordedMap map;
 	auto const camera{ground + 2.0 * earth.up(ground)};
 	map.Update(haze, camera, snow_wake::LEVEL_MEDIUM, allAround);
