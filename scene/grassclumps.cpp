@@ -241,9 +241,10 @@ void ClassicGrassClumps::Publish(glm::dvec3 const &camera, double const reach, s
 		grass.version = entry.version;
 		grass.corner = corner;
 		grass.size = static_cast<float>(chunkSize);
-		auto const [low, high]{std::ranges::minmax(entry.heights)};
-		grass.low = low;
-		grass.high = high;
+		// the grid is not empty here (checked above); the iterators keep the analyser from taking the bounds of an empty range as unset
+		auto const [low, high]{std::ranges::minmax_element(entry.heights)};
+		grass.low = *low;
+		grass.high = *high;
 		grass.cells = chunkCells;
 		grass.heights = entry.heights.data();
 		grass.samples = chunkSamples;

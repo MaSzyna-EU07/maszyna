@@ -353,13 +353,18 @@ std::vector<std::size_t> piece_bounds(std::string_view const Text, std::size_t c
 // the pieces read at the same time, the first one by this thread
 void read_pieces(std::vector<entry_reader> &Readers, std::vector<std::size_t> const &Bounds)
 {
+	// a thread of its own for each piece; the futures of the tasks bring an exception of a piece back here, as std::async did
 	std::vector<std::future<void>> tasks;
+	std::vector<std::jthread> threads;
 	for (std::size_t idx = 1; idx < Readers.size(); ++idx)
 	{
 		auto const work{[&Readers, &Bounds, idx]() { Readers[idx].read(Bounds[idx], Bounds[idx + 1], false); }};
 		try
 		{
-			tasks.emplace_back(std::async(std::launch::async, work));
+			std::packaged_task<void()> task{work};
+			auto done{task.get_future()};
+			threads.emplace_back(std::move(task));
+			tasks.push_back(std::move(done));
 		}
 		catch (std::system_error const &)
 		{
