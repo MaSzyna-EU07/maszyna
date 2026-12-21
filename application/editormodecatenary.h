@@ -38,6 +38,9 @@ namespace editor_previews
 class image_cache;
 }
 class powerline_node;
+class screen_projection; // application/editorprojection.h
+struct ImDrawList;
+struct catenary_insulator_mark; // world/catenary_scene.h
 
 struct catenary_editor
 {
@@ -778,6 +781,26 @@ struct catenary_editor
 	void render_catenary_second_net(std::size_t Chain);
 	void catenary_choose_page(int const Page);
 	void draw_catenary_overlay() const;
+	// the pieces of the overlay (draw_catenary_overlay)
+	void draw_overlay_gantry(std::size_t const index, catenary::cantilever_catalog const *catalog, screen_projection const &projection, ImDrawList *drawlist, glm::dvec3 const &camera) const;
+	void draw_overlay_gantry_placing(screen_projection const &projection, ImDrawList *drawlist) const;
+	void draw_overlay_substations(screen_projection const &projection, ImDrawList *drawlist, glm::dvec3 const &camera) const;
+	void draw_overlay_insulators(screen_projection const &projection, ImDrawList *drawlist, glm::dvec3 const &camera) const;
+	void draw_overlay_insulator(catenary_insulator_mark const &mark, std::size_t const chain, catenary::suspension const *picked, screen_projection const &projection, ImDrawList *drawlist, glm::dvec3 const &camera) const;
+	void draw_overlay_disconnector(std::size_t const index, screen_projection const &projection, ImDrawList *drawlist, glm::dvec3 const &camera) const;
+	void draw_overlay_pole(std::size_t const index, std::map<std::size_t, int> const &wanted, screen_projection const &projection, ImDrawList *drawlist, glm::dvec3 const &camera) const;
+	std::string pole_overlay_label(std::size_t const index, catenary::suspension const *data, bool const broken, bool const wires, int const holds) const;
+	void draw_overlay_anchor(std::size_t const index, catenary::cantilever_catalog const *catalog, screen_projection const &projection, ImDrawList *drawlist, glm::dvec3 const &camera) const;
+	template <typename Span, typename Painter>
+	void draw_overlay_span(Span const &span, std::string const &network, Painter &painter, screen_projection const &projection, ImDrawList *drawlist, glm::dvec3 const &camera) const;
+	template <typename Span>
+	double span_overlay_limit(Span const &span, std::string const &network, double &radius) const;
+	void draw_overlay_staggers(screen_projection const &projection, ImDrawList *drawlist, glm::dvec3 const &camera) const;
+	void draw_overlay_stagger(chain_report const &report, std::size_t const index, double const offset, screen_projection const &projection, ImDrawList *drawlist, glm::dvec3 const &camera) const;
+	void draw_overlay_placing(std::string const &network, screen_projection const &projection, ImDrawList *drawlist) const;
+	void draw_overlay_place_axis(catenary_spot const &spot, screen_projection const &projection, ImDrawList *drawlist) const;
+	void draw_overlay_insert(catenary_spot const &spot, chain_insert const &insert, screen_projection const &projection, ImDrawList *drawlist) const;
+	void draw_overlay_span_counter(catenary_spot const &spot, catenary::suspension const *previous, std::string const &network, screen_projection const &projection, ImDrawList *drawlist) const;
 	std::string catenary_intent_label(catenary_spot const &Spot) const;
 	// a part picked as a node: what it belongs to selected in the tool
 	bool catenary_pick_part(void const *Node);

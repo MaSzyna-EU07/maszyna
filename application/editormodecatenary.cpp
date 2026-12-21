@@ -14064,6 +14064,677 @@ void catenary_editor::render_catenary_ui()
 		ImGui::TextWrapped("%s", tool.status.c_str());
 }
 
+namespace
+{
+// a pole in the overlay: up to its top, the arm out to the wires, a dot at the wires
+void draw_pole(screen_projection const &projection, ImDrawList *drawlist, catenary::suspension const &Data, ImU32 const Colour, float const Width)
+{
+	auto const foot{pole_of(Data)};
+	auto const wire{wire_of(Data)};
+	projection.line(drawlist, foot, foot + glm::dvec3{0.0, pole_top(Data), 0.0}, Colour, Width);
+	projection.line(drawlist, glm::dvec3{foot.x, wire.y, foot.z}, wire, Colour, Width * 0.6f);
+	ImVec2 point;
+	if (projection.project(wire, point))
+		drawlist->AddCircleFilled(point, Width + 1.5f, Colour);
+}
+
+// the colour of a mark: selected, under the cursor, with something wrong, or its own
+ImU32 mark_colour(bool const Selected, bool const Hovered, bool const Wrong, ImU32 const Own)
+{
+	if (Selected)
+		return overlay_color::selected;
+	if (Hovered)
+		return overlay_color::highlight;
+	if (Wrong)
+		return overlay_color::invalid;
+	return Own;
+}
+
+// a section of the group earthing: a line over the tops of its poles, the name and length at the middle
+void draw_earthing_section(std::size_t const index, screen_projection const &projection, ImDrawList *drawlist, glm::dvec3 const &camera)
+{
+	auto const *earthing{catenary_earthing_get(index)};
+	if (earthing == nullptr)
+		return;
+	auto const path{catenary_earthing_path(index)};
+	if (path.size() < 2)
+		return;
+	// golden angle steps of the hue: the sections one after another differ the most
+	auto const hue{std::fmod(static_cast<float>(index) * 0.618034f, 1.f)};
+	float r;
+	float g;
+	float b;
+	ImGui::ColorConvertHSVtoRGB(hue, 0.75f, 1.f, r, g, b);
+	auto const length{catenary_earthing_length(index)};
+	auto const colour{IM_COL32(static_cast<int>(r * 255.f), static_cast<int>(g * 255.f), static_cast<int>(b * 255.f), 220)};
+	auto const top = [](catenary::suspension const &Data) { return pole_of(Data) + glm::dvec3{0.0, pole_top(Data) + 0.4, 0.0}; };
+	for (std::size_t k = 1; k < path.size(); ++k)
+	{
+		auto const *a{catenary_scene_get(path[k - 1])};
+		auto const *innerB{catenary_scene_get(path[k])};
+		if (a == nullptr || innerB == nullptr)
+			continue;
+		if (glm::distance(pole_of(*a), camera) > 2000.0 && glm::distance(pole_of(*innerB), camera) > 2000.0)
+			continue;
+		projection.line(drawlist, top(*a), top(*innerB), colour, 3.0f);
+	}
+	auto const *middle{catenary_scene_get(path[path.size() / 2])};
+	ImVec2 point;
+	if (middle != nullptr && glm::distance(pole_of(*middle), camera) < 2000.0 && projection.project(top(*middle) + glm::dvec3{0.0, 1.0, 0.0}, point))
+	{
+		auto const label{format(STR_C("%s: %.2f km"), earthing->name.c_str(), length / 1000.0)};
+		drawlist->AddText(ImVec2(point.x + 6.0f, point.y - 6.0f), length > 3500.0 ? overlay_color::invalid : colour, label.c_str());
+	}
+}
+
+// the colour of a span: over the limit, of the selected chain, of a chain or a loose one
+ImU32 span_colour(bool const Over, bool const Chosen, bool const Chained)
+{
+	if (Over)
+		return overlay_color::invalid;
+	if (Chosen)
+		return overlay_color::selected;
+	return Chained ? IM_COL32(90, 230, 120, 200) : IM_COL32(90, 230, 120, 110);
+}
+
+// the sections of the group earthing, each in its own colour
+void draw_earthing(screen_projection const &projection, ImDrawList *drawlist, glm::dvec3 const &camera)
+{
+	for (std::size_t index = 0; index < catenary_earthing_size(); ++index)
+		draw_earthing_section(index, projection, drawlist, camera);
+}
+
+// an anchor which doesn't assemble: red at the pole
+void draw_anchor_broken(catenary::anchor const *anchor, screen_projection const &projection, ImDrawList *drawlist, glm::dvec3 const &camera)
+{
+	if (false == anchor->on.empty() || false == anchor->gantry.empty())
+		return; // on the pole of a suspension or a gantry leg: that one shows what's wrong with it
+	glm::dvec3 const foot{anchor->pole[0], anchor->pole[1], anchor->pole[2]};
+	if (glm::distance(foot, camera) > kCatenaryRange)
+		return;
+	projection.line(drawlist, foot, foot + glm::dvec3{0.0, 8.0, 0.0}, overlay_color::invalid, 2.0f);
+	ImVec2 head;
+	if (projection.project(foot + glm::dvec3{0.0, 8.3, 0.0}, head))
+		drawlist->AddText(ImVec2(head.x + 6.0f, head.y - 6.0f), overlay_color::invalid, (anchor->name + "  " + STR("doesn't assemble")).c_str());
+}
+
+// its own anchor pole: it's picked and dragged too
+void draw_anchor_pole(catenary::anchor const *anchor, catenary::cantilever_catalog const *catalog, ImU32 const colour, float const width, screen_projection const &projection, ImDrawList *drawlist)
+{
+	if (anchor->on.empty() && anchor->gantry.empty())
+	{
+		glm::dvec3 const foot{anchor->pole[0], anchor->pole[1], anchor->pole[2]};
+		auto const *pole{catalog != nullptr ? catalog->pole(anchor->pole_type) : nullptr};
+		projection.line(drawlist, foot, foot + glm::dvec3{0.0, pole != nullptr && pole->top > 0.0 ? pole->top : 8.0, 0.0}, colour, width);
+	}
+}
+
+std::string anchor_overlay_label(catenary::anchor const *anchor, catenary::tensioner_result const *result, bool const warned)
+{
+	auto label{anchor->name};
+	if (result != nullptr)
+		label += format("  %d x, %.0f daN", result->weights, result->tension);
+	if (warned)
+		label += "  (" + result->warnings.front() + ")";
+	return label;
+}
+
+// the frame of the pantograph at a point of the track: along it, across it and up, turned with the cant; false - no direction there
+bool pantograph_frame(bezier const &curve, segment_data const &path, double const t, glm::dvec3 &front, glm::dvec3 &left, glm::dvec3 &up)
+{
+	auto tangent{curve.first(t)};
+	tangent.y = 0.0;
+	if (glm::length(tangent) < 1e-6)
+		return false;
+	front = glm::normalize(tangent);
+	// the cant: the body (and the pantograph on it) turned about the track direction, like TDynamicObject
+	auto const roll{glm::radians(static_cast<double>(path.rolls[0]) + (path.rolls[1] - path.rolls[0]) * t)};
+	left = glm::normalize(glm::cross(glm::dvec3{0.0, 1.0, 0.0}, front));
+	up = glm::cross(front, left);
+	if (roll != 0.0)
+	{
+		up = glm::dvec3(glm::rotate(glm::dmat4(1.0), roll, front) * glm::dvec4(up, 0.0));
+		left = glm::normalize(glm::cross(up, front));
+	}
+	return true;
+}
+
+// the lowest wire over the head (within its whole width) in the plane of the pantograph; over 1e8 - none
+double pantograph_lowest(std::vector<TTraction const *> const &wires, glm::dvec3 const &axis, glm::dvec3 const &front, glm::dvec3 const &up, glm::dvec3 const &left, double &across)
+{
+	auto lowest{1e9};
+	for (auto const *wire : wires)
+	{
+		auto const along{glm::dot(wire->vParametric, front)};
+		if (std::abs(along) < 1e-9)
+			continue;
+		auto const u{-(glm::dot(wire->pPoint1, front) - glm::dot(axis, front)) / along};
+		if (u < -0.001 || u > 1.001)
+			continue;
+		auto const where{wire->pPoint1 + u * wire->vParametric - axis};
+		auto const vertical{glm::dot(where, up)};
+		auto const side{glm::dot(where, left)};
+		if (vertical < 3.0 || vertical > 8.0 || std::abs(side) > 0.5 * kPantographHead)
+			continue;
+		if (vertical < lowest)
+		{
+			lowest = vertical;
+			across = side;
+		}
+	}
+	return lowest;
+}
+
+// the pantograph along one path of a track, step by step
+void draw_pantograph_steps(bezier const &curve, segment_data const &path, double const length, std::vector<TTraction const *> const &wires, screen_projection const &projection, ImDrawList *drawlist, glm::dvec3 const &camera)
+{
+	ImU32 const working{IM_COL32(80, 190, 255, 220)};
+	ImU32 const head{IM_COL32(220, 220, 220, 140)};
+	ImU32 const off{overlay_color::invalid};
+	auto const steps{std::max(1, static_cast<int>(length / kPantographStep))};
+	bool has{false};
+	std::array<glm::dvec3, 4> before;
+	for (int k = 0; k <= steps; ++k)
+	{
+		auto const t{static_cast<double>(k) / steps};
+		auto const axis{curve.point(t)};
+		if (glm::distance(axis, camera) > kPantographRange)
+		{
+			has = false;
+			continue;
+		}
+		glm::dvec3 front;
+		glm::dvec3 left;
+		glm::dvec3 up;
+		if (false == pantograph_frame(curve, path, t, front, left, up))
+			continue;
+		// the lowest wire over the head (within its whole width) in the plane of the pantograph
+		auto across{0.0};
+		auto const lowest{pantograph_lowest(wires, axis, front, up, left, across)};
+		if (lowest > 1e8)
+		{
+			has = false;
+			continue;
+		}
+		auto const centre{axis + up * lowest};
+		std::array<glm::dvec3, 4> const now{centre - left * (0.5 * kPantographHead), centre - left * (0.5 * kPantographWorking), centre + left * (0.5 * kPantographWorking), centre + left * (0.5 * kPantographHead)};
+		auto const out{std::abs(across) > 0.5 * kPantographWorking};
+		projection.line(drawlist, now[0], now[1], head, 1.0f);
+		projection.line(drawlist, now[2], now[3], head, 1.0f);
+		projection.line(drawlist, now[1], now[2], out ? off : working, out ? 2.5f : 1.2f);
+		if (out)
+		{
+			ImVec2 point;
+			if (projection.project(centre + left * across, point))
+				drawlist->AddCircleFilled(point, 4.0f, off);
+		}
+		if (has)
+		{
+			projection.line(drawlist, before[0], now[0], head, 1.0f);
+			projection.line(drawlist, before[3], now[3], head, 1.0f);
+			projection.line(drawlist, before[1], now[1], working, 1.5f);
+			projection.line(drawlist, before[2], now[2], working, 1.5f);
+		}
+		std::ranges::copy(now, before.begin());
+		has = true;
+	}
+}
+
+void draw_pantograph_path(segment_data const &path, std::vector<TTraction const *> const &wires, screen_projection const &projection, ImDrawList *drawlist, glm::dvec3 const &camera)
+{
+	bezier const curve{path};
+	// cheap first (the whole scenery every frame): the ends and the control points far from the camera
+	if (std::min({geometry::plan_distance(curve.p0, camera), geometry::plan_distance(curve.p3, camera), geometry::plan_distance(curve.point(0.5), camera)}) > kPantographRange
+	    && geometry::plan_distance(curve.p0, curve.p3) < kPantographRange)
+		return;
+	auto const length{curve.plan_length()};
+	if (length < 0.1 || geometry::plan_distance(curve.point(0.5), camera) > kPantographRange + 0.5 * length)
+		return;
+	draw_pantograph_steps(curve, path, length, wires, projection, drawlist, camera);
+}
+
+// the pantograph over the tracks near the camera
+void draw_pantograph(screen_projection const &projection, ImDrawList *drawlist, glm::dvec3 const &camera)
+{
+	std::vector<TTraction const *> wires;
+	for (auto const *traction : simulation::Traction.sequence())
+	{
+		if (traction == nullptr)
+			continue;
+		auto const middle{0.5 * (traction->pPoint1 + traction->pPoint2)};
+		if (glm::distance(middle, camera) < kPantographRange + 0.5 * glm::distance(traction->pPoint1, traction->pPoint2) + 10.0)
+			wires.push_back(traction);
+	}
+	for (auto const *track : simulation::Paths.sequence())
+	{
+		if (track == nullptr || track->m_editorremoved)
+			continue;
+		for (auto const &path : track->m_paths)
+			draw_pantograph_path(path, wires, projection, drawlist, camera);
+	}
+}
+
+// the length of a span written at its middle, with the limit and the radius
+template <typename Span>
+void draw_span_length(Span const &span, double const limit, ImU32 const colour, glm::dvec3 const &a, glm::dvec3 const &b, screen_projection const &projection, ImDrawList *drawlist)
+{
+	ImVec2 middle;
+	if (CatenaryView.span_lengths && projection.project(0.5 * (a + b), middle))
+	{
+		auto const label{limit > 0.0 ? format("%.1f / %.0f m", span.length, limit) : format("%.1f m", span.length)};
+		auto const text{span.radius > 0.0 && span.radius < kCurveRadius ? label + format("  R %.0f", span.radius) : label};
+		drawlist->AddText(ImVec2(middle.x + 4.0f, middle.y + 2.0f), colour, text.c_str());
+	}
+}
+
+// the details of the counter of the span from the last pole: recommended, longest, the span before, the radius
+std::string span_counter_details(double const recommended, double const limit, double const last, double const neighbour, double const radius)
+{
+	std::string details;
+	if (recommended > 0.0)
+		details = format(STR_C("recommended %.1f"), recommended);
+	if (limit > 0.0)
+		details += (details.empty() ? "" : "  ") + format(STR_C("max %.1f"), limit);
+	if (last > 0.0)
+		details += (details.empty() ? "" : "  ") + format(STR_C("before %.1f (%+.0f %%)"), last, 100.0 * neighbour);
+	if (radius > 0.0)
+		details += (details.empty() ? "" : "  ") + format("R %.0f", radius);
+	return details;
+}
+} // namespace
+
+// a gantry: the masts and the line of the bottom of the beam, where the drops hang from
+void catenary_editor::draw_overlay_gantry(std::size_t const index, catenary::cantilever_catalog const *catalog, screen_projection const &projection, ImDrawList *drawlist, glm::dvec3 const &camera) const
+{
+	auto const &tool{m_catenary};
+	glm::dvec3 from;
+	glm::dvec3 to;
+	double bottom{0.0};
+	auto const *gantry{catenary_gantry_get(index)};
+	if (gantry == nullptr || false == catenary_gantry_beam(index, from, to, bottom) || glm::distance(from, camera) > kCatenaryRange)
+		return;
+	auto const selected{static_cast<int>(index) == tool.gantry_selected};
+	auto const hovered{is_intent(e.m_intent, intent_detail::gantry) && e.m_intent.index == static_cast<int>(index)};
+	auto const broken{catenary_gantry_parts(index) == 0};
+	if (false == CatenaryView.gantries && false == selected && false == hovered)
+		return;
+	auto const colour{mark_colour(selected, hovered, broken, IM_COL32(255, 160, 60, 170))};
+	projection.line(drawlist, from, to, colour, selected || hovered ? 3.0f : 1.5f);
+	for (int mast = 0; mast < 2; ++mast)
+	{
+		if (gantry->masts[mast].empty())
+			continue; // the tip of a single element
+		auto const *type{catalog != nullptr ? catalog->mast(gantry->masts[mast]) : nullptr};
+		glm::dvec3 const foot{gantry->points[mast][0], gantry->points[mast][1], gantry->points[mast][2]};
+		projection.line(drawlist, foot, foot + glm::dvec3{0.0, type != nullptr ? type->height : 8.0, 0.0}, colour, selected || hovered ? 3.0f : 1.5f);
+	}
+	ImVec2 middle;
+	if ((selected || hovered || broken) && projection.project(0.5 * (from + to) + glm::dvec3{0.0, 1.2, 0.0}, middle))
+		drawlist->AddText(middle, colour, (gantry->name + "  " + gantry->beam).c_str());
+}
+
+// the gantry being placed: the first mast, and the second one where the beam would reach
+void catenary_editor::draw_overlay_gantry_placing(screen_projection const &projection, ImDrawList *drawlist) const
+{
+	auto const &tool{m_catenary};
+	auto const first{*tool.gantry_first};
+	projection.line(drawlist, first, first + glm::dvec3{0.0, 8.0, 0.0}, overlay_color::grip, 3.0f);
+	glm::dvec3 second;
+	std::string beam;
+	if (catenary_gantry_second(catenary_mast_point(), second, beam))
+	{
+		if (false == tool.gantry_single)
+			projection.line(drawlist, second, second + glm::dvec3{0.0, 8.0, 0.0}, overlay_color::marked, 3.0f);
+		projection.line(drawlist, first + glm::dvec3{0.0, 7.5, 0.0}, second + glm::dvec3{0.0, 7.5, 0.0}, overlay_color::marked, 2.0f);
+		ImVec2 middle;
+		if (projection.project(0.5 * (first + second) + glm::dvec3{0.0, 8.2, 0.0}, middle))
+			drawlist->AddText(middle, overlay_color::marked, format("%s  %.1f m", beam.c_str(), glm::length(plan_of(second) - plan_of(first))).c_str());
+	}
+}
+
+// the substations and section cabins on the power page: a mark and the name, the one being moved in its colour
+void catenary_editor::draw_overlay_substations(screen_projection const &projection, ImDrawList *drawlist, glm::dvec3 const &camera) const
+{
+	auto const &tool{m_catenary};
+	for (std::size_t index = 0; index < catenary_substation_size(); ++index)
+	{
+		auto const *station{catenary_substation_get(index)};
+		if (station == nullptr)
+			continue;
+		glm::dvec3 const location{station->at[0], station->at[1], station->at[2]};
+		if (glm::distance(location, camera) > 5.0 * kCatenaryRange)
+			continue;
+		auto const selected{tool.power_moving && tool.substation_moving == static_cast<int>(index)};
+		auto colour{station->cabin ? IM_COL32(120, 200, 255, 230) : IM_COL32(255, 230, 40, 230)};
+		if (selected)
+			colour = overlay_color::selected;
+		projection.line(drawlist, location, location + glm::dvec3{0.0, 6.0, 0.0}, colour, selected ? 3.0f : 2.0f);
+		ImVec2 top;
+		if (projection.project(location + glm::dvec3{0.0, 6.3, 0.0}, top))
+			drawlist->AddText(top, colour, station->name.c_str());
+	}
+}
+
+// the section insulators: a mark on each, with the power sources before and after it; the one after the selected pole in its colour
+void catenary_editor::draw_overlay_insulators(screen_projection const &projection, ImDrawList *drawlist, glm::dvec3 const &camera) const
+{
+	auto const &tool{m_catenary};
+	auto const *picked{tool.selected >= 0 ? catenary_scene_get(static_cast<std::size_t>(tool.selected)) : nullptr};
+	for (std::size_t chain = 0; chain < catenary_chain_size(); ++chain)
+		for (auto const &mark : catenary_chain_insulators(chain))
+			draw_overlay_insulator(mark, chain, picked, projection, drawlist, camera);
+}
+
+void catenary_editor::draw_overlay_insulator(catenary_insulator_mark const &mark, std::size_t const chain, catenary::suspension const *picked, screen_projection const &projection, ImDrawList *drawlist, glm::dvec3 const &camera) const
+{
+	auto const &tool{m_catenary};
+	glm::dvec3 const point{mark.point[0], mark.point[1], mark.point[2]};
+	auto const distance{glm::distance(point, camera)};
+	if (distance > kCatenaryRange)
+		return;
+	auto const selected{picked != nullptr && picked->name == mark.after && catenary_chain_file(chain) == catenary_scene_file_of(static_cast<std::size_t>(tool.selected))};
+	auto const colour{selected ? overlay_color::selected : IM_COL32(230, 80, 255, 220)};
+	ImVec2 centre;
+	if (false == projection.project(point, centre))
+		return;
+	drawlist->AddCircle(centre, selected ? 9.0f : 7.0f, colour, 0, selected ? 3.0f : 2.0f);
+	projection.line(drawlist, point, point - glm::dvec3{0.0, 1.0, 0.0}, colour, 1.5f);
+	if (selected || distance < 250.0)
+	{
+		auto const label{format("%s | %s", mark.power_before.empty() ? "-" : mark.power_before.c_str(), mark.power_after.empty() ? "-" : mark.power_after.c_str())};
+		drawlist->AddText(ImVec2{centre.x + 10.0f, centre.y - 7.0f}, colour, label.c_str());
+	}
+}
+
+// a disconnector: a square at the point "from", with the number and the state
+void catenary_editor::draw_overlay_disconnector(std::size_t const index, screen_projection const &projection, ImDrawList *drawlist, glm::dvec3 const &camera) const
+{
+	auto const &tool{m_catenary};
+	auto const *data{catenary_disconnector_get(index)};
+	std::array<double, 3> spot;
+	if (data == nullptr || false == catenary_disconnector_point(index, spot.data()))
+		return;
+	glm::dvec3 const point{spot[0], spot[1] + 0.6, spot[2]};
+	auto const distance{glm::distance(point, camera)};
+	if (distance > kCatenaryRange)
+		return;
+	ImVec2 centre;
+	if (false == projection.project(point, centre))
+		return;
+	auto const colour{data->state == 0 ? IM_COL32(80, 220, 90, 230) : data->state == 1 ? IM_COL32(170, 170, 170, 230) : IM_COL32(240, 60, 50, 230)};
+	auto const chosen{static_cast<int>(index) == tool.disconnector_selected};
+	auto const half{chosen ? 8.0f : 6.0f};
+	drawlist->AddRect(ImVec2{centre.x - half, centre.y - half}, ImVec2{centre.x + half, centre.y + half}, chosen ? overlay_color::selected : colour, 0.0f, 0, chosen ? 3.0f : 2.0f);
+	if (chosen || distance < 300.0)
+	{
+		auto const label{format("%s %s", data->number.empty() ? data->name.c_str() : data->number.c_str(), catenary::disconnector_state_name(data->state))};
+		drawlist->AddText(ImVec2{centre.x + 10.0f, centre.y - 7.0f}, colour, label.c_str());
+	}
+}
+
+// a pole of a chain; how many contact wires its network has (an execution for another count is a remark)
+void catenary_editor::draw_overlay_pole(std::size_t const index, std::map<std::size_t, int> const &wanted, screen_projection const &projection, ImDrawList *drawlist, glm::dvec3 const &camera) const
+{
+	auto const &tool{m_catenary};
+	auto const *data{catenary_scene_get(index)};
+	if (data == nullptr || false == data->has_at || glm::distance(pole_of(*data), camera) > kCatenaryRange)
+		return;
+	auto const selected{static_cast<int>(index) == tool.selected};
+	auto const hovered{is_intent(e.m_intent, intent_detail::select) && e.m_intent.index == static_cast<int>(index)};
+	auto const broken{catenary_scene_parts(index) == 0};
+	auto const contacts{wanted.count(index) > 0 ? wanted.at(index) : 0};
+	auto const holds{contacts > 0 ? pole_holds(*data) : 0};
+	auto const wires{holds > 0 && holds != contacts};
+	auto const byswitch{catenary_switch_error(index) || wires};
+	auto const last{static_cast<int>(index) == tool.last && tool.chaining};
+	if (false == CatenaryView.poles && false == selected && false == hovered && false == last)
+		return;
+	auto const colour{mark_colour(selected, hovered, broken || byswitch, last ? overlay_color::grip : IM_COL32(255, 210, 60, 150))};
+	draw_pole(projection, drawlist, *data, byswitch && false == selected ? overlay_color::invalid : colour, selected || hovered || last || byswitch ? 3.0f : 1.5f);
+	ImVec2 head;
+	if ((selected || hovered || broken || byswitch) && projection.project(pole_of(*data) + glm::dvec3{0.0, pole_top(*data) + 0.3, 0.0}, head))
+	{
+		auto const label{pole_overlay_label(index, data, broken, wires, holds)};
+		drawlist->AddText(ImVec2(head.x + 6.0f, head.y - 6.0f), colour, label.c_str());
+	}
+}
+
+// the name of a pole in the overlay, its card and what's wrong with it
+std::string catenary_editor::pole_overlay_label(std::size_t const index, catenary::suspension const *data, bool const broken, bool const wires, int const holds) const
+{
+	auto label{(data->name.empty() ? std::string{} : data->name + "  ") + format("%d-%d", data->card, data->execution) + (broken ? std::string{"  "} + STR("doesn't assemble") : std::string{})};
+	if (catenary_switch_error(index))
+		label += "  " + format(STR_C("%s by a switch"), data->pole_type.c_str());
+	if (wires)
+		label += "  " + std::string(holds == 1 ? STR_C("arms for one contact wire, the network has two") : STR_C("arms for two contact wires, the network has one"));
+	return label;
+}
+
+// an anchor: the device from the face of the pole to the moving pulley and the column of weights; not assembled - red at the pole
+void catenary_editor::draw_overlay_anchor(std::size_t const index, catenary::cantilever_catalog const *catalog, screen_projection const &projection, ImDrawList *drawlist, glm::dvec3 const &camera) const
+{
+	auto const &tool{m_catenary};
+	auto const *anchor{catenary_anchor_get(index)};
+	if (anchor == nullptr)
+		return;
+	auto const selected{static_cast<int>(index) == tool.anchor_selected};
+	auto const hovered{is_intent(e.m_intent, intent_detail::anchor) && e.m_intent.index == static_cast<int>(index)};
+	if (false == CatenaryView.anchors && false == selected && false == hovered)
+		return;
+	double shape[4][3];
+	ImVec2 head;
+	if (false == catenary_anchor_shape(index, shape))
+	{
+		draw_anchor_broken(anchor, projection, drawlist, camera);
+		return;
+	}
+	glm::dvec3 const face{shape[0][0], shape[0][1], shape[0][2]};
+	glm::dvec3 const lever{shape[1][0], shape[1][1], shape[1][2]};
+	glm::dvec3 const top{shape[2][0], shape[2][1], shape[2][2]};
+	glm::dvec3 const bottom{shape[3][0], shape[3][1], shape[3][2]};
+	if (glm::distance(face, camera) > kCatenaryRange)
+		return;
+	auto const *result{catenary_anchor_result(index)};
+	auto const warned{result != nullptr && false == result->warnings.empty()};
+	auto const colour{mark_colour(selected, hovered, warned, IM_COL32(120, 200, 255, 170))};
+	auto const width{selected || hovered ? 3.0f : 1.5f};
+	projection.line(drawlist, face, lever, colour, width);
+	projection.line(drawlist, top, bottom, colour, width);
+	draw_anchor_pole(anchor, catalog, colour, width, projection, drawlist);
+	if (ImVec2 point; projection.project(lever, point))
+		drawlist->AddCircleFilled(point, width + 1.5f, colour);
+	if ((selected || hovered || warned) && projection.project(top + glm::dvec3{0.0, 0.4, 0.0}, head))
+	{
+		auto const label{anchor_overlay_label(anchor, result, warned)};
+		drawlist->AddText(ImVec2(head.x + 6.0f, head.y - 6.0f), colour, label.c_str());
+	}
+}
+
+// a span against the catalogue: green within the limit, red over it; the selected chain brighter
+template <typename Span, typename Painter>
+void catenary_editor::draw_overlay_span(Span const &span, std::string const &network, Painter &painter, screen_projection const &projection, ImDrawList *drawlist, glm::dvec3 const &camera) const
+{
+	auto const &tool{m_catenary};
+	auto const a{wire_of(*catenary_scene_get(span.from))};
+	auto const b{wire_of(*catenary_scene_get(span.to))};
+	auto const chosen{span.chain >= 0 && (span.chain == tool.chain_selected || (is_intent(e.m_intent, intent_detail::chain) && e.m_intent.index == span.chain))};
+	if (false == CatenaryView.spans && false == chosen)
+		return;
+	// the radius of the track at both poles where they're known (as in the chain report), at a turnout no limit (Jan 2026-12-05)
+	auto radius{span.radius};
+	auto const limit{span_overlay_limit(span, network, radius)};
+	auto const over{CatenaryView.span_colours && tool.checks && limit > 0.0 && span.length > limit + 0.05};
+	auto colour{span_colour(over, chosen, span.chain >= 0)};
+	// by the sections or by the circuit: in place of the catalogue colours, the selected chain thicker
+	if (span_paint paint; painter.paint(span.chain, span.member, a, b, paint))
+	{
+		auto const width{chosen ? 3.5f : 2.0f};
+		if (paint.cut)
+		{
+			projection.line(drawlist, a, paint.point, paint.colour[0], width);
+			projection.line(drawlist, paint.point, b, paint.colour[1], width);
+		}
+		else
+			projection.line(drawlist, a, b, paint.colour[0], width);
+		colour = paint.colour[0];
+	}
+	else
+		projection.line(drawlist, a, b, colour, over || chosen ? 2.5f : 1.2f);
+	draw_span_length(span, limit, colour, a, b, projection, drawlist);
+}
+
+// the limit of a span: by the radius of the track at both poles, at a turnout none, on a straight by the staggers
+template <typename Span>
+double catenary_editor::span_overlay_limit(Span const &span, std::string const &network, double &radius) const
+{
+	auto const &tool{m_catenary};
+	auto limit{span.limit};
+	if (auto const *sa{catenary_spot_view(span.from)}, *sb{catenary_spot_view(span.to)}; sa != nullptr && sb != nullptr)
+	{
+		radius = span_track_radius(*sa, *sb);
+		auto const *data{span.chain >= 0 ? catenary_chain_get(static_cast<std::size_t>(span.chain)) : nullptr};
+		limit = (at_switch(*sa) || at_switch(*sb)) ? 0.0 : span_limit_at(data != nullptr && false == data->type.empty() ? data->type : network, radius);
+	}
+	// on a straight the limit by the staggers at both ends (B, Glowacki 15.2)
+	if (limit > 0.0 && tool.zigzag && (radius <= 0.0 || radius >= kCurveRadius))
+		limit *= std::sqrt(span_kind_of(span.from, span.to).b / 3.24);
+	return limit;
+}
+
+// the selected chain (and the one being built): the staggers written at its poles, the poles with remarks of Iet-107 ringed
+void catenary_editor::draw_overlay_staggers(screen_projection const &projection, ImDrawList *drawlist, glm::dvec3 const &camera) const
+{
+	auto const &tool{m_catenary};
+	std::vector<std::size_t> shown;
+	for (auto const chain : {tool.chain_selected, tool.chain})
+		if (chain >= 0 && catenary_chain_get(static_cast<std::size_t>(chain)) != nullptr && std::find(shown.begin(), shown.end(), static_cast<std::size_t>(chain)) == shown.end())
+			shown.push_back(static_cast<std::size_t>(chain));
+	for (auto const chain : shown)
+	{
+		auto const &report{catenary_chain_report(chain)};
+		for (auto const &[index, offset] : report.staggers)
+			draw_overlay_stagger(report, index, offset, projection, drawlist, camera);
+	}
+}
+
+void catenary_editor::draw_overlay_stagger(chain_report const &report, std::size_t const index, double const offset, screen_projection const &projection, ImDrawList *drawlist, glm::dvec3 const &camera) const
+{
+	auto const *data{catenary_scene_get(index)};
+	if (data == nullptr || glm::distance(wire_of(*data), camera) > 400.0)
+		return;
+	auto const remarks{std::ranges::any_of(report.issues, [index = index](chain_issue const &Issue) { return Issue.pole == index; })};
+	auto const colour{remarks ? IM_COL32(255, 150, 50, 255) : IM_COL32(150, 230, 255, 230)};
+	ImVec2 point;
+	if (false == projection.project(wire_of(*data), point))
+		return;
+	if (remarks && CatenaryView.remarks)
+		drawlist->AddCircle(point, 9.0f, colour, 16, 2.0f);
+	if (CatenaryView.staggers)
+	{
+		auto const text{format(offset >= 0.0 ? STR_C("%.2f to the pole") : STR_C("%.2f from the pole"), std::abs(offset))};
+		drawlist->AddText(ImVec2(point.x + 7.0f, point.y + 4.0f), colour, text.c_str());
+	}
+}
+
+// what a click puts there, with the span from the last pole
+void catenary_editor::draw_overlay_placing(std::string const &network, screen_projection const &projection, ImDrawList *drawlist) const
+{
+	auto const &tool{m_catenary};
+	catenary_spot spot;
+	without_pick const plain{const_cast<catenary_tool &>(m_catenary)};
+	auto const shown{tool.anchor_cantilever >= 0 ? catenary_anchor_cantilever_spot(*m_target.track, m_target.path, spot)
+	                                              : catenary_spot_at(*m_target.track, m_target.path, m_target.point, m_target.cursor, 0, spot, tool.umbrella_from < 0)};
+	if (false == shown)
+		return;
+	// the axis of the track the pole goes by, about 120 m each way along its path, at the rail heads
+	if (CatenaryView.placing && spot.track != nullptr && spot.path < static_cast<int>(spot.track->m_paths.size()))
+		draw_overlay_place_axis(spot, projection, drawlist);
+	auto const colour{spot.card != 0 && false == spot.switch_error ? overlay_color::marked : overlay_color::invalid};
+	draw_pole(projection, drawlist, spot.data, colour, 3.0f);
+	projection.line(drawlist, spot.axis + glm::dvec3{0.0, kRailTop, 0.0}, pole_of(spot.data), colour, 1.5f);
+	chain_insert insert;
+	if (catenary_insert_at(spot, insert))
+		draw_overlay_insert(spot, insert, projection, drawlist);
+	else if (auto const *previous{CatenaryView.placing ? last_pole_near(wire_of(spot.data)) : nullptr}; previous != nullptr)
+		draw_overlay_span_counter(spot, previous, network, projection, drawlist);
+}
+
+// the axis of the track the pole goes by, about 120 m each way along its path, at the rail heads
+void catenary_editor::draw_overlay_place_axis(catenary_spot const &spot, screen_projection const &projection, ImDrawList *drawlist) const
+{
+	bezier const axis{spot.track->m_paths[spot.path]};
+	auto const length{std::max(axis.plan_length(), 1.0)};
+	auto const reach{std::min(120.0 / length, 1.0)};
+	auto const from{std::max(0.0, spot.parameter - reach)};
+	auto const to{std::min(1.0, spot.parameter + reach)};
+	auto const steps{std::clamp(static_cast<int>((to - from) * length / 2.0), 2, 160)};
+	glm::dvec3 const lift{0.0, kRailTop, 0.0};
+	auto previous{axis.point(from) + lift};
+	for (int k = 1; k <= steps; ++k)
+	{
+		auto const next{axis.point(from + (to - from) * k / steps) + lift};
+		projection.line(drawlist, previous, next, IM_COL32(80, 220, 255, 200), 3.0f);
+		previous = next;
+	}
+	ImVec2 foot;
+	if (projection.project(spot.axis + lift, foot))
+		drawlist->AddCircleFilled(foot, 4.5f, IM_COL32(80, 220, 255, 255));
+}
+
+// into the span: the two new spans to its ends instead of the old one
+void catenary_editor::draw_overlay_insert(catenary_spot const &spot, chain_insert const &insert, screen_projection const &projection, ImDrawList *drawlist) const
+{
+	auto const *a{catenary_scene_get(insert.from)};
+	auto const *b{catenary_scene_get(insert.to)};
+	if (a != nullptr && b != nullptr)
+	{
+		projection.line(drawlist, wire_of(*a), wire_of(spot.data), overlay_color::grip, 2.5f);
+		projection.line(drawlist, wire_of(spot.data), wire_of(*b), overlay_color::grip, 2.5f);
+		ImVec2 point;
+		if (projection.project(wire_of(spot.data) + glm::dvec3{0.0, 0.6, 0.0}, point))
+			drawlist->AddText(ImVec2(point.x + 6.0f, point.y - 14.0f), overlay_color::grip, format(STR_C("into the span %s - %s"), a->name.c_str(), b->name.c_str()).c_str());
+	}
+}
+
+// the counter of the span from the last pole: its length against the recommended and the longest one, and against
+// the span before (Iet-107 4.6.1.2: neighbouring spans no more than 10 % apart)
+void catenary_editor::draw_overlay_span_counter(catenary_spot const &spot, catenary::suspension const *previous, std::string const &network, screen_projection const &projection, ImDrawList *drawlist) const
+{
+	auto const &tool{m_catenary};
+	auto const from{wire_of(*previous)};
+	auto const to{wire_of(spot.data)};
+	auto const length{glm::length(plan_of(to) - plan_of(from))};
+	auto const *before{catenary_spot_view(static_cast<std::size_t>(tool.last))};
+	// as in the chain report: the larger radius, one end on a straight - a straight
+	auto radius{track_curve(spot) ? spot.radius : 0.0};
+	if (before != nullptr)
+		radius = span_track_radius(*before, spot);
+	auto const limit{span_limit_at(network, radius)};
+	auto const recommended{span_recommended(radius)};
+	auto const last{last_span()};
+	auto const neighbour{last > 0.0 ? (length - last) / std::max(length, last) : 0.0};
+	auto const over{limit > 0.0 && length > limit + 0.05};
+	auto const uneven{tool.zigzag && tool.speed_class == 1 && last > 0.0 && std::abs(neighbour) > kNeighbourSpans + 0.001};
+	auto const counter{over ? overlay_color::invalid : uneven ? IM_COL32(255, 170, 50, 255) : IM_COL32(120, 240, 140, 255)};
+	projection.line(drawlist, from, to, counter, tool.chaining ? 2.0f : 1.2f);
+	ImVec2 middle;
+	if (projection.project(0.5 * (from + to) + glm::dvec3{0.0, 0.8, 0.0}, middle))
+	{
+		auto const main{format("%.1f m", length)};
+		auto const details{span_counter_details(recommended, limit, last, neighbour, radius)};
+		auto *font{ImGui::GetFont()};
+		auto const big{ImGui::GetFontSize() * 1.6f};
+		auto const mainsize{font->CalcTextSizeA(big, std::numeric_limits<float>::max(), 0.0f, main.c_str())};
+		auto const detailsize{ImGui::CalcTextSize(details.c_str())};
+		auto const width{std::max(mainsize.x, detailsize.x)};
+		ImVec2 const corner{middle.x - 0.5f * width - 6.0f, middle.y - mainsize.y - detailsize.y - 8.0f};
+		drawlist->AddRectFilled(corner, ImVec2(corner.x + width + 12.0f, middle.y), IM_COL32(0, 0, 0, 160), 4.0f);
+		drawlist->AddText(font, big, ImVec2(middle.x - 0.5f * mainsize.x, corner.y + 3.0f), counter, main.c_str());
+		if (false == details.empty())
+			drawlist->AddText(ImVec2(middle.x - 0.5f * detailsize.x, corner.y + 4.0f + mainsize.y), IM_COL32(255, 255, 255, 220), details.c_str());
+	}
+}
+
 void catenary_editor::draw_catenary_overlay() const
 {
 	catenary_view_sync();
@@ -14071,536 +14742,50 @@ void catenary_editor::draw_catenary_overlay() const
 	screen_projection const projection;
 	auto *drawlist{ImGui::GetBackgroundDrawList(ImGui::GetMainViewport())};
 	glm::dvec3 const camera{Global.pCamera.Pos};
-	auto const draw_pole = [&](catenary::suspension const &Data, ImU32 const Colour, float const Width) {
-		auto const foot{pole_of(Data)};
-		auto const wire{wire_of(Data)};
-		projection.line(drawlist, foot, foot + glm::dvec3{0.0, pole_top(Data), 0.0}, Colour, Width);
-		projection.line(drawlist, glm::dvec3{foot.x, wire.y, foot.z}, wire, Colour, Width * 0.6f);
-		ImVec2 point;
-		if (projection.project(wire, point))
-			drawlist->AddCircleFilled(point, Width + 1.5f, Colour);
-	};
 	// gantries: the masts and the line of the bottom of the beam, where the drops hang from
 	auto const *catalog{catenary_scene_catalog()};
 	for (std::size_t index = 0; index < catenary_gantry_size(); ++index)
-	{
-		glm::dvec3 from;
-		glm::dvec3 to;
-		double bottom{0.0};
-		auto const *gantry{catenary_gantry_get(index)};
-		if (gantry == nullptr || false == catenary_gantry_beam(index, from, to, bottom) || glm::distance(from, camera) > kCatenaryRange)
-			continue;
-		auto const selected{static_cast<int>(index) == tool.gantry_selected};
-		auto const hovered{is_intent(e.m_intent, intent_detail::gantry) && e.m_intent.index == static_cast<int>(index)};
-		auto const broken{catenary_gantry_parts(index) == 0};
-		if (false == CatenaryView.gantries && false == selected && false == hovered)
-			continue;
-		auto const colour{selected ? overlay_color::selected : hovered ? overlay_color::highlight : broken ? overlay_color::invalid : IM_COL32(255, 160, 60, 170)};
-		projection.line(drawlist, from, to, colour, selected || hovered ? 3.0f : 1.5f);
-		for (int mast = 0; mast < 2; ++mast)
-		{
-			if (gantry->masts[mast].empty())
-				continue; // the tip of a single element
-			auto const *type{catalog != nullptr ? catalog->mast(gantry->masts[mast]) : nullptr};
-			glm::dvec3 const foot{gantry->points[mast][0], gantry->points[mast][1], gantry->points[mast][2]};
-			projection.line(drawlist, foot, foot + glm::dvec3{0.0, type != nullptr ? type->height : 8.0, 0.0}, colour, selected || hovered ? 3.0f : 1.5f);
-		}
-		ImVec2 middle;
-		if ((selected || hovered || broken) && projection.project(0.5 * (from + to) + glm::dvec3{0.0, 1.2, 0.0}, middle))
-			drawlist->AddText(middle, colour, (gantry->name + "  " + gantry->beam).c_str());
-	}
+		draw_overlay_gantry(index, catalog, projection, drawlist, camera);
 	// the gantry being placed: the first mast, and the second one where the beam would reach
 	if (tool.gantry_placing && tool.gantry_first.has_value())
-	{
-		auto const first{*tool.gantry_first};
-		projection.line(drawlist, first, first + glm::dvec3{0.0, 8.0, 0.0}, overlay_color::grip, 3.0f);
-		glm::dvec3 second;
-		std::string beam;
-		if (catenary_gantry_second(catenary_mast_point(), second, beam))
-		{
-			if (false == tool.gantry_single)
-				projection.line(drawlist, second, second + glm::dvec3{0.0, 8.0, 0.0}, overlay_color::marked, 3.0f);
-			projection.line(drawlist, first + glm::dvec3{0.0, 7.5, 0.0}, second + glm::dvec3{0.0, 7.5, 0.0}, overlay_color::marked, 2.0f);
-			ImVec2 middle;
-			if (projection.project(0.5 * (first + second) + glm::dvec3{0.0, 8.2, 0.0}, middle))
-				drawlist->AddText(middle, overlay_color::marked, format("%s  %.1f m", beam.c_str(), glm::length(plan_of(second) - plan_of(first))).c_str());
-		}
-	}
+		draw_overlay_gantry_placing(projection, drawlist);
 	// the substations and section cabins on the power page: a mark and the name, the one being moved in its colour
 	if (tool.page == 6)
-		for (std::size_t index = 0; index < catenary_substation_size(); ++index)
-		{
-			auto const *station{catenary_substation_get(index)};
-			if (station == nullptr)
-				continue;
-			glm::dvec3 const location{station->at[0], station->at[1], station->at[2]};
-			if (glm::distance(location, camera) > 5.0 * kCatenaryRange)
-				continue;
-			auto const selected{tool.power_moving && tool.substation_moving == static_cast<int>(index)};
-			auto colour{station->cabin ? IM_COL32(120, 200, 255, 230) : IM_COL32(255, 230, 40, 230)};
-			if (selected)
-				colour = overlay_color::selected;
-			projection.line(drawlist, location, location + glm::dvec3{0.0, 6.0, 0.0}, colour, selected ? 3.0f : 2.0f);
-			ImVec2 top;
-			if (projection.project(location + glm::dvec3{0.0, 6.3, 0.0}, top))
-				drawlist->AddText(top, colour, station->name.c_str());
-		}
+		draw_overlay_substations(projection, drawlist, camera);
 	// the section insulators (the user 2026-11-17): a mark on each, with the power sources before and after it; the one after the
 	// selected pole in its colour
 	if (CatenaryView.insulators)
-	{
-		auto const *picked{tool.selected >= 0 ? catenary_scene_get(static_cast<std::size_t>(tool.selected)) : nullptr};
-		for (std::size_t chain = 0; chain < catenary_chain_size(); ++chain)
-			for (auto const &mark : catenary_chain_insulators(chain))
-			{
-				glm::dvec3 const point{mark.point[0], mark.point[1], mark.point[2]};
-				auto const distance{glm::distance(point, camera)};
-				if (distance > kCatenaryRange)
-					continue;
-				auto const selected{picked != nullptr && picked->name == mark.after && catenary_chain_file(chain) == catenary_scene_file_of(static_cast<std::size_t>(tool.selected))};
-				auto const colour{selected ? overlay_color::selected : IM_COL32(230, 80, 255, 220)};
-				ImVec2 centre;
-				if (false == projection.project(point, centre))
-					continue;
-				drawlist->AddCircle(centre, selected ? 9.0f : 7.0f, colour, 0, selected ? 3.0f : 2.0f);
-				projection.line(drawlist, point, point - glm::dvec3{0.0, 1.0, 0.0}, colour, 1.5f);
-				if (selected || distance < 250.0)
-				{
-					auto const label{format("%s | %s", mark.power_before.empty() ? "-" : mark.power_before.c_str(), mark.power_after.empty() ? "-" : mark.power_after.c_str())};
-					drawlist->AddText(ImVec2{centre.x + 10.0f, centre.y - 7.0f}, colour, label.c_str());
-				}
-			}
-	}
+		draw_overlay_insulators(projection, drawlist, camera);
 	// the disconnectors (the user 2026-11-21, no models yet): a square at the point "from", with the number and the state
 	if (CatenaryView.disconnectors)
 		for (std::size_t index = 0; index < catenary_disconnector_size(); ++index)
-		{
-			auto const *data{catenary_disconnector_get(index)};
-			std::array<double, 3> spot;
-			if (data == nullptr || false == catenary_disconnector_point(index, spot.data()))
-				continue;
-			glm::dvec3 const point{spot[0], spot[1] + 0.6, spot[2]};
-			auto const distance{glm::distance(point, camera)};
-			if (distance > kCatenaryRange)
-				continue;
-			ImVec2 centre;
-			if (false == projection.project(point, centre))
-				continue;
-			auto const colour{data->state == 0 ? IM_COL32(80, 220, 90, 230) : data->state == 1 ? IM_COL32(170, 170, 170, 230) : IM_COL32(240, 60, 50, 230)};
-			auto const chosen{static_cast<int>(index) == tool.disconnector_selected};
-			auto const half{chosen ? 8.0f : 6.0f};
-			drawlist->AddRect(ImVec2{centre.x - half, centre.y - half}, ImVec2{centre.x + half, centre.y + half}, chosen ? overlay_color::selected : colour, 0.0f, 0, chosen ? 3.0f : 2.0f);
-			if (chosen || distance < 300.0)
-			{
-				auto const label{format("%s %s", data->number.empty() ? data->name.c_str() : data->number.c_str(), catenary::disconnector_state_name(data->state))};
-				drawlist->AddText(ImVec2{centre.x + 10.0f, centre.y - 7.0f}, colour, label.c_str());
-			}
-		}
+			draw_overlay_disconnector(index, projection, drawlist, camera);
 	// the poles of the chains: how many contact wires their network has (an execution for another count is a remark)
 	auto const wanted{pole_contacts()};
 	for (std::size_t index = 0; index < catenary_scene_size(); ++index)
-	{
-		auto const *data{catenary_scene_get(index)};
-		if (data == nullptr || false == data->has_at || glm::distance(pole_of(*data), camera) > kCatenaryRange)
-			continue;
-		auto const selected{static_cast<int>(index) == tool.selected};
-		auto const hovered{is_intent(e.m_intent, intent_detail::select) && e.m_intent.index == static_cast<int>(index)};
-		auto const broken{catenary_scene_parts(index) == 0};
-		auto const contacts{wanted.count(index) > 0 ? wanted.at(index) : 0};
-		auto const holds{contacts > 0 ? pole_holds(*data) : 0};
-		auto const wires{holds > 0 && holds != contacts};
-		auto const byswitch{catenary_switch_error(index) || wires};
-		auto const last{static_cast<int>(index) == tool.last && tool.chaining};
-		if (false == CatenaryView.poles && false == selected && false == hovered && false == last)
-			continue;
-		auto const colour{selected ? overlay_color::selected : hovered ? overlay_color::highlight : broken || byswitch ? overlay_color::invalid : last ? overlay_color::grip : IM_COL32(255, 210, 60, 150)};
-		draw_pole(*data, byswitch && false == selected ? overlay_color::invalid : colour, selected || hovered || last || byswitch ? 3.0f : 1.5f);
-		ImVec2 head;
-		if ((selected || hovered || broken || byswitch) && projection.project(pole_of(*data) + glm::dvec3{0.0, pole_top(*data) + 0.3, 0.0}, head))
-		{
-			auto label{(data->name.empty() ? std::string{} : data->name + "  ") + format("%d-%d", data->card, data->execution) + (broken ? std::string{"  "} + STR("doesn't assemble") : std::string{})};
-			if (catenary_switch_error(index))
-				label += "  " + format(STR_C("%s by a switch"), data->pole_type.c_str());
-			if (wires)
-				label += "  " + std::string(holds == 1 ? STR_C("arms for one contact wire, the network has two") : STR_C("arms for two contact wires, the network has one"));
-			drawlist->AddText(ImVec2(head.x + 6.0f, head.y - 6.0f), colour, label.c_str());
-		}
-	}
+		draw_overlay_pole(index, wanted, projection, drawlist, camera);
 	// the sections of the group earthing (Jan 2026-11-09: to see where one ends and the next begins): a line over the tops of
 	// their poles, each section in its own colour (neighbours far apart on the colour wheel), the name and length at the middle
 	if (CatenaryView.earthing)
-	{
-		for (std::size_t index = 0; index < catenary_earthing_size(); ++index)
-		{
-			auto const *earthing{catenary_earthing_get(index)};
-			if (earthing == nullptr)
-				continue;
-			auto const path{catenary_earthing_path(index)};
-			if (path.size() < 2)
-				continue;
-			// golden angle steps of the hue: the sections one after another differ the most
-			auto const hue{std::fmod(static_cast<float>(index) * 0.618034f, 1.f)};
-			float r;
-			float g;
-			float b;
-			ImGui::ColorConvertHSVtoRGB(hue, 0.75f, 1.f, r, g, b);
-			auto const length{catenary_earthing_length(index)};
-			auto const colour{IM_COL32(static_cast<int>(r * 255.f), static_cast<int>(g * 255.f), static_cast<int>(b * 255.f), 220)};
-			auto const top = [](catenary::suspension const &Data) { return pole_of(Data) + glm::dvec3{0.0, pole_top(Data) + 0.4, 0.0}; };
-			for (std::size_t k = 1; k < path.size(); ++k)
-			{
-				auto const *a{catenary_scene_get(path[k - 1])};
-				auto const *innerB{catenary_scene_get(path[k])};
-				if (a == nullptr || innerB == nullptr)
-					continue;
-				if (glm::distance(pole_of(*a), camera) > 2000.0 && glm::distance(pole_of(*innerB), camera) > 2000.0)
-					continue;
-				projection.line(drawlist, top(*a), top(*innerB), colour, 3.0f);
-			}
-			auto const *middle{catenary_scene_get(path[path.size() / 2])};
-			ImVec2 point;
-			if (middle != nullptr && glm::distance(pole_of(*middle), camera) < 2000.0 && projection.project(top(*middle) + glm::dvec3{0.0, 1.0, 0.0}, point))
-			{
-				auto const label{format(STR_C("%s: %.2f km"), earthing->name.c_str(), length / 1000.0)};
-				drawlist->AddText(ImVec2(point.x + 6.0f, point.y - 6.0f), length > 3500.0 ? overlay_color::invalid : colour, label.c_str());
-			}
-		}
-	}
+		draw_earthing(projection, drawlist, camera);
 	// anchors: the device from the face of the pole to the moving pulley and the column of weights; not assembled - red at the pole
 	for (std::size_t index = 0; index < catenary_anchor_size(); ++index)
-	{
-		auto const *anchor{catenary_anchor_get(index)};
-		if (anchor == nullptr)
-			continue;
-		auto const selected{static_cast<int>(index) == tool.anchor_selected};
-		auto const hovered{is_intent(e.m_intent, intent_detail::anchor) && e.m_intent.index == static_cast<int>(index)};
-		if (false == CatenaryView.anchors && false == selected && false == hovered)
-			continue;
-		double shape[4][3];
-		ImVec2 head;
-		if (false == catenary_anchor_shape(index, shape))
-		{
-			if (false == anchor->on.empty() || false == anchor->gantry.empty())
-				continue; // on the pole of a suspension or a gantry leg: that one shows what's wrong with it
-			glm::dvec3 const foot{anchor->pole[0], anchor->pole[1], anchor->pole[2]};
-			if (glm::distance(foot, camera) > kCatenaryRange)
-				continue;
-			projection.line(drawlist, foot, foot + glm::dvec3{0.0, 8.0, 0.0}, overlay_color::invalid, 2.0f);
-			if (projection.project(foot + glm::dvec3{0.0, 8.3, 0.0}, head))
-				drawlist->AddText(ImVec2(head.x + 6.0f, head.y - 6.0f), overlay_color::invalid, (anchor->name + "  " + STR("doesn't assemble")).c_str());
-			continue;
-		}
-		glm::dvec3 const face{shape[0][0], shape[0][1], shape[0][2]};
-		glm::dvec3 const lever{shape[1][0], shape[1][1], shape[1][2]};
-		glm::dvec3 const top{shape[2][0], shape[2][1], shape[2][2]};
-		glm::dvec3 const bottom{shape[3][0], shape[3][1], shape[3][2]};
-		if (glm::distance(face, camera) > kCatenaryRange)
-			continue;
-		auto const *result{catenary_anchor_result(index)};
-		auto const warned{result != nullptr && false == result->warnings.empty()};
-		auto const colour{selected ? overlay_color::selected : hovered ? overlay_color::highlight : warned ? overlay_color::invalid : IM_COL32(120, 200, 255, 170)};
-		auto const width{selected || hovered ? 3.0f : 1.5f};
-		projection.line(drawlist, face, lever, colour, width);
-		projection.line(drawlist, top, bottom, colour, width);
-		if (anchor->on.empty() && anchor->gantry.empty())
-		{
-			// its own anchor pole: it's picked and dragged too
-			glm::dvec3 const foot{anchor->pole[0], anchor->pole[1], anchor->pole[2]};
-			auto const *pole{catalog != nullptr ? catalog->pole(anchor->pole_type) : nullptr};
-			projection.line(drawlist, foot, foot + glm::dvec3{0.0, pole != nullptr && pole->top > 0.0 ? pole->top : 8.0, 0.0}, colour, width);
-		}
-		if (ImVec2 point; projection.project(lever, point))
-			drawlist->AddCircleFilled(point, width + 1.5f, colour);
-		if ((selected || hovered || warned) && projection.project(top + glm::dvec3{0.0, 0.4, 0.0}, head))
-		{
-			auto label{anchor->name};
-			if (result != nullptr)
-				label += format("  %d x, %.0f daN", result->weights, result->tension);
-			if (warned)
-				label += "  (" + result->warnings.front() + ")";
-			drawlist->AddText(ImVec2(head.x + 6.0f, head.y - 6.0f), colour, label.c_str());
-		}
-	}
+		draw_overlay_anchor(index, catalog, projection, drawlist, camera);
 	// the pantograph over the tracks: at the height of the lowest contact wire it would take (as vehicle_table::update_traction:
 	// the wire crossing the plane of the pantograph across the track, within the head), tilted with the cant of the track
 	if (CatenaryView.pantograph)
-	{
-		std::vector<TTraction const *> wires;
-		for (auto const *traction : simulation::Traction.sequence())
-		{
-			if (traction == nullptr)
-				continue;
-			auto const middle{0.5 * (traction->pPoint1 + traction->pPoint2)};
-			if (glm::distance(middle, camera) < kPantographRange + 0.5 * glm::distance(traction->pPoint1, traction->pPoint2) + 10.0)
-				wires.push_back(traction);
-		}
-		ImU32 const working{IM_COL32(80, 190, 255, 220)};
-		ImU32 const head{IM_COL32(220, 220, 220, 140)};
-		ImU32 const off{overlay_color::invalid};
-		for (auto const *track : simulation::Paths.sequence())
-		{
-			if (track == nullptr || track->m_editorremoved)
-				continue;
-			for (auto const &path : track->m_paths)
-			{
-				bezier const curve{path};
-				// cheap first (the whole scenery every frame): the ends and the control points far from the camera
-				if (std::min({geometry::plan_distance(curve.p0, camera), geometry::plan_distance(curve.p3, camera), geometry::plan_distance(curve.point(0.5), camera)}) > kPantographRange
-				    && geometry::plan_distance(curve.p0, curve.p3) < kPantographRange)
-					continue;
-				auto const length{curve.plan_length()};
-				if (length < 0.1 || geometry::plan_distance(curve.point(0.5), camera) > kPantographRange + 0.5 * length)
-					continue;
-				auto const steps{std::max(1, static_cast<int>(length / kPantographStep))};
-				bool has{false};
-				std::array<glm::dvec3, 4> before;
-				for (int k = 0; k <= steps; ++k)
-				{
-					auto const t{static_cast<double>(k) / steps};
-					auto const axis{curve.point(t)};
-					if (glm::distance(axis, camera) > kPantographRange)
-					{
-						has = false;
-						continue;
-					}
-					auto tangent{curve.first(t)};
-					tangent.y = 0.0;
-					if (glm::length(tangent) < 1e-6)
-						continue;
-					auto const front{glm::normalize(tangent)};
-					// the cant: the body (and the pantograph on it) turned about the track direction, like TDynamicObject
-					auto const roll{glm::radians(static_cast<double>(path.rolls[0]) + (path.rolls[1] - path.rolls[0]) * t)};
-					auto left{glm::normalize(glm::cross(glm::dvec3{0.0, 1.0, 0.0}, front))};
-					auto up{glm::cross(front, left)};
-					if (roll != 0.0)
-					{
-						up = glm::dvec3(glm::rotate(glm::dmat4(1.0), roll, front) * glm::dvec4(up, 0.0));
-						left = glm::normalize(glm::cross(up, front));
-					}
-					// the lowest wire over the head (within its whole width) in the plane of the pantograph
-					auto lowest{1e9};
-					auto across{0.0};
-					for (auto const *wire : wires)
-					{
-						auto const along{glm::dot(wire->vParametric, front)};
-						if (std::abs(along) < 1e-9)
-							continue;
-						auto const u{-(glm::dot(wire->pPoint1, front) - glm::dot(axis, front)) / along};
-						if (u < -0.001 || u > 1.001)
-							continue;
-						auto const where{wire->pPoint1 + u * wire->vParametric - axis};
-						auto const vertical{glm::dot(where, up)};
-						auto const side{glm::dot(where, left)};
-						if (vertical < 3.0 || vertical > 8.0 || std::abs(side) > 0.5 * kPantographHead)
-							continue;
-						if (vertical < lowest)
-						{
-							lowest = vertical;
-							across = side;
-						}
-					}
-					if (lowest > 1e8)
-					{
-						has = false;
-						continue;
-					}
-					auto const centre{axis + up * lowest};
-					std::array<glm::dvec3, 4> const now{centre - left * (0.5 * kPantographHead), centre - left * (0.5 * kPantographWorking), centre + left * (0.5 * kPantographWorking), centre + left * (0.5 * kPantographHead)};
-					auto const out{std::abs(across) > 0.5 * kPantographWorking};
-					projection.line(drawlist, now[0], now[1], head, 1.0f);
-					projection.line(drawlist, now[2], now[3], head, 1.0f);
-					projection.line(drawlist, now[1], now[2], out ? off : working, out ? 2.5f : 1.2f);
-					if (out)
-					{
-						ImVec2 point;
-						if (projection.project(centre + left * across, point))
-							drawlist->AddCircleFilled(point, 4.0f, off);
-					}
-					if (has)
-					{
-						projection.line(drawlist, before[0], now[0], head, 1.0f);
-						projection.line(drawlist, before[3], now[3], head, 1.0f);
-						projection.line(drawlist, before[1], now[1], working, 1.5f);
-						projection.line(drawlist, before[2], now[2], working, 1.5f);
-					}
-					std::ranges::copy(now, before.begin());
-					has = true;
-				}
-			}
-		}
-	}
+		draw_pantograph(projection, drawlist, camera);
 	// spans against the catalogue: green within the limit, red over it; the selected chain brighter
 	auto const network{panel_network()};
 	span_painter painter{CatenaryView.span_sections, CatenaryView.span_circuits};
 	for (auto const &span : spans_around(camera, network, [this](std::string const &Symbol, double const Radius) { return span_limit_at(Symbol, Radius); }))
-	{
-		auto const a{wire_of(*catenary_scene_get(span.from))};
-		auto const b{wire_of(*catenary_scene_get(span.to))};
-		auto const chosen{span.chain >= 0 && (span.chain == tool.chain_selected || (is_intent(e.m_intent, intent_detail::chain) && e.m_intent.index == span.chain))};
-		if (false == CatenaryView.spans && false == chosen)
-			continue;
-		// the radius of the track at both poles where they're known (as in the chain report), at a turnout no limit (Jan 2026-12-05)
-		auto limit{span.limit};
-		auto radius{span.radius};
-		if (auto const *sa{catenary_spot_view(span.from)}, *sb{catenary_spot_view(span.to)}; sa != nullptr && sb != nullptr)
-		{
-			radius = span_track_radius(*sa, *sb);
-			auto const *data{span.chain >= 0 ? catenary_chain_get(static_cast<std::size_t>(span.chain)) : nullptr};
-			limit = (at_switch(*sa) || at_switch(*sb)) ? 0.0 : span_limit_at(data != nullptr && false == data->type.empty() ? data->type : network, radius);
-		}
-		// on a straight the limit by the staggers at both ends (B, Glowacki 15.2)
-		if (limit > 0.0 && tool.zigzag && (radius <= 0.0 || radius >= kCurveRadius))
-			limit *= std::sqrt(span_kind_of(span.from, span.to).b / 3.24);
-		auto const over{CatenaryView.span_colours && tool.checks && limit > 0.0 && span.length > limit + 0.05};
-		auto colour{over ? overlay_color::invalid : chosen ? overlay_color::selected : span.chain >= 0 ? IM_COL32(90, 230, 120, 200) : IM_COL32(90, 230, 120, 110)};
-		// by the sections or by the circuit: in place of the catalogue colours, the selected chain thicker
-		if (span_paint paint; painter.paint(span.chain, span.member, a, b, paint))
-		{
-			auto const width{chosen ? 3.5f : 2.0f};
-			if (paint.cut)
-			{
-				projection.line(drawlist, a, paint.point, paint.colour[0], width);
-				projection.line(drawlist, paint.point, b, paint.colour[1], width);
-			}
-			else
-				projection.line(drawlist, a, b, paint.colour[0], width);
-			colour = paint.colour[0];
-		}
-		else
-			projection.line(drawlist, a, b, colour, over || chosen ? 2.5f : 1.2f);
-		ImVec2 middle;
-		if (CatenaryView.span_lengths && projection.project(0.5 * (a + b), middle))
-		{
-			auto const label{limit > 0.0 ? format("%.1f / %.0f m", span.length, limit) : format("%.1f m", span.length)};
-			auto const text{span.radius > 0.0 && span.radius < kCurveRadius ? label + format("  R %.0f", span.radius) : label};
-			drawlist->AddText(ImVec2(middle.x + 4.0f, middle.y + 2.0f), colour, text.c_str());
-		}
-	}
+		draw_overlay_span(span, network, painter, projection, drawlist, camera);
 	// the selected chain (and the one being built): the staggers written at its poles, the poles with remarks of Iet-107 ringed
 	if (tool.zigzag)
-	{
-		std::vector<std::size_t> shown;
-		for (auto const chain : {tool.chain_selected, tool.chain})
-			if (chain >= 0 && catenary_chain_get(static_cast<std::size_t>(chain)) != nullptr && std::find(shown.begin(), shown.end(), static_cast<std::size_t>(chain)) == shown.end())
-				shown.push_back(static_cast<std::size_t>(chain));
-		for (auto const chain : shown)
-		{
-			auto const &report{catenary_chain_report(chain)};
-			for (auto const &[index, offset] : report.staggers)
-			{
-				auto const *data{catenary_scene_get(index)};
-				if (data == nullptr || glm::distance(wire_of(*data), camera) > 400.0)
-					continue;
-				auto const remarks{std::ranges::any_of(report.issues, [index = index](chain_issue const &Issue) { return Issue.pole == index; })};
-				auto const colour{remarks ? IM_COL32(255, 150, 50, 255) : IM_COL32(150, 230, 255, 230)};
-				ImVec2 point;
-				if (false == projection.project(wire_of(*data), point))
-					continue;
-				if (remarks && CatenaryView.remarks)
-					drawlist->AddCircle(point, 9.0f, colour, 16, 2.0f);
-				if (CatenaryView.staggers)
-				{
-					auto const text{format(offset >= 0.0 ? STR_C("%.2f to the pole") : STR_C("%.2f from the pole"), std::abs(offset))};
-					drawlist->AddText(ImVec2(point.x + 7.0f, point.y + 4.0f), colour, text.c_str());
-				}
-			}
-		}
-	}
+		draw_overlay_staggers(projection, drawlist, camera);
 	// what a click puts there, with the span from the last pole
 	if (is_intent(e.m_intent, intent_detail::place) && m_target.track != nullptr && false == m_target.track->m_editorremoved)
-	{
-		catenary_spot spot;
-		without_pick const plain{const_cast<catenary_tool &>(m_catenary)};
-		auto const shown{tool.anchor_cantilever >= 0 ? catenary_anchor_cantilever_spot(*m_target.track, m_target.path, spot)
-		                                              : catenary_spot_at(*m_target.track, m_target.path, m_target.point, m_target.cursor, 0, spot, tool.umbrella_from < 0)};
-		if (shown)
-		{
-			// the axis of the track the pole goes by, about 120 m each way along its path, at the rail heads
-			if (CatenaryView.placing && spot.track != nullptr && spot.path < static_cast<int>(spot.track->m_paths.size()))
-			{
-				bezier const axis{spot.track->m_paths[spot.path]};
-				auto const length{std::max(axis.plan_length(), 1.0)};
-				auto const reach{std::min(120.0 / length, 1.0)};
-				auto const from{std::max(0.0, spot.parameter - reach)};
-				auto const to{std::min(1.0, spot.parameter + reach)};
-				auto const steps{std::clamp(static_cast<int>((to - from) * length / 2.0), 2, 160)};
-				glm::dvec3 const lift{0.0, kRailTop, 0.0};
-				auto previous{axis.point(from) + lift};
-				for (int k = 1; k <= steps; ++k)
-				{
-					auto const next{axis.point(from + (to - from) * k / steps) + lift};
-					projection.line(drawlist, previous, next, IM_COL32(80, 220, 255, 200), 3.0f);
-					previous = next;
-				}
-				ImVec2 foot;
-				if (projection.project(spot.axis + lift, foot))
-					drawlist->AddCircleFilled(foot, 4.5f, IM_COL32(80, 220, 255, 255));
-			}
-			auto const colour{spot.card != 0 && false == spot.switch_error ? overlay_color::marked : overlay_color::invalid};
-			draw_pole(spot.data, colour, 3.0f);
-			projection.line(drawlist, spot.axis + glm::dvec3{0.0, kRailTop, 0.0}, pole_of(spot.data), colour, 1.5f);
-			chain_insert insert;
-			if (catenary_insert_at(spot, insert))
-			{
-				// into the span: the two new spans to its ends instead of the old one
-				auto const *a{catenary_scene_get(insert.from)};
-				auto const *b{catenary_scene_get(insert.to)};
-				if (a != nullptr && b != nullptr)
-				{
-					projection.line(drawlist, wire_of(*a), wire_of(spot.data), overlay_color::grip, 2.5f);
-					projection.line(drawlist, wire_of(spot.data), wire_of(*b), overlay_color::grip, 2.5f);
-					ImVec2 point;
-					if (projection.project(wire_of(spot.data) + glm::dvec3{0.0, 0.6, 0.0}, point))
-						drawlist->AddText(ImVec2(point.x + 6.0f, point.y - 14.0f), overlay_color::grip, format(STR_C("into the span %s - %s"), a->name.c_str(), b->name.c_str()).c_str());
-				}
-			}
-			else if (auto const *previous{CatenaryView.placing ? last_pole_near(wire_of(spot.data)) : nullptr}; previous != nullptr)
-			{
-				// the counter of the span from the last pole: its length against the recommended and the longest one, and against
-				// the span before (Iet-107 4.6.1.2: neighbouring spans no more than 10 % apart)
-				auto const from{wire_of(*previous)};
-				auto const to{wire_of(spot.data)};
-				auto const length{glm::length(plan_of(to) - plan_of(from))};
-				auto const *before{catenary_spot_view(static_cast<std::size_t>(tool.last))};
-				// as in the chain report: the larger radius, one end on a straight - a straight
-				auto radius{track_curve(spot) ? spot.radius : 0.0};
-				if (before != nullptr)
-					radius = span_track_radius(*before, spot);
-				auto const limit{span_limit_at(network, radius)};
-				auto const recommended{span_recommended(radius)};
-				auto const last{last_span()};
-				auto const neighbour{last > 0.0 ? (length - last) / std::max(length, last) : 0.0};
-				auto const over{limit > 0.0 && length > limit + 0.05};
-				auto const uneven{tool.zigzag && tool.speed_class == 1 && last > 0.0 && std::abs(neighbour) > kNeighbourSpans + 0.001};
-				auto const counter{over ? overlay_color::invalid : uneven ? IM_COL32(255, 170, 50, 255) : IM_COL32(120, 240, 140, 255)};
-				projection.line(drawlist, from, to, counter, tool.chaining ? 2.0f : 1.2f);
-				ImVec2 middle;
-				if (projection.project(0.5 * (from + to) + glm::dvec3{0.0, 0.8, 0.0}, middle))
-				{
-					auto const main{format("%.1f m", length)};
-					std::string details;
-					if (recommended > 0.0)
-						details = format(STR_C("recommended %.1f"), recommended);
-					if (limit > 0.0)
-						details += (details.empty() ? "" : "  ") + format(STR_C("max %.1f"), limit);
-					if (last > 0.0)
-						details += (details.empty() ? "" : "  ") + format(STR_C("before %.1f (%+.0f %%)"), last, 100.0 * neighbour);
-					if (radius > 0.0)
-						details += (details.empty() ? "" : "  ") + format("R %.0f", radius);
-					auto *font{ImGui::GetFont()};
-					auto const big{ImGui::GetFontSize() * 1.6f};
-					auto const mainsize{font->CalcTextSizeA(big, std::numeric_limits<float>::max(), 0.0f, main.c_str())};
-					auto const detailsize{ImGui::CalcTextSize(details.c_str())};
-					auto const width{std::max(mainsize.x, detailsize.x)};
-					ImVec2 const corner{middle.x - 0.5f * width - 6.0f, middle.y - mainsize.y - detailsize.y - 8.0f};
-					drawlist->AddRectFilled(corner, ImVec2(corner.x + width + 12.0f, middle.y), IM_COL32(0, 0, 0, 160), 4.0f);
-					drawlist->AddText(font, big, ImVec2(middle.x - 0.5f * mainsize.x, corner.y + 3.0f), counter, main.c_str());
-					if (false == details.empty())
-						drawlist->AddText(ImVec2(middle.x - 0.5f * detailsize.x, corner.y + 4.0f + mainsize.y), IM_COL32(255, 255, 255, 220), details.c_str());
-				}
-			}
-		}
-	}
+		draw_overlay_placing(network, projection, drawlist);
 }
 
 float const kDragStart{6.0f};
