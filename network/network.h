@@ -47,6 +47,10 @@ namespace network
 			DEAD
 		};
 		peer_state state;
+		// whether the server takes the commands of the peer: once its hello was answered, until it's dropped
+		bool accepted() const {
+			return state == CATCHING_UP || state == ACTIVE;
+		}
 		virtual ~connection() = default;
 	};
 

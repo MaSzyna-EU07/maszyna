@@ -6,6 +6,7 @@
 #include "stdafx.h"
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
+#include "input/command.h"
 #include "scene/scenenodegroups.h"
 #include "scene/scenelayers.h"
 
@@ -79,3 +80,13 @@ float basic_node::radius_() const {
 }
 
 } // namespace scene
+
+// commands ---------------------------------------------------------------------------------------
+// the real table is in input/command.cpp, with the whole input of the game: here only as long as it, for the messages of the
+// network, which check the number of a command against it (test_network_message.cpp)
+
+namespace simulation {
+
+commanddescription_sequence Commands_descriptions(static_cast<std::size_t>(user_command::repaircoupler) + 1);
+
+} // namespace simulation
