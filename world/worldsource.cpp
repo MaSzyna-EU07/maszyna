@@ -14,9 +14,11 @@ http://mozilla.org/MPL/2.0/.
 #include <bit>
 #include <cctype>
 #include <charconv>
+#include <cmath>
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <limits>
 #include <map>
 #include <optional>
 #include <set>
@@ -56,6 +58,9 @@ constexpr std::string_view package_file{"package.eu07"};
 constexpr std::string_view stands_for_file{"stands_for.scm"};
 // 2: the stamps of the files, by their bytes. 3: the rotation ahead of the run
 constexpr int package_version{3};
+// 4: a package of a run read inside an origin or a scale block of the scenario, with the origin and the scale ahead of it (package::
+// origin, package::scale), which a reader of version 3 wouldn't check. a package of a run at the root stays of version 3
+constexpr int moved_package_version{4};
 constexpr auto none{static_cast<std::size_t>(-1)};
 
 // how much of the start of the text is the prefix, a line end of either as "\r\n" or "\n": a scenario of the same includes as the one
@@ -181,6 +186,8 @@ struct map_run {
 	// once. the last item is held apart, as a kept include open may still change its tile (splitter::note_member())
 	std::vector<run> runs;
 	world_logic_cache::context current;
+	// the transformations the last of the runs opens with (relative_context()), which it closes
+	world_logic_cache::context written;
 	std::optional<item> last;
 	std::size_t items{0};
 	// an item holds a comment like the mark of the runs of a package
@@ -272,7 +279,7 @@ private:
 	// the text of the file after what was copied of it, the comments after its last statement (the editor's marks among them), as an
 	// item of the layer, with the statements of the whole package
 	void add_tail(std::uint32_t File, std::string const &Layer);
-	void make_package(map_run &Run, std::set<std::string, std::less<>> &Folders, split_result &Result);
+	void make_package(map_run &Run, std::map<std::string, std::size_t, std::less<>> &Folders, split_result &Result);
 	source_file *source(std::uint32_t Index);
 	// lets go of the bytes of the files whose includes closed while the statement was read, once it is copied, but of those open
 	// still: an include of such a file again copies it from its start anyway (open()), so the files of a large map aren't all held
@@ -765,11 +772,109 @@ std::string run_closing(world_logic_cache::context const &Context) {
 	return text;
 }
 
+// the bits of a number, which tell -0 from 0 as the sums of the loader may
+bool same_bits(double const Left, double const Right) {
+	return std::bit_cast<std::uint64_t>(Left) == std::bit_cast<std::uint64_t>(Right);
+}
+bool same_bits(float const Left, float const Right) {
+	return std::bit_cast<std::uint32_t>(Left) == std::bit_cast<std::uint32_t>(Right);
+}
+
+// whether the transformations have the same origin and the same scale, to the bit. the rotation, which is set whole, isn't compared
+bool same_place(world_logic_cache::context const &Left, world_logic_cache::context const &Right) {
+	return Left.has_offset == Right.has_offset && Left.has_scale == Right.has_scale && same_bits(Left.offset_x, Right.offset_x) && same_bits(Left.offset_y, Right.offset_y)
+	    && same_bits(Left.offset_z, Right.offset_z) && same_bits(Left.scale_x, Right.scale_x) && same_bits(Left.scale_y, Right.scale_y) && same_bits(Left.scale_z, Right.scale_z);
+}
+
+// the number a run of a package writes for an origin (Scaled false: the loader adds the origin ahead of it to it) or for a scale
+// (Scaled: the loader multiplies it by the scale ahead), so that the loader comes to the value it had from the files, to the bit: the
+// difference or the quotient, or a number next to it. none if none of them does
+template <typename Number> std::optional<Number> relative_number(Number const Value, Number const Ahead, bool const Scaled) {
+	constexpr int nearby{4};
+	auto const fits{[Value, Ahead, Scaled](Number const Own) {
+		auto const composed{Scaled ? Own * Ahead : Own + Ahead};
+		return std::isfinite(Own) && (false == Scaled || Own > Number{0}) && same_bits(composed, Value);
+	}};
+	auto const start{Scaled ? Value / Ahead : Value - Ahead};
+	if (fits(start))
+		return start;
+	// a sum which is -0 comes only of -0 and -0
+	if (start == Number{0} && fits(-start))
+		return -start;
+	auto up{start};
+	auto down{start};
+	for (int step = 0; step < nearby; ++step) {
+		up = std::nextafter(up, std::numeric_limits<Number>::infinity());
+		down = std::nextafter(down, -std::numeric_limits<Number>::infinity());
+		if (fits(up))
+			return up;
+		if (fits(down))
+			return down;
+	}
+	return std::nullopt;
+}
+
+// the origin of a run relative to that of the blocks of the scenario ahead of it (relative_context()), into Result. false if no numbers
+// give it
+bool relative_origin(world_logic_cache::context const &Context, world_logic_cache::context const &Ahead, world_logic_cache::context &Result) {
+	if (false == Ahead.has_offset)
+		return true;
+	if (false == Context.has_offset)
+		return false;
+	if (same_bits(Context.offset_x, Ahead.offset_x) && same_bits(Context.offset_y, Ahead.offset_y) && same_bits(Context.offset_z, Ahead.offset_z)) {
+		// the origin of the scenario itself: no block of the run's own
+		Result.has_offset = false;
+		return true;
+	}
+	auto const x{relative_number(Context.offset_x, Ahead.offset_x, false)};
+	auto const y{relative_number(Context.offset_y, Ahead.offset_y, false)};
+	auto const z{relative_number(Context.offset_z, Ahead.offset_z, false)};
+	if (false == (x.has_value() && y.has_value() && z.has_value()))
+		return false;
+	Result.offset_x = *x;
+	Result.offset_y = *y;
+	Result.offset_z = *z;
+	return true;
+}
+
+// the scale of a run relative to that of the blocks of the scenario ahead of it, as relative_origin()
+bool relative_scale(world_logic_cache::context const &Context, world_logic_cache::context const &Ahead, world_logic_cache::context &Result) {
+	if (false == Ahead.has_scale)
+		return true;
+	if (false == Context.has_scale)
+		return false;
+	if (same_bits(Context.scale_x, Ahead.scale_x) && same_bits(Context.scale_y, Ahead.scale_y) && same_bits(Context.scale_z, Ahead.scale_z)) {
+		Result.has_scale = false;
+		return true;
+	}
+	auto const x{relative_number(Context.scale_x, Ahead.scale_x, true)};
+	auto const y{relative_number(Context.scale_y, Ahead.scale_y, true)};
+	auto const z{relative_number(Context.scale_z, Ahead.scale_z, true)};
+	if (false == (x.has_value() && y.has_value() && z.has_value()))
+		return false;
+	Result.scale_x = *x;
+	Result.scale_y = *y;
+	Result.scale_z = *z;
+	return true;
+}
+
+// the transformations a run of a package opens with, the package read where the scenario has those ahead of the run (Ahead, those of
+// its first statement): the origin and the scale relative to those of the blocks of the scenario open there, as the loader adds an
+// origin to the one ahead and multiplies a scale by the one ahead, and the rotation as it is, as a rotation is set whole. at the root
+// the transformations as they are. none where a statement of the run is read outside those blocks (a map which closes one of them),
+// or where no number written gives its own to the bit
+std::optional<world_logic_cache::context> relative_context(world_logic_cache::context const &Context, world_logic_cache::context const &Ahead) {
+	auto result{Context};
+	if (false == relative_origin(Context, Ahead, result) || false == relative_scale(Context, Ahead, result))
+		return std::nullopt;
+	return result;
+}
+
 // the run made last ended: its transformations end, and it lets go of the room its text grew by
 void close_run(map_run &Run) {
 	if (Run.runs.empty())
 		return;
-	Run.runs.back().text += run_closing(Run.current);
+	Run.runs.back().text += run_closing(Run.written);
 	Run.runs.back().text.shrink_to_fit();
 }
 
@@ -782,7 +887,13 @@ void append_item(map_run &Run, item const &Next, world_logic_cache::statement_ta
 	// a run holds the statements of one file of the map (run::layer)
 	if (auto const region{surroundings ? Next.tile : Next.region}; runs.empty() || runs.back().region != region || runs.back().surroundings != surroundings || runs.back().layer != Next.layer || false == (context == Run.current)) {
 		close_run(Run);
-		runs.emplace_back(region, run_opening(context), surroundings, Next.layer);
+		// relative to the origin and the scale of the blocks of the scenario the map is read in, if any
+		auto const ahead{Run.first_context.has_value() ? context_of(Table, *Run.first_context) : world_logic_cache::context{}};
+		auto const written{relative_context(context, ahead)};
+		if (false == written.has_value() && Run.invalid.empty())
+			Run.invalid = "a statement of the run is read outside the origin or the scale of the scenario ahead of the run, or with one no number written in the package gives";
+		Run.written = written.value_or(context);
+		runs.emplace_back(region, run_opening(Run.written), surroundings, Next.layer);
 		Run.current = context;
 		Run.added = false;
 	}
@@ -804,66 +915,98 @@ void finish_runs(map_run &Run, world_logic_cache::statement_table const &Table) 
 	close_run(Run);
 }
 
-bool moved(world_logic_cache::context const &Context) {
-	return Context.has_offset || Context.has_scale;
-}
-
-// what tells the packages of a map apart (PackageFolder()): a hash of the text the package stands for and of the rotation ahead of
-// it, as substitute() compares them (the line ends as "\n"), eight hexadecimal digits
+// what tells the packages of a map apart (PackageFolder()): a hash of the text the package stands for and of the transformations ahead
+// of it, as substitute() compares them (the line ends as "\n"), eight hexadecimal digits. the origin and the scale only where the
+// package has them, so a package made at the root keeps the tag it had before them
 std::string package_tag(package const &Header) {
-	auto const hash{world_logic_cache::fnv1a(std::format("{}\n{:08x} {:08x} {:08x}", LfLineEnds(Header.stands_for), std::bit_cast<std::uint32_t>(Header.rotation[0]),
-	                                                     std::bit_cast<std::uint32_t>(Header.rotation[1]), std::bit_cast<std::uint32_t>(Header.rotation[2])))};
+	auto text{std::format("{}\n{:08x} {:08x} {:08x}", LfLineEnds(Header.stands_for), std::bit_cast<std::uint32_t>(Header.rotation[0]), std::bit_cast<std::uint32_t>(Header.rotation[1]),
+	                      std::bit_cast<std::uint32_t>(Header.rotation[2]))};
+	if (Header.origin.has_value()) {
+		auto const &[x, y, z]{*Header.origin};
+		text += std::format("\norigin {:016x} {:016x} {:016x}", std::bit_cast<std::uint64_t>(x), std::bit_cast<std::uint64_t>(y), std::bit_cast<std::uint64_t>(z));
+	}
+	if (Header.scale.has_value()) {
+		auto const &[x, y, z]{*Header.scale};
+		text += std::format("\nscale {:08x} {:08x} {:08x}", std::bit_cast<std::uint32_t>(x), std::bit_cast<std::uint32_t>(y), std::bit_cast<std::uint32_t>(z));
+	}
+	auto const hash{world_logic_cache::fnv1a(text)};
 	return std::format("{:08x}", static_cast<std::uint32_t>(hash ^ (hash >> 32)));
 }
 
-void splitter::make_package(map_run &Run, std::set<std::string, std::less<>> &Folders, split_result &Result) {
+// whether two packages of the same name (the file and the tag) made of the runs of one scenario hold the same map. a package taken
+// over holds only its header (package::taken); it was made of a run of the same text, read with the same transformations ahead,
+// which gives the same statements
+bool same_map(package const &Left, package const &Right) {
+	return Left.taken || Right.taken || (Left.runs == Right.runs && Left.files == Right.files && Left.catenaries == Right.catenaries);
+}
+
+// the package of a run, unless an earlier run of the scenario made the same one (Folders: the names of those made, with their places
+// in the result): a file included at two places of the scenario gets a package for each, as their texts or the transformations ahead
+// of them differ, and one shared where they don't
+void add_package(package Made, std::map<std::string, std::size_t, std::less<>> &Folders, split_result &Result) {
+	auto const [place, added]{Folders.try_emplace(std::format("{}.{}", Made.file, package_tag(Made)), Result.packages.size())};
+	if (added) {
+		Result.packages.push_back(std::move(Made));
+		return;
+	}
+	if (false == same_map(Result.packages[place->second], Made))
+		Result.skipped.emplace_back(Made.file, "an earlier run of includes of the scenario stands for the same text with the same transformations ahead, but read another map");
+}
+
+void splitter::make_package(map_run &Run, std::map<std::string, std::size_t, std::less<>> &Folders, split_result &Result) {
 	auto const skip{[&Result, &Run](std::string_view const Reason) { Result.skipped.emplace_back(Run.file, Reason); }};
 	if (Run.earlier.has_value()) {
 		// made of the same run, the package passed what follows when it was written
-		if (false == Folders.insert(Run.file).second)
-			return skip("an earlier run of includes of the scenario opens the same file first");
-		Result.packages.push_back(std::move(*Run.earlier));
-		return;
+		return add_package(std::move(*Run.earlier), Folders, Result);
 	}
 	if (false == Run.content)
 		return skip("the run of includes brings only templates, whose directives the scenario has itself");
 	if (false == Run.invalid.empty())
 		return skip(Run.invalid);
 	finish_runs(Run, m_table);
+	if (false == Run.invalid.empty())
+		return skip(Run.invalid);
 	if (Run.marked)
 		return skip("a comment of the map starts with //$x, the mark of the runs of a package");
 	if (false == Run.first_context.has_value())
 		return skip("the run of includes gives no statement");
-	if (moved(context_of(m_table, *Run.first_context)))
-		return skip("the run of includes is read inside an origin or a scale of the scenario");
-	if (Run.next_context.has_value() && moved(context_of(m_table, *Run.next_context)))
+	// the transformations of the scenario ahead of the run: its rotation, and the origin and the scale of its blocks open there
+	auto const &first{context_of(m_table, *Run.first_context)};
+	if (Run.next_context.has_value() && false == same_place(context_of(m_table, *Run.next_context), first))
 		return skip("the run of includes leaves an origin or a scale open");
 	auto const *scenario{source(0)};
 	if (scenario == nullptr || Run.begin < 0 || Run.end < Run.begin || Run.end > static_cast<std::int64_t>(scenario->bytes.size()))
 		return skip("the scenario file can't be read");
-	if (false == Folders.insert(Run.file).second)
-		return skip("an earlier run of includes of the scenario opens the same file first");
 	package result;
 	result.file = Run.file;
 	result.key = Run.key;
-	auto const &first{context_of(m_table, *Run.first_context)};
 	result.rotation = {first.rotation_x, first.rotation_y, first.rotation_z};
+	if (first.has_offset)
+		result.origin = std::array{first.offset_x, first.offset_y, first.offset_z};
+	if (first.has_scale)
+		result.scale = std::array{first.scale_x, first.scale_y, first.scale_z};
 	result.stands_for = scenario->bytes.substr(static_cast<std::size_t>(Run.begin), static_cast<std::size_t>(Run.end - Run.begin));
 	result.runs = std::move(Run.runs);
 	if (Run.next_context.has_value()) {
-		// the rotation the map leaves to the scenario after it, as a rotation set in a file stays after the file
-		result.runs.emplace_back( 0, run_opening(context_of(m_table, *Run.next_context)) );
+		// the rotation the map leaves to the scenario after it, as a rotation set in a file stays after the file. the origin and the scale
+		// after it are those ahead of it
+		auto const &next{context_of(m_table, *Run.next_context)};
+		world_logic_cache::context turned;
+		turned.rotation_x = next.rotation_x;
+		turned.rotation_y = next.rotation_y;
+		turned.rotation_z = next.rotation_z;
+		result.runs.emplace_back(0, run_opening(turned));
 	}
 	result.files.assign(Run.files.begin(), Run.files.end());
 	result.catenaries.assign(Run.catenaries.begin(), Run.catenaries.end());
-	Result.packages.push_back(std::move(result));
+	add_package(std::move(result), Folders, Result);
 }
 
 void splitter::finish(split_result &Result) {
 	while (false == m_open.empty())
 		close();
 	end_run(m_table.statements.size());
-	std::set<std::string, std::less<>> folders;
+	std::map<std::string, std::size_t, std::less<>> folders;
 	for (auto &run : m_runs)
 		make_package(run, folders, Result);
 }
@@ -1013,28 +1156,31 @@ struct package_lines {
 	std::vector<world_logic_cache::file_stamp> stamps;
 	std::vector<std::string> regions;
 	std::optional<std::array<float, 3>> rotation;
+	std::optional<std::array<double, 3>> origin;
+	std::optional<std::array<float, 3>> scale;
 	std::uint64_t key{0};
 	std::vector<std::string> layers;
 };
 
-// the rotation line: three numbers, each the shortest decimal which reads back as the same float
-void read_rotation(std::string_view const Value, std::optional<std::array<float, 3>> &Rotation) {
-	std::array<float, 3> rotation{};
+// the rotation line, or that of the origin or of the scale ahead of the run: three numbers, each the shortest decimal which reads back
+// as the same number
+template <typename Number> void read_numbers(std::string_view const Value, std::optional<std::array<Number, 3>> &Result) {
+	std::array<Number, 3> numbers{};
 	auto const *position{Value.data()};
 	auto const *const last{Value.data() + Value.size()};
-	for (std::size_t axis = 0; axis < rotation.size(); ++axis) {
+	for (std::size_t axis = 0; axis < numbers.size(); ++axis) {
 		if (axis > 0) {
 			if (position == last || *position != ' ')
 				return;
 			++position;
 		}
-		auto const [end, error]{std::from_chars(position, last, rotation[axis])};
+		auto const [end, error]{std::from_chars(position, last, numbers[axis])};
 		if (error != std::errc{})
 			return;
 		position = end;
 	}
 	if (position == last)
-		Rotation = rotation;
+		Result = numbers;
 }
 
 // a stamp line: the size, the time and the hash of the text of a file (of its bytes before 21.12.2026), hexadecimal
@@ -1069,7 +1215,11 @@ void read_package_line(std::string_view const Line, package_lines &Lines) {
 	else if (key == "region")
 		Lines.regions.emplace_back(value);
 	else if (key == "rotation")
-		read_rotation(value, Lines.rotation);
+		read_numbers(value, Lines.rotation);
+	else if (key == "origin")
+		read_numbers(value, Lines.origin);
+	else if (key == "scale")
+		read_numbers(value, Lines.scale);
 	else if (key == "key")
 		std::from_chars(value.data(), value.data() + value.size(), Lines.key, 16);
 	else if (key == "layer")
@@ -1091,7 +1241,7 @@ bool read_package_file(std::string const &Folder, package_lines &Lines) {
 			line.remove_suffix(1);
 		read_package_line(line, Lines);
 	}
-	return Lines.version == package_version && Lines.rotation.has_value();
+	return (Lines.version == package_version || Lines.version == moved_package_version) && Lines.rotation.has_value();
 }
 
 // the header of the package in the folder, from its package file (whose lines go to Lines) and the text it stands for
@@ -1104,6 +1254,8 @@ bool read_header_lines(std::string const &Folder, package &Header, package_lines
 	Header.stamps = Lines.stamps;
 	Header.source = Lines.source;
 	Header.rotation = *Lines.rotation;
+	Header.origin = Lines.origin;
+	Header.scale = Lines.scale;
 	Header.key = Lines.key;
 	Header.layers = Lines.layers;
 	return true;
@@ -1333,6 +1485,23 @@ std::string kept_stands_for(std::filesystem::path const &File, std::string const
 	return StandsFor;
 }
 
+// the head of the package file: its version, body, source hash, number of runs and the transformations ahead of the run, the origin and
+// the scale of the blocks of the scenario only where it has them (version 4), as its runs are written relative to them
+std::string package_head(package const &Package) {
+	auto const moved{Package.origin.has_value() || Package.scale.has_value()};
+	auto text{std::format("// the source of a map of MaSzyna in the world format (docs/world-format-eu07.md): its regions in logic/ and the tiles of its\n"
+	                      "// surroundings in surroundings/, in the syntax of .scn,\n"
+	                      "// read in place of the includes of {}\n"
+	                      "version {}\nbody plane\nsource {:016x}\nruns {}\nrotation {} {} {}\n",
+	                      stands_for_file, moved ? moved_package_version : package_version, Package.source, Package.runs.size(), Package.rotation[0], Package.rotation[1],
+	                      Package.rotation[2])};
+	if (Package.origin.has_value())
+		text += std::format("origin {} {} {}\n", (*Package.origin)[0], (*Package.origin)[1], (*Package.origin)[2]);
+	if (Package.scale.has_value())
+		text += std::format("scale {} {} {}\n", (*Package.scale)[0], (*Package.scale)[1], (*Package.scale)[2]);
+	return text;
+}
+
 } // namespace
 
 std::string write(std::string const &Folder, package const &Package, write_counts *Counts, std::set<std::pair<bool, std::uint64_t>> const *onlyRegions) {
@@ -1355,11 +1524,7 @@ std::string write(std::string const &Folder, package const &Package, write_count
 	std::set<std::pair<bool, std::uint64_t>> regions;
 	for (auto const &part : Package.runs)
 		regions.emplace(part.surroundings, part.region);
-	auto text{std::format("// the source of a map of MaSzyna in the world format (docs/world-format-eu07.md): its regions in logic/ and the tiles of its\n"
-	                      "// surroundings in surroundings/, in the syntax of .scn,\n"
-	                      "// read in place of the includes of {}\n"
-	                      "version {}\nbody plane\nsource {:016x}\nruns {}\nrotation {} {} {}\n",
-	                      stands_for_file, package_version, Package.source, Package.runs.size(), Package.rotation[0], Package.rotation[1], Package.rotation[2])};
+	auto text{package_head(Package)};
 	if (Package.key != 0)
 		text += std::format("key {:016x}\n", Package.key);
 	for (auto const &file : Package.files)
@@ -1474,14 +1639,50 @@ struct refusal {
 	bool fault{false};
 };
 
-// standsFor: the text of the scenario there starts with the one the package stands for
-refusal refuse(std::string const &folder, package const &header, bool const standsFor, std::array<float, 3> const &rotation, world_logic_cache::load_settings const &settings,
+// the transformations ahead of its includes a package was made with
+world_logic_cache::context made_ahead(package const &header) {
+	world_logic_cache::context result;
+	if (header.origin.has_value()) {
+		result.has_offset = true;
+		result.offset_x = (*header.origin)[0];
+		result.offset_y = (*header.origin)[1];
+		result.offset_z = (*header.origin)[2];
+	}
+	if (header.scale.has_value()) {
+		result.has_scale = true;
+		result.scale_x = (*header.scale)[0];
+		result.scale_y = (*header.scale)[1];
+		result.scale_z = (*header.scale)[2];
+	}
+	result.rotation_x = header.rotation[0];
+	result.rotation_y = header.rotation[1];
+	result.rotation_z = header.rotation[2];
+	return result;
+}
+
+// the origin and the scale of the blocks of the scenario in the transformations, for the log
+std::string place_text(world_logic_cache::context const &context) {
+	std::string text;
+	if (context.has_offset)
+		text = std::format("the origin {} {} {}", context.offset_x, context.offset_y, context.offset_z);
+	if (context.has_scale)
+		text += std::format("{}the scale {} {} {}", text.empty() ? "" : " and ", context.scale_x, context.scale_y, context.scale_z);
+	return text.empty() ? std::string{"no origin or scale"} : text;
+}
+
+// standsFor: the text of the scenario there starts with the one the package stands for; ahead: the transformations of the scenario
+// there
+refusal refuse(std::string const &folder, package const &header, bool const standsFor, world_logic_cache::context const &ahead, world_logic_cache::load_settings const &settings,
                bool const absentMaps) {
 	if (false == standsFor)
 		return {std::format(R"(World source: the package "{}" stands for other includes than the scenario has here, they're read from their files)", folder)};
-	if (header.rotation != rotation)
+	if (auto const rotation{std::array{ahead.rotation_x, ahead.rotation_y, ahead.rotation_z}}; header.rotation != rotation)
 		return {std::format(R"(World source: the package "{}" was made with the rotation {} {} {} ahead of its includes, the scenario has {} {} {} there, they're read from their files)",
 		                    folder, header.rotation[0], header.rotation[1], header.rotation[2], rotation[0], rotation[1], rotation[2])};
+	// its runs are written relative to the origin and the scale ahead of them
+	if (auto const made{made_ahead(header)}; false == same_place(made, ahead))
+		return {std::format(R"(World source: the package "{}" was made with {} ahead of its includes, the scenario has {} there, they're read from their files)", folder,
+		                    place_text(made), place_text(ahead))};
 	if (absentMaps && Standalone(header)) {
 		// the source of its map, whose files aren't there to be stamped: only the settings of the load are checked
 		if (world_logic_cache::source_hash(header.files, header.stamps, settings) != header.source)
@@ -1495,7 +1696,7 @@ refusal refuse(std::string const &folder, package const &header, bool const stan
 
 } // namespace
 
-std::optional<include_substitute> substitute(std::string const &Sceneryfolder, std::string const &File, std::string_view const Text, std::array<float, 3> const &Rotation,
+std::optional<include_substitute> substitute(std::string const &Sceneryfolder, std::string const &File, std::string_view const Text, world_logic_cache::context const &Ahead,
                                              world_logic_cache::load_settings const &Settings, bool const AbsentMaps) {
 	// the packages of the file, of other scenarios too, which include the map with other directives: the one which stands for the
 	// most of the text and can be read there. a package of fewer of its includes may stand for a part of it too, but would leave the
@@ -1510,7 +1711,7 @@ std::optional<include_substitute> substitute(std::string const &Sceneryfolder, s
 	for (auto const &[folder, header] : headers) {
 		// in the bytes of the scenario, whose line ends may be other than those of the package
 		auto const length{prefix_length(Text, header.stands_for)};
-		refused = refuse(folder, header, length != std::string_view::npos, Rotation, Settings, AbsentMaps);
+		refused = refuse(folder, header, length != std::string_view::npos, Ahead, Settings, AbsentMaps);
 		if (false == refused.line.empty())
 			continue;
 		if (AbsentMaps && Standalone(header))
