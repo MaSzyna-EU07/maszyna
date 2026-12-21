@@ -76,6 +76,45 @@ struct Pull
 // the force at ForceHeight (m above the ground) that bends the pole as much as the pulls together
 double EquivalentTopForce(std::span<Pull const> Pulls, double ForceHeight);
 
+// a state a conductor is checked in: its Temperature (C) and the load of its own weight (1 bare, more under ice)
+struct WireState
+{
+	double temperature{0.0};
+	double load{1.0};
+};
+
+// the states the conductor is checked in for Temperature, as the design of a line takes them: bare at that temperature,
+// and at -5 C under the normal ice where the catalogue gives its load (more than the bare conductor's)
+std::vector<WireState> WireStates(Conductor const &Wire, double Temperature);
+
+// the least height (m) the conductor hangs at over the ground in State (LeastClearance()), in a span of Length and Rise of a
+// tension section behaving as Ruling (RulingSpan()); nullopt where it doesn't hang
+std::optional<double> ClearanceIn(Conductor const &Wire, double Ruling, WireState const &State, double Length, double Rise, double FromGround, double ToGround);
+
+// the most (N) the conductor pulls with in a tension section behaving as Ruling, of its states at Temperature (WireStates())
+double GreatestTension(Conductor const &Wire, double Ruling, double Temperature);
+
+// what a pole bears at its top as its maker gives it: the same every way for a round one, along and across the line for a
+// ZN one; Height above the ground, where the force is given
+struct PoleStrength
+{
+	double along{0.0}; // N
+	double across{0.0}; // N
+	double height{0.0}; // m
+	bool round{true};
+};
+
+// the force (N) the pulls bend the pole with at the height of its strength, and the force it bears that way
+struct Bending
+{
+	double force{0.0};
+	double bears{0.0};
+};
+
+// how the Pulls bend a pole of that Strength turned by Yaw (degrees round +y: its x along the line, z across it); nullopt
+// when the strength isn't given (a height or a force not above 0)
+std::optional<Bending> BendingOf(std::span<Pull const> Pulls, PoleStrength const &Strength, double Yaw);
+
 // the spun pole of the Length from the catalogue that holds Force at its top, the weakest (then the lightest) of those which
 // do; nullptr when none does
 SpunPole const *PickSpun(Catalog const &Catalogue, double Length, double Force);

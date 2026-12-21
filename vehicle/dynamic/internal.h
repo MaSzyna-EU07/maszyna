@@ -42,9 +42,10 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Globals.h"
 #include "utilities/Timer.h"
 #include "utilities/workerpool.h"
+#include "vehicle/dynamic/parallelchecks.h"
 #include "utilities/Logs.h"
 #include "utilities/glmHelpers.h"
-#include "Console.h"
+#include "Console/Console.h"
 #include "world/Traction.h"
 #include "audio/sound.h"
 #include "model/MdlMngr.h"
@@ -55,20 +56,21 @@ http://mozilla.org/MPL/2.0/.
 #include "application/uitranscripts.h"
 #include "input/messaging.h"
 #include "application/application.h"
-#include "vehicle/Driver.h"
 
 // Ra: taki zapis funkcjonuje lepiej, ale może nie jest optymalny
 #define vWorldFront glm::vec3(0, 0, 1)
 #define vWorldUp glm::vec3(0, 1, 0)
 #define vWorldLeft glm::cross(vWorldUp, vWorldFront)
 
-#define M_2PI 6.283185307179586476925286766559;
+// the full turn [rad]
+constexpr double two_pi { 2.0 * std::numbers::pi };
 
 TSubModel *
-GetSubmodelFromName( TModel3d * const Model, std::string const Name );
+GetSubmodelFromName( TModel3d * const Model, std::string const &Name );
 
 
-// the time spent off the track in a frame which makes it worth a warning [s]
+// the time spent off the track in a frame which makes it worth a warning [s]. the warnings go to log.txt, not to
+// errors.txt: the time the computer takes differs from run to run, two runs of the same test give the same errors.txt
 constexpr double off_track_slow { 0.02 };
 
 
@@ -85,6 +87,21 @@ void measure_off_track( neighbour_data &Neighbour, TDynamicObject const &Self, V
 
 // the two axles run on one way: the same track, and on a switch the same way of it
 bool same_way( TTrackFollower const &One, TTrackFollower const &Other );
+
+// the threads the checks of that many vehicles of the table are worth (vehicle/dynamic/parallelchecks.h): one without
+// physics.parallelchecks
+std::size_t CheckThreads( std::size_t vehicles );
+
+// the track a search along the tracks goes on to past the end of the given one, none where there is no track; the direction of
+// the search (> 0: towards point 2 of the track) turns over where the next track is joined the other way round
+TTrack const *NextTrack( TTrack const *track, int &direction );
+
+// physics.collisions.road, the contacts of a vehicle off the track with another one (vehicle_table::update_off_track_contacts()):
+// whether the other one meets it by the rules of the road collisions (vehicle/roadcontact.h), a road vehicle on its lane with the
+// road collisions acting (physics.collisions new, physics.collisions.road, crashdamage)
+bool RoadWreckMeets( TDynamicObject const &other );
+// such a road vehicle on its lane in the plan, as long as it is: it has no buffers
+derail_motion::footprint RoadPrintOf( TDynamicObject const &car );
 
 } // namespace vehicle_dynamic
 

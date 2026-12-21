@@ -54,7 +54,7 @@ bool WriteLogFlag = false;
 
 //---------------------------------------------------------------------------
 
-TController::TController(bool AI, TDynamicObject *NewControll, bool InitPsyche, bool Primary) :// czy ma aktywnie prowadzić?
+TController::TController(bool AI, TDynamicObject *NewControll, bool /*InitPsyche*/, bool Primary) :// czy ma aktywnie prowadzić?
               aiControlled( AI ),     pVehicle( NewControll )
 {
     if( pVehicle != nullptr ) {
@@ -87,9 +87,17 @@ TController::TController(bool AI, TDynamicObject *NewControll, bool InitPsyche, 
 
         // fAccThreshold może podlegać uczeniu się - hamowanie powinno być rejestrowane, a potem analizowane
         // próg opóźnienia dla zadziałania hamulca
-        fAccThreshold = is_emu() ? -0.55 : is_dmu() ? -0.45 : -0.2;
+        if( is_emu() ) {
+            fAccThreshold = -0.55;
+        }
+        else if( is_dmu() ) {
+            fAccThreshold = -0.45;
+        }
+        else {
+            fAccThreshold = -0.2;
+        }
     }
-    TrainParams = TTrainParameters("none"); // rozkład jazdy
+    TrainParams = Mtable::TTrainParameters("none"); // rozkład jazdy
     OrdersClear();
 
     if( true == Primary ) {
@@ -425,6 +433,8 @@ void TController::TakeControl( bool const Aidriver, bool const Forcevehiclecheck
         }
         aiControlled = Humandriver;
         pVehicle->Controller = Humandriver;
+        // the limits of the curves without one are the AI's (curveSpeedLimit())
+        limitCurves();
         if( aiwasdriving ) {
             // same with the headlight dimmer, which is only applied for the human driver
             sync_lights_dimmer();
@@ -443,11 +453,6 @@ Mtable::TTrainParameters const &
 TController::TrainTimetable() const {
     return TrainParams;
 }
-
-std::string TController::Relation() const
-{ // zwraca relację pociągu
-    return TrainParams.ShowRelation();
-};
 
 const std::string& TController::TrainName() const
 { // zwraca numer pociągu

@@ -99,7 +99,7 @@ while (-not $process.HasExited) {
         if ($process.PrivateMemorySize64 -gt $peak) { $peak = $process.PrivateMemorySize64 }
         if ($process.WorkingSet64 -gt $peakWorkingSet) { $peakWorkingSet = $process.WorkingSet64 }
     }
-    catch { }
+    catch { Write-Verbose "the game ended between two looks at its memory: $_" }
     if ($peak -gt $limit) { $process.Kill(); $ended = "ended: committed memory over $MemoryLimitGB GB"; $code = 3; break }
     if ((Get-Date) -gt $deadline) { $process.Kill(); $ended = "ended: over $TimeoutMinutes minutes"; $code = 2; break }
 }

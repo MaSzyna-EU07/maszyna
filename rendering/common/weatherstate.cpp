@@ -19,6 +19,9 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Timer.h"
 #include "widgets/weatherpanel.h"
 
+#include <algorithm>
+#include <array>
+
 namespace
 {
 
@@ -57,12 +60,64 @@ glm::vec3 star_color(float const Temperature)
 	glm::vec3 color;
 	color.r = (t <= 66.f) ? 255.f : 329.698727446f * std::pow(t - 60.f, -0.1332047592f);
 	color.g = (t <= 66.f) ? 99.4708025861f * std::log(t) - 161.1195681661f : 288.1221695283f * std::pow(t - 60.f, -0.0755148492f);
-	color.b = (t >= 66.f) ? 255.f : (t <= 19.f) ? 0.f : 138.5177312231f * std::log(t - 10.f) - 305.0447927307f;
+	if (t >= 66.f)
+	{
+		color.b = 255.f;
+	}
+	else if (t <= 19.f)
+	{
+		color.b = 0.f;
+	}
+	else
+	{
+		color.b = 138.5177312231f * std::log(t - 10.f) - 305.0447927307f;
+	}
 	color = glm::pow(glm::clamp(color / 255.f, glm::vec3{0.f}, glm::vec3{1.f}), glm::vec3{2.2f});
 	color /= std::max(luminance(color), 1e-3f);
 	return glm::mix(color, glm::vec3{1.f}, 0.5f);
 }
 
+// the uniforms of a layer of the clouds, in the camera's place in the noise: how much light the layer lets through
+float fill_cloud_layer(gl::cloud_layer_ubs &Target, weather_conditions const &Conditions, std::size_t const Index, glm::dvec2 const &Cloudoffset, glm::dvec3 const &Camera, glm::dvec2 const &Wind, double const Time)
+{
+	auto const &layer{Conditions.clouds[Index]};
+	auto const &genus{cloud_genus_info(layer.type)};
+	Target.heights = glm::vec4{layer.base, layer.top, 1.f / std::max(layer.top - layer.base, 1.f), static_cast<float>(layer.type)};
+	auto const shapetile{static_cast<double>(genus.cell) * SHAPE_TILE_CELLS};
+	auto const coveragetile{static_cast<double>(genus.spread) * COVERAGE_TILE_SPREADS};
+	Target.shape = glm::vec4{layer.coverage, genus.extinction * layer.density, static_cast<float>(1.0 / shapetile), genus.erosion};
+	Target.profile = glm::vec4{genus.bottom, genus.top, genus.top_variation, genus.anvil};
+	// the higher, the faster the wind carries them
+	auto const offset{Cloudoffset * (1.0 + static_cast<double>(layer.base) / 8000.0)};
+	// the camera's place in the noise, in the space stretched along the wind as the shaders take it
+	auto const place{glm::dvec2{Camera.x, Camera.z} - offset};
+	auto const along{glm::dot(place, Wind)};
+	auto const stretched{(place - Wind * along) + Wind * (along / std::max(static_cast<double>(genus.stretch), 1.0))};
+	Target.motion = glm::vec4{static_cast<float>(wrap(stretched.x, shapetile)), static_cast<float>(wrap(stretched.y, shapetile)), static_cast<float>(1.0 / coveragetile), genus.stretch};
+	// the clouds change their shapes slowly; the seed moves the layers apart in the noise
+	auto const evolution{std::fmod(static_cast<double>(Conditions.seed) * 0.6180339887 + static_cast<double>(Index) * 0.37 + Time * 0.00002, 1.0)};
+	Target.extra = glm::vec4{genus.flat ? 1.f : 0.f, static_cast<float>(evolution), static_cast<float>(wrap(stretched.x, coveragetile)), static_cast<float>(wrap(stretched.y, coveragetile))};
+	return 1.f - std::clamp(layer.coverage * genus.opacity * std::min(layer.density, 1.5f), 0.f, 1.f);
+}
+// the snow cover and the state of the rails and of the surfaces in the open, for the shaders
+template <class Weather> void fill_surface_state(gl::weather_ubs &Block, Weather const &weather)
+{
+	auto const &snow{weather.snow()};
+	auto const drifting{snow.drift_wind()};
+	auto const driftspeed{glm::length(drifting)};
+	auto const driftdirection{driftspeed > 1e-3f ? drifting / driftspeed : glm::vec2{0.f, 1.f}};
+	auto const depth{Global.gfx_snow > 0 ? snow.depth() : 0.f};
+	Block.snow_cover = glm::vec4{depth, snow.fresh(), snow.wetness(), snow.falling()};
+	Block.snow_drift = glm::vec4{driftdirection.x, driftdirection.y, snow.drift(), driftspeed};
+	Block.snow_wind = glm::vec4{snow.wind().x, snow.wind().y, snow.blowing(), Global.gfx_snow > 0 ? snow.plaster() : 0.f};
+	// the rails and the surfaces in the open, as the physics of the vehicles has them; dry and clean to the shading without
+	// gfx.wetsurfaces (apply_wet() of light_common.glsl reads the water and the ice)
+	auto const &rails{weather.rails().state()};
+	auto const wet{Global.gfx_wetsurfaces};
+	// nothing of it goes to the shaders without its switch: the surfaces with gfx.wetsurfaces, the ice of the wires with the weather
+	// in the physics (gfx::wire_ice_now())
+	Block.surface_state = glm::vec4{wet ? rails.water : 0.f, wet ? rails.ice : 0.f, wet ? rails.leaves : 0.f, gfx::wire_ice_now().ice * 1000.f};
+}
 } // namespace
 
 namespace gfx
@@ -143,22 +198,8 @@ void weather_state::update(float const Atmosphereweight, bool const Skyview, glm
 	auto const speed{glm::length(velocity)};
 	auto const wind{speed > 1e-3f ? glm::dvec2{velocity / speed} : glm::dvec2{1.0, 0.0}};
 	m_weather.cloud_wind = glm::vec4{static_cast<float>(wind.x), static_cast<float>(wind.y), speed, m_cloud_detail_scale};
-	// the snow cover
-	auto const &snow{weather.snow()};
-	auto const drifting{snow.drift_wind()};
-	auto const driftspeed{glm::length(drifting)};
-	auto const driftdirection{driftspeed > 1e-3f ? drifting / driftspeed : glm::vec2{0.f, 1.f}};
-	auto const depth{Global.gfx_snow > 0 ? snow.depth() : 0.f};
-	m_weather.snow_cover = glm::vec4{depth, snow.fresh(), snow.wetness(), snow.falling()};
-	m_weather.snow_drift = glm::vec4{driftdirection.x, driftdirection.y, snow.drift(), driftspeed};
-	m_weather.snow_wind = glm::vec4{snow.wind().x, snow.wind().y, snow.blowing(), Global.gfx_snow > 0 ? snow.plaster() : 0.f};
-	// the rails and the surfaces in the open, as the physics of the vehicles has them; dry and clean to the shading without
-	// gfx.wetsurfaces (apply_wet() of light_common.glsl reads the water and the ice)
-	auto const &rails{weather.rails().state()};
-	auto const wet{Global.gfx_wetsurfaces};
-	// nothing of it goes to the shaders without its switch: the surfaces with gfx.wetsurfaces, the ice of the wires with the weather
-	// in the physics (gfx::wire_ice_now())
-	m_weather.surface_state = glm::vec4{wet ? rails.water : 0.f, wet ? rails.ice : 0.f, wet ? rails.leaves : 0.f, wire_ice_now().ice * 1000.f};
+	fill_surface_state(m_weather, weather);
+	auto const &cloudoffset{weather.cloud_offset()};
 	for (std::size_t i = 0; i < gl::MAX_CLOUD_LAYERS; ++i)
 	{
 		auto &target{m_weather.cloud_layers[i]};
@@ -167,24 +208,7 @@ void weather_state::update(float const Atmosphereweight, bool const Skyview, glm
 			target = gl::cloud_layer_ubs{};
 			continue;
 		}
-		auto const &layer{conditions.clouds[i]};
-		auto const &genus{cloud_genus_info(layer.type)};
-		target.heights = glm::vec4{layer.base, layer.top, 1.f / std::max(layer.top - layer.base, 1.f), static_cast<float>(layer.type)};
-		auto const shapetile{static_cast<double>(genus.cell) * SHAPE_TILE_CELLS};
-		auto const coveragetile{static_cast<double>(genus.spread) * COVERAGE_TILE_SPREADS};
-		target.shape = glm::vec4{layer.coverage, genus.extinction * layer.density, static_cast<float>(1.0 / shapetile), genus.erosion};
-		target.profile = glm::vec4{genus.bottom, genus.top, genus.top_variation, genus.anvil};
-		// the higher, the faster the wind carries them
-		auto const offset{glm::dvec2{weather.cloud_offset()} * (1.0 + static_cast<double>(layer.base) / 8000.0)};
-		// the camera's place in the noise, in the space stretched along the wind as the shaders take it
-		auto const place{glm::dvec2{Camera.x, Camera.z} - offset};
-		auto const along{glm::dot(place, wind)};
-		auto const stretched{(place - wind * along) + wind * (along / std::max(static_cast<double>(genus.stretch), 1.0))};
-		target.motion = glm::vec4{static_cast<float>(wrap(stretched.x, shapetile)), static_cast<float>(wrap(stretched.y, shapetile)), static_cast<float>(1.0 / coveragetile), genus.stretch};
-		// the clouds change their shapes slowly; the seed moves the layers apart in the noise
-		auto const evolution{std::fmod(static_cast<double>(conditions.seed) * 0.6180339887 + static_cast<double>(i) * 0.37 + time * 0.00002, 1.0)};
-		target.extra = glm::vec4{genus.flat ? 1.f : 0.f, static_cast<float>(evolution), static_cast<float>(wrap(stretched.x, coveragetile)), static_cast<float>(wrap(stretched.y, coveragetile))};
-		m_average_transmittance *= 1.f - std::clamp(layer.coverage * genus.opacity * std::min(layer.density, 1.5f), 0.f, 1.f);
+		m_average_transmittance *= fill_cloud_layer(target, conditions, i, cloudoffset, Camera, wind, time);
 	}
 	if (Global.gfx_clouds <= 0)
 		m_average_transmittance = 1.f;
@@ -195,13 +219,13 @@ void weather_state::update(float const Atmosphereweight, bool const Skyview, glm
 	m_weather.weather_ambient = glm::vec4{Ambient * 1.3f, m_cloud_sky_scale};
 	m_weather.fog_volume_params = glm::vec4{0.f, FOG_VOLUME_NEAR, 1.f, 1.f};
 	m_weather.fog_volume_target = glm::vec4{1.f, 1.f, Global.gfx_fog_range, 1.f - Atmosphereweight};
+	m_weather.sky_model = glm::vec4{Global.gfx_atmosphere_spectral ? 1.f : 0.f, 0.f, 0.f, 0.f};
 
 	// the colours of the horizon: from the atmosphere on the gpu, the old fog colour otherwise
 	m_horizon_on_gpu = (Atmosphereweight > 0.f) && Skyview;
 	if (false == m_horizon_on_gpu)
 	{
-		for (auto &color : m_weather.fog_horizon)
-			color = glm::vec4{Fogcolor, 1.f};
+		std::ranges::fill(m_weather.fog_horizon, glm::vec4{Fogcolor, 1.f});
 	}
 
 	// the shadows of the clouds
@@ -245,6 +269,28 @@ bool weather_state::continuity(view_state const &Previous, glm::dvec3 const &Cam
 {
 	// a jump of the camera (another vehicle, the free camera) leaves nothing to blend with
 	return Previous.valid && glm::length(Previous.camera - Camera) < 50.0;
+}
+
+weather_state::cloud_pixels weather_state::clouds_marched(bool const Continues, glm::mat4 const &Viewtoworld) const
+{
+	// gfx.clouds.interleave: one pixel of every block of this many by this many is marched a frame, and how much of the image a pixel
+	// marched in the frame takes from it: less than with all of them marched (0.15), as there's a quarter of the samples a frame to
+	// even out the grain of the far clouds with, whose steps are the longest
+	constexpr int interleave{2};
+	constexpr float interleaveblend{0.08f};
+	constexpr float blend{0.15f};
+	// all of them when there's no history to make the image of the frame with, nor when the view turned by a good part of itself
+	// since the last frame (a view to the side of the cab, a jump of the free camera): the middle of the view was then outside the
+	// half of the last view around its middle, much of the history is missing, and the image would be made of a quarter of its
+	// pixels for the frames it takes to get sharp again
+	auto const middle{previous_clouds.projection_view * glm::vec4{glm::vec3{Viewtoworld * glm::vec4{0.f, 0.f, -1.f, 0.f}}, 0.f}};
+	if (auto const turned{(middle.w <= 0.f) || (std::max(std::abs(middle.x), std::abs(middle.y)) > 0.5f * middle.w)}; Global.gfx_clouds_interleave && Continues && (false == turned))
+	{
+		// each block in the order which leaves the pixels marched last the farthest apart
+		std::array<glm::ivec2, 4> const phases{glm::ivec2{0, 0}, glm::ivec2{1, 1}, glm::ivec2{1, 0}, glm::ivec2{0, 1}};
+		return {interleave, phases[static_cast<std::size_t>(m_frame) % phases.size()], interleaveblend};
+	}
+	return {1, glm::ivec2{0}, (Continues ? blend : 1.f)};
 }
 
 glm::vec3 weather_state::fog_jitter(bool const Temporal) const
@@ -335,10 +381,10 @@ bool weather_state::stars(float const Sunangle, double const Siderealtime, doubl
 
 void weather_state::draw_debug_ui()
 {
-	char const *fogmodes[]{"analytic (along the ray, as the old fog)", "volumetric"};
-	ImGui::Combo("fog (gfx.fog)", &Global.gfx_fog, fogmodes, IM_ARRAYSIZE(fogmodes));
-	char const *levels[]{"low", "medium", "high", "ultra"};
-	if (auto fogquality{std::clamp(Global.gfx_fog_quality, 1, 4) - 1}; ImGui::Combo("fog volume quality (gfx.fog.quality)", &fogquality, levels, IM_ARRAYSIZE(levels)))
+	std::array<char const *, 2> const fogmodes{"analytic (along the ray, as the old fog)", "volumetric"};
+	ImGui::Combo("fog (gfx.fog)", &Global.gfx_fog, fogmodes.data(), static_cast<int>(fogmodes.size()));
+	std::array<char const *, 4> const levels{"low", "medium", "high", "ultra"};
+	if (auto fogquality{std::clamp(Global.gfx_fog_quality, 1, 4) - 1}; ImGui::Combo("fog volume quality (gfx.fog.quality)", &fogquality, levels.data(), static_cast<int>(levels.size())))
 		Global.gfx_fog_quality = fogquality + 1;
 	ImGui::SliderFloat("fog volume depth, m (gfx.fog.range)", &Global.gfx_fog_range, 100.f, 10000.f, "%.0f", ImGuiSliderFlags_Logarithmic);
 	ImGui::SliderFloat("lamps in the fog (gfx.fog.lights)", &Global.gfx_fog_lights, 0.f, 4.f);
@@ -346,9 +392,9 @@ void weather_state::draw_debug_ui()
 	ImGui::Checkbox("fog blended over frames (gfx.fog.temporal)", &Global.gfx_fog_temporal);
 	ImGui::SliderFloat("share of a new frame in the fog (gfx.fog.temporal.share)", &Global.gfx_fog_temporal_share, 0.02f, 1.f);
 	ImGui::Checkbox("clouds and fog hidden by the scenery left as they were, vulkan (gfx.weather.occlusion)", &Global.gfx_weather_occlusion);
-	ImGui::Checkbox("a quarter of the clouds marched a frame, vulkan (gfx.clouds.interleave)", &Global.gfx_clouds_interleave);
-	char const *cloudlevels[]{"none", "low", "medium", "high", "ultra"};
-	ImGui::Combo("clouds (gfx.clouds)", &Global.gfx_clouds, cloudlevels, IM_ARRAYSIZE(cloudlevels));
+	ImGui::Checkbox("a quarter of the clouds marched a frame (gfx.clouds.interleave)", &Global.gfx_clouds_interleave);
+	std::array<char const *, 5> const cloudlevels{"none", "low", "medium", "high", "ultra"};
+	ImGui::Combo("clouds (gfx.clouds)", &Global.gfx_clouds, cloudlevels.data(), static_cast<int>(cloudlevels.size()));
 	ImGui::SliderFloat("cloud distance, m (gfx.clouds.distance)", &Global.gfx_clouds_distance, 5000.f, 200000.f, "%.0f", ImGuiSliderFlags_Logarithmic);
 	ImGui::Checkbox("cloud shadows (gfx.clouds.shadows)", &Global.gfx_clouds_shadows);
 	ImGui::SliderFloat("cloud shadow map, m (gfx.clouds.shadows.range)", &Global.gfx_clouds_shadows_range, 1000.f, 100000.f, "%.0f", ImGuiSliderFlags_Logarithmic);

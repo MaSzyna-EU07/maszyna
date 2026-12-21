@@ -283,7 +283,7 @@ bool physics::Vehicle::ChangeDoorControlMode(bool const State, range_t const Not
 	if (true == State)
 	{
 		// when door are put in remote control mode they're automatically open
-		// TBD, TODO: make it dependant on config switch?
+		// TBD, TODO: make it dependent on config switch?
 		OperateDoors(VehicleSide::left, true);
 		OperateDoors(VehicleSide::right, true);
 	}
@@ -444,6 +444,7 @@ bool physics::Vehicle::doors_powered() const
 // the step of the doors: the lock, the requests, the movement of the doors and their steps, the timers
 void physics::door_data::Update(StepInputs const &Inputs, double const Deltatime)
 {
+	using enum control_t;
 
 	if (range == 0.f)
 	{
@@ -451,10 +452,10 @@ void physics::door_data::Update(StepInputs const &Inputs, double const Deltatime
 	} // HACK: crude way to distinguish vehicles with actual doors
 
 	// NBMX Obsluga drzwi, MC: zuniwersalnione
-	auto const localopencontrol{false == remote_only && (open_control == control_t::passenger || open_control == control_t::mixed)};
-	auto const remoteopencontrol{open_control == control_t::driver || open_control == control_t::conductor || open_control == control_t::mixed};
-	auto const localclosecontrol{false == remote_only && (close_control == control_t::passenger || close_control == control_t::mixed)};
-	auto const remoteclosecontrol{close_control == control_t::driver || close_control == control_t::conductor || close_control == control_t::mixed};
+	auto const localopencontrol{false == remote_only && (open_control == passenger || open_control == mixed)};
+	auto const remoteopencontrol{open_control == driver || open_control == conductor || open_control == mixed};
+	auto const localclosecontrol{false == remote_only && (close_control == passenger || close_control == mixed)};
+	auto const remoteclosecontrol{close_control == driver || close_control == conductor || close_control == mixed};
 
 	is_locked = true == has_lock && true == lock_enabled && Inputs.velocity >= doorLockSpeed;
 
@@ -548,6 +549,27 @@ float physics::door_data::OpenDuration(basic_door const &door, bool const localo
 	return -1.f;
 }
 
+// the position of a folding door after deltatime of its move, in the times of the .fiz. closing, it swings to 50% and,
+// with DoorFoldHold, holds there with the wings rocking a little towards the closed door, a bit differently each time,
+// then shuts; opening, it slows down there
+float physics::door_data::moveFold(basic_door &door, bool const opening, double const deltatime) const
+{
+	if (false == door.fold.begun || door.fold.opening != opening)
+	{
+		auto const times{door_wings::fold_times_of(range, open_rate, close_rate, foldHold)};
+		door_wings::fold_rocking rocking;
+		if (false == opening && times.hold > 0.f)
+		{
+			// drawn only for a hold, so the random numbers of the vehicles without one go as they did
+			rocking.amplitude = static_cast<float>(Random(1.0, 2.5));
+			rocking.frequency = static_cast<float>(Random(0.25, 0.5));
+			rocking.phase = static_cast<float>(Random(0.0, 2.0 * std::numbers::pi));
+		}
+		door_wings::fold_begin(door.fold, door.position, range, opening, times, rocking);
+	}
+	return door_wings::fold_advance(door.fold, door.position, range, static_cast<float>(deltatime));
+}
+
 // a door and its step moved as they open or close
 void physics::door_data::Move(basic_door &door, StepInputs const &Inputs, double const Deltatime) const
 {
@@ -561,7 +583,8 @@ void physics::door_data::Move(basic_door &door, StepInputs const &Inputs, double
 			door.open_delay += static_cast<float>(Deltatime);
 			if (door.open_delay > open_delay)
 			{
-				door.position = std::min<float>(range, static_cast<float>(door.position + open_rate * Deltatime));
+				door.position = type == door_wings::fold_type ? moveFold(door, true, Deltatime) :
+				                                                std::min<float>(range, static_cast<float>(door.position + open_rate * Deltatime));
 			}
 		}
 		door.close_delay = 0.f;
@@ -572,7 +595,8 @@ void physics::door_data::Move(basic_door &door, StepInputs const &Inputs, double
 		door.close_delay += static_cast<float>(Deltatime);
 		if (door.close_delay > close_delay)
 		{
-			door.position = std::max<float>(0.f, static_cast<float>(door.position - close_rate * Deltatime));
+			door.position = type == door_wings::fold_type ? moveFold(door, false, Deltatime) :
+			                                                std::max<float>(0.f, static_cast<float>(door.position - close_rate * Deltatime));
 		}
 		door.open_delay = 0.f;
 	}

@@ -2,7 +2,9 @@
 #define STAGE_VERTEX 1
 #include "common.glsl"
 layout(location = 0) in vec3 v_vert;
+#ifndef COMPACT_VERTEX
 layout(location = 1) in vec3 v_normal;
+#endif
 layout(location = 2) in vec2 v_coord;
 
 
@@ -15,7 +17,15 @@ layout(location = 3) out vec4 f_pos;
 void main()
 {
 	// the wind blowing the span aside, and the iced wires drawn a pixel wider
-	vec3 vertex = wire_sway(v_vert, v_normal, v_coord);
+#ifdef COMPACT_VERTEX
+	// the compact layout has its normal in the tangent frame
+	vec3 vertex_normal;
+	vec4 vertex_tangent;
+	compact_frame(vertex_normal, vertex_tangent);
+#else
+	vec3 vertex_normal = v_normal;
+#endif
+	vec3 vertex = wire_sway(v_vert, vertex_normal, v_coord);
 	vec4 view = modelview * vec4(vertex, 1.0f);
 	view.xyz += wire_pixel(view.xyz);
 	f_pos = view;

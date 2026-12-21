@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "world/EvLaunch.h"
+#include <format>
 
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
@@ -22,7 +23,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/MemCell.h"
 #include "utilities/Timer.h"
 #include "utilities/parser.h"
-#include "Console.h"
+#include "Console/Console.h"
 #include "simulation/simulationtime.h"
 
 //---------------------------------------------------------------------------
@@ -43,7 +44,7 @@ int vk_to_glfw_key( int const Keycode ) {
 	} else if (Keycode <= 'z') {
 		key = static_cast<char>(Keycode - 32);
 	} else {
-		ErrorLog("unknown key: " + std::to_string(Keycode));
+		ErrorLog(std::format("unknown key: {}", Keycode));
 	}
 
 	return (int)modifier << 8 | key;

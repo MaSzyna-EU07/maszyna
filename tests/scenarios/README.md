@@ -23,8 +23,11 @@ With `--test` the simulator:
   order), not the player's own `eu07.ini` in `%APPDATA%\MaSzyna` (`~/.config/MaSzyna` on Linux),
   so a test runs the same for whoever runs it,
 - draws nothing: the null renderer loads the 3D models (the physics needs some of their
-  data) but no textures, and the window stays hidden; with `--test-no-assets` it loads even
-  less, see [Without the assets](#without-the-assets),
+  data) and reads the materials and what the files of their textures say of them, with no
+  texture made, and the window stays hidden; it takes the materials' programs from the
+  shaders of the Vulkan renderer, so the game folder needs `shaders/vk14` (the build puts it
+  there); with `--test-no-assets` it loads even less and needs no shaders, see
+  [Without the assets](#without-the-assets),
 - has no sound, no network, no python, no pause (not even one set by the scenery), and
   no crash dialog,
 - takes no input from outside: keys and mouse sent to its window, gamepad, UART (a cab
@@ -36,8 +39,11 @@ With `--test` the simulator:
   stays as it is,
 - keeps all of the above whatever the `config` block of the scenery says: the settings of the
   test mode are applied again after it,
-- runs the simulation as fast as it can in fixed steps of 0.03 s of simulation time per
-  frame (three 10 ms physics steps), whatever the real time, the time speed or the machine,
+- runs the simulation as fast as it can in drawn frames of 0.03 s of simulation time,
+  whatever the real time, the time speed or the machine. With `physics.fixedstep` (the default)
+  the simulation runs in frames of its own of 20 ms (two 10 ms physics steps), one or two of
+  them in each drawn frame in turn; with `physics.fixedstep no` each drawn frame is one frame
+  of the simulation of three 10 ms physics steps,
 - seeds its random numbers with a fixed seed unless `-seed` or `randomseed` gives one, so,
   with the fixed step above, two runs of a scenery come out the same (the physicslogs of two
   runs are byte for byte equal; a seed without the fixed step isn't enough, see
@@ -94,8 +100,8 @@ only: without it the option is an error and the key changes nothing, so a game s
 loads everything as always. A scenery's `config` block can't change it, as the scenery is loading
 with it already (it's kept as the settings files say, and the log says so). With it:
 
-- no texture nor material file is read (no texture is read in the test mode anyway, the null
-  renderer hands out an empty one), and the files of the replaceable skins aren't looked for,
+- no texture nor material file is read (the null renderer keeps the names of the materials and
+  hands out an empty texture), and the files of the replaceable skins aren't looked for,
 - no sound file is decoded: a sound whose file is there is made silent, without its data, so what
   the AI goes by stays the same (it waits for the guard's whistle only of a vehicle that has one),
 - no model of the scenery is read. An instance with a name stays in the scenery, without its
@@ -168,7 +174,7 @@ Every derailment, whatever the model (`physics.derailment new`: overturning, the
 a coupling pulling a vehicle off, the end of the track, a collision; `old` and `monitor`: the legacy draw in a curve,
 the end of the track, the gauge, a collision, a trailed switch with a movable nose), goes to the log as
 `derailment: <vehicle> derailed (<cause>) on track <track> at <speed> km/h`, once for each time a vehicle leaves the
-rails, and to the black box (record 0x38, phase 2, see `blackbox_doc.md`). A scenery that wants to react declares what
+rails, and to the black box (record 0x38, phase 2, see `docs/blackbox_doc.md`). A scenery that wants to react declares what
 it needs, nothing is made for it otherwise:
 
 ```
@@ -208,6 +214,7 @@ vehicle reads the cell of that vehicle, `<vehicle>:derailed`, not `__simulation.
 | 14 | `run_through` | it ran through a switch set the other way faster than 60 km/h (`new`, see [A switch run through](#a-switch-run-through)) |
 | 15 | `split_switch` | running onto a switch run through before from its points it ran forked on the loose blades (`new`) |
 | 16 | `flank_collision` | hit on the rails by the side or the corner of a vehicle on another track, at a switch or short of its fouling point (`physics.collisions new`) |
+| 17 | `road_collision` | a road vehicle wrecked in a road collision, with a train at a level crossing or with another road vehicle (`physics.collisions new`, `physics.collisions.road yes`) |
 
 The memory cell isn't made by the simulator because a node made at the start would take the random numbers of the
 scene and change every run of a scenery. `eu07_td_off_track_end_scenery_told` is an example.
@@ -255,7 +262,7 @@ With `physics.derailment.runthrough no` (the default) the run-through is still t
 (and by the snapshots) and given to the scenery, but the switch obeys the throws and is run over from its points as
 before.
 
-With `monitor` (the default) nothing of that happens: the log tells what `new` would do with the same
+With `monitor` nothing of that happens: the log tells what `new` would do with the same
 `physics.derailment.runthrough`, once for a switch (`derailment monitor: switch <name> was run through,
 physics.derailment new refuses its throws`, `derailment monitor: <vehicle> ran onto switch "<name>" from its points, run
 through before: ...`, both with `physics.derailment.runthrough yes` only; `derailment monitor: <vehicle> derailed running
@@ -271,10 +278,32 @@ a driver isn't watched, and neither is a signal the driver never scanned (a trai
 100 km/h 150 m before a signal at stop got past it before its AI first looked ahead; at
 60 km/h it was caught). Outside the test mode the same is written to the log, nothing more.
 
+### A derailer
+
+A derailer ("wykolejnica", `kolejowe/wyk_tymcz_1l.inc` say) is an ordinary short track, some 4 m. The event
+`switch <delay> <track> 1` closes it: the track gets the damage flag of no rails (128), a rail vehicle on it derails
+(`Bad driving: <vehicle> derailed due to end of track`, cause 3 `end_of_track`, with `physics.derailment new` it then
+runs straight on off the rails on the ground), and the AI sees a speed of 0 on it. `switch <delay> <track> 0` opens it
+again. A vehicle derails as soon as either of its bogies (the outer axles of the simulation) gets onto a closed
+derailer; until 2026-12 only the axle the vehicle is tied to counted, the trailing one in the direction of travel,
+which ran a bogie spacing (8.55 m on an EU07, 19.5 m on a coach) past the derailer first. The free end of a track
+(the piece the simulation makes past it, `auto_null`) still counts under the tied axle only, so that a vehicle standing
+over the end of its track at the start doesn't derail.
+
+The cases on `td_derailer.scn` (a derailer of 4 m of its own in the fields of td.scn) check it:
+`eu07_td_derailer_closed` (an EU07 with no driver at 15 km/h derails with its middle half a bogie spacing before the
+derailer, check `derails_at`), `_closed_old` (the same with `physics.derailment old`), `_closed_turned` (the EU07
+running rear first), `eu07_td_derailer_push` and `_push_other_end` (an EU07 pushing three coaches onto it, from either
+end: the first coach derails, the rest stays on the rails), `eu07_td_derailer_opened` (opened again before the train
+gets there: nothing derails), `sm42_td_derailer_ai_stops` (the AI stops before a closed derailer) and
+`sm42_td_derailer_ai_waits_opened` (with the shunting signal of the include by it, the AI goes on once it opens). A
+derailer of 4 m without the signal, opened again, leaves the AI standing before it (also on the build of 2026-11-27;
+with a derailer of 20 m it goes on): not a case yet.
+
 ## Building the caches of the world format
 
 ```
-eu07 --build-caches <scenario.scn> [-ini <settings file>] [--test-wall-timeout <seconds>]
+eu07 --build-caches <scenario.scn> [--keep-binary-terrain] [-ini <settings file>] [--test-wall-timeout <seconds>]
 ```
 
 builds the caches of the world format of a scenario for the release packages, which carry them while the
@@ -284,7 +313,12 @@ with all that the test mode turns off, which loads the scenario from its files w
 
 - the logic cache, `<scenario>.logic.eu07`, and the files of the segments it shares with other scenarios,
   `logic/<hash>.tape.eu07`, even when they are current,
-- the packages of the maps of the scenario, `source/<file>.eu07/`, read with `world.source`.
+- the packages of the maps of the scenario, `source/<file>.eu07/`, read with `world.source`,
+- with `world.terrain` in the settings, the cache of the shapes `<scenario>.shapes.eu07` (and with its heights
+  `<scenario>.heights.eu07`), as a game load with it writes them. The packages then come from a pass of their own:
+  the run starts itself again with `--world-source-only` ahead of its load, and that pass loads the scenario
+  without `world.terrain`, as a `world.source` load that reads the packages does, writes only the packages and logs
+  to its own files in `logs/`. When it ends with `run again` (it wrote the `.sbt`), so does the run.
 
 It ends once the scenario is loaded, with no simulation, and its `test: ...` line lists what it wrote: the exit
 code is `pass` (0) when all of it was written, `error` (14) when anything failed or nothing was written. The
@@ -294,15 +328,18 @@ assets are loaded (the terrain is a part of the caches), so it can't go with `--
 The caches stand for the settings they were recorded with (`loadtraction`, `file.binary.terrain` and whether
 the binary terrain file of the scenery, `<scenario>.unbounded.sbt`, is there), so it is run with the `eu07.ini`
 the package ships. A scenery that gets an `.sbt` in a game run (with `file.binary.terrain yes`) gets it here
-too, as the caches stand for a load with it, the one a player has from the second start on. When there is no
-usable `.sbt` yet, the run writes it and nothing else, and ends with `run again` (16): the next run loads the
-scenery with the `.sbt`, writes the caches, removes the `.sbt` and ends with `pass`, its `test: ...` line
-naming the `.sbt` it removed. So the release tool runs it until it ends with anything but 16, twice at most.
+too, as the caches stand for a load with it. The run writes that `.sbt` itself: one it finds is removed before
+the load (it may be older than the scenery, or written by an older exe), unless `--keep-binary-terrain` says
+it is to be trusted, or the load writes none (`file.binary.terrain no`, `world.planet`), which leaves it there. The run that writes the `.sbt` writes nothing else and ends with `run again` (16): the
+next run, with `--keep-binary-terrain`, loads the scenery with that `.sbt`, writes the caches, keeps the `.sbt`
+and ends with `pass`, its `test: ...` line naming the `.sbt` kept. So the release tool runs it once, and when
+that ends with 16, once more with `--keep-binary-terrain` added. The editor's compile after a save always
+passes `--keep-binary-terrain`: the `.sbt` there is the player's own, written by their game.
 
-The `.sbt` isn't a part of the package. The run draws nothing (the null renderer loads no textures), so the
-`.sbt` it makes would show the translucent textures (`@` in the name) opaque and repeat the clamped ones
-(`:s`, `:t`). A player's game writes its own on the first start, which reads the scenery from its files
-and leaves the caches of the package as they are; from the second start on they're current. A load that
+The `.sbt` is a part of the package, so the caches are current from a player's first start. The run draws
+nothing, but its null renderer reads the materials and what the files of their textures say of them, as the
+drawing renderers do, so its `.sbt` is the one a player's game writes: the translucent textures (`@` in the
+name) and the clamped ones (`:s`, `:t`) come out the same. A load that
 writes the `.sbt` writes no logic cache, as one recorded without the `.sbt` would be out of date at once.
 One scenario per run, so that a large scenery leaves nothing behind in memory for the next one.
 
@@ -320,7 +357,11 @@ eu07 -s <scenery.scn> [--snapshot-at <seconds> <file>]... [--load-snapshot <file
 - `--snapshot-at <seconds> <file>` writes a snapshot once the simulation has run that long and goes on. The
   time is the simulation time since the scenery started, which a run loaded from a snapshot carries on with
   (a snapshot taken at 600 s and loaded starts at 600 s, so `--snapshot-at 900` is written 300 s later). The
-  switch can be given several times.
+  switch can be given several times. With `physics.fixedstep` (the default) it's written at the end of a drawn
+  frame, once that frame has run all its frames of the simulation, not between them: the first such end at that
+  time or later. The snapshot keeps the time the drawn frames gave which the simulation hadn't yet run in its
+  frames (`frameleftover` of its header, 0 without `physics.fixedstep`), and a run loaded from it starts its frames from there, so they fall
+  between its drawn frames where they fell in the run it was taken in.
 - `--load-snapshot <file>` puts the snapshot over the scenery given with `-s` once it has loaded. Without
   `-seed` the random seed is taken from the snapshot, so the scenery loads the way it did then; without
   `-v` the player starts in the vehicle they were in. A file the reader finds damaged (an entry cut short, or
@@ -418,8 +459,10 @@ the speeds, the pressures and the moments the AI decides things. Two runs of one
 one seed then drift apart, the more so on a busy machine.
 
 - The test mode (`--test`, what `run.py` runs by default) sets a fixed step itself: 0.03 s of
-  simulation time per frame, three 10 ms steps, whatever the wall clock
-  (`Timer::set_fixed_step()` in `driver_mode::enter()`). A case run twice with the same
+  simulation time per drawn frame, whatever the wall clock (`Timer::set_fixed_step()` in
+  `driver_mode::enter()`). With `physics.fixedstep` (the default) the simulation runs it in its
+  own frames of 20 ms (two 10 ms steps), and the time a drawn frame leaves over goes to the next
+  one; with `physics.fixedstep no`, in three 10 ms steps. A case run twice with the same
   `--seed`, or with none, comes out the same. This is the way to repeat a run.
 - `--watch` doesn't use the test mode: it runs on the wall clock, so a watched run isn't
   repeatable, seed or not. Use it to look at a case, not to repeat one.
@@ -496,6 +539,7 @@ to `logs/`.
 | `vars` | values for `{{name}}` in the fragment; a list becomes one line per item |
 | `timetable` | a timetable file in `cases/` for a trainset of the fragment, for a train whose timetable no scenery of the game has: copied to the game's `scenery/` dir as `autotest_<case>.txt` for the run and removed after it; the fragment names it `{{timetable}}` |
 | `vehicle_variants` | vehicles of the case's own, made from those of the game, e.g. with a `.fiz` key the game's data doesn't have yet: a list of `{ "name": ..., "from": "<dir>/<type>", "replace": [[old, new], ...] }`. For the run the vehicle's `.fiz`, with the literal replacements (an `old` it doesn't have is an error), and its `.mmd` are copied beside it in the game's `dynamic/` dir as `autotest_<case>_<name>` and removed after it; the fragment names the type `{{variant_<name>}}`, e.g. `dynamic pkp/et42_v2 112e-014-a {{variant_a}} ...`. The copy of the `.mmd` has the name of the vehicle it is made from in place of `(p2)`, the type name the simulator hands it, which some pass on to the include that names the model. An optional `"fiz_from": "<dir>/<file>"` copies that file instead of the vehicle's own `.fiz`, named in full, e.g. `pkp/e6act_v2/e6acta.fiz.inc` for a vehicle whose `.fiz` only includes it (`e6actad.fiz`); the `.mmd` still comes from `from`. Keys for a section of the included file can't go after the include on a line of their own: a second `Power:` line loads the power source anew. Likewise an optional `"mmd_from": "<dir>/<file>"` copies that file instead of the vehicle's own `.mmd` (e.g. `pkp/e6act_v2/e6acta.mmd.inc`), and `"mmd_replace": [[old, new], ...]` are literal replacements in the copy of the `.mmd`, e.g. sounds the game's data doesn't have yet; a `.mmd.inc` copied so takes no parameters, so `(p1)` and the like have to be replaced by the values its vehicle's `.mmd` gives them |
+| `file_variants` | files of the case's own, made from those of the game, e.g. a text model with a typo the shipped data doesn't have: a list of `{ "name": ..., "from": "<top dir>/<path>", "replace": [[old, new], ...] }`, `from` relative to the game dir (`models/kolejowe/biuro_placowe01.t3d`). For the run the file, with the literal replacements (an `old` it doesn't have is an error), is copied beside it as `autotest_<case>_<name>` with its extension, and removed after it with whatever the simulator made of it there (a converted `.e3d`); the fragment names it `{{file_<name>}}`, the path without the top dir as the scenery gives it (`kolejowe\autotest_<case>_<name>.t3d`) |
 | `expect` | the result the test mode should end with: `pass`, `fail`, `signal_passed_at_danger`, `timeout`, `standstill`, `error` or `derailment`, or `wall_timeout` for the timeout of the real time watchdog (the timeout code with a verdict saying it was the real time; a case expecting `timeout` fails on it). Default `timeout` for a case with `duration`, else `pass` |
 | `duration` | seconds of simulation to record: the test timeout of the run (`--test-timeout`) |
 | `timeout` | wall-clock seconds before giving up, loading included: the simulator's `--test-wall-timeout` (default 600) |
@@ -550,6 +594,28 @@ the td/rozklad train, an EU07 with three coaches, with its head 80 m past the W4
 under the consist, behind the head, and the driver still counts Stacja1 and leaves at 10:35, since the scan of the
 route begins at the last vehicle and keeps a W4 behind the head.
 
+`td_loop_red_signal_moving.scn` puts the train on td's loop back towards Stacja1, its head 10 m past point 1 of
+`tdo_n240`, running at `vars.velocity` km/h towards the entry signal `stacja1_p` at stop, about 763 m ahead (the
+trainset is `reversed`, so its velocity is negative; placed with a velocity below 1 the vehicle with the driver starts
+with the independent brake full on, which the AI wants there anyway; the second EU07, with nobody in it, starts
+released). `eu07x2_td_control_coupled_red_signal` runs two EU07 coupled by control (flag 7) from 90 km/h,
+`eu07_td_loop_red_signal_moving` one EU07. The AI used to brake the two with the independent brake of the occupied one,
+which leaves the other unbraked (eu07/maszyna#733): with 4 bar in the cylinders they slowed at 0.33-0.37 m/s2 against
+0.62 of one EU07 and passed the signal at 31 km/h. With the train brake they stop after 756 m, one EU07 after 758 m.
+`eu07x2_td_reverse_cold_start` is the reversing case of #733 with the two EU07 (fragment `td_switch_run_through.scn`):
+they stand cold on track 1 of Stacja1, leave through zwr02, stop before the memory cell at stop at z 1500, change
+direction (the AI moves into the other cab) and back onto track 1. They move off with the control reservoirs of their
+distributors at 3.0-3.5 bar, and a service application of the train brake doesn't brake them until the pipe drops below
+that: braked with the train brake from the start they passed the cell at 34 km/h. Keeping the independent brake while a
+control reservoir is short, they stop before the cell (the run is staging's up to 334 s) and, with the train brake once
+the reservoirs are charged, in front of `stacja1_p` after reversing; on staging, braked with the independent brake of
+the occupied EU07 all the way, they passed `stacja1_p` at stop at 23 km/h.
+`eu04x2_td_control_coupled_red_signal` runs two EU04, from 60 km/h. Their Westinghouse valves have no control reservoir:
+they go by the auxiliary one, which follows the pipe down as the brake applies. Taken for a reservoir not charged yet, it
+made the AI stop at the first stage and go over to the independent brake of the occupied EU04 (from 0 to full at 10 km/h,
+the pipe at 4.1 bar). The case checks that the independent brake stays as it is while the train brake is applied, not
+only that the pair stops: it stops in front of the signal either way.
+
 `eu07_coaches_td_timetable` is the timetable case with the EU07 and three coaches, a train that brakes with the train
 brake, beside the light EU07 and the SN61 alone, which brake with the independent brake. The `*_td_downgrade_w4_signal`
 cases (fragment `td_downgrade_w4_signal.scn`, timetable `td_downgrade.txt`) run on a line the fragment adds beside the
@@ -595,12 +661,12 @@ the train rolls back meanwhile.
 
 | case | fragment | train | what it shows |
 | --- | --- | --- | --- |
-| `et41_coal_td_downgrade_restriction` | `td_downgrade_restriction.scn`: 600 m level, 3500 m down 20 per mille, 20 km/h from 1500 to 1900 m down, the signal 3000 m down | ET41, 25 coal wagons 412W with 40 t each, G (about 1670 t) | passes: through the restriction at 10.5 km/h at the lowest, stops at the signal (3078 m) |
+| `et41_coal_td_downgrade_restriction` | `td_downgrade_restriction.scn`: 600 m level, 3500 m down 20 per mille, 20 km/h from 1500 to 1900 m down, the signal 3000 m down | ET41, 25 coal wagons 412W with 40 t each, G (about 1670 t) | since `physics.fixedstep` (#654) fails with the fixed seed: dips to 4.4 km/h in the restriction, then stops at the signal (3085 m). With 52 other seeds it stays at 10.4 km/h or more in 50 and dips to 7.3 and 0.2 km/h in two; the cause of the dips isn't known |
 | `et22_764_td_downgrade_restriction` | the same | ET22, 20 heavy wagons 764 with 84 t each (about 2650 t) | `xfail`: dips to 8.5 km/h in the 20 km/h restriction (below the 10 km/h #263 counts as a defect); it doesn't stop |
 | `st43_steel_td_downgrade12_long` | `td_downgrade12_long.scn`: 900 m level, 6500 m down 12 per mille, no wire, the signal 6000 m down | ST43, 45 coil wagons 425S, G | passes: holds 35-37.5 km/h of the 40 all the way down, never below 20 km/h, stops at the signal |
 | `et41_coal_td_upgrade_start` | `td_upgrade_signal_start.scn`: 600 m level, 2500 m up 10 per mille, a signal 1000 m up that clears at 10:42, another 2300 m up | the ET41 with 25 coal wagons | passes: stops at the first signal with the whole train on the gradient, moves off 4.7 s after it clears, 10 km/h after 52 s, rolls back 0.04 m |
 | `eu07a_coaches_td_upgrade_long` | `td_upgrade_long.scn`: 600 m level, 5500 m up 10 per mille, the signal 5300 m up | EU07A (303E), 8 coaches (about 360 t), passenger timetable at 80 km/h | passes: 80 km/h at 1430 m, never below 73.8 km/h on the climb |
-| `et41_coal_td_slippery_start` | `td_level_signal.scn`: 2100 m level, the signal 1000 m ahead | ET41, 25 coal wagons with 60 t each (about 2170 t), `friction 0.3` | passes with the fix of this branch: gets going and stops at the signal (1082 m, at 392 s); before it, 395 slips in 1500 s and 75 m |
+| `et41_coal_td_slippery_start` | `td_level_signal.scn`: 2100 m level, the signal 1000 m ahead | ET41, 25 coal wagons with 60 t each (about 2170 t), `friction 0.3` | passes with the fix of this branch: gets going and stops at the signal (1082 m, at 416 s); before it, 395 slips in 1500 s and 75 m |
 
 What the AI still does with heavy trains, without a case that fails on it:
 
@@ -649,6 +715,14 @@ with no overhead wire, 400 m off the line of td.scn (every track of td.scn is un
 an ET21 and its AI driver on it. The pantographs go up and find no wire, so the locomotive can't
 start: the driver has to say so in the log, once, naming the locomotive and where it stands, and
 not mistake it for a wire without voltage. It ends on the standstill.
+
+`eu07_td_catenary_entries` (fragment `td_catenary_entries.scn`) is its opposite under the wires of the catenary: 1 km of
+track of its own, 400 m off the line of td.scn, under a chain of 21 suspensions given by their points (`node ... suspension`
+and `node ... chain` entries, not `traction` nodes), with no power source of the chain's name, so that the chain is at its
+nominal voltage. An EU07 with an AI driver stands on it, shunting, and a shunting signal (ShuntVelocity 20) lets it go: the
+log has to show the catenary linked, the pantographs must find the wire, and the locomotive has to take power and start.
+`eu07_td_catenary_entries_planet` is the same with `world.planet yes`, where the catenary was once left out and the locomotive
+waited for the voltage for good.
 
 The `eu07_td_off_track_*` cases run with `physics.derailment new`, where a derailed vehicle leaves the track and
 moves on the ground by itself (`vehicle/derailmotion.h`); they check what the black box records of it with
@@ -767,6 +841,15 @@ brake of the Vectron switched on), and `event0` of the track gives the driver `O
 starts up, charges the brake pipe and leaves on time (the stop after 209 s and 1393 m); without the `H`
 the pipe stays below 1 bar and the case ends as a standstill after 300 s.
 
+`eu07_td_leaked_pipe_start` and `sm42_td_leaked_pipe_start` (fragment `td_leaked_pipe.scn`) are an EU07 and an SM42,
+both with the FV4a handle and the LSt valve, with three coaches, standing cold as in `td_cold_timetable.scn`, but the
+order to run as a train comes only at 10:44 (`vars.order_time`), 10 minutes in. Until then nothing feeds the brake
+pipe, which is empty after 30 s, far below the 2.75 bar under which the FV4a of an LSt locomotive is cut off the main
+reservoir (`lock_old` in `MainValveSupply`). The AI lifts that with the brake releaser, which it works while the pipe
+is under 3 bar (`brake_releaser::decide`): both charge the pipe, leave (20 km/h after 661 s and 655 s) and stop at
+Przystanek after 1392 m. `test.standstill 900` keeps the standing from ending the test, and the cases end at 820 s,
+after the stop and before the next leg.
+
 `eu07_td_reinspect_brakes_after_coupling` (fragment `td_reinspect_brakes.scn`, eu07/maszyna#350 and #282) is about the
 wagon inspector of the AI (`TController::AutoRewident()`) on a train formed by coupling. An EU07 stands cold on the line
 from Stacja1 (`koniec`) and a cut stands 45 m ahead of it, braked, with nobody in it: 16 coaches with P alone (BDhpumn)
@@ -851,10 +934,10 @@ axles that come to the points after the throw take the other way. Two axles that
 two ways run forked, the vehicle between them (its bogies) or two coupled vehicles; the log tells
 (`Switch "<switch>" thrown under <vehicle>: running forked, ...`). Once the bogies turn under the body more than in the
 tightest curve the vehicle runs through (`Rmin` of its definition, 80 m for the bdhpumn coach; 150 m without one), or
-the coupled ends are more than the 0.45 m of the buffer heads apart sideways, `physics.derailment new` derails the
-vehicle (`Bad driving: <vehicle> derailed running forked, ...`): its brake hoses tear and the train stops in
-emergency. With `monitor` (the default) the log tells it once (`derailment monitor: <vehicle> derailed running forked,
-...`) and the vehicle runs on forked, as before. The facing cases turn on the speed table of the AI in the log
+the coupled ends are more than the 0.45 m of the buffer heads apart sideways, `physics.derailment new` (the default) derails
+the vehicle (`Bad driving: <vehicle> derailed running forked, ...`): its brake hoses tear and the train stops in
+emergency. With `monitor` the log tells it once (`derailment monitor: <vehicle> derailed running forked, ...`) and the
+vehicle runs on forked, as before; the cases without `_derails` set `monitor` for that. The facing cases turn on the speed table of the AI in the log
 (`debuglog 11`) to check the route it traces; `on_track` leaves out the vehicle that runs forked (`exclude`).
 
 | case | throw | result |
@@ -895,12 +978,12 @@ event checks the switch and the way in the cell.
 
 | case | what | result |
 | --- | --- | --- |
-| `eu07_td_switch_run_through_trailing` | the timetable train (EU07 and three coaches) runs through at 40 km/h | stays on the rails, the switch is told run through, the scenery is told; stops at Przystanek after 1403 m |
+| `eu07_td_switch_run_through_trailing` | the timetable train (EU07 and three coaches) runs through at 40 km/h; `physics.derailment monitor` | stays on the rails, the switch is told run through, the scenery is told; stops at Przystanek after 1403 m |
 | `eu07_td_switch_run_through_trailing_new` | as above, `physics.derailment new` and `physics.derailment.runthrough yes`; the switch thrown back to track 2 under the coaches once the locomotive is on the line | under 60 km/h it stays on the rails; the throw is refused, the coaches go on along track 1 |
-| `eu07_td_switch_run_through_backs` | an EU07 alone runs through at 26 km/h, stops on the line before a memory cell at stop at z 1500, changes direction and backs over `zwr02` from its points; `physics.derailment.runthrough yes` | `monitor`: backs onto track 1 on the rails, the log tells what `new` would do; passes on `tdo_n1744` |
-| `eu04x2_td_reverse_cab_change` | two EU04 coupled by control (independent valves worked by time) leave track 1 through `zwr02` set for them, stop before the memory cell at stop at z 1500 and change direction: the AI moves into the other EU04 and takes over its valve | `xfail` (#733): backing, it runs on past `stacja1_p` at stop; two EU07 do the same on staging |
+| `eu07_td_switch_run_through_backs` | an EU07 alone runs through at 26 km/h, stops on the line before a memory cell at stop at z 1500, changes direction and backs over `zwr02` from its points; `physics.derailment monitor` and `physics.derailment.runthrough yes` | backs onto track 1 on the rails, the log tells what `new` would do; passes on `tdo_n1744` |
 | `eu07_td_switch_run_through_backs_new` | as above, `physics.derailment new`, `physics.derailment.runthrough` left at `no` | the run-through is told, the blades aren't pushed over: backs onto track 1 on the rails; passes on `tdo_n1744` |
 | `eu07_td_switch_run_through_backs_derails` | as above, `physics.derailment new` and `physics.derailment.runthrough yes` | its leading wheel pushes the loose blades to track 2, the rear bogie takes it: forked, it derails (`split_switch`) at 32 km/h, which ends the test |
+| `eu04x2_td_reverse_cab_change` | two EU04 coupled by control (independent valves worked by time) leave track 1 through `zwr02` set for them, stop before the memory cell at stop at z 1500 and change direction: the AI moves into the other EU04 and takes over its valve | `xfail` (#733): backing, it runs on past `stacja1_p` at stop; two EU07 do the same on staging |
 
 ### Snapshot cases
 
@@ -1007,6 +1090,8 @@ the row instead, logged by builds from this branch on.
 - `max_speed` `limit`, `tolerance`: never goes faster than `limit + tolerance`.
 - `brakes` `min_pressure`: after moving off, brake cylinder pressure reaches `min_pressure` bar
   (physicslog pressures are in bar whatever its header says; the brake pipe runs at 5.0).
+- `train_brake_alone` optional `min_applications` (1), `moving_speed` (2): the train brake is applied at least
+  `min_applications` times above `moving_speed`, and while it's applied the independent brake isn't applied any further.
 - `stops` `moving_speed`, `stop_speed`, `hold`, optional `min_distance`, `max_distance`, `max_time`,
   `nth`: after reaching `moving_speed`, stays at or below `stop_speed` for `hold` seconds; with the
   distances, that stop has to be between them (metres travelled, as in `distance`), with `max_time`
@@ -1015,8 +1100,8 @@ the row instead, logged by builds from this branch on.
 - `stays_stopped` `moving_speed`, `stop_speed`: after moving off and stopping, never goes
   above `stop_speed` again.
 - `distance` `min`, `max`: total distance travelled. The physicslog has no position, so the
-  distance comes from integrating the speed; on td.scn every vehicle's first stop after
-  Stacja1 came out at 1400 m (+-4), and the red signal stop at 140 m.
+  distance comes from integrating the vehicle speed (the wheel speed would count the slip of the
+  wheels as way); on td.scn every vehicle's first stop after Stacja1 came out at 1400 m (+-4), and the red signal stop at 140 m.
 - `slips` `within`: the lead vehicle's wheels slip or lock at some point (within `within`
   seconds if given), so a slippery rail case does what it's meant to.
 - `slip_clears` `moving_speed`, `stop_speed`, `within` (*vehicle speed*): once stopped after
@@ -1074,6 +1159,9 @@ the row instead, logged by builds from this branch on.
   `physics.derailment new` the black box has the vehicle leave the track and come to rest off it; at rest its
   distance from the axis of the track (either side) and the distance it went on the ground are within the
   bounds, and it lies on its side, or not, as `lying` says.
+- `derails_at` `vehicle`, `point` (`[x, z]` of the scenery), `max_distance`: the black box has the vehicle
+  derail (with either derailment model) with its middle within `max_distance` metres of the point, in the plan:
+  where along the track it ran off the rails, e.g. at a closed derailer with its leading axle.
 - `consist_folds` `vehicles` (the names of the train front to back, comma separated), `min_bend`, optional
   `min_folds` (1), `alternate`, `both_sides`: with `physics.derailment new` the train came to rest folded up off
   the track: at least `min_folds` of the bends between neighbours at rest (the angle between their headings in the
@@ -1107,8 +1195,7 @@ the row instead, logged by builds from this branch on.
 
 New check types go in `CHECKS` in `run.py`; each gets the physicslog rows and the check's
 parameters and returns `(passed, detail)`. Checks on the log go in `LOG_CHECKS` and get the
-text of `log.txt` instead of the rows. Checks on the black box (`blackbox_doc.md` in the root of
-the repo; the simulator writes it along with the physicslogs) go in `BLACKBOX_CHECKS` and get
+text of `log.txt` instead of the rows. Checks on the black box (`docs/blackbox_doc.md`; the simulator writes it along with the physicslogs) go in `BLACKBOX_CHECKS` and get
 what `read_blackbox()` read of it: the names of the vehicles, the coupling records, and the
 states of each vehicle from the `vehicles` records (position, speed, driver; a vehicle is listed
 when it moved, changed speed or got another driver, and all of them every 60 s). A check

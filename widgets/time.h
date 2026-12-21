@@ -1,3 +1,5 @@
+#pragma once
+
 #include "application/uilayer.h"
 #include "utilities/translation.h"
 #include "input/command.h"
@@ -9,7 +11,7 @@ namespace ui
 // falls, the visibility and the snow lying set by hand
 class time_panel : public ui_panel
 {
-	command_relay m_relay;
+	[[no_unique_address]] command_relay m_relay;
 
 	int minute{0}; // of the day
 	int day{1};

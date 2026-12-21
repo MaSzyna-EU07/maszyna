@@ -4,12 +4,16 @@
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include <algorithm>
+#include <array>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <format>
 #include <fstream>
 #include <iostream>
+#include <iterator>
 #include <regex>
 #include <sstream>
 #include <string_view>
@@ -129,8 +133,20 @@ char const *stage_name(gfx::shader_stage const Stage)
 	return "vert";
 }
 
-// Mode: the options of glslangValidator (empty: glsl of opengl, compiled from the source as the game does)
-bool check_text(gfx::shader_source const &Source, std::string const &Mode)
+// the SPIR-V glslangValidator wrote into the file, as words
+std::vector<std::uint32_t> read_spirv(std::string const &Path)
+{
+	std::ifstream file(Path, std::ios::binary);
+	std::vector<char> const bytes{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
+	std::vector<std::uint32_t> words(bytes.size() / sizeof(std::uint32_t));
+	if (false == words.empty())
+		std::memcpy(words.data(), bytes.data(), words.size() * sizeof(std::uint32_t));
+	return words;
+}
+
+// Mode: the options of glslangValidator (empty: glsl of opengl, compiled from the source as the game does). Spirv: when given, the
+// SPIR-V it compiled to (Mode compiles to SPIR-V then)
+bool check_text(gfx::shader_source const &Source, std::string const &Mode, std::vector<std::uint32_t> *Spirv = nullptr)
 {
 	if (ErrorLogged)
 	{
@@ -161,7 +177,42 @@ bool check_text(gfx::shader_source const &Source, std::string const &Mode)
 			std::cerr << " " << i << ": " << Source.files[i];
 		std::cerr << ")" << std::endl;
 	}
+	else if (Spirv != nullptr)
+	{
+		*Spirv = read_spirv(output.path());
+	}
 	return ret == 0;
+}
+
+// the locations the compact vertex layout gives (gl::program::ReadsCompactLayout(), compact_locations of vulkan14indirect.cpp): the
+// position, the texture coordinates, the user data and the tangent frame as a quaternion
+constexpr std::array<std::uint32_t, 4> compact_locations{0, 2, 4, 5};
+
+// whether a vertex shader reads the normal or the tangent of basic_vertex (v_normal, v_tangent at the locations 1 and 3), as the
+// shaders which draw the geometry of the banks do. the renderers draw the EU07M models and the shapes of the scenery from banks of the
+// compact layout with the COMPACT_VERTEX variant of the program bound, and turn the compact layout off for the session when that
+// variant reads what the layout doesn't give
+bool reads_basic_frame(gfx::shader_stage const Stage, std::string const &Text)
+{
+	static std::regex const basicframe{R"(\bv_(normal|tangent)\b)"};
+	return (Stage == gfx::shader_stage::vertex) && std::regex_search(Text, basicframe);
+}
+
+// the COMPACT_VERTEX variant of a shader compiled to SPIR-V (Mode). Frame: the shader reads the normal or the tangent of basic_vertex
+// (reads_basic_frame()), and its variant has to read only the locations of the compact layout
+bool check_compact_variant(gfx::shader_source const &Variant, std::string const &Mode, bool const Frame)
+{
+	std::vector<std::uint32_t> spirv;
+	if (false == check_text(Variant, Mode, &spirv))
+		return false;
+	if (false == Frame)
+		return true;
+	auto const inputs{gfx::SpirvInputLocations(spirv)};
+	if (std::ranges::all_of(inputs, [](std::uint32_t const Location) { return std::ranges::find(compact_locations, Location) != compact_locations.end(); }))
+		return true;
+	std::cerr << std::endl << "the COMPACT_VERTEX variant reads a location the compact layout doesn't give (1, 3: the normal and the tangent of basic_vertex); "
+	          << "a vertex shader which reads them needs a COMPACT_VERTEX path that takes them from compact_frame()" << std::endl;
+	return false;
 }
 
 void set_features(bool const Enabled)
@@ -201,6 +252,21 @@ bool check_ogl46(std::string const &Name)
 		if (!check_text(source("#define MODEL_DRAWS 1\n", gl::glsl_common + gl::glsl_settings_defines()), {}))
 			suc = false;
 	}
+	// the compact vertex layout of EU07M models and of the shapes of the scenery, alone and with the multi draws, as
+	// gl::program::CompactLayout() puts the definition before the vertex shaders; in SPIR-V too, for the locations it reads
+	auto const text{source({}, {}).text};
+	if (bool const frame{reads_basic_frame(stage, text)}; frame || ((stage == gfx::shader_stage::vertex) && (text.find("COMPACT_VERTEX") != std::string::npos)))
+	{
+		std::cout << "done, compact vertices..." << std::flush;
+		set_features(true);
+		for (std::string_view const defines : {"#define COMPACT_VERTEX 1\n", "#define MODEL_DRAWS 1\n#define COMPACT_VERTEX 1\n"})
+		{
+			if (!check_text(source(std::string{defines}, gl::glsl_common + gl::glsl_settings_defines()), {}))
+				suc = false;
+			if (frame && !check_compact_variant(source(std::string{defines}, {}), "-G", true))
+				suc = false;
+		}
+	}
 
 	std::cout << "done, spir-v..." << std::flush;
 	if (!check_text(source({}, {}), "-G"))
@@ -225,6 +291,18 @@ bool check_vk14(std::string const &Name)
 		std::cout << "done, no motion output..." << std::flush;
 		if (!check_text(gfx::preprocess_shader(gfx::shader_api::vulkan14, Name, "#define NO_MOTION_OUTPUT 1\n", {}, false, vk14_dir), "-V --target-env " + vulkan_env))
 			suc = false;
+	}
+	// the compact vertex layout of EU07M models (vk14::vertex_kind::scene_compact), alone and with the multi draws, as the
+	// renderer puts the definitions before the sources (compact_kind and multidraw_kind of vulkan14indirect.cpp); a vertex shader
+	// reading the normal or the tangent of basic_vertex reads only the locations of the layout there
+	if (bool const frame{reads_basic_frame(gfx::shader_stage_of(Name), source.text)}; frame || (source.text.find("COMPACT_VERTEX") != std::string::npos))
+	{
+		std::cout << "done, compact vertices..." << std::flush;
+		for (std::string_view const defines : {"#define COMPACT_VERTEX\n", "#define MODEL_DRAWS\n#define COMPACT_VERTEX\n"})
+		{
+			if (!check_compact_variant(gfx::preprocess_shader(gfx::shader_api::vulkan14, Name, std::string{defines}, {}, false, vk14_dir), "-V --target-env " + vulkan_env, frame))
+				suc = false;
+		}
 	}
 	// the ray traced reflections (gfx.raytracing): the renderer puts the extensions and REFLECTION_RAYS before the sources
 	// (vk14::binding_preamble()), the shaders which shade with light_common.glsl trace the rays

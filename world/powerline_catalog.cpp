@@ -129,21 +129,22 @@ std::optional<std::pair<double, double>> toPair(std::string_view Text, char cons
 
 std::optional<PoleFamily> familyOf(std::string_view Name)
 {
+	using enum PoleFamily;
 	if (Name == "spun")
 	{
-		return PoleFamily::spun;
+		return spun;
 	}
 	if (Name == "zn")
 	{
-		return PoleFamily::zn;
+		return zn;
 	}
 	if (Name == "lighting")
 	{
-		return PoleFamily::lighting;
+		return lighting;
 	}
 	if (Name == "steel")
 	{
-		return PoleFamily::steel;
+		return steel;
 	}
 	return std::nullopt;
 }
@@ -215,6 +216,84 @@ template <typename Read> void readTilt(Read &Entry, Luminaire &Into)
 	{
 		Entry.error(std::format("luminaire {}: tilt is <degrees> or <from>-<to>, from 0 to {}: {}", Into.info.code, steepestTilt, raw));
 	}
+}
+
+// the axis a model of its own is hung by, as fit_axis= writes it
+std::optional<FitAxis> fitAxisOf(std::string_view const Text)
+{
+	using enum FitAxis;
+	for (auto const axis : {plus_x, minus_x, plus_y, minus_y})
+	{
+		if (Text == FitAxisText(axis))
+			return axis;
+	}
+	return std::nullopt;
+}
+
+// "x/y/z": three numbers
+std::optional<std::array<double, 3>> toTriple(std::string_view const Text)
+{
+	auto const first{Text.find('/')};
+	auto const second{first == std::string_view::npos ? first : Text.find('/', first + 1)};
+	if (second == std::string_view::npos)
+		return std::nullopt;
+	auto const x{toNumber(Text.substr(0, first))};
+	auto const y{toNumber(Text.substr(first + 1, second - first - 1))};
+	auto const z{toNumber(Text.substr(second + 1))};
+	if (false == x.has_value() || false == y.has_value() || false == z.has_value())
+		return std::nullopt;
+	return std::array{*x, *y, *z};
+}
+
+// how a model of its own is hung on the arm (a line of the catalogue: Read, its type private to the catalogue): fit_axis=
+// makes the model one, fit_spigot= (mm, x/y/z), fit_lit= and fit_unlit= go with it
+template <typename Read> void readFit(Read &Entry, Luminaire &Into)
+{
+	auto const axis{Entry.text("fit_axis", false)};
+	auto const spigot{Entry.text("fit_spigot", false)};
+	auto const lit{Entry.text("fit_lit", false)};
+	auto const unlit{Entry.text("fit_unlit", false)};
+	if (axis.empty())
+	{
+		if (false == spigot.empty() || false == lit.empty() || false == unlit.empty())
+			Entry.error(std::format("luminaire {}: fit_spigot, fit_lit and fit_unlit go with fit_axis", Into.info.code));
+		return;
+	}
+	if (Into.model.empty())
+	{
+		Entry.error(std::format("luminaire {}: fit_axis goes with the model it fits", Into.info.code));
+		return;
+	}
+	LampFit fit{.lit = lit, .unlit = unlit};
+	if (auto const read{fitAxisOf(axis)}; read.has_value())
+		fit.axis = *read;
+	else
+		Entry.error(std::format("luminaire {}: fit_axis is +x, -x, +y or -y, not {}", Into.info.code, axis));
+	if (auto const point{toTriple(spigot)}; point.has_value())
+		fit.spigot = {(*point)[0] * millimetre, (*point)[1] * millimetre, (*point)[2] * millimetre};
+	else if (false == spigot.empty())
+		Entry.error(std::format("luminaire {}: fit_spigot is <x>/<y>/<z> in mm, not {}", Into.info.code, spigot));
+	Into.fit = fit;
+}
+
+// a colour written RRGGBB in hex, as the models write theirs (BFDDC3); nullopt for anything else
+std::optional<std::array<int, 3>> hexColour(std::string_view const Text)
+{
+	if (Text.size() != 6)
+	{
+		return std::nullopt;
+	}
+	std::array<int, 3> colour{};
+	for (std::size_t i = 0; i < colour.size(); ++i)
+	{
+		auto const *const first{Text.data() + 2 * i};
+		auto const [end, fault]{std::from_chars(first, first + 2, colour[i], 16)};
+		if (fault != std::errc{} || end != first + 2 || colour[i] < 0)
+		{
+			return std::nullopt;
+		}
+	}
+	return colour;
 }
 
 } // namespace
@@ -326,6 +405,28 @@ void Catalog::Parse(std::string_view Text)
 		return;
 	}
 	read = true;
+	parseLines(Text);
+}
+
+void Catalog::ParseBeside(std::string_view Text, std::string_view File)
+{
+	auto const errors{errorList.size()};
+	auto const warnings{warningList.size()};
+	beside = true;
+	parseLines(Text);
+	beside = false;
+	for (auto i{errors}; i < errorList.size(); ++i)
+	{
+		errorList[i].file = File;
+	}
+	for (auto i{warnings}; i < warningList.size(); ++i)
+	{
+		warningList[i].file = File;
+	}
+}
+
+void Catalog::parseLines(std::string_view Text)
+{
 	std::size_t number{0};
 	std::size_t start{0};
 	while (start <= Text.size())
@@ -347,7 +448,7 @@ void Catalog::parseLine(std::string_view Text, std::size_t const Number)
 	std::vector<std::string> words;
 	if (false == splitWords(withoutComment(Text), words))
 	{
-		errorList.push_back({Number, "a quote is left open"});
+		errorList.emplace_back(Number, "a quote is left open");
 		return;
 	}
 	if (words.empty())
@@ -379,11 +480,16 @@ void Catalog::parseLine(std::string_view Text, std::size_t const Number)
 	    {"source", &Catalog::addSource},       {"pole_spun", &Catalog::addSpun},      {"pole_zn", &Catalog::addZn},          {"pole_lighting", &Catalog::addLighting}, {"pole_steel", &Catalog::addSteel}, {"arm", &Catalog::addArm},
 	    {"conductor", &Catalog::addConductor}, {"luminaire", &Catalog::addLuminaire}, {"embedment", &Catalog::addEmbedment}, {"clearance", &Catalog::addClearance},
 	                                                                    {"clamp", &Catalog::addClamp},     {"crossarm", &Catalog::addCrossarm},     {"photometry", &Catalog::addPhotometry}};
+	if (beside && entry.kind != "source" && entry.kind != "luminaire")
+	{
+		warningList.emplace_back(Number, std::format("a catalogue beside the models holds sources and luminaires only: \"{}\" is skipped", entry.kind));
+		return;
+	}
 	auto const found{adders.find(entry.kind)};
 	if (found == adders.end())
 	{
 		// a kind of a newer catalogue: left for the code which knows it
-		warningList.push_back({Number, std::format("an entry of an unknown kind \"{}\" is skipped", entry.kind)});
+		warningList.emplace_back(Number, std::format("an entry of an unknown kind \"{}\" is skipped", entry.kind));
 		return;
 	}
 	(this->*(found->second))(entry);
@@ -396,7 +502,7 @@ void Catalog::finish(Line &Entry)
 	{
 		if (false == Entry.taken.contains(key))
 		{
-			warningList.push_back({Entry.number, std::format("{} {}: \"{}\" isn't known, skipped", Entry.kind, Entry.code, key)});
+			warningList.emplace_back(Entry.number, std::format("{} {}: \"{}\" isn't known, skipped", Entry.kind, Entry.code, key));
 		}
 	}
 }
@@ -515,8 +621,7 @@ void Catalog::addSteel(Line &Entry)
 {
 	SteelPole pole;
 	pole.info = Entry.info();
-	auto const mount{Entry.text("mount")};
-	if (mount == "flange")
+	if (auto const mount{Entry.text("mount")}; mount == "flange")
 	{
 		pole.mount = SteelMount::flange;
 		pole.foundation = Entry.text("foundation");
@@ -680,6 +785,17 @@ void Catalog::addLuminaire(Line &Entry)
 	{
 		luminaire.lor = ratio;
 	}
+	luminaire.model = Entry.text("model", false);
+	luminaire.skin = Entry.text("skin", false);
+	readFit(Entry, luminaire);
+	if (auto const colour{Entry.text("colour", false)}; false == colour.empty())
+	{
+		luminaire.colour = hexColour(colour);
+		if (false == luminaire.colour.has_value())
+		{
+			Entry.error(std::format("luminaire {}: colour is RRGGBB in hex, not {}", luminaire.info.code, colour));
+		}
+	}
 	if (Entry.failed)
 	{
 		return;
@@ -822,7 +938,7 @@ void Catalog::checkSources()
 	{
 		if (FindSource(source) == nullptr)
 		{
-			errorList.push_back({line, std::format("the source {} isn't in the catalogue", source)});
+			errorList.emplace_back(line, std::format("the source {} isn't in the catalogue", source));
 		}
 	}
 	namedSources.clear();
@@ -876,7 +992,7 @@ Crossarm const *Catalog::FindCrossarm(std::string_view Code) const
 Source const *Catalog::FindSource(std::string_view Id) const
 {
 	auto const found{std::ranges::find(sourceList, Id, &Source::id)};
-	return found != sourceList.end() ? &*found : nullptr;
+	return found != sourceList.end() ? std::to_address(found) : nullptr;
 }
 
 std::optional<double> Catalog::EmbedmentDepth(PoleFamily const Family) const
@@ -897,6 +1013,79 @@ std::optional<double> Catalog::ClearanceHeight(std::string_view Over) const
 		return std::nullopt;
 	}
 	return found->height;
+}
+
+namespace
+{
+
+// a value of a line: in quotes where it has a space (or is empty), a quote of its own made an apostrophe
+std::string lineValue(std::string_view const Text)
+{
+	std::string text{Text};
+	std::ranges::replace(text, '"', '\'');
+	if (text.empty() || text.find_first_of(" \t#") != std::string::npos)
+		return std::format("\"{}\"", text);
+	return text;
+}
+
+long millimetres(double const Metres)
+{
+	return std::lround(Metres / millimetre);
+}
+
+} // namespace
+
+std::string_view FitAxisText(FitAxis const Axis)
+{
+	using enum FitAxis;
+	switch (Axis)
+	{
+	case minus_x:
+		return "-x";
+	case plus_y:
+		return "+y";
+	case minus_y:
+		return "-y";
+	default:
+		return "+x";
+	}
+}
+
+std::string SourceLine(Source const &Entry)
+{
+	return std::format("source {} url={} title={}", Entry.id, lineValue(Entry.url), lineValue(Entry.title));
+}
+
+std::string LuminaireLine(Luminaire const &Entry)
+{
+	auto line{std::format("luminaire {} maker={} name={} power={} flux={} flux_kind={} cct={}", Entry.info.code, lineValue(Entry.maker), lineValue(Entry.name), Entry.power, Entry.flux,
+	                      Entry.fluxKind == FluxKind::lamp ? "lamp" : "luminaire", Entry.cct)};
+	line += Entry.tiltFrom == Entry.tiltTo ? std::format(" tilt={}", Entry.tiltFrom) : std::format(" tilt={}-{}", Entry.tiltFrom, Entry.tiltTo);
+	line += std::format(" spigot={}-{} length={} width={} height={}", millimetres(Entry.spigotMin), millimetres(Entry.spigotMax), millimetres(Entry.length), millimetres(Entry.width),
+	                    millimetres(Entry.height));
+	if (Entry.beamWide.has_value() && Entry.beamNarrow.has_value())
+		line += std::format(" beam={}/{}", *Entry.beamWide, *Entry.beamNarrow);
+	if (Entry.lor.has_value())
+		line += std::format(" lor={}", *Entry.lor);
+	if (Entry.colour.has_value())
+		line += std::format(" colour={:02X}{:02X}{:02X}", (*Entry.colour)[0], (*Entry.colour)[1], (*Entry.colour)[2]);
+	if (false == Entry.model.empty())
+		line += " model=" + lineValue(Entry.model);
+	if (false == Entry.skin.empty())
+		line += " skin=" + lineValue(Entry.skin);
+	if (Entry.fit.has_value())
+	{
+		auto const &fit{*Entry.fit};
+		line += std::format(" fit_axis={} fit_spigot={}/{}/{}", FitAxisText(fit.axis), millimetres(fit.spigot[0]), millimetres(fit.spigot[1]), millimetres(fit.spigot[2]));
+		if (false == fit.lit.empty())
+			line += " fit_lit=" + lineValue(fit.lit);
+		if (false == fit.unlit.empty())
+			line += " fit_unlit=" + lineValue(fit.unlit);
+	}
+	line += " src=" + Entry.info.source;
+	if (false == Entry.info.check.empty())
+		line += " check=" + lineValue(Entry.info.check);
+	return line;
 }
 
 } // namespace powerline

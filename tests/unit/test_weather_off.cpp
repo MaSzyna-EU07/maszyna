@@ -94,12 +94,13 @@ TEST_CASE("weather off: the settings before eu07.ini is read keep the whole weat
 }
 
 TEST_CASE("weather off: the weather section of a scenery is taken by the full model only when asked, the other modes always") {
+	using enum global_settings::weather_mode;
 	auto const settings{std::make_unique<global_settings>()};
 	CHECK_FALSE(settings->weather_model());
 	settings->WeatherSceneryModel = true;
 	CHECK(settings->weather_model());
 	settings->WeatherSceneryModel = false;
-	for (auto const mode : {weather_mode::manual, weather_mode::automatic, weather_mode::preset, weather_mode::live}) {
+	for (auto const mode : {manual, automatic, preset, live}) {
 		settings->WeatherMode = mode;
 		CHECK(settings->weather_model());
 	}
@@ -390,7 +391,8 @@ TEST_CASE("weather off: the renderers read the weather only through the places t
 	// a renderer reading the snow cover, the rails or the described weather on its own is how the ice of the wires came to be drawn
 	// with the weather off. the files below are the ones that may: each goes by a switch and is covered by a case above, or draws
 	// only with a switch of its own. a new reader is added here, where the review sees it
-	std::array<std::string_view, 3> const readers{
+	std::array<std::string_view, 4> const readers{
+	    "rendering/common/snowdrifts.cpp", // the drifts of the lying snow, shared by both renderers: only with gfx.snow
 	    "rendering/common/weatherstate.cpp", // the weather block of the shaders: gfx.snow, gfx.wetsurfaces
 	    "rendering/common/wireice.cpp", // the ice of the wires: physics.weather (gfx::wire_ice_now())
 	    "rendering/opengl46/opengl46snow.cpp"}; // the lying snow: drawn only with gfx.snow
@@ -403,8 +405,7 @@ TEST_CASE("weather off: the renderers read the weather only through the places t
 	}
 	auto checked{0};
 	for (auto const &entry : std::filesystem::recursive_directory_iterator{rendering}) {
-		auto const extension{entry.path().extension()};
-		if ((false == entry.is_regular_file()) || ((extension != ".cpp") && (extension != ".h")))
+		if (auto const extension{entry.path().extension()}; (false == entry.is_regular_file()) || ((extension != ".cpp") && (extension != ".h")))
 			continue;
 		auto const name{std::filesystem::relative(entry.path(), root).generic_string()};
 		if (std::ranges::find(readers, std::string_view{name}) != readers.end())

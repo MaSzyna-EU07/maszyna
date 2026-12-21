@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "utilities/physicslog.h"
 #include "utilities/Logs.h"
+#include "utilities/utilities.h"
 
 #include <algorithm>
 #include <cctype>
@@ -17,7 +18,6 @@ http://mozilla.org/MPL/2.0/.
 #include <fstream>
 #include <future>
 #include <memory>
-#include <string_view>
 #include <system_error>
 #include <utility>
 
@@ -52,8 +52,7 @@ std::string file_name(std::string const &Name) {
 	while (false == stem.empty() && stem.back() == ' ')
 		stem.pop_back();
 	std::ranges::transform(stem, stem.begin(), [](unsigned char const Character) { return static_cast<char>(std::toupper(Character)); });
-	auto const numbered{stem.size() == 4 && (stem.starts_with("COM") || stem.starts_with("LPT")) && stem[3] >= '1' && stem[3] <= '9'};
-	if (numbered || stem == "CON" || stem == "PRN" || stem == "AUX" || stem == "NUL")
+	if (auto const numbered{stem.size() == 4 && (stem.starts_with("COM") || stem.starts_with("LPT")) && stem[3] >= '1' && stem[3] <= '9'}; numbered || stem == "CON" || stem == "PRN" || stem == "AUX" || stem == "NUL")
 		name.insert(0, 1, '_');
 	return name + ".dat";
 }
@@ -145,6 +144,9 @@ std::filesystem::path physicslog_writer::file(std::string const &Name) const {
 	std::wstring wide(static_cast<std::size_t>(::MultiByteToWideChar(CP_ACP, 0, name.data(), size, nullptr, 0)), L'\0');
 	::MultiByteToWideChar(CP_ACP, 0, name.data(), size, wide.data(), static_cast<int>(wide.size()));
 	return m_folder / wide;
+#elif defined(__APPLE__)
+	// the file systems of macOS take only names in utf-8: a name of a scenery in 1250 is turned into it
+	return m_folder / data_text_to_utf8(name);
 #else
 	// the bytes are the name of the file as they are
 	return m_folder / name;
@@ -191,7 +193,7 @@ void physicslog_writer::flush_safely() noexcept {
 }
 
 void physicslog_writer::write() {
-	std::map<std::string, pending> taken;
+	std::map<std::string, pending, std::less<>> taken;
 	{
 		std::scoped_lock lock{m_mutex};
 		taken.swap(m_pending);
@@ -200,7 +202,7 @@ void physicslog_writer::write() {
 		return;
 	std::error_code error;
 	std::filesystem::create_directories(m_folder, error);
-	std::map<std::string, pending> failed;
+	std::map<std::string, pending, std::less<>> failed;
 	for (auto &[name, lines] : taken) {
 		if (lines.text.empty() && false == lines.fresh)
 			continue;
@@ -220,7 +222,7 @@ void physicslog_writer::write() {
 		}
 		if (m_failed.insert(name).second)
 			ErrorLog("Bad physics log: " + problem + " " + shown(name) + ", its last lines are kept for the next try");
-		failed.emplace(name, std::move(lines));
+		failed.try_emplace(name, std::move(lines));
 	}
 	if (failed.empty())
 		return;

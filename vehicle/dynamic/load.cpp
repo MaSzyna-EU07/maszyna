@@ -43,7 +43,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/workerpool.h"
 #include "utilities/Logs.h"
 #include "utilities/glmHelpers.h"
-#include "Console.h"
+#include "Console/Console.h"
 #include "world/Traction.h"
 #include "audio/sound.h"
 #include "model/MdlMngr.h"
@@ -54,7 +54,6 @@ http://mozilla.org/MPL/2.0/.
 #include "application/uitranscripts.h"
 #include "input/messaging.h"
 #include "application/application.h"
-#include "vehicle/Driver.h"
 #include "vehicle/dynamic/internal.h"
 
 
@@ -156,13 +155,14 @@ exchangeLoad( TDynamicObject &vehicle, TDynamicObject::exchange_data &exchange, 
 // if the exchange is completed (or canceled) close the door, if applicable
 void
 closeDoorsAfterExchange( physics::Vehicle &vehicle ) {
+    using enum control_t;
 
-    if( ( vehicle.Doors.close_control == control_t::passenger
-       || vehicle.Doors.close_control == control_t::mixed )
+    if( ( vehicle.Doors.close_control == passenger
+       || vehicle.Doors.close_control == mixed )
      && ( vehicle.Vel > 2.0
        || Random() < (
               // remotely controlled door are more likely to be left open
-              vehicle.Doors.close_control == control_t::passenger ? 0.75 : 0.50) ) ) {
+              vehicle.Doors.close_control == passenger ? 0.75 : 0.50) ) ) {
 
         vehicle.OperateDoors( VehicleSide::left, false, range_t::local );
         vehicle.OperateDoors( VehicleSide::right, false, range_t::local );

@@ -41,6 +41,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulationtest.h"
 #include "world/Track.h"
 #include "world/station.h"
+#include "world/worldgeometry.h"
 #include "input/keyboardinput.h"
 #include <algorithm>
 #include <format>
@@ -96,7 +97,7 @@ basic_event * TController::CheckTrackEventBackward(double fDirection, TTrack *Tr
             // since we're checking for events behind us discard the sources in front of the scanning vehicle
             auto const sl{ entry.second->input_location() }; // położenie komórki pamięci
             auto const sem{ sl - pos }; // wektor do komórki pamięci od końca składu
-            auto const isahead { dir.x * sem.x + dir.z * sem.z > 0 };
+            auto const isahead { world_geometry::plan_dot( dir, sem ) > 0 };
             if( End == VehicleEnd::front ? isahead : !isahead ) {
                 // iloczyn skalarny jest ujemny, gdy sygnał stoi z tyłu
                 return entry.second;
@@ -165,15 +166,6 @@ TTrack * TController::BackwardTraceRoute(double &fDistance, double &fDirection, 
     return Track;
 }
 
-// sprawdzanie zdarzeń semaforów i ograniczeń szlakowych
-void TController::SetProximityVelocity( double dist, double vel, glm::dvec3 const *pos )
-{ // Ra:przeslanie do AI prędkości
-    // an older version cut the distance by 10 m for a stop and sent the proximity velocity only beyond a rough
-    // braking distance of 0.1 * (V^2 - v^2) + 50 m; closer than that it set floor(0.2 * sqrt(dist) + vel) directly
-    // open: this should become a proper AI reaction to the proximity velocity rather than a command
-    PutCommand( "SetProximityVelocity", dist, vel, pos );
-}
-
 TCommandType TController::BackwardScan( double const Range )
 { // sprawdzanie zdarzeń semaforów z tyłu pojazdu, zwraca komendę
     // dzięki temu będzie można stawać za wskazanym sygnalizatorem, a zwłaszcza jeśli będzie jazda na kozioł
@@ -225,7 +217,7 @@ TCommandType TController::BackwardScan( double const Range )
         // najpierw sprawdzamy, czy semafor czy inny znak został przejechany
         auto const sl{e->input_location()}; // położenie komórki pamięci
         auto const pos{pVehicles[VehicleEnd::rear]->RearPosition()}; // pozycja tyłu
-        if (auto const sem{sl - pos}; dir.x * sem.x + dir.z * sem.z < 0) // wektor do komórki pamięci od końca składu
+        if (auto const sem{sl - pos}; world_geometry::plan_dot(dir, sem) < 0) // wektor do komórki pamięci od końca składu
         {
             // jeśli został minięty
             // iloczyn skalarny jest ujemny, gdy sygnał stoi z tyłu
@@ -351,9 +343,7 @@ TController::scan_obstacles( double const Range ) {
     }
     Obstacle = neighbour_data();
     auto const obstaclescanrange { std::max( is_car() ? 250.0 : 1000.0, Range ) };
-    auto const lookup { frontvehicle->find_vehicle( routescandirection, obstaclescanrange ) };
-
-    if( std::get<bool>( lookup ) == true ) {
+    if( auto const lookup { frontvehicle->find_vehicle( routescandirection, obstaclescanrange ) }; std::get<bool>( lookup ) == true ) {
 
         Obstacle.vehicle = std::get<TDynamicObject *>( lookup );
         Obstacle.vehicle_end = std::get<int>( lookup );
@@ -364,6 +354,10 @@ TController::scan_obstacles( double const Range ) {
             Obstacle.distance = static_cast<float>( physics::Vehicle::CouplerDist( frontvehicle->physics, Obstacle.vehicle->physics ) );
         }
     }
+    // a car waits at a level crossing while a train comes, also where the road tells it nothing of the trains
+    closedCrossing = is_car() ?
+        frontvehicle->FindClosedCrossing( routescandirection, obstaclescanrange ) :
+        std::nullopt;
 }
 
 void

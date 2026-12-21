@@ -10,7 +10,6 @@
 #include "scripting/scriptscreenprogram.h"
 #include "input/command.h"
 #include "interfaces/ITexture.h"
-#include "utilities/Globals.h"
 #include "utilities/dictionary.h"
 
 #include <algorithm>
@@ -41,7 +40,7 @@ std::vector<std::pair<command_data, std::uint32_t>> &sent_commands() {
 
 namespace simulation {
 command_queue Commands; // NOSONAR the engine's extern global, input/command.h
-std::unordered_map<std::string, user_command> const commandMap{{"cmdtest", user_command::aidriverenable}}; // NOSONAR the engine's extern global, input/command.h
+std::unordered_map<std::string, user_command, transparent_string_hash, std::equal_to<>> const commandMap{{"cmdtest", user_command::aidriverenable}}; // NOSONAR the engine's extern global, input/command.h
 } // namespace simulation
 
 void command_queue::push(command_data const &Command, uint32_t const Recipient) { // NOSONAR signature from input/command.h
@@ -117,7 +116,7 @@ class script_folder {
 };
 
 // runs frames until the condition holds, or gives up after a few seconds
-bool run_until(script_screen_queue &Queue, std::function<bool()> const &Condition) {
+template <typename Condition_> bool run_until(script_screen_queue &Queue, Condition_ const &Condition) {
 	auto const deadline{std::chrono::steady_clock::now() + std::chrono::seconds(20)};
 	while (std::chrono::steady_clock::now() < deadline) {
 		Queue.update();
@@ -401,6 +400,34 @@ TEST_CASE("wasm screens: the screens outlive the queue without harm") {
 	// the queue and the runtime are gone, the vehicle still holds its screen
 	CHECK(screen != nullptr);
 	screen.reset();
+}
+
+TEST_CASE("wasm screens: refreshes queued while the worker takes the earlier ones all run") {
+	// the main thread queues refreshes while the worker takes them off the queue: both have to hold the lock of the
+	// queue throughout (MSZ-A997Q-C5M8D, the worker took an empty refresh off a queue changed under it)
+	sent_commands().clear();
+	script_folder const folder{"wasm_busy"};
+	auto const module_path{folder.write("paint.wasm", paint_module)};
+	script_screen_queue queue;
+	REQUIRE(queue.init());
+
+	std::array<recording_texture, 32> textures;
+	std::vector<std::shared_ptr<script_screen>> screens;
+	for (std::size_t idx = 0; idx < textures.size(); ++idx) {
+		screens.push_back(queue.acquire(request(script_language::wasm, module_path, std::format("busy{}", idx), &textures[idx])));
+		REQUIRE(screens.back() != nullptr);
+	}
+	for (int round = 0; round < 20000; ++round) {
+		for (auto const &screen : screens) {
+			queue.submit(screen, speed(1.0), 1);
+		}
+		if (round % 100 == 0) {
+			queue.update();
+		}
+	}
+	CHECK(run_until(queue, [&textures] { return std::ranges::all_of(textures, [](recording_texture const &Texture) { return Texture.uploads > 0; }); }));
+	queue.exit();
+	sent_commands().clear();
 }
 
 TEST_CASE("wasm screens: the commands and the log lines of one call are capped") {

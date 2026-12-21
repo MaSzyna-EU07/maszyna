@@ -9,6 +9,8 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "application/editoruilayer.h"
+#include "application/editorcommandmenu.h"
+#include "application/editormodeshared.h"
 
 #include "utilities/Globals.h"
 #include "utilities/utilities.h"
@@ -20,9 +22,12 @@ http://mozilla.org/MPL/2.0/.
 #include "imgui/imgui_internal.h"
 #include "editor/editorSettings.hpp"
 #include "editor/editorIcons.hpp"
+#include "editor/editorFormat.hpp"
 #include "application/uidescription.h"
 
 #include <algorithm>
+#include <array>
+#include <cfloat>
 #include <cstdio>
 #include <format>
 #include <limits>
@@ -44,6 +49,10 @@ editor_ui::editor_ui()
 	add_external_panel(&m_layerspanel);
 	add_external_panel(&m_includespanel);
 	add_external_panel(&m_memcellspanel);
+	// the log (F9), which clear_panels() took away with the panels of the driving mode
+	// the log of the editor is opened with F9, not there from the start
+	m_logpanel.is_open = false;
+	add_external_panel(&m_logpanel);
 
 	// the menu is a part of the layout of the editor, not a pop-up as in the driver mode
 	m_menu_always = true;
@@ -54,7 +63,7 @@ editor_ui::editor_ui()
 void editor_ui::render_dockspace()
 {
 	// windows of the editor are docked around the 3d view, which is left free in the middle
-	auto *viewport{ImGui::GetMainViewport()};
+	auto const *viewport{ImGui::GetMainViewport()};
 	auto const dockspace{ImGui::GetID("###editordockspace")};
 	m_dockspace = dockspace;
 	if (islands())
@@ -89,11 +98,11 @@ void editor_ui::render_dockspace()
 	autohide_place();
 }
 
-void editor_ui::build_default_layout(unsigned int const Dockspace)
+void editor_ui::build_default_layout(unsigned int const Dockspace) const
 {
-	auto *viewport{ImGui::GetMainViewport()};
+	auto const *viewport{ImGui::GetMainViewport()};
 	ImGui::DockBuilderRemoveNode(Dockspace);
-	ImGui::DockBuilderAddNode(Dockspace, ImGuiDockNodeFlags_DockSpace | ImGuiDockNodeFlags_PassthruCentralNode);
+	ImGui::DockBuilderAddNode(Dockspace, static_cast<ImGuiDockNodeFlags>(ImGuiDockNodeFlags_DockSpace) | ImGuiDockNodeFlags_PassthruCentralNode);
 	ImGui::DockBuilderSetNodePos(Dockspace, viewport->WorkPos);
 	ImGui::DockBuilderSetNodeSize(Dockspace, viewport->WorkSize);
 	// widths in pixels the windows need, as parts of the room there is
@@ -126,6 +135,39 @@ void editor_ui::build_default_layout(unsigned int const Dockspace)
 
 namespace
 {
+// whether the window floats over the view by itself and is to be kept on the screen: drawn in the last frame, not docked, not a part
+// of another window, nor a tooltip or a menu, which ImGui puts on the screen itself
+bool floats_free(ImGuiWindow const &Window)
+{
+	constexpr ImGuiWindowFlags placed_elsewhere{ImGuiWindowFlags_ChildWindow | ImGuiWindowFlags_Tooltip | ImGuiWindowFlags_ChildMenu};
+	return Window.WasActive && false == Window.Hidden && false == Window.DockIsActive && (Window.Flags & placed_elsewhere) == 0;
+}
+
+// every window and popup of the editor floating over the view stays whole on the screen: no larger than the
+// screen, and moved back in where it went past an edge (one which sizes itself to what's in it is only moved)
+void keep_windows_on_screen()
+{
+	auto const *viewport{ImGui::GetMainViewport()};
+	// the whole screen: the bar of the main menu and the host of the docks are windows too, lying at its top
+	auto const low{viewport->Pos};
+	auto const room{viewport->Size};
+	for (auto *window : ImGui::GetCurrentContext()->Windows)
+	{
+		if (window == nullptr || false == floats_free(*window))
+			continue;
+		auto size{window->Size};
+		if ((window->Flags & ImGuiWindowFlags_AlwaysAutoResize) == 0 && (size.x > room.x || size.y > room.y))
+		{
+			size = ImVec2(std::min(size.x, room.x), std::min(size.y, room.y));
+			ImGui::SetWindowSize(window, size, ImGuiCond_Always);
+		}
+		ImVec2 const position{std::clamp(window->Pos.x, low.x, std::max(low.x, low.x + room.x - size.x)),
+		                      std::clamp(window->Pos.y, low.y, std::max(low.y, low.y + room.y - size.y))};
+		if (position.x != window->Pos.x || position.y != window->Pos.y)
+			ImGui::SetWindowPos(window, position, ImGuiCond_Always);
+	}
+}
+
 // the islands are laid out at the scale the tools of the editor are drawn at
 float island_scale()
 {
@@ -203,6 +245,173 @@ int editor_ui::island_flags()
 	return ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings;
 }
 
+namespace
+{
+// whether the strip from Min to Max reaches into the island
+bool reaches_into(ImVec2 const Min, ImVec2 const Max, editor_islands::rect const &Island)
+{
+	return Min.x < Island.max.x && Max.x > Island.min.x && Min.y < Island.max.y && Max.y > Island.min.y;
+}
+
+// the position of something Size long kept between Low and High; at Low when it is longer than the room
+float clamp_into(float const Position, float const Size, float const Low, float const High)
+{
+	return std::clamp(Position, Low, std::max(Low, High - Size));
+}
+} // namespace
+
+void editor_ui::keep_title_reachable(char const *Name)
+{
+	auto const *window{ImGui::FindWindowByName(Name)};
+	if (window == nullptr || window->DockIsActive || GImGui->MovingWindow == window)
+		return;
+	auto const display{glm::vec2{ImGui::GetIO().DisplaySize.x, ImGui::GetIO().DisplaySize.y}};
+	auto &seen{m_reachabledisplay[window->ID]};
+	auto const resized{seen.x > 0.0f && seen != display};
+	seen = display;
+	auto const size{window->Size};
+	auto const title{window->TitleBarHeight};
+	// the free part of the 3d view: between the islands, or between the docked windows
+	auto const free_min{islands() ? m_islandlayout.view.min : m_viewmin};
+	auto const free_max{islands() ? m_islandlayout.view.max : m_viewmax};
+	ImVec2 position{window->Pos};
+	if (resized)
+		position = ImVec2((free_min.x + free_max.x - size.x) * 0.5f, (free_min.y + free_max.y - size.y) * 0.5f);
+	// the title bar under the main menu, the window on the screen as far as it fits
+	auto const low{work_min()};
+	auto const high{work_max()};
+	position.x = clamp_into(position.x, size.x, low.x, high.x);
+	position.y = clamp_into(position.y, size.y, low.y, high.y);
+	// a title bar under an island can be neither grabbed nor closed: it goes into the free view
+	if (islands())
+	{
+		ImVec2 const bar_min{position};
+		ImVec2 const bar_max{position.x + size.x, position.y + title};
+		using enum island;
+		if (std::ranges::any_of(std::array{capsule, rail, tool, inspector, drawer, bank, sets}, [&](island const Which) { return reaches_into(bar_min, bar_max, island_rect(Which)); }))
+		{
+			position.x = clamp_into(position.x, size.x, free_min.x, free_max.x);
+			position.y = clamp_into(position.y, title, free_min.y, free_max.y);
+		}
+	}
+	// the window no higher than the room under its title bar: a taller one keep_windows_on_screen() would lift back at the end
+	// of the frame, its title bar under the islands again, and the two would move it to and fro in every frame. the constraints
+	// the window was given before are kept within it
+	auto const &next{GImGui->NextWindowData};
+	ImVec2 smallest{0.0f, 0.0f};
+	ImVec2 largest{FLT_MAX, FLT_MAX};
+	if ((next.HasFlags & ImGuiNextWindowDataFlags_HasSizeConstraint) != 0)
+	{
+		smallest = next.SizeConstraintRect.Min;
+		largest = next.SizeConstraintRect.Max;
+	}
+	largest.y = std::min(largest.y, std::max(title * 2.0f, high.y - position.y));
+	smallest.y = std::min(smallest.y, largest.y);
+	ImGui::SetNextWindowSizeConstraints(smallest, largest);
+	if (position.x == window->Pos.x && position.y == window->Pos.y)
+		return;
+	ImGui::SetNextWindowPos(position, ImGuiCond_Always);
+	// moved, it comes over the islands, so what was under them is seen
+	ImGui::SetNextWindowFocus();
+}
+
+namespace
+{
+// whether the window is to be placed by place_new_windows(): shown now for the first time, with no place from imgui.ini or from a
+// condition its code gave, and one the user moves, not a popup which ImGui puts where it was opened
+bool waits_for_place(ImGuiWindow const &Window)
+{
+	constexpr ImGuiWindowFlags placed_elsewhere{ImGuiWindowFlags_NoMove | ImGuiWindowFlags_Popup | ImGuiWindowFlags_Modal};
+	return floats_free(Window) && (Window.SetWindowPosAllowFlags & ImGuiCond_FirstUseEver) != 0 && (Window.Flags & placed_elsewhere) == 0;
+}
+
+// a floating window the user put somewhere, which a new one would rather not cover
+bool worth_keeping_clear(ImGuiWindow const &Window, ImGuiWindow const &Placed)
+{
+	return &Window != &Placed && floats_free(Window) && (Window.Flags & (ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoBackground)) == 0 && Window.RootWindow == &Window;
+}
+
+// area of the rectangle of the window covered by the rectangle Min to Max
+float covered(ImGuiWindow const &Window, ImVec2 const Min, ImVec2 const Max)
+{
+	auto const width{std::min(Max.x, Window.Pos.x + Window.Size.x) - std::max(Min.x, Window.Pos.x)};
+	auto const height{std::min(Max.y, Window.Pos.y + Window.Size.y) - std::max(Min.y, Window.Pos.y)};
+	return width > 0.0f && height > 0.0f ? width * height : 0.0f;
+}
+
+// area of the other floating windows a window placed from Min to Max would cover
+float cover_of(ImGuiWindow const &Placed, ImVec2 const Min, ImVec2 const Max)
+{
+	auto cover{0.0f};
+	for (auto const *other : ImGui::GetCurrentContext()->Windows)
+	{
+		if (other != nullptr && worth_keeping_clear(*other, Placed))
+			cover += covered(*other, Min, Max);
+	}
+	return cover;
+}
+
+// the place in the free part of the view, from Low to High, where a window of Size covers the least of the other floating windows;
+// of the places which cover as little, the one nearest the middle
+ImVec2 free_place(ImGuiWindow const &Placed, ImVec2 const Size, ImVec2 const Low, ImVec2 const High)
+{
+	ImVec2 const middle{(Low.x + High.x - Size.x) * 0.5f, (Low.y + High.y - Size.y) * 0.5f};
+	ImVec2 const span{std::max(0.0f, High.x - Low.x - Size.x), std::max(0.0f, High.y - Low.y - Size.y)};
+	constexpr int steps{8};
+	auto best{middle};
+	auto bestcover{FLT_MAX};
+	auto bestdistance{FLT_MAX};
+	for (int row = 0; row <= steps; ++row)
+	{
+		for (int column = 0; column <= steps; ++column)
+		{
+			ImVec2 const position{Low.x + span.x * static_cast<float>(column) / steps, Low.y + span.y * static_cast<float>(row) / steps};
+			auto const cover{cover_of(Placed, position, ImVec2(position.x + Size.x, position.y + Size.y))};
+			auto const distance{std::abs(position.x - middle.x) + std::abs(position.y - middle.y)};
+			// covers within one square pixel of each other count as the same, so rounding of the float sizes doesn't choose the place
+			if (cover + 1.0f < bestcover || (cover <= bestcover + 1.0f && distance < bestdistance))
+			{
+				best = position;
+				bestcover = cover;
+				bestdistance = distance;
+			}
+		}
+	}
+	return best;
+}
+} // namespace
+
+void editor_ui::place_new_windows()
+{
+	auto const free_min{islands() ? m_islandlayout.view.min : m_viewmin};
+	auto const free_max{islands() ? m_islandlayout.view.max : m_viewmax};
+	if (free_max.x - free_min.x < 1.0f || free_max.y - free_min.y < 1.0f)
+		return;
+	ImVec2 const freelow{free_min.x, free_min.y};
+	ImVec2 const freehigh{free_max.x, free_max.y};
+	auto const *viewport{ImGui::GetMainViewport()};
+	ImVec2 const worklow{viewport->WorkPos};
+	ImVec2 const workhigh{viewport->WorkPos.x + viewport->WorkSize.x, viewport->WorkPos.y + viewport->WorkSize.y};
+	for (auto *window : ImGui::GetCurrentContext()->Windows)
+	{
+		if (window == nullptr || false == waits_for_place(*window))
+			continue;
+		auto size{window->Size};
+		// a window larger than the free view goes over the docks at its own size, in the work area of the screen, as it did before
+		auto const fits{size.x <= freehigh.x - freelow.x && size.y <= freehigh.y - freelow.y};
+		auto const low{fits ? freelow : worklow};
+		auto const high{fits ? freehigh : workhigh};
+		// made smaller only when it doesn't fit even the screen
+		if ((window->Flags & ImGuiWindowFlags_AlwaysAutoResize) == 0 && high.x - low.x >= 1.0f && high.y - low.y >= 1.0f && (size.x > high.x - low.x || size.y > high.y - low.y))
+		{
+			size = ImVec2(std::min(size.x, high.x - low.x), std::min(size.y, high.y - low.y));
+			ImGui::SetWindowSize(window, size, ImGuiCond_Always);
+		}
+		// placed with the condition of the first use, which is then spent: the window stays wherever it's moved later
+		ImGui::SetWindowPos(window, free_place(*window, size, low, high), ImGuiCond_FirstUseEver);
+	}
+}
+
 void editor_ui::island_shadow()
 {
 	// a few rounded rectangles, wider and fainter, behind every window: the islands lift off the 3d view
@@ -232,8 +441,7 @@ void editor_ui::before_frame()
 	{
 		// the islands come: the layout of the docks is kept to be put back when they go. not before imgui.ini is read, which
 		// brings the one kept in an earlier session, nor over one kept already, nor when there are no docks to keep
-		auto const *context{ImGui::GetCurrentContext()};
-		if (context != nullptr && context->SettingsLoaded && m_docksnapshot.empty() && (false == docks_empty(m_dockspace) || false == m_autohide.empty()))
+		if (auto const *context{ImGui::GetCurrentContext()}; context != nullptr && context->SettingsLoaded && m_docksnapshot.empty() && (false == docks_empty(m_dockspace) || false == m_autohide.empty()))
 			m_docksnapshot = ImGui::SaveIniSettingsToMemory();
 		m_islandsteardown = true;
 		return;
@@ -268,7 +476,7 @@ std::string editor_ui::docks_report()
 	                   dockspace, m_autohide.size(), dock("###tooloptions"), dock("###inspector"), dock("###scenetree"), dock("###Node bank"), m_viewmin.x, m_viewmin.y, m_viewmax.x, m_viewmax.y);
 }
 
-void editor_ui::lay_islands()
+void editor_ui::lay_islands() const
 {
 	editor_islands::input in;
 	auto const min{work_min()};
@@ -279,7 +487,7 @@ void editor_ui::lay_islands()
 	in.capsule_width = m_capsulewidth;
 	in.capsule_height = m_capsuleheight;
 	in.tool_content = m_toolheight;
-	in.tray = m_trayshown;
+	in.tray = m_trayshown && false == m_nodebankpanel.suppressed; // the track mode hides the bank, so the tray takes no room there
 	in.sets = m_setsshown;
 	m_islandlayout = editor_islands::compute(in);
 }
@@ -292,9 +500,9 @@ void editor_ui::render_islands_dockspace(unsigned int const Dockspace)
 		m_islandsteardown = false;
 		m_autohide.clear();
 		m_autohideshown = 0;
-		auto *viewport{ImGui::GetMainViewport()};
+		auto const *viewport{ImGui::GetMainViewport()};
 		ImGui::DockBuilderRemoveNode(Dockspace);
-		ImGui::DockBuilderAddNode(Dockspace, ImGuiDockNodeFlags_DockSpace | ImGuiDockNodeFlags_PassthruCentralNode);
+		ImGui::DockBuilderAddNode(Dockspace, static_cast<ImGuiDockNodeFlags>(ImGuiDockNodeFlags_DockSpace) | ImGuiDockNodeFlags_PassthruCentralNode);
 		ImGui::DockBuilderSetNodePos(Dockspace, viewport->WorkPos);
 		ImGui::DockBuilderSetNodeSize(Dockspace, viewport->WorkSize);
 		ImGui::DockBuilderFinish(Dockspace);
@@ -356,21 +564,29 @@ char const *bank_description()
 	return STR_C("The bank of what can be placed: models, tracks and scenery templates, in groups with previews. Choose one, then click in the view to put it there.");
 }
 
-// a button of the rail: a square with a picture drawn by Draw, filled when it's chosen
-bool rail_button(char const *Id, char const *Tooltip, char const *Description, bool const Chosen, void (*Draw)(ImDrawList *, ImVec2, float, ImU32))
+// the strength of the picture of a button of the rail which isn't chosen
+float rail_alpha(bool const Hovered, bool const Usable)
+{
+	if (false == Usable)
+		return 0.3f;
+	return Hovered ? 1.0f : 0.7f;
+}
+
+// a button of the rail: a square with a picture drawn by Draw, filled when it's chosen, faint and not clicked when it can't be used
+bool rail_button(char const *Id, char const *Tooltip, char const *Description, bool const Chosen, void (*Draw)(ImDrawList *, ImVec2, float, ImU32), bool const Usable = true)
 {
 	auto const s{island_scale()};
 	auto const side{38.0f * s};
 	auto const position{ImGui::GetCursorScreenPos()};
-	auto const clicked{ImGui::InvisibleButton(Id, ImVec2(side, side))};
+	auto const clicked{ImGui::InvisibleButton(Id, ImVec2(side, side)) && Usable};
 	auto const hovered{ImGui::IsItemHovered()};
 	auto *list{ImGui::GetWindowDrawList()};
 	ImVec2 const end{position.x + side, position.y + side};
 	if (Chosen)
 		list->AddRectFilled(position, end, ImGui::GetColorU32(ImGuiCol_Text), 10.0f * s);
-	else if (hovered)
+	else if (hovered && Usable)
 		list->AddRectFilled(position, end, ImGui::GetColorU32(ImGuiCol_FrameBg), 10.0f * s);
-	auto const colour{Chosen ? ImGui::GetColorU32(ImGuiCol_WindowBg, 1.0f) : ImGui::GetColorU32(ImGuiCol_Text, hovered ? 1.0f : 0.7f)};
+	auto const colour{Chosen ? ImGui::GetColorU32(ImGuiCol_WindowBg, 1.0f) : ImGui::GetColorU32(ImGuiCol_Text, rail_alpha(hovered, Usable))};
 	Draw(list, ImVec2(position.x + side * 0.5f, position.y + side * 0.5f), s, colour);
 	if (hovered)
 		ImGui::SetTooltip("%s", Tooltip);
@@ -414,7 +630,7 @@ void draw_bank(ImDrawList *List, ImVec2 const C, float const S, ImU32 const Colo
 }
 } // namespace
 
-void editor_ui::render_rail()
+void editor_ui::render_rail() const
 {
 	if (false == place_island(island::rail))
 		return;
@@ -432,7 +648,9 @@ void editor_ui::render_rail()
 			toggle(drawer::scene);
 		if (rail_button("##raillayers", STR_C("Layers"), layers_description(), m_drawer == drawer::layers, &draw_layers))
 			toggle(drawer::layers);
-		if (rail_button("##railbank", STR_C("Node bank"), bank_description(), m_trayshown, &draw_bank))
+		// the track tools don't lay the models of the bank, it isn't shown with them
+		auto const usable{false == m_nodebankpanel.suppressed};
+		if (rail_button("##railbank", usable ? STR_C("Node bank") : STR_C("Node bank: not used by the track tools"), bank_description(), usable && m_trayshown, &draw_bank, usable))
 			m_trayforced = false == m_trayshown;
 	}
 	ImGui::End();
@@ -447,18 +665,7 @@ bool editor_ui::drawer_takes_escape()
 	return islands() && m_drawer != drawer::none && false == ImGui::GetIO().WantTextInput;
 }
 
-void editor_ui::render_model_sets_entry()
-{
-	if (ImGui::MenuItem(STR_C("Model sets")))
-	{
-		if (islands() && false == m_trayshown)
-			m_trayforced = true;
-		m_nodebankpanel.open_sets_window();
-	}
-	ui::rest_description(STR_C("Sets of models put down at random, such as several kinds of trees or houses: at each click one model of the set is picked, so the place doesn't look copied."));
-}
-
-void editor_ui::render_islands_status()
+void editor_ui::render_islands_status() const
 {
 	// the outcome of the last operation and the selected node, as a caption at the bottom left of the 3d view
 	std::string text{m_layerspanel.status};
@@ -475,7 +682,9 @@ void editor_ui::render_islands_status()
 	auto *list{ImGui::GetBackgroundDrawList(ImGui::GetMainViewport())};
 	auto const size{ImGui::CalcTextSize(text.c_str())};
 	ImVec2 const padding{10.0f * s, 4.0f * s};
-	ImVec2 const position{m_viewmin.x, m_viewmax.y - size.y - 2.0f * padding.y};
+	// above the strip of the hints of the tool, where it was drawn in this frame or the last one
+	auto const bottom{ImGui::GetFrameCount() - m_bottomframe <= 1 ? std::min(m_viewmax.y, m_bottomtaken - padding.y) : m_viewmax.y};
+	ImVec2 const position{m_viewmin.x, bottom - size.y - 2.0f * padding.y};
 	list->AddRectFilled(position, ImVec2(position.x + size.x + 2.0f * padding.x, position.y + size.y + 2.0f * padding.y), ImGui::GetColorU32(ImGuiCol_WindowBg, 0.85f), 999.0f);
 	auto const colour{m_layerspanel.status_error && false == m_layerspanel.status.empty() ? IM_COL32(220, 60, 50, 255) : ImGui::GetColorU32(ImGuiCol_Text)};
 	list->AddText(ImVec2(position.x + padding.x, position.y + padding.y), colour, text.c_str());
@@ -584,7 +793,7 @@ void autohide_vertical_text(ImDrawList *List, ImVec2 const Position, ImU32 const
 std::size_t editor_ui::autohide_group_of(unsigned int const Window)
 {
 	for (std::size_t index = 0; index < m_autohide.size(); ++index)
-		if (std::find(m_autohide[index].windows.begin(), m_autohide[index].windows.end(), Window) != m_autohide[index].windows.end())
+		if (std::ranges::find(m_autohide[index].windows, Window) != m_autohide[index].windows.end())
 			return index;
 	return static_cast<std::size_t>(-1);
 }
@@ -625,8 +834,8 @@ void editor_ui::autohide_pin(std::size_t const Group)
 {
 	if (Group >= m_autohide.size())
 		return;
-	auto &group{m_autohide[Group]};
-	auto *central{ImGui::DockBuilderGetCentralNode(m_dockspace)};
+	auto const &group{m_autohide[Group]};
+	auto const *central{ImGui::DockBuilderGetCentralNode(m_dockspace)};
 	ImGuiID target{0};
 	if (central != nullptr)
 	{
@@ -634,7 +843,7 @@ void editor_ui::autohide_pin(std::size_t const Group)
 		// gets split, so that docks taken there one by one come back the way they were, or the room of the view does
 		std::vector<ImGuiDockNode *> leaves;
 		autohide_leaves(ImGui::DockBuilderGetNode(m_dockspace), leaves);
-		ImGuiDockNode *neighbour{nullptr};
+		ImGuiDockNode const *neighbour{nullptr};
 		for (auto *leaf : leaves)
 			if (autohide_edge(leaf, central) == group.edge)
 				neighbour = leaf;
@@ -670,7 +879,7 @@ void editor_ui::autohide_show(unsigned int const Window, bool const Focus)
 
 void editor_ui::autohide_begin()
 {
-	auto &g{*GImGui};
+	auto const &g{*GImGui};
 	// all docks unpinned, or all pinned back when none is left. the unpinned ones are undocked at the start of the next frame
 	auto unpinall{false};
 	if (m_dockstoggle)
@@ -683,7 +892,7 @@ void editor_ui::autohide_begin()
 		{
 			for (std::size_t index = 0; index < m_autohide.size(); ++index)
 				m_autohidepin.push_back(index);
-			std::stable_sort(m_autohidepin.begin(), m_autohidepin.end(), [](std::size_t const Left, std::size_t const Right) { return m_autohide[Left].depth < m_autohide[Right].depth; });
+			std::ranges::stable_sort(m_autohidepin, [](std::size_t const Left, std::size_t const Right) { return m_autohide[Left].depth < m_autohide[Right].depth; });
 		}
 	}
 	for (auto const index : m_autohidepin)
@@ -798,7 +1007,7 @@ void editor_ui::autohide_strips()
 		auto const vertical{autohide_vertical(edge)};
 		ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
 		ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
-		auto const name{std::string{"##autohidestrip"} + std::to_string(static_cast<int>(edge))};
+		auto const name{std::format("##autohidestrip{}", static_cast<int>(edge))};
 		if (ImGui::BeginViewportSideBar(name.c_str(), viewport, edge, thickness, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing))
 		{
 			auto *list{ImGui::GetWindowDrawList()};
@@ -858,7 +1067,7 @@ void editor_ui::autohide_strips()
 
 void editor_ui::autohide_pins()
 {
-	auto &g{*GImGui};
+	auto const &g{*GImGui};
 	auto const &style{g.Style};
 	auto const size{g.FontSize};
 	auto const popup{ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel)};
@@ -881,7 +1090,7 @@ void editor_ui::autohide_pins()
 		list->PopClipRect();
 		if (over)
 		{
-			ImGui::SetTooltip("%s", STR_C("Unpin: the dock hides at the edge of the window, its tabs show it over the view (Ctrl+Space: all docks)"));
+			ImGui::SetTooltip("%s", format(STR_C("Unpin: the dock hides at the edge of the window, its tabs show it over the view (%s: all docks)"), editor_commands::key_text(editor_commands::command::docks)).c_str());
 			if (ImGui::IsMouseClicked(ImGuiMouseButton_Left))
 				autohide_node(node);
 		}
@@ -1019,6 +1228,7 @@ void editor_ui::render_()
 		render_scene();
 		render_islands_status();
 		render_refusal();
+		place_new_windows();
 		return;
 	}
 	auto *viewport{ImGui::GetMainViewport()};
@@ -1053,6 +1263,7 @@ void editor_ui::render_()
 	render_tool_options();
 	render_inspector();
 	render_scene();
+	m_modelpanel.update(m_node, m_workspace == workspace::models);
 	// status bar: the outcome of the last operation, and the selected node
 	if (ImGui::BeginViewportSideBar("##editorstatusbar", viewport, ImGuiDir_Down, ImGui::GetFrameHeight(), flags))
 	{
@@ -1080,6 +1291,8 @@ void editor_ui::render_()
 	autohide_strips();
 	autohide_pins();
 	render_refusal();
+	place_new_windows();
+	keep_windows_on_screen();
 }
 
 // updates state of UI elements
@@ -1105,15 +1318,16 @@ void editor_ui::render_mode_options(nodebank_panel::edit_mode const Mode)
 	switch (Mode)
 	{
 	case nodebank_panel::MODIFY:
-		ImGui::TextDisabled(STR_C("LMB: select node   F: focus   End: drop to ground   Del: delete"));
+		ImGui::TextDisabled("%s", STR_C("LMB: select node   F: focus   End: drop to ground   Del: delete"));
 		break;
 	case nodebank_panel::COPY:
-		ImGui::TextDisabled(STR_C("LMB: copy the clicked model to the node bank"));
+		ImGui::TextDisabled("%s", STR_C("LMB: copy the clicked model to the node bank"));
 		break;
 	case nodebank_panel::ADD:
 	{
-		ImGui::TextDisabled(STR_C("LMB: insert a model at the cursor"));
+		ImGui::TextDisabled("%s", STR_C("LMB: insert a model at the cursor"));
 		ImGui::Checkbox(STR_C("Random model from set"), &m_insertrandom);
+		item_tooltip("Each click inserts a model picked at random from the set chosen below, instead of the template selected in the node bank");
 		if (m_insertrandom)
 		{
 			m_nodebankpanel.set_combo(STR_C("Set##insert"), m_insertset, nullptr);
@@ -1122,7 +1336,7 @@ void editor_ui::render_mode_options(nodebank_panel::edit_mode const Mode)
 		}
 		else
 		{
-			ImGui::TextDisabled(STR_C("Inserts the template selected in the node bank"));
+			ImGui::TextDisabled("%s", STR_C("Inserts the template selected in the node bank"));
 		}
 		m_functionspanel.render_controls();
 		break;
@@ -1150,7 +1364,12 @@ void editor_ui::render_tool_options()
 	if (false == island)
 		ImGui::SetNextWindowSize(ImVec2S(400, 300), ImGuiCond_FirstUseEver);
 	auto const current{mode()};
-	auto const active{m_workspace == workspace::terrain || (m_workspace == workspace::roads && current != nodebank_panel::TRACK) ? m_workspace : workspace::none};
+	auto const active{m_workspace == workspace::terrain || m_workspace == workspace::models || ((m_workspace == workspace::roads || m_workspace == workspace::power) && current != nodebank_panel::TRACK) ? m_workspace : workspace::none};
+	// a field of work without tool options of its own has the window left out
+	if ((active != workspace::none) && (false == static_cast<bool>(m_workspacetools[static_cast<std::size_t>(active)])))
+	{
+		return;
+	}
 	// a change of the mode brings the window forward, in case it shares its dock with another one
 	auto const shown{active != workspace::none ? 100 + static_cast<int>(active) : static_cast<int>(current)};
 	if (shown != m_toolmode)
@@ -1189,6 +1408,10 @@ void editor_ui::render_tool_options()
 			name = STR_C("Roads");
 		else if (active == workspace::terrain)
 			name = STR_C("Terrain");
+		else if (active == workspace::models)
+			name = STR_C("Models");
+		else if (active == workspace::power)
+			name = STR_C("Power lines");
 		if (island)
 			island_heading(STR_C("Tool options"), name);
 		else
@@ -1206,7 +1429,12 @@ void editor_ui::render_tool_options()
 		}
 		else
 			render_mode_options(current);
-		if (ImGui::CollapsingHeader(STR_C("Gizmo")))
+		// the models have a gizmo of their own, over the part picked
+		auto const gizmoshown{active != workspace::models};
+		auto const gizmoopen{gizmoshown && ImGui::CollapsingHeader(STR_C("Gizmo"))};
+		if (gizmoshown)
+			item_tooltip("The top view and the gizmo: whether it moves, turns or scales the selection, its axes and the snap");
+		if (gizmoopen)
 		{
 			if (m_gizmooptions)
 				m_gizmooptions();
@@ -1270,13 +1498,19 @@ void editor_ui::render_inspector()
 			ImGui::End();
 			return;
 		}
-		if (ImGui::CollapsingHeader(STR_C("Node properties"), ImGuiTreeNodeFlags_DefaultOpen))
+		if (m_editmodel && m_modelpanel.editable(m_node) && ImGui::Button(STR_C("Edit this model (F7)")))
+			m_editmodel();
+		auto const propertiesopen{ImGui::CollapsingHeader(STR_C("Node properties"), ImGuiTreeNodeFlags_DefaultOpen)};
+		item_tooltip("The name, the position and the other properties of the selected node; a change goes into the scene at once");
+		if (propertiesopen)
 		{
 			ImGui::Indent();
 			m_itempropertiespanel.render_body();
 			ImGui::Unindent();
 		}
-		if (ImGui::CollapsingHeader(STR_C("Array")))
+		auto const arrayopen{ImGui::CollapsingHeader(STR_C("Array"))};
+		item_tooltip("Copies of the selected model set out in a row: their count or length, the distance and the turn between them");
+		if (arrayopen)
 		{
 			if (m_arrayoptions)
 				m_arrayoptions();
@@ -1286,7 +1520,9 @@ void editor_ui::render_inspector()
 			ImGui::SetNextItemOpen(true);
 			m_bendexpand = false;
 		}
-		if (ImGui::CollapsingHeader(STR_C("Bend along the track")))
+		auto const bendopen{ImGui::CollapsingHeader(STR_C("Bend along the track"))};
+		item_tooltip("Models bent along the curve of the selected track, such as platforms, fences or walls, and copied along it");
+		if (bendopen)
 		{
 			if (m_bendoptions)
 				m_bendoptions();
@@ -1299,13 +1535,13 @@ void editor_ui::scene_rebuild()
 {
 	m_sceneentries.clear();
 	m_sceneentries.reserve(scene::Hierarchy.size());
-	for (auto const &entry : scene::Hierarchy)
+	for (auto const &[entryFirst, entrySecond] : scene::Hierarchy)
 	{
-		if (entry.second == nullptr)
+		if (entrySecond == nullptr)
 			continue;
-		m_sceneentries.push_back({entry.first, entry.second->layer(), entry.second->group(), entry.second->name()});
+		m_sceneentries.emplace_back(entryFirst, entrySecond->layer(), entrySecond->group(), entrySecond->name());
 	}
-	std::sort(m_sceneentries.begin(), m_sceneentries.end(), [](scene_entry const &Left, scene_entry const &Right) {
+	std::ranges::sort(m_sceneentries, [](scene_entry const &Left, scene_entry const &Right) {
 		if (Left.layer != Right.layer)
 			return Left.layer < Right.layer;
 		if (Left.group != Right.group)
@@ -1327,12 +1563,11 @@ void editor_ui::scene_row(std::size_t const Entry)
 		ImGui::TextDisabled("%s", entry.name.c_str());
 		return;
 	}
-	auto const label{(node->name().empty() ? std::string{STR_C("(no name)")} : node->name()) + "##" + entry.uuid};
-	if (ImGui::Selectable(label.c_str(), node == m_node, ImGuiSelectableFlags_AllowDoubleClick) && m_sceneselect)
+	if (auto const label{(node->name().empty() ? std::string{STR_C("(no name)")} : node->name()) + "##" + entry.uuid}; ImGui::Selectable(label.c_str(), node == m_node, ImGuiSelectableFlags_AllowDoubleClick) && m_sceneselect)
 		m_sceneselect(node, ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left));
 	if (ImGui::IsItemHovered())
 	{
-		auto const location{node->location()};
+		auto const &location{node->location()};
 		ImGui::SetTooltip("%s\n%.1f, %.1f, %.1f\n%s", entry.uuid.c_str(), location.x, location.y, location.z, STR_C("Double click: fly to it"));
 	}
 }
@@ -1394,7 +1629,7 @@ void editor_ui::render_scene()
 					while (layerend < m_sceneentries.size() && m_sceneentries[layerend].layer == layer)
 						++layerend;
 					auto const layername{scene::Layers.valid(layer) ? scene::Layers.layer(layer).name : std::string{STR_C("(no layer)")}};
-					auto const layerlabel{layername + " (" + std::to_string(layerend - layerstart) + ")##layer" + std::to_string(layer)};
+					auto const layerlabel{std::format("{} ({})##layer{}", layername, layerend - layerstart, layer)};
 					if (ImGui::TreeNodeEx(layerlabel.c_str(), m_sceneentries.size() == layerend - layerstart ? ImGuiTreeNodeFlags_DefaultOpen : 0))
 					{
 						auto groupstart{layerstart};
@@ -1417,7 +1652,7 @@ void editor_ui::render_scene()
 							}
 							else
 							{
-								auto const grouplabel{std::string{STR_C("Group")} + " " + std::to_string(group) + " (" + std::to_string(groupend - groupstart) + ")##group" + std::to_string(group)};
+								auto const grouplabel{std::format("{} {} ({})##group{}", STR_C("Group"), group, groupend - groupstart, group)};
 								if (ImGui::TreeNode(grouplabel.c_str()))
 								{
 									rows(groupstart, groupend);
@@ -1437,120 +1672,214 @@ void editor_ui::render_scene()
 	ImGui::End();
 }
 
+void editor_ui::command_item(editor_commands::command const Id) const
+{
+	if (m_commanditem)
+		m_commanditem(Id);
+}
+
 void editor_ui::render_menu_contents()
 {
-	if (ImGui::BeginMenu(STR_C("File")))
+	using enum editor_commands::command;
+	auto const menu_file{ImGui::BeginMenu(STR_C("File"))};
+	ui::note_menu_title("File");
+	if (menu_file)
 	{
-		if (ImGui::MenuItem(STR_C("New scenery...")) && m_newscenery)
-			m_newscenery();
+		command_item(new_scenery);
+		command_item(open_scenery);
+		ImGui::Separator();
+		command_item(save);
+		command_item(save_version);
+		if (ImGui::MenuItem(STR_C("Drive the nearest vehicle"), STR_C("Shift+F11")) && m_drive)
+			m_drive();
 		if (ImGui::IsItemHovered())
-			ImGui::SetTooltip("%s", STR_C("The editor starts again with the wizard of a new scenery: its name and its centre on the map"));
-		ui::rest_description(STR_C("Closes this scenery and starts the editor again with the wizard of a new scenery, where you give its name and its place on the map. Save first with Ctrl+S what you want to keep."));
-		if (ImGui::MenuItem(STR_C("Open scenery...")) && m_openscenery)
-			m_openscenery();
-		if (ImGui::IsItemHovered())
-			ImGui::SetTooltip("%s", STR_C("The editor starts again with another scenery of the scenery folder"));
-		ui::rest_description(STR_C("Starts the editor again with another scenery, chosen from the scenery folder. Save first with Ctrl+S what you want to keep here."));
-		// changes go to the scenery files only if the scenery was loaded with its sources tracked
-		auto const editsession{false == scene::Layers.empty()};
-		if (ImGui::MenuItem(STR_C("Save"), STR_C("Ctrl+S"), false, editsession) && m_save)
-		{
-			m_save();
-		}
-		if (false == editsession && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-		{
-			ImGui::SetTooltip("%s", STR_C("Start the simulator with -edit <scenery file> to save changes to the scenery files"));
-		}
-		ui::rest_description(STR_C("Writes the changes into the scenery files they came from. The definitions you didn't change stay in the files byte for byte, an edited object is written anew. It works when the scenery was loaded with -edit."));
-		if (ImGui::MenuItem(STR_C("Export scenery dump"), STR_C("Ctrl+Shift+F11")) && m_export)
-		{
-			m_export();
-		}
-		if (ImGui::IsItemHovered())
-		{
-			ImGui::SetTooltip("%s", STR_C("Writes the whole scene to _export files next to the scenario, the scenery files are left as they are"));
-		}
-		ui::rest_description(STR_C("Writes the whole scene as the editor holds it to files with _export in their names, next to the scenario. The scenery files aren't changed. Useful to see what the editor has loaded, or as a start for another scenery."));
+			ImGui::SetTooltip("%s", STR_C("Leaves the editor straight into the cab of the vehicle nearest to the camera, within 50 m"));
+		command_item(export_dump);
 		ImGui::EndMenu();
 	}
 	if (m_editmenu)
 		m_editmenu();
-
-	ui_layer::render_menu_contents();
-
-	if (ImGui::BeginMenu(STR_C("Debug")))
+	auto const menu_general{ImGui::BeginMenu(STR_C("General"))};
+	ui::note_menu_title("General");
+	if (menu_general)
 	{
-		ImGui::MenuItem(STR_C("Memory cells"), nullptr, &m_memcellspanel.is_open);
-		if (ImGui::IsItemHovered())
-			ImGui::SetTooltip("%s", STR_C("Looks up the memory cells of the scenery, shows what's in them and sets it by hand"));
+		command_item(logging);
+		command_item(screenshot);
+		command_item(debug_mode);
+		ImGui::Separator();
+		command_item(leave_editor);
+		command_item(quit);
 		ImGui::EndMenu();
 	}
-
+	if (m_toolsmenu)
+	{
+		auto const menu_tools{ImGui::BeginMenu(STR_C("Tools"))};
+		ui::note_menu_title("Tools");
+		if (menu_tools)
+		{
+			m_toolsmenu();
+			ImGui::EndMenu();
+		}
+	}
+	auto const menu_windows{ImGui::BeginMenu(STR_C("Windows"))};
+	ui::note_menu_title("Windows");
+	if (menu_windows)
+	{
+		render_windows_entries();
+		ImGui::EndMenu();
+	}
 	if (m_menuoptions)
 		m_menuoptions();
 }
 
-// the tools of the editor mode, in the tools menu after the common ones (logging, screenshot)
-void editor_ui::render_tools_menu()
+// the windows of the editor, each an entry of the table; those of the docks only where the docks are
+void editor_ui::render_windows_entries()
 {
-	if (!m_toolsmenu)
+	using enum editor_commands::command;
+	command_item(log);
+	render_hierarchy_entry();
+	command_item(change_history);
+	command_item(editor_settings);
+	render_debug_windows_entries();
+	ImGui::Separator();
+	// in the islands the options of the tool and the selection are always there, as cards on the right
+	if (false == islands())
+	{
+		command_item(tool_options);
+		command_item(inspector);
+	}
+	command_item(scene);
+	command_item(node_bank);
+	command_item(model_sets);
+	command_item(layers);
+	command_item(include_database);
+	command_item(memory_cells);
+	if (islands())
 		return;
 	ImGui::Separator();
-	m_toolsmenu();
+	command_item(reset_layout);
+	command_item(docks);
 }
 
-// the windows of the editor and their layout, in the windows menu after the common ones (log, hierarchy, history, settings)
-void editor_ui::render_windows_menu()
+bool editor_ui::window_command(editor_commands::command const Id)
 {
-	ImGui::Separator();
-	if (islands())
+	using enum editor_commands::command;
+	if (false == window_command_enabled(Id))
+		return false;
+	auto const island{islands()};
+	switch (Id)
 	{
-		// the windows of the islands: the tool options and the selection are the cards on the right and always shown, the scene and the
-		// layers are the drawers of the rail, the node bank its tray; the entries open them as the rail does
-		auto scene{m_drawer == drawer::scene};
-		if (ImGui::MenuItem(STR_C("Scene"), nullptr, scene))
-			m_drawer = scene ? drawer::none : drawer::scene;
-		ui::rest_description(scene_description());
-		auto layers{m_drawer == drawer::layers};
-		if (ImGui::MenuItem(STR_C("Layers"), nullptr, layers))
-			m_drawer = layers ? drawer::none : drawer::layers;
-		ui::rest_description(layers_description());
-		// in insert, brush and area fill the mode keeps the tray shown
-		if (ImGui::MenuItem(STR_C("Node bank"), nullptr, m_trayshown, m_trayforced || false == m_trayshown))
+	case log:
+		m_logpanel.is_open = false == m_logpanel.is_open;
+		return true;
+	case quit:
+		toggle_quit();
+		return true;
+	case layers:
+		if (island)
+			m_drawer = m_drawer == drawer::layers ? drawer::none : drawer::layers;
+		else if (m_layerspanel.is_open)
+			m_layerspanel.is_open = false;
+		else
+			show_layers();
+		return true;
+	case scene:
+		if (island)
+			m_drawer = m_drawer == drawer::scene ? drawer::none : drawer::scene;
+		else
+			m_sceneopen = false == m_sceneopen;
+		return true;
+	case node_bank:
+		if (island)
 			m_trayforced = false == m_trayshown;
-		ui::rest_description(bank_description());
-	}
-	else
-	{
-		ImGui::MenuItem(STR_C("Tool options"), nullptr, &m_tooloptionsopen);
-		ui::rest_description(STR_C("The settings of the tool in use, such as the radius and the type of a track, the profile of a road or the brush of the terrain. What it shows changes with the tool."));
-		ImGui::MenuItem(STR_C("Inspector"), nullptr, &m_inspectoropen);
-		ui::rest_description(STR_C("The properties of what is selected: its position and turn, the model and its textures, the parameters of a track and more. A change made here goes into the scene at once and Ctrl+Z takes it back."));
-		ImGui::MenuItem(STR_C("Scene"), nullptr, &m_sceneopen);
-		ui::rest_description(scene_description());
-		ImGui::MenuItem(STR_C("Node bank"), nullptr, &m_nodebankpanel.is_open);
-		ui::rest_description(bank_description());
-		// the model sets before the layers, as the menu had them before the islands
-		render_model_sets_entry();
-		ImGui::MenuItem(STR_C("Layers"), nullptr, &m_layerspanel.is_open);
-		ui::rest_description(layers_description());
-	}
-	if (islands())
-		render_model_sets_entry();
-	ImGui::MenuItem(STR_C("Include database"), nullptr, &m_includespanel.is_open);
-	ui::rest_description(STR_C("The descriptions of the scenery templates (includes): what parameters they take and what the parameters mean, so the editor shows them as named fields. Only the descriptions are kept, the templates aren't changed."));
-	// the layout of the docks: the islands have none
-	if (islands())
-		return;
-	ImGui::Separator();
-	if (ImGui::MenuItem(STR_C("Reset window layout")))
+		else
+			m_nodebankpanel.is_open = false == m_nodebankpanel.is_open;
+		return true;
+	case model_sets:
+		if (island && false == m_trayshown)
+			m_trayforced = true;
+		m_nodebankpanel.open_sets_window();
+		return true;
+	case include_database:
+		m_includespanel.is_open = false == m_includespanel.is_open;
+		return true;
+	case memory_cells:
+		m_memcellspanel.is_open = false == m_memcellspanel.is_open;
+		return true;
+	case tool_options:
+		m_tooloptionsopen = false == m_tooloptionsopen;
+		return true;
+	case inspector:
+		m_inspectoropen = false == m_inspectoropen;
+		return true;
+	case reset_layout:
 		m_layoutreset = true;
-	ui::rest_description(STR_C("Puts all the windows and docks of the editor back where they are at the first start."));
-	std::vector<ImGuiDockNode *> pinned;
-	autohide_leaves(ImGui::DockBuilderGetNode(m_dockspace), pinned);
-	if (ImGui::MenuItem(pinned.empty() ? STR_C("Pin the docks back") : STR_C("Unpin all docks"), "Ctrl+Space", false, false == pinned.empty() || false == m_autohide.empty()))
+		return true;
+	case docks:
 		toggle_docks();
-	ui::rest_description(STR_C("Unpinned, the docks hide at the edges of the screen and slide out when the cursor comes to them, leaving more room for the view. Pinned, they stay open. Ctrl+Space switches between the two."));
+		return true;
+	default:
+		return false;
+	}
+}
+
+bool editor_ui::window_command_on(editor_commands::command const Id) const
+{
+	using enum editor_commands::command;
+	auto const island{islands()};
+	switch (Id)
+	{
+	case log:
+		return m_logpanel.is_open;
+	case quit:
+		return quit_asked();
+	case layers:
+		return island ? m_drawer == drawer::layers : m_layerspanel.is_open;
+	case scene:
+		return island ? m_drawer == drawer::scene : m_sceneopen;
+	case node_bank:
+		return island ? m_trayshown && false == m_nodebankpanel.suppressed : m_nodebankpanel.is_open;
+	case include_database:
+		return m_includespanel.is_open;
+	case memory_cells:
+		return m_memcellspanel.is_open;
+	case tool_options:
+		return island || m_tooloptionsopen;
+	case inspector:
+		return island || m_inspectoropen;
+	case docks:
+		// the docks unpinned, hidden at the edges
+		return false == island && false == m_autohide.empty();
+	default:
+		return false;
+	}
+}
+
+bool editor_ui::window_command_enabled(editor_commands::command const Id) const
+{
+	using enum editor_commands::command;
+	switch (Id)
+	{
+	case node_bank:
+		// in insert, brush and area fill the mode keeps the tray shown
+		return false == islands() || m_trayforced || false == m_trayshown;
+	case tool_options:
+	case inspector:
+	case reset_layout:
+	case docks:
+		// the islands are always there and have no docks
+		return false == islands();
+	case log:
+	case quit:
+	case layers:
+	case scene:
+	case model_sets:
+	case include_database:
+	case memory_cells:
+		return true;
+	default:
+		return false;
+	}
 }
 
 int editor_ui::palette() const
@@ -1603,7 +1932,7 @@ void editor_ui::set_notice(std::string const &Notice)
 	m_refusalnotice = true;
 }
 
-void editor_ui::render_refusal()
+void editor_ui::render_refusal() const
 {
 	auto const age{ImGui::GetTime() - m_refusaltime};
 	auto const shown{m_refusalnotice ? 7.0 : 4.0};
@@ -1666,7 +1995,7 @@ std::string const *editor_ui::get_active_node_template(bool bypassRandom)
 	return m_nodebankpanel.get_active_template();
 }
 
-nodebank_panel::edit_mode editor_ui::mode()
+nodebank_panel::edit_mode editor_ui::mode() const
 {
 	return m_track ? nodebank_panel::TRACK : m_nodebankpanel.mode;
 }
@@ -1680,15 +2009,15 @@ brush_object_list const &editor_ui::brush() const
 	return m_brushobjects;
 }
 
-functions_panel::rotation_mode editor_ui::rot_mode()
+functions_panel::rotation_mode editor_ui::rot_mode() const
 {
 	return m_functionspanel.rot_mode;
 }
-float editor_ui::rot_val()
+float editor_ui::rot_val() const
 {
 	return m_functionspanel.rot_value;
 }
-bool editor_ui::rot_from_last()
+bool editor_ui::rot_from_last() const
 {
 	return m_functionspanel.rot_from_last;
 }

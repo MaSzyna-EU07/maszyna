@@ -12,7 +12,9 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Classes.h"
 #include "scene/scene.h"
 #include "vehicle/snowwake.h"
+#include "rendering/common/stringmap.h"
 
+#include <array>
 #include <optional>
 
 // the level of gfx.snow.wake the cloud of snow of the vehicles is drawn at, 0 for none: none without the snow drawn or without
@@ -32,16 +34,16 @@ struct smoke_particle {
     float rotation; // radians; local z axis angle
     glm::vec3 velocity; // meters per second, 3d space; current velocity
     float size; // multiplier, billboard size
-//    glm::vec4 color; // 0-1 range, rgba; geometry color and opacity
     float opacity; // 0-1 range
 //    glm::vec2 uv_offset; // 0-1 range, uv space; for texture animation
     float age; // seconds; time elapsed since creation
-//    double distance; // meters; distance between particle and camera
 };
 
-enum value_limit {
-    min = 0,
-    max = 1
+struct value_limit {
+    enum : int {
+        min = 0,
+        max = 1
+    };
 };
 
 // helper, adjusts provided variable by fixed amount, keeping resulting value between limits
@@ -65,14 +67,13 @@ public:
                     m_valuechange :
                     m_valuechange / *m_valuechangemodifier ); }
     Type_
-        limit( value_limit const Limit ) const {
+        limit( int const Limit ) const {
             return m_valuelimits[ Limit ]; }
 
 private:
 //types
 // methods
 // members
-//    Type_ m_intialvalue { Type_( 0 ) }; // meters per second; velocity applied to freshly spawned particles
     Type_ m_valuechange { Type_( 0 ) }; // meters per second; change applied to initial velocity
     Type_ m_valuelimits[ 2 ] { Type_( std::numeric_limits<Type_>::lowest() ), Type_( std::numeric_limits<Type_>::max() ) };
     Type_ const *m_valuechangemodifier{ nullptr }; // optional modifier applied to value change
@@ -98,12 +99,12 @@ public:
         glm::dvec3 location { 0.0 }; // of the emitter at the last update...
         glm::dvec3 previous { 0.0 }; // ...and at the one before; the particles of an update are born along the way between
         bool started { false };
-        float inclination[ 2 ] { 0.f, 0.f }; // radians
-        float velocity[ 2 ] { 0.f, 0.f }; // m/s, with the share the owner gives
-        float size[ 2 ] { 0.f, 0.f };
-        float opacity[ 2 ] { 0.f, 0.f }; // with the smoke fidelity and the share the owner gives
-        float sizechange[ 3 ] { 0.f, 0.f, 0.f }; // per second, min, max
-        float opacitychange[ 3 ] { 0.f, 0.f, 0.f }; // per second (with the fidelity), min, max
+        std::array<float, 2> inclination { 0.f, 0.f }; // radians
+        std::array<float, 2> velocity { 0.f, 0.f }; // m/s, with the share the owner gives
+        std::array<float, 2> size { 0.f, 0.f };
+        std::array<float, 2> opacity { 0.f, 0.f }; // with the smoke fidelity and the share the owner gives
+        std::array<float, 3> sizechange { 0.f, 0.f, 0.f }; // per second, min, max
+        std::array<float, 3> opacitychange { 0.f, 0.f, 0.f }; // per second (with the fidelity), min, max
         // the vertical velocity: changes by (rise - damping) * itself per second, and doesn't fall below risemin
         float rise { 0.f };
         float damping { 0.f };
@@ -176,10 +177,10 @@ private:
     };
 
     struct particle_emitter {
-        float inclination[ 2 ] { 0.f, 0.f };
-        float velocity[ 2 ] { 1.f, 1.f };
-        float size[ 2 ] { 1.f, 1.f };
-        float opacity[ 2 ] { 1.f, 1.f };
+        std::array<float, 2> inclination { 0.f, 0.f };
+        std::array<float, 2> velocity { 1.f, 1.f };
+        std::array<float, 2> size { 1.f, 1.f };
+        std::array<float, 2> opacity { 1.f, 1.f };
         glm::vec3 color { 16.f / 255.f };
 
         void deserialize( cParser &Input );
@@ -199,7 +200,7 @@ private:
     void
         launch_scales( float &Velocity, float &Opacity ) const;
     void
-        initialize( smoke_particle &Particle );
+        initialize( smoke_particle &Particle ) const;
     // updates state of provided particle and bounding box. returns: true if particle is still alive afterwards, false otherwise
     bool
         update( smoke_particle &Particle, bounding_box &Boundingbox, double const Timedelta );
@@ -251,7 +252,7 @@ private:
     // current state
     float m_spawncount { 0.f }; // number of particles to spawn during next update
     particle_sequence m_particles; // collection of spawned particles
-    std::size_t m_max_particles; // maximum number of particles existing
+    std::size_t m_max_particles { 0 }; // maximum number of particles existing
     scene::bounding_area m_area; // bounding sphere of owned particles
     gpu_state m_gpu; // for the particles simulated on the gpu
 };
@@ -324,7 +325,7 @@ public:
 
 private:
 // types
-    using source_map = std::unordered_map<std::string, smoke_source>;
+    using source_map = gfx::string_map<smoke_source>;
     // a vehicle which threw up snow: it stirs the haze while it's near enough, and its particles are thrown by a source of the
     // pool while it has one (snow_wake::SourcePool)
     struct snow_stirrer {

@@ -23,11 +23,13 @@ Stele, firleju, szociu, hunter, ZiomalCl, OLI_EU and others
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "utilities/crashdump.h"
+#include "utilities/sessionstate.h"
 #include "utilities/crashsignals.h"
 #include "utilities/physicslog.h"
 #include "version_info.h"
 #include <cstdlib>
 #include <exception>
+#include <format>
 #include <new>
 #include <stdexcept>
 #include <string_view>
@@ -37,6 +39,15 @@ Stele, firleju, szociu, hunter, ZiomalCl, OLI_EU and others
 #include <cstdio>
 #else
 #include <sys/resource.h>
+#endif
+#ifdef __APPLE__
+#include <CoreFoundation/CoreFoundation.h>
+#include <array>
+#include <climits>
+#include <cstdint>
+#include <dlfcn.h>
+#include <filesystem>
+#include <mach-o/dyld.h>
 #endif
 
 #ifdef _MSC_VER
@@ -50,7 +61,7 @@ Stele, firleju, szociu, hunter, ZiomalCl, OLI_EU and others
 
 int export_e3d_standalone(std::string in, std::string out, int flags, bool dynamic);
 int export_btf_standalone(std::string in, std::string out);
-namespace e4d {
+namespace eu07m {
 int run_command_line(int Argc, char *Argv[]);
 }
 int generate_nodebank_previews(int Argc, char *Argv[]);
@@ -125,10 +136,81 @@ void raise_open_files_limit()
 #endif
 }
 
+// what the end of a start leaves for the starter; true when the start failed
+bool endOfStart(int const initResult)
+{
+	// the start ended as the player asked (a window closed before the scenery): no start to recover from
+	if (initResult > 0)
+		crashdump::EndSession();
+	if (initResult >= 0)
+		return false;
+	// a start that failed gets a report too: the starter offers the safe mode for it, and the report says how far it got
+	crashdump::ReportFatal("start_failed", std::format("the start failed with {}", initResult));
+	return true;
+}
+
+#ifdef __APPLE__
+// a downloaded .app started where it was unpacked runs from a copy the system made elsewhere (app translocation): the .app
+// the player put into the game folder is the original. the function is the system's own, without a header, so it is looked for
+std::filesystem::path untranslocated(std::filesystem::path const &Bundle)
+{
+	using originalPathFor = CFURLRef (*)(CFURLRef, CFErrorRef *);
+	auto const text{Bundle.string()};
+	if (text.find("/AppTranslocation/") == std::string::npos)
+	{
+		return Bundle;
+	}
+	auto *const security{dlopen("/System/Library/Frameworks/Security.framework/Security", RTLD_LAZY)};
+	if (security == nullptr)
+	{
+		return Bundle;
+	}
+	auto const originalPath{reinterpret_cast<originalPathFor>(dlsym(security, "SecTranslocateCreateOriginalPathForURL"))};
+	auto const translocated{CFURLCreateFromFileSystemRepresentation(nullptr, reinterpret_cast<UInt8 const *>(text.c_str()), static_cast<CFIndex>(text.size()), true)};
+	auto const original{((originalPath != nullptr) && (translocated != nullptr)) ? originalPath(translocated, nullptr) : nullptr};
+	std::array<char, PATH_MAX> buffer{};
+	auto const found{(original != nullptr) && CFURLGetFileSystemRepresentation(original, true, reinterpret_cast<UInt8 *>(buffer.data()), buffer.size())};
+	if (original != nullptr)
+	{
+		CFRelease(original);
+	}
+	if (translocated != nullptr)
+	{
+		CFRelease(translocated);
+	}
+	return found ? std::filesystem::path{buffer.data()} : Bundle;
+}
+
+// the game reads its data from the folder it works in: started as MaSzyna.app (from the Finder, which gives it /),
+// that is the game folder the .app is in
+void enterFolderOfBundle()
+{
+	std::uint32_t size{0};
+	_NSGetExecutablePath(nullptr, &size);
+	std::string path(size, '\0');
+	if (_NSGetExecutablePath(path.data(), &size) != 0)
+	{
+		return;
+	}
+	// the path as started, not resolved: a MaSzyna.app linked into the game folder stays in it
+	auto const executable{std::filesystem::absolute(path.c_str()).lexically_normal()};
+	std::error_code error;
+	auto const contents{executable.parent_path().parent_path()};
+	auto const bundle{contents.parent_path()};
+	if ((executable.parent_path().filename() == "MacOS") && (contents.filename() == "Contents") && (bundle.extension() == ".app"))
+	{
+		std::filesystem::current_path(untranslocated(bundle).parent_path(), error);
+	}
+}
+#endif
+
 } // namespace
 
 int main(int argc, char *argv[])
 {
+#ifdef __APPLE__
+	enterFolderOfBundle();
+#endif
 	raise_open_files_limit();
 	crashdump_install();
 	// on Linux, where no dump is written, the stack of a crash in the log and on the standard error
@@ -149,10 +231,10 @@ int main(int argc, char *argv[])
 		int dynamic = std::stoi(std::string(argv[5]));
 		exitcode = export_e3d_standalone(in, out, flags, dynamic);
 	}
-	// standalone conversion, listing and checking of E4D models: -e4d convert|dump|validate ...
-	else if (argc >= 2 && std::string(argv[1]) == "-e4d")
+	// standalone conversion, listing and checking of EU07M models: -eu07m convert|dump|validate ...
+	else if (argc >= 2 && std::string(argv[1]) == "-eu07m")
 	{
-		auto const result{e4d::run_command_line(argc, argv)};
+		auto const result{eu07m::run_command_line(argc, argv)};
 		fflush(stdout);
 		fflush(stderr);
 		std::_Exit(result);
@@ -210,15 +292,23 @@ int main(int argc, char *argv[])
 		catch (std::bad_alloc const &Error)
 		{
 			ErrorLog("Critical error, memory allocation failure: " + std::string(Error.what()));
+			crashdump::ReportFatal("out_of_memory", Error.what());
 			exitcode = 1;
 		}
 #ifdef _WIN32
 		catch (std::runtime_error const &Error)
 		{
 			ErrorLog("Critical error: " + std::string(Error.what()));
-			std::string msg = "Simulator crash occured :(\n";
-			msg += Error.what();
-			MessageBoxA(nullptr, msg.c_str(), "Simulator crashed :(", MB_ICONERROR);
+			// the report says what and when; where it was thrown is gone with the stack, the log tells more
+			crashdump::ReportFatal("exception", Error.what());
+			// started by the starter (EU07_LAUNCHER), the starter tells of it, as of a crash; a test run has nobody to close it, as the
+			// crash report knows (utilities/crashdump.cpp): no box waits for a click
+			if (std::getenv("EU07_LAUNCHER") == nullptr && false == Global.test.enabled)
+			{
+				std::string msg = "Simulator crash occurred :(\n";
+				msg += Error.what();
+				MessageBoxA(nullptr, msg.c_str(), "Simulator crashed :(", MB_ICONERROR);
+			}
 			exitcode = 1;
 		}
 #else
@@ -236,7 +326,7 @@ int main(int argc, char *argv[])
 		// after a failed start or an error caught above the log thread still runs, and what it hasn't written yet
 		// (why the start failed) would go with the process. after Application.exit() it has stopped already
 		finish_log();
-		if (initresult < 0)
+		if (endOfStart(initresult))
 			exitcode = 1;
 	}
 #ifndef _WIN32

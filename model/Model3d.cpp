@@ -15,10 +15,12 @@ Copyright (C) 2001-2004  Marcin Wozniak, Maciej Czapkiewicz and others
 #include "stdafx.h"
 #include "model/Model3d.h"
 #include "model/TreeGenXModels.h"
+#include "model/TextModelsAhead.h"
 #include "world/trees/treepool.h"
 
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
+#include "utilities/datanumber.h"
 #include "utilities/utilities.h"
 #include "rendering/renderer.h"
 #include "utilities/Timer.h"
@@ -29,7 +31,10 @@ Copyright (C) 2001-2004  Marcin Wozniak, Maciej Czapkiewicz and others
 #include "utilities/wholefile.h"
 
 #include <bit>
+#include <span>
 #include <filesystem>
+#include <initializer_list>
+#include <limits>
 #include <system_error>
 
 //---------------------------------------------------------------------------
@@ -43,6 +48,16 @@ thread_local texture_handle const *TSubModel::ReplacableSkinId = nullptr;
 thread_local int TSubModel::iAlpha = 0x30300030; // maska do testowania flag tekstur wymiennych
 thread_local TModel3d *TSubModel::pRoot; // Ra: tymczasowo wskaźnik na model widoczny z submodelu
 thread_local std::string *TSubModel::pasText;
+
+namespace
+{
+// the model this thread parses ahead of the load (ParseAhead()), if it does
+ParsedTextModel *&parsed_ahead()
+{
+	thread_local ParsedTextModel *parsed{nullptr};
+	return parsed;
+}
+} // namespace
 // przykłady dla TSubModel::iAlpha:
 // 0x30300030 - wszystkie bez kanału alfa
 // 0x31310031 - tekstura -1 używana w danym cyklu, pozostałe nie
@@ -71,6 +86,24 @@ void TSubModel::Name_Material(std::string const &Name)
 		m_materialname = Name;
 	}
 };
+
+void TSubModel::FetchMaterial(std::string const &Name)
+{
+	if (auto *const ahead{parsed_ahead()}; ahead != nullptr)
+	{
+		// at the same point of what the parse logs
+		ahead->materials.emplace_back(ahead->logs.size(), this, Name);
+		return;
+	}
+	m_material = GfxRenderer->Fetch_Material(Name);
+	if (m_material > 0)
+	{
+		const IMaterial *mat = GfxRenderer->Material(m_material);
+		// and same thing with selfillum
+		if (mat->GetSelfillum())
+			fLight = *mat->GetSelfillum();
+	}
+}
 
 void TSubModel::Name(std::string const &Name)
 { // ustawienie nazwy submodelu, o ile
@@ -150,9 +183,6 @@ void TSubModel::SetVisibilityLevel(float const Level, bool const Includechildren
 // sets light level (alpha component of illumination color) to specified value
 void TSubModel::SetLightLevel(glm::vec4 const &Level, bool const Includechildren, bool const Includesiblings)
 {
-	/*
-	f4Emision = Level;
-	*/
 	f4Diffuse = {Level.r, Level.g, Level.b, f4Diffuse.a};
 	f4Emision.a = Level.a;
 	if (true == Includesiblings)
@@ -188,7 +218,7 @@ void TSubModel::SetSelfIllum(float const Threshold, bool const Includechildren, 
 	}
 }
 
-int TSubModel::SeekFaceNormal(std::vector<unsigned int> const &Masks, int const Startface, unsigned int const Mask, glm::vec3 const &Position, gfx::vertex_array const &Vertices)
+int TSubModel::SeekFaceNormal(std::vector<unsigned int> const &Masks, int const Startface, unsigned int const Mask, glm::vec3 const &Position, gfx::vertex_array const &Vertices) const
 { // szukanie punktu stycznego do (pt), zwraca numer wierzchołka, a nie trójkąta
 	int facecount = m_geometry.vertex_count / 3;
 	for (int faceidx = Startface; faceidx < facecount; ++faceidx)
@@ -287,7 +317,7 @@ std::pair<int, int> TSubModel::Load(cParser &parser, bool dynamic)
 			eType = TP_TEXT; // wyświetlacz tekstowy (generator napisów)
 		else if (type == "stars")
 			eType = TP_STARS; // wiele punktów świetlnych
-	};
+	}
 	parser.ignoreToken();
 	parser.getTokens(1, false); // nazwa submodelu bez zmieny na małe
 	parser >> token;
@@ -317,34 +347,8 @@ std::pair<int, int> TSubModel::Load(cParser &parser, bool dynamic)
 		if (type != "false")
 		{
 			iFlags |= 0x4000; // jak animacja, to trzeba przechowywać macierz zawsze
-			if (type == "seconds_jump")
-				b_Anim = b_aAnim = TAnimType::at_SecondsJump; // sekundy z przeskokiem
-			else if (type == "minutes_jump")
-				b_Anim = b_aAnim = TAnimType::at_MinutesJump; // minuty z przeskokiem
-			else if (type == "hours_jump")
-				b_Anim = b_aAnim = TAnimType::at_HoursJump; // godziny z przeskokiem
-			else if (type == "hours24_jump")
-				b_Anim = b_aAnim = TAnimType::at_Hours24Jump; // godziny z przeskokiem
-			else if (type == "seconds")
-				b_Anim = b_aAnim = TAnimType::at_Seconds; // minuty płynnie
-			else if (type == "minutes")
-				b_Anim = b_aAnim = TAnimType::at_Minutes; // minuty płynnie
-			else if (type == "hours")
-				b_Anim = b_aAnim = TAnimType::at_Hours; // godziny płynnie
-			else if (type == "hours24")
-				b_Anim = b_aAnim = TAnimType::at_Hours24; // godziny płynnie
-			else if (type == "billboard")
-				b_Anim = b_aAnim = TAnimType::at_Billboard; // obrót w pionie do kamery
-			else if (type == "wind")
-				b_Anim = b_aAnim = TAnimType::at_Wind; // ruch pod wpływem wiatru
-			else if (type == "sky")
-				b_Anim = b_aAnim = TAnimType::at_Sky; // aniamacja nieba
-			else if (type == "digital")
-				b_Anim = b_aAnim = TAnimType::at_Digital; // licznik mechaniczny
-			else if (type == "digiclk")
-				b_Anim = b_aAnim = TAnimType::at_DigiClk; // zegar cyfrowy
-			else
-				b_Anim = b_aAnim = TAnimType::at_Undefined; // nieznana forma animacji
+			b_aAnim = AnimTypeOf(type);
+			b_Anim = b_aAnim;
 		}
 	}
 	if (eType < TP_ROTATOR)
@@ -367,8 +371,8 @@ std::pair<int, int> TSubModel::Load(cParser &parser, bool dynamic)
 		else if (light == "false")
 			fLight = -1.0; // zawsze ciemy
 		else
-			fLight = std::stod(light);
-	};
+			fLight = static_cast<float>(data_number::read_from<double>(light, fLight, "SelfIllum", parser, logtype::model));
+	}
 	if (eType == TP_FREESPOTLIGHT)
 	{
 		if (!parser.expectToken("nearattenstart:"))
@@ -469,11 +473,11 @@ std::pair<int, int> TSubModel::Load(cParser &parser, bool dynamic)
 		if (!parser.expectToken("map:"))
 			Error("Model map parse failure!");
 		std::string material = parser.getToken<std::string>();
-		std::replace(material.begin(), material.end(), '\\', '/');
+		std::ranges::replace(material, '\\', '/');
 		if (material == "none")
 		{ // rysowanie podanym kolorem
 			Name_Material("colored");
-			m_material = GfxRenderer->Fetch_Material(m_materialname);
+			FetchMaterial(m_materialname);
 			iFlags |= 0x10; // rysowane w cyklu nieprzezroczystych
 		}
 		else if (material.find("replacableskin") != material.npos)
@@ -504,45 +508,20 @@ std::pair<int, int> TSubModel::Load(cParser &parser, bool dynamic)
 		else
 		{
 			Name_Material(material);
-			/*
-			            if( material.find_first_of( "/" ) == material.npos ) {
-			                // jeśli tylko nazwa pliku, to dawać bieżącą ścieżkę do tekstur
-			                material.insert( 0, Global.asCurrentTexturePath );
-			            }
-			*/
-			m_material = GfxRenderer->Fetch_Material(material);
+			FetchMaterial(material);
 			// renderowanie w cyklu przezroczystych tylko jeśli:
 			// 1. Opacity=0 (przejściowo <1, czy tam <100)
 			iFlags |= Opacity < 0.999f ? 0x20 : 0x10; // 0x20-przezroczysta, 0x10-nieprzezroczysta
-		};
+		}
 	}
 	else if (eType == TP_STARS)
 	{
-		m_material = GfxRenderer->Fetch_Material("stars");
+		FetchMaterial("stars");
 		iFlags |= 0x10;
 	}
 	else
 	{
 		iFlags |= 0x10;
-	}
-
-	if (m_material > 0)
-	{
-		const IMaterial *mat = GfxRenderer->Material(m_material);
-		/*
-		        // if material does have opacity set, replace submodel opacity with it
-		        if (mat.opacity)
-		        {
-		            iFlags &= ~0x30;
-		            if (*mat.opacity == 0.0f)
-		                iFlags |= 0x20; // translucent
-		            else
-		                iFlags |= 0x10; // opaque
-		        }
-		*/
-		// and same thing with selfillum
-		if (mat->GetSelfillum())
-			fLight = *mat->GetSelfillum();
 	}
 
 	// visibility range
@@ -587,7 +566,7 @@ std::pair<int, int> TSubModel::Load(cParser &parser, bool dynamic)
 
 			token = parser.getToken<std::string>();
 		}
-		if (token == "numindices:") // optional block, potentially preceeding vertex list
+		if (token == "numindices:") // optional block, potentially preceding vertex list
 		{
 			m_geometry.index_count = parser.getToken<int>(false);
 			Indices.resize(m_geometry.index_count);
@@ -599,17 +578,6 @@ std::pair<int, int> TSubModel::Load(cParser &parser, bool dynamic)
 		}
 		if (token == "numverts:" || token == "numverts")
 		{ // normalna lista wierzchołków
-			/*
-			            // Ra 15-01: to wczytać jako tekst - jeśli pierwszy znak zawiera "*", to
-			            // dalej będzie nazwa wcześniejszego submodelu, z którego należy wziąć wierzchołki
-			            // zapewni to jakąś zgodność wstecz, bo zamiast liczby będzie ciąg, którego
-			            // wartość powinna być uznana jako zerowa
-			            token = parser.getToken<std::string>();
-			            if( token.front() == '*' ) {
-			            // jeśli pierwszy znak jest gwiazdką, poszukać submodelu o nazwie bez tej gwiazdki i wziąć z niego wierzchołki
-			                Error( "Vertices reference not yet supported!" );
-			            }
-			*/
 			m_geometry.vertex_count = parser.getToken<int>(false);
 			if (m_geometry.index_count <= 0 && m_geometry.vertex_count % 3 != 0)
 			{
@@ -738,11 +706,6 @@ std::pair<int, int> TSubModel::Load(cParser &parser, bool dynamic)
 									wsp[adjacenvertextidx] = vertexidx; // informacja, że w tym wierzchołku jest już policzony wektor normalny
 									vertexnormal += facenormals[adjacenvertextidx / 3];
 								}
-								/*
-								else {
-								    ErrorLog( "Bad model: opposite normals in the same smoothing group, check sub-model \"" + pName + "\" for two-sided faces and/or scaling", logtype::model );
-								}
-								*/
 								// i szukanie od kolejnego trójkąta
 								adjacenvertextidx = SeekFaceNormal(sg, adjacenvertextidx / 3 + 1, sg[faceidx], vertex->position, Vertices);
 							}
@@ -784,9 +747,9 @@ std::pair<int, int> TSubModel::Load(cParser &parser, bool dynamic)
 	else if (eType == TP_STARS)
 	{ // punkty świecące dookólnie - składnia jak
 	  // dla smt_Mesh
-		std::string discard;
+		std::string skipped;
 		parser.getTokens(2, false);
-		parser >> discard >> m_geometry.vertex_count;
+		parser >> skipped >> m_geometry.vertex_count;
 		Vertices.resize(m_geometry.vertex_count);
 		int idx;
 		unsigned int color;
@@ -800,7 +763,7 @@ std::pair<int, int> TSubModel::Load(cParser &parser, bool dynamic)
 			auto vertex{vertices + idx};
 			parser.getTokens(5, false);
 			parser >> vertex->position.x >> vertex->position.y >> vertex->position.z >> color // zakodowany kolor
-			    >> discard;
+			    >> skipped;
 			vertex->normal = {(color & 0xff) / 255.0f, // R
 			                  (color >> 8 & 0xff) / 255.0f, // G
 			                  (color >> 16 & 0xff) / 255.0f}; // B
@@ -820,61 +783,6 @@ std::pair<int, int> TSubModel::Load(cParser &parser, bool dynamic)
 	return {m_geometry.index_count, m_geometry.vertex_count}; // do określenia wielkości VBO
 };
 
-/*
-int TSubModel::TriangleAdd(TModel3d *m, material_handle tex, int tri)
-{ // dodanie trójkątów do submodelu, używane przy tworzeniu E3D terenu
-    TSubModel *s = this;
-    while (s ? (s->m_material != tex) : false)
-    { // szukanie submodelu o danej teksturze
-        if (s == this)
-            s = Child;
-        else
-            s = s->Next;
-    }
-    if (!s)
-    {
-        if (m_material <= 0)
-            s = this; // użycie głównego
-        else
-        { // dodanie nowego submodelu do listy potomnych
-            s = new TSubModel();
-            m->AddTo(this, s);
-        }
-        s->Name_Material(GfxRenderer->Material(tex).name);
-        s->m_material = tex;
-        s->eType = GL_TRIANGLES;
-    }
-    if (s->iNumVerts < 0)
-        s->iNumVerts = tri; // bo na początku jest -1, czyli że nie wiadomo
-    else
-        s->iNumVerts += tri; // aktualizacja ilości wierzchołków
-    return s->iNumVerts - tri; // zwraca pozycję tych trójkątów w submodelu
-};
-*/
-/*
-basic_vertex *TSubModel::TrianglePtr(int tex, int pos, glm::vec3 const &Ambient, glm::vec3 const &Diffuse, glm::vec3 const &Specular )
-{ // zwraca wskaźnik do wypełnienia tabeli wierzchołków, używane przy tworzeniu E3D terenu
-
-    TSubModel *s = this;
-    while (s ? s->TextureID != tex : false)
-    { // szukanie submodelu o danej teksturze
-        if (s == this)
-            s = Child;
-        else
-            s = s->Next;
-    }
-    if (!s)
-        return NULL; // coś nie tak poszło
-    if (!s->Vertices)
-    { // utworznie tabeli trójkątów
-        s->Vertices = new basic_vertex[s->iNumVerts];
-        s->iVboPtr = iInstance; // pozycja submodelu w tabeli wierzchołków
-        iInstance += s->iNumVerts; // pozycja dla następnego
-    }
-    s->ColorsSet(Ambient, Diffuse, Specular); // ustawienie kolorów świateł
-    return s->Vertices + pos; // wskaźnik na wolne miejsce w tabeli wierzchołków
-};
-*/
 
 void TSubModel::InitialRotate(bool doit)
 { // konwersja układu współrzędnych na zgodny ze scenerią
@@ -913,7 +821,9 @@ void TSubModel::InitialRotate(bool doit)
 						vertex.position = *mat * vertex.position;
 					}
 					// zerujemy przesunięcie przed obracaniem normalnych
-					(*mat)(3)[0] = (*mat)(3)[1] = (*mat)(3)[2] = 0.0;
+					(*mat)(3)[2] = 0.0;
+					(*mat)(3)[1] = (*mat)(3)[2];
+					(*mat)(3)[0] = (*mat)(3)[1];
 					if (eType != TP_STARS)
 					{
 						// gwiazdki mają kolory zamiast normalnych, to ich wtedy nie ruszamy
@@ -1101,6 +1011,38 @@ void TSubModel::find_smoke_sources(nameoffset_sequence &Sourcelist) const
 	}
 }
 
+TAnimType AnimTypeOf(std::string_view const Type)
+{
+	using enum TAnimType;
+	if (Type == "seconds_jump")
+		return at_SecondsJump; // sekundy z przeskokiem
+	if (Type == "minutes_jump")
+		return at_MinutesJump; // minuty z przeskokiem
+	if (Type == "hours_jump")
+		return at_HoursJump; // godziny z przeskokiem
+	if (Type == "hours24_jump")
+		return at_Hours24Jump; // godziny z przeskokiem
+	if (Type == "seconds")
+		return at_Seconds; // minuty płynnie
+	if (Type == "minutes")
+		return at_Minutes; // minuty płynnie
+	if (Type == "hours")
+		return at_Hours; // godziny płynnie
+	if (Type == "hours24")
+		return at_Hours24; // godziny płynnie
+	if (Type == "billboard")
+		return at_Billboard; // obrót w pionie do kamery
+	if (Type == "wind")
+		return at_Wind; // ruch pod wpływem wiatru
+	if (Type == "sky")
+		return at_Sky; // aniamacja nieba
+	if (Type == "digital")
+		return at_Digital; // licznik mechaniczny
+	if (Type == "digiclk")
+		return at_DigiClk; // zegar cyfrowy
+	return at_Undefined; // nieznana forma animacji
+}
+
 uint32_t TSubModel::FlagsCheck()
 { // analiza koniecznych zmian pomiędzy submodelami
   // samo pomijanie glBindTexture() nie poprawi wydajności
@@ -1194,14 +1136,6 @@ void TSubModel::SetTranslate(glm::vec3 vNewTransVector)
 	iAnimOwner = iInstance; // zapamiętanie czyja jest animacja
 }
 
-void TSubModel::SetRotateIK1(float3 vNewAngles)
-{ // obrócenie submodelu o
-  // podane kąty wokół osi
-  // lokalnego układu
-	v_Angles = vNewAngles;
-	iAnimOwner = iInstance; // zapamiętanie czyja jest animacja
-}
-
 struct ToLower
 {
 	char operator()(char input)
@@ -1213,15 +1147,12 @@ struct ToLower
 TSubModel *TSubModel::GetFromName(std::string const &search, bool i)
 {
 	TSubModel *result;
-	// std::transform(search.begin(),search.end(),search.begin(),ToLower());
-	// search=search.LowerCase();
-	// AnsiString name=AnsiString();
 	std::string search_lc = search;
 	if (i)
-		std::transform(search_lc.begin(), search_lc.end(), search_lc.begin(), ::tolower);
+		std::ranges::transform(search_lc, search_lc.begin(), ::tolower);
 	std::string pName_lc = pName;
 	if (i)
-		std::transform(pName_lc.begin(), pName_lc.end(), pName_lc.begin(), ::tolower);
+		std::ranges::transform(pName_lc, pName_lc.begin(), ::tolower);
 	if (pName.size() && search.size())
 		if (pName_lc == search_lc)
 			return this;
@@ -1239,8 +1170,6 @@ TSubModel *TSubModel::GetFromName(std::string const &search, bool i)
 	}
 	return nullptr;
 };
-
-// WORD hbIndices[18]={3,0,1,5,4,2,1,0,4,1,5,3,2,3,5,2,4,0};
 
 void TSubModel::RaAnimation(TAnimType a)
 {
@@ -1290,28 +1219,31 @@ void TSubModel::RaAnimation(glm::mat4 &m, TAnimType a)
 		m = glm::rotate(m, glm::radians(simulation::Time.data().wMinute * 6.0f + (float)simulation::Time.second() * 0.1f), glm::vec3(0.0f, 1.0f, 0.0f));
 		break;
 	case TAnimType::at_Hours: // godziny płynnie 12h/360°
-	                          // glRotatef(GlobalTime->hh*30.0+GlobalTime->mm*0.5+GlobalTime->mr/120.0,0.0,1.0,0.0);
 		m = glm::rotate(m, glm::radians(2.0f * (float)Global.fTimeAngleDeg), glm::vec3(0.0f, 1.0f, 0.0f));
 		break;
 	case TAnimType::at_Hours24: // godziny płynnie 24h/360°
-	                            // glRotatef(GlobalTime->hh*15.0+GlobalTime->mm*0.25+GlobalTime->mr/240.0,0.0,1.0,0.0);
 		m = glm::rotate(m, glm::radians((float)Global.fTimeAngleDeg), glm::vec3(0.0f, 1.0f, 0.0f));
 		break;
 	case TAnimType::at_Billboard: // obrót w pionie do kamery
 	{
 		glm::mat4 mat = glm::make_mat4(OpenGLMatrices.data_array(GL_MODELVIEW));
-		float3 gdzie = float3(mat[3][0], mat[3][1], mat[3][2]); // początek układu współrzędnych submodelu względem kamery
+		auto gdzie = float3(mat[3][0], mat[3][1], mat[3][2]); // początek układu współrzędnych submodelu względem kamery
 		m = glm::mat4(1.0f);
 		m = glm::translate(m, glm::vec3(gdzie.x, gdzie.y, gdzie.z)); // początek układu zostaje bez zmian
 		m = glm::rotate(m, (float)atan2(gdzie.x, gdzie.z), glm::vec3(0.0f, 1.0f, 0.0f)); // jedynie obracamy w pionie o kąt
 	}
 	break;
 	case TAnimType::at_Wind: // ruch pod wpływem wiatru (wiatr będziemy liczyć potem...)
-		m = glm::rotate(m, glm::radians(1.5f * (float)sin(M_PI * simulation::Time.second() / 6.0)), glm::vec3(0.0f, 1.0f, 0.0f));
+		m = glm::rotate(m, glm::radians(1.5f * (float)sin(std::numbers::pi * simulation::Time.second() / 6.0)), glm::vec3(0.0f, 1.0f, 0.0f));
 		break;
 	case TAnimType::at_Sky: // animacja nieba
 		m = glm::rotate(m, glm::radians((float)Global.fLatitudeDeg), glm::vec3(0.0f, 1.0f, 0.0f)); // ustawienie osi OY na północ
 		m = glm::rotate(m, glm::radians((float)-fmod(Global.fTimeAngleDeg, 360.0)), glm::vec3(0.0f, 1.0f, 0.0f));
+		break;
+	case TAnimType::at_Clip:
+		if (iAnimOwner != iInstance)
+			break; // cudza animacja
+		m *= m_clipanimation;
 		break;
 	case TAnimType::at_DigiClk: // animacja zegara cyfrowego
 	{ // ustawienie animacji w submodelach potomnych
@@ -1331,6 +1263,8 @@ void TSubModel::RaAnimation(glm::mat4 &m, TAnimType a)
 		} while (sm);
 	}
 	break;
+	default:
+		break;
 	}
 	if (mAnimMatrix) // można by to dać np. do at_Translate
 	{
@@ -1338,6 +1272,42 @@ void TSubModel::RaAnimation(glm::mat4 &m, TAnimType a)
 		mAnimMatrix.reset(); // jak animator będzie potrzebował, to ustawi ponownie
 	}
 };
+
+void TSubModel::SetClipTransform(glm::mat4 const &Local)
+{
+	// the walk applies the matrix of the submodel and then the animation: the clip replaces both
+	glm::mat4 const own{fMatrix ? glm::make_mat4(fMatrix->readArray()) : glm::mat4{1.f}};
+	m_clipanimation = glm::inverse(own) * Local;
+	b_aAnim = TAnimType::at_Clip;
+	iAnimOwner = iInstance;
+}
+
+glm::mat4 TSubModel::posed_transform()
+{
+	glm::mat4 result{1.f};
+	for (auto *submodel = this; submodel != nullptr; submodel = submodel->Parent)
+	{
+		if ((submodel->iFlags & 0xC000) == 0)
+		{
+			continue;
+		}
+		glm::mat4 local{1.f};
+		if (submodel->fMatrix)
+		{
+			local = glm::make_mat4(submodel->fMatrix->readArray());
+		}
+		// a billboard turns by the modelview of the draw, which there's none of here
+		if ((submodel->b_aAnim != TAnimType::at_None) && (submodel->b_aAnim != TAnimType::at_Billboard))
+		{
+			// RaAnimation() lets go of the matrix of a quaternion animation once applied: kept for the draw which follows
+			auto const animmatrix{submodel->mAnimMatrix};
+			submodel->RaAnimation(local, submodel->b_aAnim);
+			submodel->mAnimMatrix = animmatrix;
+		}
+		result = local * result;
+	}
+	return result;
+}
 
 //---------------------------------------------------------------------------
 
@@ -1488,9 +1458,10 @@ void TSubModel::create_geometry(std::size_t &Indexoffset, std::size_t &Vertexoff
 		// since we're comparing squared radii, we need to square it back for correct results
 		m_boundingradius *= m_boundingradius;
 		auto const submodeloffset{offset(std::numeric_limits<float>::max())};
-		for (auto const &vertex : GfxRenderer->Vertices(m_geometry.handle))
+		// the positions alone: the vertices of an EU07M model on Vulkan would be made and kept whole for it
+		for (auto const &position : GfxRenderer->Positions(m_geometry.handle))
 		{
-			squaredradius = glm::length2(submodeloffset + vertex.position);
+			squaredradius = glm::length2(submodeloffset + position);
 			if (squaredradius > m_boundingradius)
 			{
 				m_boundingradius = squaredradius;
@@ -1521,18 +1492,6 @@ void TSubModel::ColorsSet(glm::vec3 const &Ambient, glm::vec3 const &Diffuse, gl
 	f4Ambient = glm::vec4(Ambient, 1.0f);
 	f4Diffuse = glm::vec4(Diffuse, 1.0f);
 	f4Specular = glm::vec4(Specular, 1.0f);
-	/*
-	    int i;
-	    if (a)
-	        for (i = 0; i < 4; ++i)
-	            f4Ambient[i] = a[i] / 255.0;
-	    if (d)
-	        for (i = 0; i < 4; ++i)
-	            f4Diffuse[i] = d[i] / 255.0;
-	    if (s)
-	        for (i = 0; i < 4; ++i)
-	            f4Specular[i] = s[i] / 255.0;
-	*/
 };
 
 bool TSubModel::is_emitter() const
@@ -1570,22 +1529,6 @@ void TSubModel::ParentMatrix(float4x4 *m) const
 		submodel = submodel->Parent;
 		// ... until we hit the root
 	} while (submodel != nullptr);
-	/*
-	    if( fMatrix != nullptr ) {
-	        // skopiowanie, bo będziemy mnożyć
-	        *m = float4x4( *fMatrix );
-	    }
-	    else {
-	        m->Identity();
-	    }
-	    auto *sm = this;
-	    while (sm->Parent)
-	    { // przenieść tę funkcję do modelu
-	        if (sm->Parent->GetMatrix())
-	            *m = *sm->Parent->GetMatrix() * *m;
-	        sm = sm->Parent;
-	    }
-	*/
 };
 
 void TSubModel::ReplaceMatrix(const glm::mat4 &mat)
@@ -1601,7 +1544,7 @@ void TSubModel::ReplaceMaterial(const std::string &name)
 }
 
 // obliczenie maksymalnej wysokości, na początek ślizgu w pantografie
-float TSubModel::MaxY(float4x4 const &m)
+float TSubModel::MaxY(float4x4 const &m) const
 {
 	// tylko dla trójkątów liczymy
 	if (eType != GL_TRIANGLES)
@@ -1614,9 +1557,9 @@ float TSubModel::MaxY(float4x4 const &m)
 	if (m_geometry.handle != null_handle)
 	{
 
-		for (auto const &vertex : GfxRenderer->Vertices(m_geometry.handle))
+		for (auto const &position : GfxRenderer->Positions(m_geometry.handle))
 		{
-			maxy = std::max(maxy, m[0][1] * vertex.position.x + m[1][1] * vertex.position.y + m[2][1] * vertex.position.z + m[3][1]);
+			maxy = std::max(maxy, m[0][1] * position.x + m[1][1] * position.y + m[2][1] * position.z + m[3][1]);
 		}
 	}
 	else if (false == Vertices.empty())
@@ -1679,6 +1622,22 @@ void TModel3d::AddTo(TSubModel *tmp, TSubModel *SubModel)
 	state_changed();
 };
 
+void TModel3d::SetClipPose(std::size_t const Clip, float const Time)
+{
+	if ((Clip >= m_clips.size()) || (Root == nullptr))
+	{
+		return;
+	}
+	// the nodes of a model made from a binary file lie in one table, in the order of the nodes of the file
+	for (auto const &node : m_clips[Clip].nodes)
+	{
+		if ((node.node >= 0) && (node.node < iSubModelsCount))
+		{
+			Root[node.node].SetClipTransform(animation::local_transform(m_clips[Clip], node, Time));
+		}
+	}
+}
+
 TSubModel *TModel3d::GetFromName(std::string const &Name) const
 { // wyszukanie submodelu po nazwie
 	if (Name.empty())
@@ -1724,8 +1683,8 @@ std::vector<float> const &TModel3d::lod_bounds()
 			pending.push_back(submodel->Child);
 			pending.push_back(submodel->Next);
 		}
-		std::sort(m_lodbounds.begin(), m_lodbounds.end());
-		m_lodbounds.erase(std::unique(m_lodbounds.begin(), m_lodbounds.end()), m_lodbounds.end());
+		std::ranges::sort(m_lodbounds);
+		m_lodbounds.erase(std::ranges::unique(m_lodbounds).begin(), m_lodbounds.end());
 		m_lodboundsfound = true;
 	}
 	return m_lodbounds;
@@ -1758,17 +1717,30 @@ glm::vec3 TSubModel::offset(float const Geometrytestoffsetthreshold) const
 		// offset of zero generally means the submodel has optimized identity matrix
 		// for such cases we resort to an estimate from submodel geometry
 		// TODO: do proper bounding area calculation for submodel when loading mesh and grab the centre point from it here
-		auto const &vertices{(m_geometry.handle != null_handle ? GfxRenderer->Vertices(m_geometry.handle) : Vertices)};
-		if (false == vertices.empty())
+		// the positions alone: the vertices of an EU07M model on Vulkan would be made and kept whole for them
+		gfx::position_array positions;
+		if (m_geometry.handle != null_handle)
+		{
+			positions = GfxRenderer->Positions(m_geometry.handle);
+		}
+		else
+		{
+			positions.reserve(Vertices.size());
+			for (auto const &vertex : Vertices)
+			{
+				positions.push_back(vertex.position);
+			}
+		}
+		if (false == positions.empty())
 		{
 			// transformation matrix for the submodel can still contain rotation and/or scaling,
 			// so we pass the vertex positions through it rather than just grab them directly
 			offset = glm::vec3();
-			auto const vertexfactor{1.f / vertices.size()};
+			auto const vertexfactor{1.f / positions.size()};
 			auto const transformationmatrix{glm::make_mat4(parentmatrix.readArray())};
-			for (auto const &vertex : vertices)
+			for (auto const &position : positions)
 			{
-				offset += glm::vec3{transformationmatrix * glm::vec4{vertex.position, 1}} * vertexfactor;
+				offset += glm::vec3{transformationmatrix * glm::vec4{position, 1}} * vertexfactor;
 			}
 		}
 	}
@@ -1778,6 +1750,27 @@ glm::vec3 TSubModel::offset(float const Geometrytestoffsetthreshold) const
 
 namespace
 {
+// modelformat ng3d: an .ng3d older than the .e3d / .t3d it was made from isn't used, the model was changed after it was
+// converted (the hash of the source in its header would need the source read whole to be compared)
+bool eu07m_up_to_date(std::string const &Eu07m, std::initializer_list<std::string> const Sources)
+{
+	std::error_code error;
+	auto const made{std::filesystem::last_write_time(Eu07m, error)};
+	if (error)
+		return false;
+	for (auto const &source : Sources)
+	{
+		if (source.empty())
+			continue;
+		if (auto const changed{std::filesystem::last_write_time(source, error)}; (false == bool(error)) && (changed > made))
+		{
+			WriteLog("Model \"" + source + "\" is newer than its \"" + Eu07m + "\", which isn't used", logtype::model);
+			return false;
+		}
+	}
+	return true;
+}
+
 // Fazy szczegółowości nazwane "<nazwa>_LOD<n>" (części sieci trakcyjnej) dostają zakresy widoczności tutaj,
 // żeby nie trzeba było wpisywać ich w modelach: kolejne fazy zmieniają się na 20, 40, 100, 300 i 400 m,
 // a ostatnia faza, jaką część ma, zostaje widoczna do 400 m (drobnica: model mieszczący się w promieniu 0,5 m
@@ -1825,7 +1818,7 @@ void assign_lod_ranges(TSubModel *Root, std::string const &Filename)
 			continue;
 		if (submodel->fSquareMinDist != 0.f || submodel->fSquareMaxDist < farthest * farthest * 0.99f)
 			continue;
-		phases.push_back({submodel, name.substr(0, mark), static_cast<std::size_t>(digit - '0')});
+		phases.emplace_back(submodel, name.substr(0, mark), static_cast<std::size_t>(digit - '0'));
 	}
 	for (auto const &phase : phases)
 	{
@@ -1858,20 +1851,42 @@ bool has_light_points(TSubModel const *Submodel)
 	}
 	return false;
 }
+
+// the submodels drawn from both sides, their faces not culled (TSubModel::two_sided()): the leaves of a tree of TreeGenX, whose
+// levels lie side by side under the root
+void mark_two_sided(TSubModel *Root, std::string_view const Model)
+{
+	if (false == trees::is_tree_model(Model))
+		return;
+	for (auto *submodel = Root; submodel != nullptr; submodel = submodel->Next)
+		submodel->m_twosided = trees::two_sided_submodel(Model, submodel->pName);
+}
+
+// the square of the distance the submodels of a model drawn from 0 end at, the farthest of them: where the nearest level of detail
+// of a tree of TreeGenX ends (treeexport.cpp writes each level as submodels of their own at the top of the model), past the leaves
+// of that level drawn near by in their outline (treegenx.detail), which end before it. 0 without one
+float nearest_level_end(TSubModel const *Root)
+{
+	auto result{0.f};
+	for (auto const *submodel{Root}; submodel != nullptr; submodel = submodel->Next)
+	{
+		if ((submodel->fSquareMinDist <= 0.f) && (submodel->fSquareMaxDist < std::numeric_limits<float>::max()))
+			result = std::max(result, submodel->fSquareMaxDist);
+	}
+	return result;
+}
+
+// the binary file read: true if the model is taken from it, false if the text one is to be read in its place
+bool binary_or_nothing_else(TModel3d &Model, std::string const &BinaryFile, std::string const &TextFile, bool const Dynamic)
+{
+	Model.LoadFromBinFile(BinaryFile, Dynamic);
+	return (Model.GetSMRoot() != nullptr) || TextFile.empty();
+}
 } // namespace
 
 bool TModel3d::LoadFromFile(std::string const &FileName, bool dynamic)
 {
 	// wczytanie modelu z pliku
-	/*
-	    // NOTE: disabled, this work is now done by the model manager
-	    std::string name = ToLower(FileName);
-	    // trim extension if needed
-	    if( name.rfind( '.' ) != std::string::npos )
-	    {
-	        name.erase(name.rfind('.'));
-	    }
-	*/
 	auto const name{FileName};
 	// cache the file name, in case someone wants it later
 	m_filename = name;
@@ -1896,9 +1911,16 @@ bool TModel3d::LoadFromFile(std::string const &FileName, bool dynamic)
 			Init();
 		assign_lod_ranges(Root, name);
 	}
-	else if (false == binaryfile.empty())
+	else if (auto const eu07mfile{Global.modelformat_eu07m ? FileCased(name + ".ng3d") : std::string{}};
+	         (false == eu07mfile.empty()) && eu07m_up_to_date(eu07mfile, {binaryfile, textfile}) && LoadFromEU07M(eu07mfile, dynamic))
 	{
-		LoadFromBinFile(binaryfile, dynamic);
+		// modelformat ng3d: the .ng3d made from the model takes its place; one which doesn't load leaves the .e3d / .t3d to go on
+		asBinary = "";
+		Init();
+		assign_lod_ranges(Root, name);
+	}
+	else if (false == binaryfile.empty() && binary_or_nothing_else(*this, binaryfile, textfile, dynamic))
+	{
 		asBinary = "";
 		Init();
 		assign_lod_ranges(Root, name);
@@ -1911,7 +1933,9 @@ bool TModel3d::LoadFromFile(std::string const &FileName, bool dynamic)
 		assign_lod_ranges(Root, name);
 	}
 
+	mark_two_sided(Root, m_filename);
 	m_lightpoints = has_light_points(Root);
+	m_nearestlevelend = (m_sways ? nearest_level_end(Root) : 0.f);
 
 	bool const result = Root ? iSubModelsCount > 0 : false; // brak pliku albo problem z wczytaniem
 	if (false == result)
@@ -1927,7 +1951,7 @@ bool TModel3d::LoadFromFile(std::string const &FileName, bool dynamic)
 // m7todo: wymyślić lepszą nazwę
 template <typename L, typename T> size_t get_container_pos(L &list, T o)
 {
-	auto i = std::find(list.begin(), list.end(), o);
+	auto i = std::ranges::find(list, o);
 	if (i == list.end())
 	{
 		list.push_back(o);
@@ -2060,8 +2084,7 @@ bool TModel3d::SaveToBinFile(std::string const &FileName)
 	for (size_t i = 0; i < transforms.size(); i++)
 		transforms[i].serialize_float32(s);
 
-	auto const isindexed{m_indexcount > 0};
-	if (isindexed)
+	if (auto const isindexed{m_indexcount > 0}; isindexed)
 	{
 		auto const indexsize{Root->index_size()};
 		sn_utils::ls_uint32(s, MAKE_ID4('I', 'D', 'X', '0' + indexsize));
@@ -2258,7 +2281,7 @@ class e3d_memorybuffer : public std::streambuf
 // little endian values taken from memory the same way the sn_utils functions read them from a stream
 std::uint16_t e3d_uint16(unsigned char const *&Data)
 {
-	std::uint16_t const value = static_cast<std::uint16_t>(Data[1] << 8 | Data[0]);
+	auto const value = static_cast<std::uint16_t>(Data[1] << 8 | Data[0]);
 	Data += 2;
 	return value;
 }
@@ -2335,12 +2358,19 @@ void TModel3d::deserialize(std::istream &s, size_t size, bool dynamic)
 	bool hastangents{false};
 	bool hasuserdata{false};
 
-	while (s.tellg() < end)
+	// a read past the end of the file (one cut short) fails the stream, and its position can't be told any more
+	while (s && s.tellg() < end)
 	{
 		uint32_t type = sn_utils::ld_uint32(s);
-		uint32_t size = sn_utils::ld_uint32(s) - 8;
+		auto const chunksize{sn_utils::ld_uint32(s)};
+		if (chunksize < 8)
+			throw std::runtime_error("e3d: a chunk shorter than its header");
+		uint32_t blockSize = chunksize - 8;
 		size_t pos = s.tellg();
-		std::streampos end = pos + (std::streampos)size;
+		std::streampos blockEnd = pos + (std::streampos)blockSize;
+		if ((memory != nullptr) && (blockSize > memory->available()) && ((type & 0x00FFFFFF) == MAKE_ID4('S', 'U', 'B', 0) || (type & 0x00FFFFFF) == MAKE_ID4('T', 'R', 'A', 0)))
+			// what these hold is made for the size they declare: none past the end of the file
+			throw std::runtime_error("e3d: a chunk of submodels or transforms past the end of the file");
 
 		if ((type & 0x00FFFFFF) == MAKE_ID4('S', 'U', 'B', 0)) // submodels
 		{
@@ -2348,7 +2378,7 @@ void TModel3d::deserialize(std::istream &s, size_t size, bool dynamic)
 				throw std::runtime_error("e3d: duplicated SUB chunk");
 
 			size_t sm_size = 256 + 64 * (((type & 0xFF000000) >> 24) - '0');
-			size_t sm_cnt = size / sm_size;
+			size_t sm_cnt = blockSize / sm_size;
 			iSubModelsCount = (int)sm_cnt;
 			Root = new TSubModel[sm_cnt];
 			for (size_t i = 0; i < sm_cnt; ++i)
@@ -2378,7 +2408,7 @@ void TModel3d::deserialize(std::istream &s, size_t size, bool dynamic)
 				}
 				submodeloffsets.emplace_back(submodelgeometry.vertex_offset, submodelindex);
 			}
-			std::sort(std::begin(submodeloffsets), std::end(submodeloffsets), [](std::pair<int, int> const &Left, std::pair<int, int> const &Right) { return Left.first < Right.first; });
+			std::ranges::sort(submodeloffsets, [](std::pair<int, int> const &Left, std::pair<int, int> const &Right) { return Left.first < Right.first; });
 			// once sorted we can grab geometry as it comes, and assign it to the chunks it belongs to
 			size_t const vertextype{(((type & 0xFF000000) >> 24) - '0')};
 			hastangents = (vertextype & 3) > 0;
@@ -2411,6 +2441,9 @@ void TModel3d::deserialize(std::istream &s, size_t size, bool dynamic)
 				s.seekg(pos + submodeloffset.first * vertex_size * sizeof(float)); // Ensure that we start reading from the correct offset even if geometry is not encoded contiguously
 				auto &submodel{Root[submodeloffset.second]};
 				auto const &submodelgeometry{submodel.m_geometry};
+				if ((vertex_size > 0) && (static_cast<std::uint64_t>(std::max(submodelgeometry.vertex_offset, 0)) + submodelgeometry.vertex_count > blockSize / (vertex_size * sizeof(float))))
+					// the vertices are made before they're read: as many as the chunk can hold at most
+					throw std::runtime_error("e3d: vertices of a sub-model past the end of their chunk");
 				submodel.Vertices.resize(submodelgeometry.vertex_count);
 				if (hasuserdata)
 					submodel.Userdata.resize(submodelgeometry.vertex_count);
@@ -2546,7 +2579,7 @@ void TModel3d::deserialize(std::istream &s, size_t size, bool dynamic)
 				}
 				submodeloffsets.emplace_back(submodelgeometry.index_offset, submodelindex);
 			}
-			std::sort(std::begin(submodeloffsets), std::end(submodeloffsets), [](std::pair<int, int> const &Left, std::pair<int, int> const &Right) { return Left.first < Right.first; });
+			std::ranges::sort(submodeloffsets, [](std::pair<int, int> const &Left, std::pair<int, int> const &Right) { return Left.first < Right.first; });
 			// once sorted we can grab indices in a continuous read, and assign them to the chunks they belong to
 			size_t const indexsize{(((type & 0xFF000000) >> 24) - '0')};
 			for (auto const &submodeloffset : submodeloffsets)
@@ -2554,6 +2587,8 @@ void TModel3d::deserialize(std::istream &s, size_t size, bool dynamic)
 				s.seekg(pos + submodeloffset.first * indexsize);
 				auto &submodel{Root[submodeloffset.second]};
 				auto const &submodelgeometry{submodel.m_geometry};
+				if ((indexsize > 0) && (static_cast<std::uint64_t>(std::max(submodelgeometry.index_offset, 0)) + submodelgeometry.index_count > blockSize / indexsize))
+					throw std::runtime_error("e3d: indices of a sub-model past the end of their chunk");
 				submodel.Indices.resize(submodelgeometry.index_count);
 				m_indexcount += submodelgeometry.index_count;
 				if (memory != nullptr)
@@ -2635,7 +2670,7 @@ void TModel3d::deserialize(std::istream &s, size_t size, bool dynamic)
 		{
 			if (false == Matrices.empty())
 				throw std::runtime_error("e3d: duplicated TRA chunk");
-			size_t t_cnt = size / 64;
+			size_t t_cnt = blockSize / 64;
 
 			Matrices.resize(t_cnt);
 			for (size_t i = 0; i < t_cnt; ++i)
@@ -2645,7 +2680,7 @@ void TModel3d::deserialize(std::istream &s, size_t size, bool dynamic)
 		{
 			if (false == Matrices.empty())
 				throw std::runtime_error("e3d: duplicated TRA chunk");
-			size_t t_cnt = size / 128;
+			size_t t_cnt = blockSize / 128;
 
 			Matrices.resize(t_cnt);
 			for (size_t i = 0; i < t_cnt; ++i)
@@ -2655,10 +2690,10 @@ void TModel3d::deserialize(std::istream &s, size_t size, bool dynamic)
 		{
 			if (Textures.size())
 				throw std::runtime_error("e3d: duplicated TEX chunk");
-			while (s.tellg() < end)
+			while (s && s.tellg() < blockEnd)
 			{
 				std::string str = sn_utils::d_str(s);
-				std::replace(str.begin(), str.end(), '\\', '/');
+				std::ranges::replace(str, '\\', '/');
 				Textures.push_back(str);
 			}
 		}
@@ -2666,19 +2701,27 @@ void TModel3d::deserialize(std::istream &s, size_t size, bool dynamic)
 		{
 			if (Names.size())
 				throw std::runtime_error("e3d: duplicated NAM chunk");
-			while (s.tellg() < end)
+			while (s && s.tellg() < blockEnd)
 				Names.push_back(sn_utils::d_str(s));
 		}
 
-		s.seekg(end);
+		s.seekg(blockEnd);
 	}
 
+	if (!s)
+		throw std::runtime_error("e3d: the file ends before its data");
 	if (!Root)
 		throw std::runtime_error("e3d: no submodels");
 
+	finish_binary(dynamic, hastangents);
+}
+
+// the submodels read from a file (E3D or EU07M) tied together, their materials looked up and their geometry handed to the renderer
+void TModel3d::finish_binary(bool const dynamic, bool const hastangents)
+{
 	for (size_t i = 0; (int)i < iSubModelsCount; ++i)
 	{
-		Root[i].BinInit(Root, Matrices.data(), &Textures, &Names, dynamic);
+		Root[i].BinInit(Root, iSubModelsCount, Matrices.data(), Matrices.size(), &Textures, &Names, dynamic);
 
 		if (Root[i].ChildGet())
 			Root[i].ChildGet()->Parent = &Root[i];
@@ -2708,6 +2751,21 @@ void TModel3d::deserialize(std::istream &s, size_t size, bool dynamic)
 			Root[i].m_geometry.index_count = 0;
 			continue;
 		}
+		if (m_streamed)
+		{
+			// a submodel of a streamed model: an empty chunk, filled with the data of the bank when it's drawn or read
+			if (Root[i].m_geometry.vertex_count > 0)
+			{
+				Root[i].m_geometry.handle = GfxRenderer->Insert_Streamed(m_geometrybank, type);
+			}
+			continue;
+		}
+		if (false == Root[i].CompactPositions.empty())
+		{
+			// a submodel of an EU07M model: its compact streams as they are, the renderer keeps them or makes basic_vertex of them
+			Root[i].m_geometry.handle = GfxRenderer->Insert_Compact(Root[i].Indices, Root[i].CompactPositions, Root[i].CompactAttributes, Root[i].Userdata, m_geometrybank, type);
+			continue;
+		}
 		if (false == hastangents)
 		{
 			gfx::calculate_tangents(Root[i].Vertices, Root[i].Indices, type);
@@ -2716,15 +2774,15 @@ void TModel3d::deserialize(std::istream &s, size_t size, bool dynamic)
 	}
 }
 
-void TSubModel::BinInit(TSubModel *s, float4x4 *m, std::vector<std::string> *t, std::vector<std::string> *n, bool dynamic)
+void TSubModel::BinInit(TSubModel *s, int const Count, float4x4 *m, std::size_t const MatrixCount, std::vector<std::string> *t, std::vector<std::string> *n, bool dynamic)
 { // ustawienie wskaźników w submodelu
 	// m7todo: brzydko
 	iVisible = 1; // tymczasowo używane
-	Child = iChild > 0 ? s + iChild : nullptr; // zerowy nie może być potomnym
-	Next = iNext > 0 ? s + iNext : nullptr; // zerowy nie może być następnym
-	fMatrix = iMatrix >= 0 && m ? m + iMatrix : nullptr;
+	Child = (iChild > 0) && (iChild < Count) ? s + iChild : nullptr; // zerowy nie może być potomnym
+	Next = (iNext > 0) && (iNext < Count) ? s + iNext : nullptr; // zerowy nie może być następnym
+	fMatrix = (iMatrix >= 0) && (static_cast<std::size_t>(iMatrix) < MatrixCount) && m ? m + iMatrix : nullptr;
 
-	if (n->size() && iName >= 0)
+	if ((iName >= 0) && (static_cast<std::size_t>(iName) < n->size()))
 	{
 		pName = n->at(iName);
 		if (!pName.empty())
@@ -2758,11 +2816,6 @@ void TSubModel::BinInit(TSubModel *s, float4x4 *m, std::vector<std::string> *t, 
 		if (materialindex < t->size())
 		{
 			m_materialname = t->at(materialindex);
-			/*
-			            if( m_materialname.find_last_of( "/" ) == std::string::npos ) {
-			                m_materialname = Global.asCurrentTexturePath + m_materialname;
-			            }
-			*/
 			m_material = GfxRenderer->Fetch_Material(m_materialname);
 			// if we don't have phase flags set for some reason, try to fix it
 			if (!(iFlags & 0x30) && m_material != null_handle)
@@ -2781,17 +2834,6 @@ void TSubModel::BinInit(TSubModel *s, float4x4 *m, std::vector<std::string> *t, 
 			if (m_material != null_handle)
 			{
 				IMaterial const *mat = GfxRenderer->Material(m_material);
-				/*
-				                // if material does have opacity set, replace submodel opacity with it
-				                if (mat.opacity)
-				                {
-				                    iFlags &= ~0x30;
-				                    if (*mat.opacity == 0.0f)
-				                        iFlags |= 0x20; // translucent
-				                    else
-				                        iFlags |= 0x10; // opaque
-				                }
-				*/
 				// replace submodel selfillum with material one
 				if (mat->GetSelfillum())
 				{
@@ -2902,6 +2944,28 @@ void TModel3d::LoadFromBinFile(std::string const &FileName, bool dynamic)
 { // wczytanie modelu z pliku binarnego
 	WriteLog("Loading binary format 3d model data from \"" + FileName + "\"...", logtype::model);
 
+	// a file damaged or cut short is told as a bad model and leaves none: the text model is read in its place, if there is one
+	auto const read = [this, &FileName, dynamic](std::istream &File, std::string_view Finished) {
+		uint32_t const type = sn_utils::ld_uint32(File);
+		uint32_t const size = sn_utils::ld_uint32(File) - 8;
+		if (type != MAKE_ID4('E', '3', 'D', '0'))
+		{
+			ErrorLog("Bad model: unknown main chunk in file \"" + FileName + "\"", logtype::model);
+			return;
+		}
+		try
+		{
+			deserialize(File, size, dynamic);
+			WriteLog(std::string{Finished} + " \"" + FileName + "\"", logtype::model);
+		}
+		catch (std::exception const &fault)
+		{
+			// besides the checks of deserialize(): sizes a file declares that pass them yet can't be made (bad_alloc, length_error)
+			ErrorLog("Bad model: file \"" + FileName + "\" can't be read (" + fault.what() + ")", logtype::model);
+			dropBinary();
+		}
+	};
+
 	if (Global.test.skip_assets() && (g_model_layout_only_request || (false == dynamic && false == starts_with_folder(FileName, "dynamic/"))))
 	{
 		// a test run without the assets (test.noassets) takes of a model of the scenery what the simulation goes by: the
@@ -2916,17 +2980,7 @@ void TModel3d::LoadFromBinFile(std::string const &FileName, bool dynamic)
 			ErrorLog("Bad model: can't open file \"" + FileName + "\"", logtype::model);
 			return;
 		}
-		uint32_t const type = sn_utils::ld_uint32(file);
-		uint32_t const size = sn_utils::ld_uint32(file) - 8;
-		if (type == MAKE_ID4('E', '3', 'D', '0'))
-		{
-			deserialize(file, size, dynamic);
-			WriteLog("Finished loading the layout of 3d model \"" + FileName + "\"", logtype::model);
-		}
-		else
-		{
-			ErrorLog("Bad model: unknown main chunk in file \"" + FileName + "\"", logtype::model);
-		}
+		read(file, "Finished loading the layout of 3d model");
 		return;
 	}
 
@@ -2934,28 +2988,30 @@ void TModel3d::LoadFromBinFile(std::string const &FileName, bool dynamic)
 	auto const filedata{read_whole_file(FileName)};
 	e3d_memorybuffer buffer(filedata.data.get(), filedata.data.get() + filedata.size);
 	std::istream file(&buffer);
-
-	uint32_t type = sn_utils::ld_uint32(file);
-	uint32_t size = sn_utils::ld_uint32(file) - 8;
-
-	if (type == MAKE_ID4('E', '3', 'D', '0'))
-	{
-		deserialize(file, size, dynamic);
-
-		WriteLog("Finished loading 3d model data from \"" + FileName + "\"", logtype::model);
-	}
-	else
-	{
-		// throw std::runtime_error("e3d: unknown main chunk");
-		ErrorLog("Bad model: unknown main chunk in file \"" + FileName + "\"", logtype::model);
-	}
+	read(file, "Finished loading 3d model data from");
 };
+
+// what a binary file read part way left: the submodels read before the fault, their transforms and names
+void TModel3d::dropBinary()
+{
+	// their flags are still as the file has them, and their indices share the place of the pointers: none of them owns anything
+	for (auto i = 0; i < iSubModelsCount; ++i)
+		Root[i].iFlags &= ~0x0200;
+	delete[] Root;
+	Root = nullptr;
+	iSubModelsCount = 0;
+	Matrices.clear();
+	Textures.clear();
+	Names.clear();
+	m_vertexcount = 0;
+	m_indexcount = 0;
+}
 
 TSubModel *TModel3d::AppendChildFromGeometry(const std::string &name, const std::string &parent, const gfx::vertex_array &vertices, const gfx::index_array &indices)
 {
 	iFlags |= 0x0200;
 
-	TSubModel *sm = new TSubModel();
+	auto *sm = new TSubModel();
 	sm->Parent = AddToNamed(parent.c_str(), sm);
 	sm->m_geometry.vertex_count = vertices.size();
 	sm->m_geometry.index_count = indices.size();
@@ -2984,13 +3040,101 @@ void TModel3d::LoadFromTextFile(std::string const &FileName, bool dynamic)
 { // wczytanie submodelu z pliku tekstowego
 	WriteLog("Loading text format 3d model data from \"" + FileName + "\"...", logtype::model);
 	iFlags |= 0x0200; // wczytano z pliku tekstowego (właścicielami tablic są submodle)
-	cParser parser(FileName, cParser::buffer_FILE); // Ra: tu powinno być "models/"...
+	if (auto parsed{text_models_ahead::Take(FileName, dynamic)}; parsed != nullptr)
+	{
+		Adopt(*parsed);
+	}
+	else
+	{
+		cParser parser(FileName, cParser::buffer_FILE); // Ra: tu powinno być "models/"...
+		ParseText(parser, dynamic);
+	}
+	// Ra: od wersji 334 przechylany jest cały model, a nie tylko pierwszy submodel
+	// ale bujanie kabiny nadal używa bananów :( od 393 przywrócone, ale z dodatkowym warunkiem
+	if (Global.iConvertModels & 4)
+	{ // automatyczne banany czasem psuły przechylanie kabin...
+		if (dynamic && Root)
+		{
+			if (Root->NextGet()) // jeśli ma jakiekolwiek kolejne
+			{ // dynamic musi mieć "banana", bo tylko pierwszy obiekt jest animowany, a następne nie
+				auto *const banana{new TSubModel()}; // utworzenie pustego
+				banana->ChildAdd(Root);
+				Root = banana;
+				++iSubModelsCount;
+			}
+			Root->WillBeAnimated(); // bo z tym jest dużo problemów
+		}
+	}
+}
+
+std::unique_ptr<ParsedTextModel> TModel3d::ParseAhead(std::string const &File, bool const Dynamic)
+{
+	auto parsed{std::make_unique<ParsedTextModel>()};
+	parsed->model = std::make_unique<TModel3d>();
+	parsed->model->iFlags |= 0x0200;
+	auto failed{false};
+	{
+		// ends before a failed model is dropped with its lines
+		LogRecording const recording{&parsed->logs};
+		parsed_ahead() = parsed.get();
+		cParser::ReadAhead(true);
+		try
+		{
+			cParser parser(File, cParser::buffer_FILE);
+			parsed->model->ParseText(parser, Dynamic);
+		}
+		catch (std::exception const &)
+		{
+			failed = true;
+		}
+		cParser::ReadAhead(false);
+		parsed_ahead() = nullptr;
+	}
+	if (failed)
+		parsed.reset();
+	return parsed;
+}
+
+void TModel3d::Adopt(ParsedTextModel &Parsed)
+{
+	std::span<RecordedLog const> const logs{Parsed.logs};
+	std::size_t logged{0};
+	for (auto const &material : Parsed.materials)
+	{
+		LogRecorded(logs.subspan(logged, material.logged - logged));
+		logged = material.logged;
+		material.submodel->FetchMaterial(material.name);
+	}
+	LogRecorded(logs.subspan(logged));
+	auto &model{*Parsed.model};
+	std::swap(Root, model.Root);
+	iSubModelsCount += model.iSubModelsCount;
+	m_indexcount += model.m_indexcount;
+	m_vertexcount += model.m_vertexcount;
+	m_lodboundsfound = false;
+	state_changed();
+}
+
+std::string TModel3d::TextFileParsed(std::string const &Name, bool const TextFirst, bool const Ng3d)
+{
+	auto const textfile{FileCased(Name + ".t3d")};
+	if (textfile.empty() || TextFirst)
+		return textfile;
+	auto const binaryfile{FileCased(Name + ".e3d")};
+	if (false == binaryfile.empty())
+		return {};
+	if (auto const eu07mfile{Ng3d ? FileCased(Name + ".ng3d") : std::string{}}; (false == eu07mfile.empty()) && eu07m_up_to_date(eu07mfile, {binaryfile, textfile}))
+		return {};
+	return textfile;
+}
+
+void TModel3d::ParseText(cParser &parser, bool const dynamic)
+{
 	TSubModel *SubModel;
 	std::string token = parser.getToken<std::string>();
 	while (token != "" || parser.eof())
 	{
 		std::string parent;
-		// parser.getToken(parent);
 		parser.getTokens(1, false); // nazwa submodelu nadrzędnego bez zmieny na małe
 		parser >> parent;
 		if (parent == "")
@@ -3012,22 +3156,6 @@ void TModel3d::LoadFromTextFile(std::string const &FileName, bool dynamic)
 
 		parser.getTokens();
 		parser >> token;
-	}
-	// Ra: od wersji 334 przechylany jest cały model, a nie tylko pierwszy submodel
-	// ale bujanie kabiny nadal używa bananów :( od 393 przywrócone, ale z dodatkowym warunkiem
-	if (Global.iConvertModels & 4)
-	{ // automatyczne banany czasem psuły przechylanie kabin...
-		if (dynamic && Root)
-		{
-			if (Root->NextGet()) // jeśli ma jakiekolwiek kolejne
-			{ // dynamic musi mieć "banana", bo tylko pierwszy obiekt jest animowany, a następne nie
-				SubModel = new TSubModel(); // utworzenie pustego
-				SubModel->ChildAdd(Root);
-				Root = SubModel;
-				++iSubModelsCount;
-			}
-			Root->WillBeAnimated(); // bo z tym jest dużo problemów
-		}
 	}
 }
 
@@ -3059,12 +3187,38 @@ void mark_variant_group(TSubModel *Submodel, int const Group, bool const Include
 	}
 }
 
+// the corners of the bounds of the node of a submodel of a streamed model, in the space of the model
+std::array<glm::vec3, 8> model_corners(TSubModel const &Submodel)
+{
+	float4x4 parentmatrix;
+	Submodel.ParentMatrix(&parentmatrix);
+	auto const transformationmatrix{glm::make_mat4(parentmatrix.readArray())};
+	auto const &bounds{*Submodel.m_nodebounds};
+	std::array<glm::vec3, 8> corners;
+	for (std::size_t idx = 0; idx < corners.size(); ++idx)
+	{
+		glm::vec3 const corner{bounds[idx & 1].x, bounds[(idx >> 1) & 1].y, bounds[(idx >> 2) & 1].z};
+		corners[idx] = glm::vec3{transformationmatrix * glm::vec4{corner, 1.f}};
+	}
+	return corners;
+}
+
 // expands provided bounding area to cover geometry carried by the submodel and all of its children
 void accumulate_mesh_bounds(TSubModel const *Submodel, glm::vec3 &Minimum, glm::vec3 &Maximum, bool &Isempty, bool const Includesiblings)
 {
 	while (Submodel != nullptr)
 	{
-		if (auto const &vertices{(Submodel->m_geometry.handle != null_handle ? GfxRenderer->Vertices(Submodel->m_geometry.handle) : Submodel->Vertices)};
+		if ((Submodel->m_nodebounds != nullptr) && (Submodel->m_geometry.handle != null_handle))
+		{
+			// a submodel of a streamed model, whose vertices may not be there: the corners of the bounds of its node
+			for (auto const &corner : model_corners(*Submodel))
+			{
+				Minimum = glm::min(Minimum, corner);
+				Maximum = glm::max(Maximum, corner);
+			}
+			Isempty = false;
+		}
+		else if (auto const &vertices{(Submodel->m_geometry.handle != null_handle ? GfxRenderer->Vertices(Submodel->m_geometry.handle) : Submodel->Vertices)};
 		    false == vertices.empty())
 		{
 			// the transformation chain can still hold a rotation, so the vertices go through it
@@ -3145,13 +3299,45 @@ void TModel3d::assign_variant_groups()
 	}
 }
 
+// the bounding radius of a streamed model from the bounds of its nodes: the farthest corner of them from the origin of the model.
+// TSubModel::create_geometry() takes it from the vertices, which a streamed model doesn't read at its load
+void TModel3d::bounds_from_nodes()
+{
+	if (Root == nullptr)
+	{
+		return;
+	}
+	float squaredradius{0.f};
+	for (int idx = 0; idx < iSubModelsCount; ++idx)
+	{
+		auto const &submodel{Root[idx]};
+		if ((submodel.m_nodebounds == nullptr) || (submodel.m_geometry.handle == null_handle))
+		{
+			continue;
+		}
+		for (auto const &corner : model_corners(submodel))
+		{
+			squaredradius = std::max(squaredradius, glm::length2(corner));
+		}
+	}
+	Root->m_boundingradius = std::max(Root->m_boundingradius, std::sqrt(squaredradius));
+}
+
+// the geometry of a streamed model loaded now and kept for good
+void TModel3d::pin_geometry() const
+{
+	if (m_streamed && (m_geometrybank != null_handle))
+	{
+		GfxRenderer->Pin_Bank(m_geometrybank);
+	}
+}
 namespace
 {
 
-// the binary copy of a model the game made itself (a tree of TreeGenX), which nothing else can make again: written under another
-// name and given its own once the whole of it is there. a copy cut short (the disk full, the game stopped on the way) is so
-// never taken for the model: the text model stays to be read, and the copy is made again the next time
-void save_whole(TModel3d &Model, std::string const &FileName)
+// the binary copy of a text model: written under another name and given its own once the whole of it is there. a copy cut short
+// (the disk full, the game stopped on the way) is so never taken for the model, which is read from the .e3d first: the text model
+// stays to be read, and the copy is made again the next time. false if it couldn't be written
+bool save_whole(TModel3d &Model, std::string const &FileName)
 {
 	auto const part{FileName + ".part"};
 	std::error_code error;
@@ -3160,11 +3346,18 @@ void save_whole(TModel3d &Model, std::string const &FileName)
 		std::filesystem::rename(part, FileName, error);
 		if (!error)
 		{
-			return;
+			return true;
 		}
 	}
 	std::filesystem::remove(part, error);
-	ErrorLog("Bad file: the binary copy \"" + FileName + "\" couldn't be written, the text model stays in use", logtype::file);
+	return false;
+}
+
+// the binary copy of a model the game made itself (a tree of TreeGenX), which nothing else can make again
+void save_tree(TModel3d &Model, std::string const &FileName)
+{
+	if (false == save_whole(Model, FileName))
+		ErrorLog("Bad file: the binary copy \"" + FileName + "\" couldn't be written, the text model stays in use", logtype::file);
 }
 
 } // namespace
@@ -3184,7 +3377,12 @@ void TModel3d::Init()
 			Root->InitialRotate(true);
 		}
 		iFlags |= Root->FlagsCheck() | 0x8000; // flagi całego modelu
-		if (m_vertexcount)
+		if (m_streamed)
+		{
+			// the vertices of a streamed model aren't read at its load: its radius comes from the bounds of its nodes
+			bounds_from_nodes();
+		}
+		else if (m_vertexcount)
 		{
 			if (m_geometrybank == null_handle)
 			{
@@ -3208,7 +3406,7 @@ void TModel3d::Init()
 		// of the trees on its own, their copy neither (convertmodels still makes it, as of any text model)
 		if (auto const made_tree{Global.treegenx_generate && treegenx::is_tree(m_filename)}; made_tree && false == asBinary.empty())
 		{
-			save_whole(*this, asBinary);
+			save_tree(*this, asBinary);
 			asBinary = "";
 		}
 		else if (Global.iConvertModels & 1 && false == asBinary.empty())
@@ -3217,11 +3415,12 @@ void TModel3d::Init()
 			// and the text model deleted
 			if (treegenx::is_tree(m_filename))
 			{
-				save_whole(*this, asBinary);
+				save_tree(*this, asBinary);
 			}
 			else
 			{
-				SaveToBinFile(asBinary);
+				// a copy that can't be written (a folder of the game the player can't write to) is passed over, as it always was
+				save_whole(*this, asBinary);
 			}
 			asBinary = ""; // zablokowanie powtórnego zapisu
 		}

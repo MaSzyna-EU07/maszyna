@@ -37,7 +37,7 @@ class powerline_entry : public scene::basic_node
 	}
 
   private:
-	mutable glm::dvec3 exportOffset{0.0}; // set by TextAt() for the time the entry is written
+	mutable glm::dvec3 exportOffset{0.0}; // set by TextAt() for the time the entry is written // NOSONAR: the scenery is saved on one thread
 };
 
 // the lines and the poles of the scenery, for its saving

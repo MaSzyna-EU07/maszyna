@@ -17,6 +17,8 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Timer.h"
 #include "world/worldgeometry.h"
 
+#include <format>
+
 namespace gfx
 {
 
@@ -77,6 +79,18 @@ void followCamera(glm::dvec3 &Velocity, glm::dvec3 const &Step, double const Sec
 	auto const velocity{Step / Seconds};
 	if (glm::length(velocity) < CAMERA_JUMP)
 		Velocity = glm::mix(Velocity, velocity, 1.0 - std::exp(-10.0 * Seconds));
+}
+
+// the place of the boxes in the local axes of the body. on the plane those axes are the world's, and the place is the camera. after a
+// jump of 10 km or more the place starts again from the camera, a world position in an accumulator of local steps: on a curved
+// body that moves the boxes once, as any jump does
+glm::dvec3 nextPlace(glm::dvec3 const &Place, glm::dvec3 const &Camera, glm::dvec3 const &Lastcamera, bool const Camerastarted)
+{
+	if (false == world_geometry::current_body().curved())
+		return Camera;
+	if (Camerastarted && (glm::length(Camera - Lastcamera) < 10000.0))
+		return Place + local_step(Camera - Lastcamera);
+	return Camera;
 }
 
 } // namespace
@@ -147,7 +161,7 @@ void gpu_particles::layout(particle_manager &Particles)
 		if (first + size > MAX_SMOKE_PLACES)
 		{
 			if (false == m_poolfull)
-				WriteLog("particles: the smoke of some sources left out, over " + std::to_string(MAX_SMOKE_PLACES) + " places of particles");
+				WriteLog(std::format("particles: the smoke of some sources left out, over {} places of particles", MAX_SMOKE_PLACES));
 			m_poolfull = true;
 			continue;
 		}
@@ -204,19 +218,23 @@ void gpu_particles::simulate_smoke(particle_manager &Particles, glm::dvec3 const
 		auto &record{m_sourcerecords[i]};
 		auto const spawns{(pool.size > 0) ? std::min(state.spawns, pool.size) : 0u};
 		record.pool = glm::uvec4{pool.first, pool.size, pool.head, spawns};
+		// the span of the vehicle and the velocity it carries the particles with are in the world's axes, the velocities of the
+		// particles in the local axes of the body at the emitter (axis_*): taken into those
+		auto const carried{glm::vec3{world_geometry::to_local(state.location, glm::dvec3{state.carried})}};
+		auto const span{glm::vec3{world_geometry::to_local(state.location, glm::dvec3{state.span})}};
 		// w of the location, the previous location and the motion: the velocity added to the particles born (smoke_source::gpu_state::carried)
-		record.location = glm::vec4{glm::vec3{state.location - m_origin}, state.carried.x};
-		record.previous = glm::vec4{glm::vec3{state.previous - m_origin}, state.carried.y};
+		record.location = glm::vec4{glm::vec3{state.location - m_origin}, carried.x};
+		record.previous = glm::vec4{glm::vec3{state.previous - m_origin}, carried.y};
 		record.launch = glm::vec4{state.inclination[0], state.inclination[1], state.velocity[0], state.velocity[1]};
 		record.initial = glm::vec4{state.size[0], state.size[1], state.opacity[0], state.opacity[1]};
 		record.sizechange = glm::vec4{state.sizechange[0], state.sizechange[1], state.sizechange[2], state.spread};
 		record.opacitychange = glm::vec4{state.opacitychange[0], state.opacitychange[1], state.opacitychange[2], 0.f};
-		record.motion = glm::vec4{state.rise, state.damping, state.risemin, state.carried.z};
+		record.motion = glm::vec4{state.rise, state.damping, state.risemin, carried.z};
 		record.settling = glm::vec4{state.settling, state.drag, state.settles ? 1.f : 0.f, state.fadein};
 		// w of the colour: what the light of the particles is multiplied by (smoke_source::gpu_state::brightness)
 		record.color = glm::vec4{glm::clamp(state.color, glm::vec3{0.f}, glm::vec3{1.f}), state.brightness};
 		record.oldcolor = glm::vec4{glm::clamp(state.color * oldlight * state.brightness, glm::vec3{0.f}, glm::vec3{1.f}), 0.f};
-		record.span = glm::vec4{state.span, state.across ? 1.f : 0.f};
+		record.span = glm::vec4{span, state.across ? 1.f : 0.f};
 		// the particles rise and the wind blows in the local axes of the body at the emitter, as on the cpu (smoke_source::update())
 		auto const toworld{local_axes(state.location)};
 		record.axis_x = glm::vec4{glm::vec3{toworld[0]}, 0.f};
@@ -295,15 +313,8 @@ std::size_t gpu_particles::render_precipitation(view const &View, bool const Sno
 				followCamera(m_cameravelocity, local_step(View.camera - m_lastcamera), seconds);
 			}
 		}
-		// the rain and the snow fall in the local axes of the body at the camera, and their boxes go with its place in them. on the
-		// plane those axes are the world's, and the place is the camera. after a jump of 10 km or more the place starts again from the
-		// camera, a world position in an accumulator of local steps: on a curved body that moves the boxes once, as any jump does
-		if (false == world_geometry::current_body().curved())
-			m_place = View.camera;
-		else if (m_camerastarted && (glm::length(View.camera - m_lastcamera) < 10000.0))
-			m_place += local_step(View.camera - m_lastcamera);
-		else
-			m_place = View.camera;
+		// the rain and the snow fall in the local axes of the body at the camera, and their boxes go with its place in them
+		m_place = nextPlace(m_place, View.camera, m_lastcamera, m_camerastarted);
 		m_lastcamera = View.camera;
 		m_camerastarted = true;
 	}
@@ -354,11 +365,10 @@ std::string gpu_particles::info() const
 		return {};
 	std::string text;
 	if (m_places > 0)
-		text += " smoke of the gpu: " + std::to_string(m_smokedrawn) + " drawn, " + std::to_string(m_places) + " places of " + std::to_string(m_pool.size()) + " sources ("
-		        + std::to_string(m_smokealive) + " of the ones which bore lately)" + (m_poolfull ? ", some sources left out" : "") + "\n";
+		text += std::format(" smoke of the gpu: {} drawn, {} places of {} sources ({} of the ones which bore lately){}\n", m_smokedrawn, m_places, m_pool.size(), m_smokealive,
+		                    m_poolfull ? ", some sources left out" : "");
 	if (m_precipitationcount > 0)
-		text += std::string(" ") + (m_precipitationsnow ? "snow" : "rain") + " of the gpu: " + std::to_string(m_precipitationdrawn) + " of " + std::to_string(m_precipitationcount)
-		        + " drawn\n";
+		text += std::format(" {} of the gpu: {} of {} drawn\n", m_precipitationsnow ? "snow" : "rain", m_precipitationdrawn, m_precipitationcount);
 	return text;
 }
 

@@ -11,44 +11,23 @@ http://mozilla.org/MPL/2.0/.
 #include "application/editormode.h"
 #include "editor/editorSettings.hpp"
 #include "editor/editorGeometry.hpp"
-#include "application/application.h"
-#include "application/editoruilayer.h"
-#include "application/editorprojection.h"
 
 #include "simulation/simulation.h"
-#include "simulation/simulationtime.h"
-#include "scene/scenelayers.h"
-#include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "world/Track.h"
-#include "world/TrackRails.h"
-#include "world/MemCell.h"
-#include "world/Event.h"
-#include "model/AnimModel.h"
-#include "model/Model3d.h"
-#include "rendering/renderer.h"
-#include "world/Sweep.h"
-#include "input/keyboardinput.h"
-#include "launcher/textures_scanner.h"
-#include <glm/gtc/matrix_transform.hpp>
-#include <glm/gtc/type_ptr.hpp>
 #include <algorithm>
 #include <array>
+#include <format>
 #include <ranges>
 #include "editor/editorFormat.hpp"
 #include "editor/editorAlignmentStore.hpp"
 #include "editor/editorSwitchStore.hpp"
-#include "scene/sceneterrain.h"
 #include "editor/editorSpeed.hpp"
 
-#include <chrono>
-#include <cstdint>
 #include <cstdlib>
-#include <fstream>
 #include <map>
 #include <sstream>
 #include <string_view>
-#include "application/editormodeselftest.h"
 
 editor_mode::selftest_result editor_mode::selftest_signal(std::string const &command, std::istringstream &words)
 {
@@ -115,7 +94,7 @@ editor_mode::selftest_result editor_mode::selftest_signal(std::string const &com
 		{
 			auto const backwards{item->aspect_events | std::views::reverse};
 			if (auto const named{std::ranges::find_if(backwards, [&values](auto const &Aspect) { return Aspect.first == values["aspect"]; })}; named != backwards.end())
-				aspect_event = &*named;
+				aspect_event = std::to_address(named);
 		}
 		if (aspect_event == nullptr)
 		{
@@ -138,7 +117,7 @@ editor_mode::selftest_result editor_mode::selftest_signal(std::string const &com
 		signal_refresh(true);
 		auto &tool{m_signal};
 		auto const standing_named = [&](std::string const &Name) -> signal_standing const * {
-			auto const found{std::find_if(tool.standing.begin(), tool.standing.end(), [&](signal_standing const &Standing) { return Standing.name == Name; })};
+			auto const found{std::ranges::find_if(tool.standing, [&](signal_standing const &Standing) { return Standing.name == Name; })};
 			return found != tool.standing.end() ? &*found : nullptr;
 		};
 		auto const spot_on = [&](signal_template const &Template, int const Facing, int const Side, signal_spot &Spot) {
@@ -161,7 +140,7 @@ editor_mode::selftest_result editor_mode::selftest_signal(std::string const &com
 			for (int k = 0; k < static_cast<int>(tool.templates.size()); ++k)
 				if (&tool.templates[k] == item)
 				{
-					static char const *const kinds[] = {"main", "block", "warning", "shunt", "stop", "substitute", "repeater", "crossing"};
+					static std::array const kinds{"main", "block", "warning", "shunt", "stop", "substitute", "repeater", "crossing"};
 					for (int i = 0; i < 8; ++i)
 						if (item->kind == kinds[i])
 						{
@@ -170,9 +149,9 @@ editor_mode::selftest_result editor_mode::selftest_signal(std::string const &com
 						}
 				}
 			if (values.count("name"))
-				std::snprintf(tool.name, sizeof(tool.name), "%s", values["name"].c_str());
+				*std::format_to_n(tool.name, sizeof(tool.name) - 1, "{}", values["name"]).out = '\0';
 			if (values.count("plate"))
-				std::snprintf(tool.plate, sizeof(tool.plate), "%s", values["plate"].c_str());
+				*std::format_to_n(tool.plate, sizeof(tool.plate) - 1, "{}", values["plate"]).out = '\0';
 			// index=<digits>, m=1: of the drawn plate
 			tool.plate_index.fill('\0');
 			std::ranges::copy(std::string_view{values["index"]}.substr(0, tool.plate_index.size() - 1), tool.plate_index.begin());
@@ -215,7 +194,7 @@ editor_mode::selftest_result editor_mode::selftest_signal(std::string const &com
 			auto const at{values.count("at") ? std::stod(values["at"]) : 0.5};
 			geometry::bezier const curve{track->m_paths[path]};
 			auto point{curve.point(at)};
-			auto const sided{values.count("side") != 0};
+			auto const sided{values.contains("side")};
 			auto side{values["side"] == "left" ? -1 : 1};
 			if (values.count("off"))
 			{

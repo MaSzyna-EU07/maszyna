@@ -13,7 +13,10 @@ http://mozilla.org/MPL/2.0/.
 #include <set>
 #include <unordered_map>
 #include <array>
+#include <string>
+#include <string_view>
 #include "input/command.h"
+#include "utilities/stringhash.h"
 
 namespace input {
 
@@ -27,6 +30,8 @@ extern bool key_shift;
 namespace ui {
 class keymapper_panel;
 }
+
+class cParser;
 
 class keyboard_input {
     friend class ui::keymapper_panel;
@@ -81,6 +86,13 @@ protected:
         default_bindings() = 0;
     bool
         recall_bindings();
+    bool
+        recall_bindings( std::string_view path );
+    using key_names = std::unordered_map<std::string, int, string_hash, std::equal_to<>>;
+    void
+        recall_entry( cParser &Entry, user_command Command, key_names const &Keys );
+    static int
+        key_word( std::string const &Word, int Keycode, key_names const &Keys );
     // a command added after the players wrote their bindings: where their file doesn't list it and gives the key of its default
     // to another command, the command is left without a key, so that the one of the file goes on working. bind() gives a key
     // two commands share to the one later in user_command, which a new command always is
@@ -92,6 +104,7 @@ protected:
 // members
 	bindingsetup_sequence m_bindingsetups;
     std::set<user_command> m_recalled; // the commands the file of the bindings lists
+    std::string bindingsFile { "eu07_input-keyboard.ini" }; // where the bindings were read from, and are saved to
 
 private:
 // types
@@ -115,7 +128,7 @@ private:
     user_command m_command { user_command::none }; // last, if any, issued command
     usercommand_map m_bindings;
     std::unordered_map<int, int> m_modsforkeys; // modifiers that were used with the active keys
-    command_relay m_relay;
+    [[no_unique_address]] command_relay m_relay;
     bindings_cache m_bindingscache;
     glm::vec2 m_movementhorizontal { 0.f };
     float m_movementvertical { 0.f };

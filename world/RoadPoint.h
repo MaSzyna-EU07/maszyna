@@ -11,7 +11,10 @@ http://mozilla.org/MPL/2.0/.
 
 #include <map>
 #include <memory>
+#include <span>
 #include <string>
+#include <unordered_set>
+#include <utility>
 #include <vector>
 
 #include <glm/glm.hpp>
@@ -23,6 +26,25 @@ http://mozilla.org/MPL/2.0/.
 
 class TDynamicObject;
 class basic_event;
+
+// a fault of a point which each step of the simulation finds again, such as a spawn point with no lane under it: told once, and
+// again only after the point is tied to the lanes anew
+class FaultReport
+{
+  public:
+	// true the first time the fault is found since the last Reset()
+	bool Due()
+	{
+		return false == std::exchange(told, true);
+	}
+	void Reset()
+	{
+		told = false;
+	}
+
+  private:
+	bool told{false};
+};
 
 // a place on a road where something happens to the traffic, or is painted for it:
 // - a level crossing: vehicles are stopped ahead of the rails for as long as a train is near, or the scenery says so,
@@ -62,10 +84,7 @@ class roadpoint_node : public scene::basic_node
 		int load{0};
 		std::string loadtype;
 
-		bool operator==(vehicle_data const &Other) const
-		{
-			return folder == Other.folder && skin == Other.skin && type == Other.type && load == Other.load && loadtype == Other.loadtype;
-		}
+		bool operator==(vehicle_data const &Other) const = default;
 	};
 	struct state
 	{
@@ -112,13 +131,21 @@ class roadpoint_node : public scene::basic_node
 	void define(state const &State);
 	// scenery keyword for specified kind of point, and the statement closing its entry
 	static std::string keyword(kind_type const Kind);
-	static bool is_keyword(std::string const &Type);
+	static bool is_keyword(std::string_view Type);
 	// reads vehicles out of a text. each is given the way vehicles are put in a scenery, or, if there's no such entry
 	// in the text, as "<folder> <skin> <type> [<load> <load type>]" on a line of its own
 	static std::vector<vehicle_data> parse_vehicles(std::string const &Text);
 	// ties the point to the lanes and the rails as they are at the moment, or lets go of them
 	void bind();
 	void unbind();
+	// lets go of the lanes, the rails and the memory cell if any of them is among those of a region of the logic about to go away
+	// (simulation/regionrelease.cpp). the point ties itself anew to what is left with its next update; while the memory cell the
+	// scenery tells a crossing by is away, the crossing is left to the trains. true if the point let go
+	bool let_go(std::unordered_set<TTrack const *> const &Tracks, std::unordered_set<TMemCell const *> const &Cells);
+	// true if specified track can be among the rails of the level crossing, which is to be tied anew when the track comes
+	bool reached_by(TTrack const &Track) const;
+	// true if the memory cell of the crossing was away and it's back
+	bool memcell_back() const;
 	// makes the vehicles of a spawn point, once. it loads their models, which takes a while
 	void prepare();
 	// to be called with each step of the simulation
@@ -132,7 +159,7 @@ class roadpoint_node : public scene::basic_node
 	{
 		return m_stops;
 	}
-	std::vector<TTrack *> const &lanes() const
+	std::span<TTrack const *const> lanes() const
 	{
 		return m_lanes;
 	}
@@ -153,6 +180,8 @@ class roadpoint_node : public scene::basic_node
 		return m_pool.size();
 	}
 	std::size_t waiting() const;
+	// true if specified vehicle is one of those of the spawn point, which it puts on the road again after it was taken off
+	bool pools(TDynamicObject const &Vehicle) const;
 	// true if specified vehicle stands in the line of vehicles held by the crossing, which is closed
 	bool holds(TDynamicObject const &Vehicle) const;
 	// generates geometry of the stop lines
@@ -203,12 +232,14 @@ class roadpoint_node : public scene::basic_node
 	bool m_closed{false};
 	double m_hold{0.0}; // time left for the crossing to stay closed after the last train was seen
 	TMemCell *m_memcell{nullptr}; // what the scenery tells the crossing by
+	bool m_memcellaway{false}; // the cell of the scenery is in a region of the logic let go of; none is made in its place
 	double m_scan{0.0}; // time left to the next look at the rails
 	// spawn and despawn
 	std::vector<TTrack *> m_lanes; // spawn: the lane the vehicles are put on. despawn: lanes the vehicles are taken from
 	double m_offset{0.0}; // spawn: distance of the point from the start of that lane
 	std::vector<pooled_vehicle> m_pool;
 	bool m_prepared{false};
+	FaultReport noLane; // spawn: none of the lanes is under it
 	int m_made{0}; // number of vehicles made so far, for their names
 	double m_timer{0.0}; // time left to the next vehicle
 	// pedestrian crossing: the road at the point
@@ -230,10 +261,18 @@ class roadpoint_table : public basic_table<roadpoint_node>
 	void bind();
 	// puts geometry of the points in the scene
 	void create_geometry();
+	// lets go of what a region of the logic about to go away holds (simulation/regionrelease.cpp): the points tied to any of its
+	// tracks or memory cells tie themselves anew to what is left with their next update
+	void let_go(std::unordered_set<TTrack const *> const &Tracks, std::unordered_set<TMemCell const *> const &Cells) const;
+	// as regions of the logic load (world.regions): the level crossings the tracks added to the paths from specified place in their
+	// table on come near, and the points whose memory cell came back, tie themselves anew with their next update
+	void bind_added(std::size_t const Firstpath) const;
 	// to be called with each step of the simulation
 	void update(double const Deltatime);
 	// true if specified vehicle stands in the line of vehicles held by a closed level crossing
 	bool holds(TDynamicObject const &Vehicle) const;
+	// true if specified vehicle is one a spawn point puts on the road again after it was taken off (roadpoint_node::pools())
+	bool pools(TDynamicObject const &Vehicle) const;
 
   private:
 	bool m_geometry{false}; // the scene is ready to take geometry of the points

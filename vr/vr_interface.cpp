@@ -2,7 +2,7 @@
 #include "vr_interface.h"
 #include "utilities/Logs.h"
 
-vr_interface::~vr_interface() {}
+vr_interface::~vr_interface() = default;
 
 bool vr_interface_factory::register_backend(const std::string &backend, vr_interface_factory::create_method func)
 {

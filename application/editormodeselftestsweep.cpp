@@ -10,42 +10,25 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "application/editormode.h"
 #include "editor/editorSettings.hpp"
-#include "editor/editorGeometry.hpp"
-#include "application/application.h"
 #include "application/editoruilayer.h"
-#include "application/editorprojection.h"
 
 #include "simulation/simulation.h"
-#include "simulation/simulationtime.h"
 #include "scene/scenelayers.h"
-#include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "world/Track.h"
-#include "world/TrackRails.h"
-#include "world/MemCell.h"
-#include "world/Event.h"
-#include "model/AnimModel.h"
 #include "model/Model3d.h"
-#include "rendering/renderer.h"
 #include "world/Sweep.h"
-#include "input/keyboardinput.h"
-#include "launcher/textures_scanner.h"
-#include <glm/gtc/matrix_transform.hpp>
-#include <glm/gtc/type_ptr.hpp>
 #include <algorithm>
 #include "editor/editorFormat.hpp"
 #include "editor/editorAlignmentStore.hpp"
 #include "editor/editorSwitchStore.hpp"
-#include "scene/sceneterrain.h"
 #include "editor/editorSpeed.hpp"
 
-#include <chrono>
 #include <cstdint>
 #include <cstdlib>
-#include <fstream>
+#include <format>
 #include <map>
 #include <sstream>
-#include "application/editormodeselftest.h"
 
 editor_mode::selftest_result editor_mode::selftest_sweep(std::string const &command, std::istringstream &words)
 {
@@ -56,14 +39,14 @@ editor_mode::selftest_result editor_mode::selftest_sweep(std::string const &comm
 		auto const get = [&](char const *Key, std::string const &Default) { auto const found{values.find(Key)}; return found != values.end() ? found->second : Default; };
 		tool.edited = nullptr;
 		tool.curve_for = nullptr;
-		std::snprintf(tool.model, sizeof(tool.model), "%s", get("model", "").c_str());
+		*std::format_to_n(tool.model, sizeof(tool.model) - 1, "{}", get("model", "")).out = '\0';
 		tool.parameters.clear();
 		std::stringstream parameters(get("params", ""));
 		std::string parameter;
 		while (std::getline(parameters, parameter, ','))
 		{
 			tool.parameters.emplace_back();
-			std::snprintf(tool.parameters.back().data(), tool.parameters.back().size(), "%s", parameter.c_str());
+			*std::format_to_n(tool.parameters.back().data(), static_cast<std::ptrdiff_t>(tool.parameters.back().size()) - 1, "{}", parameter).out = '\0';
 		}
 		tool.parameters_for = tool.model;
 		auto &settings{tool.settings};
@@ -152,14 +135,14 @@ editor_mode::selftest_result editor_mode::selftest_sweep(std::string const &comm
 	{
 		auto values{selftest_values(words)};
 		auto const vector = [](std::string Text) {
-			std::replace(Text.begin(), Text.end(), ',', ' ');
+			std::ranges::replace(Text, ',', ' ');
 			std::istringstream numbers(Text);
 			glm::dvec3 result{0.0};
 			numbers >> result.x >> result.y >> result.z;
 			return result;
 		};
 		auto const index = [](std::string const &Text, std::vector<std::string> const &Names) {
-			return static_cast<int>(std::find(Names.begin(), Names.end(), Text) - Names.begin());
+			return static_cast<int>(std::ranges::find(Names, Text) - Names.begin());
 		};
 		auto &tool{m_bend};
 		auto const along{values.count("along") ? index(values["along"], {"start", "origin", "middle", "end", "point"}) : tool.along_anchor};
@@ -242,7 +225,7 @@ editor_mode::selftest_result editor_mode::selftest_sweep(std::string const &comm
 	}
 	if (command == "bendprobe")
 	{
-		auto *sweep{m_bend.edited};
+		auto const *sweep{m_bend.edited};
 		if (sweep == nullptr)
 		{
 			WriteLog("SELFTEST bendprobe: nothing bent");

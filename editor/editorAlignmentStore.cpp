@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Logs.h"
 
 #include <algorithm>
+#include <format>
 #include <cmath>
 #include <limits>
 #include <map>
@@ -98,7 +99,7 @@ bool agrees(std::vector<stored_element> const &Stored, std::vector<alignment::el
 {
 	std::vector<stored_element> stored;
 	std::vector<stored_element> made;
-	std::copy_if(Stored.begin(), Stored.end(), std::back_inserter(stored), [](stored_element const &E) { return E.length > 0.01; });
+	std::ranges::copy_if(Stored, std::back_inserter(stored), [](stored_element const &E) { return E.length > 0.01; });
 	for (auto const &e : Made)
 		if (e.length > 0.01)
 			made.push_back(describe(e));
@@ -196,7 +197,7 @@ alignment::vertex reversed_vertex(alignment::vertex Vertex)
 		};
 		std::vector<part> parts{{Vertex.radius, Vertex.share, 0.0, Vertex.first_cant}};
 		for (auto const &arc : Vertex.arcs)
-			parts.push_back({arc.radius, arc.share, arc.transition, arc.cant});
+			parts.emplace_back(arc.radius, arc.share, arc.transition, arc.cant);
 		auto const count{parts.size()};
 		Vertex.radius = parts.back().radius;
 		Vertex.share = parts.back().share;
@@ -217,7 +218,7 @@ void finish(record &Record)
 void add_clicks(std::vector<glm::dvec3> &To, std::vector<glm::dvec3> const &From)
 {
 	for (auto const &click : From)
-		if (std::none_of(To.begin(), To.end(), [&](glm::dvec3 const &Other) { return glm::distance(Other, click) < 0.01; }))
+		if (std::ranges::none_of(To, [&](glm::dvec3 const &Other) { return glm::distance(Other, click) < 0.01; }))
 			To.push_back(click);
 }
 
@@ -487,7 +488,7 @@ void load()
 	g_base = g_records;
 	g_changed = false;
 	if (false == g_records.empty())
-		WriteLog("Editor: " + std::to_string(g_records.size()) + " horizontal alignment(s) read from the scenery", logtype::generic);
+		WriteLog(std::format("Editor: {} horizontal alignment(s) read from the scenery", g_records.size()), logtype::generic);
 }
 
 std::vector<record> const &records()
@@ -509,7 +510,7 @@ double approximation(geometry::bezier const &Curve)
 	if (turn < 1e-6)
 		return 0.0;
 	auto const radius{geometry::plan_distance(Curve.point(0.0), Curve.point(1.0)) / (2.0 * std::sin(turn * 0.5))};
-	return 3.0e-4 * radius * std::pow(turn / (0.5 * 3.14159265358979323846), 6.0);
+	return 3.0e-4 * radius * std::pow(turn / (0.5 * std::numbers::pi), 6.0);
 }
 
 // the point on the line of the stored alignment, if it lies by it within the reach and not beyond its ends
@@ -605,7 +606,7 @@ std::vector<std::pair<double, double>> bare(std::size_t const Index)
 				covered.emplace_back(std::min(from->chainage, to->chainage), std::max(from->chainage, to->chainage));
 		}
 	}
-	std::sort(covered.begin(), covered.end());
+	std::ranges::sort(covered);
 	std::vector<std::pair<double, double>> gaps;
 	double reached{entry.from};
 	for (auto const &[from, to] : covered)
@@ -836,7 +837,7 @@ int departed(std::vector<TTrack *> const &Tracks, double &Departure)
 					continue;
 				auto known{gaps.find(r)};
 				if (known == gaps.end())
-					known = gaps.emplace(r, bare(r)).first;
+					known = gaps.try_emplace(r, bare(r)).first;
 				if (std::none_of(known->second.begin(), known->second.end(), [&](auto const &Gap) { return found->chainage >= Gap.first - tolerance && found->chainage <= Gap.second + tolerance; }))
 					continue;
 				Departure = found->offset;
@@ -884,7 +885,7 @@ bool follows(alignment::result const &Result, std::vector<TTrack *> const &Track
 	if (false == Result.valid || Result.elements.empty())
 		return false;
 	auto const entry{temporary(Result)};
-	return std::all_of(Tracks.begin(), Tracks.end(), [&](TTrack const *Track) { return Track != nullptr && lies_along(entry, *Track); });
+	return std::ranges::all_of(Tracks, [&](TTrack const *Track) { return Track != nullptr && lies_along(entry, *Track); });
 }
 
 std::optional<double> chainage_on(alignment::result const &Result, glm::dvec3 const &Point)

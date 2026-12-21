@@ -1,0 +1,29 @@
+{
+  "description": "eu07/maszyna#733 with Westinghouse distributors: two EU04 coupled by control (flag 7), driven by the AI from the first, run at 60 km/h on td's loop towards the entry signal stacja1_p at stop, some 760 m ahead. The valve of an EU04 has no control reservoir and goes by the auxiliary one, which drops with the pipe as the brake applies: the AI took that for a train brake not charged yet and, the brake applied, went over to the independent brake of the occupied EU04 (from 0 to full at 10 km/h). The train brake applied, it stays with it.",
+  "base_scenery": "td.scn",
+  "time": "10:34",
+  "fragment": "td_loop_red_signal_moving.scn",
+  "vars": {
+    "velocity": "60",
+    "consist": [
+      "node -1 0 {{vehicle}} dynamic pkp\\eu04_v1 eu04-01 eu04-01 0 headdriver 7 0 enddynamic",
+      "node -1 0 {{vehicle}}_b dynamic pkp\\eu04_v1 eu04-01 eu04-01 0 nobody 0 0 enddynamic"
+    ]
+  },
+  "ini": [
+    "gfxrenderer null"
+  ],
+  "test_config": [
+    "test.timeout 400",
+    "test.standstill 30",
+    "test.pass_on_standstill yes"
+  ],
+  "expect": "pass",
+  "timeout": 600,
+  "checks": [
+    { "type": "brakes", "min_pressure": 1.0, "moving_speed": 20 },
+    { "type": "train_brake_alone", "min_applications": 3 },
+    { "type": "stops", "moving_speed": 20, "stop_speed": 0.5, "hold": 10, "max_distance": 770 },
+    { "type": "stays_stopped", "moving_speed": 20, "stop_speed": 0.5 }
+  ]
+}

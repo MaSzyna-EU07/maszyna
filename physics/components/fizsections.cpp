@@ -11,25 +11,30 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "physics/vehicle.h"
+#include "physics/components/fizvalues.h"
 #include "physics/oerlikonest.h"
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "utilities/Timer.h"
 #include "utilities/parser.h"
+#include "utilities/datanumber.h"
 #include "simulation/simulation.h"
 #include "vehicle/fieldshunting.h"
 #include <algorithm>
 #include <charconv>
 #include <cmath>
+#include <cstdlib>
 #include <format>
 #include <functional>
 #include <limits>
+#include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 #include "physics/components/internal.h"
 
 
-int s2NPW(std::string s)
+int s2NPW(std::string const &s)
 { // wylicza ilosc osi napednych z opisu ukladu osi
 	const char A = 64;
 	int NPW = 0;
@@ -41,7 +46,7 @@ int s2NPW(std::string s)
 	return NPW;
 }
 
-int s2NNW(std::string s)
+int s2NNW(std::string const &s)
 { // wylicza ilosc osi nienapedzanych z opisu ukladu osi
 	const char Zero = 48;
 	int NNW = 0;
@@ -105,6 +110,15 @@ void physics::Vehicle::LoadFIZ_Param(std::string const &line)
 	}
 }
 
+namespace
+{
+// where a number of a .fiz was read, for the error log
+std::string fiz_of(std::string const &Type)
+{
+	return std::format("the .fiz of {}", Type);
+}
+} // namespace
+
 void physics::Vehicle::LoadFIZ_Load(std::string const &line)
 {
 
@@ -124,7 +138,7 @@ void physics::Vehicle::LoadFIZ_Load(std::string const &line)
 	{
 		if (minoffsetsiterator != std::end(minoffsets))
 		{
-			minoffset = std::stof(*minoffsetsiterator);
+			minoffset = data_number::read_or<float>(*minoffsetsiterator, minoffset, "LoadMinOffset", fiz_of(TypeName), logtype::file);
 			++minoffsetsiterator;
 		}
 		LoadAttributes.emplace_back(ToLower(load), minoffset);
@@ -190,19 +204,21 @@ void physics::Vehicle::LoadFIZ_Wheels(std::string const &line)
 
 	BearingType = extract_value("BearingType", line) == "Roll" ? 1 : 0;
 
+	// the adhesion of each wheelset by the law of Polach (physics/components/wheelsetadhesion.h); without it, of the whole
+	wheelsetAdhesion.config.enabled = extract_value("AdhesionModel", line) == "Polach";
 	extract_value(aDist, "Ad", line, "");
 	extract_value(bDist, "Bd", line, "");
 	extract_value(rMin, "Rmin", line, "");
 
 	if (AxleInertialMoment <= 0.0)
 	{
-		/*
-		        AxleInertialMoment = 1.0;
-		*/
 		// approximation formula by youby
 		auto const k = 472.0; // arbitrary constant
 		AxleInertialMoment = k / 4.0 * std::pow(wheelDiameter, 4.0) * nAxles;
 		mred = k * std::pow(wheelDiameter, 2.0) * nAxles;
+		// no axles (AxleArangement) or no wheels: the moment the acceleration of the wheels is divided by isn't 0
+		if (AxleInertialMoment <= 0.0)
+			AxleInertialMoment = 1.0;
 	}
 }
 
@@ -235,7 +251,7 @@ void readBrakeCylinders(physics::Braking &brakes, std::string const &line)
 	extract_value(brakes.config.cylinders.leverRatio[1], "BCMlo", line, "");
 	extract_value(brakes.config.cylinders.leverRatio[2], "BCMHi", line, "");
 
-	brakes.config.pressureToForce = 100 * M_PI * std::pow(brakes.config.cylinders.radius, 2); // w kN/bar
+	brakes.config.pressureToForce = 100 * std::numbers::pi * std::pow(brakes.config.cylinders.radius, 2); // w kN/bar
 
 	if (brakes.config.cylinders.leverRatio[1] > 0.0 || brakes.config.maxCylinderPressure[1] > 0.0)
 	{
@@ -246,7 +262,7 @@ void readBrakeCylinders(physics::Braking &brakes, std::string const &line)
 		brakes.loadSetting = 0;
 	}
 
-	brakes.config.cylinderVolume = M_PI * std::pow(brakes.config.cylinders.radius, 2) * brakes.config.cylinders.stroke * brakes.config.cylinders.count;
+	brakes.config.cylinderVolume = std::numbers::pi * std::pow(brakes.config.cylinders.radius, 2) * brakes.config.cylinders.stroke * brakes.config.cylinders.count;
 	extract_value(brakes.config.valveVolume, "BVV", line, "");
 
 	{
@@ -258,6 +274,10 @@ void readBrakeCylinders(physics::Braking &brakes, std::string const &line)
 
 	extract_value(brakes.config.rapidRatio, "RM", line, "1");
 	extract_value(brakes.config.rapidSpeed, "RV", line, "55");
+	// the two speeds of the rapid step of an LSt valve (TLSt::SetRapidSpeeds()); the EStED, which derives from it, switches
+	// at RV and doesn't read them
+	extract_value(brakes.config.rapidOnSpeed, "RapidOnSpeed", line, "");
+	extract_value(brakes.config.rapidOffSpeed, "RapidOffSpeed", line, "");
 }
 
 } // namespace
@@ -322,17 +342,16 @@ void physics::Vehicle::LoadFIZ_Brake(std::string const &line)
 	extract_value(brakes.pipeLock.unlockHandlePosition, "HandlePipeUnlockPos", line, "-3");
 	extract_value(brakes.config.emergencyCutsOffDriverValve, "EmergencyCutsOffHandle", line, "");
 	{
-		using enum CompressorSupply;
 		std::map<std::string, CompressorSupply, std::less<>> compressorpowers{
-		    {"Main", mainCircuit},
+		    {"Main", CompressorSupply::mainCircuit},
 		    // the default: powered by the converter, switched by hand
-		    {"Converter", converter},
-		    {"Engine", engine}, // equivalent of Main, TODO: separate 'main' and 'engine' in the code
-		    {"Coupler1", frontUnitConverter}, // włączana w silnikowym EZT z przodu
-		    {"Coupler2", rearUnitConverter} // włączana w silnikowym EZT z tyłu
+		    {"Converter", CompressorSupply::converter},
+		    {"Engine", CompressorSupply::engine}, // equivalent of Main, TODO: separate 'main' and 'engine' in the code
+		    {"Coupler1", CompressorSupply::frontUnitConverter}, // włączana w silnikowym EZT z przodu
+		    {"Coupler2", CompressorSupply::rearUnitConverter} // włączana w silnikowym EZT z tyłu
 		};
 		auto lookup = compressorpowers.find(extract_value("CompressorPower", line));
-		air.compressor.config.supply = lookup != compressorpowers.end() ? lookup->second : converterManual;
+		air.compressor.config.supply = lookup != compressorpowers.end() ? lookup->second : CompressorSupply::converterManual;
 	}
 	extract_value(air.compressor.config.startDelay, "CompressorStartDelay", line, "");
 
@@ -391,7 +410,7 @@ void physics::Vehicle::LoadFIZ_Doors(std::string const &line)
 		auto permitpresets = Split(extract_value("DoorPermitList", line), '|');
 		for (auto const &permit : permitpresets)
 		{
-			Doors.permit_presets.emplace_back(std::stoi(permit));
+			Doors.permit_presets.emplace_back(data_number::read_or<int>(permit, 0, "DoorPermitList", fiz_of(TypeName), logtype::file));
 		}
 		if (false == Doors.permit_presets.empty())
 		{
@@ -408,6 +427,8 @@ void physics::Vehicle::LoadFIZ_Doors(std::string const &line)
 	extract_value(Doors.range, "DoorMaxShiftL", line, "");
 	extract_value(Doors.range, "DoorMaxShiftR", line, "");
 	extract_value(Doors.range_out, "DoorMaxShiftPlug", line, "");
+	// folding doors: the hold at half way on closing [s], none without it
+	extract_value(Doors.foldHold, "DoorFoldHold", line, "");
 
 	std::map<std::string, int, std::less<>> doortypes{
 	    {"Shift", 1},
@@ -426,7 +447,8 @@ void physics::Vehicle::LoadFIZ_Doors(std::string const &line)
 	extract_value(Doors.has_lock, "DoorBlocked", line, "");
 	extract_value(Doors.doorLockSpeed, "DoorLockSpeed", line, "");
 	{
-		auto const remotedoorcontrol{Doors.open_control == control_t::driver || Doors.open_control == control_t::conductor || Doors.open_control == control_t::mixed};
+		using enum control_t;
+		auto const remotedoorcontrol{Doors.open_control == driver || Doors.open_control == conductor || Doors.open_control == mixed};
 
 		extract_value(Doors.voltage, "DoorVoltage", line, remotedoorcontrol ? "24" : "0");
 	}
@@ -450,6 +472,10 @@ void physics::Vehicle::LoadFIZ_Doors(std::string const &line)
 namespace
 {
 
+
+using physics::fiz::ReadLimited;
+using physics::fiz::ReadNotNegative;
+using physics::fiz::ReadPositive;
 
 // the value of an optional key of the line, or the default without it
 double optional_value(std::string const &Line, std::string const &Key, double const Default)
@@ -536,16 +562,14 @@ collision::end_definition collision_definition(std::string const &Line)
 {
 	collision::end_definition definition;
 	auto const number = [&Line](std::string const &Key, double const Scale) -> std::optional<double> {
-		auto value{0.0};
-		if (extract_value(value, Key, Line, "") && value >= 0.0)
+		if (auto value{0.0}; extract_value(value, Key, Line, "") && value >= 0.0)
 		{
 			return value * Scale;
 		}
 		return std::nullopt;
 	};
 	auto const flag = [&Line](std::string const &Key) -> std::optional<bool> {
-		auto value{false};
-		if (extract_value(value, Key, Line, ""))
+		if (auto value{false}; extract_value(value, Key, Line, ""))
 		{
 			return value;
 		}
@@ -629,15 +653,6 @@ void physics::Vehicle::LoadFIZ_BuffCoupl(std::string const &line, int const Inde
 	}
 	else if (thiscoupler->CouplerType == TCouplerType::Articulated)
 	{
-		/*
-		        coupler->SpringKC = 60.0 * emptyMass + 1000;
-		        coupler->DmaxC = 0.05;
-		        coupler->FmaxC = 20000000.0 + 2.0 * Ftmax;
-		        coupler->SpringKB = 70.0 * emptyMass + 1000;
-		        coupler->DmaxB = 0.05;
-		        coupler->FmaxB = 4000000.0 + 2.0 * Ftmax;
-		        coupler->beta = 0.55;
-		*/
 		thiscoupler->SpringKC = 4500 * 1000;
 		thiscoupler->FmaxC = 850 * 1000;
 		thiscoupler->SpringKB = 9200 * 1000;
@@ -815,10 +830,9 @@ void physics::Vehicle::LoadFIZ_CntrlControllers(std::string const &line)
 
 	// horns
 	{
-		using enum horn_supply;
-		std::map<std::string, horn_supply, std::less<>> const hornsupplies{{"Pneumatic", air}, {"Electric", electric}};
+		std::map<std::string, horn_supply, std::less<>> const hornsupplies{{"Pneumatic", horn_supply::air}, {"Electric", horn_supply::electric}};
 		auto lookup = hornsupplies.find(extract_value("HornType", line));
-		hornSupply = lookup != hornsupplies.end() ? lookup->second : air;
+		hornSupply = lookup != hornsupplies.end() ? lookup->second : horn_supply::air;
 		lookup = hornsupplies.find(extract_value("Horn3Type", line));
 		Horn3Supply = lookup != hornsupplies.end() ? lookup->second : hornSupply;
 	}
@@ -999,9 +1013,10 @@ void physics::Vehicle::LoadFIZ_CntrlStarts(std::string const &line)
 	}
 	// traction motor fans
 	{
+		using enum VehicleEnd;
 		auto lookup = starts.find(extract_value("MotorBlowersStart", line));
-		MotorBlowers[VehicleEnd::rear].start_type = lookup != starts.end() ? lookup->second : manual;
-		MotorBlowers[VehicleEnd::front].start_type = MotorBlowers[VehicleEnd::rear].start_type;
+		MotorBlowers[rear].start_type = lookup != starts.end() ? lookup->second : manual;
+		MotorBlowers[front].start_type = MotorBlowers[rear].start_type;
 	}
 	// what else the line contactors need to close
 	{
@@ -1108,13 +1123,6 @@ void physics::Vehicle::LoadFIZ_Power(std::string const &Line)
 
 	EnginePowerSource.SourceType = LoadFIZ_SourceDecode(extract_value("EnginePower", Line));
 	LoadFIZ_PowerParamsDecode(EnginePowerSource, "", Line);
-	/*
-	    if( ( EnginePowerSource.SourceType == TPowerSource::Generator )
-	     && ( EnginePowerSource.GeneratorEngine == TEngineType::WheelsDriven ) ) {
-	        // perpetuum mobile?
-	        ConversionError = 666;
-	    }
-	*/
 	if (Power == 0.0)
 	{
 		// jeśli nie ma mocy, np. rozrządcze EZT
@@ -1173,7 +1181,8 @@ void physics::Vehicle::LoadFIZ_SpeedControl(std::string const &Line)
 	int speed_no = 0;
 	for (auto const &speed : speedpresets)
 	{
-		SpeedCtrlButtons[speed_no++] = std::stod(speed);
+		SpeedCtrlButtons[speed_no] = data_number::read_or<double>(speed, SpeedCtrlButtons[speed_no], "SpeedButtons", fiz_of(TypeName), logtype::file);
+		++speed_no;
 		if (speed_no > 9)
 			break;
 	}
@@ -1284,6 +1293,11 @@ void physics::Vehicle::LoadFIZ_Engine(std::string const &Input)
 	extract_value(protection.config.hasPressureSwitch, "PressureSwitch", Input, trainType != train_type::emu ? "yes" : "no");
 	// its brake cylinder half; the brake pipe one stays
 	extract_value(protection.config.pressureSwitchWatchesCylinders, "PressureSwitchBrakeCylinder", Input, "");
+	// its hysteresis on the brake pipe and whether it takes only the excitation away
+	extract_value(protection.config.pipeOff, "PressureSwitchOff", Input, "");
+	protection.config.pipeOn = protection.config.pipeOff;
+	extract_value(protection.config.pipeOn, "PressureSwitchOn", Input, "");
+	extract_value(protection.config.excitationOnly, "PressureSwitchExcitation", Input, "");
 }
 
 // Engine: of a diesel engine, its revolutions, gears, hydraulic transmission and retarder
@@ -1366,6 +1380,63 @@ void physics::Vehicle::LoadFIZ_EngineDiesel(std::string const &Input)
 	}
 }
 
+// Polach: the parameters of the law of Polach for AdhesionModel=Polach, and the geometry the load transfer goes by
+void physics::Vehicle::LoadFIZ_Polach(std::string const &line)
+{
+	auto &config{wheelsetAdhesion.config};
+	extract_value(config.dry.mu0, "DryMu0", line, "");
+	extract_value(config.dry.kA, "DryKA", line, "");
+	extract_value(config.dry.kS, "DryKS", line, "");
+	extract_value(config.dry.A, "DryA", line, "");
+	extract_value(config.dry.B, "DryB", line, "");
+	extract_value(config.wet.mu0, "WetMu0", line, "");
+	extract_value(config.wet.kA, "WetKA", line, "");
+	extract_value(config.wet.kS, "WetKS", line, "");
+	extract_value(config.wet.A, "WetA", line, "");
+	extract_value(config.wet.B, "WetB", line, "");
+	extract_value(config.sandMu0Add, "SandMu0Add", line, "");
+	extract_value(config.couplerHeight, "CouplerHeight", line, "");
+	extract_value(config.pivotHeight, "PivotHeight", line, "");
+	extract_value(config.pivotBase, "PivotBase", line, "");
+	extract_value(config.bogieBase, "BogieBase", line, "");
+	ReadNotNegative(config.speedA, "SpeedMuA", line);
+	ReadNotNegative(config.speedB, "SpeedMuB", line);
+	ReadPositive(config.speedC, "SpeedMuC", line);
+}
+
+// Cooling: the cooling by the heat balance (physics/components/dieselcooling.h), switched on by CoolingModel=HeatBalance
+// of the Engine section
+void physics::Vehicle::LoadFIZ_Cooling(std::string const &line)
+{
+	auto &config{dieselCooling.config};
+	ReadNotNegative(config.waterShare, "WaterShare", line);
+	ReadNotNegative(config.oilShare, "OilShare", line);
+	ReadPositive(config.fuelHeat, "FuelHeat", line);
+	ReadPositive(config.engineCapacity, "EngineCapacity", line);
+	ReadPositive(config.oilCapacity, "OilCapacity", line);
+	ReadPositive(config.oilWaterCapacity, "OilWaterCapacity", line);
+	ReadNotNegative(config.engineRadiator, "EngineRadiator", line);
+	ReadNotNegative(config.oilRadiator, "OilRadiator", line);
+	ReadNotNegative(config.exchanger, "Exchanger", line);
+	ReadPositive(config.waterFlow, "WaterFlow", line);
+	ReadPositive(config.oilFlow, "OilFlow", line);
+	ReadNotNegative(config.fanFlow, "FanFlow", line);
+	ReadNotNegative(config.naturalFlow, "NaturalFlow", line);
+	ReadNotNegative(config.ramFlow, "RamFlow", line);
+	ReadNotNegative(config.fanRpm, "FanRpm", line);
+	ReadNotNegative(config.fanPower, "FanPower", line);
+	ReadPositive(config.fanTime, "FanTime", line);
+	ReadPositive(config.ratedRpm, "RatedRpm", line);
+	ReadNotNegative(config.waterShutterTemperature, "WaterShutterTemperature", line);
+	ReadNotNegative(config.waterFanFullTemperature, "WaterFanFullTemperature", line);
+	ReadNotNegative(config.oilShutterTemperature, "OilShutterTemperature", line);
+	ReadNotNegative(config.oilFanFullTemperature, "OilFanFullTemperature", line);
+	ReadNotNegative(config.shutterHysteresis, "ShutterHysteresis", line);
+	ReadNotNegative(config.engineLoss, "EngineLoss", line);
+	ReadNotNegative(config.oilLoss, "OilLoss", line);
+	ReadNotNegative(config.heaterPower, "HeaterPower", line);
+}
+
 // Engine: of a diesel-electric
 void physics::Vehicle::LoadFIZ_EngineDieselElectric(std::string const &Input)
 {
@@ -1378,6 +1449,44 @@ void physics::Vehicle::LoadFIZ_EngineDieselElectric(std::string const &Input)
 	Vadd /= 3.6;
 	extract_value(PowerCorRatio, "Cr", Input, "");
 	extract_value(RelayType, "RelayType", Input, "");
+	// the relays of RelayType=3 (physics/components/shuntcurrentrelay.h); without them, no current relay and no delay
+	extract_value(shuntRelay.config.currentBlock, "ShuntCurrentBlock", Input, "");
+	extract_value(shuntRelay.config.currentRelease, "ShuntCurrentRelease", Input, "");
+	extract_value(shuntRelay.config.delay, "ShuntDelay", Input, "");
+	extract_value(shuntRelay.config.speedHysteresis, "ShuntSpeedHysteresis", Input, "");
+	// the generator of DEGenUI: (physics/components/dieselgenerator.h); without them, the motors' winding resistance,
+	// the excitation at once and no load regulator
+	extract_value(dieselGenerator.config.motorCircuitRes, "MotorCircuitRes", Input, "");
+	extract_value(dieselGenerator.config.windingRes, "WindingRes", Input, "");
+	ReadNotNegative(dieselGenerator.config.excitationTime, "GenExcitationTime", Input);
+	ReadNotNegative(dieselGenerator.config.fieldTime, "GenFieldTime", Input);
+	ReadNotNegative(dieselGenerator.config.loadRegulatorTime, "LoadRegulatorTime", Input);
+	// what takes the excitation away (physics/components/excitationprotection.h); without them, nothing
+	extract_value(excitationProtection.config.overspeed, "OverspeedExcitationOff", Input, "");
+	extract_value(excitationProtection.config.securityBraking, "SecurityExcitationOff", Input, "");
+	// running on part of the motors (physics/components/motordisconnector.h); without it, none
+	extract_value(motorDisconnector.config.poweredAxles, "PoweredAxlesEmergency", Input, "");
+	// the revolutions from the balance of the moments (physics/components/dieselgovernor.h); without it, by the ramp of AIM.
+	// a value the governor divides by, and its gain, are taken only over 0, a time or a power at least 0: others leave the
+	// default, told in the log
+	extract_value(dieselGovernor.config.enabled, "DieselTorqueModel", Input, "");
+	ReadPositive(dieselGovernor.config.inertia, "EngineInertia", Input);
+	ReadPositive(dieselGovernor.config.gain, "GovernorGain", Input);
+	ReadPositive(dieselGovernor.config.integralTime, "GovernorTi", Input);
+	ReadNotNegative(dieselGovernor.config.rackTime, "RackTime", Input);
+	ReadPositive(dieselGovernor.config.generatorEfficiency, "GeneratorEff", Input);
+	ReadNotNegative(dieselGovernor.config.auxiliaryPower, "AuxiliaryPower", Input);
+	ReadNotNegative(dieselGovernor.config.turboTime, "TurboTime", Input);
+	ReadNotNegative(dieselGovernor.config.boostRatio, "BoostRatio", Input);
+	ReadNotNegative(dieselGovernor.config.crankingRpm, "CrankingRpm", Input);
+	ReadPositive(dieselGovernor.config.crankingTime, "CrankingTime", Input);
+	// a centrifugal governor with a droop and steps of the fill (DieselFillSteps:), and what its engine drives
+	ReadNotNegative(dieselGovernor.config.droop, "GovernorDroop", Input);
+	ReadNotNegative(dieselGovernor.config.deadBand, "GovernorDeadBand", Input);
+	ReadNotNegative(dieselGovernor.config.auxiliaryCubicPower, "AuxiliaryCubicPower", Input);
+	ReadNotNegative(dieselGovernor.config.auxiliaryQuadraticPower, "AuxiliaryQuadraticPower", Input);
+	ReadNotNegative(dieselGovernor.config.compressorPower, "CompressorShaftPower", Input);
+	ReadNotNegative(dieselGovernor.config.compressorIdleShare, "CompressorIdleShare", Input);
 	if (extract_value("ShuntMode", Input) == "1")
 	{
 
@@ -1386,6 +1495,41 @@ void physics::Vehicle::LoadFIZ_EngineDieselElectric(std::string const &Input)
 		anPos = 0.0;
 		imaxHi = 2;
 		imaxLo = 1;
+	}
+	// the relays of type 4 by U/I of the generator (physics/components/shuntresistancerelay.h)
+	if (auto const pickUp{extract_value("ShuntResistanceOn", Input)}; false == pickUp.empty())
+	{
+		auto const on{Split(pickUp, '|')};
+		auto const off{Split(extract_value("ShuntResistanceOff", Input), '|')};
+		for (std::size_t i = 0; i < ShuntResistanceRelay::stages; ++i)
+		{
+			shuntResistanceRelay.config.pickUp[i] = i < on.size() ? std::atof(on[i].c_str()) : 0.0;
+			shuntResistanceRelay.config.dropOut[i] = i < off.size() ? std::atof(off[i].c_str()) : 0.0;
+		}
+		ReadNotNegative(shuntResistanceRelay.config.delay, "ShuntResistanceDelay", Input);
+	}
+	// the protections, the own needs and the starter of an engine of DEExcitation
+	ReadNotNegative(engineGuard.oilExcitationPressure, "OilExcitationPressure", Input);
+	ReadNotNegative(engineGuard.waterLoadOff, "LoadSheddingWaterTemperature", Input);
+	ReadNotNegative(engineGuard.oilLoadOff, "LoadSheddingOilTemperature", Input);
+	ReadNotNegative(engineGuard.loadOffHysteresis, "LoadSheddingHysteresis", Input);
+	ReadNotNegative(engineGuard.overspeedRpm, "EngineOverspeedRpm", Input);
+	ReadNotNegative(engineGuard.auxiliaryCubic, "OwnNeedsCubicPower", Input);
+	ReadNotNegative(engineGuard.auxiliaryLinear, "OwnNeedsLinearPower", Input);
+	ReadNotNegative(engineGuard.compressorPower, "OwnNeedsCompressorPower", Input);
+	ReadNotNegative(engineGuard.compressorLightShare, "OwnNeedsCompressorLightShare", Input);
+	ReadNotNegative(engineGuard.starterFluxA, "StarterFluxA", Input);
+	ReadPositive(engineGuard.starterFluxB, "StarterFluxB", Input);
+	ReadPositive(engineGuard.starterResistance, "StarterRes", Input);
+	ReadNotNegative(engineGuard.starterBatteryEmf, "StarterBatteryEmf", Input);
+	ReadNotNegative(engineGuard.crankingMoment, "CrankingMoment", Input);
+	ReadNotNegative(engineGuard.crankingOilFactor, "CrankingOilFactor", Input);
+	ReadPositive(engineGuard.starterTimeLimit, "StarterTimeLimit", Input);
+	dieselCooling.config.enabled = ToLower(extract_value("CoolingModel", Input)) == "heatbalance";
+	if (dieselCooling.config.enabled)
+	{
+		// warm and ready to start, as the heat model has it
+		dieselCooling.Restore({diesel.heat.Twy, diesel.heat.To, diesel.heat.Twy2, 0.0, false, false});
 	}
 	extract_value(trainHeating.config.engineRpm, "HeatingRPM", Input, "");
 	extract_value(diesel.shaftInertia, "AIM", Input, "1.25");
@@ -1438,11 +1582,6 @@ void physics::Vehicle::LoadFIZ_EngineInductionMotor(std::string const &Input)
 		inductionMotor.inverterCount = 1;
 	}
 	inductionMotor.inverters.resize(inductionMotor.inverterCount);
-	/*for (int i = 0; i > inductionMotor.inverterCount; i++)
-	{
-	    Inverter x;
-	    inductionMotor.inverters.emplace_back(x);
-	}*/
 }
 
 // Engine: what both kinds of diesels have, their heat among it
@@ -1453,6 +1592,9 @@ void physics::Vehicle::LoadFIZ_EngineDieselShared(std::string const &Input)
 	extract_value(OilPump.pressure_maximum, "OilMaxPressure", Input, "");
 	// the time the starter turns the engine before it fires and smokes (eu07/maszyna#523)
 	extract_value(diesel.smokeDelay, "SmokeDelay", Input, "0");
+	// the fuel of the heat model and of a diesel-electric; without them, 210 g/kWh and 12 kg/h
+	extract_value(diesel.specificFuelConsumption, "FuelSFC", Input, "");
+	extract_value(diesel.idleFuelConsumption, "FuelIdle", Input, "");
 	diesel.smokeDelay = std::max(0.0, diesel.smokeDelay);
 	// engine cooling factore
 	extract_value(diesel.heat.kw, "HeatKW", Input, "");
@@ -1466,16 +1608,19 @@ void physics::Vehicle::LoadFIZ_EngineDieselShared(std::string const &Input)
 	extract_value(diesel.heat.water.config.temp_max, "WaterMaxTemperature", Input, "");
 	extract_value(diesel.heat.water.config.temp_flow, "WaterFlowTemperature", Input, "");
 	extract_value(diesel.heat.water.config.temp_cooling, "WaterCoolingTemperature", Input, "");
+	extract_value(diesel.heat.water.config.temp_cooling_off, "WaterCoolingOffTemperature", Input, "");
 	extract_value(diesel.heat.water.config.shutters, "WaterShutters", Input, "");
 	extract_value(diesel.heat.auxiliary_water_circuit, "WaterAuxCircuit", Input, "");
 	extract_value(diesel.heat.water_aux.config.temp_min, "WaterAuxMinTemperature", Input, "");
 	extract_value(diesel.heat.water_aux.config.temp_max, "WaterAuxMaxTemperature", Input, "");
 	extract_value(diesel.heat.water_aux.config.temp_cooling, "WaterAuxCoolingTemperature", Input, "");
+	extract_value(diesel.heat.water_aux.config.temp_cooling_off, "WaterAuxCoolingOffTemperature", Input, "");
 	extract_value(diesel.heat.water_aux.config.shutters, "WaterAuxShutters", Input, "");
 	extract_value(diesel.heat.oil.config.temp_min, "OilMinTemperature", Input, "");
 	extract_value(diesel.heat.oil.config.temp_max, "OilMaxTemperature", Input, "");
 	extract_value(diesel.heat.engine_max_temp, "EngineMaxTemperature", Input, "");
 	extract_value(diesel.heat.fan_speed, "WaterCoolingFanSpeed", Input, "");
+	extract_value(diesel.heat.fan_stages, "CoolingFanStages", Input, "");
 	// water heater
 	extract_value(WaterHeater.config.temp_min, "HeaterMinTemperature", Input, "");
 	extract_value(WaterHeater.config.temp_max, "HeaterMaxTemperature", Input, "");
@@ -1647,7 +1792,7 @@ void physics::Vehicle::LoadFIZ_DList(std::string const &Input)
 	}
 
 	// Calculation of fuel consumption coefficient for futher calculation
-	double dizel_max_power = diesel.maxRevolutions * (diesel.maxRevolutionsMoment - diesel.standingMoment) * M_PI * 2 * 0.001; // power in kW
+	double dizel_max_power = diesel.maxRevolutions * (diesel.maxRevolutionsMoment - diesel.standingMoment) * std::numbers::pi * 2 * 0.001; // power in kW
 	double dizel_max_energy = dizel_max_power; // energy per one hour in kWh is equal to power in kW times 1 h
 	double fuel_density = 850; // g/l
 	diesel.fuelConsumption = diesel.nominalFuelConsumptionRate * dizel_max_energy / fuel_density / diesel.maxRevolutions;
@@ -1665,14 +1810,36 @@ void physics::Vehicle::LoadFIZ_FFEDList(std::string const &Input)
 
 void physics::Vehicle::LoadFIZ_WiperList(std::string const &Input)
 {
-	extract_value(WiperListSize, "Size", Input, "");
-	extract_value(WiperAngle, "Angle", Input, "");
-	extract_value(WiperDefaultPos, "Default", Input, "");
+	auto &config{wipers.config};
+	extract_value(config.positions, "Size", Input, "");
+	extract_value(config.angle, "Angle", Input, "");
+	extract_value(config.defaultPosition, "Default", Input, "");
+	// what came with the pneumatic wipers (GE#545); without these keys the wipers are electric, on one switch
+	for (auto wiper{0}; wiper < Wipers::controlCount; ++wiper)
+	{
+		if (double angle{0.0}; extract_value(angle, std::format("Angle{}", wiper + 1), Input, ""))
+		{
+			config.angles[wiper] = angle;
+		}
+	}
+	if (std::string drive; extract_value(drive, "Drive", Input, ""))
+	{
+		config.drive = drive == "Pneumatic" ? WiperDrive::pneumatic : WiperDrive::electric;
+	}
+	if (std::string control; extract_value(control, "Control", Input, ""))
+	{
+		config.control = control == "Single" ? WiperControl::single : WiperControl::common;
+	}
+	extract_value(config.minPressure, "MinPress", Input, "");
+	// a stroke by hand takes some time: without it the arm would jump, or go the wrong way and never come back
+	if (double manualTime{0.0}; extract_value(manualTime, "ManualTime", Input, "") && manualTime > 0.0)
+	{
+		config.manualStrokeTime = manualTime;
+	}
 }
 
 void physics::Vehicle::LoadFIZ_DimmerList(std::string const &Input)
 {
-	// extract_value(modernWpierListSize, "Size", Input, "");
 	extract_value(modernDimmerCanCycle, "Cycle", Input, "");
 	extract_value(modernDimmerDefaultPosition, "DefaultPos", Input, "");
 }
@@ -1777,7 +1944,6 @@ void physics::Vehicle::LoadFIZ_PowerParamsDecode(TPowerParameters &Powerparamete
 		// ciśnienie rozłączające WS
 		extract_value(collectorparameters.MinPress, "MinPress", Line, "3.5"); // domyślnie 2 bary do załączenia WS
 		// maksymalne ciśnienie za reduktorem
-		//            collectorparameters.MaxPress = 5.0 + 0.001 * ( Random( 50 ) - Random( 50 ) );
 		extract_value(collectorparameters.MaxPress, "MaxPress", Line, "5.0");
 		extract_value(collectorparameters.FakePower, "FakePower", Line, "");
 		if (extract_value(collectorparameters.PhysicalLayout, "PhysicalLayout", Line, "3"))

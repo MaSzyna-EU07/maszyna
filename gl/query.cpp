@@ -42,7 +42,7 @@ void gl::query::begin()
 	active_queries[target] = this;
 }
 
-void gl::query::end()
+void gl::query::end() const
 {
 	if (active_queries[target] != this)
 		return;
@@ -79,7 +79,7 @@ GLenum gl::query::glenum_target(targets Target) const
 	return mapping[Target];
 }
 
-thread_local gl::query* gl::query::active_queries[6];
+thread_local std::array<gl::query *, 6> gl::query::active_queries;
 
 gl::gpu_timer::~gpu_timer()
 {

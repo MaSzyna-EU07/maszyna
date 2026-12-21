@@ -340,6 +340,8 @@ driverkeyboard_input::default_bindings() {
 	    { debugtoggle, {GLFW_KEY_F12 | keymodifier::control | keymodifier::shift, "Toggle Debug Mode"} },
 	    { pausetoggle, {GLFW_KEY_ESCAPE, "Pause the game"} },
 	    { snapshotsave, {GLFW_KEY_F9 | keymodifier::control | keymodifier::shift, "Save a snapshot of the simulation"} }
+	    // emergencymotorstoggle, no key: the switch of the cab
+	    // emergencyexcitationtoggle, coolingautomatictoggle, watershutterstoggle, oilshutterstoggle, radiatorfantoggle: no keys, the switches of the cab
     };
 }
 

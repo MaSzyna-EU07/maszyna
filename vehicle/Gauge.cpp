@@ -263,7 +263,6 @@ void TGauge::Load( cParser &Parser, TDynamicObject const *Owner, double const mu
         m_mirrors.emplace_back( std::move( duplicate ) );
     }
 
-//    return md2 != nullptr; // true, gdy podany model zewnętrzny, a w kabinie nie było
 };
 
 bool
@@ -600,7 +599,7 @@ TGauge::UpdateAnimation( TSubModel *Submodel ) const {
         case TGaugeAnimation::gt_Digital: {
             // Ra 2014-07: licznik cyfrowy
             auto *sm = Submodel->ChildGet();
-/*  			std::string n = FormatFloat( "0000000000", floor( fValue ) ); // na razie tak trochę bez sensu
+/*  			std::string n = FormatFloat( "0000000000", floor( fValue ) );  na razie tak trochę bez sensu
 */	    		std::string n( "000000000" + std::to_string( static_cast<int>( std::floor( GetScaledValue() ) ) ) );
             if( n.length() > 10 ) { n.erase( 0, n.length() - 10 ); } // also dumb but should work for now
             do { // pętla po submodelach potomnych i obracanie ich o kąt zależy od cyfry w (fValue)

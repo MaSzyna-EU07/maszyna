@@ -45,35 +45,38 @@ TController::remove_hint( driver_hint const Value ) {
 
 void
 TController::remove_train_brake_hints() {
+    using enum driver_hint;
 
-    remove_hint( driver_hint::trainbrakesetpipeunlock );
-    remove_hint( driver_hint::trainbrakerelease );
-    remove_hint( driver_hint::trainbrakeapply );
-    remove_hint( driver_hint::brakingforcedecrease );
-    remove_hint( driver_hint::brakingforceincrease );
-    remove_hint( driver_hint::brakingforcesetzero );
-    remove_hint( driver_hint::brakingforcelap );
+    remove_hint( trainbrakesetpipeunlock );
+    remove_hint( trainbrakerelease );
+    remove_hint( trainbrakeapply );
+    remove_hint( brakingforcedecrease );
+    remove_hint( brakingforceincrease );
+    remove_hint( brakingforcesetzero );
+    remove_hint( brakingforcelap );
 }
 
 void
 TController::remove_master_controller_hints() {
+    using enum driver_hint;
 
-    remove_hint( driver_hint::mastercontrollersetidle );
-    remove_hint( driver_hint::mastercontrollersetseriesmode );
-    remove_hint( driver_hint::mastercontrollersetzerospeed );
-    remove_hint( driver_hint::mastercontrollersetreverserunlock );
-    remove_hint( driver_hint::tractiveforcedecrease );
-    remove_hint( driver_hint::tractiveforceincrease );
-    remove_hint( driver_hint::bufferscompress );
+    remove_hint( mastercontrollersetidle );
+    remove_hint( mastercontrollersetseriesmode );
+    remove_hint( mastercontrollersetzerospeed );
+    remove_hint( mastercontrollersetreverserunlock );
+    remove_hint( tractiveforcedecrease );
+    remove_hint( tractiveforceincrease );
+    remove_hint( bufferscompress );
 }
 
 void
 TController::remove_reverser_hints() {
+    using enum driver_hint;
 
-    remove_hint( driver_hint::directionforward );
-    remove_hint( driver_hint::directionbackward );
-    remove_hint( driver_hint::directionother );
-    remove_hint( driver_hint::directionnone );
+    remove_hint( directionforward );
+    remove_hint( directionbackward );
+    remove_hint( directionother );
+    remove_hint( directionnone );
 }
 
 void

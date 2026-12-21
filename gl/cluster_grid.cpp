@@ -24,7 +24,7 @@ gl::cluster_grid::~cluster_grid()
 	}
 }
 
-void gl::cluster_grid::bind()
+void gl::cluster_grid::bind() const
 {
 	m_aabbs.bind_base();
 	m_ranges.bind_base();

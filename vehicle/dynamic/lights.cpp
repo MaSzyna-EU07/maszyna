@@ -43,7 +43,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/workerpool.h"
 #include "utilities/Logs.h"
 #include "utilities/glmHelpers.h"
-#include "Console.h"
+#include "Console/Console.h"
 #include "world/Traction.h"
 #include "audio/sound.h"
 #include "model/MdlMngr.h"
@@ -54,7 +54,6 @@ http://mozilla.org/MPL/2.0/.
 #include "application/uitranscripts.h"
 #include "input/messaging.h"
 #include "application/application.h"
-#include "vehicle/Driver.h"
 #include "vehicle/dynamic/internal.h"
 
 
@@ -100,7 +99,7 @@ void TDynamicObject::RaLightsSet(int head, int rear)
             rear = light::rearendsignals; // tablice blaszane
             // trzeba to uzależnić od "załączenia baterii" w pojeździe
         }
-        if( rear == ( light::redmarker_left | light::redmarker_right | light::rearendsignals ) ) // jeśli nadal obydwie możliwości
+        if( rear == ( light::redmarker_left | light::redmarker_right | light::rearendsignals ) ) { // jeśli nadal obydwie możliwości
             if( iInventory[
                 iDirection ?
                     VehicleEnd::rear :
@@ -111,47 +110,14 @@ void TDynamicObject::RaLightsSet(int head, int rear)
             else {
                 rear = light::rearendsignals; // tablice blaszane
             }
+        }
     }
     // w zależności od kierunku pojazdu w składzie
     if( head >= 0 ) {
         auto const vehicleend { iDirection > 0 ? VehicleEnd::front : VehicleEnd::rear };
         physics->SetLitLights( vehicleend, head & iInventory[vehicleend] );
-		bool tLeft = physics->LitLights()[vehicleend] & (light::auxiliary_left | light::headlight_left); // roboczo czy jakiekolwiek swiatlo z lewej jest zapalone
-		bool tRight = physics->LitLights()[vehicleend] & (light::auxiliary_right | light::headlight_right); // a tu z prawej
-        if (Controller == Humandriver) {
-
-			auto const dps{physics->currentDimPosition()};
-
-            // domyślnie
-			HighBeamLights = false;
-			DimHeadlights = false;
-
-            // obsługa OFF
-			if (dps.isOff)
-			{
-				HighBeamLights = false;
-				DimHeadlights = false;
-                // the headlights at the end of the active cab: A at the front, B at the rear
-                if( auto const cabend { CabEnd( physics->CabActive ) }; cabend.has_value() ) {
-                    ( *cabend == VehicleEnd::front ? HeadlightsAoff : HeadlightsBoff ) = true;
-                }
-			}
-            else
-            {
-				if( auto const cabend { CabEnd( physics->CabActive ) }; cabend.has_value() ) {
-					( *cabend == VehicleEnd::front ? HeadlightsAoff : HeadlightsBoff ) = false;
-				}
-            }
-
-			// obsługa przyciemnionych
-			DimHeadlights = dps.isDimmed;
-
-			// obsługa długich
-			if (dps.isHighBeam)
-			{
-				HighBeamLights = true;
-            }
-        }
+        // the dimming and the high beam switches of the driver, as SetLightDimmings() has them
+        SetLightDimmings();
 
     }
     if( rear >= 0 ) {
@@ -251,6 +217,10 @@ double TDynamicObject::Speed() const {
 
 int TDynamicObject::ActiveCab() const {
     return physics->CabActive;
+}
+
+int TDynamicObject::OccupiedCab() const {
+    return physics->CabOccupied();
 }
 
 float TDynamicObject::CompartmentLightIntensity() const {

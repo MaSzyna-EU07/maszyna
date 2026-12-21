@@ -241,6 +241,7 @@ flowchart TB
         im["inductionmotor.h<br/>InductionMotor (inverters)"]
         dv["devices.h<br/>pumps, fans, valves,<br/>doors, genset, pantograph"]
         dr["drive.h<br/>TractionDrive: one class<br/>for each EngineType"]
+        wi["wipers.h<br/>Wipers: switches, cut-offs,<br/>the strokes of the arms"]
     end
 
     subgraph models["standalone models (without physics::Vehicle)"]
@@ -291,6 +292,7 @@ flowchart LR
 | `diesel`, `torqueConverter`, `retarder` | `DieselEngine`, `TorqueConverter`, `Retarder` | `components/dieselengine.h` |
 | `inductionMotor` | `InductionMotor` | `components/inductionmotor.h` |
 | `Drive()` | `TractionDrive const &` (`DriveOf(EngineType)`) | `components/drive.h` |
+| `wipers` | `Wipers` (`WiperSupply` in, `WiperMotion` out for the sounds) | `components/wipers.h` |
 | `SecuritySystem` | `TSecuritySystem` | `vehicle.h`, `components/securitysystem.cpp` |
 | `Couplers`, `Neighbours` | `ByEnd<TCoupling>`, `ByEnd<neighbour_data>` | `vehicle.h`, `couplerphysics.h` |
 | `Doors`, `Genset` | `door_data`, `genset_device` | `components/devices.h` |

@@ -7,8 +7,12 @@
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "utilities/Timer.h"
+#include "input/command.h"
+#include "model/Model3d.h"
 #include "scene/scenenodegroups.h"
 #include "scene/scenelayers.h"
+#include "scene/sceneterrain.h"
+#include "world/worldcache.h"
 
 #include <cstdlib>
 #include <iostream>
@@ -34,6 +38,12 @@ namespace Timer {
 subsystem_stopwatches subsystem; // NOSONAR the engine's extern global, utilities/Timer.h
 }
 
+// the commands the keyboard posts (input/keyboardinput.cpp), which the tests of its bindings don't press -----------------
+
+void command_relay::post(user_command const, double const, double const, int const, uint16_t, glm::vec3, std::string const *) const { // NOSONAR signature from input/command.h
+	// nothing to post them to
+}
+
 // logs: quiet, unless EU07_UNIT_TESTS_LOG is set --------------------------------------------------
 
 namespace {
@@ -53,12 +63,33 @@ std::optional<std::vector<std::string>> &captured_lines() {
 	return lines;
 }
 
+// how the lines LogRecorded() logs again were logged, kept with the lines: 'E' by ErrorLog(), '!' by WriteLog() as an error,
+// '-' by WriteLog()
+std::string &captured_kinds() {
+	static std::string kinds;
+	return kinds;
+}
+
+void capture_kind(char const Kind) {
+	std::scoped_lock lock{captured_mutex()};
+	if (captured_lines().has_value()) {
+		captured_kinds() += Kind;
+	}
+}
+
 } // namespace
 
 // for the tests: keeps every line logged from now on (true), or stops keeping them and forgets them (false)
 void unit_tests_log_capture(bool const Enabled) {
 	std::scoped_lock lock{captured_mutex()};
 	captured_lines() = Enabled ? std::make_optional<std::vector<std::string>>() : std::nullopt;
+	captured_kinds().clear();
+}
+
+// for the tests: the kinds of the lines of LogRecorded() kept so far (captured_kinds())
+std::string unit_tests_logged_kinds() {
+	std::scoped_lock lock{captured_mutex()};
+	return captured_kinds();
 }
 
 // for the tests: the lines kept so far
@@ -85,6 +116,17 @@ void WriteLog(const std::string &str, logtype const Type) {
 
 void ErrorLog(const std::string &str, logtype const Type) {
 	WriteLog(str.c_str(), Type, true);
+}
+
+// the log's own overloads, which LogRecorded() calls (utilities/LogRecording.cpp)
+void WriteLog(std::string_view const str, logtype const Type, bool const isError) {
+	capture_kind(isError ? '!' : '-');
+	WriteLog(std::string{str}.c_str(), Type, isError);
+}
+
+void ErrorLog(std::string_view const str, logtype const Type) {
+	capture_kind('E');
+	WriteLog(std::string{str}.c_str(), Type, true);
 }
 
 // scenery structure, which the parser reports include directives to --------------------------------
@@ -122,4 +164,14 @@ float basic_node::radius_() const {
 	return 0.f;
 }
 
+// the checksum of the slices of the packs of the heightmap terrain (scene/heightmapterrain.cpp): the CRC-32 of zlib, as the game's
+std::uint32_t terrain_file::checksum(char const *Data, std::size_t const Size) {
+	return world_cache::crc32({reinterpret_cast<std::byte const *>(Data), Size});
+}
+
 } // namespace scene
+
+// the bounds of the lod bands of a model (model/Model3d.cpp), which the culling of the instances asks for: the tests have no models
+std::vector<float> const &TModel3d::lod_bounds() {
+	return m_lodbounds;
+}

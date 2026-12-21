@@ -55,6 +55,12 @@ physics::PantographAirSupply physics::Vehicle::PantographAirSupplyNow() const
 	return supply;
 }
 
+// what the wipers need to know in the step
+physics::WiperSupply physics::Vehicle::WiperSupplyNow() const
+{
+	return {CabActive, lowVoltage.IsBatteryOn(), air.MainReservoirPressure()};
+}
+
 // the pantographs' pressure switch: low, it opens the line breaker (or locks the converter of a unit) once;
 // primed again over 4.6 bar, where the pantographs' compressor stops at 4.8
 void physics::Vehicle::PantPressureSwitchCheck()
@@ -238,11 +244,10 @@ void physics::Vehicle::MainsCheck(double const Deltatime)
 		// the traction selector of a dual-mode vehicle on the genset isolates the pantographs
 		localvoltage = Genset.voltage;
 	}
-	// a line breaker closed ahead of the pantographs gets ready on the low voltage circuits
-	auto const maincircuitpowersupply{std::abs(localvoltage) > 0.1 || GetTrainsetHighVoltage() > 0.1 || (lineBreaker.config.pantographsRequireIt && (lowVoltage.Is24vAvailable() || lowVoltage.Is110vAvailable()))};
-
-	// optional automatic circuit start, once the circuit is initialised
-	if (lineBreaker.UpdateInitialisation(maincircuitpowersupply, Deltatime) && lineBreaker.config.start != start_t::manual && false == (lineBreaker.IsClosed() || diesel.startupRequested))
+	// a line breaker closed ahead of the pantographs gets ready on the low voltage circuits; then the optional automatic circuit
+	// start, once the circuit is initialised
+	if (auto const maincircuitpowersupply{std::abs(localvoltage) > 0.1 || GetTrainsetHighVoltage() > 0.1 || (lineBreaker.config.pantographsRequireIt && (lowVoltage.Is24vAvailable() || lowVoltage.Is110vAvailable()))};
+	    lineBreaker.UpdateInitialisation(maincircuitpowersupply, Deltatime) && lineBreaker.config.start != start_t::manual && false == (lineBreaker.IsClosed() || diesel.startupRequested))
 	{
 		MainSwitch(true);
 	}
@@ -267,7 +272,8 @@ void physics::Vehicle::LowVoltagePowerCheck(double const /*Deltatime*/)
 
 void physics::Vehicle::PowerCouplersCheck(double const /*Deltatime*/, Coupling const kind)
 {
-	if (kind != Coupling::highVoltage && kind != Coupling::power110v && kind != Coupling::power24v)
+	using enum Coupling;
+	if (kind != highVoltage && kind != power110v && kind != power24v)
 	{
 		// only power couplings carry voltage
 		return;
@@ -288,13 +294,14 @@ void physics::Vehicle::PowerCouplersCheck(double const /*Deltatime*/, Coupling c
 // the current the vehicle draws from the circuit of the power coupling given
 double *physics::Vehicle::PowerCircuitCurrent(Coupling const kind)
 {
+	using enum Coupling;
 	switch (kind)
 	{
-	case Coupling::highVoltage:
+	case highVoltage:
 		return &TotalCurrent;
-	case Coupling::power110v:
+	case power110v:
 		return &PowerCircuits[1].second;
-	case Coupling::power24v:
+	case power24v:
 		return &PowerCircuits[0].second;
 	default:
 		return nullptr;
@@ -383,6 +390,7 @@ double physics::Vehicle::LocalPowerVoltage(Coupling const kind)
 // the voltage passed through the vehicle to the coupler at its other end, from the coupled vehicle or its own source
 void physics::Vehicle::PowerCouplersVoltage(Coupling const kind, double const abslocalvoltage, bool const localpowersource)
 {
+	using enum Coupling;
 	if (Couplers[VehicleEnd::front].power(kind) == nullptr)
 	{
 		// not a power coupling, there's no voltage to pass
@@ -401,26 +409,26 @@ void physics::Vehicle::PowerCouplersVoltage(Coupling const kind, double const ab
 		switch (kind)
 		{
 
-		case Coupling::highVoltage:
+		case highVoltage:
 		{
-			auto const oppositehighvoltagecoupling{oppositecoupler.CouplingFlag.HasAny(Coupling::highVoltage)};
-			auto const oppositeheatingcoupling{oppositecoupler.CouplingFlag.HasAny(Coupling::heating)};
+			auto const oppositehighvoltagecoupling{oppositecoupler.CouplingFlag.HasAny(highVoltage)};
+			auto const oppositeheatingcoupling{oppositecoupler.CouplingFlag.HasAny(heating)};
 
 			oppositecouplingispresent = oppositehighvoltagecoupling || oppositeheatingcoupling;
 			localpowerexportisenabled = oppositehighvoltagecoupling || (oppositeheatingcoupling && localpowersource && trainHeating.IsOn());
 			break;
 		}
 
-		case Coupling::power110v:
+		case power110v:
 		{
-			oppositecouplingispresent = oppositecoupler.CouplingFlag.HasAll(oppositecoupler.PowerCoupling) && oppositecoupler.PowerFlag.HasAny(Coupling::power110v);
+			oppositecouplingispresent = oppositecoupler.CouplingFlag.HasAll(oppositecoupler.PowerCoupling) && oppositecoupler.PowerFlag.HasAny(power110v);
 			localpowerexportisenabled = oppositecouplingispresent;
 			break;
 		}
 
-		case Coupling::power24v:
+		case power24v:
 		{
-			oppositecouplingispresent = oppositecoupler.CouplingFlag.HasAll(oppositecoupler.PowerCoupling) && oppositecoupler.PowerFlag.HasAny(Coupling::power24v);
+			oppositecouplingispresent = oppositecoupler.CouplingFlag.HasAll(oppositecoupler.PowerCoupling) && oppositecoupler.PowerFlag.HasAny(power24v);
 			localpowerexportisenabled = oppositecouplingispresent;
 			break;
 		}
@@ -536,24 +544,24 @@ void physics::Vehicle::HeatingCheck(double const /*Timestep*/)
 
 	// update heating devices
 	// TBD, TODO: move this to a separate method?
-	if (HeatingPowerSource.SourceType == TPowerSource::Generator)
+	if (HeatingPowerSource.SourceType == TPowerSource::Generator && HeatingPowerSource.EngineGenerator.engine_revolutions != nullptr && HeatingPowerSource.EngineGenerator.revolutions_max > 0)
 	{
-		if (HeatingPowerSource.EngineGenerator.engine_revolutions != nullptr && HeatingPowerSource.EngineGenerator.revolutions_max > 0)
+
+		auto &generator{HeatingPowerSource.EngineGenerator};
+		// TBD, TODO: engine-generator transmission
+		generator.revolutions = *generator.engine_revolutions;
+
+		auto const absrevolutions{std::abs(generator.revolutions)};
+		auto heatingvoltage{0.0};
+		if (trainHeating.IsAllowed())
 		{
-
-			auto &generator{HeatingPowerSource.EngineGenerator};
-			// TBD, TODO: engine-generator transmission
-			generator.revolutions = *generator.engine_revolutions;
-
-			auto const absrevolutions{std::abs(generator.revolutions)};
-			generator.voltage = (false == trainHeating.IsAllowed() ? 0.0 :
-			                                             // TODO: add support for desired voltage selector
-			                         absrevolutions < generator.revolutions_min ?
-			                                             generator.voltage_min * absrevolutions / generator.revolutions_min :
-			                                             std::lerp(generator.voltage_min, generator.voltage_max,
-			                                                         std::clamp((absrevolutions - generator.revolutions_min) / (generator.revolutions_max - generator.revolutions_min), 0.0, 1.0))) *
-			                    sign(generator.revolutions);
+			// TODO: add support for desired voltage selector
+			heatingvoltage = absrevolutions < generator.revolutions_min ?
+			                     generator.voltage_min * absrevolutions / generator.revolutions_min :
+			                     std::lerp(generator.voltage_min, generator.voltage_max,
+			                               std::clamp((absrevolutions - generator.revolutions_min) / (generator.revolutions_max - generator.revolutions_min), 0.0, 1.0));
 		}
+		generator.voltage = heatingvoltage * sign(generator.revolutions);
 	}
 
 	// quick check first to avoid unnecessary calls...
@@ -640,19 +648,15 @@ void updatePantograph(physics::basic_pantograph &pantograph, bool const pantogra
 
 void physics::Vehicle::PantographsCheck(double const /*Timestep*/)
 {
-	using enum start_t;
-
 	{
 		auto const &valve{pantographAir.valve};
 		auto const lowvoltagepower{valve.solenoid ? lowVoltage.Is24vAvailable() || lowVoltage.Is110vAvailable() : true};
-		auto const autostart{valve.start_type == automatic || valve.start_type == manualwithautofallback};
-		auto const manualcontrol{valve.start_type == manual || valve.start_type == manualwithautofallback};
+		auto const autostart{valve.start_type == start_t::automatic || valve.start_type == start_t::manualwithautofallback};
+		auto const manualcontrol{valve.start_type == start_t::manual || valve.start_type == start_t::manualwithautofallback};
 
 		pantographAir.valve.is_active = (valve.spring ? lowvoltagepower : true) // spring actuator needs power to maintain non-default state
 		                       && (manualcontrol && lowvoltagepower ? false == valve.is_disabled : true) // needs power to change state
-		                       && (valve.is_active || (autostart  ? lowvoltagepower :
-		                                               !autostart ? lowvoltagepower && valve.is_enabled :
-		                                                            false)); // shouldn't ever get this far but, eh
+		                       && (valve.is_active || (autostart ? lowvoltagepower : lowvoltagepower && valve.is_enabled));
 	}
 
 	size_t pant_id = 0;
@@ -814,12 +818,13 @@ void physics::Vehicle::LightsCheck(double const /*Timestep*/)
 	    (lowVoltage.Is24vAvailable() || lowVoltage.Is110vAvailable()) // power source
 	    && false == light.is_disabled && (true == light.is_active || (light.start_type == start_t::manual ? light.is_enabled : true));
 
-	light.intensity = (light.is_active ? 1.0f : 0.0f)
-	                  // TODO: bind properly power source when ld is in place
-	                  * (lowVoltage.Is110vAvailable() ? 1.0f :
-	                     lowVoltage.Is24vAvailable()  ? 0.5f :
-	                                            0.0f) *
-	                  light.dimming;
+	// TODO: bind properly power source when ld is in place
+	auto supply{0.0f};
+	if (lowVoltage.Is110vAvailable())
+		supply = 1.0f;
+	else if (lowVoltage.Is24vAvailable())
+		supply = 0.5f;
+	light.intensity = (light.is_active ? 1.0f : 0.0f) * supply * light.dimming;
 }
 
 // *************************************************************************************************
@@ -828,6 +833,7 @@ void physics::Vehicle::LightsCheck(double const /*Timestep*/)
 // *************************************************************************************************
 bool physics::Vehicle::BatterySwitch(bool State, range_t const Notify)
 {
+	using enum Coupling;
 	using enum range_t;
 	if (pulleeMode && State)
 	{
@@ -842,8 +848,8 @@ bool physics::Vehicle::BatterySwitch(bool State, range_t const Notify)
 	// switching batteries does not require activation
 	if (Notify != local)
 	{
-		SendCtrlToNext(VehicleCommand::batterySwitch, State ? 1 : 0, 1, Notify == unit ? Coupling::control | Coupling::permanent : Coupling::control);
-		SendCtrlToNext(VehicleCommand::batterySwitch, State ? 1 : 0, -1, Notify == unit ? Coupling::control | Coupling::permanent : Coupling::control);
+		SendCtrlToNext(VehicleCommand::batterySwitch, State ? 1 : 0, 1, Notify == unit ? control | permanent : control);
+		SendCtrlToNext(VehicleCommand::batterySwitch, State ? 1 : 0, -1, Notify == unit ? control | permanent : control);
 	}
 
 	return lowVoltage.IsBatteryOn() != initialstate;
@@ -851,6 +857,7 @@ bool physics::Vehicle::BatterySwitch(bool State, range_t const Notify)
 
 bool physics::Vehicle::CompartmentLightsSwitch(bool State, range_t const Notify)
 {
+	using enum Coupling;
 
 	if (CompartmentLights.start_type == start_t::automatic)
 	{
@@ -864,7 +871,7 @@ bool physics::Vehicle::CompartmentLightsSwitch(bool State, range_t const Notify)
 
 	if (Notify != range_t::local)
 	{
-		SendCtrlToNext(VehicleCommand::compartmentLightsSwitch, CompartmentLights.is_enabled ? 1 : 0, CabActive, Notify == range_t::unit ? Coupling::control | Coupling::permanent : Coupling::control);
+		SendCtrlToNext(VehicleCommand::compartmentLightsSwitch, CompartmentLights.is_enabled ? 1 : 0, CabActive, Notify == range_t::unit ? control | permanent : control);
 	}
 
 	return CompartmentLights.is_enabled != initialstate;
@@ -873,6 +880,7 @@ bool physics::Vehicle::CompartmentLightsSwitch(bool State, range_t const Notify)
 // water pump state toggle
 bool physics::Vehicle::CompartmentLightsSwitchOff(bool State, range_t const Notify)
 {
+	using enum Coupling;
 
 	if (CompartmentLights.start_type == start_t::automatic)
 	{
@@ -886,7 +894,7 @@ bool physics::Vehicle::CompartmentLightsSwitchOff(bool State, range_t const Noti
 
 	if (Notify != range_t::local)
 	{
-		SendCtrlToNext(VehicleCommand::compartmentLightsSwitchOff, CompartmentLights.is_disabled ? 1 : 0, CabActive, Notify == range_t::unit ? Coupling::control | Coupling::permanent : Coupling::control);
+		SendCtrlToNext(VehicleCommand::compartmentLightsSwitchOff, CompartmentLights.is_disabled ? 1 : 0, CabActive, Notify == range_t::unit ? control | permanent : control);
 	}
 
 	return CompartmentLights.is_disabled != initialstate;
@@ -898,6 +906,7 @@ bool physics::Vehicle::CompartmentLightsSwitchOff(bool State, range_t const Noti
 // *************************************************************************************************
 bool physics::Vehicle::MainSwitch(bool const State, range_t const Notify)
 {
+	using enum Coupling;
 
 	bool const initialstate{lineBreaker.IsClosed() || diesel.startupRequested};
 
@@ -907,7 +916,7 @@ bool physics::Vehicle::MainSwitch(bool const State, range_t const Notify)
 	{
 		// pass the command to other vehicles
 		// TBD: pass the requested state, or the actual state?
-		SendCtrlToNext(VehicleCommand::mainSwitch, State ? 1 : 0, CabActive, Notify == range_t::unit ? Coupling::control | Coupling::permanent : Coupling::control);
+		SendCtrlToNext(VehicleCommand::mainSwitch, State ? 1 : 0, CabActive, Notify == range_t::unit ? control | permanent : control);
 	}
 
 	return (lineBreaker.IsClosed() || diesel.startupRequested) != initialstate;
@@ -957,6 +966,36 @@ void physics::Vehicle::MainSwitch_(bool const State)
 	}
 }
 
+namespace
+{
+
+// whether the master controller lets the line breaker close: a camshaft has to be at its position giving no power, and so has
+// the controller where the line breaker closes only at no power
+bool MainCtrlLetsMainSwitchClose(physics::Vehicle const &Vehicle)
+{
+	if (Vehicle.HasCamshaft)
+		return Vehicle.IsMainCtrlActualNoPowerPos();
+	if (Vehicle.lineBreaker.config.closesOnlyAtNoPower)
+		return Vehicle.IsMainCtrlNoPowerPos();
+	return true;
+}
+
+// the circuit of the coupled vehicle the couplings given connect to: the high voltage (with the heating) before 110 V before 24 V,
+// nullptr for none of them
+power_coupling const *ConnectedPowerCoupling(TCoupling const &Coupler, CouplingSet const Couplings)
+{
+	using enum Coupling;
+	if (Couplings.HasAny(highVoltage | heating))
+		return &Coupler.Connected->Couplers[Coupler.ConnectedNr].power_high;
+	if (Couplings.HasAny(power110v))
+		return &Coupler.Connected->Couplers[Coupler.ConnectedNr].power_110v;
+	if (Couplings.HasAny(power24v))
+		return &Coupler.Connected->Couplers[Coupler.ConnectedNr].power_24v;
+	return nullptr;
+}
+
+} // namespace
+
 bool physics::Vehicle::MainSwitchCheck() const
 {
 	using enum TEngineType;
@@ -972,10 +1011,7 @@ bool physics::Vehicle::MainSwitchCheck() const
 
 	return powerisavailable && (scndCtrlPos == 0 || EngineType == ElectricInductionMotor) && lineBreaker.IsInitialised() &&
 	       (converter.IsOverloaded() == false || converter.config.overloadRelayOffWithLineBreaker) && true == protection.GroundHolds() && (true == protection.UndervoltageHolds() || lineBreaker.config.pantographsRequireIt) && true == protection.OvervoltageHolds() &&
-	       LastSwitchingTime > CtrlDelay &&
-	       (HasCamshaft                       ? IsMainCtrlActualNoPowerPos() :
-	        lineBreaker.config.closesOnlyAtNoPower ? IsMainCtrlNoPowerPos() :
-	                                            true) &&
+	       LastSwitchingTime > CtrlDelay && MainCtrlLetsMainSwitchClose(*this) &&
 	       false == DamageFlag.HasAll(VehicleDamage::derailed) && false == equipmentFaults.HasAll(EquipmentFault::differentialRelay) && false == EmergencyBrakeHoldsMainOff();
 }
 
@@ -985,6 +1021,7 @@ bool physics::Vehicle::MainSwitchCheck() const
 // *************************************************************************************************
 bool physics::Vehicle::ConverterSwitch(bool State, range_t const Notify)
 {
+	using enum Coupling;
 
 	auto const initialstate{converter.IsAllowed()};
 
@@ -992,7 +1029,7 @@ bool physics::Vehicle::ConverterSwitch(bool State, range_t const Notify)
 
 	if (Notify != range_t::local)
 	{
-		SendCtrlToNext(VehicleCommand::converterSwitch, State ? 1 : 0, CabActive, Notify == range_t::unit ? Coupling::control | Coupling::permanent : Coupling::control);
+		SendCtrlToNext(VehicleCommand::converterSwitch, State ? 1 : 0, CabActive, Notify == range_t::unit ? control | permanent : control);
 	}
 
 	return converter.IsAllowed() != initialstate;
@@ -1000,6 +1037,7 @@ bool physics::Vehicle::ConverterSwitch(bool State, range_t const Notify)
 
 bool physics::Vehicle::HeatingSwitch(bool const State, range_t const Notify)
 {
+	using enum Coupling;
 
 	bool const initialstate{trainHeating.IsAllowed()};
 
@@ -1009,7 +1047,7 @@ bool physics::Vehicle::HeatingSwitch(bool const State, range_t const Notify)
 	{
 		// pass the command to other vehicles
 		// TBD: pass the requested state, or the actual state?
-		SendCtrlToNext(VehicleCommand::heatingSwitch, State ? 1 : 0, CabActive, Notify == range_t::unit ? Coupling::control | Coupling::permanent : Coupling::control);
+		SendCtrlToNext(VehicleCommand::heatingSwitch, State ? 1 : 0, CabActive, Notify == range_t::unit ? control | permanent : control);
 	}
 
 	return trainHeating.IsAllowed() != initialstate;
@@ -1026,6 +1064,7 @@ void physics::Vehicle::HeatingSwitch_(bool const State)
 // the cars behind, which may start theirs on request
 bool physics::Vehicle::GensetSwitch(bool const State, range_t const Notify)
 {
+	using enum Coupling;
 	auto const initialstate{Genset.is_enabled};
 
 	if (Genset.start_type != start_t::automatic)
@@ -1035,7 +1074,7 @@ bool physics::Vehicle::GensetSwitch(bool const State, range_t const Notify)
 
 	if (Notify != range_t::local)
 	{
-		SendCtrlToNext(VehicleCommand::gensetSwitch, State ? 1 : 0, CabActive, Notify == range_t::unit ? Coupling::control | Coupling::permanent : Coupling::control);
+		SendCtrlToNext(VehicleCommand::gensetSwitch, State ? 1 : 0, CabActive, Notify == range_t::unit ? control | permanent : control);
 	}
 
 	return Genset.is_enabled != initialstate;
@@ -1095,9 +1134,11 @@ double physics::Vehicle::CatenaryCurrent() const
 double physics::Vehicle::EnginePowerSourceVoltage() const
 {
 
-	return EnginePowerSource.SourceType == TPowerSource::CurrentCollector ? TractionSupplyVoltage() :
-	       EnginePowerSource.SourceType == TPowerSource::Accumulator      ? lowVoltage.Voltage24v() :
-	                                                                        0.0;
+	if (EnginePowerSource.SourceType == TPowerSource::CurrentCollector)
+		return TractionSupplyVoltage();
+	if (EnginePowerSource.SourceType == TPowerSource::Accumulator)
+		return lowVoltage.Voltage24v();
+	return 0.0;
 }
 
 // whether the main circuit feeds what runs on it: the converter, a compressor, the heating, the motor and resistor
@@ -1173,7 +1214,8 @@ bool physics::Vehicle::OperatePantographsValve(operation_t const State, range_t 
 
 	if (Notify != range_t::local)
 	{
-		SendCtrlToNext(VehicleCommand::pantographsValve, static_cast<double>(State), CabActive, Notify == range_t::unit ? Coupling::control | Coupling::permanent : Coupling::control);
+		using enum Coupling;
+		SendCtrlToNext(VehicleCommand::pantographsValve, static_cast<double>(State), CabActive, Notify == range_t::unit ? control | permanent : control);
 	}
 
 	return true;
@@ -1233,11 +1275,12 @@ bool physics::Vehicle::OperatePantographValve(VehicleEnd const End, operation_t 
 
 	if (Notify != range_t::local)
 	{
+		using enum Coupling;
 		SendCtrlToNext(VehicleCommand::pantographValve,
 		               // HACK: pack the state, pantograph index and sender cab into 8-bit value
 		               // with high bit storing front/rear pantograph, and 7th bit storing sender cab
 		               static_cast<double>(0x80 * (End == VehicleEnd::front ? 0 : 1) + 0x40 * (CabActive != -1 ? 1 : 0) + static_cast<int>(State)), CabActive,
-		               Notify == range_t::unit ? Coupling::control | Coupling::permanent : Coupling::control);
+		               Notify == range_t::unit ? control | permanent : control);
 	}
 
 	return true;
@@ -1245,6 +1288,7 @@ bool physics::Vehicle::OperatePantographValve(VehicleEnd const End, operation_t 
 
 bool physics::Vehicle::DropAllPantographs(bool const State, range_t const Notify)
 {
+	using enum Coupling;
 
 	auto const initialstate{pantographCircuit.AllDown()};
 
@@ -1252,7 +1296,7 @@ bool physics::Vehicle::DropAllPantographs(bool const State, range_t const Notify
 
 	if (Notify != range_t::local)
 	{
-		SendCtrlToNext(VehicleCommand::pantographsAllDown, State ? 1 : 0, CabActive, Notify == range_t::unit ? Coupling::control | Coupling::permanent : Coupling::control);
+		SendCtrlToNext(VehicleCommand::pantographsAllDown, State ? 1 : 0, CabActive, Notify == range_t::unit ? control | permanent : control);
 	}
 
 	return State != initialstate;
@@ -1277,10 +1321,7 @@ double physics::Vehicle::GetTrainsetVoltage(CouplingSet const couplings) const
 		{
 			continue;
 		}
-		auto const *connectedpowercoupling = couplings.HasAny(Coupling::highVoltage | Coupling::heating) ? &thiscoupler.Connected->Couplers[thiscoupler.ConnectedNr].power_high :
-		                               couplings.HasAny(Coupling::power110v)                         ? &thiscoupler.Connected->Couplers[thiscoupler.ConnectedNr].power_110v :
-		                               couplings.HasAny(Coupling::power24v)                          ? &thiscoupler.Connected->Couplers[thiscoupler.ConnectedNr].power_24v :
-		                                                                                               nullptr;
+		auto const *connectedpowercoupling = ConnectedPowerCoupling(thiscoupler, couplings);
 		if (connectedpowercoupling != nullptr && connectedpowercoupling->is_live)
 		{
 			voltages[end] = connectedpowercoupling->voltage;

@@ -739,6 +739,18 @@ std::string fingerprint_changes(record const &Saved, record const &Now)
 	return changed;
 }
 
+void set_frame_leftover(record &Header, double const Leftover)
+{
+	Header.set("frameleftover", Leftover);
+}
+
+double frame_leftover(record const &Header)
+{
+	auto leftover{0.0};
+	Header.get("frameleftover", leftover, 0.0, longest_frame_leftover);
+	return leftover;
+}
+
 namespace {
 
 // the regions of a group of the header, in hexadecimal parted by ",". returns: nullopt where it isn't one, or holds none
@@ -1157,14 +1169,13 @@ std::vector<flank_contact> read_flank_contacts(record const &Entry)
 		// each of the six has to be a number, finite and not below 0: text_numbers() leaves out what isn't a number
 		auto const state{Entry.text(statekey)};
 		auto const numbers{text_numbers(state)};
-		auto const parts{state.empty() ? std::size_t{0} : static_cast<std::size_t>(std::ranges::count(state, ',')) + 1};
-		if (parts != numbers.size() || numbers.size() != 6 ||
+		if (auto const parts{state.empty() ? std::size_t{0} : static_cast<std::size_t>(std::ranges::count(state, ',')) + 1}; parts != numbers.size() || numbers.size() != 6 ||
 		    false == std::ranges::all_of(numbers, [](double const Number) { return std::isfinite(Number) && Number >= 0.0; }))
 		{
 			Entry.refuse(statekey, "the state of a flank contact has to be six numbers, finite and not below 0");
 			continue;
 		}
-		contacts.push_back({other, numbers[0], numbers[1], numbers[2], numbers[3], numbers[4], numbers[5]});
+		contacts.emplace_back( other, numbers[0], numbers[1], numbers[2], numbers[3], numbers[4], numbers[5] );
 	}
 	return contacts;
 }

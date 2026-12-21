@@ -9,6 +9,8 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <string_view>
+
 #include "utilities/Classes.h"
 #include "scene/scene.h"
 #include "utilities/Names.h"
@@ -17,13 +19,18 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Logs.h"
 #include "input/command.h"
 #include "utilities/comparison.h"
+#include "utilities/transparenthash.h"
 #include "world/whoismode.h"
+#include "world/eventnames.h"
 
+#include <algorithm>
 #include <functional>
 #include <map>
 #include <span>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
+#include <vector>
 
 #ifdef WITH_LUA
 #include "scripting/lua.h"
@@ -80,13 +87,32 @@ public:
     virtual
     void
         run();
+    // how many times an event ran since the start: what is read ahead of the serial update is taken again after one ran, see
+    // TDynamicObject::TakeTrackShapeAhead()
+    static
+    std::uint64_t
+        runs() { return s_runs; }
     // sends basic content of the class in legacy (text) format to provided stream
     virtual
     void
         export_as_text( std::ostream &Output ) const;
-    // adds a sibling event executed together
+    // the first event of a repeated name leads the events of the name: it doesn't run, the events appended to it do
+    // (event_manager::insert()). an event of an earlier statement loading later takes the lead from it
+    virtual
     void
-        append( basic_event *Event );
+        LeadRepeatedName( bool Lead );
+    bool
+        LeadsRepeatedName() const {
+            return leadsName; }
+    // the place of its statement in the scenery file, which puts the events of a repeated name in order (repeated_names)
+    std::uint64_t
+        StatementOrder() const {
+            return statementOrder; }
+    // returns: true for an event which doesn't run, for its faults or as the lead of a repeated name
+    virtual
+    bool
+        Ignored() const {
+            return m_ignored || leadsName; }
     // returns: true if the event should be executed immediately
     virtual
     bool
@@ -123,6 +149,9 @@ public:
     double m_delayrandom { 0.0 }; // zakres dodatkowego opóźnienia // standardowo nie będzie dodatkowego losowego opóźnienia
     double m_delaydeparture { std::numeric_limits<double>::quiet_NaN() }; // departure-based event delay
 
+private:
+    inline static std::uint64_t s_runs { 0 }; // see runs()
+
 protected:
 // types
     using basic_node = std::tuple<std::string, scene::basic_node *>;
@@ -157,7 +186,7 @@ protected:
     template <class TableType_>
     void init_targets( TableType_ &Repository, std::string const &Targettype, bool const Logerrors = true );
     // returns true if provided token is a an event desription keyword, false otherwise
-    static bool is_keyword( std::string const &Token );
+    static bool is_keyword( std::string_view Token );
 
 // members
     node_sequence m_targets; // targets of operation performed when this event is executed
@@ -176,6 +205,10 @@ private:
     virtual void export_as_text_( std::ostream &Output ) const = 0;
 // members
     scene::group_handle m_group { null_handle }; // group this event belongs to, if any
+    std::uint64_t statementOrder { 0 }; // see StatementOrder(), given by event_manager::insert()
+    bool leadsName { false }; // see LeadRepeatedName()
+
+    friend class event_manager;
 };
 
 
@@ -372,6 +405,10 @@ public:
 	void collect_references( references &References ) const override;
 	// binds the events it sets off which weren't there when it was initialized (in a region of the logic loaded later)
 	void rebind_children();
+	// legacy compatibility behaviour: the lead of a repeated name runs, with its comparison of the memory cells off instead
+	void LeadRepeatedName( bool Lead ) override;
+	bool Ignored() const override {
+	    return m_ignored; }
 
 private:
 // types
@@ -389,6 +426,7 @@ private:
 // members
     std::vector<conditional_event> m_children; // events which are placed in the query when this event is executed
     event_conditions m_conditions;
+    unsigned int leadComparison { 0 }; // the comparison flags off while it leads, given back when it no longer does
 };
 
 
@@ -462,13 +500,15 @@ private:
 class animation_event : public basic_event {
 
 public:
-// destuctor
-    ~animation_event() override;
 // methods
     // prepares event for use
     void init() override;
     // the animation it set brought to its end at once, for the editor which shows it with the time stopped
     void finish() const;
+    // the form "clip <name> <pace>": an animation clip of the model (EU07M) started, or the clips stopped with a pace of 0
+    static constexpr int clip_animation{ 16 };
+    // the form "channel <name> <value>": a channel of the model (EU07M) set, which moves the joints and the clips bound to it
+    static constexpr int channel_animation{ 32 };
 
 private:
 // methods
@@ -478,6 +518,7 @@ private:
     void deserialize_( cParser &Input, scene::scratch_data &Scratchpad ) override;
     // run() subclass details
     void run_() override;
+    void run_clips() const;
     // export_as_text() subclass details
     void export_as_text_( std::ostream &Output ) const override;
 // members
@@ -486,8 +527,7 @@ private:
     std::string m_animationsubmodel;
 	std::list<std::weak_ptr<TAnimContainer>> m_animationcontainers;
     std::string m_animationfilename;
-    std::size_t m_animationfilesize{ 0 };
-    char *m_animationfiledata{ nullptr };
+    std::vector<char> m_animationfiledata;
 };
 
 
@@ -559,6 +599,30 @@ private:
     void export_as_text_( std::ostream &Output ) const override;
 // members
     float m_velocity{ 0.f };
+};
+
+
+
+// odłącznik nowej sieci trakcyjnej (wpis "disconnector" w pliku sieci): "event <nazwa> disconnector <opóźnienie> <odłącznik> closed|open|earthed endevent"
+class disconnector_event : public basic_event {
+
+public:
+// methods
+    // prepares event for use
+    void init() override;
+
+private:
+// methods
+    // event type string
+    std::string type() const override;
+    // deserialize() subclass details
+    void deserialize_( cParser &Input, scene::scratch_data &Scratchpad ) override;
+    // run() subclass details
+    void run_() override;
+    // export_as_text() subclass details
+    void export_as_text_( std::ostream &Output ) const override;
+// members
+    int m_state { 0 }; // 0 zamknięty, 1 otwarty, 2 uszyniony
 };
 
 
@@ -700,6 +764,13 @@ private:
 basic_event *
 make_event( cParser &Input, scene::scratch_data &Scratchpad );
 
+// the delay [s] for event_manager::AddToQuery() which puts an event added at Now behind one waiting in the queue to run at
+// Launchtime, as AddToQuery() keeps events of an equal time in the order they came: 0 when that one is due already
+inline double
+QueueDelayBehind( double const Launchtime, double const Now ) {
+    return std::max( 0.0, Launchtime - Now );
+}
+
 
 
 class event_manager {
@@ -774,9 +845,16 @@ public:
         InitLaunchers( std::pair<std::size_t, std::size_t> First );
     // the events in regions of the logic not loaded yet which events of the whole package set off, each with its region; set for a load
     // by regions
+    using deferred_events = std::unordered_map<std::string, std::uint64_t, transparent_string_hash, std::equal_to<>>;
     void
-        defer( std::unordered_map<std::string, std::uint64_t> Events ) {
+        defer( deferred_events Events ) {
             m_deferred = std::move( Events ); }
+    // a load from the statements of the logic cache: the statement of the first event of each repeated name in the file, the one
+    // which leads the name whatever order the events load in (repeated_names)
+    void
+        FirstOfRepeatedNames( std::vector<std::pair<std::string, std::uint64_t>> const &Firsts ) {
+            for( auto const &[ name, order ] : Firsts ) {
+                repeatedNames.FirstInFile( name, order ); } }
     // returns: true for an event in a region of the logic not loaded yet
     bool
         is_deferred( std::string const &Name ) const {
@@ -845,9 +923,6 @@ public:
     // sends basic content of the class in legacy (text) format to provided stream
     void
         export_as_text( std::ostream &Output ) const;
-	// returns all eventlaunchers in radius ignoring height
-	std::vector<TEventLauncher *>
-	    find_eventlaunchers(glm::vec2 center, float radius) const;
 	std::deque<basic_event *> const &
 	    sequence() const {
 	        return m_events; }
@@ -875,7 +950,7 @@ public:
 private:
 // types
     using event_sequence = std::deque<basic_event *>;
-    using event_map = std::unordered_map<std::string, std::size_t>;
+    using event_map = std::unordered_map<std::string, std::size_t, transparent_string_hash, std::equal_to<>>;
     using eventlauncher_sequence = std::vector<TEventLauncher *>;
 // methods
     // a launcher of the whole package (global, or driven by radio) whose first event is in a region of the logic not loaded yet: the
@@ -890,15 +965,14 @@ private:
     // the birth of each event, and the latest one (table_births)
     std::vector<std::uint64_t> m_eventbirths;
     std::uint64_t m_lastbirth { 0 };
+    // the latest order of a statement given to an event (insert()), and the events of the repeated names
+    std::uint64_t lastOrder { 0 };
+    repeated_names<basic_event> repeatedNames;
     bool m_quietstart { false }; // see quiet_start()
     // the events of the regions of the logic not loaded yet, by name, with their regions; and the launches kept for each region, the
     // name of the event and of the vehicle which launched it
-    std::unordered_map<std::string, std::uint64_t> m_deferred;
+    deferred_events m_deferred;
     std::map<std::uint64_t, std::vector<std::pair<std::string, std::string>>> m_deferredlaunches;
-/*
-    // NOTE: disabled until event class refactoring
-    event_sequence m_eventqueue;
-*/
     // legacy version of the above
     basic_event *QueryRootEvent { nullptr };
     basic_event *m_workevent { nullptr };

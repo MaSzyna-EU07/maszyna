@@ -26,6 +26,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/Track.h"
 #include "world/Traction.h"
 #include "world/TractionPower.h"
+#include "world/catenary_scene.h"
 #include "audio/sound.h"
 #include "model/AnimModel.h"
 #include "vehicle/DynObj.h"
@@ -66,7 +67,7 @@ basic_event::event_conditions::init( std::string_view const Eventname ) {
         if( tracks.back() == nullptr ) {
             // legacy compatibility behaviour, instead of disabling the event we disable the memory cell comparison test
 //            m_ignored = true; // deaktywacja
-            ErrorLog( std::format( "Bad event: \"{}\" can't test \"{}\" with {}, it isn't a track (an isolated section isn't one either), so this test passes every time", Eventname, std::get<std::string>( target ), testname ) );
+            ErrorLog( std::format( R"(Bad event: "{}" can't test "{}" with {}, it isn't a track (an isolated section isn't one either), so this test passes every time)", Eventname, std::get<std::string>( target ), testname ) );
             flags &= ~( flags::track_busy | flags::track_free ); // zerowanie flag
         }
     }
@@ -151,9 +152,8 @@ basic_event::event_conditions::test() const {
     if( flags & ( flags::text | flags::value1 | flags::value2 ) ) {
         // porównanie wartości
         for( auto &cellwrapper : *memcompare_cells ) {
-            auto *cell { static_cast<TMemCell *>( std::get<scene::basic_node *>( cellwrapper ) ) };
+            auto const *cell { static_cast<TMemCell *>( std::get<scene::basic_node *>( cellwrapper ) ) };
             if( cell == nullptr ) {
-//                ErrorLog( "Event " + asName + " trying conditional_memcompare with nonexistent memcell" );
                 continue; // though this is technically error, we treat it as a success to maintain backward compatibility
             }
             auto const comparisonresult =
@@ -256,6 +256,7 @@ basic_event::deserialize_targets( std::string const &Input ) {
 void
 basic_event::run() {
 
+    ++s_runs;
     WriteLog( "EVENT LAUNCHED" + ( m_activator ? " by " + m_activator->asName : "" ) + ": " + m_name );
     run_();
 }
@@ -278,7 +279,7 @@ basic_event::export_as_text( std::ostream &Output ) const {
     else {
         auto targetidx { 0 };
         for( auto &target : m_targets ) {
-            auto *targetnode { std::get<scene::basic_node *>( target ) };
+            auto const *targetnode { std::get<scene::basic_node *>( target ) };
             Output
                 << ( targetnode != nullptr ? targetnode->name() : std::get<std::string>( target ) )
                 << ( ++targetidx < m_targets.size() ? '|' : ' ' );
@@ -304,16 +305,10 @@ basic_event::export_as_text( std::ostream &Output ) const {
 }
 
 void
-basic_event::append( basic_event *Event ) {
-    // doczepienie kolejnych z tą samą nazwą
-    // TODO: remove recursion
-    if( m_sibling )
-        m_sibling->append( Event ); // rekurencja! - góra kilkanaście eventów będzie potrzebne
-    else {
-        m_sibling = Event;
-        Event->m_passive = false; // ten doczepiony może być tylko kolejkowany
-    }
-};
+basic_event::LeadRepeatedName( bool const Lead ) {
+
+    leadsName = Lead;
+}
 
 // returns: true if the event should be executed immediately
 bool
@@ -450,7 +445,6 @@ updatevalues_event::run_() {
             m_input.data_value_2,
             m_input.flags );
         WriteLog( " Memcell: " + targetcell->name() + " - " + targetcell->Values() );
-//        targetcell->LogValues();
         if( targetcell->Track == nullptr ) { continue; }
         // McZapkie-100302 - updatevalues oprocz zmiany wartosci robi putcommand dla wszystkich 'dynamic' na danym torze
         for( auto vehicle : targetcell->Track->Dynamics ) {
@@ -884,7 +878,6 @@ copyvalues_event::run_() {
             m_input.data_value_2,
             m_input.flags );
         WriteLog( " Memcell: " + targetcell->name() + " - " + targetcell->Values() );
-//        targetcell->LogValues();
         if( targetcell->Track == nullptr ) { continue; }
         // McZapkie-100302 - updatevalues oprocz zmiany wartosci robi putcommand dla wszystkich 'dynamic' na danym torze
         auto const location { targetcell->location() };
@@ -960,7 +953,7 @@ whois_event::run_() {
     if( m_activator == nullptr ) {
         // no triggering vehicle to report on - most likely whois was launched from a
         // scenery event chain rather than a track/isolation crossing
-        WriteLog( "Type: WhoIs (" + std::to_string( m_input.flags ) + ") - no activator, event ignored" );
+        WriteLog(std::format("Type: WhoIs ({}) - no activator, event ignored", m_input.flags));
         return;
     }
 
@@ -1196,7 +1189,8 @@ logvalues_event::export_as_text_( std::ostream &Output ) const {
 void
 multi_event::init() {
 
-    auto const conditiontchecksmemcell { ( m_conditions.flags & ( flags::text | flags::value1 | flags::value2 ) ) != 0 };
+    // the lead of a repeated name has its comparison off (LeadRepeatedName()), and the cells it compares named as for any other
+    auto const conditiontchecksmemcell { ( ( m_conditions.flags | leadComparison ) & ( flags::text | flags::value1 | flags::value2 ) ) != 0 };
     // not all multi-events have memory cell checks, for the ones which don't we can keep quiet about it
     init_targets( simulation::Memory, "memory cell", conditiontchecksmemcell );
     if( m_ignored ) {
@@ -1212,6 +1206,7 @@ multi_event::init() {
                 otherconditions ? std::string() : " and it always runs the events before its else" ) );
         }
         m_conditions.flags &= ~( flags::text | flags::value1 | flags::value2 );
+        leadComparison = 0;
         m_ignored = false;
     }
     // conditional data
@@ -1376,6 +1371,23 @@ multi_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpad ) {
     }
 }
 
+void
+multi_event::LeadRepeatedName( bool const Lead ) {
+
+    if( Lead == LeadsRepeatedName() ) {
+        return;
+    }
+    basic_event::LeadRepeatedName( Lead );
+    auto constexpr comparison { static_cast<unsigned int>( flags::text | flags::value1 | flags::value2 ) };
+    if( Lead ) {
+        leadComparison = m_conditions.flags & comparison;
+        m_conditions.flags &= ~comparison;
+    }
+    else {
+        m_conditions.flags |= std::exchange( leadComparison, 0u );
+    }
+}
+
 // run() subclass details
 void
 multi_event::run_() {
@@ -1426,7 +1438,7 @@ multi_event::export_as_text_( std::ostream &Output ) const {
 
     for( auto const &childevent : m_children ) {
         if( true == std::get<bool>( childevent ) ) {
-            auto *childeventdata { std::get<basic_event *>( childevent ) };
+            auto const *childeventdata { std::get<basic_event *>( childevent ) };
             Output
                 << ( childeventdata != nullptr ?
                     childeventdata->m_name :
@@ -1439,7 +1451,7 @@ multi_event::export_as_text_( std::ostream &Output ) const {
         Output << "else ";
         for( auto const &childevent : m_children ) {
             if( false == std::get<bool>( childevent ) ) {
-                auto *childeventdata{ std::get<basic_event *>( childevent ) };
+                auto const *childeventdata{ std::get<basic_event *>( childevent ) };
                 Output
                     << ( childeventdata != nullptr ?
                         childeventdata->m_name :
@@ -1493,8 +1505,15 @@ sound_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpad ) {
 void
 sound_event::run_() {
 
+    auto const *soundmodename { "stop" };
+    if( m_soundmode == 1 ) {
+        soundmodename = "play";
+    }
+    else if( m_soundmode == -1 ) {
+        soundmodename = "loop";
+    }
     WriteLog(
-        "Type: Sound - [" + std::string( m_soundmode == 1 ? "play" : m_soundmode == -1 ? "loop" : "stop" ) + "]"
+        "Type: Sound - [" + std::string( soundmodename ) + "]"
         + ( m_soundradiochannel > 0 ? " [channel " + std::to_string( m_soundradiochannel ) + "]" : "" ) );
     for( auto &target : m_sounds ) {
         auto *targetsound = std::get<sound_source *>( target );
@@ -1576,8 +1595,7 @@ texture_event::init() {
     init_targets( simulation::Instances, "model instance" );
     // optional input data memory cell
     TMemCell *inputcell { nullptr };
-    auto const inputcellname { std::get<std::string>( m_input.data_source ) };
-    if( inputcellname != "none" ) {
+    if( auto const inputcellname { std::get<std::string>( m_input.data_source ) }; inputcellname != "none" ) {
         inputcell = simulation::Memory.find( inputcellname );
         if( inputcell == nullptr ) {
             ErrorLog( "Bad event: \"" + m_name + "\" (type: " + type() + ") can't find memory cell \"" + inputcellname + "\"" );
@@ -1655,21 +1673,16 @@ texture_event::export_as_text_( std::ostream &Output ) const {
 
 
 
-// destructor
-animation_event::~animation_event() {
-
-    if( m_animationtype == 4 ) {
-        // jeśli z pliku VMD
-        SafeDeleteArray( m_animationfiledata ); // zwolnić obszar
-    }
-}
-
 // prepares event for use
 void
 animation_event::init() {
     // animacja modelu
     init_targets( simulation::Instances, "model instance" );
     // custom target initialization code
+    if( ( m_animationtype == clip_animation ) || ( m_animationtype == channel_animation ) ) {
+        // clips and channels go by the model, not by its submodels
+        return;
+    }
     if( m_animationtype == 4 ) {
         // vmd animations target whole model
         return;
@@ -1751,6 +1764,35 @@ animation_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpad )
             >> m_animationparams[ 2 ]
             >> m_animationparams[ 3 ];
     }
+    else if( token == "clip" ) {
+        // an animation clip of the model (EU07M): its name, as written (the parser would lowercase it), and pace; a pace of 0
+        // stops the clips playing
+        Input.getTokens( 1, false );
+        Input >> m_animationsubmodel;
+        m_animationtype = clip_animation;
+        Input.getTokens( 1 );
+        if( is_keyword( Input.peek() ) ) {
+            // no pace: the clip plays at its own, and the keyword read is the next token of the event, not a number of it
+            m_animationparams[ 0 ] = 1.0;
+            ErrorLog( "Bad event: \"" + m_name + "\" (type: " + type() + ") gives no pace for clip \"" + m_animationsubmodel + "\", it plays at its own" );
+            return;
+        }
+        Input >> m_animationparams[ 0 ];
+    }
+    else if( token == "channel" ) {
+        // a channel of the model (EU07M): its name, as written (the parser would lowercase it), and value
+        Input.getTokens( 1, false );
+        Input >> m_animationsubmodel;
+        m_animationtype = channel_animation;
+        Input.getTokens( 1 );
+        if( is_keyword( Input.peek() ) ) {
+            // no value: the channel is set to 0, and the keyword read is the next token of the event, not a number of it
+            m_animationparams[ 0 ] = 0.0;
+            ErrorLog( std::format( R"(Bad event: "{}" (type: {}) gives no value for channel "{}", it's set to 0)", m_name, type(), m_animationsubmodel ) );
+            return;
+        }
+        Input >> m_animationparams[ 0 ];
+    }
     else if( token.ends_with(".vmd") ) // na razie tu, może będzie inaczej
     { // animacja z pliku VMD
         {
@@ -1758,11 +1800,14 @@ animation_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpad )
             std::ifstream file( FileOnDisk( paths::models + m_animationfilename ), std::ios::binary | std::ios::ate ); file.unsetf( std::ios::skipws );
             auto size = file.tellg();   // ios::ate already positioned us at the end of the file
             file.seekg( 0, std::ios::beg ); // rewind the caret afterwards
-            // animation size, previously held in param 7
-            m_animationfilesize = size;
-            // animation data, previously held in param 8
-            m_animationfiledata = new char[ size ];
-            file.read( m_animationfiledata, size ); // wczytanie pliku
+            // animation data and its size, previously held in params 8 and 7
+            if( size > 0 ) {
+                m_animationfiledata.resize( static_cast<std::size_t>( size ) );
+                file.read( m_animationfiledata.data(), size ); // wczytanie pliku
+            }
+            else {
+                ErrorLog( std::format( R"(Bad event: "{}" (type: {}) can't read the animation file "{}")", m_name, type(), m_animationfilename ) );
+            }
         }
         Input.getTokens();
         // animation submodel, previously held in param 9
@@ -1786,6 +1831,10 @@ void
 animation_event::run_() {
 
     WriteLog( "Type: Animation" );
+    if( ( m_animationtype == clip_animation ) || ( m_animationtype == channel_animation ) ) {
+        run_clips();
+        return;
+    }
 	// animation modes target specific submodels
 	m_animationcontainers.remove_if([this](std::weak_ptr<TAnimContainer> ptr)
 	{
@@ -1816,6 +1865,27 @@ animation_event::run_() {
 }
 
 void
+animation_event::run_clips() const {
+
+    for( auto const &target : m_targets ) {
+        auto *model { static_cast<TAnimModel *>( std::get<scene::basic_node *>( target ) ) };
+        if( model == nullptr ) { continue; }
+        if( m_animationtype == channel_animation ) {
+            if( false == model->set_channel( m_animationsubmodel, static_cast<float>( m_animationparams[ 0 ] ) ) ) {
+                ErrorLog( "Bad event: \"" + m_name + "\" (type: " + type() + ") can't find channel " + m_animationsubmodel + " in model instance \"" + model->name() + "\"" );
+            }
+            continue;
+        }
+        if( m_animationparams[ 0 ] <= 0.0 ) {
+            model->stop_clips();
+        }
+        else if( false == model->play_clip( m_animationsubmodel, static_cast<float>( m_animationparams[ 0 ] ) ) ) {
+            ErrorLog( "Bad event: \"" + m_name + "\" (type: " + type() + ") can't find clip " + m_animationsubmodel + " in model instance \"" + model->name() + "\"" );
+        }
+    }
+}
+
+void
 animation_event::finish() const {
 
     for (auto const &container : m_animationcontainers) {
@@ -1829,14 +1899,25 @@ animation_event::finish() const {
 void
 animation_event::export_as_text_( std::ostream &Output ) const {
 
+    if( ( m_animationtype == clip_animation ) || ( m_animationtype == channel_animation ) ) {
+        Output << ( m_animationtype == clip_animation ? "clip " : "channel " ) << m_animationsubmodel << ' ' << m_animationparams[ 0 ] << ' ';
+        return;
+    }
     // animation type
-    Output << (
-        m_animationtype == 1 ? "rotate" :
-        m_animationtype == 2 ? "translate" :
-        m_animationtype == 4 ? m_animationfilename :
-        m_animationtype == 8 ? "digital" :
-        "none" )
-        << ' ';
+    std::string animationtypename { "none" };
+    if( m_animationtype == 1 ) {
+        animationtypename = "rotate";
+    }
+    else if( m_animationtype == 2 ) {
+        animationtypename = "translate";
+    }
+    else if( m_animationtype == 4 ) {
+        animationtypename = m_animationfilename;
+    }
+    else if( m_animationtype == 8 ) {
+        animationtypename = "digital";
+    }
+    Output << animationtypename << ' ';
     // submodel
     Output << m_animationsubmodel << ' ';
     // animation parameters
@@ -1881,7 +1962,7 @@ lights_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpad ) {
             Input >> m_lights[ lightidx++ ];
         }
         else {
-            ErrorLog( "Bad event: \"" + m_name + "\" (type: " + type() + ") with more than " + std::to_string( lightcountlimit ) + " parameters" );
+            ErrorLog(std::format("Bad event: \"{}\" (type: {}) with more than {} parameters", m_name, type(), lightcountlimit));
         }
     }
     while( lightidx < lightcountlimit ) {
@@ -2082,6 +2163,61 @@ track_event::export_as_text_( std::ostream &Output ) const {
 
 // prepares event for use
 void
+disconnector_event::init() {
+    // odłączniki to nie węzły scenerii: szukane po nazwie przy wykonaniu
+}
+
+// event type string
+std::string
+disconnector_event::type() const {
+
+    return "disconnector";
+}
+
+// deserialize() subclass details
+void
+disconnector_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpad ) {
+    Input.getTokens();
+    std::string state;
+    Input >> state;
+    if( state == "open" ) {
+        m_state = 1;
+    }
+    else if( state == "earthed" ) {
+        m_state = 2;
+    }
+    else {
+        m_state = 0;
+    }
+    if( state != "open" && state != "earthed" && state != "closed" ) {
+        ErrorLog( "Bad event: \"" + m_name + "\" (type: disconnector) has state \"" + state + "\", should be closed, open or earthed" );
+    }
+    // preload next token
+    Input.getTokens();
+}
+
+// run() subclass details
+void
+disconnector_event::run_() {
+    WriteLog( std::string( "Type: Disconnector [" ) + catenary::disconnector_state_name( m_state ) + "]" );
+    for( auto const &target : m_targets ) {
+        if( false == catenary_disconnector_switch( std::get<std::string>( target ), m_state ) ) {
+            ErrorLog( "Bad event: \"" + m_name + "\" (type: disconnector) can't find disconnector \"" + std::get<std::string>( target ) + "\"" );
+        }
+    }
+}
+
+// export_as_text() subclass details
+void
+disconnector_event::export_as_text_( std::ostream &Output ) const {
+
+    Output << catenary::disconnector_state_name( m_state ) << ' ';
+}
+
+
+
+// prepares event for use
+void
 buckle_event::init() {
 
     init_targets( simulation::Paths, "track" );
@@ -2117,7 +2253,15 @@ buckle_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpad ) {
     if( false == is_keyword( Input.peek() ) ) {
         auto side { 0.f };
         Input >> side;
-        m_buckle.side = ( side > 0.f ? 1 : side < 0.f ? -1 : 0 );
+        if( side > 0.f ) {
+            m_buckle.side = 1;
+        }
+        else if( side < 0.f ) {
+            m_buckle.side = -1;
+        }
+        else {
+            m_buckle.side = 0;
+        }
         Input.getTokens();
     }
 }
@@ -2195,7 +2339,7 @@ visible_event::init() {
     // ukrycie albo przywrócenie obiektu
     for( auto &target : m_targets ) {
         auto &targetnode{ std::get<scene::basic_node *>( target ) };
-        auto &targetname{ std::get<std::string>( target ) };
+        auto const &targetname{ std::get<std::string>( target ) };
         // najpierw model
         targetnode = simulation::Instances.find( targetname );
         if( targetnode == nullptr ) {
@@ -2376,7 +2520,7 @@ message_event::export_as_text_( std::ostream &Output ) const {
 //---------------------------------------------------------------------------
 
 basic_event *
-make_event( cParser &Input, scene::scratch_data &Scratchpad ) {
+make_event( cParser &Input, scene::scratch_data & /*Scratchpad*/ ) {
 
     // getToken() already lowercases ASCII letters via the parser's toLowerChar(),
     // which deliberately leaves bytes >= 0x80 untouched. The extra ToLower() here
@@ -2400,6 +2544,7 @@ make_event( cParser &Input, scene::scratch_data &Scratchpad ) {
     else if( type == "switch" )       { event = new switch_event(); }
     else if( type == "trackvel" )     { event = new track_event(); }
     else if( type == "trackbuckle" )  { event = new buckle_event(); }
+    else if( type == "disconnector" ) { event = new disconnector_event(); }
     else if( type == "sound" )        { event = new sound_event(); }
     else if( type == "texture" )      { event = new texture_event(); }
     else if( type == "animation" )    { event = new animation_event(); }
@@ -2522,58 +2667,47 @@ event_manager::update_deferred_launcher( TEventLauncher &Launcher ) {
 // TBD, TODO: return handle instead of pointer
 bool
 event_manager::insert( basic_event *Event ) {
+    // the order of the event: its statement in the file while statements load out of order, after every event before otherwise (D4)
+    Event->statementOrder = table_statement_order().value_or( lastOrder + 1 );
+    lastOrder = std::max( lastOrder, Event->statementOrder );
     // najpierw sprawdzamy, czy nie ma, a potem dopisujemy
     auto lookup = m_eventmap.find( Event->m_name );
+    auto comesfirst { false };
     if( lookup != m_eventmap.end() ) {
         // duplicate of already existing event
-        auto const size = Event->m_name.size();
-        // zawsze jeden znak co najmniej jest
-        if( Event->m_name[ 0 ] == '#' ) {
-            // utylizacja duplikatu z krzyżykiem
-            return false;
-        }
-        // tymczasowo wyjątki:
-        else if( Event->m_name.ends_with("lineinfo:") ) {
-            // tymczasowa utylizacja duplikatów W5
-            return false;
-        }
-        else if( Event->m_name.ends_with("_warning") ) {
-            // tymczasowa utylizacja duplikatu z trąbieniem
-            return false;
-        }
-        else if( Event->m_name.ends_with("_shp") ) {
-            // nie podlegają logowaniu
-            // tymczasowa utylizacja duplikatu SHP
+        if( keeps_first_only( Event->m_name ) ) {
+            // utylizacja duplikatu, nie podlega logowaniu
             return false;
         }
 
-        auto *duplicate = m_events[ lookup->second ];
-        if( Global.bJoinEvents ) {
-            // doczepka (taki wirtualny multiple bez warunków)
-            duplicate->append( Event );
-        }
-        else {
-            // NOTE: somewhat convoluted way to deal with 'replacing' events without leaving dangling pointers
-            // can be cleaned up if pointers to events were replaced with handles
+        // NOTE: somewhat convoluted way to deal with 'replacing' events without leaving dangling pointers
+        // can be cleaned up if pointers to events were replaced with handles
+        if( false == Global.bJoinEvents && false == m_quietstart ) {
+            // a region of the logic loading again told it when it loaded first
             ErrorLog( "Bad scenario: duplicate event name \"" + Event->m_name + "\"" );
-            duplicate->append( Event ); // doczepka (taki wirtualny multiple bez warunków)
-            duplicate->m_ignored = true; // dezaktywacja pierwotnego - taka proteza na wsteczną zgodność
         }
+        comesfirst = repeatedNames.Link( *m_events[ lookup->second ], *Event, Global.bJoinEvents );
     }
 
     m_events.emplace_back( Event );
     m_eventbirths.resize( m_events.size(), 0 );
     ++m_lastbirth;
     m_eventbirths.back() = m_lastbirth;
+    if( comesfirst ) {
+        lookup->second = m_events.size() - 1;
+    }
     if( lookup == m_eventmap.end() ) {
         // if it's first event with such name, it's potential candidate for the execution queue
-        m_eventmap.emplace( Event->m_name, m_events.size() - 1 );
-        if( Event->m_ignored != true
+        m_eventmap.try_emplace( Event->m_name, m_events.size() - 1 );
+        if( Event->Ignored() != true
          && false == m_quietstart
          && contains(Event->m_name, "onstart") ) {
             // event uruchamiany automatycznie po starcie
             AddToQuery( Event, nullptr );
         }
+        // the first of a repeated name leads it also while the events after it aren't loaded, as a whole load ignores it. given after
+        // the start queue, as a whole load queues it there before the next event of the name comes in
+        Event->LeadRepeatedName( repeatedNames.LeadsAlone( *Event, Global.bJoinEvents ) );
     }
 
     return true;
@@ -2597,7 +2731,7 @@ uint32_t event_manager::GetEventId(const std::string &Name)
 		return -1;
 
 	auto const lookup = m_eventmap.find(Name);
-	return lookup != m_eventmap.end() ? lookup->second : -1;
+	return lookup != m_eventmap.end() ? static_cast<int>( lookup->second ) : -1;
 }
 
 // legacy method, returns pointer to specified event, or null
@@ -2634,7 +2768,7 @@ event_manager::AddToQuery( basic_event *Event, TDynamicObject const *Owner, doub
     Event->m_activator = Owner;
     if( Event->is_instant() ) {
         // eventy AddValues trzeba wykonywać natychmiastowo, inaczej kolejka może zgubić jakieś dodawanie
-        if( false == Event->m_ignored ) {
+        if( false == Event->Ignored() ) {
             Event->run();
         }
         // jeśli jest kolejny o takiej samej nazwie, to idzie do kolejki (and if there's no joint event it'll be set to null and processing will end here)
@@ -2647,7 +2781,7 @@ event_manager::AddToQuery( basic_event *Event, TDynamicObject const *Owner, doub
                 || Event->m_inqueue > 0 ) );
     }
     if( Event != nullptr
-     && false == Event->m_ignored ) {
+     && false == Event->Ignored() ) {
         // standardowe dodanie do kolejki
         Event->m_activator = Owner; // a joint event reached above still holds the vehicle of its previous run
         Event->m_lostcalllogged = false;
@@ -2761,7 +2895,7 @@ event_manager::CheckQuery() {
         }
         else // a jak nazwa jest unikalna, to kolejka idzie dalej
             QueryRootEvent = QueryRootEvent->m_next; // NULL w skrajnym przypadku
-        if( false == m_workevent->m_ignored && false == m_workevent->m_passive ) {
+        if( false == m_workevent->Ignored() && false == m_workevent->m_passive ) {
             // w zasadzie te wyłączone są skanowane i nie powinny się nigdy w kolejce znaleźć
             --m_workevent->m_inqueue; // teraz moze być ponownie dodany do kolejki
             if( Global.own_draws() ) {
@@ -2833,8 +2967,7 @@ event_manager::rebind_deferred() {
 void
 event_manager::release_deferred( std::span<std::uint64_t const> const Regions ) {
 
-    auto const released { std::erase_if( m_deferred, [ Regions ]( auto const &Item ) { return std::ranges::find( Regions, Item.second ) != Regions.end(); } ) };
-    if( released > 0 ) {
+    if( auto const released { std::erase_if( m_deferred, [ Regions ]( auto const &Item ) { return std::ranges::find( Regions, Item.second ) != Regions.end(); } ) }; released > 0 ) {
         rebind_deferred();
     }
     for( auto const region : Regions ) {
@@ -2865,7 +2998,7 @@ event_manager::take_out( std::function<bool( basic_event const * )> const &Taken
 
     std::vector<basic_event *> out;
     auto constexpr gone { static_cast<std::size_t>( -1 ) };
-    std::vector<std::size_t> places( m_events.size(), gone );
+    std::vector places( m_events.size(), gone );
     event_sequence events;
     std::vector<std::uint64_t> births;
     for( std::size_t index = 0; index < m_events.size(); ++index ) {
@@ -2883,8 +3016,11 @@ event_manager::take_out( std::function<bool( basic_event const * )> const &Taken
     }
     m_events = std::move( events );
     m_eventbirths = std::move( births );
+    std::unordered_set<basic_event const *> const taken { out.begin(), out.end() };
+    // the events of a name left stay in their order
+    repeated_names<basic_event>::Relink( m_events, taken );
     // a name leads to the first event of the name, the later ones are appended to it (insert())
-    std::unordered_set<std::string> orphaned;
+    std::unordered_set<std::string, transparent_string_hash, std::equal_to<>> orphaned;
     for( auto entry { m_eventmap.begin() }; entry != m_eventmap.end(); ) {
         if( auto const place { places[ entry->second ] }; place != gone ) {
             entry->second = place;
@@ -2895,13 +3031,17 @@ event_manager::take_out( std::function<bool( basic_event const * )> const &Taken
             entry = m_eventmap.erase( entry );
         }
     }
-    // one pass over the events left for all the names: the first of each takes it
+    // one pass over the events left for all the names: the first of each in the order of the statements takes it, and doesn't lead
     for( std::size_t index = 0; false == orphaned.empty() && index < m_events.size(); ++index ) {
-        if( m_events[ index ] != nullptr && orphaned.contains( m_events[ index ]->m_name ) ) {
-            m_eventmap.try_emplace( m_events[ index ]->m_name, index );
+        auto const *event { m_events[ index ] };
+        if( event == nullptr || false == orphaned.contains( event->m_name ) ) {
+            continue;
+        }
+        if( auto const [ entry, added ] { m_eventmap.try_emplace( event->m_name, index ) };
+            false == added && event->StatementOrder() < m_events[ entry->second ]->StatementOrder() ) {
+            entry->second = index;
         }
     }
-    std::unordered_set<basic_event const *> const taken { out.begin(), out.end() };
     std::erase_if( m_drawruns, [ &taken ]( auto const &Item ) { return taken.contains( Item.first ); } );
     auto const unbind = [ &taken ]( basic_event *&Event ) {
         if( taken.contains( Event ) ) {
@@ -3055,16 +3195,4 @@ event_manager::export_as_text( std::ostream &Output ) const {
             launcher->export_as_text( Output );
         }
     }
-}
-
-std::vector<TEventLauncher*> event_manager::find_eventlaunchers(glm::vec2 center, float radius) const {
-	std::vector<TEventLauncher *> results;
-
-	for (auto &launcher : m_inputdrivenlaunchers.sequence()) {
-		glm::dvec3 location = launcher->location();
-		if (glm::distance2(glm::vec2(location.x, location.z), center) < radius)
-			results.push_back(launcher);
-	}
-
-	return results;
 }

@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "utilities/parser.h"
 #include "utilities/Logs.h"
+#include "utilities/crashdump_format.h"
 #include "utilities/utilities.h"
 
 #include "scene/scenenodegroups.h"
@@ -46,6 +47,46 @@ inline bool startsWithBOM(const std::string &s)
 		&& static_cast<unsigned char>(s[0]) == 0xEF
 		&& static_cast<unsigned char>(s[1]) == 0xBB
 		&& static_cast<unsigned char>(s[2]) == 0xBF;
+}
+
+// reads the file in one go into the buffer. returns: false if it can't be read
+// the parsers of this thread read a scenery ahead of its load (cParser::ReadAhead())
+bool &reading_ahead()
+{
+	thread_local bool ahead{false};
+	return ahead;
+}
+
+bool readWholeFile(std::filesystem::path const &Name, std::string &Buffer)
+{
+	std::ifstream file(Name, std::ios_base::binary);
+	if (file.fail())
+	{
+		// named in another case than it's on the disk
+		if (auto const cased{FileCased(Name.string())}; false == cased.empty())
+		{
+			file.clear();
+			file.open(cased, std::ios_base::binary);
+		}
+	}
+	if (file.fail())
+	{
+		return false;
+	}
+	auto const size{file.rdbuf()->pubseekoff(0, std::ios_base::end)};
+	file.rdbuf()->pubseekoff(0, std::ios_base::beg);
+	if (size > 0 && static_cast<std::uintmax_t>(size) < Buffer.max_size())
+	{
+		Buffer.resize(static_cast<std::size_t>(size));
+		file.read(Buffer.data(), static_cast<std::streamsize>(Buffer.size()));
+		Buffer.resize(static_cast<std::size_t>(std::max<std::streamsize>(0, file.gcount())));
+	}
+	else if (size != 0)
+	{
+		// not a file which can be read, e.g. a directory, which some systems allow to open
+		return false;
+	}
+	return true;
 }
 } // namespace
 
@@ -112,7 +153,13 @@ cParser::cParser(std::string const &Stream, buffertype const Type, std::string P
 	if (Type == buffertype::buffer_FILE)
 	{
 		mFile = Stream;
+		// the file being parsed (a scenery, a vehicle's .fiz, a .mmd...), for a crash report of the loading; the file it
+		// was included from comes back when this parser is done
+		mPreviousFileActivity = crashdump::ActivityText(crashdump::Activity::file);
+		mFileActivitySet = true;
+		crashdump::SetActivity(crashdump::Activity::file, Stream);
 	}
+	mName = mPath + mFile;
 	// reset pointers and attach proper type of buffer
 	switch (Type)
 	{
@@ -127,36 +174,7 @@ cParser::cParser(std::string const &Stream, buffertype const Type, std::string P
 		}
 		else
 		{
-		std::ifstream file(name, std::ios_base::binary);
-		if (file.fail())
-		{
-			// named in another case than it's on the disk
-			if (auto const cased{FileCased(name.string())}; false == cased.empty())
-			{
-				file.clear();
-				file.open(cased, std::ios_base::binary);
-			}
-		}
-		if (file.fail())
-		{
-			mFailBit = true;
-		}
-		else
-		{
-			auto const size{file.rdbuf()->pubseekoff(0, std::ios_base::end)};
-			file.rdbuf()->pubseekoff(0, std::ios_base::beg);
-			if (size > 0 && static_cast<std::uintmax_t>(size) < mBuffer.max_size())
-			{
-				mBuffer.resize(static_cast<std::size_t>(size));
-				file.read(mBuffer.data(), static_cast<std::streamsize>(mBuffer.size()));
-				mBuffer.resize(static_cast<std::size_t>(std::max<std::streamsize>(0, file.gcount())));
-			}
-			else if (size != 0)
-			{
-				// not a file which can be read, e.g. a directory, which some systems allow to open
-				mFailBit = true;
-			}
-		}
+		mFailBit = false == readWholeFile(name, mBuffer);
 		if (false == mFailBit && load_cache::enabled())
 		{
 			// the copy for the cache only when there is one (a test run): normal play doesn't copy each file it reads
@@ -164,7 +182,7 @@ cParser::cParser(std::string const &Stream, buffertype const Type, std::string P
 		}
 		}
 		// content of *.inc files is potentially grouped together
-		if (Stream.size() >= 4 && ToLower(Stream.substr(Stream.size() - 4)) == ".inc")
+		if (Stream.size() >= 4 && ToLower(Stream.substr(Stream.size() - 4)) == ".inc" && false == reading_ahead())
 		{
 			mIncFile = true;
 			scene::Groups.create();
@@ -206,6 +224,16 @@ cParser::cParser(parser_tape::reader &Tape) : m_replay{&Tape}
 	mLine = Tape.current().line;
 }
 
+void cParser::ReadAhead(bool const Ahead)
+{
+	reading_ahead() = Ahead;
+}
+
+bool cParser::ReadingAhead()
+{
+	return reading_ahead();
+}
+
 // destructor
 cParser::~cParser()
 {
@@ -220,6 +248,11 @@ cParser::~cParser()
 		// what the files still open did as they closed
 		replaySideEffects();
 	}
+	if (mFileActivitySet)
+	{
+		crashdump::SetActivity(crashdump::Activity::file, mPreviousFileActivity);
+	}
+
 	if (true == mIncFile)
 	{
 		// wrap up the node group holding content of processed file
@@ -324,19 +357,8 @@ bool cParser::getTokens(unsigned int Count, bool ToLower, const char *Break)
 		// legacy parser behaviour
 		tokens.clear();
 	}
-	/*
-	 if (LoadTraction==true)
-	  trtest="niemaproblema"; //wczytywać
-	 else
-	  trtest="x"; //nie wczytywać
-	*/
-	/*
-	    int i;
-	    this->str("");
-	    this->clear();
-	*/
 	std::string token; 
-	for (unsigned int i = tokens.size(); i < Count; ++i)
+	for (unsigned int i = static_cast<unsigned int>(tokens.size()); i < Count; ++i)
 	{
 		readToken(token, ToLower, Break);
 		if (token.empty())
@@ -346,17 +368,6 @@ bool cParser::getTokens(unsigned int Count, bool ToLower, const char *Break)
 		}
 		tokens.emplace_back(std::move(token));
 		// collect parameters
-		/*
-		        if (i == 0)
-		            this->str(token);
-		        else
-		        {
-		            std::string temp = this->str();
-		            temp.append("\n");
-		            temp.append(token);
-		            this->str(temp);
-		        }
-		*/
 	}
 	if (tokens.size() < Count)
 		return false;
@@ -483,7 +494,7 @@ void cParser::readTokenFromStream(std::string &token, bool ToLower, const char *
 				++mLine;
 			}
 
-			const unsigned char uc = static_cast<unsigned char>(c);
+			auto const uc = static_cast<unsigned char>(c);
 			if (mCharClasses[uc] & char_break) {
 				// separator ends token (or continues skipping if token empty)
 				if (!token.empty()) {
@@ -549,7 +560,7 @@ void cParser::substituteParameters(std::string& token, bool ToLower) {
 		const std::string idxStr = token.substr(pos + 2, close - (pos + 2));
 		token.erase(pos, close - pos + 1);
 
-		const size_t nr = static_cast<size_t>(std::atoi(idxStr.c_str()));
+		auto const nr = static_cast<size_t>(std::atoi(idxStr.c_str()));
 		const std::string repl = nr >= 1 && nr - 1 < parameters.size()
 			? parameters[nr - 1]
 			: std::string("none");
@@ -576,26 +587,10 @@ void cParser::skipIncludeBlock() {
 	} while (t != "end" && !t.empty());
 }
 
-void cParser::startIncludeFromParser(cParser& srcParser, bool ToLower, std::string includefile) {
-	replace_slashes(includefile);
-
-	const bool allowTraction =
-		true == LoadTraction ||
-		(false == contains(includefile, "tr/") && false == contains(includefile, "tra/"));
-
-	if (!allowTraction) {
-		// skip include block until "end" (original behavior in token-mode include)
-		skipIncludeBlock();
-		return;
-	}
-
-	// layers are named by their files relative to the scenery folder; the terrain files (.txtf) come from includes made up by
-	// the loader, relative to the folder of the simulator
-	auto layername{mPath + includefile};
-	layername = (layername.starts_with(Global.asCurrentSceneryPath) ? layername.substr(Global.asCurrentSceneryPath.size()) : includefile);
-
-	const bool isTerrain = contains(includefile, "_ter.scm");
-	if (isTerrain && true == Global.file_binary_terrain_state) {
+// leaves the include of a terrain file out where the terrain comes from elsewhere; true if it did
+bool cParser::leaveTerrainOut(cParser &srcParser, std::string const &includefile, std::string const &layername) {
+	// the thread reading ahead doesn't look at the state of the binary terrain, which the load sets
+	if (false == reading_ahead() && true == Global.file_binary_terrain_state) {
 		WriteLog("SBT found, ignoring: " + includefile);
 		readParameters(srcParser); // preserve original side-effect: still consume parameters
 		++Global.file_binary_terrain_skipped;
@@ -606,34 +601,51 @@ void cParser::startIncludeFromParser(cParser& srcParser, bool ToLower, std::stri
 			scene::Layers.layer(scene::Layers.open(layername, include_site())).binary = true;
 			scene::Layers.close();
 		}
-		return;
+		return true;
 	}
 
-	if (isTerrain && Global.test.skip_assets()) {
+	if (Global.test.skip_assets()) {
 		// a test run without the assets (test.noassets) leaves the terrain files out unread, as the game does when the geometry
 		// comes from the binary terrain above. they hold the terrain and the decoration: triangles, lines, model instances
 		WriteLog("Terrain include: " + includefile + " left out (test.noassets)");
 		readParameters(srcParser); // the parameters of the include go with it
-		return;
+		return true;
 	}
+	return false;
+}
 
-	if (Global.ParserLogIncludes) {
-		if (isTerrain) WriteLog("including terrain: " + includefile);
-		else {
-			// WriteLog("including: " + includefile);
+// replays the tape of the include recorded before in place of the file, if there is one; true if it did
+bool cParser::takeIncludeTape(std::string const &includefile, std::vector<std::string> const &includeparameters) {
+	if (mTapes)
+	{
+		if (auto tape{mTapes(includefile, includeparameters)}; tape != nullptr)
+		{
+			// the tape of the include recorded before stands in for the file, nothing of it goes into a tape being recorded
+			mIncludeTape = std::move(tape);
+			mIncludeParser = std::make_shared<cParser>(*mIncludeTape);
+			mIncludeParser->autoclear(m_autoclear);
+			return true;
 		}
 	}
+	return false;
+}
 
-	if (m_recorder != nullptr)
-	{
-		// an include of the outermost file: where the runs of the map and of the scenario part on the tape (world_logic_cache::split_tape)
-		m_recorder->tape->mark_include();
-	}
+// opens the file of the include with a parser of its own
+void cParser::openIncludeFile(std::string const &includefile, std::vector<std::string> includeparameters) {
 	auto const parentname{Name()};
 	mIncludeParser = std::make_shared<cParser>(
-		includefile, /*buffer_FILE*/ static_cast<buffertype>(/*buffer_FILE*/ 0), mPath, LoadTraction, readParameters(srcParser)
+		includefile, /*buffer_FILE*/ static_cast<buffertype>(/*buffer_FILE*/ 0), mPath, LoadTraction, std::move(includeparameters)
 	);
 	mIncludeParser->allowRandomIncludes = allowRandomIncludes;
+	mIncludeParser->mRewrite = mRewrite;
+	if (mRewrite && mIncludeParser->mSize > 0)
+	{
+		if (auto text{mRewrite(includefile, mIncludeParser->parameters)}; text.has_value())
+		{
+			mIncludeParser->mBuffer = std::move(*text);
+			mIncludeParser->mSize = static_cast<std::streamoff>(mIncludeParser->mBuffer.size());
+		}
+	}
 	mIncludeParser->autoclear(m_autoclear);
 	// the file is a part of the scenery whether it gives tokens or not (an include of includes, an empty one, a missing one)
 	record_file(mIncludeParser->Name());
@@ -656,31 +668,77 @@ void cParser::startIncludeFromParser(cParser& srcParser, bool ToLower, std::stri
 	if (mIncludeParser->mSize <= 0) {
 		ErrorLog("Bad include: can't open file \"" + includefile + "\"");
 	}
+}
 
+// tells the scenery layers of the file of the include
+void cParser::openIncludeLayer(std::string const &includefile, std::string const &layername) {
+	mIncludeParser->sceneryLayers = true;
+	// content of an included scenery file forms a layer of its own. *.inc files are node templates
+	// reused all over the scenery, so their content stays in the layer of the file which includes them
+	if (mIncludeParser->mIncFile)
+	{
+		scene::Layers.template_used(includefile);
+		// include of a template made directly by a layer file is handled by the editor as a whole. templates
+		// included by that template are a part of it
+		auto const site{include_site()};
+		if (false == site.fixed && scene::Layers.instance() == 0 && mIncludeParser->mSize > 0)
+		{
+			scene::Layers.instance_begin(includefile, site.span);
+			mIncludeParser->mInstanceFile = true;
+		}
+	}
+	else if (mIncludeParser->mSize > 0)
+	{
+		auto site{include_site()};
+		site.parameters = false == mIncludeParser->parameters.empty();
+		scene::Layers.open(layername, site);
+		mIncludeParser->mLayerFile = true;
+	}
+}
+
+void cParser::startIncludeFromParser(cParser& srcParser, bool ToLower, std::string includefile) {
+	replace_slashes(includefile);
+
+	const bool allowTraction =
+		true == LoadTraction ||
+		(false == contains(includefile, "tr/") && false == contains(includefile, "tra/"));
+
+	if (!allowTraction) {
+		// skip include block until "end" (original behavior in token-mode include)
+		skipIncludeBlock();
+		return;
+	}
+
+	// layers are named by their files relative to the scenery folder; the terrain files (.txtf) come from includes made up by
+	// the loader, relative to the folder of the simulator
+	auto layername{mPath + includefile};
+	layername = (layername.starts_with(Global.asCurrentSceneryPath) ? layername.substr(Global.asCurrentSceneryPath.size()) : includefile);
+
+	const bool isTerrain = contains(includefile, "_ter.scm");
+	if (isTerrain && leaveTerrainOut(srcParser, includefile, layername)) {
+		return;
+	}
+
+	if (Global.ParserLogIncludes) {
+		if (isTerrain) WriteLog("including terrain: " + includefile);
+		else {
+			// WriteLog("including: " + includefile);
+		}
+	}
+
+	auto includeparameters{readParameters(srcParser)};
+	if (takeIncludeTape(includefile, includeparameters)) {
+		return;
+	}
+	if (m_recorder != nullptr)
+	{
+		// an include of the outermost file: where the runs of the map and of the scenario part on the tape (world_logic_cache::split_tape)
+		m_recorder->tape->mark_include();
+	}
+	openIncludeFile(includefile, std::move(includeparameters));
 	if (sceneryLayers)
 	{
-		mIncludeParser->sceneryLayers = true;
-		// content of an included scenery file forms a layer of its own. *.inc files are node templates
-		// reused all over the scenery, so their content stays in the layer of the file which includes them
-		if (mIncludeParser->mIncFile)
-		{
-			scene::Layers.template_used(includefile);
-			// include of a template made directly by a layer file is handled by the editor as a whole. templates
-			// included by that template are a part of it
-			auto const site{include_site()};
-			if (false == site.fixed && scene::Layers.instance() == 0 && mIncludeParser->mSize > 0)
-			{
-				scene::Layers.instance_begin(includefile, site.span);
-				mIncludeParser->mInstanceFile = true;
-			}
-		}
-		else if (mIncludeParser->mSize > 0)
-		{
-			auto site{include_site()};
-			site.parameters = false == mIncludeParser->parameters.empty();
-			scene::Layers.open(layername, site);
-			mIncludeParser->mLayerFile = true;
-		}
+		openIncludeLayer(includefile, layername);
 	}
 }
 
@@ -705,6 +763,9 @@ bool cParser::substituteInclude(std::string includefile)
 	mTokenEnd = mPosition;
 	mIncludeParser = std::make_shared<cParser>(substitute->text, buffer_TEXT, mPath, LoadTraction);
 	mIncludeParser->mFile = std::move(substitute->name);
+	mIncludeParser->mName = mPath + mIncludeParser->mFile;
+	// the includes the text keeps (the templates) are rewritten as those of the files it stands for would be
+	mIncludeParser->mRewrite = mRewrite;
 	mIncludeParser->autoclear(m_autoclear);
 	return true;
 }
@@ -722,7 +783,7 @@ scene::include_site cParser::include_site() const
 	return site;
 }
 
-bool cParser::handleIncludeIfPresent(std::string& token, bool ToLower, const char* Break) {
+bool cParser::handleIncludeIfPresent(std::string_view const token, bool ToLower, const char* Break) {
 	// token-mode include: token == "include"
 	if (expandIncludes && token == "include") {
 		mIncludeBegin = mTokenBegin;
@@ -735,15 +796,14 @@ bool cParser::handleIncludeIfPresent(std::string& token, bool ToLower, const cha
 		if (false == substituteInclude(includefile))
 			startIncludeFromParser(*this, ToLower, std::move(includefile));
 
-		// after processing include, return next token from current parser
-		readToken(token, ToLower, Break);
+		// the caller reads the next token in place of the directive
 		return true;
 	}
 
 	// line-mode HACK: Break == "\n\r" and line begins with "include"
-	if (std::strcmp(Break, "\n\r") == 0 && token.compare(0, 7, "include") == 0) {
+	if (std::strcmp(Break, "\n\r") == 0 && token.starts_with("include")) {
 		mIncludeBegin = -1; // the directive is parsed out of a line of text, its exact location isn't known
-		cParser includeparser(token.substr(7));
+		cParser includeparser(std::string(token.substr(7)));
 		std::string includefile;
 		if (allowRandomIncludes)
 			includefile = deserialize_random_set(includeparser);
@@ -752,7 +812,6 @@ bool cParser::handleIncludeIfPresent(std::string& token, bool ToLower, const cha
 
 		startIncludeFromParser(includeparser, ToLower, std::move(includefile));
 
-		readToken(token, ToLower, Break);
 		return true;
 	}
 
@@ -805,9 +864,9 @@ void cParser::startRecording(parser_tape::writer &Tape)
 	Tape.begin(Name(), parser_state(*this));
 }
 
-void cParser::recordFile(std::string const &Name)
+void cParser::recordFile(std::string const &Name) const
 {
-	if (m_recorder != nullptr)
+	if (m_recorder != nullptr && mIncludeTape == nullptr)
 	{
 		m_recorder->tape->file(Name);
 	}
@@ -834,29 +893,30 @@ void cParser::SkipUntil(std::string_view const Endmark)
 	}
 }
 
-void cParser::recordToken(std::string const &Token)
+void cParser::recordToken(std::string const &Token) const
 {
-	if (Token.empty())
+	if (Token.empty() || mIncludeTape != nullptr)
 	{
-		// the end of the data: the replay ends where the tape does
+		// the end of the data: the replay ends where the tape does. or a token of a tape replayed in place of an include
 		return;
 	}
-	m_recorder->tape->token(Token, Name(), parser_state(*this));
+	m_recorder->tape->token(Token, fullName(), parser_state(*this));
 }
 
 void cParser::replaySideEffects()
 {
+	using enum parser_tape::entry_kind;
 	while (true)
 	{
 		switch (m_replay->next_kind())
 		{
-		case parser_tape::entry_kind::group_create:
+		case group_create:
 			scene::Groups.create();
 			break;
-		case parser_tape::entry_kind::group_close:
+		case group_close:
 			scene::Groups.close();
 			break;
-		case parser_tape::entry_kind::terrain_skipped:
+		case terrain_skipped:
 			++Global.file_binary_terrain_skipped;
 			break;
 		default:
@@ -900,6 +960,11 @@ std::string_view cParser::headerText(std::size_t const Words)
 		m_replay->pop();
 		return text;
 	}
+	if (mIncludeTape != nullptr)
+	{
+		// the text of the tape replayed in place of an include
+		return mIncludeParser->headerText(Words);
+	}
 	// the text up to the end of the given word
 	auto const text{remainingTextSource()};
 	constexpr std::string_view breaks{"\n\r\t ;"};
@@ -919,36 +984,37 @@ std::string_view cParser::headerText(std::size_t const Words)
 
 void cParser::readTokenSource(std::string &out, bool ToLower, const char *Break)
 {
-	if (mIncludeParser)
+	// an include directive gives no token of its own: the token after it is read in its place. in a loop rather than by a call for
+	// each directive, so that a long run of them giving nothing (missing files, empty ones, ones left out) doesn't use up the stack
+	do
 	{
-		mIncludeParser->readToken(out, ToLower, Break);
-		if (out.empty())
+		if (mIncludeParser)
 		{
-			mIncludeParser = nullptr;
+			mIncludeParser->readToken(out, ToLower, Break);
+			if (out.empty())
+			{
+				mIncludeParser = nullptr;
+				mIncludeTape = nullptr;
+				readTokenFromStream(out, ToLower, Break);
+			}
+		}
+		else
+		{
 			readTokenFromStream(out, ToLower, Break);
 		}
-	}
-	else
-	{
-		readTokenFromStream(out, ToLower, Break);
-	}
 
-	// NOTE: the checks repeat what the called methods test first, to skip the calls for vast majority of the tokens
-	if (mFirstToken)
-	{
-		stripFirstTokenBOM(out, ToLower, Break);
-	}
+		// NOTE: the checks repeat what the called methods test first, to skip the calls for vast majority of the tokens
+		if (mFirstToken)
+		{
+			stripFirstTokenBOM(out, ToLower, Break);
+		}
 
-	if (false == parameters.empty())
-	{
-		substituteParameters(out, ToLower);
-	}
-
-	if (out.size() >= 7 && out[0] == 'i')
-	{
-		// nothing else can be an include directive
-		handleIncludeIfPresent(out, ToLower, Break);
-	}
+		if (false == parameters.empty())
+		{
+			substituteParameters(out, ToLower);
+		}
+		// nothing shorter, nor starting with another letter, can be an include directive
+	} while (out.size() >= 7 && out[0] == 'i' && handleIncludeIfPresent(out, ToLower, Break));
 }
 
 std::vector<std::string> cParser::readParameters(cParser &Input)
@@ -996,7 +1062,7 @@ std::string cParser::readQuotes(char const Quote)
 	return token;
 }
 
-void cParser::skipComment(std::string const &Endmark)
+void cParser::skipComment(std::string_view const Endmark)
 { // pobieranie znaków aż do znalezienia znacznika końca
 	char c{0};
 	if (false == getChar(c))
@@ -1109,7 +1175,7 @@ std::size_t cParser::count()
 void cParser::addCommentStyle(std::string const &Commentstart, std::string const &Commentend)
 {
 
-	mComments.insert(commentmap::value_type(Commentstart, Commentend));
+	mComments.try_emplace(Commentstart, Commentend);
 	// the character lookup depends on the comment marks
 	mCharClassesValid = false;
 }
@@ -1117,18 +1183,20 @@ void cParser::addCommentStyle(std::string const &Commentstart, std::string const
 // returns name of currently open file, or empty string for text type stream
 std::string cParser::Name() const
 {
+	return fullName();
+}
+
+std::string const &cParser::fullName() const
+{
 	if (m_replay != nullptr)
 	{
 		return m_replay->file_name(replayState().file);
 	}
 	if (mIncludeParser)
 	{
-		return mIncludeParser->Name();
+		return mIncludeParser->fullName();
 	}
-	else
-	{
-		return mPath + mFile;
-	}
+	return mName;
 }
 
 // returns number of currently processed line
@@ -1154,7 +1222,7 @@ int cParser::LineMain() const
 	{
 		return replayState().line_main;
 	}
-	return mIncludeParser ? -1 : mLine;
+	return mIncludeParser ? -1 : static_cast<int>(mLine);
 }
 
 std::streamoff cParser::TokenBegin() const
@@ -1182,6 +1250,24 @@ bool cParser::InLayerFile() const
 		return replayState().layer_file;
 	}
 	return mIncludeParser ? mIncludeParser->InLayerFile() : (false == mFile.empty() && false == mIncFile);
+}
+
+cParser::TemplateInstance cParser::RootTemplate()
+{
+	for (auto *parser{this}; parser != nullptr; parser = parser->mIncludeParser.get())
+	{
+		if (false == parser->mIncFile)
+		{
+			continue;
+		}
+		// a parser opened for the file is a new instance of it: the first time it's asked about, it gets the next number
+		if (parser->templateNumber == 0)
+		{
+			parser->templateNumber = ++templatesNumbered;
+		}
+		return {parser->templateNumber, parser->mFile};
+	}
+	return {};
 }
 
 std::string_view cParser::remainingText(std::vector<std::string const *> *Parameters) const
@@ -1227,6 +1313,24 @@ std::string_view cParser::remainingTextSource(std::vector<std::string const *> *
 		return {};
 	}
 	return std::string_view{source->mBuffer}.substr(static_cast<std::size_t>(source->mPosition));
+}
+
+std::string_view cParser::remainingTextToSkip(std::vector<std::string const *> *Parameters) const
+{
+	if (m_replay != nullptr || (m_recorder != nullptr && (false == skipUnrecorded || m_recordDepth != 0)))
+	{
+		return {};
+	}
+	return remainingTextSource(Parameters);
+}
+
+void cParser::skipTextUnrecorded(std::size_t const Count, std::size_t const Lines, std::string_view const Endmark)
+{
+	skipText(Count, Lines, Endmark.size());
+	if (m_recorder != nullptr && m_recordDepth == 0)
+	{
+		recordToken(std::string{Endmark});
+	}
 }
 
 void cParser::skipText(std::size_t const Count, std::size_t const Lines, std::size_t const Tokenlength)

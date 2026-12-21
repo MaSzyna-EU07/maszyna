@@ -35,7 +35,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/Driver.h"
 #include "vehicle/DynObj.h"
 #include "world/mtable.h"
-#include "Console.h"
+#include "Console/Console.h"
 #include "application/application.h"
 #include "rendering/renderer.h"
 #include "physics/vehicle.h"
@@ -51,24 +51,77 @@ void TTrain::OnCommand_wiperswitchincrease(TTrain *Train, command_data const &Co
 {
 	if (Command.action == GLFW_PRESS)
 	{
-		Train->occupied->SetWiperSwitchPos(Train->occupied->WiperSwitchPos() + 1);
-		if (Train->occupied->WiperSwitchPos() > Train->occupied->WiperListSize - 1)
-			Train->occupied->SetWiperSwitchPos(Train->occupied->WiperListSize - 1);
+		Train->occupied->wipers.StepSelector(1);
 
 		// Visual feedback
-		Train->ggWiperSw.UpdateValue(static_cast<float>(Train->occupied->WiperSwitchPos()), Train->dsbSwitch);
+		Train->ggWiperSw.UpdateValue(static_cast<float>(Train->occupied->wipers.SelectorPosition()), Train->dsbSwitch);
 	}
 }
 void TTrain::OnCommand_wiperswitchdecrease(TTrain *Train, command_data const &Command)
 {
 	if (Command.action == GLFW_PRESS)
 	{
-		Train->occupied->SetWiperSwitchPos(Train->occupied->WiperSwitchPos() - 1);
-		if (Train->occupied->WiperSwitchPos() < 0)
-			Train->occupied->SetWiperSwitchPos(0);
+		Train->occupied->wipers.StepSelector(-1);
 
 		// visual feedback
-		Train->ggWiperSw.UpdateValue(static_cast<float>(Train->occupied->WiperSwitchPos()), Train->dsbSwitch);
+		Train->ggWiperSw.UpdateValue(static_cast<float>(Train->occupied->wipers.SelectorPosition()), Train->dsbSwitch);
+	}
+}
+
+// the switch of a wiper of its own (wiperNswitchincrease / decrease, N as in the model): a valve or a knob; where the
+// wipers have one switch, that one. the gauge wiperN_sw: (or wipers_sw:) follows it, with the click of a switch where the
+// cab gives the control no sound of its own
+void TTrain::stepWiperSwitch(int const wiper, int const delta)
+{
+	auto &wipers{occupied->wipers};
+	wipers.StepSelector(wiper, delta);
+	if (wipers.HasOwnSwitch(wiper))
+	{
+		wiperSwitchGauges[wiper].UpdateValue(static_cast<float>(wipers.SelectorPosition(wiper)), dsbSwitch);
+	}
+	else
+	{
+		ggWiperSw.UpdateValue(static_cast<float>(wipers.SelectorPosition()), dsbSwitch);
+	}
+}
+void TTrain::OnCommand_wiperownswitchincrease(TTrain *Train, command_data const &Command)
+{
+	if (Command.action == GLFW_PRESS)
+	{
+		Train->stepWiperSwitch(static_cast<int>(Command.command) - static_cast<int>(user_command::wiper1switchincrease), 1);
+	}
+}
+void TTrain::OnCommand_wiperownswitchdecrease(TTrain *Train, command_data const &Command)
+{
+	if (Command.action == GLFW_PRESS)
+	{
+		Train->stepWiperSwitch(static_cast<int>(Command.command) - static_cast<int>(user_command::wiper1switchdecrease), -1);
+	}
+}
+
+// the valve (or the isolating switch) that cuts a wiper off its drive; the gauge wiperNcutoff_sw: follows it, with the click
+// of a switch where the cab gives the control no sound of its own
+void TTrain::OnCommand_wipercutofftoggle(TTrain *Train, command_data const &Command)
+{
+	if (Command.action == GLFW_PRESS)
+	{
+		auto const wiper{static_cast<int>(Command.command) - static_cast<int>(user_command::wiper1cutofftoggle)};
+		Train->occupied->wipers.ToggleCutOff(wiper);
+		Train->wiperCutOffGauges[wiper].UpdateValue(Train->occupied->wipers.IsCutOff(wiper) ? 1.f : 0.f, Train->dsbSwitch);
+	}
+}
+
+// the handle on the drive of a pneumatic wiper, held to move the wiper by hand; the gauge wiperNdrive: turns with the wiper
+void TTrain::OnCommand_wiperhandle(TTrain *Train, command_data const &Command)
+{
+	auto const wiper{static_cast<int>(Command.command) - static_cast<int>(user_command::wiper1handle)};
+	if (Command.action == GLFW_PRESS)
+	{
+		Train->occupied->wipers.HoldHandle(wiper, true);
+	}
+	else if (Command.action == GLFW_RELEASE)
+	{
+		Train->occupied->wipers.HoldHandle(wiper, false);
 	}
 }
 
@@ -273,8 +326,8 @@ void TTrain::OnCommand_alerteracknowledge(TTrain *Train, command_data const &Com
 		// visual feedback
 		Train->ggSecurityResetButton.UpdateValue(0.0);
 
-		if (Train->occupied->TrainType() == train_type::emu || Train->occupied->DirActive != 0)
-			Train->occupied->SecuritySystem.acknowledge_release();
+		// whatever the reverser is set to now, it could have been moved to neutral with the button held down
+		Train->occupied->SecuritySystem.acknowledge_release();
 	}
 }
 
@@ -292,7 +345,6 @@ void TTrain::OnCommand_etcsdmi(TTrain *Train, command_data const &Command)
 
 void TTrain::OnCommand_cabsignalacknowledge(TTrain *Train, command_data const &Command)
 {
-	// TODO: visual feedback
 	if (Command.action == GLFW_PRESS)
 	{
 		if (Train->occupied->SecuritySystem.has_separate_acknowledge())
@@ -309,6 +361,13 @@ void TTrain::OnCommand_cabsignalacknowledge(TTrain *Train, command_data const &C
 
 void TTrain::OnCommand_batterytoggle(TTrain *Train, command_data const &Command)
 {
+	if (Command.action == GLFW_RELEASE)
+	{
+		// the press has already switched the battery over, so its state doesn't tell which of the buttons is held down
+		OnCommand_batteryenable(Train, Command);
+		OnCommand_batterydisable(Train, Command);
+		return;
+	}
 	if (Train->allowBatteryToggle || Command.action != GLFW_REPEAT)
 	{
 		// keep the switch from flipping back and forth if key is held down
@@ -325,6 +384,18 @@ void TTrain::OnCommand_batterytoggle(TTrain *Train, command_data const &Command)
 	}
 }
 
+namespace
+{
+// the lights depend on the state of the battery, so they are set again right after it has been switched
+void refreshLightsAfterBatterySwitch(TTrain *const Train)
+{
+	if (Train->Occupied()->LightsPosNo > 0)
+	{
+		Train->Dynamic()->SetLights();
+	}
+}
+} // namespace
+
 void TTrain::OnCommand_batteryenable(TTrain *Train, command_data const &Command)
 {
 	if (!Train->occupied->lowVoltage.config.batteryButtonImpulse)
@@ -338,10 +409,7 @@ void TTrain::OnCommand_batteryenable(TTrain *Train, command_data const &Command)
 			Train->occupied->BatterySwitch(true);
 			Train->allowBatteryToggle = false;
 			// side-effects
-			if (Train->occupied->LightsPosNo > 0)
-			{
-				Train->Dynamic()->SetLights();
-			}
+			refreshLightsAfterBatterySwitch(Train);
 		}
 		else if (Command.action == GLFW_RELEASE)
 		{
@@ -371,10 +439,7 @@ void TTrain::OnCommand_batteryenable(TTrain *Train, command_data const &Command)
 				Train->occupied->BatterySwitch(true);
 				Train->allowBatteryToggle = false;
 				// side-effects
-				if (Train->occupied->LightsPosNo > 0)
-				{
-					Train->Dynamic()->SetLights();
-				}
+				refreshLightsAfterBatterySwitch(Train);
 
 				// visual feedback
 				Train->ggBatteryButton.UpdateValue(1.0f, Train->dsbSwitch);
@@ -398,10 +463,7 @@ void TTrain::OnCommand_batteryenable(TTrain *Train, command_data const &Command)
 			Train->batteryButtonFired = true;
 
 			// side-effects
-			if (Train->occupied->LightsPosNo > 0)
-			{
-				Train->Dynamic()->SetLights();
-			}
+			refreshLightsAfterBatterySwitch(Train);
 			Train->allowBatteryToggle = false;
 		}
 	}
@@ -420,10 +482,7 @@ void TTrain::OnCommand_batterydisable(TTrain *Train, command_data const &Command
 			Train->occupied->BatterySwitch(false);
 
 			// side-effects
-			if (Train->occupied->LightsPosNo > 0)
-			{
-				Train->Dynamic()->SetLights();
-			}
+			refreshLightsAfterBatterySwitch(Train);
 		}
 		else if (Command.action == GLFW_RELEASE)
 		{
@@ -453,10 +512,7 @@ void TTrain::OnCommand_batterydisable(TTrain *Train, command_data const &Command
 				Train->allowBatteryToggle = false;
 
 				// side-effects
-				if (Train->occupied->LightsPosNo > 0)
-				{
-					Train->Dynamic()->SetLights();
-				}
+				refreshLightsAfterBatterySwitch(Train);
 				// visual feedback
 				Train->ggBatteryButton.UpdateValue(1.0f, Train->dsbSwitch);
 				Train->ggBatteryOffButton.UpdateValue(1.0f, Train->dsbSwitch);
@@ -478,10 +534,7 @@ void TTrain::OnCommand_batterydisable(TTrain *Train, command_data const &Command
 			Train->batteryButtonFired = true;
 
 			// side-effects
-			if (Train->occupied->LightsPosNo > 0)
-			{
-				Train->Dynamic()->SetLights();
-			}
+			refreshLightsAfterBatterySwitch(Train);
 			Train->allowBatteryToggle = false;
 		}
 	}

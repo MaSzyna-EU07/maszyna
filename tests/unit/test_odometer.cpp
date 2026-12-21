@@ -521,7 +521,8 @@ TEST_CASE("odometer: a test run neither reads nor saves the player's store") {
 		test_mode(test_mode const &) = delete;
 		test_mode &operator=(test_mode const &) = delete;
 		~test_mode() { Global.test.enabled = was; }
-	} const testmode;
+	};
+	test_mode const testmode;
 	// stops before the player's file is touched, if the gate is gone
 	REQUIRE_FALSE(odometer::persistent());
 
@@ -736,8 +737,11 @@ std::optional<old_state> old_line(std::string_view const Line, std::string &Name
 	double km{0.0};
 	try {
 		km = std::stod(number, &used);
-	} catch (std::logic_error const &) {
-		// std::stod's std::invalid_argument and std::out_of_range
+	} catch (std::invalid_argument const &) {
+		// the invalid argument and the out of range errors which std::stod throws
+		return std::nullopt;
+	} catch (std::out_of_range const &) {
+		// the invalid argument and the out of range errors which std::stod throws
 		return std::nullopt;
 	}
 	Name = Line.substr(separator + 1);
@@ -1136,6 +1140,10 @@ TEST_CASE("odometer: the states dropped are logged once, by the save that writes
 	CHECK_FALSE(odometer::save(store, path, today, std::chrono::days{365}));
 	CHECK_FALSE(odometer::save(store, path, today, std::chrono::days{365}));
 	CHECK(log.count(dropped) == 0);
+	// the error names the file of the states, not the file aside: its name holds the number of the process, and the error
+	// would differ from run to run
+	CHECK(log.count("Failed to save the odometer states to \"" + path.string() + "\": ") == 2);
+	CHECK(log.count(temporary.filename().string()) == 0);
 	CHECK(read_text(read_file(path)).find("long ago").has_value());
 
 	std::filesystem::remove_all(temporary);

@@ -16,12 +16,15 @@ http://mozilla.org/MPL/2.0/.
 
 #include <optional>
 
+#include <vector>
 #include "utilities/Classes.h"
 #include "utilities/Float3d.h"
 #include "model/Model3d.h"
 #include "model/materialdata.h"
+#include "model/partposes.h"
 #include "utilities/Names.h"
 #include "scene/scenenode.h"
+
 
 const int iMaxNumLights = 8;
 float const DefaultDarkThresholdLevel { 0.325f };
@@ -54,50 +57,48 @@ class TAnimContainer : public std::enable_shared_from_this<TAnimContainer>
     friend TAnimModel;
 
   private:
-	glm::vec3 vRotateAngles; // dla obrotów Eulera
-	glm::vec3 vDesiredAngles;
-    double fRotateSpeed;
-	glm::dvec3 vTranslation;
-	glm::dvec3 vTranslateTo;
-    double fTranslateSpeed; // może tu dać wektor?
+	glm::vec3 vRotateAngles{0.0f, 0.0f, 0.0f}; // dla obrotów Eulera
+	glm::vec3 vDesiredAngles{0.0f, 0.0f, 0.0f};
+    double fRotateSpeed{0.0};
+	glm::dvec3 vTranslation{0.0, 0.0, 0.0};
+	glm::dvec3 vTranslateTo{0.0, 0.0, 0.0};
+    double fTranslateSpeed{0.0}; // może tu dać wektor?
     float4 qCurrent; // aktualny interpolowany
     float4 qStart; // pozycja początkowa (0 dla interpolacji)
     float4 qDesired; // pozycja końcowa (1 dla interpolacji)
     float fAngleCurrent; // parametr interpolacyjny: 0=start, 1=docelowy
-    float fAngleSpeed; // zmiana parametru interpolacji w sekundach
+    float fAngleSpeed{0.0f}; // zmiana parametru interpolacji w sekundach
   public:
-    TSubModel *pSubModel;
+    TSubModel *pSubModel{nullptr};
 
   private:
 	std::shared_ptr<float4x4> mAnim; // macierz do animacji kwaternionowych
     // dla kinematyki odwróconej używane są kwaterniony
     float fLength; // długość kości dla IK
-    int iAnim; // animacja: +1-obrót Eulera, +2-przesuw, +4-obrót kwaternionem, +8-IK
+    int iAnim{0}; // animacja: +1-obrót Eulera, +2-przesuw, +4-obrót kwaternionem, +8-IK
     //+0x80000000: animacja z eventem, wykonywana poza wyświetlaniem
     //+0x100: pierwszy stopień IK - obrócić w stronę pierwszego potomnego (dziecka)
     //+0x200: drugi stopień IK - dostosować do pozycji potomnego potomnego (wnuka)
-    basic_event *evDone; // ewent wykonywany po zakończeniu animacji, np. zapór, obrotnicy
+    basic_event *evDone{nullptr}; // ewent wykonywany po zakończeniu animacji, np. zapór, obrotnicy
   public:
     // wyświetlania
 	TAnimContainer();
     bool Init(TSubModel *pNewSubModel);
     inline
-    std::string NameGet() {
+    std::string NameGet() const {
         return pSubModel ? pSubModel->pName : ""; };
     void SetRotateAnim( glm::vec3 vNewRotateAngles, double fNewRotateSpeed);
     void SetTranslateAnim( glm::dvec3 vNewTranslate, double fNewSpeed);
     // the rotation and the shift set brought to their ends at once, for the editor which shows them with the time stopped
     void Finish();
-    void AnimSetVMD(double fNewSpeed);
     void PrepareModel();
     void UpdateModel();
-    void UpdateModelIK();
-    bool InMovement(); // czy w trakcie animacji?
+    bool InMovement() const; // czy w trakcie animacji?
     inline
-    double AngleGet() {
+    double AngleGet() const {
         return vRotateAngles.z; }; // jednak ostatnia, T3D ma inny układ
     inline
-    glm::dvec3 TransGet() {
+    glm::dvec3 TransGet() const {
         return glm::dvec3(-vTranslation.x, vTranslation.z, vTranslation.y); }; // zmiana, bo T3D ma inny układ
     inline
     void WillBeAnimated() {
@@ -150,11 +151,18 @@ public:
     void draw_alone();
 	std::shared_ptr<TAnimContainer> GetContainer(std::string const &Name = "");
 	void LightSet( int const n, float const v );
+	// for the editor, where the time stands still and a lamp would never fade to its state: the lamps take their states at once
+	// the next time the instance is drawn
+	void LightsAtOnce() { m_lightsanimated = false; }
+	// the light sources of the lamps shine however close the camera is; those of signals don't, closer than their MinDistance (the
+	// model shown in the model window of the editor, whose lamps are looked at from up close)
+	void LightsUpClose(bool const Close) { m_lightsupclose = Close; }
+	bool LightsUpClose() const { return m_lightsupclose; }
     void SkinSet( int const Index, material_handle const Material );
 	std::optional<std::tuple<float, float, std::optional<glm::vec3> > > LightGet( int const n );
-    int TerrainCount();
+    int TerrainCount() const;
     TSubModel * TerrainSquare(int n);
-    int Flags();
+    int Flags() const;
 	void on_season_update();
     inline
     material_data const *
@@ -168,6 +176,13 @@ public:
     TModel3d *
         Model() const {
             return pModel; }
+    // whether the data of the textures of the instance was read ahead (gfx.textures.streaming, rendering/common/modelprefetch.h)
+    bool
+        textures_prefetched() const {
+            return m_texturesprefetched; }
+    void
+        textures_prefetched( bool const Value ) {
+            m_texturesprefetched = Value; }
     inline
     void
         Angles( glm::vec3 const &Angles ) {
@@ -181,13 +196,19 @@ public:
     // optional `scale <factor>` / `scale <x> <y> <z>` token inside a `node model` block.
     // Per-axis values let you stretch a model along a single dimension; uniform input
     // (single float) broadcasts to all three axes.
+    // NOTE: the bounding radius goes with the scale, so a radius worked out before is dropped, to be worked out anew when it's
+    // asked for. the cell holding the instance isn't stretched by this: the instance is taken out of the region and put back
+    // for that (scene::basic_editor::scale())
     inline
     void
         Scale( glm::vec3 const &Factor ) {
-            m_scale = glm::vec3(
+            glm::vec3 const scale {
                 Factor.x > 0.0f ? Factor.x : 1.0f,
                 Factor.y > 0.0f ? Factor.y : 1.0f,
-                Factor.z > 0.0f ? Factor.z : 1.0f ); }
+                Factor.z > 0.0f ? Factor.z : 1.0f };
+            if( scale != m_scale ) {
+                m_scale = scale;
+                m_area.radius = -1.f; } }
     inline
     void
         Scale( float const Factor ) {
@@ -219,18 +240,42 @@ public:
 public:
 // methods
     void RaPrepare(); // ustawienie animacji egzemplarza na wzorcu
+    // RaPrepare() for the instanced draws of a model with lights (gfx.instancedlights): both parts of every light shown, the
+    // shaders hide what each instance doesn't show by instance_light_bits()
+    void RaPrepareInstanced();
+    // the light state of the instance for its matrix in the instanced draws: the bits 0x40000000 when the model has numbered
+    // lights, bits 0-7 the lit parts of the slots shown, bits 8-15 their dark parts, as RaPrepare() shows them. 0 without lights
+    std::uint32_t instance_light_bits() const;
+    bool has_lights() const {
+        return iNumLights > 0; }
+    // the parts its lamps show when lit (the editor hangs light sources on them)
+    void LampParts( std::vector<TSubModel const *> &Parts ) const;
     // rotation and scale of the instance as a matrix: rotate y * rotate x * rotate z * scale
     glm::mat4 const &rotation_scale();
     void RaAnimate( unsigned int const Framestamp ); // przeliczenie animacji egzemplarza
+    // starts the animation clip of the model (EU07M) with the name at From seconds of it (its beginning by default), at Speed times its
+    // pace; a clip already playing starts over. with the time stopped (the editor) it holds the pose of From. From is counted only for
+    // a positive Speed: 0 holds the clip at its start, a negative Speed runs it backwards. false when the model has no clip of the name
+    bool play_clip( std::string_view Name, float Speed = 1.f, float From = 0.f );
+    // stops the clips playing: each is held at the moment it was stopped, so the nodes stay where they were put, till a clip
+    // started on them or an animation event of the scenery moves them
+    void stop_clips();
+    // sets the channel of the model (EU07M) with the name to Value, kept within its range; the joints and the clips it's bound to
+    // follow the next time the instance is drawn. false when the model has no channel of the name
+    bool set_channel( std::string_view Name, float Value );
+    // the parts of the model the editor shows moving on this instance (the field of work of the models), set after the
+    // animations of the instance each time it's drawn. a part posed keeps the instance drawn on its own
+    part_poses &EditorPoses() {
+        return editorPoses; }
 
     // radius() subclass details, calculates node's bounding radius
     float radius_() const override;
     // serialize() subclass details, sends content of the subclass to provided stream
-    void serialize_( std::ostream &Output ) const;
+    void serialize_( std::ostream &Output ) const override;
     // deserialize() subclass details, restores content of the subclass from provided stream
-    void deserialize_( std::istream &Input );
+    void deserialize_( std::istream &Input ) override;
     // export() subclass details, sends basic content of the class in legacy (text) format to provided stream
-    void export_as_text_( std::ostream &Output ) const;
+    void export_as_text_( std::ostream &Output ) const override;
     // checks whether provided token is a legacy (text) format keyword
     bool is_keyword( std::string const &Token ) const;
 
@@ -250,6 +295,7 @@ public:
     bool m_rotationscalevalid { false };
     bool m_texturesprefetched { false }; // the renderer had the data of its textures read ahead (gfx.textures.streaming)
     material_data m_materialdata;
+    part_poses editorPoses; // see EditorPoses()
 
     std::string asText; // tekst dla wyświetlacza znakowego
     std::string m_skintoken; // replacable skin the way the definition of the node gave it, kept for the export
@@ -270,7 +316,23 @@ public:
 //    float fTransitionTime { fOnTime * 0.9f }; // time
     bool m_transition { true }; // smooth transition between light states
     bool m_lightsanimated { false }; // the lights were brought to their state at least once
+    bool m_lightsupclose { false }; // LightsUpClose()
     unsigned int m_framestamp { 0 }; // id of last rendered gfx frame
+    // the animation clips of the model playing on the instance: the clip, the simulation time it started at and its pace
+    struct clip_playing {
+        std::size_t clip { 0 };
+        double start { 0.0 };
+        float speed { 1.f };
+        std::optional<double> held; // stopped (stop_clips()): the time into the clip it stays at
+    };
+    std::vector<clip_playing> m_clips;
+    bool m_autoplaystarted { false }; // the clips of the model to play on their own were started
+    // the transforms of the nodes moved by the clips playing, set on the submodels for the instance drawn (RaPrepare())
+    void apply_clips();
+    // the values of the channels of the model on the instance, their initial values till one is set
+    std::vector<float> m_channels;
+    // the joints and the clips bound to the channels set on the submodels for the instance drawn (RaPrepare())
+    void apply_channels();
 
     // true if this instance is eligible for the batched/instanced render path:
     // no lights, no submodel animations, no replacable skins, no seasonal variants.
@@ -280,8 +342,15 @@ public:
     // (no billboards turned to the camera): an instance drawn on its own can then be culled on the gpu like the instanced
     // ones, its tree walked from the origin of the instance, which the culling places in view
     bool m_cameraindependent { false };
+    // height of the rails (world y) at the pole a part of the catenary stands on (the zero of the pole), set by
+    // world/catenary_scene.cpp when it places the part: the dust of the shaders (world/catenary_dust.h) is laid by the height
+    // above it. the renderer hands it to the shaders in the bottom row of the matrix of the instance (instanced draws only)
+    double m_dustrail { 0.0 };
+    bool m_hasdustrail { false };
     // helper: evaluates current state and updates m_instanceable accordingly.
     void update_instanceable_flag();
+    // whether the lit and the dark part of the light are shown now, as RaPrepare() sets them
+    void light_parts_shown( int Light, bool &Lit, bool &Dark ) const;
     // helper: assigns the model and the replacable skin to the instance, and binds light and variant submodels of the model
     void assign_model( std::string &name, std::string const &texture, bool const ter );
 

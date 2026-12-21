@@ -20,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Timer.h"
 #include "world/Event.h"
 #include "world/TractionPower.h"
+#include "world/catenary_power_scene.h"
 #include "world/catenary_span.h"
 #include "vehicle/Camera.h"
 #include "world/mtable.h"
@@ -47,6 +48,7 @@ http://mozilla.org/MPL/2.0/.
 #include <format>
 #include <string_view>
 #include <vector>
+#include <array>
 
 #include "audio/audiorenderer.h"
 
@@ -222,8 +224,7 @@ drivingaid_panel::render_contents() {
 
     ImGui::SameLine();
 
-    auto const *driver = (simulation::Train && simulation::Train->Dynamic()) ? simulation::Train->Dynamic()->Mechanik : nullptr;
-    if (driver && (false == Global.RealisticControlMode || DebugModeFlag)) {
+    if (auto const *driver = (simulation::Train && simulation::Train->Dynamic()) ? simulation::Train->Dynamic()->Mechanik : nullptr; driver && (false == Global.RealisticControlMode || DebugModeFlag)) {
         bool autopilot = driver->AIControllFlag();
         if (ImGui::Checkbox(STR_C("autopilot"), &autopilot)) {
             command_relay commandrelay;
@@ -327,6 +328,7 @@ timetable_panel::update() {
 
 	text_lines.clear();
 	m_tablelines.clear();
+	m_card.reset();
 
 	auto const *train { simulation::Train };
 	auto const *controlled { ( train ? train->Dynamic() : nullptr ) };
@@ -409,11 +411,19 @@ timetable_panel::update() {
             // only bother if there's stations to list
             text_lines.emplace_back( STR("(no timetable)"), Global.UITextColor );
         }
+        else if( table.card ) {
+            m_card = table.card;
+            m_cardstation = table.StationStart;
+            m_cardcolor.reset();
+            if( auto const color { stationColor( *owner, *vehicle ) }; color != Global.UITextColor ) {
+                m_cardcolor = glm::vec3 { color };
+            }
+        }
         else {
 			// header
 			m_tablelines.emplace_back(U8("┌─────┬────────────────────────────────────┬─────────┬─────┐"), Global.UITextColor);
 
-            TMTableLine const *tableline;
+            Mtable::TMTableLine const *tableline;
             for( int i = table.StationStart; i <= table.StationCount; ++i ) {
                 // wyświetlenie pozycji z rozkładu
                 tableline = table.TimeTable + i; // linijka rozkładu
@@ -447,24 +457,11 @@ timetable_panel::update() {
                     tableline->Dh >= 0 ?
                         std::to_string( int( 100 + tableline->Dh ) ).substr( 1, 2 ) + ":" + to_minutes_str( tableline->Dm, true, 3 ) :
                         U8("  │   ") ) };
-                auto const candepart { (
-                       table.StationStart < table.StationIndex
-                    && i < table.StationIndex
-                    && ( tableline->Ah < 0 // pass-through, always valid
-                      || tableline->is_maintenance // maintenance stop, always valid
-                      || time.wHour * 60 + time.wMinute + time.wSecond * 0.0167 >= static_cast<float>(tableline->Dh * 60) + tableline->Dm ) ) };
-                auto const loadchangeinprogress { ( static_cast<int>(std::ceil(-1.0 * owner->fStopTime)) > 0 ) };
-                auto const isatpassengerstop { true == owner->IsAtPassengerStop && vehicle->physics->Vel < 1.0 };
                 auto const traveltime { (
                     i < 2 ? "   " :
                     tableline->Ah >= 0 ? to_minutes_str( static_cast<float>(CompareTime( table.TimeTable[ i - 1 ].Dh, table.TimeTable[ i - 1 ].Dm, tableline->Ah, tableline->Am )), false, 3 ) :
                     to_minutes_str( static_cast<float>(std::max( 0.0, CompareTime( table.TimeTable[ i - 1 ].Dh, table.TimeTable[ i - 1 ].Dm, tableline->Dh, tableline->Dm ) - 0.5 )), false, 3 ) ) };
-                auto const linecolor { (
-                    i != table.StationStart ? Global.UITextColor :
-                    loadchangeinprogress ? colors::uitextred :
-                    candepart ? colors::uitextgreen : // czas minął i odjazd był, to nazwa stacji będzie na zielono
-                    isatpassengerstop ? colors::uitextorange :
-                    Global.UITextColor ) };
+                auto const linecolor { i != table.StationStart ? Global.UITextColor : stationColor( *owner, *vehicle ) };
                 std::string const trackcount{ ( tableline->TrackNo == 1 ? U8(" ┃  ") : U8(" ║  " )) };
                 m_tablelines.emplace_back(U8("│ ") + vmax + U8(" │ ") + station + trackcount + arrival + U8(" │ ") + traveltime + U8(" │"),
                     linecolor );
@@ -489,11 +486,52 @@ timetable_panel::update() {
     } // is_expanded
 }
 
+glm::vec4 timetable_panel::stationColor( TController const &Owner, TDynamicObject const &Vehicle ) const {
+
+    auto const &table = Owner.TrainTimetable();
+    if( table.StationStart < 0 || table.StationStart > table.StationCount ) { return Global.UITextColor; }
+    auto const &station { table.TimeTable[ table.StationStart ] };
+    auto const &time { simulation::Time.data() };
+    // passengers get on and off
+    if( static_cast<int>( std::ceil( -1.0 * Owner.fStopTime ) ) > 0 ) { return colors::uitextred; }
+    // czas minął i odjazd był, to nazwa stacji będzie na zielono
+    if( table.StationStart < table.StationIndex
+     && ( station.Ah < 0 // pass-through, always valid
+       || station.is_maintenance // maintenance stop, always valid
+       || time.wHour * 60 + time.wMinute + time.wSecond * 0.0167 >= static_cast<float>( station.Dh * 60 ) + station.Dm ) ) {
+        return colors::uitextgreen;
+    }
+    if( Owner.IsAtPassengerStop && Vehicle.physics->Vel < 1.0 ) { return colors::uitextorange; }
+    return Global.UITextColor;
+}
+
+// the panel with the card in place of the table: a window of its own, which keeps its own size, as the card is wider
+void timetable_panel::renderCard() {
+
+    auto const scale { Global.ui_fontsize / 13.f };
+    // the parts of the screen stay as they are whatever the scale of the interface
+    ImGui::SetNextWindowSize( ImVec2( 660.f * scale * Global.ui_scale, Global.window_size.y * 0.8f ), ImGuiCond_FirstUseEver );
+    ImGui::SetNextWindowSizeConstraints( ImVec2S( 435.f * scale, 250.f * scale ), ImVec2( Global.window_size.x * 0.95f, Global.window_size.y * 0.95f ) );
+    if( auto const panelname { title + "###" + m_name + "Card" }; ImGui::Begin( panelname.c_str(), &is_open, ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoCollapse ) ) {
+        for( auto const &line : text_lines ) {
+            ImGui::TextColored( ImVec4( line.color.r, line.color.g, line.color.b, line.color.a ), "%s", line.data.c_str() );
+        }
+        m_cardview.Render( *m_card, m_cardstation, m_cardcolor );
+    }
+    ImGui::End();
+}
+
 void
 timetable_panel::render() {
 
     if( false == is_open ) { return; }
     if( true  == text_lines.empty() ) { return; }
+    if( m_card ) {
+        ImGui::PushFont( ui_layer::font_mono );
+        renderCard();
+        ImGui::PopFont();
+        return;
+    }
 
 	ImGui::PushFont(ui_layer::font_mono);
 
@@ -1205,9 +1243,7 @@ debug_panel::update_section_ai( std::vector<text_line> &Output ) const {
     auto const &mechanik{ *m_input.mechanik };
 
     // biezaca komenda dla AI
-    auto textline =
-        "Current order: [" + std::to_string( mechanik.OrderPos ) + "] "
-        + mechanik.Order2Str( mechanik.OrderCurrentGet() );
+    auto textline = std::format( "Current order: [{}] {}", mechanik.OrderPos, mechanik.Order2Str( mechanik.OrderCurrentGet() ) );
 
 	if( mechanik.fStopTime < 0.0 ) {
 		textline += "\n stop time: " + to_string( std::abs( mechanik.fStopTime ), 1 );
@@ -1343,7 +1379,7 @@ debug_panel::update_section_uart( std::vector<text_line> &Output ) const {
         Global.UITextColor
     );
     Output.emplace_back(
-        ("Baud: " + std::to_string(status->baud)).c_str(),
+        std::format("Baud: {}", status->baud).c_str(),
         Global.UITextColor
     );
     if(status->is_connected) {
@@ -1353,10 +1389,7 @@ debug_panel::update_section_uart( std::vector<text_line> &Output ) const {
         Output.emplace_back("* NOT CONNECTED *", Global.UITextColor);
     }
     Output.emplace_back(
-        (
-            "Packets sent: "+std::to_string(status->packets_sent)
-            +" Packets received: "+std::to_string(status->packets_received)
-        ).c_str(),
+        std::format( "Packets sent: {} Packets received: {}", status->packets_sent, status->packets_received ).c_str(),
         Global.UITextColor
     );
 }
@@ -1365,9 +1398,12 @@ debug_panel::update_section_uart( std::vector<text_line> &Output ) const {
 void
 debug_panel::update_section_scenario( std::vector<text_line> &Output ) const {
 
-    auto textline =
-        "vehicles: " + to_string( Timer::subsystem.sim_dynamics.average(), 2 ) + " msec"
-        + " update total: " + to_string( Timer::subsystem.sim_total.average(), 2 ) + " msec";
+    // the vehicles with the physics on, by the count of vehicle_table::update(), which the debug text of the renderer shows too
+    auto const &counts { Timer::subsystem.vehicleslast };
+    std::string textline { std::format(
+        "vehicles: {:.2f} msec (AI: {:.2f} msec) events: {:.2f} msec update total: {:.2f} msec\nvehicles active: {} of {} enabled",
+        Timer::subsystem.sim_dynamics.average(), Timer::subsystem.vehicles_ai.average(), Timer::subsystem.sim_events.average(),
+        Timer::subsystem.sim_total.average(), counts.active, counts.enabled ) };
 
     Output.emplace_back( textline, Global.UITextColor );
     // current luminance level
@@ -1377,7 +1413,7 @@ debug_panel::update_section_scenario( std::vector<text_line> &Output ) const {
         + to_string( simulation::Environment.wind_azimuth(), 0 ) // ma być azymut, czyli 0 na północy i rośnie na wschód
         + " "
         + std::string( "N NEE SES SWW NW" )
-        .substr( static_cast<std::size_t>( 2 * std::floor( std::fmod( 8 + ( glm::radians( simulation::Environment.wind_azimuth() ) + 0.5 * M_PI_4 ) / M_PI_4, 8 ) ) ), 2 )
+        .substr( static_cast<std::size_t>( 2 * std::floor( std::fmod( 8 + ( glm::radians( simulation::Environment.wind_azimuth() ) + std::numbers::pi / 8.0 ) / ( std::numbers::pi / 4.0 ), 8 ) ) ), 2 )
         + ", " + to_string( glm::length( simulation::Environment.wind() ), 1 ) + " m/s";
     textline += "\nAir temperature: " + to_string( Global.AirTemperature, 1 ) + " deg C";
 
@@ -1399,7 +1435,7 @@ debug_panel::update_section_eventqueue( std::vector<text_line> &Output ) {
 	while( queuedevent != nullptr
 	    && Output.size() < 30 ) {
 
-		if( false == queuedevent->m_ignored
+		if( false == queuedevent->Ignored()
 		 && false == queuedevent->m_passive
 		 && ( false == m_eventqueueactivevehicleonly
 		   || queuedevent->m_activator == m_input.vehicle ) ) {
@@ -1449,6 +1485,22 @@ debug_panel::update_section_powergrid( std::vector<text_line> &Output ) const {
 			    powerstation->m_name )
 			+ "                              " };
 
+        // zasilacz nowej sieci: stan z obwodu prądu stałego (world/catenary_power_scene.h)
+        if( catenary_power_feeder feeder; catenary_power_feeder_state( powerstation->m_name, feeder ) ) {
+            textline =
+                name.substr( 0, 20 )
+                + " " + to_string( feeder.voltage, 0, 5 )
+                + " " + to_string( feeder.current, 1, 8 )
+                + " " + to_string( feeder.timer, 1, 8 )
+                + ( feeder.trips == 0 ? "" : " (x" + std::to_string( feeder.trips ) + ")" )
+                + ( feeder.locked ? " locked" : "" );
+            Output.emplace_back(
+                textline,
+                feeder.tripped ? nopowercolor :
+                feeder.voltage < 0.8 * powerstation->nominal_voltage() ? lowpowercolor :
+                Global.UITextColor );
+            continue;
+        }
         textline =
             name.substr( 0, 20 )
             + " " + to_string( powerstation->OutputVoltage, 0, 5 )
@@ -1491,7 +1543,7 @@ debug_panel::update_section_camera( std::vector<text_line> &Output ) const {
 	    + to_string( 180.0 - glm::degrees( camera.Angle.y ), 0 ) // ma być azymut, czyli 0 na północy i rośnie na wschód
 	    + " "
 	    + std::string( "S SEE NEN NWW SW" )
-	    .substr( static_cast<std::size_t>( 2 * floor( fmod( 8 + ( camera.Angle.y + 0.5 * M_PI_4 ) / M_PI_4, 8 ) ) ), 2 );
+	    .substr( static_cast<std::size_t>( 2 * floor( fmod( 8 + ( camera.Angle.y + std::numbers::pi / 8.0 ) / ( std::numbers::pi / 4.0 ), 8 ) ) ), 2 );
 
 	Output.emplace_back( textline, Global.UITextColor );
 }
@@ -1503,12 +1555,11 @@ debug_panel::update_section_renderer( std::vector<text_line> &Output ) {
             auto textline =
                 "FoV: " + to_string( Global.FieldOfView / Global.ZoomFactor, 1 )
                 + ", Draw range: " + to_string( Global.BaseDrawRange * Global.fDistanceFactor, 0 ) + "m"
-//                + "; sectors: " + std::to_string( GfxRenderer->m_drawcount )
 //                + ", FPS: " + to_string( Timer::GetFPS(), 2 );
                 + ", FPS: " + std::to_string( static_cast<int>(std::round(GfxRenderer->Framerate())) )
                 + ( Global.VSync ? " (vsync on)" : "" );
             if( Global.iSlowMotion ) {
-                textline += " (slowmotion " + std::to_string( Global.iSlowMotion ) + ")";
+                textline += std::format( " (slowmotion {})", Global.iSlowMotion );
             }
 
             Output.emplace_back( textline, Global.UITextColor );
@@ -1545,7 +1596,7 @@ debug_panel::update_section_renderer( std::vector<text_line> &Output ) {
             Output.emplace_back("CPU:", Global.UITextColor);
 
             // thread counter
-	        textline = "Running threads: " + std::to_string(Global.threads.size() + 1);
+	        textline = std::format("Running threads: {}", Global.threads.size() + 1);
 	        Output.emplace_back(textline, Global.UITextColor);
 
 }
@@ -1609,8 +1660,7 @@ bool edit_link( coupler_physics::end_parameters &Parameters ) {
     changed = edit_value( "Yield force [kN]", link.yield, 1000.0, 10.0, 5000.0, "%.0f" ) || changed;
     link.yield = std::min( link.yield, link.ultimate );
     // the permanent stretch at which the link breaks, which is what the hardening gives
-    auto stretch { ( link.ultimate - link.yield ) / link.hardening };
-    if( edit_value( "Stretch to break [mm]", stretch, 0.001, 1.0, 200.0, "%.1f" ) ) {
+    if(auto stretch { ( link.ultimate - link.yield ) / link.hardening };  edit_value( "Stretch to break [mm]", stretch, 0.001, 1.0, 200.0, "%.1f" ) ) {
         link.hardening = std::max( ( link.ultimate - link.yield ) / stretch, 1.0 );
         changed = true;
     }
@@ -1717,7 +1767,7 @@ debug_panel::render_section_coupler() {
 }
 
 bool
-debug_panel::render_section( std::string const &Header, std::vector<text_line> const &Lines ) {
+debug_panel::render_section( std::string const &Header, std::vector<text_line> const &Lines ) const {
 
 	if( true == Lines.empty() ) { return false; }
 	if( false == ImGui::CollapsingHeader( Header.c_str() ) ) { return false; }
@@ -1756,7 +1806,6 @@ debug_panel::render_section( std::vector<text_line> const &Lines ) const {
         ImGui::PushStyleColor( ImGuiCol_Text, { line.color.r, line.color.g, line.color.b, line.color.a } );
         ImGui::TextUnformatted( line.data.c_str() );
         ImGui::PopStyleColor();
-//        ImGui::TextColored( ImVec4( line.color.r, line.color.g, line.color.b, line.color.a ), line.data.c_str() );
 	}
 	return true;
 }
@@ -1783,8 +1832,7 @@ namespace {
 template <class Names_>
 bool name_combo( char const *Label, std::string &Value, Names_ const &Names, char const *Defaultlabel, std::string_view const Defaultvalue ) {
 
-    auto const preview { Value == Defaultvalue ? std::string{ Defaultlabel } : Value };
-    if( false == ImGui::BeginCombo( Label, preview.c_str() ) ) { return false; }
+    if(auto const preview { Value == Defaultvalue ? std::string{ Defaultlabel } : Value };  false == ImGui::BeginCombo( Label, preview.c_str() ) ) { return false; }
 
     static std::vector<std::string> names; // one list per call site, as each passes its own lambda
     if( ImGui::IsWindowAppearing() ) {
@@ -1821,10 +1869,10 @@ void render_audio_device_settings() {
     changed |= name_combo( "Limiter###audiolimiter", Global.AudioLimiter,
         [] { return std::vector<std::string>{ "on", "off" }; }, "Automatic", "auto" );
 
-    auto frequency { Global.AudioFrequency > 0 ? std::to_string( Global.AudioFrequency ) : std::string{} };
-    if( name_combo( "Mixing rate###audiofrequency", frequency,
+    auto mixingRate { Global.AudioFrequency > 0 ? std::to_string( Global.AudioFrequency ) : std::string{} };
+    if( name_combo( "Mixing rate###audiofrequency", mixingRate,
             [] { return std::vector<std::string>{ "22050", "32000", "44100", "48000", "96000" }; }, "Device's", "" ) ) {
-        Global.AudioFrequency = ( frequency.empty() ? 0 : std::stoi( frequency ) );
+        Global.AudioFrequency = ( mixingRate.empty() ? 0 : std::stoi( mixingRate ) );
         changed = true;
     }
 
@@ -1861,10 +1909,10 @@ debug_panel::render_section_settings() const {
     ImGui::PopStyleColor();
     // screen space reflections
     {
-        char const *ssrlevels[] { "off", "low", "medium", "high" };
+        std::array ssrlevels{ "off", "low", "medium", "high" };
         ImGui::SliderInt( ( std::string( ssrlevels[ std::clamp( Global.gfx_ssr, 0, 3 ) ] ) + "###screenreflections" ).c_str(), &Global.gfx_ssr, 0, 3, "Reflections" );
     }
-    ImGui::SliderInt( ( std::to_string( Global.gfx_shadow_rank_cutoff ) + "###shadowrankcutoff" ).c_str(), &Global.gfx_shadow_rank_cutoff, 1, 3, "Shadow ranks" );
+    ImGui::SliderInt( std::format( "{}###shadowrankcutoff", Global.gfx_shadow_rank_cutoff ).c_str(), &Global.gfx_shadow_rank_cutoff, 1, 3, "Shadow ranks" );
     if( ImGui::SliderFloat( ( to_string( std::abs( Global.gfx_shadow_angle_min ), 2 ) + "###shadowanglecutoff" ).c_str(), &Global.gfx_shadow_angle_min, -1.0, -0.2f, "Shadow angle cutoff" ) ) {
         Global.gfx_shadow_angle_min = quantize( Global.gfx_shadow_angle_min, 0.05f );
     }
@@ -1888,19 +1936,19 @@ debug_panel::render_section_settings() const {
     ImGui::TextUnformatted( "Sound" );
     ImGui::PopStyleColor();
     // audio volume sliders
-    ImGui::SliderFloat( ( std::to_string( static_cast<int>( Global.AudioVolume * 100 ) ) + "%###volumemain" ).c_str(), &Global.AudioVolume, 0.0f, 2.0f, "Main audio volume" );
-    if( ImGui::SliderFloat( ( std::to_string( static_cast<int>( Global.VehicleVolume * 100 ) ) + "%###volumevehicle" ).c_str(), &Global.VehicleVolume, 0.0f, 1.0f, "Vehicle sounds" ) ) {
+    ImGui::SliderFloat( ( std::format("{}%###volumemain", static_cast<int>( Global.AudioVolume * 100 )) ).c_str(), &Global.AudioVolume, 0.0f, 2.0f, "Main audio volume" );
+    if( ImGui::SliderFloat( ( std::format("{}%###volumevehicle", static_cast<int>( Global.VehicleVolume * 100 )) ).c_str(), &Global.VehicleVolume, 0.0f, 1.0f, "Vehicle sounds" ) ) {
         audio::event_volume_change = true;
     }
-    if( ImGui::SliderFloat( ( std::to_string( static_cast<int>( Global.EnvironmentPositionalVolume * 100 ) ) + "%###volumepositional" ).c_str(), &Global.EnvironmentPositionalVolume, 0.0f, 1.0f, "Positional sounds" ) ) {
+    if( ImGui::SliderFloat( ( std::format("{}%###volumepositional", static_cast<int>( Global.EnvironmentPositionalVolume * 100 )) ).c_str(), &Global.EnvironmentPositionalVolume, 0.0f, 1.0f, "Positional sounds" ) ) {
         audio::event_volume_change = true;
     }
-    if( ImGui::SliderFloat( ( std::to_string( static_cast<int>( Global.EnvironmentAmbientVolume * 100 ) ) + "%###volumeambient" ).c_str(), &Global.EnvironmentAmbientVolume, 0.0f, 1.0f, "Ambient sounds" ) ) {
+    if( ImGui::SliderFloat( ( std::format("{}%###volumeambient", static_cast<int>( Global.EnvironmentAmbientVolume * 100 )) ).c_str(), &Global.EnvironmentAmbientVolume, 0.0f, 1.0f, "Ambient sounds" ) ) {
         audio::event_volume_change = true;
     }
     if (simulation::Train) {
         float val = simulation::Train->get_radiovolume();
-        if( ImGui::SliderFloat( ( std::to_string( static_cast<int>( val * 100 ) ) + "%###volumeradio" ).c_str(), &val, 0.0f, 1.0f, "Vehicle radio volume" ) ) {
+        if( ImGui::SliderFloat( ( std::format("{}%###volumeradio", static_cast<int>( val * 100 )) ).c_str(), &val, 0.0f, 1.0f, "Vehicle radio volume" ) ) {
             command_relay commandrelay;
             commandrelay.post(user_command::radiovolumeset, val, 0.0, GLFW_PRESS, 0);
         }

@@ -606,8 +606,8 @@ TEST_CASE("coupler physics: a hit on a braked train runs through it as a wave, w
 	// a wagon rolling at 15 km/h into the rear of the standing train, its brakes applied
 	train.add(definition::load("wagon"), 0, Coupling::none, 15.0, 0.3);
 
-	std::vector<double> peak(wagons, 0.0);
-	std::vector<double> started(wagons, -1.0);
+	std::vector peak(wagons, 0.0);
+	std::vector started(wagons, -1.0);
 	for (int step = 0; step < 300; ++step) {
 		train.step();
 		for (std::size_t i = 0; i < wagons; ++i) {

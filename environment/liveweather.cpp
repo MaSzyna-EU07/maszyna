@@ -61,7 +61,7 @@ void live_weather::request(glm::dvec2 const &Place)
 		return read(std::string(body.begin(), body.end()), Place);
 	});
 	m_fetch = fetch.get_future();
-	m_thread = std::thread(std::move(fetch));
+	m_thread = std::jthread(std::move(fetch));
 }
 
 void live_weather::join()

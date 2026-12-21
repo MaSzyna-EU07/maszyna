@@ -27,6 +27,8 @@ http://mozilla.org/MPL/2.0/.
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include <format>
+#include <span>
 
 namespace
 {
@@ -54,7 +56,7 @@ glm::dvec2 chord_direction(glm::dvec3 const &Start, glm::dvec3 const &End)
 
 path_ends const &ends_before(std::vector<TTrack *> const &Moving, std::vector<path_ends> const &Before, TTrack const *Track)
 {
-	return Before[static_cast<std::size_t>(std::find(Moving.begin(), Moving.end(), Track) - Moving.begin())];
+	return Before[static_cast<std::size_t>(std::ranges::find(Moving, Track) - Moving.begin())];
 }
 
 bool lies_on(int const Record, TTrack const &Track)
@@ -67,7 +69,7 @@ bool lies_on(int const Record, TTrack const &Track)
 bool covers_record(int const Record, std::vector<TTrack *> const &Moving)
 {
 	for (auto *track : simulation::Paths.sequence())
-		if (track != nullptr && false == track->m_editorremoved && track->eType == tt_Normal && false == track->m_paths.empty() && std::find(Moving.begin(), Moving.end(), track) == Moving.end() && lies_on(Record, *track))
+		if (track != nullptr && false == track->m_editorremoved && track->eType == tt_Normal && false == track->m_paths.empty() && std::ranges::find(Moving, track) == Moving.end() && lies_on(Record, *track))
 			return false;
 	return true;
 }
@@ -96,7 +98,7 @@ bool carried_rigidly(int const Record, std::vector<TTrack *> const &Tracks, std:
 	return true;
 }
 
-void measure_departure(int const Record, std::vector<TTrack *> const &Tracks, record_drift &Drift)
+void measure_departure(int const Record, std::span<TTrack *const> const Tracks, record_drift &Drift)
 {
 	auto const &records{alignment_store::records()};
 	auto const gauge{records[Record].design.norms.gauge};
@@ -134,8 +136,8 @@ std::vector<std::string> drift_notes(record_drift const &Drift)
 	if (Drift.followed > 0)
 		notes.push_back(STR("The kept design of the line went along with its paths"));
 	if (Drift.departed > 0)
-		notes.push_back(format(STR_P("%d path left the design kept in %s, by up to %.2f m: Ctrl+Z takes it back, the Plan tool (G) lays it by the design again or forgets the design",
-		                             "%d paths left the design kept in %s, by up to %.2f m: Ctrl+Z takes it back, the Plan tool (G) lays them by the design again or forgets it", Drift.departed),
+		notes.push_back(format(STR_P("%d path left the design kept in %s, by up to %.2f m: Ctrl+Z takes it back, the Plan tool (Ctrl+Shift+G) lays it by the design again or forgets the design",
+		                             "%d paths left the design kept in %s, by up to %.2f m: Ctrl+Z takes it back, the Plan tool (Ctrl+Shift+G) lays them by the design again or forgets it", Drift.departed),
 		                       Drift.departed, Drift.layer.c_str(), Drift.departure));
 	if (Drift.cant > 5.0)
 		notes.push_back(format(STR_C("The cant differs from the kept design by up to %.0f mm"), Drift.cant));
@@ -175,11 +177,47 @@ template <std::size_t Size>
 bool edit_dashed(char const *Label, std::string &Value)
 {
 	std::array<char, Size> text{};
-	std::snprintf(text.data(), text.size(), "%s", Value == "-" ? "" : Value.c_str());
+	*std::format_to_n(text.data(), static_cast<std::ptrdiff_t>(text.size()) - 1, "{}", Value == "-" ? "" : Value.c_str()).out = '\0';
 	if (false == ImGui::InputText(Label, text.data(), text.size(), ImGuiInputTextFlags_EnterReturnsTrue) && false == ImGui::IsItemDeactivatedAfterEdit())
 		return false;
 	Value = text[0] != '\0' ? text.data() : "-";
 	return true;
+}
+
+// the insert between the first switch of a double and the second one: the plain track joined to both
+template <typename Double>
+std::optional<Double> double_through(TTrack *first, TTrack *second)
+{
+	auto const start{second->m_paths.front().points[segment_data::point::start]};
+	for (auto const &[other, point] : editor_track::connected_points(*first, first->m_paths.front().points[segment_data::point::end]))
+	{
+		if (other->m_editorremoved || other->eType != tt_Normal || other->m_paths.size() != 1)
+			continue;
+		auto const &path{other->m_paths.front()};
+		auto const opposite{path.points[point.kind == editor_track::point_kind::start ? segment_data::point::end : segment_data::point::start]};
+		if (glm::distance(opposite, start) < geometry::same_point)
+			return Double{first, other, second};
+	}
+	return std::nullopt;
+}
+
+// the double switch the switch is a part of, with its insert
+template <typename Double>
+std::optional<Double> double_of_switch(TTrack const &Switch)
+{
+	if (Switch.eType != tt_Switch || Switch.m_editorremoved)
+		return std::nullopt;
+	auto const known{switch_store::named(Switch)};
+	if (false == known.has_value() || known->kind != "double" || known->parts.size() != 2)
+		return std::nullopt;
+	auto *first{simulation::Paths.find(known->parts[0])};
+	auto *second{simulation::Paths.find(known->parts[1])};
+	for (auto const *part : {first, second})
+		if (part == nullptr || part->m_editorremoved || part->eType != tt_Switch || part->m_paths.size() != 2)
+			return std::nullopt;
+	if (first == second)
+		return std::nullopt;
+	return double_through<Double>(first, second);
 }
 
 } // namespace
@@ -192,7 +230,7 @@ void editor_mode::records_watch_begin()
 	watch.moving = m_track_drag;
 	for (auto const &link : m_track_gizmo_drag.switches)
 		for (auto const &member : link.cluster)
-			if (std::find(watch.moving.begin(), watch.moving.end(), member.first) == watch.moving.end())
+			if (std::ranges::find(watch.moving, member.first) == watch.moving.end())
 				watch.moving.push_back(member.first);
 	for (auto *track : watch.moving)
 	{
@@ -219,7 +257,7 @@ void editor_mode::records_watch_end()
 	watch.active = false;
 	record_drift drift;
 	for (auto const &[record, tracks] : watch.on)
-		if (watch.whole.count(record) == 0 || false == carried_rigidly(record, tracks, watch.moving, watch.before, drift))
+		if (false == watch.whole.contains(record) || false == carried_rigidly(record, tracks, watch.moving, watch.before, drift))
 			measure_departure(record, tracks, drift);
 	auto notes{drift_notes(drift)};
 	switch_store::follow();
@@ -254,7 +292,7 @@ void editor_mode::records_to_history()
 
 // the switch is kept in the scenery with its type: of the catalogue template, of the switch of the scenery it was copied
 // from, or measured; on a curve it is an arc switch, one-sided when it diverges to the side the curve turns to
-void editor_mode::record_switch(TTrack &Track, editor_track::switch_template const &Shape)
+void editor_mode::record_switch(TTrack &Track, editor_track::switch_template const &Shape) const
 {
 	if (Track.eType != tt_Switch || Track.m_paths.size() < 2 || Track.name().empty() || scene::Layers.empty())
 		return;
@@ -268,7 +306,7 @@ void editor_mode::record_switch(TTrack &Track, editor_track::switch_template con
 }
 
 // a double switch is kept as one record of its two switches, with the type, the size and the side of the first one
-void editor_mode::record_double(TTrack &First, TTrack &Second, editor_track::switch_template const &Shape)
+void editor_mode::record_double(TTrack &First, TTrack &Second, editor_track::switch_template const &Shape) const
 {
 	if (First.eType != tt_Switch || Second.eType != tt_Switch || First.m_paths.size() < 2 || First.name().empty() || Second.name().empty() || scene::Layers.empty())
 		return;
@@ -281,7 +319,7 @@ void editor_mode::record_double(TTrack &First, TTrack &Second, editor_track::swi
 	switch_store::put(entry, alignment_store::layer_of(First));
 }
 
-void editor_mode::record_connection(connection::kind const Kind, std::vector<TTrack *> const &Switches, connection::result const &Plan, editor_track::switch_template const &Shape)
+void editor_mode::record_connection(connection::kind const Kind, std::vector<TTrack *> const &Switches, connection::result const &Plan, editor_track::switch_template const &Shape) const
 {
 	if (Switches.empty() || Switches.front()->eType != tt_Switch || Switches.front()->m_paths.size() < 2 || scene::Layers.empty())
 		return;
@@ -303,47 +341,24 @@ void editor_mode::record_connection(connection::kind const Kind, std::vector<TTr
 
 std::optional<editor_mode::double_switch> editor_mode::double_of(TTrack const &Track) const
 {
-	auto const of_switch = [](TTrack const &Switch) -> std::optional<double_switch> {
-		if (Switch.eType != tt_Switch || Switch.m_editorremoved)
-			return std::nullopt;
-		auto const known{switch_store::named(Switch)};
-		if (false == known.has_value() || known->kind != "double" || known->parts.size() != 2)
-			return std::nullopt;
-		auto *first{simulation::Paths.find(known->parts[0])};
-		auto *second{simulation::Paths.find(known->parts[1])};
-		for (auto const *part : {first, second})
-			if (part == nullptr || part->m_editorremoved || part->eType != tt_Switch || part->m_paths.size() != 2)
-				return std::nullopt;
-		if (first == second)
-			return std::nullopt;
-		auto const start{second->m_paths.front().points[segment_data::point::start]};
-		for (auto const &[other, point] : editor_track::connected_points(*first, first->m_paths.front().points[segment_data::point::end]))
-		{
-			if (other->m_editorremoved || other->eType != tt_Normal || other->m_paths.size() != 1)
-				continue;
-			auto const &path{other->m_paths.front()};
-			auto const opposite{path.points[point.kind == editor_track::point_kind::start ? segment_data::point::end : segment_data::point::start]};
-			if (glm::distance(opposite, start) < geometry::same_point)
-				return double_switch{first, other, second};
-		}
-		return std::nullopt;
-	};
 	if (Track.eType == tt_Switch)
-		return of_switch(Track);
+		return double_of_switch<double_switch>(Track);
 	if (Track.eType != tt_Normal || Track.m_editorremoved || Track.m_paths.size() != 1)
 		return std::nullopt;
 	for (auto const index : {segment_data::point::start, segment_data::point::end})
 		for (auto const &[other, point] : editor_track::connected_points(Track, Track.m_paths.front().points[index]))
 			if (other->eType == tt_Switch)
-				if (auto const found{of_switch(*other)}; found.has_value() && found->link == &Track)
+				if (auto const found{double_of_switch<double_switch>(*other)}; found.has_value() && found->link == &Track)
 					return found;
 	return std::nullopt;
 }
 
-std::optional<editor_mode::slip_set> editor_mode::slip_of(TTrack const &Track) const
+namespace
 {
-	if (Track.m_editorremoved)
-		return std::nullopt;
+
+// the record of the slip the track belongs to: of its switch, or of a switch of the slip the track between them is joined to
+std::optional<switch_store::record> slip_record_of(TTrack const &Track)
+{
 	auto const record_of = [](TTrack const &Each) -> std::optional<switch_store::record> {
 		if (Each.eType != tt_Switch || Each.m_editorremoved)
 			return std::nullopt;
@@ -357,6 +372,86 @@ std::optional<editor_mode::slip_set> editor_mode::slip_of(TTrack const &Track) c
 			for (auto const &[other, point] : editor_track::connected_points(Track, Track.m_paths.front().points[index]))
 				if (false == known.has_value())
 					known = record_of(*other);
+	return known;
+}
+
+// the switches of the slip and the tracks joined to them inside it: the joints of its tracks near the crossing are inside the slip
+std::vector<TTrack *> slip_parts_of(std::vector<TTrack *> const &Switches, glm::dvec2 const &Crossing, double const Inside)
+{
+	auto parts{Switches};
+	for (std::size_t i = 0; i < parts.size(); ++i)
+		for (auto const &path : parts[i]->m_paths)
+			for (auto const index : {segment_data::point::start, segment_data::point::end})
+			{
+				auto const &position{path.points[index]};
+				if (glm::distance(plan_of(position), Crossing) > Inside)
+					continue;
+				for (auto const &[other, point] : editor_track::connected_points(*parts[i], position))
+					if (false == other->m_editorremoved && std::ranges::find(parts, other) == parts.end())
+						parts.push_back(other);
+			}
+	return parts;
+}
+
+// the end of the path far from the crossing and not taken yet, with the way into the slip there; false when it has no direction
+bool slip_end_added(segment_data const &Path, bool const AtEnd, glm::dvec2 const &Crossing, double const Inside, std::vector<std::pair<glm::dvec3, glm::dvec2>> &Ends)
+{
+	auto const &position{Path.points[AtEnd ? segment_data::point::end : segment_data::point::start]};
+	if (glm::distance(plan_of(position), Crossing) <= Inside ||
+	    std::ranges::any_of(Ends, [&](auto const &End) { return glm::distance(End.first, position) < geometry::same_point; }))
+		return true;
+	auto const &control{Path.points[AtEnd ? segment_data::point::control2 : segment_data::point::control1]};
+	auto const into{plan_of(control != glm::dvec3{} ? control : Path.points[AtEnd ? segment_data::point::start : segment_data::point::end] - position)};
+	if (glm::length(into) < 1e-9)
+		return false;
+	Ends.emplace_back(position, glm::normalize(into));
+	return true;
+}
+
+// the ends of the slip, each with the way into the slip there; false when one of them has no direction
+bool slip_ends_of(std::vector<TTrack *> const &Parts, glm::dvec2 const &Crossing, double const Inside, std::vector<std::pair<glm::dvec3, glm::dvec2>> &Ends)
+{
+	for (auto const *part : Parts)
+		for (auto const &path : part->m_paths)
+			for (auto const atend : {false, true})
+				if (false == slip_end_added(path, atend, Crossing, Inside, Ends))
+					return false;
+	return true;
+}
+
+// the four ends in the order A where the first switch starts, B on along its first track, C the other one, D where the last switch starts;
+// false when A and D are the same end
+bool slip_order_of(std::vector<std::pair<glm::dvec3, glm::dvec2>> const &Ends, glm::dvec2 const &A, glm::dvec2 const &D, glm::dvec2 const &Along, glm::dvec2 const &Crossing, std::array<std::size_t, 4> &Order)
+{
+	auto const at = [&](glm::dvec2 const &Point) {
+		return static_cast<std::size_t>(std::ranges::min_element(Ends, [&](auto const &One, auto const &Other) { return glm::distance(plan_of(One.first), Point) < glm::distance(plan_of(Other.first), Point); }) -
+		                                Ends.begin());
+	};
+	auto const ia{at(A)};
+	auto const id{at(D)};
+	if (ia == id)
+		return false;
+	std::vector<std::size_t> others;
+	for (std::size_t i = 0; i < 4; ++i)
+		if (i != ia && i != id)
+			others.push_back(i);
+	if (others.size() != 2)
+		return false;
+	// of the other two the one farther on along the first track
+	auto const ahead = [&](std::size_t const Index) { return glm::dot(plan_of(Ends[Index].first) - Crossing, Along); };
+	auto const ib{ahead(others[0]) >= ahead(others[1]) ? others[0] : others[1]};
+	auto const ic{ib == others[0] ? others[1] : others[0]};
+	Order = {ia, ib, ic, id};
+	return true;
+}
+
+} // namespace
+
+std::optional<editor_mode::slip_set> editor_mode::slip_of(TTrack const &Track) const
+{
+	if (Track.m_editorremoved)
+		return std::nullopt;
+	auto const known{slip_record_of(Track)};
 	if (false == known.has_value())
 		return std::nullopt;
 	slip_set slip;
@@ -377,61 +472,20 @@ std::optional<editor_mode::slip_set> editor_mode::slip_of(TTrack const &Track) c
 	auto const d{plan_of(last.points[segment_data::point::start])};
 	auto const da{editor_track::end_direction(first, editor_track::point_kind::start)};
 	auto const dd{editor_track::end_direction(last, editor_track::point_kind::start)};
-	double alongfirst, alonglast;
-	if (false == geometry::lines_cross(a, da, d, dd, alongfirst, alonglast))
+	double alongfirst;
+	if (double alonglast; false == geometry::lines_cross(a, da, d, dd, alongfirst, alonglast))
 		return std::nullopt;
 	auto const crossing{a + da * alongfirst};
 	auto const inside{0.5 * glm::distance(a, crossing)};
-	slip.parts = slip.switches;
-	for (std::size_t i = 0; i < slip.parts.size(); ++i)
-		for (auto const &path : slip.parts[i]->m_paths)
-			for (auto const index : {segment_data::point::start, segment_data::point::end})
-			{
-				auto const &position{path.points[index]};
-				if (glm::distance(plan_of(position), crossing) > inside)
-					continue;
-				for (auto const &[other, point] : editor_track::connected_points(*slip.parts[i], position))
-					if (false == other->m_editorremoved && std::find(slip.parts.begin(), slip.parts.end(), other) == slip.parts.end())
-						slip.parts.push_back(other);
-			}
+	slip.parts = slip_parts_of(slip.switches, crossing, inside);
 	// its ends, each with the way into the slip there
 	std::vector<std::pair<glm::dvec3, glm::dvec2>> ends;
-	for (auto const *part : slip.parts)
-		for (auto const &path : part->m_paths)
-			for (auto const atend : {false, true})
-			{
-				auto const &position{path.points[atend ? segment_data::point::end : segment_data::point::start]};
-				if (glm::distance(plan_of(position), crossing) <= inside ||
-				    std::any_of(ends.begin(), ends.end(), [&](auto const &End) { return glm::distance(End.first, position) < geometry::same_point; }))
-					continue;
-				auto const &control{path.points[atend ? segment_data::point::control2 : segment_data::point::control1]};
-				auto const into{plan_of(control != glm::dvec3{} ? control : path.points[atend ? segment_data::point::start : segment_data::point::end] - position)};
-				if (glm::length(into) < 1e-9)
-					return std::nullopt;
-				ends.emplace_back(position, glm::normalize(into));
-			}
-	if (ends.size() != 4)
+	if (false == slip_ends_of(slip.parts, crossing, inside, ends) || ends.size() != 4)
 		return std::nullopt;
 	// A where its first switch starts, B on along its first track, D where its last switch starts, C the other one
-	auto const at = [&](glm::dvec2 const &Point) {
-		return static_cast<std::size_t>(std::min_element(ends.begin(), ends.end(), [&](auto const &One, auto const &Other) { return glm::distance(plan_of(One.first), Point) < glm::distance(plan_of(Other.first), Point); }) -
-		                                ends.begin());
-	};
-	auto const ia{at(a)};
-	auto const id{at(d)};
-	if (ia == id)
+	std::array<std::size_t, 4> order{};
+	if (false == slip_order_of(ends, a, d, da, crossing, order))
 		return std::nullopt;
-	std::vector<std::size_t> others;
-	for (std::size_t i = 0; i < 4; ++i)
-		if (i != ia && i != id)
-			others.push_back(i);
-	if (others.size() != 2)
-		return std::nullopt;
-	// of the other two the one farther on along the first track
-	auto const ahead = [&](std::size_t const Index) { return glm::dot(plan_of(ends[Index].first) - crossing, da); };
-	auto const ib{ahead(others[0]) >= ahead(others[1]) ? others[0] : others[1]};
-	auto const ic{ib == others[0] ? others[1] : others[0]};
-	std::size_t const order[]{ia, ib, ic, id};
 	for (std::size_t i = 0; i < 4; ++i)
 	{
 		slip.ends[i] = ends[order[i]].first;
@@ -440,10 +494,10 @@ std::optional<editor_mode::slip_set> editor_mode::slip_of(TTrack const &Track) c
 	return slip;
 }
 
-std::vector<TTrack *> editor_mode::slip_taken_out(slip_set const &Slip, bool const Throughs)
+std::vector<TTrack *> editor_mode::slip_taken_out(slip_set const &Slip, bool const Throughs) const
 {
 	switch_store::forget(Slip.record.name);
-	auto &style{*Slip.switches.front()};
+	auto const &style{*Slip.switches.front()};
 	auto const velocity{speed_check::path_velocity(style, 0)};
 	for (auto *part : Slip.parts)
 		editor_track::retire(*part);
@@ -481,8 +535,7 @@ std::array<segment_data, 2> editor_mode::slip_throughs(slip_set const &Slip)
 		path.points[segment_data::point::start] = Slip.ends[From];
 		path.points[segment_data::point::end] = Slip.ends[To];
 		auto const chord{plan_of(Slip.ends[To] - Slip.ends[From])};
-		auto const length{glm::length(chord)};
-		if (length > 1e-6 && std::abs(geometry::cross(Slip.into[From], chord / length)) + std::abs(geometry::cross(Slip.into[To], chord / length)) > 1e-5)
+		if (auto const length{glm::length(chord)}; length > 1e-6 && std::abs(geometry::cross(Slip.into[From], chord / length)) + std::abs(geometry::cross(Slip.into[To], chord / length)) > 1e-5)
 		{
 			auto const handle{length / 3.0};
 			auto const rise{Slip.ends[To].y - Slip.ends[From].y};
@@ -498,13 +551,12 @@ std::array<segment_data, 2> editor_mode::slip_throughs(slip_set const &Slip)
 std::vector<segment_data> editor_mode::double_paths(double_switch const &Set)
 {
 	auto link{Set.link->m_paths.front()};
-	auto const joint{Set.first->m_paths.front().points[segment_data::point::end]};
-	if (glm::distance(link.points[segment_data::point::start], joint) > glm::distance(link.points[segment_data::point::end], joint))
+	if (auto const joint{Set.first->m_paths.front().points[segment_data::point::end]}; glm::distance(link.points[segment_data::point::start], joint) > glm::distance(link.points[segment_data::point::end], joint))
 		link = geometry::reversed(link);
 	return {Set.first->m_paths[0], Set.first->m_paths[1], Set.second->m_paths[0], Set.second->m_paths[1], link};
 }
 
-void editor_mode::record_slip(std::vector<TTrack *> const &Parts, std::string const &Kind, std::string const &Type, double const Radius, double const Angle, std::string const &Base, double const Middle)
+void editor_mode::record_slip(std::vector<TTrack *> const &Parts, std::string const &Kind, std::string const &Type, double const Radius, double const Angle, std::string const &Base, double const Middle) const
 {
 	if (Parts.empty() || scene::Layers.empty())
 		return;
@@ -565,7 +617,7 @@ void editor_mode::render_switch_record(TTrack const &Track) const
 			entry.km = km * 1000.0;
 			changed = true;
 		}
-		item_tooltip("Chainage of the start of the switch; taken from the horizontal alignment kept in the scenery when the switch lies on one");
+		item_tooltip("Chainage of the start of the switch, in km (0.000: none kept). When the switch is moved, it's taken anew from the horizontal alignment kept in the scenery, or cleared off one");
 		ImGui::EndTable();
 	}
 	if (changed)

@@ -196,6 +196,12 @@ renderer.
 - Of the `rendering/opengl*` files only `openglcamera.*` and `openglmatrixstack.*` are left beside the new renderers. The shared
   `rendering/renderer.*`, `geometrybank.*`, `particles.*` and the like are used by both.
 - The shaders are in `shaders/ogl46/` and `shaders/vk14/`. `shaders/README.md` says how their SPIR-V is built.
+- Both renderers offer the same features, as far as their APIs and the hardware allow. A feature the player sees (an effect, a new
+  kind of thing drawn, an `eu07.ini` setting of the picture) goes into both, with its shaders in both trees, in the same PR. What
+  doesn't depend on the API goes into `rendering/common/`, so that both use one copy of it. Where one renderer can't have it (DLSS
+  frame generation, MetalFX, ray queries), or its part is left for a later PR, the comment of the setting in `utilities/Globals.h`
+  and the PR say which renderer has it and why, and the gap goes on the list of #1005. An optimisation of one API that doesn't
+  change the picture (`gfx.vulkan.*`, persistently mapped buffers) needn't be mirrored.
 - `master` keeps the old renderers until `staging` goes into it. A renderer change goes to `staging`, like any other change.
 
 ## Building, testing and running
@@ -209,6 +215,8 @@ later (`python3` on Linux, `py -3` on Windows where `python` isn't found):
 - `gamelog.py <log or game folder>`: the errors and warnings of a game log grouped and counted, the last lines; `--grep`
   for the matching lines only.
 - `selftest.py --script <file> --scenery <file>`: an editor self-test run by the rules below, its outcome only.
+- `gpuperf.py <log> [<log> ...]`: the gpu time of the passes of a frame from the `perf` lines of self-test logs, one column
+  per log; the views are run with `selftest.py --script tools/agent/gpuviews.txt`, in a visible window.
 - `setup_worktree.py --target <worktree>`: the submodules and DLLs a new worktree needs before it builds.
 
 The paths of each machine are not written in them: they come from options, or from the variables `EU07_BUILD_DIR`,

@@ -80,7 +80,7 @@ def lit_events(text):
     events = {}
     for name, kind in EVENT.findall(text):
         low = name.lower()
-        if low.endswith('_off') or low.endswith('off'):
+        if low.endswith(('_off', 'off')):
             events['off'] = name
         elif kind.lower() == 'multiple' and re.search(r'_(\d+)$', low):
             events[re.search(r'_(\d+)$', low).group(1)] = name
@@ -89,7 +89,14 @@ def lit_events(text):
         elif kind.lower() == 'lights' and re.search(r'^w\d+$', low):
             events['on'] = name
     # shown first, then the letters and the speeds from the lowest, the one putting it out last
-    order = lambda key: (0, 0, '') if key == 'on' else (3, 0, '') if key == 'off' else (2, int(key), '') if key.isdigit() else (1, 0, key)
+    def order(key):
+        if key == 'on':
+            return (0, 0, '')
+        if key == 'off':
+            return (3, 0, '')
+        if key.isdigit():
+            return (2, int(key), '')
+        return (1, 0, key)
     return {key: events[key] for key in sorted(events, key=order)}
 
 
@@ -103,7 +110,7 @@ def header(sign, name, description, place, events=None):
 
 
 def made_text(entry, eol):
-    file, sign, name, source, model, suffix, description = entry
+    _, sign, name, source, model, suffix, description = entry
     body = [
         '//-- %s skopiowany z %s przez tools/editor/indicator_headers.py: model ma swoje położenie względem stopy semafora' % (name, source),
         '//-- p1=nazwa semafora, p2,p3,p4=położenie jak semafora, p5=obrót jak semafora, p6,p7=pochylenie (0)',
@@ -142,7 +149,12 @@ def main():
     for entry in MADE:
         path = os.path.join(root, entry[0])
         content = made_text(entry, '\r\n').encode('cp1250')
-        state = 'new' if not os.path.isfile(path) else ('same' if load(path) == content else 'changed')
+        if not os.path.isfile(path):
+            state = 'new'
+        elif load(path) == content:
+            state = 'same'
+        else:
+            state = 'changed'
         made.append((entry[0], content, state))
         print('%-18s %-4s foot %s (%s)' % (entry[0], entry[1], entry[4].split()[5], state))
     print('described: %d, made: %d' % (len(described), len([m for m in made if m[2] != 'same'])))

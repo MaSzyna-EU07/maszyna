@@ -39,9 +39,20 @@ void addIndices( std::vector<std::uint16_t> &Indices, std::uint16_t &Index, int 
     }
 }
 
+// the u of a point of a row: the first and the last row are shifted by half a step to deal with the limitation of mapping onto triangles
+float rowU( float const Longitude, int const I, int const Latitudes, float const Halfstep ) {
+
+    if( I == 0 ) {
+        return Longitude + Halfstep;
+    }
+    if( I == Latitudes ) {
+        return Longitude - Halfstep;
+    }
+    return Longitude;
+}
+
 } // namespace
 
-// TODO: release allocated resources
 opengl46_precipitation::~opengl46_precipitation() = default;
 
 void
@@ -57,7 +68,7 @@ opengl46_precipitation::create( int const Tesselation ) {
 	// create geometry chunk
     auto const latitudes { 3 }; // just a cylinder with end cones
     auto const longitudes { Tesselation };
-    auto const longitudehalfstep { 0.5f * static_cast<float>( 2.0 * M_PI * 1.f / longitudes ) }; // for crude uv correction
+    auto const longitudehalfstep { 0.5f * static_cast<float>( 2.0 * std::numbers::pi * 1.f / longitudes ) }; // for crude uv correction
 
     std::uint16_t index = 0;
 
@@ -66,28 +77,22 @@ opengl46_precipitation::create( int const Tesselation ) {
 
         for( int i = 0; i <= latitudes; ++i ) {
 
-            auto const latitude{ static_cast<float>( M_PI * ( -0.5f + (float)( i ) / latitudes ) ) };
+            auto const latitude{ static_cast<float>( std::numbers::pi * ( -0.5f + (float)( i ) / latitudes ) ) };
             auto const z{ std::sin( latitude ) };
             auto const zr{ std::cos( latitude ) };
 
             for( int j = 0; j <= longitudes; ++j ) {
                 // NOTE: for the first and last row half of the points we create end up unused but, eh
-                auto const longitude{ static_cast<float>( 2.0 * M_PI * (float)( j ) / longitudes ) };
+                auto const longitude{ static_cast<float>( 2.0 * std::numbers::pi * (float)( j ) / longitudes ) };
                 auto const x{ std::cos( longitude ) };
                 auto const y{ std::sin( longitude ) };
                 // NOTE: cartesian to opengl swap would be: -x, -z, -y
                 m_vertices.emplace_back( glm::vec3( -x * zr, -z * heightfactor, -y * zr ) * radius );
                 // uvs
                 // NOTE: first and last row receives modified u values to deal with limitation of mapping onto triangles
-                auto u = longitude;
-                if( i == 0 ) {
-                    u = longitude + longitudehalfstep;
-                }
-                else if( i == latitudes ) {
-                    u = longitude - longitudehalfstep;
-                }
+                auto const u = rowU( longitude, i, latitudes, longitudehalfstep );
                 m_uvs.emplace_back(
-                    u / ( 2.0 * M_PI ) * radius,
+                    u / ( 2.0 * std::numbers::pi ) * radius,
                     1.f - (float)( i ) / latitudes * radius * heightfactor * 0.5f / verticaltexturestretchfactor );
 
                 addIndices( m_indices, index, i, j, latitudes, longitudes );

@@ -9,14 +9,24 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <cstdint>
+#include <functional>
 #include <limits>
+#include <optional>
+#include <string>
+#include <utility>
 #include <vector>
 
 #include "utilities/Classes.h"
 #include "model/material.h"
 #include "model/vertex.h"
 #include "rendering/geometrybank.h"
+#include "scene/prefabblocks.h"
 #include "../utilities/uuid.hpp"
+
+namespace gfx {
+struct CompactMesh;
+}
 
 struct lighting_data {
 
@@ -63,8 +73,6 @@ struct bounding_area {
         deserialize( std::istream &Input, bool const Preserveradius = true );
 };
 
-//using group_handle = std::size_t;
-
 struct node_data {
 
     double range_min { 0.0 };
@@ -108,6 +116,14 @@ public:
         // drawn pulled towards the camera in the depth buffer, over the surface it lies on: the photos of the editor laid on the
         // terrain. not kept by serialize()
         bool decal { false };
+        // the shape comes from a terrain file (_ter.scm, .txtf), whose shapes the height layer is made of (world.terrain, while the
+        // tape is recorded). not kept by serialize()
+        bool terrain { false };
+        // the shapes of template instances among its vertices, as the loader placed them, in the order of their vertices
+        // (world.terrain.prefabs, while the tape is recorded). not kept by serialize()
+        std::vector<scene::prefab_blocks::Piece> pieces;
+        // the planes of the clumps of grass (ClassicGrassClumps), drawn only beyond the reach of the blades. not kept by serialize()
+        bool clumpPlanes { false };
     // methods:
         // sends content of the struct to provided stream
         void
@@ -140,9 +156,27 @@ public:
     // adds content of provided node to already enclosed geometry. returns: true if merge could be performed
     bool
         merge( shape_node &Shape );
-    // generates renderable version of held non-instanced geometry in specified geometry bank
+    // generates renderable version of held non-instanced geometry in specified geometry bank. nothing for a shape made already
+    // (CreateGeometry())
     void
         create_geometry( gfx::geometrybank_handle const &Bank );
+    // the welded compact mesh of the triangles of the shape, as create_geometry() makes it in the compact layout. returns: false
+    // when they can't be made so (rendering/compactmesh.h)
+    bool
+        MakeCompactMesh( gfx::CompactMesh &Mesh ) const;
+    // generates the renderable geometry from the compact mesh of the shape (MakeCompactMesh(), or the block of the cache of the
+    // shapes that kept it, scene/shapeblocks.h) and lets go of the vertices
+    void
+        CreateGeometry( gfx::geometrybank_handle const &Bank, gfx::CompactMesh &Mesh );
+    // the geometry of the shape is an empty chunk of a streamed bank, whose data the bank takes from the block of the cache of the shapes
+    // (world.streaming, basic_section::StreamsShapes())
+    void
+        CreateStreamedGeometry( gfx::geometrybank_handle const &Bank );
+    // whether the shapes go to the renderer in the compact layout (gfx.geometry.compact, a renderer which keeps it): in banks of their
+    // own then, as a bank is drawn in the compact layout only when all its chunks are of it
+    static
+    bool
+        CompactGeometry();
     // calculates shape's bounding radius
     void
 	    compute_radius();
@@ -168,9 +202,36 @@ public:
     // geometry made in more than one detail)
     void
         range( double const Min, double const Max );
+    // the triangles keyOf gives a key for, moved out of the shape into shapes of their own, one a key, of the same look and range;
+    // the shape keeps the rest. nothing moves out of a shape made already, nor of one whose vertices carry data of their own
+    std::vector<shape_node>
+        SplitOff( std::function<std::optional<std::int64_t>( world_vertex const *triangle )> const &keyOf );
     // notes the terrain file the shape comes from
     void
         source_file( std::uint16_t const Reference ) { m_data.terrainfile = Reference; }
+    // notes whether the shape comes from a terrain file the height layer is made of
+    void
+        terrain( bool const Terrain ) { m_data.terrain = Terrain; }
+    // notes that the shape holds the planes of clumps of grass (ClassicGrassClumps)
+    void
+        ClumpPlanes() { m_data.clumpPlanes = true; }
+    // the shape as the cache of the shapes keeps it when that holds the shapes of a section whole (world.terrain): its name and its
+    // data without the vertices, the geometry made of its mesh in the block (CreateGeometry())
+    shape_node &
+        Restore( std::string Name, shapenode_data Data );
+    // the shape as it went into the spill of the first load (world.streaming, scene/shapespill.h): its name and its data, the vertices
+    // included, as they were
+    void
+        Unspill( std::string Name, shapenode_data Data ) {
+            m_name = std::move( Name );
+            m_data = std::move( Data ); }
+    // whether the shape was made by Restore(): its ground is the section's ground of the logic then (basic_section::StoredGround())
+    bool
+        Restored() const {
+            return restored; }
+    std::string const &
+        Name() const {
+            return m_name; }
     // data access
     shapenode_data const &
         data() const;
@@ -182,6 +243,7 @@ private:
 // members
     std::string m_name;
     shapenode_data m_data;
+    bool restored { false }; // see Restored()
 };
 
 // set visibility
@@ -314,55 +376,6 @@ lines_node::data() const {
 }
 
 
-/*
-// holds geometry for specific piece of track/road/waterway
-class path_node {
-
-    friend class basic_region; // region might want to modify node content when it's being inserted
-
-public:
-// types
-    // TODO: enable after track class refactoring
-    struct pathnode_data {
-        // placement and visibility
-        bounding_area area; // bounding area, in world coordinates
-        bool visible { true }; // visibility flag
-        // material data
-        material_handle material_1 { 0 };
-        material_handle material_2 { 0 };
-        lighting_data lighting;
-        TEnvironmentType environment { e_flat };
-        // geometry data
-        std::vector<world_vertex> vertices; // world space source data of the geometry
-        glm::dvec3 origin; // world position of the relative coordinate system origin
-        using geometryhandle_sequence = std::vector<geometry_handle>;
-        geometryhandle_sequence geometry_1; // geometry chunks textured with texture 1
-        geometryhandle_sequence geometry_2; // geometry chunks textured with texture 2
-    };
-// methods
-    // restores content of the node from provded input stream
-    // TODO: implement
-    path_node &
-        deserialize( cParser &Input, node_data const &Nodedata );
-    // binds specified track to the node
-    // TODO: remove after track class refactoring
-    void
-        path( TTrack *Path ) {
-            m_path = Path; }
-    TTrack *
-        path() {
-            return m_path; }
-
-private:
-// members
-
-//    // TODO: enable after track class refactoring
-//    pathnode_data m_data;
-
-    TTrack * m_path;
-};
-*/
-
 
 
 // changes whenever a node is shown or hidden, or a model instance stops being drawn along with other instances of its
@@ -438,6 +451,7 @@ public:
     bool m_preview { false }; // the node was made by the editor to show an include it placed or changed, and is replaced when the include changes
     bool m_catenary { false }; // a part the catenary assembled (world/catenary_scene.cpp): it's changed by the catenary tool, not edited as a node
     bool m_generated { false }; // made by the game while it runs (the moths at the lamps, rendering/common/moths.cpp): not edited, not saved
+    bool m_animal { false }; // an animal the game puts and moves about (world/deer.cpp): left out of the sky occlusion
     scene::layer_handle m_layer { null_handle }; // scenery layer this node belongs to, if any
     // include of an *.inc template which defines the node; 0 if the node is defined directly by a scenery layer file.
     // such nodes can't be rewritten one by one on scenery save. set only for scenery opened for editing

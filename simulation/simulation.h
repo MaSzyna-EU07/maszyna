@@ -32,12 +32,12 @@ class state_manager {
 public:
 // methods
     void
-        init_scripting_interface();
+        init_scripting_interface() const;
     // legacy method, calculates changes in simulation state over specified time
     void
         update( double Deltatime, int Iterationcount );
     void
-        update_clocks();
+        update_clocks() const;
     void
         update_scripting_interface();
     // process input commands
@@ -48,7 +48,7 @@ public:
 	    create_model(const std::string &src, const std::string &name, const glm::dvec3 &position, scene::layer_handle Layer = null_handle);
 	// places the vehicles, given as their node statements, as a trainset on the path. returns: the vehicles made
 	std::vector<TDynamicObject *>
-	    insert_trainset(std::string const &Name, TTrack *Path, double const Offset, std::string const &Vehicles, bool const Reversed = false);
+	    insert_trainset(std::string const &Name, TTrack *Path, double const Offset, std::string const &Consist, bool const Reversed = false);
 	// places the trainsets of the definition, written as in a scenery file (trainset ... endtrainset), at the start of the next
 	// update of the simulation. a script can ask for it while the vehicles are being updated, or while the scenery loads
 	void
@@ -66,13 +66,13 @@ public:
 	    rebuild_include(scene::instance_handle Instance, std::vector<TAnimModel *> &Retired);
 	// delete TAnimModel instance
 	void
-	    delete_model(TAnimModel *model);
+	    delete_model(TAnimModel *model) const;
 	// gives TAnimModel instance another name; empty text leaves it without one. returns: false if another instance uses the name
 	bool
-	    rename_model(TAnimModel *model, std::string const &name);
+	    rename_model(TAnimModel *model, std::string const &name) const;
 	// delete TEventLauncher instance
 	void
-	    delete_eventlauncher(TEventLauncher *launcher);
+	    delete_eventlauncher(TEventLauncher *launcher) const;
 	// starts deserialization from specified file, returns context pointer on success, throws otherwise
 	std::shared_ptr<deserializer_state>
 	    deserialize_begin(std::string const &Scenariofile);
@@ -101,7 +101,7 @@ public:
     // an event of one vehicle reads the cell of that vehicle. a scenery declares those it wants: nothing is made at the
     // start, where a node made would take a draw of the random numbers and change every run
     void
-        report_derailment( TDynamicObject const &Vehicle, derailment::notice const &Notice );
+        report_derailment( TDynamicObject const &Vehicle, derailment::notice const &Notice ) const;
     // name of the memory cell and of the event of a derailment of any vehicle
     static constexpr std::string_view derailment_name { "__simulation.derailment" };
     // the vehicle hit a buffer stop (physics/bufferstop.h): the scenery's memory cells __simulation.bufferstop and
@@ -109,7 +109,7 @@ public:
     // outcome) at once, then its events of those names run, the vehicle their activator. as for a derailment, the
     // scenery declares those it wants, nothing is made otherwise
     void
-        report_buffer_stop( TDynamicObject const &Vehicle, bufferstop::notice const &Notice );
+        report_buffer_stop( TDynamicObject const &Vehicle, bufferstop::notice const &Notice ) const;
     // name of the memory cell and of the event of a hit on any buffer stop
     static constexpr std::string_view bufferstop_name { "__simulation.bufferstop" };
     // the vehicle ran through the switch (world/switchfork.h) at the Speed [km/h]: the scenery which asked for it. its
@@ -117,7 +117,7 @@ public:
     // pushed over to, then its event of that name runs, the vehicle its activator. the events <switch>:forced+ and
     // <switch>:forced- of the scenery run as they always did. as with the derailment, nothing is made at the start
     void
-        report_run_through( TTrack const &Switch, TDynamicObject const &Vehicle, double Speed );
+        report_run_through( TTrack const &Switch, TDynamicObject const &Vehicle, double Speed ) const;
     static constexpr std::string_view run_through_name { "__simulation.runthrough" };
 
 private:
@@ -129,7 +129,9 @@ private:
     state_serializer m_serializer;
     std::vector<std::string> m_queuedtrainsets; // definitions of the trainsets to be placed at the next update
     struct {
-        std::shared_ptr<TMemCell> weather, time, date;
+        std::shared_ptr<TMemCell> weather;
+        std::shared_ptr<TMemCell> time;
+        std::shared_ptr<TMemCell> date;
         // the weather report last written to __simulation.metar, to tell when something else changed it
         std::string metar;
     } m_scriptinginterface;

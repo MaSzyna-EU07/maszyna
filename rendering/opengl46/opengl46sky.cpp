@@ -90,7 +90,7 @@ void opengl46_sky::init()
 	m_atmosphere_ubo->update(m_light.atmosphere());
 }
 
-void opengl46_sky::bind()
+void opengl46_sky::bind() const
 {
 	m_sky_ubo->bind_uniform();
 	m_atmosphere_ubo->bind_uniform();

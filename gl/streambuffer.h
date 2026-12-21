@@ -113,7 +113,7 @@ namespace gl
 			update(&Data, static_cast<GLsizeiptr>(sizeof(Data)));
 		}
 		// binds the block written last (to a new context)
-		void bind_uniform();
+		void bind_uniform() const;
 		// call at the start of a frame: the last block is copied to the buffer of the new frame and bound, so nothing drawn in
 		// it reads a buffer the frame doesn't fence
 		void next_frame();

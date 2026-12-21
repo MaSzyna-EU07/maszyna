@@ -13,12 +13,15 @@ http://mozilla.org/MPL/2.0/.
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 #include <glm/glm.hpp>
 
 #include "rendering/geometrybank.h"
+#include "rendering/grasskind.h"
 
 // heightmap terrain: the ground of a scenery as a grid of square chunks of heights, kept in the folder
 // terrain/<name>/ of the simulator: a description of the terrain (terrain.yaml) and pack files (.tch, terrain chunks)
@@ -185,6 +188,9 @@ struct surface_patch
 	std::string shape;
 	// the 3D grass under a painted surface: -2 left as it grows, -1 taken away, 0 or more: that kind of the grass palette grown there
 	int grass{-2};
+	// a cultivated field: the tramlines and the headland painted over it and the stalks sown, as the Fields of the editor laid
+	// it out, "tram=24 angle=12.5 head=18 drift=0.8 soil=uprawy/zbronowane dens=550"; empty: not a field
+	std::string field;
 
 	// height kept at specified point, interpolated between the points of the grid; false out of the grid
 	bool height(double X, double Z, double &Height) const;
@@ -250,7 +256,8 @@ class modifier_shape
   private:
 	modifier const &m_modifier;
 	double m_widest{0.0};
-	glm::dvec2 m_min{0.0}, m_max{0.0};
+	glm::dvec2 m_min{0.0};
+	glm::dvec2 m_max{0.0};
 	double m_cell{16.0};
 	std::vector<std::pair<std::uint64_t, std::uint32_t>> m_grid; // (cell key, segment), sorted
 };
@@ -263,6 +270,22 @@ struct layer_def
 	float size{0.f};
 	float rotation{0.f}; // degrees the textures are turned by, counterclockwise seen from above
 };
+
+// the shape of the plants of a kind of grass. new kinds are added at the end: the number is written in terrain.yaml (by name)
+enum class grass_archetype
+{
+	blade, // a blade of grass, narrowing to its tip
+	cereal, // a stalk with an ear on top (wheat)
+	awned, // an ear with awns, hanging as much as the droop says (barley, rye)
+	panicle, // a stalk with loose spikelets hanging around its top (oats)
+	rape, // a stalk with a cap of flowers or of pods on top
+	stubble, // a stalk cut flat, the cut end lighter
+	straw, // a stalk lying on the ground
+	count
+};
+// the name of an archetype in terrain.yaml, and back (blade for a name not known)
+std::string_view grass_archetype_name(grass_archetype Archetype);
+grass_archetype grass_archetype_of(std::string_view Name);
 
 // kind of grass of the grass palette: blades the renderer makes up where the grass is painted
 struct grass_def
@@ -277,10 +300,22 @@ struct grass_def
 	float bend{0.3f}; // how far the tips lean over, share of the height
 	glm::vec3 dry{0.74f, 0.66f, 0.40f}; // colour of the tips dried out, in autumn and winter, sRGB 0..1
 	float seasonal{1.f}; // how much the kind follows the seasons: 0 the same all year, 1 fully
+	// the plant; a blade (the default) with none of the following is the grass as it always was
+	grass_archetype archetype{grass_archetype::blade};
+	glm::vec3 head{0.f}; // colour of the ear, the panicle, the flowers or the cut end, sRGB 0..1
+	float head_length{0.f}; // metres, of the ear (the panicle, the cap of flowers)
+	float head_width{0.f}; // metres, of the ear (a flower, a spikelet)
+	float head_droop{0.f}; // how the ear bows: 0 upright .. 1 hanging down
+	float awns{0.f}; // metres, of the awns over the ear
+	float translucency{0.f}; // 0..1, how much the light of the sun comes through the leaves seen against it
+	float sheen{0.f}; // 0..1, the sheen of the wax and the awns at grazing angles
+	float reach{0.f}; // metres the kind is drawn up to (times gfx.grass.crops); 0: as far as the grass is
 };
 
 // a few kinds to start the palette with
 std::vector<grass_def> const &grass_presets();
+// a kind of the grass palette as the renderer takes it
+gfx::grass_kind GrassKind(grass_def const &kind);
 
 // description of the terrain, terrain.yaml
 struct manifest
@@ -303,6 +338,20 @@ struct manifest
 std::size_t constexpr patches_inline{200};
 // smooth noise of -1..1 in waves of about Scale metres, the same at the same place every time; Channel gives another one
 double natural_noise(double X, double Z, double Scale, int Channel);
+// a probe of SlopeKeptAlong(): the height of the ground there and, where it is known, the place in the world
+struct SlopeProbe
+{
+	double ground{0.0};
+	std::optional<glm::dvec2> at; // x, z
+};
+// how far out of the edge of the formation the ground keeps to the slopes of the modifier along a ray: the farthest of Step,
+// 2 Step, ... (Steps of them) at which the ground lies within Tolerance of the slope as modifier_shape::evaluate() shapes it, the
+// bend into the formation and the soft foot included; 0 if not at the first. Fill: an embankment, the slope going down from
+// Formation. Probe gives the ground at an offset out of the edge, nothing where there is none. The natural shape of the modifier
+// is judged by its noise at the place of the probe, where the probe gives it, and anywhere between the gentlest and the steepest
+// slope it lets be where it doesn't
+double SlopeKeptAlong(modifier const &Modifier, double Formation, bool Fill, double Tolerance, int Steps, double Step,
+                      std::function<std::optional<SlopeProbe>(double)> const &Probe);
 bool load_patches(std::string const &Path, std::vector<surface_patch> &Patches);
 bool save_patches(std::string const &Path, std::vector<surface_patch> const &Patches);
 bool load_manifest(std::string const &Path, manifest &Manifest, std::string *Error = nullptr);
@@ -326,6 +375,11 @@ bool save_manifest(std::string const &Path, manifest const &Manifest, std::strin
 //   'SPLT' paint weights: uint8 per sample per used layer, planar
 //   'HOLE' holes: uint16 samples less one, then uint8 per sample (255: cut)
 //   'GRAS' grass: uint16 samples less one, uint16 kinds[4], then uint8 density per sample per used kind, planar
+// the heights as the 'HGHT' slice holds them, appended to Out: the encoding, then the values
+void encode_heights(std::vector<float> const &Heights, std::vector<std::uint8_t> &Out);
+// Count heights of the data of an 'HGHT' slice. returns: false when the data isn't that of Count heights
+bool decode_heights(std::vector<std::uint8_t> const &Data, std::size_t const Count, std::vector<float> &Out);
+
 class pack_file
 {
   public:
@@ -372,7 +426,8 @@ struct mesh
 	gfx::index_array indices;
 	float radius{0.f}; // from the centre of the vertices
 	glm::dvec3 centre{0.0};
-	glm::dvec3 low{0.0}, high{0.0}; // world bounds of the grid, the skirts included
+	glm::dvec3 low{0.0};
+	glm::dvec3 high{0.0}; // world bounds of the grid, the skirts included
 	// the chunk has holes: the cells cut out are left out of the indices (their triangles made empty, so the count of the
 	// indices is the same as without the holes), the indices are its own
 	bool cut{false};

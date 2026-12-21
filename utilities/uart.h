@@ -2,6 +2,9 @@
 
 #include <libserialport.h>
 #include "input/command.h"
+#include "utilities/stringhash.h"
+class cParser;
+#include <unordered_map>
 
 extern const char* const uart_baudrates_list[];
 extern const size_t uart_baudrates_list_num;
@@ -93,6 +96,8 @@ private:
     using input_pin_t = std::tuple<std::size_t, input_type_t, user_command, user_command>;
     using inputpin_sequence = std::vector<input_pin_t>;
 
+    // takes the binding from the entry, if it holds one
+    void add_binding( cParser &Entry, std::unordered_map<std::string, user_command, string_hash, std::equal_to<>> const &Commands, std::unordered_map<std::string, input_type_t, string_hash, std::equal_to<>> const &Types );
     bool setup_port();
     void find_ports();
 

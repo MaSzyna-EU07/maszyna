@@ -21,6 +21,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/MemCell.h"
 #include "world/Segment.h"
 #include "world/Track.h"
+#include "world/worldgeometry.h"
 
 #include <algorithm>
 #include <cmath>
@@ -92,7 +93,7 @@ bool stepOn(RoutePlace &At)
 	{
 		// run onto from the frog: the path it came off
 		auto const &nexts{extension->pNexts};
-		if (auto const *found{std::ranges::find(nexts, At.track)}; found != std::end(nexts))
+		if (auto const found{std::ranges::find(nexts, At.track)}; found != std::end(nexts))
 			path = static_cast<int>(found - std::begin(nexts));
 	}
 	auto const *previous{At.track};
@@ -213,23 +214,23 @@ std::vector<RouteEvent> eventsOf(RoutePlace const &At, double const To, double c
 	auto const &segment{segmentOf(*At.track, At.path)};
 	auto const low{std::min(At.offset, To)};
 	auto const high{std::max(At.offset, To)};
-	for (auto const &entry : list)
+	for (auto const &[name, linked] : list)
 	{
-		if (entry.second == nullptr)
+		if (linked == nullptr)
 			continue;
-		auto const *event{readEvent(*entry.second)};
-		auto routeEvent{RouteEventOf(event->input_command(), event->input_value(1), event->input_value(2), 0.0)};
+		auto const *trackEvent{readEvent(*linked)};
+		auto routeEvent{RouteEventOf(trackEvent->input_command(), trackEvent->input_value(1), trackEvent->input_value(2), 0.0)};
 		if (false == routeEvent.has_value())
 			continue;
 		// SetProximityVelocity put by a sign (W 9, W 14) announces a limit; only that of a memory cell is a crossing warning disc,
 		// as only a getvalues event is a signal for the AI
-		if (event->input_command() == TCommandType::cm_SetProximityVelocity && typeid(*event) != typeid(getvalues_event))
+		if (trackEvent->input_command() == TCommandType::cm_SetProximityVelocity && typeid(*trackEvent) != typeid(getvalues_event))
 			continue;
 		// a signal is where its memory cell is, by the route: past the end of the track of its event, if it stands beyond it
-		auto const at{offsetOn(segment, event->input_location())};
+		auto const at{offsetOn(segment, trackEvent->input_location())};
 		if (at < low - kEndTolerance || at > high + kEndTolerance)
 			continue;
-		auto const nearest{NearestOnRoute({At.track, At.path, at, At.way}, event->input_location())};
+		auto const nearest{NearestOnRoute({At.track, At.path, at, At.way}, trackEvent->input_location())};
 		auto const place{Walked + std::abs(at - At.offset) + nearest.shift};
 		// one whose cell stands behind the start of the walk is passed already
 		if (place < -kEndTolerance)
@@ -251,8 +252,7 @@ void markersOf(RouteFacts &Facts, RoutePlace const &At, double const To, double 
 	auto const high{std::max(At.offset, To)};
 	for (auto const *point : *points)
 	{
-		auto const &definition{point->Definition()};
-		if (definition.system != physics::AtpSystem::etcs || definition.kind != kEtcsMarkerKind || false == point->ReadBy(At.way > 0))
+		if (auto const &definition{point->Definition()}; definition.system != physics::AtpSystem::etcs || definition.kind != kEtcsMarkerKind || false == point->ReadBy(At.way > 0))
 			continue;
 		if (point->Offset() < low - 0.5 || point->Offset() > high + 0.5)
 			continue;
@@ -266,11 +266,15 @@ void alongTrack(RouteFacts &Facts, RoutePlace const &At, double const To, double
 	auto *track{At.track};
 	auto const velocity{track->VelocityGet()};
 	Facts.trackSpeeds.emplace_back(Walked, velocity > 0.0 ? velocity : 0.0);
+	// run onto from the frog along the path it came off, from the blades along the one it is set to
+	if (auto const path{At.path >= 0 ? At.path : track->GetSwitchState()}; track->eType == tt_Switch && path > 0)
+		Facts.divergingSwitches.push_back(Walked);
 	auto const &segment{segmentOf(*track, At.path)};
 	if (auto const run{std::abs(To - At.offset)}; run > 1.0)
 	{
-		// in whole per mille, as the track tells it: a new gradient only where it changes
-		auto const rise{pointOn(segment, To).y - pointOn(segment, At.offset).y};
+		// in whole per mille, as the track tells it: a new gradient only where it changes. the rise along the vertical of the body, which y
+		// of the world is only on the plane
+		auto const rise{world_geometry::height_above_body(pointOn(segment, To)) - world_geometry::height_above_body(pointOn(segment, At.offset))};
 		auto const gradient{std::round(rise / run * 1000.0)};
 		if (Facts.gradients.empty() || Facts.gradients.back().gradient != gradient)
 			Facts.gradients.push_back({Walked, gradient});
@@ -292,8 +296,10 @@ void eventsBehind(RouteFacts &Facts, RoutePlace const &Start)
 	back.way = -Start.way;
 	// [m] from the place back to the end of the track it is on
 	auto behind{Start.way > 0 ? Start.offset : segmentOf(*Start.track, Start.path).GetLength() - Start.offset};
-	for (int tracks = 0; tracks < kMostTracks && behind < kSignalSearch && stepOn(back); ++tracks)
+	for (int tracks = 0; tracks < kMostTracks; ++tracks)
 	{
+		if (false == (behind < kSignalSearch) || false == stepOn(back))
+			break;
 		auto const length{segmentOf(*back.track, back.path).GetLength()};
 		// the track behind, walked the way the train runs: from its end farther from the place to the one nearer
 		RoutePlace const along{back.track, back.path, back.way > 0 ? length : 0.0, -back.way};
@@ -636,8 +642,9 @@ physics::EtcsMessage BaliseMessage(TrackPointDefinition const &Balise, RouteRequ
 		return message;
 	physics::EtcsLevelTransition transition;
 	transition.level = order->level;
+	transition.alternatives = order->alternatives;
 	transition.at = std::max(order->distance - Request.ahead, 0.0);
-	if (order->level == physics::EtcsLevel::level2)
+	if (order->Orders(physics::EtcsLevel::level2))
 		transition.rbc = std::to_string(order->rbc);
 	transition.acknowledgeWindow = order->acknowledge;
 	message.levelTransition = transition;

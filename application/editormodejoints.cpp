@@ -31,6 +31,7 @@ http://mozilla.org/MPL/2.0/.
 #include <map>
 #include <set>
 #include <tuple>
+#include <array>
 
 namespace
 {
@@ -182,7 +183,7 @@ void joints_tool::joints_start()
 	}
 	std::set<TTrack const *> const queued(state.queue.begin(), state.queue.end());
 	for (auto const &place : m_ground.nmt_track_places(kModelStep))
-		if (place.shapes && queued.count(place.track) > 0)
+		if (place.shapes && queued.contains(place.track))
 		{
 			if (state.places.empty() || state.places.back().track != place.track || state.places.back().path != place.path || state.places.size() - state.runs.back().first >= kModelRun)
 				state.runs.emplace_back(state.places.size(), state.places.size());
@@ -209,7 +210,8 @@ bool joints_tool::joints_model()
 			Max = glm::max(Max, at + kBridgeReach);
 		}
 	};
-	glm::dvec2 low, high;
+	glm::dvec2 low;
+	glm::dvec2 high;
 	// all of it asked for once, then the runs looked over in turn as their squares come
 	if (false == state.model_asked)
 	{
@@ -227,7 +229,7 @@ bool joints_tool::joints_model()
 			return false;
 		++state.run_next;
 	}
-	std::vector<double> differences(state.places.size(), std::numeric_limits<double>::quiet_NaN());
+	std::vector differences(state.places.size(), std::numeric_limits<double>::quiet_NaN());
 	std::vector<double> known;
 	for (std::size_t i = 0; i < state.places.size(); ++i)
 		if (double height; m_ground.terrain_model().height(state.places[i].position.x, state.places[i].position.z, height))
@@ -238,7 +240,7 @@ bool joints_tool::joints_model()
 	auto shift{0.0};
 	if (false == m_ground.terrain_model_fitted() && false == known.empty())
 	{
-		std::nth_element(known.begin(), known.begin() + known.size() / 2, known.end());
+		std::ranges::nth_element(known, known.begin() + known.size() / 2);
 		if (std::abs(known[known.size() / 2]) > kUnfitted)
 			shift = known[known.size() / 2];
 	}
@@ -251,7 +253,9 @@ bool joints_tool::joints_model()
 		{
 			auto route{editor_track::run_route(*Place.track, kBridgeReach)};
 			auto samples{editor_track::sample_route(route, 1.0)};
-			std::vector<double> chainages, heights, ground;
+			std::vector<double> chainages;
+			std::vector<double> heights;
+			std::vector<double> ground;
 			for (auto const &sample : samples)
 			{
 				chainages.push_back(sample.chainage);
@@ -408,7 +412,7 @@ void joints_tool::live_update()
 {
 	auto &live{m_live};
 	auto const gone = [](TTrack const *Track) { return Track != nullptr && Track->m_editorremoved; };
-	std::erase_if(live.issues, [&](joint_issue const &Issue) { return gone(Issue.track) || gone(Issue.other); });
+	std::erase_if(live.issues, [&gone](joint_issue const &Issue) { return gone(Issue.track) || gone(Issue.other); });
 	if (live.pending.empty() || ImGui::IsMouseDown(ImGuiMouseButton_Left) || ImGui::IsMouseDown(ImGuiMouseButton_Right))
 		return;
 	// the joints of a track changed are looked at again, from its side and from the side of the tracks it joins
@@ -425,7 +429,7 @@ void joints_tool::live_update()
 						checked.insert(connection.first);
 	}
 	live.pending.clear();
-	std::erase_if(live.issues, [&](joint_issue const &Issue) { return checked.contains(Issue.track) || checked.contains(Issue.other); });
+	std::erase_if(live.issues, [&checked](joint_issue const &Issue) { return checked.contains(Issue.track) || checked.contains(Issue.other); });
 	std::set<std::pair<end_key, end_key>> seen;
 	for (auto *track : checked)
 		joints_check(*track, live.issues, seen, false);
@@ -449,7 +453,7 @@ void joints_tool::update()
 		return;
 	if (state.model_waiting && false == joints_model())
 		return;
-	std::stable_sort(state.issues.begin(), state.issues.end(), [](joint_issue const &A, joint_issue const &B) {
+	std::ranges::stable_sort(state.issues, [](joint_issue const &A, joint_issue const &B) {
 		if (A.type != B.type)
 			return A.type < B.type;
 		return std::abs(A.value) > std::abs(B.value);
@@ -474,15 +478,14 @@ void joints_tool::joints_focus(int const Index)
 		return;
 	state.selected = Index;
 	auto const &issue{state.issues[Index]};
-	auto const &paths{simulation::Paths.sequence()};
-	if (std::find(paths.begin(), paths.end(), issue.track) == paths.end() || issue.track->m_editorremoved)
+	if (auto const &paths{simulation::Paths.sequence()}; std::ranges::find(paths, issue.track) == paths.end() || issue.track->m_editorremoved)
 		return;
 	m_selection.set_current_node(issue.track);
 	m_selection.clear_track_point();
 	m_view.focus_track(*issue.track, issue.point.path, issue.position);
 }
 
-bool joints_tool::joint_fix(joint_issue &Issue, std::vector<std::pair<TTrack *, editor_track::state>> &States, std::vector<TTrack *> &Changed)
+bool joints_tool::joint_fix(joint_issue &Issue, std::vector<std::pair<TTrack *, editor_track::state>> &States, std::vector<TTrack *> &Changed) const
 {
 	if (Issue.fixed || Issue.type == kind::open || Issue.type == kind::model || Issue.track == nullptr || Issue.other == nullptr || Issue.track->m_editorremoved || Issue.other->m_editorremoved)
 		return false;
@@ -510,9 +513,9 @@ bool joints_tool::joint_fix(joint_issue &Issue, std::vector<std::pair<TTrack *, 
 	}
 	if (physics == nullptr)
 		return false;
-	if (std::none_of(States.begin(), States.end(), [&](auto const &Entry) { return Entry.first == physics; }))
+	if (std::ranges::none_of(States, [&](auto const &Entry) { return Entry.first == physics; }))
 		States.emplace_back(physics, editor_track::capture(*physics));
-	if (std::find(Changed.begin(), Changed.end(), physics) == Changed.end())
+	if (std::ranges::find(Changed, physics) == Changed.end())
 		Changed.push_back(physics);
 	editor_track::snap_target target;
 	target.track = fixed;
@@ -579,7 +582,9 @@ void joints_tool::render_options()
 	ImGui::PushTextWrapPos(0.0f);
 	ImGui::TextDisabled("%s", STR_C("Looks for faults at the joints of the tracks"));
 	ImGui::PopTextWrapPos();
-	segmented("jointscope", state.scope, {{0, STR_C("Around the camera")}, {1, STR_C("Whole scenery")}});
+	segmented("jointscope", state.scope,
+	          {{0, STR_C("Around the camera"), "Checks the tracks within the distance set in the thresholds from the camera"},
+	           {1, STR_C("Whole scenery"), "Checks every track of the scenery"}});
 	bool const running{state.next < state.queue.size() || state.model_waiting};
 	if (running)
 	{
@@ -599,6 +604,7 @@ void joints_tool::render_options()
 			state.queue.resize(state.next);
 			state.model_waiting = false;
 		}
+		item_tooltip("Stops the check; the faults found so far stay listed");
 	}
 	else
 	{
@@ -609,7 +615,9 @@ void joints_tool::render_options()
 		ImGui::PopStyleColor(2);
 		item_tooltip("Finds the gaps between the ends of the tracks, the steps, the kinks and the jumps of the cant and of the grade");
 	}
-	if (ImGui::TreeNode(STR_C("Thresholds")))
+	auto const thresholds{ImGui::TreeNode(STR_C("Thresholds"))};
+	item_tooltip("How large a fault at a joint has to be to be listed, and what else the check looks for");
+	if (thresholds)
 	{
 		if (begin_fields("##jointlimits", 0.55f))
 		{
@@ -618,20 +626,28 @@ void joints_tool::render_options()
 				ImGui::InputDouble(Id, &Value, 0.0, 0.0, Format);
 			};
 			if (state.scope == 0)
+			{
 				limit("Around the camera (m)", "##jointreach", state.reach, "%.0f");
+				item_tooltip("How far from the camera the tracks are checked, in m");
+			}
 			limit("Gap up to (m)", "##jointgap", state.gap, "%.2f");
 			if (ImGui::IsItemHovered())
 				ImGui::SetTooltip("%s", STR_C("A free end closer than this to the end of another path is a gap: the trains don't go across it.\nThe simulation joins the ends no more than 2 cm apart"));
 			limit("Step (m)", "##jointstep", state.step, "%.3f");
+			item_tooltip("The ends of two joined paths further apart than this are a step, in m");
 			limit("Kink (deg)", "##jointkink", state.angle, "%.2f");
+			item_tooltip("Two joined paths turned against each other in the plan by more than this are a kink, in degrees");
 			limit("Cant jump (mm)", "##jointcant", state.cant, "%.1f");
+			item_tooltip("Two joined paths whose cant differs at the joint by more than this are a cant jump, in mm");
 			limit("Grade break (per mille)", "##jointgrade", state.grade, "%.1f");
+			item_tooltip("Two joined paths whose grade differs at the joint by more than this are a grade break, in per mille");
 			limit("Off the terrain model (m)", "##jointmodel", state.model, "%.2f");
 			if (ImGui::IsItemHovered())
 				ImGui::SetTooltip("%s", STR_C("The track lies higher or lower than the terrain model (NMT) says the ground is, by more than this.\nEach path is listed once, at its place the farthest off; bridges and tunnels are left out"));
 			ImGui::EndTable();
 		}
-		toggle_chips("jointflags", {{STR_C("Free ends too"), &state.free_ends}, {STR_C("Against the terrain model"), &state.model_check}});
+		toggle_chips("jointflags", {{STR_C("Free ends too"), &state.free_ends, "Lists also the ends of the tracks joined to nothing, with no other end near them"},
+		                            {STR_C("Against the terrain model"), &state.model_check, "Compares the height of the tracks with the terrain model (NMT) as well, by the threshold set above"}});
 		state.reach = std::clamp(state.reach, 50.0, 50000.0);
 		state.gap = std::clamp(state.gap, 0.03, 20.0);
 		state.step = std::max(0.001, state.step);
@@ -654,6 +670,7 @@ void joints_tool::render_options()
 	                   STR_C("free end") + '\0' + '\0'};
 	if (ImGui::Combo("##jointfilter", &filter, filters.c_str()))
 		state.filter = filter - 1;
+	item_tooltip("Lists only the faults of one kind");
 	std::vector<int> listed;
 	std::vector<int> fixable;
 	for (int i = 0; i < static_cast<int>(state.issues.size()); ++i)
@@ -695,6 +712,7 @@ void joints_tool::render_options()
 			if (ImGui::Selectable(format("%s##joint%d", STR_C(kind_name(issue.type)), index).c_str(), state.selected == index, ImGuiSelectableFlags_SpanAllColumns))
 				joints_focus(index);
 			ImGui::PopStyleColor();
+			item_tooltip("Selects the track and takes the camera to this fault; then the size of the fault, the track and the other track");
 			ImGui::NextColumn();
 			ImGui::TextUnformatted(issue.fixed ? STR_C("fixed") : value_text(issue).c_str());
 			ImGui::NextColumn();
@@ -707,10 +725,14 @@ void joints_tool::render_options()
 	ImGui::EndChild();
 	if (chosen)
 	{
-		auto &issue{state.issues[state.selected]};
+		auto const &issue{state.issues[state.selected]};
 		ImGui::Text("%s %s: %s / %s", STR_C(kind_name(issue.type)), value_text(issue).c_str(), label_of(issue.track).c_str(), label_of(issue.other).c_str());
-		if (false == issue.fixed && issue.type != kind::open && issue.type != kind::model && ImGui::Button(STR_C("Fix this one")))
-			joints_fix({state.selected});
+		if (false == issue.fixed && issue.type != kind::open && issue.type != kind::model)
+		{
+			if (ImGui::Button(STR_C("Fix this one")))
+				joints_fix({state.selected});
+			item_tooltip("Fixes this fault: the plain path moves or turns to meet the other one; Ctrl+Z takes it back");
+		}
 	}
 }
 
@@ -817,7 +839,7 @@ editor_selftest_result joints_tool::selftest(std::string const &Command, std::is
 			update();
 		m_joints.scope = scope;
 		m_joints.model_check = model;
-		char const *const kinds[]{"gap", "step", "kink", "cant jump", "grade break", "off the terrain model", "free end"};
+		std::array const kinds{"gap", "step", "kink", "cant jump", "grade break", "off the terrain model", "free end"};
 		int around{0};
 		for (auto const &issue : m_joints.issues)
 		{

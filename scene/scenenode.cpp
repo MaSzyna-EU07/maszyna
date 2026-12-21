@@ -12,9 +12,15 @@ http://mozilla.org/MPL/2.0/.
 
 #include "model/Model3d.h"
 #include "rendering/renderer.h"
+#include "rendering/compactmesh.h"
 #include "utilities/parser.h"
 #include "utilities/Logs.h"
+#include "utilities/Globals.h"
 #include "scene/sn_utils.h"
+
+#include <chrono>
+#include <format>
+#include <map>
 
 // stores content of the struct in provided output stream
 void
@@ -77,7 +83,7 @@ shape_node::shapenode_data::serialize( std::ostream &Output ) const {
     sn_utils::s_dvec3( Output, origin );
     // NOTE: geometry handle is created dynamically on load
     // vertex count, followed by vertex data
-    sn_utils::ls_uint32( Output, vertices.size() );
+    sn_utils::ls_uint32( Output, static_cast<std::uint32_t>( vertices.size() ) );
     for( int i = 0; i < vertices.size(); ++i ) {
         gfx::basic_vertex::convert(vertices[i], origin)
                 .serialize( Output, false );
@@ -128,8 +134,7 @@ shape_node::shapenode_data::deserialize( std::istream &Input ) {
     // material
     translucent = sn_utils::d_bool( Input );
 	bool has_userdata = sn_utils::d_bool( Input );
-    auto const materialname { sn_utils::d_str( Input ) };
-    if( false == materialname.empty() ) {
+    if( auto const materialname { sn_utils::d_str( Input ) }; false == materialname.empty() ) {
         material = GfxRenderer->Fetch_Material( materialname );
     }
     lighting.deserialize( Input );
@@ -360,7 +365,11 @@ shape_node::import_from( cParser &Input, scene::node_data const &Nodedata ) {
         triangle_fan
     };
 
-    subtype const nodetype = Nodedata.type == "triangles" ? triangles : Nodedata.type == "triangle_strip" ? triangle_strip : triangle_fan;
+    subtype const nodetype = [ &Nodedata ]() {
+        if( Nodedata.type == "triangles" ) { return triangles; }
+        if( Nodedata.type == "triangle_strip" ) { return triangle_strip; }
+        return triangle_fan;
+    }();
     TriangleAssembler assembler{ m_data.vertices, m_name };
     world_vertex vertex;
     do {
@@ -422,8 +431,12 @@ shape_node::convert( TSubModel const *Submodel ) {
 		}
 	}
 	else{
-		world_vertex vertex, vertex1, vertex2;
-		gfx::vertex_userdata userdata, userdata1, userdata2;
+		world_vertex vertex;
+		world_vertex vertex1;
+		world_vertex vertex2;
+		gfx::vertex_userdata userdata;
+		gfx::vertex_userdata userdata1;
+		gfx::vertex_userdata userdata2;
 		const auto& vertices = GfxRenderer->Vertices(Submodel->m_geometry.handle);
 		const auto& userdatas = GfxRenderer->UserData(Submodel->m_geometry.handle);
 		bool has_userdata = !userdatas.empty();
@@ -506,8 +519,12 @@ shape_node::merge( shape_node &Shape ) {
 
     if( m_data.material != Shape.m_data.material
      || m_data.lighting != Shape.m_data.lighting
-     || m_data.terrainfile != Shape.m_data.terrainfile ) {
-        // (shapes of different terrain files are kept apart, so the editor can tell which file the geometry comes from)
+     || m_data.terrainfile != Shape.m_data.terrainfile
+     || m_data.terrain != Shape.m_data.terrain
+     || m_data.clumpPlanes != Shape.m_data.clumpPlanes ) {
+        // (shapes of different terrain files are kept apart, so the editor can tell which file the geometry comes from, and those of
+        // the terrain files from the others, so that the height layer is made of those alone. the planes of the clumps of grass are
+        // left out near the camera, so nothing else goes in with them)
         // can't merge nodes with different appearance
         return false;
     }
@@ -515,7 +532,12 @@ shape_node::merge( shape_node &Shape ) {
     m_data.area.center =
         glm::mix(
             m_data.area.center, Shape.m_data.area.center,
-            static_cast<double>( Shape.m_data.vertices.size() ) / ( Shape.m_data.vertices.size() + m_data.vertices.size() ) );
+            static_cast<double>( Shape.m_data.vertices.size() ) / static_cast<double>( Shape.m_data.vertices.size() + m_data.vertices.size() ) );
+    // the shapes of template instances it holds go along, after the vertices there are
+    for( auto piece : Shape.m_data.pieces ) {
+        piece.first += static_cast<std::uint32_t>( m_data.vertices.size() );
+        m_data.pieces.push_back( piece );
+    }
     m_data.vertices.insert(
         std::end( m_data.vertices ),
         std::begin( Shape.m_data.vertices ), std::end( Shape.m_data.vertices ) );
@@ -528,6 +550,23 @@ shape_node::merge( shape_node &Shape ) {
 void
 shape_node::create_geometry( gfx::geometrybank_handle const &Bank ) {
 
+    if( m_data.geometry != null_handle ) {
+        // made already, from the block of the cache of the shapes (basic_section::create_geometry())
+        return;
+    }
+    if( CompactGeometry() ) {
+        auto const start { std::chrono::steady_clock::now() };
+        if( gfx::CompactMesh mesh; MakeCompactMesh( mesh ) ) {
+            auto &stats { gfx::CompactShapeStats() };
+            stats.microseconds += static_cast<std::uint64_t>( std::chrono::duration_cast<std::chrono::microseconds>( std::chrono::steady_clock::now() - start ).count() );
+            ++stats.meshes;
+            stats.vertices += m_data.vertices.size();
+            stats.welded += mesh.positions.size();
+            stats.indices += mesh.indices.size();
+            CreateGeometry( Bank, mesh );
+            return;
+        }
+    }
     gfx::vertex_array vertices; vertices.reserve( m_data.vertices.size() );
 
     for( auto const &vertex : m_data.vertices ) {
@@ -535,6 +574,49 @@ shape_node::create_geometry( gfx::geometrybank_handle const &Bank ) {
     }
     m_data.geometry = GfxRenderer->Insert(vertices, m_data.userdata, Bank, GL_TRIANGLES);
     std::vector<world_vertex>().swap( m_data.vertices ); // hipster shrink_to_fit
+}
+
+shape_node &
+shape_node::Restore( std::string Name, shapenode_data Data ) {
+
+    m_name = std::move( Name );
+    m_data = std::move( Data );
+    restored = true;
+    return *this;
+}
+
+bool
+shape_node::MakeCompactMesh( gfx::CompactMesh &Mesh ) const {
+
+    gfx::vertex_array vertices; vertices.reserve( m_data.vertices.size() );
+    for( auto const &vertex : m_data.vertices ) {
+        vertices.emplace_back( gfx::basic_vertex::convert( vertex, m_data.origin ) );
+    }
+    // the tangents of the triangles apart, as the renderer makes them of basic_vertex, so the welding changes nothing drawn
+    gfx::calculate_tangents( vertices, gfx::index_array(), GL_TRIANGLES );
+    return gfx::MakeCompactMesh( vertices, m_data.userdata, m_data.translucent, Mesh );
+}
+
+void
+shape_node::CreateGeometry( gfx::geometrybank_handle const &Bank, gfx::CompactMesh &Mesh ) {
+
+    m_data.geometry = GfxRenderer->Insert_Compact( Mesh.indices, Mesh.positions, Mesh.attributes, Mesh.userdata, Bank, GL_TRIANGLES );
+    gfx::userdata_array().swap( m_data.userdata );
+    std::vector<world_vertex>().swap( m_data.vertices );
+}
+
+void
+shape_node::CreateStreamedGeometry( gfx::geometrybank_handle const &Bank ) {
+
+    m_data.geometry = GfxRenderer->Insert_Streamed( Bank, GL_TRIANGLES );
+    gfx::userdata_array().swap( m_data.userdata );
+    std::vector<world_vertex>().swap( m_data.vertices );
+}
+
+bool
+shape_node::CompactGeometry() {
+
+    return Global.gfx_geometry_compact && GfxRenderer->Keeps_Compact();
 }
 
 // calculates shape's bounding radius
@@ -548,6 +630,63 @@ shape_node::compute_radius() {
             glm::length2( vertex.position - m_data.area.center ) );
     }
     m_data.area.radius = static_cast<float>( std::sqrt( squaredradius ) );
+}
+
+namespace {
+
+// the middle of the vertices, the centre of the area of a shape
+glm::dvec3
+middleOfVertices( std::vector<world_vertex> const &vertices ) {
+
+    glm::dvec3 middle { 0.0 };
+    for( auto const &vertex : vertices ) {
+        middle += vertex.position;
+    }
+    return vertices.empty() ? middle : middle / static_cast<double>( vertices.size() );
+}
+
+} // namespace
+
+std::vector<shape_node>
+shape_node::SplitOff( std::function<std::optional<std::int64_t>( world_vertex const *triangle )> const &keyOf ) {
+
+    std::vector<shape_node> parts;
+    if( ( m_data.geometry != null_handle ) || ( false == m_data.userdata.empty() ) ) { return parts; }
+    // the vertices aside, so the parts copy the rest of the data without them
+    auto vertices { std::move( m_data.vertices ) };
+    m_data.vertices.clear();
+    std::vector<world_vertex> kept;
+    std::map<std::int64_t, std::size_t> partOf;
+    auto const triangles { vertices.size() / 3 * 3 };
+    for( std::size_t first = 0; first < triangles; first += 3 ) {
+        auto const begin { vertices.begin() + static_cast<std::ptrdiff_t>( first ) };
+        auto const group { keyOf( &vertices[ first ] ) };
+        if( false == group.has_value() ) {
+            kept.insert( kept.end(), begin, begin + 3 );
+            continue;
+        }
+        auto const [ entry, added ] { partOf.try_emplace( *group, parts.size() ) };
+        if( added ) {
+            auto &part { parts.emplace_back() };
+            part.m_name = m_name;
+            part.m_data = m_data;
+        }
+        auto &target { parts[ entry->second ].m_data.vertices };
+        target.insert( target.end(), begin, begin + 3 );
+    }
+    if( true == parts.empty() ) {
+        m_data.vertices = std::move( vertices );
+        return parts;
+    }
+    kept.insert( kept.end(), vertices.begin() + static_cast<std::ptrdiff_t>( triangles ), vertices.end() );
+    m_data.vertices = std::move( kept );
+    m_data.area.center = middleOfVertices( m_data.vertices );
+    invalidate_radius();
+    for( auto &part : parts ) {
+        part.m_data.area.center = middleOfVertices( part.m_data.vertices );
+        part.compute_radius();
+    }
+    return parts;
 }
 
 void shape_node::invalidate_radius() {
@@ -577,7 +716,7 @@ lines_node::linesnode_data::serialize( std::ostream &Output ) const {
     sn_utils::s_dvec3( Output, origin );
     // NOTE: geometry handle is created dynamically on load
     // vertex count, followed by vertex data
-    sn_utils::ls_uint32( Output, vertices.size() );
+    sn_utils::ls_uint32( Output, static_cast<std::uint32_t>( vertices.size() ) );
     for( auto const &vertex : vertices ) {
         gfx::basic_vertex(
             glm::vec3{ vertex.position - origin },
@@ -670,9 +809,15 @@ lines_node::import_from( cParser &Input, scene::node_data const &Nodedata ) {
         line_loop
     };
     
-    subtype const nodetype = Nodedata.type == "lines" ? lines : Nodedata.type == "line_strip" ? line_strip : line_loop;
+    subtype const nodetype = [ &Nodedata ]() {
+        if( Nodedata.type == "lines" ) { return lines; }
+        if( Nodedata.type == "line_strip" ) { return line_strip; }
+        return line_loop;
+    }();
     std::size_t vertexcount { 0 };
-    world_vertex vertex, vertex0, vertex1;
+    world_vertex vertex;
+    world_vertex vertex0;
+    world_vertex vertex1;
     std::string token = Input.getToken<std::string>();
     do {
         vertex.position.x = std::atof( token.c_str() );
@@ -720,7 +865,7 @@ lines_node::import_from( cParser &Input, scene::node_data const &Nodedata ) {
         m_data.vertices.emplace_back( vertex0 );
     }
     if( m_data.vertices.size() % 2 != 0 ) {
-        ErrorLog( "Lines node specified odd number of vertices, defined in file \"" + Input.Name() + "\" (line " + std::to_string( Input.Line() - 1 ) + ")" );
+        ErrorLog( std::format( "Lines node specified odd number of vertices, defined in file \"{}\" (line {})", Input.Name(), Input.Line() - 1 ) );
         m_data.vertices.pop_back();
     }
 
@@ -740,7 +885,7 @@ lines_node::merge( lines_node &Lines ) {
     m_data.area.center =
         glm::mix(
             m_data.area.center, Lines.m_data.area.center,
-            static_cast<double>( Lines.m_data.vertices.size() ) / ( Lines.m_data.vertices.size() + m_data.vertices.size() ) );
+            static_cast<double>( Lines.m_data.vertices.size() ) / static_cast<double>( Lines.m_data.vertices.size() + m_data.vertices.size() ) );
     m_data.vertices.insert(
         std::end( m_data.vertices ),
         std::begin( Lines.m_data.vertices ), std::end( Lines.m_data.vertices ) );
@@ -782,14 +927,14 @@ lines_node::compute_radius() {
 
 
 basic_node::basic_node( scene::node_data const &Nodedata ) :
+    node_type( Nodedata.type ),
+    m_rangesquaredmin( Nodedata.range_min * Nodedata.range_min ),
+    m_rangesquaredmax( Nodedata.range_max >= 0.0 ? Nodedata.range_max * Nodedata.range_max : std::numeric_limits<double>::max() ),
     m_name( Nodedata.name ),
     m_layer( Nodedata.layer ),
     m_instance( Nodedata.instance )
 {
     uuid = UID::random();
-    node_type = Nodedata.type;
-    m_rangesquaredmin = Nodedata.range_min * Nodedata.range_min;
-    m_rangesquaredmax = Nodedata.range_max >= 0.0 ? Nodedata.range_max * Nodedata.range_max : std::numeric_limits<double>::max();
 }
 
 // sends content of the class to provided stream

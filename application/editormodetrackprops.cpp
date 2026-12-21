@@ -16,6 +16,9 @@ http://mozilla.org/MPL/2.0/.
 #include "application/editormode.h"
 #include "application/editoruilayer.h"
 #include "application/editormodeshared.h"
+#include "application/editorcommandmenu.h"
+#include "editor/editorArcReading.hpp"
+#include "editor/editorCommands.hpp"
 #include "editor/editorFormat.hpp"
 #include "editor/editorGeometry.hpp"
 #include "editor/editorTrackPresets.hpp"
@@ -32,17 +35,23 @@ http://mozilla.org/MPL/2.0/.
 
 #include "imgui/imgui.h"
 #include "imgui/imgui_internal.h"
+#include "utilities/transparenthash.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
+#include <format>
 #include <functional>
 #include <limits>
 #include <map>
 #include <set>
 #include <sstream>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <unordered_set>
 
 namespace
 {
@@ -75,7 +84,7 @@ std::string decimal(double const Value, int const Digits)
 
 bool parse_number(std::string Text, double &Value)
 {
-	std::replace(Text.begin(), Text.end(), ',', '.');
+	std::ranges::replace(Text, ',', '.');
 	auto const *start{Text.c_str()};
 	char *end{nullptr};
 	Value = std::strtod(start, &end);
@@ -100,6 +109,41 @@ material_handle bed_of(TTrack const &Track)
 	if (Track.eType == tt_Switch)
 		return Track.SwitchExtension ? Track.SwitchExtension->m_material3 : null_handle;
 	return Track.m_material2;
+}
+
+// what a track keeps of a texture typed into a field, as TTrack::Load() keeps it: the name of one which loads as null, else nothing
+std::string keptName(material_handle const Material, std::string_view const Text)
+{
+	std::string name{Text};
+	if (Material != null_handle || name.empty() || name == "none")
+		return {};
+	replace_slashes(name);
+	return name;
+}
+
+// texture 1 or 2 of the track is already the one typed, its kept name included
+bool holdsMaterial(TTrack const &Track, std::size_t const Index, material_handle const Material, std::string_view const Kept)
+{
+	return (Index == 0 ? Track.m_material1 : Track.m_material2) == Material && Track.unloadedMaterials[Index] == Kept;
+}
+
+// the name a field shows for texture 1 or 2 of the track: the name it keeps of one which didn't load, so a copied style carries it too
+std::string shownMaterial(TTrack const &Track, std::size_t const Index)
+{
+	auto const material{Index == 0 ? Track.m_material1 : Track.m_material2};
+	if (material == null_handle && false == Track.unloadedMaterials[Index].empty())
+		return Track.unloadedMaterials[Index];
+	return editor_track::material_name(material);
+}
+
+// the material of a name a texture field shows, fetched once: a name which doesn't load would be looked for on the disk, and logged, at every frame
+material_handle fieldMaterial(std::string const &Name)
+{
+	static std::unordered_map<std::string, material_handle, transparent_string_hash, std::equal_to<>> fetched;
+	auto const [entry, fresh]{fetched.try_emplace(Name, null_handle)};
+	if (fresh)
+		entry->second = editor_track::fetch_material(Name);
+	return entry->second;
 }
 
 // image of the first texture of a material, 0 while there's none; reading a texture takes a moment, a few of them go in a frame
@@ -133,11 +177,11 @@ std::uint64_t material_image(material_handle const Material)
 
 std::string lowered(std::string Text)
 {
-	std::transform(Text.begin(), Text.end(), Text.begin(), [](unsigned char const Character) { return static_cast<char>(std::tolower(Character)); });
+	std::ranges::transform(Text, Text.begin(), [](unsigned char const Character) { return static_cast<char>(std::tolower(Character)); });
 	return Text;
 }
 
-bool texture_extension(std::string const &Extension)
+bool texture_extension(std::string_view const Extension)
 {
 	return Extension == ".dds" || Extension == ".ktx2" || Extension == ".tga" || Extension == ".png" || Extension == ".bmp" || Extension == ".jpg" || Extension == ".ktx" || Extension == ".tex";
 }
@@ -269,6 +313,30 @@ void add_float(std::vector<track_property> &List, char const *Key, int const Par
 	};
 }
 
+// the speed limit of one path of a switch (0 main, 1 diverging), the other one kept
+void add_path_speed(std::vector<track_property> &List, int const Path, char const *Key, char const *Label, char const *Tooltip)
+{
+	auto &property{add(List, Key, field::number, section::traffic, group::speed, Label, Tooltip)};
+	property.applies = [](TTrack const &Track) { return Track.eType == tt_Switch && Track.SwitchExtension; };
+	property.empty = "no limit";
+	property.get = [Path](TTrack const &Track) {
+		auto const velocity{editor_track::path_velocity(Track, Path)};
+		return velocity < 0.0 ? std::string{} : decimal(velocity, 1);
+	};
+	property.set = [Path](TTrack &Track, std::string const &Text) {
+		double velocity{-1.0};
+		if (false == words_of(Text).empty() && false == parse_number(Text, velocity))
+			return false;
+		// as editor_track::path_velocities() keeps it
+		velocity = velocity < 0.0 ? -1.0 : std::max(2.0, velocity);
+		if (std::abs(editor_track::path_velocity(Track, Path) - velocity) < 1e-6)
+			return false;
+		auto const other{editor_track::path_velocity(Track, 1 - Path)};
+		editor_track::path_velocities(Track, Path == 0 ? velocity : other, Path == 0 ? other : velocity);
+		return true;
+	};
+}
+
 std::vector<track_property> make_properties()
 {
 	std::vector<track_property> list;
@@ -296,6 +364,8 @@ std::vector<track_property> make_properties()
 			return true;
 		};
 	}
+	add_path_speed(list, 0, "speedmain", "Speed to P2 (km/h)", "Speed limit of the main path of the switch, from point 1 to point 2.\nEmpty: no limit of its own");
+	add_path_speed(list, 1, "speeddiverging", "Speed to P4 (km/h)", "Speed limit of the diverging path of the switch, from point 3 to point 4.\nEmpty: no limit of its own");
 	{
 		auto &property{add(list, "environment", field::choice, section::traffic, group::surroundings, "Environment", "Surroundings of the track, they affect the sound of the passing vehicles")};
 		property.applies = any;
@@ -372,14 +442,19 @@ std::vector<track_property> make_properties()
 		property.rebuild = true;
 		property.texture = 0;
 		property.empty = "No texture";
-		property.get = [](TTrack const &Track) { return editor_track::material_name(Track.m_material1); };
+		property.get = [](TTrack const &Track) { return shownMaterial(Track, 0); };
 		property.set = [](TTrack &Track, std::string const &Text) {
 			auto const material{editor_track::fetch_material(Text)};
-			if (material == Track.m_material1 && (Track.eType != tt_Switch || material == Track.m_material2))
+			auto const kept{keptName(material, Text)};
+			if (holdsMaterial(Track, 0, material, kept) && (Track.eType != tt_Switch || holdsMaterial(Track, 1, material, kept)))
 				return false;
 			Track.m_material1 = material;
+			Track.unloadedMaterials[0] = kept;
 			if (Track.eType == tt_Switch)
+			{
 				Track.m_material2 = material;
+				Track.unloadedMaterials[1] = kept;
+			}
 			return true;
 		};
 	}
@@ -392,18 +467,20 @@ std::vector<track_property> make_properties()
 		property.texture = 0;
 		property.empty = "No texture";
 		property.applies = [](TTrack const &Track) { return Track.m_visible && Track.eType == tt_Switch; };
-		property.get = [](TTrack const &Track) { return editor_track::material_name(Track.m_material2); };
+		property.get = [](TTrack const &Track) { return shownMaterial(Track, 1); };
 		property.set = [](TTrack &Track, std::string const &Text) {
 			auto const material{editor_track::fetch_material(Text)};
-			if (Track.eType != tt_Switch || material == Track.m_material2)
+			auto const kept{keptName(material, Text)};
+			if (Track.eType != tt_Switch || holdsMaterial(Track, 1, material, kept))
 				return false;
 			Track.m_material2 = material;
+			Track.unloadedMaterials[1] = kept;
 			return true;
 		};
 	}
 	{
 		// the profiles of the rails the game has (models/tory/railprofile_*), the first: none, the default shape
-		static char const *const profiles[] = {"", "s60", "uic60", "s49", "s42", "s39", "s30pn", "s30din", "s24", "s20", "s18", "s14", "s10", "r-65", "ri60n", "lk1"};
+		static std::array const profiles = {"", "s60", "uic60", "s49", "s42", "s39", "s30pn", "s30din", "s24", "s20", "s18", "s14", "s10", "r-65", "ri60n", "lk1"};
 		auto &property{add(list, "railprofile", field::choice, section::look, group::rails, "Rail profile",
 		                   "Shape of the rails, the railprofile of the track. It also picks the switch templates of the rail: S60 60E1, S49 49E1.\nNo profile: the default shape, and the templates of all the rails are offered")};
 		property.rebuild = true;
@@ -411,7 +488,7 @@ std::vector<track_property> make_properties()
 		property.applies = [](TTrack const &Track) { return Track.m_visible && (Track.iCategoryFlag & 15) == 1; };
 		property.choices = {"No profile", "S60 (60E1)", "UIC60", "S49 (49E1)", "S42", "S39", "S30 PN", "S30 DIN", "S24", "S20", "S18", "S14", "S10", "R65", "Ri60N", "LK1"};
 		property.get = [](TTrack const &Track) {
-			auto const at{std::find_if(std::begin(profiles), std::end(profiles), [&](char const *Name) { return Track.m_profile1.first == Name; })};
+			auto const at{std::ranges::find_if(profiles, [&](char const *Name) { return Track.m_profile1.first == Name; })};
 			return at != std::end(profiles) ? std::to_string(at - std::begin(profiles)) : Track.m_profile1.first;
 		};
 		property.set = [](TTrack &Track, std::string const &Text) {
@@ -431,15 +508,21 @@ std::vector<track_property> make_properties()
 		property.texture = 1;
 		property.empty = "No texture";
 		property.applies = [](TTrack const &Track) { return Track.m_visible && (Track.eType != tt_Switch || Track.SwitchExtension != nullptr); };
-		property.get = [](TTrack const &Track) { return editor_track::material_name(bed_of(Track)); };
+		property.get = [](TTrack const &Track) { return Track.eType == tt_Switch ? editor_track::material_name(bed_of(Track)) : shownMaterial(Track, 1); };
 		property.set = [](TTrack &Track, std::string const &Text) {
 			auto const material{editor_track::fetch_material(Text)};
-			if (material == bed_of(Track))
-				return false;
 			if (Track.eType == tt_Switch)
+			{
+				if (material == bed_of(Track))
+					return false;
 				Track.SwitchExtension->m_material3 = material;
-			else
-				Track.m_material2 = material;
+				return true;
+			}
+			auto const kept{keptName(material, Text)};
+			if (holdsMaterial(Track, 1, material, kept))
+				return false;
+			Track.m_material2 = material;
+			Track.unloadedMaterials[1] = kept;
 			return true;
 		};
 	}
@@ -449,11 +532,11 @@ std::vector<track_property> make_properties()
 		property.applies = [](TTrack const &Track) { return Track.eType == tt_Switch && Track.SwitchExtension != nullptr; };
 		property.off = false == Global.Frogs;
 		property.get = [](TTrack const &Track) { return std::string{Track.SwitchExtension->m_frogs ? "1" : "0"}; };
-		property.set = [](TTrack &Track, std::string const &Text) {
-			auto const frogs{Text == "1"};
-			if (frogs == Track.SwitchExtension->m_frogs)
+		property.set = [](TTrack &Track, std::string_view const Text) {
+			auto const withFrogs{Text == "1"};
+			if (withFrogs == Track.SwitchExtension->m_frogs)
 				return false;
-			Track.SwitchExtension->m_frogs = frogs;
+			Track.SwitchExtension->m_frogs = withFrogs;
 			return true;
 		};
 	}
@@ -463,7 +546,7 @@ std::vector<track_property> make_properties()
 		property.applies = [](TTrack const &Track) { return Track.eType == tt_Switch && Track.SwitchExtension != nullptr; };
 		property.off = false == Global.Frogs;
 		property.get = [](TTrack const &Track) { return std::string{Track.SwitchExtension->m_movablenose ? "1" : "0"}; };
-		property.set = [](TTrack &Track, std::string const &Text) {
+		property.set = [](TTrack &Track, std::string_view const Text) {
 			auto const movable{Text == "1"};
 			if (movable == Track.SwitchExtension->m_movablenose)
 				return false;
@@ -517,9 +600,9 @@ std::vector<track_property> make_properties()
 			property.most = 20.f;
 			auto const kind{static_cast<int>(blend.kind)};
 			auto const end{blend.end};
-			auto const rails{blend.kind == track_blend::kind::rails};
-			property.applies = [end, rails](TTrack const &Track) {
-				return Track.m_visible && (Track.iCategoryFlag & 15) == kRailCategory && (Track.eType == tt_Normal ? end < 2 : (Track.eType == tt_Switch && false == rails));
+			auto const onRails{blend.kind == track_blend::kind::rails};
+			property.applies = [end, onRails](TTrack const &Track) {
+				return Track.m_visible && (Track.iCategoryFlag & 15) == kRailCategory && (Track.eType == tt_Normal ? end < 2 : (Track.eType == tt_Switch && false == onRails));
 			};
 			property.get = [kind, end](TTrack const &Track) { return decimal(Track.m_blend[kind][end], 2); };
 			property.set = [kind, end](TTrack &Track, std::string const &Text) {
@@ -536,7 +619,7 @@ std::vector<track_property> make_properties()
 	}
 	add_float(list, "texlength", section::look_bed, group::trackbed_shape, "Texture length (m)", "Length after which the texture of the rails and the trackbed repeats", &TTrack::fTexLength, 2, 0.01f, true);
 	{
-		auto &property{add(list, "bedheight", field::number, section::look_bed, group::trackbed_shape, "Trackbed height (m)", "Height of the trackbed edge below the rail top")};
+		auto &property{add(list, "bedheight", field::number, section::look_bed, group::trackbed_shape, "Trackbed height (m)", "Height of the slope of the trackbed: how far its outer edge lies below its top, the level of the rail foot")};
 		property.rebuild = true;
 		property.get = [](TTrack const &Track) { return decimal(editor_track::texture_height(Track), 3); };
 		property.set = [](TTrack &Track, std::string const &Text) {
@@ -570,7 +653,7 @@ std::vector<track_property> make_properties()
 		property.rebuild = true;
 		property.late = true;
 		property.get = [](TTrack const &Track) { return std::string{Track.m_sleeper_enabled ? "1" : "0"}; };
-		property.set = [](TTrack &Track, std::string const &Text) {
+		property.set = [](TTrack &Track, std::string_view const Text) {
 			auto const enabled{Text == "1"};
 			if (enabled == Track.m_sleeper_enabled || (enabled && Track.m_sleeper_model_name.empty()))
 				return false;
@@ -610,7 +693,7 @@ std::vector<track_property> make_properties()
 			return result;
 		};
 		auto const index_of = [](std::vector<std::string> const &Models, std::string const &Name) {
-			auto const found{std::find(Models.begin(), Models.end(), Name)};
+			auto const found{std::ranges::find(Models, Name)};
 			return found == Models.end() ? 0 : static_cast<int>(found - Models.begin()) + 1;
 		};
 		{
@@ -686,7 +769,7 @@ std::vector<track_property> make_properties()
 	add_float(list, "friction", section::ride, group::ride_sound, "Friction", "Friction coefficient of the rails, 0.15 for the dry rails; lower values make the wheels slip", &TTrack::fFriction, 3, 0.f, false);
 	list.back().applies = any;
 	// the rails dip at the joints of an uneven track, every sound distance
-	add_float(list, "sounddistance", section::ride, group::ride_sound, "Sound distance (m)", "Distance between the rail joints, sets the rhythm of the wheel clatter; -1: the default", &TTrack::fSoundDistance, 1, -1.f, true);
+	add_float(list, "sounddistance", section::ride, group::ride_sound, "Sound distance (m)", "Distance between the rail joints, sets the rhythm of the wheel clatter; 0: no clatter; -1: the rhythm of the track driven on before goes on", &TTrack::fSoundDistance, 1, -1.f, true);
 	list.back().applies = any;
 	{
 		auto const railway = [](TTrack const &Track) { return (Track.eType == tt_Normal || Track.eType == tt_Switch) && (Track.iCategoryFlag & 15) == 1; };
@@ -707,12 +790,12 @@ std::vector<track_property> make_properties()
 		};
 		// a component set apart from the unevenness, empty or negative: the unevenness
 		auto const component = [&](char const *Key, char const *Label, char const *Tooltip, float track_uneven::attribute::*Member, std::function<bool(TTrack const &)> Applies) {
-			auto &property{add(list, Key, field::number, section::ride, group::ride_sound, Label, Tooltip)};
-			property.applies = std::move(Applies);
-			property.rebuild = true;
-			property.empty = "as the unevenness";
-			property.get = [Member](TTrack const &Track) { return Track.m_uneven.*Member < 0.f ? std::string{} : decimal(Track.m_uneven.*Member, 1); };
-			property.set = [Member](TTrack &Track, std::string const &Text) {
+			auto &fieldEntry{add(list, Key, field::number, section::ride, group::ride_sound, Label, Tooltip)};
+			fieldEntry.applies = std::move(Applies);
+			fieldEntry.rebuild = true;
+			fieldEntry.empty = "as the unevenness";
+			fieldEntry.get = [Member](TTrack const &Track) { return Track.m_uneven.*Member < 0.f ? std::string{} : decimal(Track.m_uneven.*Member, 1); };
+			fieldEntry.set = [Member](TTrack &Track, std::string const &Text) {
 				double value{-1.0};
 				if (false == words_of(Text).empty() && false == parse_number(Text, value))
 					return false;
@@ -736,7 +819,7 @@ std::vector<track_property> make_properties()
 		    &track_uneven::attribute::dip, plain);
 	}
 	{
-		auto &property{add(list, "quality", field::number, section::ride, group::ride_sound, "Quality", "Quality of the track, 20 is the nominal one; lower values give a rougher ride")};
+		auto &property{add(list, "quality", field::number, section::ride, group::ride_sound, "Quality", "Quality of the track, 20 is the nominal one; it only sets how loud the wheels sound on it, lower values quieter, and doesn't change the ride")};
 		property.applies = any;
 		property.get = [](TTrack const &Track) { return std::to_string(Track.iQualityFlag); };
 		property.set = [](TTrack &Track, std::string const &Text) {
@@ -748,7 +831,7 @@ std::vector<track_property> make_properties()
 		};
 	}
 	{
-		auto &property{add(list, "damage", field::number, section::ride, group::ride_sound, "Damage flags", "0: track in order; any value adds jolts, 128: the vehicles derail on the track")};
+		auto &property{add(list, "damage", field::number, section::ride, group::ride_sound, "Damage flags", "Numbers added up. 0: track in order; 2 worn, 4 loose, 8 thin, 16 bent rails: the vehicles derail more easily; 128: no rails, the vehicles derail on the track")};
 		property.applies = any;
 		property.get = [](TTrack const &Track) { return std::to_string(Track.iDamageFlag); };
 		property.set = [](TTrack &Track, std::string const &Text) {
@@ -775,12 +858,12 @@ using value_counts = std::vector<std::pair<std::string, int>>;
 // values of the property over the tracks it applies to, each with the number of the tracks having it, the most common first
 value_counts values_of(track_property const &Property, std::vector<TTrack *> const &Tracks)
 {
-	std::map<std::string, int> counted;
+	std::map<std::string, int, std::less<>> counted;
 	for (auto const *track : Tracks)
 		if (track != nullptr && false == track->m_editorremoved && Property.applies(*track))
 			++counted[Property.get(*track)];
 	value_counts result(counted.begin(), counted.end());
-	std::stable_sort(result.begin(), result.end(), [](auto const &Left, auto const &Right) { return Left.second > Right.second; });
+	std::ranges::stable_sort(result, [](auto const &Left, auto const &Right) { return Left.second > Right.second; });
 	return result;
 }
 
@@ -910,7 +993,7 @@ void editor_mode::select_tracks(std::vector<TTrack *> const &Tracks)
 	// the tracks may be the set itself
 	std::vector<TTrack *> tracks;
 	for (auto *track : Tracks)
-		if (track != nullptr && false == track->m_editorremoved && std::find(tracks.begin(), tracks.end(), track) == tracks.end())
+		if (track != nullptr && false == track->m_editorremoved && std::ranges::find(tracks, track) == tracks.end())
 			tracks.push_back(track);
 	m_track_set.clear();
 	if (tracks.size() >= 2)
@@ -938,8 +1021,7 @@ bool editor_mode::select_route_between(std::vector<TTrack *> const &Tracks)
 	if (from == nullptr || to == nullptr)
 		return false;
 	editor_track::route route;
-	std::string error;
-	if (false == editor_track::find_route(from, to, route, error))
+	if (std::string error; false == editor_track::find_route(from, to, route, error))
 	{
 		ui()->set_status(STR(error), true);
 		return false;
@@ -1032,7 +1114,7 @@ std::size_t editor_mode::track_property_apply(int const Property, std::vector<TT
 	std::size_t same{0};
 	std::size_t occupied{0};
 	std::size_t nomodel{0};
-	auto const changed{tracks_apply(targets, [&](TTrack &Track) {
+	auto const changed{tracks_apply(targets, [&property, &Text, &key, &occupied, &nomodel, &same](TTrack &Track) {
 		if (property.set(Track, Text))
 			return true;
 		if (key == "circuits" && false == Track.Dynamics.empty() && property.get(Track) != Text)
@@ -1084,8 +1166,7 @@ void editor_mode::track_field_finish()
 void editor_mode::track_field_settle()
 {
 	// a field left without being drawn again, the selection gone or folded away: what was typed is taken as it is
-	auto const &edit{m_track_field};
-	if (edit.property < 0 || edit.frame + 1 >= ImGui::GetFrameCount())
+	if (auto const &edit{m_track_field}; edit.property < 0 || edit.frame + 1 >= ImGui::GetFrameCount())
 		return;
 	track_field_finish();
 }
@@ -1102,8 +1183,8 @@ void editor_mode::track_textures_scan()
 		list.clear();
 		for (auto const &[material, count] : counted)
 			if (material != null_handle)
-				list.push_back({material, editor_track::material_name(material), count, format(STR_C("In this scenery: %s"), tracks_count(static_cast<std::size_t>(count)).c_str())});
-		std::stable_sort(list.begin(), list.end(), [](auto const &Left, auto const &Right) { return Left.count > Right.count; });
+				list.emplace_back(material, editor_track::material_name(material), count, format(STR_C("In this scenery: %s"), tracks_count(static_cast<std::size_t>(count)).c_str()));
+		std::ranges::stable_sort(list, [](auto const &Left, auto const &Right) { return Left.count > Right.count; });
 	}
 }
 
@@ -1112,7 +1193,7 @@ void editor_mode::textures_index()
 	if (m_texture_indexed)
 		return;
 	m_texture_indexed = true;
-	std::map<std::string, bool> found; // the name, whether there's a .mat of it
+	std::map<std::string, bool, std::less<>> found; // the name, whether there's a .mat of it
 	std::filesystem::path const root{paths::textures};
 	auto const options{std::filesystem::directory_options::follow_directory_symlink | std::filesystem::directory_options::skip_permission_denied};
 	std::error_code error;
@@ -1125,8 +1206,7 @@ void editor_mode::textures_index()
 			{
 				// the normal maps go with their textures, not on a track by themselves; the previews of the node bank, thousands of
 				// them, are images of models and not textures of anything
-				auto const folder{lowered(entry->path().filename().string())};
-				if (folder == "normals" || (folder == "previews" && entry.depth() == 0))
+				if (auto const folder{lowered(entry->path().filename().string())}; folder == "normals" || (folder == "previews" && entry.depth() == 0))
 					entry.disable_recursion_pending();
 				continue;
 			}
@@ -1151,7 +1231,7 @@ void editor_mode::textures_index()
 	m_texture_index.clear();
 	m_texture_index.reserve(found.size());
 	for (auto const &[name, material] : found)
-		m_texture_index.push_back({name, lowered(name), material});
+		m_texture_index.emplace_back(name, lowered(name), material);
 }
 
 std::uint64_t editor_mode::track_texture_image(int const Kind, std::string const &Name)
@@ -1196,13 +1276,14 @@ bool editor_mode::texture_picker(texture_offer const &Offer, std::string const &
 	}
 	ImGui::SetNextItemWidth(-FLT_MIN);
 	auto const entered{ImGui::InputTextWithHint("##filter", STR_C("find a texture"), filter.data(), filter.size(), ImGuiInputTextFlags_EnterReturnsTrue)};
+	item_tooltip("Shows only the textures whose names hold all the words typed; Enter chooses the first one found");
 	auto const words{words_of(lowered(filter.data()))};
 	auto const matches = [&](std::string const &Lowered) {
-		return std::all_of(words.begin(), words.end(), [&](std::string const &Word) { return Lowered.find(Word) != std::string::npos; });
+		return std::ranges::all_of(words, [&](std::string const &Word) { return Lowered.find(Word) != std::string::npos; });
 	};
 	// those in use first, then every other one of the folder
 	std::vector<texture_use const *> used;
-	std::set<std::string> usednames;
+	std::set<std::string, std::less<>> usednames;
 	for (auto const &use : m_texture_used)
 	{
 		auto const name{lowered(use.name)};
@@ -1246,7 +1327,7 @@ bool editor_mode::texture_picker(texture_offer const &Offer, std::string const &
 	else
 	{
 		ImGui::TextUnformatted(shown.c_str());
-		auto const use{std::find_if(m_texture_used.begin(), m_texture_used.end(), [&](texture_use const &Use) { return Use.name == shown; })};
+		auto const use{std::ranges::find_if(m_texture_used, [&](texture_use const &Use) { return Use.name == shown; })};
 		auto const isset{false == Mixed && lowered(shown) == current};
 		if (use != m_texture_used.end())
 			ImGui::TextDisabled("%s", use->note.c_str());
@@ -1278,6 +1359,7 @@ bool editor_mode::texture_picker(texture_offer const &Offer, std::string const &
 			Chosen = Name;
 			picked = true;
 		}
+		item_tooltip("A click chooses this texture; the number in its corner: on how many tracks of the scenery it is");
 		if (ImGui::IsItemHovered())
 			m_texture_hovered = Name;
 		if (ImGui::IsItemVisible())
@@ -1330,6 +1412,8 @@ bool editor_mode::texture_picker(texture_offer const &Offer, std::string const &
 		Chosen = Offer.none_name;
 		picked = true;
 	}
+	if (Offer.none != nullptr)
+		item_tooltip(std::strcmp(Offer.none_name, "none") == 0 ? "Takes the texture off, nothing is drawn with it" : "Gives back the material named here in place of the one chosen");
 	return picked;
 }
 
@@ -1360,8 +1444,7 @@ bool editor_mode::texture_field(char const *Label, float const Width, std::strin
 	ImGui::SetNextItemWidth(Width);
 	ImGui::SetNextWindowSizeConstraints(ImVec2(ImGui::GetFontSize() * 36.0f, 0.0f), ImVec2(FLT_MAX, FLT_MAX));
 	auto const slash{Value.find_last_of('/')};
-	auto const preview{none ? std::string{Offer.none != nullptr ? Offer.none : ""} : slash == std::string::npos ? Value : Value.substr(slash + 1)};
-	if (ImGui::BeginCombo(Label, preview.c_str(), ImGuiComboFlags_HeightLargest))
+	if (auto const preview{none ? std::string{Offer.none != nullptr ? Offer.none : ""} : slash == std::string::npos ? Value : Value.substr(slash + 1)}; ImGui::BeginCombo(Label, preview.c_str(), ImGuiComboFlags_HeightLargest))
 	{
 		if (std::string chosen; texture_picker(Offer, Value, false, chosen))
 		{
@@ -1424,11 +1507,11 @@ void editor_mode::render_track_properties(std::vector<TTrack *> const &Tracks)
 		if (typing)
 		{
 			auto const count{cache.applies[edit.property]};
-			m_track_notes.push_back({edit.property, format(STR_P("Enter or leaving the field sets it on %d track, Esc gives up", "Enter or leaving the field sets it on %d tracks, Esc gives up", static_cast<long long>(count)), static_cast<int>(count)), track_note::kind::typing});
+			m_track_notes.emplace_back(edit.property, format(STR_P("Enter or leaving the field sets it on %d track, Esc gives up", "Enter or leaving the field sets it on %d tracks, Esc gives up", static_cast<long long>(count)), static_cast<int>(count)), track_note::kind::typing);
 		}
 		auto const &outcome{m_track_outcome};
 		if (outcome.property >= 0 && (false == typing || outcome.property != edit.property) && outcome.signature == signature && outcome.history == m_history.size() && ImGui::GetTime() - outcome.time < kOutcomeSeconds)
-			m_track_notes.push_back({outcome.property, outcome.text, outcome.refused ? track_note::kind::refused : track_note::kind::done});
+			m_track_notes.emplace_back(track_note{outcome.property, outcome.text, outcome.refused ? track_note::kind::refused : track_note::kind::done});
 	}
 	// the tooltip of a row would cover the line under it
 	auto const row_help = [&](std::size_t const Index) {
@@ -1505,7 +1588,7 @@ void editor_mode::render_track_properties(std::vector<TTrack *> const &Tracks)
 				value = static_cast<float>(typed);
 		}
 		// the most common value, marked where the tracks differ
-		auto const format{values.size() > 1 && false == editing ? std::string{"%.1f m *"} : std::string{"%.1f m"}};
+		auto const format{values.size() > 1 && false == editing ? std::string{"%.2f m *"} : std::string{"%.2f m"}};
 		ImGui::SetNextItemWidth(-FLT_MIN);
 		auto const changed{ImGui::SliderFloat("##value", &value, property.least, property.most, format.c_str())};
 		if (ImGui::IsItemActivated())
@@ -1569,7 +1652,7 @@ void editor_mode::render_track_properties(std::vector<TTrack *> const &Tracks)
 		auto const side{ImGui::GetFrameHeight()};
 		if (false == mixed)
 		{
-			if (auto const image{material_image(editor_track::fetch_material(common))}; image != 0)
+			if (auto const image{material_image(fieldMaterial(common))}; image != 0)
 			{
 				ImGui::Image(static_cast<ImTextureID>(image), ImVec2(side, side), ImVec2(0, 1), ImVec2(1, 0));
 				if (ImGui::IsItemHovered())
@@ -1647,7 +1730,9 @@ void editor_mode::render_track_properties(std::vector<TTrack *> const &Tracks)
 		if (false == any_in(Part, true))
 			return;
 		ImGui::PushID(Id);
-		if (ImGui::TreeNode(STR_C("More settings")))
+		auto const open{ImGui::TreeNode(STR_C("More settings"))};
+		item_tooltip("The properties of this section set less often");
+		if (open)
 		{
 			rows(Part, true);
 			ImGui::TreePop();
@@ -1667,27 +1752,49 @@ void editor_mode::render_track_properties(std::vector<TTrack *> const &Tracks)
 	else
 		ImGui::TextDisabled("%s", STR_C("Saved in the file"));
 
-	if (ImGui::CollapsingHeader(STR_C("Traffic"), ImGuiTreeNodeFlags_DefaultOpen))
+	auto const traffic_open{ImGui::CollapsingHeader(STR_C("Traffic"), ImGuiTreeNodeFlags_DefaultOpen)};
+	item_tooltip("What the trains meet on the track: its speed limit, its surroundings, the overhead line and the track circuits");
+	if (traffic_open)
 	{
 		rows(section::traffic, false);
 		more("traffic", section::traffic);
 	}
-	if ((any_in(section::look, false) || any_in(section::look, true) || any_in(section::look_bed, false) || any_in(section::look_sleepers, false)) && ImGui::CollapsingHeader(STR_C("Look"), ImGuiTreeNodeFlags_DefaultOpen))
+	bool look_open{false};
+	if (any_in(section::look, false) || any_in(section::look, true) || any_in(section::look_bed, false) || any_in(section::look_sleepers, false))
+	{
+		look_open = ImGui::CollapsingHeader(STR_C("Look"), ImGuiTreeNodeFlags_DefaultOpen);
+		item_tooltip("How the track is drawn: its rails, trackbed, frogs and sleepers");
+	}
+	if (look_open)
 	{
 		rows(section::look, false);
 		more("look", section::look);
-		if (any_in(section::look_bed, false) && ImGui::TreeNode(STR_C("Shape of the trackbed")))
+		bool bed_open{false};
+		if (any_in(section::look_bed, false))
+		{
+			bed_open = ImGui::TreeNode(STR_C("Shape of the trackbed"));
+			item_tooltip("The height, width and slope of the drawn trackbed, and the length its texture repeats after");
+		}
+		if (bed_open)
 		{
 			rows(section::look_bed, false);
 			ImGui::TreePop();
 		}
-		if (any_in(section::look_sleepers, false) && ImGui::TreeNode(STR_C("Sleeper models")))
+		bool sleepers_open{false};
+		if (any_in(section::look_sleepers, false))
+		{
+			sleepers_open = ImGui::TreeNode(STR_C("Sleeper models"));
+			item_tooltip("The 3D sleepers laid along the track in place of the drawn trackbed: their model, skin and placement");
+		}
+		if (sleepers_open)
 		{
 			rows(section::look_sleepers, false);
 			ImGui::TreePop();
 		}
 	}
-	if (ImGui::CollapsingHeader(STR_C("Ride and sound")))
+	auto const ride_open{ImGui::CollapsingHeader(STR_C("Ride and sound"))};
+	item_tooltip("How the vehicles ride on the track and how it sounds: the friction, the rail joints, the unevenness, the quality and the gauge");
+	if (ride_open)
 		rows(section::ride, false);
 }
 
@@ -1698,7 +1805,7 @@ void editor_mode::copy_track_style(TTrack const &Track)
 	style.values = values_of_track(Track);
 	style.picking = false;
 	style.reveal = true;
-	ui()->set_status(format(STR_C("Taken from %s: the inspector lists what it changes on the selected tracks, Ctrl+Shift+V sets what's ticked"), style.from.c_str()), false);
+	ui()->set_status(format(STR_C("Taken from %s: the inspector lists what it changes on the selected tracks, %s sets what's ticked"), style.from.c_str(), editor_commands::key_text(editor_commands::command::tracks_paste_properties)), false);
 }
 
 bool editor_mode::track_style_takes(std::string const &Key) const
@@ -1710,7 +1817,7 @@ bool editor_mode::track_style_takes(std::string const &Key) const
 	return index >= 0 && style.groups[properties()[index].group];
 }
 
-std::vector<editor_mode::track_style_line> editor_mode::track_style_lines(std::vector<TTrack *> const &Tracks)
+std::vector<editor_mode::track_style_line> editor_mode::track_style_lines(std::vector<TTrack *> const &Tracks) const
 {
 	std::vector<track_style_line> lines;
 	auto const &list{properties()};
@@ -1730,7 +1837,7 @@ std::vector<editor_mode::track_style_line> editor_mode::track_style_lines(std::v
 				differ += static_cast<std::size_t>(count);
 		if (differ == 0)
 			continue;
-		lines.push_back({index, values.size() == 1 ? shown_value(property, values.front().first) : format(STR_C("different (%d)"), static_cast<int>(values.size())), shown_value(property, value), differ});
+		lines.emplace_back(track_style_line{index, values.size() == 1 ? shown_value(property, values.front().first) : format(STR_C("different (%d)"), static_cast<int>(values.size())), shown_value(property, value), differ});
 	}
 	return lines;
 }
@@ -1777,7 +1884,7 @@ std::optional<std::size_t> editor_mode::apply_track_values(std::vector<std::pair
 		}
 	if (pasted.empty())
 		return std::nullopt;
-	return tracks_apply(Tracks, [&](TTrack &Track) {
+	return tracks_apply(Tracks, [&pasted](TTrack &Track) {
 		bool any{false};
 		for (auto const &[property, value] : pasted)
 			if (property->applies(Track))
@@ -1807,7 +1914,12 @@ std::size_t editor_mode::apply_track_preset(int const Id, std::vector<TTrack *> 
 
 void editor_mode::render_track_presets(std::vector<TTrack *> const &Tracks)
 {
-	if (Tracks.empty() || false == ImGui::TreeNode(STR_C("Presets")))
+	if (Tracks.empty())
+		return;
+	// a section of its own, after the one taking the properties of another track; the id stays that of the tree node it was before
+	auto const open{ImGui::CollapsingHeader(format("%s###Presets", STR_C("Track presets")).c_str())};
+	item_tooltip("Saved sets of the properties of a track, to put on other tracks with the choice of what they overwrite; kept next to the user's settings");
+	if (false == open)
 		return;
 	auto &panel{m_track_presets};
 	auto const &presets{EditorTrackPresets.presets()};
@@ -1860,7 +1972,6 @@ void editor_mode::render_track_presets(std::vector<TTrack *> const &Tracks)
 		ImGui::PushTextWrapPos(0.0f);
 		ImGui::TextDisabled("%s", STR_C("A preset keeps the properties of a track: its rails, trackbed, sleepers... to put them on other tracks,\nwith the choice of what it overwrites"));
 		ImGui::PopTextWrapPos();
-		ImGui::TreePop();
 		return;
 	}
 	auto const id{selected->id};
@@ -1873,6 +1984,7 @@ void editor_mode::render_track_presets(std::vector<TTrack *> const &Tracks)
 	}
 	ImGui::PushItemWidth(ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize(STR_C("Rename")).x - ImGui::GetStyle().FramePadding.x * 2 - ImGui::GetStyle().ItemSpacing.x);
 	auto const entered{ImGui::InputText("##presetname", panel.name, IM_ARRAYSIZE(panel.name), ImGuiInputTextFlags_EnterReturnsTrue)};
+	item_tooltip("The name of the preset; Enter or Rename gives it to the preset");
 	ImGui::PopItemWidth();
 	ImGui::SameLine();
 	if (ImGui::Button(STR_C("Rename")) || entered)
@@ -1881,6 +1993,7 @@ void editor_mode::render_track_presets(std::vector<TTrack *> const &Tracks)
 		panel.nameid = 0; // reload, the name could have been adjusted to stay unique
 		selected = EditorTrackPresets.find(id);
 	}
+	item_tooltip("Gives the preset the name typed; a name taken already is changed to stay unique");
 
 	// what it overwrites, of the groups it has values of
 	ImGui::TextDisabled("%s", STR_C("Overwrites:"));
@@ -1898,6 +2011,7 @@ void editor_mode::render_track_presets(std::vector<TTrack *> const &Tracks)
 		if (column % 2 == 1)
 			ImGui::SameLine(half);
 		changed |= ImGui::Checkbox(STR_C(kGroupLabels[group]), &groups[group]);
+		item_tooltip("Ticked, the preset puts these properties on the tracks; unticked, the tracks keep theirs");
 		++column;
 	}
 	ImGui::PopID();
@@ -1924,6 +2038,7 @@ void editor_mode::render_track_presets(std::vector<TTrack *> const &Tracks)
 	ImGui::SameLine();
 	if (ImGui::Button(STR_C("Delete"), ImVec2(width, 0.0f)))
 		ImGui::OpenPopup("##deletepreset");
+	item_tooltip("Deletes the preset, after a question; the tracks keep what it put on them");
 	if (ImGui::BeginPopup("##deletepreset"))
 	{
 		ImGui::Text(STR_C("Delete preset \"%s\"?"), selected->name.c_str());
@@ -1933,21 +2048,22 @@ void editor_mode::render_track_presets(std::vector<TTrack *> const &Tracks)
 			panel.selected = 0;
 			ImGui::CloseCurrentPopup();
 		}
+		item_tooltip("Deletes the preset for good");
 		ImGui::SameLine();
 		if (ImGui::Button(STR_C("Cancel")))
 			ImGui::CloseCurrentPopup();
+		item_tooltip("Keeps the preset");
 		ImGui::EndPopup();
 	}
-	ImGui::TreePop();
 }
 
 void editor_mode::render_track_presets_menu()
 {
-	if (false == ImGui::BeginMenu(STR_C("Track presets")))
+	if (false == ui::icon_submenu(editor_icons::icon::track_presets, "Track presets", STR_C("Track presets"), STR_C("The saved sets of the properties of a track: choose one to give it to the selected tracks")))
 		return;
 	auto const &presets{EditorTrackPresets.presets()};
 	if (presets.empty())
-		ImGui::TextDisabled("%s", STR_C("No presets: save one in the inspector of a track, From another track or a preset, Presets"));
+		ImGui::TextDisabled("%s", STR_C("No presets: save one in the inspector of a track, in its section Track presets"));
 	auto const tracks{selected_tracks()};
 	int chosen{0};
 	for (auto const &preset : presets)
@@ -1970,8 +2086,14 @@ void editor_mode::render_track_style(std::vector<TTrack *> const &Tracks)
 		ImGui::SetNextItemOpen(true);
 		style.reveal = false;
 	}
-	if (false == ImGui::CollapsingHeader(format("%s###trackfrom", STR_C("From another track or a preset")).c_str()))
+	auto const open{ImGui::CollapsingHeader(format("%s###trackfrom", STR_C("From another track")).c_str())};
+	item_tooltip("Takes the properties of another track and sets the ones you tick on the selected tracks");
+	if (false == open)
+	{
+		// the presets, a section of their own under it, shown whether this one is open or not
+		render_track_presets(Tracks);
 		return;
+	}
 	if (style.picking)
 	{
 		ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.85f, 0.55f, 0.1f, 1.0f));
@@ -2021,6 +2143,7 @@ void editor_mode::render_track_style(std::vector<TTrack *> const &Tracks)
 			auto take{track_style_takes(property.key)};
 			if (ImGui::Checkbox("##take", &take))
 				style.ticks[property.key] = take;
+			item_tooltip("Ticked, the button below sets this property of the track taken on the selected tracks");
 			auto const help = [&]() {
 				if (false == ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
 					return;
@@ -2058,7 +2181,8 @@ void editor_mode::render_track_style(std::vector<TTrack *> const &Tracks)
 				paste_track_style(Tracks);
 			ImGui::EndDisabled();
 			if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-				ImGui::SetTooltip("%s", STR_C(ticked == 0 ? "Tick what's to be set first" : "Sets what's ticked on the selected tracks, in one step of the undo; Ctrl+Shift+V does the same"));
+				ImGui::SetTooltip("%s", ticked == 0 ? STR_C("Tick what's to be set first")
+				                                    : ui::with_key(STR_C("Sets what's ticked on the selected tracks, in one step of the undo; the same as the key"), editor_commands::command::tracks_paste_properties));
 		}
 		if (forget)
 		{
@@ -2066,14 +2190,13 @@ void editor_mode::render_track_style(std::vector<TTrack *> const &Tracks)
 			style.values.clear();
 		}
 	}
-	ImGui::Spacing();
 	render_track_presets(Tracks);
 }
 
 std::vector<TTrack *> editor_mode::similar_tracks(int const Property, std::vector<TTrack *> const &Tracks) const
 {
 	auto const &property{properties()[Property]};
-	std::set<std::string> wanted;
+	std::set<std::string, std::less<>> wanted;
 	for (auto const *track : Tracks)
 		if (track != nullptr && property.applies(*track))
 			wanted.insert(property.get(*track));
@@ -2081,7 +2204,7 @@ std::vector<TTrack *> editor_mode::similar_tracks(int const Property, std::vecto
 	if (wanted.empty())
 		return found;
 	for (auto *track : simulation::Paths.sequence())
-		if (track != nullptr && rail(*track) && property.applies(*track) && wanted.count(property.get(*track)) > 0)
+		if (track != nullptr && rail(*track) && property.applies(*track) && wanted.contains(property.get(*track)))
 			found.push_back(track);
 	return found;
 }
@@ -2111,7 +2234,9 @@ void editor_mode::render_track_set_header(std::vector<TTrack *> const &Tracks)
 	ImGui::TextDisabled("%s", STR_C("What is set below goes to all of them"));
 
 	// the list: hovering a row shows the track in the view, a click flies to it, a double click keeps it alone
-	if (ImGui::TreeNode(STR_C("List of the selected tracks")))
+	auto const listed{ImGui::TreeNode(STR_C("List of the selected tracks"))};
+	item_tooltip("The selected tracks one by one, with their type and length in m; a track can be looked at or taken out of the selection here");
+	if (listed)
 	{
 		auto const rows{std::min<std::size_t>(Tracks.size(), 10)};
 		ImGui::BeginChild("##selectedtracks", ImVec2(0.0f, ImGui::GetFrameHeightWithSpacing() * static_cast<float>(rows) + 8.0f), ImGuiChildFlags_Borders);
@@ -2155,17 +2280,139 @@ void editor_mode::render_track_set_header(std::vector<TTrack *> const &Tracks)
 	}
 }
 
+bool editor_mode::track_filter_takes(TTrack const &Track) const
+{
+	auto const &filter{m_track_filter};
+	if (filter.all())
+		return true;
+	if (Track.eType == tt_Switch)
+		return filter.switches;
+	if (Track.m_paths.empty())
+		return false;
+	auto const straight{arc_reading::Read({arc_reading::PlanPoints(Track.m_paths.front())}).Straight()};
+	return straight ? filter.straights : filter.curves;
+}
+
+void editor_mode::render_track_filter_ui()
+{
+	auto &filter{m_track_filter};
+	auto const open{ImGui::CollapsingHeader(format("%s###trackfilter", filter.all() ? STR_C("Selection filter") : STR_C("Selection filter (on)")).c_str())};
+	item_tooltip("Which tracks a box, the spread along the joins and + Joined select");
+	if (false == open)
+		return;
+	if (toggle_chips("trackfilter", {{STR_C("switches"), &filter.switches}, {STR_C("straights"), &filter.straights, "Plain tracks with no curve"}, {STR_C("curves"), &filter.curves, "Plain tracks with a curve"}}) >= 0)
+		m_spread.from = nullptr;
+	auto tracks{selected_tracks()};
+	ImGui::BeginDisabled(filter.all() || tracks.empty());
+	if (ImGui::Button(STR_C("Keep only these in the selection"), ImVec2(-1.0f, 0.0f)))
+	{
+		std::erase_if(tracks, [this](TTrack const *Track) { return false == track_filter_takes(*Track); });
+		select_tracks(tracks);
+		ui()->set_status(format(STR_C("%s left in the selection"), tracks_count(selected_tracks().size()).c_str()), false);
+	}
+	ImGui::EndDisabled();
+	item_tooltip("Takes out of the selection the tracks the filter doesn't take");
+}
+
+bool editor_mode::select_between_switches(std::vector<TTrack *> const &Tracks)
+{
+	// the spread up to the switches, by no other rule: the filter of the selection left out too
+	auto const rules{m_spread};
+	auto const filter{m_track_filter};
+	m_spread = {};
+	m_track_filter = {};
+	std::vector<TTrack *> found;
+	std::unordered_set<TTrack const *> taken;
+	for (auto *track : Tracks)
+	{
+		if (track->eType == tt_Switch)
+			continue;
+		for (auto *other : track_spread_from(*track))
+			if (taken.insert(other).second)
+				found.push_back(other);
+	}
+	m_spread = rules;
+	m_spread.from = nullptr;
+	m_track_filter = filter;
+	if (found.empty())
+	{
+		ui()->set_status(STR_C("Select a track which isn't a switch first"), true);
+		return false;
+	}
+	select_tracks(found);
+	ui()->set_status(format(STR_C("From switch to switch: %s selected"), tracks_count(selected_tracks().size()).c_str()), false);
+	return true;
+}
+
+void editor_mode::render_track_geometry(std::vector<TTrack *> const &Tracks)
+{
+	std::vector<std::vector<glm::dvec2>> lines;
+	std::vector<TTrack *> switches;
+	for (auto *track : Tracks)
+	{
+		if (track->eType == tt_Switch)
+			switches.push_back(track);
+		else if (rail(*track) && false == track->m_paths.empty())
+			lines.push_back(arc_reading::PlanPoints(track->m_paths.front()));
+	}
+	if ((lines.empty() && switches.empty()) || false == ImGui::CollapsingHeader(STR_C("Geometry"), ImGuiTreeNodeFlags_DefaultOpen))
+		return;
+	if (false == lines.empty())
+	{
+		if (auto const reading{arc_reading::Read(lines)}; reading.Straight())
+			ImGui::Text(STR_C("A straight, %.0f m"), reading.length);
+		else
+			ImGui::Text(STR_C("Curve R %.0f m at the sharpest, turning %.1f° over %.0f m"), reading.sharpest, glm::degrees(reading.turn), reading.length);
+		item_tooltip("Read roughly from the shape of the plain tracks selected: the smallest radius along them, how far they turn and their length");
+	}
+	if (switches.empty())
+		return;
+	if (switches.size() == 1)
+	{
+		if (auto const reading{read_switch(*switches.front())}; false == reading.name.empty())
+			ImGui::TextWrapped(reading.measured ? STR_C("Switch like %s") : STR_C("Switch %s"), reading.name.c_str());
+		else if (reading.radius > 0.0)
+			ImGui::Text(STR_C("Switch R %.0f m, 1:%.1f, of no template known"), reading.radius, reading.ratio);
+		else
+			ImGui::TextDisabled("%s", STR_C("Switch of a shape not read"));
+		item_tooltip("The template the switch was laid by, or the one of the catalogue nearest to its shape: the radius and the angle of its diverging path");
+	}
+	if (ImGui::Button(STR_C("Speed to P4 from the radius"), ImVec2(-1.0f, 0.0f)))
+		switch_speeds_from_radius(switches);
+	item_tooltip("Sets the speed of the diverging path of each selected switch as its radius allows it; the main path keeps its speed");
+}
+
+std::size_t editor_mode::switch_speeds_from_radius(std::vector<TTrack *> const &Switches)
+{
+	return tracks_apply(Switches, [this](TTrack &Track) { return set_speed_from_radius(Track); }, false, "Speed to P4 from the radius");
+}
+
+bool editor_mode::set_speed_from_radius(TTrack &Switch)
+{
+	auto const reading{read_switch(Switch)};
+	if (reading.radius <= 0.0)
+		return false;
+	auto const diverging{editor_track::diverging_speed(reading.radius)};
+	if (std::abs(editor_track::path_velocity(Switch, 1) - diverging) < 1e-6)
+		return false;
+	editor_track::path_velocities(Switch, editor_track::path_velocity(Switch, 0), diverging);
+	return true;
+}
+
 void editor_mode::render_track_select_tools(std::vector<TTrack *> const &Tracks)
 {
 	auto const single{Tracks.size() == 1};
 	auto const open{ImGui::CollapsingHeader(format("%s  (?)###trackselect%d", STR_C("Selection"), single ? 1 : 2).c_str(), single ? 0 : ImGuiTreeNodeFlags_DefaultOpen)};
 	if (ImGui::IsItemHovered())
-		ImGui::SetTooltip("%s", STR_C("Shift+click: add or take out a track\n"
-		                              "Ctrl+click: the same\n"
-		                              "Drag on the ground: select the tracks in a box, with Shift: add them\n"
-		                              "Ctrl+Shift+click: the whole run of joined tracks\n"
-		                              "Esc: clear the selection, Del: delete the selected tracks\n"
-		                              "Ctrl+Shift+C / Ctrl+Shift+V: take the properties of a track, set them on the selected ones"));
+		ImGui::SetTooltip("%s", std::format("{}\n{} / {}: {}",
+		                                    STR_C("Shift+click: add or take out a track\n"
+		                                          "Ctrl+click: the same\n"
+		                                          "Drag on the ground: select the tracks in a box, with Shift: add them\n"
+		                                          "Ctrl+Shift+click: the whole run of joined tracks\n"
+		                                          "Esc: clear the selection, Del: delete the selected tracks"),
+		                                    editor_commands::key_text(editor_commands::command::tracks_take_properties), editor_commands::key_text(editor_commands::command::tracks_paste_properties),
+		                                    STR_C("take the properties of a track, set them on the selected ones"))
+		                            .c_str());
 	if (false == open)
 		return;
 	auto const width{button_width(2)};
@@ -2186,10 +2433,15 @@ void editor_mode::render_track_select_tools(std::vector<TTrack *> const &Tracks)
 		select_route_between(Tracks);
 	ImGui::EndDisabled();
 	item_tooltip("Selects all the tracks of the route between the first and the last track of a stretch, through the switches between them: select the two with Shift+click, then set the speed or another property of the whole stretch below");
+	ImGui::BeginDisabled(std::ranges::none_of(Tracks, [](TTrack const *Track) { return Track->eType != tt_Switch; }));
+	if (ImGui::Button(STR_C("Switch to switch"), ImVec2(-1.0f, 0.0f)))
+		select_between_switches(Tracks);
+	ImGui::EndDisabled();
+	item_tooltip("Selects the plain tracks joined to the selected ones, up to the switches on both sides");
 	if (ImGui::BeginPopup("##similar"))
 	{
-		char const *const keys[] = {"rails", "trackbed", "speed", "environment", "circuits", "overhead"};
-		char const *const labels[] = {"The same rails", "The same trackbed", "The same speed", "The same environment", "The same track circuits", "The same overhead line"};
+		std::array const keys = {"rails", "trackbed", "speed", "environment", "circuits", "overhead"};
+		std::array const labels = {"The same rails", "The same trackbed", "The same speed", "The same environment", "The same track circuits", "The same overhead line"};
 		if (ImGui::IsWindowAppearing())
 		{
 			m_track_similar.clear();
@@ -2198,15 +2450,36 @@ void editor_mode::render_track_select_tools(std::vector<TTrack *> const &Tracks)
 		}
 		for (std::size_t i = 0; i < std::size(keys) && i < m_track_similar.size(); ++i)
 		{
-			auto const &found{m_track_similar[i]};
-			if (ImGui::MenuItem(STR_C(labels[i]), tracks_count(found.size()).c_str(), false, false == found.empty()))
+			if (auto const &found{m_track_similar[i]}; ImGui::MenuItem(STR_C(labels[i]), tracks_count(found.size()).c_str(), false, false == found.empty()))
 			{
 				select_tracks(found);
 				ui()->set_status(format(STR_C("%s: %s selected in the scenery"), STR_C(labels[i]), tracks_count(found.size()).c_str()), false);
 			}
+			item_tooltip("Selects all the tracks of the scenery which have this property as one of the selected tracks has; the number is how many");
 		}
 		ImGui::EndPopup();
 	}
+}
+
+void editor_mode::selftest_geometry(std::vector<TTrack *> const &Tracks)
+{
+	std::vector<std::vector<glm::dvec2>> lines;
+	std::size_t switches{0};
+	for (auto *track : Tracks)
+	{
+		if (track->eType != tt_Switch)
+		{
+			if (false == track->m_paths.empty())
+				lines.push_back(arc_reading::PlanPoints(track->m_paths.front()));
+			continue;
+		}
+		++switches;
+		auto const reading{read_switch(*track)};
+		WriteLog(format("SELFTEST trackgeometry switch %s: [%s] R %.1f 1:%.2f %s, speeds %.0f / %.0f", track->name().c_str(), reading.name.c_str(), reading.radius, reading.ratio, reading.measured ? "measured" : "known",
+		                editor_track::path_velocity(*track, 0), editor_track::path_velocity(*track, 1)));
+	}
+	auto const reading{arc_reading::Read(lines)};
+	WriteLog(format("SELFTEST trackgeometry: %zu plain, %zu switches, R %.1f, turn %.2f deg, %.1f m", lines.size(), switches, reading.sharpest, glm::degrees(reading.turn), reading.length));
 }
 
 editor_mode::selftest_result editor_mode::selftest_props(std::string const &Command, std::istringstream &Words)
@@ -2302,6 +2575,38 @@ editor_mode::selftest_result editor_mode::selftest_props(std::string const &Comm
 				WriteLog(format("SELFTEST trackstyle line %s [%s] %s -> %s (%zu)", property.key, track_style_takes(property.key) ? "x" : " ", line.now.c_str(), line.taken.c_str(), line.differ));
 			}
 		}
+		return selftest_result::handled;
+	}
+	if (Command == "trackfilter")
+	{
+		// trackfilter <switches> <straights> <curves>: 1 takes them, 0 leaves them out
+		int switches{1};
+		int straights{1};
+		int curves{1};
+		Words >> switches >> straights >> curves;
+		m_track_filter = {switches != 0, straights != 0, curves != 0};
+		m_spread.from = nullptr;
+		auto tracks{selected_tracks()};
+		std::erase_if(tracks, [this](TTrack const *Track) { return false == track_filter_takes(*Track); });
+		WriteLog(format("SELFTEST trackfilter: %zu of the selected tracks taken", tracks.size()));
+		return selftest_result::handled;
+	}
+	if (Command == "trackbetween")
+	{
+		auto const found{select_between_switches(selected_tracks())};
+		WriteLog(format("SELFTEST trackbetween: %s, %zu tracks selected", found ? "found" : "none", selected_tracks().size()));
+		return selftest_result::handled;
+	}
+	if (Command == "trackgeometry")
+	{
+		selftest_geometry(selected_tracks());
+		return selftest_result::handled;
+	}
+	if (Command == "switchspeeds")
+	{
+		std::vector<TTrack *> switches{selected_tracks()};
+		std::erase_if(switches, [](TTrack const *Track) { return Track->eType != tt_Switch; });
+		WriteLog(format("SELFTEST switchspeeds: %zu changed", switch_speeds_from_radius(switches)));
 		return selftest_result::handled;
 	}
 	if (Command == "tracksimilar")

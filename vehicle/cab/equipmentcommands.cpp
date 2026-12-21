@@ -35,7 +35,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/Driver.h"
 #include "vehicle/DynObj.h"
 #include "world/mtable.h"
-#include "Console.h"
+#include "Console/Console.h"
 #include "application/application.h"
 #include "rendering/renderer.h"
 #include "physics/vehicle.h"
@@ -327,11 +327,12 @@ void TTrain::OnCommand_springbrakerelease(TTrain *Train, command_data const &Com
 	{
 		// only reacting to press, so the switch doesn't flip back and forth if key is held down
 
-		if (auto const *vehicle{Train->find_nearest_consist_vehicle(Command.freefly, Command.location)}; vehicle == nullptr)
+		auto const *vehicle{Train->find_nearest_consist_vehicle(Command.freefly, Command.location)};
+		if (vehicle == nullptr)
 		{
 			return;
 		}
-		Train->occupied->SpringBrakeRelease();
+		vehicle->physics->SpringBrakeRelease();
 	}
 };
 

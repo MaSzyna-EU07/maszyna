@@ -74,7 +74,7 @@ editor_mode::selftest_result editor_mode::selftest_switch(std::string const &com
 					auto const &shape{track->blade(path)};
 					auto const gap = [&](double const At) {
 						auto const &gauge{shape.gauge};
-						auto const next{std::find_if(gauge.begin(), gauge.end(), [&](glm::dvec2 const &Sample) { return Sample.x >= At; })};
+						auto const next{std::ranges::find_if(gauge, [&](glm::dvec2 const &Sample) { return Sample.x >= At; })};
 						return next == gauge.end() ? (gauge.empty() ? -1.0 : gauge.back().y) : next->y;
 					};
 					text += format(", path %d %s side %d gaps", path, shape.valid ? "shaped" : "not shaped", track->SwitchExtension->RightSwitch == (path == 0) ? 1 : -1);
@@ -92,7 +92,7 @@ editor_mode::selftest_result editor_mode::selftest_switch(std::string const &com
 		glm::dvec3 at{0.0};
 		glm::dvec3 toward{0.0};
 		words >> name >> at.x >> at.z >> toward.x >> toward.z >> label;
-		std::replace(label.begin(), label.end(), '_', ' ');
+		std::ranges::replace(label, '_', ' ');
 		m_node = simulation::Paths.find(name);
 		ui()->set_node(m_node);
 		show_track_tab(track_tab::turnout);
@@ -256,7 +256,7 @@ editor_mode::selftest_result editor_mode::selftest_switch(std::string const &com
 		show_track_tab(track_tab::turnout);
 		arm_switch();
 		auto const find = [&](std::string Label) {
-			std::replace(Label.begin(), Label.end(), '_', ' ');
+			std::ranges::replace(Label, '_', ' ');
 			for (int i = 0; i < static_cast<int>(tool.templates.size()); ++i)
 				if (false == Label.empty() && Label != "-" && false == tool.templates[i].double_slip && false == tool.templates[i].twofold() && tool.templates[i].label.find(Label) != std::string::npos)
 					return i;
@@ -338,9 +338,9 @@ editor_mode::selftest_result editor_mode::selftest_switch(std::string const &com
 				WriteLog("SELFTEST connection drag plan: " + (valid ? connection_readout(plan) : "invalid, " + plan.error));
 				for (auto const &entry : plan.switches)
 				{
-					auto const &start{entry.paths[0].points[segment_data::point::start]};
+					auto const &startPoint{entry.paths[0].points[segment_data::point::start]};
 					auto const &end{entry.paths[0].points[segment_data::point::end]};
-					WriteLog(format("SELFTEST connection switch on %d at %.3f, forward %d side %d: %.3f %.3f -> %.3f %.3f", entry.line, entry.along, entry.forward, entry.side, start.x, start.z, end.x, end.z));
+					WriteLog(format("SELFTEST connection switch on %d at %.3f, forward %d side %d: %.3f %.3f -> %.3f %.3f", entry.line, entry.along, entry.forward, entry.side, startPoint.x, startPoint.z, end.x, end.z));
 				}
 				for (auto const &line : request.to)
 					WriteLog(format("SELFTEST connection to the line from %.3f %.3f, %.1f m", line.start.x, line.start.z, line.length));
@@ -368,16 +368,16 @@ editor_mode::selftest_result editor_mode::selftest_switch(std::string const &com
 		WriteLog("SELFTEST connection " + kindword + ": " + (valid ? connection_readout(plan) : "invalid, " + plan.error));
 		for (auto const &entry : plan.switches)
 		{
-			auto const &start{entry.paths[0].points[segment_data::point::start]};
+			auto const &pathStart{entry.paths[0].points[segment_data::point::start]};
 			auto const &end{entry.paths[1].points[segment_data::point::end]};
-			WriteLog(format("SELFTEST connection switch on %d at %.3f, forward %d side %d%s: %.3f %.3f %.3f -> branch end %.3f %.3f %.3f", entry.line, entry.along, entry.forward, entry.side, entry.second ? " (second)" : "", start.x, start.y, start.z, end.x, end.y,
+			WriteLog(format("SELFTEST connection switch on %d at %.3f, forward %d side %d%s: %.3f %.3f %.3f -> branch end %.3f %.3f %.3f", entry.line, entry.along, entry.forward, entry.side, entry.second ? " (second)" : "", pathStart.x, pathStart.y, pathStart.z, end.x, end.y,
 			                end.z));
 		}
 		for (auto const &insert : plan.inserts)
 		{
-			auto const &start{insert.points[segment_data::point::start]};
+			auto const &insertStart{insert.points[segment_data::point::start]};
 			auto const &end{insert.points[segment_data::point::end]};
-			WriteLog(format("SELFTEST connection insert %.3f %.3f %.3f -> %.3f %.3f %.3f, %.3f m, R %.1f", start.x, start.y, start.z, end.x, end.y, end.z, geometry::bezier{insert}.plan_length(), std::abs(insert.radius)));
+			WriteLog(format("SELFTEST connection insert %.3f %.3f %.3f -> %.3f %.3f %.3f, %.3f m, R %.1f", insertStart.x, insertStart.y, insertStart.z, end.x, end.y, end.z, geometry::bezier{insert}.plan_length(), std::abs(insert.radius)));
 		}
 		if (command == "connectionplan" || false == valid)
 		{
@@ -435,7 +435,7 @@ editor_mode::selftest_result editor_mode::selftest_switch(std::string const &com
 		double direction{1.0};
 		int steps{8};
 		words >> point.x >> point.z >> direction >> steps;
-		TTrack *track{nullptr};
+		TTrack const *track{nullptr};
 		double nearest{1e9};
 		for (auto *candidate : simulation::Paths.sequence())
 		{
@@ -470,7 +470,7 @@ editor_mode::selftest_result editor_mode::selftest_switch(std::string const &com
 	// the key H as pressed over the view: the selected switch thrown over
 	if (command == "keyh")
 	{
-		auto const handled{track_shortcut(GLFW_KEY_H)};
+		auto const handled{track_shortcut(editor_commands::command::tracks_throw_switch)};
 		auto const *track{selected_track()};
 		auto const switched{track != nullptr && track->eType == tt_Switch && track->SwitchExtension != nullptr};
 		WriteLog(format("SELFTEST keyh: %s, %s set to %d, blades at %.3f of %.3f", handled ? "thrown" : "not taken", track != nullptr ? track->name().c_str() : "-", switched ? track->SwitchExtension->CurrentIndex : -1, switched ? track->SwitchExtension->fOffset : 0.f,
@@ -562,7 +562,7 @@ editor_mode::selftest_result editor_mode::selftest_switch(std::string const &com
 		// the drive the editor tells for the switch: its file and family, -1 for one not described
 		std::string name;
 		words >> name;
-		auto *track{simulation::Paths.find(name)};
+		auto const *track{simulation::Paths.find(name)};
 		auto const found{track != nullptr ? find_switch_drive(*track) : std::nullopt};
 		WriteLog("SELFTEST drivewhose " + name + ": " + (found.has_value() ? found->standing.file + " family " + std::to_string(found->family) : std::string{"none"}));
 		return selftest_result::handled;
@@ -620,7 +620,7 @@ editor_mode::selftest_result editor_mode::selftest_switch(std::string const &com
 		glm::dvec3 heading{0.0};
 		glm::dvec3 release{0.0};
 		words >> label >> press.x >> press.z >> heading.x >> heading.z >> release.x >> release.z;
-		std::replace(label.begin(), label.end(), '_', ' ');
+		std::ranges::replace(label, '_', ' ');
 		auto oneside{false};
 		auto shift{false};
 		for (std::string flag; words >> flag;)
@@ -683,9 +683,9 @@ editor_mode::selftest_result editor_mode::selftest_switch(std::string const &com
 		glm::dvec3 point{0.0};
 		int direction{1};
 		words >> label >> point.x >> point.z >> direction;
-		std::replace(label.begin(), label.end(), '_', ' ');
+		std::ranges::replace(label, '_', ' ');
 		auto const templates{editor_track::standard_switch_templates()};
-		auto const found{std::find_if(templates.begin(), templates.end(), [&](editor_track::switch_template const &Template) { return Template.label.rfind(label, 0) == 0; })};
+		auto const found{std::ranges::find_if(templates, [&](editor_track::switch_template const &Template) { return Template.label.rfind(label, 0) == 0; })};
 		TTrack *nearest{nullptr};
 		double distance{1e9};
 		for (auto *track : simulation::Paths.sequence())
@@ -721,7 +721,7 @@ editor_mode::selftest_result editor_mode::selftest_switch(std::string const &com
 		// snap: the start of a switch into a curve drawn to the ends of the cant ramps and to the joints, as a drag lets it go
 		std::string snap;
 		words >> snap;
-		std::replace(label.begin(), label.end(), '_', ' ');
+		std::ranges::replace(label, '_', ' ');
 		auto &tool{m_switch};
 		tool.templates = editor_track::standard_switch_templates();
 		tool.collected = true;
@@ -827,7 +827,7 @@ editor_mode::selftest_result editor_mode::selftest_switch(std::string const &com
 		if (command == "switchlink")
 			words >> label;
 		words >> point.x >> point.z >> target.x >> target.z;
-		std::replace(label.begin(), label.end(), '_', ' ');
+		std::ranges::replace(label, '_', ' ');
 		auto const log_link = [&](editor_track::branch_link const &Link, std::string const &Reason) {
 			WriteLog(format("SELFTEST %s plan: valid %d, R %.1f m, before %.3f m, after %.3f m, trim %.3f m, shortfall %.3f m, %zu pieces%s", command.c_str(), Link.valid ? 1 : 0, Link.radius, Link.before, Link.after, Link.trim,
 			                Link.shortfall, Link.pieces.size(), Reason.empty() ? "" : (", " + Reason).c_str()));
@@ -976,14 +976,14 @@ editor_mode::selftest_result editor_mode::selftest_switch(std::string const &com
 		// the template by the start of its label, as the user picks it: the switch keeps its side, a slip or a crossover is laid again
 		std::string label;
 		words >> label;
-		std::replace(label.begin(), label.end(), '_', ' ');
+		std::ranges::replace(label, '_', ' ');
 		auto &tool{m_switch};
 		if (false == tool.collected)
 		{
 			tool.templates = editor_track::standard_switch_templates();
 			tool.collected = true;
 		}
-		auto const found{std::find_if(tool.templates.begin(), tool.templates.end(), [&](editor_track::switch_template const &Template) { return Template.label.rfind(label, 0) == 0; })};
+		auto const found{std::ranges::find_if(tool.templates, [&](editor_track::switch_template const &Template) { return Template.label.rfind(label, 0) == 0; })};
 		if (found == tool.templates.end())
 		{
 			WriteLog("SELFTEST switchreplace: no template " + label);
@@ -1000,7 +1000,7 @@ editor_mode::selftest_result editor_mode::selftest_switch(std::string const &com
 		auto const before{current(*track)};
 		auto const done{change_switch_template(*track, static_cast<int>(found - tool.templates.begin()))};
 		// a slip laid again is of new parts, the first of them selected; a part of a crossing may be left beside it a plain track
-		auto *again{selected_track()};
+		auto const *again{selected_track()};
 		if (again == nullptr)
 			again = simulation::Paths.find(name);
 		auto const after{again != nullptr ? current(*again) : -1};

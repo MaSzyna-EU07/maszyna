@@ -259,6 +259,9 @@ float snow_wake_density(vec3 world)
 	return field.r * thick * profile * smoothstep(0.0, snow_wake_params.z, inside);
 }
 
+// the largest value of a cell, the largest half float
+const float FOG_CELL_MAX = 65504.0;
+
 void main()
 {
 	ivec3 cell = ivec3(gl_GlobalInvocationID);
@@ -304,7 +307,7 @@ void main()
 			float shadow = sun_shadow(start + raydirection * (span * 0.5 * offset.z)) + sun_shadow(start + raydirection * (span * 0.5 * (offset.z + 1.0)));
 			sunlit *= 1.0 - 0.5 * shadow;
 		}
-		vec3 light = fog_whiten(fog_color_world(direction), (ground + clouds + wake) / extinction) * ((1.0 - fog_light.x) * skyoccl.x + fog_light.x * sunlit);
+		vec3 light = fog_light_color(direction, (ground + clouds + wake) / extinction, extinction) * ((1.0 - fog_light.x) * skyoccl.x + fog_light.x * sunlit);
 		// lamps and headlights of the clusters the segment of the cell goes through, each part of the segment with the lights of
 		// its own cluster. the lights of the cluster of the point sampled would change with the point, frame to frame, where the
 		// cell reaches into two clusters which don't hold the same lights (a full cluster leaves the least important out)
@@ -356,10 +359,16 @@ void main()
 			float previousslice = log(max((clip.w + FOG_VOLUME_BIAS) / (previous_slicing.x + FOG_VOLUME_BIAS), 1e-6)) * previous_slicing.y;
 			vec3 previous = vec3(clip.xy / clip.w * 0.5 + 0.5, previousslice / float(grid.z));
 			if (all(greaterThanEqual(previous, vec3(0.0))) && all(lessThanEqual(previous, vec3(1.0))))
-				result = mix(textureLod(fog_history, previous, 0.0), result, share);
+			{
+				// a history which isn't a number is left out
+				vec4 history = textureLod(fog_history, previous, 0.0);
+				if (!any(isnan(history)) && !any(isinf(history)))
+					result = mix(history, result, share);
+			}
 		}
 	}
 	if (any(isnan(result)))
 		result = vec4(0.0);
-	imageStore(fog_scattering, cell, result);
+	// within the half floats of the volume: an infinity would stay in the history for good
+	imageStore(fog_scattering, cell, min(result, vec4(FOG_CELL_MAX)));
 }

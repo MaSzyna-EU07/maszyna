@@ -23,6 +23,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cstdlib>
 #include <format>
 #include <limits>
+#include <string_view>
 
 namespace
 {
@@ -85,15 +86,15 @@ bool commonKey(std::string_view const Name)
 	return std::ranges::find(kCommonKeys, Name) != kCommonKeys.end();
 }
 
-// the parts of a value, by the colons between them
-std::vector<std::string> parts(std::string const &Value)
+// the parts of a value, by the colons (or the Separator) between them
+std::vector<std::string> parts(std::string_view const Value, char const Separator = ':')
 {
 	std::vector<std::string> result;
 	std::size_t from{0};
 	while (true)
 	{
-		auto const colon{Value.find(':', from)};
-		result.push_back(Value.substr(from, colon == std::string::npos ? std::string::npos : colon - from));
+		auto const colon{Value.find(Separator, from)};
+		result.emplace_back(Value.substr(from, colon == std::string::npos ? std::string::npos : colon - from));
 		if (colon == std::string::npos)
 			return result;
 		from = colon + 1;
@@ -124,14 +125,24 @@ std::string metres(double const Value)
 	return std::format("{:g}", Value);
 }
 
+std::optional<physics::EtcsLevel> levelNamed(std::string const &Name)
+{
+	return Name == "shp" ? std::optional<physics::EtcsLevel>{physics::EtcsLevel::ntc} : physics::EtcsLevelNamed(Name);
+}
+
+// the levels in their priority, by the commas between them; the ones not known left out
 void readLevel(std::string const &Value, EtcsBaliseContent &Content)
 {
-	auto const level{Value == "shp" ? std::optional<physics::EtcsLevel>{physics::EtcsLevel::ntc} : physics::EtcsLevelNamed(Value)};
-	if (false == level.has_value())
+	std::vector<physics::EtcsLevel> levels;
+	for (auto const &name : parts(Value, ','))
+		if (auto const level{levelNamed(name)}; level.has_value() && std::ranges::find(levels, *level) == levels.end())
+			levels.push_back(*level);
+	if (levels.empty())
 		return;
 	if (false == Content.levelOrder.has_value())
 		Content.levelOrder.emplace();
-	Content.levelOrder->level = *level;
+	Content.levelOrder->level = levels.front();
+	Content.levelOrder->alternatives.assign(levels.begin() + 1, levels.end());
 }
 
 // a value of the level order: its distance, its radio block centre, its acknowledgement window
@@ -153,13 +164,13 @@ void readCondition(std::string const &Value, EtcsBaliseContent &Content)
 	auto const kind{EtcsTrackConditionNamed(bits.front())};
 	if (false == kind.has_value())
 		return;
-	Content.conditions.push_back({*kind, number(bits, 1), number(bits, 2), integer(bits, 3)});
+	Content.conditions.emplace_back(*kind, number(bits, 1), number(bits, 2), integer(bits, 3));
 }
 
 void readRestriction(std::string const &Value, EtcsBaliseContent &Content)
 {
 	auto const bits{parts(Value)};
-	Content.restrictions.push_back({number(bits, 1), number(bits, 2), number(bits, 0), integer(bits, 3)});
+	Content.restrictions.emplace_back(number(bits, 1), number(bits, 2), number(bits, 0), integer(bits, 3));
 }
 
 struct ModeAreaName
@@ -235,11 +246,12 @@ void readCrossingDisc(std::string const &Value, EtcsBaliseContent &Content)
 
 EtcsBaliseShunting shuntingNamed(std::string_view const Name)
 {
+	using enum EtcsBaliseShunting;
 	if (Name == "signal")
-		return EtcsBaliseShunting::signal;
+		return signal;
 	if (Name == "stop")
-		return EtcsBaliseShunting::stop;
-	return EtcsBaliseShunting::none;
+		return stop;
+	return none;
 }
 
 void readEntry(std::string_view const Key, std::string const &Value, EtcsBaliseContent &Content)
@@ -277,6 +289,15 @@ std::string levelValue(physics::EtcsLevel const Level)
 	return Level == physics::EtcsLevel::ntc ? std::string{"shp"} : std::string{physics::EtcsLevelName(Level)};
 }
 
+// the levels of the order in their priority
+std::string levelsValue(EtcsBaliseLevelOrder const &Order)
+{
+	auto value{levelValue(Order.level)};
+	for (auto const level : Order.alternatives)
+		value += "," + levelValue(level);
+	return value;
+}
+
 // the entries of the variant read into the content. returns: true if one of them gives a level
 bool readVariant(TrackPointDefinition const &Point, std::string_view const Variant, EtcsBaliseContent &Content)
 {
@@ -300,7 +321,7 @@ int contentBits(EtcsBaliseContent const &Content)
 	if (Content.authority)
 		bits += 450; // the authority (12), the speed profile (27), the gradients (21), stop if in staff responsible (137)
 	if (Content.levelOrder.has_value())
-		bits += Content.levelOrder->level == physics::EtcsLevel::level2 ? 175 : 60; // the order (41), the session and network (42, 45)
+		bits += Content.levelOrder->Orders(physics::EtcsLevel::level2) ? 175 : 60; // the order (41), the session and network (42, 45)
 	if (false == Content.conditions.empty())
 		bits += 50 + 35 * count(Content.conditions);
 	bits += 70 * count(Content.restrictions) + 30 * count(Content.revokedRestrictions) + 75 * count(Content.levelCrossings);
@@ -421,14 +442,60 @@ EtcsBaliseContent ReadEtcsBaliseVariant(TrackPointDefinition const &Point, std::
 std::vector<std::string> EtcsBaliseVariants(TrackPointDefinition const &Point)
 {
 	std::vector<std::string> variants;
-	for (auto const &entry : Point.data)
+	for (auto const &[key, value] : Point.data)
 	{
-		auto const split{variantKey(entry.first)};
+		auto const split{variantKey(key)};
 		if (false == split.variant.empty() && etcsKey(split.name) && std::ranges::find(variants, split.variant) == variants.end())
 			variants.emplace_back(split.variant);
 	}
 	return variants;
 }
+
+namespace
+{
+
+// what a group alone is written with: its kind, and what its authority is
+void writeGroup(EtcsBaliseContent const &Content, TrackPointDefinition &Point)
+{
+	auto &data{Point.data};
+	Point.kind = Content.authority ? "signal" : "info";
+	// a group at a signal gives the authority unless told not to
+	if (false == Content.authority && false == Point.signal.empty())
+		data.emplace_back("authority", "0");
+	if (Content.authority)
+	{
+		data.emplace_back("release", metres(Content.releaseSpeed));
+		data.emplace_back("overlap", metres(Content.overlap));
+	}
+}
+
+template <typename Data> void writeLevelOrder(EtcsBaliseLevelOrder const &Order, Data &Entries, std::string_view const Variant)
+{
+	Entries.emplace_back(keyOf("level", Variant), levelsValue(Order));
+	Entries.emplace_back(keyOf("distance", Variant), metres(Order.distance));
+	if (Order.Orders(physics::EtcsLevel::level2))
+		Entries.emplace_back(keyOf("rbc", Variant), std::to_string(Order.rbc));
+	if (Order.acknowledge >= 0.0)
+		Entries.emplace_back(keyOf("ack", Variant), metres(Order.acknowledge));
+}
+
+template <typename Data> void writeLevelCrossings(std::vector<physics::EtcsLevelCrossing> const &Crossings, Data &Entries, std::string_view const Variant)
+{
+	for (auto const &crossing : Crossings)
+	{
+		if (crossing.isProtected)
+		{
+			Entries.emplace_back(keyOf("lxprotected", Variant), std::to_string(crossing.id));
+			continue;
+		}
+		auto value{std::format("{}:{}:{}:{}", crossing.id, metres(crossing.start), metres(crossing.length), metres(crossing.speed))};
+		if (crossing.stopArea >= 0.0)
+			value += std::format(":{}", metres(crossing.stopArea));
+		Entries.emplace_back(keyOf("lx", Variant), value);
+	}
+}
+
+} // namespace
 
 void WriteEtcsBalise(EtcsBaliseContent const &Content, TrackPointDefinition &Point, std::string_view const Variant)
 {
@@ -438,26 +505,9 @@ void WriteEtcsBalise(EtcsBaliseContent const &Content, TrackPointDefinition &Poi
 	});
 	auto &data{Point.data};
 	if (Variant.empty())
-	{
-		Point.kind = Content.authority ? "signal" : "info";
-		// a group at a signal gives the authority unless told not to
-		if (false == Content.authority && false == Point.signal.empty())
-			data.emplace_back("authority", "0");
-		if (Content.authority)
-		{
-			data.emplace_back("release", metres(Content.releaseSpeed));
-			data.emplace_back("overlap", metres(Content.overlap));
-		}
-	}
+		writeGroup(Content, Point);
 	if (Content.levelOrder.has_value())
-	{
-		data.emplace_back(keyOf("level", Variant), levelValue(Content.levelOrder->level));
-		data.emplace_back(keyOf("distance", Variant), metres(Content.levelOrder->distance));
-		if (Content.levelOrder->level == physics::EtcsLevel::level2)
-			data.emplace_back(keyOf("rbc", Variant), std::to_string(Content.levelOrder->rbc));
-		if (Content.levelOrder->acknowledge >= 0.0)
-			data.emplace_back(keyOf("ack", Variant), metres(Content.levelOrder->acknowledge));
-	}
+		writeLevelOrder(*Content.levelOrder, data, Variant);
 	for (auto const &condition : Content.conditions)
 	{
 		auto value{std::format("{}:{}:{}", EtcsTrackConditionName(condition.kind), metres(condition.start), metres(condition.length))};
@@ -474,18 +524,7 @@ void WriteEtcsBalise(EtcsBaliseContent const &Content, TrackPointDefinition &Poi
 	}
 	for (auto const id : Content.revokedRestrictions)
 		data.emplace_back(keyOf("tsrrevoke", Variant), std::to_string(id));
-	for (auto const &crossing : Content.levelCrossings)
-	{
-		if (crossing.isProtected)
-		{
-			data.emplace_back(keyOf("lxprotected", Variant), std::to_string(crossing.id));
-			continue;
-		}
-		auto value{std::format("{}:{}:{}:{}", crossing.id, metres(crossing.start), metres(crossing.length), metres(crossing.speed))};
-		if (crossing.stopArea >= 0.0)
-			value += std::format(":{}", metres(crossing.stopArea));
-		data.emplace_back(keyOf("lx", Variant), value);
-	}
+	writeLevelCrossings(Content.levelCrossings, data, Variant);
 	for (auto const &area : Content.modeAreas)
 		data.emplace_back(keyOf("mode", Variant), std::format("{}:{}:{}:{}", modeAreaName(area.mode), metres(area.start), metres(area.length), metres(area.speed)));
 	writeText(Content.text, data, Variant);

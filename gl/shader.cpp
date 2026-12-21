@@ -3,6 +3,10 @@
 #include "shader.h"
 #include "glsl_common.h"
 #include "utilities/Logs.h"
+#include "utilities/crashdump_format.h"
+
+#include <algorithm>
+#include <format>
 
 // the values of the components are those of opengl (material textures take them as the hint of their format)
 static_assert(static_cast<GLint>(gfx::shader_components::R) == GL_RED);
@@ -44,7 +48,7 @@ std::string files_of(gfx::shader_source const &Source)
 {
     std::string result;
     for (std::size_t i = 0; i < Source.files.size(); ++i)
-        result += (i > 0 ? ", " : "") + std::to_string(i) + ": " + Source.files[i];
+        result += std::format("{}{}: {}", i > 0 ? ", " : "", i, Source.files[i]);
     return result;
 }
 
@@ -70,36 +74,40 @@ std::string program_log(GLuint const Program)
     return info;
 }
 
+// decided once by shader_binaries_enabled()
+bool decide_shader_binaries()
+{
+    using enum logtype;
+    if (false == Global.gfx_shader_binaries)
+    {
+        WriteLog("shaders: compiled from the sources (gfx.shaders.binaries no)", shader);
+        return false;
+    }
+    if ((false == GLAD_GL_VERSION_4_6) || (glSpecializeShader == nullptr))
+    {
+        WriteLog("shaders: the driver can't load SPIR-V, compiled from the sources", shader);
+        return false;
+    }
+    if (std::vector<std::string> differences; false == gl::glsl_common_matches({}, differences))
+    {
+        std::string text;
+        for (auto const &difference : differences)
+            text += "\n  " + difference;
+        ErrorLog("shaders: the constants in " + gfx::shader_source_dir(gfx::shader_api::opengl46) + "common.glsl aren't those of the game, so the SPIR-V binaries of " +
+                     gfx::shader_binary_dir(gfx::shader_api::opengl46) + " can't be used; the shaders are compiled from the sources:" + text,
+                 shader);
+        return false;
+    }
+    WriteLog("shaders: the SPIR-V binaries of " + gfx::shader_binary_dir(gfx::shader_api::opengl46) + " are loaded where there are up to date ones", shader);
+    return true;
+}
+
 } // namespace
 
 bool gl::shader_binaries_enabled()
 {
     // decided once, at the first shader: the settings and the driver don't change while the renderer runs
-    static bool const enabled{[]() {
-        if (false == Global.gfx_shader_binaries)
-        {
-            WriteLog("shaders: compiled from the sources (gfx.shaders.binaries no)", logtype::shader);
-            return false;
-        }
-        if ((false == GLAD_GL_VERSION_4_6) || (glSpecializeShader == nullptr))
-        {
-            WriteLog("shaders: the driver can't load SPIR-V, compiled from the sources", logtype::shader);
-            return false;
-        }
-        std::vector<std::string> differences;
-        if (false == glsl_common_matches({}, differences))
-        {
-            std::string text;
-            for (auto const &difference : differences)
-                text += "\n  " + difference;
-            ErrorLog("shaders: the constants in " + gfx::shader_source_dir(gfx::shader_api::opengl46) + "common.glsl aren't those of the game, so the SPIR-V binaries of " +
-                         gfx::shader_binary_dir(gfx::shader_api::opengl46) + " can't be used; the shaders are compiled from the sources:" + text,
-                     logtype::shader);
-            return false;
-        }
-        WriteLog("shaders: the SPIR-V binaries of " + gfx::shader_binary_dir(gfx::shader_api::opengl46) + " are loaded where there are up to date ones", logtype::shader);
-        return true;
-    }()};
+    static bool const enabled{decide_shader_binaries()};
     return enabled;
 }
 
@@ -137,12 +145,12 @@ bool gl::shader::load_binary(gfx::shader_source const &Source)
     auto const values{glsl_settings_values()};
     std::vector<GLuint> indices;
     std::vector<GLuint> settings;
-    for (auto const id : gfx::spirv_specialization_ids(words))
+    for (auto const specializationId : gfx::spirv_specialization_ids(words))
     {
-        if (id < values.size())
+        if (specializationId < values.size())
         {
-            indices.push_back(id);
-            settings.push_back(values[id]);
+            indices.push_back(specializationId);
+            settings.push_back(values[specializationId]);
         }
     }
     glSpecializeShader(id, "main", static_cast<GLuint>(indices.size()), indices.data(), settings.data());
@@ -162,6 +170,7 @@ bool gl::shader::load_binary(gfx::shader_source const &Source)
 
 GLuint gl::shader::compile_source(gfx::shader_source const &Source) const
 {
+    crashdump::ActivityScope const compiling{crashdump::Activity::shader, Source.name};
     const GLchar *cstr = Source.text.c_str();
 
     auto const id{glCreateShader(m_type)};
@@ -249,13 +258,78 @@ void gl::program::attach(const gl::shader &s)
     for (auto [paramname, paramentry] : s.param_conf)
         param_conf.try_emplace(paramname, std::move(paramentry));
     m_attached.push_back(&s);
+    m_sources.emplace_back(s.name, s.defines(), s.is_vertex());
+}
+
+bool gl::program::ReadsCompactLayout() const
+{
+    // the locations opengl46_vaogeometrybank gives the compact layout: the position, the texture coordinates, the user data and
+    // the tangent frame as a quaternion. the built-in inputs have no location (-1)
+    constexpr std::array<GLint, 4> compactlocations{0, 2, 4, 5};
+    GLint count{0};
+    glGetProgramInterfaceiv(*this, GL_PROGRAM_INPUT, GL_ACTIVE_RESOURCES, &count);
+    for (GLint index = 0; index < count; ++index)
+    {
+        GLenum const property{GL_LOCATION};
+        GLint location{-1};
+        glGetProgramResourceiv(*this, GL_PROGRAM_INPUT, static_cast<GLuint>(index), 1, &property, 1, nullptr, &location);
+        if ((location >= 0) && (std::ranges::find(compactlocations, location) == compactlocations.end()))
+            return false;
+    }
+    return true;
+}
+
+gl::program *gl::program::CompactLayout(std::string &Reason)
+{
+    if (m_fulllayout != nullptr)
+        return this;
+    if (m_compacttried)
+    {
+        if (m_compactlayout == nullptr)
+            Reason = "can't be made";
+        return m_compactlayout;
+    }
+    m_compacttried = true;
+    if (ReadsCompactLayout())
+    {
+        m_compactlayout = this;
+        return m_compactlayout;
+    }
+    // the shaders again, the vertex one with the definition; the uniforms of the programs are in blocks and given by init()
+    try
+    {
+        std::vector<std::unique_ptr<shader>> shaders;
+        std::vector<std::reference_wrapper<const shader>> stages;
+        for (auto const &source : m_sources)
+        {
+            stages.emplace_back(*shaders.emplace_back(std::make_unique<shader>(source.filename, source.defines + (source.vertex ? "#define COMPACT_VERTEX 1\n" : ""))));
+        }
+        auto variant{std::make_unique<program>(stages)};
+        if (false == variant->ReadsCompactLayout())
+        {
+            auto const vertex{std::ranges::find_if(m_sources, [](source_entry const &Source) { return Source.vertex; })};
+            Reason = std::format("can't be had: its vertex shader {} has no COMPACT_VERTEX path, it reads the normal or the tangent of basic_vertex, which the compact layout doesn't give",
+                                 (vertex != m_sources.end() ? vertex->filename : std::string{}));
+            return nullptr;
+        }
+        variant->m_fulllayout = this;
+        m_compactvariant = std::move(variant);
+        m_compactlayout = m_compactvariant.get();
+    }
+    catch (shader_exception const &Exception)
+    {
+        Reason = std::string("didn't compile: ") + Exception.what();
+    }
+    return m_compactlayout;
 }
 
 void gl::program::link()
 {
+    // the driver compiles at the link: the program a crash in it happened on, for the crash report
+    crashdump::ActivityScope const linking{crashdump::Activity::shader, m_attached.empty() ? std::string{} : m_attached.front()->name};
     // a program is linked either from SPIR-V binaries or from sources only: when one of the shaders has no binary, the others are
     // compiled from the source too
-    auto const allbinary{std::all_of(m_attached.begin(), m_attached.end(), [](shader const *Shader) { return Shader->is_binary(); })};
+    auto const allbinary{std::ranges::all_of(m_attached, [](shader const *Shader) { return Shader->is_binary(); })};
     GLint status{GL_FALSE};
     if (allbinary && (false == m_attached.empty()))
     {

@@ -152,10 +152,10 @@ class abstractscreenrenderer():
 		self.__dict__['width'] = image.size[0]
 		self.__dict__['height'] = image.size[1]
 		image = image.transpose(Image.FLIP_TOP_BOTTOM)
-		format = self.get_format()
-		if image.mode != format:
-			image = image.convert(format)
-		return image.tobytes("raw", format)
+		image_format = self.get_format()
+		if image.mode != image_format:
+			image = image.convert(image_format)
+		return image.tobytes("raw", image_format)
 
 	def getCommands(self):
 		commands = self._getCommands()
@@ -166,7 +166,6 @@ class abstractscreenrenderer():
 
 	def manul_set_format(self, format_str):
 		self.format = format_str
-		return
 
 	def _render(self, state):
 		return Image.new("RGB", (1,1), color=(255,105,180))

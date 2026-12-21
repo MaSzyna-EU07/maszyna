@@ -35,6 +35,8 @@ http://mozilla.org/MPL/2.0/.
 //   ciężar 63xx         zero w środku spodu, w +Z; kolejne obracane o "turn" wokół Z; kolor numerem wykonania modelu
 //   prowadnica 5070     zero w osi przesuwu pierścienia na dole, w +Z; mocowania do wsporników w -X (w stronę konstrukcji)
 //   pierścień 5080      zero w osi stosu, poziomo, punkt przesuwu po prowadnicy w -X (w stronę konstrukcji); ring_at nad spodem stosu
+//   pierścień 5060      (stara prowadnica 0454) zero w osi stosu, poziomo, "mount" w -X (w stronę konstrukcji), nieruchomy
+//   pręt 5050           zero w środku płaskownika, w +Z; w modelu ustawiony jak w pierścieniu od strony -X, obracany wokół osi stosu
 //   lina                linka rozciągana (część typu cord, zero w zaczepie, w +Z, skalowana wzdłuż Z)
 #pragma once
 #include <array>
@@ -120,6 +122,7 @@ struct tensioner_type {
     std::string second_axis_hole;
     std::string rod;                    // pręt, gdy inny niż urządzenia
     std::string messenger_clamp;        // uchwyt krańcowy liny nośnej, gdy inny niż urządzenia
+    double messenger_clamp_length { 0.0 }; // jego długość z wpisu "part <uchwyt> length"; 0 = jak uchwyt urządzenia
 };
 
 struct tensioner_device {
@@ -148,6 +151,12 @@ struct tensioner_device {
     // 4430) - liny na wysokości liny nośnej, przewodów na wysokości przewodów, każdy w parze uchwytów poz. 1 (karta 43-0453).
     // Za wyrównywaczem łańcuch każdego drutu osobno (…_each), dwie liny nośne przez messenger_equalizer (sieć 32, 35)
     bool fixed { false };
+    // kotwienie stałe pod dźwigarem bramki (karta 43-0463, Jan 2026-12-05): uchwyt beam_clamp w spodzie dźwigara (zero modelu
+    // w spodzie, Y modelu w stronę drutów), z jego ucha (beam_reach w Y modelu) łańcuchy liny i przewodów, każdy na szakli beam_shackle
+    // zamiast przegubu 4430; wpis "beam <uchwyt> <ucho> <szakla> <długość>", bez wpisu jak niżej
+    std::string beam_clamp { "4590-02" };
+    double beam_reach { 0.385 };
+    tensioner_link beam_shackle { "4720-01", 0.10 };
     // rolki szeregowe (karty 0421, 0471, 0480): przy konstrukcji duża rolka (pulley) i za nią mała (small_pulley) o small_spacing
     // dalej na uchwycie fixed_holder (4440-6), na wózku mała i duża (uchwyt 4440-5 = holder); lina od zaczepu na uchwycie stałym
     // (dead_end od osi dużej) przez małą ruchomą, małą stałą, dużą ruchomą i dużą stałą w dół. b z tablicy = oś dużej ruchomej.
@@ -224,6 +233,31 @@ struct tensioner_device {
         std::string bottom_back;
     };
     std::vector<bracket_set> brackets;
+    // stara prowadnica ciężarów (karta 23-0454, wybierana w kotwieniu "guide old"): zamiast rury 5070 z pierścieniem 5080
+    // na stosie dwa nieruchome pierścienie 5060 na wspornikach 4550, w każdym pręty 5050 (płaskowniki 1,2 m z rozchylonymi
+    // końcami); stos przechodzi przez pierścienie. Pierścień: zero w osi stosu, poziomo, punkt "mount" o old_ring_mount w -X
+    // (w stronę konstrukcji), w otworze wspornika. Pręt: zero w środku, położenie old_rod_at w układzie pierścienia, kopie
+    // obracane wokół osi stosu co 360/old_rods stopni od old_rod_turn. Wysokości środków pierścieni nad główką: old_rings
+    std::string old_ring;
+    std::string old_rod;
+    double old_ring_mount { 0.20322 };
+    std::vector<double> old_rings;
+    std::array<double, 3> old_rod_at { -0.1775, 0.0, 0.03 };
+    double old_rod_turn { 45.0 };
+    int old_rods { 4 };
+    // wsporniki pierścieni (karta 23-0454 poz. 2 i 3): przód na czole jak uchwyty 0455 (-X modelu przed czoło), hole_1 o hole_out
+    // przed czołem i hole_drop pod zerem; dolny i górny pierścień, tył opcjonalny ("-" = bez)
+    struct ring_bracket_set {
+        std::vector<std::string> poles;
+        double hole_out { 0.04 };
+        double hole_drop { 0.029 };
+        std::string low_front;
+        std::string low_back;
+        std::string high_front;
+        std::string high_back;
+    };
+    std::vector<ring_bracket_set> ring_brackets;
+    ring_bracket_set const *ring_brackets_for( std::string const &Pole ) const;
     double pivot_top { 0.0 };
     double pivot_bottom { 0.0 };
     // otwór na końcu uchwytu (oś stałej rolki) nad jego zerem: uchwyt schodzi o tyle, żeby rolka została na swojej wysokości
@@ -249,6 +283,9 @@ public:
     int code_for( std::string const &Symbol, int Code ) const;
 
 private:
+    // długości uchwytów liny podmienionych przez typy sieci (wpis "part" może stać w pliku za urządzeniem)
+    void resolve_type_clamps();
+
     std::vector<tensioner_table> m_tables;
     std::vector<tensioner_weight> m_weights;
     std::vector<tensioner_pulley> m_pulleys;
@@ -281,6 +318,11 @@ struct tensioner_input {
     // izolatory rolkowe (łańcuchy messenger_old / contact_old) na linie / przewodach
     bool old_messenger { false };
     bool old_contact { false };
+    // kotwienie stałe pod dźwigarem bramki (0463): zero urządzenia w spodzie dźwigara, oba łańcuchy z ucha uchwytu; beam_reach > 0 -
+    // ucho z modelu (inaczej z urządzenia)
+    bool beam { false };
+    double beam_reach { 0.0 };
+    bool old_guide { false };               // stara prowadnica z pierścieni 5060 i prętów 5050 (karta 23-0454) zamiast rury 5070
     // punkty, w które celują łańcuchy do liny nośnej i do przewodów jezdnych (ostatnie podwieszenie, układ urządzenia);
     // bez nich łańcuchy poziomo wzdłuż +X
     bool aimed { false };
@@ -289,6 +331,11 @@ struct tensioner_input {
     double height { 0.0 };              // oś rolek nad główką szyny; 0 = z tablicy. Wyżej/niżej: ciężary o tyle samo (lina ta sama)
     double rope_height { 0.0 };         // kotwienie stałe: uchwyt liny nośnej nad główką; 0 = jak drut przy ostatnim podwieszeniu
     double ground { -0.50 };            // najniższe położenie spodu ciężarów względem główki szyny (grunt, fundament); ZAŁOŻENIE
+    // urządzenie bez naciągu drutów (rozebrana sieć - zwisa z przegubu, użytkownik 2026-11-28): rolka ruchoma odjeżdża od stałej, aż
+    // ramiona zabezpieczenia 4600 się wyprostują - urządzenie wisi w jednej linii; spód ciężarów bez zmian
+    bool slack { false };
+    // sama lina nośna (Jan 2026-12-06): przewodów nie ma, dźwignia pochylona o 45 stopni w stronę liny (otwór liny bliżej drutów)
+    bool messenger_only { false };
     double gravity { 0.981 };           // daN/kg
     // konstrukcja: nazwa słupa (dobór uchwytów) i jej grubość od czoła do tyłu (wzdłuż drutów; słup 161x - szerokość wzdłuż toru,
     // przez nią idą śruby uchwytów) na wysokości nad główką; puste = bez uchwytów
@@ -307,12 +354,21 @@ struct tensioner_placement {
     std::array<double, 3> scale { 1.0, 1.0, 1.0 };
 };
 
+// przegub urządzenia (rozbiórka, Jan 2026-11-25): po ucięciu drutów części grupy zwisają z niego swobodnie w dół. Grupa: "*" - całe
+// urządzenie ciężarowe poza uchwytami do konstrukcji, stosem i prowadnicą (przegub 4450 w otworach uchwytów); "messenger" /
+// "contact" - łańcuch kotwienia stałego od jego przegubu; z przedrostkiem "contact_device." - urządzenie przewodów kotwienia rozdzielonego
+struct tensioner_hinge {
+    std::string group;
+    std::array<double, 3> at { 0.0, 0.0, 0.0 };
+};
+
 struct tensioner_result {
     std::vector<tensioner_placement> parts;
+    std::vector<tensioner_hinge> hinges;
     std::vector<std::vector<double>> rope;  // punkty liny (x, y, z) po kolei, od zaczepu przy rolce stałej do pręta
-    // położenie rolki ruchomej i spodu ciężarów
-    double b { 0.0 };
+    double b { 0.0 };                       // położenie rolki ruchomej i spodu ciężarów
     double s { 0.0 };
+    double lowest { -0.5 };                 // najniższe możliwe położenie spodu ciężarów: grunt albo dół prowadnicy (pierścień na jej końcu)
     double stack_height { 0.0 };
     double height { 0.0 };                  // oś rolek nad główką szyny
     double lever_tilt { 0.0 };              // radiany: odchylenie uchwytu dźwigni od poziomu w dół (dźwignia od pionu w stronę konstrukcji u góry)

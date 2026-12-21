@@ -46,6 +46,10 @@ float const CAP_RAIL_FLAT{1.3f};
 float const CAP_SLOPE_REACH{1.6f};
 // m around a tile the tracks and the roads are looked for (gather_tracks()): the widest road cleared and its slopes
 double const TRACK_REACH{static_cast<double>(CAP_SLOPE_REACH) + 8.0};
+// the time a frame gives the gather of a tile coming into the square (sky_occlusion::gather_slice()), and the triangles of a shape
+// gathered between two looks at the clock
+constexpr std::chrono::microseconds GATHER_SLICE{1000};
+constexpr std::size_t GATHER_CHECK_EVERY{2048};
 float const CAP_RAIL_SLOPE{0.6f};
 float const CAP_ROAD_ABOVE{0.03f};
 float const CAP_ROAD_SLOPE{0.8f};
@@ -162,8 +166,9 @@ glm::vec2 texel_occlusion(glm::vec4 const &Heights, glm::vec4 const &Occlusion, 
 }
 
 // the geometry of a section made (and its binary terrain loaded) as the walk of the scene makes it when the section is drawn first,
-// so what is gathered and signed is the scenery as it's drawn. the radii of the shapes are worked out before, from their vertices,
-// which go to the geometry bank (a radius asked for after that would be 0)
+// so what is gathered and signed is the scenery as it's drawn; the shapes which stream (world.streaming) are made at once if they
+// aren't yet. the radii of the shapes are worked out before, from their vertices, which go to the geometry bank (a radius asked for
+// after that would be 0)
 void ready_section(scene::basic_section *Section)
 {
 	if (false == Section->m_geometrycreated)
@@ -177,6 +182,7 @@ void ready_section(scene::basic_section *Section)
 		}
 	}
 	Section->create_geometry();
+	Section->MakeShapesNow();
 }
 
 // the reach of a shape for the tests against a tile: none known (0, the radius worked out too late) means the shape is tested
@@ -206,8 +212,7 @@ std::vector<TTrack const *> paths_near(scene::basic_region *Region, glm::dvec2 c
 		{
 			auto const &area{cell.area()};
 			auto const centre{ToMap(area.center)};
-			auto const radius{static_cast<double>(area.radius)};
-			if ((centre.x + radius < low.x) || (centre.x - radius > high.x) || (centre.z + radius < low.y) || (centre.z - radius > high.y))
+			if (auto const radius{static_cast<double>(area.radius)}; (centre.x + radius < low.x) || (centre.x - radius > high.x) || (centre.z + radius < low.y) || (centre.z - radius > high.y))
 				continue;
 			for (auto const *path : cell.m_paths)
 			{
@@ -330,6 +335,8 @@ sky_occlusion const *sky_occlusion::current()
 
 void sky_occlusion::start(int const Level)
 {
+	// a gather under way was for the maps of before
+	m_cursor = gather_cursor{};
 	m_layout = layout_of(Level);
 	m_snowsurface = ((Global.gfx_snow > 0) && draws_snow());
 	auto const side{m_layout.side()};
@@ -383,7 +390,7 @@ void sky_occlusion::start(int const Level)
 	m_workerrefdistance.assign(texels, std::numeric_limits<float>::max());
 	m_surfaces.assign(count * tiletexels * 4, 0.f);
 	for (std::size_t slot = 0; slot < count; ++slot)
-		std::copy(m_neutralsurface.begin(), m_neutralsurface.end(), m_surfaces.begin() + slot * tiletexels * 4);
+		std::ranges::copy(m_neutralsurface, m_surfaces.begin() + slot * tiletexels * 4);
 	m_trackrefs.assign(count * tiletexels, track_ref{});
 	m_mask.assign(texels, m_tunnels ? 0.f : 1.f);
 	m_workertiles.assign(count, glm::ivec2{std::numeric_limits<int>::min()});
@@ -397,7 +404,7 @@ void sky_occlusion::start(int const Level)
 	m_keylight = glm::vec3{0.f, 1.f, 0.f};
 	m_workerkeylight = m_keylight;
 	m_checkslot = 0;
-	m_thread = std::thread{[this]() { work(); }};
+	m_thread = std::jthread{[this]() { work(); }};
 	g_current = this;
 	WriteLog("sky occlusion: " + std::to_string(side) + "x" + std::to_string(side) + " texels of " + to_string(m_layout.texel(), 2) + " m, tiles of " + to_string(m_layout.tile, 0) + " m");
 }
@@ -508,10 +515,9 @@ void sky_occlusion::neutral(int const Slot)
 	}
 	gpu_upload(x0, z0, px, glm::value_ptr(m_neutralheights.front()), m_neutralocclusion.data());
 	gpu_upload_surface(x0, z0, px, m_neutralsurface.data());
-	auto const tiletexels{static_cast<std::size_t>(px) * px};
-	if (m_surfaces.size() >= (static_cast<std::size_t>(Slot) + 1) * tiletexels * 4)
+	if (auto const tiletexels{static_cast<std::size_t>(px) * px}; m_surfaces.size() >= (static_cast<std::size_t>(Slot) + 1) * tiletexels * 4)
 	{
-		std::copy(m_neutralsurface.begin(), m_neutralsurface.end(), m_surfaces.begin() + static_cast<std::size_t>(Slot) * tiletexels * 4);
+		std::ranges::copy(m_neutralsurface, m_surfaces.begin() + static_cast<std::size_t>(Slot) * tiletexels * 4);
 		std::fill_n(m_trackrefs.begin() + static_cast<std::size_t>(Slot) * tiletexels, tiletexels, track_ref{});
 	}
 	++m_uploaded;
@@ -543,9 +549,9 @@ void sky_occlusion::apply(tile_result &Result)
 		gpu_upload_surface(x0, z0, px, Result.surface.data());
 		// kept for the snow on the tracks written into it as it changes
 		auto const tiletexels{static_cast<std::size_t>(px) * px};
-		std::copy(Result.surface.begin(), Result.surface.end(), m_surfaces.begin() + static_cast<std::size_t>(Result.slot) * tiletexels * 4);
+		std::ranges::copy(Result.surface, m_surfaces.begin() + static_cast<std::size_t>(Result.slot) * tiletexels * 4);
 		if (Result.trackrefs.size() == tiletexels)
-			std::copy(Result.trackrefs.begin(), Result.trackrefs.end(), m_trackrefs.begin() + static_cast<std::size_t>(Result.slot) * tiletexels);
+			std::ranges::copy(Result.trackrefs, m_trackrefs.begin() + static_cast<std::size_t>(Result.slot) * tiletexels);
 	}
 	++m_uploaded;
 }
@@ -678,39 +684,33 @@ void sky_occlusion::update(scene::basic_region *Region, glm::dvec3 const &Camera
 			wanted.emplace_back(offset.x * offset.x + offset.y * offset.y, index);
 		}
 	}
-	std::sort(wanted.begin(), wanted.end());
+	std::ranges::sort(wanted);
 	int queued{0};
 	{
 		std::scoped_lock lock{m_mutex};
 		queued = static_cast<int>(m_jobs.size());
 	}
 	auto const bulk{empty > tiles * tiles / 2};
-	auto const budget{bulk ? tiles * tiles : 1};
 	std::vector<raster_job> jobs;
-	for (auto const &entry : wanted)
+	if (bulk || EditorModeFlag)
 	{
-		if ((static_cast<int>(jobs.size()) >= budget) || ((false == bulk) && (queued + static_cast<int>(jobs.size()) >= 8)))
-			break;
-		auto &target{m_slots[entry.second]};
-		auto const gatherstart{std::chrono::steady_clock::now()};
-		raster_job job;
-		job.slot = entry.second;
-		job.generation = target.generation;
-		target.signature = signature(Region, target.tile);
-		gather(Region, target.tile, job.triangles);
-		if (m_tunnels)
-			gather_tunnels(Region, target.tile, job.tunnels);
-		if (m_snowsurface)
-			gather_tracks(Region, target.tile, job.tracks, job.trackrefs);
-		m_gathertime += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - gatherstart).count();
-		m_triangles = static_cast<std::uint32_t>(job.triangles.size());
-		if (target.regather)
-			++m_regathered;
-		++m_gathered;
-		if (target.state == slot_state::empty)
-			target.state = slot_state::queued;
-		target.regather = false;
-		jobs.emplace_back(std::move(job));
+		// all of them at once, or the one of the frame whole: the editor moves and removes what the gathers read
+		m_cursor.active = false;
+		auto const budget{bulk ? tiles * tiles : 1};
+		for (auto const &entry : wanted)
+		{
+			if ((static_cast<int>(jobs.size()) >= budget) || ((false == bulk) && (queued + static_cast<int>(jobs.size()) >= 8)))
+				break;
+			auto const gatherstart{std::chrono::steady_clock::now()};
+			begin_gather(Region, entry.second);
+			step_gather(std::chrono::steady_clock::time_point::max());
+			m_cursor.milliseconds = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - gatherstart).count();
+			end_gather(Region, jobs);
+		}
+	}
+	else
+	{
+		gather_slice(Region, wanted, queued, jobs);
 	}
 	// the scenery of a tile worked out already, checked for changes a little at a time (the editor, the streamed terrain, the
 	// models shown and hidden by the events)
@@ -851,7 +851,7 @@ std::uint64_t sky_occlusion::signature(scene::basic_region *Region, glm::ivec2 c
 			if (false == overlaps(cell.area(), static_cast<double>(cell.area().radius)))
 				continue;
 			hash = hash_mix(hash, static_cast<std::uint64_t>(cell.m_shapesopaque.size()));
-			hash = hash_mix(hash, static_cast<std::uint64_t>(cell.m_instancesopaque.size()));
+			hash = hash_mix(hash, static_cast<std::uint64_t>(std::ranges::count_if(cell.m_instancesopaque, [](TAnimModel const *Instance) { return false == Instance->m_animal; })));
 			if (m_tunnels)
 			{
 				for (auto const *path : cell.m_paths)
@@ -885,6 +885,11 @@ std::uint64_t sky_occlusion::instances_signature(scene::basic_cell const &Cell)
 		std::uint64_t hash{0x1a57a2ce};
 		for (auto const *instance : Cell.m_instancesopaque)
 		{
+			if (instance->m_animal)
+			{
+				// it moves about and comes and goes: the sky stays as the scenery leaves it
+				continue;
+			}
 			hash = hash_mix(hash, static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(instance)) ^ static_cast<std::uint64_t>(instance->visible() ? 1 : 0));
 			auto const location{instance->location()};
 			hash = hash_mix_double(hash, location.x);
@@ -906,108 +911,260 @@ std::uint64_t sky_occlusion::instances_signature(scene::basic_cell const &Cell)
 	return kept.hash;
 }
 
-void sky_occlusion::gather(scene::basic_region *Region, glm::ivec2 const &Tile, std::vector<triangle> &Triangles)
+// the slot holds a tile with nothing gathered yet, which the shading shows
+bool sky_occlusion::tile_awaited(int const Slot) const
+{
+	return (m_slots[Slot].state == slot_state::empty) && tile_shaded(m_slots[Slot].tile);
+}
+
+// the tile of the gather under way is still the one of its slot, and what it reads hasn't changed since it began
+bool sky_occlusion::gather_valid(scene::basic_region const *Region) const
+{
+	auto const &cursor{m_cursor};
+	return cursor.active && (Region == m_region) && (cursor.version == scene::node_state_version) && (m_slots[cursor.job.slot].generation == cursor.job.generation) &&
+	       (m_slots[cursor.job.slot].tile == cursor.tile);
+}
+
+// the tiles are gathered a slice of time in a frame: the frame isn't held up by the whole of a tile. the ones coming into the square are
+// where the shading fades the maps out, and a tile gathered again keeps its old result until the new one comes; once the camera comes
+// near enough for the shading to show a tile with nothing yet (the nearest wanted tile or the one under way), the tile under way is
+// gathered whole, as all of them were before
+void sky_occlusion::gather_slice(scene::basic_region *Region, std::vector<std::pair<int, int>> const &Wanted, int const Queued, std::vector<raster_job> &Jobs)
+{
+	if (false == gather_valid(Region))
+		m_cursor.active = false;
+	if ((false == m_cursor.active) && ((Wanted.empty()) || (Queued >= 8)))
+		return;
+	auto const slicestart{std::chrono::steady_clock::now()};
+	if (false == m_cursor.active)
+		begin_gather(Region, Wanted.front().second);
+	auto const urgent{tile_awaited(m_cursor.job.slot) || ((false == Wanted.empty()) && tile_awaited(Wanted.front().second))};
+	auto const deadline{urgent ? std::chrono::steady_clock::time_point::max() : slicestart + GATHER_SLICE};
+	auto const state{step_gather(deadline)};
+	m_cursor.milliseconds += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - slicestart).count();
+	if (state == gather_state::changed)
+		m_cursor.active = false;
+	else if (state == gather_state::done)
+		end_gather(Region, Jobs);
+}
+
+// a part of the tile is shown by the shading at more than a quarter of its strength: nearer the camera than where it fades the maps
+// out to that
+// (setup_scene(), sample(), the fade by the largest of the distances along the axes)
+bool sky_occlusion::tile_shaded(glm::ivec2 const &Tile) const
 {
 	auto const tilesize{static_cast<double>(m_layout.tile)};
-	glm::dvec2 const corner{Tile.x * tilesize, Tile.y * tilesize};
-	glm::dvec2 const opposite{corner + glm::dvec2{tilesize}};
-	glm::dvec3 const center{corner.x + 0.5 * tilesize, 0.0, corner.y + 0.5 * tilesize};
-	auto const overlaps = [&](scene::bounding_area const &Area, double const Radius) {
-		auto const centre{to_map(Area.center)};
-		return (centre.x + Radius >= corner.x) && (centre.x - Radius <= opposite.x) && (centre.z + Radius >= corner.y) && (centre.z - Radius <= opposite.y);
-	};
-	auto const add = [&](glm::dvec3 const &A, glm::dvec3 const &B, glm::dvec3 const &C, glm::vec3 const &Normal) {
-		// in the map space
-		auto const a{to_map(A)};
-		auto const b{to_map(B)};
-		auto const c{to_map(C)};
-		glm::vec3 const normal{to_map_direction(glm::dvec3{Normal})};
-		// the bounds of the triangle against the tile
-		auto const minx{std::min(a.x, std::min(b.x, c.x))};
-		auto const maxx{std::max(a.x, std::max(b.x, c.x))};
-		auto const minz{std::min(a.z, std::min(b.z, c.z))};
-		if (auto const maxz{std::max(a.z, std::max(b.z, c.z))}; (maxx < corner.x) || (minx > opposite.x) || (maxz < corner.y) || (minz > opposite.y))
-			return;
-		// whether it faces down: the side of the normals of its vertices (the side it's seen from), its winding taken where they
-		// don't tell
-		auto const geometric{glm::cross(glm::vec3{b - a}, glm::vec3{c - a})};
-		auto down{false};
-		if (std::abs(normal.y) > 0.1f)
-			down = (normal.y < 0.f);
-		else
-			down = (geometric.y < 0.f);
-		Triangles.push_back(triangle{glm::vec3{static_cast<float>(a.x - corner.x), static_cast<float>(a.y), static_cast<float>(a.z - corner.y)},
-		                             glm::vec3{static_cast<float>(b.x - corner.x), static_cast<float>(b.y), static_cast<float>(b.z - corner.y)},
-		                             glm::vec3{static_cast<float>(c.x - corner.x), static_cast<float>(c.y), static_cast<float>(c.z - corner.y)}, down});
-	};
-	auto const shape = [&](scene::shape_node &Shape) {
-		auto const &data{Shape.data()};
-		if ((false == data.visible) || data.translucent)
-			return;
-		if (false == overlaps(data.area, shape_reach(Shape)))
-			return;
-		if (data.geometry != gfx::geometry_handle{0, 0})
-		{
-			auto const &vertices{GfxRenderer->Vertices(data.geometry)};
-			auto const &indices{GfxRenderer->Indices(data.geometry)};
-			if ((GfxRenderer->Primitive(data.geometry) != GL_TRIANGLES) && (GfxRenderer->Primitive(data.geometry) != -1))
-				return;
-			auto const vertex = [&](std::size_t const Index) -> gfx::basic_vertex const & { return vertices[Index]; };
-			auto const count{indices.empty() ? vertices.size() : indices.size()};
-			for (std::size_t i = 0; i + 2 < count; i += 3)
-			{
-				auto const &a{vertex(indices.empty() ? i : indices[i])};
-				auto const &b{vertex(indices.empty() ? i + 1 : indices[i + 1])};
-				auto const &c{vertex(indices.empty() ? i + 2 : indices[i + 2])};
-				add(data.origin + glm::dvec3{a.position}, data.origin + glm::dvec3{b.position}, data.origin + glm::dvec3{c.position}, a.normal + b.normal + c.normal);
-			}
-		}
-		else
-		{
-			// not made into geometry yet: the source of it, in world space
-			for (std::size_t i = 0; i + 2 < data.vertices.size(); i += 3)
-			{
-				add(data.vertices[i].position, data.vertices[i + 1].position, data.vertices[i + 2].position, data.vertices[i].normal + data.vertices[i + 1].normal + data.vertices[i + 2].normal);
-			}
-		}
-	};
-	auto const &sections{Region->sections(from_map(center), static_cast<float>(tilesize * 0.75))};
-	std::vector<scene::basic_section *> const sectionlist{sections.begin(), sections.end()};
-	for (auto *section : sectionlist)
+	auto const reach{static_cast<double>(m_layout.tile) * static_cast<double>(m_layout.tiles / 2 - 1)};
+	auto const away = [](double const Low, double const High, double const Camera) { return std::max({Low - Camera, 0.0, Camera - High}); };
+	auto const x{away(Tile.x * tilesize, (Tile.x + 1) * tilesize, m_camera.x)};
+	auto const z{away(Tile.y * tilesize, (Tile.y + 1) * tilesize, m_camera.z)};
+	return std::max(x, z) < reach * 0.95;
+}
+
+// the gather of the cursor done: the tunnels and the tracks of its tile, and the job for the thread
+void sky_occlusion::end_gather(scene::basic_region *Region, std::vector<raster_job> &Jobs)
+{
+	auto &cursor{m_cursor};
+	auto &target{m_slots[cursor.job.slot]};
+	auto const start{std::chrono::steady_clock::now()};
+	if (m_tunnels)
+		gather_tunnels(Region, target.tile, cursor.job.tunnels);
+	if (m_snowsurface)
+		gather_tracks(Region, target.tile, cursor.job.tracks, cursor.job.trackrefs);
+	m_gathertime += cursor.milliseconds + std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+	m_triangles = static_cast<std::uint32_t>(cursor.job.triangles.size());
+	if (target.regather)
+		++m_regathered;
+	++m_gathered;
+	if (target.state == slot_state::empty)
+		target.state = slot_state::queued;
+	target.regather = false;
+	Jobs.emplace_back(std::move(cursor.job));
+	cursor.active = false;
+}
+
+bool sky_occlusion::tile_overlaps(scene::bounding_area const &Area, double const Radius, gather_bounds const &Bounds) const
+{
+	auto const centre{to_map(Area.center)};
+	return (centre.x + Radius >= Bounds.corner.x) && (centre.x - Radius <= Bounds.opposite.x) && (centre.z + Radius >= Bounds.corner.y) && (centre.z - Radius <= Bounds.opposite.y);
+}
+
+void sky_occlusion::gather_triangle(gather_bounds const &Bounds, glm::dvec3 const &A, glm::dvec3 const &B, glm::dvec3 const &C, glm::vec3 const &Normal, std::vector<triangle> &Triangles) const
+{
+	auto const &corner{Bounds.corner};
+	auto const &opposite{Bounds.opposite};
+	// in the map space
+	auto const a{to_map(A)};
+	auto const b{to_map(B)};
+	auto const c{to_map(C)};
+	glm::vec3 const faceNormal{to_map_direction(glm::dvec3{Normal})};
+	// the bounds of the triangle against the tile
+	auto const minx{std::min(a.x, std::min(b.x, c.x))};
+	auto const maxx{std::max(a.x, std::max(b.x, c.x))};
+	auto const minz{std::min(a.z, std::min(b.z, c.z))};
+	if (auto const maxz{std::max(a.z, std::max(b.z, c.z))}; (maxx < corner.x) || (minx > opposite.x) || (maxz < corner.y) || (minz > opposite.y))
+		return;
+	// whether it faces down: the side of the normals of its vertices (the side it's seen from), its winding taken where they
+	// don't tell
+	auto const geometric{glm::cross(glm::vec3{b - a}, glm::vec3{c - a})};
+	auto down{false};
+	if (std::abs(faceNormal.y) > 0.1f)
+		down = (faceNormal.y < 0.f);
+	else
+		down = (geometric.y < 0.f);
+	Triangles.push_back(triangle{glm::vec3{static_cast<float>(a.x - corner.x), static_cast<float>(a.y), static_cast<float>(a.z - corner.y)},
+	                             glm::vec3{static_cast<float>(b.x - corner.x), static_cast<float>(b.y), static_cast<float>(b.z - corner.y)},
+	                             glm::vec3{static_cast<float>(c.x - corner.x), static_cast<float>(c.y), static_cast<float>(c.z - corner.y)}, down});
+}
+
+bool sky_occlusion::gather_shape(scene::shape_node &Shape, gather_bounds const &Bounds, std::size_t &Next, std::vector<triangle> &Triangles) const
+{
+	auto const &data{Shape.data()};
+	if ((false == data.visible) || data.translucent)
+		return true;
+	if (false == tile_overlaps(data.area, shape_reach(Shape), Bounds))
+		return true;
+	// the time is checked once in a while: a shape of the terrain of a section is a large part of the work of a tile
+	auto const outoftime = [&Bounds](std::size_t const Index) { return ((Index / 3) % GATHER_CHECK_EVERY == GATHER_CHECK_EVERY - 1) && (std::chrono::steady_clock::now() > Bounds.deadline); };
+	if (data.geometry == gfx::geometry_handle{0, 0})
 	{
-		ready_section(section);
-		for (auto &entry : section->m_shapes)
-			shape(entry);
-		for (auto &cell : section->m_cells)
+		// not made into geometry yet: the source of it, in world space
+		for (; Next + 2 < data.vertices.size(); Next += 3)
 		{
-			if (false == overlaps(cell.area(), static_cast<double>(cell.area().radius)))
-				continue;
-			for (auto &entry : cell.m_shapesopaque)
-				shape(entry);
-			for (auto *instance : cell.m_instancesopaque)
-			{
-				if ((instance == nullptr) || (false == instance->visible()) || (instance->pModel == nullptr))
-					continue;
-				if (false == overlaps(instance->m_area, static_cast<double>(instance->radius())))
-					continue;
-				// placed as the walk of the scene places it: translated, turned about y, x, z, scaled
-				auto transform{glm::translate(map_transform(), instance->location())};
-				if (instance->has_basis())
-					transform = transform * glm::dmat4{instance->basis()};
-				auto const &angle{instance->vAngle};
-				if (angle.y != 0.f)
-					transform = glm::rotate(transform, glm::radians(static_cast<double>(angle.y)), glm::dvec3{0.0, 1.0, 0.0});
-				if (angle.x != 0.f)
-					transform = glm::rotate(transform, glm::radians(static_cast<double>(angle.x)), glm::dvec3{1.0, 0.0, 0.0});
-				if (angle.z != 0.f)
-					transform = glm::rotate(transform, glm::radians(static_cast<double>(angle.z)), glm::dvec3{0.0, 0.0, 1.0});
-				transform = glm::scale(transform, glm::dvec3{instance->Scale()});
-				auto alpha{static_cast<std::uint32_t>(instance->Material() != nullptr ? instance->Material()->textures_alpha : 0x30300030)};
-				alpha ^= 0x0F0F000F;
-				gather_model(instance->pModel, alpha, transform, corner, opposite, Triangles);
-			}
+			if (outoftime(Next))
+				return false;
+			gather_triangle(Bounds, data.vertices[Next].position, data.vertices[Next + 1].position, data.vertices[Next + 2].position,
+			                data.vertices[Next].normal + data.vertices[Next + 1].normal + data.vertices[Next + 2].normal, Triangles);
 		}
+		return true;
 	}
+	auto const &vertices{GfxRenderer->Vertices(data.geometry)};
+	auto const &indices{GfxRenderer->Indices(data.geometry)};
+	if ((GfxRenderer->Primitive(data.geometry) != GL_TRIANGLES) && (GfxRenderer->Primitive(data.geometry) != -1))
+		return true;
+	auto const count{indices.empty() ? vertices.size() : indices.size()};
+	for (; Next + 2 < count; Next += 3)
+	{
+		if (outoftime(Next))
+			return false;
+		auto const &a{vertices[indices.empty() ? Next : indices[Next]]};
+		auto const &b{vertices[indices.empty() ? Next + 1 : indices[Next + 1]]};
+		auto const &c{vertices[indices.empty() ? Next + 2 : indices[Next + 2]]};
+		gather_triangle(Bounds, data.origin + glm::dvec3{a.position}, data.origin + glm::dvec3{b.position}, data.origin + glm::dvec3{c.position}, a.normal + b.normal + c.normal, Triangles);
+	}
+	return true;
+}
+
+bool sky_occlusion::gather_shapes(std::vector<scene::shape_node> &Shapes, gather_cursor &Cursor, gather_bounds const &Bounds) const
+{
+	for (; Cursor.entry < Shapes.size(); ++Cursor.entry)
+	{
+		if (false == gather_shape(Shapes[Cursor.entry], Bounds, Cursor.triangle, Cursor.job.triangles))
+			return false;
+		Cursor.triangle = 0;
+	}
+	Cursor.entry = 0;
+	return true;
+}
+
+void sky_occlusion::gather_instance(TAnimModel *Instance, gather_bounds const &Bounds, std::vector<triangle> &Triangles)
+{
+	if ((Instance == nullptr) || Instance->m_animal || (false == Instance->visible()) || (Instance->pModel == nullptr))
+		return;
+	if (false == tile_overlaps(Instance->m_area, static_cast<double>(Instance->radius()), Bounds))
+		return;
+	// placed as the walk of the scene places it: translated, turned about y, x, z, scaled
+	auto transform{glm::translate(map_transform(), Instance->location())};
+	if (Instance->has_basis())
+		transform = transform * glm::dmat4{Instance->basis()};
+	auto const &angle{Instance->vAngle};
+	if (angle.y != 0.f)
+		transform = glm::rotate(transform, glm::radians(static_cast<double>(angle.y)), glm::dvec3{0.0, 1.0, 0.0});
+	if (angle.x != 0.f)
+		transform = glm::rotate(transform, glm::radians(static_cast<double>(angle.x)), glm::dvec3{1.0, 0.0, 0.0});
+	if (angle.z != 0.f)
+		transform = glm::rotate(transform, glm::radians(static_cast<double>(angle.z)), glm::dvec3{0.0, 0.0, 1.0});
+	transform = glm::scale(transform, glm::dvec3{Instance->Scale()});
+	auto alpha{static_cast<std::uint32_t>(Instance->Material() != nullptr ? Instance->Material()->textures_alpha : 0x30300030)};
+	alpha ^= 0x0F0F000F;
+	gather_model(Instance->pModel, alpha, transform, Bounds.corner, Bounds.opposite, Triangles);
+}
+
+bool sky_occlusion::gather_cells(scene::basic_section &Section, gather_cursor &Cursor, gather_bounds const &Bounds)
+{
+	for (; Cursor.cell < Section.m_cells.size(); ++Cursor.cell)
+	{
+		auto &cell{Section.m_cells[Cursor.cell]};
+		if (false == tile_overlaps(cell.area(), static_cast<double>(cell.area().radius), Bounds))
+			continue;
+		if ((false == Cursor.instances) && (false == gather_shapes(cell.m_shapesopaque, Cursor, Bounds)))
+			return false;
+		Cursor.instances = true;
+		for (; Cursor.entry < cell.m_instancesopaque.size(); ++Cursor.entry)
+		{
+			if (std::chrono::steady_clock::now() > Bounds.deadline)
+				return false;
+			gather_instance(cell.m_instancesopaque[Cursor.entry], Bounds, Cursor.job.triangles);
+		}
+		Cursor.entry = 0;
+		Cursor.instances = false;
+	}
+	return true;
+}
+
+std::size_t sky_occlusion::section_contents(scene::basic_section const &Section)
+{
+	auto count{Section.m_shapes.size()};
+	for (auto const &cell : Section.m_cells)
+		count += cell.m_shapesopaque.size() + cell.m_instancesopaque.size();
+	return count;
+}
+
+void sky_occlusion::begin_gather(scene::basic_region *Region, int const Slot)
+{
+	auto &target{m_slots[Slot]};
+	auto &cursor{m_cursor};
+	cursor = gather_cursor{};
+	cursor.active = true;
+	cursor.tile = target.tile;
+	cursor.version = scene::node_state_version;
+	cursor.job.slot = Slot;
+	cursor.job.generation = target.generation;
+	auto const tilesize{static_cast<double>(m_layout.tile)};
+	glm::dvec3 const center{(target.tile.x + 0.5) * tilesize, 0.0, (target.tile.y + 0.5) * tilesize};
+	auto const &sections{Region->sections(from_map(center), static_cast<float>(tilesize * 0.75))};
+	cursor.sections.assign(sections.begin(), sections.end());
+	target.signature = signature(Region, target.tile);
+}
+
+sky_occlusion::gather_state sky_occlusion::step_gather(std::chrono::steady_clock::time_point const Deadline)
+{
+	using enum gather_state;
+	auto &cursor{m_cursor};
+	auto const tilesize{static_cast<double>(m_layout.tile)};
+	gather_bounds bounds;
+	bounds.corner = glm::dvec2{cursor.tile.x * tilesize, cursor.tile.y * tilesize};
+	bounds.opposite = bounds.corner + glm::dvec2{tilesize};
+	bounds.deadline = Deadline;
+	for (; cursor.section < cursor.sections.size(); ++cursor.section)
+	{
+		auto *section{cursor.sections[cursor.section]};
+		ready_section(section);
+		// what the section holds is counted when it's begun: the streaming of the geometry lets go of the shapes of a section and makes
+		// them again, which a gather spread over frames goes on through only when they came back the same
+		if (auto const contents{section_contents(*section)}; (false == cursor.cells) && (cursor.entry == 0) && (cursor.triangle == 0))
+			cursor.contents = contents;
+		else if (contents != cursor.contents)
+			return changed;
+		if ((false == cursor.cells) && (false == gather_shapes(section->m_shapes, cursor, bounds)))
+			return paused;
+		cursor.cells = true;
+		if (false == gather_cells(*section, cursor, bounds))
+			return paused;
+		cursor.cells = false;
+		cursor.cell = 0;
+	}
+	return done;
 }
 
 void sky_occlusion::gather_tunnels(scene::basic_region *Region, glm::ivec2 const &Tile, std::vector<glm::vec2> &Points) const
@@ -1025,7 +1182,7 @@ void sky_occlusion::gather_tunnels(scene::basic_region *Region, glm::ivec2 const
 	}
 }
 
-void sky_occlusion::gather_tracks(scene::basic_region *Region, glm::ivec2 const &Tile, std::vector<glm::vec4> &Points, std::vector<track_ref> &Refs)
+void sky_occlusion::gather_tracks(scene::basic_region *Region, glm::ivec2 const &Tile, std::vector<glm::vec4> &Points, std::vector<track_ref> &Refs) const
 {
 	auto const tilesize{static_cast<double>(m_layout.tile)};
 	auto const reach{TRACK_REACH};
@@ -1088,9 +1245,9 @@ void sky_occlusion::gather_submodel(TSubModel *Submodel, std::uint32_t const Alp
 				auto const minz{std::min(pa.z, std::min(pb.z, pc.z))};
 				if (auto const maxz{std::max(pa.z, std::max(pb.z, pc.z))}; (maxx < Corner.x) || (minx > Far.x) || (maxz < Corner.y) || (minz > Far.y))
 					continue;
-				glm::vec3 const normal{normalmatrix * glm::dvec3{a.normal + b.normal + c.normal}};
+				glm::vec3 const faceNormal{normalmatrix * glm::dvec3{a.normal + b.normal + c.normal}};
 				auto const geometric{glm::cross(glm::vec3{pb - pa}, glm::vec3{pc - pa})};
-				auto const down{std::abs(normal.y) > 0.1f ? (normal.y < 0.f) : (geometric.y < 0.f)};
+				auto const down{std::abs(faceNormal.y) > 0.1f ? (faceNormal.y < 0.f) : (geometric.y < 0.f)};
 				Triangles.push_back(triangle{glm::vec3{static_cast<float>(pa.x - Corner.x), static_cast<float>(pa.y), static_cast<float>(pa.z - Corner.y)},
 				                             glm::vec3{static_cast<float>(pb.x - Corner.x), static_cast<float>(pb.y), static_cast<float>(pb.z - Corner.y)},
 				                             glm::vec3{static_cast<float>(pc.x - Corner.x), static_cast<float>(pc.y), static_cast<float>(pc.z - Corner.y)}, down});
@@ -1358,7 +1515,7 @@ void sky_occlusion::filter(int const Slot)
 		for (int x = -margin; x < px + margin; ++x)
 		{
 			glm::ivec2 const world{tile.x * px + x, tile.y * px + z};
-			glm::ivec2 const worldtile{static_cast<int>(std::floor(static_cast<float>(world.x) / px)), static_cast<int>(std::floor(static_cast<float>(world.y) / px))};
+			glm::ivec2 const worldtile{static_cast<int>(std::floor(static_cast<float>(world.x) / static_cast<float>(px))), static_cast<int>(std::floor(static_cast<float>(world.y) / static_cast<float>(px)))};
 			auto const slot{slot_of(worldtile)};
 			auto const index{static_cast<std::size_t>(z + margin) * span + (x + margin)};
 			if (raster[slot] && (tiles[slot] == worldtile))
@@ -1375,8 +1532,8 @@ void sky_occlusion::filter(int const Slot)
 		}
 	}
 	// erosion then dilation of the top (the least of the largest), dilation then erosion of the ceiling
-	std::vector<float> top2(top.size(), NONE_TOP);
-	std::vector<float> ceiling2(top.size(), NONE_CEILING);
+	std::vector top2(top.size(), NONE_TOP);
+	std::vector ceiling2(top.size(), NONE_CEILING);
 	for (int z = 1; z < span - 1; ++z)
 	{
 		for (int x = 1; x < span - 1; ++x)
@@ -1450,7 +1607,7 @@ void sky_occlusion::occlude(int const Slot, tile_result &Result)
 		for (int x = -margin; x < px + margin; ++x)
 		{
 			glm::ivec2 const world{tile.x * px + x, tile.y * px + z};
-			glm::ivec2 const worldtile{static_cast<int>(std::floor(static_cast<float>(world.x) / px)), static_cast<int>(std::floor(static_cast<float>(world.y) / px))};
+			glm::ivec2 const worldtile{static_cast<int>(std::floor(static_cast<float>(world.x) / static_cast<float>(px))), static_cast<int>(std::floor(static_cast<float>(world.y) / static_cast<float>(px)))};
 			auto const slot{slot_of(worldtile)};
 			auto const index{static_cast<std::size_t>(z + margin) * span + (x + margin)};
 			if (raster[slot] && (tiles[slot] == worldtile))
@@ -1680,8 +1837,8 @@ std::string sky_occlusion::info() const
 
 void sky_occlusion::draw_debug_ui()
 {
-	char const *levels[]{"off (no occlusion)", "low (256 m, 1 m texels)", "medium (512 m, 1 m texels)", "high (512 m, 0.5 m texels)"};
-	ImGui::Combo("occlusion of the sky by the scenery (gfx.skyvisibility)", &Global.gfx_skyvisibility, levels, IM_ARRAYSIZE(levels));
+	std::array<char const *, 4> const levels{"off (no occlusion)", "low (256 m, 1 m texels)", "medium (512 m, 1 m texels)", "high (512 m, 0.5 m texels)"};
+	ImGui::Combo("occlusion of the sky by the scenery (gfx.skyvisibility)", &Global.gfx_skyvisibility, levels.data(), static_cast<int>(levels.size()));
 	ImGui::Checkbox("the sun held back too (gfx.skyvisibility.sun)", &Global.gfx_skyvisibility_sun);
 	ImGui::Checkbox("in the volumetric fog (gfx.skyvisibility.fog)", &Global.gfx_skyvisibility_fog);
 	ImGui::Checkbox("only around the tracks with the tunnel flag (gfx.skyvisibility.tunnels)", &Global.gfx_skyvisibility_tunnels);
@@ -1694,8 +1851,8 @@ void sky_occlusion::draw_debug_ui()
 	auto const light{sample(Global.pCamera.Pos)};
 	ImGui::Text("at the camera: sky %.2f, key light %.2f", light.x, light.y);
 	// a view of the square: the share of the sky, the key light or the top relative to the camera
-	char const *modes[]{"no view", "sky above the top", "sky under the ceilings", "key light on the top", "height of the top"};
-	ImGui::Combo("view", &m_previewmode, modes, IM_ARRAYSIZE(modes));
+	std::array<char const *, 5> const modes{"no view", "sky above the top", "sky under the ceilings", "key light on the top", "height of the top"};
+	ImGui::Combo("view", &m_previewmode, modes.data(), static_cast<int>(modes.size()));
 	if ((m_previewmode <= 0) || (GfxRenderer == nullptr) || (GfxRenderer->GetImguiRenderer() == nullptr))
 		return;
 	// the square as the camera sees it from above, the camera in the middle, north (+z) up
@@ -1772,8 +1929,8 @@ float vehicle_light_level(TDynamicObject const *Vehicle)
 	if (occlusion == nullptr)
 		return 1.f;
 	// at the height of the windows
-	auto const position{Vehicle->GetPosition()};
-	auto const light{occlusion->sample(position + 1.5 * world_geometry::current_body().up(position))};
+	auto const vehiclePlace{Vehicle->GetPosition()};
+	auto const light{occlusion->sample(vehiclePlace + 1.5 * world_geometry::current_body().up(vehiclePlace))};
 	return std::clamp(0.35f * light.x + 0.65f * light.y, 0.f, 1.f);
 }
 
