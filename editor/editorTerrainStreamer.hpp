@@ -27,6 +27,7 @@ http://mozilla.org/MPL/2.0/.
 
 struct world_vertex;
 namespace scene { class basic_section; class basic_cell; }
+namespace gfx { struct grass_chunk; }
 
 // the heightmap terrain of the scenery (scene/heightmapterrain.h), loaded around the camera.
 //
@@ -341,7 +342,23 @@ class terrain_streamer
 	void submit(job Job);
 	void process(result &Result);
 	// the chunk is drawn: its shape put in the scene, or put back with a new mesh
+	// the parts of update(): the velocity of the camera, the finished work within the budget, the circle of offsets walked,
+	// the chunks and packs asked for, the chunks out of range dropped, the meshes and materials made anew
+	void follow_camera(glm::dvec3 const &Camera, double const Now);
+	void take_results(double const Now);
+	void make_ring(int const Radius);
+	void walk_chunks(std::vector<chunk_key> const &Centres, int const Radius);
+	void ask_chunk(chunk_key const &Key, double const Distance);
+	void drop_chunks(chunk_key const &Here, chunk_key const &There, int const Radius);
+	std::size_t meshing_jobs();
+	void refresh_material(editor_terrain &Chunk, int &Materials);
+	void remesh(chunk_key const &Here, chunk_key const &There, int const Radius, glm::dvec3 const &Camera);
 	void upload(editor_terrain &Chunk, heightmap::mesh &Mesh, int const Stride);
+	// the geometry slot of the chunk filled with the mesh: its own, a free one of the same kind or a new one; false when
+	// there was none to be had and the upload ended, given up or done anew
+	bool upload_slot(editor_terrain &Chunk, heightmap::mesh &Mesh, int const Stride);
+	// a new geometry slot for the chunk, filled with the mesh; false when the renderer had no room, the chunk taken out
+	bool new_slot(editor_terrain &Chunk, heightmap::mesh &Mesh, int const Stride);
 	void update_material(editor_terrain &Chunk);
 	// the grass of the chunk for the ground beyond the reach of the blades (gfx.grass.far), handed to its material
 	void updateFarGrass(editor_terrain &Chunk) const;
@@ -374,6 +391,8 @@ class terrain_streamer
 	bool grass_area(glm::dvec2 const &Min, glm::dvec2 const &Max, std::uint16_t Kind, bool Erase, bool Load, std::function<double(double X, double Z)> const &Amount);
 	// hands the renderer the grass of the chunks near the camera
 	void publish_grass(glm::dvec3 const &Camera) const;
+	// the grass of the chunk as the renderer takes it
+	gfx::grass_chunk chunk_grass(chunk_key const &Key, editor_terrain const &Chunk) const;
 	// the place in the world of the piece of the terrain around Centre (in the scenery)
 	piece_place piece_at(glm::dvec3 const &Centre) const;
 	// the triangles of the cells within the rectangle of the scenery; Plan: each turned as its chunk is drawn, taken into the plan

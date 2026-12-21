@@ -280,6 +280,32 @@ bool holeKept(bool const Marked, bool const Cut, std::uint8_t const Sample, std:
 }
 
 
+// the chunk is farther than Reach chunks from both centres of the walk
+bool outside_walk(heightmap::chunk_key const &Key, int const Reach, heightmap::chunk_key const &Here, heightmap::chunk_key const &There)
+{
+	auto const within = [&](heightmap::chunk_key const &Centre) {
+		auto const dx{Key.first - Centre.first};
+		auto const dz{Key.second - Centre.second};
+		return dx * dx + dz * dz <= Reach * Reach;
+	};
+	return false == within(Here) && false == within(There);
+}
+
+// the shape of the geometry Geometry among Shapes, put in place of Shape; false when there's none
+bool replace_shape(std::vector<scene::shape_node> &Shapes, gfx::geometry_handle const &Geometry, scene::shape_node const &Shape)
+{
+	for (auto &existing : Shapes)
+	{
+		auto const &geometry{existing.data().geometry};
+		if (geometry.bank == Geometry.bank && geometry.chunk == Geometry.chunk)
+		{
+			existing = Shape;
+			return true;
+		}
+	}
+	return false;
+}
+
 } // namespace
 
 terrain_streamer::~terrain_streamer()
@@ -663,8 +689,52 @@ void terrain_streamer::upload(editor_terrain &Chunk, heightmap::mesh &Mesh, int 
 {
 	if (simulation::Region == nullptr || Mesh.vertices.empty())
 		return;
-	auto const cells{Chunk.cells()};
 	auto const triangles{Mesh.indices.size() / 3};
+	if (false == upload_slot(Chunk, Mesh, Stride))
+		return;
+	auto const &slot{m_slots[Chunk.m_slot]};
+
+	if (Chunk.m_material == null_handle || Chunk.m_paintedversion != Chunk.m_paintversion)
+		update_material(Chunk);
+	else if (Chunk.m_grassedversion != Chunk.far_grass_version())
+		updateFarGrass(Chunk);
+
+	// the shape gets just two bounding vertices: they give it its area, and leave no triangles behind for code which
+	// reads the source vertices of the section shapes; the terrain answers questions about the ground itself
+	auto const centre{chunk_centre(Chunk.key())};
+	auto const piece{piece_at(centre)};
+	auto &section{simulation::Region->section(piece.point(centre))};
+	// the section makes the geometry of its own shapes once, before it's drawn; done first, it leaves ours alone. out of the editor
+	// its cells, a station's switches among them, are made a slice a frame (update()), or by the walk which reaches it first
+	if (EditorModeFlag)
+		section.create_geometry();
+	else
+		section.MakeShapeGeometry();
+	auto const &low{Mesh.low};
+	auto const &high{Mesh.high};
+	auto const [lowest, highest]{piece.box(low, high)};
+	std::vector<world_vertex> bounds(2);
+	bounds[0].position = lowest;
+	bounds[1].position = highest;
+	scene::shape_node shape;
+	shape.make_terrain(Chunk.m_material, std::move(bounds), section.m_area.center);
+	shape.geometry(slot.geometry);
+
+	if (Chunk.m_section == nullptr || false == replace_shape(Chunk.m_section->m_shapes, Chunk.m_geometry, shape))
+		section.m_shapes.emplace_back(shape);
+	// the section reaches far enough for the chunk not to be culled at its edges
+	section.m_area.radius = std::max(section.m_area.radius, static_cast<float>(glm::length(section.m_area.center - piece.point(Mesh.centre)) + Mesh.radius));
+	Chunk.m_section = &section;
+	Chunk.m_geometry = slot.geometry;
+	Chunk.m_triangles = triangles;
+	Chunk.m_stride = Stride;
+	Chunk.m_low = low;
+	Chunk.m_high = high;
+}
+
+bool terrain_streamer::upload_slot(editor_terrain &Chunk, heightmap::mesh &Mesh, int const Stride)
+{
+	auto const cells{Chunk.cells()};
 	gfx::userdata_array nouserdata;
 
 	// the mesh goes to a geometry slot made for its grid; a slot of the same kind is refilled in place. the indices of a chunk
@@ -706,91 +776,42 @@ void terrain_streamer::upload(editor_terrain &Chunk, heightmap::mesh &Mesh, int 
 				break;
 			}
 		if (Chunk.m_slot < 0)
+			return new_slot(Chunk, Mesh, Stride);
+		m_slots[Chunk.m_slot].used = true;
+		if (false == refilled(Chunk.m_slot))
 		{
-			geometry_slot slot;
-			slot.bank = GfxRenderer->Create_Bank();
-			slot.cells = cells;
-			slot.stride = Stride;
-			slot.cut = Mesh.cut;
-			slot.geometry = GfxRenderer->Insert(Mesh.indices, Mesh.vertices, nouserdata, slot.bank, GL_TRIANGLES);
-			if (slot.geometry.chunk == 0)
-			{
-				// the shape can't keep the geometry it had, it's given back already
-				undraw(Chunk);
-				return;
-			}
-			slot.used = true;
-			Chunk.m_slot = static_cast<int>(m_slots.size());
-			m_slotofgeometry[geometry_key(slot.geometry)] = Chunk.m_slot;
-			m_slots.push_back(slot);
-		}
-		else
-		{
-			m_slots[Chunk.m_slot].used = true;
-			if (false == refilled(Chunk.m_slot))
-			{
-				upload(Chunk, Mesh, Stride);
-				return;
-			}
+			upload(Chunk, Mesh, Stride);
+			return false;
 		}
 	}
 	else if (false == refilled(Chunk.m_slot))
 	{
 		upload(Chunk, Mesh, Stride);
-		return;
+		return false;
 	}
-	auto const &slot{m_slots[Chunk.m_slot]};
+	return true;
+}
 
-	if (Chunk.m_material == null_handle || Chunk.m_paintedversion != Chunk.m_paintversion)
-		update_material(Chunk);
-	else if (Chunk.m_grassedversion != Chunk.far_grass_version())
-		updateFarGrass(Chunk);
-
-	// the shape gets just two bounding vertices: they give it its area, and leave no triangles behind for code which
-	// reads the source vertices of the section shapes; the terrain answers questions about the ground itself
-	auto const centre{chunk_centre(Chunk.key())};
-	auto const piece{piece_at(centre)};
-	auto &section{simulation::Region->section(piece.point(centre))};
-	// the section makes the geometry of its own shapes once, before it's drawn; done first, it leaves ours alone. out of the editor
-	// its cells, a station's switches among them, are made a slice a frame (update()), or by the walk which reaches it first
-	if (EditorModeFlag)
-		section.create_geometry();
-	else
-		section.MakeShapeGeometry();
-	auto const &low{Mesh.low};
-	auto const &high{Mesh.high};
-	auto const [lowest, highest]{piece.box(low, high)};
-	std::vector<world_vertex> bounds(2);
-	bounds[0].position = lowest;
-	bounds[1].position = highest;
-	scene::shape_node shape;
-	shape.make_terrain(Chunk.m_material, std::move(bounds), section.m_area.center);
-	shape.geometry(slot.geometry);
-
-	auto replaced{false};
-	if (Chunk.m_section != nullptr)
+bool terrain_streamer::new_slot(editor_terrain &Chunk, heightmap::mesh &Mesh, int const Stride)
+{
+	gfx::userdata_array nouserdata;
+	geometry_slot slot;
+	slot.bank = GfxRenderer->Create_Bank();
+	slot.cells = Chunk.cells();
+	slot.stride = Stride;
+	slot.cut = Mesh.cut;
+	slot.geometry = GfxRenderer->Insert(Mesh.indices, Mesh.vertices, nouserdata, slot.bank, GL_TRIANGLES);
+	if (slot.geometry.chunk == 0)
 	{
-		for (auto &existing : Chunk.m_section->m_shapes)
-		{
-			auto const &geometry{existing.data().geometry};
-			if (geometry.bank == Chunk.m_geometry.bank && geometry.chunk == Chunk.m_geometry.chunk)
-			{
-				existing = shape;
-				replaced = true;
-				break;
-			}
-		}
+		// the shape can't keep the geometry it had, it's given back already
+		undraw(Chunk);
+		return false;
 	}
-	if (false == replaced)
-		section.m_shapes.emplace_back(shape);
-	// the section reaches far enough for the chunk not to be culled at its edges
-	section.m_area.radius = std::max(section.m_area.radius, static_cast<float>(glm::length(section.m_area.center - piece.point(Mesh.centre)) + Mesh.radius));
-	Chunk.m_section = &section;
-	Chunk.m_geometry = slot.geometry;
-	Chunk.m_triangles = triangles;
-	Chunk.m_stride = Stride;
-	Chunk.m_low = low;
-	Chunk.m_high = high;
+	slot.used = true;
+	Chunk.m_slot = static_cast<int>(m_slots.size());
+	m_slotofgeometry[geometry_key(slot.geometry)] = Chunk.m_slot;
+	m_slots.push_back(slot);
+	return true;
 }
 
 void terrain_streamer::undraw(editor_terrain &Chunk)
@@ -883,20 +904,7 @@ void terrain_streamer::update(glm::dvec3 const &Eye)
 
 	// where the camera is heading
 	auto const now{steady_seconds()};
-	if (m_hascamera)
-	{
-		auto const elapsed{now - m_cameratime};
-		if (elapsed > 1e-3)
-		{
-			auto velocity{(Camera - m_camera) / elapsed};
-			if (glm::length(velocity) > 300.0)
-				velocity = glm::dvec3{0.0}; // a jump, not a movement
-			m_velocity = glm::mix(m_velocity, velocity, std::min(1.0, elapsed * 2.0));
-		}
-	}
-	m_camera = Camera;
-	m_cameratime = now;
-	m_hascamera = true;
+	follow_camera(Camera, now);
 	auto ahead{m_velocity * look_ahead};
 	if (glm::length(ahead) > look_ahead_limit)
 		ahead *= look_ahead_limit / glm::length(ahead);
@@ -913,20 +921,7 @@ void terrain_streamer::update(glm::dvec3 const &Eye)
 	}
 
 	// finished work, within a few milliseconds
-	while (steady_seconds() - now < upload_budget)
-	{
-		result done;
-		{
-			std::scoped_lock lock{m_mutex};
-			if (m_results.empty())
-				break;
-			done = std::move(m_results.front());
-			m_results.pop_front();
-		}
-		process(done);
-		m_patchloaded = true;
-		m_settled = false;
-	}
+	take_results(now);
 	if (false == EditorModeFlag)
 		simulation::Region->MakeCellsAhead(Eye, cells_budget);
 
@@ -943,15 +938,7 @@ void terrain_streamer::update(glm::dvec3 const &Eye)
 	auto const range{(top ? std::max(m_radius * heightmap::chunk_size, reach) : std::max({m_radius * heightmap::chunk_size, scenery, reach})) + heightmap::chunk_size * 0.5};
 	auto const radius{std::min(top ? top_radius : 64, static_cast<int>(std::ceil(range / heightmap::chunk_size)))};
 	if (m_ringradius < radius)
-	{
-		m_ring.clear();
-		for (int dz = -radius; dz <= radius; ++dz)
-			for (int dx = -radius; dx <= radius; ++dx)
-				if (dx * dx + dz * dz <= (radius + 1) * (radius + 1))
-					m_ring.emplace_back(dx, dz);
-		std::ranges::sort(m_ring, [](chunk_key const &A, chunk_key const &B) { return A.first * A.first + A.second * A.second < B.first * B.first + B.second * B.second; });
-		m_ringradius = radius;
-	}
+		make_ring(radius);
 	auto const here{heightmap::chunk_at(Camera.x, Camera.z)};
 	auto const there{heightmap::chunk_at(target.x, target.z)};
 	std::vector<chunk_key> centres{here};
@@ -970,8 +957,64 @@ void terrain_streamer::update(glm::dvec3 const &Eye)
 	}
 	else
 		centres.clear();
-	auto const walked{(radius + 1) * (radius + 1)};
-	for (auto const &centre : centres)
+	walk_chunks(centres, radius);
+	drop_chunks(here, there, radius);
+	remesh(here, there, radius, Camera);
+
+	publish_grass(Camera);
+}
+
+void terrain_streamer::follow_camera(glm::dvec3 const &Camera, double const Now)
+{
+	if (m_hascamera)
+	{
+		auto const elapsed{Now - m_cameratime};
+		if (elapsed > 1e-3)
+		{
+			auto velocity{(Camera - m_camera) / elapsed};
+			if (glm::length(velocity) > 300.0)
+				velocity = glm::dvec3{0.0}; // a jump, not a movement
+			m_velocity = glm::mix(m_velocity, velocity, std::min(1.0, elapsed * 2.0));
+		}
+	}
+	m_camera = Camera;
+	m_cameratime = Now;
+	m_hascamera = true;
+}
+
+void terrain_streamer::take_results(double const Now)
+{
+	while (steady_seconds() - Now < upload_budget)
+	{
+		result done;
+		{
+			std::scoped_lock lock{m_mutex};
+			if (m_results.empty())
+				break;
+			done = std::move(m_results.front());
+			m_results.pop_front();
+		}
+		process(done);
+		m_patchloaded = true;
+		m_settled = false;
+	}
+}
+
+void terrain_streamer::make_ring(int const Radius)
+{
+	m_ring.clear();
+	for (int dz = -Radius; dz <= Radius; ++dz)
+		for (int dx = -Radius; dx <= Radius; ++dx)
+			if (dx * dx + dz * dz <= (Radius + 1) * (Radius + 1))
+				m_ring.emplace_back(dx, dz);
+	std::ranges::sort(m_ring, [](chunk_key const &A, chunk_key const &B) { return A.first * A.first + A.second * A.second < B.first * B.first + B.second * B.second; });
+	m_ringradius = Radius;
+}
+
+void terrain_streamer::walk_chunks(std::vector<chunk_key> const &Centres, int const Radius)
+{
+	auto const walked{(Radius + 1) * (Radius + 1)};
+	for (auto const &centre : Centres)
 	{
 		for (auto const &offset : m_ring)
 		{
@@ -982,54 +1025,54 @@ void terrain_streamer::update(glm::dvec3 const &Eye)
 				m_settled = false;
 				break;
 			}
-			chunk_key const key{centre.first + offset.first, centre.second + offset.second};
-			if (m_chunks.count(key) > 0 || m_loading.count(key) > 0 || m_removed.count(key) > 0)
-				continue;
-			auto const packkey{heightmap::pack_of(key)};
-			auto &pack{m_packs[packkey]};
 			auto const distance{std::sqrt(static_cast<double>(offset.first * offset.first + offset.second * offset.second))};
-			if (pack.status == pack_state::state::unknown)
-			{
-				pack.status = pack_state::state::loading;
-				job task;
-				task.type = job::kind::pack;
-				task.pack = packkey;
-				task.generation = pack.generation;
-				task.priority = distance;
-				submit(std::move(task));
-				m_settled = false;
-				continue;
-			}
-			if (pack.status == pack_state::state::loading)
-				m_settled = false;
-			if (pack.status != pack_state::state::ready || false == pack.file->has(key))
-				continue;
-			job task;
-			task.type = job::kind::chunk;
-			task.chunk = key;
-			task.pack = packkey;
-			task.file = pack.file;
-			task.generation = pack.generation;
-			task.priority = distance;
-			m_loading.insert(key);
-			submit(std::move(task));
-			m_settled = false;
+			ask_chunk({centre.first + offset.first, centre.second + offset.second}, distance);
 		}
 	}
+}
 
+void terrain_streamer::ask_chunk(chunk_key const &Key, double const Distance)
+{
+	auto const &key{Key};
+	if (m_chunks.count(key) > 0 || m_loading.count(key) > 0 || m_removed.count(key) > 0)
+		return;
+	auto const packkey{heightmap::pack_of(key)};
+	auto &pack{m_packs[packkey]};
+	if (pack.status == pack_state::state::unknown)
+	{
+		pack.status = pack_state::state::loading;
+		job task;
+		task.type = job::kind::pack;
+		task.pack = packkey;
+		task.generation = pack.generation;
+		task.priority = Distance;
+		submit(std::move(task));
+		m_settled = false;
+		return;
+	}
+	if (pack.status == pack_state::state::loading)
+		m_settled = false;
+	if (pack.status != pack_state::state::ready || false == pack.file->has(key))
+		return;
+	job task;
+	task.type = job::kind::chunk;
+	task.chunk = key;
+	task.pack = packkey;
+	task.file = pack.file;
+	task.generation = pack.generation;
+	task.priority = Distance;
+	m_loading.insert(key);
+	submit(std::move(task));
+	m_settled = false;
+}
+
+void terrain_streamer::drop_chunks(chunk_key const &Here, chunk_key const &There, int const Radius)
+{
 	// chunks gone out of range are dropped, except edited ones, which wait in memory to be saved
-	auto const outside = [&](chunk_key const &Key, int const Margin) {
-		auto const within = [&](chunk_key const &Centre) {
-			auto const dx{Key.first - Centre.first};
-			auto const dz{Key.second - Centre.second};
-			return dx * dx + dz * dz <= (radius + Margin) * (radius + Margin);
-		};
-		return false == within(here) && false == within(there);
-	};
 	for (auto it = m_chunks.begin(); it != m_chunks.end();)
 	{
 		auto &chunk{*it->second};
-		if (outside(it->first, 2))
+		if (outside_walk(it->first, Radius + 2, Here, There))
 		{
 			if (chunk.m_section != nullptr || chunk.m_slot >= 0)
 				undraw(chunk);
@@ -1041,16 +1084,41 @@ void terrain_streamer::update(glm::dvec3 const &Eye)
 		}
 		++it;
 	}
+}
 
-	// meshes of the grid each chunk's distance asks for, the nearest first
+std::size_t terrain_streamer::meshing_jobs()
+{
+	std::scoped_lock lock{m_mutex};
 	std::size_t meshing{0};
+	meshing = m_busy;
+	for (auto const &queued : m_jobs)
+		if (queued.type == job::kind::mesh)
+			++meshing;
+	return meshing;
+}
+
+void terrain_streamer::refresh_material(editor_terrain &Chunk, int &Materials)
+{
+	auto &chunk{Chunk};
+	// paint changes go to the material straight away
+	if (chunk.m_section != nullptr && chunk.m_paintedversion != chunk.m_paintversion && Materials < materials_per_frame)
 	{
-		std::scoped_lock lock{m_mutex};
-		meshing = m_busy;
-		for (auto const &queued : m_jobs)
-			if (queued.type == job::kind::mesh)
-				++meshing;
+		update_material(chunk);
+		upload_shape_material(chunk);
+		++Materials;
 	}
+	else if (chunk.m_section != nullptr && chunk.m_grassedversion != chunk.far_grass_version() && Materials < materials_per_frame)
+	{
+		// within the same limit: a new palette, or the far grass turned on, gives the far grass of every chunk anew
+		updateFarGrass(chunk);
+		++Materials;
+	}
+}
+
+void terrain_streamer::remesh(chunk_key const &Here, chunk_key const &There, int const Radius, glm::dvec3 const &Camera)
+{
+	// meshes of the grid each chunk's distance asks for, the nearest first
+	std::size_t meshing{meshing_jobs()};
 	std::vector<std::pair<double, editor_terrain *>> wanted;
 	int materials{0};
 	if (auto const fargrass{Global.gfx_grass && Global.gfx_grass_far}; fargrass != m_fargrass)
@@ -1061,23 +1129,11 @@ void terrain_streamer::update(glm::dvec3 const &Eye)
 	for (auto &entry : m_chunks)
 	{
 		auto &chunk{*entry.second};
-		if (outside(entry.first, 1))
+		if (outside_walk(entry.first, Radius + 1, Here, There))
 			continue;
 		if (false == in_region(glm::dvec2{chunk_centre(entry.first).x, chunk_centre(entry.first).z}))
 			continue;
-		// paint changes go to the material straight away
-		if (chunk.m_section != nullptr && chunk.m_paintedversion != chunk.m_paintversion && materials < materials_per_frame)
-		{
-			update_material(chunk);
-			upload_shape_material(chunk);
-			++materials;
-		}
-		else if (chunk.m_section != nullptr && chunk.m_grassedversion != chunk.far_grass_version() && materials < materials_per_frame)
-		{
-			// within the same limit: a new palette, or the far grass turned on, gives the far grass of every chunk anew
-			updateFarGrass(chunk);
-			++materials;
-		}
+		refresh_material(chunk, materials);
 		if (chunk.m_building)
 			continue;
 		auto const stride{wanted_stride(chunk, Camera)};
@@ -1095,8 +1151,6 @@ void terrain_streamer::update(glm::dvec3 const &Eye)
 		request_mesh(*entry.second, wanted_stride(*entry.second, Camera), entry.first / heightmap::chunk_size);
 		++meshing;
 	}
-
-	publish_grass(Camera);
 }
 
 void terrain_streamer::publish_grass(glm::dvec3 const &Camera) const
@@ -1127,33 +1181,7 @@ void terrain_streamer::publish_grass(glm::dvec3 const &Camera) const
 			auto const low{data.corner()};
 			if (glm::dvec2 const nearest{std::clamp(Camera.x, low.x, low.x + heightmap::chunk_size), std::clamp(Camera.z, low.y, low.y + heightmap::chunk_size)}; glm::length(nearest - glm::dvec2{Camera.x, Camera.z}) > reach)
 				continue;
-			gfx::grass_chunk grass;
-			grass.id = chunk.serial();
-			grass.version = chunk.grass_version();
-			grass.corner = low;
-			grass.size = static_cast<float>(heightmap::chunk_size);
-			grass.low = static_cast<float>(chunk.m_low.y);
-			grass.high = static_cast<float>(chunk.m_high.y);
-			grass.cells = data.cells;
-			grass.heights = data.heights.data();
-			grass.samples = data.grass;
-			grass.density = data.grass_density.data();
-			for (std::size_t slot = 0; slot < count; ++slot)
-				grass.kinds[slot] = data.grass_kinds[slot];
-			if (data.has_holes())
-			{
-				grass.holes = data.holes;
-				grass.hole_mask = data.hole_mask.data();
-			}
-			if (m_placement)
-			{
-				// turned as the mesh of the chunk is
-				auto const piece{piece_at(chunk_centre(chunkKey))};
-				grass.placed = true;
-				grass.origin = piece.point(glm::dvec3{low.x, 0.0, low.y});
-				grass.frame = piece.frame;
-			}
-			chunks.push_back(grass);
+			chunks.push_back(chunk_grass(chunkKey, chunk));
 		}
 	}
 	// and the clumps of grass of the classic scenery around (gfx.grass.classic)
@@ -1163,6 +1191,40 @@ void terrain_streamer::publish_grass(glm::dvec3 const &Camera) const
 	if (scene::ClassicGrassGround::Wanted())
 		scene::GrassGround.Publish(Camera, scene::ClassicGrassClumps::Reach(), kinds, chunks);
 	GfxRenderer->Terrain_Grass(kinds, chunks);
+}
+
+gfx::grass_chunk terrain_streamer::chunk_grass(chunk_key const &Key, editor_terrain const &Chunk) const
+{
+	auto const &data{Chunk.data()};
+	auto const count{data.grass_count()};
+	auto const low{data.corner()};
+	gfx::grass_chunk grass;
+	grass.id = Chunk.serial();
+	grass.version = Chunk.grass_version();
+	grass.corner = low;
+	grass.size = static_cast<float>(heightmap::chunk_size);
+	grass.low = static_cast<float>(Chunk.m_low.y);
+	grass.high = static_cast<float>(Chunk.m_high.y);
+	grass.cells = data.cells;
+	grass.heights = data.heights.data();
+	grass.samples = data.grass;
+	grass.density = data.grass_density.data();
+	for (std::size_t slot = 0; slot < count; ++slot)
+		grass.kinds[slot] = data.grass_kinds[slot];
+	if (data.has_holes())
+	{
+		grass.holes = data.holes;
+		grass.hole_mask = data.hole_mask.data();
+	}
+	if (m_placement)
+	{
+		// turned as the mesh of the chunk is
+		auto const piece{piece_at(chunk_centre(Key))};
+		grass.placed = true;
+		grass.origin = piece.point(glm::dvec3{low.x, 0.0, low.y});
+		grass.frame = piece.frame;
+	}
+	return grass;
 }
 
 void terrain_streamer::upload_shape_material(editor_terrain &Chunk) const
