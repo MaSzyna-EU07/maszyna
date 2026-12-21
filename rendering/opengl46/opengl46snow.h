@@ -20,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #include "gl/query.h"
 #include "gl/shader.h"
 #include "gl/vao.h"
+#include "rendering/common/snowdrifts.h"
 
 class opengl46_sky_occlusion;
 
@@ -27,10 +28,8 @@ class opengl46_sky_occlusion;
 // out on the gpu from the surface of the scenery the maps of the occlusion of the sky hold (snow_drift.comp, then
 // snow_settle.comp) into a texture of cells which every pass reads (gl::SNOW_CELLS_TEX, snow.glsl): the shading puts the snow on
 // the surfaces by it, and the surface of the drifts is drawn over the ground with it (snow_surface.*). without the maps (gfx.skyvisibility
-// no) the snow lies evenly on the surfaces turned up, and there are no drifts.
-// what the drifts are made of changes slowly: they're worked out again only when the maps, the snow (its depth, the drifting and
-// its wind) or the place of the camera changed, and then a strip of the maps a frame, all of them in SNOW_STRIPS frames. the
-// surface is drawn by blocks of the grid, the ones out of the view left out
+// no) the snow lies evenly on the surfaces turned up, and there are no drifts. when and what is worked out and drawn is
+// gfx::SnowDrifts, shared with the vulkan renderer
 class opengl46_snow
 {
   public:
@@ -54,19 +53,9 @@ class opengl46_snow
 	std::string info();
 
   private:
-	// what the drifts are worked out of, besides the maps: the snow and the wind drifting it (the weather block of the frame)
-	struct snow_key
-	{
-		float depth{-1.f};
-		float drift{0.f};
-		glm::vec2 wind{0.f}; // where the drifting wind blows to, m/s
-	};
-
 	void release();
 	bool allocate(int const Side);
-	// whether the drifts are to be worked out again for the maps of Revision, the camera at the texel Camera and the snow Key
-	bool changed(std::uint32_t const Revision, glm::ivec2 const &Camera, snow_key const &Key) const;
-	// the drifts of the rows from First, Rows of them (all of the maps: 0 and m_side)
+	// the drifts of the rows from First, Rows of them (all of the maps: 0 and m_side), the camera at the texel Camera
 	void work_out(opengl46_sky_occlusion const &Maps, glm::ivec2 const &Camera, int const First, int const Rows);
 
 	int m_state{0}; // 0: not set up yet, 1: ready, -1: can't be used
@@ -78,19 +67,10 @@ class opengl46_snow
 	GLuint m_standin{0}; // a single cell of nothing
 	GLuint m_drifted{0}; // RG32F, what snow_drift.comp works out
 	int m_side{0};
-	bool m_active{false}; // the cells hold the drifts
-	int m_across{0}; // vertices across the grid of the surface
-	float m_texel{0.f}; // m of a texel of the maps
-	// what the drifts in the cells were worked out of, and the strips of the maps still to be worked out for it (the next one first)
-	bool m_valid{false};
-	std::uint32_t m_revision{0};
-	glm::ivec2 m_camera{0};
-	snow_key m_key;
-	int m_strip{0};
-	int m_strips_left{0};
+	gfx::SnowDrifts m_drifts;
 	// the blocks of the grid drawn in a frame
-	std::vector<GLint> m_firsts;
-	std::vector<GLsizei> m_counts;
+	std::vector<int> m_firsts;
+	std::vector<int> m_counts;
 	gl::gpu_timer m_worktimer;
 	gl::gpu_timer m_drawtimer;
 };

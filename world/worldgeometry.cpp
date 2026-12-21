@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/worldgeometry.h"
 
 #include <cassert>
+#include <cstddef>
 #include <cmath>
 #include <istream>
 #include <ostream>
@@ -144,6 +145,44 @@ double track_gradient(body const &Body, glm::dvec3 const &Front, glm::dvec3 cons
 	return -glm::dot(Front, Body.up(Position));
 }
 
+double tightest_plan_radius(body const &Body, std::span<glm::dvec3 const> const Points) {
+	if (Points.size() < 3)
+		return 0.0;
+	auto const curved{Body.curved()};
+	auto const origin{Points[Points.size() / 2]};
+	auto const frame{local_frame(Body, origin)};
+	auto const plan = [curved, &frame, &origin](glm::dvec3 const &Point) {
+		if (!curved)
+			return glm::dvec2{Point.x, Point.z};
+		auto const local{frame * (Point - origin)};
+		return glm::dvec2{local.x, local.z};
+	};
+	auto tightest{0.0};
+	for (std::size_t index = 1; index + 1 < Points.size(); ++index) {
+		auto const a{plan(Points[index - 1])};
+		auto const b{plan(Points[index])};
+		auto const c{plan(Points[index + 1])};
+		auto const ab{b - a};
+		auto const ac{c - a};
+		auto const area2{std::abs(ab.x * ac.y - ab.y * ac.x)};
+		if (area2 < 1e-9)
+			continue;
+		auto const radius{glm::length(ab) * glm::length(c - b) * glm::length(ac) / (2.0 * area2)};
+		if (radius < 15000.0 && (tightest == 0.0 || radius < tightest))
+			tightest = radius;
+	}
+	return tightest;
+}
+
+glm::dvec3 quarter_turn(body const &Body, glm::dvec3 const &Point, glm::dvec3 const &Vector, int const Way) {
+	if (!Body.curved())
+		return Way > 0 ? glm::dvec3{-Vector.z, Vector.y, Vector.x} : glm::dvec3{Vector.z, Vector.y, -Vector.x};
+	// the share along the vertical stays, the level share turns: up x v is v turned as (z, y, -x) is on the plane
+	auto const up{Body.up(Point)};
+	auto const along{up * glm::dot(up, Vector)};
+	return Way > 0 ? along + glm::cross(Vector, up) : along + glm::cross(up, Vector);
+}
+
 namespace {
 
 thread_local view const *t_view{nullptr};
@@ -249,6 +288,12 @@ glm::dvec3 plan_world_vector(glm::dvec3 const &Plan) {
 	if (!plan.active)
 		return Plan;
 	return glm::transpose(plan.frame) * Plan;
+}
+
+double plan_dot(glm::dvec3 const &A, glm::dvec3 const &B) {
+	auto const a{plan_vector(A)};
+	auto const b{plan_vector(B)};
+	return a.x * b.x + a.z * b.z;
 }
 
 glm::dvec3 plan_on_body(glm::dvec3 const &Plan) {

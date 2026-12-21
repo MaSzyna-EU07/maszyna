@@ -49,6 +49,7 @@ extern char **environ;
 #include "editor/editorCatenaryFile.hpp"
 #include "editor/editorAlignmentStore.hpp"
 #include "editor/editorSwitchStore.hpp"
+#include "editor/sceneryJournal.hpp"
 #include "world/catenary_scene.h"
 #include "editor/editorGeometry.hpp"
 #include "editor/editorIcons.hpp"
@@ -1894,6 +1895,7 @@ bool editor_mode::update()
     render_new_scenery_popup();
     render_open_scenery_popup();
     render_save_version_popup();
+    renderRepositoryPopup();
     render_leave_popup();
     render_shortcuts_window();
     render_first_steps();
@@ -3733,6 +3735,19 @@ bool editor_mode::save()
         ui()->set_status(STR("The scenery wasn't opened for editing. Start the simulator with: -edit <scenery file>"), true);
         return false;
     }
+    // the files a pull changed are read only by opening the scenery again: saved now, it would write over them as it holds them
+    if (repositoryWindow.step == RepositoryStep::pull && repositoryWindow.pending.valid())
+    {
+        ui()->set_status(STR("A pull runs: wait for it to end before saving."), true);
+        WriteLog("Editor: not saved, a pull runs", logtype::generic);
+        return false;
+    }
+    if (repositoryWindow.reloadNeeded)
+    {
+        ui()->set_status(STR("A pull changed the files of the scenery: open it again before saving, or the save would undo what came in."), true);
+        WriteLog("Editor: not saved, a pull changed the files of the scenery and it wasn't opened again", logtype::generic);
+        return false;
+    }
     first_step_done(first_step::save);
     auto const started{std::chrono::steady_clock::now()};
 
@@ -3781,6 +3796,19 @@ bool editor_mode::save()
         catenaryblocks.lines[target] = catenary_scene_entries(file);
         catenaryinline.push_back(file);
     }
+    // the files the save writes by itself beside the layers go to the journal by their content before and after it, also when a
+    // later step of the save fails: they are written then, and the next save wouldn't write them again
+    auto const beside{scenery_journal::Take(Global.asCurrentSceneryPath, filesBesideLayers())};
+    auto const journal_beside = [this, &beside]() {
+        std::vector<std::string> files;
+        std::vector<std::optional<std::string>> previous;
+        for (auto &written : scenery_journal::Written(Global.asCurrentSceneryPath, beside))
+        {
+            files.emplace_back(std::move(written.name));
+            previous.emplace_back(std::move(written.before));
+        }
+        journal_saved(files, previous);
+    };
     if (catenary_scene_changed())
     {
         std::string message;
@@ -3801,6 +3829,7 @@ bool editor_mode::save()
         std::string error;
         if (false == m_streamer.save(&error))
         {
+            journal_beside();
             if (catenarywritten)
                 ui()->set_status(format(STR_C("The terrain couldn't be saved: %s. The catenary files are written already, the scenery files aren't: save again once it's fixed"), error.c_str()), true);
             else
@@ -3854,10 +3883,12 @@ bool editor_mode::save()
     if (placed == 0)
         starter_trainset(trailing);
     auto const result = scene::Layers.save(rootstatements, trailing, statements, &catenaryblocks);
+    journal_beside();
     if (result.success)
     {
         for (auto const &file : catenaryinline)
             catenary_scene_file_saved(file);
+        catenary_saved();
         journal_saved(result.files, result.previous);
         mark_saved();
     }
@@ -4768,7 +4799,6 @@ void editor_mode::render_orthophoto_window()
 {
     if (false == m_orthophoto_window)
         return;
-    ImGui::SetNextWindowPos(ImVec2(editor_ui::view_min().x + 60.0f, editor_ui::view_min().y + 50.0f), ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowSize(ImVec2(480.0f * Global.ui_scale, 640.0f * Global.ui_scale), ImGuiCond_FirstUseEver);
     if (ImGui::Begin((std::string(STR_C("Orthophoto settings...")) + "###orthophotosettings").c_str(), &m_orthophoto_window, ImGuiWindowFlags_NoDocking))
     {
@@ -7550,7 +7580,6 @@ void editor_mode::render_first_steps()
 	auto const &lessons{tutorial_lessons()};
 	auto const &lesson{lessons[m_tutorial_page]};
 	auto const scale{Global.ui_scale};
-	ImGui::SetNextWindowPos(ImVec2(ImGui::GetIO().DisplaySize.x * 0.5f, ImGui::GetIO().DisplaySize.y * 0.5f), ImGuiCond_FirstUseEver, ImVec2(0.5f, 0.5f));
 	ImGui::SetNextWindowBgAlpha(1.0f);
 	ImGui::SetNextWindowSizeConstraints(ImVec2(0.0f, 0.0f), ImVec2(FLT_MAX, ImGui::GetIO().DisplaySize.y - 60.0f));
 	editor_ui::keep_title_reachable("###tutorial");

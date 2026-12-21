@@ -10,6 +10,7 @@ writes nothing into the player's profile, has a limit on time and memory, and th
 | `New-TestGame.ps1` | makes the folder: junctions to the data, copies of the scenery, texture, terrain and vehicle folders a test may change, cache folders of the scenery, a profile and caches of its own, `eu07.base.ini` with `convertmodels 0` and `file.binary.terrain no` |
 | `Start-TestGame.ps1` | runs the game or a self-test in it, ends it past `-TimeoutMinutes` or `-MemoryLimitGB` of committed memory, keeps the logs and the screenshots, prints the `SELFTEST` lines, fails when a file of the data changed during the run |
 | `Remove-TestGame.ps1` | takes every link in the folder off without going into it, then deletes the folder |
+| `Convert-WorldSources.ps1` | the migration of stage E3 (`docs/world-format-eu07.md`, section 10): writes the packages of the world source of each scenario into the scenery folder of the test game, checks that each scenario loads to the same physics logs from its packages as from its text, lists the result in `summary.txt` and moves the packages to `-Output` |
 
 Remove a test folder with `Remove-TestGame.ps1` only. A junction is followed by whatever deletes or writes into it,
 so `Remove-Item -Recurse` on the folder would delete the game data the junctions lead to. When `New-TestGame.ps1`

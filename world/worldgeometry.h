@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cstdint>
 #include <iosfwd>
 #include <optional>
+#include <span>
 
 #include <glm/glm.hpp>
 
@@ -108,6 +109,15 @@ void set_current_body(body const &Body);
 // turns by 0.157 mrad per kilometre, so not one vertical per segment (docs/world-format-eu07.md, section 6)
 double track_gradient(body const &Body, glm::dvec3 const &Front, glm::dvec3 const &Position);
 
+// the tightest radius of a path in the plan [m], from the circles through each three consecutive points of it, seen along the vertical:
+// on the plane the (x, z) of the points, as always; on a curved body their offsets from the middle point in the local axes there, so
+// that the vertical of the body doesn't go into the plan. 0 for a straight path; a radius over 15 km is taken for a straight line
+double tightest_plan_radius(body const &Body, std::span<glm::dvec3 const> Points);
+
+// a vector turned by a right angle about the vertical at the point, its upward share kept: Way 1 turns it as (-z, y, x) on the plane,
+// -1 as (z, y, -x), as always; on a curved body about the vertical there, which the y of the world isn't
+glm::dvec3 quarter_turn(body const &Body, glm::dvec3 const &Point, glm::dvec3 const &Vector, int Way);
+
 // a view of the world in the local axes of the body at a point, its origin (x west, y up, z north, docs/world-format-eu07.md,
 // "Curvature in the data"): the meshes of the tracks and of the wires are made in it as they always were on the plane, and turned
 // back into the world as they go to the renderer. a point is seen at Origin + Frame * (point - Origin), so a point minus the origin
@@ -171,6 +181,8 @@ glm::dvec3 plan_vector(glm::dvec3 const &Vector);
 glm::dvec3 plan_world_point(glm::dvec3 const &Plan);
 // a vector of the plan back in the axes of the world (the inverse of plan_vector); as it is on the plane
 glm::dvec3 plan_world_vector(glm::dvec3 const &Plan);
+// the dot product of the level shares of two vectors of the world, in the plan: of their x and z on the plane, as always
+double plan_dot(glm::dvec3 const &A, glm::dvec3 const &B);
 // the point Plan.y above the surface of the body under the point of the plan (x, z): a place picked on a map drawn in the plan; on the
 // plane the point itself
 glm::dvec3 plan_on_body(glm::dvec3 const &Plan);

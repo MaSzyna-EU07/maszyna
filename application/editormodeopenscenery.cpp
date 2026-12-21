@@ -9,7 +9,8 @@ http://mozilla.org/MPL/2.0/.
 
 // the files of the scenery as a whole: File / Open scenery (the sceneries of the folder, and of the one chosen its description
 // and the changelog of its versions, read only), File / Save version (a save with a time stamp and a text of what changed,
-// confirmed first), and the question when the editor would close with what isn't saved
+// confirmed first), File / Repository (the files of the scenery committed to the git or svn repository of the game folder), and
+// the question when the editor would close with what isn't saved
 
 #include "stdafx.h"
 #include "application/editormode.h"
@@ -23,6 +24,8 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Logs.h"
 #include "utilities/translation.h"
 #include "utilities/utilities.h"
+#include "world/catenary_scene.h"
+#include "world/worldsourcepatch.h"
 
 #include "imgui/imgui.h"
 #include "imgui/imgui_internal.h"
@@ -30,10 +33,14 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <chrono>
 #include <ctime>
 #include <format>
+#include <fstream>
+#include <iterator>
 #include <map>
 #include <string_view>
+#include <thread>
 
 #ifdef _WIN32
 #include <shellapi.h>
@@ -317,7 +324,7 @@ void editor_mode::render_leave_popup()
 		m_leave_asked = true;
 	// the windows of the scenery (Save version, Open scenery and the questions over it) are answered first: the question opened at
 	// the root would close them, and what was typed there with them. it shows once they are closed. any other popup goes as before
-	if (auto const own_window{ImGui::IsPopupOpen(STR_C("Save version##saveversion")) || ImGui::IsPopupOpen(STR_C("Open scenery##restart"))}; m_leave_asked && false == own_window)
+	if (auto const own_window{ImGui::IsPopupOpen(STR_C("Save version##saveversion")) || ImGui::IsPopupOpen(STR_C("Repository##repository")) || ImGui::IsPopupOpen(STR_C("Open scenery##restart"))}; m_leave_asked && false == own_window)
 	{
 		m_leave_asked = false;
 		ImGui::OpenPopup(kLeavePopup);
@@ -355,6 +362,69 @@ void editor_mode::journal_saved(std::vector<std::string> const &Files, std::vect
 	for (std::size_t index = 0; index < Files.size(); ++index)
 		saved.emplace_back(Files[index], index < Previous.size() ? Previous[index] : std::nullopt);
 	scenery_journal::NoteSaved(scenario_path(current_scenery()), saved);
+}
+
+std::vector<std::string> editor_mode::filesBesideLayers() const
+{
+	std::vector<std::string> files;
+	for (auto const &file : catenary_scene_files())
+	{
+		if (false == catenary_scene_file_inline(file))
+			files.emplace_back(file);
+	}
+	if (scene::Layers.empty())
+		return files;
+	// named as turntable_controls() and nose_controls() name them
+	std::string root{scene::Layers.layer(scene::layer_handle{1}).name};
+	if (auto const slash{root.find_last_of("/\\")}; slash != std::string::npos)
+		root.erase(0, slash + 1);
+	if (auto const dot{root.rfind('.')}; dot != std::string::npos)
+		root.erase(dot);
+	if (false == root.empty())
+	{
+		files.emplace_back(root + "_obrotnice.scm");
+		files.emplace_back(root + "_dzioby.scm");
+	}
+	return files;
+}
+
+scenery_files::Tracked editor_mode::trackedFiles() const
+{
+	std::vector<std::string> files;
+	for (std::size_t handle = 1; handle <= scene::Layers.size(); ++handle)
+	{
+		auto const layer{static_cast<scene::layer_handle>(handle)};
+		if (false == scene::Layers.listed(layer))
+			continue;
+		// a layer made in the editor has no file until it is saved, one to be removed is no longer a part of the scenery. a layer read
+		// from the packages of the source (world.source) may have no file on the disk: it isn't given, or its file would be taken
+		// for one deleted
+		if (auto const &data{scene::Layers.layer(layer)}; false == data.created && false == data.removed)
+			files.emplace_back(data.name);
+	}
+	// the controls are made only for a scenery with turntables or with movable noses
+	for (auto &file : filesBesideLayers())
+		files.emplace_back(std::move(file));
+	std::erase_if(files, [](std::string const &file) {
+		std::error_code error;
+		return false == fs::is_regular_file(FileOnDiskQuiet(Global.asCurrentSceneryPath + file), error);
+	});
+	std::vector<std::string> folders;
+	if (m_streamer.active())
+		folders.emplace_back(m_streamer.directory());
+	// the packages of the source of the scenario (scenery/source/), which the save patches in place of the files of the scenery once
+	// it is migrated (world/worldsourcepatch.h): whole folders, as the terrain
+	if (false == scene::Layers.empty())
+	{
+		std::ifstream input{FileOnDiskQuiet(Global.asCurrentSceneryPath + scene::Layers.layer(scene::layer_handle{1}).name), std::ios::binary};
+		std::string const scenario{std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
+		std::string error;
+		for (auto &folder : world_source_patch::ScenarioPackages(Global.asCurrentSceneryPath, scenario, error))
+			folders.emplace_back(std::move(folder));
+		if (false == error.empty())
+			WriteLog("Editor: the packages of the scenery for its repository: " + error, logtype::generic);
+	}
+	return scenery_files::Collect(Global.asCurrentSceneryPath, files, folders);
 }
 
 // --- File / Save version
@@ -823,4 +893,348 @@ void editor_mode::render_open_scenery_delete()
 	if (pressed >= 0 || ImGui::IsKeyPressed(ImGuiKey_Escape, false))
 		ImGui::CloseCurrentPopup();
 	ImGui::EndPopup();
+}
+
+// --- File / Repository
+
+namespace
+{
+
+// a name of the game, in the code page of the system, as UTF-8 text, with '/'
+std::string utf8(std::string const &name)
+{
+	auto const text{fs::path{name}.generic_u8string()};
+	return {text.begin(), text.end()};
+}
+
+// git or svn run in a thread of its own, let go of once started: the editor closing doesn't wait for it, as the future of
+// std::async would make it. the thread holds nothing of the editor
+template <typename Work_> std::future<scenery_vcs::Status> inBackground(Work_ work)
+{
+	std::promise<scenery_vcs::Status> promise;
+	auto result{promise.get_future()};
+	std::jthread{[promise = std::move(promise), work = std::move(work)]() mutable {
+		try
+		{
+			promise.set_value(work());
+		}
+		catch (std::exception const &error)
+		{
+			scenery_vcs::Status failed;
+			failed.error = error.what();
+			promise.set_value(std::move(failed));
+		}
+	}}.detach();
+	return result;
+}
+
+char const *changeLabel(scenery_vcs::ChangeKind const kind)
+{
+	using enum scenery_vcs::ChangeKind;
+	switch (kind)
+	{
+	case added:
+		return STR_C("added file");
+	case deleted:
+		return STR_C("deleted file");
+	case untracked:
+		return STR_C("new file");
+	case conflicted:
+		return STR_C("file in conflict");
+	default:
+		return STR_C("changed file");
+	}
+}
+
+} // namespace
+
+std::string editor_mode::repositorySuggestion() const
+{
+	// what changed since the last version of the changelog, or the text of that version when it has all of it
+	auto const scenario{scenario_path(current_scenery())};
+	if (auto text{scenery_journal::Describe(scenery_journal::ChangesSinceVersion(scenario, Global.asCurrentSceneryPath))}; false == text.empty())
+		return text;
+	auto const versions{scenery_journal::Entries(scenario)};
+	return versions.empty() ? std::string{} : versions.front().text;
+}
+
+void editor_mode::repositoryRead(std::vector<scenery_vcs::Change> Commit)
+{
+	auto &state{repositoryWindow};
+	if (state.pending.valid())
+		return;
+	state.step = Commit.empty() ? RepositoryStep::read : RepositoryStep::commit;
+	state.progress = Commit.empty() ? STR("Reading the repository...") : STR("Committing...");
+	state.pending = inBackground([game = fs::current_path(), paths = repositoryPaths(), commit = std::move(Commit), message = state.message]() { return scenery_vcs::Read(game, paths, commit, message); });
+}
+
+std::vector<std::string> editor_mode::repositoryPaths() const
+{
+	// the names of the game are in the code page of the system, git and svn take UTF-8
+	auto const tracked{trackedFiles()};
+	std::vector<std::string> paths;
+	for (auto const &name : tracked.files)
+		paths.emplace_back(utf8(name));
+	for (auto const &name : tracked.folders)
+		paths.emplace_back(utf8(name));
+	return paths;
+}
+
+void editor_mode::repositoryPull()
+{
+	auto &state{repositoryWindow};
+	if (state.pending.valid() || false == state.repository.has_value())
+		return;
+	// the scenery is opened again with the files pulled: what isn't saved would be lost then
+	if (unsaved())
+	{
+		state.error = STR("Save the scenery before a pull: what isn't saved would be lost when it is opened again with the files pulled.");
+		return;
+	}
+	state.error.clear();
+	state.status.clear();
+	state.step = RepositoryStep::pull;
+	state.progress = state.repository->Tool() == scenery_vcs::VcsTool::git ? STR("Pulling...") : STR("Updating...");
+	state.pending = inBackground([game = fs::current_path(), paths = repositoryPaths()]() { return scenery_vcs::Pull(game, paths); });
+}
+
+void editor_mode::repositoryPush()
+{
+	auto &state{repositoryWindow};
+	if (state.pending.valid() || false == state.repository.has_value())
+		return;
+	state.error.clear();
+	state.status.clear();
+	state.step = RepositoryStep::push;
+	state.progress = STR("Pushing...");
+	state.pending = inBackground([game = fs::current_path(), paths = repositoryPaths()]() { return scenery_vcs::Push(game, paths); });
+}
+
+void editor_mode::repositoryCommit()
+{
+	auto &state{repositoryWindow};
+	if (state.pending.valid())
+		return;
+	// the files on the disk are committed: what isn't saved goes into them first, and the list is read anew with what the save
+	// wrote, to be looked at before the commit
+	if (unsaved())
+	{
+		if (false == save())
+		{
+			state.error = STR("The scenery couldn't be saved, nothing is committed. See the status line.");
+			return;
+		}
+		repositoryRead();
+		state.status = STR("The scenery is saved first: check the changes and commit.");
+		return;
+	}
+	state.status.clear();
+	std::vector<scenery_vcs::Change> chosen;
+	for (auto const &entry : state.changes)
+	{
+		if (entry.chosen)
+			chosen.emplace_back(entry.change);
+	}
+	state.error.clear();
+	repositoryRead(std::move(chosen));
+}
+
+void editor_mode::repositoryTakeReply()
+{
+	auto &state{repositoryWindow};
+	if (false == state.pending.valid() || state.pending.wait_for(std::chrono::seconds{0}) != std::future_status::ready)
+		return;
+	auto reply{state.pending.get()};
+	state.progress.clear();
+	state.read = true;
+	state.repository = std::move(reply.repository);
+	state.error = std::move(reply.error);
+	state.unpushed = reply.unpushed;
+	if (false == reply.updated.empty())
+	{
+		WriteLog(std::format("Editor: a pull changed {} files of {}, the scenery is to be opened again", reply.updated.size(), current_scenery()));
+		state.reloadNeeded = true;
+		state.updated = std::move(reply.updated);
+	}
+	if (state.step == RepositoryStep::pull && state.error.empty() && false == state.reloadNeeded)
+		state.status = STR("No file of the scenery changed.");
+	if (state.step == RepositoryStep::push && state.error.empty())
+		state.status = STR("The commits are pushed.");
+	if (reply.committed > 0)
+	{
+		WriteLog(std::format("Editor: {} files of {} committed to the repository of the game folder", reply.committed, current_scenery()));
+		state.status = say("Committed: {} files", reply.committed);
+		ui()->set_status(state.status);
+		state.message.clear();
+	}
+	if (false == state.error.empty() || false == state.repository.has_value())
+		return;
+	// a file chosen before stays chosen, a new one is; a file in conflict can't be
+	std::vector<RepositoryChange> changes;
+	for (auto &change : reply.changes)
+	{
+		auto const before{std::ranges::find(state.changes, change.path, [](RepositoryChange const &entry) { return entry.change.path; })};
+		auto const chosen{change.kind != scenery_vcs::ChangeKind::conflicted && (before == state.changes.end() || before->chosen)};
+		changes.emplace_back(std::move(change), chosen);
+	}
+	state.changes = std::move(changes);
+}
+
+void editor_mode::renderRepositoryPopup()
+{
+	auto &state{repositoryWindow};
+	repositoryTakeReply();
+	if (state.asked)
+	{
+		state.asked = false;
+		state.read = false;
+		state.changes.clear();
+		state.error.clear();
+		state.status.clear();
+		state.message = repositorySuggestion();
+		repositoryRead();
+		ImGui::OpenPopup(STR_C("Repository##repository"));
+	}
+	if (false == ImGui::IsPopupOpen(STR_C("Repository##repository")))
+		return;
+	place_in_view(680.0f, 0.0f);
+	if (false == ImGui::BeginPopupModal(STR_C("Repository##repository"), nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+		return;
+	renderRepositoryContent();
+	ImGui::EndPopup();
+}
+
+void editor_mode::renderRepositoryChanges()
+{
+	auto &state{repositoryWindow};
+	if (state.changes.empty())
+	{
+		ImGui::TextDisabled("%s", STR_C("No changes in the files of the scenery."));
+		return;
+	}
+	auto const rows{static_cast<float>(std::min<std::size_t>(state.changes.size(), 12))};
+	ImGui::BeginChild("##repositorychanges", ImVec2(660.0f, ImGui::GetFrameHeightWithSpacing() * rows + ImGui::GetStyle().WindowPadding.y * 2.0f), true);
+	for (auto &entry : state.changes)
+	{
+		ImGui::PushID(entry.change.path.c_str());
+		ImGui::BeginDisabled(entry.change.kind == scenery_vcs::ChangeKind::conflicted);
+		ImGui::Checkbox("##chosen", &entry.chosen);
+		ImGui::EndDisabled();
+		ImGui::SameLine();
+		ImGui::TextDisabled("%s", changeLabel(entry.change.kind));
+		ImGui::SameLine(160.0f);
+		ImGui::TextUnformatted(entry.change.path.c_str());
+		ImGui::PopID();
+	}
+	ImGui::EndChild();
+	if (ImGui::SmallButton(STR_C("All")))
+		std::ranges::for_each(state.changes, [](RepositoryChange &entry) { entry.chosen = entry.change.kind != scenery_vcs::ChangeKind::conflicted; });
+	ImGui::SameLine();
+	if (ImGui::SmallButton(STR_C("None")))
+		std::ranges::for_each(state.changes, [](RepositoryChange &entry) { entry.chosen = false; });
+	if (std::ranges::any_of(state.changes, [](RepositoryChange const &entry) { return entry.change.kind == scenery_vcs::ChangeKind::conflicted; }))
+		ImGui::TextColored(kWarning, "%s", STR_C("A file in conflict can't be committed: resolve it outside the editor first."));
+}
+
+void editor_mode::renderRepositoryContent()
+{
+	auto &state{repositoryWindow};
+	ImGui::TextUnformatted(current_scenery().c_str());
+	if (false == state.read)
+		ImGui::TextDisabled("%s", STR_C("Reading the repository..."));
+	else if (false == state.repository.has_value())
+	{
+		ImGui::TextColored(kWarning, "%s", state.error.empty() ? STR_C("The game folder isn't in a git repository nor in a working copy of svn.") : state.error.c_str());
+		ImGui::TextDisabled("%s", STR_C("Make the game folder a git repository (git init) or a working copy of svn, then open this window again."));
+	}
+	else
+	{
+		// the folder the repository was found in: a repository above the game folder takes the commits too, and it shows where they go
+		auto const root{state.repository->Root().u8string()};
+		auto const where{std::string{root.begin(), root.end()}};
+		ImGui::TextDisabled("%s", state.repository->Tool() == scenery_vcs::VcsTool::git ? say("git repository in {}: only the files of this scenery are committed", where).c_str()
+		                                                                                : say("svn working copy in {}: only the files of this scenery are committed", where).c_str());
+		ImGui::Spacing();
+		renderRepositoryChanges();
+		ImGui::Spacing();
+		ImGui::TextUnformatted(STR_C("Message of the commit"));
+		input_multiline("##repositorymessage", state.message, ImVec2(660.0f, ImGui::GetTextLineHeight() * 6.0f));
+		if (false == state.changes.empty() && blank(state.message.c_str()))
+			ImGui::TextColored(kWarning, "%s", STR_C("Write what changed: a commit needs it."));
+		if (state.unpushed.value_or(0) > 0)
+			ImGui::TextDisabled("%s", say("Commits not pushed: {}", *state.unpushed).c_str());
+		if (state.repository.has_value() && false == state.error.empty())
+			ImGui::TextColored(kWarning, "%s", state.error.c_str());
+	}
+	if (state.repository.has_value() && false == repositoryOwn())
+		ImGui::TextDisabled("%s", STR_C("The repository holds more than the game folder: pull and push it outside the editor."));
+	if (state.reloadNeeded)
+		renderRepositoryReload();
+	if (false == state.progress.empty())
+		ImGui::TextDisabled("%s", state.progress.c_str());
+	else if (false == state.status.empty())
+		ImGui::TextDisabled("%s", state.status.c_str());
+	ImGui::Spacing();
+	renderRepositoryButtons();
+}
+
+bool editor_mode::repositoryOwn() const
+{
+	auto const &state{repositoryWindow};
+	if (false == state.repository.has_value() || state.repository->Tool() != scenery_vcs::VcsTool::git)
+		return true;
+	std::error_code error;
+	return fs::equivalent(state.repository->Root(), fs::current_path(), error);
+}
+
+void editor_mode::renderRepositoryReload()
+{
+	auto &state{repositoryWindow};
+	// opened again, the scenery would be read with the markers of the conflict in its file
+	if (std::ranges::any_of(state.changes, [](RepositoryChange const &entry) { return entry.change.kind == scenery_vcs::ChangeKind::conflicted; }))
+	{
+		ImGui::TextColored(kWarning, "%s", STR_C("A file of the scenery is in conflict after the pull: resolve it outside the editor, then open the scenery again."));
+		return;
+	}
+	ImGui::TextColored(kWarning, "%s", say("A pull changed {} files of the scenery: open it again to go on editing. Until then it isn't saved.", state.updated.size()).c_str());
+	auto const dropping{unsaved()};
+	if (dropping)
+		ImGui::TextColored(kWarning, "%s", STR_C("What was changed since the pull isn't saved, and opening the scenery again drops it."));
+	if (ImGui::Button(dropping ? STR_C("Drop the changes and open the scenery again") : STR_C("Open the scenery again")) && false == restart_editor(current_scenery()))
+		state.error = STR("The scenery couldn't be opened again. See the status line.");
+}
+
+void editor_mode::renderRepositoryButtons()
+{
+	auto &state{repositoryWindow};
+	auto const busy{state.pending.valid()};
+	auto const found{state.repository.has_value()};
+	auto const chosen{std::ranges::any_of(state.changes, [](RepositoryChange const &entry) { return entry.chosen; })};
+	auto const committable{false == busy && found && chosen && false == blank(state.message.c_str())};
+	// a pull keeps the window: what is edited meanwhile would be lost, or saved over what comes in
+	auto const closable{false == busy || state.step != RepositoryStep::pull};
+	auto const own{repositoryOwn()};
+	int pressed{-1};
+	// svn has nothing to push: its commit goes to the server, and its pull is an update
+	if (found && state.repository->Tool() == scenery_vcs::VcsTool::git)
+		pressed = right_buttons({{STR_C("Close"), closable}, {STR_C("Refresh"), false == busy}, {STR_C("Pull"), false == busy && own}, {STR_C("Push"), false == busy && own && state.unpushed != 0}, {STR_C("Commit"), committable}});
+	else
+	{
+		pressed = right_buttons({{STR_C("Close"), closable}, {STR_C("Refresh"), false == busy}, {STR_C("Update"), false == busy && found}, {STR_C("Commit"), committable}});
+		if (pressed == 3)
+			pressed = 4;
+	}
+	if (pressed == 1)
+	{
+		state.status.clear();
+		repositoryRead();
+	}
+	if (pressed == 2)
+		repositoryPull();
+	if (pressed == 3)
+		repositoryPush();
+	if (pressed == 4)
+		repositoryCommit();
+	if (pressed == 0 || (pressed < 0 && closable && ImGui::IsKeyPressed(ImGuiKey_Escape, false)))
+		ImGui::CloseCurrentPopup();
 }

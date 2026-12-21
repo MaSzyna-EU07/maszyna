@@ -464,6 +464,63 @@ TEST_CASE("the gradient of a track: on the plane exactly -front.y, on a curved b
 	CHECK(std::abs(-glm::dot(tangent, earth.up(at))) == doctest::Approx(1000.0 / 6'335'439.0).epsilon(1e-3));
 }
 
+TEST_CASE("the tightest radius in the plan: the (x, z) on the plane, along the local vertical on a curved body") {
+	// an arc of 500 m radius, 100 m long, climbing by 10 per mille, in points 5 m apart, in the axes of .scn around its start
+	std::vector<glm::dvec3> local;
+	for (int index = 0; index <= 20; ++index) {
+		auto const angle{index * 5.0 / 500.0};
+		local.emplace_back(500.0 * (1.0 - std::cos(angle)), index * 0.05, 500.0 * std::sin(angle));
+	}
+	// on the plane as the track always had it: the circles through the (x, z) of the points
+	CHECK(tightest_plan_radius(body::plane(), local) == doctest::Approx(500.0).epsilon(1e-6));
+	std::vector<glm::dvec3> straight{{0.0, 0.0, 0.0}, {0.0, 0.1, 5.0}, {0.0, 0.3, 10.0}};
+	CHECK(tightest_plan_radius(body::plane(), straight) == 0.0);
+	// the same arc on the Earth at latitude 0, longitude 0, where the vertical is +x, the east +y and the north +z of the body: the
+	// (x, z) of the world would take the vertical for the west
+	auto const earth{body::earth()};
+	glm::dvec3 const at{earth.a, 0.0, 0.0};
+	auto const frame{local_frame(earth, at)};
+	auto const placed = [&frame, &at](std::vector<glm::dvec3> const &Points) {
+		std::vector<glm::dvec3> world;
+		for (auto const &point : Points)
+			world.emplace_back(at + glm::transpose(frame) * point);
+		return world;
+	};
+	CHECK(tightest_plan_radius(earth, placed(local)) == doctest::Approx(500.0).epsilon(1e-6));
+	// the arc leaving to the east: the (x, z) of the world have its climb against its turn to the north, a curve of centimetres
+	std::vector<glm::dvec3> eastward;
+	for (auto const &point : local)
+		eastward.emplace_back(-point.z, point.y, point.x);
+	CHECK(tightest_plan_radius(earth, placed(eastward)) == doctest::Approx(500.0).epsilon(1e-6));
+	CHECK(tightest_plan_radius(body::plane(), placed(eastward)) < 1.0);
+	// a straight track running north over a crest of 2 km radius: no curve in the plan, where the (x, z) of the world had the crest
+	std::vector<glm::dvec3> crest;
+	for (int index = 0; index <= 20; ++index) {
+		auto const along{index * 5.0 - 50.0};
+		crest.emplace_back(0.0, -along * along / 4000.0, along + 50.0);
+	}
+	CHECK(tightest_plan_radius(earth, placed(crest)) == 0.0);
+	CHECK(tightest_plan_radius(body::plane(), crest) == 0.0);
+	CHECK(tightest_plan_radius(body::plane(), placed(crest)) == doctest::Approx(2000.0).epsilon(1e-3));
+}
+
+TEST_CASE("a quarter turn about the vertical: about the y on the plane, about the local vertical on a curved body") {
+	// on the plane as the loops at the ends of the roads always had it
+	glm::dvec3 const vector{3.0, 0.5, -4.0};
+	CHECK(quarter_turn(body::plane(), glm::dvec3{100.0, 2.0, -50.0}, vector, 1) == glm::dvec3{4.0, 0.5, 3.0});
+	CHECK(quarter_turn(body::plane(), glm::dvec3{100.0, 2.0, -50.0}, vector, -1) == glm::dvec3{-4.0, 0.5, -3.0});
+	// on the Earth at latitude 0, longitude 0 the same vector in the axes of .scn turns the same way in those axes: level, not up
+	// into the sky, as a turn about the y of the world (the east there) would take it
+	auto const earth{body::earth()};
+	glm::dvec3 const at{earth.a, 0.0, 0.0};
+	auto const toworld{glm::transpose(local_frame(earth, at))};
+	for (auto const way : {1, -1}) {
+		auto const turned{quarter_turn(earth, at, toworld * vector, way)};
+		auto const expected{toworld * quarter_turn(body::plane(), at, vector, way)};
+		CHECK(glm::length(turned - expected) < 1e-12);
+	}
+}
+
 TEST_CASE("the local frame: the identity on the plane, west, up and north on a curved body") {
 	auto const plane{local_frame(body::plane(), {1234.5, 6.0, -789.0})};
 	CHECK(plane == glm::dmat3{1.0});
@@ -573,6 +630,10 @@ TEST_CASE("the view: nothing on the plane; on a curved body the local axes at it
 	CHECK(glm::length(plan_vector(planet.up(origin)) - glm::dvec3{0.0, 1.0, 0.0}) < 1e-12);
 	CHECK(glm::length(plan_world_vector(glm::dvec3{0.0, 1.0, 0.0}) - planet.up(origin)) < 1e-12);
 	CHECK(glm::length(plan_world_vector(plan_vector(east)) - east) < 1e-6);
+	// the dot product in the plan leaves the vertical out and keeps the east, which the x and z of the world would swap
+	auto const eastward{glm::transpose(local_frame(planet, origin)) * glm::dvec3{-1.0, 0.0, 0.0}};
+	CHECK(plan_dot(planet.up(origin), planet.up(origin)) == doctest::Approx(0.0).epsilon(1e-12));
+	CHECK(plan_dot(eastward, 2.0 * eastward + 3.0 * planet.up(origin)) == doctest::Approx(2.0).epsilon(1e-12));
 	// a place picked in the plan 2 km away goes onto the body, at the height asked above its surface there
 	auto const picked{plan_on_body(glm::dvec3{-2'000.0, 12.0, 500.0})};
 	CHECK(height_above_body(picked) == doctest::Approx(12.0).epsilon(1e-6));
@@ -583,6 +644,7 @@ TEST_CASE("the view: nothing on the plane; on a curved body the local axes at it
 	CHECK(plan_vector(east) == east);
 	CHECK(plan_world_point(east) == east);
 	CHECK(plan_world_vector(east) == east);
+	CHECK(plan_dot(glm::dvec3{1.0, 2.0, 3.0}, glm::dvec3{4.0, 5.0, 6.0}) == 22.0);
 	CHECK(plan_on_body(east) == east);
 	CHECK(height_above_body(east) == east.y);
 }

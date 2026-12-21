@@ -409,7 +409,9 @@ existing data.
   from its logic cache; a file that is there, even one that can't be read, still has to match its stamp, and the engine and the
   settings still have to match (#958). The log gets `World format: N of the M source files of the cache aren't there, the cache
   stands for them (world.binary.standalone)`. Needs: nothing; `world.binary.standalone no` behaves as before, a missing file
-  making the cache out of date.
+  making the cache out of date. With `world.source` too, a package of the world source none of whose map files is there is read
+  in place of them, as long as it was made with the settings of the load (#965); the log gets `World source: the files of the
+  map of the package "<folder>" aren't there, the package is their source`.
 - **`world.binary` is on by default** (#735; `world.binary no` brings the old loading back): the logic of a scenery
   is kept in a cache file next to it, `<scenery>.logic.eu07` (the parts of the maps it shares with other scenarios in
   `logic/` beside it), and read back from it while its sources are unchanged. Notices:
@@ -710,6 +712,18 @@ existing data.
   `.bak`; a copy that failed (a full disk) was passed over and the file replaced anyway. The save now stops with the
   message the copy before the terrain already gave, and no file is replaced. Notices: authors saving on a full or
   read-only disk. Needs: nothing.
+- **The surface of a junction goes along its main road** (#994). Without `texangle` the image of a junction's surface
+  was laid along the axes of the world; now it goes the way it goes on the main road through the junction (of the two
+  arms nearest to one straight road, the pair with the right of way first, otherwise the widest arm), carried on from
+  the station where that road meets the junction, so the road meets it without a seam. Where the road at that arm has
+  a `texangle`, another surface or another `texlength` than the junction, the image starts at the arm instead. A
+  junction with `texangle` is laid out as before. Notices: everyone, in the junctions already in the sceneries (their
+  ruts and slabs are turned to follow the main road), and editor users, as the junction is drawn anew when that road
+  is edited. Needs: nothing.
+- **A road of another surface led out of a junction takes a short arm** (#994). In the road editor a road led out of
+  a road or junction of another surface (dirt from asphalt or the other way round) gets an arm of 0.5 m past the edge
+  rather than 4 m of the junction's surface. The surface of the junction is that of the road it was made on. Notices:
+  authors laying roads; only junctions made from now on, the ones in the sceneries keep their arms. Needs: nothing.
 
 ## Data keys that need new data
 

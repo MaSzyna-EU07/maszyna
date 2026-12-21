@@ -28,6 +28,21 @@
 // the cache of the logic of a scenery (world/worldlogiccache.h): the tape of the parser, in package blocks of a cache file, read
 // back only while the build, the files and the settings are those it was made from
 
+namespace {
+
+// read_split() with the tapes of its shared segments read, which it leaves in their files (world_logic_cache::ReadSegment())
+std::string readSplitTapes(std::string const &cacheFile, std::string const &sceneryFolder, std::uint64_t const engine, world_logic_cache::load_settings const &settings,
+                           std::vector<world_logic_cache::segment> &segments, world_logic_cache::statement_table &table, bool const absentStamped = false) {
+	if (auto const reason{world_logic_cache::read_split(cacheFile, sceneryFolder, engine, settings, segments, table, absentStamped)}; !reason.empty())
+		return reason;
+	for (auto &part : segments)
+		if (auto const reason{world_logic_cache::ReadSegment(part, engine, false)}; !reason.empty())
+			return reason;
+	return {};
+}
+
+} // namespace
+
 TEST_CASE("the logic cache is named after the scenario file, with the Rainsted marks") {
 	CHECK(world_logic_cache::file_name("scenery/", "linia053_wrzosy.scn") == "scenery/linia053_wrzosy.logic.eu07");
 	// a scenario written by the starter with other trainsets and time has a cache of its own
@@ -510,13 +525,13 @@ TEST_CASE("a split cache stands for its source files which aren't there only whe
 	REQUIRE(world_logic_cache::write_split(folder.path("a.logic.eu07"), scenery, segments, a.files, engine, settings, a.table).empty());
 	std::vector<world_logic_cache::segment> back;
 	world_logic_cache::statement_table table;
-	REQUIRE(world_logic_cache::read_split(folder.path("a.logic.eu07"), scenery, engine, settings, back, table, true).empty());
+	REQUIRE(readSplitTapes(folder.path("a.logic.eu07"), scenery, engine, settings, back, table, true).empty());
 
 	REQUIRE(std::filesystem::remove(folder.path("part.inc")));
 	// as before: a file of the sources that isn't there makes the cache out of date
-	CHECK_FALSE(world_logic_cache::read_split(folder.path("a.logic.eu07"), scenery, engine, settings, back, table).empty());
+	CHECK_FALSE(readSplitTapes(folder.path("a.logic.eu07"), scenery, engine, settings, back, table).empty());
 	// asked to, the cache stands for it, and gives the same statements
-	auto const reason{world_logic_cache::read_split(folder.path("a.logic.eu07"), scenery, engine, settings, back, table, true)};
+	auto const reason{readSplitTapes(folder.path("a.logic.eu07"), scenery, engine, settings, back, table, true)};
 	INFO(reason);
 	REQUIRE(reason.empty());
 	CHECK(table == a.table);
@@ -525,17 +540,17 @@ TEST_CASE("a split cache stands for its source files which aren't there only whe
 		CHECK(replayed_tokens(back, table, index, mainline) == a.tokens[index]);
 	}
 	// another engine, other settings, or a file that is there and changed: out of date all the same
-	CHECK_FALSE(world_logic_cache::read_split(folder.path("a.logic.eu07"), scenery, engine + 1, settings, back, table, true).empty());
+	CHECK_FALSE(readSplitTapes(folder.path("a.logic.eu07"), scenery, engine + 1, settings, back, table, true).empty());
 	auto other{settings};
 	other.load_traction = false;
-	CHECK_FALSE(world_logic_cache::read_split(folder.path("a.logic.eu07"), scenery, engine, other, back, table, true).empty());
+	CHECK_FALSE(readSplitTapes(folder.path("a.logic.eu07"), scenery, engine, other, back, table, true).empty());
 	folder.write("a.scn", "node 22 0 b model 0 0 0 none 22 endmodel\ninclude part.inc end\n");
-	CHECK_FALSE(world_logic_cache::read_split(folder.path("a.logic.eu07"), scenery, engine, settings, back, table, true).empty());
+	CHECK_FALSE(readSplitTapes(folder.path("a.logic.eu07"), scenery, engine, settings, back, table, true).empty());
 	// something there in place of the file which can't be read, a folder for one, isn't a file that isn't there
 	folder.write("a.scn", "node 1 0 a model 0 0 0 none 1 endmodel\ninclude part.inc end\n");
-	REQUIRE(world_logic_cache::read_split(folder.path("a.logic.eu07"), scenery, engine, settings, back, table, true).empty());
+	REQUIRE(readSplitTapes(folder.path("a.logic.eu07"), scenery, engine, settings, back, table, true).empty());
 	REQUIRE(std::filesystem::create_directory(folder.path("part.inc")));
-	CHECK_FALSE(world_logic_cache::read_split(folder.path("a.logic.eu07"), scenery, engine, settings, back, table, true).empty());
+	CHECK_FALSE(readSplitTapes(folder.path("a.logic.eu07"), scenery, engine, settings, back, table, true).empty());
 }
 
 TEST_CASE("the tape splits into the segments of the map, shared by the scenarios, and those of each scenario") {
@@ -588,7 +603,7 @@ TEST_CASE("the tape splits into the segments of the map, shared by the scenarios
 	CHECK(sharedfiles == 1);
 	std::vector<world_logic_cache::segment> back;
 	world_logic_cache::statement_table table;
-	auto const reason{world_logic_cache::read_split(folder.path("a.logic.eu07"), scenery, engine, settings, back, table)};
+	auto const reason{readSplitTapes(folder.path("a.logic.eu07"), scenery, engine, settings, back, table)};
 	INFO(reason);
 	REQUIRE(reason.empty());
 	CHECK(table == a.table);
@@ -598,10 +613,10 @@ TEST_CASE("the tape splits into the segments of the map, shared by the scenarios
 		CHECK(back[index].shared == segmentsa[index].shared);
 		CHECK(back[index].files == segmentsa[index].files);
 	}
-	CHECK_FALSE(world_logic_cache::read_split(folder.path("a.logic.eu07"), scenery, engine + 1, settings, back, table).empty());
+	CHECK_FALSE(readSplitTapes(folder.path("a.logic.eu07"), scenery, engine + 1, settings, back, table).empty());
 	// the shared file gone: the cache of the scenario isn't current
 	std::filesystem::remove(world_logic_cache::segment_file_name(scenery, segmentsa[1].shared));
-	CHECK_FALSE(world_logic_cache::read_split(folder.path("b.logic.eu07"), scenery, engine, settings, back, table).empty());
+	CHECK_FALSE(readSplitTapes(folder.path("b.logic.eu07"), scenery, engine, settings, back, table).empty());
 
 	// the map and the events of the scenario included one after the other: the map is still the same segment
 	folder.write("events_d.inc", "node 7 0 g model 0 0 0 none 7 endmodel\n");
@@ -638,6 +653,20 @@ recorded_scenario record_map_scenario(test::scratch_folder const &Folder) {
 	Folder.write("small.inc", "node 9 0 s model 0 0 0 none 9 endmodel\n");
 	Folder.write("a.scn", "node 1 0 a model 0 0 0 none 1 endmodel\ninclude part.inc end\ninclude small.inc end\nnode 3 0 c model 0 0 0 none 3 endmodel\n");
 	return record_scenario(Folder, "a.scn");
+}
+
+// the scenario of record_map_scenario() split, and its cache written into a.logic.eu07 of the folder with the default settings
+struct WrittenMapSplit {
+	world_logic_cache::statement_table table;
+	std::vector<world_logic_cache::segment> segments;
+};
+
+WrittenMapSplit writeMapSplit(test::scratch_folder const &folder, std::uint64_t const engine) {
+	auto const recorded{record_map_scenario(folder)};
+	WrittenMapSplit written{recorded.table, {}};
+	REQUIRE(world_logic_cache::split_tape(recorded.tape, recorded.files, recorded.includes, written.table, written.segments).empty());
+	REQUIRE(world_logic_cache::write_split(folder.path("a.logic.eu07"), folder.path(), written.segments, recorded.files, engine, world_logic_cache::load_settings {}, written.table).empty());
+	return written;
 }
 
 } // namespace
@@ -694,7 +723,7 @@ TEST_CASE("a tape split from its file into files of the shared segments writes t
 	CHECK(bytes_of(folder.path("spilled/logic/" + sharedname)) == bytes_of(folder.path("kept/logic/" + sharedname)));
 	std::vector<world_logic_cache::segment> back;
 	world_logic_cache::statement_table table;
-	REQUIRE(world_logic_cache::read_split(folder.path("spilled/a.logic.eu07"), folder.path("spilled/"), engine, settings, back, table).empty());
+	REQUIRE(readSplitTapes(folder.path("spilled/a.logic.eu07"), folder.path("spilled/"), engine, settings, back, table).empty());
 	CHECK(table == kepttable);
 	REQUIRE(back.size() == kept.size());
 	for (std::size_t index = 0; index < back.size(); ++index)
@@ -798,7 +827,7 @@ TEST_CASE("after an edit of the scenario the split takes the shared segments ove
 	CHECK(file_bytes(folder.path("logic/" + sharedname)) == file_bytes(folder.path("full/logic/" + sharedname)));
 	std::vector<world_logic_cache::segment> back;
 	world_logic_cache::statement_table table;
-	REQUIRE(world_logic_cache::read_split(folder.path("a.logic.eu07"), folder.path(), engine, settings, back, table).empty());
+	REQUIRE(readSplitTapes(folder.path("a.logic.eu07"), folder.path(), engine, settings, back, table).empty());
 	CHECK(table == fulltable);
 	for (std::size_t index = 0; index < edited.table.statements.size(); ++index) {
 		int mainline{0};
@@ -898,6 +927,92 @@ TEST_CASE("a segment taken over whose file is gone before the cache is written f
 	CHECK(std::filesystem::exists(std::filesystem::path{name}));
 }
 
+TEST_CASE("the tapes of the shared segments stay in their files until a statement of them is replayed, and are read again once let go of") {
+	test::scratch_folder const folder{"logic_split_unread"};
+	constexpr std::uint64_t engine{0x5678};
+	auto const [table, segments]{writeMapSplit(folder, engine)};
+	std::vector<world_logic_cache::segment> back;
+	world_logic_cache::statement_table backtable;
+	REQUIRE(world_logic_cache::read_split(folder.path("a.logic.eu07"), folder.path(), engine, world_logic_cache::load_settings {}, back, backtable).empty());
+	CHECK(backtable == table);
+	REQUIRE(back.size() == segments.size());
+	for (std::size_t index = 0; index < back.size(); ++index) {
+		auto &part{back[index]};
+		CHECK(part.Size() == segments[index].tape.size());
+		// the names of the files of the tape, from the cache, are those its entries give
+		CHECK(part.files == segments[index].files);
+		if (part.shared == 0) {
+			// a segment of the scenario is in its cache, read with it, and stays
+			CHECK(part.bytes() == segments[index].tape);
+			world_logic_cache::LetGoOfSegment(part);
+			CHECK(part.bytes() == segments[index].tape);
+			continue;
+		}
+		CHECK(part.bytes().empty());
+		CHECK(part.stored == world_logic_cache::segment_file_name(folder.path(), part.shared));
+		REQUIRE(world_logic_cache::ReadSegment(part, engine, false).empty());
+		CHECK(part.bytes() == segments[index].tape);
+		world_logic_cache::LetGoOfSegment(part);
+		CHECK(part.bytes().empty());
+		CHECK(part.Size() == segments[index].tape.size());
+		// read again, mapped from a temporary file this time
+		REQUIRE(world_logic_cache::ReadSegment(part, engine, true).empty());
+		CHECK(part.mapped != nullptr);
+		CHECK(part.bytes() == segments[index].tape);
+		world_logic_cache::LetGoOfSegment(part);
+		// the file gone after the cache was read: the tape can't be read, and nothing of it is held
+		std::filesystem::remove(std::filesystem::path{part.stored});
+		CHECK_FALSE(world_logic_cache::ReadSegment(part, engine, false).empty());
+		CHECK(part.bytes().empty());
+		CHECK(part.Size() == segments[index].tape.size());
+	}
+}
+
+TEST_CASE("a shared segment whose file holds other bytes than its blocks say is turned down by read_split, unpacked or not") {
+	test::scratch_folder const folder{"logic_split_crc"};
+	constexpr std::uint64_t engine{0x5678};
+	auto const segments{writeMapSplit(folder, engine).segments};
+	REQUIRE(segments[1].shared != 0);
+	auto const name{world_logic_cache::segment_file_name(folder.path(), segments[1].shared)};
+	{
+		// a byte in the middle of the packed tape
+		std::streamoff middle{0};
+		{
+			std::ifstream input{std::filesystem::path{name}, std::ios::binary};
+			world_cache::reader cache;
+			REQUIRE(cache.open(input).empty());
+			auto const tape{std::ranges::find(cache.package(), world_logic_cache::tape_tag, &world_cache::package_entry::tag)};
+			REQUIRE(tape != cache.package().end());
+			middle = static_cast<std::streamoff>(tape->offset + tape->stored_size / 2);
+		}
+		std::fstream file{std::filesystem::path{name}, std::ios::binary | std::ios::in | std::ios::out};
+		file.seekg(middle);
+		auto const byte{static_cast<char>(file.get())};
+		file.seekp(middle);
+		file.put(static_cast<char>(~byte));
+		REQUIRE(file.good());
+	}
+	std::vector<world_logic_cache::segment> back;
+	world_logic_cache::statement_table backtable;
+	auto const reason{world_logic_cache::read_split(folder.path("a.logic.eu07"), folder.path(), engine, world_logic_cache::load_settings {}, back, backtable)};
+	CHECK(reason.find("CRC") != std::string::npos);
+	CHECK(back.empty());
+}
+
+TEST_CASE("the cache of a test run without the assets has a name and a source hash of its own") {
+	CHECK(world_logic_cache::file_name("scenery/", "linia053_wrzosy.scn", false, true) == "scenery/linia053_wrzosy.noassets.logic.eu07");
+	CHECK(world_logic_cache::file_name("scenery/", "linia053_wrzosy.scn", true, true) == "scenery/linia053_wrzosy.trainsets.noassets.logic.eu07");
+	world_logic_cache::load_settings settings;
+	auto noassets{settings};
+	noassets.noAssets = true;
+	CHECK(world_logic_cache::file_name("scenery/", "a.scn", settings) == "scenery/a.logic.eu07");
+	CHECK(world_logic_cache::file_name("scenery/", "a.scn", noassets) == "scenery/a.noassets.logic.eu07");
+	CHECK(world_logic_cache::settings_hash(noassets) != world_logic_cache::settings_hash(settings));
+	std::vector<std::string> const files{"a.scn"};
+	std::vector const stamps{world_logic_cache::file_stamp{1, 2, 3}};
+	CHECK(world_logic_cache::source_hash(files, stamps, noassets) != world_logic_cache::source_hash(files, stamps, settings));
+}
+
 namespace {
 
 constexpr std::uint64_t incremental_engine{0x5678};
@@ -941,7 +1056,7 @@ std::size_t check_incremental(test::scratch_folder const &Folder, std::string co
 	}
 	std::vector<world_logic_cache::segment> back;
 	world_logic_cache::statement_table table;
-	REQUIRE(world_logic_cache::read_split(cache, Folder.path(), incremental_engine, settings, back, table).empty());
+	REQUIRE(readSplitTapes(cache, Folder.path(), incremental_engine, settings, back, table).empty());
 	for (std::size_t index = 0; index < recorded.table.statements.size(); ++index) {
 		int mainline{0};
 		CHECK(replayed_tokens(back, table, index, mainline) == recorded.tokens[index]);
@@ -965,7 +1080,7 @@ std::vector<std::uint64_t> shared_of(test::scratch_folder const &Folder, std::st
 	world_logic_cache::load_settings const settings{};
 	std::vector<world_logic_cache::segment> segments;
 	world_logic_cache::statement_table table;
-	REQUIRE(world_logic_cache::read_split(world_logic_cache::file_name(Folder.path(), Scenario), Folder.path(), incremental_engine, settings, segments, table).empty());
+	REQUIRE(readSplitTapes(world_logic_cache::file_name(Folder.path(), Scenario), Folder.path(), incremental_engine, settings, segments, table).empty());
 	std::vector<std::uint64_t> result;
 	for (auto const &part : segments) {
 		if (part.shared != 0)
@@ -1378,7 +1493,7 @@ TEST_CASE("with world.terrain the nodes of the shapes of the cache are left off 
 	REQUIRE(world_logic_cache::write_split(folder.path("a.logic.eu07"), folder.path(), segments, cached.files, engine, settings, cached.table).empty());
 	std::vector<world_logic_cache::segment> back;
 	world_logic_cache::statement_table table;
-	auto const reason{world_logic_cache::read_split(folder.path("a.logic.eu07"), folder.path(), engine, settings, back, table)};
+	auto const reason{readSplitTapes(folder.path("a.logic.eu07"), folder.path(), engine, settings, back, table)};
 	INFO(reason);
 	REQUIRE(reason.empty());
 	CHECK(table == cached.table);
@@ -1386,7 +1501,7 @@ TEST_CASE("with world.terrain the nodes of the shapes of the cache are left off 
 	// the files of the shapes left out are still those of the cache: a change of the template makes it out of date
 	CHECK(std::ranges::find(cached.files, folder.path("terrain.inc")) != cached.files.end());
 	folder.write("terrain.inc", triangles_node());
-	CHECK_FALSE(world_logic_cache::read_split(folder.path("a.logic.eu07"), folder.path(), engine, settings, back, table).empty());
+	CHECK_FALSE(readSplitTapes(folder.path("a.logic.eu07"), folder.path(), engine, settings, back, table).empty());
 }
 
 TEST_CASE("with world.terrain the statements the repeated events name are renumbered as the shapes before them are left out") {
@@ -1565,7 +1680,7 @@ TEST_CASE("a large shared segment is replayed mapped from a temporary file, with
 	REQUIRE(world_logic_cache::write_split(folder.path("a.logic.eu07"), folder.path(), {part}, part.files, engine, settings, table).empty());
 	std::vector<world_logic_cache::segment> back;
 	world_logic_cache::statement_table backtable;
-	auto const reason{world_logic_cache::read_split(folder.path("a.logic.eu07"), folder.path(), engine, settings, back, backtable)};
+	auto const reason{readSplitTapes(folder.path("a.logic.eu07"), folder.path(), engine, settings, back, backtable)};
 	INFO(reason);
 	REQUIRE(reason.empty());
 	REQUIRE(back.size() == 1);
@@ -1593,7 +1708,7 @@ TEST_CASE("a large shared segment is replayed mapped from a temporary file, with
 		file.put(static_cast<char>(~byte));
 		REQUIRE(file.good());
 	}
-	CHECK_FALSE(world_logic_cache::read_split(folder.path("a.logic.eu07"), folder.path(), engine, settings, back, backtable).empty());
+	CHECK_FALSE(readSplitTapes(folder.path("a.logic.eu07"), folder.path(), engine, settings, back, backtable).empty());
 	CHECK(back.empty());
 	CHECK(temporaries() == 0);
 }
@@ -2250,7 +2365,7 @@ TEST_CASE("a scenario file changed with its includes as they were takes over the
 	folder.write("a.scn", "// another time\nnode 2 0 b model 0 0 0 none 2 endmodel\ninclude tpl.inc 5 end\ninclude part.scm end\nnode 4 0 d model 0 0 0 none 4 endmodel\ninclude tpl.inc 7 end\n");
 	std::vector<world_logic_cache::segment> back;
 	world_logic_cache::statement_table backtable;
-	CHECK_FALSE(world_logic_cache::read_split(cachefile, scenery, engine, settings, back, backtable).empty());
+	CHECK_FALSE(readSplitTapes(cachefile, scenery, engine, settings, back, backtable).empty());
 	world_logic_cache::reusable_cache cache;
 	auto const reason{world_logic_cache::read_reusable(cachefile, scenery, engine, settings, cache)};
 	INFO(reason);
@@ -2298,7 +2413,7 @@ TEST_CASE("a scenario file changed with its includes as they were takes over the
 		if (std::ranges::find(sources, name) == sources.end())
 			sources.push_back(name);
 	REQUIRE(world_logic_cache::write_split(cachefile, scenery, segments, sources, engine, settings, reusing.recorded.table).empty());
-	auto const current{world_logic_cache::read_split(cachefile, scenery, engine, settings, back, backtable)};
+	auto const current{readSplitTapes(cachefile, scenery, engine, settings, back, backtable)};
 	INFO(current);
 	REQUIRE(current.empty());
 	CHECK(backtable == reusing.recorded.table);
@@ -2389,7 +2504,7 @@ TEST_CASE("the repeated events of a recording which takes over includes keep the
 	REQUIRE(world_logic_cache::write_split(cachefile, scenery, split, reused.first.recorded.files, 1, settings, reusing.recorded.table).empty());
 	std::vector<world_logic_cache::segment> back;
 	world_logic_cache::statement_table backtable;
-	REQUIRE(world_logic_cache::read_split(cachefile, scenery, 1, settings, back, backtable).empty());
+	REQUIRE(readSplitTapes(cachefile, scenery, 1, settings, back, backtable).empty());
 	CHECK(backtable.repeated_events == events);
 	for (auto const &event : backtable.repeated_events) {
 		int mainline{0};
