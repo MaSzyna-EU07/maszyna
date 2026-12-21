@@ -313,7 +313,7 @@ TEST_CASE("prefab blocks: the spill keeps the pieces of a shape, and a shape wit
 	data.vertices = ground(490.0);
 	auto const copy{placed(rotation, offset)};
 	data.vertices.insert(data.vertices.end(), copy.begin(), copy.end());
-	data.pieces.emplace_back(scene::prefab_blocks::Piece{4, 3, rotation, offset});
+	data.pieces.emplace_back(4, 3, rotation, offset);
 	CHECK(scene::prefab_blocks::Matches(data.pieces[0], plant(), data.vertices));
 
 	std::string bytes;

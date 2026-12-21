@@ -35,7 +35,7 @@ fs::path sets_path()
 	return p.empty() ? fs::path("eu07_editor_sets.txt") : p;
 }
 
-std::string trimmed(std::string Text)
+std::string trimmed(std::string const &Text)
 {
 	auto const first = Text.find_first_not_of(" \t");
 	if (first == std::string::npos)
@@ -217,8 +217,12 @@ std::string editorModelSets::unique_name(std::string const &Base, int const Igno
 		return std::ranges::any_of(m_sets, [&](auto const &Set) { return Set.id != IgnoreId && Set.name == Name; });
 	};
 	auto name = base;
-	for (int suffix = 2; taken(name); ++suffix)
+	int suffix{2};
+	while (taken(name))
+	{
 		name = std::format("{} {}", base, suffix);
+		++suffix;
+	}
 	return name;
 }
 

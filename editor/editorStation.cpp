@@ -114,10 +114,8 @@ chain follow(TTrack const &From, int const Path, bool const Atend, double const 
 	result.atend = Atend;
 	auto point{end_of(From, Path, Atend)};
 	auto *next{neighbour(From, Path, Atend)};
-	while (next != nullptr && result.length <= Limit)
+	while (next != nullptr && result.length <= Limit && rail(*next))
 	{
-		if (false == rail(*next))
-			break;
 		if (node(*next))
 		{
 			result.reached = next;
@@ -200,7 +198,7 @@ void join_long_links(area &Result, std::unordered_set<TTrack const *> &Known)
 						Result.plain.push_back(track);
 				continue;
 			}
-		if (std::none_of(line.tracks.begin(), line.tracks.end(), [&](TTrack const *Track) { return Known.count(Track) > 0; }))
+		if (std::ranges::none_of(line.tracks, [&Known](TTrack const *Track) { return Known.contains(Track); }))
 			Result.exits.push_back(std::move(line));
 	}
 }
@@ -1133,11 +1131,11 @@ std::vector<unit> numbering(layout const &Layout, bool const Reversed)
 	std::vector<unit> result;
 	for (auto *track : Layout.switches)
 	{
-		if (track->eType == tt_Table || taken.count(track) > 0)
+		if (track->eType == tt_Table || taken.contains(track))
 			continue;
 		result.push_back(unit_of(Layout, *track, members, taken));
 	}
-	std::stable_sort(result.begin(), result.end(), [&](unit const &A, unit const &B) { return Reversed ? A.chainage > B.chainage : A.chainage < B.chainage; });
+	std::ranges::stable_sort(result, [Reversed](unit const &A, unit const &B) { return Reversed ? A.chainage > B.chainage : A.chainage < B.chainage; });
 	return result;
 }
 
@@ -1341,7 +1339,7 @@ std::vector<std::string> track_numbers(layout const &Layout, std::vector<circuit
 {
 	std::unordered_set<TTrack const *> const main(Layout.main.begin(), Layout.main.end());
 	std::unordered_set<TTrack const *> const second(Layout.second.begin(), Layout.second.end());
-	auto const on = [&](circuit const &Circuit, std::unordered_set<TTrack const *> const &Tracks) { return std::ranges::any_of(Circuit.tracks, [&](TTrack const *Track) { return Tracks.count(Track) > 0; }); };
+	auto const on = [&](circuit const &Circuit, std::unordered_set<TTrack const *> const &Tracks) { return std::ranges::any_of(Circuit.tracks, [&](TTrack const *Track) { return Tracks.contains(Track); }); };
 	std::vector<std::size_t> axis;
 	std::vector<std::size_t> other;
 	std::vector<std::size_t> rest;
@@ -1496,11 +1494,8 @@ std::pair<glm::dvec3, glm::dvec3> in_from(TTrack const &Track, bool const Atend,
 std::tuple<TTrack *, bool, glm::dvec3, glm::dvec3> back_from(TTrack *Track, bool Atend, double Distance)
 {
 	std::unordered_set<TTrack const *> seen{Track};
-	while (true)
+	for (auto length{plan_length(*Track, 0)}; false == (Distance < length - 1.0); length = plan_length(*Track, 0))
 	{
-		auto const length{plan_length(*Track, 0)};
-		if (Distance < length - 1.0)
-			break;
 		auto const inner{end_of(*Track, 0, false == Atend)};
 		auto *before{neighbour(*Track, 0, false == Atend)};
 		int path{0};
@@ -2044,7 +2039,7 @@ std::vector<step> way_on(TTrack const &Track, bool const Atend, std::unordered_s
 		if (Own.contains(next))
 		{
 			int path{0};
-			if (bool atend{false}; Taken.count(next) == 0 && end_at(*next, point, path, atend))
+			if (bool atend{false}; false == Taken.contains(next) && end_at(*next, point, path, atend))
 			{
 				best = current;
 				best.push_back({next, 0, atend});
@@ -2404,7 +2399,7 @@ std::vector<lengths> track_lengths(layout const &Layout, std::vector<numbered> c
 					bound after;
 					after.crossing = true;
 					after.joint = to;
-					bounds.insert(bounds.begin() + index + 1, {before, after});
+					bounds.emplace(bounds.begin() + index + 1, before, after);
 					break;
 				}
 		}
@@ -2706,7 +2701,7 @@ struct nearest_dense
 	std::vector<glm::dvec3> points;
 };
 
-nearest_dense nearest_dense_point(TTrack &Track, glm::dvec3 const &Point)
+nearest_dense nearest_dense_point(TTrack const &Track, glm::dvec3 const &Point)
 {
 	nearest_dense found;
 	auto nearest{std::numeric_limits<double>::max()};

@@ -845,12 +845,14 @@ TEST_CASE("sm31 excitation: the vigilance braking takes the force with SecurityE
 	auto const pulling{loco->Ft()};
 	// the vigilance left unacknowledged until it brakes, then a few seconds more for the exciter to die out
 	int braking_steps{0};
-	for (int i = 0; i < static_cast<int>(120.0 / step_time) && braking_steps < static_cast<int>(3.0 / step_time); ++i) {
+	int step{0};
+	while (step < static_cast<int>(120.0 / step_time) && braking_steps < static_cast<int>(3.0 / step_time)) {
 		loco->SetSpeedForTest(40.0);
 		driven.run(step_time, level);
 		if (driven.cab.SecuritySystem.is_braking()) {
 			++braking_steps;
 		}
+		++step;
 	}
 	MESSAGE("pulling ", pulling, " N, braking ", loco->Ft(), " N");
 	REQUIRE(driven.cab.SecuritySystem.is_braking());

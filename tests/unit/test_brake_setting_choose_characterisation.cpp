@@ -73,7 +73,7 @@ void run_sequence(std::vector<std::size_t> const &Picks, fingerprint &Print, int
 // the consists of the vehicles First, Second and Third, with the fourth one on (and no fourth one): Count meaning "none"
 void run_fourth(std::size_t const First, std::size_t const Second, std::size_t const Third, std::size_t const Count, fingerprint &Print, int &Cases) {
 	for (std::size_t fourth = 0; fourth <= Count; ++fourth) {
-		std::vector<std::size_t> picks{First};
+		std::vector picks{First};
 		for (auto const more : {Second, Third, fourth}) {
 			if (more < Count)
 				picks.push_back(more);

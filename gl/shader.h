@@ -120,7 +120,7 @@ namespace gl
         // a shader the program was linked from, for its variants
         struct source_entry
         {
-            std::string name;
+            std::string filename;
             std::string defines;
             bool vertex{false};
         };

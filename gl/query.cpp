@@ -42,7 +42,7 @@ void gl::query::begin()
 	active_queries[target] = this;
 }
 
-void gl::query::end()
+void gl::query::end() const
 {
 	if (active_queries[target] != this)
 		return;

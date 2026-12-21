@@ -223,8 +223,8 @@ void appendEscaped(char const c, std::istream &stream, std::string &out)
 	else if (c == '"')
 		out += '"';
 	else if (c == 'x') {
-		char n1 = static_cast<char>(stream.get() - 48);
-		char n2 = static_cast<char>(stream.get() - 48);
+		auto n1 = static_cast<char>(stream.get() - 48);
+		auto n2 = static_cast<char>(stream.get() - 48);
 		if (n1 > 9)
 			n1 -= 7;
 		if (n1 > 16)

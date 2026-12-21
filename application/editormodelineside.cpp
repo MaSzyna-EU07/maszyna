@@ -354,12 +354,12 @@ struct output_layer_search
 	scene::layer_handle by_copy()
 	{
 		auto const part{"_" + ToLower(Part)};
-		return included([this, &part](std::string const &Name, std::string const &Given) {
+		return included([this, &part](std::string_view const Name, std::string const &Given) {
 			if (false == Name.ends_with(".scm"))
 				return false;
 			auto base{Name.substr(0, Name.size() - 4)};
 			if (false == base.empty() && std::isdigit(static_cast<unsigned char>(base.back())))
-				base.pop_back();
+				base.remove_suffix(1);
 			return base.size() > part.size() && base.ends_with(part) && headed(Given);
 		});
 	}
@@ -441,7 +441,7 @@ std::size_t editor_mode::place_templates(std::vector<template_item> const &Items
 		else
 		{
 			auto const name{item.values.find("name")};
-			std::vector<std::string> values{name != item.values.end() ? name->second : std::string{"none"}, number(local.x, 3), number(local.y, 3), number(local.z, 3), number(item.yaw, 2)};
+			std::vector values{name != item.values.end() ? name->second : std::string{"none"}, number(local.x, 3), number(local.y, 3), number(local.z, 3), number(item.yaw, 2)};
 			values.insert(values.end(), item.rest.begin(), item.rest.end());
 			directive = editor_includes::compose_directive(item.file, values);
 		}

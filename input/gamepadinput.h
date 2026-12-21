@@ -57,7 +57,7 @@ private:
     void process_axes();
 
 // members
-    command_relay m_relay;
+    [[no_unique_address]] command_relay m_relay;
     inputbutton_sequence m_inputbuttons;
     inputaxis_sequence m_inputaxes;
     int m_deviceid{ -1 };

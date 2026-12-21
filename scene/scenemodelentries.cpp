@@ -34,14 +34,15 @@ enum class char_kind : unsigned char
 
 constexpr std::array<char_kind, 256> make_char_kinds()
 {
+	using enum scene::char_kind;
 	std::array<char_kind, 256> kinds{};
-	kinds['\n'] = char_kind::separator;
-	kinds['\r'] = char_kind::separator;
-	kinds['\t'] = char_kind::separator;
-	kinds[' '] = char_kind::separator;
-	kinds[';'] = char_kind::separator;
-	kinds['"'] = char_kind::special;
-	kinds['/'] = char_kind::special;
+	kinds['\n'] = separator;
+	kinds['\r'] = separator;
+	kinds['\t'] = separator;
+	kinds[' '] = separator;
+	kinds[';'] = separator;
+	kinds['"'] = special;
+	kinds['/'] = special;
 	return kinds;
 }
 
@@ -114,7 +115,7 @@ class entry_reader
 	// takes a complete definition. returns: false if what's there isn't one, or isn't one the reader covers
 	bool entry(std::size_t &Position, std::size_t &Linebreaks, bool Keywordread, model_entry &Entry);
 	// takes the optional blocks of a definition, up to the keyword which ends it. returns: false if there is one the reader doesn't cover
-	bool options(std::size_t &Position, std::size_t &Linebreaks, model_entry &Entry);
+	bool options(std::size_t &Position, std::size_t &Linebreaks, model_entry &Entry) const;
 	std::uint32_t appearance(std::string_view Model, std::string_view Texture);
 	// members
 	std::string_view m_text;
@@ -191,7 +192,7 @@ bool entry_reader::token(std::size_t &Position, std::string_view &Token) const
 	return true;
 }
 
-bool entry_reader::options(std::size_t &Position, std::size_t &Linebreaks, model_entry &Entry)
+bool entry_reader::options(std::size_t &Position, std::size_t &Linebreaks, model_entry &Entry) const
 {
 	std::string_view word;
 	while (true)

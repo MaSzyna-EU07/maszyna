@@ -127,7 +127,7 @@ namespace gl
     {
         glm::mat4 projection;
         glm::mat4 inv_view;
-        glm::mat4 lightview[MAX_CASCADES];
+        std::array<glm::mat4, MAX_CASCADES> lightview;
         packed_vec3 cascade_end;
         float time;
     	glm::vec4 rain_params;
@@ -137,8 +137,8 @@ namespace gl
         // view space of the pass to the space of the shadow map of a set of headlights (HEADLIGHTS lights with headlight_weights.w
         // above 0 read the map w - 1): x, y 0..1 across the map, z / w the depth of the map, w the distance along the axis of the
         // projector. and x: size of a texel of the map one metre from the projector, y: radius of the filter in texels
-        glm::mat4 headlight_shadow[MAX_HEADLIGHT_SHADOWS];
-        glm::vec4 headlight_shadow_params[MAX_HEADLIGHT_SHADOWS];
+        std::array<glm::mat4, MAX_HEADLIGHT_SHADOWS> headlight_shadow;
+        std::array<glm::vec4, MAX_HEADLIGHT_SHADOWS> headlight_shadow_params;
         // contact shadows, read from SCENE_DEPTH_TEX; set only for the colour pass of the main view, zero elsewhere.
         // x: length of the rays towards the lights, metres (0: off), y: distance from the camera at which they end, z: steps
         // of the ray towards the sun, w: steps of the rays towards lamps and headlights
@@ -190,12 +190,12 @@ namespace gl
         // a 1 with a shadow map (LOCAL_SHADOW_TEX); the headlight_weights of that map; xyz the axis of its cone in the space of the
         // probe, w the cosine of its outer half angle (-1: all around); x the cosine of the inner one, y its radius (negative: the
         // soft falloff), zw unused; xyz the light the map was drawn for (the light itself, or the closest one with a map), w unused
-        glm::vec4 cab_probe_lamp[MAX_CAB_PROBE_LAMPS];
-        glm::vec4 cab_probe_lamp_color[MAX_CAB_PROBE_LAMPS];
-        glm::vec4 cab_probe_lamp_shadow[MAX_CAB_PROBE_LAMPS];
-        glm::vec4 cab_probe_lamp_cone[MAX_CAB_PROBE_LAMPS];
-        glm::vec4 cab_probe_lamp_shape[MAX_CAB_PROBE_LAMPS];
-        glm::vec4 cab_probe_lamp_map[MAX_CAB_PROBE_LAMPS];
+        std::array<glm::vec4, MAX_CAB_PROBE_LAMPS> cab_probe_lamp;
+        std::array<glm::vec4, MAX_CAB_PROBE_LAMPS> cab_probe_lamp_color;
+        std::array<glm::vec4, MAX_CAB_PROBE_LAMPS> cab_probe_lamp_shadow;
+        std::array<glm::vec4, MAX_CAB_PROBE_LAMPS> cab_probe_lamp_cone;
+        std::array<glm::vec4, MAX_CAB_PROBE_LAMPS> cab_probe_lamp_shape;
+        std::array<glm::vec4, MAX_CAB_PROBE_LAMPS> cab_probe_lamp_map;
         // the occlusion of the sky and of the sun by the scenery around the camera (gfx.skyvisibility, gfx::sky_occlusion), zero when
         // there are no maps: x, y the world x, z of the camera of the pass wrapped to the size of the maps (the place of the camera on
         // them), metres; z the world height of the camera; w 1 with the maps, 2 when the volumetric fog reads them too
@@ -223,7 +223,7 @@ namespace gl
         glm::vec4 dust_color;
         glm::vec4 dust_params;
         glm::vec4 dust_params2;
-        glm::vec4 dust_profile[4];
+        std::array<glm::vec4, 4> dust_profile;
         // the snow on the same parts in winter (dust.glsl): xyz colour (linear), w how much (0: none - not winter, switched off)
         glm::vec4 snow_color;
         // x on the tops, y on the windward sides, z on the lee sides and underneath, w patchiness
@@ -249,7 +249,7 @@ namespace gl
         // / 64 of dWiperPos (the value of the wiper mask of a pixel), x .. w the blades (as wiper_pos); -1 not known. the drops and the
         // haze come back with the rain fallen since. (the moments the blades were at the ends of their sweep, which the pixel took
         // the one of by the way the blade went, gave the rain of a whole sweep back to the place a blade had just wiped)
-        glm::vec4 wiper_rain_pass[WIPER_PASS_BUCKETS];
+        std::array<glm::vec4, WIPER_PASS_BUCKETS> wiper_rain_pass;
         // the local frame of the body at the camera of the pass (world_geometry::local_frame): the world space of the scene to the axes
         // the sky and the weather are worked out in, x to the west, y up, z to the north. the identity on the plane, where the world
         // space is these axes everywhere (docs/world-format-eu07.md, step 4)
@@ -422,7 +422,7 @@ namespace gl
     {
         glm::mat4 modelview;
         glm::mat3x4 modelviewnormal;
-        glm::vec4 param[MAX_PARAMS];
+        std::array<glm::vec4, MAX_PARAMS> param;
 
         glm::mat4 future;
         float opacity;
@@ -543,7 +543,7 @@ namespace gl
         // lights[] begins at a multiple of 16 bytes
         uint32_t padding;
 
-        light_element lights[MAX_LIGHTS];
+        std::array<light_element, MAX_LIGHTS> lights;
     };
 
     static_assert(offsetof(light_data, ambient) == 0, "bad layout of light_data");
@@ -665,7 +665,7 @@ namespace gl
     // constant band (that one is light_data.ambient itself); rgb used, w is padding
     struct sky_data
     {
-        glm::vec4 ambient_sh[SKY_SH_COEFFICIENTS];
+        std::array<glm::vec4, SKY_SH_COEFFICIENTS> ambient_sh;
     };
 
     // layout std140 and std430 alike: the light of the lamps the occupied cab reflects, which lights the cab again (GLSL:
@@ -673,7 +673,7 @@ namespace gl
     // direction of the space of the probe gets, bands 0..2, in units of light_data.ambient; rgb used, w is padding
     struct cab_probe_data
     {
-        glm::vec4 bounce_sh[SKY_SH_COEFFICIENTS];
+        std::array<glm::vec4, SKY_SH_COEFFICIENTS> bounce_sh;
     };
     // binding points of the opengl renderer: the shading reads the buffer as a uniform block, bound with the colour passes;
     // cabprobe_sh.comp writes it as a storage buffer, bound right before its dispatch, so it shares that point with the other
@@ -696,7 +696,7 @@ namespace gl
 
     struct exposure_data
     {
-        uint32_t histogram[EXPOSURE_HISTOGRAM_BINS];
+        std::array<uint32_t, EXPOSURE_HISTOGRAM_BINS> histogram;
         // luminance the exposure is adapted to, the time-smoothed average of the image
         float adapted_luminance;
         // multiplier the tonemapping applies to the image
@@ -761,7 +761,7 @@ namespace gl
     struct atmosphere_result
     {
         // radiance arriving at the observer from every direction, ground included, as real spherical harmonics (world, y up)
-        glm::vec4 radiance_sh[SKY_SH_COEFFICIENTS];
+        std::array<glm::vec4, SKY_SH_COEFFICIENTS> radiance_sh;
         // transmittance of the atmosphere towards the sun at the observer
         glm::vec4 sun_transmittance;
         // average radiance of the sky just above the horizon
@@ -837,9 +837,9 @@ namespace gl
         glm::mat4 snow_wake_clear;
         // x: 1 with the spectral atmosphere (gfx.atmosphere.spectral): the air between the camera and the land, the light of a thick fog
         glm::vec4 sky_model;
-        cloud_layer_ubs cloud_layers[MAX_CLOUD_LAYERS];
+        std::array<cloud_layer_ubs, MAX_CLOUD_LAYERS> cloud_layers;
         // filled on the gpu (fog_horizon.comp) while the atmosphere is used, by the cpu otherwise
-        glm::vec4 fog_horizon[FOG_HORIZON_SAMPLES];
+        std::array<glm::vec4, FOG_HORIZON_SAMPLES> fog_horizon;
     };
 
     static_assert(offsetof(weather_ubs, snow_wake_clear) == 288, "bad layout of weather_ubs");
@@ -1072,7 +1072,7 @@ namespace gl
         // every glass: x the landings tried in the step, y 1 / the most metres squared of the glass a unit of its uv holds (the
         // landings tried at the densest place are all taken), z 1 when it's simulated, w the size of its drops (the param
         // rain_scale of its material)
-        glm::vec4 slots[WATER_SLOTS];
+        std::array<glm::vec4, WATER_SLOTS> slots;
         // the snow (water_snow.comp): x the flakes coming to a square metre of the ground in a second, y how much warmer than the
         // air the glass is (the cab heats it), degrees, z the speed of the vehicle, m/s, w the map of the snow the step reads (0, 1)
         glm::vec4 snow;
@@ -1146,11 +1146,11 @@ namespace gl
         uint32_t samples; // pixels of the view which aren't the sky
         float depthmin; // nearest and farthest distance of those from the camera, metres
         float depthmax;
-        float splits[4]; // distances the cascades go from and to (MAX_CASCADES + 1 of them), from the two above
-        uint32_t counts[4]; // pixels taken into the bounds of each cascade (MAX_CASCADES of them)
+        std::array<float, 4> splits; // distances the cascades go from and to (MAX_CASCADES + 1 of them), from the two above
+        std::array<uint32_t, 4> counts; // pixels taken into the bounds of each cascade (MAX_CASCADES of them)
         // per cascade the lowest x, y, z, unused, then the highest x, y, z, unused, of the pixels it takes, in metres in the
         // space of the light (its rotation only), relative to the camera
-        uint32_t bounds[MAX_CASCADES * 8];
+        std::array<uint32_t, MAX_CASCADES * 8> bounds;
     };
 
     static_assert(MAX_CASCADES + 1 <= 4, "shadow_fit_data holds the splits of at most 3 cascades");

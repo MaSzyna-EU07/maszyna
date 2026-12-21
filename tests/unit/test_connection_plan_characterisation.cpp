@@ -156,6 +156,16 @@ std::string const kA{"Rz 60E1-300-1:9"};
 std::string const kB{"Rz 49E1-190-1:7,5"};
 std::string const kC{"Rz 49E1-190-1:9"};
 
+// crossovers, double crossovers and scissors over one spacing, with equal and unequal switches, both ways along the track
+void spacing_cases(cases_list &List, int const Spacing10, std::string const &A, std::string const &B)
+{
+	for (auto const type : {kind::crossover, kind::double_crossover, kind::scissors})
+		for (int mixed = 0; mixed < 2; ++mixed)
+			for (int forward : {1, -1})
+				List.emplace_back(std::format("{} {} {} {}", connection::word(type), Spacing10, mixed, forward),
+				                  between(type, A, mixed ? B : A, Spacing10 / 10.0, forward > 0 ? 100.0 : 200.0, forward));
+}
+
 // the switches not usable, the crossovers on their own
 void crossover_cases(cases_list &List)
 {
@@ -188,10 +198,7 @@ void crossover_cases(cases_list &List)
 	}
 	// crossovers, double crossovers and scissors over several spacings, with equal and unequal switches, both ways along the track
 	for (int spacing10 : {35, 45, 60, 100, 250})
-		for (auto const type : {kind::crossover, kind::double_crossover, kind::scissors})
-			for (int mixed = 0; mixed < 2; ++mixed)
-				for (int forward : {1, -1})
-					add(std::format("{} {} {} {}", connection::word(type), spacing10, mixed, forward), between(type, a, mixed ? b : a, spacing10 / 10.0, forward > 0 ? 100.0 : 200.0, forward));
+		spacing_cases(List, spacing10, a, b);
 	add("crossover no other track", [&] {
 		auto request{between(kind::crossover, a, a, 4.5)};
 		request.to.clear();

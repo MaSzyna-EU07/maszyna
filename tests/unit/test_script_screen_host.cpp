@@ -116,7 +116,7 @@ class script_folder {
 };
 
 // runs frames until the condition holds, or gives up after a few seconds
-bool run_until(script_screen_queue &Queue, std::function<bool()> const &Condition) {
+template <typename Condition_> bool run_until(script_screen_queue &Queue, Condition_ const &Condition) {
 	auto const deadline{std::chrono::steady_clock::now() + std::chrono::seconds(20)};
 	while (std::chrono::steady_clock::now() < deadline) {
 		Queue.update();

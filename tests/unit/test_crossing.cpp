@@ -59,8 +59,7 @@ std::vector<std::array<glm::dvec2, 3>> floor_triangles(crossing::result const &M
 			continue;
 		for (std::size_t i = 0; i + 2 < part.points.size(); i += 3)
 		{
-			std::array<glm::dvec2, 3> const triangle{glm::dvec2{part.points[i].x, part.points[i].z}, glm::dvec2{part.points[i + 1].x, part.points[i + 1].z}, glm::dvec2{part.points[i + 2].x, part.points[i + 2].z}};
-			floor.emplace_back(triangle);
+			floor.emplace_back(std::array{glm::dvec2{part.points[i].x, part.points[i].z}, glm::dvec2{part.points[i + 1].x, part.points[i + 1].z}, glm::dvec2{part.points[i + 2].x, part.points[i + 2].z}});
 		}
 	}
 	return floor;
@@ -102,10 +101,7 @@ bool floor_under_hole(std::vector<std::array<glm::dvec2, 3>> const &Floor, std::
 bool floor_under_holes(crossing::result const &Made)
 {
 	auto const floor{floor_triangles(Made)};
-	for (auto const &hole : Made.holes)
-		if (false == floor_under_hole(floor, hole))
-			return false;
-	return true;
+	return std::ranges::all_of(Made.holes, [&floor](auto const &Hole) { return floor_under_hole(floor, Hole); });
 }
 
 // the girders of a structure over two tracks stand outside both of them
@@ -147,6 +143,23 @@ bool convex_outline(std::vector<glm::dvec2> const &Hole)
 			convex = false;
 	}
 	return convex;
+}
+
+// the holes of a crossing of the Type on an embankment of the Height, at the Angle, are convex, when it is built at all
+void check_convex_holes(int const Type, double const Angle, double const Height)
+{
+	auto const site{embankment(Height, Angle)};
+	crossing::options options;
+	options.type = static_cast<crossing::kind>(Type);
+	options.clearance = 4.0;
+	auto const made{crossing::build(site, options)};
+	if (false == made.built)
+		return;
+	for (auto const &hole : made.holes)
+	{
+		REQUIRE(hole.size() >= 3);
+		CHECK(convex_outline(hole));
+	}
 }
 
 } // namespace
@@ -199,7 +212,8 @@ TEST_CASE("crossing: a road along the track gets no structure")
 
 TEST_CASE("crossing: two tracks get the girders outside both of them, never between")
 {
-	for (auto const type : {crossing::kind::through_girders, crossing::kind::truss, crossing::kind::deck_girders})
+	using enum crossing::kind;
+	for (auto const type : {through_girders, truss, deck_girders})
 	{
 		auto site{embankment(6.5, 90.0)};
 		site.axes = {-2.25, 2.25};
@@ -245,20 +259,7 @@ TEST_CASE("crossing: the holes are convex, so the ground laid round them is cut 
 	for (int type = 0; type < static_cast<int>(crossing::kind::count); ++type)
 		for (auto const angle : {90.0, 70.0, 55.0})
 			for (auto const height : {6.5, 9.0})
-			{
-				auto const site{embankment(height, angle)};
-				crossing::options options;
-				options.type = static_cast<crossing::kind>(type);
-				options.clearance = 4.0;
-				auto const made{crossing::build(site, options)};
-				if (false == made.built)
-					continue;
-				for (auto const &hole : made.holes)
-				{
-					REQUIRE(hole.size() >= 3);
-					CHECK(convex_outline(hole));
-				}
-			}
+				check_convex_holes(type, angle, height);
 }
 
 TEST_CASE("crossing: the earth heaped along a structure starts on it and ends in the terrain")

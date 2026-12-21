@@ -4,6 +4,7 @@
 
 #include "model/eu07m/eu07m_build.h"
 
+#include <array>
 #include <cstring>
 #include <format>
 #include <string>
@@ -68,8 +69,8 @@ std::string dump(eu07m::model const &Model) {
 	}
 	for (auto const &component : Model.components)
 		text += std::format("t{};", component.target);
-	std::uint32_t listed[2]{};
-	std::memcpy(listed, Model.component_data.data() + Model.components[0].data_offset + sizeof(eu07m::payload::light_slot), sizeof(listed));
+	std::array<std::uint32_t, 2> listed{};
+	std::memcpy(listed.data(), Model.component_data.data() + Model.components[0].data_offset + sizeof(eu07m::payload::light_slot), sizeof(listed));
 	text += std::format("l{},{};", listed[0], listed[1]);
 	text += std::format("k{} s{};", Model.clip_tracks[0].node, Model.skins[0].root);
 	for (auto const &name : {"root", "lamp", "bulb", "door", "rear", "wheel"}) {
@@ -85,7 +86,7 @@ std::string moved(std::uint32_t const Node, std::int32_t const Parent) {
 	auto model{move_model()};
 	std::uint32_t result{99};
 	auto const ok{eu07m::move_node(model, Node, Parent, result)};
-	return std::format("ok {} moved {} ", ok, result) + dump(model);
+	return std::format("ok {} moved {} {}", ok, result, dump(model));
 }
 
 } // namespace

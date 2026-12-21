@@ -87,7 +87,7 @@ class survey
 	forest_map result() const;
 
   private:
-	void run(std::string Path, std::vector<glm::dvec2> Points);
+	void run(std::string const &Path, std::vector<glm::dvec2> const &Points);
 	std::vector<glm::dvec2> cells_wanted(std::vector<glm::dvec2> const &Points);
 
 	// what a run is doing, kept as numbers: status() makes the text of it on the thread of the window, the only one the
