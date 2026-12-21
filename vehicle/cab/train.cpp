@@ -767,11 +767,10 @@ void TTrain::DynamicSet(TDynamicObject *d)
 			if (occupied->Couplers[1].Connected->Power > 1.0) // ten drugi ma moc
 				secondUnit = occupied->Couplers[1].Connected; // wskaźnik na drugiego
 		}
-		else if (occupied->Couplers[0].Connected != nullptr && occupied->Couplers[0].AllowedFlag.HasAny(Coupling::control))
-		{ // gdy jest człon od sprzęgu 0, a sprzęg łączony
+		else if (occupied->Couplers[0].Connected != nullptr && occupied->Couplers[0].AllowedFlag.HasAny(Coupling::control) && occupied->Couplers[0].Connected->Power > 1.0)
+		{ // gdy jest człon od sprzęgu 0, a sprzęg łączony, ale ten drugi ma moc
 			// warsztatowo (powiedzmy)
-			if (occupied->Couplers[0].Connected->Power > 1.0) // ale ten drugi ma moc
-				secondUnit = occupied->Couplers[0].Connected; // wskaźnik na drugiego
+			secondUnit = occupied->Couplers[0].Connected; // wskaźnik na drugiego
 		}
 	}
 	// cache nearest unit equipped with pantographs
