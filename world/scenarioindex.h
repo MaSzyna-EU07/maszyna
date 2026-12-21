@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <filesystem>
 #include <functional>
 #include <string>
 #include <string_view>
@@ -123,7 +124,7 @@ std::string FileName(std::string_view sceneryFolder, std::string_view scenario);
 std::string Text(Index const &index);
 std::string Parse(std::string_view text, Index &result);
 // the file of the index written whole, and read. both return the empty string on success, the reason otherwise
-std::string Write(std::string const &path, Index const &index);
-std::string Read(std::string const &path, Index &result);
+std::string Write(std::filesystem::path const &path, Index const &index);
+std::string Read(std::filesystem::path const &path, Index &result);
 
 } // namespace scenario_index

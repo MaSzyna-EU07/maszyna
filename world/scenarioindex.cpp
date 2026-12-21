@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include <format>
 #include <fstream>
 #include <iterator>
+#include <memory>
 #include <sstream>
 #include <system_error>
 
@@ -138,7 +139,7 @@ FileText const *earlierText(Index const *earlier, std::string const &file) {
 	if (earlier == nullptr)
 		return nullptr;
 	auto const found{std::ranges::find_if(earlier->texts, [&file](FileText const &text) { return sameFile(text.file, file); })};
-	return found != earlier->texts.end() ? &*found : nullptr;
+	return found != earlier->texts.end() ? std::to_address(found) : nullptr;
 }
 
 std::string formatNumber(float const value) {
@@ -383,21 +384,21 @@ std::string Parse(std::string_view const text, Index &result) {
 	return {};
 }
 
-std::string Write(std::string const &path, Index const &index) {
+std::string Write(std::filesystem::path const &path, Index const &index) {
 	std::error_code error;
-	std::filesystem::create_directories(std::filesystem::path{path}.parent_path(), error);
-	if (false == WriteFileWhole(std::filesystem::path{path}, Text(index)))
-		return std::format(R"("{}" couldn't be written)", path);
+	std::filesystem::create_directories(path.parent_path(), error);
+	if (false == WriteFileWhole(path, Text(index)))
+		return std::format(R"("{}" couldn't be written)", path.generic_string());
 	return {};
 }
 
-std::string Read(std::string const &path, Index &result) {
-	std::ifstream file{std::filesystem::path{path}, std::ios_base::binary};
+std::string Read(std::filesystem::path const &path, Index &result) {
+	std::ifstream file{path, std::ios_base::binary};
 	if (false == file.is_open())
-		return std::format(R"("{}" can't be opened)", path);
+		return std::format(R"("{}" can't be opened)", path.generic_string());
 	std::string const text{std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{}};
 	if (file.bad())
-		return std::format(R"("{}" can't be read)", path);
+		return std::format(R"("{}" can't be read)", path.generic_string());
 	return Parse(text, result);
 }
 

@@ -5,6 +5,7 @@
 #include "world/scenarioindex.h"
 
 #include <filesystem>
+#include <functional>
 #include <map>
 #include <string>
 #include <system_error>
@@ -52,7 +53,7 @@ std::string const consists{"// the consists\r\n"
 
 std::string const gone{"trainset Gone1 Track_D 1 0\nnode -1 0 Gone dynamic pkp/wagon none wagon 0 nobody 3 0 enddynamic\nendtrainset\n"};
 
-std::map<std::string, std::string> const files{
+std::map<std::string, std::string, std::less<>> const files{
     {"test.scn", scenario}, {"maps/track.scm", "node -1 0 rail track normal 100 1.435 0.2 10 20 0 1 flat vis none\n"}, {"maps/consists.scm", consists}, {"maps/nothing.scm", "// nothing\n"}};
 
 bool readFile(std::string const &name, std::string &bytes) {
@@ -66,7 +67,7 @@ bool readFile(std::string const &name, std::string &bytes) {
 // the working folder of the test, and back to the one before
 class WorkingFolder {
   public:
-	explicit WorkingFolder(std::filesystem::path const &folder) : before{std::filesystem::current_path()} { std::filesystem::current_path(folder); }
+	explicit WorkingFolder(std::filesystem::path const &folder) { std::filesystem::current_path(folder); }
 	~WorkingFolder() {
 		std::error_code error;
 		std::filesystem::current_path(before, error);
@@ -75,7 +76,7 @@ class WorkingFolder {
 	WorkingFolder &operator=(WorkingFolder const &) = delete;
 
   private:
-	std::filesystem::path before;
+	std::filesystem::path before{std::filesystem::current_path()};
 };
 
 // the trainsets of the index of the file, as the launcher keeps them
