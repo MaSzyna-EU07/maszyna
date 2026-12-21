@@ -12005,6 +12005,43 @@ bool catenary_editor::catenary_pull_next(TTrack &Track, int const Path)
 
 // the selected pole moves to another catenary file with everything tied to it by names: its chains with their poles, anchors,
 // gantries with anchors on their legs, earthing (a span hung into a wrong file)
+// the chain of the pole moved to the target file: the file made (in a layer or included by the active one) first
+void catenary_editor::catenary_move_to_file(std::size_t const index)
+{
+	auto &tool{m_catenary};
+	std::string const target{tool.move_file};
+	// the file of a layer takes the entries straight, another one is a catenary file of its own included by the active layer
+	auto const active{scene::Layers.active()};
+	if (catenary_layer_of(target) != 0)
+		catenary_scene_file_inline(target, true);
+	else if (false == catenary_scene_file_inline(target) && scene::Layers.valid(active))
+		catenary_scene_file_layer(target, active);
+	auto const done{catenary_scene_move(index, target, true)};
+	// the undo steps keep the old names and files of the moved entries
+	tool.undo.clear();
+	tool.last = -1;
+	tool.chain = -1;
+	tool.status = format(STR_C("Moved to %s: poles %d, chains %d, anchors %d, gantries %d, earthing %d; renamed %d (Ctrl+Z doesn't take it back, move them back instead)"), target.c_str(),
+		static_cast<int>(done.suspensions), static_cast<int>(done.chains), static_cast<int>(done.anchors), static_cast<int>(done.gantries), static_cast<int>(done.earthings), static_cast<int>(done.renamed));
+}
+
+// the files the chain can go to (all but its own) in a combo
+void catenary_editor::render_move_file_combo(std::string const &source)
+{
+	auto &tool{m_catenary};
+	if (ImGui::BeginCombo("##move_files", tool.move_file[0] == '\0' ? STR_C("(a file)") : tool.move_file))
+	{
+		for (auto const &file : catenary_scene_files())
+		{
+			if (file == source)
+				continue;
+			if (ImGui::Selectable(file.c_str(), file == tool.move_file))
+				*std::format_to_n(tool.move_file, sizeof(tool.move_file) - 1, "{}", file.c_str()).out = '\0';
+		}
+		ImGui::EndCombo();
+	}
+}
+
 void catenary_editor::render_catenary_move_ui()
 {
 	auto &tool{m_catenary};
@@ -12020,17 +12057,7 @@ void catenary_editor::render_catenary_move_ui()
 		*std::format_to_n(tool.move_file, sizeof(tool.move_file) - 1, "{}", source == tool.file ? "" : tool.file).out = '\0';
 	}
 	ImGui::PushItemWidth(180.0f);
-	if (ImGui::BeginCombo("##move_files", tool.move_file[0] == '\0' ? STR_C("(a file)") : tool.move_file))
-	{
-		for (auto const &file : catenary_scene_files())
-		{
-			if (file == source)
-				continue;
-			if (ImGui::Selectable(file.c_str(), file == tool.move_file))
-				*std::format_to_n(tool.move_file, sizeof(tool.move_file) - 1, "{}", file.c_str()).out = '\0';
-		}
-		ImGui::EndCombo();
-	}
+	render_move_file_combo(source);
 	ImGui::SameLine();
 	ImGui::InputText(STR_C("Target file"), tool.move_file, sizeof(tool.move_file));
 	ImGui::PopItemWidth();
@@ -12038,22 +12065,7 @@ void catenary_editor::render_catenary_move_ui()
 	if (plan.total() == 0)
 		ImGui::BeginDisabled();
 	if (ImGui::Button(STR_C("Move the chain to this file")))
-	{
-		std::string const target{tool.move_file};
-		// the file of a layer takes the entries straight, another one is a catenary file of its own included by the active layer
-		auto const active{scene::Layers.active()};
-		if (catenary_layer_of(target) != 0)
-			catenary_scene_file_inline(target, true);
-		else if (false == catenary_scene_file_inline(target) && scene::Layers.valid(active))
-			catenary_scene_file_layer(target, active);
-		auto const done{catenary_scene_move(index, target, true)};
-		// the undo steps keep the old names and files of the moved entries
-		tool.undo.clear();
-		tool.last = -1;
-		tool.chain = -1;
-		tool.status = format(STR_C("Moved to %s: poles %d, chains %d, anchors %d, gantries %d, earthing %d; renamed %d (Ctrl+Z doesn't take it back, move them back instead)"), target.c_str(),
-			static_cast<int>(done.suspensions), static_cast<int>(done.chains), static_cast<int>(done.anchors), static_cast<int>(done.gantries), static_cast<int>(done.earthings), static_cast<int>(done.renamed));
-	}
+		catenary_move_to_file(index);
 	if (plan.total() == 0)
 		ImGui::EndDisabled();
 	if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))

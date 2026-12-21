@@ -318,6 +318,8 @@ struct catenary_editor
 	void catenary_file_follow();
 	void catenary_file_store(bool Save) const;
 	void render_catenary_move_ui();
+	void catenary_move_to_file(std::size_t const index);
+	void render_move_file_combo(std::string const &source);
 	void render_catenary_pull_ui();
 	bool catenary_pull_next(TTrack &Track, int Path);
 	bool catenary_retrack(TTrack &Track, int Path);
