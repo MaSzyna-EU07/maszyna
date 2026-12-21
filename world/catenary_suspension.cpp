@@ -40,7 +40,7 @@ std::string_view constexpr guy_error { "\"guy\" needs six values: direction in d
 
 // słowa kluczowe wewnątrz wpisu podwieszenia
 bool is_keyword( std::string const &Token ) {
-    static std::set<std::string, std::less<>> const keywords { "support", "scheme", "messenger", "contact", "insulators", "override", "skin", "pole_skin", "at", "attach", "rope", "pole", "umbrella", "spread", "shared_pole", "above_pole", "no_y", "stay_shift", "strut_shift", "turn_by_hand", "lean", "pull_from", "stay_gap", "arms_spread", "rope_shift", "cord_shift", "cord_band", "stay_hole", "arrester", "arrester_away", "arrester_earth_at", "arrester_lead_at", "dismantled", "dismantled_steady", "dismantled_insulators", "dismantled_turn", "dismantled_tilt", "sign", "sign2", "pole_lift", "guy", "foundation", "number", "endsuspension" };
+    static std::set<std::string, std::less<>> const keywords { "support", "scheme", "messenger", "contact", "insulators", "override", "skin", "pole_skin", "at", "attach", "rope", "pole", "umbrella", "spread", "shared_pole", "above_pole", "no_y", "stay_shift", "strut_shift", "turn_by_hand", "lean", "pull_from", "stay_gap", "arms_spread", "rope_shift", "cord_shift", "cord_band", "stay_hole", "arrester", "arrester_away", "arrester_earth_at", "arrester_lead_at", "dismantled", "dismantled_steady", "dismantled_insulators", "dismantled_turn", "dismantled_tilt", "sign", "sign2", "pole_lift", "guy", "foundation", "foundation_lift", "number", "endsuspension" };
     return keywords.contains( Token );
 }
 
@@ -740,6 +740,11 @@ void anchor_foundation( anchor_reader &Anchor ) {
     }
 }
 
+void anchor_foundation_lift( anchor_reader &Anchor ) {
+    Anchor.number( Anchor.line.foundation_lift );
+    if( std::abs( Anchor.line.foundation_lift ) > kPoleLiftMax ) { Anchor.line.foundation_lift = 0.0; Anchor.fail( "\"foundation_lift\" goes up to 3 m either way" ); }
+}
+
 void anchor_guy( anchor_reader &Anchor ) {
     auto const list { Anchor.reader.take( 6, "endanchor" ) };
     if( pole_guy guy; Anchor.line.guys.size() < kGuysMax && parse_guy( list, guy ) ) { Anchor.line.guys.push_back( guy ); }
@@ -765,12 +770,18 @@ constexpr auto kAnchorKeys { std::to_array<key_reader<anchor_reader>>( {
     { "shift", []( anchor_reader &Anchor ) { Anchor.number( Anchor.line.shift ); } },
     { "insulators", anchor_insulators },
     { "guide", anchor_guide },
+    { "safety", []( anchor_reader &Anchor ) {
+        auto const value { Anchor.one() };
+        Anchor.line.safety_up = ( value == "up" );
+        if( value != "up" && value != "down" ) { Anchor.fail( "\"safety\" takes up or down: the way the arms 4600 of the device go" ); }
+    } },
     { "dismantled", anchor_dismantled },
     { "dismantled_weights", anchor_dismantled_weights },
     { "dismantled_lift", anchor_dismantled_lift },
     { "skin", []( anchor_reader &Anchor ) { Anchor.line.skin = Anchor.one(); } },
     { "pole_lift", anchor_pole_lift },
     { "foundation", anchor_foundation },
+    { "foundation_lift", anchor_foundation_lift },
     { "guy", anchor_guy },
     { "number", []( anchor_reader &Anchor ) { read_pole_number( Anchor, Anchor.line.number ); } },
 } ) };
@@ -1012,6 +1023,7 @@ constexpr auto kSuspensionKeys { std::to_array<key_reader<suspension_reader>>( {
     { "lean", []( suspension_reader &Suspension ) { suspension_number( Suspension, Suspension.entry.lean, []( double const Value ) { return std::abs( Value ) <= 10.0; }, "\"lean\" needs one number of degrees, up to 10", 0.0 ); } },
     { "pole_lift", []( suspension_reader &Suspension ) { suspension_number( Suspension, Suspension.entry.pole_lift, []( double const Value ) { return std::abs( Value ) <= kPoleLiftMax; }, "\"pole_lift\" needs one number of metres, up to 3: the pole raised (+) or lowered (-) against the rail head", 0.0 ); } },
     { "foundation", suspension_foundation },
+    { "foundation_lift", []( suspension_reader &Suspension ) { suspension_number( Suspension, Suspension.entry.foundation_lift, []( double const Value ) { return std::abs( Value ) <= kPoleLiftMax; }, "\"foundation_lift\" needs one number of metres, up to 3: the cast foundation raised (+) or lowered (-) against the pole", 0.0 ); } },
     { "number", []( suspension_reader &Suspension ) { if( false == parse_pole_number( Suspension.list, Suspension.entry.number ) ) { Suspension.fail( "\"number\" needs the km of the line (0-9999) and the number of the support on it (1-999), then optionally \"manual\"" ); } } },
     { "guy", suspension_guy },
     { "pull_from", []( suspension_reader &Suspension ) { suspension_name( Suspension, Suspension.entry.pull_from, "\"pull_from\" needs exactly one name: the pull-off on the next track this one goes on from" ); } },
@@ -1252,6 +1264,7 @@ std::string write_suspension( suspension const &Entry ) {
     text += written_suspension_shifts( Entry );
     text += write_guys( Entry.guys );
     text += write_foundation( Entry.foundation_variant, Entry.foundation_skin );
+    if( Entry.foundation_lift != 0.0 ) { text += " foundation_lift " + fixed_number( Entry.foundation_lift, 3 ); }
     text += written_suspension_arrester( Entry );
     text += written_suspension_dismantled( Entry );
     text += written_suspension_fitting( Entry );
@@ -1537,6 +1550,7 @@ std::string write_anchor( anchor const &Entry ) {
     if( Entry.shift != 0.0 ) { text += " shift " + number( Entry.shift, 3 ); }
     if( false == Entry.insulators.empty() ) { text += " insulators " + Entry.insulators; }
     if( Entry.old_guide ) { text += " guide old"; }
+    if( Entry.safety_up ) { text += " safety up"; }
     if( Entry.dismantled >= 0 ) { text += " dismantled " + anchor_wreck_name( Entry.dismantled ); }
     if( Entry.dismantled_weights == 1 ) { text += " dismantled_weights scattered"; }
     if( Entry.dismantled_weights == 2 ) { text += " dismantled_weights scrapped"; }
@@ -1546,6 +1560,7 @@ std::string write_anchor( anchor const &Entry ) {
     text += write_pole_number( Entry.number );
     text += write_guys( Entry.guys );
     text += write_foundation( Entry.foundation_variant, Entry.foundation_skin );
+    if( Entry.foundation_lift != 0.0 ) { text += " foundation_lift " + number( Entry.foundation_lift, 3 ); }
     return text + " endanchor";
 }
 

@@ -322,6 +322,7 @@ struct tensioner_input {
     // ucho z modelu (inaczej z urządzenia)
     bool beam { false };
     double beam_reach { 0.0 };
+    bool safety_up { false };               // ramiona zabezpieczenia 4600 do góry (odciąg po stronie drutów, dwa kotwienia na słupie)
     bool old_guide { false };               // stara prowadnica z pierścieni 5060 i prętów 5050 (karta 23-0454) zamiast rury 5070
     // punkty, w które celują łańcuchy do liny nośnej i do przewodów jezdnych (ostatnie podwieszenie, układ urządzenia);
     // bez nich łańcuchy poziomo wzdłuż +X

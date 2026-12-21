@@ -797,8 +797,14 @@ struct catenary_editor
 	void render_catenary_numbers();
 	bool render_catenary_catalog_find();
 	void catenary_earthing_holder_spread(std::size_t Section, catenary::earthing_holder const &Holder, bool AllOfLine);
-	bool catenary_anchor_create(std::size_t Chain, bool Start, int On, bool Contact = false, int Gantry = -1, int With = -1);
-	bool catenary_anchor_pole(catenary::anchor &Data, catenary::suspension const &Last, catenary::suspension const &Previous, int On, std::string_view File, std::size_t Lastindex);
+	// the way the wires leave the chain at its start (Start) or end, a unit vector in plan; none - can't be told
+	std::optional<glm::dvec2> catenary_chain_way(std::size_t Chain, bool Start) const;
+	// a chain of the wires from an anchor over the one pole to another anchor (one undo step)
+	void catenary_chain_single(std::size_t Pole);
+	bool catenary_anchor_create(std::size_t Chain, bool Start, int On, bool Contact = false, int Gantry = -1, int With = -1, bool OnLast = false);
+	// the messenger onto the last pole of the chain (079x, the contact wires only), the contact wires onto a pole past it (one undo step)
+	void catenary_anchor_early(std::size_t Chain, bool Start);
+	bool catenary_anchor_pole(catenary::anchor &Data, catenary::suspension const &Last, std::optional<glm::dvec2> const &Way, int On, std::string_view File, std::size_t Refused);
 	bool catenary_anchor_contact_device(catenary::anchor &Data, catenary::chain const &Chain, std::string const &File, bool Start);
 	void catenary_anchor_swap(std::size_t First, std::size_t Second);
 	// removes the anchor at the start or the end of the chain (one undo step with the chain)

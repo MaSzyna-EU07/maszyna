@@ -1539,6 +1539,8 @@ private:
             }
         }
     }
+    // ramiona 4600 w dół od osi rolek, obrócone - w górę
+    double safety_side() const { return m_input.safety_up ? 1.0 : -1.0; }
     void place_safety() {
         if( m_series && false == m_device.series_arm_fixed.empty() ) { place_series_safety(); }
         if( false == m_series && false == m_device.safety_fixed.empty() ) { place_parallel_safety(); }
@@ -1552,8 +1554,8 @@ private:
                 vec const aside { 0.0, side * m_device.safety_offset, 0.0 };
                 auto const a { m_fixedsmall + aside };
                 auto const b { m_movingaxle + aside };
-                vec const lowa { a.x + offset, a.y, m_height - drop };
-                vec const lowb { b.x - offset, b.y, m_height - drop };
+                vec const lowa { a.x + offset, a.y, m_height + safety_side() * drop };
+                vec const lowb { b.x - offset, b.y, m_height + safety_side() * drop };
                 auto const role { std::string( side < 0.0 ? "safety_a" : "safety_b" ) };
                 m_result.parts.push_back( placed_along( role + ".fixed", m_device.series_arm_fixed, a, lowa - a ) );
                 m_result.parts.push_back( placed_along( role + ".moving", m_device.series_arm_moving, b, lowb - b ) );
@@ -1569,7 +1571,7 @@ private:
             auto const drop { std::sqrt( m_device.safety_arm * m_device.safety_arm - half * half ) };
             for( auto const side : { -1.0, 1.0 } ) {
                 vec const offset { 0.0, side * m_device.safety_offset, 0.0 };
-                vec const bolt { m_fixedaxle.x + half, offset.y, m_height - drop };
+                vec const bolt { m_fixedaxle.x + half, offset.y, m_height + safety_side() * drop };
                 auto const role { std::string( side < 0.0 ? "safety_a" : "safety_b" ) };
                 m_result.parts.push_back( placed_along( role + ".fixed", m_device.safety_fixed, m_fixedaxle + offset, bolt - ( m_fixedaxle + offset ) ) );
                 m_result.parts.push_back( placed_along( role + ".moving", m_device.safety_moving, m_movingaxle + offset, bolt - ( m_movingaxle + offset ) ) );

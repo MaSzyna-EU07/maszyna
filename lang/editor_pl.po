@@ -16665,6 +16665,39 @@ msgstr "Brak półbramek w katalogu (traction_supports.txt: słup z \"semi\")"
 msgid "LMB on a span selects its chain, LMB on a tensioning device its anchor"
 msgstr "LPM na przęśle wybiera jego łańcuch, LPM na urządzeniu naprężającym jego kotwienie"
 
+msgid "Anchor the messenger on the last pole, the contact wires on the next"
+msgstr "Lina na ostatnim słupie, przewody na następnym"
+
+msgid "As on the ground: the last pole of the chain holds the contact wires only (079x), and the messenger coming from the pole before it is anchored on that pole; the contact wires go on through the 079x to an anchor of their own, 24 m further. Place the last pole with a 079x cantilever first"
+msgstr "Jak na gruncie: ostatni słup łańcucha trzyma same przewody jezdne (079x), a lina nośna od słupa przed nim jest na nim zakotwiona; przewody idą przez 079x dalej, do własnego kotwienia 24 m za nim. Najpierw postaw ostatni słup z wysięgnikiem 079x"
+
+msgid "The messenger ends on the last pole, the contact wires go on to their own anchor"
+msgstr "Lina nośna kończy się na ostatnim słupie, przewody jezdne idą dalej do swojego kotwienia"
+
+msgid "The messenger ends on the last pole, the contact wires go on to their own anchor; the last pole should have a cantilever of the contact wires only (079x)"
+msgstr "Lina nośna kończy się na ostatnim słupie, przewody jezdne idą dalej do swojego kotwienia; ostatni słup powinien mieć wysięgnik samych przewodów (079x)"
+
+msgid "It takes two poles of the chain at least: the messenger leaves the wires at the one before the last"
+msgstr "Trzeba co najmniej dwóch słupów łańcucha: lina odchodzi od przewodów na przedostatnim"
+
+msgid "Safety arms turned up (4600)"
+msgstr "Zabezpieczenie obrócone w górę (4600)"
+
+msgid "The arms of the safety device 4600 at the pulleys go up from them instead of down: for two anchors on one pole with guys on both sides, where the arms going down would meet the guy"
+msgstr "Ramiona zabezpieczenia przeciwzerwaniowego 4600 przy rolkach idą w górę zamiast w dół: przy dwóch kotwieniach na jednym słupie z odciągami po obu stronach, gdzie ramiona w dół wchodziłyby w odciąg"
+
+msgid "Anchor - this cantilever - anchor"
+msgstr "Kotwienie – ten wysięgnik – kotwienie"
+
+msgid "A pole which stands in no chain gets one of its own: the wires go from an anchor over its cantilever to another anchor, as in the throat of a station. Both anchor poles are put 24 m from it along the track; each can then be moved onto an existing pole"
+msgstr "Słup, który nie stoi w żadnym łańcuchu, dostaje własny: druty idą od kotwienia przez jego wysięgnik do drugiego kotwienia, jak w głowicy stacji. Oba słupy kotwowe stają 24 m od niego wzdłuż toru; każde kotwienie można potem przenieść na istniejący słup"
+
+msgid "Anchored on both sides; each anchor can be moved onto an existing pole"
+msgstr "Zakotwione z obu stron; każde kotwienie można przenieść na istniejący słup"
+
+msgid "The wires can't be anchored here: no track under them"
+msgstr "Nie da się tu zakotwić drutów: nie ma pod nimi toru"
+
 msgid "Chain %s"
 msgstr "Łańcuch %s"
 
@@ -16752,8 +16785,8 @@ msgstr "Przęsło %s - %s"
 msgid "Remove the wires of the span"
 msgstr "Usuń druty przęsła"
 
-msgid "The wires between these two poles go, the poles stay: the chain splits in two (a part with one pole only stops being a chain). Ctrl+Z takes it back"
-msgstr "Druty między tymi dwoma słupami znikają, słupy zostają: łańcuch dzieli się na dwa (część z jednym słupem przestaje być łańcuchem). Ctrl+Z cofa"
+msgid "The wires between these two poles go, the poles stay: the chain splits in two (a part with one pole and no anchor stops being a chain). Ctrl+Z takes it back"
+msgstr "Druty między tymi dwoma słupami znikają, słupy zostają: łańcuch dzieli się na dwa (część z jednym słupem i bez kotwienia przestaje być łańcuchem). Ctrl+Z cofa"
 
 msgid "The wires between %s and %s removed, the poles stay (Ctrl+Z takes it back)"
 msgstr "Druty między %s a %s usunięte, słupy zostają (Ctrl+Z cofa)"
@@ -18158,6 +18191,12 @@ msgstr "Tekstura fundamentu"
 
 msgid "Which of the foundation textures (wear, colour) this pole gets, apart from its execution"
 msgstr "Którą z tekstur fundamentu (zużycie, kolor) dostaje ten słup, niezależnie od wykonania"
+
+msgid "Foundation up / down against the pole (m)"
+msgstr "Fundament wyżej / niżej względem słupa (m)"
+
+msgid "Moves the cast foundation alone up (+) or down (-); the pole, its guys and the wires stay where they are. Drag or Ctrl+click to type"
+msgstr "Przesuwa sam fundament wylewany w górę (+) albo w dół (-); słup, jego odciągi i druty zostają na miejscu. Przeciągnij albo Ctrl+klik, żeby wpisać"
 
 msgid "By the state of the wires"
 msgstr "Wg stanu drutów"
@@ -26421,8 +26460,8 @@ msgstr "tekstura słupa"
 msgid "foundation"
 msgstr "fundament"
 
-msgid "The execution and the texture of the cast foundation"
-msgstr "Wykonanie i tekstura fundamentu wylewanego"
+msgid "The execution, the texture and the height against the pole of the cast foundation"
+msgstr "Wykonanie, tekstura i wysokość fundamentu wylewanego względem słupa"
 
 msgid "Move onto another pole"
 msgstr "Przepnij na inny słup"

@@ -42,6 +42,8 @@ std::string write_guys( std::vector<pole_guy> const &Guys );
 inline constexpr int kFoundationVariants { 4 };
 bool parse_foundation( std::vector<std::string> const &Values, int &Variant, int &Skin );
 std::string write_foundation( int Variant, int Skin );
+// fundament wylewany wyżej (+) albo niżej (−) względem słupa, m (Jan 2026-12-21): sam model fundamentu, słup i odciągi zostają.
+// Wpis "foundation_lift <m>" (do ±kPoleLiftMax)
 
 // numer konstrukcji wsporczej na tablicy numerowej (BN-69/9317-75, karta 23-0092; użytkownik 2026-12-17): kilometr linii i kolejny
 // numer konstrukcji na nim - ID słupa, nie hektometr. Wpis "number <km> <kolejny> [manual]"; manual - wpisany ręcznie, edytor przy
@@ -193,6 +195,7 @@ struct suspension {
     // wykonanie i tekstura fundamentu wylewanego (parse_foundation); tylko wpis, który stawia słup
     int foundation_variant { 0 };
     int foundation_skin { 0 };
+    double foundation_lift { 0.0 };     // fundament wylewany wyżej / niżej względem słupa ("foundation_lift")
 };
 
 // wskaźniki We do zawieszenia na wysięgniku: nazwa we wpisie, model (względem katalogu modeli), warianty tekstury (zużycie)
@@ -381,6 +384,9 @@ struct anchor {
     std::string insulators;
     // prowadnica ciężarów: false = rurowa 5070 z pierścieniem na stosie, true ("guide old") = stara 0454 (pierścienie 5060, pręty 5050)
     bool        old_guide { false };
+    // zabezpieczenie przeciwzerwaniowe 4600 obrócone ramionami do góry (Jan 2026-12-21: dwa kotwienia na słupie z odciągami po obu
+    // stronach, ramiona w dół wchodziły w odciąg); wpis "safety up"
+    bool        safety_up { false };
     // rozbiórka (Jan 2026-11-24), tylko gdy łańcuch z tym kotwieniem jest rozebrany ("dismantled" > 0): "dismantled intact|cut|looted|gone|
     // construction" - 0 całe (ciężary wiszą, druty ucięte tuż za uchwytami), 1 ucięte (stos ciężarów na ziemi, końcówki drutów),
     // 2 rozkradzione (tylko to, co przykręcone wprost do słupa), 3 nic, 4 w budowie (uchwyty, rolki i dźwignia, bez ciężarów i łańcuchów
@@ -400,6 +406,7 @@ struct anchor {
     std::vector<pole_guy> guys;
     int         foundation_variant { 0 };   // fundament wylewany własnego słupa, jak w podwieszeniu ("foundation")
     int         foundation_skin { 0 };
+    double      foundation_lift { 0.0 };    // i jego przesunięcie w pionie względem słupa ("foundation_lift")
 };
 
 // bramka: dwa słupy i dźwigar między nimi, wpis
