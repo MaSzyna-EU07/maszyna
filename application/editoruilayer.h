@@ -233,6 +233,10 @@ class editor_ui : public ui_layer
 	// and its window closed. under the main menu and clear of the islands, and after the main window changed its size (windowed
 	// and full screen) the window goes back to the middle of the free view. while it is being dragged it is left alone
 	static void keep_title_reachable(char const *Name);
+	// a floating window shown for the first time, with no place of its own kept in imgui.ini nor given by its code, goes into the
+	// middle of the free part of the 3d view (between the islands, or between the docked windows), where it covers the least of
+	// the other floating windows, and no larger than that part. moved afterwards, it is kept where it was put
+	static void place_new_windows();
 	static drawer shown_drawer()
 	{
 		return m_drawer;
