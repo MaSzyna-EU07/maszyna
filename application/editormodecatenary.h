@@ -792,6 +792,11 @@ struct catenary_editor
 	void catenary_undo_gantry(catenary_change const &Change);
 	void catenary_undo_chain(catenary_change const &Change);
 	void render_catenary_ui();
+	// the pieces of render_catenary_ui
+	void catenary_ui_pending();
+	void render_catenary_expert();
+	void render_pole_mode();
+	void render_catenary_gantry_page();
 	bool render_catenary_catalog_ui();
 	// the pieces of render_catenary_catalog_ui
 	void catenary_catalog_first_group(std::string const &Kind);

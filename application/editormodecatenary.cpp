@@ -14734,11 +14734,24 @@ void catenary_editor::render_catenary_anchors_page()
 	render_catenary_anchor_ui(static_cast<std::size_t>(tool.chain_selected));
 }
 
-void catenary_editor::render_catenary_ui()
+namespace
+{
+// one of the two big buttons, the active one lit
+bool mode_button(char const *Label, bool const Active, float const half)
+{
+	if (Active)
+		ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
+	auto const pressed{ImGui::Button(Label, ImVec2(half, 32.0f))};
+	if (Active)
+		ImGui::PopStyleColor();
+	return pressed;
+}
+} // namespace
+
+// what was for the selected pole only, or waits for the next frame
+void catenary_editor::catenary_ui_pending()
 {
 	auto &tool{m_catenary};
-	catenary_scan();
-	catenary_file_follow();
 	if (tool.selected < 0 && tool.bend_user.has_value())
 	{
 		// "cards for" of the selected pole was for it only: the next poles by the track (Jan 2026-11-06)
@@ -14756,14 +14769,11 @@ void catenary_editor::render_catenary_ui()
 		catenary_chain_continue(static_cast<std::size_t>(tool.continue_pending));
 		tool.continue_pending = -1;
 	}
-	auto const *catalog{catenary_scene_catalog()};
-	if (catalog == nullptr || tool.poles.empty())
-	{
-		ImGui::TextWrapped("%s", STR_C("The cantilever catalogue isn't loaded: data/traction_cantilevers.txt and data/traction_supports.txt (with the poles) are needed"));
-		return;
-	}
-	if (m_previews != nullptr)
-		m_previews->update();
+}
+
+void catenary_editor::render_catenary_expert()
+{
+	auto &tool{m_catenary};
 	if (ImGui::Checkbox(STR_C("Expert mode"), &tool.expert) && false == tool.expert)
 	{
 		// the card picked by hand for the new poles goes with the mode; the one of the selected pole stays its own
@@ -14774,59 +14784,78 @@ void catenary_editor::render_catenary_ui()
 	}
 	if (ImGui::IsItemHovered())
 		ImGui::SetTooltip("%s", STR_C("Shows the advanced settings: the card picked by hand, stagger +-0.5 m, own system height, the top mount moved, spread cantilevers, the messenger held by another cantilever, single beam elements and turning a gantry. What a pole already has set is shown anyway"));
-	if (tool.page == 0)
+}
+
+// placing new poles or only changing the ones standing (Ins switches)
+void catenary_editor::render_pole_mode()
+{
+	auto &tool{m_catenary};
+	// two big buttons, the active one lit
+	auto const half{(ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f};
+	if (mode_button(STR_C("Placing poles"), tool.pole_insert, half))
+		tool.pole_insert = true;
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("%s", STR_C("LMB by a track places a new pole, LMB on a pole selects it (Ins switches)"));
+	ImGui::SameLine();
+	if (mode_button(STR_C("Editing only"), false == tool.pole_insert, half))
+		tool.pole_insert = false;
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("%s", STR_C("LMB only selects the poles standing, a drag moves them; no new pole by a track (Ins switches)"));
+	if (tool.pole_insert)
+		render_insert_spans_toggle(tool.insert_spans);
+}
+
+// gantries and semi-gantries: placing a new one, then the selected one
+void catenary_editor::render_catenary_gantry_page()
+{
+	auto &tool{m_catenary};
+	auto const semi{tool.page == 4};
+	ImGui::Separator();
+	ImGui::Checkbox(STR_C("Hang cantilevers"), &tool.gantry_hanging);
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("%s", STR_C("On: a gantry placed or selected gets drops and cantilevers, LMB by a track. Off: gantries only, one after another (Esc ends); no drops by a click"));
+	if (tool.gantry_hanging)
 	{
-		// placing new poles or only changing the ones standing (Ins switches)
-		// two big buttons, the active one lit
-		auto const half{(ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f};
-		auto const mode = [&](char const *Label, bool const Active) {
-			if (Active)
-				ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
-			auto const pressed{ImGui::Button(Label, ImVec2(half, 32.0f))};
-			if (Active)
-				ImGui::PopStyleColor();
-			return pressed;
-		};
-		if (mode(STR_C("Placing poles"), tool.pole_insert))
-			tool.pole_insert = true;
-		if (ImGui::IsItemHovered())
-			ImGui::SetTooltip("%s", STR_C("LMB by a track places a new pole, LMB on a pole selects it (Ins switches)"));
 		ImGui::SameLine();
-		if (mode(STR_C("Editing only"), false == tool.pole_insert))
-			tool.pole_insert = false;
-		if (ImGui::IsItemHovered())
-			ImGui::SetTooltip("%s", STR_C("LMB only selects the poles standing, a drag moves them; no new pole by a track (Ins switches)"));
-		if (tool.pole_insert)
-			render_insert_spans_toggle(tool.insert_spans);
+		render_insert_spans_toggle(tool.insert_spans);
 	}
+	if (false == tool.masts.empty())
+	{
+		if (semi)
+			render_catenary_semi_placing();
+		else
+			render_catenary_gantry_placing();
+		if (tool.gantry_selected >= 0 && ImGui::CollapsingHeader(semi ? STR_C("Selected semi-gantry") : STR_C("Selected gantry"), ImGuiTreeNodeFlags_DefaultOpen))
+			render_catenary_gantry_selected(semi);
+	}
+	// the cantilevers going on the drops and on the masts of the selected gantry, and the selected one of them
+	if ((tool.gantry_selected >= 0 || tool.selected >= 0) && ImGui::CollapsingHeader(STR_C("Cantilevers"), ImGuiTreeNodeFlags_DefaultOpen))
+	{
+		render_catenary_cantilever_ui();
+	}
+}
+
+void catenary_editor::render_catenary_ui()
+{
+	auto &tool{m_catenary};
+	catenary_scan();
+	catenary_file_follow();
+	catenary_ui_pending();
+	auto const *catalog{catenary_scene_catalog()};
+	if (catalog == nullptr || tool.poles.empty())
+	{
+		ImGui::TextWrapped("%s", STR_C("The cantilever catalogue isn't loaded: data/traction_cantilevers.txt and data/traction_supports.txt (with the poles) are needed"));
+		return;
+	}
+	if (m_previews != nullptr)
+		m_previews->update();
+	render_catenary_expert();
+	if (tool.page == 0)
+		render_pole_mode();
 	// the page chosen in the toolbar: poles, gantries, wires
 	if (tool.page == 1 || tool.page == 4)
 	{
-		// gantries and semi-gantries: placing a new one, then the selected one
-		auto const semi{tool.page == 4};
-		ImGui::Separator();
-		ImGui::Checkbox(STR_C("Hang cantilevers"), &tool.gantry_hanging);
-		if (ImGui::IsItemHovered())
-			ImGui::SetTooltip("%s", STR_C("On: a gantry placed or selected gets drops and cantilevers, LMB by a track. Off: gantries only, one after another (Esc ends); no drops by a click"));
-		if (tool.gantry_hanging)
-		{
-			ImGui::SameLine();
-			render_insert_spans_toggle(tool.insert_spans);
-		}
-		if (false == tool.masts.empty())
-		{
-			if (semi)
-				render_catenary_semi_placing();
-			else
-				render_catenary_gantry_placing();
-			if (tool.gantry_selected >= 0 && ImGui::CollapsingHeader(semi ? STR_C("Selected semi-gantry") : STR_C("Selected gantry"), ImGuiTreeNodeFlags_DefaultOpen))
-				render_catenary_gantry_selected(semi);
-		}
-		// the cantilevers going on the drops and on the masts of the selected gantry, and the selected one of them
-		if ((tool.gantry_selected >= 0 || tool.selected >= 0) && ImGui::CollapsingHeader(STR_C("Cantilevers"), ImGuiTreeNodeFlags_DefaultOpen))
-		{
-			render_catenary_cantilever_ui();
-		}
+		render_catenary_gantry_page();
 	}
 	else if (tool.page == 2)
 	{
