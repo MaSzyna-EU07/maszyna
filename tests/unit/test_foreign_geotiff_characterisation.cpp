@@ -792,7 +792,7 @@ std::vector<std::uint8_t> png(int const Size, int const Seed, int const Width = 
 }
 
 // the tiles of a level of an XYZ service: every one of them, a picture of Size pixels each, the ones named in Odd made otherwise
-files_t tiles_of(std::string const &Name, int const Zoom, int const Size, std::vector<std::pair<std::pair<int, int>, std::vector<std::uint8_t>>> const &Odd = {})
+files_t tiles_of(fs::path const &Name, int const Zoom, int const Size, std::vector<std::pair<std::pair<int, int>, std::vector<std::uint8_t>>> const &Odd = {})
 {
 	files_t files;
 	// the ones around the place the grids of the tests are at (tile_corner)
