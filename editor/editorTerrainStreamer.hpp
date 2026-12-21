@@ -429,6 +429,11 @@ class terrain_streamer
 	void apply_modifiers(glm::dvec2 const &Min, glm::dvec2 const &Max);
 	std::vector<std::pair<glm::dvec2, glm::dvec2>> modifier_bounds() const;
 	void build_water();
+	// the parts of build_water(): a body of water, and a piece of the ground cut out with the height of its surface at a point
+	// (its own grid, or the terrain lifted; false where it isn't known)
+	void build_water_body(heightmap::water_body const &Body);
+	void build_patch(heightmap::surface_patch const &Patch);
+	bool patch_height(heightmap::surface_patch const &Patch, double const X, double const Z, double &Height) const;
 	// the vertices of a shape of the water or of a field in the geometry of the water: one made before filled anew, or a new one;
 	// a handle of chunk 0 if it failed
 	gfx::geometry_handle water_geometry(gfx::vertex_array Vertices);

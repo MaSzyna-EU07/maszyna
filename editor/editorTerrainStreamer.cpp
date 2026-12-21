@@ -2901,6 +2901,121 @@ patch_grid grid_of(heightmap::surface_patch const &Patch)
 	return grid;
 }
 
+// the normal of the surface at the point, from the slope of its heights half the Spacing away (at least 0.25 m); straight up
+// where a height isn't known
+template <typename Surface_>
+glm::vec3 surface_normal(Surface_ const &Surface, double const Spacing, double const X, double const Z)
+{
+	auto const d{std::max(0.25, Spacing * 0.5)};
+	double hx0{0.0};
+	double hx1{0.0};
+	double hz0{0.0};
+	double hz1{0.0};
+	if (false == (Surface(X - d, Z, hx0) && Surface(X + d, Z, hx1) && Surface(X, Z - d, hz0) && Surface(X, Z + d, hz1)))
+		return glm::vec3{0.f, 1.f, 0.f};
+	return glm::vec3(glm::normalize(glm::dvec3{-(hx1 - hx0) / (2.0 * d), 1.0, -(hz1 - hz0) / (2.0 * d)}));
+}
+
+// the cells of the grid the outline runs through, and the ones around them
+std::vector<char> outline_cells(std::vector<glm::dvec2> const &Outline, patch_grid const &Grid)
+{
+	auto const &outline{Outline};
+	auto const step{Grid.step};
+	auto const cellsx{Grid.columns - 1};
+	auto const cellsz{Grid.rows - 1};
+	std::vector<char> edge(static_cast<std::size_t>(cellsx) * cellsz, 0);
+	auto const mark = [&](glm::dvec2 const &Point) {
+		auto const cx{static_cast<int>(std::floor((Point.x - Grid.origin.x) / step))};
+		auto const cz{static_cast<int>(std::floor((Point.y - Grid.origin.y) / step))};
+		for (int dz = -1; dz <= 1; ++dz)
+			for (int dx = -1; dx <= 1; ++dx)
+				if (cx + dx >= 0 && cx + dx < cellsx && cz + dz >= 0 && cz + dz < cellsz)
+					edge[static_cast<std::size_t>(cz + dz) * cellsx + cx + dx] = 1;
+	};
+	for (std::size_t i = 0; i < outline.size(); ++i)
+	{
+		auto const &a{outline[i]};
+		auto const &b{outline[(i + 1) % outline.size()]};
+		auto const samples{std::max(1, static_cast<int>(std::ceil(glm::distance(a, b) / (step * 0.25))))};
+		for (int k = 0; k <= samples; ++k)
+			mark(glm::mix(a, b, static_cast<double>(k) / samples));
+	}
+	return edge;
+}
+
+// a polygon in the plan, as triangles facing up added to Result; a triangle with a corner over no ground is left out, and
+// Missing set, the rest is made
+template <typename Height_>
+void emit_polygon(std::vector<glm::dvec2> const &Polygon, Height_ const &Height, bool &Missing, std::vector<glm::dvec3> &Result)
+{
+	if (Polygon.size() < 3)
+		return;
+	auto const indices{heightmap::triangulate(Polygon)};
+	// the polygon is turned counterclockwise in the plan, the triangles go the other way round to face up
+	for (std::size_t i = 0; i + 2 < indices.size(); i += 3)
+	{
+		std::array<glm::dvec3, 3> corners;
+		bool grounded{true};
+		int k{0};
+		for (auto const index : {indices[i + 2], indices[i + 1], indices[i]})
+		{
+			double height{0.0};
+			auto const &point{Polygon[index]};
+			if (false == Height(point.x, point.y, height))
+			{
+				grounded = false;
+				Missing = true;
+			}
+			corners[k++] = glm::dvec3{point.x, height, point.y};
+		}
+		if (grounded)
+			Result.insert(Result.end(), std::begin(corners), std::end(corners));
+	}
+}
+
+// the polygon clipped to the side P - Q of a triangle, the part on its left kept
+std::vector<glm::dvec2> clip_to_side(std::vector<glm::dvec2> const &Polygon, glm::dvec2 const &P, glm::dvec2 const &Q)
+{
+	auto const &polygon{Polygon};
+	auto const &p{P};
+	auto const &q{Q};
+	auto const keep = [&](glm::dvec2 const &Point) { return (q.x - p.x) * (Point.y - p.y) - (q.y - p.y) * (Point.x - p.x) >= 0.0; };
+	std::vector<glm::dvec2> out;
+	for (std::size_t i = 0; i < polygon.size(); ++i)
+	{
+		auto const &a{polygon[i]};
+		auto const &b{polygon[(i + 1) % polygon.size()]};
+		auto const ina{keep(a)};
+		auto const inb{keep(b)};
+		if (ina)
+			out.push_back(a);
+		if (ina != inb)
+		{
+			auto const da{(q.x - p.x) * (a.y - p.y) - (q.y - p.y) * (a.x - p.x)};
+			auto const db{(q.x - p.x) * (b.y - p.y) - (q.y - p.y) * (b.x - p.x)};
+			out.push_back(a + (b - a) * (da / (da - db)));
+		}
+	}
+	return out;
+}
+
+// Sutherland-Hodgman: the outline clipped to a triangle of a cell (A, B, C counterclockwise), the points closer than a
+// millimetre merged, the clipping leaves them along the sides of the triangle
+std::vector<glm::dvec2> clip_to_triangle(std::vector<glm::dvec2> const &Outline, glm::dvec2 const &A, glm::dvec2 const &B, glm::dvec2 const &C)
+{
+	std::vector<glm::dvec2> polygon{Outline};
+	std::array const corners{A, B, C};
+	for (int side = 0; side < 3 && polygon.size() >= 3; ++side)
+		polygon = clip_to_side(polygon, corners[side], corners[(side + 1) % 3]);
+	std::vector<glm::dvec2> clean;
+	for (auto const &point : polygon)
+		if (clean.empty() || glm::distance(clean.back(), point) > 1e-3)
+			clean.push_back(point);
+	while (clean.size() > 1 && glm::distance(clean.front(), clean.back()) <= 1e-3)
+		clean.pop_back();
+	return clean;
+}
+
 // the triangles of a piece cut out of the terrain, in world space, facing up: the cells of its grid wholly inside the outline in two
 // triangles each, cut along the diagonal the chunks are (from x0, z1 to x1, z0), the ones the outline runs through clipped to it
 // triangle by triangle, so a piece following the terrain lies in the planes of its triangles. Height gives the heights; false where
@@ -2917,93 +3032,9 @@ std::vector<glm::dvec3> patch_triangles(heightmap::surface_patch const &Patch, H
 	auto const step{grid.step};
 	auto const cellsx{grid.columns - 1};
 	auto const cellsz{grid.rows - 1};
-	auto const inside = [&](double const X, double const Z) {
-		bool in{false};
-		for (std::size_t i = 0, j = outline.size() - 1; i < outline.size(); j = i++)
-			if ((outline[i].y > Z) != (outline[j].y > Z) && X < (outline[j].x - outline[i].x) * (Z - outline[i].y) / (outline[j].y - outline[i].y) + outline[i].x)
-				in = !in;
-		return in;
-	};
 	// the cells the outline runs through
-	std::vector<char> edge(static_cast<std::size_t>(cellsx) * cellsz, 0);
-	auto const mark = [&](glm::dvec2 const &Point) {
-		auto const cx{static_cast<int>(std::floor((Point.x - grid.origin.x) / step))};
-		auto const cz{static_cast<int>(std::floor((Point.y - grid.origin.y) / step))};
-		for (int dz = -1; dz <= 1; ++dz)
-			for (int dx = -1; dx <= 1; ++dx)
-				if (cx + dx >= 0 && cx + dx < cellsx && cz + dz >= 0 && cz + dz < cellsz)
-					edge[static_cast<std::size_t>(cz + dz) * cellsx + cx + dx] = 1;
-	};
-	for (std::size_t i = 0; i < outline.size(); ++i)
-	{
-		auto const &a{outline[i]};
-		auto const &b{outline[(i + 1) % outline.size()]};
-		auto const samples{std::max(1, static_cast<int>(std::ceil(glm::distance(a, b) / (step * 0.25))))};
-		for (int k = 0; k <= samples; ++k)
-			mark(glm::mix(a, b, static_cast<double>(k) / samples));
-	}
-	// a polygon in the plan, as triangles facing up; a triangle with a corner over no ground is left out, the rest is made
-	auto const emit = [&](std::vector<glm::dvec2> const &Polygon) {
-		if (Polygon.size() < 3)
-			return;
-		auto const indices{heightmap::triangulate(Polygon)};
-		// the polygon is turned counterclockwise in the plan, the triangles go the other way round to face up
-		for (std::size_t i = 0; i + 2 < indices.size(); i += 3)
-		{
-			std::array<glm::dvec3, 3> corners;
-			bool grounded{true};
-			int k{0};
-			for (auto const index : {indices[i + 2], indices[i + 1], indices[i]})
-			{
-				double height{0.0};
-				auto const &point{Polygon[index]};
-				if (false == Height(point.x, point.y, height))
-				{
-					grounded = false;
-					Missing = true;
-				}
-				corners[k++] = glm::dvec3{point.x, height, point.y};
-			}
-			if (grounded)
-				result.insert(result.end(), std::begin(corners), std::end(corners));
-		}
-	};
-	// Sutherland-Hodgman: the outline clipped to a triangle of a cell (A, B, C counterclockwise)
-	auto const clip = [&](glm::dvec2 const &A, glm::dvec2 const &B, glm::dvec2 const &C) {
-		std::vector<glm::dvec2> polygon{outline};
-		std::array const corners{A, B, C};
-		for (int side = 0; side < 3 && polygon.size() >= 3; ++side)
-		{
-			auto const &p{corners[side]};
-			auto const &q{corners[(side + 1) % 3]};
-			auto const keep = [&](glm::dvec2 const &P) { return (q.x - p.x) * (P.y - p.y) - (q.y - p.y) * (P.x - p.x) >= 0.0; };
-			std::vector<glm::dvec2> out;
-			for (std::size_t i = 0; i < polygon.size(); ++i)
-			{
-				auto const &a{polygon[i]};
-				auto const &b{polygon[(i + 1) % polygon.size()]};
-				auto const ina{keep(a)};
-				auto const inb{keep(b)};
-				if (ina)
-					out.push_back(a);
-				if (ina != inb)
-				{
-					auto const da{(q.x - p.x) * (a.y - p.y) - (q.y - p.y) * (a.x - p.x)};
-					auto const db{(q.x - p.x) * (b.y - p.y) - (q.y - p.y) * (b.x - p.x)};
-					out.push_back(a + (b - a) * (da / (da - db)));
-				}
-			}
-			polygon = std::move(out);
-		}
-		// points closer than a millimetre merged, the clipping leaves them along the sides of the triangle
-		std::vector<glm::dvec2> clean;
-		for (auto const &point : polygon)
-			if (clean.empty() || glm::distance(clean.back(), point) > 1e-3)
-				clean.push_back(point);
-		while (clean.size() > 1 && glm::distance(clean.front(), clean.back()) <= 1e-3)
-			clean.pop_back();
-		emit(clean);
-	};
+	auto const edge{outline_cells(outline, grid)};
+	auto const emit = [&](std::vector<glm::dvec2> const &Polygon) { emit_polygon(Polygon, Height, Missing, result); };
 	for (int cz = 0; cz < cellsz; ++cz)
 		for (int cx = 0; cx < cellsx; ++cx)
 		{
@@ -3018,11 +3049,11 @@ std::vector<glm::dvec3> patch_triangles(heightmap::surface_patch const &Patch, H
 			if (edge[static_cast<std::size_t>(cz) * cellsx + cx])
 			{
 				// the two triangles of the cell, counterclockwise, either side of the diagonal from (x0, z1) to (x1, z0)
-				clip(a, b, d);
-				clip(b, c, d);
+				emit(clip_to_triangle(outline, a, b, d));
+				emit(clip_to_triangle(outline, b, c, d));
 				continue;
 			}
-			if (false == inside(x0 + 0.5 * step, z0 + 0.5 * step))
+			if (false == inside_outline(outline, x0 + 0.5 * step, z0 + 0.5 * step))
 				continue;
 			emit({a, b, d});
 			emit({b, c, d});
@@ -3116,74 +3147,7 @@ void terrain_streamer::build_water()
 	if (simulation::Region == nullptr)
 		return;
 	for (auto const &body : m_manifest.water)
-	{
-		if (body.outline.size() < 3)
-			continue;
-		auto const indices{heightmap::triangulate(body.outline)};
-		if (indices.empty())
-			continue;
-		glm::dvec2 centroid{0.0};
-		for (auto const &point : body.outline)
-			centroid += point;
-		centroid /= static_cast<double>(body.outline.size());
-		if (false == in_region(centroid))
-			continue;
-		auto const material{GfxRenderer->Fetch_Material(body.material.empty() ? m_manifest.water_material : body.material)};
-		auto const *materialdata{GfxRenderer->Material(material)};
-		auto const repeat{body.size > 0.f ? static_cast<double>(body.size) : (materialdata != nullptr && materialdata->GetSize().x > 0.f) ? static_cast<double>(materialdata->GetSize().x) : 8.0};
-		glm::dvec3 const centre{centroid.x, body.level, centroid.y};
-		auto const piece{piece_at(centre)};
-		auto const placed{piece.point(centre)};
-		auto &section{simulation::Region->section(placed)};
-		// the section makes the geometry of its own shapes once, before it's drawn; done first, it leaves ours alone
-		section.create_geometry();
-		// translucent water goes with the translucent geometry of the cell around its middle, drawn relative to the cell
-		auto const translucent{materialdata != nullptr && materialdata->is_translucent()};
-		auto &cell{section.cell(placed)};
-		auto const origin{translucent ? cell.m_area.center : section.m_area.center};
-		gfx::vertex_array vertices;
-		vertices.reserve(indices.size());
-		double reach{0.0};
-		// the outline is turned counterclockwise in the plan, the triangles go the other way round to face up
-		for (std::size_t i = 0; i + 2 < indices.size(); i += 3)
-			for (auto const index : {indices[i + 2], indices[i + 1], indices[i]})
-			{
-				auto const &point{body.outline[index]};
-				gfx::basic_vertex vertex;
-				vertex.position = glm::vec3(piece.point(glm::dvec3{point.x, body.level, point.y}) - origin);
-				vertex.normal = piece.direction(glm::vec3{0.f, 1.f, 0.f});
-				vertex.texture = {static_cast<float>((point.x - centroid.x) / repeat), static_cast<float>((centroid.y - point.y) / repeat)};
-				vertex.tangent = glm::vec4{piece.direction(glm::vec3{1.f, 0.f, 0.f}), 1.f};
-				vertices.push_back(vertex);
-				reach = std::max(reach, glm::length(point - centroid));
-			}
-		water_shape entry;
-		entry.geometry = water_geometry(std::move(vertices));
-		if (entry.geometry.chunk == 0)
-			continue;
-		// two bounding vertices give the shape its area, the triangles are in the geometry
-		auto const [lowest, highest]{piece.box(glm::dvec3{centroid.x - reach, body.level, centroid.y - reach}, glm::dvec3{centroid.x + reach, body.level, centroid.y + reach})};
-		std::vector<world_vertex> bounds(2);
-		bounds[0].position = lowest;
-		bounds[1].position = highest;
-		scene::shape_node shape;
-		shape.make_terrain(material, std::move(bounds), origin);
-		shape.geometry(entry.geometry);
-		if (translucent)
-		{
-			cell.m_shapestranslucent.emplace_back(std::move(shape));
-			cell.m_area.radius = std::max(cell.m_area.radius, static_cast<float>(glm::length(cell.m_area.center - placed) + reach));
-			cell.m_active = true;
-			entry.cell = &cell;
-		}
-		else
-		{
-			section.m_shapes.emplace_back(std::move(shape));
-		}
-		section.m_area.radius = std::max(section.m_area.radius, static_cast<float>(glm::length(section.m_area.center - placed) + reach));
-		entry.section = &section;
-		m_watershapes.push_back(entry);
-	}
+		build_water_body(body);
 	// the pieces of the ground cut out, with the geometry of the water: made anew together, in the same bank. Only the ones near
 	// the camera (pieces cut along the tracks of a whole network go in tens of thousands), again as it moves on; a piece over
 	// ground not loaded yet waits for it
@@ -3191,96 +3155,161 @@ void terrain_streamer::build_water()
 	m_patchpending = false;
 	m_patchesbuilt = patches_in_reach(m_patchcentre);
 	for (auto const index : m_patchesbuilt)
-	{
-		auto const &patch{m_manifest.patches[index]};
-		auto const surface = [&patch, this](double const X, double const Z, double &Height) {
-			if (false == patch.follow)
-			{
-				if (patch.height(X, Z, Height))
-					return true;
-				// past the grid: the nearest of its edge
-				return patch.height(std::clamp(X, patch.origin.x, patch.origin.x + (patch.columns - 1) * patch.spacing),
-				                    std::clamp(Z, patch.origin.y, patch.origin.y + (patch.rows - 1) * patch.spacing), Height);
-			}
-			if (false == height_at(X, Z, Height))
-				return false;
-			Height += patch.lift;
-			return true;
-		};
-		bool missing{false};
-		auto const triangles{patch_triangles(patch, surface, missing)};
-		// made of what has the ground loaded; waited for only where the ground is still to come, not where the terrain has none
-		if (missing && patch.follow && waits_for_ground(patch))
-			m_patchpending = true;
-		if (triangles.empty())
-			continue;
-		glm::dvec2 low{std::numeric_limits<double>::max()};
-		glm::dvec2 high{-std::numeric_limits<double>::max()};
-		double bottom{std::numeric_limits<double>::max()};
-		double top{-std::numeric_limits<double>::max()};
-		for (auto const &point : triangles)
+		build_patch(m_manifest.patches[index]);
+}
+
+void terrain_streamer::build_water_body(heightmap::water_body const &Body)
+{
+	if (Body.outline.size() < 3)
+		return;
+	auto const indices{heightmap::triangulate(Body.outline)};
+	if (indices.empty())
+		return;
+	glm::dvec2 centroid{0.0};
+	for (auto const &point : Body.outline)
+		centroid += point;
+	centroid /= static_cast<double>(Body.outline.size());
+	if (false == in_region(centroid))
+		return;
+	auto const material{GfxRenderer->Fetch_Material(Body.material.empty() ? m_manifest.water_material : Body.material)};
+	auto const *materialdata{GfxRenderer->Material(material)};
+	auto const repeat{Body.size > 0.f ? static_cast<double>(Body.size) : (materialdata != nullptr && materialdata->GetSize().x > 0.f) ? static_cast<double>(materialdata->GetSize().x) : 8.0};
+	glm::dvec3 const centre{centroid.x, Body.level, centroid.y};
+	auto const piece{piece_at(centre)};
+	auto const placed{piece.point(centre)};
+	auto &section{simulation::Region->section(placed)};
+	// the section makes the geometry of its own shapes once, before it's drawn; done first, it leaves ours alone
+	section.create_geometry();
+	// translucent water goes with the translucent geometry of the cell around its middle, drawn relative to the cell
+	auto const translucent{materialdata != nullptr && materialdata->is_translucent()};
+	auto &cell{section.cell(placed)};
+	auto const origin{translucent ? cell.m_area.center : section.m_area.center};
+	gfx::vertex_array vertices;
+	vertices.reserve(indices.size());
+	double reach{0.0};
+	// the outline is turned counterclockwise in the plan, the triangles go the other way round to face up
+	for (std::size_t i = 0; i + 2 < indices.size(); i += 3)
+		for (auto const index : {indices[i + 2], indices[i + 1], indices[i]})
 		{
-			low = glm::min(low, glm::dvec2{point.x, point.z});
-			high = glm::max(high, glm::dvec2{point.x, point.z});
-			bottom = std::min(bottom, point.y);
-			top = std::max(top, point.y);
-		}
-		auto const middle{(low + high) * 0.5};
-		if (false == in_region(middle))
-			continue;
-		auto const name{patchMaterial(patch, m_manifest)};
-		auto const material{GfxRenderer->Fetch_Material(name)};
-		auto const *materialdata{GfxRenderer->Material(material)};
-		auto const repeat{patchRepeat(patch.size, materialdata)};
-		glm::dvec3 const centre{middle.x, 0.5 * (bottom + top), middle.y};
-		auto const piece{piece_at(centre)};
-		auto const placed{piece.point(centre)};
-		auto &section{simulation::Region->section(placed)};
-		section.create_geometry();
-		auto const origin{section.m_area.center};
-		auto const angle{glm::radians(static_cast<double>(patch.rotation))};
-		glm::dvec2 const along{std::cos(angle), std::sin(angle)};
-		glm::dvec2 const across{-along.y, along.x};
-		// the slope of the heights at the point, for the normal
-		auto const normal_at = [&](double const X, double const Z) {
-			auto const d{std::max(0.25, patch.spacing * 0.5)};
-			double hx0{0.0};
-			double hx1{0.0};
-			double hz0{0.0};
-			double hz1{0.0};
-			if (false == (surface(X - d, Z, hx0) && surface(X + d, Z, hx1) && surface(X, Z - d, hz0) && surface(X, Z + d, hz1)))
-				return glm::vec3{0.f, 1.f, 0.f};
-			return glm::vec3(glm::normalize(glm::dvec3{-(hx1 - hx0) / (2.0 * d), 1.0, -(hz1 - hz0) / (2.0 * d)}));
-		};
-		gfx::vertex_array vertices;
-		vertices.reserve(triangles.size());
-		for (auto const &point : triangles)
-		{
-			glm::dvec2 const local{point.x - patch.origin.x, point.z - patch.origin.y};
+			auto const &point{Body.outline[index]};
 			gfx::basic_vertex vertex;
-			vertex.position = glm::vec3(piece.point(point) - origin);
-			vertex.normal = piece.direction(normal_at(point.x, point.z));
-			vertex.texture = {static_cast<float>(glm::dot(local, along) / repeat), static_cast<float>(-glm::dot(local, across) / repeat)};
-			vertex.tangent = glm::vec4{piece.direction(glm::vec3{static_cast<float>(along.x), 0.f, static_cast<float>(along.y)}), 1.f};
+			vertex.position = glm::vec3(piece.point(glm::dvec3{point.x, Body.level, point.y}) - origin);
+			vertex.normal = piece.direction(glm::vec3{0.f, 1.f, 0.f});
+			vertex.texture = {static_cast<float>((point.x - centroid.x) / repeat), static_cast<float>((centroid.y - point.y) / repeat)};
+			vertex.tangent = glm::vec4{piece.direction(glm::vec3{1.f, 0.f, 0.f}), 1.f};
 			vertices.push_back(vertex);
+			reach = std::max(reach, glm::length(point - centroid));
 		}
-		water_shape entry;
-		entry.geometry = water_geometry(std::move(vertices));
-		if (entry.geometry.chunk == 0)
-			continue;
-		auto const reach{glm::length(high - low) * 0.5};
-		auto const [lowest, highest]{piece.box(glm::dvec3{low.x, bottom, low.y}, glm::dvec3{high.x, top, high.y})};
-		std::vector<world_vertex> bounds(2);
-		bounds[0].position = lowest;
-		bounds[1].position = highest;
-		scene::shape_node shape;
-		shape.make_terrain(material, std::move(bounds), origin);
-		shape.geometry(entry.geometry);
-		section.m_shapes.emplace_back(std::move(shape));
-		section.m_area.radius = std::max(section.m_area.radius, static_cast<float>(glm::length(section.m_area.center - placed) + reach));
-		entry.section = &section;
-		m_watershapes.push_back(entry);
+	water_shape entry;
+	entry.geometry = water_geometry(std::move(vertices));
+	if (entry.geometry.chunk == 0)
+		return;
+	// two bounding vertices give the shape its area, the triangles are in the geometry
+	auto const [lowest, highest]{piece.box(glm::dvec3{centroid.x - reach, Body.level, centroid.y - reach}, glm::dvec3{centroid.x + reach, Body.level, centroid.y + reach})};
+	std::vector<world_vertex> bounds(2);
+	bounds[0].position = lowest;
+	bounds[1].position = highest;
+	scene::shape_node shape;
+	shape.make_terrain(material, std::move(bounds), origin);
+	shape.geometry(entry.geometry);
+	if (translucent)
+	{
+		cell.m_shapestranslucent.emplace_back(std::move(shape));
+		cell.m_area.radius = std::max(cell.m_area.radius, static_cast<float>(glm::length(cell.m_area.center - placed) + reach));
+		cell.m_active = true;
+		entry.cell = &cell;
 	}
+	else
+	{
+		section.m_shapes.emplace_back(std::move(shape));
+	}
+	section.m_area.radius = std::max(section.m_area.radius, static_cast<float>(glm::length(section.m_area.center - placed) + reach));
+	entry.section = &section;
+	m_watershapes.push_back(entry);
+}
+
+bool terrain_streamer::patch_height(heightmap::surface_patch const &Patch, double const X, double const Z, double &Height) const
+{
+	auto const &patch{Patch};
+	if (false == patch.follow)
+	{
+		if (patch.height(X, Z, Height))
+			return true;
+		// past the grid: the nearest of its edge
+		return patch.height(std::clamp(X, patch.origin.x, patch.origin.x + (patch.columns - 1) * patch.spacing),
+		                    std::clamp(Z, patch.origin.y, patch.origin.y + (patch.rows - 1) * patch.spacing), Height);
+	}
+	if (false == height_at(X, Z, Height))
+		return false;
+	Height += patch.lift;
+	return true;
+}
+
+void terrain_streamer::build_patch(heightmap::surface_patch const &Patch)
+{
+	auto const surface = [&Patch, this](double const X, double const Z, double &Height) { return patch_height(Patch, X, Z, Height); };
+	bool missing{false};
+	auto const triangles{patch_triangles(Patch, surface, missing)};
+	// made of what has the ground loaded; waited for only where the ground is still to come, not where the terrain has none
+	if (missing && Patch.follow && waits_for_ground(Patch))
+		m_patchpending = true;
+	if (triangles.empty())
+		return;
+	glm::dvec2 low{std::numeric_limits<double>::max()};
+	glm::dvec2 high{-std::numeric_limits<double>::max()};
+	double bottom{std::numeric_limits<double>::max()};
+	double top{-std::numeric_limits<double>::max()};
+	for (auto const &point : triangles)
+	{
+		low = glm::min(low, glm::dvec2{point.x, point.z});
+		high = glm::max(high, glm::dvec2{point.x, point.z});
+		bottom = std::min(bottom, point.y);
+		top = std::max(top, point.y);
+	}
+	auto const middle{(low + high) * 0.5};
+	if (false == in_region(middle))
+		return;
+	auto const name{patchMaterial(Patch, m_manifest)};
+	auto const material{GfxRenderer->Fetch_Material(name)};
+	auto const *materialdata{GfxRenderer->Material(material)};
+	auto const repeat{patchRepeat(Patch.size, materialdata)};
+	glm::dvec3 const centre{middle.x, 0.5 * (bottom + top), middle.y};
+	auto const piece{piece_at(centre)};
+	auto const placed{piece.point(centre)};
+	auto &section{simulation::Region->section(placed)};
+	section.create_geometry();
+	auto const origin{section.m_area.center};
+	auto const angle{glm::radians(static_cast<double>(Patch.rotation))};
+	glm::dvec2 const along{std::cos(angle), std::sin(angle)};
+	glm::dvec2 const across{-along.y, along.x};
+	gfx::vertex_array vertices;
+	vertices.reserve(triangles.size());
+	for (auto const &point : triangles)
+	{
+		glm::dvec2 const local{point.x - Patch.origin.x, point.z - Patch.origin.y};
+		gfx::basic_vertex vertex;
+		vertex.position = glm::vec3(piece.point(point) - origin);
+		vertex.normal = piece.direction(surface_normal(surface, Patch.spacing, point.x, point.z));
+		vertex.texture = {static_cast<float>(glm::dot(local, along) / repeat), static_cast<float>(-glm::dot(local, across) / repeat)};
+		vertex.tangent = glm::vec4{piece.direction(glm::vec3{static_cast<float>(along.x), 0.f, static_cast<float>(along.y)}), 1.f};
+		vertices.push_back(vertex);
+	}
+	water_shape entry;
+	entry.geometry = water_geometry(std::move(vertices));
+	if (entry.geometry.chunk == 0)
+		return;
+	auto const reach{glm::length(high - low) * 0.5};
+	auto const [lowest, highest]{piece.box(glm::dvec3{low.x, bottom, low.y}, glm::dvec3{high.x, top, high.y})};
+	std::vector<world_vertex> bounds(2);
+	bounds[0].position = lowest;
+	bounds[1].position = highest;
+	scene::shape_node shape;
+	shape.make_terrain(material, std::move(bounds), origin);
+	shape.geometry(entry.geometry);
+	section.m_shapes.emplace_back(std::move(shape));
+	section.m_area.radius = std::max(section.m_area.radius, static_cast<float>(glm::length(section.m_area.center - placed) + reach));
+	entry.section = &section;
+	m_watershapes.push_back(entry);
 }
 
 void terrain_streamer::patches(std::vector<heightmap::surface_patch> Patches)
