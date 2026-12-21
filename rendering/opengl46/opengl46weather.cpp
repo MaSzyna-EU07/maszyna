@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/utilities.h"
 
 #include <format>
+#include <span>
 
 namespace
 {
@@ -183,7 +184,7 @@ void opengl46_weather::upload_header() const
 {
 	// the colours of the horizon are left alone when the gpu writes them
 	auto const size{m_state.horizon_on_gpu() ? offsetof(gl::weather_ubs, fog_horizon) : sizeof(gl::weather_ubs)};
-	m_weather_ubo->update(reinterpret_cast<uint8_t const *>(&m_state.block()), 0, static_cast<GLsizeiptr>(size));
+	m_weather_ubo->update(std::as_bytes(std::span{&m_state.block(), 1}).first(size), 0);
 	m_weather_ubo->bind_uniform();
 }
 
