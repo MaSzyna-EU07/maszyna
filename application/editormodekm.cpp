@@ -191,9 +191,8 @@ void km_tool::update()
 {
 	if (false == m_open)
 		return;
-	auto const &marks{kilometrage::marks()};
 	// after an undo the point edited may be gone
-	if (m_edited >= 0 && (m_edited >= static_cast<int>(marks.size()) || false == m_pick.has_value() || plan_distance(marks[m_edited].point, m_pick->point) > 0.5))
+	if (auto const &marks{kilometrage::marks()}; m_edited >= 0 && (m_edited >= static_cast<int>(marks.size()) || false == m_pick.has_value() || plan_distance(marks[m_edited].point, m_pick->point) > 0.5))
 		m_edited = -1;
 	if (false == m_drawn_once || kilometrage::revision() != m_revision)
 		refresh();
@@ -815,8 +814,7 @@ void km_tool::render_point_fields()
 		ImGui::EndTable();
 	}
 	auto const *axis{m_line.empty() ? nullptr : kilometrage::axis_of(m_line)};
-	auto const fixed{axis != nullptr && axis->anchors.size() > 1 && std::abs(axis->anchors.back().before - axis->anchors.front().before) > 1e-6};
-	if (false == fixed)
+	if (auto const fixed{axis != nullptr && axis->anchors.size() > 1 && std::abs(axis->anchors.back().before - axis->anchors.front().before) > 1e-6}; false == fixed)
 	{
 		int way{m_against ? 1 : 0};
 		if (segmented("##kmway", way, {{0, STR_C("Rise this way"), "The km rise the way the arrow at the point shows"}, {1, STR_C("Rise the other way"), "The km rise against the arrow"}}))

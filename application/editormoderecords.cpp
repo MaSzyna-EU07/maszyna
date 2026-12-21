@@ -473,8 +473,7 @@ std::optional<editor_mode::slip_set> editor_mode::slip_of(TTrack const &Track) c
 	auto const da{editor_track::end_direction(first, editor_track::point_kind::start)};
 	auto const dd{editor_track::end_direction(last, editor_track::point_kind::start)};
 	double alongfirst;
-	double alonglast;
-	if (false == geometry::lines_cross(a, da, d, dd, alongfirst, alonglast))
+	if (double alonglast; false == geometry::lines_cross(a, da, d, dd, alongfirst, alonglast))
 		return std::nullopt;
 	auto const crossing{a + da * alongfirst};
 	auto const inside{0.5 * glm::distance(a, crossing)};
