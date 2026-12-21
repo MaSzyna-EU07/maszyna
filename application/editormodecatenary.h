@@ -485,6 +485,9 @@ struct catenary_editor
 	void render_overlap_lift(catenary::chain const &chain, catenary_overlap const &overlap);
 	bool render_overlap(std::size_t const Chain, catenary::chain const *chain, catenary_overlap const &overlap);
 	void render_catenary_insulator(std::size_t const Chain);
+	// the pieces of render_catenary_insulator
+	bool render_insulator_place(std::size_t const Chain, catenary::chain const *chain, catenary::suspension const *data, std::string const &next, catenary::chain::section_insulator &own, bool &slid);
+	bool render_insulator_details(std::size_t const Chain, catenary::chain const *chain, catenary::suspension const *data, std::string const &next, catenary::chain &changed, bool &slid);
 	void render_catenary_shared(std::size_t const Chain);
 	void render_catenary_earthing_ui();
 	// the pieces of the earthing page (render_catenary_earthing_ui)

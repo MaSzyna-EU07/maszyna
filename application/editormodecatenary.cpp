@@ -13581,6 +13581,116 @@ void catenary_editor::render_catenary_cantilever_ui()
 // cantilevers on the console 4890, a cantilever of the messenger only by a pull-off of the wires): chain entry messenger_from
 // a section insulator in the middle of the span after the selected pole (towards the end of the chain): its kind, and the power source
 // of the spans after it (another section). Ceramic up to 45 km/h, resin faster (Glowacki); the spark and the models come later
+namespace
+{
+// resin or ceramic; true - changed
+bool insulator_kind_radio(catenary::chain::section_insulator &own)
+{
+	auto update{false};
+	auto ceramic{own.kind == "ceramic" ? 1 : 0};
+	ImGui::SameLine();
+	auto picked{ImGui::RadioButton(STR_C("resin"), &ceramic, 0)};
+	ImGui::SameLine();
+	picked |= ImGui::RadioButton(STR_C("ceramic"), &ceramic, 1);
+	if (picked)
+	{
+		own.kind = ceramic == 1 ? "ceramic" : "resin";
+		update = true;
+	}
+	return update;
+}
+
+// its texture: by the state of the wires of the chain, or by hand - e.g. replaced with a new one (Jan 2026-12-02); true - changed
+bool insulator_skin_combo(catenary::chain::section_insulator &own)
+{
+	auto update{false};
+	std::array<std::string, 5> const skins{"", "siec_trakcyjna/siec_new", "siec_trakcyjna/siec_used", "siec_trakcyjna/siec_old", "siec_trakcyjna/siec_extreme"};
+	std::array<std::string, 5> const labels{STR("By the state of the wires"), STR("New"), STR("Used"), STR("Old"), STR("Extreme")};
+	auto const current{std::ranges::find(skins, own.skin)};
+	auto const shown{current != skins.end() ? static_cast<std::size_t>(current - skins.begin()) : 0};
+	if (ImGui::BeginCombo(STR_C("Insulator texture"), labels[shown].c_str()))
+	{
+		for (std::size_t k = 0; k < skins.size(); ++k)
+			if (ImGui::Selectable(labels[k].c_str(), k == shown) && k != shown)
+			{
+				own.skin = skins[k];
+				update = true;
+			}
+		ImGui::EndCombo();
+	}
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("%s", STR_C("By default the section insulator wears like the wires of its chain (new, used, tarnished); set it by hand where it was replaced or differs"));
+	return update;
+}
+
+// the length of the span from the pole to the next one of the chain (0 where the wires aren't known)
+double insulator_span_length(std::size_t const Chain, catenary::suspension const *data, std::string const &next)
+{
+	double length{0.0};
+	for (std::size_t index = 0; index < catenary_scene_size(); ++index)
+		if (auto const *other{catenary_scene_get(index)}; other != nullptr && other->name == next && other->has_at && data->has_at && catenary_scene_file_of(index) == catenary_chain_file(Chain))
+			length = glm::length(glm::dvec3{other->at[0] - data->at[0], other->at[1] - data->at[1], other->at[2] - data->at[2]});
+	return length;
+}
+} // namespace
+
+// where in the span: from this pole, by default in the middle; true - put in the middle, Slid - moved with the slider
+bool catenary_editor::render_insulator_place(std::size_t const Chain, catenary::chain const *chain, catenary::suspension const *data, std::string const &next, catenary::chain::section_insulator &own, bool &slid)
+{
+	auto &tool{m_catenary};
+	auto update{false};
+	auto const length{insulator_span_length(Chain, data, next)};
+	if (length > 2.0)
+	{
+		auto at{static_cast<float>(own.at < 0.0 ? 0.5 * length : std::min(own.at, length))};
+		ImGui::PushItemWidth(140.0f);
+		auto const moved{ImGui::SliderFloat(format(STR_C("From %s (m)"), data->name.c_str()).c_str(), &at, 1.0f, static_cast<float>(length - 1.0), "%.2f")};
+		// one step of the undo for the whole drag: taken when the slider is grabbed
+		if (ImGui::IsItemActivated())
+			tool.undo.emplace_back(++tool.group, true, Chain, std::nullopt, *chain, false);
+		if (moved)
+		{
+			own.at = snapped(at, 0.01f);
+			slid = true;
+		}
+		ImGui::PopItemWidth();
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip("%s", STR_C("Where the section insulator is in the span, from this pole along the wires. Ctrl+click types a value"));
+		ImGui::SameLine();
+		ImGui::BeginDisabled(own.at < 0.0);
+		if (ImGui::SmallButton(STR_C("in the middle")))
+		{
+			own.at = -1.0;
+			update = true;
+		}
+		ImGui::EndDisabled();
+	}
+	return update;
+}
+
+// the kind, the power source after it, the texture and the place of the section insulator; true - changed
+bool catenary_editor::render_insulator_details(std::size_t const Chain, catenary::chain const *chain, catenary::suspension const *data, std::string const &next, catenary::chain &changed, bool &slid)
+{
+	auto update{false};
+	auto &own{*std::ranges::find_if(changed.insulators, [&](auto const &Insulator) { return Insulator.after == data->name; })};
+	if (insulator_kind_radio(own))
+		update = true;
+	std::array<char, 64> power{};
+	*std::format_to_n(power.data(), sizeof(power) - 1, "{}", own.power.c_str()).out = '\0';
+	ImGui::PushItemWidth(140.0f);
+	if (catenary_power_combo(STR_C("Power source after it"), power.data(), sizeof(power)))
+	{
+		own.power = power.data();
+		update = true;
+	}
+	if (insulator_skin_combo(own))
+		update = true;
+	ImGui::PopItemWidth();
+	if (render_insulator_place(Chain, chain, data, next, own, slid))
+		update = true;
+	return update;
+}
+
 void catenary_editor::render_catenary_insulator(std::size_t const Chain)
 {
 	auto &tool{m_catenary};
@@ -13609,79 +13719,8 @@ void catenary_editor::render_catenary_insulator(std::size_t const Chain)
 	if (ImGui::IsItemHovered())
 		ImGui::SetTooltip("%s", STR_C("A section insulator in the span after this pole, in its middle or where set below: the spans after it can take another power source (another section). Placeholder shapes until the models are made"));
 	if (has && existing != chain->insulators.end())
-	{
-		auto &own{*std::ranges::find_if(changed.insulators, [&](auto const &Insulator) { return Insulator.after == data->name; })};
-		auto ceramic{own.kind == "ceramic" ? 1 : 0};
-		ImGui::SameLine();
-		auto picked{ImGui::RadioButton(STR_C("resin"), &ceramic, 0)};
-		ImGui::SameLine();
-		picked |= ImGui::RadioButton(STR_C("ceramic"), &ceramic, 1);
-		if (picked)
-		{
-			own.kind = ceramic == 1 ? "ceramic" : "resin";
+		if (render_insulator_details(Chain, chain, data, *(found + 1), changed, slid))
 			update = true;
-		}
-		std::array<char, 64> power{};
-		*std::format_to_n(power.data(), sizeof(power) - 1, "{}", own.power.c_str()).out = '\0';
-		ImGui::PushItemWidth(140.0f);
-		if (catenary_power_combo(STR_C("Power source after it"), power.data(), sizeof(power)))
-		{
-			own.power = power.data();
-			update = true;
-		}
-		// its texture: by the state of the wires of the chain, or by hand - e.g. replaced with a new one (Jan 2026-12-02)
-		{
-			std::array<std::string, 5> const skins{"", "siec_trakcyjna/siec_new", "siec_trakcyjna/siec_used", "siec_trakcyjna/siec_old", "siec_trakcyjna/siec_extreme"};
-			std::array<std::string, 5> const labels{STR("By the state of the wires"), STR("New"), STR("Used"), STR("Old"), STR("Extreme")};
-			auto const current{std::ranges::find(skins, own.skin)};
-			auto const shown{current != skins.end() ? static_cast<std::size_t>(current - skins.begin()) : 0};
-			if (ImGui::BeginCombo(STR_C("Insulator texture"), labels[shown].c_str()))
-			{
-				for (std::size_t k = 0; k < skins.size(); ++k)
-					if (ImGui::Selectable(labels[k].c_str(), k == shown) && k != shown)
-					{
-						own.skin = skins[k];
-						update = true;
-					}
-				ImGui::EndCombo();
-			}
-			if (ImGui::IsItemHovered())
-				ImGui::SetTooltip("%s", STR_C("By default the section insulator wears like the wires of its chain (new, used, tarnished); set it by hand where it was replaced or differs"));
-		}
-		ImGui::PopItemWidth();
-		// where in the span: from this pole, by default in the middle
-		{
-			double length{0.0};
-			for (std::size_t index = 0; index < catenary_scene_size(); ++index)
-				if (auto const *other{catenary_scene_get(index)}; other != nullptr && other->name == *(found + 1) && other->has_at && data->has_at && catenary_scene_file_of(index) == catenary_chain_file(Chain))
-					length = glm::length(glm::dvec3{other->at[0] - data->at[0], other->at[1] - data->at[1], other->at[2] - data->at[2]});
-			if (length > 2.0)
-			{
-				auto at{static_cast<float>(own.at < 0.0 ? 0.5 * length : std::min(own.at, length))};
-				ImGui::PushItemWidth(140.0f);
-				auto const moved{ImGui::SliderFloat(format(STR_C("From %s (m)"), data->name.c_str()).c_str(), &at, 1.0f, static_cast<float>(length - 1.0), "%.2f")};
-				// one step of the undo for the whole drag: taken when the slider is grabbed
-				if (ImGui::IsItemActivated())
-					tool.undo.emplace_back(++tool.group, true, Chain, std::nullopt, *chain, false);
-				if (moved)
-				{
-					own.at = snapped(at, 0.01f);
-					slid = true;
-				}
-				ImGui::PopItemWidth();
-				if (ImGui::IsItemHovered())
-					ImGui::SetTooltip("%s", STR_C("Where the section insulator is in the span, from this pole along the wires. Ctrl+click types a value"));
-				ImGui::SameLine();
-				ImGui::BeginDisabled(own.at < 0.0);
-				if (ImGui::SmallButton(STR_C("in the middle")))
-				{
-					own.at = -1.0;
-					update = true;
-				}
-				ImGui::EndDisabled();
-			}
-		}
-	}
 	ImGui::PopID();
 	if (update)
 	{
