@@ -507,7 +507,7 @@ terrain_answer ask_terrain(std::string const &Options, std::vector<std::uint8_t>
 	write_sources("terrain case wcs crs=2180 offset=0 url=" + url + " " + Options + "\n");
 	write_bytes(cached("case", url, ".tif"), File);
 	editor_http::client client;
-	std::vector<float> heights(36, Start);
+	std::vector heights(36, Start);
 	std::string error;
 	auto const ok{editor_foreign::terrain(client, 500000.0, 400000.0, 1.0, 6, 6, heights, -100.f, error, [] { return false; })};
 	return {ok, error, rounded_values(heights)};
@@ -1036,7 +1036,7 @@ tile_answer ask_tiles(tile_case const &Case)
 	std::string error;
 	if (Case.terrain)
 	{
-		std::vector<float> heights(static_cast<std::size_t>(Case.pixels) * Case.rows, -101.f);
+		std::vector heights(static_cast<std::size_t>(Case.pixels) * Case.rows, -101.f);
 		auto const ok{editor_foreign::terrain(client, west, north, Case.pixel, Case.pixels, Case.rows, heights, -100.f, error, stop)};
 		return {ok, error, rounded_values(heights)};
 	}
