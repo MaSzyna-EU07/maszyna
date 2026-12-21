@@ -2353,11 +2353,11 @@ private:
             auto const &arm { arms[ index ] };
             auto const *armpart { m_catalog.part( arm.part ) };
             if( armpart == nullptr ) { continue; }
-            auto const &hold { armpart->points.at( "holder" ) };
+            auto const &[ holdY, holdZ ] { armpart->points.at( "holder" ) };
             auto const foundx { armpart->points_x.find( "holder" ) };
             auto const holdx { foundx != armpart->points_x.end() ? foundx->second : 0.0 };
             std::array<double, 3> to;
-            placed_point( arm, holdx, hold.first, hold.second, to );
+            placed_point( arm, holdx, holdY, holdZ, to );
             put_cord( ( index == 0 ? rope : std::format( "{}.{}", rope, index + 1 ) ), cord, from, to, true );
         }
     }
@@ -2382,10 +2382,10 @@ private:
             auto const &arm { arms[ index ] };
             auto const *armpart { m_catalog.part( arm.part ) };
             if( armpart == nullptr ) { continue; }
-            auto const &nominal { armpart->points.at( "cord_nom" ) };
+            auto const &[ nominalY, nominalZ ] { armpart->points.at( "cord_nom" ) };
             auto const foundx { armpart->points_x.find( "cord_nom" ) };
             std::array<double, 3> at;
-            placed_point( arm, ( foundx != armpart->points_x.end() ? foundx->second : 0.0 ), nominal.first, nominal.second, at );
+            placed_point( arm, ( foundx != armpart->points_x.end() ? foundx->second : 0.0 ), nominalY, nominalZ, at );
             auto clampplacement { arm };
             clampplacement.role = std::format( "{}.{}", clamprole, index + 1 );
             clampplacement.part = clamp.name;
