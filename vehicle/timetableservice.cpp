@@ -15,11 +15,12 @@ http://mozilla.org/MPL/2.0/.
 namespace timetable {
 
 bool opens_doors(physics::Vehicle const &Vehicle, service_flags const &Flags) {
+	using enum control_t;
 	switch (Vehicle.Doors.open_control) {
-		case control_t::conductor:
-		case control_t::driver:
+		case conductor:
+		case driver:
 			return true;
-		case control_t::mixed:
+		case mixed:
 			// left to the passengers, unless the timetable has the driver open them all
 			return Flags.central_doors == tristate::yes;
 		default:

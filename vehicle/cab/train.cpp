@@ -160,24 +160,25 @@ namespace
 // the lights of the train as the controller sees it; without the controller, the ones of the occupied vehicle
 void insertTrainLights(dictionary_source &Dict, physics::Vehicle const &Occupied, TController const *const controller, VehicleEnd const CabEnd)
 {
+	using enum VehicleEnd;
 	if (controller)
 	{
-		auto const cabmodifier{CabEnd == VehicleEnd::front ? 1 : -1};
+		auto const cabmodifier{CabEnd == front ? 1 : -1};
 		auto const traindirection{controller->Direction() * cabmodifier};
-		auto const *frontvehicle{controller->Vehicle(traindirection >= 0 ? VehicleEnd::front : VehicleEnd::rear)};
-		auto const *rearvehicle{controller->Vehicle(traindirection >= 0 ? VehicleEnd::rear : VehicleEnd::front)};
+		auto const *frontvehicle{controller->Vehicle(traindirection >= 0 ? front : rear)};
+		auto const *rearvehicle{controller->Vehicle(traindirection >= 0 ? rear : front)};
 		auto const frontvehicledirection{(frontvehicle->DirectionGet() == controller->Vehicle()->DirectionGet() ? 1 : -1)};
 		auto const rearvehicledirection{(rearvehicle->DirectionGet() == controller->Vehicle()->DirectionGet() ? 1 : -1)};
-		auto const fronttrainlights{frontvehicle->physics->LitLights()[frontvehicledirection * cabmodifier >= 0 ? VehicleEnd::front : VehicleEnd::rear]};
-		auto const reartrainlights{rearvehicle->physics->LitLights()[rearvehicledirection * cabmodifier >= 0 ? VehicleEnd::rear : VehicleEnd::front]};
+		auto const fronttrainlights{frontvehicle->physics->LitLights()[frontvehicledirection * cabmodifier >= 0 ? front : rear]};
+		auto const reartrainlights{rearvehicle->physics->LitLights()[rearvehicledirection * cabmodifier >= 0 ? rear : front]};
 		Dict.insert("lights_train_front", fronttrainlights);
 		Dict.insert("lights_train_rear", reartrainlights);
 	}
 	else
 	{
 		// fallback, in the unlikely case we lose the controller
-		Dict.insert("lights_train_front", Occupied.LitLights()[VehicleEnd::front]);
-		Dict.insert("lights_train_rear", Occupied.LitLights()[VehicleEnd::rear]);
+		Dict.insert("lights_train_front", Occupied.LitLights()[front]);
+		Dict.insert("lights_train_rear", Occupied.LitLights()[rear]);
 	}
 }
 
@@ -442,6 +443,7 @@ void TTrain::SetRadioChannel(int const Channel)
 
 TTrain::state_t TTrain::get_state() const
 {
+	using enum VehicleSide;
 
 	return {
 	    btLampkaSHP.GetValue(),
@@ -478,10 +480,10 @@ TTrain::state_t TTrain::get_state() const
 	    btLampkaNapNastHam.GetValue(),
 	    occupied->DirActive > 0,
 	    occupied->DirActive < 0,
-	    occupied->Doors.instances[occupied->CabOccupied() < 0 ? VehicleSide::right : VehicleSide::left].open_permit,
-	    occupied->Doors.instances[occupied->CabOccupied() < 0 ? VehicleSide::right : VehicleSide::left].is_open,
-	    occupied->Doors.instances[occupied->CabOccupied() < 0 ? VehicleSide::left : VehicleSide::right].open_permit,
-	    occupied->Doors.instances[occupied->CabOccupied() < 0 ? VehicleSide::left : VehicleSide::right].is_open,
+	    occupied->Doors.instances[occupied->CabOccupied() < 0 ? right : left].open_permit,
+	    occupied->Doors.instances[occupied->CabOccupied() < 0 ? right : left].is_open,
+	    occupied->Doors.instances[occupied->CabOccupied() < 0 ? left : right].open_permit,
+	    occupied->Doors.instances[occupied->CabOccupied() < 0 ? left : right].is_open,
 	    occupied->Doors.step_enabled,
 	    occupied->lowVoltage.Is24vAvailable(),
 	    0,
@@ -571,15 +573,16 @@ void TTrain::set_paired_open_motor_connectors_button(bool const State)
 
 	if (controlled->TrainType() == train_type::et41 || controlled->TrainType() == train_type::et42)
 	{
+		using enum VehicleEnd;
 		// crude implementation of the button affecting entire unit for multi-unit engines
 		// TODO: rework it into part of standard command propagation system
-		if (controlled->Couplers[VehicleEnd::front].Connected != nullptr && true == controlled->Couplers[VehicleEnd::front].CouplingFlag.HasAll(Coupling::permanent))
+		if (controlled->Couplers[front].Connected != nullptr && true == controlled->Couplers[front].CouplingFlag.HasAll(Coupling::permanent))
 		{
-			controlled->Couplers[VehicleEnd::front].Connected->lineContactors.ForceOpen(State);
+			controlled->Couplers[front].Connected->lineContactors.ForceOpen(State);
 		}
-		if (controlled->Couplers[VehicleEnd::rear].Connected != nullptr && true == controlled->Couplers[VehicleEnd::rear].CouplingFlag.HasAll(Coupling::permanent))
+		if (controlled->Couplers[rear].Connected != nullptr && true == controlled->Couplers[rear].CouplingFlag.HasAll(Coupling::permanent))
 		{
-			controlled->Couplers[VehicleEnd::rear].Connected->lineContactors.ForceOpen(State);
+			controlled->Couplers[rear].Connected->lineContactors.ForceOpen(State);
 		}
 	}
 }
