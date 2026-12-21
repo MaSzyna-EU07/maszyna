@@ -410,8 +410,7 @@ std::string CachePatch::wholeIncludes() const {
 }
 
 void CachePatch::patchOne(PatchedPart &Part) const {
-	auto const &listed{blocks.segments[Part.segment]};
-	if (listed.shared == 0)
+	if (auto const &listed{blocks.segments[Part.segment]}; listed.shared == 0)
 		Part.before = blocks.inline_tapes.substr(inlineOffsets[Part.segment], static_cast<std::size_t>(listed.size));
 	else if (auto const failure{world_logic_cache::read_shared_segment(segmentFolder, request.engine, listed.shared, listed.size, Part.before)}; !failure.empty()) {
 		Part.failure = failure;
