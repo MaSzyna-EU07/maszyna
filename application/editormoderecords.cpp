@@ -379,6 +379,16 @@ std::optional<switch_store::record> slip_record_of(TTrack const &Track)
 	return known;
 }
 
+// the tracks joined to the part at the point, where it is near the crossing, added to the parts not having them yet
+void add_joined_inside(std::vector<TTrack *> &Parts, TTrack const &Part, glm::dvec3 const &Position, glm::dvec2 const &Crossing, double const Inside)
+{
+	if (glm::distance(plan_of(Position), Crossing) > Inside)
+		return;
+	for (auto const &[other, point] : editor_track::connected_points(Part, Position))
+		if (false == other->m_editorremoved && std::ranges::find(Parts, other) == Parts.end())
+			Parts.push_back(other);
+}
+
 // the switches of the slip and the tracks joined to them inside it: the joints of its tracks near the crossing are inside the slip
 std::vector<TTrack *> slip_parts_of(std::vector<TTrack *> const &Switches, glm::dvec2 const &Crossing, double const Inside)
 {
@@ -386,14 +396,7 @@ std::vector<TTrack *> slip_parts_of(std::vector<TTrack *> const &Switches, glm::
 	for (std::size_t i = 0; i < parts.size(); ++i)
 		for (auto const &path : parts[i]->m_paths)
 			for (auto const index : {segment_data::point::start, segment_data::point::end})
-			{
-				auto const &position{path.points[index]};
-				if (glm::distance(plan_of(position), Crossing) > Inside)
-					continue;
-				for (auto const &[other, point] : editor_track::connected_points(*parts[i], position))
-					if (false == other->m_editorremoved && std::ranges::find(parts, other) == parts.end())
-						parts.push_back(other);
-			}
+				add_joined_inside(parts, *parts[i], path.points[index], Crossing, Inside);
 	return parts;
 }
 
