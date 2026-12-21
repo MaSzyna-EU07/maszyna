@@ -695,6 +695,13 @@ struct catenary_editor
 	void render_catenary_dismantled_ui(std::size_t Index, catenary::suspension const &Data);
 	void render_disconnector_lead_sliders(std::size_t Index, catenary::disconnector const &Data) const;
 	void render_disconnector_row(std::size_t Index, catenary::disconnector const &Data);
+	// the pieces of render_disconnector_row
+	void render_disconnector_name(std::size_t const Index, catenary::disconnector const &Data);
+	void render_disconnector_number_state(std::size_t const Index, catenary::disconnector const &Data);
+	void render_disconnector_card_on(std::size_t const Index, catenary::disconnector const &Data);
+	void render_disconnector_cable(std::size_t const Index, catenary::disconnector const &Data);
+	void render_disconnector_placement(std::size_t const Index, catenary::disconnector const &Data);
+	void render_disconnector_ends(std::size_t const Index, catenary::disconnector const &Data);
 	void render_new_disconnector();
 	// the pieces of render_new_disconnector
 	void render_disconnector_end(char const *Id, char const *Label, std::string const &file, std::string &Chain, std::string &Point);

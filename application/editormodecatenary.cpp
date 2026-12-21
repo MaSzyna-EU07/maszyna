@@ -8611,26 +8611,10 @@ void catenary_editor::render_catenary_power_ui()
 }
 
 // one disconnector of the Power page: folded to a line (name, number, state, its ends), unfolded with all its settings
-void catenary_editor::render_disconnector_row(std::size_t const Index, catenary::disconnector const &Data)
+// the name (the user 2026-12-13): the outlets of the substations pointing at it follow, the events of the scenery don't
+void catenary_editor::render_disconnector_name(std::size_t const Index, catenary::disconnector const &Data)
 {
 	auto &tool{m_catenary};
-	std::array const states{STR_C("closed"), STR_C("open"), STR_C("earthed")};
-	ImGui::PushID(static_cast<int>(Index) + 500000);
-	auto const chosen{tool.disconnector_selected == static_cast<int>(Index)};
-	if (chosen)
-		ImGui::SetNextItemOpen(true, ImGuiCond_Appearing);
-	auto const numbered{Data.number.empty() ? std::string{} : " (" + Data.number + ")"};
-	auto const to{Data.to_chain == "cable" ? STR("feeder cable") : Data.to_chain + "." + Data.to_point};
-	auto const open{ImGui::TreeNodeEx("##row", chosen ? ImGuiTreeNodeFlags_Selected : ImGuiTreeNodeFlags_None, "%s%s  %s  %s.%s - %s", Data.name.c_str(), numbered.c_str(),
-	                                  states[std::clamp(Data.state, 0, 2)], Data.from_chain.c_str(), Data.from_point.c_str(), to.c_str())};
-	if (ImGui::IsItemClicked())
-		tool.disconnector_selected = static_cast<int>(Index);
-	if (false == open)
-	{
-		ImGui::PopID();
-		return;
-	}
-	// the name (the user 2026-12-13): the outlets of the substations pointing at it follow, the events of the scenery don't
 	std::array<char, 64> name{};
 	*std::format_to_n(name.data(), static_cast<std::ptrdiff_t>(name.size()) - 1, "{}", Data.name.c_str()).out = '\0';
 	ImGui::SetNextItemWidth(160.0f);
@@ -8643,6 +8627,13 @@ void catenary_editor::render_disconnector_row(std::size_t const Index, catenary:
 	}
 	if (ImGui::IsItemHovered())
 		ImGui::SetTooltip("%s", STR_C("Enter takes it: the outlets of the substations pointing at it follow; the events of the scenery switching it by name don't"));
+}
+
+// the number from the sectioning plan and the state
+void catenary_editor::render_disconnector_number_state(std::size_t const Index, catenary::disconnector const &Data)
+{
+	auto &tool{m_catenary};
+	std::array const states{STR_C("closed"), STR_C("open"), STR_C("earthed")};
 	ImGui::PushItemWidth(70.0f);
 	std::array<char, 32> number{};
 	*std::format_to_n(number.data(), sizeof(number) - 1, "{}", Data.number.c_str()).out = '\0';
@@ -8668,7 +8659,11 @@ void catenary_editor::render_disconnector_row(std::size_t const Index, catenary:
 	ImGui::PopItemWidth();
 	if (ImGui::IsItemHovered())
 		ImGui::SetTooltip("%s", STR_C("Closed: both sides connected. Open: a break. Earthed: a break and the side \"to\" shorted to the rails - on a live section the breakers of its power source trip"));
-	// the assembly on the pole (cards 83-0661...0677, for now drawn as placeholders) and the feeder cable (0655)
+}
+
+// the assembly on the pole (cards 83-0661...0677, for now drawn as placeholders) and the pole it stands on
+void catenary_editor::render_disconnector_card_on(std::size_t const Index, catenary::disconnector const &Data)
+{
 	auto card{disconnector_card_index(Data.card)};
 	ImGui::PushItemWidth(80.0f);
 	if (ImGui::Combo(STR_C("Card"), &card, kDisconnectorCards.data(), static_cast<int>(kDisconnectorCards.size())))
@@ -8693,7 +8688,29 @@ void catenary_editor::render_disconnector_row(std::size_t const Index, catenary:
 	ImGui::PopItemWidth();
 	if (ImGui::IsItemHovered())
 		ImGui::SetTooltip("%s", STR_C("The suspension on whose pole the disconnector stands (empty - the pole of the side \"from\"; a drop of a gantry - on its nearer leg). Enter takes it"));
-	ImGui::SameLine();
+}
+
+namespace
+{
+// back to the chain: the next pole of the chain "from" (the last one - the one before it), not the same point, which
+// would bridge nothing (the user 2026-12-13)
+void disconnector_back_to_chain(std::size_t const Index, catenary::disconnector const &Data, catenary::disconnector &changed)
+{
+	changed.to_chain = Data.from_chain;
+	changed.to_point = Data.from_point;
+	catenary::chain const *chain{nullptr};
+	for (std::size_t k = 0; k < catenary_chain_size() && chain == nullptr; ++k)
+		if (auto const *item{catenary_chain_get(k)}; item != nullptr && item->name == Data.from_chain && catenary_chain_file(k) == catenary_disconnector_file(Index))
+			chain = item;
+	if (chain != nullptr && chain->suspensions.size() >= 2)
+		if (auto const listed{std::ranges::find(chain->suspensions, Data.from_point)}; listed != chain->suspensions.end())
+			changed.to_point = listed + 1 != chain->suspensions.end() ? *(listed + 1) : *(listed - 1);
+}
+} // namespace
+
+// the side "to" the cable of the feeder, or back to the chain
+void catenary_editor::render_disconnector_cable(std::size_t const Index, catenary::disconnector const &Data)
+{
 	auto cable{Data.to_chain == "cable"};
 	if (ImGui::Checkbox(STR_C("Feeder cable"), &cable))
 	{
@@ -8705,32 +8722,17 @@ void catenary_editor::render_disconnector_row(std::size_t const Index, catenary:
 		}
 		else if (Data.to_chain == "cable")
 		{
-			// back to the chain: the next pole of the chain "from" (the last one - the one before it), not the same point, which
-			// would bridge nothing (the user 2026-12-13)
-			changed.to_chain = Data.from_chain;
-			changed.to_point = Data.from_point;
-			catenary::chain const *chain{nullptr};
-			for (std::size_t k = 0; k < catenary_chain_size() && chain == nullptr; ++k)
-				if (auto const *item{catenary_chain_get(k)}; item != nullptr && item->name == Data.from_chain && catenary_chain_file(k) == catenary_disconnector_file(Index))
-					chain = item;
-			if (chain != nullptr && chain->suspensions.size() >= 2)
-				if (auto const listed{std::ranges::find(chain->suspensions, Data.from_point)}; listed != chain->suspensions.end())
-					changed.to_point = listed + 1 != chain->suspensions.end() ? *(listed + 1) : *(listed - 1);
+			disconnector_back_to_chain(Index, Data, changed);
 		}
 		catenary_disconnector_update(Index, changed);
 	}
 	if (ImGui::IsItemHovered())
 		ImGui::SetTooltip("%s", STR_C("Cards 0655/0656 (old 0617): the side \"to\" is the cable of the feeder, down the pole"));
-	ImGui::SameLine();
-	if (ImGui::SmallButton(STR_C("Remove")))
-	{
-		catenary_disconnector_remove(Index);
-		if (tool.disconnector_selected == static_cast<int>(Index))
-			tool.disconnector_selected = -1;
-		ImGui::TreePop();
-		ImGui::PopID();
-		return;
-	}
+}
+
+// a bridge of nothing, the leads along the span, the side of the pole
+void catenary_editor::render_disconnector_placement(std::size_t const Index, catenary::disconnector const &Data)
+{
 	// "from" and "to" at the same point bridge the section insulator at it (the user 2026-12-13), without one nothing
 	if (Data.from_chain == Data.to_chain && Data.from_point == Data.to_point && false == catenary_chain_insulator_at(catenary_disconnector_file(Index), Data.from_chain, Data.from_point))
 		ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), "%s", STR_C("\"from\" and \"to\" are the same point: this disconnector bridges nothing"));
@@ -8751,22 +8753,63 @@ void catenary_editor::render_disconnector_row(std::size_t const Index, catenary:
 		if (ImGui::IsItemHovered())
 			ImGui::SetTooltip("%s", STR_C("A disconnector along the track stands on a side of its pole: this puts it on the other side. One across the track stands behind the pole"));
 	}
-	// its ends: the chain and the pole of each, picked from the lists (the user 2026-12-13: no more removing and placing anew)
+}
+
+// its ends: the chain and the pole of each, picked from the lists (the user 2026-12-13: no more removing and placing anew)
+void catenary_editor::render_disconnector_ends(std::size_t const Index, catenary::disconnector const &Data)
+{
+	auto changed{Data};
+	auto const file{catenary_disconnector_file(Index)};
+	ImGui::TextUnformatted(STR_C("From"));
+	ImGui::SameLine();
+	auto moved{chain_point_picker("from", file, changed.from_chain, changed.from_point)};
+	if (Data.to_chain != "cable")
 	{
-		auto changed{Data};
-		auto const file{catenary_disconnector_file(Index)};
-		ImGui::TextUnformatted(STR_C("From"));
+		ImGui::TextUnformatted(STR_C("To"));
 		ImGui::SameLine();
-		auto moved{chain_point_picker("from", file, changed.from_chain, changed.from_point)};
-		if (Data.to_chain != "cable")
-		{
-			ImGui::TextUnformatted(STR_C("To"));
-			ImGui::SameLine();
-			moved |= chain_point_picker("to", file, changed.to_chain, changed.to_point);
-		}
-		if (moved)
-			catenary_disconnector_update(Index, changed);
+		moved |= chain_point_picker("to", file, changed.to_chain, changed.to_point);
 	}
+	if (moved)
+		catenary_disconnector_update(Index, changed);
+}
+
+void catenary_editor::render_disconnector_row(std::size_t const Index, catenary::disconnector const &Data)
+{
+	auto &tool{m_catenary};
+	std::array const states{STR_C("closed"), STR_C("open"), STR_C("earthed")};
+	ImGui::PushID(static_cast<int>(Index) + 500000);
+	auto const chosen{tool.disconnector_selected == static_cast<int>(Index)};
+	if (chosen)
+		ImGui::SetNextItemOpen(true, ImGuiCond_Appearing);
+	auto const numbered{Data.number.empty() ? std::string{} : " (" + Data.number + ")"};
+	auto const to{Data.to_chain == "cable" ? STR("feeder cable") : Data.to_chain + "." + Data.to_point};
+	auto const open{ImGui::TreeNodeEx("##row", chosen ? ImGuiTreeNodeFlags_Selected : ImGuiTreeNodeFlags_None, "%s%s  %s  %s.%s - %s", Data.name.c_str(), numbered.c_str(),
+	                                  states[std::clamp(Data.state, 0, 2)], Data.from_chain.c_str(), Data.from_point.c_str(), to.c_str())};
+	if (ImGui::IsItemClicked())
+		tool.disconnector_selected = static_cast<int>(Index);
+	if (false == open)
+	{
+		ImGui::PopID();
+		return;
+	}
+	render_disconnector_name(Index, Data);
+	render_disconnector_number_state(Index, Data);
+	// the assembly on the pole (cards 83-0661...0677, for now drawn as placeholders) and the feeder cable (0655)
+	render_disconnector_card_on(Index, Data);
+	ImGui::SameLine();
+	render_disconnector_cable(Index, Data);
+	ImGui::SameLine();
+	if (ImGui::SmallButton(STR_C("Remove")))
+	{
+		catenary_disconnector_remove(Index);
+		if (tool.disconnector_selected == static_cast<int>(Index))
+			tool.disconnector_selected = -1;
+		ImGui::TreePop();
+		ImGui::PopID();
+		return;
+	}
+	render_disconnector_placement(Index, Data);
+	render_disconnector_ends(Index, Data);
 	ImGui::TreePop();
 	ImGui::PopID();
 }
