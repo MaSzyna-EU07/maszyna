@@ -108,7 +108,8 @@ struct tiff
 		tie_point,
 		matrix,
 		none
-	} placed{placement::tie_point};
+	};
+	placement placed{placement::tie_point};
 	double x{499998.0}; // of the outer corner of the north-west pixel
 	double y{400002.0};
 	double step{1.0};
