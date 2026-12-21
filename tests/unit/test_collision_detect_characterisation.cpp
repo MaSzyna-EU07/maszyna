@@ -9,6 +9,7 @@
 #include <format>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 // characterisation of physics::Vehicle::CollisionDetect (physics/components/collisions.cpp): two vehicles meeting, with each
@@ -25,7 +26,7 @@ namespace {
 
 template <typename Type_> class setting {
 public:
-	setting(Type_ &Value, Type_ const Wanted) : m_value{Value}, m_previous{Value} { m_value = Wanted; }
+	setting(Type_ &Value, Type_ const Wanted) : m_value{Value}, m_previous{std::exchange(Value, Wanted)} {}
 	~setting() { m_value = m_previous; }
 	setting(setting const &) = delete;
 	setting &operator=(setting const &) = delete;
