@@ -268,7 +268,7 @@ class Model
 	Geometry indexChunk;
 	std::vector<bool> written;
 	std::string text;
-	bool module{true}; // a module made to be taken in: a nought on the diagonal of a root's transform is its (p2)
+	bool takenIn{true}; // a module made to be taken in: a nought on the diagonal of a root's transform is its (p2)
 };
 
 bool Model::Read(std::string &Error)
@@ -453,7 +453,7 @@ std::string Model::transformText(Submodel const &Sub, bool const Turned, bool co
 		for (std::size_t column = 0; column < 4; ++column)
 		{
 			auto const index{row * 4 + column};
-			auto const mirroring{module && IsRoot && row == column && row < 3 && std::abs(matrix[index]) < 1e-6f};
+			auto const mirroring{takenIn && IsRoot && row == column && row < 3 && std::abs(matrix[index]) < 1e-6f};
 			out += " " + (mirroring ? std::string{"(p2)"} : number(matrix[index]));
 		}
 		out += "\n";
@@ -592,7 +592,7 @@ void Model::writeLight(Submodel const &Sub, std::string_view const Transform)
 
 std::optional<std::string> Model::Text(std::string_view const Root, bool const Module, std::string &Error)
 {
-	module = Module;
+	takenIn = Module;
 	written.assign(submodels.size(), false);
 	text.clear();
 	if (false == writeChain(0, Root, true, true, Error))
