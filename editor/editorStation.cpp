@@ -1494,8 +1494,10 @@ std::pair<glm::dvec3, glm::dvec3> in_from(TTrack const &Track, bool const Atend,
 std::tuple<TTrack *, bool, glm::dvec3, glm::dvec3> back_from(TTrack *Track, bool Atend, double Distance)
 {
 	std::unordered_set<TTrack const *> seen{Track};
-	for (auto length{plan_length(*Track, 0)}; false == (Distance < length - 1.0); length = plan_length(*Track, 0))
+	// plan_length() only reads the track: worked out again in the body rather than kept in a floating-point loop counter
+	while (false == (Distance < plan_length(*Track, 0) - 1.0))
 	{
+		auto const length{plan_length(*Track, 0)};
 		auto const inner{end_of(*Track, 0, false == Atend)};
 		auto *before{neighbour(*Track, 0, false == Atend)};
 		int path{0};
