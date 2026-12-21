@@ -4,7 +4,7 @@
 #include "editor/editorGauge.hpp"
 
 #include <cstdint>
-#include <cstdio>
+#include <format>
 #include <string>
 #include <vector>
 
@@ -70,12 +70,10 @@ std::string dump(gauge::kind const Kind)
 	}
 	auto const result{gauge::sections(Kind, chainage, curvature, cant)};
 	std::string out{std::to_string(result.size()) + "\n"};
-	char buffer[512];
 	for (auto const &section : result)
 	{
-		std::snprintf(buffer, sizeof buffer, "%.17g %.17g %.17g %.17g %.17g %.17g %.17g %.17g %.17g %.17g\n", section.base, section.upper[0], section.upper[1], section.lower[0], section.lower[1],
-		              section.cant[0], section.cant[1], section.tilt, 0.0, 0.0);
-		out += buffer;
+		out += std::format("{:.17g} {:.17g} {:.17g} {:.17g} {:.17g} {:.17g} {:.17g} {:.17g} {:.17g} {:.17g}\n", section.base, section.upper[0], section.upper[1], section.lower[0], section.lower[1],
+		                   section.cant[0], section.cant[1], section.tilt, 0.0, 0.0);
 	}
 	return out;
 }

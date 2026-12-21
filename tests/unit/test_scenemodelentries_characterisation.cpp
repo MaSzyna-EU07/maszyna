@@ -3,6 +3,7 @@
 
 #include "scene/scenemodelentries.h"
 
+#include <array>
 #include <cstdint>
 #include <cstdio>
 #include <string>
@@ -33,17 +34,17 @@ std::uint64_t fnv(std::string const &Text)
 
 std::string entries_text(scene::model_entry_run const &Run)
 {
-	char buffer[1024];
+	std::array<char, 1024> buffer;
 	std::string out;
 	for (auto const &block : Run.blocks)
 		for (auto const &entry : block.entries)
 		{
 			auto const &appearance{block.appearances[entry.appearance]};
-			std::snprintf(buffer, sizeof buffer, "%.17g %.17g [%.*s] %.17g %.17g %.17g %.9g | %.9g %.9g %.9g | %.9g %.9g %.9g | %d %d %d | %s %s | %zu %zu %zu\n", entry.range_max, entry.range_min,
+			std::snprintf(buffer.data(), buffer.size(), "%.17g %.17g [%.*s] %.17g %.17g %.17g %.9g | %.9g %.9g %.9g | %.9g %.9g %.9g | %d %d %d | %s %s | %zu %zu %zu\n", entry.range_max, entry.range_min,
 			              static_cast<int>(entry.name.size()), entry.name.data(), entry.location.x, entry.location.y, entry.location.z, static_cast<double>(entry.angle), static_cast<double>(entry.angles.x),
 			              static_cast<double>(entry.angles.y), static_cast<double>(entry.angles.z), static_cast<double>(entry.scale.x), static_cast<double>(entry.scale.y), static_cast<double>(entry.scale.z),
 			              entry.has_angles, entry.has_scale, entry.notransition, appearance.model.c_str(), appearance.texture.c_str(), entry.begin, entry.end, entry.line);
-			out += buffer;
+			out += buffer.data();
 		}
 	out += "length " + std::to_string(Run.length) + " breaks " + std::to_string(Run.linebreaks) + "\n";
 	return out;

@@ -2,7 +2,7 @@
 #include "doctest.h"
 
 #include <cstdint>
-#include <cstdio>
+#include <format>
 #include <optional>
 #include <random>
 #include <string>
@@ -20,9 +20,7 @@
 namespace {
 
 std::string number( float const Value ) {
-    char buffer[ 32 ];
-    std::snprintf( buffer, sizeof buffer, "%.4g", static_cast<double>( Value ) );
-    return buffer;
+    return std::format( "{:.4g}", static_cast<double>( Value ) );
 }
 
 std::string number( std::optional<float> const &Value ) {

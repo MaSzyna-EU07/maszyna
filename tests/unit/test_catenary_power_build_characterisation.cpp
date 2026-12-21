@@ -2,8 +2,9 @@
 #include "doctest.h"
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
-#include <cstdio>
+#include <format>
 #include <random>
 #include <string>
 #include <vector>
@@ -35,9 +36,9 @@ struct draw {
     bool chance( int const Percent ) { return pick( 100 ) < Percent; }
 };
 
-std::string const kNames[] { "A", "B", "C", "S", "Z" };
+std::array<std::string, 5> const kNames { "A", "B", "C", "S", "Z" };
 
-constexpr double kXs[] { 0.0, 1.0, 2.0, 3.0, 50.0, 100.0, 101.5 };
+constexpr std::array kXs { 0.0, 1.0, 2.0, 3.0, 50.0, 100.0, 101.5 };
 
 // a span drawn for a network of Count spans
 span_input make_span( draw &Draw, int const Count, bool const Chains ) {
@@ -51,7 +52,7 @@ span_input make_span( draw &Draw, int const Count, bool const Chains ) {
     if( Draw.chance( 35 ) ) {
         for( auto other = Draw.pick( 3 ); other > 0; --other ) { span.parallel.push_back( Draw.pick( Count + 2 ) - 1 ); }
     }
-    double const resistivity[] { 0.075e-3, 0.1e-3, 0.05e-3 };
+    std::array const resistivity { 0.075e-3, 0.1e-3, 0.05e-3 };
     span.resistivity = resistivity[ Draw.pick( 3 ) ];
     if( Draw.chance( 25 ) ) { span.gap = { 0.3, 0.6 }; }
     else if( Draw.chance( 8 ) ) { span.gap = { 0.6, 0.3 }; }
@@ -84,7 +85,7 @@ source_input make_source( draw &Draw, int const Count ) {
         input.outlets.push_back( outlet );
     }
     for( auto partners = Draw.pick( 4 ); partners > 0; --partners ) {
-        std::string const partner[] { "", "A.1", "B.2", "S.1", "nowhere" };
+        std::array<std::string, 5> const partner { "", "A.1", "B.2", "S.1", "nowhere" };
         input.partners.push_back( partner[ Draw.pick( 5 ) ] );
     }
     return input;
@@ -117,7 +118,7 @@ source make_kept_source( draw &Draw ) {
 // the state of a breaker kept from the earlier circuit
 breaker make_kept_breaker( draw &Draw ) {
     breaker old;
-    std::string const name[] { "A.1", "A.2", "B.1", "B.2", "S.1" };
+    std::array<std::string, 5> const name { "A.1", "A.2", "B.1", "B.2", "S.1" };
     old.name = name[ Draw.pick( 5 ) ];
     old.tripped = Draw.chance( 50 );
     old.locked = Draw.chance( 30 );
@@ -140,9 +141,7 @@ scenario make_scenario( draw &Draw ) {
 }
 
 std::string number( double const Value ) {
-    char buffer[ 64 ];
-    std::snprintf( buffer, sizeof buffer, "%.6e", Value );
-    return buffer;
+    return std::format( "{:.6e}", Value );
 }
 
 std::string describe( mapping const &Mapping ) {
