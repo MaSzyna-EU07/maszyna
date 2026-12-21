@@ -343,7 +343,6 @@ class terrain_streamer
 	void readPack(job const &Task, result &Done);
 	void submit(job Job);
 	void process(result &Result);
-	// the chunk is drawn: its shape put in the scene, or put back with a new mesh
 	// the parts of update(): the velocity of the camera, the finished work within the budget, the circle of offsets walked,
 	// the chunks and packs asked for, the chunks out of range dropped, the meshes and materials made anew
 	void follow_camera(glm::dvec3 const &Camera, double const Now);
@@ -370,6 +369,7 @@ class terrain_streamer
 	std::optional<std::string> save_pack(heightmap::pack_key const &PackKey);
 	std::optional<std::string> kept_chunks(std::string const &Path, std::shared_ptr<heightmap::pack_file> &File, std::vector<heightmap::chunk_ptr> &Chunks, std::set<chunk_key> &Taken);
 	void reopen_pack(heightmap::pack_key const &PackKey, std::string const &Path, bool const Written);
+	// the chunk is drawn: its shape put in the scene, or put back with a new mesh
 	void upload(editor_terrain &Chunk, heightmap::mesh &Mesh, int const Stride);
 	// the geometry slot of the chunk filled with the mesh: its own, a free one of the same kind or a new one; false when
 	// there was none to be had and the upload ended, given up or done anew
