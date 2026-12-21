@@ -52,9 +52,7 @@ bool cross_start( TTrack const &Cross, int const Code, glm::dvec3 &Point, glm::d
 
 } // namespace
 
-TTrackFollower::~TTrackFollower()
-{
-}
+TTrackFollower::~TTrackFollower() = default;
 
 bool TTrackFollower::Init(TTrack *pTrack, TDynamicObject *NewOwner, double fDir)
 {
