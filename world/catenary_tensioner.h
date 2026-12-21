@@ -272,6 +272,10 @@ class tensioner_catalog {
 public:
     bool load( std::string const &Filename, std::vector<std::string> &Errors );
     void parse( std::vector<std::string> const &Lines, std::string const &Source, std::vector<std::string> &Errors );
+    // kotwienia samej liny i samych przewodów na osobnych słupach (Jan 2026-12-22): z każdego pełnego kotwienia ciężarowego na jednym
+    // stosie "<karta>-m" i "<karta>-c" - to samo złożenie z uchwytami i prowadnicą, bez dźwigni, z łańcuchem jednej grupy drutów.
+    // Połówki rozdzielonego (0482-m/-c, 0486-m/-c) są na jeden słup: ramę prowadnic ma tam lina, przewody stoją odsadzone na 5040
+    void add_halves();
     tensioner_table const *table( std::string_view Name ) const;
     tensioner_weight const *weight( std::string_view Name ) const;
     tensioner_pulley const *pulley( std::string_view Name ) const;
@@ -285,6 +289,7 @@ public:
 private:
     // długości uchwytów liny podmienionych przez typy sieci (wpis "part" może stać w pliku za urządzeniem)
     void resolve_type_clamps();
+    void add_half( tensioner_device const &Whole, bool Messenger );
 
     std::vector<tensioner_table> m_tables;
     std::vector<tensioner_weight> m_weights;

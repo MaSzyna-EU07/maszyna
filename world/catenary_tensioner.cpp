@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <iterator>
 #include <numbers>
 #include <fstream>
 #include <sstream>
@@ -872,6 +873,82 @@ tensioner_lever const *tensioner_catalog::lever( std::string_view Name ) const {
 int tensioner_catalog::code_for( std::string const &Symbol, int const Code ) const {
     auto const found { m_networks.find( Symbol ) };
     return ( found != m_networks.end() ? found->second : Code );
+}
+
+void tensioner_catalog::add_halves() {
+    std::vector<tensioner_device> wholes;
+    std::ranges::copy_if( m_devices, std::back_inserter( wholes ), []( tensioner_device const &Device ) {
+        return false == Device.fixed && false == Device.split && Device.only.empty() && Device.name.find( '-' ) == std::string::npos; } );
+    for( auto const &whole : wholes ) {
+        add_half( whole, true );
+        add_half( whole, false );
+    }
+}
+
+namespace {
+
+// stos na część naciągu Share: z góry ubywa ciężarów (wszystkie po 27 kg), na dole zostają te same
+void cut_stack( std::vector<std::pair<std::string, int>> &Stack, double const Share ) {
+    int total { 0 };
+    for( auto const &[ name, count ] : Stack ) { total += count; }
+    auto surplus { total - static_cast<int>( std::lround( Share * total ) ) };
+    while( surplus > 0 && false == Stack.empty() ) {
+        auto const taken { std::min( surplus, Stack.back().second ) };
+        Stack.back().second -= taken;
+        surplus -= taken;
+        if( Stack.back().second == 0 ) { Stack.pop_back(); }
+    }
+}
+
+} // namespace
+
+void tensioner_catalog::add_half( tensioner_device const &Whole, bool const Messenger ) {
+    auto half { Whole };
+    half.name += ( Messenger ? "-m" : "-c" );
+    half.title.clear();
+    half.only = ( Messenger ? "messenger" : "contact" );
+    if( device( half.name ) != nullptr ) { return; }    // jest w danych
+    half.types.clear();
+    auto const *lever { this->lever( Whole.lever ) };
+    for( auto type : Whole.types ) {
+        if( lever == nullptr || false == type.second_axis_hole.empty() ) { continue; }
+        auto const arm = [ lever, axis = lever->holes.find( type.axis_hole ) ]( std::string const &Hole ) {
+            auto const found { lever->holes.find( Hole ) };
+            return found == lever->holes.end() || axis == lever->holes.end() ? 0.0 : std::abs( found->second.first - axis->second.first );
+        };
+        auto const messenger { arm( type.messenger_hole ) };
+        auto const contact { arm( type.contact_hole ) };
+        if( messenger + contact < 1e-9 ) { continue; }
+        // dźwignia: naciąg na otworze odwrotnie do jego ramienia
+        cut_stack( type.stack, ( Messenger ? contact : messenger ) / ( messenger + contact ) );
+        half.types.push_back( type );
+    }
+    // sieci tylko z rozdzielonymi stosami: stosy połówek z ciężarami tej samej średnicy (pierścień), z ich prętem; dwie liny przez
+    // dźwignię albo wyrównywacz - osobne urządzenie ("-m-32", "-m-35"), dobiera się samo jak w 0482
+    std::vector<tensioner_device> variants;
+    for( auto const &split : m_devices ) {
+        if( split.only != half.only || split.fixed || split.frame.empty() || split.ring != Whole.ring ) { continue; }
+        auto variant { half };
+        auto const twin { false == split.messenger_equalizer.name.empty() };
+        if( twin ) {
+            variant.name += split.name.substr( split.name.rfind( '-' ) );
+            variant.types.clear();
+            variant.messenger = split.messenger;
+            variant.messenger_equalizer = split.messenger_equalizer;
+            variant.messenger_equalizer_z = split.messenger_equalizer_z;
+            variant.messenger_spread = split.messenger_spread;
+            variant.messenger_each = split.messenger_each;
+        }
+        auto &into { twin ? variant : half };
+        for( auto type : split.types ) {
+            if( std::ranges::any_of( into.types, [ &type ]( tensioner_type const &Known ) { return Known.code == type.code; } ) ) { continue; }
+            if( type.rod.empty() ) { type.rod = split.rod; }
+            into.types.push_back( type );
+        }
+        if( twin ) { variants.push_back( variant ); }
+    }
+    m_devices.push_back( half );
+    m_devices.insert( m_devices.end(), variants.begin(), variants.end() );
 }
 
 tensioner_device const *tensioner_catalog::device( std::string_view Name ) const {

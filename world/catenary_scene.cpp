@@ -3404,6 +3404,7 @@ tensioners() {
         std::vector<std::string> errors;
         auto const filename { Datadirectory + "traction_tensioners.txt" };
         good = catalog.load( filename, errors );
+        catalog.add_halves();
         if( false == good ) { ErrorLog( "Catenary: file \"" + filename + "\" is missing, anchors won't be assembled" ); }
         for( auto const &error : errors ) { ErrorLog( error ); }
     }
