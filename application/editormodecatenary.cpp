@@ -16203,44 +16203,52 @@ void catenary_editor::catenary_gantry_reshape(std::string const &Beam, double co
 
 // the hooks of editor_mode (editormode.h), and what they did in the editor before the tool got a file of its own
 
-bool catenary_editor::catenary_intent(track_intent &Intent)
+// a power source placed or moved: anywhere on the ground
+bool catenary_editor::catenary_intent_power(track_intent &Intent)
 {
 	using kind = track_intent::kind;
-	// a power source placed or moved: anywhere on the ground
-	if (m_catenary.page == 6 && (m_catenary.power_placing || m_catenary.power_moving))
+	Intent.position = e.cursor_ground();
+	Intent.action = m_catenary.power_moving ? STR("Click: the substation goes here") : STR("Click: a new substation here (Esc cancels)");
+	Intent.what = kind::catenary;
+	Intent.detail = static_cast<int>(intent_detail::power);
+	return true;
+}
+
+// the masts of a gantry being placed
+bool catenary_editor::catenary_intent_mast(track_intent &Intent)
+{
+	using kind = track_intent::kind;
+	Intent.position = catenary_mast_point();
+	Intent.action = m_catenary.gantry_first.has_value() ? STR("Click: the second mast, as far as the nearest beam spans") : STR("Click: the first mast of the gantry");
+	Intent.what = kind::catenary;
+	Intent.detail = static_cast<int>(intent_detail::mast);
+	return true;
+}
+
+// a tension overlap from a template: by any track, on any page, before the poles and the spans under the cursor
+bool catenary_editor::catenary_intent_overlap(track_intent &Intent)
+{
+	using kind = track_intent::kind;
+	if (false == catenary_find_target(m_target))
 	{
-		Intent.position = e.cursor_ground();
-		Intent.action = m_catenary.power_moving ? STR("Click: the substation goes here") : STR("Click: a new substation here (Esc cancels)");
-		Intent.what = kind::catenary;
-		Intent.detail = static_cast<int>(intent_detail::power);
-		return true;
+		m_target = place_target{};
+		return false;
 	}
-	if (m_catenary.gantry_placing)
-	{
-		Intent.position = catenary_mast_point();
-		Intent.action = m_catenary.gantry_first.has_value() ? STR("Click: the second mast, as far as the nearest beam spans") : STR("Click: the first mast of the gantry");
-		Intent.what = kind::catenary;
-		Intent.detail = static_cast<int>(intent_detail::mast);
-		return true;
-	}
-	// a tension overlap from a template: by any track, on any page, before the poles and the spans under the cursor
-	if (m_catenary.overlap_placing)
-	{
-		if (false == catenary_find_target(m_target))
-		{
-			m_target = place_target{};
-			return false;
-		}
-		Intent.track = m_target.track;
-		Intent.path = m_target.path;
-		Intent.position = m_target.point;
-		auto const &cards{catenary_scene_overlaps()};
-		auto const card{m_catenary.overlap_card >= 0 && m_catenary.overlap_card < static_cast<int>(cards.size()) ? cards[static_cast<std::size_t>(m_catenary.overlap_card)].name : std::string{"-"}};
-		Intent.action = format(STR_C("Click: tension overlap %s, its first crossing pole here (Esc cancels)"), card.c_str());
-		Intent.what = kind::catenary;
-		Intent.detail = static_cast<int>(intent_detail::place);
-		return true;
-	}
+	Intent.track = m_target.track;
+	Intent.path = m_target.path;
+	Intent.position = m_target.point;
+	auto const &cards{catenary_scene_overlaps()};
+	auto const card{m_catenary.overlap_card >= 0 && m_catenary.overlap_card < static_cast<int>(cards.size()) ? cards[static_cast<std::size_t>(m_catenary.overlap_card)].name : std::string{"-"}};
+	Intent.action = format(STR_C("Click: tension overlap %s, its first crossing pole here (Esc cancels)"), card.c_str());
+	Intent.what = kind::catenary;
+	Intent.detail = static_cast<int>(intent_detail::place);
+	return true;
+}
+
+// the marks of disconnectors, section insulators and tensioning devices
+bool catenary_editor::catenary_intent_marks(track_intent &Intent)
+{
+	using kind = track_intent::kind;
 	// the mark of a disconnector: it's picked on the Power page
 	if (m_catenary.anchor_pick < 0 && m_catenary.connect_from < 0 && m_catenary.anchor_move < 0)
 		if (auto const hit{catenary_disconnector_hit()}; hit >= 0)
@@ -16275,10 +16283,31 @@ bool catenary_editor::catenary_intent(track_intent &Intent)
 			Intent.detail = static_cast<int>(intent_detail::anchor);
 			return true;
 		}
+	return false;
+}
+
+// what a click on a pole does
+std::string catenary_editor::catenary_pole_action() const
+{
+	if (m_catenary.page == 3 && m_catenary.earthing_manual)
+		return STR("Click: the next pole of the earthing");
+	if (m_catenary.page == 3 && m_catenary.earthing_building)
+		return STR("Click: the first or the last pole of the earthing run");
+	if (m_catenary.anchor_pick >= 0 || m_catenary.anchor_move >= 0)
+		return STR("Click: the tensioning device on this pole");
+	if (m_catenary.connect_from >= 0)
+		return STR("Click: hang the span to this pole");
+	return STR("Click: select the pole");
+}
+
+// a pole, a gantry or a span under the cursor
+bool catenary_editor::catenary_intent_hits(track_intent &Intent)
+{
+	using kind = track_intent::kind;
 	if (auto const hit{catenary_hit()}; hit >= 0)
 	{
 		Intent.index = hit;
-		Intent.action = m_catenary.page == 3 && m_catenary.earthing_manual ? STR("Click: the next pole of the earthing") : m_catenary.page == 3 && m_catenary.earthing_building ? STR("Click: the first or the last pole of the earthing run") : m_catenary.anchor_pick >= 0 || m_catenary.anchor_move >= 0 ? STR("Click: the tensioning device on this pole") : m_catenary.connect_from >= 0 ? STR("Click: hang the span to this pole") : STR("Click: select the pole");
+		Intent.action = catenary_pole_action();
 		Intent.what = kind::catenary;
 		Intent.detail = static_cast<int>(intent_detail::select);
 		return true;
@@ -16301,6 +16330,77 @@ bool catenary_editor::catenary_intent(track_intent &Intent)
 		Intent.detail = static_cast<int>(intent_detail::chain);
 		return true;
 	}
+	return false;
+}
+
+// a cantilever on the pole of an anchor: by any track
+bool catenary_editor::catenary_intent_anchor_cantilever(track_intent &Intent, bool const targeted)
+{
+	using kind = track_intent::kind;
+	if (catenary_spot spot; targeted && catenary_anchor_cantilever_spot(*m_target.track, m_target.path, spot))
+	{
+		Intent.track = m_target.track;
+		Intent.path = m_target.path;
+		Intent.position = spot.axis;
+		Intent.action = spot.card == 0 ? spot.problem
+		                               : format(STR_C("Click: the cantilever on the anchor pole, card %04d execution %d, A = %.2f m (%s: towards / away from the pole)"), spot.card, spot.data.execution, spot.reach, editor_commands::key_text(editor_commands::command::catenary_swap));
+		Intent.what = kind::catenary;
+		Intent.detail = static_cast<int>(intent_detail::place);
+		return true;
+	}
+	return false;
+}
+
+// the second cantilever of an umbrella: by any track, onto the pole of the first one
+bool catenary_editor::catenary_intent_umbrella(track_intent &Intent)
+{
+	using kind = track_intent::kind;
+	catenary_spot spot;
+	if (catenary_umbrella_spot(*m_target.track, m_target.path, spot))
+	{
+		Intent.track = m_target.track;
+		Intent.path = m_target.path;
+		Intent.position = spot.axis;
+		Intent.action = spot.card == 0 ? format(STR_C("Umbrella: %s"), spot.problem.c_str())
+		                               : format(STR_C("Click: the second cantilever of the umbrella, card %04d execution %d, A = %.2f m"), spot.card, spot.data.execution, spot.reach);
+		Intent.what = kind::catenary;
+		Intent.detail = static_cast<int>(intent_detail::place);
+		return true;
+	}
+	return false;
+}
+
+// a new pole by the track
+bool catenary_editor::catenary_intent_place(track_intent &Intent)
+{
+	using kind = track_intent::kind;
+	without_pick const plain{m_catenary};
+	catenary_spot spot;
+	if (catenary_spot_at(*m_target.track, m_target.path, m_target.point, m_target.cursor, 0, spot, true))
+	{
+		Intent.track = m_target.track;
+		Intent.path = m_target.path;
+		Intent.position = spot.axis;
+		Intent.action = catenary_intent_label(spot);
+		Intent.what = kind::catenary;
+		Intent.detail = static_cast<int>(intent_detail::place);
+		return true;
+	}
+	return false;
+}
+
+bool catenary_editor::catenary_intent(track_intent &Intent)
+{
+	// a power source placed or moved: anywhere on the ground
+	if (m_catenary.page == 6 && (m_catenary.power_placing || m_catenary.power_moving))
+		return catenary_intent_power(Intent);
+	if (m_catenary.gantry_placing)
+		return catenary_intent_mast(Intent);
+	// a tension overlap from a template: by any track, on any page, before the poles and the spans under the cursor
+	if (m_catenary.overlap_placing)
+		return catenary_intent_overlap(Intent);
+	if (catenary_intent_marks(Intent) || catenary_intent_hits(Intent))
+		return true;
 	// the track a pole goes by: under the cursor or the nearest one to where the cursor points beside it
 	// the wires page, the earthing page, the anchors page and the power page place nothing by the tracks
 	auto const targeted{((m_catenary.page != 2 && m_catenary.page != 3 && m_catenary.page != 5 && m_catenary.page != 6) || m_catenary.anchor_cantilever >= 0) && catenary_find_target(m_target)};
@@ -16308,53 +16408,14 @@ bool catenary_editor::catenary_intent(track_intent &Intent)
 		m_target = place_target{};
 	// a cantilever on the pole of an anchor: by any track
 	if (m_catenary.anchor_cantilever >= 0)
-	{
-		if (catenary_spot spot; targeted && catenary_anchor_cantilever_spot(*m_target.track, m_target.path, spot))
-		{
-			Intent.track = m_target.track;
-			Intent.path = m_target.path;
-			Intent.position = spot.axis;
-			Intent.action = spot.card == 0 ? spot.problem
-			                               : format(STR_C("Click: the cantilever on the anchor pole, card %04d execution %d, A = %.2f m (%s: towards / away from the pole)"), spot.card, spot.data.execution, spot.reach, editor_commands::key_text(editor_commands::command::catenary_swap));
-			Intent.what = kind::catenary;
-			Intent.detail = static_cast<int>(intent_detail::place);
-			return true;
-		}
-		return false;
-	}
+		return catenary_intent_anchor_cantilever(Intent, targeted);
 	// the second cantilever of an umbrella: by any track, onto the pole of the first one
-	if (m_catenary.umbrella_from >= 0 && targeted)
-	{
-		catenary_spot spot;
-		if (catenary_umbrella_spot(*m_target.track, m_target.path, spot))
-		{
-			Intent.track = m_target.track;
-			Intent.path = m_target.path;
-			Intent.position = spot.axis;
-			Intent.action = spot.card == 0 ? format(STR_C("Umbrella: %s"), spot.problem.c_str())
-			                               : format(STR_C("Click: the second cantilever of the umbrella, card %04d execution %d, A = %.2f m"), spot.card, spot.data.execution, spot.reach);
-			Intent.what = kind::catenary;
-			Intent.detail = static_cast<int>(intent_detail::place);
-			return true;
-		}
-	}
+	if (m_catenary.umbrella_from >= 0 && targeted && catenary_intent_umbrella(Intent))
+		return true;
 	// the wires page places nothing, the gantries page places only on the selected gantry
 	// the poles page in editing only: nothing new by the tracks
 	if (targeted && ((m_catenary.page != 1 && m_catenary.page != 4) || (m_catenary.gantry_selected >= 0 && m_catenary.gantry_hanging)) && (m_catenary.page != 0 || m_catenary.pole_insert))
-	{
-		without_pick const plain{m_catenary};
-		catenary_spot spot;
-		if (catenary_spot_at(*m_target.track, m_target.path, m_target.point, m_target.cursor, 0, spot, true))
-		{
-			Intent.track = m_target.track;
-			Intent.path = m_target.path;
-			Intent.position = spot.axis;
-			Intent.action = catenary_intent_label(spot);
-			Intent.what = kind::catenary;
-			Intent.detail = static_cast<int>(intent_detail::place);
-			return true;
-		}
-	}
+		return catenary_intent_place(Intent);
 	return false;
 }
 

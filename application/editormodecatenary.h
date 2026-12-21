@@ -979,6 +979,16 @@ struct catenary_editor
 	bool catenary_pick_part(void const *Node);
 	// the hooks of editor_mode
 	bool catenary_intent(track_intent &Intent);
+	// the pieces of catenary_intent
+	bool catenary_intent_power(track_intent &Intent);
+	bool catenary_intent_mast(track_intent &Intent);
+	bool catenary_intent_overlap(track_intent &Intent);
+	bool catenary_intent_marks(track_intent &Intent);
+	bool catenary_intent_hits(track_intent &Intent);
+	std::string catenary_pole_action() const;
+	bool catenary_intent_anchor_cantilever(track_intent &Intent, bool const targeted);
+	bool catenary_intent_umbrella(track_intent &Intent);
+	bool catenary_intent_place(track_intent &Intent);
 	std::string catenary_mode_name() const;
 	std::string catenary_wires_mode_name() const;
 	std::string catenary_semi_gantry_mode_name() const;
