@@ -14,7 +14,9 @@ namespace network::tcp
     const uint32_t NETWORK_MAGIC = 0x37305545;
 	const uint32_t MAX_MSG_SIZE = 100000;
 
-	class connection : public network::connection
+	// the reads and the writes on the way keep the connection alive (shared_from_this()): its handler, which holds it as well,
+	// is let go of once the reading stops, so a connection dropped is closed and freed
+	class connection : public network::connection, public std::enable_shared_from_this<connection>
 	{
 		friend class server;
 		friend class client;
@@ -39,6 +41,8 @@ namespace network::tcp
 		void read_header();
 		void handle_header(const asio::error_code &err, size_t bytes_transferred);
 		void handle_data(const asio::error_code &err, size_t bytes_transferred);
+		// drops the connection and lets go of its handler: nothing more is read
+		void stop_reading();
 	};
 
 	class server : public network::server

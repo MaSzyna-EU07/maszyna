@@ -98,6 +98,8 @@ void network::server::push_delta(const frame_info &msg)
 {
 	for (auto it = clients.begin(); it != clients.end(); ) {
 		if ((*it)->state == connection::DEAD) {
+			// the handler holds the connection: let go of, the connection dropped is freed
+			(*it)->message_handler = nullptr;
 			it = clients.erase(it);
 			continue;
 		}
@@ -118,6 +120,10 @@ command_queue::commands_map network::server::pop_commands()
 
 void network::server::handle_message(std::shared_ptr<connection> conn, const message &msg)
 {
+	// a peer dropped is heard no more, whatever it still sends
+	if (conn->state == connection::DEAD)
+		return;
+
 	if (msg.type == message::TYPE_MAX)
 	{
 		conn->disconnect();
@@ -125,6 +131,12 @@ void network::server::handle_message(std::shared_ptr<connection> conn, const mes
 	}
 
 	if (msg.type == message::CLIENT_HELLO) {
+		// once: a hello again would start the catching up over
+		if (conn->state != connection::AWAITING_HELLO) {
+			WriteLog("net: client dropped, it said hello twice", logtype::net);
+			conn->disconnect();
+			return;
+		}
 		const auto& cmd = dynamic_cast<const client_hello&>(msg);
 
 		if (cmd.version != EU07_NETWORK_VERSION // wrong version
@@ -148,6 +160,12 @@ void network::server::handle_message(std::shared_ptr<connection> conn, const mes
 		WriteLog("net: client accepted", logtype::net);
 	}
 	else if (msg.type == message::REQUEST_COMMAND) {
+		// only the commands of a client accepted (its hello answered): a peer which didn't say hello, or was refused, is dropped
+		if (false == conn->accepted()) {
+			WriteLog("net: client dropped, it sent commands before it was accepted", logtype::net);
+			conn->disconnect();
+			return;
+		}
 		const auto& cmd = dynamic_cast<const request_command&>(msg);
 
 		// a second message of the same frame for the same recipient adds to the first, rather than being lost (a key let go)
@@ -160,6 +178,8 @@ void network::server::handle_message(std::shared_ptr<connection> conn, const mes
 void network::client::update()
 {
 	if (conn && conn->state == connection::DEAD) {
+		// the handler holds the connection: let go of, the connection dropped is freed
+		conn->message_handler = nullptr;
 		conn.reset();
 	}
 
@@ -234,6 +254,10 @@ void network::client::send_commands(command_queue::commands_map const &commands)
 
 void network::client::handle_message(std::shared_ptr<connection> Connection, const message &msg)
 {
+	// a connection dropped is heard no more
+	if (Connection->state == connection::DEAD)
+		return;
+
 	if (msg.type >= message::TYPE_MAX)
 	{
 		Connection->disconnect();
