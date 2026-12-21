@@ -301,14 +301,14 @@ gl::program *gl::program::CompactLayout(std::string &Reason)
         std::vector<std::reference_wrapper<const shader>> stages;
         for (auto const &source : m_sources)
         {
-            stages.emplace_back(*shaders.emplace_back(std::make_unique<shader>(source.name, source.defines + (source.vertex ? "#define COMPACT_VERTEX 1\n" : ""))));
+            stages.emplace_back(*shaders.emplace_back(std::make_unique<shader>(source.filename, source.defines + (source.vertex ? "#define COMPACT_VERTEX 1\n" : ""))));
         }
         auto variant{std::make_unique<program>(stages)};
         if (false == variant->ReadsCompactLayout())
         {
             auto const vertex{std::ranges::find_if(m_sources, [](source_entry const &Source) { return Source.vertex; })};
             Reason = std::format("can't be had: its vertex shader {} has no COMPACT_VERTEX path, it reads the normal or the tangent of basic_vertex, which the compact layout doesn't give",
-                                 (vertex != m_sources.end() ? vertex->name : std::string{}));
+                                 (vertex != m_sources.end() ? vertex->filename : std::string{}));
             return nullptr;
         }
         variant->m_fulllayout = this;
