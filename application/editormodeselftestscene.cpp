@@ -1151,7 +1151,7 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 	// sceneryfiles: what the version control of the scenery keeps of it, a path to a line
 	if (command == "sceneryfiles")
 	{
-		auto const tracked{tracked_files()};
+		auto const tracked{trackedFiles()};
 		WriteLog(std::format("SELFTEST sceneryfiles: {} files, {} folders", tracked.files.size(), tracked.folders.size()));
 		for (auto const &file : tracked.files)
 			WriteLog("SELFTEST sceneryfiles file: " + file);
@@ -1167,6 +1167,33 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 		for (auto const &file : scenery_journal::Waiting(scenario))
 			list += (list.empty() ? "" : ", ") + file;
 		WriteLog("SELFTEST journalwaiting: " + list);
+		return selftest_result::handled;
+	}
+	// repository: File > Repository opened
+	if (command == "repository")
+	{
+		repositoryWindow.asked = true;
+		return selftest_result::handled;
+	}
+	// repositorywait: the window waited for until git or svn is done, then what it shows
+	if (command == "repositorywait")
+	{
+		if (repositoryWindow.asked || repositoryWindow.pending.valid())
+			return selftest_result::again;
+		auto const &state{repositoryWindow};
+		std::string tool{"none"};
+		if (state.repository.has_value())
+			tool = state.repository->Tool() == scenery_vcs::VcsTool::git ? "git" : "svn";
+		WriteLog(std::format("SELFTEST repository: {}, {} changes, error \"{}\", status \"{}\"", tool, state.changes.size(), state.error, state.status));
+		for (auto const &entry : state.changes)
+			WriteLog(std::format("SELFTEST repository change: {} {} {}", entry.chosen ? '+' : '-', static_cast<int>(entry.change.kind), entry.change.path));
+		return selftest_result::handled;
+	}
+	// repositorycommit <message>: the changes chosen in the window committed with the message
+	if (command == "repositorycommit")
+	{
+		std::getline(words >> std::ws, repositoryWindow.message);
+		repositoryCommit();
 		return selftest_result::handled;
 	}
 	// saveversion: File > Save version opened

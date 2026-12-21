@@ -71,6 +71,18 @@ class Repository
 	std::string prefix; // git: the game folder relative to the root of the repository, with a trailing '/', or empty
 };
 
+// what the editor's window of the repository gets from one call in the background
+struct Status
+{
+	std::optional<Repository> repository; // none: the game folder is in no repository, or Error tells why it couldn't be told
+	std::vector<Change> changes;
+	std::string error;
+	std::size_t committed{0}; // the files of the commit made before the changes were read
+};
+
+// the repository of GameFolder looked for, Commit committed with Message when it isn't empty, then the changes of Paths read
+Status Read(std::filesystem::path const &GameFolder, std::span<std::string const> Paths, std::span<Change const> Commit = {}, std::string_view Message = {});
+
 // the output of "git status --porcelain=v1 -z --no-renames", its paths relative to the root of the repository with Prefix (the
 // game folder there) taken off
 std::vector<Change> ParseGitStatus(std::string_view Output, std::string_view Prefix);

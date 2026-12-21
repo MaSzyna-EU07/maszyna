@@ -198,10 +198,20 @@ TEST_CASE("scenery vcs: git, a repository above the game folder, the files of th
 	CHECK(repository->Tool() == scenery_vcs::VcsTool::git);
 	commitScenery(*repository, game);
 
+	// what the window of the editor runs in the background: the repository found, the changes committed, then read again
+	write(game / "scenery/a.scn", "node c\n");
+	auto const before{scenery_vcs::Read(game, kScenery)};
+	REQUIRE(before.repository.has_value());
+	REQUIRE(before.changes == std::vector<Change>{{"scenery/a.scn", ChangeKind::modified}});
+	auto const after{scenery_vcs::Read(game, kScenery, before.changes, "the third version")};
+	CHECK(after.error.empty());
+	CHECK(after.committed == 1);
+	CHECK(after.changes.empty());
+
 	auto const log{RunChildProcess("git", std::vector<std::string>{"log", "--format=%s"}, folder.path)};
-	CHECK(log.output == "the second version\nthe first version\n");
+	CHECK(log.output == "the third version\nthe second version\nthe first version\n");
 	// the message goes whole, its lines as they were
-	auto const body{RunChildProcess("git", std::vector<std::string>{"log", "-1", "--format=%b"}, folder.path)};
+	auto const body{RunChildProcess("git", std::vector<std::string>{"log", "-1", "--skip=1", "--format=%b"}, folder.path)};
 	CHECK(body.output == "with a body of\ntwo lines\n\n");
 	// the rest of the game folder isn't in any commit
 	auto const other{RunChildProcess("git", std::vector<std::string>{"status", "--porcelain", "--", "game/data"}, folder.path)};

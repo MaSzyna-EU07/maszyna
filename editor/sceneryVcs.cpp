@@ -319,4 +319,21 @@ bool Repository::Commit(std::span<Change const> const Selected, std::string_view
 	return succeeded(runTool(tool, folder, withPaths({"commit", "--quiet", "--non-interactive", "-m", std::string{Message}}, paths)), "svn commit", Error);
 }
 
+Status Read(std::filesystem::path const &GameFolder, std::span<std::string const> const Paths, std::span<Change const> const Commit, std::string_view const Message)
+{
+	Status status;
+	status.repository = Repository::Find(GameFolder, status.error);
+	if (false == status.repository.has_value())
+		return status;
+	if (false == Commit.empty())
+	{
+		if (false == status.repository->Commit(Commit, Message, status.error))
+			return status;
+		status.committed = Commit.size();
+	}
+	if (auto changes{status.repository->Changes(Paths, status.error)}; changes.has_value())
+		status.changes = std::move(*changes);
+	return status;
+}
+
 } // namespace scenery_vcs

@@ -1895,6 +1895,7 @@ bool editor_mode::update()
     render_new_scenery_popup();
     render_open_scenery_popup();
     render_save_version_popup();
+    renderRepositoryPopup();
     render_leave_popup();
     render_shortcuts_window();
     render_first_steps();
@@ -3784,7 +3785,7 @@ bool editor_mode::save()
     }
     // the files the save writes by itself beside the layers go to the journal by their content before and after it, also when a
     // later step of the save fails: they are written then, and the next save wouldn't write them again
-    auto const beside{scenery_journal::Take(Global.asCurrentSceneryPath, files_beside_layers())};
+    auto const beside{scenery_journal::Take(Global.asCurrentSceneryPath, filesBesideLayers())};
     auto const journal_beside = [this, &beside]() {
         std::vector<std::string> files;
         std::vector<std::optional<std::string>> previous;

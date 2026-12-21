@@ -26119,3 +26119,71 @@ msgid_plural ", the old cant ramp cleared from the straights beyond: %zu paths"
 msgstr[0] ", stara rampa przechyłkowa usunięta z prostych za łukiem: %zu tor"
 msgstr[1] ", stara rampa przechyłkowa usunięta z prostych za łukiem: %zu tory"
 msgstr[2] ", stara rampa przechyłkowa usunięta z prostych za łukiem: %zu torów"
+
+# scenery editor: File / Repository, the files of the scenery committed to git or svn
+
+msgid "Repository..."
+msgstr "Repozytorium..."
+
+msgid "Commits the files of this scenery to the repository the game folder is in, git or a working copy of svn: its scenery files, the catenary files, the files the editor makes for it and its heightmap terrain, never the rest of the simulator. The changes are listed with check boxes and the message is suggested from the changelog. git and svn run with your own settings and credentials."
+msgstr "Zatwierdza (commit) pliki tej scenerii w repozytorium, w którym jest folder gry, git albo kopii roboczej svn: jej pliki scenerii, pliki sieci trakcyjnej, pliki robione dla niej przez edytor i jej teren z mapy wysokości, nigdy resztę symulatora. Zmiany są na liście z polami wyboru, a opis podpowiada dziennik zmian. git i svn działają z twoimi ustawieniami i danymi logowania."
+
+msgid "Repository##repository"
+msgstr "Repozytorium##repository"
+
+msgid "Reading the repository..."
+msgstr "Odczyt repozytorium..."
+
+msgid "Committing..."
+msgstr "Zatwierdzanie..."
+
+msgid "The scenery couldn't be saved, nothing is committed. See the status line."
+msgstr "Nie udało się zapisać scenerii, nic nie zatwierdzono. Szczegóły na pasku stanu."
+
+msgid "The scenery is saved first: check the changes and commit."
+msgstr "Sceneria została najpierw zapisana: sprawdź zmiany i zatwierdź."
+
+msgid "Committed: {} files"
+msgstr "Zatwierdzono plików: {}"
+
+msgid "added file"
+msgstr "plik dodany"
+
+msgid "deleted file"
+msgstr "plik usunięty"
+
+msgid "new file"
+msgstr "nowy plik"
+
+msgid "file in conflict"
+msgstr "plik w konflikcie"
+
+msgid "changed file"
+msgstr "plik zmieniony"
+
+msgid "No changes in the files of the scenery."
+msgstr "Pliki scenerii nie mają zmian."
+
+msgid "A file in conflict can't be committed: resolve it outside the editor first."
+msgstr "Pliku w konflikcie nie można zatwierdzić: najpierw rozwiąż konflikt poza edytorem."
+
+msgid "The game folder isn't in a git repository nor in a working copy of svn."
+msgstr "Folder gry nie jest w repozytorium git ani w kopii roboczej svn."
+
+msgid "Make the game folder a git repository (git init) or a working copy of svn, then open this window again."
+msgstr "Zrób z folderu gry repozytorium git (git init) albo kopię roboczą svn, a potem otwórz to okno ponownie."
+
+msgid "git repository of the game folder: only the files of this scenery are committed"
+msgstr "Repozytorium git folderu gry: zatwierdzane są tylko pliki tej scenerii"
+
+msgid "svn working copy of the game folder: only the files of this scenery are committed"
+msgstr "Kopia robocza svn folderu gry: zatwierdzane są tylko pliki tej scenerii"
+
+msgid "Message of the commit"
+msgstr "Opis zmian (commit)"
+
+msgid "Write what changed: a commit needs it."
+msgstr "Opisz, co się zmieniło: commit tego wymaga."
+
+msgid "Commit"
+msgstr "Zatwierdź"
