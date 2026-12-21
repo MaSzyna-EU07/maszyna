@@ -82,8 +82,10 @@ std::optional<glm::dvec2> origin_of_files()
 	for (std::size_t index = 0; index < files.size(); ++index)
 	{
 		std::ifstream stream(files[index]);
-		for (int count = 0; (count < marked_lines) && std::getline(stream, line); ++count)
+		int count{0};
+		while ((count < marked_lines) && std::getline(stream, line))
 		{
+			++count;
 			if (auto const origin{georeference::parse_line(line)})
 				return origin;
 			// include <file> ... end, from the scenery file only
