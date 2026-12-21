@@ -88,18 +88,57 @@ std::pair<std::uint64_t, std::uint64_t> file_state(std::filesystem::path const &
 	return {size, static_cast<std::uint64_t>(time.time_since_epoch().count())};
 }
 
-// the hash of the bytes of the file, read in parts; all ones when it can't be read
-std::uint64_t content_hash(std::filesystem::path const &Path) {
+// the hash of a text with each "\r\n" as "\n" (text_hash()), its bytes given a part at a time: a "\r" at the end of a part waits for
+// the first byte of the next
+struct text_hasher {
+	std::uint64_t hash{fnv1a(std::string_view{})};
+	bool pendingReturn{false};
+
+	void Add(std::string_view Bytes) {
+		if (Bytes.empty())
+			return;
+		if (pendingReturn && Bytes.front() != '\n')
+			hash = fnv1a("\r", hash);
+		pendingReturn = Bytes.back() == '\r';
+		if (pendingReturn)
+			Bytes.remove_suffix(1);
+		std::size_t from{0};
+		auto at{Bytes.find("\r\n")};
+		while (at != std::string_view::npos) {
+			hash = fnv1a(Bytes.substr(from, at - from), hash);
+			from = at + 1;
+			at = Bytes.find("\r\n", from);
+		}
+		hash = fnv1a(Bytes.substr(from), hash);
+	}
+
+	std::uint64_t End() const { return pendingReturn ? fnv1a("\r", hash) : hash; }
+};
+
+// the hashes of the bytes of a file: of its text (text_hash()), which a stamp holds, and of the bytes as they are, which a stamp made
+// before 21.12.2026 holds
+struct content_hashes {
+	std::uint64_t text{missing};
+	std::uint64_t bytes{missing};
+};
+
+// the hashes of the bytes of the file, read in parts; all ones when it can't be read
+content_hashes content_hash(std::filesystem::path const &Path) {
 	std::ifstream input{Path, std::ios::binary};
 	if (!input)
-		return missing;
+		return {};
 	std::vector<char> buffer(std::size_t{1} << 20);
-	auto hash{fnv1a(std::string_view{})};
+	text_hasher text;
+	auto bytes{fnv1a(std::string_view{})};
 	while (input) {
 		input.read(buffer.data(), static_cast<std::streamsize>(buffer.size()));
-		hash = fnv1a(std::string_view{buffer.data(), static_cast<std::size_t>(input.gcount())}, hash);
+		std::string_view const part{buffer.data(), static_cast<std::size_t>(input.gcount())};
+		text.Add(part);
+		bytes = fnv1a(part, bytes);
 	}
-	return input.bad() ? missing : hash;
+	if (input.bad())
+		return {};
+	return {text.End(), bytes};
 }
 
 } // namespace
@@ -628,6 +667,16 @@ std::uint64_t engine_hash(std::string_view const Version) {
 	return fnv1a(Version);
 }
 
+std::uint64_t text_hash(std::string_view const Bytes) {
+	text_hasher text;
+	text.Add(Bytes);
+	return text.End();
+}
+
+bool stamp_of(file_stamp const &Stamp, std::string_view const Bytes) {
+	return Stamp.size == Bytes.size() && (Stamp.content == text_hash(Bytes) || Stamp.content == fnv1a(Bytes));
+}
+
 std::vector<file_stamp> stamp_files(std::vector<std::string> const &Files) {
 	std::vector<file_stamp> stamps;
 	stamps.reserve(Files.size());
@@ -638,21 +687,27 @@ std::vector<file_stamp> stamp_files(std::vector<std::string> const &Files) {
 		}
 		auto const path{source_path(name)};
 		auto const [size, time]{file_state(path)};
-		stamps.emplace_back(size, time, size == missing ? missing : content_hash(path));
+		stamps.emplace_back(size, time, size == missing ? missing : content_hash(path).text);
 	}
 	return stamps;
 }
 
 namespace {
 
-// the memo of the stamps (use_stamp_memo): the stamps of the files a check hashed, by their full names, as read from its file and added
-// since
+// what the memo of the stamps holds of a file: its size, its time and the hashes of its bytes
+struct memo_entry {
+	std::uint64_t size{0};
+	std::uint64_t time{0};
+	content_hashes hashes;
+};
+
+// the memo of the stamps (use_stamp_memo): the files a check hashed, by their full names, as read from its file and added since
 struct stamp_memo {
 	std::mutex lock;
 	std::filesystem::path file;
 	bool loaded{false};
 	bool changed{false};
-	std::map<std::string, file_stamp, std::less<>> stamps;
+	std::map<std::string, memo_entry, std::less<>> stamps;
 };
 
 stamp_memo &memo() {
@@ -660,7 +715,8 @@ stamp_memo &memo() {
 	return state;
 }
 
-constexpr std::string_view memo_header{"eu07 file stamps 1"};
+// 2: the hash of the text of each file and that of its bytes; a memo of version 1, of the hash of the bytes alone, is as none
+constexpr std::string_view memo_header{"eu07 file stamps 2"};
 
 // a number of a line of the memo, in hex from the position on, and the space after it
 bool get_hex(std::string_view const Line, std::size_t &Position, std::uint64_t &Value) {
@@ -672,27 +728,28 @@ bool get_hex(std::string_view const Line, std::size_t &Position, std::uint64_t &
 	return true;
 }
 
-// the stamps of the memo file, a line for each: the size, the time and the hash in hex, then the name; none when the file isn't there,
-// or anything in it doesn't read
-std::map<std::string, file_stamp, std::less<>> read_memo(std::filesystem::path const &File) {
+// the files of the memo file, a line for each: the size, the time, the hash of the text and that of the bytes in hex, then the name;
+// none when the file isn't there, or anything in it doesn't read
+std::map<std::string, memo_entry, std::less<>> read_memo(std::filesystem::path const &File) {
 	std::ifstream input{File, std::ios::binary};
 	std::string line;
 	if (!std::getline(input, line) || line != memo_header)
 		return {};
-	std::map<std::string, file_stamp, std::less<>> stamps;
+	std::map<std::string, memo_entry, std::less<>> stamps;
 	while (std::getline(input, line)) {
 		std::size_t position{0};
-		file_stamp stamp;
-		if (!get_hex(line, position, stamp.size) || !get_hex(line, position, stamp.time) || !get_hex(line, position, stamp.content) || position == line.size())
+		memo_entry entry;
+		if (!get_hex(line, position, entry.size) || !get_hex(line, position, entry.time) || !get_hex(line, position, entry.hashes.text) || !get_hex(line, position, entry.hashes.bytes)
+		    || position == line.size())
 			return {};
-		stamps.insert_or_assign(line.substr(position), stamp);
+		stamps.insert_or_assign(line.substr(position), entry);
 	}
 	return stamps;
 }
 
 // writes the memo through a temporary file of a name of its own, as two games may write it at once (the later one is kept). a memo
 // that couldn't be written costs only the hashing again
-void write_memo(std::filesystem::path const &File, std::map<std::string, file_stamp, std::less<>> const &Stamps) {
+void write_memo(std::filesystem::path const &File, std::map<std::string, memo_entry, std::less<>> const &Stamps) {
 	std::error_code error;
 	std::filesystem::create_directories(File.parent_path(), error);
 	auto const unique{std::hash<std::thread::id>{}(std::this_thread::get_id()) ^ static_cast<std::size_t>(std::chrono::steady_clock::now().time_since_epoch().count())};
@@ -700,8 +757,8 @@ void write_memo(std::filesystem::path const &File, std::map<std::string, file_st
 	own += std::format(".{:x}", unique);
 	std::ofstream output{own, std::ios::binary | std::ios::trunc};
 	output << memo_header << '\n';
-	for (auto const &[name, stamp] : Stamps)
-		output << std::format("{:x} {:x} {:x} {}\n", stamp.size, stamp.time, stamp.content, name);
+	for (auto const &[name, entry] : Stamps)
+		output << std::format("{:x} {:x} {:x} {:x} {}\n", entry.size, entry.time, entry.hashes.text, entry.hashes.bytes, name);
 	output.close();
 	if (!output.fail())
 		std::filesystem::rename(own, File, error);
@@ -711,9 +768,9 @@ void write_memo(std::filesystem::path const &File, std::map<std::string, file_st
 	}
 }
 
-// the hash of the bytes of the file, which has this size and time: from the memo when it has them for both, otherwise read and added
+// the hashes of the bytes of the file, which has this size and time: from the memo when it has them for both, otherwise read and added
 // to the memo
-std::uint64_t memo_content(std::filesystem::path const &Path, std::uint64_t const Size, std::uint64_t const Time) {
+content_hashes memo_content(std::filesystem::path const &Path, std::uint64_t const Size, std::uint64_t const Time) {
 	auto &state{memo()};
 	std::scoped_lock const guard{state.lock};
 	std::error_code error;
@@ -726,13 +783,13 @@ std::uint64_t memo_content(std::filesystem::path const &Path, std::uint64_t cons
 	}
 	std::string const name(full.begin(), full.end());
 	if (auto const known{state.stamps.find(name)}; known != state.stamps.end() && known->second.size == Size && known->second.time == Time)
-		return known->second.content;
-	auto const content{content_hash(Path)};
-	if (content != missing) {
-		state.stamps.insert_or_assign(name, file_stamp{Size, Time, content});
+		return known->second.hashes;
+	auto const hashes{content_hash(Path)};
+	if (hashes.text != missing) {
+		state.stamps.insert_or_assign(name, memo_entry{Size, Time, hashes});
 		state.changed = true;
 	}
-	return content;
+	return hashes;
 }
 
 // writes the memo of the stamps when a check added to it
@@ -752,11 +809,16 @@ bool stamp_current(std::string const &Name, file_stamp const &Stamp) {
 		return true;
 	auto const path{source_path(Name)};
 	auto const [size, time]{file_state(path)};
-	if (size != Stamp.size)
-		return false;
-	if (time == Stamp.time)
+	if (size == Stamp.size && time == Stamp.time)
 		return true;
-	return memo_content(path, size, time) == Stamp.content;
+	if (size == missing)
+		return false;
+	// a stamp made before 21.12.2026, of the bytes, is taken at the same size; one of the text at any, as the same text with other line
+	// ends (a checkout of svn:eol-style native on another system) has another size
+	auto const hashes{memo_content(path, size, time)};
+	if (size == Stamp.size && hashes.bytes == Stamp.content)
+		return true;
+	return hashes.text != missing && hashes.text == Stamp.content;
 }
 
 void use_stamp_memo(std::filesystem::path File) {
@@ -769,7 +831,8 @@ void use_stamp_memo(std::filesystem::path File) {
 }
 
 std::uint64_t source_hash(std::vector<std::string> const &Files, std::vector<file_stamp> const &Stamps, load_settings const &Settings) {
-	// the files stamped by their bytes since version 2
+	// the files stamped by their bytes since version 2, by their text since 21.12.2026 (text_hash()): the version stays, so that the
+	// stamps made before, which stamp_current() still takes, keep their caches current
 	auto hash{fnv1a("eu07 logic cache 2")};
 	for (std::size_t index = 0; index < Files.size(); ++index) {
 		auto const &name{Files[index]};

@@ -612,7 +612,7 @@ std::string PatchPackage(world_source::package &package, std::vector<EditedFile>
 	if (world_logic_cache::source_hash(package.files, package.stamps, settings) != package.source)
 		return "the source hash of the package isn't that of its stamps with the settings of the load";
 	for (auto const &[index, file] : stamped) {
-		if (auto const &stamp{package.stamps[index]}; stamp.size != file->before.size() || stamp.content != world_logic_cache::fnv1a(file->before))
+		if (false == world_logic_cache::stamp_of(package.stamps[index], file->before))
 			return std::format("the package wasn't made of the text of \"{}\" before the edits", file->file);
 	}
 	std::vector<FileText> texts;

@@ -171,8 +171,9 @@ std::string write(std::string const &Folder, package const &Package, write_count
 // what the package file says of a package: the text it stands for, its files, their stamps, the hash of its sources and the key of
 // its run; false if there's no package of this version
 bool read_header(std::string const &Folder, package &Header);
-// the header of the package in the folder, if split() can take it over: its files are all there, and the files of its map have the
-// stamps it holds, to the time (the package file holds them), with its source hash under the settings
+// the header of the package in the folder, if split() can take it over: its files are all there, and the files of its map are as the
+// stamps it holds say (the package file holds them), with its source hash under the settings, as a load checks them
+// (world_logic_cache::sources_current())
 std::optional<package> earlier_package(std::string const &Folder, world_logic_cache::load_settings const &Settings);
 // the text of the map the package holds: the runs of all its regions in their order. returns the empty string on success, the reason
 // why it can't be read otherwise
