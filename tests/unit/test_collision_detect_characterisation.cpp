@@ -68,13 +68,14 @@ std::uint64_t fnv(std::string const &Text) {
 	return hash;
 }
 
-// rounded to a thousandth, the zero without its sign
+// rounded to a thousandth and then to 6 significant digits (the forces after a derailment run up to 1e22, where a last bit
+// of the maths library of another compiler would show in a fixed number of decimals), the zero without its sign
 std::string number(double const Value) {
 	auto rounded{std::round(Value * 1000.0) / 1000.0};
 	if (rounded == 0.0) {
 		rounded = 0.0;
 	}
-	return std::format("{:.3f}", rounded);
+	return std::format("{:.6g}", rounded);
 }
 
 std::vector<test::channel> collision_channels() {
@@ -185,5 +186,5 @@ TEST_CASE("collision detect characterisation: two vehicles meeting in every sett
 	// the vehicles derailed or wrecked at the end of the meetings, the wagon derailed before them among them
 	CHECK(total > 0);
 	// the state of the vehicles at the end of every meeting
-	CHECK(std::format("{:016x}", fnv(state)) == "d2254f334c9d8d2c");
+	CHECK(std::format("{:016x}", fnv(state)) == "c747d84a8583ba64");
 }
