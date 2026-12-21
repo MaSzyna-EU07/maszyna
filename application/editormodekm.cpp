@@ -969,9 +969,12 @@ void km_tool::draw_overlay_marks(overlay_view const &View) const
 			continue;
 		auto astray{true};
 		for (auto const &entry : m_drawn)
-			if (entry.line == mark.line)
-				if (auto const *axis{kilometrage::axis_of(mark.line)}; axis != nullptr)
-					astray = std::ranges::find(axis->astray, index) != axis->astray.end();
+		{
+			if (entry.line != mark.line)
+				continue;
+			if (auto const *axis{kilometrage::axis_of(mark.line)}; axis != nullptr)
+				astray = std::ranges::find(axis->astray, index) != axis->astray.end();
+		}
 		auto colour{kMark};
 		if (astray)
 			colour = kAstray;
