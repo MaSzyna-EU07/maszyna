@@ -1133,9 +1133,9 @@ struct without_gantry
 	int &selected;
 	int saved;
 	explicit without_gantry(int &Selected) : selected{Selected}, saved{Selected} { selected = -1; }
-	~without_gantry() { selected = saved; }
 	without_gantry(without_gantry const &) = delete;
 	without_gantry &operator=(without_gantry const &) = delete;
+	~without_gantry() { selected = saved; }
 };
 
 // the family and the card the panel took from the selected pole are for that pole only: a new one goes by the choice of the user
@@ -6414,6 +6414,41 @@ void catenary_editor::catenary_chain_take(std::size_t const Chain)
 		tool.network = static_cast<int>(found - tool.networks.begin());
 }
 
+namespace
+{
+// one part of a chain cut at a span: its poles From..To (To not in it), what it keeps going with its poles; Start - the part at the
+// start of the chain
+catenary::chain chain_part(catenary::chain const &Before, std::size_t const From, std::size_t const To, bool const Start)
+{
+	auto const &list{Before.suspensions};
+	catenary::chain result{Before};
+	result.suspensions.assign(list.begin() + static_cast<std::ptrdiff_t>(From), list.begin() + static_cast<std::ptrdiff_t>(To));
+	auto const has = [&result](std::string const &Name) { return std::ranges::find(result.suspensions, Name) != result.suspensions.end(); };
+	if (Start)
+	{
+		result.anchor_end.clear();
+		result.anchor_end_contact.clear();
+	}
+	else
+	{
+		result.anchor_start.clear();
+		result.anchor_start_contact.clear();
+	}
+	if (false == has(result.middle))
+		result.middle.clear();
+	auto &pairs{result.messenger_from};
+	std::erase_if(pairs, [&has](auto const &Pair) { return false == has(Pair.first); });
+	auto &nets{result.second_net};
+	std::erase_if(nets, [&has](std::string const &Name) { return false == has(Name); });
+	// a section insulator stays in a span of this part (not after its last pole)
+	auto &insulators{result.insulators};
+	std::erase_if(insulators, [&has, &result](auto const &Insulator) { return false == has(Insulator.after) || Insulator.after == result.suspensions.back(); });
+	if (false == result.parallel.empty() && result.suspensions.size() < 2)
+		result.parallel.clear();
+	return result;
+}
+} // namespace
+
 void catenary_editor::catenary_span_remove(std::size_t const Chain, std::size_t const Span)
 {
 	auto &tool{m_catenary};
@@ -6424,35 +6459,8 @@ void catenary_editor::catenary_span_remove(std::size_t const Chain, std::size_t 
 	auto const &list{before.suspensions};
 	auto const file{catenary_chain_file(Chain)};
 	// the two parts: up to the pole of the span, from the pole after it; what each keeps goes with its poles
-	auto part = [&](std::size_t const From, std::size_t const To, bool const Start) {
-		catenary::chain result{before};
-		result.suspensions.assign(list.begin() + static_cast<std::ptrdiff_t>(From), list.begin() + static_cast<std::ptrdiff_t>(To));
-		auto const has = [&](std::string const &Name) { return std::ranges::find(result.suspensions, Name) != result.suspensions.end(); };
-		if (Start)
-		{
-			result.anchor_end.clear();
-			result.anchor_end_contact.clear();
-		}
-		else
-		{
-			result.anchor_start.clear();
-			result.anchor_start_contact.clear();
-		}
-		if (false == has(result.middle))
-			result.middle.clear();
-		auto &pairs{result.messenger_from};
-		std::erase_if(pairs, [&has](auto const &Pair) { return false == has(Pair.first); });
-		auto &nets{result.second_net};
-		std::erase_if(nets, [&has](std::string const &Name) { return false == has(Name); });
-		// a section insulator stays in a span of this part (not after its last pole)
-		auto &insulators{result.insulators};
-		std::erase_if(insulators, [&has, &result](auto const &Insulator) { return false == has(Insulator.after) || Insulator.after == result.suspensions.back(); });
-		if (false == result.parallel.empty() && result.suspensions.size() < 2)
-			result.parallel.clear();
-		return result;
-	};
-	auto first{part(0, Span + 1, true)};
-	auto second{part(Span + 1, list.size(), false)};
+	auto first{chain_part(before, 0, Span + 1, true)};
+	auto second{chain_part(before, Span + 1, list.size(), false)};
 	++tool.group;
 	tool.undo.emplace_back(tool.group, true, Chain, std::nullopt, before, false);
 	if (first.suspensions.size() >= 2)
@@ -8504,36 +8512,42 @@ void catenary_editor::render_new_disconnector()
 
 // the sliders of the places where the leads of a disconnector clamp onto the wires of its chains, "from" and "to" (not for the
 // feeder cable): metres from the pole along the span, negative - in the span on the other side of the pole
+namespace
+{
+// one slider of render_disconnector_lead_sliders: the lead "from" or "to" (To) of the disconnector Index
+void disconnector_lead_slider(std::size_t const Index, catenary::disconnector const &Data, char const *Label, double catenary::disconnector::*Member, bool const To)
+{
+	auto at{static_cast<float>(Data.*Member)};
+	// up to the length of the span the lead is in (0.3 m short of its pole), on the other side of the pole as far as that span
+	double back{0.0};
+	double ahead{0.0};
+	if (false == catenary_disconnector_lead_range(Index, To, back, ahead))
+		ahead = 2.0;
+	auto const lowest{back > 0.6 ? -static_cast<float>(back - 0.3) : 0.3f};
+	auto const highest{std::max(0.3f, static_cast<float>(ahead - 0.3))};
+	ImGui::PushItemWidth(160.0f);
+	if (ImGui::SliderFloat(Label, &at, lowest, highest, "%.2f"))
+	{
+		at = std::round(at * 100.0f) / 100.0f;
+		if (std::abs(at) < 0.3f)
+			at = (at < 0.0f && back > 0.6) ? -0.3f : 0.3f;
+		auto changed{Data};
+		changed.*Member = at;
+		catenary_disconnector_update(Index, changed);
+	}
+	ImGui::PopItemWidth();
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("%s", STR_C("Where the lead clamps onto the wires: metres from the pole along the span, negative - in the span on the other side of the pole"));
+}
+} // namespace
+
 void catenary_editor::render_disconnector_lead_sliders(std::size_t const Index, catenary::disconnector const &Data) const
 {
-	auto const slider = [Index, &Data](char const *Label, double catenary::disconnector::*Member, bool const To) {
-		auto at{static_cast<float>(Data.*Member)};
-		// up to the length of the span the lead is in (0.3 m short of its pole), on the other side of the pole as far as that span
-		double back{0.0};
-		double ahead{0.0};
-		if (false == catenary_disconnector_lead_range(Index, To, back, ahead))
-			ahead = 2.0;
-		auto const lowest{back > 0.6 ? -static_cast<float>(back - 0.3) : 0.3f};
-		auto const highest{std::max(0.3f, static_cast<float>(ahead - 0.3))};
-		ImGui::PushItemWidth(160.0f);
-		if (ImGui::SliderFloat(Label, &at, lowest, highest, "%.2f"))
-		{
-			at = std::round(at * 100.0f) / 100.0f;
-			if (std::abs(at) < 0.3f)
-				at = (at < 0.0f && back > 0.6) ? -0.3f : 0.3f;
-			auto changed{Data};
-			changed.*Member = at;
-			catenary_disconnector_update(Index, changed);
-		}
-		ImGui::PopItemWidth();
-		if (ImGui::IsItemHovered())
-			ImGui::SetTooltip("%s", STR_C("Where the lead clamps onto the wires: metres from the pole along the span, negative - in the span on the other side of the pole"));
-	};
-	slider(STR_C("Lead \"from\" from the pole (m)"), &catenary::disconnector::from_at, false);
+	disconnector_lead_slider(Index, Data, STR_C("Lead \"from\" from the pole (m)"), &catenary::disconnector::from_at, false);
 	if (Data.to_chain == "cable")
 		return;
 	ImGui::SameLine();
-	slider(STR_C("Lead \"to\" from the pole (m)"), &catenary::disconnector::to_at, true);
+	disconnector_lead_slider(Index, Data, STR_C("Lead \"to\" from the pole (m)"), &catenary::disconnector::to_at, true);
 }
 
 // a connection 0642/0648 of the selected chain with the chain Other at the cursor on its span Span: in the span of the selected chain
@@ -10481,7 +10495,7 @@ void catenary_editor::render_catenary_chain_anchor_here(catenary::chain const &C
 // the chain being built against Iet-107, as it grows
 void catenary_editor::render_catenary_chain_issues()
 {
-	auto &tool{m_catenary};
+	auto const &tool{m_catenary};
 	auto const &report{catenary_chain_report(static_cast<std::size_t>(tool.chain))};
 	if (report.issues.empty())
 		ImGui::TextDisabled("%s", format(STR_C("%.0f m of the chain, no remarks of Iet-107"), report.length).c_str());
@@ -10502,7 +10516,7 @@ void catenary_editor::render_catenary_chain_issues()
 // the selected pole: the chain can go on from it
 void catenary_editor::render_catenary_chain_from_pole()
 {
-	auto const &tool{m_catenary};
+	auto &tool{m_catenary};
 	auto const pole{static_cast<std::size_t>(tool.selected)};
 	std::size_t position{0};
 	auto const chain{catenary_chain_of(pole, position)};
@@ -13610,7 +13624,7 @@ void catenary_editor::render_catenary_middle_button(std::size_t const Chain)
 
 void catenary_editor::render_catenary_anchors_page()
 {
-	auto &tool{m_catenary};
+	auto const &tool{m_catenary};
 	auto const *chain{tool.chain_selected >= 0 ? catenary_chain_get(static_cast<std::size_t>(tool.chain_selected)) : nullptr};
 	if (chain == nullptr)
 	{
@@ -13624,7 +13638,7 @@ void catenary_editor::render_catenary_anchors_page()
 
 void catenary_editor::render_catenary_ui()
 {
-	auto const &tool{m_catenary};
+	auto &tool{m_catenary};
 	catenary_scan();
 	catenary_file_follow();
 	if (tool.selected < 0 && tool.bend_user.has_value())
