@@ -373,6 +373,7 @@ struct catenary_editor
 	double span_step_length(double const Radius) const;
 	// the place of the next pole moved along the track (this one or one joined to it) to the span wanted from the last pole;
 	// false: no step, or no such place near the cursor
+	bool catenary_beam_onto(glm::dvec3 const &from, glm::dvec2 const &u, TTrack *&track, int &path, double &parameter) const;
 	std::optional<std::size_t> catenary_beam_over(TTrack *&Track, int &Path, double &Parameter) const;
 	bool catenary_snap_span(TTrack *&Track, int &Path, double &Parameter) const;
 	// the last pole, if it's close enough to go on from (a span of a chain)

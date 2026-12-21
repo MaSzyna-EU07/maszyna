@@ -1743,6 +1743,30 @@ bool catenary_editor::catenary_snap_span(TTrack *&Track, int &Path, double &Para
 	return found;
 }
 
+// along the tangent to the beam and back onto the track, a few times; true - the track is under the beam there
+bool catenary_editor::catenary_beam_onto(glm::dvec3 const &from, glm::dvec2 const &u, TTrack *&track, int &path, double &parameter) const
+{
+	for (int pass = 0; pass < 8; ++pass)
+	{
+		auto const axis{bezier{track->m_paths[path]}.point(parameter)};
+		auto const f{forward_at(*track, path, parameter)};
+		auto const away{plan_of(from) - plan_of(axis)};
+		auto const denominator{f.x * u.y - f.y * u.x};
+		if (std::abs(denominator) < 1e-6)
+			break;
+		auto const along{(away.x * u.y - away.y * u.x) / denominator};
+		auto const t{(away.x * f.y - away.y * f.x) / denominator};
+		if (std::abs(along) < 0.05)
+			return false == (t < 0.0 || t > 1.0);
+		if (std::abs(along) > 200.0)
+			break;
+		auto const ahead{axis + glm::dvec3{f.x * along, 0.0, f.y * along}};
+		drag_onwards(track, path, ahead);
+		parameter = nearest_parameter(*track, path, ahead);
+	}
+	return false;
+}
+
 // the place of the track under a beam of the selected gantry (its span, or another one joined with it), by the place given; the span
 std::optional<std::size_t> catenary_editor::catenary_beam_over(TTrack *&Track, int &Path, double &Parameter) const
 {
@@ -1759,31 +1783,12 @@ std::optional<std::size_t> catenary_editor::catenary_beam_over(TTrack *&Track, i
 		auto *track{Track};
 		auto path{Path};
 		auto parameter{Parameter};
-		// along the tangent to the beam and back onto the track, a few times
-		for (int pass = 0; pass < 8; ++pass)
+		if (catenary_beam_onto(from, u, track, path, parameter))
 		{
-			auto const axis{bezier{track->m_paths[path]}.point(parameter)};
-			auto const f{forward_at(*track, path, parameter)};
-			auto const away{plan_of(from) - plan_of(axis)};
-			auto const denominator{f.x * u.y - f.y * u.x};
-			if (std::abs(denominator) < 1e-6)
-				break;
-			auto const along{(away.x * u.y - away.y * u.x) / denominator};
-			auto const t{(away.x * f.y - away.y * f.x) / denominator};
-			if (std::abs(along) < 0.05)
-			{
-				if (t < 0.0 || t > 1.0)
-					break;
-				Track = track;
-				Path = path;
-				Parameter = parameter;
-				return span;
-			}
-			if (std::abs(along) > 200.0)
-				break;
-			auto const ahead{axis + glm::dvec3{f.x * along, 0.0, f.y * along}};
-			drag_onwards(track, path, ahead);
-			parameter = nearest_parameter(*track, path, ahead);
+			Track = track;
+			Path = path;
+			Parameter = parameter;
+			return span;
 		}
 	}
 	return std::nullopt;
