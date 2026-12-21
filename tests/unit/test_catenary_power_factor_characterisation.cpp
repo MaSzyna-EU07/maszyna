@@ -99,7 +99,7 @@ std::vector<double> reference( circuit const &Circuit ) {
     return result;
 }
 
-void check_against_reference( circuit &Circuit ) {
+void check_against_reference( circuit const &Circuit ) {
     auto const expected { reference( Circuit ) };
     for( std::size_t node = 0; node < expected.size(); ++node ) {
         auto const value { Circuit.voltage( static_cast<int>( node ) ) };
