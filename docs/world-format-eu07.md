@@ -983,8 +983,9 @@ Decided on 19.12.2026:
 - **Everything the editor uses is kept.** The package keeps the comments, the editor's marks of each layer (`//$c`, `//$o`,
   `//$z`, `//$h`, `//$r`, `//$k`, `//$u`, `//$b`, `//$p`, `//$t`, `//$w`, `//$s`, `//$e`, `//$g` and the others), the layers,
   the includes with the parameters of the templates, and the catenary files. Unknown tokens are dropped (below). The place on the
-  planet (`world.planet`) is that of the `//$g` line of the scenario file (section 4), which stays text until step 3, so a scenery
-  read from its packages gets the same place as from its files; step 3 has to keep the line when the scenario goes into the package.
+  planet (`world.planet`) is that of the `//$g` line of the scenario file (section 4), which stays text (step 3 keeps the scenario
+  file as it is), so a scenery read from its packages gets the same place as from its files; should the scenario go into a package
+  later, the line has to go with it.
   The planet and the place on it are no longer among the settings of the source hash of a package (they place what the text says),
   so a package made on the plane, as the migration makes them, stands for its map on the planet too; before, it was refused there as
   made with other settings, and without the files of the map the scenery didn't load. No other setting of the load is either
@@ -1056,9 +1057,9 @@ The points to settle, each a proposal with its check:
   (the run of 19.12.2026: `baltyk/mod/tory_skm` of four scenarios, `calkowo_v2/v2_budynki` of four, `slimson/calkowo_tory` and
   `calkowo_tory_zima` of three each). Since 21.12.2026 the name has the tag of the text the package stands for (section 13, "What a
   package is"), so each gets its own; the summary still lists a scenario as written over if a later build changed the files of a
-  package it read. Until step 3 the scenario files stay text beside the packages, and until step 5
-  the editor edits the text, so a migrated scenery can't be edited yet. The files are removed from the SVN only after that, by the
-  user.
+  package it read. The scenario files, the templates and the catenary files stay text beside the packages (step 3), so only the
+  files of the maps can go, and until step 5 the editor edits the text, so a migrated scenery can't be edited yet. The files are
+  removed from the SVN only after that, by the user.
 
 The plan, one PR each, in this order. The terrain layers (T1–T5, section 8) are a track of their own.
 
@@ -1070,7 +1071,13 @@ The plan, one PR each, in this order. The terrain layers (T1–T5, section 8) ar
    over), the text after the last statement of a file (the marks a save adds there) goes into the package with that file, and the
    files the catenary directives read are among the files of the package, so a changed catenary file makes it out of date.
 3. **The scenario files and the catenary and template files in the package, and the version**: a load with no text there at all;
-   older versions read.
+   older versions read. Done on 21.12.2026 as far as the files of the maps need it, with the scenario file kept as it is: its
+   trainsets, its events and its time are what scenarios differ in, the starters read it and put the trainsets chosen in place of
+   its own, and StarterNG, a repository of its own, isn't changed here. So the scenario's own statements stay in it, read as before,
+   and the templates (`.inc`) and the catenary files, whose directives the scenario and the packages keep, stay files beside it; they
+   go into the package with the index of the scenarios, (c). What the files of the maps still needed: a run of includes read inside
+   an `origin` or a `scale` block of the scenario gets a package (version 4, older ones read), and so does each run of a file the
+   scenario includes at two places (section 13, "What a package is" and "Reading it").
 4. **The binary form of the package**, deterministic and in small files.
 5. **The editor loads the package and saves into it**, and "Export to `.scn`" writes the text; the check of (d).
 6. **The migration of pctga**, (g), and the index of the scenarios, (c).
@@ -1475,10 +1482,18 @@ made:
   the starter refers to its lines. A package stands for a run of the scenario's includes with no statement of the scenario between
   them, the map, and is shared by the scenarios which have the same run. It is a folder `scenery/source/<file>.<tag>.eu07/`, named
   after the file the first include of the run opens (relative to the folder of the sceneries) and a tag of eight hexadecimal digits,
-  the FNV-1a hash of the text it stands for and of the rotation ahead of it (the three floats by their bits), folded to 32 bits:
+  the FNV-1a hash of the text it stands for and of the rotation ahead of it (the three floats by their bits), and of the origin and
+  the scale ahead of it where the scenario has them (below, "Reading it"), folded to 32 bits:
   `scenery/source/baltyk/mod/tory_skm.1a2b3c4d.eu07/`. The scenarios which include the map with the same directives share the
   package; those which include it with others (other parameters, other files around it) get packages of their own, side by side
-  (21.12.2026). At an include the reader looks at all the packages of its file, of the old name `<file>.eu07` too, which is still
+  (21.12.2026). So do the places of one scenario which include the same file first (21.12.2026): each run gets its package, and two
+  places of the same text with the same transformations ahead share one. Before, the second run of such a file got none ("an
+  earlier run of includes of the scenario opens the same file first"), and with the files of the map gone its includes were read
+  from the package of the first place where the text there began with what that package stands for, which then stood for a part
+  of the run only and left the rest to files that weren't there, or else from those files. No scenario of pctga has such a run:
+  the zwierzyniec scenarios include `zwierzyniec_posers.scm` twice within one run, which one package holds whole, and `td.scn` and
+  `teszt-25kv.scn` begin two runs with catenary templates, which get no package as the scenario keeps their directives. At an
+  include the reader looks at all the packages of its file, of the old name `<file>.eu07` too, which is still
   read but no longer written, and takes the one which stands for the most of the text there and is current; a package of fewer of the
   includes would leave the rest to their files. The line ends don't count: the tag is of the text with its line ends as `\n`, and
   the text compares with that of the scenario a line end of `\r\n` as one of `\n`, so the 107 scenarios of pctga with `\r\n`
@@ -1502,8 +1517,18 @@ made:
   include directives the parser looks for the package of the file it includes. When the text from the directive on is the text the
   package stands for and the package is current, the package is read in place of those directives, which are passed over with
   their lines counted, so the lines of the scenario stay as they were. Otherwise the includes are read from their files. A run read
-  inside an `origin` or a `scale` of the scenario, or leaving one open, gets no package, as the package writes its positions out
-  whole. A rotation set by the map stays after it, as it does after a file, so the package ends with the rotation the map leaves.
+  inside an `origin` or a `scale` block of the scenario gets a package too (21.12.2026). Before, it got none, and the files of its
+  map had to stay: in pctga the run of `linia61/lbc_tory2011.scm` in `origin 0 0 0` of 14 scenarios of linia61 and l61+l144,
+  `linia181/wielun.scm` in `origin 24000 0 48000` of four and `lk152/krm_i2011.scm` in `origin 0 257.32 -40000` of
+  `linia61_tlk-1.scn`. The package file holds the origin and the scale ahead of the run (lines `origin` and `scale`, version 4; a
+  package at the root stays of version 3, byte for byte as before), and its runs open with their origins and scales relative to
+  them: the difference (for a scale the quotient), or a number next to it, which the loader, adding the origin ahead to it
+  (multiplying it by the scale ahead), comes to the number of the files with, to the bit. A run for which no number does, and one
+  leaving an origin or a scale of the scenario open or closing one, gets no package. Its positions so depend on what is ahead, so
+  a package is read only where the scenario has the same origin and scale ahead of it, to the bit, as it has to have the same
+  rotation; a package made at the root isn't read inside an origin any more, where the origins of its map, written out whole,
+  would add to the one ahead in another order than they do in the files. A rotation set by the map stays after it, as it does
+  after a file, so the package ends with the rotation the map leaves.
 - **The settings of the load.** A package is made and read with the default settings whatever those of the load
   (`world_source::MapSettings()`, 21.12.2026). With the files of the map gone (stage E3) a package refused as made with other settings
   left the scenery without its map, so a player with another setting in `eu07.ini` had none. Writing the variants a player can

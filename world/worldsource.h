@@ -45,6 +45,8 @@ struct run {
 	// a template it includes) and for the rotation the map leaves after it. written after the number of the run on its mark line, so
 	// that "Export to .scn" can write the files of the map anew (ExportMap())
 	std::string layer;
+
+	friend bool operator==(run const &, run const &) = default;
 };
 
 // the package of a map
@@ -63,6 +65,12 @@ struct package {
 	// were read with, whole, and a rotation set ahead of the includes doesn't add to them as an origin would: the package stands for
 	// the includes only where the scenario has the same rotation ahead of them
 	std::array<float, 3> rotation{};
+	// the origin and the scale in effect ahead of the run, where the scenario reads it inside an origin or a scale block of its own
+	// (none at the root): its runs open with their origins and scales relative to these, as the loader adds an origin to the one
+	// ahead of it and multiplies a scale by the one ahead, so the package stands for the includes only where the scenario has the same
+	// ones ahead of them, to the bit
+	std::optional<std::array<double, 3>> origin;
+	std::optional<std::array<float, 3>> scale;
 	// the key of the run of statements on the tape the package is made of (split()), 0 for none: the next split takes the package
 	// over while its run has the same key
 	std::uint64_t key{0};
@@ -81,7 +89,8 @@ struct package {
 using file_reader = std::function<bool(std::string const &Name, std::string &Bytes)>;
 
 // what a split made of the scenario recorded on the tape: the packages of its maps, and the runs of includes which got none, each the
-// file its first include opens and why (one of templates only, one read inside an origin or a scale of the scenario, ...)
+// file its first include opens and why (one of templates only, one leaving an origin or a scale of the scenario open, ...). a run
+// which stands for the same text as an earlier one of the scenario, with the same transformations ahead, shares its package
 struct split_result {
 	std::vector<package> packages;
 	std::vector<std::pair<std::string, std::string>> skipped;
@@ -183,10 +192,11 @@ std::string ReadPackage(std::string const &folder, package &result);
 
 // the text the parser reads in place of the includes of a scenario from the include of the file on (cParser::substituteIncludes):
 // a package of the file in the folder of the sceneries (the first of PackageFolders() which fits), when it stands for that very
-// text (its line ends as "\r\n" or "\n", either), was made with the rotation the scenario
-// has ahead of the include, and is current with the settings of the load. none otherwise, with the reason in the log. AbsentMaps
-// (world.binary.standalone): a package which stands alone (Standalone()) is read whatever its stamps, made with the same settings
-std::optional<include_substitute> substitute(std::string const &Sceneryfolder, std::string const &File, std::string_view Text, std::array<float, 3> const &Rotation,
+// text (its line ends as "\r\n" or "\n", either), was made with the transformations the scenario has ahead of the include (Ahead:
+// the rotation, and the origin and the scale of the blocks of the scenario open there), and is current with the settings of the load.
+// none otherwise, with the reason in the log. AbsentMaps (world.binary.standalone): a package which stands alone (Standalone()) is
+// read whatever its stamps, made with the same settings
+std::optional<include_substitute> substitute(std::string const &Sceneryfolder, std::string const &File, std::string_view Text, world_logic_cache::context const &Ahead,
                                              world_logic_cache::load_settings const &Settings, bool AbsentMaps = false);
 
 // the text of the runs of one region (or of one tile of the surroundings), as its file holds them, and the runs back from such

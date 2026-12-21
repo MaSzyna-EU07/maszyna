@@ -1293,9 +1293,10 @@ state_serializer::make_deserializer_state( std::string const &Scenariofile, bool
     if( true == world_source_load( Scenariofile ) ) {
         // the scenario from its file and its maps from their packages, where they're current; no logic cache then
         auto state { std::make_shared<deserializer_state>( Scenariofile, cParser::buffer_FILE, Global.asCurrentSceneryPath, Global.bLoadTraction ) };
-        // with the rotation the loader has at the include, which the package has to have been made with (the state holds the parser)
+        // with the transformations the loader has at the include (the rotation, the origin and the scale of the blocks of the scenario
+        // open there), which the package has to have been made with (the state holds the parser)
         state->input.substituteIncludes( [ settings = world_source::MapSettings(), location = &state->scratchpad.location ]( std::string const &File, std::string_view const Text ) {
-            return world_source::substitute( Global.asCurrentSceneryPath, File, Text, { location->rotation.x, location->rotation.y, location->rotation.z }, settings, Global.world_binary_standalone ); } );
+            return world_source::substitute( Global.asCurrentSceneryPath, File, Text, transformations_of( *location ), settings, Global.world_binary_standalone ); } );
         return state;
     }
     if( auto const cached { true == Global.world_binary && false == Global.editor_session && Scenariofile != "$.scn" }; false == cached ) {

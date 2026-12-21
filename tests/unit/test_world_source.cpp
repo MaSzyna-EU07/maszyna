@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cmath>
 #include <filesystem>
 #include <format>
 #include <fstream>
@@ -26,9 +27,10 @@
 
 namespace {
 
-// the transformations as the scenery loader keeps them: a stack of origins summed up, and the rotation
+// the transformations as the scenery loader keeps them: a stack of origins summed up, one of scales multiplied, and the rotation
 struct transformations {
 	std::stack<glm::dvec3> offset;
+	std::stack<glm::vec3> scale;
 	glm::vec3 rotation{0.0f};
 
 	world_logic_cache::context context() const {
@@ -38,6 +40,12 @@ struct transformations {
 			result.offset_x = offset.top().x;
 			result.offset_y = offset.top().y;
 			result.offset_z = offset.top().z;
+		}
+		result.has_scale = false == scale.empty();
+		if (result.has_scale) {
+			result.scale_x = scale.top().x;
+			result.scale_y = scale.top().y;
+			result.scale_z = scale.top().z;
 		}
 		result.rotation_x = rotation.x;
 		result.rotation_y = rotation.y;
@@ -93,6 +101,17 @@ world_source::statement_surroundings read_statement(cParser &Input, std::string 
 		Location.offset.pop();
 		return {};
 	}
+	if (Keyword == "scale") {
+		glm::vec3 factor;
+		Input.getTokens(3);
+		Input >> factor.x >> factor.y >> factor.z;
+		Location.scale.emplace(factor * (Location.scale.empty() ? glm::vec3{1.0f} : Location.scale.top()));
+		return {};
+	}
+	if (Keyword == "endscale") {
+		Location.scale.pop();
+		return {};
+	}
 	if (Keyword == "rotate") {
 		Input.getTokens(3);
 		Input >> Location.rotation.x >> Location.rotation.y >> Location.rotation.z;
@@ -110,15 +129,17 @@ world_source::statement_surroundings read_statement(cParser &Input, std::string 
 			break;
 	}
 	auto const context{Location.context()};
-	Transcript.push_back(std::format("{} | at {} {} {} turned {} | main line {}", line, context.offset_x, context.offset_y, context.offset_z, context.rotation_y, Input.LineMain()));
+	Transcript.push_back(std::format("{} | at {} {} {} scaled {} {} {} turned {} | main line {}", line, context.offset_x, context.offset_y, context.offset_z, context.scale_x, context.scale_y,
+	                                 context.scale_z, context.rotation_y, Input.LineMain()));
 	return Keyword == "node" ? surroundings_of(tokens, context) : world_source::statement_surroundings{};
 }
 
 // reads the scenery, recording its tape when one is given and noting its statements as the loader does, the nodes in two regions
-// one after the other
-load read_scenery(cParser &Input, parser_tape::writer const *Tape) {
+// one after the other. Location: the transformations to read with, which a reader of packages asks for at each include
+load read_scenery(cParser &Input, parser_tape::writer const *Tape, transformations *Location = nullptr) {
 	load result;
-	transformations location;
+	transformations own;
+	auto &location{Location != nullptr ? *Location : own};
 	auto start{Tape != nullptr ? Tape->position() : 0};
 	auto startstate{Tape != nullptr ? Tape->last_state() : parser_tape::state{}};
 	std::size_t nodes{0};
@@ -143,6 +164,15 @@ load read_scenery(cParser &Input, parser_tape::writer const *Tape) {
 		}
 		keyword = Input.getToken<std::string>();
 	}
+	return result;
+}
+
+// the transformations of a rotation alone, ahead of an include
+world_logic_cache::context turned(float const X, float const Y, float const Z) {
+	world_logic_cache::context result;
+	result.rotation_x = X;
+	result.rotation_y = Y;
+	result.rotation_z = Z;
 	return result;
 }
 
@@ -270,14 +300,12 @@ TEST_CASE("the maps of a scenario go into packages, which read in place of their
 
 	world_source::split_result result;
 	REQUIRE(world_source::split(bytes, files, recorded.table, read_file, result).empty());
-	// the run of a, the template, b and the empty template; d stands alone. the template on its own brings nothing a package would
-	// hold, and c is read inside an origin of the scenario
-	REQUIRE(result.packages.size() == 2);
-	REQUIRE(result.skipped.size() == 2);
+	// the run of a, the template, b and the empty template; c, read inside an origin of the scenario, and d stand alone. the template
+	// on its own brings nothing a package would hold
+	REQUIRE(result.packages.size() == 3);
+	REQUIRE(result.skipped.size() == 1);
 	CHECK(result.skipped[0].first == folder.path() + "tpl/pole.inc");
 	CHECK(result.skipped[0].second.find("only templates") != std::string::npos);
-	CHECK(result.skipped[1].first == folder.path() + "map/c.scm");
-	CHECK(result.skipped[1].second.find("origin") != std::string::npos);
 	auto const &map{result.packages[0]};
 	CHECK(map.file == folder.path() + "map/a.scm");
 	CHECK(world_source::folder_name(folder.path(), map.file) == folder.path() + "source/map/a.eu07");
@@ -288,7 +316,10 @@ TEST_CASE("the maps of a scenario go into packages, which read in place of their
 		"include map/b.scm end\n"
 		"include tpl/empty.inc end");
 	CHECK(map.files == std::vector<std::string>{folder.path() + "map/a.scm", folder.path() + "map/b.scm", folder.path() + "tpl/empty.inc", folder.path() + "tpl/pole.inc"});
-	CHECK(result.packages[1].file == folder.path() + "map/d.scm");
+	CHECK(result.packages[1].file == folder.path() + "map/c.scm");
+	CHECK(result.packages[1].origin == std::array{10.0, 0.0, 0.0});
+	CHECK_FALSE(map.origin.has_value());
+	CHECK(result.packages[2].file == folder.path() + "map/d.scm");
 
 	auto const region7{world_source::region_text(map, 7)};
 	auto const region9{world_source::region_text(map, 9)};
@@ -334,7 +365,7 @@ TEST_CASE("the maps of a scenario go into packages, which read in place of their
 	});
 	auto const frompackages{read_scenery(input, nullptr)};
 	CHECK(frompackages.transcript == recorded.transcript);
-	CHECK(substituted == std::map<std::string, int, std::less<>>{{folder.path() + "map/a.scm", 1}, {folder.path() + "map/d.scm", 1}});
+	CHECK(substituted == std::map<std::string, int, std::less<>>{{folder.path() + "map/a.scm", 1}, {folder.path() + "map/c.scm", 1}, {folder.path() + "map/d.scm", 1}});
 }
 
 TEST_CASE("a map with a comment like the mark of the runs gets no package") {
@@ -619,13 +650,13 @@ TEST_CASE("a package stands for its includes only with the rotation it was made 
 	CHECK(header.rotation == package.rotation);
 
 	std::string_view const text{"include map/r.scm end\nnode 500 0 After track 0 0 0 Rail none endtrack\n"};
-	auto const same{world_source::substitute(folder.path(), package.file, text, {0.0f, 90.0f, 0.0f}, settings)};
+	auto const same{world_source::substitute(folder.path(), package.file, text, turned(0.0f, 90.0f, 0.0f), settings)};
 	REQUIRE(same.has_value());
 	CHECK(same->length == package.stands_for.size());
 	CHECK(same->name == "source/map/r.eu07");
 	CHECK(same->text.find("rotate 0 90 0\nnode 900 0 R1 model") != std::string::npos);
-	CHECK_FALSE(world_source::substitute(folder.path(), package.file, text, {0.0f, 0.0f, 0.0f}, settings).has_value());
-	CHECK_FALSE(world_source::substitute(folder.path(), package.file, text, {0.0f, 90.5f, 0.0f}, settings).has_value());
+	CHECK_FALSE(world_source::substitute(folder.path(), package.file, text, turned(0.0f, 0.0f, 0.0f), settings).has_value());
+	CHECK_FALSE(world_source::substitute(folder.path(), package.file, text, turned(0.0f, 90.5f, 0.0f), settings).has_value());
 }
 
 TEST_CASE("a package whose first run is of the surroundings keeps the rotation ahead of its includes") {
@@ -649,7 +680,7 @@ TEST_CASE("a package whose first run is of the surroundings keeps the rotation a
 	cParser input{"main.scn", cParser::buffer_FILE, folder.path(), true};
 	auto substituted{0};
 	input.substituteIncludes([&substituted, &folder, &settings](std::string const &File, std::string_view const Text) {
-		auto found{world_source::substitute(folder.path(), File, Text, {0.0f, 90.0f, 0.0f}, settings)};
+		auto found{world_source::substitute(folder.path(), File, Text, turned(0.0f, 90.0f, 0.0f), settings)};
 		substituted += found.has_value() ? 1 : 0;
 		return found;
 	});
@@ -844,18 +875,20 @@ TEST_CASE("a package written before is taken over while its run of statements is
 	test::scratch_folder const folder{"world_source_earlier"};
 	write_scenery(folder);
 	auto first{split_with_earlier(folder)};
-	REQUIRE(first.packages.size() == 2);
-	CHECK(taken_of(first) == std::vector{false, false});
+	REQUIRE(first.packages.size() == 3);
+	CHECK(taken_of(first) == std::vector{false, false, false});
 	CHECK(first.packages[0].key != 0);
 	CHECK(first.packages[1].key != 0);
 	CHECK(first.packages[0].key != first.packages[1].key);
+	CHECK(first.packages[2].key != 0);
+	CHECK(first.packages[1].key != first.packages[2].key);
 	write_made(folder, first);
 
-	SUBCASE("nothing changed: both taken over, their headers as written") {
+	SUBCASE("nothing changed: all taken over, their headers as written") {
 		auto const again{split_with_earlier(folder)};
-		REQUIRE(again.packages.size() == 2);
-		CHECK(taken_of(again) == std::vector{true, true});
-		for (std::size_t index = 0; index < 2; ++index) {
+		REQUIRE(again.packages.size() == 3);
+		CHECK(taken_of(again) == std::vector{true, true, true});
+		for (std::size_t index = 0; index < 3; ++index) {
 			CHECK(again.packages[index].file == first.packages[index].file);
 			CHECK(again.packages[index].key == first.packages[index].key);
 			CHECK(again.packages[index].files == first.packages[index].files);
@@ -864,41 +897,41 @@ TEST_CASE("a package written before is taken over while its run of statements is
 		}
 		check_as_made_anew(folder, again);
 	}
-	SUBCASE("a node of one map edited: its package made again, the other taken over") {
+	SUBCASE("a node of one map edited: its package made again, the others taken over") {
 		folder.write("map/d.scm", "node 900 0 D1 model 4 5 6 none 3 endmodel\nrotate 0 0 0\n");
 		auto edited{split_with_earlier(folder)};
-		REQUIRE(edited.packages.size() == 2);
-		CHECK(taken_of(edited) == std::vector{true, false});
-		CHECK(edited.packages[1].key != first.packages[1].key);
+		REQUIRE(edited.packages.size() == 3);
+		CHECK(taken_of(edited) == std::vector{true, true, false});
+		CHECK(edited.packages[2].key != first.packages[2].key);
 		write_made(folder, edited);
 		check_as_made_anew(folder, edited);
 	}
 	SUBCASE("only a comment of a map edited: the tape is the same, but the package is made again of the new bytes") {
 		folder.write("map/d.scm", "node 900 0 D1 model 1 2 3 none 3 endmodel\nrotate 0 0 0\n// a comment\n");
 		auto edited{split_with_earlier(folder)};
-		CHECK(taken_of(edited) == std::vector{true, false});
-		CHECK(edited.packages[1].key == first.packages[1].key);
+		CHECK(taken_of(edited) == std::vector{true, true, false});
+		CHECK(edited.packages[2].key == first.packages[2].key);
 		write_made(folder, edited);
 		check_as_made_anew(folder, edited);
 	}
-	SUBCASE("a comment of another length ahead of the includes: both packages taken over at their new places") {
+	SUBCASE("a comment of another length ahead of the includes: all packages taken over at their new places") {
 		auto scenario{std::string{"// the scenario, longer now\n"}};
 		std::string bytes;
 		REQUIRE(read_file(folder.path("main.scn"), bytes));
 		folder.write("main.scn", scenario + bytes.substr(bytes.find('\n') + 1));
 		auto edited{split_with_earlier(folder)};
-		REQUIRE(edited.packages.size() == 2);
+		REQUIRE(edited.packages.size() == 3);
 		// the directives of the run of a after its first one are read at other places in the scenario, which its key leaves out
-		CHECK(taken_of(edited) == std::vector{true, true});
+		CHECK(taken_of(edited) == std::vector{true, true, true});
 		check_as_made_anew(folder, edited);
 	}
-	SUBCASE("a line added ahead of the includes, as the editor's //$c: both packages taken over at their new lines") {
+	SUBCASE("a line added ahead of the includes, as the editor's //$c: all packages taken over at their new lines") {
 		std::string bytes;
 		REQUIRE(read_file(folder.path("main.scn"), bytes));
 		folder.write("main.scn", bytes.insert(bytes.find('\n') + 1, "//$c 1.000 2.000 3.000 0.10000 0.20000\n"));
 		auto edited{split_with_earlier(folder)};
-		REQUIRE(edited.packages.size() == 2);
-		CHECK(taken_of(edited) == std::vector{true, true});
+		REQUIRE(edited.packages.size() == 3);
+		CHECK(taken_of(edited) == std::vector{true, true, true});
 		check_as_made_anew(folder, edited);
 	}
 	SUBCASE("the text a package stands for edited, at the same places: the package is made again") {
@@ -910,18 +943,18 @@ TEST_CASE("a package written before is taken over while its run of statements is
 		bytes.replace(at, 34, "// BETWEEN the includes of the map");
 		folder.write("main.scn", bytes);
 		auto edited{split_with_earlier(folder)};
-		CHECK(taken_of(edited) == std::vector{false, true});
+		CHECK(taken_of(edited) == std::vector{false, true, true});
 		write_made(folder, edited);
 		check_as_made_anew(folder, edited);
 	}
 	SUBCASE("a region file of the package gone: the package is made again") {
-		auto const regions{world_source::PackageFolder(folder.path(), first.packages[1]) + "/logic"};
+		auto const regions{world_source::PackageFolder(folder.path(), first.packages[2]) + "/logic"};
 		REQUIRE(std::filesystem::remove(std::filesystem::directory_iterator{regions}->path()));
 		auto edited{split_with_earlier(folder)};
-		CHECK(taken_of(edited) == std::vector{true, false});
+		CHECK(taken_of(edited) == std::vector{true, true, false});
 	}
 	SUBCASE("a package of another build isn't taken over") {
-		CHECK(taken_of(split_with_earlier(folder, 8)) == std::vector{false, false});
+		CHECK(taken_of(split_with_earlier(folder, 8)) == std::vector{false, false, false});
 	}
 }
 
@@ -937,24 +970,19 @@ void write_current(test::scratch_folder const &Folder, world_source::split_resul
 }
 
 // the scenario of the folder (main.scn) read with the packages in place of their includes, as the game reads it with world.source
-// (each package of the file with the rotation it was made with), AbsentMaps as world.binary.standalone; the files of the includes the
+// (with the transformations of the reader at the include), AbsentMaps as world.binary.standalone; the files of the includes the
 // packages stood for go to Substituted
 load read_with_packages(test::scratch_folder const &Folder, world_logic_cache::load_settings const &Settings, bool const AbsentMaps, std::vector<std::string> &Substituted,
                         std::string const &Scenario = "main.scn") {
+	transformations location;
 	cParser input{Scenario, cParser::buffer_FILE, Folder.path(), true};
-	input.substituteIncludes([&Folder, &Settings, AbsentMaps, &Substituted](std::string const &File, std::string_view const Text) -> std::optional<include_substitute> {
-		for (auto const &packagefolder : world_source::PackageFolders(Folder.path(), File)) {
-			world_source::package header;
-			if (false == world_source::read_header(packagefolder, header))
-				continue;
-			if (auto result{world_source::substitute(Folder.path(), File, Text, header.rotation, Settings, AbsentMaps)}; result.has_value()) {
-				Substituted.push_back(File);
-				return result;
-			}
-		}
-		return std::nullopt;
+	input.substituteIncludes([&Folder, &Settings, AbsentMaps, &Substituted, &location](std::string const &File, std::string_view const Text) {
+		auto result{world_source::substitute(Folder.path(), File, Text, location.context(), Settings, AbsentMaps)};
+		if (result.has_value())
+			Substituted.push_back(File);
+		return result;
 	});
-	return read_scenery(input, nullptr);
+	return read_scenery(input, nullptr, &location);
 }
 
 void remove_maps(test::scratch_folder const &Folder, std::vector<std::string> const &Names) {
@@ -969,7 +997,7 @@ TEST_CASE("the runs of a package name the files of the map they were read from, 
 	write_scenery(folder);
 	world_source::split_result result;
 	record_and_split(folder, result);
-	REQUIRE(result.packages.size() == 2);
+	REQUIRE(result.packages.size() == 3);
 	auto const &map{result.packages[0]};
 	// a run holds one file: what the scenario keeps itself (its template between the files, the empty template) and the rotation the
 	// map leaves are of no file
@@ -1005,7 +1033,7 @@ TEST_CASE("a package none of whose map files is there is their source with world
 	world_logic_cache::load_settings const settings{};
 	write_current(folder, result, settings);
 	auto const mapfolder{world_source::folder_name(folder.path(), folder.path() + "map/a.scm")};
-	remove_maps(folder, {"map/a.scm", "map/b.scm", "map/d.scm"});
+	remove_maps(folder, {"map/a.scm", "map/b.scm", "map/c.scm", "map/d.scm"});
 
 	SUBCASE("read in place of the files which aren't there, it gives the same scenery") {
 		world_source::package header;
@@ -1013,7 +1041,7 @@ TEST_CASE("a package none of whose map files is there is their source with world
 		CHECK(world_source::Standalone(header));
 		std::vector<std::string> substituted;
 		CHECK(read_with_packages(folder, settings, true, substituted).transcript == recorded.transcript);
-		CHECK(substituted == std::vector<std::string>{folder.path() + "map/a.scm", folder.path() + "map/d.scm"});
+		CHECK(substituted == std::vector<std::string>{folder.path() + "map/a.scm", folder.path() + "map/c.scm", folder.path() + "map/d.scm"});
 	}
 	SUBCASE("without the key it isn't read, as before") {
 		std::vector<std::string> substituted;
@@ -1322,4 +1350,153 @@ TEST_CASE("a package made with the default settings of the load is read as its f
 	remove_maps(folder, {"map/m.scm"});
 	CHECK(read_with_other_settings(folder, true, substituted).transcript == fromfiles.transcript);
 	CHECK(substituted == std::vector<std::string>{folder.path() + "map/m.scm"});
+}
+
+TEST_CASE("a map read inside an origin or a scale block of the scenario gets a package, which stands for it only with the same ones ahead") {
+	// such a run got no package ("the run of includes is read inside an origin or a scale of the scenario": linia61 and l61+l144 in
+	// pctga, origin 0 0 0 and origin 24000 0 48000), so its files had to stay. its runs are written relative to the origin and the scale
+	// ahead of it, as the loader adds an origin to the one ahead and multiplies a scale by the one ahead, so read in place of the
+	// includes where the scenario has them they give the numbers of the files to the bit
+	test::scratch_folder const folder{"world_source_moved"};
+	folder.write("main.scn",
+		"include map/root.scm end\n"
+		"origin 24000.1 0.25 -48000.3\n"
+		"// a station of its own place\n"
+		"include map/w.scm end\n"
+		"include map/x.scm end\n"
+		"endorigin\n"
+		"scale 2 0.5 3\n"
+		"origin 0 257.32 -40000\n"
+		"include map/w.scm end\n"
+		"endorigin\n"
+		"endscale\n"
+		"node 500 0 Last track 0 0 0 Rail none endtrack\n");
+	folder.write("map/root.scm", "node 900 0 R1 model 1 2 3 none 3 endmodel\n");
+	folder.write("map/w.scm",
+		"node 900 0 W1 model 1 2 3 none 3 endmodel\n"
+		"origin 0.1 0.2 0.3\n"
+		"node 900 0 W2 model 1 2 3 none 3 endmodel\n"
+		"origin 1e-9 -0.7 7.7\n"
+		"node 900 0 W3 model 1 2 3 none 3 endmodel\n"
+		"endorigin\n"
+		"endorigin\n"
+		"scale 1.1 1 0.3\n"
+		"node 900 0 W4 model 1 2 3 none 3 endmodel\n"
+		"endscale\n"
+		"rotate 0 45 0\n");
+	folder.write("map/x.scm", "node 900 0 X1 model 4 5 6 none 3 endmodel\n");
+	world_source::split_result result;
+	auto const recorded{record_and_split(folder, result)};
+	REQUIRE(result.skipped.empty());
+	REQUIRE(result.packages.size() == 3);
+	auto const &root{result.packages[0]};
+	auto const &origin{result.packages[1]};
+	auto const &scaled{result.packages[2]};
+	CHECK_FALSE(root.origin.has_value());
+	CHECK_FALSE(root.scale.has_value());
+	CHECK(origin.origin == std::array{24000.1, 0.25, -48000.3});
+	CHECK_FALSE(origin.scale.has_value());
+	CHECK(scaled.origin == std::array{0.0, 257.32, -40000.0});
+	CHECK(scaled.scale == std::array{2.0f, 0.5f, 3.0f});
+	// a statement at the origin of the scenario has no origin of its own in the package
+	CHECK(world_source::region_text(origin, 9).find("origin 24000") == std::string::npos);
+	write_named(folder, result);
+	world_source::package header;
+	REQUIRE(world_source::read_header(world_source::PackageFolder(folder.path(), scaled), header));
+	CHECK(header.origin == scaled.origin);
+	CHECK(header.scale == scaled.scale);
+	std::string bytes;
+	REQUIRE(read_file(world_source::PackageFolder(folder.path(), scaled) + "/package.eu07", bytes));
+	CHECK(bytes.find("version 4\n") != std::string::npos);
+	CHECK(bytes.find("origin 0 257.32 -40000\nscale 2 0.5 3\n") != std::string::npos);
+	// a package made at the root is written as before
+	REQUIRE(read_file(world_source::PackageFolder(folder.path(), root) + "/package.eu07", bytes));
+	CHECK(bytes.find("version 3\n") != std::string::npos);
+	CHECK(bytes.find("\norigin ") == std::string::npos);
+
+	// read with the files of the maps and without them: the same scenery, to the bit
+	for (auto const absent : {false, true}) {
+		CAPTURE(absent);
+		if (absent)
+			remove_maps(folder, {"map/root.scm", "map/w.scm", "map/x.scm"});
+		std::vector<std::string> substituted;
+		CHECK(read_with_packages(folder, {}, absent, substituted).transcript == recorded.transcript);
+		CHECK(substituted == std::vector<std::string>{folder.path() + "map/root.scm", folder.path() + "map/w.scm", folder.path() + "map/w.scm"});
+	}
+
+	// not where the scenario has another origin or scale ahead, or none
+	std::string_view const text{"include map/w.scm end\ninclude map/x.scm end\nendorigin\n"};
+	auto ahead{turned(0.0f, 0.0f, 0.0f)};
+	CHECK_FALSE(world_source::substitute(folder.path(), origin.file, text, ahead, {}, true).has_value());
+	ahead.has_offset = true;
+	ahead.offset_x = 24000.1;
+	ahead.offset_y = 0.25;
+	ahead.offset_z = -48000.3;
+	CHECK(world_source::substitute(folder.path(), origin.file, text, ahead, {}, true).has_value());
+	ahead.offset_z = std::nextafter(ahead.offset_z, 0.0);
+	CHECK_FALSE(world_source::substitute(folder.path(), origin.file, text, ahead, {}, true).has_value());
+	ahead.offset_z = -48000.3;
+	ahead.has_scale = true;
+	CHECK_FALSE(world_source::substitute(folder.path(), origin.file, text, ahead, {}, true).has_value());
+	// nor a package made at the root inside an origin, where the origins of its map would add to it
+	ahead.has_scale = false;
+	CHECK_FALSE(world_source::substitute(folder.path(), root.file, "include map/root.scm end\n", ahead, {}, true).has_value());
+}
+
+TEST_CASE("a map which closes an origin of the scenario it is read in gets no package") {
+	test::scratch_folder const folder{"world_source_moved_closing"};
+	folder.write("main.scn",
+		"origin 5 0 0\n"
+		"origin 1 0 0\n"
+		"include map/c.scm end\n"
+		"endorigin\n"
+		"node 500 0 Last track 0 0 0 Rail none endtrack\n");
+	folder.write("map/c.scm", "node 900 0 C1 model 1 2 3 none 3 endmodel\nendorigin\nnode 900 0 C2 model 1 2 3 none 3 endmodel\n");
+	world_source::split_result result;
+	record_and_split(folder, result);
+	CHECK(result.packages.empty());
+	REQUIRE(result.skipped.size() == 1);
+	CHECK(result.skipped[0].first == folder.path() + "map/c.scm");
+}
+
+TEST_CASE("a file included at two places of a scenario gets a package for each, or shares one where they stand for the same text") {
+	// the run of the second place got no package ("an earlier run of includes of the scenario opens the same file first"), and with the
+	// files of the map gone its includes were read from files that weren't there, or from the package of the first place where its text
+	// began with that of the second, which then stood for a part of them only
+	test::scratch_folder const folder{"world_source_twice"};
+	folder.write("main.scn",
+		"include map/a.scm end\n"
+		"node 500 0 Between track 0 0 0 Rail none endtrack\n"
+		"include map/a.scm end\n"
+		"include map/b.scm end\n"
+		"node 500 0 Next track 0 0 0 Rail none endtrack\n"
+		"node 500 0 Even track 0 0 0 Rail none endtrack\n"
+		"include map/a.scm end\n"
+		"node 500 0 Again track 0 0 0 Rail none endtrack\n"
+		"origin 3 0 0\n"
+		"include map/a.scm end\n"
+		"endorigin\n"
+		"node 500 0 Last track 0 0 0 Rail none endtrack\n");
+	folder.write("map/a.scm", "node 900 0 A1 model 1 2 3 none 3 endmodel\norigin 1 0 0\nnode 900 0 A2 model 1 2 3 none 3 endmodel\nendorigin\n");
+	folder.write("map/b.scm", "node 900 0 B1 model 4 5 6 none 3 endmodel\n");
+	world_source::split_result result;
+	auto const recorded{record_and_split(folder, result)};
+	CHECK(result.skipped.empty());
+	// the first and the third place stand for the same text and share one (the reader of the test puts the nodes into its two
+	// regions in turn, so the nodes ahead of the third place are as many as makes its map that of the first)
+	REQUIRE(result.packages.size() == 3);
+	CHECK(result.packages[0].stands_for == "include map/a.scm end");
+	CHECK(result.packages[1].stands_for == "include map/a.scm end\ninclude map/b.scm end");
+	CHECK(result.packages[2].stands_for == "include map/a.scm end");
+	CHECK(result.packages[2].origin == std::array{3.0, 0.0, 0.0});
+	write_named(folder, result);
+	CHECK(world_source::PackageFolders(folder.path(), folder.path() + "map/a.scm").size() == 3);
+	for (auto const absent : {false, true}) {
+		CAPTURE(absent);
+		if (absent)
+			remove_maps(folder, {"map/a.scm", "map/b.scm"});
+		std::vector<std::string> substituted;
+		CHECK(read_with_packages(folder, {}, absent, substituted).transcript == recorded.transcript);
+		CHECK(substituted == std::vector<std::string>(4, folder.path() + "map/a.scm"));
+	}
 }
