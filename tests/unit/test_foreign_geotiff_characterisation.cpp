@@ -397,7 +397,7 @@ std::vector<table_row> table_rows(tiff const &Tiff, std::vector<entry> const &En
 {
 	std::vector<table_row> rows;
 	for (std::size_t i = 0; i < Entries.size(); ++i)
-		rows.push_back({Entries[i].tag, Entries[i].type, Entries[i].count, Entries[i].data, Layout.places[i]});
+		rows.emplace_back(Entries[i].tag, Entries[i].type, Entries[i].count, Entries[i].data, Layout.places[i]);
 	if (Tiff.strips)
 		rows.push_back({Layout.strips_tag, 4, static_cast<std::uint32_t>(Blocks), {}, Layout.blocks_table});
 	else
@@ -1445,15 +1445,15 @@ std::vector<compose_case> compose_cases()
 	auto const files = [](std::vector<std::uint8_t> const &A, std::vector<std::uint8_t> const &B) {
 		return files_t{{cached("a", kComposeA, ".img"), A}, {cached("b", kComposeB, ".img"), B}};
 	};
-	list.push_back({"the first source with clear columns, the second under it", two_sources(), files(imagery_of(3, true), imagery_of(0, false, true))});
-	list.push_back({"the first source opaque, the second not asked", two_sources(), files(imagery_of(0, false), spoiled_imagery())});
-	list.push_back({"the first source failing, the second fills", two_sources(), files(spoiled_imagery(), imagery_of(0, false, true))});
-	list.push_back({"the first source with nothing there, the second fills", two_sources(), files({}, imagery_of(0, false, true))});
-	list.push_back({"no source gives all of it", two_sources(), files(imagery_of(2, true), imagery_of(4, true, true))});
-	list.push_back({"under what was there, its edge faded", two_sources(), files(imagery_of(2, true), imagery_of(0, false, true)), given_imagery(3)});
-	list.push_back({"under what was there, no fading", two_sources("feather=0"), files(imagery_of(2, true), imagery_of(0, false, true)), given_imagery(3)});
-	list.push_back({"what was there over all of it", two_sources(), files(spoiled_imagery(), spoiled_imagery()), given_imagery(6)});
-	list.push_back({"a black picture of the orthophoto", two_sources(), files(imagery_of(0, false, false, true), imagery_of(0, false, true))});
+	list.emplace_back("the first source with clear columns, the second under it", two_sources(), files(imagery_of(3, true), imagery_of(0, false, true)));
+	list.emplace_back("the first source opaque, the second not asked", two_sources(), files(imagery_of(0, false), spoiled_imagery()));
+	list.emplace_back("the first source failing, the second fills", two_sources(), files(spoiled_imagery(), imagery_of(0, false, true)));
+	list.emplace_back("the first source with nothing there, the second fills", two_sources(), files({}, imagery_of(0, false, true)));
+	list.emplace_back("no source gives all of it", two_sources(), files(imagery_of(2, true), imagery_of(4, true, true)));
+	list.emplace_back("under what was there, its edge faded", two_sources(), files(imagery_of(2, true), imagery_of(0, false, true)), given_imagery(3));
+	list.emplace_back("under what was there, no fading", two_sources("feather=0"), files(imagery_of(2, true), imagery_of(0, false, true)), given_imagery(3));
+	list.emplace_back("what was there over all of it", two_sources(), files(spoiled_imagery(), spoiled_imagery()), given_imagery(6));
+	list.emplace_back("a black picture of the orthophoto", two_sources(), files(imagery_of(0, false, false, true), imagery_of(0, false, true)));
 	{
 		compose_case map{"a black picture of a map layer", "map m wcs crs=2180 url=" + kComposeA + "\nmap n wcs crs=2180 url=" + kComposeB + "\n", {}, {}, "m"};
 		map.files = {{editor_foreign::terrain_cache() / "maps" / "m" / (std::format("{:016x}", fnv(kComposeA)) + ".img"), imagery_of(0, false, false, true)},
