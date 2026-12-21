@@ -34,14 +34,15 @@ enum class char_kind : unsigned char
 
 constexpr std::array<char_kind, 256> make_char_kinds()
 {
+	using enum scene::char_kind;
 	std::array<char_kind, 256> kinds{};
-	kinds['\n'] = char_kind::separator;
-	kinds['\r'] = char_kind::separator;
-	kinds['\t'] = char_kind::separator;
-	kinds[' '] = char_kind::separator;
-	kinds[';'] = char_kind::separator;
-	kinds['"'] = char_kind::special;
-	kinds['/'] = char_kind::special;
+	kinds['\n'] = separator;
+	kinds['\r'] = separator;
+	kinds['\t'] = separator;
+	kinds[' '] = separator;
+	kinds[';'] = separator;
+	kinds['"'] = special;
+	kinds['/'] = special;
 	return kinds;
 }
 

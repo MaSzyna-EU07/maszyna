@@ -209,22 +209,23 @@ std::string Refusal( std::span<SaveEdit const> const Edits, TemplateReader const
 }
 
 Result Restamp( std::string const &File, std::uint64_t const Engine, std::uint64_t const Oldsource, std::uint64_t const Newsource ) {
+    using enum scene::cache_stamp::Outcome;
 
     std::error_code error;
-    if( false == std::filesystem::exists( File, error ) ) { return { Outcome::absent, "there's no file" }; }
+    if( false == std::filesystem::exists( File, error ) ) { return { absent, "there's no file" }; }
     auto const stamp { stampOf( File ) };
-    if( false == stamp.has_value() ) { return { Outcome::foreign, "it isn't a cache file of the world format of this version" }; }
-    if( stamp->engine != Engine ) { return { Outcome::foreign, "it was made by another build" }; }
-    if( stamp->source == Newsource ) { return { Outcome::restamped, {} }; }
-    if( stamp->source != Oldsource ) { return { Outcome::foreign, "it wasn't made with the logic cache replaced" }; }
-    if( writeInPlace( File, Newsource ) && ( sourceOf( File ) == Newsource ) ) { return { Outcome::restamped, {} }; }
+    if( false == stamp.has_value() ) { return { foreign, "it isn't a cache file of the world format of this version" }; }
+    if( stamp->engine != Engine ) { return { foreign, "it was made by another build" }; }
+    if( stamp->source == Newsource ) { return { restamped, {} }; }
+    if( stamp->source != Oldsource ) { return { foreign, "it wasn't made with the logic cache replaced" }; }
+    if( writeInPlace( File, Newsource ) && ( sourceOf( File ) == Newsource ) ) { return { restamped, {} }; }
     auto const failure { writeCopy( File, Newsource ) };
     auto const now { sourceOf( File ) };
-    if( now == Newsource ) { return { Outcome::restamped, {} }; }
-    if( now == Oldsource ) { return { Outcome::failed, std::format( "it can't be written ({}), it's left as it was", failure ) }; }
+    if( now == Newsource ) { return { restamped, {} }; }
+    if( now == Oldsource ) { return { failed, std::format( "it can't be written ({}), it's left as it was", failure ) }; }
     // a header which holds neither source hash isn't left behind: without the file the next load makes it anew
     std::filesystem::remove( File, error );
-    return { Outcome::failed, std::format( "it can't be written ({}), it's removed", failure ) };
+    return { failed, std::format( "it can't be written ({}), it's removed", failure ) };
 }
 
 TiedResult RestampTied( TiedFiles const &Files, std::uint64_t const Oldsource, std::uint64_t const Newsource ) {
