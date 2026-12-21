@@ -533,6 +533,21 @@ TEST_CASE("a package written anew and cut short leaves no package file over its 
 	CHECK_FALSE(world_source::read_header(packagefolder, header));
 }
 
+TEST_CASE("a package with a folder in place of the text it stands for has no header") {
+	test::scratch_folder const folder{"world_source_folder_in_place"};
+	auto const packagefolder{folder.path() + "source/map/a.eu07"};
+	world_source::package package;
+	package.file = folder.path() + "map/a.scm";
+	package.stands_for = "include map/a.scm end";
+	package.runs.emplace_back(0, "node 900 0 A1 model 1 2 3 none 3 endmodel\n");
+	REQUIRE(world_source::write(packagefolder, package).empty());
+	std::filesystem::remove(folder.path("source/map/a.eu07/stands_for.scm"));
+	std::filesystem::create_directories(folder.path("source/map/a.eu07/stands_for.scm"));
+	// a stream opens a folder on Linux but not on Windows: on both the folder is read as no file
+	world_source::package header;
+	CHECK_FALSE(world_source::read_header(packagefolder, header));
+}
+
 TEST_CASE("a package written anew writes only the files whose bytes changed, and removes those of the regions it no longer has") {
 	test::scratch_folder const folder{"world_source_changed"};
 	auto const packagefolder{folder.path() + "source/map/a.eu07"};
