@@ -1506,10 +1506,8 @@ train_damage damage_of(consist &Train) {
 		if (vehicle.CollisionDerail() != NONE) {
 			++result.derailed;
 		}
-		if (i + 1 < Train.size()) {
-			if (vehicle.Couplers[VehicleEnd::rear].broken) {
-				++result.broken;
-			}
+		if (i + 1 < Train.size() && vehicle.Couplers[VehicleEnd::rear].broken) {
+			++result.broken;
 		}
 		if (crush_of(vehicle) > 0.0 || vehicle.CollisionDerail() != NONE) {
 			result.list += std::format("{} crushed {:.2f} m{}; ", i, crush_of(vehicle), vehicle.CollisionDerail() != NONE ? ", derailed" : "");
