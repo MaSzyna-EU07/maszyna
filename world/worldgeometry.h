@@ -181,6 +181,9 @@ double height_above_body(glm::dvec3 const &Point);
 void raise(glm::dvec3 &Point, double Height);
 // the vector that raises a point of the current body by a height: (0, Height, 0) on the plane and in a view
 glm::dvec3 lift(glm::dvec3 const &Point, double Height);
+// the level share of a vector of the world at a point of the current body, its share along the vertical there taken out: on the plane
+// and in a view its x and z with y zero, as always
+glm::dvec3 level_vector(glm::dvec3 const &Point, glm::dvec3 const &Vector);
 
 // the local frame of the body at a point, as the axes of .scn have it: the rows are the west, the vertical and the north at the
 // point, in the body's system, so the frame times a vector of the body gives it in the local axes (x to the west, y up, z to the
