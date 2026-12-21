@@ -2639,6 +2639,13 @@ surface_grain junction_grain(junction_node::state const &State)
 			continue;
 		}
 		auto const &layout{road->definition()};
+		auto const meets{glm::distance(layout.axis.points[segment_data::point::end], arm.position) <= junction_reach || glm::distance(layout.axis.points[segment_data::point::start], arm.position) <= junction_reach};
+		// the image carries on from the road only where the road lays it the way the junction does: along itself, with the same
+		// material and the same length of the image; otherwise it goes into the junction from the arm, as with no road
+		if (meets && (layout.textureangle || layout.texturelength != State.texturelength || layout.surface != State.surface))
+		{
+			return grain;
+		}
 		if (glm::distance(layout.axis.points[segment_data::point::end], arm.position) <= junction_reach)
 		{
 			// the road comes into the junction, its stations grow on into it

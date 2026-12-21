@@ -377,9 +377,14 @@ bool ring_circle(road_node::state const &State, double const T, glm::dvec2 &Cent
 	return true;
 }
 
-// what a junction is made of, as far as laying it out goes: dirt if all of its roads are, paved otherwise
+// what a junction is made of, as far as laying it out goes: what the road it was dressed from is, the road at an arm with the
+// junction's own surface; where no road has that surface, dirt if all of its roads are, paved otherwise
 road_surface_type junction_surface(junction_node::state const &Junction)
 {
+	for (auto const &arm : Junction.arms)
+		for (auto const *road : roads_at(arm.position, nullptr))
+			if (road->definition().surface == Junction.surface)
+				return road->definition().surfacetype;
 	auto dirt{false};
 	for (auto const &arm : Junction.arms)
 	{
@@ -814,6 +819,14 @@ void editor_road::refresh(std::vector<road_node *> const &Roads, std::vector<jun
 	for (auto *junction : Junctions)
 		if (false == junction->m_editorremoved)
 			junction->show();
+	// the image of a junction follows the road of its main arm, so the junctions the changed roads meet are drawn anew as well
+	for (auto *junction : crossings)
+	{
+		if (junction->m_editorremoved || std::ranges::find(Junctions, junction) != Junctions.end())
+			continue;
+		junction->hide();
+		junction->show();
+	}
 	// the junctions take the lanes which end at them, what's left loose after that is closed by the roads
 	for (auto *junction : crossings)
 		if (false == junction->m_editorremoved)
