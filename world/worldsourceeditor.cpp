@@ -171,6 +171,15 @@ std::string unlistedPackage(std::string const &sceneryFolder, Listing const &lis
 
 constexpr std::string_view packageFile{"package.eu07"};
 
+// the copy of the package file of the package in the folder: beside the folder, outside of it (<folder>.bak), so that a repository
+// which keeps the folders of the packages whole doesn't take it along (File / Repository)
+std::filesystem::path backupName(std::filesystem::path folder) {
+	if (folder.filename().empty())
+		folder = folder.parent_path();
+	folder += ".bak";
+	return folder;
+}
+
 // the bytes of the file; none if it isn't there
 std::optional<std::string> readBytes(std::filesystem::path const &path) {
 	std::ifstream input{path, std::ios_base::binary};
@@ -415,7 +424,7 @@ std::string MapStore::writePackage(std::size_t const place, world_source::packag
 		snapshot.files.emplace_back(root / name, readBytes(root / name));
 	}
 	if (false == m_backedUp.contains(place)) {
-		if (auto const &[path, bytes]{snapshot.files.front()}; false == bytes.has_value() || false == WriteFileWhole(std::filesystem::path{path} += ".bak", *bytes))
+		if (auto const &bytes{snapshot.files.front().second}; false == bytes.has_value() || false == WriteFileWhole(backupName(root), *bytes))
 			return std::format(R"(the copy of the package file of "{}" can't be made)", folder);
 		m_backedUp.insert(place);
 	}

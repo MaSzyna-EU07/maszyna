@@ -1976,9 +1976,10 @@ TEST_CASE("the editor saves into the packages only the files of the regions it c
 		REQUIRE(changed.size() == 3);
 		CHECK(std::ranges::count_if(changed, [](std::string_view const Name) { return Name.ends_with("/package.eu07"); }) == 1);
 		CHECK(std::ranges::count_if(changed, [](std::string_view const Name) { return Name.find("/logic/") != std::string::npos; }) == 1);
-		auto const copy{std::ranges::find_if(changed, [](std::string_view const Name) { return Name.ends_with("/package.eu07.bak"); })};
+		// beside the folder of the package, out of it
+		auto const copy{std::ranges::find_if(changed, [](std::string_view const Name) { return Name.ends_with(".eu07.bak"); })};
 		REQUIRE(copy != changed.end());
-		CHECK(files_of(folder.path("source")).at(*copy) == before.at(copy->substr(0, copy->size() - 4)));
+		CHECK(files_of(folder.path("source")).at(*copy) == before.at(copy->substr(0, copy->size() - 4) + "/package.eu07"));
 		CHECK(*maps.Text("map/a.scm") == edited);
 
 		auto expected{recorded.transcript};

@@ -1678,7 +1678,8 @@ on the files alone, as before.
 - **A save cut short loses no map.** The package file stays while the files of the regions are written, and the new one is renamed
   over it last (`world_source::write()` keeps it when only some regions are written and the package has the regions it lists), so a
   write cut off leaves a package that reads, the old one over the regions written so far. The first save into a package in a
-  session copies its package file beside it (`package.eu07.bak`). A write that fails puts back the bytes of the files it replaced,
+  session copies its package file beside the folder of the package, outside of it (`<file>.<tag>.eu07.bak`), where File / Repository,
+  which keeps the folders of the packages whole, doesn't take it along. A write that fails puts back the bytes of the files it replaced,
   in every package of the save. The packages are written before the files of the disk are replaced; should a replace fail, the
   packages get their bytes back too (`LayerStore::TakeBack()`). After a save into a package the editor starts the compiler (the patch of the
   caches reads the files of the disk). The scenario file isn't saved if the includes a package stands for changed in it, and a layer
