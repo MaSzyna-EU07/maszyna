@@ -1113,7 +1113,7 @@ bool vulkan14_renderer::Init(GLFWwindow *Window)
 		Global.gfx_antialiasing = global_settings::antialiasing_mode::taa;
 	}
 
-	auto const framesinflight{static_cast<std::uint32_t>(std::clamp(Global.gfx_vulkan_framesinflight, 2, 3))};
+	auto const framesinflight{static_cast<std::uint32_t>(std::clamp(Global.gfx_vulkan_framesinflight, 1, 3))};
 	auto ok{ctx.instance.create(config, reason)};
 	// the headset takes images only from the gpu its runtime names
 	VkPhysicalDevice const headsetdevice{(ok && vrBackend) ? vrBackend->VulkanDevice(ctx.instance.handle()) : VK_NULL_HANDLE};
