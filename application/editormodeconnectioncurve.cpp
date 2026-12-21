@@ -1187,14 +1187,16 @@ bool editor_mode::lay_crossover(int const Shape, glm::dvec3 const &Press, glm::d
 		return false;
 	// both switches joined to their tracks at the start and at the end of the main track, else the line under them moved
 	// and it's taken back
-	for (auto *track : std::vector<TTrack *>{m_node != nullptr ? dynamic_cast<TTrack *>(m_node) : nullptr})
-		if (auto const crossover{track != nullptr ? crossover_of(*track) : std::nullopt})
-			for (auto *part : {crossover->first, crossover->second})
-				if (false == joinedAtBothEnds(part))
-				{
-					undo_last();
-					tool.status = STR_C("The crossover wouldn't join the tracks there");
-					return false;
-				}
+	auto *track{m_node != nullptr ? dynamic_cast<TTrack *>(m_node) : nullptr};
+	auto const crossover{track != nullptr ? crossover_of(*track) : std::nullopt};
+	if (false == crossover.has_value())
+		return true;
+	for (auto *part : {crossover->first, crossover->second})
+		if (false == joinedAtBothEnds(part))
+		{
+			undo_last();
+			tool.status = STR_C("The crossover wouldn't join the tracks there");
+			return false;
+		}
 	return true;
 }

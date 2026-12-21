@@ -27,6 +27,7 @@ http://mozilla.org/MPL/2.0/.
 
 struct world_vertex;
 namespace scene { class basic_section; class basic_cell; }
+namespace gfx { struct grass_chunk; }
 
 // the heightmap terrain of the scenery (scene/heightmapterrain.h), loaded around the camera.
 //
@@ -343,7 +344,38 @@ class terrain_streamer
 	void submit(job Job);
 	void process(result &Result);
 	// the chunk is drawn: its shape put in the scene, or put back with a new mesh
+	// the parts of update(): the velocity of the camera, the finished work within the budget, the circle of offsets walked,
+	// the chunks and packs asked for, the chunks out of range dropped, the meshes and materials made anew
+	void follow_camera(glm::dvec3 const &Camera, double const Now);
+	void take_results(double const Now);
+	void make_ring(int const Radius);
+	void walk_chunks(std::vector<chunk_key> const &Centres, int const Radius);
+	void ask_chunk(chunk_key const &Key, double const Distance);
+	void drop_chunks(chunk_key const &Here, chunk_key const &There, int const Radius);
+	std::size_t meshing_jobs();
+	void refresh_material(editor_terrain &Chunk, int &Materials);
+	void remesh(chunk_key const &Here, chunk_key const &There, int const Radius, glm::dvec3 const &Camera);
+	// the parts of reshape() for one chunk: the ground (or the terrain, without the modifiers' touch-ups) shaped, or the terrain
+	// as it's seen, the change a touch-up where a modifier shapes it; false when nothing changed
+	bool reshape_ground(editor_terrain &Chunk, glm::dvec2 const &Min, glm::dvec2 const &Max, std::function<bool(double X, double Z, float &Height)> const &Shaper);
+	bool reshape_seen(editor_terrain &Chunk, glm::dvec2 const &Min, glm::dvec2 const &Max, std::function<bool(double X, double Z, float &Height)> const &Shaper);
+	// the part of paint_area() for one chunk; false when nothing was painted
+	bool paint_chunk(editor_terrain &Chunk, glm::dvec2 const &Min, glm::dvec2 const &Max, std::uint16_t const Layer, std::function<double(double X, double Z)> const &Amount);
+	// the parts of apply_modifiers() for a chunk: the shapes of the modifiers reaching the rectangle, none when no modifier
+	// reaches the chunk Low - High at all; the heights of the chunk without the modifiers, when none reaches it any more
+	std::optional<std::vector<heightmap::modifier_shape>> modifiers_reaching(glm::dvec2 const &Low, glm::dvec2 const &High, glm::dvec2 const &Min, glm::dvec2 const &Max, std::vector<std::pair<glm::dvec2, glm::dvec2>> const &Bounds) const;
+	void drop_modifiers(editor_terrain &Chunk);
+	// the parts of save(): a pack file of changed chunks written whole, with the chunks of the file on the disk kept (the ones
+	// neither in memory nor removed), and opened anew; the error, when there's one
+	std::optional<std::string> save_pack(heightmap::pack_key const &PackKey);
+	std::optional<std::string> kept_chunks(std::string const &Path, std::shared_ptr<heightmap::pack_file> &File, std::vector<heightmap::chunk_ptr> &Chunks, std::set<chunk_key> &Taken);
+	void reopen_pack(heightmap::pack_key const &PackKey, std::string const &Path, bool const Written);
 	void upload(editor_terrain &Chunk, heightmap::mesh &Mesh, int const Stride);
+	// the geometry slot of the chunk filled with the mesh: its own, a free one of the same kind or a new one; false when
+	// there was none to be had and the upload ended, given up or done anew
+	bool upload_slot(editor_terrain &Chunk, heightmap::mesh &Mesh, int const Stride);
+	// a new geometry slot for the chunk, filled with the mesh; false when the renderer had no room, the chunk taken out
+	bool new_slot(editor_terrain &Chunk, heightmap::mesh &Mesh, int const Stride);
 	void update_material(editor_terrain &Chunk);
 	// the grass of the chunk for the ground beyond the reach of the blades (gfx.grass.far), handed to its material
 	void updateFarGrass(editor_terrain &Chunk) const;
@@ -376,10 +408,14 @@ class terrain_streamer
 	bool grass_area(glm::dvec2 const &Min, glm::dvec2 const &Max, std::uint16_t Kind, bool Erase, bool Load, std::function<double(double X, double Z)> const &Amount);
 	// hands the renderer the grass of the chunks near the camera
 	void publish_grass(glm::dvec3 const &Camera) const;
+	// the grass of the chunk as the renderer takes it
+	gfx::grass_chunk chunk_grass(chunk_key const &Key, editor_terrain const &Chunk) const;
 	// the place in the world of the piece of the terrain around Centre (in the scenery)
 	piece_place piece_at(glm::dvec3 const &Centre) const;
 	// the triangles of the cells within the rectangle of the scenery; Plan: each turned as its chunk is drawn, taken into the plan
 	void gather_cells(glm::dvec2 const &Min, glm::dvec2 const &Max, bool Plan, std::vector<std::array<glm::dvec3, 3>> &Out) const;
+	// the cells of one chunk overlapping the rectangle Area (the lowest and the highest corner), as gather_cells() gives them
+	void gather_chunk_cells(chunk_key const &Key, editor_terrain const &Chunk, std::pair<glm::dvec2, glm::dvec2> const &Area, bool const Plan, std::vector<std::array<glm::dvec3, 3>> &Out) const;
 	// the rectangle (x, z) of the scenery under a rectangle of the plan, on a scenery put onto a body
 	std::pair<glm::dvec2, glm::dvec2> sceneryRectangle(glm::dvec2 const &Min, glm::dvec2 const &Max) const;
 	// the camera in the axes of the scenery
@@ -395,6 +431,11 @@ class terrain_streamer
 	void apply_modifiers(glm::dvec2 const &Min, glm::dvec2 const &Max);
 	std::vector<std::pair<glm::dvec2, glm::dvec2>> modifier_bounds() const;
 	void build_water();
+	// the parts of build_water(): a body of water, and a piece of the ground cut out with the height of its surface at a point
+	// (its own grid, or the terrain lifted; false where it isn't known)
+	void build_water_body(heightmap::water_body const &Body);
+	void build_patch(heightmap::surface_patch const &Patch);
+	bool patch_height(heightmap::surface_patch const &Patch, double const X, double const Z, double &Height) const;
 	// the vertices of a shape of the water or of a field in the geometry of the water: one made before filled anew, or a new one;
 	// a handle of chunk 0 if it failed
 	gfx::geometry_handle water_geometry(gfx::vertex_array Vertices);
