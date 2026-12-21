@@ -1099,8 +1099,11 @@ write_world_source( deserializer_state &Loading, std::string_view const Tape, st
     earlier.engine = Engine;
     earlier.includes = Includes;
     if( true == reuse_asked() ) {
+        // of the form the packages are written in: one of the other form is made anew in this one
         earlier.read = [ &settings ]( std::string const &File ) {
-            return world_source::EarlierPackages( Global.asCurrentSceneryPath, File, settings );
+            auto found { world_source::EarlierPackages( Global.asCurrentSceneryPath, File, settings ) };
+            std::erase_if( found, []( world_source::package const &Package ) { return Package.binary != Global.world_binary_standalone; } );
+            return found;
         };
     }
     world_source::split_result result;
@@ -1140,6 +1143,8 @@ write_world_source( deserializer_state &Loading, std::string_view const Tape, st
             WriteLog( std::format( R"(World source: "{}" is the source of its map, whose files aren't there; it isn't made anew)", folder ) );
             continue;
         }
+        // in the binary form where the package is to stand for its map with the files of the map gone (stage E3), in the text one otherwise
+        package.binary = Global.world_binary_standalone;
         world_source::write_counts written;
         if( auto const failure { world_source::write( FileOnDiskToWrite( folder ), package, &written ) }; false == failure.empty() ) {
             ErrorLog( std::format( R"(Bad world source: "{}" couldn't be written: {})", folder, failure ) );

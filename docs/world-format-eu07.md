@@ -1080,7 +1080,9 @@ The plan, one PR each, in this order. The terrain layers (T1–T5, section 8) ar
    go into the package with the index of the scenarios, (c). What the files of the maps still needed: a run of includes read inside
    an `origin` or a `scale` block of the scenario gets a package (version 4, older ones read), and so does each run of a file the
    scenario includes at two places (section 13, "What a package is" and "Reading it").
-4. **The binary form of the package**, deterministic and in small files.
+4. **The binary form of the package**, deterministic and in small files. The packages of the maps: done on 21.12.2026 (section 13,
+   "The binary form of a package"), written with `world.binary.standalone`, read whatever the switches; the templates and the catenary
+   files follow.
 5. **The editor loads the package and saves into it**, and "Export to `.scn`" writes the text; the check of (d).
 6. **The migration of pctga**, (g), and the index of the scenarios, (c).
 
@@ -1575,6 +1577,44 @@ made:
 - **Check.** Unit tests on a small scenery with `origin`, `rotate`, `scale`, a plain include and a template: written, read back, the
   same tokens and states. In the game: `td.scn`, `Glinojeck.scn` and `tomaszewo_eie1411.scn` loaded from the package give physics
   logs the same bit for bit as from their files.
+
+**The binary form of a package** (step 4 of E3, section 10, 21.12.2026). With `world.source` and `world.binary.standalone` the
+compiler writes the packages in a binary form, version 5 of the package; with `world.source` alone it writes the text of versions 3
+and 4 as before. A reader reads both forms whatever the switches: the package file says which one a package has. The binary form
+holds what the text form holds, so the parser gets the same text from it, byte for byte, and the editor's patch after a save
+(`world_source_patch`) patches a package in the form it has. What the plan left open is settled as the simplest that meets it:
+
+- **The files.** The folder and its split are those of the text form, the files of the regions with `.eu07` in place of `.scm`:
+  `package.eu07`, `logic/package.eu07`, `logic/<region>.eu07` (regions of level 10) and `surroundings/<tile>.eu07` (tiles of level
+  13). The text the package stands for goes into the package file rather than `stands_for.scm`. A package written in its folder in
+  the other form leaves no file of the form before it. A file that holds its new bytes already isn't written, so an edit changes the
+  file of its region and the package file, as in the text form.
+- **A file** (`world/worldsourcebinary.h`): a header of 24 bytes, `EU07`, the kind (`ESPK` the package file, `ESRG` a file of a
+  region), the version (uint32, 5), flags (uint32, 0) and the size of the fields (uint64), then the fields packed with zstd in frames
+  of 1 MiB of the fields, each frame with its checksum. Integers are little-endian, floats are written by their bits, a text is its
+  length (uint64) and its bytes; everything is written byte by byte, never as a struct.
+- **The package file** holds the fields of the lines of the text form in their order: the body (0, the plane), the source hash, the
+  count of the runs, the rotation (3 × float32), a flag and the origin (3 × float64), a flag and the scale (3 × float32), the key, the
+  text it stands for, the files, the files of the map (`layer`), the regions (a flag of the surroundings and the region, uint64) and
+  the stamps (the size, the time and the hash of the text, 3 × uint64).
+- **A file of a region** holds the flag of the surroundings, the region and its runs, each with its number in the order of the
+  package, the file of the map it was read from and its text. The text of a run is what follows its `//$x` line in the text form,
+  byte for byte: the comments, the editor's marks and the include directives of the templates with their parameters.
+- **Deterministic.** The same package gives the same bytes on Windows and Linux, with MSVC and GCC: the zstd of `ref/zstd` (1.5.6)
+  packs at the fixed level 9 with the row match finder set on, rather than left to what the processor has, and the frames are cut
+  by the size of the fields, so the threads that pack a large file in slices don't change its bytes. An update of `ref/zstd` may pack
+  the same fields into other bytes, which are read as before. The stamps hold the times of the files, as in the text form.
+- **Versions.** A reader reads every version up to its own, the text of versions 3 and 4 included, and refuses a newer one with the
+  log line `Bad world source: the package file of "<folder>" can't be read: of the version 6, newer than this build reads (5)`;
+  nothing is made again from text. A layout of records per object type (section 7) can come as a later version.
+
+Check: unit tests (`test_world_source_binary.cpp`, `test_world_source.cpp`, `test_world_source_patch.cpp`): the fields
+little-endian whatever the machine; a package of a scenario with the editor's marks, a template with parameters, a model of the
+surroundings and an origin around a map (version 4) written in both forms holds the same header and runs, gives the same text and the
+same tokens to the parser, written twice the same bytes, and read with the files of its maps gone the same scenery; a package written
+in the other form in its folder leaves no file of the form before; a newer version, a broken file and a file of another region are
+refused; a package of the binary form patched after an edit writes the file of the region edited and the package file only, the same
+bytes as a full build.
 
 **The index of a scenario** (point (c) of section 10). The built-in launcher reads the trainsets of the scenario file only, which
 stays text until step 3, but StarterNG puts each file the scenario includes after `FirstInit` that holds trainsets in place of its

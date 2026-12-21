@@ -9,7 +9,7 @@ from the data to migrate (such as the SVN working copy), so that the root of its
 packages go into scenery\source there, never into the data. For each scenario (each .scn of the root of the scenery
 folder, or those of -Scenario):
 
-1. eu07 --build-caches <scenario> writes the packages of its maps (and its caches, which are removed after the gate, so
+1. eu07 --build-caches <scenario> writes the packages of its maps in their binary form (and its caches, which are removed after the gate, so
    that only the packages take space);
 2. a run in --test mode of -TestSeconds from the files (world.source no, world.binary no);
 3. the same run from the packages (world.source yes, world.binary.standalone yes);
@@ -119,7 +119,8 @@ function Get-LogLines([string] $Folder, [string] $Pattern) {
 
 # the gate of one scenario: the empty string when it passes, the reason otherwise
 function Test-Scenario([string] $Name, [string] $Logs, [ref] $Packages, [ref] $Folders, [ref] $Compared) {
-    $built = Invoke-Run (Join-Path $Logs 'build') @() "--build-caches $Name"
+    # the packages in their binary form, which goes into the SVN (world.binary.standalone)
+    $built = Invoke-Run (Join-Path $Logs 'build') @('world.binary.standalone yes') "--build-caches $Name"
     $written = @(Get-LogLines (Join-Path $Logs 'build') 'World source written: ') + @(Get-LogLines (Join-Path $Logs 'build') 'taken over from the package written before')
     $Packages.Value = $written.Count
     # the folders of the packages, and whether the build wrote any of their files

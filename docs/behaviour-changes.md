@@ -411,7 +411,10 @@ existing data.
   stands for them (world.binary.standalone)`. Needs: nothing; `world.binary.standalone no` behaves as before, a missing file
   making the cache out of date. With `world.source` too, a package of the world source none of whose map files is there is read
   in place of them, as long as it was made with the settings of the load (#965); the log gets `World source: the files of the
-  map of the package "<folder>" aren't there, the package is their source`.
+  map of the package "<folder>" aren't there, the package is their source`. With `world.source` too, the compiler writes the
+  packages in their binary form, version 5, which a build before it doesn't read (docs/world-format-eu07.md, section 13, "The
+  binary form of a package"); the packages of the text form are read as before, and with `world.binary.standalone no` they are
+  what it writes.
 - **`world.binary` is on by default** (#735; `world.binary no` brings the old loading back): the logic of a scenery
   is kept in a cache file next to it, `<scenery>.logic.eu07` (the parts of the maps it shares with other scenarios in
   `logic/` beside it), and read back from it while its sources are unchanged. Notices:
