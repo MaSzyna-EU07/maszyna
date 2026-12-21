@@ -1170,6 +1170,8 @@ set(CORE_SOURCES
 "world/worldsource.cpp"
 # and its packages patched after an edit which changed only numbers and comments, in place of a split anew
 "world/worldsourcepatch.cpp"
+# and the index of a scenario for the starters, written beside the packages of its maps
+"world/scenarioindex.cpp"
 "utilities/wholefile.cpp"
 # the EU07M model format: the files, their checks and the data they carry, which the unit tests read and write too
 "model/eu07m/eu07m_io.cpp"

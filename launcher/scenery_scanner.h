@@ -2,8 +2,8 @@
 
 #include <filesystem>
 #include "interfaces/ITexture.h"
-#include "utilities/parser.h"
 #include "textures_scanner.h"
+#include "world/scenarioindex.h"
 
 struct dynamic_desc {
 	std::string name;
@@ -65,7 +65,7 @@ public:
 
 private:
 	void scan_scn(std::filesystem::path path);
-	void parse_trainset(cParser &parser);
+	void addTrainset(scenario_index::Trainset const &read);
 	void build_categories();
 
 	ui::vehicles_bank &bank;
