@@ -255,7 +255,7 @@ void fill_light_views(vk14::scene_state const &scene, PassViews &views, bool con
 	views[SCENE_AO_TEX] = (colour && (false == scene.targets.empty()) && scene.targets.front().ssao_blur ? scene.targets.front().ssao_blur->view() : scene.white->view());
 }
 
-// the probe of the cab, the occlusion of the sky and the haze of the snow
+// the probe of the cab, the occlusion of the sky, the haze of the snow and the snow lying
 void fill_probe_views(vk14::scene_state const &scene, PassViews &views, bool const colour)
 {
 	using namespace vk14::bindings;
@@ -276,6 +276,9 @@ void fill_probe_views(vk14::scene_state const &scene, PassViews &views, bool con
 	// the haze of the snow the vehicles throw up, which the fog volume of the main view takes in
 	auto const *snowwake{scene.snowwake.Map()};
 	views[SNOW_WAKE_TEX] = (snowwake != nullptr ? snowwake->view() : scene.snowwake_empty->view());
+	// the cells of the drifts of the snow, which the shading lays the snow by
+	auto const *snowcells{scene.snowCells.Cells()};
+	views[SNOW_CELLS_TEX] = (snowcells != nullptr ? snowcells->view() : scene.snowCellsEmpty->view());
 }
 
 // the views of the images each pass set holds, by the binding (the buffers and the beams of the headlights aside): the real
@@ -794,6 +797,7 @@ bool vulkan14_renderer::init_scene(std::string &Reason)
 	{
 		return false;
 	}
+	initSnow();
 	// the occlusion of the sky by the scenery: the stand-ins of its maps of one texel, cleared with the other stand-ins in the first
 	// frame (nothing reads them: the block of the scene tells there are no maps)
 	{
@@ -823,6 +827,13 @@ bool vulkan14_renderer::init_scene(std::string &Reason)
 			return false;
 		}
 		scene.snowwake.Init(ctx.memory, ctx.deletions);
+		// and of the cells of the snow, cleared to a cell of nothing (snow.glsl) with the other stand-ins
+		if (false == standin(scene.snowCellsEmpty, VK_FORMAT_R32G32B32A32_SFLOAT, "empty snow cells"))
+		{
+			Reason = "no stand-in of the cells of the snow";
+			return false;
+		}
+		scene.snowCells.Init(ctx.memory, ctx.deletions);
 	}
 
 	scene.lamps.init(device, ctx.memory, ctx.deletions);
@@ -1041,6 +1052,7 @@ void vulkan14_renderer::destroy_scene()
 	scene.skyocclusion_empty.reset();
 	scene.snowwake.Destroy();
 	scene.snowwake_empty.reset();
+	destroySnow();
 	for (auto *pool : scene.occlusion_pools)
 	{
 		vkDestroyQueryPool(device, pool, nullptr);
@@ -1255,6 +1267,7 @@ void vulkan14_renderer::write_pass_sets(vk14::instance_cull *Cull)
 		write(handle, SKY_OCCLUSION_HEIGHT_TEX, nullptr, image(ctx.sampling.repeat_nearest, views[SKY_OCCLUSION_HEIGHT_TEX]));
 		write(handle, SKY_OCCLUSION_TEX, nullptr, image(ctx.sampling.repeat_nearest, views[SKY_OCCLUSION_TEX]));
 		write(handle, SNOW_WAKE_TEX, nullptr, image(ctx.sampling.clamp_linear, views[SNOW_WAKE_TEX]));
+		write(handle, SNOW_CELLS_TEX, nullptr, image(ctx.sampling.clamp_nearest, views[SNOW_CELLS_TEX]));
 		write(handle, EXPOSURE_SSBO, &exposure, nullptr);
 	}
 	vkUpdateDescriptorSets(device, static_cast<std::uint32_t>(writes.size()), writes.data(), 0, nullptr);

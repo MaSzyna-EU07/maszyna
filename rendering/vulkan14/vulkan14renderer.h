@@ -711,6 +711,16 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	bool m_particlesoft{false};
 	// the grass of the heightmap terrain seen from the main view, over the opaque scene (opengl46_renderer::Render_grass())
 	void render_grass(glm::mat4 const &Future);
+	// the snow lying around the camera (vulkan14snow.cpp; opengl46_snow): the kernels of its drifts (without them the snow lies
+	// evenly), the rows of the drifts worked out in the frame from the maps of the occlusion of the sky (outside a rendering), and the
+	// surface of the drifts seen from the main view, over the opaque scene (opengl46_renderer::Render_snow())
+	void initSnow();
+	void destroySnow();
+	void updateSnow();
+	void renderSnow(glm::mat4 const &Future);
+	// the ranges of the vertices of the blocks of the surface of the drifts drawn in a frame
+	std::vector<int> snowFirsts;
+	std::vector<int> snowCounts;
 	// the butterflies and the flies over the grass of the tiles render_grass() drew (gfx::FieldInsects)
 	void renderInsects(gfx::FieldInsects const &insects);
 	// the butterflies and the flies at the places of the classic terrain near the camera (gfx::InsectPlaces)
