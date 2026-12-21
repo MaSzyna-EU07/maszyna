@@ -937,6 +937,12 @@ struct catenary_editor
 	void render_cantilever_chain_skins(std::size_t const index, catenary::suspension const *data);
 	void render_catenary_wires_ui();
 	void render_catenary_gantry_placing();
+	// the pieces of render_catenary_gantry_placing
+	void render_gantry_mast_combo(char const *Label, int &Chosen);
+	void render_gantry_mast_choice();
+	void render_gantry_mount_choice();
+	void render_gantry_face();
+	void render_gantry_texture();
 	void render_catenary_gantry_selected(bool Semi);
 	// the pieces of the selected gantry (render_catenary_gantry_selected)
 	void render_gantry_beam_mount(catenary::gantry const *gantry, catenary::cantilever_catalog const *catalog);
