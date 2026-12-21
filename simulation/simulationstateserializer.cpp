@@ -936,16 +936,6 @@ read_scenery_file( std::string const &Name, std::string &Bytes ) {
     return false == file.bad();
 }
 
-// the settings of a load which decide what a map gives: those of the scenery but the text put ahead of the scenario and the
-// trainsets put in place of its own, which concern the scenario file, not its maps
-world_logic_cache::load_settings
-map_settings( world_logic_cache::load_settings Settings ) {
-
-    Settings.prepend.clear();
-    Settings.trainset_overrides.clear();
-    return Settings;
-}
-
 // the hash of the settings in force at an include directive which decide the tokens of its files: those of the load, with what the
 // scenario changed of them on the way (config)
 std::uint64_t
@@ -1041,7 +1031,7 @@ take_over_includes( deserializer_state &Loading, std::vector<std::string> const 
 void
 write_world_source( deserializer_state &Loading, std::string_view const Tape, std::vector<std::string> const &Files, std::vector<std::size_t> const &Includes, std::uint64_t const Engine ) {
 
-    auto const settings { map_settings( Loading.cachesettings ) };
+    auto const settings { world_source::MapSettings( Loading.cachesettings ) };
     // the tables of a scenery of millions of statements grew by doubling: the room they don't use goes ahead of the packages made
     Loading.statements.statements.shrink_to_fit();
     Loading.surroundings.shrink_to_fit();
@@ -1051,10 +1041,8 @@ write_world_source( deserializer_state &Loading, std::string_view const Tape, st
     earlier.engine = Engine;
     earlier.includes = Includes;
     if( true == reuse_asked() ) {
-        earlier.read = [ &settings ]( std::string const &File ) -> std::optional<world_source::package> {
-            auto const folder { world_source::folder_name( Global.asCurrentSceneryPath, File ) };
-            if( true == folder.empty() ) { return std::nullopt; }
-            return world_source::earlier_package( FileOnDiskToWrite( folder ), settings );
+        earlier.read = [ &settings ]( std::string const &File ) {
+            return world_source::EarlierPackages( Global.asCurrentSceneryPath, File, settings );
         };
     }
     world_source::split_result result;
@@ -1072,7 +1060,7 @@ write_world_source( deserializer_state &Loading, std::string_view const Tape, st
     }
     for( auto &package : result.packages ) {
         if( true == package.taken ) {
-            auto const folder { world_source::folder_name( Global.asCurrentSceneryPath, package.file ) };
+            auto const folder { world_source::PackageFolder( Global.asCurrentSceneryPath, package ) };
             WriteLog( std::format( R"(World source: "{}" taken over from the package written before, as it was, {} files)", folder, package.files.size() ) );
             Loading.cachefiles.emplace_back( folder );
             continue;
@@ -1084,7 +1072,7 @@ write_world_source( deserializer_state &Loading, std::string_view const Tape, st
         }
         package.stamps = world_logic_cache::stamp_files( package.files );
         package.source = world_logic_cache::source_hash( package.files, package.stamps, settings );
-        auto const folder { world_source::folder_name( Global.asCurrentSceneryPath, package.file ) };
+        auto const folder { world_source::PackageFolder( Global.asCurrentSceneryPath, package ) };
         if( true == folder.empty() ) {
             WriteLog( "World source: no package for the includes of " + package.file + ", which is outside the folder of the sceneries" );
             continue;
@@ -1263,7 +1251,7 @@ state_serializer::make_deserializer_state( std::string const &Scenariofile, bool
         // the scenario from its file and its maps from their packages, where they're current; no logic cache then
         auto state { std::make_shared<deserializer_state>( Scenariofile, cParser::buffer_FILE, Global.asCurrentSceneryPath, Global.bLoadTraction ) };
         // with the rotation the loader has at the include, which the package has to have been made with (the state holds the parser)
-        state->input.substituteIncludes( [ settings = map_settings( current_load_settings( Binaryterrain ) ), location = &state->scratchpad.location ]( std::string const &File, std::string_view const Text ) {
+        state->input.substituteIncludes( [ settings = world_source::MapSettings( current_load_settings( Binaryterrain ) ), location = &state->scratchpad.location ]( std::string const &File, std::string_view const Text ) {
             return world_source::substitute( Global.asCurrentSceneryPath, File, Text, { location->rotation.x, location->rotation.y, location->rotation.z }, settings, Global.world_binary_standalone ); } );
         return state;
     }

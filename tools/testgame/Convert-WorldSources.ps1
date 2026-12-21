@@ -20,9 +20,9 @@ folder, or those of -Scenario):
 
 -Output gets summary.txt, one line per scenario (converted, or failed with the reason), the logs of every run under
 logs\<scenario> (of a scenario converted only the lines of the world source and of the test, in world.txt), and at the end scenery\source of the game folder, moved there. A package is named by the first file of its
-map, so two scenarios which include the same map with other include directives (other parameters, other files around it)
-need two packages of the same name, and the later build writes over the earlier one: summary.txt lists such scenarios as
-written over, as their packages no longer stand for them.
+map and a tag of the include directives it stands for, so scenarios which include the same map with the same directives
+share it and those with others get their own. Should a later build still change the files of a package an earlier
+scenario read, summary.txt lists that scenario as written over, as its package may no longer stand for it.
 
 Each run gets -TimeoutMinutes and -MemoryLimitGB, and starts only once the machine has -MinFreeGB of memory free. No
 scenario is started with less than -MinDiskGB free on the drive of the game folder; the migration stops there. The

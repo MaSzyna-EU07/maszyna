@@ -49,7 +49,7 @@ struct run {
 
 // the package of a map
 struct package {
-	// the file the first include of the run opens, as the tape names it; the folder of the package is named after it (folder_name)
+	// the file the first include of the run opens, as the tape names it; the folder of the package is named after it (PackageFolder())
 	std::string file;
 	// the text of the scenario file the package stands for: its include directives, from the first one to the end of the last one
 	std::string stands_for;
@@ -112,9 +112,10 @@ struct earlier_packages {
 	// the places on the tape the outermost parser opened its includes at (parser_tape::writer::includes()): the include entries
 	// there go into the keys without their places in the scenario file, which an edit ahead of them moves
 	std::vector<std::size_t> includes;
-	// the header (read_header()) of the package written before of the map whose first include opens the file, if it is whole and
-	// the files of the map are as its stamps say, to the time, with the source hash of the settings of the load; none otherwise
-	std::function<std::optional<package>(std::string const &File)> read;
+	// the headers (read_header()) of the packages written before of the maps whose first include opens the file, those whole and
+	// with the files of their maps as their stamps say, to the time, with the source hash of the settings of the load
+	// (EarlierPackages())
+	std::function<std::vector<package>(std::string const &File)> read;
 };
 
 // splits the maps of the scenario recorded on the tape (whole, with its include entries; see parser_tape::writer::include) into their
@@ -133,10 +134,21 @@ std::string split(std::string_view Tape, std::vector<std::string> const &Files, 
 // the square of the plane
 std::uint64_t surroundings_tile(double X, double Z);
 
-// the folder of the package of a map: in the folder source/ of the folder of the sceneries, the file the first include of the map
-// opens, relative to the folder of the sceneries, without the extension, with .eu07 after it. the packages are kept apart from the
-// files of the sceneries, as the caches are. empty for a file outside the folder of the sceneries
+// the folder a package of a map was named before: in the folder source/ of the folder of the sceneries, the file the first include
+// of the map opens, relative to the folder of the sceneries, without the extension, with .eu07 after it. the packages are kept apart
+// from the files of the sceneries, as the caches are. empty for a file outside the folder of the sceneries. still read
+// (PackageFolders()), no longer written: scenarios which include the same map with other directives wrote over each other's package
 std::string folder_name(std::string const &Sceneryfolder, std::string const &File);
+// the folder of the package: that of folder_name() with the hash of the text the package stands for and of the rotation ahead of it,
+// eight hexadecimal digits, ahead of .eu07 (source/baltyk/mod/tory_skm.1a2b3c4d.eu07). the scenarios which include the map with the
+// same directives share it, the others get packages of their own. empty for a file outside the folder of the sceneries
+std::string PackageFolder(std::string const &sceneryFolder, package const &header);
+// the folders there are of the packages of the maps whose first include opens the file: those named by PackageFolder(), in the order
+// of their names, then the one named by folder_name(), as packages were named before
+std::vector<std::string> PackageFolders(std::string const &sceneryFolder, std::string const &file);
+// the headers of the packages written before of the maps whose first include opens the file, each in the folder of its name
+// (PackageFolder()), which split() can take over (earlier_package())
+std::vector<package> EarlierPackages(std::string const &sceneryFolder, std::string const &file, world_logic_cache::load_settings const &settings);
 // the file of a region in the folder of the package; region 0 is the file of the statements of the whole package
 std::string region_file_name(std::uint64_t Region);
 // the file of a tile of the surroundings in the folder of the package
@@ -168,7 +180,8 @@ std::string read(std::string const &Folder, std::string &Text);
 std::string ReadPackage(std::string const &folder, package &result);
 
 // the text the parser reads in place of the includes of a scenario from the include of the file on (cParser::substituteIncludes):
-// the package of the file in the folder of the sceneries, when it stands for that very text, was made with the rotation the scenario
+// a package of the file in the folder of the sceneries (the first of PackageFolders() which fits), when it stands for that very
+// text, was made with the rotation the scenario
 // has ahead of the include, and is current with the settings of the load. none otherwise, with the reason in the log. AbsentMaps
 // (world.binary.standalone): a package which stands alone (Standalone()) is read whatever its stamps, made with the same settings
 std::optional<include_substitute> substitute(std::string const &Sceneryfolder, std::string const &File, std::string_view Text, std::array<float, 3> const &Rotation,
@@ -178,6 +191,13 @@ std::optional<include_substitute> substitute(std::string const &Sceneryfolder, s
 // texts, in their order
 std::string region_text(package const &Package, std::uint64_t Region, bool Surroundings = false);
 std::string join_regions(std::vector<std::string> const &Regiontexts, std::string &Text);
+
+// the settings of a load a package of a map is made and read with (its source hash): those of the scenery but the text put ahead of
+// the scenario and the trainsets put in place of its own, which concern the scenario file, and the planet (world.planet) with the
+// place on it, which place what the text of the map says rather than change it: a package made on the plane stands for its map on
+// the planet too, where the //$g line of the scenario file places it. what the planet changes of the files read (no binary terrain
+// there) is in the settings as it is
+world_logic_cache::load_settings MapSettings(world_logic_cache::load_settings settings);
 
 // stage E3 of the world format (docs/world-format-eu07.md, section 10): the package as the source of its map. a package of the header
 // (read_header()) stands alone when none of the files of its map (package::layers) is there. with world.binary.standalone it is then

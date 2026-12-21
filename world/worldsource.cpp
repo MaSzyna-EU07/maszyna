@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <bit>
+#include <cctype>
 #include <charconv>
 #include <filesystem>
 #include <format>
@@ -122,6 +123,9 @@ struct open_include {
 	std::uint64_t tile{0};
 	// its bytes are copied statement by statement: neither kept, nor a part of a statement or of a kept include
 	bool copied{false};
+	// opened by a text the loader made (a file with no name on the tape), or inside such an include: the include a terrain directive
+	// puts ahead of the next statement for a text terrain file. the directive, copied, brings it again where the package is read
+	bool injected{false};
 };
 
 // a statement, or the directive of a kept include, as it goes into its region
@@ -250,9 +254,12 @@ private:
 	bool inner_open() const {
 		return std::ranges::any_of(m_open, [](open_include const &Include) { return Include.inner; });
 	}
+	bool injected_open() const {
+		return std::ranges::any_of(m_open, [](open_include const &Include) { return Include.injected; });
+	}
 	// the file of the map read now (run::layer): the file the outermost include open opens, unless the scenario keeps its directive
 	std::string layer() const {
-		if (m_open.empty() || m_open.front().kept || m_open.front().inner)
+		if (m_open.empty() || m_open.front().kept || m_open.front().inner || m_open.front().injected)
 			return {};
 		return name(m_open.front().entry.file);
 	}
@@ -387,13 +394,14 @@ void splitter::end_run(std::size_t const Next) {
 void splitter::open(parser_tape::include_entry const &Entry, bool const Inner) {
 	open_include include{Entry};
 	include.inner = Inner || inner_open();
-	auto const outermost{false == include.inner && m_open.empty()};
+	include.injected = name(Entry.parent).empty() || injected_open();
+	auto const outermost{false == include.inner && false == include.injected && m_open.empty()};
 	if (outermost)
 		start_run(Entry);
 	if (m_run != none)
 		m_runs[m_run].files.insert(name(Entry.file));
-	if (include.inner || kept_open()) {
-		// a part of a statement or of a kept include, whose text brings it
+	if (include.inner || include.injected || kept_open()) {
+		// a part of a statement, of the statement before it or of a kept include, whose text brings it
 		m_open.push_back(include);
 		return;
 	}
@@ -460,6 +468,10 @@ void splitter::first_token(parser_tape::state const &State, std::size_t const In
 		fail_run("a statement begins inside an include opened by another statement");
 		return;
 	}
+	// of a text terrain file the directive before it brings (open_include::injected), unless that is in a kept include, whose
+	// directive brings both
+	if (injected_open() && false == kept_open())
+		return;
 	auto &run{m_runs[m_run]};
 	if (false == run.first_context.has_value())
 		run.first_context = statement.context;
@@ -665,7 +677,8 @@ std::size_t splitter::take_over(parser_tape::reader &Tape, std::string_view cons
 		else
 			hash = world_logic_cache::fnv1a(Tape.next_text(), hash);
 	}
-	if (false == first.has_value() || Tape.next_kind() != parser_tape::entry_kind::token)
+	// an include of a text the loader made (open_include::injected) begins no run
+	if (false == first.has_value() || name(first->parent).empty() || Tape.next_kind() != parser_tape::entry_kind::token)
 		return Index;
 	hash = world_logic_cache::fnv1a(Tape.next_text(), hash);
 	auto const begin{Tape.consumed()};
@@ -681,14 +694,15 @@ std::size_t splitter::take_over(parser_tape::reader &Tape, std::string_view cons
 	m_key = {Index, end->statement, statements_hash(hash, Index, *end, begin) | 1u};
 	if (false == static_cast<bool>(m_earlier->read))
 		return Index;
-	auto earlier{m_earlier->read(name(first->file))};
-	if (false == earlier.has_value() || earlier->key != m_key.key || false == stands_for(*first, earlier->stands_for))
+	auto candidates{m_earlier->read(name(first->file))};
+	auto const earlier{std::ranges::find_if(candidates, [this, &first](package const &Candidate) { return Candidate.key == m_key.key && stands_for(*first, Candidate.stands_for); })};
+	if (earlier == candidates.end())
 		return Index;
 	map_run run;
 	run.file = name(first->file);
 	earlier->file = run.file;
 	earlier->taken = true;
-	run.earlier = std::move(earlier);
+	run.earlier = std::move(*earlier);
 	m_runs.push_back(std::move(run));
 	// the entries ahead of the first token of the statement after it went with the run
 	m_skipleading = true;
@@ -757,6 +771,14 @@ void finish_runs(map_run &Run, world_logic_cache::statement_table const &Table) 
 
 bool moved(world_logic_cache::context const &Context) {
 	return Context.has_offset || Context.has_scale;
+}
+
+// what tells the packages of a map apart (PackageFolder()): a hash of the text the package stands for and of the rotation ahead of
+// it, as substitute() compares them, eight hexadecimal digits
+std::string package_tag(package const &Header) {
+	auto const hash{world_logic_cache::fnv1a(std::format("{}\n{:08x} {:08x} {:08x}", Header.stands_for, std::bit_cast<std::uint32_t>(Header.rotation[0]),
+	                                                     std::bit_cast<std::uint32_t>(Header.rotation[1]), std::bit_cast<std::uint32_t>(Header.rotation[2])))};
+	return std::format("{:08x}", static_cast<std::uint32_t>(hash ^ (hash >> 32)));
 }
 
 void splitter::make_package(map_run &Run, std::set<std::string, std::less<>> &Folders, split_result &Result) {
@@ -1085,6 +1107,63 @@ std::string folder_name(std::string const &Sceneryfolder, std::string const &Fil
 	return std::format("{}source/{}.eu07", Sceneryfolder, stem);
 }
 
+namespace {
+
+constexpr std::string_view package_extension{".eu07"};
+
+// whether the name of a folder is that of a package of the stem (PackageFolder()): the stem, a dot, eight hexadecimal digits and
+// .eu07, the letters in any case
+bool tagged(std::string_view const Name, std::string_view const Stem) {
+	constexpr std::size_t digits{8};
+	if (Name.size() != Stem.size() + 1 + digits + package_extension.size() || false == Name.ends_with(package_extension) || Name[Stem.size()] != '.')
+		return false;
+	auto const lower{[](char const Letter) { return static_cast<char>(std::tolower(static_cast<unsigned char>(Letter))); }};
+	return std::ranges::equal(Name.substr(0, Stem.size()), Stem, {}, lower, lower)
+	    && std::ranges::all_of(Name.substr(Stem.size() + 1, digits), [](char const Digit) { return std::isxdigit(static_cast<unsigned char>(Digit)) != 0; });
+}
+
+} // namespace
+
+std::string PackageFolder(std::string const &sceneryFolder, package const &header) {
+	auto folder{folder_name(sceneryFolder, header.file)};
+	if (false == folder.empty())
+		folder.insert(folder.size() - package_extension.size(), "." + package_tag(header));
+	return folder;
+}
+
+std::vector<std::string> PackageFolders(std::string const &sceneryFolder, std::string const &file) {
+	auto const named{folder_name(sceneryFolder, file)};
+	auto const slash{named.find_last_of('/')};
+	if (named.empty() || slash == std::string::npos)
+		return {};
+	auto const parent{named.substr(0, slash)};
+	auto const stem{std::string_view{named}.substr(slash + 1, named.size() - slash - 1 - package_extension.size())};
+	std::vector<std::string> folders;
+	std::error_code error;
+	for (std::filesystem::directory_iterator entry{std::filesystem::path{parent}, error}, end; false == static_cast<bool>(error) && entry != end; entry.increment(error)) {
+		if (auto const name{entry->path().filename().string()}; tagged(name, stem) && entry->is_directory(error))
+			folders.push_back(std::format("{}/{}", parent, name));
+	}
+	std::ranges::sort(folders);
+	if (std::filesystem::is_directory(std::filesystem::path{named}, error))
+		folders.push_back(named);
+	return folders;
+}
+
+std::vector<package> EarlierPackages(std::string const &sceneryFolder, std::string const &file, world_logic_cache::load_settings const &settings) {
+	std::vector<package> found;
+	for (auto const &folder : PackageFolders(sceneryFolder, file)) {
+		auto header{earlier_package(folder, settings)};
+		if (false == header.has_value())
+			continue;
+		// in the folder of its name only: a package named as before is made anew in a folder of its own
+		header->file = file;
+		if (PackageFolder(sceneryFolder, *header) == folder)
+			found.push_back(std::move(*header));
+	}
+	return found;
+}
+
 std::uint64_t surroundings_tile(double const X, double const Z) {
 	auto const tile{world_geometry::plane_tile_at({world_geometry::micrometres(X), 0, world_geometry::micrometres(Z)}, world_geometry::surroundings_tile_level)};
 	return tile.valid() ? tile.raw() : 0;
@@ -1333,42 +1412,68 @@ std::string ReadPackage(std::string const &folder, package &result) {
 	return {};
 }
 
+namespace {
+
+// why a package can't be read in place of the includes of a scenario (substitute()): the line of the log, and whether it's a fault;
+// no line if it can
+struct refusal {
+	std::string line;
+	bool fault{false};
+};
+
+refusal refuse(std::string const &folder, package const &header, std::string_view const text, std::array<float, 3> const &rotation, world_logic_cache::load_settings const &settings,
+               bool const absentMaps) {
+	if (false == text.starts_with(header.stands_for))
+		return {std::format(R"(World source: the package "{}" stands for other includes than the scenario has here, they're read from their files)", folder)};
+	if (header.rotation != rotation)
+		return {std::format(R"(World source: the package "{}" was made with the rotation {} {} {} ahead of its includes, the scenario has {} {} {} there, they're read from their files)",
+		                    folder, header.rotation[0], header.rotation[1], header.rotation[2], rotation[0], rotation[1], rotation[2])};
+	if (absentMaps && Standalone(header)) {
+		// the source of its map, whose files aren't there to be stamped: only the settings of the load are checked
+		if (world_logic_cache::source_hash(header.files, header.stamps, settings) != header.source)
+			return {std::format(R"(Bad world source: the package "{}" was made with other settings of the load, and the files of its map aren't there)", folder), true};
+		return {};
+	}
+	if (auto const reason{world_logic_cache::sources_current(header.files, header.stamps, settings, header.source)}; false == reason.empty())
+		return {std::format(R"(World source: the package "{}" is out of date ({}), its includes are read from their files)", folder, reason)};
+	return {};
+}
+
+} // namespace
+
 std::optional<include_substitute> substitute(std::string const &Sceneryfolder, std::string const &File, std::string_view const Text, std::array<float, 3> const &Rotation,
                                              world_logic_cache::load_settings const &Settings, bool const AbsentMaps) {
-	auto const folder{folder_name(Sceneryfolder, File)};
-	package header;
-	if (true == folder.empty() || false == read_header(folder, header) || true == header.stands_for.empty())
-		return std::nullopt;
-	if (false == Text.starts_with(header.stands_for)) {
-		WriteLog(std::format(R"(World source: the package "{}" stands for other includes than the scenario has here, they're read from their files)", folder));
-		return std::nullopt;
+	// the packages of the file, of other scenarios too, which include the map with other directives: the one which stands for the
+	// most of the text and can be read there. a package of fewer of its includes may stand for a part of it too, but would leave the
+	// rest to files which may not be there. if there is none, the log says why the last one looked at can't
+	std::vector<std::pair<std::string, package>> headers;
+	for (auto &folder : PackageFolders(Sceneryfolder, File)) {
+		if (package header; read_header(folder, header) && false == header.stands_for.empty())
+			headers.emplace_back(std::move(folder), std::move(header));
 	}
-	if (header.rotation != Rotation) {
-		WriteLog(std::format(R"(World source: the package "{}" was made with the rotation {} {} {} ahead of its includes, the scenario has {} {} {} there, they're read from their files)",
-		                     folder, header.rotation[0], header.rotation[1], header.rotation[2], Rotation[0], Rotation[1], Rotation[2]));
-		return std::nullopt;
-	}
-	if (AbsentMaps && Standalone(header)) {
-		// the source of its map, whose files aren't there to be stamped: only the settings of the load are checked
-		if (world_logic_cache::source_hash(header.files, header.stamps, Settings) != header.source) {
-			ErrorLog(std::format(R"(Bad world source: the package "{}" was made with other settings of the load, and the files of its map aren't there)", folder));
-			return std::nullopt;
+	std::ranges::stable_sort(headers, std::ranges::greater{}, [](auto const &Header) { return Header.second.stands_for.size(); });
+	refusal refused;
+	for (auto const &[folder, header] : headers) {
+		refused = refuse(folder, header, Text, Rotation, Settings, AbsentMaps);
+		if (false == refused.line.empty())
+			continue;
+		if (AbsentMaps && Standalone(header))
+			WriteLog(std::format(R"(World source: the files of the map of the package "{}" aren't there, the package is their source)", folder));
+		include_substitute result;
+		if (auto const failure{read(folder, result.text)}; false == failure.empty()) {
+			refused = {std::format(R"(Bad world source: "{}" couldn't be read: {})", folder, failure), true};
+			continue;
 		}
-		WriteLog(std::format(R"(World source: the files of the map of the package "{}" aren't there, the package is their source)", folder));
+		result.length = header.stands_for.size();
+		result.name = folder.substr(Sceneryfolder.size());
+		WriteLog(std::format(R"(World source: the includes from "{}" on are read from the package "{}", {} bytes)", File, folder, result.text.size()));
+		return result;
 	}
-	else if (auto const reason{world_logic_cache::sources_current(header.files, header.stamps, Settings, header.source)}; false == reason.empty()) {
-		WriteLog(std::format(R"(World source: the package "{}" is out of date ({}), its includes are read from their files)", folder, reason));
-		return std::nullopt;
-	}
-	include_substitute result;
-	if (auto const failure{read(folder, result.text)}; false == failure.empty()) {
-		ErrorLog(std::format(R"(Bad world source: "{}" couldn't be read: {})", folder, failure));
-		return std::nullopt;
-	}
-	result.length = header.stands_for.size();
-	result.name = folder.substr(Sceneryfolder.size());
-	WriteLog(std::format(R"(World source: the includes from "{}" on are read from the package "{}", {} bytes)", File, folder, result.text.size()));
-	return result;
+	if (refused.fault)
+		ErrorLog(refused.line);
+	else if (false == refused.line.empty())
+		WriteLog(refused.line);
+	return std::nullopt;
 }
 
 namespace {
@@ -1381,6 +1486,14 @@ bool there(std::string const &File) {
 }
 
 } // namespace
+
+world_logic_cache::load_settings MapSettings(world_logic_cache::load_settings settings) {
+	settings.prepend.clear();
+	settings.trainset_overrides.clear();
+	settings.planet = false;
+	settings.planetPlacement.clear();
+	return settings;
+}
 
 bool Standalone(package const &header) {
 	return false == header.layers.empty() && std::ranges::none_of(header.layers, there);

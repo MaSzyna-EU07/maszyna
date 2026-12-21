@@ -100,8 +100,7 @@ std::string patchPackages(world_logic_patch::Request const &Request, std::string
         if (settings.terrain) {
             continue;
         }
-        settings.prepend.clear();
-        settings.trainset_overrides.clear();
+        settings = world_source::MapSettings(settings);
         world_source_patch::PatchCounts counts;
         auto failure{world_source_patch::PatchPackages(Request.sceneryFolder, scenario, scenarioText, edits, settings, &counts)};
         if (failure.empty()) {
