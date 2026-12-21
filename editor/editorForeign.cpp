@@ -251,12 +251,13 @@ bool read_number(std::string_view const Text, double &Out)
 // the first word of a line: what the source gives
 bool parse_kind(std::string const &What, source &Out, std::string &Problem)
 {
+	using enum kind;
 	if (What == "ortho")
-		Out.what = kind::ortho;
+		Out.what = ortho;
 	else if (What == "terrain")
-		Out.what = kind::terrain;
+		Out.what = terrain;
 	else if (What == "map")
-		Out.what = kind::map;
+		Out.what = map;
 	else
 	{
 		Problem = "not ortho, terrain or map: " + What;
@@ -268,12 +269,13 @@ bool parse_kind(std::string const &What, source &Out, std::string &Problem)
 // the third word of a line: the service the source is
 bool parse_service(std::string const &Type, source &Out, std::string &Problem)
 {
+	using enum service;
 	if (Type == "wms")
-		Out.type = service::wms;
+		Out.type = wms;
 	else if (Type == "wcs")
-		Out.type = service::wcs;
+		Out.type = wcs;
 	else if (Type == "xyz")
-		Out.type = service::xyz;
+		Out.type = xyz;
 	else
 	{
 		Problem = "not wms, wcs or xyz: " + Type;
