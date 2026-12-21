@@ -119,7 +119,7 @@ private:
         toggle_universal( int const Index ) const;
 
 // members
-    command_relay m_relay;
+    [[no_unique_address]] command_relay m_relay;
     mouse_slider m_slider; // virtual control, when active translates intercepted mouse position to a value
     buttonbindings_map m_buttonbindings;
     wheel_bindings m_wheelbindings { user_command::mastercontrollerincrease, user_command::mastercontrollerdecrease }; // commands bound to the scroll wheel
