@@ -9156,9 +9156,13 @@ void catenary_editor::render_catenary_connection_line(std::size_t const Index)
 	if (ImGui::BeginCombo(STR_C("3 kV line"), tool.connection_line.empty() ? "-" : tool.connection_line.c_str()))
 	{
 		for (std::size_t k = 0; k < catenary_earthing_size(); ++k)
-			if (auto const *line{catenary_earthing_get(k)}; line != nullptr && false == line->line.empty() && catenary_earthing_file(k) == file)
-				if (ImGui::Selectable(format("%s (%s)", line->name.c_str(), line->line.c_str()).c_str(), line->name == tool.connection_line))
-					tool.connection_line = line->name;
+		{
+			auto const *line{catenary_earthing_get(k)};
+			if (line == nullptr || line->line.empty() || catenary_earthing_file(k) != file)
+				continue;
+			if (ImGui::Selectable(format("%s (%s)", line->name.c_str(), line->line.c_str()).c_str(), line->name == tool.connection_line))
+				tool.connection_line = line->name;
+		}
 		ImGui::EndCombo();
 	}
 	if (ImGui::IsItemHovered())
