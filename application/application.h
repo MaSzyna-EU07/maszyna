@@ -92,6 +92,8 @@ public:
         window( int const Windowindex = 0, bool visible = false, int width = 1, int height = 1, GLFWmonitor *monitor = nullptr, bool keep_ownership = true, bool share_ctx = true );
     GLFWmonitor * find_monitor( const std::string &str ) const;
     std::string describe_monitor( GLFWmonitor *monitor ) const;
+	// the windows of the renderer have an opengl context, which the windows made later can share (not with vulkan)
+	bool WindowsHaveGlContext() const;
 	// generate network sync verification number
 	double
 	    generate_sync();

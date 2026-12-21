@@ -18,6 +18,8 @@ class python_screen_viewer
 
 		glm::vec2 offset;
 		glm::vec2 scale;
+		// the renderer draws the window with its frames (vulkan): it has no opengl context of its own
+		bool drawnByRenderer{false};
 
 		std::unique_ptr<gl::ubo> ubo;
 		std::unique_ptr<gl::program> shader;
