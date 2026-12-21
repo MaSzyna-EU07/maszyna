@@ -10779,7 +10779,6 @@ void catenary_editor::render_catenary_anchor_end(std::size_t const Chain, int co
 		return;
 	along = glm::normalize(along);
 	auto const base{last->has_pole ? glm::dvec2{last->pole[0], last->pole[2]} : glm::dvec2{last->at[0], last->at[2]}};
-	auto const baseheight{last->has_pole ? last->pole[1] : last->at[1] - static_cast<double>(tool.height)};
 	if (anchor == nullptr)
 	{
 		render_anchor_create(Chain, start);
