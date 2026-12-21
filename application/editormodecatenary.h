@@ -458,6 +458,22 @@ struct catenary_editor
 	void render_catenary_insulator(std::size_t const Chain);
 	void render_catenary_shared(std::size_t const Chain);
 	void render_catenary_earthing_ui();
+	// the pieces of the earthing page (render_catenary_earthing_ui)
+	void render_earthing_start_buttons();
+	void render_earthing_rope(catenary::cantilever_catalog const *catalog);
+	void render_earthing_manual(char const *const *ends);
+	void render_earthing_route(char const *const *ends, char const *const *joints);
+	void render_earthing_selected();
+	void render_earthing_holder(int const section, catenary::suspension const *selected);
+	std::string earthing_holder_pole(int const section, catenary::suspension const *selected) const;
+	bool render_earthing_beam_holder(int const section, std::string const &pole, bool const innerFeeder, catenary::earthing_holder &holder);
+	bool render_earthing_beam_place(int const section, std::string const &pole, bool const innerFeeder, catenary::earthing_holder &holder);
+	bool render_earthing_feeder_holder(catenary::cantilever_catalog const *localCatalog, catenary::earthing const &data, catenary::earthing_holder &holder);
+	bool render_earthing_pole_holder(catenary::earthing_holder &holder);
+	void render_earthing_section(std::size_t const index);
+	void render_earthing_section_ends(std::size_t const index, catenary::earthing const &earthing, std::vector<std::string> const &poles, bool const innerFeeder);
+	void render_earthing_boundary(std::size_t const index, catenary::earthing const &data);
+	void catenary_earthing_split(std::size_t const index, catenary::earthing const &data, bool const innerFeeder);
 	// power page: the power sources of the scenery (tractionpowersource) placed and edited, the section insulators of the chains with
 	// their power sources before and after
 	void render_catenary_power_ui();

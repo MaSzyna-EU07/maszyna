@@ -7122,11 +7122,24 @@ void catenary_editor::render_earthing_join(std::size_t const Index, catenary::ea
 	ImGui::SameLine();
 }
 
-void catenary_editor::render_catenary_earthing_ui()
+namespace
+{
+// the kind of the end of a section in the list: none, anchoring with insulation, without, insulating point
+int earthing_kind_of(std::string const &Kind)
+{
+	return Kind == "anchor" ? 1 : Kind == "plain" ? 2 : Kind == "split" ? 3 : 0;
+}
+
+std::string earthing_kind_name(int const Kind)
+{
+	return Kind == 1 ? std::string{"anchor"} : Kind == 2 ? std::string{"plain"} : Kind == 3 ? std::string{"split"} : std::string{};
+}
+} // namespace
+
+// the run of the earthing: along the line or by hand
+void catenary_editor::render_earthing_start_buttons()
 {
 	auto &tool{m_catenary};
-	ImGui::Separator();
-	ImGui::TextWrapped("%s", STR_C("Group earthing and reinforcing feeders: the rope over the poles in sections (earthing about 3 km). Pick the rope, click the first and the last pole of the run, the way goes along the chains and is cut into sections"));
 	if (ImGui::Button(tool.earthing_building && false == tool.earthing_manual ? STR_C("Give up (Esc)") : STR_C("Earthing along the line: click the first and the last pole")))
 	{
 		if (tool.earthing_building && false == tool.earthing_manual)
@@ -7152,74 +7165,83 @@ void catenary_editor::render_catenary_earthing_ui()
 	}
 	if (ImGui::IsItemHovered())
 		ImGui::SetTooltip("%s", STR_C("The poles in the order clicked, the rope straight from pole to pole - also over the gantries and between the chains, where the way along the chains isn't found. Written as a list of poles; a pole put into a chain later doesn't come in by itself"));
-	// the rope of the run: the earthing or a reinforcing feeder (lines "feeder" of traction_supports.txt; Jan 2026-11-16: one tab for
-	// the wires on the poles)
-	auto const *catalog{catenary_scene_catalog()};
-	if (catalog != nullptr && catalog->earthing_lines().size() > 1)
+}
+
+// the rope of the run: the earthing or a reinforcing feeder (lines "feeder" of traction_supports.txt; Jan 2026-11-16: one tab for
+// the wires on the poles)
+void catenary_editor::render_earthing_rope(catenary::cantilever_catalog const *catalog)
+{
+	auto &tool{m_catenary};
+	if (catalog == nullptr || catalog->earthing_lines().size() <= 1)
+		return;
+	auto const label = [](catenary::earthing_line const &Line) {
+		return Line.feeder || Line.lpn ? (Line.description.empty() ? Line.name : Line.description) : std::string{STR("Group earthing")} + " (" + Line.name + ")";
+	};
+	auto const *current{catalog->earthing_line(tool.earthing_line)};
+	ImGui::SetNextItemWidth(260.0f);
+	if (ImGui::BeginCombo(STR_C("Rope"), current != nullptr ? label(*current).c_str() : ""))
 	{
-		auto const label = [](catenary::earthing_line const &Line) {
-			return Line.feeder || Line.lpn ? (Line.description.empty() ? Line.name : Line.description) : std::string{STR("Group earthing")} + " (" + Line.name + ")";
-		};
-		auto const *current{catalog->earthing_line(tool.earthing_line)};
-		ImGui::SetNextItemWidth(260.0f);
-		if (ImGui::BeginCombo(STR_C("Rope"), current != nullptr ? label(*current).c_str() : ""))
+		for (std::size_t k = 0; k < catalog->earthing_lines().size(); ++k)
 		{
-			for (std::size_t k = 0; k < catalog->earthing_lines().size(); ++k)
-			{
-				auto const &line{catalog->earthing_lines()[k]};
-				if (ImGui::Selectable(label(line).c_str(), current == &line))
-					tool.earthing_line = (k == 0 ? std::string{} : line.name);
-			}
-			ImGui::EndCombo();
+			auto const &line{catalog->earthing_lines()[k]};
+			if (ImGui::Selectable(label(line).c_str(), current == &line))
+				tool.earthing_line = (k == 0 ? std::string{} : line.name);
 		}
+		ImGui::EndCombo();
 	}
-	auto const *rope{catalog != nullptr ? catalog->earthing_line(tool.earthing_line) : nullptr};
-	auto const feeder{rope != nullptr && rope->feeder};
-	char const *ends[]{feeder ? STR_C("The rope ends on the arm") : STR_C("Anchoring 13-0492 (no insulation)"), feeder ? STR_C("Anchoring 23-0419") : STR_C("Anchoring 13-0491 (with insulation)")};
-	char const *joints[]{feeder ? STR_C("The ropes end on the arms") : STR_C("Insulating point 13-0493 in the span"), feeder ? STR_C("Anchorings 23-0419 on both poles") : STR_C("Anchorings 13-0491 on both poles"),
-	                     feeder ? STR_C("Anchoring 23-0419 on one pole (both sides of one mount)") : STR_C("Anchoring 13-0491 on one pole (both sides of one mount)")};
-	if (tool.earthing_manual)
+}
+
+// the run by hand: the poles clicked so far
+void catenary_editor::render_earthing_manual(char const *const *ends)
+{
+	auto &tool{m_catenary};
+	ImGui::TextUnformatted(format(STR_C("By hand: %zu poles"), tool.earthing_poles.size()).c_str());
+	if (false == tool.earthing_poles.empty())
 	{
-		ImGui::TextUnformatted(format(STR_C("By hand: %zu poles"), tool.earthing_poles.size()).c_str());
-		if (false == tool.earthing_poles.empty())
-		{
-			std::string list;
-			for (auto const &name : tool.earthing_poles)
-				list += (list.empty() ? "" : " - ") + name;
-			ImGui::PushTextWrapPos(0.0f);
-			ImGui::TextDisabled("%s", list.c_str());
-			ImGui::PopTextWrapPos();
-		}
-		ImGui::SetNextItemWidth(260.0f);
-		ImGui::Combo(STR_C("Ends of the run"), &tool.earthing_ends, ends, 2);
-		ImGui::BeginDisabled(tool.earthing_poles.size() < 2);
-		if (ImGui::Button(STR_C("Make the earthing (Enter)")))
-			catenary_earthing_make_manual();
-		ImGui::EndDisabled();
-		ImGui::SameLine();
-		ImGui::BeginDisabled(tool.earthing_poles.empty());
-		if (ImGui::Button(STR_C("Take the last pole off (Backspace)")))
-			tool.earthing_poles.pop_back();
-		ImGui::EndDisabled();
+		std::string list;
+		for (auto const &name : tool.earthing_poles)
+			list += (list.empty() ? "" : " - ") + name;
+		ImGui::PushTextWrapPos(0.0f);
+		ImGui::TextDisabled("%s", list.c_str());
+		ImGui::PopTextWrapPos();
 	}
-	if (false == tool.earthing_route.empty())
-	{
-		auto const total{tool.earthing_distances.back()};
-		ImGui::TextUnformatted(format(STR_C("%s - %s: %zu poles, %.2f km"), tool.earthing_route.front().c_str(), tool.earthing_route.back().c_str(), tool.earthing_route.size(), total / 1000.0).c_str());
-		ImGui::SetNextItemWidth(160.0f);
-		ImGui::DragFloat(STR_C("Section length"), &tool.earthing_section, 50.0f, 500.0f, 5000.0f, "%.0f m");
-		ImGui::SetNextItemWidth(260.0f);
-		ImGui::Combo(STR_C("Ends of the run"), &tool.earthing_ends, ends, 2);
-		ImGui::SetNextItemWidth(260.0f);
-		ImGui::Combo(STR_C("Between sections"), &tool.earthing_joint, joints, 3);
-		auto const count{std::max<long>(1, std::lround(total / std::max(100.0f, tool.earthing_section)))};
-		if (ImGui::Button(format(STR_C("Make %ld sections"), count).c_str()))
-			catenary_earthing_make();
-		ImGui::SameLine();
-		if (ImGui::Button(STR_C("Cancel")))
-			catenary_earthing_finish();
-	}
-	// the pole selected: its section and the holder on it
+	ImGui::SetNextItemWidth(260.0f);
+	ImGui::Combo(STR_C("Ends of the run"), &tool.earthing_ends, ends, 2);
+	ImGui::BeginDisabled(tool.earthing_poles.size() < 2);
+	if (ImGui::Button(STR_C("Make the earthing (Enter)")))
+		catenary_earthing_make_manual();
+	ImGui::EndDisabled();
+	ImGui::SameLine();
+	ImGui::BeginDisabled(tool.earthing_poles.empty());
+	if (ImGui::Button(STR_C("Take the last pole off (Backspace)")))
+		tool.earthing_poles.pop_back();
+	ImGui::EndDisabled();
+}
+
+// the run along the line: its length, the sections it's cut into
+void catenary_editor::render_earthing_route(char const *const *ends, char const *const *joints)
+{
+	auto &tool{m_catenary};
+	auto const total{tool.earthing_distances.back()};
+	ImGui::TextUnformatted(format(STR_C("%s - %s: %zu poles, %.2f km"), tool.earthing_route.front().c_str(), tool.earthing_route.back().c_str(), tool.earthing_route.size(), total / 1000.0).c_str());
+	ImGui::SetNextItemWidth(160.0f);
+	ImGui::DragFloat(STR_C("Section length"), &tool.earthing_section, 50.0f, 500.0f, 5000.0f, "%.0f m");
+	ImGui::SetNextItemWidth(260.0f);
+	ImGui::Combo(STR_C("Ends of the run"), &tool.earthing_ends, ends, 2);
+	ImGui::SetNextItemWidth(260.0f);
+	ImGui::Combo(STR_C("Between sections"), &tool.earthing_joint, joints, 3);
+	auto const count{std::max<long>(1, std::lround(total / std::max(100.0f, tool.earthing_section)))};
+	if (ImGui::Button(format(STR_C("Make %ld sections"), count).c_str()))
+		catenary_earthing_make();
+	ImGui::SameLine();
+	if (ImGui::Button(STR_C("Cancel")))
+		catenary_earthing_finish();
+}
+
+// the pole selected: its section and the holder on it
+void catenary_editor::render_earthing_selected()
+{
+	auto &tool{m_catenary};
 	if (auto const *selected{tool.selected >= 0 ? catenary_scene_get(static_cast<std::size_t>(tool.selected)) : nullptr}; selected != nullptr)
 	{
 		auto const sections{catenary_earthings_of(static_cast<std::size_t>(tool.selected))};
@@ -7228,335 +7250,402 @@ void catenary_editor::render_catenary_earthing_ui()
 			ImGui::TextUnformatted(format(STR_C("Pole %s: no earthing goes over it"), selected->name.c_str()).c_str());
 		// every section over the pole (the earthing and the reinforcing feeders may go over the same one)
 		for (auto const section : sections)
-		{
-			auto const *earthing{catenary_earthing_get(static_cast<std::size_t>(section))};
-			if (earthing == nullptr)
-				continue;
-			ImGui::PushID(section);
-			auto data{*earthing};
-			auto const innerFeeder{catenary_earthing_feeder(static_cast<std::size_t>(section))};
-			// the holder settings are kept under the name of the entry which stands the pole
-			std::string pole{selected->name};
-			for (auto const &name : catenary_earthing_poles(static_cast<std::size_t>(section)))
-				for (auto const sharer : pole_sharers(static_cast<std::size_t>(tool.selected)))
-					if (auto const *other{catenary_scene_get(sharer)}; other != nullptr && other->name == name)
-						pole = name;
-			auto holder{data.holder(pole)};
-			holder.pole = pole;
-			ImGui::TextUnformatted(format(STR_C("Pole %s in section %s: %s"), pole.c_str(), data.name.c_str(), catenary_earthing_holder_text(static_cast<std::size_t>(section), pole).c_str()).c_str());
-			auto changed{false};
-			auto const *localCatalog{catenary_scene_catalog()};
-			auto const *type{localCatalog != nullptr && selected->has_pole ? localCatalog->pole(selected->pole_type) : nullptr};
-			auto const *own{localCatalog != nullptr && false == data.line.empty() ? localCatalog->earthing_line(data.line) : nullptr};
-			if (own != nullptr && own->lpn)
-				changed |= render_lpn_holder(holder, *localCatalog);
-			else if (type != nullptr && (false == type->drop.empty() || (innerFeeder && type->gantry)))
-			{
-				// a drop of a gantry: holder 6840 on the top of the beam (card 13-0807), moved along the beam; a feeder - always the arm 4950,
-				// also over a leg of a gantry (the leg takes no feeder arm)
-				// the place along the beam, from its end at mast 0 (the user 2026-11-16: fixed to the gantry, not to the drop); by default 1 m
-				// from the end nearer to the previous pole of the section, within the length of the beam
-				double length{0.0};
-				double at{0.0};
-				if (catenary_earthing_beam(static_cast<std::size_t>(section), pole, length, at))
-				{
-					auto shift{static_cast<float>(at)};
-					auto const low{static_cast<float>(std::min(1.0, 0.5 * length))};
-					auto const high{static_cast<float>(std::max(length - 1.0, 0.5 * length))};
-					ImGui::SetNextItemWidth(170.0f);
-					if (ImGui::SliderFloat(STR_C("Along the beam"), &shift, low, high, "%.2f m"))
-					{
-						holder.shift = std::max(0.01, std::round(shift * 100.0f) / 100.0);
-						changed = true;
-					}
-					if (holder.shift > 0.0)
-					{
-						ImGui::SameLine();
-						if (ImGui::SmallButton(STR_C("By the previous pole")))
-						{
-							holder.shift = 0.0;
-							changed = true;
-						}
-					}
-					// the other end of the beam (the user 2026-11-17): the holder 1 m from the far end, an arm turned to the other side
-					ImGui::SameLine();
-					if (ImGui::SmallButton(STR_C("To the other end")))
-					{
-						holder.shift = at < 0.5 * length ? static_cast<double>(high) : static_cast<double>(low);
-						if (innerFeeder || holder.arm)
-							holder.away = false == holder.away;
-						changed = true;
-					}
-					if (ImGui::IsItemHovered())
-						ImGui::SetTooltip("%s", STR_C("The holder goes 1 m from the other end of the beam; an arm (6132, 4950) is turned around with it"));
-				}
-				if (innerFeeder)
-				{
-					ImGui::SameLine();
-					changed |= ImGui::Checkbox(STR_C("New insulator"), &holder.fresh);
-				}
-				else
-				{
-					ImGui::SameLine();
-					changed |= ImGui::Checkbox(STR_C("Earthing arm 6132"), &holder.arm);
-				}
-				// the arm on the beam (6132, 4950) to the other side of the beam
-				if (innerFeeder || holder.arm)
-				{
-					ImGui::SameLine();
-					changed |= ImGui::Checkbox(STR_C("Turn around"), &holder.away);
-				}
-			}
-			else if (innerFeeder)
-			{
-				// reinforcing feeder: the arm from the list of the rope (the first one by default), the insulator 0301 new or old, by default
-				// away from the track (on the top of the pole)
-				auto const *line{localCatalog != nullptr ? localCatalog->earthing_line(data.line) : nullptr};
-				auto const current{false == holder.feeder_arm.empty() ? holder.feeder_arm : line != nullptr && false == line->arms.empty() ? line->arms.front() : std::string{}};
-				ImGui::SetNextItemWidth(130.0f);
-				if (line != nullptr && ImGui::BeginCombo(STR_C("Arm"), current.c_str()))
-				{
-					for (std::size_t k = 0; k < line->arms.size(); ++k)
-						if (ImGui::Selectable(line->arms[k].c_str(), line->arms[k] == current))
-						{
-							holder.feeder_arm = (k == 0 ? std::string{} : line->arms[k]);
-							changed = true;
-						}
-					ImGui::EndCombo();
-				}
-				ImGui::SameLine();
-				changed |= ImGui::Checkbox(STR_C("New insulator"), &holder.fresh);
-				ImGui::SameLine();
-				changed |= ImGui::Checkbox(STR_C("Toward the track"), &holder.away);
-				auto raise{static_cast<float>(holder.raise)};
-				ImGui::SetNextItemWidth(170.0f);
-				if (ImGui::SliderFloat(STR_C("Height"), &raise, -3.0f, 0.0f, "%+.2f m"))
-				{
-					holder.raise = std::round(raise * 100.0f) / 100.0;
-					changed = true;
-				}
-			}
-			else
-			{
-				auto arm{holder.arm ? 1 : 0};
-				std::array kinds{STR_C("Holder 6120"), STR_C("Earthing arm 6130")};
-				ImGui::SetNextItemWidth(170.0f);
-				if (ImGui::Combo("##earthing_kind", &arm, kinds.data(), 2))
-				{
-					holder.arm = (arm == 1);
-					changed = true;
-				}
-				if (holder.arm)
-				{
-					ImGui::SameLine();
-					changed |= ImGui::Checkbox(STR_C("Long (6131)"), &holder.longer);
-				}
-				else
-					holder.longer = false;
-				ImGui::SameLine();
-				changed |= ImGui::Checkbox(STR_C("Away from the track"), &holder.away);
-				auto raise{static_cast<float>(holder.raise)};
-				ImGui::SetNextItemWidth(170.0f);
-				if (ImGui::SliderFloat(STR_C("Height"), &raise, -3.0f, 0.5f, "%+.2f m"))
-				{
-					holder.raise = std::round(raise * 100.0f) / 100.0;
-					changed = true;
-				}
-				ImGui::SameLine();
-				auto jumper{false == holder.nojumper};
-				if (ImGui::Checkbox(STR_C("Connection 13-0885"), &jumper))
-				{
-					holder.nojumper = (false == jumper);
-					changed = true;
-				}
-				if (jumper)
-				{
-					ImGui::SameLine();
-					auto shift{static_cast<float>(holder.jumper_shift)};
-					ImGui::SetNextItemWidth(150.0f);
-					if (ImGui::SliderFloat(STR_C("Along the rope##jumper"), &shift, -1.0f, 1.0f, "%+.2f m"))
-					{
-						holder.jumper_shift = std::round(shift * 100.0f) / 100.0;
-						changed = true;
-					}
-					if (ImGui::IsItemHovered())
-						ImGui::SetTooltip("%s", STR_C("Moves the clamp of the connection 13-0885 along the rope, e.g. away from the earthing arm"));
-				}
-				// the limiter at the end of a section with an anchoring (cards 23-0891 / 0892)
-				{
-					auto limiter{holder.limiter};
-					std::array innerKinds{STR_C("No limiter"), STR_C("Limiter to the nearer rail"), STR_C("Limiter to the farther rail")};
-					ImGui::SetNextItemWidth(190.0f);
-					if (ImGui::Combo("##earthing_limiter", &limiter, innerKinds.data(), 3))
-					{
-						holder.limiter = limiter;
-						changed = true;
-					}
-					if (ImGui::IsItemHovered())
-						ImGui::SetTooltip("%s", STR_C("Low-voltage limiter on the pole of a section end with an anchoring, its cable down the pole to the rail (cards 23-0891 / 0892)"));
-				}
-				ImGui::SameLine();
-				changed |= ImGui::Checkbox(STR_C("Without a holder"), &holder.bare);
-				if (ImGui::IsItemHovered())
-					ImGui::SetTooltip("%s", STR_C("No holder on this pole: the rope goes from the holder of the pole before to the next one, to this pole only the connection 13-0885. Not at the ends of the section"));
-			}
-			// the texture of the parts on this pole (Jan 2026-11-28); by default the one of the section, or of the cantilever on the pole
-			{
-				std::string chosen;
-				ImGui::SetNextItemWidth(190.0f);
-				if (fitting_skin_combo(STR_C("Skin##holder"), holder.skin, chosen))
-				{
-					holder.skin = chosen;
-					changed = true;
-				}
-				if (ImGui::IsItemHovered())
-					ImGui::SetTooltip("%s", STR_C("The texture of the parts of the earthing on this pole; by default the one of the cantilever on the pole"));
-			}
-			ImGui::SameLine();
-			if (ImGui::SmallButton(STR_C("Default")))
-			{
-				holder = catenary::earthing_holder();
-				holder.pole = pole;
-				changed = true;
-			}
-			if (changed)
-			{
-				data.set_holder(holder);
-				catenary_earthing_update(static_cast<std::size_t>(section), data);
-			}
-			ImGui::PopID();
-		}
+			render_earthing_holder(section, selected);
 	}
 	else
 		ImGui::TextDisabled("%s", STR_C("LMB a pole: its section and the holder on it"));
+}
+
+// the holder of a section on the selected pole
+void catenary_editor::render_earthing_holder(int const section, catenary::suspension const *selected)
+{
+	auto const *earthing{catenary_earthing_get(static_cast<std::size_t>(section))};
+	if (earthing == nullptr)
+		return;
+	ImGui::PushID(section);
+	auto data{*earthing};
+	auto const innerFeeder{catenary_earthing_feeder(static_cast<std::size_t>(section))};
+	auto const pole{earthing_holder_pole(section, selected)};
+	auto holder{data.holder(pole)};
+	holder.pole = pole;
+	ImGui::TextUnformatted(format(STR_C("Pole %s in section %s: %s"), pole.c_str(), data.name.c_str(), catenary_earthing_holder_text(static_cast<std::size_t>(section), pole).c_str()).c_str());
+	auto changed{false};
+	auto const *localCatalog{catenary_scene_catalog()};
+	auto const *type{localCatalog != nullptr && selected->has_pole ? localCatalog->pole(selected->pole_type) : nullptr};
+	auto const *own{localCatalog != nullptr && false == data.line.empty() ? localCatalog->earthing_line(data.line) : nullptr};
+	if (own != nullptr && own->lpn)
+		changed |= render_lpn_holder(holder, *localCatalog);
+	else if (type != nullptr && (false == type->drop.empty() || (innerFeeder && type->gantry)))
+		changed |= render_earthing_beam_holder(section, pole, innerFeeder, holder);
+	else if (innerFeeder)
+		changed |= render_earthing_feeder_holder(localCatalog, data, holder);
+	else
+		changed |= render_earthing_pole_holder(holder);
+	// the texture of the parts on this pole (Jan 2026-11-28); by default the one of the section, or of the cantilever on the pole
+	{
+		std::string chosen;
+		ImGui::SetNextItemWidth(190.0f);
+		if (fitting_skin_combo(STR_C("Skin##holder"), holder.skin, chosen))
+		{
+			holder.skin = chosen;
+			changed = true;
+		}
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip("%s", STR_C("The texture of the parts of the earthing on this pole; by default the one of the cantilever on the pole"));
+	}
+	ImGui::SameLine();
+	if (ImGui::SmallButton(STR_C("Default")))
+	{
+		holder = catenary::earthing_holder();
+		holder.pole = pole;
+		changed = true;
+	}
+	if (changed)
+	{
+		data.set_holder(holder);
+		catenary_earthing_update(static_cast<std::size_t>(section), data);
+	}
+	ImGui::PopID();
+}
+
+// the holder settings are kept under the name of the entry which stands the pole
+std::string catenary_editor::earthing_holder_pole(int const section, catenary::suspension const *selected) const
+{
+	auto const &tool{m_catenary};
+	std::string pole{selected->name};
+	for (auto const &name : catenary_earthing_poles(static_cast<std::size_t>(section)))
+		for (auto const sharer : pole_sharers(static_cast<std::size_t>(tool.selected)))
+			if (auto const *other{catenary_scene_get(sharer)}; other != nullptr && other->name == name)
+				pole = name;
+	return pole;
+}
+
+// a drop of a gantry: holder 6840 on the top of the beam (card 13-0807), moved along the beam; a feeder - always the arm 4950,
+// also over a leg of a gantry (the leg takes no feeder arm)
+bool catenary_editor::render_earthing_beam_holder(int const section, std::string const &pole, bool const innerFeeder, catenary::earthing_holder &holder)
+{
+	auto changed{false};
+	changed |= render_earthing_beam_place(section, pole, innerFeeder, holder);
+	if (innerFeeder)
+	{
+		ImGui::SameLine();
+		changed |= ImGui::Checkbox(STR_C("New insulator"), &holder.fresh);
+	}
+	else
+	{
+		ImGui::SameLine();
+		changed |= ImGui::Checkbox(STR_C("Earthing arm 6132"), &holder.arm);
+	}
+	// the arm on the beam (6132, 4950) to the other side of the beam
+	if (innerFeeder || holder.arm)
+	{
+		ImGui::SameLine();
+		changed |= ImGui::Checkbox(STR_C("Turn around"), &holder.away);
+	}
+	return changed;
+}
+
+// the place along the beam, from its end at mast 0 (the user 2026-11-16: fixed to the gantry, not to the drop); by default 1 m
+// from the end nearer to the previous pole of the section, within the length of the beam
+bool catenary_editor::render_earthing_beam_place(int const section, std::string const &pole, bool const innerFeeder, catenary::earthing_holder &holder)
+{
+	auto changed{false};
+	double length{0.0};
+	double at{0.0};
+	if (false == catenary_earthing_beam(static_cast<std::size_t>(section), pole, length, at))
+		return false;
+	auto shift{static_cast<float>(at)};
+	auto const low{static_cast<float>(std::min(1.0, 0.5 * length))};
+	auto const high{static_cast<float>(std::max(length - 1.0, 0.5 * length))};
+	ImGui::SetNextItemWidth(170.0f);
+	if (ImGui::SliderFloat(STR_C("Along the beam"), &shift, low, high, "%.2f m"))
+	{
+		holder.shift = std::max(0.01, std::round(shift * 100.0f) / 100.0);
+		changed = true;
+	}
+	if (holder.shift > 0.0)
+	{
+		ImGui::SameLine();
+		if (ImGui::SmallButton(STR_C("By the previous pole")))
+		{
+			holder.shift = 0.0;
+			changed = true;
+		}
+	}
+	// the other end of the beam (the user 2026-11-17): the holder 1 m from the far end, an arm turned to the other side
+	ImGui::SameLine();
+	if (ImGui::SmallButton(STR_C("To the other end")))
+	{
+		holder.shift = at < 0.5 * length ? static_cast<double>(high) : static_cast<double>(low);
+		if (innerFeeder || holder.arm)
+			holder.away = false == holder.away;
+		changed = true;
+	}
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("%s", STR_C("The holder goes 1 m from the other end of the beam; an arm (6132, 4950) is turned around with it"));
+	return changed;
+}
+
+// reinforcing feeder: the arm from the list of the rope (the first one by default), the insulator 0301 new or old, by default
+// away from the track (on the top of the pole)
+bool catenary_editor::render_earthing_feeder_holder(catenary::cantilever_catalog const *localCatalog, catenary::earthing const &data, catenary::earthing_holder &holder)
+{
+	auto changed{false};
+	auto const *line{localCatalog != nullptr ? localCatalog->earthing_line(data.line) : nullptr};
+	auto const current{false == holder.feeder_arm.empty() ? holder.feeder_arm : line != nullptr && false == line->arms.empty() ? line->arms.front() : std::string{}};
+	ImGui::SetNextItemWidth(130.0f);
+	if (line != nullptr && ImGui::BeginCombo(STR_C("Arm"), current.c_str()))
+	{
+		for (std::size_t k = 0; k < line->arms.size(); ++k)
+			if (ImGui::Selectable(line->arms[k].c_str(), line->arms[k] == current))
+			{
+				holder.feeder_arm = (k == 0 ? std::string{} : line->arms[k]);
+				changed = true;
+			}
+		ImGui::EndCombo();
+	}
+	ImGui::SameLine();
+	changed |= ImGui::Checkbox(STR_C("New insulator"), &holder.fresh);
+	ImGui::SameLine();
+	changed |= ImGui::Checkbox(STR_C("Toward the track"), &holder.away);
+	auto raise{static_cast<float>(holder.raise)};
+	ImGui::SetNextItemWidth(170.0f);
+	if (ImGui::SliderFloat(STR_C("Height"), &raise, -3.0f, 0.0f, "%+.2f m"))
+	{
+		holder.raise = std::round(raise * 100.0f) / 100.0;
+		changed = true;
+	}
+	return changed;
+}
+
+// a pole: holder 6120 or earthing arm 6130, the height, the connection 13-0885, the limiter, no holder
+bool catenary_editor::render_earthing_pole_holder(catenary::earthing_holder &holder)
+{
+	auto changed{false};
+	auto arm{holder.arm ? 1 : 0};
+	std::array kinds{STR_C("Holder 6120"), STR_C("Earthing arm 6130")};
+	ImGui::SetNextItemWidth(170.0f);
+	if (ImGui::Combo("##earthing_kind", &arm, kinds.data(), 2))
+	{
+		holder.arm = (arm == 1);
+		changed = true;
+	}
+	if (holder.arm)
+	{
+		ImGui::SameLine();
+		changed |= ImGui::Checkbox(STR_C("Long (6131)"), &holder.longer);
+	}
+	else
+		holder.longer = false;
+	ImGui::SameLine();
+	changed |= ImGui::Checkbox(STR_C("Away from the track"), &holder.away);
+	auto raise{static_cast<float>(holder.raise)};
+	ImGui::SetNextItemWidth(170.0f);
+	if (ImGui::SliderFloat(STR_C("Height"), &raise, -3.0f, 0.5f, "%+.2f m"))
+	{
+		holder.raise = std::round(raise * 100.0f) / 100.0;
+		changed = true;
+	}
+	ImGui::SameLine();
+	auto jumper{false == holder.nojumper};
+	if (ImGui::Checkbox(STR_C("Connection 13-0885"), &jumper))
+	{
+		holder.nojumper = (false == jumper);
+		changed = true;
+	}
+	if (jumper)
+	{
+		ImGui::SameLine();
+		auto shift{static_cast<float>(holder.jumper_shift)};
+		ImGui::SetNextItemWidth(150.0f);
+		if (ImGui::SliderFloat(STR_C("Along the rope##jumper"), &shift, -1.0f, 1.0f, "%+.2f m"))
+		{
+			holder.jumper_shift = std::round(shift * 100.0f) / 100.0;
+			changed = true;
+		}
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip("%s", STR_C("Moves the clamp of the connection 13-0885 along the rope, e.g. away from the earthing arm"));
+	}
+	// the limiter at the end of a section with an anchoring (cards 23-0891 / 0892)
+	{
+		auto limiter{holder.limiter};
+		std::array innerKinds{STR_C("No limiter"), STR_C("Limiter to the nearer rail"), STR_C("Limiter to the farther rail")};
+		ImGui::SetNextItemWidth(190.0f);
+		if (ImGui::Combo("##earthing_limiter", &limiter, innerKinds.data(), 3))
+		{
+			holder.limiter = limiter;
+			changed = true;
+		}
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip("%s", STR_C("Low-voltage limiter on the pole of a section end with an anchoring, its cable down the pole to the rail (cards 23-0891 / 0892)"));
+	}
+	ImGui::SameLine();
+	changed |= ImGui::Checkbox(STR_C("Without a holder"), &holder.bare);
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("%s", STR_C("No holder on this pole: the rope goes from the holder of the pole before to the next one, to this pole only the connection 13-0885. Not at the ends of the section"));
+	return changed;
+}
+
+// a section in the list: length, ends, the boundary moved by a pole, joined, split, removed
+void catenary_editor::render_earthing_section(std::size_t const index)
+{
+	auto const *earthing{catenary_earthing_get(index)};
+	if (earthing == nullptr)
+		return;
+	ImGui::PushID(static_cast<int>(index));
+	auto const poles{catenary_earthing_poles(index)};
+	auto const length{catenary_earthing_length(index)};
+	auto const innerFeeder{catenary_earthing_feeder(index)};
+	ImGui::TextUnformatted(format(STR_C("%s: %zu poles, %.2f km, %zu parts (%s)"), earthing->name.c_str(), poles.size(), length / 1000.0, catenary_earthing_parts(index), catenary_earthing_file(index).c_str()).c_str());
+	if (innerFeeder)
+	{
+		// a reinforcing feeder: its rope by the name
+		ImGui::SameLine();
+		ImGui::TextColored(ImVec4(0.5f, 0.8f, 1.0f, 1.0f), "%s", format(STR_C("feeder %s"), earthing->line.c_str()).c_str());
+	}
+	if (length > 3500.0)
+	{
+		ImGui::SameLine();
+		ImGui::TextColored(ImVec4(1.0f, 0.6f, 0.2f, 1.0f), "%s", STR_C("longer than 3.5 km"));
+	}
+	if (earthing->section())
+		render_earthing_section_ends(index, *earthing, poles, innerFeeder);
+	render_earthing_join(index, *earthing);
+	if (ImGui::SmallButton(STR_C("Remove")))
+		catenary_earthing_remove(index);
+	// the state of the ropes / cables of the whole section (the user 2026-11-29), coloured as the aluminium wires of the catenary
+	// in that state; "default" - the matt AFL as before
+	ImGui::SameLine();
+	render_earthing_wires(index, *earthing);
+	ImGui::PopID();
+}
+
+// the ends of a section, its boundary with the next one, split in half
+void catenary_editor::render_earthing_section_ends(std::size_t const index, catenary::earthing const &earthing, std::vector<std::string> const &poles, bool const innerFeeder)
+{
+	std::array kinds{STR_C("none"), "13-0491", "13-0492", "13-0493"};
+	auto data{earthing};
+	auto start{earthing_kind_of(data.start)};
+	auto end{earthing_kind_of(data.end)};
+	// a reinforcing feeder: only the anchoring 23-0419 (as "anchor") or nothing
+	std::array feeder_kinds{STR_C("none"), "23-0419"};
+	auto const *shown{innerFeeder ? feeder_kinds.data() : kinds.data()};
+	auto const shown_count{innerFeeder ? 2 : 4};
+	if (innerFeeder)
+	{
+		start = std::min(start, 1);
+		end = std::min(end, 1);
+	}
+	ImGui::SetNextItemWidth(110.0f);
+	auto changed{ImGui::Combo(STR_C("Start"), &start, shown, shown_count)};
+	ImGui::SameLine();
+	ImGui::SetNextItemWidth(110.0f);
+	changed |= ImGui::Combo(STR_C("End"), &end, shown, shown_count);
+	if (changed)
+	{
+		data.start = earthing_kind_name(start);
+		data.end = earthing_kind_name(end);
+		catenary_earthing_update(index, data);
+	}
+	render_earthing_boundary(index, data);
+	if (poles.size() >= 4 && ImGui::SmallButton(STR_C("Split in half")))
+		catenary_earthing_split(index, data, innerFeeder);
+	ImGui::SameLine();
+}
+
+// the boundary with the next section moved by one pole: the way from the first pole of this one to the last of the next; joined
+// with it. The section which goes on right after the last pole of section Index comes from the poles of the sections as they were
+// last assembled and the graph of the poles, which the scene keeps until the chains change (it was a search a frame per pair)
+void catenary_editor::render_earthing_boundary(std::size_t const index, catenary::earthing const &data)
+{
+	auto const next{catenary_earthing_next(index)};
+	if (next < 0)
+		return;
+	auto const *following{catenary_earthing_get(static_cast<std::size_t>(next))};
+	std::vector<std::string> names;
+	std::vector<double> distances;
+	if (following == nullptr || false == catenary_earthing_route(catenary_earthing_file(index), data.from, following->to, names, distances))
+		return;
+	auto const at{static_cast<std::size_t>(std::ranges::find(names, data.to) - names.begin())};
+	auto const move = [&](int const By) {
+		auto const target{static_cast<long>(at) + By};
+		if (target < 1 || target + 2 >= static_cast<long>(names.size()))
+			return;
+		auto mine{data};
+		auto theirs{*following};
+		mine.to = names[static_cast<std::size_t>(target)];
+		theirs.from = names[static_cast<std::size_t>(target) + 1];
+		catenary_earthing_update(index, mine);
+		catenary_earthing_update(static_cast<std::size_t>(next), theirs);
+	};
+	if (ImGui::SmallButton(STR_C("Boundary <")))
+		move(-1);
+	ImGui::SameLine();
+	if (ImGui::SmallButton(STR_C("Boundary >")))
+		move(1);
+	ImGui::SameLine();
+	if (ImGui::SmallButton(STR_C("Join with the next")))
+	{
+		auto mine{data};
+		mine.to = following->to;
+		mine.end = following->end;
+		for (auto const &holder : following->holders)
+			mine.set_holder(holder);
+		catenary_earthing_remove(static_cast<std::size_t>(next));
+		catenary_earthing_update(index, mine);
+	}
+	ImGui::SameLine();
+}
+
+// a section cut at the pole nearest to the middle: this one ends there, a new one goes on from the next pole
+void catenary_editor::catenary_earthing_split(std::size_t const index, catenary::earthing const &data, bool const innerFeeder)
+{
+	auto &tool{m_catenary};
+	std::vector<std::string> names;
+	std::vector<double> distances;
+	if (false == catenary_earthing_route(catenary_earthing_file(index), data.from, data.to, names, distances))
+		return;
+	std::size_t middle{1};
+	for (std::size_t p = 1; p + 2 < names.size(); ++p)
+		if (std::abs(distances[p] - 0.5 * distances.back()) < std::abs(distances[middle] - 0.5 * distances.back()))
+			middle = p;
+	auto second{data};
+	second.name = catenary_scene_new_earthing_name(catenary_earthing_file(index));
+	// anchoring on one pole: the second section leaves the mount the first one ends in, on the other side
+	second.from = names[tool.earthing_joint == 2 ? middle : middle + 1];
+	second.start = (tool.earthing_joint >= 1 ? "anchor" : innerFeeder ? "" : "split");
+	auto first{data};
+	first.to = names[middle];
+	first.end = second.start;
+	catenary_earthing_update(index, first);
+	catenary_earthing_add(catenary_earthing_file(index), second);
+}
+
+void catenary_editor::render_catenary_earthing_ui()
+{
+	auto &tool{m_catenary};
+	ImGui::Separator();
+	ImGui::TextWrapped("%s", STR_C("Group earthing and reinforcing feeders: the rope over the poles in sections (earthing about 3 km). Pick the rope, click the first and the last pole of the run, the way goes along the chains and is cut into sections"));
+	render_earthing_start_buttons();
+	// the rope of the run: the earthing or a reinforcing feeder (lines "feeder" of traction_supports.txt; Jan 2026-11-16: one tab for
+	// the wires on the poles)
+	auto const *catalog{catenary_scene_catalog()};
+	render_earthing_rope(catalog);
+	auto const *rope{catalog != nullptr ? catalog->earthing_line(tool.earthing_line) : nullptr};
+	auto const feeder{rope != nullptr && rope->feeder};
+	char const *ends[]{feeder ? STR_C("The rope ends on the arm") : STR_C("Anchoring 13-0492 (no insulation)"), feeder ? STR_C("Anchoring 23-0419") : STR_C("Anchoring 13-0491 (with insulation)")};
+	char const *joints[]{feeder ? STR_C("The ropes end on the arms") : STR_C("Insulating point 13-0493 in the span"), feeder ? STR_C("Anchorings 23-0419 on both poles") : STR_C("Anchorings 13-0491 on both poles"),
+	                     feeder ? STR_C("Anchoring 23-0419 on one pole (both sides of one mount)") : STR_C("Anchoring 13-0491 on one pole (both sides of one mount)")};
+	if (tool.earthing_manual)
+		render_earthing_manual(ends);
+	if (false == tool.earthing_route.empty())
+		render_earthing_route(ends, joints);
+	// the pole selected: its section and the holder on it
+	render_earthing_selected();
 	// the sections: length, ends, the boundary moved by a pole, joined, split, removed
 	ImGui::Separator();
-	std::array kinds{STR_C("none"), "13-0491", "13-0492", "13-0493"};
-	auto const kind_of = [](std::string const &Kind) { return Kind == "anchor" ? 1 : Kind == "plain" ? 2 : Kind == "split" ? 3 : 0; };
-	auto const kind_name = [](int const Kind) { return Kind == 1 ? std::string{"anchor"} : Kind == 2 ? std::string{"plain"} : Kind == 3 ? std::string{"split"} : std::string{}; };
-	// the section which goes on right after the last pole of section Index; -1 none. from the poles of the sections as they were
-	// last assembled and the graph of the poles, which the scene keeps until the chains change (it was a search a frame per pair)
-	auto const next_of = [](std::size_t const Index) { return catenary_earthing_next(Index); };
 	for (std::size_t index = 0; index < catenary_earthing_size(); ++index)
-	{
-		auto const *earthing{catenary_earthing_get(index)};
-		if (earthing == nullptr)
-			continue;
-		ImGui::PushID(static_cast<int>(index));
-		auto const poles{catenary_earthing_poles(index)};
-		auto const length{catenary_earthing_length(index)};
-		auto const innerFeeder{catenary_earthing_feeder(index)};
-		ImGui::TextUnformatted(format(STR_C("%s: %zu poles, %.2f km, %zu parts (%s)"), earthing->name.c_str(), poles.size(), length / 1000.0, catenary_earthing_parts(index), catenary_earthing_file(index).c_str()).c_str());
-		if (innerFeeder)
-		{
-			// a reinforcing feeder: its rope by the name
-			ImGui::SameLine();
-			ImGui::TextColored(ImVec4(0.5f, 0.8f, 1.0f, 1.0f), "%s", format(STR_C("feeder %s"), earthing->line.c_str()).c_str());
-		}
-		if (length > 3500.0)
-		{
-			ImGui::SameLine();
-			ImGui::TextColored(ImVec4(1.0f, 0.6f, 0.2f, 1.0f), "%s", STR_C("longer than 3.5 km"));
-		}
-		if (earthing->section())
-		{
-			auto data{*earthing};
-			auto start{kind_of(data.start)};
-			auto end{kind_of(data.end)};
-			// a reinforcing feeder: only the anchoring 23-0419 (as "anchor") or nothing
-			std::array feeder_kinds{STR_C("none"), "23-0419"};
-			auto const *shown{innerFeeder ? feeder_kinds.data() : kinds.data()};
-			auto const shown_count{innerFeeder ? 2 : 4};
-			if (innerFeeder)
-			{
-				start = std::min(start, 1);
-				end = std::min(end, 1);
-			}
-			ImGui::SetNextItemWidth(110.0f);
-			auto changed{ImGui::Combo(STR_C("Start"), &start, shown, shown_count)};
-			ImGui::SameLine();
-			ImGui::SetNextItemWidth(110.0f);
-			changed |= ImGui::Combo(STR_C("End"), &end, shown, shown_count);
-			if (changed)
-			{
-				data.start = kind_name(start);
-				data.end = kind_name(end);
-				catenary_earthing_update(index, data);
-			}
-			auto const next{next_of(index)};
-			if (next >= 0)
-			{
-				// the boundary with the next section moved by one pole: the way from the first pole of this one to the last of the next
-				auto const *following{catenary_earthing_get(static_cast<std::size_t>(next))};
-				std::vector<std::string> names;
-				std::vector<double> distances;
-				if (following != nullptr && catenary_earthing_route(catenary_earthing_file(index), data.from, following->to, names, distances))
-				{
-					auto const at{static_cast<std::size_t>(std::ranges::find(names, data.to) - names.begin())};
-					auto const move = [&](int const By) {
-						auto const target{static_cast<long>(at) + By};
-						if (target < 1 || target + 2 >= static_cast<long>(names.size()))
-							return;
-						auto mine{data};
-						auto theirs{*following};
-						mine.to = names[static_cast<std::size_t>(target)];
-						theirs.from = names[static_cast<std::size_t>(target) + 1];
-						catenary_earthing_update(index, mine);
-						catenary_earthing_update(static_cast<std::size_t>(next), theirs);
-					};
-					if (ImGui::SmallButton(STR_C("Boundary <")))
-						move(-1);
-					ImGui::SameLine();
-					if (ImGui::SmallButton(STR_C("Boundary >")))
-						move(1);
-					ImGui::SameLine();
-					if (ImGui::SmallButton(STR_C("Join with the next")))
-					{
-						auto mine{data};
-						mine.to = following->to;
-						mine.end = following->end;
-						for (auto const &holder : following->holders)
-							mine.set_holder(holder);
-						catenary_earthing_remove(static_cast<std::size_t>(next));
-						catenary_earthing_update(index, mine);
-					}
-					ImGui::SameLine();
-				}
-			}
-			if (poles.size() >= 4 && ImGui::SmallButton(STR_C("Split in half")))
-			{
-				// cut at the pole nearest to the middle: this one ends there, a new one goes on from the next pole
-				std::vector<std::string> names;
-				std::vector<double> distances;
-				if (catenary_earthing_route(catenary_earthing_file(index), data.from, data.to, names, distances))
-				{
-					std::size_t middle{1};
-					for (std::size_t p = 1; p + 2 < names.size(); ++p)
-						if (std::abs(distances[p] - 0.5 * distances.back()) < std::abs(distances[middle] - 0.5 * distances.back()))
-							middle = p;
-					auto second{data};
-					second.name = catenary_scene_new_earthing_name(catenary_earthing_file(index));
-					// anchoring on one pole: the second section leaves the mount the first one ends in, on the other side
-					second.from = names[tool.earthing_joint == 2 ? middle : middle + 1];
-					second.start = (tool.earthing_joint >= 1 ? "anchor" : innerFeeder ? "" : "split");
-					auto first{data};
-					first.to = names[middle];
-					first.end = second.start;
-					catenary_earthing_update(index, first);
-					catenary_earthing_add(catenary_earthing_file(index), second);
-				}
-			}
-			ImGui::SameLine();
-		}
-		render_earthing_join(index, *earthing);
-		if (ImGui::SmallButton(STR_C("Remove")))
-			catenary_earthing_remove(index);
-		// the state of the ropes / cables of the whole section (the user 2026-11-29), coloured as the aluminium wires of the catenary
-		// in that state; "default" - the matt AFL as before
-		ImGui::SameLine();
-		render_earthing_wires(index, *earthing);
-		ImGui::PopID();
-	}
+		render_earthing_section(index);
 }
 
 namespace
