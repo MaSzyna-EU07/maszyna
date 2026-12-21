@@ -86,7 +86,7 @@ std::string moved(std::uint32_t const Node, std::int32_t const Parent) {
 	auto model{move_model()};
 	std::uint32_t result{99};
 	auto const ok{eu07m::move_node(model, Node, Parent, result)};
-	return std::format("ok {} moved {} ", ok, result) + dump(model);
+	return std::format("ok {} moved {} {}", ok, result, dump(model));
 }
 
 } // namespace
