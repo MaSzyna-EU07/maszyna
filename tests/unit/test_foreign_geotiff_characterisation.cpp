@@ -1486,7 +1486,7 @@ imagery_answer ask_compose(compose_case const &Case)
 	return {ok, error, bytes_text(rgba)};
 }
 
-expectation const compose_golden[] = {
+auto const compose_golden = std::to_array<expectation>({
 	{"the first source with clear columns, the second under it", true, "", " 42 20 20 255 111 30 20 255 113 40 20 25", 0xf1c8710ab0ed4e02ULL},
 	{"the first source opaque, the second not asked", true, "", " 110 20 20 255 112 30 20 255 114 40 20 2", 0x86f26c1fee4a2b62ULL},
 	{"the first source failing, the second fills", false, "a: the imagery of a is a TIFF this can't read (8-bit RGB/RGBA, not compressed or deflated)", " 42 20 20 255 47 30 20 255 52 40 20 255 ", 0xee06a8803b034712ULL},
@@ -1497,7 +1497,7 @@ expectation const compose_golden[] = {
 	{"what was there over all of it", true, "", " 200 20 90 255 200 50 90 255 200 80 90 2", 0x3f9ad2005205bd35ULL},
 	{"a black picture of the orthophoto", true, "", " 0 20 20 255 0 30 20 255 0 40 20 255 0 5", 0xdc26e0ae49507139ULL},
 	{"a black picture of a map layer", true, "", " 0 20 20 255 0 30 20 255 0 40 20 255 0 5", 0xdc26e0ae49507139ULL},
-};
+});
 
 } // namespace
 
