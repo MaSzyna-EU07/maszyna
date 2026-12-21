@@ -2702,11 +2702,8 @@ void includes_panel::render()
 		return;
 	}
 
-	// next to the layers window where the screen is wide enough for both
-	auto const position{ImVec2S(970, 60)};
-	auto const windowsize{ImVec2S(600, 600)};
-	ImGui::SetNextWindowPos(position.x + windowsize.x <= ImGui::GetIO().DisplaySize.x ? position : ImVec2S(560, 110), ImGuiCond_FirstUseEver);
-	ImGui::SetNextWindowSize(windowsize, ImGuiCond_FirstUseEver);
+	// placed the first time by editor_ui::place_new_windows()
+	ImGui::SetNextWindowSize(ImVec2S(600, 600), ImGuiCond_FirstUseEver);
 	if (auto const panelname{(title.empty() ? std::string{STR_C(m_name.c_str())} : title) + "###" + m_name}; ImGui::Begin(panelname.c_str(), &is_open, ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoCollapse))
 	{
 		ImGui::TextDisabled("%s", STR_C("Describe a template to add it to the node bank"));
@@ -2750,7 +2747,6 @@ void memcells_panel::render()
 	{
 		return;
 	}
-	ImGui::SetNextWindowPos(ImVec2S(560, 110), ImGuiCond_FirstUseEver);
 	ImGui::SetNextWindowSize(ImVec2S(620, 560), ImGuiCond_FirstUseEver);
 	if (auto const panelname{(title.empty() ? std::string{STR_C(m_name.c_str())} : title) + "###" + m_name}; ImGui::Begin(panelname.c_str(), &is_open, ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoCollapse))
 	{

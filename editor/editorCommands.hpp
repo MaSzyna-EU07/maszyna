@@ -140,6 +140,7 @@ enum class command : std::uint16_t
 	open_scenery,
 	save,
 	save_version,
+	repository,
 	export_dump,
 	// edit
 	undo,

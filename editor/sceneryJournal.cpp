@@ -582,6 +582,28 @@ std::vector<std::string> Waiting(std::filesystem::path const &scenario)
 	return list;
 }
 
+std::vector<FileState> Take(std::filesystem::path const &folder, std::span<std::string const> names)
+{
+	std::vector<FileState> result;
+	for (auto const &name : names)
+	{
+		if (SafeName(name))
+			result.emplace_back(name, readText(onDisk(folder, name)));
+	}
+	return result;
+}
+
+std::vector<SavedFile> Written(std::filesystem::path const &folder, std::span<FileState const> before)
+{
+	std::vector<SavedFile> result;
+	for (auto const &file : before)
+	{
+		if (auto const now{readText(onDisk(folder, file.name))}; now.has_value() && now != file.content)
+			result.emplace_back(file.name, file.content);
+	}
+	return result;
+}
+
 int Record(std::filesystem::path const &scenario, std::filesystem::path const &folder, std::string_view text, std::span<std::string const> also, std::string &errorText)
 {
 	auto const versions{Entries(scenario)};
