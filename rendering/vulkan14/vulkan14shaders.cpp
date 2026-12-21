@@ -886,7 +886,7 @@ VkPipeline pipeline_library::makeGuardedCompute(VkComputePipelineCreateInfo cons
 std::string pipeline_library::info() const
 {
 	std::scoped_lock lock(m_mutex);
-	return "pipelines: " + std::to_string(m_pipelines.size()) + " (made in " + std::format("{:.1f}", m_creationms) + " ms)";
+	return std::format("pipelines: {} (made in {:.1f} ms)", m_pipelines.size(), m_creationms);
 }
 
 void set_draw_state(command_stream *Commands, VkExtent2D Extent)

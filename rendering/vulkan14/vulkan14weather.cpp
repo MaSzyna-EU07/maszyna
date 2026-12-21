@@ -68,7 +68,7 @@ struct noise_constants
 struct horizon_constants
 {
 	std::int32_t offset;
-	std::int32_t pad[3];
+	std::array<std::int32_t, 3> pad;
 	glm::vec4 params;
 	glm::vec3 white_balance;
 	float pad1;
@@ -79,7 +79,7 @@ struct horizon_constants
 struct shadow_constants
 {
 	std::int32_t size;
-	std::int32_t pad[3];
+	std::array<std::int32_t, 3> pad;
 	glm::vec3 placement;
 	std::int32_t steps;
 };

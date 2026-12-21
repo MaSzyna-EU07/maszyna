@@ -198,24 +198,6 @@ extern thread_local opengl_matrices OpenGLMatrices;
 
 // NOTE: standard opengl calls re-definitions
 
-#undef glMatrixMode
-#undef glPushMatrix
-#undef glPopMatrix
-#undef glLoadIdentity
-#undef glLoadMatrixf
-#undef glLoadMatrixd
-#undef glRotated
-#undef glRotatef
-#undef glTranslated
-#undef glTranslatef
-#undef glScaled
-#undef glScalef
-#undef glMultMatrixd
-#undef glMultMatrixf
-#undef glOrtho
-#undef gluPerspective
-#undef gluLookAt
-
 #define glMatrixMode OpenGLMatrices.mode
 #define glPushMatrix OpenGLMatrices.push_matrix
 #define glPopMatrix OpenGLMatrices.pop_matrix

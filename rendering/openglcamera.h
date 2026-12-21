@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/scene.h"
 
 #include <algorithm>
+#include <iterator>
 
 // simple camera object. paired with 'virtual camera' in the scene
 class opengl_camera {
@@ -75,7 +76,7 @@ public:
     cFrustum const &
         frustum() const { return m_frustum; }
     // transforms provided set of clip space points to world space
-    template <class Iterator_>
+    template <std::input_iterator Iterator_>
     void
         transform_to_world( Iterator_ First, Iterator_ Last ) const {
             std::ranges::for_each(
