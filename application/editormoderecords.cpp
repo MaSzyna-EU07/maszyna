@@ -387,7 +387,7 @@ std::vector<TTrack *> slip_parts_of(std::vector<TTrack *> const &Switches, glm::
 				if (glm::distance(plan_of(position), Crossing) > Inside)
 					continue;
 				for (auto const &[other, point] : editor_track::connected_points(*parts[i], position))
-					if (false == other->m_editorremoved && std::find(parts.begin(), parts.end(), other) == parts.end())
+					if (false == other->m_editorremoved && std::ranges::find(parts, other) == parts.end())
 						parts.push_back(other);
 			}
 	return parts;
