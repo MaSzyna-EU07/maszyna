@@ -2009,7 +2009,8 @@ assemble( scene_suspension &Suspension, catenary::cantilever_catalog const &Cata
           for( auto const &warning : plain.warnings ) { if( warning.find( "highest mount position" ) != std::string::npos ) { ++baseline; } } }
         // obniżanie zaczepu ukośnika tylko przy podmienionych izolatorach
         auto const steps { swapped ? 5 : 0 };
-        for( int step = 0; step <= steps && best > baseline; ++step ) {
+        for( int step = 0; step <= steps; ++step ) {
+            if( best <= baseline ) { break; }
             auto const drop { 0.1 * step };
             std::vector<std::size_t> choice( fits.size(), 0 );
             while( true ) {
@@ -4728,7 +4729,8 @@ pulloff_ropes( scene_chain &Chain ) {
             input.height_end = std::max( 0.0, ropeb[ 1 ] - wireb[ 1 ] );
             input.y_at_end = definition->type.y_tension > 0.0;
             input.y_at_start = input.y_at_end;
-            for( int attempt = 0; attempt < 2 && messenger.empty(); ++attempt ) {
+            for( int attempt = 0; attempt < 2; ++attempt ) {
+                if( false == messenger.empty() ) { break; }
                 try { messenger = catenary::solve_span( definition->type, input, 1.0 ).messenger; }
                 catch( std::exception const & ) { input.y_at_start = input.y_at_end = false; }
             }
@@ -6346,10 +6348,11 @@ overlap_connector( scene_chain const &Chain, std::size_t const Span, std::vector
     if( other == nullptr ) { return; }
     std::size_t otherchain { Chains.size() };
     std::size_t otherspan { 0 };
-    for( std::size_t c = 0; c < Chains.size() && otherchain == Chains.size(); ++c ) {
+    for( std::size_t c = 0; c < Chains.size(); ++c ) {
         if( auto const found { std::find( Chains[ c ].spans.begin(), Chains[ c ].spans.end(), other ) }; found != Chains[ c ].spans.end() ) {
             otherchain = c;
             otherspan = static_cast<std::size_t>( found - Chains[ c ].spans.begin() );
+            break;
         }
     }
     if( otherchain >= Chains.size() || otherchain > index ) { return; }   // rysuje łańcuch o wyższym numerze (przy wczytaniu ten drugi już jest)

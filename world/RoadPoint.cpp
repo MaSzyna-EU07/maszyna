@@ -838,8 +838,12 @@ void roadpoint_node::bind_crossing()
 	{
 		auto *lane{stop.track};
 		double reach{0.0};
-		for (int guard = 0; lane != nullptr && guard < 64 && reach < queue_reach; ++guard)
+		for (int guard = 0; guard < 64; ++guard)
 		{
+			if (lane == nullptr || false == (reach < queue_reach))
+			{
+				break;
+			}
 			if (std::find(m_queue.begin(), m_queue.end(), lane) == m_queue.end())
 			{
 				m_queue.emplace_back(lane);

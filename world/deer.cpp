@@ -1155,8 +1155,12 @@ bool simulation::deer_herd::spawn_boars(TDynamicObject const &Vehicle)
 		auto offset{axle.GetTranslation()};
 		auto dir{direction};
 		auto left{static_cast<double>(Global.deer_distance)};
-		for (int step = 0; (step < 10000) && (track != nullptr); ++step)
+		for (int step = 0; step < 10000; ++step)
 		{
+			if (track == nullptr)
+			{
+				break;
+			}
 			auto const room{dir > 0.0 ? track->Length() - offset : offset};
 			if (left <= room)
 			{
