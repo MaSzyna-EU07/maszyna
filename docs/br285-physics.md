@@ -327,7 +327,7 @@ T1, full effort, the adhesion taken out (the envelope of S3, `w1_F_v.csv`; the f
 
 | what | the file | the papers / the physics model |
 |---|---|---|
-| T2 full load at 80 km/h after 40 s (from idling, HT 60 / NT 45 deg C) | 2042.84 kW at the rims, 1772.08 rpm, 1772.08 V, 2333.01 kW at the shaft | 2042.8 kW; 1773.02 rpm, 2335.28 kW |
+| T2 full load at 80 km/h after 40 s (from idling, HT 60 / NT 45 deg C) | 2042.84 kW at the rims, 1772.17 rpm, 1772.17 V, 2333.20 kW at the shaft | 2042.8 kW; 1773.02 rpm, 2335.28 kW |
 | T3 balancing speeds, 1000 t on 0 / 2.5 / 7.5 per mille, 2000 t on 0 / 2.5, 3000 t, 4000 t | 113.53 / 92.74 / 61.74 / 82.70 / 59.83 / 66.17 / 55.27 km/h | S3: 113.5 / 92.9 / 62.0 / 82.6 / 59.9 / 66.1 / 55.3 |
 | T4 1000 t from rest on a dry rail to 40 / 60 / 80 / 100 km/h | 58.3 / 114.6 / 216.5 / 436.7 s | 58 / 115 / 217 / 437 s |
 | T5 dynamic brake at 5 / 10 / 38.4 / 100 / 140 km/h | 75.0 / 150.0 / 150.0 / 57.6 / 41.14 kN | 75 / 150 / 150 / 57.6 / 41.1 |
@@ -338,7 +338,7 @@ T1, full effort, the adhesion taken out (the envelope of S3, `w1_F_v.csv`; the f
 | T10 main reservoir 8.5 to 10 bar | 29.97 s | 30 s |
 | T11 fuel at 1000 / 1500 / 2400 kW; idling locomotive | 199.26 / 199.05 / 205.00 g/kWh; 11.25 kg/h | 199 / 196 / 205; 11.2 |
 | T12 power share at 40 deg C, 400 / 1200 m | 1.00 / 0.92 | 1.00 / 0.92 |
-| T13 30 min full power at 60 km/h in air of 40 deg C: NT, charge air, HT | 52.91 / 77.91 / 96.36 deg C (the compressor running all the time: 52.91 / 77.91 / 96.35) | <= 53 / < 81 / < 97 |
+| T13 30 min full power at 60 km/h in air of 40 deg C: NT, charge air, HT | 52.85 / 77.79 / 94.70 deg C (the compressor running all the time, 60 min: 52.83 / 77.83 / 94.84) | <= 53 / < 81 / < 97 |
 | T14 NT held at 60 deg C; HT at 99.5 deg C | share 0.8, 98.58 kN at 60 km/h; share 0, 600 rpm | 0.8; 0 |
 | T15 from rest, dry rail, with and without sand | 300.09 / 257.49 kN | >= 300 / 270.5 |
 | T16 loads of the wheelsets at 300 kN | 189.2 / 223.9 / 211.2 / 245.8 kN | 168 / 203 / 199 / 234 (see below) |
@@ -381,7 +381,7 @@ The physics model and its numbers:
   it may give more; from idling the full power comes after about 8 s, not the "25 s" of an earlier note; with one bogie
   off the envelope is halved; the dynamic brake from the controller is the effort times the envelope at that speed and
   the train brake's request is absolute, the greater holding; the DC link of the braking is 1800 V.
-- T2 is 1772.08 rpm and 2333.01 kW against the model's 1773.02 and 2335.28 (0.05 % and 0.10 %): the game's NT water warms
+- T2 is 1772.17 rpm and 2333.20 kW against the model's 1773.02 and 2335.28 (0.05 % and 0.09 %): the game's NT water warms
   through its oil, which the model leaves out, and lags 0.7 K at 40 s, so the fan turns less. The test holds the model's
   values within 0.1 % and 0.2 %.
 - The game's fan turns with its thermostats' demand at any revolutions of the engine (`HydrostaticFan`, assumed from S2
