@@ -16,10 +16,13 @@ http://mozilla.org/MPL/2.0/.
 #include "application/editormode.h"
 #include "world/catenary_suspension.h"
 #include "world/catenary_cantilever.h"
+#include "world/catenary_conversion.h"
 #include "utilities/detachedcache.h"
 
 #include <array>
 #include <cstdint>
+#include <future>
+#include <iosfwd>
 #include <limits>
 #include <memory>
 #include <map>
@@ -714,6 +717,33 @@ struct catenary_editor
 	void render_catenary_second_net(std::size_t Chain);
 	void catenary_choose_page(int const Page);
 	void draw_catenary_overlay() const;
+	// the conversion of the old catenary (page 7, application/editormodecatenaryconversion.cpp): the last analysis, the one running, the
+	// choices made for the doubtful places and the one selected
+	struct conversion_state
+	{
+		std::optional<catenary::conversion::Result> result;
+		std::future<catenary::conversion::Result> pending;
+		catenary::conversion::Catalogue catalogue;
+		std::map<catenary::conversion::Source, catenary::conversion::Override> overrides;
+		std::string group; // the doubt whose places are listed
+		int selected{-1}; // in result->items
+		int probed{-1}; // the place the warnings are for
+		std::vector<std::string> warnings; // the solver's remarks on the cantilever of the selected place
+		bool markers{true};
+		bool changed{false}; // the choices changed since the last analysis
+	};
+	conversion_state m_conversion;
+	void render_catenary_conversion_ui();
+	void render_catenary_conversion_groups();
+	void render_catenary_conversion_item(catenary::conversion::Item const &Entry);
+	void render_catenary_conversion_card(catenary::conversion::Item const &Entry, catenary::conversion::Override &Choice);
+	void render_catenary_conversion_pole(catenary::conversion::Item const &Entry, catenary::conversion::Override &Choice);
+	void draw_catenary_conversion_overlay() const;
+	void catenary_conversion_analyse();
+	bool catenary_conversion_collect(bool Wait);
+	void catenary_conversion_fly(std::size_t Index);
+	void catenary_conversion_probe();
+	bool catenary_conversion_selftest(std::string const &Command, std::istringstream &Words);
 	std::string catenary_intent_label(catenary_spot const &Spot) const;
 	// a part picked as a node: what it belongs to selected in the tool
 	bool catenary_pick_part(void const *Node);

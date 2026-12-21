@@ -50,7 +50,7 @@ Catalogue catalogue()
 	return result;
 }
 
-Result convert(std::string const &Scenery)
+Result convert(std::string const &Scenery, std::map<Source, Override> const &Overrides = {})
 {
 	std::map<std::string, SceneryFile, std::less<>> files{
 	    {"line.scn", SceneryFile{"line.scn", Scenery}}, {"tr/p-sts1-3d.inc", SceneryFile{"tr/p-sts1-3d.inc", kPoleTemplate}}};
@@ -60,7 +60,7 @@ Result convert(std::string const &Scenery)
 			return std::nullopt;
 		return found->second;
 	}};
-	return Convert("line.scn", catalogue(), reader, Settings{PrefixOf("line.scn"), std::nullopt});
+	return Convert("line.scn", catalogue(), reader, Settings{PrefixOf("line.scn"), std::nullopt, Overrides});
 }
 
 int problem(Result const &Outcome, std::string_view const Text)
@@ -167,9 +167,86 @@ TEST_CASE("catenary conversion: the files the scenery includes are read, missing
 			return std::nullopt;
 		return found->second;
 	}};
-	auto const result{Convert("main.scn", catalogue(), reader, Settings{"m_", std::nullopt})};
+	auto const result{Convert("main.scn", catalogue(), reader, Settings{"m_", std::nullopt, {}})};
 	CHECK(result.files == 2);
 	CHECK(result.lines.size() == 5);
 	CHECK(problem(result, "included file missing: gone.scm") == 1);
 	CHECK(std::ranges::all_of(result.removed, [](Removal const &R) { return R.file == "line.scm"; }));
+}
+
+namespace {
+
+// the include of the pole at Z, as an override finds it
+Source poleAt(std::string const &Scenery, double const Z)
+{
+	return Source{"line.scn", Scenery.find(std::format("include tr/p-sts1-3d.inc 0 0 {} ", Z))};
+}
+
+std::vector<Item> itemsOf(Result const &Outcome, ItemKind const Kind)
+{
+	std::vector<Item> result;
+	std::ranges::copy_if(Outcome.items, std::back_inserter(result), [Kind](Item const &I) { return I.kind == Kind; });
+	return result;
+}
+
+} // namespace
+
+TEST_CASE("catenary conversion: each suspension made says where it is and what its card was picked by")
+{
+	auto const scenery{straight()};
+	auto const result{convert(scenery)};
+	auto const suspensions{itemsOf(result, ItemKind::suspension)};
+	REQUIRE(suspensions.size() == 4);
+	auto const &second{suspensions[1]};
+	CHECK(second.name == "line_s2");
+	CHECK(second.include == "tr/p-sts1-3d.inc");
+	CHECK(second.source == poleAt(scenery, 60));
+	CHECK(second.at == std::array{0.0, 5.6, 60.0});
+	CHECK(second.reach == doctest::Approx(2.806));
+	CHECK_FALSE(second.curve);
+	CHECK_FALSE(second.toward);
+	CHECK(second.card == 1121);
+	CHECK(second.cardExecution == 1);
+	CHECK(second.pole == "1611-11");
+	REQUIRE(second.line.has_value());
+	CHECK(result.lines[*second.line].starts_with("node 1000 0 line_s2 suspension"));
+	CHECK(second.doubts.empty());
+	auto const chains{itemsOf(result, ItemKind::chain)};
+	REQUIRE(chains.size() == 1);
+	CHECK(chains.front().name == "line_c1");
+	CHECK(result.lines[*chains.front().line].starts_with("node -1 0 line_c1 chain"));
+}
+
+TEST_CASE("catenary conversion: an include with a doubt left old is listed with it")
+{
+	auto scenery{straight()};
+	scenery.replace(scenery.rfind("include tr/p-sts1-3d.inc 0 0 180"), std::string_view{"include tr/p-sts1-3d.inc 0 0 180"}.size(), "include tr/p-sts1-3d.inc 1 0 180");
+	auto const result{convert(scenery)};
+	auto const kept{itemsOf(result, ItemKind::kept)};
+	REQUIRE(kept.size() == 1);
+	CHECK(kept.front().at == std::array{1.0, 0.0, 180.0});
+	CHECK(kept.front().doubts == std::vector<std::string>{"no card for A = 3.81 m", "pole include not converted (no wire joint at it): tr/p-sts1-3d.inc"});
+}
+
+TEST_CASE("catenary conversion: an include kept by hand keeps the wires hanging on it old")
+{
+	auto const scenery{straight()};
+	auto const result{convert(scenery, {{poleAt(scenery, 180), Override{true, 0, 0, {}}}})};
+	CHECK(problem(result, "span kept as old traction (a joint of it without a pole: tunnel, bridge, half-gantry, free end)") == 1);
+	CHECK(problem(result, "include kept as it was (by hand): tr/p-sts1-3d.inc") == 1);
+	CHECK(problem(result, "pole include not converted (no wire joint at it): tr/p-sts1-3d.inc") == 0);
+	CHECK(result.convertedSpans == 2);
+	CHECK(result.lines.back().ends_with("suspensions line_s1 line_s2 line_s3 endchain"));
+	// it stays in the file
+	CHECK(std::ranges::none_of(result.removed, [&scenery](Removal const &R) { return R.begin == poleAt(scenery, 180).begin; }));
+}
+
+TEST_CASE("catenary conversion: the card and the pole chosen by hand")
+{
+	auto const scenery{straight()};
+	auto const result{convert(scenery, {{poleAt(scenery, 60), Override{false, 1122, 0, "1613-11"}}})};
+	REQUIRE(result.lines.size() == 5);
+	CHECK(result.lines[1] == "node 1000 0 line_s2 suspension scheme 1122 1 at 0.000 5.600 60.000 rope 0.000 7.300 60.000 pole 1613-11 3.000 0.000 60.000 endsuspension");
+	// the others as they were picked
+	CHECK(result.lines[0].starts_with("node 1000 0 line_s1 suspension scheme 1121 1 "));
 }

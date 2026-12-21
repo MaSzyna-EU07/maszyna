@@ -13689,6 +13689,10 @@ void catenary_editor::render_catenary_ui()
 	{
 		render_catenary_power_ui();
 	}
+	else if (tool.page == 7)
+	{
+		render_catenary_conversion_ui();
+	}
 	else
 	{
 		render_catenary_cantilever_ui();
@@ -13711,6 +13715,8 @@ void catenary_editor::draw_catenary_overlay() const
 {
 	catenary_view_sync();
 	auto const &tool{m_catenary};
+	if (tool.page == 7)
+		draw_catenary_conversion_overlay();
 	screen_projection const projection;
 	auto *drawlist{ImGui::GetBackgroundDrawList(ImGui::GetMainViewport())};
 	glm::dvec3 const camera{Global.pCamera.Pos};

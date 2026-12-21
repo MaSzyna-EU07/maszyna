@@ -57,10 +57,9 @@ http://mozilla.org/MPL/2.0/.
 #include <string_view>
 #include "application/editormodeselftest.h"
 #include "physics/vehicle.h"
+#include "application/editormodecatenary.h"
 #include "world/catenary_conversion.h"
 #include "world/catenary_scene.h"
-#include <filesystem>
-#include <iterator>
 
 
 namespace
@@ -84,30 +83,6 @@ scene::layer_handle selftest_layer(std::string_view const Name)
 	return null_handle;
 }
 
-// a file under the scenery folder for the conversion of the old catenary: the name of the file as the case of the folder has it
-std::optional<catenary::conversion::SceneryFile> selftest_scenery_file(std::string const &Relative)
-{
-	std::filesystem::path const root{Global.asCurrentSceneryPath};
-	auto path{root / Relative};
-	std::error_code error;
-	if (false == std::filesystem::exists(path, error) && std::filesystem::is_directory(path.parent_path(), error))
-	{
-		auto wanted{path.filename().string()};
-		std::ranges::transform(wanted, wanted.begin(), [](unsigned char const C) { return static_cast<char>(std::tolower(C)); });
-		for (auto const &item : std::filesystem::directory_iterator{path.parent_path(), error})
-		{
-			auto name{item.path().filename().string()};
-			std::ranges::transform(name, name.begin(), [](unsigned char const C) { return static_cast<char>(std::tolower(C)); });
-			if (name == wanted)
-				path = item.path();
-		}
-	}
-	std::ifstream file{path, std::ios::binary};
-	if (false == file.is_open())
-		return std::nullopt;
-	return catenary::conversion::SceneryFile{path.lexically_relative(root).generic_string(), std::string{std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{}}};
-}
-
 // the old catenary of the scenery (the scenario file named, else the loaded one) turned into the entries of the new one, written into
 // Output with the problems after them
 void selftest_convert_catenary(std::string const &Output, std::string Scenery, std::string Prefix)
@@ -122,7 +97,7 @@ void selftest_convert_catenary(std::string const &Output, std::string Scenery, s
 		Scenery = Global.SceneryFile;
 	if (Prefix.empty())
 		Prefix = catenary::conversion::PrefixOf(Scenery);
-	auto const result{catenary::conversion::Convert(Scenery, catenary::conversion::CatalogueOf(*catalog), selftest_scenery_file, {Prefix, std::nullopt})};
+	auto const result{catenary::conversion::Convert(Scenery, catenary::conversion::CatalogueOf(*catalog), catenary::conversion::FolderReader(Global.asCurrentSceneryPath), {Prefix, std::nullopt, {}})};
 	std::ofstream file{Output, std::ios::binary | std::ios::trunc};
 	for (auto const &line : result.lines)
 		file << line << "\r\n";
@@ -137,6 +112,8 @@ void selftest_convert_catenary(std::string const &Output, std::string Scenery, s
 editor_mode::selftest_result editor_mode::selftest_scene(std::string const &command, std::istringstream &words)
 {
 	auto &test{m_selftest};
+	if (command.starts_with("catreview") && catenary_tool().catenary_conversion_selftest(command, words))
+		return selftest_result::handled;
 	if (command == "catconvert")
 	{
 		std::string output;

@@ -16,13 +16,17 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <charconv>
 #include <cmath>
+#include <filesystem>
 #include <format>
+#include <fstream>
+#include <iterator>
 #include <numbers>
 #include <ranges>
 #include <regex>
 #include <set>
 #include <span>
 #include <string_view>
+#include <tuple>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -729,6 +733,9 @@ struct Gantry {
 	std::vector<std::pair<double, double>> parts;
 	bool pending{false};
 	std::string entry;
+	std::string name;
+	double railhead{0.0};
+	std::size_t line{0};
 };
 
 struct Path {
@@ -740,17 +747,32 @@ struct Suspension {
 	std::string text;
 	std::string name;
 	std::size_t pole{0};
+	Point wire{};
+	double reach{0.0};
+	bool curve{false};
+	bool toward{true};
+	int execution{0}; // the one of the network
+	int card{0};
+	int cardExecution{0};
+	std::string poleType;
+	std::size_t line{0};
 };
 
 struct AnchorEntry {
 	std::string text;
 	std::size_t pole{0};
+	std::string name;
+	Point at{};
+	std::size_t line{0};
 };
 
 struct ChainRecord {
 	std::string name;
 	std::string power;
 	std::vector<Key> keys;
+	std::size_t firstSpan{0};
+	std::vector<std::string> doubts;
+	std::size_t line{0};
 };
 
 struct ChainEntry {
@@ -772,18 +794,11 @@ std::string roleName(Role const Value)
 	}
 }
 
-// the families of the tube swing cantilevers (traction_catalog.txt, group t_tube_swing)
-int familyStart(bool const Curve, bool const Toward)
-{
-	if (Curve)
-		return Toward ? 1130 : 1140;
-	return Toward ? 1110 : 1120;
-}
-
 class Converter {
   public:
 	Converter(Scenery &Source, Catalogue const &Sizes, Settings const &Options) : s{Source}, c{Sizes}, settings{Options}, problems{Source.problems} {}
 	void run();
+	std::vector<Item> items() const;
 
 	std::vector<std::string> lines;
 	std::map<std::string, std::vector<std::pair<std::size_t, std::size_t>>, std::less<>> removed;
@@ -810,10 +825,11 @@ class Converter {
 	std::optional<ChainEntry> makeChain(std::size_t Number, Path const &Chain);
 	std::string networkOf(Path const &Chain) const;
 	std::string makeAnchor(Path const &Chain, Key const &Joint, std::size_t Position, std::string const &Network, double Distance);
-	std::string poleType(Template const &Info, double X, double Z);
-	std::optional<std::pair<std::string, std::string>> makeSuspension(Key const &Joint, Path const &Chain, std::size_t Position, int Execution);
+	std::string poleType(std::size_t Pole, double X, double Z);
+	std::optional<Suspension> makeSuspension(Key const &Joint, Path const &Chain, std::size_t Position, int Execution);
 	bool curveAt(Key const &Joint, Path const &Chain, std::size_t Position, Point const &Wire) const;
-	std::optional<std::string> dropPole(Placed const &Held, Point const &Wire, double RailHead, bool Curve, int Execution, std::pair<int, int> &Picked);
+	std::optional<std::string> dropPole(Placed const &Held, Point const &Wire, double RailHead, Suspension &Made);
+	std::optional<std::pair<int, int>> cardFor(std::size_t Pole, Suspension const &Made) const;
 	std::optional<std::pair<int, int>> pick(bool Curve, bool Toward, int Execution, double Reach) const;
 	double halfDepth(std::string_view Pole, double Height) const;
 	Gantry makeGantry(std::size_t Index);
@@ -831,6 +847,10 @@ class Converter {
 	void writeChains(std::vector<ChainEntry> &Chains);
 	void collectRemovals();
 	void reportLeftovers();
+	void doubt(std::size_t Pole, std::string const &Text);
+	Override const *overrideOf(std::size_t Pole) const;
+	bool keptByHand(std::size_t Pole) const;
+	Item includeItem(ItemKind Kind, std::size_t Pole, Point const &At) const;
 
 	Scenery &s;
 	Catalogue const &c;
@@ -853,7 +873,29 @@ class Converter {
 	std::vector<std::string> suspensionNames;
 	std::vector<std::string> gantryNames;
 	std::unordered_set<std::size_t> convertedIncludes; // pole includes
+	std::map<std::size_t, std::vector<std::string>> doubts; // pole include -> the problems about it
+	std::vector<Item> substationItems;
 };
+
+// a problem about a pole include, counted and kept with it
+void Converter::doubt(std::size_t const Pole, std::string const &Text)
+{
+	problems.add(Text);
+	doubts[Pole].push_back(Text);
+}
+
+Override const *Converter::overrideOf(std::size_t const Pole) const
+{
+	auto const &pole{s.poles[Pole]};
+	auto const found{settings.overrides.find(Source{pole.file, pole.begin})};
+	return found == settings.overrides.end() ? nullptr : &found->second;
+}
+
+bool Converter::keptByHand(std::size_t const Pole) const
+{
+	auto const *choice{overrideOf(Pole)};
+	return choice != nullptr && choice->keepOld;
+}
 
 std::optional<Where> Converter::place(PoleInclude const &Pole) const
 {
@@ -938,7 +980,7 @@ void Converter::placeIncludes()
 		auto where{place(s.poles[index])};
 		if (false == where.has_value())
 		{
-			problems.add(std::format("pole include without its position: {}", s.poles[index].info->name));
+			doubt(index, std::format("pole include without its position: {}", s.poles[index].info->name));
 			continue;
 		}
 		placed.push_back(Placed{index, *where});
@@ -972,7 +1014,7 @@ void Converter::findHolder(Key const &Joint, Grid<std::size_t> const &PoleGrid, 
 		auto const gap{std::hypot(item.where.origin[0] - Joint.first, item.where.origin[2] - Joint.second)};
 		if (role == Role::anchor)
 		{
-			if (gap < kAnchorReach && joints[Joint].size() == 1)
+			if (gap < kAnchorReach && joints[Joint].size() == 1 && false == keptByHand(item.pole))
 				anchorAt[Joint] = index;
 			continue;
 		}
@@ -985,7 +1027,9 @@ void Converter::findHolder(Key const &Joint, Grid<std::size_t> const &PoleGrid, 
 	}
 	if (best.has_value() && false == Used.contains(placed[best->second].pole))
 	{
-		holder[Joint] = best->second;
+		// an include kept by hand holds its joint for the old wires
+		if (false == keptByHand(placed[best->second].pole))
+			holder[Joint] = best->second;
 		Used.insert(placed[best->second].pole);
 	}
 }
@@ -1142,15 +1186,15 @@ std::string Converter::makeAnchor(Path const &Chain, Key const &Joint, std::size
 	auto const railhead{wire[1] - kWireHeight};
 	auto const x{item.where.origin[0]};
 	auto const z{item.where.origin[2]};
-	auto const pole{poleType(*s.poles[item.pole].info, x, z)};
+	auto const pole{poleType(item.pole, x, z)};
 	if (Distance > kMaxTension)
 	{
-		problems.add(std::format("chain longer than its tension section can be (distance to the fixed point set to {:.0f} m)", kMaxTension));
+		doubt(item.pole, std::format("chain longer than its tension section can be (distance to the fixed point set to {:.0f} m)", kMaxTension));
 		Distance = kMaxTension;
 	}
 	anchors.push_back(AnchorEntry{std::format("node 1000 0 {} anchor device 0461 network {} pole {} {} toward {} distance {:.1f} endanchor", name,
 	                                  Network, pole, pointText(Point{x, railhead, z}), pointText(toward), Distance),
-	    item.pole});
+	    item.pole, name, Point{x, railhead, z}});
 	convertedIncludes.insert(item.pole);
 	return name;
 }
@@ -1181,8 +1225,8 @@ void Converter::holdJoints(Path const &Chain, int const Execution, std::vector<s
 			if (false == made.has_value())
 				continue;
 			suspensionAt[key] = suspensions.size();
-			suspensions.push_back(Suspension{made->first, made->second, placed[holder.at(key)].pole});
-			convertedIncludes.insert(placed[holder.at(key)].pole);
+			suspensions.push_back(*made);
+			convertedIncludes.insert(made->pole);
 		}
 		Names.push_back(suspensions[suspensionAt.at(key)].name);
 	}
@@ -1236,23 +1280,28 @@ std::optional<ChainEntry> Converter::makeChain(std::size_t const Number, Path co
 		text += " anchor_start " + anchorNames[0];
 	if (false == anchorNames[1].empty())
 		text += " anchor_end " + anchorNames[1];
+	std::vector<std::string> chainDoubts;
 	if (std::ranges::any_of(Chain.spans, [&spans, &first](std::size_t const I) { return spans[I].power != first.power; }))
-		problems.add("chain over spans of different power sources (the first one taken)");
+		chainDoubts.emplace_back("chain over spans of different power sources (the first one taken)");
 	if (std::ranges::any_of(Chain.spans, [&spans](std::size_t const I) { return spans[I].tail; }))
-		problems.add("span with additions after its values (parallel, type...) not carried over");
-	chainRecords.push_back(ChainRecord{name, first.power, Chain.joints});
+		chainDoubts.emplace_back("span with additions after its values (parallel, type...) not carried over");
+	for (auto const &item : chainDoubts)
+		problems.add(item);
+	chainRecords.push_back(ChainRecord{name, first.power, Chain.joints, Chain.spans.front(), std::move(chainDoubts)});
 	std::string tail{" suspensions"};
 	for (auto const &item : names)
 		tail += " " + item;
 	return ChainEntry{text, tail + " endchain", chainRecords.size() - 1};
 }
 
-std::string Converter::poleType(Template const &Info, double const X, double const Z)
+std::string Converter::poleType(std::size_t const Pole, double const X, double const Z)
 {
-	auto concrete{false == Info.steel};
+	if (auto const *choice{overrideOf(Pole)}; choice != nullptr && false == choice->pole.empty())
+		return choice->pole;
+	auto concrete{false == s.poles[Pole].info->steel};
 	if (concrete && nearSwitch(X, Z, kConcreteSwitch))
 	{
-		problems.add("concrete pole near a switch: steel 1613-11 put instead");
+		doubt(Pole, "concrete pole near a switch: steel 1613-11 put instead");
 		concrete = false;
 	}
 	if (concrete)
@@ -1289,7 +1338,7 @@ double Converter::halfDepth(std::string_view const Pole, double const Height) co
 // another one; nothing when no card of the family covers it
 std::optional<std::pair<int, int>> Converter::pick(bool const Curve, bool const Toward, int const Execution, double const Reach) const
 {
-	auto const start{familyStart(Curve, Toward)};
+	auto const start{FamilyStart(Curve, Toward)};
 	std::optional<std::pair<int, int>> other;
 	for (auto card{start}; card < start + 10; ++card)
 	{
@@ -1306,13 +1355,21 @@ std::optional<std::pair<int, int>> Converter::pick(bool const Curve, bool const 
 	return other;
 }
 
-std::optional<std::string> Converter::dropPole(Placed const &Held, Point const &Wire, double const RailHead, bool const Curve, int const Execution, std::pair<int, int> &Picked)
+// the card the user chose for the cantilever of the include, else the one picked by A
+std::optional<std::pair<int, int>> Converter::cardFor(std::size_t const Pole, Suspension const &Made) const
+{
+	if (auto const *choice{overrideOf(Pole)}; choice != nullptr && choice->card > 0)
+		return std::pair{choice->card, choice->execution > 0 ? choice->execution : Made.execution};
+	return pick(Made.curve, Made.toward, Made.execution, Made.reach);
+}
+
+std::optional<std::string> Converter::dropPole(Placed const &Held, Point const &Wire, double const RailHead, Suspension &Made)
 {
 	auto const &info{*s.poles[Held.pole].info};
 	auto *gantry{gantryOf(*Held.where.support)};
 	if (gantry == nullptr)
 	{
-		problems.add(std::format("drop without a gantry to hang from: {}", info.name));
+		doubt(Held.pole, std::format("drop without a gantry to hang from: {}", info.name));
 		return std::nullopt;
 	}
 	if (gantry->pending)
@@ -1323,70 +1380,77 @@ std::optional<std::string> Converter::dropPole(Placed const &Held, Point const &
 	// a gantry left old: the drop hangs under its old beam
 	auto const bottom{gantry->bottom};
 	auto const point{onBeam(*Held.where.support, *gantry)};
-	auto const reach{distanceH(point, Wire) - 0.06};
-	auto const picked{pick(Curve, info.toward.value_or(true), Execution, reach)};
+	Made.reach = distanceH(point, Wire) - 0.06;
+	auto const picked{cardFor(Held.pole, Made)};
 	if (false == picked.has_value())
 	{
-		problems.add(std::format("no card for A = {:.2f} m (drop)", reach));
+		doubt(Held.pole, std::format("no card for A = {:.2f} m (drop)", Made.reach));
 		return std::nullopt;
 	}
-	Picked = *picked;
+	std::tie(Made.card, Made.cardExecution) = *picked;
 	auto const scheme{std::ranges::find_if(c.schemes, [&picked](Scheme const &S) { return S.card == picked->first && S.execution == picked->second; })};
-	auto const need{bottom - (Wire[1] + scheme->strut) + 0.05};
+	auto const strut{scheme == c.schemes.end() ? 0.0 : scheme->strut};
+	auto const need{bottom - (Wire[1] + strut) + 0.05};
 	static std::array<std::pair<int, double>, 5> const drops{{{1, 1.8}, {2, 2.1}, {3, 2.4}, {4, 2.7}, {5, 3.1}}};
 	auto const drop{std::ranges::find_if(drops, [need](auto const &D) { return D.second >= need; })};
 	auto name{std::string{"4850-5"}};
 	if (drop == drops.end())
-		problems.add("drop longer than 3.1 m needed (4850-5 put)");
+		doubt(Held.pole, "drop longer than 3.1 m needed (4850-5 put)");
 	else
 		name = std::format("4850-{}", drop->first);
+	Made.poleType = name;
 	return std::format("pole {} {}", name, pointText(Point{point[0], bottom, point[2]}));
 }
 
-std::optional<std::pair<std::string, std::string>> Converter::makeSuspension(Key const &Joint, Path const &Chain, std::size_t const Position, int const Execution)
+std::optional<Suspension> Converter::makeSuspension(Key const &Joint, Path const &Chain, std::size_t const Position, int const Execution)
 {
 	auto const &held{placed[holder.at(Joint)]};
 	auto const &info{*s.poles[held.pole].info};
 	// the wire (contact, messenger) at the joint, from a span of the chain that ends here
 	auto const &span{s.spans[Chain.spans[Position > 0 ? Position - 1 : 0]]};
 	auto const end{span.k[0] == Joint ? 0u : 1u};
-	auto const &wire{span.p[end]};
+	Suspension made;
+	made.pole = held.pole;
+	made.wire = span.p[end];
+	made.curve = curveAt(Joint, Chain, Position, made.wire);
+	made.toward = info.toward.value_or(true);
+	made.execution = Execution;
+	auto const &wire{made.wire};
 	auto const &rope{span.p[end + 2]};
-	auto const curve{curveAt(Joint, Chain, Position, wire)};
 	if (false == held.where.support.has_value())
 	{
-		problems.add(std::format("cantilever include without its pole: {}", info.name));
+		doubt(held.pole, std::format("cantilever include without its pole: {}", info.name));
 		return std::nullopt;
 	}
 	auto const &support{*held.where.support};
 	auto const railhead{wire[1] - kWireHeight - (info.lifted ? kLift : 0.0)};
-	auto const name{std::format("{}s{}", settings.prefix, suspensionNames.size() + 1)};
-	std::pair<int, int> picked;
+	made.name = std::format("{}s{}", settings.prefix, suspensionNames.size() + 1);
 	std::string poleText;
 	if (info.role == Role::drop)
 	{
-		auto const text{dropPole(held, wire, railhead, curve, Execution, picked)};
+		auto const text{dropPole(held, wire, railhead, made)};
 		if (false == text.has_value())
 			return std::nullopt;
 		poleText = *text;
 	}
 	else
 	{
-		auto const pole{poleType(info, support[0], support[2])};
-		auto const reach{distanceH(support, wire) - halfDepth(pole, wire[1] - railhead)};
-		auto const found{pick(curve, info.toward.value_or(true), Execution, reach)};
+		made.poleType = poleType(held.pole, support[0], support[2]);
+		made.reach = distanceH(support, wire) - halfDepth(made.poleType, wire[1] - railhead);
+		auto const found{cardFor(held.pole, made)};
 		if (false == found.has_value())
 		{
-			problems.add(std::format("no card for A = {:.2f} m", reach));
+			doubt(held.pole, std::format("no card for A = {:.2f} m", made.reach));
 			return std::nullopt;
 		}
-		picked = *found;
-		poleText = std::format("pole {} {}", pole, pointText(Point{support[0], railhead, support[2]}));
+		std::tie(made.card, made.cardExecution) = *found;
+		poleText = std::format("pole {} {}", made.poleType, pointText(Point{support[0], railhead, support[2]}));
 	}
-	if (picked.second != Execution)
-		problems.add("card without the execution for the number of contact wires (another one taken)");
-	suspensionNames.push_back(name);
-	return std::pair{std::format("node 1000 0 {} suspension scheme {} {} at {} rope {} {} endsuspension", name, picked.first, picked.second, pointText(wire), pointText(rope), poleText), name};
+	if (made.cardExecution != Execution)
+		doubt(held.pole, "card without the execution for the number of contact wires (another one taken)");
+	suspensionNames.push_back(made.name);
+	made.text = std::format("node 1000 0 {} suspension scheme {} {} at {} rope {} {} endsuspension", made.name, made.card, made.cardExecution, pointText(wire), pointText(rope), poleText);
+	return made;
 }
 
 Gantry Converter::makeGantry(std::size_t const Index)
@@ -1394,10 +1458,12 @@ Gantry Converter::makeGantry(std::size_t const Index)
 	auto const &item{placed[Index]};
 	Gantry result;
 	result.placed = Index;
+	if (keptByHand(item.pole))
+		return result;
 	auto const width{item.where.width};
 	if (false == width.has_value() || *width < 1.0)
 	{
-		problems.add(std::format("gantry kept as it was (width {}): {}", width.has_value() ? repr(*width) : std::string{"None"}, s.poles[item.pole].info->name));
+		doubt(item.pole, std::format("gantry kept as it was (width {}): {}", width.has_value() ? repr(*width) : std::string{"None"}, s.poles[item.pole].info->name));
 		return result;
 	}
 	auto const &[x0, y0, z0]{item.where.origin};
@@ -1455,12 +1521,12 @@ void Converter::planGantry(Gantry &Item)
 	if (false == parts.has_value())
 	{
 		// the old gantry stays: its drops hang under its beam as they are
-		problems.add(std::format("gantry kept as it was (no beam for {:.1f} m and no gap of {:.0f} m between tracks for a middle leg): {}", Item.width, kMinLegGap,
-		    s.poles[placed[Item.placed].pole].info->name));
+		doubt(placed[Item.placed].pole, std::format("gantry kept as it was (no beam for {:.1f} m and no gap of {:.0f} m between tracks for a middle leg): {}", Item.width,
+		                                    kMinLegGap, s.poles[placed[Item.placed].pole].info->name));
 		return;
 	}
 	if (parts->size() > 1)
-		problems.add(std::format("wide gantry split by a middle leg into {} spans", parts->size()));
+		doubt(placed[Item.placed].pole, std::format("wide gantry split by a middle leg into {} spans", parts->size()));
 	Item.parts = std::move(*parts);
 	Item.pending = true;
 }
@@ -1483,6 +1549,8 @@ void Converter::finishGantry(Gantry &Item, double const RailHead)
 	Item.bottom = RailHead + (found == c.masts.end() ? 0.0 : found->second.high);
 	auto const name{std::format("{}g{}", settings.prefix, gantryNames.size() + 1)};
 	gantryNames.push_back(name);
+	Item.name = name;
+	Item.railhead = RailHead;
 	std::vector<std::string> entries;
 	for (std::size_t index = 0; index < Item.parts.size(); ++index)
 	{
@@ -1591,8 +1659,16 @@ std::map<std::string, std::string, std::less<>> Converter::substations(std::vect
 			text += std::format(" repeat {}", item.repeat);
 		if (item.slow != 60.0)
 			text += " lockout " + fixed(item.slow);
+		Item made;
+		made.kind = ItemKind::substation;
+		made.name = stationName;
+		made.at = at;
+		made.line = lines.size();
 		lines.push_back(text + " endsubstation");
-		problems.add(std::format("power source {} is a section cabin with no rectifier: substation {} written for its chains", name, stationName));
+		auto const remark{std::format("power source {} is a section cabin with no rectifier: substation {} written for its chains", name, stationName)};
+		problems.add(remark);
+		made.doubts.push_back(remark);
+		substationItems.push_back(std::move(made));
 	}
 	return powered;
 }
@@ -1629,7 +1705,7 @@ void Converter::writeChains(std::vector<ChainEntry> &Chains)
 	auto const powered{substations(Chains)};
 	for (auto &entry : Chains)
 	{
-		auto const &record{chainRecords[entry.record]};
+		auto &record{chainRecords[entry.record]};
 		if (auto const found{powered.find(record.power)}; found != powered.end())
 		{
 			auto const from{std::format(" chain power {} ", record.power)};
@@ -1638,10 +1714,14 @@ void Converter::writeChains(std::vector<ChainEntry> &Chains)
 		}
 		auto const ends{insulatedEnds(entry.record, grid)};
 		if (false == ends.empty())
+		{
 			problems.add("chain end insulated (next to another power section)", static_cast<int>(ends.size()));
+			record.doubts.emplace_back("chain end insulated (next to another power section)");
+		}
 		auto text{entry.head};
 		for (auto const &slot : ends)
 			text += " isolated " + slot;
+		record.line = lines.size();
 		lines.push_back(text + entry.tail);
 	}
 }
@@ -1666,16 +1746,18 @@ void Converter::reportLeftovers()
 	for (auto const &item : placed)
 	{
 		auto const &info{*s.poles[item.pole].info};
-		auto const left{(info.role == Role::pole || info.role == Role::drop) && false == convertedIncludes.contains(item.pole) &&
+		auto const left{(info.role == Role::pole || info.role == Role::drop) && false == convertedIncludes.contains(item.pole) && false == keptByHand(item.pole) &&
 		                (false == settings.region.has_value() || inside(keyOf(item.where.origin)))};
 		if (left)
-			problems.add(std::format("pole include not converted (no wire joint at it): {}", info.name));
+			doubt(item.pole, std::format("pole include not converted (no wire joint at it): {}", info.name));
 	}
 	for (auto const &item : placed)
 	{
 		auto const &info{*s.poles[item.pole].info};
 		if (info.role == Role::halfGantry || info.role == Role::second || info.role == Role::none)
-			problems.add(std::format("include kept as it was ({}): {}", roleName(info.role), info.name));
+			doubt(item.pole, std::format("include kept as it was ({}): {}", roleName(info.role), info.name));
+		else if (keptByHand(item.pole))
+			doubt(item.pole, std::format("include kept as it was (by hand): {}", info.name));
 	}
 }
 
@@ -1704,22 +1786,137 @@ void Converter::run()
 	for (std::size_t number = 0; number < chains.size(); ++number)
 		if (auto entry{makeChain(number, chains[number])}; entry.has_value())
 			entries.push_back(std::move(*entry));
-	for (auto const &item : gantries)
-		if (false == item.entry.empty())
-			lines.push_back(item.entry);
+	for (auto &item : gantries)
+	{
+		if (item.entry.empty())
+			continue;
+		item.line = lines.size();
+		lines.push_back(item.entry);
+	}
 	for (auto const &item : gantries)
 		if (item.pending)
-			problems.add(std::format("gantry kept as it was (no drop of a converted wire under it): {}", s.poles[placed[item.placed].pole].info->name));
-	for (auto const &item : suspensions)
+			doubt(placed[item.placed].pole, std::format("gantry kept as it was (no drop of a converted wire under it): {}", s.poles[placed[item.placed].pole].info->name));
+	for (auto &item : suspensions)
+	{
+		item.line = lines.size();
 		lines.push_back(item.text);
-	for (auto const &item : anchors)
+	}
+	for (auto &item : anchors)
+	{
+		item.line = lines.size();
 		lines.push_back(item.text);
+	}
 	writeChains(entries);
 	collectRemovals();
 	reportLeftovers();
 }
 
+Item Converter::includeItem(ItemKind const Kind, std::size_t const Pole, Point const &At) const
+{
+	auto const &pole{s.poles[Pole]};
+	Item item;
+	item.kind = Kind;
+	item.include = pole.info->name;
+	item.source = Source{pole.file, pole.begin};
+	item.at = At;
+	if (auto const found{doubts.find(Pole)}; found != doubts.end())
+		item.doubts = found->second;
+	return item;
+}
+
+// what was made and what was left with a doubt, for the user to look at
+std::vector<Item> Converter::items() const
+{
+	std::vector<Item> result;
+	std::unordered_set<std::size_t> made;
+	for (auto const &entry : suspensions)
+	{
+		auto item{includeItem(ItemKind::suspension, entry.pole, entry.wire)};
+		item.name = entry.name;
+		item.line = entry.line;
+		item.reach = entry.reach;
+		item.curve = entry.curve;
+		item.toward = entry.toward;
+		item.execution = entry.execution;
+		item.card = entry.card;
+		item.cardExecution = entry.cardExecution;
+		item.pole = entry.poleType;
+		made.insert(entry.pole);
+		result.push_back(std::move(item));
+	}
+	for (auto const &entry : anchors)
+	{
+		auto item{includeItem(ItemKind::anchor, entry.pole, entry.at)};
+		item.name = entry.name;
+		item.line = entry.line;
+		made.insert(entry.pole);
+		result.push_back(std::move(item));
+	}
+	for (auto const &entry : gantries)
+	{
+		if (entry.entry.empty())
+			continue;
+		auto const pole{placed[entry.placed].pole};
+		auto item{includeItem(ItemKind::gantry, pole, Point{(entry.a[0] + entry.b[0]) / 2, entry.railhead, (entry.a[1] + entry.b[1]) / 2})};
+		item.name = entry.name;
+		item.line = entry.line;
+		made.insert(pole);
+		result.push_back(std::move(item));
+	}
+	// the includes left with a doubt, where they are (or where their file puts them, when their position can't be read)
+	std::map<std::size_t, Point> places;
+	for (auto const &item : placed)
+		places[item.pole] = item.where.origin;
+	for (auto const &[pole, texts] : doubts)
+	{
+		if (made.contains(pole))
+			continue;
+		auto const found{places.find(pole)};
+		result.push_back(includeItem(ItemKind::kept, pole, found != places.end() ? found->second : s.poles[pole].offset));
+	}
+	for (auto const &record : chainRecords)
+	{
+		auto const &span{s.spans[record.firstSpan]};
+		Item item;
+		item.kind = ItemKind::chain;
+		item.name = record.name;
+		item.source = Source{span.file, span.begin};
+		item.at = span.p[0];
+		item.doubts = record.doubts;
+		item.line = record.line;
+		result.push_back(std::move(item));
+	}
+	result.insert(result.end(), substationItems.begin(), substationItems.end());
+	return result;
+}
+
 } // namespace
+
+FileReader FolderReader(std::string const &Folder)
+{
+	return [root = std::filesystem::path{Folder}](std::string const &Relative) -> std::optional<SceneryFile> {
+		auto path{root / Relative};
+		std::error_code error;
+		if (false == std::filesystem::exists(path, error) && std::filesystem::is_directory(path.parent_path(), error))
+		{
+			auto const wanted{lower(path.filename().string())};
+			for (auto const &item : std::filesystem::directory_iterator{path.parent_path(), error})
+				if (lower(item.path().filename().string()) == wanted)
+					path = item.path();
+		}
+		std::ifstream file{path, std::ios::binary};
+		if (false == file.is_open())
+			return std::nullopt;
+		return SceneryFile{path.lexically_relative(root).generic_string(), std::string{std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{}}};
+	};
+}
+
+int FamilyStart(bool const Curve, bool const Toward)
+{
+	if (Curve)
+		return Toward ? 1130 : 1140;
+	return Toward ? 1110 : 1120;
+}
 
 std::string PrefixOf(std::string const &Root)
 {
@@ -1758,6 +1955,7 @@ Result Convert(std::string const &Root, Catalogue const &Sizes, FileReader const
 	Converter converter{scenery, Sizes, Options};
 	converter.run();
 	Result result;
+	result.items = converter.items();
 	result.lines = std::move(converter.lines);
 	result.problems = scenery.problems.sorted();
 	for (auto const &[file, spans] : converter.removed)
