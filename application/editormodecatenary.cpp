@@ -2163,9 +2163,9 @@ void catenary_editor::catenary_file_store(bool const Save) const
 
 std::size_t catenary_editor::catenary_layer_of(std::string const &File)
 {
-	auto const same = [](std::string const &A, std::string const &B) {
-		auto a{std::filesystem::path(A).lexically_normal().generic_string()};
-		auto b{std::filesystem::path(B).lexically_normal().generic_string()};
+	auto const same = [](std::filesystem::path const &A, std::filesystem::path const &B) {
+		auto a{A.lexically_normal().generic_string()};
+		auto b{B.lexically_normal().generic_string()};
 		std::ranges::transform(a, a.begin(), [](unsigned char const C) { return static_cast<char>(std::tolower(C)); });
 		std::ranges::transform(b, b.begin(), [](unsigned char const C) { return static_cast<char>(std::tolower(C)); });
 		return a == b;
