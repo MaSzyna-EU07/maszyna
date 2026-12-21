@@ -261,6 +261,10 @@ bool TCamera::SetMatrix( glm::dmat4 &Matrix ) const {
 void TCamera::RaLook()
 { // zmiana kierunku patrzenia - przelicza Yaw
     auto where = LookAt - Pos /*+ Math3D::vector3(0, 3, 0)*/; // trochę w górę od szyn
+    // the angles are of the free camera, so on a curved body they're in the local axes of the body at the camera (SetMatrix())
+    if( auto const &body { world_geometry::current_body() }; body.curved() ) {
+        where = world_geometry::local_frame( body, Pos ) * where;
+    }
     if( where.x != 0.0 || where.z != 0.0 ) {
         Angle.y = static_cast<float>(atan2( -where.x, -where.z )); // kąt horyzontalny
         m_rotationoffsets.y = 0.0;
