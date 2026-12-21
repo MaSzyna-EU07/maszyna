@@ -95,7 +95,13 @@ No tractive force (the dynamic brake stays):
   locomotive brakes by itself (`Cntrl. SpringBrakeDriveEmergencyVel=5`, S1 9-4).
 
 An engine started with its water under 40 deg C is held to 800 rpm until its water is at 40 deg C (`ColdEngineTemp`,
-`ColdEngineRpm`); one with its water under 7 deg C doesn't start (`Engine: WaterMinTemperature=7`). The train protection
+`ColdEngineRpm`); one with its water under 25 deg C starts only by the emergency start, its start held 5 s, and
+not under 7 deg C (`Engine: WaterMinTemperature=25 EmergencyStartTime=5 EmergencyStartTemp=7`, the operating manual
+9.15). The Webasto (35 kW, Z) keeps the water standing between 40 and 45 deg C with its own pump
+(`HeaterMinTemperature`, `HeaterMaxTemperature`, `HeaterOwnPump`, `Cooling: HeaterPower`). The engine standing loses
+its heat to the air of the scenery by the engine room alone: the thermostat keeps the water off its radiator under
+79 deg C (`WaterThermostatOpen=79 WaterThermostatFull=92`), its pumps don't turn (`StandingFlow=0`), the oil is warmed
+by the block it stands in (`BlockOilConductance=300`), the block is in the heat capacity of the water. The train protection
 vents the brake pipe from 145 km/h and stops under it again (`OverspeedBrakeSpeed`), through a query of the circuit
 (`BrakesForOverspeed()`) as one more cause of the vehicle's own emergency application.
 
@@ -163,8 +169,9 @@ each km/h) of the slip over `SlipTarget` (0.85) times the slip of the row for th
 rows are the physics model's own slips at which the rail gives the most up to 10 km/h (0.6 km/h at rest, 0.9 at 10), then
 those of the dry rail of the file (0.91 to 2.28 km/h up to 140 km/h); the control doesn't see the rail. It asks for sand
 when a bogie slips over 1.5 km/h or its share is under 0.98, under 60 km/h, keeps it while the effort set is no less than
-when it asked, then 3 s more (`SandSlip`, `SandRelease`, `SandMaxSpeed`, `SandHold`); the vehicle sands by its automatic
-sanding where the cab allows it.
+when it asked, then 3 s more (`SandSlip`, `SandRelease`, `SandMaxSpeed`, `SandHold`), and whenever the brake pipe is
+under 2.5 bar, at any speed (`SandPipe`, the sanding at the rapid, emergency and automatic braking); the vehicle sands
+by its automatic sanding where the cab allows it.
 
 The adhesion is the game's law of Polach for each wheelset (`Polach: DryMu0=0.3525 WetMu0=0.2243`, with the loads of the
 wheelsets by `CouplerHeight=1.06 PivotHeight=0.30`). The sand gives the rail at least 1.25 times its mu0 (`SandMu0Gain`, a
@@ -297,8 +304,10 @@ The physics model and its numbers:
   going up from idling.
 - The compressor's 26.1 kW are taken from the DC link while it runs, whatever the revolutions (the papers); the model
   counts it nowhere. T13 was run with it standing as the model's; with it running all the time the temperatures are
-  the same and the force at 60 km/h 121.13 kN instead of 122.57. The test holds that force within 0.03 % of the 26.1 kW
-  taken once at the DC link and carried through the converters, the motors and the gear (121.149 kN).
+  the same and the force at 60 km/h after an hour 121.25 kN instead of 122.57. The test holds that force within
+  0.15 % of the 26.1 kW taken once at the DC link and carried through the converters, the motors and the gear
+  (121.149 kN): the fan, taken from the shaft as well, moves it by 0.057 kN a kW, and is 52.63 kW with the losses of
+  the engine to the engine room and its oil warmed by the block.
 - The auxiliaries during the dynamic brake are fed from the braking power, the rest goes to the resistors (the
   specification and S2 1-54 as the model cites it); the model's code sends all to the resistors. T22: 250.4 deg C
   against 255.9.
@@ -309,8 +318,9 @@ The physics model and its numbers:
   (217.7 kN at 30 km/h); the papers and the model say nothing of the case (assumed).
 - The controller is the universal one of `UCList:` (`EIMCtrlType=3`), not type 1 with a `CtrlRate` key; `IniCDelay=0`.
 - The independent brake is an air brake alone: the handle doesn't set the controller's dynamic brake (`LocalBrakeED=No`).
-- T9: a full service application with the handle at B+ fills the cylinders in 7.15 s (P), not 3 s: the shared driver's
-  valve `MHZ_6P` takes 6.7 s to bring the pipe to 3.4 bar. The valve's own times (emergency fill 2.95 s, release to
+- T9: a full service application with the handle at B+ fills the cylinders in 5.8 s (P), not 3 s: the shared driver's
+  valve `MHZ_6P`, with its first stage of 0.4 bar at once (`BrakeHandleFirstStage`), still takes its time to bring the
+  pipe to 3.4 bar. The valve's own times (emergency fill 2.95 s, release to
   0.4 bar 16.44 s) are those asserted. Released to 0.05 bar the game's valve takes about 33 s (P) and 86 s (G).
 - The share of a service application is over 1.6 bar of the pipe (`HiPP - LoPP`), the model's over 1.5 bar.
 - One cylinder pressure for the vehicle: with one bogie off the friction brake isn't full on that bogie alone, and there
@@ -319,12 +329,12 @@ The physics model and its numbers:
 - The train protection's braking over 145 km/h stops under 145 km/h again (S1: "interrupted"); there is no PZB in the
   game's ATP framework to put it in.
 - The adhesion is the game's law of Polach, not the model's Curtius-Kniffler: T15 without sand 257.86 kN (the model
-  270.53, -4.7 %, inside its 5 %), the slip on the way up to 2.02 km/h; the sand is 1.25 on every wheelset (the model
-  1.25 on the leading one, 1.12 on the others; the law has one rail for the vehicle). No fall of the adhesion with the
+  270.53, -4.7 %, inside its 5 %), the slip on the way up to 2.02 km/h; the sand is 1.25 on the leading wheelset of each
+  bogie and 1.12 on the other (the model 1.25 on the leading one of the locomotive alone, 1.12 on the others). No fall of the adhesion with the
   speed by a key of its own.
 - The rows of the control of the slip are the model's 0.6 / 0.9 km/h up to 10 km/h and the dry rail's peak beyond, not
   one value by the state of the rail: on a wet rail the control takes 0.908 at 10 km/h and 0.83 at 20-80 km/h, and 1000 t
-  start on the model's wet rail 3 to 9 % later than in the model (95.9 / 158.5 / 263.3 / 483.4 s).
+  start on the model's wet rail 4 to 13 % later than in the model (99.3 / 163.7 / 268.5 / 488.6 s).
 - T16: the loads are those of the game's law (189.2 / 223.9 / 211.2 / 245.8 kN), not the model's 168 / 203 / 199 / 234:
   the model takes the force at the couplers, leaves out `Mred` and counts the height of the pivots twice.
 - The force from the motors' heat: k uses the file's `F0` (300.09 kN), so 190 deg C give 240 kN exactly; the iron losses

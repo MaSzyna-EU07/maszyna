@@ -511,7 +511,7 @@ TEST_CASE("br285: brake cylinder fill and release times") {
 	// greatest pressure, 3.0 s in P and 18 s in G; letting go from the full service application down to 0.4 bar, 17 s
 	// in P and 50 s in G. R has the times of P. the specification asks for the filling at the full service
 	// application: there the driver's valve of the game (MHZ_6P, shared) takes the brake pipe down in its own time,
-	// and the cylinders of P and R fill in 7.1 s, not in 3 s. that time is held to what was measured, so that a change
+	// and the cylinders of P and R fill in 5.8 s, not in 3 s. that time is held to what was measured, so that a change
 	// of the handle or of the valve shows
 	struct times {
 		int mode;
@@ -535,8 +535,9 @@ TEST_CASE("br285: brake cylinder fill and release times") {
 		measured += std::format("{}: fills in {:.2f} s (emergency), {:.2f} s (full service), lets go in {:.2f} s; ", name_of(of.mode), fill, service, release);
 		CHECK(fill == doctest::Approx(of.fill).epsilon(0.10));
 		CHECK(release == doctest::Approx(of.release).epsilon(0.10));
-		// measured 7.15 s (P), 7.13 s (R), 18.50 s (G)
-		CHECK(service == doctest::Approx(of.mode == bdelay_G ? 18.0 : 7.15).epsilon(0.10));
+		// measured 5.77 s (P), 5.82 s (R), 17.73 s (G); 7.15 s and 7.13 s before the first stage of 0.4 bar of B+
+		// (BrakeHandleFirstStage), which takes the pipe down at once
+		CHECK(service == doctest::Approx(of.mode == bdelay_G ? 18.0 : 5.8).epsilon(0.10));
 	}
 	MESSAGE(measured);
 }

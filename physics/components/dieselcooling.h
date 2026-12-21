@@ -76,6 +76,17 @@ class DieselCooling
 		// HeaterPower: the water heater [kW], run with the water pump; it warms the block of the engine standing, with the water
 		// and the oil in it alike
 		double heaterPower{30.0};
+		// WaterThermostatOpen, WaterThermostatFull: the thermostat of the engine's water lets it to its radiator from the
+		// one temperature, wholly from the other [deg C]; under it the water goes round the engine alone. 0, the key isn't
+		// there: the radiator has all the water at any temperature
+		double waterThermostatOpen{0.0};
+		double waterThermostatFull{0.0};
+		// StandingFlow: the share of their flow the pumps driven from the engine give with the engine stopped, which is
+		// none for pumps on the engine; 0.05, the key isn't there, as before
+		double standingFlow{0.05};
+		// BlockOilConductance: the heat between the block with the engine's water and the oil in it [W/K], with the
+		// pumps or without, as of the oil standing in the sump; 0, the key isn't there: none
+		double blockOilConductance{0.0};
 	};
 	Config config;
 

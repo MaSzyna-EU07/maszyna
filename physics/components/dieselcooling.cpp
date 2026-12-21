@@ -128,20 +128,25 @@ void DieselCooling::Update(Inputs const &In)
 	// the air: half of it through each radiator; the water and the oil by the pumps driven from the engine
 	auto const air{(c.fanRpm > 0.0 ? c.fanFlow * fanRpm / c.fanRpm : 0.0) + c.naturalFlow + c.ramFlow * std::abs(In.speed)};
 	auto const airCapacity{0.5 * air * airHeat};
-	auto const pumps{std::max(speedRatio, 0.05)};
+	auto const pumps{std::max(speedRatio, c.standingFlow)};
 	auto const waterCapacity{c.waterFlow * pumps * waterHeat};
-	auto const toEngineRadiator{radiatorHeat(c.engineRadiator, engineWater, engineShutters, airCapacity, waterCapacity, In.ambient) + c.engineLoss * (engineWater - In.ambient)};
+	// the share of the engine's water the thermostat lets to the radiator
+	auto const thermostat{c.waterThermostatFull > c.waterThermostatOpen && c.waterThermostatOpen > 0.0
+	                          ? std::clamp((engineWater - c.waterThermostatOpen) / (c.waterThermostatFull - c.waterThermostatOpen), 0.0, 1.0)
+	                          : 1.0};
+	auto const toEngineRadiator{radiatorHeat(c.engineRadiator, engineWater, engineShutters, airCapacity, waterCapacity * thermostat, In.ambient) + c.engineLoss * (engineWater - In.ambient)};
 	auto const toOilRadiator{radiatorHeat(c.oilRadiator, oilWater, oilShutters, airCapacity, waterCapacity, In.ambient)};
 	auto const oilCapacityFlow{c.oilFlow * pumps * oilHeat};
 	auto const least{std::min(waterCapacity, oilCapacityFlow)};
 	auto const most{std::max(waterCapacity, oilCapacityFlow)};
-	auto const toExchanger{counterFlow(c.exchanger / least, least / most) * least * (oil - oilWater)};
+	auto const toExchanger{least > 0.0 ? counterFlow(c.exchanger / least, least / most) * least * (oil - oilWater) : 0.0};
+	auto const toOil{c.blockOilConductance * (engineWater - oil)};
 	// the heat of the fuel the engine doesn't turn into work
 	auto const lost{std::max(In.fuel * c.fuelHeat - std::max(In.shaftPower, 0.0), 0.0)};
 	// the heater warms the water and, through the block, the oil alike: each by its share of the heat capacity
 	auto const heater{In.heater ? 1000.0 * c.heaterPower / (c.engineCapacity + c.oilCapacity) : 0.0};
-	engineWater += ((c.waterShare * lost - toEngineRadiator) / c.engineCapacity + heater) * In.dt;
-	oil += ((c.oilShare * lost - toExchanger - c.oilLoss * (oil - In.ambient)) / c.oilCapacity + heater) * In.dt;
+	engineWater += ((c.waterShare * lost - toEngineRadiator - toOil) / c.engineCapacity + heater) * In.dt;
+	oil += ((c.oilShare * lost - toExchanger + toOil - c.oilLoss * (oil - In.ambient)) / c.oilCapacity + heater) * In.dt;
 	oilWater += (toExchanger - toOilRadiator) / c.oilWaterCapacity * In.dt;
 	// the charge air leaves its cooler warmer than the water of the second circuit by the share of the rated power
 	chargeAir = oilWater + (In.ratedShaftPower > 0.0 ? c.chargeAirRise * std::max(In.shaftPower, 0.0) / In.ratedShaftPower : 0.0);

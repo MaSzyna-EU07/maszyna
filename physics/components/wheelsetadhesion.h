@@ -56,6 +56,10 @@ class WheelsetAdhesion
 		// SandMu0Gain: with the sand mu0 at least this many times what it is without, on a dry rail too; 1, the key isn't
 		// there: the sand helps a slippery rail up to a dry one only
 		double sandMu0Gain{1.0};
+		// SandMu0GainTrailing: the sand before the leading wheelset of each bogie in the direction of travel, which takes
+		// SandMu0Gain; the other wheelsets of the bogie run on what it leaves, at this many times their mu0. 0, the key
+		// isn't there: all the wheelsets alike
+		double sandMu0GainTrailing{0.0};
 		double referenceCreep{0.004}; // the creep the shape of the law goes by
 		double couplerHeight{1.06}; // CouplerHeight, over the rail [m]
 		double pivotHeight{0.0}; // PivotHeight, of the bogie pivots over the rail [m]; 0, the radius of the wheels
@@ -90,7 +94,12 @@ class WheelsetAdhesion
 
 	// the parameters of the law for the friction of the track: mu0 in proportion to it, the shape from that of a wet rail
 	// at the friction of WetMu0 to that of a dry one at the friction of a dry rail; with the sand mu0 more
-	polach::Parameters Rail(double Friction, bool Sand) const;
+	polach::Parameters Rail(double Friction, bool Sand) const { return Rail(Friction, Sand, config.sandMu0Gain); }
+	// with the sand at the gain given, as the wheelsets behind the leading ones take it
+	polach::Parameters Rail(double Friction, bool Sand, double Gain) const;
+	// the wheelsets which lead their bogies, the first one at the front of the vehicle bit 0, by the way it goes (two
+	// bogies alike); with SandMu0GainTrailing these take the sand
+	static unsigned LeadingWheelsets(int Wheelsets, bool Forward);
 
 	// what a step of the wheelsets goes by
 	struct Inputs
@@ -104,6 +113,9 @@ class WheelsetAdhesion
 		double tractiveForce{0.0}; // of the motors together at the rims [N], along the axis of the vehicle
 		double brakeForce{0.0}; // of the brakes together at the rims [N], against the turning
 		polach::Parameters rail{};
+		// the wheelsets of the bits of leading run on leadingRail instead of rail, the first one bit 0
+		unsigned leading{0};
+		polach::Parameters leadingRail{};
 		double dt{0.0}; // [s]
 		double pivotBase{0.0}; // of the vehicle, Bd, taken without PivotBase; 0 as well, no transfer of the load
 		double bogieBase{0.0}; // of the vehicle, Ad, taken without BogieBase
@@ -132,6 +144,8 @@ class WheelsetAdhesion
 	std::span<double const> CreepForces() const { return forces; }
 
   private:
+	// the rail a wheelset runs on in the step
+	static polach::Parameters const &railOf(Inputs const &In, std::size_t Wheelset);
 	// the normal loads by the tractive force
 	void updateLoads(Inputs const &In);
 	// the slip velocity of a wheelset after the step

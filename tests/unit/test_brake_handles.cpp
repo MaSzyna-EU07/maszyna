@@ -7,6 +7,8 @@
 #include "consist.h"
 
 #include "physics/brakes.h"
+#include "dieselelectric.h"
+#include <format>
 
 using test::definition;
 using test::vehicle;
@@ -409,4 +411,59 @@ TEST_CASE("brake handles: the positions of the Knorr D2") {
 	CHECK(leaking > held - 0.1);
 	handle.SetUniversalFlag(0);
 	CHECK(d2_pipe_after(real, handle.GetPos(bh_RP), 90.0) == doctest::Approx(5.0).epsilon(0.005));
+}
+
+TEST_CASE("brake handles: the E186 with the keys of the TRAXX's brake") {
+	// the other TRAXX of the game, the E186 / EU47 (e186_v2), with the keys the BR 285 has of the operating manual of
+	// the E186 D-A-PL (4.1.2, 9.2.6), which its file in the SVN is to get: the first stage of B+, the watch over its
+	// independent brake. without them it is as before
+	auto const keyed{definition::fiz("e186_v2/eu47")
+	                     .set("Cntrl", "BrakeHandleFirstStage", 0.4)
+	                     .set("Cntrl", "LocalBrakeTraxxSpeed", 60)
+	                     .set("Cntrl", "LocalBrakeTraxxTime", 4)
+	                     .set("Cntrl", "LocalBrakeTraxxDistance", 700)
+	                     .set("Cntrl", "LocalBrakeTraxxWarning", 500)};
+	auto const touched_bplus{[](vehicle &Real) {
+		Real->BatterySwitch(true);
+		Real->CabActivisation();
+		Real.hold_main_reservoir(std::max(Real->air.compressor.config.maxPressure, 8.0));
+		auto &handle{*Real->brakes.driverValve};
+		auto const at{[&Real](double const Position, double const Seconds) {
+			Real->BrakeLevelSet(Position);
+			test::drive(test::driving(Real), {}, Seconds);
+		}};
+		at(handle.GetPos(bh_RP), 60.0);
+		// a second: a step of the drive is longer than a touch
+		at(handle.GetPos(bh_FB), 1.0);
+		at(handle.GetPos(bh_MB), 15.0);
+		return Real->brakePipe.Pressure();
+	}};
+	SUBCASE("B+ held a second") {
+		vehicle with{keyed, 0.0, "test", 1};
+		auto const first{touched_bplus(with)};
+		vehicle without{definition::fiz("e186_v2/eu47"), 0.0, "test", 1};
+		auto const before{touched_bplus(without)};
+		MESSAGE(std::format("the brake pipe after B+ held a second: {:.3f} bar with the first stage, {:.3f} bar without", first, before));
+		// the first stage 0.4 bar lower, the rest as before
+		CHECK(before - first == doctest::Approx(0.4).epsilon(0.1));
+	}
+	SUBCASE("the independent brake applied at 80 km/h") {
+		vehicle with{keyed, 0.0, "test", 1};
+		with->BatterySwitch(true);
+		with->CabActivisation();
+		with.hold_main_reservoir(std::max(with->air.compressor.config.maxPressure, 8.0));
+		with->BrakeLevelSet(with->brakes.driverValve->GetPos(bh_RP));
+		auto const driven{test::driving(with)};
+		test::drive(driven, {}, 60.0);
+		test::HoldSpeed(driven, 80.0, 1.0);
+		with->brakes.SetIndependentPosition(1.0);
+		test::HoldSpeed(driven, 80.0, 6.0);
+		CHECK(with->brakes.independentWatch.IsBraking());
+		vehicle without{definition::fiz("e186_v2/eu47"), 0.0, "test", 1};
+		auto const plain{test::driving(without)};
+		test::HoldSpeed(plain, 80.0, 1.0);
+		without->brakes.SetIndependentPosition(1.0);
+		test::HoldSpeed(plain, 80.0, 6.0);
+		CHECK_FALSE(without->brakes.independentWatch.IsBraking());
+	}
 }

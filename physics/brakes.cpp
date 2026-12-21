@@ -4047,7 +4047,14 @@ double TMHZ_6P::GetPF(double i_bcp, double PP, double HP, double dt, double ep)
 	if (EQ(i_bcp, 2)) // odcięcie - nie rób nic
 		LimCP = CP;
 	else if (i_bcp > 2.5) // hamowanie
+	{
 		LimCP = 3.4;
+		// the first stage: the control pressure at once FirstStage under the working pressure, then down as held
+		if (FirstStage > 0.0)
+		{
+			CP = std::min(CP, 5.0 - FirstStage);
+		}
+	}
 	else // luzowanie
 		LimCP = 5.0;
 	LimCP = std::min(LimCP, HP); // pozycja + czasowy lub zasilanie

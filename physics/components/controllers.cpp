@@ -1177,8 +1177,18 @@ void physics::Vehicle::EIMICTraxxLocalBrake(double dt)
 			eim_localbrake = 0;
 	}
 	eim_localbrake = std::clamp(eim_localbrake, 0.0, 1.0);
-	if (eim_localbrake > 0.04 && eimic > 0)
+	auto const applied{eim_localbrake > 0.04};
+	// LocalBrakeTraxxAck: the controller moved from 0 into traction acknowledges the brake applied, for a while
+	auto const asked{eimic > 0};
+	if (applied && asked && false == brakes.independentTractionAsked && brakes.config.independentTraxxAck > 0.0)
+	{
+		brakes.independentAckLeft = brakes.config.independentTraxxAck;
+	}
+	brakes.independentTractionAsked = asked;
+	if (applied && asked && brakes.independentAckLeft <= 0.0)
 		eimic = 0;
+	brakes.independentAckLeft = std::max(0.0, brakes.independentAckLeft - dt);
+	brakes.independentWatch.Update(applied, Vel / 3.6, dt);
 }
 
 // the value limited by the power, the spring brake, the pipe lock, the direction and the doors' permits

@@ -13,6 +13,9 @@
 #include "drive.h"
 #include "physics/brakes.h"
 #include "physics/components/br285/maincircuit.h"
+#include "physics/components/br285/slipcontroller.h"
+#include "physics/components/independentwatch.h"
+#include "physics/components/wheelsetadhesion.h"
 #include "physics/components/br285/tractioncontroller.h"
 #include "physics/components/springreturn.h"
 #include "scratch.h"
@@ -728,4 +731,170 @@ TEST_CASE("br285: the interlock of the main reservoir goes through the numbers o
 	auto wrong{numbers};
 	wrong[11] = 0.5;
 	CHECK(restored->NumbersOf(wrong).count == 0);
+}
+
+TEST_CASE("br285: the first stage of the train brake") {
+	// A (the operating manual of the E186 D-A-PL, 4.1.2): set to B+ the brake pipe falls at once by 0.4 bar under the
+	// working pressure, then further while held (BrakeHandleFirstStage)
+	SUBCASE("the valve by itself") {
+		TMHZ_6P with;
+		with.Init(5.0);
+		with.SetFirstStage(0.4);
+		static_cast<void>(with.GetPF(3.0, 5.0, 10.0, 0.01, 0.0));
+		CHECK(with.GetCP() == doctest::Approx(4.6).epsilon(0.002));
+		TMHZ_6P without;
+		without.Init(5.0);
+		static_cast<void>(without.GetPF(3.0, 5.0, 10.0, 0.01, 0.0));
+		CHECK(without.GetCP() > 4.99);
+	}
+	SUBCASE("the locomotive: B+ touched, then const") {
+		air_temperature const air{20.f};
+		rolling run;
+		test::HoldSpeed(run.driven, 0.0, 5.0);
+		REQUIRE(run.loco->brakePipe.Pressure() > 4.9);
+		run.loco->BrakeLevelSet(run.position(bh_FB));
+		test::HoldSpeed(run.driven, 0.0, 0.1);
+		run.loco->BrakeLevelSet(run.position(bh_MB));
+		test::HoldSpeed(run.driven, 0.0, 15.0);
+		MESSAGE(std::format("the brake pipe at {:.3f} bar after B+ touched", run.loco->brakePipe.Pressure()));
+		CHECK(run.loco->brakePipe.Pressure() < 4.65);
+		CHECK(run.loco->brakePipe.Pressure() > 4.45);
+	}
+}
+
+TEST_CASE("independent brake watch: the brake computer of the TRAXX over its independent brake") {
+	// A (the operating manual of the E186 D-A-PL, 4.1.1, 9.2.6): applied, it brakes by itself after 4 s over 60 km/h
+	// and after 700 m under it, warning after 500 m; until the vehicle stands
+	physics::IndependentBrakeWatch watch;
+	watch.config = {.speed = 60.0, .time = 4.0, .distance = 700.0, .warning = 500.0};
+	SUBCASE("over 60 km/h after 4 s") {
+		for (int i = 0; i < 39; ++i) {
+			watch.Update(true, 70.0 / 3.6, 0.1);
+		}
+		CHECK_FALSE(watch.IsBraking());
+		watch.Update(true, 70.0 / 3.6, 0.1);
+		watch.Update(true, 70.0 / 3.6, 0.1);
+		CHECK(watch.IsBraking());
+		// held while running, released or not
+		watch.Update(false, 30.0 / 3.6, 1.0);
+		CHECK(watch.IsBraking());
+		// ends when the vehicle stands, and starts again
+		watch.Update(false, 0.0, 0.1);
+		CHECK_FALSE(watch.IsBraking());
+		CHECK(watch.Save().distance == 0.0);
+	}
+	SUBCASE("under 60 km/h after 700 m, the warning after 500 m") {
+		auto const metres{[&watch](double const Distance) {
+			for (auto run = 0.0; run < Distance - 1.0e-6; run += 10.0) {
+				watch.Update(true, 10.0, 1.0);
+			}
+		}};
+		metres(490.0);
+		CHECK_FALSE(watch.IsWarning());
+		metres(10.0);
+		CHECK(watch.IsWarning());
+		CHECK_FALSE(watch.IsBraking());
+		metres(190.0);
+		CHECK_FALSE(watch.IsBraking());
+		metres(10.0);
+		CHECK(watch.IsBraking());
+		CHECK_FALSE(watch.IsWarning());
+	}
+	SUBCASE("released, it counts again") {
+		for (int i = 0; i < 30; ++i) {
+			watch.Update(true, 70.0 / 3.6, 0.1);
+		}
+		watch.Update(false, 70.0 / 3.6, 0.1);
+		for (int i = 0; i < 30; ++i) {
+			watch.Update(true, 70.0 / 3.6, 0.1);
+		}
+		CHECK_FALSE(watch.IsBraking());
+	}
+	SUBCASE("without the keys, none") {
+		physics::IndependentBrakeWatch none;
+		none.Update(true, 70.0 / 3.6, 100.0);
+		CHECK_FALSE(none.IsBraking());
+	}
+}
+
+TEST_CASE("br285: the independent brake applied while running") {
+	air_temperature const air{20.f};
+	rolling run;
+	auto &loco{run.loco.physics()};
+	SUBCASE("at 80 km/h it brakes by itself after 4 s") {
+		test::HoldSpeed(run.driven, 80.0, 1.0);
+		loco.brakes.SetIndependentPosition(1.0);
+		test::HoldSpeed(run.driven, 80.0, 3.5);
+		CHECK_FALSE(loco.brakes.independentWatch.IsBraking());
+		test::HoldSpeed(run.driven, 80.0, 1.5);
+		CHECK(loco.brakes.independentWatch.IsBraking());
+		test::HoldSpeed(run.driven, 80.0, 10.0);
+		// vented under the full service brake, against the driver's valve at running which still feeds it
+		CHECK(loco.brakePipe.Pressure() < 2.5);
+		CHECK(loco.brakes.cylinderPressure > 2.4);
+	}
+	SUBCASE("the traction held, the controller from 0 lets it have it for 2 min") {
+		test::HoldSpeed(run.driven, 5.0, 1.0);
+		loco.brakes.SetIndependentPosition(1.0);
+		test::HoldSpeed(run.driven, 5.0, 3.0);
+		// moved from 0 into traction: acknowledged
+		to_position(loco, 7);
+		test::HoldSpeed(run.driven, 5.0, 5.0);
+		CHECK(run.force() > 20.0);
+		// after 2 min held again
+		test::HoldSpeed(run.driven, 5.0, 120.0);
+		CHECK(run.force() < 1.0);
+		// to 0 and into traction again
+		to_position(loco, 3);
+		test::HoldSpeed(run.driven, 5.0, 1.0);
+		to_position(loco, 7);
+		test::HoldSpeed(run.driven, 5.0, 5.0);
+		CHECK(run.force() > 20.0);
+	}
+}
+
+TEST_CASE("br285: the sand") {
+	SUBCASE("before the leading wheelset of each bogie in the direction of travel") {
+		CHECK(physics::WheelsetAdhesion::LeadingWheelsets(4, true) == 0b0101u);
+		CHECK(physics::WheelsetAdhesion::LeadingWheelsets(4, false) == 0b1010u);
+		CHECK(physics::WheelsetAdhesion::LeadingWheelsets(6, true) == 0b001001u);
+		physics::WheelsetAdhesion adhesion;
+		adhesion.config.sandMu0Add = 0.0;
+		adhesion.config.sandMu0Gain = 1.25;
+		auto const without{adhesion.Rail(0.1, false).mu0};
+		CHECK(adhesion.Rail(0.1, true).mu0 == doctest::Approx(1.25 * without));
+		CHECK(adhesion.Rail(0.1, true, 1.12).mu0 == doctest::Approx(1.12 * without));
+	}
+	SUBCASE("at the emergency braking, whatever the speed") {
+		physics::br285::SlipController control;
+		control.config.enabled = true;
+		control.config.optimum = {{0.0, 0.2}};
+		control.config.sandPipe = 2.5;
+		std::vector<double> const slips(4, 0.0);
+		control.Update({.slip = slips, .speed = 40.0, .brakePipePressure = 5.0, .dt = 0.01});
+		CHECK_FALSE(control.IsSanding());
+		control.Update({.slip = slips, .speed = 40.0, .brakePipePressure = 2.0, .dt = 0.01});
+		CHECK(control.IsSanding());
+		physics::br285::SlipController none;
+		none.config.enabled = true;
+		none.config.optimum = {{0.0, 0.2}};
+		none.Update({.slip = slips, .speed = 40.0, .brakePipePressure = 0.0, .dt = 0.01});
+		CHECK_FALSE(none.IsSanding());
+	}
+	SUBCASE("the locomotive at the emergency brake") {
+		air_temperature const air{20.f};
+		rolling run;
+		test::HoldSpeed(run.driven, 100.0, 1.0);
+		REQUIRE_FALSE(run.loco->SandDose());
+		run.loco->BrakeLevelSet(run.position(bh_EB));
+		test::HoldSpeed(run.driven, 100.0, 3.0);
+		CHECK(run.loco->SandDose());
+		// not with the switch of the automatic sanding off
+		rolling off;
+		off.loco->SandDoseAutoAllow = false;
+		test::HoldSpeed(off.driven, 100.0, 1.0);
+		off.loco->BrakeLevelSet(off.position(bh_EB));
+		test::HoldSpeed(off.driven, 100.0, 3.0);
+		CHECK_FALSE(off.loco->SandDose());
+	}
 }

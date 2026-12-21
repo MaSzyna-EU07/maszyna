@@ -360,6 +360,7 @@ void physics::Vehicle::CreateBrakeHandles()
 		brakes.driverValve = std::make_shared<TDriverHandle>();
 	}
 	brakes.driverValve->SetParams(brakes.config.driverValveSettings.automaticOverload, brakes.config.driverValveSettings.manualOverload, brakes.config.driverValveSettings.genericParameter1, brakes.config.driverValveSettings.genericParameter2, brakes.config.driverValveSettings.overloadMaxPressure, brakes.config.driverValveSettings.overloadPressureDecrease);
+	brakes.driverValve->SetFirstStage(brakes.config.driverValveFirstStage);
 
 	switch (brakes.config.independentValveType)
 	{

@@ -1026,6 +1026,7 @@ set(CORE_SOURCES
 "physics/components/setup.cpp"
 "physics/components/traction.cpp"
 "physics/components/wheelsetadhesion.cpp"
+"physics/components/independentwatch.cpp"
 "physics/components/springreturn.cpp"
 "physics/components/wipers.cpp"
 "physics/couplerphysics.cpp"

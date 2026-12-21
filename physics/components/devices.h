@@ -251,6 +251,7 @@ struct water_heater
 	{
 		float temp_min{-1}; // lowest accepted temperature
 		float temp_max{-1}; // highest accepted temperature
+		bool own_pump{false}; // HeaterOwnPump: it runs its water with a pump of its own, not with the water pump (Webasto)
 	};
 	heater_config_t config;
 	// ld inputs

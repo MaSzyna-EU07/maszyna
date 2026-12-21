@@ -49,6 +49,9 @@ class SlipController
 		double sandRelease{1.0}; // SandRelease
 		double sandHold{0.0}; // SandHold
 		double sandSpeed{0.0}; // SandMaxSpeed
+		// SandPipe: the sand also while the brake pipe is under it [bar], the emergency braking, whatever the speed (the
+		// automatic sanding of the TRAXX at the rapid, the emergency and the automatic braking); 0, none
+		double sandPipe{0.0};
 		// a row or more, the speeds rising, every optimum and the numbers of the control over 0, the least share not
 		// over 1
 		bool IsValid() const;
@@ -69,6 +72,7 @@ class SlipController
 		// the slip is then taken against
 		double force{0.0};
 		double effort{0.0}; // set, 0 to 1 of the whole either way
+		double brakePipePressure{5.0}; // [bar]
 		double dt{0.0}; // [s]
 	};
 	void Update(Inputs const &in);
@@ -78,7 +82,7 @@ class SlipController
 	// the slip the control went by at the last step [m/s], against the force
 	double Slip(std::size_t bogie) const { return bogie < bogies ? slip[bogie] : 0.0; }
 	// the sand asked for
-	bool IsSanding() const { return sanding; }
+	bool IsSanding() const { return sanding || emergencySand; }
 
 	struct State
 	{
@@ -98,6 +102,7 @@ class SlipController
 	std::array<double, bogies> share{1.0, 1.0};
 	std::array<double, bogies> slip{};
 	bool sanding{false};
+	bool emergencySand{false}; // the brake pipe under SandPipe at the last step
 	double sandLeft{0.0}; // how long the sand is still held for [s]
 	double sandEffort{0.0}; // the least effort set the sand was asked for at
 };

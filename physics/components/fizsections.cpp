@@ -915,6 +915,12 @@ void physics::Vehicle::LoadFIZ_CntrlControllers(std::string const &line)
 	// the handles which spring back in the cab; no by default, as before
 	extract_value(brakes.config.driverValveSprings, "BrakeHandleSprings", line, "");
 	extract_value(brakes.config.independentSprings, "LocBrakeHandleSprings", line, "");
+	extract_value(brakes.config.driverValveFirstStage, "BrakeHandleFirstStage", line, "");
+	extract_value(brakes.config.independentTraxxAck, "LocalBrakeTraxxAck", line, "");
+	extract_value(brakes.independentWatch.config.speed, "LocalBrakeTraxxSpeed", line, "");
+	extract_value(brakes.independentWatch.config.time, "LocalBrakeTraxxTime", line, "");
+	extract_value(brakes.independentWatch.config.distance, "LocalBrakeTraxxDistance", line, "");
+	extract_value(brakes.independentWatch.config.warning, "LocalBrakeTraxxWarning", line, "");
 	extract_value(EIMCtrlAdditionalZeros, "EIMCtrlAddZeros", line, "");
 	extract_value(eimCtrlEmergency, "EIMCtrlEmergency", line, "");
 	// Elf (EIMCtrlType 2): an emergency brake position below the controller's position 0, which shifts the other positions up by one
@@ -1434,6 +1440,7 @@ void physics::Vehicle::LoadFIZ_Polach(std::string const &line)
 	extract_value(config.wet.B, "WetB", line, "");
 	extract_value(config.sandMu0Add, "SandMu0Add", line, "");
 	ReadPositive(config.sandMu0Gain, "SandMu0Gain", line);
+	ReadNotNegative(config.sandMu0GainTrailing, "SandMu0GainTrailing", line);
 	extract_value(config.couplerHeight, "CouplerHeight", line, "");
 	extract_value(config.pivotHeight, "PivotHeight", line, "");
 	extract_value(config.pivotBase, "PivotBase", line, "");
@@ -1477,6 +1484,10 @@ void physics::Vehicle::LoadFIZ_Cooling(std::string const &line)
 	ReadNotNegative(config.engineLoss, "EngineLoss", line);
 	ReadNotNegative(config.oilLoss, "OilLoss", line);
 	ReadNotNegative(config.heaterPower, "HeaterPower", line);
+	ReadNotNegative(config.waterThermostatOpen, "WaterThermostatOpen", line);
+	ReadNotNegative(config.waterThermostatFull, "WaterThermostatFull", line);
+	physics::fiz::ReadShare(config.standingFlow, "StandingFlow", line, false);
+	ReadNotNegative(config.blockOilConductance, "BlockOilConductance", line);
 }
 
 // Engine: of a diesel-electric
@@ -1647,6 +1658,8 @@ void physics::Vehicle::LoadFIZ_EngineDieselShared(std::string const &Input)
 	extract_value(diesel.heat.kfo2, "HeatKFO2", Input, "");
 	// engine cooling systems
 	extract_value(diesel.heat.water.config.temp_min, "WaterMinTemperature", Input, "");
+	ReadNotNegative(diesel.emergencyStartTime, "EmergencyStartTime", Input);
+	extract_value(diesel.emergencyStartTemperature, "EmergencyStartTemp", Input, "");
 	extract_value(diesel.heat.water.config.temp_max, "WaterMaxTemperature", Input, "");
 	extract_value(diesel.heat.water.config.temp_flow, "WaterFlowTemperature", Input, "");
 	extract_value(diesel.heat.water.config.temp_cooling, "WaterCoolingTemperature", Input, "");
@@ -1666,6 +1679,7 @@ void physics::Vehicle::LoadFIZ_EngineDieselShared(std::string const &Input)
 	// water heater
 	extract_value(WaterHeater.config.temp_min, "HeaterMinTemperature", Input, "");
 	extract_value(WaterHeater.config.temp_max, "HeaterMaxTemperature", Input, "");
+	extract_value(WaterHeater.config.own_pump, "HeaterOwnPump", Input, "");
 	float pf{1235.f};
 	extract_value(pf, "NominalCoolingPower", Input, "1235");
 	diesel.heat.powerfactor = 1235 / pf;

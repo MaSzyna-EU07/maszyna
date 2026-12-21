@@ -1271,6 +1271,9 @@ class TDriverHandle
 	/// <param name="OMP">Overload (assimilation) max pressure [bar].</param>
 	/// <param name="OPD">Overload pressure decay rate [bar/s].</param>
 	virtual void SetParams(bool AO, bool MO, double, double, double OMP, double OPD) { /* no effect for this device type */ } // ustawianie jakichs parametrow dla zaworu
+	/// <summary>Sets the drop of the first stage of the service brake: set to braking from release the valve takes the
+	/// control pressure at once this much under the working pressure (BrakeHandleFirstStage of Cntrl.) [bar]; 0, none.</summary>
+	virtual void SetFirstStage(double Drop) { /* no effect for this device type */ }
 	/// <summary>Sets the manual overcharge button state.</summary>
 	/// <param name="Active">True while the button is pressed.</param>
 	virtual void OvrldButton(bool Active); // przycisk recznego przeladowania/asymilacji
@@ -1500,6 +1503,8 @@ class TMHZ_6P : public TDriverHandle
 	double OverloadPressureDecrease = 0.002; // predkosc spadku cisnienia przy asymilacji
 	/// <summary>Filling-stroke valve opening multiplier when no wave is active.</summary>
 	double FillingStrokeFactor = 1.0; // mnożnik otwarcia zaworu przy uderzeniowym (bez fali)
+	/// <summary>The drop of the first stage of the service brake under the working pressure [bar]; 0, none.</summary>
+	double FirstStage = 0.0;
 	/// <summary>Lookup of bh_* function codes to handle position values.</summary>
 	static double const pos_table[11]; //= { -2, 10, -1, 0, 0, 2, 9, 10, 0, 0, 0 };
 
@@ -1509,6 +1514,7 @@ class TMHZ_6P : public TDriverHandle
   public:
 	/// <summary>Computes brake pipe flow for the 6P handle.</summary>
 	double GetPF(double i_bcp, double PP, double HP, double dt, double ep) override;
+	void SetFirstStage(double Drop) override { FirstStage = std::max(0.0, Drop); }
 	/// <summary>Initialises CP and enables the time chambers.</summary>
 	void Init(double Press) override;
 	std::vector<double *> pressures() override;

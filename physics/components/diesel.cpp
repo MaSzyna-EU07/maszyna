@@ -65,7 +65,7 @@ void physics::Vehicle::WaterHeaterCheck(double const /*Timestep*/)
 	WaterHeater.is_active = false == WaterHeater.is_damaged && true == (lowVoltage.Is24vAvailable() || lowVoltage.Is110vAvailable()) && true == WaterHeater.is_enabled && true == WaterHeater.breaker &&
 	                        (WaterHeater.is_active || WaterHeater.config.temp_min < 0 || diesel.heat.temperatura1 < WaterHeater.config.temp_min);
 
-	WaterHeater.is_damaged = true == WaterHeater.is_damaged || (true == WaterHeater.is_active && false == WaterPump.is_active);
+	WaterHeater.is_damaged = true == WaterHeater.is_damaged || (true == WaterHeater.is_active && false == WaterPump.is_active && false == WaterHeater.config.own_pump);
 
 	if (WaterHeater.config.temp_max > 0 && diesel.heat.temperatura1 > WaterHeater.config.temp_max)
 	{
@@ -1414,8 +1414,12 @@ bool physics::Vehicle::dizel_StartupCheck()
 		engineisready = false;
 		diesel.startupRequested = false;
 	}
-	// test the water circuits and water temperature
-	if (true == diesel.heat.PA)
+	// test the water circuits and water temperature: with its water only too cold the start held long enough is the
+	// emergency start (the operating manual of the BR 285, 9.15)
+	auto const &heat{diesel.heat};
+	auto const onlyWaterCold{heat.water.is_cold && false == (heat.water.is_hot || heat.water_aux.is_cold || heat.water_aux.is_hot || heat.oil.is_cold || heat.oil.is_hot || heat.engine_is_hot)};
+	auto const emergencyStart{diesel.emergencyStartTime > 0.0 && onlyWaterCold && heat.temperatura1 >= diesel.emergencyStartTemperature && diesel.startHeld >= diesel.emergencyStartTime};
+	if (true == diesel.heat.PA && false == emergencyStart)
 	{
 		engineisready = false;
 		// TBD, TODO: reset startup procedure depending on pump and heater control mode
@@ -1436,6 +1440,9 @@ bool physics::Vehicle::dizel_Update(double dt)
 	WaterHeaterCheck(dt);
 	OilPumpCheck(dt);
 	FuelPumpCheck(dt);
+	// how long the start has been held: asked for at every step of the cab, which the steps of the physics may outnumber
+	diesel.startGap = diesel.startupRequested ? 0.0 : diesel.startGap + dt;
+	diesel.startHeld = diesel.startGap > DieselEngine::startHeldGap ? 0.0 : diesel.startHeld + dt;
 	// the engine being started fires once the starter has turned it a while; one stopped meanwhile starts over
 	diesel.firingCountdown = (lineBreaker.IsClosed() ? std::max(0.0, diesel.firingCountdown - dt) : 0.0);
 
@@ -2109,7 +2116,7 @@ void physics::Vehicle::dizel_Heat(double const dt)
 	        Qp = (float)( podgrzewacz and ( true == WaterPump.is_active ) and ( Twy < 55 ) and ( Twy2 < 55 ) ) * 1000;
 	    else
 	*/
-	auto const Qp = (true == WaterHeater.is_active && true == WaterPump.is_active && diesel.heat.Twy < 60 && diesel.heat.Twy2 < 60 ? 1 : 0) * 1000;
+	auto const Qp = (true == WaterHeater.is_active && (true == WaterPump.is_active || WaterHeater.config.own_pump) && diesel.heat.Twy < 60 && diesel.heat.Twy2 < 60 ? 1 : 0) * 1000;
 
 	CoolingStep const step{dt, rpm, Vel, true == lineBreaker.IsClosed() && lowVoltage.BatteryVoltage() > 0.75 * lowVoltage.config.nominalBatteryVoltage /* && !bezpompy && !awaria_chlodzenia && !WS10 */};
 	if (true == diesel.heat.auxiliary_water_circuit)

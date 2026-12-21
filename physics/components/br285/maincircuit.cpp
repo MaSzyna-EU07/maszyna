@@ -391,6 +391,7 @@ void physics::br285::MainCircuit::readSlipControl(std::string const &line)
 	auto sandSpeed{slip.sandSpeed / metresASecondAKilometreAnHour};
 	ReadNotNegative(sandSpeed, "SandMaxSpeed", line);
 	slip.sandSpeed = sandSpeed * metresASecondAKilometreAnHour;
+	ReadNotNegative(slip.sandPipe, "SandPipe", line);
 }
 
 // a row of TraxxLoadLine: the share of the rated power of the engine and the revolutions it is given at [rpm]; of
@@ -568,7 +569,7 @@ void physics::br285::MainCircuit::Update(Inputs const &in)
 	{
 		slips[k] = motorOmega[k] * momentArm - in.speed;
 	}
-	slipControl.Update({.slip = std::span<double const>{slips}.first(motorCount), .speed = in.speed, .force = controller.Force(), .effort = in.effort, .dt = in.dt});
+	slipControl.Update({.slip = std::span<double const>{slips}.first(motorCount), .speed = in.speed, .force = controller.Force(), .effort = in.effort, .brakePipePressure = in.brakePipePressure, .dt = in.dt});
 	// the motors warm by the force they give, the converters by the power of their bogies
 	motorHeat.Update({.force = controller.Force() * ForceShare(), .speed = in.speed, .fansFast = motorFansFast, .ambient = in.ambient, .dt = in.dt});
 	auto const drivingBogies{static_cast<double>(InverterHeat::bogies) * inverterHeat.Share()};

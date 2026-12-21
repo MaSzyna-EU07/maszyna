@@ -716,6 +716,48 @@ existing data.
   `br285: the spring brake holds with the force of its braked weight` and those beside them in
   `tests/unit/test_br285_pneumatic.cpp`. Notices: nobody
   until `dynamic` in the SVN takes `docs/br285_v1/br285.fiz`.
+- **The first stage of the MHZ_6P, the watch over the independent brake of the Traxx kind** (no PR number yet). New
+  optional keys of `Cntrl.`, each off without it, so every vehicle without them is as before.
+  `BrakeHandleFirstStage=<bar>`: the MHZ_6P set to braking takes its control pressure at once that much under the
+  working pressure, then further while held (the operating manual of the E186 D-A-PL, 4.1.2: 0.4 bar).
+  `LocalBrakeTraxxSpeed`, `LocalBrakeTraxxTime`, `LocalBrakeTraxxDistance`, `LocalBrakeTraxxWarning`: the independent
+  brake of the Traxx kind applied (over 4 %) while running brakes the vehicle by itself, as its emergency application,
+  after the time over the speed and after the distance under it, and warns after the warning distance; the braking
+  holds until the vehicle stands (9.2.6: 4 s over 60 km/h, 700 m under, the warning after 500 m; a new part
+  `physics/components/independentwatch.h`, its state in the snapshot of the brake). `LocalBrakeTraxxAck=<s>`: the
+  traction the brake applied holds (as before) is let have for that long after the controller is moved from 0 into
+  traction (2 min). The BR 285 has them all. Notices: its full service application fills the cylinders in 5.8 s, not
+  7.15 s; a player who drives with its independent brake applied gets an emergency application, and has to move the
+  controller to 0 and back to pull against it. The warning has no lamp of the cab yet. Tests `br285: the first stage of
+  the train brake`, `independent brake watch: the brake computer of the TRAXX over its independent brake`, `br285: the
+  independent brake applied while running`.
+- **The sand of the BR 285 before the leading wheelset of each bogie, and at the emergency braking** (no PR number
+  yet). `Polach: SandMu0GainTrailing=<gain>`, new and optional: with it the sand goes before the leading wheelset of
+  each bogie in the direction of travel, which takes `SandMu0Gain`, and the other wheelsets run on what it leaves at
+  this gain; without it all the wheelsets take `SandMu0Gain` as before. `TraxxSlipControl: SandPipe=<bar>`: the BR 285
+  sands, with the switch of the automatic sanding on, whenever its brake pipe is under it, whatever the speed: the
+  rapid, the emergency and the automatic braking (the E186 D-A-PL, table 3-10). The BR 285: 1.25 and 1.12 (the
+  reference model's numbers, which had been 1.25 for every wheelset), `SandPipe=2.5`. Notices: 1000 t start on the wet
+  rail later (see Physics and scenery); the sand runs out at an emergency stop unless the switch is put off.
+- **The cold start of a diesel engine, the Webasto, the heat of an engine standing** (no PR number yet). New optional
+  keys, each without effect where it isn't. `Engine: EmergencyStartTime=<s> EmergencyStartTemp=<deg C>`: an engine
+  whose water is only too cold for it to start (`WaterMinTemperature`) starts when its start is held that long, with
+  its water no colder than the second (a start asked for at every step of the cab without a break of 0.5 s is held).
+  `Engine: HeaterOwnPump=Yes`: the water heater runs its water by a pump of its own, without the water pump, and isn't
+  damaged without it. `Cooling: WaterThermostatOpen, WaterThermostatFull` [deg C]: the thermostat lets the engine's
+  water to its radiator only from the one temperature, wholly from the other. `Cooling: StandingFlow` [share, default
+  0.05 as before]: the flow of the pumps driven from the engine with the engine stopped. `Cooling:
+  BlockOilConductance` [W/K]: the heat between the block and the oil in it. The BR 285 (the operating manual of the
+  BR 285, 7.10, 9.15, 3.3.7): its engine starts from 25 deg C of its water (it was 7), under 40 deg C held to 800 rpm
+  as before, from 7 deg C by the emergency start held 5 s; the Webasto of 35 kW (it was the code's 30 kW with the water
+  pump) between 40 and 45 deg C with its own pump; the thermostat 79 to 92 deg C; the block of the engine in the heat
+  capacity of its water (7900 kg, `EngineCapacity=5.16e6`, it was 1.368e6), the oil of 330 l (`OilCapacity=0.58e6`,
+  it was 0.7e6), the losses of the engine 200 W/K (were 20), the pumps still with the engine stopped, the oil coupled
+  to the block by 300 W/K. Notices: a BR 285 placed with no temperature has its water at 20 deg C and doesn't start
+  until the Webasto has warmed it to 25 deg C or the start is held 5 s; the AI warms it with the heater, as it does
+  any engine whose water is under its least temperature, and waits; the engine of the BR 285 warms up more slowly
+  after the start. Tests `br285: the engine started cold`, `br285: the Webasto warms the standing engine`, `br285:
+  the standing engine cools by the air`.
 - **The BR 285's button of the precedence of the dynamic brake** (no PR number yet). A new action of the universal
   brake buttons, `ub_EDPriority` (32 in `UBB1`..`UBB3` of `Brake:`): each press of the button, with the master
   controller at 0, turns off the precedence of the dynamic brake over the train brake, and a press again turns it on
@@ -753,7 +795,7 @@ existing data.
   independent brake doesn't set the dynamic brake of the universal controller, unless `SplitFromPneumatic` asks for it.
   Every other vehicle with `EIMCtrlType=3` keeps it. The BR 285 has `No`: its independent brake at 40 km/h is 3.6 bar
   in the cylinders and no force of the motors, where it was 144 kN of them before; with the train brake applied too the
-  motors give the 100 kN of the train brake (P), not 144 kN. Every cause the vehicle has for holding the excitation (the pressure switch, and also the relay of the oil pressure and the load shedding at the temperature of the water) takes the BR 285's tractive force away in the same way. Driven over 5 km/h with its spring brake applied the BR 285 brakes by itself (the existing key `SpringBrakeDriveEmergencyVel=5` of `Cntrl.`, the operating manual 9-4, 9-6). Not modelled (assumed): the independent brake holds the traction at once and at any speed, by the existing rule of `LocalBrakeTraxx` (any application over 4 %), where the papers hold it only after 700 m under 60 km/h and brake by themselves after 4 s over 60 km/h; the train protection at 145 km/h works in every BR 285 whose circuit takes the effort, also a second one of a multiple unit, not only the one driven from. Notice for players: a BR 285 whose entry in the scenery gives
+  motors give the 100 kN of the train brake (P), not 144 kN. Every cause the vehicle has for holding the excitation (the pressure switch, and also the relay of the oil pressure and the load shedding at the temperature of the water) takes the BR 285's tractive force away in the same way. Driven over 5 km/h with its spring brake applied the BR 285 brakes by itself (the existing key `SpringBrakeDriveEmergencyVel=5` of `Cntrl.`, the operating manual 9-4, 9-6). The independent brake holds the traction by the existing rule of `LocalBrakeTraxx` (any application over 4 %), acknowledged for 2 min from 0, and brakes by itself after 700 m under 60 km/h and after 4 s over it (see the watch over the independent brake). Not modelled (assumed): the train protection at 145 km/h works in every BR 285 whose circuit takes the effort, also a second one of a multiple unit, not only the one driven from. Notice for players: a BR 285 whose entry in the scenery gives
   no temperature starts with the water of its engine at 50 deg C, warm; one set there to the temperature of the air,
   when that is under 40 deg C, is held to 800 rpm until its water is at 40 deg C. Tests `br285: traction interlocks`, `br285: cold engine is held to 800 rpm`,
   `br285: the train protection brakes at 145 km/h`, `br285: the independent brake is the air brake alone`, `br285: the
@@ -1048,6 +1090,9 @@ All optional; without the key everything is as before. The data files are in the
 | `.fiz` Brake `DiskMuV` [1/(km/h), at least 0, default 0], `KEFillG`, `KEReleaseG` [over 0, defaults 0.113, 0.139], `KEFillPR`, `KEReleasePR` [at least 0, defaults 0.636, 0.283]; Cntrl `LocalBrakeTraxxRate` [1/s, over 0, default 0.17] | The friction of the brake falling with the speed; the nozzles of the impulse chamber of a `KE` valve, which set the times of its cylinders; the pace of an independent brake with `LocalBrakeTraxx=Yes`. See Physics and scenery. | `docs/br285_v1/br285.fiz` (`DiskMuV=1.0483e-3 KEFillG=0.072 KEFillPR=0.45 KEReleaseG=0.110 KEReleasePR=0.225`, `LocalBrakeTraxxRate=0.20`). | no PR number yet |
 | `.fiz` `TraxxDrive:` `TrainBrakeForceR`, `TrainBrakeForcePG` [kN, default 0: the motors don't brake by the train brake], `TrainBrakeMinDrop` [bar, default 0], `EmergencyBrakeForce` [kN, default 0], `EmergencyPipePressure` [bar, default 0: no emergency application seen] | The BR 285 braking with its motors by the brake pipe, the friction brake for the rest, see Physics and scenery. Needs `DynBrakeForce` and `HiPP` over `LoPP` to do anything. | `docs/br285_v1/br285.fiz` (`TrainBrakeForceR=130 TrainBrakeForcePG=100 TrainBrakeMinDrop=0.15 EmergencyBrakeForce=30 EmergencyPipePressure=2.5`; also `Brake:` `CompressorPower=Converter CompressorSpeed=0.0489`, `Engine:` `CompressorShaftPower=26.1 CompressorIdleShare=0`, `Cntrl.` `LocalBrakeTraxx=Yes`; its `Engine:` `CompressorShaftPower=26.1 CompressorIdleShare=0` were later replaced by `TraxxDrive:` `CompressorDraw=26.1`, the row below). | no PR number yet |
 | `.fiz` `Cooling:` `OilThermostat=Water` (any case), `ChargeAirRise` [K at the rated power, at least 0, default 0], `HydrostaticFan=Yes`; `TraxxDrive:` `CompressorDraw` [kW], `DerateAlt` [m], `DerateTemp` [deg C], `DerateSlope` [m/K], `DeratePer100m`, `DerateLeast` [0 to 1], `ChargeAirLimit`, `ChargeAirReset` [deg C], `ChargeAirDerate` [0 to 1] | The second circuit of the cooling by its own water and the charge air over it, a fan whose speed doesn't go with the revolutions of the engine; the BR 285's compressor on the DC link, its power by the air and the height and by its charge air, see Physics and scenery. `ChargeAirLimit` needs `ChargeAirReset`, and `DeratePer100m` needs `DerateAlt` and `DerateTemp` (each over 0): without them the circuit is left undefined, with one line in the log. | `docs/br285_v1/br285.fiz`. | no PR number yet |
+| `.fiz` `Cntrl.` `BrakeHandleFirstStage` [bar], `LocalBrakeTraxxSpeed` [km/h], `LocalBrakeTraxxTime` [s], `LocalBrakeTraxxDistance`, `LocalBrakeTraxxWarning` [m], `LocalBrakeTraxxAck` [s] | The first stage of the MHZ_6P; the watch over the independent brake of the Traxx kind and the acknowledging of its traction lock. See Physics and scenery. | `docs/br285_v1/br285.fiz`; the other TRAXX (E186, EU47 and the like in `e186_v2`): `0.4`, `60`, `4`, `700`, `500`, `120`. | no PR number yet |
+| `.fiz` `Polach:` `SandMu0GainTrailing`; `TraxxSlipControl:` `SandPipe` [bar] | The sand before the leading wheelset of each bogie; the sand at the emergency braking. See Physics and scenery. | `docs/br285_v1/br285.fiz`. | no PR number yet |
+| `.fiz` `Engine:` `EmergencyStartTime`, `EmergencyStartTemp`, `HeaterOwnPump`; `Cooling:` `WaterThermostatOpen`, `WaterThermostatFull`, `StandingFlow`, `BlockOilConductance` | The emergency start of a cold engine, the Webasto with its own pump, the thermostat and the heat of a standing engine. See Physics and scenery. | `docs/br285_v1/br285.fiz`. | no PR number yet |
 | `.fiz` `UCList:` `ReturnPositions` [Yes/No, default No]; `Cntrl.` `BrakeHandleSprings`, `LocBrakeHandleSprings` [Yes/No, default No] | The positions of the master controller, of the driver's brake valve and of the independent brake of the Traxx kind which spring back when let go. See Cab controls. | `docs/br285_v1/br285.fiz` (all three `Yes`, `MCPN=7` with eight lines of `UCList:`). | no PR number yet |
 | `.fiz` `TraxxDrive:` `MainReservoirOff`, `MainReservoirOn` [bar], `BrakedTractionSpeed` [km/h], `ColdEngineTemp` [deg C], `ColdEngineRpm` [rpm], `OverspeedBrakeSpeed` [km/h] (each default 0: not done); `UCList:` `LocalBrakeED` [Yes/No, default Yes] | The BR 285's interlocks of the traction, its engine held cold, its train protection over a speed; the handle of the independent brake of the universal controller without the dynamic brake. See Physics and scenery. | `docs/br285_v1/br285.fiz` (`6.0`, `7.5`, `3`, `40`, `800`, `145`; `LocalBrakeED=No`). | no PR number yet |
 | `.fiz` `Polach:` `SandMu0Gain` [over 0, default 1]; `TraxxSlipControl:` with `SlipTarget` [over 0], `SlipGain` [1/s per km/h, over 0], `SlipRecovery` [1/s, over 0], `SlipLeast` [over 0 to 1] (all needed with the section), `SandSlip` [km/h, default 0: no sand], `SandRelease` [0 to 1, default 1], `SandHold` [s, default 0], `SandMaxSpeed` [km/h, default 0: no sand], rows of the speed [km/h, rising from 0] and the slip [km/h, over 0] ... `END-TSC` | The sand of any rail by a factor of its mu0; the BR 285's control of the slip and its sand, see Physics and scenery. | `docs/br285_v1/br285.fiz`. | no PR number yet |

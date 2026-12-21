@@ -368,6 +368,7 @@ struct physics::Vehicle::snapshot_members
 		Visit("eimicanalog", V.eimicAnalog);
 		Visit("eimicreal", V.eimicReal);
 		Visit("eimlocalbrake", V.eim_localbrake);
+		Visit("localbrakeackleft", V.brakes.independentAckLeft);
 		Visit("anpos", V.anPos);
 		Visit("speedctrl", V.SpeedCtrlValue);
 		Visit("mainsinit", P.lineBreaker.initCountdown);
@@ -434,6 +435,7 @@ struct physics::Vehicle::snapshot_members
 		Visit("unlockpipe", V.brakes.pipeLock.unlockPressed);
 		Visit("departuresignal", V.departureSignalOn);
 		Visit("sanddoseauto", V.SandDoseAuto);
+		Visit("localbrakeasked", V.brakes.independentTractionAsked);
 		Visit("sanddoseautoallow", V.SandDoseAutoAllow);
 		Visit("inspectorcutout", V.brakes.cutOutByInspector);
 		Visit("physicactivation", V.physicActivation);
@@ -1032,6 +1034,11 @@ struct physics::Vehicle::snapshot_members
 		Entry.set("springbrakepress", spring.pressure);
 		if (spring.cylinder != nullptr)
 			capture_reservoir(Entry, "springbrakevolume", *spring.cylinder);
+		// the watch over the independent brake of the Traxx kind, only where it has counted something
+		if (auto const watch{V.brakes.independentWatch.Save()}; watch.time > 0.0 || watch.distance > 0.0 || watch.braking)
+		{
+			Entry.set("locbrakewatchtime", watch.time).set("locbrakewatchdistance", watch.distance).set("locbrakewatchbraking", watch.braking);
+		}
 	}
 
 	static void apply_brake_valve(TBrake &Valve, Vehicle const &V, snap::record const &Entry)
@@ -1105,6 +1112,11 @@ struct physics::Vehicle::snapshot_members
 		Entry.get("springbrakepress", spring.pressure);
 		if (spring.cylinder != nullptr)
 			apply_reservoir(*spring.cylinder, Entry, "springbrakevolume");
+		physics::IndependentBrakeWatch::State watch{};
+		Entry.get("locbrakewatchtime", watch.time);
+		Entry.get("locbrakewatchdistance", watch.distance);
+		Entry.get("locbrakewatchbraking", watch.braking);
+		V.brakes.independentWatch.Restore(watch);
 	}
 
 	// the load changes the mass, and with it what the brakes are set for

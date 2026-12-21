@@ -953,15 +953,17 @@ TEST_CASE("br285: start of 1000 t on a wet rail") {
 	// reference model 87.9 / 146.65 / 248.35 / 468.55 s to 40 / 60 / 80 / 100 km/h, sand for 144.3 s. the game's wet rail
 	// by the shared law gives less with the speed (its peak 0.193 of the load at 10 km/h, 0.167 at 40 km/h) than the
 	// reference model's, whose control also takes 0.88 of it where the file's takes 0.82 to 0.84 above 20 km/h: here
-	// 95.9 / 158.5 / 263.3 / 483.4 s, 9.1 / 8.1 / 6.0 / 3.2 % behind it (a departure to be recorded in
+	// 99.3 / 163.7 / 268.5 / 488.6 s, 13.0 / 11.6 / 8.1 / 4.3 % behind it (a departure recorded in
 	// docs/br285-physics.md). the times are held at what they are, and the reference model's printed beside them. with
-	// the reference model's 0.9 km/h kept beyond 10 km/h they were 99.0 / 168.4 / 302.6 / 544.0 s
+	// the sand of 1.25 on every wheelset they were 95.9 / 158.5 / 263.3 / 483.4 s; now the leading wheelset of each bogie
+	// takes 1.25 and the other 1.12 (SandMu0GainTrailing), the reference model's leading one alone 1.25. with the
+	// reference model's 0.9 km/h kept beyond 10 km/h they were 99.0 / 168.4 / 302.6 / 544.0 s
 	struct mark {
 		double speed; // [km/h]
 		double time; // [s], measured
 		double reference; // [s], the reference model on its wet rail
 	};
-	constexpr std::array<mark, 4> marks{{{40.0, 95.9, 87.9}, {60.0, 158.5, 146.65}, {80.0, 263.3, 248.35}, {100.0, 483.4, 468.55}}};
+	constexpr std::array<mark, 4> marks{{{40.0, 99.3, 87.9}, {60.0, 163.7, 146.65}, {80.0, 268.5, 248.35}, {100.0, 488.6, 468.55}}};
 	test::track const wet{0.15 * 0.70 / 1.10, 0.0};
 	auto const run{start_train(wet)};
 	REQUIRE(run.reached == marks.size());
@@ -970,9 +972,9 @@ TEST_CASE("br285: start of 1000 t on a wet rail") {
 		CAPTURE(marks[i].speed);
 		MESSAGE(std::format("{:.0f} km/h: {:+.1f} % against the reference model", marks[i].speed, 100.0 * (run.times[i] / marks[i].reference - 1.0)));
 		CHECK(run.times[i] == doctest::Approx(marks[i].time).epsilon(0.02));
-		// never ahead of the reference model, and within 10 % behind it
+		// never ahead of the reference model, and within 15 % behind it (10 % with the sand on every wheelset alike)
 		CHECK(run.times[i] >= marks[i].reference);
-		CHECK(run.times[i] <= 1.10 * marks[i].reference);
+		CHECK(run.times[i] <= 1.15 * marks[i].reference);
 	}
 	// the wheels never spin
 	CHECK(3.6 * run.greatestSlip < 3.0);

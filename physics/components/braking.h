@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include <string>
 
 #include "physics/brakes.h"
+#include "physics/components/independentwatch.h"
 #include "physics/vehicletypes.h"
 
 class TReservoir;
@@ -181,6 +182,11 @@ struct Braking
 		// driver's brake valve, LocBrakeHandleSprings of the independent brake of the Traxx kind
 		bool driverValveSprings{false};
 		bool independentSprings{false};
+		// LocalBrakeTraxxAck: the independent brake of the Traxx kind applied holds the traction; the controller moved from 0
+		// into traction lets it have it for so long [s]; 0, never
+		double independentTraxxAck{0.0};
+		// BrakeHandleFirstStage: the drop of the first stage of the service brake of the driver's valve [bar] (MHZ_6P); 0, none
+		double driverValveFirstStage{0.0};
 		DriverValveSettings driverValveSettings;
 		TLocalBrake localKind = TLocalBrake::NoBrake; // the kind of the individual brake
 		TBrakePressureTable pressureTable; // the pressures in the pipe of the positions of the driver's valve
@@ -227,6 +233,9 @@ struct Braking
 	double cylinderPressure = 0.0; // the pressure in the brake cylinders
 	double cylinderPressureRate = 0.0; // how fast it changes, averaged over about a second [bar/s], see accelerating()
 	double independentCylinderPressure = 0.0; // the pressure in the cylinders from the independent brake
+	IndependentBrakeWatch independentWatch; // of the independent brake of the Traxx kind applied while running
+	double independentAckLeft = 0.0; // how long the traction is still let have with it applied [s], LocalBrakeTraxxAck
+	bool independentTractionAsked = false; // the controller asked for traction at the step before
 	double pipeCylinderPressure = 0.0; // the pressure in the cylinders from the brake pipe
 	double equivalentPipePressure = 0.0; // the pressure of the brake pipe of the consist
 	double pipeLimiterPressure = 0.0; // the pressure the stabiliser holds

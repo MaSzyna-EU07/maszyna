@@ -36,9 +36,11 @@ Wheels: D=1.21 AIM=2450 Tw=1.435 Axle=Bo'Bo' BearingType=Roll Ad=2.6 Bd=10.39 Rm
 // the 82 t, which the game takes with Mred); Z-26: the wet rail is 0.70/1.10 of the dry one, where the shape is wholly
 // that of a wet rail (WetMu0). Z-26: the sand gives the leading wheelset 1.25 times its mu0 and the others 1.12; the
 // law has one rail for all the wheelsets, and with the force of the two bogies alike the leading one decides, whose
-// lighter wheelset is the leading one: 1.25 on every rail (SandMu0Gain; SandMu0Add 0, nothing more on a slippery
-// rail). A: the height of the couplers 1.06 m. Z-27: the height the bogie pulls the body at
-Polach: DryMu0=0.3525 WetMu0=0.2243 SandMu0Add=0 SandMu0Gain=1.25 CouplerHeight=1.06 PivotHeight=0.30
+// lighter wheelset is the leading one. A (the operating manual of the E186 D-A-PL, 8 sanders, both bogies, both
+// directions; a driver on the forum: the first wheelset of each bogie): the sand before the leading wheelset of each
+// bogie in the direction of travel, 1.25 (SandMu0Gain), the other wheelset of the bogie on what it leaves, 1.12
+// (SandMu0GainTrailing; SandMu0Add 0, nothing more on a slippery rail). A: the height of the couplers 1.06 m. Z-27: the height the bogie pulls the body at
+Polach: DryMu0=0.3525 WetMu0=0.2243 SandMu0Add=0 SandMu0Gain=1.25 SandMu0GainTrailing=1.12 CouplerHeight=1.06 PivotHeight=0.30
 
 // A: Knorr KE-GPR-E mZ, discs on the wheels, cylinders 3.6 bar in R and 2.55 bar in P and G (RM is their ratio), brake
 // pipe 5.0 bar and 3.4 bar at full service, compressor between 8.5 and 10 bar, main reservoirs 800 l, 2 x 75 l for the
@@ -78,12 +80,17 @@ BuffCoupl. CType=Screw kB=10900 DmaxB=0.105 FmaxB=1000 kC=10000 DmaxC=0.06 FmaxC
 // A (the operating manual of the E186 D-A-PL, table 3-11): the handle of the train brake >5 bar (S), 5 bar (Z), B- (S),
 // const (Z), B+ (S), SOS (Z), the ones marked S springing back to 5 bar and to const (BrakeHandleSprings); the handle of
 // the independent brake released (Z), less (S), const (Z), more (S), applied (Z), the S ones back to const
-// (LocBrakeHandleSprings)
+// (LocBrakeHandleSprings). A (4.1.2): set to B+ from running the brake pipe falls at once by 0.4 bar, the first stage
+// (BrakeHandleFirstStage [bar]). A (4.1.1, 9.2.6): the independent brake applied holds the traction, which the controller
+// moved from 0 into traction lets have for 2 min (LocalBrakeTraxxAck [s]); applied while running it brakes by itself
+// after 4 s over 60 km/h and after 700 m under it, warning after 500 m (LocalBrakeTraxxSpeed [km/h],
+// LocalBrakeTraxxTime [s], LocalBrakeTraxxDistance, LocalBrakeTraxxWarning [m]; a driver on the forum gave 55 km/h,
+// the manual has 60)
 // A (S1 9-4, 9-6): driven over 5 km/h with the spring brake applied the locomotive brakes by itself
 // (SpringBrakeDriveEmergencyVel). Z: IniCDelay 0, the effort starts to move as soon as the controller does, as the
 // papers' 4 s from none to full and the reference model have it. the other keys of the line are of the controls of the
 // cab
-Cntrl. BrakeSystem=Pneumatic BrakeOpModes=PN BCPN=4 BrakeDelays=GPR BrakeHandle=MHZ_6P LocBrakeHandle=FD1 LocalBrake=PneumaticBrake LocalBrakeTraxx=Yes LocalBrakeTraxxRate=0.20 BrakeHandleSprings=Yes LocBrakeHandleSprings=Yes ASB=Automatic MCPN=7 SCPN=1 AutoRelay=No IniCDelay=0.0 SCDelay=0.1 EIMCtrlType=3 DirChangeMaxPos=3 HAO=No HMO=No HGDP1=0.0 HGDP2=1 ConverterStart=Automatic FuelStart=Automatic OilStart=Automatic WaterStart=Automatic CompressorStart=Automatic SpringBrakeDriveEmergencyVel=5
+Cntrl. BrakeSystem=Pneumatic BrakeOpModes=PN BCPN=4 BrakeDelays=GPR BrakeHandle=MHZ_6P LocBrakeHandle=FD1 LocalBrake=PneumaticBrake LocalBrakeTraxx=Yes LocalBrakeTraxxRate=0.20 BrakeHandleSprings=Yes LocBrakeHandleSprings=Yes BrakeHandleFirstStage=0.4 LocalBrakeTraxxAck=120 LocalBrakeTraxxSpeed=60 LocalBrakeTraxxTime=4 LocalBrakeTraxxDistance=700 LocalBrakeTraxxWarning=500 ASB=Automatic MCPN=7 SCPN=1 AutoRelay=No IniCDelay=0.0 SCDelay=0.1 EIMCtrlType=3 DirChangeMaxPos=3 HAO=No HMO=No HGDP1=0.0 HGDP2=1 ConverterStart=Automatic FuelStart=Automatic OilStart=Automatic WaterStart=Automatic CompressorStart=Automatic SpringBrakeDriveEmergencyVel=5
 -1 0.50 -1 20 Pneumatic
  0 0.50 -1 2 Pneumatic
  1 0.50 -1 2 Pneumatic
@@ -114,9 +121,15 @@ Clima: Heating=NotDefined
 // water lets the engine take load again under 95 deg C (LoadSheddingHysteresis). A: no tractive force with the brake
 // pipe under 3.0 bar (the pressure switch of the vehicle, PressureSwitchOff [bar]); the brake cylinders don't take it
 // away (PressureSwitchBrakeCylinder=No: up to 3 km/h the locomotive may pull against its applied brake, to start on a
-// gradient). A: the engine starts from 7 deg C of its water (WaterMinTemperature [deg C]; under 25 deg C an emergency
-// start, which the control holds to 800 rpm as a cold engine)
-Engine: EngineType=DieselElectric Trans=22:115 TransEff=0.98 nmax=55.30 AIM=0.1333 RPMDecRate=1.0 DieselTorqueModel=Yes EngineInertia=95 GovernorGain=8.7 GovernorTi=0.7 RackTime=0.12 GeneratorEff=0.9728 AuxiliaryPower=0 TurboTime=0.44 BoostRatio=0.98 CrankingRpm=120 CrankingTime=1.0 SmokeDelay=1.0 FuelSFC=205 FuelIdle=7.6 OilMinPressure=0.12 OilMaxPressure=0.57 CoolingModel=HeatBalance LoadSheddingWaterTemperature=99 LoadSheddingHysteresis=4 PressureSwitchOff=3.0 PressureSwitchBrakeCylinder=No WaterMinTemperature=7
+// gradient). A (the operating manual of the BR 285, 7.10, 9.15): the engine starts from 25 deg C of its water
+// (WaterMinTemperature [deg C]), under 40 deg C a cold start the control holds to 800 rpm (ColdEngineTemp of the
+// circuit); colder, down to 7 deg C, only by the emergency start, the start held 5 s (EmergencyStartTime [s],
+// EmergencyStartTemp [deg C]; the manual holds the start and the excitation together, the game has one control for
+// both). the manual's chapter 10 asks for 40 deg C before the start, 9.15 lets the control start the engine from 25.
+// A (3.3.7, 10): the Webasto heater warms the water with a circulation pump of its own (HeaterOwnPump) and keeps it
+// between its switching points, Z 40 and 45 deg C (the film: to 45 deg C; HeaterMinTemperature,
+// HeaterMaxTemperature); its power in Cooling:
+Engine: EngineType=DieselElectric Trans=22:115 TransEff=0.98 nmax=55.30 AIM=0.1333 RPMDecRate=1.0 DieselTorqueModel=Yes EngineInertia=95 GovernorGain=8.7 GovernorTi=0.7 RackTime=0.12 GeneratorEff=0.9728 AuxiliaryPower=0 TurboTime=0.44 BoostRatio=0.98 CrankingRpm=120 CrankingTime=1.0 SmokeDelay=1.0 FuelSFC=205 FuelIdle=7.6 OilMinPressure=0.12 OilMaxPressure=0.57 CoolingModel=HeatBalance LoadSheddingWaterTemperature=99 LoadSheddingHysteresis=4 PressureSwitchOff=3.0 PressureSwitchBrakeCylinder=No WaterMinTemperature=25 EmergencyStartTime=5 EmergencyStartTemp=7 HeaterMinTemperature=40 HeaterMaxTemperature=45 HeaterOwnPump=Yes
 
 // the full load of the engine: rpm, the moment at full fuel, the moment its air burns without boost, the moment of its
 // friction [N m]. L: the second column, the usual full-load curve of such an engine as shares 0.55, 0.80, 0.95, 1, 1 of
@@ -162,16 +175,26 @@ END-DPL
 // 18 against 1 kW idling); the fan 55 kW (W: FanPower 0.95 of it, as the code takes 1/0.95 of FanPower from the shaft).
 // A: the NT water out of the radiator no warmer than 53 deg C, the charge air no warmer than 81 deg C. Z: the fan
 // begins with the HT water at 88 and is full at 95 deg C, with the NT water at 48 and full at 53 deg C (the thermostats
-// of the shutters; the HT thermostat 79 to 92 deg C (A) has no valve of its own in the code); the charge air 25 K over
-// the NT water at the rated power (ChargeAirRise). Z: the capacities [J/K] of 380 kg of the HT water with the block,
-// 450 kg of the NT water with the charge air cooler, of glycol water of 3.6 kJ/(kg K), and of 350 kg of the oil; the
+// of the shutters); A: the HT thermostat lets the water to its radiator from 79 and wholly from 92 deg C
+// (WaterThermostatOpen, WaterThermostatFull), under it the water goes round the engine alone and the engine standing
+// cools only by the engine room; the charge air 25 K over the NT water at the rated power (ChargeAirRise). Z: the
+// capacities [J/K] of 380 kg of the HT water with the block of the engine, A: 7900 kg dry (S4 5), Z: of 0.48 kJ/(kg K),
+// 450 kg of the NT water with the charge air cooler, of glycol water of 3.6 kJ/(kg K), and of the oil, A: 330 l at the
+// first filling, 290 kg of 0.88 kg/l, Z: of 2.0 kJ/(kg K); the
 // radiators [W/K] and the air of the fan [m3/s] fitted so that at full power in air of 40 deg C the HT water stays
-// under 97 and the NT water at 53 deg C (the reference model: 94.95 and 53.0); the losses of the engine 20 W/K. A
+// under 97 and the NT water at 53 deg C (the reference model: 94.95 and 53.0). Z: the losses of the engine to the
+// air 200 W/K (its 25 m2 or so at 8 W/(m2 K), the engine room open to the air), so that standing it cools from 80 deg C
+// to about 30 deg C overnight in the frost, those of the oil 20 W/K; the oil warmed by the block it stands in, 300 W/K
+// (BlockOilConductance, Z: some 3 m2 of the sump and the galleries at 100 W/(m2 K)). L: the pumps of the MTU 4000 are
+// on the engine, the engine stopped they don't turn (StandingFlow=0), the Webasto turns the water round the engine
+// with its own pump. A
 // (Bombardier): the HT circuit's pump gives 2.9 kg/s, the NT circuit's 7.7 kg/s, but the code has one WaterFlow for the
 // pumps of both circuits, so neither is given: WaterFlow, OilFlow and Exchanger keep the code's defaults (20.8 and 13.6
 // kg/s and 60 kW/K, the numbers it has from the ST44's book), Z, with which the radiators above were fitted; the papers
-// have no number for the oil and its exchanger. FanRpm keeps the code's too, which only the sound goes by
-Cooling: WaterShare=0.2669 OilShare=0.1567 FuelHeat=42.8e6 EngineCapacity=1.368e6 OilCapacity=0.7e6 OilWaterCapacity=1.62e6 EngineRadiator=24000 OilRadiator=250000 FanFlow=80 NaturalFlow=2 RamFlow=0 FanPower=52.25 FanTime=4 RatedRpm=1800 WaterShutterTemperature=88 WaterFanFullTemperature=95 OilThermostat=Water OilShutterTemperature=48 OilFanFullTemperature=53 HydrostaticFan=Yes ShutterHysteresis=2 EngineLoss=20 OilLoss=20 ChargeAirRise=25
+// have no number for the oil and its exchanger. FanRpm keeps the code's too, which only the sound goes by. Z: the Webasto
+// 35 kW (HeaterPower; the papers give no power: a Thermo 300 or 350, 30 or 35 kW by the batch, fed from the fuel
+// tank and the 24 V of the batteries)
+Cooling: WaterShare=0.2669 OilShare=0.1567 FuelHeat=42.8e6 EngineCapacity=5.16e6 OilCapacity=0.58e6 OilWaterCapacity=1.62e6 EngineRadiator=24000 OilRadiator=250000 FanFlow=80 NaturalFlow=2 RamFlow=0 FanPower=52.25 FanTime=4 RatedRpm=1800 WaterShutterTemperature=88 WaterFanFullTemperature=95 OilThermostat=Water OilShutterTemperature=48 OilFanFullTemperature=53 HydrostaticFan=Yes ShutterHysteresis=2 HeaterPower=35 WaterThermostatOpen=79 WaterThermostatFull=92 StandingFlow=0 BlockOilConductance=300 EngineLoss=200 OilLoss=20 ChargeAirRise=25
 
 // the drive. I: the envelope of the tractive effort at the rims F0 [kN] + Fslope [kN per km/h] * v, then Pwheel [kW]
 // (they meet at 27.08 km/h). A: the converters 0.985 (EtaConv, Z-06); the DC link behind a diode rectifier, 1800 V at
@@ -252,8 +275,11 @@ TraxxBrakeDiscs: Rings=16 OuterDiameter=1.04 InnerDiameter=0.66 Thickness=0.025 
 // model's own (Z-28) up to 10 km/h: 0.6 of a dry rail at rest, where the start on a dry rail is decided (W15), 0.9 of a
 // wet one at 10 km/h, the speed of its wet rail (W16); from 20 km/h on that of the dry rail of the Polach: line, which
 // is more there (its peak moves with the speed, the creep being the slip over the speed). the control doesn't see the
-// rail; the dry rail of the Polach: line gives the most at 0.27 km/h at rest and at 0.64 km/h at 10 km/h
-TraxxSlipControl: SlipTarget=0.85 SlipGain=1.5 SlipRecovery=0.10 SlipLeast=0.05 SandSlip=1.5 SandRelease=0.98 SandHold=3 SandMaxSpeed=60
+// rail; the dry rail of the Polach: line gives the most at 0.27 km/h at rest and at 0.64 km/h at 10 km/h. A (the
+// operating manual of the E186 D-A-PL, table 3-10): the switch of the sand at automatic (the switch of the automatic
+// sanding of the cab) sands at the rapid, the emergency and the automatic braking, at any speed: Z, with the brake pipe
+// under 2.5 bar, under the 3.4 bar of the full service brake (SandPipe [bar])
+TraxxSlipControl: SlipTarget=0.85 SlipGain=1.5 SlipRecovery=0.10 SlipLeast=0.05 SandSlip=1.5 SandRelease=0.98 SandHold=3 SandMaxSpeed=60 SandPipe=2.5
 0 0.6
 10 0.9
 20 0.91

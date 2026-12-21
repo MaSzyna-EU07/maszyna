@@ -78,6 +78,7 @@ void physics::br285::SlipController::Update(Inputs const &in)
 		share[bogie] = std::clamp(share[bogie] + change * in.dt, config.leastShare, 1.0);
 	}
 	updateSand(in);
+	emergencySand = config.sandPipe > 0.0 && in.brakePipePressure < config.sandPipe;
 }
 
 void physics::br285::SlipController::updateSand(Inputs const &in)
