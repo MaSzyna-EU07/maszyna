@@ -478,6 +478,16 @@ struct catenary_editor
 	// power page: the power sources of the scenery (tractionpowersource) placed and edited, the section insulators of the chains with
 	// their power sources before and after
 	void render_catenary_power_ui();
+	// the pieces of render_catenary_power_ui
+	void render_power_substations();
+	void render_power_place_buttons();
+	void render_insulator_name(std::size_t const chain, catenary::chain const &data, catenary_insulator_mark const &mark);
+	void catenary_insulator_select(std::size_t const chain, catenary_insulator_mark const &mark);
+	void render_insulator_disconnector(std::size_t const chain, catenary::chain const &data, catenary_insulator_mark const &mark);
+	void render_insulator_power(std::size_t const chain, catenary::chain const &data, catenary_insulator_mark const &mark, std::size_t const k);
+	void render_power_insulator(std::size_t const chain, catenary::chain const &data, catenary_insulator_mark const &mark, std::size_t const k);
+	void render_power_insulators(std::size_t const insulators);
+	void render_power_disconnectors();
 	void catenary_power_place(glm::dvec3 const &Point);
 	// picking the poles of the earthing given up (Esc)
 	void catenary_earthing_finish();

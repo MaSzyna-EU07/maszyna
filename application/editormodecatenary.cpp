@@ -8300,6 +8300,228 @@ void substation_fields(std::size_t const Index, std::string &Status, substation_
 }
 } // namespace
 
+// podstacje i kabiny nowej sieci (wpisy "substation" w pliku sieci); stare "tractionpowersource" scenerie dalej czytają, ale edytor
+// ich już nie stawia (użytkownik 2026-11-30)
+void catenary_editor::render_power_substations()
+{
+	auto &tool{m_catenary};
+	ImGui::TextWrapped("%s", STR_C("New sceneries: the chains take the name of a substation as their power source; each feeder goes into the catenary through a disconnector with the feeder cable and has its own high-speed breaker"));
+	for (std::size_t index = 0; index < catenary_substation_size(); ++index)
+	{
+		substation_place moving{tool.power_moving ? tool.substation_moving : -1, tool.selected};
+		substation_fields(index, tool.status, moving);
+		if (moving.toggled)
+		{
+			tool.power_moving = moving.index >= 0;
+			tool.substation_moving = moving.index;
+			tool.power_placing = false;
+			tool.status = tool.power_moving ? STR("LMB on the map: the substation goes there") : std::string{};
+		}
+	}
+	render_power_place_buttons();
+}
+
+// a new substation or section cabin: LMB on the map
+void catenary_editor::render_power_place_buttons()
+{
+	auto &tool{m_catenary};
+	for (auto const cabin : {false, true})
+	{
+		if (cabin)
+			ImGui::SameLine();
+		auto const active{tool.power_placing && tool.power_cabin == cabin};
+		auto label{cabin ? STR("New section cabin: LMB on the map") : STR("New substation: LMB on the map")};
+		if (active)
+			label = STR("Stop placing (Esc)");
+		if (ImGui::Button(label.c_str()))
+		{
+			tool.power_placing = false == active;
+			tool.power_cabin = cabin;
+			tool.power_moving = false;
+			tool.substation_moving = -1;
+			tool.status = tool.power_placing ? STR("LMB where it stands: it goes there with feeders 10, 20, 30, 40") : std::string{};
+		}
+	}
+}
+
+// the name of a section insulator (the user 2026-12-13), only to tell them apart
+void catenary_editor::render_insulator_name(std::size_t const chain, catenary::chain const &data, catenary_insulator_mark const &mark)
+{
+	auto &tool{m_catenary};
+	auto const &named{data.insulators[mark.insulator].name};
+	std::array<char, 64> name{};
+	*std::format_to_n(name.data(), static_cast<std::ptrdiff_t>(name.size()) - 1, "{}", named.c_str()).out = '\0';
+	ImGui::SetNextItemWidth(140.0f);
+	if (ImGui::InputTextWithHint("##insulatorname", STR_C("name"), name.data(), name.size(), ImGuiInputTextFlags_EnterReturnsTrue) && named != name.data())
+	{
+		if (std::string_view{name.data()}.find_first_of(" \t;\"") != std::string_view::npos)
+			tool.status = STR("The name of a section insulator can't have a space, ';' or quotes");
+		else
+		{
+			auto changed{data};
+			changed.insulators[mark.insulator].name = name.data();
+			catenary_chain_update(chain, changed);
+		}
+	}
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("%s", STR_C("The name of the section insulator, only to tell it apart on the lists; Enter takes it"));
+}
+
+// the pole before the insulator selected
+void catenary_editor::catenary_insulator_select(std::size_t const chain, catenary_insulator_mark const &mark)
+{
+	for (std::size_t other = 0; other < catenary_scene_size(); ++other)
+		if (auto const *pole{catenary_scene_get(other)}; pole != nullptr && pole->name == mark.after && catenary_scene_file_of(other) == catenary_chain_file(chain))
+		{
+			catenary_select(static_cast<int>(other));
+			break;
+		}
+}
+
+// a disconnector across this insulator: from the pole before it to the next one of the chain
+void catenary_editor::render_insulator_disconnector(std::size_t const chain, catenary::chain const &data, catenary_insulator_mark const &mark)
+{
+	auto &tool{m_catenary};
+	auto const listed{std::ranges::find(data.suspensions, mark.after)};
+	auto const file{catenary_chain_file(chain)};
+	auto exists{false};
+	for (std::size_t other = 0; other < catenary_disconnector_size(); ++other)
+		if (auto const *item{catenary_disconnector_get(other)}; item != nullptr && catenary_disconnector_file(other) == file && item->from_chain == data.name && item->from_point == mark.after)
+			exists = true;
+	if (exists || listed == data.suspensions.end() || listed + 1 == data.suspensions.end())
+		return;
+	ImGui::SameLine();
+	if (ImGui::SmallButton(STR_C("Disconnector")))
+	{
+		catenary::disconnector item;
+		item.name = catenary_scene_new_disconnector_name(file);
+		item.from_chain = data.name;
+		item.from_point = mark.after;
+		item.to_chain = data.name;
+		item.to_point = *(listed + 1);
+		tool.disconnector_selected = static_cast<int>(catenary_disconnector_add(file, item));
+		tool.status = format(STR_C("Disconnector %s across the insulator after %s, closed: the section after it now takes power only through it"), item.name.c_str(), mark.after.c_str());
+	}
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("%s", STR_C("A disconnector across this insulator (no model yet): closed - both sides connected, open - the section after it without power even with the same power source"));
+}
+
+// the power sources before and after the insulator
+void catenary_editor::render_insulator_power(std::size_t const chain, catenary::chain const &data, catenary_insulator_mark const &mark, std::size_t const k)
+{
+	auto &tool{m_catenary};
+	ImGui::PushItemWidth(120.0f);
+	char before[64]{};
+	char after[64]{};
+	*std::format_to_n(before, sizeof(before) - 1, "{}", mark.power_before.c_str()).out = '\0';
+	*std::format_to_n(after, sizeof(after) - 1, "{}", mark.power_after.c_str()).out = '\0';
+	if (k == 0)
+	{
+		// before the first one: the power source of the chain
+		if (catenary_power_combo(STR_C("Before"), before, sizeof(before)))
+		{
+			auto changed{data};
+			changed.power = before;
+			tool.undo.emplace_back(++tool.group, true, chain, std::nullopt, data, false);
+			catenary_chain_update(chain, changed);
+		}
+	}
+	else
+		ImGui::TextUnformatted(format(STR_C("Before: %s"), mark.power_before.empty() ? "-" : mark.power_before.c_str()).c_str());
+	ImGui::SameLine();
+	if (catenary_power_combo(STR_C("After"), after, sizeof(after)))
+	{
+		auto changed{*catenary_chain_get(chain)};
+		if (mark.insulator < changed.insulators.size())
+		{
+			changed.insulators[mark.insulator].power = after;
+			tool.undo.emplace_back(++tool.group, true, chain, std::nullopt, *catenary_chain_get(chain), false);
+			catenary_chain_update(chain, changed);
+		}
+	}
+	ImGui::PopItemWidth();
+}
+
+// one section insulator of a chain
+void catenary_editor::render_power_insulator(std::size_t const chain, catenary::chain const &data, catenary_insulator_mark const &mark, std::size_t const k)
+{
+	ImGui::PushID(static_cast<int>(chain * 1000 + mark.insulator));
+	render_insulator_name(chain, data, mark);
+	ImGui::SameLine();
+	ImGui::TextUnformatted(format(STR_C("%s, after %s (%s)"), data.name.c_str(), mark.after.c_str(), mark.kind.c_str()).c_str());
+	ImGui::SameLine();
+	if (ImGui::SmallButton(STR_C("Select")))
+		catenary_insulator_select(chain, mark);
+	render_insulator_disconnector(chain, data, mark);
+	render_insulator_power(chain, data, mark, k);
+	ImGui::PopID();
+}
+
+// the section insulators of the chains: the power sources before and after each
+void catenary_editor::render_power_insulators(std::size_t const insulators)
+{
+	auto &tool{m_catenary};
+	auto any{false};
+	ImGui::SetNextItemWidth(200.0f);
+	ImGui::InputTextWithHint("##insulatorfilter", STR_C("filter: chain, pole, name"), tool.insulator_filter.data(), tool.insulator_filter.size());
+	std::string_view const filter{tool.insulator_filter.data()};
+	// a long list scrolls in a window of its own (the user 2026-12-13)
+	auto const scrolled{insulators > 6};
+	if (scrolled)
+		ImGui::BeginChild("##insulators", ImVec2(0.0f, 260.0f), true);
+	for (std::size_t chain = 0; chain < catenary_chain_size(); ++chain)
+	{
+		auto const *data{catenary_chain_get(chain)};
+		if (data == nullptr)
+			continue;
+		auto const marks{catenary_chain_insulators(chain)};
+		for (std::size_t k = 0; k < marks.size(); ++k)
+		{
+			auto const &mark{marks[k]};
+			any = true;
+			auto const &named{data->insulators[mark.insulator].name};
+			if (false == filter.empty() && data->name.find(filter) == std::string::npos && mark.after.find(filter) == std::string::npos && named.find(filter) == std::string::npos)
+				continue;
+			render_power_insulator(chain, *data, mark, k);
+		}
+	}
+	if (scrolled)
+		ImGui::EndChild();
+	if (false == any)
+		ImGui::TextDisabled("%s", STR_C("No section insulators yet (set on the poles page, in the chain of the pole before it)"));
+}
+
+// the disconnectors (the user 2026-11-21): their state in the current circuit, no models yet
+void catenary_editor::render_power_disconnectors()
+{
+	auto &tool{m_catenary};
+	render_new_disconnector();
+	ImGui::SetNextItemWidth(200.0f);
+	ImGui::InputTextWithHint("##disconnectorfilter", STR_C("filter: name, number, chain"), tool.disconnector_filter.data(), tool.disconnector_filter.size());
+	std::vector<std::size_t> shown;
+	std::string_view const filter{tool.disconnector_filter.data()};
+	for (std::size_t index = 0; index < catenary_disconnector_size(); ++index)
+	{
+		auto const *data{catenary_disconnector_get(index)};
+		if (data == nullptr)
+			continue;
+		auto const matches = [&filter](std::string_view const Text) { return Text.find(filter) != std::string::npos; };
+		if (false == filter.empty() && false == matches(data->name) && false == matches(data->number) && false == matches(data->from_chain) && false == matches(data->to_chain))
+			continue;
+		shown.push_back(index);
+	}
+	// a long list scrolls in a window of its own (the user 2026-12-13: hundreds of them on a long line)
+	auto const scrolled{shown.size() > 6};
+	if (scrolled)
+		ImGui::BeginChild("##disconnectors", ImVec2(0.0f, 320.0f), true);
+	for (auto const index : shown)
+		render_disconnector_row(index, *catenary_disconnector_get(index));
+	if (scrolled)
+		ImGui::EndChild();
+	if (catenary_disconnector_size() == 0)
+		ImGui::TextDisabled("%s", STR_C("No disconnectors yet: \"New disconnector\" above, or \"Disconnector\" at a section insulator"));
+}
+
 void catenary_editor::render_catenary_power_ui()
 {
 	auto &tool{m_catenary};
@@ -8307,190 +8529,18 @@ void catenary_editor::render_catenary_power_ui()
 	// podstacje i kabiny nowej sieci (wpisy "substation" w pliku sieci); stare "tractionpowersource" scenerie dalej czytają, ale edytor
 	// ich już nie stawia (użytkownik 2026-11-30)
 	if (ImGui::CollapsingHeader(STR_C("Substations and section cabins of the catenary"), ImGuiTreeNodeFlags_DefaultOpen))
-	{
-		ImGui::TextWrapped("%s", STR_C("New sceneries: the chains take the name of a substation as their power source; each feeder goes into the catenary through a disconnector with the feeder cable and has its own high-speed breaker"));
-		for (std::size_t index = 0; index < catenary_substation_size(); ++index)
-		{
-			substation_place moving{tool.power_moving ? tool.substation_moving : -1, tool.selected};
-			substation_fields(index, tool.status, moving);
-			if (moving.toggled)
-			{
-				tool.power_moving = moving.index >= 0;
-				tool.substation_moving = moving.index;
-				tool.power_placing = false;
-				tool.status = tool.power_moving ? STR("LMB on the map: the substation goes there") : std::string{};
-			}
-		}
-		for (auto const cabin : {false, true})
-		{
-			if (cabin)
-				ImGui::SameLine();
-			auto const active{tool.power_placing && tool.power_cabin == cabin};
-			auto label{cabin ? STR("New section cabin: LMB on the map") : STR("New substation: LMB on the map")};
-			if (active)
-				label = STR("Stop placing (Esc)");
-			if (ImGui::Button(label.c_str()))
-			{
-				tool.power_placing = false == active;
-				tool.power_cabin = cabin;
-				tool.power_moving = false;
-				tool.substation_moving = -1;
-				tool.status = tool.power_placing ? STR("LMB where it stands: it goes there with feeders 10, 20, 30, 40") : std::string{};
-			}
-		}
-	}
+		render_power_substations();
 	// the section insulators of the chains: the power sources before and after each
 	std::size_t insulators{0};
 	for (std::size_t chain = 0; chain < catenary_chain_size(); ++chain)
 		if (catenary_chain_get(chain) != nullptr)
 			insulators += catenary_chain_insulators(chain).size();
 	if (ImGui::CollapsingHeader(format("%s (%zu)###insulators", STR_C("Section insulators"), insulators).c_str(), ImGuiTreeNodeFlags_DefaultOpen))
-	{
-		auto any{false};
-		ImGui::SetNextItemWidth(200.0f);
-		ImGui::InputTextWithHint("##insulatorfilter", STR_C("filter: chain, pole, name"), tool.insulator_filter.data(), tool.insulator_filter.size());
-		std::string_view const filter{tool.insulator_filter.data()};
-		// a long list scrolls in a window of its own (the user 2026-12-13)
-		auto const scrolled{insulators > 6};
-		if (scrolled)
-			ImGui::BeginChild("##insulators", ImVec2(0.0f, 260.0f), true);
-		for (std::size_t chain = 0; chain < catenary_chain_size(); ++chain)
-		{
-			auto const *data{catenary_chain_get(chain)};
-			if (data == nullptr)
-				continue;
-			auto const marks{catenary_chain_insulators(chain)};
-			for (std::size_t k = 0; k < marks.size(); ++k)
-			{
-				auto const &mark{marks[k]};
-				any = true;
-				auto const &named{data->insulators[mark.insulator].name};
-				if (false == filter.empty() && data->name.find(filter) == std::string::npos && mark.after.find(filter) == std::string::npos && named.find(filter) == std::string::npos)
-					continue;
-				ImGui::PushID(static_cast<int>(chain * 1000 + mark.insulator));
-				// its name (the user 2026-12-13), only to tell them apart
-				std::array<char, 64> name{};
-				*std::format_to_n(name.data(), static_cast<std::ptrdiff_t>(name.size()) - 1, "{}", named.c_str()).out = '\0';
-				ImGui::SetNextItemWidth(140.0f);
-				if (ImGui::InputTextWithHint("##insulatorname", STR_C("name"), name.data(), name.size(), ImGuiInputTextFlags_EnterReturnsTrue) && named != name.data())
-				{
-					if (std::string_view{name.data()}.find_first_of(" \t;\"") != std::string_view::npos)
-						tool.status = STR("The name of a section insulator can't have a space, ';' or quotes");
-					else
-					{
-						auto changed{*data};
-						changed.insulators[mark.insulator].name = name.data();
-						catenary_chain_update(chain, changed);
-					}
-				}
-				if (ImGui::IsItemHovered())
-					ImGui::SetTooltip("%s", STR_C("The name of the section insulator, only to tell it apart on the lists; Enter takes it"));
-				ImGui::SameLine();
-				ImGui::TextUnformatted(format(STR_C("%s, after %s (%s)"), data->name.c_str(), mark.after.c_str(), mark.kind.c_str()).c_str());
-				ImGui::SameLine();
-				if (ImGui::SmallButton(STR_C("Select")))
-				{
-					for (std::size_t other = 0; other < catenary_scene_size(); ++other)
-						if (auto const *pole{catenary_scene_get(other)}; pole != nullptr && pole->name == mark.after && catenary_scene_file_of(other) == catenary_chain_file(chain))
-						{
-							catenary_select(static_cast<int>(other));
-							break;
-						}
-				}
-				// a disconnector across this insulator: from the pole before it to the next one of the chain
-				{
-					auto const listed{std::ranges::find(data->suspensions, mark.after)};
-					auto const file{catenary_chain_file(chain)};
-					auto exists{false};
-					for (std::size_t other = 0; other < catenary_disconnector_size(); ++other)
-						if (auto const *item{catenary_disconnector_get(other)}; item != nullptr && catenary_disconnector_file(other) == file && item->from_chain == data->name && item->from_point == mark.after)
-							exists = true;
-					if (false == exists && listed != data->suspensions.end() && listed + 1 != data->suspensions.end())
-					{
-						ImGui::SameLine();
-						if (ImGui::SmallButton(STR_C("Disconnector")))
-						{
-							catenary::disconnector item;
-							item.name = catenary_scene_new_disconnector_name(file);
-							item.from_chain = data->name;
-							item.from_point = mark.after;
-							item.to_chain = data->name;
-							item.to_point = *(listed + 1);
-							tool.disconnector_selected = static_cast<int>(catenary_disconnector_add(file, item));
-							tool.status = format(STR_C("Disconnector %s across the insulator after %s, closed: the section after it now takes power only through it"), item.name.c_str(), mark.after.c_str());
-						}
-						if (ImGui::IsItemHovered())
-							ImGui::SetTooltip("%s", STR_C("A disconnector across this insulator (no model yet): closed - both sides connected, open - the section after it without power even with the same power source"));
-					}
-				}
-				ImGui::PushItemWidth(120.0f);
-				char before[64]{};
-				char after[64]{};
-				*std::format_to_n(before, sizeof(before) - 1, "{}", mark.power_before.c_str()).out = '\0';
-				*std::format_to_n(after, sizeof(after) - 1, "{}", mark.power_after.c_str()).out = '\0';
-				if (k == 0)
-				{
-					// before the first one: the power source of the chain
-					if (catenary_power_combo(STR_C("Before"), before, sizeof(before)))
-					{
-						auto changed{*data};
-						changed.power = before;
-						tool.undo.emplace_back(++tool.group, true, chain, std::nullopt, *data, false);
-						catenary_chain_update(chain, changed);
-					}
-				}
-				else
-					ImGui::TextUnformatted(format(STR_C("Before: %s"), mark.power_before.empty() ? "-" : mark.power_before.c_str()).c_str());
-				ImGui::SameLine();
-				if (catenary_power_combo(STR_C("After"), after, sizeof(after)))
-				{
-					auto changed{*catenary_chain_get(chain)};
-					if (mark.insulator < changed.insulators.size())
-					{
-						changed.insulators[mark.insulator].power = after;
-						tool.undo.emplace_back(++tool.group, true, chain, std::nullopt, *catenary_chain_get(chain), false);
-						catenary_chain_update(chain, changed);
-					}
-				}
-				ImGui::PopItemWidth();
-				ImGui::PopID();
-			}
-		}
-		if (scrolled)
-			ImGui::EndChild();
-		if (false == any)
-			ImGui::TextDisabled("%s", STR_C("No section insulators yet (set on the poles page, in the chain of the pole before it)"));
-	}
+		render_power_insulators(insulators);
 	// the disconnectors (the user 2026-11-21): their state in the current circuit, no models yet. An insulator with a disconnector
 	// is a break the disconnector bridges; without one, with the same power source on both sides, it stays connected as before
 	if (ImGui::CollapsingHeader(format("%s (%zu)###disconnectors", STR_C("Disconnectors"), catenary_disconnector_size()).c_str(), ImGuiTreeNodeFlags_DefaultOpen))
-	{
-		render_new_disconnector();
-		ImGui::SetNextItemWidth(200.0f);
-		ImGui::InputTextWithHint("##disconnectorfilter", STR_C("filter: name, number, chain"), tool.disconnector_filter.data(), tool.disconnector_filter.size());
-		std::vector<std::size_t> shown;
-		std::string_view const filter{tool.disconnector_filter.data()};
-		for (std::size_t index = 0; index < catenary_disconnector_size(); ++index)
-		{
-			auto const *data{catenary_disconnector_get(index)};
-			if (data == nullptr)
-				continue;
-			auto const matches = [&filter](std::string_view const Text) { return Text.find(filter) != std::string::npos; };
-			if (false == filter.empty() && false == matches(data->name) && false == matches(data->number) && false == matches(data->from_chain) && false == matches(data->to_chain))
-				continue;
-			shown.push_back(index);
-		}
-		// a long list scrolls in a window of its own (the user 2026-12-13: hundreds of them on a long line)
-		auto const scrolled{shown.size() > 6};
-		if (scrolled)
-			ImGui::BeginChild("##disconnectors", ImVec2(0.0f, 320.0f), true);
-		for (auto const index : shown)
-			render_disconnector_row(index, *catenary_disconnector_get(index));
-		if (scrolled)
-			ImGui::EndChild();
-		if (catenary_disconnector_size() == 0)
-			ImGui::TextDisabled("%s", STR_C("No disconnectors yet: \"New disconnector\" above, or \"Disconnector\" at a section insulator"));
-	}
+		render_power_disconnectors();
 }
 
 // one disconnector of the Power page: folded to a line (name, number, state, its ends), unfolded with all its settings
