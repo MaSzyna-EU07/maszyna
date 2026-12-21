@@ -394,8 +394,8 @@ class DefinitionReader
 
 struct DefinitionsByKey
 {
-	std::map<std::string, std::vector<std::string>> contents;
-	std::map<std::string, std::pair<char const *, bool>> kinds; // the kind of a key, and whether it is a name
+	std::map<std::string, std::vector<std::string>, std::less<>> contents;
+	std::map<std::string, std::pair<char const *, bool>, std::less<>> kinds; // the kind of a key, and whether it is a name
 };
 
 DefinitionsByKey byKey(std::string_view text)
@@ -448,7 +448,7 @@ std::vector<ChangeCount> inOrder(std::vector<ChangeCount> counts)
 // the files a step back to a version may touch: those of the journal and those waiting for a version
 std::vector<std::string> restoreNames(fs::path const &scenario)
 {
-	std::set<std::string> names;
+	std::set<std::string, std::less<>> names;
 	for (auto const &item : Entries(scenario))
 		names.insert(item.files.begin(), item.files.end());
 	for (auto &name : Waiting(scenario))
@@ -709,7 +709,7 @@ std::vector<ChangeCount> Compare(std::string_view older, std::string_view newer)
 {
 	auto const before{byKey(older)};
 	auto const after{byKey(newer)};
-	std::map<std::string, ChangeCount> counts;
+	std::map<std::string, ChangeCount, std::less<>> counts;
 	auto const count = [&counts, &before, &after](std::string const &key, std::pair<char const *, bool> const &kind) {
 		auto &total{counts[kind.first]};
 		total.kind = kind.first;
