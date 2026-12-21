@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "model/vertex.h"
 #include "scene/prefabblocks.h"
+#include "scene/sharedcache.h"
 #include "world/worldlogiccache.h"
 
 #include <algorithm>
@@ -728,14 +729,16 @@ std::string Reader::Open( std::string const &Filename, std::uint64_t const Engin
 
     std::scoped_lock lock { m_mutex };
     m_sections.clear();
-    m_filename = Filename;
-    m_input.open( Filename, std::ios::binary );
+    // the file of the scenario may stand for a shared one (scene/sharedcache.h)
+    auto const content { shared_cache::Resolve( Filename, Engine, Source ) };
+    m_filename = content.file;
+    m_input.open( m_filename, std::ios::binary );
     if( false == m_input.is_open() ) { return "there's no file"; }
     if( auto const failure { m_reader.open( m_input ) }; false == failure.empty() ) {
         m_input.close();
         return failure;
     }
-    if( false == m_reader.current( Engine, Source ) ) {
+    if( false == m_reader.current( Engine, content.source ) ) {
         m_input.close();
         return "it was made by another build or from other sources";
     }

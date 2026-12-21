@@ -65,6 +65,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/worldimport.h"
 #include "editor/editorTerrainStreamer.hpp"
 #include "scene/heightlayer.h"
+#include "scene/sharedcache.h"
 #include "physics/vehicle.h"
 #include "utilities/mappedfile.h"
 #include "simulation/logicregions.h"
@@ -834,11 +835,14 @@ storeShapeCache( deserializer_state &Loading, std::uint64_t const Engine, std::u
         return;
     }
     Loading.cachefiles.emplace_back( filename );
+    // and the shared file it stands for (scene/sharedcache.h)
+    Loading.cachefiles.emplace_back( Loading.shapes->FileName() );
     if( true == Loading.scratchpad.binary.terrain_heights ) {
         auto const heights { scene::height_layer::FileName( Global.asCurrentSceneryPath, Loading.scenariofile, chosentrainsets ) };
         using enum scene::basic_region::HeightsStored;
         if( auto const stored { Region->StoreHeights( heights, Heightsengine, Loading.logicsource, heightLayerTerrain() ) }; stored == written ) {
             Loading.cachefiles.emplace_back( heights );
+            Loading.cachefiles.emplace_back( scene::shared_cache::Resolve( FileOnDisk( heights ), Heightsengine, Loading.logicsource ).file );
         }
         else if( stored == failed ) {
             // the replay goes on without it, but the package would be missing it

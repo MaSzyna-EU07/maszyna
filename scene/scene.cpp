@@ -25,6 +25,7 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/sceneterrain.h"
 #include "scene/shapeblocks.h"
 #include "scene/heightlayer.h"
+#include "scene/sharedcache.h"
 #include "scene/grassclumps.h"
 #include "scene/grassground.h"
 #include "world/TrackRails.h"
@@ -3030,11 +3031,14 @@ basic_region::StoreShapes( std::string const &Filename, std::uint64_t const Engi
     WholeShapeBlockPacker packer { sections, order, materials, usedPrefabs, shapeSpill.get(), terrainSpill.get() };
     auto const pack = [ &packer ]( std::size_t const Index, world_cache::PackedTile &Packed ) { return packer.Pack( Index, Packed ); };
     std::vector<gfx::CompactMesh> const noPrefabs;
-    shape_blocks::FileHead const head { materials.names.names, Engine, Source, ( usedPrefabs != nullptr ? usedPrefabs->meshes : noPrefabs ) };
-    auto const error { region_file::write_through_temporary( FileOnDiskToWrite( Filename ), [ &table, &order, &head, &pack ]( std::ostream &Output ) {
+    // kept in a file shared by the scenarios which make the same one (scene/sharedcache.h), stamped with its key there rather than with
+    // the source hash, which the file of the scenario, its index, holds
+    shape_blocks::FileHead const head { materials.names.names, Engine, 0, ( usedPrefabs != nullptr ? usedPrefabs->meshes : noPrefabs ) };
+    std::string shared;
+    auto const error { shared_cache::Write( FileOnDiskToWrite( Filename ), Source, [ &table, &order, &head, &pack ]( std::ostream &Output ) {
         if( auto const failure { shape_blocks::Write( Output, table, order, head, pack ) }; false == failure.empty() ) {
             throw std::runtime_error( failure );
-        } } ) };
+        } }, shared ) };
     if( false == packer.Failure().empty() ) {
         ErrorLog( std::format( "Bad shape cache: \"{}\" couldn't be written: {}", Filename, packer.Failure() ) );
         return false;
@@ -3046,6 +3050,7 @@ basic_region::StoreShapes( std::string const &Filename, std::uint64_t const Engi
     WriteLog( std::format( "Shape cache written: \"{}\", {} sections, {} shapes welded into {} vertices, {} left out as not whole finite triangles, in {} ms",
         Filename, sections.size(), packer.Counts().shapes, packer.Counts().welded, packer.Counts().refused,
         std::chrono::duration_cast<std::chrono::milliseconds>( std::chrono::steady_clock::now() - start ).count() ) );
+    WriteLog( std::format( "Shape cache: \"{}\" stands for the shared file \"{}\"", Filename, shared ) );
     if( usedPrefabs != nullptr ) {
         WriteLog( std::format( "Shape cache: {} prefabs of the {} geometries of template instances, placed {} times (world.terrain.prefabs)",
             usedPrefabs->meshes.size(), prefabLibrary.Size(), packer.Counts().placed ) );
@@ -3164,10 +3169,12 @@ basic_region::StoreHeights( std::string const &Filename, std::uint64_t const Eng
         return HeightsStored::nothing;
     }
     height_layer::Summary summary;
-    auto const error { region_file::write_through_temporary( FileOnDiskToWrite( Filename ), [ &surfaces, &Terrain, &names, Engine, Source, &summary ]( std::ostream &Output ) {
-        if( auto const failure { height_layer::Write( Output, surfaces, Terrain, names.names, Engine, Source, summary ) }; false == failure.empty() ) {
+    // shared as the cache of the shapes is (scene/sharedcache.h)
+    std::string shared;
+    auto const error { shared_cache::Write( FileOnDiskToWrite( Filename ), Source, [ &surfaces, &Terrain, &names, Engine, &summary ]( std::ostream &Output ) {
+        if( auto const failure { height_layer::Write( Output, surfaces, Terrain, names.names, Engine, 0, summary ) }; false == failure.empty() ) {
             throw std::runtime_error( failure );
-        } } ) };
+        } }, shared ) };
     if( false == error.empty() ) {
         ErrorLog( std::format( "Bad height layer: \"{}\" couldn't be written: {}", Filename, error ) );
         return HeightsStored::failed;
@@ -3179,6 +3186,7 @@ basic_region::StoreHeights( std::string const &Filename, std::uint64_t const Eng
     WriteLog( std::format( "Height layer written: \"{}\", {} shapes of terrain files, {} heightmap chunks; tiles of the levels {} to {}: {}, {} of the finest with holes; {:.1f} km² covered, {:.1f} MB, in {} ms",
         Filename, surfaces.size(), Terrain.chunks.size(), height_layer::finestLevel, height_layer::coarsestLevel, levels, summary.holes, summary.area,
         summary.bytes / ( 1024.0 * 1024.0 ), std::chrono::duration_cast<std::chrono::milliseconds>( std::chrono::steady_clock::now() - start ).count() ) );
+    WriteLog( std::format( "Height layer: \"{}\" stands for the shared file \"{}\"", Filename, shared ) );
     return HeightsStored::written;
 }
 
