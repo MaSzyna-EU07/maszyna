@@ -86,7 +86,7 @@ void save(std::filesystem::path const &Path, std::span<std::byte const> Data) {
 
 
 
-std::string scratch_pack(std::string const &Name, std::function<void(std::filesystem::path const &)> const &Prepare) {
+template <typename Prepare_> std::string scratch_pack(std::string const &Name, Prepare_ const &Prepare) {
 	auto const folder{std::filesystem::path{EU07_UNIT_TESTS_SCRATCH} / Name};
 	std::filesystem::remove_all(folder);
 	std::filesystem::create_directories(folder);
