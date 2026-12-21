@@ -8094,13 +8094,12 @@ bool chain_combo(std::string_view const File, std::string &Chain, std::string &P
 			auto const *chain{catenary_chain_get(k)};
 			if (chain == nullptr || catenary_chain_file(k) != File || chain->suspensions.empty())
 				continue;
-			if (ImGui::Selectable(chain->name.c_str(), chain->name == Chain))
-			{
-				Chain = chain->name;
-				if (std::ranges::find(chain->suspensions, Point) == chain->suspensions.end())
-					Point = chain->suspensions.front();
-				changed = true;
-			}
+			if (false == ImGui::Selectable(chain->name.c_str(), chain->name == Chain))
+				continue;
+			Chain = chain->name;
+			if (std::ranges::find(chain->suspensions, Point) == chain->suspensions.end())
+				Point = chain->suspensions.front();
+			changed = true;
 		}
 		ImGui::EndCombo();
 	}
