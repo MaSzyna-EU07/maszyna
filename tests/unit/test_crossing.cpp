@@ -149,6 +149,23 @@ bool convex_outline(std::vector<glm::dvec2> const &Hole)
 	return convex;
 }
 
+// the holes of a crossing of the Type on an embankment of the Height, at the Angle, are convex, when it is built at all
+void check_convex_holes(int const Type, double const Angle, double const Height)
+{
+	auto const site{embankment(Height, Angle)};
+	crossing::options options;
+	options.type = static_cast<crossing::kind>(Type);
+	options.clearance = 4.0;
+	auto const made{crossing::build(site, options)};
+	if (false == made.built)
+		return;
+	for (auto const &hole : made.holes)
+	{
+		REQUIRE(hole.size() >= 3);
+		CHECK(convex_outline(hole));
+	}
+}
+
 } // namespace
 
 TEST_CASE("crossing: every kind is built on a high embankment, its holes over a floor of its own")
@@ -245,20 +262,7 @@ TEST_CASE("crossing: the holes are convex, so the ground laid round them is cut 
 	for (int type = 0; type < static_cast<int>(crossing::kind::count); ++type)
 		for (auto const angle : {90.0, 70.0, 55.0})
 			for (auto const height : {6.5, 9.0})
-			{
-				auto const site{embankment(height, angle)};
-				crossing::options options;
-				options.type = static_cast<crossing::kind>(type);
-				options.clearance = 4.0;
-				auto const made{crossing::build(site, options)};
-				if (false == made.built)
-					continue;
-				for (auto const &hole : made.holes)
-				{
-					REQUIRE(hole.size() >= 3);
-					CHECK(convex_outline(hole));
-				}
-			}
+				check_convex_holes(type, angle, height);
 }
 
 TEST_CASE("crossing: the earth heaped along a structure starts on it and ends in the terrain")
