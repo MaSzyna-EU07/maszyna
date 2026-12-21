@@ -200,7 +200,7 @@ void join_long_links(area &Result, std::unordered_set<TTrack const *> &Known)
 						Result.plain.push_back(track);
 				continue;
 			}
-		if (std::none_of(line.tracks.begin(), line.tracks.end(), [&](TTrack const *Track) { return Known.count(Track) > 0; }))
+		if (std::ranges::none_of(line.tracks, [&Known](TTrack const *Track) { return Known.contains(Track); }))
 			Result.exits.push_back(std::move(line));
 	}
 }
@@ -1133,11 +1133,11 @@ std::vector<unit> numbering(layout const &Layout, bool const Reversed)
 	std::vector<unit> result;
 	for (auto *track : Layout.switches)
 	{
-		if (track->eType == tt_Table || taken.count(track) > 0)
+		if (track->eType == tt_Table || taken.contains(track))
 			continue;
 		result.push_back(unit_of(Layout, *track, members, taken));
 	}
-	std::stable_sort(result.begin(), result.end(), [&](unit const &A, unit const &B) { return Reversed ? A.chainage > B.chainage : A.chainage < B.chainage; });
+	std::ranges::stable_sort(result, [Reversed](unit const &A, unit const &B) { return Reversed ? A.chainage > B.chainage : A.chainage < B.chainage; });
 	return result;
 }
 
@@ -1341,7 +1341,7 @@ std::vector<std::string> track_numbers(layout const &Layout, std::vector<circuit
 {
 	std::unordered_set<TTrack const *> const main(Layout.main.begin(), Layout.main.end());
 	std::unordered_set<TTrack const *> const second(Layout.second.begin(), Layout.second.end());
-	auto const on = [&](circuit const &Circuit, std::unordered_set<TTrack const *> const &Tracks) { return std::ranges::any_of(Circuit.tracks, [&](TTrack const *Track) { return Tracks.count(Track) > 0; }); };
+	auto const on = [&](circuit const &Circuit, std::unordered_set<TTrack const *> const &Tracks) { return std::ranges::any_of(Circuit.tracks, [&](TTrack const *Track) { return Tracks.contains(Track); }); };
 	std::vector<std::size_t> axis;
 	std::vector<std::size_t> other;
 	std::vector<std::size_t> rest;
@@ -2044,7 +2044,7 @@ std::vector<step> way_on(TTrack const &Track, bool const Atend, std::unordered_s
 		if (Own.contains(next))
 		{
 			int path{0};
-			if (bool atend{false}; Taken.count(next) == 0 && end_at(*next, point, path, atend))
+			if (bool atend{false}; false == Taken.contains(next) && end_at(*next, point, path, atend))
 			{
 				best = current;
 				best.push_back({next, 0, atend});
