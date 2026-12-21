@@ -6072,6 +6072,18 @@ void catenary_editor::catenary_connect(std::size_t const To)
 }
 
 // what hangs on a span of a gantry: the drops on its beam and the cantilevers straight on its masts
+namespace
+{
+// the pole is one of the masts of the gantry (its type, at its point)
+bool gantry_mast_at(catenary::gantry const &gantry, catenary::suspension const &data, glm::dvec3 const &point)
+{
+	for (int k = 0; k < 2; ++k)
+		if (gantry.masts[k] == data.pole_type && glm::length(plan_of(point) - plan_of(glm::dvec3{gantry.points[k][0], 0.0, gantry.points[k][2]})) < 0.1)
+			return true;
+	return false;
+}
+} // namespace
+
 void catenary_editor::catenary_gantry_hangers(std::size_t const Gantry, std::vector<std::pair<std::size_t, catenary::suspension>> &Hangers) const
 {
 	glm::dvec3 from;
@@ -6090,12 +6102,8 @@ void catenary_editor::catenary_gantry_hangers(std::size_t const Gantry, std::vec
 		glm::dvec3 const point{data->pole[0], data->pole[1], data->pole[2]};
 		if (pole->gantry)
 		{
-			for (int k = 0; k < 2; ++k)
-				if (gantry->masts[k] == data->pole_type && glm::length(plan_of(point) - plan_of(glm::dvec3{gantry->points[k][0], 0.0, gantry->points[k][2]})) < 0.1)
-				{
-					Hangers.emplace_back(index, *data);
-					break;
-				}
+			if (gantry_mast_at(*gantry, *data, point))
+				Hangers.emplace_back(index, *data);
 			continue;
 		}
 		if (pole->drop.empty())
