@@ -794,6 +794,9 @@ class Vehicle
 	int LineContactorsPosition() const { return DieselCircuitInCharge() ? dieselMainCircuit->ContactorsPosition() : 1; }
 	// the master controller under that position: the line contactors aren't asked for yet
 	bool IsUnderLineContactorsPosition() const { return MainCtrlPowerPos() < LineContactorsPosition(); }
+	// the motors of that circuit brake the vehicle by themselves (its RheostaticBrake:, say): the dynamic brake of
+	// Engine: EDBrake then gives the effort only
+	bool DieselCircuitBrakes() const;
 	// for the tests: the main circuit set otherwise
 	DieselElectricMainCircuit *DieselCircuitForTest() { return dieselMainCircuit.Get(); }
 	// the shunt field relays by U/I of the generator, ShuntResistanceOn (physics/components/shuntresistancerelay.h)

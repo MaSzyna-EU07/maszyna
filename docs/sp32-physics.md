@@ -72,7 +72,8 @@ The numbers of `tests/unit/test_sp32.cpp`, on `docs/sp32_v1/sp32.fiz`, the motor
 | current standing on position 16 [A] | 2351 (2444 for a moment while notching up) | 2351 | 20.47 tf standing |
 | engine on positions 1 / 3 / 6 / 9 / 12 / 14 [kW] at 30 km/h | 239 / 307 / 425 / 562 / 719 / 834, on `LoadSchedule:` | | 957 kW at 1500 rpm |
 | engine on position 16 at 30 km/h [kW] | 882 (the alternator at its limit) | 861 | 957 |
-| rheostatic brake at 50 / 100 km/h [kN] | 124.6 / 62.3 | 122 / 64 | |
+| rheostatic brake at 30 / 50 / 100 km/h, full effort [kN] | 94.3 / 122.0 / 62.7, the resistors at 560 / 820 / 820 A | 94.9 / 122.3 / 63.8, 560 / 820 / 820 A | 820 A at the most (p. 101) |
+| rheostatic brake at 30 / 80 km/h, half the lever [kN] | 50.3 / 77.5 | 50.9 / 78.3 | |
 | brake cylinders on R under 50 / over 60 km/h [bar] | 4.2 / 6.0 at the full service braking (`LoPP=3.5`, see the `.fiz`) | | 4.2 / 6.0 +- 0.2 (p. 63) |
 | idling | 750 rpm, 9.2 kg/h | | 750 rpm |
 | heating on at idling | the revolutions sag to 726 rpm, then 850 rpm | 850 rpm | 850 rpm (vol. 2 p. 18) |
@@ -121,11 +122,42 @@ Alone from rest, a position a second: 60 km/h in 28 s, 98 km/h in 66 s, each sta
 - Past the last row (2168 A) the voltage stays at 332 V up to the 2351 A limit, as in the model; a characteristic that
   goes on falling would put the knee of the force a little lower than 10 km/h.
 
+## The rheostatic brake
+
+`RheostaticBrake:` (`sp32/rheostaticbrake.h`) is the brake of the manual (vol. 1A p. 101, 139): the armatures of each
+group of motors on a resistor of its own, the fields of the four motors in series on the alternator, the engine idling.
+
+- `Resistance` [ohm], of the resistor of a group. `FieldCurrent` [A], of the fields with the lever at its end; the lever
+  sets a share of it. `CurrentLimit` [A]: the feedback takes the fields down until no resistor carries more.
+  `SwitchDelay` [s]: the brake comes on that long after it was asked for, and the line contactors stay open that long
+  after it went off. `FanVoltage` [V], of a resistor, at which its fans run at their rated speed.
+- The current of a group is the electromotive force of its two motors (the flux of `TractionMotor:` at the current of the
+  fields, times their speed) on the resistor and the armatures at their temperature, less the drop of the brushes. The
+  moment of a motor is that of its current in the field and its losses, against the turning either way, so the force
+  falls to nothing with the speed by itself.
+- The alternator gives the current of the fields at the voltage of their four resistances; that is the load of the engine
+  while braking (a few tens of kW at most), and what `hvcurrent:` shows. `hvcurrent1:` and `hvcurrent2:` show the
+  currents of the two resistors.
+- The vehicle's dynamic brake (`Engine:` `EDBrake=Lever`) still decides when the brake may work (the line breaker closed,
+  the reverser set, the controller at 0, no fuse blown, no wheel slip) and gives the effort; with `RheostaticBrake:` it
+  no longer makes the force of `EDBrakeFmax` and `EDBrakePmax`. Those keys stay in the file for a build without the
+  section, and for the SP32 run with shunting or without its main circuit.
+- It needs both groups of motors in (the switch b22 on I + II), the engine running and the excitation not cut.
+
+Assumed, as no source gives them: `Resistance=1.159` (2 x 475 V at 820 A; Z-10 of the model), `FieldCurrent=820` (Z-11),
+`SwitchDelay=2` (Z-21, the time relays d18 and d19), `FanVoltage=950`. The article on the modernised 312D (TTS 11/2011)
+has none of them: it says only that a controlled rectifier was fitted there to get rid of the surges of current the
+residual magnetism of the alternator made at the change to braking, which is what the delay is for on the original.
+
+Not modelled: the relays e6 (the current of the fields), e16 (the voltage of the motors) and b49 (the air of the
+resistors), the 0.35 MPa of control air (b19), the heat of the resistors and of the motors while they brake, and the
+limit of the alternator at idling (the fields take under a tenth of what it can give there). The speed of the fans
+(`RheostaticBrake::FanSpeed()`) has no sound or animation yet.
+
 ## What stays with the parts MaSzyna already has
 
-- The rheostatic brake is the lever brake of `EDBrake=Lever` with the model's two numbers (138 kN up to 44 km/h, 1730 kW
-  over it), not a circuit of its own. The resistance of its resistors is in no source (Z-10). The manual also wants the
-  reverser against the direction of travel and 0.35 MPa of control air for it (p. 139); neither is checked.
+- The lever of the rheostatic brake is that of `EDBrake=Lever`: its 8 positions and how fast the effort follows them
+  (`EDBrakeRate`). The force is the circuit's, see "The rheostatic brake" below.
 - The cooling is the thermal model of MaSzyna; the model's rule "no more than position 6 under 60 °C" is the driver's duty
   in the manual and isn't enforced.
 - The compressor, the auxiliary alternator and the battery are MaSzyna's; their load on the engine is inside

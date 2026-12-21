@@ -87,9 +87,9 @@ Engine: EngineType=DieselElectric Trans=15:69 TransEff=0.975 nmax=38.33 Ftmax=20
 // MotorBlowersSpeed: 2850 rpm of the motors CE 180 MF (b p. 15, 107); MotorBlowersStartVelocity, MotorBlowersSustainTime:
 // they start with the current of the traction motors and stop 5 s after it, standing (a: the manual ties them to the
 // positions of the controller)
-// The rheostatic brake has no circuit of its own here: EDBrake is the lever brake of MaSzyna with what the model gives,
-// 138 kN at 44 km/h and 1730 kW at the rims over it, the current of the resistors held at 820 A (b p. 101). The
-// resistance of its resistors is in no source (a: 1.159 ohm a group), so these two numbers are an assumption
+// EDBrake=Lever: the 8 positions of the rheostatic brake on the shaft of the controller, EDBrakeRate how fast its effort
+// follows them (a). The force comes from RheostaticBrake: below. EDBrakeFmax, EDBrakePmax, EDBrakeV0 and EDBrakeV1 are
+// what a build without that section brakes by: 138 kN up to 44 km/h and 1730 kW at the rims over it
 
 Circuit: ImaxLo=1500 ImaxHi=1500
 // the overcurrent relays e7, e8 of the motor groups, set between 1000 and 1500 A (b p. 111), which the main circuit below
@@ -239,6 +239,17 @@ EmergencyContactor: Temperatures=Yes
 // the fault relay d20: no drive and the engine idling, the lamp h3 lit, with the water or the oil too hot (b p. 140-141).
 // Its other causes: the brake cylinders under pressure (b41) are the pressure switch of MaSzyna, the overcurrent relays
 // e7, e8 are in MotorGroups:; the pressure switch b32 of the air has no setting in the manual and is left out
+
+RheostaticBrake: Resistance=1.159 FieldCurrent=820 CurrentLimit=820 SwitchDelay=2 FanVoltage=950
+// the rheostatic brake (b p. 101, 139): the contactors c9, c10 put the armatures of each group on its resistor, the
+// fields of the four motors in series take their current from the alternator through c8, the engine idling. CurrentLimit:
+// the feedback holds the current of a resistor at 820 A (b p. 101). Resistance: of the resistor of a group, in no source
+// (a: 2 x 475 V, the greatest voltage of a motor, at 820 A). FieldCurrent: of the fields on the 8th position (a: the
+// current of the motor's continuous rating). SwitchDelay: of the time relays d18, d19 between driving and braking, whose
+// time the manual doesn't give (a). FanVoltage: the fans of the resistors run on the voltage of a part of them, 220 V at
+// their rated speed (b p. 106); taken as reached with the resistor at its 950 V (a).
+// Not here: the relays e6 (the current of the fields), e16 (the voltage of the motors) and b49 (the air of the resistors),
+// the 0.35 MPa of control air the contactors need (b19, b p. 139) and the heat of the resistors
 
 WiperList: Size=3 Angle=70 Default=0 Drive=Pneumatic MinPress=3.5
 0 0.0 0.0 0.0

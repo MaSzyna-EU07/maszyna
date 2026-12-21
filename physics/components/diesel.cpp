@@ -777,6 +777,11 @@ void physics::Vehicle::completeDieselCircuitDefinition()
 	}
 }
 
+bool physics::Vehicle::DieselCircuitBrakes() const
+{
+	return DieselCircuitInCharge() && dieselMainCircuit->HasOwnDynamicBrake();
+}
+
 bool physics::Vehicle::DieselCircuitInCharge() const
 {
 	return EIMCtrlType == 0 && false == ShuntMode && dieselMainCircuit && dieselMainCircuit->IsDefined();
@@ -820,6 +825,7 @@ void physics::Vehicle::DieselElectricCircuitStep(double const dt)
 	    .stages = scndCtrlPosNo,
 	    .ambient = Global.AirTemperature,
 	    .dt = dt,
+	    .brakeDemand = DEDynamicBrake.level,
 	    .lineContactors = lineContactors.IsClosed() && false == FuseFlag,
 	    // the pressure switch of the brake pipe (RDW) whatever PressureSwitchExcitation, the oil pressure (RDM2), the load
 	    // taken off by the temperatures. not dieselEngineHeldIdle() on purpose: that one idles the engine, and leaves out the
@@ -882,6 +888,16 @@ void physics::Vehicle::DieselElectricCircuitStep(double const dt)
 	Fw = ft / nPoweredAxles;
 	Mw = Fw * wheelDiameter / 2.0;
 	motorMoment = Mw / Transmision.Ratio;
+	if (circuit.HasOwnDynamicBrake())
+	{
+		// the motors of the circuit brake by themselves: the force of the dynamic brake is theirs, against the turning
+		DEDynamicBrake.force = circuit.IsOwnDynamicBrakeOn() ? std::max(-force, 0.0) : 0.0;
+		brakes.electrodynamic.on = DEDynamicBrake.force > 0.0;
+		if (DEDynamicBrake.blending)
+		{
+			brakes.distributor->SetED(DEDynamicBrake.max_force > 0.0 ? DEDynamicBrake.force / DEDynamicBrake.max_force : 0.0);
+		}
+	}
 }
 
 // the tractive force of a diesel-electric shunting, by the generator's table SST and the shunting controller anPos;
@@ -1048,6 +1064,11 @@ void physics::Vehicle::update_dieselelectric_dynamic_brake(double const dt)
 	else
 	{
 		brake.level = 0.0;
+	}
+	if (DieselCircuitBrakes())
+	{
+		// the force comes from the motors of the main circuit, with its step
+		return;
 	}
 	brake.force = brake.level * dieselelectric_dynamic_brake_limit();
 	brakes.electrodynamic.on = brake.force > 0.0;
