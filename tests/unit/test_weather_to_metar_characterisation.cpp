@@ -35,14 +35,16 @@ struct draw {
 };
 
 cloud_layer draw_layer( draw &Draw ) {
+    using enum cloud_type;
     cloud_layer layer;
     layer.coverage = Draw.one<float>( { 0.f, 0.02f, 0.03f, 0.1f, 0.25f, 0.26f, 0.5f, 0.51f, 0.9f, 0.94f, 0.95f, 1.f } );
     layer.base = Draw.one<float>( { 0.f, 50.f, 300.f, 600.f, 1500.f, 3000.f, 30480.f, 400000.f } );
-    layer.type = Draw.one<cloud_type>( { cloud_type::cumulus, cloud_type::towering_cumulus, cloud_type::cumulonimbus, cloud_type::stratus, cloud_type::altocumulus } );
+    layer.type = Draw.one<cloud_type>( { cumulus, towering_cumulus, cumulonimbus, stratus, altocumulus } );
     return layer;
 }
 
 weather_conditions draw_weather( draw &Draw ) {
+    using enum precipitation_type;
     weather_conditions weather;
     weather.wind_described = Draw.pick( 2 ) == 0;
     weather.wind_direction = Draw.one<float>( { 0.f, 4.f, 5.f, 94.f, 270.f, 355.f, 357.f, 360.f } );
@@ -53,7 +55,7 @@ weather_conditions draw_weather( draw &Draw ) {
     weather.visibility = Draw.one<float>( { 100.f, 499.f, 800.f, 4999.f, 5000.f, 7000.f, 9999.f, 10000.f, 20000.f } );
     weather.groundfog_thickness = Draw.one<float>( { 0.f, 0.f, 10.f, 29.f, 30.f, 100.f } );
     weather.groundfog_visibility = Draw.one<float>( { 50.f, 300.f, 999.f, 1000.f, 9000.f, 12000.f } );
-    weather.precipitation = Draw.one<precipitation_type>( { precipitation_type::automatic, precipitation_type::none, precipitation_type::rain, precipitation_type::snow } );
+    weather.precipitation = Draw.one<precipitation_type>( { automatic, none, rain, snow } );
     weather.precipitation_intensity = Draw.one<float>( { 0.f, 0.1f, 0.39f, 0.4f, 0.6f, 0.8f, 0.81f, 1.f } );
     if( Draw.pick( 3 ) != 0 ) {
         weather.temperature = Draw.one<float>( { -20.f, -5.4f, -0.6f, -0.2f, 0.f, 0.4f, 3.f, 12.5f, 30.f } );

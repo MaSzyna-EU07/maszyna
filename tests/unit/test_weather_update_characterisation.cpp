@@ -55,8 +55,9 @@ struct draw {
 };
 
 cloud_layer draw_layer( draw &Draw ) {
+    using enum cloud_type;
     cloud_layer layer;
-    layer.type = Draw.one<cloud_type>( { cloud_type::cumulus, cloud_type::towering_cumulus, cloud_type::cumulonimbus, cloud_type::stratus, cloud_type::altocumulus } );
+    layer.type = Draw.one<cloud_type>( { cumulus, towering_cumulus, cumulonimbus, stratus, altocumulus } );
     layer.coverage = Draw.one<float>( { 0.f, 0.1f, 0.3f, 0.5f, 0.7f, 1.f } );
     layer.base = Draw.one<float>( { 300.f, 800.f, 1500.f, 3000.f } );
     layer.top = layer.base + Draw.one<float>( { 200.f, 800.f, 2000.f } );
