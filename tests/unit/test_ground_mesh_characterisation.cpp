@@ -110,7 +110,7 @@ TEST_CASE("ground mesh: the answer is appended and has the triangles of the rect
 	for (std::size_t m = 0; m < meshes.size(); ++m)
 	{
 		auto const triangles{scatter(meshes[m].first, meshes[m].second, extents[m], sizes[m])};
-		glm::dvec3 const origin{1000.0 * (m + 1), 3.0, -500.0 * m};
+		glm::dvec3 const origin{1000.0 * static_cast<double>(m + 1), 3.0, -500.0 * static_cast<double>(m)};
 		ground_mesh mesh;
 		mesh.assign(triangles, origin);
 		CHECK(mesh.size() == triangles.size());
