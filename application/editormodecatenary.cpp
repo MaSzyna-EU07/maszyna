@@ -1473,7 +1473,7 @@ void catenary_view_read(std::string_view const Text, catenary_view_flags &Views)
 		auto const name{item.substr(0, equal)};
 		for (auto const &[viewName, flag] : kViewNames)
 			if (name == viewName)
-				Views.*flag = (item.substr(equal + 1) == "1");
+				Views.*flag = (item.compare(equal + 1, std::string_view::npos, "1") == 0);
 	}
 }
 } // namespace
