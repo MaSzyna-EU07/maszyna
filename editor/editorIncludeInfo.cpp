@@ -758,8 +758,8 @@ bool complete(include_info const &Info, int const Parameters, std::string *Issue
 	auto id{1};
 	while (id <= Parameters && issue.empty())
 	{
-		auto const lookup{std::ranges::find_if(Info.parameters, [=](include_parameter const &Parameter) { return Parameter.id == id; })};
-		if (lookup == std::end(Info.parameters) || (false == automatic(lookup->role) && lookup->value.empty()))
+		if (auto const lookup{std::ranges::find_if(Info.parameters, [=](include_parameter const &Parameter) { return Parameter.id == id; })};
+		    lookup == std::end(Info.parameters) || (false == automatic(lookup->role) && lookup->value.empty()))
 		{
 			issue = format(STR_C("(p%d) needs a default value, or a role filled in by the editor (name, pos.*, rot.*)"), id);
 		}
@@ -804,8 +804,7 @@ bool parse_directive(std::string const &Directive, std::string &File, std::vecto
 	std::size_t idx{0};
 	while (idx < Directive.size())
 	{
-		auto const character{Directive[idx]};
-		if (character == '\"')
+		if (auto const character{Directive[idx]}; character == '\"')
 		{
 			flush();
 			auto const end{Directive.find('\"', idx + 1)};
