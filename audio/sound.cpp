@@ -514,6 +514,10 @@ sound_source::sync_variant( sound_source &Variant ) const {
     // heard inside the vehicle, where the variant plays, the same as the definition would be
     Variant.rolloffInside = rolloffInside;
     Variant.rolloffTrimInside = rolloffTrimInside;
+    if( Variant.m_properties.rolloff == rolloffInside ) {
+        // already heard inside: the trim changed since reaches the variant too, as RolloffInside() does for the definition
+        Variant.m_properties.rolloffTrim = rolloffTrimInside;
+    }
     if( false == TestFlag( Variant.m_explicit, explicit_offset ) ) {
         Variant.m_offset = m_offset;
     }
