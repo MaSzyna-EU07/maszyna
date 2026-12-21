@@ -368,7 +368,7 @@ ImVec2 free_place(ImGuiWindow const &Placed, ImVec2 const Size, ImVec2 const Low
 			ImVec2 const position{Low.x + span.x * static_cast<float>(column) / steps, Low.y + span.y * static_cast<float>(row) / steps};
 			auto const cover{cover_of(Placed, position, ImVec2(position.x + Size.x, position.y + Size.y))};
 			auto const distance{std::abs(position.x - middle.x) + std::abs(position.y - middle.y)};
-			// a little cover is taken for none, so a window doesn't go off to a corner for the sake of a few pixels
+			// covers within one square pixel of each other count as the same, so rounding of the float sizes doesn't choose the place
 			if (cover + 1.0f < bestcover || (cover <= bestcover + 1.0f && distance < bestdistance))
 			{
 				best = position;
@@ -387,14 +387,22 @@ void editor_ui::place_new_windows()
 	auto const free_max{islands() ? m_islandlayout.view.max : m_viewmax};
 	if (free_max.x - free_min.x < 1.0f || free_max.y - free_min.y < 1.0f)
 		return;
-	ImVec2 const low{free_min.x, free_min.y};
-	ImVec2 const high{free_max.x, free_max.y};
+	ImVec2 const freelow{free_min.x, free_min.y};
+	ImVec2 const freehigh{free_max.x, free_max.y};
+	auto const *viewport{ImGui::GetMainViewport()};
+	ImVec2 const worklow{viewport->WorkPos};
+	ImVec2 const workhigh{viewport->WorkPos.x + viewport->WorkSize.x, viewport->WorkPos.y + viewport->WorkSize.y};
 	for (auto *window : ImGui::GetCurrentContext()->Windows)
 	{
 		if (window == nullptr || false == waits_for_place(*window))
 			continue;
 		auto size{window->Size};
-		if ((window->Flags & ImGuiWindowFlags_AlwaysAutoResize) == 0 && (size.x > high.x - low.x || size.y > high.y - low.y))
+		// a window larger than the free view goes over the docks at its own size, in the work area of the screen, as it did before
+		auto const fits{size.x <= freehigh.x - freelow.x && size.y <= freehigh.y - freelow.y};
+		auto const low{fits ? freelow : worklow};
+		auto const high{fits ? freehigh : workhigh};
+		// made smaller only when it doesn't fit even the screen
+		if ((window->Flags & ImGuiWindowFlags_AlwaysAutoResize) == 0 && high.x - low.x >= 1.0f && high.y - low.y >= 1.0f && (size.x > high.x - low.x || size.y > high.y - low.y))
 		{
 			size = ImVec2(std::min(size.x, high.x - low.x), std::min(size.y, high.y - low.y));
 			ImGui::SetWindowSize(window, size, ImGuiCond_Always);
@@ -1220,6 +1228,7 @@ void editor_ui::render_()
 		render_scene();
 		render_islands_status();
 		render_refusal();
+		place_new_windows();
 		return;
 	}
 	auto *viewport{ImGui::GetMainViewport()};
