@@ -73,8 +73,7 @@ std::vector<std::size_t> brute(std::vector<triangle> const &Triangles, glm::dvec
 	std::vector<std::size_t> result;
 	for (std::size_t i = 0; i < Triangles.size(); ++i)
 	{
-		auto const &entry{Triangles[i]};
-		if (std::max({entry[0].x, entry[1].x, entry[2].x}) < low.x || std::min({entry[0].x, entry[1].x, entry[2].x}) > high.x || std::max({entry[0].z, entry[1].z, entry[2].z}) < low.y ||
+		if (auto const &entry{Triangles[i]}; std::max({entry[0].x, entry[1].x, entry[2].x}) < low.x || std::min({entry[0].x, entry[1].x, entry[2].x}) > high.x || std::max({entry[0].z, entry[1].z, entry[2].z}) < low.y ||
 		    std::min({entry[0].z, entry[1].z, entry[2].z}) > high.y)
 			continue;
 		result.push_back(i);
