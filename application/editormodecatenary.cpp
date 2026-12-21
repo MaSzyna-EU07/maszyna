@@ -7983,6 +7983,44 @@ bool catenary_power_substation_named(std::string_view const Name)
 } // namespace
 
 // a power source of the scenery (node ... tractionpowersource) picked from a list, or typed in; true when it changed
+// the substations and section cabins of the catenary files in the combo; true - one picked, Any - one listed
+static bool power_substation_items(char *Buffer, std::size_t const Size, bool &any)
+{
+	auto changed{false};
+	for (std::size_t index = 0; index < catenary_substation_size(); ++index)
+	{
+		auto const *station{catenary_substation_get(index)};
+		if (station == nullptr)
+			continue;
+		any = true;
+		auto const label{station->cabin ? format(STR_C("%s (section cabin)"), station->name.c_str()) : station->name};
+		if (ImGui::Selectable(label.c_str(), station->name == Buffer))
+		{
+			*std::format_to_n(Buffer, static_cast<std::ptrdiff_t>(Size) - 1, "{}", station->name.c_str()).out = '\0';
+			changed = true;
+		}
+	}
+	return changed;
+}
+
+// the old power sources of the scenery in the combo; true - one picked, Any - one listed
+static bool power_old_items(char *Buffer, std::size_t const Size, bool &any)
+{
+	auto changed{false};
+	for (auto const *source : simulation::Powergrid.sequence())
+	{
+		if (false == power_listed(source) || catenary_power_substation_named(source->name()))
+			continue;
+		any = true;
+		if (ImGui::Selectable(format(STR_C("%s (old power source)"), source->name().c_str()).c_str(), source->name() == Buffer))
+		{
+			*std::format_to_n(Buffer, static_cast<std::ptrdiff_t>(Size) - 1, "{}", source->name().c_str()).out = '\0';
+			changed = true;
+		}
+	}
+	return changed;
+}
+
 static bool catenary_power_combo(char const *Label, char *Buffer, std::size_t const Size)
 {
 	auto changed{false};
@@ -7994,30 +8032,10 @@ static bool catenary_power_combo(char const *Label, char *Buffer, std::size_t co
 	{
 		auto any{false};
 		// the substations and section cabins of the catenary files (the new catenary), then the old power sources of the scenery
-		for (std::size_t index = 0; index < catenary_substation_size(); ++index)
-		{
-			auto const *station{catenary_substation_get(index)};
-			if (station == nullptr)
-				continue;
-			any = true;
-			auto const label{station->cabin ? format(STR_C("%s (section cabin)"), station->name.c_str()) : station->name};
-			if (ImGui::Selectable(label.c_str(), station->name == Buffer))
-			{
-				*std::format_to_n(Buffer, static_cast<std::ptrdiff_t>(Size) - 1, "{}", station->name.c_str()).out = '\0';
-				changed = true;
-			}
-		}
-		for (auto const *source : simulation::Powergrid.sequence())
-		{
-			if (false == power_listed(source) || catenary_power_substation_named(source->name()))
-				continue;
-			any = true;
-			if (ImGui::Selectable(format(STR_C("%s (old power source)"), source->name().c_str()).c_str(), source->name() == Buffer))
-			{
-				*std::format_to_n(Buffer, static_cast<std::ptrdiff_t>(Size) - 1, "{}", source->name().c_str()).out = '\0';
-				changed = true;
-			}
-		}
+		if (power_substation_items(Buffer, Size, any))
+			changed = true;
+		if (power_old_items(Buffer, Size, any))
+			changed = true;
 		if (false == any)
 			ImGui::TextDisabled("%s", STR_C("No substations yet: they're made on the Power page"));
 		ImGui::EndCombo();
