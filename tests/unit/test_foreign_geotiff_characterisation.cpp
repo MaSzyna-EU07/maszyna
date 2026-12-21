@@ -1233,7 +1233,7 @@ template <typename Cases, typename Table, typename Run> void check_table(Cases c
 	}
 }
 
-expectation const terrain_golden[] = {
+auto const terrain_golden = std::to_array<expectation>({
 	{"float32 in strips", true, "", " 110.00 112.00 114.00 116.00 118.00 120.", 0x4e3ea283e876365cULL},
 	{"float32 big endian", true, "", " 110.00 112.00 114.00 116.00 118.00 120.", 0x4e3ea283e876365cULL},
 	{"float64", true, "", " 110.00 112.00 114.00 116.00 118.00 120.", 0x4e3ea283e876365cULL},
@@ -1311,9 +1311,9 @@ expectation const terrain_golden[] = {
 	{"colour of 8 bits as terrain", false, "case: the terrain of case isn't a GeoTIFF this can read", " -101.00 -101.00 -101.00 -101.00 -101.00", 0x56394a4d52870525ULL},
 	{"colour with alpha of 8 bits as terrain", false, "case: the terrain of case isn't a GeoTIFF this can read", " -101.00 -101.00 -101.00 -101.00 -101.00", 0x56394a4d52870525ULL},
 	{"colour in tiles as terrain", false, "case: the terrain of case isn't a GeoTIFF this can read", " -101.00 -101.00 -101.00 -101.00 -101.00", 0x56394a4d52870525ULL},
-};
+});
 
-expectation const imagery_golden[] = {
+auto const imagery_golden = std::to_array<expectation>({
 	{"rgb strips", true, "", " 110 20 20 255 112 30 20 255 114 40 20 2", 0x86f26c1fee4a2b62ULL},
 	{"rgba strips", true, "", " 110 20 20 253 112 30 20 252 114 40 20 2", 0x69a78900fd84ea2aULL},
 	{"rgb big endian", true, "", " 110 20 20 255 112 30 20 255 114 40 20 2", 0x86f26c1fee4a2b62ULL},
@@ -1330,9 +1330,9 @@ expectation const imagery_golden[] = {
 	{"heights as imagery", false, "case: the imagery of case is a TIFF this can't read (8-bit RGB/RGBA, not compressed or deflated)", " 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0", 0x5102f00da1e789a5ULL},
 	{"a pixel beside the picture", true, "", " 0 0 0 0 0 0 0 0 0 0 0 0 109 0 30 255 11", 0xcde80340b9c5f9c2ULL},
 	{"a coarse picture", true, "", " 109 17 18 253 110 22 18 253 111 27 18 2", 0x9d8bc037f8b8f831ULL},
-};
+});
 
-expectation const tiles_golden[] = {
+auto const tiles_golden = std::to_array<expectation>({
 	{"all tiles", true, "", " 112 92 146 223 112 92 146 223 112 92 14", 0xae780aac045984a1ULL},
 	{"a tile empty", true, "", " 151 75 140 159 151 75 140 159 151 75 14", 0x04a9a478bd24ddddULL},
 	{"every tile empty", true, "", " 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0", 0x5102f00da1e789a5ULL},
@@ -1348,9 +1348,9 @@ expectation const tiles_golden[] = {
 	{"terrain tiles not terrarium", true, "", " -101.00 -101.00 -101.00 -101.00 -101.00", 0x56394a4d52870525ULL},
 	{"terrarium, a tile of another size", true, "", " -28792.36 -28792.36 -28792.36 26759.53 ", 0x8540904cba94e0c3ULL},
 	{"terrarium, a tile spoiled", false, "case: a tile of case couldn't be decoded", " -101.00 -101.00 -101.00 -101.00 -101.00", 0x56394a4d52870525ULL},
-};
+});
 
-expectation const fills_golden[] = {
+auto const fills_golden = std::to_array<expectation>({
 	{"everything there already", true, "", " 200.00 201.00 202.00 203.00 204.00 205.", 0x6fa8555113d84ad7ULL},
 	{"no sources", true, "", " -101.00 -101.00 -101.00 -101.00 -101.00", 0x56394a4d52870525ULL},
 	{"the whole grid from one source", true, "", " 110.00 112.00 114.00 116.00 118.00 120.", 0x4e3ea283e876365cULL},
@@ -1378,7 +1378,7 @@ expectation const fills_golden[] = {
 	{"no source is a GeoTIFF", false, "b: the terrain of b isn't a GeoTIFF this can read", " -101.00 -101.00 -101.00 -101.00 -101.00", 0x56394a4d52870525ULL},
 	{"every source has nothing there", true, "", " -101.00 -101.00 -101.00 -101.00 -101.00", 0x56394a4d52870525ULL},
 	{"a source of another area", true, "", " -101.00 -101.00 -101.00 -101.00 -101.00", 0x56394a4d52870525ULL},
-};
+});
 
 } // namespace
 
