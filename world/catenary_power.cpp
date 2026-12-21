@@ -392,12 +392,12 @@ void circuit::substitute( std::size_t const Island, std::vector<double> &Values 
 namespace {
 
 // gałąź liczona przy każdym ze swoich końców osobno: do końca a część 1 - f, do b część f poboru
-double share_at( branch const &Item, int const Node ) {
+double shareAt( branch const &Item, int const Node ) {
     if( Item.a == Item.b ) { return Item.load; }
     return Node == Item.b ? Item.load_b : Item.load - Item.load_b;
 }
 
-double highest_of( std::vector<double> const &Values ) {
+double highestOf( std::vector<double> const &Values ) {
     double result { 0.0 };
     for( auto const value : Values ) { result = std::max( result, value ); }
     return result;
@@ -432,19 +432,19 @@ bool islandDiodes( std::vector<int> const &Sources, std::vector<source> &All, st
 
 } // namespace
 
-void circuit::island_loads( std::size_t const Island, std::vector<double> &Load, std::vector<double> &Regen ) const {
+void circuit::islandLoads( std::size_t const Island, std::vector<double> &Load, std::vector<double> &Regen ) const {
     auto const &cache { m_cache[ Island ] };
     for( auto const node : m_islandnodes[ Island ] ) {
         for( auto const index : m_nodebranches[ node ] ) {
             auto const &item { m_branches[ index ] };
             if( item.load == 0.0 ) { continue; }
             auto &target { item.load > 0.0 ? Load : Regen };
-            target[ cache.position[ m_local[ node ] ] ] += share_at( item, node );
+            target[ cache.position[ m_local[ node ] ] ] += shareAt( item, node );
         }
     }
 }
 
-void circuit::island_linear( std::size_t const Island, std::vector<double> const &Load, std::vector<double> const &Regen, double const Scale, std::vector<double> &X ) {
+void circuit::islandLinear( std::size_t const Island, std::vector<double> const &Load, std::vector<double> const &Regen, double const Scale, std::vector<double> &X ) {
     auto &cache { m_cache[ Island ] };
     if( false == cache.factored || cache.pattern != islandPattern( m_islandsources[ Island ], m_sources ) ) {
         factor_island( Island );
@@ -477,21 +477,21 @@ void circuit::solve_island( std::size_t const Island ) {
     if( cache.position.empty() ) { factor_island( Island ); cache.pattern = islandPattern( sources, m_sources ); }
     std::vector load( count, 0.0 );
     std::vector regen( count, 0.0 );
-    island_loads( Island, load, regen );
+    islandLoads( Island, load, regen );
     std::vector<double> x( count );
     auto const hasregen { std::ranges::any_of(regen, []( double const Value ) { return Value != 0.0; } ) };
     double scale { 1.0 };
     for( int attempt = 0; attempt < 8; ++attempt ) {
-        island_linear( Island, load, regen, scale, x );
+        islandLinear( Island, load, regen, scale, x );
         if( islandDiodes( sources, m_sources, cache.position, m_local, x ) ) { continue; }
         // sieć nie przyjmuje całej rekuperacji (brak odbiorników i zasilacza z rekuperacją): pojazdy oddają tylko tyle, ile utrzyma
         // napięcie poniżej progu. Napięcie zależy od części oddawanej liniowo - dwa rozwiązania (bez rekuperacji i z obecną) wyznaczają ją
-        if( hasregen && highest_of( x ) > config.regen_limit + 0.5 ) {
-            auto const top { highest_of( x ) };
-            island_linear( Island, load, regen, 0.0, x );
-            auto const bottom { highest_of( x ) };
+        if( hasregen && highestOf( x ) > config.regen_limit + 0.5 ) {
+            auto const top { highestOf( x ) };
+            islandLinear( Island, load, regen, 0.0, x );
+            auto const bottom { highestOf( x ) };
             scale = ( top > bottom ) ? std::max( 0.0, scale * ( config.regen_limit - bottom ) / ( top - bottom ) ) : 0.0;
-            island_linear( Island, load, regen, scale, x );
+            islandLinear( Island, load, regen, scale, x );
             islandDiodes( sources, m_sources, cache.position, m_local, x );
         }
         break;
@@ -584,14 +584,14 @@ bool circuit::update_breakers( double const Dt ) {
     auto changed { false };
     for( std::size_t index = 0; index < m_breakers.size(); ++index ) {
         m_breakers[ index ].timer += Dt;
-        auto const switched { m_breakers[ index ].tripped ? update_open_breaker( index ) : updateClosedBreaker( m_breakers, index ) };
+        auto const switched { m_breakers[ index ].tripped ? updateOpenBreaker( index ) : updateClosedBreaker( m_breakers, index ) };
         if( switched ) { changed = true; }
     }
     return changed;
 }
 
 // próba linii: sieć za otwartym wyłącznikiem (wyspa końca gałęzi po stronie sieci) zwarta z szynami - odłącznik uszyniony
-bool circuit::line_shorted( std::size_t const Breaker ) const {
+bool circuit::lineShorted( std::size_t const Breaker ) const {
     for( auto const &item : m_branches ) {
         if( item.breaker != static_cast<int>( Breaker ) ) { continue; }
         auto const which { island( item.b ) };
@@ -601,11 +601,11 @@ bool circuit::line_shorted( std::size_t const Breaker ) const {
     return false;
 }
 
-bool circuit::update_open_breaker( std::size_t const Breaker ) {
+bool circuit::updateOpenBreaker( std::size_t const Breaker ) {
     auto &item { m_breakers[ Breaker ] };
     if( item.timer < ( item.locked ? item.slow_timeout : item.fast_timeout ) ) { return false; }
     // ponowne załączenie z próbą linii: zwarcie trwa - zostaje otwarty i to jest kolejna próba
-    item.shorted = line_shorted( Breaker );
+    item.shorted = lineShorted( Breaker );
     if( item.shorted ) {
         item.timer = 0.0;
         if( item.locked ) { return false; }
