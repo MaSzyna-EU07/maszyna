@@ -1424,7 +1424,7 @@ catenary_span_contact_gap( TTraction const &Traction, double &From, double &To )
 }
 
 std::vector<glm::dvec3>
-catenary_span_hangers( TTraction &Traction ) {
+catenary_span_hangers( TTraction const &Traction ) {
     std::vector<glm::dvec3> hangers;
     if( definition( Traction ) == nullptr ) { return hangers; }
     catenary::span_geometry geometry;
@@ -1437,7 +1437,7 @@ catenary_span_hangers( TTraction &Traction ) {
 }
 
 bool
-catenary_span_messenger_solid( TTraction &Traction, double const Lift, bool const Hangers, std::vector<catenary::solid_vertex> &Solid ) {
+catenary_span_messenger_solid( TTraction const &Traction, double const Lift, bool const Hangers, std::vector<catenary::solid_vertex> &Solid ) {
     if( definition( Traction ) == nullptr ) { return false; }
     catenary::span_geometry geometry;
     if( false == build( Traction, geometry, false ) ) { return false; }
@@ -1466,7 +1466,7 @@ catenary_span_messenger_solid( TTraction &Traction, double const Lift, bool cons
 
 // punkt liny nośnej albo osi przewodów jezdnych w odległości Along w planie od pierwszego końca (średnia z przewodów, które tam są)
 bool
-catenary_span_point( TTraction &Traction, double const Along, bool const Messenger, glm::dvec3 &Point, int const Index ) {
+catenary_span_point( TTraction const &Traction, double const Along, bool const Messenger, glm::dvec3 &Point, int const Index ) {
     if( definition( Traction ) == nullptr ) { return false; }
     catenary::span_geometry geometry;
     if( false == build( Traction, geometry, false ) ) { return false; }
