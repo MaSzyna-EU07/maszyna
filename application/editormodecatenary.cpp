@@ -5646,7 +5646,7 @@ void catenary_editor::catenary_overlap_place(TTrack &Track, int const Path, glm:
 	++tool.group;
 	auto const group_id{tool.group};
 	std::array<std::vector<std::string>, 2> members;
-	std::array<std::vector<std::string>, 2> second;
+	std::array<std::vector<std::string>, 2> const second{}; // nothing fills it (as before the split): no second networks listed
 	std::array<int, 2> anchorpole{-1, -1};
 	catenary_overlap_put(card, file, group_id, plan, members, anchorpole);
 	auto const chainindex{catenary_overlap_chains(file, group_id, members, second, anchorpole)};
@@ -9037,7 +9037,7 @@ void catenary_editor::render_new_disconnector()
 	ImGui::SameLine();
 	if (ImGui::RadioButton(STR_C("Between two chains"), false == item.feeder))
 		item.feeder = false;
-	std::string file{tool.file};
+	std::string const file{tool.file};
 	if (auto const index{chain_named(file, item.from_chain)}; false == item.from_chain.empty() && index >= catenary_chain_size())
 		item.from_chain.clear();
 	render_disconnector_end("from", STR_C("From"), file, item.from_chain, item.from_point);
