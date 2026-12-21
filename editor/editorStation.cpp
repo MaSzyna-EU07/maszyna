@@ -2706,7 +2706,7 @@ struct nearest_dense
 	std::vector<glm::dvec3> points;
 };
 
-nearest_dense nearest_dense_point(TTrack &Track, glm::dvec3 const &Point)
+nearest_dense nearest_dense_point(TTrack const &Track, glm::dvec3 const &Point)
 {
 	nearest_dense found;
 	auto nearest{std::numeric_limits<double>::max()};
