@@ -787,6 +787,17 @@ struct catenary_editor
 	bool catenary_catalog_execution_adjust(catenary::catalog_group const &group, int const contacts);
 	bool render_catalog_execution(catenary::catalog_group const &group);
 	void render_catenary_chain_ui();
+	// the pieces of render_catenary_chain_ui
+	bool render_chain_head(catenary::chain const &chain);
+	unsigned render_chain_network();
+	unsigned render_chain_dismantled();
+	unsigned render_chain_settings();
+	std::size_t chain_wrong_contacts(int const contacts) const;
+	void render_chain_contacts(catenary::chain const &chain);
+	void render_chain_recompute();
+	void render_chain_continue();
+	bool render_chain_span(catenary::chain const &chain);
+	void catenary_chain_lean();
 	// the network the PKP PLK papers have at the selected chain (else at the last pole), and the list of a line; true: a network taken
 	bool render_catenary_lines_ui();
 	bool render_catenary_line_here(catenary::line_tables const &Lines);
