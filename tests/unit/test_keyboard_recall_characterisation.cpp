@@ -92,9 +92,9 @@ std::string reading_of(std::string const &Text, bool const WithDefaults = false)
 	return keyboard.read(file.path.string(), WithDefaults);
 }
 
-bool contains(std::string const &Text, std::string const &Part)
+bool contains(std::string_view const Text, std::string_view const Part)
 {
-	return Text.find(Part) != std::string::npos;
+	return Text.find(Part) != std::string_view::npos;
 }
 
 std::uint64_t fnv(std::string const &Text, std::uint64_t Hash)

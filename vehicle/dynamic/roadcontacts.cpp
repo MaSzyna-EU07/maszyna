@@ -418,7 +418,8 @@ bool vehicle_table::CrossingClosed(LevelCrossing const &crossing) const
 		auto direction{side};
 		auto const *rail{crossing.rail};
 		auto covered{side > 0 ? rail->Length() - crossing.railTo : crossing.railFrom};
-		for (auto count{0}; covered < crossing_yield::lookRange && count < mostTracks; ++count)
+		auto count{0};
+		while (covered < crossing_yield::lookRange && count < mostTracks)
 		{
 			rail = vehicle_dynamic::NextTrack(rail, direction);
 			if (rail == nullptr || rail == crossing.rail)
@@ -427,6 +428,7 @@ bool vehicle_table::CrossingClosed(LevelCrossing const &crossing) const
 			}
 			gather(*rail);
 			covered += rail->Length();
+			++count;
 		}
 	}
 	auto const closed{crossing_yield::Closed(trains)};

@@ -380,13 +380,14 @@ std::optional<int> speedIndicatorFor(SpeedLimit const &Route, SpeedClass const C
 
 Aspect stopAspect(Head const &Signal)
 {
-	if (Signal.kind == SignalKind::shunting)
+	using enum signalling::SignalKind;
+	if (Signal.kind == shunting)
 		return {Signal.lamps.empty() ? "M1" : "Ms1"};
-	if (Signal.kind == SignalKind::blocking)
+	if (Signal.kind == blocking)
 		return {"Z1"};
-	if (Signal.kind == SignalKind::hump)
+	if (Signal.kind == hump)
 		return {"Rt1"};
-	if (Signal.kind == SignalKind::crossing)
+	if (Signal.kind == crossing)
 		return {"Osp1"};
 	if (Signal.arms > 0)
 		return {"Sr1"};
@@ -532,11 +533,12 @@ Indication proceedIndication(AspectSpec const &Spec, Aspect const &Shown, Head c
 // proceed, from an exit signal onto another line to the end of the switches, else to the next signal
 Scope substituteScope(Head const &Signal)
 {
+	using enum signalling::Scope;
 	if (Signal.exitToAutomaticBlock || Signal.kind == SignalKind::block)
-		return Scope::untilSignalPassedAtProceed;
+		return untilSignalPassedAtProceed;
 	if (Signal.exit)
-		return Scope::untilSwitchesCleared;
-	return Scope::untilNextSignal;
+		return untilSwitchesCleared;
+	return untilNextSignal;
 }
 
 Indication substituteIndication(Aspect const &Shown, Head const &Signal)
@@ -596,15 +598,16 @@ std::optional<Aspect> humpAspect(Hump const Bids, Head const &Signal)
 // the aspect letting the shunting go, by the kind of the head
 std::optional<Aspect> shuntingAspect(Intent const &Asked, Head const &Signal)
 {
+	using enum signalling::SignalKind;
 	switch (Signal.kind)
 	{
-	case SignalKind::blocking:
+	case blocking:
 		return namedAspect("Z2", Signal);
-	case SignalKind::hump:
+	case hump:
 		if (Asked.hump.has_value())
 			return humpAspect(*Asked.hump, Signal);
 		return std::nullopt;
-	case SignalKind::shunting:
+	case shunting:
 		if (Signal.lamps.empty())
 			return namedAspect("M2", Signal);
 		return namedAspect("Ms2", Signal);
@@ -752,10 +755,11 @@ Indication PlIe1::Dark(Head const &Signal) const
 
 Lamps PlIe1::LampsOf(Aspect const &Shown, Head const &Signal) const
 {
+	using enum signalling::LampState;
 	auto const letters{lampLetters(Signal)};
 	Lamps result;
-	result.lamps.assign(letters.size(), LampState::off);
-	result.stripes.assign(Signal.stripes.size(), LampState::off);
+	result.lamps.assign(letters.size(), off);
+	result.stripes.assign(Signal.stripes.size(), off);
 	auto const *spec{specOf(Shown.name)};
 	if (spec == nullptr || false == canShow(*spec, Signal))
 		return result;
@@ -764,9 +768,9 @@ Lamps PlIe1::LampsOf(Aspect const &Shown, Head const &Signal) const
 		if (auto const chamber{chamberOf(letters, lamp.role)}; chamber.has_value())
 			result.lamps[*chamber] = lamp.state;
 	}
-	result.stripes.assign(Signal.stripes.size(), LampState::off);
+	result.stripes.assign(Signal.stripes.size(), off);
 	if (auto const stripe{Signal.stripes.find(spec->stripe)}; spec->stripe != '\0' && stripe != std::string::npos)
-		result.stripes[stripe] = LampState::on;
+		result.stripes[stripe] = on;
 	return result;
 }
 

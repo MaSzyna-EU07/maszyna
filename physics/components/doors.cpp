@@ -444,6 +444,7 @@ bool physics::Vehicle::doors_powered() const
 // the step of the doors: the lock, the requests, the movement of the doors and their steps, the timers
 void physics::door_data::Update(StepInputs const &Inputs, double const Deltatime)
 {
+	using enum control_t;
 
 	if (range == 0.f)
 	{
@@ -451,10 +452,10 @@ void physics::door_data::Update(StepInputs const &Inputs, double const Deltatime
 	} // HACK: crude way to distinguish vehicles with actual doors
 
 	// NBMX Obsluga drzwi, MC: zuniwersalnione
-	auto const localopencontrol{false == remote_only && (open_control == control_t::passenger || open_control == control_t::mixed)};
-	auto const remoteopencontrol{open_control == control_t::driver || open_control == control_t::conductor || open_control == control_t::mixed};
-	auto const localclosecontrol{false == remote_only && (close_control == control_t::passenger || close_control == control_t::mixed)};
-	auto const remoteclosecontrol{close_control == control_t::driver || close_control == control_t::conductor || close_control == control_t::mixed};
+	auto const localopencontrol{false == remote_only && (open_control == passenger || open_control == mixed)};
+	auto const remoteopencontrol{open_control == driver || open_control == conductor || open_control == mixed};
+	auto const localclosecontrol{false == remote_only && (close_control == passenger || close_control == mixed)};
+	auto const remoteclosecontrol{close_control == driver || close_control == conductor || close_control == mixed};
 
 	is_locked = true == has_lock && true == lock_enabled && Inputs.velocity >= doorLockSpeed;
 

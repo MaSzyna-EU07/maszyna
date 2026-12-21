@@ -68,13 +68,14 @@ TEST_CASE("log recording: a recording inside another records into its own lines,
 	std::vector<RecordedLog> outer;
 	std::vector<RecordedLog> inner;
 	{
+		using enum logtype;
 		LogRecording const recording{&outer};
-		RecordedLine("outer before", logtype::model, false, false);
+		RecordedLine("outer before", model, false, false);
 		{
 			LogRecording const nested{&inner};
-			RecordedLine("inner", logtype::texture, false, false);
+			RecordedLine("inner", texture, false, false);
 		}
-		RecordedLine("outer after", logtype::model, false, false);
+		RecordedLine("outer after", model, false, false);
 	}
 	CHECK_FALSE(RecordedLine("after", logtype::model, false, false));
 
@@ -89,10 +90,11 @@ TEST_CASE("log recording: the lines a worker recorded are logged by the thread w
 {
 	std::vector<RecordedLog> lines;
 	std::jthread{[&lines]() {
+		using enum logtype;
 		LogRecording const recording{&lines};
-		RecordedLine("parsed", logtype::model, false, false);
-		RecordedLine("bad model", logtype::model, true, false);
-		RecordedLine("shown as an error", logtype::texture, false, true);
+		RecordedLine("parsed", model, false, false);
+		RecordedLine("bad model", model, true, false);
+		RecordedLine("shown as an error", texture, false, true);
 	}}.join();
 
 	unit_tests_log_capture(true);

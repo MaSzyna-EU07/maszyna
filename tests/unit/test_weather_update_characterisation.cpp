@@ -2,7 +2,7 @@
 #include "doctest.h"
 
 #include <cstdint>
-#include <cstdio>
+#include <format>
 #include <optional>
 #include <random>
 #include <string>
@@ -20,9 +20,7 @@
 namespace {
 
 std::string number( float const Value ) {
-    char buffer[ 32 ];
-    std::snprintf( buffer, sizeof buffer, "%.4g", static_cast<double>( Value ) );
-    return buffer;
+    return std::format( "{:.4g}", static_cast<double>( Value ) );
 }
 
 std::string number( std::optional<float> const &Value ) {
@@ -32,12 +30,12 @@ std::string number( std::optional<float> const &Value ) {
 std::string describe( weather_conditions const &Weather ) {
     std::string out;
     for( auto const &layer : Weather.clouds ) {
-        out += "cloud " + std::to_string( static_cast<int>( layer.type ) ) + " " + number( layer.coverage ) + " " + number( layer.base ) + " " + number( layer.top ) + " " + number( layer.density ) + "\n";
+        out += std::format( "cloud {} {} {} {} {}\n", static_cast<int>( layer.type ), number( layer.coverage ), number( layer.base ), number( layer.top ), number( layer.density ) );
     }
     out += "visibility " + number( Weather.visibility ) + " haze " + number( Weather.haze_height ) + " fog " + number( Weather.groundfog_thickness ) + " " + number( Weather.groundfog_visibility ) + " " + number( Weather.fog_noise ) + "\n";
-    out += "precipitation " + std::to_string( static_cast<int>( Weather.precipitation ) ) + " " + number( Weather.precipitation_intensity ) + "\n";
+    out += std::format( "precipitation {} {}\n", static_cast<int>( Weather.precipitation ), number( Weather.precipitation_intensity ) );
     out += "cloudwind " + number( Weather.cloud_wind_direction ) + " " + number( Weather.cloud_wind_speed ) + "\n";
-    out += "wind " + std::to_string( Weather.wind_described ) + " " + number( Weather.wind_direction ) + " " + number( Weather.wind_speed ) + " " + number( Weather.wind_gust ) + "\n";
+    out += std::format( "wind {:d} {} {} {}\n", Weather.wind_described, number( Weather.wind_direction ), number( Weather.wind_speed ), number( Weather.wind_gust ) );
     out += "temperature " + number( Weather.temperature ) + " " + number( Weather.temperature_min ) + " " + number( Weather.temperature_max ) + " dew " + number( Weather.dew_point ) + "\n";
     return out;
 }
@@ -57,8 +55,9 @@ struct draw {
 };
 
 cloud_layer draw_layer( draw &Draw ) {
+    using enum cloud_type;
     cloud_layer layer;
-    layer.type = Draw.one<cloud_type>( { cloud_type::cumulus, cloud_type::towering_cumulus, cloud_type::cumulonimbus, cloud_type::stratus, cloud_type::altocumulus } );
+    layer.type = Draw.one<cloud_type>( { cumulus, towering_cumulus, cumulonimbus, stratus, altocumulus } );
     layer.coverage = Draw.one<float>( { 0.f, 0.1f, 0.3f, 0.5f, 0.7f, 1.f } );
     layer.base = Draw.one<float>( { 300.f, 800.f, 1500.f, 3000.f } );
     layer.top = layer.base + Draw.one<float>( { 200.f, 800.f, 2000.f } );
@@ -143,9 +142,9 @@ TEST_CASE( "weather: update follows a change of the weather as it did" ) {
         CAPTURE( round );
         CAPTURE( text );
         hash = fnv( text, hash );
-        changes += weather.conditions() != start;
-        finished += weather.conditions() == weather.target();
-        same_layers += ( start.clouds.size() == target.clouds.size() ) && !start.clouds.empty();
+        changes += static_cast<std::size_t>( weather.conditions() != start );
+        finished += static_cast<std::size_t>( weather.conditions() == weather.target() );
+        same_layers += static_cast<std::size_t>( ( start.clouds.size() == target.clouds.size() ) && !start.clouds.empty() );
     }
     Global.AirTemperature = saved_air;
     Global.Overcast = saved_overcast;

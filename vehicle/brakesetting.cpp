@@ -145,27 +145,28 @@ int freight_g_setting(vehicle const &Item, bool const Train) {
 
 // the setting of a single vehicle; Wagonsfromhead is the count of the wagons since the head of the train, this one included
 int vehicle_setting(train_setting const Setting, vehicle const &Item, int const Wagonsfromhead, bool const Train) {
+	using enum brake_setting::train_setting;
 	switch (Setting) {
-		case train_setting::light_engine: {
+		case light_engine: {
 			return pick(Item.delays, bdelay_R, bdelay_P);
 		}
-		case train_setting::passenger_r: {
+		case passenger_r: {
 			return passenger_r_setting(Item);
 		}
-		case train_setting::passenger_p: {
+		case passenger_p: {
 			return pick(Item.delays, bdelay_P, bdelay_P);
 		}
-		case train_setting::freight_p: {
+		case freight_p: {
 			return Item.powered ? pick(Item.delays, bdelay_G, bdelay_P) : pick(Item.delays, bdelay_P, bdelay_G);
 		}
-		case train_setting::freight_gp: {
+		case freight_gp: {
 			// the wagons are counted from the head of the train, past any locomotive in the middle of it.
 			// the train runs on P (Cw-1 §19.3b), so §19.9 doesn't apply: a vehicle without G among the ones
 			// kept on G brakes on P like the rest of the train, rather than being cut out
 			auto const ong{Item.powered || Wagonsfromhead <= freight_gp_wagons_on_g};
 			return ong ? pick(Item.delays, bdelay_G, bdelay_P) : pick(Item.delays, bdelay_P, bdelay_G);
 		}
-		case train_setting::freight_g:
+		case freight_g:
 		default: {
 			return freight_g_setting(Item, Train);
 		}
@@ -204,35 +205,37 @@ bool at_standstill(double const Velocity) {
 namespace {
 
 train_setting choose_legacy_setting(wagon_counts const &Counts, double const Length, double const Mass) {
+	using enum brake_setting::train_setting;
 	if (Counts.wagons() <= 0) {
-		return train_setting::light_engine;
+		return light_engine;
 	}
 	if (Counts.passenger()) {
-		return Counts.goods && Counts.r < Counts.goods + Counts.p ? train_setting::passenger_p : train_setting::passenger_r;
+		return Counts.goods && Counts.r < Counts.goods + Counts.p ? passenger_p : passenger_r;
 	}
 	if (Length < 300.0 && Mass < 600000.0) {
-		return train_setting::freight_p;
+		return freight_p;
 	}
 	if (Length < 500.0 && Mass < 1300000.0) {
-		return train_setting::freight_gp;
+		return freight_gp;
 	}
-	return train_setting::freight_g;
+	return freight_g;
 }
 
 // the setting of a single vehicle; Wagonsfromloco is the count of the wagons since the last locomotive, kept by the caller
 int legacy_vehicle_setting(train_setting const Setting, vehicle const &Item, int &Wagonsfromloco) {
+	using enum brake_setting::train_setting;
 	switch (Setting) {
-		case train_setting::light_engine:
-		case train_setting::passenger_r: {
+		case light_engine:
+		case passenger_r: {
 			return has(Item.delays, bdelay_R) ? bdelay_R : bdelay_P;
 		}
-		case train_setting::passenger_p: {
+		case passenger_p: {
 			return bdelay_P;
 		}
-		case train_setting::freight_p: {
+		case freight_p: {
 			return Item.powered ? bdelay_G : bdelay_P;
 		}
-		case train_setting::freight_gp: {
+		case freight_gp: {
 			// the count started anew at every locomotive
 			if (Item.powered) {
 				Wagonsfromloco = 0;
@@ -241,7 +244,7 @@ int legacy_vehicle_setting(train_setting const Setting, vehicle const &Item, int
 			++Wagonsfromloco;
 			return Wagonsfromloco <= freight_gp_wagons_on_g ? bdelay_G : bdelay_P;
 		}
-		case train_setting::freight_g:
+		case freight_g:
 		default: {
 			return has(Item.delays, bdelay_G) ? bdelay_G : bdelay_P;
 		}
