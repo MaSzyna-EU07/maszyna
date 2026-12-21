@@ -1700,18 +1700,70 @@ bool layer(editor_http::client &Client, std::string const &Name, area const &Are
 
 namespace
 {
+bool opaque(std::vector<std::uint8_t> const &Image)
+{
+	for (std::size_t i = 3; i < Image.size(); i += 4)
+		if (Image[i] != 255)
+			return false;
+	return true;
+}
+
+// the pixels of the source Index put under what the sources before it left; which source is on top where it is the first
+void lay_under(std::vector<std::uint8_t> &Below, std::vector<std::uint8_t> const &Layer, std::vector<float> &Owner, std::size_t const Index, std::size_t const Count)
+{
+	for (std::size_t i = 0; i < Count; ++i)
+	{
+		auto *pixel{&Below[i * 4]};
+		auto const *add{&Layer[i * 4]};
+		if (pixel[3] == 255 || add[3] == 0)
+			continue;
+		if (Owner[i] < 0.f && add[3] >= 128)
+			Owner[i] = static_cast<float>(Index);
+		// what's there over what's added
+		double const top{pixel[3] / 255.0};
+		double const under{add[3] / 255.0 * (1.0 - top)};
+		auto const alpha{top + under};
+		for (int ch = 0; ch < 3; ++ch)
+			pixel[ch] = static_cast<std::uint8_t>(std::clamp((pixel[ch] * top + add[ch] * under) / alpha + 0.5, 0.0, 255.0));
+		pixel[3] = static_cast<std::uint8_t>(std::clamp(alpha * 255.0 + 0.5, 0.0, 255.0));
+	}
+}
+
+// the source on top at each pixel, and how far the holes of what was there spread from its edge
+struct feathering
+{
+	std::vector<float> const &owner;
+	std::vector<float> const &distance;
+	std::vector<float> const &nearest;
+	float limit;
+};
+
+// what was there over the sources, its edge faded into the source which fills the hole next to it
+void lay_over(std::vector<std::uint8_t> &Rgba, std::vector<std::uint8_t> const &Below, feathering const &Feather, std::size_t const Count)
+{
+	for (std::size_t i = 0; i < Count; ++i)
+	{
+		auto *pixel{&Rgba[i * 4]};
+		auto const *under{&Below[i * 4]};
+		double top{pixel[3] / 255.0};
+		if (top > 0.0 && Feather.limit > 0.f && under[3] == 255 && Feather.distance[i] <= Feather.limit && Feather.nearest[i] >= 0.f && Feather.nearest[i] == Feather.owner[i])
+			top *= std::clamp(Feather.distance[i] / Feather.limit, 0.f, 1.f);
+		double const rest{under[3] / 255.0 * (1.0 - top)};
+		auto const alpha{top + rest};
+		if (alpha <= 0.0)
+			continue;
+		for (int ch = 0; ch < 3; ++ch)
+			pixel[ch] = static_cast<std::uint8_t>(std::clamp((pixel[ch] * top + under[ch] * rest) / alpha + 0.5, 0.0, 255.0));
+		pixel[3] = static_cast<std::uint8_t>(std::clamp(alpha * 255.0 + 0.5, 0.0, 255.0));
+	}
+}
+
 bool compose(editor_http::client &Client, std::vector<source> const &Sources, area const &Area, int const Pixels, std::vector<std::uint8_t> &Rgba, fs::path const &Cache,
              std::string &Error, editor_http::stop_check const &Stop)
 {
 	auto const count{static_cast<std::size_t>(Pixels) * Pixels};
 	if (Rgba.size() != count * 4)
 		Rgba.assign(count * 4, 0);
-	auto const opaque = [&](std::vector<std::uint8_t> const &Image) {
-		for (std::size_t i = 3; i < Image.size(); i += 4)
-			if (Image[i] != 255)
-				return false;
-		return true;
-	};
 	if (opaque(Rgba))
 		return true;
 	target_grid const grid{Area.west, Area.north, (Area.east - Area.west) / Pixels, Pixels, Pixels};
@@ -1739,22 +1791,7 @@ bool compose(editor_http::client &Client, std::vector<source> const &Sources, ar
 		sample_rgba(native, item, grid, layer);
 		if (item.what != kind::map)
 			clear_black(layer, grid.width, grid.height);
-		for (std::size_t i = 0; i < count; ++i)
-		{
-			auto *pixel{&below[i * 4]};
-			auto const *add{&layer[i * 4]};
-			if (pixel[3] == 255 || add[3] == 0)
-				continue;
-			if (owner[i] < 0.f && add[3] >= 128)
-				owner[i] = static_cast<float>(index);
-			// what's there over what's added
-			double const top{pixel[3] / 255.0};
-			double const under{add[3] / 255.0 * (1.0 - top)};
-			auto const alpha{top + under};
-			for (int ch = 0; ch < 3; ++ch)
-				pixel[ch] = static_cast<std::uint8_t>(std::clamp((pixel[ch] * top + add[ch] * under) / alpha + 0.5, 0.0, 255.0));
-			pixel[3] = static_cast<std::uint8_t>(std::clamp(alpha * 255.0 + 0.5, 0.0, 255.0));
-		}
+		lay_under(below, layer, owner, index, count);
 		if (opaque(below))
 			break;
 	}
@@ -1771,21 +1808,7 @@ bool compose(editor_http::client &Client, std::vector<source> const &Sources, ar
 	std::vector<float> nearest;
 	if (limit > 0.f)
 		spread(Pixels, Pixels, holes, owner, limit, distance, nearest);
-	for (std::size_t i = 0; i < count; ++i)
-	{
-		auto *pixel{&Rgba[i * 4]};
-		auto const *under{&below[i * 4]};
-		double top{pixel[3] / 255.0};
-		if (top > 0.0 && limit > 0.f && under[3] == 255 && distance[i] <= limit && nearest[i] >= 0.f && nearest[i] == owner[i])
-			top *= std::clamp(distance[i] / limit, 0.f, 1.f);
-		double const rest{under[3] / 255.0 * (1.0 - top)};
-		auto const alpha{top + rest};
-		if (alpha <= 0.0)
-			continue;
-		for (int ch = 0; ch < 3; ++ch)
-			pixel[ch] = static_cast<std::uint8_t>(std::clamp((pixel[ch] * top + under[ch] * rest) / alpha + 0.5, 0.0, 255.0));
-		pixel[3] = static_cast<std::uint8_t>(std::clamp(alpha * 255.0 + 0.5, 0.0, 255.0));
-	}
+	lay_over(Rgba, below, {owner, distance, nearest, limit}, count);
 	return ok;
 }
 
