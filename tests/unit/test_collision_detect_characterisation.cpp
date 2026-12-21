@@ -120,8 +120,6 @@ std::vector<meeting> const meetings{
 int run_meeting(meeting const &Meeting, std::string const &Setting, std::string &State) {
 	setting const road{Global.collisionsRoad, Meeting.road};
 	OwnDraws const draws;
-	// the coupler smashed by chance: the same draws in every run
-	Global.local_random_engine.seed(20261221U);
 	consist pair;
 	pair.add(definition::fiz(Meeting.front));
 	pair.add(definition::fiz(Meeting.back), 0, Meeting.coupled ? CouplingSet{Coupling::coupler} : CouplingSet{Coupling::none}, Meeting.speed, Meeting.gap);
