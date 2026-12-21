@@ -1044,6 +1044,19 @@ std::vector<std::pair<std::size_t, std::size_t>> loose_span_pairs(std::vector<st
 	return pairs;
 }
 
+// the suspensions out of any chain within the range from the camera
+std::vector<std::size_t> loose_nearby(glm::dvec3 const &Camera, std::vector<bool> const &chained)
+{
+	std::vector<std::size_t> nearby;
+	for (std::size_t index = 0; index < catenary_scene_size(); ++index)
+	{
+		auto const *data{catenary_scene_get(index)};
+		if (data != nullptr && data->has_at && false == chained[index] && glm::distance(wire_of(*data), Camera) < kCatenaryRange)
+			nearby.push_back(index);
+	}
+	return nearby;
+}
+
 // Limit: the longest span of a network (its symbol) on a curve of a radius (0: straight)
 template <typename SpanLimit>
 std::vector<span_check> spans_around(glm::dvec3 const &Camera, std::string const &Network, SpanLimit const &Limit)
@@ -1080,14 +1093,7 @@ std::vector<span_check> spans_around(glm::dvec3 const &Camera, std::string const
 			add(members[k], members[k + 1], data->type, static_cast<int>(chain), k);
 		}
 	}
-	std::vector<std::size_t> nearby;
-	for (std::size_t index = 0; index < catenary_scene_size(); ++index)
-	{
-		auto const *data{catenary_scene_get(index)};
-		if (data != nullptr && data->has_at && false == chained[index] && glm::distance(wire_of(*data), Camera) < kCatenaryRange)
-			nearby.push_back(index);
-	}
-	for (auto const &[from, to] : loose_span_pairs(nearby))
+	for (auto const &[from, to] : loose_span_pairs(loose_nearby(Camera, chained)))
 		add(from, to, {}, -1);
 	return result;
 }
