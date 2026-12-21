@@ -369,6 +369,7 @@ set(SOURCES
 "editor/editorIslands.cpp"
 "editor/editorCommands.cpp"
 "editor/sceneryJournal.cpp"
+"editor/sceneryFiles.cpp"
 "editor/editorSwitchDrives.cpp"
 "editor/editorTerrain.cpp"
 "editor/editorTrack.cpp"

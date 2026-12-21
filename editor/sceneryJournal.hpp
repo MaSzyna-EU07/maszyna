@@ -67,6 +67,18 @@ void NoteSaved(std::filesystem::path const &scenario, std::span<SavedFile const>
 // the files written since the last version, in the order they were first saved
 std::vector<std::string> Waiting(std::filesystem::path const &scenario);
 
+// a file of the scenery folder as it was before a save: its content, none if it wasn't there
+struct FileState
+{
+	std::string name;
+	std::optional<std::string> content;
+};
+// the files of Folder a save writes by itself, outside of the layers of the scenery (the catenary files, the controls of the
+// turntables and of the noses), taken before it
+std::vector<FileState> Take(std::filesystem::path const &folder, std::span<std::string const> names);
+// those of Before which the save wrote: there after it, with another content or new, each with its content from before
+std::vector<SavedFile> Written(std::filesystem::path const &folder, std::span<FileState const> before);
+
 // a new version with Text, of the files waiting and of Also, read from Folder (the scenery folder). returns its number, 0 if it
 // couldn't be made (with Error) or there was no file to keep
 int Record(std::filesystem::path const &scenario, std::filesystem::path const &folder, std::string_view text, std::span<std::string const> also, std::string &errorText);

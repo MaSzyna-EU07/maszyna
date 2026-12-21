@@ -46,6 +46,7 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorNmt.hpp"
 #include "editor/editorGeoMap.hpp"
 #include "editor/editorPlaces.hpp"
+#include "editor/sceneryFiles.hpp"
 #include "editor/editorTrack.hpp"
 #include "editor/editorTrackTrace.hpp"
 #include "editor/editorConnections.hpp"
@@ -1295,6 +1296,12 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void render_leave_popup();
 	// a plain save wrote these files: they wait for the next version
 	void journal_saved(std::vector<std::string> const &Files, std::vector<std::optional<std::string>> const &Previous);
+	// the files the save writes by itself beside the layers, relative to the scenery folder: the catenary files kept apart from
+	// the scenery files, and the controls of the turntables and of the noses, named after the scenario file
+	std::vector<std::string> files_beside_layers() const;
+	// what the version control of the scenery keeps of it: the files of its layers, those beside them which are there, and the
+	// folder of its heightmap terrain
+	scenery_files::Tracked tracked_files() const;
 	// the settings of the orthophoto: their window open, the frame they were last drawn in
 	bool m_orthophoto_window{false};
 	void render_orthophoto_window();

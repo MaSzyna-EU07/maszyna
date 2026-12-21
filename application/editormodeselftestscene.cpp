@@ -47,6 +47,7 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorSwitchStore.hpp"
 #include "scene/sceneterrain.h"
 #include "editor/editorSpeed.hpp"
+#include "editor/sceneryJournal.hpp"
 
 #include <chrono>
 #include <cstdint>
@@ -1145,6 +1146,27 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 	if (command == "unsaved")
 	{
 		WriteLog(std::string{"SELFTEST unsaved: "} + (unsaved() ? "yes" : "no"));
+		return selftest_result::handled;
+	}
+	// sceneryfiles: what the version control of the scenery keeps of it, a path to a line
+	if (command == "sceneryfiles")
+	{
+		auto const tracked{tracked_files()};
+		WriteLog(std::format("SELFTEST sceneryfiles: {} files, {} folders", tracked.files.size(), tracked.folders.size()));
+		for (auto const &file : tracked.files)
+			WriteLog("SELFTEST sceneryfiles file: " + file);
+		for (auto const &folder : tracked.folders)
+			WriteLog("SELFTEST sceneryfiles folder: " + folder);
+		return selftest_result::handled;
+	}
+	// journalwaiting: the files the saves wrote which wait for the next version of the scenery
+	if (command == "journalwaiting")
+	{
+		auto const scenario{std::filesystem::path{Global.asCurrentSceneryPath} / std::filesystem::path{Global.SceneryFile}.lexically_normal()};
+		std::string list;
+		for (auto const &file : scenery_journal::Waiting(scenario))
+			list += (list.empty() ? "" : ", ") + file;
+		WriteLog("SELFTEST journalwaiting: " + list);
 		return selftest_result::handled;
 	}
 	// saveversion: File > Save version opened

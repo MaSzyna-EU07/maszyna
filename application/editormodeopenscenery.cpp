@@ -23,6 +23,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Logs.h"
 #include "utilities/translation.h"
 #include "utilities/utilities.h"
+#include "world/catenary_scene.h"
 
 #include "imgui/imgui.h"
 #include "imgui/imgui_internal.h"
@@ -355,6 +356,54 @@ void editor_mode::journal_saved(std::vector<std::string> const &Files, std::vect
 	for (std::size_t index = 0; index < Files.size(); ++index)
 		saved.emplace_back(Files[index], index < Previous.size() ? Previous[index] : std::nullopt);
 	scenery_journal::NoteSaved(scenario_path(current_scenery()), saved);
+}
+
+std::vector<std::string> editor_mode::files_beside_layers() const
+{
+	std::vector<std::string> files;
+	for (auto const &file : catenary_scene_files())
+	{
+		if (false == catenary_scene_file_inline(file))
+			files.emplace_back(file);
+	}
+	if (scene::Layers.empty())
+		return files;
+	// named as turntable_controls() and nose_controls() name them
+	std::string root{scene::Layers.layer(scene::layer_handle{1}).name};
+	if (auto const slash{root.find_last_of("/\\")}; slash != std::string::npos)
+		root.erase(0, slash + 1);
+	if (auto const dot{root.rfind('.')}; dot != std::string::npos)
+		root.erase(dot);
+	if (false == root.empty())
+	{
+		files.emplace_back(root + "_obrotnice.scm");
+		files.emplace_back(root + "_dzioby.scm");
+	}
+	return files;
+}
+
+scenery_files::Tracked editor_mode::tracked_files() const
+{
+	std::vector<std::string> files;
+	for (std::size_t handle = 1; handle <= scene::Layers.size(); ++handle)
+	{
+		auto const layer{static_cast<scene::layer_handle>(handle)};
+		if (false == scene::Layers.listed(layer))
+			continue;
+		// a layer made in the editor has no file until it is saved, one to be removed is no longer a part of the scenery
+		if (auto const &data{scene::Layers.layer(layer)}; false == data.created && false == data.removed)
+			files.emplace_back(data.name);
+	}
+	// the controls are made only for a scenery with turntables or with movable noses
+	for (auto &file : files_beside_layers())
+	{
+		if (std::error_code error; fs::is_regular_file(FileOnDiskQuiet(Global.asCurrentSceneryPath + file), error))
+			files.emplace_back(std::move(file));
+	}
+	std::vector<std::string> folders;
+	if (m_streamer.active())
+		folders.emplace_back(m_streamer.directory());
+	return scenery_files::Collect(Global.asCurrentSceneryPath, files, folders);
 }
 
 // --- File / Save version

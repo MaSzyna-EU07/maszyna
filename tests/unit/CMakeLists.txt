@@ -73,6 +73,8 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/editor/editorCommands.cpp"
 	# and the description and the journal of the saves the editor keeps beside a scenery
 	"${CMAKE_SOURCE_DIR}/editor/sceneryJournal.cpp"
+	# and the files of a scenery its version control keeps
+	"${CMAKE_SOURCE_DIR}/editor/sceneryFiles.cpp"
 	# which textures the shadow maps draw without the alpha test
 	"${CMAKE_SOURCE_DIR}/rendering/common/texturealpha.cpp"
 	# and the sides the casters of a cascade of the sun shadows are left out by
