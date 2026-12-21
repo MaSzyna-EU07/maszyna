@@ -347,9 +347,12 @@ std::optional<editor_mode::double_switch> editor_mode::double_of(TTrack const &T
 		return std::nullopt;
 	for (auto const index : {segment_data::point::start, segment_data::point::end})
 		for (auto const &[other, point] : editor_track::connected_points(Track, Track.m_paths.front().points[index]))
-			if (other->eType == tt_Switch)
-				if (auto const found{double_of_switch<double_switch>(*other)}; found.has_value() && found->link == &Track)
-					return found;
+		{
+			if (other->eType != tt_Switch)
+				continue;
+			if (auto const found{double_of_switch<double_switch>(*other)}; found.has_value() && found->link == &Track)
+				return found;
+		}
 	return std::nullopt;
 }
 
