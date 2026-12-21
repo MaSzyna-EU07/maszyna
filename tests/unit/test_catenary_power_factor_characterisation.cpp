@@ -3,6 +3,7 @@
 
 #include <cmath>
 #include <cstdint>
+#include <format>
 #include <random>
 #include <vector>
 
@@ -36,7 +37,7 @@ branch link_of( int const A, int const B, double const Resistance ) {
 
 source feed_of( int const Node, double const Voltage, double const Internal, bool const Recuperation = true ) {
     source item;
-    item.name = "S" + std::to_string( Node );
+    item.name = std::format( "S{}", Node );
     item.node = Node;
     item.voltage = Voltage;
     item.internal = Internal;

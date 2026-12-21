@@ -69,7 +69,7 @@ std::string dump(gauge::kind const Kind)
 		cant.push_back(cantAt(i));
 	}
 	auto const result{gauge::sections(Kind, chainage, curvature, cant)};
-	std::string out{std::to_string(result.size()) + "\n"};
+	std::string out{std::format("{}\n", result.size())};
 	for (auto const &section : result)
 	{
 		out += std::format("{:.17g} {:.17g} {:.17g} {:.17g} {:.17g} {:.17g} {:.17g} {:.17g} {:.17g} {:.17g}\n", section.base, section.upper[0], section.upper[1], section.lower[0], section.lower[1],

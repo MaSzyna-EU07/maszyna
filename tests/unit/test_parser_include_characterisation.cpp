@@ -2,6 +2,7 @@
 // run without the assets, the include replaced by a tape, the files of a traction folder, and what is kept of an include in a recording
 // besides the tokens
 
+#include <format>
 #include <string>
 #include <vector>
 
@@ -98,7 +99,7 @@ TEST_CASE("parser include: a tape stands in for the file of an include") {
 	std::vector<std::string> asked;
 	cParser parser("a include tape.inc x y end include real.inc end b", cParser::buffer_TEXT, folder.path());
 	parser.tapeIncludes([&asked, &bytes](std::string const &File, std::vector<std::string> const &Parameters) -> std::shared_ptr<parser_tape::reader> {
-		asked.push_back(File + ":" + std::to_string(Parameters.size()));
+		asked.push_back(std::format("{}:{}", File, Parameters.size()));
 		if (File == "tape.inc")
 			return std::make_shared<parser_tape::reader>(bytes);
 		return nullptr;

@@ -3,6 +3,7 @@
 
 #include "rendering/common/stringmap.h"
 
+#include <format>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -27,7 +28,7 @@ TEST_CASE("string_map keeps the order of a std::unordered_map of std::string")
 	gfx::string_map<int> transparent;
 	for (int i = 0; i < 50; ++i)
 	{
-		auto const key{"key" + std::to_string(i * 7)};
+		auto const key{std::format("key{}", i * 7)};
 		plain.emplace(key, i);
 		transparent.emplace(key, i);
 	}

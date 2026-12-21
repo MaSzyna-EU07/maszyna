@@ -30,12 +30,12 @@ std::string number( std::optional<float> const &Value ) {
 std::string describe( weather_conditions const &Weather ) {
     std::string out;
     for( auto const &layer : Weather.clouds ) {
-        out += "cloud " + std::to_string( static_cast<int>( layer.type ) ) + " " + number( layer.coverage ) + " " + number( layer.base ) + " " + number( layer.top ) + " " + number( layer.density ) + "\n";
+        out += std::format( "cloud {} {} {} {} {}\n", static_cast<int>( layer.type ), number( layer.coverage ), number( layer.base ), number( layer.top ), number( layer.density ) );
     }
     out += "visibility " + number( Weather.visibility ) + " haze " + number( Weather.haze_height ) + " fog " + number( Weather.groundfog_thickness ) + " " + number( Weather.groundfog_visibility ) + " " + number( Weather.fog_noise ) + "\n";
-    out += "precipitation " + std::to_string( static_cast<int>( Weather.precipitation ) ) + " " + number( Weather.precipitation_intensity ) + "\n";
+    out += std::format( "precipitation {} {}\n", static_cast<int>( Weather.precipitation ), number( Weather.precipitation_intensity ) );
     out += "cloudwind " + number( Weather.cloud_wind_direction ) + " " + number( Weather.cloud_wind_speed ) + "\n";
-    out += "wind " + std::to_string( Weather.wind_described ) + " " + number( Weather.wind_direction ) + " " + number( Weather.wind_speed ) + " " + number( Weather.wind_gust ) + "\n";
+    out += std::format( "wind {:d} {} {} {}\n", Weather.wind_described, number( Weather.wind_direction ), number( Weather.wind_speed ), number( Weather.wind_gust ) );
     out += "temperature " + number( Weather.temperature ) + " " + number( Weather.temperature_min ) + " " + number( Weather.temperature_max ) + " dew " + number( Weather.dew_point ) + "\n";
     return out;
 }
