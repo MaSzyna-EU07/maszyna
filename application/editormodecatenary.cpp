@@ -2040,6 +2040,16 @@ int catenary_editor::pole_holds(catenary::suspension const &Data) const
 	return catenary_scene_structures().contacts_of(*scheme);
 }
 
+namespace
+{
+// the set of arms of the execution ("arms" role), empty without one
+std::string scheme_arms(catenary::cantilever_scheme const *Scheme)
+{
+	auto const found{Scheme != nullptr ? Scheme->roles.find("arms") : decltype(Scheme->roles.end()){}};
+	return Scheme != nullptr && found != Scheme->roles.end() ? found->second : std::string{};
+}
+} // namespace
+
 int catenary_editor::execution_for(catenary::suspension const &Data, int const Contacts) const
 {
 	auto const *catalog{catenary_scene_catalog()};
@@ -2047,11 +2057,7 @@ int catenary_editor::execution_for(catenary::suspension const &Data, int const C
 	if (catalog == nullptr || Contacts <= 0)
 		return 0;
 	auto const &structures{catenary_scene_structures()};
-	auto const arms_of = [](catenary::cantilever_scheme const *Scheme) {
-		auto const found{Scheme != nullptr ? Scheme->roles.find("arms") : decltype(Scheme->roles.end()){}};
-		return Scheme != nullptr && found != Scheme->roles.end() ? found->second : std::string{};
-	};
-	auto const ownarms{arms_of(now)};
+	auto const ownarms{scheme_arms(now)};
 	// ASSUMPTION: the closest execution is the one with arms of the same set (6201-01 <-> 6201-02), then of the same hk
 	int best{0};
 	int bestscore{-1};
@@ -2062,7 +2068,7 @@ int catenary_editor::execution_for(catenary::suspension const &Data, int const C
 		if (structures.contacts_of(scheme) != Contacts)
 			continue;
 		auto score{0};
-		if (auto const arms{arms_of(&scheme)}; false == ownarms.empty() && arms.size() >= 4 && ownarms.compare(0, 4, arms, 0, 4) == 0)
+		if (auto const arms{scheme_arms(&scheme)}; false == ownarms.empty() && arms.size() >= 4 && ownarms.compare(0, 4, arms, 0, 4) == 0)
 			score += 2;
 		if (now != nullptr && std::abs(scheme.height - now->height) < 1e-3)
 			score += 1;
