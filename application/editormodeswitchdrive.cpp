@@ -158,11 +158,13 @@ void collectDrive(Families &Drives, Entry const &entry)
 
 bool noseIncluded(bool included, std::string const &file)
 {
-	for (std::size_t handle = 1; handle <= scene::Layers.size() && false == included; ++handle)
+	std::size_t handle{1};
+	while (handle <= scene::Layers.size() && false == included)
 	{
 		auto name{scene::Layers.layer(static_cast<scene::layer_handle>(handle)).name};
 		std::ranges::replace(name, '\\', '/');
 		included = ToLower(name) == ToLower(file) || ToLower(name).ends_with("/" + ToLower(file));
+		++handle;
 	}
 	return included;
 }
