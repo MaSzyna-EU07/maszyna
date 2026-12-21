@@ -6,6 +6,7 @@
 #include <numbers>
 #include <string>
 
+#include "rendering/common/wireice.h"
 #include "utilities/parser.h"
 #include "world/Traction.h"
 #include "world/worldimport.h"
@@ -19,6 +20,12 @@ using namespace world_geometry;
 namespace {
 
 constexpr double degree { std::numbers::pi / 180.0 };
+
+// the unit across a span as wire_sway_axis() of wire_sway.glsl works it out of param[1].xy, in floats as the shader does
+glm::vec3 shader_axis( glm::vec3 const &Param ) {
+    auto const level { Param.x * Param.x + Param.y * Param.y };
+    return { Param.x, level < 0.99999f ? std::sqrt( 1.f - level ) : 0.f, Param.y };
+}
 
 // a span of the old catenary read from the text of its entry, as the catenary files make theirs (catenary_span_create())
 std::unique_ptr<TTraction> span_from( glm::dvec3 const &Start, glm::dvec3 const &End ) {
@@ -112,6 +119,37 @@ TEST_CASE( "the axes of the plan for a model made after the load: none on the pl
     // the north of the plan, the north of the scenery near its zero: within the turn of the vertical over the distance
     auto const frame { scenery.placement.frame( glm::dvec3 { 2000.0, 0.0, -1500.0 } ) };
     CHECK( glm::dot( axes[ 2 ], frame[ 2 ] ) > std::cos( 0.05 * degree ) );
+}
+
+TEST_CASE( "the drawn sway on the plane: the very param[1] of before, the shader's unit level" ) {
+    for( auto const heading : { 0.0, 30.0, 90.0, 135.0, 200.0, 290.0 } ) {
+        glm::dvec3 const axis { -std::cos( heading * degree ), 0.0, std::sin( heading * degree ) };
+        auto const param { gfx::WireSwayParam( axis, 0.37 ) };
+        CAPTURE( heading );
+        // what scenewalk.cpp gave the shader before
+        CHECK( param == glm::vec3 { static_cast<float>( axis.x ), static_cast<float>( axis.z ), 0.37f } );
+        CHECK( shader_axis( param ) == glm::vec3 { param.x, 0.f, param.y } );
+    }
+    // a span shorter than a centimetre has no unit across it: nothing to blow
+    CHECK( gfx::WireSwayParam( glm::dvec3 { 0.0 }, 0.37 ) == glm::vec3 { 0.f } );
+}
+
+TEST_CASE( "the drawn sway on the planet goes where the pantographs meet the wire, level and across the span" ) {
+    planet_scenery const scenery;
+    for( auto const heading : { 0.0, 30.0, 90.0, 135.0 } ) {
+        glm::dvec3 const way { std::sin( heading * degree ), 0.0, std::cos( heading * degree ) };
+        glm::dvec3 const start { 120.0, 5.6, -80.0 };
+        auto const span { span_from( start, start + way * 60.0 ) };
+        auto const axis { span->sway_axis() };
+        for( auto const sway : { 0.4, -0.4 } ) {
+            auto const param { gfx::WireSwayParam( axis, sway ) };
+            auto const drawn { glm::dvec3 { shader_axis( param ) } * static_cast<double>( param.z ) };
+            CAPTURE( heading );
+            CAPTURE( sway );
+            // the blow of the middle of the span the physics has (TTraction::sway_at()), to a fraction of a millimetre
+            CHECK( glm::length( drawn - axis * sway ) < 1e-4 );
+        }
+    }
 }
 
 TEST_CASE( "a placement kept from the load is set again for a while, and only where none is set" ) {
