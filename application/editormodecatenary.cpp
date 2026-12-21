@@ -4963,7 +4963,7 @@ namespace
 glm::dvec3 lifted_rope_point(catenary::suspension const &Source, catenary::chain const &Chain, std::size_t const Index)
 {
 	glm::dvec3 rope{wire_of(Source)};
-	auto const holdername{catenary::messenger_holder(Chain, Source.name)};
+	auto const &holdername{catenary::messenger_holder(Chain, Source.name)};
 	catenary::suspension const *holding{&Source};
 	for (std::size_t index = 0; index < catenary_scene_size(); ++index)
 		if (auto const *other{catenary_scene_get(index)}; other != nullptr && other->name == holdername && catenary_scene_file_of(index) == catenary_scene_file_of(Index))
