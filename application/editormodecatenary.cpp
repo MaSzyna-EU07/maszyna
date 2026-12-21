@@ -2490,6 +2490,34 @@ bool catenary_editor::catenary_along_track(glm::dvec3 const &Point, double const
 	return found && best < 10.0;
 }
 
+namespace
+{
+// the nearest place on the paths of a track closer than Best (and within the range from the camera); true - found
+bool find_target_on(TTrack *track, glm::dvec3 const &ground, glm::dvec3 const &camera, double &best, catenary_editor::place_target &Target)
+{
+	auto found{false};
+	for (int path = 0; path < static_cast<int>(track->m_paths.size()); ++path)
+	{
+		bezier const curve{track->m_paths[path]};
+		// the curve lies within the box of its control points
+		auto const low{glm::min(glm::min(plan_of(curve.p0), plan_of(curve.p1)), glm::min(plan_of(curve.p2), plan_of(curve.p3)))};
+		if (auto const high{glm::max(glm::max(plan_of(curve.p0), plan_of(curve.p1)), glm::max(plan_of(curve.p2), plan_of(curve.p3)))}; ground.x < low.x - best || ground.x > high.x + best || ground.z < low.y - best || ground.z > high.y + best)
+			continue;
+		auto const parameter{nearest_parameter(*track, path, ground)};
+		auto const axis{curve.point(parameter)};
+		auto const distance{geometry::plan_distance(axis, ground)};
+		if (distance >= best || glm::distance(axis, camera) > kCatenaryRange)
+			continue;
+		best = distance;
+		Target.track = track;
+		Target.path = path;
+		Target.point = axis;
+		found = true;
+	}
+	return found;
+}
+} // namespace
+
 bool catenary_editor::catenary_find_target(place_target &Target) const
 {
 	Target = place_target{};
@@ -2514,24 +2542,8 @@ bool catenary_editor::catenary_find_target(place_target &Target) const
 		{
 			if (track == nullptr || track->m_editorremoved || track->m_paths.empty() || (track->iCategoryFlag & 15) != 1)
 				continue;
-			for (int path = 0; path < static_cast<int>(track->m_paths.size()); ++path)
-			{
-				bezier const curve{track->m_paths[path]};
-				// the curve lies within the box of its control points
-				auto const low{glm::min(glm::min(plan_of(curve.p0), plan_of(curve.p1)), glm::min(plan_of(curve.p2), plan_of(curve.p3)))};
-				if (auto const high{glm::max(glm::max(plan_of(curve.p0), plan_of(curve.p1)), glm::max(plan_of(curve.p2), plan_of(curve.p3)))}; ground.x < low.x - best || ground.x > high.x + best || ground.z < low.y - best || ground.z > high.y + best)
-					continue;
-				auto const parameter{nearest_parameter(*track, path, ground)};
-				auto const axis{curve.point(parameter)};
-				auto const distance{geometry::plan_distance(axis, ground)};
-				if (distance >= best || glm::distance(axis, camera) > kCatenaryRange)
-					continue;
-				best = distance;
-				Target.track = track;
-				Target.path = path;
-				Target.point = axis;
+			if (find_target_on(track, ground, camera, best, Target))
 				found = true;
-			}
 		}
 		if (false == found)
 			return false;
