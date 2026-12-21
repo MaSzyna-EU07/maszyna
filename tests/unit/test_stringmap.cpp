@@ -29,8 +29,8 @@ TEST_CASE("string_map keeps the order of a std::unordered_map of std::string")
 	for (int i = 0; i < 50; ++i)
 	{
 		auto const key{std::format("key{}", i * 7)};
-		plain.emplace(key, i);
-		transparent.emplace(key, i);
+		plain.try_emplace(key, i);
+		transparent.try_emplace(key, i);
 	}
 	REQUIRE(plain.size() == transparent.size());
 	auto other{transparent.begin()};
