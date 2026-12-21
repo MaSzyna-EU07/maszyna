@@ -1464,8 +1464,8 @@ std::vector<compose_case> compose_cases()
 	list.emplace_back("a black picture of the orthophoto", two_sources(), files(imagery_of(0, false, false, true), imagery_of(0, false, true)));
 	{
 		compose_case map{"a black picture of a map layer", "map m wcs crs=2180 url=" + kComposeA + "\nmap n wcs crs=2180 url=" + kComposeB + "\n", {}, {}, "m"};
-		map.files = {{editor_foreign::terrain_cache() / "maps" / "m" / (std::format("{:016x}", fnv(kComposeA)) + ".img"), imagery_of(0, false, false, true)},
-		             {editor_foreign::terrain_cache() / "maps" / "n" / (std::format("{:016x}", fnv(kComposeB)) + ".img"), spoiled_imagery()}};
+		map.files = {{editor_foreign::terrain_cache() / "maps" / "m" / std::format("{:016x}.img", fnv(kComposeA)), imagery_of(0, false, false, true)},
+		             {editor_foreign::terrain_cache() / "maps" / "n" / std::format("{:016x}.img", fnv(kComposeB)), spoiled_imagery()}};
 		list.push_back(map);
 	}
 	return list;
