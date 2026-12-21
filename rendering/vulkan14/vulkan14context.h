@@ -32,6 +32,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/vulkan14/vulkan14cabprobe.h"
 #include "rendering/vulkan14/vulkan14skyocclusion.h"
 #include "rendering/vulkan14/vulkan14snowwake.h"
+#include "rendering/vulkan14/vulkan14snow.h"
 #include "rendering/vulkan14/vulkan14terrain.h"
 #include "rendering/vulkan14/vulkan14grass.h"
 #include "rendering/vulkan14/vulkan14particles.h"
@@ -516,6 +517,15 @@ struct scene_state
 	// the haze of the snow the vehicles throw up (gfx.snow.wake): its map around the camera, and the stand-in read without one
 	SnowWakeMap snowwake;
 	std::shared_ptr<image> snowwake_empty;
+	// the snow lying around the camera (gfx.snow, opengl46_snow): the images of its drifts, the kernels working them out (none when
+	// their shaders can't be used: the snow lies evenly then), the stand-in of the cells read without the drifts, and the program
+	// of the surface of the drifts, made when it's first drawn
+	SnowCells snowCells;
+	compute_kernel snowDriftKernel;
+	compute_kernel snowSettleKernel;
+	std::shared_ptr<image> snowCellsEmpty;
+	std::shared_ptr<scene_program> snowProgram;
+	bool snowTried{false};
 	// the materials of the heightmap terrain (the stage P6), made with the bank of the textures
 	std::unique_ptr<terrain_materials> terrain;
 	// the grass of the heightmap terrain, and its program, made when it's first drawn

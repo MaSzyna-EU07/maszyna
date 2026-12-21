@@ -968,6 +968,7 @@ std::string binding_preamble(bool const Raytracing)
 	define("RAIN_CELLS_SSBO", RAIN_CELLS_SSBO);
 	define("SNOW_WAKE_TEX", SNOW_WAKE_TEX);
 	define("EXPOSURE_SSBO", EXPOSURE_SSBO);
+	define("SNOW_CELLS_TEX", SNOW_CELLS_TEX);
 	define("PASS_BINDING_COUNT", PASS_BINDING_COUNT);
 	define("MATERIAL_TEXTURE_FIRST", MATERIAL_TEXTURE_FIRST);
 	define("CL_CLUSTER_UBO", CL_CLUSTER_UBO);
@@ -1023,6 +1024,7 @@ std::string binding_preamble(bool const Raytracing)
 	define("MAX_CLOUD_LAYERS", static_cast<unsigned int>(gl::MAX_CLOUD_LAYERS));
 	define("FOG_HORIZON_SAMPLES", static_cast<unsigned int>(gl::FOG_HORIZON_SAMPLES));
 	define("WEATHER_GROUP_SIZE", gl::WEATHER_GROUP_SIZE);
+	define("SNOW_GROUP_SIZE", gl::SNOW_GROUP_SIZE);
 	preamble += std::format("#define FOG_VOLUME_BIAS {:f}\n", gl::FOG_VOLUME_BIAS);
 	define("INSTANCE_CULL_GROUP_SIZE", gl::INSTANCE_CULL_GROUP_SIZE);
 	define("INSTANCE_OFFSETS_GROUP_SIZE", gl::INSTANCE_OFFSETS_GROUP_SIZE);

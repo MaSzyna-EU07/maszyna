@@ -387,6 +387,7 @@ void editor_mode::work_area_tools(std::vector<tool_button> &Buttons)
 		Buttons.emplace_back(tool_button{icon::earthing, STR_C("Earthing"), nullptr, STR_C("Group earthing: the rope over the tops of the poles in sections of about 3 km (cards 0805-0807)"), page == 3, [this]() { catenary_choose_page(3); }});
 		Buttons.emplace_back(tool_button{icon::wires, STR_C("Wires"), nullptr, STR_C("The chains: the type of the network, the wires, the spans between the poles"), page == 2, [this]() { catenary_choose_page(2); }});
 		Buttons.emplace_back(tool_button{icon::power, STR_C("Power"), nullptr, STR_C("Power sources (substations, section cabins) placed on the map, the section insulators with the power sources before and after them"), page == 6, [this]() { catenary_choose_page(6); }});
+		Buttons.emplace_back(tool_button{icon::copy_to_bank, STR_C("Conversion"), nullptr, STR_C("The old catenary of the scenery (traction spans, tr/ pole includes) turned into the new one: the doubtful places listed, shown and chosen for"), page == 7, [this]() { catenary_choose_page(7); }});
 		break;
 	}
 	case work_area::power:

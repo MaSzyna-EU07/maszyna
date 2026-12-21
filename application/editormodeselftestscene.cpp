@@ -58,6 +58,9 @@ http://mozilla.org/MPL/2.0/.
 #include <string_view>
 #include "application/editormodeselftest.h"
 #include "physics/vehicle.h"
+#include "application/editormodecatenary.h"
+#include "world/catenary_conversion.h"
+#include "world/catenary_scene.h"
 
 
 namespace
@@ -80,11 +83,47 @@ scene::layer_handle selftest_layer(std::string_view const Name)
 			return static_cast<scene::layer_handle>(idx);
 	return null_handle;
 }
+
+// the old catenary of the scenery (the scenario file named, else the loaded one) turned into the entries of the new one, written into
+// Output with the problems after them
+void selftest_convert_catenary(std::string const &Output, std::string Scenery, std::string Prefix)
+{
+	auto const *catalog{catenary_scene_catalog()};
+	if (catalog == nullptr)
+	{
+		WriteLog("SELFTEST catconvert: no catalogue of the cantilevers");
+		return;
+	}
+	if (Scenery.empty() || Scenery == "-")
+		Scenery = Global.SceneryFile;
+	if (Prefix.empty())
+		Prefix = catenary::conversion::PrefixOf(Scenery);
+	auto const result{catenary::conversion::Convert(Scenery, catenary::conversion::CatalogueOf(*catalog), catenary::conversion::FolderReader(Global.asCurrentSceneryPath), {Prefix, std::nullopt, {}})};
+	std::ofstream file{Output, std::ios::binary | std::ios::trunc};
+	for (auto const &line : result.lines)
+		file << line << "\r\n";
+	file << "\r\n";
+	for (auto const &line : catenary::conversion::ProblemLines(result))
+		file << line << "\r\n";
+	WriteLog(std::format("SELFTEST catconvert: {} files read, {} spans, {} pole includes; {} entries, {} spans taken out, {} definitions to take out, {} kinds of problems",
+	    result.files, result.spans, result.poles, result.lines.size(), result.convertedSpans, result.removed.size(), result.problems.size()));
+}
 } // namespace
 
 editor_mode::selftest_result editor_mode::selftest_scene(std::string const &command, std::istringstream &words)
 {
 	auto &test{m_selftest};
+	if (command.starts_with("catreview") && catenary_tool().catenary_conversion_selftest(command, words))
+		return selftest_result::handled;
+	if (command == "catconvert")
+	{
+		std::string output;
+		std::string scenery;
+		std::string prefix;
+		words >> output >> scenery >> prefix;
+		selftest_convert_catenary(output, scenery, prefix);
+		return selftest_result::handled;
+	}
 	if (command == "camera")
 	{
 		glm::dvec3 from;

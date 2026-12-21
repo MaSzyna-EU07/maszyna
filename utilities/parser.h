@@ -174,6 +174,12 @@ class cParser //: public std::stringstream
 	// moves past specified amount of the text returned by remainingText(): Lines is the number of line breaks in it,
 	// Tokenlength the length of the token it ends with
 	void skipText(std::size_t Count, std::size_t Lines, std::size_t Tokenlength);
+	// remainingText() for a reader which only passes over the text up to an end mark (skipTextUnrecorded()): while a tape is recorded
+	// too, when it leaves such text out (skipUnrecorded)
+	std::string_view remainingTextToSkip(std::vector<std::string const *> *Parameters) const;
+	// skipText() past the text of remainingTextToSkip() up to the end mark Endmark: a tape being recorded gets only the end mark, as
+	// from SkipUntil()
+	void skipTextUnrecorded(std::size_t Count, std::size_t Lines, std::string_view Endmark);
 	// converts text holding a plain number without involving a stream. returns: true on success, false if the text needs regular treatment
 	template <typename Type_>
 	static bool parseNumber( std::string_view Token, Type_ &Output );
@@ -211,6 +217,9 @@ class cParser //: public std::stringstream
 	bool expandIncludes = true;
 	bool allowRandomIncludes = false;
     bool skipComments = true;
+	// the tape being recorded gets only the end mark of the text a reader passes over (remainingTextToSkip()): for a test run without
+	// the assets, whose tape no load with the assets replays (world_logic_cache::load_settings::noAssets)
+	bool skipUnrecorded = false;
 	bool sceneryLayers = false; // included scenery files are registered as scenery layers (scenery opened for editing)
 
   private:
