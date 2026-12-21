@@ -842,6 +842,15 @@ std::vector<physics::DieselElectricMainCircuit::Indication> physics::Vehicle::Di
 	return indications;
 }
 
+std::optional<physics::DieselElectricMainCircuit::DriveIndication> physics::Vehicle::DieselCircuitDrive() const
+{
+	if (false == DieselCircuitInCharge())
+	{
+		return std::nullopt;
+	}
+	return dieselMainCircuit->DriveIndications(travelSpeed * (DirAbsolute != 0 ? static_cast<double>(DirAbsolute) : 1.0));
+}
+
 bool physics::Vehicle::dieselCircuitTakesEffort() const
 {
 	return dieselMainCircuit && dieselMainCircuit->TakesEffort();

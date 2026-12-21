@@ -731,6 +731,16 @@ std::vector<physics::DieselElectricMainCircuit::Indication> physics::br285::Main
 	};
 }
 
+std::optional<physics::DieselElectricMainCircuit::DriveIndication> physics::br285::MainCircuit::DriveIndications(double const speed) const
+{
+	return DriveIndication{
+	    .asked = controller.Demand() - controller.BrakeDemand(),
+	    .given = controller.Force() * ForceShare(),
+	    .full = controller.IsBraking() ? controller.BrakeEnvelope(speed) : controller.Envelope(speed, controller.config.wheelPower),
+	    .current = link.Current(),
+	};
+}
+
 std::vector<double> physics::br285::MainCircuit::SaveNumbers() const
 {
 	auto const control{controller.Save()};

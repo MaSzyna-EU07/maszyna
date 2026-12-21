@@ -22,6 +22,7 @@ http://mozilla.org/MPL/2.0/.
 #include <array>
 #include <cstddef>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -293,6 +294,18 @@ class DieselElectricMainCircuit
 	// after its last step; none by default, and then the vehicle adds none of the keys of the indications of its engine
 	// either (physics::Vehicle::DieselCircuitIndications())
 	virtual std::vector<Indication> Indications() const { return {}; }
+	// what a circuit with a control of its own sets and gives of the force, for the row of the force of the cab which a
+	// vehicle with induction motors fills (the eimp_ keys of the Python screens)
+	struct DriveIndication
+	{
+		double asked{0.0}; // the force asked for at the rims, under 0 of the dynamic brake [N]
+		double given{0.0}; // the force at the rims, in the direction driven, under 0 braking [N]
+		double full{0.0}; // the force at full effort at the speed, of the dynamic brake while it brakes [N]
+		double current{0.0}; // what the DC link takes [A]
+	};
+	// after its last step, the speed in the direction driven [m/s]; none by default, and then the cab leaves the row as
+	// it is for any other vehicle
+	virtual std::optional<DriveIndication> DriveIndications(double /*speed*/) const { return std::nullopt; }
 
 	// a snapshot
 

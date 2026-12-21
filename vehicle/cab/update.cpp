@@ -892,6 +892,22 @@ void TTrain::updateUnitStates()
 				fDieselParams[1 + in][7] = p->physics->OilPump.pressure;
 				fDieselParams[1 + in][8] = p->physics->diesel.heat.Ts;
 				fDieselParams[1 + in][9] = static_cast<float>(p->physics->retarder.fill);
+				// a main circuit with a control of its own fills the row of the force of an induction motor
+				if (auto const drive{p->physics->DieselCircuitDrive()})
+				{
+					auto &row{fEIMParams[1 + in]};
+					row[0] = static_cast<float>(drive->given * 0.001);
+					row[1] = std::max(row[0], 0.f);
+					row[2] = -std::min(row[0], 0.f);
+					row[3] = static_cast<float>(drive->full > 0.0 ? drive->given / drive->full : 0.0);
+					row[4] = std::max(row[3], 0.f);
+					row[5] = -std::min(row[3], 0.f);
+					row[6] = static_cast<float>(p->physics->Im);
+					row[7] = 0.f; // no voltage of the motors modelled
+					row[8] = static_cast<float>(drive->current);
+					row[9] = static_cast<float>(p->physics->EngineVoltage);
+					fEIMParams[0][6] += row[8];
+				}
 				bMains[in] = p->physics->lineBreaker.IsClosed();
 				fCntVol[in] = static_cast<float>(p->physics->lowVoltage.BatteryVoltage());
 				bFuse[in] = p->physics->FuseFlag;
@@ -938,8 +954,17 @@ void TTrain::completeUnitStates(int const in)
 	fEIMParams[0][3] = static_cast<float>(occupied->EimicReal());
 	fEIMParams[0][4] = std::max(fEIMParams[0][3], 0.f);
 	fEIMParams[0][5] = -std::min(fEIMParams[0][3], 0.f);
-	fEIMParams[0][1] = static_cast<float>(fEIMParams[0][4] * controlled->inductionMotor.state.fullForce);
-	fEIMParams[0][2] = static_cast<float>(fEIMParams[0][5] * controlled->inductionMotor.state.fullForce);
+	if (auto const drive{controlled->DieselCircuitDrive()})
+	{
+		// the force its control asks for [kN]
+		fEIMParams[0][1] = static_cast<float>(std::max(drive->asked, 0.0) * 0.001);
+		fEIMParams[0][2] = static_cast<float>(-std::min(drive->asked, 0.0) * 0.001);
+	}
+	else
+	{
+		fEIMParams[0][1] = static_cast<float>(fEIMParams[0][4] * controlled->inductionMotor.state.fullForce);
+		fEIMParams[0][2] = static_cast<float>(fEIMParams[0][5] * controlled->inductionMotor.state.fullForce);
+	}
 	fEIMParams[0][0] = fEIMParams[0][1] - fEIMParams[0][2];
 	fEIMParams[0][7] = 0;
 	fEIMParams[0][8] = 0;

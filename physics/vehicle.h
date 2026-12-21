@@ -793,6 +793,9 @@ class Vehicle
 	// (DieselElectricMainCircuit::Indications()): those, and with them its engine's NT water t_nt and charge air
 	// t_charge_air [deg C] by CoolingModel=HeatBalance, and the fuel it burns fuel_rate_lh [l/h]; none for any other
 	std::vector<DieselElectricMainCircuit::Indication> DieselCircuitIndications() const;
+	// the force a main circuit in charge with a control of its own sets and gives, at the speed of the vehicle
+	// (DieselElectricMainCircuit::DriveIndications()); none for any other
+	std::optional<DieselElectricMainCircuit::DriveIndication> DieselCircuitDrive() const;
 	// the position of the master controller, counted from the highest one giving no power, on which the line contactors of
 	// a diesel-electric close: the first, or the one the main circuit of its own parts says (ExcitationSteps:), as the X of
 	// the SM41 after its S

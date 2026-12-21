@@ -127,6 +127,10 @@ class MainCircuit final : public DieselElectricMainCircuit
 	// t_inverter1, t_inverter2, t_brake_resistor [deg C]), the fan of the resistor (brake_resistor_fan: 0 standing, 1
 	// slow, 2 fast) and the slip of the two bogies the control of the slip went by (slip_bogie1, slip_bogie2 [km/h])
 	std::vector<Indication> Indications() const override;
+	// for the row of the force of the cab: the force the control asks for (traction, or the dynamic brake under 0), the
+	// force at the rims the motors give, the force at full effort at the speed, of the dynamic brake while the motors
+	// brake and of traction else, and what the rectifier gives the DC link
+	std::optional<DriveIndication> DriveIndications(double speed) const override;
 	// the discs of the friction brake, with TraxxBrakeDiscs:, whatever the drive does
 	void UpdateBrakeHeat(BrakeHeatInputs const &in) override;
 	double BrakeHeatFactor() const override { return discHeat.FrictionShare(); }

@@ -378,6 +378,48 @@ TEST_CASE("br285: the screens of the cab get what the circuit and its engine sho
 	}
 }
 
+TEST_CASE("br285: the row of the force of the cab gets the force the control sets and gives") {
+	air_temperature const air{20.f};
+	rolling run;
+	auto const &circuit{run.circuit()};
+	auto const &control{circuit.Controller()};
+	SUBCASE("in traction the force asked for, given and at full effort") {
+		full_effort(run.driven);
+		test::HoldSpeed(run.driven, 60.0, 30.0);
+		auto const drive{run.loco->DieselCircuitDrive()};
+		REQUIRE(drive.has_value());
+		auto const speed{std::abs(run.loco->V())};
+		CHECK(run.loco->EimicReal() == 1.0);
+		CHECK(drive->asked == control.Demand());
+		CHECK(drive->asked > 0.0);
+		CHECK(drive->given == control.Force() * circuit.ForceShare());
+		CHECK(drive->full == control.Envelope(speed, control.config.wheelPower));
+		CHECK(drive->given / drive->full == doctest::Approx(1.0).epsilon(0.02));
+		CHECK(drive->current == circuit.Link().Current());
+		MESSAGE("60 km/h full effort: effort ", run.loco->EimicReal(), ", asked ", drive->asked / 1000.0, " kN, given ", drive->given / 1000.0, " kN, full ", drive->full / 1000.0, " kN, DC link ", drive->current, " A");
+	}
+	SUBCASE("with the dynamic brake the force under 0 and the envelope of the brake") {
+		full_brake(run.driven);
+		test::HoldSpeed(run.driven, 80.0, 30.0);
+		auto const drive{run.loco->DieselCircuitDrive()};
+		REQUIRE(drive.has_value());
+		REQUIRE(control.IsBraking());
+		auto const speed{std::abs(run.loco->V())};
+		CHECK(run.loco->EimicReal() == -1.0);
+		CHECK(drive->asked == -control.BrakeDemand());
+		CHECK(drive->asked < 0.0);
+		CHECK(drive->given < 0.0);
+		CHECK(drive->full == control.BrakeEnvelope(speed));
+		CHECK(-drive->given / drive->full == doctest::Approx(1.0).epsilon(0.02));
+		MESSAGE("80 km/h full dynamic brake: asked ", drive->asked / 1000.0, " kN, given ", drive->given / 1000.0, " kN, full ", drive->full / 1000.0, " kN");
+	}
+	SUBCASE("another diesel-electric gives none, and its row stays as it was") {
+		vehicle other{definition::source("docs/sp32_v1/sp32.fiz"), 0.0, "sp32", 1};
+		REQUIRE(other->DieselCircuit() != nullptr);
+		CHECK_FALSE(other->DieselCircuitDrive().has_value());
+	}
+}
+
 TEST_CASE("br285: the fan of the braking resistor stands without the DC link") {
 	// the fan takes its power from the DC link: with the main switch open the engine idles off its governor, the DC
 	// link has no voltage, and the hot resistor cools by the air alone

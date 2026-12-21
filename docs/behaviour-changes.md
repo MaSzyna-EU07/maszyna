@@ -1029,7 +1029,12 @@ existing data.
   charge: `engine_power_limit` (the share of its rated power the engine may give), `t_motor`, `t_inverter1`,
   `t_inverter2`, `t_brake_resistor` [deg C], `brake_resistor_fan` (0 standing, 1 slow, 2 fast), `slip_bogie1`,
   `slip_bogie2` [km/h], and of its engine `t_nt`, `t_charge_air` [deg C] (with `CoolingModel=HeatBalance`) and
-  `fuel_rate_lh` [l/h]; every other vehicle's dictionary is as it was. The smoke of a diesel-electric's engine goes up
+  `fuel_rate_lh` [l/h]. Such a circuit with a control of its own fills the cab's row of the force as a vehicle with
+  induction motors does (`DieselElectricMainCircuit::DriveIndications()`, none but for the BR 285's): `eimp_t_fd`,
+  `_fdt`, `_fdb` the force asked for [kN] in place of the effort times the full force of induction motors, which a
+  diesel-electric hasn't (they were 0), and of its unit `eimp_cN_fr*` the force at the rims, `_pr*` its share of the
+  force at full effort, `_im`, `_ihv` (and `eimp_t_itothv`) and `_uhv` of its DC link; every other vehicle's
+  dictionary is as it was. The smoke of a diesel-electric's engine goes up
   to the revolutions its drive rates it against (`TractionDrive::SmokeRatedRpm()`), which are those of its last
   position as before but for a circuit which sets the revolutions itself (the BR 285's, 1800 rpm, with no `WWList`);
   the AI takes such a vehicle's engine as started over 0.8 of the idling revolutions its drive gives
@@ -1039,7 +1044,7 @@ existing data.
   motors brake: with `Im` under 0 (the BR 285 braking with its motors, and any diesel-electric whose DC link feeds its
   braking resistors) the root was not a number, and the engine of such a vehicle stopped smoking from the first step
   of the braking until its source stopped. Where `Im` is 0 or over, the smoke is as it was, to the bit.
-  Not done (for later): a fuel tank and `fuel_level_*`, the `fEIMParams` row of the BR 285, `tractionacmotor:` and
+  Not done (for later): a fuel tank and `fuel_level_*`, `tractionacmotor:` and
   `inverter:` sounds for a diesel-electric, a second fan sound of the resistor. Tests `br285: snapshot round trip` and
   those beside it in `tests/unit/test_br285_snapshot.cpp`. Notices: nobody until `dynamic` in the SVN takes
   `docs/br285_v1/br285.fiz`; the TRAXX screen script (SVN) may read the new keys.

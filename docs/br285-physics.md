@@ -76,15 +76,16 @@ What is the BR 285's own (`physics/components/br285/`, namespace `physics::br285
 What the shared code has for it, and why each is there:
 
 1. Hooks which do nothing for any other vehicle. The interface of the main circuits of diesel-electrics
-   (`dieselelectricmaincircuit.h`) has a default for each, the defaults are the code of `staging`:
-   `TakesEffort()`, `TargetRevolutions()`, `IdleRevolutions()`, `RatedRevolutions()` (the circuit sets the revolutions),
+   (`dieselelectricmaincircuit.h`) has a default for each, the defaults are the code of `staging`: `TakesEffort()`,
+   `TargetRevolutions()`, `IdleRevolutions()`, `RatedRevolutions()` (the circuit sets the revolutions),
    `SandRequested()`, `BrakesForOverspeed()`, the inputs of the interlocks, `Indications()` (the keys of the Python
-   dictionary), `UpdateBrakeHeat()` and the friction the hot pads keep, `OwnCooling()` (a cooling of its own in place of
-   the vehicle's), `UpdateStart()` and `StartsCold()` (the emergency start), `Sand()` (the gains of the sand). The vehicle
-   steps and reads a cooling by `physics::EngineCooling` (`enginecooling.h`), which the shared `DieselCooling` implements
-   unchanged and the BR 285's cooling as well; `Vehicle::CoolingInUse()` gives the circuit's own cooling if it has one,
-   else the vehicle's. The drive (`drive.h`) says the revolutions the smoke and the AI go by (`SmokeRatedRpm()`,
-   `AiIdleRevolutions()`), for every other vehicle the expressions of `staging`.
+   dictionary), `DriveIndications()` (the row of the force of the cab), `UpdateBrakeHeat()` and the friction the hot
+   pads keep, `OwnCooling()` (a cooling of its own in place of the vehicle's), `UpdateStart()` and `StartsCold()` (the
+   emergency start), `Sand()` (the gains of the sand). The vehicle steps and reads a cooling by `physics::EngineCooling`
+   (`enginecooling.h`), which the shared `DieselCooling` implements unchanged and the BR 285's cooling as well;
+   `Vehicle::CoolingInUse()` gives the circuit's own cooling if it has one, else the vehicle's. The drive (`drive.h`)
+   says the revolutions the smoke and the AI go by (`SmokeRatedRpm()`, `AiIdleRevolutions()`), for every other vehicle
+   the expressions of `staging`.
 2. The running resistance from the file, `Dimensions: Ra, Rb`. Shared because it isn't the BR 285's: the wagons the
    tests pull by the maker's charts take it as well (`Cx=0 Ra=2.5016 Rb=2.4999e-4`), and any vehicle with a measured
    resistance can. Without the keys the resistance is that of `staging`.
@@ -105,10 +106,10 @@ What the shared code has for it, and why each is there:
    pressures the `MHZ_6P` set badly at B+ were reported on the 31WE and the EU44 as well; they and the E186 keep their
    handles until their files take the keys.
 5. Plumbing which only carries what the circuit says: the circuit's indications into the Python dictionary
-   (`vehicle/cab/train.cpp`), the smoke and the AI's idling revolutions by the drive (`vehicle/smoke.cpp`,
-   `vehicle/ai/consist.cpp`), the engine's revolutions held for a circuit which sets them (the ramp of the governor stops
-   at its target only for such a circuit), the snapshot of the brake's new state (`localbrakeackleft`,
-   `localbrakeasked`) and `HasEngineGuard`.
+   (`vehicle/cab/train.cpp`), the force it sets and gives into the cab's row of the force (`vehicle/cab/update.cpp`),
+   the smoke and the AI's idling revolutions by the drive (`vehicle/smoke.cpp`, `vehicle/ai/consist.cpp`), the engine's
+   revolutions held for a circuit which sets them (the ramp of the governor stops at its target only for such a
+   circuit), the snapshot of the brake's new state (`localbrakeackleft`, `localbrakeasked`) and `HasEngineGuard`.
 6. One fix for every diesel-electric: the smoke of the engine was not a number while `Im` was under 0; where `Im` is 0
    or over the smoke is as it was.
 
@@ -300,8 +301,17 @@ restored from it runs on step for step as the one saved.
 `Im` is the current of a phase of the motor with the greatest moment, under 0 while they brake. New keys of the Python
 dictionary, for a circuit which has indications of its own (only this one): `engine_power_limit`, `t_motor`,
 `t_inverter1`, `t_inverter2`, `t_brake_resistor`, `brake_resistor_fan`, `slip_bogie1`, `slip_bogie2`, and of its engine
-`t_nt`, `t_charge_air`, `fuel_rate_lh`. The smoke of the engine goes up to 1800 rpm, and the AI takes the engine as
-started over 0.8 of its 600 rpm of idling.
+`t_nt`, `t_charge_air`, `fuel_rate_lh`.
+
+The effort set by the master controller is `eimp_t_pd` (0 to 1, `eimp_t_pdt` of traction and `eimp_t_pdb` of the dynamic
+brake, as for every vehicle with the integrated controller). The circuit fills, as a vehicle with induction motors does,
+the cab's row of the force (`DriveIndications()`): `eimp_t_fd`, `eimp_t_fdt`, `eimp_t_fdb` the force its control asks
+for [kN], and of its unit `eimp_c1_fr`, `_frt`, `_frb` the force at the rims [kN], `_pr`, `_prt`, `_prb` that force over
+the force at full effort at the speed (of the dynamic brake while it brakes), `_im` the current of a phase of a motor,
+`_ihv` what the DC link takes [A] (with them `eimp_t_itothv`) and `_uhv` its voltage [V]; `_vm` stays 0, no voltage of
+the motors being modelled. A screen which reads those keys of a vehicle with induction motors reads them of the BR 285
+too; the `traxx_renderer` script its `.mmd` names is in the SVN, not checked here. The smoke of the engine goes up to
+1800 rpm, and the AI takes the engine as started over 0.8 of its 600 rpm of idling.
 
 ## The new sections and keys
 
@@ -475,9 +485,9 @@ The physics model and its numbers:
 - `SpringBrake: MaxSP=6.0`, the pressure the cylinders of the spring brake are filled to, is over the 4.8 bar of the
   papers so that they reach it: the springs are wholly released at 4.8 bar (`MinFP`), 28 s after they are let go
   (S1 4-2: up to about 30 s).
-- Not modelled: the traction cut-off at 1.02 times the motors' greatest revolutions, the cab lamps of a bogie off, a fuel
-  tank and `fuel_level_*`, the `fEIMParams` row of the cab for this circuit, `tractionacmotor:` and `inverter:` sounds
-  for a diesel-electric, a second sound of the resistor's fan.
+- - Not modelled: the traction cut-off at 1.02 times the motors' greatest revolutions, the cab lamps of a bogie off, a
+  fuel tank and `fuel_level_*`, `tractionacmotor:` and `inverter:` sounds for a diesel-electric, a second sound of the
+  resistor's fan.
 - The `.fiz` is 7-bit ASCII (and so Windows-1250), as every file under `docs/`, with comments on lines of their own.
 
 ## Known upstream bugs, seen and not changed
