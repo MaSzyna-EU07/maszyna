@@ -2781,68 +2781,88 @@ bool terrain_streamer::save(std::string *Error)
 		packs.insert(heightmap::pack_of(key));
 
 	for (auto const &packkey : packs)
-	{
-		auto const path{pack_path(packkey)};
-		std::vector<heightmap::chunk_ptr> chunks;
-		std::set<chunk_key> taken;
-		// what's in the file now, unless it's in memory or removed
-		std::shared_ptr<heightmap::pack_file> file;
-		if (std::filesystem::exists(path, ec))
-		{
-			file = std::make_shared<heightmap::pack_file>();
-			std::string error;
-			std::scoped_lock lock{m_filemutex};
-			if (false == file->open(path, &error))
-				return fail(error);
-			for (auto const &key : file->chunks())
-			{
-				if (m_removed.count(key) > 0 || m_chunks.count(key) > 0)
-					continue;
-				auto data{file->read(key, &error)};
-				if (data == nullptr)
-					return fail(error);
-				chunks.push_back(std::move(data));
-				taken.insert(key);
-			}
-		}
-		for (auto const &entry : m_chunks)
-			if (heightmap::pack_of(entry.first) == packkey && taken.count(entry.first) == 0)
-				chunks.push_back(entry.second->shared());
-		{
-			std::scoped_lock lock{m_filemutex};
-			if (chunks.empty())
-				std::filesystem::remove(path, ec);
-			else
-			{
-				std::string error;
-				if (false == heightmap::write_pack(path, packkey, chunks, m_manifest.compress, &error))
-					return fail(error);
-			}
-		}
-		// the file is known anew; what the workers read from the old one is ignored
-		auto &pack{m_packs[packkey]};
-		++pack.generation;
-		pack.file.reset();
-		pack.status = pack_state::state::missing;
-		if (false == chunks.empty())
-		{
-			auto reopened{std::make_shared<heightmap::pack_file>()};
-			std::string error;
-			std::scoped_lock lock{m_filemutex};
-			if (reopened->open(path, &error))
-			{
-				pack.file = reopened;
-				pack.status = pack_state::state::ready;
-			}
-		}
-		for (auto it = m_removed.begin(); it != m_removed.end();)
-			it = (heightmap::pack_of(*it) == packkey ? m_removed.erase(it) : std::next(it));
-		for (auto const &entry : m_chunks)
-			if (heightmap::pack_of(entry.first) == packkey)
-				entry.second->clear_modified();
-	}
+		if (auto const error{save_pack(packkey)})
+			return fail(*error);
 	WriteLog(std::format("Heightmap terrain saved: {} ({} pack files written)", m_directory, packs.size()), logtype::generic);
 	return true;
+}
+
+std::optional<std::string> terrain_streamer::save_pack(heightmap::pack_key const &PackKey)
+{
+	auto const &packkey{PackKey};
+	std::error_code ec;
+	auto const path{pack_path(packkey)};
+	std::vector<heightmap::chunk_ptr> chunks;
+	std::set<chunk_key> taken;
+	// open until the pack is written, as the file of the chunks kept
+	std::shared_ptr<heightmap::pack_file> file;
+	if (auto error{kept_chunks(path, file, chunks, taken)})
+		return error;
+	for (auto const &entry : m_chunks)
+		if (heightmap::pack_of(entry.first) == packkey && taken.count(entry.first) == 0)
+			chunks.push_back(entry.second->shared());
+	{
+		std::scoped_lock lock{m_filemutex};
+		if (chunks.empty())
+			std::filesystem::remove(path, ec);
+		else
+		{
+			std::string error;
+			if (false == heightmap::write_pack(path, packkey, chunks, m_manifest.compress, &error))
+				return error;
+		}
+	}
+	reopen_pack(packkey, path, false == chunks.empty());
+	for (auto it = m_removed.begin(); it != m_removed.end();)
+		it = (heightmap::pack_of(*it) == packkey ? m_removed.erase(it) : std::next(it));
+	for (auto const &entry : m_chunks)
+		if (heightmap::pack_of(entry.first) == packkey)
+			entry.second->clear_modified();
+	return std::nullopt;
+}
+
+std::optional<std::string> terrain_streamer::kept_chunks(std::string const &Path, std::shared_ptr<heightmap::pack_file> &File, std::vector<heightmap::chunk_ptr> &Chunks, std::set<chunk_key> &Taken)
+{
+	// what's in the file now, unless it's in memory or removed
+	std::error_code ec;
+	if (false == std::filesystem::exists(Path, ec))
+		return std::nullopt;
+	File = std::make_shared<heightmap::pack_file>();
+	auto &file{*File};
+	std::string error;
+	std::scoped_lock lock{m_filemutex};
+	if (false == file.open(Path, &error))
+		return error;
+	for (auto const &key : file.chunks())
+	{
+		if (m_removed.count(key) > 0 || m_chunks.count(key) > 0)
+			continue;
+		auto data{file.read(key, &error)};
+		if (data == nullptr)
+			return error;
+		Chunks.push_back(std::move(data));
+		Taken.insert(key);
+	}
+	return std::nullopt;
+}
+
+void terrain_streamer::reopen_pack(heightmap::pack_key const &PackKey, std::string const &Path, bool const Written)
+{
+	// the file is known anew; what the workers read from the old one is ignored
+	auto &pack{m_packs[PackKey]};
+	++pack.generation;
+	pack.file.reset();
+	pack.status = pack_state::state::missing;
+	if (false == Written)
+		return;
+	auto reopened{std::make_shared<heightmap::pack_file>()};
+	std::string error;
+	std::scoped_lock lock{m_filemutex};
+	if (reopened->open(Path, &error))
+	{
+		pack.file = reopened;
+		pack.status = pack_state::state::ready;
+	}
 }
 
 // water and the pieces of the ground cut out

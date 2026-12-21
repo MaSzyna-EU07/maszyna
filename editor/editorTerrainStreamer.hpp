@@ -363,6 +363,11 @@ class terrain_streamer
 	// reaches the chunk Low - High at all; the heights of the chunk without the modifiers, when none reaches it any more
 	std::optional<std::vector<heightmap::modifier_shape>> modifiers_reaching(glm::dvec2 const &Low, glm::dvec2 const &High, glm::dvec2 const &Min, glm::dvec2 const &Max, std::vector<std::pair<glm::dvec2, glm::dvec2>> const &Bounds) const;
 	void drop_modifiers(editor_terrain &Chunk);
+	// the parts of save(): a pack file of changed chunks written whole, with the chunks of the file on the disk kept (the ones
+	// neither in memory nor removed), and opened anew; the error, when there's one
+	std::optional<std::string> save_pack(heightmap::pack_key const &PackKey);
+	std::optional<std::string> kept_chunks(std::string const &Path, std::shared_ptr<heightmap::pack_file> &File, std::vector<heightmap::chunk_ptr> &Chunks, std::set<chunk_key> &Taken);
+	void reopen_pack(heightmap::pack_key const &PackKey, std::string const &Path, bool const Written);
 	void upload(editor_terrain &Chunk, heightmap::mesh &Mesh, int const Stride);
 	// the geometry slot of the chunk filled with the mesh: its own, a free one of the same kind or a new one; false when
 	// there was none to be had and the upload ended, given up or done anew
