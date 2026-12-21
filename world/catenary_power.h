@@ -153,14 +153,10 @@ private:
     void factor_island( std::size_t Island );
     void substitute( std::size_t Island, std::vector<double> &Values ) const;
     void solve_island( std::size_t Island );
-    // stan zasilaczy wyspy, z którym liczony jest rozkład
-    std::vector<char> island_pattern( std::size_t Island ) const;
     // pobór i rekuperacja w węzłach wyspy (numeracja rozkładu)
     void island_loads( std::size_t Island, std::vector<double> &Load, std::vector<double> &Regen ) const;
     // napięcia węzłów wyspy (numeracja rozkładu) przy części Scale rekuperacji
     void island_linear( std::size_t Island, std::vector<double> const &Load, std::vector<double> const &Regen, double Scale, std::vector<double> &X );
-    // diody prostowników przy napięciach X; true - któryś zmienił stan
-    bool island_diodes( std::size_t Island, std::vector<double> const &X );
 
     std::vector<branch> m_branches;
     std::vector<source> m_sources;
@@ -171,8 +167,7 @@ private:
     bool update_breakers( double Dt );
     // próba linii: sieć za otwartym wyłącznikiem zwarta z szynami
     bool line_shorted( std::size_t Breaker ) const;
-    // wyłącznik zamknięty po kroku (wyzwolenie od prądu i uzależnienie), otwarty (ponowne załączenie); true - zmienił się układ
-    bool update_closed_breaker( std::size_t Breaker );
+    // wyłącznik otwarty po kroku (ponowne załączenie); true - zmienił się układ
     bool update_open_breaker( std::size_t Breaker );
     std::vector<double> m_voltage;
     // wyspy: węzły i zasilacze każdej, gałęzie przyłączone do węzła
