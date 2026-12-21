@@ -810,6 +810,20 @@ struct catenary_editor
 	void render_catenary_wires_ui();
 	void render_catenary_gantry_placing();
 	void render_catenary_gantry_selected(bool Semi);
+	// the pieces of the selected gantry (render_catenary_gantry_selected)
+	void render_gantry_beam_mount(catenary::gantry const *gantry, catenary::cantilever_catalog const *catalog);
+	void render_gantry_beam_choice(catenary::gantry const *gantry, catenary::cantilever_catalog const *catalog);
+	void render_gantry_beam_list(catenary::gantry const *gantry, catenary::cantilever_catalog const *catalog);
+	void catenary_gantry_step(catenary::gantry const *gantry, catenary::cantilever_catalog const *catalog, int const Direction);
+	void render_gantry_next_span(int const k, catenary::gantry const *gantry, catenary::cantilever_catalog const *catalog);
+	void render_gantry_turn();
+	void catenary_gantry_heighten(catenary::gantry const *gantry, catenary::gantry const &Changed);
+	bool render_gantry_heights(catenary::gantry const *&gantry);
+	bool render_gantry_guys(catenary::gantry const *&gantry);
+	void catenary_gantry_texture(catenary::gantry const *gantry, catenary::cantilever_catalog const *catalog);
+	void catenary_gantry_repair_drops();
+	void render_gantry_drop_choice(catenary::gantry const *gantry, catenary::cantilever_catalog const *catalog);
+	void render_gantry_drop_list(catenary::gantry_beam const *beam, catenary::cantilever_catalog const *catalog);
 	void render_catenary_semi_placing();
 	void render_catenary_semi_face();
 	bool catenary_semi_mast_ready();

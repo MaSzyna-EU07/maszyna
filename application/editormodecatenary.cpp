@@ -13574,98 +13574,79 @@ void catenary_editor::render_catenary_gantry_placing()
 }
 
 // the gantry selected (on the gantries page or the semi-gantries page): its beam, mount, heights, texture, the drops for the cantilevers
-void catenary_editor::render_catenary_gantry_selected(bool const Semi)
+namespace
+{
+// the masts of another span shared with the changed one take its heights; true when any did
+bool gantry_follow_masts(catenary::gantry &follower, catenary::gantry const &Changed)
+{
+	auto moved{false};
+	for (int k = 0; k < 2; ++k)
+		for (int m = 0; m < 2; ++m)
+			if (false == follower.masts[k].empty() && false == Changed.masts[m].empty() && same_mast(follower.points[k], Changed.points[m]) && std::abs(follower.points[k][1] - Changed.points[m][1]) > 1e-6)
+			{
+				follower.points[k][1] = Changed.points[m][1];
+				moved = true;
+			}
+	return moved;
+}
+} // namespace
+
+// the mount of the beam of this span, changed in place (the drops and the cantilevers on them follow)
+void catenary_editor::render_gantry_beam_mount(catenary::gantry const *gantry, catenary::cantilever_catalog const *catalog)
 {
 	auto &tool{m_catenary};
-	auto const *catalog{catenary_scene_catalog()};
-	auto const *gantry{tool.gantry_selected >= 0 ? catenary_gantry_get(static_cast<std::size_t>(tool.gantry_selected)) : nullptr};
-	if (gantry == nullptr || catalog == nullptr)
-		return;
-	ImGui::TextColored(ImVec4(0.3f, 0.85f, 1.0f, 1.0f), "%s", format(STR_C("Gantry %s, beam %s: the cantilevers go on drops on it"), gantry->name.c_str(), gantry->beam.c_str()).c_str());
+	auto high{gantry->high};
+	// only where a mast of it has two heights (not a semi-gantry 1901)
+	auto twoheights{false};
+	for (auto const &name : gantry->masts)
+		if (auto const *mast{name.empty() ? nullptr : catalog->mast(name)}; mast != nullptr && std::abs(mast->mount_high - mast->mount_low) > 0.001)
+			twoheights = true;
+	if (twoheights)
 	{
-		// the mount of the beam of this span, changed in place (the drops and the cantilevers on them follow)
-		auto high{gantry->high};
-		// only where a mast of it has two heights (not a semi-gantry 1901)
-		auto twoheights{false};
-		for (auto const &name : gantry->masts)
-			if (auto const *mast{name.empty() ? nullptr : catalog->mast(name)}; mast != nullptr && std::abs(mast->mount_high - mast->mount_low) > 0.001)
-				twoheights = true;
-		if (twoheights)
-		{
-			ImGui::TextUnformatted(STR_C("Beam of this gantry:"));
-			ImGui::SameLine();
-			if (ImGui::RadioButton((std::string{STR_C("lower mount")} + "##selected").c_str(), false == high))
-				high = false;
-			ImGui::SameLine();
-			if (ImGui::RadioButton((std::string{STR_C("upper mount")} + "##selected").c_str(), high))
-				high = true;
-		}
-		if (high != gantry->high)
-		{
-			auto const selected{static_cast<std::size_t>(tool.gantry_selected)};
-			auto const drops{catenary_drops_of({selected})};
-			auto changed{*gantry};
-			changed.high = high;
-			++tool.group;
-			catenary_change change;
-			change.group = tool.group;
-			change.gantry = true;
-			change.index = selected;
-			change.gantry_before = *gantry;
-			tool.undo.push_back(change);
-			catenary_gantry_update(selected, changed);
-			catenary_drops_hang(drops, tool.group, true);
-			tool.status = format(high ? STR_C("Gantry %s: the beam on the upper mount") : STR_C("Gantry %s: the beam on the lower mount"), changed.name.c_str());
-		}
+		ImGui::TextUnformatted(STR_C("Beam of this gantry:"));
+		ImGui::SameLine();
+		if (ImGui::RadioButton((std::string{STR_C("lower mount")} + "##selected").c_str(), false == high))
+			high = false;
+		ImGui::SameLine();
+		if (ImGui::RadioButton((std::string{STR_C("upper mount")} + "##selected").c_str(), high))
+			high = true;
 	}
-	// another beam: the first mast stays, the second goes as far as the beam spans (a semi-gantry has its beam in the model)
-	if (false == Semi)
+	if (high != gantry->high)
 	{
+		auto const selected{static_cast<std::size_t>(tool.gantry_selected)};
+		auto const drops{catenary_drops_of({selected})};
+		auto changed{*gantry};
+		changed.high = high;
+		++tool.group;
+		catenary_change change;
+		change.group = tool.group;
+		change.gantry = true;
+		change.index = selected;
+		change.gantry_before = *gantry;
+		tool.undo.push_back(change);
+		catenary_gantry_update(selected, changed);
+		catenary_drops_hang(drops, tool.group, true);
+		tool.status = format(high ? STR_C("Gantry %s: the beam on the upper mount") : STR_C("Gantry %s: the beam on the lower mount"), changed.name.c_str());
+	}
+}
+
+// another beam: the first mast stays, the second goes as far as the beam spans (a semi-gantry has its beam in the model)
+void catenary_editor::render_gantry_beam_choice(catenary::gantry const *gantry, catenary::cantilever_catalog const *catalog)
+{
+	auto &tool{m_catenary};
 	ImGui::PushItemWidth(120.0f);
 	if (ImGui::BeginCombo(STR_C("Beam"), gantry->beam.c_str()))
 	{
-		for (auto const &beam : catalog->beams())
-			if (beam.second.single == gantry->masts[1].empty())
-			{
-				if (ImGui::Selectable(format("%s  %.1f m", beam.first.c_str(), beam.second.span).c_str(), beam.first == gantry->beam))
-					catenary_gantry_reshape(beam.first, 0.0, false);
-				if (ImGui::IsItemHovered())
-				{
-					ImGui::BeginTooltip();
-					catenary_preview_image(beam.first, 160.0f);
-					ImGui::EndTooltip();
-				}
-			}
+		render_gantry_beam_list(gantry, catalog);
 		ImGui::EndCombo();
 	}
 	ImGui::PopItemWidth();
 	ImGui::SameLine();
-	auto const step = [&](int const Direction) {
-		// the beam one step (0.1 m) longer or shorter
-		auto const *current{catalog->beam(gantry->beam)};
-		if (current == nullptr)
-			return;
-		std::string next;
-		auto best{std::numeric_limits<double>::max()};
-		for (auto const &beam : catalog->beams())
-		{
-			if (beam.second.single != current->single)
-				continue;
-			auto const difference{(beam.second.span - current->span) * Direction};
-			if (difference > 0.01 && difference < best)
-			{
-				best = difference;
-				next = beam.first;
-			}
-		}
-		if (false == next.empty())
-			catenary_gantry_reshape(next, 0.0, false);
-	};
 	if (ImGui::SmallButton("-"))
-		step(-1);
+		catenary_gantry_step(gantry, catalog, -1);
 	ImGui::SameLine();
 	if (ImGui::SmallButton("+"))
-		step(1);
+		catenary_gantry_step(gantry, catalog, 1);
 	ImGui::SameLine();
 	if (ImGui::Button((STR("Square to the track") + "##squareselected").c_str()))
 		catenary_gantry_reshape({}, 0.0, true);
@@ -13676,135 +13657,176 @@ void catenary_editor::render_catenary_gantry_selected(bool const Semi)
 		ImGui::SetTooltip("%s", STR_C("The masts chosen above go to this gantry; the first mast stays, the second goes as far as the beam needs"));
 	// a gantry of many spans: the next span from a through mast at an end of this one, in line with it
 	for (int k = 0; k < 2; ++k)
-	{
-		auto const *type{catalog->mast(gantry->masts[k])};
-		auto const free{spans_at(gantry->points[k], static_cast<std::size_t>(tool.gantry_selected)) == 0};
-		if (k == 1)
-			ImGui::SameLine();
-		ImGui::BeginDisabled(type == nullptr || false == type->through || false == free);
-		if (ImGui::Button(format(STR_C("Next span from mast %d"), k + 1).c_str()))
+		render_gantry_next_span(k, gantry, catalog);
+}
+
+void catenary_editor::render_gantry_beam_list(catenary::gantry const *gantry, catenary::cantilever_catalog const *catalog)
+{
+	for (auto const &beam : catalog->beams())
+		if (beam.second.single == gantry->masts[1].empty())
 		{
-			tool.gantry_placing = true;
-			glm::dvec3 const from{gantry->points[k][0], gantry->points[k][1], gantry->points[k][2]};
-			glm::dvec3 const other{gantry->points[1 - k][0], gantry->points[1 - k][1], gantry->points[1 - k][2]};
-			tool.gantry_first = from;
-			// in line: "square to the track" with a track along which right_of() is the way out of this span
-			auto const out{glm::normalize(plan_of(from) - plan_of(other))};
-			tool.gantry_track = glm::dvec2{out.y, -out.x};
-			tool.gantry_square = true;
-			*std::format_to_n(tool.gantry_skin, sizeof(tool.gantry_skin) - 1, "{}", gantry->skin.c_str()).out = '\0';
-			if (auto const found{std::find(tool.masts.begin(), tool.masts.end(), gantry->masts[k])}; found != tool.masts.end())
-				tool.mast_first = static_cast<int>(found - tool.masts.begin());
-			tool.status = STR("LMB: the next mast of the gantry, as far as the nearest beam spans (the mast type: the second one above)");
+			if (ImGui::Selectable(format("%s  %.1f m", beam.first.c_str(), beam.second.span).c_str(), beam.first == gantry->beam))
+				catenary_gantry_reshape(beam.first, 0.0, false);
+			if (ImGui::IsItemHovered())
+			{
+				ImGui::BeginTooltip();
+				catenary_preview_image(beam.first, 160.0f);
+				ImGui::EndTooltip();
+			}
 		}
-		ImGui::EndDisabled();
-		if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-			ImGui::SetTooltip("%s", type != nullptr && false == type->through ? STR_C("An end mast: a beam can go on one side of it only; a through mast is needed") : false == free ? STR_C("This mast has beams on both sides already") : STR_C("The beam of the next span on the other side of this through mast, in line with this span"));
-		if (false == tool.expert)
-			continue;
-		ImGui::SameLine();
-		ImGui::BeginDisabled(type == nullptr || false == type->through || false == free || gantry->masts[k].empty());
-		if (ImGui::Button(format(STR_C("Single element from mast %d"), k + 1).c_str()))
-		{
-			tool.gantry_placing = true;
-			tool.gantry_single = true;
-			glm::dvec3 const from{gantry->points[k][0], gantry->points[k][1], gantry->points[k][2]};
-			glm::dvec3 const other{gantry->points[1 - k][0], gantry->points[1 - k][1], gantry->points[1 - k][2]};
-			tool.gantry_first = from;
-			auto const out{glm::normalize(plan_of(from) - plan_of(other))};
-			tool.gantry_track = glm::dvec2{out.y, -out.x};
-			tool.gantry_square = true;
-			*std::format_to_n(tool.gantry_skin, sizeof(tool.gantry_skin) - 1, "{}", gantry->skin.c_str()).out = '\0';
-			if (auto const found{std::find(tool.masts.begin(), tool.masts.end(), gantry->masts[k])}; found != tool.masts.end())
-				tool.mast_first = static_cast<int>(found - tool.masts.begin());
-			tool.status = STR("LMB: as far as the single element should reach, in line with this span");
-		}
-		ImGui::EndDisabled();
-		if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-			ImGui::SetTooltip("%s", STR_C("A single beam element (3017-3025, 1910) on the other side of this through mast, in line with this span"));
-	}
-	} // false == Semi
-	if (tool.expert)
-	{
-		float turn{0.0f};
-		ImGui::PushItemWidth(120.0f);
-		if (ImGui::DragFloat(STR_C("Turn (degrees)"), &turn, 0.1f, -10.0f, 10.0f, "%.1f") && turn != 0.0f)
-			catenary_gantry_reshape({}, turn, false);
-		ImGui::PopItemWidth();
-		if (ImGui::IsItemHovered())
-			ImGui::SetTooltip("%s", STR_C("Drag sideways: turns the gantry around its first mast"));
-	}
-	gantry = catenary_gantry_get(static_cast<std::size_t>(tool.gantry_selected));
-	if (gantry == nullptr)
+}
+
+// the beam one step (0.1 m) longer or shorter
+void catenary_editor::catenary_gantry_step(catenary::gantry const *gantry, catenary::cantilever_catalog const *catalog, int const Direction)
+{
+	auto const *current{catalog->beam(gantry->beam)};
+	if (current == nullptr)
 		return;
-	// the heights of the masts: their zero is at the rail heads; the foundation head (variants -1...-4) takes the ground.
-	// both together, and each by itself no more than 0.20 m from the other
-	auto const heighten = [&](catenary::gantry const &Changed) {
-		auto const &last{tool.undo.empty() ? catenary_change{} : tool.undo.back()};
-		auto const lastgroup{last.group};
-		auto const ongoing{false == tool.undo.empty() && std::any_of(tool.undo.rbegin(), tool.undo.rend(), [&](catenary_change const &Change) {
-			return Change.group == lastgroup && Change.gantry && Change.index == static_cast<std::size_t>(tool.gantry_selected) && Change.gantry_before.has_value(); })};
-		if (false == ongoing)
+	std::string next;
+	auto best{std::numeric_limits<double>::max()};
+	for (auto const &beam : catalog->beams())
+	{
+		if (beam.second.single != current->single)
+			continue;
+		auto const difference{(beam.second.span - current->span) * Direction};
+		if (difference > 0.01 && difference < best)
+		{
+			best = difference;
+			next = beam.first;
+		}
+	}
+	if (false == next.empty())
+		catenary_gantry_reshape(next, 0.0, false);
+}
+
+// a gantry of many spans: the next span from a through mast at an end of this one, in line with it; a single element
+void catenary_editor::render_gantry_next_span(int const k, catenary::gantry const *gantry, catenary::cantilever_catalog const *catalog)
+{
+	auto &tool{m_catenary};
+	auto const *type{catalog->mast(gantry->masts[k])};
+	auto const free{spans_at(gantry->points[k], static_cast<std::size_t>(tool.gantry_selected)) == 0};
+	if (k == 1)
+		ImGui::SameLine();
+	ImGui::BeginDisabled(type == nullptr || false == type->through || false == free);
+	if (ImGui::Button(format(STR_C("Next span from mast %d"), k + 1).c_str()))
+	{
+		tool.gantry_placing = true;
+		glm::dvec3 const from{gantry->points[k][0], gantry->points[k][1], gantry->points[k][2]};
+		glm::dvec3 const other{gantry->points[1 - k][0], gantry->points[1 - k][1], gantry->points[1 - k][2]};
+		tool.gantry_first = from;
+		// in line: "square to the track" with a track along which right_of() is the way out of this span
+		auto const out{glm::normalize(plan_of(from) - plan_of(other))};
+		tool.gantry_track = glm::dvec2{out.y, -out.x};
+		tool.gantry_square = true;
+		*std::format_to_n(tool.gantry_skin, sizeof(tool.gantry_skin) - 1, "{}", gantry->skin.c_str()).out = '\0';
+		if (auto const found{std::find(tool.masts.begin(), tool.masts.end(), gantry->masts[k])}; found != tool.masts.end())
+			tool.mast_first = static_cast<int>(found - tool.masts.begin());
+		tool.status = STR("LMB: the next mast of the gantry, as far as the nearest beam spans (the mast type: the second one above)");
+	}
+	ImGui::EndDisabled();
+	if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+		ImGui::SetTooltip("%s", type != nullptr && false == type->through ? STR_C("An end mast: a beam can go on one side of it only; a through mast is needed") : false == free ? STR_C("This mast has beams on both sides already") : STR_C("The beam of the next span on the other side of this through mast, in line with this span"));
+	if (false == tool.expert)
+		return;
+	ImGui::SameLine();
+	ImGui::BeginDisabled(type == nullptr || false == type->through || false == free || gantry->masts[k].empty());
+	if (ImGui::Button(format(STR_C("Single element from mast %d"), k + 1).c_str()))
+	{
+		tool.gantry_placing = true;
+		tool.gantry_single = true;
+		glm::dvec3 const from{gantry->points[k][0], gantry->points[k][1], gantry->points[k][2]};
+		glm::dvec3 const other{gantry->points[1 - k][0], gantry->points[1 - k][1], gantry->points[1 - k][2]};
+		tool.gantry_first = from;
+		auto const out{glm::normalize(plan_of(from) - plan_of(other))};
+		tool.gantry_track = glm::dvec2{out.y, -out.x};
+		tool.gantry_square = true;
+		*std::format_to_n(tool.gantry_skin, sizeof(tool.gantry_skin) - 1, "{}", gantry->skin.c_str()).out = '\0';
+		if (auto const found{std::find(tool.masts.begin(), tool.masts.end(), gantry->masts[k])}; found != tool.masts.end())
+			tool.mast_first = static_cast<int>(found - tool.masts.begin());
+		tool.status = STR("LMB: as far as the single element should reach, in line with this span");
+	}
+	ImGui::EndDisabled();
+	if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+		ImGui::SetTooltip("%s", STR_C("A single beam element (3017-3025, 1910) on the other side of this through mast, in line with this span"));
+}
+
+// the gantry turned around its first mast
+void catenary_editor::render_gantry_turn()
+{
+	float turn{0.0f};
+	ImGui::PushItemWidth(120.0f);
+	if (ImGui::DragFloat(STR_C("Turn (degrees)"), &turn, 0.1f, -10.0f, 10.0f, "%.1f") && turn != 0.0f)
+		catenary_gantry_reshape({}, turn, false);
+	ImGui::PopItemWidth();
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("%s", STR_C("Drag sideways: turns the gantry around its first mast"));
+}
+
+// the heights of the masts changed: one undo step for a drag, the drops on the beam and the masts shared with the next span follow
+void catenary_editor::catenary_gantry_heighten(catenary::gantry const *gantry, catenary::gantry const &Changed)
+{
+	auto &tool{m_catenary};
+	auto const &last{tool.undo.empty() ? catenary_change{} : tool.undo.back()};
+	auto const lastgroup{last.group};
+	auto const ongoing{false == tool.undo.empty() && std::any_of(tool.undo.rbegin(), tool.undo.rend(), [&](catenary_change const &Change) {
+		return Change.group == lastgroup && Change.gantry && Change.index == static_cast<std::size_t>(tool.gantry_selected) && Change.gantry_before.has_value(); })};
+	if (false == ongoing)
+	{
+		catenary_change change;
+		change.group = ++tool.group;
+		change.gantry = true;
+		change.index = static_cast<std::size_t>(tool.gantry_selected);
+		change.gantry_before = *gantry;
+		tool.undo.push_back(change);
+	}
+	auto const group{tool.undo.back().group};
+	// the drops hanging on the beam go up and down with it (Jan 2026-12-06: they stayed where they were); the cantilevers on the
+	// masts follow by themselves
+	auto const selected{static_cast<std::size_t>(tool.gantry_selected)};
+	auto const drops{catenary_drops_of(gantry_group(selected))};
+	catenary_gantry_update(selected, Changed);
+	// a mast shared with the next span (a gantry of many spans) has one height: the other span takes it too
+	for (auto const other : gantry_group(static_cast<std::size_t>(tool.gantry_selected)))
+	{
+		auto const *span{catenary_gantry_get(other)};
+		if (span == nullptr || other == static_cast<std::size_t>(tool.gantry_selected))
+			continue;
+		auto follower{*span};
+		auto const moved{gantry_follow_masts(follower, Changed)};
+		if (false == moved)
+			continue;
+		if (std::none_of(tool.undo.rbegin(), tool.undo.rend(), [&](catenary_change const &Change) { return Change.group == group && Change.gantry && Change.index == other; }))
 		{
 			catenary_change change;
-			change.group = ++tool.group;
+			change.group = group;
 			change.gantry = true;
-			change.index = static_cast<std::size_t>(tool.gantry_selected);
-			change.gantry_before = *gantry;
+			change.index = other;
+			change.gantry_before = *span;
 			tool.undo.push_back(change);
 		}
-		auto const group{tool.undo.back().group};
-		// the drops hanging on the beam go up and down with it (Jan 2026-12-06: they stayed where they were); the cantilevers on the
-		// masts follow by themselves
-		auto const selected{static_cast<std::size_t>(tool.gantry_selected)};
-		auto const drops{catenary_drops_of(gantry_group(selected))};
-		catenary_gantry_update(selected, Changed);
-		// a mast shared with the next span (a gantry of many spans) has one height: the other span takes it too
-		for (auto const other : gantry_group(static_cast<std::size_t>(tool.gantry_selected)))
-		{
-			auto const *span{catenary_gantry_get(other)};
-			if (span == nullptr || other == static_cast<std::size_t>(tool.gantry_selected))
-				continue;
-			auto follower{*span};
-			auto moved{false};
-			for (int k = 0; k < 2; ++k)
-				for (int m = 0; m < 2; ++m)
-					if (false == follower.masts[k].empty() && false == Changed.masts[m].empty() && same_mast(follower.points[k], Changed.points[m]) && std::abs(follower.points[k][1] - Changed.points[m][1]) > 1e-6)
-					{
-						follower.points[k][1] = Changed.points[m][1];
-						moved = true;
-					}
-			if (false == moved)
-				continue;
-			if (std::none_of(tool.undo.rbegin(), tool.undo.rend(), [&](catenary_change const &Change) { return Change.group == group && Change.gantry && Change.index == other; }))
-			{
-				catenary_change change;
-				change.group = group;
-				change.gantry = true;
-				change.index = other;
-				change.gantry_before = *span;
-				tool.undo.push_back(change);
-			}
-			catenary_gantry_update(other, follower);
-		}
-		catenary_drops_hang(drops, group, false);
-	};
-	{
-		auto both{static_cast<float>(gantry->points[0][1])};
-		ImGui::PushItemWidth(120.0f);
-		if (ImGui::DragFloat(STR_C("Gantry at the height (m)"), &both, 0.01f, -1000.0f, 5000.0f, "%.2f"))
-		{
-			auto changed{*gantry};
-			auto const shift{static_cast<double>(snapped(both, 0.01f)) - gantry->points[0][1]};
-			changed.points[0][1] += shift;
-			changed.points[1][1] += shift;
-			heighten(changed);
-		}
-		ImGui::PopItemWidth();
-		gantry = catenary_gantry_get(static_cast<std::size_t>(tool.gantry_selected));
-		if (gantry == nullptr)
-			return;
+		catenary_gantry_update(other, follower);
 	}
+	catenary_drops_hang(drops, group, false);
+}
+
+// the gantry at a height and each mast by itself; false - the gantry is gone (the panel stops here)
+bool catenary_editor::render_gantry_heights(catenary::gantry const *&gantry)
+{
+	auto &tool{m_catenary};
+	auto both{static_cast<float>(gantry->points[0][1])};
+	ImGui::PushItemWidth(120.0f);
+	if (ImGui::DragFloat(STR_C("Gantry at the height (m)"), &both, 0.01f, -1000.0f, 5000.0f, "%.2f"))
+	{
+		auto changed{*gantry};
+		auto const shift{static_cast<double>(snapped(both, 0.01f)) - gantry->points[0][1]};
+		changed.points[0][1] += shift;
+		changed.points[1][1] += shift;
+		catenary_gantry_heighten(gantry, changed);
+	}
+	ImGui::PopItemWidth();
+	gantry = catenary_gantry_get(static_cast<std::size_t>(tool.gantry_selected));
+	if (gantry == nullptr)
+		return false;
 	for (int mast = 0; mast < 2; ++mast)
 	{
 		if (gantry->masts[mast].empty())
@@ -13818,7 +13840,7 @@ void catenary_editor::render_catenary_gantry_selected(bool const Semi)
 			auto changed{*gantry};
 			auto const other{gantry->points[1 - mast][1]};
 			changed.points[mast][1] = std::clamp(static_cast<double>(snapped(height, 0.01f)), other - 0.20, other + 0.20);
-			heighten(changed);
+			catenary_gantry_heighten(gantry, changed);
 		}
 		if (ImGui::IsItemHovered())
 			ImGui::SetTooltip("%s", STR_C("The zero of the mast is at the rail heads (the clearance of the beam is counted from it); the ground is taken by the foundation head of the variant -1...-4. Drag or Ctrl+click to type"));
@@ -13827,76 +13849,150 @@ void catenary_editor::render_catenary_gantry_selected(bool const Semi)
 		if (mast == 0)
 			ImGui::SameLine();
 	}
+	return true;
+}
+
+// the guys of the masts to the ground; false - the gantry is gone (the panel stops here)
+bool catenary_editor::render_gantry_guys(catenary::gantry const *&gantry)
+{
+	auto &tool{m_catenary};
+	auto changed{*gantry};
+	if (render_gantry_guys_ui(changed, tool.expert))
+		catenary_gantry_heighten(gantry, changed);
+	gantry = catenary_gantry_get(static_cast<std::size_t>(tool.gantry_selected));
+	if (gantry == nullptr)
+		return false;
+	if (std::ranges::any_of(gantry->guys, [](std::vector<catenary::pole_guy> const &Guys) { return false == Guys.empty(); }))
+		ImGui::TextDisabled("%s", STR_C("Drawn once a cantilever on this gantry is in a chain"));
+	return true;
+}
+
+// the texture of the gantry to it and to the drops hanging from its beam
+void catenary_editor::catenary_gantry_texture(catenary::gantry const *gantry, catenary::cantilever_catalog const *catalog)
+{
+	auto &tool{m_catenary};
+	auto changed{*gantry};
+	changed.skin = tool.gantry_skin;
+	catenary_change change;
+	change.group = ++tool.group;
+	change.gantry = true;
+	change.index = static_cast<std::size_t>(tool.gantry_selected);
+	change.gantry_before = *gantry;
+	tool.undo.push_back(change);
+	glm::dvec3 from;
+	glm::dvec3 to;
+	double bottom{0.0};
+	catenary_gantry_beam(static_cast<std::size_t>(tool.gantry_selected), from, to, bottom);
+	for (std::size_t index = 0; index < catenary_scene_size(); ++index)
+	{
+		auto const *data{catenary_scene_get(index)};
+		if (data == nullptr || false == data->has_pole)
+			continue;
+		auto const *pole{catalog->pole(data->pole_type)};
+		auto const point{glm::dvec3{data->pole[0], data->pole[1], data->pole[2]}};
+		auto const u{to - from};
+		auto const t{std::clamp(glm::dot(point - from, u) / std::max(glm::dot(u, u), 1e-9), 0.0, 1.0)};
+		if (pole == nullptr || pole->drop.empty() || glm::distance(point, from + u * t) > 0.3)
+			continue;
+		tool.undo.emplace_back(tool.group, false, index, *data, std::nullopt, false);
+		auto skinned{*data};
+		skinned.skin = tool.gantry_skin;
+		catenary_scene_update(index, skinned);
+	}
+	catenary_gantry_update(static_cast<std::size_t>(tool.gantry_selected), changed);
+}
+
+// the drops of the whole gantry (Jan 2026-12-06): on the beam, as long as the mounts need, with the texture of the gantry, built anew
+void catenary_editor::catenary_gantry_repair_drops()
+{
+	auto &tool{m_catenary};
+	auto const drops{catenary_drops_of(gantry_group(static_cast<std::size_t>(tool.gantry_selected)))};
+	auto const lost{catenary_drops_hang(drops, ++tool.group, true)};
+	for (auto const &drop : drops)
+	{
+		auto data{*catenary_scene_get(drop.index)};
+		auto const *span{catenary_gantry_get(drop.span)};
+		if (span != nullptr && data.pole_skin != span->skin)
+		{
+			if (std::none_of(tool.undo.rbegin(), tool.undo.rend(), [&](catenary_change const &Change) { return Change.group == tool.group && false == Change.chain && false == Change.gantry && false == Change.anchor && Change.index == drop.index; }))
+				tool.undo.emplace_back(tool.group, false, drop.index, data, std::nullopt, false);
+			data.pole_skin = span->skin;
+		}
+		catenary_scene_update(drop.index, data);
+		tool.spots.erase(drop.index);
+	}
+	tool.status = format(STR_C("Drops repaired: %d"), static_cast<int>(drops.size() - lost));
+	if (lost > 0)
+		tool.status += ". " + format(STR_C("Drops the beam isn't over any more, left where they were: %d"), static_cast<int>(lost));
+}
+
+// which drop the next cantilevers hang on
+void catenary_editor::render_gantry_drop_choice(catenary::gantry const *gantry, catenary::cantilever_catalog const *catalog)
+{
+	auto &tool{m_catenary};
+	auto const *beam{tool.gantry_hang == 0 ? catalog->beam(gantry->beam) : nullptr};
+	if (beam == nullptr)
+		return;
+	ImGui::PushItemWidth(160.0f);
+	auto const automatic{STR("the shortest which fits")};
+	if (ImGui::BeginCombo(STR_C("Drop"), tool.drop_choice.empty() ? automatic.c_str() : tool.drop_choice.c_str()))
+	{
+		if (ImGui::Selectable(automatic.c_str(), tool.drop_choice.empty()))
+			tool.drop_choice.clear();
+		render_gantry_drop_list(beam, catalog);
+		ImGui::EndCombo();
+	}
+	ImGui::PopItemWidth();
+}
+
+void catenary_editor::render_gantry_drop_list(catenary::gantry_beam const *beam, catenary::cantilever_catalog const *catalog)
+{
+	auto &tool{m_catenary};
+	for (auto const &pole : catalog->poles())
+		if (catenary::cantilever_catalog::drop_fits(*beam, pole.second.drop))
+		{
+			if (ImGui::Selectable(format("%s  %.1f m", pole.first.c_str(), pole.second.length).c_str(), pole.first == tool.drop_choice))
+				tool.drop_choice = pole.first;
+			if (ImGui::IsItemHovered())
+			{
+				ImGui::BeginTooltip();
+				catenary_preview_image(pole.first, 160.0f);
+				ImGui::EndTooltip();
+			}
+		}
+}
+
+void catenary_editor::render_catenary_gantry_selected(bool const Semi)
+{
+	auto &tool{m_catenary};
+	auto const *catalog{catenary_scene_catalog()};
+	auto const *gantry{tool.gantry_selected >= 0 ? catenary_gantry_get(static_cast<std::size_t>(tool.gantry_selected)) : nullptr};
+	if (gantry == nullptr || catalog == nullptr)
+		return;
+	ImGui::TextColored(ImVec4(0.3f, 0.85f, 1.0f, 1.0f), "%s", format(STR_C("Gantry %s, beam %s: the cantilevers go on drops on it"), gantry->name.c_str(), gantry->beam.c_str()).c_str());
+	render_gantry_beam_mount(gantry, catalog);
+	// another beam: the first mast stays, the second goes as far as the beam spans (a semi-gantry has its beam in the model)
+	if (false == Semi)
+		render_gantry_beam_choice(gantry, catalog);
+	if (tool.expert)
+		render_gantry_turn();
 	gantry = catenary_gantry_get(static_cast<std::size_t>(tool.gantry_selected));
 	if (gantry == nullptr)
 		return;
-	if (ImGui::CollapsingHeader(STR_C("Guys of the masts to the ground")))
-	{
-		auto changed{*gantry};
-		if (render_gantry_guys_ui(changed, tool.expert))
-			heighten(changed);
-		gantry = catenary_gantry_get(static_cast<std::size_t>(tool.gantry_selected));
-		if (gantry == nullptr)
-			return;
-		if (std::ranges::any_of(gantry->guys, [](std::vector<catenary::pole_guy> const &Guys) { return false == Guys.empty(); }))
-			ImGui::TextDisabled("%s", STR_C("Drawn once a cantilever on this gantry is in a chain"));
-	}
+	// the heights of the masts: their zero is at the rail heads; the foundation head (variants -1...-4) takes the ground.
+	// both together, and each by itself no more than 0.20 m from the other
+	if (false == render_gantry_heights(gantry))
+		return;
+	gantry = catenary_gantry_get(static_cast<std::size_t>(tool.gantry_selected));
+	if (gantry == nullptr)
+		return;
+	if (ImGui::CollapsingHeader(STR_C("Guys of the masts to the ground")) && false == render_gantry_guys(gantry))
+		return;
 	if (ImGui::Button(STR_C("Give it the texture")))
-	{
-		// the gantry and the drops hanging from its beam
-		auto changed{*gantry};
-		changed.skin = tool.gantry_skin;
-		catenary_change change;
-		change.group = ++tool.group;
-		change.gantry = true;
-		change.index = static_cast<std::size_t>(tool.gantry_selected);
-		change.gantry_before = *gantry;
-		tool.undo.push_back(change);
-		glm::dvec3 from;
-		glm::dvec3 to;
-		double bottom{0.0};
-		catenary_gantry_beam(static_cast<std::size_t>(tool.gantry_selected), from, to, bottom);
-		for (std::size_t index = 0; index < catenary_scene_size(); ++index)
-		{
-			auto const *data{catenary_scene_get(index)};
-			if (data == nullptr || false == data->has_pole)
-				continue;
-			auto const *pole{catalog->pole(data->pole_type)};
-			auto const point{glm::dvec3{data->pole[0], data->pole[1], data->pole[2]}};
-			auto const u{to - from};
-			auto const t{std::clamp(glm::dot(point - from, u) / std::max(glm::dot(u, u), 1e-9), 0.0, 1.0)};
-			if (pole == nullptr || pole->drop.empty() || glm::distance(point, from + u * t) > 0.3)
-				continue;
-			tool.undo.emplace_back(tool.group, false, index, *data, std::nullopt, false);
-			auto skinned{*data};
-			skinned.skin = tool.gantry_skin;
-			catenary_scene_update(index, skinned);
-		}
-		catenary_gantry_update(static_cast<std::size_t>(tool.gantry_selected), changed);
-	}
+		catenary_gantry_texture(gantry, catalog);
 	ImGui::SameLine();
 	if (ImGui::Button(STR_C("Repair the drops")))
-	{
-		// the drops of the whole gantry (Jan 2026-12-06): on the beam, as long as the mounts need, with the texture of the gantry, built anew
-		auto const drops{catenary_drops_of(gantry_group(static_cast<std::size_t>(tool.gantry_selected)))};
-		auto const lost{catenary_drops_hang(drops, ++tool.group, true)};
-		for (auto const &drop : drops)
-		{
-			auto data{*catenary_scene_get(drop.index)};
-			auto const *span{catenary_gantry_get(drop.span)};
-			if (span != nullptr && data.pole_skin != span->skin)
-			{
-				if (std::none_of(tool.undo.rbegin(), tool.undo.rend(), [&](catenary_change const &Change) { return Change.group == tool.group && false == Change.chain && false == Change.gantry && false == Change.anchor && Change.index == drop.index; }))
-					tool.undo.emplace_back(tool.group, false, drop.index, data, std::nullopt, false);
-				data.pole_skin = span->skin;
-			}
-			catenary_scene_update(drop.index, data);
-			tool.spots.erase(drop.index);
-		}
-		tool.status = format(STR_C("Drops repaired: %d"), static_cast<int>(drops.size() - lost));
-		if (lost > 0)
-			tool.status += ". " + format(STR_C("Drops the beam isn't over any more, left where they were: %d"), static_cast<int>(lost));
-	}
+		catenary_gantry_repair_drops();
 	if (ImGui::IsItemHovered())
 		ImGui::SetTooltip("%s", STR_C("The drops of this gantry, also those which came off it (up to 3 m away), on its beam again: the wires stay by the track, the card and the length of the drop fitted anew, the texture of the gantry"));
 	ImGui::SameLine();
@@ -13922,31 +14018,7 @@ void catenary_editor::render_catenary_gantry_selected(bool const Semi)
 	ImGui::RadioButton(STR_C("On the masts"), &tool.gantry_hang, 1);
 	if (ImGui::IsItemHovered())
 		ImGui::SetTooltip("%s", STR_C("LMB by a track puts the cantilever straight on the mast of the gantry on that side; the card from the distance of the mast"));
-	// which drop the next cantilevers hang on
-	if (auto const *beam{tool.gantry_hang == 0 ? catalog->beam(gantry->beam) : nullptr}; beam != nullptr)
-	{
-		ImGui::PushItemWidth(160.0f);
-		auto const automatic{STR("the shortest which fits")};
-		if (ImGui::BeginCombo(STR_C("Drop"), tool.drop_choice.empty() ? automatic.c_str() : tool.drop_choice.c_str()))
-		{
-			if (ImGui::Selectable(automatic.c_str(), tool.drop_choice.empty()))
-				tool.drop_choice.clear();
-			for (auto const &pole : catalog->poles())
-				if (catenary::cantilever_catalog::drop_fits(*beam, pole.second.drop))
-				{
-					if (ImGui::Selectable(format("%s  %.1f m", pole.first.c_str(), pole.second.length).c_str(), pole.first == tool.drop_choice))
-						tool.drop_choice = pole.first;
-					if (ImGui::IsItemHovered())
-					{
-						ImGui::BeginTooltip();
-						catenary_preview_image(pole.first, 160.0f);
-						ImGui::EndTooltip();
-					}
-				}
-			ImGui::EndCombo();
-		}
-		ImGui::PopItemWidth();
-	}
+	render_gantry_drop_choice(gantry, catalog);
 }
 
 // the texture of the semi-gantry
