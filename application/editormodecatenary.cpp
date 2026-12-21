@@ -12815,11 +12815,8 @@ void catenary_editor::render_catenary_messenger_from(std::size_t const Chain)
 	if (render_catenary_messenger_only(Chain, *chain, *data))
 		return;
 	// a messenger holder higher on this pole: the messenger of the chain goes over another cantilever here
-	if (data->has_pole)
-	{
-		if (render_catenary_messenger_lift(Chain))
-			return;
-	}
+	if (data->has_pole && render_catenary_messenger_lift(Chain))
+		return;
 	render_catenary_messenger_holder(Chain, *chain, *data, file, holder);
 }
 
