@@ -1835,3 +1835,43 @@ TEST_CASE("the files a scenery reads as files go into stored files, and with its
 	std::vector<std::string> substituted;
 	CHECK(read_with_packages(folder, {}, true, substituted).transcript != recorded.transcript);
 }
+
+TEST_CASE("a file of a map with no line end after its last statement has that statement once in the package") {
+	// the include of such a file closes with the last token of its last statement, before the statement is copied: its tail went into
+	// the package ahead of the statement, so that the statement was read twice from the package (21.12.2026, a second car on the road)
+	test::scratch_folder const folder{"world_source_no_final_line_end"};
+	folder.write("map/a.scm", "node 900 0 A1 model 1 2 3 none 3 endmodel\nnode 900 0 A2 model 4 5 6 none 3 endmodel");
+	folder.write("map/b.scm", "node 900 0 B1 model 7 8 9 none 3 endmodel\r\nnode 900 0 B2 model 7 8 10 none 3 endmodel");
+	folder.write("map/c.scm", "node 900 0 C1 model 11 12 13 none 3 endmodel\n// the end\nnode 900 0 C2 model 14 15 16 none 3 endmodel");
+	// a in the middle of a run, b (with its lines ended by \r\n) and c at its end; the run followed by a statement of the scenario, or
+	// at the end of the scenario, which has a line end after it or not
+	folder.write("main.scn", "include map/a.scm end\r\ninclude map/b.scm end\r\ninclude map/c.scm end\r\nnode 500 0 Last track 0 0 0 Rail none endtrack\r\n");
+	folder.write("last.scn", "include map/a.scm end\r\ninclude map/b.scm end\r\ninclude map/c.scm end\r\n");
+	folder.write("eof.scn", "include map/a.scm end\r\ninclude map/b.scm end\r\ninclude map/c.scm end");
+	std::map<std::string, load, std::less<>> recorded;
+	world_logic_cache::load_settings const settings{};
+	for (std::string const scenario : {"main.scn", "last.scn", "eof.scn"}) {
+		CAPTURE(scenario);
+		world_source::split_result result;
+		recorded[scenario] = record_and_split(folder, result, false, scenario);
+		REQUIRE(result.packages.size() == 1);
+		std::string text;
+		for (auto const &run : result.packages.front().runs)
+			text += run.text;
+		for (std::string_view const name : {"A2 ", "B2 ", "C2 "}) {
+			CAPTURE(name);
+			std::size_t count{0};
+			for (auto at{text.find(name)}; at != std::string::npos; at = text.find(name, at + 1))
+				++count;
+			CHECK(count == 1);
+		}
+		write_current(folder, result, settings);
+	}
+	remove_maps(folder, {"map/a.scm", "map/b.scm", "map/c.scm"});
+	for (std::string const scenario : {"main.scn", "last.scn", "eof.scn"}) {
+		CAPTURE(scenario);
+		std::vector<std::string> substituted;
+		CHECK(read_with_packages(folder, settings, true, substituted, scenario).transcript == recorded[scenario].transcript);
+		CHECK(substituted == std::vector<std::string>{folder.path() + "map/a.scm"});
+	}
+}
