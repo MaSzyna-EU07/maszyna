@@ -63,6 +63,8 @@ enum class blend_mode;
 class instance_cull;
 struct image_use;
 struct ray_draw;
+struct depth_copy;
+struct viewport_targets;
 struct chunk_source;
 struct skin_state;
 class command_stream;
@@ -352,6 +354,8 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	void render_headlight_shadow(std::size_t const Slot, light_array::light_record const &Light, TDynamicObject const *Cab);
 	vk14::instance_cull *light_shadow_cull(std::vector<std::unique_ptr<vk14::instance_cull>> &Culls, std::size_t const Index, bool const Enabled);
 	void begin_local_shadow_rendering();
+	// the scenery part of the map of the lamp the pass draws to drawn to its working copy (gfx.vulkan.depthcopydraw)
+	void copy_lamp_scenery();
 	void begin_local_shadow_target();
 	void end_local_shadow_rendering();
 	void ready_lamp_maps();
@@ -670,6 +674,11 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	// a pipeline of the post-processing (a VkPipeline), nullptr when the shader isn't there. Encode: the colour is encoded by the
 	// shader (OUTPUT_GAMMA), -1: as gfx.shadergamma says
 	void *post_pipeline(char const *Fragment, int const Format, int const Encode = -1);
+	// a depth drawn to another one in place of a copy command (gfx.vulkan.depthcopydraw). false: the shader or its pipeline isn't
+	// there, nothing is drawn
+	bool draw_depth_copy(vk14::depth_copy const &Copy);
+	// the depth of one sample copied to the depth of the scene the effects read (render_scene_depth(), setup_particles_depth())
+	void copy_scene_depth(vk14::viewport_targets const &Targets);
 	// the screenshot copied with a frame the gpu is done with, saved
 	void update_screenshot();
 	void bind_pass_set();

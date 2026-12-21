@@ -766,6 +766,11 @@ bool vulkan14_renderer::init_scene(std::string &Reason)
 		scene.wire_shadow = program("wireshadow.vert", "shadowmap.frag", vk14::vertex_kind::scene);
 		scene.cube_wire_shadow = program("wireshadowcube.vert", "shadowmap.frag", vk14::vertex_kind::scene);
 		scene.quad = ctx.shaders.get("quad.vert");
+		if (Global.gfx_vulkan_depthcopydraw)
+		{
+			scene.depth_copy = ctx.shaders.get("copy_depth.frag");
+			scene.depth_copy_layers = ctx.shaders.get("copy_depth.frag", "#define COPY_DEPTH_LAYERS 1\n");
+		}
 		for (auto const *name : {"copy.frag", "present.frag", "texturewindow.frag", "postfx_tonemapping.frag", "postfx_motionblur.frag", "postfx_chromaticaberration.frag"})
 		{
 			scene.post_fragments.try_emplace(name, ctx.shaders.get(name));

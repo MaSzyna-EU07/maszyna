@@ -2262,23 +2262,7 @@ void vulkan14_renderer::render_scene_depth(std::size_t const Index, glm::mat4 co
 	if (contact && targets.scene_depth)
 	{
 		// the depth of one sample (resolved with more of them) copied apart from the one the colour pass goes on with
-		vk14::barriers(commands, {vk14::use_of(*targets.depth, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT),
-		                          vk14::use_of(*targets.scene_depth, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT)});
-		VkImageCopy2 region{};
-		region.sType = VK_STRUCTURE_TYPE_IMAGE_COPY_2;
-		region.srcSubresource = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, 0, 1};
-		region.dstSubresource = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, 0, 1};
-		region.extent = {targets.extent.width, targets.extent.height, 1};
-		VkCopyImageInfo2 copy{};
-		copy.sType = VK_STRUCTURE_TYPE_COPY_IMAGE_INFO_2;
-		copy.srcImage = targets.depth->handle();
-		copy.srcImageLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
-		copy.dstImage = targets.scene_depth->handle();
-		copy.dstImageLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-		copy.regionCount = 1;
-		copy.pRegions = &region;
-		commands->copy_image2(&copy);
-		vk14::barriers(commands, {vk14::use_of(*targets.scene_depth, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, sampled_stage, sampled_access)});
+		copy_scene_depth(targets);
 		// the ambient occlusion of the depth, between the renderings (compute)
 		if (aolighting)
 		{
@@ -3753,25 +3737,8 @@ bool vulkan14_renderer::setup_particles_depth(std::size_t const Index)
 			return false;
 		}
 	}
-	auto const commands{m_commands};
 	suspend_rendering();
-	vk14::barriers(commands, {vk14::use_of(*targets.depth, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT),
-	                          vk14::use_of(*targets.scene_depth, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT)});
-	VkImageCopy2 region{};
-	region.sType = VK_STRUCTURE_TYPE_IMAGE_COPY_2;
-	region.srcSubresource = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, 0, 1};
-	region.dstSubresource = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, 0, 1};
-	region.extent = {targets.extent.width, targets.extent.height, 1};
-	VkCopyImageInfo2 copy{};
-	copy.sType = VK_STRUCTURE_TYPE_COPY_IMAGE_INFO_2;
-	copy.srcImage = targets.depth->handle();
-	copy.srcImageLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
-	copy.dstImage = targets.scene_depth->handle();
-	copy.dstImageLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-	copy.regionCount = 1;
-	copy.pRegions = &region;
-	commands->copy_image2(&copy);
-	vk14::barriers(commands, {vk14::use_of(*targets.scene_depth, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, sampled_stage, sampled_access)});
+	copy_scene_depth(targets);
 	resume_rendering();
 	return true;
 }
@@ -4850,9 +4817,17 @@ namespace
 
 // the full screen quad of the post-processing (quad.vert) with Pipeline into the rendering begun, of the size Extent: Image at every
 // texture binding of the post set, the parameters in Constants
-void drawPostQuad(vk14::command_stream *Commands, vk14::scene_state const &Scene, void *Pipeline, VkExtent2D const &Extent, vk14::descriptor const &Image, vk14::draw_constants const &Constants)
+// WritesDepth: the quad writes the depth of every pixel it covers (the copies of a depth, copy_depth.frag)
+void drawPostQuad(vk14::command_stream *Commands, vk14::scene_state const &Scene, void *Pipeline, VkExtent2D const &Extent, vk14::descriptor const &Image, vk14::draw_constants const &Constants,
+                  bool const WritesDepth = false)
 {
 	vk14::set_draw_state(Commands, Extent);
+	if (WritesDepth)
+	{
+		Commands->set_depth_test_enable(VK_TRUE);
+		Commands->set_depth_write_enable(VK_TRUE);
+		Commands->set_depth_compare_op(VK_COMPARE_OP_ALWAYS);
+	}
 	Commands->bind_pipeline(VK_PIPELINE_BIND_POINT_GRAPHICS, reinterpret_cast<VkPipeline>(Pipeline));
 	Commands->set_primitive_topology(VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP);
 	std::array<vk14::descriptor, vk14::bindings::POST_TEXTURES + 1> descriptors;
@@ -4870,6 +4845,84 @@ void drawPostQuad(vk14::command_stream *Commands, vk14::scene_state const &Scene
 }
 
 } // namespace
+
+// a depth drawn to another one in place of a copy command (gfx.vulkan.depthcopydraw): some drivers spoil a depth image written by a
+// copy. every texel goes as it is (copy_depth.frag), so the target holds the very values the copy would have left there
+bool vulkan14_renderer::draw_depth_copy(vk14::depth_copy const &Copy)
+{
+	auto &ctx{*m_context};
+	auto const &scene{ctx.scene};
+	auto const &fragment{Copy.layers ? scene.depth_copy_layers : scene.depth_copy};
+	if ((fragment == nullptr) || (scene.quad == nullptr))
+	{
+		return false;
+	}
+	vk14::pipeline_desc desc;
+	desc.stages = {scene.quad, fragment};
+	desc.layout = scene.post_layout;
+	desc.depth_format = VK_FORMAT_D32_SFLOAT;
+	desc.view_mask = (Copy.layers ? 0x3fu : 0u);
+	desc.name = (Copy.layers ? "copy_depth.frag (layers)" : "copy_depth.frag");
+	auto const pipeline{ctx.pipelines.get(desc)};
+	if (pipeline == VK_NULL_HANDLE)
+	{
+		return false;
+	}
+	VkRenderingAttachmentInfo depth{};
+	depth.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+	depth.imageView = Copy.target;
+	depth.imageLayout = Copy.target_layout;
+	depth.loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+	depth.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+	VkRenderingInfo rendering{};
+	rendering.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
+	rendering.renderArea = {{0, 0}, Copy.size};
+	rendering.layerCount = 1;
+	rendering.viewMask = desc.view_mask;
+	rendering.pDepthAttachment = &depth;
+	m_commands->begin_rendering(&rendering);
+	drawPostQuad(m_commands, scene, reinterpret_cast<void *>(pipeline), Copy.size, vk14::image_descriptor(ctx.sampling.clamp_nearest, Copy.source, Copy.source_layout), vk14::draw_constants{}, true);
+	m_commands->end_rendering();
+	return true;
+}
+
+// the depth of one sample copied to the depth of the scene the effects read: drawn (gfx.vulkan.depthcopydraw), or by the copy
+// commands, also when the drawing can't be made
+void vulkan14_renderer::copy_scene_depth(vk14::viewport_targets const &Targets)
+{
+	auto const commands{m_commands};
+	auto drawn{false};
+	if (Global.gfx_vulkan_depthcopydraw)
+	{
+		vk14::barriers(commands, {vk14::use_of(*Targets.depth, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT),
+		                          vk14::use_of(*Targets.scene_depth, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL, depth_stage, depth_access)});
+		vk14::depth_copy copy;
+		copy.source = Targets.depth->view();
+		copy.target = Targets.scene_depth->view();
+		copy.size = Targets.extent;
+		drawn = draw_depth_copy(copy);
+	}
+	if (false == drawn)
+	{
+		vk14::barriers(commands, {vk14::use_of(*Targets.depth, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT),
+		                          vk14::use_of(*Targets.scene_depth, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT)});
+		VkImageCopy2 region{};
+		region.sType = VK_STRUCTURE_TYPE_IMAGE_COPY_2;
+		region.srcSubresource = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, 0, 1};
+		region.dstSubresource = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, 0, 1};
+		region.extent = {Targets.extent.width, Targets.extent.height, 1};
+		VkCopyImageInfo2 copy{};
+		copy.sType = VK_STRUCTURE_TYPE_COPY_IMAGE_INFO_2;
+		copy.srcImage = Targets.depth->handle();
+		copy.srcImageLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+		copy.dstImage = Targets.scene_depth->handle();
+		copy.dstImageLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+		copy.regionCount = 1;
+		copy.pRegions = &region;
+		commands->copy_image2(&copy);
+	}
+	vk14::barriers(commands, {vk14::use_of(*Targets.scene_depth, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, sampled_stage, sampled_access)});
+}
 
 // the output of a viewport drawn to its window turned upside down (decision K8), inside the rendering of the window; or to Target,
 // an image of the size of the window in the place of it (the frame generation, unorm)

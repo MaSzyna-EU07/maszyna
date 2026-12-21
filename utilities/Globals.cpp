@@ -2742,6 +2742,11 @@ global_settings::ConfigParse_gfx( cParser &Parser, std::string_view const Token 
         Parser.getTokens(1);
         Parser >> gfx_vulkan_renderthread;
     }
+    else if (Token == "gfx.vulkan.depthcopydraw")
+    {
+        Parser.getTokens(1);
+        Parser >> gfx_vulkan_depthcopydraw;
+    }
     else if (Token == "gfx.threads")
     {
         // 0: the cores less two
@@ -3664,6 +3669,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "gfx.vulkan.validation", gfx_vulkan_validation );
     export_as_text( Output, "gfx.vulkan.framesinflight", gfx_vulkan_framesinflight );
     export_as_text( Output, "gfx.vulkan.renderthread", gfx_vulkan_renderthread );
+    export_as_text( Output, "gfx.vulkan.depthcopydraw", gfx_vulkan_depthcopydraw );
     export_as_text( Output, "gfx.threads", gfx_threads );
     export_as_text( Output, "gfx.vulkan.asyncresources", gfx_vulkan_asyncresources );
     export_as_text( Output, "gfx.vulkan.parallelpasses", gfx_vulkan_parallelpasses );

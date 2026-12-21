@@ -39,7 +39,30 @@ void vulkan14_renderer::begin_local_shadow_rendering()
 	{
 		return;
 	}
+	if (target.copy_scenery >= 0)
+	{
+		copy_lamp_scenery();
+	}
 	vk14::barriers(m_commands, {vk14::use_of(*target.map, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL, depth_stage, depth_access)});
+}
+
+// the scenery part of the map of a lamp drawn to its working copy, which the vehicles go over (gfx.vulkan.depthcopydraw): both are
+// cubes of the same image, read and drawn in the general layout. by the copy commands when the drawing can't be made
+void vulkan14_renderer::copy_lamp_scenery()
+{
+	auto const &target{m_draw->local_target};
+	vk14::barriers(m_commands, {vk14::use_of(*target.map, VK_IMAGE_LAYOUT_GENERAL, depth_stage | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, depth_access | VK_ACCESS_2_SHADER_SAMPLED_READ_BIT)});
+	vk14::depth_copy copy;
+	copy.source = target.copy_from_view;
+	copy.source_layout = VK_IMAGE_LAYOUT_GENERAL;
+	copy.target = target.view;
+	copy.target_layout = VK_IMAGE_LAYOUT_GENERAL;
+	copy.size = {target.size, target.size};
+	copy.layers = true;
+	if (false == draw_depth_copy(copy))
+	{
+		m_context->scene.lamps.copy_lamp_scenery(target.copy_scenery, target.copy_working);
+	}
 }
 
 void vulkan14_renderer::begin_local_shadow_target()

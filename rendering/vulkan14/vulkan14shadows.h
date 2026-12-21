@@ -35,6 +35,11 @@ class local_shadow_maps : public gfx::local_shadows
 		std::uint32_t view_mask{0}; // 0x3f for a cube
 		bool clear{true}; // the cube or the layer starts cleared, the working copy of a lamp from the copy of its scenery part
 		bool cube{true};
+		// with gfx.vulkan.depthcopydraw: the cube whose scenery part the renderer draws to the working copy (copy_from_view) before
+		// the vehicles go over it, -1: none
+		int copy_scenery{-1};
+		int copy_working{-1};
+		VkImageView copy_from_view{VK_NULL_HANDLE};
 	};
 
 	local_shadow_maps() = default;
@@ -42,6 +47,8 @@ class local_shadow_maps : public gfx::local_shadows
 
 	// Device, Memory, Deletions: what the maps are made and let go with; called once
 	void init(VkDevice Device, allocator &Memory, deletion_queue &Deletions);
+	// the scenery part of the map of a lamp copied to its working copy by the copy commands
+	void copy_lamp_scenery(int Scenerycube, int Workingcube);
 	// the maps go (the device is about to)
 	void destroy();
 	// the commands of the frame being recorded and the value of the timeline the gpu reaches when it's done with it, before the drawing

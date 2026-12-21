@@ -824,6 +824,10 @@ struct global_settings {
     // (vulkan) the command buffers of the frame recorded, submitted and presented by a thread of its own while the simulation goes on
     // with the next frame
     bool gfx_vulkan_renderthread { true };
+    // (vulkan) the copies of a depth to another one (the depth of the scene for its effects, the scenery part of the shadow map of a
+    // lamp) drawn instead of made by the copy commands: a workaround for drivers which spoil a depth image written by a copy, off
+    // by default
+    bool gfx_vulkan_depthcopydraw { false };
     // threads recording the command buffers of the vulkan renderer; 0: the cores less two, 1: one thread records them all
     int gfx_threads { 0 };
     // (vulkan) the pipelines and the textures a draw needs first made by the background threads, the draw left out till then (the

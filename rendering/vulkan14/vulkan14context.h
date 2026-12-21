@@ -163,6 +163,19 @@ struct target_formats
 	std::uint32_t id{0};
 };
 
+// a depth drawn to another one in place of a copy command (gfx.vulkan.depthcopydraw, vulkan14_renderer::draw_depth_copy()): the
+// views in the layouts given, the target a depth attachment of the size
+struct depth_copy
+{
+	VkImageView source{VK_NULL_HANDLE};
+	VkImageLayout source_layout{VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+	VkImageView target{VK_NULL_HANDLE};
+	VkImageLayout target_layout{VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL};
+	VkExtent2D size{0, 0};
+	// the six faces of a cube at once (multiview), the face of a view from the layer of the same number
+	bool layers{false};
+};
+
 // the images a viewport draws its scene to, made for its size and the settings
 struct viewport_targets
 {
@@ -584,6 +597,10 @@ struct scene_state
 	// the post-processing, by the fragment shader
 	gfx::string_map<std::shared_ptr<shader_code const>> post_fragments;
 	std::shared_ptr<shader_code const> quad;
+	// the copies of a depth drawn (gfx.vulkan.depthcopydraw, vulkan14_renderer::draw_depth_copy()): of one layer, and of the six
+	// faces of a cube at once
+	std::shared_ptr<shader_code const> depth_copy;
+	std::shared_ptr<shader_code const> depth_copy_layers;
 	VkPipeline cluster_build{VK_NULL_HANDLE};
 	VkPipeline cluster_cull{VK_NULL_HANDLE};
 	// the reading of the colour under the cursor of the picking passes and of the depth under the cursor of the editor
