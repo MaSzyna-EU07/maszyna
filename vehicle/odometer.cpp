@@ -49,12 +49,12 @@ int process_id() {
 }
 
 // number making up all of the text, surrounding whitespace aside
-std::optional<double> parse_number(std::string const &Text) {
+std::optional<double> parse_number(std::string_view const Text) {
 	auto const first{Text.find_first_not_of(" \t\r\n")};
-	if (first == std::string::npos)
+	if (first == std::string_view::npos)
 		return std::nullopt;
 	auto const last{Text.find_last_not_of(" \t\r\n")};
-	auto const number{Text.substr(first, last - first + 1)};
+	std::string const number{Text.substr(first, last - first + 1)};
 	try {
 		std::size_t used{0};
 		auto const value{std::stod(number, &used)};
