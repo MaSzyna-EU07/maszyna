@@ -1490,8 +1490,7 @@ private:
         if( m_input.aimed ) {
             for( int pass = 0; pass < 6; ++pass ) {
                 auto const previous { m_pull };
-                if( false == pull_levers() ) { break; }
-                if( length( m_pull - previous ) < 1e-6 && pass > 0 ) { break; }
+                if( false == pull_levers() || ( length( m_pull - previous ) < 1e-6 && pass > 0 ) ) { break; }
             }
         }
         if( m_input.messenger_only ) { tilt_lever(); }
