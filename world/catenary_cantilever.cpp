@@ -844,11 +844,13 @@ void rules_pulloff_drop( block_reader &Reader, cantilever_rules &Rules, bool &Go
     double pairs { 0.0 };
     Reader.number( pairs, Good );
     Rules.pulloff_drop.clear();
-    for( int k = 0; Good && k < static_cast<int>( pairs ); ++k ) {
+    int k { 0 };
+    while( Good && k < static_cast<int>( pairs ) ) {
         double a { 0.0 };
         double b { 0.0 };
         Reader.number( a, Good ); Reader.number( b, Good );
         Rules.pulloff_drop.emplace_back( a, b );
+        ++k;
     }
     std::ranges::sort(Rules.pulloff_drop );
 }
