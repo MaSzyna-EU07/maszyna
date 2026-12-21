@@ -267,10 +267,10 @@ std::size_t unplaced_of_lowest_degree( adjacency_list const &Adjacency, std::vec
 // nieumieszczeni sąsiedzi węzła na koniec kolejności, rosnąco wg stopnia
 void place_neighbours( adjacency_list const &Adjacency, std::size_t const Node, std::vector<char> &Placed, std::vector<std::size_t> &Order ) {
     std::vector<std::size_t> next;
-    for( auto const &link : Adjacency[ Node ] ) {
-        if( false == Placed[ link.first ] ) {
-            Placed[ link.first ] = 1;
-            next.push_back( link.first );
+    for( auto const &[ neighbour, conductance ] : Adjacency[ Node ] ) {
+        if( false == Placed[ neighbour ] ) {
+            Placed[ neighbour ] = 1;
+            next.push_back( neighbour );
         }
     }
     std::ranges::sort( next, [ & ]( std::size_t const A, std::size_t const B ) { return Adjacency[ A ].size() < Adjacency[ B ].size(); } );
@@ -308,12 +308,12 @@ void make_profile( Cache_ &Cache, std::vector<int> const &Nodes, adjacency_list 
     for( std::size_t row = 0; row < count; ++row ) { Cache.first[ row ] = row; }
     Cache.links.clear();
     for( std::size_t a = 0; a < count; ++a ) {
-        for( auto const &link : Adjacency[ a ] ) {
+        for( auto const &[ neighbour, conductance ] : Adjacency[ a ] ) {
             auto const pa { Cache.position[ a ] };
-            auto const pb { Cache.position[ link.first ] };
+            auto const pb { Cache.position[ neighbour ] };
             if( pa > pb ) {
                 Cache.first[ pa ] = std::min( Cache.first[ pa ], pb );
-                Cache.links.emplace_back( pa, pb, link.second );
+                Cache.links.emplace_back( pa, pb, conductance );
             }
         }
     }
