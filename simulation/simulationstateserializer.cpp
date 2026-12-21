@@ -927,6 +927,14 @@ world_source_write_asked() {
     return asked != nullptr && std::string_view { asked } == "write";
 }
 
+// the maps of the scenario are read from their packages where they're current (world.source): not in the editor, nor for a Rainsted
+// override
+bool
+world_source_load( std::string_view const Scenariofile ) {
+
+    return true == Global.world_source && false == Global.editor_session && Scenariofile != "$.scn";
+}
+
 bool
 read_scenery_file( std::string const &Name, std::string &Bytes ) {
 
@@ -1031,7 +1039,17 @@ take_over_includes( deserializer_state &Loading, std::vector<std::string> const 
 void
 write_world_source( deserializer_state &Loading, std::string_view const Tape, std::vector<std::string> const &Files, std::vector<std::size_t> const &Includes, std::uint64_t const Engine ) {
 
-    auto const settings { world_source::MapSettings( Loading.cachesettings ) };
+    // a package holds every statement of its map, as a load with world.source reads it whatever its settings
+    // (world_source::MapSettings()): none is made of a tape which misses some
+    if( false == Loading.cachesettings.load_traction ) {
+        WriteLog( "World source not written: the traction isn't loaded (loadtraction no), and the packages hold it" );
+        return;
+    }
+    if( ( Global.file_binary_terrain_skipped > 0 ) || ( true == Global.test.skip_assets() ) ) {
+        WriteLog( "World source not written: includes of terrain were left out (a binary terrain file, test.noassets), and the packages hold them" );
+        return;
+    }
+    auto const settings { world_source::MapSettings() };
     // the tables of a scenery of millions of statements grew by doubling: the room they don't use goes ahead of the packages made
     Loading.statements.statements.shrink_to_fit();
     Loading.surroundings.shrink_to_fit();
@@ -1247,11 +1265,11 @@ state_serializer::make_deserializer_state( std::string const &Scenariofile, bool
 
     // the caches installed with other times than their stamps are checked by the bytes of their files once, then by the memo
     world_logic_cache::use_stamp_memo( user_cache_path( "file_stamps.txt" ) );
-    if( true == Global.world_source && false == Global.editor_session && Scenariofile != "$.scn" ) {
+    if( true == world_source_load( Scenariofile ) ) {
         // the scenario from its file and its maps from their packages, where they're current; no logic cache then
         auto state { std::make_shared<deserializer_state>( Scenariofile, cParser::buffer_FILE, Global.asCurrentSceneryPath, Global.bLoadTraction ) };
         // with the rotation the loader has at the include, which the package has to have been made with (the state holds the parser)
-        state->input.substituteIncludes( [ settings = world_source::MapSettings( current_load_settings( Binaryterrain ) ), location = &state->scratchpad.location ]( std::string const &File, std::string_view const Text ) {
+        state->input.substituteIncludes( [ settings = world_source::MapSettings(), location = &state->scratchpad.location ]( std::string const &File, std::string_view const Text ) {
             return world_source::substitute( Global.asCurrentSceneryPath, File, Text, { location->rotation.x, location->rotation.y, location->rotation.z }, settings, Global.world_binary_standalone ); } );
         return state;
     }
@@ -1418,9 +1436,11 @@ state_serializer::deserialize_begin( std::string const &Scenariofile ) {
         true == Global.world_terrain && true == Global.world_binary && false == Global.world_source && false == Global.editor_session && true == placedcache && Scenariofile != "$.scn"
         && false == Global.test.skip_assets() };
     // treegenx.classic: the scenario's own binary terrain file holds the quads of the classic trees, or lacks them when written with the
-    // key on, so it's neither read nor written while the key is on, and the file of a load without the key stays as it was
+    // key on, so it's neither read nor written while the key is on, and the file of a load without the key stays as it was. nor with
+    // world.source: the packages hold the geometry the file would stand in for (world_source::MapSettings())
     auto const classicterrain {
-        true == Global.file_binary_terrain && false == Global.treegenx_classic && false == onplanet && Scenariofile != "$.scn" && Region->is_scene( Scenariofile ) };
+        true == Global.file_binary_terrain && false == Global.treegenx_classic && false == onplanet && false == world_source_load( Scenariofile ) && Scenariofile != "$.scn"
+        && Region->is_scene( Scenariofile ) };
     auto binaryterrain { false == terrainblocks && classicterrain };
 
 	// the text models the scenery names are parsed on the other processors while it loads (models.asyncload)
@@ -2392,7 +2412,9 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
 	 && false == world_geometry::current_body().curved()
 	 && state->scenariofile != "$.scn"
      // a test run without the assets left the geometry out, the cache made of what it has would be missing it
-     && false == Global.test.skip_assets() ) {
+     && false == Global.test.skip_assets()
+     // a load with world.source doesn't read the file
+     && false == world_source_load( state->scenariofile ) ) {
 		// if we didn't find usable binary version of the scenario files, create them now for future use
 		// as long as the scenario file wasn't rainsted-created base file override.
 		// NOTE: this is done only for the sceneries which don't refer to terrain files (.txtf, .btf). these get binary
@@ -3902,6 +3924,11 @@ include_binary_terrain( std::string File, scene::scratch_data &Scratchpad, bool 
     if( nullptr != world_geometry::current_scenery_placement() ) {
         // the file holds the geometry on the plane, and the scenery goes onto the planet
         WriteLog( "Included SBT file: " + File + " ignored, the scenery goes onto the planet (world.planet)" );
+        return;
+    }
+    if( true == world_source_load( Scratchpad.name ) ) {
+        // the packages of the maps hold the geometry the file would stand in for (world_source::MapSettings())
+        WriteLog( "Included SBT file: " + File + " ignored, the maps are read from their world source (world.source)" );
         return;
     }
     auto state { included_sbt_state( File, Scratchpad ) };

@@ -48,6 +48,37 @@ constexpr std::string_view stands_for_file{"stands_for.scm"};
 constexpr int package_version{3};
 constexpr auto none{static_cast<std::size_t>(-1)};
 
+// how much of the start of the text is the prefix, a line end of either as "\r\n" or "\n": a scenario of the same includes as the one
+// a package was made of, with other line ends, gets the package too. npos if the text doesn't start with it
+std::size_t prefix_length(std::string_view const Text, std::string_view const Prefix) {
+	std::size_t text{0};
+	std::size_t prefix{0};
+	while (prefix < Prefix.size()) {
+		if (text < Text.size() && Text[text] == Prefix[prefix]) {
+			++text;
+			++prefix;
+		}
+		else if (Prefix[prefix] == '\n' && Text.substr(text).starts_with("\r\n"))
+			++text;
+		else if (text < Text.size() && Text[text] == '\n' && Prefix.substr(prefix).starts_with("\r\n"))
+			++prefix;
+		else
+			return std::string_view::npos;
+	}
+	return text;
+}
+
+// the text with its line ends as "\n"
+std::string lf_line_ends(std::string_view const Text) {
+	std::string result;
+	result.reserve(Text.size());
+	for (std::size_t index = 0; index < Text.size(); ++index) {
+		if (false == Text.substr(index).starts_with("\r\n"))
+			result += Text[index];
+	}
+	return result;
+}
+
 bool is_transformation(std::string_view const Token) {
 	return Token == "origin" || Token == "endorigin" || Token == "scale" || Token == "endscale" || Token == "rotate";
 }
@@ -649,8 +680,8 @@ std::uint64_t splitter::statements_hash(std::uint64_t Hash, std::size_t const In
 
 bool splitter::stands_for(parser_tape::include_entry const &First, std::string_view const Text) {
 	auto const *scenario{source(0)};
-	return scenario != nullptr && First.parent == 0 && First.placed && First.begin >= 0 && static_cast<std::size_t>(First.begin) + Text.size() <= scenario->bytes.size()
-	    && std::string_view{scenario->bytes}.substr(static_cast<std::size_t>(First.begin), Text.size()) == Text;
+	return scenario != nullptr && First.parent == 0 && First.placed && First.begin >= 0 && static_cast<std::size_t>(First.begin) <= scenario->bytes.size()
+	    && prefix_length(std::string_view{scenario->bytes}.substr(static_cast<std::size_t>(First.begin)), Text) != std::string_view::npos;
 }
 
 std::size_t splitter::take_over(parser_tape::reader &Tape, std::string_view const Bytes, std::size_t const Index) {
@@ -774,9 +805,9 @@ bool moved(world_logic_cache::context const &Context) {
 }
 
 // what tells the packages of a map apart (PackageFolder()): a hash of the text the package stands for and of the rotation ahead of
-// it, as substitute() compares them, eight hexadecimal digits
+// it, as substitute() compares them (the line ends as "\n"), eight hexadecimal digits
 std::string package_tag(package const &Header) {
-	auto const hash{world_logic_cache::fnv1a(std::format("{}\n{:08x} {:08x} {:08x}", Header.stands_for, std::bit_cast<std::uint32_t>(Header.rotation[0]),
+	auto const hash{world_logic_cache::fnv1a(std::format("{}\n{:08x} {:08x} {:08x}", lf_line_ends(Header.stands_for), std::bit_cast<std::uint32_t>(Header.rotation[0]),
 	                                                     std::bit_cast<std::uint32_t>(Header.rotation[1]), std::bit_cast<std::uint32_t>(Header.rotation[2])))};
 	return std::format("{:08x}", static_cast<std::uint32_t>(hash ^ (hash >> 32)));
 }
@@ -1299,7 +1330,12 @@ std::string write(std::string const &Folder, package const &Package, write_count
 	if (error)
 		return std::format("the folder \"{}\" can't be made: {}", Folder, error.message());
 	std::set<std::filesystem::path> files;
-	if (false == put_file(folder / stands_for_file, {Package.stands_for}, files, counts))
+	// with the line ends of the scenario which wrote it first: another one of the same includes with other line ends shares the package
+	// (package_tag()), and doesn't make its files written anew
+	std::string standsFor{Package.stands_for};
+	if (std::string existing; read_file(folder / stands_for_file, existing) && existing != standsFor && prefix_length(existing, standsFor) == existing.size())
+		standsFor = std::move(existing);
+	if (false == put_file(folder / stands_for_file, {standsFor}, files, counts))
 		return std::format("the file \"{}\" can't be written", (folder / stands_for_file).string());
 	// the files of the logic first, then those of the surroundings, each by its region
 	std::set<std::pair<bool, std::uint64_t>> regions;
@@ -1423,9 +1459,10 @@ struct refusal {
 	bool fault{false};
 };
 
-refusal refuse(std::string const &folder, package const &header, std::string_view const text, std::array<float, 3> const &rotation, world_logic_cache::load_settings const &settings,
+// standsFor: the text of the scenario there starts with the one the package stands for
+refusal refuse(std::string const &folder, package const &header, bool const standsFor, std::array<float, 3> const &rotation, world_logic_cache::load_settings const &settings,
                bool const absentMaps) {
-	if (false == text.starts_with(header.stands_for))
+	if (false == standsFor)
 		return {std::format(R"(World source: the package "{}" stands for other includes than the scenario has here, they're read from their files)", folder)};
 	if (header.rotation != rotation)
 		return {std::format(R"(World source: the package "{}" was made with the rotation {} {} {} ahead of its includes, the scenario has {} {} {} there, they're read from their files)",
@@ -1453,10 +1490,12 @@ std::optional<include_substitute> substitute(std::string const &Sceneryfolder, s
 		if (package header; read_header(folder, header) && false == header.stands_for.empty())
 			headers.emplace_back(std::move(folder), std::move(header));
 	}
-	std::ranges::stable_sort(headers, std::ranges::greater{}, [](auto const &Header) { return Header.second.stands_for.size(); });
+	std::ranges::stable_sort(headers, std::ranges::greater{}, [](auto const &Header) { return lf_line_ends(Header.second.stands_for).size(); });
 	refusal refused;
 	for (auto const &[folder, header] : headers) {
-		refused = refuse(folder, header, Text, Rotation, Settings, AbsentMaps);
+		// in the bytes of the scenario, whose line ends may be other than those of the package
+		auto const length{prefix_length(Text, header.stands_for)};
+		refused = refuse(folder, header, length != std::string_view::npos, Rotation, Settings, AbsentMaps);
 		if (false == refused.line.empty())
 			continue;
 		if (AbsentMaps && Standalone(header))
@@ -1466,7 +1505,7 @@ std::optional<include_substitute> substitute(std::string const &Sceneryfolder, s
 			refused = {std::format(R"(Bad world source: "{}" couldn't be read: {})", folder, failure), true};
 			continue;
 		}
-		result.length = header.stands_for.size();
+		result.length = length;
 		result.name = folder.substr(Sceneryfolder.size());
 		WriteLog(std::format(R"(World source: the includes from "{}" on are read from the package "{}", {} bytes)", File, folder, result.text.size()));
 		return result;
@@ -1489,12 +1528,8 @@ bool there(std::string const &File) {
 
 } // namespace
 
-world_logic_cache::load_settings MapSettings(world_logic_cache::load_settings settings) {
-	settings.prepend.clear();
-	settings.trainset_overrides.clear();
-	settings.planet = false;
-	settings.planetPlacement.clear();
-	return settings;
+world_logic_cache::load_settings MapSettings() {
+	return {};
 }
 
 bool Standalone(package const &header) {

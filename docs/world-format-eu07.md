@@ -985,10 +985,10 @@ Decided on 19.12.2026:
   the includes with the parameters of the templates, and the catenary files. Unknown tokens are dropped (below). The place on the
   planet (`world.planet`) is that of the `//$g` line of the scenario file (section 4), which stays text until step 3, so a scenery
   read from its packages gets the same place as from its files; step 3 has to keep the line when the scenario goes into the package.
-  The planet and the place on it are no longer among the settings of the source hash of a package (they place what the text says,
-  and what the planet changes of the files read, no binary terrain there, is a setting of its own), so a package made on the plane,
-  as the migration makes them, stands for its map on the planet too; before, it was refused there as made with other settings, and
-  without the files of the map the scenery didn't load.
+  The planet and the place on it are no longer among the settings of the source hash of a package (they place what the text says),
+  so a package made on the plane, as the migration makes them, stands for its map on the planet too; before, it was refused there as
+  made with other settings, and without the files of the map the scenery didn't load. No other setting of the load is either
+  (section 13, "The settings of the load").
   A map's own `//$g` line goes into the package at the head of the first run of its file (checked 21.12.2026). The editor and the
   live weather also look for a `//$g` line in the first seven files the scenario includes when the scenario has none; no scenario of
   pctga relies on that with a PUWG 1992 line (`td.scn` has `EU07-424` in `td/drogi.scm`, `l61+l144_spalinowy.scn` its line in the
@@ -1480,9 +1480,15 @@ made:
   package; those which include it with others (other parameters, other files around it) get packages of their own, side by side
   (21.12.2026). At an include the reader looks at all the packages of its file, of the old name `<file>.eu07` too, which is still
   read but no longer written, and takes the one which stands for the most of the text there and is current; a package of fewer of the
-  includes would leave the rest to their files. The package is apart from the files of the sceneries as the
+  includes would leave the rest to their files. The line ends don't count: the tag is of the text with its line ends as `\n`, and
+  the text compares with that of the scenario a line end of `\r\n` as one of `\n`, so the 107 scenarios of pctga with `\r\n`
+  and the 17 with `\n` share the package of a map they include with the same directives (before, `calkowo_v2_ctl-wegiela` and
+  `calkowo_v2_ctl-wegielb` got one each). `stands_for.scm` keeps the line ends of the scenario which wrote it first. The packages
+  named before by the tag of their `\r\n` text are still read; the editor's compile makes them anew once, under the new tag. The
+  editor's patch of a package after a save (`world_source_patch`) finds the text the package stands for in the scenario byte for
+  byte, so a scenario whose line ends aren't those of `stands_for.scm` gets the package made anew rather than patched. The package is apart from the files of the sceneries as the
   caches are: `stands_for.scm`, the text of the directives it stands for, byte for byte; `package.eu07`, the version, the body, the
-  hash of its sources (the files read through the run and the settings of the load which change what they give) and the list of
+  hash of its sources (the files read through the run, and the default settings of the load, below) and the list of
   its region files; and `logic/<region>.scm`, one file per region of level 10 and one for the statements of the whole package. Each
   run of statements in a region file starts with a comment line `//$x <n>`, its place in the order of the package, so a whole load
   reads them in the order of the files; a load by regions follows #676. No other tool writes `//$x` (`//$r` is taken by the
@@ -1494,8 +1500,24 @@ made:
   their lines counted, so the lines of the scenario stay as they were. Otherwise the includes are read from their files. A run read
   inside an `origin` or a `scale` of the scenario, or leaving one open, gets no package, as the package writes its positions out
   whole. A rotation set by the map stays after it, as it does after a file, so the package ends with the rotation the map leaves.
-  The binary terrain (`.sbt`) is one of the settings of the hash: with it the parser leaves the terrain files out, so a package
-  made without it doesn't stand for a load with it, and the other way round.
+- **The settings of the load.** A package is made and read with the default settings whatever those of the load
+  (`world_source::MapSettings()`, 21.12.2026). With the files of the map gone (stage E3) a package refused as made with other settings
+  left the scenery without its map, so a player with another setting in `eu07.ini` had none. Writing the variants a player can
+  select was the other way, but it multiplies the packages by every combination; none of the settings changes what a package
+  holds, once two of them are kept out of its making and reading:
+  - `loadtraction`: the parser leaves out the includes of `tr/` and `tra/`, all templates in pctga (57902 of them), whose
+    directives the package keeps, so its text left to the parser does as the files do. A load without the traction writes no
+    package (its tape misses them where the scenario includes such a template between its maps).
+  - `treegenx.classic`: it rewrites the classic tree templates as they are opened, those of a package too (`cParser::mRewrite`).
+  - `file.binary.terrain` and the binary terrain file of the scenery (`.sbt`, the default one and one named by a terrain directive
+    of a map, `l107/l107_teren.sbt`): with it the parser leaves out the `_ter.scm` includes, which the `.sbt` stands in for. A load
+    with `world.source` reads no `.sbt` and writes none: the packages hold that geometry, and a package written with the `.sbt`
+    would leave its terrain files to the files, read with it would bring the geometry twice. So the compiler writes no package
+    where terrain includes were left out (or `test.noassets` left them out). A `.txtf` / `.btf` named by a terrain directive
+    stands only for itself: the package keeps the directive, and the load reads the text or the binary file as it has it.
+  - `world.planet` and its place, the text put ahead of the scenario and its trainsets: above, and the scenario file.
+  The settings of `world.terrain` don't come in: the compiler writes no package of a load with it. A package made before with other
+  settings is out of date once and made anew.
 - **The numbers are those of the file.** A copied value reads back as the same double, so D1 (a) holds on the plane with nothing
   converted. The positions in µm come with an import onto a sphere.
 - **The surroundings, a layer of their own (2d, #702).** A model instance nothing can refer to (what `world.chunks` takes into its

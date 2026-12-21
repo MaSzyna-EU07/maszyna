@@ -181,7 +181,7 @@ std::string ReadPackage(std::string const &folder, package &result);
 
 // the text the parser reads in place of the includes of a scenario from the include of the file on (cParser::substituteIncludes):
 // a package of the file in the folder of the sceneries (the first of PackageFolders() which fits), when it stands for that very
-// text, was made with the rotation the scenario
+// text (its line ends as "\r\n" or "\n", either), was made with the rotation the scenario
 // has ahead of the include, and is current with the settings of the load. none otherwise, with the reason in the log. AbsentMaps
 // (world.binary.standalone): a package which stands alone (Standalone()) is read whatever its stamps, made with the same settings
 std::optional<include_substitute> substitute(std::string const &Sceneryfolder, std::string const &File, std::string_view Text, std::array<float, 3> const &Rotation,
@@ -192,12 +192,15 @@ std::optional<include_substitute> substitute(std::string const &Sceneryfolder, s
 std::string region_text(package const &Package, std::uint64_t Region, bool Surroundings = false);
 std::string join_regions(std::vector<std::string> const &Regiontexts, std::string &Text);
 
-// the settings of a load a package of a map is made and read with (its source hash): those of the scenery but the text put ahead of
-// the scenario and the trainsets put in place of its own, which concern the scenario file, and the planet (world.planet) with the
-// place on it, which place what the text of the map says rather than change it: a package made on the plane stands for its map on
-// the planet too, where the //$g line of the scenario file places it. what the planet changes of the files read (no binary terrain
-// there) is in the settings as it is
-world_logic_cache::load_settings MapSettings(world_logic_cache::load_settings settings);
+// the settings a package of a map is made and read with (its source hash): the defaults, whatever those of the load, as none of them
+// changes what the package holds (docs/world-format-eu07.md, section 13): the text put ahead of the scenario and its trainsets concern
+// the scenario file; the planet (world.planet) places what the text of the map says; the traction (loadtraction) and the classic
+// trees (treegenx.classic) are of the templates, whose directives the package keeps and the parser reads as it reads them in the
+// files; a load with world.source uses no binary terrain file of the scenery (.sbt), as the package holds that geometry, and the
+// terrain files of a terrain directive, which the package keeps, are read or not as the load has it (file.binary.terrain). the
+// compiler writes no package of a load whose tape misses statements of the map (no traction, includes of terrain left out for a
+// binary terrain file)
+world_logic_cache::load_settings MapSettings();
 
 // stage E3 of the world format (docs/world-format-eu07.md, section 10): the package as the source of its map. a package of the header
 // (read_header()) stands alone when none of the files of its map (package::layers) is there. with world.binary.standalone it is then

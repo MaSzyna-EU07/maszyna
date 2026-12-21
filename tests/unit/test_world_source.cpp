@@ -6,6 +6,7 @@
 #include "utilities/parsertape.h"
 #include "world/worldsource.h"
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <filesystem>
@@ -13,6 +14,7 @@
 #include <fstream>
 #include <iterator>
 #include <map>
+#include <optional>
 #include <stack>
 #include <string>
 #include <string_view>
@@ -1200,7 +1202,7 @@ TEST_CASE("the //$g line of the scenario places it as it did, that of a map goes
 	planet.planet = true;
 	planet.planetPlacement = "a place by the //$g line";
 	substituted.clear();
-	CHECK(read_with_packages(folder, world_source::MapSettings(planet), true, substituted).transcript == recorded.transcript);
+	CHECK(read_with_packages(folder, world_source::MapSettings(), true, substituted).transcript == recorded.transcript);
 	CHECK(substituted.size() == 1);
 	substituted.clear();
 	read_with_packages(folder, planet, true, substituted);
@@ -1208,4 +1210,91 @@ TEST_CASE("the //$g line of the scenario places it as it did, that of a map goes
 	world_source::package whole;
 	REQUIRE(world_source::ReadPackage(world_source::PackageFolder(folder.path(), map), whole).empty());
 	CHECK(whole.runs.front().text == map.runs.front().text);
+}
+
+TEST_CASE("scenarios which include a map with the same directives share its package whatever their line ends") {
+	// most scenarios end their lines with "\r\n", some with "\n": a package of each, the same but for the text it stands for, took
+	// the space of the map twice
+	test::scratch_folder const folder{"world_source_line_ends"};
+	folder.write("map/m.scm", "node 900 0 M1 model 1 2 3 none 3 endmodel\n");
+	folder.write("map/n.scm", "node 900 0 N1 model 4 5 6 none 3 endmodel\n");
+	folder.write("main.scn", "// lines of \\n\ninclude map/m.scm end\ninclude map/n.scm end\nnode 500 0 Last track 0 0 0 Rail none endtrack\n");
+	folder.write("crlf.scn", "// lines of \\r\\n\r\ninclude map/m.scm end\r\ninclude map/n.scm end\r\nnode 500 0 Last track 0 0 0 Rail none endtrack\r\n");
+	std::map<std::string, load, std::less<>> recorded;
+	std::map<std::string, std::string, std::less<>> folders;
+	for (std::string const scenario : {"main.scn", "crlf.scn"}) {
+		world_source::split_result result;
+		recorded[scenario] = record_and_split(folder, result, false, scenario);
+		REQUIRE(result.packages.size() == 1);
+		folders[scenario] = world_source::PackageFolder(folder.path(), result.packages.front());
+		write_named(folder, result);
+	}
+	CHECK(folders["main.scn"] == folders["crlf.scn"]);
+	CHECK(world_source::PackageFolders(folder.path(), folder.path() + "map/m.scm").size() == 1);
+	// the scenario written later leaves the text the package stands for as the first one wrote it
+	std::string standsfor;
+	REQUIRE(read_file(folders["main.scn"] + "/stands_for.scm", standsfor));
+	CHECK(standsfor == "include map/m.scm end\ninclude map/n.scm end");
+	remove_maps(folder, {"map/m.scm", "map/n.scm"});
+	for (std::string const scenario : {"main.scn", "crlf.scn"}) {
+		CAPTURE(scenario);
+		std::vector<std::string> substituted;
+		CHECK(read_with_packages(folder, {}, true, substituted, scenario).transcript == recorded[scenario].transcript);
+		CHECK(substituted == std::vector<std::string>{folder.path() + "map/m.scm"});
+	}
+}
+
+namespace {
+
+// the scenario of the folder (main.scn) read as the game reads it with other settings of the load than the default ones the packages
+// are made with: without the traction (loadtraction no), and with the template tpl/tree.inc rewritten as treegenx.classic rewrites
+// the classic trees. from its files, or with the packages in place of their includes, the files of those going to Substituted
+load read_with_other_settings(test::scratch_folder const &Folder, bool const Packages, std::vector<std::string> &Substituted) {
+	cParser input{"main.scn", cParser::buffer_FILE, Folder.path(), false};
+	input.rewriteIncludes([](std::string const &File, std::vector<std::string> const &Parameters) -> std::optional<std::string> {
+		if (File != "tpl/tree.inc" || Parameters.empty())
+			return std::nullopt;
+		return std::format("node 300 0 {}_treegenx model 2 0 0 TreeGenX.dds 1 endmodel\n", Parameters.front());
+	});
+	if (Packages) {
+		input.substituteIncludes([&Folder, &Substituted](std::string const &File, std::string_view const Text) {
+			auto result{world_source::substitute(Folder.path(), File, Text, {}, world_source::MapSettings(), true)};
+			if (result.has_value())
+				Substituted.push_back(File);
+			return result;
+		});
+	}
+	return read_scenery(input, nullptr);
+}
+
+} // namespace
+
+TEST_CASE("a package made with the default settings of the load is read as its files are with other settings") {
+	// with the map files gone (stage E3) a package refused for the settings of the load left the scenery without its map. the
+	// settings which change what the parser makes of the map change it in the templates, whose directives the package keeps
+	test::scratch_folder const folder{"world_source_settings"};
+	folder.write("main.scn", "include map/m.scm end\nnode 500 0 Last track 0 0 0 Rail none endtrack\n");
+	folder.write("map/m.scm",
+		"node 900 0 M1 model 1 2 3 none 3 endmodel\n"
+		"include tr/pole.inc Pole_1 end\n"
+		"include tpl/tree.inc Tree_1 end\n"
+		"node 900 0 M2 model 4 5 6 none 3 endmodel\n");
+	folder.write("tr/pole.inc", "node 300 0 (p1) model 1 0 0 Pole.dds 1 endmodel\n");
+	folder.write("tpl/tree.inc", "node 300 0 (p1) model 2 0 0 Tree.dds 1 endmodel\n");
+	world_source::split_result result;
+	auto const recorded{record_and_split(folder, result)};
+	REQUIRE(result.packages.size() == 1);
+	write_named(folder, result);
+	std::vector<std::string> substituted;
+	auto const fromfiles{read_with_other_settings(folder, false, substituted)};
+	// the parser gives the names in lowercase
+	auto const holds{[](load const &Read, std::string_view const Name) {
+		return std::ranges::any_of(Read.transcript, [Name](std::string const &Line) { return Line.find(Name) != std::string::npos; });
+	}};
+	REQUIRE(holds(recorded, "pole_1"));
+	CHECK_FALSE(holds(fromfiles, "pole_1"));
+	CHECK(holds(fromfiles, "tree_1_treegenx"));
+	remove_maps(folder, {"map/m.scm"});
+	CHECK(read_with_other_settings(folder, true, substituted).transcript == fromfiles.transcript);
+	CHECK(substituted == std::vector<std::string>{folder.path() + "map/m.scm"});
 }
