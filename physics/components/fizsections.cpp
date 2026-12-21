@@ -447,7 +447,8 @@ void physics::Vehicle::LoadFIZ_Doors(std::string const &line)
 	extract_value(Doors.has_lock, "DoorBlocked", line, "");
 	extract_value(Doors.doorLockSpeed, "DoorLockSpeed", line, "");
 	{
-		auto const remotedoorcontrol{Doors.open_control == control_t::driver || Doors.open_control == control_t::conductor || Doors.open_control == control_t::mixed};
+		using enum control_t;
+		auto const remotedoorcontrol{Doors.open_control == driver || Doors.open_control == conductor || Doors.open_control == mixed};
 
 		extract_value(Doors.voltage, "DoorVoltage", line, remotedoorcontrol ? "24" : "0");
 	}
@@ -1012,9 +1013,10 @@ void physics::Vehicle::LoadFIZ_CntrlStarts(std::string const &line)
 	}
 	// traction motor fans
 	{
+		using enum VehicleEnd;
 		auto lookup = starts.find(extract_value("MotorBlowersStart", line));
-		MotorBlowers[VehicleEnd::rear].start_type = lookup != starts.end() ? lookup->second : manual;
-		MotorBlowers[VehicleEnd::front].start_type = MotorBlowers[VehicleEnd::rear].start_type;
+		MotorBlowers[rear].start_type = lookup != starts.end() ? lookup->second : manual;
+		MotorBlowers[front].start_type = MotorBlowers[rear].start_type;
 	}
 	// what else the line contactors need to close
 	{
