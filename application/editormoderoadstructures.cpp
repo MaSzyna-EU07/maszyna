@@ -1019,6 +1019,96 @@ void editor_mode::road_structures(bool const Remove)
 	tool.status = built_status(crossings.size(), built, lowered, refused.size());
 }
 
+namespace
+{
+
+// the material covering most of the chunk; the first of the palette where the chunk isn't there or the material isn't in it
+heightmap::layer_def dominant_layer(std::vector<heightmap::layer_def> const &Palette, editor_terrain const *Chunk)
+{
+	heightmap::layer_def layer{Palette.empty() ? heightmap::layer_def{"grass", 0.f} : Palette.front()};
+	if (Chunk == nullptr)
+		return layer;
+	auto const &data{Chunk->data()};
+	auto const index{data.layers[data.dominant_slot()]};
+	if (index != heightmap::no_layer && index < Palette.size())
+		layer = Palette[index];
+	return layer;
+}
+
+// the largest of the cells cut out and the material covering the most of them
+struct cells_measure
+{
+	double largest_cell{0.0};
+	std::string most_material;
+};
+
+cells_measure measure_cells(std::map<std::string, std::vector<crossing::ground_cell>, std::less<>> const &ByMaterial)
+{
+	cells_measure measure;
+	std::size_t most_cells{0};
+	for (auto const &[material, cells] : ByMaterial)
+	{
+		for (auto const &cell : cells)
+			measure.largest_cell = std::max(measure.largest_cell, cell.size);
+		if (cells.size() > most_cells)
+		{
+			most_cells = cells.size();
+			measure.most_material = material;
+		}
+	}
+	return measure;
+}
+
+// the earth heaped along the structure, a part of the model of its own
+void add_earth(crossing::result &Made, std::vector<glm::dvec3> const &Earth, std::string const &Material, double const Tile)
+{
+	auto &part{Made.mesh.add("obsypka", Material)};
+	structure::builder const heap{&part, Tile};
+	for (std::size_t i = 0; i + 2 < Earth.size(); i += 3)
+		heap.triangle(Earth[i], Earth[i + 1], Earth[i + 2], glm::dvec3{0.0, 1.0, 0.0});
+}
+
+// one word: the model's text splits the names of its parts on spaces
+std::string ground_part_name(std::string const &Material)
+{
+	std::string name{"grunt_" + Material};
+	for (auto &c : name)
+		if (false == std::isalnum(static_cast<unsigned char>(c)) && c != '_')
+			c = '_';
+	return name;
+}
+
+// the ground of the cells of one material round the holes, a part of the model
+void add_ground(crossing::result &Made, std::string const &Material, std::map<std::string, heightmap::layer_def, std::less<>> &LayerOf,
+                std::vector<crossing::ground_cell> const &Cells)
+{
+	auto const triangles{crossing::ground_outside(Cells, Made.holes)};
+	if (triangles.empty())
+		return;
+	auto const &layer{LayerOf[Material]};
+	auto &part{Made.mesh.add(ground_part_name(Material), Material)};
+	structure::builder const ground{&part, 8.0};
+	// textured as the terrain is: metres from the corner of its pack along x and -z, turned and scaled as the palette says
+	auto const size{layer.size > 0.f ? static_cast<double>(layer.size) : 8.0};
+	auto const turn{glm::radians(static_cast<double>(layer.rotation))};
+	auto const c{std::cos(turn)};
+	auto const s{std::sin(turn)};
+	for (std::size_t i = 0; i + 2 < triangles.size(); i += 3)
+	{
+		auto const before{part.points.size()};
+		ground.triangle(triangles[i], triangles[i + 1], triangles[i + 2], glm::dvec3{0.0, 1.0, 0.0});
+		for (auto j = before; j < part.points.size(); ++j)
+		{
+			auto const &p{part.points[j]};
+			auto const pack{heightmap::pack_corner(heightmap::pack_of(heightmap::chunk_at(p.x, p.z)))};
+			glm::dvec2 const coord{p.x - pack.x, -(p.z - pack.y)};
+			part.uvs[j] = glm::vec2{static_cast<float>((c * coord.x + s * coord.y) / size), static_cast<float>((-s * coord.x + c * coord.y) / size)};
+		}
+	}
+}
+
+} // namespace
+
 void editor_mode::ground_of_structure(crossing::result &Made)
 {
 	// the cells cut out under the holes, each once, by the material covering most of its chunk
@@ -1032,32 +1122,13 @@ void editor_mode::ground_of_structure(crossing::result &Made)
 			auto const key{std::make_tuple(cell.chunk.first, cell.chunk.second, std::llround(cell.low.x * 100.0), std::llround(cell.low.y * 100.0))};
 			if (false == seen.insert(key).second)
 				continue;
-			heightmap::layer_def layer{palette.empty() ? heightmap::layer_def{"grass", 0.f} : palette.front()};
-			if (auto const *chunk{m_streamer.chunk(cell.chunk)}; chunk != nullptr)
-			{
-				auto const &data{chunk->data()};
-				auto const index{data.layers[data.dominant_slot()]};
-				if (index != heightmap::no_layer && index < palette.size())
-					layer = palette[index];
-			}
+			auto const layer{dominant_layer(palette, m_streamer.chunk(cell.chunk))};
 			by_material[layer.material].emplace_back(cell.low, cell.size, cell.heights);
 			layer_of[layer.material] = layer;
 		}
 	// the earth heaped along the structure (obsypka) over the edges of the cut: as wide as a cell's diagonal and more, so it
 	// covers every cell cut out round the holes; the terrain's own material where no texture is chosen for it
-	double largest_cell{0.0};
-	std::string most_material;
-	std::size_t most_cells{0};
-	for (auto const &[material, cells] : by_material)
-	{
-		for (auto const &cell : cells)
-			largest_cell = std::max(largest_cell, cell.size);
-		if (cells.size() > most_cells)
-		{
-			most_cells = cells.size();
-			most_material = material;
-		}
-	}
+	auto const [largest_cell, most_material]{measure_cells(by_material)};
 	if (false == Made.skirts.empty())
 	{
 		auto const earth_material{m_roadtool.structure_earth.empty() ? most_material : m_roadtool.structure_earth};
@@ -1069,44 +1140,10 @@ void editor_mode::ground_of_structure(crossing::result &Made)
 		};
 		auto const earth{crossing::skirt(Made.skirts, ground, reach)};
 		if (false == earth.empty() && false == earth_material.empty())
-		{
-			auto &part{Made.mesh.add("obsypka", earth_material)};
-			structure::builder const heap{&part, std::clamp(static_cast<double>(m_roadtool.structure_tile), 0.25, 50.0)};
-			for (std::size_t i = 0; i + 2 < earth.size(); i += 3)
-				heap.triangle(earth[i], earth[i + 1], earth[i + 2], glm::dvec3{0.0, 1.0, 0.0});
-		}
+			add_earth(Made, earth, earth_material, std::clamp(static_cast<double>(m_roadtool.structure_tile), 0.25, 50.0));
 	}
 	for (auto const &[material, cells] : by_material)
-	{
-		auto const triangles{crossing::ground_outside(cells, Made.holes)};
-		if (triangles.empty())
-			continue;
-		auto const &layer{layer_of[material]};
-		// one word: the model's text splits the names of its parts on spaces
-		std::string name{"grunt_" + material};
-		for (auto &c : name)
-			if (false == std::isalnum(static_cast<unsigned char>(c)) && c != '_')
-				c = '_';
-		auto &part{Made.mesh.add(name, material)};
-		structure::builder const ground{&part, 8.0};
-		// textured as the terrain is: metres from the corner of its pack along x and -z, turned and scaled as the palette says
-		auto const size{layer.size > 0.f ? static_cast<double>(layer.size) : 8.0};
-		auto const turn{glm::radians(static_cast<double>(layer.rotation))};
-		auto const c{std::cos(turn)};
-		auto const s{std::sin(turn)};
-		for (std::size_t i = 0; i + 2 < triangles.size(); i += 3)
-		{
-			auto const before{part.points.size()};
-			ground.triangle(triangles[i], triangles[i + 1], triangles[i + 2], glm::dvec3{0.0, 1.0, 0.0});
-			for (auto j = before; j < part.points.size(); ++j)
-			{
-				auto const &p{part.points[j]};
-				auto const pack{heightmap::pack_corner(heightmap::pack_of(heightmap::chunk_at(p.x, p.z)))};
-				glm::dvec2 const coord{p.x - pack.x, -(p.z - pack.y)};
-				part.uvs[j] = glm::vec2{static_cast<float>((c * coord.x + s * coord.y) / size), static_cast<float>((-s * coord.x + c * coord.y) / size)};
-			}
-		}
-	}
+		add_ground(Made, material, layer_of, cells);
 }
 
 void editor_mode::raise_terrain(std::vector<glm::dvec2> const &Outline, double const Height)
