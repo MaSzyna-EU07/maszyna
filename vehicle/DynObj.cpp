@@ -73,7 +73,7 @@ TextureTest( std::string const &Name ) {
     auto const lookup {
         FileExists(
             { Global.asCurrentTexturePath + Name, Name, paths::textures + Name },
-            { ".mat", ".dds", ".tga", ".ktx", ".png", ".bmp", ".jpg", ".tex" } ) };
+            { ".mat", ".dds", ".tga", ".png", ".bmp", ".jpg", ".tex" } ) };
 
     return lookup.first + lookup.second;
 }
