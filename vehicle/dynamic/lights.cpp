@@ -236,6 +236,10 @@ int TDynamicObject::WiperMaskCab() const {
     return ( occupied != 0 ) ? occupied : ActiveCab();
 }
 
+double TDynamicObject::WiperAngle( int const Wiper ) const {
+    return physics->wipers.Angle( Wiper );
+}
+
 std::array<int, 4> TDynamicObject::WiperMaskChannels( int const Cab ) const {
     auto const count { static_cast<int>( dWiperPos.size() ) };
     std::array<int, 4> channels {};
