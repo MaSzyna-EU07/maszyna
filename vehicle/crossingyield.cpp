@@ -11,7 +11,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/crossingyield.h"
 
 #include "vehicle/carfollowing.h"
-#include "world/levelgeometry.h"
+#include "world/worldgeometry.h"
 
 #include <algorithm>
 
@@ -52,7 +52,7 @@ car_following::Advice Advise(double const Own, double const Front) {
 Train TrainAt(glm::dvec3 const &Crossing, double const HalfRoad, glm::dvec3 const &Position, double const Length,
               glm::dvec3 const &Velocity) {
 	// level at the rail vehicle: across the vertical there, which isn't the y of the world on a curved body
-	auto const apart{world_geometry::level_at(Position, Crossing - Position)};
+	auto const apart{world_geometry::level_vector(Position, Crossing - Position)};
 	auto const distance{glm::length(apart)};
 	Train result;
 	result.distance = distance - 0.5 * Length - HalfRoad;

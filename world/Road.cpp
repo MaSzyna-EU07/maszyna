@@ -149,7 +149,7 @@ class road_axis
 		// with the y axis up and the vehicle facing along z its left side is at positive x. level across the vertical at the point,
 		// which is the y of the world on the plane only
 		auto across{world_geometry::level_left(frame.position, frame.tangent)};
-		across = (glm::length2(across) < 1e-9 ? world_geometry::level_at(frame.position, glm::dvec3{1.0, 0.0, 0.0}) : glm::normalize(across));
+		across = (glm::length2(across) < 1e-9 ? world_geometry::level_vector(frame.position, glm::dvec3{1.0, 0.0, 0.0}) : glm::normalize(across));
 		// positive roll lowers the right side of the road, same as it does for the tracks
 		frame.roll = glm::mix(m_rolls[0], m_rolls[1], T);
 		frame.left = across * std::cos(frame.roll) + world_geometry::up_at(frame.position) * std::sin(frame.roll);
@@ -433,8 +433,8 @@ segment_data lane_shape(segment_data Path, bool const Against)
 		// the surface of the road stays where it is, so the lane is lowered beforehand to make up for it
 		auto &start{Path.points[segment_data::point::start]};
 		auto &end{Path.points[segment_data::point::end]};
-		world_geometry::raise_at(start, start, -(std::abs(std::sin(glm::radians(static_cast<double>(Path.rolls[0])))) * 0.75));
-		world_geometry::raise_at(end, end, -(std::abs(std::sin(glm::radians(static_cast<double>(Path.rolls[1])))) * 0.75));
+		world_geometry::raise(start, -(std::abs(std::sin(glm::radians(static_cast<double>(Path.rolls[0])))) * 0.75));
+		world_geometry::raise(end, -(std::abs(std::sin(glm::radians(static_cast<double>(Path.rolls[1])))) * 0.75));
 	}
 	return Path;
 }
@@ -620,7 +620,7 @@ double rough_lift(road_node::state const &Road, glm::dvec3 const &Position)
 void rough_move(road_node::state const &Road, glm::dvec3 &Position, double const Sign)
 {
 	auto const lift{static_cast<double>(static_cast<float>(rough_lift(Road, Position)))};
-	world_geometry::raise_at(Position, Position, Sign * lift);
+	world_geometry::raise(Position, Sign * lift);
 }
 
 // the foot of a bank kept where the editor led it to the ground: the noise of an uneven road, added afterwards to all that's seen of
@@ -1537,7 +1537,7 @@ void road_node::create_links()
 			auto const raise = [](glm::dvec3 Point, float const Roll) {
 				if (Global.bRollFix)
 				{
-					world_geometry::raise_at(Point, Point, std::abs(std::sin(glm::radians(static_cast<double>(Roll)))) * 0.75);
+					world_geometry::raise(Point, std::abs(std::sin(glm::radians(static_cast<double>(Roll)))) * 0.75);
 				}
 				return Point;
 			};
@@ -2516,7 +2516,7 @@ void level_with(glm::dvec3 &Point, glm::dvec3 const &Other)
 		Point.y = Other.y;
 		return;
 	}
-	world_geometry::raise_at(Point, Point, world_geometry::rise_at(Point, Other - Point));
+	world_geometry::raise(Point, world_geometry::rise_at(Point, Other - Point));
 }
 
 // direction to the left of the provided one, on the ground
@@ -2543,7 +2543,7 @@ double lane_grade(TTrack const &Lane, bool const Atend)
 	auto const direction{control != glm::dvec3{0.0} ? (Atend ? -control : control) : path.points[segment_data::point::end] - path.points[segment_data::point::start]};
 	// along the vertical at the end, which is the y of the world on the plane only
 	auto const &at{path.points[Atend ? segment_data::point::end : segment_data::point::start]};
-	auto const run{glm::length(world_geometry::level_at(at, direction))};
+	auto const run{glm::length(world_geometry::level_vector(at, direction))};
 	return run > 1e-6 ? world_geometry::rise_at(at, direction) / run : 0.0;
 }
 
@@ -4362,7 +4362,7 @@ std::vector<scene::shape_node> junction_node::create_shapes() const
 			{
 				// the line keeps its distance from the edge, on the side of the centre
 				auto const inwards = [&](glm::dvec3 const &Point) {
-					auto const direction{world_geometry::level_at(Point, centre - Point)};
+					auto const direction{world_geometry::level_vector(Point, centre - Point)};
 					return glm::length2(direction) > 1e-12 ? glm::normalize(direction) : glm::dvec3{0.0};
 				};
 				auto const outer0{corner[idx] + inwards(corner[idx]) * edge_inset + lift};

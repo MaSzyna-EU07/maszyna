@@ -1282,7 +1282,7 @@ std::vector<scene::shape_node> roadpoint_node::create_shapes() const
 			continue;
 		}
 		across = glm::normalize(across);
-		auto back{world_geometry::level_at(stop.position, -stop.direction)};
+		auto back{world_geometry::level_vector(stop.position, -stop.direction)};
 		back = glm::normalize(back) * stopline_width;
 		auto const reach{std::max(0.25, 0.5 * stop.width - stopline_inset)};
 		auto const right{stop.position - across * reach + lift};
