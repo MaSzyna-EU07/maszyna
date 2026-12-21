@@ -646,7 +646,7 @@ TTrack *track_nearest(glm::dvec3 const &Over)
 // the base track and the ones joined to it, two deep each way
 std::vector<TTrack *> tracks_joined_to(TTrack *Base)
 {
-	std::vector<TTrack *> candidates{Base};
+	std::vector candidates{Base};
 	auto const join = [&candidates](TTrack *Track) {
 		if (Track != nullptr && std::ranges::find(candidates, Track) == candidates.end())
 			candidates.push_back(Track);
@@ -1602,7 +1602,7 @@ namespace
 // the track and the ones joined to it, Hops of them each way (a line is often made of short paths)
 std::vector<TTrack *> tracks_around(TTrack *Track, int const Hops)
 {
-	std::vector<TTrack *> tracks{Track};
+	std::vector tracks{Track};
 	for (int way = 0; way < 2; ++way)
 	{
 		TTrack const *came{Track};
@@ -11338,7 +11338,7 @@ void catenary_editor::render_catenary_cantilever_ui()
 			ImGui::PushItemWidth(160.0f);
 			if (ImGui::BeginCombo(STR_C("Insulators##cantilever"), label(tool.insulators).c_str()))
 			{
-				std::vector<std::string> choices{std::string()};
+				std::vector choices{std::string()};
 				choices.insert(choices.end(), sets.begin(), sets.end());
 				if (false == tool.insulators.empty() && std::find(sets.begin(), sets.end(), tool.insulators) == sets.end())
 					choices.push_back(tool.insulators); // a set of the entry the catalogue doesn't have (kept as it is)
