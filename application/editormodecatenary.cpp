@@ -7425,7 +7425,7 @@ void catenary_editor::render_catenary_earthing_ui()
 	auto const kind_name = [](int const Kind) { return Kind == 1 ? std::string{"anchor"} : Kind == 2 ? std::string{"plain"} : Kind == 3 ? std::string{"split"} : std::string{}; };
 	// the section which goes on right after the last pole of section Index; -1 none. from the poles of the sections as they were
 	// last assembled and the graph of the poles, which the scene keeps until the chains change (it was a search a frame per pair)
-	auto const next_of = [](std::size_t const Index) -> int { return catenary_earthing_next(Index); };
+	auto const next_of = [](std::size_t const Index) { return catenary_earthing_next(Index); };
 	for (std::size_t index = 0; index < catenary_earthing_size(); ++index)
 	{
 		auto const *earthing{catenary_earthing_get(index)};
