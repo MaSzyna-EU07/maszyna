@@ -19,6 +19,8 @@ http://mozilla.org/MPL/2.0/.
 #include <filesystem>
 #include <fstream>
 #include <sstream>
+#include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -56,12 +58,12 @@ std::filesystem::path scenery_file(std::string const &Name)
 }
 
 // the file an include <file> ... end line names, with the slashes made forward; nullopt for any other line
-std::optional<std::string> included_name(std::string const &Line)
+std::optional<std::string> included_name(std::string_view const Line)
 {
 	auto const start{Line.find_first_not_of(" \t")};
-	if ((start == std::string::npos) || (lowered(Line.substr(start, 8)) != "include "))
+	if ((start == std::string_view::npos) || (lowered(std::string{Line.substr(start, 8)}) != "include "))
 		return std::nullopt;
-	std::istringstream words(Line.substr(start + 8));
+	std::istringstream words(std::string{Line.substr(start + 8)});
 	std::string name;
 	if ((false == static_cast<bool>(words >> name)) || (name.find("//") == 0))
 		return std::nullopt;
@@ -107,12 +109,12 @@ struct mark_words
 	double north{0.0};
 };
 
-std::optional<mark_words> read_mark(std::string const &Line)
+std::optional<mark_words> read_mark(std::string_view const Line)
 {
 	auto const mark{Line.find("//$g")};
-	if (mark == std::string::npos)
+	if (mark == std::string_view::npos)
 		return std::nullopt;
-	std::istringstream words(Line.substr(mark + 4));
+	std::istringstream words(std::string{Line.substr(mark + 4)});
 	mark_words result;
 	if (false == static_cast<bool>(words >> result.system >> result.east >> result.north))
 		return std::nullopt;
