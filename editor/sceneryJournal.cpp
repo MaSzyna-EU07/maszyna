@@ -53,8 +53,7 @@ template <typename... Values> std::string say(char const *msgid, Values const &.
 // nothing when it isn't a file that could be read whole: a folder of that name, a file locked or cut off by an error of reading
 std::optional<std::string> readText(fs::path const &path)
 {
-	std::error_code error;
-	if (false == fs::is_regular_file(path, error))
+	if (std::error_code error; false == fs::is_regular_file(path, error))
 		return std::nullopt;
 	std::ifstream input{path, std::ios::binary};
 	if (false == input.is_open())
@@ -628,8 +627,7 @@ std::vector<Entry> Entries(std::filesystem::path const &scenario)
 	std::error_code error;
 	for (fs::directory_iterator item{HistoryFolder(scenario), error}, end; item != end; item.increment(error))
 	{
-		std::error_code status;
-		if (false == item->is_directory(status))
+		if (std::error_code status; false == item->is_directory(status))
 			continue;
 		// a name the code page can't hold isn't the name of an entry: string() would throw on it on Windows
 		int number{0};
