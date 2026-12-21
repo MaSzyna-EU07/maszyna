@@ -646,7 +646,7 @@ std::vector<TTrack *> tracks_joined_to(TTrack *Base)
 {
 	std::vector<TTrack *> candidates{Base};
 	auto const join = [&candidates](TTrack *Track) {
-		if (Track != nullptr && std::find(candidates.begin(), candidates.end(), Track) == candidates.end())
+		if (Track != nullptr && std::ranges::find(candidates, Track) == candidates.end())
 			candidates.push_back(Track);
 	};
 	for (auto *from : {Base->CurrentPrev(), Base->CurrentNext()})
@@ -1229,7 +1229,7 @@ std::vector<int> group_members(catenary::catalog_polegroup const &Group, std::ve
 {
 	std::vector<int> members;
 	for (auto const &name : Group.poles)
-		if (auto const found{std::find(Names.begin(), Names.end(), name)}; found != Names.end() && (false == static_cast<bool>(Show) || Show(name)))
+		if (auto const found{std::ranges::find(Names, name)}; found != Names.end() && (false == static_cast<bool>(Show) || Show(name)))
 			members.push_back(static_cast<int>(found - Names.begin()));
 	return members;
 }
@@ -1605,7 +1605,7 @@ std::vector<TTrack *> tracks_around(TTrack *Track, int const Hops)
 	{
 		TTrack const *came{Track};
 		auto *next{way == 0 ? Track->trNext : Track->trPrev};
-		for (int hop = 0; hop < Hops && next != nullptr && std::find(tracks.begin(), tracks.end(), next) == tracks.end(); ++hop)
+		for (int hop = 0; hop < Hops && next != nullptr && std::ranges::find(tracks, next) == tracks.end(); ++hop)
 		{
 			tracks.push_back(next);
 			// onwards from the end it wasn't entered by
@@ -1824,7 +1824,7 @@ bool catenary_editor::catenary_spot_on_beam(catenary_spot &Spot, std::optional<s
 		drop_onto_beam(Spot, from, to);
 	};
 	// the drop chosen in the panel, if it's one for this beam
-	if (false == m_catenary.drop_choice.empty() && std::any_of(drops.begin(), drops.end(), [&](auto const &Drop) { return Drop.second == m_catenary.drop_choice; }))
+	if (false == m_catenary.drop_choice.empty() && std::ranges::any_of(drops, [&](auto const &Drop) { return Drop.second == m_catenary.drop_choice; }))
 	{
 		take(m_catenary.drop_choice);
 		return true;
@@ -1836,7 +1836,7 @@ bool catenary_editor::catenary_spot_on_beam(catenary_spot &Spot, std::optional<s
 			return true;
 		catenary::cantilever_result probe;
 		catenary_scene_probe(Spot.data, probe);
-		if (std::none_of(probe.warnings.begin(), probe.warnings.end(), [](std::string_view const Warning) { return Warning.find("below the lowest mount") != std::string::npos; }))
+		if (std::ranges::none_of(probe.warnings, [](std::string_view const Warning) { return Warning.find("below the lowest mount") != std::string::npos; }))
 			return true;
 	}
 	take(drops.back().second);
@@ -5051,9 +5051,9 @@ void catenary_editor::catenary_rope_lift_create(std::size_t const Index, std::si
 		if (holder == sourcedata.name && held != sourcedata.name)
 			moved.push_back(held);
 	auto &pairs{changed.messenger_from};
-	std::erase_if(pairs, [&](auto const &Pair) { return std::ranges::find(moved, Pair.first) != moved.end(); });
+	std::erase_if(pairs, [&moved](auto const &Pair) { return std::ranges::find(moved, Pair.first) != moved.end(); });
 	for (auto const &name : moved)
-		if (std::find(changed.suspensions.begin(), changed.suspensions.end(), name) != changed.suspensions.end())
+		if (std::ranges::find(changed.suspensions, name) != changed.suspensions.end())
 			pairs.emplace_back(name, data.name);
 	catenary_chain_update(Chain, changed);
 	catenary_select(static_cast<int>(added));
@@ -5527,7 +5527,7 @@ void catenary_editor::render_catenary_overlap_card(std::vector<catenary::overlap
 	auto const *definition{symbol.empty() ? nullptr : catenary::types().find(symbol)};
 	auto const code{definition != nullptr ? definition->type.code : -1};
 	auto const shown{overlap_cards_shown(cards, code, tool.overlap_all)};
-	if (tool.overlap_card >= 0 && std::find(shown.begin(), shown.end(), tool.overlap_card) == shown.end())
+	if (tool.overlap_card >= 0 && std::ranges::find(shown, tool.overlap_card) == shown.end())
 		tool.overlap_card = -1;
 	if (tool.overlap_card < 0 && false == shown.empty())
 		tool.overlap_card = shown.front();
@@ -6647,8 +6647,8 @@ void catenary_editor::catenary_delete_leave_chains(std::size_t const Index)
 	{
 		auto const *data{catenary_chain_get(chain)};
 		if (data != nullptr && false == current->name.empty() && catenary_chain_file(chain) == catenary_scene_file_of(Index)
-		    && (std::find(data->suspensions.begin(), data->suspensions.end(), current->name) != data->suspensions.end()
-		        || std::any_of(data->messenger_from.begin(), data->messenger_from.end(), [&](auto const &Pair) { return Pair.first == current->name || Pair.second == current->name; })))
+		    && (std::ranges::find(data->suspensions, current->name) != data->suspensions.end()
+		        || std::ranges::any_of(data->messenger_from, [&](auto const &Pair) { return Pair.first == current->name || Pair.second == current->name; })))
 			tool.undo.emplace_back(tool.group, true, chain, std::nullopt, *data, false);
 	}
 }
@@ -6684,7 +6684,7 @@ void catenary_editor::catenary_delete_hand_over_pole(std::size_t const Index)
 	for (auto const other : pole_sharers(Index))
 		if (other != Index)
 			rest.push_back(other);
-	if (auto const standing{std::any_of(rest.begin(), rest.end(), [](std::size_t const Other) { auto const *data{catenary_scene_get(Other)}; return data != nullptr && false == data->shared_pole; })}; false == rest.empty() && false == standing)
+	if (auto const standing{std::ranges::any_of(rest, [](std::size_t const Other) { auto const *data{catenary_scene_get(Other)}; return data != nullptr && false == data->shared_pole; })}; false == rest.empty() && false == standing)
 	{
 		auto changed{*catenary_scene_get(rest.front())};
 		tool.undo.emplace_back(tool.group, false, rest.front(), changed, std::nullopt, false);
@@ -12790,7 +12790,7 @@ void catenary_editor::render_catenary_messenger_from(std::size_t const Chain)
 		return;
 	auto const file{catenary_chain_file(Chain)};
 	auto const holder{catenary::messenger_holder(*chain, data->name)};
-	if (false == tool.expert && holder == data->name && std::none_of(chain->messenger_from.begin(), chain->messenger_from.end(), [&](auto const &Pair) { return Pair.second == data->name; }))
+	if (false == tool.expert && holder == data->name && std::ranges::none_of(chain->messenger_from, [&](auto const &Pair) { return Pair.second == data->name; }))
 		return;
 	// a cantilever of the messenger only in the chain between two others of its pole (spread steady arms 0167 with a messenger
 	// cantilever in the axis of the pole): it leaves the list, the wires go straight between the two, the messenger through it
