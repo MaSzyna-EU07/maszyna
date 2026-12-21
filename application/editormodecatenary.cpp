@@ -212,7 +212,8 @@ bool render_foundation_ui(int &Variant, int &Skin)
 bool render_guy_list_ui(std::vector<catenary::pole_guy> &Guys, glm::dvec2 const &Along, int const Points, bool const Expert)
 {
 	auto changed{false};
-	for (std::size_t k = 0; k < Guys.size(); ++k)
+	std::size_t k{0};
+	while (k < Guys.size())
 	{
 		ImGui::PushID(static_cast<int>(k));
 		ImGui::TextUnformatted(format(STR_C("Guy %d"), static_cast<int>(k + 1)).c_str());
@@ -225,6 +226,7 @@ bool render_guy_list_ui(std::vector<catenary::pole_guy> &Guys, glm::dvec2 const 
 			changed = true;
 			break;
 		}
+		++k;
 	}
 	if (Guys.size() < catenary::kGuysMax && ImGui::Button(STR_C("Add a guy to the ground")))
 	{
@@ -1605,13 +1607,15 @@ std::vector<TTrack *> tracks_around(TTrack *Track, int const Hops)
 	{
 		TTrack const *came{Track};
 		auto *next{way == 0 ? Track->trNext : Track->trPrev};
-		for (int hop = 0; hop < Hops && next != nullptr && std::ranges::find(tracks, next) == tracks.end(); ++hop)
+		int hop{0};
+		while (hop < Hops && next != nullptr && std::ranges::find(tracks, next) == tracks.end())
 		{
 			tracks.push_back(next);
 			// onwards from the end it wasn't entered by
 			auto *const onward{next->trNext != came ? next->trNext : next->trPrev};
 			came = next;
 			next = onward;
+			++hop;
 		}
 	}
 	return tracks;
@@ -4143,21 +4147,21 @@ std::vector<glm::dvec2> route_points(TTrack const &Track, int const Path, double
 	auto parameter{Parameter};
 	auto onward{Onward};
 	auto length{0.0};
-	for (int hop = 0; hop < 60 && length < kInsertRoute; ++hop)
+	int hop{0};
+	while (hop < 60 && length < kInsertRoute)
 	{
 		bezier const curve{track->m_paths[path]};
 		auto const target{onward ? 1.0 : 0.0};
 		walk_path(points, curve, parameter, target, length);
 		auto const *next{onward ? track->trNext : track->trPrev};
-		if (next == nullptr || next == &Track || next->m_editorremoved)
-			break;
-		// the path of the joined track which starts or ends here
-		auto const joined{joined_path(*next, points.back(), parameter)};
+		// the path of the joined track which starts or ends here; none past a missing or removed track, or back at the first one
+		auto const joined{next == nullptr || next == &Track || next->m_editorremoved ? -1 : joined_path(*next, points.back(), parameter)};
 		if (joined < 0)
 			break;
 		track = next;
 		path = joined;
 		onward = parameter < 0.5;
+		++hop;
 	}
 	return points;
 }
@@ -4629,15 +4633,21 @@ catenary::cantilever_mount const *spread_console(catenary::cantilever_catalog co
 std::string free_spread_name(std::string const &Pole)
 {
 	std::string name;
-	for (int k = 1; name.empty(); ++k)
+	int k{1};
+	while (name.empty())
 	{
 		auto const candidate{"rozstaw_" + Pole + (k > 1 ? "_" + std::to_string(k) : std::string{})};
 		auto used{false};
-		for (std::size_t index = 0; index < catenary_scene_size() && false == used; ++index)
+		std::size_t index{0};
+		while (index < catenary_scene_size() && false == used)
+		{
 			if (auto const *data{catenary_scene_get(index)}; data != nullptr && data->umbrella == candidate)
 				used = true;
+			++index;
+		}
 		if (false == used)
 			name = candidate;
+		++k;
 	}
 	return name;
 }
@@ -7660,10 +7670,12 @@ std::string feeder_disconnector_at(std::size_t const Suspension, std::string &St
 	}
 	auto const file{catenary_scene_file_of(Suspension)};
 	std::string chain;
-	for (std::size_t k = 0; k < catenary_chain_size() && chain.empty(); ++k)
+	std::size_t chainIndex{0};
+	while (chainIndex < catenary_chain_size() && chain.empty())
 	{
-		if (auto const *item{catenary_chain_get(k)}; item != nullptr && catenary_chain_file(k) == file && std::ranges::find(item->suspensions, data->name) != item->suspensions.end())
+		if (auto const *item{catenary_chain_get(chainIndex)}; item != nullptr && catenary_chain_file(chainIndex) == file && std::ranges::find(item->suspensions, data->name) != item->suspensions.end())
 			chain = item->name;
+		++chainIndex;
 	}
 	if (chain.empty())
 	{
@@ -10958,9 +10970,13 @@ void catenary_editor::render_catenary_pull_ui()
 		ImGui::TextDisabled("%s", format(STR_C("Multi-track pull-off: the rope goes on from %s"), data->pull_from.c_str()).c_str());
 	// one next track from each pull-off
 	auto next{std::string{}};
-	for (std::size_t index = 0; index < catenary_scene_size() && next.empty(); ++index)
+	std::size_t index{0};
+	while (index < catenary_scene_size() && next.empty())
+	{
 		if (auto const *other{catenary_scene_get(index)}; other != nullptr && other->pull_from == data->name && catenary_scene_file_of(index) == catenary_scene_file_of(static_cast<std::size_t>(tool.selected)))
 			next = other->name;
+		++index;
+	}
 	if (false == next.empty())
 	{
 		ImGui::TextDisabled("%s", format(STR_C("Goes on to the next track: %s"), next.c_str()).c_str());
