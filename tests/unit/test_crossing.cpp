@@ -101,10 +101,7 @@ bool floor_under_hole(std::vector<std::array<glm::dvec2, 3>> const &Floor, std::
 bool floor_under_holes(crossing::result const &Made)
 {
 	auto const floor{floor_triangles(Made)};
-	for (auto const &hole : Made.holes)
-		if (false == floor_under_hole(floor, hole))
-			return false;
-	return true;
+	return std::ranges::all_of(Made.holes, [&floor](auto const &Hole) { return floor_under_hole(floor, Hole); });
 }
 
 // the girders of a structure over two tracks stand outside both of them
