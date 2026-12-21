@@ -202,7 +202,7 @@ void insertUniversals(dictionary_source &Dict, std::array<TGauge, 30> const &Uni
 	{
 		if (idx != 3)
 		{
-			Dict.insert("universal" + std::to_string(idx), Universals[idx].GetValue() > 0.5);
+			Dict.insert(std::format("universal{}", idx), Universals[idx].GetValue() > 0.5);
 		}
 	}
 }
@@ -402,7 +402,7 @@ std::shared_ptr<dictionary_source> TTrain::GetTrainState(dictionary_source const
 		dict->insert("doorstep_l_" + caridx, bDoors[i][3]);
 		dict->insert("doorstep_r_" + caridx, bDoors[i][4]);
 		dict->insert("doors_no_" + caridx, iDoorNo[i]);
-		dict->insert("code_" + caridx, std::to_string(iUnits[i]) + cCode[i]);
+		dict->insert(std::format("code_{}", caridx), std::format("{}{}", iUnits[i], cCode[i]));
 		dict->insert("car_name" + caridx, asCarName[i]);
 		dict->insert("slip_" + caridx, bSlip[i]);
 	}
