@@ -2531,6 +2531,89 @@ int fork_code(TTrack const &Fork, TTrack const *Lane)
 	return extension.pPrevs[1] == Lane ? -2 : 0;
 }
 
+// how the image of the surface of a junction goes when no texangle lays it over the world: the way it goes on the road
+// through the junction, carried on from where that road ends
+struct surface_grain
+{
+	glm::dvec3 origin{0.0}; // a point of the axis of the road
+	glm::dvec2 along{0.0, 1.0}; // the way the image goes along, seen from above
+	double station{0.0}; // how far along the road the origin is
+};
+
+// the arm the image of a junction follows: of the two arms which come nearest to being one road going straight through,
+// the pair with the right of way first; where no two arms are like that, the widest one
+std::size_t grain_arm(junction_node::state const &State)
+{
+	auto const &arms{State.arms};
+	std::size_t best{0};
+	auto bestscore{0.0};
+	for (std::size_t first = 0; first < arms.size(); ++first)
+	{
+		for (auto second = first + 1; second < arms.size(); ++second)
+		{
+			auto const straight{-glm::dot(arms[first].direction, arms[second].direction)};
+			if (straight < 0.5)
+			{
+				continue; // the road would turn too much to be one going through
+			}
+			auto const bothmain{arms[first].priority == junction_node::right_of_way::priority && arms[second].priority == junction_node::right_of_way::priority};
+			if (auto const score{straight + (bothmain ? 1.0 : 0.0)}; score > bestscore)
+			{
+				bestscore = score;
+				best = first;
+			}
+		}
+	}
+	if (bestscore > 0.0)
+	{
+		return best;
+	}
+	for (std::size_t arm = 1; arm < arms.size(); ++arm)
+	{
+		if (State.arm_width(arm) > State.arm_width(best))
+		{
+			best = arm;
+		}
+	}
+	return best;
+}
+
+// the image of a junction goes the way it goes on the road of its main arm, so the ruts and the slabs of that road carry on
+// across the junction rather than turn there, and the road meets the junction without a step in the image
+surface_grain junction_grain(junction_node::state const &State)
+{
+	surface_grain grain;
+	if (State.arms.empty())
+	{
+		return grain;
+	}
+	auto const &arm{State.arms[grain_arm(State)]};
+	grain.origin = arm.position;
+	// with no road there the image goes into the junction from the arm
+	grain.along = -arm.direction;
+	for (auto const *road : simulation::Roads.sequence())
+	{
+		if (road == nullptr || road->m_editorremoved)
+		{
+			continue;
+		}
+		auto const &layout{road->definition()};
+		if (glm::distance(layout.axis.points[segment_data::point::end], arm.position) <= junction_reach)
+		{
+			// the road comes into the junction, its stations grow on into it
+			grain.station = layout.length();
+			return grain;
+		}
+		if (glm::distance(layout.axis.points[segment_data::point::start], arm.position) <= junction_reach)
+		{
+			// the road leaves the junction, its stations grow away from it
+			grain.along = arm.direction;
+			return grain;
+		}
+	}
+	return grain;
+}
+
 } // namespace
 
 // puts provided shapes in the section of the scene holding specified point
@@ -4094,10 +4177,14 @@ std::vector<scene::shape_node> junction_node::create_shapes() const
 	auto const &centre{m_state.centre};
 	if (m_state.surface != "none")
 	{
-		// a fan of triangles spanned from the centre, with the image laid out flat over the ground
+		// a fan of triangles spanned from the centre, with the image laid out flat over the ground the way it goes on the main road
 		auto const tile{static_cast<double>(texture_ratio(m_state.surface)) * m_state.texturelength};
-		auto const vertex = [&](glm::dvec3 const &Point, glm::vec3 const &Normal) {
-			return world_vertex{Point, Normal, {static_cast<float>(0.5 + (Point.x - centre.x) / tile), static_cast<float>(0.5 + (Point.z - centre.z) / m_state.texturelength)}};
+		auto const grain{junction_grain(m_state)};
+		auto const across{left_of(grain.along)};
+		auto const texturelength{static_cast<double>(m_state.texturelength)};
+		auto const vertex = [&grain, &across, tile, texturelength](glm::dvec3 const &Point, glm::vec3 const &Normal) {
+			glm::dvec2 const offset{Point.x - grain.origin.x, Point.z - grain.origin.z};
+			return world_vertex{Point, Normal, {static_cast<float>(0.5 + glm::dot(offset, across) / tile), static_cast<float>((grain.station + glm::dot(offset, grain.along)) / texturelength)}};
 		};
 		std::vector<world_vertex> vertices;
 		for (std::size_t idx = 0; idx < points.size(); ++idx)
