@@ -22,6 +22,7 @@ http://mozilla.org/MPL/2.0/.
 #include "environment/georeference.h"
 #include "vehicle/DynObj.h"
 #include "vehicle/Train.h"
+#include "world/worldgeometry.h"
 
 #include <algorithm>
 #include <format>
@@ -1329,7 +1330,8 @@ void world_weather::init()
 	apply_snow();
 	if (m_elevation.has_value())
 	{
-		m_ground = *m_elevation;
+		// the elevation is in the axes of the scenery, the ground is kept as a height above the body: the same on the plane
+		m_ground = static_cast<float>(world_geometry::height_above_body(world_geometry::plan_world_point(glm::dvec3{0.0, *m_elevation, 0.0})));
 		m_ground_set = true;
 	}
 	// the live weather: the weather of the scenery stands until the first report comes, fetched at once
@@ -1515,7 +1517,7 @@ void world_weather::update(double const Deltatime, glm::dvec3 const &Camera)
 	if (!m_ground_set)
 	{
 		// the ground below the place the simulation starts at, for want of anything better: the camera is in the cab
-		m_ground = static_cast<float>(Camera.y) - 3.f;
+		m_ground = static_cast<float>(world_geometry::height_above_body(Camera)) - 3.f;
 		m_ground_set = true;
 	}
 	// something set the old overcast or fog range: the scenery atmo, the sliders, a script, the network. tiny changes are the way

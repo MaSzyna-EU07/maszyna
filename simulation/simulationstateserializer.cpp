@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulationsounds.h"
 #include "simulation/simulationenvironment.h"
 #include "environment/liveweather.h"
+#include "environment/georeference.h"
 #include "simulation/simulationtest.h"
 #include "simulation/includedsbt.h"
 #include "scene/scenenodegroups.h"
@@ -24,6 +25,7 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/sceneterrain.h"
 #include "scene/farterrain.h"
 #include "scene/scenemodelentries.h"
+#include "scene/placedblocks.h"
 #include "rendering/particles.h"
 #include "world/Event.h"
 #include "world/MemCell.h"
@@ -64,6 +66,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/worldimport.h"
 #include "editor/editorTerrainStreamer.hpp"
 #include "scene/heightlayer.h"
+#include "scene/sharedcache.h"
 #include "physics/vehicle.h"
 #include "utilities/mappedfile.h"
 #include "simulation/logicregions.h"
@@ -116,6 +119,29 @@ glm::dvec3 origin_transform( glm::dvec3 Location, scene::scratch_data const &Scr
     return Location;
 }
 
+// the key of the place of the scenery on the planet, for the caches made of it there (world_logic_cache::load_settings::planetPlacement):
+// set with the body, empty on the plane
+std::string &planetPlacementKey() {
+
+    static std::string key;
+    return key;
+}
+
+// what the log says of the placement the //$g line of the main scenery file gave
+std::string placementSource( world_geometry::SceneryGeoreference const &Georeference, world_geometry::scenery_placement const &Placement ) {
+
+    switch( Georeference.grid ) {
+        case world_geometry::SceneryGrid::puwg1992:
+            return std::format( "by its //$g PUWG 1992 line ({:.3f} km E, {:.3f} km N), the north of the grid {:.4f} degrees east of the true north",
+                Georeference.east / 1000.0, Georeference.north / 1000.0, glm::degrees( Placement.Placement.azimuth ) );
+        case world_geometry::SceneryGrid::eu07424:
+            return std::format( "by its //$g EU07-424 line ({:g} km E, {:g} km N), in the grid of the fictional sceneries", Georeference.east, Georeference.north );
+        case world_geometry::SceneryGrid::none:
+            break;
+    }
+    return "with no georeference, at the default place";
+}
+
 // sets the body of the scenery about to be read, and the placement on it: the fictional planet with world.planet (not in the
 // editor, which would save the scenery in the axes of the planet), the plane otherwise. returns whether it goes onto the planet
 bool place_on_planet( std::string_view const Scenariofile ) {
@@ -124,9 +150,10 @@ bool place_on_planet( std::string_view const Scenariofile ) {
     if( Global.world_planet && false == onplanet ) {
         WriteLog( "world.planet: the scenery stays on the plane in the editor" );
     }
+    planetPlacementKey().clear();
     if( false == onplanet ) {
         world_geometry::set_current_body( world_geometry::body::plane() );
-        world_geometry::clear_scenery_placement();
+        world_geometry::forget_scenery_placement();
         world_geometry::clear_plan_anchor();
         return false;
     }
@@ -138,17 +165,50 @@ bool place_on_planet( std::string_view const Scenariofile ) {
     if( Global.world_planet_ecef ) {
         // a scenery made on the body: its points are the points of the planet, no projection. the plan the fields and the map are read
         // in is the tangent plane at latitude 0, longitude 0
-        world_geometry::clear_scenery_placement();
+        world_geometry::forget_scenery_placement();
         world_geometry::set_plan_anchor( planet.surface_along( glm::dvec3 { 1.0, 0.0, 0.0 } ) );
+        planetPlacementKey() = std::format( "ecef {:a} {:a}", planet.a, planet.b );
         WriteLog( std::format( "world.planet: the scenery is read in the coordinates of the fictional planet ({}), with no projection", shape ) );
         return true;
     }
-    world_geometry::set_scenery_placement( { planet, world_geometry::eu07_424_anchor() } );
-    // the fields over the scenery are read in the tangent plane at its zero
-    world_geometry::set_plan_anchor( world_geometry::scenery_point( glm::dvec3 { 0.0 } ) );
-    WriteLog( Global.world_planet_radius > 0.0 ?
-        std::format( "world.planet: the scenery goes onto the fictional planet ({}), its zero at latitude 0, longitude 0", shape ) :
-        std::string { "world.planet: the scenery goes onto the fictional planet, its zero at latitude 0, longitude 0" } );
+    // the //$g line of the main scenery file puts it at its place: PUWG 1992 where it lies, EU07-424 in the shared grid of the fictional
+    // sceneries, and a scenery without one at the default anchor, in the centre of Poland, where the sun of the plane is
+    auto const grid { georeference::MainFileGeoreference( std::string { Scenariofile } ) };
+    auto const placement { world_geometry::PlacementOf( planet, grid ) };
+    world_geometry::set_scenery_placement( placement );
+    planetPlacementKey() = world_geometry::PlacementKey( planet, grid );
+    // the fields over the scenery are read in the tangent plane at its zero, in the axes of the scenery there
+    world_geometry::set_plan_anchor( placement.place( glm::dvec3 { 0.0 } ), glm::transpose( placement.frame( glm::dvec3 { 0.0 } ) ) );
+    auto const zero { world_geometry::to_geodetic( planet, placement.place( glm::dvec3 { 0.0 } ) ) };
+    WriteLog( std::format( "world.planet: the scenery goes onto the fictional planet ({}) {}, its zero at latitude {:.5f}, longitude {:.5f}",
+        shape, placementSource( grid, placement ), glm::degrees( zero.latitude ), glm::degrees( zero.longitude ) ) );
+    return true;
+}
+
+// the point of the scenery a point of the world is at: on a scenery put onto a body (world.planet), where the placement takes it from, as
+// the regions of the logic and the tiles of the surroundings are of the plane of the scenery
+std::optional<glm::dvec3>
+scenery_location( std::optional<glm::dvec3> const &World ) {
+
+    auto const *placement { world_geometry::session_scenery_placement() };
+    if( ( false == World.has_value() ) || ( placement == nullptr ) ) { return World; }
+    return placement->locate( *World );
+}
+
+// world.planet: whether the shapes of the cache of the shapes can go onto the body with their sections (scene/placedblocks.h): a scenery
+// put onto it, not one read in its coordinates (world.planet.ecef), on a body large enough for a section to bend little over it
+bool
+placed_sections_fit() {
+
+    auto const *placement { world_geometry::current_scenery_placement() };
+    if( placement == nullptr ) {
+        WriteLog( "world.planet: the shape cache isn't used, the scenery is read in the coordinates of the body" );
+        return false;
+    }
+    if( auto const bend { scene::placed_blocks::SectionBend( *placement, scene::EU07_SECTIONSIZE / 2.0 ) }; bend > scene::placed_blocks::sectionBendLimit ) {
+        WriteLog( std::format( "world.planet: the shape cache isn't used, a section put onto the body whole would bend {:.2f} m from its place at a corner", bend ) );
+        return false;
+    }
     return true;
 }
 
@@ -803,11 +863,14 @@ storeShapeCache( deserializer_state &Loading, std::uint64_t const Engine, std::u
         return;
     }
     Loading.cachefiles.emplace_back( filename );
+    // and the shared file it stands for (scene/sharedcache.h)
+    Loading.cachefiles.emplace_back( Loading.shapes->FileName() );
     if( true == Loading.scratchpad.binary.terrain_heights ) {
         auto const heights { scene::height_layer::FileName( Global.asCurrentSceneryPath, Loading.scenariofile, chosentrainsets ) };
         using enum scene::basic_region::HeightsStored;
         if( auto const stored { Region->StoreHeights( heights, Heightsengine, Loading.logicsource, heightLayerTerrain() ) }; stored == written ) {
             Loading.cachefiles.emplace_back( heights );
+            Loading.cachefiles.emplace_back( scene::shared_cache::Resolve( FileOnDisk( heights ), Heightsengine, Loading.logicsource ).file );
         }
         else if( stored == failed ) {
             // the replay goes on without it, but the package would be missing it
@@ -841,6 +904,7 @@ current_load_settings( bool const Binaryterrain ) {
     settings.binary_terrain = Binaryterrain;
     settings.file_binary_terrain = Global.file_binary_terrain;
     settings.planet = Global.world_planet;
+    settings.planetPlacement = planetPlacementKey();
     settings.classicTrees = Global.treegenx_classic;
     settings.prepend = Global.prepend_scn;
     std::vector<std::pair<int, std::string>> overrides { Global.trainset_overrides.begin(), Global.trainset_overrides.end() };
@@ -891,6 +955,7 @@ directive_settings( deserializer_state const &Loading ) {
     settings.load_traction = Global.bLoadTraction;
     settings.file_binary_terrain = Global.file_binary_terrain;
     settings.planet = Global.world_planet;
+    settings.planetPlacement = planetPlacementKey();
     settings.switchTrackbeds = Global.CreateSwitchTrackbeds;
     return world_logic_cache::settings_hash( settings );
 }
@@ -1103,8 +1168,8 @@ starting_regions( deserializer_state const &Loading ) {
 }
 
 // with world.regions and no EU07_WORLD_REPLAY_ORDER: the statements of the start regions of the table, in the order of the tape, then
-// those of the whole package, as "regions-first" plays them; the other regions are left out. none when the table has no start regions,
-// nor while the scenery is placed on the body
+// those of the whole package, as "regions-first" plays them; the other regions are left out. none when the table has no start regions.
+// on the body (world.planet) the regions loaded later are placed as the start ones (state_serializer::load_regions())
 std::vector<std::size_t>
 start_order( world_logic_cache::statement_table const &Table ) {
 
@@ -1115,11 +1180,6 @@ start_order( world_logic_cache::statement_table const &Table ) {
     if( snapshot::requested_whole_logic() ) {
         // the tables of the scenery fill in the order the statements load, and the snapshot holds the places in them
         WriteLog( "world.regions: the whole logic is loaded, as the snapshot to be loaded was taken in a session which loaded it whole" );
-        return order;
-    }
-    if( world_geometry::current_scenery_placement() != nullptr ) {
-        // world.planet: the placement on the body goes as the load ends, and a region loaded later would read its points without it
-        WriteLog( "world.regions: the whole logic is loaded, as the scenery is placed on the body (world.planet) and a region loaded later would miss the placement" );
         return order;
     }
     return world_logic_cache::start_statements( Table );
@@ -1354,16 +1414,20 @@ state_serializer::deserialize_begin( std::string const &Scenariofile ) {
     simulation::Environment.weather().reset();
 
     // world.planet: the scenery goes onto the fictional planet as it is read. its binary files hold it on the plane, so they're
-    // neither read nor written then
+    // neither read nor written then. the cache of the shapes holds it on the plane too, and its sections go onto the body whole
     auto const onplanet { place_on_planet( Scenariofile ) };
+    auto placedcache { true };
+    if( onplanet && Global.world_terrain ) {
+        placedcache = placed_sections_fit();
+    }
 
     // compilation to binary file isn't supported for rainsted-created overrides
     // NOTE: we postpone actual loading of the scene until we process time, season and weather data
     // world.terrain: the shapes are kept in the cache of the shapes beside the logic cache, so not where there's no logic cache (nor with
-    // world.source, which reads none), nor on the planet, nor in a test run without the assets, which has no shapes. the binary terrain
-    // files are neither read nor written then
+    // world.source, which reads none), nor on a planet its sections can't go onto whole, nor in a test run without the assets, which has
+    // no shapes. the binary terrain files are neither read nor written then
     auto terrainblocks {
-        true == Global.world_terrain && true == Global.world_binary && false == Global.world_source && false == Global.editor_session && false == onplanet && Scenariofile != "$.scn"
+        true == Global.world_terrain && true == Global.world_binary && false == Global.world_source && false == Global.editor_session && true == placedcache && Scenariofile != "$.scn"
         && false == Global.test.skip_assets() };
     // treegenx.classic: the scenario's own binary terrain file holds the quads of the classic trees, or lacks them when written with the
     // key on, so it's neither read nor written while the key is on, and the file of a load without the key stays as it was
@@ -1398,6 +1462,10 @@ state_serializer::deserialize_begin( std::string const &Scenariofile ) {
 	state->scratchpad.name = Scenariofile;
     read_classic_trees( state->input );
 	state->scratchpad.binary.terrainBlocks = terrainblocks;
+    if( terrainblocks && onplanet ) {
+        // the shapes for the cache stay in the axes of the scenery, as on the plane, so the cache holds the same blocks either way
+        Region->KeepShapesFlat();
+    }
     if( SourcePassLeavesShapesOut( Global, onplanet ) ) {
         WriteLog( "World source: the shapes aren't kept, as nothing this pass writes on the planet holds them (--world-source-only)" );
         Region->LeaveShapesOut();
@@ -1828,6 +1896,26 @@ state_serializer::load_region_groups( std::vector<std::vector<std::uint64_t>> co
     }
 }
 
+void
+state_serializer::load_launched_regions() {
+
+    auto const &launches { simulation::Events.deferred_launches() };
+    std::vector<std::uint64_t> launched;
+    launched.reserve( launches.size() );
+    std::ranges::copy( std::views::keys( launches ), std::back_inserter( launched ) );
+    auto const waiting { world_logic_cache::LaunchRegions( m_regions.state->replaytable, std::move( launched ), m_regions.waiting ) };
+    if( waiting.empty() ) {
+        return;
+    }
+    WriteLog( std::format( "Logic regions: {} load for the events launched in them (world.regions)", waiting.size() ) );
+    load_regions( waiting );
+    // no vehicle may be near them: they stay as long as a region a vehicle left does
+    auto const now { Timer::GetTime() };
+    for( auto const region : waiting ) {
+        m_regionseen[ region ] = now;
+    }
+}
+
 std::vector<std::uint64_t>
 state_serializer::waiting_among( std::vector<std::uint64_t> const &Regions ) const {
 
@@ -1889,6 +1977,8 @@ state_serializer::update_regions( double const Deltatime ) {
     if( m_regions.state == nullptr ) {
         return;
     }
+    // the events launched in regions which wait run in the next frame, as in a scenery loaded whole, not once a vehicle comes near
+    load_launched_regions();
     m_regions.sincecheck += Deltatime;
     if( m_regions.sincecheck < 1.0 ) {
         return;
@@ -2055,6 +2145,8 @@ void
 state_serializer::load_regions( std::vector<std::uint64_t> const &Regions ) {
 
     auto const started { std::chrono::steady_clock::now() };
+    // world.planet: the statements go onto the body where the load put the rest of the scenery
+    world_geometry::scenery_placement_scope const placed;
     std::vector<std::size_t> indices;
     for( auto const region : Regions ) {
         auto const lookup { m_regions.waiting.find( region ) };
@@ -2185,8 +2277,8 @@ state_serializer::insert_named( Table_ &Table, Item_ *Item ) {
         [ this ]( Item_ const &Earlier, Item_ const &Later ) {
             m_recording->repeatednames.push_back( {
                 "a repeated name", Later.name(),
-                world_logic_cache::statement_region( Earlier.location().x, Earlier.location().z ),
-                world_logic_cache::statement_region( Later.location().x, Later.location().z ) } );
+                simulation::LogicRegionOf( Earlier.location() ),
+                simulation::LogicRegionOf( Later.location() ) } );
         } ) };
     if( inserted ) {
         if constexpr( std::is_convertible_v<Item_ *, scene::basic_node const *> ) {
@@ -2263,7 +2355,7 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
             world_logic_cache::statement item;
             item.offset = statementstart;
             item.start = statementstate;
-            auto const location { simulation::Region->take_insert() };
+            auto const location { scenery_location( simulation::Region->take_insert() ) };
             if( location.has_value() ) {
                 item.region = world_logic_cache::statement_region( location->x, location->z );
             }
@@ -2476,6 +2568,8 @@ state_serializer::deserialize_continue(std::shared_ptr<deserializer_state> state
 				scene::height_layer::FileName( Global.asCurrentSceneryPath, state->scenariofile, false == state->cachesettings.trainset_overrides.empty() ), scene::height_layer::EngineHash( logic_cache_engine() ), state->logicsource );
 		}
 	}
+	// world.planet: the sections of the plane of the scenery the cache didn't put onto the body go there now, with what they hold
+	Region->PlaceFlatSections();
 
     // with world.chunks: the tiles of the surroundings go to their cache file, and the ones around the camera are made. after the
     // binary file of the scenery is written, so that it holds what it holds without the key
@@ -2521,7 +2615,7 @@ state_serializer::deserialize_isolated( cParser &Input, scene::scratch_data & /*
         auto *track { simulation::Paths.find( token ) };
         if( track != nullptr ) {
             track->AddIsolated( groupowner );
-            regions.push_back( world_logic_cache::statement_region( track->location().x, track->location().z ) );
+            regions.push_back( simulation::LogicRegionOf( track->location() ) );
         }
         else
             ErrorLog( "Bad scenario: track \"" + token + "\" not found" );
@@ -3266,11 +3360,12 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
         }
         else {
             // regular instance of 3d mesh
-            auto *instance { deserialize_model( Input, Scratchpad, nodedata ) };
+            glm::dvec3 local { 0.0 };
+            auto *instance { deserialize_model( Input, Scratchpad, nodedata, &local ) };
             // model import can potentially fail
             if( instance == nullptr ) { return; }
 
-            insert_model( instance, Input, inputline, { sourcebegin, Input.TokenEnd() } );
+            insert_model( instance, local, Input, inputline, { sourcebegin, Input.TokenEnd() } );
         }
     }
     else if( ( nodedata.type == "triangles"
@@ -3435,16 +3530,16 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
 // makes model instance defined by a scenery file a part of the simulation, or with world.chunks puts it into a tile of the
 // surroundings and deletes it. returns: whether the instance is a part of the simulation now
 bool
-state_serializer::insert_model( TAnimModel *Instance, cParser const &Input, std::size_t const Line, scene::source_span const &Span ) {
+state_serializer::insert_model( TAnimModel *Instance, glm::dvec3 const &Local, cParser const &Input, std::size_t const Line, scene::source_span const &Span ) {
 
     if( m_recording != nullptr ) {
         // where the source of the world format puts the statement, see made_surroundings()
         ++m_statementmade.models;
         if( m_statementmade.models == 1 && true == surroundings_instance( *Instance ) ) {
-            m_statementmade.tile = world_source::surroundings_tile( Instance->location().x, Instance->location().z );
+            m_statementmade.tile = world_source::surroundings_tile( Local.x, Local.z );
         }
     }
-    if( true == chunk_instance( *Instance ) || ( m_reloadchunked && chunk_candidate( *Instance ) ) ) {
+    if( true == chunk_instance( *Instance, Local ) || ( m_reloadchunked && chunk_candidate( *Instance ) ) ) {
         // a region loaded with the scenery and let go of keeps its plain instances in the tiles when it loads anew
         delete Instance;
         return false;
@@ -3529,10 +3624,11 @@ state_serializer::deserialize_models( cParser &Input, scene::scratch_data &Scrat
                 ( entry.has_angles ? &entry.angles : nullptr ),
                 ( entry.has_scale ? &entry.scale : nullptr ),
                 false == entry.notransition );
-            place_instance( *instance, origin_transform( entry.location, Scratchpad ) );
+            auto const local { origin_transform( entry.location, Scratchpad ) };
+            place_instance( *instance, local );
 
             auto const kept { insert_model(
-                instance, Input,
+                instance, local, Input,
                 ( first ? Line : Line + entry.line ),
                 { ( first ? Sourcebegin : textbegin + static_cast<std::streamoff>( entry.begin ) ), textbegin + static_cast<std::streamoff>( entry.end ) } ) };
             // an instance put into a tile of the surroundings is gone, the next ones locate their model and skin themselves
@@ -4073,7 +4169,7 @@ add_track_regions( std::vector<std::uint64_t> &Regions, TDynamicObject const &Ve
 
     for( auto const *track : { Vehicle.initial_track, Vehicle.Axle0.GetTrack(), Vehicle.Axle1.GetTrack() } ) {
         if( track != nullptr ) {
-            Regions.push_back( world_logic_cache::statement_region( track->location().x, track->location().z ) );
+            Regions.push_back( simulation::LogicRegionOf( track->location() ) );
         }
     }
 }
@@ -4150,7 +4246,7 @@ state_serializer::deserialize_endtrainset( cParser &Input, scene::scratch_data &
         // where the consist stands, for a load by regions (world.regions)
         world_logic_cache::RecordedTrainset record;
         for( auto const *vehicle : Scratchpad.trainset.vehicles ) {
-            record.regions.push_back( world_logic_cache::statement_region( vehicle->GetPosition().x, vehicle->GetPosition().z ) );
+            record.regions.push_back( simulation::LogicRegionOf( vehicle->GetPosition() ) );
             add_track_regions( record.regions, *vehicle );
             record.vehicles.push_back( vehicle->name() );
             record.keeps = record.keeps || keeps_regions( *vehicle );
@@ -4239,7 +4335,7 @@ state_serializer::deserialize_eventlauncher( cParser &Input, scene::scratch_data
 }
 
 TAnimModel *
-state_serializer::deserialize_model( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data const &Nodedata ) {
+state_serializer::deserialize_model( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data const &Nodedata, glm::dvec3 *Local ) {
 
     glm::dvec3 location;
     glm::vec3 rotation;
@@ -4260,7 +4356,11 @@ state_serializer::deserialize_model( cParser &Input, scene::scratch_data &Scratc
     }
 
     if( instance->Load( &Input, false ) ) {
-        place_instance( *instance, origin_transform( location, Scratchpad ) );
+        auto const local { origin_transform( location, Scratchpad ) };
+        place_instance( *instance, local );
+        if( Local != nullptr ) {
+            *Local = local;
+        }
     }
     else {
         // model nie wczytał się - ignorowanie node

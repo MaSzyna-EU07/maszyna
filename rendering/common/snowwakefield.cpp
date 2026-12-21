@@ -18,6 +18,8 @@ http://mozilla.org/MPL/2.0/.
 
 #include <glm/gtc/matrix_transform.hpp>
 
+#include "world/worldgeometry.h"
+
 namespace gfx
 {
 
@@ -28,6 +30,8 @@ namespace
 int constexpr DRIFT_TEXELS{24};
 // and metres in height
 double constexpr DRIFT_HEIGHT{48.0};
+// m the camera may get from the anchor of the map space on a curved body: the local axes there turn from the camera's by 0.16 mrad
+double constexpr ANCHOR_REACH{1000.0};
 // the least radius of a slice in the map, texels: a narrower one would come and go between the texels
 float constexpr LEAST_RADIUS{1.6f};
 // the sum of the weights of the slices over a texel from which the haze is as thick there as the slices are: where they lie
@@ -363,7 +367,8 @@ void SnowWakeField::gather(snow_wake::Haze const &From, glm::dvec3 const &Camera
 	auto const spread{2.0 * static_cast<double>(m_layout.texel)};
 	for (auto const &slice : From.Slices())
 	{
-		auto const cloud{From.State(slice)};
+		auto cloud{From.State(slice)};
+		cloud.centre = toMap(cloud.centre);
 		// nothing left of it, or wide enough to be left out for the ones beside it
 		if ((cloud.density <= 0.f) || (cloud.thinned && ((slice.serial & 1U) != 0U)))
 		{
@@ -410,7 +415,9 @@ void SnowWakeField::Update(snow_wake::Haze const &From, glm::dvec3 const &Camera
 	{
 		return;
 	}
-	auto const moved{strayed(Camera)};
+	anchor(Camera);
+	auto const camera{toMap(Camera)};
+	auto const moved{strayed(camera)};
 	if ((false == moved) && m_versioned && (m_version == From.Version()) && m_sight.Near(By))
 	{
 		return;
@@ -422,9 +429,9 @@ void SnowWakeField::Update(snow_wake::Haze const &From, glm::dvec3 const &Camera
 	{
 		// the map is laid around the camera again. what the gpu holds outside the rectangle of the haze is zero, so the rectangle
 		// it held and the one filled now cover all that was or is there: give() clears the one and fills the other
-		place(Camera);
+		place(camera);
 	}
-	gather(From, Camera);
+	gather(From, camera);
 	if (m_clouds.empty() && m_held.Empty())
 	{
 		m_active = false;
@@ -440,7 +447,27 @@ glm::vec4 SnowWakeField::Origin(glm::dvec3 const &Camera) const
 		return glm::vec4{0.f};
 	}
 	auto const half{0.5 * static_cast<double>(m_layout.texel) * m_layout.side};
-	return glm::vec4{static_cast<float>(m_place.corner.x + half - Camera.x), static_cast<float>(m_place.corner.z + half - Camera.z), static_cast<float>(m_place.corner.y - Camera.y), 1.f};
+	auto const camera{toMap(Camera)};
+	return glm::vec4{static_cast<float>(m_place.corner.x + half - camera.x), static_cast<float>(m_place.corner.z + half - camera.z), static_cast<float>(m_place.corner.y - camera.y), 1.f};
+}
+
+void SnowWakeField::anchor(glm::dvec3 const &Camera)
+{
+	auto const &body{world_geometry::current_body()};
+	if ((body.curved() == m_curved) && ((false == m_curved) || (glm::length(Camera - m_anchor) <= ANCHOR_REACH)))
+	{
+		return;
+	}
+	m_curved = body.curved();
+	m_anchor = (m_curved ? Camera : glm::dvec3{0.0});
+	m_frame = world_geometry::local_frame(body, m_anchor);
+	// laid out anew in the new space
+	m_placed = false;
+}
+
+glm::dvec3 SnowWakeField::toMap(glm::dvec3 const &World) const
+{
+	return (m_curved ? m_frame * (World - m_anchor) : World);
 }
 
 glm::vec4 SnowWakeField::Params() const

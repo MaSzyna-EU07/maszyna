@@ -270,8 +270,8 @@ void instance_cull::frustum_planes(std::array<glm::vec4, 6> &Planes) const
 	auto const &frustumplanes{m_setup.frustum->planes()};
 	for (int plane = 0; plane < 6; ++plane)
 	{
-		auto const *source{frustumplanes[plane]};
-		Planes[plane] = glm::vec4{source[0], source[1], source[2],
+		auto const &source{frustumplanes[plane]};
+		Planes[plane] = glm::vec4{static_cast<float>(source[0]), static_cast<float>(source[1]), static_cast<float>(source[2]),
 		                          static_cast<float>(source[0] * m_setup.camera.x + source[1] * m_setup.camera.y + source[2] * m_setup.camera.z + source[3])};
 	}
 }

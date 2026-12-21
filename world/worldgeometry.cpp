@@ -208,9 +208,13 @@ plan_state &plan_storage() {
 } // namespace
 
 void set_plan_anchor(glm::dvec3 const &Anchor) {
+	set_plan_anchor(Anchor, local_frame(current_body(), Anchor));
+}
+
+void set_plan_anchor(glm::dvec3 const &Anchor, glm::dmat3 const &Frame) {
 	auto &plan{plan_storage()};
 	plan.anchor = Anchor;
-	plan.frame = local_frame(current_body(), Anchor);
+	plan.frame = Frame;
 	plan.active = current_body().curved();
 }
 
@@ -281,6 +285,13 @@ glm::dvec3 lift(glm::dvec3 const &Point, double const Height) {
 	return Height * current_body().up(Point);
 }
 
+glm::dvec3 level_vector(glm::dvec3 const &Point, glm::dvec3 const &Vector) {
+	if (!curved_here())
+		return {Vector.x, 0.0, Vector.z};
+	auto const up{current_body().up(Point)};
+	return Vector - glm::dot(Vector, up) * up;
+}
+
 glm::dmat3 local_frame(body const &Body, glm::dvec3 const &Point) {
 	if (!Body.curved())
 		return glm::dmat3{1.0};
@@ -294,6 +305,20 @@ glm::dmat3 local_frame(body const &Body, glm::dvec3 const &Point) {
 	auto const north{glm::cross(up, east)};
 	// glm keeps the columns, so the rows of the frame go in through the transpose
 	return glm::transpose(glm::dmat3{-east, up, north});
+}
+
+glm::dvec3 to_local(glm::dvec3 const &Point, glm::dvec3 const &Vector) {
+	auto const &body{current_body()};
+	if (!body.curved())
+		return Vector;
+	return local_frame(body, Point) * Vector;
+}
+
+glm::dvec3 from_local(glm::dvec3 const &Point, glm::dvec3 const &Local) {
+	auto const &body{current_body()};
+	if (!body.curved())
+		return Local;
+	return glm::transpose(local_frame(body, Point)) * Local;
 }
 
 glm::dvec3 to_cartesian(body const &Body, geodetic const &Point) {

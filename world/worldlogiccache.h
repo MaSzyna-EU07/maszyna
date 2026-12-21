@@ -141,6 +141,9 @@ bool insert_noting(Table_ &Table, Item_ *Item, bool const Noting, Repeated_ cons
 std::vector<std::vector<std::uint64_t>> bound_regions(statement_table const &Table);
 // the regions with all those bound to any of them by repeated names, sorted, each once. none (0) is left out
 std::vector<std::uint64_t> with_bound_regions(statement_table const &Table, std::vector<std::uint64_t> Regions);
+// the regions to load for the launches of events kept until their regions load (event_manager::launch_deferred()): the regions of the
+// launches with the regions bound to them, those of them which still wait (Waiting), sorted
+std::vector<std::uint64_t> LaunchRegions(statement_table const &Table, std::vector<std::uint64_t> Launched, std::map<std::uint64_t, std::vector<std::size_t>> const &Waiting);
 // the region of the consist of the vehicle of the name among the parked vehicles of the table; none (0) for a vehicle which isn't
 // one of them
 std::uint64_t parked_vehicle_region(statement_table const &Table, std::string_view Name);
@@ -360,6 +363,8 @@ struct load_settings {
 	bool file_binary_terrain{false};
 	// world.planet: the scenery is placed on a planet, which puts its nodes, and so the regions of its statements, elsewhere
 	bool planet{false};
+	// and where on the planet (world_geometry::PlacementKey(), the body, the anchor and the //$g line of the scenery): empty on the plane
+	std::string planetPlacement;
 	// world.terrain: the shapes are left off the tape, as the cache of the shapes of the scenario holds them
 	bool terrain{false};
 	// the setting which leaves out the fixed trackbeds of the switches (CreateSwitchTrackbeds): with world.terrain the shapes it leaves

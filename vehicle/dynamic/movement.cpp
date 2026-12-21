@@ -372,7 +372,9 @@ void TDynamicObject::place_by_axles()
 		vLeft = glm::normalize(glm::cross(body.up(vPosition), vFront)); // wektor poziomy w lewo,
         // normalizacja potrzebna z powodu pochylenia (vFront)
         vUp = glm::cross(vFront, vLeft); // wektor w górę, będzie jednostkowy
-        modelRot.z = static_cast<float>(atan2(-vFront.x, vFront.z)); // kąt obrotu pojazdu [rad]; z ABuBogies()
+        // the heading in the plan of the scenery, as the tracks give theirs: x and z of the world only on the plane
+        auto const planfront { world_geometry::plan_vector( vFront ) };
+        modelRot.z = static_cast<float>(atan2(-planfront.x, planfront.z)); // kąt obrotu pojazdu [rad]; z ABuBogies()
         if (auto const roll { Roll() }; roll != 0.0) // suma przechyłek
         { // wyznaczanie przechylenia tylko jeśli jest przechyłka
             // można by pobrać wektory normalne z toru...
@@ -631,7 +633,8 @@ void TDynamicObject::update_forks() {
                 // the side the bogie turned farther heads to, along the way of the vehicle
                 auto const frontfarther { std::abs( front ) >= std::abs( rear ) };
                 auto const heading { frontfarther ? Axle0.vAngles.z : Axle1.vAngles.z };
-                glm::dvec3 track { -std::sin( heading ), 0.0, std::cos( heading ) };
+                // the heading is in the plan of the scenery, the vectors of the vehicle in the world
+                auto track { world_geometry::plan_world_vector( glm::dvec3 { -std::sin( heading ), 0.0, std::cos( heading ) } ) };
                 if( glm::dot( track, vFront ) < 0.0 ) {
                     track = -track;
                 }
@@ -666,7 +669,10 @@ void TDynamicObject::update_forks() {
         auto const otherend { physics->Couplers[ end ].ConnectedEnd() };
         auto const &own { vCoulpler[ end ] };
         auto const &theirs { other->vCoulpler[ otherend ] };
-        auto const state { switch_fork::coupling( switch_fork::end_offset( own.x, own.z, modelRot.z, theirs.x, theirs.z, other->modelRot.z ) ) };
+        // in the plan of the scenery, as the headings are
+        auto const ownplan { world_geometry::plan_point( own ) };
+        auto const theirplan { world_geometry::plan_point( theirs ) };
+        auto const state { switch_fork::coupling( switch_fork::end_offset( ownplan.x, ownplan.z, modelRot.z, theirplan.x, theirplan.z, other->modelRot.z ) ) };
         if( state.past() ) {
             fork_past(
                 watch, sideof( own - theirs ),

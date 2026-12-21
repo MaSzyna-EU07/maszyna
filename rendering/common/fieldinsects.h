@@ -65,7 +65,8 @@ int constexpr fliesPerSwarm{8};
 // without a word in the log; without it only the flies are drawn
 bool ButterflyAtlasThere();
 
-// a place of the classic terrain the insects fly about, as drawn (insects.vert)
+// a place of the classic terrain the insects fly about, as drawn (insects.vert): in the local axes of the body at the camera, the
+// axes of the world on the plane (gfx::LocalAxesView())
 struct InsectPlace
 {
 	glm::vec4 point;  // xyz: the point of the ground relative to the camera, w: its number (a whole number below 2^24)

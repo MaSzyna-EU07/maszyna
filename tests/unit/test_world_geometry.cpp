@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <bit>
 #include <cmath>
+#include <cstdint>
 #include <limits>
 #include <numbers>
 #include <set>
@@ -584,6 +585,28 @@ TEST_CASE("the view: nothing on the plane; on a curved body the local axes at it
 	CHECK(plan_world_vector(east) == east);
 	CHECK(plan_on_body(east) == east);
 	CHECK(height_above_body(east) == east.y);
+}
+
+TEST_CASE("a vector in the local axes: itself on the plane, the vertical of the body on a curved one") {
+	set_current_body(body::plane());
+	glm::dvec3 const at{1234.5, 6.0, -789.0};
+	// -0 and the like come back as they were: nothing is multiplied on the plane
+	glm::dvec3 const vector{-0.0, 3.25, -1e-300};
+	CHECK(std::bit_cast<std::uint64_t>(to_local(at, vector).x) == std::bit_cast<std::uint64_t>(vector.x));
+	CHECK(to_local(at, vector) == vector);
+	CHECK(from_local(at, vector) == vector);
+	auto const earth{body::earth()};
+	set_current_body(earth);
+	// at 52 N, 19 E the y of the world is far off the vertical
+	auto const point{to_cartesian(earth, {0.9075712110370514, 0.3316125578789226, 100.0})};
+	CHECK(glm::length(from_local(point, glm::dvec3{0.0, 1.0, 0.0}) - earth.up(point)) < 1e-12);
+	CHECK(to_local(point, earth.up(point)).y == doctest::Approx(1.0));
+	// the wind blowing to the north lies level, along the north of the body
+	auto const north{from_local(point, glm::dvec3{0.0, 0.0, 5.0})};
+	CHECK(std::abs(glm::dot(north, earth.up(point))) < 1e-12);
+	CHECK(north.z > 0.0);
+	CHECK(glm::length(to_local(point, north) - glm::dvec3{0.0, 0.0, 5.0}) < 1e-12);
+	set_current_body(body::plane());
 }
 
 } // TEST_SUITE

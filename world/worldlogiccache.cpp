@@ -338,6 +338,14 @@ std::vector<std::uint64_t> with_bound_regions(statement_table const &Table, std:
 	return Regions;
 }
 
+std::vector<std::uint64_t> LaunchRegions(statement_table const &Table, std::vector<std::uint64_t> Launched, std::map<std::uint64_t, std::vector<std::size_t>> const &Waiting) {
+	if (Launched.empty())
+		return {};
+	auto regions{with_bound_regions(Table, std::move(Launched))};
+	std::erase_if(regions, [&Waiting](std::uint64_t const Region) { return false == Waiting.contains(Region); });
+	return regions;
+}
+
 std::uint64_t parked_vehicle_region(statement_table const &Table, std::string_view const Name) {
 	auto const lookup{std::ranges::lower_bound(Table.parked_vehicles, Name, std::less<>{}, [](auto const &Item) { return std::string_view{Item.first}; })};
 	return (lookup != Table.parked_vehicles.end() && lookup->first == Name ? lookup->second : 0);
@@ -774,6 +782,10 @@ std::uint64_t source_hash(std::vector<std::string> const &Files, std::vector<fil
 	hash = mix(hash, Settings.binary_terrain ? 1 : 0);
 	hash = mix(hash, Settings.file_binary_terrain ? 1 : 0);
 	hash = mix(hash, Settings.planet ? 1 : 0);
+	// mixed in only on the planet, so that the caches of the plane stay current; those of the planet made before its place was a part
+	// of the key, all at latitude 0, longitude 0, are made anew
+	if (Settings.planet && false == Settings.planetPlacement.empty())
+		hash = mix(fnv1a(Settings.planetPlacement, hash), Settings.planetPlacement.size());
 	// mixed in only when on, so that the caches made without it stay current
 	if (Settings.terrain)
 		hash = mix(hash, 1);

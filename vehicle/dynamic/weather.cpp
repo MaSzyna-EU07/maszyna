@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulationenvironment.h"
 #include "utilities/Globals.h"
 #include "world/Track.h"
+#include "world/worldgeometry.h"
 #include "environment/psychrometry.h"
 #include "environment/snowcover.h"
 #include "utilities/utilities.h"
@@ -144,9 +145,10 @@ TWeatherParam TDynamicObject::weather_around( TTrackParam const &Track ) const {
     // the snow around the running gear: falling, blown along the ground, thrown up from the track
     auto const lying { std::clamp( Track.snow / 0.05, 0.0, 1.0 ) };
     weather.snow = std::max( { ( snowing ? intensity : 0.0 ), static_cast<double>( environment.snow().blowing() ), lying } );
-    // the wind of the simulation, the one the rain on the windscreens and the particles drift with
+    // the wind of the simulation, the one the rain on the windscreens and the particles drift with; it is in the local axes of the body,
+    // so the front is taken in them too
     auto const wind { simulation::Environment.wind() };
-    auto const front3 { VectorFront() };
+    auto const front3 { world_geometry::to_local( GetPosition(), VectorFront() ) };
     glm::dvec2 front { front3.x, front3.z };
     if( auto const length { glm::length( front ) }; length > 1e-3 ) {
         front /= length;

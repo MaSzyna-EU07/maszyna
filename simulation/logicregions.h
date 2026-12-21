@@ -9,6 +9,8 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <glm/glm.hpp>
+
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -22,6 +24,9 @@ namespace simulation {
 // their edges, the regions the events reach, and the share of the tracks in the regions around the vehicles. with world.binary, for
 // the memory report; empty otherwise
 std::string logic_regions_report();
+// the region of the logic a point of the world is in. on a scenery put onto a body (world.planet) that of the point of the scenery the
+// placement puts there, as the regions are tiles of its plane; the point's own x and z otherwise
+std::uint64_t LogicRegionOf( glm::dvec3 const &Point );
 // the regions around the vehicles which keep regions loaded (keeps_regions()): the region of each and the eight around it, sorted.
 // what a load by regions starts with, and what it loads as they go
 std::vector<std::uint64_t> regions_around_vehicles();

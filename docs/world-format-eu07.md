@@ -178,9 +178,11 @@ A fictional scenery has two places to choose from:
 1. **On the real Earth.** The package gives an anchor (latitude, longitude, azimuth) and a mask within which it replaces the base
    terrain. It joins real sceneries like any other.
 2. **On the shared fictional planet.** The `EU07-424` grid of the `//$g` lines (Całkowo, Zwierzyniec, Drawinowo) gets a fixed place
-   on that planet (proposed: the whole grid one projection around latitude 0, longitude 0, its grid point of 500 km east and 500 km
-   north there, the north of the grid the north of the planet), so fictional sceneries can be joined with each other. Here a loop around the equator can be built without any
-   geographic data.
+   on that planet: the whole grid is one projection around its anchor, 52° N 19° E, where its grid point of 500 km east and 500 km
+   north lies, with the north of the grid the north of the planet, so fictional sceneries join each other exactly. The anchor is in
+   the centre of Poland so that the sky over them (section "The sky" below) is the one the plane has always had, with the sun and the
+   moon of 19° E 52° N. A scenery with no `//$g` line, or with one of a system the game doesn't know, goes to the same anchor. A
+   loop can still be built without any geographic data, along any great circle of the planet, the equator included.
 
 The radius of the fictional planet is by default the Earth's. A smaller one would give a shorter loop, but it would change the
 horizon and the difference of the vertical per kilometre of track, so it is an option, not the default.
@@ -195,7 +197,11 @@ horizon and the difference of the vertical per kilometre of track, so it is an o
 - A scenery in PUWG 1992: two ways to choose from. "Faithful to geography" transforms every point through PROJ from EPSG:2180 to
   ECEF. Lengths come back to the real ones, so against the file they change by the scale of PUWG (about −0.7 to +0.8 m/km), and aerial
   photos and neighbouring sceneries fit as well as they were built. "Faithful to the file" works as for a fictional scenery: lengths
-  as in `.scn`, but the photos at the edges of a large scenery drift apart.
+  as in `.scn`, but the photos at the edges of a large scenery drift apart, and two sceneries holding the same land part by the scale
+  of the grid over the distance between their zeros (about 37 m for `linia61_osobowy1.scn` and `wielun.scm`, 54 km apart).
+  `world.planet` does "faithful to the file" now: the zero of the scenery goes to the place of the `//$g PUWG1992` line of its main
+  `.scn` (EPSG:2180 to latitude and longitude by the series of Krüger, no PROJ), and the scenery is turned by the convergence of the
+  meridians there, so that its north lies along the north of the grid.
 - Both conversions change the lengths of tracks, so the PR and the import log say so. An old `.scn` read directly works as today, on
   the plane body.
 
@@ -924,6 +930,40 @@ binary package is the source and `.scn` isn't shipped (section 10).
 
   What is left of the compile after a save is the load with the tape recorded: about 41 of the 49 s of an incremental compile of
   calkowo_v2.
+
+- **Shared caches of the shapes and the heights (18.12.2026).** The scenarios of one map made the same cache of the shapes
+  and the same height layer, each in a file of its own: on the Steam data, after `--build-caches` of all the scenarios, the
+  202 files of the shapes held 2135 MB and the 86 height layers 1092 MB, of which only 1074 MB and 311 MB were distinct bytes
+  (`lk2_pospieszny_alpha` and `lk2_sandbox` 552 MB each, `lk197_osobowy` and `lk197_towarowy` 109 MB each, 36 calkowo_v2
+  scenarios one height layer of 9.6 MB). Two files of one map differed only in the source hash of the header, the hash of the
+  logic cache of the scenario. Where they differ, they differ throughout, not by section: the names of the materials and the
+  prefabs are numbered for the whole file, so a texture of a winter scenario or a template of one scenario renumbers the blocks
+  of every section. So the whole file is shared, not its blocks, and it's keyed by its bytes rather than by what made it (the
+  scenarios of one map share their includes, but a scenario's season changes the textures of its shapes).
+  The prefabs (`PFAB`, section 11) are in the shared file, so the prefabs of a map are kept once. A store of the prefabs across
+  maps, for the templates many maps include, doesn't pay: the 182 files with prefabs held 180 379 of them, 27 226 distinct
+  (13.3 MB unpacked, about 1.7 MB packed, nearly all under 4 KB), while their tables take 5.3 MB packed once the files are
+  shared, so such a store would save about 3.6 MB, and the blocks of the sections, which name the prefabs by their place in
+  the table of the file, would have to name them otherwise.
+  `scene/sharedcache.h`: the writer writes the whole file with the source hash 0 into a temporary file of a name of its own in
+  `scenery/shapes/`, hashes its bytes (the key, never 0) and puts the key in as its source hash. The file of the scenario,
+  `<scenario>.shapes.eu07` or `.heights.eu07`, becomes an index of 8 KB: the header of the shared file with the source hash of
+  the scenario, and a package block `SHRD` with the key. Then the temporary file is renamed to `scenery/shapes/<key>.shapes.eu07`
+  (`.heights.eu07`). The same key stands for the same bytes, so a file another game put in place first, or holds open, is kept,
+  and two compiles of scenarios of one map may run at once. The index goes in before the rename, and a compile then removes the
+  shared files that no index of the folder names, of any build, and the temporary files: what a write cut short left, both only
+  once over an hour old. A younger shared file may be one another compile has just put in place, its index written after the
+  indexes were listed, so it stays; a kept file is touched as a renamed one is. A file of the folder that can't be opened at that moment (being replaced) keeps them all. A load opens the index, and
+  when it is of this build and of the logic cache, reads the shared file, checked by its key; a whole file, as written before,
+  is still read as it was, and an index of another build or other sources is refused as a whole file is. The editor's re-stamp
+  after a save (E2) gives the new source hash to the index only; a shared file holds its key, so the re-stamp refuses it as
+  foreign, and the other scenarios that share it keep reading it. Nothing changes in the game data. Measured on a copy of the
+  Steam scenery with `--build-caches` of `lk197_osobowy`, `lk197_towarowy`, `calkowo_v2_orlena`, `calkowo_v2_orlenb`,
+  `calkowo_osobowy`, `calkowo_noc` and, at once, `calkowo_v2_kopalniaa` and `calkowo_v2_kopalniab`: their caches of the shapes
+  and height layers took 308.2 MB in their own files and take 147.0 MB now, 16 indexes of 8 KB and 8 shared files (the two
+  calkowo of other textures keep a cache of the shapes each and share the height layer, and the four calkowo_v2 share one height
+  layer). Each loads with the logic cache current and its shapes from the shared file, the far terrain from the shared height
+  layer.
 
 **E3: the full migration** (decided 19.12.2026). The binary package of a scenery is its source, in the SVN and for the players;
 there is no text format of the sceneries in the SVN any more. `.scn`, `.scm` and `.inc` come only from "Export to `.scn`" (for

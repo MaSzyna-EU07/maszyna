@@ -1647,7 +1647,7 @@ void vulkan14_renderer::setup_pass(viewport_config &Viewport, renderpass_config 
 		break;
 	}
 	camera.modelview() = viewmatrix;
-	camera.update_frustum(frustumtest_proj);
+	camera.update_frustum(frustumtest_proj, viewmatrix);
 	camera.set_frustum_sides(castersides);
 }
 
@@ -1709,7 +1709,8 @@ void vulkan14_renderer::render_viewport(std::size_t const Index)
 	scene_ubs.time = static_cast<float>(Timer::GetTime());
 	// the wind swaying the trees of TreeGenX, the same in every pass of the frame (tree_sway.glsl), as
 	// opengl46_renderer::setup_tree_wind() sets it: the time of the simulation wrapped where the sway begins anew
-	scene_ubs.tree_wind = glm::vec4{Global.treegenx_wind ? glm::vec3{simulation::Environment.wind()} : glm::vec3{0.f},
+	// the wind of the simulation is in the local axes of the body, the trees sway in the world's
+	scene_ubs.tree_wind = glm::vec4{Global.treegenx_wind ? glm::vec3{world_geometry::from_local(Global.pCamera.Pos, glm::dvec3{simulation::Environment.wind()})} : glm::vec3{0.f},
 	                                static_cast<float>(std::fmod(Timer::GetTime(), static_cast<double>(trees::sway_period)))};
 	// the velocities point to the last frame with the temporal anti-aliasing (temporalaa.h), where the trees swayed as its wind
 	// took them; without it, or without a last frame, the sway gives no velocity
@@ -1731,7 +1732,7 @@ void vulkan14_renderer::render_viewport(std::size_t const Index)
 		{
 			// the air the drops on the glass are blown with: the wind as the particles drift with it, less the velocity of the
 			// vehicle (V is along the front of the vehicle)
-			glm::dvec3 air{glm::dvec3{simulation::Environment.wind()} * 0.5};
+			glm::dvec3 air{world_geometry::from_local(Global.pCamera.Pos, glm::dvec3{simulation::Environment.wind()} * 0.5)};
 			if (TDynamicObject const *owner = Global.pCamera.m_owner)
 				air -= owner->VectorFront() * owner->Speed();
 			scene_ubs.rain_wind = glm::vec4{glm::vec3{air}, 0.f};
@@ -3584,8 +3585,8 @@ void vulkan14_renderer::renderInsectPlaces(glm::mat4 const &future)
 	auto const cullface{draw.cullface};
 	draw.cullface = false;
 	apply_draw_state();
-	// the places are relative to the camera, at the origin of the view
-	model_ubs.set_modelview(glm::mat4{OpenGLMatrices.data(GL_MODELVIEW)});
+	// the places are relative to the camera, at the origin of the view, in the local axes of the body there (InsectPlaces::Gather())
+	model_ubs.set_modelview(gfx::LocalAxesView(glm::mat4{OpenGLMatrices.data(GL_MODELVIEW)}, m_renderpass.pass_camera.position()));
 	if (auto const block{push_draw_block()}; block != ~0u)
 	{
 		if (draw.set_dirty)
@@ -3663,7 +3664,8 @@ void vulkan14_renderer::renderMoths(glm::mat4 const &future)
 	auto const camera{m_renderpass.pass_camera.position()};
 	for (auto const &swarm : swarms)
 	{
-		model_ubs.set_modelview(glm::translate(view, glm::vec3{swarm.position - camera}));
+		// the moths fly in the local axes of the body at the lamp
+		model_ubs.set_modelview(gfx::LocalAxesView(glm::translate(view, glm::vec3{swarm.position - camera}), swarm.position));
 		auto const block{push_draw_block()};
 		if (block == ~0u)
 		{
@@ -3886,8 +3888,12 @@ void vulkan14_renderer::render_precipitation()
 		}
 	}
 	::glPushMatrix();
+	// the cone falls along the vertical: on a curved body it is drawn in the local axes of the body at the camera, the vectors of the
+	// world taken into them
+	if (auto const &body{world_geometry::current_body()}; body.curved())
+		::glMultMatrixd(glm::value_ptr(glm::dmat4{glm::transpose(world_geometry::local_frame(body, Global.pCamera.Pos))}));
 	// tilt the precipitation cone against the velocity vector for crude motion blur, include current wind vector while at it
-	if (auto const velocity{simulation::Environment.precipitation().m_cameramove * -1.0 + glm::dvec3{simulation::Environment.wind()} * 0.5}; glm::length2(velocity) > 0.0)
+	if (auto const velocity{world_geometry::to_local(Global.pCamera.Pos, simulation::Environment.precipitation().m_cameramove * -1.0) + glm::dvec3{simulation::Environment.wind()} * 0.5}; glm::length2(velocity) > 0.0)
 	{
 		auto const forward{glm::normalize(velocity)};
 		auto left{glm::cross(forward, {0.0, 1.0, 0.0})};
@@ -3900,7 +3906,7 @@ void vulkan14_renderer::render_precipitation()
 		auto const roll{0.5 * glm::degrees(simulation::Train->Dynamic()->Roll())};
 		if (roll != 0.0)
 		{
-			auto const forward{simulation::Train->Dynamic()->VectorFront()};
+			auto const forward{world_geometry::to_local(Global.pCamera.Pos, simulation::Train->Dynamic()->VectorFront())};
 			::glRotated(roll, forward.x, 0.0, forward.z);
 		}
 	}
@@ -5152,7 +5158,8 @@ void vulkan14_renderer::headlight_projector(light_array::light_record const &Lig
 	Fieldofview = glm::radians(cone);
 	Projection = perspective_projection_raw(Fieldofview, 1.0, Near, 1000.0f);
 	glm::dmat4 viewmatrix{1.0};
-	viewmatrix *= glm::lookAt(Position, Position - up * 1.0 + glm::dvec3{Light.direction * 1000.f}, glm::dvec3{0.f, 1.f, 0.f});
+	// the roll of the map by the vertical of the body there: the y of the world is nearly along the beam on a curved body
+	viewmatrix *= glm::lookAt(Position, Position - up * 1.0 + glm::dvec3{Light.direction * 1000.f}, world_geometry::from_local(Position, glm::dvec3{0.0, 1.0, 0.0}));
 	Rotation = glm::mat3{glm::mat4{viewmatrix}};
 }
 
