@@ -3750,15 +3750,14 @@ bool catenary_editor::catenary_drop_spot(std::size_t const Index, double const A
 	for (auto const &[length, name] : drops)
 	{
 		take(name);
-		if (Spot.card == 0)
-			break;
-		catenary::cantilever_result probe;
-		catenary_scene_probe(Spot.data, probe);
-		if (std::ranges::none_of(probe.warnings, [](std::string_view const Warning) { return Warning.find("below the lowest mount") != std::string::npos; }))
+		if (Spot.card != 0)
 		{
-			chosen = true;
-			break;
+			catenary::cantilever_result probe;
+			catenary_scene_probe(Spot.data, probe);
+			chosen = std::ranges::none_of(probe.warnings, [](std::string_view const Warning) { return Warning.find("below the lowest mount") != std::string::npos; });
 		}
+		if (Spot.card == 0 || chosen)
+			break;
 	}
 	if (false == chosen && Spot.card != 0 && false == drops.empty())
 		take(drops.back().second);
