@@ -1485,6 +1485,23 @@ std::string kept_stands_for(std::filesystem::path const &File, std::string const
 	return StandsFor;
 }
 
+// the head of the package file: its version, body, source hash, number of runs and the transformations ahead of the run, the origin and
+// the scale of the blocks of the scenario only where it has them (version 4), as its runs are written relative to them
+std::string package_head(package const &Package) {
+	auto const moved{Package.origin.has_value() || Package.scale.has_value()};
+	auto text{std::format("// the source of a map of MaSzyna in the world format (docs/world-format-eu07.md): its regions in logic/ and the tiles of its\n"
+	                      "// surroundings in surroundings/, in the syntax of .scn,\n"
+	                      "// read in place of the includes of {}\n"
+	                      "version {}\nbody plane\nsource {:016x}\nruns {}\nrotation {} {} {}\n",
+	                      stands_for_file, moved ? moved_package_version : package_version, Package.source, Package.runs.size(), Package.rotation[0], Package.rotation[1],
+	                      Package.rotation[2])};
+	if (Package.origin.has_value())
+		text += std::format("origin {} {} {}\n", (*Package.origin)[0], (*Package.origin)[1], (*Package.origin)[2]);
+	if (Package.scale.has_value())
+		text += std::format("scale {} {} {}\n", (*Package.scale)[0], (*Package.scale)[1], (*Package.scale)[2]);
+	return text;
+}
+
 } // namespace
 
 std::string write(std::string const &Folder, package const &Package, write_counts *Counts, std::set<std::pair<bool, std::uint64_t>> const *onlyRegions) {
@@ -1507,18 +1524,7 @@ std::string write(std::string const &Folder, package const &Package, write_count
 	std::set<std::pair<bool, std::uint64_t>> regions;
 	for (auto const &part : Package.runs)
 		regions.emplace(part.surroundings, part.region);
-	auto const moved{Package.origin.has_value() || Package.scale.has_value()};
-	auto text{std::format("// the source of a map of MaSzyna in the world format (docs/world-format-eu07.md): its regions in logic/ and the tiles of its\n"
-	                      "// surroundings in surroundings/, in the syntax of .scn,\n"
-	                      "// read in place of the includes of {}\n"
-	                      "version {}\nbody plane\nsource {:016x}\nruns {}\nrotation {} {} {}\n",
-	                      stands_for_file, moved ? moved_package_version : package_version, Package.source, Package.runs.size(), Package.rotation[0], Package.rotation[1],
-	                      Package.rotation[2])};
-	// the origin and the scale of the blocks of the scenario ahead of the run, which its runs are written relative to
-	if (Package.origin.has_value())
-		text += std::format("origin {} {} {}\n", (*Package.origin)[0], (*Package.origin)[1], (*Package.origin)[2]);
-	if (Package.scale.has_value())
-		text += std::format("scale {} {} {}\n", (*Package.scale)[0], (*Package.scale)[1], (*Package.scale)[2]);
+	auto text{package_head(Package)};
 	if (Package.key != 0)
 		text += std::format("key {:016x}\n", Package.key);
 	for (auto const &file : Package.files)
