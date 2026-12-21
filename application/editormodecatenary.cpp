@@ -10362,12 +10362,25 @@ void catenary_editor::render_anchor_create(std::size_t const Chain, bool const s
 }
 
 // the title of the anchor at this end; picked in the view just now: the panel goes to its settings
+namespace
+{
+// the wires of the anchor in its title: the contact wires, the messenger of a separate anchoring, nothing for both
+std::string anchor_wires(bool const contact, bool const separate)
+{
+	if (contact)
+		return " - " + STR("contact wires");
+	if (separate)
+		return " - " + STR("messenger");
+	return {};
+}
+} // namespace
+
 void catenary_editor::render_anchor_title(std::size_t const index, catenary::anchor const *anchor, bool const start, bool const contact, bool const separate)
 {
 	auto &tool{m_catenary};
 	auto const picked{tool.anchor_selected == static_cast<int>(index)};
 	ImGui::TextColored(picked ? ImVec4(1.0f, 0.85f, 0.2f, 1.0f) : ImVec4(0.3f, 0.85f, 1.0f, 1.0f), "%s",
-	                   (format(start ? STR_C("Start: anchor %s") : STR_C("End: anchor %s"), anchor->name.c_str()) + (contact ? " - " + STR("contact wires") : separate ? " - " + STR("messenger") : std::string{})
+	                   (format(start ? STR_C("Start: anchor %s") : STR_C("End: anchor %s"), anchor->name.c_str()) + anchor_wires(contact, separate)
 	                    + (picked ? "  " + STR("(selected in the view)") : std::string{})).c_str());
 	if (picked && tool.anchor_scroll)
 	{
