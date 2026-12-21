@@ -33,6 +33,8 @@ namespace catenary
 class line_tables;
 struct overlap_card;
 struct overlap_pole;
+struct catalog_group;
+struct catalog_family;
 struct tensioner_result;
 }
 namespace editor_previews
@@ -742,6 +744,14 @@ struct catenary_editor
 	void catenary_undo_chain(catenary_change const &Change);
 	void render_catenary_ui();
 	bool render_catenary_catalog_ui();
+	// the pieces of render_catenary_catalog_ui
+	void catenary_catalog_first_group(std::string const &Kind);
+	bool render_catalog_kind();
+	bool render_catalog_group(catenary::catalog_group const *group);
+	bool render_catalog_family();
+	bool render_catalog_card(catenary::catalog_family const &family);
+	bool catenary_catalog_execution_adjust(catenary::catalog_group const &group, int const contacts);
+	bool render_catalog_execution(catenary::catalog_group const &group);
 	void render_catenary_chain_ui();
 	// the network the PKP PLK papers have at the selected chain (else at the last pole), and the list of a line; true: a network taken
 	bool render_catenary_lines_ui();

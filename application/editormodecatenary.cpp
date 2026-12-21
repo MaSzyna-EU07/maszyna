@@ -10742,13 +10742,53 @@ void catenary_editor::catenary_anchor_delete(std::size_t const Chain, bool const
 
 // the cantilever from the described catalogue: category, group, family (automatic by the track), card (automatic by A),
 // execution. Returns true when anything changed
-bool catenary_editor::render_catenary_catalog_ui()
+namespace
+{
+// only the executions with arms for as many contact wires as the network has (Jan 2026-11-07); an execution whose cards have
+// no arms or arms not described fits any network
+bool catalog_execution_fits(catenary::structure_catalog const &structures, catenary::cantilever_catalog const *catalog, catenary::catalog_group const &group, int const contacts, int const Execution)
+{
+	if (contacts <= 0 || catalog == nullptr)
+		return true;
+	auto any{false};
+	for (auto const &candidate : structures.families())
+	{
+		if (candidate.group != group.id)
+			continue;
+		for (auto const card : candidate.cards)
+		{
+			auto const *scheme{catalog->scheme(card, Execution)};
+			if (scheme == nullptr)
+				continue;
+			auto const holds{structures.contacts_of(*scheme)};
+			if (holds == 0 || holds == contacts)
+				return true;
+			any = true;
+		}
+	}
+	return false == any;
+}
+} // namespace
+
+// the first group of the kind
+void catenary_editor::catenary_catalog_first_group(std::string const &Kind)
 {
 	auto &tool{m_catenary};
 	auto const &structures{catenary_scene_structures()};
-	auto const *catalog{catenary_scene_catalog()};
+	for (auto const &candidate : structures.groups())
+		if (candidate.category == Kind)
+		{
+			tool.catalog_group = candidate.id;
+			break;
+		}
+}
+
+// the kind of the cantilevers in the catalogue; true - changed
+bool catenary_editor::render_catalog_kind()
+{
+	auto &tool{m_catenary};
+	auto const &structures{catenary_scene_structures()};
 	auto changed{false};
-	catenary::catalog_group const *group{nullptr};
 	std::string categorytitle;
 	for (auto const &category : structures.categories())
 		if (category.id == tool.catalog_kind)
@@ -10760,13 +10800,7 @@ bool catenary_editor::render_catenary_catalog_ui()
 			if (ImGui::Selectable(category.title.c_str(), category.id == tool.catalog_kind) && category.id != tool.catalog_kind)
 			{
 				tool.catalog_kind = category.id;
-				// the first group of the kind
-				for (auto const &candidate : structures.groups())
-					if (candidate.category == category.id)
-					{
-						tool.catalog_group = candidate.id;
-						break;
-					}
+				catenary_catalog_first_group(category.id);
 				tool.catalog_family.clear();
 				tool.stagger_own = false;
 				tool.catalog_card = 0;
@@ -10777,9 +10811,15 @@ bool catenary_editor::render_catenary_catalog_ui()
 		}
 		ImGui::EndCombo();
 	}
-	item_tooltip("The kind of the cantilevers in the catalogue (data/traction_catalog.txt): its groups are listed below");
-	group = structures.group(tool.catalog_group);
-	ImGui::PushItemWidth(320.0f);
+	return changed;
+}
+
+// the group of cards of the kind; true - changed
+bool catenary_editor::render_catalog_group(catenary::catalog_group const *group)
+{
+	auto &tool{m_catenary};
+	auto const &structures{catenary_scene_structures()};
+	auto changed{false};
 	if (ImGui::BeginCombo(STR_C("Group"), group != nullptr ? group->title.c_str() : ""))
 	{
 		for (auto const &candidate : structures.groups())
@@ -10799,15 +10839,15 @@ bool catenary_editor::render_catenary_catalog_ui()
 		}
 		ImGui::EndCombo();
 	}
-	item_tooltip("The group of cards of this kind the next cantilevers are taken from");
-	group = structures.group(tool.catalog_group);
-	if (group != nullptr && false == group->text.empty())
-	{
-		ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + 480.0f);
-		ImGui::TextDisabled("%s", group->text.c_str());
-		ImGui::PopTextWrapPos();
-	}
-	// the family: by the track and the stagger, or the one chosen
+	return changed;
+}
+
+// the family: by the track and the stagger, or the one chosen; true - changed
+bool catenary_editor::render_catalog_family()
+{
+	auto &tool{m_catenary};
+	auto const &structures{catenary_scene_structures()};
+	auto changed{false};
 	auto const *family{structures.family(tool.catalog_family)};
 	if (auto const automatic{STR("by the track and the stagger")}; ImGui::BeginCombo(STR_C("Family"), family != nullptr ? family->title.c_str() : automatic.c_str()))
 	{
@@ -10835,82 +10875,121 @@ bool catenary_editor::render_catenary_catalog_ui()
 	}
 	if (ImGui::IsItemHovered())
 		ImGui::SetTooltip("%s", STR_C("Automatic: the family for a straight or a curve and for the wires towards or away from the pole, as the place by the track has it"));
-	// the card: by the distance A, or the one chosen (of the chosen family)
-	family = structures.family(tool.catalog_family);
-	if (tool.expert && family != nullptr && family->cards.size() > 1)
+	return changed;
+}
+
+// the card: by the distance A, or the one chosen (of the chosen family); true - changed
+bool catenary_editor::render_catalog_card(catenary::catalog_family const &family)
+{
+	auto &tool{m_catenary};
+	auto const *catalog{catenary_scene_catalog()};
+	auto changed{false};
+	auto const byreach{STR("by the distance A")};
+	if (ImGui::BeginCombo(STR_C("Card"), tool.catalog_card > 0 ? format("%04d", tool.catalog_card).c_str() : byreach.c_str()))
 	{
-		auto const byreach{STR("by the distance A")};
-		if (ImGui::BeginCombo(STR_C("Card"), tool.catalog_card > 0 ? format("%04d", tool.catalog_card).c_str() : byreach.c_str()))
+		if (ImGui::Selectable(byreach.c_str(), tool.catalog_card <= 0))
 		{
-			if (ImGui::Selectable(byreach.c_str(), tool.catalog_card <= 0))
+			tool.catalog_card = 0;
+			changed = true;
+		}
+		for (auto const card : family.cards)
+		{
+			if (catalog == nullptr || std::none_of(catalog->schemes().begin(), catalog->schemes().end(), [card](auto const &Scheme) { return Scheme.first.first == card; }))
+				continue;
+			if (ImGui::Selectable(format("%04d", card).c_str(), card == tool.catalog_card))
 			{
-				tool.catalog_card = 0;
+				tool.catalog_card = card;
 				changed = true;
 			}
-			for (auto const card : family->cards)
-			{
-				if (catalog == nullptr || std::none_of(catalog->schemes().begin(), catalog->schemes().end(), [card](auto const &Scheme) { return Scheme.first.first == card; }))
-					continue;
-				if (ImGui::Selectable(format("%04d", card).c_str(), card == tool.catalog_card))
-				{
-					tool.catalog_card = card;
-					changed = true;
-				}
-			}
-			ImGui::EndCombo();
 		}
-		item_tooltip("Automatic: the card of the family whose band covers the distance A from the wires to the face of the pole; or this card whatever A is");
+		ImGui::EndCombo();
 	}
+	item_tooltip("Automatic: the card of the family whose band covers the distance A from the wires to the face of the pole; or this card whatever A is");
+	return changed;
+}
+
+// a new pole: the execution of the panel goes to one which fits (the selected pole keeps its own, with a remark); true - changed
+bool catenary_editor::catenary_catalog_execution_adjust(catenary::catalog_group const &group, int const contacts)
+{
+	auto &tool{m_catenary};
+	auto const &structures{catenary_scene_structures()};
+	auto const *catalog{catenary_scene_catalog()};
+	if (tool.selected >= 0 || catalog_execution_fits(structures, catalog, group, contacts, tool.execution))
+		return false;
+	for (auto const &execution : group.executions)
+		if (catalog_execution_fits(structures, catalog, group, contacts, execution.first))
+		{
+			tool.execution = execution.first;
+			return true;
+		}
+	return false;
+}
+
+// the execution chosen by the user; true - changed
+bool catenary_editor::render_catalog_execution(catenary::catalog_group const &group)
+{
+	auto &tool{m_catenary};
+	auto const &structures{catenary_scene_structures()};
+	auto const *catalog{catenary_scene_catalog()};
+	auto changed{false};
+	// only the executions with arms for as many contact wires as the network has (Jan 2026-11-07); an execution whose cards have
+	// no arms or arms not described fits any network
+	auto const contacts{compose_contacts()};
+	auto const fits = [&](int const Execution) { return catalog_execution_fits(structures, catalog, group, contacts, Execution); };
+	if (catenary_catalog_execution_adjust(group, contacts))
+		changed = true;
+	std::string current{format(STR_C("execution %d"), tool.execution)};
+	for (auto const &execution : group.executions)
+		if (execution.first == tool.execution)
+			current = execution.second;
+	if (ImGui::BeginCombo(STR_C("Execution"), current.c_str()))
+	{
+		for (auto const &execution : group.executions)
+			if (fits(execution.first) && ImGui::Selectable(execution.second.c_str(), execution.first == tool.execution))
+			{
+				tool.execution = execution.first;
+				changed = true;
+			}
+		ImGui::EndCombo();
+	}
+	if (ImGui::IsItemHovered() && contacts > 0)
+		ImGui::SetTooltip("%s", contacts == 1 ? STR_C("Only the executions for one contact wire: the network has one") : STR_C("Only the executions for two contact wires: the network has two"));
+	return changed;
+}
+
+bool catenary_editor::render_catenary_catalog_ui()
+{
+	auto &tool{m_catenary};
+	auto const &structures{catenary_scene_structures()};
+	auto changed{false};
+	catenary::catalog_group const *group{nullptr};
+	if (render_catalog_kind())
+		changed = true;
+	item_tooltip("The kind of the cantilevers in the catalogue (data/traction_catalog.txt): its groups are listed below");
+	group = structures.group(tool.catalog_group);
+	ImGui::PushItemWidth(320.0f);
+	if (render_catalog_group(group))
+		changed = true;
+	item_tooltip("The group of cards of this kind the next cantilevers are taken from");
+	group = structures.group(tool.catalog_group);
+	if (group != nullptr && false == group->text.empty())
+	{
+		ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + 480.0f);
+		ImGui::TextDisabled("%s", group->text.c_str());
+		ImGui::PopTextWrapPos();
+	}
+	// the family: by the track and the stagger, or the one chosen
+	if (render_catalog_family())
+		changed = true;
+	// the card: by the distance A, or the one chosen (of the chosen family)
+	auto const *family{structures.family(tool.catalog_family)};
+	if (tool.expert && family != nullptr && family->cards.size() > 1 && render_catalog_card(*family))
+		changed = true;
 	// the execution: chosen, or from the band A
 	if (group != nullptr && group->execution_user)
 	{
-		// only the executions with arms for as many contact wires as the network has (Jan 2026-11-07); an execution whose cards have
-		// no arms or arms not described fits any network
-		auto const contacts{compose_contacts()};
-		auto const fits = [&](int const Execution) {
-			if (contacts <= 0 || catalog == nullptr)
-				return true;
-			auto any{false};
-			for (auto const &candidate : structures.families())
-			{
-				if (candidate.group != group->id)
-					continue;
-				for (auto const card : candidate.cards)
-					if (auto const *scheme{catalog->scheme(card, Execution)}; scheme != nullptr)
-					{
-						auto const holds{structures.contacts_of(*scheme)};
-						if (holds == 0 || holds == contacts)
-							return true;
-						any = true;
-					}
-			}
-			return false == any;
-		};
-		// a new pole: the execution of the panel goes to one which fits (the selected pole keeps its own, with a remark)
-		if (tool.selected < 0 && false == fits(tool.execution))
-			for (auto const &execution : group->executions)
-				if (fits(execution.first))
-				{
-					tool.execution = execution.first;
-					changed = true;
-					break;
-				}
-		std::string current{format(STR_C("execution %d"), tool.execution)};
-		for (auto const &execution : group->executions)
-			if (execution.first == tool.execution)
-				current = execution.second;
-		if (ImGui::BeginCombo(STR_C("Execution"), current.c_str()))
-		{
-			for (auto const &execution : group->executions)
-				if (fits(execution.first) && ImGui::Selectable(execution.second.c_str(), execution.first == tool.execution))
-				{
-					tool.execution = execution.first;
-					changed = true;
-				}
-			ImGui::EndCombo();
-		}
-		if (ImGui::IsItemHovered() && contacts > 0)
-			ImGui::SetTooltip("%s", contacts == 1 ? STR_C("Only the executions for one contact wire: the network has one") : STR_C("Only the executions for two contact wires: the network has two"));
+		if (render_catalog_execution(*group))
+			changed = true;
 	}
 	else if (group != nullptr)
 		ImGui::TextDisabled("%s", STR_C("Execution: from the distance A (the band of the card)"));
