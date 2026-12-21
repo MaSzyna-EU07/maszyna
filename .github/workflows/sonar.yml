@@ -101,24 +101,158 @@ jobs:
           run-id: ${{ github.event.workflow_run.id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
+      # The archive holds the whole PR workspace and is unpacked over this one. Every member is checked before
+      # anything is unpacked: only plain files and directories, none absolute or reaching through a parent
+      # directory. A symbolic or hard link could point the scanner (which reads and uploads the sources) or a
+      # later member at a file outside the workspace, and a device or fifo has no place in sources. Nothing
+      # unpacked is executable: files get 644 and directories 755, whatever the archive says. The archive is
+      # read by python's tarfile alone (isolated, -I), so no second tar reader can see it differently.
       - name: Unpack analysis input
         run: |
           set -euo pipefail
-          # The archive holds the whole PR workspace and is unpacked over this one.
-          # Nothing may be written outside the workspace: reject absolute members and
-          # any member reaching through a parent directory before unpacking anything.
-          tar -tzf /tmp/sonar-input/workspace.tar.gz > /tmp/archive-members.txt
-          if grep -qE '^/|(^|/)[.][.](/|$)' /tmp/archive-members.txt; then
-            echo "::error::archive contains paths outside the workspace"
-            exit 1
-          fi
-          tar -xzf /tmp/sonar-input/workspace.tar.gz -C "$GITHUB_WORKSPACE"
-          # Strip PR-controlled scanner configuration, restore the trusted one.
+          python3 -I - /tmp/sonar-input/workspace.tar.gz "$GITHUB_WORKSPACE" <<'PY'
+          import sys, tarfile
+
+          archive, workspace = sys.argv[1:]
+          if not hasattr(tarfile, "data_filter"):
+              sys.exit("this python has no tarfile extraction filters")
+
+          def unsafe(member):
+              parts = member.name.split("/")
+              if member.name.startswith("/") or ".." in parts:
+                  return "a path outside the workspace"
+              if not (member.isreg() or member.isdir()):
+                  return "not a plain file or directory"
+              return None
+
+          def plain(member, path):
+              member = tarfile.data_filter(member, path)
+              return member.replace(mode=0o755 if member.isdir() else 0o644, deep=False)
+
+          with tarfile.open(archive, "r:gz") as tar:
+              members = tar.getmembers()
+              refused = [(member.name, reason) for member in members if (reason := unsafe(member))]
+              for name, reason in refused[:20]:
+                  print(f"::error::refused archive member {ascii(name)}: {reason}")
+              if refused:
+                  sys.exit(f"{len(refused)} archive members refused, nothing unpacked")
+              tar.extractall(workspace, members=members, filter=plain)
+          print(f"{len(members)} archive members unpacked")
+          PY
+          # Strip PR-controlled scanner configuration, restore the trusted one. The scanner's work folder and any
+          # node_modules (which a JavaScript analyzer could load from) are not taken from the archive either.
           rm -f "$GITHUB_WORKSPACE/sonar-project.properties" \
                 "$GITHUB_WORKSPACE/.sonarcloud.properties"
+          rm -rf "$GITHUB_WORKSPACE/.scannerwork"
+          find "$GITHUB_WORKSPACE" -name node_modules -type d -prune -exec rm -rf {} +
           if [ -f /tmp/trusted-sonar-project.properties ]; then
             cp /tmp/trusted-sonar-project.properties "$GITHUB_WORKSPACE/sonar-project.properties"
           fi
+
+      # The scanner runs git in the workspace (changed lines, blame), and the .git folder came with the archive. A
+      # git config can make git run programs (core.fsmonitor, core.hooksPath, filter drivers, diff.external,
+      # include.path...), so every config of the repository and of its submodules is rebuilt with only the keys
+      # that say where things are, and the hooks, worktree configs, attribute files and alternates are removed.
+      # git reads the old files as data here (`--file` doesn't follow includes) and runs outside the workspace.
+      - name: Rebuild the git configuration of the analysis input
+        run: |
+          set -euo pipefail
+          gitdir="$GITHUB_WORKSPACE/.git"
+          if [ ! -d "$gitdir" ] || [ -L "$gitdir" ]; then
+            echo "::error::the analysis input has no .git folder"
+            exit 1
+          fi
+          rm -rf "$gitdir/hooks"
+          find "$gitdir" \( -name config.worktree -o -path '*/info/attributes' -o -path '*/objects/info/alternates' \) \
+            -type f -delete
+          # the config of the repository and those of its submodules (.git/modules/<path>/config); a file named
+          # config elsewhere (a branch called config under refs/) isn't one
+          find "$gitdir" -name config -type f -print0 | while IFS= read -r -d '' config; do
+            where="${config#"$gitdir"/}"
+            case "$where" in
+              config) worktree=false ;;
+              modules/*/refs/*|modules/*/logs/*|modules/*/objects/*) continue ;;
+              modules/*/config) worktree=true ;;
+              *) continue ;;
+            esac
+            kept="$(mktemp)"
+            git -C /tmp config --file "$config" --null --list > /tmp/git-config-entries
+            while IFS= read -r -d '' entry; do
+              key="${entry%%$'\n'*}"
+              value="${entry#*$'\n'}"
+              [ "$key" != "$entry" ] || value=true
+              case "$key" in
+                core.worktree)
+                  # where the working tree of a submodule is; the repository's own is the workspace
+                  if [ "$worktree" = true ]; then
+                    git -C /tmp config --file "$kept" --add "$key" "$value"
+                  else
+                    echo "dropped from .git/$where: $key"
+                  fi
+                  ;;
+                core.repositoryformatversion|core.filemode|core.bare|core.logallrefupdates|core.ignorecase \
+                  |core.symlinks|extensions.objectformat \
+                  |remote.*.url|remote.*.fetch|branch.*.remote|branch.*.merge|submodule.*.url|submodule.*.active)
+                  git -C /tmp config --file "$kept" --add "$key" "$value"
+                  ;;
+                *) echo "dropped from .git/$where: $key" ;;
+              esac
+            done < /tmp/git-config-entries
+            mv "$kept" "$config"
+            chmod 644 "$config"
+          done
+
+      # The scanner runs the compiler of each compile command to learn its predefined macros and include paths,
+      # so the commands of the archive are rewritten before it reads them: the compiler is always the one of the
+      # runner (/usr/bin/cc for C, /usr/bin/c++ otherwise, the ones the Build workflow uses), and of the options
+      # only those that set the language, the standard, macros, include folders and code generation are kept.
+      # Options that load or run other programs (-B, -wrapper, -fplugin, -specs, -Wp/-Wa/-Wl, @files) go.
+      - name: Rewrite the compile commands with the system compiler
+        run: |
+          set -euo pipefail
+          python3 -I - "$GITHUB_WORKSPACE/$BUILD_WRAPPER_OUT_DIR/compile_commands.json" <<'PY'
+          import json, shlex, sys
+
+          database = sys.argv[1]
+          with_value = {"-I", "-isystem", "-iquote", "-idirafter", "-include", "-imacros", "-D", "-U", "-x"}
+          exact = {"-w", "-pthread", "-pedantic", "-ansi", "-nostdinc", "-nostdinc++"}
+          prefixes = ("-I", "-isystem", "-iquote", "-idirafter", "-D", "-U", "-std=", "-O", "-g", "-f", "-m", "-W", "-x")
+          # programs loaded or run, options passed on to other programs, and files written somewhere
+          refused = ("-fplugin", "-Wa,", "-Wl,", "-Wp,", "-fdump", "-fprofile", "-fopt-info", "-fcallgraph-info",
+                     "-fstack-usage", "-fauto-profile", "-fsave-optimization-record", "-fcreate-profile")
+
+          def allowed(argument):
+              if argument in exact:
+                  return True
+              if argument.startswith(refused):
+                  return False
+              return argument.startswith(prefixes)
+
+          with open(database, encoding="utf-8") as file:
+              commands = json.load(file)
+          if not isinstance(commands, list):
+              sys.exit("the compilation database is not a list")
+          rewritten = []
+          for command in commands:
+              directory, source = command["directory"], command["file"]
+              if not isinstance(directory, str) or not isinstance(source, str):
+                  sys.exit("a compile command without a directory or a file")
+              arguments = command.get("arguments") or shlex.split(command["command"])
+              kept, rest = [], iter(arguments[1:])
+              for argument in rest:
+                  if argument in with_value:
+                      value = next(rest, None)
+                      if value is not None:
+                          kept += [argument, value]
+                  elif allowed(argument):
+                      kept.append(argument)
+              compiler = "/usr/bin/cc" if source.endswith(".c") else "/usr/bin/c++"
+              rewritten.append({"directory": directory, "file": source,
+                                "arguments": [compiler] + kept + ["-c", source]})
+          with open(database, "w", encoding="utf-8") as file:
+              json.dump(rewritten, file)
+          print(f"{len(rewritten)} compile commands rewritten")
+          PY
 
       - name: Resolve and verify PR metadata
         id: meta
