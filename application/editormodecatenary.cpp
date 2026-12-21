@@ -12921,12 +12921,12 @@ void catenary_editor::render_cantilever_pole_skin(std::size_t const index, caten
 	// the variants of the pole's family: 161x_new_gray... for 1611-11
 	auto const family{data->pole_type.size() >= 3 ? data->pole_type.substr(0, 3) + "x" : data->pole_type};
 	auto choices{catenary_skins(family)};
-	for (auto const &extra : catenary_skins(data->pole_type.substr(0, 4)))
+	for (auto const &extra : catenary_skins(std::string_view(data->pole_type).substr(0, 4)))
 		if (std::find(choices.begin(), choices.end(), extra) == choices.end())
 			choices.push_back(extra);
 	// and those of its default texture (Jan 2026-12-06: 1901 as a pole - all of the gantries' bramki_*)
 	if (auto const slash{own->skin.find_last_of('/')}, under{own->skin.find('_', slash == std::string::npos ? 0 : slash + 1)}; false == own->skin.empty() && under != std::string::npos)
-		for (auto const &extra : catenary_skins(own->skin.substr(slash == std::string::npos ? 0 : slash + 1, under - (slash == std::string::npos ? 0 : slash + 1))))
+		for (auto const &extra : catenary_skins(std::string_view(own->skin).substr(slash == std::string::npos ? 0 : slash + 1, under - (slash == std::string::npos ? 0 : slash + 1))))
 			if (std::find(choices.begin(), choices.end(), extra) == choices.end())
 				choices.push_back(extra);
 	if (skin_combo(STR_C("Pole skin"), data->pole_skin, own->skin.empty() ? std::string("none") : own->skin, choices, chosen))
