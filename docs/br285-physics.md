@@ -241,7 +241,10 @@ rated power, in proportion to the power) and
 of the standing engine above (`WaterThermostatOpen`, `WaterThermostatFull`, `StandingFlow`, `BlockOilConductance`,
 `BlockCapacity`, `BlockConductance`, `HeaterOwnPump`). The fan
 begins at 88 deg C of the HT and 48 deg C of the NT water and is full at 95 and 53 deg C. The radiators are fitted so that
-at full power in air of 40 deg C the NT water stays at 53 deg C and the HT water under 97 deg C.
+at full power in air of 40 deg C the NT water stays at 53 deg C and the HT water under 97 deg C. The oil there settles at
+76 deg C, within the 60 to 95 deg C before the engine of MTU's operating instructions of the 16V 4000 R43 (MS15042/00E,
+the R43 and R43L alike), which give no warning or alarm of its temperature; the 88 to 93 deg C of the R41's
+(M015575/06E) are another engine's.
 
 ### The control of the slip (`TraxxSlipControl:`, `br285/slipcontroller.h`)
 
@@ -506,7 +509,8 @@ The physics model and its numbers:
 ## Sources
 
 The maker's papers (A): the operating manual 3EGK000001N0607, the short description 3EGK000051N0607, the tractive effort
-charts ANDI-2011 (identified, I), the Bombardier presentations, the UTK certificate, MTU's data of the 16V 4000 R43L and
-VEM's of the DREBZ4514-6A; the literature (L): UIC 540 and 541-3, EN 15551, O. Polach, Wear 258 (2005), Sawczuk and
-Szkoda on cast iron discs. All the numbers come from the author's physics model of the BR 285 in Python with its register
-of assumptions, outside this repository.
+charts ANDI-2011 (identified, I), the Bombardier presentations, the UTK certificate, MTU's data of the 16V 4000 R43L
+(the operating instructions MS15042/00E of the 16V 4000 R43, R43L and R43R: the oil, the thermostats, the NT water, the
+charge air) and VEM's of the DREBZ4514-6A; the literature (L): UIC 540 and 541-3, EN 15551, O. Polach, Wear 258 (2005),
+Sawczuk and Szkoda on cast iron discs. All the numbers come from the author's physics model of the BR 285 in Python with
+its register of assumptions, outside this repository.

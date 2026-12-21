@@ -226,7 +226,8 @@ TEST_CASE("br285: cooling at +40 deg C full power") {
 	CHECK_FALSE(loco->LoadShed());
 	CHECK(run.control().PowerShare() == 1.0);
 	CHECK(run.force() == doctest::Approx(2042.8 * 3.6 / 60.0).epsilon(0.01));
-	// the oil of the engine within its 60 to 95 deg C
+	// the oil of the engine within its 60 to 95 deg C before the engine (MTU's operating instructions of the
+	// 16V 4000 R43, MS15042/00E, the R43L's the same; they give no warning or alarm of the oil's temperature)
 	CHECK(cooling.Oil() > 60.0);
 	CHECK(cooling.Oil() < 95.0);
 }
