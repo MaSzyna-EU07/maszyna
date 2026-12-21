@@ -77,14 +77,15 @@ std::string program_log(GLuint const Program)
 // decided once by shader_binaries_enabled()
 bool decide_shader_binaries()
 {
+    using enum logtype;
     if (false == Global.gfx_shader_binaries)
     {
-        WriteLog("shaders: compiled from the sources (gfx.shaders.binaries no)", logtype::shader);
+        WriteLog("shaders: compiled from the sources (gfx.shaders.binaries no)", shader);
         return false;
     }
     if ((false == GLAD_GL_VERSION_4_6) || (glSpecializeShader == nullptr))
     {
-        WriteLog("shaders: the driver can't load SPIR-V, compiled from the sources", logtype::shader);
+        WriteLog("shaders: the driver can't load SPIR-V, compiled from the sources", shader);
         return false;
     }
     if (std::vector<std::string> differences; false == gl::glsl_common_matches({}, differences))
@@ -94,10 +95,10 @@ bool decide_shader_binaries()
             text += "\n  " + difference;
         ErrorLog("shaders: the constants in " + gfx::shader_source_dir(gfx::shader_api::opengl46) + "common.glsl aren't those of the game, so the SPIR-V binaries of " +
                      gfx::shader_binary_dir(gfx::shader_api::opengl46) + " can't be used; the shaders are compiled from the sources:" + text,
-                 logtype::shader);
+                 shader);
         return false;
     }
-    WriteLog("shaders: the SPIR-V binaries of " + gfx::shader_binary_dir(gfx::shader_api::opengl46) + " are loaded where there are up to date ones", logtype::shader);
+    WriteLog("shaders: the SPIR-V binaries of " + gfx::shader_binary_dir(gfx::shader_api::opengl46) + " are loaded where there are up to date ones", shader);
     return true;
 }
 
