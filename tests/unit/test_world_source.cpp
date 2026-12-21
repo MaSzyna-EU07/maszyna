@@ -1233,23 +1233,33 @@ TEST_CASE("scenarios which include a map with the same directives share its pack
 	test::scratch_folder const folder{"world_source_line_ends"};
 	folder.write("map/m.scm", "node 900 0 M1 model 1 2 3 none 3 endmodel\n");
 	folder.write("map/n.scm", "node 900 0 N1 model 4 5 6 none 3 endmodel\n");
-	folder.write("main.scn", "// lines of \\n\ninclude map/m.scm end\ninclude map/n.scm end\nnode 500 0 Last track 0 0 0 Rail none endtrack\n");
-	folder.write("crlf.scn", "// lines of \\r\\n\r\ninclude map/m.scm end\r\ninclude map/n.scm end\r\nnode 500 0 Last track 0 0 0 Rail none endtrack\r\n");
+	folder.write("tpl/pole.inc", "node 300 0 (p1) model 1 0 0 Pole.dds 1 endmodel\n");
+	// a template of the scenario between the maps, with a comment ahead of it, goes into the package with the text of the scenario
+	folder.write("main.scn",
+		"// lines of \\n\ninclude map/m.scm end\n// a pole\ninclude tpl/pole.inc\nPole_1 end\ninclude map/n.scm end\nnode 500 0 Last track 0 0 0 Rail none endtrack\n");
+	folder.write("crlf.scn",
+		"// lines of \\r\\n\r\ninclude map/m.scm end\r\n// a pole\r\ninclude tpl/pole.inc\r\nPole_1 end\r\ninclude map/n.scm end\r\nnode 500 0 Last track 0 0 0 Rail none endtrack\r\n");
 	std::map<std::string, load, std::less<>> recorded;
 	std::map<std::string, std::string, std::less<>> folders;
+	std::map<std::string, std::vector<world_source::run>, std::less<>> runs;
 	for (std::string const scenario : {"main.scn", "crlf.scn"}) {
 		world_source::split_result result;
 		recorded[scenario] = record_and_split(folder, result, false, scenario);
 		REQUIRE(result.packages.size() == 1);
 		folders[scenario] = world_source::PackageFolder(folder.path(), result.packages.front());
+		runs[scenario] = result.packages.front().runs;
 		write_named(folder, result);
 	}
 	CHECK(folders["main.scn"] == folders["crlf.scn"]);
+	// the same files of the package for either, so that the one written later writes none of them anew
+	REQUIRE(runs["main.scn"].size() == runs["crlf.scn"].size());
+	for (std::size_t index = 0; index < runs["main.scn"].size(); ++index)
+		CHECK(runs["main.scn"][index].text == runs["crlf.scn"][index].text);
 	CHECK(world_source::PackageFolders(folder.path(), folder.path() + "map/m.scm").size() == 1);
 	// the scenario written later leaves the text the package stands for as the first one wrote it
 	std::string standsfor;
 	REQUIRE(read_file(folders["main.scn"] + "/stands_for.scm", standsfor));
-	CHECK(standsfor == "include map/m.scm end\ninclude map/n.scm end");
+	CHECK(standsfor == "include map/m.scm end\n// a pole\ninclude tpl/pole.inc\nPole_1 end\ninclude map/n.scm end");
 	remove_maps(folder, {"map/m.scm", "map/n.scm"});
 	for (std::string const scenario : {"main.scn", "crlf.scn"}) {
 		CAPTURE(scenario);

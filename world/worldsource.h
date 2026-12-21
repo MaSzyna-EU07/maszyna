@@ -133,6 +133,8 @@ std::string split(std::string_view Tape, std::vector<std::string> const &Files, 
 // the tile of the layer of the surroundings at the point, in metres of the scenery: of level 13 of the plane body (1024 m), 0 outside
 // the square of the plane
 std::uint64_t surroundings_tile(double X, double Z);
+// the text with its line ends "\r\n" as "\n", as a package holds the text of the scenario it stands for (split())
+std::string LfLineEnds(std::string_view Text);
 
 // the folder a package of a map was named before: in the folder source/ of the folder of the sceneries, the file the first include
 // of the map opens, relative to the folder of the sceneries, without the extension, with .eu07 after it. the packages are kept apart

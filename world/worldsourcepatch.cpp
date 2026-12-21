@@ -506,10 +506,11 @@ std::string editedStandsFor(std::string_view const text, Span const &standsFor, 
 // string on success, the reason why the package can't be patched otherwise
 std::string scenarioEdits(world_source::package const &package, EditedFile const &scenario, Span &standsFor, std::vector<Edit const *> &inside) {
 	inside.clear();
-	auto const at{std::string_view{scenario.before}.find(package.stands_for)};
-	if (package.stands_for.empty() || at == std::string_view::npos || occurrences(scenario.before, package.stands_for) != 1)
+	auto const text{world_source::LfLineEnds(package.stands_for)};
+	auto const at{std::string_view{scenario.before}.find(text)};
+	if (text.empty() || at == std::string_view::npos || occurrences(scenario.before, text) != 1)
 		return "the text the package stands for isn't once in the scenario file";
-	standsFor = {at, at + package.stands_for.size()};
+	standsFor = {at, at + text.size()};
 	for (auto const &edit : scenario.edits) {
 		std::string error;
 		if (insideStandsFor(edit, standsFor, error))
@@ -523,12 +524,54 @@ std::string scenarioEdits(world_source::package const &package, EditedFile const
 	return {};
 }
 
+// the place in the text with its line ends as "\n" (world_source::LfLineEnds()) of the place At in the text
+std::int64_t lfPlace(std::string_view const text, std::int64_t const at) {
+	if (at < 0 || static_cast<std::size_t>(at) > text.size())
+		return at;
+	std::int64_t place{at};
+	for (std::size_t index = 0; index < static_cast<std::size_t>(at); ++index) {
+		if (text.substr(index).starts_with("\r\n"))
+			--place;
+	}
+	return place;
+}
+
+// the place in the text of the place At in it with its line ends as "\n" (lfPlace())
+std::size_t textPlace(std::string_view const text, std::size_t const at) {
+	std::size_t place{0};
+	std::size_t lf{0};
+	while (lf < at && place < text.size()) {
+		if (false == text.substr(place).starts_with("\r\n"))
+			++lf;
+		++place;
+	}
+	return place;
+}
+
+// the scenario file with its line ends as "\n", as a package holds the text of it (world_source::split()), the edits moved with them
+EditedFile lfScenario(EditedFile const &file) {
+	EditedFile result{file.file, world_source::LfLineEnds(file.before), {}, file.stamp};
+	for (auto const &edit : file.edits)
+		result.edits.emplace_back(lfPlace(file.before, edit.begin), lfPlace(file.before, edit.end), world_source::LfLineEnds(edit.text), edit.placement);
+	return result;
+}
+
+// the text the package stands for after the edits of the scenario inside it, with the line ends of the scenario file (original), as a
+// full build has it. scenario: that file with its line ends as "\n" (lfScenario()), which standsFor and inside are of
+std::string originalStandsFor(EditedFile const &original, EditedFile const &scenario, Span const &standsFor, std::span<Edit const *const> const inside) {
+	std::vector<Edit const *> edits;
+	for (auto const *edit : inside)
+		edits.push_back(&original.edits[static_cast<std::size_t>(edit - scenario.edits.data())]);
+	return editedStandsFor(original.before, {textPlace(original.before, standsFor.begin), textPlace(original.before, standsFor.end)}, edits);
+}
+
 // what of the edits concerns a package
 struct Concerned {
 	// the edited files of the package, by their places among its files
 	std::vector<std::pair<std::size_t, EditedFile const *>> stamped;
-	// the scenario file, if it was edited, the text the package stands for in it and the edits inside that text
-	EditedFile const *scenario{nullptr};
+	// the scenario file with its line ends as "\n" (lfScenario()), if it was edited, the text the package stands for in it and the
+	// edits inside that text
+	std::optional<EditedFile> scenario;
 	Span standsFor;
 	std::vector<Edit const *> inside;
 
@@ -539,11 +582,11 @@ struct Concerned {
 std::string concerned(world_source::package const &package, std::vector<EditedFile> const &files, std::string_view const scenario, Concerned &result) {
 	for (auto const &file : files) {
 		if (file.file == scenario)
-			result.scenario = &file;
+			result.scenario = lfScenario(file);
 		if (auto const found{std::ranges::find(package.files, file.file)}; found != package.files.end())
 			result.stamped.emplace_back(static_cast<std::size_t>(found - package.files.begin()), &file);
 	}
-	if (result.scenario == nullptr)
+	if (false == result.scenario.has_value())
 		return {};
 	return scenarioEdits(package, *result.scenario, result.standsFor, result.inside);
 }
@@ -577,7 +620,7 @@ std::string PatchPackage(world_source::package &package, std::vector<EditedFile>
 		return failure;
 	Patcher patch{package, texts};
 	for (auto const &[index, file] : stamped) {
-		if (file == scenarioFile)
+		if (file->file == scenario)
 			continue;
 		for (auto const &edit : file->edits) {
 			if (auto const failure{patch.Add(*file, edit)}; false == failure.empty())
@@ -592,7 +635,7 @@ std::string PatchPackage(world_source::package &package, std::vector<EditedFile>
 	if (auto const failure{patch.Apply(package.runs, regions)}; false == failure.empty())
 		return failure;
 	if (false == inside.empty())
-		package.stands_for = editedStandsFor(scenarioFile->before, standsFor, inside);
+		package.stands_for = originalStandsFor(*std::ranges::find(files, scenario, &EditedFile::file), *scenarioFile, standsFor, inside);
 	for (auto const &[index, file] : stamped)
 		package.stamps[index] = file->stamp;
 	package.source = world_logic_cache::source_hash(package.files, package.stamps, settings);
@@ -624,10 +667,12 @@ std::string PatchPackages(std::string const &sceneryFolder, std::string_view con
 		std::set<std::pair<bool, std::uint64_t>> regions;
 	};
 	std::vector<Patched> patched;
+	// with their line ends as "\n", as the package holds the text of the scenario
+	auto const lfScenarioText{world_source::LfLineEnds(scenarioText)};
 	for (auto const &folder : folders) {
 		world_source::package package;
 		// a package of the scenario stands for a part of its text; one which isn't whole, or of another version, is made anew anyway
-		if (false == world_source::read_header(folder, package) || package.stands_for.empty() || scenarioText.find(package.stands_for) == std::string_view::npos)
+		if (false == world_source::read_header(folder, package) || package.stands_for.empty() || lfScenarioText.find(world_source::LfLineEnds(package.stands_for)) == std::string::npos)
 			continue;
 		if (false == Concerns(package, files, scenario)) {
 			++done.unchanged;
