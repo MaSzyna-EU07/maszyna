@@ -41,7 +41,9 @@ std::map<reader, std::vector<int>> key_readers(std::filesystem::path const &Sour
 	std::map<reader, std::vector<int>> result;
 	std::string function;
 	std::string text;
-	for (int number = 1; std::getline(input, text); ++number) {
+	int number{0};
+	while (std::getline(input, text)) {
+		++number;
 		if (std::smatch found; std::regex_search(text, found, head)) {
 			function = found[1];
 		}

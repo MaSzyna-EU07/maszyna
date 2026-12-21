@@ -120,7 +120,8 @@ Recorded record(test::scratch_folder const &Folder) {
 		Placement place;
 		auto position{recorder.position()};
 		auto state{recorder.last_state()};
-		for (auto keyword{input.getToken<std::string>()}; !keyword.empty(); keyword = input.getToken<std::string>()) {
+		auto keyword{input.getToken<std::string>()};
+		while (!keyword.empty()) {
 			world_logic_cache::statement item;
 			item.offset = position;
 			item.start = state;
@@ -134,6 +135,7 @@ Recorded record(test::scratch_folder const &Folder) {
 			result.table.statements.push_back(item);
 			position = recorder.position();
 			state = recorder.last_state();
+			keyword = input.getToken<std::string>();
 		}
 	}
 	result.files = recorder.files();

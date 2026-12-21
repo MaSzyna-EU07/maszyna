@@ -99,8 +99,12 @@ std::string scratch_pack(std::string const &Name, std::function<void(std::filesy
 	auto text{std::format("ok {} models {} blocks {} references {} before {} after {} log [{}]", result.ok, result.models, result.blocks, result.references, result.bytes_before, result.bytes_after, log.str())};
 	std::filesystem::remove_all(folder);
 	auto const named{folder.string()};
-	for (auto at{text.find(named)}; at != std::string::npos; at = text.find(named, at))
+	auto at{text.find(named)};
+	while (at != std::string::npos)
+	{
 		text.replace(at, named.size(), "<folder>");
+		at = text.find(named, at);
+	}
 	for( auto &c : text ) { if( c == '\\' ) { c = '/'; } }
 	return text;
 }
