@@ -6007,6 +6007,19 @@ int catenary_editor::catenary_connect_join(connect_ends const &Ends)
 
 // the span from the suspension the wires are being hung from (tool.connect_from) to To: To goes on the chain at its end,
 // From goes on the chain of To at its end, the two chains become one, or the two make a new chain
+// the poles taken on their second network
+void catenary_editor::catenary_connect_second_net(int const result, bool const secondfrom, bool const secondto, connect_ends const &ends)
+{
+	auto const *made{result >= 0 ? catenary_chain_get(static_cast<std::size_t>(result)) : nullptr};
+	if (made == nullptr || false == (secondfrom || secondto))
+		return;
+	auto changed{*made};
+	for (auto const &[take, name] : {std::pair{secondfrom, ends.namea}, std::pair{secondto, ends.nameb}})
+		if (take && std::find(changed.second_net.begin(), changed.second_net.end(), name) == changed.second_net.end())
+			changed.second_net.push_back(name);
+	catenary_chain_update(static_cast<std::size_t>(result), changed);
+}
+
 void catenary_editor::catenary_connect(std::size_t const To)
 {
 	auto &tool{m_catenary};
@@ -6081,15 +6094,7 @@ void catenary_editor::catenary_connect(std::size_t const To)
 	ends.namea = catenary_connect_named(from, file);
 	ends.nameb = catenary_connect_named(To, file);
 	auto const result{catenary_connect_join(ends)};
-	// the poles taken on their second network
-	if (auto const *made{result >= 0 ? catenary_chain_get(static_cast<std::size_t>(result)) : nullptr}; made != nullptr && (secondfrom || secondto))
-	{
-		auto changed{*made};
-		for (auto const &[take, name] : {std::pair{secondfrom, ends.namea}, std::pair{secondto, ends.nameb}})
-			if (take && std::find(changed.second_net.begin(), changed.second_net.end(), name) == changed.second_net.end())
-				changed.second_net.push_back(name);
-		catenary_chain_update(static_cast<std::size_t>(result), changed);
-	}
+	catenary_connect_second_net(result, secondfrom, secondto, ends);
 	tool.chain_selected = result;
 	// the next click goes on from this pole
 	tool.connect_from = static_cast<int>(To);

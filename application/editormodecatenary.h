@@ -750,6 +750,7 @@ struct catenary_editor
 	std::string catenary_connect_named(std::size_t Index, std::string const &File);
 	bool catenary_second_net_free(std::size_t Index) const;
 	int catenary_connect_join(connect_ends const &Ends);
+	void catenary_connect_second_net(int const result, bool const secondfrom, bool const secondto, connect_ends const &ends);
 	int catenary_gantry_hit() const;
 	bool catenary_gantry_beam(std::size_t const Index, glm::dvec3 &From, glm::dvec3 &To, double &Bottom) const;
 	bool catenary_gantry_second(glm::dvec3 const &Point, glm::dvec3 &Second, std::string &Beam) const;
