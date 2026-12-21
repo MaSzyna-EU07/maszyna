@@ -270,6 +270,13 @@ jobs:
             --config $env:CONFIG_WIN `
             --parallel
 
+      # eu07-package ships beside the game (tools/package): a program of the window, whose output goes into the pipe
+      - name: Check eu07-package
+        shell: pwsh
+        run: |
+          & "build/bin/$env:CONFIG_WIN/eu07-package.exe" --help | Out-Host
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
       - name: Copy shaders and translations
         shell: pwsh
         run: |
@@ -526,7 +533,7 @@ jobs:
         shell: pwsh
         run: |
           $bin = Resolve-Path "build/bin/$env:CONFIG_WIN"
-          $exe = Get-ChildItem $bin -Filter 'eu07*.exe' | Where-Object { $_.Name -notmatch 'starter|unit_tests|treegen' } | Select-Object -First 1
+          $exe = Get-ChildItem $bin -Filter 'eu07*.exe' | Where-Object { $_.Name -notmatch 'starter|unit_tests|treegen|package' } | Select-Object -First 1
           if (-not $exe) { throw "the simulator's executable isn't in $bin" }
           $work = Join-Path $env:RUNNER_TEMP 'crashtest'
           New-Item -ItemType Directory -Force -Path $work | Out-Null
@@ -598,7 +605,7 @@ jobs:
         shell: pwsh
         run: |
           $bin = Resolve-Path "build/bin/$env:CONFIG_WIN"
-          $exe = Get-ChildItem $bin -Filter 'eu07*.exe' | Where-Object { $_.Name -notmatch 'starter|unit_tests|treegen' } | Select-Object -First 1
+          $exe = Get-ChildItem $bin -Filter 'eu07*.exe' | Where-Object { $_.Name -notmatch 'starter|unit_tests|treegen|package' } | Select-Object -First 1
           $work = Join-Path $env:RUNNER_TEMP 'crashtest-fatal'
           New-Item -ItemType Directory -Force -Path $work | Out-Null
           $env:EU07_LAUNCHER = 'ci-crashtest'
@@ -625,7 +632,7 @@ jobs:
         shell: pwsh
         run: |
           $bin = Resolve-Path "build/bin/$env:CONFIG_WIN"
-          $exe = Get-ChildItem $bin -Filter 'eu07*.exe' | Where-Object { $_.Name -notmatch 'starter|unit_tests|treegen' } | Select-Object -First 1
+          $exe = Get-ChildItem $bin -Filter 'eu07*.exe' | Where-Object { $_.Name -notmatch 'starter|unit_tests|treegen|package' } | Select-Object -First 1
           $work = Join-Path $env:RUNNER_TEMP 'crashtest-fastfail'
           New-Item -ItemType Directory -Force -Path $work | Out-Null
           $env:EU07_LAUNCHER = 'ci-crashtest'
@@ -996,7 +1003,7 @@ jobs:
       # game looks for them there first ($ORIGIN): each one it loads from outside build/bin has to be one of the system
       - name: Check the bundled libraries
         run: |
-          GAME="$(find build/bin -maxdepth 1 -type f -name 'eu07*' -perm -u+x | head -n 1)"
+          GAME="$(find build/bin -maxdepth 1 -type f -name 'eu07*' ! -name 'eu07-package' -perm -u+x | head -n 1)"
           test -n "$GAME"
           echo "Game: $GAME"
           readelf -d "$GAME" | grep -E 'R(UN)?PATH'
@@ -1015,6 +1022,16 @@ jobs:
               exit 1
             fi
           done < build/bin/bundled_libs.txt
+
+      # eu07-package ships beside the game (tools/package) and runs from its folder as the game does
+      - name: Check eu07-package
+        run: |
+          ldd build/bin/eu07-package
+          if ldd build/bin/eu07-package | grep -q 'not found'; then
+            echo "::error::eu07-package needs a library that is neither bundled nor in the system"
+            exit 1
+          fi
+          build/bin/eu07-package --help
 
       - name: Prepare Linux Python environment
         run: |

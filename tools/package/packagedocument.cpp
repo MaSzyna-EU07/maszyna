@@ -1,0 +1,731 @@
+/*
+This Source Code Form is subject to the
+terms of the Mozilla Public License, v.
+2.0. If a copy of the MPL was not
+distributed with this file, You can
+obtain one at
+http://mozilla.org/MPL/2.0/.
+*/
+
+#include "stdafx.h"
+#include "tools/package/packagedocument.h"
+
+#include <algorithm>
+#include <array>
+#include <exception>
+#include <format>
+#include <fstream>
+#include <iterator>
+#include <random>
+#include <set>
+#include <system_error>
+#include <utility>
+
+#include "world/scenarioindex.h"
+#include "world/worldsourcebinary.h"
+
+namespace package_tool {
+
+namespace {
+
+namespace fs = std::filesystem;
+
+constexpr std::string_view packageFileName{"package.eu07"};
+constexpr std::string_view standsForFileName{"stands_for.scm"};
+constexpr std::string_view indexExtension{".scenario.eu07"};
+// the backups of the files a save replaces, in the folder of the package (outside logic/ and surroundings/, whose other files the
+// writer removes)
+constexpr std::string_view backupFolder{"backup"};
+// a text larger than this isn't edited in the window: the text control of the window holds and measures it whole each frame
+constexpr std::size_t editableSize{16u << 20};
+
+// the characters of the bytes 0x80 to 0xff of Windows-1250; the five bytes it doesn't define stand for the control characters of their
+// numbers, so that every byte comes back as it was
+constexpr std::array<char32_t, 128> cp1250{
+	0x20AC, 0x0081, 0x201A, 0x0083, 0x201E, 0x2026, 0x2020, 0x2021, 0x0088, 0x2030, 0x0160, 0x2039, 0x015A, 0x0164, 0x017D, 0x0179,
+	0x0090, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014, 0x0098, 0x2122, 0x0161, 0x203A, 0x015B, 0x0165, 0x017E, 0x017A,
+	0x00A0, 0x02C7, 0x02D8, 0x0141, 0x00A4, 0x0104, 0x00A6, 0x00A7, 0x00A8, 0x00A9, 0x015E, 0x00AB, 0x00AC, 0x00AD, 0x00AE, 0x017B,
+	0x00B0, 0x00B1, 0x02DB, 0x0142, 0x00B4, 0x00B5, 0x00B6, 0x00B7, 0x00B8, 0x0105, 0x015F, 0x00BB, 0x013D, 0x02DD, 0x013E, 0x017C,
+	0x0154, 0x00C1, 0x00C2, 0x0102, 0x00C4, 0x0139, 0x0106, 0x00C7, 0x010C, 0x00C9, 0x0118, 0x00CB, 0x011A, 0x00CD, 0x00CE, 0x010E,
+	0x0110, 0x0143, 0x0147, 0x00D3, 0x00D4, 0x0150, 0x00D6, 0x00D7, 0x0158, 0x016E, 0x00DA, 0x0170, 0x00DC, 0x00DD, 0x0162, 0x00DF,
+	0x0155, 0x00E1, 0x00E2, 0x0103, 0x00E4, 0x013A, 0x0107, 0x00E7, 0x010D, 0x00E9, 0x0119, 0x00EB, 0x011B, 0x00ED, 0x00EE, 0x010F,
+	0x0111, 0x0144, 0x0148, 0x00F3, 0x00F4, 0x0151, 0x00F6, 0x00F7, 0x0159, 0x016F, 0x00FA, 0x0171, 0x00FC, 0x00FD, 0x0163, 0x02D9};
+
+void appendUtf8(std::string &text, char32_t const character) {
+	if (character < 0x80) {
+		text += static_cast<char>(character);
+	}
+	else if (character < 0x800) {
+		text += static_cast<char>(0xC0 | (character >> 6));
+		text += static_cast<char>(0x80 | (character & 0x3F));
+	}
+	else {
+		text += static_cast<char>(0xE0 | (character >> 12));
+		text += static_cast<char>(0x80 | ((character >> 6) & 0x3F));
+		text += static_cast<char>(0x80 | (character & 0x3F));
+	}
+}
+
+// the length of the UTF-8 sequence the byte starts, 0 for a byte no sequence starts with
+std::size_t sequenceLength(unsigned char const lead) {
+	if (lead < 0x80)
+		return 1;
+	if (lead >= 0xC2 && lead <= 0xDF)
+		return 2;
+	if (lead >= 0xE0 && lead <= 0xEF)
+		return 3;
+	if (lead >= 0xF0 && lead <= 0xF4)
+		return 4;
+	return 0;
+}
+
+// the character of the sequence of the length at the place (a valid one, IsUtf8())
+char32_t decodeUtf8(std::string_view const text, std::size_t const place, std::size_t const length) {
+	constexpr std::array<unsigned, 5> leadMask{0, 0x7F, 0x1F, 0x0F, 0x07};
+	auto character{static_cast<char32_t>(static_cast<unsigned char>(text[place]) & leadMask[length])};
+	for (std::size_t next = 1; next < length; ++next)
+		character = (character << 6) | (static_cast<unsigned char>(text[place + next]) & 0x3F);
+	return character;
+}
+
+// the path as the game's functions take it: in the code page of the system on Windows, as the game's paths are
+std::string native(fs::path const &path) {
+	return path.string();
+}
+
+bool readBytes(fs::path const &path, std::string &bytes) {
+	std::ifstream file{path, std::ios_base::binary};
+	if (false == file.is_open())
+		return false;
+	bytes.assign(std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{});
+	return false == file.bad();
+}
+
+std::string fourCc(std::string_view const bytes, std::size_t const place) {
+	std::string text{bytes.substr(place, 4)};
+	std::ranges::replace_if(text, [](char const letter) { return letter < 0x20 || letter > 0x7E; }, '?');
+	return text;
+}
+
+std::uint64_t littleEndian(std::string_view const bytes, std::size_t const place, std::size_t const size) {
+	std::uint64_t value{0};
+	for (std::size_t index = 0; index < size; ++index)
+		value |= static_cast<std::uint64_t>(static_cast<unsigned char>(bytes[place + index])) << (8 * index);
+	return value;
+}
+
+std::size_t lineCount(std::string_view const text) {
+	auto const ends{static_cast<std::size_t>(std::ranges::count(text, '\n'))};
+	return ends + ((text.empty() || text.ends_with('\n')) ? 0 : 1);
+}
+
+// a name the tape gave (the files of a package), for the window
+std::string shown(std::string_view const bytes) {
+	return IsUtf8(bytes) ? std::string{bytes} : Cp1250ToUtf8(bytes);
+}
+
+std::string sizeText(std::uint64_t const bytes) {
+	if (bytes < 10'000)
+		return std::format("{} B", bytes);
+	if (bytes < 10'000'000)
+		return std::format("{} KB", (bytes + 512) / 1024);
+	return std::format("{} MB", (bytes + (1u << 19)) >> 20);
+}
+
+std::string headerText(BinaryHeader const &header) {
+	return std::format("binary header: magic {}, kind {}, version {}, flags {}, fields {} bytes, file {} bytes\n", header.magic, header.kind, header.version, header.flags,
+	                   header.fieldsSize, header.fileSize);
+}
+
+// a folder of its own in the folder of the temporary files, removed with its contents when it goes
+class TemporaryFolder {
+public:
+	TemporaryFolder() {
+		std::random_device random;
+		std::error_code error;
+		auto const base{fs::temp_directory_path(error)};
+		m_path = base / std::format("eu07-package-{:08x}{:08x}", random(), random());
+		fs::create_directories(m_path, error);
+	}
+	TemporaryFolder(TemporaryFolder const &) = delete;
+	TemporaryFolder &operator=(TemporaryFolder const &) = delete;
+	~TemporaryFolder() {
+		std::error_code error;
+		fs::remove_all(m_path, error);
+	}
+	fs::path const &Path() const { return m_path; }
+
+private:
+	fs::path m_path;
+};
+
+// the fields of a file of the binary form of the kind, empty with the reason when it can't be unpacked
+std::string fieldsOf(std::string_view const bytes, std::uint32_t const type, std::string &reason) {
+	std::string fields;
+	reason = world_source_binary::Unpack(bytes, type, fields);
+	return fields;
+}
+
+// whether the files hold the same: the same fields of a file of the binary form (an update of zstd may pack them into other bytes), the
+// same bytes of a text
+bool sameContent(std::string const &left, std::string const &right, std::uint32_t const type) {
+	if (world_source_binary::IsBinary(left) != world_source_binary::IsBinary(right))
+		return false;
+	if (false == world_source_binary::IsBinary(left))
+		return left == right;
+	std::string leftReason;
+	std::string rightReason;
+	auto const leftFields{fieldsOf(left, type, leftReason)};
+	auto const rightFields{fieldsOf(right, type, rightReason)};
+	return leftReason.empty() && rightReason.empty() && leftFields == rightFields;
+}
+
+// copies the file into the folder of the backups under its name in the folder, with .bak after it
+std::string backUp(fs::path const &file, fs::path const &backupFile) {
+	std::error_code error;
+	fs::create_directories(backupFile.parent_path(), error);
+	if (!error)
+		fs::copy_file(file, backupFile, fs::copy_options::overwrite_existing, error);
+	if (error)
+		return std::format("the backup \"{}\" can't be written: {}", PathText(backupFile), error.message());
+	return {};
+}
+
+fs::path withBak(fs::path path) {
+	path += ".bak";
+	return path;
+}
+
+// the package file of the folder of the package, of a file of a region in it (logic/ or surroundings/), empty if there's none
+fs::path packageOfRegion(fs::path const &file) {
+	auto const parent{file.parent_path()};
+	if (auto const name{parent.filename()}; name != "logic" && name != "surroundings")
+		return {};
+	auto const folder{parent.parent_path()};
+	std::error_code error;
+	return fs::is_regular_file(folder / packageFileName, error) ? folder : fs::path{};
+}
+
+} // namespace
+
+std::optional<BinaryHeader> ReadBinaryHeader(std::string_view const bytes) {
+	if (bytes.size() < world_source_binary::header_size || false == world_source_binary::IsBinary(bytes))
+		return std::nullopt;
+	BinaryHeader header;
+	header.magic = fourCc(bytes, 0);
+	header.kind = fourCc(bytes, 4);
+	header.version = static_cast<std::uint32_t>(littleEndian(bytes, 8, 4));
+	header.flags = static_cast<std::uint32_t>(littleEndian(bytes, 12, 4));
+	header.fieldsSize = littleEndian(bytes, 16, 8);
+	header.fileSize = bytes.size();
+	return header;
+}
+
+bool IsUtf8(std::string_view const bytes) {
+	std::size_t place{0};
+	while (place < bytes.size()) {
+		auto const lead{static_cast<unsigned char>(bytes[place])};
+		auto const length{sequenceLength(lead)};
+		if (length == 0 || place + length > bytes.size())
+			return false;
+		for (std::size_t next = 1; next < length; ++next) {
+			if ((static_cast<unsigned char>(bytes[place + next]) & 0xC0) != 0x80)
+				return false;
+		}
+		// the overlong sequences of three and four bytes, the surrogates and what lies past U+10FFFF
+		auto const second{length > 1 ? static_cast<unsigned char>(bytes[place + 1]) : 0u};
+		if ((lead == 0xE0 && second < 0xA0) || (lead == 0xED && second >= 0xA0) || (lead == 0xF0 && second < 0x90) || (lead == 0xF4 && second >= 0x90))
+			return false;
+		place += length;
+	}
+	return true;
+}
+
+std::string Cp1250ToUtf8(std::string_view const bytes) {
+	std::string text;
+	text.reserve(bytes.size() + bytes.size() / 8);
+	for (auto const letter : bytes) {
+		auto const byte{static_cast<unsigned char>(letter)};
+		appendUtf8(text, byte < 0x80 ? char32_t{byte} : cp1250[byte - 0x80]);
+	}
+	return text;
+}
+
+bool Utf8ToCp1250(std::string_view const text, std::string &bytes) {
+	bytes.clear();
+	if (false == IsUtf8(text))
+		return false;
+	std::size_t place{0};
+	while (place < text.size()) {
+		auto const length{sequenceLength(static_cast<unsigned char>(text[place]))};
+		auto const character{decodeUtf8(text, place, length)};
+		place += length;
+		if (character < 0x80) {
+			bytes += static_cast<char>(character);
+			continue;
+		}
+		auto const found{std::ranges::find(cp1250, character)};
+		if (found == cp1250.end())
+			return false;
+		bytes += static_cast<char>(0x80 + (found - cp1250.begin()));
+	}
+	return true;
+}
+
+std::string PathText(fs::path const &path) {
+	auto const text{path.generic_u8string()};
+	return {text.begin(), text.end()};
+}
+
+std::string Document::Open(fs::path const &path) {
+	*this = Document{};
+	m_path = path;
+	// a name the code page of the system hasn't, which the game's functions take the paths in
+	try {
+		return open(path);
+	}
+	catch (std::exception const &failure) {
+		return std::format("\"{}\" can't be opened: {}", PathText(path), failure.what());
+	}
+}
+
+std::string Document::open(fs::path const &path) {
+	std::error_code error;
+	if (fs::is_directory(path, error)) {
+		if (false == fs::is_regular_file(path / packageFileName, error))
+			return std::format("\"{}\" is a folder without a package file", PathText(path));
+		return openPackage(path, path / packageFileName, {});
+	}
+	if (auto const folder{packageOfRegion(path)}; false == folder.empty())
+		return openPackage(folder, folder / packageFileName, path);
+	std::string bytes;
+	if (false == readBytes(path, bytes))
+		return std::format("\"{}\" can't be read", PathText(path));
+	if (world_source_binary::IsBinary(bytes))
+		return openBinary(bytes);
+	if (path.filename() == packageFileName)
+		return openPackage(path.parent_path(), path, {});
+	m_bytes = std::move(bytes);
+	m_nodes.emplace_back(NodeType::file, 0, PathText(path.filename()), 0);
+	if (PathText(path.filename()).ends_with(indexExtension)) {
+		m_kind = FileKind::scenarioIndex;
+		scenario_index::Index index;
+		if (auto const failure{scenario_index::Parse(m_bytes, index)}; false == failure.empty())
+			m_readOnly = std::format("the index can't be read: {}", failure);
+		else if (scenario_index::Text(index) != m_bytes)
+			m_readOnly = "the index isn't as the writer of this build writes it, so a save would change more than the edit";
+		return {};
+	}
+	m_kind = FileKind::text;
+	m_readOnly = "not a file of the source of the world format this tool writes";
+	return {};
+}
+
+std::string Document::openBinary(std::string const &bytes) {
+	m_binary = ReadBinaryHeader(bytes);
+	auto const type{littleEndian(bytes, 4, 4)};
+	if (type == world_source_binary::package_type)
+		return openPackage(m_path.parent_path(), m_path, {});
+	if (type == world_source_binary::region_type) {
+		m_kind = FileKind::region;
+		m_readOnly = "a region file away from its package: open the package file of its folder to edit it";
+		if (auto const failure{world_source::ReadRegionFile(bytes, m_regionFile)}; false == failure.empty()) {
+			m_problem = std::format("the region file can't be read: {}", failure);
+			m_nodes.emplace_back(NodeType::header, 0, PathText(m_path.filename()), 0);
+			return {};
+		}
+		m_nodes.emplace_back(NodeType::regionFile, 0, PathText(m_path.filename()), 0);
+		for (std::size_t run = 0; run < m_regionFile.runs.size(); ++run) {
+			auto const &part{m_regionFile.runs[run]};
+			m_nodes.emplace_back(NodeType::run, 1, std::format("run {}  {}  ({})", part.index, shown(part.layer), sizeText(part.text.size())), run);
+		}
+		return {};
+	}
+	if (type == world_source_binary::file_type) {
+		m_kind = FileKind::stored;
+		if (auto const failure{world_source::UnpackStoredFile(bytes, m_storedName, m_bytes)}; false == failure.empty()) {
+			m_problem = std::format("the stored file can't be read: {}", failure);
+			m_readOnly = m_problem;
+			m_nodes.emplace_back(NodeType::header, 0, PathText(m_path.filename()), 0);
+			return {};
+		}
+		m_nodes.emplace_back(NodeType::header, 0, PathText(m_path.filename()), 0);
+		m_nodes.emplace_back(NodeType::file, 1, shown(m_storedName), 0);
+		m_firstNode = 1;
+		// the writer of this build stores the same name and bytes in the same fields
+		TemporaryFolder temporary;
+		world_source::write_counts counts;
+		auto const copy{temporary.Path() / "stored.eu07"};
+		std::string written;
+		if (auto const failure{world_source::StoreFile(native(copy), m_storedName, m_bytes, counts)}; false == failure.empty() || false == readBytes(copy, written)
+		    || false == sameContent(bytes, written, world_source_binary::file_type))
+			m_readOnly = "the stored file isn't as the writer of this build writes it, so a save would change more than the edit";
+		return {};
+	}
+	m_kind = FileKind::otherBinary;
+	m_readOnly = "a file of the binary form of a kind this tool doesn't show";
+	m_nodes.emplace_back(NodeType::header, 0, PathText(m_path.filename()), 0);
+	return {};
+}
+
+std::string Document::openPackage(fs::path const &folder, fs::path const &packageFile, fs::path const &selected) {
+	m_kind = FileKind::package;
+	m_folder = folder;
+	m_path = packageFile;
+	std::string bytes;
+	if (false == readBytes(packageFile, bytes))
+		return std::format("\"{}\" can't be read", PathText(packageFile));
+	m_binary = ReadBinaryHeader(bytes);
+	m_nodes.emplace_back(NodeType::header, 0, PathText(packageFile.filename()), 0);
+	if (auto const failure{world_source::ReadPackageFile(bytes, m_packageFile)}; false == failure.empty()) {
+		m_problem = std::format("the package file can't be read: {}", failure);
+		m_readOnly = m_problem;
+		return {};
+	}
+	// a package file away from its folder: a copy, or the file a diff gives
+	if (packageFile.filename() != packageFileName) {
+		m_readOnly = "a package file away from the folder of its package";
+		return {};
+	}
+	if (false == m_packageFile.header.binary)
+		readBytes(folder / standsForFileName, m_packageFile.header.stands_for);
+	m_nodes.emplace_back(NodeType::standsFor, 0, "stands for", 0);
+	if (auto const failure{world_source::ReadPackage(native(folder), m_package)}; false == failure.empty()) {
+		m_problem = std::format("the package can't be read whole: {}", failure);
+		m_readOnly = m_problem;
+		return {};
+	}
+	auto const binary{m_package.binary};
+	std::map<std::pair<bool, std::uint64_t>, std::size_t> places;
+	for (std::size_t index = 0; index < m_package.runs.size(); ++index) {
+		auto const &part{m_package.runs[index]};
+		auto const [place, added]{places.try_emplace({part.surroundings, part.region}, m_regions.size())};
+		if (added) {
+			auto const name{part.surroundings ? world_source::surroundings_file_name(part.region, binary) : world_source::region_file_name(part.region, binary)};
+			m_regions.emplace_back(name, part.surroundings, part.region, std::vector<std::size_t>{}, std::nullopt);
+			if (std::string head; binary && readBytes(folder / name, head))
+				m_regions.back().binary = ReadBinaryHeader(head);
+		}
+		m_regions[place->second].runs.push_back(index);
+	}
+	auto const selectedName{selected.empty() ? std::string{} : std::format("{}/{}", PathText(selected.parent_path().filename()), PathText(selected.filename()))};
+	for (std::size_t region = 0; region < m_regions.size(); ++region) {
+		if (m_regions[region].name == selectedName) {
+			m_firstNode = m_nodes.size();
+			m_openedRegion = region;
+		}
+		addRunNodes(region);
+	}
+	// the writer of this build writes the package file of the package as it is, so that a save changes only what was edited
+	TemporaryFolder temporary;
+	std::error_code error;
+	fs::copy_file(folder / packageFileName, temporary.Path() / packageFileName, error);
+	if (false == binary && !error)
+		fs::copy_file(folder / standsForFileName, temporary.Path() / standsForFileName, error);
+	std::set<std::pair<bool, std::uint64_t>> const none;
+	std::string written;
+	if (error || false == world_source::write(native(temporary.Path()), m_package, nullptr, &none).empty() || false == readBytes(temporary.Path() / packageFileName, written)
+	    || false == sameContent(bytes, written, world_source_binary::package_type))
+		m_readOnly = "the package file isn't as the writer of this build writes it, so a save would change more than the edit";
+	return {};
+}
+
+void Document::addRunNodes(std::size_t const region) {
+	auto const &entry{m_regions[region]};
+	std::uint64_t size{0};
+	for (auto const run : entry.runs)
+		size += m_package.runs[run].text.size();
+	m_nodes.emplace_back(NodeType::regionFile, 0, std::format("{}  ({} runs, {})", entry.name, entry.runs.size(), sizeText(size)), region);
+	for (auto const run : entry.runs) {
+		auto const &part{m_package.runs[run]};
+		auto const layer{part.layer.empty() ? std::string{"(the scenario)"} : shown(part.layer)};
+		m_nodes.emplace_back(NodeType::run, 1, std::format("run {}  {}  ({})", run, layer, sizeText(part.text.size())), run);
+	}
+}
+
+std::string const &Document::originalRun(std::size_t const index) const {
+	return m_kind == FileKind::region ? m_regionFile.runs[index].text : m_package.runs[index].text;
+}
+
+std::string Document::runText(std::size_t const index) const {
+	if (auto const edit{m_runEdits.find(index)}; edit != m_runEdits.end())
+		return edit->second;
+	return originalRun(index);
+}
+
+std::string Document::NodeBytes(Node const &node) const {
+	switch (node.type) {
+	case NodeType::header:
+		return Describe();
+	case NodeType::standsFor:
+		return m_packageFile.header.stands_for;
+	case NodeType::regionFile: {
+		if (m_kind == FileKind::region) {
+			auto runs{m_regionFile.runs};
+			for (std::size_t run = 0; run < runs.size(); ++run)
+				runs[run].text = runText(run);
+			return world_source::RegionFileText(runs);
+		}
+		std::vector<world_source::RegionRun> runs;
+		for (auto const run : m_regions[node.index].runs)
+			runs.emplace_back(run, m_package.runs[run].layer, runText(run));
+		return world_source::RegionFileText(runs);
+	}
+	case NodeType::run:
+		return runText(node.index);
+	case NodeType::file:
+		return m_fileEdit.value_or(m_bytes);
+	}
+	return {};
+}
+
+bool Document::NodeIsCp1250(Node const &node) const {
+	return node.type != NodeType::header && false == IsUtf8(NodeBytes(node));
+}
+
+std::string Document::NodeText(Node const &node) const {
+	auto const bytes{NodeBytes(node)};
+	return IsUtf8(bytes) ? bytes : Cp1250ToUtf8(bytes);
+}
+
+std::string Document::runReadOnly(std::size_t const index) const {
+	auto const &text{originalRun(index)};
+	if (text.find('\0') != std::string::npos)
+		return "the text holds a NUL byte, which the text control can't";
+	if (text.size() > editableSize)
+		return std::format("the text is too large to edit here ({}): unpack the package, edit its text form and pack it", sizeText(text.size()));
+	return {};
+}
+
+std::string Document::NodeReadOnly(Node const &node) const {
+	if (node.type == NodeType::header)
+		return "what the package file says follows from the runs; edit the runs";
+	if (node.type == NodeType::standsFor)
+		return "the text the package stands for is that of the scenario: a package is found by it";
+	if (node.type == NodeType::regionFile)
+		return "a region file is its runs: edit a run";
+	if (false == m_readOnly.empty())
+		return m_readOnly;
+	if (node.type == NodeType::run)
+		return runReadOnly(node.index);
+	if (m_bytes.find('\0') != std::string::npos)
+		return "the text holds a NUL byte, which the text control can't";
+	if (m_bytes.size() > editableSize)
+		return std::format("the text is too large to edit here ({})", sizeText(m_bytes.size()));
+	return {};
+}
+
+bool Document::Edited(Node const &node) const {
+	if (node.type == NodeType::run)
+		return m_runEdits.contains(node.index);
+	if (node.type == NodeType::regionFile && m_kind == FileKind::package)
+		return std::ranges::any_of(m_regions[node.index].runs, [this](std::size_t const run) { return m_runEdits.contains(run); });
+	return node.type == NodeType::file && m_fileEdit.has_value();
+}
+
+std::string Document::Edit(Node const &node, std::string_view const text) {
+	if (auto const reason{NodeReadOnly(node)}; false == reason.empty())
+		return reason;
+	auto const &original{node.type == NodeType::run ? originalRun(node.index) : m_bytes};
+	std::string bytes{text};
+	if (false == IsUtf8(original) && false == Utf8ToCp1250(text, bytes))
+		return "the text is of Windows-1250, which has no character of the edit";
+	if (node.type == NodeType::run) {
+		if (bytes == original)
+			m_runEdits.erase(node.index);
+		else
+			m_runEdits[node.index] = std::move(bytes);
+		return {};
+	}
+	if (bytes == original)
+		m_fileEdit.reset();
+	else
+		m_fileEdit = std::move(bytes);
+	return {};
+}
+
+void Document::Revert() {
+	m_runEdits.clear();
+	m_fileEdit.reset();
+}
+
+std::string Document::checkRunEdits() const {
+	for (auto const &[index, text] : m_runEdits) {
+		if (world_source::HoldsRunMark(text))
+			return std::format("the run {} would hold a line starting with //$x, the mark of the runs: read from the text form, it would start a run", index);
+		if (m_package.runs[index].text.ends_with('\n') && false == text.ends_with('\n'))
+			return std::format("the run {} has to end with a line end, so that the run after it starts on a line of its own", index);
+	}
+	return {};
+}
+
+std::string Document::Save() {
+	if (false == Dirty())
+		return {};
+	if (false == m_readOnly.empty())
+		return m_readOnly;
+	std::string failure;
+	try {
+		failure = saveFile();
+	}
+	catch (std::exception const &error) {
+		failure = error.what();
+	}
+	if (false == failure.empty())
+		return failure;
+	// read anew, as the game reads it now
+	auto const path{m_path};
+	return Open(path);
+}
+
+std::string Document::saveFile() {
+	switch (m_kind) {
+	case FileKind::package:
+		return savePackage();
+	case FileKind::stored:
+		return saveStored();
+	case FileKind::scenarioIndex:
+		return saveIndex();
+	default:
+		return "this file isn't written by this tool";
+	}
+}
+
+std::string Document::savePackage() {
+	if (auto const failure{checkRunEdits()}; false == failure.empty())
+		return failure;
+	auto edited{m_package};
+	std::set<std::pair<bool, std::uint64_t>> regions;
+	for (auto const &[index, text] : m_runEdits) {
+		edited.runs[index].text = text;
+		regions.emplace(edited.runs[index].surroundings, edited.runs[index].region);
+	}
+	// as the editor's patch of a package (world/worldsourcepatch.h): a package with no key isn't taken over by the next split, which
+	// would take its run of statements for the one it was made of
+	edited.key = 0;
+	auto const backups{m_folder / backupFolder};
+	if (auto const failure{backUp(m_folder / packageFileName, withBak(backups / packageFileName))}; false == failure.empty())
+		return failure;
+	for (auto const &entry : m_regions) {
+		if (false == regions.contains({entry.surroundings, entry.region}))
+			continue;
+		if (auto const failure{backUp(m_folder / fs::path{entry.name}, withBak(backups / fs::path{entry.name}))}; false == failure.empty())
+			return failure;
+	}
+	world_source::write_counts counts;
+	if (auto const failure{world_source::write(native(m_folder), edited, &counts, &regions)}; false == failure.empty())
+		return std::format("the package couldn't be written: {}; the files before the save are in \"{}\"", failure, PathText(backups));
+	return {};
+}
+
+std::string Document::saveStored() {
+	if (auto const failure{backUp(m_path, withBak(m_path))}; false == failure.empty())
+		return failure;
+	world_source::write_counts counts;
+	return world_source::StoreFile(native(m_path), m_storedName, *m_fileEdit, counts);
+}
+
+std::string Document::saveIndex() {
+	scenario_index::Index index;
+	if (auto const failure{scenario_index::Parse(*m_fileEdit, index)}; false == failure.empty())
+		return std::format("the index wouldn't read back: {}", failure);
+	if (auto const failure{backUp(m_path, withBak(m_path))}; false == failure.empty())
+		return failure;
+	return scenario_index::Write(m_path, index);
+}
+
+std::string Document::describePackage() const {
+	auto const &header{m_packageFile.header};
+	std::string text{std::format("form: {} (version {})\nbody: plane\nsource: {:016x}\nruns: {}\nrotation: {} {} {}\n", header.binary ? "binary" : "text", m_packageFile.version,
+	                             header.source, m_packageFile.runs, header.rotation[0], header.rotation[1], header.rotation[2])};
+	if (header.origin.has_value())
+		text += std::format("origin: {} {} {}\n", (*header.origin)[0], (*header.origin)[1], (*header.origin)[2]);
+	if (header.scale.has_value())
+		text += std::format("scale: {} {} {}\n", (*header.scale)[0], (*header.scale)[1], (*header.scale)[2]);
+	text += header.key == 0 ? std::string{"key: none (a split makes the package anew)\n"} : std::format("key: {:016x}\n", header.key);
+	text += std::format("stands for: {} bytes, {} lines\nfiles: {}\n", header.stands_for.size(), lineCount(header.stands_for), header.files.size());
+	for (std::size_t file = 0; file < header.files.size(); ++file) {
+		text += std::format("  {}", shown(header.files[file]));
+		if (file < header.stamps.size())
+			text += std::format("  (size {}, time {:x}, hash {:016x})", header.stamps[file].size, header.stamps[file].time, header.stamps[file].content);
+		text += '\n';
+	}
+	text += std::format("layers: {}\n", header.layers.size());
+	for (auto const &layer : header.layers)
+		text += std::format("  {}\n", shown(layer));
+	text += std::format("regions: {}\n", m_packageFile.regions.size());
+	for (auto const &region : m_packageFile.regions)
+		text += std::format("  {}\n", region);
+	return text;
+}
+
+std::string Document::describeOpenedRegion() const {
+	auto const &entry{m_regions[*m_openedRegion]};
+	auto text{std::format("file: {}\n", PathText(m_folder / fs::path{entry.name}))};
+	if (entry.binary.has_value())
+		text += headerText(*entry.binary);
+	text += std::format("kind: region file of the package {}\nlayer: {}\nregion: {:016x}\nruns: {}\n", PathText(m_path), entry.surroundings ? "surroundings" : "logic", entry.region,
+	    entry.runs.size());
+	for (auto const run : entry.runs)
+		text += std::format("  run {}  {}  {} bytes\n", run, shown(m_package.runs[run].layer), m_package.runs[run].text.size());
+	if (false == m_readOnly.empty())
+		text += std::format("read only: {}\n", m_readOnly);
+	return text;
+}
+
+std::string Document::Describe() const {
+	if (m_kind == FileKind::package && m_openedRegion.has_value())
+		return describeOpenedRegion();
+	std::string text{std::format("file: {}\n", PathText(m_path))};
+	if (m_binary.has_value())
+		text += headerText(*m_binary);
+	switch (m_kind) {
+	case FileKind::package:
+		text += "kind: package file\n";
+		if (m_packageFile.version != 0)
+			text += describePackage();
+		break;
+	case FileKind::region:
+		text += std::format("kind: region file\nlayer: {}\nregion: {:016x}\nruns: {}\n", m_regionFile.surroundings ? "surroundings" : "logic", m_regionFile.region, m_regionFile.runs.size());
+		for (auto const &part : m_regionFile.runs)
+			text += std::format("  run {}  {}  {} bytes\n", part.index, shown(part.layer), part.text.size());
+		break;
+	case FileKind::stored:
+		text += std::format("kind: stored file\nname: {}\nsize: {} bytes, {} lines\n", shown(m_storedName), m_bytes.size(), lineCount(m_bytes));
+		break;
+	case FileKind::scenarioIndex:
+		text += std::format("kind: index of a scenario\nsize: {} bytes, {} lines\n", m_bytes.size(), lineCount(m_bytes));
+		break;
+	case FileKind::otherBinary:
+		text += "kind: a file of the binary form of another kind\n";
+		break;
+	case FileKind::text:
+		text += std::format("kind: text\nsize: {} bytes\n", m_bytes.size());
+		break;
+	}
+	if (false == m_problem.empty())
+		text += std::format("problem: {}\n", m_problem);
+	if (false == m_readOnly.empty())
+		text += std::format("read only: {}\n", m_readOnly);
+	return text;
+}
+
+std::string Document::Cat() const {
+	switch (m_kind) {
+	case FileKind::package:
+		if (m_openedRegion.has_value())
+			return NodeBytes(m_nodes[m_firstNode]);
+		return std::format("{}// the text the package stands for:\n{}", describePackage(), m_packageFile.header.stands_for);
+	case FileKind::region:
+		return world_source::RegionFileText(m_regionFile.runs);
+	case FileKind::stored:
+	case FileKind::scenarioIndex:
+	case FileKind::text:
+		return m_bytes;
+	case FileKind::otherBinary:
+		return Describe();
+	}
+	return {};
+}
+
+} // namespace package_tool

@@ -222,6 +222,9 @@ std::string StoredFileName(std::string const &sceneryFolder, std::string const &
 std::string StoreFile(std::string const &path, std::string_view name, std::string_view bytes, write_counts &counts);
 // the bytes of the file its stored file (Path) holds; false if there's none, or it can't be read
 bool ReadStoredFile(std::string const &path, std::string &bytes);
+// the name and the bytes of the file a stored file holds, from the bytes of the stored file. returns the empty string on success, the
+// reason why it can't be read otherwise
+std::string UnpackStoredFile(std::string_view packed, std::string &name, std::string &bytes);
 
 // the text of the runs of one region (or of one tile of the surroundings), as its file holds them, and the runs back from such
 // texts, in their order
@@ -243,5 +246,38 @@ world_logic_cache::load_settings MapSettings();
 // their only source, read in place of them whatever its stamps (substitute()), and the compiler doesn't write it anew from a load
 // without them
 bool Standalone(package const &header);
+
+// the files of a package read from their bytes alone, for the tool which shows them and edits the runs (tools/package)
+
+// whether a line of the text starts with the mark of the runs (//$x), which a run of a package can't hold: read from the text form,
+// the line would be taken for the start of a run
+bool HoldsRunMark(std::string_view text);
+// what a package file of either form says: the header as read_header() gives it (the text it stands for of the binary form only, a
+// file of its own in the text form), its version, the count of its runs and the files of its regions
+struct PackageFile {
+	package header;
+	int version{0};
+	std::uint64_t runs{0};
+	std::vector<std::string> regions;
+};
+// returns the empty string on success, the reason why the bytes can't be read otherwise
+std::string ReadPackageFile(std::string_view bytes, PackageFile &result);
+// a run of a region file: its place in the order of the package, the file of the map it was read from (run::layer) and its text
+struct RegionRun {
+	std::size_t index{0};
+	std::string layer;
+	std::string text;
+};
+// a region file: of the surroundings or the logic, the region (or the tile), and its runs in their order. the binary form holds the
+// region; the text form doesn't, its name does
+struct RegionFile {
+	bool surroundings{false};
+	std::uint64_t region{0};
+	std::vector<RegionRun> runs;
+};
+// the runs of the bytes of a region file of either form. returns the empty string on success, the reason why it can't be read otherwise
+std::string ReadRegionFile(std::string bytes, RegionFile &result);
+// the runs as the region file of the text form holds them, each after its mark line
+std::string RegionFileText(std::vector<RegionRun> const &runs);
 
 } // namespace world_source

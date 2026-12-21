@@ -1,0 +1,171 @@
+/*
+This Source Code Form is subject to the
+terms of the Mozilla Public License, v.
+2.0. If a copy of the MPL was not
+distributed with this file, You can
+obtain one at
+http://mozilla.org/MPL/2.0/.
+*/
+
+#include "stdafx.h"
+#include "tools/package/packagecommands.h"
+
+#include <algorithm>
+#include <cstddef>
+#include <exception>
+#include <format>
+#include <string_view>
+#include <system_error>
+
+#include "tools/package/packagedocument.h"
+#include "world/worldsource.h"
+
+namespace package_tool {
+
+namespace {
+
+namespace fs = std::filesystem;
+
+// what makes the text form of a package unable to hold its runs: a line of a run starting with the mark of the runs, or a run which
+// doesn't end with a line end ahead of another run of its region file, which would then start inside its last line
+std::string textFormRefusal(world_source::package const &package) {
+	for (std::size_t index = 0; index < package.runs.size(); ++index) {
+		auto const &part{package.runs[index]};
+		if (world_source::HoldsRunMark(part.text))
+			return std::format("the run {} holds a line starting with //$x, which the text form takes for the start of a run", index);
+		if (part.layer.find('\n') != std::string::npos)
+			return std::format("the file of the map of the run {} holds a line end", index);
+		if (part.text.ends_with('\n') || part.text.empty())
+			continue;
+		auto const later{std::ranges::find_if(package.runs.begin() + static_cast<std::ptrdiff_t>(index) + 1, package.runs.end(),
+		                                      [&part](world_source::run const &other) { return other.region == part.region && other.surroundings == part.surroundings; })};
+		if (later != package.runs.end())
+			return std::format("the run {} doesn't end with a line end, and the text form would join it with the run after it", index);
+	}
+	return {};
+}
+
+// the package as read back from the folder written: the same runs and header, or the reason why not
+std::string checkWritten(fs::path const &folder, world_source::package const &written) {
+	world_source::package back;
+	if (auto const failure{world_source::ReadPackage(folder.string(), back)}; false == failure.empty())
+		return std::format("the package written can't be read back: {}", failure);
+	if (back.runs != written.runs || back.stands_for != written.stands_for || back.files != written.files || back.source != written.source || back.key != written.key)
+		return "the package written doesn't read back the same";
+	return {};
+}
+
+std::string convert(fs::path const &from, fs::path const &out, bool const binary) {
+	std::error_code error;
+	if (fs::exists(out, error) && fs::equivalent(from, out, error))
+		return "the folder written can't be the folder read";
+	if (false == fs::is_regular_file(from / "package.eu07", error))
+		return std::format("\"{}\" is not a package folder: it has no package.eu07", PathText(from));
+	world_source::package package;
+	if (auto const failure{world_source::ReadPackage(from.string(), package)}; false == failure.empty())
+		return std::format("\"{}\" can't be read: {}", PathText(from), failure);
+	if (package.binary == binary)
+		return std::format("\"{}\" is of the {} form already", PathText(from), binary ? "binary" : "text");
+	if (auto const failure{binary ? std::string{} : textFormRefusal(package)}; false == failure.empty())
+		return failure;
+	package.binary = binary;
+	if (auto const failure{world_source::write(out.string(), package)}; false == failure.empty())
+		return failure;
+	return checkWritten(out, package);
+}
+
+int fail(std::ostream &errors, std::string_view const text) {
+	errors << "eu07-package: " << text << '\n';
+	return 1;
+}
+
+int usage(std::ostream &errors) {
+	errors << HelpText();
+	return 2;
+}
+
+int show(std::vector<std::string> const &arguments, bool const cat, std::ostream &out, std::ostream &errors) {
+	if (arguments.size() != 2)
+		return usage(errors);
+	Document document;
+	if (auto const failure{document.Open(PathOf(arguments[1]))}; false == failure.empty())
+		return fail(errors, failure);
+	out << (cat ? document.Cat() : document.Describe());
+	return 0;
+}
+
+int convertCommand(std::vector<std::string> const &arguments, bool const binary, std::ostream &out, std::ostream &errors) {
+	if (arguments.size() != 3)
+		return usage(errors);
+	auto const from{PathOf(arguments[1])};
+	auto const to{PathOf(arguments[2])};
+	try {
+		auto const failure{binary ? PackPackage(from, to) : UnpackPackage(from, to)};
+		if (false == failure.empty())
+			return fail(errors, failure);
+	}
+	catch (std::exception const &failure) {
+		return fail(errors, failure.what());
+	}
+	out << std::format("{} \"{}\" into \"{}\".\n", binary ? "Packed" : "Unpacked", PathText(from), PathText(to));
+	return 0;
+}
+
+} // namespace
+
+fs::path PathOf(std::string const &argument) {
+	return fs::path{std::u8string{argument.begin(), argument.end()}};
+}
+
+std::string UnpackPackage(fs::path const &package, fs::path const &out) {
+	return convert(package, out, false);
+}
+
+std::string PackPackage(fs::path const &text, fs::path const &out) {
+	return convert(text, out, true);
+}
+
+std::string HelpText() {
+	return "eu07-package: shows and edits the files of the source of the world format of MaSzyna (.eu07; docs/world-format-eu07.md, section 13)\n"
+	       "\n"
+	       "  eu07-package [<file>]              the window: the tree of the file and its texts, a search, the runs of a package, a stored file\n"
+	       "                                     and the index of a scenario edited and saved (Ctrl+S) with the game's writer\n"
+	       "  eu07-package info <file>           what the file is and holds: its kind, the header of the binary form, what a package file says\n"
+	       "  eu07-package cat <file>            its text: of a package file what it says and the text it stands for, of a region file its runs\n"
+	       "                                     with their marks, of a stored file its bytes; for diffs (git: diff.eu07.textconv)\n"
+	       "  eu07-package unpack <package> <out>  the package (its folder) in the text form (versions 3 and 4) into the folder out\n"
+	       "  eu07-package pack <text> <out>     a package of the text form in the binary form (version 5): unpacked and packed, the same bytes\n"
+	       "  eu07-package --register            opens the files .eu07 with this program, for this user (HKCU\\Software\\Classes, Windows)\n"
+	       "  eu07-package --unregister          takes that back\n"
+	       "  eu07-package --help                this text\n"
+	       "\n"
+	       "A file is one of: package.eu07 of a package folder (binary or text), a region file (logic/*.eu07, surroundings/*.eu07), a stored\n"
+	       "file (source/files/**/*.eu07), the index of a scenario (source/*.scenario.eu07). A save keeps the files it replaces as .bak: those\n"
+	       "of a package in its folder backup/, the others beside them. Edits that would break the package are refused.\n";
+}
+
+std::optional<int> RunCommand(std::vector<std::string> const &arguments, fs::path const &program, std::ostream &out, std::ostream &errors) {
+	if (arguments.empty())
+		return std::nullopt;
+	auto const &command{arguments.front()};
+	if (command == "--help" || command == "-h" || command == "/?") {
+		out << HelpText();
+		return 0;
+	}
+	if (command == "info" || command == "cat")
+		return show(arguments, command == "cat", out, errors);
+	if (command == "unpack" || command == "pack")
+		return convertCommand(arguments, command == "pack", out, errors);
+	if (command == "--register" || command == "--unregister") {
+		auto const failure{command == "--register" ? RegisterAssociation(program) : UnregisterAssociation()};
+		if (false == failure.empty())
+			return fail(errors, failure);
+		out << (command == "--register" ? std::format("The files .eu07 open with \"{}\" now.\n", PathText(program)) : std::string{"The files .eu07 aren't opened with eu07-package any more.\n"});
+		return 0;
+	}
+	if (arguments.size() == 1 && false == command.starts_with("-"))
+		return std::nullopt;
+	return usage(errors);
+}
+
+} // namespace package_tool

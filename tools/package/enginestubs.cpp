@@ -1,0 +1,71 @@
+/*
+This Source Code Form is subject to the
+terms of the Mozilla Public License, v.
+2.0. If a copy of the MPL was not
+distributed with this file, You can
+obtain one at
+http://mozilla.org/MPL/2.0/.
+*/
+
+// what the reader and the writer of the packages in the core library (eu07_core) reach of the engine, which eu07-package doesn't run:
+// the settings at their defaults, the log to the error output, no scenery to report the includes to. as the stand-ins of the unit
+// tests (tests/unit/engine_stubs.cpp); when a change of the library makes the program fail to link, add the stand-in here
+
+#include "stdafx.h"
+#include "utilities/Globals.h"
+#include "utilities/Logs.h"
+#include "scene/scenelayers.h"
+#include "scene/scenenodegroups.h"
+
+#include <iostream>
+
+std::atomic<global_settings *> global_settings_detail::instance{nullptr}; // NOSONAR(cpp:S5421): set once, when the settings are made, so it can't be const
+
+global_settings &global_settings_detail::make() {
+	// the defaults, as before reading eu07.ini: a package is made and read with them (world_source::MapSettings())
+	static global_settings settings;
+	instance.store(&settings, std::memory_order_release); // NOSONAR(cpp:S8417): release publishes the made settings to the acquire load of GetGlobalSettings()
+	return settings;
+}
+
+// the lines of the log: the errors go to the error output (a package that can't be read says why), the rest nowhere
+void WriteLog(const char *str, logtype const, bool const isError) {
+	if (isError && str != nullptr)
+		std::cerr << str << '\n';
+}
+
+void WriteLog(const std::string &str, logtype const Type) {
+	WriteLog(str.c_str(), Type, false);
+}
+
+void ErrorLog(const std::string &str, logtype const Type) {
+	WriteLog(str.c_str(), Type, true);
+}
+
+// the scenery the parser reports its include directives to: none here
+namespace scene {
+
+node_groups Groups; // NOSONAR the engine's extern global, scene/scenenodegroups.h
+node_layers Layers; // NOSONAR the engine's extern global, scene/scenelayers.h
+
+group_handle node_groups::create(bool const) { // NOSONAR signature from scene/scenenodegroups.h
+	return null_handle;
+}
+
+group_handle node_groups::close() { // NOSONAR signature from scene/scenenodegroups.h
+	return null_handle;
+}
+
+layer_handle node_layers::open(std::string const &, include_site) { // NOSONAR signature from scene/scenelayers.h
+	return null_handle;
+}
+
+layer_handle node_layers::close() { // NOSONAR signature from scene/scenelayers.h
+	return null_handle;
+}
+
+void node_layers::instance_begin(std::string const &, source_span const &) { // NOSONAR signature from scene/scenelayers.h
+	// no layers here, so nothing to keep track of
+}
+
+} // namespace scene

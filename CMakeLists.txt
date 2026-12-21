@@ -1805,6 +1805,51 @@ if(WITH_TREEGEN)
 	set_target_properties(eu07_treegen PROPERTIES FOLDER "tools")
 endif()
 
+# eu07-package: shows and edits the files of the source of the world format, binary since version 5 of the package (tools/package;
+# docs/world-format-eu07.md, section 13). built with the game and shipped beside it. its library holds the document, the command
+# line and the window drawn with Dear ImGui, with the game's own reader and writer of the packages (eu07_core), and the unit tests
+# use it too; the program adds the window of the system (GLFW), drawn with OpenGL 1.1
+add_library(eu07_package_tool STATIC
+	"tools/package/packagedocument.cpp"
+	"tools/package/packagecommands.cpp"
+	"tools/package/packageassociation.cpp"
+	"tools/package/packagegui.cpp"
+	"${CMAKE_SOURCE_DIR}/imgui/imgui.cpp" "${CMAKE_SOURCE_DIR}/imgui/imgui_draw.cpp" "${CMAKE_SOURCE_DIR}/imgui/imgui_widgets.cpp"
+	"${CMAKE_SOURCE_DIR}/imgui/imgui_tables.cpp")
+target_link_libraries(eu07_package_tool PUBLIC eu07_core)
+if (WIN32)
+	target_link_libraries(eu07_package_tool PUBLIC advapi32 shell32)
+endif()
+set_target_properties(eu07_package_tool PROPERTIES ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib" FOLDER "tools")
+
+find_package(OpenGL REQUIRED)
+set(EU07_PACKAGE_SOURCES "tools/package/main.cpp" "tools/package/enginestubs.cpp" "${CMAKE_SOURCE_DIR}/imgui/imgui_impl_glfw.cpp")
+if (MSVC)
+	# the icon of the program and of the files .eu07 it opens; GLFW gives its windows the icon of this name
+	file(CONFIGURE OUTPUT "${CMAKE_BINARY_DIR}/eu07_package.rc" CONTENT "GLFW_ICON ICON \"${CMAKE_CURRENT_SOURCE_DIR}/eu07.ico\"\n" @ONLY)
+	list(APPEND EU07_PACKAGE_SOURCES "${CMAKE_BINARY_DIR}/eu07_package.rc")
+endif()
+# a program of the window (no console opens with it from the explorer), whose commands write to the console it was started from
+add_executable(eu07_package WIN32 ${EU07_PACKAGE_SOURCES})
+target_link_libraries(eu07_package PRIVATE eu07_package_tool OpenGL::GL)
+set_target_properties(eu07_package PROPERTIES
+	OUTPUT_NAME "eu07-package"
+	RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
+	PDB_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/pdb"
+	FOLDER "tools")
+if (MSVC)
+	target_link_options(eu07_package PRIVATE "/ENTRY:mainCRTStartup" "/PDBALTPATH:$<TARGET_PDB_FILE_NAME:eu07_package>")
+endif()
+if (USE_LTO)
+	set_property(TARGET eu07_package_tool eu07_package PROPERTY INTERPROCEDURAL_OPTIMIZATION_RELEASE TRUE)
+endif()
+if (UNIX AND NOT APPLE AND BUNDLE_RUNTIME_LIBS)
+	# the libraries the build copies beside the game, as the game finds them
+	set_target_properties(eu07_package PROPERTIES BUILD_WITH_INSTALL_RPATH TRUE INSTALL_RPATH "$ORIGIN")
+	target_link_options(eu07_package PRIVATE "LINKER:--disable-new-dtags")
+endif()
+add_dependencies(${PROJECT_NAME} eu07_package)
+
 if(WITH_TESTS)
 	enable_testing()
 	add_subdirectory(tests/unit)

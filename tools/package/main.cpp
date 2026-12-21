@@ -1,0 +1,322 @@
+/*
+This Source Code Form is subject to the
+terms of the Mozilla Public License, v.
+2.0. If a copy of the MPL was not
+distributed with this file, You can
+obtain one at
+http://mozilla.org/MPL/2.0/.
+*/
+
+// eu07-package: the window and the command line of the tool which shows and edits the files of the source of the world format
+// (tools/package/packagecommands.h). the window is GLFW and Dear ImGui drawn with OpenGL 1.1, which every driver has
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <format>
+#include <iostream>
+#include <optional>
+#include <string>
+#include <system_error>
+#include <vector>
+
+#ifdef _WIN32
+#define NOMINMAX
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <fcntl.h>
+#include <io.h>
+#include <shellapi.h>
+#endif
+
+#include <GLFW/glfw3.h>
+// utilities/parser.h, under the package headers, takes glm from stdafx.h, which this file doesn't include for its glad
+#include <glm/glm.hpp>
+
+#include "imgui/imgui.h"
+#include "imgui/imgui_impl_glfw.h"
+#include "tools/package/packagecommands.h"
+#include "tools/package/packagegui.h"
+
+#define STB_IMAGE_WRITE_IMPLEMENTATION
+#define STB_IMAGE_WRITE_STATIC
+#include "stb/stb_image_write.h"
+
+namespace {
+
+namespace fs = std::filesystem;
+
+std::string utf8(fs::path const &path) {
+	auto const text{path.u8string()};
+	return {text.begin(), text.end()};
+}
+
+#ifdef _WIN32
+
+std::vector<std::string> commandLine() {
+	auto count{0};
+	auto *const arguments{CommandLineToArgvW(GetCommandLineW(), &count)};
+	std::vector<std::string> result;
+	for (auto index{1}; index < count; ++index)
+		result.push_back(utf8(fs::path{arguments[index]}));
+	LocalFree(arguments);
+	return result;
+}
+
+fs::path programPath() {
+	std::wstring path(32768, L'\0');
+	path.resize(GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size())));
+	return fs::path{path};
+}
+
+// a program of the window has no console: its output goes to the console it was started from, unless it is redirected (a diff driver
+// reads it through a pipe). the bytes go out as they are, the line ends of a file included
+void attachConsole() {
+	if (GetFileType(GetStdHandle(STD_OUTPUT_HANDLE)) == FILE_TYPE_UNKNOWN && AttachConsole(ATTACH_PARENT_PROCESS)) {
+		static_cast<void>(std::freopen("CONOUT$", "w", stdout));
+		static_cast<void>(std::freopen("CONOUT$", "w", stderr));
+		SetConsoleOutputCP(CP_UTF8);
+	}
+	static_cast<void>(_setmode(_fileno(stdout), _O_BINARY));
+}
+
+#else
+
+std::vector<std::string> commandLine(int const count, char **arguments) {
+	return {arguments + 1, arguments + count};
+}
+
+fs::path programPath(char const *name) {
+	std::error_code error;
+	auto path{fs::read_symlink("/proc/self/exe", error)};
+	return error ? fs::absolute(fs::path{name}, error) : path;
+}
+
+#endif
+
+// the font with the letters of the latin scripts of central europe: the game's, beside the program, else one of the system
+void loadFont(ImGuiIO &io, fs::path const &program, float const scale) {
+	static constexpr std::array<ImWchar, 13> ranges{0x0020, 0x017F, 0x02C7, 0x02DD, 0x2010, 0x203A, 0x20AC, 0x20AC, 0x2122, 0x2122, 0xFFFD, 0xFFFD, 0};
+	std::vector<fs::path> candidates{program.parent_path() / "fonts" / "dejavusansmono.ttf"};
+#ifdef _WIN32
+	if (auto const *const windows{std::getenv("WINDIR")}; windows != nullptr) {
+		candidates.push_back(fs::path{windows} / "Fonts" / "consola.ttf");
+		candidates.push_back(fs::path{windows} / "Fonts" / "cour.ttf");
+	}
+#else
+	candidates.emplace_back("/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf");
+	candidates.emplace_back("/usr/share/fonts/TTF/DejaVuSansMono.ttf");
+	candidates.emplace_back("/usr/share/fonts/dejavu-sans-mono-fonts/DejaVuSansMono.ttf");
+#endif
+	for (auto const &candidate : candidates) {
+		std::error_code error;
+		if (fs::is_regular_file(candidate, error) && io.Fonts->AddFontFromFileTTF(utf8(candidate).c_str(), 15.f * scale, nullptr, ranges.data()) != nullptr)
+			return;
+	}
+	ImFontConfig config;
+	config.SizePixels = 13.f * scale;
+	io.Fonts->AddFontDefault(&config);
+}
+
+GLuint uploadFont(ImGuiIO &io) {
+	unsigned char *pixels{nullptr};
+	auto width{0};
+	auto height{0};
+	io.Fonts->GetTexDataAsRGBA32(&pixels, &width, &height);
+	GLuint texture{0};
+	glGenTextures(1, &texture);
+	glBindTexture(GL_TEXTURE_2D, texture);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+	glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+	glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
+	io.Fonts->SetTexID(static_cast<ImTextureID>(texture));
+	return texture;
+}
+
+// the lists of the frame drawn with the arrays of OpenGL 1.1
+void render(ImDrawData const &data, int const width, int const height) {
+	glViewport(0, 0, width, height);
+	glClearColor(.1f, .1f, .11f, 1.f);
+	glClear(GL_COLOR_BUFFER_BIT);
+	glEnable(GL_BLEND);
+	glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+	glDisable(GL_CULL_FACE);
+	glDisable(GL_DEPTH_TEST);
+	glDisable(GL_LIGHTING);
+	glEnable(GL_SCISSOR_TEST);
+	glEnable(GL_TEXTURE_2D);
+	glEnableClientState(GL_VERTEX_ARRAY);
+	glEnableClientState(GL_TEXTURE_COORD_ARRAY);
+	glEnableClientState(GL_COLOR_ARRAY);
+	glMatrixMode(GL_PROJECTION);
+	glLoadIdentity();
+	glOrtho(data.DisplayPos.x, data.DisplayPos.x + data.DisplaySize.x, data.DisplayPos.y + data.DisplaySize.y, data.DisplayPos.y, -1.0, 1.0);
+	glMatrixMode(GL_MODELVIEW);
+	glLoadIdentity();
+	auto const scale{data.FramebufferScale};
+	for (auto const *const list : data.CmdLists) {
+		for (auto const &command : list->CmdBuffer) {
+			if (command.UserCallback != nullptr || command.ElemCount == 0)
+				continue;
+			auto const left{(command.ClipRect.x - data.DisplayPos.x) * scale.x};
+			auto const top{(command.ClipRect.y - data.DisplayPos.y) * scale.y};
+			auto const right{(command.ClipRect.z - data.DisplayPos.x) * scale.x};
+			auto const bottom{(command.ClipRect.w - data.DisplayPos.y) * scale.y};
+			if (right <= left || bottom <= top)
+				continue;
+			glScissor(static_cast<GLint>(left), static_cast<GLint>(static_cast<float>(height) - bottom), static_cast<GLsizei>(right - left), static_cast<GLsizei>(bottom - top));
+			auto const *const vertices{list->VtxBuffer.Data + command.VtxOffset};
+			glVertexPointer(2, GL_FLOAT, sizeof(ImDrawVert), &vertices->pos);
+			glTexCoordPointer(2, GL_FLOAT, sizeof(ImDrawVert), &vertices->uv);
+			glColorPointer(4, GL_UNSIGNED_BYTE, sizeof(ImDrawVert), &vertices->col);
+			glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(command.GetTexID()));
+			glDrawElements(GL_TRIANGLES, static_cast<GLsizei>(command.ElemCount), sizeof(ImDrawIdx) == 2 ? GL_UNSIGNED_SHORT : GL_UNSIGNED_INT, list->IdxBuffer.Data + command.IdxOffset);
+		}
+	}
+	glDisable(GL_SCISSOR_TEST);
+}
+
+// the back buffer of the frame drawn, as a PNG: for the screenshots of a test (EU07_PACKAGE_SCREENSHOT)
+bool writeScreenshot(fs::path const &file, int const width, int const height) {
+	std::vector<unsigned char> pixels(static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4);
+	glReadBuffer(GL_BACK);
+	glPixelStorei(GL_PACK_ALIGNMENT, 1);
+	glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+	stbi_flip_vertically_on_write(1);
+	return stbi_write_png(file.string().c_str(), width, height, 4, pixels.data(), width * 4) != 0;
+}
+
+std::optional<std::string> environment(char const *name) {
+	auto const *const value{std::getenv(name)};
+	return value != nullptr && *value != '\0' ? std::optional<std::string>{value} : std::nullopt;
+}
+
+// the files dropped on the window, into the list the window points to, which the loop of the frames opens
+void drop(GLFWwindow *handle, int const count, char const **paths) {
+	auto *const dropped{static_cast<std::vector<fs::path> *>(glfwGetWindowUserPointer(handle))};
+	for (auto index{0}; index < count; ++index)
+		dropped->push_back(package_tool::PathOf(paths[index]));
+}
+
+// what a test asks of the window before its screenshot: the node to select, the text to look for, the editing of the node
+void prepareScreenshot(package_tool::Window &window) {
+	if (auto const select{environment("EU07_PACKAGE_SELECT")}; select.has_value())
+		window.Select(window.FindNode(*select));
+	if (auto const search{environment("EU07_PACKAGE_SEARCH")}; search.has_value())
+		window.Search(*search);
+	if (environment("EU07_PACKAGE_EDIT").has_value())
+		window.BeginEdit();
+}
+
+std::string title(package_tool::Window const &window) {
+	if (false == window.HasDocument())
+		return "eu07-package";
+	auto const &document{window.CurrentDocument()};
+	return std::format("{}{} - eu07-package", document.Dirty() ? "* " : "", utf8(document.Path().filename()));
+}
+
+int runWindow(std::optional<fs::path> const &file, fs::path const &program) {
+	if (glfwInit() == GLFW_FALSE) {
+		std::cerr << "eu07-package: the window can't be opened (GLFW)\n";
+		return 1;
+	}
+	auto const screenshot{environment("EU07_PACKAGE_SCREENSHOT")};
+	glfwWindowHint(GLFW_SCALE_TO_MONITOR, GLFW_TRUE);
+	// a test's screenshot doesn't take the focus from what the user does
+	if (screenshot.has_value())
+		glfwWindowHint(GLFW_FOCUS_ON_SHOW, GLFW_FALSE);
+	auto *const handle{glfwCreateWindow(1280, 800, "eu07-package", nullptr, nullptr)};
+	if (handle == nullptr) {
+		glfwTerminate();
+		std::cerr << "eu07-package: the window can't be opened (OpenGL)\n";
+		return 1;
+	}
+	glfwMakeContextCurrent(handle);
+	glfwSwapInterval(1);
+	std::vector<fs::path> dropped;
+	glfwSetWindowUserPointer(handle, &dropped);
+	glfwSetDropCallback(handle, drop);
+	auto scale{1.f};
+	glfwGetWindowContentScale(handle, &scale, nullptr);
+	ImGui::CreateContext();
+	auto &io{ImGui::GetIO()};
+	io.IniFilename = nullptr;
+	io.BackendFlags |= ImGuiBackendFlags_RendererHasVtxOffset;
+	ImGui::StyleColorsDark();
+	ImGui::GetStyle().ScaleAllSizes(scale);
+	loadFont(io, program, scale);
+	ImGui_ImplGlfw_InitForOpenGL(handle, true);
+	auto const font{uploadFont(io)};
+	package_tool::Window window;
+	if (file.has_value())
+		window.Open(*file);
+	if (screenshot.has_value()) {
+		// the pointer of the user, wherever it is, doesn't hover over the window shot
+		io.ConfigFlags |= ImGuiConfigFlags_NoMouse;
+		prepareScreenshot(window);
+	}
+	auto frame{0};
+	std::string shownTitle;
+	auto result{0};
+	while (true) {
+		if (glfwWindowShouldClose(handle) != 0 && window.RequestClose())
+			break;
+		glfwSetWindowShouldClose(handle, GLFW_FALSE);
+		if (window.CloseConfirmed())
+			break;
+		if (screenshot.has_value())
+			glfwPollEvents();
+		else
+			glfwWaitEventsTimeout(.5);
+		for (auto const &path : dropped)
+			window.Open(path);
+		dropped.clear();
+		ImGui_ImplGlfw_NewFrame();
+		ImGui::NewFrame();
+		window.Draw();
+		ImGui::Render();
+		auto width{0};
+		auto height{0};
+		glfwGetFramebufferSize(handle, &width, &height);
+		render(*ImGui::GetDrawData(), width, height);
+		// a few frames first, which the layout of the tables and the scrolling settle in
+		if (screenshot.has_value() && ++frame == 6) {
+			result = writeScreenshot(package_tool::PathOf(*screenshot), width, height) ? 0 : 1;
+			break;
+		}
+		glfwSwapBuffers(handle);
+		if (auto const now{title(window)}; now != shownTitle) {
+			shownTitle = now;
+			glfwSetWindowTitle(handle, shownTitle.c_str());
+		}
+	}
+	glDeleteTextures(1, &font);
+	ImGui_ImplGlfw_Shutdown();
+	ImGui::DestroyContext();
+	glfwDestroyWindow(handle);
+	glfwTerminate();
+	return result;
+}
+
+} // namespace
+
+int main([[maybe_unused]] int count, [[maybe_unused]] char **arguments) {
+#ifdef _WIN32
+	auto const words{commandLine()};
+	auto const program{programPath()};
+	if (false == words.empty())
+		attachConsole();
+#else
+	auto const words{commandLine(count, arguments)};
+	auto const program{programPath(arguments[0])};
+#endif
+	if (auto const code{package_tool::RunCommand(words, program, std::cout, std::cerr)}; code.has_value()) {
+		std::cout.flush();
+		return *code;
+	}
+	return runWindow(words.empty() ? std::nullopt : std::optional<fs::path>{package_tool::PathOf(words.front())}, program);
+}
