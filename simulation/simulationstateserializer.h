@@ -82,6 +82,9 @@ struct deserializer_state {
 	world_logic_cache::KeptStatements kept;
 	std::vector<world_logic_cache::segment> segments;
 	std::vector<std::size_t> order;
+	// for each segment, the place in the order of the last statement replayed from it, after which its tape goes; npos for a segment
+	// with a statement of a region, which a region loaded later may replay
+	std::vector<std::size_t> lastReplayed;
 	std::size_t ordercursor { 0 };
 	std::size_t replaysegment { static_cast<std::size_t>( -1 ) };
 	parser_tape::reader replayer;
