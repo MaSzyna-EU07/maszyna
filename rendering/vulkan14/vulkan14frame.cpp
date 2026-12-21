@@ -752,6 +752,7 @@ bool vulkan14_renderer::Render()
 	scene.cabprobe.begin_frame(value);
 	scene.skyocclusion.begin_frame(value);
 	scene.snowwake.BeginFrame(value, slot);
+	scene.snowCells.BeginFrame(value);
 	if (scene.terrain)
 	{
 		// textures of new heightmap terrain layers go to the arrays the terrain shader reads them from
@@ -852,16 +853,18 @@ bool vulkan14_renderer::Render()
 		scene.images_ready = true;
 		std::vector const standins{scene.shadow_empty.get(),           scene.env_empty.get(),   scene.volume_empty.get(),   scene.cube_shadow_empty.get(),
 		                                          scene.headlight_shadow_empty.get(), scene.depth_empty.get(), scene.cabprobe_empty.get(), scene.skyocclusion_heights_empty.get(),
-		                                          scene.skyocclusion_empty.get(),     scene.snowwake_empty.get()};
+		                                          scene.skyocclusion_empty.get(),     scene.snowwake_empty.get(),  scene.snowCellsEmpty.get()};
 		std::vector<vk14::image_use> clears;
 		for (auto *image : standins)
 		{
 			clears.push_back(vk14::use_of(*image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_2_CLEAR_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT));
 		}
 		ctx.passes.begin_pass("frame setup", clears);
-		// the empty shadow maps hold the farthest depth, the empty images black
+		// the empty shadow maps hold the farthest depth, the empty images black, the empty cells of the snow a cell of nothing
+		// (no surface of the snow, no ceiling: snow.glsl)
 		VkClearDepthStencilValue const farthest{0.f, 0};
 		VkClearColorValue const black{{0.f, 0.f, 0.f, 0.f}};
+		VkClearColorValue const nocell{{-1.0e4f, 0.f, 1.0e4f, 0.f}};
 		std::vector<vk14::image_use> uses;
 		for (auto *image : standins)
 		{
@@ -872,7 +875,7 @@ bool vulkan14_renderer::Render()
 			}
 			else
 			{
-				m_commands->clear_color_image(image->handle(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &black, 1, &subresourceRange);
+				m_commands->clear_color_image(image->handle(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, (image == scene.snowCellsEmpty.get()) ? &nocell : &black, 1, &subresourceRange);
 			}
 			uses.push_back(vk14::use_of(*image, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, sampled_stage, sampled_access));
 		}
@@ -1002,6 +1005,11 @@ bool vulkan14_renderer::Render()
 	scene.skyocclusion.flush(m_commands);
 	// and the map of the haze of the snow, laid out with the weather block of the frame (update_weather())
 	scene.snowwake.Flush(m_commands);
+	// the drifts of the snow, from the maps as they are now and the weather block of the frame
+	if (simulation::is_ready && (false == Global.gfx_skiprendering))
+	{
+		updateSnow();
+	}
 	// the sleeper records of tracks out of sight for a while, and the records of the models drawn on their own
 	Expire_Indirect_Records();
 	// scenery lamps which get shadows in this frame. their maps hold the scenery as of the version of the instance records
@@ -2026,6 +2034,8 @@ void vulkan14_renderer::render_viewport(std::size_t const Index)
 	{
 		ctx.passes.begin_pass("grass");
 		render_grass(future);
+		ctx.passes.begin_pass("snow");
+		renderSnow(future);
 		renderInsectPlaces(future);
 	}
 	// the moths at the lamps, in every view which draws the scenery (as the swarms were models of it)
