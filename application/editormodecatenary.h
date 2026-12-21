@@ -535,7 +535,7 @@ struct catenary_editor
 	void catenary_apply_to(std::size_t Index, catenary_spot const &Spot);
 	void catenary_copy(std::vector<std::size_t> const &Targets);
 	bool catenary_copy_one(std::size_t Index);
-	void catenary_copy_compose(catenary_spot &Spot, catenary::suspension const &Current, std::size_t Index);
+	void catenary_copy_compose(catenary_spot &Spot, catenary::suspension const &Current, std::size_t Index) const;
 	bool catenary_propose_toward(bool &Toward);
 	void catenary_place(catenary_spot const &Spot);
 	void catenary_place_continue(std::string const &File, std::string const &Name);
@@ -602,7 +602,7 @@ struct catenary_editor
 	// the chain block of the poles page: what the next click does, end, anchor, go on from the selected pole
 	void render_catenary_chain_state();
 	void render_catenary_chain_from_pole();
-	void render_catenary_chain_issues();
+	void render_catenary_chain_issues() const;
 	void render_catenary_chain_anchor_here(catenary::chain const &Current);
 	void catenary_chain_apply(unsigned Fields);
 	void catenary_chain_take(std::size_t Chain);

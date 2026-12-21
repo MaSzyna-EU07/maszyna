@@ -3424,7 +3424,7 @@ bool catenary_editor::catenary_copy_one(std::size_t const Index)
 }
 
 // the pole of the spot put where the selected one's settings say, its own stagger kept
-void catenary_editor::catenary_copy_compose(catenary_spot &Spot, catenary::suspension const &Current, std::size_t const Index)
+void catenary_editor::catenary_copy_compose(catenary_spot &Spot, catenary::suspension const &Current, std::size_t const Index) const
 {
 	auto const &tool{m_catenary};
 	auto const right{right_of(Spot.forward) * static_cast<double>(Spot.side)};
@@ -10731,7 +10731,7 @@ void catenary_editor::render_catenary_chain_anchor_here(catenary::chain const &C
 
 
 // the chain being built against Iet-107, as it grows
-void catenary_editor::render_catenary_chain_issues()
+void catenary_editor::render_catenary_chain_issues() const
 {
 	auto const &tool{m_catenary};
 	auto const &report{catenary_chain_report(static_cast<std::size_t>(tool.chain))};
