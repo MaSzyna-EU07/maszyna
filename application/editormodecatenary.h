@@ -736,6 +736,22 @@ struct catenary_editor
 	void catenary_drag_update();
 	// the selected gantry anew: another beam, masts, turned around its middle (degrees), or square to the nearest track
 	void catenary_gantry_reshape(std::string const &Beam, double const Turn, bool const Square);
+	// the pieces of catenary_gantry_reshape
+	struct gantry_on_mast
+	{
+		std::size_t index;
+		catenary::suspension before;
+		glm::dvec3 mast; // the new place of its mast
+		double stagger;
+		bool toward;
+		bool curve;
+	};
+	void catenary_gantry_reshape_undo(std::vector<std::pair<std::size_t, catenary::gantry>> const &moves, double const Turn);
+	void catenary_gantry_mast_hanger(std::size_t const index, catenary::suspension const &data, catenary::gantry const &old, catenary::gantry const &after, std::vector<gantry_on_mast> &masted);
+	std::vector<gantry_on_mast> catenary_gantry_masted(std::vector<std::pair<std::size_t, catenary::gantry>> const &moves);
+	std::size_t catenary_gantry_remast(std::vector<gantry_on_mast> const &masted);
+	void catenary_gantry_panel_masts(catenary::gantry const &gantry, catenary::gantry &changed) const;
+	bool catenary_gantry_direction(glm::dvec3 const &first, glm::dvec3 const &second, double const Turn, bool const Square, glm::dvec2 &direction);
 	void catenary_release();
 	void catenary_gantry_hangers(std::size_t const Gantry, std::vector<std::pair<std::size_t, catenary::suspension>> &Hangers) const;
 	bool catenary_delete_selected();

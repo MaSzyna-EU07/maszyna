@@ -15793,135 +15793,103 @@ void catenary_editor::catenary_release()
 	tool.probed = false;
 }
 
-void catenary_editor::catenary_gantry_reshape(std::string const &Beam, double const Turn, bool const Square)
+namespace
+{
+using gantry_moves = std::vector<std::pair<std::size_t, catenary::gantry>>;
+
+// the direction of the track nearest to the middle of a gantry (zero: no track near it)
+glm::dvec2 gantry_track_along(glm::dvec2 const &middle)
+{
+	auto best{std::numeric_limits<double>::max()};
+	glm::dvec2 along{0.0};
+	for (auto *track : simulation::Paths.sequence())
+	{
+		if (track == nullptr || track->m_editorremoved || track->m_paths.empty())
+			continue;
+		for (int path = 0; path < static_cast<int>(track->m_paths.size()); ++path)
+		{
+			bezier const curve{track->m_paths[path]};
+			glm::dvec3 const probe{middle.x, 0.0, middle.y};
+			if (geometry::plan_distance(curve.point(0.5), probe) > curve.plan_length() * 0.5 + std::min(best, 60.0))
+				continue;
+			auto const parameter{nearest_parameter(*track, path, probe)};
+			auto const distance{geometry::plan_distance(curve.point(parameter), probe)};
+			if (distance < best)
+			{
+				best = distance;
+				along = forward_at(*track, path, parameter);
+			}
+		}
+	}
+	return along;
+}
+
+// turned or squared: the whole gantry around its middle, by the angle this span turns
+gantry_moves gantry_turned(std::vector<std::size_t> const &group, glm::dvec2 const &before, glm::dvec2 const &after)
+{
+	gantry_moves moves;
+	auto const angle{std::atan2(before.x * after.y - before.y * after.x, glm::dot(before, after))};
+	// around the first mast of the gantry: the first mast of its first span (they're all in one line, at one angle)
+	auto const firstspan{*std::ranges::min_element(group)};
+	glm::dvec2 const pivot{catenary_gantry_get(firstspan)->points[0][0], catenary_gantry_get(firstspan)->points[0][2]};
+	auto const c{std::cos(angle)};
+	auto const si{std::sin(angle)};
+	for (auto const span : group)
+	{
+		auto turned{*catenary_gantry_get(span)};
+		for (auto &point : turned.points)
+		{
+			glm::dvec2 const p{point[0] - pivot.x, point[2] - pivot.y};
+			point[0] = pivot.x + p.x * c - p.y * si;
+			point[2] = pivot.y + p.x * si + p.y * c;
+		}
+		moves.emplace_back(span, turned);
+	}
+	return moves;
+}
+
+// the spans joined at a mast which moved, and everything joined with them except through the selected span, go with it
+void gantry_shift_joined(std::size_t const other, std::size_t const selected, glm::dvec2 const &shift, gantry_moves &moves)
+{
+	for (auto const span : gantry_group(other, selected))
+	{
+		if (std::any_of(moves.begin(), moves.end(), [span](auto const &Move) { return Move.first == span; }))
+			continue;
+		auto shifted{*catenary_gantry_get(span)};
+		for (auto &point : shifted.points)
+		{
+			point[0] += shift.x;
+			point[2] += shift.y;
+		}
+		moves.emplace_back(span, shifted);
+	}
+}
+
+// another beam or masts: the spans beyond a mast which moved go with it
+gantry_moves gantry_shifted(std::size_t const selected, catenary::gantry const &gantry, catenary::gantry const &changed)
+{
+	gantry_moves moves;
+	moves.emplace_back(selected, changed);
+	for (int k = 0; k < 2; ++k)
+	{
+		glm::dvec2 const shift{changed.points[k][0] - gantry.points[k][0], changed.points[k][2] - gantry.points[k][2]};
+		if (glm::length(shift) < 1e-4)
+			continue;
+		// the spans joined at this mast, and everything joined with them except through this span
+		for (std::size_t other = 0; other < catenary_gantry_size(); ++other)
+		{
+			if (auto const *candidate{catenary_gantry_get(other)}; candidate == nullptr || other == selected || false == (same_mast(candidate->points[0], gantry.points[k]) || same_mast(candidate->points[1], gantry.points[k])))
+				continue;
+			gantry_shift_joined(other, selected, shift, moves);
+		}
+	}
+	return moves;
+}
+} // namespace
+
+void catenary_editor::catenary_gantry_reshape_undo(std::vector<std::pair<std::size_t, catenary::gantry>> const &moves, double const Turn)
 {
 	auto &tool{m_catenary};
-	auto const *catalog{catenary_scene_catalog()};
-	auto const *gantry{tool.gantry_selected >= 0 ? catenary_gantry_get(static_cast<std::size_t>(tool.gantry_selected)) : nullptr};
-	if (catalog == nullptr || gantry == nullptr)
-		return;
-	auto changed{*gantry};
-	if (false == Beam.empty())
-		changed.beam = Beam;
-	if (false == tool.masts.empty() && Beam.empty() && Turn == 0.0 && false == Square)
-	{
-		// the masts chosen in the panel
-		changed.masts[0] = tool.masts[std::clamp(tool.mast_first, 0, static_cast<int>(tool.masts.size()) - 1)];
-		if (false == gantry->masts[1].empty())
-			changed.masts[1] = tool.masts[std::clamp(tool.mast_second, 0, static_cast<int>(tool.masts.size()) - 1)];
-	}
-	auto const single{changed.masts[1].empty()};
-	auto const *beam{catalog->beam(changed.beam)};
-	auto const *a{catalog->mast(changed.masts[0])};
-	auto const *b{single ? nullptr : catalog->mast(changed.masts[1])};
-	if (beam == nullptr || a == nullptr || (b == nullptr && false == single))
-		return;
-	glm::dvec3 const first{gantry->points[0][0], gantry->points[0][1], gantry->points[0][2]};
-	glm::dvec3 const second{gantry->points[1][0], gantry->points[1][1], gantry->points[1][2]};
-	auto direction{plan_of(second) - plan_of(first)};
-	direction = glm::length(direction) > 1e-6 ? glm::normalize(direction) : glm::dvec2{1.0, 0.0};
-	auto const middle{0.5 * (plan_of(first) + plan_of(second))};
-	if (Turn != 0.0)
-	{
-		auto const angle{glm::radians(Turn)};
-		direction = {direction.x * std::cos(angle) - direction.y * std::sin(angle), direction.x * std::sin(angle) + direction.y * std::cos(angle)};
-	}
-	if (Square)
-	{
-		// square to the track nearest to the middle of the gantry
-		auto best{std::numeric_limits<double>::max()};
-		glm::dvec2 along{0.0};
-		for (auto *track : simulation::Paths.sequence())
-		{
-			if (track == nullptr || track->m_editorremoved || track->m_paths.empty())
-				continue;
-			for (int path = 0; path < static_cast<int>(track->m_paths.size()); ++path)
-			{
-				bezier const curve{track->m_paths[path]};
-				glm::dvec3 const probe{middle.x, 0.0, middle.y};
-				if (geometry::plan_distance(curve.point(0.5), probe) > curve.plan_length() * 0.5 + std::min(best, 60.0))
-					continue;
-				auto const parameter{nearest_parameter(*track, path, probe)};
-				auto const distance{geometry::plan_distance(curve.point(parameter), probe)};
-				if (distance < best)
-				{
-					best = distance;
-					along = forward_at(*track, path, parameter);
-				}
-			}
-		}
-		if (glm::length(along) < 0.5)
-		{
-			tool.status = STR("No track near the gantry");
-			return;
-		}
-		auto const across{right_of(along)};
-		direction = glm::dot(across, direction) >= 0.0 ? across : -across;
-	}
-	// a single element: the tip point at its length from the face of the mast (only its direction matters)
-	auto const spacing{single ? beam->span + a->offset : catenary::gantry_spacing(*beam, *a, *b)};
-	// turned or squared: around its first mast (the gantry is set out from it on the ground); a new beam or masts: the first mast stays
-	glm::dvec2 const start{plan_of(first)};
-	auto const end{start + direction * spacing};
-	changed.points[0][0] = start.x;
-	changed.points[0][2] = start.y;
-	changed.points[1][0] = end.x;
-	changed.points[1][2] = end.y;
-	auto const selected{static_cast<std::size_t>(tool.gantry_selected)};
-	// the new places of the spans: this one, and in a gantry of many spans the others joined with it
-	std::vector<std::pair<std::size_t, catenary::gantry>> moves;
-	if (auto const group{gantry_group(selected)}; group.size() > 1 && (Turn != 0.0 || Square))
-	{
-		// turned or squared: the whole gantry around its middle, by the angle this span turns
-		auto const before{plan_of(second) - plan_of(first)};
-		auto const after{direction};
-		auto const angle{std::atan2(before.x * after.y - before.y * after.x, glm::dot(before, after))};
-		// around the first mast of the gantry: the first mast of its first span (they're all in one line, at one angle)
-		auto const firstspan{*std::ranges::min_element(group)};
-		glm::dvec2 const pivot{catenary_gantry_get(firstspan)->points[0][0], catenary_gantry_get(firstspan)->points[0][2]};
-		auto const c{std::cos(angle)};
-		auto const si{std::sin(angle)};
-		for (auto const span : group)
-		{
-			auto turned{*catenary_gantry_get(span)};
-			for (auto &point : turned.points)
-			{
-				glm::dvec2 const p{point[0] - pivot.x, point[2] - pivot.y};
-				point[0] = pivot.x + p.x * c - p.y * si;
-				point[2] = pivot.y + p.x * si + p.y * c;
-			}
-			moves.emplace_back(span, turned);
-		}
-	}
-	else
-	{
-		moves.emplace_back(selected, changed);
-		// another beam or masts: the spans beyond a mast which moved go with it
-		for (int k = 0; k < 2; ++k)
-		{
-			glm::dvec2 const shift{changed.points[k][0] - gantry->points[k][0], changed.points[k][2] - gantry->points[k][2]};
-			if (glm::length(shift) < 1e-4)
-				continue;
-			// the spans joined at this mast, and everything joined with them except through this span
-			for (std::size_t other = 0; other < catenary_gantry_size(); ++other)
-			{
-				if (auto const *candidate{catenary_gantry_get(other)}; candidate == nullptr || other == selected || false == (same_mast(candidate->points[0], gantry->points[k]) || same_mast(candidate->points[1], gantry->points[k])))
-					continue;
-				for (auto const span : gantry_group(other, selected))
-				{
-					if (std::any_of(moves.begin(), moves.end(), [span](auto const &Move) { return Move.first == span; }))
-						continue;
-					auto shifted{*catenary_gantry_get(span)};
-					for (auto &point : shifted.points)
-					{
-						point[0] += shift.x;
-						point[2] += shift.y;
-					}
-					moves.emplace_back(span, shifted);
-				}
-			}
-		}
-	}
 	// turning in small steps is taken back at once
 	auto const ongoing{false == tool.undo.empty() && tool.undo.back().group == tool.turn_group && tool.turn_gantry == tool.gantry_selected};
 	if (Turn == 0.0 || false == ongoing)
@@ -15940,17 +15908,31 @@ void catenary_editor::catenary_gantry_reshape(std::string const &Beam, double co
 			tool.undo.push_back(change);
 		}
 	}
-	// the cantilevers on the masts (not the drops on the beam) of the spans moved: where each stands, and its stagger, before
-	struct on_mast
+}
+
+// a cantilever on a mast which moved: where it stands, and its stagger, before
+void catenary_editor::catenary_gantry_mast_hanger(std::size_t const index, catenary::suspension const &data, catenary::gantry const &old, catenary::gantry const &after, std::vector<gantry_on_mast> &masted)
+{
+	for (int k = 0; k < 2; ++k)
 	{
-		std::size_t index;
-		catenary::suspension before;
-		glm::dvec3 mast; // the new place of its mast
-		double stagger;
-		bool toward;
-		bool curve;
-	};
-	std::vector<on_mast> masted;
+		if (old.masts[k] != data.pole_type || glm::length(plan_of(glm::dvec3{data.pole[0], 0.0, data.pole[2]}) - plan_of(glm::dvec3{old.points[k][0], 0.0, old.points[k][2]})) >= 0.1)
+			continue;
+		glm::dvec3 const now{after.points[k][0], after.points[k][1], after.points[k][2]};
+		if (glm::length(plan_of(now) - plan_of(glm::dvec3{old.points[k][0], 0.0, old.points[k][2]})) < 1e-4)
+			break; // this mast stays: so does its cantilever
+		auto const *spot{catenary_spot_of(index)};
+		double offset{0.0};
+		if (spot != nullptr && stagger_of(index, offset))
+			masted.push_back({index, data, now, std::abs(offset), std::abs(offset) < 0.01 ? spot->toward : offset > 0.0, spot->curve});
+		break;
+	}
+}
+
+// the cantilevers on the masts (not the drops on the beam) of the spans moved: where each stands, and its stagger, before
+std::vector<catenary_editor::gantry_on_mast> catenary_editor::catenary_gantry_masted(std::vector<std::pair<std::size_t, catenary::gantry>> const &moves)
+{
+	auto const *catalog{catenary_scene_catalog()};
+	std::vector<gantry_on_mast> masted;
 	for (auto const &[span, after] : moves)
 	{
 		std::vector<std::pair<std::size_t, catenary::suspension>> hangers;
@@ -15959,35 +15941,19 @@ void catenary_editor::catenary_gantry_reshape(std::string const &Beam, double co
 		for (auto const &[index, data] : hangers)
 		{
 			auto const *pole{catalog->pole(data.pole_type)};
-			if (old == nullptr || pole == nullptr || false == pole->gantry || std::any_of(masted.begin(), masted.end(), [index](on_mast const &Item) { return Item.index == index; }))
+			if (old == nullptr || pole == nullptr || false == pole->gantry || std::any_of(masted.begin(), masted.end(), [index](gantry_on_mast const &Item) { return Item.index == index; }))
 				continue;
-			for (int k = 0; k < 2; ++k)
-			{
-				if (old->masts[k] != data.pole_type || glm::length(plan_of(glm::dvec3{data.pole[0], 0.0, data.pole[2]}) - plan_of(glm::dvec3{old->points[k][0], 0.0, old->points[k][2]})) >= 0.1)
-					continue;
-				glm::dvec3 const now{after.points[k][0], after.points[k][1], after.points[k][2]};
-				if (glm::length(plan_of(now) - plan_of(glm::dvec3{old->points[k][0], 0.0, old->points[k][2]})) < 1e-4)
-					break; // this mast stays: so does its cantilever
-				auto const *spot{catenary_spot_of(index)};
-				double offset{0.0};
-				if (spot != nullptr && stagger_of(index, offset))
-					masted.push_back({index, data, now, std::abs(offset), std::abs(offset) < 0.01 ? spot->toward : offset > 0.0, spot->curve});
-				break;
-			}
+			catenary_gantry_mast_hanger(index, data, *old, after, masted);
 		}
 	}
-	std::vector<std::size_t> spans;
-	for (auto const &move : moves)
-		spans.push_back(move.first);
-	auto const drops{catenary_drops_of(spans)};
-	for (auto const &move : moves)
-		catenary_gantry_update(move.first, move.second);
-	tool.status = format(STR_C("Gantry %s: beam %s, masts %.3f m apart"), changed.name.c_str(), changed.beam.c_str(), spacing);
-	// the drops stay by their tracks, on the beam where it is now
-	if (auto const lost{catenary_drops_hang(drops, tool.group, false)}; lost > 0)
-		tool.status += ". " + format(STR_C("Drops the beam isn't over any more, left where they were: %d"), static_cast<int>(lost));
-	// the cantilevers go with their masts and reach the wires from there again: the card from the new distance to the track,
-	// the stagger as it was
+	return masted;
+}
+
+// the cantilevers go with their masts and reach the wires from there again: the card from the new distance to the track,
+// the stagger as it was; how many have no card from there
+std::size_t catenary_editor::catenary_gantry_remast(std::vector<gantry_on_mast> const &masted)
+{
+	auto &tool{m_catenary};
 	std::size_t refused{0};
 	for (auto const &item : masted)
 	{
@@ -16006,6 +15972,98 @@ void catenary_editor::catenary_gantry_reshape(std::string const &Beam, double co
 			++refused;
 		}
 	}
+	return refused;
+}
+
+// the masts chosen in the panel
+void catenary_editor::catenary_gantry_panel_masts(catenary::gantry const &gantry, catenary::gantry &changed) const
+{
+	auto const &tool{m_catenary};
+	changed.masts[0] = tool.masts[std::clamp(tool.mast_first, 0, static_cast<int>(tool.masts.size()) - 1)];
+	if (false == gantry.masts[1].empty())
+		changed.masts[1] = tool.masts[std::clamp(tool.mast_second, 0, static_cast<int>(tool.masts.size()) - 1)];
+}
+
+// the new direction of the gantry: turned, or square to the track nearest to its middle; false - no track near it
+bool catenary_editor::catenary_gantry_direction(glm::dvec3 const &first, glm::dvec3 const &second, double const Turn, bool const Square, glm::dvec2 &direction)
+{
+	auto &tool{m_catenary};
+	direction = plan_of(second) - plan_of(first);
+	direction = glm::length(direction) > 1e-6 ? glm::normalize(direction) : glm::dvec2{1.0, 0.0};
+	auto const middle{0.5 * (plan_of(first) + plan_of(second))};
+	if (Turn != 0.0)
+	{
+		auto const angle{glm::radians(Turn)};
+		direction = {direction.x * std::cos(angle) - direction.y * std::sin(angle), direction.x * std::sin(angle) + direction.y * std::cos(angle)};
+	}
+	if (Square)
+	{
+		// square to the track nearest to the middle of the gantry
+		auto const along{gantry_track_along(middle)};
+		if (glm::length(along) < 0.5)
+		{
+			tool.status = STR("No track near the gantry");
+			return false;
+		}
+		auto const across{right_of(along)};
+		direction = glm::dot(across, direction) >= 0.0 ? across : -across;
+	}
+	return true;
+}
+
+void catenary_editor::catenary_gantry_reshape(std::string const &Beam, double const Turn, bool const Square)
+{
+	auto &tool{m_catenary};
+	auto const *catalog{catenary_scene_catalog()};
+	auto const *gantry{tool.gantry_selected >= 0 ? catenary_gantry_get(static_cast<std::size_t>(tool.gantry_selected)) : nullptr};
+	if (catalog == nullptr || gantry == nullptr)
+		return;
+	auto changed{*gantry};
+	if (false == Beam.empty())
+		changed.beam = Beam;
+	if (false == tool.masts.empty() && Beam.empty() && Turn == 0.0 && false == Square)
+		catenary_gantry_panel_masts(*gantry, changed);
+	auto const single{changed.masts[1].empty()};
+	auto const *beam{catalog->beam(changed.beam)};
+	auto const *a{catalog->mast(changed.masts[0])};
+	auto const *b{single ? nullptr : catalog->mast(changed.masts[1])};
+	if (beam == nullptr || a == nullptr || (b == nullptr && false == single))
+		return;
+	glm::dvec3 const first{gantry->points[0][0], gantry->points[0][1], gantry->points[0][2]};
+	glm::dvec3 const second{gantry->points[1][0], gantry->points[1][1], gantry->points[1][2]};
+	glm::dvec2 direction{0.0};
+	if (false == catenary_gantry_direction(first, second, Turn, Square, direction))
+		return;
+	// a single element: the tip point at its length from the face of the mast (only its direction matters)
+	auto const spacing{single ? beam->span + a->offset : catenary::gantry_spacing(*beam, *a, *b)};
+	// turned or squared: around its first mast (the gantry is set out from it on the ground); a new beam or masts: the first mast stays
+	glm::dvec2 const start{plan_of(first)};
+	auto const end{start + direction * spacing};
+	changed.points[0][0] = start.x;
+	changed.points[0][2] = start.y;
+	changed.points[1][0] = end.x;
+	changed.points[1][2] = end.y;
+	auto const selected{static_cast<std::size_t>(tool.gantry_selected)};
+	// the new places of the spans: this one, and in a gantry of many spans the others joined with it
+	std::vector<std::pair<std::size_t, catenary::gantry>> moves;
+	if (auto const group{gantry_group(selected)}; group.size() > 1 && (Turn != 0.0 || Square))
+		moves = gantry_turned(group, plan_of(second) - plan_of(first), direction);
+	else
+		moves = gantry_shifted(selected, *gantry, changed);
+	catenary_gantry_reshape_undo(moves, Turn);
+	// the cantilevers on the masts (not the drops on the beam) of the spans moved: where each stands, and its stagger, before
+	auto const masted{catenary_gantry_masted(moves)};
+	std::vector<std::size_t> spans;
+	for (auto const &move : moves)
+		spans.push_back(move.first);
+	auto const drops{catenary_drops_of(spans)};
+	for (auto const &move : moves)
+		catenary_gantry_update(move.first, move.second);
+	tool.status = format(STR_C("Gantry %s: beam %s, masts %.3f m apart"), changed.name.c_str(), changed.beam.c_str(), spacing);
+	// the drops stay by their tracks, on the beam where it is now
+	if (auto const lost{catenary_drops_hang(drops, tool.group, false)}; lost > 0)
+		tool.status += ". " + format(STR_C("Drops the beam isn't over any more, left where they were: %d"), static_cast<int>(lost));
+	auto const refused{catenary_gantry_remast(masted)};
 	if (refused > 0)
 		tool.status += ". " + format(STR_C("Cantilevers on the masts with no card for the new distance from the track, left where they were: %d"), static_cast<int>(refused));
 }
