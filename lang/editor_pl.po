@@ -21027,6 +21027,7 @@ msgstr "LPM maluje materiałem wybranym w palecie, Shift+LPM pierwszym materiał
 
 msgid "LMB grows the kind of grass chosen in the grass palette, Shift+LMB takes the grass away, Alt+LMB picks the kind under the cursor. In the tool options the grass can be grown along a path instead"
 msgstr "LPM wysiewa rodzaj trawy wybrany w palecie trawy, Shift+LPM usuwa trawę, Alt+LPM wybiera rodzaj spod kursora. W opcjach narzędzia trawę można zamiast tego wysiać wzdłuż ścieżki"
+
 msgid "Asking which counties lie under the area: %zu of %zu points, %zu counties"
 msgstr "Sprawdzanie, które powiaty leżą pod zasięgiem: %zu z %zu punktów, %zu powiatów"
 
@@ -21380,6 +21381,7 @@ msgstr "Roślinność"
 
 msgid "The window of TreeGenX: the trees of the generator planted on the scenery where the trees of the data of GUGiK (ZIELSKO) stand, with the species of the forest data and the kinds of place, or by a brush where the data don't reach"
 msgstr "Okno TreeGenX: drzewa generatora sadzone na scenerii tam, gdzie stoją drzewa z danych GUGiK (ZIELSKO), z gatunkami z danych leśnych i rodzajami miejsc, albo pędzlem tam, gdzie dane nie sięgają"
+
 msgid "The kind as it is built with these settings on an embankment 7 m high; drag to turn it round"
 msgstr "Ten rodzaj tak, jak powstanie z tymi ustawieniami na nasypie wysokim na 7 m; przeciągnij myszą, żeby go obrócić"
 
