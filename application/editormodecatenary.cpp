@@ -1638,6 +1638,20 @@ double circle_gap(bezier const &Curve, glm::dvec2 const &From, double const Radi
 	return glm::length(plan_of(Curve.point(At)) - From) - Radius;
 }
 
+// the crossing between two samples, by halving (40 steps); Before: the sample before it inside the circle
+double circle_root(bezier const &Curve, glm::dvec2 const &From, double const Radius, double low, double high, bool const Before)
+{
+	for (int i = 0; i < 40; ++i)
+	{
+		auto const middle{0.5 * (low + high)};
+		if ((circle_gap(Curve, From, Radius, middle) <= 0.0) == Before)
+			low = middle;
+		else
+			high = middle;
+	}
+	return 0.5 * (low + high);
+}
+
 // the parameters where the curve crosses the circle of the radius around From, in the order of the samples along it
 std::vector<double> circle_crossings(bezier const &Curve, glm::dvec2 const &From, double const Radius)
 {
@@ -1649,19 +1663,7 @@ std::vector<double> circle_crossings(bezier const &Curve, glm::dvec2 const &From
 		auto const t{static_cast<double>(k) / samples};
 		auto const current{circle_gap(Curve, From, Radius, t)};
 		if ((previous <= 0.0) != (current <= 0.0))
-		{
-			auto low{static_cast<double>(k - 1) / samples};
-			auto high{t};
-			for (int i = 0; i < 40; ++i)
-			{
-				auto const middle{0.5 * (low + high)};
-				if ((circle_gap(Curve, From, Radius, middle) <= 0.0) == (previous <= 0.0))
-					low = middle;
-				else
-					high = middle;
-			}
-			roots.push_back(0.5 * (low + high));
-		}
+			roots.push_back(circle_root(Curve, From, Radius, static_cast<double>(k - 1) / samples, t, previous <= 0.0));
 		previous = current;
 	}
 	return roots;
