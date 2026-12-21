@@ -647,32 +647,42 @@ std::string PatchPackage(world_source::package &package, std::vector<EditedFile>
 	return {};
 }
 
-std::string PatchPackages(std::string const &sceneryFolder, std::string_view const scenario, std::string_view const scenarioText, std::vector<EditedFile> const &files, world_logic_cache::load_settings const &settings, PatchCounts *counts) {
-	PatchCounts done;
+std::vector<std::string> ScenarioPackages(std::string const &sceneryFolder, std::string_view const scenarioText, std::string &Error) {
 	// the folders of the packages: those in the folder source/ which hold a package file, not looked into further
 	std::vector<std::string> folders;
 	std::error_code error;
 	std::filesystem::path const root{sceneryFolder + "source"};
+	// with their line ends as "\n", as the package holds the text of the scenario
+	auto const lfScenarioText{world_source::LfLineEnds(scenarioText)};
 	for (std::filesystem::recursive_directory_iterator entry{root, error}, end; false == static_cast<bool>(error) && entry != end; entry.increment(error)) {
 		if (false == entry->is_directory(error) || false == std::filesystem::is_regular_file(entry->path() / "package.eu07", error))
 			continue;
-		folders.push_back(entry->path().generic_string());
 		entry.disable_recursion_pending();
+		// a package of the scenario stands for a part of its text; one which isn't whole, or of another version, is made anew anyway
+		world_source::package package;
+		if (auto const folder{entry->path().generic_string()}; world_source::read_header(folder, package) && false == package.stands_for.empty() && lfScenarioText.find(world_source::LfLineEnds(package.stands_for)) != std::string::npos)
+			folders.push_back(folder);
 	}
 	if (error && error != std::errc::no_such_file_or_directory)
-		return std::format("the folder \"{}\" can't be read: {}", root.generic_string(), error.message());
+		Error = std::format("the folder \"{}\" can't be read: {}", root.generic_string(), error.message());
+	return folders;
+}
+
+std::string PatchPackages(std::string const &sceneryFolder, std::string_view const scenario, std::string_view const scenarioText, std::vector<EditedFile> const &files, world_logic_cache::load_settings const &settings, PatchCounts *counts) {
+	PatchCounts done;
+	std::string unread;
+	auto const folders{ScenarioPackages(sceneryFolder, scenarioText, unread)};
+	if (false == unread.empty())
+		return unread;
 	struct Patched {
 		std::string folder;
 		world_source::package package;
 		std::set<std::pair<bool, std::uint64_t>> regions;
 	};
 	std::vector<Patched> patched;
-	// with their line ends as "\n", as the package holds the text of the scenario
-	auto const lfScenarioText{world_source::LfLineEnds(scenarioText)};
 	for (auto const &folder : folders) {
 		world_source::package package;
-		// a package of the scenario stands for a part of its text; one which isn't whole, or of another version, is made anew anyway
-		if (false == world_source::read_header(folder, package) || package.stands_for.empty() || lfScenarioText.find(world_source::LfLineEnds(package.stands_for)) == std::string::npos)
+		if (false == world_source::read_header(folder, package))
 			continue;
 		if (false == Concerns(package, files, scenario)) {
 			++done.unchanged;
