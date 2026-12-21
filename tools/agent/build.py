@@ -26,7 +26,7 @@ NOT_A_PROBLEM = re.compile(r"(\b0 error|\b0 warning|errors?\.txt|error\.h\b|_err
 TESTS = re.compile(r"Unit tests:")
 # the report of a failed doctest check: "file.cpp(12): ERROR: CHECK( ... ) is NOT correct!", then its values
 DOCTEST = re.compile(r"\.(cpp|h)(\(\d+\)|:\d+):\s*(ERROR|FATAL ERROR):|^TEST CASE:")
-PROJECT_SUFFIX = re.compile(r"\s*\[[^\]]+\.vcxproj\]\s*$")
+PROJECT_SUFFIX = re.compile(r"\[[^\]]+\.vcxproj\]$")  # on a stripped line; the space before it goes with the strip after
 
 
 def read_cache(build_dir):
