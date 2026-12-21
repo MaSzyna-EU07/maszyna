@@ -346,7 +346,7 @@ void update_sparks( float const dt ) {
         item.age += dt;
         item.heat = std::max( 0.f, item.heat - dt / std::max( item.life, 0.05f ) );
     }
-    Sparks.erase(std::ranges::remove_if(Sparks, []( spark const &Item ) { return Item.age >= Item.life; }).begin(), Sparks.end());
+    std::erase_if( Sparks, []( spark const &Item ) { return Item.age >= Item.life; } );
 }
 
 } // namespace
