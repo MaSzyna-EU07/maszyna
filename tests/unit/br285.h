@@ -30,6 +30,19 @@ inline physics::br285::MainCircuit const &circuit_of(vehicle &Loco) {
 	return *main;
 }
 
+// the BR 285's own cooling of its engine (TraxxCooling:), which its circuit holds
+inline physics::br285::EngineCooling const &cooling_of(vehicle &Loco) {
+	return circuit_of(Loco).Cooling();
+}
+
+// the temperatures of its cooling set outright [deg C]: the water of the engine with its block, the oil, the water of
+// the second circuit, for a test in the conditions of a measurement
+inline void set_cooling(vehicle &Loco, double const Water, double const Oil, double const OilWater) {
+	auto *main{dynamic_cast<physics::br285::MainCircuit *>(Loco->DieselCircuitForTest())};
+	REQUIRE(main != nullptr);
+	main->SetCoolingForTest(Water, Oil, OilWater);
+}
+
 // the master controller where the game puts it as it makes a vehicle (vehicle/dynamic/lifecycle.cpp): at the position
 // of no effort. a vehicle of a test is made with it at 0, and starting it up puts it there to close the line breaker,
 // which on this controller is the full dynamic brake

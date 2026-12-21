@@ -123,7 +123,7 @@ physics::polach::Parameters physics::WheelsetAdhesion::Rail(double const Frictio
 		rail.mu0 = std::max(rail.mu0, std::min(rail.mu0 + config.sandMu0Add, config.dry.mu0));
 		if (Gain > 1.0)
 		{
-			// unless SandMu0Gain says by how much it helps any rail
+			// unless the gain says by how much it helps any rail
 			rail.mu0 = std::max(rail.mu0, without * Gain);
 		}
 	}

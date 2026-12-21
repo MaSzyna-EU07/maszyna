@@ -95,9 +95,9 @@ double physics::Vehicle::selectiveAuxiliaryPower(double const Rpm) const
 	{
 		power += circuit->ExciterPower();
 	}
-	if (dieselCooling.config.enabled)
+	if (auto const *cooling{CoolingInUse()})
 	{
-		power += dieselCooling.FanPower();
+		power += cooling->FanPower();
 	}
 	return power;
 }
@@ -106,8 +106,9 @@ void physics::Vehicle::selectiveEngineGuard()
 {
 	auto const &guard{engineGuard};
 	// the thermostatic relays of the water and the oil take the load off: the engine idles until they cool down
-	auto const water{dieselCooling.config.enabled ? dieselCooling.EngineWater() : diesel.heat.Twy};
-	auto const oil{dieselCooling.config.enabled ? dieselCooling.Oil() : diesel.heat.To};
+	auto const *cooling{CoolingInUse()};
+	auto const water{cooling != nullptr ? cooling->EngineWater() : diesel.heat.Twy};
+	auto const oil{cooling != nullptr ? cooling->Oil() : diesel.heat.To};
 	// picked up, they drop out LoadSheddingHysteresis under their temperatures
 	auto const margin{loadShed ? guard.loadOffHysteresis : 0.0};
 	loadShed = overTemperature(water, guard.waterLoadOff, margin) || overTemperature(oil, guard.oilLoadOff, margin);
@@ -138,7 +139,7 @@ bool physics::Vehicle::EmergencyExcitationSwitch(bool const State)
 
 bool physics::Vehicle::CoolingSwitch(CoolingSwitchKind const Which, bool const State)
 {
-	if (false == dieselCooling.config.enabled)
+	if (CoolingInUse() == nullptr)
 	{
 		return false;
 	}
@@ -196,6 +197,30 @@ void physics::Vehicle::shuntFieldRelaysType4(double const dt)
 	scndCtrlPos = shuntResistanceRelay.Update(inputs);
 }
 
+physics::EngineCooling const *physics::Vehicle::CoolingInUse() const
+{
+	if (auto const *const own{dieselMainCircuit ? dieselMainCircuit->OwnCooling() : nullptr})
+	{
+		return own;
+	}
+	return dieselCooling.config.enabled ? &dieselCooling : nullptr;
+}
+
+physics::EngineCooling *physics::Vehicle::coolingInUse()
+{
+	if (auto *const own{dieselMainCircuit ? dieselMainCircuit->OwnCooling() : nullptr})
+	{
+		return own;
+	}
+	return dieselCooling.config.enabled ? &dieselCooling : nullptr;
+}
+
+bool physics::Vehicle::heaterOwnPump() const
+{
+	auto const *const cooling{CoolingInUse()};
+	return cooling != nullptr && cooling->HeaterOwnPump();
+}
+
 // the cooling by the heat balance: the temperatures of the heat model taken from it, so the gauges, the thermostats and
 // the protections go by them
 void physics::Vehicle::heatBalanceCooling(double const dt)
@@ -203,7 +228,8 @@ void physics::Vehicle::heatBalanceCooling(double const dt)
 	auto const running{lineBreaker.IsClosed() && dieselGovernor.IsEngaged()};
 	auto const shaft{running ? 1000.0 * dieselGovernor.ShaftPower() : 0.0};
 	auto const fuel{running ? diesel.fuelConsumptionActual * DieselEngine::fuelDensity / 3600.0 : 0.0};
-	DieselCooling::Inputs const inputs{
+	auto *const cooling{coolingInUse()};
+	EngineCooling::Inputs const inputs{
 	    .fuel = fuel,
 	    .shaftPower = shaft,
 	    .engineRpm = 60.0 * enrot,
@@ -216,23 +242,23 @@ void physics::Vehicle::heatBalanceCooling(double const dt)
 	    // the cylinders of the shutters and of the coupling work on the air of the main reservoir through a reducing valve
 	    // to 0.575 MPa (A); under 3 bar they don't (Z)
 	    .air = air.MainReservoirPressure() >= 3.0,
-	    .heater = WaterHeater.is_active && (WaterPump.is_active || WaterHeater.config.own_pump),
+	    .heater = WaterHeater.is_active && (WaterPump.is_active || cooling->HeaterOwnPump()),
 	    .dt = dt,
-	    .ratedShaftPower = dieselCooling.config.chargeAirRise > 0.0 ? dieselGovernor.FullLoadPower(EngineMaxRPM()) : 0.0,
+	    .ratedShaftPower = cooling != &dieselCooling ? dieselGovernor.FullLoadPower(EngineMaxRPM()) : 0.0,
 	};
-	dieselCooling.Update(inputs);
+	cooling->Update(inputs);
 	auto &heat{diesel.heat};
 	heat.Te = Global.AirTemperature;
-	heat.Ts = static_cast<float>(dieselCooling.EngineWater());
-	heat.Twy = static_cast<float>(dieselCooling.EngineWater());
-	heat.Tsr = static_cast<float>(dieselCooling.EngineWater());
-	heat.To = static_cast<float>(dieselCooling.Oil());
-	heat.Twy2 = static_cast<float>(dieselCooling.OilWater());
-	heat.Tsr2 = static_cast<float>(dieselCooling.OilWater());
+	heat.Ts = static_cast<float>(cooling->EngineWater());
+	heat.Twy = static_cast<float>(cooling->EngineWater());
+	heat.Tsr = static_cast<float>(cooling->EngineWater());
+	heat.To = static_cast<float>(cooling->Oil());
+	heat.Twy2 = static_cast<float>(cooling->OilWater());
+	heat.Tsr2 = static_cast<float>(cooling->OilWater());
 	heat.temperatura1 = heat.Twy;
 	heat.temperatura2 = heat.Twy2;
-	heat.rpmw = static_cast<float>(dieselCooling.FanRpm());
+	heat.rpmw = static_cast<float>(cooling->FanRpm());
 	heat.rpmw2 = heat.rpmw;
-	heat.zaluzje1 = dieselCooling.EngineShutters();
-	heat.zaluzje2 = dieselCooling.OilShutters();
+	heat.zaluzje1 = cooling->EngineShutters();
+	heat.zaluzje2 = cooling->OilShutters();
 }

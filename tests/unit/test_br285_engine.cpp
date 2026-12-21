@@ -17,7 +17,7 @@
 #include "drive.h"
 #include "physics/components/br285/maincircuit.h"
 #include "physics/components/br285/tractioncontroller.h"
-#include "physics/components/dieselcooling.h"
+#include "physics/components/br285/enginecooling.h"
 #include "logcapture.h"
 #include "scratch.h"
 #include "simulation/simulationsnapshot.h"
@@ -202,18 +202,18 @@ TEST_CASE("br285: cooling at +40 deg C full power") {
 	air_temperature const air{40.f};
 	rolling run;
 	auto &loco{run.loco};
-	loco->SetCoolingForTest(60.0, 45.0, 45.0);
+	test::br285::set_cooling(loco, 60.0, 45.0, 45.0);
 	full_effort(run.driven);
 	auto hottest{0.0};
 	auto warmestCharge{0.0};
 	auto warmestNT{0.0};
 	test::HoldSpeed(run.driven, 60.0, 1800.0, [&loco, &hottest, &warmestCharge, &warmestNT](double) {
-		auto const &cooling{loco->Cooling()};
+		auto const &cooling{test::br285::cooling_of(loco)};
 		hottest = std::max(hottest, cooling.EngineWater());
 		warmestCharge = std::max(warmestCharge, cooling.ChargeAir());
 		warmestNT = std::max(warmestNT, cooling.OilWater());
 	});
-	auto const &cooling{loco->Cooling()};
+	auto const &cooling{test::br285::cooling_of(loco)};
 	MESSAGE(std::format("40 deg C after 30 min: HT {:.2f} (at most {:.2f}), NT {:.2f} (at most {:.2f}), charge air {:.2f} (at most {:.2f}), oil {:.2f} deg C; the fan {:.2f} kW; {:.1f} rpm, {:.2f} kW at the shaft, {:.2f} kN",
 	                    cooling.EngineWater(), hottest, cooling.OilWater(), warmestNT, cooling.ChargeAir(), warmestCharge, cooling.Oil(), cooling.FanPower() / 1000.0, run.rpm(),
 	                    run.circuit().ShaftPower() / 1000.0, run.force()));
@@ -240,7 +240,7 @@ TEST_CASE("br285: cooling at +40 deg C full power with the compressor running") 
 	rolling run;
 	auto &loco{run.loco};
 	loco.hold_main_reservoir(8.4);
-	loco->SetCoolingForTest(60.0, 45.0, 45.0);
+	test::br285::set_cooling(loco, 60.0, 45.0, 45.0);
 	full_effort(run.driven);
 	auto hottest{0.0};
 	auto warmestCharge{0.0};
@@ -249,13 +249,13 @@ TEST_CASE("br285: cooling at +40 deg C full power with the compressor running") 
 	// an hour: the engine, with its block in the heat of its water, is still warming at 30 min, its fan short of
 	// what it takes at the steady state, which the force below is of
 	test::HoldSpeed(run.driven, 60.0, 3600.0, [&loco, &hottest, &warmestCharge, &warmestNT, &running](double const Time) {
-		auto const &cooling{loco->Cooling()};
+		auto const &cooling{test::br285::cooling_of(loco)};
 		hottest = std::max(hottest, cooling.EngineWater());
 		warmestCharge = std::max(warmestCharge, cooling.ChargeAir());
 		warmestNT = std::max(warmestNT, cooling.OilWater());
 		running = running && (Time < 5.0 || loco->air.compressor.IsRunning());
 	});
-	auto const &cooling{loco->Cooling()};
+	auto const &cooling{test::br285::cooling_of(loco)};
 	MESSAGE(std::format("40 deg C after 60 min, the compressor running: HT {:.2f} (at most {:.2f}), NT {:.2f} (at most {:.2f}), charge air {:.2f} (at most {:.2f}), oil {:.2f} deg C; the fan {:.2f} kW; {:.1f} rpm, {:.2f} kW at the shaft, {:.2f} kN",
 	                    cooling.EngineWater(), hottest, cooling.OilWater(), warmestNT, cooling.ChargeAir(), warmestCharge, cooling.Oil(), cooling.FanPower() / 1000.0, run.rpm(),
 	                    run.circuit().ShaftPower() / 1000.0, run.force()));
@@ -291,11 +291,11 @@ TEST_CASE("br285: charge air alarm and forced idle") {
 		test::HoldSpeed(run.driven, 60.0, 40.0);
 		REQUIRE(run.control().PowerShare() == 1.0);
 		auto nt{60.0};
-		auto const held{[&loco, &nt](double) { loco->SetCoolingForTest(loco->Cooling().EngineWater(), loco->Cooling().Oil(), nt); }};
+		auto const held{[&loco, &nt](double) { test::br285::set_cooling(loco, test::br285::cooling_of(loco).EngineWater(), test::br285::cooling_of(loco).Oil(), nt); }};
 		held(0.0);
 		test::HoldSpeed(run.driven, 60.0, 60.0, held);
-		MESSAGE(std::format("NT at 60 deg C: the charge air {:.2f} deg C, the share {:.3f}, {:.3f} kN, {:.1f} rpm, {:.1f} kW at the shaft, the fan {:.2f} kW", loco->Cooling().ChargeAir(),
-		                    run.control().PowerShare(), run.force(), run.rpm(), run.circuit().ShaftPower() / 1000.0, loco->Cooling().FanPower() / 1000.0));
+		MESSAGE(std::format("NT at 60 deg C: the charge air {:.2f} deg C, the share {:.3f}, {:.3f} kN, {:.1f} rpm, {:.1f} kW at the shaft, the fan {:.2f} kW", test::br285::cooling_of(loco).ChargeAir(),
+		                    run.control().PowerShare(), run.force(), run.rpm(), run.circuit().ShaftPower() / 1000.0, test::br285::cooling_of(loco).FanPower() / 1000.0));
 		CHECK(run.control().IsChargeAirAlarm());
 		CHECK(run.control().PowerShare() == 0.8);
 		CHECK(run.circuit().TargetRevolutions() == doctest::Approx(1600.0));
@@ -304,14 +304,14 @@ TEST_CASE("br285: charge air alarm and forced idle") {
 		CHECK(run.force() == doctest::Approx(98.584).epsilon(0.01));
 		// the alarm holds between 76 and 81 deg C of the charge air (the reference model: 80.12 deg C at 0.8 of the power
 		// with the NT water at 60 deg C)
-		CHECK(loco->Cooling().ChargeAir() == doctest::Approx(80.12).epsilon(0.005));
+		CHECK(test::br285::cooling_of(loco).ChargeAir() == doctest::Approx(80.12).epsilon(0.005));
 		nt = 57.0;
 		test::HoldSpeed(run.driven, 60.0, 5.0, held);
-		CHECK(loco->Cooling().ChargeAir() > 76.0);
+		CHECK(test::br285::cooling_of(loco).ChargeAir() > 76.0);
 		CHECK(run.control().IsChargeAirAlarm());
 		nt = 50.0;
 		test::HoldSpeed(run.driven, 60.0, 30.0, held);
-		CHECK(loco->Cooling().ChargeAir() < 76.0);
+		CHECK(test::br285::cooling_of(loco).ChargeAir() < 76.0);
 		CHECK_FALSE(run.control().IsChargeAirAlarm());
 		CHECK(run.control().PowerShare() == 1.0);
 		CHECK(run.force() == doctest::Approx(2042.8 * 3.6 / 60.0).epsilon(0.01));
@@ -336,7 +336,7 @@ TEST_CASE("br285: charge air alarm and forced idle") {
 		full_effort(run.driven);
 		test::HoldSpeed(run.driven, 60.0, 40.0);
 		auto ht{99.5};
-		auto const held{[&loco, &ht](double) { loco->SetCoolingForTest(ht, loco->Cooling().Oil(), loco->Cooling().OilWater()); }};
+		auto const held{[&loco, &ht](double) { test::br285::set_cooling(loco, ht, test::br285::cooling_of(loco).Oil(), test::br285::cooling_of(loco).OilWater()); }};
 		held(0.0);
 		auto greatest{-1.0e9};
 		test::HoldSpeed(run.driven, 60.0, 60.0, [&held, &greatest, &run](double const time) {
@@ -366,9 +366,9 @@ TEST_CASE("br285: charge air alarm and forced idle") {
 	SUBCASE("the HT water idles the engine without the dynamic brake going") {
 		rolling run;
 		auto &loco{run.loco};
-		loco->SetCoolingForTest(99.5, loco->Cooling().Oil(), loco->Cooling().OilWater());
+		test::br285::set_cooling(loco, 99.5, test::br285::cooling_of(loco).Oil(), test::br285::cooling_of(loco).OilWater());
 		full_brake(run.driven);
-		test::HoldSpeed(run.driven, 60.0, 10.0, [&loco](double) { loco->SetCoolingForTest(99.5, loco->Cooling().Oil(), loco->Cooling().OilWater()); });
+		test::HoldSpeed(run.driven, 60.0, 10.0, [&loco](double) { test::br285::set_cooling(loco, 99.5, test::br285::cooling_of(loco).Oil(), test::br285::cooling_of(loco).OilWater()); });
 		CHECK(loco->LoadShed());
 		CHECK(-run.force() == doctest::Approx(96.0).epsilon(0.01));
 	}
@@ -384,14 +384,14 @@ TEST_CASE("br285: the charge air alarm held between its limits goes through a sn
 	test::HoldSpeed(first.driven, 60.0, 40.0);
 	auto nt{60.0};
 	auto const holding{[&nt](vehicle &Loco) {
-		return [&Loco, &nt](double) { Loco->SetCoolingForTest(Loco->Cooling().EngineWater(), Loco->Cooling().Oil(), nt); };
+		return [&Loco, &nt](double) { test::br285::set_cooling(Loco, test::br285::cooling_of(Loco).EngineWater(), test::br285::cooling_of(Loco).Oil(), nt); };
 	}};
 	test::HoldSpeed(first.driven, 60.0, 30.0, holding(first.loco));
 	REQUIRE(first.control().IsChargeAirAlarm());
 	nt = 57.0;
 	test::HoldSpeed(first.driven, 60.0, 5.0, holding(first.loco));
 	REQUIRE(first.control().IsChargeAirAlarm());
-	auto const chargeAir{first.loco->Cooling().ChargeAir()};
+	auto const chargeAir{test::br285::cooling_of(first.loco).ChargeAir()};
 	REQUIRE(chargeAir > 76.0);
 	REQUIRE(chargeAir < 81.0);
 	auto const saved{test::SnapshotOf(first.loco.physics())};
@@ -400,8 +400,8 @@ TEST_CASE("br285: the charge air alarm held between its limits goes through a sn
 	full_effort(second.driven);
 	REQUIRE_FALSE(second.control().IsChargeAirAlarm());
 	simulation::snapshot::apply_mover(second.loco.physics(), saved);
-	CHECK(second.loco->Cooling().ChargeAir() == doctest::Approx(chargeAir));
-	CHECK(second.loco->Cooling().OilWater() == doctest::Approx(57.0));
+	CHECK(test::br285::cooling_of(second.loco).ChargeAir() == doctest::Approx(chargeAir));
+	CHECK(test::br285::cooling_of(second.loco).OilWater() == doctest::Approx(57.0));
 	test::HoldSpeed(second.driven, 60.0, test::heldStep, holding(second.loco));
 	CHECK(second.control().IsChargeAirAlarm());
 	CHECK(second.control().PowerShare() == 0.8);
@@ -411,16 +411,6 @@ TEST_CASE("br285: the charge air alarm held between its limits goes through a sn
 	MESSAGE(std::format("the charge air {:.2f} deg C saved; after 10 s: {:.3f} kN and {:.3f} kN restored", chargeAir, first.force(), second.force()));
 	CHECK(second.control().IsChargeAirAlarm());
 	CHECK(second.force() == doctest::Approx(first.force()).epsilon(0.005));
-	SUBCASE("a snapshot of the ten numbers of before has the charge air at the water of the second circuit") {
-		auto older{saved};
-		auto values{simulation::snapshot::text_numbers(saved.text("cooling"))};
-		REQUIRE(values.size() == 11);
-		values.pop_back();
-		older.set("cooling", simulation::snapshot::numbers_text(values));
-		rolling third;
-		simulation::snapshot::apply_mover(third.loco.physics(), older);
-		CHECK(third.loco->Cooling().ChargeAir() == doctest::Approx(57.0));
-	}
 	static_cast<void>(simulation::snapshot::take_refusals());
 }
 
@@ -439,7 +429,7 @@ TEST_CASE("br285: the engine started cold") {
 		air_temperature const air{20.f};
 		vehicle loco{definition::source(br285_fiz), 0.0, "br285", 1};
 		auto const driven{test::driving(loco)};
-		loco->SetCoolingForTest(20.0, 20.0, 20.0);
+		test::br285::set_cooling(loco, 20.0, 20.0, 20.0);
 		CHECK_FALSE(test::start_up(driven, test::heldTrack, 30.0));
 		CHECK(loco->enrot == 0.0);
 		held_start(loco, driven);
@@ -449,7 +439,7 @@ TEST_CASE("br285: the engine started cold") {
 		air_temperature const air{20.f};
 		vehicle loco{definition::source(br285_fiz), 0.0, "br285", 1};
 		auto const driven{test::driving(loco)};
-		loco->SetCoolingForTest(30.0, 30.0, 30.0);
+		test::br285::set_cooling(loco, 30.0, 30.0, 30.0);
 		REQUIRE(test::start_up(driven, test::heldTrack, 60.0));
 		CHECK(loco->enrot > 0.0);
 		CHECK(circuit_of(loco).Controller().IsEngineCold());
@@ -458,7 +448,7 @@ TEST_CASE("br285: the engine started cold") {
 		air_temperature const air{5.f};
 		vehicle loco{definition::source(br285_fiz), 0.0, "br285", 1};
 		auto const driven{test::driving(loco)};
-		loco->SetCoolingForTest(5.0, 5.0, 5.0);
+		test::br285::set_cooling(loco, 5.0, 5.0, 5.0);
 		CHECK_FALSE(test::start_up(driven, test::heldTrack, 10.0));
 		held_start(loco, driven);
 		CHECK(loco->enrot == 0.0);
@@ -467,7 +457,7 @@ TEST_CASE("br285: the engine started cold") {
 		air_temperature const air{10.f};
 		vehicle loco{definition::source(br285_fiz), 0.0, "br285", 1};
 		auto const driven{test::driving(loco)};
-		loco->SetCoolingForTest(10.0, 10.0, 10.0);
+		test::br285::set_cooling(loco, 10.0, 10.0, 10.0);
 		CHECK_FALSE(test::start_up(driven, test::heldTrack, 10.0));
 		held_start(loco, driven);
 		CHECK(loco->enrot > 0.0);
@@ -484,13 +474,13 @@ TEST_CASE("br285: the Webasto warms the standing engine") {
 		air_temperature const air{static_cast<float>(ambient)};
 		vehicle loco{definition::source(br285_fiz), 0.0, "br285", 1};
 		auto const driven{test::driving(loco)};
-		loco->SetCoolingForTest(ambient, ambient, ambient);
+		test::br285::set_cooling(loco, ambient, ambient, ambient);
 		loco->BatterySwitch(true);
 		loco->WaterHeaterBreakerSwitch(true);
 		loco->WaterHeaterSwitch(true);
 		REQUIRE_FALSE(loco->WaterPump.is_active);
 		auto seconds{0.0};
-		while (loco->Cooling().EngineWater() < 40.0 && seconds < 3.0 * 3600.0) {
+		while (test::br285::cooling_of(loco).EngineWater() < 40.0 && seconds < 3.0 * 3600.0) {
 			driven.run(10.0, test::heldTrack);
 			seconds += 10.0;
 		}
@@ -499,20 +489,20 @@ TEST_CASE("br285: the Webasto warms the standing engine") {
 		CHECK(seconds / 60.0 >= least);
 		CHECK(seconds / 60.0 <= most);
 		measured += std::format("from {:.0f} deg C the water at 40 deg C after {:.0f} min ({:.2f} K/min), the metal {:.1f}, the oil {:.1f} deg C; ", ambient, seconds / 60.0,
-		                        (40.0 - ambient) / (seconds / 60.0), loco->Cooling().Block(), loco->Cooling().Oil());
+		                        (40.0 - ambient) / (seconds / 60.0), test::br285::cooling_of(loco).Block(), test::br285::cooling_of(loco).Oil());
 		// then held between 40 and 45 deg C for two hours, the metal and the oil warming
 		auto lowest{100.0};
 		auto highest{0.0};
 		for (int i = 0; i < 720; ++i) {
 			driven.run(10.0, test::heldTrack);
-			lowest = std::min(lowest, loco->Cooling().EngineWater());
-			highest = std::max(highest, loco->Cooling().EngineWater());
+			lowest = std::min(lowest, test::br285::cooling_of(loco).EngineWater());
+			highest = std::max(highest, test::br285::cooling_of(loco).EngineWater());
 		}
 		CHECK(lowest > 38.0);
 		CHECK(highest < 46.0);
-		CHECK(loco->Cooling().Block() > ambient + 10.0);
-		CHECK(loco->Cooling().Oil() > ambient + 5.0);
-		measured += std::format("2 h on: the metal {:.1f}, the oil {:.1f} deg C. ", loco->Cooling().Block(), loco->Cooling().Oil());
+		CHECK(test::br285::cooling_of(loco).Block() > ambient + 10.0);
+		CHECK(test::br285::cooling_of(loco).Oil() > ambient + 5.0);
+		measured += std::format("2 h on: the metal {:.1f}, the oil {:.1f} deg C. ", test::br285::cooling_of(loco).Block(), test::br285::cooling_of(loco).Oil());
 	}
 	MESSAGE(measured);
 }
@@ -523,12 +513,12 @@ TEST_CASE("br285: the standing engine cools by the air") {
 		air_temperature const air{static_cast<float>(ambient)};
 		vehicle loco{definition::source(br285_fiz), 0.0, "br285", 1};
 		auto const driven{test::driving(loco)};
-		loco->SetCoolingForTest(80.0, 80.0, 50.0);
+		test::br285::set_cooling(loco, 80.0, 80.0, 50.0);
 		measured += std::format("at {:.0f} deg C:", ambient);
 		for (int hour = 1; hour <= 6; ++hour) {
 			driven.run(3600.0, test::heldTrack);
 			if (hour != 2 && hour != 4 && hour != 5) {
-				measured += std::format(" {} h {:.1f}", hour, loco->Cooling().EngineWater());
+				measured += std::format(" {} h {:.1f}", hour, test::br285::cooling_of(loco).EngineWater());
 			}
 		}
 		measured += "; ";
@@ -539,10 +529,10 @@ TEST_CASE("br285: the standing engine cools by the air") {
 TEST_CASE("br285: the second circuit of the cooling by its own water, and the charge air") {
 	// the part by itself: OilThermostat=Water puts the shutters and the fan of the second circuit on its water, and
 	// ChargeAirRise gives the charge air over it by the share of the rated power; without them the oil goes as before
-	auto const step{[](physics::DieselCooling &Cooling, double const Shaft) {
+	auto const step{[](physics::br285::EngineCooling &Cooling, double const Shaft) {
 		Cooling.Update({.fuel = 0.1, .shaftPower = Shaft, .engineRpm = 1800.0, .ambient = 20.0, .dt = 0.01, .ratedShaftPower = 2400.0e3});
 	}};
-	physics::DieselCooling oilKept;
+	physics::br285::EngineCooling oilKept;
 	oilKept.config.ratedRpm = 1800.0;
 	oilKept.config.oilShutterTemperature = 48.0;
 	oilKept.config.oilFanFullTemperature = 53.0;
@@ -586,7 +576,7 @@ TEST_CASE("br285: the protections of the engine act for the BR 285 alone among t
 		rolling run{br285_changed(folder, {{" LoadSheddingWaterTemperature=99 LoadSheddingHysteresis=4", ""}})};
 		auto &loco{run.loco};
 		full_effort(run.driven);
-		test::HoldSpeed(run.driven, 60.0, 40.0, [&loco](double) { loco->SetCoolingForTest(99.5, loco->Cooling().Oil(), loco->Cooling().OilWater()); });
+		test::HoldSpeed(run.driven, 60.0, 40.0, [&loco](double) { test::br285::set_cooling(loco, 99.5, test::br285::cooling_of(loco).Oil(), test::br285::cooling_of(loco).OilWater()); });
 		CHECK_FALSE(loco->LoadShed());
 		CHECK(run.force() > 100.0);
 	}
@@ -612,3 +602,4 @@ TEST_CASE("br285: the engine at full power stays at its revolutions for 20 minut
 	CHECK(highest - lowest <= 1.0);
 	CHECK(furthestSet < 0.01);
 }
+

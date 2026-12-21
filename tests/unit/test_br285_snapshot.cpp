@@ -91,7 +91,7 @@ void same_steps_further(test::driven const &First, test::driven const &Second, d
 		REQUIRE(second.DieselCircuit()->SaveNumbers() == first.DieselCircuit()->SaveNumbers());
 		REQUIRE(second.Ft() == first.Ft());
 		REQUIRE(second.enrot == first.enrot);
-		REQUIRE(second.Cooling().EngineWater() == first.Cooling().EngineWater());
+		REQUIRE(second.CoolingInUse()->EngineWater() == first.CoolingInUse()->EngineWater());
 		REQUIRE(second.brakes.cylinderPressure == first.brakes.cylinderPressure);
 	}
 }
@@ -160,7 +160,7 @@ TEST_CASE("br285: snapshot round trip") {
 	SUBCASE("driving with the engine held cold over the speed of the train protection") {
 		// the cold engine and the train protection are what the next step goes by before it works them out again
 		full_effort(first.driven);
-		auto const cold{[&first](double) { first.loco->SetCoolingForTest(30.0, first.loco->Cooling().Oil(), first.loco->Cooling().OilWater()); }};
+		auto const cold{[&first](double) { test::br285::set_cooling(first.loco, 30.0, test::br285::cooling_of(first.loco).Oil(), test::br285::cooling_of(first.loco).OilWater()); }};
 		test::HoldSpeed(first.driven, 146.0, 10.0, cold);
 		REQUIRE(circuit.Controller().IsEngineCold());
 		REQUIRE(circuit.BrakesForOverspeed());
@@ -184,7 +184,15 @@ TEST_CASE("br285: the numbers of the heat, of the cold engine and of the train p
 	test::HoldSpeed(run.driven, 60.0, 1.0);
 	auto const numbers{run.circuit().SaveNumbers()};
 	REQUIRE(numbers.size() == physics::br285::MainCircuit::snapshotNumbers);
-	REQUIRE(numbers.size() == 36);
+	REQUIRE(numbers.size() == 44);
+	// the cooling of the engine at the end: the circuit keeps it, the vehicle's record of CoolingModel doesn't
+	auto const &cooling{run.circuit().Cooling()};
+	CHECK(numbers[36] == cooling.EngineWater());
+	CHECK(numbers[37] == cooling.Oil());
+	CHECK(numbers[38] == cooling.OilWater());
+	CHECK(numbers[42] == cooling.ChargeAir());
+	CHECK(numbers[43] == cooling.Block());
+	CHECK(test::SnapshotOf(run.loco.physics()).text("cooling").empty());
 	// the order of the numbers is that of the record from now on
 	CHECK(numbers[18] == run.circuit().MotorsHeat().Temperature());
 	CHECK(numbers[19] == 1.0);
@@ -347,13 +355,13 @@ TEST_CASE("br285: the screens of the cab get what the circuit and its engine sho
 	CHECK(value("brake_resistor_fan") == 2.0);
 	CHECK(value("slip_bogie1") == circuit.SlipControl().Slip(0) * 3.6);
 	CHECK(value("slip_bogie2") == circuit.SlipControl().Slip(1) * 3.6);
-	CHECK(value("t_nt") == run.loco->Cooling().OilWater());
-	CHECK(value("t_charge_air") == run.loco->Cooling().ChargeAir());
+	CHECK(value("t_nt") == test::br285::cooling_of(run.loco).OilWater());
+	CHECK(value("t_charge_air") == test::br285::cooling_of(run.loco).ChargeAir());
 	CHECK(value("fuel_rate_lh") == run.loco->diesel.fuelConsumptionActual);
 	CHECK(value("fuel_rate_lh") > 0.0);
 	SUBCASE("the share of the power is that the charge air leaves the engine") {
 		full_effort(run.driven);
-		test::HoldSpeed(run.driven, 60.0, 30.0, [&run](double) { run.loco->SetCoolingForTest(run.loco->Cooling().EngineWater(), run.loco->Cooling().Oil(), 62.0); });
+		test::HoldSpeed(run.driven, 60.0, 30.0, [&run](double) { test::br285::set_cooling(run.loco, test::br285::cooling_of(run.loco).EngineWater(), test::br285::cooling_of(run.loco).Oil(), 62.0); });
 		REQUIRE(circuit.Controller().IsChargeAirAlarm());
 		CHECK(indications_of(run.loco.physics()).at("engine_power_limit") == 0.8);
 	}

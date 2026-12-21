@@ -365,7 +365,7 @@ TEST_CASE("br285: inverter trips and resets") {
 		full_effort(run.driven);
 		test::HoldSpeed(run.driven, 60.0, 40.0);
 		auto nt{60.0};
-		auto const held{[&loco, &nt](double) { loco->SetCoolingForTest(loco->Cooling().EngineWater(), loco->Cooling().Oil(), nt); }};
+		auto const held{[&loco, &nt](double) { test::br285::set_cooling(loco, test::br285::cooling_of(loco).EngineWater(), test::br285::cooling_of(loco).Oil(), nt); }};
 		held(0.0);
 		test::HoldSpeed(run.driven, 60.0, 60.0, held);
 		REQUIRE(main.Controller().PowerShare() == 0.8);
@@ -377,7 +377,7 @@ TEST_CASE("br285: inverter trips and resets") {
 		circuit.SetInverterTemperatureForTest(0, 156.0);
 		test::HoldSpeed(run.driven, 60.0, 20.0, held);
 		MESSAGE(std::format("0.8 of the power at 60 km/h: {:.3f} kN with two bogies, {:.3f} kN with one, the charge air {:.2f} deg C, the fan {:.2f} kW", both, loco->Ft() / 1000.0,
-		                    loco->Cooling().ChargeAir(), loco->Cooling().FanPower() / 1000.0));
+		                    test::br285::cooling_of(loco).ChargeAir(), test::br285::cooling_of(loco).FanPower() / 1000.0));
 		REQUIRE(main.InvertersHeat().IsOff(0));
 		CHECK(main.Controller().PowerShare() == 0.8);
 		CHECK(loco->Ft() / 1000.0 == doctest::Approx(0.5 * 98.584).epsilon(0.01));
@@ -391,8 +391,8 @@ TEST_CASE("br285: inverter trips and resets") {
 		auto &loco{run.loco};
 		auto &circuit{run.circuit_for_test()};
 		auto const &main{run.circuit()};
-		auto const cold{[&loco](double) { loco->SetCoolingForTest(30.0, loco->Cooling().Oil(), loco->Cooling().OilWater()); }};
-		loco->SetCoolingForTest(30.0, 30.0, 30.0);
+		auto const cold{[&loco](double) { test::br285::set_cooling(loco, 30.0, test::br285::cooling_of(loco).Oil(), test::br285::cooling_of(loco).OilWater()); }};
+		test::br285::set_cooling(loco, 30.0, 30.0, 30.0);
 		full_effort(run.driven);
 		test::HoldSpeed(run.driven, 60.0, 60.0, cold);
 		REQUIRE(main.Controller().IsEngineCold());

@@ -839,7 +839,10 @@ class Vehicle
 	// the cooling by the heat balance, CoolingModel=HeatBalance (physics/components/dieselcooling.h)
 	DieselCooling const &Cooling() const { return dieselCooling; }
 	// the temperatures of CoolingModel=HeatBalance set outright, for a test in the conditions of a measurement [degrees C]
-	void SetCoolingForTest(double const Water, double const Oil, double const OilWater) { auto state{dieselCooling.Save()}; state.engineWater = Water; state.block = Water; state.oil = Oil; state.chargeAir += OilWater - state.oilWater; state.oilWater = OilWater; dieselCooling.Restore(state); }
+	void SetCoolingForTest(double const Water, double const Oil, double const OilWater) { auto state{dieselCooling.Save()}; state.engineWater = Water; state.oil = Oil; state.oilWater = OilWater; dieselCooling.Restore(state); }
+	// the cooling of the engine the vehicle steps: that of its main circuit's own type, if it has one
+	// (DieselElectricMainCircuit::OwnCooling()), or its own of CoolingModel=HeatBalance; nullptr, by neither
+	EngineCooling const *CoolingInUse() const;
 	// the protections of the engine of DEExcitation: the oil pressure taking the excitation, the temperatures taking the load,
 	// the speed of the engine stopping it
 	struct EngineGuardConfig
@@ -2231,6 +2234,9 @@ class Vehicle
 	void selectiveEngineGuard();
 	// the cooling by the heat balance in the step
 	void heatBalanceCooling(double dt);
+	EngineCooling *coolingInUse();
+	// the water heater runs its water by a pump of its own (EngineCooling::HeaterOwnPump())
+	bool heaterOwnPump() const;
 	// the shaft power of the engine's own needs at the revolutions [W]
 	double selectiveAuxiliaryPower(double Rpm) const;
 	// the relays of ShuntResistanceOn checked once the definition is read; told in the log, a stage that can't work is left out

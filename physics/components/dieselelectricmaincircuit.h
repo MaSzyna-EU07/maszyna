@@ -32,6 +32,7 @@ namespace physics
 {
 
 class DieselGovernor;
+class EngineCooling;
 
 class DieselElectricMainCircuit
 {
@@ -87,6 +88,11 @@ class DieselElectricMainCircuit
 		// (Brake: HiPP, LoPP)
 		double brakePipeHigh{0.0};
 		double brakePipeLow{0.0};
+		// the temperatures the heat of the engine starts with [deg C]: of its water, of its oil, of the water of its second
+		// circuit
+		double engineWater{20.0};
+		double oil{20.0};
+		double oilWater{20.0};
 	};
 	// the whole definition read: what the circuit misses of it is logged, and the circuit left undefined
 	virtual void Complete(Definition const &vehicle) = 0;
@@ -254,6 +260,29 @@ class DieselElectricMainCircuit
 	// after UpdateBrakeHeat(): the share of their friction the pads keep by the heat of the discs, which the vehicle
 	// gives its distributor valve; 1, they lose none
 	virtual double BrakeHeatFactor() const { return 1.0; }
+	// the cooling of the engine, where the circuit's type has one of its own (sections of its own of the .fiz), which the
+	// vehicle steps and reads in place of its own of CoolingModel=HeatBalance; the circuit keeps it in its snapshot
+	// record. nullptr, the vehicle's
+	virtual EngineCooling *OwnCooling() { return nullptr; }
+	virtual EngineCooling const *OwnCooling() const { return nullptr; }
+	// a step of the start of the engine: asked for or not; a circuit whose type has an emergency start counts how long
+	// it is held
+	virtual void UpdateStart(bool /*requested*/, double /*dt*/)
+	{
+		// a circuit without an emergency start counts nothing
+	}
+	// the start held goes ahead with only the water of the engine too cold for it, at the temperature of the water
+	// [deg C]: the emergency start of the circuit's type; none, the engine waits for its water
+	virtual bool StartsCold(double /*water*/) const { return false; }
+	// the sand as the circuit's type has it: with it mu0 at least gain times what it is without, on a dry rail too; with
+	// trailing over 0 the sand goes before the leading wheelset of the vehicle alone, the wheelsets behind it run on
+	// what it leaves, at trailing times their mu0. gain 1 and trailing 0, the shared law of the sand alone
+	struct SandGains
+	{
+		double gain{1.0};
+		double trailing{0.0};
+	};
+	virtual SandGains Sand() const { return {}; }
 	// what a circuit shows the screens of the cab besides what every vehicle shows them: a key of the dictionary of the
 	// Python screens and its value
 	struct Indication

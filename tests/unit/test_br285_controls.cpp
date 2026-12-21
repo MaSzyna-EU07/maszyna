@@ -619,8 +619,8 @@ TEST_CASE("br285: cold engine is held to 800 rpm") {
 	air_temperature const air{20.f};
 	rolling run;
 	auto &loco{run.loco};
-	auto const cold{[&loco](double) { loco->SetCoolingForTest(30.0, loco->Cooling().Oil(), loco->Cooling().OilWater()); }};
-	loco->SetCoolingForTest(30.0, 30.0, 30.0);
+	auto const cold{[&loco](double) { test::br285::set_cooling(loco, 30.0, test::br285::cooling_of(loco).Oil(), test::br285::cooling_of(loco).OilWater()); }};
+	test::br285::set_cooling(loco, 30.0, 30.0, 30.0);
 	full_effort(run.driven);
 	auto greatest{0.0};
 	test::HoldSpeed(run.driven, 60.0, 60.0, [&loco, &greatest, &cold](double const time) {
@@ -642,7 +642,7 @@ TEST_CASE("br285: cold engine is held to 800 rpm") {
 	// (255 kW at the shaft), the same power at 60 km/h
 	CHECK(force * 60.0 / 3.6 == doctest::Approx(18.773 * 40.0 / 3.6).epsilon(0.02));
 	// warm, the whole power
-	loco->SetCoolingForTest(40.0, 40.0, 40.0);
+	test::br285::set_cooling(loco, 40.0, 40.0, 40.0);
 	test::HoldSpeed(run.driven, 60.0, 40.0);
 	CHECK_FALSE(circuit.Controller().IsEngineCold());
 	CHECK(run.force() == doctest::Approx(2042.8 * 3.6 / 60.0).epsilon(0.01));
@@ -863,9 +863,8 @@ TEST_CASE("br285: the sand") {
 		CHECK(physics::WheelsetAdhesion::LeadingWheelset(6, false) == 0b100000u);
 		physics::WheelsetAdhesion adhesion;
 		adhesion.config.sandMu0Add = 0.0;
-		adhesion.config.sandMu0Gain = 1.25;
 		auto const without{adhesion.Rail(0.1, false).mu0};
-		CHECK(adhesion.Rail(0.1, true).mu0 == doctest::Approx(1.25 * without));
+		CHECK(adhesion.Rail(0.1, true, 1.25).mu0 == doctest::Approx(1.25 * without));
 		CHECK(adhesion.Rail(0.1, true, 1.12).mu0 == doctest::Approx(1.12 * without));
 	}
 	SUBCASE("at the emergency braking, whatever the speed") {

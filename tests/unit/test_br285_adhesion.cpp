@@ -73,7 +73,7 @@ double peak_coefficient(physics::polach::Parameters const &Rail, double const Sp
 // motors alike, so the lighter of its wheelsets decides
 double rail_limit(vehicle &Loco, test::track const &Track) {
 	auto const &wheelsets{Loco->Wheelsets()};
-	auto rail{wheelsets.Rail(Track.friction, Loco->SandDose())};
+	auto rail{wheelsets.Rail(Track.friction, Loco->SandDose(), circuit_of(Loco).Sand().gain)};
 	rail.mu0 *= wheelsets.SpeedFactor(Loco->V());
 	auto const peak{peak_coefficient(rail, Loco->V(), wheelsets.config.referenceCreep)};
 	auto const loads{wheelsets.NormalLoads()};
@@ -122,6 +122,7 @@ bogie_run run_bogie(double const Speed, test::track const &Track) {
 	constexpr double load{168490.0};
 	vehicle loco{definition::source(br285_fiz), 0.0, "br285", 1};
 	auto control{circuit_of(loco).SlipControl()};
+	auto const sandGain{circuit_of(loco).Sand().gain};
 	physics::WheelsetAdhesion bogie;
 	bogie.config = loco->Wheelsets().config;
 	auto const inertia{2450.0 / 4.0};
@@ -133,7 +134,7 @@ bogie_run run_bogie(double const Speed, test::track const &Track) {
 	auto sanded{0.0};
 	for (int i = 0; i < static_cast<int>(std::lround(40.0 / dt)); ++i) {
 		auto const asked{std::min(150000.0, 75000.0 * i * dt)};
-		auto const rail{bogie.Rail(Track.friction, control.IsSanding())};
+		auto const rail{bogie.Rail(Track.friction, control.IsSanding(), sandGain)};
 		physics::WheelsetAdhesion::Inputs const in{
 		    .speed = Speed,
 		    .radius = radius,
@@ -177,12 +178,14 @@ TEST_CASE("br285: the file reads its adhesion and its control of the slip") {
 	CHECK(adhesion.dry.mu0 == doctest::Approx(0.3525));
 	CHECK(adhesion.wet.mu0 == doctest::Approx(0.3525 * 0.70 / 1.10).epsilon(0.001));
 	CHECK(adhesion.sandMu0Add == 0.0);
-	CHECK(adhesion.sandMu0Gain == doctest::Approx(1.25));
 	CHECK(adhesion.couplerHeight == doctest::Approx(1.06));
 	CHECK(adhesion.pivotHeight == doctest::Approx(0.30));
 	auto const &circuit{circuit_of(loco)};
 	CHECK(circuit.IsDefined());
 	auto const &slip{circuit.SlipControl().config};
+	// the sand of the BR 285, of its own section
+	CHECK(circuit.Sand().gain == doctest::Approx(1.25));
+	CHECK(circuit.Sand().trailing == doctest::Approx(1.12));
 	CHECK(slip.enabled);
 	CHECK(slip.IsValid());
 	CHECK(slip.target == doctest::Approx(0.85));
@@ -234,36 +237,33 @@ TEST_CASE("br285: the file reads its adhesion and its control of the slip") {
 		CHECK(slip.Optimum(speed * kmh) >= std::min(bestSlip, 0.9 * kmh) - 1e-9);
 	}
 	// the sand: on a dry rail 1.25 times its mu0, and as many times on a wet one
-	CHECK(loco->Wheelsets().Rail(0.15, true).mu0 == doctest::Approx(0.3525 * 1.25));
-	CHECK(loco->Wheelsets().Rail(wetTrack.friction, true).mu0 == doctest::Approx(0.3525 * 0.70 / 1.10 * 1.25));
+	auto const gain{circuit_of(loco).Sand().gain};
+	CHECK(loco->Wheelsets().Rail(0.15, true, gain).mu0 == doctest::Approx(0.3525 * 1.25));
+	CHECK(loco->Wheelsets().Rail(wetTrack.friction, true, gain).mu0 == doctest::Approx(0.3525 * 0.70 / 1.10 * 1.25));
 	CHECK(loco->Wheelsets().Rail(wetTrack.friction, false).mu0 == doctest::Approx(0.3525 * 0.70 / 1.10));
 }
 
 TEST_CASE("br285: the sand helps a dry rail only with SandMu0Gain") {
 	physics::WheelsetAdhesion adhesion;
 	adhesion.config.enabled = true;
-	// without the key: up to a dry rail and no further, as before
-	CHECK(adhesion.config.sandMu0Gain == 1.0);
+	// without a gain: up to a dry rail and no further, as before
+	CHECK(adhesion.Rail(0.15, true).mu0 == adhesion.Rail(0.15, true, 1.0).mu0);
 	CHECK(adhesion.Rail(0.15, true).mu0 == 0.55);
 	CHECK(adhesion.Rail(0.15, true).mu0 == adhesion.Rail(0.15, false).mu0);
 	CHECK(adhesion.Rail(0.075, true).mu0 == doctest::Approx(0.275 + 0.10));
 	CHECK(adhesion.Rail(0.12, true).mu0 == doctest::Approx(0.44 + 0.10));
 	// with it: at least that many times, on any rail
-	adhesion.config.sandMu0Gain = 1.2;
-	CHECK(adhesion.Rail(0.15, true).mu0 == doctest::Approx(0.66));
-	CHECK(adhesion.Rail(0.15, false).mu0 == doctest::Approx(0.55));
-	CHECK(adhesion.Rail(0.075, true).mu0 == doctest::Approx(0.275 + 0.10));
+	CHECK(adhesion.Rail(0.15, true, 1.2).mu0 == doctest::Approx(0.66));
+	CHECK(adhesion.Rail(0.15, false, 1.2).mu0 == doctest::Approx(0.55));
+	CHECK(adhesion.Rail(0.075, true, 1.2).mu0 == doctest::Approx(0.275 + 0.10));
 	adhesion.config.sandMu0Add = 0.0;
-	CHECK(adhesion.Rail(0.075, true).mu0 == doctest::Approx(0.275 * 1.2));
+	CHECK(adhesion.Rail(0.075, true, 1.2).mu0 == doctest::Approx(0.275 * 1.2));
 	// the shape of the law isn't the sand's
-	CHECK(adhesion.Rail(0.075, true).kA == adhesion.Rail(0.075, false).kA);
-	// read from the file, where it is
-	vehicle loco{definition::load("sm31_book").set("Wheels", "AdhesionModel", "Polach").set("Polach", "DryMu0", 0.4).set("Polach", "SandMu0Gain", 1.1), 0.0, "sm31", 1};
-	CHECK(loco->Wheelsets().config.sandMu0Gain == doctest::Approx(1.1));
-	CHECK(loco->Wheelsets().Rail(0.15, true).mu0 == doctest::Approx(0.44));
-	vehicle without{definition::load("sm31_book").set("Wheels", "AdhesionModel", "Polach").set("Polach", "DryMu0", 0.4), 0.0, "sm31", 1};
-	CHECK(without->Wheelsets().config.sandMu0Gain == 1.0);
-	CHECK(without->Wheelsets().Rail(0.15, true).mu0 == 0.4);
+	CHECK(adhesion.Rail(0.075, true, 1.2).kA == adhesion.Rail(0.075, false).kA);
+	// the gain is the BR 285's own, of TraxxSlipControl: (circuit.Sand()): the key in the Polach: section of another
+	// vehicle is no key of it, its sand is that of before
+	vehicle other{definition::load("sm31_book").set("Wheels", "AdhesionModel", "Polach").set("Polach", "DryMu0", 0.4).set("Polach", "SandMu0Gain", 1.1), 0.0, "sm31", 1};
+	CHECK(other->Wheelsets().Rail(0.15, true).mu0 == 0.4);
 }
 
 TEST_CASE("br285: starting force needs sand") {

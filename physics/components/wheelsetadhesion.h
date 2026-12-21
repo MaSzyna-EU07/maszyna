@@ -53,13 +53,6 @@ class WheelsetAdhesion
 		polach::Parameters dry{}; // DryMu0, DryKA, DryKS, DryA, DryB
 		polach::Parameters wet{0.30, 0.30, 0.10, 0.40, 0.20}; // WetMu0, WetKA, WetKS, WetA, WetB
 		double sandMu0Add{0.10}; // SandMu0Add, of mu0 with the sand
-		// SandMu0Gain: with the sand mu0 at least this many times what it is without, on a dry rail too; 1, the key isn't
-		// there: the sand helps a slippery rail up to a dry one only
-		double sandMu0Gain{1.0};
-		// SandMu0GainTrailing: the sand before the outer wheelsets, of which the leading one in the direction of travel
-		// takes SandMu0Gain; the wheelsets behind it run on what it leaves, at this many times their mu0. 0, the key
-		// isn't there: all the wheelsets alike
-		double sandMu0GainTrailing{0.0};
 		double referenceCreep{0.004}; // the creep the shape of the law goes by
 		double couplerHeight{1.06}; // CouplerHeight, over the rail [m]
 		double pivotHeight{0.0}; // PivotHeight, of the bogie pivots over the rail [m]; 0, the radius of the wheels
@@ -94,11 +87,12 @@ class WheelsetAdhesion
 
 	// the parameters of the law for the friction of the track: mu0 in proportion to it, the shape from that of a wet rail
 	// at the friction of WetMu0 to that of a dry one at the friction of a dry rail; with the sand mu0 more
-	polach::Parameters Rail(double Friction, bool Sand) const { return Rail(Friction, Sand, config.sandMu0Gain); }
-	// with the sand at the gain given, as the wheelsets behind the leading ones take it
+	polach::Parameters Rail(double Friction, bool Sand) const { return Rail(Friction, Sand, 1.0); }
+	// with the sand mu0 besides at least Gain times what it is without, on a dry rail too (a main circuit's own sand,
+	// DieselElectricMainCircuit::Sand()); 1, as without it
 	polach::Parameters Rail(double Friction, bool Sand, double Gain) const;
-	// the wheelset which leads the vehicle by the way it goes, the first one at the front of the vehicle bit 0; with
-	// SandMu0GainTrailing it takes the sand
+	// the wheelset which leads the vehicle by the way it goes, the first one at the front of the vehicle bit 0: one which
+	// takes the sand before it alone
 	static unsigned LeadingWheelset(int Wheelsets, bool Forward);
 
 	// what a step of the wheelsets goes by

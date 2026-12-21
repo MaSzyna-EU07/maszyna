@@ -124,7 +124,7 @@ TEST_CASE("br285: dynamic brake envelope") {
 		auto const auxiliaries{circuit.AuxiliaryPower(loco->Ft()) / 1000.0 + resistor.FanDraw() / 1000.0};
 		CHECK(resistor.Power() / 1000.0 == doctest::Approx(given - auxiliaries).epsilon(0.0001));
 		CHECK(resistor.Power() / 1000.0 <= 1451.9 * 1.001);
-		CHECK(circuit.ShaftPower() == doctest::Approx(loco->Cooling().FanPower()).epsilon(0.0001));
+		CHECK(circuit.ShaftPower() == doctest::Approx(test::br285::cooling_of(loco).FanPower()).epsilon(0.0001));
 		// the vehicle shows the brake, and the fans of the resistor run
 		CHECK(circuit.IsDynamicBraking());
 		CHECK(loco->brakes.electrodynamic.on);
@@ -565,7 +565,7 @@ TEST_CASE("br285: long descent on the dynamic brake") {
 	CHECK_FALSE(loco->brakes.electrodynamic.on);
 	CHECK(resistor.Power() == 0.0);
 	CHECK(loco->brakes.electrodynamic.resistorFansRunning);
-	CHECK(circuit.ShaftPower() == doctest::Approx((18.2e3 + resistor.FanDraw()) / 0.9728 + loco->Cooling().FanPower()).epsilon(0.0001));
+	CHECK(circuit.ShaftPower() == doctest::Approx((18.2e3 + resistor.FanDraw()) / 0.9728 + test::br285::cooling_of(loco).FanPower()).epsilon(0.0001));
 	auto seconds{0};
 	while (seconds < 1800 && loco->brakes.electrodynamic.resistorFansRunning) {
 		test::HoldSpeed(run.driven, 80.0, 1.0);

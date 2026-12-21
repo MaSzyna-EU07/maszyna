@@ -120,12 +120,6 @@ struct DieselEngine
 	// the starter turns the engine a while before it fires: smoke comes out only after SmokeDelay (the Engine section of the vehicle's
 	// .fiz, seconds from the start of the spin up) has passed. 0, the default, lets it out as soon as the starter turns, as before eu07/maszyna#523
 	double smokeDelay{0.0};
-	// the emergency start of an engine whose water is too cold for it to start (WaterMinTemperature): the start held so
-	// long (EmergencyStartTime [s] of Engine:) starts it with its water no colder than EmergencyStartTemp [deg C]; 0, none
-	double emergencyStartTime{0.0};
-	double emergencyStartTemperature{0.0};
-	// a start held: asked again within this [s] it is held still
-	static constexpr double startHeldGap{0.5};
 
 	// the state
 	double fill = 0.0; /*napelnienie*/
@@ -133,8 +127,6 @@ struct DieselEngine
 	double clutchPressure = 0.0; /*sprzeglo skrzyni biegow: aktualny docisk*/
 	double automaticGearShift = 0.0; /*0 - bez zmiany, -1 zmiana na nizszy +1 zmiana na wyzszy*/
 	bool startupRequested{false}; // engine startup procedure request indicator
-	double startHeld{0.0}; // how long the start has been asked for without a break of startHeldGap [s]
-	double startGap{0.0}; // how long it hasn't been [s]
 	bool ignitionRequested{false}; // engine ignition request indicator
 	bool spinningUp{false}; // engine spin up to idle speed flag
 	double firingCountdown{0.0}; // seconds left until the engine being started fires, 0 once it runs on its own

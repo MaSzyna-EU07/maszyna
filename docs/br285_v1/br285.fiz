@@ -39,8 +39,8 @@ Wheels: D=1.21 AIM=2450 Tw=1.435 Axle=Bo'Bo' BearingType=Roll Ad=2.6 Bd=10.39 Rm
 // lighter wheelset is the leading one. A (S2 5.7, S5): four sanders of 60 l, whatever the direction of travel, the sand
 // only before the outer wheelsets, so before the leading wheelset of the locomotive, 1.25 (SandMu0Gain), the others on
 // what it leaves, 1.12 (the E186 has eight, before both bogies, which a driver on the forum told of)
-// (SandMu0GainTrailing; SandMu0Add 0, nothing more on a slippery rail). A: the height of the couplers 1.06 m. Z-27: the height the bogie pulls the body at
-Polach: DryMu0=0.3525 WetMu0=0.2243 SandMu0Add=0 SandMu0Gain=1.25 SandMu0GainTrailing=1.12 CouplerHeight=1.06 PivotHeight=0.30
+// (SandMu0GainTrailing; both of TraxxSlipControl:, the BR 285's own; SandMu0Add 0, nothing more on a slippery rail). A: the height of the couplers 1.06 m. Z-27: the height the bogie pulls the body at
+Polach: DryMu0=0.3525 WetMu0=0.2243 SandMu0Add=0 CouplerHeight=1.06 PivotHeight=0.30
 
 // A: Knorr KE-GPR-E mZ, discs on the wheels, cylinders 3.6 bar in R and 2.55 bar in P and G (RM is their ratio), brake
 // pipe 5.0 bar and 3.4 bar at full service, compressor between 8.5 and 10 bar, main reservoirs 800 l, 2 x 75 l for the
@@ -121,19 +121,19 @@ Clima: Heating=NotDefined
 // the gains of the governor, fitted to the engine reaching its power as the reference model does (the transient test of
 // tests/unit/test_br285.cpp); CrankingRpm, CrankingTime, SmokeDelay of two 24 V starters. AuxiliaryPower=0: the
 // auxiliaries are those of TraxxDrive:, counted once, the compressor among them (CompressorDraw), and the fan of the
-// cooling those of Cooling:. with DieselPartLoad: the fuel goes by its map, not by FuelSFC and FuelIdle. Z: the HT
+// cooling those of TraxxCooling:. with DieselPartLoad: the fuel goes by its map, not by FuelSFC and FuelIdle. Z: the HT
 // water lets the engine take load again under 95 deg C (LoadSheddingHysteresis). A: no tractive force with the brake
 // pipe under 3.0 bar (the pressure switch of the vehicle, PressureSwitchOff [bar]); the brake cylinders don't take it
 // away (PressureSwitchBrakeCylinder=No: up to 3 km/h the locomotive may pull against its applied brake, to start on a
 // gradient). A (the operating manual of the BR 285, 7.10, 9.15): the engine starts from 25 deg C of its water
 // (WaterMinTemperature [deg C]), under 40 deg C a cold start the control holds to 800 rpm (ColdEngineTemp of the
 // circuit); colder, down to 7 deg C, only by the emergency start, the start held 5 s (EmergencyStartTime [s],
-// EmergencyStartTemp [deg C]; the manual holds the start and the excitation together, the game has one control for
+// EmergencyStartTemp [deg C] of TraxxDrive:; the manual holds the start and the excitation together, the game has one control for
 // both). the manual's chapter 10 asks for 40 deg C before the start, 9.15 lets the control start the engine from 25.
-// A (3.3.7, 10): the Webasto heater warms the water with a circulation pump of its own (HeaterOwnPump) and keeps it
+// A (3.3.7, 10): the Webasto heater warms the water with a circulation pump of its own (HeaterOwnPump of TraxxCooling:) and keeps it
 // between its switching points, Z 40 and 45 deg C (the film: to 45 deg C; HeaterMinTemperature,
-// HeaterMaxTemperature); its power in Cooling:
-Engine: EngineType=DieselElectric Trans=22:115 TransEff=0.98 nmax=55.30 AIM=0.1333 RPMDecRate=1.0 DieselTorqueModel=Yes EngineInertia=95 GovernorGain=8.7 GovernorTi=0.7 RackTime=0.12 GeneratorEff=0.9728 AuxiliaryPower=0 TurboTime=0.44 BoostRatio=0.98 CrankingRpm=120 CrankingTime=1.0 SmokeDelay=1.0 FuelSFC=205 FuelIdle=7.6 OilMinPressure=0.12 OilMaxPressure=0.57 CoolingModel=HeatBalance LoadSheddingWaterTemperature=99 LoadSheddingHysteresis=4 PressureSwitchOff=3.0 PressureSwitchBrakeCylinder=No WaterMinTemperature=25 EmergencyStartTime=5 EmergencyStartTemp=7 HeaterMinTemperature=40 HeaterMaxTemperature=45 HeaterOwnPump=Yes
+// HeaterMaxTemperature); its power and its pump in TraxxCooling:
+Engine: EngineType=DieselElectric Trans=22:115 TransEff=0.98 nmax=55.30 AIM=0.1333 RPMDecRate=1.0 DieselTorqueModel=Yes EngineInertia=95 GovernorGain=8.7 GovernorTi=0.7 RackTime=0.12 GeneratorEff=0.9728 AuxiliaryPower=0 TurboTime=0.44 BoostRatio=0.98 CrankingRpm=120 CrankingTime=1.0 SmokeDelay=1.0 FuelSFC=205 FuelIdle=7.6 OilMinPressure=0.12 OilMaxPressure=0.57 LoadSheddingWaterTemperature=99 LoadSheddingHysteresis=4 PressureSwitchOff=3.0 PressureSwitchBrakeCylinder=No WaterMinTemperature=25 HeaterMinTemperature=40 HeaterMaxTemperature=45
 
 // the full load of the engine: rpm, the moment at full fuel, the moment its air burns without boost, the moment of its
 // friction [N m]. L: the second column, the usual full-load curve of such an engine as shares 0.55, 0.80, 0.95, 1, 1 of
@@ -200,7 +200,7 @@ END-DPL
 // have no number for the oil and its exchanger. FanRpm keeps the code's too, which only the sound goes by. Z: the Webasto
 // 35 kW (HeaterPower; the papers give no power: a Thermo 300 or 350, 30 or 35 kW by the batch, fed from the fuel
 // tank and the 24 V of the batteries)
-Cooling: WaterShare=0.2669 OilShare=0.1567 FuelHeat=42.8e6 EngineCapacity=1.368e6 OilCapacity=0.58e6 OilWaterCapacity=1.62e6 EngineRadiator=24000 OilRadiator=250000 FanFlow=80 NaturalFlow=2 RamFlow=0 FanPower=52.25 FanTime=4 RatedRpm=1800 WaterShutterTemperature=88 WaterFanFullTemperature=95 OilThermostat=Water OilShutterTemperature=48 OilFanFullTemperature=53 HydrostaticFan=Yes ShutterHysteresis=2 HeaterPower=35 WaterThermostatOpen=79 WaterThermostatFull=92 StandingFlow=0 BlockOilConductance=300 BlockCapacity=3.792e6 BlockConductance=400 EngineLoss=200 OilLoss=20 ChargeAirRise=25
+TraxxCooling: WaterShare=0.2669 OilShare=0.1567 FuelHeat=42.8e6 EngineCapacity=1.368e6 OilCapacity=0.58e6 OilWaterCapacity=1.62e6 EngineRadiator=24000 OilRadiator=250000 FanFlow=80 NaturalFlow=2 RamFlow=0 FanPower=52.25 FanTime=4 RatedRpm=1800 WaterShutterTemperature=88 WaterFanFullTemperature=95 OilThermostat=Water OilShutterTemperature=48 OilFanFullTemperature=53 HydrostaticFan=Yes ShutterHysteresis=2 HeaterPower=35 WaterThermostatOpen=79 WaterThermostatFull=92 StandingFlow=0 BlockOilConductance=300 BlockCapacity=3.792e6 BlockConductance=400 EngineLoss=200 OilLoss=20 ChargeAirRise=25 HeaterOwnPump=Yes
 
 // the drive. I: the envelope of the tractive effort at the rims F0 [kN] + Fslope [kN per km/h] * v, then Pwheel [kW]
 // (they meet at 27.08 km/h). A: the converters 0.985 (EtaConv, Z-06); the DC link behind a diode rectifier, 1800 V at
@@ -224,7 +224,7 @@ Cooling: WaterShare=0.2669 OilShare=0.1567 FuelHeat=42.8e6 EngineCapacity=1.368e
 // DerateTemp [deg C]) and up to 400 m in air of 40 deg C (DerateSlope [m/K]); Z: 1 % of the power less for each 100 m
 // over that (DeratePer100m), no less than half of it (DerateLeast). A: the charge air over 81 deg C leaves the engine
 // 0.8 of its power (ChargeAirLimit [deg C], ChargeAirDerate); Z: until it is under 76 deg C again (ChargeAirReset)
-TraxxDrive: F0=300.0912 Fslope=-1.053428 Pwheel=2042.836 ForceRate=150 EtaConv=0.985 EtaMotor=0.940057 Udc=1800 UdcMin=1409 AuxPower=12 ConverterPower=4 MotorFanHigh=14 MotorFanLow=2.2 MotorFanForce=120 LineMargin=15 Anticipation=30 DynBrakeForce=150 DynBrakePower=1600 DynBrakeFullSpeed=10 TrainBrakeForceR=130 TrainBrakeForcePG=100 TrainBrakeMinDrop=0.15 EmergencyBrakeForce=30 EmergencyPipePressure=2.5 MainReservoirOff=6.0 MainReservoirOn=7.5 BrakedTractionSpeed=3 ColdEngineTemp=40 ColdEngineRpm=800 OverspeedBrakeSpeed=145 CompressorDraw=26.1 DerateAlt=1200 DerateTemp=30 DerateSlope=80 DeratePer100m=0.01 DerateLeast=0.5 ChargeAirLimit=81 ChargeAirReset=76 ChargeAirDerate=0.8
+TraxxDrive: F0=300.0912 Fslope=-1.053428 Pwheel=2042.836 ForceRate=150 EtaConv=0.985 EtaMotor=0.940057 Udc=1800 UdcMin=1409 AuxPower=12 ConverterPower=4 MotorFanHigh=14 MotorFanLow=2.2 MotorFanForce=120 LineMargin=15 Anticipation=30 DynBrakeForce=150 DynBrakePower=1600 DynBrakeFullSpeed=10 TrainBrakeForceR=130 TrainBrakeForcePG=100 TrainBrakeMinDrop=0.15 EmergencyBrakeForce=30 EmergencyPipePressure=2.5 MainReservoirOff=6.0 MainReservoirOn=7.5 BrakedTractionSpeed=3 ColdEngineTemp=40 ColdEngineRpm=800 OverspeedBrakeSpeed=145 CompressorDraw=26.1 DerateAlt=1200 DerateTemp=30 DerateSlope=80 DeratePer100m=0.01 DerateLeast=0.5 ChargeAirLimit=81 ChargeAirReset=76 ChargeAirDerate=0.8 EmergencyStartTime=5 EmergencyStartTemp=7
 
 // the braking resistor. A: two branches of 800 kW, 2.77 ohm cold and 3.8 ohm warm, for -40 to +300 deg C, 545 kg
 // together, one fan of two speeds for both (3500 and 1750 rpm) taking about 16 and 2 kVA. Z: Alpha, the 3.8 ohm taken
@@ -285,7 +285,7 @@ TraxxBrakeDiscs: Rings=16 OuterDiameter=1.04 InnerDiameter=0.66 Thickness=0.025 
 // the switch of the sand {1}; the operating manual of the E186 D-A-PL, table 3-10): the switch of the sand at automatic (the switch of the automatic
 // sanding of the cab) sands at the rapid, the emergency and the automatic braking, at any speed: Z, with the brake pipe
 // under 2.5 bar, under the 3.4 bar of the full service brake (SandPipe [bar])
-TraxxSlipControl: SlipTarget=0.85 SlipGain=1.5 SlipRecovery=0.10 SlipLeast=0.05 SandSlip=1.5 SandRelease=0.98 SandHold=3 SandMaxSpeed=60 SandPipe=2.5
+TraxxSlipControl: SlipTarget=0.85 SlipGain=1.5 SlipRecovery=0.10 SlipLeast=0.05 SandSlip=1.5 SandRelease=0.98 SandHold=3 SandMaxSpeed=60 SandPipe=2.5 SandMu0Gain=1.25 SandMu0GainTrailing=1.12
 0 0.6
 10 0.9
 20 0.91

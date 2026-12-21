@@ -1439,8 +1439,6 @@ void physics::Vehicle::LoadFIZ_Polach(std::string const &line)
 	extract_value(config.wet.A, "WetA", line, "");
 	extract_value(config.wet.B, "WetB", line, "");
 	extract_value(config.sandMu0Add, "SandMu0Add", line, "");
-	ReadPositive(config.sandMu0Gain, "SandMu0Gain", line);
-	ReadNotNegative(config.sandMu0GainTrailing, "SandMu0GainTrailing", line);
 	extract_value(config.couplerHeight, "CouplerHeight", line, "");
 	extract_value(config.pivotHeight, "PivotHeight", line, "");
 	extract_value(config.pivotBase, "PivotBase", line, "");
@@ -1478,18 +1476,9 @@ void physics::Vehicle::LoadFIZ_Cooling(std::string const &line)
 	ReadNotNegative(config.oilShutterTemperature, "OilShutterTemperature", line);
 	ReadNotNegative(config.oilFanFullTemperature, "OilFanFullTemperature", line);
 	ReadNotNegative(config.shutterHysteresis, "ShutterHysteresis", line);
-	config.oilWaterThermostat = ToLower(extract_value("OilThermostat", line)) == "water";
-	config.hydrostaticFan = ToLower(extract_value("HydrostaticFan", line)) == "yes";
-	ReadNotNegative(config.chargeAirRise, "ChargeAirRise", line);
 	ReadNotNegative(config.engineLoss, "EngineLoss", line);
 	ReadNotNegative(config.oilLoss, "OilLoss", line);
 	ReadNotNegative(config.heaterPower, "HeaterPower", line);
-	ReadNotNegative(config.waterThermostatOpen, "WaterThermostatOpen", line);
-	ReadNotNegative(config.waterThermostatFull, "WaterThermostatFull", line);
-	physics::fiz::ReadShare(config.standingFlow, "StandingFlow", line, false);
-	ReadNotNegative(config.blockOilConductance, "BlockOilConductance", line);
-	ReadNotNegative(config.blockCapacity, "BlockCapacity", line);
-	ReadNotNegative(config.blockConductance, "BlockConductance", line);
 }
 
 // Engine: of a diesel-electric
@@ -1584,7 +1573,7 @@ void physics::Vehicle::LoadFIZ_EngineDieselElectric(std::string const &Input)
 	if (dieselCooling.config.enabled)
 	{
 		// warm and ready to start, as the heat model has it
-		dieselCooling.Restore({diesel.heat.Twy, diesel.heat.To, diesel.heat.Twy2, 0.0, false, false, diesel.heat.Twy2});
+		dieselCooling.Restore({diesel.heat.Twy, diesel.heat.To, diesel.heat.Twy2, 0.0, false, false});
 	}
 	extract_value(trainHeating.config.engineRpm, "HeatingRPM", Input, "");
 	extract_value(diesel.shaftInertia, "AIM", Input, "1.25");
@@ -1660,8 +1649,6 @@ void physics::Vehicle::LoadFIZ_EngineDieselShared(std::string const &Input)
 	extract_value(diesel.heat.kfo2, "HeatKFO2", Input, "");
 	// engine cooling systems
 	extract_value(diesel.heat.water.config.temp_min, "WaterMinTemperature", Input, "");
-	ReadNotNegative(diesel.emergencyStartTime, "EmergencyStartTime", Input);
-	extract_value(diesel.emergencyStartTemperature, "EmergencyStartTemp", Input, "");
 	extract_value(diesel.heat.water.config.temp_max, "WaterMaxTemperature", Input, "");
 	extract_value(diesel.heat.water.config.temp_flow, "WaterFlowTemperature", Input, "");
 	extract_value(diesel.heat.water.config.temp_cooling, "WaterCoolingTemperature", Input, "");
@@ -1681,7 +1668,6 @@ void physics::Vehicle::LoadFIZ_EngineDieselShared(std::string const &Input)
 	// water heater
 	extract_value(WaterHeater.config.temp_min, "HeaterMinTemperature", Input, "");
 	extract_value(WaterHeater.config.temp_max, "HeaterMaxTemperature", Input, "");
-	extract_value(WaterHeater.config.own_pump, "HeaterOwnPump", Input, "");
 	float pf{1235.f};
 	extract_value(pf, "NominalCoolingPower", Input, "1235");
 	diesel.heat.powerfactor = 1235 / pf;

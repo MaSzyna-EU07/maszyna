@@ -21,10 +21,12 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include "physics/components/enginecooling.h"
+
 namespace physics
 {
 
-class DieselCooling
+class DieselCooling final : public EngineCooling
 {
   public:
 	struct Config
@@ -59,76 +61,27 @@ class DieselCooling
 		double oilShutterTemperature{65.0};
 		double oilFanFullTemperature{70.0};
 		double shutterHysteresis{5.0};
-		// OilThermostat=Water: the shutters and the fan of the second circuit go by its own water and not by the oil, at
-		// OilShutterTemperature and OilFanFullTemperature; as the low temperature circuit of an engine whose water cools
-		// its charge air and its oil (MTU 4000)
-		bool oilWaterThermostat{false};
-		// ChargeAirRise: how much warmer than the water of the second circuit the charge air is with the engine at its
-		// rated power [K], less in proportion with less power; 0, the charge air is that water's temperature
-		double chargeAirRise{0.0};
-		// HydrostaticFan=Yes: the fan is driven by a hydrostatic motor whose regulator gives it the speed the thermostats
-		// ask for whatever the revolutions of the engine, as long as the engine turns its pump; without it the fan turns
-		// with the engine through its coupling
-		bool hydrostaticFan{false};
 		// the losses of the engine and of the oil to the air of the engine room [W/K]
 		double engineLoss{150.0};
 		double oilLoss{50.0};
 		// HeaterPower: the water heater [kW], run with the water pump; it warms the block of the engine standing, with the water
 		// and the oil in it alike
 		double heaterPower{30.0};
-		// WaterThermostatOpen, WaterThermostatFull: the thermostat of the engine's water lets it to its radiator from the
-		// one temperature, wholly from the other [deg C]; under it the water goes round the engine alone. 0, the key isn't
-		// there: the radiator has all the water at any temperature
-		double waterThermostatOpen{0.0};
-		double waterThermostatFull{0.0};
-		// StandingFlow: the share of their flow the pumps driven from the engine give with the engine stopped, which is
-		// none for pumps on the engine; 0.05, the key isn't there, as before
-		double standingFlow{0.05};
-		// BlockOilConductance: the heat between the block with the engine's water and the oil in it [W/K], with the
-		// pumps or without, as of the oil standing in the sump; 0, the key isn't there: none
-		double blockOilConductance{0.0};
-		// BlockCapacity: the heat capacity of the metal of the engine as a body of its own [J/K], warmed and cooled by its
-		// water through BlockConductance [W/K]; it then loses EngineLoss to the engine room and warms the oil by
-		// BlockOilConductance, and the heater warms the water alone. 0, the key isn't there: the metal is in
-		// EngineCapacity, with the water
-		double blockCapacity{0.0};
-		double blockConductance{0.0};
 	};
 	Config config;
 
-	struct Inputs
-	{
-		double fuel{0.0}; // the fuel the engine burns [kg/s]
-		double shaftPower{0.0}; // the power the engine gives its shaft [W]
-		double engineRpm{0.0};
-		double ambient{20.0}; // [degrees C]
-		double speed{0.0}; // of the vehicle [m/s]
-		// the control from the desk (ch. 7.9.3): automatic, the thermostats work the shutters and the fan; by hand, the
-		// switches of the water and oil shutters and of the fan open them and fill its coupling. the cylinders need air
-		bool automatic{true};
-		bool waterShutters{false};
-		bool oilShutters{false};
-		bool fan{false};
-		bool air{true};
-		bool heater{false}; // the water heater working, the water pump with it
-		double dt{0.0};
-		double ratedShaftPower{0.0}; // of the engine at its rated revolutions [W], which ChargeAirRise goes by
-	};
-	void Update(Inputs const &In);
+	using Inputs = EngineCooling::Inputs;
+	void Update(Inputs const &In) override;
 	// all at the temperature
-	void Set(double Temperature);
+	void Set(double Temperature) override;
 
-	double EngineWater() const { return engineWater; }
-	double Oil() const { return oil; }
-	double OilWater() const { return oilWater; }
-	// the charge air as its cooler gives it to the engine after the last step [degrees C], by ChargeAirRise
-	double ChargeAir() const { return chargeAir; }
-	// the metal of the engine with BlockCapacity, else its water [degrees C]
-	double Block() const { return config.blockCapacity > 0.0 ? block : engineWater; }
-	double FanRpm() const { return fanRpm; }
-	double FanPower() const { return fanPower; } // [W], what the coupling takes from the shaft
-	bool EngineShutters() const { return engineShutters; }
-	bool OilShutters() const { return oilShutters; }
+	double EngineWater() const override { return engineWater; }
+	double Oil() const override { return oil; }
+	double OilWater() const override { return oilWater; }
+	double FanRpm() const override { return fanRpm; }
+	double FanPower() const override { return fanPower; } // [W], what the coupling takes from the shaft
+	bool EngineShutters() const override { return engineShutters; }
+	bool OilShutters() const override { return oilShutters; }
 
 	struct State
 	{
@@ -138,23 +91,17 @@ class DieselCooling
 		double fanRpm{0.0};
 		bool engineShutters{false};
 		bool oilShutters{false};
-		double chargeAir{20.0};
-		double block{20.0};
 	};
-	State Save() const { return {engineWater, oil, oilWater, fanRpm, engineShutters, oilShutters, chargeAir, block}; }
+	State Save() const { return {engineWater, oil, oilWater, fanRpm, engineShutters, oilShutters}; }
 	void Restore(State const &Saved);
 
   private:
 	// what the coupling of the fan takes from the shaft at the speed of the fan [W]
 	double couplingPower(double Rpm) const;
-	// the share of its full speed the drive lets the fan have, by the share of its rated revolutions the engine turns at
-	double fanDrive(double SpeedRatio) const;
 
 	double engineWater{20.0};
 	double oil{20.0};
 	double oilWater{20.0};
-	double chargeAir{20.0};
-	double block{20.0};
 	double fanRpm{0.0};
 	double fanPower{0.0};
 	bool engineShutters{false};

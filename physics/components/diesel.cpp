@@ -65,7 +65,7 @@ void physics::Vehicle::WaterHeaterCheck(double const /*Timestep*/)
 	WaterHeater.is_active = false == WaterHeater.is_damaged && true == (lowVoltage.Is24vAvailable() || lowVoltage.Is110vAvailable()) && true == WaterHeater.is_enabled && true == WaterHeater.breaker &&
 	                        (WaterHeater.is_active || WaterHeater.config.temp_min < 0 || diesel.heat.temperatura1 < WaterHeater.config.temp_min);
 
-	WaterHeater.is_damaged = true == WaterHeater.is_damaged || (true == WaterHeater.is_active && false == WaterPump.is_active && false == WaterHeater.config.own_pump);
+	WaterHeater.is_damaged = true == WaterHeater.is_damaged || (true == WaterHeater.is_active && false == WaterPump.is_active && false == heaterOwnPump());
 
 	if (WaterHeater.config.temp_max > 0 && diesel.heat.temperatura1 > WaterHeater.config.temp_max)
 	{
@@ -482,7 +482,8 @@ void physics::Vehicle::dieselTurnStarter(double const setRevolutions, double con
 		}
 		// the generator turns the engine as a series motor on the battery against the compression and the friction of
 		// the engine, the more of it the colder the oil
-		auto const oil{dieselCooling.config.enabled ? dieselCooling.Oil() : diesel.heat.To};
+		auto const *cooling{CoolingInUse()};
+		auto const oil{cooling != nullptr ? cooling->Oil() : diesel.heat.To};
 		auto const resisting{engineGuard.crankingMoment * (1.0 + engineGuard.crankingOilFactor * std::max(0.0, 75.0 - oil))};
 		auto const driving{selectiveStarterMoment(enrot)};
 		auto const balance{enrot > 0.0 || driving > resisting ? driving - resisting : 0.0};
@@ -808,6 +809,9 @@ void physics::Vehicle::completeDieselCircuitDefinition()
 		    .transmissionEfficiency = Transmision.Efficiency,
 		    .brakePipeHigh = brakes.config.pipeHighPressure,
 		    .brakePipeLow = brakes.config.pipeLowPressure,
+		    .engineWater = diesel.heat.Twy,
+		    .oil = diesel.heat.To,
+		    .oilWater = diesel.heat.Twy2,
 		});
 	}
 }
@@ -828,10 +832,10 @@ std::vector<physics::DieselElectricMainCircuit::Indication> physics::Vehicle::Di
 	{
 		return indications;
 	}
-	if (dieselCooling.config.enabled)
+	if (auto const *cooling{CoolingInUse()})
 	{
-		indications.emplace_back("t_nt", dieselCooling.OilWater());
-		indications.emplace_back("t_charge_air", dieselCooling.ChargeAir());
+		indications.emplace_back("t_nt", cooling->OilWater());
+		indications.emplace_back("t_charge_air", cooling->ChargeAir());
 	}
 	indications.emplace_back("fuel_rate_lh", diesel.fuelConsumptionActual);
 	return indications;
@@ -892,14 +896,14 @@ void physics::Vehicle::DieselElectricCircuitStep(double const dt)
 	    .stage = scndCtrlPos,
 	    .effort = lineBreaker.IsClosed() && DirAbsolute != 0 ? eimicReal : 0.0,
 	    .speed = travelSpeed * (DirAbsolute != 0 ? static_cast<double>(DirAbsolute) : 1.0),
-	    .radiatorFanPower = dieselCooling.config.enabled ? dieselCooling.FanPower() : 0.0,
+	    .radiatorFanPower = CoolingInUse() != nullptr ? CoolingInUse()->FanPower() : 0.0,
 	    .driveReady = lineBreaker.IsClosed() && DirAbsolute != 0,
 	    .rapidBrakeSetting = brakes.delaySetting == bdelay_R,
 	    .compressorShaftPower = 1000.0 * dieselCompressorLoad(),
 	    .mainAirPressure = air.MainReservoirPressure(),
-	    .engineWaterTemperature = dieselCooling.config.enabled ? dieselCooling.EngineWater() : diesel.heat.Twy,
+	    .engineWaterTemperature = CoolingInUse() != nullptr ? CoolingInUse()->EngineWater() : diesel.heat.Twy,
 	    .brakeHandleRunning = brakes.HandlePosition() < brakes.driverValve->GetPos(bh_RP) + 0.5,
-	    .chargeAirTemperature = dieselCooling.config.enabled ? dieselCooling.ChargeAir() : 0.0,
+	    .chargeAirTemperature = CoolingInUse() != nullptr ? CoolingInUse()->ChargeAir() : 0.0,
 	    // no height in the sceneries yet: the gfx.atmosphere.altitude of eu07.ini is for the sky and would derate every
 	    // engine of a scenery which sets it
 	    .heightAboveSea = 0.0,
@@ -1414,12 +1418,12 @@ bool physics::Vehicle::dizel_StartupCheck()
 		engineisready = false;
 		diesel.startupRequested = false;
 	}
-	// test the water circuits and water temperature: with its water only too cold the start held long enough is the
-	// emergency start (the operating manual of the BR 285, 9.15)
+	// test the water circuits and water temperature: with its water only too cold the main circuit may start it all the
+	// same (DieselElectricMainCircuit::StartsCold())
 	auto const &heat{diesel.heat};
 	auto const onlyWaterCold{heat.water.is_cold && false == (heat.water.is_hot || heat.water_aux.is_cold || heat.water_aux.is_hot || heat.oil.is_cold || heat.oil.is_hot || heat.engine_is_hot)};
-	auto const emergencyStart{diesel.emergencyStartTime > 0.0 && onlyWaterCold && heat.temperatura1 >= diesel.emergencyStartTemperature && diesel.startHeld >= diesel.emergencyStartTime};
-	if (true == diesel.heat.PA && false == emergencyStart)
+	auto const coldStart{onlyWaterCold && dieselMainCircuit && dieselMainCircuit->StartsCold(heat.temperatura1)};
+	if (true == diesel.heat.PA && false == coldStart)
 	{
 		engineisready = false;
 		// TBD, TODO: reset startup procedure depending on pump and heater control mode
@@ -1440,9 +1444,10 @@ bool physics::Vehicle::dizel_Update(double dt)
 	WaterHeaterCheck(dt);
 	OilPumpCheck(dt);
 	FuelPumpCheck(dt);
-	// how long the start has been held: asked for at every step of the cab, which the steps of the physics may outnumber
-	diesel.startGap = diesel.startupRequested ? 0.0 : diesel.startGap + dt;
-	diesel.startHeld = diesel.startGap > DieselEngine::startHeldGap ? 0.0 : diesel.startHeld + dt;
+	if (dieselMainCircuit)
+	{
+		dieselMainCircuit->UpdateStart(diesel.startupRequested, dt);
+	}
 	// the engine being started fires once the starter has turned it a while; one stopped meanwhile starts over
 	diesel.firingCountdown = (lineBreaker.IsClosed() ? std::max(0.0, diesel.firingCountdown - dt) : 0.0);
 
@@ -2030,6 +2035,10 @@ void physics::Vehicle::dizel_HeatSet(float const Value)
 	diesel.heat.temperatura1 = Value;
 	diesel.heat.temperatura2 = Value;
 	dieselCooling.Set(Value);
+	if (auto *const own{dieselMainCircuit ? dieselMainCircuit->OwnCooling() : nullptr})
+	{
+		own->Set(Value);
+	}
 }
 
 // calculates diesel engine temperature and heat transfers
@@ -2063,9 +2072,10 @@ void physics::Vehicle::DieselElectricFuel(double const dt)
 
 void physics::Vehicle::dizel_Heat(double const dt)
 {
-	if (dieselCooling.config.enabled)
+	if (CoolingInUse() != nullptr)
 	{
-		// CoolingModel=HeatBalance: the temperatures by the heat balance of the engine and its two circuits
+		// CoolingModel=HeatBalance, or the cooling of the circuit's own type: the temperatures by the heat balance of the
+		// engine and its two circuits
 		heatBalanceCooling(dt);
 		updateTemperatureFlags(diesel.heat, lineBreaker.IsClosed());
 		return;
@@ -2116,7 +2126,7 @@ void physics::Vehicle::dizel_Heat(double const dt)
 	        Qp = (float)( podgrzewacz and ( true == WaterPump.is_active ) and ( Twy < 55 ) and ( Twy2 < 55 ) ) * 1000;
 	    else
 	*/
-	auto const Qp = (true == WaterHeater.is_active && (true == WaterPump.is_active || WaterHeater.config.own_pump) && diesel.heat.Twy < 60 && diesel.heat.Twy2 < 60 ? 1 : 0) * 1000;
+	auto const Qp = (true == WaterHeater.is_active && true == WaterPump.is_active && diesel.heat.Twy < 60 && diesel.heat.Twy2 < 60 ? 1 : 0) * 1000;
 
 	CoolingStep const step{dt, rpm, Vel, true == lineBreaker.IsClosed() && lowVoltage.BatteryVoltage() > 0.75 * lowVoltage.config.nominalBatteryVoltage /* && !bezpompy && !awaria_chlodzenia && !WS10 */};
 	if (true == diesel.heat.auxiliary_water_circuit)

@@ -35,6 +35,7 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/components/br285/brakingresistor.h"
 #include "physics/components/br285/dclink.h"
 #include "physics/components/br285/discheat.h"
+#include "physics/components/br285/enginecooling.h"
 #include "physics/components/br285/inverterheat.h"
 #include "physics/components/br285/motorheat.h"
 #include "physics/components/br285/slipcontroller.h"
@@ -143,6 +144,15 @@ class MainCircuit final : public DieselElectricMainCircuit
 	MotorHeat const &MotorsHeat() const { return motorHeat; }
 	InverterHeat const &InvertersHeat() const { return inverterHeat; }
 	DiscHeat const &DiscsHeat() const { return discHeat; }
+	// the cooling of the engine, with TraxxCooling:, in place of the vehicle's (Engine: CoolingModel)
+	physics::EngineCooling *OwnCooling() override { return cooling.config.enabled ? &cooling : nullptr; }
+	physics::EngineCooling const *OwnCooling() const override { return cooling.config.enabled ? &cooling : nullptr; }
+	EngineCooling const &Cooling() const { return cooling; }
+	// the emergency start, with EmergencyStartTime and EmergencyStartTemp of TraxxDrive:
+	void UpdateStart(bool requested, double dt) override;
+	bool StartsCold(double water) const override;
+	// the sand before the outer wheelsets, with SandMu0Gain and SandMu0GainTrailing of TraxxSlipControl:
+	SandGains Sand() const override { return sand; }
 	// the share of the force of the control the motors give at the rims, by what the control of the slip lets each
 	// bogie have, 0 to 1. the motors of a bogie whose converter is off give nothing, and the others the whole force of
 	// the control, which their envelope holds to their share
@@ -161,6 +171,9 @@ class MainCircuit final : public DieselElectricMainCircuit
 	void SetInverterCoolingForTest(bool value) { invertersCooled = value; }
 	// the temperatures of the faces and of the core of the brake discs set [deg C], for a test
 	void SetDiscTemperatureForTest(double surface, double core) { discHeat.SetTemperatureForTest(surface, core); }
+	// the temperatures of the water of the engine with its block, of the oil and of the water of the second circuit set
+	// [deg C], for a test in the conditions of a measurement
+	void SetCoolingForTest(double water, double oil, double oilWater);
 
 	// the numbers of its state in a snapshot: the force and the revolutions set of the control, the power taken from the
 	// shaft, the voltage and the two currents of the DC link, and of the braking resistor the temperature, the power,
@@ -171,8 +184,10 @@ class MainCircuit final : public DieselElectricMainCircuit
 	// bogie switched off and whether their temperatures are their own yet, of the control the engine held cold and the
 	// share of the power the engine may give, the train protection braking for the speed, and the slips of the two
 	// bogies the control of the slip went by; then of the brake discs the temperatures of the faces and of the core, and
-	// whether they are their own yet
-	static constexpr std::size_t snapshotNumbers{36};
+	// whether they are their own yet, the interlock of the handle of the train brake and the precedence of the dynamic
+	// brake with its button; then of the cooling of the engine the water, the oil, the water of the second circuit, the
+	// fan, the two shutters, the charge air and the block
+	static constexpr std::size_t snapshotNumbers{44};
 
   private:
 	void readResistor(std::string const &line);
@@ -195,6 +210,7 @@ class MainCircuit final : public DieselElectricMainCircuit
 	MotorHeat motorHeat;
 	InverterHeat inverterHeat;
 	DiscHeat discHeat;
+	EngineCooling cooling;
 	bool resistorRead{false}; // TraxxBrakeResistor: read
 	bool motorsRead{false}; // TraxxMotors: read
 	bool invertersRead{false}; // TraxxInverters: read
@@ -213,6 +229,16 @@ class MainCircuit final : public DieselElectricMainCircuit
 	// reverser
 	std::array<double, maxMotors> motorOmega{};
 	double shaftPower{0.0}; // taken from the crankshaft at the last step [W]
+	// the emergency start of the engine with its water too cold for it to start (WaterMinTemperature): the start held
+	// EmergencyStartTime [s] starts it with its water no colder than EmergencyStartTemp [deg C]; 0, none. the start is
+	// asked for at every step of the cab, which the steps of the physics may outnumber: asked again within
+	// startHeldGap [s] it is held still
+	SandGains sand;
+	double emergencyStartTime{0.0};
+	double emergencyStartTemperature{0.0};
+	static constexpr double startHeldGap{0.5};
+	double startHeld{0.0}; // how long the start has been asked for without a break of startHeldGap [s]
+	double startGap{0.0}; // how long it hasn't been [s]
 	bool overspeedBraking{false}; // over the speed of overspeedBrakeSpeed at the last step
 };
 

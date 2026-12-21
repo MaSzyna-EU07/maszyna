@@ -307,14 +307,14 @@ TEST_CASE("br285: power and DC link at full load") {
 	rig(loco);
 	make_ready(driven);
 	test::HoldSpeed(driven, 80.0, 30.0);
-	loco->SetCoolingForTest(60.0, 45.0, 45.0);
+	test::br285::set_cooling(loco, 60.0, 45.0, 45.0);
 	full_effort(driven);
 	test::HoldSpeed(driven, 80.0, 40.0);
 	auto const &circuit{circuit_of(loco)};
 	auto const rpm{60.0 * loco->enrot};
 	auto const power{loco->Ft() * 80.0 / 3.6 / 1000.0};
 	auto const shaft{circuit.ShaftPower() / 1000.0};
-	auto const &cooling{loco->Cooling()};
+	auto const &cooling{test::br285::cooling_of(loco)};
 	MESSAGE(std::format("full load at 80 km/h, 20 deg C: {:.2f} kW at the rims, {:.2f} rpm, {:.2f} V, {:.2f} kW at the shaft, the fan {:.2f} kW; HT {:.2f}, NT {:.2f}, charge air {:.2f}, oil {:.2f} deg C",
 	                    power, rpm, circuit.Voltage(), shaft, cooling.FanPower() / 1000.0, cooling.EngineWater(), cooling.OilWater(), cooling.ChargeAir(), cooling.Oil()));
 	CHECK(power == doctest::Approx(wheelPower).epsilon(0.01));
@@ -329,7 +329,7 @@ TEST_CASE("br285: power and DC link at full load") {
 	// the engine gives what is taken from it
 	CHECK(loco->Governor().ShaftPower() == doctest::Approx(shaft).epsilon(0.01));
 	// the current of the DC link carries the traction and the auxiliaries
-	CHECK(circuit.Current() * circuit.Voltage() == doctest::Approx((circuit.ShaftPower() - loco->Cooling().FanPower()) * 0.9728).epsilon(0.001));
+	CHECK(circuit.Current() * circuit.Voltage() == doctest::Approx((circuit.ShaftPower() - test::br285::cooling_of(loco).FanPower()) * 0.9728).epsilon(0.001));
 	// what the traction converters take of it: 1269.7 A in the reference model
 	CHECK(circuit.Link().TractionCurrent() == doctest::Approx(1269.7).epsilon(0.01));
 	CHECK(circuit.AmmeterCurrent(1) + circuit.AmmeterCurrent(2) == doctest::Approx(circuit.Link().TractionCurrent()));

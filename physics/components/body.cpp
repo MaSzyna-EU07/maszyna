@@ -1299,12 +1299,13 @@ void physics::Vehicle::LimitForcesToWheels(double const Fwheels)
 void physics::Vehicle::UpdateWheelsetAdhesion(double const dt)
 {
 	auto const speedFactor{wheelsetAdhesion.SpeedFactor(travelSpeed)};
-	// with SandMu0GainTrailing the sand goes before the leading wheelset of the vehicle, the others run on what it leaves
-	auto const sandLeading{sandDose && wheelsetAdhesion.config.sandMu0GainTrailing > 0.0};
-	auto rail{sandLeading ? wheelsetAdhesion.Rail(RunningTrack.friction, true, wheelsetAdhesion.config.sandMu0GainTrailing)
-	                      : wheelsetAdhesion.Rail(RunningTrack.friction, sandDose)};
+	// the sand as the main circuit's type has it (DieselElectricMainCircuit::Sand()): with a gain of the wheelsets behind
+	// the leading one, it goes before that one, the others run on what it leaves
+	auto const sand{dieselMainCircuit ? dieselMainCircuit->Sand() : DieselElectricMainCircuit::SandGains{}};
+	auto const sandLeading{sandDose && sand.trailing > 0.0};
+	auto rail{sandLeading ? wheelsetAdhesion.Rail(RunningTrack.friction, true, sand.trailing) : wheelsetAdhesion.Rail(RunningTrack.friction, sandDose, sand.gain)};
 	rail.mu0 *= speedFactor;
-	auto leadingRail{wheelsetAdhesion.Rail(RunningTrack.friction, true)};
+	auto leadingRail{wheelsetAdhesion.Rail(RunningTrack.friction, true, sand.gain)};
 	leadingRail.mu0 *= speedFactor;
 	auto const forward{travelSpeed != 0.0 ? travelSpeed > 0.0 : DirAbsolute >= 0};
 	WheelsetAdhesion::Inputs const inputs{

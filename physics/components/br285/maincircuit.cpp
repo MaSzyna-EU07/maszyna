@@ -42,6 +42,7 @@ constexpr std::string_view slipEnd{"END-TSC"};
 constexpr std::string_view motorsTitle{"TraxxMotors:"};
 constexpr std::string_view invertersTitle{"TraxxInverters:"};
 constexpr std::string_view discsTitle{"TraxxBrakeDiscs:"};
+constexpr std::string_view coolingTitle{"TraxxCooling:"};
 
 constexpr double wattsAKilowatt{1000.0};
 constexpr double metresASecondAKilometreAnHour{1.0 / 3.6};
@@ -114,7 +115,7 @@ double enginePower(physics::DieselGovernor const *const governor, double const r
 bool physics::br285::MainCircuit::Decides(std::string_view const line)
 {
 	return line.starts_with(driveTitle) || line.starts_with(loadLineTitle) || line.starts_with(resistorTitle) || line.starts_with(slipTitle) || line.starts_with(motorsTitle) ||
-	       line.starts_with(invertersTitle) || line.starts_with(discsTitle);
+	       line.starts_with(invertersTitle) || line.starts_with(discsTitle) || line.starts_with(coolingTitle);
 }
 
 physics::DieselElectricMainCircuit::Section physics::br285::MainCircuit::SectionOf(std::string const &line)
@@ -144,6 +145,10 @@ physics::DieselElectricMainCircuit::Section physics::br285::MainCircuit::Section
 	{
 		return {.kind = values, .name = "TraxxBrakeDiscs"};
 	}
+	if (line.starts_with(coolingTitle))
+	{
+		return {.kind = values, .name = "TraxxCooling"};
+	}
 	return {};
 }
 
@@ -161,8 +166,9 @@ bool physics::br285::MainCircuit::EndsList(std::string_view const line)
 // of the brake pipe over TrainBrakeMinDrop [bar], and what the motors give in an emergency application
 // EmergencyBrakeForce [kN], the pipe under EmergencyPipePressure [bar]; the interlocks of the traction, by the main
 // reservoir under MainReservoirOff until it is back at MainReservoirOn [bar] and by the train brake over
-// BrakedTractionSpeed [km/h]; the engine with its water under ColdEngineTemp [deg C] held to ColdEngineRpm [rpm]; and
-// the brake pipe vented over OverspeedBrakeSpeed [km/h]
+// BrakedTractionSpeed [km/h]; the engine with its water under ColdEngineTemp [deg C] held to ColdEngineRpm [rpm], and
+// started with its water too cold by the start held EmergencyStartTime [s] down to EmergencyStartTemp [deg C]; and the
+// brake pipe vented over OverspeedBrakeSpeed [km/h]
 void physics::br285::MainCircuit::ReadSection(std::string const &line)
 {
 	if (line.starts_with(loadLineTitle))
@@ -195,6 +201,11 @@ void physics::br285::MainCircuit::ReadSection(std::string const &line)
 	if (line.starts_with(discsTitle))
 	{
 		readDiscs(line);
+		return;
+	}
+	if (line.starts_with(coolingTitle))
+	{
+		cooling.Read(line);
 		return;
 	}
 	if (false == line.starts_with(driveTitle))
@@ -248,6 +259,8 @@ void physics::br285::MainCircuit::ReadSection(std::string const &line)
 	drive.brakedTractionSpeed = brakedSpeed < 0.0 ? -1.0 : brakedSpeed * metresASecondAKilometreAnHour;
 	extract_value(drive.coldWaterTemperature, "ColdEngineTemp", line, "");
 	ReadNotNegative(drive.coldRevolutions, "ColdEngineRpm", line);
+	ReadNotNegative(emergencyStartTime, "EmergencyStartTime", line);
+	extract_value(emergencyStartTemperature, "EmergencyStartTemp", line, "");
 	auto &derating{drive.derating.config};
 	ReadNotNegative(derating.fullHeight, "DerateAlt", line);
 	extract_value(derating.fullTemperature, "DerateTemp", line, "");
@@ -392,6 +405,11 @@ void physics::br285::MainCircuit::readSlipControl(std::string const &line)
 	ReadNotNegative(sandSpeed, "SandMaxSpeed", line);
 	slip.sandSpeed = sandSpeed * metresASecondAKilometreAnHour;
 	ReadNotNegative(slip.sandPipe, "SandPipe", line);
+	// the sand: SandMu0Gain, mu0 with it at least so many times what it is without, on a dry rail too; with
+	// SandMu0GainTrailing, the sand before the outer wheelsets, the leading one taking SandMu0Gain and the ones behind
+	// it running on what it leaves at SandMu0GainTrailing times their mu0
+	ReadPositive(sand.gain, "SandMu0Gain", line);
+	ReadNotNegative(sand.trailing, "SandMu0GainTrailing", line);
 }
 
 // a row of TraxxLoadLine: the share of the rated power of the engine and the revolutions it is given at [rpm]; of
@@ -430,6 +448,11 @@ void physics::br285::MainCircuit::Complete(Definition const &vehicle)
 	motorCount = std::min(static_cast<std::size_t>(std::max(vehicle.poweredAxles, 0)), DieselElectricMainCircuit::maxMotors);
 	gearEfficiency = vehicle.transmissionEfficiency;
 	controller.config.brakePipeHigh = vehicle.brakePipeHigh;
+	if (cooling.config.enabled)
+	{
+		// warm and ready to start, as the heat model of the vehicle has it
+		cooling.Restore({vehicle.engineWater, vehicle.oil, vehicle.oilWater, 0.0, false, false, vehicle.oilWater});
+	}
 	controller.config.brakePipeLow = vehicle.brakePipeLow;
 	momentArm = vehicle.transmissionRatio > 0.0 ? 0.5 * vehicle.wheelDiameter / vehicle.transmissionRatio : 0.0;
 	std::string missing;
@@ -717,6 +740,7 @@ std::vector<double> physics::br285::MainCircuit::SaveNumbers() const
 	auto const motors{motorHeat.Save()};
 	auto const converters{inverterHeat.Save()};
 	auto const discs{discHeat.Save()};
+	auto const engine{cooling.Save()};
 	auto const mark{[](bool const value) { return value ? 1.0 : 0.0; }};
 	return {control.force,
 	        control.targetRevolutions,
@@ -753,7 +777,39 @@ std::vector<double> physics::br285::MainCircuit::SaveNumbers() const
 	        mark(discs.warmed),
 	        mark(control.handleLocked),
 	        mark(control.edPriorityOff),
-	        mark(control.edPriorityButton)};
+	        mark(control.edPriorityButton),
+	        engine.engineWater,
+	        engine.oil,
+	        engine.oilWater,
+	        engine.fanRpm,
+	        mark(engine.engineShutters),
+	        mark(engine.oilShutters),
+	        engine.chargeAir,
+	        engine.block};
+}
+
+void physics::br285::MainCircuit::UpdateStart(bool const requested, double const dt)
+{
+	startGap = requested ? 0.0 : startGap + dt;
+	startHeld = startGap > startHeldGap ? 0.0 : startHeld + dt;
+}
+
+// the operating manual of the BR 285, 9.15: with its water only too cold, the start held long enough
+bool physics::br285::MainCircuit::StartsCold(double const water) const
+{
+	return emergencyStartTime > 0.0 && water >= emergencyStartTemperature && startHeld >= emergencyStartTime;
+}
+
+void physics::br285::MainCircuit::SetCoolingForTest(double const water, double const oil, double const oilWater)
+{
+	auto state{cooling.Save()};
+	state.engineWater = water;
+	state.block = water;
+	state.oil = oil;
+	// the charge air moved with the water of its cooler
+	state.chargeAir += oilWater - state.oilWater;
+	state.oilWater = oilWater;
+	cooling.Restore(state);
 }
 
 physics::DieselElectricMainCircuit::Numbers physics::br285::MainCircuit::NumbersOf(std::span<double const> const numbers) const
@@ -786,13 +842,13 @@ physics::DieselElectricMainCircuit::Numbers physics::br285::MainCircuit::Numbers
 	// the marks of the heat of the motors and of the converters, of the engine cold, of the train protection and of the
 	// interlock of the handle of the train brake and of the precedence of the dynamic brake with its button: 0 or
 	// 1; the share of the power the engine may give 0 to 1
-	if (false == std::ranges::all_of(std::array<std::size_t, 10>{19, 22, 23, 24, 25, 27, 32, 33, 34, 35}, [numbers](std::size_t const index) { return isMark(numbers[index]); }) || numbers[26] < 0.0 || numbers[26] > 1.0)
+	if (false == std::ranges::all_of(std::array<std::size_t, 12>{19, 22, 23, 24, 25, 27, 32, 33, 34, 35, 40, 41}, [numbers](std::size_t const index) { return isMark(numbers[index]); }) || numbers[26] < 0.0 || numbers[26] > 1.0)
 	{
 		return {};
 	}
-	// the temperatures of the braking resistor, of the motors, of the two converters and of the faces and the core of
-	// the brake discs
-	if (false == std::ranges::all_of(std::array<std::size_t, 6>{6, 18, 20, 21, 30, 31}, [numbers](std::size_t const index) { return isTemperature(numbers[index]); }))
+	// the temperatures of the braking resistor, of the motors, of the two converters, of the faces and the core of the
+	// brake discs, and of the cooling of the engine; the speed of its fan not under 0
+	if (false == std::ranges::all_of(std::array<std::size_t, 11>{6, 18, 20, 21, 30, 31, 36, 37, 38, 42, 43}, [numbers](std::size_t const index) { return isTemperature(numbers[index]); }) || numbers[39] < 0.0)
 	{
 		return {};
 	}
@@ -826,4 +882,12 @@ void physics::br285::MainCircuit::RestoreNumbers(std::span<double const> const n
 	inverterHeat.Restore({.temperature = {numbers[20], numbers[21]}, .off = {numbers[22] != 0.0, numbers[23] != 0.0}, .warmed = numbers[24] != 0.0});
 	overspeedBraking = numbers[27] != 0.0;
 	discHeat.Restore({.surface = numbers[30], .core = numbers[31], .warmed = numbers[32] != 0.0});
+	cooling.Restore({.engineWater = numbers[36],
+	                 .oil = numbers[37],
+	                 .oilWater = numbers[38],
+	                 .fanRpm = numbers[39],
+	                 .engineShutters = numbers[40] != 0.0,
+	                 .oilShutters = numbers[41] != 0.0,
+	                 .chargeAir = numbers[42],
+	                 .block = numbers[43]});
 }
