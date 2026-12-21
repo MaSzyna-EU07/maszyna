@@ -4,6 +4,7 @@
 #include <array>
 #include <cmath>
 #include <format>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -55,7 +56,9 @@ struct braking {
 	double position(int const Of) { return loco->brakes.driverValve->GetPos(Of); }
 	physics::br285::MainCircuit &circuit() {
 		auto *const main{dynamic_cast<physics::br285::MainCircuit *>(loco->DieselCircuitForTest())};
-		REQUIRE(main != nullptr);
+		if (main == nullptr) {
+			throw std::logic_error("the BR 285 has no main circuit of its own");
+		}
 		return *main;
 	}
 	// the handle of the train brake to running, held at the speed until the cylinders are empty
