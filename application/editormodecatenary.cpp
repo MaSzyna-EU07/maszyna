@@ -756,8 +756,8 @@ void set_brace(catenary::suspension &Data, bool const On)
 {
 	std::erase_if(Data.overrides, [](std::pair<std::string, std::string> const &O) { return O.first == "link" || O.first == "link_clamp" || O.first == "link_cord_clamp"; });
 	if (On)
-		for (auto const &role : kBrace)
-			Data.overrides.emplace_back(role.first, role.second);
+		for (auto const &[role, part] : kBrace)
+			Data.overrides.emplace_back(role, part);
 }
 
 // the texture of the pole stays with another card, unless it's another pole now (a drop for another drop keeps the one of the gantry)
@@ -1084,8 +1084,8 @@ std::vector<span_check> spans_around(glm::dvec3 const &Camera, std::string const
 		if (data != nullptr && data->has_at && false == chained[index] && glm::distance(wire_of(*data), Camera) < kCatenaryRange)
 			nearby.push_back(index);
 	}
-	for (auto const &pair : loose_span_pairs(nearby))
-		add(pair.first, pair.second, {}, -1);
+	for (auto const &[from, to] : loose_span_pairs(nearby))
+		add(from, to, {}, -1);
 	return result;
 }
 
@@ -1442,12 +1442,12 @@ std::array<std::pair<char const *, bool catenary_view_flags::*>, 15> const kView
 std::string catenary_view_text(catenary_view_flags const &Views)
 {
 	std::string text;
-	for (auto const &view : kViewNames)
+	for (auto const &[name, flag] : kViewNames)
 	{
 		if (false == text.empty())
 			text += ';';
-		text += view.first;
-		text += (Views.*view.second) ? "=1" : "=0";
+		text += name;
+		text += (Views.*flag) ? "=1" : "=0";
 	}
 	return text;
 }
@@ -1466,9 +1466,9 @@ void catenary_view_read(std::string const &Text, catenary_view_flags &Views)
 		if (equal == std::string::npos)
 			continue;
 		auto const name{item.substr(0, equal)};
-		for (auto const &view : kViewNames)
-			if (name == view.first)
-				Views.*view.second = (item.substr(equal + 1) == "1");
+		for (auto const &[viewName, flag] : kViewNames)
+			if (name == viewName)
+				Views.*flag = (item.substr(equal + 1) == "1");
 	}
 }
 } // namespace
@@ -1535,8 +1535,8 @@ void catenary_view_menu()
 	auto const set_all = [](bool const Value) {
 		auto const sections{CatenaryView.span_sections};
 		auto const circuits{CatenaryView.span_circuits};
-		for (auto const &view : kViewNames)
-			CatenaryView.*view.second = Value;
+		for (auto const &[name, flag] : kViewNames)
+			CatenaryView.*flag = Value;
 		CatenaryView.span_sections = sections;
 		CatenaryView.span_circuits = circuits;
 	};
@@ -1557,12 +1557,12 @@ void catenary_editor::catenary_scan()
 	tool.poles.clear();
 	if (auto const *catalog{catenary_scene_catalog()}; catalog != nullptr)
 	{
-		for (auto const &pole : catalog->poles())
-			if (pole.second.drop.empty() && false == pole.second.gantry)
-				tool.poles.push_back(pole.first);
+		for (auto const &[name, pole] : catalog->poles())
+			if (pole.drop.empty() && false == pole.gantry)
+				tool.poles.push_back(name);
 		tool.masts.clear();
-		for (auto const &mast : catalog->masts())
-			tool.masts.push_back(mast.first);
+		for (auto const &[name, mast] : catalog->masts())
+			tool.masts.push_back(name);
 	}
 	// the first group of the described catalogue to start with: the tubular swinging ones, if they're there
 	if (auto const &structures{catenary_scene_structures()}; false == structures.empty() && structures.group(tool.catalog_group) == nullptr)
@@ -1794,9 +1794,9 @@ bool catenary_editor::catenary_spot_on_beam(catenary_spot &Spot, std::optional<s
 		auto const at{(',' + list + ',').find(',' + Family + ',')};
 		return at == std::string::npos ? 0.0 : static_cast<double>(std::count(list.begin(), list.begin() + static_cast<std::ptrdiff_t>(std::min(at, list.size())), ','));
 	};
-	for (auto const &pole : catalog->poles())
-		if (beam != nullptr && catenary::cantilever_catalog::drop_fits(*beam, pole.second.drop))
-			drops.emplace_back(rank(pole.second.drop) * 1000.0 + pole.second.length, pole.first);
+	for (auto const &[name, pole] : catalog->poles())
+		if (beam != nullptr && catenary::cantilever_catalog::drop_fits(*beam, pole.drop))
+			drops.emplace_back(rank(pole.drop) * 1000.0 + pole.length, name);
 	std::ranges::sort(drops);
 	if (drops.empty())
 	{
@@ -1829,9 +1829,9 @@ bool catenary_editor::catenary_spot_on_beam(catenary_spot &Spot, std::optional<s
 		take(m_catenary.drop_choice);
 		return true;
 	}
-	for (auto const &drop : drops)
+	for (auto const &[length, name] : drops)
 	{
-		take(drop.second);
+		take(name);
 		if (Spot.card == 0)
 			return true;
 		catenary::cantilever_result probe;
@@ -2030,20 +2030,20 @@ int catenary_editor::execution_for(catenary::suspension const &Data, int const C
 	// ASSUMPTION: the closest execution is the one with arms of the same set (6201-01 <-> 6201-02), then of the same hk
 	int best{0};
 	int bestscore{-1};
-	for (auto const &entry : catalog->schemes())
+	for (auto const &[key, scheme] : catalog->schemes())
 	{
-		if (entry.first.first != Data.card || entry.first.second == Data.execution)
+		if (key.first != Data.card || key.second == Data.execution)
 			continue;
-		if (structures.contacts_of(entry.second) != Contacts)
+		if (structures.contacts_of(scheme) != Contacts)
 			continue;
 		auto score{0};
-		if (auto const arms{arms_of(&entry.second)}; false == ownarms.empty() && arms.size() >= 4 && ownarms.compare(0, 4, arms, 0, 4) == 0)
+		if (auto const arms{arms_of(&scheme)}; false == ownarms.empty() && arms.size() >= 4 && ownarms.compare(0, 4, arms, 0, 4) == 0)
 			score += 2;
-		if (now != nullptr && std::abs(entry.second.height - now->height) < 1e-3)
+		if (now != nullptr && std::abs(scheme.height - now->height) < 1e-3)
 			score += 1;
-		if (score > bestscore || (score == bestscore && entry.first.second < best))
+		if (score > bestscore || (score == bestscore && key.second < best))
 		{
-			best = entry.first.second;
+			best = key.second;
 			bestscore = score;
 		}
 	}
@@ -3594,9 +3594,9 @@ std::vector<std::pair<double, std::string>> drop_kinds(catenary::cantilever_cata
 {
 	auto const fits{catenary::cantilever_catalog::drop_fits(Beam, Own.drop)};
 	std::vector<std::pair<double, std::string>> kinds;
-	for (auto const &entry : Catalog.poles())
-		if (fits ? entry.second.drop == Own.drop : catenary::cantilever_catalog::drop_fits(Beam, entry.second.drop))
-			kinds.emplace_back(entry.second.length, entry.first);
+	for (auto const &[name, pole] : Catalog.poles())
+		if (fits ? pole.drop == Own.drop : catenary::cantilever_catalog::drop_fits(Beam, pole.drop))
+			kinds.emplace_back(pole.length, name);
 	std::ranges::sort(kinds);
 	if (false == Shortest && fits)
 		kinds.insert(kinds.begin(), {Own.length, PoleType});
@@ -3724,18 +3724,18 @@ bool catenary_editor::catenary_drop_spot(std::size_t const Index, double const A
 	auto const saved{panel_save()};
 	catenary_take_settings(Index);
 	std::vector<std::pair<double, std::string>> drops;
-	for (auto const &entry : catalog->poles())
-		if (catalog->drops_interchangeable(entry.second.drop, own->drop))
-			drops.emplace_back(entry.second.length, entry.first);
+	for (auto const &[name, kind] : catalog->poles())
+		if (catalog->drops_interchangeable(kind.drop, own->drop))
+			drops.emplace_back(kind.length, name);
 	std::ranges::sort(drops);
 	auto const take = [&](std::string const &Name) {
 		catenary_compose(Spot, distance - 0.5 * catalog->pole(Name)->depth(0.0), magnitude, toward, Name);
 		Spot.data.pole[1] = beambottom;
 	};
 	auto chosen{false};
-	for (auto const &drop : drops)
+	for (auto const &[length, name] : drops)
 	{
-		take(drop.second);
+		take(name);
 		if (Spot.card == 0)
 			break;
 		catenary::cantilever_result probe;
@@ -4958,9 +4958,8 @@ catenary::cantilever_scheme const *messenger_only_scheme(catenary::cantilever_ca
 {
 	catenary::cantilever_scheme const *best{nullptr};
 	auto bestscore{1e30};
-	for (auto const &item : Catalog.schemes())
+	for (auto const &[key, scheme] : Catalog.schemes())
 	{
-		auto const &scheme{item.second};
 		auto const ropeonly{scheme.assembly == "messenger_only"};
 		if (false == ropeonly && (scheme.card < 1002 || scheme.card > 1015))
 			continue;
@@ -5041,9 +5040,9 @@ void catenary_editor::catenary_rope_lift_create(std::size_t const Index, std::si
 	auto changed{chaindata};
 	tool.undo.emplace_back(tool.group, true, Chain, std::nullopt, chaindata, false);
 	std::vector<std::string> moved{sourcedata.name};
-	for (auto const &pair : changed.messenger_from)
-		if (pair.second == sourcedata.name && pair.first != sourcedata.name)
-			moved.push_back(pair.first);
+	for (auto const &[held, holder] : changed.messenger_from)
+		if (holder == sourcedata.name && held != sourcedata.name)
+			moved.push_back(held);
 	auto &pairs{changed.messenger_from};
 	std::erase_if(pairs, [&](auto const &Pair) { return std::ranges::find(moved, Pair.first) != moved.end(); });
 	for (auto const &name : moved)
@@ -12789,9 +12788,9 @@ std::uint64_t catenary_editor::catenary_preview(std::string const &Name)
 		auto const folder = [](std::string const &Model) { auto const slash{Model.rfind('/')}; return slash == std::string::npos ? std::string{} : Model.substr(0, slash); };
 		auto const metre{static_cast<double>(std::lround(beam->span))};
 		auto const *best{beam};
-		for (auto const &other : catalog->beams())
-			if (other.second.single == beam->single && folder(other.second.model) == folder(beam->model) && std::abs(other.second.span - metre) < std::abs(best->span - metre))
-				best = &other.second;
+		for (auto const &[otherName, other] : catalog->beams())
+			if (other.single == beam->single && folder(other.model) == folder(beam->model) && std::abs(other.span - metre) < std::abs(best->span - metre))
+				best = &other;
 		model = best->model;
 	}
 	else if (auto const *pole{catalog->pole(Name)}; pole != nullptr)
@@ -14497,8 +14496,8 @@ bool catenary_editor::catenary_drop_drag()
 		tool.spots[index] = spots[k];
 	}
 	if (spots.size() > 1)
-		for (auto const &place : hang.places)
-			catenary_nested_fit(place.first, true);
+		for (auto const &[index, place] : hang.places)
+			catenary_nested_fit(index, true);
 	tool.status = format(STR_C("A = %.2f m, card %04d"), spots.front().reach, spots.front().card);
 	tool.probed = false;
 	return true;
@@ -14558,8 +14557,8 @@ void catenary_editor::catenary_release()
 	if (tool.drag_undo != 0)
 	{
 		std::vector<std::size_t> spans;
-		for (auto const &item : tool.drag_group)
-			spans.push_back(item.first);
+		for (auto const &[span, gantry] : tool.drag_group)
+			spans.push_back(span);
 		catenary_drops_hang(catenary_drops_of(spans), tool.drag_undo, false);
 	}
 	tool.drag_group.clear();
