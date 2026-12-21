@@ -16686,6 +16686,15 @@ msgstr "Zabezpieczenie obrócone w górę (4600)"
 msgid "The arms of the safety device 4600 at the pulleys go up from them instead of down: for two anchors on one pole with guys on both sides, where the arms going down would meet the guy"
 msgstr "Ramiona zabezpieczenia przeciwzerwaniowego 4600 przy rolkach idą w górę zamiast w dół: przy dwóch kotwieniach na jednym słupie z odciągami po obu stronach, gdzie ramiona w dół wchodziłyby w odciąg"
 
+msgid "Anchor %s is on the pole of anchor %s now; its own pole is gone (Ctrl+Z takes it back)"
+msgstr "Kotwienie %s jest teraz na słupie kotwienia %s; jego własny słup znika (Ctrl+Z cofa)"
+
+msgid "The messenger is on the last pole; LMB on the pole the contact wires are anchored on (Esc leaves them on a pole of their own)"
+msgstr "Lina jest na ostatnim słupie; LPM na słupie, na którym mają się kotwić przewody (Esc zostawia je na własnym)"
+
+msgid "The same, the contact wires on a pole already standing: click it next, one with a cantilever, an anchor pole or the leg of a gantry"
+msgstr "To samo, ale przewody na słupie, który już stoi: kliknij go potem - słup z wysięgnikiem, słup kotwowy albo nogę bramki"
+
 msgid "Anchor - this cantilever - anchor"
 msgstr "Kotwienie – ten wysięgnik – kotwienie"
 
@@ -16902,7 +16911,7 @@ msgstr "Przepnij na istniejący słup"
 msgid "The tensioning device leaves its own pole and goes on the pole clicked (one already standing, with its cantilever)"
 msgstr "Urządzenie naprężające schodzi z własnego słupa na słup kliknięty (już stojący, z wysięgnikiem)"
 
-msgid "The tensioning device leaves its own pole and goes on the pole clicked (one already standing, with its cantilever), or on the leg of the gantry clicked (the one nearer to the device)"
+msgid "The tensioning device leaves its own pole and goes on the pole clicked (one already standing, with its cantilever, or an anchor pole of another anchor), or on the leg of the gantry clicked (the one nearer to the device)"
 msgstr "Urządzenie naprężające schodzi ze swojego słupa na kliknięty słup (już stojący, z wysięgnikiem) albo na nogę klikniętej bramki (bliższą urządzeniu)"
 
 msgid "All the poles of the card at its distances along the track: on a crossing pole one cantilever \"z\" (120x) for the network working there, the lifted one goes past it freely; the anchors at both ends; the chain being built comes in and ends at the far anchor, a new chain starts at the near anchor and goes on"

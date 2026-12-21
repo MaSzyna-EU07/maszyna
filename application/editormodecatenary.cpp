@@ -351,6 +351,17 @@ double anchorMountHeight(std::size_t const Index)
 	return 1.2;
 }
 
+// the mount of an anchor just put on the pole of Data: under the lowest of the anchors there from the same side, otherwise at its own
+// height; true - there are such
+bool shiftUnderOthers(catenary::anchor &Data, std::string const &File, std::size_t const Except)
+{
+	Data.shift = 0.0;
+	auto const beside{anchorsBeside(Data, File, Except)};
+	for (auto const other : beside)
+		Data.shift = std::min(Data.shift, catenary_anchor_get(other)->shift - anchorMountHeight(other));
+	return false == beside.empty();
+}
+
 // the anchor onto the leg of the gantry nearer to Near (Jan 2026-10-31, card 0455 ex. 4/5); false: the gantry has no leg
 bool anchor_on_gantry_leg(catenary::anchor &Data, std::size_t const Gantry, glm::dvec2 const &Near, std::string const &AnchorFile)
 {
@@ -3612,7 +3623,7 @@ int catenary_editor::catenary_span_hit(std::size_t *Span) const
 }
 
 // the anchor whose device is under the cursor: the line from the face of the pole to the moving pulley, or the column of weights
-int catenary_editor::catenary_anchor_hit(bool const OwnPoles) const
+int catenary_editor::catenary_anchor_hit(bool const OwnPoles, int const Except) const
 {
 	screen_projection const projection;
 	// as far from the mouse as a pole (the user 2026-12-19: the thin device was hard to hit at half of it)
@@ -3623,7 +3634,7 @@ int catenary_editor::catenary_anchor_hit(bool const OwnPoles) const
 	for (std::size_t index = 0; index < catenary_anchor_size(); ++index)
 	{
 		auto const *anchor{catenary_anchor_get(index)};
-		if (anchor == nullptr || (OwnPoles && (false == anchor->on.empty() || false == anchor->gantry.empty())))
+		if (anchor == nullptr || static_cast<int>(index) == Except || (OwnPoles && (false == anchor->on.empty() || false == anchor->gantry.empty())))
 			continue;
 		auto distance{std::numeric_limits<float>::max()};
 		// its own anchor pole (one standing on the pole of a suspension is picked with that pole, on a gantry leg - by its device)
@@ -6708,6 +6719,7 @@ void catenary_editor::catenary_press(track_intent const &Intent)
 			before.anchor_before = *anchor;
 			tool.undo.push_back(before);
 			// the guys of its own pole go with that pole; the pole or the gantry leg now carrying it gets one in line with the anchoring
+			shiftUnderOthers(data, catenary_anchor_file(static_cast<std::size_t>(tool.anchor_move)), static_cast<std::size_t>(tool.anchor_move));
 			data.guys.clear();
 			anchor_guy(data, catenary_anchor_file(static_cast<std::size_t>(tool.anchor_move)), tool.group, tool.undo);
 			catenary_anchor_update(static_cast<std::size_t>(tool.anchor_move), data);
@@ -6793,6 +6805,7 @@ void catenary_editor::catenary_press(track_intent const &Intent)
 			before.anchor_before = *anchor;
 			tool.undo.push_back(before);
 			// the guys of its own pole go with that pole; the pole or the gantry leg now carrying it gets one in line with the anchoring
+			shiftUnderOthers(data, catenary_anchor_file(static_cast<std::size_t>(tool.anchor_move)), static_cast<std::size_t>(tool.anchor_move));
 			data.guys.clear();
 			anchor_guy(data, catenary_anchor_file(static_cast<std::size_t>(tool.anchor_move)), tool.group, tool.undo);
 			catenary_anchor_update(static_cast<std::size_t>(tool.anchor_move), data);
@@ -6922,6 +6935,11 @@ void catenary_editor::catenary_press(track_intent const &Intent)
 		}
 		catenary_chain_show(Intent.index);
 		tool.span_selected = hit == Intent.index ? static_cast<int>(span) : -1;
+		return;
+	}
+	if (is_intent(Intent, intent_detail::anchor) && tool.anchor_move >= 0)
+	{
+		catenary_anchor_move_beside(static_cast<std::size_t>(Intent.index));
 		return;
 	}
 	if (is_intent(Intent, intent_detail::anchor) && tool.anchor_pick >= 0)
@@ -10631,6 +10649,47 @@ void catenary_editor::catenary_anchor_swap(std::size_t const First, std::size_t 
 	tool.status = format(STR_C("Anchors %s and %s swapped their places on the pole"), firstName.c_str(), secondName.c_str());
 }
 
+void catenary_editor::catenary_anchor_move_beside(std::size_t const With)
+{
+	auto &tool{m_catenary};
+	auto const moved{static_cast<std::size_t>(tool.anchor_move)};
+	auto const *anchor{catenary_anchor_get(moved)};
+	auto const *host{catenary_anchor_get(With)};
+	if (anchor == nullptr || host == nullptr || With == moved)
+		return;
+	auto const file{catenary_anchor_file(moved)};
+	if (catenary_anchor_file(With) != file)
+	{
+		tool.status = STR("A second device goes only on the own pole of an anchor of the same catenary file");
+		return;
+	}
+	auto const hostname{host->name};
+	auto data{*anchor};
+	data.on.clear();
+	data.gantry.clear();
+	data.file.clear();
+	data.pole_type = host->pole_type;
+	std::ranges::copy(host->pole, data.pole);
+	data.pole_lift = host->pole_lift;
+	data.foundation_variant = host->foundation_variant;
+	data.foundation_skin = host->foundation_skin;
+	data.foundation_lift = host->foundation_lift;
+	data.number = {}; // the plate stays with the anchor there
+	data.guys.clear();
+	catenary_change before;
+	before.group = ++tool.group;
+	before.anchor = true;
+	before.index = moved;
+	before.anchor_before = *anchor;
+	tool.undo.push_back(before);
+	// back to back the pulls cancel out: no guy; from the same side they add up
+	if (shiftUnderOthers(data, file, moved))
+		anchor_guy(data, file, tool.group, tool.undo);
+	catenary_anchor_update(moved, data);
+	tool.status = format(STR_C("Anchor %s is on the pole of anchor %s now; its own pole is gone (Ctrl+Z takes it back)"), data.name.c_str(), hostname.c_str());
+	tool.anchor_move = -1;
+}
+
 std::optional<glm::dvec2> catenary_editor::catenary_chain_way(std::size_t const Chain, bool const Start) const
 {
 	auto const *chain{catenary_chain_get(Chain)};
@@ -10759,12 +10818,7 @@ bool catenary_editor::catenary_anchor_create(std::size_t const Chain, bool const
 		std::ranges::copy(catenary_scene_get(Start ? members[1] : members[members.size() - 2])->at, data.toward.begin());
 	// another anchor on this pole from the same side (Jan 2026-12-21): this one under the lowest of them, by the height of its mount;
 	// from the other side back to back as before
-	auto const beside{anchorsBeside(data, file, catenary_anchor_size())};
-	for (auto const other : beside)
-	{
-		auto const *anchor{catenary_anchor_get(other)};
-		data.shift = std::min(data.shift, anchor->shift - anchorMountHeight(other));
-	}
+	auto const beside{shiftUnderOthers(data, file, catenary_anchor_size())};
 	// from the middle anchor: half of the chain, by default
 	double length{0.0};
 	for (std::size_t k = 1; k < members.size(); ++k)
@@ -10790,7 +10844,7 @@ bool catenary_editor::catenary_anchor_create(std::size_t const Chain, bool const
 		(Start ? changed.anchor_start : changed.anchor_end) = data.name;
 	auto const along{way.value_or(glm::dvec2{0.0})};
 	// on the own pole of another anchor from its other side the pulls cancel out: no guy; from its side they add up
-	if (host == nullptr || false == beside.empty())
+	if (host == nullptr || beside)
 		anchor_guy(data, file, tool.group, tool.undo, along); // a guy in line with the anchoring (Jan 2026-12-01), along the track
 	catenary_change added;
 	added.group = tool.group;
@@ -10806,7 +10860,7 @@ bool catenary_editor::catenary_anchor_create(std::size_t const Chain, bool const
 	catenary_chain_update(Chain, changed);
 	tool.anchor_pick_contact = false;
 	tool.status = Contact ? STR("The contact wires are anchored on their own; the other anchor holds the messenger only") : STR("Anchored: the last span goes without droppers to the tensioning device");
-	if (false == beside.empty())
+	if (beside)
 		tool.status = format(STR_C("Anchored under another anchor of this pole from the same side, %.2f m lower; the slider of the mount shift and Swap places change that"), -data.shift);
 	return true;
 }
@@ -10971,6 +11025,22 @@ void catenary_editor::render_catenary_anchor_ui(std::size_t const Chain)
 			if (ImGui::Button(STR_C("Anchor the messenger on the last pole, the contact wires on the next")))
 				catenary_anchor_early(Chain, start);
 			item_tooltip("As on the ground: the last pole of the chain holds the contact wires only (079x), and the messenger coming from the pole before it is anchored on that pole; the contact wires go on through the 079x to an anchor of their own, 24 m further. Place the last pole with a 079x cantilever first");
+			ImGui::SameLine();
+			ImGui::PushID("early");
+			if (ImGui::Button(STR_C("to an existing pole")))
+			{
+				catenary_anchor_early(Chain, start);
+				// the anchor of the contact wires goes on the pole clicked next
+				if (auto const wires{catenary_anchor_of(*chain, file, start, true)}; wires < catenary_anchor_size())
+				{
+					tool.anchor_move = static_cast<int>(wires);
+					tool.anchor_pick = -1;
+					tool.connect_from = -1;
+					tool.status = STR("The messenger is on the last pole; LMB on the pole the contact wires are anchored on (Esc leaves them on a pole of their own)");
+				}
+			}
+			ImGui::PopID();
+			item_tooltip("The same, the contact wires on a pole already standing: click it next, one with a cantilever, an anchor pole or the leg of a gantry");
 			ImGui::PopID();
 			continue;
 		}
@@ -11043,7 +11113,7 @@ void catenary_editor::render_catenary_anchor_ui(std::size_t const Chain)
 				tool.status = moving ? std::string{} : STR("LMB on the pole the tensioning device goes on");
 			}
 			if (ImGui::IsItemHovered())
-				ImGui::SetTooltip("%s", STR_C("The tensioning device leaves its own pole and goes on the pole clicked (one already standing, with its cantilever), or on the leg of the gantry clicked (the one nearer to the device)"));
+				ImGui::SetTooltip("%s", STR_C("The tensioning device leaves its own pole and goes on the pole clicked (one already standing, with its cantilever, or an anchor pole of another anchor), or on the leg of the gantry clicked (the one nearer to the device)"));
 		};
 		// a pole or gantry of another catenary file: its file under it; the pole not found - why, in red
 		auto const elsewhere = [&data, index]() {
@@ -16830,11 +16900,11 @@ bool catenary_editor::catenary_intent(track_intent &Intent)
 	}
 	// the tensioning device of an anchor (not while a pole is being picked for a span); while a pole is picked for an anchor - one
 	// with its own anchor pole, the new device goes on that pole from the other side
-	if (m_catenary.connect_from < 0 && m_catenary.anchor_move < 0)
-		if (auto const hit{catenary_anchor_hit(m_catenary.anchor_pick >= 0)}; hit >= 0)
+	if (auto const picking{m_catenary.anchor_pick >= 0 || m_catenary.anchor_move >= 0}; m_catenary.connect_from < 0)
+		if (auto const hit{catenary_anchor_hit(picking, m_catenary.anchor_move)}; hit >= 0)
 		{
 			Intent.index = hit;
-			Intent.action = m_catenary.anchor_pick >= 0 ? STR("Click: another anchor on this anchor pole (from the same side under it, from the other side back to back)") : STR("Click: select the anchor");
+			Intent.action = picking ? STR("Click: another anchor on this anchor pole (from the same side under it, from the other side back to back)") : STR("Click: select the anchor");
 			Intent.what = kind::catenary;
 			Intent.detail = static_cast<int>(intent_detail::anchor);
 			return true;

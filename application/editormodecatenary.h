@@ -812,7 +812,9 @@ struct catenary_editor
 	void catenary_anchor_messenger_whole(catenary::chain const &Chain, std::string_view File, bool Start);
 	void catenary_anchor_wires_gone(std::size_t Index, catenary::anchor const &Wires);
 	// the anchor whose tensioning device is under the cursor; -1 if none
-	int catenary_anchor_hit(bool OwnPoles = false) const;
+	int catenary_anchor_hit(bool OwnPoles = false, int Except = -1) const;
+	// the anchor being moved onto the own pole of the anchor With (Jan 2026-12-22)
+	void catenary_anchor_move_beside(std::size_t With);
 	// the mark of a section insulator under the cursor (Widok > Sieć trakcyjna > Izolatory sekcyjne): its chain, the span in Span
 	int catenary_insulator_hit(int &Span) const;
 	// the mark of a disconnector under the cursor
