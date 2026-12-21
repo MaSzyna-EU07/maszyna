@@ -353,6 +353,12 @@ class terrain_streamer
 	std::size_t meshing_jobs();
 	void refresh_material(editor_terrain &Chunk, int &Materials);
 	void remesh(chunk_key const &Here, chunk_key const &There, int const Radius, glm::dvec3 const &Camera);
+	// the parts of reshape() for one chunk: the ground (or the terrain, without the modifiers' touch-ups) shaped, or the terrain
+	// as it's seen, the change a touch-up where a modifier shapes it; false when nothing changed
+	bool reshape_ground(editor_terrain &Chunk, glm::dvec2 const &Min, glm::dvec2 const &Max, std::function<bool(double X, double Z, float &Height)> const &Shaper);
+	bool reshape_seen(editor_terrain &Chunk, glm::dvec2 const &Min, glm::dvec2 const &Max, std::function<bool(double X, double Z, float &Height)> const &Shaper);
+	// the part of paint_area() for one chunk; false when nothing was painted
+	bool paint_chunk(editor_terrain &Chunk, glm::dvec2 const &Min, glm::dvec2 const &Max, std::uint16_t const Layer, std::function<double(double X, double Z)> const &Amount);
 	void upload(editor_terrain &Chunk, heightmap::mesh &Mesh, int const Stride);
 	// the geometry slot of the chunk filled with the mesh: its own, a free one of the same kind or a new one; false when
 	// there was none to be had and the upload ended, given up or done anew
@@ -397,6 +403,8 @@ class terrain_streamer
 	piece_place piece_at(glm::dvec3 const &Centre) const;
 	// the triangles of the cells within the rectangle of the scenery; Plan: each turned as its chunk is drawn, taken into the plan
 	void gather_cells(glm::dvec2 const &Min, glm::dvec2 const &Max, bool Plan, std::vector<std::array<glm::dvec3, 3>> &Out) const;
+	// the cells of one chunk overlapping the rectangle Area (the lowest and the highest corner), as gather_cells() gives them
+	void gather_chunk_cells(chunk_key const &Key, editor_terrain const &Chunk, std::pair<glm::dvec2, glm::dvec2> const &Area, bool const Plan, std::vector<std::array<glm::dvec3, 3>> &Out) const;
 	// the rectangle (x, z) of the scenery under a rectangle of the plan, on a scenery put onto a body
 	std::pair<glm::dvec2, glm::dvec2> sceneryRectangle(glm::dvec2 const &Min, glm::dvec2 const &Max) const;
 	// the camera in the axes of the scenery
