@@ -187,7 +187,8 @@ class world_weather
 	{
 		return m_described_clouds;
 	}
-	// world height (y) of the ground the heights of the weather are counted from
+	// the height of the ground the heights of the weather are counted from, above the body (world_geometry::height_above_body(), y on
+	// the plane)
 	float ground() const
 	{
 		return m_ground;

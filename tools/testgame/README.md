@@ -7,7 +7,7 @@ writes nothing into the player's profile, has a limit on time and memory, and th
 
 | Script | What it does |
 | --- | --- |
-| `New-TestGame.ps1` | makes the folder: junctions to the data, copies of the scenery, texture, terrain and vehicle folders a test may change, a profile and caches of its own, `eu07.base.ini` with `convertmodels 0` and `file.binary.terrain no` |
+| `New-TestGame.ps1` | makes the folder: junctions to the data, copies of the scenery, texture, terrain and vehicle folders a test may change, cache folders of the scenery, a profile and caches of its own, `eu07.base.ini` with `convertmodels 0` and `file.binary.terrain no` |
 | `Start-TestGame.ps1` | runs the game or a self-test in it, ends it past `-TimeoutMinutes` or `-MemoryLimitGB` of committed memory, keeps the logs and the screenshots, prints the `SELFTEST` lines, fails when a file of the data changed during the run |
 | `Remove-TestGame.ps1` | takes every link in the folder off without going into it, then deletes the folder |
 
@@ -25,6 +25,12 @@ fails half way, it removes what it made itself.
   saves, the vehicle folders `tests\scenarios\run.py` writes its variants into. A name may be a path, such as
   `-CopyDynamic pkp\e6act_v2`: the folders on the way are real folders with their other subfolders as junctions, and
   only the last one is copied. Name the vehicle folder, not `pkp`, which would copy every vehicle of it.
+- The cache folders of `scenery`, `logic`, `source` and `shapes`, are never junctions: they are empty folders of the
+  run, or copies when named by `-CopyScenery`. A run writes there the shared segments of its logic caches, the
+  packages of `world.source` and the shared shape caches, and removes the segments that no cache of the folder names
+  any more. Through a junction a run of another build would rewrite the caches of the data and delete the segments
+  its own build wrote. The caches in the root of `scenery` (`*.logic.eu07` and the like) are copied with its other
+  root files; a run that finds their segments missing writes them anew in its own folders.
 - `%APPDATA%\MaSzyna` and `%LOCALAPPDATA%\MaSzyna`: the run's `appdata` and `localappdata` folders.
 - Python: `PYTHONDONTWRITEBYTECODE` keeps it from writing `__pycache__` next to the scripts of the data.
 

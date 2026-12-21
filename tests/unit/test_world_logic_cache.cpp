@@ -415,6 +415,22 @@ TEST_CASE("the regions bound by repeated names load in groups") {
 	CHECK(world_logic_cache::with_bound_regions(world_logic_cache::statement_table{}, {4, 2}) == regions{2, 4});
 }
 
+TEST_CASE("a launch kept for a region which waits loads it with the regions bound to it, whatever the vehicles are near") {
+	world_logic_cache::statement_table table;
+	world_logic_cache::bind_regions(table, 5, 9);
+	using regions = std::vector<std::uint64_t>;
+	// 5, 9 and 20 wait, 7 is loaded. an event of the whole package launched an event of 9, a region no vehicle may come near for long:
+	// 9 loads with 5, bound to it
+	std::map<std::uint64_t, std::vector<std::size_t>> waiting{{5, {0}}, {9, {1}}, {20, {2}}};
+	CHECK(world_logic_cache::LaunchRegions(table, {}, waiting).empty());
+	CHECK(world_logic_cache::LaunchRegions(table, {9}, waiting) == regions{5, 9});
+	CHECK(world_logic_cache::LaunchRegions(table, {20, 9}, waiting) == regions{5, 9, 20});
+	CHECK(world_logic_cache::LaunchRegions(table, {7}, waiting).empty());
+	// a bound region loaded already doesn't load again
+	waiting.erase(5);
+	CHECK(world_logic_cache::LaunchRegions(table, {9}, waiting) == regions{9});
+}
+
 namespace {
 
 // records the scenario as the loader does: a statement at each node, from the place and the state before its keyword

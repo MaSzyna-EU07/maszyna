@@ -69,6 +69,8 @@ extern char **environ;
 #include "model/defaultskin.h"
 #include "model/t3dedit.h"
 #include "world/Track.h"
+#include "world/worldgeometry.h"
+#include "vehicle/cameraviews.h"
 #include "utilities/Float3d.h"
 #include "scene/scene.h"
 #include "scene/scenelayers.h"
@@ -8349,7 +8351,8 @@ void editor_mode::enter()
         {
             const int cab = vehicle->physics->CabOccupied() == 0 ? 1 : vehicle->physics->CabOccupied();
             const glm::dvec3 left = vehicle->VectorLeft() * (double)cab;
-            Camera.Pos = glm::dvec3(Camera.Pos.x, vehicle->GetPosition().y, Camera.Pos.z) + left * vehicle->GetWidth() + glm::dvec3(1.25f * left.x, 1.6f, 1.25f * left.z);
+            // up along the vertical of the body at the vehicle: y on the plane
+            Camera.Pos = cameraviews::beside_eye(Camera.Pos, vehicle->GetPosition(), left, vehicle->GetWidth(), world_geometry::current_body().up(vehicle->GetPosition()));
             Camera.m_owner = nullptr;
             Camera.LookAt = vehicle->GetPosition();
             Camera.RaLook(); // single camera reposition

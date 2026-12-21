@@ -267,6 +267,16 @@ double height_above_body(glm::dvec3 const &Point) {
 	return glm::dot(Point - ground, body.up(ground));
 }
 
+glm::dmat3 PlanAxes(glm::dvec3 const &Point) {
+	auto const &body{current_body()};
+	if (!body.curved())
+		return glm::dmat3{1.0};
+	auto const up{body.up(Point)};
+	auto const ahead{plan_world_vector(glm::dvec3{0.0, 0.0, 1.0})};
+	auto const north{glm::normalize(ahead - up * glm::dot(ahead, up))};
+	return glm::dmat3{glm::cross(up, north), up, north};
+}
+
 bool curved_here() {
 	return t_view == nullptr && current_body().curved();
 }
@@ -285,6 +295,13 @@ glm::dvec3 lift(glm::dvec3 const &Point, double const Height) {
 	return Height * current_body().up(Point);
 }
 
+glm::dvec3 level_vector(glm::dvec3 const &Point, glm::dvec3 const &Vector) {
+	if (!curved_here())
+		return {Vector.x, 0.0, Vector.z};
+	auto const up{current_body().up(Point)};
+	return Vector - glm::dot(Vector, up) * up;
+}
+
 glm::dmat3 local_frame(body const &Body, glm::dvec3 const &Point) {
 	if (!Body.curved())
 		return glm::dmat3{1.0};
@@ -298,6 +315,20 @@ glm::dmat3 local_frame(body const &Body, glm::dvec3 const &Point) {
 	auto const north{glm::cross(up, east)};
 	// glm keeps the columns, so the rows of the frame go in through the transpose
 	return glm::transpose(glm::dmat3{-east, up, north});
+}
+
+glm::dvec3 to_local(glm::dvec3 const &Point, glm::dvec3 const &Vector) {
+	auto const &body{current_body()};
+	if (!body.curved())
+		return Vector;
+	return local_frame(body, Point) * Vector;
+}
+
+glm::dvec3 from_local(glm::dvec3 const &Point, glm::dvec3 const &Local) {
+	auto const &body{current_body()};
+	if (!body.curved())
+		return Local;
+	return glm::transpose(local_frame(body, Point)) * Local;
 }
 
 glm::dvec3 to_cartesian(body const &Body, geodetic const &Point) {

@@ -116,11 +116,16 @@ glm::dvec3 scenery_placement::locate(glm::dvec3 const &World) const {
 	return local;
 }
 
+block_frame scenery_placement::block(glm::dvec3 const &Centre) const {
+	return {Centre, place(Centre), frame(Centre)};
+}
+
 namespace {
 
 struct placement_state {
 	scenery_placement placement;
 	bool active{false};
+	bool session{false};
 };
 
 placement_state &placement_storage() {
@@ -139,10 +144,36 @@ void set_scenery_placement(scenery_placement const &Placement) {
 	auto &storage{placement_storage()};
 	storage.placement = Placement;
 	storage.active = true;
+	storage.session = true;
 }
 
 void clear_scenery_placement() {
 	placement_storage().active = false;
+}
+
+scenery_placement const *session_scenery_placement() {
+	auto const &storage{placement_storage()};
+	return storage.session ? &storage.placement : nullptr;
+}
+
+void forget_scenery_placement() {
+	auto &storage{placement_storage()};
+	storage.active = false;
+	storage.session = false;
+}
+
+scenery_placement_scope::scenery_placement_scope() {
+	auto &storage{placement_storage()};
+	if (storage.session && false == storage.active) {
+		storage.active = true;
+		m_active = true;
+	}
+}
+
+scenery_placement_scope::~scenery_placement_scope() {
+	if (m_active) {
+		placement_storage().active = false;
+	}
 }
 
 glm::dvec3 scenery_point(glm::dvec3 const &Local) {
@@ -160,6 +191,19 @@ PlacementPause::PlacementPause() {
 PlacementPause::~PlacementPause() {
 	if (paused.has_value()) {
 		set_scenery_placement(*paused);
+	}
+}
+
+PlacementResume::PlacementResume(std::optional<scenery_placement> const &Placement) {
+	if (Placement.has_value() && current_scenery_placement() == nullptr) {
+		set_scenery_placement(*Placement);
+		resumed = true;
+	}
+}
+
+PlacementResume::~PlacementResume() {
+	if (resumed) {
+		clear_scenery_placement();
 	}
 }
 

@@ -736,7 +736,15 @@ vec3 material_diffuse()
     return (value > 0.0 ? diffusecolor * (param[1].x / value) : vec3(0.0));
 }
 
-// directional part of the sky ambient light (sky_ubo, bands 1 and 2 of the spherical harmonics) for a world space direction
+// the vertical, +y of the local axes of the body at the camera, in the world space (gl::scene_ubs::world_frame): (0, 1, 0) on the
+// plane
+vec3 local_up()
+{
+    return vec3(0.0, 1.0, 0.0) * mat3(world_frame);
+}
+
+// directional part of the sky ambient light (sky_ubo, bands 1 and 2 of the spherical harmonics) for a direction in the local axes of
+// the body at the camera, which the sky is worked out in (the world space on the plane)
 vec3 sky_ambient_directional(vec3 n)
 {
     return sky_ambient_sh[1].rgb * (0.488603 * n.y)
@@ -757,7 +765,7 @@ vec3 add_sky_ambient(vec3 basecolor, vec3 fragnormal)
     if (sky_ambient_factor == 0.0)
         return basecolor;
     float share = dot(basecolor, vec3(1.0)) / max(dot(ambient, vec3(1.0)), 1e-4);
-    vec3 worldnormal = normalize(mat3(inv_view) * fragnormal);
+    vec3 worldnormal = normalize(mat3(world_frame) * (mat3(inv_view) * fragnormal));
     return max(basecolor + sky_ambient_directional(worldnormal) * (sky_ambient_factor * share), vec3(0.0));
 }
 
@@ -772,7 +780,7 @@ vec3 reflection_ground()
     if (lights_count > 0U)
     {
         vec3 sun = -normalize(mat3(inv_view) * lights[0].dir);
-        light += lights[0].color * (SUN_DIFFUSE_SCALE * lights[0].intensity * max(sun.y, 0.0));
+        light += lights[0].color * (SUN_DIFFUSE_SCALE * lights[0].intensity * max(dot(sun, local_up()), 0.0));
     }
     return light * env_params.x;
 }
@@ -782,14 +790,16 @@ vec3 reflection_ground()
 vec3 reflection_surroundings(vec3 fragnormal, float roughness)
 {
     vec3 direction = normalize(envmap_direction(fragnormal));
-    vec3 sky = envmap_sample_rough(normalize(vec3(direction.x, max(direction.y, 0.0), direction.z)), roughness);
+    // the horizon is the local one, the map in the world space
+    float rise = dot(direction, local_up());
+    vec3 sky = envmap_sample_rough(normalize(direction - local_up() * min(rise, 0.0)), roughness);
 #ifdef PBR_SURFACE
     // the lobe of a rough surface takes in the sky and the ground at once: the horizon spreads with the roughness, instead of
     // drawing a line across the surface
     float spread = roughness * roughness;
-    float below = smoothstep(-spread, 0.25 + spread, -direction.y);
+    float below = smoothstep(-spread, 0.25 + spread, -rise);
 #else
-    float below = smoothstep(0.0, 0.25, -direction.y);
+    float below = smoothstep(0.0, 0.25, -rise);
 #endif
     if ((below <= 0.0) || (false == ENVMAP_ENABLED))
         return sky;
@@ -967,7 +977,8 @@ float snow_foliage = -1.0;
 // the snow over the surface of the fragment: its colour, normal (view space) and gloss. how much of it covers the surface, 0..1
 float apply_snow(inout vec3 fragnormal, inout vec3 texturecolor, inout float reflectivity, inout float specularity)
 {
-    mat3 toworld = mat3(inv_view);
+    // in the local axes of the body at the camera, up along +y (gl::scene_ubs::world_frame; the world space on the plane)
+    mat3 toworld = mat3(world_frame) * mat3(inv_view);
     vec3 world = toworld * f_pos.xyz;
     vec3 worldnormal = normalize(toworld * fragnormal);
     float depth;
@@ -1002,7 +1013,7 @@ void apply_wet(vec3 fragnormal, float snow, inout vec3 texturecolor, inout float
     if (open <= 0.0)
         return;
     // the faces turned up hold the water, the walls let it run off
-    float up = smoothstep(-0.2, 0.6, worldnormal.y);
+    float up = smoothstep(-0.2, 0.6, dot(worldnormal, local_up()));
     float wet = clamp(surface_state.x, 0.0, 1.0) * open * mix(0.35, 1.0, up);
     float ice = clamp(surface_state.y, 0.0, 1.0) * open * mix(0.5, 1.0, up);
     float covered = max(wet, ice);
@@ -1039,7 +1050,7 @@ void snow_foliage_from(sampler2D tex, vec2 uv)
         return;
     normal = normalize(normal);
     // the world up laid on the plane, made of the steps of a pixel across and down the screen (least squares)
-    vec3 up = vec3(0.0, 1.0, 0.0) - normal * normal.y;
+    vec3 up = local_up() - normal * dot(normal, local_up());
     float a = dot(dpx, dpx);
     float b = dot(dpx, dpy);
     float c = dot(dpy, dpy);

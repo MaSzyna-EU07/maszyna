@@ -284,4 +284,15 @@ placement trackside_placement(trackside const &View, glm::dvec3 const &Target, g
 	return place;
 }
 
+// the views placed once
+
+glm::dvec3 driveby_eye(glm::dvec3 const &Position, glm::dvec3 const &Ahead, glm::dvec3 const &Left, glm::dvec3 const &Up) {
+	return Position + Ahead * 50.0 + (-10.0 * flattened(Left, Up) + 1.6 * Up);
+}
+
+glm::dvec3 beside_eye(glm::dvec3 const &Camera, glm::dvec3 const &Position, glm::dvec3 const &Left, double const Width, glm::dvec3 const &Up) {
+	auto const level{flattened(Camera, Up) + Up * glm::dot(Position, Up)};
+	return level + Left * Width + (1.25 * flattened(Left, Up) + 1.6 * Up);
+}
+
 } // namespace cameraviews

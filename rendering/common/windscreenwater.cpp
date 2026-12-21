@@ -25,6 +25,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/utilities.h"
 #include "vehicle/DynObj.h"
 #include "vehicle/Train.h"
+#include "world/worldgeometry.h"
 
 namespace gfx
 {
@@ -433,8 +434,10 @@ void windscreen_water::update(double const Seconds)
 	// the space of the model of the cab, drawn with the matrix of the vehicle
 	auto const toworld{glm::dmat3{vehicle->mMatrix}};
 	auto const tomodel{glm::inverse(toworld)};
-	auto const up{glm::normalize(glm::vec3{tomodel * glm::dvec3{0.0, 1.0, 0.0}})};
-	auto const air{glm::vec3{tomodel * (glm::dvec3{simulation::Environment.wind()} * WIND_SHARE - vehicle->VectorFront() * vehicle->Speed())}};
+	// the vertical and the wind are in the local axes of the body at the vehicle (the identity on the plane)
+	auto const place{vehicle->GetPosition()};
+	auto const up{glm::normalize(glm::vec3{tomodel * world_geometry::from_local(place, glm::dvec3{0.0, 1.0, 0.0})})};
+	auto const air{glm::vec3{tomodel * (world_geometry::from_local(place, glm::dvec3{simulation::Environment.wind()} * WIND_SHARE) - vehicle->VectorFront() * vehicle->Speed())}};
 	auto const heavy{std::clamp(Global.Overcast - 1.f, 0.f, 1.f)};
 	auto const snow{Global.Weather == "snow:"};
 	auto const fall{snow ? SNOW_FALL : RAIN_FALL};
