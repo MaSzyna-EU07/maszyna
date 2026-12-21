@@ -1029,6 +1029,11 @@ struct catenary_editor
 	std::string catenary_gantry_mode_name() const;
 	void catenary_key_hints(std::vector<key_hint> &Hints) const;
 	bool catenary_on_key(int const Key, int const Action, int const Mods);
+	// the pieces of catenary_on_key
+	int catenary_anchor_key_chain(bool &start) const;
+	void catenary_anchor_key();
+	bool catenary_escape_modes();
+	bool catenary_escape_picks();
 	// the commands of the catenary (editor/editorCommands.hpp). returns: false if it can't be run now
 	bool catenary_command(editor_commands::command const Id);
 };

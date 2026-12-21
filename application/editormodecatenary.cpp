@@ -16723,6 +16723,143 @@ void catenary_editor::catenary_key_hints(std::vector<key_hint> &Hints) const
 		Hints.emplace_back("Del", "removes the selected anchor");
 }
 
+// the end of a chain Shift+A anchors: the one being drawn out while building a chain, otherwise the end at the selected pole
+int catenary_editor::catenary_anchor_key_chain(bool &start) const
+{
+	auto const &tool{m_catenary};
+	int chain{-1};
+	if (tool.chaining && tool.chain >= 0 && catenary_chain_get(static_cast<std::size_t>(tool.chain)) != nullptr)
+	{
+		chain = tool.chain;
+		start = false == tool.append;
+	}
+	else if (tool.selected >= 0)
+	{
+		std::size_t position{0};
+		auto const found{catenary_chain_of(static_cast<std::size_t>(tool.selected), position)};
+		auto const members{found >= 0 ? catenary_chain_members(static_cast<std::size_t>(found)) : std::vector<std::size_t>{}};
+		if (members.size() >= 2 && members.front() == static_cast<std::size_t>(tool.selected))
+		{
+			chain = found;
+			start = true;
+		}
+		else if (members.size() >= 2 && members.back() == static_cast<std::size_t>(tool.selected))
+		{
+			chain = found;
+			start = false;
+		}
+	}
+	return chain;
+}
+
+// Shift+A: the end of a chain anchored to a pole already standing, picked with LMB
+void catenary_editor::catenary_anchor_key()
+{
+	auto &tool{m_catenary};
+	bool start{false};
+	auto const chain{catenary_anchor_key_chain(start)};
+	auto const *data{chain >= 0 ? catenary_chain_get(static_cast<std::size_t>(chain)) : nullptr};
+	if (data == nullptr)
+		tool.status = STR("Shift+A anchors an end of a chain: build the chain, or select its first or last pole");
+	else if (catenary_anchor_of(*data, catenary_chain_file(static_cast<std::size_t>(chain)), start) < catenary_anchor_size())
+		tool.status = STR("This end of the chain is anchored already");
+	else
+	{
+		tool.anchor_pick = chain;
+		tool.anchor_pick_start = start;
+		tool.anchor_pick_contact = false;
+		tool.connect_from = -1;
+		tool.umbrella_from = -1;
+		tool.selected = -1;
+		tool.status = STR("Shift+A: LMB on the pole the tensioning device goes on (Esc cancels)");
+	}
+}
+
+// Esc: the span typed, the swap, the connection or the power source picked, the earthing, the gantry, the overlap
+bool catenary_editor::catenary_escape_modes()
+{
+	auto &tool{m_catenary};
+	if (false == e.m_typed.empty())
+	{
+		e.m_typed.clear();
+		return true;
+	}
+	if (tool.zigzag_flip)
+	{
+		tool.zigzag_flip = false;
+		tool.status.clear();
+		return true;
+	}
+	if (tool.connection_pick)
+	{
+		tool.connection_pick = false;
+		tool.status.clear();
+		return true;
+	}
+	if (tool.power_placing || tool.power_moving)
+	{
+		tool.power_placing = false;
+		tool.power_moving = false;
+		tool.substation_moving = -1;
+		tool.status.clear();
+		return true;
+	}
+	if (tool.earthing_building)
+	{
+		catenary_earthing_finish();
+		return true;
+	}
+	if (tool.gantry_placing)
+	{
+		// the first mast taken back first, then no more gantries
+		tool.gantry_placing = tool.gantry_first.has_value();
+		tool.gantry_single = tool.gantry_single && tool.gantry_placing;
+		tool.gantry_first.reset();
+		tool.status.clear();
+		return true;
+	}
+	if (tool.overlap_placing)
+	{
+		tool.overlap_placing = false;
+		tool.status.clear();
+		return true;
+	}
+	return false;
+}
+
+// Esc: what's being picked, the selection, the chain going on
+bool catenary_editor::catenary_escape_picks()
+{
+	auto &tool{m_catenary};
+	if (tool.anchor_pick >= 0 || tool.connect_from >= 0 || tool.umbrella_from >= 0 || tool.anchor_cantilever >= 0 || tool.anchor_move >= 0 || tool.pull_next >= 0 || tool.retrack >= 0)
+	{
+		tool.pull_next = -1;
+		tool.retrack = -1;
+		tool.anchor_move = -1;
+		tool.anchor_cantilever = -1;
+		tool.anchor_pick = -1;
+		tool.connect_from = -1;
+		tool.umbrella_from = -1;
+		tool.status.clear();
+		return true;
+	}
+	// a pole or an anchor selected: let go of it first, the tool stays open
+	if (tool.selected >= 0 || tool.anchor_selected >= 0)
+	{
+		tool.selected = -1;
+		tool.anchor_selected = -1;
+		tool.probed = false;
+		tool.status.clear();
+		return true;
+	}
+	if (tool.chaining && tool.last >= 0 && tool.selected < 0)
+	{
+		catenary_chain_end();
+		return true;
+	}
+	return false;
+}
+
 bool catenary_editor::catenary_on_key(int const Key, int const Action, int const Mods)
 {
 	auto &tool{m_catenary};
@@ -16733,44 +16870,7 @@ bool catenary_editor::catenary_on_key(int const Key, int const Action, int const
 	// misclicks). The end: the one being drawn out while building a chain, otherwise the end at the selected pole
 	if (Key == GLFW_KEY_A && Mods == GLFW_MOD_SHIFT)
 	{
-		int chain{-1};
-		bool start{false};
-		if (tool.chaining && tool.chain >= 0 && catenary_chain_get(static_cast<std::size_t>(tool.chain)) != nullptr)
-		{
-			chain = tool.chain;
-			start = false == tool.append;
-		}
-		else if (tool.selected >= 0)
-		{
-			std::size_t position{0};
-			auto const found{catenary_chain_of(static_cast<std::size_t>(tool.selected), position)};
-			auto const members{found >= 0 ? catenary_chain_members(static_cast<std::size_t>(found)) : std::vector<std::size_t>{}};
-			if (members.size() >= 2 && members.front() == static_cast<std::size_t>(tool.selected))
-			{
-				chain = found;
-				start = true;
-			}
-			else if (members.size() >= 2 && members.back() == static_cast<std::size_t>(tool.selected))
-			{
-				chain = found;
-				start = false;
-			}
-		}
-		auto const *data{chain >= 0 ? catenary_chain_get(static_cast<std::size_t>(chain)) : nullptr};
-		if (data == nullptr)
-			tool.status = STR("Shift+A anchors an end of a chain: build the chain, or select its first or last pole");
-		else if (catenary_anchor_of(*data, catenary_chain_file(static_cast<std::size_t>(chain)), start) < catenary_anchor_size())
-			tool.status = STR("This end of the chain is anchored already");
-		else
-		{
-			tool.anchor_pick = chain;
-			tool.anchor_pick_start = start;
-			tool.anchor_pick_contact = false;
-			tool.connect_from = -1;
-			tool.umbrella_from = -1;
-			tool.selected = -1;
-			tool.status = STR("Shift+A: LMB on the pole the tensioning device goes on (Esc cancels)");
-		}
+		catenary_anchor_key();
 		return true;
 	}
 	if ((Mods & (GLFW_MOD_CONTROL | GLFW_MOD_ALT | GLFW_MOD_SHIFT)) != 0)
@@ -16789,78 +16889,7 @@ bool catenary_editor::catenary_on_key(int const Key, int const Action, int const
 	if (Key == GLFW_KEY_ESCAPE)
 	{
 		// first the span typed, then what's being picked, then the chain going on; with nothing of that the editor has the key
-		if (false == e.m_typed.empty())
-		{
-			e.m_typed.clear();
-			return true;
-		}
-		if (tool.zigzag_flip)
-		{
-			tool.zigzag_flip = false;
-			tool.status.clear();
-			return true;
-		}
-		if (tool.connection_pick)
-		{
-			tool.connection_pick = false;
-			tool.status.clear();
-			return true;
-		}
-		if (tool.power_placing || tool.power_moving)
-		{
-			tool.power_placing = false;
-			tool.power_moving = false;
-			tool.substation_moving = -1;
-			tool.status.clear();
-			return true;
-		}
-		if (tool.earthing_building)
-		{
-			catenary_earthing_finish();
-			return true;
-		}
-		if (tool.gantry_placing)
-		{
-			// the first mast taken back first, then no more gantries
-			tool.gantry_placing = tool.gantry_first.has_value();
-			tool.gantry_single = tool.gantry_single && tool.gantry_placing;
-			tool.gantry_first.reset();
-			tool.status.clear();
-			return true;
-		}
-		if (tool.overlap_placing)
-		{
-			tool.overlap_placing = false;
-			tool.status.clear();
-			return true;
-		}
-		if (tool.anchor_pick >= 0 || tool.connect_from >= 0 || tool.umbrella_from >= 0 || tool.anchor_cantilever >= 0 || tool.anchor_move >= 0 || tool.pull_next >= 0 || tool.retrack >= 0)
-		{
-			tool.pull_next = -1;
-			tool.retrack = -1;
-			tool.anchor_move = -1;
-			tool.anchor_cantilever = -1;
-			tool.anchor_pick = -1;
-			tool.connect_from = -1;
-			tool.umbrella_from = -1;
-			tool.status.clear();
-			return true;
-		}
-		// a pole or an anchor selected: let go of it first, the tool stays open
-		if (tool.selected >= 0 || tool.anchor_selected >= 0)
-		{
-			tool.selected = -1;
-			tool.anchor_selected = -1;
-			tool.probed = false;
-			tool.status.clear();
-			return true;
-		}
-		if (tool.chaining && tool.last >= 0 && tool.selected < 0)
-		{
-			catenary_chain_end();
-			return true;
-		}
-		return false;
+		return catenary_escape_modes() || catenary_escape_picks();
 	}
 	// placing poles <-> editing only
 	if (Key == GLFW_KEY_INSERT && tool.page == 0)
