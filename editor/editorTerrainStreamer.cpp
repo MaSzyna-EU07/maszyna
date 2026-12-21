@@ -287,6 +287,18 @@ bool neighbour_height(std::array<heightmap::chunk_ptr, 4> const &Neighbours, dou
 	return false;
 }
 
+// the touch-up of a sample within the radius of the brush faded by the amount, as the falloff gives it there; what's below
+// the step of the stored heights is gone. false when it's out of the reach or there's none
+bool fade_touchup(float &Value, double const Distance, double const Radius, double const Amount)
+{
+	if (Distance > Radius || Value == 0.f)
+		return false;
+	Value *= static_cast<float>(1.0 - std::min(1.0, Amount * falloff(Distance, Radius)));
+	if (std::abs(Value) < heightmap::height_step * 0.5)
+		Value = 0.f;
+	return true;
+}
+
 // the chunk is farther than Reach chunks from both centres of the walk
 bool outside_walk(heightmap::chunk_key const &Key, int const Reach, heightmap::chunk_key const &Here, heightmap::chunk_key const &There)
 {
@@ -1832,14 +1844,7 @@ bool terrain_streamer::restore_stitching(double X, double Z, double Radius, doub
 				auto const vx{corner.x + ix * step};
 				auto const vz{corner.y + iz * step};
 				auto const distance{std::sqrt((vx - X) * (vx - X) + (vz - Z) * (vz - Z))};
-				auto &value{adjust[static_cast<std::size_t>(iz) * current.side() + ix]};
-				if (distance > Radius || value == 0.f)
-					continue;
-				value *= static_cast<float>(1.0 - std::min(1.0, Amount * falloff(distance, Radius)));
-				// what's below the step of the stored heights is gone
-				if (std::abs(value) < heightmap::height_step * 0.5)
-					value = 0.f;
-				restored = true;
+				restored |= fade_touchup(adjust[static_cast<std::size_t>(iz) * current.side() + ix], distance, Radius, Amount);
 			}
 		if (false == restored)
 			continue;

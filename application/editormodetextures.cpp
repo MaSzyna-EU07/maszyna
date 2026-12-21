@@ -154,7 +154,8 @@ template <typename Browser> void list_textures(Browser &browser)
 	browser.items.clear();
 	std::map<std::string, typename Browser::item, std::less<>> items;
 	std::error_code error;
-	for (std::filesystem::directory_iterator entry{std::string{paths::textures} + browser.folder, error}, end; false == static_cast<bool>(error) && entry != end; entry.increment(error))
+	std::filesystem::directory_iterator const end;
+	for (std::filesystem::directory_iterator entry{std::string{paths::textures} + browser.folder, error}; false == static_cast<bool>(error) && entry != end; entry.increment(error))
 	{
 		auto const path{entry->path()};
 		std::string name;
