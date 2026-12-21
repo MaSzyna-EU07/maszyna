@@ -373,9 +373,8 @@ void minimap_tool::draw_map_stations(map_frame const &Frame, bool &Full) const
 	auto *drawlist{Frame.drawlist};
 	auto const &origin{Frame.origin};
 	auto const &corner{Frame.corner};
-	for (int i = 0; i < static_cast<int>(m_stations.size()); ++i)
+	for (auto const &station : m_stations)
 	{
-		auto const &station{m_stations[i]};
 		auto const marked{station.key == m_marked};
 		bool named{false};
 		for (auto const &stop : station.stops)
