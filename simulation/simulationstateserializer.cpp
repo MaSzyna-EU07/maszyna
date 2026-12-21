@@ -607,7 +607,8 @@ bind_repeated_names( deserializer_state &Loading ) {
         refer( vehicle->GetTrack() );
     }
     for( auto const *traction : simulation::Traction.sequence() ) {
-        referred.insert( traction->asParallel );
+        // the catenary deletes and makes anew some of its spans while loading, which leaves empty places in the table
+        if( traction != nullptr ) { referred.insert( traction->asParallel ); }
     }
     for( auto const &pair : Loading.repeatednames ) {
         if( referred.contains( pair.name ) ) {
@@ -2356,6 +2357,7 @@ create_added_geometry( std::size_t const Firstpath, std::size_t const Firsttract
     }
     auto const &traction { simulation::Traction.sequence() };
     for( auto index { Firsttraction }; index < traction.size(); ++index ) {
+        if( traction[ index ] == nullptr ) { continue; }
         if( auto &section { simulation::Region->section( traction[ index ]->location() ) }; section.GeometryMadeAt( traction[ index ]->location() ) ) {
             traction[ index ]->create_geometry( section.m_geometrybank );
         }
@@ -4969,7 +4971,7 @@ state_serializer::export_nodes_to_stream(std::ostream &scmfile, bool Dirty) cons
 	// traction
 	scmfile << "// traction\n";
 	for( auto const *traction : Traction.sequence() ) {
-		if( traction->dirty() == Dirty && traction->group() == null_handle ) {
+		if( traction != nullptr && traction->dirty() == Dirty && traction->group() == null_handle ) {
 			traction->export_as_text( scmfile );
 		}
 	}
