@@ -165,8 +165,13 @@ std::string PackageFolder(std::string const &sceneryFolder, package const &heade
 // the folders there are of the packages of the maps whose first include opens the file: those named by PackageFolder(), in the order
 // of their names, then the one named by folder_name(), as packages were named before
 std::vector<std::string> PackageFolders(std::string const &sceneryFolder, std::string const &file);
+// the file of the key of the run of the package in the folder (package::key), kept beside the shared segments of the logic in the folder
+// logic/ of the sceneries rather than in the package: the key depends on the scenario and the build which made the package, the
+// package's bytes don't. WriteKey() writes it with the source hash of the package, which it holds for that package only
+std::string KeyFile(std::string const &sceneryFolder, std::string const &packageFolder);
+bool WriteKey(std::string const &File, package const &Package);
 // the headers of the packages written before of the maps whose first include opens the file, each in the folder of its name
-// (PackageFolder()), which split() can take over (earlier_package())
+// (PackageFolder()), which split() can take over (earlier_package()), with their keys kept (KeyFile())
 std::vector<package> EarlierPackages(std::string const &sceneryFolder, std::string const &file, world_logic_cache::load_settings const &settings);
 // the file of a region in the folder of the package; region 0 is the file of the statements of the whole package. .scm in the text
 // form, .eu07 in the binary one

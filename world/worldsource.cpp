@@ -1273,7 +1273,8 @@ std::string packageFields(package const &Package, std::string_view const StandsF
 	fields.U8(Package.scale.has_value() ? 1 : 0);
 	for (auto const factor : Package.scale.value_or(std::array<float, 3>{}))
 		fields.F32(factor);
-	fields.U64(Package.key);
+	// no key of a run, which is kept apart (KeyFile())
+	fields.U64(0);
 	fields.Text(StandsFor);
 	fields.U32(static_cast<std::uint32_t>(Package.files.size()));
 	for (auto const &file : Package.files)
@@ -1474,6 +1475,41 @@ std::vector<std::string> PackageFolders(std::string const &sceneryFolder, std::s
 	return folders;
 }
 
+namespace {
+
+// the key in the file, if it was kept for a package of the sources (package::source); 0 otherwise
+std::uint64_t read_key(std::string const &File, std::uint64_t const Source) {
+	std::string text;
+	if (false == read_file(std::filesystem::path{File}, text) || false == text.starts_with("source "))
+		return 0;
+	// "source <hex> key <hex>", as WriteKey() writes it
+	std::uint64_t source{0};
+	std::uint64_t key{0};
+	auto const *const end{text.data() + text.size()};
+	auto const read{std::from_chars(text.data() + std::min<std::size_t>(text.size(), 7), end, source, 16)};
+	if (read.ec != std::errc{} || false == std::string_view{read.ptr, end}.starts_with(" key ") || source != Source)
+		return 0;
+	std::from_chars(read.ptr + 5, end, key, 16);
+	return key;
+}
+
+} // namespace
+
+std::string KeyFile(std::string const &sceneryFolder, std::string const &packageFolder) {
+	std::string_view relative{packageFolder};
+	if (relative.starts_with(sceneryFolder))
+		relative.remove_prefix(sceneryFolder.size());
+	return std::format("{}logic/{:016x}.key", sceneryFolder, world_logic_cache::fnv1a(relative));
+}
+
+bool WriteKey(std::string const &File, package const &Package) {
+	std::error_code error;
+	std::filesystem::create_directories(std::filesystem::path{File}.parent_path(), error);
+	std::ofstream output{std::filesystem::path{File}, std::ios::binary | std::ios::trunc};
+	output << std::format("source {:016x} key {:016x}\n", Package.source, Package.key);
+	return static_cast<bool>(output);
+}
+
 std::vector<package> EarlierPackages(std::string const &sceneryFolder, std::string const &file, world_logic_cache::load_settings const &settings) {
 	std::vector<package> found;
 	for (auto const &folder : PackageFolders(sceneryFolder, file)) {
@@ -1482,7 +1518,12 @@ std::vector<package> EarlierPackages(std::string const &sceneryFolder, std::stri
 			continue;
 		// in the folder of its name only: a package named as before is made anew in a folder of its own
 		header->file = file;
-		if (PackageFolder(sceneryFolder, *header) == folder)
+		if (PackageFolder(sceneryFolder, *header) != folder)
+			continue;
+		// the key kept apart for the sources it is made of; one in the package file of a package written before 22.12.2026 otherwise
+		if (auto const kept{read_key(KeyFile(sceneryFolder, folder), header->source)}; kept != 0)
+			header->key = kept;
+		if (header->key != 0)
 			found.push_back(std::move(*header));
 	}
 	return found;
@@ -1716,20 +1757,6 @@ std::string join_regions(std::vector<std::string> const &Regiontexts, std::strin
 
 namespace {
 
-// the text the package stands for as its file (File) is to hold it: with the line ends of the scenario which wrote it first, as another
-// one of the same includes with other line ends shares the package (package_tag()) and doesn't make its files written anew
-std::string keptStandsFor(std::string const &existing, std::string const &standsFor) {
-	if (existing != standsFor && prefix_length(existing, standsFor) == existing.size())
-		return existing;
-	return standsFor;
-}
-
-std::string kept_stands_for(std::filesystem::path const &File, std::string const &StandsFor) {
-	if (std::string existing; read_file(File, existing))
-		return keptStandsFor(existing, StandsFor);
-	return StandsFor;
-}
-
 // the files of the map the runs were read from, in their order
 std::vector<std::string> runLayers(package const &Package) {
 	std::vector<std::string> layers;
@@ -1764,11 +1791,9 @@ std::string write(std::string const &Folder, package const &Package, write_count
 	std::filesystem::path const folder{Folder};
 	write_counts counts;
 	auto const binary{Package.binary};
-	// the text it stands for with the line ends of the scenario which wrote it first: of the binary form, in the package file written
-	// before, which goes next
-	std::string standsFor{Package.stands_for};
-	if (package earlier; binary && read_header(Folder, earlier))
-		standsFor = keptStandsFor(earlier.stands_for, Package.stands_for);
+	// its bytes are the same whichever of the scenarios of the same includes (package_tag()) and whichever build wrote it: the text it
+	// stands for with line ends of "\n", and no key of a run (splitter::take_over()), which depends on both and is kept apart (KeyFile())
+	std::string const standsFor{LfLineEnds(Package.stands_for)};
 	// the package file of an earlier package goes first: a write cut short leaves no package file, rather than the old one over a mix
 	// of the old and the new files
 	if (std::filesystem::remove(folder / package_file, error); error)
@@ -1779,15 +1804,13 @@ std::string write(std::string const &Folder, package const &Package, write_count
 	if (error)
 		return std::format("the folder \"{}\" can't be made: {}", Folder, error.message());
 	std::set<std::filesystem::path> files;
-	if (false == binary && false == put_file(folder / stands_for_file, {kept_stands_for(folder / stands_for_file, Package.stands_for)}, files, counts))
+	if (false == binary && false == put_file(folder / stands_for_file, {standsFor}, files, counts))
 		return std::format("the file \"{}\" can't be written", (folder / stands_for_file).string());
 	// the files of the logic first, then those of the surroundings, each by its region
 	std::set<std::pair<bool, std::uint64_t>> regions;
 	for (auto const &part : Package.runs)
 		regions.emplace(part.surroundings, part.region);
 	auto text{package_head(Package)};
-	if (Package.key != 0)
-		text += std::format("key {:016x}\n", Package.key);
 	for (auto const &file : Package.files)
 		text += std::format("file {}\n", file);
 	// the files of the map the runs were read from, in their order (a reader before them passes the lines over)
@@ -1844,7 +1867,7 @@ bool read_header(std::string const &Folder, package &Header) {
 std::optional<package> earlier_package(std::string const &Folder, world_logic_cache::load_settings const &Settings) {
 	package header;
 	package_lines lines;
-	if (false == read_header_lines(Folder, header, lines) || header.key == 0)
+	if (false == read_header_lines(Folder, header, lines))
 		return std::nullopt;
 	std::error_code error;
 	if (false == std::ranges::all_of(lines.regions, [&Folder, &error](std::string const &Region) { return std::filesystem::is_regular_file(std::filesystem::path{Folder} / Region, error); }))

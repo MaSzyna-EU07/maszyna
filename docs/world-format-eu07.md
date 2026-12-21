@@ -903,7 +903,12 @@ binary package is the source and `.scn` isn't shipped (section 10).
   same tape, so the package is what a compile with no earlier package writes, byte for byte. The log says `World source: "<folder>"
   taken over from the package written before, as it was`. `--build-caches` without the option, and a game load with
   `EU07_WORLD_SOURCE=write`, give every package its key but take none over, so one such run makes all the packages anew. A package
-  written before this change has no key and is made again once. Measured on calkowo_v2 (6 packages, 40 shared segments) and wrzosy
+  written before this change has no key and is made again once. Since 22.12.2026 the key is no longer in the package file but in
+  `logic/<hash of the package's folder>.key` of the folder of the sceneries, beside the shared segments, with the source hash of the
+  package it was written for: it depends on the scenario and the build which wrote the package, and the package's bytes mustn't (the
+  second full migration had two workers write the packages of calkowo_v2 in other orders, and equal tags differed by their `key`;
+  every new build would have changed it in every package of the SVN). A package file of before with a `key` line is still taken over
+  by it. Measured on calkowo_v2 (6 packages, 40 shared segments) and wrzosy
   (2 packages, 28 shared segments). After a model moved, the package that holds it (`v2_budynki`, `eic2620`) is made again and the
   others are taken over, `v2_dekoracje_osob1` too, though it is included after the line `//$c` the editor adds to the scenario. The
   editor, from the save to "made anew", runs in the order before, after, after, before, with 0.2–0.3 cores of other load and no
@@ -1513,7 +1518,8 @@ made:
   includes would leave the rest to their files. The line ends don't count: the tag is of the text with its line ends as `\n`, and
   the text compares with that of the scenario a line end of `\r\n` as one of `\n`, so the 107 scenarios of pctga with `\r\n`
   and the 17 with `\n` share the package of a map they include with the same directives (before, `calkowo_v2_ctl-wegiela` and
-  `calkowo_v2_ctl-wegielb` got one each). `stands_for.scm` keeps the line ends of the scenario which wrote it first. What the
+  `calkowo_v2_ctl-wegielb` got one each). `stands_for.scm` holds the text with its line ends as `\n` (until 22.12.2026 it kept
+  those of the scenario which wrote it first, so its bytes depended on the order of the scenarios). What the
   package holds of the scenario itself (a template it includes between the maps, with the comments ahead of it) goes into the
   region files with its line ends as `\n`, so that the files are the same whichever of the scenarios wrote them (before, the full
   migration of 21.12.2026 had the second scenario of `calkowo_v2_cementa`/`cementb` and of `ctl-wegiela`/`ctl-wegielb` write 11
@@ -1521,7 +1527,7 @@ made:
   still read; the editor's compile makes them anew once, under the new tag. The editor's patch of a package after a save
   (`world_source_patch`) reads the scenario with its line ends as `\n` too, so it patches the package of a scenario with either.
   The package is apart from the files of the sceneries as the
-  caches are: `stands_for.scm`, the text of the directives it stands for, byte for byte; `package.eu07`, the version, the body, the
+  caches are: `stands_for.scm`, the text of the directives it stands for, with its line ends as `\n`; `package.eu07`, the version, the body, the
   hash of its sources (the files read through the run, and the default settings of the load, below) and the list of
   its region files; and `logic/<region>.scm`, one file per region of level 10 and one for the statements of the whole package. Each
   run of statements in a region file starts with a comment line `//$x <n>`, its place in the order of the package, so a whole load
@@ -1595,8 +1601,8 @@ holds what the text form holds, so the parser gets the same text from it, byte f
   of 1 MiB of the fields, each frame with its checksum. Integers are little-endian, floats are written by their bits, a text is its
   length (uint64) and its bytes; everything is written byte by byte, never as a struct.
 - **The package file** holds the fields of the lines of the text form in their order: the body (0, the plane), the source hash, the
-  count of the runs, the rotation (3 × float32), a flag and the origin (3 × float64), a flag and the scale (3 × float32), the key, the
-  text it stands for, the files, the files of the map (`layer`), the regions (a flag of the surroundings and the region, uint64) and
+  count of the runs, the rotation (3 × float32), a flag and the origin (3 × float64), a flag and the scale (3 × float32), the key (0 since
+  22.12.2026: it is kept apart), the text it stands for (with its line ends as `\n`), the files, the files of the map (`layer`), the regions (a flag of the surroundings and the region, uint64) and
   the stamps (the size, the time and the hash of the text, 3 × uint64).
 - **A file of a region** holds the flag of the surroundings, the region and its runs, each with its number in the order of the
   package, the file of the map it was read from and its text. The text of a run is what follows its `//$x` line in the text form,
