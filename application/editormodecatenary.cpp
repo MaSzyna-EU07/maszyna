@@ -14407,8 +14407,9 @@ void draw_anchor_pole(catenary::anchor const *anchor, catenary::cantilever_catal
 	}
 }
 
-std::string anchor_overlay_label(catenary::anchor const *anchor, catenary::tensioner_result const *result, bool const warned)
+std::string anchor_overlay_label(catenary::anchor const *anchor, catenary::tensioner_result const *result)
 {
+	auto const warned{result != nullptr && false == result->warnings.empty()};
 	auto label{anchor->name};
 	if (result != nullptr)
 		label += format("  %d x, %.0f daN", result->weights, result->tension);
@@ -14783,7 +14784,7 @@ void catenary_editor::draw_overlay_anchor(std::size_t const index, catenary::can
 		drawlist->AddCircleFilled(point, width + 1.5f, colour);
 	if ((selected || hovered || warned) && projection.project(top + glm::dvec3{0.0, 0.4, 0.0}, head))
 	{
-		auto const label{anchor_overlay_label(anchor, result, warned)};
+		auto const label{anchor_overlay_label(anchor, result)};
 		drawlist->AddText(ImVec2(head.x + 6.0f, head.y - 6.0f), colour, label.c_str());
 	}
 }
