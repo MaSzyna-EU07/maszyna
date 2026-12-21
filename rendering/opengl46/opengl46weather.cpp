@@ -179,7 +179,7 @@ void opengl46_weather::bind_noise() const
 		glBindTextureUnit(gl::CLOUD_SHADOW_TEX, m_shadow_map);
 }
 
-void opengl46_weather::upload_header()
+void opengl46_weather::upload_header() const
 {
 	// the colours of the horizon are left alone when the gpu writes them
 	auto const size{m_state.horizon_on_gpu() ? offsetof(gl::weather_ubs, fog_horizon) : sizeof(gl::weather_ubs)};
