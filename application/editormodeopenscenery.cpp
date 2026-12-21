@@ -25,6 +25,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/translation.h"
 #include "utilities/utilities.h"
 #include "world/catenary_scene.h"
+#include "world/worldsourcepatch.h"
 
 #include "imgui/imgui.h"
 #include "imgui/imgui_internal.h"
@@ -35,6 +36,8 @@ http://mozilla.org/MPL/2.0/.
 #include <chrono>
 #include <ctime>
 #include <format>
+#include <fstream>
+#include <iterator>
 #include <map>
 #include <string_view>
 #include <thread>
@@ -393,19 +396,34 @@ scenery_files::Tracked editor_mode::trackedFiles() const
 		auto const layer{static_cast<scene::layer_handle>(handle)};
 		if (false == scene::Layers.listed(layer))
 			continue;
-		// a layer made in the editor has no file until it is saved, one to be removed is no longer a part of the scenery
+		// a layer made in the editor has no file until it is saved, one to be removed is no longer a part of the scenery. a layer read
+		// from the packages of the source (world.source) may have no file on the disk: it isn't given, or its file would be taken
+		// for one deleted
 		if (auto const &data{scene::Layers.layer(layer)}; false == data.created && false == data.removed)
 			files.emplace_back(data.name);
 	}
 	// the controls are made only for a scenery with turntables or with movable noses
 	for (auto &file : filesBesideLayers())
-	{
-		if (std::error_code error; fs::is_regular_file(FileOnDiskQuiet(Global.asCurrentSceneryPath + file), error))
-			files.emplace_back(std::move(file));
-	}
+		files.emplace_back(std::move(file));
+	std::erase_if(files, [](std::string const &file) {
+		std::error_code error;
+		return false == fs::is_regular_file(FileOnDiskQuiet(Global.asCurrentSceneryPath + file), error);
+	});
 	std::vector<std::string> folders;
 	if (m_streamer.active())
 		folders.emplace_back(m_streamer.directory());
+	// the packages of the source of the scenario (scenery/source/), which the save patches in place of the files of the scenery once
+	// it is migrated (world/worldsourcepatch.h): whole folders, as the terrain
+	if (false == scene::Layers.empty())
+	{
+		std::ifstream input{FileOnDiskQuiet(Global.asCurrentSceneryPath + scene::Layers.layer(scene::layer_handle{1}).name), std::ios::binary};
+		std::string const scenario{std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
+		std::string error;
+		for (auto &folder : world_source_patch::ScenarioPackages(Global.asCurrentSceneryPath, scenario, error))
+			folders.emplace_back(std::move(folder));
+		if (false == error.empty())
+			WriteLog("Editor: the packages of the scenery for its repository: " + error, logtype::generic);
+	}
 	return scenery_files::Collect(Global.asCurrentSceneryPath, files, folders);
 }
 
