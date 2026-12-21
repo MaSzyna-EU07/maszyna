@@ -981,8 +981,7 @@ bool mapping::locate( std::size_t const Span, double Along, int &Branch, double 
         return Branch >= 0;
     }
     auto const g0 { std::clamp( spans[ Span ].gap[ 0 ], 0.0, 1.0 ) };
-    auto const g1 { std::clamp( spans[ Span ].gap[ 1 ], 0.0, 1.0 ) };
-    if( Along < 0.5 * ( g0 + g1 ) ) {
+    if( auto const g1 { std::clamp( spans[ Span ].gap[ 1 ], 0.0, 1.0 ) }; Along < 0.5 * ( g0 + g1 ) ) {
         Branch = branch[ Span ];
         Position = g0 > 1.0e-6 ? std::min( 1.0, Along / g0 ) : 1.0;
     }
