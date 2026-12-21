@@ -1140,9 +1140,11 @@ std::vector<std::string> PackageFolders(std::string const &sceneryFolder, std::s
 	auto const stem{std::string_view{named}.substr(slash + 1, named.size() - slash - 1 - package_extension.size())};
 	std::vector<std::string> folders;
 	std::error_code error;
-	for (std::filesystem::directory_iterator entry{std::filesystem::path{parent}, error}, end; false == static_cast<bool>(error) && entry != end; entry.increment(error)) {
+	std::filesystem::directory_iterator entry{std::filesystem::path{parent}, error};
+	while (false == static_cast<bool>(error) && entry != std::filesystem::directory_iterator{}) {
 		if (auto const name{entry->path().filename().string()}; tagged(name, stem) && entry->is_directory(error))
 			folders.push_back(std::format("{}/{}", parent, name));
+		entry.increment(error);
 	}
 	std::ranges::sort(folders);
 	if (std::filesystem::is_directory(std::filesystem::path{named}, error))
