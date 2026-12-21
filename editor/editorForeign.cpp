@@ -1193,8 +1193,7 @@ fetched fetch_service(editor_http::client &Client, source const &Source, target_
 	auto const terrain{Source.what == kind::terrain};
 	auto const path{Cache / Source.name / (hex(fnv(url)) + (terrain ? ".tif" : ".img"))};
 	std::vector<std::uint8_t> data;
-	auto const result{download(Client, url, path, terrain, data, Error, Stop)};
-	if (result != fetched::data)
+	if (auto const result{download(Client, url, path, terrain, data, Error, Stop)}; result != fetched::data)
 		return result;
 	if (auto const done{read_georeferenced(data, path, Source, terrain, Out, Error)}; done.has_value())
 		return *done;
