@@ -1446,16 +1446,17 @@ void power_editor::render_tool_options()
 {
 	if (auto const added{m_wizard.render()}; false == added.empty())
 		take_added_luminaire(added);
+	using enum page;
 	switch (m_page)
 	{
-	case page::low:
+	case low:
 		render_low_page();
 		return;
-	case page::medium:
+	case medium:
 		ImGui::SeparatorText(STR_C("SN: medium voltage"));
 		ImGui::TextWrapped("%s", STR_C("The medium voltage lines (15 to 30 kV) have no tools yet. The poles and the conductors of the catalogue are on the nN page."));
 		return;
-	case page::high:
+	case high:
 		ImGui::SeparatorText(STR_C("WN: high voltage"));
 		ImGui::TextWrapped("%s", STR_C("The high voltage lines (110 kV and over) have no tools yet. The poles and the conductors of the catalogue are on the nN page."));
 		return;
