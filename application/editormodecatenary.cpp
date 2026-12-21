@@ -13906,19 +13906,18 @@ void catenary_editor::render_catenary_messenger_holder(std::size_t const Chain, 
 		for (auto const &name : names)
 		{
 			auto const text{name == Data.name ? format(STR_C("%s (this one)"), name.c_str()) : name};
-			if (ImGui::Selectable(text.c_str(), name == Holder) && name != Holder)
-			{
-				auto changed{Current};
-				tool.undo.emplace_back(++tool.group, true, Chain, std::nullopt, Current, false);
-				auto &pairs{changed.messenger_from};
-				std::erase_if(pairs, [&Data](auto const &Pair) { return Pair.first == Data.name; });
-				if (name != Data.name)
-					pairs.emplace_back(Data.name, name);
-				tool.status = name == Data.name ? STR("The messenger goes through this cantilever again")
-				                                 : format(STR_C("The wires of the chain go through %s, its messenger through %s"), Data.name.c_str(), name.c_str());
-				catenary_chain_update(Chain, changed);
-				break;
-			}
+			if (false == (ImGui::Selectable(text.c_str(), name == Holder) && name != Holder))
+				continue;
+			auto changed{Current};
+			tool.undo.emplace_back(++tool.group, true, Chain, std::nullopt, Current, false);
+			auto &pairs{changed.messenger_from};
+			std::erase_if(pairs, [&Data](auto const &Pair) { return Pair.first == Data.name; });
+			if (name != Data.name)
+				pairs.emplace_back(Data.name, name);
+			tool.status = name == Data.name ? STR("The messenger goes through this cantilever again")
+			                                 : format(STR_C("The wires of the chain go through %s, its messenger through %s"), Data.name.c_str(), name.c_str());
+			catenary_chain_update(Chain, changed);
+			break;
 		}
 		ImGui::EndCombo();
 	}
