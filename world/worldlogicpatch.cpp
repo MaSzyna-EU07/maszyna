@@ -243,10 +243,11 @@ std::string const &nameOf(split_blocks const &Blocks, std::size_t const Index) {
 // whether the segment of the scenario holds statements of the included files, as a run of them too small to be shared: what makes it
 // shared once it is larger
 bool includedRun(std::string_view const Tape, std::string_view const Scenario) {
+	using enum parser_tape::entry_kind;
 	parser_tape::reader input{Tape};
-	while (input.next_kind() != parser_tape::entry_kind::token && input.next_kind() != parser_tape::entry_kind::end)
+	while (input.next_kind() != token && input.next_kind() != end)
 		input.pop();
-	if (input.next_kind() != parser_tape::entry_kind::token)
+	if (input.next_kind() != token)
 		return false;
 	input.pop();
 	auto const &name{input.file_name(input.current().file)};
@@ -621,14 +622,15 @@ std::string CachePatch::write(std::vector<world_logic_cache::segment> const &Seg
 } // namespace
 
 std::string KindRefusal(std::vector<FileEdits> const &Files) {
+	using enum world_logic_patch::EditKind;
 	for (auto const &file : Files) {
 		for (auto const &edit : file.edits) {
 			auto const replaced{edit.begin < edit.end && !edit.text.empty()};
-			if (edit.kind == EditKind::other)
+			if (edit.kind == other)
 				return std::format(R"("{}": text added or a shape)", file.file);
-			if (edit.kind == EditKind::node && !replaced)
+			if (edit.kind == node && !replaced)
 				return std::format(R"("{}": a node added or removed)", file.file);
-			if (edit.kind == EditKind::include && !replaced)
+			if (edit.kind == include && !replaced)
 				return std::format(R"("{}": an include added or removed)", file.file);
 		}
 	}
