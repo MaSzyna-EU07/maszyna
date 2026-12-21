@@ -215,7 +215,8 @@ std::uint64_t EngineHash( std::uint64_t Build );
 
 // the file of the scenario: scenery/<name>.shapes.eu07 next to its cache of the logic, named as that cache is
 // (world_logic_cache::file_name): the $ marks of the starter stay, and with the trainsets chosen in the launcher (Chosentrainsets) it
-// is scenery/<name>.trainsets.shapes.eu07
+// is scenery/<name>.trainsets.shapes.eu07. with world.terrain it's an index of a file shared by the scenarios which make the same one
+// (scene/sharedcache.h), which Reader::Open() follows
 std::string FileName( std::string const &Sceneryfolder, std::string const &Scenariofile, bool Chosentrainsets );
 
 // writes the file: the blocks under their tiles, the names of the materials. returns: the empty string on success, the reason of the

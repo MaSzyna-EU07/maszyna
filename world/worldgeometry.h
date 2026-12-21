@@ -176,17 +176,29 @@ glm::dvec3 plan_world_vector(glm::dvec3 const &Plan);
 glm::dvec3 plan_on_body(glm::dvec3 const &Plan);
 // how high the point is above the surface of the body, along the vertical there; y on the plane
 double height_above_body(glm::dvec3 const &Point);
+// the axes of the plan at a point of the world, as scenery_placement::frame() gives the axes of a scenery read onto the body: the
+// columns are the world directions of x (west), y (the vertical there) and z (the north of the plan, made level there). for a model
+// made at a point of the world after the load, whose angles turn about them. exactly the identity on the plane
+glm::dmat3 PlanAxes(glm::dvec3 const &Point);
 
 // a point of the current body raised by a height along its vertical at the point: its y alone on the plane, as always, and in a view
 void raise(glm::dvec3 &Point, double Height);
 // the vector that raises a point of the current body by a height: (0, Height, 0) on the plane and in a view
 glm::dvec3 lift(glm::dvec3 const &Point, double Height);
+// the level share of a vector of the world at a point of the current body, its share along the vertical there taken out: on the plane
+// and in a view its x and z with y zero, as always
+glm::dvec3 level_vector(glm::dvec3 const &Point, glm::dvec3 const &Vector);
 
 // the local frame of the body at a point, as the axes of .scn have it: the rows are the west, the vertical and the north at the
 // point, in the body's system, so the frame times a vector of the body gives it in the local axes (x to the west, y up, z to the
 // north). the renderer turns the world with it at the camera, so that its up is +y there (docs/world-format-eu07.md, step 4).
 // exactly the identity on the plane. at a pole, where the north isn't defined, the west is taken along -y of the body
 glm::dmat3 local_frame(body const &Body, glm::dvec3 const &Point);
+// a vector of the world in the local axes of the current body at the point (x to the west, y up, z to the north), and a vector of
+// those axes back in the world: the vector itself on the plane, not even multiplied, so what the plane gets stays bit for bit. for
+// what is given in the axes of .scn (the wind of the simulation) and meets the vectors of the world
+glm::dvec3 to_local(glm::dvec3 const &Point, glm::dvec3 const &Vector);
+glm::dvec3 from_local(glm::dvec3 const &Point, glm::dvec3 const &Local);
 
 // geodetic coordinates on an ellipsoid: latitude and longitude in radians, the height above the ellipsoid in metres. for import and
 // for the sky only

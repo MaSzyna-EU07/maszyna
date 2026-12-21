@@ -22,6 +22,7 @@ http://mozilla.org/MPL/2.0/.
 #include <array>
 #include <format>
 #include "world/Track.h"
+#include "world/worldgeometry.h"
 
 #include <glm/gtx/rotate_vector.hpp>
 #include <glm/gtc/matrix_transform.hpp>
@@ -104,6 +105,25 @@ bool same_points(segment_data const &A, segment_data const &B)
 		if (glm::distance(A.points[i], B.points[i]) > 1e-3)
 			return false;
 	return true;
+}
+
+// a piece of a curve of the world as the view of this thread sees it (its control points are vectors); as it is without a view
+segment_data viewed(segment_data Piece)
+{
+	Piece.transform([](glm::dvec3 const &Point) { return world_geometry::view_point(Point); }, [](glm::dvec3 const &Vector) { return world_geometry::view_vector(Vector); });
+	return Piece;
+}
+
+// the vertices made in the view of this thread back in the world; as they are without a view
+void toWorld(std::vector<world_vertex> &Vertices)
+{
+	if (world_geometry::current_view() == nullptr)
+		return;
+	for (auto &vertex : Vertices)
+	{
+		vertex.position = world_geometry::world_point(vertex.position);
+		vertex.normal = glm::vec3{world_geometry::world_vector(glm::dvec3{vertex.normal})};
+	}
 }
 
 glm::dvec3 plan_heading(segment_data const &Piece, double const T)
@@ -589,7 +609,7 @@ void sweep_node::beside_switches(std::vector<sample> &Samples)
 	{
 		if (track == nullptr || track->m_editorremoved || track->eType != tt_Switch || track->m_paths.size() < 2)
 			continue;
-		auto const points{track->m_paths.front().points[segment_data::point::start]};
+		auto const points{world_geometry::view_point(track->m_paths.front().points[segment_data::point::start])};
 		if (points.x < low.x - 1.0 || points.x > high.x + 1.0 || points.z < low.z - 1.0 || points.z > high.z + 1.0)
 			continue;
 		std::size_t at{0};
@@ -608,12 +628,14 @@ void sweep_node::beside_switches(std::vector<sample> &Samples)
 		if (std::abs(glm::dot(toward, glm::dvec3{-along.z, 0.0, along.x})) > 0.05)
 			continue;
 		auto const s0{closest_sample.station + glm::dot(toward, along)};
-		for (auto const &path : track->m_paths)
+		for (auto const &worldpath : track->m_paths)
 		{
+			auto const path{viewed(worldpath)};
 			auto const heading{glm::dot(plan_heading(path, 0.0), along)};
 			if (std::abs(heading) < 0.9)
 				continue;
-			auto const beyond{paths_beyond(path, {path})};
+			auto beyond{paths_beyond(worldpath, {worldpath})};
+			std::ranges::transform(beyond, beyond.begin(), viewed);
 			std::vector<sample> chain;
 			double station{0.0};
 			if (heading > 0.0)
@@ -777,12 +799,18 @@ void sweep_node::rebuild_samples()
 {
 	m_boundsvalid = false;
 	m_samples.clear();
+	// on a curved body (world.planet) the curve is sampled in the local axes at its first point, where it lies as on the plane: the
+	// pieces and the tracks by it are read in that view, and only the place of the sweep goes back into the world
+	m_vieworigin = m_state.pieces.empty() ? glm::dvec3{0.0} : m_state.pieces.front().points[segment_data::point::start];
+	world_geometry::view_scope const view{m_vieworigin};
 	std::vector<segment_data> before;
 	std::vector<segment_data> after;
 	if ((m_state.widen || m_state.platform) && false == m_state.pieces.empty())
 	{
 		before = paths_beyond(turned_piece(m_state.pieces.front()), m_state.pieces);
 		after = paths_beyond(m_state.pieces.back(), m_state.pieces);
+		std::ranges::transform(before, before.begin(), viewed);
+		std::ranges::transform(after, after.begin(), viewed);
 	}
 	double station{0.0};
 	for (auto piece = before.rbegin(); piece != before.rend(); ++piece)
@@ -790,7 +818,7 @@ void sweep_node::rebuild_samples()
 	auto const head{station};
 	auto const first{m_samples.empty() ? std::size_t{0} : m_samples.size() - 1};
 	for (auto const &piece : m_state.pieces)
-		sample_piece(piece, m_samples, station);
+		sample_piece(viewed(piece), m_samples, station);
 	auto const last{m_samples.size()};
 	for (auto const &piece : after)
 		sample_piece(piece, m_samples, station);
@@ -817,7 +845,7 @@ void sweep_node::rebuild_samples()
 	}
 	if (false == m_samples.empty())
 	{
-		location(frame_at(0.5 * length()).position);
+		location(world_geometry::world_point(frame_at(0.5 * length()).position));
 	}
 	m_area.radius = -1.f;
 }
@@ -1128,6 +1156,8 @@ std::vector<scene::shape_node> sweep_node::create_shapes() const
 	auto const &definition{m_state};
 	if (m_samples.size() < 2)
 		return shapes;
+	// in the view the samples were taken in (rebuild_samples()), where the vertical is +y; the copies go back into the world at the end
+	world_geometry::view_scope const view{m_vieworigin};
 	layout laid;
 	if (false == lay_out(*this, laid))
 		return shapes;
@@ -1232,6 +1262,7 @@ std::vector<scene::shape_node> sweep_node::create_shapes() const
 	{
 		if (entry.vertices.empty())
 			continue;
+		toWorld(entry.vertices);
 		scene::shape_node shape;
 		shape.make_terrain(entry.material, std::move(entry.vertices), glm::dvec3{0.0});
 		shape.lighting(entry.lighting);

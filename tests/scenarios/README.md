@@ -711,6 +711,14 @@ an ET21 and its AI driver on it. The pantographs go up and find no wire, so the 
 start: the driver has to say so in the log, once, naming the locomotive and where it stands, and
 not mistake it for a wire without voltage. It ends on the standstill.
 
+`eu07_td_catenary_entries` (fragment `td_catenary_entries.scn`) is its opposite under the wires of the catenary: 1 km of
+track of its own, 400 m off the line of td.scn, under a chain of 21 suspensions given by their points (`node ... suspension`
+and `node ... chain` entries, not `traction` nodes), with no power source of the chain's name, so that the chain is at its
+nominal voltage. An EU07 with an AI driver stands on it, shunting, and a shunting signal (ShuntVelocity 20) lets it go: the
+log has to show the catenary linked, the pantographs must find the wire, and the locomotive has to take power and start.
+`eu07_td_catenary_entries_planet` is the same with `world.planet yes`, where the catenary was once left out and the locomotive
+waited for the voltage for good.
+
 The `eu07_td_off_track_*` cases run with `physics.derailment new`, where a derailed vehicle leaves the track and
 moves on the ground by itself (`vehicle/derailmotion.h`); they check what the black box records of it with
 `leaves_track`, and the log has a line of each vehicle off the track every second (`derailment: ... off the track`).

@@ -11,6 +11,8 @@ http://mozilla.org/MPL/2.0/.
 
 #include <string>
 
+#include <glm/glm.hpp>
+
 class TAnimModel;
 
 namespace simulation {
@@ -23,9 +25,10 @@ namespace simulation {
 // a test run without the assets (test.noassets) loads no model, so none of its instances is one of these: a source written then
 // (EU07_WORLD_SOURCE=write) has all of its instances in logic/. --build-caches loads the assets whatever test.noassets says
 bool surroundings_instance( TAnimModel const &Instance );
-// takes the instance into a tile of the surroundings, while the scenery loads. returns: true if it went into one, and then the caller
-// deletes the instance; false if it stays as it is (world.chunks off, the editor, a curved body, a name, lights, smoke, a platform)
-bool chunk_instance( TAnimModel const &Instance );
+// takes the instance into a tile of the surroundings, while the scenery loads; Local: its point in the axes of the scenery, which on the
+// plane is its location. returns: true if it went into one, and then the caller deletes the instance; false if it stays as it is
+// (world.chunks off, the editor, a curved body the scenery wasn't put onto, a name, lights, smoke, a platform)
+bool chunk_instance( TAnimModel const &Instance, glm::dvec3 const &Local );
 // whether the instance is of the kind chunk_instance() takes into a tile while the scenery loads, the tiles written or not: for a region of
 // the logic loaded with the scenery and let go of, whose plain instances stay in the tiles when it loads anew (world.regions)
 bool chunk_candidate( TAnimModel const &Instance );

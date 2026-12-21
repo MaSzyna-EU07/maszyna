@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cstdint>
 #include <string>
 #include "utilities/Globals.h"
+#include "world/worldgeometry.h"
 
 namespace
 {
@@ -61,8 +62,8 @@ gfx::moths gfx::Moths;
 // a light point of the frame: the lamp met for the first time within the range is decided on, and gets a swarm if it's chosen
 void gfx::moths::meetLamp(local_lights::light const &Light, glm::dvec3 const &Camera, unsigned int const Framestamp, double const Range)
 {
-	// the lamps of the scenery models, shining downwards (street and platform lamps; not the signals)
-	if ((Light.owner == nullptr) || (Light.part == nullptr) || (Light.direction.y > -0.5f))
+	// the lamps of the scenery models, shining downwards (street and platform lamps; not the signals), along the vertical of the body
+	if ((Light.owner == nullptr) || (Light.part == nullptr) || (static_cast<float>(world_geometry::to_local(Light.position, glm::dvec3{Light.direction}).y) > -0.5f))
 	{
 		return;
 	}
@@ -145,4 +146,14 @@ void gfx::moths::reset()
 	drawnSwarms.clear();
 	m_shown = 0;
 	m_count = m_shown;
+}
+
+glm::mat4 gfx::LocalAxesView(glm::mat4 const &View, glm::dvec3 const &Point)
+{
+	auto const &body{world_geometry::current_body()};
+	if (false == body.curved())
+	{
+		return View;
+	}
+	return View * glm::mat4{glm::mat3{glm::transpose(world_geometry::local_frame(body, Point))}};
 }

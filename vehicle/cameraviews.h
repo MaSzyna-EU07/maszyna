@@ -187,4 +187,14 @@ std::pair<glm::dvec3, glm::dvec3> along_arc(glm::dvec3 const &Start, glm::dvec3 
 // its front (or rear) towards the way of the train; 0 when they stand too close to tell
 double line_curvature(glm::dvec3 const &Positiona, glm::dvec3 const &Directiona, glm::dvec3 const &Positionb, glm::dvec3 const &Directionb, glm::dvec3 const &Up = plane_up);
 
+// the older views the camera stands still in, placed once by driver_mode::DistantView(): Left is the left of the vehicle
+// towards its occupied cab. The camera isn't moved along the vertical of the world but of the body at the vehicle (Up)
+
+// the drive-by view (the fourth of Shift+F4): 50 m along Ahead (the front of the vehicle times its occupied cab) from its
+// Position, 10 m to the right and 1.6 m up
+glm::dvec3 driveby_eye(glm::dvec3 const &Position, glm::dvec3 const &Ahead, glm::dvec3 const &Left, glm::dvec3 const &Up = plane_up);
+// right outside the vehicle at its Position: the Camera brought to the height of the vehicle, its Width and 1.25 m out to the
+// Left, 1.6 m up
+glm::dvec3 beside_eye(glm::dvec3 const &Camera, glm::dvec3 const &Position, glm::dvec3 const &Left, double Width, glm::dvec3 const &Up = plane_up);
+
 } // namespace cameraviews

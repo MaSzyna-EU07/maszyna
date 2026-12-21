@@ -40,6 +40,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/sparrows.h"
 #include "world/ravens.h"
 #include "world/TrackPoint.h"
+#include "world/worldgeometry.h"
 #include "input/messaging.h"
 #include "utilities/Timer.h"
 #include "rendering/renderer.h"
@@ -1354,16 +1355,18 @@ void driver_mode::DistantView(bool const Near)
 
 	auto const cab = vehicle->physics->CabOccupied() == 0 ? 1 : vehicle->physics->CabOccupied();
 	auto const left = vehicle->VectorLeft() * (double)cab;
+	// up along the vertical of the body at the vehicle: y on the plane
+	auto const up{world_geometry::current_body().up(vehicle->GetPosition())};
 
 	if (true == Near)
 	{
 
-		Camera.Pos = glm::dvec3(Camera.Pos.x, vehicle->GetPosition().y, Camera.Pos.z) + left * vehicle->GetWidth() + glm::dvec3(1.25 * left.x, 1.6, 1.25 * left.z);
+		Camera.Pos = cameraviews::beside_eye(Camera.Pos, vehicle->GetPosition(), left, vehicle->GetWidth(), up);
 	}
 	else
 	{
 
-		Camera.Pos = vehicle->GetPosition() + vehicle->VectorFront() * (double)vehicle->physics->CabOccupied() * 50.0 + glm::dvec3(-10.0 * left.x, 1.6, -10.0 * left.z);
+		Camera.Pos = cameraviews::driveby_eye(vehicle->GetPosition(), vehicle->VectorFront() * (double)vehicle->physics->CabOccupied(), left, up);
 	}
 
 	Camera.m_owner = nullptr;

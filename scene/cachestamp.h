@@ -13,7 +13,9 @@ http://mozilla.org/MPL/2.0/.
 // scene/heightlayer.h) carry in their header the source hash of the logic cache they were made with, and a load takes them only
 // with that very logic cache. when the editor patches the logic cache after a save (docs/world-format-eu07.md, section 10, E2), the
 // new logic cache has a new source hash, while the shapes and the heights stay what a full build would make of them as long as the
-// edits touched no shape and no terrain: their header is then given the new source hash, and nothing else of them changes
+// edits touched no shape and no terrain: their header is then given the new source hash, and nothing else of them changes. where they
+// are indexes of files shared with other scenarios (scene/sharedcache.h), only the index is given it: a shared file holds its key, no
+// source hash of a logic cache, so the re-stamp refuses it as foreign and the other scenarios keep reading it
 
 #include "scene/scenerytext.h"
 

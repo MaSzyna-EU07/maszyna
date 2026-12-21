@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/Fouling.h"
 #include "world/Segment.h"
 #include "world/Track.h"
+#include "world/worldgeometry.h"
 
 namespace
 {
@@ -27,7 +28,8 @@ constexpr double zoneMargin{30.0};
 // [m] between the points of the axis of a way
 constexpr double sampleStep{1.0};
 
-// the axis of a way of a switch from its points on, over the first way of the switches it runs onto from their points
+// the axis of a way of a switch from its points on, over the first way of the switches it runs onto from their points. its points
+// are in the plan (world_geometry::plan_point), as the footprints of the vehicles are: the world itself on the plane
 struct walked
 {
 	std::vector<glm::dvec3> points;
@@ -45,7 +47,7 @@ void sample(TSegment const &Segment, bool const Forward, double const Done, walk
 		glm::dvec3 point;
 		glm::vec3 rotation;
 		Segment.RaPositionGet(Forward ? distance : length - distance, point, rotation);
-		Way.points.push_back(point);
+		Way.points.push_back(world_geometry::plan_point(point));
 		Way.along.push_back(Done + distance);
 		if (distance >= length || Done + distance >= traceLength)
 		{
