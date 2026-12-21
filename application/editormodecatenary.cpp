@@ -1192,6 +1192,16 @@ bool same_mast(double const *A, double const *B)
 	return dx * dx + dz * dz < 0.0025;
 }
 
+// two spans of gantries joined on a shared mast
+bool gantries_joined(catenary::gantry const &span, catenary::gantry const &candidate)
+{
+	for (int a = 0; a < 2; ++a)
+		for (int b = 0; b < 2; ++b)
+			if (false == span.masts[a].empty() && false == candidate.masts[b].empty() && same_mast(span.points[a], candidate.points[b]))
+				return true;
+	return false;
+}
+
 // the spans of the gantry: Gantry and all joined with it on shared masts, Gantry first
 std::vector<std::size_t> gantry_group(std::size_t const Gantry, std::size_t const Without = std::numeric_limits<std::size_t>::max())
 {
@@ -1207,10 +1217,8 @@ std::vector<std::size_t> gantry_group(std::size_t const Gantry, std::size_t cons
 			auto const *candidate{catenary_gantry_get(other)};
 			if (candidate == nullptr || other == Without || std::ranges::find(group, other) != group.end())
 				continue;
-			for (int a = 0; a < 2; ++a)
-				for (int b = 0; b < 2; ++b)
-					if (false == span->masts[a].empty() && false == candidate->masts[b].empty() && same_mast(span->points[a], candidate->points[b]) && std::ranges::find(group, other) == group.end())
-						group.push_back(other);
+			if (gantries_joined(*span, *candidate))
+				group.push_back(other);
 		}
 	}
 	return group;
