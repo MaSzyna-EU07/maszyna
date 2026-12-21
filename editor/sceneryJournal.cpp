@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <chrono>
 #include <climits>
 #include <ctime>
 #include <format>
@@ -127,7 +128,7 @@ std::string lower(std::string_view text)
 
 std::string nowText()
 {
-	std::tm const local{local_tm(std::time(nullptr))};
+	std::tm const local{local_tm(std::chrono::system_clock::to_time_t(std::chrono::system_clock::now()))};
 	return std::format("{:04}-{:02}-{:02} {:02}:{:02}:{:02}", local.tm_year + 1900, local.tm_mon + 1, local.tm_mday, local.tm_hour, local.tm_min, local.tm_sec);
 }
 
