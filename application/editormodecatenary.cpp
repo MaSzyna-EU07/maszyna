@@ -1133,6 +1133,8 @@ struct without_gantry
 	int saved;
 	explicit without_gantry(int &Selected) : selected{Selected}, saved{Selected} { selected = -1; }
 	~without_gantry() { selected = saved; }
+	without_gantry(without_gantry const &) = delete;
+	without_gantry &operator=(without_gantry const &) = delete;
 };
 
 // the family and the card the panel took from the selected pole are for that pole only: a new one goes by the choice of the user
