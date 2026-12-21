@@ -75,7 +75,7 @@ void write_bytes(fs::path const &Path, std::vector<std::uint8_t> const &Data)
 // the file of the cache the answer to a request for Url from the source Name is kept in
 fs::path cached(std::string const &Name, std::string const &Url, char const *const Suffix)
 {
-	return editor_foreign::terrain_cache() / Name / (std::format("{:016x}", fnv(Url)) + Suffix);
+	return editor_foreign::terrain_cache() / Name / std::format("{:016x}{}", fnv(Url), Suffix);
 }
 
 void write_sources(std::string const &Lines)
