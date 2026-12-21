@@ -5124,6 +5124,338 @@ bool catenary_editor::catenary_track_ahead(TTrack *&Track, int &Path, double &Pa
 // both networks working on one pole (13-0062-35): the messenger of the second one over the first one's (ASSUMPTION)
 double constexpr kStackedMessenger{0.30};
 
+namespace
+{
+// a network working or lifted on the pole (not anchored there, not there at all)
+bool overlap_on(catenary::overlap_role const Role)
+{
+	return Role == catenary::overlap_role::work || Role == catenary::overlap_role::lift;
+}
+
+// elsewhere by the role: the wire going on to its anchor (lifted) on the side of the pole, as the anchors stand there, the working one
+// on the side of the track (Jan 2026-12-06, 13-0062-30: on K1 they were swapped - A worked by the pole, B came from its anchor
+// across it); swapped: the other way round
+bool overlap_toward(catenary::overlap_role const Role, bool const Swap)
+{
+	return (Role == catenary::overlap_role::lift) != Swap;
+}
+
+// a pole already standing near the place of the card (by the same track, on the side of the poles): the anchor goes on it
+void overlap_anchor_pole(catenary::anchor &data, catenary_editor::catenary_spot const &spot, std::string const &file, std::vector<std::string> const &Members)
+{
+	constexpr double kAnchorSnap{6.0};
+	auto best{kAnchorSnap};
+	glm::dvec2 const place{spot.data.pole[0], spot.data.pole[2]};
+	for (std::size_t index = 0; index < catenary_scene_size(); ++index)
+	{
+		auto const *other{catenary_scene_get(index)};
+		if (other == nullptr || false == other->has_pole || other->name.empty() || other->shared_pole || catenary_scene_file_of(index) != file)
+			continue;
+		// not a pole of the same network (its anchor can't stand on its own cantilever); one of the other network can take it
+		// (Jan 2026-12-06: four-pole overlaps - the anchor of one network goes on a pole of the other one)
+		if (std::find(Members.begin(), Members.end(), other->name) != Members.end())
+			continue;
+		if (auto const gap{glm::length(glm::dvec2{other->pole[0], other->pole[2]} - place)}; gap < best)
+		{
+			best = gap;
+			data.on = other->name;
+			data.pole_type = other->pole_type;
+			std::ranges::copy(other->pole, data.pole);
+		}
+	}
+}
+
+// the end of the chain: from the last but one suspension to the last one (towards the anchor)
+glm::dvec2 overlap_along(std::vector<std::string> const &list, bool const start, catenary::suspension const &toward, std::string const &file)
+{
+	glm::dvec2 along{0.0};
+	if (list.size() >= 2)
+	{
+		auto const &prior{start ? list[1] : list[list.size() - 2]};
+		for (std::size_t index = 0; index < catenary_scene_size(); ++index)
+			if (auto const *other{catenary_scene_get(index)}; other != nullptr && other->name == prior && catenary_scene_file_of(index) == file)
+				along = glm::dvec2{toward.at[0] - other->at[0], toward.at[2] - other->at[2]};
+	}
+	return along;
+}
+} // namespace
+
+// the group of the catalogue for a pole of the overlap (the one of the panel where the catalogue has no such group)
+void catenary_editor::catenary_overlap_group(char const *Id, std::string const &Fallback)
+{
+	auto &tool{m_catenary};
+	auto const &structures{catenary_scene_structures()};
+	tool.catalog_group = structures.group(Id) != nullptr ? std::string{Id} : Fallback;
+	tool.catalog_family.clear();
+	tool.catalog_card = 0;
+}
+
+// the cantilever of a pole of the card composed on its place
+catenary_editor::overlap_pole_outcome catenary_editor::catenary_overlap_compose(catenary::overlap_card const &card, catenary::overlap_pole const &pole, overlap_pole_plan &place, std::string const &Group)
+{
+	auto &tool{m_catenary};
+	// the network A towards the pole on the crossing poles, B away from it (swapped: the other way round); only where both work
+	// (the middle pole of 13-0062-35)
+	std::array<bool, 2> const towardnet{false == tool.overlap_swap, tool.overlap_swap};
+	auto const a{pole.net[0]};
+	auto const b{pole.net[1]};
+	auto const both{overlap_on(a) && overlap_on(b)};
+	auto const net{overlap_on(a) ? 0 : 1}; // the network of a cantilever with one network
+	auto const working{both ? (a == catenary::overlap_role::work ? 0 : 1) : net};
+	// a crossing pole with both networks (Jan 2026-10-31): one cantilever "z" (120x, the wires straight on the tube) for the
+	// working one, the lifted one goes past it freely to the pole it works on; both working (the middle pole of 13-0062-35): two
+	// 120x, the second one's messenger above the first one's
+	if (both)
+		catenary_overlap_group("n_tube_zero", Group);
+	else
+		catenary_overlap_group("t_tube_swing", Group);
+	tool.stagger_own = true;
+	auto const bothwork{both && a == catenary::overlap_role::work && b == catenary::overlap_role::work};
+	catenary_compose(place.spot, tool.clearance, card.stagger, bothwork ? towardnet[working] : overlap_toward(pole.net[working], tool.overlap_swap));
+	if (bothwork)
+	{
+		place.upper = place.spot;
+		catenary_compose(place.upper, tool.clearance, card.stagger, towardnet[1]);
+		place.upper.data.shared_pole = true;
+		place.upper.data.rope[1] += kStackedMessenger;
+		place.stacked = place.upper.card != 0;
+	}
+	if (false == overlap_on(a) && false == overlap_on(b))
+		return overlap_pole_outcome::anchor; // an anchor pole: its place only
+	if (place.spot.card == 0)
+		return overlap_pole_outcome::failed;
+	// a lifted wire by itself: the cantilever composed for it that much higher
+	if (false == both && pole.net[net] == catenary::overlap_role::lift)
+	{
+		place.spot.data.at[1] += card.lift;
+		place.spot.data.rope[1] += card.lift;
+	}
+	place.used = true;
+	return overlap_pole_outcome::used;
+}
+
+// first all the places and cantilevers, nothing put yet: a template that doesn't fit leaves the scenery as it was. Nothing when
+// it fits, otherwise the status to show (empty: none)
+std::optional<std::string> catenary_editor::catenary_overlap_plan(catenary::overlap_card const &card, TTrack &Track, int const Path, catenary_spot const &first, glm::dvec2 const &forward, std::string const &Group, std::vector<overlap_pole_plan> &plan)
+{
+	auto &tool{m_catenary};
+	for (std::size_t k = 0; k < card.poles.size(); ++k)
+	{
+		auto const &pole{card.poles[k]};
+		auto const offset{card.offset(k)};
+		auto *track{&Track};
+		auto path{Path};
+		auto parameter{first.parameter};
+		if (std::abs(offset) > 1e-3 && false == catenary_track_ahead(track, path, parameter, first.axis, offset > 0.0 ? forward : -forward, std::abs(offset)))
+			return format(STR_C("Pole %s of %s doesn't fit on the track (%.1f m from the click)"), pole.name.c_str(), card.name.c_str(), offset);
+		bezier const curve{track->m_paths[path]};
+		auto const axis{curve.point(parameter)};
+		auto &place{plan[k]};
+		{
+			without_gantry const plain{tool.gantry_selected};
+			if (false == catenary_spot_at(*track, path, axis, axis, first.side, place.spot))
+				return std::string{};
+		}
+		if (catenary_overlap_compose(card, pole, place, Group) == overlap_pole_outcome::failed)
+			return format(STR_C("Pole %s of %s: %s"), pole.name.c_str(), card.name.c_str(), place.spot.problem.c_str());
+	}
+	return std::nullopt;
+}
+
+// on the console of the pole before (spread cantilevers 4890): the pair made of the cantilever before, this network on the second;
+// true - the pair was made
+bool catenary_editor::catenary_overlap_spread(int const lastindex, int const group_id, double const Lift, bool const Lifted, std::vector<std::string> &Members, overlap_pole_plan &place)
+{
+	auto &tool{m_catenary};
+	auto const before{catenary_scene_size()};
+	catenary_spread_create(static_cast<std::size_t>(lastindex));
+	tool.group = group_id;
+	if (catenary_scene_size() != before + 1)
+		return false;
+	auto const added{catenary_scene_size() - 1};
+	if (auto const *data{catenary_scene_get(added)}; data != nullptr)
+	{
+		auto changed{*data};
+		if (Lifted)
+		{
+			changed.at[1] += Lift;
+			changed.rope[1] += Lift;
+			catenary_scene_update(added, changed);
+		}
+		Members.push_back(changed.name);
+		place.index = static_cast<int>(added);
+	}
+	for (auto &change : tool.undo)
+		if (change.group > group_id)
+			change.group = group_id;
+	return true;
+}
+
+// a new suspension of the overlap (and the second one above it where both networks work); its index
+int catenary_editor::catenary_overlap_add(std::string const &file, int const group_id, catenary::overlap_pole const &pole, overlap_pole_plan &place, std::array<std::vector<std::string>, 2> &members)
+{
+	auto &tool{m_catenary};
+	auto const both{overlap_on(pole.net[0]) && overlap_on(pole.net[1])};
+	auto const net{overlap_on(pole.net[0]) ? 0 : 1};
+	auto data{place.spot.data};
+	data.name = catenary_scene_new_name(file);
+	auto const index{catenary_scene_add(file, data)};
+	tool.spots[index] = place.spot;
+	tool.spots[index].data = data;
+	tool.undo.emplace_back(group_id, false, index, std::nullopt, std::nullopt, false);
+	place.index = static_cast<int>(index);
+	if (both)
+	{
+		// the working network on it; a lifted one goes past freely
+		auto const working{pole.net[0] == catenary::overlap_role::work ? 0 : 1};
+		members[working].push_back(data.name);
+		if (place.stacked)
+		{
+			auto upper{place.upper.data};
+			upper.name = catenary_scene_new_name(file);
+			auto const added{catenary_scene_add(file, upper)};
+			tool.spots[added] = place.upper;
+			tool.spots[added].data = upper;
+			tool.undo.emplace_back(group_id, false, added, std::nullopt, std::nullopt, false);
+			members[1].push_back(upper.name);
+		}
+	}
+	else
+		members[net].push_back(data.name);
+	return place.index;
+}
+
+// the poles planned into the scenery: their suspensions, the networks they carry, the anchor poles of the card
+void catenary_editor::catenary_overlap_put(catenary::overlap_card const &card, std::string const &file, int const group_id, std::vector<overlap_pole_plan> &plan, std::array<std::vector<std::string>, 2> &members, std::array<int, 2> &anchorpole)
+{
+	int lastindex{-1};
+	for (std::size_t k = 0; k < card.poles.size(); ++k)
+	{
+		auto const &pole{card.poles[k]};
+		auto &place{plan[k]};
+		for (int net = 0; net < 2; ++net)
+			if (pole.net[net] == catenary::overlap_role::anchor)
+				anchorpole[net] = static_cast<int>(k);
+		if (false == place.used)
+			continue;
+		auto const net{overlap_on(pole.net[0]) ? 0 : 1};
+		if (pole.same && lastindex >= 0 && catenary_overlap_spread(lastindex, group_id, card.lift, pole.net[net] == catenary::overlap_role::lift, members[net], place))
+			continue;
+		lastindex = catenary_overlap_add(file, group_id, pole, place, members);
+	}
+}
+
+// a new chain of the overlap
+std::size_t catenary_editor::catenary_overlap_new_chain(std::string const &file, int const group_id, std::vector<std::string> const &Members, std::vector<std::string> const &Second, std::string const &Power, std::string const &Type, bool const Start)
+{
+	auto &tool{m_catenary};
+	catenary::chain created;
+	created.name = catenary_scene_new_chain_name(file);
+	created.power = Power;
+	created.voltage = tool.voltage;
+	created.material = kMaterials[std::clamp(tool.material, 0, 1)];
+	created.state = kStateValues[std::clamp(tool.state, 0, 3)];
+	created.type = false == Type.empty() ? Type : tool.networks.empty() ? std::string{} : tool.networks[std::clamp(tool.network, 0, static_cast<int>(tool.networks.size()) - 1)];
+	created.suspensions = Members;
+	created.second_net = Second;
+	created.isolated[Start ? 0 : 1] = tool.overlap_isolated;
+	auto const index{catenary_chain_add(file, created)};
+	tool.undo.emplace_back(group_id, true, index, std::nullopt, std::nullopt, false);
+	return index;
+}
+
+// the chains: A - the chain being built goes on (or a new one), B - a new one
+std::array<std::size_t, 2> catenary_editor::catenary_overlap_chains(std::string const &file, int const group_id, std::array<std::vector<std::string>, 2> const &members, std::array<std::vector<std::string>, 2> const &second, std::array<int, 2> const &anchorpole)
+{
+	auto &tool{m_catenary};
+	std::array<std::size_t, 2> chainindex{catenary_chain_size(), catenary_chain_size()};
+	{
+		auto const *current{tool.chaining && tool.chain >= 0 && tool.append ? catenary_chain_get(static_cast<std::size_t>(tool.chain)) : nullptr};
+		if (current != nullptr && catenary_chain_file(static_cast<std::size_t>(tool.chain)) == file && false == members[0].empty())
+		{
+			auto changed{*current};
+			tool.undo.emplace_back(group_id, true, static_cast<std::size_t>(tool.chain), std::nullopt, *current, false);
+			changed.suspensions.insert(changed.suspensions.end(), members[0].begin(), members[0].end());
+			changed.second_net.insert(changed.second_net.end(), second[0].begin(), second[0].end());
+			changed.isolated[1] = tool.overlap_isolated;
+			catenary_chain_update(static_cast<std::size_t>(tool.chain), changed);
+			chainindex[0] = static_cast<std::size_t>(tool.chain);
+		}
+	}
+	std::string powera{tool.power.data()};
+	std::string typea;
+	if (chainindex[0] < catenary_chain_size())
+		if (auto const *chain{catenary_chain_get(chainindex[0])}; chain != nullptr)
+		{
+			powera = chain->power;
+			typea = chain->type;
+		}
+	// one pole is enough where the card anchors that network (four-pole overlaps: the anchor is the second point)
+	auto const enough = [&](int const Net) { return members[Net].size() >= 2 || (false == members[Net].empty() && anchorpole[Net] >= 0); };
+	if (chainindex[0] >= catenary_chain_size() && enough(0))
+		chainindex[0] = catenary_overlap_new_chain(file, group_id, members[0], second[0], powera, typea, false);
+	if (enough(1))
+		chainindex[1] = catenary_overlap_new_chain(file, group_id, members[1], second[1], tool.overlap_isolated ? powera + "_2" : powera, typea, true);
+	return chainindex;
+}
+
+// the anchor of a network on the anchor pole of the card: A at its end, B at its start
+void catenary_editor::catenary_overlap_anchor(catenary::overlap_card const &card, std::string const &file, int const group_id, int const net, std::size_t const Chain, catenary_spot const *Spot, std::vector<std::string> const &Members)
+{
+	auto &tool{m_catenary};
+	auto const *chain{Chain < catenary_chain_size() ? catenary_chain_get(Chain) : nullptr};
+	if (chain == nullptr || Spot == nullptr)
+		return;
+	auto const start{net == 1};
+	auto const &list{chain->suspensions};
+	auto const *nearest{list.empty() ? nullptr : &(start ? list.front() : list.back())};
+	catenary::suspension const *toward{nullptr};
+	for (std::size_t index = 0; index < catenary_scene_size() && nearest != nullptr; ++index)
+		if (auto const *other{catenary_scene_get(index)}; other != nullptr && other->name == *nearest && catenary_scene_file_of(index) == file)
+			toward = other;
+	if (toward == nullptr)
+		return;
+	auto const &spot{*Spot};
+	catenary::anchor data;
+	data.name = catenary_scene_new_anchor_name(file);
+	data.network = chain->type;
+	data.pole_type = spot.data.pole_type;
+	std::ranges::copy(spot.data.pole, data.pole);
+	overlap_anchor_pole(data, spot, file, Members);
+	std::ranges::copy(toward->at, data.toward.begin());
+	data.distance = 700.0;
+	data.color = "szary";
+	data.top_color = "zolty";
+	// the rollers at the height of the card (the wires; split anchors of the messenger above them - ASSUMPTION: one device)
+	if (std::abs(card.anchor_wire - 6.70) > 1e-3)
+		data.height = card.anchor_wire;
+	auto const along{overlap_along(list, start, *toward, file)};
+	anchor_guy(data, group_id, tool.undo, along); // a guy in line with the anchoring (Jan 2026-12-01), along the track
+	catenary_change added;
+	added.group = group_id;
+	added.anchor = true;
+	added.index = catenary_anchor_add(file, data);
+	tool.undo.push_back(added);
+	auto changed{*chain};
+	tool.undo.emplace_back(group_id, true, Chain, std::nullopt, *chain, false);
+	(start ? changed.anchor_start : changed.anchor_end) = data.name;
+	catenary_chain_update(Chain, changed);
+}
+
+// the chain going on: B from its last pole
+void catenary_editor::catenary_overlap_go_on(std::size_t const Chain, std::string const &file)
+{
+	auto &tool{m_catenary};
+	tool.chain = static_cast<int>(Chain);
+	tool.chain_selected = tool.chain;
+	tool.append = true;
+	tool.chaining = true;
+	if (auto const *chain{catenary_chain_get(Chain)}; chain != nullptr && false == chain->suspensions.empty())
+		for (std::size_t index = 0; index < catenary_scene_size(); ++index)
+			if (auto const *other{catenary_scene_get(index)}; other != nullptr && other->name == chain->suspensions.back() && catenary_scene_file_of(index) == file)
+				tool.last = static_cast<int>(index);
+}
+
 void catenary_editor::catenary_overlap_place(TTrack &Track, int const Path, glm::dvec3 const &Point, glm::dvec3 const &Cursor)
 {
 	auto &tool{m_catenary};
@@ -5149,15 +5481,7 @@ void catenary_editor::catenary_overlap_place(TTrack &Track, int const Path, glm:
 			forward = -forward;
 	if (tool.overlap_reverse)
 		forward = -forward;
-	auto const side{first.side};
 	auto const file{catenary_continue_file()};
-	// the network A towards the pole on the crossing poles, B away from it (swapped: the other way round); only where both work
-	// (the middle pole of 13-0062-35)
-	std::array<bool, 2> const towardnet{false == tool.overlap_swap, tool.overlap_swap};
-	// elsewhere by the role: the wire going on to its anchor (lifted) on the side of the pole, as the anchors stand there, the working one
-	// on the side of the track (Jan 2026-12-06, 13-0062-30: on K1 they were swapped - A worked by the pole, B came from its anchor
-	// across it); swapped: the other way round
-	auto const toward_of = [&tool](catenary::overlap_role const Role) { return (Role == catenary::overlap_role::lift) != tool.overlap_swap; };
 	// the settings of the panel stay as they were after the overlap (nothing of the template leaks into the next poles)
 	auto const saved_panel{panel_save()};
 	auto const saved_own{tool.stagger_own};
@@ -5167,86 +5491,13 @@ void catenary_editor::catenary_overlap_place(TTrack &Track, int const Path, glm:
 	};
 	// the system height of the card (hk of the working network), not the one set in the panel
 	tool.system_height = static_cast<float>(card.height);
-	auto const &structures{catenary_scene_structures()};
-	auto const group = [&](char const *Id) {
-		tool.catalog_group = structures.group(Id) != nullptr ? std::string{Id} : saved_panel.catalog_group;
-		tool.catalog_family.clear();
-		tool.catalog_card = 0;
-	};
-	struct planned_pole
+	std::vector<overlap_pole_plan> plan(card.poles.size());
+	if (auto const problem{catenary_overlap_plan(card, Track, Path, first, forward, saved_panel.catalog_group, plan)}; problem.has_value())
 	{
-		bool used{false};
-		catenary_spot spot;
-		int index{-1}; // the suspension placed, -1: none (an anchor pole only)
-		int second{-1}; // the second cantilever of a spread pair
-		bool stacked{false}; // both networks working here (13-0062-35, the middle pole): the second one on its own 120x above the first
-		catenary_spot upper;
-	};
-	std::vector<planned_pole> plan(card.poles.size());
-	// first all the places and cantilevers, nothing put yet: a template that doesn't fit leaves the scenery as it was
-	for (std::size_t k = 0; k < card.poles.size(); ++k)
-	{
-		auto const &pole{card.poles[k]};
-		auto const offset{card.offset(k)};
-		auto *track{&Track};
-		auto path{Path};
-		auto parameter{first.parameter};
-		if (std::abs(offset) > 1e-3 && false == catenary_track_ahead(track, path, parameter, first.axis, offset > 0.0 ? forward : -forward, std::abs(offset)))
-		{
-			restore();
-			tool.status = format(STR_C("Pole %s of %s doesn't fit on the track (%.1f m from the click)"), pole.name.c_str(), card.name.c_str(), offset);
-			return;
-		}
-		bezier const curve{track->m_paths[path]};
-		auto const axis{curve.point(parameter)};
-		auto &place{plan[k]};
-		{
-			without_gantry const plain{tool.gantry_selected};
-			if (false == catenary_spot_at(*track, path, axis, axis, side, place.spot))
-			{
-				restore();
-				return;
-			}
-		}
-		auto const a{pole.net[0]};
-		auto const b{pole.net[1]};
-		auto const on = [](catenary::overlap_role const Role) { return Role == catenary::overlap_role::work || Role == catenary::overlap_role::lift; };
-		auto const both{on(a) && on(b)};
-		auto const net{on(a) ? 0 : 1}; // the network of a cantilever with one network
-		auto const working{both ? (a == catenary::overlap_role::work ? 0 : 1) : net};
-		// a crossing pole with both networks (Jan 2026-10-31): one cantilever "z" (120x, the wires straight on the tube) for the
-		// working one, the lifted one goes past it freely to the pole it works on; both working (the middle pole of 13-0062-35): two
-		// 120x, the second one's messenger above the first one's
-		if (both)
-			group("n_tube_zero");
-		else
-			group("t_tube_swing");
-		tool.stagger_own = true;
-		auto const bothwork{both && a == catenary::overlap_role::work && b == catenary::overlap_role::work};
-		catenary_compose(place.spot, tool.clearance, card.stagger, bothwork ? towardnet[working] : toward_of(pole.net[working]));
-		if (bothwork)
-		{
-			place.upper = place.spot;
-			catenary_compose(place.upper, tool.clearance, card.stagger, towardnet[1]);
-			place.upper.data.shared_pole = true;
-			place.upper.data.rope[1] += kStackedMessenger;
-			place.stacked = place.upper.card != 0;
-		}
-		if (false == on(a) && false == on(b))
-			continue; // an anchor pole: its place only
-		if (place.spot.card == 0)
-		{
-			restore();
-			tool.status = format(STR_C("Pole %s of %s: %s"), pole.name.c_str(), card.name.c_str(), place.spot.problem.c_str());
-			return;
-		}
-		// a lifted wire by itself: the cantilever composed for it that much higher
-		if (false == both && pole.net[net] == catenary::overlap_role::lift)
-		{
-			place.spot.data.at[1] += card.lift;
-			place.spot.data.rope[1] += card.lift;
-		}
-		place.used = true;
+		restore();
+		if (false == problem->empty())
+			tool.status = *problem;
+		return;
 	}
 	restore();
 	// now into the scenery, one step of the undo
@@ -5255,201 +5506,15 @@ void catenary_editor::catenary_overlap_place(TTrack &Track, int const Path, glm:
 	std::array<std::vector<std::string>, 2> members;
 	std::array<std::vector<std::string>, 2> second;
 	std::array<int, 2> anchorpole{-1, -1};
-	int lastindex{-1};
-	for (std::size_t k = 0; k < card.poles.size(); ++k)
-	{
-		auto const &pole{card.poles[k]};
-		auto &place{plan[k]};
-		for (int net = 0; net < 2; ++net)
-			if (pole.net[net] == catenary::overlap_role::anchor)
-				anchorpole[net] = static_cast<int>(k);
-		if (false == place.used)
-			continue;
-		auto const on = [](catenary::overlap_role const Role) { return Role == catenary::overlap_role::work || Role == catenary::overlap_role::lift; };
-		auto const both{on(pole.net[0]) && on(pole.net[1])};
-		auto const net{on(pole.net[0]) ? 0 : 1};
-		if (pole.same && lastindex >= 0)
-		{
-			// on the console of the pole before (spread cantilevers 4890): the pair made of the cantilever before, this network on the second
-			auto const before{catenary_scene_size()};
-			catenary_spread_create(static_cast<std::size_t>(lastindex));
-			tool.group = group_id;
-			if (catenary_scene_size() == before + 1)
-			{
-				auto const added{catenary_scene_size() - 1};
-				if (auto const *data{catenary_scene_get(added)}; data != nullptr)
-				{
-					auto changed{*data};
-					if (pole.net[net] == catenary::overlap_role::lift)
-					{
-						changed.at[1] += card.lift;
-						changed.rope[1] += card.lift;
-						catenary_scene_update(added, changed);
-					}
-					members[net].push_back(changed.name);
-					place.index = static_cast<int>(added);
-				}
-				for (auto &change : tool.undo)
-					if (change.group > group_id)
-						change.group = group_id;
-				continue;
-			}
-		}
-		auto data{place.spot.data};
-		data.name = catenary_scene_new_name(file);
-		auto const index{catenary_scene_add(file, data)};
-		tool.spots[index] = place.spot;
-		tool.spots[index].data = data;
-		tool.undo.emplace_back(group_id, false, index, std::nullopt, std::nullopt, false);
-		place.index = static_cast<int>(index);
-		lastindex = static_cast<int>(index);
-		if (both)
-		{
-			// the working network on it; a lifted one goes past freely
-			auto const working{pole.net[0] == catenary::overlap_role::work ? 0 : 1};
-			members[working].push_back(data.name);
-			if (place.stacked)
-			{
-				auto upper{place.upper.data};
-				upper.name = catenary_scene_new_name(file);
-				auto const added{catenary_scene_add(file, upper)};
-				tool.spots[added] = place.upper;
-				tool.spots[added].data = upper;
-				tool.undo.emplace_back(group_id, false, added, std::nullopt, std::nullopt, false);
-				members[1].push_back(upper.name);
-			}
-		}
-		else
-			members[net].push_back(data.name);
-	}
-	// the chains: A - the chain being built goes on (or a new one), B - a new one
-	std::array<std::size_t, 2> chainindex{catenary_chain_size(), catenary_chain_size()};
-	{
-		auto const *current{tool.chaining && tool.chain >= 0 && tool.append ? catenary_chain_get(static_cast<std::size_t>(tool.chain)) : nullptr};
-		if (current != nullptr && catenary_chain_file(static_cast<std::size_t>(tool.chain)) == file && false == members[0].empty())
-		{
-			auto changed{*current};
-			tool.undo.emplace_back(group_id, true, static_cast<std::size_t>(tool.chain), std::nullopt, *current, false);
-			changed.suspensions.insert(changed.suspensions.end(), members[0].begin(), members[0].end());
-			changed.second_net.insert(changed.second_net.end(), second[0].begin(), second[0].end());
-			changed.isolated[1] = tool.overlap_isolated;
-			catenary_chain_update(static_cast<std::size_t>(tool.chain), changed);
-			chainindex[0] = static_cast<std::size_t>(tool.chain);
-		}
-	}
-	auto const newchain = [&](std::vector<std::string> const &Members, std::vector<std::string> const &Second, std::string const &Power, std::string const &Type, bool const Start) {
-		catenary::chain created;
-		created.name = catenary_scene_new_chain_name(file);
-		created.power = Power;
-		created.voltage = tool.voltage;
-		created.material = kMaterials[std::clamp(tool.material, 0, 1)];
-		created.state = kStateValues[std::clamp(tool.state, 0, 3)];
-		created.type = false == Type.empty() ? Type : tool.networks.empty() ? std::string{} : tool.networks[std::clamp(tool.network, 0, static_cast<int>(tool.networks.size()) - 1)];
-		created.suspensions = Members;
-		created.second_net = Second;
-		created.isolated[Start ? 0 : 1] = tool.overlap_isolated;
-		auto const index{catenary_chain_add(file, created)};
-		tool.undo.emplace_back(group_id, true, index, std::nullopt, std::nullopt, false);
-		return index;
-	};
-	std::string powera{tool.power.data()};
-	std::string typea;
-	if (chainindex[0] < catenary_chain_size())
-		if (auto const *chain{catenary_chain_get(chainindex[0])}; chain != nullptr)
-		{
-			powera = chain->power;
-			typea = chain->type;
-		}
-	// one pole is enough where the card anchors that network (four-pole overlaps: the anchor is the second point)
-	auto const enough = [&](int const Net) { return members[Net].size() >= 2 || (false == members[Net].empty() && anchorpole[Net] >= 0); };
-	if (chainindex[0] >= catenary_chain_size() && enough(0))
-		chainindex[0] = newchain(members[0], second[0], powera, typea, false);
-	if (enough(1))
-		chainindex[1] = newchain(members[1], second[1], tool.overlap_isolated ? powera + "_2" : powera, typea, true);
+	catenary_overlap_put(card, file, group_id, plan, members, anchorpole);
+	auto const chainindex{catenary_overlap_chains(file, group_id, members, second, anchorpole)};
 	// the anchors on the anchor poles of the card: A at its end, B at its start
 	for (int net = 0; net < 2; ++net)
-	{
-		auto const *chain{chainindex[net] < catenary_chain_size() ? catenary_chain_get(chainindex[net]) : nullptr};
-		if (chain == nullptr || anchorpole[net] < 0)
-			continue;
-		auto const start{net == 1};
-		auto const &list{chain->suspensions};
-		auto const *nearest{list.empty() ? nullptr : &(start ? list.front() : list.back())};
-		catenary::suspension const *toward{nullptr};
-		for (std::size_t index = 0; index < catenary_scene_size() && nearest != nullptr; ++index)
-			if (auto const *other{catenary_scene_get(index)}; other != nullptr && other->name == *nearest && catenary_scene_file_of(index) == file)
-				toward = other;
-		if (toward == nullptr)
-			continue;
-		auto const &spot{plan[static_cast<std::size_t>(anchorpole[net])].spot};
-		catenary::anchor data;
-		data.name = catenary_scene_new_anchor_name(file);
-		data.network = chain->type;
-		data.pole_type = spot.data.pole_type;
-		std::ranges::copy(spot.data.pole, data.pole);
-		// a pole already standing near the place of the card (by the same track, on the side of the poles): the anchor goes on it
-		{
-			constexpr double kAnchorSnap{6.0};
-			auto best{kAnchorSnap};
-			glm::dvec2 const place{spot.data.pole[0], spot.data.pole[2]};
-			for (std::size_t index = 0; index < catenary_scene_size(); ++index)
-			{
-				auto const *other{catenary_scene_get(index)};
-				if (other == nullptr || false == other->has_pole || other->name.empty() || other->shared_pole || catenary_scene_file_of(index) != file)
-					continue;
-				// not a pole of the same network (its anchor can't stand on its own cantilever); one of the other network can take it
-				// (Jan 2026-12-06: four-pole overlaps - the anchor of one network goes on a pole of the other one)
-				if (std::find(members[net].begin(), members[net].end(), other->name) != members[net].end())
-					continue;
-				if (auto const gap{glm::length(glm::dvec2{other->pole[0], other->pole[2]} - place)}; gap < best)
-				{
-					best = gap;
-					data.on = other->name;
-					data.pole_type = other->pole_type;
-					std::ranges::copy(other->pole, data.pole);
-				}
-			}
-		}
-		std::ranges::copy(toward->at, data.toward.begin());
-		data.distance = 700.0;
-		data.color = "szary";
-		data.top_color = "zolty";
-		// the rollers at the height of the card (the wires; split anchors of the messenger above them - ASSUMPTION: one device)
-		if (std::abs(card.anchor_wire - 6.70) > 1e-3)
-			data.height = card.anchor_wire;
-		// the end of the chain: from the last but one suspension to the last one (towards the anchor)
-		glm::dvec2 along{0.0};
-		if (list.size() >= 2)
-		{
-			auto const &prior{start ? list[1] : list[list.size() - 2]};
-			for (std::size_t index = 0; index < catenary_scene_size(); ++index)
-				if (auto const *other{catenary_scene_get(index)}; other != nullptr && other->name == prior && catenary_scene_file_of(index) == file)
-					along = glm::dvec2{toward->at[0] - other->at[0], toward->at[2] - other->at[2]};
-		}
-		anchor_guy(data, group_id, tool.undo, along); // a guy in line with the anchoring (Jan 2026-12-01), along the track
-		catenary_change added;
-		added.group = group_id;
-		added.anchor = true;
-		added.index = catenary_anchor_add(file, data);
-		tool.undo.push_back(added);
-		auto changed{*chain};
-		tool.undo.emplace_back(group_id, true, chainindex[net], std::nullopt, *chain, false);
-		(start ? changed.anchor_start : changed.anchor_end) = data.name;
-		catenary_chain_update(chainindex[net], changed);
-	}
+		catenary_overlap_anchor(card, file, group_id, net, chainindex[net], anchorpole[net] >= 0 ? &plan[static_cast<std::size_t>(anchorpole[net])].spot : nullptr, members[net]);
 	tool.group = group_id;
 	// the chain going on: B from its last pole
 	if (chainindex[1] < catenary_chain_size())
-	{
-		tool.chain = static_cast<int>(chainindex[1]);
-		tool.chain_selected = tool.chain;
-		tool.append = true;
-		tool.chaining = true;
-		if (auto const *chain{catenary_chain_get(chainindex[1])}; chain != nullptr && false == chain->suspensions.empty())
-			for (std::size_t index = 0; index < catenary_scene_size(); ++index)
-				if (auto const *other{catenary_scene_get(index)}; other != nullptr && other->name == chain->suspensions.back() && catenary_scene_file_of(index) == file)
-					tool.last = static_cast<int>(index);
-	}
+		catenary_overlap_go_on(chainindex[1], file);
 	panel_restore(saved_panel);
 	tool.stagger_own = saved_own;
 	tool.overlap_placing = false;

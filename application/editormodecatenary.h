@@ -32,6 +32,7 @@ namespace catenary
 {
 class line_tables;
 struct overlap_card;
+struct overlap_pole;
 struct tensioner_result;
 }
 namespace editor_previews
@@ -585,6 +586,32 @@ struct catenary_editor
 	void catenary_rope_lift_create(std::size_t Index, std::size_t Chain);
 	// a whole tension overlap from the template picked (data/traction_overlaps.txt) with its first crossing pole at the click
 	void catenary_overlap_place(TTrack &Track, int Path, glm::dvec3 const &Point, glm::dvec3 const &Cursor);
+	// the pieces of catenary_overlap_place
+	struct overlap_pole_plan
+	{
+		bool used{false};
+		catenary_spot spot;
+		int index{-1}; // the suspension placed, -1: none (an anchor pole only)
+		int second{-1}; // the second cantilever of a spread pair
+		bool stacked{false}; // both networks working here (13-0062-35, the middle pole): the second one on its own 120x above the first
+		catenary_spot upper;
+	};
+	enum class overlap_pole_outcome
+	{
+		anchor, // an anchor pole: its place only
+		failed, // no card for its cantilever
+		used
+	};
+	void catenary_overlap_group(char const *Id, std::string const &Fallback);
+	overlap_pole_outcome catenary_overlap_compose(catenary::overlap_card const &card, catenary::overlap_pole const &pole, overlap_pole_plan &place, std::string const &Group);
+	std::optional<std::string> catenary_overlap_plan(catenary::overlap_card const &card, TTrack &Track, int const Path, catenary_spot const &first, glm::dvec2 const &forward, std::string const &Group, std::vector<overlap_pole_plan> &plan);
+	bool catenary_overlap_spread(int const lastindex, int const group_id, double const Lift, bool const Lifted, std::vector<std::string> &Members, overlap_pole_plan &place);
+	int catenary_overlap_add(std::string const &file, int const group_id, catenary::overlap_pole const &pole, overlap_pole_plan &place, std::array<std::vector<std::string>, 2> &members);
+	void catenary_overlap_put(catenary::overlap_card const &card, std::string const &file, int const group_id, std::vector<overlap_pole_plan> &plan, std::array<std::vector<std::string>, 2> &members, std::array<int, 2> &anchorpole);
+	std::size_t catenary_overlap_new_chain(std::string const &file, int const group_id, std::vector<std::string> const &Members, std::vector<std::string> const &Second, std::string const &Power, std::string const &Type, bool const Start);
+	std::array<std::size_t, 2> catenary_overlap_chains(std::string const &file, int const group_id, std::array<std::vector<std::string>, 2> const &members, std::array<std::vector<std::string>, 2> const &second, std::array<int, 2> const &anchorpole);
+	void catenary_overlap_anchor(catenary::overlap_card const &card, std::string const &file, int const group_id, int const net, std::size_t const Chain, catenary_spot const *Spot, std::vector<std::string> const &Members);
+	void catenary_overlap_go_on(std::size_t const Chain, std::string const &file);
 	// the file the next poles go to: the one of the chain being built while its end has no anchor, otherwise the one of the panel
 	std::string catenary_continue_file() const;
 	// the place on the tracks joined to Track at the chord Distance from From in the direction Forward (plan); false when none
