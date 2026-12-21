@@ -37,13 +37,83 @@ through the parser of the game. Their case names follow the table of tests of th
 The main circuit is a model of its own in `physics/components/br285/` (namespace `physics::br285`), behind the interface
 of the main circuits of diesel-electrics (`physics/components/dieselelectricmaincircuit.h`): `maincircuit.*` reads
 `TraxxDrive:`, `TraxxLoadLine:`, `TraxxBrakeResistor:`, `TraxxSlipControl:`, `TraxxMotors:`, `TraxxInverters:` and
-`TraxxBrakeDiscs:`, any of which makes a vehicle's circuit this one, steps its parts and keeps them in the snapshot record
-`dieselcircuit` (36 numbers). It is the only circuit which takes the effort of the integrated controller
+`TraxxBrakeDiscs:`, any of which makes a vehicle's circuit this one, and `TraxxCooling:`, steps its parts and keeps them in
+the snapshot record `dieselcircuit` (44 numbers). It is the only circuit which takes the effort of the integrated controller
 (`TakesEffort()`), so it is in charge with `EIMCtrlType` over 0 too (`DieselCircuitInCharge()`), and it sets the
 revolutions of the engine (`TargetRevolutions()`, `IdleRevolutions()`, `RatedRevolutions()`). What is the engine's stays
 the vehicle's: the governor of `DieselTorqueModel=Yes` with `DieselFullLoad:` and `DieselPartLoad:`, the cooling of
-`CoolingModel=HeatBalance`, the protections of `engineGuard`, the starter, the adhesion of each wheelset by the law of
-Polach, the pneumatic brake and the compressor.
+the protections of `engineGuard`, the starter, the adhesion of each wheelset by the law of Polach, the pneumatic brake
+and the compressor. The cooling of the engine, its emergency start and the gains of its sand are the circuit's own
+(`TraxxCooling:`, `TraxxDrive:`, `TraxxSlipControl:`), not keys of the shared sections: see "The BR 285 apart from the
+other vehicles" below.
+
+## The BR 285 apart from the other vehicles
+
+The BR 285 is built apart from every other vehicle on purpose. The diesels of MaSzyna differ from the electrics and from
+each other far more than their shared sections let them (the heat of their engines, their losses, their pumps and fans,
+the way their drivers start them), and a law of a shared section fitted to one of them moves the numbers of another: a
+key added to `Cooling:` for the BR 285 is read by the ST44's cooling too, a gain of the sand added to `Polach:` by every
+vehicle with the law of Polach. So what is the BR 285's alone is in its own directory and its own sections, as the SM41,
+ST43, ST44 and SP32 have theirs, and a fix to one type of locomotive changes that type's directory and nothing else.
+
+What is the BR 285's own (`physics/components/br285/`, namespace `physics::br285`, read only from its own sections):
+
+- the main circuit and all its parts: the control of the drive, the load line, the DC link, the braking resistor, the
+  dynamic brake, the motors braking by the train brake, the control of the slip, the heat of the motors, converters and
+  brake discs, the interlocks, the cold engine, the train protection over 145 km/h (`TraxxDrive:`, `TraxxLoadLine:`,
+  `TraxxBrakeResistor:`, `TraxxSlipControl:`, `TraxxMotors:`, `TraxxInverters:`, `TraxxBrakeDiscs:`);
+- the cooling of the engine, `physics::br285::EngineCooling` (`br285/enginecooling.*`, section `TraxxCooling:`): the HT
+  and NT circuits, the hydrostatic fan, the charge air, the thermostat of the water, the block of the engine apart from
+  its water, the Webasto with its own pump, the flow of the pumps with the engine stopped. It started as new keys of the
+  shared `Cooling:` (`CoolingModel=HeatBalance`, `dieselcooling.*`), which the ST44 reads; the shared cooling is as on
+  `staging` again, and a BR 285 file has no `CoolingModel=HeatBalance`;
+- the emergency start of the cold engine (`TraxxDrive: EmergencyStartTime, EmergencyStartTemp`; at first `Engine:` keys);
+- the gains of the sand, 1.25 before the leading wheelset and 1.12 behind it (`TraxxSlipControl: SandMu0Gain,
+  SandMu0GainTrailing`; at first `Polach:` keys);
+- its state in its own snapshot record `dieselcircuit` (44 numbers), the cooling with it; the shared `cooling` record is
+  as on `staging` (10 numbers, no `coolingblock`) and empty for the BR 285.
+
+What the shared code has for it, and why each is there:
+
+1. Hooks which do nothing for any other vehicle. The interface of the main circuits of diesel-electrics
+   (`dieselelectricmaincircuit.h`) has a default for each, the defaults are the code of `staging`:
+   `TakesEffort()`, `TargetRevolutions()`, `IdleRevolutions()`, `RatedRevolutions()` (the circuit sets the revolutions),
+   `SandRequested()`, `BrakesForOverspeed()`, the inputs of the interlocks, `Indications()` (the keys of the Python
+   dictionary), `UpdateBrakeHeat()` and the friction the hot pads keep, `OwnCooling()` (a cooling of its own in place of
+   the vehicle's), `UpdateStart()` and `StartsCold()` (the emergency start), `Sand()` (the gains of the sand). The vehicle
+   steps and reads a cooling by `physics::EngineCooling` (`enginecooling.h`), which the shared `DieselCooling` implements
+   unchanged and the BR 285's cooling as well; `Vehicle::CoolingInUse()` gives the circuit's own cooling if it has one,
+   else the vehicle's. The drive (`drive.h`) says the revolutions the smoke and the AI go by (`SmokeRatedRpm()`,
+   `AiIdleRevolutions()`), for every other vehicle the expressions of `staging`.
+2. The running resistance from the file, `Dimensions: Ra, Rb`. Shared because it isn't the BR 285's: the wagons the
+   tests pull by the maker's charts take it as well (`Cx=0 Ra=2.5016 Rb=2.4999e-4`), and any vehicle with a measured
+   resistance can. Without the keys the resistance is that of `staging`.
+3. The pneumatic brake. The KE valve, the driver's valve `MHZ_6P` and the discs are hardware the BR 285 shares with
+   other vehicles, and the pneumatics are one code for all of them; a copy of its own would fork the brake of every
+   train it runs in. So the keys are of the brake, each optional and doing nothing without it: `Brake: DiskMuV` (the
+   friction of the pads falling with the speed), `KEFillG, KEFillPR, KEReleaseG, KEReleasePR` (the nozzles of the KE
+   valve's impulse chamber; the defaults are the numbers that were in the code), a limit of the pressure the KE valve
+   holds for the dynamic brake's blending (`SetOwnPressureLimit`, set only by the BR 285's circuit) and the share of
+   the friction the hot discs keep (`HeatFactor`, likewise).
+4. The cab and its handles. The TRAXX's cab is one for the E186, the EU47 and the BR 285 (the operating manual of the
+   E186 D-A-PL, the same desk), and the cab code (`vehicle/cab`) is one for every vehicle, so its handles are made the
+   TRAXX's by keys any of those may take: `UCList: ReturnPositions` and `Cntrl. BrakeHandleSprings,
+   LocBrakeHandleSprings` (controls which spring back when let go, `springreturn.*`), `Cntrl. BrakeHandleFirstStage`
+   (the first stage of the `MHZ_6P` at B+), `Cntrl. LocalBrakeTraxxRate` and the watch over the independent brake
+   (`LocalBrakeTraxxSpeed, LocalBrakeTraxxTime, LocalBrakeTraxxDistance, LocalBrakeTraxxWarning, LocalBrakeTraxxAck`,
+   `independentwatch.*`), `UCList: LocalBrakeED` and the action `ub_EDPriority` of the universal brake buttons. The
+   pressures the `MHZ_6P` set badly at B+ were reported on the 31WE and the EU44 as well; they and the E186 keep their
+   handles until their files take the keys.
+5. Plumbing which only carries what the circuit says: the circuit's indications into the Python dictionary
+   (`vehicle/cab/train.cpp`), the smoke and the AI's idling revolutions by the drive (`vehicle/smoke.cpp`,
+   `vehicle/ai/consist.cpp`), the engine's revolutions held for a circuit which sets them (the ramp of the governor stops
+   at its target only for such a circuit), the snapshot of the brake's new state (`localbrakeackleft`,
+   `localbrakeasked`) and `HasEngineGuard`.
+6. One fix for every diesel-electric: the smoke of the engine was not a number while `Im` was under 0; where `Im` is 0
+   or over the smoke is as it was.
+
+Every other vehicle runs as before: the golden traces of the base of this branch match exactly, and the tests of every other
+model give the numbers they gave.
 
 ## The parts
 
@@ -96,9 +166,10 @@ No tractive force (the dynamic brake stays):
 
 An engine started with its water under 40 deg C is held to 800 rpm until its water is at 40 deg C (`ColdEngineTemp`,
 `ColdEngineRpm`); one with its water under 25 deg C starts only by the emergency start, its start held 5 s, and
-not under 7 deg C (`Engine: WaterMinTemperature=25 EmergencyStartTime=5 EmergencyStartTemp=7`, the operating manual
-9.15). The Webasto (35 kW, Z) keeps the water standing between 40 and 45 deg C with its own pump
-(`HeaterMinTemperature`, `HeaterMaxTemperature`, `HeaterOwnPump`, `Cooling: HeaterPower`). The engine standing loses
+not under 7 deg C (`Engine: WaterMinTemperature=25`, `TraxxDrive: EmergencyStartTime=5 EmergencyStartTemp=7`, the
+operating manual 9.15; a start asked for at every step of the cab without a break of 0.5 s is held). The Webasto (35 kW,
+Z) keeps the water standing between 40 and 45 deg C with its own pump (`Engine: HeaterMinTemperature,
+HeaterMaxTemperature`, `TraxxCooling: HeaterOwnPump, HeaterPower`). The engine standing loses
 its heat to the air of the scenery by the engine room alone: the thermostat keeps the water off its radiator under
 79 deg C (`WaterThermostatOpen=79 WaterThermostatFull=92`), its pumps don't turn (`StandingFlow=0`), the oil is warmed
 by the block it stands in (`BlockOilConductance=300`). The block of 7900 kg (S4) is a heat capacity of its own
@@ -157,13 +228,17 @@ The governor of the game with the MTU 16V 4000 R43L: 95 kg m2 with the generator
 existing `engineGuard`, now also for a vehicle whose circuit asks for them (`GuardsEngine()`): the HT water at 99 deg C
 idles the engine until it is under 95 deg C (`LoadSheddingWaterTemperature=99 LoadSheddingHysteresis=4`).
 
-### The cooling (`CoolingModel=HeatBalance`, `Cooling:`, `dieselcooling.h`)
+### The cooling (`TraxxCooling:`, `br285/enginecooling.h`)
 
-The game's two circuits, the engine's (HT, 920 kW at full power) and the second (NT, 540 kW, the charge air and the oil),
-one hydrostatic fan of 55 kW for both. Three new optional keys of `Cooling:`: `OilThermostat=Water` (the shutters and the
+The BR 285's own cooling, `physics::br285::EngineCooling`: the law of the shared `DieselCooling` (the keys of `Cooling:`
+mean the same in `TraxxCooling:`) and what the BR 285 has beyond it. Two circuits, the engine's (HT, 920 kW at full
+power) and the second (NT, 540 kW, the charge air and the oil), one hydrostatic fan of 55 kW for both. Its keys beyond
+those of `Cooling:`: `OilThermostat=Water` (the shutters and the
 fan of the second circuit go by its water, not by the oil), `ChargeAirRise` (the charge air 25 K over the NT water at the
-rated power, in proportion to the power; with it the `cooling` record of a snapshot has an eleventh number) and
-`HydrostaticFan=Yes` (the fan gets the speed its thermostats ask for at any revolutions of the running engine). The fan
+rated power, in proportion to the power) and
+`HydrostaticFan=Yes` (the fan gets the speed its thermostats ask for at any revolutions of the running engine), and those
+of the standing engine above (`WaterThermostatOpen`, `WaterThermostatFull`, `StandingFlow`, `BlockOilConductance`,
+`BlockCapacity`, `BlockConductance`, `HeaterOwnPump`). The fan
 begins at 88 deg C of the HT and 48 deg C of the NT water and is full at 95 and 53 deg C. The radiators are fitted so that
 at full power in air of 40 deg C the NT water stays at 53 deg C and the HT water under 97 deg C.
 
@@ -181,8 +256,10 @@ under 2.5 bar, at any speed (`SandPipe`, the sanding at the rapid, emergency and
 by its automatic sanding where the cab allows it.
 
 The adhesion is the game's law of Polach for each wheelset (`Polach: DryMu0=0.3525 WetMu0=0.2243`, with the loads of the
-wheelsets by `CouplerHeight=1.06 PivotHeight=0.30`). The sand gives the rail at least 1.25 times its mu0 (`SandMu0Gain`, a
-new optional key; without it the sand helps as before, never past a dry rail).
+wheelsets by `CouplerHeight=1.06 PivotHeight=0.30`). The sand gives the rail before the leading wheelset of the
+locomotive at least 1.25 times its mu0 and the others 1.12 times (`TraxxSlipControl: SandMu0Gain=1.25
+SandMu0GainTrailing=1.12`, read by the circuit and given to the wheelsets by `Sand()`); any other vehicle's sand helps as
+before, never past a dry rail.
 
 ### The heat of the motors and of the converters (`TraxxMotors:`, `TraxxInverters:`, `br285/motorheat.h`, `br285/inverterheat.h`)
 
@@ -209,11 +286,12 @@ stays with the weather of the brakes.
 
 ### The snapshot
 
-The record `dieselcircuit` keeps 36 numbers: the force and the revolutions set, the power taken from the shaft, the DC
+The record `dieselcircuit` keeps 44 numbers: the force and the revolutions set, the power taken from the shaft, the DC
 link, the braking resistor, the force left to the friction brake, the interlock of the main reservoir, the alarm of the
 charge air, the control of the slip with its sand, the temperatures of the motors and the converters with their latches,
 the engine held cold, the share of the power, the train protection, the temperatures of the discs, the interlock of the handle of the
-train brake and the precedence of the dynamic brake with its button. A record of any
+train brake and the precedence of the dynamic brake with its button, and (36 to 43) the cooling: the HT water, the oil,
+the NT water, the fan, the shutters of the two circuits, the charge air and the block. A record of any
 other length, or with a number out of its range, restores nothing; no earlier layout was ever released. A vehicle
 restored from it runs on step for step as the one saved.
 
@@ -229,10 +307,12 @@ started over 0.8 of its 600 rpm of idling.
 
 Every one is described with its unit and its default in `docs/behaviour-changes.md` (the table "Data keys that need new
 data"). Sections of the BR 285's circuit: `TraxxDrive:`, `TraxxLoadLine:` ... `END-TLL`, `TraxxBrakeResistor:`,
-`TraxxSlipControl:` ... `END-TSC`, `TraxxMotors:`, `TraxxInverters:`, `TraxxBrakeDiscs:`. New optional keys of shared
-sections, each doing nothing without it: `Dimensions: Ra, Rb` (the running resistance from the file), `Brake: DiskMuV,
-KEFillG, KEFillPR, KEReleaseG, KEReleasePR`, `Cntrl. LocalBrakeTraxxRate`, `UCList: LocalBrakeED`, `Polach: SandMu0Gain`,
-`Cooling: OilThermostat, ChargeAirRise, HydrostaticFan`.
+`TraxxSlipControl:` ... `END-TSC`, `TraxxMotors:`, `TraxxInverters:`, `TraxxBrakeDiscs:`, `TraxxCooling:`. New optional
+keys of shared sections, each doing nothing without it (why they are shared: "The BR 285 apart from the other
+vehicles"): `Dimensions: Ra, Rb` (the running resistance from the file), `Brake: DiskMuV, KEFillG, KEFillPR, KEReleaseG,
+KEReleasePR`, the action 32 of `UBB1`..`UBB3`, `Cntrl. BrakeHandleFirstStage, BrakeHandleSprings, LocBrakeHandleSprings,
+LocalBrakeTraxxRate, LocalBrakeTraxxSpeed, LocalBrakeTraxxTime, LocalBrakeTraxxDistance, LocalBrakeTraxxWarning,
+LocalBrakeTraxxAck`, `UCList: ReturnPositions, LocalBrakeED`.
 
 ## The numbers (tests/unit/test_br285*.cpp)
 
@@ -280,10 +360,16 @@ T1, full effort, the adhesion taken out (the envelope of S3, `w1_F_v.csv`; the f
    older build can't drive the new file (it has no `WWList`); the old file on the new build drives as before (it has
    none of the new sections). The unit tests' copy of the old file (`tests/unit/data/fiz/br285_v1/br285.json`) stays as
    it is for the golden traces.
-2. The `.mmd` of `dynamic/pkp/br285_v1`: the pitches of `engine:` over 600 to 1800 rpm continuously (there are no
-   positions any more); the rest as `docs/br285_v1/br285.mmd` says. Nothing has to change for the new file to load.
+2. `docs/br285_v1/br285.mmd` in place of `dynamic/pkp/br285_v1/br285.mmd`: the SVN's file with what the physics drives
+   added, each place marked "BR 285 physics:": the engine's pumps, the Webasto, the hydrostatic fan, the turbocharger,
+   the fan of the braking resistor, the eight positions of the master controller, and, commented, the switches, lamps
+   and gauges the cab models have no submodels for yet. Sounds no vehicle of the SVN has (the water pump, the Webasto,
+   the fan of the resistor) are `silence1.wav` until they are recorded. The master controller of the cab models needs an
+   eighth mark.
 3. The TRAXX screens may read the new keys of the Python dictionary.
 4. `lang/*.po`: nothing; no new command, switch or lamp.
+5. Recordings: the water pump, the Webasto, the fan of the braking resistor, and the MTU 4000's own turbocharger (the
+   `.mmd` takes the 6H1800's).
 
 ## Where it departs from the sources
 
