@@ -224,9 +224,8 @@ std::optional<fs::path> keptState(fs::path const &scenario, std::vector<Entry> c
 				found = after;
 			continue;
 		}
-		if (earlier)
-			break;
-		if (auto const before{entryFolder(scenario, item.number) / kBefore / name}; present(before))
+		// the first version after it: its copy from before, unless an earlier version had the file
+		if (auto const before{entryFolder(scenario, item.number) / kBefore / name}; false == earlier && present(before))
 			return before;
 		break;
 	}
