@@ -5155,7 +5155,7 @@ crossing_candidates( TTraction const &Span ) {
     }
     return result;
 }
-bool const CrossingCandidatesSet { []() { CatenaryCrossingCandidates = &crossing_candidates; return true; }() };
+bool const CrossingCandidatesSet { []() { catenary_crossing_hook() = &crossing_candidates; return true; }() };
 
 // whether the wires from A1 to A2 and from B1 to B2 can't come within Reach of each other in plan, by their bounding boxes.
 // Neither overlap_ends() nor crossing_ends() holds for such: both need a point of one wire that close to the other

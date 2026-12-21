@@ -34,8 +34,13 @@ http://mozilla.org/MPL/2.0/.
 #include <sstream>
 
 catenary_settings CatenarySettings;
-catenary_crossing_candidates CatenaryCrossingCandidates { nullptr };
 catenary_fitting_hooks CatenaryFittings;
+
+catenary_crossing_candidates &
+catenary_crossing_hook() {
+    static catenary_crossing_candidates hook { nullptr };
+    return hook;
+}
 
 // bank na bryły przęsła z fragmentami zrobionymi w nim dotąd: ponowne wczytanie brył wypełnia te same fragmenty (opróżnione przy
 // zwalnianiu), nowe powstają tylko za pierwszym razem - bank nie rośnie przy każdym podejściu kamery
@@ -1134,7 +1139,7 @@ private:
     // przęsła innych łańcuchów przy tym odcinku, z sąsiednimi
     void find_others() {
         for( auto const &[ ownspan, ownshape ] : mine ) {
-            for( auto *other : CatenaryCrossingCandidates( *ownspan ) ) {
+            for( auto *other : catenary_crossing_hook()( *ownspan ) ) {
                 add_other( other );
                 if( other != nullptr ) { add_other( other->hvNext[ 0 ] ); add_other( other->hvNext[ 1 ] ); }
             }
@@ -1312,7 +1317,7 @@ catenary_span_solid( TTraction &Traction, glm::dvec3 const &Camera ) {
     if( auto const attachments { false == steel.empty() || false == bronze.empty() || false == span.attached_copper.empty()
                               || std::ranges::any_of( span.attached_alu, []( auto const &Bucket ) { return false == Bucket.empty(); } ) };
         wires.empty() && false == attachments ) { return {}; }
-    if( CatenaryCrossingCandidates != nullptr ) { crossing_limiters( Traction, geometry, profile, lod, wires, fittings, clamps ).place(); }
+    if( catenary_crossing_hook() != nullptr ) { crossing_limiters( Traction, geometry, profile, lod, wires, fittings, clamps ).place(); }
     take_solid_bank( span );
     fetch_solid_material();
     auto const &bank { span.solidbank.handle };

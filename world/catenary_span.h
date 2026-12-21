@@ -109,7 +109,9 @@ bool catenary_span_attach( TTraction &Traction, std::vector<catenary::solid_vert
 // skrzyżowania przewodów nad rozjazdami (karta 33-0561): przęsła, które w planie mogą krzyżować się z danym. Podaje je scena
 // (łańcuchy sieci), bo przęsło nie zna innych przęseł; nullptr = bez ogranicznika. Ogranicznik rysuje przęsło dolne, w bryłach
 using catenary_crossing_candidates = std::vector<TTraction *> ( * )( TTraction const &Span );
-extern catenary_crossing_candidates CatenaryCrossingCandidates;
+// the hook itself, kept in a function-local static: the scene sets it from its own static initialisation, which may run
+// before or after that of this file
+catenary_crossing_candidates &catenary_crossing_hook();
 
 // osprzęt przęseł z modeli (Jan 2026-12-04): części wczytuje i zlepia world/catenary_fittings.cpp (menedżer modeli, renderer),
 // rejestrując się przez catenary_fittings_register(); bez niej (testy) - bryły zastępcze jak dotąd. Układ części: oś przewodu wzdłuż Y
