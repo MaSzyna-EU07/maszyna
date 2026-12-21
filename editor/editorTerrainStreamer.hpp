@@ -359,6 +359,10 @@ class terrain_streamer
 	bool reshape_seen(editor_terrain &Chunk, glm::dvec2 const &Min, glm::dvec2 const &Max, std::function<bool(double X, double Z, float &Height)> const &Shaper);
 	// the part of paint_area() for one chunk; false when nothing was painted
 	bool paint_chunk(editor_terrain &Chunk, glm::dvec2 const &Min, glm::dvec2 const &Max, std::uint16_t const Layer, std::function<double(double X, double Z)> const &Amount);
+	// the parts of apply_modifiers() for a chunk: the shapes of the modifiers reaching the rectangle, none when no modifier
+	// reaches the chunk Low - High at all; the heights of the chunk without the modifiers, when none reaches it any more
+	std::optional<std::vector<heightmap::modifier_shape>> modifiers_reaching(glm::dvec2 const &Low, glm::dvec2 const &High, glm::dvec2 const &Min, glm::dvec2 const &Max, std::vector<std::pair<glm::dvec2, glm::dvec2>> const &Bounds) const;
+	void drop_modifiers(editor_terrain &Chunk);
 	void upload(editor_terrain &Chunk, heightmap::mesh &Mesh, int const Stride);
 	// the geometry slot of the chunk filled with the mesh: its own, a free one of the same kind or a new one; false when
 	// there was none to be had and the upload ended, given up or done anew

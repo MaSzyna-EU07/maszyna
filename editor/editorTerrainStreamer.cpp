@@ -2352,11 +2352,68 @@ void terrain_streamer::apply_modifiers(editor_terrain &Chunk, glm::dvec2 const &
 	apply_modifiers(Chunk, Min, Max, modifier_bounds());
 }
 
-void terrain_streamer::apply_modifiers(editor_terrain &Chunk, glm::dvec2 const &Min, glm::dvec2 const &Max, std::vector<std::pair<glm::dvec2, glm::dvec2>> const &Bounds)
+namespace
 {
-	auto const &current{Chunk.data()};
-	auto const low{current.corner()};
-	auto const high{low + glm::dvec2{heightmap::chunk_size}};
+
+// the effects of the modifiers on a point of the ground: the same for any order of the modifiers. within the formation of
+// a track its formation, of the nearest one where two overlap; elsewhere the slopes, the highest fill and the lowest cut
+struct modifier_effects
+{
+	std::optional<heightmap::modifier_shape::effect> bed;
+	std::optional<heightmap::modifier_shape::effect> fill;
+	std::optional<heightmap::modifier_shape::effect> cut;
+
+	void take(heightmap::modifier_shape::effect const &Effect, double const Ground)
+	{
+		if (Effect.outside <= 0.0)
+		{
+			if (false == bed.has_value() || Effect.distance < bed->distance)
+				bed = Effect;
+		}
+		else if (Effect.height > Ground)
+		{
+			if (false == fill.has_value() || Effect.height > fill->height)
+				fill = Effect;
+		}
+		else if (Effect.height < Ground && (false == cut.has_value() || Effect.height < cut->height))
+			cut = Effect;
+	}
+	// the height they give the ground, the nearer of the fill and the cut where both reach
+	double height(double const Ground) const
+	{
+		auto result{Ground};
+		if (bed.has_value())
+			result = bed->height;
+		else if (fill.has_value() && cut.has_value())
+			result = fill->outside <= cut->outside ? fill->height : cut->height;
+		else if (fill.has_value())
+			result = fill->height;
+		else if (cut.has_value())
+			result = cut->height;
+		return result;
+	}
+};
+
+// the height the modifiers give the ground at the point
+double modified_height(std::vector<heightmap::modifier_shape> const &Shapes, double const X, double const Z, double const Ground)
+{
+	modifier_effects effects;
+	for (auto const &shape : Shapes)
+	{
+		auto const effect{shape.evaluate(X, Z, Ground)};
+		if (false == effect.has_value())
+			continue;
+		effects.take(*effect, Ground);
+	}
+	return effects.height(Ground);
+}
+
+} // namespace
+
+std::optional<std::vector<heightmap::modifier_shape>> terrain_streamer::modifiers_reaching(glm::dvec2 const &Low, glm::dvec2 const &High, glm::dvec2 const &Min, glm::dvec2 const &Max, std::vector<std::pair<glm::dvec2, glm::dvec2>> const &Bounds) const
+{
+	auto const &low{Low};
+	auto const &high{High};
 	std::vector<heightmap::modifier_shape> shapes;
 	bool reachesany{false};
 	for (std::size_t i = 0; i < m_manifest.modifiers.size(); ++i)
@@ -2373,21 +2430,37 @@ void terrain_streamer::apply_modifiers(editor_terrain &Chunk, glm::dvec2 const &
 			shapes.push_back(std::move(shape));
 	}
 	if (false == reachesany)
+		return std::nullopt;
+	return shapes;
+}
+
+void terrain_streamer::drop_modifiers(editor_terrain &Chunk)
+{
+	// no modifier reaches the chunk (any more): its own heights are what's left, with the touch-ups made over the modifiers
+	if (Chunk.data().base.empty())
+		return;
+	remember(Chunk);
+	auto &data{Chunk.edit(true, false)};
+	data.heights = std::move(data.base);
+	if (data.adjust.size() == data.heights.size())
+		for (std::size_t index = 0; index < data.heights.size(); ++index)
+			data.heights[index] += data.adjust[index];
+	data.base.clear();
+	data.adjust.clear();
+}
+
+void terrain_streamer::apply_modifiers(editor_terrain &Chunk, glm::dvec2 const &Min, glm::dvec2 const &Max, std::vector<std::pair<glm::dvec2, glm::dvec2>> const &Bounds)
+{
+	auto const &current{Chunk.data()};
+	auto const low{current.corner()};
+	auto const high{low + glm::dvec2{heightmap::chunk_size}};
+	auto const reaching{modifiers_reaching(low, high, Min, Max, Bounds)};
+	if (false == reaching.has_value())
 	{
-		// no modifier reaches the chunk (any more): its own heights are what's left, with the touch-ups made over the modifiers
-		if (false == current.base.empty())
-		{
-			remember(Chunk);
-			auto &data{Chunk.edit(true, false)};
-			data.heights = std::move(data.base);
-			if (data.adjust.size() == data.heights.size())
-				for (std::size_t index = 0; index < data.heights.size(); ++index)
-					data.heights[index] += data.adjust[index];
-			data.base.clear();
-			data.adjust.clear();
-		}
+		drop_modifiers(Chunk);
 		return;
 	}
+	auto const &shapes{*reaching};
 	remember(Chunk);
 	auto &data{Chunk.edit(true, false)};
 	if (data.base.empty())
@@ -2404,40 +2477,7 @@ void terrain_streamer::apply_modifiers(editor_terrain &Chunk, glm::dvec2 const &
 		{
 			auto const index{static_cast<std::size_t>(iz) * data.side() + ix};
 			auto const ground{static_cast<double>(data.base[index])};
-			auto const x{low.x + ix * step};
-			auto const z{low.y + iz * step};
-			// the same for any order of the modifiers: within the formation of a track its formation, of the nearest one where two
-			// overlap; elsewhere the slopes, the highest fill and the lowest cut, the nearer of the two where both reach
-			std::optional<heightmap::modifier_shape::effect> bed;
-			std::optional<heightmap::modifier_shape::effect> fill;
-			std::optional<heightmap::modifier_shape::effect> cut;
-			for (auto const &shape : shapes)
-			{
-				auto const effect{shape.evaluate(x, z, ground)};
-				if (false == effect.has_value())
-					continue;
-				if (effect->outside <= 0.0)
-				{
-					if (false == bed.has_value() || effect->distance < bed->distance)
-						bed = effect;
-				}
-				else if (effect->height > ground)
-				{
-					if (false == fill.has_value() || effect->height > fill->height)
-						fill = effect;
-				}
-				else if (effect->height < ground && (false == cut.has_value() || effect->height < cut->height))
-					cut = effect;
-			}
-			auto height{ground};
-			if (bed.has_value())
-				height = bed->height;
-			else if (fill.has_value() && cut.has_value())
-				height = fill->outside <= cut->outside ? fill->height : cut->height;
-			else if (fill.has_value())
-				height = fill->height;
-			else if (cut.has_value())
-				height = cut->height;
+			auto const height{modified_height(shapes, low.x + ix * step, low.y + iz * step, ground)};
 			data.heights[index] = static_cast<float>(touchups ? height + data.adjust[index] : height);
 		}
 }
