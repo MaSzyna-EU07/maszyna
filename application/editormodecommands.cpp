@@ -99,7 +99,8 @@ bool editor_mode::command_enabled(editor_commands::command const Id) const
 	switch (Id)
 	{
 	case save_version:
-		// a version needs the files the scenery was loaded from, as a save does
+	case repository:
+		// a version needs the files the scenery was loaded from, as a save does, and so does a commit
 		return false == scene::Layers.empty();
 	case save:
 		// save() itself tells a scenery not opened with -edit how to open it so
@@ -298,6 +299,9 @@ bool editor_mode::run_command(editor_commands::command const Id)
 		return true;
 	case save_version:
 		m_saveversion.asked = true;
+		return true;
+	case repository:
+		repositoryWindow.asked = true;
 		return true;
 	case export_dump:
 		export_scenery();

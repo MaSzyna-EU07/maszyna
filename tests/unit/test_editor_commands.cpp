@@ -21,8 +21,8 @@ TEST_CASE("editor commands: every command has a name, a description, an icon and
 		// a description says more than the name
 		CHECK(std::strlen(item.description) > std::strlen(item.label));
 		CHECK(item.picture != editor_icons::icon::count);
-		// the files of the scenery are opened and their versions saved from the File menu alone
-		if (item.id == command::open_scenery || item.id == command::save_version)
+		// the files of the scenery are opened, their versions saved and committed from the File menu alone
+		if (item.id == command::open_scenery || item.id == command::save_version || item.id == command::repository)
 			CHECK(item.key.key == 0);
 		else
 			CHECK(item.key.key != 0);

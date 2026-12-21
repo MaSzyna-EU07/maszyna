@@ -47,6 +47,7 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorSwitchStore.hpp"
 #include "scene/sceneterrain.h"
 #include "editor/editorSpeed.hpp"
+#include "editor/sceneryJournal.hpp"
 
 #include <chrono>
 #include <cstdint>
@@ -1184,6 +1185,66 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 	if (command == "unsaved")
 	{
 		WriteLog(std::string{"SELFTEST unsaved: "} + (unsaved() ? "yes" : "no"));
+		return selftest_result::handled;
+	}
+	// sceneryfiles: what the version control of the scenery keeps of it, a path to a line
+	if (command == "sceneryfiles")
+	{
+		auto const tracked{trackedFiles()};
+		WriteLog(std::format("SELFTEST sceneryfiles: {} files, {} folders", tracked.files.size(), tracked.folders.size()));
+		for (auto const &file : tracked.files)
+			WriteLog("SELFTEST sceneryfiles file: " + file);
+		for (auto const &folder : tracked.folders)
+			WriteLog("SELFTEST sceneryfiles folder: " + folder);
+		return selftest_result::handled;
+	}
+	// journalwaiting: the files the saves wrote which wait for the next version of the scenery
+	if (command == "journalwaiting")
+	{
+		auto const scenario{std::filesystem::path{Global.asCurrentSceneryPath} / std::filesystem::path{Global.SceneryFile}.lexically_normal()};
+		std::string list;
+		for (auto const &file : scenery_journal::Waiting(scenario))
+			list += (list.empty() ? "" : ", ") + file;
+		WriteLog("SELFTEST journalwaiting: " + list);
+		return selftest_result::handled;
+	}
+	// repository: File > Repository opened
+	if (command == "repository")
+	{
+		repositoryWindow.asked = true;
+		return selftest_result::handled;
+	}
+	// repositorywait: the window waited for until git or svn is done, then what it shows
+	if (command == "repositorywait")
+	{
+		if (repositoryWindow.asked || repositoryWindow.pending.valid())
+			return selftest_result::again;
+		auto const &state{repositoryWindow};
+		std::string tool{"none"};
+		if (state.repository.has_value())
+			tool = state.repository->Tool() == scenery_vcs::VcsTool::git ? "git" : "svn";
+		WriteLog(std::format("SELFTEST repository: {}, {} changes, {} not pushed, {} updated{}, error \"{}\", status \"{}\"", tool, state.changes.size(), state.unpushed.value_or(-1), state.updated.size(),
+		                     state.reloadNeeded ? " (to be opened again)" : "", state.error, state.status));
+		for (auto const &entry : state.changes)
+			WriteLog(std::format("SELFTEST repository change: {} {} {}", entry.chosen ? '+' : '-', static_cast<int>(entry.change.kind), entry.change.path));
+		return selftest_result::handled;
+	}
+	// repositorypull, repositorypush: the buttons Pull (Update) and Push of the window
+	if (command == "repositorypull")
+	{
+		repositoryPull();
+		return selftest_result::handled;
+	}
+	if (command == "repositorypush")
+	{
+		repositoryPush();
+		return selftest_result::handled;
+	}
+	// repositorycommit <message>: the changes chosen in the window committed with the message
+	if (command == "repositorycommit")
+	{
+		std::getline(words >> std::ws, repositoryWindow.message);
+		repositoryCommit();
 		return selftest_result::handled;
 	}
 	// saveversion: File > Save version opened
