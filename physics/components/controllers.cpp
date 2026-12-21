@@ -603,9 +603,9 @@ bool physics::Vehicle::AutoRelayMainStep(bool const ARFASI)
 	// running backwards, the motors don't get joined in more branches than allowed (the series connection
 	// alone, usually); the camshaft still goes back down from there (eu07/maszyna#393: it stayed where it
 	// was, the line contactors closed, whatever the driver did with the master controller)
-	auto const backwardslimit{DirActive < 0 && trainType != train_type::pseudodiesel && RList[MainCtrlActualPos + 1].Bn > BackwardsBranchesAllowed};
 	// main bez samoczynnego rozruchu
-	if (false == backwardslimit && MainCtrlActualPos < std::size(RList) - 1 // crude guard against running out of current fixed table
+	if (auto const backwardslimit{DirActive < 0 && trainType != train_type::pseudodiesel && RList[MainCtrlActualPos + 1].Bn > BackwardsBranchesAllowed};
+	    false == backwardslimit && MainCtrlActualPos < std::size(RList) - 1 // crude guard against running out of current fixed table
 	    && (RList[MainCtrlActualPos].Relay < mainCtrlPos || (RList[MainCtrlActualPos + 1].Relay == mainCtrlPos && MainCtrlActualPos < RlistSize) ||
 	        (trainType == train_type::et22 && delayCtrlFlag)))
 	{
