@@ -27,6 +27,8 @@ inline constexpr std::uint32_t file_magic{world_cache::four_cc('E', 'U', '0', '7
 // the package file, and the file of a region of the logic or a tile of the surroundings
 inline constexpr std::uint32_t package_type{world_cache::four_cc('E', 'S', 'P', 'K')};
 inline constexpr std::uint32_t region_type{world_cache::four_cc('E', 'S', 'R', 'G')};
+// a stored file: a template, a file of the catenary or another file the packages and the scenario read as a file
+inline constexpr std::uint32_t file_type{world_cache::four_cc('E', 'S', 'F', 'L')};
 // the version of the package, after those of the text (3 and 4): a reader reads every version up to its own, and refuses a newer one
 inline constexpr std::uint32_t version{5};
 inline constexpr std::size_t header_size{24};

@@ -1081,8 +1081,9 @@ The plan, one PR each, in this order. The terrain layers (T1–T5, section 8) ar
    an `origin` or a `scale` block of the scenario gets a package (version 4, older ones read), and so does each run of a file the
    scenario includes at two places (section 13, "What a package is" and "Reading it").
 4. **The binary form of the package**, deterministic and in small files. The packages of the maps: done on 21.12.2026 (section 13,
-   "The binary form of a package"), written with `world.binary.standalone`, read whatever the switches; the templates and the catenary
-   files follow.
+   "The binary form of a package"), written with `world.binary.standalone`, read whatever the switches; the templates, the catenary
+   files and the other files the packages read as files in stored files beside them (section 13, "The stored files"), so that a
+   scenery loads with no text but its scenario file.
 5. **The editor loads the package and saves into it**, and "Export to `.scn`" writes the text; the check of (d).
 6. **The migration of pctga**, (g), and the index of the scenarios, (c).
 
@@ -1615,6 +1616,36 @@ same tokens to the parser, written twice the same bytes, and read with the files
 in the other form in its folder leaves no file of the form before; a newer version, a broken file and a file of another region are
 refused; a package of the binary form patched after an edit writes the file of the region edited and the package file only, the same
 bytes as a full build.
+
+**The stored files** (step 4 of E3, section 10, 21.12.2026). A package keeps the include directives of the templates and the
+catenary directives as the scenario does, so a load needs those files (`.inc`, the files included with parameters and those they
+include, the files of the catenary, the text terrain files of terrain directives) even where the packages stand for every map. With
+`world.source` and `world.binary.standalone` the compiler writes each file the packages and the scenario read as a file into a stored
+file beside the packages: `scenery/source/files/<file>.eu07`, the file named as relative to the folder of the sceneries
+(`source/files/tr/sieć_3kv.inc.eu07`), a file of the binary form of the kind `ESFL` holding the name and the bytes of the file as they
+are, line ends included. One stored file stands for the file for every scenario which reads it, so the templates many sceneries use
+are kept once. With the same switches the parser reads a file of the scenery that isn't on the disk from its stored file
+(`cParser::ReadStoredFiles()`); a file that is there wins, as it may have been edited since. So a scenery loads with nothing of its
+text but the scenario file, which stays text (step 3).
+
+- **Which files.** The split notes, for each include of the tape, whether its file is copied into a package (its statements held) or
+  read as a file: a template, a file given parameters or opened by another template, an include inside a statement, the include of
+  a text terrain file. A file copied in a package that is written is held; the files of a run which gets no package are read as
+  files (`split_result::readAsFiles`). The files of the catenary are those `catenary_scene_files()` lists after the load, of the
+  maps and of the scenario.
+- **Written** after the packages, each file whose stored file doesn't hold its bytes already; a file that isn't there (stage E3)
+  keeps the stored file it has. The log says `World source: the files read as files stored: <n> written, <n> as they were, <n> not
+  there, their stored files kept`. The runs taken over from the packages written before (the editor's compile) aren't read again,
+  so their files are those the compile which made the packages stored. Nothing removes a stored file: one no scenario reads any more
+  goes by hand, as it may be read by a scenario not compiled since.
+- **Left for later.** The editor reads the comments at the head of a catenary file (`world/catenary_scene.cpp`, for its save) from
+  the disk only; with the files gone it keeps none, which matters for step 5. A file looked for before it is opened
+  (`FileExists()`, the random sets of `deserialize_random_set`) isn't found in the store.
+
+Check: unit tests (`test_world_source.cpp`): the files a split reads as files are the templates, the text terrain files and the files
+of a run that got no package, never those of a map its package holds; stored twice they are the same bytes, kept; a scenario whose
+maps, templates (one including another) and text terrain file are gone loads from its packages of the binary form and the stored
+files to the same scenery, and without the stored files read it doesn't.
 
 **The index of a scenario** (point (c) of section 10). The built-in launcher reads the trainsets of the scenario file only, which
 stays text until step 3, but StarterNG puts each file the scenario includes after `FirstInit` that holds trainsets in place of its

@@ -198,6 +198,8 @@ struct map_run {
 	// the line end after the text of the item before was added, as the statement copied ended at its last token
 	bool added{false};
 	std::set<std::string, std::less<>> files;
+	// those of them whose statements it copies: read as files only if it gets no package (split_result::readAsFiles)
+	std::set<std::string, std::less<>> held;
 	// the files the catenary directives of the map read (package::catenaries)
 	std::set<std::string, std::less<>> catenaries;
 	// a file of the map is read through it, not only templates the directives of the scenario bring anyway
@@ -323,6 +325,8 @@ private:
 	std::vector<std::uint32_t> m_closed;
 	// the directive of the kept include open, with the comments ahead of it
 	std::string m_instance;
+	// the files read as files (split_result::readAsFiles), but those of the runs which hold them
+	std::set<std::string, std::less<>> m_asFiles;
 	std::vector<map_run> m_runs;
 	// the run being read, and the one which waits for the transformations of the first statement after it
 	std::size_t m_run{none};
@@ -442,11 +446,16 @@ void splitter::open(parser_tape::include_entry const &Entry, bool const Inner) {
 		m_runs[m_run].files.insert(name(Entry.file));
 	if (include.inner || include.injected || kept_open()) {
 		// a part of a statement, of the statement before it or of a kept include, whose text brings it
+		m_asFiles.insert(name(Entry.file));
 		m_open.push_back(include);
 		return;
 	}
 	include.kept = Entry.templated || Entry.parameters || Entry.empty;
 	include.copied = false == include.kept;
+	if (include.copied && m_run != none)
+		m_runs[m_run].held.insert(name(Entry.file));
+	else
+		m_asFiles.insert(name(Entry.file));
 	if (outermost && false == include.kept)
 		m_runs[m_run].content = true;
 	m_open.push_back(include);
@@ -946,21 +955,29 @@ bool same_map(package const &Left, package const &Right) {
 // the package of a run, unless an earlier run of the scenario made the same one (Folders: the names of those made, with their places
 // in the result): a file included at two places of the scenario gets a package for each, as their texts or the transformations ahead
 // of them differ, and one shared where they don't
-void add_package(package Made, std::map<std::string, std::size_t, std::less<>> &Folders, split_result &Result) {
+// returns: false if it was skipped
+bool add_package(package Made, std::map<std::string, std::size_t, std::less<>> &Folders, split_result &Result) {
 	auto const [place, added]{Folders.try_emplace(std::format("{}.{}", Made.file, package_tag(Made)), Result.packages.size())};
 	if (added) {
 		Result.packages.push_back(std::move(Made));
-		return;
+		return true;
 	}
-	if (false == same_map(Result.packages[place->second], Made))
-		Result.skipped.emplace_back(Made.file, "an earlier run of includes of the scenario stands for the same text with the same transformations ahead, but read another map");
+	if (same_map(Result.packages[place->second], Made))
+		return true;
+	Result.skipped.emplace_back(Made.file, "an earlier run of includes of the scenario stands for the same text with the same transformations ahead, but read another map");
+	return false;
 }
 
 void splitter::make_package(map_run &Run, std::map<std::string, std::size_t, std::less<>> &Folders, split_result &Result) {
-	auto const skip{[&Result, &Run](std::string_view const Reason) { Result.skipped.emplace_back(Run.file, Reason); }};
+	// a run which gets no package leaves the files it holds to be read as files
+	auto const skip{[this, &Result, &Run](std::string_view const Reason) {
+		Result.skipped.emplace_back(Run.file, Reason);
+		m_asFiles.insert(Run.held.begin(), Run.held.end());
+	}};
 	if (Run.earlier.has_value()) {
 		// made of the same run, the package passed what follows when it was written
-		return add_package(std::move(*Run.earlier), Folders, Result);
+		add_package(std::move(*Run.earlier), Folders, Result);
+		return;
 	}
 	if (false == Run.content)
 		return skip("the run of includes brings only templates, whose directives the scenario has itself");
@@ -1002,7 +1019,8 @@ void splitter::make_package(map_run &Run, std::map<std::string, std::size_t, std
 	}
 	result.files.assign(Run.files.begin(), Run.files.end());
 	result.catenaries.assign(Run.catenaries.begin(), Run.catenaries.end());
-	add_package(std::move(result), Folders, Result);
+	if (false == add_package(std::move(result), Folders, Result))
+		m_asFiles.insert(Run.held.begin(), Run.held.end());
 }
 
 void splitter::finish(split_result &Result) {
@@ -1012,6 +1030,8 @@ void splitter::finish(split_result &Result) {
 	std::map<std::string, std::size_t, std::less<>> folders;
 	for (auto &run : m_runs)
 		make_package(run, folders, Result);
+	m_asFiles.erase(std::string{});
+	Result.readAsFiles.assign(m_asFiles.begin(), m_asFiles.end());
 }
 
 bool read_file(std::filesystem::path const &Path, std::string &Bytes) {
@@ -1480,6 +1500,47 @@ std::string region_file_name(std::uint64_t const Region, bool const Binary) {
 
 std::string surroundings_file_name(std::uint64_t const Tile, bool const Binary) {
 	return std::format("surroundings/{:016x}{}", Tile, Binary ? binary_extension : std::string_view{".scm"});
+}
+
+std::string StoredFileName(std::string const &sceneryFolder, std::string const &file) {
+	if (sceneryFolder.empty() || false == file.starts_with(sceneryFolder) || file.size() == sceneryFolder.size() || file.find("..") != std::string::npos)
+		return {};
+	return std::format("{}source/files/{}{}", sceneryFolder, std::string_view{file}.substr(sceneryFolder.size()), binary_extension);
+}
+
+std::string StoreFile(std::string const &path, std::string_view const name, std::string_view const bytes, write_counts &counts) {
+	// its name, and its bytes as they are, the line ends of the checkout included, as the packages copy them
+	world_source_binary::FieldWriter head;
+	head.Text(name);
+	head.U64(bytes.size());
+	auto const packed{world_source_binary::Pack(world_source_binary::file_type, {head.Bytes(), bytes})};
+	if (packed.empty())
+		return std::format("the file \"{}\" can't be packed", path);
+	std::error_code error;
+	std::filesystem::create_directories(std::filesystem::path{path}.parent_path(), error);
+	std::set<std::filesystem::path> files;
+	if (error || false == put_file(std::filesystem::path{path}, {packed}, files, counts))
+		return std::format("the file \"{}\" can't be written", path);
+	return {};
+}
+
+bool ReadStoredFile(std::string const &path, std::string &bytes) {
+	std::string packed;
+	if (false == read_file(std::filesystem::path{path}, packed))
+		return false;
+	std::string fields;
+	auto failure{world_source_binary::Unpack(packed, world_source_binary::file_type, fields)};
+	world_source_binary::FieldReader reader{fields};
+	static_cast<void>(reader.Text());
+	auto const content{reader.Text()};
+	if (failure.empty() && false == reader.Done())
+		failure = "its fields are broken";
+	if (false == failure.empty()) {
+		ErrorLog(std::format(R"(Bad world source: the stored file "{}" can't be read: {})", path, failure));
+		return false;
+	}
+	bytes.assign(content);
+	return true;
 }
 
 std::string region_text(package const &Package, std::uint64_t const Region, bool const Surroundings) {
