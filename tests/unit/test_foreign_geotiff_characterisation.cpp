@@ -1287,6 +1287,117 @@ expectation const fills_golden[] = {
 	{"a source of another area", true, "", " -101.00 -101.00 -101.00 -101.00 -101.00", 0x56394a4d52870525ULL},
 };
 
+// ---------------------------------------------------------------------------------------------
+// several sources of imagery one under the other, under what was there before them (compose in editorForeign.cpp)
+
+struct compose_case
+{
+	std::string name;
+	std::string sources; // the lines of the sources file
+	files_t files;
+	std::vector<std::uint8_t> given; // what was there, empty: nothing
+	std::string layer; // a map layer asked for by its name, empty: the orthophoto
+};
+
+std::string const kComposeA{"https://source.invalid/a.tif"};
+std::string const kComposeB{"https://source.invalid/b.tif"};
+
+std::vector<std::uint8_t> imagery_of(int const ClearColumns, bool const Alpha, bool const Other = false, bool const Black = false)
+{
+	tiff picture;
+	picture.samples = Alpha ? 4 : 3;
+	picture.format = 1;
+	picture.bits = 8;
+	picture.clear_columns = ClearColumns;
+	if (Other)
+		picture.value = [](int const C, int const R) { return 30.0 + 5.0 * C + R; };
+	if (Black)
+		picture.value = [](int, int) { return 0.0; };
+	return make_tiff(picture);
+}
+
+std::vector<std::uint8_t> spoiled_imagery()
+{
+	tiff picture;
+	picture.samples = 3;
+	picture.format = 1;
+	picture.bits = 8;
+	picture.truncate = 60;
+	return make_tiff(picture);
+}
+
+// what was there: the columns left of Opaque whole, the one at Opaque half, the rest nothing
+std::vector<std::uint8_t> given_imagery(int const Opaque)
+{
+	std::vector<std::uint8_t> rgba;
+	for (int row = 0; row < 6; ++row)
+		for (int column = 0; column < 6; ++column)
+		{
+			rgba.push_back(static_cast<std::uint8_t>(200 - row * 10));
+			rgba.push_back(static_cast<std::uint8_t>(20 + column * 30));
+			rgba.push_back(90);
+			rgba.push_back(static_cast<std::uint8_t>(column < Opaque ? 255 : column == Opaque ? 128 : 0));
+		}
+	return rgba;
+}
+
+std::string two_sources(std::string const &Options = "")
+{
+	return "ortho a wcs crs=2180 priority=1 url=" + kComposeA + " " + Options + "\northo b wcs crs=2180 priority=2 url=" + kComposeB + " " + Options + "\n";
+}
+
+std::vector<compose_case> compose_cases()
+{
+	std::vector<compose_case> list;
+	auto const files = [](std::vector<std::uint8_t> const &A, std::vector<std::uint8_t> const &B) {
+		return files_t{{cached("a", kComposeA, ".img"), A}, {cached("b", kComposeB, ".img"), B}};
+	};
+	list.push_back({"the first source with clear columns, the second under it", two_sources(), files(imagery_of(3, true), imagery_of(0, false, true))});
+	list.push_back({"the first source opaque, the second not asked", two_sources(), files(imagery_of(0, false), spoiled_imagery())});
+	list.push_back({"the first source failing, the second fills", two_sources(), files(spoiled_imagery(), imagery_of(0, false, true))});
+	list.push_back({"the first source with nothing there, the second fills", two_sources(), files({}, imagery_of(0, false, true))});
+	list.push_back({"no source gives all of it", two_sources(), files(imagery_of(2, true), imagery_of(4, true, true))});
+	list.push_back({"under what was there, its edge faded", two_sources(), files(imagery_of(2, true), imagery_of(0, false, true)), given_imagery(3)});
+	list.push_back({"under what was there, no fading", two_sources("feather=0"), files(imagery_of(2, true), imagery_of(0, false, true)), given_imagery(3)});
+	list.push_back({"what was there over all of it", two_sources(), files(spoiled_imagery(), spoiled_imagery()), given_imagery(6)});
+	list.push_back({"a black picture of the orthophoto", two_sources(), files(imagery_of(0, false, false, true), imagery_of(0, false, true))});
+	{
+		compose_case map{"a black picture of a map layer", "map m wcs crs=2180 url=" + kComposeA + "\nmap n wcs crs=2180 url=" + kComposeB + "\n", {}, {}, "m"};
+		map.files = {{editor_foreign::terrain_cache() / "maps" / "m" / (std::format("{:016x}", fnv(kComposeA)) + ".img"), imagery_of(0, false, false, true)},
+		             {editor_foreign::terrain_cache() / "maps" / "n" / (std::format("{:016x}", fnv(kComposeB)) + ".img"), spoiled_imagery()}};
+		list.push_back(map);
+	}
+	return list;
+}
+
+imagery_answer ask_compose(compose_case const &Case)
+{
+	write_sources(Case.sources);
+	for (auto const &[path, data] : Case.files)
+		write_bytes(path, data);
+	editor_http::client client;
+	auto rgba{Case.given};
+	std::string error;
+	editor_foreign::area const area{500000.0, 400000.0 - 6.0, 500006.0, 400000.0};
+	auto const stop{[] { return false; }};
+	auto const ok{Case.layer.empty() ? editor_foreign::ortho(client, area, 6, rgba, editor_foreign::terrain_cache(), error, stop)
+	                                 : editor_foreign::layer(client, Case.layer, area, 6, rgba, editor_foreign::terrain_cache(), error, stop)};
+	return {ok, error, bytes_text(rgba)};
+}
+
+expectation const compose_golden[] = {
+	{"the first source with clear columns, the second under it", true, "", " 42 20 20 255 111 30 20 255 113 40 20 25", 0xf1c8710ab0ed4e02ULL},
+	{"the first source opaque, the second not asked", true, "", " 110 20 20 255 112 30 20 255 114 40 20 2", 0x86f26c1fee4a2b62ULL},
+	{"the first source failing, the second fills", false, "a: the imagery of a is a TIFF this can't read (8-bit RGB/RGBA, not compressed or deflated)", " 42 20 20 255 47 30 20 255 52 40 20 255 ", 0xee06a8803b034712ULL},
+	{"the first source with nothing there, the second fills", true, "", " 42 20 20 255 47 30 20 255 52 40 20 255 ", 0xee06a8803b034712ULL},
+	{"no source gives all of it", true, "", " 110 20 20 253 112 30 20 252 113 40 20 2", 0x122483e8768c7804ULL},
+	{"under what was there, its edge faded", true, "", " 136 20 41 255 129 34 34 255 122 44 27 2", 0x1d66bad919a39c7cULL},
+	{"under what was there, no fading", true, "", " 200 20 90 255 200 50 90 255 200 80 90 2", 0xe27457f08eccfda8ULL},
+	{"what was there over all of it", true, "", " 200 20 90 255 200 50 90 255 200 80 90 2", 0x3f9ad2005205bd35ULL},
+	{"a black picture of the orthophoto", true, "", " 0 20 20 255 0 30 20 255 0 40 20 255 0 5", 0xdc26e0ae49507139ULL},
+	{"a black picture of a map layer", true, "", " 0 20 20 255 0 30 20 255 0 40 20 255 0 5", 0xdc26e0ae49507139ULL},
+};
+
 } // namespace
 
 TEST_CASE("foreign terrain: the GeoTIFF reader keeps its answers")
@@ -1319,4 +1430,10 @@ TEST_CASE("foreign terrain: filling what is missing keeps its answers")
 {
 	auto const items{fill_cases()};
 	check_table(items, fills_golden, [](fill_case const &Item) { return run_fill(Item); });
+}
+
+TEST_CASE("foreign imagery: several sources one under the other keep their answers")
+{
+	auto const items{compose_cases()};
+	check_table(items, compose_golden, [](compose_case const &Item) { return ask_compose(Item); });
 }
