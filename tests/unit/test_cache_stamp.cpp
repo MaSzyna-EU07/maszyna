@@ -206,7 +206,7 @@ TEST_CASE("cache stamp: a file not made with the logic cache replaced, or none, 
 	auto const text{folder.write("text.shapes.eu07", std::string(100, 'x'))};
 	CHECK(cache_stamp::Restamp(text, engine, oldSource, newSource).outcome == Outcome::foreign);
 	CHECK(read(text) == std::string(100, 'x'));
-	auto const cut{folder.write("cut.shapes.eu07", cacheBytes(oldSource, world_cache::layer_kind::surroundings).substr(0, 50))};
+	auto const cut{folder.write("cut.shapes.eu07", std::string_view(cacheBytes(oldSource, world_cache::layer_kind::surroundings)).substr(0, 50))};
 	CHECK(cache_stamp::Restamp(cut, engine, oldSource, newSource).outcome == Outcome::foreign);
 	CHECK(cache_stamp::Restamp(folder.path("none.shapes.eu07"), engine, oldSource, newSource).outcome == Outcome::absent);
 	CHECK_FALSE(std::filesystem::exists(folder.path("none.shapes.eu07")));
