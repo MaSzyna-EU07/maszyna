@@ -124,7 +124,7 @@ void selftestSharedZones(std::istringstream &words)
 	// how far the timbers shared with other tracks reach along the paths of the track and of the tracks joined to its ends
 	std::string name;
 	words >> name;
-	auto *track{simulation::Paths.find(name)};
+	auto const *track{simulation::Paths.find(name)};
 	if (track == nullptr)
 	{
 		WriteLog("SELFTEST sharedzones: no track " + name);

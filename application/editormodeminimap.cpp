@@ -346,7 +346,7 @@ void minimap_tool::draw_map_line(map_frame const &Frame, line const &Drawn, TTra
 // pixels apart. Full: the list of the window ran out of vertices
 void minimap_tool::draw_map_tracks(map_frame const &Frame, bool &Full) const
 {
-	auto *drawlist{Frame.drawlist};
+	auto const *drawlist{Frame.drawlist};
 	auto const &low{Frame.low};
 	auto const &high{Frame.high};
 	auto const *ridden{m_ride.track()};
