@@ -45,6 +45,7 @@ class powerline_node;
 class screen_projection; // application/editorprojection.h
 struct ImDrawList;
 struct catenary_insulator_mark; // world/catenary_scene.h
+struct catenary_overlap; // world/catenary_scene.h
 
 struct catenary_editor
 {
@@ -469,6 +470,12 @@ struct catenary_editor
 	bool chain_report_weights(catenary::chain const &chain, std::string const &file, bool const Start) const;
 	void render_catenary_zigzag_ui();
 	void render_catenary_overlaps(std::size_t const Chain);
+	// the pieces of render_catenary_overlaps
+	void render_overlaps_none(std::size_t const Chain);
+	void render_overlap_insulators(std::size_t const index, catenary::chain const &data, int const end, int const side);
+	bool render_overlap_isolation(std::size_t const Chain, catenary::chain const *chain, catenary::chain const *other, catenary_overlap const &overlap);
+	void render_overlap_lift(catenary::chain const &chain, catenary_overlap const &overlap);
+	bool render_overlap(std::size_t const Chain, catenary::chain const *chain, catenary_overlap const &overlap);
 	void render_catenary_insulator(std::size_t const Chain);
 	void render_catenary_shared(std::size_t const Chain);
 	void render_catenary_earthing_ui();

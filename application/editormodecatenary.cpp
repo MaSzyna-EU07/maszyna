@@ -9645,139 +9645,168 @@ void catenary_editor::render_catenary_chain_ui()
 
 // the tension overlaps of the chain (spans shared with another chain): found by themselves, the shared spans get the running line
 // of both (parallel); the same power source - a connected overlap (connectors 33-0640 at the crossing poles), otherwise insulated
-void catenary_editor::render_catenary_overlaps(std::size_t const Chain)
+// nothing found: what's missing, against the nearest span of another chain running along
+void catenary_editor::render_overlaps_none(std::size_t const Chain)
+{
+	ImGui::TextDisabled("%s", STR_C("Tension overlaps: none"));
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("%s", STR_C("A span of another chain is shared when both ends of its wire are within 0.8 m across and 1 m in height of this one's, and they run side by side on at least 50% of the shorter span"));
+	catenary_overlap_miss miss;
+	if (catenary_chain_overlap_miss(Chain, miss))
+		if (auto const *other{catenary_chain_get(miss.other)}; other != nullptr)
+			ImGui::TextDisabled("%s", format(STR_C("nearest: %s by span %zu, %.2f m across (up to 0.80), %.2f m in height (up to 1.00), side by side %.0f%% (at least 70)"),
+			                                 other->name.c_str(), miss.span + 1, miss.across, miss.height, miss.along * 100.0).c_str());
+}
+
+// the insulators of one chain at an insulated overlap: drawn or not, where they are
+void catenary_editor::render_overlap_insulators(std::size_t const index, catenary::chain const &data, int const end, int const side)
 {
 	auto &tool{m_catenary};
+	ImGui::PushID(100 + side);
+	// the insulators left out of the drawing (the user 2026-12-13: on the line, going off to the anchor, there's nothing
+	// left to short): the overlap stays insulated
+	auto drawn{false == data.isolated_hidden[end]};
+	if (ImGui::Checkbox(format(STR_C("Insulators of %s drawn"), data.name.c_str()).c_str(), &drawn))
+	{
+		auto changed{data};
+		changed.isolated_hidden[end] = false == drawn;
+		tool.undo.emplace_back(++tool.group, true, index, std::nullopt, data, false);
+		catenary_chain_update(index, changed);
+		ImGui::PopID();
+		return;
+	}
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("%s", STR_C("Off: no insulators and no break in the wires leaving to the anchor, the overlap still insulated (on the line there's nothing left there to short)"));
+	if (data.isolated_hidden[end])
+	{
+		ImGui::PopID();
+		return;
+	}
+	auto at{static_cast<float>(data.isolated_at[end] < 0.0 ? 2.0 : data.isolated_at[end])};
+	ImGui::PushItemWidth(140.0f);
+	auto const moved{ImGui::DragFloat(format(STR_C("Insulators of %s from the crossing pole (m)"), data.name.c_str()).c_str(), &at, 0.05f, 0.5f, 60.0f, "%.2f")};
+	// one step of the undo for the whole drag: taken when the slider is grabbed
+	if (ImGui::IsItemActivated())
+		tool.undo.emplace_back(++tool.group, true, index, std::nullopt, data, false);
+	ImGui::PopItemWidth();
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("%s", STR_C("Where the insulators of this chain are, from the crossing pole along the span to the anchor (at least 0.5 m from its ends). Ctrl+click types a value"));
+	auto changed{data};
+	auto update{false};
+	if (moved)
+	{
+		changed.isolated_at[end] = snapped(at, 0.01f);
+		update = true;
+	}
+	ImGui::SameLine();
+	ImGui::BeginDisabled(data.isolated_at[end] < 0.0);
+	if (ImGui::SmallButton(STR_C("2 m")))
+	{
+		tool.undo.emplace_back(++tool.group, true, index, std::nullopt, data, false);
+		changed.isolated_at[end] = -1.0;
+		update = true;
+	}
+	ImGui::EndDisabled();
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("%s", STR_C("Back to the default: 2 m from the crossing pole"));
+	ImGui::PopID();
+	if (update)
+		catenary_chain_update(index, changed);
+}
+
+// insulated or connected, also after it's placed: this chain leaves to its anchor at the end of the overlap (tail) or at its start;
+// false - changed, the list ends here
+bool catenary_editor::render_overlap_isolation(std::size_t const Chain, catenary::chain const *chain, catenary::chain const *other, catenary_overlap const &overlap)
+{
+	// the ends of both chains at this overlap, as the scene finds them (the other chain may run either way)
+	auto isolated{chain->isolated[overlap.end] || other->isolated[overlap.other_end]};
+	if (ImGui::Checkbox(STR_C("insulated overlap"), &isolated))
+	{
+		catenary_overlap_isolate(Chain, overlap.end == 1, overlap.other, overlap.other_end == 1, isolated);
+		ImGui::PopID();
+		return false;
+	}
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("%s", STR_C("Insulators in the wires and the messenger leaving to the anchors by the crossing poles (placeholder shapes), the outgoing chain from another power source; off: connected, one power source and connectors 33-0640"));
+	// where the insulators are: each chain its own, from its crossing pole along the span to its anchor (like a section insulator)
+	if (isolated)
+	{
+		for (auto const side : {0, 1})
+		{
+			auto const index{side == 0 ? Chain : overlap.other};
+			auto const *data{side == 0 ? chain : other};
+			auto const end{side == 0 ? overlap.end : overlap.other_end};
+			if (data == nullptr || false == data->isolated[end])
+				continue;
+			render_overlap_insulators(index, *data, end, side);
+		}
+	}
+	return true;
+}
+
+// the wire of this chain leaving the overlap to its anchor goes up at the last shared pole
+void catenary_editor::render_overlap_lift(catenary::chain const &chain, catenary_overlap const &overlap)
+{
+	auto &tool{m_catenary};
+	auto const tail{overlap.spans.front() + overlap.spans.size() + 1 >= chain.suspensions.size() + (chain.anchor_start.empty() ? 0u : 1u)};
+	auto const lifted{tail ? overlap.outer[1] : overlap.outer[0]};
+	if (auto const *data{catenary_scene_get(lifted)}; data != nullptr && data->has_at)
+	{
+		if (ImGui::SmallButton(format(STR_C("Lift the wire leaving to the anchor at %s by %.2f m"), data->name.c_str(), kOverlapLift).c_str()))
+		{
+			auto changed{*data};
+			changed.at[1] += kOverlapLift;
+			if (changed.has_rope)
+				changed.rope[1] += kOverlapLift;
+			tool.undo.emplace_back(++tool.group, false, lifted, *data, std::nullopt, false);
+			catenary_scene_update(lifted, changed);
+			tool.spots.erase(lifted);
+			tool.status = format(STR_C("The wire of %s at %s %.2f m higher (Ctrl+Z takes it back)"), chain.name.c_str(), data->name.c_str(), kOverlapLift);
+		}
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip("%s", STR_C("ASSUMPTION: at the last pole of the overlap the wire going off to its anchor is lifted 0.30 m over the working height (with its messenger), so the pantograph leaves it; the cantilever is composed for it"));
+	}
+}
+
+// one tension overlap of the chain; false - changed, the list ends here
+bool catenary_editor::render_overlap(std::size_t const Chain, catenary::chain const *chain, catenary_overlap const &overlap)
+{
+	auto const *other{catenary_chain_get(overlap.other)};
+	if (other == nullptr)
+		return true;
+	ImGui::PushID(static_cast<int>(overlap.other));
+	std::string crossing;
+	for (auto const index : overlap.crossing)
+		if (auto const *data{catenary_scene_get(index)}; data != nullptr)
+			crossing += (crossing.empty() ? "" : ", ") + data->name;
+	ImGui::TextColored(overlap.connected ? ImVec4(0.4f, 0.9f, 0.4f, 1.0f) : ImVec4(1.0f, 0.75f, 0.3f, 1.0f), "%s",
+	                   format(overlap.connected ? STR_C("Tension overlap with %s: %zu shared spans, connected (connectors 0640)") : STR_C("Tension overlap with %s: %zu shared spans, insulated"),
+	                          other->name.c_str(), overlap.spans.size()).c_str());
+	if (false == crossing.empty())
+		ImGui::TextUnformatted(format(STR_C("crossing poles: %s"), crossing.c_str()).c_str());
+	if (false == render_overlap_isolation(Chain, chain, other, overlap))
+		return false;
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("%s", STR_C("The shared spans take the running line of both chains (parallel). A connected overlap gets connectors 33-0640 at its crossing poles (procedural cords, placeholder clamps)"));
+	render_overlap_lift(*chain, overlap);
+	ImGui::PopID();
+	return true;
+}
+
+void catenary_editor::render_catenary_overlaps(std::size_t const Chain)
+{
 	auto const *chain{catenary_chain_get(Chain)};
 	if (chain == nullptr)
 		return;
 	auto const overlaps{catenary_chain_overlaps(Chain)};
 	if (overlaps.empty())
 	{
-		// nothing found: what's missing, against the nearest span of another chain running along
-		ImGui::TextDisabled("%s", STR_C("Tension overlaps: none"));
-		if (ImGui::IsItemHovered())
-			ImGui::SetTooltip("%s", STR_C("A span of another chain is shared when both ends of its wire are within 0.8 m across and 1 m in height of this one's, and they run side by side on at least 50% of the shorter span"));
-		catenary_overlap_miss miss;
-		if (catenary_chain_overlap_miss(Chain, miss))
-			if (auto const *other{catenary_chain_get(miss.other)}; other != nullptr)
-				ImGui::TextDisabled("%s", format(STR_C("nearest: %s by span %zu, %.2f m across (up to 0.80), %.2f m in height (up to 1.00), side by side %.0f%% (at least 70)"),
-				                                 other->name.c_str(), miss.span + 1, miss.across, miss.height, miss.along * 100.0).c_str());
+		render_overlaps_none(Chain);
 		return;
 	}
 	for (auto const &overlap : overlaps)
-	{
-		auto const *other{catenary_chain_get(overlap.other)};
-		if (other == nullptr)
-			continue;
-		ImGui::PushID(static_cast<int>(overlap.other));
-		std::string crossing;
-		for (auto const index : overlap.crossing)
-			if (auto const *data{catenary_scene_get(index)}; data != nullptr)
-				crossing += (crossing.empty() ? "" : ", ") + data->name;
-		ImGui::TextColored(overlap.connected ? ImVec4(0.4f, 0.9f, 0.4f, 1.0f) : ImVec4(1.0f, 0.75f, 0.3f, 1.0f), "%s",
-		                   format(overlap.connected ? STR_C("Tension overlap with %s: %zu shared spans, connected (connectors 0640)") : STR_C("Tension overlap with %s: %zu shared spans, insulated"),
-		                          other->name.c_str(), overlap.spans.size()).c_str());
-		if (false == crossing.empty())
-			ImGui::TextUnformatted(format(STR_C("crossing poles: %s"), crossing.c_str()).c_str());
-		// insulated or connected, also after it's placed: this chain leaves to its anchor at the end of the overlap (tail) or at its start
-		{
-			// the ends of both chains at this overlap, as the scene finds them (the other chain may run either way)
-			auto isolated{chain->isolated[overlap.end] || other->isolated[overlap.other_end]};
-			if (ImGui::Checkbox(STR_C("insulated overlap"), &isolated))
-			{
-				catenary_overlap_isolate(Chain, overlap.end == 1, overlap.other, overlap.other_end == 1, isolated);
-				ImGui::PopID();
-				return;
-			}
-			if (ImGui::IsItemHovered())
-				ImGui::SetTooltip("%s", STR_C("Insulators in the wires and the messenger leaving to the anchors by the crossing poles (placeholder shapes), the outgoing chain from another power source; off: connected, one power source and connectors 33-0640"));
-			// where the insulators are: each chain its own, from its crossing pole along the span to its anchor (like a section insulator)
-			if (isolated)
-			{
-				for (auto const side : {0, 1})
-				{
-					auto const index{side == 0 ? Chain : overlap.other};
-					auto const *data{side == 0 ? chain : other};
-					auto const end{side == 0 ? overlap.end : overlap.other_end};
-					if (data == nullptr || false == data->isolated[end])
-						continue;
-					ImGui::PushID(100 + side);
-					// the insulators left out of the drawing (the user 2026-12-13: on the line, going off to the anchor, there's nothing
-					// left to short): the overlap stays insulated
-					auto drawn{false == data->isolated_hidden[end]};
-					if (ImGui::Checkbox(format(STR_C("Insulators of %s drawn"), data->name.c_str()).c_str(), &drawn))
-					{
-						auto changed{*data};
-						changed.isolated_hidden[end] = false == drawn;
-						tool.undo.emplace_back(++tool.group, true, index, std::nullopt, *data, false);
-						catenary_chain_update(index, changed);
-						ImGui::PopID();
-						continue;
-					}
-					if (ImGui::IsItemHovered())
-						ImGui::SetTooltip("%s", STR_C("Off: no insulators and no break in the wires leaving to the anchor, the overlap still insulated (on the line there's nothing left there to short)"));
-					if (data->isolated_hidden[end])
-					{
-						ImGui::PopID();
-						continue;
-					}
-					auto at{static_cast<float>(data->isolated_at[end] < 0.0 ? 2.0 : data->isolated_at[end])};
-					ImGui::PushItemWidth(140.0f);
-					auto const moved{ImGui::DragFloat(format(STR_C("Insulators of %s from the crossing pole (m)"), data->name.c_str()).c_str(), &at, 0.05f, 0.5f, 60.0f, "%.2f")};
-					// one step of the undo for the whole drag: taken when the slider is grabbed
-					if (ImGui::IsItemActivated())
-						tool.undo.emplace_back(++tool.group, true, index, std::nullopt, *data, false);
-					ImGui::PopItemWidth();
-					if (ImGui::IsItemHovered())
-						ImGui::SetTooltip("%s", STR_C("Where the insulators of this chain are, from the crossing pole along the span to the anchor (at least 0.5 m from its ends). Ctrl+click types a value"));
-					auto changed{*data};
-					auto update{false};
-					if (moved)
-					{
-						changed.isolated_at[end] = snapped(at, 0.01f);
-						update = true;
-					}
-					ImGui::SameLine();
-					ImGui::BeginDisabled(data->isolated_at[end] < 0.0);
-					if (ImGui::SmallButton(STR_C("2 m")))
-					{
-						tool.undo.emplace_back(++tool.group, true, index, std::nullopt, *data, false);
-						changed.isolated_at[end] = -1.0;
-						update = true;
-					}
-					ImGui::EndDisabled();
-					if (ImGui::IsItemHovered())
-						ImGui::SetTooltip("%s", STR_C("Back to the default: 2 m from the crossing pole"));
-					ImGui::PopID();
-					if (update)
-						catenary_chain_update(index, changed);
-				}
-			}
-		}
-		if (ImGui::IsItemHovered())
-			ImGui::SetTooltip("%s", STR_C("The shared spans take the running line of both chains (parallel). A connected overlap gets connectors 33-0640 at its crossing poles (procedural cords, placeholder clamps)"));
-		// the wire of this chain leaving the overlap to its anchor goes up at the last shared pole
-		auto const tail{overlap.spans.front() + overlap.spans.size() + 1 >= chain->suspensions.size() + (chain->anchor_start.empty() ? 0u : 1u)};
-		auto const lifted{tail ? overlap.outer[1] : overlap.outer[0]};
-		if (auto const *data{catenary_scene_get(lifted)}; data != nullptr && data->has_at)
-		{
-			if (ImGui::SmallButton(format(STR_C("Lift the wire leaving to the anchor at %s by %.2f m"), data->name.c_str(), kOverlapLift).c_str()))
-			{
-				auto changed{*data};
-				changed.at[1] += kOverlapLift;
-				if (changed.has_rope)
-					changed.rope[1] += kOverlapLift;
-				tool.undo.emplace_back(++tool.group, false, lifted, *data, std::nullopt, false);
-				catenary_scene_update(lifted, changed);
-				tool.spots.erase(lifted);
-				tool.status = format(STR_C("The wire of %s at %s %.2f m higher (Ctrl+Z takes it back)"), chain->name.c_str(), data->name.c_str(), kOverlapLift);
-			}
-			if (ImGui::IsItemHovered())
-				ImGui::SetTooltip("%s", STR_C("ASSUMPTION: at the last pole of the overlap the wire going off to its anchor is lifted 0.30 m over the working height (with its messenger), so the pantograph leaves it; the cantilever is composed for it"));
-		}
-		ImGui::PopID();
-	}
+		if (false == render_overlap(Chain, chain, overlap))
+			return;
 }
 
 namespace
