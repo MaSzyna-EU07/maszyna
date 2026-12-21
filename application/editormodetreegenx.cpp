@@ -417,6 +417,14 @@ std::size_t trimTo(Candidates &Result, std::size_t const Limit)
 	return over;
 }
 
+// the trees to sieve: a copy of the ones kept from before, or the ones read afresh taken over
+std::vector<zielsko::tree> takenTrees(bool const Reuse, std::vector<zielsko::tree> const &Kept, std::vector<zielsko::tree> &Fresh)
+{
+	if (Reuse)
+		return Kept;
+	return std::move(Fresh);
+}
+
 } // namespace
 
 editor_mode::treegenx_sieve_key editor_mode::treegenx_key(double const East0, double const North0, std::uint64_t const Tracks) const
@@ -491,11 +499,7 @@ std::vector<editor_mode::treegenx_candidate> editor_mode::treegenx_candidates(st
 	auto const low{kept.low};
 	auto const outside{kept.outside};
 	auto const too_far{kept.tooFar};
-	std::vector<zielsko::tree> data;
-	if (reuse)
-		data = kept.trees;
-	else
-		data = std::move(fresh.trees);
+	auto data{takenTrees(reuse, kept.trees, fresh.trees)};
 	m_treegenx_sieve.clear();
 	auto const read{data.size() + low + outside + too_far};
 	if (read == 0)
