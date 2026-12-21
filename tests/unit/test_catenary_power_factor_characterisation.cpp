@@ -56,7 +56,7 @@ void build( circuit &Circuit, plan const &Plan ) {
 std::vector<double> reference( circuit const &Circuit ) {
     auto const count { Circuit.nodes() };
     auto const leakage { catenary_power::current_settings().leakage };
-    std::vector<std::vector<double>> matrix( count, std::vector<double>( count + 1, 0.0 ) );
+    std::vector matrix( count, std::vector( count + 1, 0.0 ) );
     for( std::size_t node = 0; node < count; ++node ) { matrix[ node ][ node ] = leakage; }
     for( auto const &item : Circuit.branches() ) {
         auto const a { static_cast<std::size_t>( item.a ) };
@@ -91,7 +91,7 @@ std::vector<double> reference( circuit const &Circuit ) {
             for( auto k = column; k <= count; ++k ) { matrix[ row ][ k ] -= factor * matrix[ column ][ k ]; }
         }
     }
-    std::vector<double> result( count, 0.0 );
+    std::vector result( count, 0.0 );
     for( auto row = count; row-- > 0; ) {
         auto sum { matrix[ row ][ count ] };
         for( auto k = row + 1; k < count; ++k ) { sum -= matrix[ row ][ k ] * result[ k ]; }
