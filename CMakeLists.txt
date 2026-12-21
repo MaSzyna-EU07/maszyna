@@ -1677,8 +1677,6 @@ if(ENABLE_MCC AND MSVC)
 	add_compile_options(/MP)
 endif()
 
-add_compile_options(/Od)
-
 set(EU07_AVX2_TARGET OFF)
 if(ENABLE_AVX2)
 	# AVX2 belongs to the x86-64 processors: the builds for ARM (Apple silicon, Linux aarch64, Windows on ARM) and the universal macOS ones go without it
