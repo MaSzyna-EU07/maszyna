@@ -26287,11 +26287,11 @@ msgstr "Folder gry nie jest w repozytorium git ani w kopii roboczej svn."
 msgid "Make the game folder a git repository (git init) or a working copy of svn, then open this window again."
 msgstr "Zrób z folderu gry repozytorium git (git init) albo kopię roboczą svn, a potem otwórz to okno ponownie."
 
-msgid "git repository of the game folder: only the files of this scenery are committed"
-msgstr "Repozytorium git folderu gry: zatwierdzane są tylko pliki tej scenerii"
+msgid "git repository in {}: only the files of this scenery are committed"
+msgstr "Repozytorium git w {}: zatwierdzane są tylko pliki tej scenerii"
 
-msgid "svn working copy of the game folder: only the files of this scenery are committed"
-msgstr "Kopia robocza svn folderu gry: zatwierdzane są tylko pliki tej scenerii"
+msgid "svn working copy in {}: only the files of this scenery are committed"
+msgstr "Kopia robocza svn w {}: zatwierdzane są tylko pliki tej scenerii"
 
 msgid "Message of the commit"
 msgstr "Opis zmian (commit)"
@@ -26343,3 +26343,18 @@ msgstr "Nie udało się ponownie otworzyć scenerii. Szczegóły na pasku stanu.
 
 msgid "A pull changed the files of the scenery: open it again before saving, or the save would undo what came in."
 msgstr "Pobranie zmieniło pliki scenerii: otwórz ją ponownie przed zapisem, inaczej zapis cofnąłby pobrane zmiany."
+
+msgid "A pull runs: wait for it to end before saving."
+msgstr "Trwa pobieranie zmian: zaczekaj, aż się skończy, zanim zapiszesz."
+
+msgid "The repository holds more than the game folder: pull and push it outside the editor."
+msgstr "Repozytorium obejmuje więcej niż folder gry: pobieraj i wysyłaj zmiany poza edytorem."
+
+msgid "A file of the scenery is in conflict after the pull: resolve it outside the editor, then open the scenery again."
+msgstr "Po pobraniu plik scenerii jest w konflikcie: rozwiąż go poza edytorem, a potem otwórz scenerię ponownie."
+
+msgid "What was changed since the pull isn't saved, and opening the scenery again drops it."
+msgstr "To, co zmieniono po pobraniu, nie jest zapisane, a ponowne otwarcie scenerii to porzuci."
+
+msgid "Drop the changes and open the scenery again"
+msgstr "Porzuć zmiany i otwórz scenerię ponownie"

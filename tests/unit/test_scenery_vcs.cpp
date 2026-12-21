@@ -4,9 +4,12 @@
 #include "utilities/childprocess.h"
 
 #include <algorithm>
+#include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace
@@ -58,10 +61,21 @@ bool run(fs::path const &folder, char const *program, std::vector<std::string> c
 	return ran.started && ran.exitCode == 0;
 }
 
+// a case needing a tool which isn't installed is skipped, and says so in the log of the tests
 bool available(char const *program)
 {
 	auto const ran{RunChildProcess(program, std::vector<std::string>{"--version"}, fs::path{EU07_UNIT_TESTS_SCRATCH})};
-	return ran.started && ran.exitCode == 0;
+	if (ran.started && ran.exitCode == 0)
+		return true;
+	auto const skipped{std::string{program} + " isn't installed: the case is skipped"};
+	MESSAGE(skipped);
+	return false;
+}
+
+// a name beyond ASCII given as UTF-8, as the version control of the scenery takes it, made a path of the file system
+fs::path utf8(std::string_view const name)
+{
+	return fs::path{std::u8string{reinterpret_cast<char8_t const *>(name.data()), name.size()}};
 }
 
 std::vector<Change> sorted(std::vector<Change> changes)
@@ -79,17 +93,77 @@ std::string read(fs::path const &path)
 	return {std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
 }
 
-// a clone of the bare repository Remote in Folder/Name, with the settings of the tests
-fs::path cloneOf(fs::path const &folder, char const *remote, char const *name)
+// the settings of whoever runs the tests (signing, hooks, line ends) kept out of a repository of the tests
+void configure(fs::path const &copy)
 {
-	REQUIRE(run(folder, "git", {"clone", "--quiet", remote, name}));
-	auto const copy{folder / name};
 	REQUIRE(run(copy, "git", {"config", "user.name", "test"}));
 	REQUIRE(run(copy, "git", {"config", "user.email", "test@example.invalid"}));
 	REQUIRE(run(copy, "git", {"config", "commit.gpgsign", "false"}));
 	REQUIRE(run(copy, "git", {"config", "core.autocrlf", "false"}));
 	REQUIRE(run(copy, "git", {"config", "core.hooksPath", "no-hooks"}));
+}
+
+// a clone of the bare repository Remote in Folder/Name, with the settings of the tests. made with autocrlf off: Git for Windows
+// turns it on for the whole system, and a checkout with it would rewrite the line ends of the files
+fs::path cloneOf(fs::path const &folder, char const *remote, char const *name)
+{
+	REQUIRE(run(folder, "git", {"-c", "core.autocrlf=false", "clone", "--quiet", remote, name}));
+	auto const copy{folder / name};
+	configure(copy);
 	return copy;
+}
+
+// a git repository in Folder, its game folder Folder/game below its root
+fs::path gitGame(fs::path const &folder)
+{
+	REQUIRE(run(folder, "git", {"init", "--quiet"}));
+	configure(folder);
+	auto const game{folder / "game"};
+	fs::create_directories(game);
+	return game;
+}
+
+std::string svnUrl(fs::path const &repository)
+{
+	auto const absolute{fs::absolute(repository).generic_string()};
+	return std::string{"file://"} + (absolute.starts_with('/') ? "" : "/") + absolute;
+}
+
+// a working copy of a new svn repository in Folder/game, with the folders of the game data in it already
+fs::path svnGame(fs::path const &folder)
+{
+	REQUIRE(run(folder, "svnadmin", {"create", "repository"}));
+	REQUIRE(run(folder, "svn", {"checkout", "--quiet", svnUrl(folder / "repository"), "game"}));
+	auto const game{folder / "game"};
+	fs::create_directories(game / "scenery");
+	fs::create_directories(game / "terrain");
+	REQUIRE(run(game, "svn", {"add", "--quiet", "scenery", "terrain"}));
+	REQUIRE(run(game, "svn", {"commit", "--quiet", "-m", "the folders"}));
+	return game;
+}
+
+// "Poprawiona sieć łódź" in UTF-8, as the window of the editor gives it
+std::string const kMessage{"Poprawiona sie\xc4\x87 \xc5\x82\xc3\xb3" "d\xc5\xba"};
+
+// the names of the files as the parser gives them, lowercase, while the disk has capitals, and a name beyond ASCII (with Polish):
+// found, committed with a message beyond ASCII, and found changed again
+void checkNames(fs::path const &game, bool const polish)
+{
+	std::string const capitals{"scenery/L204/Tory.scm"};
+	std::string const other{polish ? "scenery/\xc5\x82\xc3\xb3" "d\xc5\xba.scm" : "scenery/other.scm"};
+	write(game / capitals, "node a\n");
+	write(game / utf8(other), "node b\n");
+	std::vector<std::string> const paths{"scenery/l204/tory.scm", other};
+	auto const found{scenery_vcs::Read(game, paths)};
+	CHECK(found.error.empty());
+	CHECK(sorted(found.changes) == std::vector<Change>{{capitals, ChangeKind::untracked}, {other, ChangeKind::untracked}});
+	auto const committed{scenery_vcs::Read(game, paths, found.changes, kMessage)};
+	INFO(committed.error);
+	CHECK(committed.error.empty());
+	CHECK(committed.committed == 2);
+	CHECK(committed.changes.empty());
+	write(game / capitals, "node a\nnode c\n");
+	CHECK(scenery_vcs::Read(game, paths).changes == std::vector<Change>{{capitals, ChangeKind::modified}});
 }
 
 // the changes of the scenery in Game committed with Message, as the window of the editor commits them
@@ -170,6 +244,20 @@ TEST_CASE("child process: a program which isn't there isn't started")
 	CHECK_FALSE(ran.failure.empty());
 }
 
+TEST_CASE("child process: a program running past its time is stopped, with the programs it started")
+{
+	// git runs the alias with a shell, which runs sleep: the whole tree goes
+	if (false == available("git"))
+		return;
+	ScratchFolder folder{"child_process_timeout"};
+	auto const started{std::chrono::steady_clock::now()};
+	auto const ran{RunChildProcess("git", std::vector<std::string>{"-c", "alias.eu07wait=!sleep 30", "eu07wait"}, folder.path, {}, std::chrono::seconds{2})};
+	CHECK(ran.started);
+	CHECK(ran.timedOut);
+	CHECK(ran.exitCode != 0);
+	CHECK(std::chrono::steady_clock::now() - started < std::chrono::seconds{20});
+}
+
 TEST_CASE("scenery vcs: the changes of git status, named from the game folder")
 {
 	std::string const output{std::string{"?? game/scenery/a.scn"} + '\0' + " M game/scenery/b.scm" + '\0' + "D  game/terrain/x/0_0.tch" + '\0' + "UU game/scenery/c.scm" + '\0' +
@@ -213,20 +301,14 @@ TEST_CASE("scenery vcs: git, a repository above the game folder, the files of th
 	if (false == available("git"))
 		return;
 	ScratchFolder folder{"scenery_vcs_git"};
-	REQUIRE(run(folder.path, "git", {"init", "--quiet"}));
-	// the settings of whoever runs the tests (signing, hooks, line ends) stay out of the commits of the test
-	REQUIRE(run(folder.path, "git", {"config", "user.name", "test"}));
-	REQUIRE(run(folder.path, "git", {"config", "user.email", "test@example.invalid"}));
-	REQUIRE(run(folder.path, "git", {"config", "commit.gpgsign", "false"}));
-	REQUIRE(run(folder.path, "git", {"config", "core.autocrlf", "false"}));
-	REQUIRE(run(folder.path, "git", {"config", "core.hooksPath", "no-hooks"}));
-	auto const game{folder.path / "game"};
-	fs::create_directories(game);
+	auto const game{gitGame(folder.path)};
 
 	std::string error;
 	auto const repository{scenery_vcs::Repository::Find(game, error)};
 	REQUIRE(repository.has_value());
 	CHECK(repository->Tool() == scenery_vcs::VcsTool::git);
+	// the window shows where the commits go: the folder the repository was found in, above the game folder
+	CHECK(fs::equivalent(repository->Root(), folder.path));
 	commitScenery(*repository, game);
 
 	// what the window of the editor runs in the background: the repository found, the changes committed, then read again
@@ -254,21 +336,13 @@ TEST_CASE("scenery vcs: svn, a working copy of the game folder, the files of the
 	if (false == available("svn") || false == available("svnadmin"))
 		return;
 	ScratchFolder folder{"scenery_vcs_svn"};
-	REQUIRE(run(folder.path, "svnadmin", {"create", "repository"}));
-	auto const absolute{fs::absolute(folder.path / "repository").generic_string()};
-	auto const url{std::string{"file://"} + (absolute.starts_with('/') ? "" : "/") + absolute};
-	REQUIRE(run(folder.path, "svn", {"checkout", "--quiet", url, "game"}));
-	auto const game{folder.path / "game"};
-	// the folders of the game data are there already in a working copy of it
-	fs::create_directories(game / "scenery");
-	fs::create_directories(game / "terrain");
-	REQUIRE(run(game, "svn", {"add", "--quiet", "scenery", "terrain"}));
-	REQUIRE(run(game, "svn", {"commit", "--quiet", "-m", "the folders"}));
+	auto const game{svnGame(folder.path)};
 
 	std::string error;
 	auto const repository{scenery_vcs::Repository::Find(game, error)};
 	REQUIRE(repository.has_value());
 	CHECK(repository->Tool() == scenery_vcs::VcsTool::svn);
+	CHECK(fs::equivalent(repository->Root(), game));
 	commitScenery(*repository, game);
 
 	REQUIRE(run(game, "svn", {"update", "--quiet"}));
@@ -309,11 +383,19 @@ TEST_CASE("scenery vcs: git, a commit pushed, the commits of another clone pulle
 	CHECK(read(game / "scenery/a.scn") == "node a\nnode b\n");
 	CHECK(pulled.changes.empty());
 
-	// both commit: the branches part, git doesn't merge them on its own, and the game folder stays as it was
+	// a change saved and not committed, on the line the other one changed: git would stash it, pull and put it back with the
+	// markers of a conflict in the file, with autostash in the settings of the user. it refuses, and the file stays as it was
+	REQUIRE(run(game, "git", {"config", "merge.autostash", "true"}));
 	write(other / "scenery/a.scn", "node a\nnode c\n");
 	REQUIRE(run(other, "git", {"commit", "--quiet", "-am", "the other one again"}));
 	REQUIRE(run(other, "git", {"push", "--quiet"}));
 	write(game / "scenery/a.scn", "node a\nnode d\n");
+	auto const stashed{scenery_vcs::Pull(game, kScenery)};
+	CHECK_FALSE(stashed.error.empty());
+	CHECK(stashed.updated.empty());
+	CHECK(read(game / "scenery/a.scn") == "node a\nnode d\n");
+
+	// both commit: the branches part, git doesn't merge them on its own, and the game folder stays as it was
 	commitAll(game, "the game folder again");
 	auto const refused{scenery_vcs::Pull(game, kScenery)};
 	CHECK_FALSE(refused.error.empty());
@@ -327,26 +409,22 @@ TEST_CASE("scenery vcs: svn, the commits of another working copy updated, a chan
 	if (false == available("svn") || false == available("svnadmin"))
 		return;
 	ScratchFolder folder{"scenery_vcs_svn_remote"};
-	REQUIRE(run(folder.path, "svnadmin", {"create", "repository"}));
-	auto const absolute{fs::absolute(folder.path / "repository").generic_string()};
-	auto const url{std::string{"file://"} + (absolute.starts_with('/') ? "" : "/") + absolute};
-	REQUIRE(run(folder.path, "svn", {"checkout", "--quiet", url, "game"}));
-	auto const game{folder.path / "game"};
-	fs::create_directories(game / "scenery");
-	fs::create_directories(game / "terrain");
-	REQUIRE(run(game, "svn", {"add", "--quiet", "scenery", "terrain"}));
-	REQUIRE(run(game, "svn", {"commit", "--quiet", "-m", "the folders"}));
+	auto const game{svnGame(folder.path)};
 	write(game / "scenery/a.scn", "node a\n");
 	commitAll(game, "the first version");
-	REQUIRE(run(folder.path, "svn", {"checkout", "--quiet", url, "other"}));
+	REQUIRE(run(folder.path, "svn", {"checkout", "--quiet", svnUrl(folder.path / "repository"), "other"}));
 	auto const other{folder.path / "other"};
 
+	// the other copy adds a file beside the scenery file (an include of it): the update of the folder brings it in too
 	write(other / "scenery/a.scn", "node a\nnode b\n");
+	write(other / "scenery/b.scm", "node b\n");
+	REQUIRE(run(other, "svn", {"add", "--quiet", "scenery/b.scm"}));
 	REQUIRE(run(other, "svn", {"commit", "--quiet", "-m", "from the other copy"}));
 	auto const pulled{scenery_vcs::Pull(game, kScenery)};
 	CHECK(pulled.error.empty());
 	CHECK(pulled.updated == std::vector<std::string>{"scenery/a.scn"});
 	CHECK(read(game / "scenery/a.scn") == "node a\nnode b\n");
+	CHECK(read(game / "scenery/b.scm") == "node b\n");
 	CHECK_FALSE(pulled.unpushed.has_value());
 
 	// the same line changed in both: the update leaves the file in conflict, which the window shows and won't commit
@@ -356,4 +434,36 @@ TEST_CASE("scenery vcs: svn, the commits of another working copy updated, a chan
 	auto const conflict{scenery_vcs::Pull(game, kScenery)};
 	CHECK(conflict.error.empty());
 	CHECK(conflict.changes == std::vector<Change>{{"scenery/a.scn", ChangeKind::conflicted}});
+}
+
+TEST_CASE("scenery vcs: git, files named in lowercase by the parser and with capitals on the disk, and names and messages beyond ASCII")
+{
+	if (false == available("git"))
+		return;
+	ScratchFolder folder{"scenery_vcs_git_names"};
+	auto const game{gitGame(folder.path)};
+	checkNames(game, true);
+	auto const log{RunChildProcess("git", std::vector<std::string>{"log", "-1", "--format=%s"}, folder.path)};
+	CHECK(log.output == kMessage + "\n");
+	// a path is a name, not a pattern: [1] doesn't stand for 1
+	write(game / "scenery/b1.scn", "node b\n");
+	CHECK(scenery_vcs::Read(game, std::vector<std::string>{"scenery/b[1].scn"}).changes.empty());
+}
+
+TEST_CASE("scenery vcs: svn, files named in lowercase by the parser and with capitals on the disk, in a folder svn doesn't know, and names and messages beyond ASCII")
+{
+	if (false == available("svn") || false == available("svnadmin"))
+		return;
+	ScratchFolder folder{"scenery_vcs_svn_names"};
+	auto const game{svnGame(folder.path)};
+	// svn on Windows reads its arguments in a code page of its own (Windows-1252 for the svn of TortoiseSVN): a file named with ł or
+	// ź can't be given to it there, and the window shows what svn says of it. the message goes through a file, whole
+#ifdef _WIN32
+	checkNames(game, false);
+#else
+	checkNames(game, true);
+#endif
+	REQUIRE(run(game, "svn", {"update", "--quiet"}));
+	auto const log{RunChildProcess("svn", std::vector<std::string>{"log", "-l", "1", "--xml"}, game)};
+	CHECK(log.output.find("<msg>" + kMessage + "</msg>") != std::string::npos);
 }

@@ -37,7 +37,7 @@ enum class ChangeKind
 	conflicted
 };
 
-// a changed file, named relative to the game folder with '/'
+// a changed file, named relative to the game folder with '/'. all the paths are UTF-8 text, as git and svn write them
 struct Change
 {
 	std::string path;
@@ -57,6 +57,11 @@ class Repository
 	{
 		return tool;
 	}
+	// the folder the repository was found in: the game folder or one above it, where the commits go
+	std::filesystem::path const &Root() const
+	{
+		return root;
+	}
 	// the changes of Paths, files and folders (with a trailing '/') relative to the game folder; the files of a folder unknown to
 	// the repository each on its own. nothing, with Error, when the tool failed
 	std::optional<std::vector<Change>> Changes(std::span<std::string const> Paths, std::string &Error) const;
@@ -72,10 +77,11 @@ class Repository
 	std::optional<int> Unpushed() const;
 
   private:
-	Repository(VcsTool Tool, std::filesystem::path Folder, std::string Prefix);
+	Repository(VcsTool Tool, std::filesystem::path Folder, std::filesystem::path Root, std::string Prefix);
 
 	VcsTool tool;
 	std::filesystem::path folder; // the game folder, where the tool runs
+	std::filesystem::path root;
 	std::string prefix; // git: the game folder relative to the root of the repository, with a trailing '/', or empty
 };
 

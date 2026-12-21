@@ -16,7 +16,9 @@ http://mozilla.org/MPL/2.0/.
 #include <array>
 #include <cctype>
 #include <charconv>
+#include <chrono>
 #include <format>
+#include <fstream>
 #include <map>
 #include <set>
 #include <utility>
@@ -32,10 +34,15 @@ namespace fs = std::filesystem;
 // git asks for nothing in a terminal (a password comes from its credential helper, if from anywhere); svn is told by
 // --non-interactive
 std::array<std::pair<std::string, std::string>, 1> const kQuiet{std::pair<std::string, std::string>{"GIT_TERMINAL_PROMPT", "0"}};
+// how long a step may take before git or svn is stopped: what works in the repository on the disk, and what goes over the network
+// (a pull, a push, a commit and an update of svn). a hook, a server which doesn't answer or a passphrase asked in a window behind
+// the game would hold the window of the editor otherwise
+std::chrono::minutes constexpr kLocalTime{2};
+std::chrono::minutes constexpr kNetworkTime{15};
 
-ChildProcessRun runTool(VcsTool const tool, fs::path const &folder, std::vector<std::string> const &arguments)
+ChildProcessRun runTool(VcsTool const tool, fs::path const &folder, std::vector<std::string> const &arguments, std::chrono::milliseconds const timeout = kLocalTime)
 {
-	return RunChildProcess(tool == VcsTool::git ? "git" : "svn", arguments, folder, kQuiet);
+	return RunChildProcess(tool == VcsTool::git ? "git" : "svn", arguments, folder, kQuiet, timeout);
 }
 
 std::string trimmed(std::string_view text)
@@ -51,9 +58,30 @@ bool succeeded(ChildProcessRun const &run, std::string_view const what, std::str
 		return true;
 	if (false == run.started)
 		error = run.failure;
+	else if (run.timedOut)
+		error = std::format("{}: stopped, it didn't end in time", what);
 	else
 		error = std::format("{}: {}", what, trimmed(run.errors.empty() ? run.output : run.errors));
 	return false;
+}
+
+// the paths are UTF-8 text, as git and svn write them and the editor shows them; the file system is given them as such
+fs::path utf8Path(std::string_view const name)
+{
+	return fs::path{std::u8string{reinterpret_cast<char8_t const *>(name.data()), name.size()}};
+}
+
+std::string utf8Name(fs::path const &path)
+{
+	auto const text{path.generic_u8string()};
+	return {text.begin(), text.end()};
+}
+
+std::string lowered(std::string_view const text)
+{
+	std::string result{text};
+	std::ranges::transform(result, result.begin(), [](unsigned char const character) { return static_cast<char>(std::tolower(character)); });
+	return result;
 }
 
 std::string generic(std::string_view const text)
@@ -77,6 +105,75 @@ std::vector<std::string> withPaths(std::vector<std::string> arguments, std::span
 	arguments.insert(arguments.end(), paths.begin(), paths.end());
 	return arguments;
 }
+
+// the paths as git is to take them: as names, not patterns ("[1]" doesn't stand for "1"), in any case, as the parser gives the
+// names in lowercase and git tells the case apart, on Windows too
+std::vector<std::string> gitPathspecs(std::span<std::string const> const paths)
+{
+	std::vector<std::string> result;
+	for (auto const &path : paths)
+		result.emplace_back(":(literal,icase)" + path);
+	return result;
+}
+
+// the paths relative to a folder as its disk has them, each part found in any case: the parser gives the names in lowercase, svn
+// and a file system of Linux tell the case apart. a part which isn't there is kept as given, and so is what follows it. the
+// folders are read once for all the paths
+class DiskCase
+{
+  public:
+	explicit DiskCase(fs::path Folder) : folder{std::move(Folder)} {}
+
+	std::string Of(std::string const &path)
+	{
+		fs::path resolved;
+		auto found{true};
+		for (auto const &piece : utf8Path(withoutSlash(path)))
+		{
+			auto const name{found ? entryOf(resolved, utf8Name(piece)) : std::string{}};
+			found = false == name.empty();
+			resolved /= found ? utf8Path(name) : piece;
+		}
+		auto result{utf8Name(resolved)};
+		if (path.ends_with('/'))
+			result += '/';
+		return result;
+	}
+
+	std::vector<std::string> Of(std::span<std::string const> const paths)
+	{
+		std::vector<std::string> result;
+		for (auto const &path : paths)
+			result.emplace_back(Of(path));
+		return result;
+	}
+
+  private:
+	// the name of the entry of Parent which Name stands for, the same one before any other; empty without one
+	std::string entryOf(fs::path const &parent, std::string const &name)
+	{
+		auto &entries{listings[utf8Name(parent)]};
+		if (entries.empty())
+			entries = listing(parent);
+		if (std::ranges::find(entries, name) != entries.end())
+			return name;
+		auto const wanted{lowered(name)};
+		auto const match{std::ranges::find(entries, wanted, [](std::string const &entry) { return lowered(entry); })};
+		return match == entries.end() ? std::string{} : *match;
+	}
+
+	std::vector<std::string> listing(fs::path const &parent) const
+	{
+		std::vector<std::string> names;
+		std::error_code error;
+		for (fs::directory_iterator item{folder / parent, error}, end; item != end; item.increment(error))
+			names.emplace_back(utf8Name(item->path().filename()));
+		return names;
+	}
+
+	fs::path folder;
+	std::map<std::string, std::vector<std::string>, std::less<>> listings;
+};
 
 ChangeKind gitKind(char const index, char const tree)
 {
@@ -154,19 +251,52 @@ std::optional<ChangeKind> svnKind(std::string_view const status)
 	return std::nullopt;
 }
 
-// the files under a folder svn knows nothing of, each on its own, as git gives them
-void addFilesUnder(fs::path const &folder, std::string const &path, std::vector<Change> &changes)
+// an entry of svn status: the path, and how it changed, nothing for an entry as the repository has it (svn status --verbose)
+struct SvnEntry
 {
+	std::string path;
+	std::optional<ChangeKind> kind;
+};
+
+std::vector<SvnEntry> svnEntries(std::string_view const xml)
+{
+	std::vector<SvnEntry> result;
+	for (auto at{xml.find("<entry")}; at != std::string_view::npos; at = xml.find("<entry", at + 1))
+	{
+		auto const entry{tagAt(xml, at)};
+		auto const status{xml.find("<wc-status", at)};
+		if (status == std::string_view::npos)
+			break;
+		result.emplace_back(generic(attribute(entry, "path")), svnKind(tagAt(xml, status)));
+	}
+	return result;
+}
+
+// a change as the window lists it: a folder unknown to svn as the files under it, each on its own, as git gives them
+void addChange(fs::path const &folder, Change change, std::vector<Change> &changes)
+{
+	if (std::error_code kind; change.kind != ChangeKind::untracked || false == fs::is_directory(folder / utf8Path(change.path), kind))
+	{
+		changes.emplace_back(std::move(change));
+		return;
+	}
 	std::vector<std::string> files;
 	std::error_code error;
-	for (fs::recursive_directory_iterator item{folder / path, error}, end; item != end; item.increment(error))
+	for (fs::recursive_directory_iterator item{folder / utf8Path(change.path), error}, end; item != end; item.increment(error))
 	{
 		if (std::error_code kind; item->is_regular_file(kind))
-			files.emplace_back(item->path().lexically_relative(folder).generic_string());
+			files.emplace_back(utf8Name(item->path().lexically_relative(folder)));
 	}
 	std::ranges::sort(files);
 	for (auto &file : files)
 		changes.emplace_back(std::move(file), ChangeKind::untracked);
+}
+
+// each path once, in the order they came
+void dropRepeated(std::vector<Change> &changes)
+{
+	std::set<std::string, std::less<>> seen;
+	std::erase_if(changes, [&seen](Change const &change) { return false == seen.insert(change.path).second; });
 }
 
 // the folders above the paths, up to the game folder, which svn add --parents may have added with them
@@ -175,8 +305,8 @@ std::vector<std::string> parentsOf(std::span<std::string const> const paths)
 	std::set<std::string, std::less<>> parents;
 	for (auto const &path : paths)
 	{
-		for (auto parent{fs::path{path}.parent_path()}; false == parent.empty(); parent = parent.parent_path())
-			parents.insert(parent.generic_string());
+		for (auto parent{utf8Path(path).parent_path()}; false == parent.empty(); parent = parent.parent_path())
+			parents.insert(utf8Name(parent));
 	}
 	return {parents.begin(), parents.end()};
 }
@@ -189,7 +319,7 @@ void addStamp(Fingerprint &fingerprint, fs::path const &folder, fs::path const &
 	std::error_code error;
 	auto const size{fs::file_size(file, error)};
 	auto const time{fs::last_write_time(file, error)};
-	fingerprint.try_emplace(file.lexically_relative(folder).generic_string(), size, time);
+	fingerprint.try_emplace(utf8Name(file.lexically_relative(folder)), size, time);
 }
 
 Fingerprint fingerprintOf(fs::path const &folder, std::span<std::string const> const paths)
@@ -197,7 +327,7 @@ Fingerprint fingerprintOf(fs::path const &folder, std::span<std::string const> c
 	Fingerprint result;
 	for (auto const &path : paths)
 	{
-		auto const full{folder / withoutSlash(path)};
+		auto const full{folder / utf8Path(withoutSlash(path))};
 		std::error_code error;
 		if (fs::is_regular_file(full, error))
 			addStamp(result, folder, full);
@@ -279,19 +409,18 @@ std::vector<Change> ParseGitStatus(std::string_view const Output, std::string_vi
 std::vector<Change> ParseSvnStatus(std::string_view const Xml)
 {
 	std::vector<Change> result;
-	for (auto at{Xml.find("<entry")}; at != std::string_view::npos; at = Xml.find("<entry", at + 1))
+	for (auto &entry : svnEntries(Xml))
 	{
-		auto const entry{tagAt(Xml, at)};
-		auto const status{Xml.find("<wc-status", at)};
-		if (status == std::string_view::npos)
-			break;
-		if (auto const kind{svnKind(tagAt(Xml, status))}; kind.has_value())
-			result.emplace_back(generic(attribute(entry, "path")), *kind);
+		if (entry.kind.has_value())
+			result.emplace_back(std::move(entry.path), *entry.kind);
 	}
 	return result;
 }
 
-Repository::Repository(VcsTool const Tool, std::filesystem::path Folder, std::string Prefix) : tool{Tool}, folder{std::move(Folder)}, prefix{std::move(Prefix)} {}
+Repository::Repository(VcsTool const Tool, std::filesystem::path Folder, std::filesystem::path Root, std::string Prefix)
+    : tool{Tool}, folder{std::move(Folder)}, root{std::move(Root)}, prefix{std::move(Prefix)}
+{
+}
 
 std::optional<Repository> Repository::Find(std::filesystem::path const &GameFolder, std::string &Error)
 {
@@ -307,12 +436,12 @@ std::optional<Repository> Repository::Find(std::filesystem::path const &GameFold
 	{
 		if (std::error_code missing; fs::exists(folder / ".git", missing))
 		{
-			auto relative{game.lexically_relative(folder).generic_string()};
+			auto relative{utf8Name(game.lexically_relative(folder))};
 			relative = relative == "." ? std::string{} : relative + '/';
-			return Repository{VcsTool::git, GameFolder, std::move(relative)};
+			return Repository{VcsTool::git, GameFolder, folder, std::move(relative)};
 		}
 		if (std::error_code missing; fs::is_directory(folder / ".svn", missing))
-			return Repository{VcsTool::svn, GameFolder, {}};
+			return Repository{VcsTool::svn, GameFolder, folder, {}};
 		if (folder.parent_path() == folder || folder.parent_path().empty())
 			return std::nullopt;
 		folder = folder.parent_path();
@@ -325,25 +454,34 @@ std::optional<std::vector<Change>> Repository::Changes(std::span<std::string con
 		return std::vector<Change>{};
 	if (tool == VcsTool::git)
 	{
-		auto const run{runTool(tool, folder, withPaths({"status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all"}, Paths))};
+		auto const run{runTool(tool, folder, withPaths({"status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all"}, gitPathspecs(Paths)))};
 		if (false == succeeded(run, "git status", Error))
 			return std::nullopt;
 		return ParseGitStatus(run.output, prefix);
 	}
 	std::vector<std::string> paths;
+	DiskCase cases{folder};
 	for (auto const &path : Paths)
-		paths.emplace_back(withoutSlash(path));
-	auto const run{runTool(tool, folder, withPaths({"status", "--xml", "--non-interactive"}, paths))};
+		paths.emplace_back(withoutSlash(cases.Of(path)));
+	// verbose: every entry svn knows is in the answer, as it is or changed
+	auto const run{runTool(tool, folder, withPaths({"status", "--xml", "--verbose", "--non-interactive"}, paths))};
 	if (false == succeeded(run, "svn status", Error))
 		return std::nullopt;
+	std::set<std::string, std::less<>> known;
 	std::vector<Change> changes;
-	for (auto &change : ParseSvnStatus(run.output))
+	for (auto &entry : svnEntries(run.output))
 	{
-		if (std::error_code kind; change.kind == ChangeKind::untracked && fs::is_directory(folder / change.path, kind))
-			addFilesUnder(folder, change.path, changes);
-		else
-			changes.emplace_back(std::move(change));
+		known.insert(lowered(entry.path));
+		if (entry.kind.has_value())
+			addChange(folder, Change{std::move(entry.path), *entry.kind}, changes);
 	}
+	// a path in a folder svn doesn't know either isn't in its answer at all: what the disk has of it is new
+	for (auto const &path : paths)
+	{
+		if (std::error_code missing; false == known.contains(lowered(path)) && fs::exists(folder / utf8Path(path), missing))
+			addChange(folder, Change{path, ChangeKind::untracked}, changes);
+	}
+	dropRepeated(changes);
 	return changes;
 }
 
@@ -361,13 +499,16 @@ bool Repository::Commit(std::span<Change const> const Selected, std::string_view
 	{
 		// the new files and the deletions go to the index with the changes, then only these paths are committed, whatever else
 		// the index holds
-		return succeeded(runTool(tool, folder, withPaths({"add", "--all"}, paths)), "git add", Error) &&
-		       succeeded(runTool(tool, folder, withPaths({"commit", "--quiet", "-m", std::string{Message}}, paths)), "git commit", Error);
+		auto const pathspecs{gitPathspecs(paths)};
+		return succeeded(runTool(tool, folder, withPaths({"add", "--all"}, pathspecs)), "git add", Error) &&
+		       succeeded(runTool(tool, folder, withPaths({"commit", "--quiet", "-m", std::string{Message}}, pathspecs)), "git commit", Error);
 	}
-	auto const untracked{pathsOf(Selected, ChangeKind::untracked)};
+	DiskCase cases{folder};
+	paths = cases.Of(paths);
+	auto const untracked{cases.Of(pathsOf(Selected, ChangeKind::untracked))};
 	if (false == untracked.empty() && false == succeeded(runTool(tool, folder, withPaths({"add", "--parents", "--quiet", "--non-interactive"}, untracked)), "svn add", Error))
 		return false;
-	if (auto const deleted{pathsOf(Selected, ChangeKind::deleted)}; false == deleted.empty() && false == succeeded(runTool(tool, folder, withPaths({"delete", "--quiet", "--non-interactive"}, deleted)), "svn delete", Error))
+	if (auto const deleted{cases.Of(pathsOf(Selected, ChangeKind::deleted))}; false == deleted.empty() && false == succeeded(runTool(tool, folder, withPaths({"delete", "--quiet", "--non-interactive"}, deleted)), "svn delete", Error))
 		return false;
 	// the folders svn add put in with the files go into the commit with them
 	if (auto const parents{parentsOf(untracked)}; false == parents.empty())
@@ -381,17 +522,48 @@ bool Repository::Commit(std::span<Change const> const Selected, std::string_view
 				paths.emplace_back(change.path);
 		}
 	}
-	return succeeded(runTool(tool, folder, withPaths({"commit", "--quiet", "--non-interactive", "-m", std::string{Message}}, paths)), "svn commit", Error);
+	// the message goes in a file read as UTF-8: svn on Windows reads its arguments in a code page of its own, and would garble the
+	// Polish letters. the file is in the administrative folder of the working copy, named from the game folder: its path holds
+	// nothing beyond ASCII, whoever the user is
+	std::error_code error;
+	auto const file{root / ".svn" / "tmp" / "eu07-commit-message.txt"};
+	fs::create_directories(file.parent_path(), error);
+	std::ofstream{file, std::ios::binary | std::ios::trunc}.write(Message.data(), static_cast<std::streamsize>(Message.size()));
+	auto const named{utf8Name(file.lexically_relative(fs::weakly_canonical(fs::absolute(folder, error), error)))};
+	auto const committed{succeeded(runTool(tool, folder, withPaths({"commit", "--quiet", "--non-interactive", "--encoding", "UTF-8", "-F", named}, paths), kNetworkTime), "svn commit", Error)};
+	fs::remove(file, error);
+	return committed;
 }
 
 bool Repository::Pull(std::span<std::string const> const Paths, std::string &Error) const
 {
 	if (tool == VcsTool::git)
-		return succeeded(runTool(tool, folder, {"pull", "--ff-only", "--quiet"}), "git pull", Error);
-	std::vector<std::string> paths;
+	{
+		// without autostash, whatever the settings of the user: git would put a change not committed back over what came in, with
+		// the markers of a conflict in the scenery file. so it refuses, and the file stays as it was
+		return succeeded(runTool(tool, folder, {"pull", "--ff-only", "--no-autostash", "--quiet"}, kNetworkTime), "git pull", Error);
+	}
+	// the folders holding the files of the scenery, with their files: a file added beside them (an include) comes in with them,
+	// while svn updates only what it is given. the folders the scenery has whole come in with all they hold
+	DiskCase cases{folder};
+	std::set<std::string, std::less<>> parents;
+	std::vector<std::string> folders;
 	for (auto const &path : Paths)
-		paths.emplace_back(withoutSlash(path));
-	return succeeded(runTool(tool, folder, withPaths({"update", "--quiet", "--non-interactive", "--accept", "postpone"}, paths)), "svn update", Error);
+	{
+		auto const resolved{cases.Of(path)};
+		if (resolved.ends_with('/'))
+			folders.emplace_back(withoutSlash(resolved));
+		else if (auto const parent{utf8Name(utf8Path(resolved).parent_path())}; parent.empty())
+			parents.insert(".");
+		else
+			parents.insert(parent);
+	}
+	std::vector<std::string> const holding{parents.begin(), parents.end()};
+	std::vector<std::string> const update{"update", "--quiet", "--non-interactive", "--accept", "postpone"};
+	auto withFiles{update};
+	withFiles.insert(withFiles.end(), {"--depth", "files"});
+	return (holding.empty() || succeeded(runTool(tool, folder, withPaths(withFiles, holding), kNetworkTime), "svn update", Error)) &&
+	       (folders.empty() || succeeded(runTool(tool, folder, withPaths(update, folders), kNetworkTime), "svn update", Error));
 }
 
 bool Repository::Push(std::string &Error) const
@@ -401,7 +573,7 @@ bool Repository::Push(std::string &Error) const
 	std::vector<std::string> arguments{"push", "--quiet"};
 	if (false == Unpushed().has_value())
 		arguments.insert(arguments.end(), {"--set-upstream", "origin", "HEAD"});
-	return succeeded(runTool(tool, folder, arguments), "git push", Error);
+	return succeeded(runTool(tool, folder, arguments, kNetworkTime), "git push", Error);
 }
 
 std::optional<int> Repository::Unpushed() const
@@ -436,10 +608,11 @@ Status Pull(std::filesystem::path const &GameFolder, std::span<std::string const
 	auto status{opened(GameFolder)};
 	if (false == status.repository.has_value())
 		return status;
-	auto const before{fingerprintOf(GameFolder, Paths)};
+	auto const paths{DiskCase{GameFolder}.Of(Paths)};
+	auto const before{fingerprintOf(GameFolder, paths)};
 	std::string error;
 	status.repository->Pull(Paths, error);
-	status.updated = differences(before, fingerprintOf(GameFolder, Paths));
+	status.updated = differences(before, fingerprintOf(GameFolder, DiskCase{GameFolder}.Of(Paths)));
 	readChanges(status, Paths);
 	if (false == error.empty())
 		status.error = std::move(error);

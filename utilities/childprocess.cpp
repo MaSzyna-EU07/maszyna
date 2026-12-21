@@ -17,9 +17,11 @@ http://mozilla.org/MPL/2.0/.
 
 #ifdef _WIN32
 #include <windows.h>
+#include <atomic>
 #include <thread>
 #else
 #include <cerrno>
+#include <csignal>
 #include <cstring>
 #include <fcntl.h>
 #include <poll.h>
@@ -65,10 +67,15 @@ class OwnedHandle
 	HANDLE handle{nullptr};
 };
 
-// as the names of the files are given to the system elsewhere: from the code page of this process
+// UTF-8 text as the system takes it
 std::wstring wide(std::string_view const text)
 {
-	return std::filesystem::path{std::string{text}}.wstring();
+	if (text.empty())
+		return {};
+	auto const size{MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), nullptr, 0)};
+	std::wstring result(static_cast<std::size_t>(std::max(size, 0)), L'\0');
+	MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), result.data(), size);
+	return result;
 }
 
 // an argument of the command line as the C runtime of the program splits it: quoted when it has to be, the backslashes before
@@ -133,10 +140,59 @@ std::string readAll(HANDLE const pipe)
 	return result;
 }
 
+// a pipe read by a thread of its own, so that the program never waits on a full one
+struct PipeReader
+{
+	std::string text;
+	std::atomic<bool> done{false};
+	std::jthread thread;
+
+	void Start(HANDLE const pipe)
+	{
+		thread = std::jthread{[this, pipe]() {
+			text = readAll(pipe);
+			done = true;
+		}};
+	}
+	// a program the one run started and left running may hold the pipe: its read is let go
+	void Finish()
+	{
+		for (auto attempt{0}; attempt < 100 && false == done; ++attempt)
+			std::this_thread::sleep_for(std::chrono::milliseconds{20});
+		while (false == done)
+		{
+			CancelSynchronousIo(thread.native_handle());
+			std::this_thread::sleep_for(std::chrono::milliseconds{10});
+		}
+		thread.join();
+	}
+};
+
+// what the program writes, until it ends; past the timeout its job (it and the programs it started) is stopped
+void readUntilEnd(ChildProcessRun &result, std::array<HANDLE, 2> const pipes, HANDLE const process, HANDLE const job, std::chrono::milliseconds const timeout)
+{
+	PipeReader output;
+	PipeReader errors;
+	output.Start(pipes[0]);
+	errors.Start(pipes[1]);
+	auto const limit{timeout.count() > 0 ? static_cast<DWORD>(std::min<long long>(timeout.count(), INFINITE - 1)) : INFINITE};
+	if (WaitForSingleObject(process, limit) == WAIT_TIMEOUT)
+	{
+		result.timedOut = true;
+		if (job == nullptr || FALSE == TerminateJobObject(job, 1))
+			TerminateProcess(process, 1);
+		WaitForSingleObject(process, INFINITE);
+	}
+	output.Finish();
+	errors.Finish();
+	result.output = std::move(output.text);
+	result.errors = std::move(errors.text);
+}
+
 } // namespace
 
 ChildProcessRun RunChildProcess(std::string_view const Program, std::span<std::string const> const Arguments, std::filesystem::path const &Folder,
-                                std::span<std::pair<std::string, std::string> const> const Environment)
+                                std::span<std::pair<std::string, std::string> const> const Environment, std::chrono::milliseconds const Timeout)
 {
 	ChildProcessRun result;
 	SECURITY_ATTRIBUTES inherited{sizeof(SECURITY_ATTRIBUTES), nullptr, TRUE};
@@ -177,9 +233,10 @@ ChildProcessRun RunChildProcess(std::string_view const Program, std::span<std::s
 	auto environment{environmentBlock(Environment)};
 	auto const folder{Folder.wstring()};
 	PROCESS_INFORMATION created{};
+	// started suspended, so that it is in its job before it can start anything
 	auto const made{UpdateProcThreadAttribute(attributes, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, handles.data(), sizeof(HANDLE) * handles.size(), nullptr, nullptr) &&
-	                CreateProcessW(nullptr, command.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT | EXTENDED_STARTUPINFO_PRESENT, environment.data(),
-	                               folder.empty() ? nullptr : folder.c_str(), &startup.StartupInfo, &created)};
+	                CreateProcessW(nullptr, command.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT | EXTENDED_STARTUPINFO_PRESENT | CREATE_SUSPENDED,
+	                               environment.data(), folder.empty() ? nullptr : folder.c_str(), &startup.StartupInfo, &created)};
 	auto const error{GetLastError()};
 	DeleteProcThreadAttributeList(attributes);
 	// the program has its own handles of the ends it writes to: the reads end once it closes them
@@ -192,13 +249,12 @@ ChildProcessRun RunChildProcess(std::string_view const Program, std::span<std::s
 		return result;
 	}
 	OwnedHandle const process{created.hProcess};
-	CloseHandle(created.hThread);
+	OwnedHandle const thread{created.hThread};
+	OwnedHandle const job{CreateJobObjectW(nullptr, nullptr)};
+	auto const inJob{job.Get() != nullptr && AssignProcessToJobObject(job.Get(), process.Get())};
+	ResumeThread(thread.Get());
 	result.started = true;
-	{
-		std::jthread const errors{[&result, &errorsRead]() { result.errors = readAll(errorsRead.Get()); }};
-		result.output = readAll(outputRead.Get());
-	}
-	WaitForSingleObject(process.Get(), INFINITE);
+	readUntilEnd(result, {outputRead.Get(), errorsRead.Get()}, process.Get(), inJob ? job.Get() : nullptr, Timeout);
 	if (DWORD code{0}; GetExitCodeProcess(process.Get(), &code))
 		result.exitCode = static_cast<int>(code);
 	return result;
@@ -234,6 +290,21 @@ std::vector<char *> pointersTo(std::vector<std::string> &strings)
 	return result;
 }
 
+// a pipe whose ends no program started by this process gets, unless it is given them: another program started at the same time
+// would hold the end written to, and its read would last as long as that program
+bool pipeOfItsOwn(std::array<int, 2> &ends)
+{
+#ifdef __linux__
+	return pipe2(ends.data(), O_CLOEXEC) == 0;
+#else
+	if (pipe(ends.data()) != 0)
+		return false;
+	fcntl(ends[0], F_SETFD, FD_CLOEXEC);
+	fcntl(ends[1], F_SETFD, FD_CLOEXEC);
+	return true;
+#endif
+}
+
 // what came into a pipe poll() found ready; once it's closed it's left out of the next polls, and Open counts it off
 void readReady(pollfd &pipe, std::string &target, std::array<char, 4096> &buffer, int &open)
 {
@@ -251,30 +322,58 @@ void readReady(pollfd &pipe, std::string &target, std::array<char, 4096> &buffer
 	--open;
 }
 
-// both pipes read until the program closes them, so it never waits on a full one
-void readBoth(int const output, int const errors, ChildProcessRun &result)
+// both pipes read until the program closes them, so it never waits on a full one. past the timeout its process group (it and
+// the programs it started) is killed, and what is left is read for a while more
+struct PipeReading
 {
-	std::array pipes{pollfd{output, POLLIN, 0}, pollfd{errors, POLLIN, 0}};
-	std::array<char, 4096> buffer{};
-	auto open{2};
-	while (open > 0)
+	ChildProcessRun &result;
+	pid_t child;
+	std::chrono::milliseconds timeout;
+	std::chrono::steady_clock::time_point deadline{std::chrono::steady_clock::now() + timeout};
+
+	int Wait() const
 	{
-		if (poll(pipes.data(), pipes.size(), -1) < 0 && errno != EINTR)
-			return;
-		readReady(pipes[0], result.output, buffer, open);
-		readReady(pipes[1], result.errors, buffer, open);
+		if (result.timedOut)
+			return 2000;
+		if (timeout.count() <= 0)
+			return -1;
+		auto const left{std::chrono::duration_cast<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now()).count()};
+		return static_cast<int>(std::clamp<long long>(left, 0, 1000 * 60 * 60));
 	}
-}
+
+	void Read(int const output, int const errors)
+	{
+		std::array pipes{pollfd{output, POLLIN, 0}, pollfd{errors, POLLIN, 0}};
+		std::array<char, 4096> buffer{};
+		auto open{2};
+		while (open > 0)
+		{
+			auto const ready{poll(pipes.data(), pipes.size(), Wait())};
+			if (ready < 0 && errno != EINTR)
+				return;
+			if (ready == 0 && result.timedOut)
+				return;
+			if (ready == 0)
+			{
+				result.timedOut = true;
+				kill(-child, SIGKILL);
+				continue;
+			}
+			readReady(pipes[0], result.output, buffer, open);
+			readReady(pipes[1], result.errors, buffer, open);
+		}
+	}
+};
 
 } // namespace
 
 ChildProcessRun RunChildProcess(std::string_view const Program, std::span<std::string const> const Arguments, std::filesystem::path const &Folder,
-                                std::span<std::pair<std::string, std::string> const> const Environment)
+                                std::span<std::pair<std::string, std::string> const> const Environment, std::chrono::milliseconds const Timeout)
 {
 	ChildProcessRun result;
 	std::array output{-1, -1};
 	std::array errors{-1, -1};
-	if (pipe(output.data()) != 0 || pipe(errors.data()) != 0)
+	if (false == pipeOfItsOwn(output) || false == pipeOfItsOwn(errors))
 	{
 		result.failure = std::format("no pipe for {}: {}", Program, std::strerror(errno));
 		for (auto const end : {output[0], output[1], errors[0], errors[1]})
@@ -302,6 +401,20 @@ ChildProcessRun RunChildProcess(std::string_view const Program, std::span<std::s
 		spawned = ENOTSUP;
 #endif
 	}
+	// a session of its own, without the terminal the editor may have been started from (ssh would ask for a passphrase there), and
+	// with it a process group of its own, so that a timeout stops the programs it started with it
+	posix_spawnattr_t attributes;
+	posix_spawnattr_init(&attributes);
+#ifdef POSIX_SPAWN_SETSID
+	short flags{POSIX_SPAWN_SETSID};
+#else
+	short flags{POSIX_SPAWN_SETPGROUP};
+	posix_spawnattr_setpgroup(&attributes, 0);
+#endif
+#ifdef __APPLE__
+	flags |= POSIX_SPAWN_CLOEXEC_DEFAULT;
+#endif
+	posix_spawnattr_setflags(&attributes, flags);
 	std::vector<std::string> strings{std::string{Program}};
 	strings.insert(strings.end(), Arguments.begin(), Arguments.end());
 	auto argv{pointersTo(strings)};
@@ -309,7 +422,8 @@ ChildProcessRun RunChildProcess(std::string_view const Program, std::span<std::s
 	auto envp{pointersTo(variables)};
 	pid_t child{0};
 	if (spawned == 0)
-		spawned = posix_spawnp(&child, strings.front().c_str(), &actions, nullptr, argv.data(), envp.data());
+		spawned = posix_spawnp(&child, strings.front().c_str(), &actions, &attributes, argv.data(), envp.data());
+	posix_spawnattr_destroy(&attributes);
 	posix_spawn_file_actions_destroy(&actions);
 	close(output[1]);
 	close(errors[1]);
@@ -321,7 +435,8 @@ ChildProcessRun RunChildProcess(std::string_view const Program, std::span<std::s
 		return result;
 	}
 	result.started = true;
-	readBoth(output[0], errors[0], result);
+	PipeReading reading{result, child, Timeout};
+	reading.Read(output[0], errors[0]);
 	close(output[0]);
 	close(errors[0]);
 	int status{0};

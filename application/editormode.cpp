@@ -3736,6 +3736,12 @@ bool editor_mode::save()
         return false;
     }
     // the files a pull changed are read only by opening the scenery again: saved now, it would write over them as it holds them
+    if (repositoryWindow.step == RepositoryStep::pull && repositoryWindow.pending.valid())
+    {
+        ui()->set_status(STR("A pull runs: wait for it to end before saving."), true);
+        WriteLog("Editor: not saved, a pull runs", logtype::generic);
+        return false;
+    }
     if (repositoryWindow.reloadNeeded)
     {
         ui()->set_status(STR("A pull changed the files of the scenery: open it again before saving, or the save would undo what came in."), true);

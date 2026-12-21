@@ -1348,6 +1348,9 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// the paths of the scenery, its files and the folders it has whole, as the repository is asked about them
 	std::vector<std::string> repositoryPaths() const;
 	void renderRepositoryButtons();
+	void renderRepositoryReload();
+	// git: the repository is the game folder, not one above it which holds more (pull and push work on all of it)
+	bool repositoryOwn() const;
 	std::string repositorySuggestion() const;
 	// the settings of the orthophoto: their window open, the frame they were last drawn in
 	bool m_orthophoto_window{false};
