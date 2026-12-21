@@ -121,6 +121,19 @@ class PlacementPause {
   private:
 	std::optional<scenery_placement> paused;
 };
+// the reverse of a pause: a placement kept from the load set again for as long as the object lives, where none is set already, and
+// taken away after it. for what is made of the points of a scenery read onto a body after its load, such as the spans and the parts
+// the catenary of its files makes as the temperature or the wind moves them; nothing with no placement given
+class PlacementResume {
+  public:
+	explicit PlacementResume(std::optional<scenery_placement> const &Placement);
+	~PlacementResume();
+	PlacementResume(PlacementResume const &) = delete;
+	PlacementResume &operator=(PlacementResume const &) = delete;
+
+  private:
+	bool resumed{false};
+};
 
 // where a scenery without a georeference goes on the fictional planet: its zero at the centre of Poland, with the north of the scenery
 // the north of the planet, so the sun and the moon are those of the plane (cSun and cMoon are set to 19 E, 52 N there)

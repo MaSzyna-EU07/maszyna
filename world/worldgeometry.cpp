@@ -267,6 +267,16 @@ double height_above_body(glm::dvec3 const &Point) {
 	return glm::dot(Point - ground, body.up(ground));
 }
 
+glm::dmat3 PlanAxes(glm::dvec3 const &Point) {
+	auto const &body{current_body()};
+	if (!body.curved())
+		return glm::dmat3{1.0};
+	auto const up{body.up(Point)};
+	auto const ahead{plan_world_vector(glm::dvec3{0.0, 0.0, 1.0})};
+	auto const north{glm::normalize(ahead - up * glm::dot(ahead, up))};
+	return glm::dmat3{glm::cross(up, north), up, north};
+}
+
 bool curved_here() {
 	return t_view == nullptr && current_body().curved();
 }

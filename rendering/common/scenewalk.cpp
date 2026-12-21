@@ -3334,11 +3334,11 @@ void scene_walk::Render_Alpha(TTraction *Traction)
 	// the spans of a catenary type show no ice: the line shader would thicken their solids and leave them without their material
 	icestate.weather = icestate.weather && false == static_cast<bool>(Traction->m_catenaryspan);
 	icestate.colour_pass = (m_renderpass.draw_mode == rendermode::color);
-	icestate.across = (swayaxis.x != 0.0) || (swayaxis.z != 0.0);
+	icestate.across = (swayaxis != glm::dvec3{0.0});
 	icestate.projection_y = m_renderpass.pass_camera.projection()[1][1];
 	icestate.target_height = Global.gfx_buffer_size().y;
 	auto const wireice{gfx::wire_ice_plan(icestate)};
-	model_ubs.param[1] = glm::vec4(static_cast<float>(swayaxis.x), static_cast<float>(swayaxis.z), static_cast<float>(Traction->sway()), wireice.thickness);
+	model_ubs.param[1] = glm::vec4(gfx::WireSwayParam(swayaxis, Traction->sway()), wireice.thickness);
 	model_ubs.param[2] = wireice.kinds_mm;
 
 	// up close a span drawn by the type of the catenary has solids: the wires and ropes in their real thickness and the fittings.

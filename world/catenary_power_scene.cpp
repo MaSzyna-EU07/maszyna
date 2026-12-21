@@ -203,8 +203,8 @@ catenary_power::span_input span_branch( TTraction const &span, span_numbers cons
     catenary_power::span_input input;
     input.power = span.asPowerSupplyName;
     input.chain = number_of( owners, &span );
-    copy_point( span.pPoint1, input.ends[ 0 ] );
-    copy_point( span.pPoint2, input.ends[ 1 ] );
+    copy_point( span.SceneryPoint( 0 ), input.ends[ 0 ] );
+    copy_point( span.SceneryPoint( 1 ), input.ends[ 1 ] );
     for( int end = 0; end < 2; ++end ) {
         if( auto const found { index.find( span.hvNext[ end ] ) }; span.hvNext[ end ] != nullptr && found != index.end() ) {
             input.next[ end ] = found->second;
@@ -222,7 +222,7 @@ catenary_power::span_input span_branch( TTraction const &span, span_numbers cons
     // izolator sekcyjny w środku przęsła: przerwa w przewodach jezdnych jako część długości (w planie)
     double from;
     double to;
-    if( auto const plan { std::hypot( span.pPoint2.x - span.pPoint1.x, span.pPoint2.z - span.pPoint1.z ) }; plan > 1e-3 && catenary_span_contact_gap( span, from, to ) ) {
+    if( auto const plan { std::hypot( span.SceneryPoint( 1 ).x - span.SceneryPoint( 0 ).x, span.SceneryPoint( 1 ).z - span.SceneryPoint( 0 ).z ) }; plan > 1e-3 && catenary_span_contact_gap( span, from, to ) ) {
         input.gap[ 0 ] = std::clamp( from / plan, 0.0, 1.0 );
         input.gap[ 1 ] = std::clamp( to / plan, 0.0, 1.0 );
     }

@@ -141,7 +141,12 @@ TTraction::Load( cParser *parser, glm::dvec3 const &pOrigin ) {
     fHeightDifference = ( pPoint3.y - pPoint1.y + pPoint4.y - pPoint2.y ) * 0.5 - minheight;
     auto const segmentlength { parser->getToken<double>() };
     iNumSections = segmentlength != 0.0 ? static_cast<int>(glm::length(pPoint1 - pPoint2) / segmentlength) : 0;
-    // world.planet: the points onto the body, once the heights and the sections are taken from the scenery
+    // world.planet: the points onto the body, once the heights and the sections are taken from the scenery. the points of the scenery
+    // stay with the span for the catenary, which works out its spans in the axes of the scenery
+    m_scenery.reset();
+    if( auto const *placement { world_geometry::current_scenery_placement() }; placement != nullptr ) {
+        m_scenery = std::make_shared<scenery_axes const>( scenery_axes { { pPoint1, pPoint2, pPoint3, pPoint4 }, placement->place( pPoint1 ), placement->frame( pPoint1 ) } );
+    }
     pPoint1 = world_geometry::scenery_point( pPoint1 );
     pPoint2 = world_geometry::scenery_point( pPoint2 );
     pPoint3 = world_geometry::scenery_point( pPoint3 );
@@ -171,6 +176,25 @@ TTraction::Load( cParser *parser, glm::dvec3 const &pOrigin ) {
 
     // calculate traction location
     location( glm::mix( pPoint2, pPoint1, 0.5 ) );
+}
+
+glm::dvec3 const &
+TTraction::SceneryPoint( int const Index ) const {
+
+    if( m_scenery ) { return m_scenery->points[ static_cast<std::size_t>( Index ) ]; }
+    switch( Index ) {
+        case 0: { return pPoint1; }
+        case 1: { return pPoint2; }
+        case 2: { return pPoint3; }
+        default: { return pPoint4; }
+    }
+}
+
+glm::dvec3
+TTraction::SceneryToWorld( glm::dvec3 const &Point ) const {
+
+    if( false == static_cast<bool>( m_scenery ) ) { return Point; }
+    return m_scenery->origin + m_scenery->frame * ( Point - m_scenery->points[ 0 ] );
 }
 
 // retrieves list of the track's end points
@@ -463,12 +487,19 @@ void TTraction::resway_all() {
     }
 }
 
-glm::dvec3 TTraction::sway_axis() const {
+glm::dvec3 TTraction::planAcross() const {
 
-    auto const along { glm::dvec2 { pPoint2.x - pPoint1.x, pPoint2.z - pPoint1.z } };
+    // the span in the plan: on a curved body its world y is far from the vertical (world.planet), on the plane the plan is the world
+    auto const span { world_geometry::plan_vector( pPoint2 - pPoint1 ) };
+    auto const along { glm::dvec2 { span.x, span.z } };
     auto const length { glm::length( along ) };
     if( length < 0.01 ) { return glm::dvec3 { 0.0 }; }
     return glm::dvec3 { -along.y / length, 0.0, along.x / length };
+}
+
+glm::dvec3 TTraction::sway_axis() const {
+
+    return world_geometry::plan_world_vector( planAcross() );
 }
 
 double TTraction::sway() const {
@@ -477,10 +508,12 @@ double TTraction::sway() const {
     // the spans of a catenary type stand still: their solids are drawn by a material which doesn't move them, and a straight contact
     // wire has no points between the supports to bend at
     if( ( false == settings.enabled ) || ( false == settings.wire_wind ) || EditorModeFlag || m_catenaryspan ) { return 0.0; }
-    auto const axis { sway_axis() };
+    // the wind is in the axes of the scenery, those of the plan
+    auto const axis { planAcross() };
     auto const wind { simulation::Environment.wind() };
     auto const across { wind.x * axis.x + wind.z * axis.z };
-    auto const length { std::hypot( pPoint2.x - pPoint1.x, pPoint2.z - pPoint1.z ) };
+    auto const span { world_geometry::plan_vector( pPoint2 - pPoint1 ) };
+    auto const length { std::hypot( span.x, span.z ) };
     auto const &snow { simulation::Environment.weather().snow() };
     return weather_physics::wire_sway(
         settings, length, across, snow.wire_ice(),

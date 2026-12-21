@@ -194,6 +194,19 @@ PlacementPause::~PlacementPause() {
 	}
 }
 
+PlacementResume::PlacementResume(std::optional<scenery_placement> const &Placement) {
+	if (Placement.has_value() && current_scenery_placement() == nullptr) {
+		set_scenery_placement(*Placement);
+		resumed = true;
+	}
+}
+
+PlacementResume::~PlacementResume() {
+	if (resumed) {
+		clear_scenery_placement();
+	}
+}
+
 placement DefaultAnchor() {
 	return {defaultAnchorLatitude, defaultAnchorLongitude, 0.0, 0.0};
 }
