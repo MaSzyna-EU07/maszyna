@@ -2470,6 +2470,39 @@ bool catenary_editor::catenary_mast_face(std::string const &Mast, glm::dvec3 con
 	return found;
 }
 
+namespace
+{
+// the paths of a track: the place at the distance Axis square to the one the point is nearer to that distance than Best; true - found
+bool along_paths(TTrack *track, glm::dvec3 const &Point, double const Axis, double &best, glm::dvec3 &Place, double *Rail)
+{
+	auto found{false};
+	for (int path = 0; path < static_cast<int>(track->m_paths.size()); ++path)
+	{
+		bezier const curve{track->m_paths[path]};
+		if (geometry::plan_distance(curve.point(0.5), Point) > curve.plan_length() * 0.5 + Axis + 10.0)
+			continue;
+		auto const parameter{nearest_parameter(*track, path, Point)};
+		auto const axis{curve.point(parameter)};
+		auto const distance{geometry::plan_distance(axis, Point)};
+		// off the end of the path: the point isn't square to it
+		auto const forward{forward_at(*track, path, parameter)};
+		if ((parameter <= 1e-6 || parameter >= 1.0 - 1e-6) && std::abs(glm::dot(plan_of(Point) - plan_of(axis), forward)) > 0.05)
+			continue;
+		if (std::abs(distance - Axis) >= best)
+			continue;
+		best = std::abs(distance - Axis);
+		auto const right{right_of(forward)};
+		auto const side{glm::dot(plan_of(Point) - plan_of(axis), right) >= 0.0 ? 1.0 : -1.0};
+		auto const at{plan_of(axis) + right * side * Axis};
+		Place = {at.x, Point.y, at.y};
+		if (Rail != nullptr)
+			*Rail = axis.y + kRailTop;
+		found = true;
+	}
+	return found;
+}
+} // namespace
+
 bool catenary_editor::catenary_along_track(glm::dvec3 const &Point, double const Axis, glm::dvec3 &Place, double *Rail) const
 {
 	// of the tracks near, the one the point is nearest to the wanted distance from: the same track as before, also over its joints
@@ -2479,29 +2512,8 @@ bool catenary_editor::catenary_along_track(glm::dvec3 const &Point, double const
 	{
 		if (track == nullptr || track->m_editorremoved || track->m_paths.empty())
 			continue;
-		for (int path = 0; path < static_cast<int>(track->m_paths.size()); ++path)
-		{
-			bezier const curve{track->m_paths[path]};
-			if (geometry::plan_distance(curve.point(0.5), Point) > curve.plan_length() * 0.5 + Axis + 10.0)
-				continue;
-			auto const parameter{nearest_parameter(*track, path, Point)};
-			auto const axis{curve.point(parameter)};
-			auto const distance{geometry::plan_distance(axis, Point)};
-			// off the end of the path: the point isn't square to it
-			auto const forward{forward_at(*track, path, parameter)};
-			if ((parameter <= 1e-6 || parameter >= 1.0 - 1e-6) && std::abs(glm::dot(plan_of(Point) - plan_of(axis), forward)) > 0.05)
-				continue;
-			if (std::abs(distance - Axis) >= best)
-				continue;
-			best = std::abs(distance - Axis);
-			auto const right{right_of(forward)};
-			auto const side{glm::dot(plan_of(Point) - plan_of(axis), right) >= 0.0 ? 1.0 : -1.0};
-			auto const at{plan_of(axis) + right * side * Axis};
-			Place = {at.x, Point.y, at.y};
-			if (Rail != nullptr)
-				*Rail = axis.y + kRailTop;
+		if (along_paths(track, Point, Axis, best, Place, Rail))
 			found = true;
-		}
 	}
 	return found && best < 10.0;
 }
