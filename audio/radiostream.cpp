@@ -803,7 +803,7 @@ void radio_stream::open(std::string const &Url)
 		m_state = state::connecting;
 	}
 	m_worker.finished = std::make_shared<std::atomic<bool>>(false);
-	m_worker.thread = std::jthread{[this](std::stop_token Stoptoken, std::string Address, std::uint32_t const Workergeneration, std::shared_ptr<std::atomic<bool>> Finished) { run(std::move(Stoptoken), std::move(Address), Workergeneration, std::move(Finished)); },
+	m_worker.thread = std::jthread{[this](std::stop_token Stoptoken, std::string const &Address, std::uint32_t const Workergeneration, std::shared_ptr<std::atomic<bool>> Finished) { run(std::move(Stoptoken), Address, Workergeneration, std::move(Finished)); },
 	                               Url, generation, m_worker.finished};
 }
 
