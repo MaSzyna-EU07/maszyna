@@ -3610,7 +3610,7 @@ std::vector<std::pair<double, std::string>> drop_kinds(catenary::cantilever_cata
 			kinds.emplace_back(pole.length, name);
 	std::ranges::sort(kinds);
 	if (false == Shortest && fits)
-		kinds.insert(kinds.begin(), {Own.length, PoleType});
+		kinds.emplace(kinds.begin(), Own.length, PoleType);
 	if (kinds.empty())
 		kinds.emplace_back(Own.length, PoleType);
 	return kinds;
