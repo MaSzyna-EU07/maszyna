@@ -294,8 +294,7 @@ std::optional<double> read_legacy(std::istream &Input) {
 namespace {
 
 std::optional<double> read_legacy_file(std::filesystem::path const &Path) {
-	std::error_code error;
-	if (false == std::filesystem::is_regular_file(Path, error))
+	if (std::error_code error; false == std::filesystem::is_regular_file(Path, error))
 		return std::nullopt;
 	std::ifstream input{Path, std::ios::binary};
 	if (false == input.is_open())
@@ -376,8 +375,7 @@ store &states() {
 	}
 	static store odometers = [] {
 		store result;
-		std::ifstream input{file(), std::ios::binary};
-		if (input.is_open()) {
+		if (std::ifstream input{file(), std::ios::binary}; input.is_open()) {
 			auto const count{result.read(input)};
 			WriteLog(std::format("Odometer states of {} vehicles read from \"{}\"", count, file().string()));
 		}
