@@ -546,9 +546,10 @@ using enum SpeedPointFlag;
         {
             // otherwise add it
             TableAddNew();
+            auto const joinedDirection{state.lastDirection > 0 ? state.track->iPrevDirection : state.track->iNextDirection};
             sSpeedTable[iLast].Set(tLast,
                                    state.currentDistance - state.trackLength, // by now the current distance points to beginning of next track
-                                   (state.lastDirection > 0 ? state.track->iPrevDirection : state.track->iNextDirection) ? enabled : enabled | reverse);
+                                   joinedDirection ? enabled : enabled | reverse);
             sSpeedTable[ iLast ].LimitCurve( curveSpeedLimit( *tLast ) );
         }
     }
