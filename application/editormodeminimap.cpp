@@ -417,8 +417,7 @@ void minimap_tool::draw_map_scale(map_frame const &Frame) const
 {
 	auto *drawlist{Frame.drawlist};
 	auto metres{100.0 * m_scale};
-	auto const magnitude{std::pow(10.0, std::floor(std::log10(metres)))};
-	if (metres / magnitude >= 5.0)
+	if (auto const magnitude{std::pow(10.0, std::floor(std::log10(metres)))}; metres / magnitude >= 5.0)
 		metres = 5.0 * magnitude;
 	else if (metres / magnitude >= 2.0)
 		metres = 2.0 * magnitude;

@@ -631,9 +631,8 @@ void editor_mode::drives_deleted(std::vector<TTrack *> const &Switches)
 	std::map<std::string, bool, std::less<>> beds;
 	for (auto const &standing : standing_templates([](std::string const &) { return true; }))
 	{
-		auto const &name{standing.values[0]};
 		// named by a single switch, it's this switch's alone; a switch named <name>a beside it may be another single one
-		if (named(name))
+		if (auto const &name{standing.values[0]}; named(name))
 		{
 			if (stands(name))
 				continue;
