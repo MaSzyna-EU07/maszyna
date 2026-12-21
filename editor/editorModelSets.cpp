@@ -217,8 +217,12 @@ std::string editorModelSets::unique_name(std::string const &Base, int const Igno
 		return std::ranges::any_of(m_sets, [&](auto const &Set) { return Set.id != IgnoreId && Set.name == Name; });
 	};
 	auto name = base;
-	for (int suffix = 2; taken(name); ++suffix)
+	int suffix{2};
+	while (taken(name))
+	{
 		name = std::format("{} {}", base, suffix);
+		++suffix;
+	}
 	return name;
 }
 

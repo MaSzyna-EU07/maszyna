@@ -206,26 +206,20 @@ std::vector<std::string> tokenize(std::string const &Text)
 			token.clear();
 		}
 	};
-	for (std::size_t idx = 0; idx < Text.size(); ++idx)
+	std::size_t idx{0};
+	while (idx < Text.size())
 	{
 		if (Text.compare(idx, 2, "//") == 0)
 		{
 			flush();
-			idx = Text.find('\n', idx);
-			if (idx == std::string::npos)
-			{
-				break;
-			}
+			// to the end of the line, or past the end of the text when it has none
+			idx = std::min(Text.find('\n', idx), Text.size());
 		}
 		else if (Text.compare(idx, 2, "/*") == 0)
 		{
 			flush();
-			idx = Text.find("*/", idx + 2);
-			if (idx == std::string::npos)
-			{
-				break;
-			}
-			++idx;
+			auto const end{Text.find("*/", idx + 2)};
+			idx = end == std::string::npos ? Text.size() : end + 1;
 		}
 		else if (Text[idx] == ' ' || Text[idx] == '\t' || Text[idx] == '\n' || Text[idx] == '\r' || Text[idx] == ';')
 		{
@@ -235,6 +229,7 @@ std::vector<std::string> tokenize(std::string const &Text)
 		{
 			token += Text[idx];
 		}
+		++idx;
 	}
 	flush();
 	return tokens;
@@ -581,7 +576,7 @@ bool switched_tracks(std::string const &File, std::vector<std::string> &Suffixes
 	// a drive has the events thrown by the keys and the map, (p1)+ and (p1)-, or moves a model, lights its lamps or throws a double switch at
 	// once; the sleepers or the ballast of a switch may throw it on their own events too, with nothing else, but they don't drive it
 	bool driven{false};
-	for (std::size_t idx = 0; idx + 2 < tokens.size() && false == driven; ++idx)
+	for (std::size_t idx = 0; idx + 2 < tokens.size(); ++idx)
 	{
 		if (tokens[idx] != "event")
 		{
@@ -590,6 +585,10 @@ bool switched_tracks(std::string const &File, std::vector<std::string> &Suffixes
 		auto const &name{tokens[idx + 1]};
 		auto const &kind{tokens[idx + 2]};
 		driven = (name.size() > first.size() && name.compare(0, first.size(), first) == 0 && (name.back() == '+' || name.back() == '-')) || (kind != "switch" && kind != "trackvel");
+		if (driven)
+		{
+			break;
+		}
 	}
 	if (false == driven)
 	{
@@ -756,13 +755,15 @@ bool complete(include_info const &Info, int const Parameters, std::string *Issue
 	{
 		issue = STR_C("the template needs a name");
 	}
-	for (auto id = 1; id <= Parameters && issue.empty(); ++id)
+	auto id{1};
+	while (id <= Parameters && issue.empty())
 	{
 		auto const lookup{std::ranges::find_if(Info.parameters, [=](include_parameter const &Parameter) { return Parameter.id == id; })};
 		if (lookup == std::end(Info.parameters) || (false == automatic(lookup->role) && lookup->value.empty()))
 		{
 			issue = format(STR_C("(p%d) needs a default value, or a role filled in by the editor (name, pos.*, rot.*)"), id);
 		}
+		++id;
 	}
 	if (false == issue.empty() && Issue != nullptr)
 	{
@@ -800,7 +801,8 @@ bool parse_directive(std::string const &Directive, std::string &File, std::vecto
 			token.clear();
 		}
 	};
-	for (std::size_t idx = 0; idx < Directive.size(); ++idx)
+	std::size_t idx{0};
+	while (idx < Directive.size())
 	{
 		auto const character{Directive[idx]};
 		if (character == '\"')
@@ -817,21 +819,14 @@ bool parse_directive(std::string const &Directive, std::string &File, std::vecto
 		else if (Directive.compare(idx, 2, "//") == 0)
 		{
 			flush();
-			idx = Directive.find('\n', idx);
-			if (idx == std::string::npos)
-			{
-				break;
-			}
+			// to the end of the line, or past the end of the text when it has none
+			idx = std::min(Directive.find('\n', idx), Directive.size());
 		}
 		else if (Directive.compare(idx, 2, "/*") == 0)
 		{
 			flush();
-			idx = Directive.find("*/", idx + 2);
-			if (idx == std::string::npos)
-			{
-				break;
-			}
-			++idx;
+			auto const end{Directive.find("*/", idx + 2)};
+			idx = end == std::string::npos ? Directive.size() : end + 1;
 		}
 		else if (character == ' ' || character == '\t' || character == '\n' || character == '\r' || character == ';')
 		{
@@ -841,6 +836,7 @@ bool parse_directive(std::string const &Directive, std::string &File, std::vecto
 		{
 			token += character;
 		}
+		++idx;
 	}
 	flush();
 	if (tokens.size() < 3 || ToLower(tokens.front()) != "include" || tokens.back() != "end")

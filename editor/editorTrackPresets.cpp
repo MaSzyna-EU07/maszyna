@@ -227,7 +227,11 @@ std::string editorTrackPresets::unique_name(std::string const &Base, int const I
 		return std::ranges::any_of(m_presets, [&](auto const &Preset) { return Preset.id != IgnoreId && Preset.name == Name; });
 	};
 	auto name = base;
-	for (int suffix = 2; taken(name); ++suffix)
+	int suffix{2};
+	while (taken(name))
+	{
 		name = std::format("{} {}", base, suffix);
+		++suffix;
+	}
 	return name;
 }
