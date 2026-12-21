@@ -248,6 +248,155 @@ bool read_number(std::string_view const Text, double &Out)
 	return parsed.ec == std::errc{} && parsed.ptr == Text.data() + Text.size();
 }
 
+// the first word of a line: what the source gives
+bool parse_kind(std::string const &What, source &Out, std::string &Problem)
+{
+	if (What == "ortho")
+		Out.what = kind::ortho;
+	else if (What == "terrain")
+		Out.what = kind::terrain;
+	else if (What == "map")
+		Out.what = kind::map;
+	else
+	{
+		Problem = "not ortho, terrain or map: " + What;
+		return false;
+	}
+	return true;
+}
+
+// the third word of a line: the service the source is
+bool parse_service(std::string const &Type, source &Out, std::string &Problem)
+{
+	if (Type == "wms")
+		Out.type = service::wms;
+	else if (Type == "wcs")
+		Out.type = service::wcs;
+	else if (Type == "xyz")
+		Out.type = service::xyz;
+	else
+	{
+		Problem = "not wms, wcs or xyz: " + Type;
+		return false;
+	}
+	return true;
+}
+
+// area=west,south,east,north
+bool parse_area(std::string const &Value, source &Out, std::string &Problem)
+{
+	std::array<double, 4> values;
+	std::istringstream parts{Value};
+	std::string part;
+	int count{0};
+	while (count < 4 && std::getline(parts, part, ',') && read_number(part, values[count]))
+		++count;
+	if (count != 4)
+	{
+		Problem = "area isn't west,south,east,north";
+		return false;
+	}
+	Out.bounded = true;
+	Out.west = values[0];
+	Out.south = values[1];
+	Out.east = values[2];
+	Out.north = values[3];
+	return true;
+}
+
+// the keys given as text (but the area); false if the key isn't one of them
+bool text_key(std::string const &Key, std::string const &Value, source &Out)
+{
+	if (Key == "url")
+		Out.url = Value;
+	else if (Key == "credit")
+	{
+		Out.credit = Value;
+		std::ranges::replace(Out.credit, '_', ' ');
+	}
+	else if (Key == "title")
+	{
+		Out.title = Value;
+		std::ranges::replace(Out.title, '_', ' ');
+	}
+	else if (Key == "encoding")
+		Out.terrarium = Value == "terrarium";
+	else if (Key == "offset" && Value == "auto")
+		Out.automatic = true;
+	else
+		return false;
+	return true;
+}
+
+// the keys given as numbers; false if the key isn't one of them
+bool number_key(std::string const &Key, double const Number, source &Out)
+{
+	if (Key == "crs")
+		Out.epsg = static_cast<int>(Number);
+	else if (Key == "resolution")
+		Out.resolution = Number;
+	else if (Key == "max")
+		Out.max_pixels = std::clamp(static_cast<int>(Number), 16, 8192);
+	else if (Key == "priority")
+		Out.priority = static_cast<int>(Number);
+	else if (Key == "zoom")
+		Out.zoom = std::clamp(static_cast<int>(Number), 0, 22);
+	else if (Key == "offset")
+	{
+		Out.automatic = false;
+		Out.offset = Number;
+	}
+	else if (Key == "blend")
+		Out.blend = std::max(0.0, Number);
+	else if (Key == "feather")
+		Out.feather = std::max(0.0, Number);
+	else if (Key == "nodata")
+	{
+		Out.has_nodata = true;
+		Out.nodata = Number;
+	}
+	else if (Key == "tile")
+		Out.tile = std::clamp(static_cast<int>(Number), 1, 16);
+	else if (Key == "magnify")
+	{
+		// a power of two, the levels of the tiles go by twos
+		Out.magnify = 1;
+		while (Out.magnify * 2 <= std::clamp(static_cast<int>(Number), 1, 64))
+			Out.magnify *= 2;
+	}
+	else
+		return false;
+	return true;
+}
+
+// one key=value word of a line
+bool parse_key(std::string const &Word, source &Out, std::string &Problem)
+{
+	auto const equals{Word.find('=')};
+	if (equals == std::string::npos)
+	{
+		Problem = "no = in " + Word;
+		return false;
+	}
+	auto const key{Word.substr(0, equals)};
+	auto const value{Word.substr(equals + 1)};
+	double number{0.0};
+	auto const numeric{read_number(value, number)};
+	if (text_key(key, value, Out))
+		return true;
+	if (key == "area")
+		return parse_area(value, Out, Problem);
+	if (false == numeric)
+	{
+		Problem = "not a number: " + Word;
+		return false;
+	}
+	if (number_key(key, number, Out))
+		return true;
+	Problem = "unknown key " + key;
+	return false;
+}
+
 bool parse_line(std::string const &Line, source &Out, std::string &Problem)
 {
 	std::istringstream words{Line};
@@ -259,125 +408,19 @@ bool parse_line(std::string const &Line, source &Out, std::string &Problem)
 		Problem = "too few words";
 		return false;
 	}
-	if (what == "ortho")
-		Out.what = kind::ortho;
-	else if (what == "terrain")
-		Out.what = kind::terrain;
-	else if (what == "map")
-		Out.what = kind::map;
-	else
-	{
-		Problem = "not ortho, terrain or map: " + what;
+	if (false == parse_kind(what, Out, Problem))
 		return false;
-	}
 	Out.name = name;
-	if (type == "wms")
-		Out.type = service::wms;
-	else if (type == "wcs")
-		Out.type = service::wcs;
-	else if (type == "xyz")
-		Out.type = service::xyz;
-	else
-	{
-		Problem = "not wms, wcs or xyz: " + type;
+	if (false == parse_service(type, Out, Problem))
 		return false;
-	}
 	if (Out.what == kind::terrain)
 		Out.blend = Out.type == service::xyz ? 150.0 : 30.0;
 	if (Out.type == service::xyz)
 		Out.epsg = 3857;
 	std::string word;
 	while (words >> word)
-	{
-		auto const equals{word.find('=')};
-		if (equals == std::string::npos)
-		{
-			Problem = "no = in " + word;
+		if (false == parse_key(word, Out, Problem))
 			return false;
-		}
-		auto const key{word.substr(0, equals)};
-		auto const value{word.substr(equals + 1)};
-		double number{0.0};
-		auto const numeric{read_number(value, number)};
-		if (key == "url")
-			Out.url = value;
-		else if (key == "credit")
-		{
-			Out.credit = value;
-			std::ranges::replace(Out.credit, '_', ' ');
-		}
-		else if (key == "title")
-		{
-			Out.title = value;
-			std::ranges::replace(Out.title, '_', ' ');
-		}
-		else if (key == "encoding")
-			Out.terrarium = value == "terrarium";
-		else if (key == "area")
-		{
-			std::array<double, 4> values;
-			std::istringstream parts{value};
-			std::string part;
-			int count{0};
-			while (count < 4 && std::getline(parts, part, ',') && read_number(part, values[count]))
-				++count;
-			if (count != 4)
-			{
-				Problem = "area isn't west,south,east,north";
-				return false;
-			}
-			Out.bounded = true;
-			Out.west = values[0];
-			Out.south = values[1];
-			Out.east = values[2];
-			Out.north = values[3];
-		}
-		else if (key == "offset" && value == "auto")
-			Out.automatic = true;
-		else if (false == numeric)
-		{
-			Problem = "not a number: " + word;
-			return false;
-		}
-		else if (key == "crs")
-			Out.epsg = static_cast<int>(number);
-		else if (key == "resolution")
-			Out.resolution = number;
-		else if (key == "max")
-			Out.max_pixels = std::clamp(static_cast<int>(number), 16, 8192);
-		else if (key == "priority")
-			Out.priority = static_cast<int>(number);
-		else if (key == "zoom")
-			Out.zoom = std::clamp(static_cast<int>(number), 0, 22);
-		else if (key == "offset")
-		{
-			Out.automatic = false;
-			Out.offset = number;
-		}
-		else if (key == "blend")
-			Out.blend = std::max(0.0, number);
-		else if (key == "feather")
-			Out.feather = std::max(0.0, number);
-		else if (key == "nodata")
-		{
-			Out.has_nodata = true;
-			Out.nodata = number;
-		}
-		else if (key == "tile")
-			Out.tile = std::clamp(static_cast<int>(number), 1, 16);
-		else if (key == "magnify")
-		{
-			// a power of two, the levels of the tiles go by twos
-			Out.magnify = 1;
-			while (Out.magnify * 2 <= std::clamp(static_cast<int>(number), 1, 64))
-				Out.magnify *= 2;
-		}
-		else
-		{
-			Problem = "unknown key " + key;
-			return false;
-		}
-	}
 	if (Out.url.empty())
 	{
 		Problem = "no url=";
