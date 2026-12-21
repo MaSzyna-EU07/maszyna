@@ -60,7 +60,7 @@ struct Placement {
 	}
 };
 
-void readUntil(cParser &Input, std::string const &Endmark) {
+void readUntil(cParser &Input, std::string_view const Endmark) {
 	auto token{Input.getToken<std::string>()};
 	while (!token.empty() && token != Endmark)
 		token = Input.getToken<std::string>();
@@ -93,7 +93,7 @@ std::uint64_t readNode(cParser &Input, Placement const &Place) {
 	return region;
 }
 
-void readDirective(cParser &Input, std::string const &Keyword, Placement &Place) {
+void readDirective(cParser &Input, std::string_view const Keyword, Placement &Place) {
 	if (Keyword == "endorigin") {
 		Place.offsets.pop();
 		return;
@@ -187,10 +187,10 @@ std::string readFile(std::string const &Name) {
 }
 
 // the span of the one place the text has the old text at, replaced by the new one
-world_logic_patch::Edit change(std::string const &Text, std::string const &Old, std::string const &New, world_logic_patch::EditKind const Kind) {
+world_logic_patch::Edit change(std::string_view const Text, std::string_view const Old, std::string_view const New, world_logic_patch::EditKind const Kind) {
 	auto const begin{Text.find(Old)};
-	REQUIRE(begin != std::string::npos);
-	REQUIRE(Text.find(Old, begin + 1) == std::string::npos);
+	REQUIRE(begin != std::string_view::npos);
+	REQUIRE(Text.find(Old, begin + 1) == std::string_view::npos);
 	world_logic_patch::Edit edit;
 	edit.begin = static_cast<std::int64_t>(begin);
 	edit.end = static_cast<std::int64_t>(begin + Old.size());
@@ -337,7 +337,7 @@ TEST_CASE("the segments an edit patches are those which hold the edited file") {
 
 TEST_CASE("the edits the patch leaves to the compiler by their kinds") {
 	using enum world_logic_patch::EditKind;
-	auto const refusal{[](world_logic_patch::EditKind const Kind, std::int64_t const Begin, std::int64_t const End, std::string const &Text) {
+	auto const refusal{[](world_logic_patch::EditKind const Kind, std::int64_t const Begin, std::int64_t const End, std::string_view const Text) {
 		world_logic_patch::Edit edit;
 		edit.begin = Begin;
 		edit.end = End;
