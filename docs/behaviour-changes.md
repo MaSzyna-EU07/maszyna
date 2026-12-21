@@ -416,7 +416,7 @@ existing data.
   binary form of a package"); the packages of the text form are read as before, and with `world.binary.standalone no` they are
   what it writes.
 - **The packages of the world source are read by default where a scenario has some** (`world.source.read`, on by default,
-  #PR): a scenario one of whose include directives opens a file with a package in `scenery/source/` is read as with
+  #1033): a scenario one of whose include directives opens a file with a package in `scenery/source/` is read as with
   `world.source yes`: its maps from the packages which stand for its text and are current (the files of the maps out of date
   against them are read instead, with the log line `World source: the package "<folder>" is out of date (...)`), and from a
   package whose map files aren't there (stage E3, as with `world.binary.standalone`), and a template, catenary or other file it
