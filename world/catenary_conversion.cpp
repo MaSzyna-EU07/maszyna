@@ -25,6 +25,7 @@ http://mozilla.org/MPL/2.0/.
 #include <regex>
 #include <set>
 #include <span>
+#include <stop_token>
 #include <string_view>
 #include <tuple>
 #include <unordered_map>
@@ -83,7 +84,7 @@ std::string lower(std::string_view const Text)
 	return result;
 }
 
-// Python's a // b for floats
+// the floor division of the script, for floats
 double floorDivide(double const A, double const B)
 {
 	auto mod{std::fmod(A, B)};
@@ -98,7 +99,7 @@ double floorDivide(double const A, double const B)
 	return result;
 }
 
-// Python's a % b for floats
+// the floor remainder of the script, for floats
 double floorModulo(double const A, double const B)
 {
 	auto mod{std::fmod(A, B)};
@@ -107,7 +108,7 @@ double floorModulo(double const A, double const B)
 	return mod;
 }
 
-// Python's round(Value, 2)
+// rounded to centimetres as the script rounded them: the nearest decimal of the exact value, halves to even
 double roundCentimetres(double const Value)
 {
 	return number(std::format("{:.2f}", Value)).value_or(Value);
@@ -169,12 +170,19 @@ double distanceH(Key const &A, Key const &B)
 
 // ---- tokens ---------------------------------------------------------------------------------------------------------------------
 
+// a token: a view into the text of its file, which is kept while its tokens are read
 struct Token {
-	std::string lower;
-	std::string text;
+	std::string_view text;
 	std::size_t begin{0};
 	std::size_t end{0};
 };
+
+// the token is the word, whatever the case of its letters
+bool is(Token const &Item, std::string_view const Word)
+{
+	return Item.text.size() == Word.size() &&
+	       std::ranges::equal(Item.text, Word, [](unsigned char const A, unsigned char const B) { return std::tolower(A) == std::tolower(B); });
+}
 
 bool separator(char const C)
 {
@@ -197,11 +205,12 @@ std::size_t skipComment(std::string_view const Data, std::size_t const Position)
 	return Position;
 }
 
-// the tokens, with the comments skipped as the simulator's parser skips them
+// the tokens, with the comments skipped as the simulator's parser skips them: a comment glued to the end of a token ends it, a byte
+// order mark at the start of the file is left out
 std::vector<Token> tokenize(std::string_view const Data)
 {
 	std::vector<Token> tokens;
-	std::size_t position{0};
+	std::size_t position{Data.starts_with("\xEF\xBB\xBF") ? 3u : 0u};
 	while (position < Data.size())
 	{
 		if (separator(Data[position]))
@@ -215,10 +224,9 @@ std::vector<Token> tokenize(std::string_view const Data)
 			continue;
 		}
 		auto const start{position};
-		while (position < Data.size() && false == separator(Data[position]))
+		while (position < Data.size() && false == separator(Data[position]) && skipComment(Data, position) == position)
 			++position;
-		auto text{std::string{Data.substr(start, position - start)}};
-		tokens.push_back(Token{lower(text), std::move(text), start, position});
+		tokens.emplace_back(Data.substr(start, position - start), start, position);
 	}
 	return tokens;
 }
@@ -326,9 +334,15 @@ Template describe(std::string const &Name, std::string const &Text)
 	info.name = Name;
 	auto const body{std::regex_replace(Text, comment, "")};
 	if (std::smatch found; std::regex_search(body, found, origin))
-		info.origin = std::array{std::stoi(found[1].str()), std::stoi(found[2].str()), std::stoi(found[3].str())};
+	{
+		auto const x{parameterNumber(found[1].str())};
+		auto const y{parameterNumber(found[2].str())};
+		auto const z{parameterNumber(found[3].str())};
+		if (x.has_value() && y.has_value() && z.has_value())
+			info.origin = std::array{*x, *y, *z};
+	}
 	if (std::smatch found; std::regex_search(body, found, rotate))
-		info.turn = std::stoi(found[1].str());
+		info.turn = parameterNumber(found[1].str());
 	readModels(body, info);
 	auto const name{lower(Name)};
 	info.role = roleOf(name, info);
@@ -409,7 +423,13 @@ class Scenery {
   public:
 	explicit Scenery(FileReader const &Reader) : m_reader{Reader} {}
 
-	void read(std::string const &Relative, Point const &Offset, int Depth);
+	// the file and the files it includes; the turn (rotate) goes on into them, as in the simulator
+	void read(std::string const &Relative, Point const &Offset, double Turn, int Depth);
+	bool stopped() const
+	{
+		return stop.stop_requested();
+	}
+	std::stop_token stop;
 
 	std::vector<Span> spans;
 	std::vector<PoleInclude> poles;
@@ -435,7 +455,7 @@ class Scenery {
 	void include(Walk const &State, std::vector<std::string> const &Args, std::size_t Begin, std::size_t End);
 	void span(Walk const &State, std::size_t Index, std::size_t Last);
 	void powerSource(Walk const &State, std::size_t Index, std::size_t Last);
-	void track(std::string_view Raw, Point const &Offset, double Turn);
+	void track(std::string_view Raw, Point const &Offset);
 
 	FileReader const &m_reader;
 	std::map<std::string, std::optional<Template>, std::less<>> m_templates;
@@ -448,28 +468,36 @@ Template const *Scenery::info(std::string const &Name)
 	if (found == m_templates.end())
 	{
 		auto const file{m_reader(Name)};
-		found = m_templates.emplace(Name, file.has_value() ? std::optional{describe(Name, file->data)} : std::nullopt).first;
+		found = m_templates.try_emplace(Name, file.has_value() ? std::optional{describe(Name, file->data)} : std::nullopt).first;
 	}
 	return found->second.has_value() ? &*found->second : nullptr;
 }
 
-void Scenery::read(std::string const &Relative, Point const &Offset, int const Depth)
+void Scenery::read(std::string const &Relative, Point const &Offset, double const Turn, int const Depth)
 {
+	if (stopped())
+		return;
 	auto const file{m_reader(Relative)};
 	if (false == file.has_value())
 	{
 		problems.add(std::format("included file missing: {}", Relative));
 		return;
 	}
-	if (m_read.contains(file->name) || Depth > kMaxDepth)
+	if (Depth > kMaxDepth)
 		return;
+	if (m_read.contains(file->name))
+	{
+		// the simulator loads it again; its old catenary is converted where it was read first, and taken out of it there
+		problems.add(std::format("file included more than once, converted only where it is first included: {}", file->name));
+		return;
+	}
 	m_read.insert(file->name);
 	files.push_back(file->name);
 	baseOffsets[file->name] = Offset;
 	auto const tokens{tokenize(file->data)};
-	Walk state{file->name, file->data, tokens, {Offset}, 0.0, Depth};
+	Walk state{file->name, file->data, tokens, {Offset}, Turn, Depth};
 	std::size_t index{0};
-	while (index < tokens.size())
+	while (index < tokens.size() && false == stopped())
 		index = step(state, index);
 }
 
@@ -478,12 +506,12 @@ std::size_t Scenery::step(Walk &State, std::size_t const Index)
 {
 	auto const &tokens{State.tokens};
 	auto const count{tokens.size()};
-	auto const &word{tokens[Index].lower};
+	auto const word{lower(tokens[Index].text)};
 	if (word == "origin" && Index + 3 < count)
 	{
 		auto const &top{State.offsets.back()};
-		State.offsets.push_back(Point{top[0] + number(tokens[Index + 1].lower).value_or(0.0), top[1] + number(tokens[Index + 2].lower).value_or(0.0),
-		    top[2] + number(tokens[Index + 3].lower).value_or(0.0)});
+		State.offsets.push_back(Point{top[0] + number(tokens[Index + 1].text).value_or(0.0), top[1] + number(tokens[Index + 2].text).value_or(0.0),
+		    top[2] + number(tokens[Index + 3].text).value_or(0.0)});
 		return Index + 4;
 	}
 	if (word == "endorigin")
@@ -494,17 +522,17 @@ std::size_t Scenery::step(Walk &State, std::size_t const Index)
 	}
 	if (word == "rotate" && Index + 3 < count)
 	{
-		State.turn = number(tokens[Index + 2].lower).value_or(0.0);
+		State.turn = number(tokens[Index + 2].text).value_or(0.0);
 		return Index + 4;
 	}
 	if (word == "include")
 	{
 		auto last{Index + 1};
-		while (last < count && tokens[last].lower != "end")
+		while (last < count && false == is(tokens[last], "end"))
 			++last;
 		std::vector<std::string> args;
 		for (auto item{Index + 1}; item < last; ++item)
-			args.push_back(tokens[item].text);
+			args.emplace_back(tokens[item].text);
 		include(State, args, tokens[Index].begin, tokens[std::min(last, count - 1)].end);
 		return last + 1;
 	}
@@ -513,7 +541,7 @@ std::size_t Scenery::step(Walk &State, std::size_t const Index)
 	if (auto const end{statementEnd(word)}; false == end.empty())
 	{
 		auto last{Index + 1};
-		while (last < count && tokens[last].lower != end)
+		while (last < count && false == is(tokens[last], end))
 			++last;
 		return last + 1;
 	}
@@ -524,17 +552,17 @@ std::size_t Scenery::node(Walk const &State, std::size_t const Index)
 {
 	auto const &tokens{State.tokens};
 	auto const count{tokens.size()};
-	auto const &kind{tokens[Index + 4].lower};
+	auto const kind{lower(tokens[Index + 4].text)};
 	auto last{Index + 5};
 	if (auto const end{nodeEnd(kind)}; false == end.empty())
 	{
-		while (last < count && tokens[last].lower != end)
+		while (last < count && false == is(tokens[last], end))
 			++last;
 	}
 	if (kind == "traction")
 		span(State, Index, last);
 	else if (kind == "track")
-		track(State.data.substr(tokens[Index].begin, tokens[std::min(last, count - 1)].end - tokens[Index].begin), State.offsets.back(), State.turn);
+		track(State.data.substr(tokens[Index].begin, tokens[std::min(last, count - 1)].end - tokens[Index].begin), State.offsets.back());
 	else if (kind == "tractionpowersource")
 		powerSource(State, Index, last);
 	return last + 1;
@@ -559,15 +587,19 @@ void Scenery::include(Walk const &State, std::vector<std::string> const &Args, s
 		poles.push_back(PoleInclude{State.file, Begin, End, found, std::move(params), State.offsets.back()});
 		return;
 	}
-	if (params.empty() && (key.ends_with(".scm") || key.ends_with(".scn") || key.ends_with(".ctr") || key.ends_with(".inc")))
-		read(name, State.offsets.back(), State.depth + 1);
+	if (false == (key.ends_with(".scm") || key.ends_with(".scn") || key.ends_with(".ctr") || key.ends_with(".inc")))
+		return;
+	if (params.empty())
+		read(name, State.offsets.back(), State.turn, State.depth + 1);
+	else
+		problems.add("include with parameters not looked into (its old catenary, if any, isn't converted)");
 }
 
 std::vector<std::string> texts(std::vector<Token> const &Tokens, std::size_t const From, std::size_t const To)
 {
 	std::vector<std::string> result;
 	for (auto index{From}; index < std::min(To, Tokens.size()); ++index)
-		result.push_back(Tokens[index].text);
+		result.emplace_back(Tokens[index].text);
 	return result;
 }
 
@@ -594,13 +626,11 @@ void Scenery::span(Walk const &State, std::size_t const Index, std::size_t const
 		problems.add("traction span not read");
 		return;
 	}
+	// placed with the offset only, as the simulator places them: rotate doesn't turn a span
 	Span item;
 	auto const &offset{State.offsets.back()};
 	for (std::size_t k = 0; k < 4; ++k)
-	{
-		auto const [x, z]{rotateY(numbers[k * 3], numbers[k * 3 + 2], State.turn)};
-		item.p[k] = Point{x + offset[0], numbers[k * 3 + 1] + offset[1], z + offset[2]};
-	}
+		item.p[k] = Point{numbers[k * 3] + offset[0], numbers[k * 3 + 1] + offset[1], numbers[k * 3 + 2] + offset[2]};
 	auto const &tokens{State.tokens};
 	item.file = State.file;
 	item.begin = tokens[Index].begin;
@@ -638,7 +668,7 @@ void Scenery::powerSource(Walk const &State, std::size_t const Index, std::size_
 		source.section = source.section || word == "section";
 		source.recuperation = source.recuperation || word == "recuperation";
 	}
-	powerSources[State.tokens[Index + 3].text] = source;
+	powerSources.insert_or_assign(std::string{State.tokens[Index + 3].text}, source);
 }
 
 std::vector<std::string_view> words(std::string_view const Line)
@@ -655,8 +685,9 @@ std::vector<std::string_view> words(std::string_view const Line)
 	return result;
 }
 
-// the points of the switches (lines of four numbers in "node ... track switch")
-void Scenery::track(std::string_view const Raw, Point const &Offset, double const Turn)
+// the points of the switches (lines of four numbers in "node ... track switch"), placed with the offset only, as the simulator places a
+// track
+void Scenery::track(std::string_view const Raw, Point const &Offset)
 {
 	auto const header{lower(Raw.substr(0, Raw.find('\n')))};
 	std::string spaced{header};
@@ -671,10 +702,13 @@ void Scenery::track(std::string_view const Raw, Point const &Offset, double cons
 		text = text.substr(0, text.find("//"));
 		std::ranges::replace(text, '\t', ' ');
 		auto const values{words(text)};
-		if (values.size() != 4 || std::ranges::any_of(values, [](std::string_view const V) { return false == number(V).has_value(); }))
+		if (values.size() != 4)
 			continue;
-		auto const [x, z]{rotateY(*number(values[0]), *number(values[2]), Turn)};
-		switches.emplace_back(x + Offset[0], z + Offset[2]);
+		auto const x{number(values[0])};
+		auto const y{number(values[1])};
+		auto const z{number(values[2])};
+		if (x.has_value() && y.has_value() && z.has_value() && number(values[3]).has_value())
+			switches.emplace_back(*x + Offset[0], *z + Offset[2]);
 	}
 }
 
@@ -755,6 +789,8 @@ struct Suspension {
 	int card{0};
 	int cardExecution{0};
 	std::string poleType;
+	bool drop{false};
+	bool used{false}; // a chain written goes through it
 	std::size_t line{0};
 };
 
@@ -820,16 +856,17 @@ class Converter {
 	bool inside(Key const &Joint) const;
 	bool holds(Path const &Chain, std::size_t Position) const;
 	std::vector<Path> runs(Path const &Chain);
-	void holdJoints(Path const &Chain, int Execution, std::vector<std::string> &Names, std::array<std::optional<std::size_t>, 2> &Anchors);
+	bool holdJoint(Path const &Chain, std::size_t Position, int Execution);
 	std::string hangersOf(Path const &Chain) const;
-	std::optional<ChainEntry> makeChain(std::size_t Number, Path const &Chain);
+	std::vector<ChainEntry> makeChains(std::size_t Number, Path const &Chain);
+	std::optional<ChainEntry> makeChain(std::string const &Name, Path const &Chain, std::string const &Network);
 	std::string networkOf(Path const &Chain) const;
 	std::string makeAnchor(Path const &Chain, Key const &Joint, std::size_t Position, std::string const &Network, double Distance);
 	std::string poleType(std::size_t Pole, double X, double Z);
 	std::optional<Suspension> makeSuspension(Key const &Joint, Path const &Chain, std::size_t Position, int Execution);
 	bool curveAt(Key const &Joint, Path const &Chain, std::size_t Position, Point const &Wire) const;
 	std::optional<std::string> dropPole(Placed const &Held, Point const &Wire, double RailHead, Suspension &Made);
-	std::optional<std::pair<int, int>> cardFor(std::size_t Pole, Suspension const &Made) const;
+	std::optional<std::pair<int, int>> cardFor(std::size_t Pole, Suspension const &Made);
 	std::optional<std::pair<int, int>> pick(bool Curve, bool Toward, int Execution, double Reach) const;
 	double halfDepth(std::string_view Pole, double Height) const;
 	Gantry makeGantry(std::size_t Index);
@@ -848,6 +885,8 @@ class Converter {
 	void collectRemovals();
 	void reportLeftovers();
 	void doubt(std::size_t Pole, std::string const &Text);
+	bool madeAt(std::size_t Pole) const;
+	void reportDropsLeft();
 	Override const *overrideOf(std::size_t Pole) const;
 	bool keptByHand(std::size_t Pole) const;
 	Item includeItem(ItemKind Kind, std::size_t Pole, Point const &At) const;
@@ -874,6 +913,7 @@ class Converter {
 	std::vector<std::string> gantryNames;
 	std::unordered_set<std::size_t> convertedIncludes; // pole includes
 	std::map<std::size_t, std::vector<std::string>> doubts; // pole include -> the problems about it
+	std::map<std::size_t, Suspension> attempts; // pole include -> the suspension that couldn't be made at it
 	std::vector<Item> substationItems;
 };
 
@@ -889,6 +929,25 @@ Override const *Converter::overrideOf(std::size_t const Pole) const
 	auto const &pole{s.poles[Pole]};
 	auto const found{settings.overrides.find(Source{pole.file, pole.begin})};
 	return found == settings.overrides.end() ? nullptr : &found->second;
+}
+
+// a suspension was made at the include (written or not)
+bool Converter::madeAt(std::size_t const Pole) const
+{
+	return std::ranges::any_of(suspensions, [Pole](Suspension const &S) { return S.pole == Pole; });
+}
+
+// a gantry converted, its beam taken away, while a drop under it stays old: its wires hang from a beam that isn't there
+void Converter::reportDropsLeft()
+{
+	for (auto const &item : placed)
+	{
+		if (s.poles[item.pole].info->role != Role::drop || convertedIncludes.contains(item.pole) || false == item.where.support.has_value())
+			continue;
+		auto const gantry{gantryAt(*item.where.support)};
+		if (gantry.has_value() && false == gantries[*gantry].entry.empty())
+			doubt(placed[gantries[*gantry].placed].pole, std::format("gantry converted while a drop under it stays old: {}", s.poles[item.pole].info->name));
+	}
 }
 
 bool Converter::keptByHand(std::size_t const Pole) const
@@ -1199,37 +1258,30 @@ std::string Converter::makeAnchor(Path const &Chain, Key const &Joint, std::size
 	return name;
 }
 
-// the suspensions of the chain at its joints, made when the first chain through the joint comes; the anchors at its ends
-void Converter::holdJoints(Path const &Chain, int const Execution, std::vector<std::string> &Names, std::array<std::optional<std::size_t>, 2> &Anchors)
+// the suspension at a joint of the chain, made when the first chain through the joint comes; false where it has none (an anchor at an
+// end counts as one)
+bool Converter::holdJoint(Path const &Chain, std::size_t const Position, int const Execution)
 {
-	for (std::size_t position = 0; position < Chain.joints.size(); ++position)
+	auto const &key{Chain.joints[Position]};
+	auto const atEnd{Position == 0 || Position + 1 == Chain.joints.size()};
+	if (atEnd && anchorAt.contains(key))
+		return true;
+	if (false == holder.contains(key))
 	{
-		auto const &key{Chain.joints[position]};
-		auto const atEnd{position == 0 || position + 1 == Chain.joints.size()};
-		if (atEnd && anchorAt.contains(key))
-		{
-			Anchors[position == 0 ? 0 : 1] = position;
-			continue;
-		}
-		if (false == holder.contains(key))
-		{
-			if (atEnd && joints.at(key).size() == 1)
-				problems.add("free end of a wire without a pole or anchor (the last span left out)");
-			else
-				problems.add("joint of the wires without a pole include (the chain goes on without it)");
-			continue;
-		}
-		if (false == suspensionAt.contains(key))
-		{
-			auto const made{makeSuspension(key, Chain, position, Execution)};
-			if (false == made.has_value())
-				continue;
-			suspensionAt[key] = suspensions.size();
-			suspensions.push_back(*made);
-			convertedIncludes.insert(made->pole);
-		}
-		Names.push_back(suspensions[suspensionAt.at(key)].name);
+		if (atEnd && joints.at(key).size() == 1)
+			problems.add("free end of a wire without a pole or anchor (the last span left out)");
+		else
+			problems.add("joint of the wires without a pole include (the chain goes on without it)");
+		return false;
 	}
+	if (suspensionAt.contains(key))
+		return true;
+	auto made{makeSuspension(key, Chain, Position, Execution)};
+	if (false == made.has_value())
+		return false;
+	suspensionAt[key] = suspensions.size();
+	suspensions.push_back(std::move(*made));
+	return true;
 }
 
 // the hangers as most of the spans of the chain have them
@@ -1250,16 +1302,57 @@ std::string Converter::hangersOf(Path const &Chain) const
 	return std::ranges::max_element(counted, std::less<>{}, &std::pair<std::string, int>::second)->first;
 }
 
-std::optional<ChainEntry> Converter::makeChain(std::size_t const Number, Path const &Chain)
+// the chains of a run of spans: its parts whose joints all got a suspension (or an anchor at an end); the spans at a joint left without
+// one stay old traction, as at a joint without a pole
+std::vector<ChainEntry> Converter::makeChains(std::size_t const Number, Path const &Chain)
+{
+	auto const network{networkOf(Chain)};
+	std::vector<bool> held;
+	for (std::size_t position = 0; position < Chain.joints.size(); ++position)
+		held.push_back(holdJoint(Chain, position, network == "C95-C" ? 3 : 1));
+	std::vector<ChainEntry> result;
+	std::optional<std::size_t> start;
+	std::size_t part{0};
+	std::size_t left{0};
+	for (std::size_t k = 0; k <= Chain.spans.size(); ++k)
+	{
+		auto const good{k < Chain.spans.size() && held[k] && held[k + 1]};
+		if (k < Chain.spans.size() && false == good)
+			++left;
+		if (good && false == start.has_value())
+			start = k;
+		if (good || false == start.has_value())
+			continue;
+		auto const from{static_cast<std::ptrdiff_t>(*start)};
+		Path const piece{{Chain.joints.begin() + from, Chain.joints.begin() + static_cast<std::ptrdiff_t>(k) + 1}, {Chain.spans.begin() + from, Chain.spans.begin() + static_cast<std::ptrdiff_t>(k)}};
+		auto const name{part == 0 ? std::format("{}c{}", settings.prefix, Number + 1) : std::format("{}c{}_{}", settings.prefix, Number + 1, part + 1)};
+		++part;
+		if (auto entry{makeChain(name, piece, network)}; entry.has_value())
+			result.push_back(std::move(*entry));
+		start.reset();
+	}
+	if (left > 0)
+		problems.add("span kept as old traction (no suspension could be made at a joint of it)", static_cast<int>(left));
+	return result;
+}
+
+std::optional<ChainEntry> Converter::makeChain(std::string const &Name, Path const &Chain, std::string const &Network)
 {
 	auto const &spans{s.spans};
 	auto const &first{spans[Chain.spans.front()]};
-	auto const network{networkOf(Chain)};
-	std::vector<std::string> names;
+	std::vector<std::size_t> members;
 	std::array<std::optional<std::size_t>, 2> anchorPositions;
-	holdJoints(Chain, network == "C95-C" ? 3 : 1, names, anchorPositions);
+	for (std::size_t position = 0; position < Chain.joints.size(); ++position)
+	{
+		auto const &key{Chain.joints[position]};
+		if ((position == 0 || position + 1 == Chain.joints.size()) && anchorAt.contains(key))
+			anchorPositions[position == 0 ? 0 : 1] = position;
+		else
+			members.push_back(suspensionAt.at(key));
+	}
 	auto const anchored{std::ranges::count_if(anchorPositions, [](auto const &P) { return P.has_value(); })};
-	if (names.size() < 2 && anchored == 0)
+	// as the catenary reads it: a chain needs suspensions, and two of them without an anchor
+	if (members.empty() || (members.size() < 2 && anchored == 0))
 	{
 		problems.add("chain too short to write (left as old spans)");
 		return std::nullopt;
@@ -1270,12 +1363,18 @@ std::optional<ChainEntry> Converter::makeChain(std::size_t const Number, Path co
 	std::array<std::string, 2> anchorNames;
 	for (std::size_t slot = 0; slot < 2; ++slot)
 		if (anchorPositions[slot].has_value())
-			anchorNames[slot] = makeAnchor(Chain, Chain.joints[*anchorPositions[slot]], *anchorPositions[slot], network, anchored == 2 ? length / 2 : length);
+			anchorNames[slot] = makeAnchor(Chain, Chain.joints[*anchorPositions[slot]], *anchorPositions[slot], Network, anchored == 2 ? length / 2 : length);
+	std::string tail{" suspensions"};
+	for (auto const index : members)
+	{
+		suspensions[index].used = true;
+		convertedIncludes.insert(suspensions[index].pole);
+		tail += " " + suspensions[index].name;
+	}
 	convertedSpans.insert(convertedSpans.end(), Chain.spans.begin(), Chain.spans.end());
-	auto const name{std::format("{}c{}", settings.prefix, Number + 1)};
 	auto const material{first.material == "cu" || first.material == "al" || first.material == "none" ? first.material : std::string{"cu"}};
-	auto text{std::format("node -1 0 {} chain power {} voltage {} current {} resistivity {} material {} thickness {} state {} type {} hangers {}", name,
-	    first.power, first.voltage, first.current, first.resistivity, material, first.thickness, first.state, network, hangersOf(Chain))};
+	auto text{std::format("node -1 0 {} chain power {} voltage {} current {} resistivity {} material {} thickness {} state {} type {} hangers {}", Name,
+	    first.power, first.voltage, first.current, first.resistivity, material, first.thickness, first.state, Network, hangersOf(Chain))};
 	if (false == anchorNames[0].empty())
 		text += " anchor_start " + anchorNames[0];
 	if (false == anchorNames[1].empty())
@@ -1287,10 +1386,7 @@ std::optional<ChainEntry> Converter::makeChain(std::size_t const Number, Path co
 		chainDoubts.emplace_back("span with additions after its values (parallel, type...) not carried over");
 	for (auto const &item : chainDoubts)
 		problems.add(item);
-	chainRecords.push_back(ChainRecord{name, first.power, Chain.joints, Chain.spans.front(), std::move(chainDoubts)});
-	std::string tail{" suspensions"};
-	for (auto const &item : names)
-		tail += " " + item;
+	chainRecords.push_back(ChainRecord{Name, first.power, Chain.joints, Chain.spans.front(), std::move(chainDoubts)});
 	return ChainEntry{text, tail + " endchain", chainRecords.size() - 1};
 }
 
@@ -1356,11 +1452,18 @@ std::optional<std::pair<int, int>> Converter::pick(bool const Curve, bool const 
 }
 
 // the card the user chose for the cantilever of the include, else the one picked by A
-std::optional<std::pair<int, int>> Converter::cardFor(std::size_t const Pole, Suspension const &Made) const
+std::optional<std::pair<int, int>> Converter::cardFor(std::size_t const Pole, Suspension const &Made)
 {
-	if (auto const *choice{overrideOf(Pole)}; choice != nullptr && choice->card > 0)
-		return std::pair{choice->card, choice->execution > 0 ? choice->execution : Made.execution};
-	return pick(Made.curve, Made.toward, Made.execution, Made.reach);
+	auto const *choice{overrideOf(Pole)};
+	if (choice == nullptr || choice->card <= 0)
+		return pick(Made.curve, Made.toward, Made.execution, Made.reach);
+	std::pair const card{choice->card, choice->execution > 0 ? choice->execution : Made.execution};
+	auto const scheme{std::ranges::find_if(c.schemes, [&card](Scheme const &S) { return S.card == card.first && S.execution == card.second; })};
+	if (scheme == c.schemes.end())
+		doubt(Pole, std::format("card chosen by hand not in the catalogue: {} / {}", card.first, card.second));
+	else if (false == (scheme->reachMin <= Made.reach && Made.reach < scheme->reachMax))
+		doubt(Pole, std::format("card chosen by hand for A = {:.2f} m outside its band {:.2f} - {:.2f} m", Made.reach, scheme->reachMin, scheme->reachMax));
+	return card;
 }
 
 std::optional<std::string> Converter::dropPole(Placed const &Held, Point const &Wire, double const RailHead, Suspension &Made)
@@ -1415,11 +1518,13 @@ std::optional<Suspension> Converter::makeSuspension(Key const &Joint, Path const
 	made.curve = curveAt(Joint, Chain, Position, made.wire);
 	made.toward = info.toward.value_or(true);
 	made.execution = Execution;
+	made.drop = info.role == Role::drop;
 	auto const &wire{made.wire};
 	auto const &rope{span.p[end + 2]};
 	if (false == held.where.support.has_value())
 	{
 		doubt(held.pole, std::format("cantilever include without its pole: {}", info.name));
+		attempts.insert_or_assign(held.pole, made);
 		return std::nullopt;
 	}
 	auto const &support{*held.where.support};
@@ -1430,7 +1535,10 @@ std::optional<Suspension> Converter::makeSuspension(Key const &Joint, Path const
 	{
 		auto const text{dropPole(held, wire, railhead, made)};
 		if (false == text.has_value())
+		{
+			attempts.insert_or_assign(held.pole, made);
 			return std::nullopt;
+		}
 		poleText = *text;
 	}
 	else
@@ -1441,6 +1549,7 @@ std::optional<Suspension> Converter::makeSuspension(Key const &Joint, Path const
 		if (false == found.has_value())
 		{
 			doubt(held.pole, std::format("no card for A = {:.2f} m", made.reach));
+			attempts.insert_or_assign(held.pole, made);
 			return std::nullopt;
 		}
 		std::tie(made.card, made.cardExecution) = *found;
@@ -1733,7 +1842,8 @@ void Converter::collectRemovals()
 	for (auto const index : convertedSpans)
 		remove(s.spans[index].file, s.spans[index].begin, s.spans[index].end);
 	for (auto const &item : suspensions)
-		remove(s.poles[item.pole].file, s.poles[item.pole].begin, s.poles[item.pole].end);
+		if (item.used)
+			remove(s.poles[item.pole].file, s.poles[item.pole].begin, s.poles[item.pole].end);
 	for (auto const &item : anchors)
 		remove(s.poles[item.pole].file, s.poles[item.pole].begin, s.poles[item.pole].end);
 	for (auto const &item : gantries)
@@ -1747,10 +1857,14 @@ void Converter::reportLeftovers()
 	{
 		auto const &info{*s.poles[item.pole].info};
 		auto const left{(info.role == Role::pole || info.role == Role::drop) && false == convertedIncludes.contains(item.pole) && false == keptByHand(item.pole) &&
-		                (false == settings.region.has_value() || inside(keyOf(item.where.origin)))};
+		                false == attempts.contains(item.pole) && false == madeAt(item.pole) && (false == settings.region.has_value() || inside(keyOf(item.where.origin)))};
 		if (left)
 			doubt(item.pole, std::format("pole include not converted (no wire joint at it): {}", info.name));
 	}
+	for (auto const &item : suspensions)
+		if (false == item.used)
+			doubt(item.pole, std::format("pole include left: no chain written goes through it: {}", s.poles[item.pole].info->name));
+	reportDropsLeft();
 	for (auto const &item : placed)
 	{
 		auto const &info{*s.poles[item.pole].info};
@@ -1784,8 +1898,7 @@ void Converter::run()
 		}
 	std::vector<ChainEntry> entries;
 	for (std::size_t number = 0; number < chains.size(); ++number)
-		if (auto entry{makeChain(number, chains[number])}; entry.has_value())
-			entries.push_back(std::move(*entry));
+		std::ranges::move(makeChains(number, chains[number]), std::back_inserter(entries));
 	for (auto &item : gantries)
 	{
 		if (item.entry.empty())
@@ -1798,6 +1911,8 @@ void Converter::run()
 			doubt(placed[item.placed].pole, std::format("gantry kept as it was (no drop of a converted wire under it): {}", s.poles[placed[item.placed].pole].info->name));
 	for (auto &item : suspensions)
 	{
+		if (false == item.used)
+			continue;
 		item.line = lines.size();
 		lines.push_back(item.text);
 	}
@@ -1821,6 +1936,15 @@ Item Converter::includeItem(ItemKind const Kind, std::size_t const Pole, Point c
 	item.at = At;
 	if (auto const found{doubts.find(Pole)}; found != doubts.end())
 		item.doubts = found->second;
+	// an include left: what its cantilever would have been picked by, for a card chosen by hand
+	if (auto const tried{attempts.find(Pole)}; Kind == ItemKind::kept && tried != attempts.end())
+	{
+		item.reach = tried->second.reach;
+		item.curve = tried->second.curve;
+		item.toward = tried->second.toward;
+		item.execution = tried->second.execution;
+		item.drop = tried->second.drop;
+	}
 	return item;
 }
 
@@ -1831,6 +1955,8 @@ std::vector<Item> Converter::items() const
 	std::unordered_set<std::size_t> made;
 	for (auto const &entry : suspensions)
 	{
+		if (false == entry.used)
+			continue;
 		auto item{includeItem(ItemKind::suspension, entry.pole, entry.wire)};
 		item.name = entry.name;
 		item.line = entry.line;
@@ -1841,6 +1967,7 @@ std::vector<Item> Converter::items() const
 		item.card = entry.card;
 		item.cardExecution = entry.cardExecution;
 		item.pole = entry.poleType;
+		item.drop = entry.drop;
 		made.insert(entry.pole);
 		result.push_back(std::move(item));
 	}
@@ -1894,20 +2021,22 @@ std::vector<Item> Converter::items() const
 
 FileReader FolderReader(std::string const &Folder)
 {
+	// the names compared and given back as UTF-8: a name the code page can't hold doesn't throw
 	return [root = std::filesystem::path{Folder}](std::string const &Relative) -> std::optional<SceneryFile> {
+		auto const utf8{[](std::u8string const &Text) { return std::string{Text.begin(), Text.end()}; }};
 		auto path{root / Relative};
-		std::error_code error;
-		if (false == std::filesystem::exists(path, error) && std::filesystem::is_directory(path.parent_path(), error))
+		if (std::error_code error; false == std::filesystem::exists(path, error))
 		{
-			auto const wanted{lower(path.filename().string())};
-			for (auto const &item : std::filesystem::directory_iterator{path.parent_path(), error})
-				if (lower(item.path().filename().string()) == wanted)
-					path = item.path();
+			auto const wanted{lower(utf8(path.filename().u8string()))};
+			std::filesystem::directory_iterator item{path.parent_path(), error};
+			for (; false == static_cast<bool>(error) && item != std::filesystem::directory_iterator{}; item.increment(error))
+				if (lower(utf8(item->path().filename().u8string())) == wanted)
+					path = item->path();
 		}
 		std::ifstream file{path, std::ios::binary};
 		if (false == file.is_open())
 			return std::nullopt;
-		return SceneryFile{path.lexically_relative(root).generic_string(), std::string{std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{}}};
+		return SceneryFile{utf8(path.lexically_relative(root).generic_u8string()), std::string{std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{}}};
 	};
 }
 
@@ -1951,10 +2080,16 @@ Catalogue CatalogueOf(cantilever_catalog const &Source)
 Result Convert(std::string const &Root, Catalogue const &Sizes, FileReader const &Reader, Settings const &Options)
 {
 	Scenery scenery{Reader};
-	scenery.read(Root, Point{}, 0);
+	scenery.stop = Options.stop;
+	scenery.read(Root, Point{}, 0.0, 0);
+	Result result;
+	if (Options.stop.stop_requested())
+	{
+		result.stopped = true;
+		return result;
+	}
 	Converter converter{scenery, Sizes, Options};
 	converter.run();
-	Result result;
 	result.items = converter.items();
 	result.lines = std::move(converter.lines);
 	result.problems = scenery.problems.sorted();

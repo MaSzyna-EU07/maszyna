@@ -26219,11 +26219,17 @@ msgstr "%zu miejsc wybranych ręcznie"
 msgid "Places in the view"
 msgstr "Miejsca w widoku"
 
-msgid "Green: converted, yellow: converted with a doubt, red: left old, blue: chains, violet: substations"
-msgstr "Zielone: przekonwertowane, żółte: przekonwertowane z wątpliwością, czerwone: zostawione stare, niebieskie: łańcuchy, fioletowe: podstacje"
+msgid "Green: converted, yellow: converted with a doubt, red: left old, cyan: gantries, blue: chains, violet: substations"
+msgstr "Zielone: przekonwertowane, żółte: przekonwertowane z wątpliwością, czerwone: zostawione stare, turkusowe: bramki, niebieskie: łańcuchy, fioletowe: podstacje"
 
 msgid "Conversion"
 msgstr "Konwersja"
 
 msgid "The old catenary of the scenery (traction spans, tr/ pole includes) turned into the new one: the doubtful places listed, shown and chosen for"
 msgstr "Stara sieć scenerii (przęsła traction, include'y słupów tr/) zamieniona na nową: wątpliwe miejsca wypisane, pokazane i do wyboru"
+
+msgid "The analysis failed: %s"
+msgstr "Analiza się nie udała: %s"
+
+msgid "The analysis reads the scenery files: what was changed and not saved yet isn't in it. Saving the scenery forgets the analysis and the choices."
+msgstr "Analiza czyta pliki scenerii: zmian jeszcze niezapisanych w niej nie ma. Zapis scenerii kasuje analizę i wybory."

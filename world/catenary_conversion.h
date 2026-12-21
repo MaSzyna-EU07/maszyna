@@ -20,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #include <functional>
 #include <map>
 #include <optional>
+#include <stop_token>
 #include <string>
 #include <utility>
 #include <vector>
@@ -86,6 +87,7 @@ struct Settings {
 	std::string prefix; // put before the names of the new entries
 	std::optional<std::array<double, 4>> region; // x0 z0 x1 z1: only the chains lying wholly in it
 	std::map<Source, Override> overrides;
+	std::stop_token stop; // asked to stop: the analysis ends after the file it reads
 };
 
 // a definition to take out of a scenery file: its bytes from begin to end
@@ -114,6 +116,7 @@ struct Item {
 	int card{0};
 	int cardExecution{0};
 	std::string pole;
+	bool drop{false}; // the cantilever hangs on a drop of a gantry: its pole is the drop picked by the length
 };
 
 struct Result {
@@ -125,6 +128,8 @@ struct Result {
 	std::size_t spans{0}; // old spans found
 	std::size_t poles{0}; // pole includes found
 	std::size_t convertedSpans{0};
+	bool stopped{false}; // stopped before the end: nothing else in it
+	std::string error; // what went wrong when the analysis couldn't be done
 };
 
 // the prefix of the names as the script made it: the name of the scenery file without "$" and the extension, letters and digits only,

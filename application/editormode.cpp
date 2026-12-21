@@ -3856,6 +3856,7 @@ bool editor_mode::save()
     {
         for (auto const &file : catenaryinline)
             catenary_scene_file_saved(file);
+        catenary_saved();
         journal_saved(result.files, result.previous);
         mark_saved();
     }
