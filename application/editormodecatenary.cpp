@@ -3860,6 +3860,41 @@ bool catenary_editor::catenary_drop_flip(std::size_t const Index)
 	return true;
 }
 
+namespace
+{
+// the poles of the tension overlaps of the chain: the crossing ones and the outer ones
+std::vector<std::size_t> overlap_poles(std::size_t const Chain)
+{
+	std::vector<std::size_t> overlapping;
+	for (auto const &overlap : catenary_chain_overlaps(Chain))
+	{
+		overlapping.insert(overlapping.end(), overlap.crossing.begin(), overlap.crossing.end());
+		overlapping.push_back(overlap.outer[0]);
+		overlapping.push_back(overlap.outer[1]);
+	}
+	return overlapping;
+}
+} // namespace
+
+// one pole of the zigzag: its stagger evened, by switches and in tension overlaps left (unless flipped); Turn: it goes to the other side
+catenary_editor::zigzag_step catenary_editor::catenary_zigzag_pole(std::size_t const index, bool const Flip, bool const Turn, std::vector<std::size_t> const &overlapping, int const group)
+{
+	auto const *spot{catenary_scene_get(index) != nullptr ? catenary_spot_of(index) : nullptr};
+	double offset{0.0};
+	if (spot == nullptr || false == stagger_of(index, offset))
+		return zigzag_step::failed;
+	if (false == Flip && (spot->by_switch || std::ranges::find(overlapping, index) != overlapping.end()))
+		return zigzag_step::skipped;
+	auto const curve{track_curve(*spot) && spot->inward != 0};
+	auto const toward{(offset >= 0.0) != Turn};
+	auto const stagger{zigzag_stagger(curve)};
+	if (std::abs(std::abs(offset) - stagger) < 0.002 && (offset >= 0.0) == toward)
+		return zigzag_step::same; // it is so already
+	if (catenary_restagger(index, stagger, toward, curve, group))
+		return zigzag_step::changed;
+	return zigzag_step::failed;
+}
+
 void catenary_editor::catenary_zigzag_chain(std::size_t const Chain, std::size_t const From, bool const Flip)
 {
 	// Jan 2026-10-30: the zigzag evens only the staggers, every pole keeps its side of the track (its short or long cantilever, as hung);
@@ -3868,41 +3903,27 @@ void catenary_editor::catenary_zigzag_chain(std::size_t const Chain, std::size_t
 	auto const members{catenary_chain_members(Chain)};
 	if (catenary_chain_get(Chain) == nullptr || From >= members.size())
 		return;
-	std::vector<std::size_t> overlapping;
-	for (auto const &overlap : catenary_chain_overlaps(Chain))
-	{
-		overlapping.insert(overlapping.end(), overlap.crossing.begin(), overlap.crossing.end());
-		overlapping.push_back(overlap.outer[0]);
-		overlapping.push_back(overlap.outer[1]);
-	}
+	auto const overlapping{overlap_poles(Chain)};
 	auto const group{++tool.group};
 	std::size_t changed{0};
 	std::size_t failed{0};
 	std::size_t skipped{0};
 	for (auto k{From}; k < (Flip ? From + 1 : members.size()); ++k)
 	{
-		auto const index{members[k]};
-		auto const *spot{catenary_scene_get(index) != nullptr ? catenary_spot_of(index) : nullptr};
-		double offset{0.0};
-		if (spot == nullptr || false == stagger_of(index, offset))
+		switch (catenary_zigzag_pole(members[k], Flip, Flip && k == From, overlapping, group))
 		{
-			++failed;
-			continue;
-		}
-		if (false == Flip && (spot->by_switch || std::ranges::find(overlapping, index) != overlapping.end()))
-		{
-			++skipped;
-			continue;
-		}
-		auto const curve{track_curve(*spot) && spot->inward != 0};
-		auto const toward{(offset >= 0.0) != (Flip && k == From)};
-		auto const stagger{zigzag_stagger(curve)};
-		if (std::abs(std::abs(offset) - stagger) < 0.002 && (offset >= 0.0) == toward)
-			continue; // it is so already
-		if (catenary_restagger(index, stagger, toward, curve, group))
+		case zigzag_step::changed:
 			++changed;
-		else
+			break;
+		case zigzag_step::failed:
 			++failed;
+			break;
+		case zigzag_step::skipped:
+			++skipped;
+			break;
+		default:
+			break; // it is so already
+		}
 	}
 	if (tool.selected >= 0)
 		catenary_take_settings(static_cast<std::size_t>(tool.selected));

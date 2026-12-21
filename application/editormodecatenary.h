@@ -437,6 +437,15 @@ struct catenary_editor
 	// the poles of the chain from position From on get the zigzag of Iet-107: the first of them keeps its side (or goes the other
 	// way with Flip), the next ones in turn on a straight, outwards on a curve
 	void catenary_zigzag_chain(std::size_t const Chain, std::size_t const From, bool const Flip);
+	// what the zigzag did to one pole
+	enum class zigzag_step
+	{
+		same,
+		changed,
+		failed,
+		skipped
+	};
+	zigzag_step catenary_zigzag_pole(std::size_t const index, bool const Flip, bool const Turn, std::vector<std::size_t> const &overlapping, int const group);
 	// the check of a chain by Iet-107: staggers, the cycle of the zigzag, the wires in the middle of the spans, the spans and the
 	// section; cached until the chain or the settings change
 	struct chain_issue
