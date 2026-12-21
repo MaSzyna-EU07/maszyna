@@ -469,6 +469,14 @@ struct catenary_editor
 	void chain_report_neighbours(chain_report &report, catenary::chain const &chain, std::vector<std::size_t> const &members, std::vector<double> const &spans) const;
 	bool chain_report_weights(catenary::chain const &chain, std::string const &file, bool const Start) const;
 	void render_catenary_zigzag_ui();
+	// the pieces of render_catenary_zigzag_ui
+	void render_zigzag_speed();
+	void render_zigzag_next();
+	void render_zigzag_iet();
+	void catenary_stagger_from_catalogue();
+	void render_zigzag_own();
+	void render_span_step();
+	void render_span_hint();
 	void render_catenary_overlaps(std::size_t const Chain);
 	// the pieces of render_catenary_overlaps
 	void render_overlaps_none(std::size_t const Chain);

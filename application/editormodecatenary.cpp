@@ -11445,98 +11445,104 @@ static bool catenary_stagger_slider(Tool &tool)
 	return changed;
 }
 
-void catenary_editor::render_catenary_zigzag_ui()
+// the speed class of the zigzag
+void catenary_editor::render_zigzag_speed()
 {
 	auto &tool{m_catenary};
-	ImGui::Checkbox(STR_C("Checks"), &tool.checks);
-	if (ImGui::IsItemHovered())
-		ImGui::SetTooltip("%s", STR_C("The remarks of Iet-107 to the chains and the spans over their limit in red. Off: nothing is checked (unusual layouts, poles placed by the orthophoto)"));
+	auto speed{tool.speed_class};
+	ImGui::RadioButton(STR_C("up to 160 km/h"), &speed, 0);
+	item_tooltip("Up to 160 km/h: the stagger on a straight up to 0.30 m, the spans of the table of the network, the tension section up to 1450 m (Iet-107)");
 	ImGui::SameLine();
-	ImGui::Checkbox(STR_C("Pantograph"), &CatenaryView.pantograph);
-	if (ImGui::IsItemHovered())
-		ImGui::SetTooltip("%s", STR_C("Over the tracks around the camera the pantograph head as it goes: at the height of the contact wire above it, tilted with the cant. The working range of the head in blue, the whole head (with the horns) grey; where the wire runs out of the working range red"));
-	ImGui::SameLine();
-	ImGui::Checkbox(STR_C("Brace 6506"), &tool.brace);
-	if (ImGui::IsItemHovered())
-		ImGui::SetTooltip("%s", STR_C("New tubular cantilevers (07xx, 10xx-12xx) get the flat bar 6506 from the steady arm up to the strut, as on 102x; it goes where it fits"));
-	ImGui::SameLine();
-	ImGui::Checkbox(STR_C("Zigzag by Iet-107 (PKP PLK)"), &tool.zigzag);
-	if (ImGui::IsItemHovered())
-		ImGui::SetTooltip("%s", STR_C("The staggers of the next poles by the guidelines Iet-107: on a straight the wires on the other side of the track axis than at the pole before, the full cycle in two spans (4.6.4.3), on a curve to its outside so that in the middle of the span they're tangent to the track axis (3.4.4.4). The chains and their spans are checked by it too"));
-	if (tool.zigzag)
+	ImGui::RadioButton(STR_C("over 160 km/h"), &speed, 1);
+	if (speed != tool.speed_class)
 	{
-		ImGui::SameLine();
-		auto speed{tool.speed_class};
-		ImGui::RadioButton(STR_C("up to 160 km/h"), &speed, 0);
-		item_tooltip("Up to 160 km/h: the stagger on a straight up to 0.30 m, the spans of the table of the network, the tension section up to 1450 m (Iet-107)");
-		ImGui::SameLine();
-		ImGui::RadioButton(STR_C("over 160 km/h"), &speed, 1);
-		if (speed != tool.speed_class)
-		{
-			// the largest stagger of the other speed (0.30 / 0.20 m on a straight)
-			tool.speed_class = speed;
-			tool.zigzag_straight = static_cast<float>(zigzag_limit(false));
-		}
-		if (ImGui::IsItemHovered())
-			ImGui::SetTooltip("%s", STR_C("Over 160 km/h: the stagger on a straight up to 0.20 m, the normal span 62 +-4 m, the tension section up to 1400 m (Iet-107 7.4)"));
-		if (ImGui::SliderFloat(STR_C("Stagger on a straight, either side (m)"), &tool.zigzag_straight, 0.0f, static_cast<float>(zigzag_limit(false)), "%.2f"))
-		{
-			tool.zigzag_straight = snapped(tool.zigzag_straight, 0.01f);
-			tool.stagger_own = true;
-		}
-		if (ImGui::IsItemHovered())
-			ImGui::SetTooltip("%s", STR_C("From the track axis, in turn to its two sides: up to 0.30 m, over 160 km/h up to 0.20 m (Iet-107 3.3.4.3, 7.4.2.1)"));
-		if (ImGui::SliderFloat(STR_C("Stagger on a curve, outwards (m)"), &tool.zigzag_curve, 0.0f, static_cast<float>(zigzag_limit(true)), "%.2f"))
-		{
-			tool.zigzag_curve = snapped(tool.zigzag_curve, 0.01f);
-			tool.stagger_own = true;
-		}
-		if (ImGui::IsItemHovered())
-			ImGui::SetTooltip("%s", STR_C("To the outside of the curve at every pole, up to 0.40 m (card 0008), over 160 km/h up to 0.30 m (Iet-107 7.4.2.1); the longest span on the curve goes by the largest stagger: 2 sqrt(2 R z)"));
-		// what the next pole gets
-		if (auto const *last{tool.last >= 0 ? catenary_scene_get(static_cast<std::size_t>(tool.last)) : nullptr}; last != nullptr && last->has_at)
-		{
-			auto const name{last->name.empty() ? std::string{"-"} : last->name};
-			ImGui::TextColored(tool.zigzag_flip ? ImVec4(1.0f, 0.85f, 0.2f, 1.0f) : ImVec4(0.3f, 0.85f, 1.0f, 1.0f), "%s",
-			                   format(tool.zigzag_flip ? STR_C("Next pole: the wires on the same side of the track as at %s (a swap)") : STR_C("Next pole: the wires on the other side of the track than at %s"), name.c_str()).c_str());
-		}
-		else
-		{
-			if (ImGui::Checkbox(STR_C("The first pole: wires towards it (short cantilever)"), &tool.toward))
-				tool.status.clear();
-			if (ImGui::IsItemHovered())
-				ImGui::SetTooltip("%s", STR_C("The first pole of a zigzag; the next ones go in turn. Off: away from the pole (a long cantilever)"));
-		}
-		ImGui::SameLine();
-		if (ImGui::SmallButton(ui::with_key(STR_C("Swap"), editor_commands::command::catenary_swap)))
-			catenary_flip();
-		if (ImGui::IsItemHovered())
-			ImGui::SetTooltip("%s", STR_C("The next pole the other way than the zigzag proposes: a short cantilever instead of a long one or the other way round. On a curve the wires stay at its outside"));
+		// the largest stagger of the other speed (0.30 / 0.20 m on a straight)
+		tool.speed_class = speed;
+		tool.zigzag_straight = static_cast<float>(zigzag_limit(false));
+	}
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("%s", STR_C("Over 160 km/h: the stagger on a straight up to 0.20 m, the normal span 62 +-4 m, the tension section up to 1400 m (Iet-107 7.4)"));
+}
+
+// what the next pole gets
+void catenary_editor::render_zigzag_next()
+{
+	auto &tool{m_catenary};
+	if (auto const *last{tool.last >= 0 ? catenary_scene_get(static_cast<std::size_t>(tool.last)) : nullptr}; last != nullptr && last->has_at)
+	{
+		auto const name{last->name.empty() ? std::string{"-"} : last->name};
+		ImGui::TextColored(tool.zigzag_flip ? ImVec4(1.0f, 0.85f, 0.2f, 1.0f) : ImVec4(0.3f, 0.85f, 1.0f, 1.0f), "%s",
+		                   format(tool.zigzag_flip ? STR_C("Next pole: the wires on the same side of the track as at %s (a swap)") : STR_C("Next pole: the wires on the other side of the track than at %s"), name.c_str()).c_str());
 	}
 	else
 	{
-		// the group / family with a stagger of its own (wires straight on the cantilever: 0): the slider starts from it
-		if (false == tool.stagger_own)
-		{
-			auto const &structures{catenary_scene_structures()};
-			auto const *family{tool.catalog_family.empty() ? nullptr : structures.family(tool.catalog_family)};
-			auto const *group{structures.group(tool.catalog_group)};
-			if (auto const own{family != nullptr && family->stagger >= 0.0 ? family->stagger : group != nullptr ? group->stagger : -1.0}; own >= 0.0)
-				tool.stagger = static_cast<float>(own);
-		}
-		if (catenary_stagger_slider(tool))
-			tool.stagger_own = true;
-		ImGui::Checkbox(STR_C("Wires towards the pole"), &tool.toward);
+		if (ImGui::Checkbox(STR_C("The first pole: wires towards it (short cantilever)"), &tool.toward))
+			tool.status.clear();
 		if (ImGui::IsItemHovered())
-			ImGui::SetTooltip("%s", STR_C("On a straight the wires zigzag: towards the pole and away from it in turn. On a curve they go to its outside, which decides it"));
-		ImGui::SameLine();
-		ImGui::Checkbox(STR_C("In turn"), &tool.alternate);
-		if (ImGui::IsItemHovered())
-			ImGui::SetTooltip("%s", STR_C("The next pole of the chain gets the wires the other way than the last one; after three the same way in a row it keeps that way, until one goes the other way"));
+			ImGui::SetTooltip("%s", STR_C("The first pole of a zigzag; the next ones go in turn. Off: away from the pole (a long cantilever)"));
 	}
-	// the span the next pole goes at from the last one (by the track; on a gantry the beam decides)
-	if (tool.page != 0)
-		return;
+}
+
+// the zigzag by Iet-107: the speed, the staggers, the next pole
+void catenary_editor::render_zigzag_iet()
+{
+	auto &tool{m_catenary};
+	ImGui::SameLine();
+	render_zigzag_speed();
+	if (ImGui::SliderFloat(STR_C("Stagger on a straight, either side (m)"), &tool.zigzag_straight, 0.0f, static_cast<float>(zigzag_limit(false)), "%.2f"))
+	{
+		tool.zigzag_straight = snapped(tool.zigzag_straight, 0.01f);
+		tool.stagger_own = true;
+	}
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("%s", STR_C("From the track axis, in turn to its two sides: up to 0.30 m, over 160 km/h up to 0.20 m (Iet-107 3.3.4.3, 7.4.2.1)"));
+	if (ImGui::SliderFloat(STR_C("Stagger on a curve, outwards (m)"), &tool.zigzag_curve, 0.0f, static_cast<float>(zigzag_limit(true)), "%.2f"))
+	{
+		tool.zigzag_curve = snapped(tool.zigzag_curve, 0.01f);
+		tool.stagger_own = true;
+	}
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("%s", STR_C("To the outside of the curve at every pole, up to 0.40 m (card 0008), over 160 km/h up to 0.30 m (Iet-107 7.4.2.1); the longest span on the curve goes by the largest stagger: 2 sqrt(2 R z)"));
+	render_zigzag_next();
+	ImGui::SameLine();
+	if (ImGui::SmallButton(ui::with_key(STR_C("Swap"), editor_commands::command::catenary_swap)))
+		catenary_flip();
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("%s", STR_C("The next pole the other way than the zigzag proposes: a short cantilever instead of a long one or the other way round. On a curve the wires stay at its outside"));
+}
+
+// the group / family with a stagger of its own (wires straight on the cantilever: 0): the slider starts from it
+void catenary_editor::catenary_stagger_from_catalogue()
+{
+	auto &tool{m_catenary};
+	auto const &structures{catenary_scene_structures()};
+	auto const *family{tool.catalog_family.empty() ? nullptr : structures.family(tool.catalog_family)};
+	auto const *group{structures.group(tool.catalog_group)};
+	if (auto const own{family != nullptr && family->stagger >= 0.0 ? family->stagger : group != nullptr ? group->stagger : -1.0}; own >= 0.0)
+		tool.stagger = static_cast<float>(own);
+}
+
+// the stagger set by hand
+void catenary_editor::render_zigzag_own()
+{
+	auto &tool{m_catenary};
+	if (false == tool.stagger_own)
+		catenary_stagger_from_catalogue();
+	if (catenary_stagger_slider(tool))
+		tool.stagger_own = true;
+	ImGui::Checkbox(STR_C("Wires towards the pole"), &tool.toward);
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("%s", STR_C("On a straight the wires zigzag: towards the pole and away from it in turn. On a curve they go to its outside, which decides it"));
+	ImGui::SameLine();
+	ImGui::Checkbox(STR_C("In turn"), &tool.alternate);
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("%s", STR_C("The next pole of the chain gets the wires the other way than the last one; after three the same way in a row it keeps that way, until one goes the other way"));
+}
+
+// the span the next pole goes at from the last one
+void catenary_editor::render_span_step()
+{
+	auto &tool{m_catenary};
 	ImGui::TextUnformatted(STR_C("Next span:"));
 	command_key_tooltip("Where the next pole goes along the track; the key goes round the three", editor_commands::command::catenary_span_step);
 	ImGui::SameLine();
@@ -11558,23 +11564,58 @@ void catenary_editor::render_catenary_zigzag_ui()
 		ImGui::PopItemWidth();
 		item_tooltip("The span of the next pole from the last one, in m: the straight line in the plan from the wires of the last pole; digits typed in the view take its place for one pole. Ctrl+click to type");
 	}
-	if (auto const *last{tool.last >= 0 ? catenary_scene_get(static_cast<std::size_t>(tool.last)) : nullptr}; last != nullptr && last->has_at)
-	{
-		auto const *spot{catenary_spot_of(static_cast<std::size_t>(tool.last))};
-		auto const radius{spot != nullptr && track_curve(*spot) ? spot->radius : 0.0};
-		auto const recommended{span_recommended(radius)};
-		auto const before{last_span()};
-		std::string text;
-		if (recommended > 0.0)
-			text = format(STR_C("recommended from the last pole %.1f m"), recommended);
-		if (auto const limit{span_limit_at(panel_network(), radius)}; limit > 0.0)
-			text += (text.empty() ? "" : ", ") + format(STR_C("at most %.1f m"), limit);
-		if (before > 0.0)
-			text += (text.empty() ? "" : ", ") + format(STR_C("the span before %.1f m"), before);
-		if (false == text.empty())
-			ImGui::TextDisabled("%s", text.c_str());
-		ImGui::TextDisabled("%s", STR_C("Digits typed: the span of the next pole (e.g. 62, then LMB by the track)"));
-	}
+}
+
+// the spans recommended and allowed from the last pole
+void catenary_editor::render_span_hint()
+{
+	auto &tool{m_catenary};
+	auto const *last{tool.last >= 0 ? catenary_scene_get(static_cast<std::size_t>(tool.last)) : nullptr};
+	if (last == nullptr || false == last->has_at)
+		return;
+	auto const *spot{catenary_spot_of(static_cast<std::size_t>(tool.last))};
+	auto const radius{spot != nullptr && track_curve(*spot) ? spot->radius : 0.0};
+	auto const recommended{span_recommended(radius)};
+	auto const before{last_span()};
+	std::string text;
+	if (recommended > 0.0)
+		text = format(STR_C("recommended from the last pole %.1f m"), recommended);
+	if (auto const limit{span_limit_at(panel_network(), radius)}; limit > 0.0)
+		text += (text.empty() ? "" : ", ") + format(STR_C("at most %.1f m"), limit);
+	if (before > 0.0)
+		text += (text.empty() ? "" : ", ") + format(STR_C("the span before %.1f m"), before);
+	if (false == text.empty())
+		ImGui::TextDisabled("%s", text.c_str());
+	ImGui::TextDisabled("%s", STR_C("Digits typed: the span of the next pole (e.g. 62, then LMB by the track)"));
+}
+
+void catenary_editor::render_catenary_zigzag_ui()
+{
+	auto &tool{m_catenary};
+	ImGui::Checkbox(STR_C("Checks"), &tool.checks);
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("%s", STR_C("The remarks of Iet-107 to the chains and the spans over their limit in red. Off: nothing is checked (unusual layouts, poles placed by the orthophoto)"));
+	ImGui::SameLine();
+	ImGui::Checkbox(STR_C("Pantograph"), &CatenaryView.pantograph);
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("%s", STR_C("Over the tracks around the camera the pantograph head as it goes: at the height of the contact wire above it, tilted with the cant. The working range of the head in blue, the whole head (with the horns) grey; where the wire runs out of the working range red"));
+	ImGui::SameLine();
+	ImGui::Checkbox(STR_C("Brace 6506"), &tool.brace);
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("%s", STR_C("New tubular cantilevers (07xx, 10xx-12xx) get the flat bar 6506 from the steady arm up to the strut, as on 102x; it goes where it fits"));
+	ImGui::SameLine();
+	ImGui::Checkbox(STR_C("Zigzag by Iet-107 (PKP PLK)"), &tool.zigzag);
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("%s", STR_C("The staggers of the next poles by the guidelines Iet-107: on a straight the wires on the other side of the track axis than at the pole before, the full cycle in two spans (4.6.4.3), on a curve to its outside so that in the middle of the span they're tangent to the track axis (3.4.4.4). The chains and their spans are checked by it too"));
+	if (tool.zigzag)
+		render_zigzag_iet();
+	else
+		render_zigzag_own();
+	// the span the next pole goes at from the last one (by the track; on a gantry the beam decides)
+	if (tool.page != 0)
+		return;
+	render_span_step();
+	render_span_hint();
 }
 
 // the check of the chain by Iet-107: what's wrong, a click shows the pole
