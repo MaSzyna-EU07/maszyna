@@ -160,6 +160,14 @@ TTrack *first_switch(TTrack &From, options const &Options)
 	return first;
 }
 
+// the tracks not known before: known from now on, plain tracks of the station
+void addPlainTracks(area &Result, std::unordered_set<TTrack const *> &Known, std::vector<TTrack *> const &Tracks)
+{
+	for (auto *track : Tracks)
+		if (Known.insert(track).second)
+			Result.plain.push_back(track);
+}
+
 // the switches reached from the first one, the tracks between them and the lines out of the station
 void gather_switches(area &Result, std::unordered_set<TTrack const *> &Known, options const &Options)
 {
@@ -174,9 +182,7 @@ void gather_switches(area &Result, std::unordered_set<TTrack const *> &Known, op
 				(line.ended ? Result.ends : Result.exits).push_back(std::move(line));
 				continue;
 			}
-			for (auto *track : line.tracks)
-				if (Known.insert(track).second)
-					Result.plain.push_back(track);
+			addPlainTracks(Result, Known, line.tracks);
 			if (line.reached != nullptr && Known.insert(line.reached).second)
 				Result.switches.push_back(line.reached);
 		}
