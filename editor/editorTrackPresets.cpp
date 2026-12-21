@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include <fstream>
 #include <sstream>
 #include <format>
+#include <string_view>
 
 editorTrackPresets EditorTrackPresets;
 
@@ -37,13 +38,13 @@ fs::path presets_path()
 	return p.empty() ? fs::path("eu07_editor_track_presets.txt") : p;
 }
 
-std::string trimmed(std::string const &Text)
+std::string trimmed(std::string_view const Text)
 {
 	auto const first = Text.find_first_not_of(" \t");
-	if (first == std::string::npos)
+	if (first == std::string_view::npos)
 		return {};
 	auto const last = Text.find_last_not_of(" \t");
-	return Text.substr(first, last - first + 1);
+	return std::string{Text.substr(first, last - first + 1)};
 }
 
 // one value per line in the file

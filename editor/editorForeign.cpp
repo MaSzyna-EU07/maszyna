@@ -307,7 +307,7 @@ bool parse_area(std::string const &Value, source &Out, std::string &Problem)
 }
 
 // the keys given as text (but the area); false if the key isn't one of them
-bool text_key(std::string const &Key, std::string const &Value, source &Out)
+bool text_key(std::string_view const Key, std::string_view const Value, source &Out)
 {
 	if (Key == "url")
 		Out.url = Value;
@@ -331,7 +331,7 @@ bool text_key(std::string const &Key, std::string const &Value, source &Out)
 }
 
 // the keys given as numbers; false if the key isn't one of them
-bool number_key(std::string const &Key, double const Number, source &Out)
+bool number_key(std::string_view const Key, double const Number, source &Out)
 {
 	if (Key == "crs")
 		Out.epsg = static_cast<int>(Number);
