@@ -273,7 +273,8 @@ class terrain_streamer
 			loading,
 			ready,
 			missing
-		} status{state::unknown};
+		};
+		state status{state::unknown};
 		std::shared_ptr<heightmap::pack_file const> file;
 		std::uint32_t generation{0};
 	};
@@ -284,7 +285,8 @@ class terrain_streamer
 			pack,
 			chunk,
 			mesh
-		} type{kind::pack};
+		};
+		kind type{kind::pack};
 		heightmap::pack_key pack{0, 0};
 		chunk_key chunk{0, 0};
 		std::shared_ptr<heightmap::pack_file const> file;

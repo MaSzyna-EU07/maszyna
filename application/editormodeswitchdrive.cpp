@@ -158,11 +158,13 @@ void collectDrive(Families &Drives, Entry const &entry)
 
 bool noseIncluded(bool included, std::string const &file)
 {
-	for (std::size_t handle = 1; handle <= scene::Layers.size() && false == included; ++handle)
+	std::size_t handle{1};
+	while (handle <= scene::Layers.size() && false == included)
 	{
 		auto name{scene::Layers.layer(static_cast<scene::layer_handle>(handle)).name};
 		std::ranges::replace(name, '\\', '/');
 		included = ToLower(name) == ToLower(file) || ToLower(name).ends_with("/" + ToLower(file));
+		++handle;
 	}
 	return included;
 }
@@ -365,7 +367,7 @@ std::map<std::string, editor_mode::switch_drive, std::less<>> const &editor_mode
 		for (auto const &suffix : drive_switches(standing.file, variants))
 		{
 			// a drive described for the editor goes before one of Rainsted set to the same switch, which the editor kept beside it
-			auto const [entry, fresh]{kept->by_switch.try_emplace(drive_file(standing.values[0] + suffix), switch_drive{standing, family, index})};
+			auto const [entry, fresh]{kept->by_switch.try_emplace(drive_file(standing.values[0] + suffix), standing, family, index)};
 			if (false == fresh && entry->second.family < 0 && family >= 0)
 				entry->second = switch_drive{standing, family, index};
 		}
@@ -631,9 +633,8 @@ void editor_mode::drives_deleted(std::vector<TTrack *> const &Switches)
 	std::map<std::string, bool, std::less<>> beds;
 	for (auto const &standing : standing_templates([](std::string const &) { return true; }))
 	{
-		auto const &name{standing.values[0]};
 		// named by a single switch, it's this switch's alone; a switch named <name>a beside it may be another single one
-		if (named(name))
+		if (auto const &name{standing.values[0]}; named(name))
 		{
 			if (stands(name))
 				continue;

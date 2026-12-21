@@ -488,9 +488,8 @@ class ladder_layout
 	// the curve turning a track at Heading back along the starting one, none when it goes that way already
 	std::vector<segment_data> settle(glm::dvec3 const &Point, glm::dvec2 const &Heading, double const Grade) const
 	{
-		auto const turn{signed_angle(Heading, m_travel)};
 		// written so that a turn which is NaN (a switch with no diverging track) gives no curve
-		if (std::abs(turn) > kStraightTolerance)
+		if (auto const turn{signed_angle(Heading, m_travel)}; std::abs(turn) > kStraightTolerance)
 		{
 			auto const side{turn > 0.0 ? 1 : -1};
 			return geometry::arc_pieces(Point, Heading, Grade, m_radius, std::abs(turn), side);
@@ -712,8 +711,8 @@ result plan_crossing(request const &Request, glm::dvec2 const &Travel, glm::dvec
 result plan(request const &Request)
 {
 	result out;
-	auto const usable = [](editor_track::switch_template const &Shape) { return false == Shape.double_slip && false == Shape.twofold() && Shape.length > 0.5; };
-	if (false == usable(Request.first) || false == usable(Request.second))
+	if (auto const usable = [](editor_track::switch_template const &Shape) { return false == Shape.double_slip && false == Shape.twofold() && Shape.length > 0.5; };
+	    false == usable(Request.first) || false == usable(Request.second))
 	{
 		out.error = STR_C("A connection is made of ordinary switches, not of slips, crossings or double switches");
 		return out;

@@ -148,7 +148,7 @@ def examine(path, file):
     models_used = [n[9] for n in models]
     lamps = ''
     lean = ''
-    m = re.match(r'sem/(?:[a-z]+)_(\d)_([lpyk])_([a-z]+)[_.]', model)
+    m = re.match(r'sem/[a-z]+_(\d)_([lpyk])_([a-z]+)[_.]', model)
     if m:
         lamps = m.group(3)
         lean = {'l': 'left', 'y': 'right', 'p': '', 'k': ''}[m.group(2)]
