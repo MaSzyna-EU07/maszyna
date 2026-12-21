@@ -5949,364 +5949,414 @@ void catenary_editor::catenary_gantry_hangers(std::size_t const Gantry, std::vec
 	}
 }
 
-void catenary_editor::catenary_press(track_intent const &Intent)
+void catenary_editor::catenary_press_disconnector(track_intent const &Intent)
 {
 	auto &tool{m_catenary};
-	tool.status.clear();
-	auto const &mouse{ImGui::GetIO().MousePos};
-	tool.pressed = {mouse.x, mouse.y};
-	if (is_intent(Intent, intent_detail::power))
-	{
-		catenary_power_place(Intent.position);
-		return;
-	}
-	if (is_intent(Intent, intent_detail::disconnector))
-	{
-		tool.disconnector_selected = Intent.index;
-		catenary_choose_page(6);
-		if (auto const *data{catenary_disconnector_get(static_cast<std::size_t>(Intent.index))}; data != nullptr)
-			tool.status = format(STR_C("Disconnector %s selected: its state and number are on the Power page"), data->name.c_str());
-		return;
-	}
-	if (is_intent(Intent, intent_detail::insulator))
-	{
-		// as a click on the insulator model: the pole before it, on the poles page (its insulator and the power source after it)
-		auto const chain{static_cast<std::size_t>(Intent.index)};
-		auto const marks{catenary_chain_insulators(chain)};
-		auto const found{std::ranges::find_if(marks, [&](catenary_insulator_mark const &Mark) { return static_cast<int>(Mark.span) == Intent.path; })};
-		catenary_chain_show(Intent.index);
-		catenary_choose_page(0);
-		if (found != marks.end())
-			for (std::size_t other = 0; other < catenary_scene_size(); ++other)
-				if (auto const *data{catenary_scene_get(other)}; data != nullptr && data->name == found->after && catenary_scene_file_of(other) == catenary_chain_file(chain))
-				{
-					catenary_select(static_cast<int>(other));
-					break;
-				}
-		tool.status = STR("A section insulator: the pole before it is selected, the insulator and its power source are in its chain settings");
-		return;
-	}
-	if (is_intent(Intent, intent_detail::select) && tool.page == 3 && tool.earthing_building)
-	{
-		// group earthing: the first and the last pole of the run, the way between them along the chains
-		auto const *data{catenary_scene_get(static_cast<std::size_t>(Intent.index))};
-		if (data == nullptr || data->name.empty())
-			return;
-		auto const file{catenary_scene_file_of(static_cast<std::size_t>(Intent.index))};
-		if (tool.earthing_manual)
-		{
-			// by hand: every pole clicked one after another, the rope straight between them (the way along the chains isn't looked for)
-			if (false == tool.earthing_poles.empty() && file != tool.earthing_file)
+	tool.disconnector_selected = Intent.index;
+	catenary_choose_page(6);
+	if (auto const *data{catenary_disconnector_get(static_cast<std::size_t>(Intent.index))}; data != nullptr)
+		tool.status = format(STR_C("Disconnector %s selected: its state and number are on the Power page"), data->name.c_str());
+}
+
+void catenary_editor::catenary_press_insulator(track_intent const &Intent)
+{
+	auto &tool{m_catenary};
+	// as a click on the insulator model: the pole before it, on the poles page (its insulator and the power source after it)
+	auto const chain{static_cast<std::size_t>(Intent.index)};
+	auto const marks{catenary_chain_insulators(chain)};
+	auto const found{std::ranges::find_if(marks, [&](catenary_insulator_mark const &Mark) { return static_cast<int>(Mark.span) == Intent.path; })};
+	catenary_chain_show(Intent.index);
+	catenary_choose_page(0);
+	if (found != marks.end())
+		for (std::size_t other = 0; other < catenary_scene_size(); ++other)
+			if (auto const *data{catenary_scene_get(other)}; data != nullptr && data->name == found->after && catenary_scene_file_of(other) == catenary_chain_file(chain))
 			{
-				tool.status = STR("The earthing goes over the poles of one catenary file");
-				return;
+				catenary_select(static_cast<int>(other));
+				break;
 			}
-			if (false == tool.earthing_poles.empty() && tool.earthing_poles.back() == data->name)
-				return;
-			if (tool.earthing_poles.empty())
-				tool.earthing_file = file;
-			tool.earthing_poles.push_back(data->name);
-			tool.status = format(STR_C("Earthing by hand: %zu poles (LMB the next pole, Enter or the button makes it, Backspace takes the last one off, Esc gives up)"), tool.earthing_poles.size());
-			return;
-		}
-		if (tool.earthing_poles.empty())
-		{
-			tool.earthing_file = file;
-			tool.earthing_poles = {data->name};
-			tool.status = format(STR_C("Earthing from %s: LMB the last pole of the run"), data->name.c_str());
-			return;
-		}
-		if (file != tool.earthing_file)
+	tool.status = STR("A section insulator: the pole before it is selected, the insulator and its power source are in its chain settings");
+}
+
+void catenary_editor::catenary_press_earthing(track_intent const &Intent)
+{
+	auto &tool{m_catenary};
+	// group earthing: the first and the last pole of the run, the way between them along the chains
+	auto const *data{catenary_scene_get(static_cast<std::size_t>(Intent.index))};
+	if (data == nullptr || data->name.empty())
+		return;
+	auto const file{catenary_scene_file_of(static_cast<std::size_t>(Intent.index))};
+	if (tool.earthing_manual)
+	{
+		// by hand: every pole clicked one after another, the rope straight between them (the way along the chains isn't looked for)
+		if (false == tool.earthing_poles.empty() && file != tool.earthing_file)
 		{
 			tool.status = STR("The earthing goes over the poles of one catenary file");
 			return;
 		}
-		if (false == catenary_earthing_route(file, tool.earthing_poles.front(), data->name, tool.earthing_route, tool.earthing_distances))
-		{
-			tool.status = format(STR_C("No way along the chains from %s to %s"), tool.earthing_poles.front().c_str(), data->name.c_str());
+		if (false == tool.earthing_poles.empty() && tool.earthing_poles.back() == data->name)
 			return;
-		}
+		if (tool.earthing_poles.empty())
+			tool.earthing_file = file;
 		tool.earthing_poles.push_back(data->name);
-		tool.earthing_building = false;
-		tool.status = format(STR_C("The way: %zu poles, %.2f km - set the sections and make them"), tool.earthing_route.size(), tool.earthing_distances.back() / 1000.0);
+		tool.status = format(STR_C("Earthing by hand: %zu poles (LMB the next pole, Enter or the button makes it, Backspace takes the last one off, Esc gives up)"), tool.earthing_poles.size());
 		return;
 	}
-	if (is_intent(Intent, intent_detail::select))
+	if (tool.earthing_poles.empty())
 	{
-		if (tool.anchor_move >= 0)
+		tool.earthing_file = file;
+		tool.earthing_poles = {data->name};
+		tool.status = format(STR_C("Earthing from %s: LMB the last pole of the run"), data->name.c_str());
+		return;
+	}
+	if (file != tool.earthing_file)
+	{
+		tool.status = STR("The earthing goes over the poles of one catenary file");
+		return;
+	}
+	if (false == catenary_earthing_route(file, tool.earthing_poles.front(), data->name, tool.earthing_route, tool.earthing_distances))
+	{
+		tool.status = format(STR_C("No way along the chains from %s to %s"), tool.earthing_poles.front().c_str(), data->name.c_str());
+		return;
+	}
+	tool.earthing_poles.push_back(data->name);
+	tool.earthing_building = false;
+	tool.status = format(STR_C("The way: %zu poles, %.2f km - set the sections and make them"), tool.earthing_route.size(), tool.earthing_distances.back() / 1000.0);
+}
+
+// the anchor off its own pole onto this one
+void catenary_editor::catenary_press_anchor_to_pole(track_intent const &Intent)
+{
+	auto &tool{m_catenary};
+	auto const *carrier{catenary_scene_get(static_cast<std::size_t>(Intent.index))};
+	auto const *anchor{catenary_anchor_get(static_cast<std::size_t>(tool.anchor_move))};
+	if (anchor == nullptr || carrier == nullptr || false == carrier->has_pole || carrier->name.empty()
+	    || catenary_scene_file_of(static_cast<std::size_t>(Intent.index)) != catenary_anchor_file(static_cast<std::size_t>(tool.anchor_move)))
+	{
+		tool.status = STR("This pole can't carry the anchor: it has to be a pole (not a drop or a point) from the file of the chain");
+		return;
+	}
+	auto data{*anchor};
+	data.on = carrier->name;
+	data.pole_type = carrier->pole_type;
+	std::ranges::copy(carrier->pole, data.pole);
+	catenary_change before;
+	before.group = ++tool.group;
+	before.anchor = true;
+	before.index = static_cast<std::size_t>(tool.anchor_move);
+	before.anchor_before = *anchor;
+	tool.undo.push_back(before);
+	catenary_anchor_update(static_cast<std::size_t>(tool.anchor_move), data);
+	tool.status = format(STR_C("Anchor %s is on the pole of %s now; its own pole is gone (Ctrl+Z takes it back)"), data.name.c_str(), carrier->name.c_str());
+	tool.anchor_move = -1;
+}
+
+// true - the chain went on through the second network of the clicked pole
+bool catenary_editor::catenary_press_second_net(track_intent const &Intent)
+{
+	auto &tool{m_catenary};
+	if (tool.page == 0 && tool.chaining && tool.last >= 0 && tool.selected < 0 && tool.last != Intent.index && catenary_scene_get(static_cast<std::size_t>(tool.last)) != nullptr)
+	{
+		double wire[3];
+		double rope[3];
+		auto hasrope{false};
+		std::size_t position{0};
+		auto const own{catenary_chain_of(static_cast<std::size_t>(Intent.index), position)};
+		if (own >= 0 && catenary_scene_second_net(static_cast<std::size_t>(Intent.index), wire, rope, hasrope) && catenary_scene_second_net_chain(static_cast<std::size_t>(Intent.index)) < 0)
 		{
-			// the anchor off its own pole onto this one
-			auto const *carrier{catenary_scene_get(static_cast<std::size_t>(Intent.index))};
-			auto const *anchor{catenary_anchor_get(static_cast<std::size_t>(tool.anchor_move))};
-			if (anchor == nullptr || carrier == nullptr || false == carrier->has_pole || carrier->name.empty()
-			    || catenary_scene_file_of(static_cast<std::size_t>(Intent.index)) != catenary_anchor_file(static_cast<std::size_t>(tool.anchor_move)))
-			{
-				tool.status = STR("This pole can't carry the anchor: it has to be a pole (not a drop or a point) from the file of the chain");
-				return;
-			}
-			auto data{*anchor};
-			data.on = carrier->name;
-			data.pole_type = carrier->pole_type;
-			std::ranges::copy(carrier->pole, data.pole);
-			catenary_change before;
-			before.group = ++tool.group;
-			before.anchor = true;
-			before.index = static_cast<std::size_t>(tool.anchor_move);
-			before.anchor_before = *anchor;
-			tool.undo.push_back(before);
-			catenary_anchor_update(static_cast<std::size_t>(tool.anchor_move), data);
-			tool.status = format(STR_C("Anchor %s is on the pole of %s now; its own pole is gone (Ctrl+Z takes it back)"), data.name.c_str(), carrier->name.c_str());
-			tool.anchor_move = -1;
-			return;
-		}
-		if (tool.anchor_pick >= 0)
-		{
-			// the tensioning device on this pole
-			if (catenary_anchor_create(static_cast<std::size_t>(tool.anchor_pick), tool.anchor_pick_start, Intent.index, tool.anchor_pick_contact))
-				tool.anchor_pick = -1;
-			return;
-		}
-		tool.umbrella_from = -1;
-		tool.pull_next = -1;
-		tool.retrack = -1;
-		tool.anchor_cantilever = -1;
-		if (tool.connect_from >= 0)
-		{
-			// hanging the wires on: the span from the last pole to this one
+			tool.connect_from = tool.last;
 			catenary_connect(static_cast<std::size_t>(Intent.index));
-			return;
+			// the chain goes on from it: the next pole placed is its next one
+			tool.connect_from = -1;
+			tool.selected = -1;
+			tool.last = Intent.index;
+			tool.chain = tool.chain_selected;
+			tool.append = true;
+			return true;
 		}
-		// a chain being built (poles placed one after another) and a pole of another chain clicked whose cantilever has a free second
-		// network (102x, 117x/118x, 0120, 120x...): the chain goes on through that second network
-		if (tool.page == 0 && tool.chaining && tool.last >= 0 && tool.selected < 0 && tool.last != Intent.index && catenary_scene_get(static_cast<std::size_t>(tool.last)) != nullptr)
-		{
-			double wire[3];
-			double rope[3];
-			auto hasrope{false};
-			std::size_t position{0};
-			auto const own{catenary_chain_of(static_cast<std::size_t>(Intent.index), position)};
-			if (own >= 0 && catenary_scene_second_net(static_cast<std::size_t>(Intent.index), wire, rope, hasrope) && catenary_scene_second_net_chain(static_cast<std::size_t>(Intent.index)) < 0)
-			{
-				tool.connect_from = tool.last;
-				catenary_connect(static_cast<std::size_t>(Intent.index));
-				// the chain goes on from it: the next pole placed is its next one
-				tool.connect_from = -1;
-				tool.selected = -1;
-				tool.last = Intent.index;
-				tool.chain = tool.chain_selected;
-				tool.append = true;
-				return;
-			}
-		}
-		catenary_select(Intent.index);
-		// a pole selected on the gantries page: the cantilever on the gantry, its settings are shown there; on the wires page it's
-		// the pole the wires go from
-		if ((tool.page == 1 || tool.page == 4) && tool.gantry_selected < 0)
-			tool.page = 0;
-		// held and dragged: the pole goes along the track. What stands on it is taken now: a pole dragged into another one of the
-		// same type would count it as its own (the same place) and drag it along
-		tool.dragging = tool.selected >= 0 ? 1 : 0;
-		tool.drag_pole.clear();
-		tool.drag_hang = catenary_tool::drop_hold{};
-		if (auto const *own{tool.selected >= 0 ? catenary_scene_get(static_cast<std::size_t>(tool.selected)) : nullptr}; own != nullptr)
-		{
-			// only what is put together on one pole (an umbrella, spread cantilevers, a cantilever sharing the pole): two poles which
-			// only ended up in one place (dragged into each other) come apart again
-			// (the user 2026-11-18: all the cantilevers on one pole go together, whatever they are to each other)
-			for (auto const index : pole_sharers(static_cast<std::size_t>(tool.selected)))
-				tool.drag_pole.push_back(index);
-		}
+	}
+	return false;
+}
+
+void catenary_editor::catenary_press_select(track_intent const &Intent)
+{
+	auto &tool{m_catenary};
+	if (tool.anchor_move >= 0)
+	{
+		catenary_press_anchor_to_pole(Intent);
 		return;
 	}
-	if (is_intent(Intent, intent_detail::gantry))
+	if (tool.anchor_pick >= 0)
 	{
-		if (tool.anchor_move >= 0)
-		{
-			// the anchor off its own pole onto a leg of this gantry: the one nearer to the anchor (Jan 2026-10-31, card 0455 ex. 4/5)
-			auto const *gantry{catenary_gantry_get(static_cast<std::size_t>(Intent.index))};
-			auto const *anchor{catenary_anchor_get(static_cast<std::size_t>(tool.anchor_move))};
-			if (anchor == nullptr || gantry == nullptr || catenary_gantry_file(static_cast<std::size_t>(Intent.index)) != catenary_anchor_file(static_cast<std::size_t>(tool.anchor_move)))
+		// the tensioning device on this pole
+		if (catenary_anchor_create(static_cast<std::size_t>(tool.anchor_pick), tool.anchor_pick_start, Intent.index, tool.anchor_pick_contact))
+			tool.anchor_pick = -1;
+		return;
+	}
+	tool.umbrella_from = -1;
+	tool.pull_next = -1;
+	tool.retrack = -1;
+	tool.anchor_cantilever = -1;
+	if (tool.connect_from >= 0)
+	{
+		// hanging the wires on: the span from the last pole to this one
+		catenary_connect(static_cast<std::size_t>(Intent.index));
+		return;
+	}
+	// a chain being built (poles placed one after another) and a pole of another chain clicked whose cantilever has a free second
+	// network (102x, 117x/118x, 0120, 120x...): the chain goes on through that second network
+	if (catenary_press_second_net(Intent))
+		return;
+	catenary_select(Intent.index);
+	// a pole selected on the gantries page: the cantilever on the gantry, its settings are shown there; on the wires page it's
+	// the pole the wires go from
+	if ((tool.page == 1 || tool.page == 4) && tool.gantry_selected < 0)
+		tool.page = 0;
+	// held and dragged: the pole goes along the track. What stands on it is taken now: a pole dragged into another one of the
+	// same type would count it as its own (the same place) and drag it along
+	tool.dragging = tool.selected >= 0 ? 1 : 0;
+	tool.drag_pole.clear();
+	tool.drag_hang = catenary_tool::drop_hold{};
+	if (auto const *own{tool.selected >= 0 ? catenary_scene_get(static_cast<std::size_t>(tool.selected)) : nullptr}; own != nullptr)
+	{
+		// only what is put together on one pole (an umbrella, spread cantilevers, a cantilever sharing the pole): two poles which
+		// only ended up in one place (dragged into each other) come apart again
+		// (the user 2026-11-18: all the cantilevers on one pole go together, whatever they are to each other)
+		for (auto const index : pole_sharers(static_cast<std::size_t>(tool.selected)))
+			tool.drag_pole.push_back(index);
+	}
+}
+
+// the anchor off its own pole onto a leg of this gantry: the one nearer to the anchor (Jan 2026-10-31, card 0455 ex. 4/5)
+void catenary_editor::catenary_press_anchor_to_gantry(track_intent const &Intent)
+{
+	auto &tool{m_catenary};
+	auto const *gantry{catenary_gantry_get(static_cast<std::size_t>(Intent.index))};
+	auto const *anchor{catenary_anchor_get(static_cast<std::size_t>(tool.anchor_move))};
+	if (anchor == nullptr || gantry == nullptr || catenary_gantry_file(static_cast<std::size_t>(Intent.index)) != catenary_anchor_file(static_cast<std::size_t>(tool.anchor_move)))
+	{
+		tool.status = STR("This gantry can't carry the anchor: it has to be in the file of the chain");
+		return;
+	}
+	glm::dvec2 const own{anchor->pole[0], anchor->pole[2]};
+	int mast{-1};
+	auto best{std::numeric_limits<double>::max()};
+	for (int k = 0; k < 2; ++k)
+		if (false == gantry->masts[k].empty())
+			if (auto const distance{glm::distance(own, glm::dvec2{gantry->points[k][0], gantry->points[k][2]})}; distance < best)
 			{
-				tool.status = STR("This gantry can't carry the anchor: it has to be in the file of the chain");
-				return;
+				best = distance;
+				mast = k;
 			}
-			glm::dvec2 const own{anchor->pole[0], anchor->pole[2]};
-			int mast{-1};
-			auto best{std::numeric_limits<double>::max()};
-			for (int k = 0; k < 2; ++k)
-				if (false == gantry->masts[k].empty())
-					if (auto const distance{glm::distance(own, glm::dvec2{gantry->points[k][0], gantry->points[k][2]})}; distance < best)
-					{
-						best = distance;
-						mast = k;
-					}
-			if (mast < 0)
-				return;
-			auto data{*anchor};
-			data.on.clear();
-			data.gantry = gantry->name;
-			data.mast = mast;
-			data.pole_type = gantry->masts[mast];
-			std::ranges::copy(gantry->points[mast], data.pole);
-			catenary_change before;
-			before.group = ++tool.group;
-			before.anchor = true;
-			before.index = static_cast<std::size_t>(tool.anchor_move);
-			before.anchor_before = *anchor;
-			tool.undo.push_back(before);
-			catenary_anchor_update(static_cast<std::size_t>(tool.anchor_move), data);
-			tool.status = format(STR_C("Anchor %s is on leg %d of gantry %s now; its own pole is gone (Ctrl+Z takes it back)"), data.name.c_str(), mast + 1, gantry->name.c_str());
-			tool.anchor_move = -1;
-			return;
-		}
-		tool.gantry_selected = Intent.index;
-		tool.selected = -1;
-		tool.anchor_selected = -1;
-		tool.page = catenary_gantry_semi(static_cast<std::size_t>(Intent.index)) ? 4 : 1;
-		tool.status = tool.gantry_hanging ? STR("The cantilevers now go on drops on this gantry: LMB over a track; drag the beam to move the gantry") : std::string{};
-		// held and dragged: the whole gantry goes with the cursor
-		tool.dragging = 2;
-		tool.drag_start = e.cursor_ground();
-		// held at its distance from the track: the first mast goes along the track, at the axis distance it has now
-		if (auto const *gantry{catenary_gantry_get(static_cast<std::size_t>(Intent.index))}; gantry != nullptr)
+	if (mast < 0)
+		return;
+	auto data{*anchor};
+	data.on.clear();
+	data.gantry = gantry->name;
+	data.mast = mast;
+	data.pole_type = gantry->masts[mast];
+	std::ranges::copy(gantry->points[mast], data.pole);
+	catenary_change before;
+	before.group = ++tool.group;
+	before.anchor = true;
+	before.index = static_cast<std::size_t>(tool.anchor_move);
+	before.anchor_before = *anchor;
+	tool.undo.push_back(before);
+	catenary_anchor_update(static_cast<std::size_t>(tool.anchor_move), data);
+	tool.status = format(STR_C("Anchor %s is on leg %d of gantry %s now; its own pole is gone (Ctrl+Z takes it back)"), data.name.c_str(), mast + 1, gantry->name.c_str());
+	tool.anchor_move = -1;
+}
+
+void catenary_editor::catenary_press_gantry(track_intent const &Intent)
+{
+	auto &tool{m_catenary};
+	if (tool.anchor_move >= 0)
+	{
+		catenary_press_anchor_to_gantry(Intent);
+		return;
+	}
+	tool.gantry_selected = Intent.index;
+	tool.selected = -1;
+	tool.anchor_selected = -1;
+	tool.page = catenary_gantry_semi(static_cast<std::size_t>(Intent.index)) ? 4 : 1;
+	tool.status = tool.gantry_hanging ? STR("The cantilevers now go on drops on this gantry: LMB over a track; drag the beam to move the gantry") : std::string{};
+	// held and dragged: the whole gantry goes with the cursor
+	tool.dragging = 2;
+	tool.drag_start = e.cursor_ground();
+	// held at its distance from the track: the first mast goes along the track, at the axis distance it has now
+	if (auto const *gantry{catenary_gantry_get(static_cast<std::size_t>(Intent.index))}; gantry != nullptr)
+	{
+		tool.drag_anchor = {gantry->points[0][0], gantry->points[0][1], gantry->points[0][2]};
+		double face{0.0};
+		glm::dvec2 away{0.0};
+		auto const *mast{catenary_scene_catalog() != nullptr ? catenary_scene_catalog()->mast(gantry->masts[0]) : nullptr};
+		tool.drag_axis = catenary_mast_face(gantry->masts[0], tool.drag_anchor, face, away) ? face + (mast != nullptr ? mast->offset : 0.0) : 0.0;
+	}
+	// a gantry of many spans goes whole: all the spans joined on their masts, with what hangs on them
+	tool.drag_group.clear();
+	tool.drag_undo = 0;
+	tool.drag_drops.clear();
+	for (auto const span : gantry_group(static_cast<std::size_t>(tool.gantry_selected)))
+	{
+		tool.drag_group.emplace_back(span, *catenary_gantry_get(span));
+		catenary_gantry_hangers(span, tool.drag_drops);
+	}
+}
+
+// the first mast of a gantry
+void catenary_editor::catenary_press_first_mast(glm::dvec3 const &point)
+{
+	auto &tool{m_catenary};
+	tool.gantry_first = point;
+	tool.gantry_track.reset();
+	// the track nearest to the first mast (within 20 m): the beam can go square to it
+	auto best{20.0};
+	for (auto *track : simulation::Paths.sequence())
+	{
+		if (track == nullptr || track->m_editorremoved || track->m_paths.empty())
+			continue;
+		for (int path = 0; path < static_cast<int>(track->m_paths.size()); ++path)
 		{
-			tool.drag_anchor = {gantry->points[0][0], gantry->points[0][1], gantry->points[0][2]};
+			bezier const curve{track->m_paths[path]};
+			if (geometry::plan_distance(curve.point(0.5), point) > curve.plan_length() * 0.5 + best)
+				continue;
+			auto const parameter{nearest_parameter(*track, path, point)};
+			auto const distance{geometry::plan_distance(curve.point(parameter), point)};
+			if (distance < best)
+			{
+				best = distance;
+				tool.gantry_track = forward_at(*track, path, parameter);
+				// the gantry stands at the height of the rail heads of that track
+				tool.gantry_first->y = curve.point(parameter).y + kRailTop;
+			}
+		}
+	}
+}
+
+void catenary_editor::catenary_press_mast()
+{
+	auto &tool{m_catenary};
+	auto const point{catenary_mast_point()};
+	if (false == tool.gantry_first.has_value())
+	{
+		catenary_press_first_mast(point);
+		return;
+	}
+	glm::dvec3 second;
+	std::string beam;
+	if (false == catenary_gantry_second(point, second, beam) || tool.masts.empty())
+		return;
+	catenary::gantry gantry;
+	std::string const file{tool.file};
+	if (false == file_takes_entries(file))
+	{
+		tool.status = STR("The name of the catenary file can't have spaces, ';', quotes, ':' or \"..\" in it, nor start with a slash: the directive including it couldn't read it");
+		return;
+	}
+	gantry.name = catenary_scene_new_gantry_name(file);
+	gantry.beam = beam;
+	gantry.high = tool.gantry_high;
+	gantry.side = 1;
+	gantry.skin = tool.gantry_skin;
+	gantry.masts[0] = tool.masts[std::clamp(tool.mast_first, 0, static_cast<int>(tool.masts.size()) - 1)];
+	auto const *firstmast{catenary_scene_catalog() != nullptr ? catenary_scene_catalog()->mast(gantry.masts[0]) : nullptr};
+	auto const semi{firstmast != nullptr && firstmast->semi > 0.0};
+	gantry.masts[1] = tool.gantry_single || semi ? std::string{} : tool.masts[std::clamp(tool.mast_second, 0, static_cast<int>(tool.masts.size()) - 1)];
+	auto const first{*tool.gantry_first};
+	gantry.points[0][0] = first.x;
+	gantry.points[0][1] = first.y;
+	gantry.points[0][2] = first.z;
+	gantry.points[1][0] = second.x;
+	gantry.points[1][1] = second.y;
+	gantry.points[1][2] = second.z;
+	auto const index{catenary_gantry_add(file, gantry)};
+	catenary_change change;
+	change.group = ++tool.group;
+	change.gantry = true;
+	change.index = index;
+	tool.undo.push_back(change);
+	tool.gantry_selected = static_cast<int>(index);
+	// the gantries only: the next one goes right after it
+	tool.gantry_placing = false == tool.gantry_hanging && false == tool.gantry_single;
+	tool.gantry_single = false;
+	tool.gantry_first.reset();
+	tool.status = format(tool.gantry_hanging ? STR_C("Gantry %s with beam %s placed; LMB over a track puts a drop with a cantilever on it") : STR_C("Gantry %s with beam %s placed"), gantry.name.c_str(), beam.c_str());
+	double face{0.0};
+	if (glm::dvec2 away{0.0}; false == gantry.masts[1].empty() && catenary_mast_face(gantry.masts[1], second, face, away))
+		tool.status += format(STR_C(" (second mast %.2f m from the track axis)"), face);
+}
+
+void catenary_editor::catenary_press_chain(track_intent const &Intent)
+{
+	auto &tool{m_catenary};
+	tool.anchor_selected = -1;
+	std::size_t span{0};
+	auto const hit{catenary_span_hit(&span)};
+	if (tool.connection_pick && tool.chain_selected >= 0 && hit == Intent.index && Intent.index != tool.chain_selected)
+	{
+		// a connection 0642/0648: the selected chain stays selected
+		catenary_connection_make(Intent.index, span);
+		return;
+	}
+	catenary_chain_show(Intent.index);
+	tool.span_selected = hit == Intent.index ? static_cast<int>(span) : -1;
+}
+
+void catenary_editor::catenary_press_anchor(track_intent const &Intent)
+{
+	auto &tool{m_catenary};
+	// the anchor: its chain on the anchors page, the anchor marked in the panel
+	bool start{false};
+	auto const chain{catenary_anchor_chain(static_cast<std::size_t>(Intent.index), start)};
+	tool.page = 5;
+	catenary_chain_show(chain);
+	tool.anchor_selected = Intent.index;
+	tool.anchor_scroll = true;
+	if (auto const *anchor{catenary_anchor_get(static_cast<std::size_t>(Intent.index))}; anchor != nullptr)
+	{
+		tool.status = chain >= 0 ? format(STR_C("Anchor %s selected: its settings are below, drag moves it along the track, Del removes it"), anchor->name.c_str())
+		                         : format(STR_C("Anchor %s isn't at the end of any chain"), anchor->name.c_str());
+		// held and dragged: its pole goes along the track, at the distance from the track axis it has now (an anchor on the
+		// pole of a suspension goes with that pole)
+		if (anchor->on.empty() && anchor->gantry.empty())
+		{
+			tool.dragging = 3;
+			tool.drag_start = e.cursor_ground();
+			tool.drag_anchor = {anchor->pole[0], anchor->pole[1], anchor->pole[2]};
 			double face{0.0};
 			glm::dvec2 away{0.0};
-			auto const *mast{catenary_scene_catalog() != nullptr ? catenary_scene_catalog()->mast(gantry->masts[0]) : nullptr};
-			tool.drag_axis = catenary_mast_face(gantry->masts[0], tool.drag_anchor, face, away) ? face + (mast != nullptr ? mast->offset : 0.0) : 0.0;
+			tool.drag_axis = catenary_mast_face({}, tool.drag_anchor, face, away) ? face : 0.0;
+			tool.drag_undo = 0;
 		}
-		// a gantry of many spans goes whole: all the spans joined on their masts, with what hangs on them
-		tool.drag_group.clear();
-		tool.drag_undo = 0;
-		tool.drag_drops.clear();
-		for (auto const span : gantry_group(static_cast<std::size_t>(tool.gantry_selected)))
-		{
-			tool.drag_group.emplace_back(span, *catenary_gantry_get(span));
-			catenary_gantry_hangers(span, tool.drag_drops);
-		}
-		return;
 	}
-	if (is_intent(Intent, intent_detail::mast))
-	{
-		auto const point{catenary_mast_point()};
-		if (false == tool.gantry_first.has_value())
-		{
-			tool.gantry_first = point;
-			tool.gantry_track.reset();
-			// the track nearest to the first mast (within 20 m): the beam can go square to it
-			auto best{20.0};
-			for (auto *track : simulation::Paths.sequence())
-			{
-				if (track == nullptr || track->m_editorremoved || track->m_paths.empty())
-					continue;
-				for (int path = 0; path < static_cast<int>(track->m_paths.size()); ++path)
-				{
-					bezier const curve{track->m_paths[path]};
-					if (geometry::plan_distance(curve.point(0.5), point) > curve.plan_length() * 0.5 + best)
-						continue;
-					auto const parameter{nearest_parameter(*track, path, point)};
-					auto const distance{geometry::plan_distance(curve.point(parameter), point)};
-					if (distance < best)
-					{
-						best = distance;
-						tool.gantry_track = forward_at(*track, path, parameter);
-						// the gantry stands at the height of the rail heads of that track
-						tool.gantry_first->y = curve.point(parameter).y + kRailTop;
-					}
-				}
-			}
-			return;
-		}
-		glm::dvec3 second;
-		std::string beam;
-		if (false == catenary_gantry_second(point, second, beam) || tool.masts.empty())
-			return;
-		catenary::gantry gantry;
-		std::string const file{tool.file};
-		if (false == file_takes_entries(file))
-		{
-			tool.status = STR("The name of the catenary file can't have spaces, ';', quotes, ':' or \"..\" in it, nor start with a slash: the directive including it couldn't read it");
-			return;
-		}
-		gantry.name = catenary_scene_new_gantry_name(file);
-		gantry.beam = beam;
-		gantry.high = tool.gantry_high;
-		gantry.side = 1;
-		gantry.skin = tool.gantry_skin;
-		gantry.masts[0] = tool.masts[std::clamp(tool.mast_first, 0, static_cast<int>(tool.masts.size()) - 1)];
-		auto const *firstmast{catenary_scene_catalog() != nullptr ? catenary_scene_catalog()->mast(gantry.masts[0]) : nullptr};
-		auto const semi{firstmast != nullptr && firstmast->semi > 0.0};
-		gantry.masts[1] = tool.gantry_single || semi ? std::string{} : tool.masts[std::clamp(tool.mast_second, 0, static_cast<int>(tool.masts.size()) - 1)];
-		auto const first{*tool.gantry_first};
-		gantry.points[0][0] = first.x;
-		gantry.points[0][1] = first.y;
-		gantry.points[0][2] = first.z;
-		gantry.points[1][0] = second.x;
-		gantry.points[1][1] = second.y;
-		gantry.points[1][2] = second.z;
-		auto const index{catenary_gantry_add(file, gantry)};
-		catenary_change change;
-		change.group = ++tool.group;
-		change.gantry = true;
-		change.index = index;
-		tool.undo.push_back(change);
-		tool.gantry_selected = static_cast<int>(index);
-		// the gantries only: the next one goes right after it
-		tool.gantry_placing = false == tool.gantry_hanging && false == tool.gantry_single;
-		tool.gantry_single = false;
-		tool.gantry_first.reset();
-		tool.status = format(tool.gantry_hanging ? STR_C("Gantry %s with beam %s placed; LMB over a track puts a drop with a cantilever on it") : STR_C("Gantry %s with beam %s placed"), gantry.name.c_str(), beam.c_str());
-		double face{0.0};
-		if (glm::dvec2 away{0.0}; false == gantry.masts[1].empty() && catenary_mast_face(gantry.masts[1], second, face, away))
-			tool.status += format(STR_C(" (second mast %.2f m from the track axis)"), face);
+}
+
+// a cantilever on the anchor pole
+void catenary_editor::catenary_press_anchor_cantilever(track_intent const &Intent, catenary_spot &spot)
+{
+	auto &tool{m_catenary};
+	if (false == catenary_anchor_cantilever_spot(*Intent.track, Intent.path, spot))
 		return;
-	}
-	if (is_intent(Intent, intent_detail::chain))
-	{
-		tool.anchor_selected = -1;
-		std::size_t span{0};
-		auto const hit{catenary_span_hit(&span)};
-		if (tool.connection_pick && tool.chain_selected >= 0 && hit == Intent.index && Intent.index != tool.chain_selected)
-		{
-			// a connection 0642/0648: the selected chain stays selected
-			catenary_connection_make(Intent.index, span);
-			return;
-		}
-		catenary_chain_show(Intent.index);
-		tool.span_selected = hit == Intent.index ? static_cast<int>(span) : -1;
+	if (spot.card == 0)
+		tool.status = spot.problem;
+	else
+		catenary_anchor_cantilever_place(spot);
+}
+
+// the second cantilever of an umbrella on the pole of the first one
+void catenary_editor::catenary_press_umbrella(track_intent const &Intent, catenary_spot &spot)
+{
+	auto &tool{m_catenary};
+	if (false == catenary_umbrella_spot(*Intent.track, Intent.path, spot))
 		return;
-	}
-	if (is_intent(Intent, intent_detail::anchor))
-	{
-		// the anchor: its chain on the anchors page, the anchor marked in the panel
-		bool start{false};
-		auto const chain{catenary_anchor_chain(static_cast<std::size_t>(Intent.index), start)};
-		tool.page = 5;
-		catenary_chain_show(chain);
-		tool.anchor_selected = Intent.index;
-		tool.anchor_scroll = true;
-		if (auto const *anchor{catenary_anchor_get(static_cast<std::size_t>(Intent.index))}; anchor != nullptr)
-		{
-			tool.status = chain >= 0 ? format(STR_C("Anchor %s selected: its settings are below, drag moves it along the track, Del removes it"), anchor->name.c_str())
-			                         : format(STR_C("Anchor %s isn't at the end of any chain"), anchor->name.c_str());
-			// held and dragged: its pole goes along the track, at the distance from the track axis it has now (an anchor on the
-			// pole of a suspension goes with that pole)
-			if (anchor->on.empty() && anchor->gantry.empty())
-			{
-				tool.dragging = 3;
-				tool.drag_start = e.cursor_ground();
-				tool.drag_anchor = {anchor->pole[0], anchor->pole[1], anchor->pole[2]};
-				double face{0.0};
-				glm::dvec2 away{0.0};
-				tool.drag_axis = catenary_mast_face({}, tool.drag_anchor, face, away) ? face : 0.0;
-				tool.drag_undo = 0;
-			}
-		}
-		return;
-	}
-	if (Intent.track == nullptr)
-		return;
+	if (spot.card == 0)
+		tool.status = spot.problem;
+	else
+		catenary_umbrella_place(spot);
+}
+
+void catenary_editor::catenary_press_track(track_intent const &Intent)
+{
+	auto &tool{m_catenary};
 	catenary_spot spot;
 	if (tool.overlap_placing)
 	{
@@ -6317,13 +6367,7 @@ void catenary_editor::catenary_press(track_intent const &Intent)
 	}
 	if (tool.anchor_cantilever >= 0)
 	{
-		// a cantilever on the anchor pole
-		if (false == catenary_anchor_cantilever_spot(*Intent.track, Intent.path, spot))
-			return;
-		if (spot.card == 0)
-			tool.status = spot.problem;
-		else
-			catenary_anchor_cantilever_place(spot);
+		catenary_press_anchor_cantilever(Intent, spot);
 		return;
 	}
 	if (tool.retrack >= 0)
@@ -6341,13 +6385,7 @@ void catenary_editor::catenary_press(track_intent const &Intent)
 	}
 	if (tool.umbrella_from >= 0)
 	{
-		// the second cantilever of an umbrella on the pole of the first one
-		if (false == catenary_umbrella_spot(*Intent.track, Intent.path, spot))
-			return;
-		if (spot.card == 0)
-			tool.status = spot.problem;
-		else
-			catenary_umbrella_place(spot);
+		catenary_press_umbrella(Intent, spot);
 		return;
 	}
 	if (tool.page == 0 && false == tool.pole_insert)
@@ -6363,6 +6401,62 @@ void catenary_editor::catenary_press(track_intent const &Intent)
 		return;
 	}
 	catenary_place(spot);
+}
+
+void catenary_editor::catenary_press(track_intent const &Intent)
+{
+	auto &tool{m_catenary};
+	tool.status.clear();
+	auto const &mouse{ImGui::GetIO().MousePos};
+	tool.pressed = {mouse.x, mouse.y};
+	if (is_intent(Intent, intent_detail::power))
+	{
+		catenary_power_place(Intent.position);
+		return;
+	}
+	if (is_intent(Intent, intent_detail::disconnector))
+	{
+		catenary_press_disconnector(Intent);
+		return;
+	}
+	if (is_intent(Intent, intent_detail::insulator))
+	{
+		catenary_press_insulator(Intent);
+		return;
+	}
+	if (is_intent(Intent, intent_detail::select) && tool.page == 3 && tool.earthing_building)
+	{
+		catenary_press_earthing(Intent);
+		return;
+	}
+	if (is_intent(Intent, intent_detail::select))
+	{
+		catenary_press_select(Intent);
+		return;
+	}
+	if (is_intent(Intent, intent_detail::gantry))
+	{
+		catenary_press_gantry(Intent);
+		return;
+	}
+	if (is_intent(Intent, intent_detail::mast))
+	{
+		catenary_press_mast();
+		return;
+	}
+	if (is_intent(Intent, intent_detail::chain))
+	{
+		catenary_press_chain(Intent);
+		return;
+	}
+	if (is_intent(Intent, intent_detail::anchor))
+	{
+		catenary_press_anchor(Intent);
+		return;
+	}
+	if (Intent.track == nullptr)
+		return;
+	catenary_press_track(Intent);
 }
 
 void catenary_editor::catenary_chain_show(int const Chain)

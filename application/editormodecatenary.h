@@ -529,6 +529,22 @@ struct catenary_editor
 	int catenary_hit() const;
 	int catenary_span_hit(std::size_t *Span = nullptr) const;
 	void catenary_press(track_intent const &Intent);
+	// the pieces of catenary_press, one per kind of what was clicked
+	void catenary_press_disconnector(track_intent const &Intent);
+	void catenary_press_insulator(track_intent const &Intent);
+	void catenary_press_earthing(track_intent const &Intent);
+	void catenary_press_anchor_to_pole(track_intent const &Intent);
+	bool catenary_press_second_net(track_intent const &Intent);
+	void catenary_press_select(track_intent const &Intent);
+	void catenary_press_anchor_to_gantry(track_intent const &Intent);
+	void catenary_press_gantry(track_intent const &Intent);
+	void catenary_press_first_mast(glm::dvec3 const &point);
+	void catenary_press_mast();
+	void catenary_press_chain(track_intent const &Intent);
+	void catenary_press_anchor(track_intent const &Intent);
+	void catenary_press_anchor_cantilever(track_intent const &Intent, catenary_spot &spot);
+	void catenary_press_umbrella(track_intent const &Intent, catenary_spot &spot);
+	void catenary_press_track(track_intent const &Intent);
 	void catenary_select(int const Index);
 	void catenary_apply(catenary_spot const &Spot);
 	// the spot put into the suspension at Index (what the panel doesn't set stays), without an undo step
