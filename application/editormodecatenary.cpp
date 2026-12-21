@@ -4878,7 +4878,8 @@ void catenary_editor::catenary_nested_create(std::size_t const Index)
 	catenary_take_settings(Index);
 	catenary::suspension planned{sourcedata};
 	planned.shared_pole = true;
-	planned.stay_shift = planned.strut_shift = 0.0;
+	planned.strut_shift = 0.0;
+	planned.stay_shift = planned.strut_shift;
 	catenary_keep_pole(spot, planned, std::abs(offset), offset >= 0.0);
 	panel_restore(saved);
 	if (spot.card == 0)
@@ -4892,7 +4893,8 @@ void catenary_editor::catenary_nested_create(std::size_t const Index)
 	data.skin = sourcedata.skin;
 	data.insulators = sourcedata.insulators;
 	data.shared_pole = true;
-	data.stay_shift = data.strut_shift = 0.0;
+	data.strut_shift = 0.0;
+	data.stay_shift = data.strut_shift;
 	++tool.group;
 	auto const added{catenary_scene_add(file, data)};
 	tool.spots[added] = spot;
