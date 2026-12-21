@@ -5008,7 +5008,7 @@ bool TController::PutCommand( std::string NewCommand, double NewValue1, double N
                 iDrivigFlags |= movePrimary; // skoro dostał rozkład, to jest teraz głównym
 //                NewCommand = Global.asCurrentSceneryPath + NewCommand;
                 auto lookup =
-                    FileExists(
+                    DataFileExists(
                         { Global.asCurrentSceneryPath + NewCommand, paths::sounds + NewCommand },
                         { ".ogg", ".flac", ".wav" } );
                 if( false == lookup.first.empty() ) {
@@ -5019,7 +5019,7 @@ bool TController::PutCommand( std::string NewCommand, double NewValue1, double N
                 else {
                     NewCommand += "radio";
                     lookup =
-                        FileExists(
+                        DataFileExists(
                             { Global.asCurrentSceneryPath + NewCommand, paths::sounds + NewCommand },
                             { ".ogg", ".flac", ".wav" } );
                     if( false == lookup.first.empty() ) {

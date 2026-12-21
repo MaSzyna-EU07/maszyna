@@ -494,6 +494,12 @@ void cParser::startIncludeFromParser(cParser& srcParser, bool ToLower, std::stri
 		skipIncludeBlock();
 		return;
 	}
+	// the name comes from the data: an include leading out of the folder of the simulator isn't opened
+	if (false == mInjected && false == DataPathAllowed(mPath, includefile))
+	{
+		skipIncludeBlock();
+		return;
+	}
 
 	// layers are named by their files relative to the scenery folder; the terrain files (.txtf) come from includes made up by
 	// the loader, relative to the folder of the simulator
@@ -750,6 +756,7 @@ void cParser::injectString(const std::string &str)
 	else
 	{
 		mIncludeParser = std::make_shared<cParser>(str, buffer_TEXT, "", LoadTraction, std::vector<std::string>(), allowRandomIncludes);
+		mIncludeParser->mInjected = true;
 		mIncludeParser->autoclear(m_autoclear);
 		mIncludeParser->sceneryLayers = sceneryLayers;
 	}
