@@ -101,7 +101,12 @@ not under 7 deg C (`Engine: WaterMinTemperature=25 EmergencyStartTime=5 Emergenc
 (`HeaterMinTemperature`, `HeaterMaxTemperature`, `HeaterOwnPump`, `Cooling: HeaterPower`). The engine standing loses
 its heat to the air of the scenery by the engine room alone: the thermostat keeps the water off its radiator under
 79 deg C (`WaterThermostatOpen=79 WaterThermostatFull=92`), its pumps don't turn (`StandingFlow=0`), the oil is warmed
-by the block it stands in (`BlockOilConductance=300`), the block is in the heat capacity of the water. The train protection
+by the block it stands in (`BlockOilConductance=300`). The block of 7900 kg (S4) is a heat capacity of its own
+(`BlockCapacity=3.792e6`), which the water warms through `BlockConductance=400`: the Webasto brings the water from
+10 to 40 deg C in 24 min and from -20 deg C in 60 min (the operating manual 6-1: about 10 deg C in 10 min), then holds
+it while the block and the oil warm behind it (after 2 h at 10 deg C the block is at 24 and the oil at 21 deg C). Standing
+at 0 deg C the water falls from 80 deg C to 75.2 / 59.0 / 39.6 deg C in 1 / 3 / 6 h, at -20 deg C to 74.0 / 53.7 /
+29.5 deg C. The train protection
 vents the brake pipe from 145 km/h and stops under it again (`OverspeedBrakeSpeed`), through a query of the circuit
 (`BrakesForOverspeed()`) as one more cause of the vehicle's own emergency application.
 
@@ -132,12 +137,14 @@ kept in a snapshot under `brakeownlimit`). The limit is off standing, with the m
 application (the pipe under 2.5 bar, `EmergencyPipePressure`), where the motors give 30 kN (`EmergencyBrakeForce`,
 S1 4-20) beside the whole friction brake. As the brake is let go the cylinders the motors held stay empty.
 
-The friction brake is the papers' KE-GPR-E mZ with discs on the wheels: 29.99 kN/bar at the rims over 0.338 bar at rest,
-26.22 kN/bar at 120 km/h (`Brake: DiskMuV`, the friction lost with the speed, a new optional key), 3.6 bar in R, 2.55 bar
+The friction brake is the papers' KE-GPR-E mZ with discs on the wheels: 32.57 kN/bar at the rims over 0.573 bar at rest,
+30.23 kN/bar at 120 km/h (`Brake: DiskMuV`, the friction lost with the speed, a new optional key), fitted to the 21
+stopping distances of S5 p. 23 (the reference model's 29.99 / 26.22 kN/bar over 0.338 bar left P from 50 km/h 6.7 %
+short), 3.6 bar in R, 2.55 bar
 in P and G (`MaxBP=3.60 RM=1.412`). The nozzles of the valve's impulse chamber (`KEFillG`, `KEFillPR`, `KEReleaseG`,
 `KEReleasePR`, new optional keys) give 3 s / 18 s to fill and 17 s / 50 s to let go. The independent brake is an air brake
 alone, all of it in 5 s (`Cntrl. LocalBrakeTraxx=Yes LocalBrakeTraxxRate=0.20`, `UCList: LocalBrakeED=No`). The spring
-brake holds with 37.2 kN. The compressor is electric (`CompressorPower=Converter`): 8.5 to 10 bar in 30 s whatever the
+brake holds with 36.1 kN and is released 28 s after it is let go. The compressor is electric (`CompressorPower=Converter`): 8.5 to 10 bar in 30 s whatever the
 revolutions of the engine, its 26.1 kW taken from the DC link.
 
 ### The engine (`DieselTorqueModel=Yes`, `DieselFullLoad:`, `DieselPartLoad:`)
@@ -244,16 +251,16 @@ T1, full effort, the adhesion taken out (the envelope of S3, `w1_F_v.csv`; the f
 | T3 balancing speeds, 1000 t on 0 / 2.5 / 7.5 per mille, 2000 t on 0 / 2.5, 3000 t, 4000 t | 113.53 / 92.74 / 61.74 / 82.70 / 59.83 / 66.17 / 55.27 km/h | S3: 113.5 / 92.9 / 62.0 / 82.6 / 59.9 / 66.1 / 55.3 |
 | T4 1000 t from rest on a dry rail to 40 / 60 / 80 / 100 km/h | 58.3 / 114.6 / 216.5 / 436.7 s | 58 / 115 / 217 / 437 s |
 | T5 dynamic brake at 5 / 10 / 38.4 / 100 / 140 km/h | 75.0 / 150.0 / 150.0 / 57.6 / 41.14 kN | 75 / 150 / 150 / 57.6 / 41.1 |
-| T6 full service, R / P at 140 km/h, motors + friction | 41.1 + 83.1 = 124.2 / 41.1 + 56.2 = 97.4 kN | 124.6 / 97.8 |
+| T6 full service, R / P at 140 km/h, motors + friction | 41.1 + 88.7 = 129.8 / 41.1 + 58.8 = 99.9 kN | 124.6 / 97.8 (the model's weaker friction at speed) |
 | T7 emergency at 80 km/h, R | 30.00 kN of the motors, 3.607 bar | 30 kN, 3.6 bar |
-| T8 emergency stops of the locomotive alone, 21 points G / P / R | within -3.2...+0.5 / -6.7...+1.3 / +0.8...+4.2 % | S5 p. 23 |
-| T9 emergency fill to 95 %, release to 0.4 bar, P / G | 2.95 / 16.44 s, 17.71 / 49.95 s | 3.0 / 17 s, 18 / 50 s |
-| T10 main reservoir 8.5 to 10 bar | 29.75 s | 30 s |
+| T8 emergency stops of the locomotive alone, 21 points G / P / R | within +2.1...+4.1 / -4.3...+0.6 / -0.7...+3.9 % | S5 p. 23 |
+| T9 emergency fill to 95 %, release to 0.4 bar, P / G | 2.95 / 16.45 s, 17.83 / 49.96 s | 3.0 / 17 s, 18 / 50 s |
+| T10 main reservoir 8.5 to 10 bar | 29.97 s | 30 s |
 | T11 fuel at 1000 / 1500 / 2400 kW; idling locomotive | 199.26 / 199.05 / 205.00 g/kWh; 11.25 kg/h | 199 / 196 / 205; 11.2 |
 | T12 power share at 40 deg C, 400 / 1200 m | 1.00 / 0.92 | 1.00 / 0.92 |
 | T13 30 min full power at 60 km/h in air of 40 deg C: NT, charge air, HT | 52.91 / 77.91 / 96.36 deg C (the compressor running all the time: 52.91 / 77.91 / 96.35) | <= 53 / < 81 / < 97 |
 | T14 NT held at 60 deg C; HT at 99.5 deg C | share 0.8, 98.58 kN at 60 km/h; share 0, 600 rpm | 0.8; 0 |
-| T15 from rest, dry rail, with and without sand | 300.09 / 257.86 kN | >= 300 / 270.5 |
+| T15 from rest, dry rail, with and without sand | 300.09 / 257.49 kN | >= 300 / 270.5 |
 | T16 loads of the wheelsets at 300 kN | 189.2 / 223.9 / 211.2 / 245.8 kN | 168 / 203 / 199 / 234 (see below) |
 | T17 wet rail at 10 km/h: utilisation, mean and greatest slip | 0.908, 0.765 km/h, 1.45 km/h | >= 0.85, < 1.05, < 3 |
 | T18 motors at 240 kN and 50 km/h, 30 deg C | 180.00 deg C (162.6 deg C at 30.64 km/h, the fastest it gives 240 kN) | <= 180 |
@@ -261,8 +268,8 @@ T1, full effort, the adhesion taken out (the envelope of S3, `w1_F_v.csv`; the f
 | T20 converter off / on; one bogie off at 60 km/h | 155.00 / 99.98 deg C; 61.285 kN | 155 / < 100; 61.3 |
 | T21 resistor at 800 kW a branch, 40 deg C, 1 h | 299.99 deg C, 3.800 ohm, 852.6 kW at 1800 V | <= 300, 3.8, 852 |
 | T22 20 min at 80 km/h on the full dynamic brake | 250.37 deg C, fan fast | <= 300 (model 255.9) |
-| T23 core of the discs after two emergency stops from 140 km/h, R | 129.3 deg C at the most | < 400 (model 129.0 with the same 0.93) |
-| T24 40 wagons of 15 m, emergency: the last wagon's pipe 0.5 bar down; its cylinders over 0.1 bar | 2.59 s; 2.03 s | 2.45 s (250 m/s) |
+| T23 core of the discs after two emergency stops from 140 km/h, R | 130.0 deg C at the most, the faces 157.2 | < 400 (model 129.0 with the same 0.93, the faces 154.0) |
+| T24 40 wagons of 15 m, emergency: the last wagon's cylinders over 0.1 bar; its pipe 0.5 bar down | 2.03 s (296 m/s); 2.59 s | 2.45 s (250 m/s, the least of UIC 540) |
 | T25 the interlocks | no tractive force | no tractive force |
 | T26 cold engine, full effort | set and settled 800.00 rpm, 818.4 rpm at the most | 800 |
 | T29 snapshot during dynamic braking with the resistor at 248 deg C, and with a converter off | the same 1000 steps on, bit for bit | the same |
@@ -328,13 +335,14 @@ The physics model and its numbers:
 - Up to 3 km/h the locomotive may pull against its applied train brake (S1, S2).
 - The train protection's braking over 145 km/h stops under 145 km/h again (S1: "interrupted"); there is no PZB in the
   game's ATP framework to put it in.
-- The adhesion is the game's law of Polach, not the model's Curtius-Kniffler: T15 without sand 257.86 kN (the model
-  270.53, -4.7 %, inside its 5 %), the slip on the way up to 2.02 km/h; the sand is 1.25 on the leading wheelset of each
-  bogie and 1.12 on the other (the model 1.25 on the leading one of the locomotive alone, 1.12 on the others). No fall of the adhesion with the
+- The adhesion is the game's law of Polach, not the model's Curtius-Kniffler: T15 without sand 257.49 kN (the model
+  270.53, -4.8 %, inside its 5 %), the slip on the way up to 2.02 km/h; the sand is 1.25 on the leading wheelset of the
+  locomotive and 1.12 on the others, as in the model (S2 5.7: four sanders, the sand only before the outer wheelsets). No fall of the adhesion with the
   speed by a key of its own.
 - The rows of the control of the slip are the model's 0.6 / 0.9 km/h up to 10 km/h and the dry rail's peak beyond, not
   one value by the state of the rail: on a wet rail the control takes 0.908 at 10 km/h and 0.83 at 20-80 km/h, and 1000 t
-  start on the model's wet rail 4 to 13 % later than in the model (99.3 / 163.7 / 268.5 / 488.6 s).
+  start on the model's wet rail 6 to 19 % later than in the model (104.3 / 171.0 / 276.1 / 496.2 s against 87.9 /
+  146.65 / 248.35 / 468.55 s), the sand being the model's.
 - T16: the loads are those of the game's law (189.2 / 223.9 / 211.2 / 245.8 kN), not the model's 168 / 203 / 199 / 234:
   the model takes the force at the couplers, leaves out `Mred` and counts the height of the pivots twice.
 - The force from the motors' heat: k uses the file's `F0` (300.09 kN), so 190 deg C give 240 kN exactly; the iron losses
@@ -343,12 +351,15 @@ The physics model and its numbers:
 - Nothing in the game stops the cooling of the converters; a test switches it off.
 - T23: the specification's "107 deg C" is the model code's heat share 0.742; with the 0.93 of this file the model gives
   129.0 deg C, the game 129.3 at the most. Stefan-Boltzmann 5.670374419e-8 (the model 5.67e-8).
-- T24: the game has no speed of a wave in the brake pipe; the delay is what the shared hose exchange gives. Only a bound
-  of the physics is asserted (D14): the last wagon brakes after the first and within 10 s, and no wagon's pipe falls
-  before that of the one ahead. Measured: the last wagon's pipe 0.5 bar down after 2.59 s (the model's wave 2.45 s,
-  +5.7 %); the last wagon's cylinders over 0.1 bar after 2.03 s, -17 % of the 2.45 s and so outside the +/-10 % of
-  br285.md 9.2 (an ESt3 starts to fill on a smaller drop than 0.5 bar); the first wagon's cylinders after 0.66 s against
-  the model's 0.11 s (its pipe 0.5 bar down after 0.02 s). The emergency application is the locomotive's pipe forced to
+- T24: the game has no speed of a wave in the brake pipe; the delay is what the shared hose exchange and the wagons'
+  distributors give. The model's 2.45 s is when the force of the last wagon begins to rise with the signal at 250 m/s,
+  the least UIC 540 allows (Z-36; the literature 200 to 280 m/s), the same moment as the game's cylinders passing
+  0.1 bar. Asserted: the last wagon brakes after the first, the signal runs the 600 m at no less than 250 m/s, and no
+  wagon's pipe falls before that of the one ahead. Measured: the cylinders over 0.1 bar at the 1st / 10th / 20th / 30th
+  / 40th wagon after 0.66 / 0.82 / 1.17 / 1.74 / 2.03 s, so 296 m/s over the train (-17 % of the 2.45 s, outside the
+  +/-10 % of br285.md 9.2), with the head 0.55 s behind the model's (an ESt3's own delay) and the rest faster; the last
+  wagon's pipe 0.5 bar down after 2.59 s (an ESt3 starts to fill on a smaller drop). Changing it is changing the brake
+  pipe of every train, which this branch doesn't. The emergency application is the locomotive's pipe forced to
   0 bar by the test, not the `MHZ_6P` handle put to emergency.
 - The keys don't all have the names of the specification: `ForceRate` for `FlowRate`; no `EtaGear` (the gear is `Engine:
   TransEff`); `AuxPower`, `ConverterPower`, `MotorFanHigh`, `MotorFanLow`, `MotorFanForce` for `PauxConst` and `PauxEl`;
@@ -375,7 +386,9 @@ The physics model and its numbers:
 - `Ra`, `Rb` are over the file's 82.0 t (4.5605, 4.7763e-4), not the charts' 81.7 t; `Rb` is per (km/h)^2; `Cx=0` as the
   charts' resistance has the air in it, so the BR 285 has no wind and no shielding behind another vehicle; standing it
   has the 0.5 N/kN of the code on top.
-- `SpringBrake: MaxSP=6.0` over the 4.8 bar of the papers, so the springs release.
+- `SpringBrake: MaxSP=6.0`, the pressure the cylinders of the spring brake are filled to, is over the 4.8 bar of the
+  papers so that they reach it: the springs are wholly released at 4.8 bar (`MinFP`), 28 s after they are let go
+  (S1 4-2: up to about 30 s).
 - Not modelled: the traction cut-off at 1.02 times the motors' greatest revolutions, the cab lamps of a bogie off, a fuel
   tank and `fuel_level_*`, the `fEIMParams` row of the cab for this circuit, `tractionacmotor:` and `inverter:` sounds
   for a diesel-electric, a second sound of the resistor's fan.

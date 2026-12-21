@@ -87,6 +87,12 @@ class DieselCooling
 		// BlockOilConductance: the heat between the block with the engine's water and the oil in it [W/K], with the
 		// pumps or without, as of the oil standing in the sump; 0, the key isn't there: none
 		double blockOilConductance{0.0};
+		// BlockCapacity: the heat capacity of the metal of the engine as a body of its own [J/K], warmed and cooled by its
+		// water through BlockConductance [W/K]; it then loses EngineLoss to the engine room and warms the oil by
+		// BlockOilConductance, and the heater warms the water alone. 0, the key isn't there: the metal is in
+		// EngineCapacity, with the water
+		double blockCapacity{0.0};
+		double blockConductance{0.0};
 	};
 	Config config;
 
@@ -117,6 +123,8 @@ class DieselCooling
 	double OilWater() const { return oilWater; }
 	// the charge air as its cooler gives it to the engine after the last step [degrees C], by ChargeAirRise
 	double ChargeAir() const { return chargeAir; }
+	// the metal of the engine with BlockCapacity, else its water [degrees C]
+	double Block() const { return config.blockCapacity > 0.0 ? block : engineWater; }
 	double FanRpm() const { return fanRpm; }
 	double FanPower() const { return fanPower; } // [W], what the coupling takes from the shaft
 	bool EngineShutters() const { return engineShutters; }
@@ -131,8 +139,9 @@ class DieselCooling
 		bool engineShutters{false};
 		bool oilShutters{false};
 		double chargeAir{20.0};
+		double block{20.0};
 	};
-	State Save() const { return {engineWater, oil, oilWater, fanRpm, engineShutters, oilShutters, chargeAir}; }
+	State Save() const { return {engineWater, oil, oilWater, fanRpm, engineShutters, oilShutters, chargeAir, block}; }
 	void Restore(State const &Saved);
 
   private:
@@ -145,6 +154,7 @@ class DieselCooling
 	double oil{20.0};
 	double oilWater{20.0};
 	double chargeAir{20.0};
+	double block{20.0};
 	double fanRpm{0.0};
 	double fanPower{0.0};
 	bool engineShutters{false};

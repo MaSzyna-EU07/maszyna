@@ -28,14 +28,20 @@ using namespace test::br285;
 
 namespace {
 
-// the braking force of the friction brake at the rims of the papers [kN]: 26.22 kN/bar over 0.338 bar at 120 km/h,
-// greater by 14.39 % at rest
+// the braking force of the friction brake at the rims [kN], fitted in the game to the 21 stopping distances of S5 p. 23
+// (each within 4.3 %): 30.226 kN/bar over 0.573 bar at 120 km/h, greater by 7.76 % at rest. the reference model's
+// fit, 26.22 kN/bar over 0.338 bar and 14.39 %, left the stop in P from 50 km/h 6.7 % short
 double friction_force(double const Pressure, double const Speed) {
-	return 26.22 * std::max(0.0, Pressure - 0.338) * (1.0 + 0.1439 * (120.0 - Speed) / 120.0);
+	return 30.226 * std::max(0.0, Pressure - 0.573) * (1.0 + 0.07759 * (120.0 - Speed) / 120.0);
+}
+
+// the pressure of the cylinders at which they give the force [kN]
+double friction_pressure(double const Force, double const Speed) {
+	return 0.573 + Force / (30.226 * (1.0 + 0.07759 * (120.0 - Speed) / 120.0));
 }
 
 // the share of the friction at rest lost with each km/h
-constexpr double speedFade{0.1439 / 1.1439 / 120.0};
+constexpr double speedFade{0.07759 / 1.07759 / 120.0};
 
 std::string br285_changed(test::scratch_folder const &Folder, std::vector<std::pair<std::string, std::string>> const &Changes) {
 	return test::FizChanged(Folder, br285_fiz, "br285.fiz", Changes);
@@ -129,8 +135,8 @@ TEST_CASE("br285: the brake of the file is the one of the papers") {
 	CHECK(brakes.chamberNozzles.releasePR == doctest::Approx(0.225));
 	CHECK(brakes.independentTraxx);
 	CHECK(brakes.independentTraxxRate == doctest::Approx(0.20));
-	// the force by the pressure and the speed: K (p - p0) (1 + 0.1439 (120 - v) / 120)
-	for (auto const pressure : {0.338, 0.859, 1.357, 2.448, 2.55, 3.6}) {
+	// the force by the pressure and the speed: K (p - p0) (1 + 0.0776 (120 - v) / 120)
+	for (auto const pressure : {0.573, 0.859, 1.357, 2.448, 2.55, 3.6}) {
 		for (auto const speed : {0.0, 30.0, 80.0, 120.0, 140.0}) {
 			CAPTURE(pressure);
 			CAPTURE(speed);
@@ -157,28 +163,29 @@ TEST_CASE("br285: the brake of the file is the one of the papers") {
 TEST_CASE("br285: dynamic brake from the train brake") {
 	// the reference model at the full service application (the brake pipe at 3.4 bar): the locomotive brakes with
 	// 130 kN in R and 100 kN in P and G, the motors first and the cylinders for the rest, with no more than their
-	// 3.6 bar in R and 2.55 bar in P and G (124.6 and 97.8 kN at 140 km/h)
+	// 3.6 bar in R and 2.55 bar in P and G. the pressure the cylinders need for the rest, and what they give at their
+	// most, from the friction of the pads (friction_force(): 90.3 and 58.4 kN at 140 km/h, which leaves R there at
+	// its 130 kN)
 	struct point {
 		int mode;
 		double speed; // [km/h]
 		double dynamic; // [kN]
-		double friction; // [kN]
-		double pressure; // of the cylinders [bar]
+		double total; // [kN]
 	};
 	constexpr std::array<point, 13> points{{
-	    {bdelay_R, 30.0, 130.0, 0.0, 0.0},
-	    {bdelay_R, 40.0, 130.0, 0.0, 0.0},
-	    {bdelay_R, 50.0, 115.2, 14.8, 0.859},
-	    {bdelay_R, 80.0, 72.0, 58.0, 2.448},
-	    {bdelay_R, 140.0, 41.143, 83.491, 3.6},
-	    {bdelay_P, 30.0, 100.0, 0.0, 0.0},
-	    {bdelay_P, 40.0, 100.0, 0.0, 0.0},
-	    {bdelay_P, 50.0, 100.0, 0.0, 0.0},
-	    {bdelay_P, 80.0, 72.0, 28.0, 1.357},
-	    {bdelay_P, 140.0, 41.143, 56.617, 2.55},
-	    {bdelay_G, 30.0, 100.0, 0.0, 0.0},
-	    {bdelay_G, 80.0, 72.0, 28.0, 1.357},
-	    {bdelay_G, 140.0, 41.143, 56.617, 2.55},
+	    {bdelay_R, 30.0, 130.0, 130.0},
+	    {bdelay_R, 40.0, 130.0, 130.0},
+	    {bdelay_R, 50.0, 115.2, 130.0},
+	    {bdelay_R, 80.0, 72.0, 130.0},
+	    {bdelay_R, 140.0, 41.143, 130.0},
+	    {bdelay_P, 30.0, 100.0, 100.0},
+	    {bdelay_P, 40.0, 100.0, 100.0},
+	    {bdelay_P, 50.0, 100.0, 100.0},
+	    {bdelay_P, 80.0, 72.0, 100.0},
+	    {bdelay_P, 140.0, 41.143, 100.0},
+	    {bdelay_G, 30.0, 100.0, 100.0},
+	    {bdelay_G, 80.0, 72.0, 100.0},
+	    {bdelay_G, 140.0, 41.143, 100.0},
 	}};
 	air_temperature const air{20.f};
 	std::string measured;
@@ -192,10 +199,13 @@ TEST_CASE("br285: dynamic brake from the train brake") {
 		auto const dynamic{run.dynamic_force()};
 		auto const friction{run.friction()};
 		measured += std::format("{} {:.0f} km/h: {:.1f} + {:.1f} = {:.1f} kN at {:.3f} bar; ", name_of(at.mode), at.speed, dynamic, friction, dynamic + friction, run.cylinders());
-		CHECK(dynamic + friction == doctest::Approx(at.dynamic + at.friction).epsilon(0.05));
+		auto const most{at.mode == bdelay_R ? 3.6 : 2.55};
+		auto const rest{at.total - at.dynamic};
+		auto const pressure{rest > 0.0 ? std::min(most, friction_pressure(rest, at.speed)) : 0.0};
+		CHECK(dynamic + friction == doctest::Approx(at.dynamic + (rest > 0.0 ? friction_force(pressure, at.speed) : 0.0)).epsilon(0.05));
 		CHECK(dynamic == doctest::Approx(at.dynamic).epsilon(0.02));
 		// within 0.05 bar
-		CHECK(std::abs(run.cylinders() - at.pressure) < 0.05);
+		CHECK(std::abs(run.cylinders() - pressure) < 0.05);
 		CHECK(run.loco->brakes.electrodynamic.on);
 	}
 	MESSAGE(measured);
@@ -443,9 +453,8 @@ TEST_CASE("br285: emergency braking adds 30 kN of dynamic brake") {
 	struct point {
 		int mode;
 		double pressure; // [bar]
-		double friction; // [kN]
 	};
-	constexpr std::array<point, 3> points{{{bdelay_R, 3.6, 89.644}, {bdelay_P, 2.55, 60.79}, {bdelay_G, 2.55, 60.79}}};
+	constexpr std::array<point, 3> points{{{bdelay_R, 3.6}, {bdelay_P, 2.55}, {bdelay_G, 2.55}}};
 	air_temperature const air{20.f};
 	for (auto const &at : points) {
 		CAPTURE(name_of(at.mode));
@@ -456,7 +465,7 @@ TEST_CASE("br285: emergency braking adds 30 kN of dynamic brake") {
 		MESSAGE(std::format("{}: {:.2f} kN of the motors, {:.2f} kN of the cylinders at {:.3f} bar", name_of(at.mode), run.dynamic_force(), run.friction(), run.cylinders()));
 		CHECK(run.dynamic_force() == doctest::Approx(30.0).epsilon(0.02));
 		CHECK(run.cylinders() == doctest::Approx(at.pressure).epsilon(0.02));
-		CHECK(run.friction() == doctest::Approx(at.friction).epsilon(0.02));
+		CHECK(run.friction() == doctest::Approx(friction_force(at.pressure, 80.0)).epsilon(0.02));
 		CHECK(run.circuit().BlendedBrakeForce() < 0.0);
 	}
 }
@@ -497,10 +506,8 @@ TEST_CASE("br285: emergency stopping distances") {
 			}
 			REQUIRE(time < 200.0);
 			measured += std::format("{} {:.1f} km/h: {:.1f} m ({:+.1f} %); ", name_of(of.mode), from.speed, distance, 100.0 * (distance / from.distance - 1.0));
-			// the papers' own stop in P from 50 km/h is off the line of the others: 144.4 m measured against the
-			// 154.8 m of the papers (-6.7 %, the reference model -6.0 %), 0.3 % inside the bound. not to be tuned to
-			auto const tolerance{of.mode == bdelay_P && i == 0 ? 0.07 : 0.05};
-			CHECK(distance == doctest::Approx(from.distance).epsilon(tolerance));
+			// every stop within 5 % of the papers, P from 50 km/h too (-4.3 %, with the reference model's friction -6.7 %)
+			CHECK(distance == doctest::Approx(from.distance).epsilon(0.05));
 		}
 	}
 	MESSAGE(measured);
@@ -659,7 +666,7 @@ TEST_CASE("br285: without the new keys of the brake a vehicle has the brake it h
 	test::scratch_folder const folder{"br285_brake_keys"};
 	SUBCASE("the friction of the pads without DiskMuV is the material's alone") {
 		vehicle with{definition::source(br285_fiz), 0.0, "br285", 1};
-		vehicle without{definition::source(br285_changed(folder, {{" DiskMuV=1.0483e-3", ""}})), 0.0, "br285", 1};
+		vehicle without{definition::source(br285_changed(folder, {{" DiskMuV=6.0e-4", ""}})), 0.0, "br285", 1};
 		CHECK(without->brakes.config.frictionSpeedFade == 0.0);
 		CHECK(without->BrakeForceP(3.6, 0.0) == with->BrakeForceP(3.6, 0.0));
 		for (auto const speed : {40.0, 120.0, 140.0}) {
@@ -684,7 +691,8 @@ TEST_CASE("br285: without the new keys of the brake a vehicle has the brake it h
 			CHECK(nozzles.releasePR == usual.releasePR);
 		}
 		// the times measured with them before the keys were there: 2.28 s in P and 11.49 s in G in an emergency
-		// application, 13.07 s in P down to 0.4 bar from the full service one
+		// application, 13.07 s in P down to 0.4 bar from the full service one. G is 12.80 s since the return springs of
+		// the cylinders (BCS) were fitted to the stopping distances of S5
 		braked quick{bdelay_P, 0.0, file};
 		CHECK(fill_time(quick, bh_EB, 0.95 * 2.55) == doctest::Approx(2.28).epsilon(0.02));
 		quick.release(0.0);
@@ -692,11 +700,11 @@ TEST_CASE("br285: without the new keys of the brake a vehicle has the brake it h
 		quick.driven.run(30.0, test::heldTrack);
 		CHECK(release_time(quick, 0.4) == doctest::Approx(13.07).epsilon(0.02));
 		braked slow{bdelay_G, 0.0, file};
-		CHECK(fill_time(slow, bh_EB, 0.95 * 2.55) == doctest::Approx(11.49).epsilon(0.02));
+		CHECK(fill_time(slow, bh_EB, 0.95 * 2.55) == doctest::Approx(12.80).epsilon(0.02));
 	}
 	SUBCASE("a key which can't be is told and not taken") {
 		test::log_capture const log;
-		vehicle loco{definition::source(br285_changed(folder, {{" DiskMuV=1.0483e-3", " DiskMuV=-0.001"}, {" KEFillG=0.072", " KEFillG=0"}, {" LocalBrakeTraxxRate=0.20", " LocalBrakeTraxxRate=-1"}})), 0.0, "br285", 1};
+		vehicle loco{definition::source(br285_changed(folder, {{" DiskMuV=6.0e-4", " DiskMuV=-0.001"}, {" KEFillG=0.072", " KEFillG=0"}, {" LocalBrakeTraxxRate=0.20", " LocalBrakeTraxxRate=-1"}})), 0.0, "br285", 1};
 		CHECK(test::Logged(log, "DiskMuV=-0.001 ignored"));
 		CHECK(test::Logged(log, "KEFillG=0 ignored"));
 		CHECK(test::Logged(log, "LocalBrakeTraxxRate=-1 ignored"));
@@ -860,4 +868,15 @@ TEST_CASE("br285: the spring brake holds with the force of its braked weight") {
 	// enough for the locomotive on 40 per mille, and well under its service brake
 	CHECK(loco->Fb() > 0.040 * 9.81 * loco->TotalMass());
 	CHECK(loco->Fb() / 1000.0 < friction_force(2.55, 0.0));
+	// A (S1 4-2): released, its cylinders reach the 4.8 bar of the release in up to about 30 s, and then it holds no more
+	loco->SpringBrakeActivate(false);
+	auto seconds{0.0};
+	while (loco->brakes.spring.cylinder->P() < 4.8 && seconds < 120.0) {
+		driven.run(0.1, test::heldTrack);
+		seconds += 0.1;
+	}
+	MESSAGE(std::format("the spring brake released: 4.8 bar after {:.1f} s, {:.2f} kN at the rims", seconds, loco->Fb() / 1000.0));
+	CHECK(seconds <= 30.0);
+	CHECK(seconds >= 20.0);
+	CHECK(loco->Fb() == doctest::Approx(0.0).epsilon(0.001));
 }

@@ -639,6 +639,11 @@ struct physics::Vehicle::snapshot_members
 				values.emplace_back(cooling.chargeAir);
 			}
 			Entry.set("cooling", snap::numbers_text(values));
+			if (V.dieselCooling.config.blockCapacity > 0.0)
+			{
+				// the metal of the engine, with BlockCapacity a body of its own
+				Entry.set("coolingblock", snap::numbers_text(std::vector<double>{cooling.block}));
+			}
 		}
 		if (V.engineGuard.starterFluxA > 0.0 && V.engineGuard.crankingMoment > 0.0)
 		{
@@ -706,7 +711,10 @@ struct physics::Vehicle::snapshot_members
 		if (auto const values{snap::text_numbers(Entry.text("cooling"))}; (values.size() == 10 || values.size() == 11) && V.dieselCooling.config.enabled)
 		{
 			// ten numbers, written without the charge air: at the water of the second circuit
-			V.dieselCooling.Restore({values[0], values[1], values[2], values[3], values[4] != 0.0, values[5] != 0.0, values.size() == 11 ? values[10] : values[2]});
+			// the metal of the engine, written only with BlockCapacity: else at its water
+			auto const block{snap::text_numbers(Entry.text("coolingblock"))};
+			V.dieselCooling.Restore({values[0], values[1], values[2], values[3], values[4] != 0.0, values[5] != 0.0, values.size() == 11 ? values[10] : values[2],
+			                         block.size() == 1 ? block[0] : values[0]});
 			V.coolingSwitches = {values[6] != 0.0, values[7] != 0.0, values[8] != 0.0, values[9] != 0.0};
 		}
 		if (auto const values{snap::text_numbers(Entry.text("cranking"))}; values.size() == 1 && V.engineGuard.starterFluxA > 0.0)

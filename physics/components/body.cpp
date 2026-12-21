@@ -1299,7 +1299,7 @@ void physics::Vehicle::LimitForcesToWheels(double const Fwheels)
 void physics::Vehicle::UpdateWheelsetAdhesion(double const dt)
 {
 	auto const speedFactor{wheelsetAdhesion.SpeedFactor(travelSpeed)};
-	// with SandMu0GainTrailing the sand goes before the leading wheelset of each bogie, the others run on what it leaves
+	// with SandMu0GainTrailing the sand goes before the leading wheelset of the vehicle, the others run on what it leaves
 	auto const sandLeading{sandDose && wheelsetAdhesion.config.sandMu0GainTrailing > 0.0};
 	auto rail{sandLeading ? wheelsetAdhesion.Rail(RunningTrack.friction, true, wheelsetAdhesion.config.sandMu0GainTrailing)
 	                      : wheelsetAdhesion.Rail(RunningTrack.friction, sandDose)};
@@ -1317,7 +1317,7 @@ void physics::Vehicle::UpdateWheelsetAdhesion(double const dt)
 	    .tractiveForce = FTrain,
 	    .brakeForce = brakingForce,
 	    .rail = rail,
-	    .leading = sandLeading ? WheelsetAdhesion::LeadingWheelsets(nAxles, forward) : 0u,
+	    .leading = sandLeading ? WheelsetAdhesion::LeadingWheelset(nAxles, forward) : 0u,
 	    .leadingRail = leadingRail,
 	    .dt = dt,
 	    .pivotBase = bDist,

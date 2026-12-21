@@ -839,7 +839,7 @@ class Vehicle
 	// the cooling by the heat balance, CoolingModel=HeatBalance (physics/components/dieselcooling.h)
 	DieselCooling const &Cooling() const { return dieselCooling; }
 	// the temperatures of CoolingModel=HeatBalance set outright, for a test in the conditions of a measurement [degrees C]
-	void SetCoolingForTest(double const Water, double const Oil, double const OilWater) { auto state{dieselCooling.Save()}; state.engineWater = Water; state.oil = Oil; state.chargeAir += OilWater - state.oilWater; state.oilWater = OilWater; dieselCooling.Restore(state); }
+	void SetCoolingForTest(double const Water, double const Oil, double const OilWater) { auto state{dieselCooling.Save()}; state.engineWater = Water; state.block = Water; state.oil = Oil; state.chargeAir += OilWater - state.oilWater; state.oilWater = OilWater; dieselCooling.Restore(state); }
 	// the protections of the engine of DEExcitation: the oil pressure taking the excitation, the temperatures taking the load,
 	// the speed of the engine stopping it
 	struct EngineGuardConfig

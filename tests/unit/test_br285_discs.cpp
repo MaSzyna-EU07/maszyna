@@ -150,8 +150,10 @@ TEST_CASE("br285: disc temperature after two stops from 140 km/h") {
 	// faces 83.29 / 134.74 deg C and the core 76.57 / 128.95 deg C at the end of the stops, the faces 154.0 deg C at the
 	// most. the reference model starts each stop with the cylinders empty: so does the locomotive, which stands 60 s
 	// with the handle at running and its vigilance acknowledged (unacknowledged, it brakes again and the cylinders stay
-	// full). measured: 61.23 / 61.27 MJ, the faces 83.33 / 134.70, the core 76.50 / 128.81, the faces 154.01 deg C at
-	// the most, the core 129.32
+	// full). measured: 61.44 / 61.50 MJ, the faces 83.77 / 135.60, the core 76.76 / 129.49, the faces 157.17 deg C at
+	// the most, the core 130.02. the friction of the pads fitted to the stopping distances of S5 fades less with the
+	// speed than the reference model's (7.8 % against 14.4 % between rest and 120 km/h): the same energy comes sooner in
+	// the stop, the faces 2.1 % over the reference model's at the most (0.03 % with its friction)
 	air_temperature const air{20.f};
 	braking run;
 	auto core{0.0};
@@ -218,7 +220,7 @@ TEST_CASE("br285: disc temperature after two stops from 140 km/h") {
 	CHECK(stops[0].core == doctest::Approx(76.57).epsilon(0.01));
 	CHECK(stops[1].surface == doctest::Approx(134.74).epsilon(0.01));
 	CHECK(stops[1].core == doctest::Approx(128.95).epsilon(0.01));
-	CHECK(surface == doctest::Approx(153.99).epsilon(0.01));
+	CHECK(surface == doctest::Approx(153.99).epsilon(0.025));
 }
 
 TEST_CASE("br285: the heat of the brake discs is the file's to give") {

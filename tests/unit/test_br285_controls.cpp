@@ -442,8 +442,9 @@ TEST_CASE("br285: traction interlocks") {
 		test::HoldSpeed(run.driven, 0.0, 10.0);
 		REQUIRE(run.loco->brakes.spring.isActive);
 		CHECK(run.greatest_force(0.0, 10.0) <= 0.0);
+		// released, the force back once the springs are (S1 4-2: up to about 30 s)
 		run.loco->SpringBrakeActivate(false);
-		test::HoldSpeed(run.driven, 0.0, 10.0);
+		test::HoldSpeed(run.driven, 0.0, 35.0);
 		CHECK(run.force() == doctest::Approx(300.09).epsilon(0.01));
 	}
 	SUBCASE("the spring brake applied over 5 km/h brakes by itself") {
@@ -463,7 +464,7 @@ TEST_CASE("br285: traction interlocks") {
 		CHECK(run.loco->brakePipe.Pressure() < 2.5);
 		// with the springs let go it brakes no more by itself
 		run.loco->SpringBrakeActivate(false);
-		test::HoldSpeed(run.driven, 5.5, 10.0);
+		test::HoldSpeed(run.driven, 5.5, 35.0);
 		CHECK_FALSE(run.loco->brakes.spring.isActive);
 		CHECK(run.loco->brakes.emergencyValve.flow == 0.0);
 	}
@@ -854,10 +855,12 @@ TEST_CASE("br285: the independent brake applied while running") {
 }
 
 TEST_CASE("br285: the sand") {
-	SUBCASE("before the leading wheelset of each bogie in the direction of travel") {
-		CHECK(physics::WheelsetAdhesion::LeadingWheelsets(4, true) == 0b0101u);
-		CHECK(physics::WheelsetAdhesion::LeadingWheelsets(4, false) == 0b1010u);
-		CHECK(physics::WheelsetAdhesion::LeadingWheelsets(6, true) == 0b001001u);
+	// A (S2 5.7, S5): four sanders, whatever the direction of travel, the sand only before the outer wheelsets, so the
+	// leading wheelset of the locomotive takes it and the others what it leaves
+	SUBCASE("before the leading wheelset of the locomotive in the direction of travel") {
+		CHECK(physics::WheelsetAdhesion::LeadingWheelset(4, true) == 0b0001u);
+		CHECK(physics::WheelsetAdhesion::LeadingWheelset(4, false) == 0b1000u);
+		CHECK(physics::WheelsetAdhesion::LeadingWheelset(6, false) == 0b100000u);
 		physics::WheelsetAdhesion adhesion;
 		adhesion.config.sandMu0Add = 0.0;
 		adhesion.config.sandMu0Gain = 1.25;

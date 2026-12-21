@@ -1488,6 +1488,8 @@ void physics::Vehicle::LoadFIZ_Cooling(std::string const &line)
 	ReadNotNegative(config.waterThermostatFull, "WaterThermostatFull", line);
 	physics::fiz::ReadShare(config.standingFlow, "StandingFlow", line, false);
 	ReadNotNegative(config.blockOilConductance, "BlockOilConductance", line);
+	ReadNotNegative(config.blockCapacity, "BlockCapacity", line);
+	ReadNotNegative(config.blockConductance, "BlockConductance", line);
 }
 
 // Engine: of a diesel-electric

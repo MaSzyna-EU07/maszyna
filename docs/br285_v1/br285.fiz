@@ -36,18 +36,20 @@ Wheels: D=1.21 AIM=2450 Tw=1.435 Axle=Bo'Bo' BearingType=Roll Ad=2.6 Bd=10.39 Rm
 // the 82 t, which the game takes with Mred); Z-26: the wet rail is 0.70/1.10 of the dry one, where the shape is wholly
 // that of a wet rail (WetMu0). Z-26: the sand gives the leading wheelset 1.25 times its mu0 and the others 1.12; the
 // law has one rail for all the wheelsets, and with the force of the two bogies alike the leading one decides, whose
-// lighter wheelset is the leading one. A (the operating manual of the E186 D-A-PL, 8 sanders, both bogies, both
-// directions; a driver on the forum: the first wheelset of each bogie): the sand before the leading wheelset of each
-// bogie in the direction of travel, 1.25 (SandMu0Gain), the other wheelset of the bogie on what it leaves, 1.12
+// lighter wheelset is the leading one. A (S2 5.7, S5): four sanders of 60 l, whatever the direction of travel, the sand
+// only before the outer wheelsets, so before the leading wheelset of the locomotive, 1.25 (SandMu0Gain), the others on
+// what it leaves, 1.12 (the E186 has eight, before both bogies, which a driver on the forum told of)
 // (SandMu0GainTrailing; SandMu0Add 0, nothing more on a slippery rail). A: the height of the couplers 1.06 m. Z-27: the height the bogie pulls the body at
 Polach: DryMu0=0.3525 WetMu0=0.2243 SandMu0Add=0 SandMu0Gain=1.25 SandMu0GainTrailing=1.12 CouplerHeight=1.06 PivotHeight=0.30
 
 // A: Knorr KE-GPR-E mZ, discs on the wheels, cylinders 3.6 bar in R and 2.55 bar in P and G (RM is their ratio), brake
 // pipe 5.0 bar and 3.4 bar at full service, compressor between 8.5 and 10 bar, main reservoirs 800 l, 2 x 75 l for the
 // brake (Vv [m3], BVV [l]), a disc on each wheel (NBpA, two to an axle). W: RM, 3.6 over 2.55. I: the braking force of
-// the locomotive at the rims 26.22 kN/bar over 0.338 bar at 120 km/h, greater by 14.39 % at rest: 29.993 kN/bar at
+// the locomotive at the rims 30.226 kN/bar over 0.573 bar at 120 km/h, greater by 7.76 % at rest: 32.571 kN/bar at
 // rest, which BCN BCR BCM BCS give with the 0.27 of the pads Disk2 and no loss in the rigging (BRE left at 1), and
-// DiskMuV, the share of the friction at rest lost with each km/h (0.1439/1.1439/120). the nozzles of the impulse
+// DiskMuV, the share of the friction at rest lost with each km/h (0.0776/1.0776/120), fitted in the game to the 21
+// stopping distances of the locomotive alone in G, P and R (A: S5 p. 23), each within 4.3 %. the reference model's
+// 26.22 kN/bar over 0.338 bar and 14.39 % left the stop in P from 50 km/h 6.7 % short. the nozzles of the impulse
 // chamber of the valve KEFillG, KEFillPR, KEReleaseG, KEReleasePR set the times of the cylinders: in an emergency
 // application to 95 % in 3 s (P, R) and 18 s (G), let go from a full service application down to 0.4 bar in 17 s (P)
 // and 50 s (G). Z: BCR, BCD (the size of a cylinder isn't in the papers). I: CompressorSpeed for 8.5 to 10 bar in 30 s;
@@ -57,15 +59,17 @@ Polach: DryMu0=0.3525 WetMu0=0.2243 SandMu0Add=0 SandMu0Gain=1.25 SandMu0GainTra
 // precedence of the dynamic brake over the train brake off (the controller at 0) and on again: the first universal
 // brake button (UBB1=32, ub_EDPriority), which has no key of its own; the player binds universalbrakebutton1 or
 // clicks universalbrake1_bt: of the cab
-Brake: BrakeValve=KE NBpA=2 MaxBP=3.60 RM=1.412 BCN=8 BCR=0.1 BCD=0.02 BCM=4.42 BCS=1.0619 BM=Disk2 DiskMuV=1.0483e-3 KEFillG=0.072 KEFillPR=0.45 KEReleaseG=0.110 KEReleasePR=0.225 HiPP=5.0 LoPP=3.4 Vv=0.8 BVV=150 MinCP=8.5 MaxCP=10.0 CompressorSpeed=0.0489 CompressorPower=Converter UBB1=32
+Brake: BrakeValve=KE NBpA=2 MaxBP=3.60 RM=1.412 BCN=8 BCR=0.1 BCD=0.02 BCM=4.8 BCS=1.8 BM=Disk2 DiskMuV=6.0e-4 KEFillG=0.072 KEFillPR=0.45 KEReleaseG=0.110 KEReleasePR=0.225 HiPP=5.0 LoPP=3.4 Vv=0.8 BVV=150 MinCP=8.5 MaxCP=10.0 CompressorSpeed=0.0449 CompressorPower=Converter UBB1=32
 
-// A: spring brake, released from 4.8 bar, 46 t of braked weight. I: its force at the rims, 37.2 kN, the 66.3 kN of
+// A: spring brake, released from 4.8 bar, 46 t of braked weight. I: its force at the rims, 36.1 kN, the 64.4 kN of
 // the cylinders in P at rest by the braked weights, 46 t against the 82 t of P (the papers give no force). MBF is
 // what the springs press with for each bar their cylinders miss to MinFP [kN/bar], counted on a pad like the force of
-// a brake cylinder: empty, MinFP * MBF * 0.27 of the pads * 8 pads = 37.2 kN at the rims. Z, none of it in the
-// papers: the volume of its cylinders 10 l and the areas of its valves; MaxSP, the pressure its cylinders are filled
-// to (over the 4.8 bar, which they would never quite reach otherwise)
-SpringBrake: Volume=10 MBF=3.59 MaxSP=6.0 ResetP=4.8 MinFP=4.8 PressOff=4.8 PressOn=3.0 ValveOnArea=0.0002 ValveOffArea=0.0002
+// a brake cylinder: empty, MinFP * MBF * 0.27 of the pads * 8 pads = 36.1 kN at the rims. A (S1 4-2): released, it
+// takes up to about 30 s to reach the 4.8 bar at which it is wholly released (MinFP): I, the area of its filling valve
+// (ValveOnArea) fitted to 28 s. Z, none of it in the papers: the volume of its cylinders 10 l, the area of its dumping
+// valve; MaxSP, the pressure its cylinders are filled to (over the 4.8 bar, which they would never quite reach
+// otherwise)
+SpringBrake: Volume=10 MBF=3.484 MaxSP=6.0 ResetP=4.8 MinFP=4.8 PressOff=4.8 PressOn=3.0 ValveOnArea=0.000013 ValveOffArea=0.0002
 
 // A: screw couplers and buffers of category A (EN 15551): 105 mm (DmaxB), 1000 kN at the end of the stroke (FmaxB), 30
 // kJ each, 0.70 of the force given back (beta). W: kB [kN/m], the two buffers as one even spring taking their 2 x 30 kJ
@@ -178,11 +182,13 @@ END-DPL
 // of the shutters); A: the HT thermostat lets the water to its radiator from 79 and wholly from 92 deg C
 // (WaterThermostatOpen, WaterThermostatFull), under it the water goes round the engine alone and the engine standing
 // cools only by the engine room; the charge air 25 K over the NT water at the rated power (ChargeAirRise). Z: the
-// capacities [J/K] of 380 kg of the HT water with the block of the engine, A: 7900 kg dry (S4 5), Z: of 0.48 kJ/(kg K),
-// 450 kg of the NT water with the charge air cooler, of glycol water of 3.6 kJ/(kg K), and of the oil, A: 330 l at the
-// first filling, 290 kg of 0.88 kg/l, Z: of 2.0 kJ/(kg K); the
+// capacities [J/K] of 380 kg of the HT water, 450 kg of the NT water with the charge air cooler, of glycol water of 3.6 kJ/(kg K), and of the oil, A: 330 l at the
+// first filling, 290 kg of 0.88 kg/l, Z: of 2.0 kJ/(kg K); the metal of the engine a body of its own (BlockCapacity),
+// A: 7900 kg dry (S4 5), Z: of 0.48 kJ/(kg K), warmed by its water through 400 W/K (BlockConductance), so that the
+// Webasto warms the water by about 10 K in 10 min, as the BR 285's operating manual gives it (S1 6-1: "ok. 10 C na
+// 10 min"): from 10 deg C to 40 deg C in about 25 min, from -20 deg C in about an hour, the metal and the oil behind; the
 // radiators [W/K] and the air of the fan [m3/s] fitted so that at full power in air of 40 deg C the HT water stays
-// under 97 and the NT water at 53 deg C (the reference model: 94.95 and 53.0). Z: the losses of the engine to the
+// under 97 and the NT water at 53 deg C (the reference model: 94.95 and 53.0). Z: the losses of the metal of the engine to the
 // air 200 W/K (its 25 m2 or so at 8 W/(m2 K), the engine room open to the air), so that standing it cools from 80 deg C
 // to about 30 deg C overnight in the frost, those of the oil 20 W/K; the oil warmed by the block it stands in, 300 W/K
 // (BlockOilConductance, Z: some 3 m2 of the sump and the galleries at 100 W/(m2 K)). L: the pumps of the MTU 4000 are
@@ -194,7 +200,7 @@ END-DPL
 // have no number for the oil and its exchanger. FanRpm keeps the code's too, which only the sound goes by. Z: the Webasto
 // 35 kW (HeaterPower; the papers give no power: a Thermo 300 or 350, 30 or 35 kW by the batch, fed from the fuel
 // tank and the 24 V of the batteries)
-Cooling: WaterShare=0.2669 OilShare=0.1567 FuelHeat=42.8e6 EngineCapacity=5.16e6 OilCapacity=0.58e6 OilWaterCapacity=1.62e6 EngineRadiator=24000 OilRadiator=250000 FanFlow=80 NaturalFlow=2 RamFlow=0 FanPower=52.25 FanTime=4 RatedRpm=1800 WaterShutterTemperature=88 WaterFanFullTemperature=95 OilThermostat=Water OilShutterTemperature=48 OilFanFullTemperature=53 HydrostaticFan=Yes ShutterHysteresis=2 HeaterPower=35 WaterThermostatOpen=79 WaterThermostatFull=92 StandingFlow=0 BlockOilConductance=300 EngineLoss=200 OilLoss=20 ChargeAirRise=25
+Cooling: WaterShare=0.2669 OilShare=0.1567 FuelHeat=42.8e6 EngineCapacity=1.368e6 OilCapacity=0.58e6 OilWaterCapacity=1.62e6 EngineRadiator=24000 OilRadiator=250000 FanFlow=80 NaturalFlow=2 RamFlow=0 FanPower=52.25 FanTime=4 RatedRpm=1800 WaterShutterTemperature=88 WaterFanFullTemperature=95 OilThermostat=Water OilShutterTemperature=48 OilFanFullTemperature=53 HydrostaticFan=Yes ShutterHysteresis=2 HeaterPower=35 WaterThermostatOpen=79 WaterThermostatFull=92 StandingFlow=0 BlockOilConductance=300 BlockCapacity=3.792e6 BlockConductance=400 EngineLoss=200 OilLoss=20 ChargeAirRise=25
 
 // the drive. I: the envelope of the tractive effort at the rims F0 [kN] + Fslope [kN per km/h] * v, then Pwheel [kW]
 // (they meet at 27.08 km/h). A: the converters 0.985 (EtaConv, Z-06); the DC link behind a diode rectifier, 1800 V at
@@ -275,8 +281,8 @@ TraxxBrakeDiscs: Rings=16 OuterDiameter=1.04 InnerDiameter=0.66 Thickness=0.025 
 // model's own (Z-28) up to 10 km/h: 0.6 of a dry rail at rest, where the start on a dry rail is decided (W15), 0.9 of a
 // wet one at 10 km/h, the speed of its wet rail (W16); from 20 km/h on that of the dry rail of the Polach: line, which
 // is more there (its peak moves with the speed, the creep being the slip over the speed). the control doesn't see the
-// rail; the dry rail of the Polach: line gives the most at 0.27 km/h at rest and at 0.64 km/h at 10 km/h. A (the
-// operating manual of the E186 D-A-PL, table 3-10): the switch of the sand at automatic (the switch of the automatic
+// rail; the dry rail of the Polach: line gives the most at 0.27 km/h at rest and at 0.64 km/h at 10 km/h. A (S1 3,
+// the switch of the sand {1}; the operating manual of the E186 D-A-PL, table 3-10): the switch of the sand at automatic (the switch of the automatic
 // sanding of the cab) sands at the rapid, the emergency and the automatic braking, at any speed: Z, with the brake pipe
 // under 2.5 bar, under the 3.4 bar of the full service brake (SandPipe [bar])
 TraxxSlipControl: SlipTarget=0.85 SlipGain=1.5 SlipRecovery=0.10 SlipLeast=0.05 SandSlip=1.5 SandRelease=0.98 SandHold=3 SandMaxSpeed=60 SandPipe=2.5

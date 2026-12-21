@@ -98,19 +98,10 @@ physics::polach::Parameters const &physics::WheelsetAdhesion::railOf(Inputs cons
 	return Wheelset < 32 && (In.leading & (1u << Wheelset)) != 0 ? In.leadingRail : In.rail;
 }
 
-unsigned physics::WheelsetAdhesion::LeadingWheelsets(int const Wheelsets, bool const Forward)
+unsigned physics::WheelsetAdhesion::LeadingWheelset(int const Wheelsets, bool const Forward)
 {
-	auto const perBogie{std::max(Wheelsets / 2, 1)};
-	unsigned leading{0};
-	for (auto bogie = 0; bogie * perBogie < Wheelsets && bogie < 2; ++bogie)
-	{
-		auto const k{bogie * perBogie + (Forward ? 0 : perBogie - 1)};
-		if (k < 32)
-		{
-			leading |= 1u << k;
-		}
-	}
-	return leading;
+	auto const k{Forward ? 0 : Wheelsets - 1};
+	return k >= 0 && k < 32 ? 1u << k : 0u;
 }
 
 physics::polach::Parameters physics::WheelsetAdhesion::Rail(double const Friction, bool const Sand, double const Gain) const

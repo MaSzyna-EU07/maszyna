@@ -32,11 +32,13 @@ TEST_CASE("br285: brake pipe wave in a 600 m train") {
 	// wave of the pipe run at 250 m/s (UIC 540), the last wagon braking 2.45 s after the locomotive's valve, the first
 	// one after 0.11 s. the game has no speed of a wave: the pipe of a train is the pipes of its vehicles exchanging air
 	// through their hoses (physics::Vehicle::UpdatePipeCouplers()), shared by every train, so the delay is what that
-	// exchange and the wagons' distributors give, measured here and printed. only a bound of the physics is held: the
-	// last wagon brakes after the first and within 10 s. the shared pneumatics are not tuned for the BR 285. measured
-	// (20.12.2026): the pipe of the last wagon 0.5 bar down after 2.59 s (+5.7 % of the 2.45 s), its cylinders over
-	// 0.1 bar after 2.03 s, before that (an ESt3 begins to fill its cylinders on a smaller drop than 0.5 bar); the first
-	// wagon's cylinders after 0.66 s, its pipe 0.5 bar down after 0.02 s
+	// exchange and the wagons' distributors give, measured here and printed. the shared pneumatics are not tuned for
+	// the BR 285. the reference model's time is when the force of a wagon begins to rise (x / 250 m/s), here when its
+	// cylinders pass 0.1 bar; its 250 m/s is the least UIC 540 lets the signal of an emergency application run at (Z-36;
+	// L: 200 to 280 m/s). held: the last wagon brakes after the first, and the signal runs the 600 m at no less than
+	// 250 m/s. measured (21.12.2026): the cylinders of the first wagon over 0.1 bar after 0.66 s, the 10th 0.82 s, the
+	// 20th 1.17 s, the 30th 1.74 s, the last 2.03 s (296 m/s; -17 % of the 2.45 s); the pipe of the last wagon 0.5 bar
+	// down after 2.59 s (an ESt3 begins to fill its cylinders on a smaller drop than 0.5 bar)
 	test::consist train;
 	train.add(definition::source(br285_fiz), 1);
 	constexpr int wagons{40};
@@ -77,10 +79,13 @@ TEST_CASE("br285: brake pipe wave in a 600 m train") {
 	MESSAGE(std::format("40 wagons of 15 m, emergency: the pipe 0.5 bar down at the first wagon after {:.2f} s, at the 10th {:.2f} s, the 20th {:.2f} s, the 30th {:.2f} s, the last {:.2f} s (the "
 	                    "pipe wave of the reference model at 250 m/s: the first 0.11 s, the last 2.45 s); the cylinders over 0.1 bar at the first after {:.2f} s, the last {:.2f} s",
 	                    came.pipe[1], came.pipe[10], came.pipe[20], came.pipe[30], came.pipe.back(), first, last));
+	MESSAGE(std::format("the cylinders over 0.1 bar at the 5th {:.2f} s, 10th {:.2f} s, 15th {:.2f} s, 20th {:.2f} s, 25th {:.2f} s, 30th {:.2f} s, 35th {:.2f} s", came.cylinder[5], came.cylinder[10], came.cylinder[15], came.cylinder[20], came.cylinder[25], came.cylinder[30], came.cylinder[35]));
 	REQUIRE(first > 0.0);
 	REQUIRE(last > 0.0);
 	CHECK(last > first);
-	CHECK(last < 10.0);
+	// UIC 540: no less than 250 m/s
+	MESSAGE(std::format("the signal along the 600 m at {:.0f} m/s", 600.0 / last));
+	CHECK(last <= 600.0 / 250.0);
 	// the wave goes back along the train: no wagon's pipe falls before that of the one ahead of it
 	for (std::size_t i = 2; i < train.size(); ++i) {
 		CAPTURE(i);

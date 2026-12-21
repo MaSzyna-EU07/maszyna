@@ -182,7 +182,7 @@ TEST_CASE("br285: the dynamic brake by the effort set, the way the wheels turn a
 		auto const driven{test::driving(loco)};
 		rig(loco);
 		REQUIRE(test::start_up(driven, test::heldTrack));
-		test::release_brakes(driven.cab);
+		release_brakes(driven);
 		for (int i = 0; i < 6 && loco->DirActive >= 0; ++i) {
 			loco->DirectionBackward();
 		}

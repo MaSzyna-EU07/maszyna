@@ -7,6 +7,7 @@
 #include <numbers>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -474,10 +475,11 @@ TEST_CASE("br285: the engine started cold") {
 }
 
 TEST_CASE("br285: the Webasto warms the standing engine") {
-	// A (3.3.7, 10): with a circulation pump of its own, between its switching points, Z 40 and 45 deg C; Z 35 kW. the
-	// heat to the air goes by the air of the scenery, so in the cold it takes longer
+	// A (S1 3.3.7, 6-1): with a circulation pump of its own, between its switching points, Z 40 and 45 deg C; Z 35 kW.
+	// A (S1 6-1): the water warms by about 10 deg C in 10 min, up to over 40 deg C, which the start needs; the metal of
+	// the engine (BlockCapacity) and its oil warm behind it. the heat to the air goes by the air of the scenery
 	std::string measured;
-	for (auto const ambient : {10.0, -20.0}) {
+	for (auto const [ambient, least, most] : {std::tuple{10.0, 20.0, 40.0}, std::tuple{-20.0, 45.0, 80.0}}) {
 		CAPTURE(ambient);
 		air_temperature const air{static_cast<float>(ambient)};
 		vehicle loco{definition::source(br285_fiz), 0.0, "br285", 1};
@@ -488,30 +490,29 @@ TEST_CASE("br285: the Webasto warms the standing engine") {
 		loco->WaterHeaterSwitch(true);
 		REQUIRE_FALSE(loco->WaterPump.is_active);
 		auto seconds{0.0};
-		std::string trace;
-		while (loco->Cooling().EngineWater() < 44.9 && seconds < 5.0 * 3600.0) {
+		while (loco->Cooling().EngineWater() < 40.0 && seconds < 3.0 * 3600.0) {
 			driven.run(10.0, test::heldTrack);
 			seconds += 10.0;
-			if (static_cast<int>(seconds) % 1200 == 0) {
-				trace += std::format(" {:.0f} min {:.1f}/{:.1f}/{:.1f} {}{}", seconds / 60.0, loco->Cooling().EngineWater(), loco->Cooling().Oil(), loco->Cooling().OilWater(),
-				                     loco->WaterHeater.is_active ? "on" : "off", loco->lowVoltage.Is24vAvailable() ? "" : " no 24 V");
-			}
 		}
-		MESSAGE(trace);
 		CHECK_FALSE(loco->WaterHeater.is_damaged);
-		CHECK(loco->Cooling().EngineWater() >= 44.9);
-		measured += std::format("from {:.0f} deg C to 45 deg C in {:.0f} min, the oil at {:.1f} deg C; ", ambient, seconds / 60.0, loco->Cooling().Oil());
-		// the oil follows the block in the hour after
-		driven.run(3600.0, test::heldTrack);
-		CHECK(loco->Cooling().Oil() > 30.0);
-		// held between 40 and 45 deg C
-		auto least{100.0};
-		for (int i = 0; i < 180; ++i) {
+		// about 1 K a minute, within a third
+		CHECK(seconds / 60.0 >= least);
+		CHECK(seconds / 60.0 <= most);
+		measured += std::format("from {:.0f} deg C the water at 40 deg C after {:.0f} min ({:.2f} K/min), the metal {:.1f}, the oil {:.1f} deg C; ", ambient, seconds / 60.0,
+		                        (40.0 - ambient) / (seconds / 60.0), loco->Cooling().Block(), loco->Cooling().Oil());
+		// then held between 40 and 45 deg C for two hours, the metal and the oil warming
+		auto lowest{100.0};
+		auto highest{0.0};
+		for (int i = 0; i < 720; ++i) {
 			driven.run(10.0, test::heldTrack);
-			least = std::min(least, loco->Cooling().EngineWater());
+			lowest = std::min(lowest, loco->Cooling().EngineWater());
+			highest = std::max(highest, loco->Cooling().EngineWater());
 		}
-		CHECK(least > 38.0);
-		CHECK(loco->Cooling().EngineWater() < 46.0);
+		CHECK(lowest > 38.0);
+		CHECK(highest < 46.0);
+		CHECK(loco->Cooling().Block() > ambient + 10.0);
+		CHECK(loco->Cooling().Oil() > ambient + 5.0);
+		measured += std::format("2 h on: the metal {:.1f}, the oil {:.1f} deg C. ", loco->Cooling().Block(), loco->Cooling().Oil());
 	}
 	MESSAGE(measured);
 }

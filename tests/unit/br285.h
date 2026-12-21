@@ -43,10 +43,24 @@ inline void make_ready(driven const &Driven) {
 	MakeReady(Driven);
 	no_effort(Driven.controlling);
 	auto const &loco{Driven.controlling};
-	for (int second = 0; second < 120 && loco.brakePipe.Pressure() < loco.brakes.config.pipeHighPressure - 0.05; ++second) {
+	// the brake pipe charged and, as a driver waits for its lamp to go out, the spring brake wholly released (S1 4-2: up
+	// to about 30 s)
+	auto const springHolds{[&loco] { return false == loco.brakes.spring.activate && loco.brakes.spring.cylinder->P() < loco.brakes.spring.minForcePressure; }};
+	for (int second = 0; second < 120 && (loco.brakePipe.Pressure() < loco.brakes.config.pipeHighPressure - 0.05 || springHolds()); ++second) {
 		Driven.run(1.0, heldTrack);
 	}
 	REQUIRE(loco.brakePipe.Pressure() >= loco.brakes.config.pipeHighPressure - 0.05);
+	REQUIRE_FALSE(springHolds());
+}
+
+// the brakes released as the shared helper does, then, as a driver waits for its lamp to go out, the spring brake wholly
+// released (S1 4-2: up to about 30 s)
+inline void release_brakes(driven const &Driven) {
+	test::release_brakes(Driven.cab);
+	auto const &loco{Driven.controlling};
+	for (int second = 0; second < 60 && loco.brakes.spring.cylinder->P() < loco.brakes.spring.minForcePressure; ++second) {
+		Driven.run(1.0, heldTrack);
+	}
 }
 
 // the master controller to its last position, where the effort set goes up to the whole
