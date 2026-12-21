@@ -376,7 +376,7 @@ std::string CachePatch::prepare() {
 		item.file = file.file;
 		item.before = file.before;
 		for (auto const &edit : file.edits)
-			item.edits.emplace_back(world_tape_patch::SpanEdit{edit.begin, edit.end, edit.text});
+			item.edits.emplace_back(edit.begin, edit.end, edit.text);
 	}
 	if (auto const failure{world_tape_patch::PrepareEdits(edits, request.sceneryFolder, request.loadTraction, prepared)}; !failure.empty())
 		return failure;

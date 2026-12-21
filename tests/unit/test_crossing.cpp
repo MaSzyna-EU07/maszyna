@@ -59,7 +59,8 @@ std::vector<std::array<glm::dvec2, 3>> floor_triangles(crossing::result const &M
 			continue;
 		for (std::size_t i = 0; i + 2 < part.points.size(); i += 3)
 		{
-			floor.emplace_back(std::array{glm::dvec2{part.points[i].x, part.points[i].z}, glm::dvec2{part.points[i + 1].x, part.points[i + 1].z}, glm::dvec2{part.points[i + 2].x, part.points[i + 2].z}});
+			std::array const corners{glm::dvec2{part.points[i].x, part.points[i].z}, glm::dvec2{part.points[i + 1].x, part.points[i + 1].z}, glm::dvec2{part.points[i + 2].x, part.points[i + 2].z}};
+			floor.push_back(corners);
 		}
 	}
 	return floor;
