@@ -114,10 +114,8 @@ chain follow(TTrack const &From, int const Path, bool const Atend, double const 
 	result.atend = Atend;
 	auto point{end_of(From, Path, Atend)};
 	auto *next{neighbour(From, Path, Atend)};
-	while (next != nullptr && result.length <= Limit)
+	while (next != nullptr && result.length <= Limit && rail(*next))
 	{
-		if (false == rail(*next))
-			break;
 		if (node(*next))
 		{
 			result.reached = next;
@@ -1496,11 +1494,8 @@ std::pair<glm::dvec3, glm::dvec3> in_from(TTrack const &Track, bool const Atend,
 std::tuple<TTrack *, bool, glm::dvec3, glm::dvec3> back_from(TTrack *Track, bool Atend, double Distance)
 {
 	std::unordered_set<TTrack const *> seen{Track};
-	while (true)
+	for (auto length{plan_length(*Track, 0)}; false == (Distance < length - 1.0); length = plan_length(*Track, 0))
 	{
-		auto const length{plan_length(*Track, 0)};
-		if (Distance < length - 1.0)
-			break;
 		auto const inner{end_of(*Track, 0, false == Atend)};
 		auto *before{neighbour(*Track, 0, false == Atend)};
 		int path{0};
