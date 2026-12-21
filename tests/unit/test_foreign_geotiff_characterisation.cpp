@@ -1419,6 +1419,14 @@ std::vector<std::uint8_t> spoiled_imagery()
 	return make_tiff(picture);
 }
 
+// the opacity of the column of what was there: whole left of Opaque, half at Opaque, nothing right of it
+std::uint8_t givenAlpha(int const Column, int const Opaque)
+{
+	if (Column < Opaque)
+		return 255;
+	return Column == Opaque ? 128 : 0;
+}
+
 // what was there: the columns left of Opaque whole, the one at Opaque half, the rest nothing
 std::vector<std::uint8_t> given_imagery(int const Opaque)
 {
@@ -1429,7 +1437,7 @@ std::vector<std::uint8_t> given_imagery(int const Opaque)
 			rgba.push_back(static_cast<std::uint8_t>(200 - row * 10));
 			rgba.push_back(static_cast<std::uint8_t>(20 + column * 30));
 			rgba.push_back(90);
-			rgba.push_back(static_cast<std::uint8_t>(column < Opaque ? 255 : column == Opaque ? 128 : 0));
+			rgba.push_back(givenAlpha(column, Opaque));
 		}
 	return rgba;
 }
