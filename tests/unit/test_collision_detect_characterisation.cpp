@@ -107,6 +107,17 @@ int run_meeting(meeting const &Meeting, std::string const &Setting) {
 	return derailed;
 }
 
+// every meeting in one setting: the vehicles derailed or wrecked at the end of them
+int runMeetings(std::string const &Setting) {
+	auto derailed{0};
+	for (auto const &item : meetings) {
+		CAPTURE(item.name);
+		CAPTURE(Setting);
+		derailed += run_meeting(item, Setting);
+	}
+	return derailed;
+}
+
 } // namespace
 
 TEST_CASE("collision detect characterisation: two vehicles meeting in every setting") {
@@ -119,12 +130,7 @@ TEST_CASE("collision detect characterisation: two vehicles meeting in every sett
 			for (auto const couplers : {false, true}) {
 				setting const couplerphysics{Global.coupler_physics, couplers};
 				setting const couplerphysicsall{Global.coupler_physics_all, couplers};
-				for (auto const &item : meetings) {
-					auto const name{std::format("{} damage {} couplers {}", name_of(collisions), damage, couplers)};
-					CAPTURE(item.name);
-					CAPTURE(name);
-					total += run_meeting(item, name);
-				}
+				total += runMeetings(std::format("{} damage {} couplers {}", name_of(collisions), damage, couplers));
 			}
 		}
 	}
