@@ -3423,7 +3423,7 @@ bool catenary_editor::catenary_copy_one(std::size_t const Index)
 // the pole of the spot put where the selected one's settings say, its own stagger kept
 void catenary_editor::catenary_copy_compose(catenary_spot &Spot, catenary::suspension const &Current, std::size_t const Index)
 {
-	auto &tool{m_catenary};
+	auto const &tool{m_catenary};
 	auto const right{right_of(Spot.forward) * static_cast<double>(Spot.side)};
 	double offset{0.0};
 	stagger_of(Index, offset);
@@ -3618,7 +3618,7 @@ std::vector<std::pair<double, std::string>> drop_kinds(catenary::cantilever_cata
 } // namespace
 
 // the spots of the members of a drop with the pole of that kind at the foot; true when the mounts of all of them fit
-bool catenary_editor::catenary_drops_reach(std::vector<drop_place const *> const &Members, std::string_view const Kind, glm::dvec3 const &Pole, std::vector<catenary_spot> &Spots)
+bool catenary_editor::catenary_drops_reach(std::vector<drop_place const *> const &Members, std::string_view const Kind, glm::dvec3 const &Pole, std::vector<catenary_spot> &Spots) const
 {
 	Spots.clear();
 	auto good{true};
@@ -5469,7 +5469,7 @@ void catenary_editor::catenary_overlap_isolate(std::size_t const Chain, bool con
 	first.isolated[ChainEnd ? 1 : 0] = Isolated;
 	second.isolated[OtherEnd ? 1 : 0] = Isolated;
 	// the outgoing chain (anchored at its start here) gets another power source, or the one of the incoming chain back
-	auto &incoming{ChainEnd ? first : second};
+	auto const &incoming{ChainEnd ? first : second};
 	auto &outgoing{ChainEnd ? second : first};
 	if (Isolated && incoming.power == outgoing.power)
 	{
@@ -9601,7 +9601,7 @@ std::vector<double> catenary_editor::middle_ground_samples(glm::dvec2 const &Foo
 // the ground under the middle anchor rope left lying (the entry middle_ground, Jan 2026-12-03): on each side every 4 m from the pole
 // next to the middle one towards the middle pole, as far as the rope lies (as world/catenary_scene.cpp lays it: down from the device,
 // then as long as it was to the clamp 1.00 m by the middle pole); heights over the rail heads by that pole. false - nothing found
-bool catenary_editor::middle_rope_ground(std::size_t const Chain, catenary::chain &Data)
+bool catenary_editor::middle_rope_ground(std::size_t const Chain, catenary::chain &Data) const
 {
 	auto const members{catenary_chain_members(Chain)};
 	auto const where{static_cast<std::size_t>(std::ranges::find(Data.suspensions, Data.middle) - Data.suspensions.begin())};
@@ -10497,7 +10497,7 @@ void catenary_editor::render_catenary_chain_issues()
 // the selected pole: the chain can go on from it
 void catenary_editor::render_catenary_chain_from_pole()
 {
-	auto &tool{m_catenary};
+	auto const &tool{m_catenary};
 	auto const pole{static_cast<std::size_t>(tool.selected)};
 	std::size_t position{0};
 	auto const chain{catenary_chain_of(pole, position)};
@@ -10876,7 +10876,7 @@ void catenary_editor::render_catenary_zigzag_ui()
 // the check of the chain by Iet-107: what's wrong, a click shows the pole
 void catenary_editor::render_catenary_chain_report(std::size_t const Chain)
 {
-	auto &tool{m_catenary};
+	auto const &tool{m_catenary};
 	if (false == tool.zigzag || catenary_chain_get(Chain) == nullptr)
 		return;
 	auto const &report{catenary_chain_report(Chain)};
@@ -12799,7 +12799,7 @@ bool catenary_editor::render_catenary_messenger_only(std::size_t const Chain, ca
 
 void catenary_editor::render_catenary_messenger_from(std::size_t const Chain)
 {
-	auto &tool{m_catenary};
+	auto const &tool{m_catenary};
 	auto const *chain{catenary_chain_get(Chain)};
 	auto const *data{tool.selected >= 0 ? catenary_scene_get(static_cast<std::size_t>(tool.selected)) : nullptr};
 	if (chain == nullptr || data == nullptr || data->name.empty())
@@ -13622,7 +13622,7 @@ void catenary_editor::render_catenary_anchors_page()
 
 void catenary_editor::render_catenary_ui()
 {
-	auto &tool{m_catenary};
+	auto const &tool{m_catenary};
 	catenary_scan();
 	catenary_file_follow();
 	if (tool.selected < 0 && tool.bend_user.has_value())

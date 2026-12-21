@@ -417,7 +417,7 @@ struct catenary_editor
 	std::optional<std::size_t> catenary_drop_gantry(std::size_t Index) const;
 	std::vector<drop_place> catenary_drops_of(std::vector<std::size_t> const &Spans);
 	std::size_t catenary_drops_hang(std::vector<drop_place> const &Drops, int Group, bool Shortest);
-	bool catenary_drops_reach(std::vector<drop_place const *> const &Members, std::string_view Kind, glm::dvec3 const &Pole, std::vector<catenary_spot> &Spots);
+	bool catenary_drops_reach(std::vector<drop_place const *> const &Members, std::string_view Kind, glm::dvec3 const &Pole, std::vector<catenary_spot> &Spots) const;
 	void catenary_drops_apply(std::vector<drop_place const *> const &Members, std::vector<catenary_spot> const &Spots, int Group);
 	bool catenary_drop_beam(std::size_t const Index, glm::dvec3 &From, glm::dvec3 &To) const;
 	// the suspension on its drop moved to Along of the beam (0 its start, 1 its end), the wires staying by the track; false: no card
@@ -709,7 +709,7 @@ struct catenary_editor
 	void render_catenary_middle_button(std::size_t Chain);
 	void render_catenary_anchors_page();
 	// the ground under the middle anchor rope left lying, from the ground of the scenery (entry middle_ground); false - none found
-	bool middle_rope_ground(std::size_t Chain, catenary::chain &Data);
+	bool middle_rope_ground(std::size_t Chain, catenary::chain &Data) const;
 	std::vector<double> middle_ground_samples(glm::dvec2 const &Foot, glm::dvec2 const &Way, double Length, double Rails, std::size_t Count) const;
 	void render_catenary_second_net(std::size_t Chain);
 	void catenary_choose_page(int const Page);
