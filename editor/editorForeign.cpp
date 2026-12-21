@@ -1928,16 +1928,16 @@ double shift_of(source const &Source, double const Sum, std::size_t const Seen)
 		return shift;
 	auto &registry{sources_registry()};
 	std::scoped_lock lock{registry.mutex};
-	auto &tally{registry.shifts[Source.name]};
+	auto &[sum, weights] = registry.shifts[Source.name];
 	// a few hundred pixels of one edge count as much as one more edge
 	if (Seen > 0)
 	{
 		auto const weight{std::min<double>(1.0, Seen / 200.0)};
-		tally.first += weight * Sum / static_cast<double>(Seen);
-		tally.second += weight;
+		sum += weight * Sum / static_cast<double>(Seen);
+		weights += weight;
 	}
-	if (tally.second > 0.0)
-		shift = tally.first / tally.second;
+	if (weights > 0.0)
+		shift = sum / weights;
 	return shift;
 }
 
