@@ -196,6 +196,7 @@ set(SOURCES
 "world/catenary_cantilever.cpp"
 "world/catenary_layout.cpp"
 "world/catenary_overlap.cpp"
+"world/catenary_conversion.cpp"
 "world/catenary_catalog.cpp"
 "world/catenary_scene_objects.cpp"
 "world/catenary_fittings.cpp"

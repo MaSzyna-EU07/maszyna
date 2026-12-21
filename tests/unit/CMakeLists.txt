@@ -127,6 +127,8 @@ add_executable(${UNIT_TESTS_NAME}
 	# and the cards of the overlaps and the lengths of the spans
 	"${CMAKE_SOURCE_DIR}/world/catenary_overlap.cpp"
 	"${CMAKE_SOURCE_DIR}/world/catenary_layout.cpp"
+	# and the old catenary of a scenery turned into the entries of the new one (test_catenary_conversion.cpp)
+	"${CMAKE_SOURCE_DIR}/world/catenary_conversion.cpp"
 	# and the electric circuit of the catenary: the network, its islands and their feeds (test_catenary_power_*.cpp)
 	"${CMAKE_SOURCE_DIR}/world/catenary_power.cpp"
 	# and the shader files made ready to compile: their includes, the directives of the materials
