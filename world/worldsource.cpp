@@ -865,6 +865,9 @@ void splitter::finish(split_result &Result) {
 }
 
 bool read_file(std::filesystem::path const &Path, std::string &Bytes) {
+	// a folder in its place is no file: on Linux a stream opens a folder, and the end it seeks to there is no size of bytes to read
+	if (std::error_code error; false == std::filesystem::is_regular_file(Path, error))
+		return false;
 	std::ifstream file{Path, std::ios_base::binary | std::ios_base::ate};
 	if (false == file.is_open())
 		return false;
