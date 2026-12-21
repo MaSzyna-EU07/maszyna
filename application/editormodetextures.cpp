@@ -33,7 +33,7 @@ char const *const material_payload{"EU07_MATERIAL"};
 // files the browser shows: textures, and the materials, which are kept with them
 bool texture_file(std::string_view const Extension)
 {
-	return Extension == ".dds" || Extension == ".ktx2" || Extension == ".tga" || Extension == ".png" || Extension == ".bmp" || Extension == ".jpg" || Extension == ".ktx" || Extension == ".tex";
+	return Extension == ".dds" || Extension == ".ktx2" || Extension == ".tga" || Extension == ".png" || Extension == ".bmp" || Extension == ".jpg" || Extension == ".tex";
 }
 
 std::string lowercase(std::string Text)
