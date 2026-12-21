@@ -882,6 +882,33 @@ void editor_mode::structure_files_cleanup()
 	tool.status = format(STR_C("Unused files of structures deleted: %zu (%s)"), deleted, folder.c_str());
 }
 
+namespace
+{
+
+// the reasons why crossings weren't built, one under another after what the note says already
+void add_reasons(std::string &Note, std::vector<std::string> const &Reasons)
+{
+	for (auto const &reason : Reasons)
+		Note += (Note.empty() ? "" : "\n") + reason;
+}
+
+// what the tool says once the structures are built: how many of how many, the ones built lower, how many refused
+std::string built_status(std::size_t const Crossings, std::size_t const Built, std::vector<std::string> const &Lowered, std::size_t const Refused)
+{
+	std::string status;
+	if (Crossings == 0)
+		status = STR_C("The road crosses no formation of a track (no modifier of the terrain along a track under it)");
+	else
+		status = format(STR_C("Structures under the tracks: %zu built of %zu crossings. Ctrl+Z takes all of it back"), Built, Crossings);
+	for (auto const &reason : Lowered)
+		status += "\n" + reason;
+	if (Refused > 0)
+		status += "\n" + format(STR_P("%zu crossing not built, the reason is over the button", "%zu crossings not built, the reasons are over the button", Refused), Refused);
+	return status;
+}
+
+} // namespace
+
 void editor_mode::road_structures(bool const Remove)
 {
 	auto &tool{m_roadtool};
@@ -988,16 +1015,8 @@ void editor_mode::road_structures(bool const Remove)
 		g_redo.clear();
 	}
 	history_join_since(before);
-	for (auto const &reason : refused)
-		tool.structure_note += (tool.structure_note.empty() ? "" : "\n") + reason;
-	if (crossings.empty())
-		tool.status = STR_C("The road crosses no formation of a track (no modifier of the terrain along a track under it)");
-	else
-		tool.status = format(STR_C("Structures under the tracks: %zu built of %zu crossings. Ctrl+Z takes all of it back"), built, crossings.size());
-	for (auto const &reason : lowered)
-		tool.status += "\n" + reason;
-	if (false == refused.empty())
-		tool.status += "\n" + format(STR_P("%zu crossing not built, the reason is over the button", "%zu crossings not built, the reasons are over the button", refused.size()), refused.size());
+	add_reasons(tool.structure_note, refused);
+	tool.status = built_status(crossings.size(), built, lowered, refused.size());
 }
 
 void editor_mode::ground_of_structure(crossing::result &Made)
