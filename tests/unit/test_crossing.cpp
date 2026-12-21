@@ -212,7 +212,8 @@ TEST_CASE("crossing: a road along the track gets no structure")
 
 TEST_CASE("crossing: two tracks get the girders outside both of them, never between")
 {
-	for (auto const type : {crossing::kind::through_girders, crossing::kind::truss, crossing::kind::deck_girders})
+	using enum crossing::kind;
+	for (auto const type : {through_girders, truss, deck_girders})
 	{
 		auto site{embankment(6.5, 90.0)};
 		site.axes = {-2.25, 2.25};
