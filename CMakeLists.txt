@@ -1172,6 +1172,8 @@ set(CORE_SOURCES
 "world/worldsourcebinary.cpp"
 # and its packages patched after an edit which changed only numbers and comments, in place of a split anew
 "world/worldsourcepatch.cpp"
+# and the editor on the packages of a migrated scenery: its maps read and saved through them, and exported as text
+"world/worldsourceeditor.cpp"
 # and the index of a scenario for the starters, written beside the packages of its maps
 "world/scenarioindex.cpp"
 "utilities/wholefile.cpp"

@@ -359,8 +359,20 @@ void editor_mode::journal_saved(std::vector<std::string> const &Files, std::vect
 	if (current_scenery().empty() || Files.empty())
 		return;
 	std::vector<scenery_journal::SavedFile> saved;
+	auto const *store{scene::Layers.Store()};
 	for (std::size_t index = 0; index < Files.size(); ++index)
+	{
+		// a file of a map a package holds stays out: the journal restores files to the disk, where one file would stand in place of
+		// the whole package (docs/world-format-eu07.md, section 13, "The editor on the packages")
+		if (store != nullptr && store->Holds(Files[index]))
+		{
+			WriteLog(std::format(R"(Editor: the journal of the saves doesn't keep "{}", which a package of the world source holds)", Files[index]));
+			continue;
+		}
 		saved.emplace_back(Files[index], index < Previous.size() ? Previous[index] : std::nullopt);
+	}
+	if (saved.empty())
+		return;
 	scenery_journal::NoteSaved(scenario_path(current_scenery()), saved);
 }
 

@@ -674,11 +674,19 @@ terrain_file::state terrain_file::prepare(std::string const &Textfile, std::stri
 	auto const binarypresent{read_header(Binaryfile, header)};
 
 	std::error_code error;
-	auto const textsize{std::filesystem::file_size(Textfile, error)};
+	auto textsize{std::filesystem::file_size(Textfile, error)};
+	std::string text;
+	auto textloaded{false};
 	if (error)
 	{
-		// with no text to check the binary file against it's taken as it is
-		return (binarypresent ? state::binary : state::missing);
+		// with no text to check the binary file against it's taken as it is; with neither, the text of its stored file of the world
+		// source (cParser::ReadStoredFiles()), if it has one
+		if (binarypresent || false == cParser::ReadStored(Textfile, text))
+		{
+			return (binarypresent ? state::binary : state::missing);
+		}
+		textsize = text.size();
+		textloaded = true;
 	}
 
 	// how far the check goes is up to the settings (file.binary.terrain.checksum): none at all, length of the text, or its length and checksum
@@ -686,8 +694,6 @@ terrain_file::state terrain_file::prepare(std::string const &Textfile, std::stri
 	{
 		return state::binary;
 	}
-	std::string text;
-	auto textloaded{false};
 	if (binarypresent && (header.sourcesize == textsize))
 	{
 		if (Global.file_binary_terrain_checksum == 1)
@@ -954,11 +960,12 @@ bool terrain_file::read_triangles(terrain_reference const &Reference, triangle_v
 	auto const binaryfile{Global.asCurrentSceneryPath + Reference.file + binary_terrain_extension()};
 	std::string message;
 	auto result{false};
-	auto const fromtext{FileExists(textfile)};
+	std::string text;
+	// not on the disk: the text of its stored file of the world source (cParser::ReadStoredFiles()), if it has one
+	auto const fromtext{FileExists(textfile) || cParser::ReadStored(textfile, text)};
 	if (fromtext)
 	{
-		std::string text;
-		result = read_file(textfile, text) && read_text_triangles(text, Reference, Visit, message);
+		result = (false == text.empty() || read_file(textfile, text)) && read_text_triangles(text, Reference, Visit, message);
 		if (message.empty())
 			message = "can't read the file";
 	}
