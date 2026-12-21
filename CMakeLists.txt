@@ -1168,6 +1168,8 @@ set(CORE_SOURCES
 "world/worldlogicpatch.cpp"
 # and the source of the world format: a scenery split by the regions of its logic, in the syntax of .scn
 "world/worldsource.cpp"
+# and its binary form, deterministic and packed
+"world/worldsourcebinary.cpp"
 # and its packages patched after an edit which changed only numbers and comments, in place of a split anew
 "world/worldsourcepatch.cpp"
 # and the index of a scenario for the starters, written beside the packages of its maps
