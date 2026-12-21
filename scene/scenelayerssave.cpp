@@ -458,6 +458,18 @@ save_result node_layers::save(std::vector<std::string> const &Rootstatements, st
 		{
 			return true;
 		}
+		if (Stored(Layer))
+		{
+			// the packages which hold it are written only by the editor while it holds them
+			std::string content;
+			if (false == Read(Layer, content))
+			{
+				state.error = "can't read file \"" + layer(Layer).name + "\"";
+				return false;
+			}
+			state.content.try_emplace(Layer, std::move(content));
+			return true;
+		}
 		std::error_code error;
 		auto const filepath{std::filesystem::path(path(Layer))};
 		auto const filesize{std::filesystem::file_size(filepath, error)};
@@ -1609,11 +1621,29 @@ save_result node_layers::save(std::vector<std::string> const &Rootstatements, st
 	// so a failure half way through doesn't leave the scenery with only a part of the changes
 	std::error_code error;
 	std::vector<layer_handle> written;
+	// the files the store holds go into it instead, after the temporary files of the others are written
+	std::vector<layer_handle> storewritten;
+	std::vector<std::pair<std::string, std::string>> storetexts;
+	std::vector<std::pair<std::string, std::string>> storebefore;
+	if (auto const scenario{texts.find(root)}; m_store != nullptr && scenario != texts.end())
+	{
+		if (auto const failure{m_store->CheckScenario(scenario->second.text)}; false == failure.empty())
+		{
+			return fail(failure);
+		}
+	}
 	for (auto const output : outputs)
 	{
 		auto const lookup{state.content.find(output)};
 		if (lookup != state.content.end() && lookup->second == texts[output].text)
 		{
+			continue;
+		}
+		if (Stored(output))
+		{
+			storewritten.emplace_back(output);
+			storetexts.emplace_back(layer(output).name, texts[output].text);
+			storebefore.emplace_back(layer(output).name, lookup != state.content.end() ? lookup->second : std::string{});
 			continue;
 		}
 		auto const filepath{std::filesystem::path(path(output))};
@@ -1682,6 +1712,19 @@ save_result node_layers::save(std::vector<std::string> const &Rootstatements, st
 			return fail(format(STR_C("can't make a backup of file \"%s\": %s"), layer(output).name.c_str(), copyerror.message().c_str()));
 		}
 	}
+	// the packages, written before the files are replaced: they can't be held open by another program
+	if (false == storetexts.empty())
+	{
+		if (auto const failure{m_store->Write(storetexts, result.packages)}; false == failure.empty())
+		{
+			for (auto const leftover : written)
+			{
+				std::filesystem::remove(path(leftover) + ".tmp", error);
+			}
+			result.packages.clear();
+			return fail(failure);
+		}
+	}
 	std::vector<layer_handle> replaced;
 	for (auto const output : written)
 	{
@@ -1692,6 +1735,15 @@ save_result node_layers::save(std::vector<std::string> const &Rootstatements, st
 			// e.g. the file is held open by another program. take back what was done so far: the scenery files
 			// have to stay in step with each other, and with what we know about them
 			auto const cause{error.message()};
+			if (false == storebefore.empty())
+			{
+				std::vector<std::string> restoredpackages;
+				if (auto const failure{m_store->Write(storebefore, restoredpackages)}; false == failure.empty())
+				{
+					ErrorLog("Scenery save: the packages couldn't be taken back: " + failure);
+				}
+				result.packages.clear();
+			}
 			for (auto const restored : replaced)
 			{
 				auto const lookup{state.content.find(restored)};
@@ -1719,6 +1771,11 @@ save_result node_layers::save(std::vector<std::string> const &Rootstatements, st
 			result.previous.emplace_back(before->second);
 		else
 			result.previous.emplace_back(std::nullopt);
+	}
+	for (auto const &[file, original] : storebefore)
+	{
+		result.files.emplace_back(file);
+		result.previous.emplace_back(original);
 	}
 	for (auto const &file : result.files)
 	{
@@ -1815,6 +1872,7 @@ save_result node_layers::save(std::vector<std::string> const &Rootstatements, st
 		saved.created = false;
 		saved.anchor = null_handle;
 	}
+	written.insert(written.end(), storewritten.begin(), storewritten.end());
 	for (auto const output : written)
 	{
 		stat(output);

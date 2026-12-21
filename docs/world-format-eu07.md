@@ -1060,7 +1060,7 @@ The points to settle, each a proposal with its check:
   `calkowo_tory_zima` of three each). Since 21.12.2026 the name has the tag of the text the package stands for (section 13, "What a
   package is"), so each gets its own; the summary still lists a scenario as written over if a later build changed the files of a
   package it read. The scenario files, the templates and the catenary files stay text beside the packages (step 3), so only the
-  files of the maps can go, and until step 5 the editor edits the text, so a migrated scenery can't be edited yet. The files are
+  files of the maps can go, and since step 5 the editor edits a migrated scenery in its packages. The files are
   removed from the SVN only after that, by the user.
 
 The plan, one PR each, in this order. The terrain layers (T1–T5, section 8) are a track of their own.
@@ -1084,7 +1084,8 @@ The plan, one PR each, in this order. The terrain layers (T1–T5, section 8) ar
    "The binary form of a package"), written with `world.binary.standalone`, read whatever the switches; the templates, the catenary
    files and the other files the packages read as files in stored files beside them (section 13, "The stored files"), so that a
    scenery loads with no text but its scenario file.
-5. **The editor loads the package and saves into it**, and "Export to `.scn`" writes the text; the check of (d).
+5. **The editor loads the package and saves into it**, and "Export to `.scn`" writes the text; the check of (d). Done on
+   21.12.2026 (section 13, "The editor on the packages").
 6. **The migration of pctga**, (g), and the index of the scenarios, (c).
 
 What the review of `staging` found for these steps (19.12.2026):
@@ -1636,16 +1637,64 @@ text but the scenario file, which stays text (step 3).
 - **Written** after the packages, each file whose stored file doesn't hold its bytes already; a file that isn't there (stage E3)
   keeps the stored file it has. The log says `World source: the files read as files stored: <n> written, <n> as they were, <n> not
   there, their stored files kept`. The runs taken over from the packages written before (the editor's compile) aren't read again,
-  so their files are those the compile which made the packages stored. Nothing removes a stored file: one no scenario reads any more
-  goes by hand, as it may be read by a scenario not compiled since.
-- **Left for later.** The editor reads the comments at the head of a catenary file (`world/catenary_scene.cpp`, for its save) from
-  the disk only; with the files gone it keeps none, which matters for step 5. A file looked for before it is opened
-  (`FileExists()`, the random sets of `deserialize_random_set`) isn't found in the store.
+  so their files are those the compile which made the packages stored. A load never removes a stored file.
+- **Listed in the index of the scenario** (`stored` lines, below): the files it reads as files and the files of its packages,
+  those of a package taken over too, as its header lists them. A stored file no index lists is read by no scenario, and
+  `eu07 -prune-stored-files <scenery folder>` removes those (`world_source_editor::PruneStoredFiles()`), a step of the converter
+  (`tools/testgame/Convert-WorldSources.ps1` runs it at its end). It refuses while any index has no list, one written before the
+  indexes listed them, as a scenario not compiled since may read any of them.
+- **Read past the parser** (step 5): the comments at the head of a catenary file the editor keeps for its save, a template the editor
+  reads for its panel and its patch of the caches, and a text terrain file looked for before it is opened (the terrain directive,
+  `terrain_file::prepare()`, `terrain_file::read_triangles()`) are read from the stored file when the file isn't there
+  (`cParser::ReadStored()`). The editor saves a catenary file that isn't there but has a stored file into the stored file. The random
+  sets of `deserialize_random_set` are still looked for on the disk only.
 
 Check: unit tests (`test_world_source.cpp`): the files a split reads as files are the templates, the text terrain files and the files
 of a run that got no package, never those of a map its package holds; stored twice they are the same bytes, kept; a scenario whose
 maps, templates (one including another) and text terrain file are gone loads from its packages of the binary form and the stored
 files to the same scenery, and without the stored files read it doesn't.
+
+**The editor on the packages** (step 5 of E3, point (d) of section 10, 21.12.2026). With `world.source` and
+`world.binary.standalone` the editor opens a scenery whose files of the maps aren't there from the packages of its scenario which
+stand for them (`world_source::Standalone()`), through `world_source_editor::MapStore` (`world/worldsourceeditor.h`), a store of
+the files of the layers (`scene::LayerStore`) the layers read and save through in place of the disk. The scenario file, the files the
+editor makes and the files of the maps that are there stay files, read and saved as before; with either switch off the editor works
+on the files alone, as before.
+
+- **Read.** A file of a map reads as the text of its runs in its package: each run after its mark line (`//$x <n> <file>`), as in
+  the region files, and after the last one the rotation the file leaves, the one the run after them opens with. The parser of the
+  load gets this text in place of the file (`cParser::ReadStoredFiles()`), so the layers, the places of the nodes in their files and
+  the editor's marks (copied with the statements, those at the end of the file with its last run) are what the editor has of a file
+  on the disk. A file the scenario includes at two places is read as the first, and can't be saved.
+- **Saved.** The layers write a file of a map into its package (`MapStore::Write()`): its text split back at the mark lines into
+  its runs, the rotation at its end left out; what the editor added at the end of the file stays in the last run, after that
+  rotation, and the text read again differs from the one saved only by the rotation added after it, so the places of what it holds
+  stay. Only the files of the regions whose runs changed are written, and the package file, whose stamp of the file is now that of
+  the text saved and whose source hash is made anew; a package with nothing changed isn't touched, so a scenery opened and saved
+  with nothing edited is byte for byte the same. The packages are written before the files of the disk are replaced; should a
+  replace fail, the packages get their texts back. After a save into a package the editor starts the compiler (the patch of the
+  caches reads the files of the disk). The scenario file isn't saved if the includes a package stands for changed in it, and a layer
+  a package holds can't be removed or merged into another, as its include stands in that text.
+- **Export to `.scn`** (the File menu, and `exportscn` in the self-test): the scenario file, the files of the maps of its packages
+  (`world_source_editor::ExportLayers()`: the runs one after another, without their marks, with the rotation the file leaves after
+  them) and the stored files the load read, as text into `export/<the folder of the sceneries>` of the game. The text holds
+  everything the package holds (the comments, the marks, the directives of the templates), but the transformations are those the
+  runs open with, not those of the files the package was made of, and a file the map included plainly is a part of the file which
+  included it; read in place of the packages it gives the same scenery.
+- **Left for later.** A node added to a file of a map goes into its last run, in the region of that run whatever its place, and a
+  node moved stays in the file of its region, as the compile doesn't write a package anew from a load of the packages (step 2). A
+  new layer of a migrated scenery is a text file beside it. The journal of the saves keeps the texts of the files of the maps, and its
+  restore writes them as files, which then stand in place of the package.
+
+Check: unit tests (`test_world_source.cpp`): the editor reads the files of the maps of a migrated scenery (packages of the binary
+form, no files of the maps) to the same scenery as from the files, the marks of the layers with them; saved with nothing edited the
+packages are byte for byte the same, and each file taken back from its text gives its runs; a node moved changes the file of its
+region and the package file alone, and the scenery loads with it moved, as the game reads the packages and as the editor reads them
+again; a node added goes into the last run with the rotation the file leaves; a text without the runs of the package, and a
+scenario file without the includes a package stands for, are refused; the export loads from its text alone to the same scenery;
+the stored files no index lists are those pruned, whatever the case of their names, and an index without the list keeps them all.
+The editor self-test on a copy of a migrated scenery in a test game, and the physics logs of the export against the packages:
+see the PR of step 5.
 
 **The index of a scenario** (point (c) of section 10). The built-in launcher reads the trainsets of the scenario file only, which
 stays text until step 3, but StarterNG puts each file the scenario includes after `FirstInit` that holds trainsets in place of its
@@ -1663,6 +1712,8 @@ includes as missing. The compile that writes the packages (`write_world_source()
 | `mark` | each line of the scenario file starting with `//$` (`//$i`, `//$n`, `//$d`, `//$l`, `//$f`, `//$o`, `//$a`, ...): its number and the text after `//$`, as written |
 | `statement` | each `time`, `atmo` and `config` statement of the scenario file, which hold what StarterNG reads of the time, the season (`movelight`), the temperature and the weather: its line and its tokens as written, split by spaces |
 | `held` | each file the packages of the maps of the scenario hold (their `file` lines), relative to the folder of the sceneries: a starter takes these as there |
+| `storedfiles` | with `world.binary.standalone`: the number of the `stored` lines after it. An index without it was written before they were listed |
+| `stored` | each file the scenario and its packages read from their stored files when they aren't there, relative to the folder of the sceneries (the stored files above) |
 | `trainset` | the file it is written in, its first and last line there, its name and track in lower case, offset, speed and `reversed` (0 or 1) |
 | `description` | the `//$o` of the trainset before it |
 | `vehicle` | a vehicle of the trainset before it: name, folder, skin, `.mmd`, offset, driver, couplings, the parameters after them (`3.<parameters>`), load count and load type |

@@ -43,7 +43,7 @@ struct run {
 	// the file of the map the run was read from, as the tape names it: the file a plain include of the scenario opens, whose
 	// statements the run holds with those of the files it includes. empty for a run of what the scenario has itself (the directive of
 	// a template it includes) and for the rotation the map leaves after it. written after the number of the run on its mark line, so
-	// that "Export to .scn" can write the files of the map anew (ExportMap())
+	// that the editor reads the files of the map from the package and "Export to .scn" writes them anew (world/worldsourceeditor.h)
 	std::string layer;
 
 	friend bool operator==(run const &, run const &) = default;

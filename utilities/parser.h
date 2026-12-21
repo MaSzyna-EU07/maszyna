@@ -90,6 +90,9 @@ class cParser //: public std::stringstream
     using stored_file_reader = bool ( * )( std::string const &Name, std::string &Bytes );
     // the reader the parsers of all threads ask for a file that isn't on the disk; none (nullptr): such a file fails to open
     static void ReadStoredFiles( stored_file_reader Reader );
+    // the bytes of a file that isn't on the disk from that reader, for what reads a file of the scenery past the parsers; false if
+    // there's no reader or it has none. the name as the parser names the file
+    static bool ReadStored( std::string const &Name, std::string &Bytes );
     // destructor:
     virtual ~cParser();
     // methods:

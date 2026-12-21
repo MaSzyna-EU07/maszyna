@@ -27,6 +27,8 @@ Stele, firleju, szociu, hunter, ZiomalCl, OLI_EU and others
 #include "utilities/crashsignals.h"
 #include "utilities/physicslog.h"
 #include "version_info.h"
+#include "world/worldsourceeditor.h"
+#include <cstdio>
 #include <cstdlib>
 #include <exception>
 #include <format>
@@ -268,6 +270,19 @@ int main(int argc, char *argv[])
 		fflush(stdout);
 		fflush(stderr);
 		std::_Exit(result);
+	}
+	// the stored files of the world source no index of a scenario lists removed, a step of the converter: -prune-stored-files <scenery folder>
+	else if (argc == 3 && std::string_view{argv[1]} == "-prune-stored-files")
+	{
+		std::size_t removed{0};
+		auto const failure{world_source_editor::PruneStoredFiles(std::format("{}/", std::string_view{argv[2]}), removed)};
+		if (failure.empty())
+			std::printf("%s\n", std::format("{} stored files removed", removed).c_str());
+		else
+			std::fprintf(stderr, "%s\n", std::format("the stored files can't be pruned: {}", failure).c_str());
+		fflush(stdout);
+		fflush(stderr);
+		std::_Exit(failure.empty() ? 0 : 1);
 	}
 	// unattended test run of a scenery, which says its result in the exit code (eu07/maszyna#541)
 	else if (simulation::parse_test_command_line(std::vector<char const *>(argv, argv + argc)).enabled)

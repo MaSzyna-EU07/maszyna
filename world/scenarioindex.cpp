@@ -190,6 +190,7 @@ struct TextReader {
 	std::string readTrainset(std::vector<std::string_view> const &parts);
 	std::string readVehicle(std::vector<std::string_view> const &parts);
 	std::string readText(std::vector<std::string_view> const &parts);
+	std::string readStored(std::string_view key, std::string_view line);
 };
 
 std::string TextReader::readLine(std::string_view const line) {
@@ -223,6 +224,8 @@ std::string TextReader::readLine(std::string_view const line) {
 		result.held.emplace_back(fields(line, 2).back());
 		return {};
 	}
+	if (key == "storedfiles" || key == "stored")
+		return readStored(key, line);
 	if (key == "description") {
 		if (result.trainsets.empty())
 			return failure("a description of no trainset");
@@ -236,6 +239,18 @@ std::string TextReader::readLine(std::string_view const line) {
 	if (key == "text")
 		return readText(fields(line, 3));
 	// a key of a later version of the same format
+	return {};
+}
+
+// the list of the stored files, which may be empty, then each of them
+std::string TextReader::readStored(std::string_view const key, std::string_view const line) {
+	if (key == "storedfiles") {
+		result.stored.emplace();
+		return {};
+	}
+	if (false == result.stored.has_value())
+		return failure("a stored file with no list of them");
+	result.stored->emplace_back(fields(line, 2).back());
 	return {};
 }
 
@@ -360,6 +375,11 @@ std::string Text(Index const &index) {
 		text += std::format("statement\t{}\t{}\n", statement.line, statement.text);
 	for (auto const &file : index.held)
 		text += std::format("held\t{}\n", file);
+	if (index.stored.has_value()) {
+		text += std::format("storedfiles\t{}\n", index.stored->size());
+		for (auto const &file : *index.stored)
+			text += std::format("stored\t{}\n", file);
+	}
 	for (auto const &trainset : index.trainsets) {
 		text += std::format("trainset\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n", trainset.file, trainset.firstLine, trainset.lastLine, trainset.name, trainset.track, formatNumber(trainset.offset),
 		                    formatNumber(trainset.velocity), trainset.reversed ? 1 : 0);
