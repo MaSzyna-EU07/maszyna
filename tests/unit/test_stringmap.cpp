@@ -33,10 +33,10 @@ TEST_CASE("string_map keeps the order of a std::unordered_map of std::string")
 	}
 	REQUIRE(plain.size() == transparent.size());
 	auto other{transparent.begin()};
-	for (auto const &entry : plain)
+	for (auto const &[key, value] : plain)
 	{
-		CHECK(entry.first == other->first);
-		CHECK(entry.second == other->second);
+		CHECK(key == other->first);
+		CHECK(value == other->second);
 		++other;
 	}
 }
