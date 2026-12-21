@@ -35,7 +35,7 @@ Assumptions:
   and needs no change in the SVN.
 
 Out of scope: the formats of models, textures and vehicles. `.eu07` refers to models by name. One thing streaming has to know
-about the models: with EU07M (`docs/eu07m-format.md` on `feat/eu07m-gref`, the drafts #535–#545, which go in instead of #521's
+about the models: with EU07M (`docs/eu07m-format.md`, merged in #596 and the PRs around it, which went in instead of #521's
 E3D1), a model is no longer always one self-contained file. Its `GREF` section can name geometry blocks kept in the store of its
 family, `geometry.ng3p` in the folder of the models, which other models share. Preloading a tile's models therefore includes
 the stores they read (section 11).
@@ -1180,8 +1180,10 @@ keeps it. Two stores of the same design would mean two hashes, two loaders and t
   instance's centre and joins identical ones. Parameters that change the geometry (length, texture) give separate prefabs, one per
   set of values.
 - **What EU07M would need:** a store that isn't tied to a vehicle family (it is only "the folder of the models", so that holds), and
-  names for generated models that don't clash with those made by hand. To be settled with the EU07M PRs; until EU07M is merged,
-  `.eu07` doesn't depend on it, as step 2 only counts the repeats.
+  names for generated models that don't clash with those made by hand. EU07M is merged (#596, December 2026), with the store of a
+  folder (`model/eu07m/eu07m_store.*`); what the measurement below settled for the cache of the shapes is its primitive blocks, not
+  generated models (the next paragraph), and the source packages keep the templates as definitions of their text (section 13,
+  "Prefabs in the packages"), from which those blocks are made.
 
 If a store of its own turns out to be needed after all (for instance for geometry in tile space rather than model space), the
 document will say why; nothing found so far needs it.
@@ -1606,8 +1608,9 @@ holds what the text form holds, so the parser gets the same text from it, byte f
   by the size of the fields, so the threads that pack a large file in slices don't change its bytes. An update of `ref/zstd` may pack
   the same fields into other bytes, which are read as before. The stamps hold the times of the files, as in the text form.
 - **Versions.** A reader reads every version up to its own, the text of versions 3 and 4 included, and refuses a newer one with the
-  log line `Bad world source: the package file of "<folder>" can't be read: of the version 6, newer than this build reads (5)`;
-  nothing is made again from text. A layout of records per object type (section 7) can come as a later version.
+  log line `Bad world source: the package file of "<folder>" can't be read: of the version 7, newer than this build reads (6)`;
+  nothing is made again from text. Version 6 adds the instance records of the templates ("Prefabs in the packages" below); a layout
+  of records per object type (section 7) can come as a later version.
 
 Check: unit tests (`test_world_source_binary.cpp`, `test_world_source.cpp`, `test_world_source_patch.cpp`): the fields
 little-endian whatever the machine; a package of a scenario with the editor's marks, a template with parameters, a model of the
@@ -1646,6 +1649,72 @@ Check: unit tests (`test_world_source.cpp`): the files a split reads as files ar
 of a run that got no package, never those of a map its package holds; stored twice they are the same bytes, kept; a scenario whose
 maps, templates (one including another) and text terrain file are gone loads from its packages of the binary form and the stored
 files to the same scenery, and without the stored files read it doesn't.
+
+**Prefabs in the packages** (version 6 of the package, step 4 of E3, 21.12.2026). As the migration goes on, the prefabs take the
+place of the include directives of the templates in the packages: a template use in a run is an instance record, and the template
+is kept once, as a definition, in the store of the prefabs. With `world.source` and `world.binary.standalone`, as for version 5,
+the compiler writes them; without the switches nothing changes, and a package without a template use is of version 5, byte for
+byte as before. `world/worldsourceprefab.h`.
+
+- **The instance record.** In a region file of version 6 a run is its number, its file of the map and its pieces, each text as it is
+  or a record of a directive `include <template> <parameters> end` at the level of the statements:
+
+  | Field | Type |
+  | --- | --- |
+  | definition | uint64, the FNV-1a hash of the bytes of the template, the name of its definition |
+  | template | text, as the directive names it |
+  | parameters | uint32 count, then each a text, as written |
+  | marks | text: the editor's lines (`//$`) right ahead of the directive, with their line ends |
+  | flags | uint8: 1 the white space between the words isn't one space each (then a text for each gap), 2 a template of the traction (`tr/`, `tra/`) |
+  | rotation | float32 × 3, the rotation the run opens with |
+  | origin, scale | a flag and float64 × 3, a flag and float32 × 3: those the run opens with, relative to the ones ahead of the package (its package file) |
+
+  The layer of a record is that of its run (the file of the map). A record gives back its marks and its directive byte for byte;
+  the writer keeps a directive as text where it doesn't. The package file of a package with records is of version 6 too, with the
+  fields of version 5, so a build that reads up to 5 refuses the package as a whole.
+- **The definition.** `scenery/source/prefabs/<hash>.eu07`, a file of the binary form of the kind `ESPF` (version 6): the name of
+  the template where it was first met, the places of its parameters (the offset and the number of each `(pN)`, and the highest
+  number), its statements (their kind, geometry, logic, a transformation or an include, with the keyword or type of the node and its
+  name as the template builds it from the parameters), the templates it includes with their definitions, whether its last `rotate`
+  isn't `0 0 0`, and its bytes. Read, it is checked by the hash of its bytes against its name. One definition stands for a template
+  for every package and scenario of the folder, named by its content, so a template changed is another definition and the packages
+  written before keep the one they were made with.
+- **Reading.** The reader of a region file of version 6 makes the text of each run of its pieces (the same text as version 5, so the
+  parser, the editor's patch, the editor of #1027 and "Export to `.scn`", which writes the include directive back with its
+  parameters, work on it as before) and notes the definition of each record. Where the file of a template isn't there, the parser
+  reads it from the definition a record named (`cParser::ReadStoredFiles()`, ahead of the stored file), and the templates a
+  definition includes from theirs. The parameters are put in as they are today: the expansion happens at load, through the same
+  parser, so the scene is the one of the text by construction. A file that is there wins, as it may have been edited since.
+- **What stays a directive, and the edge cases.** A random set (`include [ … ]`, `deserialize_random_set`) stays text; the parser
+  allows those in cab files only, and pctga has none. A file named by a parameter or with `$` stays text (there is no `$optional`
+  include in the parser or in pctga). A template that can't be read (a missing file, which today gives an error and nothing) stays
+  text and gives the same error. A directive with a comment or a quote among its words stays text. A template that includes another
+  by a name with a parameter in it, one including itself, or nested more than 16 deep has no definition, and its uses stay text.
+  The templates of the traction are records marked as such; with `loadtraction` off the parser leaves them out as it leaves out
+  the directive. A template which doesn't reset its `rotate` is a record like any other: the parser reads the same text, so the
+  rotation carries over to the next nodes as it does today, and the definition says so. A template including another is a record,
+  its definition naming the other's. Parameters which change the geometry need nothing: the template is expanded at load with the
+  values of each record. An include inside a statement isn't a record, and what the scan of the statements doesn't know (a keyword
+  it doesn't have) ends its records in that run; both only keep text, the load is the same.
+- **The census.** The compile logs `World source: the prefabs: <n> instance records of <n> templates, <n> sets of the values of their
+  parameters` and, for each reason, the directives kept as text.
+- **Deterministic.** The fields are written byte by byte, as in version 5; the same package gives the same bytes, and a unit test
+  pins the hash of the fields of a region file of version 6, so the same on Windows and Linux.
+- **The geometry, and EU07M.** The definitions keep the text of the templates: the scene is made of it by the loader, and the
+  parameters change the geometry of many templates (`tree.inc` writes its size into its vertices). The geometry of the prefabs goes
+  into EU07M primitive blocks where the doc measured it pays, the table `PFAB` of the cache of the shapes (section 11, "Prefabs in
+  the cache of the shapes"), made of the scene at load; not into generated EU07M models in a `geometry.ng3p`, which the
+  measurement of December 2026 found not to pay. What is left for later: the logic of a template made once at load from its
+  definition rather than parsed per instance (the statements of the definition are the place for it), and a record moved by the
+  editor without its text.
+
+Check: unit tests (`test_world_source_prefab.cpp`, `test_world_source.cpp`): the directives of a run become records which give the
+text back byte for byte, with the marks, other white space, the traction, the transformation of the run, and the refusals (a random
+set, a comment in a directive, a template not there, an include inside a statement); a record and a definition read back as written
+and a definition only by its own name; a template a record names is read from its definition, its nested template too; a package of
+a scenario with templates (marks, nested, a rotation not reset, the traction) written with the definitions is of version 6, the same
+bytes twice, the same runs and text as version 5, and with the files of the maps and all the templates gone loads to the same
+scenery from the definitions; without them it doesn't; a newer version is refused.
 
 **The index of a scenario** (point (c) of section 10). The built-in launcher reads the trainsets of the scenario file only, which
 stays text until step 3, but StarterNG puts each file the scenario includes after `FirstInit` that holds trainsets in place of its
