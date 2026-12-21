@@ -158,7 +158,8 @@ public:
 	// Context: placement in effect at the location of the directive. returns: number of created models and of skipped statements
 	std::pair<int, int> preview_include(std::string const &Directive, scene::layer_context const &Context, scene::layer_handle Layer, scene::instance_handle Instance);
 	// with world.regions: loads from the logic cache the regions around the vehicles which aren't loaded yet, looking once a second of
-	// the simulation time, so every run looks at the same moments. nothing once all are loaded, nor for a scenery loaded whole
+	// the simulation time, so every run looks at the same moments, and in every frame the regions which wait with launches of their
+	// events kept. nothing once all are loaded, nor for a scenery loaded whole
 	void update_regions( double Deltatime );
 	// with world.regions: the regions loaded after the start of a scenery loaded by regions, in groups each loaded at once, in the order
 	// they were loaded in; nullopt for a scenery loaded whole. a snapshot keeps them, as the tables of the scenery fill in that order
@@ -227,6 +228,9 @@ private:
     // loads the region of the vehicle the player starts in (-v, humanctrlvehicle, the snapshot), with the regions bound to it, if
     // it's a parked vehicle of a region which waits
     void load_start_vehicle_region();
+    // loads the regions which wait with the launches of their events kept (event_manager::launch_deferred()), with the regions bound
+    // to them, so the launches run in the next frame rather than when a vehicle comes near
+    void load_launched_regions();
     // the regions given which still wait, in their order
     std::vector<std::uint64_t> waiting_among( std::vector<std::uint64_t> const &Regions ) const;
     // restores class data from provided stream

@@ -338,6 +338,14 @@ std::vector<std::uint64_t> with_bound_regions(statement_table const &Table, std:
 	return Regions;
 }
 
+std::vector<std::uint64_t> LaunchRegions(statement_table const &Table, std::vector<std::uint64_t> Launched, std::map<std::uint64_t, std::vector<std::size_t>> const &Waiting) {
+	if (Launched.empty())
+		return {};
+	auto regions{with_bound_regions(Table, std::move(Launched))};
+	std::erase_if(regions, [&Waiting](std::uint64_t const Region) { return false == Waiting.contains(Region); });
+	return regions;
+}
+
 std::uint64_t parked_vehicle_region(statement_table const &Table, std::string_view const Name) {
 	auto const lookup{std::ranges::lower_bound(Table.parked_vehicles, Name, std::less<>{}, [](auto const &Item) { return std::string_view{Item.first}; })};
 	return (lookup != Table.parked_vehicles.end() && lookup->first == Name ? lookup->second : 0);
