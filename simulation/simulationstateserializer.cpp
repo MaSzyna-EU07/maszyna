@@ -1033,20 +1033,28 @@ take_over_includes( deserializer_state &Loading, std::vector<std::string> const 
     }
 }
 
+// why no package is made of the load: a package holds every statement of its map, as a load with world.source reads it whatever its
+// settings (world_source::MapSettings()), so none is made of a tape which misses some. the empty string if they can be
+std::string
+world_source_unwritten( deserializer_state const &Loading ) {
+
+    if( false == Loading.cachesettings.load_traction ) {
+        return "World source not written: the traction isn't loaded (loadtraction no), and the packages hold it";
+    }
+    if( ( Global.file_binary_terrain_skipped > 0 ) || ( true == Global.test.skip_assets() ) ) {
+        return "World source not written: includes of terrain were left out (a binary terrain file, test.noassets), and the packages hold them";
+    }
+    return {};
+}
+
 // writes the packages of the maps of the scenario recorded on the tape; the folders written and the failures go to the state. Includes:
 // where the outermost parser opened its includes on the tape; Engine: the hash of the build, which the packages written before have to
 // be made by to be taken over
 void
 write_world_source( deserializer_state &Loading, std::string_view const Tape, std::vector<std::string> const &Files, std::vector<std::size_t> const &Includes, std::uint64_t const Engine ) {
 
-    // a package holds every statement of its map, as a load with world.source reads it whatever its settings
-    // (world_source::MapSettings()): none is made of a tape which misses some
-    if( false == Loading.cachesettings.load_traction ) {
-        WriteLog( "World source not written: the traction isn't loaded (loadtraction no), and the packages hold it" );
-        return;
-    }
-    if( ( Global.file_binary_terrain_skipped > 0 ) || ( true == Global.test.skip_assets() ) ) {
-        WriteLog( "World source not written: includes of terrain were left out (a binary terrain file, test.noassets), and the packages hold them" );
+    if( auto const unwritten { world_source_unwritten( Loading ) }; false == unwritten.empty() ) {
+        WriteLog( unwritten );
         return;
     }
     auto const settings { world_source::MapSettings() };

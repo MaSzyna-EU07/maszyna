@@ -1251,7 +1251,7 @@ namespace {
 // the classic trees. from its files, or with the packages in place of their includes, the files of those going to Substituted
 load read_with_other_settings(test::scratch_folder const &Folder, bool const Packages, std::vector<std::string> &Substituted) {
 	cParser input{"main.scn", cParser::buffer_FILE, Folder.path(), false};
-	input.rewriteIncludes([](std::string const &File, std::vector<std::string> const &Parameters) -> std::optional<std::string> {
+	input.rewriteIncludes([](std::string_view const File, std::vector<std::string> const &Parameters) -> std::optional<std::string> {
 		if (File != "tpl/tree.inc" || Parameters.empty())
 			return std::nullopt;
 		return std::format("node 300 0 {}_treegenx model 2 0 0 TreeGenX.dds 1 endmodel\n", Parameters.front());
@@ -1289,7 +1289,7 @@ TEST_CASE("a package made with the default settings of the load is read as its f
 	auto const fromfiles{read_with_other_settings(folder, false, substituted)};
 	// the parser gives the names in lowercase
 	auto const holds{[](load const &Read, std::string_view const Name) {
-		return std::ranges::any_of(Read.transcript, [Name](std::string const &Line) { return Line.find(Name) != std::string::npos; });
+		return std::ranges::any_of(Read.transcript, [Name](std::string_view const Line) { return Line.find(Name) != std::string_view::npos; });
 	}};
 	REQUIRE(holds(recorded, "pole_1"));
 	CHECK_FALSE(holds(fromfiles, "pole_1"));

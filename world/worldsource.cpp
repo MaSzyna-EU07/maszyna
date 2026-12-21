@@ -1316,6 +1316,18 @@ std::string join_regions(std::vector<std::string> const &Regiontexts, std::strin
 	return {};
 }
 
+namespace {
+
+// the text the package stands for as its file (File) is to hold it: with the line ends of the scenario which wrote it first, as another
+// one of the same includes with other line ends shares the package (package_tag()) and doesn't make its files written anew
+std::string kept_stands_for(std::filesystem::path const &File, std::string const &StandsFor) {
+	if (std::string existing; read_file(File, existing) && existing != StandsFor && prefix_length(existing, StandsFor) == existing.size())
+		return existing;
+	return StandsFor;
+}
+
+} // namespace
+
 std::string write(std::string const &Folder, package const &Package, write_counts *Counts, std::set<std::pair<bool, std::uint64_t>> const *onlyRegions) {
 	std::error_code error;
 	std::filesystem::path const folder{Folder};
@@ -1330,12 +1342,7 @@ std::string write(std::string const &Folder, package const &Package, write_count
 	if (error)
 		return std::format("the folder \"{}\" can't be made: {}", Folder, error.message());
 	std::set<std::filesystem::path> files;
-	// with the line ends of the scenario which wrote it first: another one of the same includes with other line ends shares the package
-	// (package_tag()), and doesn't make its files written anew
-	std::string standsFor{Package.stands_for};
-	if (std::string existing; read_file(folder / stands_for_file, existing) && existing != standsFor && prefix_length(existing, standsFor) == existing.size())
-		standsFor = std::move(existing);
-	if (false == put_file(folder / stands_for_file, {standsFor}, files, counts))
+	if (false == put_file(folder / stands_for_file, {kept_stands_for(folder / stands_for_file, Package.stands_for)}, files, counts))
 		return std::format("the file \"{}\" can't be written", (folder / stands_for_file).string());
 	// the files of the logic first, then those of the surroundings, each by its region
 	std::set<std::pair<bool, std::uint64_t>> regions;
