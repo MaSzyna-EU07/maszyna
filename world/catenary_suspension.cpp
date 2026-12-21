@@ -1428,7 +1428,7 @@ std::string write_substation( substation const &Entry ) {
     };
     std::string text { "node " + number( Entry.range_max ) + " " + number( Entry.range_min ) + " " + ( Entry.name.empty() ? std::string( "none" ) : Entry.name ) + " substation" };
     if( Entry.cabin ) { text += " cabin"; }
-    text += " at " + number( Entry.at[ 0 ] ) + " " + number( Entry.at[ 1 ] ) + " " + number( Entry.at[ 2 ] );
+    text += " at " + fixed_point( Entry.at );
     if( false == Entry.cabin ) {
         text += " voltage " + number( Entry.voltage ) + " internal " + number( Entry.internal );
         if( Entry.recuperation ) { text += " recuperation"; }

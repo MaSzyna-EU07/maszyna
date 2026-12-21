@@ -702,8 +702,8 @@ node 500 0 e1 earthing skin k line l2 wires worn from p1 to p9 start anchor hold
 node 500 0 e2 earthing poles p1 p2 p3 holder p2 limiter near endearthing
 node 300 0 d1 disconnector number 19 state open from c1 s1 to c2 s2 card 0611 on s1 height 7.5 from_at 2.5 to_at -3 other_side enddisconnector
 node 300 0 d2 disconnector state earthed from c1 s1 to cable - enddisconnector
-node 2000 0 sub1 substation at 1 2 3 voltage 3600 internal 0.15 recuperation outlet o1 disconnector d1 trip 2800 reclose 2 repeat 2 lockout 30 partner sub2.o1 outlet o2 endsubstation
-node 2000 0 cab1 substation cabin at 4 5 6 outlet o3 trip 2400 endsubstation
+node 2000 0 sub1 substation at 1.000 2.000 3.000 voltage 3600 internal 0.15 recuperation outlet o1 disconnector d1 trip 2800 reclose 2 repeat 2 lockout 30 partner sub2.o1 outlet o2 endsubstation
+node 2000 0 cab1 substation cabin at 4.000 5.000 6.000 outlet o3 trip 2400 endsubstation
 error: Bad catenary file "written.inc", suspension "c3": "voltage" needs a number
 error: Bad catenary file "written.inc", suspension "c3": "dismantled" needs one of: intact, wires, looted, poles, construction, messenger_only, bare
 error: Bad catenary file "written.inc", suspension "c3": "shared" needs a suspension (or "start") and "on" or "off"
