@@ -4636,7 +4636,7 @@ std::string free_spread_name(std::string const &Pole)
 	int k{1};
 	while (name.empty())
 	{
-		auto const candidate{"rozstaw_" + Pole + (k > 1 ? "_" + std::to_string(k) : std::string{})};
+		auto const candidate{std::format("rozstaw_{}{}", Pole, k > 1 ? std::format("_{}", k) : std::string{})};
 		auto used{false};
 		std::size_t index{0};
 		while (index < catenary_scene_size() && false == used)
