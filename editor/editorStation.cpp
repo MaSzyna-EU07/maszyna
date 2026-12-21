@@ -2404,7 +2404,7 @@ std::vector<lengths> track_lengths(layout const &Layout, std::vector<numbered> c
 					bound after;
 					after.crossing = true;
 					after.joint = to;
-					bounds.insert(bounds.begin() + index + 1, {before, after});
+					bounds.emplace(bounds.begin() + index + 1, before, after);
 					break;
 				}
 		}
