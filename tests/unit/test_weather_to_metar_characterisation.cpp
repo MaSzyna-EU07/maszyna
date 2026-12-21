@@ -79,7 +79,7 @@ TEST_CASE( "weather: to_metar reports drawn conditions as it did" ) {
     std::size_t fogs { 0 };
     std::size_t without_clouds { 0 };
     std::size_t with_temperature { 0 };
-    std::map<std::string, std::size_t> seen; // the groups of the reports, to see the drawn weathers reach every branch
+    std::map<std::string, std::size_t, std::less<>> seen; // the groups of the reports, to see the drawn weathers reach every branch
     auto const saved { Global.AirTemperature };
     for( int round = 0; round < 20000; ++round ) {
         auto const weather { draw_weather( drawn ) };
