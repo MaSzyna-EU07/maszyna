@@ -53,6 +53,8 @@ add_executable(${UNIT_TESTS_NAME}
 	# and the radius of a curve read from its plan
 	"${CMAKE_SOURCE_DIR}/editor/editorArcReading.cpp"
 	"${CMAKE_SOURCE_DIR}/environment/railsurface.cpp"
+	# the scenarios as the built-in launcher reads them, beside their index (test_scenario_index.cpp)
+	"${CMAKE_SOURCE_DIR}/launcher/scenery_scanner.cpp"
 	# the answer of the live weather read into a report
 	"${CMAKE_SOURCE_DIR}/environment/liveweatherreport.cpp"
 	# the weather of the scenery: the report read into it (parse_metar), the section text; with the live weather client it holds

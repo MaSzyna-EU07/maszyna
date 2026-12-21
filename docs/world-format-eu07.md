@@ -1036,6 +1036,8 @@ The points to settle, each a proposal with its check:
   weather). Proposed: an index of the scenarios in the package, in a format of its own with a version, holding what the launcher
   reads above and where each trainset stands, which the starter puts its own trainsets in place of. StarterNG isn't changed here.
   Check: the index of every scenario of pctga lists what `scenery_scanner` reads from its file.
+  Done (21.12.2026, section 13, "The index of a scenario"), and StarterNG reads it: StarterNG reads the trainsets of the files the
+  scenario includes too, which the maps took into their packages.
 - **(d) The editor.** It loads a package with its layers and marks as it loads the files today, and saves only what changed, into
   the files of the regions and layers it touched. Check: a package loaded and saved with nothing edited is byte for byte the same;
   with one node moved, only the file of its region and layer changes; the export of a package gives text that loads to the same
@@ -1538,6 +1540,43 @@ made:
 - **Check.** Unit tests on a small scenery with `origin`, `rotate`, `scale`, a plain include and a template: written, read back, the
   same tokens and states. In the game: `td.scn`, `Glinojeck.scn` and `tomaszewo_eie1411.scn` loaded from the package give physics
   logs the same bit for bit as from their files.
+
+**The index of a scenario** (point (c) of section 10). The built-in launcher reads the trainsets of the scenario file only, which
+stays text until step 3, but StarterNG puts each file the scenario includes after `FirstInit` that holds trainsets in place of its
+include: it lists their trainsets, the player starts from one, and the copy written for the start carries the file. Those files
+(`drawinowo/sc3_sklady.scm`, `linia61/sklady_*.scm`, `linia61/l61+l144_tlk-sklady.scm`, the decorations of calkowo_v2 and wrzosy)
+are in the packages of the maps, so with the files of the maps gone StarterNG lists none of their trainsets and reports their
+includes as missing. The compile that writes the packages (`write_world_source()`) therefore writes
+`scenery/source/<scenario>.scenario.eu07` beside them (`world/scenarioindex.h`), a file of its own: lines with their line ends as
+`\n`, of fields split by tabs, the first the key.
+
+| Key | Fields |
+| --- | --- |
+| `version` | the version of the format, 1. A reader refuses a newer one and passes over the keys it doesn't know; a later field of a line goes at its end |
+| `scenario` | the scenario file, relative to the folder of the sceneries |
+| `mark` | each line of the scenario file starting with `//$` (`//$i`, `//$n`, `//$d`, `//$l`, `//$f`, `//$o`, `//$a`, ...): its number and the text after `//$`, as written |
+| `statement` | each `time`, `atmo` and `config` statement of the scenario file, which hold what StarterNG reads of the time, the season (`movelight`), the temperature and the weather: its line and its tokens as written, split by spaces |
+| `held` | each file the packages of the maps of the scenario hold (their `file` lines), relative to the folder of the sceneries: a starter takes these as there |
+| `trainset` | the file it is written in, its first and last line there, its name and track in lower case, offset, speed and `reversed` (0 or 1) |
+| `description` | the `//$o` of the trainset before it |
+| `vehicle` | a vehicle of the trainset before it: name, folder, skin, `.mmd`, offset, driver, couplings, the parameters after them (`3.<parameters>`), load count and load type |
+| `text` | a file the scenario includes without parameters (`include <file> end`) that holds a trainset, as the include names it, and the number of its bytes, which follow the line as the file has them, then a line end |
+
+The trainsets are those of the scenario file, then those of each `text` file in the order of the includes, read as the built-in
+launcher reads a scenario file: `scenario_index::ReadText()`, which `launcher/scenery_scanner.cpp` now reads with too, so the two
+can't differ. A float is written in the shortest form that reads back as the same float. A file included again is listed once.
+When the index is written again and a file it keeps can't be read (its map gone, stage E3), its text is taken from the index
+written before. A scenario whose name starts with `$` (a copy written by a starter for one start) gets none. The game doesn't read
+the index, and the built-in launcher lists what it listed: it reads only the scenario file. StarterNG reads the index where there
+is one: a file the scenario includes that isn't there is read from its `text`, and an include of a file the index holds isn't
+reported as missing; a file that is there wins, as it may have been edited since. The text kept of these files is small (72
+scenarios of pctga include such files, of 0.5 to 59 KB). Step 3, which puts the scenario file into the package, adds what is left
+of it to the index with a new version.
+
+Check: unit tests (`test_scenario_index.cpp`) on a scenario with a trainset of its own and a file of consists included twice, with
+both kinds of line ends, a loose vehicle and vehicles with a load and parameters: the index lists exactly what `scenery_scanner`
+reads of the scenario file and of the file of consists, read back from its text it is the same, a file gone keeps its text from
+the index before, and a newer version is refused.
 
 **The rest of step 3, and open decision D4.** Two parts are left: streaming the image layers (terrain, surroundings,
 infrastructure) from tile blocks of the cache, which needs the GPU data of section 8, and loading the logic by regions. The logic

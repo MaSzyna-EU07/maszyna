@@ -57,6 +57,7 @@ http://mozilla.org/MPL/2.0/.
 #include <set>
 #include "world/worldlogiccache.h"
 #include "world/worldsource.h"
+#include "world/scenarioindex.h"
 #include "world/worldtiles.h"
 #include "scene/scenerychunks.h"
 #include "simulation/scenerychunks.h"
@@ -1048,6 +1049,36 @@ world_source_unwritten( deserializer_state const &Loading ) {
     return {};
 }
 
+// writes the index of the scenario for the starters beside the packages of its maps (world/scenarioindex.h): its trainsets, those of the
+// files it includes with trainsets, whose text it keeps, and the files the packages hold. none of a scenario the launcher wrote ($ ahead
+// of its name), which no starter lists. a file the scenario includes which isn't there any more keeps its text from the index before
+void
+writeScenarioIndex( deserializer_state const &Loading, std::vector<world_source::package> const &Packages ) {
+
+    auto const &scenario { Loading.scenariofile };
+    if( auto const name { scenario.find_last_of( "/\\" ) + 1 }; name >= scenario.size() || scenario[ name ] == '$' ) { return; }
+    std::vector<std::string> held;
+    for( auto const &package : Packages ) {
+        for( auto const &file : package.files ) {
+            if( file.starts_with( Global.asCurrentSceneryPath ) ) { held.push_back( file.substr( Global.asCurrentSceneryPath.size() ) ); }
+        }
+    }
+    auto const file { FileOnDiskToWrite( scenario_index::FileName( Global.asCurrentSceneryPath, scenario ) ) };
+    scenario_index::Index earlier;
+    auto const hasearlier { scenario_index::Read( file, earlier ).empty() };
+    auto const reader { []( std::string const &Name, std::string &Bytes ) { return read_scenery_file( Global.asCurrentSceneryPath + Name, Bytes ); } };
+    scenario_index::Index index;
+    if( auto const failure { scenario_index::Make( scenario, reader, std::move( held ), hasearlier ? &earlier : nullptr, index ) }; false == failure.empty() ) {
+        ErrorLog( std::format( R"(Bad world source: the index of "{}" couldn't be made: {})", scenario, failure ) );
+        return;
+    }
+    if( auto const failure { scenario_index::Write( file, index ) }; false == failure.empty() ) {
+        ErrorLog( std::format( "Bad world source: the index of the scenario: {}", failure ) );
+        return;
+    }
+    WriteLog( std::format( R"(World source: the index of the scenario written: "{}", {} trainsets, the text of {} files)", file, index.trainsets.size(), index.texts.size() ) );
+}
+
 // writes the packages of the maps of the scenario recorded on the tape; the folders written and the failures go to the state. Includes:
 // where the outermost parser opened its includes on the tape; Engine: the hash of the build, which the packages written before have to
 // be made by to be taken over
@@ -1122,6 +1153,7 @@ write_world_source( deserializer_state &Loading, std::string_view const Tape, st
         WriteLog( std::format( R"(World source written: "{}", {} runs from {} files; the surroundings in {} tiles; its files: {} written, {} as they were, {} removed)", folder, package.runs.size(), package.files.size(), tiles.size(), written.written, written.kept, written.removed ) );
         Loading.cachefiles.emplace_back( folder );
     }
+    writeScenarioIndex( Loading, result.packages );
 }
 
 // places the statements of each trainset (world_logic_cache::PlaceTrainset()): those of a consist standing with no driver go into the
