@@ -789,7 +789,7 @@ void editor_mode::treegenx_brush_dab(glm::dvec3 const &At)
 			continue;
 		spots.push_back(spot);
 	}
-	auto const species_list{species_ids()};
+	auto const &species_list{species_ids()};
 	EditorSnapshot step;
 	step.action = EditorSnapshot::Action::Array;
 	auto number{number_of(treegenx_next_name())};
