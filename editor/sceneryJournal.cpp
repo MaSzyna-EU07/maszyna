@@ -509,6 +509,15 @@ void writeWaiting(fs::path const &scenario, std::vector<std::string> const &name
 	writeText(HistoryFolder(scenario) / kWaitingFile, text);
 }
 
+// the names of the files, quoted and parted by commas
+std::string quotedList(std::vector<std::string> const &files)
+{
+	std::string list;
+	for (auto const &file : files)
+		list += std::format("{}\"{}\"", list.empty() ? "" : ", ", file);
+	return list;
+}
+
 } // namespace
 
 std::filesystem::path NotesFile(std::filesystem::path const &scenario)
@@ -687,9 +696,7 @@ bool Restore(std::filesystem::path const &scenario, std::filesystem::path const 
 			errorText = say("can't bring back \"{}\"", name);
 			if (auto const left{rollBack(scenario, folder, before, touched)}; false == left.empty())
 			{
-				std::string list;
-				for (auto const &file : left)
-					list += std::format("{}\"{}\"", list.empty() ? "" : ", ", file);
+				auto const list{quotedList(left)};
 				errorText += say("; these couldn't be put back as they were, entry #{} has them: {}", before, list);
 				WriteLog(std::format("Editor: going back to #{} stopped at {}, not put back: {}", number, name, list), logtype::generic);
 			}
