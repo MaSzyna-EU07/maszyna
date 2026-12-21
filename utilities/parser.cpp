@@ -1315,6 +1315,24 @@ std::string_view cParser::remainingTextSource(std::vector<std::string const *> *
 	return std::string_view{source->mBuffer}.substr(static_cast<std::size_t>(source->mPosition));
 }
 
+std::string_view cParser::remainingTextToSkip(std::vector<std::string const *> *Parameters) const
+{
+	if (m_replay != nullptr || (m_recorder != nullptr && (false == skipUnrecorded || m_recordDepth != 0)))
+	{
+		return {};
+	}
+	return remainingTextSource(Parameters);
+}
+
+void cParser::skipTextUnrecorded(std::size_t const Count, std::size_t const Lines, std::string_view const Endmark)
+{
+	skipText(Count, Lines, Endmark.size());
+	if (m_recorder != nullptr && m_recordDepth == 0)
+	{
+		recordToken(std::string{Endmark});
+	}
+}
+
 void cParser::skipText(std::size_t const Count, std::size_t const Lines, std::size_t const Tokenlength)
 {
 	if (mIncludeParser)

@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/powerline_node.h"
 #include "model/e3dtext.h"
 #include "world/powerline_fit.h"
+#include "world/worldimport.h"
 
 #include <algorithm>
 #include <array>
@@ -462,7 +463,9 @@ bool powerpole_node::ImportFrom(cParser &Input, glm::dvec3 const &Offset)
 		ErrorLog(std::format(R"(Bad scenario: power pole "{}" in file "{}" (line {}): {})", m_name, Input.Name(), Input.Line(), error));
 		return false;
 	}
-	location(entry.position);
+	// world.planet: the entry stays in the axes of the scenery, where the lines find the fixings of the pole; its model is put onto the
+	// body as it's made while the scenery is read (state_serializer::create_model())
+	location(world_geometry::scenery_point(entry.position));
 	return true;
 }
 

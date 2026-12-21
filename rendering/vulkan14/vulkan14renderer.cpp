@@ -1174,7 +1174,7 @@ bool vulkan14_renderer::Init(GLFWwindow *Window)
 
 	vk14::log_info(std::format("{} frames in flight", framesinflight));
 	// until the stages of the plan bring them, these parts of the simulator aren't there with vulkan
-	vk14::log_info("not available with vulkan yet: the map panel, python screens in their own windows (N5), panels in their own windows (R5b), VR (X4)");
+	vk14::log_info("not available with vulkan yet: the map panel, panels in their own windows (R5b), VR (X4)");
 	// the settings of eu07.ini which only the opengl renderer takes; everything else of gfx.* is taken here as there
 	vk14::log_info("settings of the opengl renderer without effect with vulkan: compresstex (the textures go to the gpu as the files give them), gfx.bufferstreaming, "
 	               "gfx.geometry.shared, gfx.format.color, gfx.format.depth, gfx.postfx.motionblur.format (the formats of the targets are fixed), gfx.gldebug "
@@ -1239,6 +1239,68 @@ bool vulkan14_renderer::AddViewport(global_settings::extraviewport_config const 
 	viewport->draw_range = conf.draw_range;
 	vk14::log_info(std::format("viewport {}: {}x{}", conf.monitor, conf.width, conf.height));
 	return true;
+}
+
+bool vulkan14_renderer::AddTextureWindow(GLFWwindow *Window, ITexture const *Texture, glm::vec2 const &Offset, glm::vec2 const &Scale)
+{
+	if (!m_context || (Window == nullptr))
+	{
+		return false;
+	}
+	auto &ctx{*m_context};
+	// the windows the render thread presents are left as they are until it's done
+	if (auto const *failure{ctx.drain()})
+	{
+		report_device_lost(failure);
+		return false;
+	}
+	auto swapchain{std::make_unique<vk14::swapchain>()};
+	if (std::string reason; false == swapchain->create(ctx.instance, ctx.device, Window, "python screen window", static_cast<std::uint32_t>(ctx.frames.size()), reason))
+	{
+		vk14::log_error(reason);
+		return false;
+	}
+	textureWindows.emplace_back(Window, swapchain.get(), Texture, Offset, Scale);
+	ctx.windows.emplace_back(std::move(swapchain));
+	return true;
+}
+
+void vulkan14_renderer::RemoveTextureWindow(GLFWwindow const *Window)
+{
+	auto const window{std::ranges::find(textureWindows, Window, &TextureWindow::window)};
+	if (window == textureWindows.end())
+	{
+		return;
+	}
+	auto const *swapchain{window->swapchain};
+	textureWindows.erase(window);
+	if (!m_context)
+	{
+		// gone with the renderer already
+		return;
+	}
+	auto &ctx{*m_context};
+	auto const index{std::ranges::find_if(ctx.windows, [swapchain](std::unique_ptr<vk14::swapchain> const &Each) { return Each.get() == swapchain; })};
+	if (index == ctx.windows.end())
+	{
+		return;
+	}
+	// the frames in flight and the presentation are done with its images before the swapchain and its surface go
+	if (auto const *failure{ctx.drain()})
+	{
+		report_device_lost(failure);
+	}
+	vkDeviceWaitIdle(ctx.device.handle());
+	auto const removed{static_cast<std::size_t>(index - ctx.windows.begin())};
+	ctx.windows.erase(index);
+	// the windows of the extra viewports after it move down
+	for (auto &viewport : m_viewports)
+	{
+		if (viewport.window > removed)
+		{
+			--viewport.window;
+		}
+	}
 }
 
 void vulkan14_renderer::Shutdown()
@@ -1373,6 +1435,7 @@ float vulkan14_renderer::Framerate()
 
 void vulkan14_renderer::Update(double const Deltatime)
 {
+	want_hover_pick(Deltatime);
 	Update_Pick_Control();
 	Update_Pick_Node();
 	update_screenshot();

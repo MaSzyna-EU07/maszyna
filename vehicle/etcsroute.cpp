@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <array>
+#include <memory>
 
 #include <glm/geometric.hpp>
 
@@ -172,7 +173,7 @@ physics::EtcsMessage RouteMessage(RouteFacts const &Facts, RouteRequest const &R
 	AuthorityWalk walk;
 	walk.end = Facts.length;
 	walk.request = &Request;
-	walk.own = ownNear ? &*own : nullptr;
+	walk.own = ownNear ? std::to_address(own) : nullptr;
 	walk.marked = Request.radio && std::ranges::any_of(Facts.events, [](RouteEvent const &Event) { return Event.kind == RouteEvent::Kind::marker; });
 	for (auto const &event : Facts.events)
 		if (false == walk.take(event))

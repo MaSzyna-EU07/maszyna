@@ -27,6 +27,9 @@ vec3 tree_sway_at(vec4 userdata, mat4 mv, vec4 wind, vec2 scroll)
 	if (speed < 0.05)
 		return vec3(0.0);
 	vec3 along = wind.xyz / speed;
+	// the vertical: +y of the local axes of the body at the camera in the world (gl::scene_ubs::world_frame), (0, 1, 0) on the
+	// plane; the wind comes in the world axes. trees::sway_shift() keeps the plane's form, its reach is the same
+	vec3 up = vec3(0.0, 1.0, 0.0) * mat3(world_frame);
 	float time = wind.w;
 	// the trees apart, by where each stands in the world: the place of the instance, less the whole 64 m of the place of the camera.
 	// the waves below repeat every 64 m, so those drop out and the numbers stay small wherever the scenery is; and they go smoothly
@@ -46,17 +49,17 @@ vec3 tree_sway_at(vec4 userdata, mat4 mv, vec4 wind, vec2 scroll)
 	vec3 shift = along * (userdata.x * strength * gust * (0.6 + 0.4 * swing));
 	// the leaves and the twigs flutter fast, across the wind and up and down, each in its own phase; at most 1.5 times the flutter
 	// at 8 m/s
-	vec3 side = cross(vec3(0.0, 1.0, 0.0), along);
+	vec3 side = cross(up, along);
 	float flutter = userdata.y * min(speed / 8.0, 1.5) * sin(time * 7.0 + 18.849556 * userdata.z + apart);
 	// a gust of the field shakes the leaves harder
 	if (infield)
 		flutter *= gust;
-	shift += (side * 0.6 + vec3(0.0, 0.8, 0.0)) * flutter;
+	shift += (side * 0.6 + up * 0.8) * flutter;
 	// a branch swings on its own (treegenx.detail), faster than the crown, each in its own phase: w of the userdata above its 2 the
 	// whole centimetres it swings the vertex at 10 m/s and its phase after the point (trees::BranchSway()); none at a w of 2
 	float coded = max(userdata.w - 2.0, 0.0);
 	float centimetres = floor(coded);
-	shift += (along * 0.7 + side * 0.4 + vec3(0.0, 0.25, 0.0)) * (centimetres * 0.01 * strength * gust * sin(time * 3.1 + 6.2831853 * (coded - centimetres) + apart));
+	shift += (along * 0.7 + side * 0.4 + up * 0.25) * (centimetres * 0.01 * strength * gust * sin(time * 3.1 + 6.2831853 * (coded - centimetres) + apart));
 	// out of the world into the view of the pass: inv_view is a rotation, its transpose the rotation back
 	return transpose(mat3(inv_view)) * shift;
 }

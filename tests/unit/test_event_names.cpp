@@ -35,7 +35,7 @@ public:
 	void first_in_file(std::uint64_t const Order) { names.FirstInFile("ev", Order); }
 
 	event *insert(std::uint64_t const Order) {
-		auto *added{made.emplace_back(std::make_unique<event>(event{"ev", nullptr, true, Order, false})).get()};
+		auto *added{made.emplace_back(std::make_unique<event>("ev", nullptr, true, Order, false)).get()};
 		alive.push_back(added);
 		if (first == nullptr) {
 			first = added;

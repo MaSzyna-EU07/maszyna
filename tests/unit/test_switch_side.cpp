@@ -15,7 +15,7 @@ glm::dvec3 const straight { 0.0, 0.0, 34.0 };
 glm::dvec3 const left { 1.924595, 0.0, 33.927 };
 glm::dvec3 const right { -1.924595, 0.0, 33.927 };
 
-// a point or a chord of the scenery as the placement of world.planet puts it on the planet, its zero at latitude 0, longitude 0: there
+// a point or a chord of the scenery as a placement with its zero at latitude 0, longitude 0 puts it on the planet: there
 // the vertical is +x of the body, the west -y, the north +z
 glm::dvec3 on_planet( glm::dvec3 const &Scenery, double const Radius ) {
     return { Radius + Scenery.y, -Scenery.x, Scenery.z };

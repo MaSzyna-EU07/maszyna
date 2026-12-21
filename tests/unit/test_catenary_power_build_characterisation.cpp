@@ -2,8 +2,9 @@
 #include "doctest.h"
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
-#include <cstdio>
+#include <format>
 #include <random>
 #include <string>
 #include <vector>
@@ -35,9 +36,9 @@ struct draw {
     bool chance( int const Percent ) { return pick( 100 ) < Percent; }
 };
 
-std::string const kNames[] { "A", "B", "C", "S", "Z" };
+std::array<std::string, 5> const kNames { "A", "B", "C", "S", "Z" };
 
-constexpr double kXs[] { 0.0, 1.0, 2.0, 3.0, 50.0, 100.0, 101.5 };
+constexpr std::array kXs { 0.0, 1.0, 2.0, 3.0, 50.0, 100.0, 101.5 };
 
 // a span drawn for a network of Count spans
 span_input make_span( draw &Draw, int const Count, bool const Chains ) {
@@ -51,7 +52,7 @@ span_input make_span( draw &Draw, int const Count, bool const Chains ) {
     if( Draw.chance( 35 ) ) {
         for( auto other = Draw.pick( 3 ); other > 0; --other ) { span.parallel.push_back( Draw.pick( Count + 2 ) - 1 ); }
     }
-    double const resistivity[] { 0.075e-3, 0.1e-3, 0.05e-3 };
+    std::array const resistivity { 0.075e-3, 0.1e-3, 0.05e-3 };
     span.resistivity = resistivity[ Draw.pick( 3 ) ];
     if( Draw.chance( 25 ) ) { span.gap = { 0.3, 0.6 }; }
     else if( Draw.chance( 8 ) ) { span.gap = { 0.6, 0.3 }; }
@@ -79,12 +80,12 @@ source_input make_source( draw &Draw, int const Count ) {
     }
     for( auto outlets = Draw.chance( 50 ) ? Draw.pick( 3 ) : 0; outlets > 0; --outlets ) {
         breaker outlet;
-        outlet.name = name + "." + std::to_string( input.outlets.size() + 1 );
+        outlet.name = std::format( "{}.{}", name, input.outlets.size() + 1 );
         outlet.trip_current = 100.0 * Draw.pick( 3 );
         input.outlets.push_back( outlet );
     }
     for( auto partners = Draw.pick( 4 ); partners > 0; --partners ) {
-        std::string const partner[] { "", "A.1", "B.2", "S.1", "nowhere" };
+        std::array<std::string, 5> const partner { "", "A.1", "B.2", "S.1", "nowhere" };
         input.partners.push_back( partner[ Draw.pick( 5 ) ] );
     }
     return input;
@@ -93,7 +94,7 @@ source_input make_source( draw &Draw, int const Count ) {
 // a link drawn for a network of Count spans, Number counting down
 link_input make_link( draw &Draw, int const Count, int const Number ) {
     link_input link;
-    link.name = "L" + std::to_string( Number );
+    link.name = std::format( "L{}", Number );
     link.a = Draw.pick( Count + 2 ) - 1;
     link.b = Draw.pick( Count + 2 ) - 1;
     link.a_end = Draw.pick( 2 );
@@ -117,7 +118,7 @@ source make_kept_source( draw &Draw ) {
 // the state of a breaker kept from the earlier circuit
 breaker make_kept_breaker( draw &Draw ) {
     breaker old;
-    std::string const name[] { "A.1", "A.2", "B.1", "B.2", "S.1" };
+    std::array<std::string, 5> const name { "A.1", "A.2", "B.1", "B.2", "S.1" };
     old.name = name[ Draw.pick( 5 ) ];
     old.tripped = Draw.chance( 50 );
     old.locked = Draw.chance( 30 );
@@ -140,30 +141,27 @@ scenario make_scenario( draw &Draw ) {
 }
 
 std::string number( double const Value ) {
-    char buffer[ 64 ];
-    std::snprintf( buffer, sizeof buffer, "%.6e", Value );
-    return buffer;
+    return std::format( "{:.6e}", Value );
 }
 
 std::string describe( mapping const &Mapping ) {
     auto const &network { Mapping.network };
-    std::string out { "nodes " + std::to_string( network.nodes() ) + "\n" };
+    std::string out { std::format( "nodes {}\n", network.nodes() ) };
     for( auto const &item : network.branches() ) {
-        out += "branch " + std::to_string( item.a ) + " " + std::to_string( item.b ) + " " + number( item.resistance ) + " " + std::to_string( item.breaker ) + "\n";
+        out += std::format( "branch {} {} {} {}\n", item.a, item.b, number( item.resistance ), item.breaker );
     }
     for( auto const &item : network.sources() ) {
-        out += "source " + item.name + " " + std::to_string( item.node ) + " " + number( item.voltage ) + " " + number( item.internal ) + " " + std::to_string( item.tripped ) +
-            std::to_string( item.locked ) + std::to_string( item.conducting ) + std::to_string( item.earth ) + std::to_string( item.recuperation ) + " " + number( item.timer ) + " " + std::to_string( item.trips ) + "\n";
+        out += std::format( "source {} {} {} {} {:d}{:d}{:d}{:d}{:d} {} {}\n", item.name, item.node, number( item.voltage ), number( item.internal ), item.tripped, item.locked, item.conducting, item.earth,
+            item.recuperation, number( item.timer ), item.trips );
     }
     for( auto const &item : network.breakers() ) {
-        out += "breaker " + item.name + " " + number( item.trip_current ) + " " + std::to_string( item.partner ) + " " + std::to_string( item.tripped ) + std::to_string( item.locked ) + std::to_string( item.shorted ) + " " +
-            number( item.timer ) + " " + std::to_string( item.trips ) + "\n";
+        out += std::format( "breaker {} {} {} {:d}{:d}{:d} {} {}\n", item.name, number( item.trip_current ), item.partner, item.tripped, item.locked, item.shorted, number( item.timer ), item.trips );
     }
     for( std::size_t node = 0; node < network.nodes(); ++node ) {
-        out += "island " + std::to_string( network.island( static_cast<int>( node ) ) ) + std::to_string( network.island_powered( static_cast<int>( node ) ) ) + std::to_string( network.island_fed( static_cast<int>( node ) ) ) + std::to_string( network.island_earthed( static_cast<int>( node ) ) ) + "\n";
+        out += std::format( "island {}{:d}{:d}{:d}\n", network.island( static_cast<int>( node ) ), network.island_powered( static_cast<int>( node ) ), network.island_fed( static_cast<int>( node ) ), network.island_earthed( static_cast<int>( node ) ) );
     }
     for( std::size_t span = 0; span < Mapping.branch.size(); ++span ) {
-        out += "span " + std::to_string( Mapping.branch[ span ] ) + " " + std::to_string( Mapping.branch_after[ span ] ) + "\n";
+        out += std::format( "span {} {}\n", Mapping.branch[ span ], Mapping.branch_after[ span ] );
     }
     for( auto const &name : Mapping.sources ) { out += "mapped " + name + "\n"; }
     return out;

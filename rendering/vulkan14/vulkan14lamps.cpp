@@ -177,7 +177,7 @@ void vulkan14_renderer::render_lamp_shadows()
 		}
 		// the vehicles by the lamp, within its reach
 		auto const &slotvehicles{lamps.slot_vehicles(slot)};
-		auto *slotcab{(cab != nullptr) && (glm::length(cab->GetPosition() - slot.position) <= slot.range + cab->radius()) ? cab : nullptr};
+		auto const *slotcab{(cab != nullptr) && (glm::length(cab->GetPosition() - slot.position) <= slot.range + cab->radius()) ? cab : nullptr};
 		if (slotvehicles.empty() && (slotcab == nullptr))
 		{
 			lamps.no_vehicles(idx);
@@ -213,11 +213,7 @@ void vulkan14_renderer::render_lamp_shadow(std::size_t const Slot, bool const Ve
 	m_renderpass.draw_range = slot.range;
 	m_renderpass.draw_stats = {};
 	auto &camera{m_renderpass.pass_camera};
-	camera.position() = slot.position;
-	camera.modelview() = glm::mat4{glm::translate(glm::dmat4{1.0}, -slot.position)};
-	auto const reach{slot.range};
-	camera.projection() = glm::ortho(-reach, reach, -reach, reach, -reach, reach);
-	camera.update_frustum();
+	camera.SetLampView(slot.position, slot.range);
 	OpenGLMatrices.mode(GL_MODELVIEW);
 	OpenGLMatrices.load_matrix(glm::mat4{1.f});
 	lamps.begin_lamp(Slot, Vehicles, m_instancerecordsversion, m_framestamp);
@@ -302,7 +298,7 @@ void vulkan14_renderer::render_headlight_shadows()
 		return;
 	}
 	// the occupied cab, as in render_lamp_shadows()
-	auto *cab{vk14::local_shadow_maps::shadow_cab()};
+	auto const *cab{vk14::local_shadow_maps::shadow_cab()};
 	auto timing{false};
 	for (auto const idx : slots)
 	{
@@ -363,11 +359,8 @@ void vulkan14_renderer::render_headlight_shadow(std::size_t const Slot, light_ar
 	m_renderpass.draw_range = reach;
 	m_renderpass.draw_stats = {};
 	auto &camera{m_renderpass.pass_camera};
-	camera.position() = projector;
-	camera.modelview() = glm::mat4{glm::dmat4{glm::dmat3{rotation}} * glm::translate(glm::dmat4{1.0}, -projector)};
-	camera.projection() = projection;
 	// the projection goes on to the infinity, what the shadows are cast by ends at their reach
-	camera.update_frustum(glm::perspective(fieldofview, 1.f, nearplane, reach));
+	camera.SetProjectorView(projector, rotation, projection, glm::perspective(fieldofview, 1.f, nearplane, reach));
 	setup_matrices();
 	auto const colorprojection{scene_ubs.projection};
 	auto const colorinvview{scene_ubs.inv_view};

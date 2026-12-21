@@ -61,6 +61,8 @@ file(GLOB HEADERS "*.h"
 "physics/components/*/*.h"
 "physics/etcs/*.h"
 "physics/steam/*.h"
+"signalling/*.h"
+"signalling/systems/*.h"
 "gl/*.h"
 "network/*.h"
 "vr/*.h"
@@ -196,6 +198,7 @@ set(SOURCES
 "world/catenary_cantilever.cpp"
 "world/catenary_layout.cpp"
 "world/catenary_overlap.cpp"
+"world/catenary_conversion.cpp"
 "world/catenary_catalog.cpp"
 "world/catenary_scene_objects.cpp"
 "world/catenary_fittings.cpp"
@@ -471,6 +474,7 @@ set(SOURCES
 "application/editormodetreegenx.cpp"
 "application/editormodesignal.cpp"
 "application/editormodecatenary.cpp"
+"application/editormodecatenaryconversion.cpp"
 "application/editormodepower.cpp"
 "application/editorpowerwizard.cpp"
 "application/editormodesweep.cpp"
@@ -556,6 +560,7 @@ set(SOURCES
 "rendering/common/skyocclusion.cpp"
 "rendering/common/skincache.cpp"
 "rendering/common/snowwakefield.cpp"
+"rendering/common/snowdrifts.cpp"
 "rendering/common/snowwakeview.cpp"
 "rendering/common/texturealpha.cpp"
 "rendering/common/terrainmaterials.cpp"
@@ -736,6 +741,7 @@ if (WITH_VULKAN)
 		"rendering/vulkan14/vulkan14skinning.cpp"
 		"rendering/vulkan14/vulkan14skyocclusion.cpp"
 		"rendering/vulkan14/vulkan14snowwake.cpp"
+		"rendering/vulkan14/vulkan14snow.cpp"
 		"rendering/vulkan14/vulkan14terrain.cpp"
 		"rendering/vulkan14/vulkan14grass.cpp"
 		"rendering/vulkan14/vulkan14particles.cpp"
@@ -1028,6 +1034,11 @@ set(CORE_SOURCES
 "physics/etcs/etcscurves.cpp"
 "physics/etcs/etcsonboard.cpp"
 "physics/etcs/etcsconditions.cpp"
+# the signals by what they tell a train: the indication, and the signalling systems of the countries (docs/signalling.md)
+"signalling/signallingsystem.cpp"
+"signalling/shunting.cpp"
+"signalling/systems/plie1.cpp"
+"signalling/systems/plir9.cpp"
 "physics/components/snapshot.cpp"
 "physics/components/setup.cpp"
 "physics/components/traction.cpp"
@@ -1069,6 +1080,8 @@ set(CORE_SOURCES
 "scene/scenerytext.cpp"
 # the caches of the shapes and of the heights given the source hash of a logic cache patched after an editor save
 "scene/cachestamp.cpp"
+# the caches of the shapes and of the heights shared by the scenarios which make the same ones
+"scene/sharedcache.cpp"
 "utilities/inionlysettings.cpp"
 "utilities/crashsignals.cpp"
 "utilities/crashdump_format.cpp"
@@ -1166,6 +1179,8 @@ set(CORE_SOURCES
 "rendering/compactmesh.cpp"
 # and its blocks in the cache of the shapes of a scenario (world.binary)
 "scene/shapeblocks.cpp"
+# and those blocks put onto a curved body whole, with the sections of the plane of the scenery (world.planet)
+"scene/placedblocks.cpp"
 # and the census of the prefabs the template instances among those shapes would make
 "scene/prefabcensus.cpp"
 # and the prefabs those template instances make in that cache (world.terrain.prefabs)

@@ -665,4 +665,16 @@ std::string reader::read_package_block(std::istream &Input, package_entry const 
 	return unpack(stored, Entry.crc, Data);
 }
 
+std::string reader::check_package_block(std::istream &Input, package_entry const &Entry) const {
+	std::vector<std::byte> stored(Entry.stored_size);
+	Input.clear();
+	Input.seekg(static_cast<std::streamoff>(Entry.offset));
+	Input.read(reinterpret_cast<char *>(stored.data()), static_cast<std::streamsize>(stored.size()));
+	if (!Input)
+		return "a package block couldn't be read";
+	if (crc32(stored) != Entry.crc)
+		return "the CRC of a block doesn't match";
+	return {};
+}
+
 } // namespace world_cache

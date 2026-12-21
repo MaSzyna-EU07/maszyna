@@ -354,7 +354,7 @@ struct crossover_outcome
 };
 
 // the crossover of two switches judged and, when writing, kept
-crossover_outcome crossover_record(bool const Write, TTrack *const First, crossover_insert const &Found, double const Spacing)
+crossover_outcome crossover_record(bool const Write, TTrack const *const First, crossover_insert const &Found, double const Spacing)
 {
 	auto const *second{Found.second};
 	auto const &insert{Found.tracks};

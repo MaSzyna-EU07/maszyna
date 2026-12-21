@@ -62,7 +62,7 @@ car_following::Advice Advise(double Own, double Front);
 
 // a rail vehicle Length [m] long with its middle at Position, going at Velocity [m/s], seen from a crossing whose axes meet at
 // Crossing, the room of the road being HalfRoad [m] to each side of that along the rails: the distance and the closing speed are
-// taken in the plan, straight, never further than along the rails, so a train is found as near as it is or nearer
+// taken level at the rail vehicle, straight, never further than along the rails, so a train is found as near as it is or nearer
 Train TrainAt(glm::dvec3 const &Crossing, double HalfRoad, glm::dvec3 const &Position, double Length, glm::dvec3 const &Velocity);
 
 // [m] along a road track, where a vehicle going towards its point 2 (Direction > 0) or towards its point 1 comes into the room of the
@@ -73,8 +73,9 @@ struct Edges {
 };
 Edges EdgesOf(int Direction, double From, double To);
 
-// [m] how far Point is ahead of End along Heading, in the plan; Heading is of unit length with no height. on a bend a point of the
-// road is never further ahead this way than along the road, so a car brakes for a crossing early rather than late
+// [m] how far Point is ahead of End along Heading, in the plan; Heading is of unit length and lies level at End
+// (world_geometry::level_vector, no height on the plane). on a bend a point of the road is never further ahead this way than along
+// the road, so a car brakes for a crossing early rather than late
 double Ahead(glm::dvec3 const &End, glm::dvec3 const &Heading, glm::dvec3 const &Point);
 
 } // namespace crossing_yield

@@ -67,6 +67,7 @@ struct chunk_source;
 struct skin_state;
 class command_stream;
 struct glare_point;
+class swapchain;
 } // namespace vk14
 
 class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
@@ -81,6 +82,8 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	// lifecycle
 	bool Init(GLFWwindow *Window) override;
 	bool AddViewport(global_settings::extraviewport_config const &conf) override;
+	bool AddTextureWindow(GLFWwindow *Window, ITexture const *Texture, glm::vec2 const &Offset, glm::vec2 const &Scale) override;
+	void RemoveTextureWindow(GLFWwindow const *Window) override;
 	void Shutdown() override;
 	bool Render() override;
 	std::pair<std::size_t, std::size_t> Prewarm_Shaders(double const Milliseconds) override;
@@ -214,6 +217,15 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	struct sun_light : public basic_light
 	{
 		float factor{1.f};
+	};
+	// a window of python.displaywindows (AddTextureWindow()): the texture shown in it, with a swapchain of context::windows
+	struct TextureWindow
+	{
+		GLFWwindow const *window{nullptr};
+		vk14::swapchain const *swapchain{nullptr};
+		ITexture const *texture{nullptr};
+		glm::vec2 offset{0.f};
+		glm::vec2 scale{1.f};
 	};
 
 	using gfx::scene_walk::Render;
@@ -487,6 +499,7 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	glm::vec3 m_rtcolourof{-1.f};
 	glm::vec3 m_rtcolour{0.f};
 	void render_picking(rendermode const Mode);
+	void want_hover_pick(double Deltatime);
 	// the sky dome and the sun and the moon
 	void render_environment(world_environment const *Environment);
 	void render_particles();
@@ -506,6 +519,8 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	// the output of a viewport to its window (inside its rendering), or to Target (the images of the frame generation); Source in the
 	// place of the output (the frame interpolated by metalfx)
 	void present_viewport(std::size_t const Viewport, vk14::image const *Target = nullptr, vk14::image const *Source = nullptr);
+	// the texture of a window of python.displaywindows to its swapchain (inside its rendering)
+	void presentTextureWindow(TextureWindow const &Window);
 	// the frame generation of dlss for the main window (gfx.framegeneration): its images ready for the size and the format of the
 	// window, the depth and the velocities of the scene turned over for it; the frames generated, then the frames of the window
 	// copied to its images
@@ -710,6 +725,16 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	bool m_particlesoft{false};
 	// the grass of the heightmap terrain seen from the main view, over the opaque scene (opengl46_renderer::Render_grass())
 	void render_grass(glm::mat4 const &Future);
+	// the snow lying around the camera (vulkan14snow.cpp; opengl46_snow): the kernels of its drifts (without them the snow lies
+	// evenly), the rows of the drifts worked out in the frame from the maps of the occlusion of the sky (outside a rendering), and the
+	// surface of the drifts seen from the main view, over the opaque scene (opengl46_renderer::Render_snow())
+	void initSnow();
+	void destroySnow();
+	void updateSnow();
+	void renderSnow(glm::mat4 const &Future);
+	// the ranges of the vertices of the blocks of the surface of the drifts drawn in a frame
+	std::vector<int> snowFirsts;
+	std::vector<int> snowCounts;
 	// the butterflies and the flies over the grass of the tiles render_grass() drew (gfx::FieldInsects)
 	void renderInsects(gfx::FieldInsects const &insects);
 	// the butterflies and the flies at the places of the classic terrain near the camera (gfx::InsectPlaces)
@@ -764,6 +789,7 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	material_manager &m_materials{m_materialstore};
 	material_handle m_invalid_material{null_handle};
 	std::vector<viewport_config> m_viewports;
+	std::vector<TextureWindow> textureWindows;
 	viewport_config *m_current_viewport{nullptr};
 	renderpass_config m_colorpass; // of the latest colour pass
 	std::array<renderpass_config, 3> m_shadowpass; // of the latest cascades of the sun shadows
@@ -863,6 +889,12 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	unsigned int m_nodestateversion{0};
 	// picking
 	std::vector<std::function<void(TSubModel const *, glm::vec2)>> m_control_pick_requests;
+	// the requests the pick in flight answers: those made before it started, at the cursor as it was then
+	std::vector<std::function<void(TSubModel const *, glm::vec2)>> m_control_pick_answering;
+	// the control under the cursor for the tooltip of the cab, asked for apart from the requests so a click never takes its answer
+	bool m_pickhoverwanted{false};
+	glm::ivec2 m_pickhoverposition{-1};
+	double m_pickhoversince{0.0};
 	std::vector<std::function<void(scene::basic_node *)>> m_node_pick_requests;
 	TSubModel const *m_pickcontrolitem{nullptr};
 	scene::basic_node *m_picksceneryitem{nullptr};

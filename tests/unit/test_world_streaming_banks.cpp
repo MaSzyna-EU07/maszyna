@@ -158,9 +158,7 @@ class StreamingSettings {
 // a streamed bank of one chunk given Data as it's made
 void supplied(CpuBank &Bank, std::shared_ptr<gfx::geometry_source const> Source, gfx::bank_data Data) {
 	Bank.stream_from(std::move(Source));
-	for (std::size_t chunk = 0; chunk < Data.size(); ++chunk) {
-		Bank.create_streamed(GL_TRIANGLES);
-	}
+	std::ranges::for_each(Data, [&Bank](gfx::chunk_data const &) { Bank.create_streamed(GL_TRIANGLES); });
 	REQUIRE(Bank.supply(Data));
 }
 

@@ -185,7 +185,7 @@ bool wait_turn(std::atomic<bool> const &Stop)
 }
 
 // the places of the query, asked of the server on the thread of the search; none when it wasn't answered
-std::optional<std::vector<place>> fetch(std::string const Query, std::shared_ptr<std::atomic<bool>> const Stop)
+std::optional<std::vector<place>> fetch(std::string const &Query, std::shared_ptr<std::atomic<bool>> const &Stop)
 {
 	if (false == wait_turn(*Stop))
 		return std::nullopt;

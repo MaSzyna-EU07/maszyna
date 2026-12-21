@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "rendering/renderer.h"
 #include "scene/scene.h"
+#include "scene/sharedcache.h"
 #include "utilities/Logs.h"
 
 #include <algorithm>
@@ -58,19 +59,21 @@ double seconds() {
 bool FarTerrainTiles::Open( std::string const &Path, std::uint64_t const Engine, std::uint64_t const Source ) {
 
     Close();
-    file.open( Path, std::ios::binary );
+    // the file of the scenario may stand for a shared one (scene/sharedcache.h)
+    auto const content { shared_cache::Resolve( Path, Engine, Source ) };
+    file.open( content.file, std::ios::binary );
     if( false == file.is_open() ) {
-        WriteLog( std::format( "Far terrain not drawn: no height layer \"{}\"", Path ) );
+        WriteLog( std::format( "Far terrain not drawn: no height layer \"{}\"", content.file ) );
         return false;
     }
     if( auto const reason { reader.open( file ) }; false == reason.empty() ) {
-        ErrorLog( std::format( "Bad height layer: \"{}\" can't be read: {}", Path, reason ) );
+        ErrorLog( std::format( "Bad height layer: \"{}\" can't be read: {}", content.file, reason ) );
         file.close();
         return false;
     }
-    if( ( reader.header().layer != world_cache::layer_kind::terrain_heights ) || ( false == reader.current( Engine, Source ) )
+    if( ( reader.header().layer != world_cache::layer_kind::terrain_heights ) || ( false == reader.current( Engine, content.source ) )
      || ( reader.header().lod_count == 0 ) ) {
-        WriteLog( std::format( "Far terrain not drawn: the height layer \"{}\" isn't the one of this scenery and this build", Path ) );
+        WriteLog( std::format( "Far terrain not drawn: the height layer \"{}\" isn't the one of this scenery and this build", content.file ) );
         file.close();
         return false;
     }
@@ -81,7 +84,7 @@ bool FarTerrainTiles::Open( std::string const &Path, std::uint64_t const Engine,
         }
     }
     opened = true;
-    WriteLog( std::format( "Far terrain drawn from \"{}\": {} tiles in {} levels, {} of the coarsest", Path, reader.directory().size(), reader.header().lod_count, roots.size() ) );
+    WriteLog( std::format( "Far terrain drawn from \"{}\": {} tiles in {} levels, {} of the coarsest", content.file, reader.directory().size(), reader.header().lod_count, roots.size() ) );
     return true;
 }
 

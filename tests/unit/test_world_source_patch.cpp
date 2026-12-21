@@ -423,6 +423,16 @@ TEST_CASE("a package patched after an edit is the package of the edited text") {
 		fixture.edits.Replace("map/a.scm", "//$k kilometrage\r\n", "//$k kilometrage, changed\r\n");
 		fixture.CheckPatched();
 	}
+	SUBCASE("a line end added at the end of a file which ends with its last statement") {
+		Fixture fixture{"world_source_patch_blank_end"};
+		fixture.edits.Replace("map/nested/n.scm", "", "\r\n");
+		fixture.CheckPatched();
+	}
+	SUBCASE("a mark of the editor added at the end of a file which ended with its last statement: the package is made anew") {
+		Fixture fixture{"world_source_patch_first_trailing"};
+		fixture.edits.Replace("map/nested/n.scm", "", "//$k a new kilometrage\r\n");
+		fixture.CheckRefused("follows the last token");
+	}
 	SUBCASE("a mark of the scenario outside the text the package stands for leaves the package as it was") {
 		Fixture fixture{"world_source_patch_scenario_mark"};
 		fixture.edits.Replace("main.scn", "//$c 1 2 3 0 0\r\n", "//$c 4 5 6 0.5 1\r\n");
@@ -510,7 +520,7 @@ TEST_CASE("a package isn't patched after an edit it can't follow") {
 	SUBCASE("a statement added at the end of a file") {
 		Fixture fixture{"world_source_patch_no_addition"};
 		fixture.edits.Replace("map/nested/n.scm", "", "node 900 0 New model 1 0 1 n.t3d none endmodel\r\n");
-		fixture.CheckRefused("nothing around it");
+		fixture.CheckRefused("adds or removes tokens");
 	}
 	SUBCASE("a transformation edited") {
 		Fixture fixture{"world_source_patch_no_origin"};

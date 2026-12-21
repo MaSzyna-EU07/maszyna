@@ -346,7 +346,7 @@ void minimap_tool::draw_map_line(map_frame const &Frame, line const &Drawn, TTra
 // pixels apart. Full: the list of the window ran out of vertices
 void minimap_tool::draw_map_tracks(map_frame const &Frame, bool &Full) const
 {
-	auto *drawlist{Frame.drawlist};
+	auto const *drawlist{Frame.drawlist};
 	auto const &low{Frame.low};
 	auto const &high{Frame.high};
 	auto const *ridden{m_ride.track()};
@@ -373,9 +373,8 @@ void minimap_tool::draw_map_stations(map_frame const &Frame, bool &Full) const
 	auto *drawlist{Frame.drawlist};
 	auto const &origin{Frame.origin};
 	auto const &corner{Frame.corner};
-	for (int i = 0; i < static_cast<int>(m_stations.size()); ++i)
+	for (auto const &station : m_stations)
 	{
-		auto const &station{m_stations[i]};
 		auto const marked{station.key == m_marked};
 		bool named{false};
 		for (auto const &stop : station.stops)
@@ -417,8 +416,7 @@ void minimap_tool::draw_map_scale(map_frame const &Frame) const
 {
 	auto *drawlist{Frame.drawlist};
 	auto metres{100.0 * m_scale};
-	auto const magnitude{std::pow(10.0, std::floor(std::log10(metres)))};
-	if (metres / magnitude >= 5.0)
+	if (auto const magnitude{std::pow(10.0, std::floor(std::log10(metres)))}; metres / magnitude >= 5.0)
 		metres = 5.0 * magnitude;
 	else if (metres / magnitude >= 2.0)
 		metres = 2.0 * magnitude;

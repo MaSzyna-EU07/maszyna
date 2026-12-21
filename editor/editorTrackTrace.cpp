@@ -114,7 +114,8 @@ void walk(TTrack &Track, int const Path, double const From, bool const Forward, 
 	auto forward{Forward};
 	auto from{From};
 	double length{0.0};
-	for (int guard = 0; guard < 128 && track != nullptr && length < Limit; ++guard)
+	int guard{0};
+	while (guard < 128 && track != nullptr && length < Limit)
 	{
 		walk_path(*track, path, from, forward, out, length);
 		auto const next{next_of(*track, Points.back())};
@@ -124,6 +125,7 @@ void walk(TTrack &Track, int const Path, double const From, bool const Forward, 
 		path = next.path;
 		forward = next.start;
 		from = forward ? 0.0 : 1.0;
+		++guard;
 	}
 }
 

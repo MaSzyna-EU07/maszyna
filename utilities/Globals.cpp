@@ -341,33 +341,13 @@ bool global_settings::ConfigParseAudio(cParser& Parser, const std::string& token
         return true;
     }
 
-    if (token == "sound.railsinging.volume")
+    // the tuning of the singing is no longer set here, but in the code: the values of these are read past
+    if (constexpr std::array<std::string_view, 5> retiredRailSinging{
+            "sound.railsinging.volume", "sound.railsinging.range", "sound.railsinging.full", "sound.railsinging.decay",
+            "sound.railsinging.nearboost"};
+        std::ranges::find(retiredRailSinging, token) != retiredRailSinging.end())
     {
-        ParseOneClamped(Parser, RailSingingVolume, 0.0, 2.0);
-        return true;
-    }
-
-    if (token == "sound.railsinging.range")
-    {
-        ParseOneClamped(Parser, RailSingingRange, 100.0, 5000.0);
-        return true;
-    }
-
-    if (token == "sound.railsinging.full")
-    {
-        ParseOneClamped(Parser, RailSingingFull, 0.0, 5000.0);
-        return true;
-    }
-
-    if (token == "sound.railsinging.decay")
-    {
-        ParseOneClamped(Parser, RailSingingDecay, 0.0, 0.2);
-        return true;
-    }
-
-    if (token == "sound.railsinging.nearboost")
-    {
-        ParseOneClamped(Parser, RailSingingNearBoost, 0.0, 20.0);
+        Parser.getTokens();
         return true;
     }
 
@@ -1204,6 +1184,11 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, const std::string& 
     if (token == "world.binary")
     {
         ParseOne(Parser, world_binary, 1, false);
+        return true;
+    }
+    if (token == "world.binary.standalone")
+    {
+        ParseOne(Parser, world_binary_standalone, 1, false);
         return true;
     }
     if (token == "world.terrain")
@@ -3262,11 +3247,6 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "sound.volume.positional", EnvironmentPositionalVolume );
     export_as_text( Output, "sound.volume.ambient", EnvironmentAmbientVolume );
     export_as_text( Output, "sound.railsinging", RailSinging );
-    export_as_text( Output, "sound.railsinging.volume", RailSingingVolume );
-    export_as_text( Output, "sound.railsinging.range", RailSingingRange );
-    export_as_text( Output, "sound.railsinging.full", RailSingingFull );
-    export_as_text( Output, "sound.railsinging.decay", RailSingingDecay );
-    export_as_text( Output, "sound.railsinging.nearboost", RailSingingNearBoost );
     export_as_text( Output, "sound.asyncload", AudioAsyncLoad );
     export_as_text( Output, "sound.switchclatter", switchClatter );
     export_as_text( Output, "sound.clatterinside", clatterInside );
@@ -3452,6 +3432,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "convertindexrange", iConvertIndexRange );
     export_as_text( Output, "file.binary.terrain", file_binary_terrain );
     export_as_text( Output, "world.binary", world_binary );
+    export_as_text( Output, "world.binary.standalone", world_binary_standalone );
     export_as_text( Output, "world.terrain", world_terrain );
     export_as_text( Output, "world.streaming", world_streaming );
     export_as_text( Output, "world.terrain.heights", world_terrain_heights );

@@ -127,6 +127,8 @@ add_executable(${UNIT_TESTS_NAME}
 	# and the cards of the overlaps and the lengths of the spans
 	"${CMAKE_SOURCE_DIR}/world/catenary_overlap.cpp"
 	"${CMAKE_SOURCE_DIR}/world/catenary_layout.cpp"
+	# and the old catenary of a scenery turned into the entries of the new one (test_catenary_conversion.cpp)
+	"${CMAKE_SOURCE_DIR}/world/catenary_conversion.cpp"
 	# and the electric circuit of the catenary: the network, its islands and their feeds (test_catenary_power_*.cpp)
 	"${CMAKE_SOURCE_DIR}/world/catenary_power.cpp"
 	# and the shader files made ready to compile: their includes, the directives of the materials
@@ -147,6 +149,9 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/input/languageguard.cpp"
 	# and the comparison of the culling on the gpu with the cpu (test_instance_cull_compare.cpp)
 	"${CMAKE_SOURCE_DIR}/rendering/common/instancecull.cpp"
+	# the planes of the view frustum far from the zero of the world (test_frustum.cpp), with the matrix stack they read
+	"${CMAKE_SOURCE_DIR}/rendering/frustum.cpp"
+	"${CMAKE_SOURCE_DIR}/rendering/openglmatrixstack.cpp"
 	# the keyboard bindings of the driver, with the names of the commands, for the presets of the keys
 	"${CMAKE_SOURCE_DIR}/input/keyboardinput.cpp"
 	"${CMAKE_SOURCE_DIR}/input/driverkeyboardinput.cpp"

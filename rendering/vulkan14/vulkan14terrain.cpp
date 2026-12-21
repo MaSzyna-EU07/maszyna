@@ -46,7 +46,7 @@ struct level_transition
 	VkAccessFlags2 dstaccess;
 };
 
-void transition_levels(command_stream *Commands, image &Map, std::uint32_t const Layers, level_transition const &Step)
+void transition_levels(command_stream *Commands, image const &Map, std::uint32_t const Layers, level_transition const &Step)
 {
 	VkImageMemoryBarrier2 entry{};
 	entry.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2;

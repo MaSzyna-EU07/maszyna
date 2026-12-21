@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <chrono>
 #include <climits>
 #include <ctime>
 #include <format>
@@ -52,8 +53,7 @@ template <typename... Values> std::string say(char const *msgid, Values const &.
 // nothing when it isn't a file that could be read whole: a folder of that name, a file locked or cut off by an error of reading
 std::optional<std::string> readText(fs::path const &path)
 {
-	std::error_code error;
-	if (false == fs::is_regular_file(path, error))
+	if (std::error_code error; false == fs::is_regular_file(path, error))
 		return std::nullopt;
 	std::ifstream input{path, std::ios::binary};
 	if (false == input.is_open())
@@ -127,7 +127,7 @@ std::string lower(std::string_view text)
 
 std::string nowText()
 {
-	std::tm const local{local_tm(std::time(nullptr))};
+	std::tm const local{local_tm(std::chrono::system_clock::to_time_t(std::chrono::system_clock::now()))};
 	return std::format("{:04}-{:02}-{:02} {:02}:{:02}:{:02}", local.tm_year + 1900, local.tm_mon + 1, local.tm_mday, local.tm_hour, local.tm_min, local.tm_sec);
 }
 
@@ -224,9 +224,8 @@ std::optional<fs::path> keptState(fs::path const &scenario, std::vector<Entry> c
 				found = after;
 			continue;
 		}
-		if (earlier)
-			break;
-		if (auto const before{entryFolder(scenario, item.number) / kBefore / name}; present(before))
+		// the first version after it: its copy from before, unless an earlier version had the file
+		if (auto const before{entryFolder(scenario, item.number) / kBefore / name}; false == earlier && present(before))
 			return before;
 		break;
 	}
@@ -394,8 +393,8 @@ class DefinitionReader
 
 struct DefinitionsByKey
 {
-	std::map<std::string, std::vector<std::string>> contents;
-	std::map<std::string, std::pair<char const *, bool>> kinds; // the kind of a key, and whether it is a name
+	std::map<std::string, std::vector<std::string>, std::less<>> contents;
+	std::map<std::string, std::pair<char const *, bool>, std::less<>> kinds; // the kind of a key, and whether it is a name
 };
 
 DefinitionsByKey byKey(std::string_view text)
@@ -448,7 +447,7 @@ std::vector<ChangeCount> inOrder(std::vector<ChangeCount> counts)
 // the files a step back to a version may touch: those of the journal and those waiting for a version
 std::vector<std::string> restoreNames(fs::path const &scenario)
 {
-	std::set<std::string> names;
+	std::set<std::string, std::less<>> names;
 	for (auto const &item : Entries(scenario))
 		names.insert(item.files.begin(), item.files.end());
 	for (auto &name : Waiting(scenario))
@@ -627,8 +626,7 @@ std::vector<Entry> Entries(std::filesystem::path const &scenario)
 	std::error_code error;
 	for (fs::directory_iterator item{HistoryFolder(scenario), error}, end; item != end; item.increment(error))
 	{
-		std::error_code status;
-		if (false == item->is_directory(status))
+		if (std::error_code status; false == item->is_directory(status))
 			continue;
 		// a name the code page can't hold isn't the name of an entry: string() would throw on it on Windows
 		int number{0};
@@ -709,7 +707,7 @@ std::vector<ChangeCount> Compare(std::string_view older, std::string_view newer)
 {
 	auto const before{byKey(older)};
 	auto const after{byKey(newer)};
-	std::map<std::string, ChangeCount> counts;
+	std::map<std::string, ChangeCount, std::less<>> counts;
 	auto const count = [&counts, &before, &after](std::string const &key, std::pair<char const *, bool> const &kind) {
 		auto &total{counts[kind.first]};
 		total.kind = kind.first;

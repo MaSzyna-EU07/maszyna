@@ -157,7 +157,7 @@ passOnRoad( physics::Vehicle const &vehicle, physics::Vehicle const &other, bool
 
 // ABu 29.01.05 koniec przeklejenia *************************************
 
-TDynamicObject * TDynamicObject::ABuFindNearestObject(glm::vec3 pos, TTrack *Track, TDynamicObject *MyPointer, int &CouplNr)
+TDynamicObject * TDynamicObject::ABuFindNearestObject(glm::vec3 pos, TTrack *Track, [[maybe_unused]] TDynamicObject *MyPointer, int &CouplNr)
 {
 	// zwraca wskaznik do obiektu znajdujacego sie na torze (Track), którego sprzęg jest najblizszy punktowi
     // służy np. do łączenia i rozpinania sprzęgów

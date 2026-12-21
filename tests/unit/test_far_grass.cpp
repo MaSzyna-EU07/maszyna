@@ -168,7 +168,7 @@ TEST_CASE("far grass: with more blades of the grasses (gfx.grass.light) a grass 
 	frame.lod = gfx::GrassFrameLod(60.f, 70.f);
 	int width{0};
 	int height{0};
-	std::vector<float> const layers(8 * 2 * 4, 0.f);
+	std::vector const layers(8 * 2 * 4, 0.f);
 	auto const plain{gfx::FarGrassTable(layers, 8, paint, frame, width, height)};
 	frame.light = true;
 	auto const lit{gfx::FarGrassTable(layers, 8, paint, frame, width, height)};

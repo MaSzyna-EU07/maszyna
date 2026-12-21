@@ -24,6 +24,13 @@ class log_queue {
 	// the lines of the log (each with whether it is an error, which the console shows so), and the lines of the list
 	// of errors, in the order they were logged
 	struct lines {
+		// std::deque moves without noexcept: say it here, so the lines taken move rather than copy
+		lines() = default;
+		lines(lines const &) = default;
+		lines &operator=(lines const &) = default;
+		lines(lines &&) noexcept = default;
+		lines &operator=(lines &&) noexcept = default;
+		~lines() = default;
 		std::deque<std::pair<std::string, bool>> log;
 		std::deque<std::string> errors;
 	};

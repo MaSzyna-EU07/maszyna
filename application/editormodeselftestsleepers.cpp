@@ -124,7 +124,7 @@ void selftestSharedZones(std::istringstream &words)
 	// how far the timbers shared with other tracks reach along the paths of the track and of the tracks joined to its ends
 	std::string name;
 	words >> name;
-	auto *track{simulation::Paths.find(name)};
+	auto const *track{simulation::Paths.find(name)};
 	if (track == nullptr)
 	{
 		WriteLog("SELFTEST sharedzones: no track " + name);
@@ -345,16 +345,17 @@ std::array<sleepers_command, 8> const sleepers_commands{{
 
 editor_mode::selftest_result editor_mode::selftest_sleepers(std::string const &command, std::istringstream &words)
 {
+	using enum editor_selftest_result;
 	if (command == "fastentour")
 	{
 		auto const [steps, report]{selftestFastenTour(words)};
 		m_selftest.lines.insert(m_selftest.lines.begin() + static_cast<std::ptrdiff_t>(m_selftest.next), steps.begin(), steps.end());
 		WriteLog(report);
-		return selftest_result::handled;
+		return handled;
 	}
 	auto const found{std::ranges::find(sleepers_commands, command, &sleepers_command::name)};
 	if (found == sleepers_commands.end())
-		return selftest_result::unhandled;
+		return unhandled;
 	found->run(words);
-	return selftest_result::handled;
+	return handled;
 }

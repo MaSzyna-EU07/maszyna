@@ -642,6 +642,12 @@ openal_renderer::update( double const Deltatime ) {
     // buffers of sound files decoded in the background since the last update
     m_buffers.update();
 
+    if( false == m_ready ) {
+        // no device nor context (sound turned off, or no device opened): nothing plays, and every call of the
+        // library would only fail, its error logged every frame
+        return;
+    }
+
     ALenum err = alGetError();
     if (err != AL_NO_ERROR)
     {
@@ -742,9 +748,7 @@ openal_renderer::update( double const Deltatime ) {
     }
 
     // update streamed sound
-    if( m_ready ) {
-        m_fmradio.update( Deltatime, cached_camerapos );
-    }
+    m_fmradio.update( Deltatime, cached_camerapos );
 
     // reset potentially used volume change flag
     audio::event_volume_change = false;

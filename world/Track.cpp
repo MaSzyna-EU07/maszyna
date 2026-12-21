@@ -369,10 +369,10 @@ TTrack * TTrack::NullCreate(int dir)
             cv1 = -20.0 * glm::normalize(Segment->GetDirection1()); // pierwszy wektor kontrolny
             p2 = p1 + cv1 + cv1; // 40m
             // bo prosty, kontrolne wyliczane przy zmiennej przechyłce
-			trk->Segment->Init(p1, p1 + cv1, p2 + glm::dvec3(-cv1.z, cv1.y, cv1.x), p2, 2, -glm::degrees(r1), 0.0);
+			trk->Segment->Init(p1, p1 + cv1, p2 + world_geometry::quarter_turn(world_geometry::current_body(), p1, cv1, 1), p2, 2, -glm::degrees(r1), 0.0);
             ConnectPrevPrev(trk, 0);
             // bo prosty, kontrolne wyliczane przy zmiennej przechyłce
-			trk2->Segment->Init(p1, p1 + cv1, p2 + glm::dvec3(cv1.z, cv1.y, -cv1.x), p2, 2, -glm::degrees(r1), 0.0);
+			trk2->Segment->Init(p1, p1 + cv1, p2 + world_geometry::quarter_turn(world_geometry::current_body(), p1, cv1, -1), p2, 2, -glm::degrees(r1), 0.0);
             trk2->iPrevDirection = 0; // zwrotnie do tego samego odcinka
             break;
         case 1:
@@ -380,10 +380,10 @@ TTrack * TTrack::NullCreate(int dir)
             cv1 = -20.0 * glm::normalize(Segment->GetDirection2()); // pierwszy wektor kontrolny
             p2 = p1 + cv1 + cv1;
             // bo prosty, kontrolne wyliczane przy zmiennej przechyłce
-			trk->Segment->Init(p1, p1 + cv1, p2 + glm::dvec3(-cv1.z, cv1.y, cv1.x), p2, 2, glm::degrees(r2), 0.0);
+			trk->Segment->Init(p1, p1 + cv1, p2 + world_geometry::quarter_turn(world_geometry::current_body(), p1, cv1, 1), p2, 2, glm::degrees(r2), 0.0);
             ConnectNextPrev(trk, 0);
             // bo prosty, kontrolne wyliczane przy zmiennej przechyłce
-			trk2->Segment->Init(p1, p1 + cv1, p2 + glm::dvec3(cv1.z, cv1.y, -cv1.x), p2, 2, glm::degrees(r2), 0.0);
+			trk2->Segment->Init(p1, p1 + cv1, p2 + world_geometry::quarter_turn(world_geometry::current_body(), p1, cv1, -1), p2, 2, glm::degrees(r2), 0.0);
             trk2->iPrevDirection = 1; // zwrotnie do tego samego odcinka
             break;
         default:
@@ -4605,26 +4605,13 @@ double tightest_radius(TSegment const &Segment) {
         return 0.0;
     }
     auto const intervals { std::max( 2, static_cast<int>( std::ceil( length / 5.0 ) ) ) };
-    auto const flat = [&]( int const Index ) {
-        auto const point { Segment.FastGetPoint( static_cast<double>( Index ) / intervals ) };
-        return glm::dvec2 { point.x, point.z }; };
-    auto tightest { 0.0 };
-    for( int index = 1; index < intervals; ++index ) {
-        auto const a { flat( index - 1 ) };
-        auto const b { flat( index ) };
-        auto const c { flat( index + 1 ) };
-        auto const ab { b - a };
-        auto const ac { c - a };
-        auto const area2 { std::abs( ab.x * ac.y - ab.y * ac.x ) };
-        if( area2 < 1e-9 ) {
-            continue;
-        }
-        auto const radius { glm::length( ab ) * glm::length( c - b ) * glm::length( ac ) / ( 2.0 * area2 ) };
-        if( radius < 15000.0 && ( tightest == 0.0 || radius < tightest ) ) {
-            tightest = radius;
-        }
+    std::vector<glm::dvec3> points;
+    points.reserve( static_cast<std::size_t>( intervals ) + 1 );
+    for( int index = 0; index <= intervals; ++index ) {
+        points.emplace_back( Segment.FastGetPoint( static_cast<double>( index ) / intervals ) );
     }
-    return tightest;
+    // the plan seen along the vertical of the body: on a curved one the y of the world isn't up
+    return world_geometry::tightest_plan_radius( world_geometry::current_body(), points );
 }
 
 } // namespace

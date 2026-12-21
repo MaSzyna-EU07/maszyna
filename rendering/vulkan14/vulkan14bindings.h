@@ -94,7 +94,10 @@ constexpr std::uint32_t RAIN_CELLS_SSBO = 34;
 constexpr std::uint32_t SNOW_WAKE_TEX = 35;
 // the exposure worked out on the gpu (gl::exposure_data), which the script screens drawn as displays undo
 constexpr std::uint32_t EXPOSURE_SSBO = 36;
-constexpr std::uint32_t PASS_BINDING_COUNT = 37;
+// the snow lying around the camera (gfx.snow, gfx::SnowDrifts): the cells of its drifts, worked out from the maps of the occlusion of
+// the sky (snow_drift.comp, snow_settle.comp), which the shading lays the snow by and the surface of the drifts is drawn with
+constexpr std::uint32_t SNOW_CELLS_TEX = 37;
+constexpr std::uint32_t PASS_BINDING_COUNT = 38;
 // the offsets of the bindings above with dynamic offsets, in the order of the bindings
 constexpr std::uint32_t PASS_DYNAMIC_OFFSETS = 6;
 // the textures of a material take the bindings of their units (#pragma texture(name, unit, ...)), 0 .. MAX_TEXTURES - 1
