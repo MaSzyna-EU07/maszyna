@@ -1149,8 +1149,7 @@ void editorIncludeBank::index()
 
 void editorIncludeBank::update(std::string const &File)
 {
-	auto const lookup{std::ranges::find_if(m_entries, [&](include_entry const &Entry) { return Entry.file == File; })};
-	if (lookup == std::end(m_entries))
+	if (auto const lookup{std::ranges::find_if(m_entries, [&](include_entry const &Entry) { return Entry.file == File; })}; lookup == std::end(m_entries))
 	{
 		m_entries.insert(std::ranges::upper_bound(m_entries, File, std::less{}, &include_entry::file), examine(File));
 	}
