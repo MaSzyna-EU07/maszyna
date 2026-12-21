@@ -1483,10 +1483,14 @@ made:
   includes would leave the rest to their files. The line ends don't count: the tag is of the text with its line ends as `\n`, and
   the text compares with that of the scenario a line end of `\r\n` as one of `\n`, so the 107 scenarios of pctga with `\r\n`
   and the 17 with `\n` share the package of a map they include with the same directives (before, `calkowo_v2_ctl-wegiela` and
-  `calkowo_v2_ctl-wegielb` got one each). `stands_for.scm` keeps the line ends of the scenario which wrote it first. The packages
-  named before by the tag of their `\r\n` text are still read; the editor's compile makes them anew once, under the new tag. The
-  editor's patch of a package after a save (`world_source_patch`) finds the text the package stands for in the scenario byte for
-  byte, so a scenario whose line ends aren't those of `stands_for.scm` gets the package made anew rather than patched. The package is apart from the files of the sceneries as the
+  `calkowo_v2_ctl-wegielb` got one each). `stands_for.scm` keeps the line ends of the scenario which wrote it first. What the
+  package holds of the scenario itself (a template it includes between the maps, with the comments ahead of it) goes into the
+  region files with its line ends as `\n`, so that the files are the same whichever of the scenarios wrote them (before, the full
+  migration of 21.12.2026 had the second scenario of `calkowo_v2_cementa`/`cementb` and of `ctl-wegiela`/`ctl-wegielb` write 11
+  region files of `v2_budynki` anew, which differed by `\r` alone). The packages named before by the tag of their `\r\n` text are
+  still read; the editor's compile makes them anew once, under the new tag. The editor's patch of a package after a save
+  (`world_source_patch`) reads the scenario with its line ends as `\n` too, so it patches the package of a scenario with either.
+  The package is apart from the files of the sceneries as the
   caches are: `stands_for.scm`, the text of the directives it stands for, byte for byte; `package.eu07`, the version, the body, the
   hash of its sources (the files read through the run, and the default settings of the load, below) and the list of
   its region files; and `logic/<region>.scm`, one file per region of level 10 and one for the statements of the whole package. Each

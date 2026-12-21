@@ -31,6 +31,16 @@ http://mozilla.org/MPL/2.0/.
 
 namespace world_source {
 
+std::string LfLineEnds(std::string_view const Text) {
+	std::string result;
+	result.reserve(Text.size());
+	for (std::size_t index = 0; index < Text.size(); ++index) {
+		if (false == Text.substr(index).starts_with("\r\n"))
+			result += Text[index];
+	}
+	return result;
+}
+
 namespace {
 
 // the line each run of a region file starts with, its place in the order of the package after it. a comment, so a region file is a
@@ -66,17 +76,6 @@ std::size_t prefix_length(std::string_view const Text, std::string_view const Pr
 			return std::string_view::npos;
 	}
 	return text;
-}
-
-// the text with its line ends as "\n"
-std::string lf_line_ends(std::string_view const Text) {
-	std::string result;
-	result.reserve(Text.size());
-	for (std::size_t index = 0; index < Text.size(); ++index) {
-		if (false == Text.substr(index).starts_with("\r\n"))
-			result += Text[index];
-	}
-	return result;
 }
 
 bool is_transformation(std::string_view const Token) {
@@ -452,8 +451,13 @@ void splitter::open(parser_tape::include_entry const &Entry, bool const Inner) {
 	}
 	auto ahead{parent->pending + gap(*parent, Entry.begin)};
 	parent->pending.clear();
-	if (include.kept)
+	if (include.kept) {
 		m_instance = ahead + parent->bytes.substr(static_cast<std::size_t>(Entry.begin), static_cast<std::size_t>(Entry.end - Entry.begin));
+		// a directive of the scenario itself, with its text ahead, with its line ends as "\n": the scenarios of the same includes with
+		// other line ends share the package (package_tag()), whose files are then the same for each
+		if (outermost)
+			m_instance = LfLineEnds(m_instance);
+	}
 	else
 		parent->pending = std::move(ahead);
 	parent->copied = static_cast<std::size_t>(Entry.end);
@@ -807,7 +811,7 @@ bool moved(world_logic_cache::context const &Context) {
 // what tells the packages of a map apart (PackageFolder()): a hash of the text the package stands for and of the rotation ahead of
 // it, as substitute() compares them (the line ends as "\n"), eight hexadecimal digits
 std::string package_tag(package const &Header) {
-	auto const hash{world_logic_cache::fnv1a(std::format("{}\n{:08x} {:08x} {:08x}", lf_line_ends(Header.stands_for), std::bit_cast<std::uint32_t>(Header.rotation[0]),
+	auto const hash{world_logic_cache::fnv1a(std::format("{}\n{:08x} {:08x} {:08x}", LfLineEnds(Header.stands_for), std::bit_cast<std::uint32_t>(Header.rotation[0]),
 	                                                     std::bit_cast<std::uint32_t>(Header.rotation[1]), std::bit_cast<std::uint32_t>(Header.rotation[2])))};
 	return std::format("{:08x}", static_cast<std::uint32_t>(hash ^ (hash >> 32)));
 }
@@ -1500,7 +1504,7 @@ std::optional<include_substitute> substitute(std::string const &Sceneryfolder, s
 		if (package header; read_header(folder, header) && false == header.stands_for.empty())
 			headers.emplace_back(std::move(folder), std::move(header));
 	}
-	std::ranges::stable_sort(headers, std::ranges::greater{}, [](auto const &Header) { return lf_line_ends(Header.second.stands_for).size(); });
+	std::ranges::stable_sort(headers, std::ranges::greater{}, [](auto const &Header) { return LfLineEnds(Header.second.stands_for).size(); });
 	refusal refused;
 	for (auto const &[folder, header] : headers) {
 		// in the bytes of the scenario, whose line ends may be other than those of the package
