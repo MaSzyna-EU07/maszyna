@@ -103,9 +103,11 @@ struct text_hasher {
 		if (pendingReturn)
 			Bytes.remove_suffix(1);
 		std::size_t from{0};
-		for (auto at{Bytes.find("\r\n")}; at != std::string_view::npos; at = Bytes.find("\r\n", from)) {
+		auto at{Bytes.find("\r\n")};
+		while (at != std::string_view::npos) {
 			hash = fnv1a(Bytes.substr(from, at - from), hash);
 			from = at + 1;
+			at = Bytes.find("\r\n", from);
 		}
 		hash = fnv1a(Bytes.substr(from), hash);
 	}

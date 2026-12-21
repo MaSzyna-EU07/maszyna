@@ -18,6 +18,7 @@
 #include <stack>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 // the source of the world format (world/worldsource.h): the maps of a scenario recorded on its tape are split into their packages,
@@ -767,6 +768,15 @@ TEST_CASE("a stamp line which isn't three hexadecimal numbers apart by one space
 	CHECK(header.stamps == std::vector<world_logic_cache::file_stamp>{{0x1a, 0x2b, 0x3c}, {4, 5, 0xffffffffffffffffu}});
 }
 
+namespace {
+
+// whether the package of the file in the folder is read in place of its include, and whether the editor's compile takes it over
+std::pair<bool, bool> readAndTaken(test::scratch_folder const &Folder, std::string const &File, std::string const &PackageFolder, world_logic_cache::load_settings const &Settings) {
+	return {world_source::substitute(Folder.path(), File, "include map/a.scm end\n", {}, Settings).has_value(), world_source::earlier_package(PackageFolder, Settings).has_value()};
+}
+
+} // namespace
+
 TEST_CASE("a package is current with the files of its map of the other line ends, and one stamped by their bytes before still is") {
 	// the scenery files of the SVN are svn:eol-style native: a checkout on Linux has "\n" where the one on Windows has "\r\n"
 	test::scratch_folder const folder{"world_source_stamp_line_ends"};
@@ -782,29 +792,26 @@ TEST_CASE("a package is current with the files of its map of the other line ends
 	package.key = 1;
 	package.stamps = world_logic_cache::stamp_files(package.files);
 	auto const packagefolder{world_source::folder_name(folder.path(), file)};
-	auto const current{[&folder, &file, &settings, &packagefolder] {
-		auto const read{world_source::substitute(folder.path(), file, "include map/a.scm end\n", {}, settings).has_value()};
-		CHECK(read == world_source::earlier_package(packagefolder, settings).has_value());
-		return read;
-	}};
+	std::pair const current{true, true};
+	std::pair const outOfDate{false, false};
 
 	SUBCASE("made of the files with \"\\r\\n\", read with them with \"\\n\"") {
 		package.source = world_logic_cache::source_hash(package.files, package.stamps, settings);
 		REQUIRE(world_source::write(packagefolder, package).empty());
-		CHECK(current());
+		CHECK(readAndTaken(folder, file, packagefolder, settings) == current);
 		folder.write("map/a.scm", lf);
-		CHECK(current());
+		CHECK(readAndTaken(folder, file, packagefolder, settings) == current);
 		folder.write("map/a.scm", "node 900 0 A2 model 1 2 3 none 3 endmodel\n");
-		CHECK_FALSE(current());
+		CHECK(readAndTaken(folder, file, packagefolder, settings) == outOfDate);
 	}
 	SUBCASE("stamped by the bytes of its files, as before: current at their size with another time, not with the other line ends") {
 		package.stamps.front().content = world_logic_cache::fnv1a(crlf);
 		package.source = world_logic_cache::source_hash(package.files, package.stamps, settings);
 		REQUIRE(world_source::write(packagefolder, package).empty());
 		std::filesystem::last_write_time(file, std::filesystem::last_write_time(file) + std::chrono::hours{1});
-		CHECK(current());
+		CHECK(readAndTaken(folder, file, packagefolder, settings) == current);
 		folder.write("map/a.scm", lf);
-		CHECK_FALSE(current());
+		CHECK(readAndTaken(folder, file, packagefolder, settings) == outOfDate);
 	}
 }
 
