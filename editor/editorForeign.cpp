@@ -2012,7 +2012,7 @@ bool terrain(editor_http::client &Client, double const West, double const North,
 		if (seeds.seen > 0 && limit > 0.f)
 			spread(Width, Height, seeds.seeds, seeds.differences, limit, distance, carried);
 		fill_from(layer, shift, distance, carried, limit, filled, Heights);
-		if (std::find(filled.begin(), filled.end(), 0) == filled.end())
+		if (std::ranges::find(filled, 0) == filled.end())
 			break;
 	}
 	return ok;
