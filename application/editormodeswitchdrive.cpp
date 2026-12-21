@@ -367,7 +367,7 @@ std::map<std::string, editor_mode::switch_drive, std::less<>> const &editor_mode
 		for (auto const &suffix : drive_switches(standing.file, variants))
 		{
 			// a drive described for the editor goes before one of Rainsted set to the same switch, which the editor kept beside it
-			auto const [entry, fresh]{kept->by_switch.try_emplace(drive_file(standing.values[0] + suffix), switch_drive{standing, family, index})};
+			auto const [entry, fresh]{kept->by_switch.try_emplace(drive_file(standing.values[0] + suffix), standing, family, index)};
 			if (false == fresh && entry->second.family < 0 && family >= 0)
 				entry->second = switch_drive{standing, family, index};
 		}
