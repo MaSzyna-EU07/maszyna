@@ -762,6 +762,7 @@ constexpr auto kAnchorKeys { std::to_array<key_reader<anchor_reader>>( {
     { "ground", []( anchor_reader &Anchor ) { Anchor.number( Anchor.line.ground ); } },
     { "height", []( anchor_reader &Anchor ) { Anchor.number( Anchor.line.height ); } },
     { "rope_height", []( anchor_reader &Anchor ) { Anchor.number( Anchor.line.rope_height ); } },
+    { "shift", []( anchor_reader &Anchor ) { Anchor.number( Anchor.line.shift ); } },
     { "insulators", anchor_insulators },
     { "guide", anchor_guide },
     { "dismantled", anchor_dismantled },
@@ -1533,6 +1534,7 @@ std::string write_anchor( anchor const &Entry ) {
     if( Entry.ground != -0.50 ) { text += " ground " + number( Entry.ground, 2 ); }
     if( Entry.height > 0.0 ) { text += " height " + number( Entry.height, 3 ); }
     if( Entry.rope_height > 0.0 ) { text += " rope_height " + number( Entry.rope_height, 3 ); }
+    if( Entry.shift != 0.0 ) { text += " shift " + number( Entry.shift, 3 ); }
     if( false == Entry.insulators.empty() ) { text += " insulators " + Entry.insulators; }
     if( Entry.old_guide ) { text += " guide old"; }
     if( Entry.dismantled >= 0 ) { text += " dismantled " + anchor_wreck_name( Entry.dismantled ); }

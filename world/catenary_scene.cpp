@@ -4267,11 +4267,12 @@ assemble_anchor( scene_anchor &Anchor ) {
     input.ground = data.ground;
     input.height = data.height;
     input.rope_height = data.rope_height;
+    input.shift = data.shift;
     // uchwyty do słupa: tył po drugiej stronie słupa; zero urządzenia na czole przy wysokości rolek, słup zbieżny
     input.pole = poletype;
     {
         auto const *devicetable { devices->table( device->table ) };
-        auto const rollers { data.height > 0.0 ? data.height : devicetable != nullptr ? devicetable->height : 6.7 };
+        auto const rollers { ( data.height > 0.0 ? data.height : devicetable != nullptr ? devicetable->height : 6.7 ) + data.shift };
         // słup z szerokością wzdłuż toru (161x): urządzenie i uchwyty na ścianach wzdłuż drutów, śruby przez szerokość
         input.depth = [ pole, rollers ]( double const Height ) { return pole->width > 0.0 ? pole->width : 0.5 * pole->depth( rollers ) + 0.5 * pole->depth( Height ); };
     }
@@ -4351,7 +4352,7 @@ assemble_anchor( scene_anchor &Anchor ) {
     dz /= along;
     auto const table { devices->table( device->table ) };
     // czoło: kotwienie ciągnie wzdłuż toru, więc słup kratowy z szerokością wzdłuż toru ma czoło w połowie szerokości
-    auto face { pole->width > 0.0 ? 0.5 * pole->width : 0.5 * pole->depth( data.height > 0.0 ? data.height : table != nullptr ? table->height : 6.7 ) };
+    auto face { pole->width > 0.0 ? 0.5 * pole->width : 0.5 * pole->depth( ( data.height > 0.0 ? data.height : table != nullptr ? table->height : 6.7 ) + data.shift ) };
     // noga bramki: dwa ceowniki rozstawione wzdłuż toru o "length" z masztu (wzdłuż dźwigara noga ma 2 x offset); uchwyty na zewnętrznej
     // ścianie ceownika bliższego kotwionemu przęsłu, nie w osi kratownicy (Jan 2026-11-01)
     if( data.on.empty() && false == data.gantry.empty() ) {

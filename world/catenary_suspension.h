@@ -373,6 +373,9 @@ struct anchor {
     double      ground { -0.50 };
     double      height { 0.0 };              // oś rolek nad główką szyny; 0 = z tablicy montażowej (6,70). Kotwienie stałe: przewody
     double      rope_height { 0.0 };         // kotwienie stałe: uchwyt liny nośnej nad główką szyny; 0 = jak przy ostatnim słupie
+    // całe mocowanie wyżej (+) albo niżej (−) o tyle metrów względem wysokości wyżej (Jan 2026-12-21: dwa kotwienia na jednym słupie
+    // od tej samej strony, jedno nad drugim), wpis "shift <m>"; 0 = jak dotąd
+    double      shift { 0.0 };
     // izolatory w łańcuchach do drutów: puste = auto (rolkowe ESN-2025 na obu przy drutach zaśniedziałych, inaczej żywiczne 7150),
     // "new" żywiczne, "old" rolkowe na obu, "messenger" rolkowy tylko na linie nośnej, "contact" rolkowe tylko na przewodach
     std::string insulators;

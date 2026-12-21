@@ -298,6 +298,50 @@ std::string other_file(std::string const &PoleFile, std::string const &AnchorFil
 	return PoleFile == AnchorFile ? std::string{} : PoleFile;
 }
 
+// two anchors on one pole (Jan 2026-12-21): the same pole of a suspension, the same leg of a gantry or the same own pole (5 cm)
+bool sameAnchorPole(catenary::anchor const &A, std::string const &FileA, catenary::anchor const &B, std::string const &FileB)
+{
+	auto const resolved = [](catenary::anchor const &Anchor, std::string const &File) { return Anchor.file.empty() ? File : Anchor.file; };
+	if (false == A.on.empty() || false == B.on.empty())
+		return A.on == B.on && resolved(A, FileA) == resolved(B, FileB);
+	if (false == A.gantry.empty() || false == B.gantry.empty())
+		return A.gantry == B.gantry && A.mast == B.mast && resolved(A, FileA) == resolved(B, FileB);
+	auto const dx{A.pole[0] - B.pole[0]};
+	auto const dz{A.pole[2] - B.pole[2]};
+	return FileA == FileB && A.pole_type == B.pole_type && dx * dx + dz * dz < 0.0025;
+}
+
+// the wires of both come to the pole from the same side (less than 90 degrees apart): one goes over the other; otherwise back to back
+bool sameAnchorSide(catenary::anchor const &A, catenary::anchor const &B)
+{
+	glm::dvec2 const a{A.toward[0] - A.pole[0], A.toward[2] - A.pole[2]};
+	glm::dvec2 const b{B.toward[0] - B.pole[0], B.toward[2] - B.pole[2]};
+	return glm::dot(a, b) > 0.0;
+}
+
+// the anchors standing on the pole of Data from its side, Except left out
+std::vector<std::size_t> anchorsBeside(catenary::anchor const &Data, std::string const &File, std::size_t const Except)
+{
+	std::vector<std::size_t> found;
+	for (std::size_t k = 0; k < catenary_anchor_size(); ++k)
+	{
+		auto const *other{k != Except ? catenary_anchor_get(k) : nullptr};
+		if (other != nullptr && sameAnchorPole(*other, catenary_anchor_file(k), Data, File) && sameAnchorSide(*other, Data))
+			found.push_back(k);
+	}
+	return found;
+}
+
+// how tall the mount of an anchor is on the pole: a fixed one from its messenger anchor to its contact wire anchor, a little more;
+// a tensioning device about 1.2 m (ZAŁOŻENIE: the brackets of the pulleys)
+double anchorMountHeight(std::size_t const Index)
+{
+	auto const *result{catenary_anchor_result(Index)};
+	if (result != nullptr && result->fixed && result->rope_height > result->height)
+		return result->rope_height - result->height + 0.3;
+	return 1.2;
+}
+
 // the anchor onto the leg of the gantry nearer to Near (Jan 2026-10-31, card 0455 ex. 4/5); false: the gantry has no leg
 bool anchor_on_gantry_leg(catenary::anchor &Data, std::size_t const Gantry, glm::dvec2 const &Near, std::string const &AnchorFile)
 {
@@ -10542,6 +10586,41 @@ bool catenary_editor::catenary_anchor_pole(catenary::anchor &Data, catenary::sus
 }
 
 
+
+// two anchors on one pole from the same side swap their places on it (Jan 2026-12-21): the heights and the shifts of their mounts, one
+// undo step
+void catenary_editor::catenary_anchor_swap(std::size_t const First, std::size_t const Second)
+{
+	auto &tool{m_catenary};
+	auto const *first{catenary_anchor_get(First)};
+	auto const *second{catenary_anchor_get(Second)};
+	if (first == nullptr || second == nullptr)
+		return;
+	auto changedFirst{*first};
+	auto changedSecond{*second};
+	changedFirst.height = second->height;
+	changedFirst.rope_height = second->rope_height;
+	changedFirst.shift = second->shift;
+	changedSecond.height = first->height;
+	changedSecond.rope_height = first->rope_height;
+	changedSecond.shift = first->shift;
+	++tool.group;
+	for (auto const &[index, before] : std::array{std::pair{First, *first}, std::pair{Second, *second}})
+	{
+		catenary_change change;
+		change.group = tool.group;
+		change.anchor = true;
+		change.index = index;
+		change.anchor_before = before;
+		tool.undo.push_back(change);
+	}
+	auto const firstName{changedFirst.name};
+	auto const secondName{changedSecond.name};
+	catenary_anchor_update(First, changedFirst);
+	catenary_anchor_update(Second, changedSecond);
+	tool.status = format(STR_C("Anchors %s and %s swapped their places on the pole"), firstName.c_str(), secondName.c_str());
+}
+
 bool catenary_editor::catenary_anchor_create(std::size_t const Chain, bool const Start, int const On, bool const Contact, int const Gantry, int const With)
 {
 	auto &tool{m_catenary};
@@ -10586,6 +10665,14 @@ bool catenary_editor::catenary_anchor_create(std::size_t const Chain, bool const
 	else if (false == catenary_anchor_pole(data, *last, *previous, On, file, Start ? members.front() : members.back()))
 		return false;
 	std::ranges::copy(last->at, data.toward.begin());
+	// another anchor on this pole from the same side (Jan 2026-12-21): this one under the lowest of them, by the height of its mount;
+	// from the other side back to back as before
+	auto const beside{anchorsBeside(data, file, catenary_anchor_size())};
+	for (auto const other : beside)
+	{
+		auto const *anchor{catenary_anchor_get(other)};
+		data.shift = std::min(data.shift, anchor->shift - anchorMountHeight(other));
+	}
 	// from the middle anchor: half of the chain, by default
 	double length{0.0};
 	for (std::size_t k = 1; k < members.size(); ++k)
@@ -10610,7 +10697,8 @@ bool catenary_editor::catenary_anchor_create(std::size_t const Chain, bool const
 	else
 		(Start ? changed.anchor_start : changed.anchor_end) = data.name;
 	glm::dvec2 const along{last->at[0] - previous->at[0], last->at[2] - previous->at[2]};
-	if (host == nullptr)
+	// on the own pole of another anchor from its other side the pulls cancel out: no guy; from its side they add up
+	if (host == nullptr || false == beside.empty())
 		anchor_guy(data, file, tool.group, tool.undo, along); // a guy in line with the anchoring (Jan 2026-12-01), along the track
 	catenary_change added;
 	added.group = tool.group;
@@ -10626,6 +10714,8 @@ bool catenary_editor::catenary_anchor_create(std::size_t const Chain, bool const
 	catenary_chain_update(Chain, changed);
 	tool.anchor_pick_contact = false;
 	tool.status = Contact ? STR("The contact wires are anchored on their own; the other anchor holds the messenger only") : STR("Anchored: the last span goes without droppers to the tensioning device");
+	if (false == beside.empty())
+		tool.status = format(STR_C("Anchored under another anchor of this pole from the same side, %.2f m lower; the slider of the mount shift and Swap places change that"), -data.shift);
 	return true;
 }
 
@@ -11015,7 +11105,7 @@ void catenary_editor::render_catenary_anchor_ui(std::size_t const Chain)
 					ImGui::SetTooltip("%s", STR_C("Creep and wear of an old network: the weights hang 4 times this much lower; on the ground the network loses its tension"));
 			}
 			auto const *solved{catenary_anchor_result(index)};
-			if (auto height{static_cast<float>(data.height > 0.0 ? data.height : (solved != nullptr && solved->height > 0.0 ? solved->height : 6.70))}; ImGui::SliderFloat(fixed ? STR_C("Contact wire anchor above the rail heads (m)") : STR_C("Pulleys above the rail heads (m)"), &height, 4.5f, 9.0f, "%.2f"))
+			if (auto height{static_cast<float>(data.height > 0.0 ? data.height : (solved != nullptr && solved->height > 0.0 ? solved->height - data.shift : 6.70))}; ImGui::SliderFloat(fixed ? STR_C("Contact wire anchor above the rail heads (m)") : STR_C("Pulleys above the rail heads (m)"), &height, 4.5f, 9.0f, "%.2f"))
 			{
 				data.height = snapped(height, 0.01f);
 				edited = true;
@@ -11025,7 +11115,7 @@ void catenary_editor::render_catenary_anchor_ui(std::size_t const Chain)
 				                              : STR_C("Height of the pulley axles on the mast; the weights move up or down with them. The mounting table gives 6.70 m. Drag or Ctrl+click to type"));
 			if (fixed)
 			{
-				if (auto rope{static_cast<float>(data.rope_height > 0.0 ? data.rope_height : (solved != nullptr && solved->rope_height > 0.0 ? solved->rope_height : 7.40))}; ImGui::SliderFloat(STR_C("Messenger anchor above the rail heads (m)"), &rope, 5.0f, 10.0f, "%.2f"))
+				if (auto rope{static_cast<float>(data.rope_height > 0.0 ? data.rope_height : (solved != nullptr && solved->rope_height > 0.0 ? solved->rope_height - data.shift : 7.40))}; ImGui::SliderFloat(STR_C("Messenger anchor above the rail heads (m)"), &rope, 5.0f, 10.0f, "%.2f"))
 				{
 					data.rope_height = snapped(rope, 0.01f);
 					edited = true;
@@ -11040,6 +11130,21 @@ void catenary_editor::render_catenary_anchor_ui(std::size_t const Chain)
 				}
 				if (data.height > 0.0 || data.rope_height > 0.0)
 					item_tooltip("The anchors of the contact wires and of the messenger go back to the heights of the wires at the last pole");
+			}
+			if (auto shift{static_cast<float>(data.shift)}; ImGui::SliderFloat(STR_C("Mount shifted up / down (m)"), &shift, -4.0f, 2.0f, "%.2f"))
+			{
+				data.shift = snapped(shift, 0.01f);
+				edited = true;
+			}
+			item_tooltip("The whole mount on the pole higher (+) or lower (-) than the heights above, the wires with it: two anchors on one pole from the same side, one over the other. Drag or Ctrl+click to type");
+			for (auto const other : anchorsBeside(data, catenary_anchor_file(index), index))
+			{
+				auto const *neighbour{catenary_anchor_get(other)};
+				ImGui::PushID(static_cast<int>(other));
+				if (ImGui::SmallButton(format(STR_C("Swap places with %s"), neighbour->name.c_str()).c_str()))
+					catenary_anchor_swap(index, other);
+				item_tooltip("This anchor and the other one on this pole from the same side swap their heights on the pole");
+				ImGui::PopID();
 			}
 		}
 		{
@@ -16599,7 +16704,7 @@ bool catenary_editor::catenary_intent(track_intent &Intent)
 		if (auto const hit{catenary_anchor_hit(m_catenary.anchor_pick >= 0)}; hit >= 0)
 		{
 			Intent.index = hit;
-			Intent.action = m_catenary.anchor_pick >= 0 ? STR("Click: the second tensioning device on this anchor pole, from the other side") : STR("Click: select the anchor");
+			Intent.action = m_catenary.anchor_pick >= 0 ? STR("Click: another anchor on this anchor pole (from the same side under it, from the other side back to back)") : STR("Click: select the anchor");
 			Intent.what = kind::catenary;
 			Intent.detail = static_cast<int>(intent_detail::anchor);
 			return true;

@@ -800,6 +800,7 @@ struct catenary_editor
 	bool catenary_anchor_create(std::size_t Chain, bool Start, int On, bool Contact = false, int Gantry = -1, int With = -1);
 	bool catenary_anchor_pole(catenary::anchor &Data, catenary::suspension const &Last, catenary::suspension const &Previous, int On, std::string_view File, std::size_t Lastindex);
 	bool catenary_anchor_contact_device(catenary::anchor &Data, catenary::chain const &Chain, std::string const &File, bool Start);
+	void catenary_anchor_swap(std::size_t First, std::size_t Second);
 	// removes the anchor at the start or the end of the chain (one undo step with the chain)
 	void catenary_anchor_delete(std::size_t Chain, bool Start, bool Contact = false);
 	void catenary_anchor_messenger_whole(catenary::chain const &Chain, std::string_view File, bool Start);

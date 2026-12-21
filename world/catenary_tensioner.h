@@ -330,6 +330,7 @@ struct tensioner_input {
     std::array<double, 3> contact_target { 0.0, 0.0, 0.0 };        // stare złożenie (druty zaśniedziałe): uchwyty krańcowe przewodów 5110 zamiast 5120
     double height { 0.0 };              // oś rolek nad główką szyny; 0 = z tablicy. Wyżej/niżej: ciężary o tyle samo (lina ta sama)
     double rope_height { 0.0 };         // kotwienie stałe: uchwyt liny nośnej nad główką; 0 = jak drut przy ostatnim podwieszeniu
+    double shift { 0.0 };               // całe mocowanie wyżej (+) / niżej (−) względem wysokości wyżej (dwa kotwienia jedno nad drugim)
     double ground { -0.50 };            // najniższe położenie spodu ciężarów względem główki szyny (grunt, fundament); ZAŁOŻENIE
     // urządzenie bez naciągu drutów (rozebrana sieć - zwisa z przegubu, użytkownik 2026-11-28): rolka ruchoma odjeżdża od stałej, aż
     // ramiona zabezpieczenia 4600 się wyprostują - urządzenie wisi w jednej linii; spód ciężarów bez zmian

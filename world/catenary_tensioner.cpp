@@ -962,6 +962,8 @@ public:
         double messengerheight { contactheight + 1.70 };
         if( m_input.rope_height > 0.0 ) { messengerheight = m_input.rope_height; }
         else if( m_input.aimed ) { messengerheight = m_input.messenger_target[ 2 ] + ( m_input.height > 0.0 ? m_input.height - m_input.contact_target[ 2 ] : 0.0 ); }
+        contactheight += m_input.shift;
+        messengerheight += m_input.shift;
         m_result.rope_height = messengerheight;
         m_result.height = contactheight;
         if( m_input.beam ) { place_beam_clamp(); }
@@ -1236,7 +1238,7 @@ private:
         // pręt innej długości niż w tablicy: spód ciężarów niżej o różnicę (uwaga 3 na karcie 0011-1), góra pręta na tej samej linie
         m_s -= m_rodlength - m_table->rod;
         // urządzenie wyżej albo niżej na konstrukcji niż w tablicy: lina ta sama, ciężary przesunięte o tyle samo
-        m_height = m_input.height > 0.0 ? m_input.height : m_table->height;
+        m_height = ( m_input.height > 0.0 ? m_input.height : m_table->height ) + m_input.shift;
         m_s += m_height - m_table->height;
     }
     // stos ciężarów od dołu, brakujące z góry

@@ -26993,3 +26993,24 @@ msgstr "Dźwigar %d obrócony o 180°"
 
 msgid "The beam of this span turned end for end about its middle; the masts stay as they are"
 msgstr "Dźwigar tego przęsła obrócony końcami na odwrót wokół swojego środka; słupy zostają jak są"
+
+msgid "Mount shifted up / down (m)"
+msgstr "Mocowanie wyżej / niżej (m)"
+
+msgid "The whole mount on the pole higher (+) or lower (-) than the heights above, the wires with it: two anchors on one pole from the same side, one over the other. Drag or Ctrl+click to type"
+msgstr "Całe mocowanie na słupie wyżej (+) albo niżej (-) niż wysokości powyżej, razem z drutami: dwa kotwienia na jednym słupie od tej samej strony, jedno nad drugim. Przeciągnij albo Ctrl+klik i wpisz"
+
+msgid "Swap places with %s"
+msgstr "Zamień miejscami z %s"
+
+msgid "This anchor and the other one on this pole from the same side swap their heights on the pole"
+msgstr "To kotwienie i drugie na tym słupie od tej samej strony zamieniają się wysokościami na słupie"
+
+msgid "Anchors %s and %s swapped their places on the pole"
+msgstr "Kotwienia %s i %s zamieniły się miejscami na słupie"
+
+msgid "Anchored under another anchor of this pole from the same side, %.2f m lower; the slider of the mount shift and Swap places change that"
+msgstr "Zakotwiono pod innym kotwieniem tego słupa od tej samej strony, %.2f m niżej; zmienisz to suwakiem przesunięcia mocowania albo przez Zamień miejscami"
+
+msgid "Click: another anchor on this anchor pole (from the same side under it, from the other side back to back)"
+msgstr "Klik: kolejne kotwienie na tym słupie kotwowym (od tej samej strony pod nim, od drugiej strony plecami do siebie)"
