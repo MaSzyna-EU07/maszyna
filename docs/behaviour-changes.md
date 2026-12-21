@@ -157,6 +157,7 @@ existing data.
   of it while either moves. Rail vehicles are not affected. Notices: road traffic of every scenery keeps longer gaps and
   queues differently, with or without `physics.collisions.road`; on the Tomaszewo traffic scenery the rear-ends of a
   6000 s run went from 9 to none. Needs: nothing.
+
 ## Cab controls
 
 - **A lone two-state `main_sw` with a latch needs two presses to switch on after a trip** (#277). The single toggle
