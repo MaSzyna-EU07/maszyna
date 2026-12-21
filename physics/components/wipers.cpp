@@ -54,20 +54,46 @@ bool Wipers::StepSelector(int const delta)
 	return moved;
 }
 
-int const &Wipers::SelectorPosition(int const wiper) const
+int Wipers::SwitchOf(int const wiper) const
 {
-	return HasOwnSwitch(wiper) ? selectors[wiper] : selector;
+	if (wiper < 0)
+	{
+		return -1;
+	}
+	switch (config.control)
+	{
+	case WiperControl::single:
+		return wiper < controlCount ? wiper : -1;
+	case WiperControl::groups:
+		return wiper < static_cast<int>(config.groups.size()) && config.groups[wiper] >= 0 && config.groups[wiper] < controlCount ? config.groups[wiper] : -1;
+	default:
+		return -1;
+	}
 }
 
-bool Wipers::StepSelector(int const wiper, int const delta)
+int Wipers::ReducerOf(int const wiper) const
 {
-	if (false == HasOwnSwitch(wiper))
+	if (config.control == WiperControl::groups)
+	{
+		return SwitchOf(wiper);
+	}
+	return wiper >= 0 && wiper < controlCount ? wiper : -1;
+}
+
+int const &Wipers::SelectorPosition(int const control) const
+{
+	return HasOwnSwitch(control) ? selectors[control] : selector;
+}
+
+bool Wipers::StepSelector(int const control, int const delta)
+{
+	if (false == HasOwnSwitch(control))
 	{
 		return StepSelector(delta);
 	}
-	auto const position{std::clamp(selectors[wiper] + delta, 0, lastPosition())};
-	auto const moved{position != selectors[wiper]};
-	selectors[wiper] = position;
+	auto const position{std::clamp(selectors[control] + delta, 0, lastPosition())};
+	auto const moved{position != selectors[control]};
+	selectors[control] = position;
 	return moved;
 }
 
@@ -90,7 +116,7 @@ double Wipers::DrivePressure(int const wiper, double const mainReservoirPressure
 	{
 		return mainReservoirPressure;
 	}
-	auto const setting{ReducerSetting(wiper)};
+	auto const setting{ReducerSetting(ReducerOf(wiper))};
 	if (setting <= 0.0)
 	{
 		return 0.0;
@@ -136,9 +162,9 @@ bool Wipers::isActive(int const wiper, WiperSupply const &supply, double const s
 		return false;
 	}
 	auto const power{config.drive == WiperDrive::pneumatic ? slowdown > 0.0 : supply.batteryOn};
-	if (HasOwnSwitch(wiper))
+	if (auto const control{SwitchOf(wiper)}; control >= 0)
 	{
-		return config.schemes[selectors[wiper]].mask != 0 && power;
+		return config.schemes[selectors[control]].mask != 0 && power;
 	}
 	// the common switch works from the active cab, which counts the wipers from its end
 	auto const mask{config.schemes[selector].mask};

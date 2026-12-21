@@ -27,6 +27,7 @@ http://mozilla.org/MPL/2.0/.
 #include <format>
 #include <functional>
 #include <limits>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -116,6 +117,21 @@ namespace
 std::string fiz_of(std::string const &Type)
 {
 	return std::format("the .fiz of {}", Type);
+}
+
+// a switch of Groups of WiperList (counted from 1) as the index of the switch, -1 for anything else
+int wiperGroup(std::string_view const item)
+{
+	int group{0};
+	if (auto const [last, error]{std::from_chars(item.data(), item.data() + item.size(), group)}; (error != std::errc{}) || (last != item.data() + item.size()))
+	{
+		return -1;
+	}
+	if ((group < 1) || (group > physics::Wipers::controlCount))
+	{
+		return -1;
+	}
+	return group - 1;
 }
 } // namespace
 
@@ -1828,7 +1844,35 @@ void physics::Vehicle::LoadFIZ_WiperList(std::string const &Input)
 	}
 	if (std::string control; extract_value(control, "Control", Input, ""))
 	{
-		config.control = control == "Single" ? WiperControl::single : WiperControl::common;
+		config.control = WiperControl::common;
+		if (control == "Single")
+		{
+			config.control = WiperControl::single;
+		}
+		else if (control == "Groups")
+		{
+			config.control = WiperControl::groups;
+		}
+	}
+	if (std::string groups; extract_value(groups, "Groups", Input, ""))
+	{
+		// Groups=1,1,2,2: the switch of each wiper in their order, counted from 1
+		std::size_t wiper{0};
+		for (auto const item : std::views::split(groups, ','))
+		{
+			if (wiper >= config.groups.size())
+			{
+				break;
+			}
+			std::string_view const entry{item.begin(), item.end()};
+			config.groups[wiper] = wiperGroup(entry);
+			if (config.groups[wiper] < 0)
+			{
+				// a group the cab has no switch for: the wiper goes by the common switch, which a cab with groups usually lacks
+				ErrorLog(std::format("Bad fiz: WiperList Groups entry \"{}\" of wiper {} in {} isn't a switch 1 .. {}, the wiper goes by the common switch", entry, wiper + 1, TypeName, Wipers::controlCount));
+			}
+			++wiper;
+		}
 	}
 	extract_value(config.minPressure, "MinPress", Input, "");
 	extract_value(config.cabWipers, "CabWipers", Input, "");
