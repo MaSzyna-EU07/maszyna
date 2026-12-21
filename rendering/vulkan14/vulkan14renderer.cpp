@@ -1107,7 +1107,7 @@ bool vulkan14_renderer::Init(GLFWwindow *Window)
 		Global.gfx_antialiasing = global_settings::antialiasing_mode::taa;
 	}
 
-	auto const framesinflight{static_cast<std::uint32_t>(std::clamp(Global.gfx_vulkan_framesinflight, 2, 3))};
+	auto const framesinflight{static_cast<std::uint32_t>(std::clamp(Global.gfx_vulkan_framesinflight, 1, 3))};
 	auto ok{ctx.instance.create(config, reason) && ctx.device.select(ctx.instance.handle(), VK_NULL_HANDLE, Global.gfx_vulkan_device, false, reason)};
 	std::vector<std::string> deviceextensions;
 	if (ok && Global.gfx_dlss() && (ctx.device.caps().vendor_id == nvidia_vendor_id))
