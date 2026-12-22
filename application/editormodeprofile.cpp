@@ -330,6 +330,39 @@ void editor_mode::fitted_load()
 		}
 }
 
+namespace
+{
+
+// the layer the mark of the track goes to
+scene::layer_handle fitted_layer(TTrack const &track)
+{
+	scene::layer_handle layer{null_handle};
+	if (false == scene::Layers.empty())
+	{
+		layer = scene::Layers.resolve(track.layer());
+		if (false == scene::Layers.valid(layer) || false == scene::Layers.accepts(layer))
+			layer = scene::Layers.active();
+	}
+	return layer;
+}
+
+} // namespace
+
+// the marks of the layer written again; standing: the tracks there are, with their shapes
+void editor_mode::fitted_mark_layer(scene::layer_handle const layer, std::set<std::pair<std::string, std::uint64_t>> const &standing) const
+{
+	std::vector<std::string> lines;
+	for (auto const &[key, mark] : m_fitted)
+	{
+		if (mark.layer != layer || false == standing.contains(key))
+			continue;
+		if (lines.empty())
+			lines.emplace_back("# the tracks whose grade line was fitted in the track editor, with their shape then; the simulation skips these lines");
+		lines.push_back(format("fitted %s %016llx%s", key.first.c_str(), static_cast<unsigned long long>(mark.shape), mark.hand ? " hand" : ""));
+	}
+	scene::Layers.mark(layer, kFittedMark, std::move(lines));
+}
+
 void editor_mode::fitted_set(std::vector<TTrack *> const &Tracks, bool const Hand)
 {
 	fitted_load();
@@ -338,13 +371,7 @@ void editor_mode::fitted_set(std::vector<TTrack *> const &Tracks, bool const Han
 	{
 		if (track == nullptr || track->m_editorremoved || track->name().empty())
 			continue;
-		scene::layer_handle layer{null_handle};
-		if (false == scene::Layers.empty())
-		{
-			layer = scene::Layers.resolve(track->layer());
-			if (false == scene::Layers.valid(layer) || false == scene::Layers.accepts(layer))
-				layer = scene::Layers.active();
-		}
+		auto const layer{fitted_layer(*track)};
 		// a mark of the name in another layer leaves it when it's written again
 		for (auto found{m_fitted.lower_bound({track->name(), 0})}; found != m_fitted.end() && found->first.first == track->name(); ++found)
 			if (found->second.layer != layer)
@@ -366,16 +393,7 @@ void editor_mode::fitted_set(std::vector<TTrack *> const &Tracks, bool const Han
 	{
 		if (false == scene::Layers.valid(layer))
 			continue;
-		std::vector<std::string> lines;
-		for (auto const &[key, mark] : m_fitted)
-		{
-			if (mark.layer != layer || false == standing.contains(key))
-				continue;
-			if (lines.empty())
-				lines.emplace_back("# the tracks whose grade line was fitted in the track editor, with their shape then; the simulation skips these lines");
-			lines.push_back(format("fitted %s %016llx%s", key.first.c_str(), static_cast<unsigned long long>(mark.shape), mark.hand ? " hand" : ""));
-		}
-		scene::Layers.mark(layer, kFittedMark, std::move(lines));
+		fitted_mark_layer(layer, standing);
 	}
 }
 
