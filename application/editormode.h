@@ -3840,8 +3840,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void render_look_properties(std::vector<TTrack *> const &Tracks);
 	struct texture_finds;
 	struct texture_tiles;
-	void texture_shown_note(std::string const &shown, std::string const &current, bool const Mixed) const;
-	void render_texture_shown(texture_offer const &Offer, std::string const &shown, std::string const &first, std::string const &current, bool const typed, bool const Mixed);
+	void texture_shown_note(std::string const &shown, std::string_view const current, bool const Mixed) const;
+	void render_texture_shown(texture_offer const &Offer, std::string const &shown, std::string_view const first, std::string const &current, bool const typed, bool const Mixed);
 
 	// catenary (sieć trakcyjna): the whole tool, its state and its workings are in application/editormodecatenary.h/.cpp;
 	// here only the fixed hooks the rest of the editor calls, so changes of the tool rebuild only its own file

@@ -1503,7 +1503,7 @@ struct editor_mode::texture_tiles
 };
 
 // what is told of the texture shown large
-void editor_mode::texture_shown_note(std::string const &shown, std::string const &current, bool const Mixed) const
+void editor_mode::texture_shown_note(std::string const &shown, std::string_view const current, bool const Mixed) const
 {
 	auto const use{std::ranges::find_if(m_texture_used, [&shown](texture_use const &Use) { return Use.name == shown; })};
 	auto const isset{false == Mixed && lowered(shown) == current};
@@ -1516,7 +1516,7 @@ void editor_mode::texture_shown_note(std::string const &shown, std::string const
 }
 
 // large: the tile under the mouse, or what Enter would choose, or the current texture
-void editor_mode::render_texture_shown(texture_offer const &Offer, std::string const &shown, std::string const &first, std::string const &current, bool const typed, bool const Mixed)
+void editor_mode::render_texture_shown(texture_offer const &Offer, std::string const &shown, std::string_view const first, std::string const &current, bool const typed, bool const Mixed)
 {
 	auto const big{std::round(ImGui::GetFontSize() * 10.0f)};
 	auto const corner{ImGui::GetCursorScreenPos()};
