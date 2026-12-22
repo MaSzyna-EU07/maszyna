@@ -1770,6 +1770,21 @@ std::string package_head(package const &Package) {
 
 } // namespace
 
+namespace {
+
+// the names of the files of the regions of the package, as its package file lists them
+std::vector<std::string> regionNames(package const &Package, bool const Binary) {
+	std::set<std::pair<bool, std::uint64_t>> regions;
+	for (auto const &part : Package.runs)
+		regions.emplace(part.surroundings, part.region);
+	std::vector<std::string> names;
+	for (auto const &[surroundings, region] : regions)
+		names.push_back(surroundings ? surroundings_file_name(region, Binary) : region_file_name(region, Binary));
+	return names;
+}
+
+} // namespace
+
 std::string write(std::string const &Folder, package const &Package, write_counts *Counts, std::set<std::pair<bool, std::uint64_t>> const *onlyRegions) {
 	std::error_code error;
 	std::filesystem::path const folder{Folder};
@@ -1778,12 +1793,19 @@ std::string write(std::string const &Folder, package const &Package, write_count
 	// the text it stands for with the line ends of the scenario which wrote it first: of the binary form, in the package file written
 	// before, which goes next
 	std::string standsFor{Package.stands_for};
-	if (package earlier; binary && read_header(Folder, earlier))
+	package earlier;
+	package_lines earlierLines;
+	auto const hasEarlier{read_header_lines(Folder, earlier, earlierLines)};
+	if (binary && hasEarlier)
 		standsFor = keptStandsFor(earlier.stands_for, Package.stands_for);
 	// the package file of an earlier package goes first: a write cut short leaves no package file, rather than the old one over a mix
-	// of the old and the new files
-	if (std::filesystem::remove(folder / package_file, error); error)
-		return std::format("the file \"{}\" can't be removed: {}", (folder / package_file).string(), error.message());
+	// of the old and the new files. it stays when only some of the regions are written and the package has the regions it lists: the
+	// old one over them is then a package the save hadn't reached yet, which the editor saving into it (world/worldsourceeditor.h)
+	// keeps readable
+	if (false == (onlyRegions != nullptr && hasEarlier && earlierLines.regions == regionNames(Package, binary))) {
+		if (std::filesystem::remove(folder / package_file, error); error)
+			return std::format("the file \"{}\" can't be removed: {}", (folder / package_file).string(), error.message());
+	}
 	std::filesystem::create_directories(folder / "logic", error);
 	if (false == static_cast<bool>(error) && std::ranges::any_of(Package.runs, [](run const &Run) { return Run.surroundings; }))
 		std::filesystem::create_directories(folder / "surroundings", error);

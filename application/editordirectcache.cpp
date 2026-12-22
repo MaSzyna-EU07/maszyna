@@ -20,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulation.h"
 #include "simulation/simulationstateserializer.h"
 #include "utilities/Globals.h"
+#include "utilities/parser.h"
 #include "utilities/utilities.h"
 #include "vehicle/DynObj.h"
 #include "world/Track.h"
@@ -109,6 +110,10 @@ std::string patchPackages(world_logic_patch::Request const &Request, std::string
 std::optional<std::string> templateText(std::string_view const File) {
     std::ifstream input(FileOnDisk(Global.asCurrentSceneryPath + std::string{File}), std::ios::binary);
     if (false == input.is_open()) {
+        // not on the disk: from its stored file of the world source (cParser::ReadStoredFiles()), if it has one
+        if (std::string stored; cParser::ReadStored(Global.asCurrentSceneryPath + std::string{File}, stored)) {
+            return stored;
+        }
         return std::nullopt;
     }
     return std::string{std::istreambuf_iterator<char>{input}, std::istreambuf_iterator<char>{}};

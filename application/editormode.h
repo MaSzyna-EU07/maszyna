@@ -1070,6 +1070,9 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void render_include_gizmo(glm::mat4 const &View, glm::mat4 const &Projection, glm::dvec3 const &Camerapos);
 	// exports the scenery in legacy (text) format, with layers hidden in the editor left out of the picture
 	void export_scenery();
+	// "Export to .scn": the scenario with the files of its maps the packages of the world source hold, and the files stored beside them,
+	// written as text into the folder export of the game (world_source_editor::MapStore::Export()); false if it failed or there's none
+	bool exportScn();
 	// leaves the editor into the cab of the vehicle nearest to the camera (Shift+F11), as F5 does in the free camera; false: none near
 	bool drive_nearest_vehicle();
 	// works the brush of the terrain under the cursor while the left mouse button is held
