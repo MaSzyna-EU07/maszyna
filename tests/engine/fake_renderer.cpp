@@ -33,7 +33,7 @@ struct NamedMaterial : public IMaterial
 	std::string name;
 };
 
-class NoRenderer : public gfx_renderer
+class NoRenderer : public gfx_renderer // NOSONAR(cpp:S1448) the operations rendering/renderer.h asks of a renderer
 {
   public:
 	explicit NoRenderer(std::vector<std::string> const &Materials)

@@ -143,7 +143,7 @@ std::string exported(TAnimModel const &Node)
 	std::ostringstream output;
 	Node.export_as_text_(output);
 	// the stream goes on with the format it's left in
-	output << 1.5 << ' ' << std::setw(4) << 26 << '\n';
+	output << 1.5 << ' ' << std::setw(4) << 26 << '\n'; // NOSONAR(cpp:S6495) the format the stream is left in is what the line shows
 	return output.str();
 }
 

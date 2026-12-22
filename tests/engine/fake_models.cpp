@@ -79,7 +79,7 @@ basic_event *test::someEvent()
 // the models of the game ---------------------------------------------------------------------------------------------------
 
 TModel3d::~TModel3d() = default;
-bool TModel3d::LoadFromFile(std::string const &FileName, bool)
+bool TModel3d::LoadFromFile(std::string const &FileName, bool) // NOSONAR(cpp:S6009) signature from model/Model3d.h
 {
 	m_filename = FileName;
 	return true;
@@ -99,7 +99,7 @@ TModel3d::instance_submodels const &TModel3d::instance_parts()
 	m_instancesubmodels.variants = {GetFromName("winter_variant"), GetFromName("spring_variant"), GetFromName("summer_variant"), GetFromName("autumn_variant")};
 	return m_instancesubmodels;
 }
-std::vector<float> const &TModel3d::lod_bounds() { return m_lodbounds; }
+std::vector<float> const &TModel3d::lod_bounds() { return m_lodbounds; } // NOSONAR(cpp:S5817) signature from model/Model3d.h
 int TModel3d::TerrainCount() const { return 0; }
 TSubModel *TModel3d::TerrainSquare(int) { return nullptr; } // NOSONAR(cpp:S5817) signature from model/Model3d.h
 

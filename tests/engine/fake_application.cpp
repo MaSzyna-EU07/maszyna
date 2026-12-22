@@ -30,7 +30,7 @@ void ImGuiIO::AddKeyEvent(ImGuiKey const Key, bool const Down) // NOSONAR(cpp:S5
 	auto const *name{Key == ImGuiMod_Ctrl ? "ctrl" : "shift"};
 	test::note(std::format("interface: {} {}", Key == ImGuiMod_Alt ? "alt" : name, Down));
 }
-void ImGui::MemFree(void *) { /* nothing was allocated */ }
+void ImGui::MemFree(void *) { /* nothing was allocated */ } // NOSONAR(cpp:S5008) signature from imgui/imgui.h
 ImGuiIO &ImGui::GetIO()
 {
 	static ImGuiIO io;

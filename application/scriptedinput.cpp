@@ -27,7 +27,7 @@ http://mozilla.org/MPL/2.0/.
 #include <map>
 #include <string_view>
 
-namespace
+namespace // NOSONAR(cpp:S1000) not a header, only tests/engine/scripted_input_with_scripts.cpp includes it
 {
 
 int key_named(std::string const &Name)

@@ -127,7 +127,7 @@ sp_return sp_input_waiting(sp_port *)
 }
 sp_return sp_output_waiting(sp_port *) { return static_cast<sp_return>(test::serial().outgoing); }
 
-sp_return sp_blocking_read(sp_port *, void *buf, std::size_t const count, unsigned int)
+sp_return sp_blocking_read(sp_port *, void *buf, std::size_t const count, unsigned int) // NOSONAR(cpp:S5008) the signature is libserialport's
 {
 	auto &incoming{test::serial().incoming};
 	auto &readsleft{test::serial().readsLeft};
@@ -151,7 +151,7 @@ sp_return sp_blocking_read(sp_port *, void *buf, std::size_t const count, unsign
 	return static_cast<sp_return>(read);
 }
 
-sp_return sp_blocking_write(sp_port *, void const *buf, std::size_t const count, unsigned int)
+sp_return sp_blocking_write(sp_port *, void const *buf, std::size_t const count, unsigned int) // NOSONAR(cpp:S5008) the signature is libserialport's
 {
 	std::string text{"sent"};
 	for (auto const byte : std::span{static_cast<std::uint8_t const *>(buf), count})
